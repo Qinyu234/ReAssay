@@ -241,7 +241,15 @@ class Metronome:
             self._io.append_outcome(outcome)
             entries.append(self._record_instruction(instruction, outcome, snapshot))
 
-        self._checkpoints[self._state.tick] = checkpoint
+        # **记下这一拍结束后的文本状态**，而不是开始前的。
+        #
+        # 为什么：用户说"回退到没有上一轮冲突的快照"——
+        # 那个快照指的是**那一拍完成之后**的状态。存开始时的话，
+        # 回退到拍 1 会把拍 1 自己的成果也撤销掉。
+        #
+        # 上一版存的是开始前（`checkpoint` 变量），
+        # 于是"回退到拍 1"实际回到了"拍 1 之前"——差一拍。
+        self._checkpoints[self._state.tick] = self._text.checkpoint()
         self._state.read_seq = max(
             (i.seq for i in pending), default=self._state.read_seq
         )
@@ -373,7 +381,7 @@ class Metronome:
         if checkpoint is not None:
             self._text.restore(checkpoint)
 
-        voided = self._void_from(target)
+        voided = self._void_same_tick(target)
         return Outcome(
             instruction_seq=instruction.seq,
             verb=instruction.verb,
@@ -459,14 +467,28 @@ class Metronome:
         return ticks[-1].index if ticks else 0
 
     def _void_from_entries(self, target: Entry) -> list[Entry]:
-        """``target`` 及其之后的全部待确认条目。"""
+        """``target`` 及其之后的待确认条目——**但只在它自己那一拍里**。
+
+        ## 一次修正（2026-10-25）
+
+        上一版按 ``seq >= target.seq`` 一路作废下去。那会把**后来那些拍**
+        里产生的冲突也一并作废——而它们还没被裁决，不该被牵连。
+
+        回退的语义是"撤销冲突那一拍"，所以作废范围就是**那一拍**。
+
+        怎么知道是同一拍？同一个 ``provenance.snapshot``——
+        一拍只有一个快照（这是 ``tick`` 保证的）。
+        """
         return [
             e
             for e in self._record.entries()
-            if e.seq >= target.seq and e.status is Status.PENDING
+            if e.status is Status.PENDING
+            and e.seq >= target.seq
+            and e.provenance.snapshot == target.provenance.snapshot
         ]
 
-    def _void_from(self, target: Entry) -> int:
+    def _void_same_tick(self, target: Entry) -> int:
+        """作废冲突那一拍里的全部待确认条目，返回条数。"""
         doomed = self._void_from_entries(target)
         self._record.void([e.ref for e in doomed])
         return len(doomed)
