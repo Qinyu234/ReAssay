@@ -60,6 +60,8 @@
 | [`metronome.py`](myagi/metronome.py) | 文件变了才推进；执行指令；校验锁 | **不碰磁盘** |
 | [`record.py`](myagi/record.py) | 两段式历史 pending / verified | 不判定真伪 |
 | [`judgment.py`](myagi/judgment.py) | 只有一个 `raise` | **规则未定，不实现** |
+| [`sandbox.py`](myagi/sandbox.py) | **第二层边界**：三种模式，没有后端就拒绝 | **没有真正的强制后端** |
+| [`runners.py`](myagi/runners.py) | **唯一真正执行外部程序的模块** | 默认不放行任何命令 |
 
 ---
 
@@ -103,9 +105,16 @@ I/O 文件是 **JSON Lines**：
 
 | 约束 | 怎么验证的 |
 |---|---|
-| 节拍器不碰磁盘 | `test_metronome.py` **静态解析 AST**，禁 `pathlib`/`os`/`io`/`time`/`socket`/`subprocess` |
-| 不歧视来源 | 同上，AST 检查"`If` 的条件里不许出现 `origin`"；另有运行时测试比对四种来源结果逐字段相同 |
-| 工作空间冻结 | `test_paths.py`：`docs/../etc/passwd` 规范化后逃出根 → 拒绝 |
+| 节拍器不碰磁盘 | `test_no_disk_in_core.py` **静态解析 AST**，禁 `pathlib`/`os`/`io`/`time`/`socket`/`subprocess` |
+| 不歧视来源 | AST 检查"`If` 的条件里不许出现 `origin`"；另有运行时测试比对四种来源结果逐字段相同 |
+| 工作空间冻结 | `docs/../etc/passwd` 规范化后逃出根 → 拒绝 |
+| **无保护时不执行** | `test_sandbox.py` / `test_runners.py`：默认 `read-only` + 无后端 → `SandboxUnavailableError`，且用副作用文件证明**命令一次都没跑** |
+
+> **注意第 4 条管到哪里为止**：`check_touch` 是**进程内围栏**，
+> 与 DSH 的 `fs-sandbox` 同一层级，**它不是沙箱**（DSH 原话：
+> "是可信代码中检查模型控制路径的策略，而非内核边界"）。
+> 真正的边界只能在真正执行的那一步——`sandbox.enforce`。
+> **本机没有强制后端，所以默认不放行任何命令。** 这不是保守，是诚实。
 
 ---
 

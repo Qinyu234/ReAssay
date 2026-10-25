@@ -590,6 +590,35 @@ class Metronome:
 
         new_content, body = self._executor(instruction, self._text)
 
+        # ## ``remove`` / ``move`` 不走"算新内容"这条路
+        #
+        # 它们**不是往某个路径写内容**，而是让路径消失 / 换位置。
+        # 执行器对它们返回 ``None``（世界变化不体现为某个路径的新内容）。
+        #
+        # 上一版见到 ``None`` 就直接返回，于是
+        # **``remove`` 和 ``move`` 在真区里从来没生效过**——
+        # 而 ``_simulate`` 里是生效的，两边不一致。
+        # 那是覆盖率测试暴露出来的真 bug。
+        if instruction.verb is InstructionVerb.REMOVE:
+            self._text.remove(instruction.target)
+            return Outcome(
+                instruction_seq=instruction.seq,
+                verb=instruction.verb,
+                conflict=Conflict.NONE,
+                body=body,
+            )
+
+        if instruction.verb is InstructionVerb.MOVE:
+            to = instruction.arg.get("to", "")
+            if self._text.workspace.contains(to):
+                self._text.move(instruction.target, to)
+            return Outcome(
+                instruction_seq=instruction.seq,
+                verb=instruction.verb,
+                conflict=Conflict.NONE,
+                body=body,
+            )
+
         if new_content is None:
             return Outcome(
                 instruction_seq=instruction.seq,

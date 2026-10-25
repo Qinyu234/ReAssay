@@ -273,6 +273,113 @@ Pi 的 `env/docs/semantics.md` 逐条写明了 Windows / POSIX 的边界行为�
 
 ---
 
+## 9.5 隔离 / 沙箱 ← DSH 沙箱栈（**已实现，且结构重合**）
+
+> **用户 2026-10-25**：**"我的节拍器和 I/O 现有的各种 agent 的沙箱真的没有实现吗"**
+
+**答案：有实现，而且是同一套结构。**
+
+### 9.5.1 对照对象（本机 ASAR 原文，一手）
+
+| 包 | 它是什么 |
+|---|---|
+| `@deepseek-ai/dsh-sandbox` | **seam**：`confine(policy)` 返回受限 argv，或抛 `SandboxUnavailableError` |
+| `@deepseek-ai/dsh-sandbox-policy` | **策略归属**：`resolve({session, mode})` → 逐调用策略 |
+| `@deepseek-ai/dsh-sandbox-local` | **后端提供方**：bwrap / Landlock / Seatbelt / Win32 ACL 的 runner 选择 |
+| `@deepseek-ai/dsh-sandbox-windows-acl` | **Windows 后端**：`WRITE_RESTRICTED` 受限令牌 + 能力 SID + Low 完整性标签 |
+| `@deepseek-ai/dsh-bash-sandbox` / `pwsh-sandbox` | **受限执行器**：`ctx.shell` 的沙箱 Service Provider |
+| `@deepseek-ai/dsh-fs-sandbox` | **`ctx.fs` 围栏**：进程内策略检查，`FS_SANDBOX_DENIED` |
+
+### 9.5.2 逐条对应
+
+| 我们的做法 | 已有的实现 | 关系 |
+|---|---|---|
+| **I/O 文件是唯一外部面** | `ctx.fs` / `ctx.shell` 两个能力族，模型只能通过它们碰世界 | **同构** |
+| **tick 由 I/O 变更驱动** | `SandboxPolicy` **逐调用携带**，绝不在提供方上固定 | **同构**（都是"每次调用带策略"） |
+| **锁住不让过** | `workspace-write` 内核级拒绝；`fs-sandbox` 返回 `FS_SANDBOX_DENIED` | **同构** |
+| **`InstructionKind.requires_lock_check`** | `confine()`：不能强制就 `SandboxUnavailableError` | **同构**（都拒绝"静默放行"） |
+| **不歧视 human/model/tool** | "两个消费方可以同时按不同策略隔离" | **同构** |
+| **冲突置 pending，等人裁决** | 拒绝 → 升权提示 → 人批一次 | **部分同构**（见 §9.5.4） |
+| **`register` 拒绝 `mutates_world=True` + `requires_lock_check=False`** | `sandbox`："无法强制执行所请求的模式时……**绝不会不受限制地运行**" | **同一句话** |
+
+**`bash-sandbox` 的不变式第一条**："**失败关闭**——受限模式没有可用 runner 时以 `SANDBOX_UNAVAILABLE` 拒绝；受限策略绝不会出现无隔离直通。"
+
+这与我们 `InstructionRegistry.register` 的 `ValueError` 是**同一个判据**：
+**宁可失败，也不能在无保护状态下继续。**
+
+### 9.5.3 为什么"撞上了"不是巧合
+
+两边都在解决同一个问题：**模型是不受信的，而它必须能碰真实世界**。
+
+三条推导被迫收敛到同一处：
+
+1. 接触面必须**收敛到少数几个点**（我们是 `io_gate`，DSH 是 `ctx.fs`/`ctx.shell`）
+2. 判定必须**在调用时**做，不能预置（我们是 `check_touch`，DSH 是逐调用 `SandboxPolicy`）
+3. 无法判定时**必须失败**（我们 `ValueError`，DSH `SANDBOX_UNAVAILABLE`）
+
+### 9.5.4 三处我们**走在前面**（DSH 没有）
+
+| 我们有的 | DSH 为什么没有 |
+|---|---|
+| **把操作序列当对象判可交换性**（`_simulate` 两遍换序比对） | 沙箱只看 syscall 与路径。`edit` 与 `move` 换序会不会变——**是操作语义层的问题，系统调用层看不到** |
+| **冲突的两选一裁决**（`rollback` / `baseline`） | 沙箱只有"拒绝 / 人批 / 放行"。**它管住未来，不管已经发生的事**。收拾历史不在它的词汇里 |
+| **本地时钟触发的主动节拍** | 沙箱是纯被动的：没有调用就没有判定 |
+
+**第 1、2 条是"把操作抬成结构"才有的东西。** 只做路径围栏（`fs-sandbox` 那样）永远推不出这两条。
+
+### 9.5.5 一处 DSH **走得比我们远**（我们是约定，它是强制）
+
+| 层 | DSH | 我们 |
+|---|---|---|
+| **进程内围栏**（`fs-sandbox`） | "**是可信代码中检查模型控制路径的策略，而非内核边界**"；TOCTOU 靠写入前重新规范化缩小 | `check_touch` 是我们自己写的 `if`——**同一层级，同样不是内核边界** |
+| **不可信代码**（`bash`） | 真内核强制：受限令牌 / Landlock / bwrap | `sandbox.enforce` **拒绝无后端执行**（2026-10-26 补上） |
+
+**这是全对照里唯一一处我们明显弱于它**：
+
+> `fs-sandbox` 自己说得很清楚——"**不可信代码的内核级隔离仍由 `ctx.shell` 负责**"。
+
+也就是说 **`check_touch` 与 `fs-sandbox` 是同一层的东西**：都是进程内策略，都不是内核边界。
+差别在于 DSH **还有第二层**（`bash-sandbox` 的真内核强制），而我们**原来只有第一层**。
+
+**2026-10-26 的补法**（`src/myagi/sandbox.py`）：
+
+| 情形 | 行为 |
+|---|---|
+| `danger-full-access` | 直接跑（用户显式要求） |
+| 有后端 | 交给后端 argv |
+| **没有后端** | **抛 `SandboxUnavailableError`** |
+
+最后一行原样取 DSH 的判据："**绝不会不受限制地运行**"。
+本机没有强制后端，所以 `run_bash` 的 `mode` 默认 `read-only`
+→ **默认拒绝执行**。把"没保护"从**安静**变成**响亮**。
+
+**仍然缺的**：真正的 Win32 / Landlock 后端。本机不实现。
+
+### 9.5.6 一句话
+
+**节拍器 + I/O 面 ≈ DSH 的 `sandbox` + `sandbox-policy`**，结构重合，判据一致。
+
+真正没有先例的只有 **§10 的前两条**（操作可交换性判定、冲突两选一裁决）——
+因为那是**把"操作"当结构**才推出来的，而沙箱从设计上就只看"访问"。
+
+### 9.5.7 文献补充（2026-10-26 调研，详见 `external-practice.md` §9.5）
+
+| 来源 | 与 §9.5.4 前两条的关系 |
+|---|---|
+| **TomasuLLM**（arXiv 2609.38201） | **有"副本试跑 + 提交校验"**（`V_act ∧ V_dep ∧ V_record ∧ V_effect`，Riker 保守 syscall 追踪）——**但用隔离消除冲突，不判可交换性** |
+| **Perforce `p4 resolve`** | `Safe Automatic Resolve`"只有一方与 base 不同就自动接受"= **可交换性的三方近似**——但只到单文件文本层 |
+| **Crab**（arXiv 2604.28138） | 按拍做检查点有价值（恢复正确率 8%→100%），但它的拍是**被动轮次边界** |
+
+**裁决不变，但要收窄措辞**：
+
+> **不是"没人做过乱序与副本试跑"，而是"没人用『换序后最终状态是否相同』来判两条操作冲不冲突"。**
+> TomasuLLM 更保守（一律隔离），我们更省（不冲突就静默通行）；Perforce 更窄（单文件文本），我们更宽（任意操作任意路径）。
+
+**"冲突两选一裁决"（rollback / baseline）依然没有先例**——
+Perforce 是"选一份内容"，我们的是"**选一条历史**"。
+
+---
+
 ## 10. 汇总：我们**独有**的四条
 
 对照下来，只有四条是"别人没有、我们不得不造"的：
@@ -295,6 +402,8 @@ Pi 的 `env/docs/semantics.md` 逐条写明了 Windows / POSIX 的边界行为�
 - **一手（参考库）**：Pi `durable/README.md`、`durable/docs/spec.md`、`env/README.md`、`env/docs/semantics.md`、`chord/docs/spec.md`、`codemode/README.md`（本机 `research/pi-docs/` 原文）
 - **推导**：§1 总览的"相似度"列；§10 的四条独有项
 - **未核对**：Chord 的六个 reload 阶段细节（`external-practice.md` §1.4 已有记录，本文件未重读原文）；Cordis / mini-swe-agent 只在 §1 总览里出现，未展开
+- **§9.5 的证据**：DSH 六个包的 README **一手**（本机 ASAR 解出，见 `.tmp-sb/`）；TomasuLLM / Crab / Perforce 见 `external-practice.md` §9.5.7 登记。**sfs 未读**（抓取失败）
+- **§9.5.5 的实现状态**：`sandbox.py` 只有**"没有后端就拒绝"**这一条已被测试钉住。**真正的强制后端未实现**，所以 `run_bash` 默认不放行任何命令
 
 ---
 

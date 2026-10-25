@@ -25,3 +25,5 @@ mutants/
 pytest-of-*/
 tmp*/
 appdiff.txt
+.coverage
+.tmp-*
