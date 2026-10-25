@@ -64,14 +64,25 @@ def test_a_human_write_is_locked_like_a_model_write(io: FakeIoFile) -> None:
 
     这是"不歧视"最容易破的地方：很容易写成"人类绕过锁"。
 
-    注意两条给**不同**的 ``seen_at``：否则会先被判成"乱序冲突"（STALE），
-    那就测不到锁检查了——**这是两条独立的判据，不能互相掩盖**。
-    """
-    io.write(write(1, LOCKED_PATH, "人类改的", origin=Kind.HUMAN, seen_at=10.0))
-    io.write(write(2, LOCKED_PATH, "模型改的", origin=Kind.MODEL, seen_at=20.0))
+    ## 两个来源要**分开跑**
 
-    tick = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0).tick()
-    assert [o.conflict for o in tick.outcomes] == [Conflict.LOCKED, Conflict.LOCKED]
+    不能把它们放进同一批：两条 write 同一文件会先被
+    "结果互相覆盖"判成 STALE，**遮住了锁检查**。
+    这是两条独立的判据，不能互相掩盖。
+    """
+    outcomes = []
+    for origin in (Kind.HUMAN, Kind.MODEL):
+        one = FakeIoFile()
+        one.write(write(1, LOCKED_PATH, f"{origin.value} 改的", origin=origin))
+        outcomes.append(
+            Metronome(io=one, text=_text(), clock=FakeClock(), interval=0)
+            .tick()
+            .outcomes[0]
+            .conflict
+        )
+
+    assert outcomes == [Conflict.LOCKED, Conflict.LOCKED]
+    assert outcomes[0] is outcomes[1]
 
 
 # --------------------------------------- 层次 3：代码里没有按来源的分支

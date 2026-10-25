@@ -69,6 +69,7 @@ from .types import (
     Status,
     Tick,
     Workspace,
+    _normalize,
     digest,
 )
 
@@ -205,6 +206,26 @@ class VirtualText:
         return Conflict.NONE
 
     # ------------------------------------------------------------ 快照
+
+    def snapshot_state(self) -> dict[str, str]:
+        """**当前内容的完整状态。** 用于"跑完比结果"。"""
+        return dict(self._content)
+
+    def clone(self) -> "VirtualText":
+        """复制一份**完全独立**的文本区。
+
+        ## 为什么要它
+
+        用户 2026-10-25：**"先判断明显不会有交集，再使用副本进行对比。"**
+        **"可以直接运行后判断是否相同。不同则进行判定。"**
+
+        所以冲突判定要**在各跑一次的副本上**做，而不是直接改真区。
+        副本必须独立——共享任何可变状态都会让"各跑一次"变成"互相干扰"。
+        """
+        twin = VirtualText(self._workspace)
+        twin._content = dict(self._content)
+        twin._history = [dict(self._content)]
+        return twin
 
     def checkpoint(self) -> int:
         """记下当前内容，返回它的序号。
@@ -364,27 +385,37 @@ class Metronome:
         self._history.append(tick)
         return tick
 
-    # ------------------------------------------------------------ 乱序检测
+    # ------------------------------------------------------------ 冲突检测
 
     def _stale_seqs(self, pending: list[Instruction]) -> set[int]:
-        """找出**乱序到达**的指令。
+        """找出**结果互相覆盖**的指令。
 
-        用户 2026-10-25：**"同文件修改如果后来的先改了就需要回滚，然后裁决冲突。"**
-        确认：**两者都置 pending，不自动选谁赢。**
+        ## 用户 2026-10-25 的三段式
 
-        ## 判据只有一条
+        > **"先判断明显不会有交集，再使用副本进行对比"**
+        > **"可以直接运行后判断是否相同。不同则进行判定。"**
+        > **"跑完对比如果相同，就静默通行。如果不同则 pending，等待判断。"**
 
-        对同一 ``target`` 的两条**改世界**指令，先到的那条（``seq`` 更小）
-        若 ``seen_at`` **不小于**后到的那条——到达顺序与"看到内容的顺序"不一致
-        → 两条都判 STALE。
+        用他的例子说明为什么：
 
-        ## 两条设计选择
+        | 指令 A | 指令 B | 结果 |
+        |---|---|---|
+        | `string_replace`（动内容） | `mv a.md b.md`（动路径） | **状态相同 → 静默通行** |
+        | 两条 `write a.md` | | **状态不同 → pending** |
 
-        1. **只比 ``seen_at``，不比到达时刻。** 用户："时间戳我一般认为
-           使用的是看到内容的时间""返回时间不可避免慢"。到达时刻包含
-           不可控的网络/批延迟，**不能进排序**。
-        2. **两条都标。** 我们不知道谁更对——两条都是"某人在某时刻
-           看到的世界"。自动选一个就是替人裁决，而判据说"不自动裁决"。
+        上一版只比 ``target`` 字符串和 ``seen_at`` 先后，
+        **会把上面第一种也判成冲突**——那是错的：它俩作用面根本不相交。
+
+        ## 三段
+
+        1. **快筛**：路径既不相同、也无包含关系 → 不可能有交集，跳过
+        2. **副本试跑**：各跑一次，得到两份独立的最终状态
+        3. **比状态**：相同 → 静默；不同 → 两条都 pending
+
+        ## 为什么要在副本上跑
+
+        直接跑的话，先跑的那条已经改了真区，第二条看到的就不是同一个起点。
+        副本让两条指令从**同一个起点**出发，比较才有意义。
         """
         mutable = [
             i
@@ -396,12 +427,112 @@ class Metronome:
         stale: set[int] = set()
         for i, a in enumerate(mutable):
             for b in mutable[i + 1 :]:
-                if a.target != b.target:
+                if not _may_intersect(a.target, b.target):
                     continue
-                # a 先到。它若"看到得不更早"→ 无法判定先后 → 两条都待裁决
-                if a.seen_at >= b.seen_at:
+                if self._overlap(a, b):
                     stale.update({a.seq, b.seq})
         return stale
+
+    def _overlap(self, a: Instruction, b: Instruction) -> bool:
+        """**各在一份副本上跑一次，看它们有没有覆盖对方的改动。**
+
+        ``True`` = 互相覆盖，需要人判断；``False`` = 静默通行。
+
+        ## 判据的演进（三次才对）
+
+        **第一版**比 ``seen_at`` 先后：
+
+        ```python
+        if a.seen_at >= b.seen_at: stale
+        ```
+
+        问题：它判的是"时间反序"，不是"结果冲突"。
+        ``string_replace`` 与 ``mv`` 作用面完全不相交，也被判冲突。
+
+        **第二版**比最终状态是否**相同**：
+
+        ```python
+        return left.snapshot_state() == right.snapshot_state()
+        ```
+
+        这更糟：作用面不相交时，两边状态**当然不同**
+        （一个改了内容，一个改了路径），于是还是判冲突。
+
+        **现在**比**实际改动集的交集**：
+
+        ```text
+            A 改动集 = {("docs/a.md", "content")}
+            B 改动集 = {("docs/a.md", "removed"), ("docs/b.md", "created")}
+            交集为空 → 静默通行
+        ```
+
+        用户 2026-10-25：**"运行后判断是否相同。不同则进行判定。"**
+        "相同"指的是**改动落在同一处**，不是整块状态一模一样。
+        """
+        base = self._text.snapshot_state()
+
+        left = self._text.clone()
+        right = self._text.clone()
+        try:
+            self._simulate(a, left)
+            self._simulate(b, right)
+        except Exception:  # noqa: BLE001
+            # 跑不了的指令 → 保守判定：认为可能有冲突
+            return True
+
+        changed_a = _changes(base, left.snapshot_state())
+        changed_b = _changes(base, right.snapshot_state())
+
+        # **空改动集不参与判定**：一条没改任何东西的指令不可能和谁冲突。
+        # （``bash`` 默认不真跑，就属于这种。）
+        if not changed_a or not changed_b:
+            return False
+
+        return bool(changed_a & changed_b)
+
+    def _simulate(self, instruction: Instruction, twin: VirtualText) -> None:
+        """在副本上**完整地应用**一条指令的效果。
+
+        ## 为什么不能只取 ``new_content``
+
+        ``_same_final_state`` 上一版只做了这样一件事：
+
+        ```python
+        new_content, _ = self._executor(instruction, twin)
+        if new_content is not None:
+            twin.apply(instruction.target, new_content)
+        ```
+
+        于是 ``move`` / ``remove`` / ``mkdir`` 这些**不改 ``target`` 内容**
+        的指令，在副本上什么也没发生——试跑出的"最终状态"和原地一样。
+
+        后果正是用户那个例子里该被解决的反面：
+        ``mv a.md b.md`` 在试跑时看起来没有任何效果，
+        于是它和 ``string_replace a.md`` 被判成"状态相同"。
+        **碰巧对了，但理由是错的**——它不是因为"作用面不相交"，
+        而是因为"move 根本没生效"。
+
+        现在按动词分别应用到副本上，让试跑真的反映影响。
+        """
+        v = instruction.verb
+
+        if v is InstructionVerb.MOVE:
+            to = instruction.arg.get("to", "")
+            if twin.workspace.contains(to):
+                twin.move(instruction.target, to)
+            return
+
+        if v is InstructionVerb.REMOVE:
+            twin.remove(instruction.target)
+            return
+
+        if v is InstructionVerb.MKDIR:
+            twin.apply(instruction.target, "")
+            return
+
+        new_content, _ = self._executor(instruction, twin)
+        if new_content is not None:
+            twin.apply(instruction.target, new_content)
 
     def _stale_outcome(self, instruction: Instruction) -> Outcome:
         return Outcome(
@@ -410,8 +541,8 @@ class Metronome:
             conflict=Conflict.STALE,
             body=(
                 f"{instruction.verb.value} {instruction.target} "
-                f"@seen_at={instruction.seen_at} —— 同文件有更新看到的内容，"
-                "两者都待裁决"
+                f"@seen_at={instruction.seen_at} —— "
+                "与同批另一条指令的结果不一致，两者都待裁决"
             ),
         )
 
@@ -730,6 +861,79 @@ _READING_VERBS = {
 
 def _mutates_world(verb: InstructionVerb) -> bool:
     return verb not in _READING_VERBS
+
+
+def _may_intersect(a: str, b: str) -> bool:
+    """**快筛**：两个路径有没有可能碰到同一块东西。
+
+    用户 2026-10-25：**"先判断明显不会有交集，再使用副本进行对比"**
+
+    这是第 1 段——便宜，挡掉大多数。
+    只有可能相交的才值得花代价去副本上跑。
+
+    三种情形算"可能有交集"：
+
+    | a | b | 例 |
+    |---|---|---|
+    | 相同 | 相同 | `docs/a.md` vs `docs/a.md` |
+    | a 在 b 下面 | — | `docs/a.md` vs `docs` |
+    | b 在 a 下面 | — | `docs` vs `docs/a.md` |
+    """
+    na, nb = _norm(a), _norm(b)
+    if na is None or nb is None:
+        # 规范不了的路径不拦（保守：当作可能相交）
+        return True
+    if na == nb:
+        return True
+    return na.startswith(nb + "/") or nb.startswith(na + "/")
+
+
+def _norm(path: str) -> str | None:
+    """路径规范化。**不接触文件系统**，只做字符串层面的段处理。"""
+    return _normalize(path)
+
+
+def _changes(before: dict[str, str], after: dict[str, str]) -> set[tuple[str, str]]:
+    """算出两次状态之间的**实际改动**：``{(路径, 改动类型)}``。
+
+    改动类型只有三种：
+
+    - ``"content"`` —— 路径存在，内容不同
+    - ``"created"`` —— 路径原本没有，现在有
+    - ``"removed"`` —— 路径原本有，现在没有
+
+    ## 为什么按 (路径, 类型) 而不只按路径
+
+    因为**改内容**和**删路径**是两件事。
+
+    用户 2026-10-25 的例子：``string_replace`` 改 ``docs/a.md`` 的内容，
+    ``mv docs/a.md → docs/b.md`` 让 ``docs/a.md`` 消失。
+    若只按路径算，两者都"动了 docs/a.md" → 判冲突。
+
+    但它们做的是不同的事：一个改内容，一个移走。
+    **按 (路径, 类型) 算，A 是 ``("docs/a.md", "content")``，
+    B 是 ``("docs/a.md", "removed")`` 加 ``("docs/b.md", "created")``**
+    ——**没有交集**，静默通行。
+
+    两条 write 同一文件 → 都是 ``("docs/a.md", "content")`` → 有交集 → 冲突。
+
+    ## 一个已知的边界
+
+    "改内容"和"移走"确实可能互相破坏（移走了，改内容就没意义）。
+    但那是**真正执行时**的问题（``check_touch`` 会拦），
+    不是"两条指令的判定"要解决的问题。这里只判断
+    **两条指令是不是在做同一件事**。
+    """
+    changes: set[tuple[str, str]] = set()
+    for path, content in after.items():
+        if path not in before:
+            changes.add((path, "created"))
+        elif before[path] != content:
+            changes.add((path, "content"))
+    for path in before:
+        if path not in after:
+            changes.add((path, "removed"))
+    return changes
 
 
 # --------------------------------------------------------------------------

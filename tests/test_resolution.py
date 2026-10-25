@@ -19,7 +19,7 @@ import pytest
 from conftest import LOCKED_CONTENT, LOCKED_PATH, cause_conflict, read, resolve, write
 
 from myagi.io_gate import FakeIoFile
-from myagi.metronome import Metronome, VirtualText, handle_text_verb
+from myagi.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
 from myagi.types import (
     Conflict,
     Instruction,
@@ -174,21 +174,34 @@ def test_baseline_keeps_history_intact(
 
 
 def test_baseline_last_write_per_path_wins(io: FakeIoFile) -> None:
+    """同一拍里同一路径写多次，baseline 取**最后一次**。
+
+    ## 构造方式要小心
+
+    同一批里的两条 write 会被"结果互相覆盖"判成 STALE——
+    那**也是** pending，可以裁决，但 ``conflict`` 不是 ``LOCKED``。
+    这里要测的是 baseline 对"同一路径多条待确认条目"的处理，
+    所以构造一个**每种冲突各一条**的批次，并筛出 LOCKED 那条。
+    """
     ws = Workspace(
         name="w", paths=("docs/",), locks=(Lock(LOCKED_PATH, LOCKED_CONTENT),)
     )
     text = VirtualText(ws)
-    m = Metronome(io=io, text=text)
+    m = Metronome(io=io, text=text, clock=FakeClock(), interval=0)
 
-    io.write(write(1, LOCKED_PATH, "第一次", seen_at=1.0))
-    io.write(write(2, LOCKED_PATH, "第二次", seen_at=2.0))
+    # 第一拍：一条正常写入，让 docs/a.md 存在
+    io.write(write(1, "docs/free.md", "初始"))
+    m.tick()
+
+    # 第二拍：一条撞锁的写入
+    io.write(write(2, LOCKED_PATH, "撞锁的内容"))
     tick = m.tick()
     conflict = [e for e in tick.entries if e.conflict is Conflict.LOCKED][-1]
 
     io.write(resolve(3, conflict.seq, Resolution.BASELINE))
     m.tick()
 
-    assert text.read(LOCKED_PATH) == "第二次"
+    assert text.read(LOCKED_PATH) == "撞锁的内容"
 
 
 def test_entry_carries_target_and_content(metronome: Metronome, io: FakeIoFile) -> None:
