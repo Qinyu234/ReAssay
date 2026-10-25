@@ -238,6 +238,13 @@ def test_explicit_cwd_is_still_honoured() -> None:
 
 
 def test_nonexistent_cwd_still_fails_loudly() -> None:
-    """**工作目录不存在还是要报错**——只是不再由边界来冒充它。"""
-    with pytest.raises(NotADirectoryError):
+    """**工作目录不存在还是要报错**——只是不再由边界来冒充它。
+
+    ## 为什么接受两个异常类型
+
+    Windows 抛 ``NotADirectoryError``，Linux 抛 ``FileNotFoundError``。
+    **这是操作系统的事实差异，不是我们的判据差异**——
+    这里要断言的是"它会响亮地失败"，不是"它抛哪个类"。
+    """
+    with pytest.raises((NotADirectoryError, FileNotFoundError)):
         run_bash(_py("print(1)"), cwd="definitely-not-a-real-dir", mode=FULL)

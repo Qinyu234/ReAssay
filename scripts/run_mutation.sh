@@ -24,13 +24,13 @@ FAIL=0
 echo "=============================================================="
 echo " 1/3  fuzzing（用户：'fuzz 必备'）"
 echo "=============================================================="
-$PY pytest -q tests/test_fuzz.py || FAIL=1
+$PY pytest -q tests/test_fuzz_properties.py || FAIL=1
 
 echo
 echo "=============================================================="
 echo " 2/3  环形复杂度（用户：'mut 保证环都测试到'）"
 echo "=============================================================="
-$PY radon cc src -s -a | tail -25
+$PY python scripts/mutation_scope.py | head -30
 echo
 echo "注意：复杂度数字在这里是排序依据，不是判决。"
 echo "      判决由第 3 步的存活变体给出。"
