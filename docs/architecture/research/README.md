@@ -1,0 +1,67 @@
+# architecture/research/ — 证据层
+
+**更新：** 2026-10-25
+
+> **这一层回答：凭什么这么说。**
+>
+> **关键约束（用户 2026-10-25）**：**"这些代码库都是作为参考下载的。"**
+> **参考库只出现在"我们从中参照了什么"的位置，不出现在"我们的结构是什么"的位置。**
+
+---
+
+## 一份汇总
+
+| 文件 | 内容 |
+|---|---|
+| **[external-practice.md](external-practice.md)** | 合并原五份调研：Pi / Cordis / mini-swe-agent / Scion / C 端框架 / CC-OpenCode-AMP / SWE 明星 / 议题四五文献 |
+
+**为什么合并**：原本是 `pi-analysis` / `cape-frameworks-analysis` / `external-practice-reversals` / `topic4-5-industry-practice` / `swe-skills-practice` 五份，互相重复引用 Pi 和 Claude Code。合并后只有一处陈述。
+
+---
+
+## 章节导航
+
+| 想知道 | 读 |
+|---|---|
+| Pi 的九条接缝、`durable` 八条不变量 | §1 |
+| `chord` 是两件事（两版本规则 / 权限解析） | §1.4 |
+| 能力 = 导入表 | §1.6 |
+| Scion 的形态（节拍系统的参考） | §4 |
+| 为什么"遗忘"不是可优化性的必要设计 | §5.2 |
+| God Object 判据是**粒度**不是大小 | §5.5 |
+| Claude Code / OpenCode / AMP 推翻了什么 | §6 |
+| TDFlow 的硬数据、superpowers 的实测缺陷 | §7 |
+| 议题四/五的文献（结论：帮助有限） | §8 |
+
+---
+
+## 证据等级
+
+| 等级 | 含义 |
+|---|---|
+| **一手** | 官方文档、规范、论文原文、经核验的 API 数据 |
+| **二手** | 官方文档 + 技术剖析 + 源码 wiki 的组合 |
+| **未验证** | 单一来源、未见方法 |
+
+**未验证清单见 [external-practice.md](external-practice.md) §10。**
+
+---
+
+## 本地参考代码
+
+`research/` 目录（仓库根）下的三个代码库，**只读、不参与构建**：
+
+| 目录 | 规模 | 地位 |
+|---|---|---|
+| `research/pi-docs/pi-mono/` | 139 文件 / 2.2 MB | 文档，参考设计语言 |
+| `research/cordis/` | 154 文件 / 0.6 MB | 源码，可逆副作用 |
+| `research/mini-swe-agent/` | 221 文件 / 1.5 MB | 源码，最小形态下限 |
+
+---
+
+## 使用规则
+
+1. **标一手/二手**——不要把二手当一手用。
+2. **不把文献当答案**——它们回答的是它们自己的问题。
+3. **不借包名当结构**——曾误把 Scion→durable→chord 搭成三层，已作废。
+4. **过期即改**——外部事实会过期，发现矛盾时先改这里。

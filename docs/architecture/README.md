@@ -13,6 +13,7 @@
 | **[overview.md](overview.md)** | 架构骨架：四层怎么分、接口为什么不变 | 想动代码之前 |
 | **[topics.md](topics.md)** | 八议题登记 + 术语表 | 想知道"什么不能违背" |
 | **[modules.md](modules.md)** | 判据落在哪个模块 | 想知道"东西放哪" |
+| **[module-interfaces.md](module-interfaces.md)** | **模块接口**：每个模块的职责与接口签名 | **写代码之前** |
 | **[open-questions-and-optimization-space.md](open-questions-and-optimization-space.md)** | 还有什么可以优化、判据是什么 | 想知道"还差什么" |
 
 ---
@@ -20,18 +21,21 @@
 ## 它们之间怎么连
 
 ```text
-topic s.md        议题意：什么情形必须被纳入考量
+topics.md        议题意：什么情形必须被纳入考量
     ↓ 提炼判据
-modules.md        判据 → 数据面/行为面 → 四模块
+modules.md       判据 → 数据面/行为面 → 四模块
+    ↓ 定义接口
+module-interfaces.md   每个模块的职责与签名（不含实现）
     ↓ 落到层
-overview.md       四层分离 + 三条贯穿机制
+overview.md      四层分离 + 三条贯穿机制
     ↓ 剩余空间
-open-questions    还没定的、还能优化的
+open-questions   还没定的、还能优化的
 ```
 
 | 从 | 到 | 关系 |
 |---|---|---|
 | topics | modules | 议题→判据→模块（modules §2、§3 的表来自 topics） |
+| modules | module-interfaces | 模块→接口（一一对应） |
 | modules | overview | 模块是**逻辑**划分，四层是**物理**划分 |
 | overview | open-questions | overview 已定的不进 open-questions |
 | research | 全部 | 只提供**参照**，不提供结构 |

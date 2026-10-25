@@ -1,3 +1,9 @@
-.DS_Store
+﻿.DS_Store
 Thumbs.db
-research/
+
+# reference code (external download, not part of this project)
+research/*
+!research/README.md
+
+# keep docs/architecture/research tracked
+!docs/architecture/research/
