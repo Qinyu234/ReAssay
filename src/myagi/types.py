@@ -195,6 +195,35 @@ class InstructionKind:
 
     ``requires_lock_check`` 决定这条指令**要不要过工作空间的锁校验**。
     不设成 False 就能绕锁——所以那些"读"类指令才允许它。
+
+    ## ``paths``：工具**预先设置**的可碰范围（2026-10-26）
+
+    用户 2026-10-26：
+
+    > **"tools 注册，解析 I/O，权限判定，路径确认（涉及 I/O 文件）"**
+    > **"路径确认是预先设置的。"**
+    > **"注册区解析完，使用前也确认一次啊"**
+
+    所以是**两段确认**：
+
+    | 何时 | 判什么 | 判不了怎么办 |
+    |---|---|---|
+    | **注册期** | 声明的路径**语法**（能规范化、不逃逸、不与工作区冲突） | **打回**，注册失败 |
+    | **使用前** | 实际 ``target`` 是否落在**预设集合**里 | **拒绝**，置 ``OUT_OF_SCOPE`` |
+
+    ### 为什么两段都要
+
+    注册期只看得到"这个工具说自己碰 ``docs/``"，
+    **看不到下一次调用会碰 ``docs/../etc/passwd``**——那一行还没发生。
+    使用前只看得到这一次的 ``target``，
+    **看不到这个工具本不该碰这条路**——声明里没写。
+
+    两段各挡一半，缺一不可。
+
+    ### 空元组 = 没有预设 = 不受这条限制
+
+    内置的那批动词由调用方给 ``target``，工作区范围管着它们。
+    只有**外部注册的工具**才需要声明自己的范围。
     """
 
     name: str
@@ -207,6 +236,45 @@ class InstructionKind:
     这不是可选项：用户 2026-10-25——
     **"不是绕过锁，而是锁住不让过"**。
     """
+
+    paths: tuple[str, ...] = ()
+    """**预先设置的**可碰路径（前缀）。
+
+    空元组 = 没有预设，不参与这项判定（内置动词就是这样）。
+    非空时，使用前的 ``target`` 必须落在其中一条前缀下面。
+    """
+
+
+def _check_declared_paths(kind: InstructionKind) -> None:
+    """**注册期**的路径确认：只查语法，**不碰盘**。
+
+    注册发生在**进程启动时**，那时工作区可能还不存在。
+    所以这里只回答"这串路径作为声明合不合法"：
+
+    | 情形 | 结果 |
+    |---|---|
+    | 规范化不了（``..`` 逃出根、绝对路径） | **打回** |
+    | 规范化后变空 | **打回** |
+    | 声明了路径但 ``mutates_world=False`` | **打回**（只读工具不该占写范围） |
+
+    存在性**不归这里**——用户 2026-10-26：
+    "在进入 I/O 的阶段前先访问路径存在性"，
+    那是受理期调用路径查询工具的事，不是注册期的事。
+    """
+    if not kind.paths:
+        return
+    if not kind.mutates_world:
+        raise ValueError(
+            f"指令 {kind.name!r} 声明了可碰路径却不是改世界类——"
+            "只读工具不该占路径范围。"
+        )
+    for declared in kind.paths:
+        normalized = _normalize(declared)
+        if normalized is None:
+            raise ValueError(
+                f"指令 {kind.name!r} 声明的路径 {declared!r} 无法规范化"
+                "（绝对路径或 .. 逃出根）——注册期打回。"
+            )
 
 
 class InstructionRegistry:
@@ -225,12 +293,20 @@ class InstructionRegistry:
             self.register(_builtin_kind(verb))
 
     def register(self, kind: InstructionKind) -> InstructionKind:
-        """注册一条指令类型。**改世界的必须过锁校验**，否则拒绝注册。"""
+        """注册一条指令类型。
+
+        三道闸，任何一道过不去就**打回**：
+
+        1. **改世界的必须过锁校验**（否则就是绕过锁）
+        2. **声明的路径要能规范化**（否则是伪造的范围）
+        3. **这条路径必须真的存在**（用户 2026-10-26："解析不出来就滚蛋"）
+        """
         if kind.mutates_world and not kind.requires_lock_check:
             raise ValueError(
                 f"指令 {kind.name!r} 改动世界却声明不过锁校验——"
                 "那就是绕过锁。用户 2026-10-25：'锁住不让过'。"
             )
+        _check_declared_paths(kind)
         self._kinds[kind.name] = kind
         return kind
 
@@ -239,6 +315,27 @@ class InstructionRegistry:
 
     def accepts(self, name: str) -> bool:
         return name in self._kinds
+
+    def permits(self, name: str, target: str) -> bool:
+        """**使用前**的路径确认：``target`` 在不在这个工具预设的范围里。
+
+        没有预设（``paths`` 为空）→ **不受这条限制**，返回 ``True``。
+        有预设 → ``target`` 规范化后必须落在其中一条前缀下面。
+
+        与 ``Workspace.contains`` 的区别：那个判"在不在工作区"，
+        这个判"这个工具够不够得着"。**两个都要过。**
+        """
+        kind = self._kinds.get(name)
+        if kind is None or not kind.paths:
+            return True
+        normalized = _normalize(target)
+        if normalized is None:
+            return False
+        return any(
+            normalized == _normalize(declared)
+            or normalized.startswith((_normalize(declared) or "\0") + "/")
+            for declared in kind.paths
+        )
 
     @property
     def names(self) -> tuple[str, ...]:

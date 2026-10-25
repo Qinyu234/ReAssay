@@ -59,6 +59,7 @@ from .types import (
     Conflict,
     Entry,
     Instruction,
+    InstructionRegistry,
     InstructionVerb,
     Kind,
     Outcome,
@@ -287,6 +288,7 @@ class Metronome:
         executor: Executor | None = None,
         clock: Clock | None = None,
         interval: float = 1.0,
+        registry: InstructionRegistry | None = None,
     ) -> None:
         self._io = io
         self._text = text
@@ -294,6 +296,12 @@ class Metronome:
         self._executor = executor if executor is not None else handle_text_verb
         self._clock: Clock = clock if clock is not None else LocalClock()
         self._interval = interval
+        # **注册表也进节拍器**：使用前的路径确认要问它"这个工具够不够得着"。
+        #
+        # 它和 io_gate 手里的那份是同一个形状——
+        # 内置动词的 `paths` 是空元组，所以它们**不受这条限制**，
+        # 行为与加入这一项之前**逐字节相同**。
+        self._registry = registry if registry is not None else InstructionRegistry()
         self._state = _State()
         self._history: list[Tick] = []
         # 拍号 → 那一拍结束后的文本检查点。
@@ -577,7 +585,35 @@ class Metronome:
 
         ``bash`` / ``remove`` / ``move`` 可能碰锁住的东西，而我们还不知道内容。
         所以先做 ``check_touch``——**不是绕过锁，是锁住不让过**。
+
+        ## 工具预设范围：**使用前再确认一次**（2026-10-26）
+
+        用户原话：
+
+        > **"tools 注册，解析 I/O，权限判定，路径确认（涉及 I/O 文件）"**
+        > **"注册区解析完，使用前也确认一次啊"**
+
+        注册期已经查过**声明**（合不合法）；这里查**这一次的 target**
+        落不落在预设集合里。两段各挡一半：
+
+        - 注册期挡"声明了一个不存在的范围"
+        - 这里挡"这个工具够不着这条路"
+
+        **与 ``Workspace.contains`` 的区别**：那个判"在不在工作区"，
+        这个判"这个工具够不够得着"。**两个都要过**
+        ——所以工作区内、但工具没声明过的路径，这里是 ``OUT_OF_SCOPE``。
         """
+        if not self._registry.permits(instruction.verb.value, instruction.target):
+            return Outcome(
+                instruction_seq=instruction.seq,
+                verb=instruction.verb,
+                conflict=Conflict.OUT_OF_SCOPE,
+                body=(
+                    f"{instruction.verb.value} {instruction.target} "
+                    "不在该工具注册时声明的路径范围内"
+                ),
+            )
+
         if instruction.verb in _TOUCHING_VERBS:
             touch = self._text.check_touch(instruction.target)
             if touch is not Conflict.NONE:
