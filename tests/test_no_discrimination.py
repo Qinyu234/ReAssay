@@ -13,7 +13,7 @@ import pathlib
 import pytest
 from conftest import LOCKED_CONTENT, LOCKED_PATH, read, write
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import default_registry, FakeIoFile
 from myagi.metronome import FakeClock, Metronome, VirtualText
 from myagi.types import Conflict, Kind, Lock, Workspace
 
@@ -47,7 +47,7 @@ def test_all_origins_produce_identical_outcomes(io: FakeIoFile) -> None:
     for seq, origin in enumerate(ALL_ORIGINS, start=1):
         io.write(read(seq, LOCKED_PATH, origin=origin))
 
-    tick = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0).tick()
+    tick = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0, registry=default_registry()).tick()
     assert len({(o.conflict, o.body) for o in tick.outcomes}) == 1
 
 
@@ -55,7 +55,7 @@ def test_all_origins_produce_identical_entries(io: FakeIoFile) -> None:
     for seq, origin in enumerate(ALL_ORIGINS, start=1):
         io.write(write(seq, f"docs/{origin.value}.md", "同一份内容", origin=origin))
 
-    tick = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0).tick()
+    tick = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0, registry=default_registry()).tick()
     assert len({(e.status, e.conflict, e.content) for e in tick.entries}) == 1
 
 
@@ -75,7 +75,7 @@ def test_a_human_write_is_locked_like_a_model_write(io: FakeIoFile) -> None:
         one = FakeIoFile()
         one.write(write(1, LOCKED_PATH, f"{origin.value} 改的", origin=origin))
         outcomes.append(
-            Metronome(io=one, text=_text(), clock=FakeClock(), interval=0)
+            Metronome(io=one, text=_text(), clock=FakeClock(), interval=0, registry=default_registry())
             .tick()
             .outcomes[0]
             .conflict

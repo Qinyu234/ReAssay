@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import default_registry, FakeIoFile
 from myagi.metronome import FakeClock, Metronome, VirtualText
 from myagi.types import (
     Conflict,
@@ -67,6 +67,7 @@ def _m(locks: tuple[Lock, ...] = (), text: VirtualText | None = None) -> Metrono
         text=text if text is not None else VirtualText(_ws(locks)),
         clock=FakeClock(0.0),
         interval=0.0,
+        registry=default_registry(),
     )
 
 

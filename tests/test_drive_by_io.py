@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from conftest import read, write
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import default_registry, FakeIoFile
 from myagi.metronome import FakeClock, Metronome, VirtualText
 from myagi.types import Workspace
 
@@ -116,8 +116,8 @@ def test_a_multi_instruction_tick_is_reproducible() -> None:
         f.write(write(2, "docs/a.md", "x", seen_at=2.0))
         return f
 
-    a = Metronome(io=mk_io(), text=_text(), clock=FakeClock(), interval=0)
-    b = Metronome(io=mk_io(), text=_text(), clock=FakeClock(), interval=0)
+    a = Metronome(io=mk_io(), text=_text(), clock=FakeClock(), interval=0, registry=default_registry())
+    b = Metronome(io=mk_io(), text=_text(), clock=FakeClock(), interval=0, registry=default_registry())
     a.tick()
     b.tick()
 
@@ -132,8 +132,8 @@ def test_two_metronomes_sharing_one_file_diverge() -> None:
     io = FakeIoFile()
     io.write(read(1))
 
-    a = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0)
-    b = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0)
+    a = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0, registry=default_registry())
+    b = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0, registry=default_registry())
     a.tick()
     b.tick()
 

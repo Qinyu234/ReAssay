@@ -260,7 +260,7 @@ def test_metronome_pending_iff_states_differ(
             {"verb": "write", "target": "docs/a.md", "arg": {"content": b_content}},
         ]
     )
-    metronome = Metronome(io=io, text=VirtualText(_workspace()), clock=FakeClock(0.0), interval=0.0)
+    metronome = Metronome(io=io, text=VirtualText(_workspace()), clock=FakeClock(0.0), interval=0.0, registry=default_registry())
     tick = metronome.tick()
     assert tick.advanced is True
 
@@ -282,7 +282,7 @@ def test_all_identical_writes_never_pend(contents: list[str]) -> None:
             for _ in contents
         ]
     )
-    metronome = Metronome(io=io, text=VirtualText(_workspace()), clock=FakeClock(0.0), interval=0.0)
+    metronome = Metronome(io=io, text=VirtualText(_workspace()), clock=FakeClock(0.0), interval=0.0, registry=default_registry())
     metronome.tick()
     assert metronome.snapshot().conflicts == 0
 
@@ -297,7 +297,7 @@ def test_every_entry_is_retrievable_by_ref(content: str) -> None:
     io = _io_with(
         [{"verb": "write", "target": "docs/a.md", "arg": {"content": content}}]
     )
-    metronome = Metronome(io=io, text=VirtualText(_workspace()), clock=FakeClock(0.0), interval=0.0)
+    metronome = Metronome(io=io, text=VirtualText(_workspace()), clock=FakeClock(0.0), interval=0.0, registry=default_registry())
     metronome.tick()
 
     for entry in metronome.record.entries():
@@ -329,6 +329,7 @@ def test_no_io_and_no_clock_never_advances(interval: float) -> None:
         text=VirtualText(_workspace()),
         clock=FakeClock(0.0),
         interval=interval,
+        registry=default_registry(),
     )
     assert metronome.tick().advanced is True  # 启动那一拍
 
@@ -350,6 +351,7 @@ def test_clock_alone_advances_after_interval(interval: float) -> None:
         text=VirtualText(_workspace()),
         clock=clock,
         interval=interval,
+        registry=default_registry(),
     )
     metronome.tick()  # 启动
 

@@ -284,11 +284,11 @@ class Metronome:
         *,
         io: IoFile,
         text: VirtualText,
+        registry: InstructionRegistry,
         record: Record | None = None,
         executor: Executor | None = None,
         clock: Clock | None = None,
         interval: float = 1.0,
-        registry: InstructionRegistry | None = None,
     ) -> None:
         self._io = io
         self._text = text
@@ -296,12 +296,18 @@ class Metronome:
         self._executor = executor if executor is not None else handle_text_verb
         self._clock: Clock = clock if clock is not None else LocalClock()
         self._interval = interval
-        # **注册表也进节拍器**：使用前的路径确认要问它"这个工具够不够得着"。
+        # **注册表必须是传进来的那一份，不能自己 new。**
         #
-        # 它和 io_gate 手里的那份是同一个形状——
-        # 内置动词的 `paths` 是空元组，所以它们**不受这条限制**，
-        # 行为与加入这一项之前**逐字节相同**。
-        self._registry = registry if registry is not None else InstructionRegistry()
+        # 上一版写的是 ``registry if registry is not None else InstructionRegistry()``——
+        # 于是 ``io_gate`` 一份、``Metronome`` 另一份。
+        # 在 ``io_gate`` 那份里注册了带 ``paths`` 的工具，
+        # ``Metronome`` 那份没有它 → ``permits`` 认不出 → 返回 True
+        # → **工具范围静默失效**。
+        #
+        # 用户 2026-10-26：**"注册通过 I/O 到配置里，都一样的。"**
+        # 一份。所以这里**没有默认值**——调用方必须把同一份传下来，
+        # "一份"这件事从约定变成了类型约束。
+        self._registry = registry
         self._state = _State()
         self._history: list[Tick] = []
         # 拍号 → 那一拍结束后的文本检查点。

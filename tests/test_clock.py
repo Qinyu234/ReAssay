@@ -20,7 +20,7 @@ from __future__ import annotations
 import pytest
 from conftest import read
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import default_registry, FakeIoFile
 from myagi.metronome import FakeClock, LocalClock, Metronome, VirtualText
 from myagi.types import Workspace
 
@@ -46,7 +46,7 @@ def test_local_clock_returns_a_number() -> None:
 def test_clock_is_injectable() -> None:
     """**不能用假时钟的时钟就是测不了的时钟。**"""
     clock = FakeClock(current=42.0)
-    m = Metronome(io=FakeIoFile(), text=_text(), clock=clock, interval=0)
+    m = Metronome(io=FakeIoFile(), text=_text(), clock=clock, interval=0, registry=default_registry())
     m.tick()
     assert m.snapshot().wall == 42.0
 

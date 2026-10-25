@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from conftest import read, write
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import default_registry, FakeIoFile
 from myagi.metronome import Metronome
 from myagi.types import Conflict, Status
 
@@ -161,7 +161,7 @@ def test_content_op_and_path_op_do_conflict() -> None:
         )
     )
 
-    m = Metronome(io=io, text=text, clock=_clock(), interval=0)
+    m = Metronome(io=io, text=text, clock=_clock(), interval=0, registry=default_registry())
     tick = m.tick()
 
     assert [o.conflict for o in tick.outcomes] == [Conflict.STALE, Conflict.STALE]
@@ -189,7 +189,7 @@ def test_verify_commutativity_directly() -> None:
         origin=Kind.MODEL, seen_at=20.0, arg={"old": "world", "new": "there"},
     )
 
-    m = Metronome(io=io, text=text, clock=_clock(), interval=0)
+    m = Metronome(io=io, text=text, clock=_clock(), interval=0, registry=default_registry())
 
     # 两条改的是不同片段 → 交换顺序结果相同 → 不该冲突
     assert m._overlap(a, b) is False
@@ -201,7 +201,7 @@ def test_overlap_detects_order_dependence() -> None:
     from myagi.types import Instruction, InstructionVerb, Kind, Workspace
 
     text = VirtualText(Workspace(name="w", paths=("docs/",)))
-    m = Metronome(io=FakeIoFile(), text=text, clock=_clock(), interval=0)
+    m = Metronome(io=FakeIoFile(), text=text, clock=_clock(), interval=0, registry=default_registry())
 
     a = Instruction(seq=1, verb=InstructionVerb.WRITE, target="docs/x.md",
                     origin=Kind.MODEL, seen_at=1.0, arg={"content": "甲"})
@@ -217,7 +217,7 @@ def test_overlap_is_false_for_same_content() -> None:
     from myagi.types import Instruction, InstructionVerb, Kind, Workspace
 
     text = VirtualText(Workspace(name="w", paths=("docs/",)))
-    m = Metronome(io=FakeIoFile(), text=text, clock=_clock(), interval=0)
+    m = Metronome(io=FakeIoFile(), text=text, clock=_clock(), interval=0, registry=default_registry())
 
     a = Instruction(seq=1, verb=InstructionVerb.WRITE, target="docs/x.md",
                     origin=Kind.MODEL, seen_at=1.0, arg={"content": "甲"})

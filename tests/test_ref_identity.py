@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import default_registry, FakeIoFile
 from myagi.metronome import FakeClock, Metronome, VirtualText
 from myagi.record import Record
 from myagi.types import (
@@ -197,6 +197,7 @@ class TestResolutionRefs:
             text=VirtualText(Workspace(name="w", paths=("docs/",))),
             clock=FakeClock(0.0),
             interval=0.0,
+        registry=default_registry(),
         )
 
     def test_conflict_entries_have_distinct_refs(self) -> None:
@@ -223,6 +224,7 @@ class TestResolutionRefs:
             text=VirtualText(Workspace(name="w", paths=("docs/",))),
             clock=FakeClock(0.0),
             interval=0.0,
+        registry=default_registry(),
         )
         m.tick()
         refs = [e.ref for e in m.record.entries()]

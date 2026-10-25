@@ -23,11 +23,12 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import FakeIoFile, default_registry
 from myagi.metronome import FakeClock, Metronome, VirtualText
 from myagi.record import Record
 from myagi.types import (
     Instruction,
+    InstructionRegistry,
     InstructionVerb,
     Kind,
     Lock,
@@ -54,8 +55,21 @@ def text(workspace: Workspace) -> VirtualText:
 
 
 @pytest.fixture
-def io() -> FakeIoFile:
-    return FakeIoFile()
+def registry() -> InstructionRegistry:
+    """**唯一的一份注册表。**
+
+    用户 2026-10-26："注册通过 I/O 到配置里，都一样的。"
+
+    所以 `io` / `metronome` 两个 fixture 都取这同一份——
+    不是各自 new。`Metronome` 的 `registry` 参数是**必填**的，
+    就是为了让"两份"这件事在类型上做不到。
+    """
+    return default_registry()
+
+
+@pytest.fixture
+def io(registry: InstructionRegistry) -> FakeIoFile:
+    return FakeIoFile(registry=registry)
 
 
 @pytest.fixture
@@ -70,21 +84,33 @@ def record() -> Record:
 
 @pytest.fixture
 def metronome(
-    io: FakeIoFile, text: VirtualText, record: Record, clock: FakeClock
+    io: FakeIoFile,
+    text: VirtualText,
+    record: Record,
+    clock: FakeClock,
+    registry: InstructionRegistry,
 ) -> Metronome:
     """带假时钟、**不主动拍**的节拍器（``interval=0``）。
 
     多数测试只关心"文件变了就推进"，主动拍会引入额外变量。
     """
-    return Metronome(io=io, text=text, record=record, clock=clock, interval=0)
+    return Metronome(
+        io=io, text=text, record=record, clock=clock, interval=0, registry=registry
+    )
 
 
 @pytest.fixture
 def metronome_ticking(
-    io: FakeIoFile, text: VirtualText, record: Record, clock: FakeClock
+    io: FakeIoFile,
+    text: VirtualText,
+    record: Record,
+    clock: FakeClock,
+    registry: InstructionRegistry,
 ) -> Metronome:
     """主动节拍开启（每 10 秒一拍）。"""
-    return Metronome(io=io, text=text, record=record, clock=clock, interval=10.0)
+    return Metronome(
+        io=io, text=text, record=record, clock=clock, interval=10.0, registry=registry
+    )
 
 
 # --------------------------------------------------------------------------

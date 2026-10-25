@@ -13,7 +13,7 @@ import json
 import pytest
 from conftest import bash, edit, list_, read, write
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import default_registry, FakeIoFile
 from myagi.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
 from myagi.types import Instruction, InstructionVerb, Kind, Workspace
 
@@ -180,7 +180,7 @@ def test_executor_is_injectable(io: FakeIoFile) -> None:
         return "自定义结果", f"custom {instruction.seq}"
 
     io.write(write(1, "docs/a.md", "x"))
-    m = Metronome(io=io, text=_text(), executor=custom, clock=FakeClock(), interval=0)
+    m = Metronome(io=io, text=_text(), executor=custom, clock=FakeClock(), interval=0, registry=default_registry())
     tick = m.tick()
 
     assert seen == [1]
@@ -227,7 +227,7 @@ def test_file_io_reads_instructions_from_disk(tmp_path) -> None:
         )
 
     io = FileIoFile(str(p))
-    m = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0)
+    m = Metronome(io=io, text=_text(), clock=FakeClock(), interval=0, registry=default_registry())
     m.tick()
 
     assert m.text.read("docs/a.md") == "来自磁盘"

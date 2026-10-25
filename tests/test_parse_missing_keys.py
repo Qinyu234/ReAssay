@@ -120,6 +120,7 @@ class TestMissingTarget:
             text=VirtualText(Workspace(name="w", paths=("docs/",))),
             clock=FakeClock(0.0),
             interval=0.0,
+        registry=default_registry(),
         )
         m.tick()
         [entry] = m.record.entries()

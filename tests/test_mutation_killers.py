@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import default_registry, FakeIoFile
 from myagi.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
 from myagi.types import (
     Conflict,
@@ -86,7 +86,7 @@ def _ins(
 
 def _metronome() -> Metronome:
     return Metronome(
-        io=FakeIoFile(), text=VirtualText(_ws()), clock=FakeClock(0.0), interval=0.0
+        io=FakeIoFile(), text=VirtualText(_ws()), clock=FakeClock(0.0), interval=0.0, registry=default_registry()
     )
 
 
@@ -112,7 +112,7 @@ class TestOutcomeIdentity:
         ws = _ws((Lock(path="docs/p.md", content="原始"),))
         ins = _ins(InstructionVerb.BASH, "docs/p.md", {"command": "rm docs/p.md"})
         m = Metronome(
-            io=FakeIoFile(), text=VirtualText(ws), clock=FakeClock(0.0), interval=0.0
+            io=FakeIoFile(), text=VirtualText(ws), clock=FakeClock(0.0), interval=0.0, registry=default_registry()
         )
         _assert_outcome_identity(m._execute(ins, None), ins)  # type: ignore[arg-type]
 

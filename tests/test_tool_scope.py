@@ -251,6 +251,7 @@ class TestEndToEnd:
             text=VirtualText(Workspace(name="w", paths=("docs/",))),
             clock=FakeClock(0.0),
             interval=0.0,
+        registry=default_registry(),
         )
         m.tick()
         # 两条写不同内容 → 可交换性判定为冲突 → 都 pending

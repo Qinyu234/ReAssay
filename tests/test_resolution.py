@@ -18,7 +18,7 @@ from __future__ import annotations
 import pytest
 from conftest import LOCKED_CONTENT, LOCKED_PATH, cause_conflict, read, resolve, write
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import default_registry, FakeIoFile
 from myagi.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
 from myagi.types import (
     Conflict,
@@ -187,7 +187,7 @@ def test_baseline_last_write_per_path_wins(io: FakeIoFile) -> None:
         name="w", paths=("docs/",), locks=(Lock(LOCKED_PATH, LOCKED_CONTENT),)
     )
     text = VirtualText(ws)
-    m = Metronome(io=io, text=text, clock=FakeClock(), interval=0)
+    m = Metronome(io=io, text=text, clock=FakeClock(), interval=0, registry=default_registry())
 
     # 第一拍：一条正常写入，让 docs/a.md 存在
     io.write(write(1, "docs/free.md", "初始"))

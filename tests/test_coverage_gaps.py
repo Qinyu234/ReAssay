@@ -18,7 +18,7 @@ from __future__ import annotations
 import pytest
 from conftest import LOCKED_PATH, write
 
-from myagi.io_gate import FakeIoFile
+from myagi.io_gate import default_registry, FakeIoFile
 from myagi.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
 from myagi.types import (
     Conflict,
@@ -42,6 +42,7 @@ def _m(**kw: object) -> Metronome:
         text=_text(),
         clock=FakeClock(),
         interval=0,
+        registry=default_registry(),
         **kw,  # type: ignore[arg-type]
     )
 
@@ -296,6 +297,7 @@ def test_rollback_always_finds_somewhere_to_go() -> None:
         ),
         clock=FakeClock(),
         interval=0,
+        registry=default_registry(),
     )
     io.write(write(1, LOCKED_PATH, "篡改"))
     tick = m.tick()

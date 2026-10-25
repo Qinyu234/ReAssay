@@ -101,7 +101,7 @@ def test_metronome_has_no_polling_loop() -> None:
 
 def test_core_is_testable_without_real_environment() -> None:
     """**能用假件跑完整拍**——这是零磁盘的全部意义。"""
-    from myagi.io_gate import FakeIoFile
+    from myagi.io_gate import FakeIoFile, default_registry
     from myagi.metronome import FakeClock, Metronome, VirtualText
     from myagi.types import Instruction, InstructionVerb, Kind, Workspace
 
@@ -121,6 +121,7 @@ def test_core_is_testable_without_real_environment() -> None:
         text=VirtualText(Workspace(name="w", paths=("docs/",))),
         clock=FakeClock(),
         interval=0,
+        registry=default_registry(),
     )
     tick = m.tick()
 
