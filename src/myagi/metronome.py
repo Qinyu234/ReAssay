@@ -434,61 +434,59 @@ class Metronome:
         return stale
 
     def _overlap(self, a: Instruction, b: Instruction) -> bool:
-        """**各在一份副本上跑一次，看它们有没有覆盖对方的改动。**
+        """**换顺序结果不同 → 冲突；结果相同 → 静默通行。**
 
-        ``True`` = 互相覆盖，需要人判断；``False`` = 静默通行。
+        ``True`` = 需要人判断；``False`` = 静默通行。
 
-        ## 判据的演进（三次才对）
+        ## 判据
 
-        **第一版**比 ``seen_at`` 先后：
+        用户 2026-10-25：
 
-        ```python
-        if a.seen_at >= b.seen_at: stale
-        ```
+        > **"先A后B，先B后A有区别，如果没有就不用在意"**
 
-        问题：它判的是"时间反序"，不是"结果冲突"。
-        ``string_replace`` 与 ``mv`` 作用面完全不相交，也被判冲突。
-
-        **第二版**比最终状态是否**相同**：
-
-        ```python
-        return left.snapshot_state() == right.snapshot_state()
-        ```
-
-        这更糟：作用面不相交时，两边状态**当然不同**
-        （一个改了内容，一个改了路径），于是还是判冲突。
-
-        **现在**比**实际改动集的交集**：
+        所以判的是：**交换执行顺序，最终状态会不会变。**
 
         ```text
-            A 改动集 = {("docs/a.md", "content")}
-            B 改动集 = {("docs/a.md", "removed"), ("docs/b.md", "created")}
-            交集为空 → 静默通行
+            两条都 write docs/a.md "ABC"：
+              先A后B → "ABC"
+              先B后A → "ABC"        → 相同 → 不冲突
+
+            两条分别写 "ABC" / "XYZ"：
+              先A后B → "XYZ"
+              先B后A → "ABC"        → 不同 → 冲突
+
+            edit("hello"→"bye") 与 mv a→b：
+              先编辑后迁移、先迁移后编辑 → 都得到同样的世界
+              → 相同 → 不冲突
         ```
 
-        用户 2026-10-25：**"运行后判断是否相同。不同则进行判定。"**
-        "相同"指的是**改动落在同一处**，不是整块状态一模一样。
-        """
-        base = self._text.snapshot_state()
+        ## 为什么这个判据比前两版都对
 
-        left = self._text.clone()
-        right = self._text.clone()
+        **第一版**比 ``seen_at`` 先后——判的是时间反序，不是结果冲突。
+        ``string_replace`` 与 ``mv`` 作用面不相交，也被判冲突。
+
+        **第二版**比"两边的最终状态是否相同"——作用面不相交时
+        两边状态当然不同，还是误判。
+
+        **第三版**比"改动集是否有交集"——能处理用户那个例子，
+        但会把"两条写同样内容"误判成冲突：
+        它们改动集相同，**可交换顺序结果并不变**。
+
+        **现在**直接测可交换性。这是唯一一个同时满足用户两种直觉的判据：
+        既承认"作用面不相交就不冲突"，也承认"写同样内容也不冲突"。
+        """
+        forward = self._text.clone()
+        backward = self._text.clone()
         try:
-            self._simulate(a, left)
-            self._simulate(b, right)
+            self._simulate(a, forward)
+            self._simulate(b, forward)
+            self._simulate(b, backward)
+            self._simulate(a, backward)
         except Exception:  # noqa: BLE001
             # 跑不了的指令 → 保守判定：认为可能有冲突
             return True
 
-        changed_a = _changes(base, left.snapshot_state())
-        changed_b = _changes(base, right.snapshot_state())
-
-        # **空改动集不参与判定**：一条没改任何东西的指令不可能和谁冲突。
-        # （``bash`` 默认不真跑，就属于这种。）
-        if not changed_a or not changed_b:
-            return False
-
-        return bool(changed_a & changed_b)
+        return forward.snapshot_state() != backward.snapshot_state()
 
     def _simulate(self, instruction: Instruction, twin: VirtualText) -> None:
         """在副本上**完整地应用**一条指令的效果。
@@ -891,49 +889,6 @@ def _may_intersect(a: str, b: str) -> bool:
 def _norm(path: str) -> str | None:
     """路径规范化。**不接触文件系统**，只做字符串层面的段处理。"""
     return _normalize(path)
-
-
-def _changes(before: dict[str, str], after: dict[str, str]) -> set[tuple[str, str]]:
-    """算出两次状态之间的**实际改动**：``{(路径, 改动类型)}``。
-
-    改动类型只有三种：
-
-    - ``"content"`` —— 路径存在，内容不同
-    - ``"created"`` —— 路径原本没有，现在有
-    - ``"removed"`` —— 路径原本有，现在没有
-
-    ## 为什么按 (路径, 类型) 而不只按路径
-
-    因为**改内容**和**删路径**是两件事。
-
-    用户 2026-10-25 的例子：``string_replace`` 改 ``docs/a.md`` 的内容，
-    ``mv docs/a.md → docs/b.md`` 让 ``docs/a.md`` 消失。
-    若只按路径算，两者都"动了 docs/a.md" → 判冲突。
-
-    但它们做的是不同的事：一个改内容，一个移走。
-    **按 (路径, 类型) 算，A 是 ``("docs/a.md", "content")``，
-    B 是 ``("docs/a.md", "removed")`` 加 ``("docs/b.md", "created")``**
-    ——**没有交集**，静默通行。
-
-    两条 write 同一文件 → 都是 ``("docs/a.md", "content")`` → 有交集 → 冲突。
-
-    ## 一个已知的边界
-
-    "改内容"和"移走"确实可能互相破坏（移走了，改内容就没意义）。
-    但那是**真正执行时**的问题（``check_touch`` 会拦），
-    不是"两条指令的判定"要解决的问题。这里只判断
-    **两条指令是不是在做同一件事**。
-    """
-    changes: set[tuple[str, str]] = set()
-    for path, content in after.items():
-        if path not in before:
-            changes.add((path, "created"))
-        elif before[path] != content:
-            changes.add((path, "content"))
-    for path in before:
-        if path not in after:
-            changes.add((path, "removed"))
-    return changes
 
 
 # --------------------------------------------------------------------------

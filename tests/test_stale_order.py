@@ -98,13 +98,29 @@ def test_reads_do_not_participate(metronome: Metronome, io: FakeIoFile) -> None:
 # ------------------------------------- 核心用例：内容操作 vs 路径操作
 
 
-def test_content_op_and_path_op_can_coexist() -> None:
-    """**用户 2026-10-25 给的例子。**
+def test_content_op_and_path_op_do_conflict() -> None:
+    """**用户 2026-10-25 的例子，结论是"算冲突"。**
 
-    `string_replace` 动内容，`mv` 动路径——**结果可以共存，静默通行。**
+    他自己给的例子是：`string_replace` 只影响内容，
+    若同时有文件迁移，看起来"工作区/影响没有冲突"。
 
-    这正是"先构建工作区再判断"想要的：
-    不是"同一个 target 就冲突"，而是"实际改的东西撞不撞"。
+    但按最终确认的判据——**"先A后B，先B后A有区别，如果没有就不用在意"**：
+
+    ```text
+        先 edit 后 move:  docs/b.md 里是 "bye world"（改到了）
+        先 move 后 edit:  a 已被移走，edit 改不到 → "hello world"
+    ```
+
+    **结果真的不同**，所以要人判断。
+
+    ## 为什么不是"作用面不相交"
+
+    在**抽象的维度**上（内容 vs 路径）它们不相交。
+    但**在这个具体的世界里**，`move` 让 `edit` 的目标消失了——
+    两个操作对彼此的真实影响是连着的。
+
+    > "作用面"不能靠分类推，**要靠跑出来看**。
+    > 这正是用户说"运行后判断"而不是"声明影响面"的原因。
     """
     from myagi.metronome import VirtualText
     from myagi.types import (
@@ -124,7 +140,6 @@ def test_content_op_and_path_op_can_coexist() -> None:
     text.apply("docs/a.md", "hello world")
     io = FakeIoFile()
 
-    # 两条都指向 docs/a.md，但一个动内容、一个动路径
     io.write(
         Instruction(
             seq=1,
@@ -149,9 +164,67 @@ def test_content_op_and_path_op_can_coexist() -> None:
     m = Metronome(io=io, text=text, clock=_clock(), interval=0)
     tick = m.tick()
 
-    assert [o.conflict for o in tick.outcomes] == [Conflict.NONE, Conflict.NONE], (
-        "内容替换与路径迁移不该互相判冲突——它们的结果可以共存"
+    assert [o.conflict for o in tick.outcomes] == [Conflict.STALE, Conflict.STALE]
+
+
+def test_verify_commutativity_directly() -> None:
+    """**直接验交换顺序**——判据就是这个，不该只在间接用例里验。
+
+    两个相同的 edit 作用于同一位置，交换顺序结果相同 → 不冲突。
+    """
+    from myagi.metronome import VirtualText
+    from myagi.types import Instruction, InstructionVerb, Kind, Workspace
+
+    ws = Workspace(name="w", paths=("docs/",))
+    text = VirtualText(ws)
+    text.apply("docs/a.md", "hello world")
+    io = FakeIoFile()
+
+    a = Instruction(
+        seq=1, verb=InstructionVerb.EDIT, target="docs/a.md",
+        origin=Kind.MODEL, seen_at=10.0, arg={"old": "hello", "new": "bye"},
     )
+    b = Instruction(
+        seq=2, verb=InstructionVerb.EDIT, target="docs/a.md",
+        origin=Kind.MODEL, seen_at=20.0, arg={"old": "world", "new": "there"},
+    )
+
+    m = Metronome(io=io, text=text, clock=_clock(), interval=0)
+
+    # 两条改的是不同片段 → 交换顺序结果相同 → 不该冲突
+    assert m._overlap(a, b) is False
+
+
+def test_overlap_detects_order_dependence() -> None:
+    """两条写不同内容 → 顺序依赖 → 算冲突。"""
+    from myagi.metronome import VirtualText
+    from myagi.types import Instruction, InstructionVerb, Kind, Workspace
+
+    text = VirtualText(Workspace(name="w", paths=("docs/",)))
+    m = Metronome(io=FakeIoFile(), text=text, clock=_clock(), interval=0)
+
+    a = Instruction(seq=1, verb=InstructionVerb.WRITE, target="docs/x.md",
+                    origin=Kind.MODEL, seen_at=1.0, arg={"content": "甲"})
+    b = Instruction(seq=2, verb=InstructionVerb.WRITE, target="docs/x.md",
+                    origin=Kind.MODEL, seen_at=2.0, arg={"content": "乙"})
+
+    assert m._overlap(a, b) is True
+
+
+def test_overlap_is_false_for_same_content() -> None:
+    """两条写同样内容 → 顺序无关 → 不算冲突。"""
+    from myagi.metronome import VirtualText
+    from myagi.types import Instruction, InstructionVerb, Kind, Workspace
+
+    text = VirtualText(Workspace(name="w", paths=("docs/",)))
+    m = Metronome(io=FakeIoFile(), text=text, clock=_clock(), interval=0)
+
+    a = Instruction(seq=1, verb=InstructionVerb.WRITE, target="docs/x.md",
+                    origin=Kind.MODEL, seen_at=1.0, arg={"content": "甲"})
+    b = Instruction(seq=2, verb=InstructionVerb.WRITE, target="docs/x.md",
+                    origin=Kind.MODEL, seen_at=2.0, arg={"content": "甲"})
+
+    assert m._overlap(a, b) is False
 
 
 # ------------------------------------------------- 同路径包含关系
@@ -193,27 +266,48 @@ def test_three_writes_conflict(metronome: Metronome, io: FakeIoFile) -> None:
     assert all(o.conflict is Conflict.STALE for o in tick.outcomes)
 
 
-def test_two_identical_writes_still_conflict(
+def test_two_identical_writes_do_not_conflict(
     metronome: Metronome, io: FakeIoFile
 ) -> None:
-    """**两条写同样内容 → 仍然 pending。**
+    """**两条写同样内容 → 静默通行。**
 
-    ## 这里要分清两种"相同"
+    用户 2026-10-25：**"先A后B，先B后A有区别，如果没有就不用在意"**
 
-    | 问的问题 | 例子 | 结论 |
-    |---|---|---|
-    | **两条指令之间**相同吗 | 两条都 `write "ABC"` | **仍然冲突** |
-    | **改完与改之前**相同吗 | 原内容就是 `"ABC"`，写 `"ABC"` | **净改动为零，静默通行** |
+    ```text
+        先 A 后 B → "ABC"
+        先 B 后 A → "ABC"        → 结果相同 → 不用管
+    ```
 
-    **前者不该放过**：两条都在改 ``docs/a.md``。
-    即使这次要写的内容恰好一样，**第二个写入仍然是覆盖了第一条的位置**——
-    而如果中间有别的东西动过它，结果就不同了。
-    判定看的是"改动落在哪里"，不是"内容字面等不等"。
+    这是"可交换性"判据最直接的应用：
+    两条指令的**顺序不影响结果**，就没有理由打扰人。
 
-    后者是净效果为零（参见 ``test_write_back_original_is_silent``）。
+    ## 与前两版的区别
+
+    - 比 ``seen_at``：会判冲突（错）
+    - 比改动集交集：也会判冲突（**两条都改了 docs/a.md**，错）
+    - 比交换顺序的结果：**相同 → 不冲突**（对）
     """
     io.write(write(1, "docs/a.md", "同样内容", seen_at=10.0))
     io.write(write(2, "docs/a.md", "同样内容", seen_at=20.0))
+
+    tick = metronome.tick()
+
+    assert [o.conflict for o in tick.outcomes] == [Conflict.NONE, Conflict.NONE]
+    assert metronome.text.read("docs/a.md") == "同样内容"
+
+
+def test_two_different_writes_do_conflict(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    """**两条写不同内容 → 结果取决于顺序 → 冲突。**
+
+    ```text
+        先 A("甲") 后 B("乙") → "乙"
+        先 B("乙") 后 A("甲") → "甲"       → 不同 → 需要人判断
+    ```
+    """
+    io.write(write(1, "docs/a.md", "甲", seen_at=10.0))
+    io.write(write(2, "docs/a.md", "乙", seen_at=20.0))
 
     tick = metronome.tick()
 
@@ -223,10 +317,10 @@ def test_two_identical_writes_still_conflict(
 def test_write_back_original_is_silent(
     metronome: Metronome, io: FakeIoFile
 ) -> None:
-    """**写回原内容 → 净改动为零 → 静默通行。**
+    """**写回原内容** → 世界没变 → 静默通行。
 
-    这是"改完和以前一样"，与上面不同：这里只有**一条**指令，
-    而它的净效果是空的——没动任何东西。
+    这是"改完与改之前相同"，和"两条指令之间相同"是两件事：
+    这里只有**一条**指令，而它的净效果是空的。
     """
     metronome.text.apply("docs/a.md", "原内容")
     io.write(write(1, "docs/a.md", "原内容"))
@@ -236,13 +330,12 @@ def test_write_back_original_is_silent(
     assert tick.outcomes[0].conflict is Conflict.NONE
 
 
-def test_empty_change_set_never_conflicts(
+def test_bash_that_changes_nothing_never_conflicts(
     metronome: Metronome, io: FakeIoFile
 ) -> None:
     """净改动为零的指令不参与冲突判定。
 
-    用 ``bash``：默认执行器只记录不跑，净改动为空。
-    它和目标文件之间不可能有冲突——**因为它什么都没改**。
+    ``bash`` 默认执行器只记录不跑——交换顺序结果当然一样。
     """
     from myagi.types import Instruction, InstructionVerb, Kind
 
