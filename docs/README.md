@@ -3,6 +3,7 @@
 **更新：** 2026-10-25
 **规则：** 活文件在 `docs/`；`archive/` 只放历史版本，不再修改。
 **关于 skill：** **不要随意创造自己的 skill**（模型是 harness 产物，默认 tools 才关键）。这不是禁止，是要求克制。
+已装载的三个协作 skill 在 [`.dsh/skills/`](../.dsh/skills/README.md)，逐条处置在 [provenance.md](../.dsh/skills/magi-brainstorming/references/provenance.md)。
 
 ---
 

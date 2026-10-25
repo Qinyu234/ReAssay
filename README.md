@@ -29,6 +29,7 @@
 | **准备写代码** | [docs/architecture/module-interfaces.md](docs/architecture/module-interfaces.md) |
 | **找外部依据** | [docs/architecture/research/](docs/architecture/research/README.md) |
 | **看参考代码库** | [research/](research/README.md) |
+| **知道我怎么和你协作** | [.dsh/skills/](.dsh/skills/README.md)（协作 skill） |
 
 ---
 
@@ -88,17 +89,29 @@ MyAgi/
 
 **这不是禁止，是要求克制**——先问"模型是否已经会"，再问"是否需要加"。
 
+### 但我们确实装了几个
+
+项目推进的实际困难是**人与模型之间的协作**：我在不确定时倾向于往下推，而不是停下确认。装三个 skill 正是为了堵这类失败：
+
+| Skill | 堵什么 | 来源 |
+|---|---|---|
+| `magi-brainstorming` | 在错误理解上推进 | 改自 superpowers `brainstorming` |
+| `magi-writing-plans` | 计划不可执行 / 被偷偷改 | 改自 superpowers `writing-plans` |
+| `magi-verification-before-claiming` | 没验证就说完成 | 改自 superpowers `verification-before-completion` |
+
+**不是自创，是改装**：采用的三条都是**现成的 harness skill**，逐条处置（改了什么、没装什么、为什么）记在 [.dsh/skills/README.md](.dsh/skills/README.md) 与 [provenance.md](.dsh/skills/magi-brainstorming/references/provenance.md)。
+
+**不冲突**：这条要求的是"不要**凭空**造"，而这里造的是**贴着真实失败**的。判据是——**每次修改都要能回答：它对应哪一次实际发生的失败？**
+
 ---
 
 ## 一个已知问题
 
-`docs/architecture/topics.md` **约 4% 内容在 2026-10-25 的一次编辑事故中丢失**（UTF-8 被按 GBK 重写）。已恢复 96%，剩余 1129 处标记为 `【】`。
+`docs/architecture/topics.md` 曾在 2026-10-25 的一次编辑事故中**约 4% 字面丢失**（UTF-8 被按 GBK 重写）。
 
-- **结构完整**（90 个标题、1088 行全在）
-- **语义可读**
-- **逐字不准确**
-
-文件顶部已标注。**不隐瞒这件事**——它也是本设计强调"可指认、可回溯"的一个反例。
+- **已处置**：2026-10-25 按"核对重写"重建为 v0.5，**0 处标记残留**，结构与判据保留
+- **性质**：核对重写，**不是**逐字复原；损坏版本留在 git `5c712ac`
+- **为什么留着这段记录**：它是本设计强调"可指认、可回溯、可回退"的一个反例——**事故本身成了判据的来源**
 
 ---
 

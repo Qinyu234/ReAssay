@@ -758,6 +758,18 @@ Pi 的 `ctx.ui`（`select`/`confirm`/`input`/`editor`/`notify`/`setStatus`/`setW
 
 **理由**：**现有模型几乎都基于其 harness 建立**。默认 tools 绝对重要；凭空增加的 skill 与训练分布冲突。
 
+**已装载的三个**（2026-10-26，`.dsh/skills/`）——**这是上面那条的正面用法，不是例外**：
+
+| skill | 堵什么 | 来源 |
+|---|---|---|
+| `magi-brainstorming` | 在错误理解上推进 | 改自 superpowers `brainstorming` |
+| `magi-writing-plans` | 计划不可执行 / 被悄悄改 | 改自 superpowers `writing-plans` |
+| `magi-verification-before-claiming` | 未验证就宣称完成 | 改自 superpowers `verification-before-completion` |
+
+判据：**"不要随意"= 不要凭空造**。这三个改自现成 harness skill，
+**每条都能指认一次真实发生的失败**（详见 [.dsh/skills/README.md](../../.dsh/skills/README.md)）。
+**没有对应失败的修改不应加入。**
+
 ### 8.2 登记表
 
 | # | 抽象 | 处置 | 说明 |
