@@ -12,10 +12,10 @@
 
 | 项 | 状态 |
 |---|---|
-| **阶段** | 设计阶段——**尚未开始代码** |
+| **阶段** | 设计阶段 + **第一版零 I/O 骨架代码** |
 | **已定** | 三条总原则、四条硬约束、八个议题、七份模块接口 |
-| **未定** | 节拍器拍间隔、`authorize` 判定规则、bootstrap agent 形态、运行时抽象 |
-| **代码** | **零**——先设计模块与接口，再设计实现 |
+| **未定** | 节拍器拍间隔、`authorize` 与 `verify` 的判定规则、bootstrap agent 形态、运行时抽象 |
+| **代码** | **`src/myagi/`**——metronome / record / io_gate 三件可跑；judgment 只有接口 |
 
 ---
 
@@ -27,6 +27,7 @@
 | **知道判据**（不能违背什么） | [docs/MyAgi-design-principles.md](docs/MyAgi-design-principles.md) §三·五、§一 |
 | **知道架构** | [docs/architecture/](docs/architecture/README.md) |
 | **准备写代码** | [docs/architecture/module-interfaces.md](docs/architecture/module-interfaces.md) |
+| **看第一版代码** | [src/](src/README.md)（零 I/O 骨架，48 测试通过） |
 | **找外部依据** | [docs/architecture/research/](docs/architecture/research/README.md) |
 | **看参考代码库** | [research/](research/README.md) |
 | **知道我怎么和你协作** | [.dsh/skills/](.dsh/skills/README.md)（协作 skill） |
@@ -64,6 +65,15 @@
 
 ```text
 MyAgi/
+├── src/myagi/     第一版代码（Python，uv 管理）
+│   ├── types.py          不可变值类型（Ref / Snapshot / Entry / Evidence）
+│   ├── record.py         记录面：不可变条目
+│   ├── io_gate.py        I/O 入口：唯一的外部接触点
+│   ├── metronome.py      节拍器：纯时序决策器，零 I/O
+│   └── judgment.py       行为判定：**只有接口，没有实现**
+│
+├── tests/         48 个测试，不接触文件系统 / 网络 / 进程
+│
 ├── docs/          设计文档（全部活的思考在这里）
 │   ├── README.md              ← 文档总入口
 │   ├── MyAgi-design-principles.md   原则层
@@ -76,7 +86,7 @@ MyAgi/
 │   ├── cordis/           可逆副作用的插件框架
 │   └── mini-swe-agent/   最小形态的 agent
 │
-└── （代码目录尚未建立）
+└── .dsh/skills/   协作 skill（改善人机交互，不是产品代码）
 ```
 
 ---

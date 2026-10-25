@@ -1,4 +1,4 @@
-﻿.DS_Store
+.DS_Store
 Thumbs.db
 
 # reference code (external download, not part of this project)
@@ -7,3 +7,11 @@ research/*
 
 # keep docs/architecture/research tracked
 !docs/architecture/research/
+
+# python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+*.egg-info/
