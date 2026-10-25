@@ -1,6 +1,6 @@
 # architecture/research/ — 证据层
 
-**更新：** 2026-10-25
+**更新：** 2026-10-26
 
 > **这一层回答：凭什么这么说。**
 >
@@ -13,7 +13,9 @@
 
 | 文件 | 内容 |
 |---|---|
-| **[external-practice.md](external-practice.md)** | 合并原五份调研：Pi / Cordis / mini-swe-agent / Scion / C 端框架 / CC-OpenCode-AMP / SWE 明星 / 议题四五文献 |
+| **[external-practice.md](external-practice.md)** | 合并原五份调研：Pi / Cordis / mini-swe-agent / Scion / C 端框架 / CC-OpenCode-AMP / SWE 明星 / 议题四五文献；**§9.5 沙箱调研** |
+| **[module-mapping.md](module-mapping.md)** | 我们的模块 ← 参照了谁；**§9.5 与 DSH 沙箱栈的逐条对照** |
+| **[sandbox-options.md](sandbox-options.md)** | **市面沙箱选型**：bwrap / Landlock / Seatbelt / 受限令牌 / gVisor / E2B，哪些能复用 |
 
 **为什么合并**：原本是 `pi-analysis` / `cape-frameworks-analysis` / `external-practice-reversals` / `topic4-5-industry-practice` / `swe-skills-practice` 五份，互相重复引用 Pi 和 Claude Code。合并后只有一处陈述。
 
@@ -32,6 +34,8 @@
 | Claude Code / OpenCode / AMP 推翻了什么 | §6 |
 | TDFlow 的硬数据、superpowers 的实测缺陷 | §7 |
 | 议题四/五的文献（结论：帮助有限） | §8 |
+| **DSH 沙箱栈与我们逐条对照** | [module-mapping.md](module-mapping.md) §9.5 |
+| **哪些沙箱能直接复用** | [sandbox-options.md](sandbox-options.md) |
 
 ---
 
