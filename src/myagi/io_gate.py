@@ -16,7 +16,7 @@ OS 的做法：内核不直接做 I/O，所有 I/O 收敛到 syscall 门。
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterable, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from .types import Kind, Request, Result
 
@@ -102,12 +102,6 @@ class FakeChannel:
         self._inbox.append(
             Result(request_id=request.id, body=body, error=error)
         )
-
-    def reply_all(self, bodies: Iterable[str] | None = None) -> None:
-        """对已发出的每一条请求回一份空结果。"""
-        items = list(bodies) if bodies is not None else [""] * len(self.sent)
-        for request, body in zip(self.sent, items, strict=False):
-            self.reply(request, body=body)
 
 
 class FakeGate:

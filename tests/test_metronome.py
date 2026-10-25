@@ -88,6 +88,72 @@ def test_snapshot_identity_is_stable_and_changes_with_tick(
     assert metronome.snapshot().identity != a.identity
 
 
+def test_seals_participate_in_snapshot_identity() -> None:
+    """**封印必须进指纹**——它是外部世界进入快照的唯一形态。
+
+    mutation 报告 D-2：杀掉"seals 没进 identity"的变异体。
+    反例搜索：构造两个只有 seals 不同的 Metronome，在**同一 now、同一 tick** 下
+    比较指纹。若相等，说明 seals 没参与指认——那"外部世界与本地快照属同一时刻"
+    这条判据就落空了。
+    """
+    bare = Metronome(version="v0")
+    sealed = Metronome(version="v0", seals={"docs/spec.md": "abc"})
+
+    bare.tick(1.0)
+    sealed.tick(1.0)
+
+    assert bare.snapshot().identity != sealed.snapshot().identity
+    assert sealed.snapshot().seals == (("docs/spec.md", "abc"),)
+
+
+def test_seals_order_does_not_matter() -> None:
+    """封印是**集合**（判据 #11 的同一条精神），顺序不该影响指纹。"""
+    a = Metronome(version="v0", seals={"b": "2", "a": "1"})
+    b = Metronome(version="v0", seals={"a": "1", "b": "2"})
+    a.tick(1.0)
+    b.tick(1.0)
+    assert a.snapshot().identity == b.snapshot().identity
+
+
+def test_seals_round_trip_field_by_field() -> None:
+    """每一道封印都要原样回来。
+
+    mutation 报告 B 类唯一有真实风险的一处：往返测试里
+    "to_json 少写、from_json 少读"两边同时错，往返仍相等。
+    """
+    from myagi.types import Snapshot
+
+    m = Metronome(version="v3", seals={"x.py": "111", "y.md": "222"})
+    m.tick(4.0)
+    s = m.snapshot()
+    r = Snapshot.from_json(s.to_json())
+
+    assert r.seals == (("x.py", "111"), ("y.md", "222"))
+    assert r.version == "v3"
+    assert r.tick == 1        # 这是第一次 tick
+    assert r.now == 4.0
+    assert r.identity == s.identity
+
+
+def test_mark_sent_sets_in_flight_state(metronome: Metronome) -> None:
+    """**标记发出**必须真的把状态改成 ``IN_FLIGHT``。
+
+    mutation 报告 D-1：杀掉"mark_sent 没改状态"的变异体。
+    反例搜索：若 mark_sent 是空操作，``state()`` 里该请求仍是 ``QUEUED``。
+    """
+    metronome.tick(1.0)
+    req = metronome.request(Kind.MODEL)
+    before = dict((r[0], r[1]) for r in metronome.state().requests)
+    assert before[req.id] is RequestStatus.QUEUED
+
+    metronome.mark_sent([req])
+
+    after = dict((r[0], r[1]) for r in metronome.state().requests)
+    assert after[req.id] is RequestStatus.IN_FLIGHT
+    assert req in metronome.pending()          # 没回来
+    assert req not in metronome.tick(2.0).pending  # 不在"待处理"
+
+
 def test_snapshot_round_trips_through_json(metronome: Metronome) -> None:
     """快照可序列化、可重放。"""
     from myagi.types import Snapshot

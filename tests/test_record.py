@@ -161,3 +161,35 @@ def test_actor_is_not_discriminated(record: Record) -> None:
     for actor in ("human", "model", "tool"):
         e = record.append(f"{actor} 写的", snapshot=_snap(1), actor=actor)
         assert record.get(e.ref).provenance.actor == actor
+
+
+def test_record_is_iterable_in_write_order(record: Record) -> None:
+    """``__iter__`` 等于 ``entries()``，顺序是写入顺序。
+
+    mutation 报告 D-3：杀掉"迭代顺序错乱"的变异体。
+    """
+    payloads = ["一", "二", "三"]
+    for i, p in enumerate(payloads):
+        record.append(p, snapshot=_snap(i), actor="human")
+
+    assert [e.payload for e in record] == payloads
+    assert list(record) == list(record.entries())
+
+
+def test_request_is_hashable_and_distinguishes_fields() -> None:
+    """``Request`` 可作 dict/set 的键，且不同请求不撞。
+
+    mutation 报告 D-4：杀掉"__hash__ 退化成常量"的变异体。
+    反例搜索：若 hash 恒为同一值，两个不同 kind 的请求会落到同一个桶里——
+    这里直接检查它们的 hash 不相等（在实际取值上足够）。
+    """
+    from myagi.types import Kind, Request
+
+    a = Request(id="a", kind=Kind.MODEL, snapshot="s1")
+    b = Request(id="b", kind=Kind.MODEL, snapshot="s1")
+    c = Request(id="a", kind=Kind.ENVIRONMENT, snapshot="s1")
+
+    assert hash(a) != hash(b)
+    assert hash(a) != hash(c)
+    assert len({a, b, c}) == 3
+    assert {a: "x"}[a] == "x"
