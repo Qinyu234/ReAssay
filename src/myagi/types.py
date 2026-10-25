@@ -32,6 +32,7 @@ __all__ = [
     "InstructionVerb",
     "Status",
     "Conflict",
+    "Resolution",
     "Ref",
     "Instruction",
     "Outcome",
@@ -78,7 +79,15 @@ class InstructionVerb(str, Enum):
     """局部替换：给定 ``old`` 与 ``new``。比 WRITE 窄，便于校验。"""
 
     LIST = "list"
-    """列一个目录。""" ""
+    """列一个目录。"""
+
+    RESOLVE = "resolve"
+    """**裁决一个冲突。** 目标是被裁决的条目序号（``arg["entry"]``），
+    ``arg["resolution"]`` 是 ``Resolution`` 的取值。
+
+    这是人类从**前端**做选择后写进 I/O 文件的指令——**仍然走同一扇门**。
+    用户 2026-10-25：**"前端交互，然后传入 I/O。"**
+    """
 
 
 class Status(str, Enum):
@@ -103,6 +112,37 @@ class Conflict(str, Enum):
 
     OUT_OF_SCOPE = "out_of_scope"
     """目标不在工作空间内。工作空间**一次定死**，范围外不管。"""
+
+
+class Resolution(str, Enum):
+    """**冲突的裁决。只有两种**（用户 2026-10-25）。
+
+    > **"pending。等待前端确认，只有两个选择。"**
+
+    ## 1. ``ROLLBACK`` —— 回退到没有上一轮冲突的快照
+
+    > 用户：**"回退到没有上一轮冲突的快照"**
+
+    不是"回到上一拍"，是**回到最近一个还没有冲突的时刻**。
+    从那个快照之后产生的所有待确认条目一并作废。
+
+    ## 2. ``BASELINE`` —— 新建 baseline，等价指令替换全部
+
+    > 用户：**"使用等价指令，让文件夹追踪保持连贯性。"**
+
+    关键在"连贯性"：**不删历史、不直接改内容**，
+    而是生成一条**等价指令**达成同一结果。
+    这样"谁在什么时候改了什么"这条链不断。
+
+    ## 为什么不做"计算最小变动"
+
+    > 用户：**"高级功能可以做一个计算最小变动，但是没有必要。"**
+
+    那是优化，不是判据。**没有它，裁决仍然成立。**
+    """
+
+    ROLLBACK = "rollback"
+    BASELINE = "baseline"
 
 
 # --------------------------------------------------------------------------
@@ -225,6 +265,14 @@ class Outcome:
     content: str | None = None
     """执行后目标的**新内容指纹**。``None`` 表示世界没变。"""
 
+    new_content: str = ""
+    """执行后目标的**内容原文**。空串表示世界没变。
+
+    为什么要原文而不是只要指纹：baseline 裁决要按路径重放等价指令，
+    而**指纹还原不出内容**。只记指纹的版本逼得实现去解析展示字符串——
+    那是把展示格式当数据契约。
+    """
+
     def to_json(self) -> dict[str, Any]:
         return _wire_of(self)
 
@@ -236,6 +284,7 @@ class Outcome:
             conflict=Conflict(data["conflict"]),
             body=str(data.get("body", "")),
             content=data.get("content"),
+            new_content=str(data.get("new_content", "")),
         )
 
     @property
@@ -375,7 +424,11 @@ class Snapshot:
     > **"根据 I/O 文件监听，如果 I/O 文件有变更，我们再下一步。"**
 
     所以 ``tick`` 不接收 ``now``——**推进的理由是"文件变了"本身**。
-    快照里的 ``io_digest`` 就是那一刻 I/O 文件的指纹。
+
+    ``conflicts`` 是**这一拍时累计的未裁决冲突数**。
+    它进快照的理由是：用户说"回退到**没有上一轮冲突的快照**"——
+    那就必须有办法从快照本身判断"这个快照有没有冲突"，
+    而不是回到记录面去数。**判据要在指认里，不在推导里。**
     """
 
     tick: int
@@ -390,6 +443,9 @@ class Snapshot:
     read_seq: int
     """已消费到第几条指令。"""
 
+    conflicts: int = 0
+    """该快照时**尚未裁决**的冲突数。``0`` 表示这是可回退的干净点。"""
+
     def to_json(self) -> dict[str, Any]:
         return _wire_of(self)
 
@@ -400,11 +456,17 @@ class Snapshot:
             io_digest=str(data["io_digest"]),
             workspace=str(data["workspace"]),
             read_seq=int(data["read_seq"]),
+            conflicts=int(data.get("conflicts", 0)),
         )
 
     @property
     def identity(self) -> str:
         return digest(self.to_json())
+
+    @property
+    def is_clean(self) -> bool:
+        """**没有未裁决冲突的快照。** 回退的目标就是最近一个是 clean 的。"""
+        return self.conflicts == 0
 
 
 # --------------------------------------------------------------------------
@@ -445,6 +507,21 @@ class Entry:
     provenance: Provenance
     instruction_seq: int | None = None
     """由哪条指令产生。``None`` 表示不是指令产生的（例如系统初始化）。"""
+
+    target: str = ""
+    """这条记录作用在哪个路径上。**空串表示没有路径**（例如裁决记录）。
+
+    字段单独存在的理由：baseline 裁决要**按路径**重放等价指令。
+    如果从 ``payload`` 里用字符串切分去猜路径，那就是把展示格式当数据契约——
+    改一句措辞就静默失效。
+    """
+
+    content: str = ""
+    """这条记录要写入的**内容原文**。空串表示"这条记录不改内容"（READ / 裁决）。
+
+    与 ``target`` 同一条理由：baseline 裁决必须拿得到原文才能重放等价指令。
+    记 ``Outcome.content``（指纹）不够——**指纹不能还原内容**。
+    """
 
     conflict: Conflict = Conflict.NONE
     """若不是 ``NONE``，说明这条是**待裁决的冲突**。"""

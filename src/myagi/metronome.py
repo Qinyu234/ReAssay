@@ -57,7 +57,10 @@ from .types import (
     Kind,
     Outcome,
     Provenance,
+    Ref,
+    Resolution,
     Snapshot,
+    Status,
     Tick,
     Workspace,
     digest,
@@ -97,6 +100,7 @@ class VirtualText:
         self._content: dict[str, str] = {
             lock.path: lock.content for lock in workspace.locks
         }
+        self._history: list[dict[str, str]] = [dict(self._content)]
 
     @property
     def workspace(self) -> Workspace:
@@ -122,6 +126,34 @@ class VirtualText:
     def apply(self, target: str, new_content: str) -> None:
         """真正写入。**调用方必须先 ``check``。**"""
         self._content[target] = new_content
+
+    # ------------------------------------------------------------ 快照
+
+    def checkpoint(self) -> int:
+        """记下当前内容，返回它的序号。
+
+        用户 2026-10-25：**"回退到没有上一轮冲突的快照。"**
+
+        没有这一步就退不回去——"冲突前的文本是什么"必须被真的存下来，
+        不能指望"外部改的东西没生效"就等于"内容没变"
+        （同一拍里没有冲突的那些写入**是生效了的**）。
+        """
+        self._history.append(dict(self._content))
+        return len(self._history) - 1
+
+    def restore(self, checkpoint: int) -> None:
+        """回到某个检查点。
+
+        **不删除历史**，只是把当前内容换回去——
+        历史面照样记得发生过什么（判据 #9）。
+        """
+        if not 0 <= checkpoint < len(self._history):
+            raise NotFound(f"没有第 {checkpoint} 个检查点。")
+        self._content = dict(self._history[checkpoint])
+
+    @property
+    def last_checkpoint(self) -> int:
+        return len(self._history) - 1
 
 
 # 一个执行器：给定指令，返回 (新内容 | None, 摘要)
@@ -159,6 +191,14 @@ class Metronome:
         self._executor = executor if executor is not None else handle_text_verb
         self._state = _State()
         self._history: list[Tick] = []
+        # 拍号 → 那一拍动手前文本区的检查点序号。
+        # 这是"回退到没有上一轮冲突的快照"能落地的物质基础：
+        # 没有它，"冲突前的文本是什么"就无处可查。
+        self._checkpoints: dict[int, int] = {}
+        # 拍 0 = 系统启动时的文本状态。
+        # 没有它，"冲突发生在第一拍"就没有可回退的地方——
+        # 而那是完全正常的情形（外部第一条指令就撞锁）。
+        self._checkpoints[0] = self._text.checkpoint()
 
     # ------------------------------------------------------------------ 拍
 
@@ -185,17 +225,23 @@ class Metronome:
         # 拍内的所有记录引用它；`read_seq` 在拍末才前进，
         # 所以"这一拍看到的起点"是确定的，可重放。
         snapshot = self.snapshot()
+        # 同时记下文本区的状态——这就是"没有冲突的快照"能回退的物质基础。
+        checkpoint = self._text.checkpoint()
 
         pending = self._io.read_instructions(self._state.read_seq)
         outcomes: list[Outcome] = []
         entries: list[Entry] = []
 
         for instruction in pending:
-            outcome = self._execute(instruction, snapshot)
+            if instruction.verb is InstructionVerb.RESOLVE:
+                outcome = self._resolve(instruction, snapshot)
+            else:
+                outcome = self._execute(instruction, snapshot)
             outcomes.append(outcome)
             self._io.append_outcome(outcome)
             entries.append(self._record_instruction(instruction, outcome, snapshot))
 
+        self._checkpoints[self._state.tick] = checkpoint
         self._state.read_seq = max(
             (i.seq for i in pending), default=self._state.read_seq
         )
@@ -214,12 +260,17 @@ class Metronome:
         return tick
 
     def snapshot(self) -> Snapshot:
-        """当前快照。**由 I/O 文件的状态导出，不是独立时钟。**"""
+        """当前快照。**由 I/O 文件的状态导出，不是独立时钟。**
+
+        ``conflicts`` 进快照，是为了让"回退到没有上一轮冲突的快照"
+        **能在快照上直接判断**，而不必回头数记录。
+        """
         return Snapshot(
             tick=self._state.tick,
             io_digest=self._state.io_digest,
             workspace=self._text.workspace.name,
             read_seq=self._state.read_seq,
+            conflicts=len(self._record.pending_conflicts()),
         )
 
     # --------------------------------------------------------------- 执行
@@ -253,7 +304,172 @@ class Metronome:
             conflict=conflict,
             body=body,
             content=digest(new_content) if conflict is Conflict.NONE else None,
+            new_content=new_content,
         )
+
+    # --------------------------------------------------------------- 裁决
+
+    def _resolve(self, instruction: Instruction, snapshot: Snapshot) -> Outcome:
+        """**裁决一个冲突。只有两种选择**（用户 2026-10-25）。
+
+        > **"pending。等待前端确认，只有两个选择。"**
+
+        确认是**前端交互后写进 I/O 文件**的指令
+        （用户："前端交互，然后传入 I/O"）——仍然走同一扇门，
+        仍然和模型写的指令走完全相同的路径。
+
+        ``arg["entry"]`` 是被裁决的条目序号，
+        ``arg["resolution"]`` 是 ``rollback`` 或 ``baseline``。
+        """
+        raw_resolution = instruction.arg.get("resolution", "")
+        try:
+            resolution = Resolution(raw_resolution)
+        except ValueError:
+            return Outcome(
+                instruction_seq=instruction.seq,
+                verb=instruction.verb,
+                conflict=Conflict.NONE,
+                body=f"未知裁决 {raw_resolution!r}；只有 rollback / baseline 两种。",
+            )
+
+        target_seq = int(instruction.arg.get("entry", "0"))
+        target = self._record.by_seq(target_seq) if target_seq else None
+        if target is None or target.conflict is Conflict.NONE:
+            return Outcome(
+                instruction_seq=instruction.seq,
+                verb=instruction.verb,
+                conflict=Conflict.NONE,
+                body=f"条目 {target_seq} 不是待裁决的冲突。",
+            )
+
+        if resolution is Resolution.ROLLBACK:
+            return self._do_rollback(instruction, target, snapshot)
+        return self._do_baseline(instruction, target, snapshot)
+
+    def _do_rollback(
+        self, instruction: Instruction, target: Entry, snapshot: Snapshot
+    ) -> Outcome:
+        """**回退到没有上一轮冲突的快照。**
+
+        用户原话：**"回退到没有上一轮冲突的快照"**——
+        不是"回到上一拍"，是回到**最近一个没有冲突的时刻**。
+
+        做法：
+        1. 找到一个 ``is_clean`` 的快照
+        2. 把文本区恢复到那一拍的检查点
+        3. 把冲突条目连同它之后的待确认条目一起作废
+        4. **不删除历史**——旧的标记 superseded（判据 #9）
+        """
+        clean_tick = self._latest_clean_tick()
+        if clean_tick is None:
+            return Outcome(
+                instruction_seq=instruction.seq,
+                verb=instruction.verb,
+                conflict=Conflict.NONE,
+                body="没有可回退的干净快照。",
+            )
+
+        checkpoint = self._checkpoints.get(clean_tick)
+        if checkpoint is not None:
+            self._text.restore(checkpoint)
+
+        voided = self._void_from(target)
+        return Outcome(
+            instruction_seq=instruction.seq,
+            verb=instruction.verb,
+            conflict=Conflict.NONE,
+            body=f"回退到拍 {clean_tick} 的快照；作废 {voided} 条待确认记录。",
+        )
+
+    def _do_baseline(
+        self, instruction: Instruction, target: Entry, snapshot: Snapshot
+    ) -> Outcome:
+        """**新建 baseline，用等价指令替换全部。**
+
+        用户原话：**"使用等价指令，让文件夹追踪保持连贯性。"**
+
+        "连贯性"是这里唯一的判据，它否掉了两种图省事的做法：
+
+        - **直接改内容** → 追踪链断裂，说不清"这条内容是谁、什么时候定的"
+        - **删掉冲突记录** → 历史丢失（判据 #9）
+
+        做法：把这一轮所有待确认的写入，**按路径重新走一遍**，
+        并记一条带裁决来源的条目。**链不断**——每个变更仍然是一条有来源的记录。
+
+        ## 为什么这里**不**再走一次 ``check``
+
+        baseline 的语义是**接受这批改动，把它定为新基线**。
+        如果再走 ``check``，会被同一把锁拦住——等于什么都没做
+        （这正是上一版的行为：报告"替换了 0 个路径"）。
+
+        ``check`` 挡的是"未经裁决就改锁住的内容"；
+        baseline **就是那个裁决**。所以这里直接 ``apply``。
+
+        代价是：锁的值本身不变，所以**下一次**同样的写入仍会冲突。
+        那不是 bug——用户只说了"新建 baseline"，没说"解锁"。
+        """
+        entries = self._void_from_entries(target)
+
+        # 按路径取**最后一条**写入每个路径的记录（后写覆盖先写）
+        latest: dict[str, Entry] = {}
+        for entry in entries:
+            if entry.target:
+                latest[entry.target] = entry
+
+        changed: list[str] = []
+        for path in sorted(latest):
+            self._text.apply(path, _content_of(latest[path]))
+            changed.append(path)
+
+        self._record.void([e.ref for e in entries])
+
+        return Outcome(
+            instruction_seq=instruction.seq,
+            verb=instruction.verb,
+            conflict=Conflict.NONE,
+            body=(
+                f"新建 baseline；等价指令替换 {len(changed)} 个路径"
+                + (f"：{', '.join(changed)}" if changed else "")
+            ),
+        )
+
+    def _latest_clean_tick(self) -> int | None:
+        """最近一个**没有未裁决冲突**的拍。
+
+        ## "没有上一轮冲突"到底指哪个时刻
+
+        用户：**"回退到没有上一轮冲突的快照"**
+
+        关键：**冲突是在某一拍里发生的**，而那一拍的 ``snapshot.conflicts``
+        是动手前算的（还是 0），所以它看起来"干净"——但**它里面有冲突**。
+
+        正确的读法是：回到**产生冲突的那一拍之前**。
+
+        所以从后往前找到第一个「里面有冲突」的拍，**取它前面那一拍**。
+        不能简单跳过所有带冲突的拍——那样连正常的干净拍也会被跳过，
+        最后可能一个都找不到。
+        """
+        ticks = self._history
+        for i in range(len(ticks) - 1, -1, -1):
+            if any(e.conflict is not Conflict.NONE for e in ticks[i].entries):
+                # 找到冲突所在的那一拍 → 回退到它前面。
+                # 第一拍就冲突时，回退到**拍 0**（系统启动时的状态），
+                # 而不是"没有可回退的"——那只把问题推给调用方。
+                return ticks[i - 1].index if i > 0 else 0
+        return ticks[-1].index if ticks else 0
+
+    def _void_from_entries(self, target: Entry) -> list[Entry]:
+        """``target`` 及其之后的全部待确认条目。"""
+        return [
+            e
+            for e in self._record.entries()
+            if e.seq >= target.seq and e.status is Status.PENDING
+        ]
+
+    def _void_from(self, target: Entry) -> int:
+        doomed = self._void_from_entries(target)
+        self._record.void([e.ref for e in doomed])
+        return len(doomed)
 
     def _record_instruction(
         self, instruction: Instruction, outcome: Outcome, snapshot: Snapshot
@@ -273,6 +489,8 @@ class Metronome:
                 why=f"instruction #{instruction.seq}",
             ),
             instruction_seq=instruction.seq,
+            target=instruction.target if instruction.verb is not InstructionVerb.RESOLVE else "",
+            content=outcome.new_content,
             conflict=outcome.conflict,
         )
 
@@ -305,13 +523,13 @@ class Metronome:
 def handle_text_verb(instruction: Instruction) -> tuple[str | None, str]:
     """**默认执行器。** 把指令动词翻译成文本操作。
 
-    返回 ``(新内容, 摘要)``。``新内容`` 为 ``None`` 表示**世界不变**（READ / LIST）。
+    返回 ``(新内容, 摘要)``。``新内容`` 为 ``None`` 表示**世界不变**（READ / LIST / RESOLVE）。
 
     ## 为什么执行器是函数而不是节拍器的方法
 
     用户 2026-10-25："下一步考虑操作文本"——但"操作什么"属于**具体环境**。
-    节拍器只管"何时"，执行器管"是什么"。
-    把它做成参数，将来换一种文本操作就不动节拍器。
+    节拍器只管"何时"，执行器管"是什么"。做成参数后，
+    换一种文本操作不必动节拍器。
     """
     if instruction.verb is InstructionVerb.READ:
         return None, f"read {instruction.target}"
@@ -323,4 +541,22 @@ def handle_text_verb(instruction: Instruction) -> tuple[str | None, str]:
         old = instruction.arg.get("old", "")
         new = instruction.arg.get("new", "")
         return new, f"edit {instruction.target} ({old!r} → {new!r})"
+    if instruction.verb is InstructionVerb.RESOLVE:
+        # 裁决**不改文本**——由 Metronome 自己处理，执行器只给摘要。
+        return None, (
+            f"resolve {instruction.arg.get('entry', '?')} "
+            f"as {instruction.arg.get('resolution', '?')}"
+        )
     raise ValueError(f"未知动词 {instruction.verb}")
+
+
+def _content_of(entry: Entry) -> str:
+    """取一条记录要写入的内容原文。
+
+    **直接从记录里读，不从 ``payload`` 里解析。**
+
+    上一版试图从 ``"write docs/a.md"`` 这种展示字符串里切出内容——
+    那等于把**展示格式当数据契约**，改一句措辞就静默失效。
+    现在内容由 ``Entry.content`` 承载，与展示无关。
+    """
+    return entry.content

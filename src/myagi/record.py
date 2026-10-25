@@ -87,6 +87,8 @@ class Record:
         snapshot: Snapshot,
         provenance: Provenance,
         instruction_seq: int | None = None,
+        target: str = "",
+        content: str = "",
         conflict: Conflict = Conflict.NONE,
     ) -> Entry:
         """追加一条 **PENDING** 条目。
@@ -107,6 +109,8 @@ class Record:
             snapshot=snapshot,
             provenance=provenance,
             instruction_seq=instruction_seq,
+            target=target,
+            content=content,
             conflict=conflict,
         )
         self._commit(built.entry, old=None)
@@ -186,6 +190,8 @@ class Record:
         provenance: Provenance,
         instruction_seq: int | None,
         conflict: Conflict,
+        target: str = "",
+        content: str = "",
         supersedes: Ref | None = None,
     ) -> _Built:
         """构造一条尚未落库的条目。**不改 ``self``。**"""
@@ -203,10 +209,23 @@ class Record:
                 payload=payload,
                 provenance=provenance,
                 instruction_seq=instruction_seq,
+                target=target,
+                content=content,
                 conflict=conflict,
                 supersedes=supersedes,
             )
         )
+
+    def void(self, refs: "list[Ref] | tuple[Ref, ...]") -> None:
+        """把一组条目作废（状态转 ``SUPERSEDED``）。**不删除**（判据 #9）。
+
+        用在回退裁决上：被回退掉的那些待确认记录，
+        要能说清"它们被回退作废了"，而不是从历史里消失。
+        """
+        for ref in refs:
+            entry = self._require(ref)
+            if entry.status is Status.PENDING:
+                self._entries[entry.seq] = replace(entry, status=Status.SUPERSEDED)
 
     def _commit(self, entry: Entry, *, old: Entry | None) -> None:
         """落库；若有旧条目，把它标记成 superseded。"""
@@ -221,6 +240,20 @@ class Record:
     def get(self, ref: Ref) -> Entry:
         """按引用取回。**全量寻址**：不依赖父节点（判据 #7）。"""
         return self._require(ref)
+
+    def by_seq(self, seq: int) -> Entry | None:
+        """**按序号直接取。** 序号本身不是引用，但裁决指令只知道序号。
+
+        ## 为什么需要它
+
+        裁决指令里带的是 ``entry_seq``（一个整数），因为它来自前端，
+        前端看到的是"第 3 条冲突"，不是内容指纹。
+
+        上一版拿 ``Ref(ref="", seq=N)`` 去查，被指纹校验拦住——
+        那是**对的**（不能靠空指纹冒充引用），但暴露了缺一个入口：
+        **要按序号查就明说按序号查**，不要伪造一个引用。
+        """
+        return self._entries.get(seq)
 
     def head(self) -> Ref | None:
         """当前视图的指针。"""
