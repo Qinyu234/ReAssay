@@ -1,54 +1,43 @@
-"""行为判定：本版**只有接口**，测试锁住"还没实现"这件事。"""
+"""行为判定：本版**只有拒绝**，测试锁住这件事。"""
 
 from __future__ import annotations
+
+import inspect
 
 import pytest
 
 from myagi import judgment
-from myagi.judgment import Decision, DecisionKind, UserInteraction
-from myagi.types import Snapshot
+from myagi.judgment import Decision, DecisionKind, EvidenceRuleMissing
 
 
-def _snap() -> Snapshot:
-    return Snapshot(version="v0", tick=1, now=0.0, head=None)
+def test_authority_is_unresolved_refuses() -> None:
+    with pytest.raises(EvidenceRuleMissing):
+        judgment.authority_is_unresolved()
 
 
-@pytest.mark.parametrize(
-    "call",
-    [
-        lambda: judgment.authorize("做 X", _snap(), object()),
-        lambda: judgment.check(object(), _snap()),
-        lambda: judgment.permission("docs/", "model", _snap()),
-        lambda: judgment.intent_config("这个业务"),
-    ],
-)
-def test_every_judgment_entry_point_refuses_to_guess(call) -> None:  # type: ignore[no-untyped-def]
-    """**未实现的必须显式拒绝。**
+def test_entry_point_takes_no_arguments() -> None:
+    """**入口不接受参数。**
 
-    写一个"看起来合理"的 authorize，比不写更危险——
-    它给"目标正当"提供了一条看起来能通过的路径，而那正是判据 #2 要挡的。
+    ``authorize(goal, snapshot, config)`` 这种签名承诺了"给定目标、快照、配置，
+    我能判断"，而它实际只用上了"我不判断"。**接收参数就是承诺。**
     """
-    with pytest.raises(NotImplementedError):
-        call()
+    sig = inspect.signature(judgment.authority_is_unresolved)
+    assert list(sig.parameters) == []
 
 
-def test_decision_has_no_model_factory() -> None:
-    """判据 #2：模型不能自证有权。
-
-    这条在类型层面成立——``Decision`` 没有 ``from_model()``。
-    """
-    assert not hasattr(Decision, "from_model")
-    assert not hasattr(Decision, "from_environment")
+def test_no_authorizer_class_exists() -> None:
+    """没有可实例化的判定器——一个没有规则的东西不该有承载者。"""
+    for name in ("Authorizer", "authorize", "check", "permission", "intent_config"):
+        assert not hasattr(judgment, name), f"judgment.{name} 不该存在"
 
 
-def test_need_human_is_the_only_escape() -> None:
-    """只有用户能判定"可以执行了"（modules.md §3.4）。"""
+def test_decision_cannot_be_granted_or_denied() -> None:
+    """判据 #2：模型不能自证有权。这条在**类型层面**成立。"""
+    for forbidden in ("granted", "denied", "from_model", "from_environment"):
+        assert not hasattr(Decision, forbidden)
+
+
+def test_need_human_is_the_only_factory() -> None:
     d = Decision.need_human("要把 X 写进 docs/ 吗？")
     assert d.kind is DecisionKind.NEED_HUMAN
     assert d.question
-
-
-def test_user_interaction_is_not_wired() -> None:
-    """用户交互面未接——显式抛，不假装有人在。"""
-    with pytest.raises(NotImplementedError):
-        UserInteraction().ask("可以执行了吗？")

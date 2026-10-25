@@ -1,148 +1,139 @@
 # `src/` — 第一版代码
 
-**版本：** 0.0.1
-**日期：** 2026-10-25
-**状态：** **零 I/O 骨架**——跑得通，但不完整
+**版本：** 0.2（2026-10-25 行为模型重写）
+**状态：** **可运行的骨架**——跑得通，但判定层仍是空的
 **上游：** [`docs/architecture/module-interfaces.md`](../docs/architecture/module-interfaces.md)
-
-> **用户指定的三件事（2026-10-25）**：
-> **"尝试写一版代码"** · **"文件夹使用 src 形式"** · **"语言先写 python 再说，uv 管理"**
 
 ---
 
 ## 一句话
 
-**这一版只做一件事：把"节拍器内部零 I/O"从一句话变成一条能跑的测试。**
+**这是一台节拍器加一本账。I/O 文件变了才走下一步，走一步就是读一条指令、执行、记录。**
 
-不碰文件系统、不碰网络、不碰时钟。所以现在能验证的是**结构**，不是**功能**。
+```
+外部（人类 / 模型 / 工具 / 环境）—— 不歧视，同一扇门
+    │  只能写
+    ▼
+ I/O 文件 ←──────────────┐
+    │ 变了才推进           │ 结果写回
+    ▼                     │
+  tick ─ 读指令 ─ 执行（文本操作）─ 校验锁 ─ 记录
+    │                                        │
+    └────────────────────────────────────────┘
+                        log(pending, verified)
+```
 
 ---
 
-## 有什么
+## 这一版依据的用户原话
 
-| 文件 | 承载判据 | 状态 |
+| 原话 | 落成了什么 |
+|---|---|
+| **"tick 是核心，但是准确说是根据 I/O 文件监听，如果 I/O 文件有变更，我们再下一步"** | `tick()` 无参；文件指纹没变 → `advanced=False`，不推进 |
+| **"下一步考虑操作文本。有点像虚拟机的样子"** | `InstructionVerb`：read / write / edit / list；`VirtualText` 是被操作的内存区 |
+| **"外部只能指令写入 I/O 文件"** | `IoFile` 是唯一外部面；节拍器的 import 里禁止 `pathlib`/`os`/`io`/`time` |
+| **"权限上人类修改也是同理，不进行任意歧视"** | `Instruction.origin` **只记录不判定**；有 AST 静态检查盯着"不许出现按 origin 的分支" |
+| **"内部可编辑空间和选择工作空间就冻结"** | `Workspace` 是 frozen；范围外 → `OUT_OF_SCOPE`；路径先规范化再判前缀 |
+| **"如果检测到被锁的内容被更改，校验后按内部快照更新"**（确认后）**"不自动裁决，置为 pending 等人确认"** | `Conflict.LOCKED` → 条目仍写入，状态 `PENDING`，进 `pending_conflicts()` |
+
+---
+
+## 模块
+
+| 文件 | 做什么 | 不做什么 |
 |---|---|---|
-| [`src/myagi/types.py`](myagi/types.py) | #1 #3 #5 #7 #14 | ✅ 完整 |
-| [`src/myagi/record.py`](myagi/record.py) | #1 #5 #7 #9 #14 | ⚠️ 除 `verify` 外完整 |
-| [`src/myagi/io_gate.py`](myagi/io_gate.py) | 用户 OS 类比 | ✅ `FakeGate`；真实 gate 未做 |
-| [`src/myagi/metronome.py`](myagi/metronome.py) | 全局抽象 | ✅ 完整（零 I/O） |
-| [`src/myagi/judgment.py`](myagi/judgment.py) | #2 #4 #15 #18 | ❌ **只有接口** |
-
----
-
-## 为什么 `judgment` 一行实现都没有
-
-文档自己写着：
-
-> `module-interfaces.md` §6：**这是四条硬约束里唯一没有参照的部分**
-> §11：**`authorize` 的具体判定规则 —— 无参照，最需要从零设计**
-
-**写一个"看起来合理"的 `authorize` 比不写更危险**：它给"目标正当"提供了一条看起来能通过的路径，而判据 #2 要挡的正是这个。
-
-所以 `judgment.py` 里每个入口都**显式抛 `NotImplementedError`**，并且 `tests/test_judgment.py` 把这个"未实现"锁成了断言——将来有人想让它悄悄返回 `True`，测试会拦下来。
-
----
-
-## 第一个待定项：`record.verify`
-
-`verify(Ref, Evidence)` 被文档称作**补 #1/#3 缺口的关键接口**（`module-interfaces.md` §6.3）。它也**没有实现**。
-
-原因不是漏了，是这条判据和 `authorize` 是同一个问题的两面：
-
-> **什么叫"可指认的证据"？**
-
-这个问题没有现成答案，就不该由实现者顺手定一个。`Evidence` 类型规定了**形状**（`kind` + `payload` + `snapshot`），但"`kind` 为何值时算数"属于判据，不属于代码。
-
-当前行为：**校验形状 → 抛 `NotImplementedError`**。测试 `test_verify_is_not_implemented_and_says_why` 锁住这个行为。
+| [`types.py`](myagi/types.py) | `Instruction` / `Outcome` / `Workspace` / `Lock` / `Entry` / `Snapshot` | 无逻辑 |
+| [`io_gate.py`](myagi/io_gate.py) | I/O 文件面：`FakeIoFile`（测试）/ `FileIoFile`（真实，JSON Lines） | 不判定、不区分来源 |
+| [`metronome.py`](myagi/metronome.py) | 文件变了才推进；执行指令；校验锁 | **不碰磁盘** |
+| [`record.py`](myagi/record.py) | 两段式历史 pending / verified | 不判定真伪 |
+| [`judgment.py`](myagi/judgment.py) | 只有一个 `raise` | **规则未定，不实现** |
 
 ---
 
 ## 怎么跑
 
 ```powershell
-uv sync                  # 装环境（首次约 9 分钟，网络慢）
-uv run pytest -q         # 48 passed
-uv run mypy              # Success: no issues found in 6 source files
+uv sync
+uv run pytest -q     # 87 passed, 1 xfailed
+uv run mypy          # Success: no issues found in 6 source files
+uv run radon cc src -s -a   # 96 块全部 A，无 B 级
 ```
 
-### 跑一遍完整的一拍
+### 一个完整回路
 
 ```python
-from myagi import metronome, record, io_gate
-from myagi.types import Kind
+from myagi.io_gate import FileIoFile
+from myagi.metronome import Metronome, VirtualText
+from myagi.record import Record
+from myagi.types import Lock, Workspace
 
-rec, m, gate = record.Record(), metronome.Metronome(version="v0"), io_gate.FakeGate()
+ws = Workspace(name="demo", paths=("docs/",), locks=(Lock("docs/spec.md", "冻结的规格"),))
+m = Metronome(io=FileIoFile("io.jsonl"), text=VirtualText(ws), record=Record())
 
-t = m.tick(1.0)
-e = rec.append("任务", snapshot=t.snapshot, actor="human")
-
-t = m.tick(2.0, head=e.ref)
-req = m.request(Kind.MODEL, {"ask": "……"})
-
-ch = gate.open(Kind.MODEL)
-ch.send(req)          # ← I/O 只在这里发生
-m.mark_sent([req])
-ch.reply(req, body="提案")
-
-m.deliver(req, ch.poll()[0])   # ← 唯一的回流口
-print(m.state().to_json())
+m.tick()          # 建立基线
+# 外部往 io.jsonl 追加一条指令……
+t = m.tick()      # 文件变了 → 推进
+print(t.outcomes) # 执行结果
 ```
 
-**注意 `m.request()` 和 `ch.send()` 是分开的。** 这不是啰嗦，是设计：
-节拍器手里没有 gate，它只能"声明需要"，**无法自己去做**。
+I/O 文件是 **JSON Lines**：
+
+```jsonl
+{"kind":"meta","workspace":"demo"}
+{"kind":"instruction","seq":1,"verb":"read","target":"docs/a.md","origin":"human","arg":{}}
+{"kind":"outcome","instruction_seq":1,"verb":"read","conflict":"none","body":"read docs/a.md"}
+```
 
 ---
 
-## 已经能验证的约束
+## 三条能验证的约束
 
 | 约束 | 怎么验证的 |
 |---|---|
-| 节拍器内部零 I/O | `test_metronome.py` **静态解析 AST**，禁止 `socket`/`subprocess`/`pathlib`/`os`/**`time`** 等 |
-| 节拍器不读时钟 | `time` 都在禁止列表里；`now` 只能由 `tick(now)` 传入 |
-| 外部世界内容不进节拍器 | `state().to_json()` 里查不到请求 body |
-| 假 gate 足以跑通 | `test_gate_drives_the_metronome` 全程不接触真实环境 |
-| 条目不可变 | frozen dataclass + `FrozenInstanceError` |
-| 被取代的不删除 | `test_superseded_entry_stays_addressable` |
-| 提案不是事实 | `append` 永远产出 `DRAFT` |
-| 行动不是成功的证据 | 节拍器状态里没有 `ok`/`success` 字段 |
-| 人类/模型/工具无歧视 | `test_actor_is_not_discriminated` |
+| 节拍器不碰磁盘 | `test_metronome.py` **静态解析 AST**，禁 `pathlib`/`os`/`io`/`time`/`socket`/`subprocess` |
+| 不歧视来源 | 同上，AST 检查"`If` 的条件里不许出现 `origin`"；另有运行时测试比对四种来源结果逐字段相同 |
+| 工作空间冻结 | `test_paths.py`：`docs/../etc/passwd` 规范化后逃出根 → 拒绝 |
 
 ---
 
-## 一次设计修正（写代码时发现的）
+## 写代码时修正的三处
 
-第一版 `Metronome.deliver()` 里我写了"结果快照与请求快照不符就拒绝"。
+### 1. 锁的比对单位不一致（真 bug）
 
-**这是错的。** 请求产生于拍 N、结果在拍卖 N+1 回来是**常态**，不是异常。
-照那样写，任何跨拍的结果都会被拒——节拍器永远收不到东西。
+上一版 `Lock.content` 存**原文**，`check()` 却拿 `digest(新内容)` 去比——永远不相等，"写回原样"也被判冲突。现在明确 `Lock.content` 是原文，比对时两边都算指纹。
 
-改成只挡一件事：**没 `mark_sent` 就 `deliver`**（说明它从未出去，或已回来过一次）。
+### 2. 路径判定靠巧合（真 bug）
 
-> 这次修正是**代码检验了文档**的例子：`module-interfaces.md` §2.3 写的是
-> "外部世界的信息与本地快照属**同一时刻**"，那句话说的是**快照内容**，
-> 不是"请求与结果必须在同一拍"。是接口描述的歧义，不是判据的错。
+e2e 里 `../etc/passwd` 被拒，**那是巧合**——它不以 `docs/` 开头。危险形态是 `docs/../etc/passwd`：原样比前缀会**通过**。现在先规范化再比；`..` 逃出根直接不认；反斜杠统一成斜杠（否则同一指令在 Windows 与 Linux 上判定不同）。
+
+### 3. 一拍内两个快照（真 bug）
+
+记录里存的是"执行指令时"的快照，`Tick` 返回的是"执行完、`read_seq` 已推进后"的快照。现在**一拍只有一个快照**，在动手之前就定下来。
+
+### 4. 一处不是 bug 的行为
+
+e2e 里 `tick()` 连续两次 `advanced=True`，看着像重复执行。追下去：第 N 拍**把结果写回了文件**，文件因此变了，所以第 N+1 拍确实该推进——**但没有新指令**。
+
+这是监听语义的直接后果，不是错误。已锁成测试 `test_outcome_write_back_causes_one_more_tick_with_no_instructions`。
 
 ---
 
 ## 还没有的
 
-| 缺什么 | 为什么现在不做 |
+| 缺什么 | 为什么 |
 |---|---|
-| 持久化（记录落盘） | 会引入 I/O，破坏"零 I/O"这一版的可验证性 |
-| 真实 `Gate`（model / environment / user） | 每种都要"特定环境特定配置"，属于下一步 |
-| `concurrency`（读锁、两层 batch） | 判据 #10 #13；`mode` 枚举已留位 |
-| `model` 面（`call` / `assemble` / `route`） | 需要真实 provider |
+| **`verify` 的判据** | "什么叫可指认的证据"未定；与 `authorize` 是同一问题的两面 |
+| **`authorize` 的判据** | `module-interfaces.md` §11：无参照，最需要从零设计 |
+| 冲突的裁决入口 | 目前只把冲突**列出来**（`pending_conflicts()`），**没有**"人类确认/驳回"的接口 |
+| `concurrency`（读锁、两层 batch） | 判据 #10 #13 |
+| `model` 面 | 需要真实 provider |
 | `docs` 面 | 用户明说**文本系统不需要现在实现** |
-| `authorize` / `verify` | 见上，判据未定 |
-
-**顺序建议**：先定 `verify` 的判据（它比 `authorize` 窄，可能先有答案），
-再拿它去检验 `authorize` 需要什么。
 
 ---
 
 ## 证据强度
 
-- **一手（用户）**：`src` 形态、Python、uv、第一版范围（零 I/O 骨架三件）、`verify` 先留接口
-- **一手（文档）**：判据编号、接口签名，均照抄 `module-interfaces.md`
-- **推导**：`Ref` 的 `(内容指纹, seq)` 双段结构；`mark_sent` 作为独立动作；`StaleResult` 的收窄
-- **须注意**：**接口是候选形态**（`module-interfaces.md` §12 原话），实现时可能推翻
+- **一手（用户 2026-10-25）**：tick 由 I/O 文件驱动、操作文本、虚拟机类比、外部只能写 I/O 文件、不歧视、工作空间冻结、冲突置 pending 不自动裁决
+- **推导**：`InstructionVerb` 的四个动词；JSON Lines 格式；`VirtualText` 与 `FileIoFile` 的分层
+- **须注意**：**动词集合会变**。用户说"下一步考虑操作文本"——现在只有 read/write/edit/list，
+  每加一个动词就多一条需要判定"能不能做"的路径，不该预先扩容

@@ -20,3 +20,8 @@ __pycache__/
 # mutation testing 的工作目录（mutmut 生成，不进版本库）
 mutants/
 .mutmut-cache
+
+# 测试跑出来的临时文件（pytest tmp_path 有时落到工作区）
+pytest-of-*/
+tmp*/
+appdiff.txt

@@ -1,11 +1,22 @@
-"""记录面（record）—— 不可变条目存储。
+"""记录面（record）—— **两段式历史**。
 
-对应 ``module-interfaces.md`` §4。承载判据 #1 #3 #5 #6 #7 #8 #9 #14。
+## 用户 2026-10-25 定的形态
 
-本模块**直接做 I/O 吗？** 不。它只操作内存里的不可变数据结构，
-落盘留给将来的持久化层——这是 "节拍器内部零 I/O" 的同一条纪律延伸到记录面。
-（``module-interfaces.md`` §4 没有要求记录面零 I/O，但把它做成纯数据结构
-才能让第一版**完全不接触文件系统**。）
+> **"执行 I/O 指令，进行更改，内部 log(pending, verified)。"**
+> **"如果检测到被锁的内容被更改，校验后按照内部快照更新"** ——
+> 确认后：**不自动裁决，置为 pending 等人确认。**
+
+所以记录面只有两段：
+
+```text
+    PENDING  ──verify(证据)──→  VERIFIED
+       │
+       └──supersede──→  SUPERSEDED（旧条目留着，不删）
+```
+
+**没有 DRAFT。** 上一版有 ``DRAFT``，但"草稿"和"待确认"在语义上是同一件事——
+一次事件发生时它总是不确定的，**单调 ``PENDING`` 就够了**。
+两个名字指同一个状态，只会让"什么时候算草稿、什么时候算待确认"变成无法判定的问题。
 """
 
 from __future__ import annotations
@@ -14,6 +25,7 @@ from dataclasses import dataclass, replace
 from typing import Iterable
 
 from .types import (
+    Conflict,
     Entry,
     Evidence,
     Provenance,
@@ -31,33 +43,34 @@ class RecordError(Exception):
 
 
 class UnknownRef(RecordError):
-    """引用不存在。这**不等于**"没有这条记录"——它是调用方的错误。"""
+    """引用不存在。**不等于**"没有这条记录"——它是调用方的错误。"""
 
 
 class NotVerified(RecordError):
-    """``verify`` 未能把提案升格为事实。见 ``verify`` 的说明。"""
+    """``verify`` 未能把待确认升格为已确认。"""
 
 
 class AlreadyFinal(RecordError):
-    """对已 ``VERIFIED`` 或已 ``SUPERSEDED`` 的条目做只有提案才能做的操作。"""
+    """对已 ``VERIFIED`` 或 ``SUPERSEDED`` 的条目做只有待确认才能做的操作。"""
 
 
 @dataclass(frozen=True, slots=True)
-class _Stored:
+class _Built:
+    """构造出来但未落库的条目。**纯数据**，便于测试构造本身。"""
+
     entry: Entry
 
 
 class Record:
-    """不可变条目库。
+    """不可变条目库。**不接触 I/O**——它只操作内存里的不可变数据。
 
-    **不变量**（每条都有对应测试）：
+    ## 不变量（每条都有对应测试）
 
-    1. 已返回的 ``Entry`` 对象**永不被就地修改**（全部 frozen）
-    2. 任何修改都产生**新条目**，旧条目**留着**
+    1. 已返回的 ``Entry`` 永远不被就地修改（全部 frozen）
+    2. 任何修改都产生**新条目**，旧条目留着
     3. 每一条都带 ``Provenance.snapshot``（判据 #5）
-    4. ``status`` 只会朝一个方向走：``DRAFT → VERIFIED`` 或 ``DRAFT → SUPERSEDED``，
-       **不回头**
-    5. 被取代的条目不删除（判据 #9）
+    4. 状态只朝一个方向走，不回头
+    5. **冲突产生 ``PENDING``，不自动裁决**（用户 2026-10-25）
     """
 
     def __init__(self) -> None:
@@ -72,38 +85,54 @@ class Record:
         payload: str,
         *,
         snapshot: Snapshot,
-        actor: str,
-        why: str = "",
-        supersedes: Ref | None = None,
+        provenance: Provenance,
+        instruction_seq: int | None = None,
+        conflict: Conflict = Conflict.NONE,
     ) -> Entry:
-        """追加一条**不可变**条目，返回它。
+        """追加一条 **PENDING** 条目。
 
-        新条目一律是 ``DRAFT``——**没有证据就不是事实**（判据 #1）。
-        要变成事实，必须另外调用 ``verify()``；两步不能合并。
+        ## 为什么一律是 PENDING
+
+        判据 #1：**提案不是事实**。任何指令执行完，其产物都还不是事实；
+        变成事实必须另调 ``verify()``。两步不能合并。
+
+        ## 为什么冲突也走这里
+
+        被锁内容被改时，条目**照样写进去**，只是带 ``conflict`` 标记。
+        用户 2026-10-25：**"不自动裁决，置为 pending 等人确认。"**
+        拒绝写入会让"发生过什么"丢掉——那是判据 #9 要挡的。
         """
-        if supersedes is not None:
-            self._require(supersedes)
-
-        self._seq += 1
-        seq = self._seq
-        prov = Provenance(actor=actor, snapshot=snapshot.identity, why=why)
-        ref = Ref(ref=digest({"seq": seq, "payload": payload, "actor": actor}), seq=seq)
-        entry = Entry(
-            ref=ref,
-            seq=seq,
-            status=Status.DRAFT,
+        built = self._build(
             payload=payload,
-            provenance=prov,
-            supersedes=supersedes,
+            snapshot=snapshot,
+            provenance=provenance,
+            instruction_seq=instruction_seq,
+            conflict=conflict,
         )
-        self._entries[seq] = entry
-        self._head = ref
+        self._commit(built.entry, old=None)
+        return built.entry
 
-        if supersedes is not None:
-            old = self._require(supersedes)
-            self._entries[old.seq] = replace(old, status=Status.SUPERSEDED)
-
-        return entry
+    def supersede(
+        self,
+        ref: Ref,
+        payload: str,
+        *,
+        snapshot: Snapshot,
+        provenance: Provenance,
+        why: str = "",
+    ) -> Entry:
+        """用新条目取代旧条目。**旧条目留在库里**（判据 #9）。"""
+        old = self._require(ref)
+        built = self._build(
+            payload=payload,
+            snapshot=snapshot,
+            provenance=provenance,
+            instruction_seq=old.instruction_seq,
+            conflict=Conflict.NONE,
+            supersedes=old.ref,
+        )
+        self._commit(built.entry, old=old)
+        return built.entry
 
     def edit(
         self,
@@ -111,51 +140,81 @@ class Record:
         payload: str,
         *,
         snapshot: Snapshot,
-        actor: str,
-        why: str = "",
+        provenance: Provenance,
     ) -> Entry:
-        """产生**新条目**取代旧条目。判据 #14：旧条目本身不变，只是状态转 ``SUPERSEDED``。"""
+        """取代一条 **PENDING** 条目。已确认的事实**不能回头改**。"""
         old = self._require(ref)
-        if old.status is not Status.DRAFT:
+        if old.status is not Status.PENDING:
             raise AlreadyFinal(
                 f"条目 {old.seq} 已是 {old.status.value}，不能再 edit。"
-                "要改事实，产生一条叠加的新记录，不要去改旧的那条。"
+                "要改事实，用 supersede 叠一条新记录，不要去改旧的那条。"
             )
-        return self.append(
-            payload, snapshot=snapshot, actor=actor, why=why, supersedes=old.ref
+        return self.supersede(
+            ref, payload, snapshot=snapshot, provenance=provenance
         )
 
     def verify(self, ref: Ref, evidence: Evidence) -> Entry:
-        """把 ``DRAFT`` 升格为 ``VERIFIED``。**没有证据，提案不能变成事实**（判据 #1）。
+        """把 ``PENDING`` 升格为 ``VERIFIED``。**没有证据，提案不能变成事实。**
 
         ## 未实现
 
-        本方法的**判定规则尚未确定**，因此**抛 ``NotImplementedError``**。
+        "什么叫可指认的证据"这条判据**尚未确定**，因此抛 ``EvidenceRuleMissing``。
 
-        原因是这个仓库自己写下的判据：
+        这不是遗漏：``module-interfaces.md`` §11 明说 ``authorize`` 的规则
+        "无参照、最需要从零设计"，而 ``verify`` 与 ``authorize`` 是同一个问题的两面——
+        **定义证据就是定义什么算成功。** 在它定下来之前，
+        任何实现都会把"证据"偷偷降级成"有人填了个字符串"，
+        而那就等于把判据 #1 和 #3 悄悄取消。
 
-        > ``module-interfaces.md`` §11：**``authorize`` 的具体判定规则 —— 无参照，最需要从零设计**
-
-        而 ``verify`` 与 ``authorize`` 是同一个问题的两面：
-        **什么叫"可指认的证据"？** 这个问题没有现成答案，就不该由实现者顺手定一个。
-        ``Evidence`` 类型已经规定了**形状**（``kind`` + ``payload`` + ``snapshot``），
-        但"``kind`` 为何值时算数""payload 要多严格"属于判据，不属于代码。
-
-        **这是本仓库第一个待定项。** 在它定下来之前，
-        任何实现都会把"证据"偷偷降级成"有人填了个 string"，
-        而那就等于把判据 #1 和 #3 悄悄取消掉。
-
-        参数 ``evidence`` 被**校验形状**但不使用：这保证将来定下规则时，
-        调用方不需要改签名。
+        参数形状先校验（三项俱全），保证将来定下规则时调用方不必改签名。
         """
         self._require(ref)
         if not evidence.kind or not evidence.payload or not evidence.snapshot:
             raise NotVerified("证据必须三项俱全：kind / payload / snapshot。")
-        raise NotImplementedError(
-            "record.verify 的判定规则未定（module-interfaces.md §11 第 3 项）。"
-            "本仓库拒绝在这里凭空定一个'证据'的定义——"
-            "定义证据就是定义什么算成功，那是判据，不是实现细节。"
+        from .judgment import EvidenceRuleMissing
+
+        raise EvidenceRuleMissing(
+            "record.verify 的判定规则未定（module-interfaces.md §11 第 3 项），"
+            "与 authorize 是同一问题的两面：定义证据就是定义什么算成功。"
         )
+
+    def _build(
+        self,
+        *,
+        payload: str,
+        snapshot: Snapshot,
+        provenance: Provenance,
+        instruction_seq: int | None,
+        conflict: Conflict,
+        supersedes: Ref | None = None,
+    ) -> _Built:
+        """构造一条尚未落库的条目。**不改 ``self``。**"""
+        seq = self._seq + 1
+        return _Built(
+            Entry(
+                ref=Ref(
+                    ref=digest(
+                        {"seq": seq, "payload": payload, "origin": provenance.origin.value}
+                    ),
+                    seq=seq,
+                ),
+                seq=seq,
+                status=Status.PENDING,
+                payload=payload,
+                provenance=provenance,
+                instruction_seq=instruction_seq,
+                conflict=conflict,
+                supersedes=supersedes,
+            )
+        )
+
+    def _commit(self, entry: Entry, *, old: Entry | None) -> None:
+        """落库；若有旧条目，把它标记成 superseded。"""
+        self._seq = entry.seq
+        self._entries[entry.seq] = entry
+        self._head = entry.ref
+        if old is not None:
+            self._entries[old.seq] = replace(old, status=Status.SUPERSEDED)
 
     # ------------------------------------------------------------------ 读
 
@@ -163,16 +222,8 @@ class Record:
         """按引用取回。**全量寻址**：不依赖父节点（判据 #7）。"""
         return self._require(ref)
 
-    def head(self, scope: str | None = None) -> Ref | None:
-        """当前视图的指针。
-
-        ``scope`` 本版**不使用**——作用域语义（"哪一类条目的 head"）尚未定义，
-        只接受 ``None``。传别的值会显式报错，而不是被静默忽略。
-        """
-        if scope is not None:
-            raise NotImplementedError(
-                "record.head 的作用域语义未定；本版只支持整库 head（scope=None）。"
-            )
+    def head(self) -> Ref | None:
+        """当前视图的指针。"""
         return self._head
 
     def entries(self) -> tuple[Entry, ...]:
@@ -182,33 +233,45 @@ class Record:
     def by_status(self, status: Status) -> tuple[Entry, ...]:
         return tuple(e for e in self.entries() if e.status is status)
 
+    def pending_conflicts(self) -> tuple[Entry, ...]:
+        """**等人裁决的冲突。** 用户 2026-10-25：碰撞不自动裁决。"""
+        return tuple(
+            e
+            for e in self.entries()
+            if e.status is Status.PENDING and e.conflict is not Conflict.NONE
+        )
+
     def blame(self, ref: Ref) -> Provenance:
-        """谁、何时、因何（判据 #5 的落地形态）。"""
+        """谁、何时、因何。"""
         return self._require(ref).provenance
 
     # ---------------------------------------------------------------- 内部
 
     def _require(self, ref: Ref) -> Entry:
-        """按 ``Ref`` 找条目。
+        """按 ``Ref`` 找条目。**只做分发。**"""
+        return self._by_fingerprint(ref) if ref.seq is None else self._by_seq(ref)
 
-        ``seq`` 为 ``None`` 时按内容指纹找**最新**一条——这是全量寻址的退路：
-        即使调用方只拿着内容指纹，也能定位。
-        """
-        if ref.seq is not None:
-            entry = self._entries.get(ref.seq)
-            if entry is None:
-                raise UnknownRef(f"没有第 {ref.seq} 条记录。")
-            if entry.ref.ref != ref.ref:
-                raise UnknownRef(
-                    f"第 {ref.seq} 条记录的内容指纹是 {entry.ref.ref}，"
-                    f"与引用里的 {ref.ref} 不符。"
-                )
-            return entry
+    def _by_seq(self, ref: Ref) -> Entry:
+        seq = ref.seq
+        entry = self._entries.get(seq) if seq is not None else None
+        if entry is None or entry.ref.ref != ref.ref:
+            raise UnknownRef(self._mismatch_message(ref, entry))
+        return entry
 
+    def _by_fingerprint(self, ref: Ref) -> Entry:
         for entry in reversed(self.entries()):
             if entry.ref.ref == ref.ref:
                 return entry
         raise UnknownRef(f"没有内容指纹为 {ref.ref} 的条目。")
+
+    @staticmethod
+    def _mismatch_message(ref: Ref, entry: Entry | None) -> str:
+        if entry is None:
+            return f"没有第 {ref.seq} 条记录。"
+        return (
+            f"第 {ref.seq} 条记录的内容指纹是 {entry.ref.ref}，"
+            f"与引用里的 {ref.ref} 不符。"
+        )
 
     def __len__(self) -> int:
         return len(self._entries)

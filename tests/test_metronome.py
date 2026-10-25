@@ -1,4 +1,9 @@
-"""节拍器：把"内部零 I/O"这条约束变成能跑的断言。"""
+"""节拍器：把"文件变了才走下一步"变成能跑的断言。
+
+用户 2026-10-25：
+
+> **"我认为 tick 是核心，但是准确说是根据 I/O 文件监听，如果 I/O 文件有变更，我们再下一步。"**
+"""
 
 from __future__ import annotations
 
@@ -6,12 +11,13 @@ import ast
 import pathlib
 
 import pytest
+from conftest import edit, read, write
 
-from myagi.io_gate import FakeGate
-from myagi.metronome import Metronome, StaleResult, UnknownRequest
-from myagi.types import Kind, RequestStatus
+from myagi.io_gate import FakeIoFile
+from myagi.metronome import Metronome, VirtualText
+from myagi.record import Record
+from myagi.types import Conflict, Kind, Status
 
-# 这一组 import 只要出现在 metronome.py 里，"零 I/O"就破了
 FORBIDDEN_IMPORTS = {
     "socket",
     "subprocess",
@@ -22,11 +28,9 @@ FORBIDDEN_IMPORTS = {
     "urllib",
     "requests",
     "httpx",
-    "openai",
-    "anthropic",
+    "time",
     "asyncio",
     "threading",
-    "time",
 }
 
 
@@ -35,15 +39,15 @@ def _metronome_source() -> pathlib.Path:
     return here / "src" / "myagi" / "metronome.py"
 
 
+# --------------------------------------------------- 节拍器仍不碰磁盘
+
+
 def test_metronome_imports_nothing_that_touches_the_world() -> None:
-    """**静态检查**：节拍器的 import 里不许有 I/O、不许有时钟。
+    """节拍器**不认识磁盘**。
 
-    这条测试是用户 OS 类比的直接落地：
-
-    > "对于节拍器需要运行时时序，我建议参考 OS，让 I/O 在特定文件中发生。"
-
-    内核不直接做 I/O；节拍器也不。连 ``time`` 都不许有——
-    **时间由调用方通过 ``tick(now)`` 给出，节拍器不自己读时钟。**
+    注意：这一版它*不必*再禁止 ``time``——但这里仍然禁了。
+    理由：用户说"根据 I/O 文件监听"，如果代码里出现 ``time.sleep`` 轮询，
+    就说明有人在用"定时"代替"监听"。禁止 import 是拦这件事最直接的方式。
     """
     tree = ast.parse(_metronome_source().read_text(encoding="utf-8"))
     imported: set[str] = set()
@@ -52,262 +56,306 @@ def test_metronome_imports_nothing_that_touches_the_world() -> None:
             imported.update(a.name.split(".")[0] for a in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
-
     offenders = imported & FORBIDDEN_IMPORTS
     assert not offenders, (
-        f"metronome.py 引入了禁止的模块 {sorted(offenders)}——"
-        "节拍器必须保持内部零 I/O、零时钟。"
+        f"metronome.py 引入了 {sorted(offenders)}——"
+        "节拍器必须只通过注入的 IoFile 看世界，不能自己碰磁盘或时钟。"
     )
 
 
-def test_tick_does_not_read_a_clock(metronome: Metronome) -> None:
-    """``now`` 由调用方给。同一时刻 tick 两次，快照时钟不自己走。"""
-    metronome.tick(100.0)
-    assert metronome.snapshot().now == 100.0
-    metronome.tick(100.0)
-    assert metronome.snapshot().now == 100.0
+# --------------------------------------------------- 文件没变就不推进
 
 
-def test_clock_cannot_go_backwards(metronome: Metronome) -> None:
-    """时钟倒退 = 快照不可重放，必须拒绝。"""
-    metronome.tick(10.0)
-    with pytest.raises(ValueError, match="倒退"):
-        metronome.tick(9.0)
+def test_no_change_does_not_advance(metronome: Metronome) -> None:
+    """**文件没变 → 不推进。**
 
-
-def test_snapshot_identity_is_stable_and_changes_with_tick(
-    metronome: Metronome,
-) -> None:
-    """#5：快照可指认；同一内容同一指纹，内容一变指纹就变。"""
-    metronome.tick(1.0)
-    a = metronome.snapshot()
-    b = metronome.snapshot()
-    assert a.identity == b.identity
-
-    metronome.tick(2.0)
-    assert metronome.snapshot().identity != a.identity
-
-
-def test_seals_participate_in_snapshot_identity() -> None:
-    """**封印必须进指纹**——它是外部世界进入快照的唯一形态。
-
-    mutation 报告 D-2：杀掉"seals 没进 identity"的变异体。
-    反例搜索：构造两个只有 seals 不同的 Metronome，在**同一 now、同一 tick** 下
-    比较指纹。若相等，说明 seals 没参与指认——那"外部世界与本地快照属同一时刻"
-    这条判据就落空了。
+    这是"根据 I/O 文件监听"最直接的行为：没有新东西就不走下一步。
     """
-    bare = Metronome(version="v0")
-    sealed = Metronome(version="v0", seals={"docs/spec.md": "abc"})
+    first = metronome.tick()
+    second = metronome.tick()
 
-    bare.tick(1.0)
-    sealed.tick(1.0)
-
-    assert bare.snapshot().identity != sealed.snapshot().identity
-    assert sealed.snapshot().seals == (("docs/spec.md", "abc"),)
-
-
-def test_seals_order_does_not_matter() -> None:
-    """封印是**集合**（判据 #11 的同一条精神），顺序不该影响指纹。"""
-    a = Metronome(version="v0", seals={"b": "2", "a": "1"})
-    b = Metronome(version="v0", seals={"a": "1", "b": "2"})
-    a.tick(1.0)
-    b.tick(1.0)
-    assert a.snapshot().identity == b.snapshot().identity
+    assert first.advanced is True   # 第一次：从空指纹变成"文件存在"
+    assert second.advanced is False
+    assert second.index == first.index
+    assert second.instructions == ()
+    assert second.entries == ()
 
 
-def test_seals_round_trip_field_by_field() -> None:
-    """每一道封印都要原样回来。
+def test_change_advances(metronome: Metronome, io: FakeIoFile) -> None:
+    """文件变了 → 推进一拍。"""
+    metronome.tick()  # 建立基线
+    io.write(read(1))
 
-    mutation 报告 B 类唯一有真实风险的一处：往返测试里
-    "to_json 少写、from_json 少读"两边同时错，往返仍相等。
-    """
-    from myagi.types import Snapshot
-
-    m = Metronome(version="v3", seals={"x.py": "111", "y.md": "222"})
-    m.tick(4.0)
-    s = m.snapshot()
-    r = Snapshot.from_json(s.to_json())
-
-    assert r.seals == (("x.py", "111"), ("y.md", "222"))
-    assert r.version == "v3"
-    assert r.tick == 1        # 这是第一次 tick
-    assert r.now == 4.0
-    assert r.identity == s.identity
-
-
-def test_mark_sent_sets_in_flight_state(metronome: Metronome) -> None:
-    """**标记发出**必须真的把状态改成 ``IN_FLIGHT``。
-
-    mutation 报告 D-1：杀掉"mark_sent 没改状态"的变异体。
-    反例搜索：若 mark_sent 是空操作，``state()`` 里该请求仍是 ``QUEUED``。
-    """
-    metronome.tick(1.0)
-    req = metronome.request(Kind.MODEL)
-    before = dict((r[0], r[1]) for r in metronome.state().requests)
-    assert before[req.id] is RequestStatus.QUEUED
-
-    metronome.mark_sent([req])
-
-    after = dict((r[0], r[1]) for r in metronome.state().requests)
-    assert after[req.id] is RequestStatus.IN_FLIGHT
-    assert req in metronome.pending()          # 没回来
-    assert req not in metronome.tick(2.0).pending  # 不在"待处理"
-
-
-def test_snapshot_round_trips_through_json(metronome: Metronome) -> None:
-    """快照可序列化、可重放。"""
-    from myagi.types import Snapshot
-
-    metronome.tick(5.0)
-    s = metronome.snapshot()
-    restored = Snapshot.from_json(s.to_json())
-    assert restored.identity == s.identity
-
-
-def test_request_is_only_declared_not_executed(metronome: Metronome) -> None:
-    """**节拍器产生 Request，不执行 I/O。**
-
-    ``request()`` 之后 gate 里什么都没发生——因为节拍器**手里没有 gate**。
-    """
-    metronome.tick(1.0)
-    gate = FakeGate()
-    req = metronome.request(Kind.MODEL, {"prompt": "hi"})
-
-    assert req.kind is Kind.MODEL
-    assert gate.sent(Kind.MODEL) == []  # 外面世界毫无动静
-    assert metronome.pending() == (req,)
-
-
-def test_pending_appears_in_next_tick(metronome: Metronome) -> None:
-    metronome.tick(1.0)
-    req = metronome.request(Kind.USER)
-    tick = metronome.tick(2.0)
-    assert req in tick.pending
-
-
-def test_mark_sent_removes_from_next_tick_pending(metronome: Metronome) -> None:
-    """发出的请求不再出现在"待处理"里，但仍在"没回来"里。"""
-    metronome.tick(1.0)
-    req = metronome.request(Kind.ENVIRONMENT)
-    metronome.mark_sent([req])
-
-    tick = metronome.tick(2.0)
-    assert req not in tick.pending
-    assert req in metronome.pending()  # 还没回来
-
-
-def test_gate_drives_the_metronome(metronome: Metronome, gate: FakeGate) -> None:
-    """**假 gate 跑通整拍**——节拍器完全不接触真实世界。"""
-    metronome.tick(1.0)
-    req = metronome.request(Kind.MODEL, {"prompt": "hi"})
-
-    channel = gate.open(Kind.MODEL)
-    channel.send(req)
-    metronome.mark_sent([req])
-
-    channel.reply(req, body="结果")
-    results = channel.poll()
-    assert len(results) == 1
-
-    metronome.tick(2.0)
-    tick = metronome.deliver(req, results[0])
+    tick = metronome.tick()
+    assert tick.advanced is True
     assert tick.index == 2
-    assert req not in metronome.pending()
-    assert metronome.state().delivered == 1
+    assert len(tick.instructions) == 1
 
 
-def test_failure_is_a_result_not_silence(metronome: Metronome, gate: FakeGate) -> None:
-    """失败要显式回来（判据 #3 的下游要求）。"""
-    metronome.tick(1.0)
-    req = metronome.request(Kind.MODEL)
-    channel = gate.open(Kind.MODEL)
-    channel.send(req)
-    metronome.mark_sent([req])
-    channel.reply(req, error="超时")
-    result = channel.poll()[0]
+def test_idle_ticks_do_not_re_execute(metronome: Metronome, io: FakeIoFile) -> None:
+    """空转不重复执行——同一批指令只跑一次。
 
-    assert not result.ok
-    metronome.deliver(req, result)
-    status = dict((r[0], r[1]) for r in metronome.state().requests)[req.id]
-    assert status is RequestStatus.FAILED
-
-
-def test_metronome_does_not_judge_success(
-    metronome: Metronome, gate: FakeGate
-) -> None:
-    """判据 #3：节拍器只说"回来了"，不说"成功了"。"""
-    metronome.tick(1.0)
-    req = metronome.request(Kind.MODEL)
-    state = metronome.state()
-    # 状态里只有生命周期，没有任何 "ok" / "success" 字段
-    assert not any("ok" in str(r) or "success" in str(r) for r in state.requests)
-
-
-def test_mismatched_result_is_rejected(metronome: Metronome) -> None:
-    """不许张冠李戴。"""
-    from myagi.types import Result
-
-    metronome.tick(1.0)
-    req = metronome.request(Kind.MODEL)
-    with pytest.raises(UnknownRequest):
-        metronome.deliver(req, Result(request_id="someone-else"))
-
-
-def test_undelivered_request_is_rejected(metronome: Metronome) -> None:
-    """没 ``mark_sent`` 就 ``deliver`` → 拒绝。
-
-    快照对不上不算错（请求产生于拍 N，结果回来于拍 N+1 是常态）；
-    **但"没发出去就回来了"是错的**——那说明结果走错了通道。
+    反例搜索：若 ``read_seq`` 不前进，一条 READ 指令每拍都会再执行一次，
+    记录会无限增长。这是"监听"变成"轮询重放"的最常见错法。
     """
-    from myagi.types import Result
+    io.write(read(1))
+    first = metronome.tick()
+    assert len(first.entries) == 1
 
-    metronome.tick(1.0)
-    req = metronome.request(Kind.MODEL)
-    metronome.tick(2.0)  # 快照变了，但这是正常的
-
-    with pytest.raises(ValueError, match="mark_sent"):
-        metronome.deliver(req, Result(request_id=req.id))
-
-
-def test_result_survives_a_tick_boundary(metronome: Metronome) -> None:
-    """请求在拍 1 发出，回结果时已经是拍 3 —— 这只该被接受，不该被当成"过期"。"""
-    from myagi.types import Result
-
-    metronome.tick(1.0)
-    req = metronome.request(Kind.MODEL)
-    metronome.mark_sent([req])
-    metronome.tick(2.0)
-    metronome.tick(3.0)
-    metronome.deliver(req, Result(request_id=req.id, body="ok"))
-    assert req not in metronome.pending()
+    for _ in range(3):
+        metronome.tick()
+    assert len(metronome.record) == 1
 
 
-def test_state_is_serialisable_and_has_no_body(metronome: Metronome) -> None:
-    """可重放；且外部世界的内容不进节拍器。"""
+# ------------------------------------------------------------ 指令执行
+
+
+def test_read_does_not_change_the_world(metronome: Metronome, io: FakeIoFile) -> None:
+    """READ 返回内容，但世界不变（``content`` 为 None）。"""
+    io.write(read(1, "docs/principles.md"))
+    tick = metronome.tick()
+
+    outcome = tick.outcomes[0]
+    assert outcome.ok
+    assert outcome.content is None
+
+
+def test_write_changes_the_world(metronome: Metronome, io: FakeIoFile) -> None:
+    io.write(write(1, "docs/new.md", "内容"))
+    tick = metronome.tick()
+    assert tick.outcomes[0].content is not None
+
+
+def test_outcome_is_written_back_to_the_io_file(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    """结果**回到 I/O 文件**（用户："调用快照也走这个面"）。"""
+    io.write(read(1))
+    metronome.tick()
+    assert len(io.outcomes) == 1
+    assert io.outcomes[0].instruction_seq == 1
+
+
+# --------------------------------------------- 无歧视：来源不决定路径
+
+
+def test_origin_does_not_change_the_path(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    """**人类、模型、工具、环境写的指令走完全相同的路径。**
+
+    用户 2026-10-25：**"权限上人类修改也是同理，不进行任意歧视。"**
+
+    反例搜索：对每一种来源写同一条 READ 指令，结果的 conflict 与 body
+    必须逐字段相同。若 ``tick`` 里有 ``if origin is Kind.HUMAN``，这里就会不等。
+    """
+    origins = [Kind.HUMAN, Kind.MODEL, Kind.TOOL, Kind.ENVIRONMENT]
+    results = []
+    for seq, origin in enumerate(origins, start=1):
+        io.write(read(seq, "docs/principles.md", origin=origin))
+    tick = metronome.tick()
+
+    for outcome in tick.outcomes:
+        results.append((outcome.conflict, outcome.body))
+
+    assert len(set(results)) == 1, f"来源影响了执行路径：{results}"
+
+
+def test_no_origin_branch_in_metronome_source() -> None:
+    """**静态检查**：``metronome.py`` 里不许有按 origin 的分支。
+
+    比上面那条运行时测试更狠——它连"写了但没走到"也能抓出来。
+    """
+    source = _metronome_source().read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If):
+            seg = ast.get_source_segment(source, node.test) or ""
+            assert "origin" not in seg, (
+                f"metronome.py 里有按 origin 的分支：{seg}——"
+                "这违反了'不进行任意歧视'。"
+            )
+
+
+# ---------------------------------------------------- 冻结与冲突
+
+
+def test_out_of_scope_write_is_reported_not_ignored(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    """范围外 → ``OUT_OF_SCOPE``，**显式报告**。工作空间一次定死。"""
+    io.write(write(1, "src/other.py", "x"))
+    tick = metronome.tick()
+    assert tick.outcomes[0].conflict is Conflict.OUT_OF_SCOPE
+
+
+def test_locked_content_change_does_not_apply(
+    metronome: Metronome, io: FakeIoFile, text: VirtualText
+) -> None:
+    """被锁内容被改成别的东西 → ``LOCKED``，**不覆盖**。
+
+    用户 2026-10-25："如果检测到被锁的内容被更改……"
+    确认后：不自动裁决，置 pending 等人确认。
+    """
+    io.write(write(1, "docs/principles.md", "篡改"))
+    tick = metronome.tick()
+
+    assert tick.outcomes[0].conflict is Conflict.LOCKED
+    assert text.read("docs/principles.md") == "原始内容"  # 没被覆盖
+
+
+def test_locked_content_same_value_is_fine(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    """写回**和锁记录一致**的内容 → 不算冲突。
+
+    这是锁的语义：它保护的是**内容**，不是"不许写"。
+    """
+    from myagi.types import digest
+
+    # 锁里存的是内容指纹，所以"一致"意味着写回原文
+    io.write(write(1, "docs/principles.md", "原始内容"))
+    tick = metronome.tick()
+    assert tick.outcomes[0].conflict is Conflict.NONE
+
+
+def test_conflict_is_pending_not_auto_resolved(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    """**冲突置 PENDING，不自动裁决。**
+
+    用户 2026-10-25 明确："不自动裁决，置为 pending 等人确认。"
+
+    反例搜索：若冲突时直接拒绝写入（不产生条目），
+    "有人改过"这件事就丢了——那是判据 #9 要挡的静默丢弃。
+    """
+    io.write(write(1, "docs/principles.md", "篡改"))
+    tick = metronome.tick()
+
+    assert len(tick.entries) == 1
+    assert tick.entries[0].status is Status.PENDING
+    assert tick.entries[0].conflict is Conflict.LOCKED
+    assert len(metronome.pending_conflicts()) == 1
+
+
+def test_successful_instruction_is_also_pending(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    """**成功执行也是 PENDING**（判据 #1：提案不是事实）。
+
+    执行成功 ≠ 事情做对了。要变成事实必须 verify，而 verify 的规则未定。
+    """
+    io.write(write(1, "docs/new.md", "内容"))
+    tick = metronome.tick()
+    assert tick.entries[0].status is Status.PENDING
+
+
+# ---------------------------------------------------------- 快照
+
+
+def test_snapshot_is_derived_from_io_file(metronome: Metronome, io: FakeIoFile) -> None:
+    """快照由 I/O 文件状态导出，**不是独立时钟**。"""
+    metronome.tick()
+    snap = metronome.snapshot()
+    assert snap.io_digest == io.fingerprint()
+    assert snap.workspace == "myagi"
+
+
+def test_snapshot_changes_when_file_changes(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    metronome.tick()
+    a = metronome.snapshot().identity
+
+    io.write(read(1))
+    metronome.tick()
+    assert metronome.snapshot().identity != a
+
+
+def test_snapshot_round_trips(metronome: Metronome, io: FakeIoFile) -> None:
+    from myagi.types import Snapshot
+
+    io.write(read(1))
+    metronome.tick()
+    s = metronome.snapshot()
+    assert Snapshot.from_json(s.to_json()).identity == s.identity
+
+
+# ---------------------------------------------------------- 历史
+
+
+def test_record_carries_snapshot_and_origin(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    """#5：每条记录指认快照；来源只记录不判定。"""
+    io.write(read(1, origin=Kind.MODEL))
+    tick = metronome.tick()
+    prov = metronome.record.blame(tick.entries[0].ref)
+    assert prov.origin is Kind.MODEL
+    assert prov.snapshot == tick.snapshot.identity
+
+
+def test_no_body_leaks_into_snapshot(metronome: Metronome, io: FakeIoFile) -> None:
+    """快照里不该有指令内容。"""
     import json
 
-    metronome.tick(1.0)
-    metronome.request(Kind.MODEL, {"prompt": "这段话很长很长"})
-    blob = json.dumps(metronome.state().to_json(), ensure_ascii=False)
-    assert "这段话很长很长" not in blob
-    assert json.loads(blob)["index"] == 1
+    io.write(write(1, "docs/x.md", "很长的内容不该进快照"))
+    metronome.tick()
+    blob = json.dumps(metronome.snapshot().to_json(), ensure_ascii=False)
+    assert "很长的内容" not in blob
 
 
-def test_metronome_does_not_judge_success(metronome: Metronome) -> None:
-    """判据 #3：节拍器只说"回来了"，不说"成功了"。"""
-    metronome.tick(1.0)
-    metronome.request(Kind.MODEL)
-    state = metronome.state()
-    assert not any(
-        "ok" in str(r) or "success" in str(r) for r in state.requests
-    )
+def test_history_accumulates(metronome: Metronome, io: FakeIoFile) -> None:
+    """每**一次真正推进**记一拍。空转不算。
+
+    第一次 ``tick()`` 从"无指纹"变成"有文件"，也算一次推进——
+    那一步建立了基线。
+    """
+    metronome.tick()               # 建立基线 → 第 1 拍
+    metronome.tick()               # 没变 → 不推进
+    io.write(read(1))
+    metronome.tick()               # 变了 → 第 2 拍
+    io.write(read(2))
+    metronome.tick()               # 变了 → 第 3 拍
+
+    assert len(metronome.history) == 3
 
 
-def test_open_channel_is_bound_to_its_kind(gate: FakeGate) -> None:
-    """通道拒绝别的种类的请求——避免"模型通道收到环境请求"这种串线。"""
-    metronome = Metronome()
-    metronome.tick(1.0)
-    req = metronome.request(Kind.ENVIRONMENT)
-    channel = gate.open(Kind.MODEL)
-    with pytest.raises(ValueError, match="不符"):
-        channel.send(req)
+def test_outcome_write_back_causes_one_more_tick_with_no_instructions(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    """**写回结果也会让文件变**，所以会多推进一拍——但那一拍没有新指令。
+
+    ## 这条是 e2e 跑出来的
+
+    e2e 脚本里看到 ``tick()`` 连续两次返回 ``advanced=True``，
+    第一反应是 bug。追下去发现：第 N 拍执行完**把结果写回了文件**，
+    文件因此变了，所以第 N+1 拍确实该推进。
+
+    **这不是 bug，是监听语义的直接后果。** 但如果不测它，
+    下一个人会以为是重复执行。
+    """
+    io.write(read(1))
+    first = metronome.tick()
+    assert first.advanced is True
+    assert len(first.instructions) == 1
+
+    # 结果已经写回文件 → 文件变了 → 再拍一次
+    second = metronome.tick()
+    assert second.advanced is True
+    assert second.instructions == ()   # 但没有新指令
+    assert second.entries == ()
+
+    # 第三次：什么都没变，不推进
+    assert metronome.tick().advanced is False
+
+
+def test_read_seq_only_advances_past_executed_instructions(
+    metronome: Metronome, io: FakeIoFile
+) -> None:
+    """消费位置只前进到**已执行完的那条**，不因为写回结果而虚增。"""
+    io.write(read(1))
+    io.write(read(2))
+    metronome.tick()
+    assert metronome.snapshot().read_seq == 2

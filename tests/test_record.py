@@ -1,4 +1,4 @@
-"""记录面：把判据 #1 #5 #7 #9 #14 变成能跑的断言。"""
+"""记录面：两段式 log（pending / verified）与不可变条目。"""
 
 from __future__ import annotations
 
@@ -7,85 +7,144 @@ import dataclasses
 import pytest
 
 from myagi.record import AlreadyFinal, NotVerified, Record, UnknownRef
-from myagi.types import Evidence, Provenance, Ref, Snapshot, Status
+from myagi.types import (
+    Conflict,
+    Evidence,
+    Kind,
+    Provenance,
+    Ref,
+    Snapshot,
+    Status,
+)
 
 
-def _snap(tick: int) -> Snapshot:
-    return Snapshot(version="v0", tick=tick, now=float(tick), head=None)
+def _snap(tick: int = 1) -> Snapshot:
+    return Snapshot(tick=tick, io_digest=f"d{tick}", workspace="myagi", read_seq=tick)
 
 
-# ---------------------------------------------------------------- 判据 #14
+def _prov(tick: int = 1, origin: Kind = Kind.HUMAN) -> Provenance:
+    return Provenance(origin=origin, snapshot=_snap(tick).identity)
+
+
+def _append(record: Record, payload: str = "x", tick: int = 1, **kw: object) -> object:
+    return record.append(
+        payload,
+        snapshot=_snap(tick),
+        provenance=_prov(tick, kw.pop("origin", Kind.HUMAN)),  # type: ignore[arg-type]
+        **kw,  # type: ignore[arg-type]
+    )
+
+
+# ------------------------------------------------------- 判据 #14 不可变
 
 
 def test_entry_is_immutable(record: Record) -> None:
-    """#14：条目不可变。frozen dataclass——就地改会抛。"""
-    entry = record.append("提案", snapshot=_snap(1), actor="model")
+    entry = _append(record)
     with pytest.raises(dataclasses.FrozenInstanceError):
         entry.payload = "偷偷改"  # type: ignore[misc]
 
 
-def test_edit_produces_new_entry_and_keeps_old(record: Record) -> None:
-    """#14 + #9：edit 产生新条目，旧条目**留在库里**，状态转 superseded。"""
-    old = record.append("原稿", snapshot=_snap(1), actor="human")
-    new = record.edit(old.ref, "改稿", snapshot=_snap(2), actor="human", why="措辞")
+def test_supersede_keeps_old_entry(record: Record) -> None:
+    """旧条目留在库里，状态转 superseded，内容不变（判据 #9 + #14）。"""
+    old = _append(record, "原稿")
+    new = record.supersede(old.ref, "改稿", snapshot=_snap(2), provenance=_prov(2))
 
-    assert new.ref != old.ref
-    assert record.get(old.ref).payload == "原稿"  # 旧内容原样还在
+    assert record.get(old.ref).payload == "原稿"
     assert record.get(old.ref).status is Status.SUPERSEDED
-    assert record.get(new.ref).status is Status.DRAFT
-    assert record.get(new.ref).supersedes == old.ref
-    assert len(record) == 2  # 没有删除
+    assert record.get(new.ref).status is Status.PENDING
+    assert len(record) == 2
 
 
-def test_superseded_entry_stays_addressable(record: Record) -> None:
-    """#9：绝不静默替换——被取代的仍然能取回、能 blame。"""
-    old = record.append("旧", snapshot=_snap(1), actor="human")
-    record.edit(old.ref, "新", snapshot=_snap(2), actor="human")
-    assert record.get(old.ref).payload == "旧"
-    assert record.blame(old.ref).actor == "human"
+def test_edit_only_works_on_pending(record: Record) -> None:
+    e = _append(record, "草稿")
+    verified = dataclasses.replace(e, status=Status.VERIFIED)
+    record._entries[e.seq] = verified
+
+    with pytest.raises(AlreadyFinal, match="不能再 edit"):
+        record.edit(e.ref, "改", snapshot=_snap(2), provenance=_prov(2))
 
 
-# ---------------------------------------------------------------- 判据 #5
+# ------------------------------------------------------- 判据 #1 两段 log
+
+
+def test_append_is_always_pending(record: Record) -> None:
+    """**一律 PENDING。** 提案不是事实。"""
+    entry = _append(record, "我认为 X", origin=Kind.MODEL)
+    assert entry.status is Status.PENDING
+    assert entry.verified_by is None
+
+
+def test_verify_refuses_to_guess(record: Record) -> None:
+    """``verify`` 的规则未定——**显式拒绝**，不许悄悄放行。
+
+    这是本仓库第一个待定项。测试锁住它：
+    将来有人想让它"先返回 True"，这条会拦下来。
+    """
+    from myagi.judgment import EvidenceRuleMissing
+
+    entry = _append(record, "我认为 X")
+    evidence = Evidence(kind="exit-code", payload="0", snapshot=_snap().identity)
+
+    with pytest.raises(EvidenceRuleMissing) as exc:
+        record.verify(entry.ref, evidence)
+    assert "未定" in str(exc.value)
+    assert record.get(entry.ref).status is Status.PENDING  # 没被动过
+
+
+def test_verify_rejects_incomplete_evidence(record: Record) -> None:
+    """形状先管住，哪怕规则还没定。"""
+    entry = _append(record)
+    with pytest.raises(NotVerified):
+        record.verify(entry.ref, Evidence(kind="", payload="", snapshot=""))
+
+
+# ------------------------------------------------- 冲突：置 pending 不裁决
+
+
+def test_conflict_entry_is_pending_and_listed(record: Record) -> None:
+    """**冲突写进历史，状态 PENDING，进等人裁决的清单。**
+
+    用户 2026-10-25："不自动裁决，置为 pending 等人确认。"
+    """
+    entry = _append(record, "有人改了被锁的内容", conflict=Conflict.LOCKED)
+
+    assert entry.status is Status.PENDING
+    assert entry.conflict is Conflict.LOCKED
+    assert record.pending_conflicts() == (entry,)
+
+
+def test_no_conflict_is_not_in_the_pending_conflict_list(record: Record) -> None:
+    _append(record, "正常写入")
+    assert record.pending_conflicts() == ()
+
+
+# ------------------------------------------------------- 判据 #5 #7 寻址
 
 
 def test_every_entry_carries_snapshot(record: Record) -> None:
-    """#5：任何操作必须指认快照。"""
-    s = _snap(7)
-    entry = record.append("写点东西", snapshot=s, actor="human")
-    assert record.blame(entry.ref).snapshot == s.identity
+    entry = _append(record, tick=7)
+    assert record.blame(entry.ref).snapshot == _snap(7).identity
 
 
-def test_why_is_recorded_verbatim(record: Record) -> None:
-    entry = record.append("x", snapshot=_snap(1), actor="tool", why="因为 y")
-    assert record.blame(entry.ref).why == "因为 y"
+def test_ref_is_total(record: Record) -> None:
+    """全量寻址：拿着 Ref 就能取，不依赖父节点。"""
+    a = _append(record, "一", tick=1)
+    b = _append(record, "二", tick=2)
+    _append(record, "三", tick=3)
 
-
-# ---------------------------------------------------------------- 判据 #7
-
-
-def test_ref_is_total_and_self_contained(record: Record) -> None:
-    """#7：全量寻址——拿着 Ref 就能取，不依赖父节点。"""
-    e1 = record.append("一", snapshot=_snap(1), actor="human")
-    e2 = record.append("二", snapshot=_snap(2), actor="human")
-    record.append("三", snapshot=_snap(3), actor="human")
-
-    assert record.get(e1.ref).payload == "一"
-    assert record.get(e2.ref).payload == "二"
+    assert record.get(a.ref).payload == "一"
+    assert record.get(b.ref).payload == "二"
 
 
 def test_content_only_ref_resolves_to_latest(record: Record) -> None:
-    """只拿内容指纹（没有 seq）也能定位——指向最新一条。"""
-    e = record.append("同内容", snapshot=_snap(1), actor="human")
-    ref_no_seq = Ref(ref=e.ref.ref)
-    assert record.get(ref_no_seq).seq == e.seq
+    e = _append(record, "同内容")
+    assert record.get(Ref(ref=e.ref.ref)).seq == e.seq
 
 
-def test_wrong_content_fingerprint_is_rejected(record: Record) -> None:
-    """seq 对但内容指纹不符 → 显式报错，不是返回错的东西。"""
-    e = record.append("原文", snapshot=_snap(1), actor="human")
-    forged = Ref(ref="deadbeef", seq=e.seq)
+def test_wrong_fingerprint_is_rejected(record: Record) -> None:
+    e = _append(record)
     with pytest.raises(UnknownRef):
-        record.get(forged)
+        record.get(Ref(ref="deadbeef", seq=e.seq))
 
 
 def test_unknown_ref_raises(record: Record) -> None:
@@ -93,103 +152,37 @@ def test_unknown_ref_raises(record: Record) -> None:
         record.get(Ref(ref="nope", seq=99))
 
 
-# ---------------------------------------------------------------- 判据 #1
+# ------------------------------------------------------- 无歧视
 
 
-def test_append_always_starts_as_draft(record: Record) -> None:
-    """#1：提案不是事实。append 出来的永远是 draft。"""
-    entry = record.append("我认为 X", snapshot=_snap(1), actor="model")
-    assert entry.status is Status.DRAFT
-    assert entry.verified_by is None
+def test_origin_is_recorded_but_does_not_change_entry_shape() -> None:
+    """**三种来源写出的条目形状完全相同**——只有 ``provenance.origin`` 不同。
 
-
-def test_verify_is_not_implemented_and_says_why(record: Record) -> None:
-    """verify 的判定规则未定——必须**显式拒绝**，不许悄悄放行。
-
-    这是本仓库的第一个待定项。测试锁住它：
-    将来有人想让它"先返回 True"，这条测试会拦下来。
+    用户 2026-10-25："不进行任意歧视。"
     """
-    entry = record.append("我认为 X", snapshot=_snap(1), actor="model")
-    evidence = Evidence(kind="command-exit", payload="0", snapshot=_snap(1).identity)
-
-    with pytest.raises(NotImplementedError) as exc:
-        record.verify(entry.ref, evidence)
-    assert "未定" in str(exc.value)
-    assert record.get(entry.ref).status is Status.DRAFT  # 没有被动过
-
-
-def test_verify_rejects_shape_only_evidence(record: Record) -> None:
-    """证据必须三项俱全——形状先管住，哪怕规则还没定。"""
-    entry = record.append("x", snapshot=_snap(1), actor="model")
-    with pytest.raises(NotVerified):
-        record.verify(entry.ref, Evidence(kind="", payload="", snapshot=""))
+    shapes = []
+    for origin in (Kind.HUMAN, Kind.MODEL, Kind.TOOL):
+        rec = Record()
+        e = _append(rec, "同一件事", origin=origin)
+        shapes.append((e.status, e.conflict, e.payload, e.instruction_seq))
+    assert len(set(shapes)) == 1
 
 
-def test_verified_entry_cannot_be_edited_in_place(record: Record) -> None:
-    """事实不能回头改；要改就叠一条新的记录。"""
-    entry = record.append("旧事实", snapshot=_snap(1), actor="human")
-    obj = dataclasses.replace(entry, status=Status.VERIFIED)
-    record._entries[entry.seq] = obj  # 仅测试内部：伪造一条已验证条目
-    with pytest.raises(AlreadyFinal):
-        record.edit(entry.ref, "改", snapshot=_snap(2), actor="human")
+def test_sequence_numbers_are_contiguous(record: Record) -> None:
+    a = _append(record, "一", tick=1)
+    b = record.supersede(a.ref, "二", snapshot=_snap(2), provenance=_prov(2))
+    c = _append(record, "三", tick=3)
+    assert [a.seq, b.seq, c.seq] == [1, 2, 3]
 
 
-# ---------------------------------------------------------------- 其它
-
-
-def test_head_follows_last_append(record: Record) -> None:
+def test_head_follows_latest(record: Record) -> None:
     assert record.head() is None
-    e = record.append("一", snapshot=_snap(1), actor="human")
+    e = _append(record)
     assert record.head() == e.ref
 
 
-def test_head_scope_is_explicitly_unimplemented(record: Record) -> None:
-    """作用域语义没定——显式拒绝，不静默忽略。"""
-    with pytest.raises(NotImplementedError):
-        record.head(scope="docs")
-
-
-def test_entries_returns_copy_per_call(record: Record) -> None:
-    record.append("一", snapshot=_snap(1), actor="human")
-    a = record.entries()
-    b = record.entries()
-    assert a == b and a is not b
-
-
-def test_actor_is_not_discriminated(record: Record) -> None:
-    """human / model / tool 无歧视——三种都能写条目，没有特权通道。"""
-    for actor in ("human", "model", "tool"):
-        e = record.append(f"{actor} 写的", snapshot=_snap(1), actor=actor)
-        assert record.get(e.ref).provenance.actor == actor
-
-
 def test_record_is_iterable_in_write_order(record: Record) -> None:
-    """``__iter__`` 等于 ``entries()``，顺序是写入顺序。
-
-    mutation 报告 D-3：杀掉"迭代顺序错乱"的变异体。
-    """
     payloads = ["一", "二", "三"]
-    for i, p in enumerate(payloads):
-        record.append(p, snapshot=_snap(i), actor="human")
-
+    for i, p in enumerate(payloads, start=1):
+        _append(record, p, tick=i)
     assert [e.payload for e in record] == payloads
-    assert list(record) == list(record.entries())
-
-
-def test_request_is_hashable_and_distinguishes_fields() -> None:
-    """``Request`` 可作 dict/set 的键，且不同请求不撞。
-
-    mutation 报告 D-4：杀掉"__hash__ 退化成常量"的变异体。
-    反例搜索：若 hash 恒为同一值，两个不同 kind 的请求会落到同一个桶里——
-    这里直接检查它们的 hash 不相等（在实际取值上足够）。
-    """
-    from myagi.types import Kind, Request
-
-    a = Request(id="a", kind=Kind.MODEL, snapshot="s1")
-    b = Request(id="b", kind=Kind.MODEL, snapshot="s1")
-    c = Request(id="a", kind=Kind.ENVIRONMENT, snapshot="s1")
-
-    assert hash(a) != hash(b)
-    assert hash(a) != hash(c)
-    assert len({a, b, c}) == 3
-    assert {a: "x"}[a] == "x"

@@ -1,16 +1,22 @@
-"""I/O 入口（io_gate）—— **唯一的外部接触点**。
+"""I/O 文件面（io_gate）—— **唯一的外部接触点**。
 
-对应 ``module-interfaces.md`` §3。这是用户那条方法论的落点：
+## 用户 2026-10-25 定的模型
 
-> **"对于节拍器需要运行时时序，我建议参考 OS，让 I/O 在特定文件中发生。"**
+> **"外部只能指令写入 I/O 文件，这边记录历史，然后调用快照也走这个面。权限上人类修改也是同理，不进行任意歧视。"**
 
-OS 的做法：内核不直接做 I/O，所有 I/O 收敛到 syscall 门。
-这里的对应：**节拍器不直接接触外部世界，所有接触收敛到这个模块。**
+所以这个模块只做一件事：
+**把 I/O 文件里的指令读出来，把结果写回去。**
 
-本文件里**一个真实的 I/O 都没有**。这是刻意的：
-``FakeGate`` 让整个核心可以在完全不接触文件系统 / 网络 / 进程的情况下跑测试。
-真实实现（``RealGate``）留给下一步——它需要的每一样东西（HTTP、子进程、git）
-都属于"特定环境、特定配置"，不该混进核心。
+- 它**不判定**权限（判定在 workspace / lock 校验里）
+- 它**不区分**谁写的（人类 / 模型 / 工具走同一个文件、同一套校验）
+- 它**不做时序决策**（那是 metronome 的）
+
+## 两种实现
+
+| 实现 | 用途 |
+|---|---|
+| ``FakeIoFile`` | 内存里的一串指令与结果。测试用，**不碰文件系统** |
+| ``FileIoFile`` | 真实文件。这是"特定文件中发生"的落点 |
 """
 
 from __future__ import annotations
@@ -18,112 +24,142 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
-from .types import Kind, Request, Result
+from .types import Instruction, Outcome, digest
 
-__all__ = ["Gate", "Channel", "FakeGate", "FakeChannel", "GateClosed"]
-
-
-class GateClosed(Exception):
-    """对已关闭的通道发请求。**断开即停**——不排队、不重连。"""
+__all__ = ["IoFile", "FakeIoFile", "FileIoFile", "IoError_"]
 
 
-@runtime_checkable
-class Channel(Protocol):
-    """一条 I/O 通道。对应 ``module-interfaces.md`` §3.2。
-
-    **通道不持有状态判断**——它只负责"把请求送出去"和"把结果取回来"。
-    """
-
-    kind: Kind
-
-    def send(self, request: Request) -> None:
-        """发出请求。**同步返回，不代表完成**——完成通过 ``poll`` 取回。"""
-        ...
-
-    def poll(self) -> list[Result]:
-        """取回已完成的结果。可能为空列表。**空列表 ≠ 失败**。"""
-        ...
-
-    def close(self) -> None:
-        """断开。断开之后 ``send`` 必须抛 ``GateClosed``。"""
-        ...
+class IoError_(Exception):
+    """I/O 面出错。**显式抛出，不静默**。"""
 
 
 @runtime_checkable
-class Gate(Protocol):
-    """入口本身。只负责按类开通道。"""
+class IoFile(Protocol):
+    """I/O 文件的契约。**外部世界只能碰这个。**"""
 
-    def open(self, kind: Kind, config: dict[str, object] | None = None) -> Channel:
+    def read_instructions(self, after_seq: int) -> list[Instruction]:
+        """读出 ``seq > after_seq`` 的指令，按 seq 升序。
+
+        **只读，不改状态。** 消费位置由调用方（快照里的 ``read_seq``）持有——
+        这样重放同一份文件能得到同一结果。
+        """
         ...
 
-    def close(self, channel: Channel) -> None:
+    def append_outcome(self, outcome: Outcome) -> None:
+        """把结果写回同一个文件。"""
+        ...
+
+    def fingerprint(self) -> str:
+        """文件当前指纹。**这就是"文件有没有变更"的判据。**"""
         ...
 
 
 # --------------------------------------------------------------------------
-# 假入口——本版唯一的实现
+# 假实现
 # --------------------------------------------------------------------------
 
 
 @dataclass
-class FakeChannel:
-    """内存通道。**不做任何 I/O**，用于测试节拍器。
+class FakeIoFile:
+    """内存 I/O 文件。**测试用，不接触文件系统。**
 
-    它的价值在于让"节拍器零 I/O"这条约束**可验证**：
-    把 ``FakeGate`` 塞给节拍器，节拍器必须照常工作；
-    反之如果节拍器里藏了 I/O，测试就会失败或需要真实环境。
+    它是节拍器可测的全部原因：把 ``FakeIoFile`` 塞进去，
+    节拍器就能在完全不碰磁盘的情况下走完整拍。
     """
 
-    kind: Kind
-    sent: list[Request] = field(default_factory=list)
-    _inbox: list[Result] = field(default_factory=list)
-    closed: bool = False
+    instructions: list[Instruction] = field(default_factory=list)
+    outcomes: list[Outcome] = field(default_factory=list)
 
-    def send(self, request: Request) -> None:
-        if self.closed:
-            raise GateClosed(f"{self.kind.value} 通道已关闭。")
-        if request.kind is not self.kind:
-            raise ValueError(
-                f"请求种类 {request.kind.value} 与通道种类 {self.kind.value} 不符。"
-            )
-        self.sent.append(request)
+    def read_instructions(self, after_seq: int) -> list[Instruction]:
+        return [i for i in self.instructions if i.seq > after_seq]
 
-    def poll(self) -> list[Result]:
-        out, self._inbox[:] = list(self._inbox), []
-        return out
+    def append_outcome(self, outcome: Outcome) -> None:
+        self.outcomes.append(outcome)
 
-    def close(self) -> None:
-        self.closed = True
-        self._inbox.clear()
-
-    # 测试用的手：模拟"外部世界回来了"
-    def reply(self, request: Request, body: str = "", error: str | None = None) -> None:
-        """模拟一份结果回来。**这是测试用的手，真实 gate 没有这个。**"""
-        self._inbox.append(
-            Result(request_id=request.id, body=body, error=error)
+    def fingerprint(self) -> str:
+        return digest(
+            {
+                "instructions": [i.to_json() for i in self.instructions],
+                "outcomes": [o.to_json() for o in self.outcomes],
+            }
         )
 
+    # 测试用的手：模拟"外部写了一件事"
+    def write(self, instruction: Instruction) -> None:
+        self.instructions.append(instruction)
 
-class FakeGate:
-    """内存入口。按 ``Kind`` 自动建通道，通道保持打开。"""
 
-    def __init__(self) -> None:
-        self._channels: dict[Kind, FakeChannel] = {}
+# --------------------------------------------------------------------------
+# 真实文件
+# --------------------------------------------------------------------------
 
-    def open(self, kind: Kind, config: dict[str, object] | None = None) -> FakeChannel:
-        channel = self._channels.get(kind)
-        if channel is None or channel.closed:
-            channel = FakeChannel(kind=kind)
-            self._channels[kind] = channel
-        return channel
 
-    def close(self, channel: Channel) -> None:
-        channel.close()
+@dataclass
+class FileIoFile:
+    """真实文件实现。
 
-    @property
-    def channels(self) -> dict[Kind, FakeChannel]:
-        return dict(self._channels)
+    **格式**：一行一条 JSON（JSON Lines）。第一行是元信息，其余是指令与结果。
 
-    def sent(self, kind: Kind) -> list[Request]:
-        channel = self._channels.get(kind)
-        return [] if channel is None else list(channel.sent)
+    ```text
+    {"kind":"meta","workspace":"myagi"}
+    {"kind":"instruction","seq":1,"verb":"read","target":"a.md","origin":"human"}
+    {"kind":"outcome","instruction_seq":1,"verb":"read","conflict":"none"}
+    ```
+
+    为什么用行式：追加不需要读全文、不需要重写，
+    且**一行坏了不影响其余行**——与 Pi `env` 的"输出受限必须告知"同一精神。
+
+    ## 为什么它不在核心依赖里
+
+    这个类**直接做文件 I/O**。它是"特定文件中发生"的那个文件，
+    但它与节拍器之间只通过 ``IoFile`` 协议连接——
+    节拍器的测试永远注入 ``FakeIoFile``。
+    """
+
+    path: str
+
+    # ---- 读
+
+    def _lines(self) -> list[dict[str, object]]:
+        import json
+        from pathlib import Path
+
+        p = Path(self.path)
+        if not p.exists():
+            raise IoError_(f"I/O 文件不存在：{self.path}")
+        out: list[dict[str, object]] = []
+        for lineno, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise IoError_(f"{self.path}:{lineno} 不是合法 JSON：{exc}") from exc
+        return out
+
+    def read_instructions(self, after_seq: int) -> list[Instruction]:
+        out: list[Instruction] = []
+        for row in self._lines():
+            if row.get("kind") != "instruction":
+                continue
+            seq = int(str(row["seq"]))
+            if seq > after_seq:
+                out.append(Instruction.from_json(row))
+        return out
+
+    def append_outcome(self, outcome: Outcome) -> None:
+        import json
+        from pathlib import Path
+
+        row = {"kind": "outcome", **outcome.to_json()}
+        with Path(self.path).open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+
+    def fingerprint(self) -> str:
+        from pathlib import Path
+
+        p = Path(self.path)
+        if not p.exists():
+            raise IoError_(f"I/O 文件不存在：{self.path}")
+        return digest(p.read_text(encoding="utf-8"))
