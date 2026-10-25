@@ -1,32 +1,43 @@
 """MyAgi 核心骨架。
 
-## 这一版是什么（用户 2026-10-25 定）
+## 这一版（用户 2026-10-25）
 
-> **"我认为 tick 是核心，但是准确说是根据 I/O 文件监听，如果 I/O 文件有变更，我们再下一步。"**
-> **"下一步考虑操作文本。有点像虚拟机的样子。"**
-> **"外部只能指令写入 I/O 文件，这边记录历史，然后调用快照也走这个面。权限上人类修改也是同理，不进行任意歧视。"**
-> **"内部可编辑空间和选择工作空间就冻结。"**
+> **"tick 是核心……根据 I/O 文件监听，如果 I/O 文件有变更，我们再下一步。"**
+> **"这个节拍器很明显需要接入本地时钟。"** → 时间也能触发推进
+> **"内置 PI 的基础指令，再加入一些常见文件操作。"** → PI bash 四指令
+> **"I/O 接受的指令类型注册 PI 的这些。user_id 先保留 developer"**
+> **"时间戳我一般认为使用的是看到内容的时间。"**
+> **"同文件修改如果后来的先改了就需要回滚，然后裁决冲突。"** → 两者都 pending
 
 ```text
-   外部（人类 / 模型 / 工具 / 环境）—— 不歧视，同一扇门
-        │  只能写
+   上游（模型 / 人类 / 工具 / 环境）—— user_id="developer"
+        │ 写：指令文本（带 seen_at）+ 内容
         ▼
-     I/O 文件 ←──────────────┐
-        │ 变了才推进           │ 结果写回
-        ▼                     │
-      tick  ── 读指令 ── 执行（文本操作）── 校验锁 ── 记录
-        │                                            │
-        └────────────────────────────────────────────┘
-                              log(pending, verified)
+   ┌─────────────────────────────────┐
+   │ I/O 面  截取 → 切分 → 截断         │  类型注册在这里
+   └──────────────┬──────────────────┘
+                  ▼
+            解析 → 记录 → 执行
+                  │
+                  ├ 文件变了 → 推进
+                  └ 到点了   → 推进
+                    │
+        ┌───────────┴────────────┐
+        ▼                        ▼
+   同文件乱序                撞锁 / 越界
+   两者都 pending             置 pending
+        └────────────┬────────────┘
+                     ▼
+             裁决：rollback / baseline
 ```
 
 ## 模块
 
 | 模块 | 做什么 | 不做什么 |
 |---|---|---|
-| ``io_gate`` | I/O 文件面：读指令、写结果 | 不判定、不区分来源 |
-| ``metronome`` | 文件变了才推进；执行指令；校验锁 | **不碰磁盘** |
-| ``record`` | 两段式历史 pending/verified | 不判定真伪 |
+| ``io_gate`` | I/O 面：收、前置、注册 | 不判定权限 |
+| ``metronome`` | 双触发推进；执行；校验锁 | **不碰磁盘**（但会用时钟） |
+| ``record`` | 两段式历史 | 不判定真伪 |
 | ``types`` | 不可变值类型 | 无逻辑 |
 | ``judgment`` | 只有拒绝 | **规则未定，不实现** |
 """
@@ -39,12 +50,16 @@ from .types import (
     Entry,
     Evidence,
     Instruction,
+    InstructionKind,
+    InstructionRegistry,
     InstructionVerb,
     Kind,
     Lock,
     Outcome,
     Provenance,
     Ref,
+    Resolution,
+    Slicing,
     Snapshot,
     Status,
     Tick,
@@ -61,12 +76,16 @@ __all__ = [
     "Entry",
     "Evidence",
     "Instruction",
+    "InstructionKind",
+    "InstructionRegistry",
     "InstructionVerb",
     "Kind",
     "Lock",
     "Outcome",
     "Provenance",
     "Ref",
+    "Resolution",
+    "Slicing",
     "Snapshot",
     "Status",
     "Tick",

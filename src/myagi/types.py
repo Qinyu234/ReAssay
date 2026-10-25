@@ -2,21 +2,20 @@
 
 ## 这一版的核心模型（用户 2026-10-25 定）
 
-> **"tick 是核心，但是准确说是根据 I/O 文件监听，如果 I/O 文件有变更，我们再下一步。"**
-> **"外部只能指令写入 I/O 文件，这边记录历史，然后调用快照也走这个面。权限上人类修改也是同理，不进行任意歧视。"**
-> **"内部可编辑空间和选择工作空间就冻结。"**
-> **"如果检测到被锁的内容被更改，校验后按照内部快照更新"** ——
-> 确认后的含义是：**不自动裁决，置为 pending 等人确认。**
+> **"tick 是核心……根据 I/O 文件监听，如果 I/O 文件有变更，我们再下一步。"**
+> **"这个节拍器很明显需要接入本地时钟。"** → 确认：**时间也能触发推进（主动节拍）**
+> **"内置 PI 的基础指令，再加入一些常见文件操作。"** → 确认：**PI bash 四指令**
+> **"I/O 接受的指令类型注册 PI 的这些。user_id 先保留 developer"**
+> **"时间戳我一般认为使用的是看到内容的时间。"**
+> **"同文件修改如果后来的先改了就需要回滚，然后裁决冲突。"** → 确认：**两者都 pending，等人裁决**
 
-于是类型分三层：
+## 三层
 
 | 层 | 类型 | 作用 |
 |---|---|---|
-| **通路** | ``Instruction`` / ``Outcome`` | I/O 文件里进出的东西 |
-| **空间** | ``Workspace`` / ``Lock`` | 冻结的可编辑范围 |
-| **历史** | ``Entry`` / ``Status`` | pending / verified 两段 log |
-
-**所有进入系统的动作都走 ``Instruction``，人类与模型不区分**（用户原话："不进行任意歧视"）。
+| **前置** | ``Slicing`` / ``InstructionKind`` | 从上游返回里截取、切分、截断成指令 |
+| **指令** | ``Instruction`` | 带 ``seen_at`` 时间戳、``user_id``、可注册的动词 |
+| **历史** | ``Entry`` / ``Status`` | pending / verified 两段 log，**带时间信息** |
 """
 
 from __future__ import annotations
@@ -33,6 +32,9 @@ __all__ = [
     "Status",
     "Conflict",
     "Resolution",
+    "Slicing",
+    "InstructionKind",
+    "InstructionRegistry",
     "Ref",
     "Instruction",
     "Outcome",
@@ -45,7 +47,16 @@ __all__ = [
     "Tick",
     "digest",
     "DIGEST_CHARS",
+    "DEFAULT_USER",
 ]
+
+
+DEFAULT_USER = "developer"
+"""用户 2026-10-25：**"user_id 先保留 developer"**。
+
+这不是"管理员"或"系统"——它是一个**普通开发者身份**。
+将来接真实用户时，改的是这个值，**不是**判定逻辑。
+"""
 
 
 # --------------------------------------------------------------------------
@@ -63,86 +74,193 @@ class Kind(str, Enum):
 
 
 class InstructionVerb(str, Enum):
-    """指令是**对文本的操作**（用户："下一步考虑操作文本"）。
+    """指令是**对文本 / 对世界**的操作。
 
-    本版只定最基本的一组。**不预先扩容**——每加一个动词，
-    就多一条需要判定"能不能做"的路径。
+    ## 用户 2026-10-25
+
+    > **"内置 PI 的基础指令，再加入一些常见文件操作。"**
+    > 确认：**"pi 的基础指令，bash 四指令"**
+
+    所以核心是 PI 的四个：``read`` / ``write`` / ``edit`` / ``bash``，
+    再加常见的文件操作。
+
+    ## 为什么 ``bash`` 和别的不一样
+
+    ``read`` / ``write`` / ``edit`` 对世界的影响**由我们决定**，所以能被锁校验。
+    ``bash`` 是**万能后门**——但它**不是绕过锁的理由**。
+
+    用户 2026-10-25：**"不是绕过锁，而是锁住不让过"**。
+    所以 ``bash`` 也走同一套 ``check``：目标在锁住的范围里、
+    且可能改动它 → **拒绝**。
     """
 
     READ = "read"
-    """读一个文件。返回内容。**不改变世界。**"""
-
     WRITE = "write"
-    """写一个文件。若目标被锁 → 产生 ``Conflict``，不直接生效。"""
-
     EDIT = "edit"
-    """局部替换：给定 ``old`` 与 ``new``。比 WRITE 窄，便于校验。"""
+    BASH = "bash"
 
+    # —— 常见文件操作（在 PI 四指令之外补充）——
     LIST = "list"
-    """列一个目录。"""
+    STAT = "stat"
+    MKDIR = "mkdir"
+    REMOVE = "remove"
+    MOVE = "move"
+    COPY = "copy"
 
+    # —— 裁决 ——
     RESOLVE = "resolve"
-    """**裁决一个冲突。** 目标是被裁决的条目序号（``arg["entry"]``），
-    ``arg["resolution"]`` 是 ``Resolution`` 的取值。
-
-    这是人类从**前端**做选择后写进 I/O 文件的指令——**仍然走同一扇门**。
-    用户 2026-10-25：**"前端交互，然后传入 I/O。"**
-    """
 
 
 class Status(str, Enum):
     """条目状态。**两段式 log**（用户："内部 log(pending, verified)"）。"""
 
     PENDING = "pending"
-    """写进去了，但**还没有被确认**。冲突、未验证、待人类裁决，都是这个状态。"""
-
     VERIFIED = "verified"
-    """有可指认的证据。"""
-
     SUPERSEDED = "superseded"
-    """被后来的条目取代。**留在库里**（判据 #9）。"""
 
 
 class Conflict(str, Enum):
-    """一条写入为什么没生效。**显式记录，不静默**。"""
+    """一条写入为什么没生效／为什么需要人看。**显式记录，不静默**。"""
 
     NONE = "none"
+
     LOCKED = "locked"
-    """目标在被冻结的工作空间内，且内容与此前记录的不一致。"""
+    """目标被冻结，且内容与此前记录的不一致。"""
 
     OUT_OF_SCOPE = "out_of_scope"
-    """目标不在工作空间内。工作空间**一次定死**，范围外不管。"""
+    """目标不在工作空间内。"""
+
+    STALE = "stale"
+    """**乱序到达**：同一文件有另一条指令，其 ``seen_at`` 更晚。
+
+    用户 2026-10-25：**"同文件修改如果后来的先改了就需要回滚，然后裁决冲突。"**
+    确认：**两者都置 pending，等人裁决**——不自动选谁赢。
+    """
 
 
 class Resolution(str, Enum):
-    """**冲突的裁决。只有两种**（用户 2026-10-25）。
-
-    > **"pending。等待前端确认，只有两个选择。"**
-
-    ## 1. ``ROLLBACK`` —— 回退到没有上一轮冲突的快照
-
-    > 用户：**"回退到没有上一轮冲突的快照"**
-
-    不是"回到上一拍"，是**回到最近一个还没有冲突的时刻**。
-    从那个快照之后产生的所有待确认条目一并作废。
-
-    ## 2. ``BASELINE`` —— 新建 baseline，等价指令替换全部
-
-    > 用户：**"使用等价指令，让文件夹追踪保持连贯性。"**
-
-    关键在"连贯性"：**不删历史、不直接改内容**，
-    而是生成一条**等价指令**达成同一结果。
-    这样"谁在什么时候改了什么"这条链不断。
-
-    ## 为什么不做"计算最小变动"
-
-    > 用户：**"高级功能可以做一个计算最小变动，但是没有必要。"**
-
-    那是优化，不是判据。**没有它，裁决仍然成立。**
-    """
+    """**冲突的裁决。只有两种**（用户 2026-10-25）。"""
 
     ROLLBACK = "rollback"
+    """回退到没有上一轮冲突的快照。"""
+
     BASELINE = "baseline"
+    """新建 baseline，等价指令替换全部。"""
+
+
+# --------------------------------------------------------------------------
+# 前置：截取 / 切分 / 截断
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Slicing:
+    """**把上游返回的一大段内容变成指令。**
+
+    ## 用户 2026-10-25
+
+    > **"注意的是指令的数量每个文件可能不是一致的，因为现代文件系统的完整性，
+    > 所以前置逻辑，特别是模型返回内容如何截取，记录好像不用太在意。"**
+
+    确认后：**截取 = 定位 + 切分 + 截断，三件事都要。**
+
+    | 动作 | 解决什么 |
+    |---|---|
+    | ``locate`` | 返回里有解释性文字，要找出**指令区域** |
+    | ``split`` | 一块指令区域里有**多条指令** |
+    | ``truncate`` | 内容太长，要有上限 |
+
+    **为什么单独成类型**：这三件事都发生在**指令进入系统之前**。
+    进去之后就是"指令"，不该再回头关心"它原本长什么样"。
+    """
+
+    locate: str = "```"
+    """指令区域的边界标记。空串表示**整段都是指令**。"""
+
+    split: str = "\n"
+    """多条指令之间的分隔符。空串表示**只有一条**。"""
+
+    max_bytes: int = 65536
+    """单条指令内容的字节上限。**超出即拒绝，不静默截断。**"""
+
+
+@dataclass(frozen=True, slots=True)
+class InstructionKind:
+    """**一种被注册的指令类型。**
+
+    用户 2026-10-25：**"I/O 接受的指令类型注册 PI 的这些。"**
+
+    也就是说：**I/O 面接受哪些指令，是注册出来的，不是写死的枚举。**
+    ``InstructionVerb`` 是内置的那批；外部可以再注册别的。
+
+    ``requires_lock_check`` 决定这条指令**要不要过工作空间的锁校验**。
+    不设成 False 就能绕锁——所以那些"读"类指令才允许它。
+    """
+
+    name: str
+    mutates_world: bool
+    """会不会改世界。**读类为 False**，写类为 True。"""
+
+    requires_lock_check: bool
+    """要不要过锁校验。**对 ``mutates_world=True`` 的，这一项必须是 True。**
+
+    这不是可选项：用户 2026-10-25——
+    **"不是绕过锁，而是锁住不让过"**。
+    """
+
+
+class InstructionRegistry:
+    """注册表。**内置那批 + 外部注册的那批。**
+
+    ## 为什么注册而不是枚举
+
+    用户原话。枚举意味着"加一条指令要改代码"；
+    注册意味着"I/O 面可以接受更多类型"——
+    而"接受什么"本身就是 I/O 面的职责。
+    """
+
+    def __init__(self) -> None:
+        self._kinds: dict[str, InstructionKind] = {}
+        for verb in InstructionVerb:
+            self.register(_builtin_kind(verb))
+
+    def register(self, kind: InstructionKind) -> InstructionKind:
+        """注册一条指令类型。**改世界的必须过锁校验**，否则拒绝注册。"""
+        if kind.mutates_world and not kind.requires_lock_check:
+            raise ValueError(
+                f"指令 {kind.name!r} 改动世界却声明不过锁校验——"
+                "那就是绕过锁。用户 2026-10-25：'锁住不让过'。"
+            )
+        self._kinds[kind.name] = kind
+        return kind
+
+    def get(self, name: str) -> InstructionKind | None:
+        return self._kinds.get(name)
+
+    def accepts(self, name: str) -> bool:
+        return name in self._kinds
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(sorted(self._kinds))
+
+
+def _builtin_kind(verb: InstructionVerb) -> InstructionKind:
+    """内置动词的分类。
+
+    **``BASH`` 被算作改世界并且过锁校验**——它是万能后门，
+    但用户说清楚了：不是绕过锁，是锁住不让过。
+    """
+    readers = {
+        InstructionVerb.READ,
+        InstructionVerb.LIST,
+        InstructionVerb.STAT,
+    }
+    return InstructionKind(
+        name=verb.value,
+        mutates_world=verb not in readers,
+        requires_lock_check=verb not in readers,
+    )
 
 
 # --------------------------------------------------------------------------
@@ -151,14 +269,12 @@ class Resolution(str, Enum):
 
 
 DIGEST_CHARS = 32
-"""指纹的字符数。**契约**，不是实现细节——``Ref`` 与 ``Lock`` 都假设它定长。"""
 
 
 def _wire_of(obj: Any) -> dict[str, Any]:
-    """把一个 frozen dataclass 展开成线上形态。
+    """从一个 frozen dataclass 的**字段声明**展开成线上形态。
 
-    **从字段声明派生，不手工搬字段**：手工搬的话每写一个字段就是一个可变异点，
-    而没有任何测试能公平地判出"写错了一个字段"（要判就得把字段清单再抄一遍）。
+    不手工搬字段：手工搬的话每写一个字段就是一个可变异点。
     """
     out: dict[str, Any] = {}
     for f in fields(obj):
@@ -166,14 +282,19 @@ def _wire_of(obj: Any) -> dict[str, Any]:
         if isinstance(value, Enum):
             out[f.name] = value.value
         elif isinstance(value, tuple):
-            out[f.name] = [v if not isinstance(v, tuple) else list(v) for v in value]
+            out[f.name] = [
+                [list(x) if isinstance(x, tuple) else x for x in v]
+                if isinstance(v, tuple)
+                else v
+                for v in value
+            ]
         else:
             out[f.name] = value
     return out
 
 
 def digest(payload: Any) -> str:
-    """稳定指纹。四条参数各是一条契约，见 ``tests/test_types.py``。"""
+    """稳定指纹。四条参数各是一条契约，见 ``tests/test_immutability.py``。"""
     blob = json.dumps(
         payload,
         sort_keys=True,
@@ -186,10 +307,7 @@ def digest(payload: Any) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Ref:
-    """**全量寻址**的引用（判据 #7）。
-
-    ``seq`` 为 ``None`` 时按内容指纹找**最新**一条。
-    """
+    """**全量寻址**的引用（判据 #7）。"""
 
     ref: str
     seq: int | None = None
@@ -199,41 +317,40 @@ class Ref:
 
 
 # --------------------------------------------------------------------------
-# 通路：I/O 文件里进出的东西
+# 指令
 # --------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
 class Instruction:
-    """**一条操作指令**——I/O 文件的唯一内容形态。
+    """**一条操作指令。**
 
-    ## 这是整个系统的唯一入口
+    ## 时间戳的含义（用户 2026-10-25）
 
-    用户 2026-10-25：
+    > **"时间戳我一般认为使用的是看到内容的时间。"**
+    > **"然后返回时间不可避免慢。"**
 
-    > **"外部只能指令写入 I/O 文件"**
-    > **"权限上人类修改也是同理，不进行任意歧视"**
+    所以 ``seen_at`` **不是**"我们收到它的时刻"，而是
+    **"上游看到那份内容的时刻"**。收到的时刻必然更晚，
+    那个延迟是固有的，不能被用来排序。
 
-    所以 ``origin`` 是**记录用的**，**不是**判定用的：
-    ``Kind.HUMAN`` 和 ``Kind.MODEL`` 写的指令，走**完全相同的**路径和检查。
-    ``tick`` 里没有任何 `if origin is Kind.HUMAN` 这种东西——
-    **有那样一句，这条设计就破了。**
-
-    ``seq`` 是指令在文件里的序号，用于"读到哪了"。
+    **排序只能按 ``seen_at``。** 按到达顺序排是错的——
+    网络/批处理的延迟会让"后来的先到"。
     """
 
     seq: int
-    """第几条指令（文件内的单调序号）。"""
+    """第几条（文件内的单调序号）。**是到达顺序，不是时间顺序。**"""
 
     verb: InstructionVerb
     target: str
-    """目标路径。相对工作空间根。"""
-
     origin: Kind
-    """谁写的。**只记录，不判定。**"""
+    seen_at: float
+    """上游**看到内容**的时刻。**排序的唯一依据。**"""
+
+    user_id: str = DEFAULT_USER
+    """用户 2026-10-25：**"user_id 先保留 developer"**。"""
 
     arg: Mapping[str, str] = field(default_factory=dict)
-    """动词需要的内容，例如 EDIT 的 ``old`` / ``new``。"""
 
     def to_json(self) -> dict[str, Any]:
         return _wire_of(self)
@@ -245,33 +362,25 @@ class Instruction:
             verb=InstructionVerb(data["verb"]),
             target=str(data["target"]),
             origin=Kind(data["origin"]),
+            seen_at=float(data["seen_at"]),
+            user_id=str(data.get("user_id", DEFAULT_USER)),
             arg=dict(data.get("arg", {})),
         )
 
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
-    """**一条指令执行后写回 I/O 文件的结果。**
-
-    它**不是证据**（判据 #3）。要变成事实，必须经 ``record.verify``。
-    """
+    """一条指令执行后写回 I/O 文件的结果。**不是证据**（判据 #3）。"""
 
     instruction_seq: int
     verb: InstructionVerb
     conflict: Conflict
     body: str = ""
-    """READ 的内容 / LIST 的列表 / 其他动词的摘要。"""
-
     content: str | None = None
     """执行后目标的**新内容指纹**。``None`` 表示世界没变。"""
 
     new_content: str = ""
-    """执行后目标的**内容原文**。空串表示世界没变。
-
-    为什么要原文而不是只要指纹：baseline 裁决要按路径重放等价指令，
-    而**指纹还原不出内容**。只记指纹的版本逼得实现去解析展示字符串——
-    那是把展示格式当数据契约。
-    """
+    """执行后目标的**内容原文**。baseline 要靠它重放。"""
 
     def to_json(self) -> dict[str, Any]:
         return _wire_of(self)
@@ -289,61 +398,34 @@ class Outcome:
 
     @property
     def ok(self) -> bool:
-        """**没有冲突**才算执行成功。注意不等于"做对了"。"""
         return self.conflict is Conflict.NONE
 
 
 # --------------------------------------------------------------------------
-# 空间：冻结的可编辑范围
+# 空间
 # --------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
 class Lock:
-    """**一条被冻结的内容。**
-
-    用户 2026-10-25：
-
-    > **"内部可编辑空间和选择工作空间就冻结。"**
-
-    ``path`` 在 ``Workspace`` 内且与本锁的 ``content`` 不一致时，
-    外部写入**不自动生效**——置 ``PENDING``，等人确认。
-    """
+    """一条被冻结的内容。``content`` 是**原文**，比对时两边都算指纹。"""
 
     path: str
     content: str
-    """冻结时的**内容原文**。
-
-    ## 一次修正（2026-10-25）
-
-    上一版把这里叫 ``content`` 却在 ``VirtualText.check`` 里拿 ``digest(新内容)``
-    去比——**一边是原文，一边是指纹**，永远不相等，于是"写回原样"也被判成冲突。
-
-    现在明确：这里的 ``content`` 是**原文**。比对时两边都算指纹，
-    这样未来改成只存指纹也不需要改语义。
-    """
 
     def fingerprint(self) -> str:
         return digest(self.content)
 
     def matches(self, other_content: str) -> bool:
-        """``other_content`` 是否与锁住的原文一致。**比的是指纹。**"""
         return self.fingerprint() == digest(other_content)
 
 
 @dataclass(frozen=True, slots=True)
 class Workspace:
-    """工作空间。**一次定死**（用户："选择工作空间就冻结"）。
-
-    - ``paths`` 决定范围；**范围外不管**
-    - 范围内被 ``Lock`` 覆盖的文件，外部改动要过校验
-    - **范围内的一切写入都必须走 ``Instruction``**——这是第二条冻结
-    """
+    """工作空间。**一次定死**（用户："选择工作空间就冻结"）。"""
 
     name: str
     paths: tuple[str, ...]
-    """允许操作的相对路径前缀。**不可追加**。"""
-
     locks: tuple[Lock, ...] = ()
 
     def __post_init__(self) -> None:
@@ -351,22 +433,6 @@ class Workspace:
         object.__setattr__(self, "locks", tuple(sorted(self.locks, key=lambda l: l.path)))
 
     def contains(self, target: str) -> bool:
-        """``target`` 是否在工作空间内。**先规范化，再比前缀。**
-
-        ## 一次修正（2026-10-25）
-
-        上一版直接拿原字符串比前缀。于是：
-
-        - ``docs/../etc/passwd`` —— 以 ``docs/`` 开头，**被判为在范围内**，
-          实际指向工作空间外
-        - ``docs/./a.md`` —— 同样，能过检查但写法不规范
-
-        e2e 跑的时候 ``../etc/passwd`` 恰好被拒，**那是巧合**：
-        它不以 ``docs/`` 开头。真正危险的形态是 ``docs/../`` 前缀。
-
-        现在先做纯路径规范化（不碰文件系统，只做字符串层面的段处理），
-        再比前缀。``..`` 逃出根则直接不认。
-        """
         normalized = _normalize(target)
         if normalized is None:
             return False
@@ -377,8 +443,42 @@ class Workspace:
 
     def lock_for(self, target: str) -> Lock | None:
         normalized = _normalize(target)
+        if normalized is None:
+            return None
         for lock in self.locks:
             if lock.path == normalized:
+                return lock
+        return None
+
+    def touching_lock(self, target: str) -> Lock | None:
+        """``target`` **会不会碰到锁住的东西**。
+
+        三种情形都算碰到：
+
+        | ``target`` | 锁 | 算不算 |
+        |---|---|---|
+        | ``docs/principles.md`` | ``docs/principles.md`` | ✅ 就是它 |
+        | ``docs/principles.md`` | ``docs/`` | ✅ 在它下面 |
+        | ``docs`` | ``docs/principles.md`` | ✅ 它下面有锁 |
+
+        ## 为什么一个方法而不是两个
+
+        上一版有两个：``locked_prefix``（target 在锁下面）和
+        ``any_locked_under``（锁在 target 下面）。**名字反着，语义互补**，
+        调用方每次都要想"该用哪个"——最后必然有人用错。
+
+        合并成一个"会不会碰到"，判据一句话：**两者的路径有包含关系。**
+        用于 ``bash`` / ``remove`` / ``move`` 这类不知道具体内容的操作。
+        """
+        normalized = _normalize(target)
+        if normalized is None:
+            return None
+        for lock in self.locks:
+            if normalized == lock.path:
+                return lock
+            if normalized.startswith(lock.path.rstrip("/") + "/"):
+                return lock
+            if lock.path.startswith(normalized.rstrip("/") + "/"):
                 return lock
         return None
 
@@ -386,29 +486,22 @@ class Workspace:
 def _normalize(path: str) -> str | None:
     """把路径压成规范形态，**不接触文件系统**。
 
-    - 反斜杠统一成斜杠（Windows 上写 ``docs\\a.md`` 是常见事）
+    - 反斜杠统一成斜杠
     - 逐段处理 ``.`` 与 ``..``
-    - **``..`` 逃出根 → 返回 ``None``**（不认这条路径）
-    - 空路径段丢弃
-
-    为什么要自己做而不是用 ``os.path.normpath``：那个函数是平台的，
-    而工作空间的路径语义必须是**跨平台一致**的——
-    否则同一份指令在 Windows 和 Linux 上判定结果不同。
+    - ``..`` 逃出根 → ``None``
     """
     if not path:
         return None
     text = path.replace("\\", "/")
     if text.startswith("/"):
-        # 绝对路径一律不在工作空间内（工作空间是相对的）
         return None
-
     out: list[str] = []
     for segment in text.split("/"):
         if segment in ("", "."):
             continue
         if segment == "..":
             if not out:
-                return None  # 逃出根
+                return None
             out.pop()
             continue
         out.append(segment)
@@ -417,34 +510,21 @@ def _normalize(path: str) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class Snapshot:
-    """**这一拍的指认。** 由 I/O 文件的状态导出，不是独立时钟。
+    """**这一拍的指认。**
 
-    用户 2026-10-25：
-
-    > **"根据 I/O 文件监听，如果 I/O 文件有变更，我们再下一步。"**
-
-    所以 ``tick`` 不接收 ``now``——**推进的理由是"文件变了"本身**。
-
-    ``conflicts`` 是**这一拍时累计的未裁决冲突数**。
-    它进快照的理由是：用户说"回退到**没有上一轮冲突的快照**"——
-    那就必须有办法从快照本身判断"这个快照有没有冲突"，
-    而不是回到记录面去数。**判据要在指认里，不在推导里。**
+    用户 2026-10-25 确认：**时间也能触发推进**。
+    所以快照多了一个 ``wall`` —— 推进时的本地时钟读数。
+    ``io_digest`` 仍然在：它记录"那时的文件是什么样"。
     """
 
     tick: int
-    """第几拍。序号随文件变更递增。"""
-
     io_digest: str
-    """那一拍读到的 I/O 文件指纹。**推进的判据。**"""
-
     workspace: str
-    """工作空间名。"""
-
     read_seq: int
-    """已消费到第几条指令。"""
+    wall: float = 0.0
+    """本地时钟读数（秒）。**有它才能说清"这一拍发生在什么时候"。**"""
 
     conflicts: int = 0
-    """该快照时**尚未裁决**的冲突数。``0`` 表示这是可回退的干净点。"""
 
     def to_json(self) -> dict[str, Any]:
         return _wire_of(self)
@@ -456,6 +536,7 @@ class Snapshot:
             io_digest=str(data["io_digest"]),
             workspace=str(data["workspace"]),
             read_seq=int(data["read_seq"]),
+            wall=float(data.get("wall", 0.0)),
             conflicts=int(data.get("conflicts", 0)),
         )
 
@@ -465,7 +546,6 @@ class Snapshot:
 
     @property
     def is_clean(self) -> bool:
-        """**没有未裁决冲突的快照。** 回退的目标就是最近一个是 clean 的。"""
         return self.conflicts == 0
 
 
@@ -476,20 +556,19 @@ class Snapshot:
 
 @dataclass(frozen=True, slots=True)
 class Provenance:
-    """谁、何时、因何。
-
-    ``origin`` 来自 ``Instruction.origin``。**它只记录，不判定**——
-    三方无歧视。
-    """
+    """谁、何时、因何。**来源只记录不判定**（三方无歧视）。"""
 
     origin: Kind
     snapshot: str
     why: str = ""
+    user_id: str = DEFAULT_USER
+    seen_at: float = 0.0
+    """上游看到内容的时刻。**记录面也要带时间信息**（用户 2026-10-25 确认）。"""
 
 
 @dataclass(frozen=True, slots=True)
 class Evidence:
-    """**可指认的证据**。与 ``Outcome`` 是两个类型——结果不是证据（判据 #3）。"""
+    """可指认的证据。与 ``Outcome`` 是两个类型（判据 #3）。"""
 
     kind: str
     payload: str
@@ -506,26 +585,9 @@ class Entry:
     payload: str
     provenance: Provenance
     instruction_seq: int | None = None
-    """由哪条指令产生。``None`` 表示不是指令产生的（例如系统初始化）。"""
-
     target: str = ""
-    """这条记录作用在哪个路径上。**空串表示没有路径**（例如裁决记录）。
-
-    字段单独存在的理由：baseline 裁决要**按路径**重放等价指令。
-    如果从 ``payload`` 里用字符串切分去猜路径，那就是把展示格式当数据契约——
-    改一句措辞就静默失效。
-    """
-
     content: str = ""
-    """这条记录要写入的**内容原文**。空串表示"这条记录不改内容"（READ / 裁决）。
-
-    与 ``target`` 同一条理由：baseline 裁决必须拿得到原文才能重放等价指令。
-    记 ``Outcome.content``（指纹）不够——**指纹不能还原内容**。
-    """
-
     conflict: Conflict = Conflict.NONE
-    """若不是 ``NONE``，说明这条是**待裁决的冲突**。"""
-
     supersedes: Ref | None = None
     verified_by: Ref | None = None
 
@@ -537,11 +599,6 @@ class Tick:
     index: int
     snapshot: Snapshot
     advanced: bool
-    """**这一拍是否真的推进了。**
-
-    ``False`` 表示 I/O 文件没变——用户："如果 I/O 文件有变更，我们再下一步"。
-    """
-
     instructions: tuple[Instruction, ...]
     outcomes: tuple[Outcome, ...]
     entries: tuple[Entry, ...]

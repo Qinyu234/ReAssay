@@ -40,6 +40,14 @@
 | **"使用等价指令，让文件夹追踪保持连贯性"** | baseline 把待确认写入按路径重放，历史只作废不删除 |
 | **"高级功能可以做一个计算最小变动，但是没有必要"** | `Resolution` 里**没有** MINIMAL，测试锁住这一点 |
 | **"前端交互，然后传入 I/O"** | 裁决也是 `InstructionVerb.RESOLVE`，走同一扇门 |
+| **"这个节拍器很明显需要接入本地时钟"** | `tick()` 读本地时钟；`interval > 0` 时到点也推进 |
+| **"内置 PI 的基础指令，再加入一些常见文件操作"** | PI bash 四指令 `read`/`write`/`edit`/`bash` + `list`/`stat`/`mkdir`/`remove`/`move`/`copy` |
+| **"不是绕过锁，而是锁住不让过"** | `bash`/`remove`/`move` 先做 `check_touch`；`docs` 目录下有锁 → 整个拒 |
+| **"I/O 接受的指令类型注册 PI 的这些"** | `InstructionRegistry`；**改世界却声明不过锁 → 注册当场被拒** |
+| **"user_id 先保留 developer"** | `DEFAULT_USER = "developer"` |
+| **"时间戳我一般认为使用的是看到内容的时间"** | `Instruction.seen_at` 由上游给，**不是到达时刻** |
+| **"同文件修改如果后来的先改了就需要回滚，然后裁决冲突"** | 乱序 → 两条都 `STALE`，都 pending |
+| **"记录好像不用太在意"**（确认：记录也要带时间） | `Provenance.seen_at` / `user_id` |
 
 ---
 
