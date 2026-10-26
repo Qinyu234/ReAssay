@@ -3,7 +3,7 @@
 **版本：** 0.1
 **日期：** 2026-10-25
 **状态：** 检索记录 + 判读，**不是设计**
-**上游：** [`../01-requirements.md`](../01-requirements.md)、[`../02-design.md`](../02-design.md)
+**上游：** [`../archive/2026-10-26-requirements-reset/01-requirements.md`](../archive/2026-10-26-requirements-reset/01-requirements.md)、[`../archive/2026-10-26-requirements-reset/02-design.md`](../archive/2026-10-26-requirements-reset/02-design.md)
 
 > **本文件合并了原先四份调研**：`pi-analysis` / `cape-frameworks-analysis` / `external-practice-reversals` / `topic4-5-industry-practice` / `swe-skills-practice`。
 >

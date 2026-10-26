@@ -11,11 +11,11 @@
 
 | 原有内容 | 现在在哪 |
 |---|---|
-| **七轮数字**（存活 / score / 测试数） | [../03-plan.md](../03-plan.md) §5.1 |
-| **剩下的 129 个**（按函数分组的处理计划） | [../03-plan.md](../03-plan.md) §5.2 |
-| **判决**（红，解释不能变绿） | [../03-plan.md](../03-plan.md) §1.1、[README.md](README.md) §四 |
+| **七轮数字**（存活 / score / 测试数） | [../archive/2026-10-26-requirements-reset/03-plan.md](../archive/2026-10-26-requirements-reset/03-plan.md) §5.1 |
+| **剩下的 129 个**（按函数分组的处理计划） | [../archive/2026-10-26-requirements-reset/03-plan.md](../archive/2026-10-26-requirements-reset/03-plan.md) §5.2 |
+| **判决**（红，解释不能变绿） | [../archive/2026-10-26-requirements-reset/03-plan.md](../archive/2026-10-26-requirements-reset/03-plan.md) §1.1、[README.md](README.md) §四 |
 | **四类系统性漏测** | [README.md](README.md) §7 |
-| 三个真实 bug（`edit` 缺 `old`、`remove`/`move` 未生效、`root` 兼作 `cwd`） | [../02-design.md](../02-design.md) §11.3；其余见 git 历史 |
+| 三个真实 bug（`edit` 缺 `old`、`remove`/`move` 未生效、`root` 兼作 `cwd`） | [../archive/2026-10-26-requirements-reset/02-design.md](../archive/2026-10-26-requirements-reset/02-design.md) §11.3；其余见 git 历史 |
 | 环复杂度的用途 | [README.md](README.md) §六 |
 
 **为什么不直接删除**：数字有日期，引用它的人需要能找到。**但数字只留一处**——两处数字必然漂移。

@@ -9,7 +9,7 @@
 >
 > - 必须满足什么 → [01-requirements.md](01-requirements.md)（判据的定义处，本文只引用编号）
 > - 什么时候做 → [03-plan.md](03-plan.md)
-> - 凭什么这么说 → [research/](research/README.md)
+> - 凭什么这么说 → [research/])(../../research/README.md)
 >
 > **验收前提**：本文的每一条设计都要能对上一个需求编号（`H*` 硬约束、`R-*` 判定、`X-*` 横切约束）。
 > 对不上的设计说明没想清楚，或需求漏了一条。
@@ -604,7 +604,7 @@ PathProbe.exists(path) -> bool
 
 ### 8.5 `Backend.confine` 的形状是**全行业统一的**
 
-调研结论（[research/sandbox-options.md](research/sandbox-options.md)）：**所有跨平台方案最终都归结为"把 argv 包一层"**，没有例外。
+调研结论（[research/sandbox-options.md])(../../research/sandbox-options.md)）：**所有跨平台方案最终都归结为"把 argv 包一层"**，没有例外。
 
 | 方案 | 平台 | 形态 |
 |---|---|---|
@@ -617,7 +617,7 @@ PathProbe.exists(path) -> bool
 
 **`full` 字段**（DSH 叫"强制执行完整度"）：`partial` 不是完整边界，消费方**必须能看见它**。
 
-**本机能复用的是什么**：**没有现成可复用的库**；能复用的是**"命令前缀"这个形状**。见 [research/sandbox-options.md](research/sandbox-options.md)。
+**本机能复用的是什么**：**没有现成可复用的库**；能复用的是**"命令前缀"这个形状**。见 [research/sandbox-options.md])(../../research/sandbox-options.md)。
 
 ---
 
@@ -1092,7 +1092,7 @@ IntentConfig
 
 ## 16. 与参考实现的对照
 
-**详细对照见 [research/module-mapping.md](research/module-mapping.md)。** 本节只给结论。
+**详细对照见 [research/module-mapping.md])(../../research/module-mapping.md)。** 本节只给结论。
 
 | 我们的模块 | 主要参照 | 相似度 |
 |---|---|---|
@@ -1115,7 +1115,7 @@ IntentConfig
 
 ### 16.2 与 DSH 沙箱栈的关系
 
-**结论：结构重合，不是巧合。** 详见 [research/module-mapping.md](research/module-mapping.md) §9.5。三处我们走在前面，一处 DSH 走得比我们远（我们是约定，它是强制）。
+**结论：结构重合，不是巧合。** 详见 [research/module-mapping.md])(../../research/module-mapping.md) §9.5。三处我们走在前面，一处 DSH 走得比我们远（我们是约定，它是强制）。
 
 ---
 
@@ -1137,4 +1137,4 @@ IntentConfig
 - 旧 `architecture/overview.md`：v0.1（2026-10-24 首版）。
 - 旧 `architecture/modules.md` / `module-interfaces.md`：v0.1（2026-10-25）。
 
-**早期待选形态** [specs/constraint-first-agent.md](specs/constraint-first-agent.md)（名词注册与受限表达）**本轮不采纳**：用户 2026-10-25——**"自由语言终究更合适"**。保留作追溯，不进入当前设计。
+**早期待选形态** [specs/constraint-first-agent.md])(../../specs/constraint-first-agent.md)（名词注册与受限表达）**本轮不采纳**：用户 2026-10-25——**"自由语言终究更合适"**。保留作追溯，不进入当前设计。

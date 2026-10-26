@@ -65,7 +65,7 @@ fuzz 是**必备**（用户明说），但它只在**有输入面**的地方才�
 
 七轮之后：**存活 295 → 129，score 77.6% → 90.2%，测试 285 → 457。**
 
-> **逐轮数字和后续计划见 [03-plan.md](../03-plan.md) §5。**
+> **逐轮数字和后续计划见 [03-plan.md](../archive/2026-10-26-requirements-reset/03-plan.md) §5。**
 
 ---
 
@@ -116,7 +116,7 @@ wsl -d Ubuntu-24.04 -- bash scripts/run_mutation.sh
 |---|---|
 | 对每个**存活**变体，写出**反例搜索过程**：跑了哪些输入、结果如何 | 不判定"这个变异体不重要" |
 | 给出"这个变异体等价（行为无处可判）"的**可复现论证** | 不加白名单、不改期望值 |
-| 把结论落进 [03-plan.md](../03-plan.md) §5 | 不修改判决——存活就是红 |
+| 把结论落进 [03-plan.md](../archive/2026-10-26-requirements-reset/03-plan.md) §5 | 不修改判决——存活就是红 |
 
 > 用户原话：**"必须给出反例搜索的过程"**。断言"看起来等价"不算。
 
@@ -135,7 +135,7 @@ wsl -d Ubuntu-24.04 -- bash scripts/run_mutation.sh
 
 `tests/test_fuzz_properties.py` 里每一条 hypothesis 测试都对应**一条判据**，不是随机撞。
 
-> **判据来源**：[01-requirements.md](../01-requirements.md) §3（硬约束）、§5（议题判定）、§6（横切约束）。
+> **判据来源**：[01-requirements.md](../archive/2026-10-26-requirements-reset/01-requirements.md) §3（硬约束）、§5（议题判定）、§6（横切约束）。
 
 ---
 
@@ -204,10 +204,10 @@ assert Outcome.from_json(o.to_json()) == o   # 永远成立
 |---|---|
 | CI 接入 | 没有 CI |
 | 变异体的"非等价"证明自动化 | 这本质是定理证明问题，不自动做 |
-| mutation 历史趋势 | 见 [03-plan.md](../03-plan.md) §5.1，逐步记 |
+| mutation 历史趋势 | 见 [03-plan.md](../archive/2026-10-26-requirements-reset/03-plan.md) §5.1，逐步记 |
 
 > **当前是红的：129 存活 / 1320 变体，score 90.2%。**
-> 逐函数的处理计划见 [03-plan.md](../03-plan.md) §5.2。
+> 逐函数的处理计划见 [03-plan.md](../archive/2026-10-26-requirements-reset/03-plan.md) §5.2。
 
 ---
 

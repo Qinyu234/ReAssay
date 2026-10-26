@@ -1,7 +1,7 @@
 # 约束优先 Agent 运行时（候选落地形态）
 
 **状态：** 候选形态，未经验证
-**对应上游原则：** [`../02-design.md`](../02-design.md)
+**对应上游原则：** [`../archive/2026-10-26-requirements-reset/02-design.md`](../archive/2026-10-26-requirements-reset/02-design.md)
 
 > **这是候选形态，不是 MyAgi 的架构。** 主文档《设计原则与模块设计》不预设统一对象模型或执行协议（第六章）。本文描述其中一种可能的落地方式：把原则落实为可验收的行为。它是否成立，取决于真实项目中的 E2E 实验。
 >
@@ -369,7 +369,7 @@ merged_patch_ptr, unmerged_hunks[]
 
 ## 9. 引用
 
-- 上游原则：[`../02-design.md`](../02-design.md)
+- 上游原则：[`../archive/2026-10-26-requirements-reset/02-design.md`](../archive/2026-10-26-requirements-reset/02-design.md)
 - 开源 harness 对照：`../archive/open-source-agent-research.md`（归档，v0.1 阶段研究）
 - 合并与冲突处理记录：[`../archive/merge-notes.md`](../archive/merge-notes.md)
 - dsh 不变量：模型可见内容必须先入日志

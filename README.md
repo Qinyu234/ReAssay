@@ -24,11 +24,10 @@
 | 我想…… | 去 |
 |---|---|
 | 从零理解这个项目 | **[docs/](docs/README.md)**（文档总入口） |
-| **知道判据**（不能违背什么） | [docs/MyAgi-design-principles.md](docs/MyAgi-design-principles.md) §三·五、§一 |
-| **知道架构** | [docs/architecture/](docs/architecture/README.md) |
-| **准备写代码** | [docs/architecture/module-interfaces.md](docs/architecture/module-interfaces.md) |
-| **看第一版代码** | [src/](src/README.md)（零 I/O 骨架，48 测试通过） |
-| **找外部依据** | [docs/architecture/research/](docs/architecture/research/README.md) |
+| **知道要什么**（需求） | [docs/01-requirements.md](docs/01-requirements.md)（**撰写中**） |
+| **知道架构** | [docs/archive/2026-10-26-requirements-reset/02-design.md](docs/archive/2026-10-26-requirements-reset/02-design.md)（**已归档**，当前代码最完整的说明） |
+| **看代码** | [src/](src/) |
+| **找外部依据** | [docs/research/](docs/research/README.md) |
 | **看参考代码库** | [research/](research/README.md) |
 | **知道我怎么和你协作** | [.dsh/skills/](.dsh/skills/README.md)（协作 skill） |
 

@@ -3,7 +3,7 @@
 **版本：** 0.1
 **日期：** 2026-10-25
 **状态：** 对照记录，**不是设计**
-**上游：** [`../02-design.md`](../02-design.md)、[`external-practice.md`](external-practice.md)
+**上游：** [`../archive/2026-10-26-requirements-reset/02-design.md`](../archive/2026-10-26-requirements-reset/02-design.md)、[`external-practice.md`](external-practice.md)
 **下游：** [`../../src/`](../../src/README.md)（代码里每处"改了"都应能在此找到理由）
 
 > **用户 2026-10-25**：**"设计文档记得写和 PI 等开源实现对应模块的对照，并说明为什么更改。"**
@@ -85,7 +85,7 @@
 | **I/O 全部移出节拍器** | 用户 OS 类比。Scion 和 Pi 都**没有**这条约束——它们的存储层直接做 I/O。这是我们独有的一条 |
 | **时钟由 `tick(now)` 传入，节拍器不读时钟** | "内部零 I/O"的直接推论。**没有参照**：Pi 的时间来自系统时钟，Scion 的来自请求 |
 | **`request` / `deliver` 分离** | Pi `durable` 是同步提交；我们要求在**任何异步 I/O 之前**就声明"这一拍需要什么" |
-| **不做 Task 状态机** | Pi `durable` 的核心之二是 Task（持久状态机 + 检查点）。**我们没取**，因为 task 的命名和边界尚未定（[01 §7.3](../01-requirements.md)），照搬会锁死一个还不该锁的选择 |
+| **不做 Task 状态机** | Pi `durable` 的核心之二是 Task（持久状态机 + 检查点）。**我们没取**，因为 task 的命名和边界尚未定（[01 §7.3](../archive/2026-10-26-requirements-reset/01-requirements.md)），照搬会锁死一个还不该锁的选择 |
 
 ### 2.5 一句话
 
@@ -123,7 +123,7 @@ Pi `durable` 的核心规则是"上下文不是独立存储，而是从条目推
 | 理由 |
 |---|
 | 判据 #11：**上下文是集合**（无顺序语义）。Pi 的推导带顺序，直接搬会把顺序语义偷偷带进来 |
-| [02-design §2.5](../02-design.md) 禁止 `模型面 → 记录 直接写`，但推导是"读"，方向没问题；**问题在于推导规则本身是组装策略，属模型面职责** |
+| [02-design §2.5](../archive/2026-10-26-requirements-reset/02-design.md) 禁止 `模型面 → 记录 直接写`，但推导是"读"，方向没问题；**问题在于推导规则本身是组装策略，属模型面职责** |
 
 #### 改动二：**加了 `verify(Ref, Evidence)`，Pi 没有**
 
@@ -151,7 +151,7 @@ Pi `durable` 的核心规则是"上下文不是独立存储，而是从条目推
 ### 4.1 照搬的形状
 
 `module-interfaces.md` 旧版 §3.2 的 `open / send / poll / close` **形状**来自 Pi `env`。
-**当前实现已改为 JSON Lines 指令文件**（[02-design §6](../02-design.md)），不再是通道对象——形状仍来自 Pi，但承载变了。
+**当前实现已改为 JSON Lines 指令文件**（[02-design §6](../archive/2026-10-26-requirements-reset/02-design.md)），不再是通道对象——形状仍来自 Pi，但承载变了。
 
 ### 4.2 改了什么，为什么——这是全文件最重要的一节
 
@@ -167,7 +167,7 @@ Pi `durable` 的核心规则是"上下文不是独立存储，而是从条目推
 **Pi 的 `env` 不承担"唯一"这个角色**——它有多个 env 实现，模型面、UI 面各走各的路。
 **我们的 `io_gate` 必须是唯一的**，否则：
 
-> `module-interfaces.md` 旧版 §3.3："所有外部接触集中在**一处**，**这就是'特定文件中发生'的含义**。"（现见 [02-design §2.5](../02-design.md)、§6）
+> `module-interfaces.md` 旧版 §3.3："所有外部接触集中在**一处**，**这就是'特定文件中发生'的含义**。"（现见 [02-design §2.5](../archive/2026-10-26-requirements-reset/02-design.md)、§6）
 
 这是**判据差异，不是实现差异**：Pi 没这条要求，所以它没有这个"唯一"的门。
 
@@ -190,7 +190,7 @@ Chord 在**上下文组装那一刻**做权限判定。这是一个**时机**，
 
 对照表在这里的作用是**反向的**：它确认了**确实没有人做过这件事**，所以不能"参照着改"，只能从零定。
 
-**当前状态**：`src/myagi/judgment.py` **没有签名、没有分支**，只有一个入口 `authority_is_unresolved()`，**永远抛 `EvidenceRuleMissing`**。见 [02-design §11.1](../02-design.md)——旧版"完整签名 + 一句 raise"留下 51 个不可判分支，是**签名在撒谎**，已拆掉。
+**当前状态**：`src/myagi/judgment.py` **没有签名、没有分支**，只有一个入口 `authority_is_unresolved()`，**永远抛 `EvidenceRuleMissing`**。见 [02-design §11.1](../archive/2026-10-26-requirements-reset/02-design.md)——旧版"完整签名 + 一句 raise"留下 51 个不可判分支，是**签名在撒谎**，已拆掉。
 
 ---
 
@@ -207,7 +207,7 @@ Chord 在**上下文组装那一刻**做权限判定。这是一个**时机**，
 |---|---|---|
 | `agent` 是**有状态的**、持有对话循环 | `model.call(context, config)` **只做一次调用**，不做时序 | 时序归节拍器。Pi 把循环放在 `agent` 里，我们没有那个选项——节拍器是全局的 |
 | `transformContext` 可以改写上下文 | `assemble(set) -> Assembled`，**只报可行性错误，不截断、不 drop** | 判据 #11：上下文是集合。Pi 的 `transformContext` 是有顺序的改写，直接搬会把顺序语义带进来 |
-| 工具定义与 system 消息**靠调用方自觉**放在一起 | **顺序契约必须可检查** | 旧版 `module-interfaces.md` §7.4："不能只靠约定"。Pi 没把它做成可检查的。**我们也没做到**，见 [03-plan §8.3](../03-plan.md) |
+| 工具定义与 system 消息**靠调用方自觉**放在一起 | **顺序契约必须可检查** | 旧版 `module-interfaces.md` §7.4："不能只靠约定"。Pi 没把它做成可检查的。**我们也没做到**，见 [03-plan §8.3](../archive/2026-10-26-requirements-reset/03-plan.md) |
 
 ### 6.3 借了 `codemode` 的一条
 
@@ -258,7 +258,7 @@ Pi 的 `env/docs/semantics.md` 逐条写明了 Windows / POSIX 的边界行为�
 
 **第 3 行是这份对照表里最重要的一处"改"**：Pi 没有"读锁作用于版本"这个说法，它是从版本管理的实践里推出来的。
 
-细节见 [`../01-requirements.md`](../01-requirements.md) §6.1。
+细节见 [`../archive/2026-10-26-requirements-reset/01-requirements.md`](../archive/2026-10-26-requirements-reset/01-requirements.md) §6.1。
 
 ---
 
