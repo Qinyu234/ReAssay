@@ -1,7 +1,7 @@
 # 版本迁移说明：v0.3 与 v0.1 系列的合并
 
 **日期：** 2026-10-24
-**结果：** `A.md`（v0.3）→ `docs/MyAgi-design-principles.md`（v0.4）
+**结果：** `A.md`（v0.3）→ `docs/02-design.md`（v0.4）
 
 ---
 
@@ -9,7 +9,7 @@
 
 | 动作 | 内容 |
 |---|---|
-| 活文件上提 | `A.md` 移出并重写为 `docs/MyAgi-design-principles.md`（v0.4） |
+| 活文件上提 | `A.md` 移出并重写为 `docs/02-design.md`（v0.4） |
 | 职责分离 | 总体设计（目标/原则/方法论）与模块设计（模块如何定义与验证）分篇，同一文档内以「上篇/下篇」区分 |
 | 运行时分离 | 约束优先运行时的需求与设计合为独立候选文档 `docs/specs/constraint-first-agent.md` |
 | 归档 | `A.md` 与四份 v0.1 原始文档、上一轮合并稿一并归档，不再作为活文件 |
@@ -76,7 +76,7 @@ v0.4 = **A.md（v0.3）** 为主干 + **上一轮合并稿**（§1–§17，基�
 
 | 文件 | 角色 |
 |---|---|
-| `docs/MyAgi-design-principles.md` | **活主文档**（v0.4） |
+| `docs/02-design.md` | **活主文档**（v0.4） |
 | `docs/specs/constraint-first-agent.md` | 候选落地形态（活） |
 | `docs/README.md` | 索引 |
 | `docs/archive/A-v0.3.md` | v0.3 原文（归档，只读） |

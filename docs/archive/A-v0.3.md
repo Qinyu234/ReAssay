@@ -4,7 +4,7 @@
 **状态：** 设计探索阶段，尚未确定代码基线  
 **用途：** 指导 Agent 工程研究、个人项目实践、开源方案比较和架构演进。
 
-> **归档说明**：本文是 v0.3，已被 [`docs/MyAgi-design-principles.md`](../MyAgi-design-principles.md)（v0.4）取代。
+> **归档说明**：本文是 v0.3，已被 [`docs/02-design.md`](../02-design.md)（v0.4）取代。
 > 由 `docs/A.md` 移入，内容未经修改。迁移与冲突处理记录见 [`merge-notes.md`](merge-notes.md)。
 
 ## 一、核心目标：从真实需求出发，持续改进

@@ -1,15 +1,15 @@
-# architecture/research/ — 证据层
+# research/ — 证据层
 
 **更新：** 2026-10-26
 
 > **这一层回答：凭什么这么说。**
 >
 > **关键约束（用户 2026-10-25）**：**"这些代码库都是作为参考下载的。"**
-> **参考库只出现在"我们从中参照了什么"的位置，不出现在"我们的结构是什么"的位置。**
+> **参考库只出现在"我们从中参照了什么"的位置，不出现在"我们的结构是什么"的位置。**（`X-8`）
 
 ---
 
-## 一份汇总
+## 三份汇总
 
 | 文件 | 内容 |
 |---|---|
@@ -25,17 +25,18 @@
 
 | 想知道 | 读 |
 |---|---|
-| Pi 的九条接缝、`durable` 八条不变量 | §1 |
-| `chord` 是两件事（两版本规则 / 权限解析） | §1.4 |
-| 能力 = 导入表 | §1.6 |
-| Scion 的形态（节拍系统的参考） | §4 |
-| 为什么"遗忘"不是可优化性的必要设计 | §5.2 |
-| God Object 判据是**粒度**不是大小 | §5.5 |
-| Claude Code / OpenCode / AMP 推翻了什么 | §6 |
-| TDFlow 的硬数据、superpowers 的实测缺陷 | §7 |
-| 议题四/五的文献（结论：帮助有限） | §8 |
+| Pi 的九条接缝、`durable` 八条不变量 | external-practice §1 |
+| `chord` 是两件事（两版本规则 / 权限解析） | external-practice §1.4 |
+| 能力 = 导入表 | external-practice §1.6 |
+| Scion 的形态（节拍系统的参考） | external-practice §4 |
+| 为什么"遗忘"不是可优化性的必要设计 | external-practice §5.2 |
+| God Object 判据是**粒度**不是大小 | external-practice §5.5 |
+| Claude Code / OpenCode / AMP 推翻了什么 | external-practice §6 |
+| TDFlow 的硬数据、superpowers 的实测缺陷 | external-practice §7 |
+| 议题四/五的文献（结论：帮助有限） | external-practice §8 |
 | **DSH 沙箱栈与我们逐条对照** | [module-mapping.md](module-mapping.md) §9.5 |
 | **哪些沙箱能直接复用** | [sandbox-options.md](sandbox-options.md) |
+| **我们独有的四条** | [module-mapping.md](module-mapping.md) §10 |
 
 ---
 
@@ -51,9 +52,9 @@
 
 ---
 
-## 本地参考代码
+## 本仓库的参考代码（只读，不参与构建）
 
-`research/` 目录（仓库根）下的三个代码库，**只读、不参与构建**：
+`research/` 目录（仓库根）下的三个代码库：
 
 | 目录 | 规模 | 地位 |
 |---|---|---|
@@ -69,3 +70,4 @@
 2. **不把文献当答案**——它们回答的是它们自己的问题。
 3. **不借包名当结构**——曾误把 Scion→durable→chord 搭成三层，已作废。
 4. **过期即改**——外部事实会过期，发现矛盾时先改这里。
+5. **加一行之前先问**：这次改动对应哪条判据（[01-requirements.md](../01-requirements.md)），或哪次真实发生的失败？**答不出来就不该改。**

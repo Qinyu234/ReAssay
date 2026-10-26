@@ -5,7 +5,7 @@
 **状态：** 选型记录，**不是设计**
 **问题来源：** 用户 **"市面上的沙箱有没有可以直接复用的，或者可以参考"**
 **上游：** [`external-practice.md`](external-practice.md) §9.5、[`module-mapping.md`](module-mapping.md) §9.5
-**下游：** [`../../../src/myagi/sandbox.py`](../../../src/myagi/sandbox.py) 的 `Backend` 接口
+**下游：** [`../../../src/myagi/sandbox.py`](../../src/myagi/sandbox.py) 的 `Backend` 接口
 
 ---
 

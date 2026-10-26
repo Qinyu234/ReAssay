@@ -10,7 +10,7 @@
 
 | 文件 | 是什么 | 被谁取代 |
 |---|---|---|
-| [A-v0.3.md](A-v0.3.md) | 前序主文档 v0.3（原 `docs/A.md`） | [`../MyAgi-design-principles.md`](../MyAgi-design-principles.md) v0.4+ |
+| [A-v0.3.md](A-v0.3.md) | 前序主文档 v0.3（原 `docs/A.md`） | [`../02-design.md`](../02-design.md) v0.4+ |
 | [Seed.md](Seed.md) | 设计共识 v0.1 | 同上（已并入 v0.4） |
 | [merged/MyAgi-design-consolidated.md](merged/MyAgi-design-consolidated.md) | 上一轮合并稿（基于 v0.1） | 同上 |
 | [merge-notes.md](merge-notes.md) | **版本迁移说明**：v0.3 → v0.4 的合并范围、7 项冲突处理、字段改名记录 | — |
