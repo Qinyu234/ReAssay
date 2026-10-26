@@ -131,12 +131,12 @@ class TestMutableFilter:
         m.tick()
         assert m.snapshot().conflicts == 0
 
-    def test_resolve_does_not_participate(self) -> None:
-        """``resolve`` 单独处理，**不进配对循环**。"""
+    def test_read_does_not_participate(self) -> None:
+        """只读的指令**不进配对循环**。"""
         m = _m(
             [
-                '{"verb": "resolve", "target": "docs/a.md", "arg": {"resolution": "rollback"}}',
-                '{"verb": "resolve", "target": "docs/a.md", "arg": {"resolution": "baseline"}}',
+                '{"verb": "read", "target": "docs/a.md"}',
+                '{"verb": "read", "target": "docs/b.md"}',
             ]
         )
         m.tick()
@@ -177,12 +177,12 @@ class TestMutableFilter:
         m.tick()
         assert m.snapshot().conflicts == 2, "空路径判定不出来 → 保守配对，不静默放行"
 
-    def test_list_stat_do_not_participate(self) -> None:
-        """只读的常见文件操作也不参与。"""
+    def test_two_reads_never_conflict(self) -> None:
+        """两条读同一路径：读不改世界，**不会被判成冲突**。"""
         m = _m(
             [
-                '{"verb": "list", "target": "docs/"}',
-                '{"verb": "stat", "target": "docs/"}',
+                '{"verb": "read", "target": "docs/"}',
+                '{"verb": "read", "target": "docs/"}',
             ]
         )
         m.tick()

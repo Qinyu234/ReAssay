@@ -186,5 +186,5 @@ class TestSequenceAllocation:
         assert [i.seq for i in out] == [11, 12, 13]
 
     def test_verb_round_trips(self) -> None:
-        [instruction] = _parse(['{"verb": "edit", "target": "docs/a.md"}'])
-        assert instruction.verb is InstructionVerb.EDIT
+        [instruction] = _parse(['{"verb": "write", "target": "docs/a.md"}'])
+        assert instruction.verb is InstructionVerb.WRITE

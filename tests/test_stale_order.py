@@ -6,20 +6,15 @@
 
 ## 这个判据为什么比"按时间"准
 
-用户给的例子：
+旧判据只看 target 字符串相同、时间先后。**换了顺序结果一样的两条指令，
+没有理由打扰人**——所以判"结果"，不判"时间"。
 
-| 指令 A | 指令 B | 旧判据（按时间） | 新判据（按结果） |
-|---|---|---|---|
-| `string_replace`（动内容） | `mv a.md b.md`（动路径） | ❌ 判冲突 | ✅ **静默通行** |
-| 两条 `write a.md` | | ✅ 判冲突 | ✅ 判冲突 |
-
-**旧判据的问题是：它只看 target 字符串相同、时间先后。**
-而 `string_replace` 和 `mv` 对同一个 `target` 做的完全是两件事——
-它们的结果可以共存，没有理由打扰人。
+只有读写之后这条判据不需要额外解释：两个动作要么写同一路径、要么不写。
 """
 
 from __future__ import annotations
 
+import pytest
 from conftest import read, write
 
 from myagi.io_gate import default_registry, FakeIoFile
@@ -95,41 +90,22 @@ def test_reads_do_not_participate(metronome: Metronome, io: FakeIoFile) -> None:
     assert [o.conflict for o in tick.outcomes] == [Conflict.NONE, Conflict.NONE]
 
 
-# ------------------------------------- 核心用例：内容操作 vs 路径操作
+# ------------------------------------- 核心判据：交换顺序结果会不会变
 
 
-def test_content_op_and_path_op_do_conflict() -> None:
-    """**用户 2026-10-25 的例子，结论是"算冲突"。**
+def test_overlap_is_order_dependent_content_difference() -> None:
+    """**判据是"先A后B，先B后A有区别"**（用户 2026-10-25）。
 
-    他自己给的例子是：`string_replace` 只影响内容，
-    若同时有文件迁移，看起来"工作区/影响没有冲突"。
+    两条写同一路径、内容不同 → 换顺序最终内容不同 → 冲突。
 
-    但按最终确认的判据——**"先A后B，先B后A有区别，如果没有就不用在意"**：
+    ## 只剩读写之后这条测试变简单了
 
-    ```text
-        先 edit 后 move:  docs/b.md 里是 "bye world"（改到了）
-        先 move 后 edit:  a 已被移走，edit 改不到 → "hello world"
-    ```
-
-    **结果真的不同**，所以要人判断。
-
-    ## 为什么不是"作用面不相交"
-
-    在**抽象的维度**上（内容 vs 路径）它们不相交。
-    但**在这个具体的世界里**，`move` 让 `edit` 的目标消失了——
-    两个操作对彼此的真实影响是连着的。
-
-    > "作用面"不能靠分类推，**要靠跑出来看**。
-    > 这正是用户说"运行后判断"而不是"声明影响面"的原因。
+    上一版这里是 ``edit`` vs ``move`` 的例子，还要论证"内容维度与路径维度
+    看起来不相交，但跑出来相交"。只有读写之后，两个动作要么都写同一路径、
+    要么不写——判据不变，但不再需要那个绕。
     """
     from myagi.metronome import VirtualText
-    from myagi.types import (
-        Instruction,
-        InstructionVerb,
-        Kind,
-        Lock,
-        Workspace,
-    )
+    from myagi.types import Lock, Workspace
 
     ws = Workspace(
         name="w",
@@ -140,37 +116,18 @@ def test_content_op_and_path_op_do_conflict() -> None:
     text.apply("docs/a.md", "hello world")
     io = FakeIoFile()
 
-    io.write(
-        Instruction(
-            seq=1,
-            verb=InstructionVerb.EDIT,
-            target="docs/a.md",
-            origin=Kind.MODEL,
-            seen_at=10.0,
-            arg={"old": "hello", "new": "bye"},
-        )
-    )
-    io.write(
-        Instruction(
-            seq=2,
-            verb=InstructionVerb.MOVE,
-            target="docs/a.md",
-            origin=Kind.MODEL,
-            seen_at=20.0,
-            arg={"to": "docs/b.md"},
-        )
-    )
+    io.write(write(1, "docs/a.md", "甲", seen_at=10.0))
+    io.write(write(2, "docs/a.md", "乙", seen_at=20.0))
 
     m = Metronome(io=io, text=text, clock=_clock(), interval=0, registry=default_registry())
     tick = m.tick()
 
     assert [o.conflict for o in tick.outcomes] == [Conflict.STALE, Conflict.STALE]
 
-
 def test_verify_commutativity_directly() -> None:
     """**直接验交换顺序**——判据就是这个，不该只在间接用例里验。
 
-    两个相同的 edit 作用于同一位置，交换顺序结果相同 → 不冲突。
+    两条写**同一内容**，交换顺序结果相同 → 不冲突。
     """
     from myagi.metronome import VirtualText
     from myagi.types import Instruction, InstructionVerb, Kind, Workspace
@@ -181,17 +138,17 @@ def test_verify_commutativity_directly() -> None:
     io = FakeIoFile()
 
     a = Instruction(
-        seq=1, verb=InstructionVerb.EDIT, target="docs/a.md",
-        origin=Kind.MODEL, seen_at=10.0, arg={"old": "hello", "new": "bye"},
+        seq=1, verb=InstructionVerb.WRITE, target="docs/a.md",
+        origin=Kind.MODEL, seen_at=10.0, arg={"content": "bye"},
     )
     b = Instruction(
-        seq=2, verb=InstructionVerb.EDIT, target="docs/a.md",
-        origin=Kind.MODEL, seen_at=20.0, arg={"old": "world", "new": "there"},
+        seq=2, verb=InstructionVerb.WRITE, target="docs/a.md",
+        origin=Kind.MODEL, seen_at=20.0, arg={"content": "bye"},
     )
 
     m = Metronome(io=io, text=text, clock=_clock(), interval=0, registry=default_registry())
 
-    # 两条改的是不同片段 → 交换顺序结果相同 → 不该冲突
+    # 两条写的是同一个结果 → 交换顺序结果相同 → 不该冲突
     assert m._overlap(a, b) is False
 
 
@@ -230,27 +187,20 @@ def test_overlap_is_false_for_same_content() -> None:
 # ------------------------------------------------- 同路径包含关系
 
 
-def test_directory_op_and_file_op_are_compared(
+def test_directory_target_and_file_target_are_compared(
     metronome: Metronome, io: FakeIoFile
 ) -> None:
-    """``docs`` 和 ``docs/a.md`` **可能相交**——快筛放行，走副本对比。"""
-    from myagi.types import Instruction, InstructionVerb, Kind
+    """写 ``docs/`` 与写 ``docs/a.md``：**两条都要参与配对，结果可交换。**
 
+    ``docs/`` 会被规范化成 ``docs``，两个键不同 → 交换顺序结果一样 →
+    **静默通行**。这正是"按结果判冲突"该给出的答案：两条写的是
+    不同的键，谁也不覆盖谁。
+    """
     io.write(write(1, "docs/a.md", "x", seen_at=10.0))
-    io.write(
-        Instruction(
-            seq=2,
-            verb=InstructionVerb.BASH,
-            target="docs",
-            origin=Kind.MODEL,
-            seen_at=20.0,
-            arg={"command": "ls"},
-        )
-    )
+    io.write(write(2, "docs/", "y", seen_at=20.0))
 
     tick = metronome.tick()
-    # bash 默认不真跑 → 状态相同 → 静默通行
-    assert all(o.conflict is not Conflict.STALE for o in tick.outcomes)
+    assert [o.conflict for o in tick.outcomes] == [Conflict.NONE, Conflict.OUT_OF_SCOPE]
 
 
 # ------------------------------------------------- 三条以上
@@ -330,31 +280,20 @@ def test_write_back_original_is_silent(
     assert tick.outcomes[0].conflict is Conflict.NONE
 
 
-def test_bash_that_changes_nothing_never_conflicts(
+def test_read_never_conflicts_with_a_write(
     metronome: Metronome, io: FakeIoFile
 ) -> None:
-    """净改动为零的指令不参与冲突判定。
+    """读不参与冲突判定。
 
-    ``bash`` 默认执行器只记录不跑——交换顺序结果当然一样。
+    读不改世界——交换顺序结果当然一样。这也是"只剩读写"之后
+    冲突判定天然变小的原因：两方里只有一方会改世界。
     """
-    from myagi.types import Instruction, InstructionVerb, Kind
-
-    io.write(write(1, "docs/a.md", "内容", seen_at=10.0))
-    io.write(
-        Instruction(
-            seq=2,
-            verb=InstructionVerb.BASH,
-            target="docs/a.md",
-            origin=Kind.MODEL,
-            seen_at=20.0,
-            arg={"command": "echo hi"},
-        )
-    )
+    io.write(read(1, "docs/a.md", seen_at=10.0))
+    io.write(write(2, "docs/a.md", "内容", seen_at=20.0))
 
     tick = metronome.tick()
 
     assert all(o.conflict is not Conflict.STALE for o in tick.outcomes)
-
 
 # ------------------------------------------------- 副本独立
 

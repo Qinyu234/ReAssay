@@ -25,7 +25,6 @@ from myagi.types import (
     Instruction,
     InstructionVerb,
     Kind,
-    Resolution,
     Status,
     Workspace,
 )
@@ -62,16 +61,16 @@ def test_fingerprint_of_a_path() -> None:
     assert len(text.fingerprint("docs/a.md")) == 32
 
 
-def test_remove_drops_the_path() -> None:
+def test_unwritten_path_reads_as_empty() -> None:
+    """没写过的路径读出空串。
+
+    上一版这里是 ``remove``（把路径从文本区删掉）。只有读写之后，
+    **"删掉"就是写空串**——所以这条测的是同一个事实。
+    """
     text = _text()
     text.apply("docs/a.md", "内容")
-    text.remove("docs/a.md")
+    text.apply("docs/a.md", "")
     assert text.read("docs/a.md") == ""
-
-
-def test_remove_of_missing_path_is_silent() -> None:
-    """删不存在的路径不报错——``remove`` 是幂等的。"""
-    _text().remove("docs/nope.md")
 
 
 def test_exists_reports_membership() -> None:
@@ -103,15 +102,7 @@ def test_metronome_repr() -> None:
     ("verb", "target", "arg", "expect_changes"),
     [
         (InstructionVerb.READ, "docs/a.md", {}, False),
-        (InstructionVerb.LIST, "docs", {}, False),
-        (InstructionVerb.STAT, "docs/a.md", {}, False),
-        (InstructionVerb.BASH, "docs", {"command": "ls"}, False),
         (InstructionVerb.WRITE, "docs/a.md", {"content": "x"}, True),
-        (InstructionVerb.EDIT, "docs/a.md", {"old": "x", "new": "y"}, True),
-        (InstructionVerb.MKDIR, "docs/new", {}, True),
-        (InstructionVerb.REMOVE, "docs/a.md", {}, False),
-        (InstructionVerb.MOVE, "docs/a.md", {"to": "docs/b.md"}, False),
-        (InstructionVerb.COPY, "docs/a.md", {"to": "docs/c.md"}, True),
     ],
 )
 def test_every_verb_has_a_defined_summary(
@@ -119,8 +110,7 @@ def test_every_verb_has_a_defined_summary(
 ) -> None:
     """**每个动词都必须能被执行器处理，且摘要里带出关键信息。**
 
-    这组是为了让"没有路径走过"变成不可能——
-    以后加了新动词，这条会直接失败。
+    只有读写两个动词。以后加了新动词，这条会直接失败。
     """
     text = _text()
     text.apply("docs/a.md", "x")
@@ -130,109 +120,21 @@ def test_every_verb_has_a_defined_summary(
     assert (new_content is not None) is expect_changes
 
 
-def test_stat_summary() -> None:
-    _, body = handle_text_verb(_i(1, InstructionVerb.STAT, "docs/a.md"), _text())
-    assert body == "stat docs/a.md"
-
-
-def test_mkdir_produces_empty_content() -> None:
-    new_content, body = handle_text_verb(_i(1, InstructionVerb.MKDIR, "docs/new"), _text())
-    assert new_content == ""
-    assert body == "mkdir docs/new"
-
-
-def test_move_summary_names_the_destination() -> None:
-    _, body = handle_text_verb(
-        _i(1, InstructionVerb.MOVE, "docs/a.md", to="docs/b.md"), _text()
-    )
-    assert body == "move docs/a.md → docs/b.md"
-
-
-def test_copy_reads_the_source() -> None:
-    text = _text()
-    text.apply("docs/a.md", "源内容")
-    new_content, body = handle_text_verb(
-        _i(1, InstructionVerb.COPY, "docs/a.md", to="docs/c.md"), text
-    )
-    assert new_content == "源内容"
-    assert body == "copy docs/a.md → docs/c.md"
-
-
 # ------------------------------------------------- 经节拍器走完每个动词
 
 
-def test_mkdir_then_write() -> None:
-    """``mkdir`` 真的会在文本区里留下一个空文件。"""
+def test_read_through_the_metronome() -> None:
+    """读不改世界，但要走完整条路径。"""
     io = FakeIoFile()
     m = _m(io=io)
-    io.write(_i(1, InstructionVerb.MKDIR, "docs/new"))
+    io.write(_i(1, InstructionVerb.WRITE, "docs/a.md", content="内容"))
     m.tick()
 
-    assert m.text.exists("docs/new")
-
-
-def test_remove_through_the_metronome() -> None:
-    io = FakeIoFile()
-    m = _m(io=io)
-    io.write(_i(1, InstructionVerb.WRITE, "docs/tmp.md", content="临时"))
-    m.tick()
-
-    io.write(_i(2, InstructionVerb.REMOVE, "docs/tmp.md"))
-    m.tick()
-
-    assert m.text.exists("docs/tmp.md") is False
-
-
-def test_move_through_the_metronome() -> None:
-    io = FakeIoFile()
-    m = _m(io=io)
-    io.write(_i(1, InstructionVerb.WRITE, "docs/a.md", content="x"))
-    m.tick()
-
-    io.write(_i(2, InstructionVerb.MOVE, "docs/a.md", to="docs/b.md"))
-    m.tick()
-
-    assert m.text.exists("docs/a.md") is False
-    assert m.text.exists("docs/b.md") is True
-
-
-# -------------------------------------------- 冲突检测里的 remove / mkdir
-
-
-def test_simulate_applies_remove_in_the_clone() -> None:
-    """``_simulate`` 对 ``remove`` 也要真的生效。
-
-    否则"各跑一次"看到的和原地一样，判定没有意义。
-    """
-    m = _m()
-    m.text.apply("docs/a.md", "x")
-
-    twin = m.text.clone()
-    m._simulate(_i(1, InstructionVerb.REMOVE, "docs/a.md"), twin)
-
-    assert twin.exists("docs/a.md") is False
-
-
-def test_simulate_applies_mkdir_in_the_clone() -> None:
-    m = _m()
-    twin = m.text.clone()
-    m._simulate(_i(1, InstructionVerb.MKDIR, "docs/new"), twin)
-
-    assert twin.exists("docs/new") is True
-
-
-def test_remove_and_write_conflict() -> None:
-    """删掉 vs 写入同一路径 → 顺序不同结果不同 → 冲突。"""
-    io = FakeIoFile()
-    m = _m(io=io)
-    m.text.apply("docs/a.md", "原")
-    io.write(_i(1, InstructionVerb.REMOVE, "docs/a.md"))
-    io.write(_i(2, InstructionVerb.WRITE, "docs/a.md", content="新"))
-
+    io.write(_i(2, InstructionVerb.READ, "docs/a.md"))
     tick = m.tick()
 
-    assert [o.conflict for o in tick.outcomes] == [Conflict.STALE, Conflict.STALE]
-
+    assert tick.outcomes[0].conflict is Conflict.NONE
+    assert m.text.read("docs/a.md") == "内容"
 
 # ------------------------------------------------- 可交换性检测的失败分支
 
@@ -252,72 +154,45 @@ def test_unrunnable_instruction_is_treated_as_possibly_conflicting() -> None:
     assert m._overlap(a, b) is True
 
 
-# ------------------------------------------------------- 路径规范化的边界
+# -------------------------------------------- 冲突检测里只有写参与
 
 
-def test_un_normalisable_path_is_treated_as_possibly_intersecting() -> None:
-    """规范化不了的路径（``..`` 逃出根）→ **当作可能相交**。
+def test_simulate_applies_write_in_the_clone() -> None:
+    """``_simulate`` 必须**真的在副本上生效**。
 
-    快筛的目的是省代价，不是安全边界。
-    拿不准的时候放过，让后面的副本对比去判。
+    否则"各跑一次"看到的和原地一样，判定没有意义。
     """
-    from myagi.metronome import _may_intersect
+    m = _m()
+    m.text.apply("docs/a.md", "x")
 
-    assert _may_intersect("../x", "docs/a.md") is True
+    twin = m.text.clone()
+    m._simulate(_i(1, InstructionVerb.WRITE, "docs/a.md", content="新"), twin)
 
-
-def test_nested_paths_may_intersect() -> None:
-    from myagi.metronome import _may_intersect
-
-    assert _may_intersect("docs", "docs/a.md") is True
-    assert _may_intersect("docs/a.md", "docs") is True
-    assert _may_intersect("docs/a.md", "docs/b.md") is False
+    assert twin.read("docs/a.md") == "新"
 
 
-# --------------------------------------------- 回退：没有干净快照的分支
+def test_simulate_does_not_change_the_real_text() -> None:
+    """副本上跑，**真区一个字都不许动**。"""
+    m = _m()
+    m.text.apply("docs/a.md", "原")
+
+    twin = m.text.clone()
+    m._simulate(_i(1, InstructionVerb.WRITE, "docs/a.md", content="新"), twin)
+
+    assert m.text.read("docs/a.md") == "原"
 
 
-def test_rollback_always_finds_somewhere_to_go() -> None:
-    """**回退永远有目标**——最差回到拍 0。
-
-    上一版有过"没有可回退的干净快照"这条死路，
-    现在 ``_latest_clean_tick`` 至少返回 0。
-    """
-    from myagi.types import Lock
-
+def test_read_and_write_never_conflict() -> None:
+    """读 vs 写同一路径 → 顺序无关 → 不冲突。"""
     io = FakeIoFile()
-    m = Metronome(
-        io=io,
-        text=VirtualText(
-            Workspace(
-                name="w",
-                paths=("docs/",),
-                locks=(Lock(LOCKED_PATH, "原始内容"),),
-            )
-        ),
-        clock=FakeClock(),
-        interval=0,
-        registry=default_registry(),
-    )
-    io.write(write(1, LOCKED_PATH, "篡改"))
+    m = _m(io=io)
+    m.text.apply("docs/a.md", "原")
+    io.write(_i(1, InstructionVerb.READ, "docs/a.md"))
+    io.write(_i(2, InstructionVerb.WRITE, "docs/a.md", content="新"))
+
     tick = m.tick()
 
-    entry = [e for e in tick.entries if e.conflict is Conflict.LOCKED][0]
-    io.write(
-        Instruction(
-            seq=2,
-            verb=InstructionVerb.RESOLVE,
-            target="",
-            origin=Kind.HUMAN,
-            seen_at=3.0,
-            arg={"entry": str(entry.seq), "resolution": Resolution.ROLLBACK.value},
-        )
-    )
-    out = m.tick().outcomes[0]
-
-    assert "回退到拍" in out.body
-    assert "没有" not in out.body
-
+    assert all(o.conflict is not Conflict.STALE for o in tick.outcomes)
 
 # --------------------------------------------------------------- 记录面
 

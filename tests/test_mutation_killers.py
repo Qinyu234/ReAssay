@@ -54,7 +54,6 @@ from myagi.types import (
     Lock,
     Outcome,
     Provenance,
-    Resolution,
     Slicing,
     Workspace,
     digest,
@@ -108,20 +107,23 @@ class TestOutcomeIdentity:
     """杀五处 ``instruction_seq=instruction.seq`` → ``None`` 的存活变体。"""
 
     def test_execute_locked_keeps_identity(self) -> None:
-        """``_execute__mutmut_{5,6,8,12}``。"""
+        """写被锁住的内容 → ``LOCKED``，且结果仍带身份。
+
+        ``BASH`` 删掉后，碰锁的唯一途径是**写**：``WRITE`` 永远知道内容，
+        所以 ``check`` 能直接判，不再需要"不知道内容、先拦一道"的触碰检查。
+        """
         ws = _ws((Lock(path="docs/p.md", content="原始"),))
-        ins = _ins(InstructionVerb.BASH, "docs/p.md", {"command": "rm docs/p.md"})
+        ins = _ins(InstructionVerb.WRITE, "docs/p.md", {"content": "篡改"})
         m = Metronome(
             io=FakeIoFile(), text=VirtualText(ws), clock=FakeClock(0.0), interval=0.0, registry=default_registry()
         )
         _assert_outcome_identity(m._execute(ins, None), ins)  # type: ignore[arg-type]
 
     def test_execute_out_of_scope_keeps_identity(self) -> None:
-        """``_execute__mutmut_{20,21,23,27}``。"""
-        ins = _ins(InstructionVerb.BASH, "etc/passwd", {"command": "rm etc/passwd"})
+        """写工作区外的路径 → ``OUT_OF_SCOPE``，且结果仍带身份。"""
+        ins = _ins(InstructionVerb.WRITE, "etc/passwd", {"content": "x"})
         m = _metronome()
         _assert_outcome_identity(m._execute(ins, None), ins)  # type: ignore[arg-type]
-
     def test_stale_outcome_keeps_identity(self) -> None:
         """``_stale_outcome__mutmut_{1,2,4,8,9}``。"""
         ins = _ins(InstructionVerb.WRITE, "docs/a.md", {"content": "x"})
@@ -136,152 +138,26 @@ class TestOutcomeIdentity:
         assert "待裁决" in outcome.body
 
 
-class TestResolveOutcomeIdentity:
-    """杀 ``_resolve`` 与 ``_do_rollback`` 里的身份字段变体。"""
-
-    def test_unknown_resolution_keeps_identity(self) -> None:
-        """``_resolve__mutmut_{3,5,8,11,12,13}``。"""
-        ins = _ins(InstructionVerb.RESOLVE, "", {"resolution": "乱写"})
-        outcome = _metronome()._resolve(ins, None)  # type: ignore[arg-type]
-        _assert_outcome_identity(outcome, ins)
-        assert "rollback" in outcome.body and "baseline" in outcome.body
-
-    def test_missing_resolution_is_unknown(self) -> None:
-        """``resolution`` 缺省时**不能猜**，必须报"未知裁决"。"""
-        ins = _ins(InstructionVerb.RESOLVE, "", {})
-        outcome = _metronome()._resolve(ins, None)  # type: ignore[arg-type]
-        assert "未知裁决" in outcome.body
-
-    def test_target_not_pending_keeps_identity(self) -> None:
-        """``_resolve__mutmut_{22,24,27,30,35,36,37}``：``entry`` 缺省／不存在。"""
-        ins = _ins(InstructionVerb.RESOLVE, "", {"resolution": "rollback"})
-        outcome = _metronome()._resolve(ins, None)  # type: ignore[arg-type]
-        _assert_outcome_identity(outcome, ins)
-        assert "不是待裁决的冲突" in outcome.body
-
-    def test_rollback_without_clean_tick_keeps_identity(self) -> None:
-        """``_do_rollback__mutmut_{3,4,5,6,7,8,9,10,11,18,19}``。
-
-        ## 空历史也会回退到拍 0，不是"没有可回退"
-
-        ``_latest_clean_tick`` 对空历史返回 ``0``——那是**系统启动时的状态**，
-        是真实存在的检查点（``__init__`` 里就建了）。
-        所以第一拍就冲突时仍能回退，而不是把问题推给调用方。
-
-        "没有可回退"那条分支只在 ``_latest_clean_tick`` 返回 ``None`` 时走，
-        而当前实现**永远不会返回 ``None``**。这条测试钉住这个事实。
-        """
-        ins = _ins(InstructionVerb.RESOLVE, "", {"resolution": "rollback"})
-        m = _metronome()
-        assert m._latest_clean_tick() == 0, "空历史应当回退到拍 0（系统启动态）"
-
-        snap = m.snapshot()
-        target = m._record.append(
-            "冲突",
-            snapshot=snap,
-            provenance=Provenance(
-                origin=Kind.MODEL, snapshot=snap.identity, why="test"
-            ),
-            instruction_seq=1,
-            conflict=Conflict.LOCKED,
-        )
-        outcome = m._do_rollback(ins, target, snap)
-        _assert_outcome_identity(outcome, ins)
-        assert "回退到拍 0" in outcome.body
-
-    def test_rollback_with_clean_tick_reports_it(self) -> None:
-        """有干净快照时正文必须**说出回退到哪一拍、作废几条**。"""
-        ins = _ins(InstructionVerb.RESOLVE, "", {"resolution": "rollback"})
-        m = _metronome()
-        snap = m.snapshot()
-        target = m._record.append(
-            "冲突",
-            snapshot=snap,
-            provenance=Provenance(
-                origin=Kind.MODEL, snapshot=snap.identity, why="test"
-            ),
-            instruction_seq=1,
-            conflict=Conflict.LOCKED,
-        )
-        outcome = m._do_rollback(ins, target, snap)
-        assert "回退到拍" in outcome.body
-        assert "作废" in outcome.body
-
-
 # ============================================= B. arg 缺键
 
 
 class TestMissingArgDefaults:
     """**``arg`` 缺键时不能崩，也不能编出一个值。**"""
 
-    def test_move_without_to(self) -> None:
-        """杀 ``_execute__mutmut_{31,33,36}`` 与 ``_simulate__mutmut_{5,7,10}``。"""
-        text = VirtualText(_ws())
-        text.apply("docs/a.md", "内容")
+    def test_write_without_content_writes_empty(self) -> None:
+        """缺 ``content`` 就是写空串——不编内容，也不崩。"""
         new_content, body = handle_text_verb(
-            _ins(InstructionVerb.MOVE, "docs/a.md"), text
+            _ins(InstructionVerb.WRITE, "docs/a.md"), VirtualText(_ws())
         )
-        assert new_content is None
-        assert body == "move docs/a.md → ?"
+        assert new_content == ""
+        assert body == "write docs/a.md"
 
-    def test_edit_without_old_inserts_between_chars(self) -> None:
-        """杀 ``handle_text_verb__mutmut_20``：``old`` 缺省是 ``""``。
-
-        ## 这条暴露了一个**真问题**，不是测试写错
-
-        ``str.replace("", "Z")`` 在 Python 里是**每个字符之间插入**：
-
-        ```python
-        >>> "abc".replace("", "Z")
-        'ZaZbZcZ'
-        ```
-
-        所以 ``edit`` 只给 ``new`` 不给 ``old`` 时会**把内容插碎**。
-        mutation 只是把**原实现的行为**指出来了。
-
-        正确的做法应当是**缺 ``old`` 就原样返回**（或拒绝）。
-        在改实现之前，测试先**钉住现状**——
-        否则"改不改"就成了没有依据的选择。
-        **这是待修的，不是设计意图。**
-        """
-        text = VirtualText(_ws())
-        text.apply("docs/a.md", "abc")
-        new_content, _ = handle_text_verb(
-            _ins(InstructionVerb.EDIT, "docs/a.md", {"new": "Z"}), text
+    def test_read_ignores_arg(self) -> None:
+        """读不看 ``arg``：给多少都不影响结果。"""
+        _, body = handle_text_verb(
+            _ins(InstructionVerb.READ, "docs/a.md", {"content": "无关"}), VirtualText(_ws())
         )
-        assert new_content == "ZaZbZcZ", (
-            "缺 old 时 replace('', …) 会插碎内容——待修行为，不是期望行为"
-        )
-
-    def test_bash_without_command(self) -> None:
-        """杀 ``handle_text_verb__mutmut_{36,38,41}``。"""
-        _, body = handle_text_verb(_ins(InstructionVerb.BASH, "docs"), VirtualText(_ws()))
-        assert body == "bash "
-
-    def test_copy_and_move_without_to(self) -> None:
-        """杀 ``handle_text_verb__mutmut_{49,51,54,58,60,63}``。"""
-        text = VirtualText(_ws())
-        text.apply("docs/a.md", "内容")
-        assert handle_text_verb(_ins(InstructionVerb.COPY, "docs/a.md"), text)[1] == (
-            "copy docs/a.md → ?"
-        )
-        assert handle_text_verb(_ins(InstructionVerb.MOVE, "docs/a.md"), text)[1] == (
-            "move docs/a.md → ?"
-        )
-
-    def test_resolve_placeholders(self) -> None:
-        """杀 ``handle_text_verb__mutmut_{65..78}``：两个键名与两个默认值。"""
-        v = VirtualText(_ws())
-        assert handle_text_verb(_ins(InstructionVerb.RESOLVE, "docs"), v)[1] == (
-            "resolve ? as ?"
-        )
-        assert handle_text_verb(
-            _ins(InstructionVerb.RESOLVE, "docs", {"entry": "7"}), v
-        )[1] == "resolve 7 as ?"
-        assert handle_text_verb(
-            _ins(InstructionVerb.RESOLVE, "docs", {"resolution": "rollback"}), v
-        )[1] == "resolve ? as rollback"
-
+        assert body == "read docs/a.md"
 
 # ============================================= C. 锁路径尾斜杠
 
@@ -373,16 +249,17 @@ class TestRecordCarriesProvenance:
         entry = m._record_instruction(ins, empty, snap)
         assert entry.payload == "write docs/a.md"
 
-    def test_resolve_entries_have_no_target(self) -> None:
-        """``target=`` 那一行的三元表达式：裁决类条目不占路径。
+    def test_entry_keeps_target(self) -> None:
+        """条目必须记住它作用在哪个路径——否则事后没法指认。
 
-        变体把 ``is not`` 改成 ``... or True``——于是 resolve 也带上了 target。
+        上一版这里是"裁决类条目不占路径"的三元表达式；``resolve`` 删掉后
+        那个分支不存在了，``target`` 一律照抄指令。
         """
         m = _metronome()
         snap = m.snapshot()
-        ins = _ins(InstructionVerb.RESOLVE, "docs/a.md", {"resolution": "rollback"})
+        ins = _ins(InstructionVerb.WRITE, "docs/a.md", {"content": "x"})
         entry = m._record_instruction(ins, m._execute(ins, snap), snap)
-        assert entry.target == ""
+        assert entry.target == "docs/a.md"
 
 
 # ============================================= E. 指纹与寻址

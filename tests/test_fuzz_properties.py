@@ -166,11 +166,7 @@ def _pair_states(
 def _apply(
     instruction: Instruction, new_content: str | None, body: str, text: VirtualText
 ) -> None:
-    if instruction.verb is InstructionVerb.REMOVE:
-        text.remove(instruction.target)
-    elif instruction.verb is InstructionVerb.MOVE:
-        text.move(instruction.target, instruction.arg.get("to", ""))
-    elif new_content is not None:
+    if new_content is not None:
         text.apply(instruction.target, new_content)
 
 
@@ -199,16 +195,18 @@ def test_identical_writes_are_commutative(
     assert same == (content_a == content_b)
 
 
-@given(content=_NONEMPTY_TEXT, to=st.sampled_from(["docs/b.md", "docs/c.md"]))
+@given(
+    content=_NONEMPTY_TEXT,
+    other_target=st.sampled_from(["docs/b.md", "docs/c.md"]),
+)
 @settings(max_examples=200, deadline=None)
-def test_disjoint_paths_always_commute(content: str, to: str) -> None:
+def test_disjoint_paths_always_commute(content: str, other_target: str) -> None:
     """**作用面不相交 → 一定可交换。**
 
-    这就是用户那个 ``string_replace`` 与 ``mv`` 的例子：
-    一个动内容、一个动路径，换序结果不变，不该 pending。
+    两条写不同的路径，换序结果不变，不该 pending。
     """
     a = _instruction(1, InstructionVerb.WRITE, "docs/a.md", {"content": content})
-    b = _instruction(2, InstructionVerb.MOVE, "docs/b.md", {"to": to})
+    b = _instruction(2, InstructionVerb.WRITE, other_target, {"content": "别处的"})
     base = VirtualText(_workspace())
 
     forward, backward = _pair_states(a, b, base)
@@ -218,24 +216,20 @@ def test_disjoint_paths_always_commute(content: str, to: str) -> None:
 @pytest.mark.parametrize("theirs", ["", "别的"])
 @given(content=_NONEMPTY_TEXT)
 @settings(max_examples=100, deadline=None)
-def test_edit_then_move_conflicts_when_contents_differ(
+def test_same_target_different_content_conflicts(
     content: str, theirs: str
 ) -> None:
-    """**``edit`` 与 ``move`` 真的冲突**（用户亲自确认过这一点）。
+    """**同一路径、不同内容 → 真的冲突。**
 
-    ``edit`` 之后的 ``move``，与 ``move`` 之后的 ``edit``：
-    前者改的是 ``docs/a.md``，后者改的是 ``docs/b.md``。
-    除非两条内容恰好一致，否则**换序结果不同 → 冲突**。
+    换序之后落在这个路径上的内容不同，所以必须 pending。
+    内容相同时不冲突——那是 ``test_identical_writes_are_commutative``。
     """
-    a = _instruction(
-        1, InstructionVerb.EDIT, "docs/a.md", {"old": "x", "new": content}
-    )
-    b = _instruction(2, InstructionVerb.MOVE, "docs/a.md", {"to": "docs/b.md"})
+    a = _instruction(1, InstructionVerb.WRITE, "docs/a.md", {"content": content})
+    b = _instruction(2, InstructionVerb.WRITE, "docs/a.md", {"content": theirs})
     base = VirtualText(_workspace())
-    base.apply("docs/a.md", "原始x")
 
     forward, backward = _pair_states(a, b, base)
-    assert forward != backward
+    assert (forward == backward) == (content == theirs)
 
 
 # ------------------------------------- P2 并入节拍器（端到端）

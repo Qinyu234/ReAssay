@@ -32,7 +32,6 @@ from myagi.types import (
     InstructionVerb,
     Kind,
     Lock,
-    Resolution,
     Workspace,
 )
 
@@ -133,18 +132,6 @@ def read(
     )
 
 
-def list_(
-    seq: int, target: str = "docs", origin: Kind = Kind.HUMAN, seen_at: float = 0.0
-) -> Instruction:
-    return Instruction(
-        seq=seq,
-        verb=InstructionVerb.LIST,
-        target=target,
-        origin=origin,
-        seen_at=seen_at,
-    )
-
-
 def write(
     seq: int,
     target: str = "docs/a.md",
@@ -159,73 +146,6 @@ def write(
         origin=origin,
         seen_at=seen_at,
         arg={"content": content},
-    )
-
-
-def edit(
-    seq: int,
-    target: str = "docs/a.md",
-    old: str = "旧",
-    new: str = "新",
-    origin: Kind = Kind.HUMAN,
-    seen_at: float = 0.0,
-) -> Instruction:
-    return Instruction(
-        seq=seq,
-        verb=InstructionVerb.EDIT,
-        target=target,
-        origin=origin,
-        seen_at=seen_at,
-        arg={"old": old, "new": new},
-    )
-
-
-def bash(
-    seq: int,
-    command: str = "ls",
-    target: str = "docs",
-    origin: Kind = Kind.HUMAN,
-    seen_at: float = 0.0,
-) -> Instruction:
-    return Instruction(
-        seq=seq,
-        verb=InstructionVerb.BASH,
-        target=target,
-        origin=origin,
-        seen_at=seen_at,
-        arg={"command": command},
-    )
-
-
-def remove(
-    seq: int,
-    target: str = "docs/a.md",
-    origin: Kind = Kind.HUMAN,
-    seen_at: float = 0.0,
-) -> Instruction:
-    return Instruction(
-        seq=seq,
-        verb=InstructionVerb.REMOVE,
-        target=target,
-        origin=origin,
-        seen_at=seen_at,
-    )
-
-
-def resolve(
-    seq: int,
-    entry_seq: int,
-    resolution: Resolution,
-    origin: Kind = Kind.HUMAN,
-    seen_at: float = 0.0,
-) -> Instruction:
-    return Instruction(
-        seq=seq,
-        verb=InstructionVerb.RESOLVE,
-        target="",
-        origin=origin,
-        seen_at=seen_at,
-        arg={"entry": str(entry_seq), "resolution": resolution.value},
     )
 
 

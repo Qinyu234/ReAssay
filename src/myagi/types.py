@@ -96,19 +96,6 @@ class InstructionVerb(str, Enum):
 
     READ = "read"
     WRITE = "write"
-    EDIT = "edit"
-    BASH = "bash"
-
-    # —— 常见文件操作（在 PI 四指令之外补充）——
-    LIST = "list"
-    STAT = "stat"
-    MKDIR = "mkdir"
-    REMOVE = "remove"
-    MOVE = "move"
-    COPY = "copy"
-
-    # —— 裁决 ——
-    RESOLVE = "resolve"
 
 
 class Status(str, Enum):
@@ -345,13 +332,15 @@ class InstructionRegistry:
 def _builtin_kind(verb: InstructionVerb) -> InstructionKind:
     """内置动词的分类。
 
-    **``BASH`` 被算作改世界并且过锁校验**——它是万能后门，
-    但用户说清楚了：不是绕过锁，是锁住不让过。
+    只有两个动词（用户 2026-10-27：**"最小功能是图灵机，也就是读，写"**）：
+
+    | 动词 | ``mutates_world`` | 过锁校验 |
+    |---|---|---|
+    | ``read`` | False | 不过 |
+    | ``write`` | True | **必须过**——用户"不是绕过锁，而是锁住不让过" |
     """
     readers = {
         InstructionVerb.READ,
-        InstructionVerb.LIST,
-        InstructionVerb.STAT,
     }
     return InstructionKind(
         name=verb.value,

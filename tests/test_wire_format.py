@@ -177,7 +177,7 @@ class TestSnapshotWireFormat:
 class TestInstructionWireFormat:
     WIRE = {
         "seq": 11,
-        "verb": "edit",
+        "verb": "write",
         "target": "docs/a.md",
         "origin": "model",
         "seen_at": 42.0,
@@ -189,7 +189,7 @@ class TestInstructionWireFormat:
         """杀 ``Instruction.from_json__mutmut_{32,34,39,41}``。"""
         i = Instruction.from_json(self.WIRE)
         assert i.seq == 11
-        assert i.verb is InstructionVerb.EDIT
+        assert i.verb is InstructionVerb.WRITE
         assert i.target == "docs/a.md"
         assert i.origin is Kind.MODEL
         assert i.seen_at == 42.0
