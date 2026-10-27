@@ -184,3 +184,48 @@ def test_history_keeps_every_snapshot() -> None:
         )
     assert len(ws.history()) == 4
     assert [snap.ordinal for snap in ws.history()] == [0, 1, 2, 3]
+
+
+def test_diff_reports_added_and_modified() -> None:
+    ws = _workspace()
+    initial = ws.current.snapshot_id
+    first = ws.write(
+        "docs/a.md", b"one", base_snapshot=initial, expected_blob=None
+    )
+    second = ws.write(
+        "docs/b.md", b"two", base_snapshot=first.snapshot_id, expected_blob=None
+    )
+    added = ws.diff(initial, second.snapshot_id)
+    assert added.paths == ("docs/a.md", "docs/b.md")
+    assert {change.kind.value for change in added.changes} == {"added"}
+
+    third = ws.write(
+        "docs/a.md",
+        b"changed",
+        base_snapshot=second.snapshot_id,
+        expected_blob=first.blob,
+    )
+    modified = ws.diff(second.snapshot_id, third.snapshot_id)
+    assert modified.paths == ("docs/a.md",)
+    assert modified.changes[0].kind.value == "modified"
+    assert modified.changes[0].before is not None
+    assert modified.changes[0].after is not None
+
+
+def test_diff_of_same_snapshot_is_empty() -> None:
+    ws = _workspace()
+    write = ws.write(
+        "docs/a.md",
+        b"one",
+        base_snapshot=ws.current.snapshot_id,
+        expected_blob=None,
+    )
+    diff = ws.diff(write.snapshot_id, write.snapshot_id)
+    assert diff.empty
+    assert diff.paths == ()
+
+
+def test_diff_unknown_snapshot_is_explicit() -> None:
+    ws = _workspace()
+    with pytest.raises(UnknownPath):
+        ws.diff("no-such-snapshot", ws.current.snapshot_id)

@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from enum import Enum
 from typing import Mapping
 
 from .objects import MemoryObjectStore, ObjectStore, git_blob_id
@@ -27,6 +28,9 @@ __all__ = [
     "StateSnapshot",
     "ReadResult",
     "WriteResult",
+    "ChangeKind",
+    "Change",
+    "SnapshotDiff",
     "VersionedWorkspace",
     "StateError",
     "OutOfScope",
@@ -202,6 +206,39 @@ class WriteResult:
     changed: bool
 
 
+class ChangeKind(str, Enum):
+    ADDED = "added"
+    MODIFIED = "modified"
+    REMOVED = "removed"
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+    """两个快照之间的一条路径变化。**只描述差异，不执行撤销。**"""
+
+    path: str
+    kind: ChangeKind
+    before: Version | None
+    after: Version | None
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotDiff:
+    """两个确定状态之间的差异。**读历史用，不改历史。**"""
+
+    before: str
+    after: str
+    changes: tuple[Change, ...]
+
+    @property
+    def empty(self) -> bool:
+        return not self.changes
+
+    @property
+    def paths(self) -> tuple[str, ...]:
+        return tuple(change.path for change in self.changes)
+
+
 class VersionedWorkspace:
     """内存工作区：一张当前版本表 + 全部历史快照。
 
@@ -308,6 +345,34 @@ class VersionedWorkspace:
         return tuple(
             sorted(self._snapshots.values(), key=lambda item: item.ordinal)
         )
+
+    def diff(self, before: str, after: str) -> SnapshotDiff:
+        """比较两个快照。**只读；不产生新快照。**"""
+        base = self.snapshot(before)
+        target = self.snapshot(after)
+        paths = sorted(set(base.paths) | set(target.paths))
+        changes: list[Change] = []
+        for path in paths:
+            old = base.version_of(path)
+            new = target.version_of(path)
+            if old is None and new is not None:
+                changes.append(
+                    Change(path=path, kind=ChangeKind.ADDED, before=None, after=new)
+                )
+            elif old is not None and new is None:
+                changes.append(
+                    Change(path=path, kind=ChangeKind.REMOVED, before=old, after=None)
+                )
+            elif old is not None and new is not None and old.blob != new.blob:
+                changes.append(
+                    Change(
+                        path=path,
+                        kind=ChangeKind.MODIFIED,
+                        before=old,
+                        after=new,
+                    )
+                )
+        return SnapshotDiff(before=before, after=after, changes=tuple(changes))
 
     def version_of(self, path: str, *, snapshot_id: str | None = None) -> Version | None:
         snapshot = self._current if snapshot_id is None else self.snapshot(snapshot_id)

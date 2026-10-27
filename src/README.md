@@ -1,7 +1,7 @@
 # `src/` — 代码
 
 **版本：** 0.3（2026-10-27 新增 kernel v0）
-**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片的 v0 内核（147 个测试）。
+**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片的 v0 内核（150 个测试）。
 **上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)
 
 > `myagi/` 的旧模块保留为原型，**不被 kernel 复用**，也暂不迁移。
@@ -37,7 +37,7 @@
 |---|---|---|
 | `trace.py` | W3C `traceparent` | 采样、导出 |
 | `objects.py` | git blob 寻址 + 内存对象库 | packfile、tree/commit |
-| `state.py` | 版本化快照、CAS 写入、读钉版本 | 落盘、事件监听、time travel |
+| `state.py` | 版本化快照、CAS 写入、读钉版本、快照 diff | 落盘、事件监听、time travel |
 | `grants.py` | 能力登记（含逆元）、显式 grant、默认拒绝 | **授权策略**（谁发 grant） |
 | `budget.py` | 报价、预留、结算 | 供应商 usage API |
 | `actions.py` | pending / succeeded / failed | 持久化、重试调度 |
@@ -109,9 +109,9 @@ k.write(subject="alice", target="docs/a.md", data=b"hi",
 
 ```powershell
 uv sync
-uv run pytest -q     # 558 passed（411 原型 + 147 kernel）
+uv run pytest -q     # 561 passed（411 原型 + 150 kernel）
 uv run mypy          # Success: no issues found in 20 source files
-uv run radon cc src -s -a   # 全部 A / B；平均 A（2.54）
+uv run radon cc src -s -a   # 全部 A / B；平均 A（2.55）
 ```
 
 ### 一个完整回路

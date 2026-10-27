@@ -5,8 +5,8 @@
 **目的：** 把 02 §7 的生长顺序第 1、2 步落成代码：先钉住语义，再跑通
 `输入 → 授权 → 受控读写 → 记录 → 独立核验`。**没有设计的地方留白，不补默认值。**
 
-**实现状态（2026-10-27）：** `src/myagi/kernel/` 可导入；kernel 测试 147 个通过；
-全仓 558 个测试通过；`mypy` 在 20 个源文件上无错误。具体命令见 §7。
+**实现状态（2026-10-27）：** `src/myagi/kernel/` 可导入；kernel 测试 150 个通过；
+全仓 561 个测试通过；`mypy` 在 20 个源文件上无错误。具体命令见 §7。
 
 ---
 
@@ -20,7 +20,7 @@
 | L1 工作契约 | `Goal` / `EvalCriterion` / `Policy` / `IntentConfig` 作为**数据**；Goal-Eval 覆盖检查；H4 的评价契约钉住 | 评分流程、自动评审、bootstrap 生成 |
 | L3 控制协调 | 动作三态 `PENDING / SUCCEEDED / FAILED`；同 id 幂等；取消后仍是 pending；预算预留/结算 | 两层批、超时、并发调度 |
 | L4 能力与效应 | 能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验 | 授权策略（谁在什么条件下发 grant）、OS 强制后端 |
-| L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件 | 被动监控、time travel 执行语义、崩溃事务 |
+| L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、快照 diff、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件 | 被动监控、time travel 执行语义、崩溃事务 |
 | L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照） | TUI、web、session 管理界面 |
 
 旧的 `metronome` / `record` / `io_gate` 保留为上一版原型，**不被新内核复用**。
@@ -117,6 +117,7 @@ src/myagi/kernel/
 | X-3 全量寻址 | `objects` 的 blob id；`facts.Fact.previous` 链 | `test_kernel_objects.py`、`test_kernel_facts.py` |
 | X-5 指认快照 | `state.ReadResult.snapshot_id`；写请求必须带 `expected_blob` | `test_kernel_state.py` |
 | X-6 不静默替换 | `state.VersionedWorkspace.write` 抛 `Superseded` | `test_kernel_state.py` |
+| X-2/X-11 差异只读 | `state.diff` 只描述 added/modified/removed，不改历史 | `test_kernel_state.py` |
 | X-11 读版本 | 读可钉住任意历史快照；写拒绝过期快照 | `test_kernel_state.py` |
 | X-12 成本先核算 | `budget.reserve` 必须带 `Quote`；无报价/超限显式失败 | `test_kernel_budget.py` |
 | X-3/X-11 持久历史 | `persist` 的快照链与事实链可重启恢复，历史快照仍可读 | `test_kernel_persist.py` |

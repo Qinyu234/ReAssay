@@ -94,8 +94,11 @@ from .session import (
     Source,
 )
 from .state import (
+    Change,
+    ChangeKind,
     OutOfScope,
     ReadResult,
+    SnapshotDiff,
     StaleSnapshot,
     StateSnapshot,
     Superseded,
@@ -117,6 +120,8 @@ __all__ = [
     "BudgetLedger",
     "Capability",
     "CapabilityRegistry",
+    "Change",
+    "ChangeKind",
     "ConfigStatus",
     "Denial",
     "Denied",
@@ -164,6 +169,7 @@ __all__ = [
     "ResultStatus",
     "SemanticVerificationUndecided",
     "SemanticVerifier",
+    "SnapshotDiff",
     "SnapshotLog",
     "SnapshotLogError",
     "Source",
