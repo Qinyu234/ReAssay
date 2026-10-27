@@ -15,7 +15,7 @@
 | **阶段** | 设计阶段 + **kernel v0 纵向切片** |
 | **已定** | 三条总原则、四条硬约束、八个议题、七份模块接口 |
 | **未定** | 节拍器拍间隔、`authorize` 与 `verify` 的判定规则、bootstrap agent 形态、运行时抽象 |
-| **代码** | `src/myagi/kernel/`——授权/快照/事实/核验/预算可跑（150 测试）；`src/myagi/` 节拍器原型保留（411 测试）；`judgment` 仍只有拒绝 |
+| **代码** | `src/myagi/kernel/`——授权/快照/事实/核验/预算可跑（160 测试）；`src/myagi/` 节拍器原型保留（411 测试）；`judgment` 仍只有拒绝 |
 
 ---
 
@@ -67,14 +67,15 @@
 MyAgi/
 ├── src/myagi/     Python 代码
 │   ├── kernel/           kernel v0：trace / objects / state / grants /
-│   │                     budget / actions / facts / evidence / contracts / session
+│   │                     budget / actions / facts / evidence / contracts /
+│   │                     session / persist / timeline / cli
 │   ├── types.py          原型值类型（Ref / Snapshot / Entry / Evidence）
 │   ├── record.py         原型记录面：不可变条目
 │   ├── io_gate.py        原型 I/O 入口：唯一的外部接触点
 │   ├── metronome.py      原型节拍器：纯时序决策器，零 I/O
 │   └── judgment.py       行为判定：**只有拒绝，没有实现**
 │
-├── tests/         561 个测试；除临时目录外不碰文件系统，不碰网络 / 进程
+├── tests/         571 个测试；除临时目录外不碰文件系统，不碰网络 / 进程
 │
 ├── docs/          设计文档（全部活的思考在这里）
 │   ├── 01-requirements.md  需求与唯一判据来源

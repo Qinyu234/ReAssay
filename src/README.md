@@ -1,7 +1,7 @@
 # `src/` — 代码
 
 **版本：** 0.3（2026-10-27 新增 kernel v0）
-**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片的 v0 内核（150 个测试）。
+**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片的 v0 内核（160 个测试）。
 **上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)
 
 > `myagi/` 的旧模块保留为原型，**不被 kernel 复用**，也暂不迁移。
@@ -46,6 +46,8 @@
 | `contracts.py` | Goal/Eval/Policy/IntentConfig、H4 钉住 | 评分、bootstrap |
 | `session.py` | 统一请求 → 授权 → 执行 → 记账 | 两层批、超时、并发仲裁 |
 | `persist.py` | git loose object、快照链、事实文件、动作台账 | 崩溃事务、重启后的对账 |
+| `timeline.py` | 只读时间线：历史、diff、pending、事实 | 写入、判定 |
+| `cli.py` | 只读检查 CLI | TUI、交互形态 |
 
 ```python
 from myagi.kernel import Grant, Kernel, VersionedWorkspace
@@ -109,9 +111,9 @@ k.write(subject="alice", target="docs/a.md", data=b"hi",
 
 ```powershell
 uv sync
-uv run pytest -q     # 561 passed（411 原型 + 150 kernel）
-uv run mypy          # Success: no issues found in 20 source files
-uv run radon cc src -s -a   # 全部 A / B；平均 A（2.55）
+uv run pytest -q     # 571 passed（411 原型 + 160 kernel）
+uv run mypy          # Success: no issues found in 23 source files
+uv run radon cc src -s -a   # 全部 A / B；平均 A（2.53）
 ```
 
 ### 一个完整回路

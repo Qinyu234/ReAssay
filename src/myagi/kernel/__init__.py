@@ -107,6 +107,7 @@ from .state import (
     VersionedWorkspace,
     WriteResult,
 )
+from .timeline import StatePaths, Timeline, TimelineSummary
 from .trace import InvalidTraceContext, TraceContext
 
 __all__ = [
@@ -174,8 +175,11 @@ __all__ = [
     "SnapshotLogError",
     "Source",
     "StaleSnapshot",
+    "StatePaths",
     "StateSnapshot",
     "Superseded",
+    "Timeline",
+    "TimelineSummary",
     "TraceContext",
     "UnknownAction",
     "UnknownCapability",

@@ -5,8 +5,8 @@
 **目的：** 把 02 §7 的生长顺序第 1、2 步落成代码：先钉住语义，再跑通
 `输入 → 授权 → 受控读写 → 记录 → 独立核验`。**没有设计的地方留白，不补默认值。**
 
-**实现状态（2026-10-27）：** `src/myagi/kernel/` 可导入；kernel 测试 150 个通过；
-全仓 561 个测试通过；`mypy` 在 20 个源文件上无错误。具体命令见 §7。
+**实现状态（2026-10-27）：** `src/myagi/kernel/` 可导入；kernel 测试 160 个通过；
+全仓 571 个测试通过；`mypy` 在 23 个源文件上无错误。具体命令见 §7。
 
 ---
 
@@ -76,10 +76,13 @@ src/myagi/kernel/
 ├── evidence.py   证据独立性 + 结构核验（语义核验留白）
 ├── contracts.py  Goal / Eval / Policy / IntentConfig / H4
 ├── session.py    统一请求 → 授权 → 执行 → 记账
-└── persist.py    git loose object / 快照链 / 事实文件
+├── persist.py    git loose object / 快照链 / 事实文件 / 动作台账
+├── timeline.py   只读时间线（快照 + 动作 + 事实）
+└── cli.py        只读检查 CLI（`python -m myagi.kernel.cli`）
 ```
 
 依赖方向：`session` 依赖其余模块；`persist` 依赖 `objects`/`state`/`facts`/`session`；
+`timeline` 依赖 `persist`/`state`/`actions`/`facts`；`cli` 依赖 `timeline`；
 `evidence` 依赖 `facts` 与 `objects`；其余模块互不依赖（`trace`/`objects` 是叶子）。
 
 ### 4.1 持久化（`persist.py`）
@@ -104,6 +107,22 @@ src/myagi/kernel/
 **边界：** 崩溃可能留下"快照已写、事实未写"或反之；pending 动作会留下来，
 但**重启后的对账/收敛还没有实现**。这是下一层的恢复问题，不在 v0 里假装解决。
 
+### 4.2 只读时间线与 CLI（`timeline.py` / `cli.py`）
+
+`Timeline.open(state_dir=..., paths=...)` 只读加载状态目录，提供
+`history()` / `diff()` / `latest_diff()` / `pending()` / `recent_facts()` / `summary()`。
+它**不创建文件、不追加、不修改**；空目录只会得到内存里的空基线。
+
+```powershell
+python -m myagi.kernel.cli --state .myagi --paths docs status
+python -m myagi.kernel.cli --state .myagi --paths docs history
+python -m myagi.kernel.cli --state .myagi --paths docs diff <before> <after>
+python -m myagi.kernel.cli --state .myagi --paths docs pending
+```
+
+这不是 TUI，也不是最终交互面。它只是让"现在在哪、历史是什么、谁还没收敛"
+在终端里可读；TUI 的形态仍按 01 §6.6 留白。
+
 ---
 
 ## 5. 对判据的落点
@@ -121,6 +140,7 @@ src/myagi/kernel/
 | X-11 读版本 | 读可钉住任意历史快照；写拒绝过期快照 | `test_kernel_state.py` |
 | X-12 成本先核算 | `budget.reserve` 必须带 `Quote`；无报价/超限显式失败 | `test_kernel_budget.py` |
 | X-3/X-11 持久历史 | `persist` 的快照链与事实链可重启恢复，历史快照仍可读 | `test_kernel_persist.py` |
+| 只读检查 | `timeline`/`cli` 不创建、不追加、不修改状态目录 | `test_kernel_timeline.py`、`test_kernel_cli.py` |
 | R-3.2 结构性判定点 | `actions` 与 `evidence` 的类型边界，可被 mutation 杀掉 | 全部 kernel 测试 |
 
 ---
