@@ -20,6 +20,7 @@ import zlib
 from pathlib import Path
 from typing import Callable
 
+from .actions import Action, ActionJournal, ActionState
 from .budget import BudgetLedger
 from .evidence import Verifier
 from .facts import Fact, FactKind, FactLog
@@ -38,6 +39,7 @@ __all__ = [
     "SnapshotLog",
     "SnapshotLogError",
     "PersistentFactLog",
+    "PersistentActionJournal",
     "open_kernel",
 ]
 
@@ -325,12 +327,177 @@ class PersistentFactLog(FactLog):
             os.fsync(handle.fileno())
 
 
+class PersistentActionJournal(ActionJournal):
+    """动作台账文件。**每次状态转移都落盘；加载时重放并验转移。**
+
+    这样 pending 不会因为进程重启而消失——它只会在重启后仍然可查询。
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        super().__init__()
+        self._path = Path(path)
+        if not self._path.exists() or self._path.stat().st_size == 0:
+            return
+        loaded: dict[str, Action] = {}
+        with self._path.open("r", encoding="utf-8") as handle:
+            for lineno, raw in enumerate(handle, 1):
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        f"{self._path}:{lineno} 不是合法 JSON：{exc}"
+                    ) from exc
+                if not isinstance(row, dict):
+                    raise ValueError(f"{self._path}:{lineno} 不是 JSON 对象。")
+                try:
+                    action = Action.from_json(row)
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"{self._path}:{lineno} 动作不合法：{exc}"
+                    ) from exc
+                previous = loaded.get(action.action_id)
+                if previous is None:
+                    if action.state is not ActionState.PENDING:
+                        raise ValueError(
+                            f"{self._path}:{lineno} 动作第一次出现必须 pending。"
+                        )
+                else:
+                    _validate_transition(previous, action, line=lineno)
+                loaded[action.action_id] = action
+        self._actions = loaded
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    def begin(
+        self,
+        *,
+        action_id: str,
+        capability: str,
+        target: str,
+        actor: str,
+        trace_id: str,
+        snapshot: str,
+        now: float,
+        attempt: int = 1,
+    ) -> Action:
+        action = super().begin(
+            action_id=action_id,
+            capability=capability,
+            target=target,
+            actor=actor,
+            trace_id=trace_id,
+            snapshot=snapshot,
+            now=now,
+            attempt=attempt,
+        )
+        try:
+            self._append(action)
+        except BaseException:
+            del self._actions[action_id]
+            raise
+        return action
+
+    def succeed(
+        self,
+        action_id: str,
+        *,
+        result: str,
+        artifact: str | None = None,
+        after: str | None = None,
+        now: float,
+    ) -> Action:
+        previous = self.get(action_id)
+        action = super().succeed(
+            action_id, result=result, artifact=artifact, after=after, now=now
+        )
+        if action == previous:
+            return action
+        try:
+            self._append(action)
+        except BaseException:
+            self._actions[action_id] = previous
+            raise
+        return action
+
+    def fail(self, action_id: str, *, error: str, now: float) -> Action:
+        previous = self.get(action_id)
+        action = super().fail(action_id, error=error, now=now)
+        if action == previous:
+            return action
+        try:
+            self._append(action)
+        except BaseException:
+            self._actions[action_id] = previous
+            raise
+        return action
+
+    def cancel(self, action_id: str, *, reason: str, now: float) -> Action:
+        previous = self.get(action_id)
+        action = super().cancel(action_id, reason=reason, now=now)
+        if action == previous:
+            return action
+        try:
+            self._append(action)
+        except BaseException:
+            self._actions[action_id] = previous
+            raise
+        return action
+
+    def _append(self, action: Action) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        line = json.dumps(
+            action.to_json(),
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        with self._path.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+
+
+def _validate_transition(previous: Action, action: Action, *, line: int) -> None:
+    immutable = ("action_id", "capability", "target", "actor", "trace_id", "snapshot")
+    for field in immutable:
+        if getattr(previous, field) != getattr(action, field):
+            raise ValueError(
+                f"动作日志第 {line} 行改了不可变字段 {field}。"
+            )
+    if action.attempt != previous.attempt or action.created_at != previous.created_at:
+        raise ValueError(f"动作日志第 {line} 行改了创建信息。")
+    if action.updated_at < previous.updated_at:
+        raise ValueError(f"动作日志第 {line} 行时间倒退。")
+    if previous.terminal:
+        if action != previous:
+            raise ValueError(
+                f"动作日志第 {line} 行试图改写终态 {previous.action_id}。"
+            )
+        return
+    if action.state is ActionState.PENDING:
+        if action.note is None or not action.note.startswith("cancelled:"):
+            raise ValueError(
+                f"动作日志第 {line} 行是 pending→pending 但没有取消原因。"
+            )
+        return
+    if action.state is ActionState.SUCCEEDED and action.result is None:
+        raise ValueError(f"动作日志第 {line} 行成功却没有结果。")
+    if action.state is ActionState.FAILED and action.error is None:
+        raise ValueError(f"动作日志第 {line} 行失败却没有错误。")
+
+
 def open_kernel(
     *,
     paths: tuple[str, ...],
     objects_dir: str | Path,
     snapshots_path: str | Path,
     facts_path: str | Path,
+    actions_path: str | Path | None = None,
     budget: BudgetLedger | None = None,
     clock: Callable[[], float] | None = None,
     verifier: Verifier | None = None,
@@ -344,12 +511,18 @@ def open_kernel(
     log = SnapshotLog(snapshots_path)
     workspace = log.restore(paths=paths, store=store)
     facts = PersistentFactLog(facts_path)
+    journal = (
+        PersistentActionJournal(actions_path)
+        if actions_path is not None
+        else None
+    )
     kernel = Kernel(
         workspace,
         budget=budget,
         clock=clock,
         verifier=verifier,
         facts=facts,
+        journal=journal,
     )
     log.ensure(workspace.current)
     return kernel, log

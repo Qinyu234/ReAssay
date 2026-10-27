@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
+from typing import Mapping
 
 __all__ = [
     "ActionState",
@@ -81,6 +82,49 @@ class Action:
     @property
     def terminal(self) -> bool:
         return self.state is not ActionState.PENDING
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "action_id": self.action_id,
+            "capability": self.capability,
+            "target": self.target,
+            "actor": self.actor,
+            "state": self.state.value,
+            "trace_id": self.trace_id,
+            "snapshot": self.snapshot,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "attempt": self.attempt,
+            "result": self.result,
+            "artifact": self.artifact,
+            "after": self.after,
+            "error": self.error,
+            "note": self.note,
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, object]) -> Action:
+        def optional(name: str) -> str | None:
+            value = data.get(name)
+            return None if value is None else str(value)
+
+        return cls(
+            action_id=str(data["action_id"]),
+            capability=str(data["capability"]),
+            target=str(data["target"]),
+            actor=str(data["actor"]),
+            state=ActionState(str(data["state"])),
+            trace_id=str(data["trace_id"]),
+            snapshot=str(data["snapshot"]),
+            created_at=float(str(data["created_at"])),
+            updated_at=float(str(data["updated_at"])),
+            attempt=int(str(data["attempt"])),
+            result=optional("result"),
+            artifact=optional("artifact"),
+            after=optional("after"),
+            error=optional("error"),
+            note=optional("note"),
+        )
 
 
 class ActionJournal:

@@ -10,10 +10,12 @@ from pathlib import Path
 import pytest
 
 from myagi.kernel import (
+    ActionState,
     FactKind,
     Grant,
     LooseObjectStore,
     ObjectCorruption,
+    PersistentActionJournal,
     PersistentFactLog,
     SnapshotLog,
     SnapshotLogError,
@@ -265,3 +267,108 @@ def test_open_kernel_restores_historical_reads(tmp_path: Path) -> None:
     )
     assert old.data == b"one"
     assert second.status.value == "ok"
+
+
+def _begin_action(journal: PersistentActionJournal, action_id: str = "a1") -> None:
+    journal.begin(
+        action_id=action_id,
+        capability="write",
+        target="docs/a.md",
+        actor="alice",
+        trace_id="t" * 32,
+        snapshot="s1",
+        now=1.0,
+    )
+
+
+def test_persistent_action_journal_keeps_pending_after_cancel(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "actions.jsonl"
+    journal = PersistentActionJournal(path)
+    _begin_action(journal)
+    journal.cancel("a1", reason="timeout", now=2.0)
+
+    reloaded = PersistentActionJournal(path)
+    action = reloaded.get("a1")
+    assert action.state is ActionState.PENDING
+    assert action.note == "cancelled: timeout"
+    assert [item.action_id for item in reloaded.pending()] == ["a1"]
+
+
+def test_persistent_action_journal_records_terminal_state(tmp_path: Path) -> None:
+    path = tmp_path / "actions.jsonl"
+    journal = PersistentActionJournal(path)
+    _begin_action(journal)
+    journal.succeed("a1", result="ok", artifact="blob", after="s2", now=2.0)
+
+    reloaded = PersistentActionJournal(path)
+    action = reloaded.get("a1")
+    assert action.state is ActionState.SUCCEEDED
+    assert action.artifact == "blob"
+    assert action.after == "s2"
+
+
+def test_persistent_action_journal_rejects_terminal_rewrite(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "actions.jsonl"
+    journal = PersistentActionJournal(path)
+    _begin_action(journal)
+    journal.succeed("a1", result="ok", now=2.0)
+
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    forged = dict(rows[-1])
+    forged["result"] = "forged"
+    rows.append(forged)
+    path.write_text(
+        "\n".join(json.dumps(row, sort_keys=True) for row in rows) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        PersistentActionJournal(path)
+
+
+def test_open_kernel_restores_action_journal(tmp_path: Path) -> None:
+    options = {
+        "paths": ("docs/",),
+        "objects_dir": tmp_path / "objects",
+        "snapshots_path": tmp_path / "snapshots.jsonl",
+        "facts_path": tmp_path / "facts.jsonl",
+        "actions_path": tmp_path / "actions.jsonl",
+        "clock": lambda: 100.0,
+    }
+    kernel, log = open_kernel(**options)
+    kernel.issue_grant(
+        Grant(
+            grant_id="g1",
+            subject="alice",
+            capability="write",
+            version=1,
+            paths=("docs/",),
+            issued_by="human:alice",
+            issued_at=0.0,
+            expires_at=1000.0,
+        )
+    )
+    result = kernel.write(
+        subject="alice",
+        target="docs/a.md",
+        data=b"one",
+        base_snapshot=kernel.snapshot.snapshot_id,
+        expected_blob=None,
+    )
+    kernel.journal.begin(
+        action_id="manual",
+        capability="write",
+        target="docs/a.md",
+        actor="alice",
+        trace_id="t" * 32,
+        snapshot=kernel.snapshot.snapshot_id,
+        now=1.0,
+    )
+    log.append(kernel.snapshot)
+
+    reopened, _ = open_kernel(**options)
+    assert reopened.journal.get(result.action_id).state is ActionState.SUCCEEDED
+    assert reopened.journal.get("manual").state is ActionState.PENDING

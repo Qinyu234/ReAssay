@@ -75,6 +75,7 @@ from .objects import (
 )
 from .persist import (
     LooseObjectStore,
+    PersistentActionJournal,
     PersistentFactLog,
     SnapshotLog,
     SnapshotLogError,
@@ -150,6 +151,7 @@ __all__ = [
     "ObjectiveRewrite",
     "OptimizationRun",
     "OutOfScope",
+    "PersistentActionJournal",
     "PersistentFactLog",
     "Policy",
     "Quote",

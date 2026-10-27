@@ -5,8 +5,8 @@
 **目的：** 把 02 §7 的生长顺序第 1、2 步落成代码：先钉住语义，再跑通
 `输入 → 授权 → 受控读写 → 记录 → 独立核验`。**没有设计的地方留白，不补默认值。**
 
-**实现状态（2026-10-27）：** `src/myagi/kernel/` 可导入；kernel 测试 143 个通过；
-全仓 554 个测试通过；`mypy` 在 20 个源文件上无错误。具体命令见 §7。
+**实现状态（2026-10-27）：** `src/myagi/kernel/` 可导入；kernel 测试 147 个通过；
+全仓 558 个测试通过；`mypy` 在 20 个源文件上无错误。具体命令见 §7。
 
 ---
 
@@ -91,16 +91,18 @@ src/myagi/kernel/
 | `LooseObjectStore` | git loose object：`objects/ab/cdef…`，zlib，`blob <len>\0` 头 | 解压、头、长度、重算哈希 |
 | `SnapshotLog` | 每条快照一行 JSONL | 序号从 0 连续、父链、重算 snapshot id |
 | `PersistentFactLog` | 每条事实一行 JSONL，追加后 fsync | 重放并验哈希链 |
+| `PersistentActionJournal` | 每次动作状态转移一行 JSONL | 重放、不可变字段一致、终态不可改写 |
 
 `open_kernel(...)` 是组合入口，返回 `(kernel, snapshot_log)`。**写成功后要显式
 `snapshot_log.append(kernel.snapshot)`**——这一版不把快照追加藏进 Kernel，
-因为"状态落盘"和"事实落盘"还不是一个原子操作。
+因为"状态落盘"和"事实落盘"还不是一个原子操作。动作台账通过
+`actions_path=` 接入，pending 重启后仍可查询。
 
 `LooseObjectStore.at_git_dir(<repo>/.git)` 的对象可被 `git cat-file -p` 直接读出，
 测试 `test_kernel_persist.py::test_loose_store_is_git_compatible` 用 git CLI 核对过。
 
-**边界：** 崩溃可能留下"快照已写、事实未写"或反之；`Pending` 动作也还没有落盘。
-这两项是下一层的恢复/对账问题，不在 v0 里假装解决。
+**边界：** 崩溃可能留下"快照已写、事实未写"或反之；pending 动作会留下来，
+但**重启后的对账/收敛还没有实现**。这是下一层的恢复问题，不在 v0 里假装解决。
 
 ---
 
@@ -134,7 +136,7 @@ src/myagi/kernel/
 | OS 强制边界 | 01 §6.2 已确认归 OS 层 | 内核只做进程内策略；`sandbox.py` 仍独立 |
 | 两层批、超时、并发仲裁 | 01 §6.1 未定 | 单线程、同步调用 |
 | 快照与事实的崩溃原子性 | 需要事务/对账设计 | 两写顺序执行；崩溃可能只落一边 |
-| pending 动作的持久化 | 需要动作日志与恢复语义 | 动作只在内存，重启即丢 |
+| pending 动作的重启对账 | 已有落盘，尚无收敛规则 | 重启后 pending 可查，但不会自动判定成功/失败 |
 | TUI / web | 01 §2.7、§6.6 | 无 |
 
 ---
