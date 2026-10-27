@@ -1,7 +1,7 @@
 # `src/` — 代码
 
 **版本：** 0.3（2026-10-27 新增 kernel v0）
-**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片的 v0 内核（132 个测试）。
+**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片的 v0 内核（143 个测试）。
 **上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)
 
 > `myagi/` 的旧模块保留为原型，**不被 kernel 复用**，也暂不迁移。
@@ -31,7 +31,7 @@
 ## kernel v0（02 纵向切片）
 
 `myagi/kernel/` 是 02 §7 第 1、2 步的实现：**输入 → 授权 → 受控读写 → 记录 → 独立核验**。
-它只操作内存，不碰磁盘、不启动进程、不调用模型。
+内核默认只操作内存、不碰磁盘、不启动进程、不调用模型；需要落盘时显式用 `persist.py`。
 
 | 文件 | 落什么 | 明确不做什么 |
 |---|---|---|
@@ -45,6 +45,7 @@
 | `evidence.py` | 证据独立性 + 结构核验 | **语义核验**（目标是否达成） |
 | `contracts.py` | Goal/Eval/Policy/IntentConfig、H4 钉住 | 评分、bootstrap |
 | `session.py` | 统一请求 → 授权 → 执行 → 记账 | 两层批、超时、并发仲裁 |
+| `persist.py` | git loose object、快照链、事实文件 | 崩溃事务、pending 动作落盘 |
 
 ```python
 from myagi.kernel import Grant, Kernel, VersionedWorkspace
@@ -108,9 +109,9 @@ k.write(subject="alice", target="docs/a.md", data=b"hi",
 
 ```powershell
 uv sync
-uv run pytest -q     # 543 passed（411 原型 + 132 kernel）
-uv run mypy          # Success: no issues found in 19 source files
-uv run radon cc src -s -a   # 全部 A / B；平均 A（2.42）
+uv run pytest -q     # 554 passed（411 原型 + 143 kernel）
+uv run mypy          # Success: no issues found in 20 source files
+uv run radon cc src -s -a   # 全部 A / B；平均 A（2.49）
 ```
 
 ### 一个完整回路

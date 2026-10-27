@@ -202,6 +202,7 @@ class Kernel:
         budget: BudgetLedger | None = None,
         clock: Callable[[], float] | None = None,
         verifier: Verifier | None = None,
+        facts: FactLog | None = None,
     ) -> None:
         self._workspace = workspace
         self._budget = budget
@@ -216,7 +217,7 @@ class Kernel:
         self._registry.finalize()
         self._ledger = GrantLedger(self._registry)
         self._journal = ActionJournal()
-        self._facts = FactLog()
+        self._facts = facts if facts is not None else FactLog()
         self._verifier = (
             verifier
             if verifier is not None

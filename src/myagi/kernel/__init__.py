@@ -73,6 +73,13 @@ from .objects import (
     UnknownObject,
     git_blob_id,
 )
+from .persist import (
+    LooseObjectStore,
+    PersistentFactLog,
+    SnapshotLog,
+    SnapshotLogError,
+    open_kernel,
+)
 from .session import (
     ActionPending,
     Handler,
@@ -136,12 +143,14 @@ __all__ = [
     "InvalidGrant",
     "InvalidTraceContext",
     "Kernel",
+    "LooseObjectStore",
     "MemoryObjectStore",
     "ObjectCorruption",
     "ObjectStore",
     "ObjectiveRewrite",
     "OptimizationRun",
     "OutOfScope",
+    "PersistentFactLog",
     "Policy",
     "Quote",
     "QuoteViolated",
@@ -153,6 +162,8 @@ __all__ = [
     "ResultStatus",
     "SemanticVerificationUndecided",
     "SemanticVerifier",
+    "SnapshotLog",
+    "SnapshotLogError",
     "Source",
     "StaleSnapshot",
     "StateSnapshot",
@@ -169,4 +180,5 @@ __all__ = [
     "VersionedWorkspace",
     "WriteResult",
     "git_blob_id",
+    "open_kernel",
 ]

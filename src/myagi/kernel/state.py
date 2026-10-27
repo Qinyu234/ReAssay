@@ -148,6 +148,37 @@ class StateSnapshot:
             },
         }
 
+    @classmethod
+    def from_json(cls, data: Mapping[str, object]) -> StateSnapshot:
+        """从线上形态恢复。**校验快照 id，不信任文件里的那一列。**"""
+        raw_versions = data.get("versions")
+        if not isinstance(raw_versions, Mapping):
+            raise ValueError("快照的 versions 必须是对象。")
+        pairs: list[tuple[str, Version]] = []
+        for path, raw in raw_versions.items():
+            if not isinstance(raw, Mapping):
+                raise ValueError(f"版本 {path!r} 必须是对象。")
+            pairs.append(
+                (
+                    str(path),
+                    Version(
+                        blob=str(raw["blob"]),
+                        ordinal=int(str(raw["ordinal"])),
+                    ),
+                )
+            )
+        snapshot = cls(
+            ordinal=int(str(data["ordinal"])),
+            versions=tuple(sorted(pairs, key=lambda item: item[0])),
+            parent=None if data.get("parent") is None else str(data["parent"]),
+        )
+        declared = data.get("snapshot_id")
+        if declared is not None and str(declared) != snapshot.snapshot_id:
+            raise ValueError(
+                f"快照 id 不符：文件写 {declared}，重算 {snapshot.snapshot_id}。"
+            )
+        return snapshot
+
 
 @dataclass(frozen=True, slots=True)
 class ReadResult:
@@ -198,6 +229,51 @@ class VersionedWorkspace:
         initial = self._make_snapshot({}, parent=None)
         self._snapshots: dict[str, StateSnapshot] = {initial.snapshot_id: initial}
         self._current = initial
+
+    # ------------------------------------------------------------- 恢复
+
+    @classmethod
+    def restore(
+        cls,
+        *,
+        paths: tuple[str, ...],
+        store: ObjectStore,
+        snapshots: tuple[StateSnapshot, ...],
+    ) -> VersionedWorkspace:
+        """从快照链恢复工作区。**先校验链，再恢复。**
+
+        要求：第一条是空快照（ordinal 0、无父、无版本）；序号从 0 连续；
+        每条父快照等于前一条；所有版本的内容都在对象库里。
+        """
+        workspace = cls(paths=paths, store=store)
+        if not snapshots:
+            return workspace
+        if snapshots[0] != workspace.current:
+            raise StateError("快照链的第一条必须是空快照。")
+        previous: str | None = None
+        for index, snapshot in enumerate(snapshots):
+            if snapshot.ordinal != index:
+                raise StateError(
+                    f"快照序号应从 0 连续，第 {index} 条是 {snapshot.ordinal}。"
+                )
+            if snapshot.parent != previous:
+                raise StateError(
+                    f"快照 {snapshot.snapshot_id} 的父快照不是 {previous}。"
+                )
+            for _, version in snapshot.versions:
+                if not store.has(version.blob):
+                    raise StateError(
+                        f"对象库缺少 {version.blob}；快照链不完整。"
+                    )
+            previous = snapshot.snapshot_id
+
+        workspace._snapshots = {  # noqa: SLF001 — 同类内部恢复
+            snapshot.snapshot_id: snapshot for snapshot in snapshots
+        }
+        workspace._current = snapshots[-1]
+        workspace._versions = dict(snapshots[-1].versions)
+        workspace._ordinal = snapshots[-1].ordinal
+        return workspace
 
     # ------------------------------------------------------------- 只读
 

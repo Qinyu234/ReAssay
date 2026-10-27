@@ -5,21 +5,22 @@
 **目的：** 把 02 §7 的生长顺序第 1、2 步落成代码：先钉住语义，再跑通
 `输入 → 授权 → 受控读写 → 记录 → 独立核验`。**没有设计的地方留白，不补默认值。**
 
-**实现状态（2026-10-27）：** `src/myagi/kernel/` 可导入；kernel 测试 132 个通过；
-全仓 543 个测试通过；`mypy` 在 19 个源文件上无错误。具体命令见 §7。
+**实现状态（2026-10-27）：** `src/myagi/kernel/` 可导入；kernel 测试 143 个通过；
+全仓 554 个测试通过；`mypy` 在 20 个源文件上无错误。具体命令见 §7。
 
 ---
 
 ## 1. 范围
 
-这一版只做 02 的 L1/L3/L4/L5/L6 各取一小块，且**只操作内存状态**：
+这一版只做 02 的 L1/L3/L4/L5/L6 各取一小块。**内核本身在内存中运行；
+持久化是显式选择**（`persist.py`），开关不在内核里偷偷打开。
 
 | 层 | 这一版落什么 | 不落什么 |
 |---|---|---|
 | L1 工作契约 | `Goal` / `EvalCriterion` / `Policy` / `IntentConfig` 作为**数据**；Goal-Eval 覆盖检查；H4 的评价契约钉住 | 评分流程、自动评审、bootstrap 生成 |
 | L3 控制协调 | 动作三态 `PENDING / SUCCEEDED / FAILED`；同 id 幂等；取消后仍是 pending；预算预留/结算 | 两层批、超时、并发调度 |
 | L4 能力与效应 | 能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验 | 授权策略（谁在什么条件下发 grant）、OS 强制后端 |
-| L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、追加式事实链、执行事实与核验事实分开 | 磁盘库、被动监控、time travel 执行语义 |
+| L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件 | 被动监控、time travel 执行语义、崩溃事务 |
 | L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照） | TUI、web、session 管理界面 |
 
 旧的 `metronome` / `record` / `io_gate` 保留为上一版原型，**不被新内核复用**。
@@ -74,11 +75,32 @@ src/myagi/kernel/
 ├── facts.py      追加式、哈希链事实
 ├── evidence.py   证据独立性 + 结构核验（语义核验留白）
 ├── contracts.py  Goal / Eval / Policy / IntentConfig / H4
-└── session.py    统一请求 → 授权 → 执行 → 记账
+├── session.py    统一请求 → 授权 → 执行 → 记账
+└── persist.py    git loose object / 快照链 / 事实文件
 ```
 
-依赖方向：`session` 依赖其余模块；`evidence` 依赖 `facts` 与 `objects`；
-其余模块互不依赖（`trace`/`objects` 是叶子）。
+依赖方向：`session` 依赖其余模块；`persist` 依赖 `objects`/`state`/`facts`/`session`；
+`evidence` 依赖 `facts` 与 `objects`；其余模块互不依赖（`trace`/`objects` 是叶子）。
+
+### 4.1 持久化（`persist.py`）
+
+只做"重启后还能指认同一段历史"，不做并发与崩溃事务：
+
+| 类 | 落盘形态 | 加载时校验 |
+|---|---|---|
+| `LooseObjectStore` | git loose object：`objects/ab/cdef…`，zlib，`blob <len>\0` 头 | 解压、头、长度、重算哈希 |
+| `SnapshotLog` | 每条快照一行 JSONL | 序号从 0 连续、父链、重算 snapshot id |
+| `PersistentFactLog` | 每条事实一行 JSONL，追加后 fsync | 重放并验哈希链 |
+
+`open_kernel(...)` 是组合入口，返回 `(kernel, snapshot_log)`。**写成功后要显式
+`snapshot_log.append(kernel.snapshot)`**——这一版不把快照追加藏进 Kernel，
+因为"状态落盘"和"事实落盘"还不是一个原子操作。
+
+`LooseObjectStore.at_git_dir(<repo>/.git)` 的对象可被 `git cat-file -p` 直接读出，
+测试 `test_kernel_persist.py::test_loose_store_is_git_compatible` 用 git CLI 核对过。
+
+**边界：** 崩溃可能留下"快照已写、事实未写"或反之；`Pending` 动作也还没有落盘。
+这两项是下一层的恢复/对账问题，不在 v0 里假装解决。
 
 ---
 
@@ -95,6 +117,7 @@ src/myagi/kernel/
 | X-6 不静默替换 | `state.VersionedWorkspace.write` 抛 `Superseded` | `test_kernel_state.py` |
 | X-11 读版本 | 读可钉住任意历史快照；写拒绝过期快照 | `test_kernel_state.py` |
 | X-12 成本先核算 | `budget.reserve` 必须带 `Quote`；无报价/超限显式失败 | `test_kernel_budget.py` |
+| X-3/X-11 持久历史 | `persist` 的快照链与事实链可重启恢复，历史快照仍可读 | `test_kernel_persist.py` |
 | R-3.2 结构性判定点 | `actions` 与 `evidence` 的类型边界，可被 mutation 杀掉 | 全部 kernel 测试 |
 
 ---
@@ -110,6 +133,8 @@ src/myagi/kernel/
 | time travel 的继续/重放语义 | 01 §8.9 | 只能按快照只读，不能从历史继续 |
 | OS 强制边界 | 01 §6.2 已确认归 OS 层 | 内核只做进程内策略；`sandbox.py` 仍独立 |
 | 两层批、超时、并发仲裁 | 01 §6.1 未定 | 单线程、同步调用 |
+| 快照与事实的崩溃原子性 | 需要事务/对账设计 | 两写顺序执行；崩溃可能只落一边 |
+| pending 动作的持久化 | 需要动作日志与恢复语义 | 动作只在内存，重启即丢 |
 | TUI / web | 01 §2.7、§6.6 | 无 |
 
 ---
