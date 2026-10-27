@@ -1,8 +1,11 @@
-# `src/` — 第一版代码
+# `src/` — 代码
 
-**版本：** 0.2（2026-10-25 行为模型重写）
-**状态：** **可运行的骨架**——跑得通，但判定层仍是空的
-**上游：** [`docs/architecture/module-interfaces.md`](../docs/architecture/module-interfaces.md)
+**版本：** 0.3（2026-10-27 新增 kernel v0）
+**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片的 v0 内核（132 个测试）。
+**上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)
+
+> `myagi/` 的旧模块保留为原型，**不被 kernel 复用**，也暂不迁移。
+> kernel 的判定层仍是空的：授权策略、语义核验、评分、bootstrap、time travel 都留白。
 
 ---
 
@@ -22,6 +25,42 @@
     └────────────────────────────────────────┘
                         log(pending, verified)
 ```
+
+---
+
+## kernel v0（02 纵向切片）
+
+`myagi/kernel/` 是 02 §7 第 1、2 步的实现：**输入 → 授权 → 受控读写 → 记录 → 独立核验**。
+它只操作内存，不碰磁盘、不启动进程、不调用模型。
+
+| 文件 | 落什么 | 明确不做什么 |
+|---|---|---|
+| `trace.py` | W3C `traceparent` | 采样、导出 |
+| `objects.py` | git blob 寻址 + 内存对象库 | packfile、tree/commit |
+| `state.py` | 版本化快照、CAS 写入、读钉版本 | 落盘、事件监听、time travel |
+| `grants.py` | 能力登记（含逆元）、显式 grant、默认拒绝 | **授权策略**（谁发 grant） |
+| `budget.py` | 报价、预留、结算 | 供应商 usage API |
+| `actions.py` | pending / succeeded / failed | 持久化、重试调度 |
+| `facts.py` | 追加式哈希链事实 | 分布式共识 |
+| `evidence.py` | 证据独立性 + 结构核验 | **语义核验**（目标是否达成） |
+| `contracts.py` | Goal/Eval/Policy/IntentConfig、H4 钉住 | 评分、bootstrap |
+| `session.py` | 统一请求 → 授权 → 执行 → 记账 | 两层批、超时、并发仲裁 |
+
+```python
+from myagi.kernel import Grant, Kernel, VersionedWorkspace
+
+ws = VersionedWorkspace(paths=("docs/",))
+k = Kernel(ws)
+k.issue_grant(Grant(
+    grant_id="g1", subject="alice", capability="write", version=1,
+    paths=("docs/",), issued_by="human:alice",
+    issued_at=0.0, expires_at=1000.0,
+))
+k.write(subject="alice", target="docs/a.md", data=b"hi",
+        base_snapshot=ws.current.snapshot_id, expected_blob=None)
+```
+
+详细语义与留白见 [docs/03-kernel.md](../docs/03-kernel.md)。
 
 ---
 
@@ -69,9 +108,9 @@
 
 ```powershell
 uv sync
-uv run pytest -q     # 87 passed, 1 xfailed
-uv run mypy          # Success: no issues found in 6 source files
-uv run radon cc src -s -a   # 96 块全部 A，无 B 级
+uv run pytest -q     # 543 passed（411 原型 + 132 kernel）
+uv run mypy          # Success: no issues found in 19 source files
+uv run radon cc src -s -a   # 全部 A / B；平均 A（2.42）
 ```
 
 ### 一个完整回路
@@ -164,10 +203,12 @@ e2e 里 `tick()` 连续两次 `advanced=True`，看着像重复执行。追下�
 
 ## 还没有的
 
+> kernel v0 的留白另见 [docs/03-kernel.md](../docs/03-kernel.md) §6。下表是原型 `myagi/` 的缺口。
+
 | 缺什么 | 为什么 |
 |---|---|
 | **`verify` 的判据** | "什么叫可指认的证据"未定；与 `authorize` 是同一问题的反面 |
-| **`authorize` 的判据** | `module-interfaces.md` §11：无参照，最需要从零设计 |
+| **`authorize` 的判据** | [01 §6.3](../docs/01-requirements.md) 未定；`judgment.py` 只拒绝，不提供占位判断 |
 | **前端** | 裁决指令的格式定了，但**没有人给它做界面**；现在是手写 JSON 行 |
 | `concurrency`（读锁、两层 batch） | 判据 #10 #13 |
 | `model` 面 | 需要真实 provider |

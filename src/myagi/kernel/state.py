@@ -1,0 +1,328 @@
+"""版本化工作区：**读要钉住快照，写要指出基线。**
+
+01 §6.2 的两条决定在这里落地：
+
+- 版本属于**一次观察**：每次读返回一个 `snapshot_id`，历史快照可以再读；
+- **不复制、维护不可修改 diff**：这一版用"内容寻址 + 版本表"表达，
+  旧快照只持有旧版本表，物理内容由对象库共享。
+
+写入是 CAS（compare-and-swap）：调用方必须给出 `base_snapshot` 与
+`expected_blob`。基线不是当前快照、或当前内容不是预期字节 → 显式
+`Superseded`，**不覆盖、不合并、不自动裁决**（X-6 / X-11）。
+
+这一层只做内存状态；落盘、事件监听、time travel 的继续语义都不在这里。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import Mapping
+
+from .objects import MemoryObjectStore, ObjectStore, git_blob_id
+
+__all__ = [
+    "Version",
+    "StateSnapshot",
+    "ReadResult",
+    "WriteResult",
+    "VersionedWorkspace",
+    "StateError",
+    "OutOfScope",
+    "UnknownPath",
+    "StaleSnapshot",
+    "Superseded",
+    "normalize_path",
+    "snapshot_digest",
+]
+
+
+class StateError(Exception):
+    """状态层错误基类。"""
+
+
+class OutOfScope(StateError):
+    """路径不在工作区内。"""
+
+
+class UnknownPath(StateError):
+    """这个快照里没有这条路径。"""
+
+
+class StaleSnapshot(StateError):
+    """调用方指认的基线不是当前快照。**动作没有发生。**"""
+
+
+class Superseded(StateError):
+    """当前内容与预期不符。**被取代者不删除，调用方必须重读。**"""
+
+
+def normalize_path(path: str) -> str | None:
+    """压成规范路径，**不接触文件系统**。
+
+    反斜杠统一成斜杠；逐个消掉 `.`；`..` 逃出根返回 `None`。
+    """
+    if not path:
+        return None
+    text = path.replace("\\", "/")
+    if text.startswith("/"):
+        return None
+    out: list[str] = []
+    for segment in text.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if not out:
+                return None
+            out.pop()
+            continue
+        out.append(segment)
+    return "/".join(out) if out else None
+
+
+def snapshot_digest(
+    *, ordinal: int, versions: tuple[tuple[str, "Version"], ...], parent: str | None
+) -> str:
+    """快照标识。**覆盖版本表、序号与父快照。**"""
+    payload = {
+        "ordinal": ordinal,
+        "parent": parent,
+        "versions": [[path, v.blob, v.ordinal] for path, v in versions],
+    }
+    blob = json.dumps(
+        payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    )
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:32]
+
+
+@dataclass(frozen=True, slots=True)
+class Version:
+    """一条路径在某个快照里的版本：内容地址 + 单调序号。"""
+
+    blob: str
+    ordinal: int
+
+
+@dataclass(frozen=True, slots=True)
+class StateSnapshot:
+    """一次确定的观察。`versions` 已按路径排序，可直接比较。"""
+
+    ordinal: int
+    versions: tuple[tuple[str, Version], ...]
+    parent: str | None
+
+    def __post_init__(self) -> None:
+        if self.ordinal < 0:
+            raise ValueError("快照序号不能为负。")
+        paths = [path for path, _ in self.versions]
+        if paths != sorted(paths):
+            raise ValueError("快照的版本表必须按路径排序。")
+        if len(paths) != len(set(paths)):
+            raise ValueError("快照的版本表不能有重复路径。")
+
+    @property
+    def snapshot_id(self) -> str:
+        return snapshot_digest(
+            ordinal=self.ordinal, versions=self.versions, parent=self.parent
+        )
+
+    def version_of(self, path: str) -> Version | None:
+        for candidate, version in self.versions:
+            if candidate == path:
+                return version
+        return None
+
+    @property
+    def paths(self) -> tuple[str, ...]:
+        return tuple(path for path, _ in self.versions)
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "snapshot_id": self.snapshot_id,
+            "ordinal": self.ordinal,
+            "parent": self.parent,
+            "versions": {
+                path: {"blob": version.blob, "ordinal": version.ordinal}
+                for path, version in self.versions
+            },
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ReadResult:
+    """一次读的结果。**`snapshot_id` 就是这次观察的版本。**"""
+
+    path: str
+    data: bytes
+    version: Version
+    snapshot_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class WriteResult:
+    """一次写的结果。`changed=False` 表示内容本来就一样，未产生新快照。"""
+
+    path: str
+    blob: str
+    previous: str | None
+    version: Version
+    snapshot_id: str
+    changed: bool
+
+
+class VersionedWorkspace:
+    """内存工作区：一张当前版本表 + 全部历史快照。
+
+    `paths` 是冻结的范围；空元组不表示"全部"，构造时就拒绝。
+    """
+
+    def __init__(
+        self,
+        *,
+        paths: tuple[str, ...],
+        store: ObjectStore | None = None,
+    ) -> None:
+        if not paths:
+            raise ValueError("工作区至少要有—条路径范围。")
+        normalized: list[str] = []
+        for raw in paths:
+            value = normalize_path(raw)
+            if value is None:
+                raise ValueError(f"工作区路径 {raw!r} 无法规范化。")
+            normalized.append(value)
+        self._paths = tuple(sorted(normalized))
+        self._store: ObjectStore = store if store is not None else MemoryObjectStore()
+        self._versions: dict[str, Version] = {}
+        self._ordinal = 0
+        initial = self._make_snapshot({}, parent=None)
+        self._snapshots: dict[str, StateSnapshot] = {initial.snapshot_id: initial}
+        self._current = initial
+
+    # ------------------------------------------------------------- 只读
+
+    @property
+    def paths(self) -> tuple[str, ...]:
+        return self._paths
+
+    @property
+    def store(self) -> ObjectStore:
+        return self._store
+
+    def contains(self, path: str) -> bool:
+        normalized = normalize_path(path)
+        if normalized is None:
+            return False
+        return any(
+            normalized == scope or normalized.startswith(scope.rstrip("/") + "/")
+            for scope in self._paths
+        )
+
+    @property
+    def current(self) -> StateSnapshot:
+        return self._current
+
+    def snapshot(self, snapshot_id: str) -> StateSnapshot:
+        found = self._snapshots.get(snapshot_id)
+        if found is None:
+            raise UnknownPath(f"没有快照 {snapshot_id}。")
+        return found
+
+    def history(self) -> tuple[StateSnapshot, ...]:
+        return tuple(
+            sorted(self._snapshots.values(), key=lambda item: item.ordinal)
+        )
+
+    def version_of(self, path: str, *, snapshot_id: str | None = None) -> Version | None:
+        snapshot = self._current if snapshot_id is None else self.snapshot(snapshot_id)
+        normalized = self._require_path(path)
+        return snapshot.version_of(normalized)
+
+    def read(self, path: str, *, snapshot_id: str | None = None) -> ReadResult:
+        """读一条路径。**返回它所属的快照，而不只是字节。**"""
+        normalized = self._require_path(path)
+        snapshot = self._current if snapshot_id is None else self.snapshot(snapshot_id)
+        version = snapshot.version_of(normalized)
+        if version is None:
+            raise UnknownPath(f"快照 {snapshot.snapshot_id} 里没有 {normalized}。")
+        data = self._store.get(version.blob).data
+        return ReadResult(
+            path=normalized,
+            data=data,
+            version=version,
+            snapshot_id=snapshot.snapshot_id,
+        )
+
+    # ------------------------------------------------------------- 写入
+
+    def write(
+        self,
+        path: str,
+        data: bytes,
+        *,
+        base_snapshot: str,
+        expected_blob: str | None,
+    ) -> WriteResult:
+        """在 `base_snapshot` 上写，前提是当前内容等于 `expected_blob`。
+
+        `expected_blob=None` 表示"这条路径应当还不存在"。
+        任何不匹配都抛异常，**动作不发生**。
+        """
+        normalized = self._require_path(path)
+        if base_snapshot != self._current.snapshot_id:
+            raise StaleSnapshot(
+                f"写 {normalized} 的基线是 {base_snapshot}，"
+                f"当前已是 {self._current.snapshot_id}；请重读后再写。"
+            )
+
+        current_version = self._current.version_of(normalized)
+        current_blob = current_version.blob if current_version is not None else None
+        if current_blob != expected_blob:
+            raise Superseded(
+                f"{normalized} 当前地址是 {current_blob!r}，"
+                f"调用方预期 {expected_blob!r}；不覆盖。"
+            )
+
+        if current_blob is not None and current_blob == git_blob_id(data):
+            assert current_version is not None
+            return WriteResult(
+                path=normalized,
+                blob=current_blob,
+                previous=current_blob,
+                version=current_version,
+                snapshot_id=self._current.snapshot_id,
+                changed=False,
+            )
+
+        blob = self._store.put(data)
+        self._ordinal += 1
+        new_versions = dict(self._versions)
+        new_versions[normalized] = Version(blob=blob.blob_id, ordinal=self._ordinal)
+        snapshot = self._make_snapshot(new_versions, parent=self._current.snapshot_id)
+        self._snapshots[snapshot.snapshot_id] = snapshot
+        self._versions = new_versions
+        self._current = snapshot
+        return WriteResult(
+            path=normalized,
+            blob=blob.blob_id,
+            previous=current_blob,
+            version=new_versions[normalized],
+            snapshot_id=snapshot.snapshot_id,
+            changed=True,
+        )
+
+    # ------------------------------------------------------------- 内部
+
+    def _make_snapshot(
+        self, versions: Mapping[str, Version], *, parent: str | None
+    ) -> StateSnapshot:
+        pairs = tuple(sorted(versions.items(), key=lambda item: item[0]))
+        return StateSnapshot(ordinal=self._ordinal, versions=pairs, parent=parent)
+
+    def _require_path(self, path: str) -> str:
+        normalized = normalize_path(path)
+        if normalized is None:
+            raise OutOfScope(f"路径 {path!r} 无法规范化。")
+        if not self.contains(normalized):
+            raise OutOfScope(f"{normalized} 不在工作区范围 {self._paths} 内。")
+        return normalized

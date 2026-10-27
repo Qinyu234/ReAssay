@@ -44,7 +44,7 @@
 
 from __future__ import annotations
 
-from . import io_gate, judgment, metronome, record, types
+from . import io_gate, judgment, kernel, metronome, record, types
 from .types import (
     Conflict,
     Entry,
@@ -69,6 +69,7 @@ from .types import (
 __all__ = [
     "io_gate",
     "judgment",
+    "kernel",
     "metronome",
     "record",
     "types",

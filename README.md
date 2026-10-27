@@ -12,10 +12,10 @@
 
 | 项 | 状态 |
 |---|---|
-| **阶段** | 设计阶段 + **第一版零 I/O 骨架代码** |
+| **阶段** | 设计阶段 + **kernel v0 纵向切片** |
 | **已定** | 三条总原则、四条硬约束、八个议题、七份模块接口 |
 | **未定** | 节拍器拍间隔、`authorize` 与 `verify` 的判定规则、bootstrap agent 形态、运行时抽象 |
-| **代码** | **`src/myagi/`**——metronome / record / io_gate 三件可跑；judgment 只有接口 |
+| **代码** | `src/myagi/kernel/`——授权/快照/事实/核验/预算可跑（132 测试）；`src/myagi/` 节拍器原型保留（411 测试）；`judgment` 仍只有拒绝 |
 
 ---
 
@@ -25,8 +25,9 @@
 |---|---|
 | 从零理解这个项目 | **[docs/](docs/README.md)**（文档总入口） |
 | **知道要什么**（需求） | [docs/01-requirements.md](docs/01-requirements.md)（**撰写中**） |
-| **知道架构** | [docs/archive/2026-10-26-requirements-reset/02-design.md](docs/archive/2026-10-26-requirements-reset/02-design.md)（**已归档**，当前代码最完整的说明） |
-| **看代码** | [src/](src/) |
+| **知道架构** | [docs/02-architecture.md](docs/02-architecture.md)（层级与模块边界） |
+| **看 kernel 实现了什么** | [docs/03-kernel.md](docs/03-kernel.md)（纵向切片、机制来源、留白） |
+| **看原型代码怎么跑** | [src/README.md](src/README.md) |
 | **找外部依据** | [docs/research/](docs/research/README.md) |
 | **看参考代码库** | [research/](research/README.md) |
 | **知道我怎么和你协作** | [.dsh/skills/](.dsh/skills/README.md)（协作 skill） |
@@ -64,27 +65,24 @@
 
 ```text
 MyAgi/
-├── src/myagi/     第一版代码（Python，uv 管理）
-│   ├── types.py          不可变值类型（Ref / Snapshot / Entry / Evidence）
-│   ├── record.py         记录面：不可变条目
-│   ├── io_gate.py        I/O 入口：唯一的外部接触点
-│   ├── metronome.py      节拍器：纯时序决策器，零 I/O
-│   └── judgment.py       行为判定：**只有接口，没有实现**
+├── src/myagi/     Python 代码
+│   ├── kernel/           kernel v0：trace / objects / state / grants /
+│   │                     budget / actions / facts / evidence / contracts / session
+│   ├── types.py          原型值类型（Ref / Snapshot / Entry / Evidence）
+│   ├── record.py         原型记录面：不可变条目
+│   ├── io_gate.py        原型 I/O 入口：唯一的外部接触点
+│   ├── metronome.py      原型节拍器：纯时序决策器，零 I/O
+│   └── judgment.py       行为判定：**只有拒绝，没有实现**
 │
-├── tests/         48 个测试，不接触文件系统 / 网络 / 进程
+├── tests/         543 个测试；除临时目录外不碰文件系统，不碰网络 / 进程
 │
 ├── docs/          设计文档（全部活的思考在这里）
-│   ├── README.md              ← 文档总入口
-│   ├── MyAgi-design-principles.md   原则层
-│   ├── architecture/         设计层
-│   ├── specs/                早期候选（不采纳）
-│   └── archive/              历史版本（只读）
+│   ├── 01-requirements.md  需求与唯一判据来源
+│   ├── 02-architecture.md  抽象层级与模块边界
+│   ├── 03-kernel.md        kernel v0 实现记录与留白
+│   └── archive/            历史版本（只读）
 │
 ├── research/      参考代码库（只读，不参与构建）
-│   ├── pi-docs/          Pi 的设计文档
-│   ├── cordis/           可逆副作用的插件框架
-│   └── mini-swe-agent/   最小形态的 agent
-│
 └── .dsh/skills/   协作 skill（改善人机交互，不是产品代码）
 ```
 

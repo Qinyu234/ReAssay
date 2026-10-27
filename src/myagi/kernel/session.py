@@ -1,0 +1,786 @@
+"""内核会话：**一条请求如何经过授权、执行、记账。**
+
+```text
+Request
+  │ 1. 解析能力、检查路径与静态范围
+  │ 2. 读：钉住快照；写：必须给出基线与预期内容
+  │ 3. 写：查 grant（没有就拒绝，不推断）
+  │ 4. 计费调用：先报价、再预留（没有报价不提交）
+  │ 5. begin(pending) → 执行 → succeed/fail
+  │ 6. 记事实：观察 / 执行 / 失败；**不记"成功"**
+  ▼
+Result
+```
+
+`verify` 是**另一个入口**：它只接受独立证据，产出核验事实，
+不改变动作状态（H3）。语义核验仍未实现。
+
+这一层不碰磁盘、不启动进程、不调用模型；处理器由调用方注册。
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass
+from enum import Enum
+from typing import Callable
+
+from .actions import (
+    Action,
+    ActionJournal,
+    ActionState,
+    DuplicateAction,
+    IllegalTransition,
+)
+from .budget import (
+    BudgetExceeded,
+    BudgetLedger,
+    Quote,
+    QuoteViolated,
+    Reservation,
+    UnpricedCall,
+    UnknownReservation,
+)
+from .evidence import ArtifactVerifier, Evidence, Verification, Verifier
+from .facts import FactKind, FactLog
+from .grants import (
+    Capability,
+    CapabilityRegistry,
+    Denial,
+    Denied,
+    Grant,
+    GrantLedger,
+    InvalidGrant,
+    UnknownCapability,
+)
+from .objects import ObjectStore
+from .state import (
+    OutOfScope,
+    StaleSnapshot,
+    StateSnapshot,
+    Superseded,
+    UnknownPath,
+    VersionedWorkspace,
+)
+from .trace import TraceContext
+
+__all__ = [
+    "Source",
+    "Request",
+    "ResultStatus",
+    "Refusal",
+    "Result",
+    "HandlerResult",
+    "HandlerContext",
+    "Handler",
+    "Kernel",
+    "ActionPending",
+]
+
+
+class Source(str, Enum):
+    """请求来源。**只记录，不用于判定。**"""
+
+    HUMAN = "human"
+    MODEL = "model"
+    TOOL = "tool"
+    ENVIRONMENT = "environment"
+
+
+class ResultStatus(str, Enum):
+    OK = "ok"
+    DENIED = "denied"
+    FAILED = "failed"
+
+
+class Refusal(str, Enum):
+    """请求在动作发生前被拒绝的原因。"""
+
+    NONE = "none"
+    INVALID_REQUEST = "invalid_request"
+    MISSING_SNAPSHOT = "missing_snapshot"
+    STALE_SNAPSHOT = "stale_snapshot"
+    OUT_OF_SCOPE = "out_of_scope"
+    UNAUTHORIZED = "unauthorized"
+    UNPRICED = "unpriced"
+    BUDGET_EXCEEDED = "budget_exceeded"
+    DUPLICATE_ACTION = "duplicate_action"
+
+
+class ActionPending(Exception):
+    """动作还没收敛，不能核验。"""
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    """统一请求信封。**来源只记录，不改变路径。**"""
+
+    source: Source
+    subject: str
+    capability: str
+    target: str = ""
+    arguments: tuple[tuple[str, str], ...] = ()
+    version: int | None = None
+    trace: TraceContext | None = None
+    snapshot: str | None = None
+    expected_blob: str | None = None
+    quote: Quote | None = None
+    idempotency_key: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.subject.strip():
+            raise ValueError("请求必须有主体。")
+        if not self.capability.strip():
+            raise ValueError("请求必须有能力的名字。")
+        keys = [key for key, _ in self.arguments]
+        if len(keys) != len(set(keys)):
+            raise ValueError("请求参数不能有重复键。")
+
+    def argument(self, name: str, default: str = "") -> str:
+        for key, value in self.arguments:
+            if key == name:
+                return value
+        return default
+
+
+@dataclass(frozen=True, slots=True)
+class HandlerResult:
+    """处理器返回的东西。**`detail` 是执行方报告，不是核验结论。**"""
+
+    detail: str
+    data: bytes | None = None
+    artifact: str | None = None
+    cost: int = 0
+
+
+Handler = Callable[["HandlerContext"], HandlerResult]
+
+
+@dataclass(frozen=True, slots=True)
+class HandlerContext:
+    """处理器能看见的东西。**它拿不到 grant，也改不了账。**"""
+
+    workspace: VersionedWorkspace
+    request: Request
+    capability: Capability
+    base_snapshot: str
+    trace: TraceContext
+
+    def argument(self, name: str, default: str = "") -> str:
+        return self.request.argument(name, default)
+
+
+@dataclass(frozen=True, slots=True)
+class Result:
+    """一次提交的结果。**denied 表示动作没有发生。**"""
+
+    status: ResultStatus
+    trace: TraceContext
+    snapshot: str
+    action_id: str = ""
+    grant_id: str | None = None
+    data: bytes | None = None
+    artifact: str | None = None
+    detail: str = ""
+    refusal: Refusal = Refusal.NONE
+
+
+def _payload(**fields: object) -> str:
+    return json.dumps(
+        fields, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    )
+
+
+class Kernel:
+    """内存内核。**默认拒绝；所有动作都留下事实。**"""
+
+    def __init__(
+        self,
+        workspace: VersionedWorkspace,
+        *,
+        budget: BudgetLedger | None = None,
+        clock: Callable[[], float] | None = None,
+        verifier: Verifier | None = None,
+    ) -> None:
+        self._workspace = workspace
+        self._budget = budget
+        self._clock: Callable[[], float] = clock if clock is not None else time.time
+        self._registry = CapabilityRegistry()
+        self._registry.register(
+            Capability(name="read", version=1, mutates=False, observes=True)
+        )
+        self._registry.register(
+            Capability(name="write", version=1, mutates=True, inverse="write")
+        )
+        self._registry.finalize()
+        self._ledger = GrantLedger(self._registry)
+        self._journal = ActionJournal()
+        self._facts = FactLog()
+        self._verifier = (
+            verifier
+            if verifier is not None
+            else ArtifactVerifier(workspace.store)
+        )
+        self._handlers: dict[tuple[str, int], Handler] = {
+            ("read", 1): _handle_read,
+            ("write", 1): _handle_write,
+        }
+
+    # ------------------------------------------------------------- 装配
+
+    @property
+    def workspace(self) -> VersionedWorkspace:
+        return self._workspace
+
+    @property
+    def registry(self) -> CapabilityRegistry:
+        return self._registry
+
+    @property
+    def journal(self) -> ActionJournal:
+        return self._journal
+
+    @property
+    def facts(self) -> FactLog:
+        return self._facts
+
+    @property
+    def budget(self) -> BudgetLedger | None:
+        return self._budget
+
+    def issue_grant(self, grant: Grant) -> Grant:
+        """登记一条已发出的授权。**这里不判断该不该发。**"""
+        return self._ledger.issue(grant)
+
+    def register(self, capability: Capability, handler: Handler) -> Capability:
+        """登记能力与处理器。**改世界的能力，其逆元必须先登记。**"""
+        if capability.inverse is not None:
+            try:
+                inverse = self._registry.get(capability.inverse)
+            except UnknownCapability as exc:
+                raise InvalidGrant(
+                    f"能力 {capability.name!r} 的逆元 "
+                    f"{capability.inverse!r} 必须先登记。"
+                ) from exc
+            if not inverse.mutates:
+                raise InvalidGrant(
+                    f"能力 {capability.name!r} 的逆元 "
+                    f"{capability.inverse!r} 不是改世界的能力。"
+                )
+        self._registry.register(capability)
+        self._handlers[(capability.name, capability.version)] = handler
+        return capability
+
+    # ------------------------------------------------------------- 提交
+
+    def submit(self, request: Request) -> Result:
+        now = self._clock()
+        trace = request.trace if request.trace is not None else TraceContext.new()
+        snapshot = (
+            request.snapshot
+            if request.snapshot is not None
+            else self._workspace.current.snapshot_id
+        )
+        try:
+            capability = self._registry.get(request.capability, request.version)
+        except UnknownCapability as exc:
+            return self._deny(
+                request,
+                trace,
+                snapshot,
+                Refusal.INVALID_REQUEST,
+                str(exc),
+            )
+
+        if not request.target:
+            return self._deny(
+                request,
+                trace,
+                snapshot,
+                Refusal.INVALID_REQUEST,
+                "请求必须指定目标路径。",
+            )
+        if not self._workspace.contains(request.target):
+            return self._deny(
+                request,
+                trace,
+                snapshot,
+                Refusal.OUT_OF_SCOPE,
+                f"{request.target} 不在工作区范围内。",
+            )
+        if not self._registry.permits(
+            capability.name, request.target, version=capability.version
+        ):
+            return self._deny(
+                request,
+                trace,
+                snapshot,
+                Refusal.OUT_OF_SCOPE,
+                f"{request.target} 不在能力 {capability.name} 的静态范围内。",
+            )
+
+        if capability.observes:
+            return self._observe(request, capability, trace, snapshot, now)
+
+        if capability.mutates:
+            if request.snapshot is None:
+                return self._deny(
+                    request,
+                    trace,
+                    snapshot,
+                    Refusal.MISSING_SNAPSHOT,
+                    "写操作必须指认它所依据的快照（X-5）。",
+                )
+            if request.snapshot != self._workspace.current.snapshot_id:
+                return self._deny(
+                    request,
+                    trace,
+                    snapshot,
+                    Refusal.STALE_SNAPSHOT,
+                    (
+                        f"基线 {request.snapshot} 不是当前快照 "
+                        f"{self._workspace.current.snapshot_id}。"
+                    ),
+                )
+            try:
+                grant = self._ledger.authorize(
+                    subject=request.subject,
+                    capability=capability,
+                    path=request.target,
+                    cost=request.quote.amount if request.quote is not None else 0,
+                    now=now,
+                    snapshot=request.snapshot,
+                )
+            except Denied as exc:
+                return self._deny(
+                    request,
+                    trace,
+                    snapshot,
+                    Refusal.UNAUTHORIZED,
+                    str(exc),
+                    denial=exc.denial,
+                )
+        else:
+            grant = None
+
+        reservation: Reservation | None = None
+        if capability.priced or request.quote is not None:
+            if self._budget is None:
+                return self._deny(
+                    request,
+                    trace,
+                    snapshot,
+                    Refusal.UNPRICED,
+                    "没有配置预算；计费调用不能提交。",
+                )
+            try:
+                reservation = self._budget.reserve(request.quote, now=now)
+            except UnpricedCall as exc:
+                return self._deny(
+                    request, trace, snapshot, Refusal.UNPRICED, str(exc)
+                )
+            except BudgetExceeded as exc:
+                return self._deny(
+                    request,
+                    trace,
+                    snapshot,
+                    Refusal.BUDGET_EXCEEDED,
+                    str(exc),
+                )
+
+        action_id = (
+            request.idempotency_key
+            if request.idempotency_key is not None
+            else f"{trace.trace_id}:{trace.span_id}"
+        )
+        try:
+            self._journal.begin(
+                action_id=action_id,
+                capability=capability.name,
+                target=request.target,
+                actor=request.subject,
+                trace_id=trace.trace_id,
+                snapshot=request.snapshot if request.snapshot is not None else snapshot,
+                now=now,
+            )
+        except DuplicateAction as exc:
+            if reservation is not None and self._budget is not None:
+                self._budget.release(reservation.reservation_id)
+            return self._deny(
+                request, trace, snapshot, Refusal.DUPLICATE_ACTION, str(exc)
+            )
+
+        if grant is not None:
+            self._facts.append(
+                kind=FactKind.AUTHORIZATION,
+                subject=request.subject,
+                snapshot=snapshot,
+                trace_id=trace.trace_id,
+                payload=_payload(
+                    grant_id=grant.grant_id,
+                    capability=capability.name,
+                    target=request.target,
+                    source=request.source.value,
+                ),
+                at=now,
+            )
+
+        context = HandlerContext(
+            workspace=self._workspace,
+            request=request,
+            capability=capability,
+            base_snapshot=(
+                request.snapshot if request.snapshot is not None else snapshot
+            ),
+            trace=trace,
+        )
+        handler = self._handlers[(capability.name, capability.version)]
+        try:
+            outcome = handler(context)
+        except (OutOfScope, StaleSnapshot, Superseded, UnknownPath) as exc:
+            self._journal.fail(
+                action_id, error=f"{type(exc).__name__}: {exc}", now=now
+            )
+            self._facts.append(
+                kind=FactKind.FAILURE,
+                subject=request.subject,
+                snapshot=self._workspace.current.snapshot_id,
+                trace_id=trace.trace_id,
+                payload=_payload(
+                    action_id=action_id,
+                    capability=capability.name,
+                    target=request.target,
+                    source=request.source.value,
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+                at=now,
+            )
+            self._release(reservation)
+            return Result(
+                status=ResultStatus.FAILED,
+                trace=trace,
+                snapshot=self._workspace.current.snapshot_id,
+                action_id=action_id,
+                grant_id=grant.grant_id if grant is not None else None,
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._journal.fail(
+                action_id, error=f"{type(exc).__name__}: {exc}", now=now
+            )
+            self._facts.append(
+                kind=FactKind.FAILURE,
+                subject=request.subject,
+                snapshot=self._workspace.current.snapshot_id,
+                trace_id=trace.trace_id,
+                payload=_payload(
+                    action_id=action_id,
+                    capability=capability.name,
+                    target=request.target,
+                    source=request.source.value,
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+                at=now,
+            )
+            self._release(reservation)
+            return Result(
+                status=ResultStatus.FAILED,
+                trace=trace,
+                snapshot=self._workspace.current.snapshot_id,
+                action_id=action_id,
+                grant_id=grant.grant_id if grant is not None else None,
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+
+        self._journal.succeed(
+            action_id,
+            result=outcome.detail,
+            artifact=outcome.artifact,
+            after=self._workspace.current.snapshot_id,
+            now=now,
+        )
+        self._facts.append(
+            kind=FactKind.EXECUTION,
+            subject=request.subject,
+            snapshot=self._workspace.current.snapshot_id,
+            trace_id=trace.trace_id,
+            payload=_payload(
+                action_id=action_id,
+                capability=capability.name,
+                target=request.target,
+                source=request.source.value,
+                reported=outcome.detail,
+                artifact=outcome.artifact,
+            ),
+            at=now,
+        )
+        billing_error = self._settle(reservation, outcome.cost)
+        if billing_error is not None:
+            self._facts.append(
+                kind=FactKind.FAILURE,
+                subject=request.subject,
+                snapshot=self._workspace.current.snapshot_id,
+                trace_id=trace.trace_id,
+                payload=_payload(
+                    action_id=action_id,
+                    capability=capability.name,
+                    target=request.target,
+                    source=request.source.value,
+                    error=billing_error,
+                ),
+                at=now,
+            )
+            return Result(
+                status=ResultStatus.FAILED,
+                trace=trace,
+                snapshot=self._workspace.current.snapshot_id,
+                action_id=action_id,
+                grant_id=grant.grant_id if grant is not None else None,
+                detail=billing_error,
+            )
+        return Result(
+            status=ResultStatus.OK,
+            trace=trace,
+            snapshot=self._workspace.current.snapshot_id,
+            action_id=action_id,
+            grant_id=grant.grant_id if grant is not None else None,
+            data=outcome.data,
+            artifact=outcome.artifact,
+            detail=outcome.detail,
+        )
+
+    # ------------------------------------------------------------- 核验
+
+    def verify(self, action_id: str, evidence: Evidence) -> Verification:
+        """用独立证据核验动作。**不改变动作状态，也不写'成功'。**"""
+        action = self._journal.get(action_id)
+        if action.state is ActionState.PENDING:
+            raise ActionPending(
+                f"动作 {action_id!r} 仍是 pending；结果未知，不能核验。"
+            )
+        if evidence.action_id != action_id:
+            raise ValueError(
+                f"证据 {evidence.evidence_id!r} 指向动作 "
+                f"{evidence.action_id!r}，不是 {action_id!r}。"
+            )
+        verification = self._verifier.verify(
+            evidence,
+            actor=action.actor,
+            expected_blob=action.artifact,
+            snapshot=action.after if action.after is not None else action.snapshot,
+        )
+        self._facts.append(
+            kind=FactKind.VERIFICATION,
+            subject=action.actor,
+            snapshot=action.snapshot,
+            trace_id=action.trace_id,
+            payload=_payload(
+                action_id=action_id,
+                evidence_id=evidence.evidence_id,
+                status=verification.status.value,
+                detail=verification.detail,
+            ),
+            at=self._clock(),
+        )
+        return verification
+
+    # ------------------------------------------------------------- 便捷
+
+    def read(
+        self,
+        *,
+        subject: str,
+        target: str,
+        source: Source = Source.HUMAN,
+        trace: TraceContext | None = None,
+        snapshot: str | None = None,
+    ) -> Result:
+        return self.submit(
+            Request(
+                source=source,
+                subject=subject,
+                capability="read",
+                target=target,
+                trace=trace,
+                snapshot=snapshot,
+            )
+        )
+
+    def write(
+        self,
+        *,
+        subject: str,
+        target: str,
+        data: bytes,
+        base_snapshot: str,
+        expected_blob: str | None,
+        source: Source = Source.HUMAN,
+        trace: TraceContext | None = None,
+        idempotency_key: str | None = None,
+    ) -> Result:
+        return self.submit(
+            Request(
+                source=source,
+                subject=subject,
+                capability="write",
+                target=target,
+                arguments=(("data", data.decode("utf-8")),),
+                trace=trace,
+                snapshot=base_snapshot,
+                expected_blob=expected_blob,
+                idempotency_key=idempotency_key,
+            )
+        )
+
+    @property
+    def snapshot(self) -> StateSnapshot:
+        return self._workspace.current
+
+    # ------------------------------------------------------------- 内部
+
+    def _deny(
+        self,
+        request: Request,
+        trace: TraceContext,
+        snapshot: str,
+        refusal: Refusal,
+        detail: str,
+        *,
+        denial: Denial | None = None,
+    ) -> Result:
+        self._facts.append(
+            kind=FactKind.DENIAL,
+            subject=request.subject,
+            snapshot=snapshot,
+            trace_id=trace.trace_id,
+            payload=_payload(
+                capability=request.capability,
+                target=request.target,
+                source=request.source.value,
+                refusal=refusal.value,
+                denial=denial.value if denial is not None else None,
+                detail=detail,
+            ),
+            at=self._clock(),
+        )
+        return Result(
+            status=ResultStatus.DENIED,
+            trace=trace,
+            snapshot=snapshot,
+            detail=detail,
+            refusal=refusal,
+        )
+
+    def _release(self, reservation: Reservation | None) -> None:
+        if reservation is None or self._budget is None:
+            return
+        try:
+            self._budget.release(reservation.reservation_id)
+        except UnknownReservation:
+            return
+
+    def _settle(self, reservation: Reservation | None, cost: int) -> str | None:
+        if reservation is None or self._budget is None:
+            return None
+        try:
+            self._budget.settle(reservation.reservation_id, cost)
+        except UnknownReservation:
+            return None
+        except QuoteViolated as exc:
+            return str(exc)
+        return None
+
+    def _observe(
+        self,
+        request: Request,
+        capability: Capability,
+        trace: TraceContext,
+        snapshot: str,
+        now: float,
+    ) -> Result:
+        """只读观察：**不产生动作状态，只产生观察事实。**"""
+        context = HandlerContext(
+            workspace=self._workspace,
+            request=request,
+            capability=capability,
+            base_snapshot=snapshot,
+            trace=trace,
+        )
+        handler = self._handlers[(capability.name, capability.version)]
+        try:
+            outcome = handler(context)
+        except (OutOfScope, StaleSnapshot, Superseded, UnknownPath) as exc:
+            self._facts.append(
+                kind=FactKind.FAILURE,
+                subject=request.subject,
+                snapshot=snapshot,
+                trace_id=trace.trace_id,
+                payload=_payload(
+                    capability=capability.name,
+                    target=request.target,
+                    source=request.source.value,
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+                at=now,
+            )
+            return Result(
+                status=ResultStatus.FAILED,
+                trace=trace,
+                snapshot=snapshot,
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+        self._facts.append(
+            kind=FactKind.OBSERVATION,
+            subject=request.subject,
+            snapshot=snapshot,
+            trace_id=trace.trace_id,
+            payload=_payload(
+                capability=capability.name,
+                target=request.target,
+                source=request.source.value,
+                reported=outcome.detail,
+                artifact=outcome.artifact,
+            ),
+            at=now,
+        )
+        return Result(
+            status=ResultStatus.OK,
+            trace=trace,
+            snapshot=snapshot,
+            data=outcome.data,
+            artifact=outcome.artifact,
+            detail=outcome.detail,
+        )
+
+
+def _handle_read(context: HandlerContext) -> HandlerResult:
+    result = context.workspace.read(
+        context.request.target, snapshot_id=context.base_snapshot
+    )
+    return HandlerResult(
+        detail=f"read {result.path} @ {result.snapshot_id}",
+        data=result.data,
+        artifact=result.version.blob,
+        cost=0,
+    )
+
+
+def _handle_write(context: HandlerContext) -> HandlerResult:
+    data = context.argument("data")
+    if not data:
+        data = context.argument("content")
+    result = context.workspace.write(
+        context.request.target,
+        data.encode("utf-8"),
+        base_snapshot=context.base_snapshot,
+        expected_blob=context.request.expected_blob,
+    )
+    return HandlerResult(
+        detail=(
+            f"write {result.path} -> {result.blob} "
+            f"({'changed' if result.changed else 'unchanged'})"
+        ),
+        artifact=result.blob,
+        cost=0,
+    )
