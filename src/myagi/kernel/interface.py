@@ -21,6 +21,7 @@ Kernel / Timeline / ActionJournal / FactLog
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping
@@ -272,9 +273,12 @@ class ViewState:
 class Gateway:
     """一个状态目录的接入点。**前端只跟它说话。**"""
 
-    def __init__(self, kernel: Kernel, *, state_dir: Path) -> None:
+    def __init__(
+        self, kernel: Kernel, *, state_dir: Path, clock: Callable[[], float]
+    ) -> None:
         self._kernel = kernel
         self._state_dir = state_dir
+        self._clock = clock
 
     @classmethod
     def open(
@@ -308,7 +312,34 @@ class Gateway:
         )
         for grant in _load_grants(source):
             kernel.issue_grant(grant)
-        return cls(kernel, state_dir=layout.root)
+        return cls(
+            kernel,
+            state_dir=layout.root,
+            clock=clock if clock is not None else time.time,
+        )
+
+    def checkpoint(self, *, message: str = "checkpoint") -> str | None:
+        """把 WAL 里尚未进 git 的快照**批量**提交成 commit 链。
+
+        这是显式检查点，不是每次写入的自动动作：git commit 存的是全量
+        快照树，按心跳逐个提交会制造大量无意义 commit。调用时机由前端/批
+        边界/空闲决定（01 §6.1 的批参数仍未定，这里不预设立即）。
+
+        返回当前快照的 commit id；没有任何快照时返回 `None`。需要
+        `dulwich`，没有安装时抛 `GitUnavailable`。
+        """
+        from .git_history import GitHistory  # noqa: PLC0415
+
+        git = GitHistory(self._state_dir / "repo")
+        for snapshot in self._kernel.workspace.history():
+            if git.commit_for(snapshot.snapshot_id) is None:
+                git.commit_snapshot(
+                    snapshot,
+                    store=self._kernel.workspace.store,
+                    at=self._clock(),
+                    message=message,
+                )
+        return git.commit_for(self._kernel.snapshot.snapshot_id)
 
     @property
     def state_dir(self) -> Path:

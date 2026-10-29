@@ -105,6 +105,7 @@ def _help_lines() -> list[str]:
         ":write <path> <text>   写一条指令（基线=当前快照）",
         ":read <path>            读当前快照里的文件",
         ":diff <before> <after>  比较两个快照",
+        ":checkpoint             把 WAL 批量提交成 git commit",
         ":retry                  用当前快照重试上一条指令",
         ":help / :quit",
     ]

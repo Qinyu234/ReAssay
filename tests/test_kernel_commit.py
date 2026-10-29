@@ -1,4 +1,4 @@
-"""崩溃顺序：**快照先成为权威事实，台账才允许说"发生过"。**"""
+"""持久化顺序：**快照先进 WAL，台账才允许说"发生过"。**"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from myagi.kernel import (
     Action,
     ActionJournal,
     ActionState,
-    CommitFailed,
+    SnapshotPersistFailed,
     FactKind,
     Grant,
     Kernel,
@@ -73,29 +73,29 @@ def _write(kernel: Kernel) -> None:
     )
 
 
-def test_commit_happens_before_journal_says_succeeded() -> None:
+def test_snapshot_persist_happens_before_journal_says_succeeded() -> None:
     events: list[str] = []
     workspace = _workspace()
     kernel = Kernel(
         workspace,
         clock=lambda: 100.0,
         journal=_RecordingJournal(events),
-        commit=lambda snapshot: events.append(f"commit:{snapshot.ordinal}"),
+        persist_snapshot=lambda snapshot: events.append(f"persist:{snapshot.ordinal}"),
     )
     _grant(kernel)
 
     _write(kernel)
 
-    assert events == ["commit:1", "journal.succeed"]
+    assert events == ["persist:1", "journal.succeed"]
 
 
-def test_unchanged_write_does_not_commit() -> None:
+def test_unchanged_write_does_not_persist() -> None:
     events: list[str] = []
     workspace = _workspace()
     kernel = Kernel(
         workspace,
         clock=lambda: 100.0,
-        commit=lambda snapshot: events.append(snapshot.snapshot_id),
+        persist_snapshot=lambda snapshot: events.append(snapshot.snapshot_id),
     )
     _grant(kernel)
     _write(kernel)
@@ -105,16 +105,16 @@ def test_unchanged_write_does_not_commit() -> None:
     assert events == []
 
 
-def test_commit_failure_fails_action_and_raises() -> None:
+def test_persist_failure_fails_action_and_raises() -> None:
     workspace = _workspace()
 
     def broken_commit(snapshot: object) -> None:
         raise OSError("disk full")
 
-    kernel = Kernel(workspace, clock=lambda: 100.0, commit=broken_commit)
+    kernel = Kernel(workspace, clock=lambda: 100.0, persist_snapshot=broken_commit)
     _grant(kernel)
 
-    with pytest.raises(CommitFailed):
+    with pytest.raises(SnapshotPersistFailed):
         _write(kernel)
 
     assert kernel.journal.pending() == ()
@@ -124,11 +124,11 @@ def test_commit_failure_fails_action_and_raises() -> None:
         if item.state is ActionState.FAILED
     ]
     assert len(failed) == 1
-    assert "commit failed" in (failed[0].error or "")
+    assert "snapshot persist failed" in (failed[0].error or "")
 
     failure = kernel.facts.entries()[-1]
     assert failure.kind is FactKind.FAILURE
-    assert '"committed":false' in failure.payload
+    assert '"persisted":false' in failure.payload
 
 
 def test_open_kernel_persists_snapshot_without_manual_append(

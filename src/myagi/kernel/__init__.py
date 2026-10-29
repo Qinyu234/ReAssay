@@ -188,7 +188,7 @@ from .interface import (
 from .render import clip, display_width, pad, render
 from .session import (
     ActionPending,
-    CommitFailed,
+    SnapshotPersistFailed,
     ConflictFeedback,
     FeedbackKind,
     Handler,
@@ -241,7 +241,7 @@ __all__ = [
     "Change",
     "ChangeKind",
     "ChangeRow",
-    "CommitFailed",
+    "SnapshotPersistFailed",
     "ConfigStatus",
     "ConflictFeedback",
     "Condition",

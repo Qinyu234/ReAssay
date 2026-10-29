@@ -11,7 +11,7 @@
 
 ## 现在的状态
 
-2026-10-29（续）：**L6 首个客户端与崩溃顺序。** 新增 `Instruction` 线上契约（严格解析，未知字段整体失败）、`Gateway`（装 `grants.jsonl`，默认拒绝）、`ViewState` 与纯渲染器、最小 TUI（`--once` 可测试；`:write`/`:read`/`:diff`/`:retry`）；`Kernel.submit` 改为**先落快照、再写台账**，提交失败抛 `CommitFailed` 而不是报成功；步骤 7 的 AppContainer 原语落地，但本机 `CreateAppContainerProfile` 实测 `0x80070005`，不可用即拒绝、正向测试跳过。kernel 255 个测试（253 passed、2 skipped），全仓 666 个测试（664 passed、2 skipped），`mypy` 37 个源文件无错误。
+2026-10-29（续）：**L6 首个客户端、WAL/checkpoint 分离。** 新增 `Instruction` 线上契约（严格解析，未知字段整体失败）、`Gateway`（装 `grants.jsonl`，默认拒绝）、`ViewState` 与纯渲染器、最小 TUI（`--once` 可测试；`:write`/`:read`/`:diff`/`:checkpoint`/`:retry`）；`Kernel.submit` 改为**先写 WAL、再写台账**，写不进 WAL 抛 `SnapshotPersistFailed`；git commit 改为 `Gateway.checkpoint()` **批量**提交，不按心跳逐个 commit（git commit 存全量快照树）。前端语言按用户意见走 **TypeScript**，Python TUI 只作参考客户端。步骤 7 的 AppContainer 原语落地，但本机 `CreateAppContainerProfile` 实测 `0x80070005`，不可用即拒绝、正向测试跳过（用户 2026-10-29 自行调试）。kernel 257 个测试（255 passed、2 skipped），全仓 668 个测试（666 passed、2 skipped），`mypy` 37 个源文件无错误。
 
 2026-10-29：**按 04 §9 的步骤 1–6、8–10 落了实现，并补上 race 默认反馈。** kernel 新增 PostgreSQL 三本台账（分区、租约、`SKIP LOCKED` 取件、重启对账）、DSSE/SLSA 证据格式与 bundle 装配、记录-重放、git commit/tree + worktree fork、`TimeTravel` 编排、Cedar 形状的纯 Python 判定引擎（cedarpy 撤出默认路径）、RDCW + USN 被动监控原语、ReFS 块克隆受控原语、DuckDB 只读对账层；CAS/租约竞争返回 typed feedback，模型可受理，不默认升级人类。详细语义与**仍未做**的部分见 [`03-kernel.md`](03-kernel.md) §4/§6/§8。
 

@@ -76,7 +76,16 @@ H1–H4 四条硬约束；X-1–X-12（X-12 仍候选）；§2.8 正确先于经
 | 动作台账 | PG `actions` 表（三态 + **lease** 字段） | SKIP LOCKED 取件、重启对账 |
 | 预算台账 | PG `budget` 表 | X-12 核算与对账 |
 
-**权威方向（我的判断）**：**git 是权威存史，PG 是台账与索引镜像**——快照链就是 git commit 链。这要求新增 commit/tree 写入（kernel v0 只有 loose blob；dulwich 承担），而 commit 写入也正是 §4 fork 原语（git worktree）的**前提**，无论走哪条解读都要长，不存在额外成本。权威方向单向 **git → PG**：`snapshots` 表可由对象库重放重建，PG 可整体删除重建而不丢真相。Timeline/CLI 读路径：文件 + git 对象直读**不依赖 PG**（无 PG 仍可读全部历史），PG 只为查询加速——由此守住反目标 1。
+**权威方向（我的判断）**：**git checkpoint 是权威存史，PG 是台账与索引镜像**——快照链就是 git commit 链。这要求新增 commit/tree 写入（kernel v0 只有 loose blob；dulwich 承担），而 commit 写入也正是 §4 fork 原语（git worktree）的**前提**，无论走哪条解读都要长，不存在额外成本。权威方向单向 **git → PG**：`snapshots` 表可由对象库重放重建，PG 可整体删除重建而不丢真相。Timeline/CLI 读路径：文件 + git 对象直读**不依赖 PG**（无 PG 仍可读全部历史），PG 只为查询加速——由此守住反目标 1。
+
+**WAL 与 checkpoint 分开（2026-10-29 用户校正）**：git commit 存的是**全量快照树**（tree/blob 对象按内容复用，但每个 commit 仍指向一条完整树），**不能按心跳逐次提交**。因此把"写入落盘"和"git 存史"拆成两层：
+
+| 层 | 何时写 | 形态 | 作用 |
+|---|---|---|---|
+| **WAL** | 每次写成功 | `snapshots.jsonl` 追加一行 + fsync | 逐字快照，崩溃后能恢复到最后一次写 |
+| **checkpoint** | 显式调用 / 批边界 / 空闲 | `Gateway.checkpoint()`，把 WAL 里未提交的快照**按序批量**写成 commit | 可 fork、可 cat-file 的权威历史 |
+
+于是"每次心跳都 commit"在结构上被排除；恢复 = 最近 checkpoint + WAL 尾部。权威方向因此精确为：**checkpoint 之前，WAL 是唯一真相；checkpoint 之后，git 是唯一真相**。这不是两个真相源，而是同一链条上的"已发布/未发布"两段。
 
 ### 5.2 §3.1 纪律的圈定（**我的判断，待人类复核**）
 
@@ -89,12 +98,15 @@ H1–H4 四条硬约束；X-1–X-12（X-12 仍候选）；§2.8 正确先于经
 
 ### 5.3 崩溃原子性留白（03 §4.1）的解法
 
-03 明写"快照落盘和事实落盘还不是一个原子操作"。本设计利用两类存储的性质差异，并让"快照指针"成为**单一写入**：
+03 明写"快照落盘和事实落盘还不是一个原子操作"。本设计不做跨存储事务，而是把写入拆成一个**可恢复的顺序**，并显式承认窗口：
 
-- **快照指针 = commit 对象本身**（内容寻址、不可变、幂等），写一半崩溃只留孤儿对象，无害，可 GC；
-- 写入顺序固定：先落 commit 到对象库，再在**单个 PG 事务**内提交 facts/actions 行（引用 commit id）。
+- **快照指针 = checkpoint commit 对象本身**（内容寻址、不可变、幂等）；
+- **写入顺序固定**：先追加 WAL（fsync），再在**单个 PG 事务**内写 facts/actions 行（引用快照 id）；
+- **checkpoint 独立**：之后由 `Gateway.checkpoint()` 把 WAL 里未发布的快照批量写成 commit。
 
-于是"指针双写不一致"这个问题**不存在**（指针只写一次）；"事实已写、快照没写"被"先 commit 后台账"的顺序排除；崩溃只可能留下"孤儿对象 + 无事实"，不破坏事实链单一有序。**崩溃后只剩"孤儿 GC"一个问题。** （对照 [storage-engines](research/storage-engines.md) §5 的 Redis AOF manifest：那里"一次改名"解决原子点，这里"commit 即指针"把原子点消掉了，更简单。）
+崩溃只可能留下两种状态：**WAL 已写、台账未写**（台账缺一条，WAL 有快照）或 **WAL 有尾部、checkpoint 未覆盖**（git 少几个 commit，WAL 有逐字快照）。两者都能由"WAL 尾部 + 快照 id 校验"补齐；不会再出现"台账说成功、任何存储里都没有这个快照"。
+
+**撤回一句旧判断**：先前写的"commit 即指针，指针双写不一致不存在"只在"每次写都 commit"的前提下成立；按心跳逐次 commit 不成立，所以这里改成"WAL + 批量 checkpoint + 明确窗口"。（对照 [storage-engines](research/storage-engines.md) §5 的 Redis AOF manifest：那里"一次改名"解决原子点；这里用"WAL 先行 + checkpoint 补齐"解决。）
 
 ### 5.4 pending 收敛（03 §6 留白）
 
@@ -163,7 +175,7 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 | 1 | 台账迁 PG：三表 + lease + 分区；facts 表带 DSSE 证据字段（格式级，不签名） | PostgreSQL 18 + psycopg3 | kernel 三本台账出现查询/对账需求即可启动；无需求可无限期留在 JSONL |
 | 2 | 重启对账：扫 lease 过期 pending | SKIP LOCKED + Temporal 超时语义 | 第一次真实崩溃留下 pending |
 | 3 | 记录-重放：存 wire JSON + vcrpy 式替换 | 无新依赖（hashlib + 文件） | 第一次真实 Policy 对比实验。**前置**：先有第一个真实模型调用路径——**provider 由人类定**（涉及密钥与成本）；本设计只定 seam 与记账语义，不选 provider |
-| 4 | fork/撤销语义：**commit/tree 写入（dulwich）** + jj undo 语义 + git worktree | dulwich | 第一次"从历史继续"的真实用例。commit/tree 写入是 fork 前提（§5.1 权威方向的必然结果），不独立设阈值 |
+| 4 | fork/撤销语义：**commit/tree 写入（dulwich）** + jj undo 语义 + git worktree | dulwich | 第一次"从历史继续"的真实用例。commit/tree 写入是 fork 前提（§5.1 权威方向的必然结果），不独立设阈值；**commit 按 checkpoint 批量，不按写逐个** |
 | 5 | 被动监控：RDCW 在线 + USN 重启补齐 | 无新依赖（ctypes 裸调；USN 无现成 Python 库） | 第一次真实"读后被他人修改"（X-11 感知面） |
 | 6 | Grant 判定：naive 引擎（Cedar 形状子集） | 纯 Python，无新依赖 | 授权策略由能负责的人定义出来时 |
 | 7 | OS 兜底：AppContainer backend（**任何"执行外部命令"能力的前置闸门**） | ctypes（无新依赖） | 第一次出现"执行外部命令"的真实需求；前置实测：profile 创建权限。**已实测**：本机 `0x80070005`，不可用即拒绝 |
@@ -173,11 +185,11 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 
 步骤 1 与 3 是**当前已知需求**（03 留白 + 可优化性循环）；步骤 4 的 commit/tree 写入随 fork 需求强制到来。**2026-10-29 用户要求"完成设计内容"后**，步骤 5、6、8、9、10 的可执行部分也已提前落地（RDCW/USN、naive 判定、bundle 装配/签名 seam、ReFS 受控原语、DuckDB 只读层）；步骤 7 的原语与拒绝路径已落地，但本机实测不可用，没有假装完成。
 
-**L6 的首个客户端（2026-10-29）不属于上表**：它不引入新机制，只把已有的 `Request`/`Result`/`Timeline` 暴露成 `Instruction` + `ViewState`，并用一个最小 TUI 验证"前端编译指令、不持有状态"。web 与任务/收件箱模型仍按 01 §6.6 留白；等真实任务样本决定要不要第二个客户端，而不是先做两个界面再统一语义。
+**L6 的首个客户端（2026-10-29）不属于上表**：它不引入新机制，只把已有的 `Request`/`Result`/`Timeline` 暴露成 `Instruction` + `ViewState`，并用一个最小 TUI 验证"前端编译指令、不持有状态"。**前端语言按用户 2026-10-29 的意见走 TypeScript**；Python TUI 只作参考客户端与测试夹具，不是最终形态。web 与任务/收件箱模型仍按 01 §6.6 留白；等真实任务样本决定第二个客户端，而不是先做两个界面再统一语义。
 
 ## 10. 留给后人的部分
 
-- Eval 具体形态与评分流程（01 §8.1）；授权策略内容与默认值（01 §6.3，需能负责的人）；批参数（01 §6.1）；time travel 重算分支与"是否允许重算"的快照属性落地；冲突仲裁的编排细节；PG 服务部署自动化（安装/初始化/升级）；PGlite 降级路径的实测；AppContainer 在提权令牌下的复验（本机 `0x80070005`）；naive 引擎的规则语法版本化与外部判定器（OPA/Cedar）的最终裁决；读守卫与被动监控的工作集范围；DuckDB 导出/同步与 Parquet 冷归档调度；kernel v0 旧三件套（metronome/record/io_gate）的去留与迁移；web 客户端与任务/收件箱模型（01 §6.6）。
+- Eval 具体形态与评分流程（01 §8.1）；授权策略内容与默认值（01 §6.3，需能负责的人）；批参数（01 §6.1）；time travel 重算分支与"是否允许重算"的快照属性落地；冲突仲裁的编排细节；PG 服务部署自动化（安装/初始化/升级）；PGlite 降级路径的实测；AppContainer 在提权令牌下的复验（本机 `0x80070005`，用户 2026-10-29 自行调试）；naive 引擎的规则语法版本化与外部判定器（OPA/Cedar）的最终裁决；读守卫与被动监控的工作集范围；DuckDB 导出/同步与 Parquet 冷归档调度；kernel v0 旧三件套（metronome/record/io_gate）的去留与迁移；**TypeScript 前端的传输形态（stdio JSONL / 本地 HTTP）**、web 客户端与任务/收件箱模型（01 §6.6）。
 - 02 §8 登记表建议增补（来自调研，未写入 02）：L5 行补 git worktrees/jj op-log/commit-graph Bloom/git bundle；L4 行补 CreateProcessInSandbox；登记规则 #2 补"许可证定期重核"（lakeFS 换证教训）。
 
 ## 11. 作者判断清单（交付时的人类核对项）
@@ -188,7 +200,7 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 4. 透明日志不引入（§8）。
 5. 生长顺序以"步骤 1 台账迁 PG + 步骤 3 记录-重放"为当前已知需求（§9）。
 6. 本文档放置在 `docs/04-design.md` 而非 `docs/specs/`（specs/ 在 README 中标记冻结；编号续活文件序列）——**待复核**。
-7. **git 权威存史裁决**（builder 预检 Q1）：快照链 = git commit 链（权威），PG snapshots 表是索引镜像，权威方向单向 git→PG，可重建；崩溃原子性 = "commit 即指针" + 先 commit 后 PG 单事务（§5.1/§5.3）。
+7. **git 权威存史裁决**（builder 预检 Q1）：快照链 = git commit 链（权威），PG snapshots 表是索引镜像，权威方向单向 git→PG，可重建。**2026-10-29 校正**：commit 是全量快照树，不能按心跳提交；改为 **WAL（每条写）→ 批量 checkpoint（`Gateway.checkpoint`）**，恢复 = 最近 checkpoint + WAL 尾部（§5.1/§5.3）。
 8. **R-3.2 分期**（预检 Q2）：进程内判定点 kernel v0 已有；DSSE 字段随步骤 1；签名/时间戳/布局管线步骤 8 阈值触发（§8）。
 9. **缺省隔离**（预检 Q3）：步骤 7 前维持"无 OS 后端即拒绝执行"；AppContainer 是任何"执行外部命令"能力的前置闸门（§7.2）。
 10. **被动监控入本轮范围**（预检 Q5）：RDCW + USN，阈值"第一次真实读后被他人修改"，新增为步骤 5（§9）。

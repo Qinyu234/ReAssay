@@ -28,7 +28,7 @@ from pathlib import Path
 
 from .interface import Gateway, Instruction, SnapshotRow, ViewState
 from .render import render
-from .session import CommitFailed, Result, ResultStatus, Source
+from .session import SnapshotPersistFailed, Result, ResultStatus, Source
 
 __all__ = ["main", "run_once", "execute", "CommandOutcome"]
 
@@ -78,7 +78,7 @@ def _submit(
 ) -> tuple[ViewState, str, Instruction]:
     try:
         result = gateway.submit(instruction)
-    except CommitFailed as exc:
+    except SnapshotPersistFailed as exc:
         return gateway.view(), f"提交失败（状态已改、未落盘）：{exc}", instruction
     return gateway.view(), _status_of(result), instruction
 
@@ -198,6 +198,21 @@ def execute(
         return CommandOutcome(
             view=view, mode=mode, status=status, last=last
         )
+
+    if name == "checkpoint":
+        try:
+            commit = gateway.checkpoint()
+        except Exception as exc:  # noqa: BLE001
+            return CommandOutcome(
+                view=view,
+                mode=mode,
+                status=f"checkpoint 失败：{type(exc).__name__}: {exc}",
+                last=last,
+            )
+        status = (
+            "没有快照可提交" if commit is None else f"checkpoint {commit[:12]}"
+        )
+        return CommandOutcome(view=view, mode=mode, status=status, last=last)
 
     if name == "write":
         path, _, payload = rest.partition(" ")

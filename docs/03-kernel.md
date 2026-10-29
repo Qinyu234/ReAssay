@@ -11,10 +11,10 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用�
 **L6 首个客户端**（Instruction 契约 + 最小 TUI）、`Kernel.submit` 的崩溃顺序、
 步骤 7 的 AppContainer 门（原语落地，本机实测不可用）。
 
-**实现状态（2026-10-29）：** `src/myagi/kernel/` 可导入；**kernel 255 个测试**
-（253 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷、AppContainer 正向测试
+**实现状态（2026-10-29）：** `src/myagi/kernel/` 可导入；**kernel 257 个测试**
+（255 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷、AppContainer 正向测试
 因本机无权限；含 PG 相关 10 个，其中 9 个需要真库，未设
-`MYAGI_TEST_PG_DSN` 时 9 个跳过）；全仓 **666 个测试，664 passed、2 skipped**；
+`MYAGI_TEST_PG_DSN` 时 9 个跳过）；全仓 **668 个测试，666 passed、2 skipped**；
 `mypy` 在 37 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
 （PostgreSQL）、`dulwich`（git commit/tree）、`duckdb`（只读对账），
 默认 `dependencies = []` 不变。具体命令见 §7。
@@ -136,19 +136,23 @@ src/myagi/kernel/
 | `PersistentActionJournal` | 每次动作状态转移一行 JSONL | 重放、不可变字段一致、终态不可改写 |
 
 `open_kernel(...)` 是组合入口，返回 `(kernel, snapshot_log)`。**写成功时快照
-先经 commit 钩子落盘，再写动作台账与执行事实**：`Kernel(commit=...)` 在
-`journal.succeed` 之前调用；提交失败会把动作记为 failed 并抛 `CommitFailed`，
-不报告成功（§4.13）。调用方不再需要、也不应该手工
-`snapshot_log.append(...)`——把顺序交回调用方就会重新引入"账上有、历史里没有"
-的崩溃窗口。动作台账通过 `actions_path=` 接入，pending 重启后仍可查询。
+先进入 WAL（`snapshots.jsonl`），再写动作台账与执行事实**：
+`Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前调用；写不进 WAL 会把
+动作记为 failed 并抛 `SnapshotPersistFailed`，不报告成功（§4.13）。调用方不再
+需要、也不应该手工 `snapshot_log.append(...)`。
+
+**WAL 不是 git commit。** 每条写都进 WAL（廉价追加），git commit 存的是全量
+快照树，按 `Gateway.checkpoint()` 批量提交（§4.3）；不按心跳逐个 commit。
+动作台账通过 `actions_path=` 接入，pending 重启后仍可查询。
 
 `LooseObjectStore.at_git_dir(<repo>/.git)` 的对象可被 `git cat-file -p` 直接读出，
 测试 `test_kernel_persist.py::test_loose_store_is_git_compatible` 用 git CLI 核对过。
 
 **边界：** 快照与事实仍不是同一个原子操作，但顺序已经固定为
-"快照 → 台账 → 事实"。崩溃可能留下"快照已写、事实未写"；不会再留下
-"台账说成功、历史里没有这个快照"。pending 动作会留下来。
-文件路径的 `PersistentActionJournal` 现在支持租约与过期对账（§4.2）。
+"WAL → 台账 → 事实"。崩溃可能留下"WAL 已写、事实未写"或"WAL 有尾部、
+checkpoint 未覆盖"；不会再留下"台账说成功、任何存储里都没有这个快照"。
+pending 动作会留下来。文件路径的 `PersistentActionJournal` 现在支持租约与
+过期对账（§4.2）。
 
 ### 4.2 PostgreSQL 台账（`ledger_pg.py`）
 
@@ -193,6 +197,10 @@ src/myagi/kernel/
   `<state>/repo/.git/objects`，不产生第二份对象库。
 - `TimeTravel.commit()` 顺序固定为：**先 git commit，再快照 JSONL，再 PG 索引**；
   崩溃只留孤儿对象，索引可重建。
+- **commit 是 checkpoint，不是每条写**：`Gateway.checkpoint()` 把 WAL 里尚未
+  进 git 的快照按序批量写成 commit（同一快照幂等）；测试
+  `test_kernel_checkpoint.py` 断言"三次写 + 一次 checkpoint = 四个 commit
+  （含初始快照），再 checkpoint 不新增"。恢复 = 最近 checkpoint + WAL 尾部。
 - `TimeTravel.undo()` 只撤销**当前快照**：用 `VersionedWorkspace.rewind_to(parent)`
   产生一个新快照（历史只作废不删除），再 commit 成新 commit。撤销历史中间节点
   被显式拒绝；先 fork 再处理。
@@ -326,9 +334,15 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 | `render` | 纯函数：给定宽高输出恰好一帧；CJK 按显示宽度截断 |
 | `tui` | ANSI + `msvcrt`/`termios`；`--once` 只画一帧，便于测试 |
 
-命令只有六个：`:write` / `:read` / `:diff` / `:retry` / `:refresh` / `:quit`。
+命令只有七个：`:write` / `:read` / `:diff` / `:checkpoint` / `:retry` / `:refresh` / `:quit`。
 `:write` 用当前快照做基线；竞争返回 `stale_snapshot` / `superseded` 时，
 `:retry` 用当前快照与当前 blob 重编译同一条指令——**race 默认回到发起方**。
+`:checkpoint` 把 WAL 里未提交的快照批量写进 git，**不是每条写自动 commit**。
+
+**前端语言：TypeScript（用户 2026-10-29）。** Python TUI 只是参考客户端与测试
+夹具：它证明"前端编译指令、不持有状态"这条约束可执行，不是最终界面。TS 客户端
+需要的 `Instruction` / `ViewState` / `Result` 都是 JSON；还缺的是**传输形态**
+（stdio JSONL 或本地 HTTP），未定。
 
 **不做的**：任务/收件箱模型（01 §6.6 未定）、web 传输、多客户端并发。
 
@@ -377,7 +391,8 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 | 04 步骤 10：只读对账 | `query.LedgerQuery`（DuckDB，可选） | `test_kernel_query.py` |
 | L6：指令唯一入口 | `interface.Instruction` 编解码；`Gateway.submit` 编译成 `Request` | `test_kernel_interface.py` |
 | 界面不持有状态 | `ViewState` 每次从 Kernel/Timeline 重读；TUI 不写状态目录 | `test_kernel_interface.py` |
-| 崩溃顺序 | `Kernel(commit=...)` 在 `journal.succeed` 之前；失败抛 `CommitFailed` | `test_kernel_commit.py` |
+| 崩溃顺序 | `Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前；失败抛 `SnapshotPersistFailed` | `test_kernel_commit.py` |
+| WAL 与 checkpoint 分离 | 每条写只进 `snapshots.jsonl`；`Gateway.checkpoint()` 批量 commit | `test_kernel_checkpoint.py` |
 | 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |
 
 ---
@@ -402,7 +417,8 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 | 签名 / 时间戳 / 布局验证 | 04 §9 步骤 8 阈值未到 | bundle 装配与签名 seam 已有；sigstore、RFC 3161、布局验证未接 |
 | 物化加速（ReFS block cloning） | 已有受控原语；本机无 ReFS 卷 | `refs.clone_file` 在非 ReFS 显式拒绝；正向测试跳过 |
 | 台账查询与写入同步 | 只读 DuckDB 层已有 | 导出/同步与 Parquet 冷归档调度未做 |
-| TUI 之外的交互面 | 01 §6.6 的任务/收件箱模型、两种形式怎么切 | 最小 TUI 已有（历史/差异/事实/待办 + 指令）；web 与任务模型留白 |
+| checkpoint 调度 | 01 §6.1 批参数未定 | `Gateway.checkpoint()` 手动/前端触发；没有自动节奏，也不按写提交 |
+| TUI 之外的交互面 | 01 §6.6 的任务/收件箱模型、两种形式怎么切 | Python TUI 是参考客户端；**TS 前端与传输形态（stdio/HTTP）未定**，web 与任务模型留白 |
 
 ---
 
@@ -455,7 +471,8 @@ uv pip install "duckdb>=2.0"   # 只读对账层，可选
 ```
 
 命令：`:write <path> <text>`、`:read <path>`、`:diff <before> <after>`、
-`:retry`、`:refresh`、`:quit`。`:retry` 用当前快照重编译上一条指令。
+`:checkpoint`、`:retry`、`:refresh`、`:quit`。`:checkpoint` 把 WAL 批量提交成
+git commit；`:retry` 用当前快照重编译上一条指令。
 
 ---
 
@@ -466,7 +483,7 @@ uv pip install "duckdb>=2.0"   # 只读对账层，可选
 | 1 台账迁 PG | **本轮落地** | 三表 + lease + 分区 + DSSE 字段；快照索引镜像 |
 | 2 重启对账 | **本轮落地** | `expired()` / `reconcile_expired()`；PG `SKIP LOCKED` 取件 |
 | 3 记录-重放 | **本轮落地 seam** | 原字节记录与回放、三粒度报告；真实 provider 仍由人类定 |
-| 4 fork/撤销 | **本轮部分落地** | commit/tree、worktree fork、当前快照 undo；`--at-op` 与分歧操作未做 |
+| 4 fork/撤销 | **本轮部分落地** | commit/tree、worktree fork、当前快照 undo；commit 按 checkpoint 批量；`--at-op` 与分歧操作未做 |
 | 5 被动监控 | **本轮落地原语** | RDCW 在线 + USN 查询/解析；读守卫与工作集范围未接 |
 | 6 Grant 判定 | **本轮落地引擎，策略未定** | naive 引擎（Cedar 形状子集）；cedarpy 撤出；规则内容仍由能负责的人定义 |
 | 7 OS 兜底 | **本轮落原语，实测不可用** | `appcontainer.probe`/`AppContainerSandbox`；`CreateAppContainerProfile` 返回 `0x80070005`，不可用即拒绝；正向测试在可用机器上才跑 |
