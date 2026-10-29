@@ -67,6 +67,7 @@ code { font-family: var(--mono); font-size: 11px; }
   width: 32px; height: 32px; border-radius: 8px; font-size: 16px;
 }
 .iconbtn:hover { background: #f2f4f0; }
+.preview-link { display: inline-grid; place-items: center; text-decoration: none; }
 
 .app {
   flex: 1;

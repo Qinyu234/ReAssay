@@ -14,6 +14,18 @@ await build({
   legalComments: "none",
 });
 
+await build({
+  entryPoints: ["src/preview/main.ts"],
+  bundle: true,
+  format: "esm",
+  target: "es2022",
+  outfile: "dist/preview.js",
+  sourcemap: true,
+  legalComments: "none",
+});
+
 await cp("index.html", "dist/index.html");
+await cp("preview.html", "dist/preview.html");
 await cp("src/style.css", "dist/app.css");
+await cp("src/preview/style.css", "dist/preview.css");
 console.log("built web/dist");

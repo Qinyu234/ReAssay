@@ -448,3 +448,23 @@ def test_static_index_injects_token(tmp_path: Path) -> None:
         assert running.token.encode() in body
     finally:
         running.shutdown()
+
+
+def test_static_preview_alias(tmp_path: Path) -> None:
+    _grant(tmp_path)
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("workbench", encoding="utf-8")
+    (web / "preview.html").write_text("preview skeleton", encoding="utf-8")
+    running = KernelServer.start(
+        state_dir=tmp_path, paths=("docs/",), web_dir=web
+    )
+    try:
+        status, body, _ = _request(running, "GET", "/preview", token=False)
+        assert status == 200
+        assert body == b"preview skeleton"
+        status, body, _ = _request(running, "GET", "/preview/", token=False)
+        assert status == 200
+        assert body == b"preview skeleton"
+    finally:
+        running.shutdown()

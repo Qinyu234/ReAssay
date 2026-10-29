@@ -16,10 +16,10 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用�
 每条 instruction 都留下 execution（denied 也在内），task 状态由 execution 派生；
 本轮把任务页、单条执行审计和快照 fork 入口接到浏览器。
 
-**实现状态（2026-10-29）：** `src/reassay/kernel/` 可导入；**kernel 286 个测试**
-（284 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
+**实现状态（2026-10-29）：** `src/reassay/kernel/` 可导入；**kernel 287 个测试**
+（285 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
 拒绝路径在可用机器上显式 skip；正向用例已真实通过；含 PG 相关 10 个，其中 9 个需要真库，未设
-`REASSAY_TEST_PG_DSN` 时 9 个跳过）；全仓 **697 个测试，695 passed、2 skipped**；
+`REASSAY_TEST_PG_DSN` 时 9 个跳过）；全仓 **698 个测试，696 passed、2 skipped**；
 `mypy` 在 39 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
 （PostgreSQL）、`dulwich`（git commit/tree）、`duckdb`（只读对账），
 默认 `dependencies = []` 不变；浏览器客户端另有 `web/`（TypeScript + esbuild，
@@ -429,6 +429,17 @@ instruction 与授权）；「任务」标签页展示全部 task 及其全部 e
 ![任务与执行](assets/tasks.png)
 
 收件箱/挂起模型仍未做：`hangup` 有状态与派生规则，但还没有产生它的入口。
+
+**预览骨架（2026-10-29，纯前端）**：`/preview` 把主流 agent 工作台的结构先搭出来：
+左侧 project/session/新建，中间消息流 + provider/model/思考强度/附件，右侧浏览器/任务追踪/
+任务发布，顶部切对话与 IDE。**不调用后端 API**，数据在 `web/src/preview/fixtures.ts`；渲染层只读
+`PreviewState`、只发 `PreviewAction`，`PreviewStore` 是以后接后端的稳定边界。它不碰
+`tasks.jsonl` / `Instruction` 的语义，也不假装调用模型。详见
+[`web/src/preview/README.md`](../web/src/preview/README.md)。
+
+![预览骨架](assets/preview.png)
+
+![预览骨架 IDE](assets/preview-ide.png)
 
 ![浏览器工作台](assets/webui.png)
 

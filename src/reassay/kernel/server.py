@@ -425,7 +425,12 @@ class _Handler(BaseHTTPRequestHandler):
         web_dir = self._srv.web_dir
         if web_dir is None:
             return _error(404, "web_not_built", "web/dist 不存在。")
-        relative = "index.html" if path in ("/", "") else path.lstrip("/")
+        if path in ("/", ""):
+            relative = "index.html"
+        elif path in ("/preview", "/preview/"):
+            relative = "preview.html"
+        else:
+            relative = path.lstrip("/")
         candidate = (web_dir / relative).resolve()
         try:
             candidate.relative_to(web_dir.resolve())
