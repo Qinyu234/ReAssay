@@ -1,6 +1,6 @@
 # research/ — 证据层
 
-**更新：** 2026-10-26
+**更新：** 2026-10-30
 
 > **这一层回答：凭什么这么说。**
 >
@@ -9,10 +9,11 @@
 
 ---
 
-## 十一份汇总
+## 十二份汇总
 
 | 文件 | 内容 |
 |---|---|
+| **[minimal-tools-audit.md](minimal-tools-audit.md)** | **最小工具审计**（2026-10-30）：Pi 默认四工具 / mini-swe-agent 单 bash / DSH 两层边界的一手事实；判据 → 工具的逐行表；结论是四个工具与三条未答问题 |
 | **[external-practice.md](external-practice.md)** | 合并原五份调研：Pi / Cordis / mini-swe-agent / Scion / C 端框架 / CC-OpenCode-AMP / SWE 明星 / 议题四五文献；**§9.5 沙箱调研** |
 | **[module-mapping.md](module-mapping.md)** | 我们的模块 ← 参照了谁；**§9.5 与 DSH 沙箱栈的逐条对照** |
 | **[sandbox-options.md](sandbox-options.md)** | **市面沙箱选型**：bwrap / Landlock / Seatbelt / 受限令牌 / gVisor / E2B，哪些能复用 |
@@ -34,6 +35,7 @@
 
 | 想知道 | 读 |
 |---|---|
+| **最小工具集该有哪几个、每个缺了违反哪条判据** | [minimal-tools-audit.md](minimal-tools-audit.md) |
 | Pi 的九条接缝、`durable` 八条不变量 | external-practice §1 |
 | `chord` 是两件事（两版本规则 / 权限解析） | external-practice §1.4 |
 | 能力 = 导入表 | external-practice §1.6 |

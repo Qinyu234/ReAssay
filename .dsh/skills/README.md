@@ -20,13 +20,19 @@
 
 ---
 
-## 装了哪三个
+## 装了哪三个（加一个工具审计）
 
 | Skill | 什么时候触发 | 堵哪个失败 |
 |---|---|---|
 | **[magi-brainstorming](magi-brainstorming/SKILL.md)** | 设计讨论、人类在陈述约束或纠正误读 | **在错误理解上推进** |
 | **[magi-writing-plans](magi-writing-plans/SKILL.md)** | 设计已批准，要排出可执行步骤 | **计划交给别人执行不了 / 自己执行时偷偷改了计划** |
 | **[magi-verification-before-claiming](magi-verification-before-claiming/SKILL.md)** | 任何"做好了 / 合并完了 / 没问题"之前 | **没验证就说完成** |
+| **[magi-tool-audit](magi-tool-audit/SKILL.md)** | 审计最小工具集、决定哪些工具进 agent 之前（参考 Pi / mini-swe-agent / DSH） | **照着参考库的工具清单抄，却说不出每个工具为什么必须存在**（正对 X-9） |
+
+**第四个的来历**（2026-10-30）：人类要求"严格审计最小的可行工具，参考 Pi、dsh 等最小操作起步的 agent 框架"。
+这一次的失败风险就是 X-9 本身——拿参考库的清单当理由。它的产物是 `docs/research/minimal-tools-audit.md` 那张表。
+
+**magi-tool-audit 是自写的**（不是改自 superpowers）。记录理由供 X-9 复核：superpowers 没有与"工具集审计"对应的 skill；而本项目需要的是一个**约束 → 工具**的强制顺序，顺序本身就是判据。
 
 ---
 

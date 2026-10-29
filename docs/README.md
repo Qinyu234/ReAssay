@@ -11,6 +11,8 @@
 
 ## 现在的状态
 
+2026-10-30（续）：**最小工具审计。** 人类要求"严格审计最小的可行工具，参考 PI，dsh 等最小操作起步的 agent 框架"。新增 [`research/minimal-tools-audit.md`](research/minimal-tools-audit.md)：先列判据（H2/H5/H6、X-5/X-6/X-10/X-13 对工具的要求），再取三个参考库的一手事实（Pi 默认 `read`/`bash`/`edit`/`write` 且不逐调用审批；mini-swe-agent 全程只有一个 `bash`、用输出判完成；DSH 的进程内围栏 + 缺后端即拒绝），最后得到四个工具的默认集与三个不取项。同时新增协作 skill [`.dsh/skills/magi-tool-audit`](../.dsh/skills/magi-tool-audit/SKILL.md) 把"约束 → 工具 → 参照"的顺序固定下来。**本轮只出表，不写实现**；三条未答问题（bash 输出怎么过机密、`grep` 要不要、`edit` 要不要读全文）原样留着。
+
 2026-10-30：**九条用户决定落进判据层（不写代码）。** 用户补发九条：机密不可读、内核不可改、Goal/Eval/Policy 后置、executor 等注册表、heartbeat 并发沿用原型、裁决默认给人、time travel 默认重算、权限只有读/写/执行、执行收敛到最小 bash 且 C ABI 冻结。落点：01 新增硬约束 **H5 机密不可读**、**H6 内核不可改**，新增横切 **X-13 / X-14**，新增 **§6.8 议题九** 作为九条的索引表，§8 补 4 条未定（机密范围与维护者、间接读取挡法、最小 bash 形态、tick 粒度索引）；02 补映射行与 L3/L4/L5/L6 的收窄；03 §6 新增 H5/H6/X-14/tick/最小 bash 五行留白；04 补 §7.4（机密）与 §7.5（内核不可改），并把 time travel 方向改成"默认重算"、把 race 反馈降为可选。**kernel 代码本轮未改**；测试仍是 698 个（696 passed、2 skipped）。
 
 2026-10-29（续八）：**纯前端预览骨架 `/preview`。** 左侧 project/session/新建会话，并可切到**工作区时间线**：按 metronome tick 显示当前 project 最近 20 拍，支持 task/intent/标题搜索、今天/7 天/日期/类型筛选，选中看改动文件与读取记录；中间消息流与 composer（provider/model/思考强度/附件），右侧浏览器/任务追踪/任务发布，顶部可切 IDE 模式（文件树/编辑器/终端）。全部是 `web/src/preview/` 里的 mock 数据，不调用后端 API；渲染只读 `PreviewState`、只发 `PreviewAction`，`PreviewStore` 作为以后接后端的稳定边界。现有 `/` 工作台不动，顶栏新增一个预览入口；`/preview` 由静态服务提供别名。`tsc` 与构建通过，浏览器实测覆盖时间线筛选/加载更多/切项目、新建会话、发消息、附件、发布任务、IDE 文件切换。全仓 698 个测试（696 passed、2 skipped）。
@@ -50,7 +52,7 @@
 
 | 文件 | 是什么 | 稳定性 |
 |---|---|---|
-| **[01-requirements.md](01-requirements.md)** | **需求**。要什么、凭什么判定、明确不做什么。**判据只写在这里** | 最高；v0.1 草案 |
+| **[01-requirements.md](01-requirements.md)** | **需求**。要什么、凭什么判定、明确不做什么。**判据只写在这里** | 最高；v0.2 草案 |
 | [02-architecture.md](02-architecture.md) | **抽象层级与模块边界**。完整需求索引 → 层级映射 → 覆盖缺口检查 → 再决定是否加模块；引用 01，不复制判据 | 候选；随需求修订 |
 | [03-kernel.md](03-kernel.md) | **kernel 实现记录**。纵向切片的范围、机制来源、语义决定与留白（v1：PG 台账 / 记录-重放 / git 存史 / naive 判定 / 监控 / 只读对账）；判据仍引用 01 | 实现中；留白见文内 |
 | [04-design.md](04-design.md) | **机制组装设计（路线 1：git 存史 + PostgreSQL 台账）**。time travel 七原语的机制选型、台账落地方案、生长顺序；引用 01/02 与 research/ 证据，不复制判据 | 候选；路线已由用户批准（2026-10-28），文档待人类批准 |
@@ -58,7 +60,7 @@
 | [design-space.html](design-space.html) | **交互式视觉入口**。Mermaid 层级图、按层需求映射、确认/候选/未决过滤 | **暂落后于 02**（2026-10-27 的增量未入），待重新生成；不是判据来源 |
 | [REFERENCE.md](REFERENCE.md) | **外部调研报告**。组件化 vs 插件、快照复现的证据基础 | 低——外部事实会过期；与 research/ 同类，只是未移入 |
 | [assets/](assets/README.md) | **截图索引**。工作台、预览骨架、桌面壳 | 低——截图会落后于代码 |
-| [research/](research/README.md) | **证据**。外部实践、模块对照、沙箱选型 | 低——外部事实会过期 |
+| [research/](research/README.md) | **证据**。外部实践、模块对照、沙箱选型、**最小工具审计** | 低——外部事实会过期 |
 | [testing/](testing/README.md) | **方法**。fuzz + 环复杂度 + mutation | 中 |
 | [specs/](specs/README.md) | 早期候选形态，**不采纳**，只作追溯 | 冻结 |
 | [archive/](archive/README.md) | 历史版本，**只读** | 冻结 |

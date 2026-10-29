@@ -22,6 +22,7 @@
 | 看**真实工作台** | [任务页](docs/assets/tasks.png) · [快照页](docs/assets/webui.png)；起服务后访问 `/` |
 | 看**新 UI 骨架** | [对话](docs/assets/preview.png) · [时间线](docs/assets/preview-timeline.png) · [tick 详情](docs/assets/preview-tick.png) · [IDE](docs/assets/preview-ide.png)；起服务后访问 `/preview` |
 | 找**外部证据** | [docs/research](docs/research/README.md) · [REFERENCE](docs/REFERENCE.md) |
+| 看**最小工具审计** | [minimal-tools-audit](docs/research/minimal-tools-audit.md)：Pi / mini-swe-agent / DSH 的一手事实 + 四个工具的默认集 |
 | 看**参考代码库** | [research/](research/README.md)（只读，不参与构建） |
 | 知道**怎么协作** | [.dsh/skills](.dsh/skills/README.md) |
 | 看**文档总目录** | [docs/README](docs/README.md)（活文件、冻结区与变更记录） |
