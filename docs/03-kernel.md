@@ -9,15 +9,17 @@ PostgreSQL 台账、租约对账、记录-重放、git commit/tree + worktree fo
 DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用户两条补充
 （naive 判定引擎、race 默认反馈）与步骤 5/6/8/9/10 的可执行部分；本轮再补
 **L6 首个客户端**（Instruction 契约 + 最小 TUI）、`Kernel.submit` 的崩溃顺序、
-步骤 7 的 AppContainer 门（原语落地；先报 0x80070005，定位为 Low 完整性后正向通过）。
+步骤 7 的 AppContainer 门（原语落地；先报 0x80070005，定位为 Low 完整性后正向通过）；
+以及**本地 HTTP 接入 + TypeScript 浏览器客户端**（`server.py` + `web/`）。
 
-**实现状态（2026-10-29）：** `src/myagi/kernel/` 可导入；**kernel 257 个测试**
-（255 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
+**实现状态（2026-10-29）：** `src/myagi/kernel/` 可导入；**kernel 268 个测试**
+（266 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
 拒绝路径在可用机器上显式 skip；正向用例已真实通过；含 PG 相关 10 个，其中 9 个需要真库，未设
-`MYAGI_TEST_PG_DSN` 时 9 个跳过）；全仓 **668 个测试，666 passed、2 skipped**；
-`mypy` 在 37 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
+`MYAGI_TEST_PG_DSN` 时 9 个跳过）；全仓 **679 个测试，677 passed、2 skipped**；
+`mypy` 在 38 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
 （PostgreSQL）、`dulwich`（git commit/tree）、`duckdb`（只读对账），
-默认 `dependencies = []` 不变。具体命令见 §7。
+默认 `dependencies = []` 不变；浏览器客户端另有 `web/`（TypeScript + esbuild，
+构建产物已入库）。具体命令见 §7。
 
 ---
 
@@ -109,6 +111,7 @@ src/myagi/kernel/
 ├── interface.py  L6 契约：Instruction 编解码 + Gateway + ViewState
 ├── render.py     纯渲染：显示宽度、帧布局（无终端 I/O）
 ├── tui.py        最小 TUI 客户端（ANSI + msvcrt/termios，无新依赖）
+├── server.py     本地 HTTP 接入（token / Host / Origin；dispatch 与 socket 分离）
 ├── appcontainer.py 步骤 7 的 AppContainer 门（ctypes；Low IL 拒绝）
 └── cli.py        只读检查 CLI（`python -m myagi.kernel.cli`）
 ```
@@ -121,7 +124,8 @@ src/myagi/kernel/
 `refs` 是可选叶子（ctypes）；
 `replay`、`attestation` 是叶子；`timeline` 依赖 `persist`/`state`/`actions`/`facts`；
 `interface` 依赖 `session`/`timeline`/`grants`；`render` 依赖 `interface`；
-`tui` 依赖 `interface`/`render`/`session`；`appcontainer` 是 ctypes 叶子；
+`tui` 依赖 `interface`/`render`/`session`；`server` 依赖 `interface`/`session`，
+并把 SPA 静态文件从 `web/dist` 送出去；`appcontainer` 是 ctypes 叶子；
 `cli` 依赖 `timeline`；`evidence` 依赖 `facts` 与 `objects`。
 
 ### 4.1 持久化（`persist.py`）
@@ -371,6 +375,41 @@ CreateProcess(security capabilities)   → 0
 **仍然保留的边界**：不可用即拒绝，不降级为裸跑；AppContainer 是 partial，
 硬链接等别名逃逸仍在，是否可接受属 01 §6.3 的未定项，本模块不代答。
 
+### 4.15 本地 HTTP 与浏览器客户端（`server.py` / `web/`）
+
+**传输是壳，语义仍是同一套。** 浏览器和 TUI 都编译 `Instruction`，服务端只做
+鉴权、路由与序列化：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `POST` | `/v1/instructions` | body = `Instruction`，返回 `Result` |
+| `GET` | `/v1/view?facts=N` | 返回 `ViewState` |
+| `GET` | `/v1/snapshots/{id}/files/{path}` | 读快照里的文件字节 |
+| `POST` | `/v1/checkpoints` | 显式 checkpoint，返回 commit |
+| `GET` | `/v1/health` | 契约版本、状态目录、当前快照 |
+
+**语义结果永远 200**：`denied` / `failed` 是正常业务结果，body 的 `status` 才是
+权威；4xx 只表示格式/鉴权/路由错误。这样浏览器不会把竞争反馈当成网络故障。
+
+**本地安全信封**（回环不是安全边界）：
+
+- 只绑 `127.0.0.1`，端口由系统分配，写进 `<state>/server.json`；
+- 启动时生成 Bearer token，同一文件与首页 `<meta name="myagi-token">` 注入；
+- `Host` 只接受 `127.0.0.1:<port>` / `localhost:<port>`（挡 DNS rebinding）；
+- `Origin` 不在白名单直接 403；默认只看同源，开发期用 `--allow-origin`；
+- 强制 JSON POST、`Content-Length` 上限 1 MiB、拒绝 chunked；
+- `X-Frame-Options: DENY` + `frame-ancestors 'none'`。
+
+**浏览器客户端**：`web/` 是 TypeScript + esbuild，构建产物 `web/dist` 入库，
+所以没有 Node 也能直接起服务。首页按 [executor-workbench.html](executor-workbench.html)
+的视觉语言做成三栏（历史 / 快照详情 / 当前状态），第一版只做**真实存在的对象**：
+快照、差异、事实、待办、写入指令与 checkpoint；任务/收件箱模型仍未做。
+
+![浏览器工作台](assets/webui.png)
+
+**不做**：REST 资源树、WebSocket、TLS、多用户、HTTP 层自动 checkpoint。
+`dispatch()` 不碰 socket，将来加 stdio 是同一函数的第二个适配器。
+
 ---
 
 ## 5. 对判据的落点
@@ -407,6 +446,8 @@ CreateProcess(security capabilities)   → 0
 | 崩溃顺序 | `Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前；失败抛 `SnapshotPersistFailed` | `test_kernel_commit.py` |
 | WAL 与 checkpoint 分离 | 每条写只进 `snapshots.jsonl`；`Gateway.checkpoint()` 批量 commit | `test_kernel_checkpoint.py` |
 | 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |
+| L6：HTTP 接入 | `server.Api.dispatch` 与 socket 分离；Host/Origin/token 三层校验 | `test_kernel_server.py` |
+| 浏览器客户端 | `web/src/*.ts`：指令编译、反馈、快照/差异/事实/待办 | 手工冒烟 + 截图 `docs/assets/webui.png` |
 
 ---
 
@@ -431,7 +472,7 @@ CreateProcess(security capabilities)   → 0
 | 物化加速（ReFS block cloning） | 已有受控原语；本机无 ReFS 卷 | `refs.clone_file` 在非 ReFS 显式拒绝；正向测试跳过 |
 | 台账查询与写入同步 | 只读 DuckDB 层已有 | 导出/同步与 Parquet 冷归档调度未做 |
 | checkpoint 调度 | 01 §6.1 批参数未定 | `Gateway.checkpoint()` 手动/前端触发；没有自动节奏，也不按写提交 |
-| TUI 之外的交互面 | 01 §6.6 的任务/收件箱模型、两种形式怎么切 | Python TUI 是参考客户端；**TS 前端与传输形态（stdio/HTTP）未定**，web 与任务模型留白 |
+| TUI 之外的交互面 | 01 §6.6 的任务/收件箱模型、两种形式怎么切 | **HTTP + 浏览器已落地**（历史/差异/事实/待办 + 写入 + checkpoint）；桌面 App 外壳、任务模型、stdio 第二传输留白 |
 
 ---
 
@@ -486,6 +527,25 @@ uv pip install "duckdb>=2.0"   # 只读对账层，可选
 命令：`:write <path> <text>`、`:read <path>`、`:diff <before> <after>`、
 `:checkpoint`、`:retry`、`:refresh`、`:quit`。`:checkpoint` 把 WAL 批量提交成
 git commit；`:retry` 用当前快照重编译上一条指令。
+
+### 7.2 本地 HTTP 与浏览器
+
+浏览器的主体是 `human:web`，需要在同一份 `grants.jsonl` 里给它单独发 grant
+（把 §7.1 示例的 `subject` 换掉；授权不是按来源自动继承的）。
+
+```powershell
+# 构建一次前端（Node 22+）。web/dist 已入库，没有 Node 也能跳过。
+cd web
+npm install
+npm run build
+cd ..
+
+# 起服务；--open 会打开浏览器
+uv run python -m myagi.kernel.server --state .state --paths docs --open
+```
+
+服务只绑 `127.0.0.1`，URL 与 token 写在 `.state/server.json`；`Ctrl-C` 停止并
+删掉该文件。首页的 token 由服务端注入，不需要手工填。
 
 ---
 

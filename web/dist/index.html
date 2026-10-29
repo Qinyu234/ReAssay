@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f5f2">
+<meta name="myagi-token" content="__MYAGI_TOKEN__">
+<meta name="myagi-contract" content="__MYAGI_CONTRACT__">
+<title>MyAgi · 工作台</title>
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">m.</div>
+  <div class="brand-name">myagi</div>
+  <div class="workspace"><i class="dot"></i><span id="workspace-paths">工作区</span></div>
+  <div class="top-spacer"></div>
+  <span class="top-label" id="connection">连接中…</span>
+  <button class="iconbtn" id="refresh" title="刷新">↻</button>
+  <button class="iconbtn" id="checkpoint" title="检查点">◈</button>
+</header>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <div class="eyebrow">History</div>
+      <div class="title-row"><h1>快照</h1><span class="count" id="snapshot-count">0</span></div>
+      <div class="subhead">每次写都是一个可回看的版本。</div>
+    </div>
+    <div class="snapshot-list" id="snapshot-list"></div>
+    <div class="sidebar-foot">
+      <span id="pending-count">0 个待办</span>
+      <span class="online"><i></i>本地运行</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section class="head">
+      <div class="head-top">
+        <div class="kicker" id="head-kicker">CURRENT SNAPSHOT</div>
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="overview">概览</button>
+          <button class="tab" data-tab="diff">差异</button>
+          <button class="tab" data-tab="facts">事实</button>
+          <button class="tab" data-tab="pending">待办</button>
+        </div>
+      </div>
+      <h2 class="title" id="snapshot-title">加载中</h2>
+      <div class="chips" id="snapshot-chips"></div>
+    </section>
+
+    <section class="content" id="content"></section>
+
+    <div class="feedback" id="feedback" hidden></div>
+
+    <footer class="composer">
+      <div class="composer-box">
+        <div class="composer-row">
+          <label class="field path"><span>路径</span><input id="target" placeholder="docs/example.md" spellcheck="false"></label>
+          <button class="send" id="write">写入 <span>↗</span></button>
+        </div>
+        <textarea id="payload" placeholder="要写入的内容…（Ctrl+Enter 提交）" spellcheck="false"></textarea>
+        <div class="composer-hint">
+          写入是指令，不是直接改文件；需要 <code>human:web</code> 的 write grant。
+          <span id="status"></span>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <aside class="context">
+    <div class="context-head"><h2>当前状态</h2><span class="health" id="health">—</span></div>
+    <div class="card">
+      <div class="card-label"><span>快照</span><span id="current-short">—</span></div>
+      <div class="snapshot-id" id="current-id">—</div>
+      <div class="kv"><span>序号</span><span id="current-ordinal">—</span></div>
+      <div class="kv"><span>父快照</span><span id="current-parent">—</span></div>
+      <div class="kv"><span>文件</span><span id="current-files">—</span></div>
+    </div>
+    <div class="card">
+      <div class="card-label"><span>工作区范围</span><span>只读授权</span></div>
+      <div class="paths" id="paths"></div>
+      <div class="warning">目标不等于授权。超出 <code>grants.jsonl</code> 的写入会被拒绝。</div>
+    </div>
+    <div class="card">
+      <div class="card-label"><span>待办</span><span id="pending-badge">0</span></div>
+      <div id="pending-list" class="mini-list"></div>
+    </div>
+    <div class="card">
+      <div class="card-label"><span>最近事实</span><span>追加式</span></div>
+      <div id="fact-list" class="mini-list"></div>
+    </div>
+  </aside>
+</div>
+
+<div class="toast" id="toast"></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

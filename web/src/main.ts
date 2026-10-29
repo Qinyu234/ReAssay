@@ -1,0 +1,289 @@
+import { Api, ApiError } from "./api.js";
+import {
+  esc,
+  renderContent,
+  renderContext,
+  renderFeedback,
+  renderSnapshots,
+  short,
+  type Tab,
+} from "./render.js";
+import type { Instruction, InstructionResult, ViewState } from "./types.js";
+
+const api = new Api();
+
+const el = {
+  list: document.getElementById("snapshot-list") as HTMLElement,
+  count: document.getElementById("snapshot-count") as HTMLElement,
+  title: document.getElementById("snapshot-title") as HTMLElement,
+  chips: document.getElementById("snapshot-chips") as HTMLElement,
+  kicker: document.getElementById("head-kicker") as HTMLElement,
+  content: document.getElementById("content") as HTMLElement,
+  feedback: document.getElementById("feedback") as HTMLElement,
+  status: document.getElementById("status") as HTMLElement,
+  target: document.getElementById("target") as HTMLInputElement,
+  payload: document.getElementById("payload") as HTMLTextAreaElement,
+  write: document.getElementById("write") as HTMLButtonElement,
+  checkpoint: document.getElementById("checkpoint") as HTMLButtonElement,
+  refresh: document.getElementById("refresh") as HTMLButtonElement,
+  connection: document.getElementById("connection") as HTMLElement,
+  paths: document.getElementById("paths") as HTMLElement,
+  pendingList: document.getElementById("pending-list") as HTMLElement,
+  factList: document.getElementById("fact-list") as HTMLElement,
+  pendingBadge: document.getElementById("pending-badge") as HTMLElement,
+  pendingCount: document.getElementById("pending-count") as HTMLElement,
+  currentShort: document.getElementById("current-short") as HTMLElement,
+  currentId: document.getElementById("current-id") as HTMLElement,
+  currentOrdinal: document.getElementById("current-ordinal") as HTMLElement,
+  currentParent: document.getElementById("current-parent") as HTMLElement,
+  currentFiles: document.getElementById("current-files") as HTMLElement,
+  workspace: document.getElementById("workspace-paths") as HTMLElement,
+  toast: document.getElementById("toast") as HTMLElement,
+};
+
+let view: ViewState | null = null;
+let selected: string | null = null;
+let tab: Tab = "overview";
+let lastInstruction: Instruction | null = null;
+let busy = false;
+
+function selectedSnapshot() {
+  if (view === null) return null;
+  return (
+    view.snapshots.find((item) => item.snapshot_id === selected) ?? null
+  );
+}
+
+function toast(message: string): void {
+  el.toast.textContent = message;
+  el.toast.classList.add("show");
+  window.setTimeout(() => el.toast.classList.remove("show"), 2600);
+}
+
+function setConnection(ok: boolean): void {
+  el.connection.textContent = ok ? "本地 HTTP 已连接" : "连接断开";
+  el.connection.style.color = ok ? "#659447" : "#b94040";
+}
+
+function renderAll(): void {
+  if (view === null) return;
+  const snapshot = selectedSnapshot();
+  el.list.innerHTML = renderSnapshots(view, selected);
+  el.count.textContent = String(view.snapshots.length);
+  el.pendingBadge.textContent = String(view.pending.length);
+  el.pendingCount.textContent = `${view.pending.length} 个待办`;
+  el.workspace.textContent = view.paths.join(", ") || "工作区";
+
+  if (snapshot !== null) {
+    el.title.textContent = `#${snapshot.ordinal} · ${short(snapshot.snapshot_id, 12)}`;
+    el.kicker.textContent =
+      snapshot.snapshot_id === view.current
+        ? "CURRENT SNAPSHOT"
+        : "HISTORICAL SNAPSHOT";
+    el.chips.innerHTML = [
+      snapshot.snapshot_id === view.current
+        ? '<span class="chip"><b>当前</b></span>'
+        : "",
+      `<span class="chip">父 <b>${esc(short(snapshot.parent ?? "—", 10))}</b></span>`,
+      `<span class="chip">文件 <b>${snapshot.paths.length}</b></span>`,
+      `<span class="chip">变化 <b>${snapshot.changes.length}</b></span>`,
+    ]
+      .filter(Boolean)
+      .join("");
+    el.content.innerHTML = renderContent(view, snapshot, tab);
+  } else {
+    el.title.textContent = "没有快照";
+    el.chips.innerHTML = "";
+    el.content.innerHTML = '<div class="empty">还没有状态。</div>';
+  }
+
+  const current =
+    view.snapshots.find((item) => item.snapshot_id === view?.current) ?? null;
+  el.currentShort.textContent = current ? short(current.snapshot_id, 10) : "—";
+  el.currentId.textContent = view.current;
+  el.currentOrdinal.textContent = current ? String(current.ordinal) : "—";
+  el.currentParent.textContent = current?.parent
+    ? short(current.parent, 10)
+    : "—";
+  el.currentFiles.textContent = current ? String(current.paths.length) : "—";
+
+  const context = renderContext(view, snapshot);
+  el.paths.innerHTML = context.paths;
+  el.pendingList.innerHTML = context.pending;
+  el.factList.innerHTML = context.facts;
+
+  document.querySelectorAll<HTMLButtonElement>(".tab").forEach((button) => {
+    button.classList.toggle("active", button.dataset.tab === tab);
+  });
+}
+
+async function load(): Promise<void> {
+  try {
+    view = await api.view(80);
+    if (
+      selected === null ||
+      !view.snapshots.some((item) => item.snapshot_id === selected)
+    ) {
+      selected = view.current;
+    }
+    setConnection(true);
+    renderAll();
+  } catch (error) {
+    setConnection(false);
+    if (error instanceof ApiError) {
+      toast(`读取失败：${error.code}`);
+    }
+  }
+}
+
+function expectedBlob(path: string): string | null {
+  if (view === null) return null;
+  const current = view.snapshots.find(
+    (item) => item.snapshot_id === view?.current,
+  );
+  return current?.versions.find((item) => item.path === path)?.blob ?? null;
+}
+
+function buildInstruction(target: string, data: string): Instruction | null {
+  if (view === null) return null;
+  return {
+    contract: 1,
+    source: "human",
+    subject: "human:web",
+    capability: "write",
+    target,
+    arguments: { data },
+    snapshot: view.current,
+    expected_blob: expectedBlob(target),
+  };
+}
+
+function showFeedback(result: InstructionResult): void {
+  const html = renderFeedback(result);
+  if (!html) {
+    el.feedback.hidden = true;
+    return;
+  }
+  el.feedback.innerHTML = html;
+  el.feedback.hidden = false;
+  const retry = document.getElementById("retry");
+  if (retry !== null) {
+    retry.addEventListener("click", () => {
+      void retrySubmit();
+    });
+  }
+  const dismiss = document.getElementById("dismiss");
+  if (dismiss !== null) {
+    dismiss.addEventListener("click", () => {
+      el.feedback.hidden = true;
+    });
+  }
+}
+
+async function send(instruction: Instruction): Promise<void> {
+  if (busy) return;
+  busy = true;
+  el.write.disabled = true;
+  el.status.textContent = "提交中…";
+  try {
+    const result = await api.submit(instruction);
+    lastInstruction = instruction;
+    el.status.textContent = `${result.status} · ${result.refusal}`;
+    if (result.status === "ok") {
+      toast(`写入成功 · ${short(result.snapshot, 10)}`);
+      el.feedback.hidden = true;
+      el.payload.value = "";
+      selected = result.snapshot;
+      await load();
+    } else {
+      showFeedback(result);
+    }
+  } catch (error) {
+    if (error instanceof ApiError) {
+      toast(`${error.status} ${error.code}: ${error.message}`);
+      el.status.textContent = `${error.status} ${error.code}`;
+    } else {
+      toast("提交失败：服务不可达");
+    }
+  } finally {
+    busy = false;
+    el.write.disabled = false;
+  }
+}
+
+async function retrySubmit(): Promise<void> {
+  if (lastInstruction === null || view === null) return;
+  const base = lastInstruction;
+  const retry: Instruction = {
+    ...base,
+    snapshot: view.current,
+    expected_blob: expectedBlob(base.target),
+    idempotency_key: null,
+  };
+  await send(retry);
+}
+
+async function checkpoint(): Promise<void> {
+  el.checkpoint.disabled = true;
+  try {
+    const result = await api.checkpoint("web");
+    toast(
+      result.commit
+        ? `checkpoint ${short(result.commit, 10)}`
+        : "没有新快照可提交",
+    );
+  } catch (error) {
+    if (error instanceof ApiError) {
+      toast(`checkpoint 失败：${error.code}`);
+    }
+  } finally {
+    el.checkpoint.disabled = false;
+  }
+}
+
+el.list.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+    "[data-snapshot]",
+  );
+  if (button === null) return;
+  selected = button.dataset.snapshot ?? null;
+  renderAll();
+});
+
+document.querySelectorAll<HTMLButtonElement>(".tab").forEach((button) => {
+  button.addEventListener("click", () => {
+    tab = (button.dataset.tab as Tab) ?? "overview";
+    renderAll();
+  });
+});
+
+el.write.addEventListener("click", () => {
+  const target = el.target.value.trim();
+  if (target === "") {
+    toast("先填路径");
+    return;
+  }
+  const instruction = buildInstruction(target, el.payload.value);
+  if (instruction !== null) void send(instruction);
+});
+
+el.payload.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    el.write.click();
+  }
+});
+
+el.refresh.addEventListener("click", () => {
+  void load();
+});
+
+el.checkpoint.addEventListener("click", () => {
+  void checkpoint();
+});
+
+window.setInterval(() => {
+  if (!document.hidden && !busy) void load();
+}, 2000);
+
+void load();

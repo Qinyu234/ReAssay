@@ -24,6 +24,9 @@ mutants/
 # 编辑器/分享工具产物
 .trae-html-share-packages/
 
+# web 依赖（构建产物 web/dist 进版本库，保证无 Node 也能起）
+web/node_modules/
+
 # 测试跑出来的临时文件（pytest tmp_path 有时落到工作区）
 pytest-of-*/
 tmp*/

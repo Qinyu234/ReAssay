@@ -15,7 +15,7 @@
 | **阶段** | 设计阶段 + **kernel v1 纵向切片**（台账 / 记录-重放 / git 存史 / 首个 L6 客户端） |
 | **已定** | 三条总原则、四条硬约束、八个议题、七份模块接口 |
 | **未定** | 节拍器拍间隔、`authorize` 与 `verify` 的判定规则、bootstrap agent 形态、运行时抽象 |
-| **代码** | `src/myagi/kernel/`——授权/快照/事实/核验/预算可跑（257 测试）；PostgreSQL 台账、记录-重放、git 存史、naive Grant 判定、RDCW/USN 监控、证据 bundle、ReFS 原语、DuckDB 只读对账已接（可选依赖）；**最小 TUI**（`Instruction` 契约 + `ViewState`）与 AppContainer 门（Low IL 拒绝并提示；Medium+ 正向通过）；`src/myagi/` 节拍器原型保留（411 测试）；`judgment` 仍只有拒绝 |
+| **代码** | `src/myagi/kernel/`——授权/快照/事实/核验/预算可跑（268 测试）；PostgreSQL 台账、记录-重放、git 存史、naive Grant 判定、RDCW/USN 监控、证据 bundle、ReFS 原语、DuckDB 只读对账已接（可选依赖）；**最小 TUI**、**本地 HTTP + TypeScript 浏览器工作台**（`web/`，历史/差异/事实/待办 + 写入 + checkpoint）与 AppContainer 门（Low IL 拒绝并提示；Medium+ 正向通过）；`src/myagi/` 节拍器原型保留（411 测试）；`judgment` 仍只有拒绝 |
 
 ---
 
@@ -27,6 +27,7 @@
 | **知道要什么**（需求） | [docs/01-requirements.md](docs/01-requirements.md)（**撰写中**） |
 | **知道架构** | [docs/02-architecture.md](docs/02-architecture.md)（层级与模块边界） |
 | **看 kernel 实现了什么** | [docs/03-kernel.md](docs/03-kernel.md)（纵向切片、机制来源、留白） |
+| **看浏览器工作台** | [docs/assets/webui.png](docs/assets/webui.png)（本地 HTTP + TypeScript） |
 | **看原型代码怎么跑** | [src/README.md](src/README.md) |
 | **找外部依据** | [docs/research/](docs/research/README.md) |
 | **看参考代码库** | [research/](research/README.md) |
@@ -71,14 +72,16 @@ MyAgi/
 │   │                     bundle / evidence / contracts / session / persist /
 │   │                     ledger_pg / git_history / time_travel / replay /
 │   │                     monitor / query / refs / timeline / interface /
-│   │                     render / tui / appcontainer / cli
+│   │                     render / tui / server / appcontainer / cli
 │   ├── types.py          原型值类型（Ref / Snapshot / Entry / Evidence）
 │   ├── record.py         原型记录面：不可变条目
 │   ├── io_gate.py        原型 I/O 入口：唯一的外部接触点
 │   ├── metronome.py      原型节拍器：纯时序决策器，零 I/O
 │   └── judgment.py       行为判定：**只有拒绝，没有实现**
 │
-├── tests/         668 个测试：666 passed、2 skipped；除临时目录与显式 PG DSN 外不碰文件系统 / 网络 / 进程
+├── tests/         679 个测试：677 passed、2 skipped；除临时目录、显式 PG DSN 与本地回环外不碰网络
+│
+├── web/           浏览器客户端（TypeScript + esbuild；dist 已入库）
 │
 ├── docs/          设计文档（全部活的思考在这里）
 │   ├── 01-requirements.md  需求与唯一判据来源

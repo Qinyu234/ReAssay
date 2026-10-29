@@ -1,7 +1,7 @@
 # `src/` — 代码
 
-**版本：** 0.8（2026-10-29 新增 L6 契约、最小 TUI、AppContainer 门）
-**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片与 04 步骤 1–6、8–10 的 v1 内核（257 个测试，255 passed、2 skipped）。
+**版本：** 0.9（2026-10-29 新增本地 HTTP 接入与浏览器客户端）
+**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片与 04 步骤 1–6、8–10 的 v1 内核（268 个测试，266 passed、2 skipped）。
 **上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)、[docs/04-design.md](../docs/04-design.md)
 
 > `myagi/` 的旧模块保留为原型，**不被 kernel 复用**，也暂不迁移。
@@ -60,6 +60,7 @@
 | `interface.py` | L6 契约：`Instruction` 编解码、`Gateway`、`ViewState` | web 传输、任务/收件箱模型 |
 | `render.py` | 纯渲染：显示宽度、帧布局、CJK 截断 | 键盘、颜色、终端 I/O |
 | `tui.py` | 最小 TUI：历史/差异/事实/待办 + `:write`/`:read`/`:diff`/`:checkpoint`/`:retry` | 多窗口、任务管理、持久前端状态 |
+| `server.py` | 本地 HTTP：token / Host / Origin 校验，`dispatch` 与 socket 分离，SPA 静态文件 | REST 资源树、WebSocket、TLS、多用户 |
 | `appcontainer.py` | 步骤 7 的 AppContainer 门（`probe` / `AppContainerSandbox`） | 正向边界（Medium+ 通过；Low IL 拒绝并提示） |
 | `cli.py` | 只读检查 CLI | web、任务/收件箱模型 |
 

@@ -1,0 +1,254 @@
+"""本地 HTTP 接入：**传输错误与语义拒绝必须分开。**"""
+
+from __future__ import annotations
+
+import http.client
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from myagi.kernel.server import KernelServer
+from myagi.kernel import (
+    INSTRUCTION_CONTRACT,
+    Gateway,
+    Source,
+    Instruction,
+)
+
+
+def _grant(root: Path, subject: str = "human:web") -> None:
+    (root / "grants.jsonl").write_text(
+        json.dumps(
+            {
+                "grant_id": "g1",
+                "subject": subject,
+                "capability": "write",
+                "version": 1,
+                "paths": ["docs/"],
+                "issued_by": "human:alice",
+                "issued_at": 0.0,
+                "expires_at": 9999999999.0,
+                "max_cost": 0,
+                "snapshot": None,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+@pytest.fixture()
+def server(tmp_path: Path) -> Iterator[KernelServer]:
+    _grant(tmp_path)
+    running = KernelServer.start(
+        state_dir=tmp_path, paths=("docs/",), clock=lambda: 100.0
+    )
+    try:
+        yield running
+    finally:
+        running.shutdown()
+
+
+def _port(server: KernelServer) -> int:
+    return int(server.url.rsplit(":", 1)[1])
+
+
+def _request(
+    server: KernelServer,
+    method: str,
+    path: str,
+    payload: object | None = None,
+    *,
+    token: bool = True,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, dict[str, object] | bytes, dict[str, str]]:
+    conn = http.client.HTTPConnection("127.0.0.1", _port(server), timeout=5)
+    body = None
+    merged = {"Content-Type": "application/json"}
+    if token:
+        merged["Authorization"] = f"Bearer {server.token}"
+    if headers:
+        merged.update(headers)
+    if payload is not None:
+        body = json.dumps(payload).encode("utf-8")
+    try:
+        conn.request(method, path, body=body, headers=merged)
+        response = conn.getresponse()
+        raw = response.read()
+        response_headers = {k.lower(): v for k, v in response.getheaders()}
+        parsed: object
+        if raw and "json" in response_headers.get("content-type", ""):
+            parsed = json.loads(raw)
+        else:
+            parsed = raw
+        return response.status, parsed, response_headers
+    finally:
+        conn.close()
+
+
+def _instruction(server: KernelServer, text: str = "hello") -> dict[str, object]:
+    gateway = Gateway.open(state_dir=server.state_dir, paths=("docs/",))
+    view = gateway.view()
+    return Instruction(
+        source=Source.HUMAN,
+        subject="human:web",
+        capability="write",
+        target="docs/a.md",
+        arguments=(("data", text),),
+        snapshot=view.current,
+        expected_blob=None,
+    ).to_json()
+
+
+def test_health_requires_token(server: KernelServer) -> None:
+    status, payload, headers = _request(server, "GET", "/v1/health", token=False)
+
+    assert status == 401
+    assert headers["www-authenticate"] == "Bearer"
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "unauthorized"
+
+
+def test_health_returns_contract(server: KernelServer) -> None:
+    status, payload, _ = _request(server, "GET", "/v1/health")
+
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert payload["contract"] == INSTRUCTION_CONTRACT
+    assert payload["paths"] == ["docs"]
+
+
+def test_host_header_is_rejected(server: KernelServer) -> None:
+    conn = http.client.HTTPConnection("127.0.0.1", _port(server), timeout=5)
+    try:
+        conn.putrequest("GET", "/v1/health", skip_host=True)
+        conn.putheader("Host", "evil.example")
+        conn.putheader("Authorization", f"Bearer {server.token}")
+        conn.endheaders()
+        response = conn.getresponse()
+        payload = json.loads(response.read())
+    finally:
+        conn.close()
+
+    assert response.status == 403
+    assert payload["error"]["code"] == "host_rejected"
+
+
+def test_origin_is_rejected(server: KernelServer) -> None:
+    status, payload, _ = _request(
+        server,
+        "GET",
+        "/v1/health",
+        headers={"Origin": "https://evil.example"},
+    )
+
+    assert status == 403
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "origin_rejected"
+
+
+def test_preflight_allows_same_origin(server: KernelServer) -> None:
+    status, _, headers = _request(
+        server,
+        "OPTIONS",
+        "/v1/instructions",
+        token=False,
+        headers={"Origin": server.url},
+    )
+
+    assert status == 204
+    assert headers["access-control-allow-origin"] == server.url
+
+
+def test_submit_instruction_then_view(server: KernelServer) -> None:
+    status, payload, _ = _request(
+        server, "POST", "/v1/instructions", _instruction(server)
+    )
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert payload["status"] == "ok"
+
+    status, view, _ = _request(server, "GET", "/v1/view?facts=10")
+    assert status == 200
+    assert isinstance(view, dict)
+    assert len(view["snapshots"]) == 2
+    assert view["snapshots"][-1]["changes"][0]["path"] == "docs/a.md"
+
+
+def test_semantic_denial_is_200(server: KernelServer) -> None:
+    stale = _instruction(server, "one")
+    assert _request(server, "POST", "/v1/instructions", stale)[0] == 200
+
+    status, payload, _ = _request(
+        server, "POST", "/v1/instructions", stale
+    )
+
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert payload["status"] == "denied"
+    assert payload["refusal"] == "stale_snapshot"
+    assert payload["feedback"]["retryable"] is True
+
+
+def test_invalid_instruction_is_400(server: KernelServer) -> None:
+    status, payload, _ = _request(
+        server,
+        "POST",
+        "/v1/instructions",
+        {"source": "human", "subject": "a"},
+    )
+
+    assert status == 400
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "invalid_instruction"
+
+
+def test_read_snapshot_file(server: KernelServer) -> None:
+    _request(server, "POST", "/v1/instructions", _instruction(server, "hello"))
+
+    status, view, _ = _request(server, "GET", "/v1/view")
+    assert isinstance(view, dict)
+    current = view["current"]
+
+    status, body, headers = _request(
+        server, "GET", f"/v1/snapshots/{current}/files/docs/a.md"
+    )
+    assert status == 200
+    assert body == b"hello"
+    assert "text/plain" in headers["content-type"]
+
+
+def test_checkpoint_endpoint(tmp_path: Path) -> None:
+    pytest.importorskip("dulwich")
+    _grant(tmp_path)
+    running = KernelServer.start(state_dir=tmp_path, paths=("docs/",))
+    try:
+        _request(running, "POST", "/v1/instructions", _instruction(running))
+        status, payload, _ = _request(
+            running, "POST", "/v1/checkpoints", {"message": "web"}
+        )
+        assert status == 200
+        assert isinstance(payload, dict)
+        assert payload["commit"]
+    finally:
+        running.shutdown()
+
+
+def test_static_index_injects_token(tmp_path: Path) -> None:
+    _grant(tmp_path)
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text(
+        "<meta name='token' content='__MYAGI_TOKEN__'>", encoding="utf-8"
+    )
+    running = KernelServer.start(
+        state_dir=tmp_path, paths=("docs/",), web_dir=web
+    )
+    try:
+        status, body, _ = _request(running, "GET", "/", token=False)
+        assert status == 200
+        assert running.token.encode() in body
+    finally:
+        running.shutdown()

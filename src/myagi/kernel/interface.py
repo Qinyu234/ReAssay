@@ -42,6 +42,7 @@ __all__ = [
     "FactRow",
     "ViewState",
     "Gateway",
+    "result_to_json",
 ]
 
 
@@ -221,6 +222,14 @@ class ChangeRow:
     before_blob: str | None
     after_blob: str | None
 
+    def to_json(self) -> dict[str, object]:
+        return {
+            "kind": self.kind,
+            "path": self.path,
+            "before_blob": self.before_blob,
+            "after_blob": self.after_blob,
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class SnapshotRow:
@@ -237,6 +246,18 @@ class SnapshotRow:
                 return blob
         return None
 
+    def to_json(self) -> dict[str, object]:
+        return {
+            "ordinal": self.ordinal,
+            "snapshot_id": self.snapshot_id,
+            "parent": self.parent,
+            "paths": list(self.paths),
+            "versions": [
+                {"path": path, "blob": blob} for path, blob in self.versions
+            ],
+            "changes": [change.to_json() for change in self.changes],
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class PendingRow:
@@ -248,6 +269,17 @@ class PendingRow:
     updated_at: float
     note: str | None
 
+    def to_json(self) -> dict[str, object]:
+        return {
+            "action_id": self.action_id,
+            "capability": self.capability,
+            "target": self.target,
+            "actor": self.actor,
+            "state": self.state,
+            "updated_at": self.updated_at,
+            "note": self.note,
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class FactRow:
@@ -257,6 +289,16 @@ class FactRow:
     snapshot: str
     at: float
     payload: str
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "seq": self.seq,
+            "kind": self.kind,
+            "subject": self.subject,
+            "snapshot": self.snapshot,
+            "at": self.at,
+            "payload": self.payload,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,6 +310,35 @@ class ViewState:
     snapshots: tuple[SnapshotRow, ...]
     pending: tuple[PendingRow, ...]
     facts: tuple[FactRow, ...]
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "current": self.current,
+            "paths": list(self.paths),
+            "snapshots": [row.to_json() for row in self.snapshots],
+            "pending": [row.to_json() for row in self.pending],
+            "facts": [row.to_json() for row in self.facts],
+        }
+
+
+def result_to_json(result: Result) -> dict[str, object]:
+    """`Result` 的线上形态。**bytes 不外传；要读文件走快照端点。**"""
+    return {
+        "status": result.status.value,
+        "snapshot": result.snapshot,
+        "action_id": result.action_id,
+        "grant_id": result.grant_id,
+        "detail": result.detail,
+        "refusal": result.refusal.value,
+        "feedback": (
+            None if result.feedback is None else result.feedback.to_json()
+        ),
+        "artifact": result.artifact,
+        "trace": {
+            "trace_id": result.trace.trace_id,
+            "span_id": result.trace.span_id,
+        },
+    }
 
 
 class Gateway:

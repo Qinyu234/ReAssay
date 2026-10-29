@@ -184,6 +184,7 @@ from .interface import (
     PendingRow,
     SnapshotRow,
     ViewState,
+    result_to_json,
 )
 from .render import clip, display_width, pad, render
 from .session import (
@@ -400,4 +401,5 @@ __all__ = [
     "render",
     "replay_call",
     "replay_key",
+    "result_to_json",
 ]
