@@ -39,6 +39,7 @@
 | **新 UI 骨架** | `/preview`：project/session、tick 时间线、任务追踪/发布、IDE 模式；**mock 数据，不调用后端 API** |
 | **测试** | **698 个**（696 passed、2 skipped）；`mypy` 39 个源文件；`tsc --noEmit` 与前端构建通过 |
 | **未定** | 节拍器拍间隔、`authorize` / `verify` 的判定规则、bootstrap agent 形态、运行时抽象（详见 [01 §8](docs/01-requirements.md)） |
+| **地基六条**（2026-10-30） | 机密不可读（H5）、内核不可改（H6）、权限只有读/写/执行、执行收敛到最小 bash、heartbeat 并发沿用原型、裁决默认给人（X-14）。**H5/H6 尚无实现**，见 [03 §6](docs/03-kernel.md) |
 
 ---
 
@@ -190,8 +191,8 @@ Reassay/
 判据**只在** [01](docs/01-requirements.md) 里，README 不复制：
 
 - 三条总原则：[01 §2](docs/01-requirements.md)
-- 四条硬约束（H1–H4）：[01 §3](docs/01-requirements.md)
-- 八个议题（§6）与未定项（§8）：[01](docs/01-requirements.md)
+- 硬约束（H1–H6）：[01 §3](docs/01-requirements.md)
+- 议题（§6，含 2026-10-30 的 §6.8 九条决定）与未定项（§8）：[01](docs/01-requirements.md)
 - 术语表：[01 §9](docs/01-requirements.md)
 
 文档规矩：

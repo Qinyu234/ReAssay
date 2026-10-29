@@ -1,7 +1,8 @@
 # Kernel v1：一条可运行的纵向切片
 
-**更新：** 2026-10-29
+**更新：** 2026-10-30
 **状态：** 实现设计（候选）。判据仍只在 [01-requirements.md](01-requirements.md)；层级仍以 [02-architecture.md](02-architecture.md) 为准。
+**本轮增量（2026-10-30）：** 用户九条决定先在判据层落定——[01 §3](01-requirements.md) 新增 **H5 机密不可读**、**H6 内核不可改**；§4 新增 **X-13**、**X-14**；§6.1/§6.2/§6.3/§6.6/§6.7 与 §8 收窄（heartbeat 沿用原型、time travel 默认重算、权限收成读/写/执行、执行收敛到最小 bash、C ABI 冻结、裁决默认给人、executor 等注册表、Goal/Eval/Policy 后置）。**kernel 代码本轮未改**；对应留白写进 §6 的 H5/H6 两行。
 **目的：** 把 02 §7 的生长顺序第 1、2 步落成代码：先钉住语义，再跑通
 `输入 → 授权 → 受控读写 → 记录 → 独立核验`。**没有设计的地方留白，不补默认值。**
 **本轮增量（2026-10-29）：** 按 [04-design.md](04-design.md) §9 的步骤 1–4 落了
@@ -554,29 +555,34 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 
 | 留白 | 卡在 | 现在的行为 |
 |---|---|---|
+| **机密不可读（H5）** | 01 §3、§8.10、§8.11；机密范围的内容与维护者未定；间接读取的挡法未比较 | **完全没有实现**。`read` 能力、bash 输出、`/v1/snapshots/{id}/files/{path}` 路由、快照收录、事实落盘都没有机密判断；`docs/` 下任何文件都能进快照与事实。这不是"没做完"，是**这一层还不存在** |
+| **内核不可改的路径检查（H6）** | 01 §3；需要遍历全部入口，尚未设计 | 五项语义各自成立（默认拒绝、CAS `superseded`、事实链、WAL 先于台账、一拍一快照的意图），但**没有一条测试在验"不存在绕过路径"**；H6 目前是纪律，不是被钉住的判定点 |
+| **裁决默认给人（X-14）** | 01 §4；待裁决队列与前端裁决面板未建 | 现状相反：`ConflictFeedback` 直接回发起方，前端给「基于当前快照重试」按钮。**没有"报错给人"的通道** |
+| **执行能力（最小 bash 路径）** | 01 §6.3、§8.12；方向已定，形态未定 | kernel **没有 exec 能力**（`session.py` 只登记 `read`/`write`）；原型 `runners.run_bash` 存在但不被 kernel 复用，且默认拒绝执行 |
+| **tick 粒度索引（heartbeat 并发）** | 01 §6.1、§8.13；规则沿用原型 | kernel 里**没有 tick 概念**，只有 `tasks.jsonl`；`/preview` 的时间线是前端 mock。移植是独立任务 |
+| **Goal / Eval / Policy 本体** | 01 §6.6：地基完成后才做 | 只有 `contracts.py` 的数据结构与 H4 钉住；**本轮不推进** |
 | 授权策略：谁、在什么条件下发 grant | 01 §6.3 未定；需能负责的人 | `GrantLedger` 只校验已发出的 grant，不产生 grant |
+| 授权策略内容（谁写规则、默认值） | 01 §6.3 未定，需能负责的人 | 已有 naive 判定引擎；**没有预置策略内容** |
 | 语义核验：产物是否达成 Goal/Eval | 01 §2.3、§6.5；评测基础设施未就绪 | `VerificationStatus.SEMANTIC_UNRESOLVED` |
 | Eval 评分与 Policy 比较 | 01 §8.1、§8.2 | 只有数据结构与覆盖检查 |
 | Bootstrap / IntentConfig 生成 | 01 §6.4、§8.5 | 只有 `IntentConfig` 数据与确认状态 |
-| time travel 的 `--at-op` 继续写 / 分歧操作 | 01 §8.9 | 已能按快照只读、fork、撤销当前快照；不能从历史中间节点继续写 |
-| 重算（重新推理） | 需要 provider 与 batch invariance | 只有记录-重放；不假装重算已实现 |
+| time travel 的 `--at-op` 继续写 / 分歧操作 | 01 §8.9 | 已能按快照只读、fork、撤销当前快照；不能从历史中间节点继续写。**方向已定：默认重算，快照是例外**（01 §6.2） |
+| 重算（重新推理）本体 | 需要 provider 与 batch invariance | 只有记录-重放；**不假装重算已实现**。注意方向已改：重算成为主干，重放降为配件 |
 | 补偿执行 | 需要真实外部副作用与 H2 授权 | `Capability.inverse` 只声明；执行逆元未接 |
-| 语义冲突仲裁（暂停 + 双方审计） | 01 §6.2 已确认，无成熟整体可抄 | 未实现；race 已有 typed feedback，语义审计编排仍缺 |
+| 语义冲突仲裁（暂停 + 双方审计） | 01 §6.2 已确认，无成熟整体可抄 | 未实现；typed feedback 有，审计编排仍缺 |
 | OS 强制执行（正向） | 01 §6.2 已确认归 OS 层；AppContainer 是 partial | 原语与拒绝路径已实现；Medium+ 下正向通过；Low IL 报 `0x80070005` 并提示修复 |
 | 被动监控接入工作区 | 已有 RDCW 在线事件 + USN 读取 | 未实现"读后检测 → 反馈/重取"的读守卫；未接工作集范围 |
-| 授权策略内容（谁写规则、默认值） | 01 §6.3 未定，需能负责的人 | 已有 naive 判定引擎；**没有预置策略内容** |
-| 两层批、超时、并发仲裁 | 01 §6.1 未定 | 单线程、同步调用 |
+| 两层批、超时、并发仲裁 | 01 §6.1 未定 | 单线程、同步调用；节拍级并发按原型规则，尚未移植 |
 | pending 跨进程收敛 | 单进程已可对账；无调度器/重试策略 | 手动调用 `expired()` / `reconcile_expired()`；取消仍留 pending |
 | 签名 / 时间戳 / 布局验证 | 04 §9 步骤 8 阈值未到 | bundle 装配与签名 seam 已有；sigstore、RFC 3161、布局验证未接 |
 | 物化加速（ReFS block cloning） | 已有受控原语；本机无 ReFS 卷 | `refs.clone_file` 在非 ReFS 显式拒绝；正向测试跳过 |
 | 台账查询与写入同步 | 只读 DuckDB 层已有 | 导出/同步与 Parquet 冷归档调度未做 |
 | checkpoint 调度 | 01 §6.1 批参数未定 | `Gateway.checkpoint()` 手动/前端触发；没有自动节奏，也不按写提交 |
-| TUI 之外的交互面 | 01 §6.6 的收件箱模型、两种形式怎么切 | **HTTP + 浏览器 + Tauri 壳 + task/execution 索引已落地**；executor/workflow、stdio 第二传输、安装包与 Python 打包留白 |
+| TUI 之外的交互面 | 01 §6.6 的收件箱模型、两种形式怎么切 | HTTP + 浏览器 + Tauri 壳 + task/execution 索引已落地；executor/workflow、stdio 第二传输、安装包与 Python 打包留白 |
 
 ---
 
 ## 7. 怎么跑
-
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests -k kernel -q
 .\.venv\Scripts\python.exe -m pytest -q
