@@ -11,6 +11,8 @@
 
 ## 现在的状态
 
+2026-10-29（续三）：**Tauri 桌面壳。** `desktop/` 用 Tauri 2 + 系统 WebView2 拉起 `uv run python -m myagi.kernel.server`，等 `<state>/server.json` 后把窗口导航到本地 HTTP，退出时 `taskkill /T` 清进程树并删发现文件；不复制前端、不复制内核。本机工作区是 Low 完整性，Low 进程创建 WebView2 会 `E_ACCESSDENIED`，`build.ps1` 构建后把 exe relabel 成 Medium。截图见 [assets/desktop.png](assets/desktop.png)。
+
 2026-10-29（续二）：**本地 HTTP + 浏览器客户端。** 新增 `server.py`（只绑 `127.0.0.1`、Bearer token、Host/Origin 校验、语义结果 200、`dispatch` 与 socket 分离）与 `web/` TypeScript 客户端（历史/差异/事实/待办 + 写入指令 + checkpoint + 竞争反馈重试），视觉沿用 [executor-workbench.html](executor-workbench.html)，截图见 [assets/webui.png](assets/webui.png)。传输按用户决定走本地 HTTP，stdio 后置。kernel 268 个测试（266 passed、2 skipped），全仓 679 个（677 passed、2 skipped），`mypy` 38 个源文件无错误。
 
 2026-10-29（续）：**L6 首个客户端、WAL/checkpoint 分离。** 新增 `Instruction` 线上契约（严格解析，未知字段整体失败）、`Gateway`（装 `grants.jsonl`，默认拒绝）、`ViewState` 与纯渲染器、最小 TUI（`--once` 可测试；`:write`/`:read`/`:diff`/`:checkpoint`/`:retry`）；`Kernel.submit` 改为**先写 WAL、再写台账**，写不进 WAL 抛 `SnapshotPersistFailed`；git commit 改为 `Gateway.checkpoint()` **批量**提交，不按心跳逐个 commit（git commit 存全量快照树）。前端语言按用户意见走 **TypeScript**，Python TUI 只作参考客户端。步骤 7 的 AppContainer 先报 `0x80070005`，定位为 `.venv` 的 Low 完整性标签；改为 Medium 后 profile 与容器进程正向通过，Low IL 仍拒绝并提示修复。kernel 257 个测试（255 passed、2 skipped），全仓 668 个测试（666 passed、2 skipped），`mypy` 37 个源文件无错误。

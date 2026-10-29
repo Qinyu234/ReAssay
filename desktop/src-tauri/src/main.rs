@@ -1,0 +1,218 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! 极薄的桌面壳：**不承载语义，只负责把本地 HTTP 页面装进窗口。**
+//!
+//! 启动顺序：
+//! 1. 找到仓库根（`MYAGI_ROOT` 或向上找 `pyproject.toml`）；
+//! 2. 用 `uv run python -m myagi.kernel.server` 拉起本地服务；
+//! 3. 等 `<state>/server.json` 出现，把窗口导航到它；
+//! 4. 退出时杀掉子进程。
+//!
+//! 前端仍是 `web/dist`，内核仍是同一个 `KernelServer`；桌面壳不复制任何语义。
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
+
+use tauri::{AppHandle, Manager, RunEvent};
+
+struct ServerState(Arc<Mutex<Option<(Child, PathBuf)>>>);
+
+fn main() {
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let state = Arc::new(Mutex::new(None));
+            app.manage(ServerState(state.clone()));
+            if let Some(window) = app.get_webview_window("main") {
+                let exit_state = state.clone();
+                window.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::Destroyed) {
+                        stop_server(&exit_state);
+                    }
+                });
+            }
+            let handle = app.handle().clone();
+            thread::spawn(move || {
+                if let Err(error) = start_and_navigate(&handle, &state) {
+                    show_error(&handle, &error);
+                }
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to build MyAgi");
+
+    app.run(|app_handle, event| {
+        if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+            if let Some(state) = app_handle.try_state::<ServerState>() {
+                stop_server(&state.0);
+            }
+        }
+    });
+}
+
+fn start_and_navigate(
+    app: &AppHandle,
+    state: &Arc<Mutex<Option<(Child, PathBuf)>>>,
+) -> Result<(), String> {
+    let root = find_root()?;
+    let state_dir = env::var("MYAGI_STATE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root.join(".myagi"));
+    fs::create_dir_all(&state_dir).map_err(|error| {
+        format!("无法创建状态目录 {}：{error}", state_dir.display())
+    })?;
+
+    let discovery = state_dir.join("server.json");
+    // 上一次异常退出可能留下指向死端口的 server.json；先删掉再等新的。
+    let _ = fs::remove_file(&discovery);
+
+    let paths = env::var("MYAGI_PATHS").unwrap_or_else(|_| "docs".to_string());
+    let log_path = state_dir.join("desktop-server.log");
+    let log = fs::File::create(&log_path)
+        .map_err(|error| format!("无法写 {}：{error}", log_path.display()))?;
+    let log_err = log
+        .try_clone()
+        .map_err(|error| format!("无法复制日志句柄：{error}"))?;
+
+    let mut command = Command::new("uv");
+    command
+        .args([
+            "run",
+            "python",
+            "-m",
+            "myagi.kernel.server",
+            "--state",
+        ])
+        .arg(&state_dir)
+        .current_dir(&root)
+        .stdout(Stdio::from(log))
+        .stderr(Stdio::from(log_err));
+    for path in paths.split(';').filter(|item| !item.trim().is_empty()) {
+        command.args(["--paths", path.trim()]);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+
+    let child = command.spawn().map_err(|error| {
+        format!(
+            "无法启动 `uv run python -m myagi.kernel.server`：{error}\n\
+             确认 uv 在 PATH 上，或设置 MYAGI_ROOT / MYAGI_STATE。日志：{}",
+            log_path.display()
+        )
+    })?;
+    if let Ok(mut guard) = state.lock() {
+        *guard = Some((child, discovery.clone()));
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(40);
+    loop {
+        if let Ok(mut guard) = state.lock() {
+            if let Some((child, _)) = guard.as_mut() {
+                if let Ok(Some(status)) = child.try_wait() {
+                    return Err(format!(
+                        "本地服务提前退出（{status}）。日志：{}",
+                        log_path.display()
+                    ));
+                }
+            }
+        }
+        if let Ok(text) = fs::read_to_string(&discovery) {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                if let Some(url) = value.get("url").and_then(|item| item.as_str()) {
+                    if url.starts_with("http://127.0.0.1:") {
+                        navigate(app, url);
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        if Instant::now() > deadline {
+            return Err(format!(
+                "等待 server.json 超时。日志：{}",
+                log_path.display()
+            ));
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
+}
+
+fn navigate(app: &AppHandle, url: &str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let quoted = serde_json::to_string(url).unwrap_or_else(|_| "\"\"".into());
+        let _ = window.eval(&format!("window.location.replace({quoted});"));
+    }
+}
+
+fn show_error(app: &AppHandle, message: &str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let quoted =
+            serde_json::to_string(message).unwrap_or_else(|_| "\"\"".into());
+        let _ = window.eval(&format!("window.myagiError({quoted});"));
+    }
+    eprintln!("{message}");
+}
+
+fn find_root() -> Result<PathBuf, String> {
+    if let Ok(value) = env::var("MYAGI_ROOT") {
+        let path = PathBuf::from(value);
+        if path.join("pyproject.toml").is_file() {
+            return Ok(path);
+        }
+        return Err(format!(
+            "MYAGI_ROOT={} 下没有 pyproject.toml",
+            path.display()
+        ));
+    }
+    if let Ok(cwd) = env::current_dir() {
+        if let Some(found) = walk_up(&cwd) {
+            return Ok(found);
+        }
+    }
+    if let Ok(exe) = env::current_exe() {
+        if let Some(found) = exe.parent().and_then(walk_up) {
+            return Ok(found);
+        }
+    }
+    Err("找不到 MyAgi 仓库根；设置 MYAGI_ROOT 指向包含 pyproject.toml 的目录。".into())
+}
+
+fn walk_up(start: &Path) -> Option<PathBuf> {
+    let mut current = start.to_path_buf();
+    loop {
+        if current.join("pyproject.toml").is_file() {
+            return Some(current);
+        }
+        if !current.pop() {
+            return None;
+        }
+    }
+}
+
+fn stop_server(state: &Arc<Mutex<Option<(Child, PathBuf)>>>) {
+    let taken = match state.lock() {
+        Ok(mut guard) => guard.take(),
+        Err(_) => None,
+    };
+    if let Some((mut child, discovery)) = taken {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = Command::new("taskkill")
+                .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                .creation_flags(0x0800_0000)
+                .status();
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = fs::remove_file(discovery);
+    }
+}

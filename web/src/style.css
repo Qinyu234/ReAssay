@@ -23,6 +23,7 @@ body {
   font: 14px/1.5 var(--sans);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -172,7 +173,10 @@ textarea:focus, .field:focus-within { border-color: #b9cbaa; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 @media (max-width: 1100px) {
-  .app { grid-template-columns: 240px minmax(420px, 1fr); }
+  .app { grid-template-columns: 210px minmax(320px, 1fr) 250px; }
+}
+@media (max-width: 820px) {
+  .app { grid-template-columns: 210px minmax(320px, 1fr); }
   .context { display: none; }
 }
 @media (max-width: 760px) {

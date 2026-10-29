@@ -1,0 +1,61 @@
+# `desktop/` — Tauri 桌面壳
+
+**状态：** 第一版（2026-10-29）。Tauri 2 + 系统 WebView2。
+它不复制前端，也不复制内核：启动 Python 的本地 HTTP 服务，然后把窗口导航到它。
+
+```text
+myagi-desktop.exe
+  └─ 找仓库根（MYAGI_ROOT 或向上找 pyproject.toml）
+  └─ uv run python -m myagi.kernel.server --state <state> --paths <paths>
+  └─ 等 <state>/server.json
+  └─ window.location.replace(http://127.0.0.1:<port>)
+  └─ 退出时 taskkill /T 子进程树，删 server.json
+```
+
+## 前置
+
+- Windows 10/11 + WebView2（Win11 自带）；
+- Rust（`rustup`，MSVC target）与 VS Build Tools 的 C++ 链接器；
+- `uv` 在 PATH 上（用来拉起内核）；
+- 已构建的 `web/dist`（仓库里已入库）。
+
+## 构建
+
+```powershell
+cd desktop
+.\build.ps1            # debug
+.\build.ps1 -Release   # release
+```
+
+产物：`src-tauri/target/<profile>/myagi-desktop.exe`。
+
+**为什么要 relabel**：当前工作区被 DSH 标成 Low 完整性，Low 进程创建 WebView2
+会 `E_ACCESSDENIED`。`build.ps1` 会把 exe 改成 Medium；手工构建时也要做：
+
+```powershell
+icacls .\src-tauri\target\debug\myagi-desktop.exe /setintegritylevel Medium
+```
+
+## 运行
+
+```powershell
+$env:MYAGI_STATE = "C:\path\to\state"   # 默认 <repo>/.myagi
+$env:MYAGI_PATHS = "docs"               # 多个前缀用 ; 分隔
+.\src-tauri\target\debug\myagi-desktop.exe
+```
+
+状态目录里需要 `grants.jsonl` 才允许写，浏览器主体是 `human:web`。
+
+## 它不是
+
+- 不是安装包：`--no-bundle` 只出 exe，没有 WiX/NSIS；
+- 不捆绑 Python：依赖仓库与 `uv`，打包 Python 是后续独立任务；
+- 不持有语义：窗口里就是 `web/dist`，同一条 HTTP 契约。
+
+## 已知限制
+
+- 启动失败（`uv` 不在 PATH、找不到仓库根）会显示在加载页，并把服务日志写到
+  `<state>/desktop-server.log`；
+- 进程树清理靠 `taskkill /T`，Windows 上比 Unix 的信号粗；
+- 没有单实例锁：同时开两个窗口会各自拉一个服务（端口不同，状态目录相同）；
+- High DPI 下 WebView2 的截图/PrintWindow 可能截到旧帧，实际页面以浏览器为准。

@@ -410,6 +410,29 @@ CreateProcess(security capabilities)   → 0
 **不做**：REST 资源树、WebSocket、TLS、多用户、HTTP 层自动 checkpoint。
 `dispatch()` 不碰 socket，将来加 stdio 是同一函数的第二个适配器。
 
+### 4.16 Tauri 桌面壳（`desktop/`）
+
+**薄到只做进程生命周期。** Tauri 2 + 系统 WebView2；窗口内容仍是
+`http://127.0.0.1:<port>`，不复制前端、不复制内核。
+
+```text
+myagi-desktop.exe
+  → 找仓库根（MYAGI_ROOT 或向上找 pyproject.toml）
+  → uv run python -m myagi.kernel.server --state <state> --paths <paths>
+  → 等 <state>/server.json
+  → window.location.replace(url)
+  → 退出时 taskkill /PID <uv> /T /F，删 server.json
+```
+
+- 启动参数用环境变量：`MYAGI_STATE`、`MYAGI_PATHS`（`;` 分隔）、`MYAGI_ROOT`；
+- 服务日志写 `<state>/desktop-server.log`，启动失败显示在加载页；
+- **没有捆绑 Python**：依赖仓库与 `uv`，打包是后续独立任务；
+- **没有单实例锁**：两个窗口会各拉一个服务（端口不同、状态目录相同）；
+- 本机工作区是 Low 完整性，Low 进程创建 WebView2 会 `E_ACCESSDENIED`；
+  `desktop/build.ps1` 在构建后把 exe relabel 成 Medium（环境动作，不进仓库）。
+
+![桌面壳](assets/desktop.png)
+
 ---
 
 ## 5. 对判据的落点
@@ -448,6 +471,7 @@ CreateProcess(security capabilities)   → 0
 | 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |
 | L6：HTTP 接入 | `server.Api.dispatch` 与 socket 分离；Host/Origin/token 三层校验 | `test_kernel_server.py` |
 | 浏览器客户端 | `web/src/*.ts`：指令编译、反馈、快照/差异/事实/待办 | 手工冒烟 + 截图 `docs/assets/webui.png` |
+| 桌面壳 | `desktop/src-tauri/src/main.rs`：拉服务、等 `server.json`、导航、清理进程树 | 手工启动 + 窗口截图 `docs/assets/desktop.png` |
 
 ---
 
@@ -472,7 +496,7 @@ CreateProcess(security capabilities)   → 0
 | 物化加速（ReFS block cloning） | 已有受控原语；本机无 ReFS 卷 | `refs.clone_file` 在非 ReFS 显式拒绝；正向测试跳过 |
 | 台账查询与写入同步 | 只读 DuckDB 层已有 | 导出/同步与 Parquet 冷归档调度未做 |
 | checkpoint 调度 | 01 §6.1 批参数未定 | `Gateway.checkpoint()` 手动/前端触发；没有自动节奏，也不按写提交 |
-| TUI 之外的交互面 | 01 §6.6 的任务/收件箱模型、两种形式怎么切 | **HTTP + 浏览器已落地**（历史/差异/事实/待办 + 写入 + checkpoint）；桌面 App 外壳、任务模型、stdio 第二传输留白 |
+| TUI 之外的交互面 | 01 §6.6 的任务/收件箱模型、两种形式怎么切 | **HTTP + 浏览器 + Tauri 壳已落地**；任务模型、stdio 第二传输、安装包与 Python 打包留白 |
 
 ---
 
@@ -546,6 +570,21 @@ uv run python -m myagi.kernel.server --state .state --paths docs --open
 
 服务只绑 `127.0.0.1`，URL 与 token 写在 `.state/server.json`；`Ctrl-C` 停止并
 删掉该文件。首页的 token 由服务端注入，不需要手工填。
+
+### 7.3 Tauri 桌面壳
+
+```powershell
+cd desktop
+.\build.ps1                 # 需要 Rust + VS Build Tools + WebView2
+$env:MYAGI_STATE = "..\.state"
+$env:MYAGI_PATHS = "docs"
+.\src-tauri\target\debug\myagi-desktop.exe
+```
+
+壳会自己拉起 `uv run python -m myagi.kernel.server`，等 `server.json` 后把窗口
+导航过去；关闭窗口时 `taskkill /T` 清掉进程树并删 `server.json`。
+`build.ps1` 会把 exe relabel 成 Medium——本机工作区是 Low，Low 进程开
+WebView2 会被拒绝。
 
 ---
 
