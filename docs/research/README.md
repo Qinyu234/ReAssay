@@ -9,11 +9,12 @@
 
 ---
 
-## 十四份汇总
+## 十五份汇总
 
 | 文件 | 内容 |
 |---|---|
-| **[tool-environment.md](tool-environment.md)** | **工具环境（"给模型包一层"）**（2026-10-30）：模型怎么发指令、`bash` 的完整命令文法、允许清单里的可逆/只读指令与禁止项、**虚与实的边界**（哪些可以"我说了算"、哪些必须为真） |
+| **[compiler-layer.md](compiler-layer.md)** | **编译层**（2026-10-30）：输出解析 → compiler 展开成**原子操作** → 授权 → 执行；命令是 macro（只是标注）；一套解析器管所有前缀；九个原子操作目录；macro 展开示例；语言范围 |
+| **[tool-environment.md](tool-environment.md)** | **工具环境（"给模型包一层"）**（2026-10-30）：模型怎么发指令、命令文法、命令到原子操作的展开与权限归类、**虚与实的边界**（哪些可以"我说了算"、哪些必须为真） |
 | **[minimal-tools-contract.md](minimal-tools-contract.md)** | **最小工具契约（参数级）**（2026-10-30，v0.4）：read / write / edit / bash / todo 的字段与**真实返回**（Pi 源码原文）、`edit` 模糊匹配的实测边界、`bash` 作为**名义工具 + 解析器 + 静态注册表**的流水线；错误码与可重试性 |
 | **[minimal-tools-audit.md](minimal-tools-audit.md)** | **最小工具审计**（2026-10-30）：Pi 默认四工具 / mini-swe-agent 单 bash / DSH 两层边界的一手事实；判据 → 工具的逐行表；结论是四个工具与三条未答问题 |
 | **[external-practice.md](external-practice.md)** | 合并原五份调研：Pi / Cordis / mini-swe-agent / Scion / C 端框架 / CC-OpenCode-AMP / SWE 明星 / 议题四五文献；**§9.5 沙箱调研** |
@@ -37,7 +38,8 @@
 
 | 想知道 | 读 |
 |---|---|
-| **模型怎么用这些工具、bash 有哪些允许的命令、哪些是虚的** | [tool-environment.md](tool-environment.md) |
+| **模型输出怎么变成内核能执行的原子操作** | [compiler-layer.md](compiler-layer.md) |
+| **模型怎么用这些工具、能写哪些命令、哪些是虚的** | [tool-environment.md](tool-environment.md) |
 | **五个工具各自有哪些参数、错误码、可不可重试** | [minimal-tools-contract.md](minimal-tools-contract.md) |
 | **最小工具集该有哪几个、每个缺了违反哪条判据** | [minimal-tools-audit.md](minimal-tools-audit.md) |
 | Pi 的九条接缝、`durable` 八条不变量 | external-practice §1 |
