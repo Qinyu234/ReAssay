@@ -1,10 +1,32 @@
 # Reassay
 
-**一个以可优化性为第一约束的 Agent 工程方法。**
+**以可优化性为第一约束的 Agent 工程方法。**
 
-不是框架，不是 SDK，不是产品。是**一套判据 + 一份设计**，用来回答一个问题：
+不是框架，不是 SDK，不是产品。是**一套判据 + 一份设计 + 一条可运行的纵向切片**，用来回答：
 
 > **在模型不完全可靠的前提下，如何让整个工作系统仍然可用、可理解、可纠正、可优化？**
+
+**现在的位置：** 设计文档可读，kernel 可跑；真实工作台在 `/`，新界面骨架在 `/preview`（纯前端 mock）。
+
+---
+
+## 30 秒导航
+
+| 我想…… | 入口 |
+|---|---|
+| 先知道这个项目**要什么** | [01 需求](docs/01-requirements.md)（**唯一判据来源**，v0.1 草案） |
+| 看**层级与模块边界** | [02 架构](docs/02-architecture.md)（候选；L0–L6） |
+| 看**为什么这样组装** | [04 设计](docs/04-design.md)（路线 1：git 存史 + PostgreSQL 台账） |
+| 看 **kernel 实际做了什么** | [03 kernel](docs/03-kernel.md)（实现记录、机制来源、留白） |
+| **跑起来 / 跑测试** | [快速开始](#快速开始) |
+| 看**真实工作台** | [任务页](docs/assets/tasks.png) · [快照页](docs/assets/webui.png)；起服务后访问 `/` |
+| 看**新 UI 骨架** | [对话](docs/assets/preview.png) · [时间线](docs/assets/preview-timeline.png) · [tick 详情](docs/assets/preview-tick.png) · [IDE](docs/assets/preview-ide.png)；起服务后访问 `/preview` |
+| 找**外部证据** | [docs/research](docs/research/README.md) · [REFERENCE](docs/REFERENCE.md) |
+| 看**参考代码库** | [research/](research/README.md)（只读，不参与构建） |
+| 知道**怎么协作** | [.dsh/skills](.dsh/skills/README.md) |
+| 看**文档总目录** | [docs/README](docs/README.md)（活文件、冻结区与变更记录） |
+
+如果要按一条线读：**01 → 02 → 04 → 03**。
 
 ---
 
@@ -12,124 +34,157 @@
 
 | 项 | 状态 |
 |---|---|
-| **阶段** | 设计阶段 + **kernel v1 纵向切片**（台账 / 记录-重放 / git 存史 / 首个 L6 客户端） |
-| **已定** | 三条总原则、四条硬约束、八个议题、七份模块接口 |
-| **未定** | 节拍器拍间隔、`authorize` 与 `verify` 的判定规则、bootstrap agent 形态、运行时抽象 |
-| **代码** | `src/reassay/kernel/`——授权/快照/事实/核验/预算可跑（287 测试）；PostgreSQL 台账、记录-重放、git 存史、naive Grant 判定、RDCW/USN 监控、证据 bundle、ReFS 原语、DuckDB 只读对账已接（可选依赖）；**最小 TUI**、**本地 HTTP + TypeScript 浏览器工作台**（`web/`，任务页/执行审计 + 历史/差异/事实/待办 + 写入 + checkpoint + 快照文件查看/载入编辑器/逐行差异 + fork）与 **Tauri 桌面壳**（`desktop/`，单实例锁）与 AppContainer 门（Low IL 拒绝并提示；Medium+ 正向通过）；另有 **纯前端预览骨架** `/preview`（project/session 对话 + 工作区 tick 时间线 + 任务追踪/发布 + IDE 模式，mock 数据）；`src/reassay/` 节拍器原型保留（411 测试）；`judgment` 仍只有拒绝 |
+| **阶段** | 设计文档成型；**kernel v1 纵向切片**可运行 |
+| **真实工作台** | `/`：任务/执行审计、快照历史、文件查看与逐行差异、写入授权、checkpoint、fork；前端不持有权威状态 |
+| **新 UI 骨架** | `/preview`：project/session、tick 时间线、任务追踪/发布、IDE 模式；**mock 数据，不调用后端 API** |
+| **测试** | **698 个**（696 passed、2 skipped）；`mypy` 39 个源文件；`tsc --noEmit` 与前端构建通过 |
+| **未定** | 节拍器拍间隔、`authorize` / `verify` 的判定规则、bootstrap agent 形态、运行时抽象（详见 [01 §8](docs/01-requirements.md)） |
 
 ---
 
-## 读什么
+## 快速开始
 
-| 我想…… | 去 |
-|---|---|
-| 从零理解这个项目 | **[docs/](docs/README.md)**（文档总入口） |
-| **知道要什么**（需求） | [docs/01-requirements.md](docs/01-requirements.md)（**撰写中**） |
-| **知道架构** | [docs/02-architecture.md](docs/02-architecture.md)（层级与模块边界） |
-| **看 kernel 实现了什么** | [docs/03-kernel.md](docs/03-kernel.md)（纵向切片、机制来源、留白） |
-| **看浏览器工作台** | [docs/assets/webui.png](docs/assets/webui.png)（本地 HTTP + TypeScript） |
-| **看新版预览骨架** | [docs/assets/preview.png](docs/assets/preview.png)（`/preview`，纯前端 mock）；时间线见 [preview-timeline.png](docs/assets/preview-timeline.png) |
-| **看桌面壳** | [docs/assets/desktop.png](docs/assets/desktop.png)（Tauri + 系统 WebView2） |
-| **看原型代码怎么跑** | [src/README.md](src/README.md) |
-| **找外部依据** | [docs/research/](docs/research/README.md) |
-| **看参考代码库** | [research/](research/README.md) |
-| **知道我怎么和你协作** | [.dsh/skills/](.dsh/skills/README.md)（协作 skill） |
+```powershell
+# Python 环境（dev 依赖含 pytest / mypy / psycopg / dulwich / duckdb）
+uv sync
 
----
+# 测试
+uv run python -m pytest
 
-## 三条总原则
+# 起本地服务；--open 会打开浏览器
+uv run python -m reassay.kernel.server --state .state --paths docs --open
+```
 
-这三个名字是**三个时间尺度**，不是三个并列项。
+服务只绑 `127.0.0.1`，URL 与 token 写在 `<state>/server.json`。启动后：
 
-| 原则 | 管什么 | 时间尺度 |
-|---|---|---|
-| **Taste · Intelligence · Scaffold**<br>价值判断 · 智能推断 · 可执行的工程结构 | 系统的**构成** | 同一时刻（横切） |
-| **Goal Specification · Evaluation Criteria · Policy Optimization**<br>明确目标 · 定义评价 · 优化策略 | 系统的**运行** | 同一时刻（纵切） |
-| **Dandelion**<br>从最小核心出发，让能力独立生长，并通过明确契约实现兼容、并行和回退 | 系统的**演化** | 跨时刻 |
+- **真实工作台**：`/`
+- **新 UI 骨架**：`/preview`
 
-**Dandelion 的职能**：给另外两条加反膨胀约束——最小核心、可回退、兼容、并行。
+需要 PostgreSQL 台账测试时，先设置 DSN 再跑：
 
----
+```powershell
+$env:REASSAY_TEST_PG_DSN = "postgresql://user:pass@127.0.0.1:5432/postgres?connect_timeout=5"
+uv run python -m pytest
+```
 
-## 四条硬约束
+前端改动：
 
-| 约束 | 否掉什么 |
-|---|---|
-| **Proposal is not fact** | 模型说"这是" ≠ "这是" |
-| **Goal is not authorization** | 目标正当 ≠ 有权做 |
-| **Action is not evidence of success** | 做了 ≠ 做对了 |
-| **Optimization cannot rewrite its own objective** | 优化不能改自己的评价标准 |
+```powershell
+cd web
+npm install
+npm run typecheck
+npm run build      # 构建 web/dist（产物入库）
+```
 
-> **这四条存在的理由，是意图解析做不到。** 意图解析一旦"成功"，至少两条会松动。
+桌面壳（Tauri 2 + 系统 WebView2）见 [03 §7.3](docs/03-kernel.md)：
 
----
-
-## 目录
-
-```text
-Reassay/
-├── src/reassay/     Python 代码
-│   ├── kernel/           kernel v1：trace / objects / state / grants /
-│   │                     policy / budget / actions / facts / attestation /
-│   │                     bundle / evidence / contracts / session / persist /
-│   │                     ledger_pg / git_history / time_travel / replay /
-│   │                     monitor / query / refs / timeline / interface /
-│   │                     render / tui / server / tasks / appcontainer / cli
-│   ├── types.py          原型值类型（Ref / Snapshot / Entry / Evidence）
-│   ├── record.py         原型记录面：不可变条目
-│   ├── io_gate.py        原型 I/O 入口：唯一的外部接触点
-│   ├── metronome.py      原型节拍器：纯时序决策器，零 I/O
-│   └── judgment.py       行为判定：**只有拒绝，没有实现**
-│
-├── tests/         698 个测试：696 passed、2 skipped；除临时目录、显式 PG DSN 与本地回环外不碰网络
-│
-├── web/           浏览器客户端（TypeScript + esbuild；dist 已入库）
-│   └── src/preview/  纯前端骨架（mock；/preview）
-├── desktop/       Tauri 桌面壳（拉本地服务、导航窗口、清进程树）
-│
-├── docs/          设计文档（全部活的思考在这里）
-│   ├── 01-requirements.md  需求与唯一判据来源
-│   ├── 02-architecture.md  抽象层级与模块边界
-│   ├── 03-kernel.md        kernel 实现记录与留白
-│   └── archive/            历史版本（只读）
-│
-├── research/      参考代码库（只读，不参与构建）
-└── .dsh/skills/   协作 skill（改善人机交互，不是产品代码）
+```powershell
+cd desktop
+.\build.ps1
 ```
 
 ---
 
-## 关于 skill
+## 项目地图
 
-> **不要随意创造自己的 skill。**
+```text
+Reassay/
+├── src/reassay/
+│   ├── kernel/            kernel v1（L6 接入 + 本地 HTTP + 台账 + time travel）
+│   │   ├── interface.py   Instruction / ViewState / Gateway
+│   │   ├── server.py      127.0.0.1 HTTP，token + Host/Origin 校验
+│   │   ├── session.py     请求 → 授权 → 执行 → 记录
+│   │   ├── state.py       版本化快照、CAS、快照 diff
+│   │   ├── persist.py     WAL / 快照链 / 事实 / 动作
+│   │   ├── grants.py      grant 数据与默认拒绝
+│   │   ├── policy.py      naive Grant 判定引擎
+│   │   ├── git_history.py / time_travel.py
+│   │   ├── ledger_pg.py   PostgreSQL 三本台账
+│   │   └── ...
+│   ├── metronome.py       原型节拍器：tick = I/O 变更或时钟到点
+│   ├── record.py / io_gate.py / types.py
+│   └── judgment.py        行为判定：只有拒绝，没有实现
+│
+├── web/                   真实工作台（TypeScript + esbuild；dist 入库）
+│   └── src/preview/       新 UI 骨架（/preview，mock）
+├── desktop/               Tauri 2 桌面壳（拉服务、导航窗口、清进程树）
+│
+├── docs/                  活文档
+│   ├── 01-requirements.md 需求与唯一判据
+│   ├── 02-architecture.md 层级与边界
+│   ├── 03-kernel.md       kernel 实现记录与留白
+│   ├── 04-design.md       机制组装与生长顺序
+│   ├── research/          外部证据
+│   ├── testing/           fuzz / 环复杂度 / mutation
+│   ├── specs/             早期候选（冻结）
+│   └── archive/           历史版本（只读）
+│
+├── tests/                 698 个测试
+├── research/              参考代码库（只读，不参与构建）
+└── .dsh/skills/           协作 skill（不是产品代码）
+```
 
-理由：**现有模型几乎都是基于其 harness 建立的**。默认 tools 是模型被训练预期的东西，凭空增加的 skill 与训练分布冲突。
+**代码入口：**
 
-**这不是禁止，是要求克制**——先问"模型是否已经会"，再问"是否需要加"。
+| 想改什么 | 去哪里 |
+|---|---|
+| 指令契约、ViewState、Gateway | [`kernel/interface.py`](src/reassay/kernel/interface.py) |
+| 本地 HTTP 路由与鉴权 | [`kernel/server.py`](src/reassay/kernel/server.py) |
+| 授权与判定 | [`kernel/grants.py`](src/reassay/kernel/grants.py)、[`kernel/policy.py`](src/reassay/kernel/policy.py) |
+| 快照、CAS、落盘 | [`kernel/state.py`](src/reassay/kernel/state.py)、[`kernel/persist.py`](src/reassay/kernel/persist.py) |
+| git commit / fork / undo | [`kernel/git_history.py`](src/reassay/kernel/git_history.py)、[`kernel/time_travel.py`](src/reassay/kernel/time_travel.py) |
+| 真实工作台 | [`web/src/main.ts`](web/src/main.ts)、[`web/src/render.ts`](web/src/render.ts)、[`web/src/api.ts`](web/src/api.ts) |
+| 新 UI 骨架 | [`web/src/preview/`](web/src/preview/README.md) |
+| 原型节拍器 | [`src/reassay/metronome.py`](src/reassay/metronome.py) |
+| 桌面壳 | [`desktop/`](desktop) |
 
-### 但我们确实装了几个
-
-项目推进的实际困难是**人与模型之间的协作**：我在不确定时倾向于往下推，而不是停下确认。装三个 skill 正是为了堵这类失败：
-
-| Skill | 堵什么 | 来源 |
-|---|---|---|
-| `magi-brainstorming` | 在错误理解上推进 | 改自 superpowers `brainstorming` |
-| `magi-writing-plans` | 计划不可执行 / 被偷偷改 | 改自 superpowers `writing-plans` |
-| `magi-verification-before-claiming` | 没验证就说完成 | 改自 superpowers `verification-before-completion` |
-
-**不是自创，是改装**：采用的三条都是**现成的 harness skill**，逐条处置（改了什么、没装什么、为什么）记在 [.dsh/skills/README.md](.dsh/skills/README.md) 与 [provenance.md](.dsh/skills/magi-brainstorming/references/provenance.md)。
-
-**不冲突**：这条要求的是"不要**凭空**造"，而这里造的是**贴着真实失败**的。判据是——**每次修改都要能回答：它对应哪一次实际发生的失败？**
+更细的模块说明在 [src/README.md](src/README.md) 与 [03](docs/03-kernel.md)。
 
 ---
 
-## 一个已知问题
+## 文档地图
 
-`docs/architecture/topics.md` 曾在 2026-10-25 的一次编辑事故中**约 4% 字面丢失**（UTF-8 被按 GBK 重写）。
+| 文件 | 回答什么 | 稳定性 |
+|---|---|---|
+| [docs/README.md](docs/README.md) | 文档总入口、活文件/冻结区、变更记录 | — |
+| [01-requirements.md](docs/01-requirements.md) | 要什么、凭什么判定、明确不做什么；**判据只写这里** | 最高；v0.1 草案 |
+| [02-architecture.md](docs/02-architecture.md) | L0–L6 层级、模块边界、需求到职责的映射 | 候选；随需求修订 |
+| [04-design.md](docs/04-design.md) | time travel 七原语、台账方案、机制选型与生长顺序 | 候选；路线已定 |
+| [03-kernel.md](docs/03-kernel.md) | kernel 落了哪一块、机制来源、语义决定与留白 | 实现记录 |
+| [research/](docs/research/README.md) | 外部实践、模块对照、沙箱/存储/策略证据 | 低；会过期 |
+| [testing/](docs/testing/README.md) | fuzz + 环复杂度 + mutation 的方法 | 中 |
+| [specs/](docs/specs/README.md) | 早期候选形态；**不采纳**，只作追溯 | 冻结 |
+| [archive/](docs/archive/README.md) | 历史版本；**只读** | 冻结 |
+| [executor-workbench.html](docs/executor-workbench.html) | 桌面开发者工作区 + 任务对话原型 | 设计提案 |
+| [design-space.html](docs/design-space.html) | 交互式层级图 | **暂落后于 02**，待重生成 |
 
-- **已处置**：2026-10-25 按"核对重写"重建为 v0.5，**0 处标记残留**，结构与判据保留
-- **性质**：核对重写，**不是**逐字复原；损坏版本留在 git `5c712ac`
-- **为什么留着这段记录**：它是本设计强调"可指认、可回溯、可回退"的一个反例——**事故本身成了判据的来源**
+---
+
+## 判据与纪律
+
+判据**只在** [01](docs/01-requirements.md) 里，README 不复制：
+
+- 三条总原则：[01 §2](docs/01-requirements.md)
+- 四条硬约束（H1–H4）：[01 §3](docs/01-requirements.md)
+- 八个议题（§6）与未定项（§8）：[01](docs/01-requirements.md)
+- 术语表：[01 §9](docs/01-requirements.md)
+
+文档规矩：
+
+1. **判据只写一处**（`01`）。其他地方引用编号，不复制内容。
+2. **`archive/` 只读**；引用归档内容时说明它**已被取代**。
+3. **活文件不引用归档的章节号**；要么引用文件，要么把内容重新写清楚。
+4. 新增文档前先问：**能不能并进 `01`？**
+
+关于 skill：**不要随意创造自己的 skill**；这是要求克制，不是禁止。已装的三个协作 skill 与来源记在 [`.dsh/skills/README.md`](.dsh/skills/README.md)。
+
+---
+
+## 一个历史事故
+
+`docs/architecture/topics.md` 曾在 2026-10-25 的编辑事故中约 **4% 字面丢失**（UTF-8 被按 GBK 重写）。已按“核对重写”重建为 v0.5，**不是逐字复原**；损坏版本留在提交 [`5c712ac`](https://github.com/Qinyu234/ReAssay/commit/5c712ac)。原文件后来在文档收敛中合并，当前没有活文件。
+
+留这段记录，是因为它本身就是“可指认、可回溯、可回退”的反例。
 
 ---
 
