@@ -37,11 +37,11 @@ export function factText(payload: string): string {
 function changeRow(change: ChangeRow): string {
   const before = change.before_blob ? short(change.before_blob, 8) : "—";
   const after = change.after_blob ? short(change.after_blob, 8) : "—";
-  return `<div class="row">
+  return `<button class="row change" data-diff="${esc(change.path)}" data-kind="${esc(change.kind)}">
     <span class="kind ${esc(change.kind)}">${esc(change.kind)}</span>
     <span class="path">${esc(change.path)}</span>
-    <span class="blob">${esc(before)} → ${esc(after)}</span>
-  </div>`;
+    <span class="blob">${esc(before)} → ${esc(after)} · 对比</span>
+  </button>`;
 }
 
 function empty(text: string): string {

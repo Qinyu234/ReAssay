@@ -409,7 +409,8 @@ CreateProcess(security capabilities)   → 0
 所以没有 Node 也能直接起服务。首页按 [executor-workbench.html](executor-workbench.html)
 的视觉语言做成三栏（历史 / 快照详情 / 当前状态），第一版只做**真实存在的对象**：
 快照、差异、事实、待办、写入指令与 checkpoint；点文件行可只读查看内容，
-当前快照与历史快照都走 `/v1/snapshots/{id}/files/{path}`，不在前端缓存权威状态。
+当前快照与历史快照都走 `/v1/snapshots/{id}/files/{path}`，不在前端缓存权威状态；
+差异标签页的每一行可展开为逐行 `+/-` 对比（前端计算 LCS，缺文件按空处理）。
 任务/收件箱模型仍未做。
 
 ![浏览器工作台](assets/webui.png)

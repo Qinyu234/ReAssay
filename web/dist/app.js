@@ -57,6 +57,68 @@ var Api = class {
   }
 };
 
+// src/diff.ts
+var DIFF_LIMIT = 600;
+function split(text) {
+  if (text === "") return [];
+  const lines = text.split("\n");
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+function lcs(a, b) {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) {
+    start += 1;
+  }
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA -= 1;
+    endB -= 1;
+  }
+  const out = a.slice(0, start).map((text) => ({ kind: "same", text }));
+  const midA = a.slice(start, endA);
+  const midB = b.slice(start, endB);
+  const n = midA.length;
+  const m = midB.length;
+  if (n * m > DIFF_LIMIT * DIFF_LIMIT) {
+    for (const text of midA) out.push({ kind: "del", text });
+    for (const text of midB) out.push({ kind: "add", text });
+  } else {
+    const table = Array.from(
+      { length: n + 1 },
+      () => new Array(m + 1).fill(0)
+    );
+    for (let i2 = n - 1; i2 >= 0; i2 -= 1) {
+      for (let j2 = m - 1; j2 >= 0; j2 -= 1) {
+        table[i2][j2] = midA[i2] === midB[j2] ? table[i2 + 1][j2 + 1] + 1 : Math.max(table[i2 + 1][j2], table[i2][j2 + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (midA[i] === midB[j]) {
+        out.push({ kind: "same", text: midA[i] });
+        i += 1;
+        j += 1;
+      } else if (table[i + 1][j] >= table[i][j + 1]) {
+        out.push({ kind: "del", text: midA[i] });
+        i += 1;
+      } else {
+        out.push({ kind: "add", text: midB[j] });
+        j += 1;
+      }
+    }
+    while (i < n) out.push({ kind: "del", text: midA[i++] });
+    while (j < m) out.push({ kind: "add", text: midB[j++] });
+  }
+  for (const text of a.slice(endA)) out.push({ kind: "same", text });
+  return out;
+}
+function lineDiff(before, after) {
+  return lcs(split(before), split(after));
+}
+
 // src/render.ts
 function esc(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -79,11 +141,11 @@ function factText(payload) {
 function changeRow(change) {
   const before = change.before_blob ? short(change.before_blob, 8) : "\u2014";
   const after = change.after_blob ? short(change.after_blob, 8) : "\u2014";
-  return `<div class="row">
+  return `<button class="row change" data-diff="${esc(change.path)}" data-kind="${esc(change.kind)}">
     <span class="kind ${esc(change.kind)}">${esc(change.kind)}</span>
     <span class="path">${esc(change.path)}</span>
-    <span class="blob">${esc(before)} \u2192 ${esc(after)}</span>
-  </div>`;
+    <span class="blob">${esc(before)} \u2192 ${esc(after)} \xB7 \u5BF9\u6BD4</span>
+  </button>`;
 }
 function empty(text) {
   return `<div class="empty">${esc(text)}</div>`;
@@ -231,6 +293,42 @@ async function openFile(path) {
   el.reader.hidden = false;
   try {
     el.readerBody.textContent = await api.file(snapshotId, path);
+  } catch (error) {
+    el.readerBody.textContent = error instanceof ApiError ? `${error.status} ${error.code}
+${error.message}` : "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE";
+  }
+}
+async function readOrEmpty(snapshot, path) {
+  if (snapshot === null) return null;
+  try {
+    return await api.file(snapshot, path);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+async function openDiff(path, kind) {
+  const snapshot = selectedSnapshot();
+  if (snapshot === null) return;
+  const beforeSnapshot = kind === "added" ? null : snapshot.parent;
+  const afterSnapshot = kind === "removed" ? null : snapshot.snapshot_id;
+  el.readerPath.textContent = `${path} \xB7 \u5DEE\u5F02`;
+  el.readerBody.textContent = "\u8BFB\u53D6\u4E2D\u2026";
+  el.reader.hidden = false;
+  try {
+    const [before, after] = await Promise.all([
+      readOrEmpty(beforeSnapshot, path),
+      readOrEmpty(afterSnapshot, path)
+    ]);
+    if (before === null && after === null) {
+      el.readerBody.textContent = "\u4E24\u4E2A\u5FEB\u7167\u91CC\u90FD\u6CA1\u6709\u8FD9\u4E2A\u6587\u4EF6\u3002";
+      return;
+    }
+    const lines = lineDiff(before ?? "", after ?? "");
+    el.readerBody.innerHTML = lines.map((line) => {
+      const sign = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
+      return `<div class="diff-line ${line.kind}"><span class="diff-sign">${sign}</span><span class="diff-text">${esc(line.text) || " "}</span></div>`;
+    }).join("");
   } catch (error) {
     el.readerBody.textContent = error instanceof ApiError ? `${error.status} ${error.code}
 ${error.message}` : "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE";
@@ -419,6 +517,14 @@ el.payload.addEventListener("keydown", (event) => {
   }
 });
 el.content.addEventListener("click", (event) => {
+  const diff = event.target.closest(
+    "[data-diff]"
+  );
+  if (diff !== null) {
+    const path2 = diff.dataset.diff;
+    if (path2) void openDiff(path2, diff.dataset.kind);
+    return;
+  }
   const button = event.target.closest(
     "[data-file]"
   );

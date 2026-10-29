@@ -172,15 +172,16 @@ textarea:focus, .field:focus-within { border-color: #b9cbaa; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-.row.file {
+.row.file, .row.change {
   width: 100%; background: none; border: 0; border-top: 1px solid #f0f2ef;
   font-family: inherit; text-align: left; cursor: pointer; color: inherit;
 }
-.row.file:first-child { border-top: 0; }
-.row.file:hover { background: #f7f9f5; }
-.row.file .blob { opacity: 0; transition: opacity .15s; }
-.row.file:hover .blob, .row.file:focus-visible .blob { opacity: 1; }
-.row.file:focus-visible { outline: 2px solid #6f8f5e; outline-offset: -2px; }
+.row.file:first-child, .row.change:first-child { border-top: 0; }
+.row.file:hover, .row.change:hover { background: #f7f9f5; }
+.row.file .blob, .row.change .blob { opacity: 0; transition: opacity .15s; }
+.row.file:hover .blob, .row.file:focus-visible .blob,
+.row.change:hover .blob, .row.change:focus-visible .blob { opacity: 1; }
+.row.file:focus-visible, .row.change:focus-visible { outline: 2px solid #6f8f5e; outline-offset: -2px; }
 
 .reader {
   position: fixed; inset: 0; z-index: 20; padding: 24px;
@@ -204,6 +205,11 @@ textarea:focus, .field:focus-within { border-color: #b9cbaa; }
   margin: 0; padding: 16px; overflow: auto; background: #fbfcfa;
   font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.diff-line { display: flex; gap: 8px; padding: 1px 6px; border-radius: 3px; }
+.diff-line .diff-sign { flex: none; width: 10px; color: #98a19a; user-select: none; }
+.diff-line .diff-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-line.add { background: #eef7e8; color: #31571f; }
+.diff-line.del { background: #fbeeee; color: #8a3030; }
 
 @media (max-width: 1100px) {
   .app { grid-template-columns: 210px minmax(320px, 1fr) 250px; }

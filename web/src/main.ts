@@ -1,4 +1,5 @@
 import { Api, ApiError } from "./api.js";
+import { lineDiff } from "./diff.js";
 import {
   esc,
   renderContent,
@@ -78,6 +79,51 @@ async function openFile(path: string): Promise<void> {
   el.reader.hidden = false;
   try {
     el.readerBody.textContent = await api.file(snapshotId, path);
+  } catch (error) {
+    el.readerBody.textContent =
+      error instanceof ApiError
+        ? `${error.status} ${error.code}\n${error.message}`
+        : "读取失败：服务不可达";
+  }
+}
+
+async function readOrEmpty(
+  snapshot: string | null,
+  path: string,
+): Promise<string | null> {
+  if (snapshot === null) return null;
+  try {
+    return await api.file(snapshot, path);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+async function openDiff(path: string, kind: string | undefined): Promise<void> {
+  const snapshot = selectedSnapshot();
+  if (snapshot === null) return;
+  const beforeSnapshot = kind === "added" ? null : snapshot.parent;
+  const afterSnapshot = kind === "removed" ? null : snapshot.snapshot_id;
+  el.readerPath.textContent = `${path} · 差异`;
+  el.readerBody.textContent = "读取中…";
+  el.reader.hidden = false;
+  try {
+    const [before, after] = await Promise.all([
+      readOrEmpty(beforeSnapshot, path),
+      readOrEmpty(afterSnapshot, path),
+    ]);
+    if (before === null && after === null) {
+      el.readerBody.textContent = "两个快照里都没有这个文件。";
+      return;
+    }
+    const lines = lineDiff(before ?? "", after ?? "");
+    el.readerBody.innerHTML = lines
+      .map((line) => {
+        const sign = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
+        return `<div class="diff-line ${line.kind}"><span class="diff-sign">${sign}</span><span class="diff-text">${esc(line.text) || " "}</span></div>`;
+      })
+      .join("");
   } catch (error) {
     el.readerBody.textContent =
       error instanceof ApiError
@@ -304,6 +350,14 @@ el.payload.addEventListener("keydown", (event) => {
 });
 
 el.content.addEventListener("click", (event) => {
+  const diff = (event.target as HTMLElement).closest<HTMLButtonElement>(
+    "[data-diff]",
+  );
+  if (diff !== null) {
+    const path = diff.dataset.diff;
+    if (path) void openDiff(path, diff.dataset.kind);
+    return;
+  }
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
     "[data-file]",
   );
