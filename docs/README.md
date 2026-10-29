@@ -55,6 +55,7 @@
 | [executor-workbench.html](executor-workbench.html) | **桌面开发者工作区 + 任务对话原型**。log 搜索、time travel、代码 blame、组件回测与 step fork；窄屏默认进入待办/任务界面 | 设计提案；不是需求判据或已定交互语义 |
 | [design-space.html](design-space.html) | **交互式视觉入口**。Mermaid 层级图、按层需求映射、确认/候选/未决过滤 | **暂落后于 02**（2026-10-27 的增量未入），待重新生成；不是判据来源 |
 | [REFERENCE.md](REFERENCE.md) | **外部调研报告**。组件化 vs 插件、快照复现的证据基础 | 低——外部事实会过期；与 research/ 同类，只是未移入 |
+| [assets/](assets/README.md) | **截图索引**。工作台、预览骨架、桌面壳 | 低——截图会落后于代码 |
 | [research/](research/README.md) | **证据**。外部实践、模块对照、沙箱选型 | 低——外部事实会过期 |
 | [testing/](testing/README.md) | **方法**。fuzz + 环复杂度 + mutation | 中 |
 | [specs/](specs/README.md) | 早期候选形态，**不采纳**，只作追溯 | 冻结 |

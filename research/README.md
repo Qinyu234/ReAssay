@@ -1,6 +1,6 @@
 # research/ — 参考代码库
 
-**更新：** 2026-10-25
+**更新：** 2026-10-29
 
 > **这些代码库是作为参考下载的，不是基线，不参与构建。**
 >
@@ -29,7 +29,7 @@
 **`mini-swe-agent/src/minisweagent/`**：`agents` `models` `environments` `run` `utils`
 
 > **曾经犯过的错**：把这几个包的层次拼成"我们的结构"（Scion → `durable` → `chord` 三层）。**已作废。**
-> **我们的模块划分见** [`../docs/architecture/modules.md`](../docs/architecture/modules.md) §5。
+> **我们的模块划分见** [`docs/02-architecture.md`](../docs/02-architecture.md)。
 
 ---
 
@@ -41,7 +41,7 @@
 | Cordis | `core` 的 context/fiber/service/registry/reflect/events/utils、`include` 的 patch/journal | — |
 | mini-swe-agent | 已读 | — |
 
-**读到的结论见** [`../docs/architecture/research/external-practice.md`](../docs/architecture/research/external-practice.md)。
+**读到的结论见** [`docs/research/external-practice.md`](../docs/research/external-practice.md)。
 
 ---
 

@@ -12,6 +12,15 @@ reassay-desktop.exe
   └─ 退出时 taskkill /T 子进程树，删 server.json
 ```
 
+## 分层
+
+| 路径 | 作用 | 入口 |
+|---|---|---|
+| `loader/` | 等服务就绪时的静态占位页 | [loader/README.md](loader/README.md) |
+| `src-tauri/` | Tauri 应用 crate、窗口/打包配置 | [src-tauri/README.md](src-tauri/README.md) |
+| `src-tauri/src/` | Rust 进程与窗口生命周期 | [src/README.md](src-tauri/src/README.md) |
+| `build.ps1` | 构建 + relabel exe | 本文件 |
+
 ## 前置
 
 - Windows 10/11 + WebView2（Win11 自带）；

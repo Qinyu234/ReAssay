@@ -124,6 +124,31 @@ Reassay/
 └── .dsh/skills/           协作 skill（不是产品代码）
 ```
 
+### 顶层目录（受控）
+
+**版本库中的顶层目录只有这 8 个**，每个都有 README：
+
+| 目录 | README | 角色 |
+|---|---|---|
+| `src/` | [src/README.md](src/README.md) | Python 包（kernel + 原型） |
+| `web/` | [web/README.md](web/README.md) | 真实工作台与 `/preview` |
+| `desktop/` | [desktop/README.md](desktop/README.md) | Tauri 桌面壳 |
+| `docs/` | [docs/README.md](docs/README.md) | 活文档 |
+| `tests/` | [tests/README.md](tests/README.md) | 测试与测试方法入口 |
+| `scripts/` | [scripts/README.md](scripts/README.md) | mutation / fuzz 工具 |
+| `research/` | [research/README.md](research/README.md) | 参考代码库（只读） |
+| `.dsh/` | [.dsh/README.md](.dsh/README.md) | 协作 skill（不是产品代码） |
+
+**控制规则：**
+
+- 每个活跃目录层都有 README；只有下面列出的生成/冻结/入口例外；
+- 新增顶层目录前，先证明它不能并进上面任何一个；不要把一次任务产物变成新顶层；
+- 临时的测试/截图/调试输出放 `.tmp-*` 或仓库外，不留在根目录；
+- **生成目录**（`web/dist/`、`desktop/src-tauri/gen/`、`target/`）不配 README；
+- **冻结区**（`docs/archive/*`、`docs/specs/`）不新增文件，由父级 README 指路；
+- **资源/配置叶子目录**（`desktop/src-tauri/icons/`、`capabilities/`）由父级 README 说明；
+- `.dsh/skills/*` 的固定入口是 `SKILL.md`，不另设 README。
+
 **代码入口：**
 
 | 想改什么 | 去哪里 |

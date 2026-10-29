@@ -5,9 +5,6 @@ Thumbs.db
 research/*
 !research/README.md
 
-# keep docs/architecture/research tracked
-!docs/architecture/research/
-
 # python / uv
 .venv/
 __pycache__/
@@ -30,6 +27,8 @@ web/node_modules/
 # 测试跑出来的临时文件（pytest tmp_path 有时落到工作区）
 pytest-of-*/
 tmp*/
+myagi-probe-*/
+.screenshots/
 appdiff.txt
 .coverage
 .tmp-*

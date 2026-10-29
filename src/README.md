@@ -1,11 +1,11 @@
 # `src/` — 代码
 
-**版本：** 0.9（2026-10-29 新增本地 HTTP 接入与浏览器客户端）
-**状态：** 两套并存：`reassay/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`reassay/kernel/` 是实现 02 纵向切片与 04 步骤 1–6、8–10 的 v1 内核（268 个测试，266 passed、2 skipped）。
+**版本：** 0.10（2026-10-29 新增 /preview 骨架与工作区时间线）
+**状态：** 两套并存：`reassay/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`reassay/kernel/` 是实现 02 纵向切片与 04 步骤 1–6、8–10 的 v1 内核（287 个测试，285 passed、2 skipped）。全仓 698 个测试（696 passed、2 skipped）。
 **上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)、[docs/04-design.md](../docs/04-design.md)
 
 > `reassay/` 的旧模块保留为原型，**不被 kernel 复用**，也暂不迁移。
-> kernel 仍留白：授权策略内容、语义核验、评分、bootstrap、任务/收件箱模型、web。
+> kernel 仍留白：授权策略内容、语义核验、评分、bootstrap、executor/workflow、stdio 第二传输、安装包与 Python 打包。
 
 ---
 
@@ -57,12 +57,12 @@
 | `query.py` | DuckDB 只读对账（facts/actions/snapshots） | 写入、自动同步、冷归档调度 |
 | `refs.py` | ReFS block cloning 受控原语 | NTFS 上的普通复制、无卷时的降级 |
 | `timeline.py` | 只读时间线：历史、diff、pending、事实 | 写入、判定 |
-| `interface.py` | L6 契约：`Instruction` 编解码、`Gateway`、`ViewState` | web 传输、任务/收件箱模型 |
+| `interface.py` | L6 契约：`Instruction` 编解码、`Gateway`、`ViewState`、task/execution 记录 | 多客户端并发、任务收件箱模型 |
 | `render.py` | 纯渲染：显示宽度、帧布局、CJK 截断 | 键盘、颜色、终端 I/O |
 | `tui.py` | 最小 TUI：历史/差异/事实/待办 + `:write`/`:read`/`:diff`/`:checkpoint`/`:retry` | 多窗口、任务管理、持久前端状态 |
-| `server.py` | 本地 HTTP：token / Host / Origin 校验，`dispatch` 与 socket 分离，SPA 静态文件 | REST 资源树、WebSocket、TLS、多用户 |
+| `server.py` | 本地 HTTP：token / Host / Origin 校验，`dispatch` 与 socket 分离，SPA 静态文件、task/execution/fork 路由 | REST 资源树、WebSocket、TLS、多用户 |
 | `appcontainer.py` | 步骤 7 的 AppContainer 门（`probe` / `AppContainerSandbox`） | 正向边界（Medium+ 通过；Low IL 拒绝并提示） |
-| `cli.py` | 只读检查 CLI | web、任务/收件箱模型 |
+| `cli.py` | 只读检查 CLI | 多客户端并发、任务收件箱 |
 
 ```python
 from reassay.kernel import Grant, Kernel, VersionedWorkspace
@@ -126,8 +126,8 @@ k.write(subject="alice", target="docs/a.md", data=b"hi",
 
 ```powershell
 uv sync
-uv run pytest -q     # 642 passed, 1 skipped（411 原型 + 232 kernel）
-uv run mypy          # Success: no issues found in 33 source files
+uv run pytest -q     # 698 tests：696 passed、2 skipped（带 PG 真库）
+uv run mypy          # Success: no issues found in 39 source files
 uv run radon cc src -s -a   # 全部 A / B；平均 A
 ```
 
@@ -234,7 +234,7 @@ e2e 里 `tick()` 连续两次 `advanced=True`，看着像重复执行。追下�
 |---|---|
 | **`verify` 的判据** | "什么叫可指认的证据"未定；与 `authorize` 是同一问题的反面 |
 | **`authorize` 的判据** | [01 §6.3](../docs/01-requirements.md) 未定；`judgment.py` 只拒绝，不提供占位判断 |
-| **前端** | 裁决指令的格式定了，但**没有人给它做界面**；现在是手写 JSON 行 |
+| **前端** | 真实工作台（`web/`）已接；裁决指令的可视化流程仍未做，冲突仍靠记录与后续指令处理 |
 | `concurrency`（读锁、两层 batch） | 判据 #10 #13 |
 | `model` 面 | 需要真实 provider |
 | `docs` 面 | 用户明说**文本系统不需要现在实现** |

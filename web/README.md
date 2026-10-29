@@ -1,45 +1,46 @@
 # `web/` — 浏览器客户端
 
-**状态：** 第一个浏览器客户端（2026-10-29）。TypeScript + esbuild，无运行时框架。
-构建产物 `dist/` 入库，所以只跑 Python 也能直接起页面。
+TypeScript + esbuild，无运行时框架；构建产物 `dist/` 入库，所以只跑 Python 也能起页面。
+
+## 两个入口
+
+| 路径 | 是什么 | 数据 |
+|---|---|---|
+| `/` | **真实工作台**：历史/差异/事实/待办、任务页/执行审计、写入、checkpoint、fork | 本地 HTTP `/v1/*` |
+| `/preview` | **新 UI 骨架**：project/session 对话、tick 时间线、任务追踪/发布、IDE | `src/preview/fixtures.ts`（mock，不调用 API） |
 
 ## 构建
 
 ```powershell
 cd web
 npm install
-npm run build      # -> dist/app.js + dist/app.css + dist/index.html
-npm run typecheck  # tsc --noEmit
+npm run typecheck
+npm run build      # -> dist/app.* + dist/preview.*
 ```
 
-`npm install` 只用于构建；运行不需要 Node。
+`npm install` 只用于构建；运行不需要 Node。`dist/` 是生成物，不手改。
 
 ## 运行
-
-在仓库根目录：
 
 ```powershell
 uv run python -m reassay.kernel.server --state .state --paths docs --open
 ```
 
-服务只绑 `127.0.0.1`，端口由系统分配；URL 与 token 写在 `.state/server.json`。
-首页的 token 由服务端注入到 `<meta name="reassay-token">`，浏览器不需要手工配置。
+服务只绑 `127.0.0.1`，URL/token 写在 `.state/server.json`；`/preview` 由静态服务提供别名，不需要 token。
 
-## 它是什么
+## 真实工作台做什么
 
-- **历史**：快照链，点一条看它的文件、与父快照的差异。
-- **事实 / 待办**：`FactLog` 与 `Journal` 的只读视图。
-- **写入**：把「路径 + 内容」编译成一条 `Instruction`，主体 `human:web`；
-  写入需要 `grants.jsonl` 里对应的 write grant。
-- **反馈**：`stale_snapshot` / `superseded` 会显示基线与当前值，
-  「基于当前快照重试」用当前快照和当前 blob 重编译同一条指令。
-- **checkpoint**：显式把 WAL 批量提交成 git commit；不是每条写自动提交。
+- 快照历史、文件查看、与父快照的逐行差异；
+- 事实 / 待办只读视图；
+- 把「路径 + 内容」编译成 `Instruction`（主体 `human:web`），写入需要 `grants.jsonl` 的 write grant；
+- 任务页：全部 task 及其 execution，点开审计完整 instruction；
+- 显式 checkpoint（WAL 批量提交成 git commit），以及 fork 到 `<state>/forks`。
 
-## 它不是什么
+**不持有权威状态**：每次渲染来自 `/v1/view`，每 2 秒轮询。**不做**任务收件箱/挂起模型、前端路由、多标签并发写。
 
-- 不持有权威状态：每次渲染都来自 `/v1/view`，每 2 秒轮询一次。
-- 不是任务/收件箱模型：01 §6.6 仍未定，这一版只呈现已有的快照、事实、待办。
-- 不做前端路由、不做多标签页并发写；单页面、单工作区。
+## 预览骨架做什么
+
+纯前端 mock，用来先定布局与交互：左栏 project/session + 时间线，中间消息流 + provider/model/思考/附件，右侧浏览器/任务/发布，顶部切 IDE。稳定边界是 `src/preview/types.ts` 的 `PreviewState` / `PreviewAction` / `PreviewStore`；接后端时只换 store 实现。详见 [`src/preview/README.md`](src/preview/README.md)。
 
 ## 文件
 
@@ -47,7 +48,10 @@ uv run python -m reassay.kernel.server --state .state --paths docs --open
 |---|---|
 | `src/types.ts` | 与 Python 侧 `Instruction` / `ViewState` / `Result` 对齐的 JSON 形状 |
 | `src/api.ts` | `fetch` + Bearer token；错误分 4xx/5xx 与语义结果 |
-| `src/render.ts` | 纯字符串渲染；所有动态文本先 `esc()` |
-| `src/main.ts` | 状态、轮询、指令提交、反馈与重试 |
-| `src/style.css` | 三栏布局；视觉语言取自 `docs/executor-workbench.html` |
-| `build.mjs` | esbuild 打包 + 复制静态文件 |
+| `src/render.ts` | 真实工作台的纯字符串渲染 |
+| `src/main.ts` | 真实工作台的轮询、指令提交、反馈与重试 |
+| `src/diff.ts` | 逐行差异 |
+| `src/preview/` | 新 UI 骨架（types / fixtures / store / render / main / style） |
+| `build.mjs` | esbuild 双入口打包 + 复制静态文件 |
+
+入口：[`src/`](src/README.md) · [preview](src/preview/README.md) · [仓库 README](../README.md)。
