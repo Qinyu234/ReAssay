@@ -60,7 +60,7 @@
 | `interface.py` | L6 契约：`Instruction` 编解码、`Gateway`、`ViewState` | web 传输、任务/收件箱模型 |
 | `render.py` | 纯渲染：显示宽度、帧布局、CJK 截断 | 键盘、颜色、终端 I/O |
 | `tui.py` | 最小 TUI：历史/差异/事实/待办 + `:write`/`:read`/`:diff`/`:checkpoint`/`:retry` | 多窗口、任务管理、持久前端状态 |
-| `appcontainer.py` | 步骤 7 的 AppContainer 门（`probe` / `AppContainerSandbox`） | 正向边界（本机不可用，显式拒绝） |
+| `appcontainer.py` | 步骤 7 的 AppContainer 门（`probe` / `AppContainerSandbox`） | 正向边界（Medium+ 通过；Low IL 拒绝并提示） |
 | `cli.py` | 只读检查 CLI | web、任务/收件箱模型 |
 
 ```python

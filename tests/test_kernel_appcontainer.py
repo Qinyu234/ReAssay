@@ -58,15 +58,17 @@ def test_sandbox_runs_and_times_out(tmp_path: Path) -> None:
     sandbox = AppContainerSandbox(timeout=10)
     out = tmp_path / "out.txt"
 
-    code = sandbox.run(
-        ["cmd.exe", "/c", f'echo hello > "{out}"'], cwd=tmp_path
-    )
+    code = sandbox.run(["cmd.exe", "/c", "echo hello > out.txt"], cwd=tmp_path)
     assert code == 0
     assert out.read_text(encoding="utf-8").strip() == "hello"
 
     with pytest.raises(AppContainerTimeout):
         sandbox.run(
-            ["cmd.exe", "/c", "ping -n 30 127.0.0.1 > nul"],
+            [
+                "cmd.exe",
+                "/c",
+                "for /l %i in (1,1,100000000) do @echo x > nul",
+            ],
             cwd=tmp_path,
-            timeout=0.2,
+            timeout=0.3,
         )

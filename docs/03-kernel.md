@@ -9,11 +9,11 @@ PostgreSQL 台账、租约对账、记录-重放、git commit/tree + worktree fo
 DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用户两条补充
 （naive 判定引擎、race 默认反馈）与步骤 5/6/8/9/10 的可执行部分；本轮再补
 **L6 首个客户端**（Instruction 契约 + 最小 TUI）、`Kernel.submit` 的崩溃顺序、
-步骤 7 的 AppContainer 门（原语落地，本机实测不可用）。
+步骤 7 的 AppContainer 门（原语落地；先报 0x80070005，定位为 Low 完整性后正向通过）。
 
 **实现状态（2026-10-29）：** `src/myagi/kernel/` 可导入；**kernel 257 个测试**
-（255 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷、AppContainer 正向测试
-因本机无权限；含 PG 相关 10 个，其中 9 个需要真库，未设
+（255 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
+拒绝路径在可用机器上显式 skip；正向用例已真实通过；含 PG 相关 10 个，其中 9 个需要真库，未设
 `MYAGI_TEST_PG_DSN` 时 9 个跳过）；全仓 **668 个测试，666 passed、2 skipped**；
 `mypy` 在 37 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
 （PostgreSQL）、`dulwich`（git commit/tree）、`duckdb`（只读对账），
@@ -30,7 +30,7 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用�
 |---|---|---|
 | L1 工作契约 | `Goal` / `EvalCriterion` / `Policy` / `IntentConfig` 作为**数据**；Goal-Eval 覆盖检查；H4 的评价契约钉住 | 评分流程、自动评审、bootstrap 生成 |
 | L3 控制协调 | 动作三态 `PENDING / SUCCEEDED / FAILED`；同 id 幂等；取消后仍是 pending；预算预留/结算 | 两层批、超时、并发调度 |
-| L4 能力与效应 | 能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验；naive Grant 判定引擎（permit/forbid、模板链接）；AppContainer 受控原语（本机不可用，显式拒绝） | 授权策略（谁在什么条件下发 grant）、OS 边界的正向实测 |
+| L4 能力与效应 | 能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验；naive Grant 判定引擎（permit/forbid、模板链接）；AppContainer 受控原语与正向验证（Low IL 显式拒绝并提示修复） | 授权策略（谁在什么条件下发 grant）、OS 边界的完整强制 |
 | L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、快照 diff、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件；可选 PG 台账、commit/tree、worktree fork、撤销当前快照、记录-重放；RDCW/USN 监控原语、DuckDB 只读对账 | 读守卫/工作集、冲突仲裁、重算、补偿执行 |
 | L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照）；`Instruction` 线上形态、`Gateway`、`ViewState`；最小 TUI（历史/差异/事实/待办 + `:write`/`:read`/`:diff`/`:retry`） | web、任务/收件箱模型、多客户端并发、两种交互形式的切换 |
 
@@ -109,7 +109,7 @@ src/myagi/kernel/
 ├── interface.py  L6 契约：Instruction 编解码 + Gateway + ViewState
 ├── render.py     纯渲染：显示宽度、帧布局（无终端 I/O）
 ├── tui.py        最小 TUI 客户端（ANSI + msvcrt/termios，无新依赖）
-├── appcontainer.py 步骤 7 的 AppContainer 门（ctypes；本机不可用）
+├── appcontainer.py 步骤 7 的 AppContainer 门（ctypes；Low IL 拒绝）
 └── cli.py        只读检查 CLI（`python -m myagi.kernel.cli`）
 ```
 
@@ -349,14 +349,27 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 ### 4.14 AppContainer 门（`appcontainer.py`）
 
 步骤 7 的原语：`CreateAppContainerProfile` + `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`。
-`probe()` 是**实测**，不是能力声明。本机（2026-10-29，管理员但 UAC 过滤令牌）：
+`probe()` 是**实测**，不是能力声明。
 
-- `CreateAppContainerProfile` → `0x80070005`；
-- `CreateProcess`（security capabilities）→ `5`。
+**2026-10-29 的 HRESULT 追查（修正了上一版结论）**：第一次调用返回 `0x80070005`，
+但根因不是 API 不可用，而是**调用进程处于 Low 完整性**——`.venv` 被打了 Low
+标签，Python 以 Low IL 运行。改用 Medium+ 解释器后：
 
-所以 `AppContainerSandbox()` 抛 `AppContainerUnavailable`，不降级为裸跑；
-正向测试在可用机器上才跑（本机 skip）。AppContainer 是 partial：硬链接等
-别名逃逸仍在，是否可接受属 01 §6.3 的未定项，本模块不代答。
+```text
+CreateAppContainerProfile              → S_OK
+CreateProcess(security capabilities)   → 0
+```
+
+修复是环境动作、不进仓库：`icacls .venv /setintegritylevel "(OI)(CI)Medium" /T`。
+`probe()` 现在会在失败时读取当前进程的完整性级别；Low IL 会直接在 `detail`
+里给出这条修复提示，而不是只说"没有权限"。
+
+**正向验证**：`AppContainerSandbox.run(["cmd.exe","/c","echo hello > out.txt"])`
+在容器内写出文件；死循环命令被超时终止。`test_kernel_appcontainer.py` 的正向
+用例现在真实运行（不再 skip）；不可用环境仍 skip。
+
+**仍然保留的边界**：不可用即拒绝，不降级为裸跑；AppContainer 是 partial，
+硬链接等别名逃逸仍在，是否可接受属 01 §6.3 的未定项，本模块不代答。
 
 ---
 
@@ -409,7 +422,7 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 | 重算（重新推理） | 需要 provider 与 batch invariance | 只有记录-重放；不假装重算已实现 |
 | 补偿执行 | 需要真实外部副作用与 H2 授权 | `Capability.inverse` 只声明；执行逆元未接 |
 | 语义冲突仲裁（暂停 + 双方审计） | 01 §6.2 已确认，无成熟整体可抄 | 未实现；race 已有 typed feedback，语义审计编排仍缺 |
-| OS 强制执行（正向） | 01 §6.2 已确认归 OS 层；本机 AppContainer 不可用 | 原语与拒绝路径已实现；`probe()` 报 `0x80070005`，正向测试 skip |
+| OS 强制执行（正向） | 01 §6.2 已确认归 OS 层；AppContainer 是 partial | 原语与拒绝路径已实现；Medium+ 下正向通过；Low IL 报 `0x80070005` 并提示修复 |
 | 被动监控接入工作区 | 已有 RDCW 在线事件 + USN 读取 | 未实现"读后检测 → 反馈/重取"的读守卫；未接工作集范围 |
 | 授权策略内容（谁写规则、默认值） | 01 §6.3 未定，需能负责的人 | 已有 naive 判定引擎；**没有预置策略内容** |
 | 两层批、超时、并发仲裁 | 01 §6.1 未定 | 单线程、同步调用 |
@@ -486,7 +499,7 @@ git commit；`:retry` 用当前快照重编译上一条指令。
 | 4 fork/撤销 | **本轮部分落地** | commit/tree、worktree fork、当前快照 undo；commit 按 checkpoint 批量；`--at-op` 与分歧操作未做 |
 | 5 被动监控 | **本轮落地原语** | RDCW 在线 + USN 查询/解析；读守卫与工作集范围未接 |
 | 6 Grant 判定 | **本轮落地引擎，策略未定** | naive 引擎（Cedar 形状子集）；cedarpy 撤出；规则内容仍由能负责的人定义 |
-| 7 OS 兜底 | **本轮落原语，实测不可用** | `appcontainer.probe`/`AppContainerSandbox`；`CreateAppContainerProfile` 返回 `0x80070005`，不可用即拒绝；正向测试在可用机器上才跑 |
+| 7 OS 兜底 | **本轮正向验证** | `appcontainer.probe`/`AppContainerSandbox`；定位 Low IL 后 profile 与容器进程成功，echo/超时用例通过；不可用环境仍拒绝 |
 | 8 证据 bundle | **本轮落地格式/seam** | `EvidenceBundle` 整批摘要 + 注入式签名；sigstore/RFC3161/布局验证未接 |
 | 9 物化加速 | **本轮落地受控原语** | `refs.is_refs`/`clone_file`；本机无 ReFS，正向测试跳过 |
 | 10 对账面 DuckDB | **本轮落地只读层** | `LedgerQuery`；导出/同步与冷归档调度未做 |

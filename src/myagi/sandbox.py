@@ -46,17 +46,10 @@ DSH 的做法（一手，本机 ASAR）：
 `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`，默认零 capability（不联网），
 工作目录按 container SID 授 ACL。**它是 partial 边界**（硬链接等别名逃逸）。
 
-**本机实测（2026-10-29，管理员但 UAC 过滤令牌）不可用**：
-
-```text
-CreateAppContainerProfile → 0x80070005 (E_ACCESSDENIED)
-CreateProcess(security capabilities) → 5 (ERROR_ACCESS_DENIED)
-```
-
-所以本机仍然没有可用的强制后端；`AppContainerSandbox` 构造时抛
-`AppContainerUnavailable`，不降级为裸跑。等第一条"执行外部命令"的能力真实
-出现时，它的启动器就是 `AppContainerSandbox.run`——**在那之前不把它接进
-`enforce`，避免造一个从未被真实调用过的执行路径**。
+**本机实测（2026-10-29）先失败、后定位为调用上下文**：`.venv` 被打了 Low
+完整性标签，Python 以 Low IL 运行，`CreateAppContainerProfile` 返回
+`0x80070005`；把 `.venv` 改为 Medium 后 profile 与容器进程都成功。所以现在
+本机**有可用的强制后端**，但 `probe()` 仍会在 Low IL 上如实拒绝。
 
 `enforce` 的行为是：
 

@@ -8,15 +8,20 @@
 3. 以 `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` 启动进程，**默认零
    capability**（不联网），网络要显式给 `internetClient`。
 
-**它不假装可用。** 本机实测（2026-10-29，管理员但 UAC 过滤令牌）：
+**它不假装可用。** 2026-10-29 实测的 HRESULT 先被误读成"API 不可用"，实际是
+**调用上下文**问题：
 
 ```text
-CreateAppContainerProfile  → 0x80070005 (E_ACCESSDENIED)
-CreateProcess(security capabilities) → 5 (ERROR_ACCESS_DENIED)
+.venv\Scripts\python.exe 带 Low 完整性标签 → 进程 Low IL
+  CreateAppContainerProfile  → 0x80070005 (E_ACCESSDENIED)
+去掉 Low 标签 / 用 Medium+ 解释器后
+  CreateAppContainerProfile  → S_OK
+  CreateProcess(security capabilities) → 0
 ```
 
-所以 `probe()` 会返回 `available=False` 并带上 HRESULT；`AppContainerSandbox`
-构造时直接抛 `AppContainerUnavailable`，不降级为裸跑。这符合 04 §7.2 的
+所以 `probe()` 是**实测**：可用就返回 SID；不可用就返回 `available=False` 和
+HRESULT，并识别 Low IL 给出可执行的修复提示。`AppContainerSandbox` 构造时
+直接抛 `AppContainerUnavailable`，不降级为裸跑——这符合 04 §7.2 的
 "没有后端就拒绝执行"，也符合 01 §6.3：AppContainer 的"部分强制"（硬链接等
 别名逃逸）是否可接受，仍是要能负责的人来定，本模块不代答。
 
@@ -149,6 +154,10 @@ class _TOKEN_PRIVILEGES(ctypes.Structure):
     ]
 
 
+class _TOKEN_MANDATORY_LABEL(ctypes.Structure):
+    _fields_ = [("Label", _SID_AND_ATTRIBUTES)]
+
+
 class _Apis:
     """一次性解析 Win32 入口。**只在 Windows 上构造。**"""
 
@@ -254,6 +263,21 @@ class _Apis:
             ctypes.c_void_p,
         ]
         a.AdjustTokenPrivileges.restype = wintypes.BOOL
+        a.GetTokenInformation.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        a.GetTokenInformation.restype = wintypes.BOOL
+        a.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+        a.GetSidSubAuthorityCount.restype = ctypes.POINTER(wintypes.BYTE)
+        a.GetSidSubAuthority.argtypes = [
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
+        a.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
 
     def enable_quota_privilege(self) -> bool:
         """`CreateProcess` 带 security capabilities 需要它。
@@ -344,12 +368,15 @@ def profile_sid(name: str = DEFAULT_PROFILE) -> str:
         )
     if result >= 0:
         return _sid_to_string(sid.value, apis)
-    if not apis.userenv.DeriveAppContainerSidFromAppContainerName(
-        name, ctypes.byref(sid)
-    ):
+    derived = int(
+        apis.userenv.DeriveAppContainerSidFromAppContainerName(
+            name, ctypes.byref(sid)
+        )
+    )
+    if derived < 0:
         raise AppContainerError(
             f"DeriveAppContainerSidFromAppContainerName({name!r}) 失败："
-            f"{ctypes.get_last_error()}。"
+            f"HRESULT=0x{derived & 0xFFFFFFFF:08X}。"
         )
     return _sid_to_string(sid.value, apis)
 
@@ -387,6 +414,43 @@ class AppContainerProbe:
         )
 
 
+def _integrity_rid(apis: _Apis) -> int | None:
+    """当前进程的完整性级别（`S-1-16-<rid>`）。**只读，不改令牌。**"""
+    token = wintypes.HANDLE()
+    if not apis.advapi32.OpenProcessToken(
+        apis.kernel32.GetCurrentProcess(),
+        _TOKEN_QUERY,
+        ctypes.byref(token),
+    ):
+        return None
+    try:
+        size = wintypes.DWORD(0)
+        apis.advapi32.GetTokenInformation(
+            token, 18, None, 0, ctypes.byref(size)
+        )
+        if size.value == 0:
+            return None
+        buffer = ctypes.create_string_buffer(size.value)
+        if not apis.advapi32.GetTokenInformation(
+            token, 18, buffer, size.value, ctypes.byref(size)
+        ):
+            return None
+        label = ctypes.cast(
+            buffer, ctypes.POINTER(_TOKEN_MANDATORY_LABEL)
+        ).contents
+        count = apis.advapi32.GetSidSubAuthorityCount(label.Label.Sid)
+        if not count:
+            return None
+        value = apis.advapi32.GetSidSubAuthority(
+            label.Label.Sid, count.contents.value - 1
+        )
+        if not value:
+            return None
+        return int(value.contents.value)
+    finally:
+        apis.kernel32.CloseHandle(token)
+
+
 def probe(name: str = DEFAULT_PROFILE) -> AppContainerProbe:
     """实测本机能不能建 AppContainer 边界。**不缓存，每次都是新事实。**"""
     if os.name != "nt":
@@ -407,11 +471,24 @@ def probe(name: str = DEFAULT_PROFILE) -> AppContainerProbe:
                 hresult = 0
         if hresult & 0x80000000:
             hresult -= 0x100000000
+        try:
+            rid = _integrity_rid(_apis())
+        except AppContainerError:
+            rid = None
+        if rid is not None and rid < 0x2000:
+            hint = (
+                f"调用进程处于 Low 完整性（S-1-16-{rid}）；"
+                "这是可修的执行上下文，不是 API 不可用："
+                "从 Medium/High 完整性的解释器运行，或移除可执行文件的 Low 标签"
+                "（icacls <dir> /setintegritylevel \"(OI)(CI)Medium\" /T）。"
+            )
+        else:
+            hint = "调用进程没有建立容器边界的权限（可能需要提权或管理员令牌）。"
         return AppContainerProbe(
             available=False,
             sid=None,
             hresult=hresult,
-            detail=f"{text} 进程没有建立容器边界的权限（可能需要提权或管理员令牌）。",
+            detail=f"{text} {hint}",
         )
     return AppContainerProbe(
         available=True,

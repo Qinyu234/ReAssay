@@ -15,7 +15,7 @@
 | **阶段** | 设计阶段 + **kernel v1 纵向切片**（台账 / 记录-重放 / git 存史 / 首个 L6 客户端） |
 | **已定** | 三条总原则、四条硬约束、八个议题、七份模块接口 |
 | **未定** | 节拍器拍间隔、`authorize` 与 `verify` 的判定规则、bootstrap agent 形态、运行时抽象 |
-| **代码** | `src/myagi/kernel/`——授权/快照/事实/核验/预算可跑（257 测试）；PostgreSQL 台账、记录-重放、git 存史、naive Grant 判定、RDCW/USN 监控、证据 bundle、ReFS 原语、DuckDB 只读对账已接（可选依赖）；**最小 TUI**（`Instruction` 契约 + `ViewState`）与 AppContainer 门（本机实测不可用，拒绝执行）；`src/myagi/` 节拍器原型保留（411 测试）；`judgment` 仍只有拒绝 |
+| **代码** | `src/myagi/kernel/`——授权/快照/事实/核验/预算可跑（257 测试）；PostgreSQL 台账、记录-重放、git 存史、naive Grant 判定、RDCW/USN 监控、证据 bundle、ReFS 原语、DuckDB 只读对账已接（可选依赖）；**最小 TUI**（`Instruction` 契约 + `ViewState`）与 AppContainer 门（Low IL 拒绝并提示；Medium+ 正向通过）；`src/myagi/` 节拍器原型保留（411 测试）；`judgment` 仍只有拒绝 |
 
 ---
 
