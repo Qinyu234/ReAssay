@@ -163,6 +163,7 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 - **executor 等这张表**（用户，2026-10-30）：executor 的形态**不单独设计**，等注册表落地后再定。现在 task 只是 execution 索引（03 §4.17）；task/executor 的命名问题（01 §8.4）因此被推迟。
 - **权限只有三类**（用户，2026-10-30）：读、写、执行。注册项的能力声明必须落到这三类之一；机密不是第四类，是读上的拒绝带（§7.4）。
 - **执行能力只有最小 bash 路径**（用户，2026-10-30）：不展开命令白名单语言，不引入 exec 能力树。注册表里"执行"这一项就是最小 bash，形态与拦截环节待定（01 §8.12）。
+- **`bash` 是名义工具，不是 shell**（用户，2026-10-30）：模型写的 `command` 只是**声明**，永远不到达 OS。流水线固定为 **解析（纯函数）→ 查注册表 → 授权 → 执行注册项 argv（`shell=False`）→ 入 OBSERVATION**。解析不出来即 `denied`（不兜底到 shell）；不在注册表即 `denied` + `not_registered`。注册表**静态**，随代码版本走，不做运行时动态注册（用户对"动态注册表"的反感见 [external-practice](research/external-practice.md) §2，也是 H6 的直接理由）。**这条把"执行"这一项从"权限判断"降级成"翻译 + 查表"**——模型能影响的最多只是参数值。环境变量另按 Codex 的 `shell_environment_policy` 擦（默认删名称含 `KEY`/`SECRET`/`TOKEN`），否则子进程继承的凭据就是 H5 的执行侧漏洞。
 - **最小工具契约已到参数级**（2026-10-30，[research/minimal-tools-contract.md](research/minimal-tools-contract.md)）：`read`（`path`/`offset`/`limit`）、`write`（`path`/`content`/`expected_sha256`）、`edit`（`path`/`edits[]{old_text,new_text}`/`expected_sha256`）、`bash`（`command`/`timeout_seconds`）。默认四个工具，不取 `grep` / `find` / `ls` / `powershell` / `submit`；注册表**只登记这四个**。**`edit` 不加行号**——行号会漂移，`old_text` 的唯一性才可判。**落地前必须先定**：CAS 基线用 `expected_sha256` 还是内核现有的 `expected_blob`（两者不同源，不能都留）。
 
 ### 7.4 机密不可读（H5，2026-10-30 新增）

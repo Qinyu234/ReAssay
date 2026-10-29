@@ -1,56 +1,144 @@
 # 最小工具契约（参数级）
 
-**版本：** 0.1
-**日期：** 2026-10-30
+**版本：** 0.3（2026-10-30 补：真实返回、模糊匹配的实测边界、`bash` 改为纯名义）
 **状态：** 候选契约。**先定参数，再写实现。**
 **上游：** [minimal-tools-audit.md](minimal-tools-audit.md)（为什么是这四个工具）、[01 §3/§4/§6.3](../01-requirements.md)（H1–H6、X-5/X-6/X-13）
-**用户要求（2026-10-30）：** **"希望你给出 read, write, edit 等工具的全部参数。"**
+**用户要求（2026-10-30）：** ①"给出 read, write, edit 等工具的全部参数"；②"我不可能让模型直接操作 bash，只是让它名义上调用 bash，我自己再解析一遍，只允许我注册的工具执行。"
+
+> **0.3 的三处改动**（因为拿到了 Pi 的实现源码，不再是文档转述）：
+> 1. **§2 新增"真实返回"**——Pi 四个工具对模型说的那句话、以及 `details` 里给程序用的字段，全部照抄自 `core/tools/*.ts`；
+> 2. **`edit` 的匹配不是纯精确**——Pi 实际做 NFKC + 行尾裁空 + 引号/破折号/空格归一的模糊匹配（§3.3.3 有一组实测对照表，含一条我**读代码才发现的真问题**）；
+> 3. **`bash` 改为"名义工具 + 解析器"**（§3.4）——模型永远不碰真 shell；解析在授权之前，解析不出来或不在注册表里就**拒绝**。
 
 ---
 
 ## 0. 读这份契约前必须知道的四件事
 
-1. **参数写在 JSON 里，不写在命令行里。** 用户举例 `edit fileA.md line 1-50 "BBB"` 是**形状**（哪个文件、哪一段、换成什么），不是语法。命令行的 `line 1-50` 换成结构化字段，见 §3.2 的 `edits[]`。
+1. **参数写在 JSON 里，不写在命令行里。** 用户举例 `edit fileA.md line 1-50 "BBB"` 是**形状**（哪个文件、哪一段、换成什么），不是语法。命令行的 `line 1-50` 换成结构化字段，见 §3.3 的 `edits[]`。
 2. **每个工具都隐式携带 `snapshot`。** 01 X-5：操作必须指认快照。它不是"可选的额外参数"，是**内核在调用边界加进去的**（`Instruction.snapshot` 已经在 kernel v1 里），模型不该也不能自己编一个。
 3. **参数里没有 `path` 之外的"授权"字段。** 模型不能说"我有权限"。授权在工具之外判定（H2）。
 4. **参数里没有"完成"字段。** 没有任何工具能声明任务完成（H1 + 审计表 §3.4）。
 
 ---
 
-## 1. 参照的四份一手契约（及位置）
+## 1. 参照的一手契约（及位置）
 
-| 来源 | 一手位置 | 关键结论 |
+| 来源 | 一手位置 | 取到的是什么 |
 |---|---|---|
-| **Pi** | `packages/coding-agent/src/core/tools/{read,write,edit,bash}.ts`（raw 源文件，2026-10-30 取） | 四个工具的**字段名与语义**，见 §2 |
-| **Pi 截断** | `.../tools/truncate.ts` | `DEFAULT_MAX_LINES = 2000`、`DEFAULT_MAX_BYTES = 50 * 1024`；`truncateHead` 用于读、`truncateTail` 用于 bash；**截断元数据完整**（`truncatedBy` / `totalLines` / `totalBytes` / `lastLinePartial`） |
-| **Pi 路径** | `.../tools/path-utils.ts` 的调用点 | `read` 用 `resolveReadPathAsync`、写用 `resolveToCwd`——**读与写走两个不同的解析函数** |
+| **Pi 参数** | `packages/coding-agent/src/core/tools/{read,write,edit,bash}.ts`（raw 源文件，2026-10-30 取） | 字段名、类型、描述原文 |
+| **Pi 返回** | 同上文件的 `execute()` 与 `details` | **模型看到的文本**与**程序拿到的结构**（见 §2） |
+| **Pi 匹配** | `.../tools/edit-diff.ts` 的 `fuzzyFindText` / `normalizeForFuzzyMatch` / `countOccurrences` | 模糊匹配的真实规则（见 §3.3.3） |
+| **Pi 截断** | `.../tools/truncate.ts` | `DEFAULT_MAX_LINES = 2000`、`DEFAULT_MAX_BYTES = 50 * 1024`；`truncateHead` 用于读、`truncateTail` 用于 bash |
+| **Pi 路径** | `.../tools/path-utils.ts` 的调用点 | `read` 用 `resolveReadPathAsync`、写用 `resolveToCwd` |
 | **mini-swe-agent** | `src/minisweagent/models/utils/actions_toolcall.py`（本地） | `bash` 只有一个 `command` 字段；**没有 cwd、没有 timeout** |
 | **mini-swe-agent** | `src/minisweagent/config/mini.yaml`（本地） | `timeout: 30` 在**环境配置**里，不在工具参数里 |
+| **Codex 环境擦除** | `openai/codex` `docs/config.md` 的 `shell_environment_policy`（固定 commit `4f46360a`，一手） | 默认删名称含 `KEY`/`SECRET`/`TOKEN` 的变量；可 `inherit = "core"` / `"none"`（§3.4.2 要用） |
 
-> **Pi 的 `edit` 没有行号参数。** 一手源文件的 schema 只有 `path` + `edits[]{oldText,newText}`。用户举的 `line 1-50` **不是 Pi 的形态**——下面 §3.2 会解释为什么我们**也不加行号**。
+> **Pi 的 `edit` 没有行号参数。** 源文件 schema 只有 `path` + `edits[]{oldText,newText}`。用户举的 `line 1-50` **不是 Pi 的形态**——§3.3.2 解释为什么我们**也不加行号**。
 
 ---
 
-## 2. 参照的原始 schema（照抄下来，便于对照）
+## 2. 参照的原始契约 + 真实返回（全部一手）
+
+### 2.1 Pi `read`
 
 ```ts
-// Pi read
+// 参数
 { path: string, offset?: number, limit?: number }   // offset 1-indexed
-
-// Pi write
-{ path: string, content: string }
-
-// Pi edit
-{ path: string, edits: [{ oldText: string, newText: string }] }
-// 描述原文：oldText "must be unique in the original file and must not overlap
-// with any other edits[].oldText in the same call."
-
-// Pi bash
-{ command: string, timeout?: number }               // timeout 秒，可选，无默认
-
-// mini-swe-agent bash
-{ command: string }                                  // timeout 在环境配置，固定 30s
 ```
+
+**对模型说的那句话**（`execute` 返回的 `content[0].text`）：**直接就是文件内容**，没有包裹、没有成功提示。
+**`details`**：`{ truncation?: TruncationResult }`，其中
+
+```ts
+{ content, truncated, truncatedBy: "lines"|"bytes"|null, totalLines, totalBytes,
+  outputLines, outputBytes, lastLinePartial, firstLineExceedsLimit, maxLines, maxBytes }
+```
+
+**失败**：`throw`——`Operation aborted` / `需要可读` 的 fs 错误。**模型看到的是错误字符串，不是一个错误码。**
+
+### 2.2 Pi `write`
+
+```ts
+// 参数
+{ path: string, content: string }
+```
+
+**对模型说的那句话**：
+
+```text
+Successfully wrote to <path>
+```
+
+**`details`**：`undefined`。
+**失败**：`throw`（`Operation aborted` 或 fs 错误）。
+
+### 2.3 Pi `edit`
+
+```ts
+// 参数
+{ path: string, edits: [{ oldText: string, newText: string }] }
+```
+
+**对模型说的那句话**：
+
+```text
+Successfully replaced <N> block(s) in <path>.
+```
+
+**`details`**：
+
+```ts
+{ diff: string, patch: string, firstChangedLine?: number }
+```
+
+- `diff`：带行号的展示串（`generateDiffString`，4 行上下文）；
+- `patch`：标准 unified patch（`generateUnifiedPatch`，`context: 4`）；
+- `firstChangedLine`：新文件里第一处改动的行号（给编辑器跳转用）。
+- **注意**：`diff` 与 `patch` **不在模型看到的文本里**，模型只拿到那一句话；完整改动要从 `details` 取（UI/日志用）。
+
+**失败是 `throw`，错误文案区分得很细**（一手原文）：
+
+| 情形 | 文案 |
+|---|---|
+| 找不到 | `Could not find the exact text in {path}. The old text must match exactly including all whitespace and newlines.` |
+| 不唯一 | `Found {n} occurrences of the text in {path}. The text must be unique. Please provide more context to make it unique.` |
+| 重叠 | `edits[{i}] and edits[{j}] overlap in {path}. Merge them into one edit or target disjoint regions.` |
+| 空片段 | `oldText must not be empty in {path}.` |
+| 无改动 | `No changes made to {path}. The replacement produced identical content.` |
+
+多片段时文案变成 `Could not find edits[{i}] in …`、`Found {n} occurrences of edits[{i}] in …`。
+
+### 2.4 Pi `bash`
+
+```ts
+// 参数
+{ command: string, timeout?: number }   // timeout 秒，可选，无默认
+```
+
+**对模型说的那句话**：合并后的 stdout+stderr（截断后）。**没有成功提示。**
+**`details`**：`{ truncation?, fullOutputPath? }`；程序侧另有
+
+```ts
+{ output, truncated, full_output_path?, exit_code, wall_time_seconds }
+```
+
+**非零退出码也 resolve**（不是 throw）——"是不是失败"由调用方判断，不是工具判断。
+
+### 2.5 mini-swe-agent `bash`
+
+```ts
+{ command: string }
+```
+
+**观察文本**（`observation_template`，一手）：不是裸输出，而是一段 JSON——
+
+```json
+{ "returncode": 0, "output": "...", "exception_info": "" }
+```
+
+超长时改成 `output_head` / `output_tail` / `elided_chars` 三段，并给 `"warning": "Output too long."`。
+**格式错误走另一条路**：`FormatError` 抛给 agent，由 `format_error_template` 渲染成一条**用户消息**喂回模型，连续 3 次就退出（`max_consecutive_format_errors`）。
 
 ---
 
@@ -64,195 +152,247 @@
 | **隐式参数 `snapshot`** | 由内核在 `Instruction.snapshot` 上填；模型看不到、传不进 | X-5 |
 | **隐式参数 `subject` / `capability`** | 同上，由调用方身份与工具声明决定 | H2 |
 | **路径语义** | **相对工作区根**，先规范化（反斜杠统一、`..` 逃出根即拒绝），再判前缀 | `state.normalize_path` |
-| **绝对路径** | **接受**，但必须在工作区根内；根外一律拒绝（不是"改成相对路径"） | X-5 + 工作区冻结 |
-| **读取失败与权限失败分开** | 存在但无权 → `denied`；不存在 → `not_found`；越界 → `out_of_scope`；命中机密 → `secret` | 01 §6.3「越权有明确记录，不是静默失败」 |
-| **结果分三类字段** | `ok: true` 或 `ok: false` + `error.code` + `error.message`；任何情况下都带 `snapshot_after`（读工具是同一个） | H3 执行与结果分开 |
-| **每个结果都写一条 OBSERVATION** | 工具结果进事实链，`EXECUTION` 不因它成立 | H1 |
+| **绝对路径** | **接受**，但必须在工作区根内；根外一律拒绝 | X-5 + 工作区冻结 |
+| **失败统一成结构**，不用裸字符串 | `{ ok:false, error:{ code, message, retryable } }` | 见 §3.0.1 |
+| **每个结果都写一条 OBSERVATION** | 工具结果进事实链；`EXECUTION` 不因它成立 | H1 |
 
-### 3.1 `read`
+#### 3.0.1 为什么我们的返回比 Pi 多一层结构
 
-```jsonc
-{
-  "path":   "docs/a.md",   // 必填，见 3.0 路径语义
-  "offset": 1,             // 可选，1-based 起始行；缺省 = 1
-  "limit":  200            // 可选，最多读几行；缺省 = 2000
-}
-```
+Pi 把成功信息写成人话（`Successfully wrote to …`），把失败写成**抛出的字符串**。这对人友好，对**记录**不友好：H1 要求事实可核验，而"一句自然语言"没法被代码判定。
 
-| 字段 | 类型 | 必填 | 语义 | 参照 / 改动 |
-|---|---|---|---|---|
-| `path` | string | 是 | 快照内路径 | **照搬 Pi** |
-| `offset` | integer ≥ 1 | 否 | 起始行（1-based） | **照搬 Pi**（Pi 注释即 "Line number to start reading from (1-indexed)"） |
-| `limit` | integer ≥ 1 | 否 | 最多行数 | **照搬 Pi** |
-
-**硬上限**（不可通过参数放大，只能分次读）：
-
-```jsonc
-{ "max_lines": 2000, "max_bytes": 51200 }
-```
-
-**输出**（成功）：
+所以我们的返回固定三段：
 
 ```jsonc
 {
   "ok": true,
-  "content": "...",                 // 文本；二进制/图片这一版不支持
-  "snapshot_after": "sha1:...",
-  "truncation": {
-    "truncated": false,
-    "truncated_by": null,           // "lines" | "bytes"
-    "total_lines": 120,
-    "total_bytes": 4096,
-    "output_lines": 120,
-    "output_bytes": 4096,
-    "first_line_exceeds_limit": false
+  "text": "……",              // 给模型看的（尽量简短，不必是 JSON）
+  "data": { },                // 给程序/记录用的结构（含 truncation、diff、exit_code…）
+  "snapshot_after": "……",
+  "error": null
+}
+```
+
+失败时 `ok:false`、`text` 是同一句话给模型看、`error` 是结构化的 `{ code, message, retryable }`。
+**两者内容必须一致**：不允许 `text` 说成功而 `error` 非空。
+
+### 3.1 `read`
+
+```jsonc
+{ "path": "docs/a.md", "offset": 1, "limit": 200 }
+```
+
+| 字段 | 类型 | 必填 | 缺省 | 语义 | 参照 / 改动 |
+|---|---|---|---|---|---|
+| `path` | string | 是 | — | 快照内路径 | 照搬 Pi |
+| `offset` | integer ≥ 1 | 否 | 1 | 起始行，**1-based** | 照搬 Pi |
+| `limit` | integer ≥ 1 | 否 | 2000 | 最多行数 | 照搬 Pi |
+
+硬上限（不可通过参数放大）：`max_lines: 2000`、`max_bytes: 51200`。
+
+**成功返回**
+
+```jsonc
+{
+  "ok": true,
+  "text": "<文件内容>",          // 与 Pi 一致：裸内容，不加"读取成功"
+  "data": {
+    "truncation": { "truncated": false, "truncated_by": null, "total_lines": 120,
+                    "total_bytes": 4096, "output_lines": 120, "output_bytes": 4096,
+                    "first_line_exceeds_limit": false }
   }
 }
 ```
 
-**失败**：`not_found` / `out_of_scope` / `denied` / `secret` / `binary_unsupported`。
-**致命错误**：`first_line_exceeds_limit = true` 且 `content` 为空——与 Pi 一致：**首行超过字节上限时返回空内容并明说**，不静默截断半行。
+**失败码**：`not_found` / `out_of_scope` / `denied` / `secret` / `binary_unsupported`。
+`first_line_exceeds_limit = true` 时 `text` 为空并明说——**与 Pi 一致，不返回半行**。
 
 ### 3.2 `write`
 
 ```jsonc
-{
-  "path": "docs/a.md",      // 必填
-  "content": "……",          // 必填，整份内容
-  "expected_sha256": null   // 必填可空：null = 期望文件不存在；字符串 = 期望旧内容指纹
-}
+{ "path": "docs/a.md", "content": "……", "expected_sha256": null }
 ```
 
 | 字段 | 类型 | 必填 | 语义 | 参照 / 改动 |
 |---|---|---|---|---|
-| `path` | string | 是 | 目标路径，父目录不存在时**创建** | **照搬 Pi**（"Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories."） |
-| `content` | string | 是 | 整份内容 | **照搬 Pi** |
-| `expected_sha256` | string \| null | **是**（可空） | CAS 基线 | **改**。Pi 直接覆盖；X-6 要求不符即 `superseded`。**必填可空**是为了让"我以为是新建"与"我忘了带基线"可分辨——后者是格式错误 |
+| `path` | string | 是 | 父目录不存在时**创建** | 照搬 Pi |
+| `content` | string | 是 | 整份内容 | 照搬 Pi |
+| `expected_sha256` | string \| null | **是（可空）** | CAS 基线：`null` = 期望不存在 | **改**：Pi 直接覆盖；X-6 要求不符即 `superseded` |
 
-**输出**：`{ ok: true, snapshot_after, bytes_written, created: bool }`
-**失败**：`superseded`（基线不符，**可重试**，返回当前指纹以供重试）、`out_of_scope`、`denied`、`secret`（写入机密范围一律拒绝）。
+**成功返回**：`text: "Successfully wrote to <path>"`（照搬 Pi 的措辞），`data: { bytes_written, created }`。
+**失败码**：`superseded`（带 `current_sha256` 以便重试）/ `out_of_scope` / `denied` / `secret`。
 
-> **并发语义**：Pi 用 `withFileMutationQueue` 把同一路径的读-改-写串行化。我们**不抄这个队列**——内核的 CAS 已经在快照层解决（旧值不符即 `superseded`），多一层进程内锁会掩盖真实的竞争。
+> **不抄 Pi 的 `withFileMutationQueue`。** 它在进程内把同一路径串行化；我们的 CAS 已在快照层解决并发（旧值不符即 `superseded`），再加一把进程内锁会**掩盖**真实竞争。
 
 ### 3.3 `edit`
-
-**这是用户点名要的那个工具。** 我们的形态：
 
 ```jsonc
 {
   "path": "fileA.md",
   "expected_sha256": "……",
-  "edits": [
-    { "old_text": "旧片段", "new_text": "新片段" }
-  ]
+  "edits": [{ "old_text": "BBB", "new_text": "CCC" }]
 }
 ```
 
 | 字段 | 类型 | 必填 | 语义 | 参照 / 改动 |
 |---|---|---|---|---|
-| `path` | string | 是 | 目标文件 | **照搬 Pi** |
-| `edits` | array ≥ 1 | 是 | 一组**互不重叠**的替换 | **照搬 Pi** |
-| `edits[].old_text` | string | 是 | 必须在**原文件**里**唯一**且**互不重叠** | **照搬 Pi**（含原文约束） |
-| `edits[].new_text` | string | 是 | 替换后的文本 | **照搬 Pi** |
+| `path` | string | 是 | 目标文件 | 照搬 Pi |
+| `edits` | array ≥ 1 | 是 | 一组互不重叠的替换 | 照搬 Pi |
+| `edits[].old_text` | string，非空 | 是 | 在**原文件**里**唯一**且互不重叠 | 照搬 Pi |
+| `edits[].new_text` | string | 是 | 替换文本 | 照搬 Pi |
 | `expected_sha256` | string | **是** | CAS 基线 | **改**（同 `write`） |
 
-**关于行号（用户举例的 `line 1-50`）：我们不提供行号参数。** 理由有三条，按重要性排序：
+#### 3.3.1 成功/失败返回
 
-1. **行号在所有上游语言里都会漂移。** 模型读到的第 1–50 行，和它写入时文件的第 1–50 行不一定还是同一段。这不是理论：mini-swe-agent 的 `observation_template` 会**截断超长输出**（`output[:5000]` + `output[-5000:]`），被截断后行号就对不上了。
-2. **行号版本无法判唯一。** `old_text` 的形状自带两个必要条件：这段文本要存在，且只出现一次。`line 1-50` 只有"在范围内"，**没有"这段内容确实是我以为的那段"**——这正好是 X-6 要挡的静默替换。
-3. **Pi 也不做。** 一手源文件的 schema 里没有行号字段，且 `scripts/issues/categories/tools.md` 明确把"fuzzy edit matching 的愿望"列为 **"Usually not worth opening"**。
+**成功**：`text: "Successfully replaced <N> block(s) in <path>."`（照搬 Pi 措辞）；
+`data: { diff, patch, first_changed_line }`（照搬 Pi 的 `EditToolDetails` 三件）。
 
-**替代方案（如果将来证明需要按范围操作）**：用 `old_text` 里包含足够的上下文让片段唯一，而不是加行号。这也是 Pi 的 prompt guideline 原文："Keep edits[].oldText as small as possible while still being unique in the file."
-
-**失败语义**（每一类都必须**可区分**，否则模型无法自愈）：
+**失败码**（每一类都必须**可区分**，否则模型无法自愈）：
 
 | 错误码 | 条件 | 可重试 |
 |---|---|---|
 | `not_found` | 文件不存在 | 否 |
 | `stale_snapshot` | `snapshot` 不是当前快照 | 是（重读后重试） |
-| `superseded` | `expected_sha256` 不符 | 是（带当前指纹返回） |
-| `edit_no_match` | 某个 `old_text` 在原文件中找不到 | 是（重读后重试） |
-| `edit_not_unique` | 某个 `old_text` 在原文件中出现 >1 次 | 是（要求更长的片段） |
-| `edit_overlap` | 多个 `edits[]` 的匹配区间重叠或嵌套 | 否（这是调用格式错误） |
-| `out_of_scope` / `denied` / `secret` | 见 3.0 | 否 |
+| `superseded` | `expected_sha256` 不符 | 是（带当前指纹） |
+| `edit_no_match` | 某条 `old_text` 在原文件找不到 | 是（重读后重试） |
+| `edit_not_unique` | 某条 `old_text` 出现 >1 次 | 是（要更长的片段） |
+| `edit_overlap` | 多条匹配区间重叠/嵌套 | 否（调用格式错误） |
+| `edit_no_change` | 新内容与原内容完全相同 | 否 |
+| `edit_empty_old_text` | `old_text` 为空 | 否 |
+| `out_of_scope` / `denied` / `secret` | 见 §3.0 | 否 |
 
-**语义要点（照抄 Pi 的原文约束，逐条对应）**：
+语义要点（照搬 Pi）：每条 `old_text` 都对**原文件**匹配，不是对前面替换后的结果；替换**不改动其余字节**（含行尾与 BOM）。
 
-- 每条 `old_text` 都对**原文件**匹配，**不是**对前面替换后的结果（Pi原文："Each edit is matched against the original file, not incrementally"）；
-- 不允许重叠或嵌套，相邻改动应合并成一条；
-- 替换**不改变文件其余字节**（包括行尾；Pi 用 `detectLineEnding` + `normalizeToLF` + `restoreLineEndings` 保证这一点）；
-- BOM 单独记录、写回时保留（Pi 用 `splitBom`）。
+#### 3.3.2 为什么没有行号参数（回答用户的 `line 1-50`）
 
-**输出**：`{ ok: true, snapshot_after, diff, patch, first_changed_line }`（Pi 的 `EditToolDetails` 就是这三样：`diff` / `patch` / `firstChangedLine`）。
+1. **行号会漂移。** 模型读到的第 1–50 行，和它写入时文件的第 1–50 行不一定是同一段。这不是理论：mini-swe-agent 的 observation 模板在输出超长时保留 `[:5000]` + `[-5000:]`、**丢掉中间**，行号立刻对不上。
+2. **行号无法判唯一。** `old_text` 自带两个必要条件——这段文本**确实存在**、且**只出现一次**。`line 1-50` 只说"在范围内"，不说"这段内容确实是我以为的那段"，而后者正是 X-6 要挡的。
+3. **Pi 也不做。** 源文件 schema 无行号字段，且其 issue 分类把 "fuzzy edit matching 的愿望" 列为 **"Usually not worth opening"**。
 
-### 3.4 `bash`
+#### 3.3.3 Pi 的匹配其实是"精确优先、模糊兜底"——这改变了我们的取舍
 
-```jsonc
-{
-  "command": "pytest -q",
-  "timeout_seconds": 30
-}
+一手（`edit-diff.ts::fuzzyFindText`）：
+
+```ts
+const exactIndex = content.indexOf(oldText);
+if (exactIndex !== -1) { return { found: true, usedFuzzyMatch: false, ... }; }
+// 否则在 normalizeForFuzzyMatch(content) 里找
 ```
 
-| 字段 | 类型 | 必填 | 语义 | 参照 / 改动 |
-|---|---|---|---|---|
-| `command` | string | 是 | shell 命令 | **照搬 Pi 与 mini-swe-agent**（两边都只有这一个必填字段） |
-| `timeout_seconds` | integer ≥ 1 | 否 | 超时；缺省取**策略配置**，不取工具默认值 | **改**。Pi 是"可选、无默认"；mini-swe-agent 是环境固定 30s。我们让模型能缩短、但**不能超过策略上限** |
-| `cwd` | — | **不给** | 工作目录固定为工作区根 | **改**。Pi 用进程 cwd；我们固定根，避免"cwd 漂移"造成同一条命令在不同快照下结果不同 |
+`normalizeForFuzzyMatch` 对**两边**做同一套归一：NFKC、**每行裁掉行尾空白**、弯引号→直引号、各种破折号→`-`、特殊空格→普通空格。**不**忽略行首缩进、**不**忽略大小写。
+`countOccurrences` 也在这套归一上数——所以"是否唯一"也是模糊口径。
 
-**输出**（合并 stdout/stderr，与两边一致）：
+**后果：contract 里那句"必须精确匹配"是错的。** 实测对照（把归一规则写在纸上推出来的，不是跑出来的）：
+
+| 原文件片段 | 模型给的 `old_text` | Pi 的结果 | 我们的取舍 |
+|---|---|---|---|
+| `const a = "x";` | `const a = "x";` | 精确命中 | 一致 |
+| `const a = "x";` （行尾有两个空格） | `const a = "x";` | **模糊命中**（行尾被裁） | **必须一致**——否则笔记本里带尾空格的文件会不停地 `edit_no_match` |
+| `const a = "x";` | `const a = "y";` | `edit_no_match` | 一致 |
+| `a  =  1;` | `a = 1;` | **匹配失败**（归一不碰行内空白） | 一致，报 `edit_no_match` 并提示"行内空白也要一致" |
+| `const A = "x";` | `const a = "x";` | 失败（不忽略大小写） | 一致 |
+| `  return 1;` | `return 1;` | 失败（不忽略行首缩进） | 一致 |
+
+**我读代码发现的一个真问题（Pi 的，值得我们改）**：`countOccurrences` 是在**归一后的全文**上数 `old_text`；而 `normalizeForFuzzyMatch` 会把 `—`（em dash）归一成 `-`、把 `“”` 归一成 `""`。于是——**原文里 `a` 与 `b` 不同，归一后却相同**时，唯一性判断会把它们算成两次出现，返回 `Found 2 occurrences`，而模型看到的原文里明明只有一处。
+
+具体例子：文件里同时有 `x = "a"` 和 `x = 'a'`（正是混用引号的 Markdown/代码），模型精确给出 `x = "a"` → 归一后两者都变成 `x = "a"` → **被判为不唯一，拒绝编辑**，尽管精确匹配的位置是唯一的。
+
+**所以我们的规则要加一条**（记入 §4 未答项）：**先按精确口径判唯一，精确命中唯一就直接改；只有精确找不到时才走模糊，并在模糊口径下重新判唯一。** 这既保留"行尾尾空格不挡人"的好处，又不让归一吃掉唯一的精确命中原。
+
+#### 3.3.4 顺带：模糊匹配也是"静默替换"的一种
+
+X-6 说"绝不静默替换"。**模糊匹配改的是模型可能没看过的字节**（行尾空格、弯引号）。
+所以：**模糊命中时，返回里必须带一条 `matched_fuzzily: true`**（放进 `data`），并且 `text` 里明说"这次是按归一文本匹配的"。不做这一点，模糊匹配就是 H1/X-6 的一个洞。
+
+### 3.4 `bash`：**名义工具**（用户 2026-10-30 的新约束）
+
+**用户原话**："我不可能让模型直接操作 bash，只是让它名义上调用 bash，我自己再解析一遍，只允许我注册的工具执行。"
+
+这把 `bash` 从"执行器"降级成"**声明**"：
+
+```jsonc
+{ "command": "pytest -q" }
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `command` | string | 是 | 模型以为自己在调用 shell 的字符串。**这个字符串永远不会到达 OS** |
+| `timeout_seconds` | integer ≥ 1 | 否 | 模型只能**缩短**；上限由注册表项定 |
+
+#### 3.4.1 流水线（顺序是判据，不能调）
+
+```text
+模型 → bash(command)              ← 名义
+   → ① 解析 command               ← 纯函数，不执行，不碰盘
+   → ② 查注册表：程序在不在、参数是否在允许集
+   → ③ 授权判定（H2，输入不含目标文本）
+   → ④ 执行**注册表里那一条**：argv 数组，不经过 shell
+   → ⑤ 结果入 OBSERVATION（H1），exit_code 不是"成功"
+```
+
+**四条硬规则**：
+
+1. **解析失败不是错误提示，是拒绝。** 解析不出来（`$(...)`、管道、重定向、`&&`、`;`、引号未闭合、`~`、`*` 通配）→ `denied` + `parse_unresolved`，**不猜、不兜底到 shell**。这与 01 §6.3"缺策略不能被解释成已获授权"同构。
+2. **执行的是注册项，不是模型给的字符串。** 找到注册项后，**用注册表里的 argv 模板 + 解析出的参数重新拼 argv**，然后 `subprocess` 用**数组**调用（`shell=False`）。模型的字符串只提供参数值，不提供程序路径、不提供标志位顺序。
+3. **注册表是唯一白名单。** 表里没有的程序 → `denied` + `not_registered`。注册表**不是动态的**（用户对"动态注册表"有明确反感，见 [external-practice.md](external-practice.md) §2），是随代码版本走的静态文件，改动要过测试。
+4. **`bash` 的"解析器"不解析 shell 语义。** 它只认**有限文法**：`prog arg arg...`，参数要么是裸词，要么是单/双引号串。任何超出这个文法的字符都是 `parse_unresolved`。
+
+#### 3.4.2 环境变量也必须擦（H5 的执行侧，参照 Codex 的一手规则）
+
+即使命令在注册表里，子进程**继承环境**仍会把 `*_TOKEN`、`*SECRET*`、`*_KEY` 带进去，模型一条 `env`（或任何注册表里恰好会打印环境的程序）就能读出来。
+
+Codex 的一手做法（`shell_environment_policy`）：默认**删掉名称含 `KEY` / `SECRET` / `TOKEN` 的变量**（大小写不敏感），再按 `exclude` glob 删，`include_only` 只留白名单；`inherit` 可选 `all` / `core` / `none`。
+
+**我们的取值**：`inherit = "core"`（只给 `HOME`/`PATH`/`USER` 一类）+ 默认敏感名过滤 + 注册项可追加白名单。`set` 留给需要注入凭据的场景——但那是**人类**的事，模型不能触发。
+
+#### 3.4.3 返回
 
 ```jsonc
 {
   "ok": true,
-  "exit_code": 0,
-  "output": "...",
-  "truncated": false,
-  "full_output_path": null,       // 截断时给全量的路径
-  "wall_time_seconds": 3.2,
-  "truncation": { "truncated_by": null, "total_lines": 120, "output_lines": 120, "...": "..." }
+  "text": "<合并后的 stdout+stderr，截断后>",
+  "data": {
+    "exit_code": 0,
+    "truncated": false,
+    "full_output_path": null,
+    "wall_time_seconds": 3.2,
+    "parsed": { "shape": "single", "program": "pytest", "args": ["-q"], "matched_fuzzily": false }
+  }
 }
 ```
 
-**截断规则**：**保留尾部**（`truncateTail` 语义），因为 bash 的错误信息在末尾；与 `read` 保留头部相反。**这与 Pi 一致**（一手：`read` 用 `truncateHead`、bash 用 `truncateTail`）。
+- 截断**保留尾部**（错误信息在末尾），与 Pi 一致；
+- `exit_code` 非 0 **不算工具错误**（`ok` 仍 `true`）——是不是失败由 H1 那边判；
+- `parsed` 是**给审计看的**：事后能说清"模型写了什么、我们解析成了什么"。
 
-**失败语义**：
-
-| 错误码 | 条件 | 可重试 |
-|---|---|---|
-| `timeout` | 超过 `timeout_seconds` | 是。**必须杀整个进程组**（mini-swe-agent 的 `killpg`、Pi 的 `killProcessTree`） |
-| `sandbox_unavailable` | 无可用 OS 后端 | 否。**缺后端即拒绝，不降级**（DSH 的 `SANDBOX_UNAVAILABLE`） |
-| `denied` | 无执行授权 | 否 |
-| `secret_in_output` | 输出命中机密范围 | 否（见 §4 的未答项） |
-
-**`exit_code` 不为 0 不是工具错误。** 与 Pi 一致：结果里带 `exit_code`，`ok` 仍为 `true`（Pi 的 `bash` 对非零退出码也 resolve）。是不是"失败"由谁判，是 H1 的问题（见审计表 §3.4：完成信号不是工具）。
+**没有注册表项时**：返回 `denied` + `not_registered` 是**唯一**的结果。
 
 ---
 
-## 4. 四个工具都还没解决的参数级问题
+## 4. 还没答案的参数级问题
 
-| # | 问题 | 影响哪个参数 |
+| # | 问题 | 影响 |
 |---|---|---|
-| 1 | **`read` 的 `offset`/`limit` 会不会把机密范围的边界切开？** 机密判定必须看**整个文件**还是只看**返回的片段**？ | 若只看片段，`offset` 就能绕过 H5；若看整文件，那么"文件里有密钥"会导致整个文件不可读——这可能是对的，但要人类确认 |
-| 2 | **`edit` 的 `old_text` 本身会不会泄漏机密？** 模型写出 `old_text` 时可能已经把机密抄进了参数，参数也会进记录 | H5 + X-13 |
-| 3 | **`bash` 的 `timeout_seconds` 上限归谁定？** 策略还是调用方 | 01 §8.12 |
-| 4 | **二进制与图片读不读。** Pi 的 `read` 支持图片并做 resize；我们这一版**不支持**，但要写明拒绝码而不是静默失败 | 已定：`binary_unsupported` |
+| 1 | `read` 的 `offset`/`limit` 会不会把机密边界切开？看整个文件还是只看返回片段？ | 只看片段 → `offset` 是绕过 H5 的后门；看整文件 → 有密钥的文件整体不可读（可能对，但要确认） |
+| 2 | `edit` 的 `old_text` 本身会不会把机密抄进记录？ | H5 + X-13 |
+| 3 | **`bash` 解析器该按程序分派还是按形状分派？** 例：`grep pattern file`、`git status`、`rm -rf x` 三种形状完全不同的授权语义，注册表项怎么表达 | 决定注册表 schema（下一步） |
+| 4 | **前缀路径怎么办？** `ls sub/` 这类命令的路径参数属于读权限，还是执行权限？ | 01 §6.3 三类权限的边界 |
+| 5 | 精确优先/模糊兜底的新规则（§3.3.3 末）要不要直接改 Pi 的口径 | 影响 §3.3 的错误码分布 |
 
 ---
 
-## 5. 与 kernel v1 的差距（不是设计缺口，是实现缺口）
+## 5. 与 kernel v1 的差距（实现缺口，不是设计缺口）
 
 | 契约要求 | kernel 现状 |
 |---|---|
-| `Instruction.capability` + `target` + `snapshot` + `expected_blob` | **已有**（`interface.py`） |
-| `expected_sha256` | 内核是 `expected_blob`（blob id），**语义不同源**：一个是原始字节的 sha256，一个是 git blob id。**落地时要二选一，不能两个都留** |
-| `edit` 的 `edits[]` | **完全没有** |
-| `read` 的 `offset`/`limit` | **没有**（`read` 只返回全文） |
-| `bash` | **没有 exec 能力** |
-| 四个错误码 | 内核只有 `denied` 系列与 `superseded`；`edit_no_match` / `edit_not_unique` / `edit_overlap` / `secret` / `binary_unsupported` **都不存在** |
+| `Instruction.capability` + `target` + `snapshot` + `expected_blob` | **已有** |
+| `expected_sha256` vs `expected_blob` | **语义不同源**（一个原始字节 sha256，一个 git blob id）。**落地前必须二选一，不能都留** |
+| `edit` / `edits[]` | **完全没有** |
+| `read` 的 `offset` / `limit` | **没有**（只返回全文） |
+| `bash` 名义工具 + 解析器 + 注册表 | **全都没有**；`session.py` 只登记 `read`/`write` |
+| 结构化错误码 | 只有 `denied` 系列与 `superseded`；`edit_*` / `secret` / `binary_unsupported` / `parse_unresolved` / `not_registered` **都不存在** |
 
 ---
 
 ## 6. 这张契约的地位
 
-它是**候选**，用于下一步实现与测试的输入。`expected_sha256` 与内核 `expected_blob` 的取舍（§5）**必须先定**，否则实现会分叉。其余按本表实现，不自行加字段。
+候选契约，用于下一步实现与测试的输入。两件事**必须先定**才能开工：§5 的 `expected_sha256` / `expected_blob` 取舍、§4 第 3 项（注册表按什么分派）。其余按本表实现，不自行加字段。

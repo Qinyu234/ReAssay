@@ -13,7 +13,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| **[minimal-tools-contract.md](minimal-tools-contract.md)** | **最小工具契约（参数级）**（2026-10-30）：read / write / edit / bash 的全量字段、硬上限、错误码与可重试性；附 Pi 原始 schema 与"为什么 edit 不加行号" |
+| **[minimal-tools-contract.md](minimal-tools-contract.md)** | **最小工具契约（参数级）**（2026-10-30，v0.3）：read / write / edit 的字段与**真实返回**（Pi 源码原文）、`edit` 模糊匹配的实测边界、`bash` 作为**名义工具 + 解析器 + 静态注册表**的流水线；错误码与可重试性 |
 | **[minimal-tools-audit.md](minimal-tools-audit.md)** | **最小工具审计**（2026-10-30）：Pi 默认四工具 / mini-swe-agent 单 bash / DSH 两层边界的一手事实；判据 → 工具的逐行表；结论是四个工具与三条未答问题 |
 | **[external-practice.md](external-practice.md)** | 合并原五份调研：Pi / Cordis / mini-swe-agent / Scion / C 端框架 / CC-OpenCode-AMP / SWE 明星 / 议题四五文献；**§9.5 沙箱调研** |
 | **[module-mapping.md](module-mapping.md)** | 我们的模块 ← 参照了谁；**§9.5 与 DSH 沙箱栈的逐条对照** |
