@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -269,6 +270,102 @@ def test_denied_execution_is_task_failure(server: KernelServer) -> None:
     assert isinstance(view, dict)
     assert view["tasks"][0]["status"] == "failed"
     assert view["executions"][-1]["status"] == "denied"
+
+
+def test_task_detail_and_execution_audit(server: KernelServer) -> None:
+    _, task, _ = _request(server, "POST", "/v1/tasks", {"name": "audit"})
+    assert isinstance(task, dict)
+    payload = _instruction(server, "secret", task_id=task["task_id"])
+    payload["subject"] = "human:nobody"
+    _, result, _ = _request(server, "POST", "/v1/instructions", payload)
+    assert isinstance(result, dict)
+
+    status, detail, _ = _request(
+        server, "GET", f"/v1/tasks/{task['task_id']}"
+    )
+    assert status == 200
+    assert isinstance(detail, dict)
+    assert detail["task"]["executions"] == 1
+    assert detail["executions"][0]["status"] == "denied"
+
+    status, audit, _ = _request(
+        server, "GET", f"/v1/executions/{result['execution_id']}"
+    )
+    assert status == 200
+    assert isinstance(audit, dict)
+    assert audit["execution"]["instruction"]["arguments"] == {
+        "data": "secret"
+    }
+    assert audit["execution"]["instruction"]["task_id"] == task["task_id"]
+
+
+def test_unknown_task_or_execution_is_404(server: KernelServer) -> None:
+    status, payload, _ = _request(server, "GET", "/v1/tasks/task_missing")
+    assert status == 404
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "not_found"
+
+    status, payload, _ = _request(
+        server, "GET", "/v1/executions/exec_missing"
+    )
+    assert status == 404
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "not_found"
+
+
+def test_fork_snapshot_to_state_forks(tmp_path: Path) -> None:
+    pytest.importorskip("dulwich")
+    if shutil.which("git") is None:
+        pytest.skip("git CLI 不在 PATH")
+    _grant(tmp_path)
+    running = KernelServer.start(state_dir=tmp_path, paths=("docs/",))
+    try:
+        _request(running, "POST", "/v1/instructions", _instruction(running, "forked"))
+        _, view, _ = _request(running, "GET", "/v1/view")
+        assert isinstance(view, dict)
+        snapshot = view["current"]
+
+        status, payload, _ = _request(
+            running,
+            "POST",
+            f"/v1/snapshots/{snapshot}/forks",
+            {"name": "probe"},
+        )
+        assert status == 200
+        assert isinstance(payload, dict)
+        assert payload["name"] == "probe"
+        assert payload["snapshot_id"] == snapshot
+        fork = Path(payload["path"])
+        assert fork.parent == (tmp_path / "forks").resolve()
+        assert (fork / "docs" / "a.md").read_text(encoding="utf-8") == "forked"
+
+        # 同一快照再 fork 一次：默认名不能和上一次撞。
+        status, second, _ = _request(
+            running, "POST", f"/v1/snapshots/{snapshot}/forks", {}
+        )
+        assert status == 200
+        assert isinstance(second, dict)
+        assert second["name"] != "probe"
+        assert second["name"].startswith("fork-")
+
+        status, payload, _ = _request(
+            running, "POST", "/v1/snapshots/nope/forks", {"name": "x"}
+        )
+        assert status == 404
+        assert isinstance(payload, dict)
+        assert payload["error"]["code"] == "not_found"
+
+        status, payload, _ = _request(
+            running,
+            "POST",
+            f"/v1/snapshots/{snapshot}/forks",
+            {"name": "../../escape"},
+        )
+        assert status == 400
+        assert isinstance(payload, dict)
+        assert payload["error"]["code"] == "invalid_request"
+    finally:
+        running.shutdown()
 
 
 def test_checkpoint_endpoint(tmp_path: Path) -> None:

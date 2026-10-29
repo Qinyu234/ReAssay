@@ -53,6 +53,24 @@ var Api = class {
       body: JSON.stringify({ name })
     });
   }
+  task(taskId2) {
+    return request(`/v1/tasks/${encodeURIComponent(taskId2)}`);
+  }
+  async execution(executionId) {
+    const payload = await request(
+      `/v1/executions/${encodeURIComponent(executionId)}`
+    );
+    return payload.execution;
+  }
+  fork(snapshotId, name) {
+    return request(
+      `/v1/snapshots/${encodeURIComponent(snapshotId)}/forks`,
+      {
+        method: "POST",
+        body: JSON.stringify(name === void 0 ? {} : { name })
+      }
+    );
+  }
   async file(snapshot, path) {
     const response = await fetch(
       `/v1/snapshots/${encodeURIComponent(snapshot)}/files/${encodePath(path)}`,
@@ -143,6 +161,48 @@ function factText(payload) {
   } catch {
     return payload;
   }
+}
+var MARKS = {
+  open: "\u25CB",
+  succeeded: "\u2713",
+  failed: "\u2717",
+  hangup: "\u23F8"
+};
+function statusMark(status) {
+  return MARKS[status] ?? "\u25CB";
+}
+function timeText(at) {
+  const date = new Date(at * 1e3);
+  if (Number.isNaN(date.getTime())) return "\u2014";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+function taskRow(task, active) {
+  const selected2 = task.task_id === active ? " selected" : "";
+  return `<button class="row task${selected2}" data-task="${esc(task.task_id)}">
+    <span class="kind ${esc(task.status)}">${statusMark(task.status)}</span>
+    <span class="path">${esc(task.name)}</span>
+    <span class="blob">${task.executions} \u6267\u884C \xB7 ${esc(task.status)} \xB7 ${esc(timeText(task.created_at))}</span>
+  </button>`;
+}
+function executionRow(row) {
+  const extra = row.refusal !== "none" && row.refusal !== "" ? `${row.status} \xB7 ${row.refusal}` : row.status;
+  return `<button class="row exec" data-exec="${esc(row.execution_id)}" title="${esc(row.detail)}">
+    <span class="kind ${esc(row.status)}">${statusMark(row.status)}</span>
+    <span class="path">${esc(row.capability)} ${esc(row.target)}</span>
+    <span class="blob">${esc(extra)} \xB7 ${esc(timeText(row.at))} \xB7 \u8BE6\u60C5</span>
+  </button>`;
+}
+function renderTasksTab(view2, active, detail) {
+  if (view2.tasks.length === 0) {
+    return empty("\u8FD8\u6CA1\u6709\u4EFB\u52A1\u3002\u5728\u9876\u90E8 \uFF0B \u65B0\u5EFA\u4E00\u4E2A\uFF0C\u5199\u5165\u4F1A\u81EA\u52A8\u6302\u5230\u5B83\u4E0B\u9762\u3002");
+  }
+  const list = view2.tasks.map((task) => taskRow(task, active)).join("");
+  const current = detail !== null && detail.task.task_id === active ? detail : null;
+  const executions = current === null ? active === null ? empty("\u9009\u4E00\u4E2A\u4EFB\u52A1\u67E5\u770B\u6267\u884C\u3002") : '<div class="empty">\u8BFB\u53D6\u6267\u884C\u8BB0\u5F55\u2026</div>' : current.executions.length === 0 ? empty("\u8FD9\u4E2A\u4EFB\u52A1\u8FD8\u6CA1\u6709\u6267\u884C\u3002") : `<div class="rows">${current.executions.slice().reverse().map(executionRow).join("")}</div>`;
+  const heading = current === null ? "\u6267\u884C" : `\u6267\u884C \xB7 <span class="task-title">${esc(current.task.name)}</span>\uFF08${current.task.executions}\uFF09`;
+  return `<div class="section-title">\u4EFB\u52A1\uFF08${view2.tasks.length}\uFF09</div>
+    <div class="rows">${list}</div>
+    <div class="section-title" style="margin-top:18px">${heading}</div>${executions}`;
 }
 function changeRow(change) {
   const before = change.before_blob ? short(change.before_blob, 8) : "\u2014";
@@ -253,6 +313,7 @@ var el = {
   payload: document.getElementById("payload"),
   write: document.getElementById("write"),
   checkpoint: document.getElementById("checkpoint"),
+  fork: document.getElementById("fork"),
   refresh: document.getElementById("refresh"),
   connection: document.getElementById("connection"),
   paths: document.getElementById("paths"),
@@ -275,11 +336,15 @@ var el = {
   reader: document.getElementById("reader"),
   readerPath: document.getElementById("reader-path"),
   readerBody: document.getElementById("reader-body"),
+  readerEdit: document.getElementById("reader-edit"),
   readerClose: document.getElementById("reader-close")
 };
 var view = null;
 var selected = null;
 var taskId = null;
+var taskDetail = null;
+var taskDetailFor = null;
+var readerFile = null;
 var tab = "overview";
 var lastInstruction = null;
 var busy = false;
@@ -302,9 +367,16 @@ async function openFile(path) {
   const snapshotId = snapshot?.snapshot_id ?? view.current;
   el.readerPath.textContent = `${path} \xB7 ${short(snapshotId, 10)}`;
   el.readerBody.textContent = "\u8BFB\u53D6\u4E2D\u2026";
+  el.readerEdit.hidden = true;
+  readerFile = null;
   el.reader.hidden = false;
   try {
-    el.readerBody.textContent = await api.file(snapshotId, path);
+    const text = await api.file(snapshotId, path);
+    el.readerBody.textContent = text;
+    if (snapshotId === view.current && !text.includes("\0")) {
+      readerFile = { snapshot: snapshotId, path, text };
+      el.readerEdit.hidden = false;
+    }
   } catch (error) {
     el.readerBody.textContent = error instanceof ApiError ? `${error.status} ${error.code}
 ${error.message}` : "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE";
@@ -326,6 +398,8 @@ async function openDiff(path, kind) {
   const afterSnapshot = kind === "removed" ? null : snapshot.snapshot_id;
   el.readerPath.textContent = `${path} \xB7 \u5DEE\u5F02`;
   el.readerBody.textContent = "\u8BFB\u53D6\u4E2D\u2026";
+  el.readerEdit.hidden = true;
+  readerFile = null;
   el.reader.hidden = false;
   try {
     const [before, after] = await Promise.all([
@@ -349,6 +423,22 @@ ${error.message}` : "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FB
 function closeReader() {
   el.reader.hidden = true;
   el.readerBody.textContent = "";
+  el.readerEdit.hidden = true;
+  readerFile = null;
+}
+async function openExecution(executionId) {
+  el.readerPath.textContent = `execution \xB7 ${executionId}`;
+  el.readerBody.textContent = "\u8BFB\u53D6\u4E2D\u2026";
+  el.readerEdit.hidden = true;
+  readerFile = null;
+  el.reader.hidden = false;
+  try {
+    const execution = await api.execution(executionId);
+    el.readerBody.textContent = JSON.stringify(execution, null, 2);
+  } catch (error) {
+    el.readerBody.textContent = error instanceof ApiError ? `${error.status} ${error.code}
+${error.message}` : "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE";
+  }
 }
 function renderTasks() {
   if (view === null) return;
@@ -370,15 +460,41 @@ function renderExecutions() {
     (item) => `<div class="mini exec ${esc(item.status)}"><b>${esc(item.capability)} ${esc(item.target)}</b><span>${esc(item.status)} \xB7 ${esc(item.refusal === "none" ? item.detail : item.refusal)}</span></div>`
   ).join("");
 }
+async function loadTaskDetail() {
+  const target = taskId;
+  if (target === null) {
+    taskDetail = null;
+    taskDetailFor = null;
+    if (tab === "tasks") renderAll();
+    return;
+  }
+  try {
+    const detail = await api.task(target);
+    if (taskId !== target) return;
+    taskDetail = detail;
+    taskDetailFor = target;
+  } catch (error) {
+    if (taskId !== target) return;
+    taskDetail = null;
+    taskDetailFor = null;
+    if (error instanceof ApiError) {
+      toast(`\u8BFB\u53D6\u4EFB\u52A1\u5931\u8D25\uFF1A${error.code}`);
+    }
+  }
+  if (tab === "tasks") renderAll();
+}
 async function createTask(name) {
   const cleaned = name.trim();
   if (cleaned === "") return;
   try {
     const task = await api.createTask(cleaned);
     taskId = task.task_id;
+    taskDetail = null;
+    taskDetailFor = null;
     el.taskName.hidden = true;
     el.taskName.value = "";
     await load();
+    if (tab === "tasks") void loadTaskDetail();
     toast(`\u4EFB\u52A1\uFF1A${task.name}`);
   } catch (error) {
     toast(
@@ -396,7 +512,24 @@ function renderAll() {
   el.workspace.textContent = view.paths.join(", ") || "\u5DE5\u4F5C\u533A";
   renderTasks();
   renderExecutions();
-  if (snapshot !== null) {
+  if (tab === "tasks") {
+    const open = view.tasks.filter((item) => item.status === "open").length;
+    const failed = view.tasks.filter((item) => item.status === "failed").length;
+    const hangup = view.tasks.filter((item) => item.status === "hangup").length;
+    el.title.textContent = "\u4EFB\u52A1";
+    el.kicker.textContent = "TASK INDEX";
+    el.chips.innerHTML = [
+      `<span class="chip">\u5168\u90E8 <b>${view.tasks.length}</b></span>`,
+      `<span class="chip">\u8FDB\u884C\u4E2D <b>${open}</b></span>`,
+      `<span class="chip">\u5931\u8D25 <b>${failed}</b></span>`,
+      `<span class="chip">\u6302\u8D77 <b>${hangup}</b></span>`
+    ].join("");
+    el.content.innerHTML = renderTasksTab(
+      view,
+      taskId,
+      taskDetailFor === taskId ? taskDetail : null
+    );
+  } else if (snapshot !== null) {
     el.title.textContent = `#${snapshot.ordinal} \xB7 ${short(snapshot.snapshot_id, 12)}`;
     el.kicker.textContent = snapshot.snapshot_id === view.current ? "CURRENT SNAPSHOT" : "HISTORICAL SNAPSHOT";
     el.chips.innerHTML = [
@@ -501,6 +634,7 @@ async function send(instruction) {
       showFeedback(result);
       await load();
     }
+    if (tab === "tasks") void loadTaskDetail();
   } catch (error) {
     if (error instanceof ApiError) {
       toast(`${error.status} ${error.code}: ${error.message}`);
@@ -539,6 +673,24 @@ async function checkpoint() {
     el.checkpoint.disabled = false;
   }
 }
+async function forkSnapshot() {
+  const snapshot = selectedSnapshot();
+  if (snapshot === null) {
+    toast("\u5148\u9009\u4E00\u4E2A\u5FEB\u7167");
+    return;
+  }
+  el.fork.disabled = true;
+  try {
+    const result = await api.fork(snapshot.snapshot_id);
+    toast(`fork \u2192 forks/${result.name}`);
+  } catch (error) {
+    toast(
+      error instanceof ApiError ? `fork \u5931\u8D25\uFF1A${error.code}` : "fork \u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE"
+    );
+  } finally {
+    el.fork.disabled = false;
+  }
+}
 el.list.addEventListener("click", (event) => {
   const button = event.target.closest(
     "[data-snapshot]"
@@ -551,6 +703,7 @@ document.querySelectorAll(".tab").forEach((button) => {
   button.addEventListener("click", () => {
     tab = button.dataset.tab ?? "overview";
     renderAll();
+    if (tab === "tasks") void loadTaskDetail();
   });
 });
 el.write.addEventListener("click", () => {
@@ -575,6 +728,24 @@ el.payload.addEventListener("keydown", (event) => {
   }
 });
 el.content.addEventListener("click", (event) => {
+  const task = event.target.closest(
+    "[data-task]"
+  );
+  if (task !== null) {
+    taskId = task.dataset.task ?? null;
+    el.taskSelect.value = taskId ?? "";
+    renderAll();
+    void loadTaskDetail();
+    return;
+  }
+  const execution = event.target.closest(
+    "[data-exec]"
+  );
+  if (execution !== null) {
+    const id = execution.dataset.exec;
+    if (id) void openExecution(id);
+    return;
+  }
   const diff = event.target.closest(
     "[data-diff]"
   );
@@ -591,6 +762,19 @@ el.content.addEventListener("click", (event) => {
   if (path) void openFile(path);
 });
 el.readerClose.addEventListener("click", closeReader);
+el.readerEdit.addEventListener("click", () => {
+  if (readerFile === null || view === null) return;
+  if (readerFile.snapshot !== view.current) {
+    toast("\u53EA\u80FD\u7F16\u8F91\u5F53\u524D\u5FEB\u7167\u91CC\u7684\u6587\u4EF6");
+    return;
+  }
+  el.target.value = readerFile.path;
+  el.payload.value = readerFile.text;
+  const path = readerFile.path;
+  closeReader();
+  el.payload.focus();
+  toast(`\u5DF2\u8F7D\u5165\u7F16\u8F91\u5668\uFF1A${path}`);
+});
 el.reader.addEventListener("click", (event) => {
   if (event.target === el.reader) closeReader();
 });
@@ -600,6 +784,10 @@ document.addEventListener("keydown", (event) => {
 el.taskSelect.addEventListener("change", () => {
   taskId = el.taskSelect.value || null;
   renderExecutions();
+  if (tab === "tasks") {
+    renderAll();
+    void loadTaskDetail();
+  }
 });
 el.taskNew.addEventListener("click", () => {
   el.taskName.hidden = false;
@@ -623,6 +811,9 @@ el.refresh.addEventListener("click", () => {
 });
 el.checkpoint.addEventListener("click", () => {
   void checkpoint();
+});
+el.fork.addEventListener("click", () => {
+  void forkSnapshot();
 });
 window.setInterval(() => {
   if (!document.hidden && !busy) void load();

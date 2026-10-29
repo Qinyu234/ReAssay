@@ -13,12 +13,13 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用�
 以及**本地 HTTP 接入 + TypeScript 浏览器客户端**（`server.py` + `web/`）。
 功能测试后又补了三处：HTTP 慢客户端超时与 404/413 错误映射、快照文件只读查看、
 桌面单实例锁。再补一条纵向切片：**task / execution 索引**——UI 可建任务，
-每条 instruction 都留下 execution（denied 也在内），task 状态由 execution 派生。
+每条 instruction 都留下 execution（denied 也在内），task 状态由 execution 派生；
+本轮把任务页、单条执行审计和快照 fork 入口接到浏览器。
 
-**实现状态（2026-10-29）：** `src/reassay/kernel/` 可导入；**kernel 281 个测试**
-（279 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
+**实现状态（2026-10-29）：** `src/reassay/kernel/` 可导入；**kernel 286 个测试**
+（284 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
 拒绝路径在可用机器上显式 skip；正向用例已真实通过；含 PG 相关 10 个，其中 9 个需要真库，未设
-`REASSAY_TEST_PG_DSN` 时 9 个跳过）；全仓 **690 个测试，688 passed、2 skipped**；
+`REASSAY_TEST_PG_DSN` 时 9 个跳过）；全仓 **697 个测试，695 passed、2 skipped**；
 `mypy` 在 39 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
 （PostgreSQL）、`dulwich`（git commit/tree）、`duckdb`（只读对账），
 默认 `dependencies = []` 不变；浏览器客户端另有 `web/`（TypeScript + esbuild，
@@ -199,6 +200,9 @@ pending 动作会留下来。文件路径的 `PersistentActionJournal` 现在支
   `rebuild_snapshots()` 从 commit 链重建全部快照。
 - `GitHistory.fork(snapshot_id, destination)` 用
   `git worktree add --detach <commit>` 从历史快照开独立工作区。
+- `Gateway.fork(snapshot_id, name=None)` 先 checkpoint，再把目标锁进
+  `<state>/forks/<name>`；名字只保留安全字符，不做路径拼接。HTTP 入口是
+  `POST /v1/snapshots/{id}/forks`，前端「Fork」按钮走这条。
 - `GitHistory.rebuild_index()` 从 commit trailer 重建 `reassay-commits.jsonl`，
   证明权威方向是 **git → 索引**。
 - `TimeTravel.open(state_dir=..., paths=...)` 让工作区对象库直接使用
@@ -390,6 +394,10 @@ CreateProcess(security capabilities)   → 0
 | `GET` | `/v1/view?facts=N` | 返回 `ViewState` |
 | `GET` | `/v1/snapshots/{id}/files/{path}` | 读快照里的文件字节 |
 | `POST` | `/v1/checkpoints` | 显式 checkpoint，返回 commit |
+| `POST` | `/v1/tasks` | 建 task |
+| `GET` | `/v1/tasks/{id}` | task 的**全部** execution（不受 view 50 条限制） |
+| `GET` | `/v1/executions/{id}` | 单条执行审计，含完整 instruction |
+| `POST` | `/v1/snapshots/{id}/forks` | checkpoint 后把快照 fork 到 `<state>/forks/<name>` |
 | `GET` | `/v1/health` | 契约版本、状态目录、当前快照 |
 
 **语义结果永远 200**：`denied` / `failed` 是正常业务结果，body 的 `status` 才是
@@ -413,7 +421,14 @@ CreateProcess(security capabilities)   → 0
 快照、差异、事实、待办、写入指令与 checkpoint；点文件行可只读查看内容，
 当前快照与历史快照都走 `/v1/snapshots/{id}/files/{path}`，不在前端缓存权威状态；
 差异标签页的每一行可展开为逐行 `+/-` 对比（前端计算 LCS，缺文件按空处理）。
-任务/收件箱模型仍未做。
+当前快照的文件可在阅读器里**载入编辑器**（路径与内容回填 composer，写入仍走
+instruction 与授权）；「任务」标签页展示全部 task 及其全部 execution，点单条
+执行可看完整 instruction 审计；「Fork」会把选中快照 checkpoint 后开到
+`<state>/forks/<name>`，只做检查/外部继续，不复制 ReFS 或第二套对象库。
+
+![任务与执行](assets/tasks.png)
+
+收件箱/挂起模型仍未做：`hangup` 有状态与派生规则，但还没有产生它的入口。
 
 ![浏览器工作台](assets/webui.png)
 
@@ -467,9 +482,12 @@ execution 保留完整 instruction（含 arguments），所以能在事后调回
 
 - `POST /v1/tasks` `{"name": "debug login"}` → task；
 - `POST /v1/instructions` 的 instruction 可带 `task_id`；
-- `GET /v1/view` 返回 `tasks` 与最近 50 条 `executions`。
+- `GET /v1/view` 返回 `tasks` 与最近 50 条 `executions`；
+- `GET /v1/tasks/{id}` 返回 task 与**全部** execution；
+- `GET /v1/executions/{id}` 返回单条执行，含完整 instruction（审计用）。
 
 浏览器工作台顶部有任务选择/新建，右栏「执行」显示当前任务的最近记录；
+「任务」标签页总览全部 task，点开单条 execution 可看完整指令与结果。
 denied 也会出现在这里，并把任务标成失败。executor/workflow 仍未建表——等有真实
 执行结构再接，不提前抽象。
 
@@ -613,6 +631,8 @@ uv run python -m reassay.kernel.server --state .state --paths docs --open
 
 界面顶部先建任务（`＋`），再填路径和内容写入；右栏「执行」会显示当前任务的
 execution 列表，denied 也在这里并把任务标成失败。任务存 `<state>/tasks.jsonl`。
+「任务」标签页可看全部任务与执行审计；「Fork」把当前/选中快照开到
+`<state>/forks/`，路径会出现在 toast 里。
 
 ### 7.3 Tauri 桌面壳
 

@@ -178,6 +178,7 @@ from .interface import (
     ChangeRow,
     ExecutionRow,
     FactRow,
+    ForkRow,
     Gateway,
     GrantFileError,
     Instruction,
@@ -188,7 +189,15 @@ from .interface import (
     ViewState,
     result_to_json,
 )
-from .tasks import Execution, ExecutionStatus, Task, TaskError, TaskLog, task_status
+from .tasks import (
+    Execution,
+    ExecutionStatus,
+    Task,
+    TaskError,
+    TaskLog,
+    UnknownExecution,
+    task_status,
+)
 from .render import clip, display_width, pad, render
 from .session import (
     ActionPending,
@@ -296,10 +305,12 @@ __all__ = [
     "Execution",
     "ExecutionRow",
     "ExecutionStatus",
+    "ForkRow",
     "Task",
     "TaskError",
     "TaskLog",
     "TaskRow",
+    "UnknownExecution",
     "task_status",
     "LeaseHeld",
     "LedgerQuery",

@@ -6,10 +6,16 @@ import {
   renderContext,
   renderFeedback,
   renderSnapshots,
+  renderTasksTab,
   short,
   type Tab,
 } from "./render.js";
-import type { Instruction, InstructionResult, ViewState } from "./types.js";
+import type {
+  Instruction,
+  InstructionResult,
+  TaskDetail,
+  ViewState,
+} from "./types.js";
 
 const api = new Api();
 
@@ -26,6 +32,7 @@ const el = {
   payload: document.getElementById("payload") as HTMLTextAreaElement,
   write: document.getElementById("write") as HTMLButtonElement,
   checkpoint: document.getElementById("checkpoint") as HTMLButtonElement,
+  fork: document.getElementById("fork") as HTMLButtonElement,
   refresh: document.getElementById("refresh") as HTMLButtonElement,
   connection: document.getElementById("connection") as HTMLElement,
   paths: document.getElementById("paths") as HTMLElement,
@@ -48,12 +55,16 @@ const el = {
   reader: document.getElementById("reader") as HTMLElement,
   readerPath: document.getElementById("reader-path") as HTMLElement,
   readerBody: document.getElementById("reader-body") as HTMLElement,
+  readerEdit: document.getElementById("reader-edit") as HTMLButtonElement,
   readerClose: document.getElementById("reader-close") as HTMLButtonElement,
 };
 
 let view: ViewState | null = null;
 let selected: string | null = null;
 let taskId: string | null = null;
+let taskDetail: TaskDetail | null = null;
+let taskDetailFor: string | null = null;
+let readerFile: { snapshot: string; path: string; text: string } | null = null;
 let tab: Tab = "overview";
 let lastInstruction: Instruction | null = null;
 let busy = false;
@@ -82,9 +93,16 @@ async function openFile(path: string): Promise<void> {
   const snapshotId = snapshot?.snapshot_id ?? view.current;
   el.readerPath.textContent = `${path} · ${short(snapshotId, 10)}`;
   el.readerBody.textContent = "读取中…";
+  el.readerEdit.hidden = true;
+  readerFile = null;
   el.reader.hidden = false;
   try {
-    el.readerBody.textContent = await api.file(snapshotId, path);
+    const text = await api.file(snapshotId, path);
+    el.readerBody.textContent = text;
+    if (snapshotId === view.current && !text.includes("\u0000")) {
+      readerFile = { snapshot: snapshotId, path, text };
+      el.readerEdit.hidden = false;
+    }
   } catch (error) {
     el.readerBody.textContent =
       error instanceof ApiError
@@ -113,6 +131,8 @@ async function openDiff(path: string, kind: string | undefined): Promise<void> {
   const afterSnapshot = kind === "removed" ? null : snapshot.snapshot_id;
   el.readerPath.textContent = `${path} · 差异`;
   el.readerBody.textContent = "读取中…";
+  el.readerEdit.hidden = true;
+  readerFile = null;
   el.reader.hidden = false;
   try {
     const [before, after] = await Promise.all([
@@ -141,6 +161,25 @@ async function openDiff(path: string, kind: string | undefined): Promise<void> {
 function closeReader(): void {
   el.reader.hidden = true;
   el.readerBody.textContent = "";
+  el.readerEdit.hidden = true;
+  readerFile = null;
+}
+
+async function openExecution(executionId: string): Promise<void> {
+  el.readerPath.textContent = `execution · ${executionId}`;
+  el.readerBody.textContent = "读取中…";
+  el.readerEdit.hidden = true;
+  readerFile = null;
+  el.reader.hidden = false;
+  try {
+    const execution = await api.execution(executionId);
+    el.readerBody.textContent = JSON.stringify(execution, null, 2);
+  } catch (error) {
+    el.readerBody.textContent =
+      error instanceof ApiError
+        ? `${error.status} ${error.code}\n${error.message}`
+        : "读取失败：服务不可达";
+  }
 }
 
 function renderTasks(): void {
@@ -186,15 +225,42 @@ function renderExecutions(): void {
           .join("");
 }
 
+async function loadTaskDetail(): Promise<void> {
+  const target = taskId;
+  if (target === null) {
+    taskDetail = null;
+    taskDetailFor = null;
+    if (tab === "tasks") renderAll();
+    return;
+  }
+  try {
+    const detail = await api.task(target);
+    if (taskId !== target) return;
+    taskDetail = detail;
+    taskDetailFor = target;
+  } catch (error) {
+    if (taskId !== target) return;
+    taskDetail = null;
+    taskDetailFor = null;
+    if (error instanceof ApiError) {
+      toast(`读取任务失败：${error.code}`);
+    }
+  }
+  if (tab === "tasks") renderAll();
+}
+
 async function createTask(name: string): Promise<void> {
   const cleaned = name.trim();
   if (cleaned === "") return;
   try {
     const task = await api.createTask(cleaned);
     taskId = task.task_id;
+    taskDetail = null;
+    taskDetailFor = null;
     el.taskName.hidden = true;
     el.taskName.value = "";
     await load();
+    if (tab === "tasks") void loadTaskDetail();
     toast(`任务：${task.name}`);
   } catch (error) {
     toast(
@@ -216,7 +282,24 @@ function renderAll(): void {
   renderTasks();
   renderExecutions();
 
-  if (snapshot !== null) {
+  if (tab === "tasks") {
+    const open = view.tasks.filter((item) => item.status === "open").length;
+    const failed = view.tasks.filter((item) => item.status === "failed").length;
+    const hangup = view.tasks.filter((item) => item.status === "hangup").length;
+    el.title.textContent = "任务";
+    el.kicker.textContent = "TASK INDEX";
+    el.chips.innerHTML = [
+      `<span class="chip">全部 <b>${view.tasks.length}</b></span>`,
+      `<span class="chip">进行中 <b>${open}</b></span>`,
+      `<span class="chip">失败 <b>${failed}</b></span>`,
+      `<span class="chip">挂起 <b>${hangup}</b></span>`,
+    ].join("");
+    el.content.innerHTML = renderTasksTab(
+      view,
+      taskId,
+      taskDetailFor === taskId ? taskDetail : null,
+    );
+  } else if (snapshot !== null) {
     el.title.textContent = `#${snapshot.ordinal} · ${short(snapshot.snapshot_id, 12)}`;
     el.kicker.textContent =
       snapshot.snapshot_id === view.current
@@ -345,6 +428,7 @@ async function send(instruction: Instruction): Promise<void> {
       showFeedback(result);
       await load();
     }
+    if (tab === "tasks") void loadTaskDetail();
   } catch (error) {
     if (error instanceof ApiError) {
       toast(`${error.status} ${error.code}: ${error.message}`);
@@ -388,6 +472,27 @@ async function checkpoint(): Promise<void> {
   }
 }
 
+async function forkSnapshot(): Promise<void> {
+  const snapshot = selectedSnapshot();
+  if (snapshot === null) {
+    toast("先选一个快照");
+    return;
+  }
+  el.fork.disabled = true;
+  try {
+    const result = await api.fork(snapshot.snapshot_id);
+    toast(`fork → forks/${result.name}`);
+  } catch (error) {
+    toast(
+      error instanceof ApiError
+        ? `fork 失败：${error.code}`
+        : "fork 失败：服务不可达",
+    );
+  } finally {
+    el.fork.disabled = false;
+  }
+}
+
 el.list.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
     "[data-snapshot]",
@@ -401,6 +506,7 @@ document.querySelectorAll<HTMLButtonElement>(".tab").forEach((button) => {
   button.addEventListener("click", () => {
     tab = (button.dataset.tab as Tab) ?? "overview";
     renderAll();
+    if (tab === "tasks") void loadTaskDetail();
   });
 });
 
@@ -428,6 +534,24 @@ el.payload.addEventListener("keydown", (event) => {
 });
 
 el.content.addEventListener("click", (event) => {
+  const task = (event.target as HTMLElement).closest<HTMLButtonElement>(
+    "[data-task]",
+  );
+  if (task !== null) {
+    taskId = task.dataset.task ?? null;
+    el.taskSelect.value = taskId ?? "";
+    renderAll();
+    void loadTaskDetail();
+    return;
+  }
+  const execution = (event.target as HTMLElement).closest<HTMLButtonElement>(
+    "[data-exec]",
+  );
+  if (execution !== null) {
+    const id = execution.dataset.exec;
+    if (id) void openExecution(id);
+    return;
+  }
   const diff = (event.target as HTMLElement).closest<HTMLButtonElement>(
     "[data-diff]",
   );
@@ -445,6 +569,19 @@ el.content.addEventListener("click", (event) => {
 });
 
 el.readerClose.addEventListener("click", closeReader);
+el.readerEdit.addEventListener("click", () => {
+  if (readerFile === null || view === null) return;
+  if (readerFile.snapshot !== view.current) {
+    toast("只能编辑当前快照里的文件");
+    return;
+  }
+  el.target.value = readerFile.path;
+  el.payload.value = readerFile.text;
+  const path = readerFile.path;
+  closeReader();
+  el.payload.focus();
+  toast(`已载入编辑器：${path}`);
+});
 el.reader.addEventListener("click", (event) => {
   if (event.target === el.reader) closeReader();
 });
@@ -455,6 +592,10 @@ document.addEventListener("keydown", (event) => {
 el.taskSelect.addEventListener("change", () => {
   taskId = el.taskSelect.value || null;
   renderExecutions();
+  if (tab === "tasks") {
+    renderAll();
+    void loadTaskDetail();
+  }
 });
 
 el.taskNew.addEventListener("click", () => {
@@ -483,6 +624,10 @@ el.refresh.addEventListener("click", () => {
 
 el.checkpoint.addEventListener("click", () => {
   void checkpoint();
+});
+
+el.fork.addEventListener("click", () => {
+  void forkSnapshot();
 });
 
 window.setInterval(() => {

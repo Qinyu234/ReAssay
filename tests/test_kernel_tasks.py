@@ -130,3 +130,31 @@ def test_task_log_rejects_bad_names(tmp_path: Path) -> None:
         log.create("   ", now=0.0)
     with pytest.raises(TaskError):
         log.create("x" * 121, now=0.0)
+
+
+def test_execution_lookup_returns_full_instruction(tmp_path: Path) -> None:
+    gateway = Gateway.open(state_dir=tmp_path, paths=("docs/",))
+    task = gateway.create_task("debug")
+    result = gateway.submit(_write(gateway, task.task_id))
+
+    execution = gateway.execution(result.execution_id)
+
+    assert execution.execution_id == result.execution_id
+    assert execution.task_id == task.task_id
+    assert execution.instruction["arguments"] == {"data": "hello"}
+    with pytest.raises(TaskError):
+        gateway.execution("exec_missing")
+
+
+def test_task_detail_is_not_capped_by_view(tmp_path: Path) -> None:
+    gateway = Gateway.open(state_dir=tmp_path, paths=("docs/",))
+    task = gateway.create_task("many")
+    for _ in range(55):
+        gateway.submit(_write(gateway, task.task_id))
+
+    view = gateway.view()
+    assert len(view.executions) == 50
+    row, executions = gateway.task_detail(task.task_id)
+    assert row.executions == 55
+    assert len(executions) == 55
+    assert row.status == "failed"

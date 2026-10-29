@@ -69,6 +69,22 @@ export interface ViewState {
   executions: ExecutionRow[];
 }
 
+export interface TaskDetail {
+  task: TaskRow;
+  executions: ExecutionRow[];
+}
+
+export interface ExecutionDetail extends ExecutionRow {
+  instruction: Instruction;
+}
+
+export interface ForkResult {
+  name: string;
+  snapshot_id: string;
+  commit: string;
+  path: string;
+}
+
 export interface Feedback {
   kind: string;
   path: string;

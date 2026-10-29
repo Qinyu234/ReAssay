@@ -21,6 +21,7 @@ Kernel / Timeline / ActionJournal / FactLog
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 from dataclasses import dataclass, replace
@@ -30,7 +31,9 @@ from typing import Callable, Mapping
 from .grants import Grant, GrantError
 from .session import Kernel, Request, Result, ResultStatus, Source
 from .tasks import (
+    Execution,
     ExecutionStatus,
+    Task,
     TaskLog,
     task_status,
 )
@@ -48,6 +51,7 @@ __all__ = [
     "FactRow",
     "TaskRow",
     "ExecutionRow",
+    "ForkRow",
     "ViewState",
     "Gateway",
     "result_to_json",
@@ -55,6 +59,13 @@ __all__ = [
 
 
 INSTRUCTION_CONTRACT = 1
+
+_FORK_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+_FORK_RESERVED = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
 
 _KEYS = frozenset(
     {
@@ -360,6 +371,49 @@ class ExecutionRow:
 
 
 @dataclass(frozen=True, slots=True)
+class ForkRow:
+    """一次 fork 的结果：**只暴露路径与指向的快照。**"""
+
+    name: str
+    snapshot_id: str
+    commit: str
+    path: str
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "name": self.name,
+            "snapshot_id": self.snapshot_id,
+            "commit": self.commit,
+            "path": self.path,
+        }
+
+
+def _execution_row(item: Execution) -> ExecutionRow:
+    return ExecutionRow(
+        execution_id=item.execution_id,
+        task_id=item.task_id,
+        capability=str(item.instruction.get("capability", "")),
+        target=str(item.instruction.get("target", "")),
+        status=item.status.value,
+        refusal=item.refusal,
+        detail=item.detail,
+        action_id=item.action_id,
+        snapshot=item.snapshot,
+        at=item.at,
+    )
+
+
+def _task_row(task: Task, executions: tuple[Execution, ...]) -> TaskRow:
+    return TaskRow(
+        task_id=task.task_id,
+        name=task.name,
+        created_at=task.created_at,
+        status=task_status(tuple(item.status for item in executions)),
+        executions=len(executions),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class ViewState:
     """一帧可渲染的只读视图。**不含判定，也不含前端自己的状态。**"""
 
@@ -544,6 +598,48 @@ class Gateway:
             executions=0,
         )
 
+    def task_detail(
+        self, task_id: str
+    ) -> tuple[TaskRow, tuple[ExecutionRow, ...]]:
+        """一个 task 的**全部** execution，不受 view 的最近 50 条限制。"""
+        task = self._tasks.task(task_id)
+        items = self._tasks.executions(task_id=task_id)
+        return (
+            _task_row(task, items),
+            tuple(_execution_row(item) for item in items),
+        )
+
+    def execution(self, execution_id: str) -> Execution:
+        """执行审计：返回**完整 instruction**（含 arguments）。"""
+        return self._tasks.execution(execution_id)
+
+    def fork(self, snapshot_id: str, name: str | None = None) -> ForkRow:
+        """把历史快照开成 `<state>/forks/<name>` 的 detached worktree。
+
+        fork 前先 checkpoint，因为 worktree 需要 commit 作为树指针。目标
+        严格落在 `<state>/forks/` 下；名字只保留安全字符，不做路径拼接。
+        """
+        from .git_history import GitError, GitHistory  # noqa: PLC0415
+
+        self._kernel.workspace.snapshot(snapshot_id)
+        clean = _fork_name(name, snapshot_id)
+        self.checkpoint(message=f"fork {snapshot_id[:12]}")
+        git = GitHistory(self._state_dir / "repo")
+        forks_root = (self._state_dir / "forks").resolve()
+        target = (forks_root / clean).resolve()
+        if target.parent != forks_root:
+            raise ValueError(f"fork 名 {clean!r} 不能逃出 forks 目录。")
+        git.fork(snapshot_id, target)
+        commit = git.commit_for(snapshot_id)
+        if commit is None:
+            raise GitError(f"fork 后仍没有快照 {snapshot_id} 的 commit。")
+        return ForkRow(
+            name=clean,
+            snapshot_id=snapshot_id,
+            commit=commit,
+            path=str(target),
+        )
+
     def read_text(self, snapshot_id: str, path: str) -> str:
         return self._kernel.workspace.read(
             path, snapshot_id=snapshot_id
@@ -618,36 +714,14 @@ class Gateway:
             for fact in self._kernel.facts.entries()[-fact_limit:]
         )
         recent = self._tasks.executions(limit=50)
-        executions = tuple(
-            ExecutionRow(
-                execution_id=item.execution_id,
-                task_id=item.task_id,
-                capability=str(item.instruction.get("capability", "")),
-                target=str(item.instruction.get("target", "")),
-                status=item.status.value,
-                refusal=item.refusal,
-                detail=item.detail,
-                action_id=item.action_id,
-                snapshot=item.snapshot,
-                at=item.at,
+        executions = tuple(_execution_row(item) for item in recent)
+        tasks = tuple(
+            _task_row(
+                task,
+                self._tasks.executions(task_id=task.task_id),
             )
-            for item in recent
+            for task in self._tasks.tasks()
         )
-        tasks: list[TaskRow] = []
-        for task in self._tasks.tasks():
-            statuses = tuple(
-                item.status
-                for item in self._tasks.executions(task_id=task.task_id)
-            )
-            tasks.append(
-                TaskRow(
-                    task_id=task.task_id,
-                    name=task.name,
-                    created_at=task.created_at,
-                    status=task_status(statuses),
-                    executions=len(statuses),
-                )
-            )
         return ViewState(
             current=workspace.current.snapshot_id,
             paths=workspace.paths,
@@ -657,6 +731,25 @@ class Gateway:
             tasks=tuple(tasks),
             executions=executions,
         )
+
+
+def _fork_name(name: str | None, snapshot_id: str) -> str:
+    # 默认名带随机后缀：同一快照可以重复 fork 做对照，不会撞已有工作区。
+    if name is not None and ("/" in name or "\\" in name):
+        raise ValueError("fork 名不能含路径分隔符。")
+    raw = (
+        f"fork-{snapshot_id[:8]}-{secrets.token_hex(3)}"
+        if name is None
+        else name.strip()
+    )
+    if not raw:
+        raise ValueError("fork 名不能为空。")
+    clean = _FORK_UNSAFE.sub("-", raw).strip("-._")[:48]
+    if not clean:
+        raise ValueError("fork 名去掉非法字符后为空。")
+    if clean.upper() in _FORK_RESERVED:
+        clean = f"fork-{clean}"
+    return clean
 
 
 def _load_grants(path: Path) -> tuple[Grant, ...]:

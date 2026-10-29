@@ -11,6 +11,8 @@
 
 ## 现在的状态
 
+2026-10-29（续七）：**任务页 + 执行审计 + 快照 fork 入口。** 浏览器新增「任务」标签页，列出全部 task 及其**全部** execution（不再受 view 的最近 50 条限制）；点单条执行打开完整 instruction（含 arguments）的审计详情。快照文件阅读器可「载入编辑器」，把路径与内容回填 composer，写入仍走 instruction/授权；「Fork」按钮先 checkpoint，再把选中快照开成 `<state>/forks/<name>` 的 detached worktree（名字锁在 forks 目录内）。新增 `GET /v1/tasks/{id}`、`GET /v1/executions/{id}`、`POST /v1/snapshots/{id}/forks`。全仓 697 个测试（695 passed、2 skipped），`mypy` 39 个源文件无错误。
+
 2026-10-29（续六）：**任务/执行索引打通 UI 到执行。** 浏览器顶部可建任务，写入指令带 `task_id`；`Gateway.submit` 在授权之前生成 `execution_id`，denied 也记一条 execution，task 状态由 execution 派生（denied/failed = 失败，hangup = 挂起）。存储是 `<state>/tasks.jsonl` 的 append-only 文本，保留完整 instruction，右栏「执行」显示当前任务记录。executor/workflow 仍未建表。全仓 690 个测试（688 passed、2 skipped），`mypy` 39 个源文件无错误。
 
 2026-10-29（续五）：**功能测试 + 文件/差异查看 + 桌面单实例。** 对真实 HTTP 服务、浏览器 UI（Edge CDP 驱动写入）、TUI 与桌面壳做了端到端功能测试，修了两处传输层缺陷：声明 `Content-Length` 却不发 body 的慢客户端会永久占住线程（现在 30 s 超时 → `408` 并关连接）；未知快照/不存在文件被当成 500（现在 `404`）。浏览器工作台新增**快照内文件只读查看**与**差异逐行对比**（当前与历史快照都走 `/v1/snapshots/{id}/files/{path}`），桌面壳新增**命名 mutex 单实例锁**（第二个实例把已有窗口提到前台后退出）。全仓 684 个测试（682 passed、2 skipped），`mypy` 38 个源文件无错误。

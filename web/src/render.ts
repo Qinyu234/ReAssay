@@ -1,13 +1,16 @@
 import type {
   ChangeRow,
+  ExecutionRow,
   FactRow,
   InstructionResult,
   PendingRow,
   SnapshotRow,
+  TaskDetail,
+  TaskRow,
   ViewState,
 } from "./types.js";
 
-export type Tab = "overview" | "diff" | "facts" | "pending";
+export type Tab = "overview" | "diff" | "facts" | "pending" | "tasks";
 
 export function esc(value: string): string {
   return value
@@ -32,6 +35,76 @@ export function factText(payload: string): string {
   } catch {
     return payload;
   }
+}
+
+const MARKS: Record<string, string> = {
+  open: "○",
+  succeeded: "✓",
+  failed: "✗",
+  hangup: "⏸",
+};
+
+export function statusMark(status: string): string {
+  return MARKS[status] ?? "○";
+}
+
+export function timeText(at: number): string {
+  const date = new Date(at * 1000);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function taskRow(task: TaskRow, active: string | null): string {
+  const selected = task.task_id === active ? " selected" : "";
+  return `<button class="row task${selected}" data-task="${esc(task.task_id)}">
+    <span class="kind ${esc(task.status)}">${statusMark(task.status)}</span>
+    <span class="path">${esc(task.name)}</span>
+    <span class="blob">${task.executions} 执行 · ${esc(task.status)} · ${esc(timeText(task.created_at))}</span>
+  </button>`;
+}
+
+function executionRow(row: ExecutionRow): string {
+  const extra =
+    row.refusal !== "none" && row.refusal !== ""
+      ? `${row.status} · ${row.refusal}`
+      : row.status;
+  return `<button class="row exec" data-exec="${esc(row.execution_id)}" title="${esc(row.detail)}">
+    <span class="kind ${esc(row.status)}">${statusMark(row.status)}</span>
+    <span class="path">${esc(row.capability)} ${esc(row.target)}</span>
+    <span class="blob">${esc(extra)} · ${esc(timeText(row.at))} · 详情</span>
+  </button>`;
+}
+
+export function renderTasksTab(
+  view: ViewState,
+  active: string | null,
+  detail: TaskDetail | null,
+): string {
+  if (view.tasks.length === 0) {
+    return empty("还没有任务。在顶部 ＋ 新建一个，写入会自动挂到它下面。");
+  }
+  const list = view.tasks.map((task) => taskRow(task, active)).join("");
+  const current =
+    detail !== null && detail.task.task_id === active ? detail : null;
+  const executions =
+    current === null
+      ? active === null
+        ? empty("选一个任务查看执行。")
+        : '<div class="empty">读取执行记录…</div>'
+      : current.executions.length === 0
+        ? empty("这个任务还没有执行。")
+        : `<div class="rows">${current.executions
+            .slice()
+            .reverse()
+            .map(executionRow)
+            .join("")}</div>`;
+  const heading =
+    current === null
+      ? "执行"
+      : `执行 · <span class="task-title">${esc(current.task.name)}</span>（${current.task.executions}）`;
+  return `<div class="section-title">任务（${view.tasks.length}）</div>
+    <div class="rows">${list}</div>
+    <div class="section-title" style="margin-top:18px">${heading}</div>${executions}`;
 }
 
 function changeRow(change: ChangeRow): string {

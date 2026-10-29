@@ -43,11 +43,15 @@
     <section class="head">
       <div class="head-top">
         <div class="kicker" id="head-kicker">CURRENT SNAPSHOT</div>
-        <div class="tabs" role="tablist">
-          <button class="tab active" data-tab="overview">概览</button>
-          <button class="tab" data-tab="diff">差异</button>
-          <button class="tab" data-tab="facts">事实</button>
-          <button class="tab" data-tab="pending">待办</button>
+        <div class="head-actions">
+          <div class="tabs" role="tablist">
+            <button class="tab active" data-tab="overview">概览</button>
+            <button class="tab" data-tab="diff">差异</button>
+            <button class="tab" data-tab="facts">事实</button>
+            <button class="tab" data-tab="pending">待办</button>
+            <button class="tab" data-tab="tasks">任务</button>
+          </div>
+          <button class="ghost" id="fork" title="把这个快照开成 state/forks 下的独立 worktree">Fork</button>
         </div>
       </div>
       <h2 class="title" id="snapshot-title">加载中</h2>
@@ -108,6 +112,7 @@
   <div class="reader-panel" role="dialog" aria-modal="true" aria-labelledby="reader-path">
     <div class="reader-head">
       <span class="reader-path" id="reader-path">—</span>
+      <button class="reader-close" id="reader-edit" hidden>载入编辑器</button>
       <button class="reader-close" id="reader-close">关闭</button>
     </div>
     <pre class="reader-body" id="reader-body"></pre>

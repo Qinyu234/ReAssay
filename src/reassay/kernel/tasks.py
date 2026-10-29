@@ -26,6 +26,7 @@ __all__ = [
     "TaskLog",
     "TaskError",
     "UnknownTask",
+    "UnknownExecution",
     "task_status",
 ]
 
@@ -36,6 +37,10 @@ class TaskError(ValueError):
 
 class UnknownTask(TaskError):
     """task_id 不存在。"""
+
+
+class UnknownExecution(TaskError):
+    """execution_id 不存在。"""
 
 
 class ExecutionStatus(str, Enum):
@@ -141,6 +146,7 @@ class TaskLog:
         self._lock = threading.Lock()
         self._tasks: dict[str, Task] = {}
         self._executions: list[Execution] = []
+        self._by_id: dict[str, Execution] = {}
         self._load()
 
     @property
@@ -173,7 +179,13 @@ class TaskLog:
                     self._tasks[task.task_id] = task
                 elif kind == "execution":
                     execution = Execution.from_json(data)
+                    if execution.execution_id in self._by_id:
+                        raise TaskError(
+                            f"{self._path}:{lineno} execution 重复："
+                            f"{execution.execution_id}"
+                        )
                     self._executions.append(execution)
+                    self._by_id[execution.execution_id] = execution
                 else:
                     raise TaskError(
                         f"{self._path}:{lineno} 未知记录类型：{kind!r}"
@@ -224,6 +236,7 @@ class TaskLog:
         with self._lock:
             self._append(execution.to_json())
             self._executions.append(execution)
+            self._by_id[execution.execution_id] = execution
         return execution
 
     def _append(self, row: Mapping[str, object]) -> None:
@@ -244,6 +257,12 @@ class TaskLog:
 
     def tasks(self) -> tuple[Task, ...]:
         return tuple(self._tasks.values())
+
+    def execution(self, execution_id: str) -> Execution:
+        found = self._by_id.get(execution_id)
+        if found is None:
+            raise UnknownExecution(f"没有 execution {execution_id!r}。")
+        return found
 
     def executions(
         self, *, task_id: str | None = None, limit: int | None = None

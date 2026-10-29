@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from .git_history import GitError
 from .interface import (
     INSTRUCTION_CONTRACT,
     Gateway,
@@ -43,6 +44,7 @@ from .interface import (
 )
 from .session import SnapshotPersistFailed
 from .state import StateError
+from .tasks import TaskError
 
 __all__ = ["ApiError", "Api", "KernelServer", "main"]
 
@@ -112,12 +114,27 @@ class Api:
                 return self._health()
             if method == "GET" and segments[1:] == ["view"]:
                 return self._view(parse_qs(parsed.query))
+            if method == "GET" and len(segments) == 3 and segments[1] == "tasks":
+                return self._task(segments[2])
+            if (
+                method == "GET"
+                and len(segments) == 3
+                and segments[1] == "executions"
+            ):
+                return self._execution(segments[2])
             if method == "POST" and segments[1:] == ["instructions"]:
                 return self._submit(body)
             if method == "POST" and segments[1:] == ["tasks"]:
                 return self._create_task(body)
             if method == "POST" and segments[1:] == ["checkpoints"]:
                 return self._checkpoint(body)
+            if (
+                method == "POST"
+                and len(segments) == 4
+                and segments[1] == "snapshots"
+                and segments[3] == "forks"
+            ):
+                return self._fork(segments[2], body)
             if (
                 method == "GET"
                 and len(segments) >= 5
@@ -183,6 +200,39 @@ class Api:
         with self._write_lock:
             commit = self._gateway.checkpoint(message=message)
         return _json_response({"commit": commit})
+
+    def _task(self, task_id: str) -> Response:
+        try:
+            task, executions = self._gateway.task_detail(task_id)
+        except TaskError as exc:
+            raise ApiError(404, "not_found", str(exc)) from exc
+        return _json_response(
+            {
+                "task": task.to_json(),
+                "executions": [row.to_json() for row in executions],
+            }
+        )
+
+    def _execution(self, execution_id: str) -> Response:
+        try:
+            execution = self._gateway.execution(execution_id)
+        except TaskError as exc:
+            raise ApiError(404, "not_found", str(exc)) from exc
+        return _json_response({"execution": execution.to_json()})
+
+    def _fork(self, snapshot_id: str, body: bytes) -> Response:
+        payload = _parse_object(body) if body.strip() else {}
+        name = payload.get("name")
+        if name is not None and not isinstance(name, str):
+            raise ApiError(400, "invalid_request", "name 必须是字符串。")
+        with self._write_lock:
+            try:
+                row = self._gateway.fork(snapshot_id, name)
+            except StateError as exc:
+                raise ApiError(404, "not_found", str(exc)) from exc
+            except GitError as exc:
+                raise ApiError(409, "fork_failed", str(exc)) from exc
+        return _json_response(row.to_json())
 
     def _read(self, snapshot_id: str, path: str) -> Response:
         if not path:

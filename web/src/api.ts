@@ -1,6 +1,9 @@
 import type {
+  ExecutionDetail,
+  ForkResult,
   Instruction,
   InstructionResult,
+  TaskDetail,
   TaskRow,
   ViewState,
 } from "./types.js";
@@ -75,6 +78,27 @@ export class Api {
       method: "POST",
       body: JSON.stringify({ name }),
     });
+  }
+
+  task(taskId: string): Promise<TaskDetail> {
+    return request<TaskDetail>(`/v1/tasks/${encodeURIComponent(taskId)}`);
+  }
+
+  async execution(executionId: string): Promise<ExecutionDetail> {
+    const payload = await request<{ execution: ExecutionDetail }>(
+      `/v1/executions/${encodeURIComponent(executionId)}`,
+    );
+    return payload.execution;
+  }
+
+  fork(snapshotId: string, name?: string): Promise<ForkResult> {
+    return request<ForkResult>(
+      `/v1/snapshots/${encodeURIComponent(snapshotId)}/forks`,
+      {
+        method: "POST",
+        body: JSON.stringify(name === undefined ? {} : { name }),
+      },
+    );
   }
 
   async file(snapshot: string, path: string): Promise<string> {
