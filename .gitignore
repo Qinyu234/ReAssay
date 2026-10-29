@@ -21,6 +21,9 @@ __pycache__/
 mutants/
 .mutmut-cache
 
+# 编辑器/分享工具产物
+.trae-html-share-packages/
+
 # 测试跑出来的临时文件（pytest tmp_path 有时落到工作区）
 pytest-of-*/
 tmp*/

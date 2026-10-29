@@ -1,8 +1,8 @@
 # `src/` — 代码
 
-**版本：** 0.3（2026-10-27 新增 kernel v0）
-**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片的 v0 内核（160 个测试）。
-**上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)
+**版本：** 0.7（2026-10-29 新增 ReFS 块克隆原语）
+**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片与 04 步骤 1–6、8–10 的 v1 内核（232 个测试）。
+**上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)、[docs/04-design.md](../docs/04-design.md)
 
 > `myagi/` 的旧模块保留为原型，**不被 kernel 复用**，也暂不迁移。
 > kernel 的判定层仍是空的：授权策略、语义核验、评分、bootstrap、time travel 都留白。
@@ -28,7 +28,7 @@
 
 ---
 
-## kernel v0（02 纵向切片）
+## kernel v1（02 纵向切片 + 04 步骤 1–6、8–10）
 
 `myagi/kernel/` 是 02 §7 第 1、2 步的实现：**输入 → 授权 → 受控读写 → 记录 → 独立核验**。
 内核默认只操作内存、不碰磁盘、不启动进程、不调用模型；需要落盘时显式用 `persist.py`。
@@ -39,13 +39,23 @@
 | `objects.py` | git blob 寻址 + 内存对象库 | packfile、tree/commit |
 | `state.py` | 版本化快照、CAS 写入、读钉版本、快照 diff | 落盘、事件监听、time travel |
 | `grants.py` | 能力登记（含逆元）、显式 grant、默认拒绝 | **授权策略**（谁发 grant） |
+| `policy.py` | naive Grant 判定引擎：permit/forbid、默认 deny、模板链接 | 完整 Cedar、策略内容 |
 | `budget.py` | 报价、预留、结算 | 供应商 usage API |
 | `actions.py` | pending / succeeded / failed | 持久化、重试调度 |
 | `facts.py` | 追加式哈希链事实 | 分布式共识 |
 | `evidence.py` | 证据独立性 + 结构核验 | **语义核验**（目标是否达成） |
 | `contracts.py` | Goal/Eval/Policy/IntentConfig、H4 钉住 | 评分、bootstrap |
-| `session.py` | 统一请求 → 授权 → 执行 → 记账 | 两层批、超时、并发仲裁 |
-| `persist.py` | git loose object、快照链、事实文件、动作台账 | 崩溃事务、重启后的对账 |
+| `session.py` | 统一请求 → 授权 → 执行 → 记账；race 返回 typed feedback | 两层批、超时、语义冲突仲裁 |
+| `persist.py` | git loose object、快照链、事实文件、动作台账 | 崩溃事务、重启后的自动对账 |
+| `ledger_pg.py` | PostgreSQL 三本台账、分区、租约、`SKIP LOCKED` 取件、快照索引镜像 | PG 服务部署、连接池、分区自动维护 |
+| `git_history.py` | 快照 → git tree/commit；worktree fork；索引从 commit trailer 重建 | `--at-op`、分歧操作 |
+| `time_travel.py` | 指认 → commit → fork → 撤销当前快照的最小编排 | 重算、补偿执行、冲突仲裁 |
+| `replay.py` | 原始 wire 记录/回放 + exact/decision/tool 三粒度 | 真实 provider 接入、重算 |
+| `attestation.py` | DSSE 信封 + in-toto Statement + SLSA 字段语义 | 签名、时间戳、布局验证 |
+| `bundle.py` | 证据 bundle 整批摘要 + 注入式签名 seam | sigstore、RFC3161、布局验证 |
+| `monitor.py` | RDCW 在线事件 + USN 查询/解析（Windows） | 读守卫、工作集范围、拦截 |
+| `query.py` | DuckDB 只读对账（facts/actions/snapshots） | 写入、自动同步、冷归档调度 |
+| `refs.py` | ReFS block cloning 受控原语 | NTFS 上的普通复制、无卷时的降级 |
 | `timeline.py` | 只读时间线：历史、diff、pending、事实 | 写入、判定 |
 | `cli.py` | 只读检查 CLI | TUI、交互形态 |
 
@@ -111,9 +121,16 @@ k.write(subject="alice", target="docs/a.md", data=b"hi",
 
 ```powershell
 uv sync
-uv run pytest -q     # 571 passed（411 原型 + 160 kernel）
-uv run mypy          # Success: no issues found in 23 source files
-uv run radon cc src -s -a   # 全部 A / B；平均 A（2.53）
+uv run pytest -q     # 642 passed, 1 skipped（411 原型 + 232 kernel）
+uv run mypy          # Success: no issues found in 33 source files
+uv run radon cc src -s -a   # 全部 A / B；平均 A
+```
+
+PostgreSQL 集成测试需要真实数据库；没有 DSN 时显式跳过：
+
+```powershell
+$env:MYAGI_TEST_PG_DSN = "postgresql://postgres@127.0.0.1:5432/postgres"
+uv run pytest tests/test_kernel_pg.py -q
 ```
 
 ### 一个完整回路
@@ -206,7 +223,7 @@ e2e 里 `tick()` 连续两次 `advanced=True`，看着像重复执行。追下�
 
 ## 还没有的
 
-> kernel v0 的留白另见 [docs/03-kernel.md](../docs/03-kernel.md) §6。下表是原型 `myagi/` 的缺口。
+> kernel v1 的留白另见 [docs/03-kernel.md](../docs/03-kernel.md) §6。下表是原型 `myagi/` 的缺口。
 
 | 缺什么 | 为什么 |
 |---|---|

@@ -9,13 +9,20 @@
 
 ---
 
-## 三份汇总
+## 十份汇总
 
 | 文件 | 内容 |
 |---|---|
 | **[external-practice.md](external-practice.md)** | 合并原五份调研：Pi / Cordis / mini-swe-agent / Scion / C 端框架 / CC-OpenCode-AMP / SWE 明星 / 议题四五文献；**§9.5 沙箱调研** |
 | **[module-mapping.md](module-mapping.md)** | 我们的模块 ← 参照了谁；**§9.5 与 DSH 沙箱栈的逐条对照** |
 | **[sandbox-options.md](sandbox-options.md)** | **市面沙箱选型**：bwrap / Landlock / Seatbelt / 受限令牌 / gVisor / E2B，哪些能复用 |
+| **[windows-mechanisms.md](windows-mechanisms.md)** | **02 §8 候选的 Windows 侧实证**：AppContainer / CreateProcessInSandbox / USN / ReFS block cloning / dulwich / CRIU 缺位 |
+| **[vcs-and-replay.md](vcs-and-replay.md)** | **time travel 四问的 VCS/重放实证**：jj op-log / git worktrees / Fossil / Nix derivation / DVC / lakeFS 换证 |
+| **[durable-execution.md](durable-execution.md)** | **L3 pending 收敛与批语义实证**：Temporal 5 条语义 / SKIP LOCKED / arq / Batch API 状态词汇 |
+| **[storage-engines.md](storage-engines.md)** | **L5 台账底座实证**：PostgreSQL / PGlite / SQLite 暗礁 / Redis AOF manifest / Kafka segment / DuckDB |
+| **[policy-engines.md](policy-engines.md)** | **L4 Grant 判定引擎实证**：OPA / Cedar（模板链接=可撤销授权）/ SpiceDB / Casbin / MCP 新修订 |
+| **[provenance-attestation.md](provenance-attestation.md)** | **H1 证据链零件实证**：sigstore / DSSE / SLSA v1.2 / in-toto / RFC 3161 / Tessera |
+| **[time-travel-primitives.md](time-travel-primitives.md)** | **time travel 脊柱实证**：7 原语 × 成熟机制 × Windows；重放与推理确定性无关 |
 
 **为什么合并**：原本是 `pi-analysis` / `cape-frameworks-analysis` / `external-practice-reversals` / `topic4-5-industry-practice` / `swe-skills-practice` 五份，互相重复引用 Pi 和 Claude Code。合并后只有一处陈述。
 
@@ -36,6 +43,13 @@
 | 议题四/五的文献（结论：帮助有限） | external-practice §8 |
 | **DSH 沙箱栈与我们逐条对照** | [module-mapping.md](module-mapping.md) §9.5 |
 | **哪些沙箱能直接复用** | [sandbox-options.md](sandbox-options.md) |
+| **02 §8 哪些 Windows 机制有实证、能候选转正** | [windows-mechanisms.md](windows-mechanisms.md) |
+| **time travel 四问：谁中 fork / 撤销 / 重放** | [vcs-and-replay.md](vcs-and-replay.md) |
+| **L3 pending 收敛抄谁、批状态词汇抄谁** | [durable-execution.md](durable-execution.md) |
+| **L5 台账底座：PG / PGlite / SQLite 各有什么坑** | [storage-engines.md](storage-engines.md) |
+| **L4 Grant 判定引擎：Cedar 还是 OPA** | [policy-engines.md](policy-engines.md) |
+| **H1 证据链：sigstore / 时间戳 / 透明日志** | [provenance-attestation.md](provenance-attestation.md) |
+| **time travel 7 原语：每个抄谁** | [time-travel-primitives.md](time-travel-primitives.md) |
 | **我们独有的四条** | [module-mapping.md](module-mapping.md) §10 |
 
 ---

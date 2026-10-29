@@ -329,6 +329,42 @@ def test_persistent_action_journal_rejects_terminal_rewrite(
         PersistentActionJournal(path)
 
 
+def test_persistent_action_journal_keeps_lease_after_restart(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "actions.jsonl"
+    journal = PersistentActionJournal(path)
+    _begin_action(journal)
+    journal.claim("a1", owner="worker", lease_seconds=10.0, now=2.0)
+
+    reloaded = PersistentActionJournal(path)
+    action = reloaded.get("a1")
+    assert action.state is ActionState.PENDING
+    assert action.lease_owner == "worker"
+    assert action.lease_until == 12.0
+    assert [item.action_id for item in reloaded.expired(now=20.0)] == ["a1"]
+
+
+def test_persistent_action_journal_rejects_unknown_pending_edit(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "actions.jsonl"
+    journal = PersistentActionJournal(path)
+    _begin_action(journal)
+    journal.claim("a1", owner="worker", lease_seconds=10.0, now=2.0)
+
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    forged = dict(rows[-1])
+    forged["target"] = "docs/other.md"
+    rows.append(forged)
+    path.write_text(
+        "\n".join(json.dumps(row, sort_keys=True) for row in rows) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        PersistentActionJournal(path)
+
+
 def test_open_kernel_restores_action_journal(tmp_path: Path) -> None:
     options = {
         "paths": ("docs/",),

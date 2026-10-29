@@ -14,6 +14,10 @@
 
 `EXECUTION` 的 `payload` 里**没有"success"字段**；成功是另一条
 `VERIFICATION` 事实。这不是命名问题，是让两类事实在类型上无法合并。
+
+`evidence` 是**格式级** DSSE 信封（JSON 文本）。它不签名、不盖时间戳；
+签名字段为空时仍表示"这条事实带了一份可被外部核验的声明"，但不表示
+"已经有人核验过"。见 `docs/04-design.md` §8 的分期。
 """
 
 from __future__ import annotations
@@ -24,7 +28,13 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Mapping
 
-__all__ = ["FactKind", "Fact", "FactLog", "FactChainBroken"]
+__all__ = [
+    "FactKind",
+    "Fact",
+    "FactLog",
+    "FactChainBroken",
+    "build_fact",
+]
 
 
 class FactKind(str, Enum):
@@ -57,6 +67,7 @@ class Fact:
     at: float
     previous: str | None
     digest: str
+    evidence: str | None = None
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -66,6 +77,7 @@ class Fact:
             "snapshot": self.snapshot,
             "trace_id": self.trace_id,
             "payload": self.payload,
+            "evidence": self.evidence,
             "at": self.at,
             "previous": self.previous,
             "digest": self.digest,
@@ -80,6 +92,7 @@ class Fact:
             snapshot=str(row["snapshot"]),
             trace_id=str(row["trace_id"]),
             payload=str(row["payload"]),
+            evidence=None if row.get("evidence") is None else str(row["evidence"]),
             at=float(str(row["at"])),
             previous=None if row["previous"] is None else str(row["previous"]),
             digest=str(row["digest"]),
@@ -101,6 +114,7 @@ class FactLog:
         trace_id: str,
         payload: str,
         at: float,
+        evidence: str | None = None,
     ) -> Fact:
         if not subject:
             raise ValueError("事实必须有主体。")
@@ -108,7 +122,7 @@ class FactLog:
             raise ValueError("事实必须指认快照。")
         seq = len(self._facts) + 1
         previous = self._facts[-1].digest if self._facts else None
-        digest = _digest(
+        fact = build_fact(
             seq=seq,
             kind=kind,
             subject=subject,
@@ -117,20 +131,30 @@ class FactLog:
             payload=payload,
             at=at,
             previous=previous,
-        )
-        fact = Fact(
-            seq=seq,
-            kind=kind,
-            subject=subject,
-            snapshot=snapshot,
-            trace_id=trace_id,
-            payload=payload,
-            at=at,
-            previous=previous,
-            digest=digest,
+            evidence=evidence,
         )
         self._facts.append(fact)
         return fact
+
+    def _adopt(self, fact: Fact) -> None:
+        """接受一条**已经落盘**的事实。只给存储适配器用。
+
+        这里不重算 digest；适配器必须在写入前用 `build_fact` 算出它。
+        """
+        if self._facts:
+            if fact.seq != self._facts[-1].seq + 1:
+                raise FactChainBroken(
+                    fact.seq,
+                    f"序号应为 {self._facts[-1].seq + 1}，实际 {fact.seq}",
+                )
+            if fact.previous != self._facts[-1].digest:
+                raise FactChainBroken(
+                    fact.seq,
+                    "previous 与内存链头不一致。",
+                )
+        elif fact.seq != 1:
+            raise FactChainBroken(fact.seq, "空链的第一条事实序号必须是 1。")
+        self._facts.append(fact)
 
     def verify(self) -> None:
         """重算整条链。**任何一条对不上就抛，并指出序号。**"""
@@ -145,6 +169,7 @@ class FactLog:
                 payload=fact.payload,
                 at=fact.at,
                 previous=previous,
+                evidence=fact.evidence,
             )
             if fact.previous != previous:
                 raise FactChainBroken(
@@ -171,6 +196,50 @@ class FactLog:
         return len(self._facts)
 
 
+def build_fact(
+    *,
+    seq: int,
+    kind: FactKind,
+    subject: str,
+    snapshot: str,
+    trace_id: str,
+    payload: str,
+    at: float,
+    previous: str | None,
+    evidence: str | None = None,
+) -> Fact:
+    """按链规则构造一条事实。**存储适配器与内存链共用同一公式。**"""
+    if seq < 1:
+        raise ValueError("事实序号从 1 开始。")
+    if not subject:
+        raise ValueError("事实必须有主体。")
+    if not snapshot:
+        raise ValueError("事实必须指认快照。")
+    digest = _digest(
+        seq=seq,
+        kind=kind,
+        subject=subject,
+        snapshot=snapshot,
+        trace_id=trace_id,
+        payload=payload,
+        at=at,
+        previous=previous,
+        evidence=evidence,
+    )
+    return Fact(
+        seq=seq,
+        kind=kind,
+        subject=subject,
+        snapshot=snapshot,
+        trace_id=trace_id,
+        payload=payload,
+        evidence=evidence,
+        at=at,
+        previous=previous,
+        digest=digest,
+    )
+
+
 def _digest(
     *,
     seq: int,
@@ -181,18 +250,24 @@ def _digest(
     payload: str,
     at: float,
     previous: str | None,
+    evidence: str | None = None,
 ) -> str:
+    fields: dict[str, object] = {
+        "seq": seq,
+        "kind": kind.value,
+        "subject": subject,
+        "snapshot": snapshot,
+        "trace_id": trace_id,
+        "payload": payload,
+        "at": at,
+        "previous": previous,
+    }
+    # 兼容旧链：没有证据字段的旧事实按旧公式验，仍能通过。
+    # 有证据时证据进哈希，删掉/改掉证据都会断链。
+    if evidence is not None:
+        fields["evidence"] = evidence
     canonical = json.dumps(
-        {
-            "seq": seq,
-            "kind": kind.value,
-            "subject": subject,
-            "snapshot": snapshot,
-            "trace_id": trace_id,
-            "payload": payload,
-            "at": at,
-            "previous": previous,
-        },
+        fields,
         sort_keys=True,
         ensure_ascii=False,
         separators=(",", ":"),

@@ -1,12 +1,19 @@
-# Kernel v0：一条可运行的纵向切片
+# Kernel v1：一条可运行的纵向切片
 
-**更新：** 2026-10-27
+**更新：** 2026-10-29
 **状态：** 实现设计（候选）。判据仍只在 [01-requirements.md](01-requirements.md)；层级仍以 [02-architecture.md](02-architecture.md) 为准。
 **目的：** 把 02 §7 的生长顺序第 1、2 步落成代码：先钉住语义，再跑通
 `输入 → 授权 → 受控读写 → 记录 → 独立核验`。**没有设计的地方留白，不补默认值。**
+**本轮增量（2026-10-29）：** 按 [04-design.md](04-design.md) §9 的步骤 1–4 落了
+PostgreSQL 台账、租约对账、记录-重放、git commit/tree + worktree fork、
+DSSE 证据格式，以及一层 thin 的 time travel 编排。
 
-**实现状态（2026-10-27）：** `src/myagi/kernel/` 可导入；kernel 测试 160 个通过；
-全仓 571 个测试通过；`mypy` 在 23 个源文件上无错误。具体命令见 §7。
+**实现状态（2026-10-29）：** `src/myagi/kernel/` 可导入；**kernel 232 个测试**
+（231 passed、1 个 ReFS 正向测试因本机无 ReFS 卷跳过；含 PG 相关 10 个，
+其中 9 个需要真库，未设 `MYAGI_TEST_PG_DSN` 时 9 个跳过）；
+全仓 **642 passed、1 skipped**；`mypy` 在 33 个源文件上无错误。新增第三方依赖是
+**可选的**：`psycopg`（PostgreSQL）与 `dulwich`（git commit/tree），
+默认 `dependencies = []` 不变。具体命令见 §7。
 
 ---
 
@@ -19,8 +26,8 @@
 |---|---|---|
 | L1 工作契约 | `Goal` / `EvalCriterion` / `Policy` / `IntentConfig` 作为**数据**；Goal-Eval 覆盖检查；H4 的评价契约钉住 | 评分流程、自动评审、bootstrap 生成 |
 | L3 控制协调 | 动作三态 `PENDING / SUCCEEDED / FAILED`；同 id 幂等；取消后仍是 pending；预算预留/结算 | 两层批、超时、并发调度 |
-| L4 能力与效应 | 能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验 | 授权策略（谁在什么条件下发 grant）、OS 强制后端 |
-| L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、快照 diff、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件 | 被动监控、time travel 执行语义、崩溃事务 |
+| L4 能力与效应 | 能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验；naive Grant 判定引擎（permit/forbid、模板链接） | 授权策略（谁在什么条件下发 grant）、OS 强制后端 |
+| L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、快照 diff、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件；可选 PG 台账、commit/tree、worktree fork、撤销当前快照、记录-重放；RDCW/USN 监控原语、DuckDB 只读对账 | 读守卫/工作集、冲突仲裁、重算、补偿执行 |
 | L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照） | TUI、web、session 管理界面 |
 
 旧的 `metronome` / `record` / `io_gate` 保留为上一版原型，**不被新内核复用**。
@@ -30,7 +37,9 @@
 
 ## 2. 机制来源（按 01 §6.7 / 02 §8）
 
-只采用**协议与语义**，不引入运行时依赖。每一条都写明抄了什么、砍了什么。
+只采用**协议与语义**。`psycopg` 与 `dulwich` 是**可选适配器**，不进默认依赖树；
+没有安装时对应能力显式报 `LedgerUnavailable` / `GitUnavailable`，不静默降级。
+每一条都写明抄了什么、砍了什么。
 
 | 需求 | 采用的开源机制 | 处置 | 抄了什么 | 没抄什么 |
 |---|---|---|---|---|
@@ -41,6 +50,11 @@
 | 成本核算 | 供应商报价 + 预算台账 | 参考接口 | 先报价后提交、超限显式失败、结算记录 | usage API、OTel 导出 |
 | 能力声明 | MCP manifest / driver manifest | 参考 | 稳定名字 + 版本 + 范围 + 逆元声明；注册期静态校验 | 传输协议、工具发现 |
 | 事实链 | append-only log + 哈希链 | 参考 | 单序、可重放、改一条即断链 | 分布式共识 |
+| 台账底座 | PostgreSQL 18 + psycopg3 | 照搬事务 / 行锁 / 分区 / JSONB | WAL、`SKIP LOCKED`、RANGE 分区、GIN 可加 | 服务部署自动化、连接池 |
+| 快照存史 | git tree/commit（dulwich）+ `git worktree` | 照搬对象格式与原语 | 内容寻址、commit 链、detached worktree | packfile、分支合并、GC |
+| 证据格式 | DSSE v1.0.2 + in-toto Statement + SLSA v1.2 字段 | 照搬格式 | PAE、subject+digest、resolvedDependencies | 签名、时间戳、布局验证 |
+| 被动监控 | Windows RDCW + USN change journal | 照搬 OS API | 在线事件、重启补齐、USN_RECORD_V2 | ETW/ProjFS、拦截 |
+| 只读对账 | DuckDB 2.x | 可选照搬 | 直接读 JSONL/Parquet、只读 SQL | 写入、自动同步 |
 
 ---
 
@@ -68,22 +82,37 @@
 src/myagi/kernel/
 ├── trace.py      W3C traceparent
 ├── objects.py    git blob 哈希 + 内存对象库
-├── state.py      版本化工作区、快照、CAS 写入
+├── state.py      版本化工作区、快照、CAS 写入、rewind_to
 ├── grants.py     能力登记、Grant、默认拒绝
+├── policy.py     naive Grant 判定引擎（Cedar 形状子集）
 ├── budget.py     报价、预留、结算
-├── actions.py    pending / succeeded / failed 状态机
-├── facts.py      追加式、哈希链事实
+├── actions.py    pending / succeeded / failed、租约、过期对账
+├── facts.py      追加式、哈希链事实、DSSE 证据字段
+├── attestation.py DSSE 信封 + in-toto Statement + SLSA 字段语义
+├── bundle.py     证据 bundle 装配、整批摘要、签名 seam
 ├── evidence.py   证据独立性 + 结构核验（语义核验留白）
 ├── contracts.py  Goal / Eval / Policy / IntentConfig / H4
 ├── session.py    统一请求 → 授权 → 执行 → 记账
 ├── persist.py    git loose object / 快照链 / 事实文件 / 动作台账
+├── ledger_pg.py  PostgreSQL 三本台账 + 分区 + 快照索引镜像
+├── git_history.py 快照 → git tree/commit；worktree fork
+├── time_travel.py 指认 → commit → fork → undo 的最小编排
+├── replay.py     原始 wire 记录与回放 + 三粒度报告
+├── monitor.py    RDCW 在线事件 + USN 重启补齐（Windows）
+├── query.py      DuckDB 只读对账层（可选）
+├── refs.py       ReFS block cloning 受控原语（可选）
 ├── timeline.py   只读时间线（快照 + 动作 + 事实）
 └── cli.py        只读检查 CLI（`python -m myagi.kernel.cli`）
 ```
 
 依赖方向：`session` 依赖其余模块；`persist` 依赖 `objects`/`state`/`facts`/`session`；
-`timeline` 依赖 `persist`/`state`/`actions`/`facts`；`cli` 依赖 `timeline`；
-`evidence` 依赖 `facts` 与 `objects`；其余模块互不依赖（`trace`/`objects` 是叶子）。
+`ledger_pg` 依赖 `persist`/`session`/`facts`/`actions`/`budget`；
+`policy` 依赖 `grants`/`state`；
+`git_history` 依赖 `objects`/`state`；`time_travel` 依赖 `git_history`/`ledger_pg`/`persist`；
+`monitor` 依赖 `state`（路径规范化）；`query` 是可选叶子；`bundle` 依赖 `attestation`/`facts`；
+`refs` 是可选叶子（ctypes）；
+`replay`、`attestation` 是叶子；`timeline` 依赖 `persist`/`state`/`actions`/`facts`；
+`cli` 依赖 `timeline`；`evidence` 依赖 `facts` 与 `objects`。
 
 ### 4.1 持久化（`persist.py`）
 
@@ -104,10 +133,88 @@ src/myagi/kernel/
 `LooseObjectStore.at_git_dir(<repo>/.git)` 的对象可被 `git cat-file -p` 直接读出，
 测试 `test_kernel_persist.py::test_loose_store_is_git_compatible` 用 git CLI 核对过。
 
-**边界：** 崩溃可能留下"快照已写、事实未写"或反之；pending 动作会留下来，
-但**重启后的对账/收敛还没有实现**。这是下一层的恢复问题，不在 v0 里假装解决。
+**边界：** 崩溃可能留下"快照已写、事实未写"或反之；pending 动作会留下来。
+文件路径的 `PersistentActionJournal` 现在支持租约与过期对账（§4.2）；
+但**内核默认路径还没有把"先 commit、再 PG 单事务"固定成唯一顺序**，
+见 §6 的剩余缺口。
 
-### 4.2 只读时间线与 CLI（`timeline.py` / `cli.py`）
+### 4.2 PostgreSQL 台账（`ledger_pg.py`）
+
+可选适配器，默认不启用。`PgLedger(dsn).initialize()` 建 schema、三本台账、
+默认分区与当月/下月分区；`initialize()` 幂等。
+
+| 表 | 落什么 | 关键点 |
+|---|---|---|
+| `snapshots` | 快照索引镜像：ordinal / snapshot_id / parent / commit_id | 权威是 git；`rebuild_from_git()` 可从 commit 数据 blob 重建整表 |
+| `facts` | 事实链：seq / kind / payload JSONB / payload_text / evidence JSONB / evidence_text / digest | `payload_text` 与 `evidence_text` 保住哈希的逐字输入；RANGE(recorded_at) 分区 |
+| `actions` | 动作每次状态转移一行，`(action_id, revision)` 主键 | `action_head` 指向当前 revision；带 `lease_until` / `lease_owner` |
+| `budget_entries` + `budget_head` | 预留 / 结算 / 释放只增行；head 保存 limit/spent | 超报价仍记账，异常在事务提交后抛出 |
+
+语义：
+
+- **事实链**追加用 advisory lock + 单事务；加载时重验整条链。载荷不一致会
+  断链，不静默修。
+- **动作取件**用 `SELECT ... FOR UPDATE SKIP LOCKED`；拿不到行或租约未过期
+  都抛 `LeaseHeld`（不是失败）。过期 pending 用 `expired()` 报告，
+  `reconcile_expired(succeeded=..., detail=...)` 必须显式给结论；取消仍留 pending。
+- **快照索引**不是权威；`PgSnapshotIndex.truncate()` 只删索引，不删 git 对象。
+- **预算**沿用 `BudgetLedger` 的内存语义，再把每条 reserve/settle/release
+  追加到 PG；重启后从 entries 重建未结算预留。
+
+已知边界：单写者假设（同一进程/连接）；多进程并发只做到行锁串行化，
+没有做连接池、重试与分区自动维护。若默认分区已经收下当月行，再补建
+同月 RANGE 分区会被 PostgreSQL 拒绝；当前只在 `initialize()` 建当月/下月，
+不自动搬迁默认分区里的历史行。
+
+### 4.3 git 存史与 time travel（`git_history.py` / `time_travel.py`）
+
+- `GitHistory.commit_snapshot(snapshot, store=...)` 把快照版本表写成 git tree
+  与 commit，commit message 带 `MyAgi-Snapshot: <id>` 与
+  `MyAgi-Snapshot-Data: <blob>` 两个 trailer；同一快照幂等。
+- `GitHistory.snapshot_from_commit()` 只读 git 对象即可恢复逐字快照；
+  `rebuild_snapshots()` 从 commit 链重建全部快照。
+- `GitHistory.fork(snapshot_id, destination)` 用
+  `git worktree add --detach <commit>` 从历史快照开独立工作区。
+- `GitHistory.rebuild_index()` 从 commit trailer 重建 `myagi-commits.jsonl`，
+  证明权威方向是 **git → 索引**。
+- `TimeTravel.open(state_dir=..., paths=...)` 让工作区对象库直接使用
+  `<state>/repo/.git/objects`，不产生第二份对象库。
+- `TimeTravel.commit()` 顺序固定为：**先 git commit，再快照 JSONL，再 PG 索引**；
+  崩溃只留孤儿对象，索引可重建。
+- `TimeTravel.undo()` 只撤销**当前快照**：用 `VersionedWorkspace.rewind_to(parent)`
+  产生一个新快照（历史只作废不删除），再 commit 成新 commit。撤销历史中间节点
+  被显式拒绝；先 fork 再处理。
+
+**没做**：`--at-op` 的继续写、分歧操作（divergent op）表示、重算分支、
+补偿执行、冲突仲裁。`rewind_to` 是状态层原语，不检查 grant；外部副作用的
+撤销仍必须走 L4 的授权与逆元执行。
+
+### 4.4 记录-重放（`replay.py`）
+
+- `ReplayStore` 追加 JSONL，键 = `sha256(原始请求字节):attempt`；同键不同响应
+  报 `ReplayConflict`，不覆盖。
+- `record_call(store, request, call, ...)` 记录**解析前**的响应字节；
+  `replay_call` 只回放，miss 时抛 `ReplayMiss`，不偷偷退回真实调用。
+- `compare_wire(...)` 分开报告 exact / final decision / tool sequence 三粒度
+  （DFAH 语义）；没有提取器时只能证明精确相等。
+
+**没做**：provider driver 的真实接入（provider 由人类定，涉及密钥与成本）；
+重算/重建分支。当前只钉住 seam 与记账语义。
+
+### 4.5 证据格式（`attestation.py`）
+
+- DSSE v1.0.2 PAE：`DSSEv1 <len(type)> <type> <len(payload)> <payload>`；
+  信封 JSON 用 base64 保存 payload 与 signature。
+- in-toto Statement：`subject`（name + digest）+ `predicateType` + `predicate`。
+- SLSA provenance v1.2 字段语义：`buildDefinition`（external/internal parameters、
+  `resolvedDependencies`）与 `runDetails`；`builder.id` 只作为字段，不引入信任集中点。
+- `Fact.evidence` 存信封 JSON 文本；有证据时证据进哈希链，没有证据的旧事实
+  仍按旧公式验链。
+
+**没做**：签名（sigstore）、RFC 3161 时间戳、布局验证（in-toto layout/link）；
+这些按 04 §8 的步骤 8 阈值触发。
+
+### 4.6 只读时间线与 CLI（`timeline.py` / `cli.py`）
 
 `Timeline.open(state_dir=..., paths=...)` 只读加载状态目录，提供
 `history()` / `diff()` / `latest_diff()` / `pending()` / `recent_facts()` / `summary()`。
@@ -123,6 +230,76 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 这不是 TUI，也不是最终交互面。它只是让"现在在哪、历史是什么、谁还没收敛"
 在终端里可读；TUI 的形态仍按 01 §6.6 留白。
 
+### 4.7 Grant 判定引擎（`policy.py`）
+
+2026-10-29 用户补充后，默认路径从 Cedar/cedarpy 改为**纯 Python 的 Cedar 形状子集**：
+
+- 四要素：principal / action / resource / context；
+- `permit` / `forbid`；**默认 deny**，**forbid 覆盖 permit**；
+- 条件只支持少量字段（subject/capability/version/path/now/snapshot/cost/source）
+  与 eq/ne/lt/le/gt/ge/prefix/in；
+- **模板链接 = 可撤销授权**：`PolicySet.link()` 生成规则，`unlink()` 撤销；
+- `validate(registry)` 在注册期检查未登记能力/版本，以及"给只读能力发 permit"；
+- `PolicyGrantIssuer` 用策略判定显式构造 `Grant`，默认拒绝；它不产生策略内容。
+
+**没做**：完整 Cedar 表达式语言、形式化验证、批量授权、官方 corpus；
+外部 OPA/Cedar 判定器只保留为可替换配件。谁在什么条件下写规则仍未定（01 §6.3）。
+
+### 4.8 竞争反馈（`session.ConflictFeedback`）
+
+2026-10-29 用户补充：**race 的默认接收者是反馈，不是人类**。
+
+- `Kernel.submit` 在基线过期（`STALE_SNAPSHOT`）或 CAS 失败（`SUPERSEDED`）时
+  返回 `Result.status = DENIED` + `Result.feedback`；
+- `ConflictFeedback` 带 `kind/path/base_snapshot/current_snapshot/expected_blob/
+  actual_blob/retryable/detail`，正好够发起方重读后重试；模型可以受理；
+- 反馈同时写进 `DENIAL` / `FAILURE` 事实的 payload，时间线可审计；
+- **不按来源分叉**（X-7），也不写"human_pending"；只有反馈无法收敛或涉及
+  不可逆外部效应时，才进入"暂停 + 双方审计"的语义冲突路径。
+
+### 4.9 被动监控（`monitor.py`）
+
+- `WindowsDirectoryMonitor`：`ReadDirectoryChangesW` 后台线程 + 缓冲区解析，
+  在线事件转成 `FileEvent`；只感知，不拦截。
+- `UsnJournal`：`FSCTL_QUERY_USN_JOURNAL` / `FSCTL_READ_USN_JOURNAL` +
+  `USN_RECORD_V2` 解析，做重启补齐；文件名与父引用保留，完整路径由调用方解析。
+- `InMemoryMonitor` 是测试/回放源；非 Windows 显式 `MonitorUnavailable`，
+  不静默退回轮询。
+- 本机实测：RDCW 在线冒烟与 `C:` 的 USN 查询都通过；**尚未接**"读后被他人
+  修改"的工作区读守卫（X-11 的消费端）。
+
+### 4.10 只读对账层（`query.py`）
+
+- `LedgerQuery` 用 DuckDB 直接对导出的 `facts.jsonl` / `actions.jsonl` /
+  `snapshots.jsonl` 建视图；**不进入写入路径**。
+- `current_actions` 视图按 `updated_at` 取每个动作的最新 revision，避免把
+  append-only 转移行当成动作数。
+- 提供 `summary()` / `pending()` / `recent_facts()` / `facts_by_kind()` /
+  `export_parquet()`；没有 duckdb 时显式 `AnalyticsUnavailable`。
+
+**没做**：Parquet 冷归档索引、DuckDB 与 PG 的自动同步；这些都还是配件。
+
+### 4.11 证据 bundle（`bundle.py`）
+
+- `EvidenceBundle.from_facts()` 收集带 `Fact.evidence` 的事实，解析 DSSE 信封，
+  对整批事实摘要（subject）只做一次；
+- `sign(signer, keyid)` / `verify(verifier)` 是**注入式 seam**：签名机制
+  （sigstore、本地密钥、HSM）由外部提供；
+- 有签名但没有 verifier 时抛 `BundleVerificationUnavailable`，**不把
+  "有签名字节"说成"已验证"**；
+- JSON 往返会校验整批摘要；篡改任何信封或时间戳都会被发现。
+
+**没做**：sigstore 证书/OIDC、RFC 3161 时间戳、in-toto layout/link 验证；
+这些是步骤 8 的外部审计配件。
+
+### 4.12 ReFS block cloning（`refs.py`）
+
+- `is_refs(path)` 只读查询卷文件系统名；
+- `clone_file(src, dst)` 只在源/目标都在 ReFS 卷上时发
+  `FSCTL_DUPLICATE_EXTENTS_TO_FILE`，否则 `RefsUnavailable`；
+- 不做 NTFS 上的"悄悄普通复制"；本机无 ReFS 卷，所以正向测试显式跳过。
+- 它是 fork 物化的**可选加速**，不是 fork 语义的替代；git worktree 仍是默认。
+
 ---
 
 ## 5. 对判据的落点
@@ -130,7 +307,7 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 | 判据 | 代码位置 | 测试 |
 |---|---|---|
 | H1 提案不是事实 | `facts.record_execution` 与 `facts.record_verification` 分开；`evidence` 只返回结构结论 | `test_kernel_evidence.py` |
-| H2 目标不是授权 | `grants.GrantLedger.authorize` 默认拒绝；`contracts.IntentConfig` 明确"确认不是授权" | `test_kernel_grants.py` |
+| H2 目标不是授权 | `grants.GrantLedger.authorize` 默认拒绝；`policy.PolicySet` 默认 deny；`contracts.IntentConfig` 明确"确认不是授权" | `test_kernel_grants.py`、`test_kernel_policy.py` |
 | H3 做了不是做对了 | `actions.ActionState` 终态 + `VERIFICATION` 独立事实 | `test_kernel_actions.py`、`test_kernel_session.py` |
 | H4 优化不能改判据 | `contracts.EvaluationContract.pin` + `OptimizationRun` 拒改 | `test_kernel_contracts.py` |
 | X-3 全量寻址 | `objects` 的 blob id；`facts.Fact.previous` 链 | `test_kernel_objects.py`、`test_kernel_facts.py` |
@@ -142,6 +319,18 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 | X-3/X-11 持久历史 | `persist` 的快照链与事实链可重启恢复，历史快照仍可读 | `test_kernel_persist.py` |
 | 只读检查 | `timeline`/`cli` 不创建、不追加、不修改状态目录 | `test_kernel_timeline.py`、`test_kernel_cli.py` |
 | R-3.2 结构性判定点 | `actions` 与 `evidence` 的类型边界，可被 mutation 杀掉 | 全部 kernel 测试 |
+| 04 步骤 1：PG 三本台账 | `ledger_pg.PgLedger` / `PgFactLog` / `PgActionJournal` / `PgBudgetLedger` | `test_kernel_pg.py` |
+| 04 步骤 1：DSSE 证据字段 | `attestation` 信封；`Fact.evidence` 进哈希链 | `test_kernel_attestation.py` |
+| 04 步骤 2：租约对账 | `ActionJournal.claim/expired/reconcile_expired` 与 PG 行锁 | `test_kernel_actions.py`、`test_kernel_pg.py` |
+| 04 步骤 3：记录-重放 | `replay.ReplayStore` 原字节 + attempt 键 + 三粒度 | `test_kernel_replay.py` |
+| 04 步骤 4：git 存史/fork/undo | `git_history.GitHistory`、`time_travel.TimeTravel` | `test_kernel_git.py`、`test_kernel_time_travel.py` |
+| 04 §5.1 权威方向 git → PG | commit trailer 可重建索引；`PgSnapshotIndex` 可 truncate 重建 | `test_kernel_git.py`、`test_kernel_pg.py` |
+| 04 步骤 6：naive Grant 判定 | `policy.PolicySet` / `PolicyTemplate` / `PolicyGrantIssuer` | `test_kernel_policy.py` |
+| race 默认反馈 | `session.ConflictFeedback`；`Result.feedback`；不默认 human | `test_kernel_conflict_feedback.py`、`test_kernel_session.py` |
+| 04 步骤 5：被动监控 | `monitor.WindowsDirectoryMonitor` / `UsnJournal` / 解析函数 | `test_kernel_monitor.py` |
+| 04 步骤 8：证据 bundle | `bundle.EvidenceBundle` 整批摘要 + 签名 seam | `test_kernel_bundle.py` |
+| 04 步骤 9：ReFS 物化 | `refs.is_refs` / `refs.clone_file`（受控原语） | `test_kernel_refs.py` |
+| 04 步骤 10：只读对账 | `query.LedgerQuery`（DuckDB，可选） | `test_kernel_query.py` |
 
 ---
 
@@ -153,11 +342,19 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 | 语义核验：产物是否达成 Goal/Eval | 01 §2.3、§6.5；评测基础设施未就绪 | `VerificationStatus.SEMANTIC_UNRESOLVED` |
 | Eval 评分与 Policy 比较 | 01 §8.1、§8.2 | 只有数据结构与覆盖检查 |
 | Bootstrap / IntentConfig 生成 | 01 §6.4、§8.5 | 只有 `IntentConfig` 数据与确认状态 |
-| time travel 的继续/重放语义 | 01 §8.9 | 只能按快照只读，不能从历史继续 |
-| OS 强制边界 | 01 §6.2 已确认归 OS 层 | 内核只做进程内策略；`sandbox.py` 仍独立 |
+| time travel 的 `--at-op` 继续写 / 分歧操作 | 01 §8.9 | 已能按快照只读、fork、撤销当前快照；不能从历史中间节点继续写 |
+| 重算（重新推理） | 需要 provider 与 batch invariance | 只有记录-重放；不假装重算已实现 |
+| 补偿执行 | 需要真实外部副作用与 H2 授权 | `Capability.inverse` 只声明；执行逆元未接 |
+| 语义冲突仲裁（暂停 + 双方审计） | 01 §6.2 已确认，无成熟整体可抄 | 未实现；race 已有 typed feedback，语义审计编排仍缺 |
+| OS 强制边界（AppContainer） | 01 §6.2 已确认归 OS 层；阈值未到 | 内核只做进程内策略；`sandbox.py` 仍独立 |
+| 被动监控接入工作区 | 已有 RDCW 在线事件 + USN 读取 | 未实现"读后检测 → 反馈/重取"的读守卫；未接工作集范围 |
+| 授权策略内容（谁写规则、默认值） | 01 §6.3 未定，需能负责的人 | 已有 naive 判定引擎；**没有预置策略内容** |
 | 两层批、超时、并发仲裁 | 01 §6.1 未定 | 单线程、同步调用 |
-| 快照与事实的崩溃原子性 | 需要事务/对账设计 | 两写顺序执行；崩溃可能只落一边 |
-| pending 动作的重启对账 | 已有落盘，尚无收敛规则 | 重启后 pending 可查，但不会自动判定成功/失败 |
+| 崩溃原子性的强制顺序 | 组件已提供，但 Kernel 默认路径未固定"先 commit 后台账" | `TimeTravel.commit` 固定顺序；`Kernel.submit` 仍先写台账 |
+| pending 跨进程收敛 | 单进程已可对账；无调度器/重试策略 | 手动调用 `expired()` / `reconcile_expired()`；取消仍留 pending |
+| 签名 / 时间戳 / 布局验证 | 04 §9 步骤 8 阈值未到 | bundle 装配与签名 seam 已有；sigstore、RFC 3161、布局验证未接 |
+| 物化加速（ReFS block cloning） | 已有受控原语；本机无 ReFS 卷 | `refs.clone_file` 在非 ReFS 显式拒绝；正向测试跳过 |
+| 台账查询与写入同步 | 只读 DuckDB 层已有 | 导出/同步与 Parquet 冷归档调度未做 |
 | TUI / web | 01 §2.7、§6.6 | 无 |
 
 ---
@@ -170,4 +367,42 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 .\.venv\Scripts\python.exe -m mypy
 ```
 
-没有新增第三方依赖；`pyproject.toml` 不变。
+PostgreSQL 集成测试需要**真实数据库**；没有 DSN 时 9 个测试显式跳过，
+不伪装成通过：
+
+```powershell
+$env:MYAGI_TEST_PG_DSN = "postgresql://postgres@127.0.0.1:5432/postgres"
+.\.venv\Scripts\python.exe -m pytest tests/test_kernel_pg.py -q
+```
+
+本机验证用的是 WSL Ubuntu 24.04 的 PostgreSQL **16.15**；设计目标是 18，
+DDL/查询只用 16 与 18 共有的特性（声明式分区、`SKIP LOCKED`、JSONB、
+advisory lock）。没有把"16 上通过"写成"18 已验证"。
+
+默认安装不引入第三方依赖。需要台账 / git 存史 / 对账时：
+
+```powershell
+uv pip install "psycopg[binary]>=3.3.6" "dulwich>=1.2.20"
+uv pip install "duckdb>=2.0"   # 只读对账层，可选
+# 或：uv sync --extra postgres --extra git --extra analytics
+```
+
+可选依赖写在 `pyproject.toml` 的 `[project.optional-dependencies]`；
+`dev` 组已包含它们，便于跑完整测试。
+
+---
+
+## 8. 与 04 §9 生长顺序的对照
+
+| 步 | 状态 | 说明 |
+|---|---|---|
+| 1 台账迁 PG | **本轮落地** | 三表 + lease + 分区 + DSSE 字段；快照索引镜像 |
+| 2 重启对账 | **本轮落地** | `expired()` / `reconcile_expired()`；PG `SKIP LOCKED` 取件 |
+| 3 记录-重放 | **本轮落地 seam** | 原字节记录与回放、三粒度报告；真实 provider 仍由人类定 |
+| 4 fork/撤销 | **本轮部分落地** | commit/tree、worktree fork、当前快照 undo；`--at-op` 与分歧操作未做 |
+| 5 被动监控 | **本轮落地原语** | RDCW 在线 + USN 查询/解析；读守卫与工作集范围未接 |
+| 6 Grant 判定 | **本轮落地引擎，策略未定** | naive 引擎（Cedar 形状子集）；cedarpy 撤出；规则内容仍由能负责的人定义 |
+| 7 OS 兜底 | 未开始 | 任何"执行外部命令"能力的前置闸门 |
+| 8 证据 bundle | **本轮落地格式/seam** | `EvidenceBundle` 整批摘要 + 注入式签名；sigstore/RFC3161/布局验证未接 |
+| 9 物化加速 | **本轮落地受控原语** | `refs.is_refs`/`clone_file`；本机无 ReFS，正向测试跳过 |
+| 10 对账面 DuckDB | **本轮落地只读层** | `LedgerQuery`；导出/同步与冷归档调度未做 |

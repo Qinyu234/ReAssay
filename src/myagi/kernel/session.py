@@ -70,6 +70,8 @@ __all__ = [
     "Request",
     "ResultStatus",
     "Refusal",
+    "FeedbackKind",
+    "ConflictFeedback",
     "Result",
     "HandlerResult",
     "HandlerContext",
@@ -101,11 +103,52 @@ class Refusal(str, Enum):
     INVALID_REQUEST = "invalid_request"
     MISSING_SNAPSHOT = "missing_snapshot"
     STALE_SNAPSHOT = "stale_snapshot"
+    SUPERSEDED = "superseded"
+    CONFLICT = "conflict"
     OUT_OF_SCOPE = "out_of_scope"
     UNAUTHORIZED = "unauthorized"
     UNPRICED = "unpriced"
     BUDGET_EXCEEDED = "budget_exceeded"
     DUPLICATE_ACTION = "duplicate_action"
+
+
+class FeedbackKind(str, Enum):
+    """竞争反馈的种类。**默认回到发起方；不默认升级给人类。**"""
+
+    STALE_SNAPSHOT = "stale_snapshot"
+    SUPERSEDED = "superseded"
+    CONFLICT = "conflict"
+
+
+@dataclass(frozen=True, slots=True)
+class ConflictFeedback:
+    """一次竞争/冲突的可判定反馈。
+
+    2026-10-29 用户补充：race 的默认接收者是**反馈**，不是人类；模型可以
+    受理并重试。因此这里带齐重试所需的观察：期望值、实际值、基线快照和
+    当前快照。它不写"人类待办"，也不按来源分叉（X-7）。
+    """
+
+    kind: FeedbackKind
+    path: str
+    base_snapshot: str
+    current_snapshot: str
+    expected_blob: str | None = None
+    actual_blob: str | None = None
+    retryable: bool = True
+    detail: str = ""
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "kind": self.kind.value,
+            "path": self.path,
+            "base_snapshot": self.base_snapshot,
+            "current_snapshot": self.current_snapshot,
+            "expected_blob": self.expected_blob,
+            "actual_blob": self.actual_blob,
+            "retryable": self.retryable,
+            "detail": self.detail,
+        }
 
 
 class ActionPending(Exception):
@@ -184,6 +227,7 @@ class Result:
     artifact: str | None = None
     detail: str = ""
     refusal: Refusal = Refusal.NONE
+    feedback: ConflictFeedback | None = None
 
 
 def _payload(**fields: object) -> str:
@@ -335,6 +379,7 @@ class Kernel:
                     "写操作必须指认它所依据的快照（X-5）。",
                 )
             if request.snapshot != self._workspace.current.snapshot_id:
+                current_snapshot = self._workspace.current.snapshot_id
                 return self._deny(
                     request,
                     trace,
@@ -342,7 +387,14 @@ class Kernel:
                     Refusal.STALE_SNAPSHOT,
                     (
                         f"基线 {request.snapshot} 不是当前快照 "
-                        f"{self._workspace.current.snapshot_id}。"
+                        f"{current_snapshot}。"
+                    ),
+                    feedback=self._feedback_for(
+                        kind=FeedbackKind.STALE_SNAPSHOT,
+                        request=request,
+                        base_snapshot=request.snapshot,
+                        current_snapshot=current_snapshot,
+                        detail="写基线已过期；重读当前快照后再提交。",
                     ),
                 )
             try:
@@ -440,7 +492,53 @@ class Kernel:
         handler = self._handlers[(capability.name, capability.version)]
         try:
             outcome = handler(context)
-        except (OutOfScope, StaleSnapshot, Superseded, UnknownPath) as exc:
+        except (StaleSnapshot, Superseded) as exc:
+            current_snapshot = self._workspace.current.snapshot_id
+            feedback = self._feedback_for(
+                kind=(
+                    FeedbackKind.SUPERSEDED
+                    if isinstance(exc, Superseded)
+                    else FeedbackKind.STALE_SNAPSHOT
+                ),
+                request=request,
+                base_snapshot=request.snapshot or snapshot,
+                current_snapshot=current_snapshot,
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+            self._journal.fail(
+                action_id, error=f"{type(exc).__name__}: {exc}", now=now
+            )
+            self._facts.append(
+                kind=FactKind.FAILURE,
+                subject=request.subject,
+                snapshot=current_snapshot,
+                trace_id=trace.trace_id,
+                payload=_payload(
+                    action_id=action_id,
+                    capability=capability.name,
+                    target=request.target,
+                    source=request.source.value,
+                    error=f"{type(exc).__name__}: {exc}",
+                    feedback=feedback.to_json(),
+                ),
+                at=now,
+            )
+            self._release(reservation)
+            return Result(
+                status=ResultStatus.DENIED,
+                trace=trace,
+                snapshot=current_snapshot,
+                action_id=action_id,
+                grant_id=grant.grant_id if grant is not None else None,
+                detail=f"{type(exc).__name__}: {exc}",
+                refusal=(
+                    Refusal.SUPERSEDED
+                    if isinstance(exc, Superseded)
+                    else Refusal.STALE_SNAPSHOT
+                ),
+                feedback=feedback,
+            )
+        except (OutOfScope, UnknownPath) as exc:
             self._journal.fail(
                 action_id, error=f"{type(exc).__name__}: {exc}", now=now
             )
@@ -650,6 +748,7 @@ class Kernel:
         detail: str,
         *,
         denial: Denial | None = None,
+        feedback: ConflictFeedback | None = None,
     ) -> Result:
         self._facts.append(
             kind=FactKind.DENIAL,
@@ -663,6 +762,7 @@ class Kernel:
                 refusal=refusal.value,
                 denial=denial.value if denial is not None else None,
                 detail=detail,
+                feedback=None if feedback is None else feedback.to_json(),
             ),
             at=self._clock(),
         )
@@ -672,6 +772,42 @@ class Kernel:
             snapshot=snapshot,
             detail=detail,
             refusal=refusal,
+            feedback=feedback,
+        )
+
+    def _feedback_for(
+        self,
+        *,
+        kind: FeedbackKind,
+        request: Request,
+        base_snapshot: str,
+        current_snapshot: str,
+        detail: str,
+    ) -> ConflictFeedback:
+        """从当前工作区补全反馈。**调用方拿它重试，不默认找人。**"""
+        actual_blob: str | None = None
+        try:
+            version = self._workspace.version_of(
+                request.target, snapshot_id=current_snapshot
+            )
+        except (OutOfScope, UnknownPath):
+            version = None
+        if version is not None:
+            actual_blob = version.blob
+        expected = (
+            request.expected_blob
+            if kind is FeedbackKind.SUPERSEDED
+            else None
+        )
+        return ConflictFeedback(
+            kind=kind,
+            path=request.target,
+            base_snapshot=base_snapshot,
+            current_snapshot=current_snapshot,
+            expected_blob=expected,
+            actual_blob=actual_blob,
+            retryable=True,
+            detail=detail,
         )
 
     def _release(self, reservation: Reservation | None) -> None:

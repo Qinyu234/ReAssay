@@ -34,6 +34,7 @@ __all__ = [
     "DuplicateAction",
     "UnknownAction",
     "IllegalTransition",
+    "LeaseHeld",
 ]
 
 
@@ -51,6 +52,10 @@ class UnknownAction(ActionError):
 
 class IllegalTransition(ActionError):
     """终态不可回退，pending 才能收敛。"""
+
+
+class LeaseHeld(ActionError):
+    """另一个执行者还持有租约。**不是失败，是"现在别取"。**"""
 
 
 class ActionState(str, Enum):
@@ -78,6 +83,8 @@ class Action:
     after: str | None = None
     error: str | None = None
     note: str | None = None
+    lease_until: float | None = None
+    lease_owner: str | None = None
 
     @property
     def terminal(self) -> bool:
@@ -100,6 +107,8 @@ class Action:
             "after": self.after,
             "error": self.error,
             "note": self.note,
+            "lease_until": self.lease_until,
+            "lease_owner": self.lease_owner,
         }
 
     @classmethod
@@ -124,6 +133,12 @@ class Action:
             after=optional("after"),
             error=optional("error"),
             note=optional("note"),
+            lease_until=(
+                None
+                if data.get("lease_until") is None
+                else float(str(data["lease_until"]))
+            ),
+            lease_owner=optional("lease_owner"),
         )
 
 
@@ -195,6 +210,8 @@ class ActionJournal:
             artifact=artifact,
             after=after,
             updated_at=now,
+            lease_until=None,
+            lease_owner=None,
         )
         self._actions[action_id] = updated
         return updated
@@ -216,6 +233,8 @@ class ActionJournal:
             state=ActionState.FAILED,
             error=error,
             updated_at=now,
+            lease_until=None,
+            lease_owner=None,
         )
         self._actions[action_id] = updated
         return updated
@@ -231,9 +250,103 @@ class ActionJournal:
             action,
             note=f"cancelled: {reason}",
             updated_at=now,
+            lease_until=None,
+            lease_owner=None,
         )
         self._actions[action_id] = updated
         return updated
+
+    def claim(
+        self,
+        action_id: str,
+        *,
+        owner: str,
+        lease_seconds: float,
+        now: float,
+    ) -> Action:
+        """给 pending 动作加租约。**同一时间只有一个执行者能取件。**
+
+        租约过期后可以换 owner；未过期且 owner 不同则 `LeaseHeld`。
+        这就是 PostgreSQL `FOR UPDATE SKIP LOCKED` 在内存台账里的语义，
+        落库版本见 `ledger_pg.py`。
+        """
+        if not owner:
+            raise ValueError("租约必须有 owner。")
+        if lease_seconds <= 0:
+            raise ValueError("租约时长必须为正。")
+        action = self._require(action_id)
+        if action.terminal:
+            raise IllegalTransition(
+                f"动作 {action_id!r} 已是 {action.state.value}，不能再取件。"
+            )
+        if (
+            action.lease_until is not None
+            and action.lease_until > now
+            and action.lease_owner is not None
+            and action.lease_owner != owner
+        ):
+            raise LeaseHeld(
+                f"动作 {action_id!r} 的租约由 {action.lease_owner!r} 持有到 "
+                f"{action.lease_until}。"
+            )
+        updated = replace(
+            action,
+            lease_until=now + lease_seconds,
+            lease_owner=owner,
+            updated_at=now,
+        )
+        self._actions[action_id] = updated
+        return updated
+
+    def release_lease(self, action_id: str, *, now: float) -> Action:
+        """主动释放租约，动作仍是 pending。"""
+        action = self._require(action_id)
+        if action.terminal:
+            raise IllegalTransition(
+                f"动作 {action_id!r} 已是 {action.state.value}，没有租约。"
+            )
+        updated = replace(
+            action,
+            lease_until=None,
+            lease_owner=None,
+            updated_at=now,
+        )
+        self._actions[action_id] = updated
+        return updated
+
+    def expired(self, *, now: float) -> tuple[Action, ...]:
+        """租约已过期的 pending。**只报告，不自动判定成功/失败。**"""
+        return tuple(
+            action
+            for action in self._actions.values()
+            if action.state is ActionState.PENDING
+            and action.lease_until is not None
+            and action.lease_until <= now
+        )
+
+    def reconcile_expired(
+        self,
+        *,
+        now: float,
+        succeeded: bool,
+        detail: str,
+    ) -> tuple[Action, ...]:
+        """把过期 pending 收敛到终态。**调用方必须给出结论，不能让它消失。**
+
+        默认不提供"自动判定成功"；`succeeded` 是必填参数。失败分流规则
+        （重试 / 失败 / 留 pending）仍是实现细节，见 `docs/04-design.md` §5.4。
+        """
+        resolved: list[Action] = []
+        for action in self.expired(now=now):
+            resolved.append(
+                self.reconcile(
+                    action.action_id,
+                    succeeded=succeeded,
+                    detail=detail,
+                    now=now,
+                )
+            )
+        return tuple(resolved)
 
     def reconcile(
         self, action_id: str, *, succeeded: bool, detail: str, now: float

@@ -396,6 +396,27 @@ class VersionedWorkspace:
 
     # ------------------------------------------------------------- 写入
 
+    def rewind_to(self, snapshot_id: str) -> StateSnapshot:
+        """把**当前状态**恢复成历史快照，但不移动链头。
+
+        语义是"撤销 = 移除对应 diff"（01 §6.2）：产生一个新的快照，
+        父快照是当前快照，内容取历史快照。旧快照全部保留，历史只作废不删除。
+
+        **这是状态层原语，不是授权入口。** 调用方必须先有权限；这里不检查
+        grant，也不写动作台账。time travel 的授权编排属于上层。
+        """
+        target = self.snapshot(snapshot_id)
+        if target.snapshot_id == self._current.snapshot_id:
+            return self._current
+        self._ordinal += 1
+        snapshot = self._make_snapshot(
+            dict(target.versions), parent=self._current.snapshot_id
+        )
+        self._snapshots[snapshot.snapshot_id] = snapshot
+        self._versions = dict(target.versions)
+        self._current = snapshot
+        return snapshot
+
     def write(
         self,
         path: str,

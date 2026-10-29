@@ -150,7 +150,7 @@ def test_stale_base_is_denied_without_side_effect() -> None:
     assert result.refusal is Refusal.STALE_SNAPSHOT
 
 
-def test_expected_blob_mismatch_fails_the_action() -> None:
+def test_expected_blob_mismatch_returns_typed_feedback() -> None:
     kernel, workspace = _kernel()
     _write(kernel, workspace)
     result = kernel.write(
@@ -160,7 +160,10 @@ def test_expected_blob_mismatch_fails_the_action() -> None:
         base_snapshot=workspace.current.snapshot_id,
         expected_blob="0" * 40,
     )
-    assert result.status is ResultStatus.FAILED
+    assert result.status is ResultStatus.DENIED
+    assert result.refusal is Refusal.SUPERSEDED
+    assert result.feedback is not None
+    assert result.feedback.retryable
     assert "Superseded" in result.detail
     action = kernel.journal.get(result.action_id)
     assert action.state is ActionState.FAILED

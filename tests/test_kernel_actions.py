@@ -9,6 +9,7 @@ from myagi.kernel.actions import (
     ActionState,
     DuplicateAction,
     IllegalTransition,
+    LeaseHeld,
     UnknownAction,
 )
 
@@ -114,3 +115,58 @@ def test_reconcile_requires_a_result() -> None:
 def test_journal_has_no_delete() -> None:
     assert not hasattr(ActionJournal, "delete")
     assert not hasattr(ActionJournal, "remove")
+
+
+def test_claim_sets_a_lease_and_blocks_another_owner() -> None:
+    journal = ActionJournal()
+    _begin(journal)
+    claimed = journal.claim("a1", owner="worker-1", lease_seconds=10.0, now=2.0)
+    assert claimed.lease_owner == "worker-1"
+    assert claimed.lease_until == 12.0
+    with pytest.raises(LeaseHeld):
+        journal.claim("a1", owner="worker-2", lease_seconds=10.0, now=3.0)
+    same = journal.claim("a1", owner="worker-1", lease_seconds=10.0, now=3.0)
+    assert same.lease_until == 13.0
+
+
+def test_expired_only_reports_leased_pending() -> None:
+    journal = ActionJournal()
+    _begin(journal, "a1")
+    _begin(journal, "a2")
+    journal.claim("a2", owner="worker", lease_seconds=10.0, now=2.0)
+    assert [action.action_id for action in journal.expired(now=20.0)] == ["a2"]
+    assert journal.expired(now=5.0) == ()
+
+
+def test_reconcile_expired_requires_an_explicit_result() -> None:
+    journal = ActionJournal()
+    _begin(journal)
+    journal.claim("a1", owner="worker", lease_seconds=1.0, now=2.0)
+    resolved = journal.reconcile_expired(
+        now=10.0, succeeded=False, detail="worker crashed"
+    )
+    assert len(resolved) == 1
+    assert resolved[0].state is ActionState.FAILED
+    assert resolved[0].error == "worker crashed"
+    assert resolved[0].lease_owner is None
+
+
+def test_terminal_action_has_no_lease() -> None:
+    journal = ActionJournal()
+    _begin(journal)
+    journal.claim("a1", owner="worker", lease_seconds=10.0, now=2.0)
+    done = journal.succeed("a1", result="ok", now=3.0)
+    assert done.lease_owner is None
+    assert done.lease_until is None
+    with pytest.raises(IllegalTransition):
+        journal.claim("a1", owner="worker", lease_seconds=10.0, now=4.0)
+
+
+def test_release_lease_keeps_pending() -> None:
+    journal = ActionJournal()
+    _begin(journal)
+    journal.claim("a1", owner="worker", lease_seconds=10.0, now=2.0)
+    released = journal.release_lease("a1", now=3.0)
+    assert released.state is ActionState.PENDING
+    assert released.lease_owner is None
+    assert released.lease_until is None

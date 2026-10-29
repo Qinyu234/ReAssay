@@ -297,6 +297,7 @@ class PersistentFactLog(FactLog):
         trace_id: str,
         payload: str,
         at: float,
+        evidence: str | None = None,
     ) -> Fact:
         fact = super().append(
             kind=kind,
@@ -305,6 +306,7 @@ class PersistentFactLog(FactLog):
             trace_id=trace_id,
             payload=payload,
             at=at,
+            evidence=evidence,
         )
         try:
             self._write(fact)
@@ -448,6 +450,39 @@ class PersistentActionJournal(ActionJournal):
             raise
         return action
 
+    def claim(
+        self,
+        action_id: str,
+        *,
+        owner: str,
+        lease_seconds: float,
+        now: float,
+    ) -> Action:
+        previous = self.get(action_id)
+        action = super().claim(
+            action_id, owner=owner, lease_seconds=lease_seconds, now=now
+        )
+        if action == previous:
+            return action
+        try:
+            self._append(action)
+        except BaseException:
+            self._actions[action_id] = previous
+            raise
+        return action
+
+    def release_lease(self, action_id: str, *, now: float) -> Action:
+        previous = self.get(action_id)
+        action = super().release_lease(action_id, now=now)
+        if action == previous:
+            return action
+        try:
+            self._append(action)
+        except BaseException:
+            self._actions[action_id] = previous
+            raise
+        return action
+
     def _append(self, action: Action) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         line = json.dumps(
@@ -480,15 +515,25 @@ def _validate_transition(previous: Action, action: Action, *, line: int) -> None
             )
         return
     if action.state is ActionState.PENDING:
-        if action.note is None or not action.note.startswith("cancelled:"):
+        if action == previous:
+            return
+        cancelled = action.note is not None and action.note.startswith("cancelled:")
+        lease_changed = (
+            action.lease_until != previous.lease_until
+            or action.lease_owner != previous.lease_owner
+        )
+        if not cancelled and not lease_changed:
             raise ValueError(
-                f"动作日志第 {line} 行是 pending→pending 但没有取消原因。"
+                f"动作日志第 {line} 行是 pending→pending，"
+                "但既不是取消也不是租约变化。"
             )
         return
     if action.state is ActionState.SUCCEEDED and action.result is None:
         raise ValueError(f"动作日志第 {line} 行成功却没有结果。")
     if action.state is ActionState.FAILED and action.error is None:
         raise ValueError(f"动作日志第 {line} 行失败却没有错误。")
+    if action.lease_until is not None or action.lease_owner is not None:
+        raise ValueError(f"动作日志第 {line} 行终态仍带租约。")
 
 
 def open_kernel(
