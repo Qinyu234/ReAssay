@@ -11,6 +11,8 @@
 
 ## 现在的状态
 
+2026-10-30（续二）：**最小工具参数级契约。** 人类要求"给出 read, write, edit 等工具的全部参数，比如 `edit fileA.md line 1-50 "BBB"`"。新增 [`research/minimal-tools-contract.md`](research/minimal-tools-contract.md)：从 Pi 的 `core/tools/*.ts` 与 `truncate.ts` 取一手 schema，给出四个工具的全量字段、硬上限（2000 行 / 50 KiB，与 Pi 同值）、错误码与可重试性。**结论一条需要人类拍板**：`edit` **不加行号参数**——行号在上游截断时会漂移，`old_text` 的唯一性才能判"这段内容确实是我以为的那段"；Pi 也不做，任务分类里把"fuzzy edit matching"列为 "Usually not worth opening"。另记一处会分叉的取舍：契约的 `expected_sha256` 与内核现有的 `expected_blob` 语义不同源，落地前必须二选一。
+
 2026-10-30（续）：**最小工具审计。** 人类要求"严格审计最小的可行工具，参考 PI，dsh 等最小操作起步的 agent 框架"。新增 [`research/minimal-tools-audit.md`](research/minimal-tools-audit.md)：先列判据（H2/H5/H6、X-5/X-6/X-10/X-13 对工具的要求），再取三个参考库的一手事实（Pi 默认 `read`/`bash`/`edit`/`write` 且不逐调用审批；mini-swe-agent 全程只有一个 `bash`、用输出判完成；DSH 的进程内围栏 + 缺后端即拒绝），最后得到四个工具的默认集与三个不取项。同时新增协作 skill [`.dsh/skills/magi-tool-audit`](../.dsh/skills/magi-tool-audit/SKILL.md) 把"约束 → 工具 → 参照"的顺序固定下来。**本轮只出表，不写实现**；三条未答问题（bash 输出怎么过机密、`grep` 要不要、`edit` 要不要读全文）原样留着。
 
 2026-10-30：**九条用户决定落进判据层（不写代码）。** 用户补发九条：机密不可读、内核不可改、Goal/Eval/Policy 后置、executor 等注册表、heartbeat 并发沿用原型、裁决默认给人、time travel 默认重算、权限只有读/写/执行、执行收敛到最小 bash 且 C ABI 冻结。落点：01 新增硬约束 **H5 机密不可读**、**H6 内核不可改**，新增横切 **X-13 / X-14**，新增 **§6.8 议题九** 作为九条的索引表，§8 补 4 条未定（机密范围与维护者、间接读取挡法、最小 bash 形态、tick 粒度索引）；02 补映射行与 L3/L4/L5/L6 的收窄；03 §6 新增 H5/H6/X-14/tick/最小 bash 五行留白；04 补 §7.4（机密）与 §7.5（内核不可改），并把 time travel 方向改成"默认重算"、把 race 反馈降为可选。**kernel 代码本轮未改**；测试仍是 698 个（696 passed、2 skipped）。

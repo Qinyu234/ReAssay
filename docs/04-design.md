@@ -163,7 +163,7 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 - **executor 等这张表**（用户，2026-10-30）：executor 的形态**不单独设计**，等注册表落地后再定。现在 task 只是 execution 索引（03 §4.17）；task/executor 的命名问题（01 §8.4）因此被推迟。
 - **权限只有三类**（用户，2026-10-30）：读、写、执行。注册项的能力声明必须落到这三类之一；机密不是第四类，是读上的拒绝带（§7.4）。
 - **执行能力只有最小 bash 路径**（用户，2026-10-30）：不展开命令白名单语言，不引入 exec 能力树。注册表里"执行"这一项就是最小 bash，形态与拦截环节待定（01 §8.12）。
-- **最小工具集已审计**（2026-10-30，[research/minimal-tools-audit.md](research/minimal-tools-audit.md)）：默认四个——`read` / `write` / `edit` / `bash`；不取 `grep` / `find` / `ls` / `powershell` / `submit`。注册表**只登记这四个**，别的先不进。三个未答问题（bash 输出过机密的挡法、`grep`、`edit` 是否要读全文）写在审计表 §5，**在它们有答案前不扩表**。
+- **最小工具契约已到参数级**（2026-10-30，[research/minimal-tools-contract.md](research/minimal-tools-contract.md)）：`read`（`path`/`offset`/`limit`）、`write`（`path`/`content`/`expected_sha256`）、`edit`（`path`/`edits[]{old_text,new_text}`/`expected_sha256`）、`bash`（`command`/`timeout_seconds`）。默认四个工具，不取 `grep` / `find` / `ls` / `powershell` / `submit`；注册表**只登记这四个**。**`edit` 不加行号**——行号会漂移，`old_text` 的唯一性才可判。**落地前必须先定**：CAS 基线用 `expected_sha256` 还是内核现有的 `expected_blob`（两者不同源，不能都留）。
 
 ### 7.4 机密不可读（H5，2026-10-30 新增）
 

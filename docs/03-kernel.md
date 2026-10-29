@@ -559,7 +559,9 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | **内核不可改的路径检查（H6）** | 01 §3；需要遍历全部入口，尚未设计 | 五项语义各自成立（默认拒绝、CAS `superseded`、事实链、WAL 先于台账、一拍一快照的意图），但**没有一条测试在验"不存在绕过路径"**；H6 目前是纪律，不是被钉住的判定点 |
 | **裁决默认给人（X-14）** | 01 §4；待裁决队列与前端裁决面板未建 | 现状相反：`ConflictFeedback` 直接回发起方，前端给「基于当前快照重试」按钮。**没有"报错给人"的通道** |
 | **执行能力（最小 bash 路径）** | 01 §6.3、§8.12；方向已定，形态未定 | kernel **没有 exec 能力**（`session.py` 只登记 `read`/`write`）；原型 `runners.run_bash` 存在但不被 kernel 复用，且默认拒绝执行 |
-| **`edit` 能力** | [最小工具审计](research/minimal-tools-audit.md) 判定它在 H5 下是必需品；但"按片段定位是否要先读全文"未答（审计表 §5） | kernel **没有 `edit` 能力**，只有 `write`（整份覆盖） |
+| **`edit` 能力** | [最小工具契约](research/minimal-tools-contract.md) 给了参数级形态（`path` + `edits[]{old_text,new_text}` + `expected_sha256`）；实现未做 | kernel **没有 `edit` 能力**，只有 `write`（整份覆盖）；`edit_no_match` / `edit_not_unique` / `edit_overlap` 三个错误码都不存在 |
+| **`read` 的 `offset` / `limit`** | 契约已定（1-based，缺省 1 / 2000，硬上限 2000 行 50 KiB） | kernel 的 `read` **只返回全文**，没有分段参数 |
+| **CAS 基线用哪个指纹** | 契约写 `expected_sha256`，内核现有 `expected_blob`（git blob id）。**两者语义不同源，必须二选一** | 内核用 `expected_blob`；`write` 已按它工作 |
 | **工具返回值入记录前的机密判定** | H5 + X-13；要在 `read` / `bash` / `edit` 三个返回点各挡一次，挡法未比较 | **一个都没有**。工具结果直接进事实与上下文 |
 | **tick 粒度索引（heartbeat 并发）** | 01 §6.1、§8.13；规则沿用原型 | kernel 里**没有 tick 概念**，只有 `tasks.jsonl`；`/preview` 的时间线是前端 mock。移植是独立任务 |
 | **Goal / Eval / Policy 本体** | 01 §6.6：地基完成后才做 | 只有 `contracts.py` 的数据结构与 H4 钉住；**本轮不推进** |
