@@ -109,6 +109,8 @@
 
 **命名坑**：不能把 `chord` 当成"门控层"。它**不是一层**。
 
+> **2026-10-29 补记**（出处与细节见 [tool-registry-reference.md](tool-registry-reference.md) §3.6）：§1.7 把"两版本规则、绝不静默替换"整体记为 Pi 的"取"——准确地说，**"绝不静默替换"是 chord 层的性质**（每 code version 一张不可变注册表，spec.md :198 "Never substitute another code version"）。Pi 的 **durable/coding-agent 注册表层存在同名静默替换**：durable 同名 install/工具后装替换先装（durable README :297、:464-472）；skills 同名 first-wins+警告；MCP 同扩展替换、跨扩展抛错。**取的时候取 chord 的语义，不照抄 Pi 注册表 API 的冲突语义。**
+
 ### 1.5 `env`：执行环境接口（对应权限与并发）
 
 **三个值得注意的判断**：

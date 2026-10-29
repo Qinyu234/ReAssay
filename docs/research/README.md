@@ -9,7 +9,7 @@
 
 ---
 
-## 十份汇总
+## 十一份汇总
 
 | 文件 | 内容 |
 |---|---|
@@ -24,6 +24,7 @@
 | **[provenance-attestation.md](provenance-attestation.md)** | **H1 证据链零件实证**：sigstore / DSSE / SLSA v1.2 / in-toto / RFC 3161 / Tessera |
 | **[time-travel-primitives.md](time-travel-primitives.md)** | **time travel 脊柱实证**：7 原语 × 成熟机制 × Windows；重放与推理确定性无关 |
 | **[naming-candidates.md](naming-candidates.md)** | **改名查重（MyAgi→Reassay，已定案）**：PyPI/GitHub/商标矩阵、功能查重（kedge 等）、§8 定名与 §6 波及范围 |
+| **[tool-registry-reference.md](tool-registry-reference.md)** | **注册选型参考**：TigerFS（能力=路径命名空间，零运行时注册表）与 Pi（chord 不可变注册表/两版本规则/reload 六阶段）逐条取证；§4 可取/不取表 |
 
 **为什么合并**：原本是 `pi-analysis` / `cape-frameworks-analysis` / `external-practice-reversals` / `topic4-5-industry-practice` / `swe-skills-practice` 五份，互相重复引用 Pi 和 Claude Code。合并后只有一处陈述。
 
@@ -52,6 +53,7 @@
 | **H1 证据链：sigstore / 时间戳 / 透明日志** | [provenance-attestation.md](provenance-attestation.md) |
 | **time travel 7 原语：每个抄谁** | [time-travel-primitives.md](time-travel-primitives.md) |
 | **改名查重与定名（MyAgi→Reassay）** | [naming-candidates.md](naming-candidates.md) |
+| **工具注册选型：TigerFS 与 Pi 各可取什么** | [tool-registry-reference.md](tool-registry-reference.md) |
 | **我们独有的四条** | [module-mapping.md](module-mapping.md) §10 |
 
 ---
