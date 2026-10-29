@@ -12,13 +12,14 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用�
 步骤 7 的 AppContainer 门（原语落地；先报 0x80070005，定位为 Low 完整性后正向通过）；
 以及**本地 HTTP 接入 + TypeScript 浏览器客户端**（`server.py` + `web/`）。
 功能测试后又补了三处：HTTP 慢客户端超时与 404/413 错误映射、快照文件只读查看、
-桌面单实例锁。
+桌面单实例锁。再补一条纵向切片：**task / execution 索引**——UI 可建任务，
+每条 instruction 都留下 execution（denied 也在内），task 状态由 execution 派生。
 
-**实现状态（2026-10-29）：** `src/reassay/kernel/` 可导入；**kernel 273 个测试**
-（271 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
+**实现状态（2026-10-29）：** `src/reassay/kernel/` 可导入；**kernel 281 个测试**
+（279 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
 拒绝路径在可用机器上显式 skip；正向用例已真实通过；含 PG 相关 10 个，其中 9 个需要真库，未设
-`REASSAY_TEST_PG_DSN` 时 9 个跳过）；全仓 **684 个测试，682 passed、2 skipped**；
-`mypy` 在 38 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
+`REASSAY_TEST_PG_DSN` 时 9 个跳过）；全仓 **690 个测试，688 passed、2 skipped**；
+`mypy` 在 39 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
 （PostgreSQL）、`dulwich`（git commit/tree）、`duckdb`（只读对账），
 默认 `dependencies = []` 不变；浏览器客户端另有 `web/`（TypeScript + esbuild，
 构建产物已入库）。具体命令见 §7。
@@ -111,6 +112,7 @@ src/reassay/kernel/
 ├── refs.py       ReFS block cloning 受控原语（可选）
 ├── timeline.py   只读时间线（快照 + 动作 + 事实）
 ├── interface.py  L6 契约：Instruction 编解码 + Gateway + ViewState
+├── tasks.py      task / execution 索引（append-only，denied 也记录）
 ├── render.py     纯渲染：显示宽度、帧布局（无终端 I/O）
 ├── tui.py        最小 TUI 客户端（ANSI + msvcrt/termios，无新依赖）
 ├── server.py     本地 HTTP 接入（token / Host / Origin；dispatch 与 socket 分离）
@@ -443,6 +445,34 @@ reassay-desktop.exe
 
 ![桌面壳](assets/desktop.png)
 
+### 4.17 任务与执行记录（`tasks.py`）
+
+**task 是人类可读的索引，不是授权。** 一条 instruction 对应一条 execution；
+`execution_id` 在 `Gateway.submit` 入口生成，早于授权判定，所以 denied 也有 id，
+也能挂回 task。task 不存状态，状态从 execution 派生：
+
+| execution 状态 | 含义 |
+|---|---|
+| `succeeded` | 执行方报告完成（仍不等于核验通过） |
+| `failed` | 执行了但失败 |
+| `denied` | 授权/范围拒绝，副作用没发生；算 task 的失败 |
+| `hangup` | 挂起/中断，结果未决；不等于失败 |
+
+派生规则：有 `hangup` → task `hangup`；否则有 `denied`/`failed` → `failed`；
+否则有 execution → `succeeded`；没有 → `open`。
+
+存储是 `<state>/tasks.jsonl` 的 append-only 文本，一行一个 task 或 execution。
+execution 保留完整 instruction（含 arguments），所以能在事后调回；task 只持有
+`execution_id` 索引，不复制指令。HTTP 侧：
+
+- `POST /v1/tasks` `{"name": "debug login"}` → task；
+- `POST /v1/instructions` 的 instruction 可带 `task_id`；
+- `GET /v1/view` 返回 `tasks` 与最近 50 条 `executions`。
+
+浏览器工作台顶部有任务选择/新建，右栏「执行」显示当前任务的最近记录；
+denied 也会出现在这里，并把任务标成失败。executor/workflow 仍未建表——等有真实
+执行结构再接，不提前抽象。
+
 ---
 
 ## 5. 对判据的落点
@@ -506,7 +536,7 @@ reassay-desktop.exe
 | 物化加速（ReFS block cloning） | 已有受控原语；本机无 ReFS 卷 | `refs.clone_file` 在非 ReFS 显式拒绝；正向测试跳过 |
 | 台账查询与写入同步 | 只读 DuckDB 层已有 | 导出/同步与 Parquet 冷归档调度未做 |
 | checkpoint 调度 | 01 §6.1 批参数未定 | `Gateway.checkpoint()` 手动/前端触发；没有自动节奏，也不按写提交 |
-| TUI 之外的交互面 | 01 §6.6 的任务/收件箱模型、两种形式怎么切 | **HTTP + 浏览器 + Tauri 壳已落地**；任务模型、stdio 第二传输、安装包与 Python 打包留白 |
+| TUI 之外的交互面 | 01 §6.6 的收件箱模型、两种形式怎么切 | **HTTP + 浏览器 + Tauri 壳 + task/execution 索引已落地**；executor/workflow、stdio 第二传输、安装包与 Python 打包留白 |
 
 ---
 
@@ -580,6 +610,9 @@ uv run python -m reassay.kernel.server --state .state --paths docs --open
 
 服务只绑 `127.0.0.1`，URL 与 token 写在 `.state/server.json`；`Ctrl-C` 停止并
 删掉该文件。首页的 token 由服务端注入，不需要手工填。
+
+界面顶部先建任务（`＋`），再填路径和内容写入；右栏「执行」会显示当前任务的
+execution 列表，denied 也在这里并把任务标成失败。任务存 `<state>/tasks.jsonl`。
 
 ### 7.3 Tauri 桌面壳
 

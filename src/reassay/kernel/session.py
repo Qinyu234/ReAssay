@@ -235,6 +235,7 @@ class Result:
     trace: TraceContext
     snapshot: str
     action_id: str = ""
+    execution_id: str = ""
     grant_id: str | None = None
     data: bytes | None = None
     artifact: str | None = None

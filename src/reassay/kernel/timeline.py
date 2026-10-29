@@ -53,6 +53,10 @@ class StatePaths:
     def actions(self) -> Path:
         return self.root / "actions.jsonl"
 
+    @property
+    def tasks(self) -> Path:
+        return self.root / "tasks.jsonl"
+
 
 @dataclass(frozen=True, slots=True)
 class TimelineSummary:

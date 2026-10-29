@@ -47,6 +47,12 @@ var Api = class {
       body: JSON.stringify({ message })
     });
   }
+  createTask(name) {
+    return request("/v1/tasks", {
+      method: "POST",
+      body: JSON.stringify({ name })
+    });
+  }
   async file(snapshot, path) {
     const response = await fetch(
       `/v1/snapshots/${encodeURIComponent(snapshot)}/files/${encodePath(path)}`,
@@ -261,6 +267,11 @@ var el = {
   currentFiles: document.getElementById("current-files"),
   workspace: document.getElementById("workspace-paths"),
   toast: document.getElementById("toast"),
+  taskSelect: document.getElementById("task-select"),
+  taskNew: document.getElementById("task-new"),
+  taskName: document.getElementById("task-name"),
+  execList: document.getElementById("execution-list"),
+  execCount: document.getElementById("exec-count"),
   reader: document.getElementById("reader"),
   readerPath: document.getElementById("reader-path"),
   readerBody: document.getElementById("reader-body"),
@@ -268,6 +279,7 @@ var el = {
 };
 var view = null;
 var selected = null;
+var taskId = null;
 var tab = "overview";
 var lastInstruction = null;
 var busy = false;
@@ -338,6 +350,42 @@ function closeReader() {
   el.reader.hidden = true;
   el.readerBody.textContent = "";
 }
+function renderTasks() {
+  if (view === null) return;
+  const tasks = view.tasks;
+  if (!tasks.some((item) => item.task_id === taskId)) {
+    taskId = tasks.length > 0 ? tasks[tasks.length - 1].task_id : null;
+  }
+  el.taskSelect.innerHTML = tasks.length === 0 ? '<option value="">\u65E0\u4EFB\u52A1</option>' : tasks.map((task) => {
+    const mark = task.status === "failed" ? "\u2717" : task.status === "hangup" ? "\u23F8" : task.status === "succeeded" ? "\u2713" : "\u25CB";
+    return `<option value="${esc(task.task_id)}">${mark} ${esc(short(task.name, 22))}</option>`;
+  }).join("");
+  el.taskSelect.value = taskId ?? "";
+}
+function renderExecutions() {
+  if (view === null) return;
+  const rows = view.executions.filter((item) => item.task_id === taskId).slice(-6).reverse();
+  el.execCount.textContent = String(rows.length);
+  el.execList.innerHTML = rows.length === 0 ? '<div class="mini"><span>\u8FD8\u6CA1\u6709\u6267\u884C</span></div>' : rows.map(
+    (item) => `<div class="mini exec ${esc(item.status)}"><b>${esc(item.capability)} ${esc(item.target)}</b><span>${esc(item.status)} \xB7 ${esc(item.refusal === "none" ? item.detail : item.refusal)}</span></div>`
+  ).join("");
+}
+async function createTask(name) {
+  const cleaned = name.trim();
+  if (cleaned === "") return;
+  try {
+    const task = await api.createTask(cleaned);
+    taskId = task.task_id;
+    el.taskName.hidden = true;
+    el.taskName.value = "";
+    await load();
+    toast(`\u4EFB\u52A1\uFF1A${task.name}`);
+  } catch (error) {
+    toast(
+      error instanceof ApiError ? `\u5EFA\u4EFB\u52A1\u5931\u8D25\uFF1A${error.code}` : "\u5EFA\u4EFB\u52A1\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE"
+    );
+  }
+}
 function renderAll() {
   if (view === null) return;
   const snapshot = selectedSnapshot();
@@ -346,6 +394,8 @@ function renderAll() {
   el.pendingBadge.textContent = String(view.pending.length);
   el.pendingCount.textContent = `${view.pending.length} \u4E2A\u5F85\u529E`;
   el.workspace.textContent = view.paths.join(", ") || "\u5DE5\u4F5C\u533A";
+  renderTasks();
+  renderExecutions();
   if (snapshot !== null) {
     el.title.textContent = `#${snapshot.ordinal} \xB7 ${short(snapshot.snapshot_id, 12)}`;
     el.kicker.textContent = snapshot.snapshot_id === view.current ? "CURRENT SNAPSHOT" : "HISTORICAL SNAPSHOT";
@@ -407,7 +457,8 @@ function buildInstruction(target, data) {
     target,
     arguments: { data },
     snapshot: view.current,
-    expected_blob: expectedBlob(target)
+    expected_blob: expectedBlob(target),
+    task_id: taskId
   };
 }
 function showFeedback(result) {
@@ -448,6 +499,7 @@ async function send(instruction) {
       await load();
     } else {
       showFeedback(result);
+      await load();
     }
   } catch (error) {
     if (error instanceof ApiError) {
@@ -502,6 +554,12 @@ document.querySelectorAll(".tab").forEach((button) => {
   });
 });
 el.write.addEventListener("click", () => {
+  if (taskId === null) {
+    toast("\u5148\u65B0\u5EFA\u4EFB\u52A1");
+    el.taskName.hidden = false;
+    el.taskName.focus();
+    return;
+  }
   const target = el.target.value.trim();
   if (target === "") {
     toast("\u5148\u586B\u8DEF\u5F84");
@@ -538,6 +596,27 @@ el.reader.addEventListener("click", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !el.reader.hidden) closeReader();
+});
+el.taskSelect.addEventListener("change", () => {
+  taskId = el.taskSelect.value || null;
+  renderExecutions();
+});
+el.taskNew.addEventListener("click", () => {
+  el.taskName.hidden = false;
+  el.taskName.focus();
+});
+el.taskName.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    void createTask(el.taskName.value);
+  }
+  if (event.key === "Escape") {
+    el.taskName.hidden = true;
+    el.taskName.value = "";
+  }
+});
+el.taskName.addEventListener("blur", () => {
+  if (el.taskName.value.trim() === "") el.taskName.hidden = true;
 });
 el.refresh.addEventListener("click", () => {
   void load();

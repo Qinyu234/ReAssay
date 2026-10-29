@@ -40,6 +40,11 @@ const el = {
   currentFiles: document.getElementById("current-files") as HTMLElement,
   workspace: document.getElementById("workspace-paths") as HTMLElement,
   toast: document.getElementById("toast") as HTMLElement,
+  taskSelect: document.getElementById("task-select") as HTMLSelectElement,
+  taskNew: document.getElementById("task-new") as HTMLButtonElement,
+  taskName: document.getElementById("task-name") as HTMLInputElement,
+  execList: document.getElementById("execution-list") as HTMLElement,
+  execCount: document.getElementById("exec-count") as HTMLElement,
   reader: document.getElementById("reader") as HTMLElement,
   readerPath: document.getElementById("reader-path") as HTMLElement,
   readerBody: document.getElementById("reader-body") as HTMLElement,
@@ -48,6 +53,7 @@ const el = {
 
 let view: ViewState | null = null;
 let selected: string | null = null;
+let taskId: string | null = null;
 let tab: Tab = "overview";
 let lastInstruction: Instruction | null = null;
 let busy = false;
@@ -137,6 +143,68 @@ function closeReader(): void {
   el.readerBody.textContent = "";
 }
 
+function renderTasks(): void {
+  if (view === null) return;
+  const tasks = view.tasks;
+  if (!tasks.some((item) => item.task_id === taskId)) {
+    taskId = tasks.length > 0 ? tasks[tasks.length - 1].task_id : null;
+  }
+  el.taskSelect.innerHTML =
+    tasks.length === 0
+      ? '<option value="">无任务</option>'
+      : tasks
+          .map((task) => {
+            const mark =
+              task.status === "failed"
+                ? "✗"
+                : task.status === "hangup"
+                  ? "⏸"
+                  : task.status === "succeeded"
+                    ? "✓"
+                    : "○";
+            return `<option value="${esc(task.task_id)}">${mark} ${esc(short(task.name, 22))}</option>`;
+          })
+          .join("");
+  el.taskSelect.value = taskId ?? "";
+}
+
+function renderExecutions(): void {
+  if (view === null) return;
+  const rows = view.executions
+    .filter((item) => item.task_id === taskId)
+    .slice(-6)
+    .reverse();
+  el.execCount.textContent = String(rows.length);
+  el.execList.innerHTML =
+    rows.length === 0
+      ? '<div class="mini"><span>还没有执行</span></div>'
+      : rows
+          .map(
+            (item) =>
+              `<div class="mini exec ${esc(item.status)}"><b>${esc(item.capability)} ${esc(item.target)}</b><span>${esc(item.status)} · ${esc(item.refusal === "none" ? item.detail : item.refusal)}</span></div>`,
+          )
+          .join("");
+}
+
+async function createTask(name: string): Promise<void> {
+  const cleaned = name.trim();
+  if (cleaned === "") return;
+  try {
+    const task = await api.createTask(cleaned);
+    taskId = task.task_id;
+    el.taskName.hidden = true;
+    el.taskName.value = "";
+    await load();
+    toast(`任务：${task.name}`);
+  } catch (error) {
+    toast(
+      error instanceof ApiError
+        ? `建任务失败：${error.code}`
+        : "建任务失败：服务不可达",
+    );
+  }
+}
+
 function renderAll(): void {
   if (view === null) return;
   const snapshot = selectedSnapshot();
@@ -145,6 +213,8 @@ function renderAll(): void {
   el.pendingBadge.textContent = String(view.pending.length);
   el.pendingCount.textContent = `${view.pending.length} 个待办`;
   el.workspace.textContent = view.paths.join(", ") || "工作区";
+  renderTasks();
+  renderExecutions();
 
   if (snapshot !== null) {
     el.title.textContent = `#${snapshot.ordinal} · ${short(snapshot.snapshot_id, 12)}`;
@@ -227,6 +297,7 @@ function buildInstruction(target: string, data: string): Instruction | null {
     arguments: { data },
     snapshot: view.current,
     expected_blob: expectedBlob(target),
+    task_id: taskId,
   };
 }
 
@@ -272,6 +343,7 @@ async function send(instruction: Instruction): Promise<void> {
       await load();
     } else {
       showFeedback(result);
+      await load();
     }
   } catch (error) {
     if (error instanceof ApiError) {
@@ -333,6 +405,12 @@ document.querySelectorAll<HTMLButtonElement>(".tab").forEach((button) => {
 });
 
 el.write.addEventListener("click", () => {
+  if (taskId === null) {
+    toast("先新建任务");
+    el.taskName.hidden = false;
+    el.taskName.focus();
+    return;
+  }
   const target = el.target.value.trim();
   if (target === "") {
     toast("先填路径");
@@ -372,6 +450,31 @@ el.reader.addEventListener("click", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !el.reader.hidden) closeReader();
+});
+
+el.taskSelect.addEventListener("change", () => {
+  taskId = el.taskSelect.value || null;
+  renderExecutions();
+});
+
+el.taskNew.addEventListener("click", () => {
+  el.taskName.hidden = false;
+  el.taskName.focus();
+});
+
+el.taskName.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    void createTask(el.taskName.value);
+  }
+  if (event.key === "Escape") {
+    el.taskName.hidden = true;
+    el.taskName.value = "";
+  }
+});
+
+el.taskName.addEventListener("blur", () => {
+  if (el.taskName.value.trim() === "") el.taskName.hidden = true;
 });
 
 el.refresh.addEventListener("click", () => {

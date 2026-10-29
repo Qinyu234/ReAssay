@@ -114,6 +114,8 @@ class Api:
                 return self._view(parse_qs(parsed.query))
             if method == "POST" and segments[1:] == ["instructions"]:
                 return self._submit(body)
+            if method == "POST" and segments[1:] == ["tasks"]:
+                return self._create_task(body)
             if method == "POST" and segments[1:] == ["checkpoints"]:
                 return self._checkpoint(body)
             if (
@@ -163,6 +165,15 @@ class Api:
         with self._write_lock:
             result = self._gateway.submit(instruction)
         return _json_response(result_to_json(result))
+
+    def _create_task(self, body: bytes) -> Response:
+        payload = _parse_object(body)
+        name = payload.get("name")
+        if not isinstance(name, str):
+            raise ApiError(400, "invalid_request", "name 必须是字符串。")
+        with self._write_lock:
+            task = self._gateway.create_task(name)
+        return _json_response(task.to_json())
 
     def _checkpoint(self, body: bytes) -> Response:
         payload = _parse_object(body) if body.strip() else {}

@@ -38,12 +38,35 @@ export interface FactRow {
   payload: string;
 }
 
+export interface TaskRow {
+  task_id: string;
+  name: string;
+  created_at: number;
+  status: "open" | "succeeded" | "failed" | "hangup";
+  executions: number;
+}
+
+export interface ExecutionRow {
+  execution_id: string;
+  task_id: string | null;
+  capability: string;
+  target: string;
+  status: "succeeded" | "failed" | "denied" | "hangup";
+  refusal: string;
+  detail: string;
+  action_id: string;
+  snapshot: string;
+  at: number;
+}
+
 export interface ViewState {
   current: string;
   paths: string[];
   snapshots: SnapshotRow[];
   pending: PendingRow[];
   facts: FactRow[];
+  tasks: TaskRow[];
+  executions: ExecutionRow[];
 }
 
 export interface Feedback {
@@ -61,6 +84,7 @@ export interface InstructionResult {
   status: "ok" | "denied" | "failed";
   snapshot: string;
   action_id: string;
+  execution_id: string;
   grant_id: string | null;
   detail: string;
   refusal: string;
@@ -81,4 +105,5 @@ export interface Instruction {
   expected_blob: string | null;
   idempotency_key?: string | null;
   trace?: string | null;
+  task_id?: string | null;
 }

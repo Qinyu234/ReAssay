@@ -185,12 +185,12 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 
 步骤 1 与 3 是**当前已知需求**（03 留白 + 可优化性循环）；步骤 4 的 commit/tree 写入随 fork 需求强制到来。**2026-10-29 用户要求"完成设计内容"后**，步骤 5、6、8、9、10 的可执行部分也已提前落地（RDCW/USN、naive 判定、bundle 装配/签名 seam、ReFS 受控原语、DuckDB 只读层）；步骤 7 的原语、拒绝路径与正向验证都已落地（先报 `0x80070005`，定位为 Low IL 后修复并跑通）。
 
-**L6 的首个客户端（2026-10-29）不属于上表**：它不引入新机制，只把已有的 `Request`/`Result`/`Timeline` 暴露成 `Instruction` + `ViewState`，并用一个最小 TUI 验证"前端编译指令、不持有状态"。**前端语言按用户 2026-10-29 的意见走 TypeScript**；传输按用户同日决定走**本地 HTTP**（可复用性优先，stdio 作为第二传输后置）。浏览器客户端已落地（三栏：历史/快照详情/当前状态，指令写入 + checkpoint + 竞争反馈重试 + 快照内文件只读查看），Python TUI 只作参考客户端与测试夹具。**桌面 App 外壳**按用户同日选择走 Tauri，已落地为极薄壳（拉服务 → 等 `server.json` → 导航窗口 → 退出清进程树），带命名 mutex 单实例锁，复用同一 HTTP 契约；任务/收件箱模型仍按 01 §6.6 留白。
+**L6 的首个客户端（2026-10-29）不属于上表**：它不引入新机制，只把已有的 `Request`/`Result`/`Timeline` 暴露成 `Instruction` + `ViewState`，并用一个最小 TUI 验证"前端编译指令、不持有状态"。**前端语言按用户 2026-10-29 的意见走 TypeScript**；传输按用户同日决定走**本地 HTTP**（可复用性优先，stdio 作为第二传输后置）。浏览器客户端已落地（三栏：历史/快照详情/当前状态，指令写入 + checkpoint + 竞争反馈重试 + 快照内文件只读查看），Python TUI 只作参考客户端与测试夹具。**桌面 App 外壳**按用户同日选择走 Tauri，已落地为极薄壳（拉服务 → 等 `server.json` → 导航窗口 → 退出清进程树），带命名 mutex 单实例锁，复用同一 HTTP 契约；**任务索引**也已落地：task 只是人类可读的 `execution_id` 索引，execution 在授权前生成，denied 也记录，task 状态派生。executor/workflow 与收件箱模型仍按 01 §6.6 留白。
 
 ## 10. 留给后人的部分
 
 - **跨语言边界（我的判断，待复核）**：C ABI **不作为** Python↔TS 的默认边界。两端 GC/对象模型不同，C ABI 只换传输、不消数据契约；嵌入 CPython 会把 GIL、Python 版本、崩溃域和每平台二进制带进前端；把内核改成 Rust/C 的 C ABI 是一次重写。当前保留 JSON 契约 + 进程边界（stdio/HTTP 待定）；只有出现实测吞吐瓶颈时，才考虑共享内存 / Arrow C Data 的**数据面**，而不是控制面。
-- Eval 具体形态与评分流程（01 §8.1）；授权策略内容与默认值（01 §6.3，需能负责的人）；批参数（01 §6.1）；time travel 重算分支与"是否允许重算"的快照属性落地；冲突仲裁的编排细节；PG 服务部署自动化（安装/初始化/升级）；PGlite 降级路径的实测；AppContainer 的文件面/网络面完整验证（目前只验了 echo 与超时；网络 capability 未做拒绝测试）；naive 引擎的规则语法版本化与外部判定器（OPA/Cedar）的最终裁决；读守卫与被动监控的工作集范围；DuckDB 导出/同步与 Parquet 冷归档调度；kernel v0 旧三件套（metronome/record/io_gate）的去留与迁移；**Tauri 壳的安装包与 Python 打包**（当前依赖仓库 + `uv`）、stdio 第二传输、任务/收件箱模型（01 §6.6）。
+- Eval 具体形态与评分流程（01 §8.1）；授权策略内容与默认值（01 §6.3，需能负责的人）；批参数（01 §6.1）；time travel 重算分支与"是否允许重算"的快照属性落地；冲突仲裁的编排细节；PG 服务部署自动化（安装/初始化/升级）；PGlite 降级路径的实测；AppContainer 的文件面/网络面完整验证（目前只验了 echo 与超时；网络 capability 未做拒绝测试）；naive 引擎的规则语法版本化与外部判定器（OPA/Cedar）的最终裁决；读守卫与被动监控的工作集范围；DuckDB 导出/同步与 Parquet 冷归档调度；kernel v0 旧三件套（metronome/record/io_gate）的去留与迁移；**Tauri 壳的安装包与 Python 打包**（当前依赖仓库 + `uv`）、stdio 第二传输、executor/workflow 与收件箱模型（01 §6.6）。
 - 02 §8 登记表建议增补（来自调研，未写入 02）：L5 行补 git worktrees/jj op-log/commit-graph Bloom/git bundle；L4 行补 CreateProcessInSandbox；登记规则 #2 补"许可证定期重核"（lakeFS 换证教训）。
 
 ## 11. 作者判断清单（交付时的人类核对项）

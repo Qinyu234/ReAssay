@@ -1,6 +1,7 @@
 import type {
   Instruction,
   InstructionResult,
+  TaskRow,
   ViewState,
 } from "./types.js";
 
@@ -66,6 +67,13 @@ export class Api {
     return request<{ commit: string | null }>("/v1/checkpoints", {
       method: "POST",
       body: JSON.stringify({ message }),
+    });
+  }
+
+  createTask(name: string): Promise<TaskRow> {
+    return request<TaskRow>("/v1/tasks", {
+      method: "POST",
+      body: JSON.stringify({ name }),
     });
   }
 

@@ -176,6 +176,7 @@ from .refs import RefsError, RefsUnavailable, clone_file, is_refs
 from .interface import (
     INSTRUCTION_CONTRACT,
     ChangeRow,
+    ExecutionRow,
     FactRow,
     Gateway,
     GrantFileError,
@@ -183,9 +184,11 @@ from .interface import (
     InstructionError,
     PendingRow,
     SnapshotRow,
+    TaskRow,
     ViewState,
     result_to_json,
 )
+from .tasks import Execution, ExecutionStatus, Task, TaskError, TaskLog, task_status
 from .render import clip, display_width, pad, render
 from .session import (
     ActionPending,
@@ -290,6 +293,14 @@ __all__ = [
     "InvalidGrant",
     "InvalidTraceContext",
     "Kernel",
+    "Execution",
+    "ExecutionRow",
+    "ExecutionStatus",
+    "Task",
+    "TaskError",
+    "TaskLog",
+    "TaskRow",
+    "task_status",
     "LeaseHeld",
     "LedgerQuery",
     "LedgerUnavailable",

@@ -11,6 +11,8 @@
 
 ## 现在的状态
 
+2026-10-29（续六）：**任务/执行索引打通 UI 到执行。** 浏览器顶部可建任务，写入指令带 `task_id`；`Gateway.submit` 在授权之前生成 `execution_id`，denied 也记一条 execution，task 状态由 execution 派生（denied/failed = 失败，hangup = 挂起）。存储是 `<state>/tasks.jsonl` 的 append-only 文本，保留完整 instruction，右栏「执行」显示当前任务记录。executor/workflow 仍未建表。全仓 690 个测试（688 passed、2 skipped），`mypy` 39 个源文件无错误。
+
 2026-10-29（续五）：**功能测试 + 文件/差异查看 + 桌面单实例。** 对真实 HTTP 服务、浏览器 UI（Edge CDP 驱动写入）、TUI 与桌面壳做了端到端功能测试，修了两处传输层缺陷：声明 `Content-Length` 却不发 body 的慢客户端会永久占住线程（现在 30 s 超时 → `408` 并关连接）；未知快照/不存在文件被当成 500（现在 `404`）。浏览器工作台新增**快照内文件只读查看**与**差异逐行对比**（当前与历史快照都走 `/v1/snapshots/{id}/files/{path}`），桌面壳新增**命名 mutex 单实例锁**（第二个实例把已有窗口提到前台后退出）。全仓 684 个测试（682 passed、2 skipped），`mypy` 38 个源文件无错误。
 
 2026-10-29（续四）：**定名 Reassay，全仓改名。** 用户确认采用 `reassay`（查重与定名记录见 [research/naming-candidates.md](research/naming-candidates.md) §8）：PyPI/GitHub/商标三空；语义 = assay（对照标准测定）+ re-（再来一次），对应"固定评测对比 + time travel"。改名按 §6 波及面执行：包 `src/myagi/` → `src/reassay/`、import 全部替换、`MYAGI_*` → `REASSAY_*` 环境变量、`.myagi` → `.reassay` 状态目录（破坏性切换，本机旧目录手工 rename 一次即可）、桌面壳与 web 品牌名、活文档；git trailer 新键 `Reassay-Snapshot:`，**旧键 `MyAgi-Snapshot:` 双读**（改名前的 commit 历史不丢），旧索引文件 `myagi-commits.jsonl` 存在时继续读。`docs/archive/` 与 `docs/specs/` 冻结不动。全仓 670 个测试（670 passed、11 skipped），`mypy` 38 个源文件无错误。

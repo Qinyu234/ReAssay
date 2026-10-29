@@ -21,13 +21,19 @@ Kernel / Timeline / ActionJournal / FactLog
 from __future__ import annotations
 
 import json
+import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Mapping
 
 from .grants import Grant, GrantError
-from .session import Kernel, Request, Result, Source
+from .session import Kernel, Request, Result, ResultStatus, Source
+from .tasks import (
+    ExecutionStatus,
+    TaskLog,
+    task_status,
+)
 from .timeline import StatePaths
 from .trace import InvalidTraceContext, TraceContext
 
@@ -40,6 +46,8 @@ __all__ = [
     "SnapshotRow",
     "PendingRow",
     "FactRow",
+    "TaskRow",
+    "ExecutionRow",
     "ViewState",
     "Gateway",
     "result_to_json",
@@ -61,6 +69,7 @@ _KEYS = frozenset(
         "expected_blob",
         "idempotency_key",
         "trace",
+        "task_id",
     }
 )
 
@@ -91,6 +100,7 @@ class Instruction:
     expected_blob: str | None = None
     idempotency_key: str | None = None
     trace: str | None = None
+    task_id: str | None = None
     contract: int = INSTRUCTION_CONTRACT
 
     def __post_init__(self) -> None:
@@ -129,6 +139,7 @@ class Instruction:
             "expected_blob": self.expected_blob,
             "idempotency_key": self.idempotency_key,
             "trace": self.trace,
+            "task_id": self.task_id,
         }
 
     def to_json_text(self) -> str:
@@ -182,6 +193,7 @@ class Instruction:
             expected_blob=optional("expected_blob"),
             idempotency_key=optional("idempotency_key"),
             trace=optional("trace"),
+            task_id=optional("task_id"),
             contract=int(str(data.get("contract", INSTRUCTION_CONTRACT))),
         )
 
@@ -302,6 +314,52 @@ class FactRow:
 
 
 @dataclass(frozen=True, slots=True)
+class TaskRow:
+    task_id: str
+    name: str
+    created_at: float
+    status: str
+    executions: int
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "name": self.name,
+            "created_at": self.created_at,
+            "status": self.status,
+            "executions": self.executions,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionRow:
+    execution_id: str
+    task_id: str | None
+    capability: str
+    target: str
+    status: str
+    refusal: str
+    detail: str
+    action_id: str
+    snapshot: str
+    at: float
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "execution_id": self.execution_id,
+            "task_id": self.task_id,
+            "capability": self.capability,
+            "target": self.target,
+            "status": self.status,
+            "refusal": self.refusal,
+            "detail": self.detail,
+            "action_id": self.action_id,
+            "snapshot": self.snapshot,
+            "at": self.at,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ViewState:
     """一帧可渲染的只读视图。**不含判定，也不含前端自己的状态。**"""
 
@@ -310,6 +368,8 @@ class ViewState:
     snapshots: tuple[SnapshotRow, ...]
     pending: tuple[PendingRow, ...]
     facts: tuple[FactRow, ...]
+    tasks: tuple[TaskRow, ...] = ()
+    executions: tuple[ExecutionRow, ...] = ()
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -318,6 +378,8 @@ class ViewState:
             "snapshots": [row.to_json() for row in self.snapshots],
             "pending": [row.to_json() for row in self.pending],
             "facts": [row.to_json() for row in self.facts],
+            "tasks": [row.to_json() for row in self.tasks],
+            "executions": [row.to_json() for row in self.executions],
         }
 
 
@@ -327,6 +389,7 @@ def result_to_json(result: Result) -> dict[str, object]:
         "status": result.status.value,
         "snapshot": result.snapshot,
         "action_id": result.action_id,
+        "execution_id": result.execution_id,
         "grant_id": result.grant_id,
         "detail": result.detail,
         "refusal": result.refusal.value,
@@ -345,11 +408,17 @@ class Gateway:
     """一个状态目录的接入点。**前端只跟它说话。**"""
 
     def __init__(
-        self, kernel: Kernel, *, state_dir: Path, clock: Callable[[], float]
+        self,
+        kernel: Kernel,
+        *,
+        state_dir: Path,
+        clock: Callable[[], float],
+        tasks: TaskLog,
     ) -> None:
         self._kernel = kernel
         self._state_dir = state_dir
         self._clock = clock
+        self._tasks = tasks
 
     @classmethod
     def open(
@@ -387,6 +456,7 @@ class Gateway:
             kernel,
             state_dir=layout.root,
             clock=clock if clock is not None else time.time,
+            tasks=TaskLog(layout.tasks),
         )
 
     def checkpoint(self, *, message: str = "checkpoint") -> str | None:
@@ -421,7 +491,58 @@ class Gateway:
         return self._kernel
 
     def submit(self, instruction: Instruction) -> Result:
-        return self._kernel.submit(instruction.to_request())
+        """提交一条指令，并留下一条 execution 记录。
+
+        `execution_id` 在授权之前生成，所以 denied 也有 id；task 只做索引，
+        不参与判定。记录落盘失败会抛出，不假装成功。
+        """
+        execution_id = f"exec_{secrets.token_hex(8)}"
+        task_id = instruction.task_id
+        if task_id is not None:
+            self._tasks.task(task_id)
+        started = self._clock()
+        try:
+            result = self._kernel.submit(instruction.to_request())
+        except Exception as exc:
+            self._tasks.record(
+                execution_id=execution_id,
+                task_id=task_id,
+                instruction=instruction.to_json(),
+                status=ExecutionStatus.FAILED,
+                refusal="exception",
+                detail=f"{type(exc).__name__}: {exc}",
+                action_id="",
+                snapshot=self._kernel.snapshot.snapshot_id,
+                at=started,
+            )
+            raise
+        status = {
+            ResultStatus.OK: ExecutionStatus.SUCCEEDED,
+            ResultStatus.DENIED: ExecutionStatus.DENIED,
+            ResultStatus.FAILED: ExecutionStatus.FAILED,
+        }[result.status]
+        self._tasks.record(
+            execution_id=execution_id,
+            task_id=task_id,
+            instruction=instruction.to_json(),
+            status=status,
+            refusal=result.refusal.value,
+            detail=result.detail,
+            action_id=result.action_id,
+            snapshot=result.snapshot,
+            at=started,
+        )
+        return replace(result, execution_id=execution_id)
+
+    def create_task(self, name: str) -> TaskRow:
+        task = self._tasks.create(name, now=self._clock())
+        return TaskRow(
+            task_id=task.task_id,
+            name=task.name,
+            created_at=task.created_at,
+            status="open",
+            executions=0,
+        )
 
     def read_text(self, snapshot_id: str, path: str) -> str:
         return self._kernel.workspace.read(
@@ -496,12 +617,45 @@ class Gateway:
             )
             for fact in self._kernel.facts.entries()[-fact_limit:]
         )
+        recent = self._tasks.executions(limit=50)
+        executions = tuple(
+            ExecutionRow(
+                execution_id=item.execution_id,
+                task_id=item.task_id,
+                capability=str(item.instruction.get("capability", "")),
+                target=str(item.instruction.get("target", "")),
+                status=item.status.value,
+                refusal=item.refusal,
+                detail=item.detail,
+                action_id=item.action_id,
+                snapshot=item.snapshot,
+                at=item.at,
+            )
+            for item in recent
+        )
+        tasks: list[TaskRow] = []
+        for task in self._tasks.tasks():
+            statuses = tuple(
+                item.status
+                for item in self._tasks.executions(task_id=task.task_id)
+            )
+            tasks.append(
+                TaskRow(
+                    task_id=task.task_id,
+                    name=task.name,
+                    created_at=task.created_at,
+                    status=task_status(statuses),
+                    executions=len(statuses),
+                )
+            )
         return ViewState(
             current=workspace.current.snapshot_id,
             paths=workspace.paths,
             snapshots=tuple(snapshots),
             pending=pending,
             facts=facts,
+            tasks=tuple(tasks),
+            executions=executions,
         )
 
 

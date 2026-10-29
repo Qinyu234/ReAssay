@@ -88,7 +88,9 @@ def _request(
         conn.close()
 
 
-def _instruction(server: KernelServer, text: str = "hello") -> dict[str, object]:
+def _instruction(
+    server: KernelServer, text: str = "hello", *, task_id: str | None = None
+) -> dict[str, object]:
     gateway = Gateway.open(state_dir=server.state_dir, paths=("docs/",))
     view = gateway.view()
     return Instruction(
@@ -99,6 +101,7 @@ def _instruction(server: KernelServer, text: str = "hello") -> dict[str, object]
         arguments=(("data", text),),
         snapshot=view.current,
         expected_blob=None,
+        task_id=task_id,
     ).to_json()
 
 
@@ -218,6 +221,54 @@ def test_read_snapshot_file(server: KernelServer) -> None:
     assert status == 200
     assert body == b"hello"
     assert "text/plain" in headers["content-type"]
+
+
+def test_task_endpoint_and_execution_in_view(server: KernelServer) -> None:
+    status, task, _ = _request(
+        server, "POST", "/v1/tasks", {"name": "debug"}
+    )
+    assert status == 200
+    assert isinstance(task, dict)
+    task_id = task["task_id"]
+    assert task_id.startswith("task_")
+
+    status, result, _ = _request(
+        server,
+        "POST",
+        "/v1/instructions",
+        _instruction(server, task_id=task_id),
+    )
+    assert status == 200
+    assert isinstance(result, dict)
+    assert result["status"] == "ok"
+    assert result["execution_id"].startswith("exec_")
+
+    status, view, _ = _request(server, "GET", "/v1/view")
+    assert status == 200
+    assert isinstance(view, dict)
+    assert view["tasks"][0]["task_id"] == task_id
+    assert view["tasks"][0]["status"] == "succeeded"
+    assert view["executions"][-1]["execution_id"] == result["execution_id"]
+
+
+def test_denied_execution_is_task_failure(server: KernelServer) -> None:
+    status, task, _ = _request(server, "POST", "/v1/tasks", {"name": "test"})
+    assert isinstance(task, dict)
+    payload = _instruction(server, task_id=task["task_id"])
+    payload["subject"] = "human:nobody"
+
+    status, result, _ = _request(
+        server, "POST", "/v1/instructions", payload
+    )
+    assert status == 200
+    assert isinstance(result, dict)
+    assert result["status"] == "denied"
+    assert result["execution_id"].startswith("exec_")
+
+    status, view, _ = _request(server, "GET", "/v1/view")
+    assert isinstance(view, dict)
+    assert view["tasks"][0]["status"] == "failed"
+    assert view["executions"][-1]["status"] == "denied"
 
 
 def test_checkpoint_endpoint(tmp_path: Path) -> None:
