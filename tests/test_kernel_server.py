@@ -236,6 +236,54 @@ def test_checkpoint_endpoint(tmp_path: Path) -> None:
         running.shutdown()
 
 
+def test_read_unknown_snapshot_is_404(server: KernelServer) -> None:
+    status, payload, _ = _request(
+        server, "GET", "/v1/snapshots/nope/files/docs/a.md"
+    )
+
+    assert status == 404
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "not_found"
+
+
+def test_slow_body_is_408_not_a_hung_thread(
+    server: KernelServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("reassay.kernel.server._Handler.timeout", 0.5)
+    conn = http.client.HTTPConnection("127.0.0.1", _port(server), timeout=5)
+    try:
+        conn.putrequest("POST", "/v1/instructions")
+        conn.putheader("Authorization", f"Bearer {server.token}")
+        conn.putheader("Content-Type", "application/json")
+        conn.putheader("Content-Length", "10")
+        conn.endheaders()
+        # 故意不发 body：服务端必须自己超时，而不是永久占住线程。
+        response = conn.getresponse()
+        payload = json.loads(response.read())
+    finally:
+        conn.close()
+
+    assert response.status == 408
+    assert payload["error"]["code"] == "body_timeout"
+
+
+def test_oversized_body_is_413(server: KernelServer) -> None:
+    conn = http.client.HTTPConnection("127.0.0.1", _port(server), timeout=5)
+    try:
+        conn.putrequest("POST", "/v1/instructions")
+        conn.putheader("Authorization", f"Bearer {server.token}")
+        conn.putheader("Content-Type", "application/json")
+        conn.putheader("Content-Length", str(2 * 1024 * 1024))
+        conn.endheaders()
+        response = conn.getresponse()
+        payload = json.loads(response.read())
+    finally:
+        conn.close()
+
+    assert response.status == 413
+    assert payload["error"]["code"] == "too_large"
+
+
 def test_static_index_injects_token(tmp_path: Path) -> None:
     _grant(tmp_path)
     web = tmp_path / "web"

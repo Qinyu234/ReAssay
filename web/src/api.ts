@@ -18,26 +18,36 @@ export class ApiError extends Error {
   }
 }
 
+async function errorOf(response: Response): Promise<ApiError> {
+  let code = "http_error";
+  let message = `${response.status} ${response.statusText}`;
+  try {
+    const payload = (await response.json()) as {
+      error?: { code?: string; message?: string };
+    };
+    code = payload.error?.code ?? code;
+    message = payload.error?.message ?? message;
+  } catch {
+    /* 非 JSON 错误体，保留状态码 */
+  }
+  return new ApiError(response.status, code, message);
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);
   if (init.body !== undefined) headers.set("Content-Type", "application/json");
   const response = await fetch(path, { ...init, headers });
-  if (!response.ok) {
-    let code = "http_error";
-    let message = `${response.status} ${response.statusText}`;
-    try {
-      const payload = (await response.json()) as {
-        error?: { code?: string; message?: string };
-      };
-      code = payload.error?.code ?? code;
-      message = payload.error?.message ?? message;
-    } catch {
-      /* 非 JSON 错误体，保留状态码 */
-    }
-    throw new ApiError(response.status, code, message);
-  }
+  if (!response.ok) throw await errorOf(response);
   return (await response.json()) as T;
+}
+
+function encodePath(path: string): string {
+  return path
+    .split("/")
+    .filter((segment) => segment !== "")
+    .map(encodeURIComponent)
+    .join("/");
 }
 
 export class Api {
@@ -57,5 +67,14 @@ export class Api {
       method: "POST",
       body: JSON.stringify({ message }),
     });
+  }
+
+  async file(snapshot: string, path: string): Promise<string> {
+    const response = await fetch(
+      `/v1/snapshots/${encodeURIComponent(snapshot)}/files/${encodePath(path)}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (!response.ok) throw await errorOf(response);
+    return await response.text();
   }
 }

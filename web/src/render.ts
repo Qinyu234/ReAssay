@@ -118,10 +118,11 @@ export function renderContent(
   }
   const files = snapshot.versions
     .map(
-      (version) => `<div class="row">
+      (version) => `<button class="row file" data-file="${esc(version.path)}">
         <span class="kind">${esc(short(version.blob, 8))}</span>
         <span class="path">${esc(version.path)}</span>
-      </div>`,
+        <span class="blob">查看</span>
+      </button>`,
     )
     .join("");
   const changes =

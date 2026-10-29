@@ -57,5 +57,6 @@ $env:REASSAY_PATHS = "docs"               # 多个前缀用 ; 分隔
 - 启动失败（`uv` 不在 PATH、找不到仓库根）会显示在加载页，并把服务日志写到
   `<state>/desktop-server.log`；
 - 进程树清理靠 `taskkill /T`，Windows 上比 Unix 的信号粗；
-- 没有单实例锁：同时开两个窗口会各自拉一个服务（端口不同，状态目录相同）；
+- 单实例：命名 mutex `Local\Reassay.Desktop`；第二个实例把已有窗口提到前台后
+  退出，不会拉起第二个服务。锁随进程结束由内核释放；
 - High DPI 下 WebView2 的截图/PrintWindow 可能截到旧帧，实际页面以浏览器为准。

@@ -42,6 +42,7 @@ from .interface import (
     result_to_json,
 )
 from .session import SnapshotPersistFailed
+from .state import StateError
 
 __all__ = ["ApiError", "Api", "KernelServer", "main"]
 
@@ -175,9 +176,13 @@ class Api:
     def _read(self, snapshot_id: str, path: str) -> Response:
         if not path:
             raise ApiError(400, "invalid_request", "缺少路径。")
-        data = self._gateway.kernel.workspace.read(
-            path, snapshot_id=snapshot_id
-        ).data
+        try:
+            data = self._gateway.kernel.workspace.read(
+                path, snapshot_id=snapshot_id
+            ).data
+        except StateError as exc:
+            # 没有这个快照 / 没有这个文件 / 路径越界，都是调用方的问题。
+            raise ApiError(404, "not_found", str(exc)) from exc
         return Response(
             status=200,
             body=data,
@@ -235,6 +240,9 @@ class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "Reassay/1"
     sys_version = ""
+    # 慢客户端（声明了 Content-Length 却不发 body）不能无限占住线程。
+    # 超时后 handle_one_request 会关连接；_read_body 也会把它翻成 408。
+    timeout = 30
 
     @property
     def _srv(self) -> _Server:
@@ -304,6 +312,8 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             body = self._read_body() if method == "POST" else b""
         except ApiError as exc:
+            # body 没读完就回错：残留字节会被当成下一个请求行，必须关连接。
+            self.close_connection = True
             self._send(_error(exc.status, exc.code, exc.message))
             return
         try:
@@ -341,7 +351,12 @@ class _Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "invalid_length", "Content-Length 不合法。") from exc
         if length < 0 or length > _MAX_BODY:
             raise ApiError(413, "too_large", f"请求体上限 {_MAX_BODY} 字节。")
-        return self.rfile.read(length)
+        try:
+            return self.rfile.read(length)
+        except TimeoutError as exc:
+            raise ApiError(
+                408, "body_timeout", "请求体没在超时前发完。"
+            ) from exc
 
     # ------------------------------------------------------------- 静态
 
@@ -379,21 +394,25 @@ class _Handler(BaseHTTPRequestHandler):
         *,
         extra: tuple[tuple[str, str], ...] = (),
     ) -> None:
-        self.send_response(response.status)
-        self.send_header("Content-Type", response.content_type)
-        self.send_header("Content-Length", str(len(response.body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header(
-            "Content-Security-Policy", "frame-ancestors 'none'"
-        )
-        self.send_header("Referrer-Policy", "no-referrer")
-        for key, value in response.headers + extra:
-            self.send_header(key, value)
-        self.end_headers()
-        if response.body:
-            self.wfile.write(response.body)
+        try:
+            self.send_response(response.status)
+            self.send_header("Content-Type", response.content_type)
+            self.send_header("Content-Length", str(len(response.body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header(
+                "Content-Security-Policy", "frame-ancestors 'none'"
+            )
+            self.send_header("Referrer-Policy", "no-referrer")
+            for key, value in response.headers + extra:
+                self.send_header(key, value)
+            self.end_headers()
+            if response.body:
+                self.wfile.write(response.body)
+        except OSError:
+            # 客户端提前断开：没有可写的对端，关连接即可，不记成服务端错误。
+            self.close_connection = True
 
 
 class KernelServer:

@@ -21,9 +21,74 @@ use std::{
 
 use tauri::{AppHandle, Manager, RunEvent};
 
+#[cfg(windows)]
+mod single_instance {
+    //! 一个用户只允许一个桌面壳：第二个实例把已有窗口提到前台后立刻退出。
+    //!
+    //! 用命名 mutex 而不是 PID 文件：进程崩溃时内核自动释放，不会留下假锁。
+    //! 句柄故意不关闭，活到进程结束。
+
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::null;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(
+            attributes: *const core::ffi::c_void,
+            owner: i32,
+            name: *const u16,
+        ) -> isize;
+        fn GetLastError() -> u32;
+        fn SetLastError(value: u32);
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(class: *const u16, window: *const u16) -> isize;
+        fn ShowWindow(window: isize, command: i32) -> i32;
+        fn SetForegroundWindow(window: isize) -> i32;
+    }
+
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    const SW_RESTORE: i32 = 9;
+
+    fn wide(text: &str) -> Vec<u16> {
+        OsStr::new(text).encode_wide().chain(Some(0)).collect()
+    }
+
+    /// 返回 true 表示已有实例，调用方应直接退出。
+    pub fn claim_or_focus(title: &str, mutex_name: &str) -> bool {
+        let name = wide(mutex_name);
+        unsafe {
+            SetLastError(0);
+            let handle = CreateMutexW(null(), 0, name.as_ptr());
+            if handle == 0 {
+                // 锁本身不可用时不阻塞启动；宁可多开，也不要打不开。
+                return false;
+            }
+            if GetLastError() != ERROR_ALREADY_EXISTS {
+                return false;
+            }
+            let window_title = wide(title);
+            let window = FindWindowW(null(), window_title.as_ptr());
+            if window != 0 {
+                ShowWindow(window, SW_RESTORE);
+                SetForegroundWindow(window);
+            }
+            true
+        }
+    }
+}
+
 struct ServerState(Arc<Mutex<Option<(Child, PathBuf)>>>);
 
 fn main() {
+    #[cfg(windows)]
+    if single_instance::claim_or_focus("Reassay", r"Local\Reassay.Desktop") {
+        return;
+    }
+
     let app = tauri::Builder::default()
         .setup(|app| {
             let state = Arc::new(Mutex::new(None));

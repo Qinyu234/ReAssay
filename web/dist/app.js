@@ -9,23 +9,27 @@ var ApiError = class extends Error {
   status;
   code;
 };
+async function errorOf(response) {
+  let code = "http_error";
+  let message = `${response.status} ${response.statusText}`;
+  try {
+    const payload = await response.json();
+    code = payload.error?.code ?? code;
+    message = payload.error?.message ?? message;
+  } catch {
+  }
+  return new ApiError(response.status, code, message);
+}
 async function request(path, init = {}) {
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);
   if (init.body !== void 0) headers.set("Content-Type", "application/json");
   const response = await fetch(path, { ...init, headers });
-  if (!response.ok) {
-    let code = "http_error";
-    let message = `${response.status} ${response.statusText}`;
-    try {
-      const payload = await response.json();
-      code = payload.error?.code ?? code;
-      message = payload.error?.message ?? message;
-    } catch {
-    }
-    throw new ApiError(response.status, code, message);
-  }
+  if (!response.ok) throw await errorOf(response);
   return await response.json();
+}
+function encodePath(path) {
+  return path.split("/").filter((segment) => segment !== "").map(encodeURIComponent).join("/");
 }
 var Api = class {
   view(facts = 50) {
@@ -42,6 +46,14 @@ var Api = class {
       method: "POST",
       body: JSON.stringify({ message })
     });
+  }
+  async file(snapshot, path) {
+    const response = await fetch(
+      `/v1/snapshots/${encodeURIComponent(snapshot)}/files/${encodePath(path)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!response.ok) throw await errorOf(response);
+    return await response.text();
   }
 };
 
@@ -123,10 +135,11 @@ function renderContent(view2, snapshot, tab2) {
     ).join("")}</div>`;
   }
   const files = snapshot.versions.map(
-    (version) => `<div class="row">
+    (version) => `<button class="row file" data-file="${esc(version.path)}">
         <span class="kind">${esc(short(version.blob, 8))}</span>
         <span class="path">${esc(version.path)}</span>
-      </div>`
+        <span class="blob">\u67E5\u770B</span>
+      </button>`
   ).join("");
   const changes = snapshot.changes.length === 0 ? empty("\u8FD9\u4E2A\u5FEB\u7167\u6CA1\u6709\u53D8\u5316\u3002") : `<div class="rows">${snapshot.changes.map(changeRow).join("")}</div>`;
   return `<div class="section-title">\u6587\u4EF6\uFF08${snapshot.paths.length}\uFF09</div>${files ? `<div class="rows">${files}</div>` : empty("\u7A7A\u5FEB\u7167")}<div class="section-title" style="margin-top:18px">\u672C\u5FEB\u7167\u53D8\u5316</div>${changes}`;
@@ -185,7 +198,11 @@ var el = {
   currentParent: document.getElementById("current-parent"),
   currentFiles: document.getElementById("current-files"),
   workspace: document.getElementById("workspace-paths"),
-  toast: document.getElementById("toast")
+  toast: document.getElementById("toast"),
+  reader: document.getElementById("reader"),
+  readerPath: document.getElementById("reader-path"),
+  readerBody: document.getElementById("reader-body"),
+  readerClose: document.getElementById("reader-close")
 };
 var view = null;
 var selected = null;
@@ -204,6 +221,24 @@ function toast(message) {
 function setConnection(ok) {
   el.connection.textContent = ok ? "\u672C\u5730 HTTP \u5DF2\u8FDE\u63A5" : "\u8FDE\u63A5\u65AD\u5F00";
   el.connection.style.color = ok ? "#659447" : "#b94040";
+}
+async function openFile(path) {
+  if (view === null) return;
+  const snapshot = selectedSnapshot();
+  const snapshotId = snapshot?.snapshot_id ?? view.current;
+  el.readerPath.textContent = `${path} \xB7 ${short(snapshotId, 10)}`;
+  el.readerBody.textContent = "\u8BFB\u53D6\u4E2D\u2026";
+  el.reader.hidden = false;
+  try {
+    el.readerBody.textContent = await api.file(snapshotId, path);
+  } catch (error) {
+    el.readerBody.textContent = error instanceof ApiError ? `${error.status} ${error.code}
+${error.message}` : "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE";
+  }
+}
+function closeReader() {
+  el.reader.hidden = true;
+  el.readerBody.textContent = "";
 }
 function renderAll() {
   if (view === null) return;
@@ -306,7 +341,7 @@ async function send(instruction) {
   try {
     const result = await api.submit(instruction);
     lastInstruction = instruction;
-    el.status.textContent = `${result.status} \xB7 ${result.refusal}`;
+    el.status.textContent = result.status === "ok" ? `ok \xB7 ${short(result.snapshot, 8)}` : `${result.status} \xB7 ${result.refusal}`;
     if (result.status === "ok") {
       toast(`\u5199\u5165\u6210\u529F \xB7 ${short(result.snapshot, 10)}`);
       el.feedback.hidden = true;
@@ -382,6 +417,21 @@ el.payload.addEventListener("keydown", (event) => {
     event.preventDefault();
     el.write.click();
   }
+});
+el.content.addEventListener("click", (event) => {
+  const button = event.target.closest(
+    "[data-file]"
+  );
+  if (button === null) return;
+  const path = button.dataset.file;
+  if (path) void openFile(path);
+});
+el.readerClose.addEventListener("click", closeReader);
+el.reader.addEventListener("click", (event) => {
+  if (event.target === el.reader) closeReader();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !el.reader.hidden) closeReader();
 });
 el.refresh.addEventListener("click", () => {
   void load();

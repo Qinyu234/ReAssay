@@ -39,6 +39,10 @@ const el = {
   currentFiles: document.getElementById("current-files") as HTMLElement,
   workspace: document.getElementById("workspace-paths") as HTMLElement,
   toast: document.getElementById("toast") as HTMLElement,
+  reader: document.getElementById("reader") as HTMLElement,
+  readerPath: document.getElementById("reader-path") as HTMLElement,
+  readerBody: document.getElementById("reader-body") as HTMLElement,
+  readerClose: document.getElementById("reader-close") as HTMLButtonElement,
 };
 
 let view: ViewState | null = null;
@@ -63,6 +67,28 @@ function toast(message: string): void {
 function setConnection(ok: boolean): void {
   el.connection.textContent = ok ? "本地 HTTP 已连接" : "连接断开";
   el.connection.style.color = ok ? "#659447" : "#b94040";
+}
+
+async function openFile(path: string): Promise<void> {
+  if (view === null) return;
+  const snapshot = selectedSnapshot();
+  const snapshotId = snapshot?.snapshot_id ?? view.current;
+  el.readerPath.textContent = `${path} · ${short(snapshotId, 10)}`;
+  el.readerBody.textContent = "读取中…";
+  el.reader.hidden = false;
+  try {
+    el.readerBody.textContent = await api.file(snapshotId, path);
+  } catch (error) {
+    el.readerBody.textContent =
+      error instanceof ApiError
+        ? `${error.status} ${error.code}\n${error.message}`
+        : "读取失败：服务不可达";
+  }
+}
+
+function closeReader(): void {
+  el.reader.hidden = true;
+  el.readerBody.textContent = "";
 }
 
 function renderAll(): void {
@@ -188,7 +214,10 @@ async function send(instruction: Instruction): Promise<void> {
   try {
     const result = await api.submit(instruction);
     lastInstruction = instruction;
-    el.status.textContent = `${result.status} · ${result.refusal}`;
+    el.status.textContent =
+      result.status === "ok"
+        ? `ok · ${short(result.snapshot, 8)}`
+        : `${result.status} · ${result.refusal}`;
     if (result.status === "ok") {
       toast(`写入成功 · ${short(result.snapshot, 10)}`);
       el.feedback.hidden = true;
@@ -272,6 +301,23 @@ el.payload.addEventListener("keydown", (event) => {
     event.preventDefault();
     el.write.click();
   }
+});
+
+el.content.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+    "[data-file]",
+  );
+  if (button === null) return;
+  const path = button.dataset.file;
+  if (path) void openFile(path);
+});
+
+el.readerClose.addEventListener("click", closeReader);
+el.reader.addEventListener("click", (event) => {
+  if (event.target === el.reader) closeReader();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !el.reader.hidden) closeReader();
 });
 
 el.refresh.addEventListener("click", () => {

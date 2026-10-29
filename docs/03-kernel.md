@@ -11,11 +11,13 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用�
 **L6 首个客户端**（Instruction 契约 + 最小 TUI）、`Kernel.submit` 的崩溃顺序、
 步骤 7 的 AppContainer 门（原语落地；先报 0x80070005，定位为 Low 完整性后正向通过）；
 以及**本地 HTTP 接入 + TypeScript 浏览器客户端**（`server.py` + `web/`）。
+功能测试后又补了三处：HTTP 慢客户端超时与 404/413 错误映射、快照文件只读查看、
+桌面单实例锁。
 
-**实现状态（2026-10-29）：** `src/reassay/kernel/` 可导入；**kernel 268 个测试**
-（266 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
+**实现状态（2026-10-29）：** `src/reassay/kernel/` 可导入；**kernel 273 个测试**
+（271 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
 拒绝路径在可用机器上显式 skip；正向用例已真实通过；含 PG 相关 10 个，其中 9 个需要真库，未设
-`REASSAY_TEST_PG_DSN` 时 9 个跳过）；全仓 **679 个测试，677 passed、2 skipped**；
+`REASSAY_TEST_PG_DSN` 时 9 个跳过）；全仓 **684 个测试，682 passed、2 skipped**；
 `mypy` 在 38 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
 （PostgreSQL）、`dulwich`（git commit/tree）、`duckdb`（只读对账），
 默认 `dependencies = []` 不变；浏览器客户端另有 `web/`（TypeScript + esbuild，
@@ -398,12 +400,17 @@ CreateProcess(security capabilities)   → 0
 - `Host` 只接受 `127.0.0.1:<port>` / `localhost:<port>`（挡 DNS rebinding）；
 - `Origin` 不在白名单直接 403；默认只看同源，开发期用 `--allow-origin`；
 - 强制 JSON POST、`Content-Length` 上限 1 MiB、拒绝 chunked；
+- 慢客户端有 30 s socket 超时：声明了 `Content-Length` 却不发 body → `408` 并关闭连接，
+  不会永久占住一个线程；body 超限 → `413`；未知快照 / 不存在文件 / 越界路径 → `404`。
+  这些是传输错误；**语义拒绝仍然是 200**；
 - `X-Frame-Options: DENY` + `frame-ancestors 'none'`。
 
 **浏览器客户端**：`web/` 是 TypeScript + esbuild，构建产物 `web/dist` 入库，
 所以没有 Node 也能直接起服务。首页按 [executor-workbench.html](executor-workbench.html)
 的视觉语言做成三栏（历史 / 快照详情 / 当前状态），第一版只做**真实存在的对象**：
-快照、差异、事实、待办、写入指令与 checkpoint；任务/收件箱模型仍未做。
+快照、差异、事实、待办、写入指令与 checkpoint；点文件行可只读查看内容，
+当前快照与历史快照都走 `/v1/snapshots/{id}/files/{path}`，不在前端缓存权威状态。
+任务/收件箱模型仍未做。
 
 ![浏览器工作台](assets/webui.png)
 
@@ -427,7 +434,9 @@ reassay-desktop.exe
 - 启动参数用环境变量：`REASSAY_STATE`、`REASSAY_PATHS`（`;` 分隔）、`REASSAY_ROOT`；
 - 服务日志写 `<state>/desktop-server.log`，启动失败显示在加载页；
 - **没有捆绑 Python**：依赖仓库与 `uv`，打包是后续独立任务；
-- **没有单实例锁**：两个窗口会各拉一个服务（端口不同、状态目录相同）；
+- **单实例锁**：命名 mutex `Local\Reassay.Desktop`；第二个实例把已有窗口
+  `ShowWindow` + `SetForegroundWindow` 提到前台后直接退出，不再拉第二个服务。
+  锁由内核在进程结束时释放，崩溃不会留下假锁；
 - 本机工作区是 Low 完整性，Low 进程创建 WebView2 会 `E_ACCESSDENIED`；
   `desktop/build.ps1` 在构建后把 exe relabel 成 Medium（环境动作，不进仓库）。
 
