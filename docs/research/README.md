@@ -9,10 +9,11 @@
 
 ---
 
-## 十五份汇总
+## 十六份汇总
 
 | 文件 | 内容 |
 |---|---|
+| **[xmin-window.md](xmin-window.md)** | **X-min 可逆窗口**（2026-10-30）：准许的延迟预算，窗内只存参数（不落盘），**超时即拒绝**（`window_expired`，不延长）；哪些原子操作可进窗、`run_exec` 为什么不能 |
 | **[compiler-layer.md](compiler-layer.md)** | **编译层**（2026-10-30）：输出解析 → compiler 展开成**原子操作** → 授权 → 执行；命令是 macro（只是标注）；一套解析器管所有前缀；九个原子操作目录；macro 展开示例；语言范围 |
 | **[tool-environment.md](tool-environment.md)** | **工具环境（"给模型包一层"）**（2026-10-30）：模型怎么发指令、命令文法、命令到原子操作的展开与权限归类、**虚与实的边界**（哪些可以"我说了算"、哪些必须为真） |
 | **[minimal-tools-contract.md](minimal-tools-contract.md)** | **最小工具契约（参数级）**（2026-10-30，v0.4）：read / write / edit / bash / todo 的字段与**真实返回**（Pi 源码原文）、`edit` 模糊匹配的实测边界、`bash` 作为**名义工具 + 解析器 + 静态注册表**的流水线；错误码与可重试性 |
@@ -38,6 +39,7 @@
 
 | 想知道 | 读 |
 |---|---|
+| **可逆性怎么花钱买：准许延迟窗口、超时即拒绝** | [xmin-window.md](xmin-window.md) |
 | **模型输出怎么变成内核能执行的原子操作** | [compiler-layer.md](compiler-layer.md) |
 | **模型怎么用这些工具、能写哪些命令、哪些是虚的** | [tool-environment.md](tool-environment.md) |
 | **五个工具各自有哪些参数、错误码、可不可重试** | [minimal-tools-contract.md](minimal-tools-contract.md) |
