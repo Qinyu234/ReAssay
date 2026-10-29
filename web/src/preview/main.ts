@@ -1,5 +1,5 @@
 import { createSeed } from "./fixtures.js";
-import { renderPreview, renderSessionList } from "./render.js";
+import { renderPreview, renderSessionList, renderTickList, filteredTicks } from "./render.js";
 import { createPreviewStore, fileAttachments } from "./store.js";
 import type { PreviewStore, Provider, Effort, Priority } from "./types.js";
 
@@ -50,6 +50,17 @@ function sessionListOnly(): void {
   if (list !== null) list.innerHTML = renderSessionList(store.getState());
 }
 
+function tickListOnly(): void {
+  const state = store.getState();
+  const list = document.querySelector<HTMLElement>("#tick-list");
+  if (list !== null) list.innerHTML = renderTickList(state);
+  const count = document.querySelector<HTMLElement>(".pv-tick-count");
+  if (count !== null) {
+    const all = filteredTicks(state);
+    count.textContent = `最近 ${Math.min(all.length, state.tickLimit)} / ${all.length} 拍`;
+  }
+}
+
 root.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
 
@@ -70,6 +81,48 @@ root.addEventListener("click", (event) => {
       store.dispatch({ type: "right-tab", tab: value });
       paint();
     }
+    return;
+  }
+
+  const sidebarView = target.closest<HTMLElement>("[data-sidebar-view]");
+  if (sidebarView !== null) {
+    store.dispatch({
+      type: "sidebar-view",
+      view:
+        sidebarView.dataset.sidebarView === "timeline"
+          ? "timeline"
+          : "sessions",
+    });
+    paint();
+    return;
+  }
+
+  const tick = target.closest<HTMLElement>("[data-tick-id]");
+  if (tick !== null) {
+    store.dispatch({ type: "tick", tickId: tick.dataset.tickId ?? null });
+    paint();
+    return;
+  }
+
+  if (target.closest("[data-tick-back]") !== null) {
+    store.dispatch({ type: "tick", tickId: null });
+    paint();
+    return;
+  }
+
+  const range = target.closest<HTMLElement>("[data-tick-range]");
+  if (range !== null) {
+    const value = range.dataset.tickRange;
+    if (value === "today" || value === "7d" || value === "all") {
+      store.dispatch({ type: "tick-range", range: value });
+      paint();
+    }
+    return;
+  }
+
+  if (target.closest("[data-tick-more]") !== null) {
+    store.dispatch({ type: "tick-more" });
+    paint();
     return;
   }
 
@@ -197,6 +250,11 @@ root.addEventListener("input", (event) => {
   if (target.id === "session-search") {
     store.setQuery(target.value);
     sessionListOnly();
+    return;
+  }
+  if (target.id === "tick-search") {
+    store.setTickQuery(target.value);
+    tickListOnly();
   }
 });
 
@@ -237,6 +295,25 @@ root.addEventListener("change", (event) => {
       type: "settings",
       settings: { effort: target.value as Effort },
     });
+    paint();
+    return;
+  }
+  if (target.id === "tick-kind") {
+    const value = target.value;
+    if (
+      value === "all" ||
+      value === "read" ||
+      value === "write" ||
+      value === "task" ||
+      value === "verify"
+    ) {
+      store.dispatch({ type: "tick-kind", kind: value });
+      paint();
+    }
+    return;
+  }
+  if (target.id === "tick-date") {
+    store.dispatch({ type: "tick-date", date: target.value });
     paint();
   }
 });

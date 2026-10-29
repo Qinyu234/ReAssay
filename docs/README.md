@@ -11,7 +11,7 @@
 
 ## 现在的状态
 
-2026-10-29（续八）：**纯前端预览骨架 `/preview`。** 左侧 project/session/新建会话，中间消息流与 composer（provider/model/思考强度/附件），右侧浏览器/任务追踪/任务发布，顶部可切 IDE 模式（文件树/编辑器/终端）。全部是 `web/src/preview/` 里的 mock 数据，不调用后端 API；渲染只读 `PreviewState`、只发 `PreviewAction`，`PreviewStore` 作为以后接后端的稳定边界。现有 `/` 工作台不动，顶栏新增一个预览入口；`/preview` 由静态服务提供别名。`tsc` 与构建通过，浏览器实测覆盖新建会话、发消息、附件、搜索、项目切换、发布任务、IDE 文件切换。全仓 698 个测试（696 passed、2 skipped）。
+2026-10-29（续八）：**纯前端预览骨架 `/preview`。** 左侧 project/session/新建会话，并可切到**工作区时间线**：按 metronome tick 显示当前 project 最近 20 拍，支持 task/intent/标题搜索、今天/7 天/日期/类型筛选，选中看改动文件与读取记录；中间消息流与 composer（provider/model/思考强度/附件），右侧浏览器/任务追踪/任务发布，顶部可切 IDE 模式（文件树/编辑器/终端）。全部是 `web/src/preview/` 里的 mock 数据，不调用后端 API；渲染只读 `PreviewState`、只发 `PreviewAction`，`PreviewStore` 作为以后接后端的稳定边界。现有 `/` 工作台不动，顶栏新增一个预览入口；`/preview` 由静态服务提供别名。`tsc` 与构建通过，浏览器实测覆盖时间线筛选/加载更多/切项目、新建会话、发消息、附件、发布任务、IDE 文件切换。全仓 698 个测试（696 passed、2 skipped）。
 
 2026-10-29（续七）：**任务页 + 执行审计 + 快照 fork 入口。** 浏览器新增「任务」标签页，列出全部 task 及其**全部** execution（不再受 view 的最近 50 条限制）；点单条执行打开完整 instruction（含 arguments）的审计详情。快照文件阅读器可「载入编辑器」，把路径与内容回填 composer，写入仍走 instruction/授权；「Fork」按钮先 checkpoint，再把选中快照开成 `<state>/forks/<name>` 的 detached worktree（名字锁在 forks 目录内）。新增 `GET /v1/tasks/{id}`、`GET /v1/executions/{id}`、`POST /v1/snapshots/{id}/forks`。全仓 697 个测试（695 passed、2 skipped），`mypy` 39 个源文件无错误。
 

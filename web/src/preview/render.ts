@@ -4,6 +4,9 @@ import type {
   PreviewState,
   Task,
   TaskStatus,
+  Tick,
+  TickKind,
+  TickRange,
 } from "./types.js";
 import {
   EFFORTS,
@@ -154,20 +157,25 @@ function sessionList(state: PreviewState): string {
 }
 
 function sidebar(state: PreviewState): string {
+  const body =
+    state.sidebarView === "timeline"
+      ? timelineSidebar(state)
+      : `<button class="pv-new-session" data-new-session="true">
+          <span>＋</span> 新建会话
+        </button>
+        <label class="pv-search">
+          <span>⌕</span>
+          <input id="session-search" placeholder="搜索会话" spellcheck="false"
+            value="${esc(state.sessionQuery)}">
+        </label>
+        <div class="pv-session-list" id="session-list">${sessionList(state)}</div>`;
   return `<aside class="pv-sidebar">
     ${projectPicker(state)}
-    <button class="pv-new-session" data-new-session="true">
-      <span>＋</span> 新建会话
-    </button>
-    <label class="pv-search">
-      <span>⌕</span>
-      <input id="session-search" placeholder="搜索会话" spellcheck="false"
-        value="${esc(state.sessionQuery)}">
-    </label>
-    <div class="pv-session-list" id="session-list">${sessionList(state)}</div>
+    ${viewSwitch(state)}
+    ${body}
     <div class="pv-sidebar-foot">
       <span class="pv-avatar tiny">Q</span>
-      <span><b>本地预览</b><small>mock 数据 · 不发请求</small></span>
+      <span><b>本地预览</b><small>mock 数据 · 不调用 API</small></span>
       <span class="pv-foot-dot"></span>
     </div>
   </aside>`;
@@ -323,6 +331,70 @@ function chat(state: PreviewState): string {
       <div class="pv-chat-inner">${body}</div>
     </div>
     ${composer(state)}
+  </main>`;
+}
+
+function tickDetail(state: PreviewState, tick: Tick): string {
+  const outcome =
+    tick.outcome === "ok"
+      ? "完成"
+      : tick.outcome === "denied"
+        ? "被拒绝"
+        : "部分完成";
+  const files =
+    tick.files.length === 0
+      ? `<div class="pv-empty small">这一拍没有改动文件。</div>`
+      : tick.files
+          .map(
+            (file) => `<div class="pv-file-row">
+              <span class="pv-file-kind ${file.kind}">${file.kind === "added" ? "新增" : file.kind === "removed" ? "删除" : "修改"}</span>
+              <code>${esc(file.path)}</code>
+              <span class="pv-diffstat">${file.insertions ? `+${file.insertions}` : ""} ${file.deletions ? `−${file.deletions}` : ""}</span>
+            </div>`,
+          )
+          .join("");
+  const reads =
+    tick.reads.length === 0
+      ? `<div class="pv-empty small">这一拍没有读取记录。</div>`
+      : tick.reads
+          .map(
+            (read) => `<div class="pv-read-row">
+              <code>${esc(read.path)}</code>
+              <span>${esc(read.detail)}</span>
+              <small>${(read.bytes / 1024).toFixed(1)} KB</small>
+            </div>`,
+          )
+          .join("");
+  return `<main class="pv-tick-detail">
+    <header class="pv-tick-head">
+      <button class="pv-back-chip" data-tick-back="true">← 回到对话</button>
+      <div class="pv-kicker">TICK #${tick.index} · ${dayLabel(tick.at)} ${timeText(tick.at)} · <code>${esc(tick.snapshot)}</code></div>
+      <h1>${esc(tick.title)}</h1>
+      <p class="pv-tick-sub">${esc(tick.summary)}</p>
+      <div class="pv-tick-chips">
+        <span class="pv-chip">任务 · ${esc(tick.taskTitle)}</span>
+        <span class="pv-chip">intent · ${esc(tick.intent)}</span>
+        <span class="pv-chip">${TICK_KIND_LABEL[tick.kind]}</span>
+        <span class="pv-chip ${tick.outcome === "ok" ? "ok" : "warn"}">${outcome}</span>
+      </div>
+    </header>
+    <div class="pv-tick-scroll">
+      <div class="pv-tick-section">
+        <div class="pv-section-head"><h3>改动文件</h3><span>${tick.files.length}</span></div>
+        <div class="pv-rows">${files}</div>
+      </div>
+      <div class="pv-tick-section">
+        <div class="pv-section-head"><h3>读取</h3><span>${tick.reads.length}</span></div>
+        <div class="pv-rows">${reads}</div>
+      </div>
+      <div class="pv-tick-section">
+        <div class="pv-section-head"><h3>这一拍的记录</h3><span>tick #${tick.index}</span></div>
+        <div class="pv-kv"><span>指令</span><b>${tick.instructionCount} 条</b></div>
+        <div class="pv-kv"><span>结果</span><b>${outcome}</b></div>
+        <div class="pv-kv"><span>快照</span><code>${esc(tick.snapshot)}</code></div>
+        <div class="pv-kv"><span>task / intent</span><code>${esc(tick.taskId)} · ${esc(tick.intent)}</code></div>
+      </div>
+    </div>
   </main>`;
 }
 
@@ -557,11 +629,20 @@ function ide(state: PreviewState): string {
 }
 
 export function renderPreview(state: PreviewState): string {
+  const tick = state.ticks.find(
+    (item) => item.id === state.selectedTickId && item.projectId === state.projectId,
+  );
+  const center =
+    state.mode === "chat"
+      ? tick === undefined
+        ? chat(state)
+        : tickDetail(state, tick)
+      : "";
   return `<div class="pv-app" data-mode="${state.mode}">
     ${topbar(state)}
     <div class="pv-shell">
       ${state.mode === "chat" ? sidebar(state) : ide(state)}
-      ${state.mode === "chat" ? chat(state) : ""}
+      ${center}
       ${rightPanel(state)}
     </div>
   </div>`;
@@ -569,4 +650,162 @@ export function renderPreview(state: PreviewState): string {
 
 export function renderSessionList(state: PreviewState): string {
   return sessionList(state);
+}
+
+const TICK_KIND_LABEL: Record<TickKind, string> = {
+  read: "读取",
+  write: "写入",
+  task: "任务",
+  verify: "核验",
+  system: "系统",
+};
+
+const TICK_RANGE_LABEL: Record<TickRange, string> = {
+  today: "今天",
+  "7d": "7 天",
+  all: "全部",
+};
+
+function timeText(at: number): string {
+  return new Date(at * 1000).toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function dayLabel(at: number): string {
+  const date = new Date(at * 1000);
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfDay = new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+  );
+  const diff = Math.round((start.getTime() - startOfDay.getTime()) / 86400000);
+  if (diff === 0) return "今天";
+  if (diff === 1) return "昨天";
+  return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+}
+
+function localDate(at: number): string {
+  const date = new Date(at * 1000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function filteredTicks(state: PreviewState): Tick[] {
+  const query = state.tickQuery.trim().toLowerCase();
+  const now = Date.now();
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const start =
+    state.tickRange === "today"
+      ? startOfToday.getTime()
+      : state.tickRange === "7d"
+        ? now - 7 * 86400000
+        : Number.NEGATIVE_INFINITY;
+  return state.ticks
+    .filter((tick) => tick.projectId === state.projectId)
+    .filter((tick) =>
+      state.tickDate === ""
+        ? tick.at * 1000 >= start
+        : localDate(tick.at) === state.tickDate,
+    )
+    .filter(
+      (tick) => state.tickKind === "all" || tick.kind === state.tickKind,
+    )
+    .filter(
+      (tick) =>
+        query === "" ||
+        [
+          tick.taskTitle,
+          tick.taskId,
+          tick.intent,
+          tick.title,
+          tick.summary,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(query),
+    )
+    .sort((a, b) => b.at - a.at);
+}
+
+export function renderTickList(state: PreviewState): string {
+  const all = filteredTicks(state);
+  const visible = all.slice(0, state.tickLimit);
+  if (visible.length === 0) {
+    return `<div class="pv-empty small">没有匹配的步骤。试试清空搜索或放宽时间。</div>`;
+  }
+  let previousDay = "";
+  const rows = visible
+    .map((tick) => {
+      const day = dayLabel(tick.at);
+      const divider =
+        day === previousDay
+          ? ""
+          : `<div class="pv-group-label">${day}</div>`;
+      previousDay = day;
+      const changed = tick.files.length;
+      const reads = tick.reads.length;
+      return `${divider}<button class="pv-tick ${tick.id === state.selectedTickId ? "active" : ""}"
+        data-tick-id="${esc(tick.id)}">
+        <span class="pv-tick-top">
+          <span class="pv-tick-time">${timeText(tick.at)}</span>
+          <span class="pv-tick-kind ${tick.kind}">${TICK_KIND_LABEL[tick.kind]}</span>
+          ${tick.outcome === "ok" ? "" : `<span class="pv-tick-outcome ${tick.outcome}">${tick.outcome === "denied" ? "拒绝" : "部分"}</span>`}
+          <span class="pv-tick-no">#${tick.index}</span>
+        </span>
+        <span class="pv-tick-title">${esc(tick.title)}</span>
+        <span class="pv-tick-meta">${esc(tick.taskTitle)} · ${changed} 文件 · ${reads} 读取</span>
+      </button>`;
+    })
+    .join("");
+  const more =
+    all.length > state.tickLimit
+      ? `<button class="pv-load-more" data-tick-more="true">加载更多（${all.length - state.tickLimit}）</button>`
+      : "";
+  return `${rows}${more}`;
+}
+
+function viewSwitch(state: PreviewState): string {
+  return `<div class="pv-view-switch" role="tablist" aria-label="左栏视图">
+    <button class="${state.sidebarView === "sessions" ? "active" : ""}" data-sidebar-view="sessions">会话</button>
+    <button class="${state.sidebarView === "timeline" ? "active" : ""}" data-sidebar-view="timeline">时间线</button>
+  </div>`;
+}
+
+function timelineSidebar(state: PreviewState): string {
+  const all = filteredTicks(state);
+  const shown = Math.min(all.length, state.tickLimit);
+  const ranges: TickRange[] = ["today", "7d", "all"];
+  return `<label class="pv-search">
+      <span>⌕</span>
+      <input id="tick-search" placeholder="搜索 task / intent / 标题" spellcheck="false"
+        value="${esc(state.tickQuery)}">
+    </label>
+    <div class="pv-tick-filters">
+      <div class="pv-range">
+        ${ranges
+          .map(
+            (range) =>
+              `<button class="${state.tickRange === range ? "active" : ""}" data-tick-range="${range}">${TICK_RANGE_LABEL[range]}</button>`,
+          )
+          .join("")}
+      </div>
+      <select id="tick-kind" class="pv-kind-select" aria-label="步骤类型">
+        <option value="all" ${state.tickKind === "all" ? "selected" : ""}>全部类型</option>
+        <option value="write" ${state.tickKind === "write" ? "selected" : ""}>写入</option>
+        <option value="read" ${state.tickKind === "read" ? "selected" : ""}>读取</option>
+        <option value="task" ${state.tickKind === "task" ? "selected" : ""}>任务</option>
+        <option value="verify" ${state.tickKind === "verify" ? "selected" : ""}>核验</option>
+      </select>
+    </div>
+    <label class="pv-date">
+      <span>日期</span>
+      <input type="date" id="tick-date" value="${esc(state.tickDate)}">
+    </label>
+    <div class="pv-tick-count">最近 ${shown} / ${all.length} 拍</div>
+    <div class="pv-tick-list" id="tick-list">${renderTickList(state)}</div>`;
 }

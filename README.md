@@ -15,7 +15,7 @@
 | **阶段** | 设计阶段 + **kernel v1 纵向切片**（台账 / 记录-重放 / git 存史 / 首个 L6 客户端） |
 | **已定** | 三条总原则、四条硬约束、八个议题、七份模块接口 |
 | **未定** | 节拍器拍间隔、`authorize` 与 `verify` 的判定规则、bootstrap agent 形态、运行时抽象 |
-| **代码** | `src/reassay/kernel/`——授权/快照/事实/核验/预算可跑（287 测试）；PostgreSQL 台账、记录-重放、git 存史、naive Grant 判定、RDCW/USN 监控、证据 bundle、ReFS 原语、DuckDB 只读对账已接（可选依赖）；**最小 TUI**、**本地 HTTP + TypeScript 浏览器工作台**（`web/`，任务页/执行审计 + 历史/差异/事实/待办 + 写入 + checkpoint + 快照文件查看/载入编辑器/逐行差异 + fork）与 **Tauri 桌面壳**（`desktop/`，单实例锁）与 AppContainer 门（Low IL 拒绝并提示；Medium+ 正向通过）；另有 **纯前端预览骨架** `/preview`（project/session 对话 + 任务追踪/发布 + IDE 模式，mock 数据）；`src/reassay/` 节拍器原型保留（411 测试）；`judgment` 仍只有拒绝 |
+| **代码** | `src/reassay/kernel/`——授权/快照/事实/核验/预算可跑（287 测试）；PostgreSQL 台账、记录-重放、git 存史、naive Grant 判定、RDCW/USN 监控、证据 bundle、ReFS 原语、DuckDB 只读对账已接（可选依赖）；**最小 TUI**、**本地 HTTP + TypeScript 浏览器工作台**（`web/`，任务页/执行审计 + 历史/差异/事实/待办 + 写入 + checkpoint + 快照文件查看/载入编辑器/逐行差异 + fork）与 **Tauri 桌面壳**（`desktop/`，单实例锁）与 AppContainer 门（Low IL 拒绝并提示；Medium+ 正向通过）；另有 **纯前端预览骨架** `/preview`（project/session 对话 + 工作区 tick 时间线 + 任务追踪/发布 + IDE 模式，mock 数据）；`src/reassay/` 节拍器原型保留（411 测试）；`judgment` 仍只有拒绝 |
 
 ---
 
@@ -28,7 +28,7 @@
 | **知道架构** | [docs/02-architecture.md](docs/02-architecture.md)（层级与模块边界） |
 | **看 kernel 实现了什么** | [docs/03-kernel.md](docs/03-kernel.md)（纵向切片、机制来源、留白） |
 | **看浏览器工作台** | [docs/assets/webui.png](docs/assets/webui.png)（本地 HTTP + TypeScript） |
-| **看新版预览骨架** | [docs/assets/preview.png](docs/assets/preview.png)（`/preview`，纯前端 mock） |
+| **看新版预览骨架** | [docs/assets/preview.png](docs/assets/preview.png)（`/preview`，纯前端 mock）；时间线见 [preview-timeline.png](docs/assets/preview-timeline.png) |
 | **看桌面壳** | [docs/assets/desktop.png](docs/assets/desktop.png)（Tauri + 系统 WebView2） |
 | **看原型代码怎么跑** | [src/README.md](src/README.md) |
 | **找外部依据** | [docs/research/](docs/research/README.md) |

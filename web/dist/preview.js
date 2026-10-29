@@ -328,12 +328,371 @@ var FILES = [
     ]
   }
 ];
+function f(path, insertions, deletions, kind = "modified") {
+  return { path, kind, insertions, deletions };
+}
+function r(path, detail, bytes) {
+  return { path, detail, bytes };
+}
+var TICK_SPECS = [
+  {
+    minutes: 2,
+    taskId: "t_inbox",
+    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    intent: "task-inbox",
+    kind: "write",
+    title: "\u4EFB\u52A1\u9875\u8865\u7A7A\u6001\u4E0E\u53D1\u5E03\u5165\u53E3",
+    summary: "\u6CA1\u6709\u4EFB\u4F55 execution \u65F6\u4E0D\u518D\u663E\u793A\u7A7A\u767D\uFF1B\u53D1\u5E03\u5165\u53E3\u4FDD\u6301\u5728\u53F3\u680F\u3002",
+    files: [f("web/src/preview/render.ts", 42, 6), f("web/src/preview/style.css", 28, 0)],
+    instructions: 3
+  },
+  {
+    minutes: 8,
+    taskId: "t_inbox",
+    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    intent: "task-inbox",
+    kind: "read",
+    title: "\u8BFB\u53D6 task / execution \u7684\u8BB0\u5F55\u7ED3\u6784",
+    summary: "\u786E\u8BA4 TaskRow \u4E0E ExecutionRow \u54EA\u4E9B\u5B57\u6BB5\u80FD\u76F4\u63A5\u7ED9\u4EFB\u52A1\u9875\u7528\u3002",
+    reads: [
+      r("src/reassay/kernel/interface.py", "TaskRow / ExecutionRow \u4E0E submit \u8BB0\u5F55\u987A\u5E8F", 18240),
+      r("src/reassay/kernel/tasks.py", "task \u72B6\u6001\u6D3E\u751F\u89C4\u5219", 9216)
+    ],
+    instructions: 2
+  },
+  {
+    minutes: 15,
+    taskId: "t_inbox",
+    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    intent: "task-inbox",
+    kind: "write",
+    title: "\u4EFB\u52A1\u9875\u63A5\u5165\u53F3\u680F tab",
+    summary: "\u628A\u4EFB\u52A1\u5217\u8868\u3001\u6267\u884C\u8BE6\u60C5\u548C\u53D1\u5E03\u5165\u53E3\u62C6\u6210\u4E09\u4E2A\u53F3\u680F\u89C6\u56FE\u3002",
+    files: [f("web/src/preview/render.ts", 63, 12), f("web/src/preview/main.ts", 18, 4)],
+    instructions: 4
+  },
+  {
+    minutes: 24,
+    taskId: "t_fork",
+    taskTitle: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
+    intent: "fork-result-panel",
+    kind: "read",
+    title: "\u8BFB\u53D6 fork \u7684\u8FD4\u56DE\u503C",
+    summary: "\u786E\u8BA4 Gateway.fork \u8FD4\u56DE name / path / commit / snapshot_id\u3002",
+    reads: [
+      r("src/reassay/kernel/interface.py", "ForkRow \u4E0E _fork_name \u7684\u5B89\u5168\u7EA6\u675F", 16400)
+    ],
+    instructions: 1
+  },
+  {
+    minutes: 37,
+    taskId: "t_fork",
+    taskTitle: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
+    intent: "fork-result-panel",
+    kind: "write",
+    title: "fork \u7ED3\u679C\u843D\u5230\u53F3\u680F",
+    summary: "\u4E0D\u518D\u53EA\u5F39 toast\uFF1B\u53F3\u680F\u589E\u52A0\u8DEF\u5F84\u3001commit \u548C\u6587\u4EF6\u6E05\u5355\u3002",
+    files: [f("web/src/preview/render.ts", 21, 3), f("web/src/preview/style.css", 34, 2)],
+    instructions: 2
+  },
+  {
+    minutes: 52,
+    taskId: "t_docs",
+    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    intent: "docs-cli-sync",
+    kind: "read",
+    title: "\u8BFB\u53D6 03 \u6587\u6863\u7684 \xA77",
+    summary: "\u6838\u5BF9\u542F\u52A8\u547D\u4EE4\u548C\u65B0\u589E HTTP \u8DEF\u7531\u7684\u5199\u6CD5\u3002",
+    reads: [r("docs/03-kernel.md", "\xA77.1\u2013\xA77.3 \u7684\u542F\u52A8\u4E0E\u684C\u9762\u58F3\u6BB5\u843D", 24800)],
+    instructions: 1
+  },
+  {
+    minutes: 68,
+    taskId: "t_verify",
+    taskTitle: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
+    intent: "session-switch",
+    kind: "write",
+    title: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362\u7684\u843D\u70B9",
+    summary: "\u5207\u6362 session \u540E\u5237\u65B0\u4EFB\u52A1\u8BE6\u60C5\uFF0C\u907F\u514D\u663E\u793A\u4E0A\u4E00\u4E2A\u4F1A\u8BDD\u7684\u6570\u636E\u3002",
+    files: [f("web/src/preview/main.ts", 9, 5)],
+    instructions: 2
+  },
+  {
+    minutes: 86,
+    taskId: "t_inbox",
+    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    intent: "task-inbox",
+    kind: "read",
+    title: "\u8BFB\u53D6\u53F3\u680F\u9762\u677F\u7ED3\u6784",
+    summary: "\u786E\u8BA4\u6D4F\u89C8\u5668 / \u4EFB\u52A1 / \u53D1\u5E03\u4E09\u4E2A tab \u7684\u5207\u6362\u65B9\u5F0F\u3002",
+    reads: [r("web/src/preview/render.ts", "rightPanel \u4E0E\u4E09\u4E2A tab \u7684\u6E32\u67D3\u5206\u652F", 12800)],
+    instructions: 1
+  },
+  {
+    minutes: 110,
+    taskId: "t_docs",
+    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    intent: "docs-cli-sync",
+    kind: "write",
+    title: "\u8865 /preview \u7684\u6267\u884C\u8BF4\u660E",
+    summary: "\u5199\u6E05\u7EAF\u524D\u7AEF\u9AA8\u67B6\u7684\u8FB9\u754C\uFF1A\u4E0D\u8C03\u7528\u540E\u7AEF API\u3002",
+    files: [f("docs/03-kernel.md", 12, 1), f("README.md", 4, 2)],
+    instructions: 2
+  },
+  {
+    minutes: 140,
+    taskId: "t_fork",
+    taskTitle: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
+    intent: "fork-result-panel",
+    kind: "read",
+    title: "\u8BFB\u53D6 worktree \u5931\u8D25\u5206\u7C7B",
+    summary: "\u533A\u5206\u6CA1\u6709 commit\u3001\u76EE\u6807\u5DF2\u5B58\u5728\u548C git \u4E0D\u5728 PATH\u3002",
+    reads: [
+      r("src/reassay/kernel/git_history.py", "fork \u7684 GitError \u5206\u652F", 7600),
+      r("src/reassay/kernel/server.py", "409 fork_failed \u7684\u6620\u5C04", 5430)
+    ],
+    instructions: 2
+  },
+  {
+    minutes: 175,
+    taskId: "t_inbox",
+    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    intent: "task-inbox",
+    kind: "write",
+    title: "\u4EFB\u52A1\u9875\u52A0\u7A7A\u6001",
+    summary: "\u65E0\u4EFB\u52A1\u3001\u65E0\u6267\u884C\u3001\u65E0\u5339\u914D\u641C\u7D22\u5404\u6709\u4E00\u6761\u660E\u786E\u6587\u6848\u3002",
+    files: [f("web/src/preview/render.ts", 17, 0)],
+    instructions: 1
+  },
+  {
+    minutes: 215,
+    taskId: "t_verify",
+    taskTitle: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
+    intent: "session-switch",
+    kind: "write",
+    title: "\u65B0\u4F1A\u8BDD\u6807\u9898\u8DDF\u968F\u9996\u6761\u6D88\u606F",
+    summary: "\u6807\u9898\u4E0D\u518D\u6C38\u8FDC\u53EB\u65B0\u4F1A\u8BDD\uFF1B\u53EA\u53D6\u9996\u6761\u7528\u6237\u6D88\u606F\u3002",
+    files: [f("web/src/preview/store.ts", 8, 1)],
+    instructions: 1
+  },
+  {
+    minutes: 260,
+    taskId: "t_docs",
+    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    intent: "docs-cli-sync",
+    kind: "read",
+    title: "\u8BFB\u53D6\u4EFB\u52A1\u7D22\u5F15\u7684\u6D4B\u8BD5",
+    summary: "\u786E\u8BA4\u4EFB\u52A1 / \u6267\u884C\u8BB0\u5F55\u5728\u91CD\u542F\u540E\u4ECD\u80FD\u6062\u590D\u3002",
+    reads: [r("tests/test_kernel_tasks.py", "\u91CD\u5F00\u72B6\u6001\u76EE\u5F55\u540E\u7684\u65AD\u8A00", 6800)],
+    instructions: 1
+  },
+  {
+    minutes: 320,
+    taskId: "t_inbox",
+    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    intent: "task-inbox",
+    kind: "write",
+    title: "\u53F3\u680F\u4EFB\u52A1\u8BE6\u60C5\u53EF\u5C55\u5F00",
+    summary: "\u70B9\u4EFB\u52A1\u5361\u5C55\u5F00\u72B6\u6001\u3001\u6267\u884C\u5668\u3001\u8FDB\u5EA6\u548C\u5173\u8054\u4F1A\u8BDD\u3002",
+    files: [f("web/src/preview/render.ts", 31, 2), f("web/src/preview/style.css", 44, 0)],
+    instructions: 3
+  },
+  {
+    minutes: 1500,
+    taskId: "t_verify",
+    taskTitle: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
+    intent: "session-switch",
+    kind: "read",
+    title: "\u8BFB\u53D6\u4F1A\u8BDD\u4E0E\u9879\u76EE\u7684\u7ED1\u5B9A",
+    summary: "\u786E\u8BA4\u5207\u6362 project \u65F6\u5982\u4F55\u9009\u62E9\u7B2C\u4E00\u6761 session\u3002",
+    reads: [r("web/src/preview/store.ts", "project / session \u7684\u72B6\u6001\u8FC1\u79FB", 4200)],
+    instructions: 1
+  },
+  {
+    minutes: 1620,
+    taskId: "t_docs",
+    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    intent: "docs-cli-sync",
+    kind: "write",
+    title: "\u8865 /preview \u622A\u56FE",
+    summary: "\u628A\u5BF9\u8BDD\u4E0E IDE \u4E24\u5F20\u56FE\u653E\u8FDB 03 \u6587\u6863\u3002",
+    files: [f("docs/03-kernel.md", 4, 0), f("docs/assets/preview.png", 1, 0, "added")],
+    instructions: 1
+  },
+  {
+    minutes: 1740,
+    taskId: "t_fork",
+    taskTitle: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
+    intent: "fork-result-panel",
+    kind: "write",
+    title: "fork \u9ED8\u8BA4\u540D\u52A0\u968F\u673A\u540E\u7F00",
+    summary: "\u540C\u4E00\u5FEB\u7167\u91CD\u590D fork \u4E0D\u518D\u649E\u5DF2\u6709 worktree\u3002",
+    files: [f("src/reassay/kernel/interface.py", 6, 2), f("tests/test_kernel_server.py", 9, 0)],
+    instructions: 2
+  },
+  {
+    minutes: 1860,
+    taskId: "t_inbox",
+    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    intent: "task-inbox",
+    kind: "read",
+    title: "\u8BFB\u53D6 /preview \u7684 mock \u7ED3\u6784",
+    summary: "\u786E\u8BA4 fixtures \u4E0E store \u7684\u7A33\u5B9A\u8FB9\u754C\u3002",
+    reads: [r("web/src/preview/types.ts", "PreviewState / PreviewAction / PreviewStore", 3900)],
+    instructions: 1
+  },
+  {
+    minutes: 1980,
+    taskId: "t_verify",
+    taskTitle: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
+    intent: "session-switch",
+    kind: "write",
+    title: "\u641C\u7D22\u65E0\u7ED3\u679C\u7A7A\u6001",
+    summary: "\u5DE6\u4FA7\u641C\u7D22\u6CA1\u6709\u5339\u914D\u65F6\u663E\u793A\u660E\u786E\u6587\u6848\u3002",
+    files: [f("web/src/preview/render.ts", 3, 1)],
+    instructions: 1,
+    outcome: "partial"
+  },
+  {
+    minutes: 2100,
+    taskId: "t_docs",
+    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    intent: "docs-cli-sync",
+    kind: "read",
+    title: "\u8BFB\u53D6 README \u7684\u76EE\u5F55\u6811",
+    summary: "\u786E\u8BA4 preview \u6E90\u7801\u5728\u76EE\u5F55\u6811\u91CC\u7684\u4F4D\u7F6E\u3002",
+    reads: [r("README.md", "\u76EE\u5F55\u4E0E\u6D4B\u8BD5\u6570\u91CF\u6BB5\u843D", 5400)],
+    instructions: 1
+  },
+  {
+    minutes: 3e3,
+    taskId: "t_fork",
+    taskTitle: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
+    intent: "fork-result-panel",
+    kind: "read",
+    title: "\u8BFB\u53D6\u5FEB\u7167 commit \u7D22\u5F15",
+    summary: "\u786E\u8BA4 fork \u524D\u5FC5\u987B\u5148 checkpoint\u3002",
+    reads: [r("src/reassay/kernel/git_history.py", "commit_for / snapshot_from_commit", 15200)],
+    instructions: 1
+  },
+  {
+    minutes: 4320,
+    taskId: "t_inbox",
+    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    intent: "task-inbox",
+    kind: "write",
+    title: "\u4EFB\u52A1\u9875\u521D\u7248",
+    summary: "\u5148\u628A\u4EFB\u52A1\u5217\u8868\u548C\u53F3\u680F\u8BE6\u60C5\u753B\u51FA\u6765\u3002",
+    files: [f("web/src/preview/render.ts", 72, 0), f("web/src/preview/style.css", 58, 0)],
+    instructions: 4,
+    outcome: "partial"
+  },
+  {
+    minutes: 5760,
+    taskId: "t_verify",
+    taskTitle: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
+    intent: "session-switch",
+    kind: "read",
+    title: "\u8BFB\u53D6\u9ED8\u8BA4\u4F1A\u8BDD\u9009\u62E9",
+    summary: "\u786E\u8BA4\u5237\u65B0\u540E\u9009\u4E2D\u6700\u8FD1\u4E00\u4E2A\u4F1A\u8BDD\u3002",
+    reads: [r("web/src/preview/store.ts", "state.sessionId \u7684\u521D\u59CB\u5316", 3100)],
+    instructions: 1
+  },
+  {
+    minutes: 7200,
+    taskId: "t_docs",
+    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    intent: "docs-cli-sync",
+    kind: "write",
+    title: "\u6587\u6863\u91CC\u8BB0\u5F55\u7A33\u5B9A\u8FB9\u754C",
+    summary: "\u8BF4\u660E PreviewStore \u662F\u63A5\u540E\u7AEF\u524D\u7684\u66FF\u6362\u70B9\u3002",
+    files: [f("web/src/preview/README.md", 12, 0, "added")],
+    instructions: 1
+  },
+  // 另一个项目的几条，切换 project 后时间线不应为空。
+  {
+    projectId: "p_northstar",
+    minutes: 6,
+    taskId: "t_onboarding",
+    taskTitle: "Onboarding \u6587\u6848",
+    intent: "onboarding-copy",
+    kind: "write",
+    title: "\u7B2C\u4E00\u5C4F\u53EA\u7559\u521B\u5EFA\u52A8\u4F5C",
+    summary: "provider \u548C\u6A21\u578B\u6536\u8FDB\u9ED8\u8BA4\u914D\u7F6E\uFF0C\u521B\u5EFA\u540E\u518D\u5C55\u5F00\u3002",
+    files: [f("web/src/preview/fixtures.ts", 14, 3)],
+    instructions: 2
+  },
+  {
+    projectId: "p_northstar",
+    minutes: 33,
+    taskId: "t_onboarding",
+    taskTitle: "Onboarding \u6587\u6848",
+    intent: "onboarding-copy",
+    kind: "read",
+    title: "\u8BFB\u53D6\u73B0\u6709 onboarding \u6D41\u7A0B",
+    summary: "\u786E\u8BA4\u54EA\u4E9B\u6B65\u9AA4\u53EF\u4EE5\u540E\u7F6E\u5230\u8BBE\u7F6E\u9875\u3002",
+    reads: [r("docs/03-kernel.md", "\u542F\u52A8\u4E0E\u5DE5\u4F5C\u533A\u6BB5\u843D", 7200)],
+    instructions: 1
+  },
+  {
+    projectId: "p_northstar",
+    minutes: 1500,
+    taskId: "t_onboarding",
+    taskTitle: "Onboarding \u6587\u6848",
+    intent: "onboarding-copy",
+    kind: "write",
+    title: "\u6587\u6848\u53BB\u6389\u8BBE\u7F6E\u5F15\u5BFC",
+    summary: "\u9996\u5C4F\u4E0D\u51FA\u73B0 provider/model \u9009\u62E9\u3002",
+    files: [f("web/src/preview/render.ts", 9, 6)],
+    instructions: 1
+  },
+  {
+    projectId: "p_northstar",
+    minutes: 3e3,
+    taskId: "t_onboarding",
+    taskTitle: "Onboarding \u6587\u6848",
+    intent: "onboarding-copy",
+    kind: "verify",
+    title: "\u6838\u5BF9\u9996\u5C4F\u53EA\u6709\u4E00\u4E2A\u4E3B\u6309\u94AE",
+    summary: "\u7A7A\u6001\u548C\u521B\u5EFA\u540E\u7684\u72B6\u6001\u90FD\u53EA\u6709\u4E00\u4E2A\u4E3B\u52A8\u4F5C\u3002",
+    files: [f("web/src/preview/main.ts", 4, 0)],
+    instructions: 1
+  }
+];
+var TICKS = (() => {
+  const now2 = Math.floor(Date.now() / 1e3);
+  const sorted = [...TICK_SPECS].sort((a, b) => a.minutes - b.minutes);
+  let reassayIndex = 486;
+  let northstarIndex = 128;
+  return sorted.map((spec, position) => {
+    const projectId = spec.projectId ?? "p_reassay";
+    const index = projectId === "p_reassay" ? --reassayIndex : --northstarIndex;
+    return {
+      id: `tick_${index}`,
+      index,
+      projectId,
+      at: now2 - spec.minutes * 60,
+      taskId: spec.taskId,
+      taskTitle: spec.taskTitle,
+      intent: spec.intent,
+      kind: spec.kind,
+      title: spec.title,
+      summary: spec.summary,
+      snapshot: `snap_${(4857600 + position * 91).toString(16)}`,
+      files: spec.files ?? [],
+      reads: spec.reads ?? [],
+      instructionCount: spec.instructions ?? 1,
+      outcome: spec.outcome ?? "ok"
+    };
+  });
+})();
 function createSeed() {
   return {
     projects: PROJECTS,
     sessions: SESSIONS,
     messages: MESSAGES,
     tasks: TASKS,
+    ticks: TICKS,
     files: FILES,
     openFile: "src/kernel/interface.py"
   };
@@ -463,20 +822,22 @@ function sessionList(state) {
   return body === "" ? `<div class="pv-empty small">\u6CA1\u6709\u5339\u914D\u7684\u4F1A\u8BDD\u3002</div>` : body;
 }
 function sidebar(state) {
+  const body = state.sidebarView === "timeline" ? timelineSidebar(state) : `<button class="pv-new-session" data-new-session="true">
+          <span>\uFF0B</span> \u65B0\u5EFA\u4F1A\u8BDD
+        </button>
+        <label class="pv-search">
+          <span>\u2315</span>
+          <input id="session-search" placeholder="\u641C\u7D22\u4F1A\u8BDD" spellcheck="false"
+            value="${esc(state.sessionQuery)}">
+        </label>
+        <div class="pv-session-list" id="session-list">${sessionList(state)}</div>`;
   return `<aside class="pv-sidebar">
     ${projectPicker(state)}
-    <button class="pv-new-session" data-new-session="true">
-      <span>\uFF0B</span> \u65B0\u5EFA\u4F1A\u8BDD
-    </button>
-    <label class="pv-search">
-      <span>\u2315</span>
-      <input id="session-search" placeholder="\u641C\u7D22\u4F1A\u8BDD" spellcheck="false"
-        value="${esc(state.sessionQuery)}">
-    </label>
-    <div class="pv-session-list" id="session-list">${sessionList(state)}</div>
+    ${viewSwitch(state)}
+    ${body}
     <div class="pv-sidebar-foot">
       <span class="pv-avatar tiny">Q</span>
-      <span><b>\u672C\u5730\u9884\u89C8</b><small>mock \u6570\u636E \xB7 \u4E0D\u53D1\u8BF7\u6C42</small></span>
+      <span><b>\u672C\u5730\u9884\u89C8</b><small>mock \u6570\u636E \xB7 \u4E0D\u8C03\u7528 API</small></span>
       <span class="pv-foot-dot"></span>
     </div>
   </aside>`;
@@ -603,6 +964,54 @@ function chat(state) {
       <div class="pv-chat-inner">${body}</div>
     </div>
     ${composer(state)}
+  </main>`;
+}
+function tickDetail(state, tick) {
+  const outcome = tick.outcome === "ok" ? "\u5B8C\u6210" : tick.outcome === "denied" ? "\u88AB\u62D2\u7EDD" : "\u90E8\u5206\u5B8C\u6210";
+  const files = tick.files.length === 0 ? `<div class="pv-empty small">\u8FD9\u4E00\u62CD\u6CA1\u6709\u6539\u52A8\u6587\u4EF6\u3002</div>` : tick.files.map(
+    (file) => `<div class="pv-file-row">
+              <span class="pv-file-kind ${file.kind}">${file.kind === "added" ? "\u65B0\u589E" : file.kind === "removed" ? "\u5220\u9664" : "\u4FEE\u6539"}</span>
+              <code>${esc(file.path)}</code>
+              <span class="pv-diffstat">${file.insertions ? `+${file.insertions}` : ""} ${file.deletions ? `\u2212${file.deletions}` : ""}</span>
+            </div>`
+  ).join("");
+  const reads = tick.reads.length === 0 ? `<div class="pv-empty small">\u8FD9\u4E00\u62CD\u6CA1\u6709\u8BFB\u53D6\u8BB0\u5F55\u3002</div>` : tick.reads.map(
+    (read) => `<div class="pv-read-row">
+              <code>${esc(read.path)}</code>
+              <span>${esc(read.detail)}</span>
+              <small>${(read.bytes / 1024).toFixed(1)} KB</small>
+            </div>`
+  ).join("");
+  return `<main class="pv-tick-detail">
+    <header class="pv-tick-head">
+      <button class="pv-back-chip" data-tick-back="true">\u2190 \u56DE\u5230\u5BF9\u8BDD</button>
+      <div class="pv-kicker">TICK #${tick.index} \xB7 ${dayLabel(tick.at)} ${timeText(tick.at)} \xB7 <code>${esc(tick.snapshot)}</code></div>
+      <h1>${esc(tick.title)}</h1>
+      <p class="pv-tick-sub">${esc(tick.summary)}</p>
+      <div class="pv-tick-chips">
+        <span class="pv-chip">\u4EFB\u52A1 \xB7 ${esc(tick.taskTitle)}</span>
+        <span class="pv-chip">intent \xB7 ${esc(tick.intent)}</span>
+        <span class="pv-chip">${TICK_KIND_LABEL[tick.kind]}</span>
+        <span class="pv-chip ${tick.outcome === "ok" ? "ok" : "warn"}">${outcome}</span>
+      </div>
+    </header>
+    <div class="pv-tick-scroll">
+      <div class="pv-tick-section">
+        <div class="pv-section-head"><h3>\u6539\u52A8\u6587\u4EF6</h3><span>${tick.files.length}</span></div>
+        <div class="pv-rows">${files}</div>
+      </div>
+      <div class="pv-tick-section">
+        <div class="pv-section-head"><h3>\u8BFB\u53D6</h3><span>${tick.reads.length}</span></div>
+        <div class="pv-rows">${reads}</div>
+      </div>
+      <div class="pv-tick-section">
+        <div class="pv-section-head"><h3>\u8FD9\u4E00\u62CD\u7684\u8BB0\u5F55</h3><span>tick #${tick.index}</span></div>
+        <div class="pv-kv"><span>\u6307\u4EE4</span><b>${tick.instructionCount} \u6761</b></div>
+        <div class="pv-kv"><span>\u7ED3\u679C</span><b>${outcome}</b></div>
+        <div class="pv-kv"><span>\u5FEB\u7167</span><code>${esc(tick.snapshot)}</code></div>
+        <div class="pv-kv"><span>task / intent</span><code>${esc(tick.taskId)} \xB7 ${esc(tick.intent)}</code></div>
+      </div>
+    </div>
   </main>`;
 }
 function browser(state) {
@@ -815,17 +1224,142 @@ function ide(state) {
   return `${ideExplorer(state)}${editor(state)}`;
 }
 function renderPreview(state) {
+  const tick = state.ticks.find(
+    (item) => item.id === state.selectedTickId && item.projectId === state.projectId
+  );
+  const center = state.mode === "chat" ? tick === void 0 ? chat(state) : tickDetail(state, tick) : "";
   return `<div class="pv-app" data-mode="${state.mode}">
     ${topbar(state)}
     <div class="pv-shell">
       ${state.mode === "chat" ? sidebar(state) : ide(state)}
-      ${state.mode === "chat" ? chat(state) : ""}
+      ${center}
       ${rightPanel(state)}
     </div>
   </div>`;
 }
 function renderSessionList(state) {
   return sessionList(state);
+}
+var TICK_KIND_LABEL = {
+  read: "\u8BFB\u53D6",
+  write: "\u5199\u5165",
+  task: "\u4EFB\u52A1",
+  verify: "\u6838\u9A8C",
+  system: "\u7CFB\u7EDF"
+};
+var TICK_RANGE_LABEL = {
+  today: "\u4ECA\u5929",
+  "7d": "7 \u5929",
+  all: "\u5168\u90E8"
+};
+function timeText(at) {
+  return new Date(at * 1e3).toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+function dayLabel(at) {
+  const date = new Date(at * 1e3);
+  const now2 = /* @__PURE__ */ new Date();
+  const start = new Date(now2.getFullYear(), now2.getMonth(), now2.getDate());
+  const startOfDay = new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate()
+  );
+  const diff = Math.round((start.getTime() - startOfDay.getTime()) / 864e5);
+  if (diff === 0) return "\u4ECA\u5929";
+  if (diff === 1) return "\u6628\u5929";
+  return `${date.getMonth() + 1} \u6708 ${date.getDate()} \u65E5`;
+}
+function localDate(at) {
+  const date = new Date(at * 1e3);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+function filteredTicks(state) {
+  const query = state.tickQuery.trim().toLowerCase();
+  const now2 = Date.now();
+  const startOfToday = /* @__PURE__ */ new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const start = state.tickRange === "today" ? startOfToday.getTime() : state.tickRange === "7d" ? now2 - 7 * 864e5 : Number.NEGATIVE_INFINITY;
+  return state.ticks.filter((tick) => tick.projectId === state.projectId).filter(
+    (tick) => state.tickDate === "" ? tick.at * 1e3 >= start : localDate(tick.at) === state.tickDate
+  ).filter(
+    (tick) => state.tickKind === "all" || tick.kind === state.tickKind
+  ).filter(
+    (tick) => query === "" || [
+      tick.taskTitle,
+      tick.taskId,
+      tick.intent,
+      tick.title,
+      tick.summary
+    ].join(" ").toLowerCase().includes(query)
+  ).sort((a, b) => b.at - a.at);
+}
+function renderTickList(state) {
+  const all = filteredTicks(state);
+  const visible = all.slice(0, state.tickLimit);
+  if (visible.length === 0) {
+    return `<div class="pv-empty small">\u6CA1\u6709\u5339\u914D\u7684\u6B65\u9AA4\u3002\u8BD5\u8BD5\u6E05\u7A7A\u641C\u7D22\u6216\u653E\u5BBD\u65F6\u95F4\u3002</div>`;
+  }
+  let previousDay = "";
+  const rows = visible.map((tick) => {
+    const day = dayLabel(tick.at);
+    const divider = day === previousDay ? "" : `<div class="pv-group-label">${day}</div>`;
+    previousDay = day;
+    const changed = tick.files.length;
+    const reads = tick.reads.length;
+    return `${divider}<button class="pv-tick ${tick.id === state.selectedTickId ? "active" : ""}"
+        data-tick-id="${esc(tick.id)}">
+        <span class="pv-tick-top">
+          <span class="pv-tick-time">${timeText(tick.at)}</span>
+          <span class="pv-tick-kind ${tick.kind}">${TICK_KIND_LABEL[tick.kind]}</span>
+          ${tick.outcome === "ok" ? "" : `<span class="pv-tick-outcome ${tick.outcome}">${tick.outcome === "denied" ? "\u62D2\u7EDD" : "\u90E8\u5206"}</span>`}
+          <span class="pv-tick-no">#${tick.index}</span>
+        </span>
+        <span class="pv-tick-title">${esc(tick.title)}</span>
+        <span class="pv-tick-meta">${esc(tick.taskTitle)} \xB7 ${changed} \u6587\u4EF6 \xB7 ${reads} \u8BFB\u53D6</span>
+      </button>`;
+  }).join("");
+  const more = all.length > state.tickLimit ? `<button class="pv-load-more" data-tick-more="true">\u52A0\u8F7D\u66F4\u591A\uFF08${all.length - state.tickLimit}\uFF09</button>` : "";
+  return `${rows}${more}`;
+}
+function viewSwitch(state) {
+  return `<div class="pv-view-switch" role="tablist" aria-label="\u5DE6\u680F\u89C6\u56FE">
+    <button class="${state.sidebarView === "sessions" ? "active" : ""}" data-sidebar-view="sessions">\u4F1A\u8BDD</button>
+    <button class="${state.sidebarView === "timeline" ? "active" : ""}" data-sidebar-view="timeline">\u65F6\u95F4\u7EBF</button>
+  </div>`;
+}
+function timelineSidebar(state) {
+  const all = filteredTicks(state);
+  const shown = Math.min(all.length, state.tickLimit);
+  const ranges = ["today", "7d", "all"];
+  return `<label class="pv-search">
+      <span>\u2315</span>
+      <input id="tick-search" placeholder="\u641C\u7D22 task / intent / \u6807\u9898" spellcheck="false"
+        value="${esc(state.tickQuery)}">
+    </label>
+    <div class="pv-tick-filters">
+      <div class="pv-range">
+        ${ranges.map(
+    (range) => `<button class="${state.tickRange === range ? "active" : ""}" data-tick-range="${range}">${TICK_RANGE_LABEL[range]}</button>`
+  ).join("")}
+      </div>
+      <select id="tick-kind" class="pv-kind-select" aria-label="\u6B65\u9AA4\u7C7B\u578B">
+        <option value="all" ${state.tickKind === "all" ? "selected" : ""}>\u5168\u90E8\u7C7B\u578B</option>
+        <option value="write" ${state.tickKind === "write" ? "selected" : ""}>\u5199\u5165</option>
+        <option value="read" ${state.tickKind === "read" ? "selected" : ""}>\u8BFB\u53D6</option>
+        <option value="task" ${state.tickKind === "task" ? "selected" : ""}>\u4EFB\u52A1</option>
+        <option value="verify" ${state.tickKind === "verify" ? "selected" : ""}>\u6838\u9A8C</option>
+      </select>
+    </div>
+    <label class="pv-date">
+      <span>\u65E5\u671F</span>
+      <input type="date" id="tick-date" value="${esc(state.tickDate)}">
+    </label>
+    <div class="pv-tick-count">\u6700\u8FD1 ${shown} / ${all.length} \u62CD</div>
+    <div class="pv-tick-list" id="tick-list">${renderTickList(state)}</div>`;
 }
 
 // src/preview/store.ts
@@ -844,9 +1378,16 @@ function createPreviewStore(seed) {
   const state = {
     mode: "chat",
     rightTab: "browser",
+    sidebarView: "sessions",
     projectId: seed.projects[0]?.id ?? "",
     sessionId: seed.sessions[0]?.id ?? "",
     sessionQuery: "",
+    tickQuery: "",
+    tickRange: "all",
+    tickKind: "all",
+    tickDate: "",
+    tickLimit: 20,
+    selectedTickId: null,
     draft: "",
     attachments: [],
     settings: { provider: "deepseek", model: "deepseek-v4", effort: "high" },
@@ -854,6 +1395,11 @@ function createPreviewStore(seed) {
     sessions: seed.sessions.map((item) => ({ ...item })),
     messages: [...seed.messages],
     tasks: seed.tasks.map((item) => ({ ...item })),
+    ticks: seed.ticks.map((item) => ({
+      ...item,
+      files: [...item.files],
+      reads: [...item.reads]
+    })),
     files: seed.files,
     openFile: seed.openFile,
     browserUrl: "https://example.com/reassay",
@@ -896,6 +1442,8 @@ function createPreviewStore(seed) {
     if (item === void 0) return;
     state.sessionId = item.id;
     state.projectId = item.projectId;
+    state.sidebarView = "sessions";
+    state.selectedTickId = null;
     state.draft = "";
     state.attachments = [];
     state.taskDetailId = null;
@@ -910,9 +1458,15 @@ function createPreviewStore(seed) {
         state.rightTab = action.tab;
         if (action.tab !== "tasks") state.taskDetailId = null;
         break;
+      case "sidebar-view":
+        state.sidebarView = action.view;
+        if (action.view === "sessions") state.selectedTickId = null;
+        break;
       case "project": {
         state.projectId = action.projectId;
         state.projectMenuOpen = false;
+        state.selectedTickId = null;
+        state.tickLimit = 20;
         const first = state.sessions.find(
           (item) => item.projectId === action.projectId
         );
@@ -935,6 +1489,30 @@ function createPreviewStore(seed) {
       }
       case "search":
         state.sessionQuery = action.query;
+        break;
+      case "tick":
+        state.sidebarView = "timeline";
+        state.selectedTickId = action.tickId;
+        break;
+      case "tick-range":
+        state.tickRange = action.range;
+        state.tickDate = "";
+        state.tickLimit = 20;
+        state.selectedTickId = null;
+        break;
+      case "tick-kind":
+        state.tickKind = action.kind;
+        state.tickLimit = 20;
+        state.selectedTickId = null;
+        break;
+      case "tick-date":
+        state.tickDate = action.date;
+        state.tickRange = "all";
+        state.tickLimit = 20;
+        state.selectedTickId = null;
+        break;
+      case "tick-more":
+        state.tickLimit += 20;
         break;
       case "draft":
         state.draft = action.value;
@@ -1043,6 +1621,9 @@ function createPreviewStore(seed) {
     setQuery: (value) => {
       state.sessionQuery = value;
     },
+    setTickQuery: (value) => {
+      state.tickQuery = value;
+    },
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -1101,6 +1682,16 @@ function sessionListOnly() {
   const list = document.querySelector("#session-list");
   if (list !== null) list.innerHTML = renderSessionList(store.getState());
 }
+function tickListOnly() {
+  const state = store.getState();
+  const list = document.querySelector("#tick-list");
+  if (list !== null) list.innerHTML = renderTickList(state);
+  const count = document.querySelector(".pv-tick-count");
+  if (count !== null) {
+    const all = filteredTicks(state);
+    count.textContent = `\u6700\u8FD1 ${Math.min(all.length, state.tickLimit)} / ${all.length} \u62CD`;
+  }
+}
 root.addEventListener("click", (event) => {
   const target = event.target;
   const mode = target.closest(".pv-mode[data-mode]");
@@ -1119,6 +1710,40 @@ root.addEventListener("click", (event) => {
       store.dispatch({ type: "right-tab", tab: value });
       paint();
     }
+    return;
+  }
+  const sidebarView = target.closest("[data-sidebar-view]");
+  if (sidebarView !== null) {
+    store.dispatch({
+      type: "sidebar-view",
+      view: sidebarView.dataset.sidebarView === "timeline" ? "timeline" : "sessions"
+    });
+    paint();
+    return;
+  }
+  const tick = target.closest("[data-tick-id]");
+  if (tick !== null) {
+    store.dispatch({ type: "tick", tickId: tick.dataset.tickId ?? null });
+    paint();
+    return;
+  }
+  if (target.closest("[data-tick-back]") !== null) {
+    store.dispatch({ type: "tick", tickId: null });
+    paint();
+    return;
+  }
+  const range = target.closest("[data-tick-range]");
+  if (range !== null) {
+    const value = range.dataset.tickRange;
+    if (value === "today" || value === "7d" || value === "all") {
+      store.dispatch({ type: "tick-range", range: value });
+      paint();
+    }
+    return;
+  }
+  if (target.closest("[data-tick-more]") !== null) {
+    store.dispatch({ type: "tick-more" });
+    paint();
     return;
   }
   if (target.closest("[data-project-toggle]") !== null) {
@@ -1232,6 +1857,11 @@ root.addEventListener("input", (event) => {
   if (target.id === "session-search") {
     store.setQuery(target.value);
     sessionListOnly();
+    return;
+  }
+  if (target.id === "tick-search") {
+    store.setTickQuery(target.value);
+    tickListOnly();
   }
 });
 root.addEventListener("change", (event) => {
@@ -1271,6 +1901,19 @@ root.addEventListener("change", (event) => {
       type: "settings",
       settings: { effort: target.value }
     });
+    paint();
+    return;
+  }
+  if (target.id === "tick-kind") {
+    const value = target.value;
+    if (value === "all" || value === "read" || value === "write" || value === "task" || value === "verify") {
+      store.dispatch({ type: "tick-kind", kind: value });
+      paint();
+    }
+    return;
+  }
+  if (target.id === "tick-date") {
+    store.dispatch({ type: "tick-date", date: target.value });
     paint();
   }
 });

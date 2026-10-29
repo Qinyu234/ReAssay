@@ -432,12 +432,18 @@ instruction 与授权）；「任务」标签页展示全部 task 及其全部 e
 
 **预览骨架（2026-10-29，纯前端）**：`/preview` 把主流 agent 工作台的结构先搭出来：
 左侧 project/session/新建，中间消息流 + provider/model/思考强度/附件，右侧浏览器/任务追踪/
-任务发布，顶部切对话与 IDE。**不调用后端 API**，数据在 `web/src/preview/fixtures.ts`；渲染层只读
-`PreviewState`、只发 `PreviewAction`，`PreviewStore` 是以后接后端的稳定边界。它不碰
-`tasks.jsonl` / `Instruction` 的语义，也不假装调用模型。详见
-[`web/src/preview/README.md`](../web/src/preview/README.md)。
+任务发布，顶部切对话与 IDE。左侧还可以切到**工作区时间线**：按 metronome tick 列出当前
+project 最近 20 拍，支持按 task / intent / 标题搜索，按今天、7 天、全部或具体日期以及
+步骤类型筛选；选中一拍看改动文件、读取记录和这一拍的记录。**不调用后端 API**，数据在
+`web/src/preview/fixtures.ts`；渲染层只读 `PreviewState`、只发 `PreviewAction`，
+`PreviewStore` 是以后接后端的稳定边界。它不碰 `tasks.jsonl` / `Instruction` 的语义，
+也不假装调用模型。详见 [`web/src/preview/README.md`](../web/src/preview/README.md)。
 
 ![预览骨架](assets/preview.png)
+
+![工作区时间线](assets/preview-timeline.png)
+
+![一拍详情](assets/preview-tick.png)
 
 ![预览骨架 IDE](assets/preview-ide.png)
 

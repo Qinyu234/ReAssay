@@ -12,6 +12,10 @@ export type TaskStatus = "queued" | "running" | "waiting" | "done";
 export type Priority = "low" | "normal" | "high";
 export type MessageRole = "user" | "assistant" | "system";
 export type DayGroup = "today" | "yesterday" | "earlier";
+export type SidebarView = "sessions" | "timeline";
+export type TickKind = "read" | "write" | "task" | "verify" | "system";
+export type TickRange = "today" | "7d" | "all";
+export type TickOutcome = "ok" | "denied" | "partial";
 
 export interface Project {
   id: string;
@@ -74,6 +78,38 @@ export interface FileNode {
   content?: string;
 }
 
+export interface TickFile {
+  path: string;
+  kind: "added" | "modified" | "removed";
+  insertions: number;
+  deletions: number;
+}
+
+export interface TickRead {
+  path: string;
+  detail: string;
+  bytes: number;
+}
+
+/** 一拍 metronome tick：**不是快照列表，是工作区时间线的一个步骤。** */
+export interface Tick {
+  id: string;
+  index: number;
+  projectId: string;
+  at: number;
+  taskId: string;
+  taskTitle: string;
+  intent: string;
+  kind: TickKind;
+  title: string;
+  summary: string;
+  snapshot: string;
+  files: TickFile[];
+  reads: TickRead[];
+  instructionCount: number;
+  outcome: TickOutcome;
+}
+
 export interface Settings {
   provider: Provider;
   model: string;
@@ -83,9 +119,16 @@ export interface Settings {
 export interface PreviewState {
   mode: Mode;
   rightTab: RightTab;
+  sidebarView: SidebarView;
   projectId: string;
   sessionId: string;
   sessionQuery: string;
+  tickQuery: string;
+  tickRange: TickRange;
+  tickKind: "all" | TickKind;
+  tickDate: string;
+  tickLimit: number;
+  selectedTickId: string | null;
   draft: string;
   attachments: Attachment[];
   settings: Settings;
@@ -93,6 +136,7 @@ export interface PreviewState {
   sessions: Session[];
   messages: ChatMessage[];
   tasks: Task[];
+  ticks: Tick[];
   files: FileNode[];
   openFile: string;
   browserUrl: string;
@@ -103,11 +147,17 @@ export interface PreviewState {
 export type PreviewAction =
   | { type: "mode"; mode: Mode }
   | { type: "right-tab"; tab: RightTab }
+  | { type: "sidebar-view"; view: SidebarView }
   | { type: "project"; projectId: string }
   | { type: "project-menu"; open: boolean }
   | { type: "session"; sessionId: string }
   | { type: "new-session" }
   | { type: "search"; query: string }
+  | { type: "tick"; tickId: string | null }
+  | { type: "tick-range"; range: TickRange }
+  | { type: "tick-kind"; kind: "all" | TickKind }
+  | { type: "tick-date"; date: string }
+  | { type: "tick-more" }
   | { type: "draft"; value: string }
   | { type: "attach"; files: Attachment[] }
   | { type: "detach"; id: string }
@@ -132,6 +182,7 @@ export interface PreviewStore {
   /** 输入框这类高频 UI 状态：更新但不触发整体重绘。 */
   setDraft(value: string): void;
   setQuery(value: string): void;
+  setTickQuery(value: string): void;
   subscribe(listener: () => void): () => void;
 }
 

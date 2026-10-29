@@ -29,9 +29,16 @@ export function createPreviewStore(seed: Seed): PreviewStore {
   const state: PreviewState = {
     mode: "chat",
     rightTab: "browser",
+    sidebarView: "sessions",
     projectId: seed.projects[0]?.id ?? "",
     sessionId: seed.sessions[0]?.id ?? "",
     sessionQuery: "",
+    tickQuery: "",
+    tickRange: "all",
+    tickKind: "all",
+    tickDate: "",
+    tickLimit: 20,
+    selectedTickId: null,
     draft: "",
     attachments: [],
     settings: { provider: "deepseek", model: "deepseek-v4", effort: "high" },
@@ -39,6 +46,11 @@ export function createPreviewStore(seed: Seed): PreviewStore {
     sessions: seed.sessions.map((item) => ({ ...item })),
     messages: [...seed.messages],
     tasks: seed.tasks.map((item) => ({ ...item })),
+    ticks: seed.ticks.map((item) => ({
+      ...item,
+      files: [...item.files],
+      reads: [...item.reads],
+    })),
     files: seed.files,
     openFile: seed.openFile,
     browserUrl: "https://example.com/reassay",
@@ -86,6 +98,8 @@ export function createPreviewStore(seed: Seed): PreviewStore {
     if (item === undefined) return;
     state.sessionId = item.id;
     state.projectId = item.projectId;
+    state.sidebarView = "sessions";
+    state.selectedTickId = null;
     state.draft = "";
     state.attachments = [];
     state.taskDetailId = null;
@@ -101,9 +115,15 @@ export function createPreviewStore(seed: Seed): PreviewStore {
         state.rightTab = action.tab;
         if (action.tab !== "tasks") state.taskDetailId = null;
         break;
+      case "sidebar-view":
+        state.sidebarView = action.view;
+        if (action.view === "sessions") state.selectedTickId = null;
+        break;
       case "project": {
         state.projectId = action.projectId;
         state.projectMenuOpen = false;
+        state.selectedTickId = null;
+        state.tickLimit = 20;
         const first = state.sessions.find(
           (item) => item.projectId === action.projectId,
         );
@@ -126,6 +146,30 @@ export function createPreviewStore(seed: Seed): PreviewStore {
       }
       case "search":
         state.sessionQuery = action.query;
+        break;
+      case "tick":
+        state.sidebarView = "timeline";
+        state.selectedTickId = action.tickId;
+        break;
+      case "tick-range":
+        state.tickRange = action.range;
+        state.tickDate = "";
+        state.tickLimit = 20;
+        state.selectedTickId = null;
+        break;
+      case "tick-kind":
+        state.tickKind = action.kind;
+        state.tickLimit = 20;
+        state.selectedTickId = null;
+        break;
+      case "tick-date":
+        state.tickDate = action.date;
+        state.tickRange = "all";
+        state.tickLimit = 20;
+        state.selectedTickId = null;
+        break;
+      case "tick-more":
+        state.tickLimit += 20;
         break;
       case "draft":
         state.draft = action.value;
@@ -240,6 +284,9 @@ export function createPreviewStore(seed: Seed): PreviewStore {
     },
     setQuery: (value) => {
       state.sessionQuery = value;
+    },
+    setTickQuery: (value) => {
+      state.tickQuery = value;
     },
     subscribe: (listener) => {
       listeners.add(listener);
