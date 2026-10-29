@@ -1,6 +1,6 @@
 """MyAgi kernel v1：可运行的语义内核。
 
-这不是完整框架，是 02 §7 生长顺序第 1、2 步与 04 §9 步骤 1–4 的最小实现：
+这不是完整框架，是 02 §7 生长顺序第 1、2 步与 04 §9 步骤 1–6、8–10 的最小实现：
 
 - 统一请求信封与来源记录；
 - 显式 grant（默认拒绝），目标不是授权；
@@ -10,8 +10,8 @@
 - 成本先报价、预算先预留；
 - 可选 PostgreSQL 台账、git commit/tree + worktree fork、记录-重放。
 
-**留白**：授权策略、语义核验、评分、bootstrap、重算、补偿执行、
-冲突仲裁、被动监控、OS 强制后端、TUI。详见 `docs/03-kernel.md`。
+**留白**：授权策略内容、语义核验、评分、bootstrap、重算、补偿执行、
+冲突仲裁、被动监控接线、web 与任务模型。详见 `docs/03-kernel.md`。
 """
 
 from __future__ import annotations
@@ -24,6 +24,17 @@ from .actions import (
     IllegalTransition,
     LeaseHeld,
     UnknownAction,
+)
+from .appcontainer import (
+    DEFAULT_PROFILE,
+    AppContainerError,
+    AppContainerProbe,
+    AppContainerSandbox,
+    AppContainerTimeout,
+    AppContainerUnavailable,
+    delete_profile,
+    probe,
+    profile_sid,
 )
 from .attestation import (
     DEFAULT_BUILD_TYPE,
@@ -162,8 +173,22 @@ from .bundle import (
     facts_with_evidence,
 )
 from .refs import RefsError, RefsUnavailable, clone_file, is_refs
+from .interface import (
+    INSTRUCTION_CONTRACT,
+    ChangeRow,
+    FactRow,
+    Gateway,
+    GrantFileError,
+    Instruction,
+    InstructionError,
+    PendingRow,
+    SnapshotRow,
+    ViewState,
+)
+from .render import clip, display_width, pad, render
 from .session import (
     ActionPending,
+    CommitFailed,
     ConflictFeedback,
     FeedbackKind,
     Handler,
@@ -199,6 +224,11 @@ __all__ = [
     "ActionPending",
     "ActionState",
     "AnalyticsUnavailable",
+    "AppContainerError",
+    "AppContainerProbe",
+    "AppContainerSandbox",
+    "AppContainerTimeout",
+    "AppContainerUnavailable",
     "ArtifactVerifier",
     "AttestationError",
     "Blob",
@@ -210,11 +240,14 @@ __all__ = [
     "CapabilityRegistry",
     "Change",
     "ChangeKind",
+    "ChangeRow",
+    "CommitFailed",
     "ConfigStatus",
     "ConflictFeedback",
     "Condition",
     "ConditionOp",
     "DEFAULT_BUILD_TYPE",
+    "DEFAULT_PROFILE",
     "Denial",
     "Denied",
     "DuplicateAction",
@@ -230,15 +263,18 @@ __all__ = [
     "FactChainBroken",
     "FactKind",
     "FactLog",
+    "FactRow",
     "FeedbackKind",
     "FileEvent",
     "FileEventKind",
+    "Gateway",
     "GitError",
     "GitHistory",
     "GitUnavailable",
     "Goal",
     "GoalEvalMap",
     "Grant",
+    "GrantFileError",
     "GrantLedger",
     "Handler",
     "HandlerContext",
@@ -247,6 +283,8 @@ __all__ = [
     "InMemoryMonitor",
     "IndependenceViolation",
     "IN_TOTO_PAYLOAD_TYPE",
+    "Instruction",
+    "InstructionError",
     "IntentConfig",
     "InvalidGrant",
     "InvalidTraceContext",
@@ -266,6 +304,7 @@ __all__ = [
     "PROVENANCE_TYPE",
     "PersistentActionJournal",
     "PersistentFactLog",
+    "PendingRow",
     "PgActionJournal",
     "PgBudgetLedger",
     "PgFactLog",
@@ -309,6 +348,7 @@ __all__ = [
     "SnapshotCommitIndex",
     "SnapshotDiff",
     "SnapshotLog",
+    "SnapshotRow",
     "SnapshotLogError",
     "Source",
     "StaleSnapshot",
@@ -334,22 +374,30 @@ __all__ = [
     "VerificationStatus",
     "Version",
     "VersionedWorkspace",
+    "ViewState",
     "WindowsDirectoryMonitor",
     "WriteResult",
     "build_fact",
     "canonical_json",
+    "clip",
     "clone_file",
     "compare_wire",
+    "delete_profile",
+    "display_width",
     "fact_partition_name",
     "facts_with_evidence",
     "git_blob_id",
     "is_refs",
     "open_kernel",
     "open_pg_kernel",
+    "pad",
     "pae",
     "parse_file_notify_buffer",
     "parse_usn_records",
+    "probe",
+    "profile_sid",
     "record_call",
+    "render",
     "replay_call",
     "replay_key",
 ]

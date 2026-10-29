@@ -1,11 +1,11 @@
 # `src/` — 代码
 
-**版本：** 0.7（2026-10-29 新增 ReFS 块克隆原语）
-**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片与 04 步骤 1–6、8–10 的 v1 内核（232 个测试）。
+**版本：** 0.8（2026-10-29 新增 L6 契约、最小 TUI、AppContainer 门）
+**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片与 04 步骤 1–6、8–10 的 v1 内核（255 个测试，253 passed、2 skipped）。
 **上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)、[docs/04-design.md](../docs/04-design.md)
 
 > `myagi/` 的旧模块保留为原型，**不被 kernel 复用**，也暂不迁移。
-> kernel 的判定层仍是空的：授权策略、语义核验、评分、bootstrap、time travel 都留白。
+> kernel 仍留白：授权策略内容、语义核验、评分、bootstrap、任务/收件箱模型、web。
 
 ---
 
@@ -57,7 +57,11 @@
 | `query.py` | DuckDB 只读对账（facts/actions/snapshots） | 写入、自动同步、冷归档调度 |
 | `refs.py` | ReFS block cloning 受控原语 | NTFS 上的普通复制、无卷时的降级 |
 | `timeline.py` | 只读时间线：历史、diff、pending、事实 | 写入、判定 |
-| `cli.py` | 只读检查 CLI | TUI、交互形态 |
+| `interface.py` | L6 契约：`Instruction` 编解码、`Gateway`、`ViewState` | web 传输、任务/收件箱模型 |
+| `render.py` | 纯渲染：显示宽度、帧布局、CJK 截断 | 键盘、颜色、终端 I/O |
+| `tui.py` | 最小 TUI：历史/差异/事实/待办 + `:write`/`:read`/`:diff`/`:retry` | 多窗口、任务管理、持久前端状态 |
+| `appcontainer.py` | 步骤 7 的 AppContainer 门（`probe` / `AppContainerSandbox`） | 正向边界（本机不可用，显式拒绝） |
+| `cli.py` | 只读检查 CLI | web、任务/收件箱模型 |
 
 ```python
 from myagi.kernel import Grant, Kernel, VersionedWorkspace

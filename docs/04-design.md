@@ -135,7 +135,7 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 
 - 主路线：**AppContainer**（成熟；纯 Python ctypes 可行，参照 QwenPaw 44KB 实现；已知 partial——硬链接等别名逃逸，DSH 同结论）。文件面 = container SID 的 ACL；网络面 = capability SID（`internetClient` = "这一次可以联网"）。
 - 升级口：**实验性 `CreateProcessInSandbox`**（本机 processmodel.dll 存在；声明式 FlatBuffer 规格，schema 已定位 microsoft/mxc；"解析不出 capability 整体失败"与"缺策略≠授权"同构）。**实验性 API 不进入默认路径**，作为可选 backend 待其转正。
-- AppContainer profile 创建是否需管理员**待实测**（[windows-mechanisms](research/windows-mechanisms.md) §6）。
+- AppContainer profile **实测（2026-10-29，管理员但 UAC 过滤令牌）**：`CreateAppContainerProfile` 返回 `0x80070005`，带 security capabilities 的 `CreateProcess` 返回 `5`。结论：**该环境不可用**，`appcontainer.probe()` 如实报告；需要提权令牌的环境复验，不能把"代码写了"当成"边界可用"。
 - **缺省隔离（我的判断）**：步骤 7 上线前，执行缺省行为**维持现状**——无 OS 后端即拒绝执行（`SandboxUnavailableError`），唯一例外是显式 `DANGER_FULL_ACCESS`；当前建设范围（01 §2.7：TUI + web 白名单 agent 管理 + git）全部走进程内路径，不经过 shell 执行，所以"没有边界就不跑"（[sandbox-options](research/sandbox-options.md) §4 选项 A）足以覆盖。步骤 7 因此是**任何"执行外部命令"能力的前置闸门**，不是后期加固；AppContainer profile 权限实测进入其前置清单。AppContainer"部分强制"（硬链接等别名逃逸）是否可接受，属 01 §6.3 已登记的未定项（需能负责的人），本设计不代答。
 
 ### 7.3 Registry
@@ -166,16 +166,18 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 | 4 | fork/撤销语义：**commit/tree 写入（dulwich）** + jj undo 语义 + git worktree | dulwich | 第一次"从历史继续"的真实用例。commit/tree 写入是 fork 前提（§5.1 权威方向的必然结果），不独立设阈值 |
 | 5 | 被动监控：RDCW 在线 + USN 重启补齐 | 无新依赖（ctypes 裸调；USN 无现成 Python 库） | 第一次真实"读后被他人修改"（X-11 感知面） |
 | 6 | Grant 判定：naive 引擎（Cedar 形状子集） | 纯 Python，无新依赖 | 授权策略由能负责的人定义出来时 |
-| 7 | OS 兜底：AppContainer backend（**任何"执行外部命令"能力的前置闸门**） | ctypes（无新依赖） | 第一次出现"执行外部命令"的真实需求；前置实测：profile 创建权限 |
+| 7 | OS 兜底：AppContainer backend（**任何"执行外部命令"能力的前置闸门**） | ctypes（无新依赖） | 第一次出现"执行外部命令"的真实需求；前置实测：profile 创建权限。**已实测**：本机 `0x80070005`，不可用即拒绝 |
 | 8 | 证据 bundle：sigstore + rfc3161ng | sigstore、rfc3161ng | 第一次"这条事实要拿给外部看"时 |
 | 9 | 物化加速：ReFS block cloning | 无新依赖（FSCTL） | fork 物化成为实测瓶颈，且本机建卷问题解决 |
 | 10 | 对账面：DuckDB | duckdb | 台账查询超出 PG 手写 SQL 的舒适区 |
 
-步骤 1 与 3 是**当前已知需求**（03 留白 + 可优化性循环）；步骤 4 的 commit/tree 写入随 fork 需求强制到来。**2026-10-29 用户要求"完成设计内容"后**，步骤 5、6、8、9、10 的可执行部分也已提前落地（RDCW/USN、naive 判定、bundle 装配/签名 seam、ReFS 受控原语、DuckDB 只读层）；步骤 7 仍要真实"执行外部命令"需求，没有假装完成。
+步骤 1 与 3 是**当前已知需求**（03 留白 + 可优化性循环）；步骤 4 的 commit/tree 写入随 fork 需求强制到来。**2026-10-29 用户要求"完成设计内容"后**，步骤 5、6、8、9、10 的可执行部分也已提前落地（RDCW/USN、naive 判定、bundle 装配/签名 seam、ReFS 受控原语、DuckDB 只读层）；步骤 7 的原语与拒绝路径已落地，但本机实测不可用，没有假装完成。
+
+**L6 的首个客户端（2026-10-29）不属于上表**：它不引入新机制，只把已有的 `Request`/`Result`/`Timeline` 暴露成 `Instruction` + `ViewState`，并用一个最小 TUI 验证"前端编译指令、不持有状态"。web 与任务/收件箱模型仍按 01 §6.6 留白；等真实任务样本决定要不要第二个客户端，而不是先做两个界面再统一语义。
 
 ## 10. 留给后人的部分
 
-- Eval 具体形态与评分流程（01 §8.1）；授权策略内容与默认值（01 §6.3，需能负责的人）；批参数（01 §6.1）；time travel 重算分支与"是否允许重算"的快照属性落地；冲突仲裁的编排细节；PG 服务部署自动化（安装/初始化/升级）；PGlite 降级路径的实测；AppContainer profile 权限实测；naive 引擎的规则语法版本化与外部判定器（OPA/Cedar）的最终裁决；读守卫与被动监控的工作集范围；DuckDB 导出/同步与 Parquet 冷归档调度；kernel v0 旧三件套（metronome/record/io_gate）的去留与迁移。
+- Eval 具体形态与评分流程（01 §8.1）；授权策略内容与默认值（01 §6.3，需能负责的人）；批参数（01 §6.1）；time travel 重算分支与"是否允许重算"的快照属性落地；冲突仲裁的编排细节；PG 服务部署自动化（安装/初始化/升级）；PGlite 降级路径的实测；AppContainer 在提权令牌下的复验（本机 `0x80070005`）；naive 引擎的规则语法版本化与外部判定器（OPA/Cedar）的最终裁决；读守卫与被动监控的工作集范围；DuckDB 导出/同步与 Parquet 冷归档调度；kernel v0 旧三件套（metronome/record/io_gate）的去留与迁移；web 客户端与任务/收件箱模型（01 §6.6）。
 - 02 §8 登记表建议增补（来自调研，未写入 02）：L5 行补 git worktrees/jj op-log/commit-graph Bloom/git bundle；L4 行补 CreateProcessInSandbox；登记规则 #2 补"许可证定期重核"（lakeFS 换证教训）。
 
 ## 11. 作者判断清单（交付时的人类核对项）

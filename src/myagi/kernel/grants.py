@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
+from typing import Mapping
 
 from .state import normalize_path
 
@@ -257,6 +258,59 @@ class Grant:
         if cost > self.max_cost:
             return Denial.OVER_COST
         return Denial.NONE
+
+    def to_json(self) -> dict[str, object]:
+        """线上形态。**不含判定结果，只含授权本身。**"""
+        return {
+            "grant_id": self.grant_id,
+            "subject": self.subject,
+            "capability": self.capability,
+            "version": self.version,
+            "paths": list(self.paths),
+            "issued_by": self.issued_by,
+            "issued_at": self.issued_at,
+            "expires_at": self.expires_at,
+            "max_cost": self.max_cost,
+            "snapshot": self.snapshot,
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, object]) -> Grant:
+        """严格解析。**未知字段拒绝，缺字段拒绝。**"""
+        required = {
+            "grant_id",
+            "subject",
+            "capability",
+            "version",
+            "paths",
+            "issued_by",
+            "issued_at",
+            "expires_at",
+        }
+        missing = sorted(required - set(data))
+        if missing:
+            raise InvalidGrant(f"grant 缺少字段：{', '.join(missing)}。")
+        unknown = sorted(set(data) - required - {"max_cost", "snapshot"})
+        if unknown:
+            raise InvalidGrant(f"grant 含未知字段：{', '.join(unknown)}。")
+        raw_paths = data["paths"]
+        if not isinstance(raw_paths, list | tuple):
+            raise InvalidGrant("grant 的 paths 必须是数组。")
+        snapshot = data.get("snapshot")
+        if snapshot is not None and not isinstance(snapshot, str):
+            raise InvalidGrant("grant 的 snapshot 必须是字符串或 null。")
+        return cls(
+            grant_id=str(data["grant_id"]),
+            subject=str(data["subject"]),
+            capability=str(data["capability"]),
+            version=int(str(data["version"])),
+            paths=tuple(str(item) for item in raw_paths),
+            issued_by=str(data["issued_by"]),
+            issued_at=float(str(data["issued_at"])),
+            expires_at=float(str(data["expires_at"])),
+            max_cost=int(str(data.get("max_cost", 0))),
+            snapshot=snapshot,
+        )
 
 
 class GrantLedger:

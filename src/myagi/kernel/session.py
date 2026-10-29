@@ -78,6 +78,7 @@ __all__ = [
     "Handler",
     "Kernel",
     "ActionPending",
+    "CommitFailed",
 ]
 
 
@@ -153,6 +154,15 @@ class ConflictFeedback:
 
 class ActionPending(Exception):
     """动作还没收敛，不能核验。"""
+
+
+class CommitFailed(Exception):
+    """状态已经在内存里前进，但没能落成权威快照。
+
+    **这不是"动作失败"**：内容确实变了，只是变在了进程内存里。此时既不能
+    报告成功（重启后会消失），也不能静默重试（会再次改世界）。台账先把该
+    动作记为 failed，然后把异常抛给调用方——由它决定停机、重建还是人工处理。
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,8 +258,10 @@ class Kernel:
         verifier: Verifier | None = None,
         facts: FactLog | None = None,
         journal: ActionJournal | None = None,
+        commit: Callable[[StateSnapshot], None] | None = None,
     ) -> None:
         self._workspace = workspace
+        self._commit = commit
         self._budget = budget
         self._clock: Callable[[], float] = clock if clock is not None else time.time
         self._registry = CapabilityRegistry()
@@ -489,6 +501,7 @@ class Kernel:
             ),
             trace=trace,
         )
+        before_snapshot = self._workspace.current.snapshot_id
         handler = self._handlers[(capability.name, capability.version)]
         try:
             outcome = handler(context)
@@ -592,6 +605,37 @@ class Kernel:
                 grant_id=grant.grant_id if grant is not None else None,
                 detail=f"{type(exc).__name__}: {exc}",
             )
+
+        # 崩溃顺序：**快照先成为权威事实，台账才允许说"发生过"。**
+        # 否则一次崩溃会留下"账上有、git 里没有"的成功动作。
+        after_snapshot = self._workspace.current.snapshot_id
+        if self._commit is not None and after_snapshot != before_snapshot:
+            try:
+                self._commit(self._workspace.current)
+            except Exception as exc:  # noqa: BLE001
+                self._journal.fail(
+                    action_id, error=f"commit failed: {exc}", now=now
+                )
+                self._facts.append(
+                    kind=FactKind.FAILURE,
+                    subject=request.subject,
+                    snapshot=after_snapshot,
+                    trace_id=trace.trace_id,
+                    payload=_payload(
+                        action_id=action_id,
+                        capability=capability.name,
+                        target=request.target,
+                        source=request.source.value,
+                        error=f"commit failed: {exc}",
+                        committed=False,
+                    ),
+                    at=now,
+                )
+                self._release(reservation)
+                raise CommitFailed(
+                    f"动作 {action_id!r} 已改变内存状态（{after_snapshot}），"
+                    f"但快照提交失败：{exc}。不要重试，先对账。"
+                ) from exc
 
         self._journal.succeed(
             action_id,

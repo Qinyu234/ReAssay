@@ -42,11 +42,23 @@ DSH 的做法（一手，本机 ASAR）：
 
 ## 现在实际强制到什么程度
 
-**本机（Windows）没有可用的强制后端**——我们没有 ``dsh-sandbox-windows-acl`` 那样的
-受限令牌实现，也不去实现它（那是几千行 Win32 原语，且它的边界本身是
-"**部分强制**"：硬链接、被 AppContainer ACL 过的文件都逃得掉）。
+步骤 7 的原语在 `myagi.kernel.appcontainer`：`CreateAppContainerProfile` +
+`PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`，默认零 capability（不联网），
+工作目录按 container SID 授 ACL。**它是 partial 边界**（硬链接等别名逃逸）。
 
-所以 ``enforce`` 的行为是：
+**本机实测（2026-10-29，管理员但 UAC 过滤令牌）不可用**：
+
+```text
+CreateAppContainerProfile → 0x80070005 (E_ACCESSDENIED)
+CreateProcess(security capabilities) → 5 (ERROR_ACCESS_DENIED)
+```
+
+所以本机仍然没有可用的强制后端；`AppContainerSandbox` 构造时抛
+`AppContainerUnavailable`，不降级为裸跑。等第一条"执行外部命令"的能力真实
+出现时，它的启动器就是 `AppContainerSandbox.run`——**在那之前不把它接进
+`enforce`，避免造一个从未被真实调用过的执行路径**。
+
+`enforce` 的行为是：
 
 | 情形 | 行为 |
 |---|---|

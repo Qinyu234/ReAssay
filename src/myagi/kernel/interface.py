@@ -1,0 +1,430 @@
+"""L6 接入契约：**一条 instruction 进，一条记录出。**
+
+01 §6.6 把交互留给"两种形式"，但没有留下第二套语义。这里的边界只有三件事：
+
+```text
+前端（TUI / web / 任何东西）
+  │ 1. 把人的动作编译成 Instruction        ← 前端唯一的输出
+  │ 2. 读 ViewState（当前、历史、待办、事实） ← 前端唯一的输入
+  ▼
+Kernel / Timeline / ActionJournal / FactLog
+```
+
+**前端不持有权威状态**（01 §7："让界面参与状态管理"是明确不做）。它可以把
+`ViewState` 缓存一帧，但任何判断都回到这里重新读。web 端将来复用同一组
+`Instruction` / `ViewState`，只是换传输方式。
+
+`Instruction` 是 `Request` 的线上形态：字段一一对应，`trace` 用 W3C
+`traceparent` 字符串。**解析严格**——未知字段整体失败，不猜、不忽略。
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Mapping
+
+from .grants import Grant, GrantError
+from .session import Kernel, Request, Result, Source
+from .timeline import StatePaths
+from .trace import InvalidTraceContext, TraceContext
+
+__all__ = [
+    "INSTRUCTION_CONTRACT",
+    "InstructionError",
+    "GrantFileError",
+    "Instruction",
+    "ChangeRow",
+    "SnapshotRow",
+    "PendingRow",
+    "FactRow",
+    "ViewState",
+    "Gateway",
+]
+
+
+INSTRUCTION_CONTRACT = 1
+
+_KEYS = frozenset(
+    {
+        "contract",
+        "source",
+        "subject",
+        "capability",
+        "target",
+        "arguments",
+        "version",
+        "snapshot",
+        "expected_blob",
+        "idempotency_key",
+        "trace",
+    }
+)
+
+
+class InstructionError(ValueError):
+    """指令不合法。**整条拒绝，不部分执行。**"""
+
+
+class GrantFileError(ValueError):
+    """`grants.jsonl` 不合法。**整份拒绝，不跳过坏行。**"""
+
+
+@dataclass(frozen=True, slots=True)
+class Instruction:
+    """前端编译出来的唯一输出。
+
+    `snapshot` 是**所依据的状态**（写操作必填）；`expected_blob` 是 CAS 的
+    预期内容。两者都不是"提示"，是判定输入。
+    """
+
+    source: Source
+    subject: str
+    capability: str
+    target: str = ""
+    arguments: tuple[tuple[str, str], ...] = ()
+    version: int | None = None
+    snapshot: str | None = None
+    expected_blob: str | None = None
+    idempotency_key: str | None = None
+    trace: str | None = None
+    contract: int = INSTRUCTION_CONTRACT
+
+    def __post_init__(self) -> None:
+        if self.contract != INSTRUCTION_CONTRACT:
+            raise InstructionError(
+                f"不支持的指令契约版本 {self.contract!r}；"
+                f"本端只认 {INSTRUCTION_CONTRACT}。"
+            )
+        if not isinstance(self.source, Source):
+            raise InstructionError("source 必须是 Source。")
+        if not self.subject.strip():
+            raise InstructionError("指令必须有主体。")
+        if not self.capability.strip():
+            raise InstructionError("指令必须有能力的名字。")
+        keys = [key for key, _ in self.arguments]
+        if len(keys) != len(set(keys)):
+            raise InstructionError("指令参数不能有重复键。")
+        if self.trace is not None:
+            try:
+                TraceContext.parse(self.trace)
+            except InvalidTraceContext as exc:
+                raise InstructionError(str(exc)) from exc
+
+    # ------------------------------------------------------------- 线上形态
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "contract": self.contract,
+            "source": self.source.value,
+            "subject": self.subject,
+            "capability": self.capability,
+            "target": self.target,
+            "arguments": {key: value for key, value in self.arguments},
+            "version": self.version,
+            "snapshot": self.snapshot,
+            "expected_blob": self.expected_blob,
+            "idempotency_key": self.idempotency_key,
+            "trace": self.trace,
+        }
+
+    def to_json_text(self) -> str:
+        return json.dumps(
+            self.to_json(), sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        )
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, object]) -> Instruction:
+        unknown = sorted(set(data) - _KEYS)
+        if unknown:
+            raise InstructionError(f"指令含未知字段：{', '.join(unknown)}。")
+        missing = sorted({"source", "subject", "capability"} - set(data))
+        if missing:
+            raise InstructionError(f"指令缺少字段：{', '.join(missing)}。")
+
+        raw_source = data["source"]
+        try:
+            source = Source(str(raw_source))
+        except ValueError as exc:
+            raise InstructionError(f"未知来源 {raw_source!r}。") from exc
+
+        raw_arguments = data.get("arguments", {})
+        if raw_arguments is None:
+            raw_arguments = {}
+        if not isinstance(raw_arguments, Mapping):
+            raise InstructionError("arguments 必须是对象。")
+
+        raw_version = data.get("version")
+        if raw_version is not None and not isinstance(raw_version, int):
+            raise InstructionError("version 必须是整数或 null。")
+
+        def optional(name: str) -> str | None:
+            value = data.get(name)
+            if value is None:
+                return None
+            if not isinstance(value, str):
+                raise InstructionError(f"{name} 必须是字符串或 null。")
+            return value
+
+        return cls(
+            source=source,
+            subject=str(data["subject"]),
+            capability=str(data["capability"]),
+            target=optional("target") or "",
+            arguments=tuple(
+                (str(key), str(value)) for key, value in raw_arguments.items()
+            ),
+            version=raw_version,
+            snapshot=optional("snapshot"),
+            expected_blob=optional("expected_blob"),
+            idempotency_key=optional("idempotency_key"),
+            trace=optional("trace"),
+            contract=int(str(data.get("contract", INSTRUCTION_CONTRACT))),
+        )
+
+    @classmethod
+    def from_json_text(cls, text: str) -> Instruction:
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise InstructionError(f"不是合法 JSON：{exc}") from exc
+        if not isinstance(data, dict):
+            raise InstructionError("指令必须是 JSON 对象。")
+        return cls.from_json(data)
+
+    # ------------------------------------------------------------- 进内核
+
+    def to_request(self) -> Request:
+        """编译成内核请求。**这是唯一一条进入执行的路径。**"""
+        return Request(
+            source=self.source,
+            subject=self.subject,
+            capability=self.capability,
+            target=self.target,
+            arguments=self.arguments,
+            version=self.version,
+            trace=(
+                TraceContext.parse(self.trace) if self.trace is not None else None
+            ),
+            snapshot=self.snapshot,
+            expected_blob=self.expected_blob,
+            idempotency_key=self.idempotency_key,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeRow:
+    kind: str
+    path: str
+    before_blob: str | None
+    after_blob: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotRow:
+    ordinal: int
+    snapshot_id: str
+    parent: str | None
+    paths: tuple[str, ...]
+    versions: tuple[tuple[str, str], ...]
+    changes: tuple[ChangeRow, ...]
+
+    def blob_of(self, path: str) -> str | None:
+        for candidate, blob in self.versions:
+            if candidate == path:
+                return blob
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class PendingRow:
+    action_id: str
+    capability: str
+    target: str
+    actor: str
+    state: str
+    updated_at: float
+    note: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class FactRow:
+    seq: int
+    kind: str
+    subject: str
+    snapshot: str
+    at: float
+    payload: str
+
+
+@dataclass(frozen=True, slots=True)
+class ViewState:
+    """一帧可渲染的只读视图。**不含判定，也不含前端自己的状态。**"""
+
+    current: str
+    paths: tuple[str, ...]
+    snapshots: tuple[SnapshotRow, ...]
+    pending: tuple[PendingRow, ...]
+    facts: tuple[FactRow, ...]
+
+
+class Gateway:
+    """一个状态目录的接入点。**前端只跟它说话。**"""
+
+    def __init__(self, kernel: Kernel, *, state_dir: Path) -> None:
+        self._kernel = kernel
+        self._state_dir = state_dir
+
+    @classmethod
+    def open(
+        cls,
+        *,
+        state_dir: str | Path,
+        paths: tuple[str, ...],
+        clock: Callable[[], float] | None = None,
+        grants_path: str | Path | None = None,
+    ) -> Gateway:
+        """打开状态目录，并装入**已发出的** grant。
+
+        `grants.jsonl` 是授权数据，不是前端状态：由人/策略引擎写，TUI 只读。
+        文件不存在等于没有授权——默认拒绝，不自动发 grant（01 §6.3 未定）。
+        """
+        from .persist import open_kernel  # noqa: PLC0415
+
+        layout = StatePaths(state_dir)
+        kernel, _ = open_kernel(
+            paths=paths,
+            objects_dir=layout.objects,
+            snapshots_path=layout.snapshots,
+            facts_path=layout.facts,
+            actions_path=layout.actions,
+            clock=clock,
+        )
+        source = (
+            Path(grants_path)
+            if grants_path is not None
+            else layout.root / "grants.jsonl"
+        )
+        for grant in _load_grants(source):
+            kernel.issue_grant(grant)
+        return cls(kernel, state_dir=layout.root)
+
+    @property
+    def state_dir(self) -> Path:
+        return self._state_dir
+
+    @property
+    def kernel(self) -> Kernel:
+        return self._kernel
+
+    def submit(self, instruction: Instruction) -> Result:
+        return self._kernel.submit(instruction.to_request())
+
+    def read_text(self, snapshot_id: str, path: str) -> str:
+        return self._kernel.workspace.read(
+            path, snapshot_id=snapshot_id
+        ).data.decode("utf-8", errors="replace")
+
+    def diff(self, before: str, after: str) -> tuple[ChangeRow, ...]:
+        difference = self._kernel.workspace.diff(before, after)
+        return tuple(
+            ChangeRow(
+                kind=change.kind.value,
+                path=change.path,
+                before_blob=change.before.blob if change.before is not None else None,
+                after_blob=change.after.blob if change.after is not None else None,
+            )
+            for change in difference.changes
+        )
+
+    def view(self, *, fact_limit: int = 20) -> ViewState:
+        workspace = self._kernel.workspace
+        history = workspace.history()
+        snapshots: list[SnapshotRow] = []
+        for snapshot in history:
+            changes: tuple[ChangeRow, ...] = ()
+            if snapshot.parent is not None:
+                difference = workspace.diff(snapshot.parent, snapshot.snapshot_id)
+                changes = tuple(
+                    ChangeRow(
+                        kind=change.kind.value,
+                        path=change.path,
+                        before_blob=(
+                            change.before.blob if change.before is not None else None
+                        ),
+                        after_blob=(
+                            change.after.blob if change.after is not None else None
+                        ),
+                    )
+                    for change in difference.changes
+                )
+            snapshots.append(
+                SnapshotRow(
+                    ordinal=snapshot.ordinal,
+                    snapshot_id=snapshot.snapshot_id,
+                    parent=snapshot.parent,
+                    paths=snapshot.paths,
+                    versions=tuple(
+                        (path, version.blob) for path, version in snapshot.versions
+                    ),
+                    changes=changes,
+                )
+            )
+        pending = tuple(
+            PendingRow(
+                action_id=action.action_id,
+                capability=action.capability,
+                target=action.target,
+                actor=action.actor,
+                state=action.state.value,
+                updated_at=action.updated_at,
+                note=action.note,
+            )
+            for action in self._kernel.journal.pending()
+        )
+        facts = tuple(
+            FactRow(
+                seq=fact.seq,
+                kind=fact.kind.value,
+                subject=fact.subject,
+                snapshot=fact.snapshot,
+                at=fact.at,
+                payload=fact.payload,
+            )
+            for fact in self._kernel.facts.entries()[-fact_limit:]
+        )
+        return ViewState(
+            current=workspace.current.snapshot_id,
+            paths=workspace.paths,
+            snapshots=tuple(snapshots),
+            pending=pending,
+            facts=facts,
+        )
+
+
+def _load_grants(path: Path) -> tuple[Grant, ...]:
+    """逐行读取授权文件。**任何一行不合法，整份拒绝。**"""
+    if not path.exists():
+        return ()
+    grants: list[Grant] = []
+    with path.open("r", encoding="utf-8") as handle:
+        for lineno, raw in enumerate(handle, 1):
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                data = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise GrantFileError(
+                    f"{path}:{lineno} 不是合法 JSON：{exc}"
+                ) from exc
+            if not isinstance(data, dict):
+                raise GrantFileError(f"{path}:{lineno} 不是 JSON 对象。")
+            try:
+                grants.append(Grant.from_json(data))
+            except (GrantError, KeyError, TypeError, ValueError) as exc:
+                raise GrantFileError(
+                    f"{path}:{lineno} grant 不合法：{exc}"
+                ) from exc
+    return tuple(grants)

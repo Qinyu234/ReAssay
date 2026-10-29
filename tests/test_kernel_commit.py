@@ -1,0 +1,159 @@
+"""崩溃顺序：**快照先成为权威事实，台账才允许说"发生过"。**"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from myagi.kernel import (
+    Action,
+    ActionJournal,
+    ActionState,
+    CommitFailed,
+    FactKind,
+    Grant,
+    Kernel,
+    VersionedWorkspace,
+    open_kernel,
+)
+
+
+class _RecordingJournal(ActionJournal):
+    def __init__(self, events: list[str]) -> None:
+        super().__init__()
+        self._events = events
+
+    def succeed(
+        self,
+        action_id: str,
+        *,
+        result: str,
+        artifact: str | None = None,
+        after: str | None = None,
+        now: float,
+    ) -> Action:
+        self._events.append("journal.succeed")
+        return super().succeed(
+            action_id,
+            result=result,
+            artifact=artifact,
+            after=after,
+            now=now,
+        )
+
+
+def _workspace() -> VersionedWorkspace:
+    return VersionedWorkspace(paths=("docs/",))
+
+
+def _grant(kernel: Kernel) -> None:
+    kernel.issue_grant(
+        Grant(
+            grant_id="g1",
+            subject="alice",
+            capability="write",
+            version=1,
+            paths=("docs/",),
+            issued_by="human:alice",
+            issued_at=0.0,
+            expires_at=1000.0,
+        )
+    )
+
+
+def _write(kernel: Kernel) -> None:
+    version = kernel.workspace.version_of("docs/a.md")
+    kernel.write(
+        subject="alice",
+        target="docs/a.md",
+        data=b"one",
+        base_snapshot=kernel.snapshot.snapshot_id,
+        expected_blob=version.blob if version is not None else None,
+    )
+
+
+def test_commit_happens_before_journal_says_succeeded() -> None:
+    events: list[str] = []
+    workspace = _workspace()
+    kernel = Kernel(
+        workspace,
+        clock=lambda: 100.0,
+        journal=_RecordingJournal(events),
+        commit=lambda snapshot: events.append(f"commit:{snapshot.ordinal}"),
+    )
+    _grant(kernel)
+
+    _write(kernel)
+
+    assert events == ["commit:1", "journal.succeed"]
+
+
+def test_unchanged_write_does_not_commit() -> None:
+    events: list[str] = []
+    workspace = _workspace()
+    kernel = Kernel(
+        workspace,
+        clock=lambda: 100.0,
+        commit=lambda snapshot: events.append(snapshot.snapshot_id),
+    )
+    _grant(kernel)
+    _write(kernel)
+    events.clear()
+    _write(kernel)  # 同样内容：没有新快照，也就不该产生提交
+
+    assert events == []
+
+
+def test_commit_failure_fails_action_and_raises() -> None:
+    workspace = _workspace()
+
+    def broken_commit(snapshot: object) -> None:
+        raise OSError("disk full")
+
+    kernel = Kernel(workspace, clock=lambda: 100.0, commit=broken_commit)
+    _grant(kernel)
+
+    with pytest.raises(CommitFailed):
+        _write(kernel)
+
+    assert kernel.journal.pending() == ()
+    failed = [
+        item
+        for item in kernel.journal.all()
+        if item.state is ActionState.FAILED
+    ]
+    assert len(failed) == 1
+    assert "commit failed" in (failed[0].error or "")
+
+    failure = kernel.facts.entries()[-1]
+    assert failure.kind is FactKind.FAILURE
+    assert '"committed":false' in failure.payload
+
+
+def test_open_kernel_persists_snapshot_without_manual_append(
+    tmp_path: Path,
+) -> None:
+    options = {
+        "paths": ("docs/",),
+        "objects_dir": tmp_path / "objects",
+        "snapshots_path": tmp_path / "snapshots.jsonl",
+        "facts_path": tmp_path / "facts.jsonl",
+        "actions_path": tmp_path / "actions.jsonl",
+        "clock": lambda: 100.0,
+    }
+    kernel, log = open_kernel(**options)
+    _grant(kernel)
+    result = kernel.write(
+        subject="alice",
+        target="docs/a.md",
+        data=b"one",
+        base_snapshot=kernel.snapshot.snapshot_id,
+        expected_blob=None,
+    )
+    assert result.status.value == "ok"
+    assert log.latest() == kernel.snapshot
+
+    reopened, _ = open_kernel(**options)
+    assert reopened.workspace.current.snapshot_id == kernel.snapshot.snapshot_id
+    assert reopened.read(subject="alice", target="docs/a.md").data == b"one"

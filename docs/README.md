@@ -11,7 +11,9 @@
 
 ## 现在的状态
 
-2026-10-29：**按 04 §9 的步骤 1–6、8–10 落了实现，并补上 race 默认反馈。** kernel 新增 PostgreSQL 三本台账（分区、租约、`SKIP LOCKED` 取件、重启对账）、DSSE/SLSA 证据格式与 bundle 装配、记录-重放、git commit/tree + worktree fork、`TimeTravel` 编排、Cedar 形状的纯 Python 判定引擎（cedarpy 撤出默认路径）、RDCW + USN 被动监控原语、ReFS 块克隆受控原语、DuckDB 只读对账层；CAS/租约竞争返回 typed feedback，模型可受理，不默认升级人类。kernel 232 个测试（231 passed，1 个 ReFS 正向测试因本机无卷跳过；含 PG 相关 10 个），全仓 642 passed、1 skipped；详细语义与**仍未做**的部分见 [`03-kernel.md`](03-kernel.md) §4/§6/§8。04 的步骤 7（AppContainer）仍按阈值未启动。
+2026-10-29（续）：**L6 首个客户端与崩溃顺序。** 新增 `Instruction` 线上契约（严格解析，未知字段整体失败）、`Gateway`（装 `grants.jsonl`，默认拒绝）、`ViewState` 与纯渲染器、最小 TUI（`--once` 可测试；`:write`/`:read`/`:diff`/`:retry`）；`Kernel.submit` 改为**先落快照、再写台账**，提交失败抛 `CommitFailed` 而不是报成功；步骤 7 的 AppContainer 原语落地，但本机 `CreateAppContainerProfile` 实测 `0x80070005`，不可用即拒绝、正向测试跳过。kernel 255 个测试（253 passed、2 skipped），全仓 666 个测试（664 passed、2 skipped），`mypy` 37 个源文件无错误。
+
+2026-10-29：**按 04 §9 的步骤 1–6、8–10 落了实现，并补上 race 默认反馈。** kernel 新增 PostgreSQL 三本台账（分区、租约、`SKIP LOCKED` 取件、重启对账）、DSSE/SLSA 证据格式与 bundle 装配、记录-重放、git commit/tree + worktree fork、`TimeTravel` 编排、Cedar 形状的纯 Python 判定引擎（cedarpy 撤出默认路径）、RDCW + USN 被动监控原语、ReFS 块克隆受控原语、DuckDB 只读对账层；CAS/租约竞争返回 typed feedback，模型可受理，不默认升级人类。详细语义与**仍未做**的部分见 [`03-kernel.md`](03-kernel.md) §4/§6/§8。
 
 2026-10-27：**本层级架构设计完成；kernel v0 落地。** 01 新增 §2.8（正确先于经济）、X-12 候选（成本提交前可核算）、§6.1 pending 三态、§6.2 已确认分工（拦截/授权走 OS 层，git 仅候选存史底座）、§6.7 立意（机制默认抄成熟开源实现）、§6.3 第一性立意（不自建数据安全层；守 workplace 可逆 + 外部接口只做 event）、X-1 现实对照（开源框架为推广牺牲可回溯，我们反向）、§2.7 当前建设范围（TUI + web 白名单 agent 管理 + git）；02 新增 §3.1（文件数据库 / GraphQL 半编译两个形态类比及其纪律）、§8（机制选型候选登记表）、L6 收编统一 instruction 入口、映射表去重为"每条来源一次主责"。代码侧新增 [`03-kernel.md`](03-kernel.md) 所描述的纵向切片（`src/myagi/kernel/`）。
 

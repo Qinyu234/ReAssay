@@ -6,13 +6,17 @@
 `输入 → 授权 → 受控读写 → 记录 → 独立核验`。**没有设计的地方留白，不补默认值。**
 **本轮增量（2026-10-29）：** 按 [04-design.md](04-design.md) §9 的步骤 1–4 落了
 PostgreSQL 台账、租约对账、记录-重放、git commit/tree + worktree fork、
-DSSE 证据格式，以及一层 thin 的 time travel 编排。
+DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用户两条补充
+（naive 判定引擎、race 默认反馈）与步骤 5/6/8/9/10 的可执行部分；本轮再补
+**L6 首个客户端**（Instruction 契约 + 最小 TUI）、`Kernel.submit` 的崩溃顺序、
+步骤 7 的 AppContainer 门（原语落地，本机实测不可用）。
 
-**实现状态（2026-10-29）：** `src/myagi/kernel/` 可导入；**kernel 232 个测试**
-（231 passed、1 个 ReFS 正向测试因本机无 ReFS 卷跳过；含 PG 相关 10 个，
-其中 9 个需要真库，未设 `MYAGI_TEST_PG_DSN` 时 9 个跳过）；
-全仓 **642 passed、1 skipped**；`mypy` 在 33 个源文件上无错误。新增第三方依赖是
-**可选的**：`psycopg`（PostgreSQL）与 `dulwich`（git commit/tree），
+**实现状态（2026-10-29）：** `src/myagi/kernel/` 可导入；**kernel 255 个测试**
+（253 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷、AppContainer 正向测试
+因本机无权限；含 PG 相关 10 个，其中 9 个需要真库，未设
+`MYAGI_TEST_PG_DSN` 时 9 个跳过）；全仓 **666 个测试，664 passed、2 skipped**；
+`mypy` 在 37 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
+（PostgreSQL）、`dulwich`（git commit/tree）、`duckdb`（只读对账），
 默认 `dependencies = []` 不变。具体命令见 §7。
 
 ---
@@ -26,9 +30,9 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。
 |---|---|---|
 | L1 工作契约 | `Goal` / `EvalCriterion` / `Policy` / `IntentConfig` 作为**数据**；Goal-Eval 覆盖检查；H4 的评价契约钉住 | 评分流程、自动评审、bootstrap 生成 |
 | L3 控制协调 | 动作三态 `PENDING / SUCCEEDED / FAILED`；同 id 幂等；取消后仍是 pending；预算预留/结算 | 两层批、超时、并发调度 |
-| L4 能力与效应 | 能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验；naive Grant 判定引擎（permit/forbid、模板链接） | 授权策略（谁在什么条件下发 grant）、OS 强制后端 |
+| L4 能力与效应 | 能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验；naive Grant 判定引擎（permit/forbid、模板链接）；AppContainer 受控原语（本机不可用，显式拒绝） | 授权策略（谁在什么条件下发 grant）、OS 边界的正向实测 |
 | L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、快照 diff、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件；可选 PG 台账、commit/tree、worktree fork、撤销当前快照、记录-重放；RDCW/USN 监控原语、DuckDB 只读对账 | 读守卫/工作集、冲突仲裁、重算、补偿执行 |
-| L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照） | TUI、web、session 管理界面 |
+| L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照）；`Instruction` 线上形态、`Gateway`、`ViewState`；最小 TUI（历史/差异/事实/待办 + `:write`/`:read`/`:diff`/`:retry`） | web、任务/收件箱模型、多客户端并发、两种交互形式的切换 |
 
 旧的 `metronome` / `record` / `io_gate` 保留为上一版原型，**不被新内核复用**。
 新内核在 `src/myagi/kernel/`，两条路径暂不互通；迁移是后续独立任务。
@@ -102,6 +106,10 @@ src/myagi/kernel/
 ├── query.py      DuckDB 只读对账层（可选）
 ├── refs.py       ReFS block cloning 受控原语（可选）
 ├── timeline.py   只读时间线（快照 + 动作 + 事实）
+├── interface.py  L6 契约：Instruction 编解码 + Gateway + ViewState
+├── render.py     纯渲染：显示宽度、帧布局（无终端 I/O）
+├── tui.py        最小 TUI 客户端（ANSI + msvcrt/termios，无新依赖）
+├── appcontainer.py 步骤 7 的 AppContainer 门（ctypes；本机不可用）
 └── cli.py        只读检查 CLI（`python -m myagi.kernel.cli`）
 ```
 
@@ -112,6 +120,8 @@ src/myagi/kernel/
 `monitor` 依赖 `state`（路径规范化）；`query` 是可选叶子；`bundle` 依赖 `attestation`/`facts`；
 `refs` 是可选叶子（ctypes）；
 `replay`、`attestation` 是叶子；`timeline` 依赖 `persist`/`state`/`actions`/`facts`；
+`interface` 依赖 `session`/`timeline`/`grants`；`render` 依赖 `interface`；
+`tui` 依赖 `interface`/`render`/`session`；`appcontainer` 是 ctypes 叶子；
 `cli` 依赖 `timeline`；`evidence` 依赖 `facts` 与 `objects`。
 
 ### 4.1 持久化（`persist.py`）
@@ -125,18 +135,20 @@ src/myagi/kernel/
 | `PersistentFactLog` | 每条事实一行 JSONL，追加后 fsync | 重放并验哈希链 |
 | `PersistentActionJournal` | 每次动作状态转移一行 JSONL | 重放、不可变字段一致、终态不可改写 |
 
-`open_kernel(...)` 是组合入口，返回 `(kernel, snapshot_log)`。**写成功后要显式
-`snapshot_log.append(kernel.snapshot)`**——这一版不把快照追加藏进 Kernel，
-因为"状态落盘"和"事实落盘"还不是一个原子操作。动作台账通过
-`actions_path=` 接入，pending 重启后仍可查询。
+`open_kernel(...)` 是组合入口，返回 `(kernel, snapshot_log)`。**写成功时快照
+先经 commit 钩子落盘，再写动作台账与执行事实**：`Kernel(commit=...)` 在
+`journal.succeed` 之前调用；提交失败会把动作记为 failed 并抛 `CommitFailed`，
+不报告成功（§4.13）。调用方不再需要、也不应该手工
+`snapshot_log.append(...)`——把顺序交回调用方就会重新引入"账上有、历史里没有"
+的崩溃窗口。动作台账通过 `actions_path=` 接入，pending 重启后仍可查询。
 
 `LooseObjectStore.at_git_dir(<repo>/.git)` 的对象可被 `git cat-file -p` 直接读出，
 测试 `test_kernel_persist.py::test_loose_store_is_git_compatible` 用 git CLI 核对过。
 
-**边界：** 崩溃可能留下"快照已写、事实未写"或反之；pending 动作会留下来。
-文件路径的 `PersistentActionJournal` 现在支持租约与过期对账（§4.2）；
-但**内核默认路径还没有把"先 commit、再 PG 单事务"固定成唯一顺序**，
-见 §6 的剩余缺口。
+**边界：** 快照与事实仍不是同一个原子操作，但顺序已经固定为
+"快照 → 台账 → 事实"。崩溃可能留下"快照已写、事实未写"；不会再留下
+"台账说成功、历史里没有这个快照"。pending 动作会留下来。
+文件路径的 `PersistentActionJournal` 现在支持租约与过期对账（§4.2）。
 
 ### 4.2 PostgreSQL 台账（`ledger_pg.py`）
 
@@ -300,6 +312,38 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 - 不做 NTFS 上的"悄悄普通复制"；本机无 ReFS 卷，所以正向测试显式跳过。
 - 它是 fork 物化的**可选加速**，不是 fork 语义的替代；git worktree 仍是默认。
 
+### 4.13 L6 接入契约与最小 TUI（`interface.py` / `render.py` / `tui.py`）
+
+**唯一写入口是一条 `Instruction`**；前端只编译，不判定、不持有权威状态。
+
+| 件 | 作用 |
+|---|---|
+| `Instruction` | source / subject / capability / target / arguments / version / snapshot / expected_blob / idempotency_key / trace；**严格解析，未知字段整体失败** |
+| `Instruction.to_request()` | 编译成内核 `Request`，之后与 CLI、未来的 web 完全同一条路径 |
+| `Gateway.open` | 打开状态目录，装入 `grants.jsonl`（**已发出的授权**，不是前端状态）；文件不存在等于没有授权 |
+| `Gateway.submit` | 返回 `Result`，含 `ConflictFeedback`；denied 不吞 |
+| `ViewState` | 当前快照、历史（含每步 diff）、pending、最近事实 |
+| `render` | 纯函数：给定宽高输出恰好一帧；CJK 按显示宽度截断 |
+| `tui` | ANSI + `msvcrt`/`termios`；`--once` 只画一帧，便于测试 |
+
+命令只有六个：`:write` / `:read` / `:diff` / `:retry` / `:refresh` / `:quit`。
+`:write` 用当前快照做基线；竞争返回 `stale_snapshot` / `superseded` 时，
+`:retry` 用当前快照与当前 blob 重编译同一条指令——**race 默认回到发起方**。
+
+**不做的**：任务/收件箱模型（01 §6.6 未定）、web 传输、多客户端并发。
+
+### 4.14 AppContainer 门（`appcontainer.py`）
+
+步骤 7 的原语：`CreateAppContainerProfile` + `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`。
+`probe()` 是**实测**，不是能力声明。本机（2026-10-29，管理员但 UAC 过滤令牌）：
+
+- `CreateAppContainerProfile` → `0x80070005`；
+- `CreateProcess`（security capabilities）→ `5`。
+
+所以 `AppContainerSandbox()` 抛 `AppContainerUnavailable`，不降级为裸跑；
+正向测试在可用机器上才跑（本机 skip）。AppContainer 是 partial：硬链接等
+别名逃逸仍在，是否可接受属 01 §6.3 的未定项，本模块不代答。
+
 ---
 
 ## 5. 对判据的落点
@@ -331,6 +375,10 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 | 04 步骤 8：证据 bundle | `bundle.EvidenceBundle` 整批摘要 + 签名 seam | `test_kernel_bundle.py` |
 | 04 步骤 9：ReFS 物化 | `refs.is_refs` / `refs.clone_file`（受控原语） | `test_kernel_refs.py` |
 | 04 步骤 10：只读对账 | `query.LedgerQuery`（DuckDB，可选） | `test_kernel_query.py` |
+| L6：指令唯一入口 | `interface.Instruction` 编解码；`Gateway.submit` 编译成 `Request` | `test_kernel_interface.py` |
+| 界面不持有状态 | `ViewState` 每次从 Kernel/Timeline 重读；TUI 不写状态目录 | `test_kernel_interface.py` |
+| 崩溃顺序 | `Kernel(commit=...)` 在 `journal.succeed` 之前；失败抛 `CommitFailed` | `test_kernel_commit.py` |
+| 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |
 
 ---
 
@@ -346,16 +394,15 @@ python -m myagi.kernel.cli --state .myagi --paths docs pending
 | 重算（重新推理） | 需要 provider 与 batch invariance | 只有记录-重放；不假装重算已实现 |
 | 补偿执行 | 需要真实外部副作用与 H2 授权 | `Capability.inverse` 只声明；执行逆元未接 |
 | 语义冲突仲裁（暂停 + 双方审计） | 01 §6.2 已确认，无成熟整体可抄 | 未实现；race 已有 typed feedback，语义审计编排仍缺 |
-| OS 强制边界（AppContainer） | 01 §6.2 已确认归 OS 层；阈值未到 | 内核只做进程内策略；`sandbox.py` 仍独立 |
+| OS 强制执行（正向） | 01 §6.2 已确认归 OS 层；本机 AppContainer 不可用 | 原语与拒绝路径已实现；`probe()` 报 `0x80070005`，正向测试 skip |
 | 被动监控接入工作区 | 已有 RDCW 在线事件 + USN 读取 | 未实现"读后检测 → 反馈/重取"的读守卫；未接工作集范围 |
 | 授权策略内容（谁写规则、默认值） | 01 §6.3 未定，需能负责的人 | 已有 naive 判定引擎；**没有预置策略内容** |
 | 两层批、超时、并发仲裁 | 01 §6.1 未定 | 单线程、同步调用 |
-| 崩溃原子性的强制顺序 | 组件已提供，但 Kernel 默认路径未固定"先 commit 后台账" | `TimeTravel.commit` 固定顺序；`Kernel.submit` 仍先写台账 |
 | pending 跨进程收敛 | 单进程已可对账；无调度器/重试策略 | 手动调用 `expired()` / `reconcile_expired()`；取消仍留 pending |
 | 签名 / 时间戳 / 布局验证 | 04 §9 步骤 8 阈值未到 | bundle 装配与签名 seam 已有；sigstore、RFC 3161、布局验证未接 |
 | 物化加速（ReFS block cloning） | 已有受控原语；本机无 ReFS 卷 | `refs.clone_file` 在非 ReFS 显式拒绝；正向测试跳过 |
 | 台账查询与写入同步 | 只读 DuckDB 层已有 | 导出/同步与 Parquet 冷归档调度未做 |
-| TUI / web | 01 §2.7、§6.6 | 无 |
+| TUI 之外的交互面 | 01 §6.6 的任务/收件箱模型、两种形式怎么切 | 最小 TUI 已有（历史/差异/事实/待办 + 指令）；web 与任务模型留白 |
 
 ---
 
@@ -390,6 +437,26 @@ uv pip install "duckdb>=2.0"   # 只读对账层，可选
 可选依赖写在 `pyproject.toml` 的 `[project.optional-dependencies]`；
 `dev` 组已包含它们，便于跑完整测试。
 
+### 7.1 最小 TUI
+
+状态目录要有 `grants.jsonl` 才允许写（默认拒绝）；每行一个 grant，
+由人或策略引擎写入，TUI 只读：
+
+```json
+{"grant_id":"g1","subject":"human:tui","capability":"write","version":1,"paths":["docs/"],"issued_by":"human:alice","issued_at":0,"expires_at":1790000000,"max_cost":0,"snapshot":null}
+```
+
+```powershell
+# 非交互：只画一帧，适合冒烟与测试
+.\.venv\Scripts\python.exe -m myagi.kernel.tui --state .state --paths docs --once
+
+# 交互：q 退出，j/k 选历史，tab 切视图，: 进命令
+.\.venv\Scripts\python.exe -m myagi.kernel.tui --state .state --paths docs
+```
+
+命令：`:write <path> <text>`、`:read <path>`、`:diff <before> <after>`、
+`:retry`、`:refresh`、`:quit`。`:retry` 用当前快照重编译上一条指令。
+
 ---
 
 ## 8. 与 04 §9 生长顺序的对照
@@ -402,7 +469,7 @@ uv pip install "duckdb>=2.0"   # 只读对账层，可选
 | 4 fork/撤销 | **本轮部分落地** | commit/tree、worktree fork、当前快照 undo；`--at-op` 与分歧操作未做 |
 | 5 被动监控 | **本轮落地原语** | RDCW 在线 + USN 查询/解析；读守卫与工作集范围未接 |
 | 6 Grant 判定 | **本轮落地引擎，策略未定** | naive 引擎（Cedar 形状子集）；cedarpy 撤出；规则内容仍由能负责的人定义 |
-| 7 OS 兜底 | 未开始 | 任何"执行外部命令"能力的前置闸门 |
+| 7 OS 兜底 | **本轮落原语，实测不可用** | `appcontainer.probe`/`AppContainerSandbox`；`CreateAppContainerProfile` 返回 `0x80070005`，不可用即拒绝；正向测试在可用机器上才跑 |
 | 8 证据 bundle | **本轮落地格式/seam** | `EvidenceBundle` 整批摘要 + 注入式签名；sigstore/RFC3161/布局验证未接 |
 | 9 物化加速 | **本轮落地受控原语** | `refs.is_refs`/`clone_file`；本机无 ReFS，正向测试跳过 |
 | 10 对账面 DuckDB | **本轮落地只读层** | `LedgerQuery`；导出/同步与冷归档调度未做 |

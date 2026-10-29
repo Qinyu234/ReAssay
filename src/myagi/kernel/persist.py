@@ -549,8 +549,10 @@ def open_kernel(
 ) -> tuple[Kernel, SnapshotLog]:
     """打开/创建一个持久化内核。
 
-    返回 `(kernel, snapshot_log)`。**写成功后要显式 `snapshot_log.append(...)`**；
-    这一版不把快照追加塞进 Kernel，避免把"事务边界"藏起来。
+    返回 `(kernel, snapshot_log)`。**写成功时快照会自动追加**：`Kernel`
+    的 commit 钩子先落快照链，再写动作台账与执行事实。因此调用方不需要、
+    也不应该再手工 `snapshot_log.append(...)`（重复追加同一快照是幂等的，
+    但把顺序交回调用方会重新引入"账上有、历史里没有"的崩溃窗口）。
     """
     store = LooseObjectStore(objects_dir)
     log = SnapshotLog(snapshots_path)
@@ -568,6 +570,9 @@ def open_kernel(
         verifier=verifier,
         facts=facts,
         journal=journal,
+        # 崩溃顺序：写成功时先追加快照链，再写动作台账与执行事实。
+        # 这样台账不会声称一个权威历史里不存在的快照。
+        commit=log.append,
     )
     log.ensure(workspace.current)
     return kernel, log
