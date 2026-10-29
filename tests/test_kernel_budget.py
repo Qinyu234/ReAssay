@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.kernel.budget import (
+from reassay.kernel.budget import (
     BudgetExceeded,
     BudgetLedger,
     Quote,

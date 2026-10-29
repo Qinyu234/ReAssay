@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from myagi.kernel import (
+from reassay.kernel import (
     BundleVerificationUnavailable,
     Envelope,
     EvidenceBundle,

@@ -20,13 +20,13 @@ from __future__ import annotations
 import pytest
 from conftest import read
 
-from myagi.io_gate import default_registry, FakeIoFile
-from myagi.metronome import FakeClock, LocalClock, Metronome, VirtualText
-from myagi.types import Workspace
+from reassay.io_gate import default_registry, FakeIoFile
+from reassay.metronome import FakeClock, LocalClock, Metronome, VirtualText
+from reassay.types import Workspace
 
 
 def _text() -> VirtualText:
-    return VirtualText(Workspace(name="myagi", paths=("docs/",)))
+    return VirtualText(Workspace(name="reassay", paths=("docs/",)))
 
 
 # ------------------------------------------------------------ 时钟本身
@@ -121,7 +121,7 @@ def test_snapshot_carries_wall_clock(metronome: Metronome, clock: FakeClock) -> 
 
 
 def test_snapshot_round_trips_with_wall(metronome: Metronome, clock: FakeClock) -> None:
-    from myagi.types import Snapshot
+    from reassay.types import Snapshot
 
     clock.current = 99.0
     metronome.tick()

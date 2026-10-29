@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from myagi.kernel import (
+from reassay.kernel import (
     ActionState,
     FactKind,
     Grant,

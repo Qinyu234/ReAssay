@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.kernel.contracts import (
+from reassay.kernel.contracts import (
     ConfigStatus,
     ContractError,
     Eval,

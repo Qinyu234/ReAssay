@@ -289,7 +289,7 @@ class WindowsDirectoryMonitor:
             )
         self._handle = int(handle)
         self._thread = threading.Thread(
-            target=self._run, name="myagi-rdcw", daemon=True
+            target=self._run, name="reassay-rdcw", daemon=True
         )
         self._thread.start()
 

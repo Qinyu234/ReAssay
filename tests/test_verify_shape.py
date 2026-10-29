@@ -31,9 +31,9 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.judgment import EvidenceRuleMissing
-from myagi.record import NotVerified, Record
-from myagi.types import Evidence, Kind, Provenance, Ref, Snapshot
+from reassay.judgment import EvidenceRuleMissing
+from reassay.record import NotVerified, Record
+from reassay.types import Evidence, Kind, Provenance, Ref, Snapshot
 
 
 @pytest.fixture()
@@ -148,7 +148,7 @@ class TestVerifyLeavesStateAlone:
     """**``verify`` 抛异常时不能改动记录。**"""
 
     def test_pending_stays_pending_after_shape_error(self, record_and_ref) -> None:
-        from myagi.types import Status
+        from reassay.types import Status
 
         record, ref, snap = record_and_ref
         with pytest.raises(NotVerified):
@@ -156,7 +156,7 @@ class TestVerifyLeavesStateAlone:
         assert record.get(ref).status is Status.PENDING
 
     def test_pending_stays_pending_after_rule_missing(self, record_and_ref) -> None:
-        from myagi.types import Status
+        from reassay.types import Status
 
         record, ref, snap = record_and_ref
         with pytest.raises(EvidenceRuleMissing):

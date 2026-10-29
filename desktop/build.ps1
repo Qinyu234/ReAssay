@@ -7,7 +7,7 @@ try {
     $mode = if ($Release) { @() } else { @("--debug") }
     npx tauri build @mode --no-bundle
     $profile = if ($Release) { "release" } else { "debug" }
-    $exe = Join-Path $PSScriptRoot "src-tauri\target\$profile\myagi-desktop.exe"
+    $exe = Join-Path $PSScriptRoot "src-tauri\target\$profile\reassay-desktop.exe"
 
     # DSH 的工作区被标成 Low 完整性；Low 进程创建 WebView2 会 E_ACCESSDENIED。
     # 这不是应用逻辑问题，给二进制改成 Medium 即可。

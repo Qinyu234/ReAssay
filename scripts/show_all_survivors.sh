@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.." || exit 1
 NEEDLE="${1:-}"
 
 python scripts/survivors.py "$NEEDLE" |
-  grep '^  myagi\.' |
+  grep '^  reassay\.' |
   sed 's/^  //' |
   while read -r key; do
     case "$key" in

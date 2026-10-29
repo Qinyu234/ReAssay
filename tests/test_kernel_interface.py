@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from myagi.kernel import (
+from reassay.kernel import (
     Gateway,
     GrantFileError,
     Instruction,
@@ -18,8 +18,8 @@ from myagi.kernel import (
     display_width,
     render,
 )
-from myagi.kernel.render import clip
-from myagi.kernel.tui import execute, run_once
+from reassay.kernel.render import clip
+from reassay.kernel.tui import execute, run_once
 
 
 def _grant_file(root: Path) -> Path:
@@ -181,7 +181,7 @@ def test_render_is_exactly_sized(tmp_path: Path) -> None:
 
     assert len(frame) == 24
     assert all(display_width(line) <= 100 for line in frame)
-    assert frame[0].startswith("MyAgi")
+    assert frame[0].startswith("Reassay")
 
 
 def test_render_narrow_and_cjk_do_not_overflow(tmp_path: Path) -> None:
@@ -207,7 +207,7 @@ def test_run_once_draws_a_frame(tmp_path: Path) -> None:
 
     text = run_once(state_dir=tmp_path, paths=("docs/",), width=80, height=20)
 
-    assert "MyAgi" in text
+    assert "Reassay" in text
     assert len(text.splitlines()) == 20
 
 

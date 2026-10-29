@@ -4,7 +4,7 @@
 #       bash scripts/show_mutant.sh Snapshot.from_json all
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-/tmp/myagi-wsl-venv}"
+export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-/tmp/reassay-wsl-venv}"
 
 FUNC="${1:?用法: show_mutant.sh <函数名，点号分隔> <id...|all>}"
 shift

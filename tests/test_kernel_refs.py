@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from myagi.kernel.refs import RefsUnavailable, clone_file, is_refs
+from reassay.kernel.refs import RefsUnavailable, clone_file, is_refs
 
 
 def test_ntfs_is_not_refs(tmp_path: Path) -> None:

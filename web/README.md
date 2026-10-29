@@ -19,11 +19,11 @@ npm run typecheck  # tsc --noEmit
 在仓库根目录：
 
 ```powershell
-uv run python -m myagi.kernel.server --state .state --paths docs --open
+uv run python -m reassay.kernel.server --state .state --paths docs --open
 ```
 
 服务只绑 `127.0.0.1`，端口由系统分配；URL 与 token 写在 `.state/server.json`。
-首页的 token 由服务端注入到 `<meta name="myagi-token">`，浏览器不需要手工配置。
+首页的 token 由服务端注入到 `<meta name="reassay-token">`，浏览器不需要手工配置。
 
 ## 它是什么
 

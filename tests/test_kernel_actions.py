@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.kernel.actions import (
+from reassay.kernel.actions import (
     ActionJournal,
     ActionState,
     DuplicateAction,

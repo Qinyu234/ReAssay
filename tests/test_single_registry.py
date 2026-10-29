@@ -38,9 +38,9 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.io_gate import FakeIoFile, default_registry
-from myagi.metronome import FakeClock, Metronome, VirtualText
-from myagi.types import (
+from reassay.io_gate import FakeIoFile, default_registry
+from reassay.metronome import FakeClock, Metronome, VirtualText
+from reassay.types import (
     Conflict,
     Instruction,
     InstructionKind,

@@ -233,7 +233,7 @@ class _Server(ThreadingHTTPServer):
 
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "MyAgi/1"
+    server_version = "Reassay/1"
     sys_version = ""
 
     @property
@@ -242,7 +242,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         """**不把 token/路径写进日志**；只有显式 verbose 才输出。"""
-        if os.environ.get("MYAGI_HTTP_LOG"):
+        if os.environ.get("REASSAY_HTTP_LOG"):
             super().log_message(format, *args)
 
     # ------------------------------------------------------------- 入口
@@ -363,10 +363,10 @@ class _Handler(BaseHTTPRequestHandler):
         data = candidate.read_bytes()
         if candidate.name == "index.html":
             text = data.decode("utf-8").replace(
-                "__MYAGI_TOKEN__", self._srv.token
+                "__REASSAY_TOKEN__", self._srv.token
             )
             text = text.replace(
-                "__MYAGI_CONTRACT__", str(INSTRUCTION_CONTRACT)
+                "__REASSAY_CONTRACT__", str(INSTRUCTION_CONTRACT)
             )
             data = text.encode("utf-8")
         return Response(status=200, body=data, content_type=content_type)
@@ -412,7 +412,7 @@ class KernelServer:
         self._token = token
         self._discovery = discovery
         self._thread = threading.Thread(
-            target=httpd.serve_forever, name="myagi-http", daemon=True
+            target=httpd.serve_forever, name="reassay-http", daemon=True
         )
 
     @classmethod
@@ -503,7 +503,7 @@ def _default_web_dir() -> Path | None:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="myagi-serve",
+        prog="reassay-serve",
         description="本地 HTTP 接入：只绑 127.0.0.1，token 在 <state>/server.json。",
     )
     parser.add_argument("--state", required=True, type=Path)
@@ -531,7 +531,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         web_dir=args.web_dir,
         allow_origins=tuple(args.allow_origin),
     )
-    print(f"MyAgi  {server.url}")
+    print(f"Reassay  {server.url}")
     print(f"token  {server.token}")
     print(f"state  {Path(args.state).resolve()}")
     print("Ctrl-C 停止。")

@@ -8,13 +8,13 @@ from __future__ import annotations
 
 from conftest import read, write
 
-from myagi.io_gate import default_registry, FakeIoFile
-from myagi.metronome import FakeClock, Metronome, VirtualText
-from myagi.types import Workspace
+from reassay.io_gate import default_registry, FakeIoFile
+from reassay.metronome import FakeClock, Metronome, VirtualText
+from reassay.types import Workspace
 
 
 def _text() -> VirtualText:
-    return VirtualText(Workspace(name="myagi", paths=("docs/",)))
+    return VirtualText(Workspace(name="reassay", paths=("docs/",)))
 
 
 def test_first_tick_establishes_the_baseline(metronome: Metronome) -> None:

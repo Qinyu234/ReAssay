@@ -1,10 +1,10 @@
 # `src/` — 代码
 
 **版本：** 0.9（2026-10-29 新增本地 HTTP 接入与浏览器客户端）
-**状态：** 两套并存：`myagi/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`myagi/kernel/` 是实现 02 纵向切片与 04 步骤 1–6、8–10 的 v1 内核（268 个测试，266 passed、2 skipped）。
+**状态：** 两套并存：`reassay/` 是 v0.2 原型（节拍器 + I/O 文件 + 两段式记录，411 个测试）；`reassay/kernel/` 是实现 02 纵向切片与 04 步骤 1–6、8–10 的 v1 内核（268 个测试，266 passed、2 skipped）。
 **上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)、[docs/04-design.md](../docs/04-design.md)
 
-> `myagi/` 的旧模块保留为原型，**不被 kernel 复用**，也暂不迁移。
+> `reassay/` 的旧模块保留为原型，**不被 kernel 复用**，也暂不迁移。
 > kernel 仍留白：授权策略内容、语义核验、评分、bootstrap、任务/收件箱模型、web。
 
 ---
@@ -30,7 +30,7 @@
 
 ## kernel v1（02 纵向切片 + 04 步骤 1–6、8–10）
 
-`myagi/kernel/` 是 02 §7 第 1、2 步的实现：**输入 → 授权 → 受控读写 → 记录 → 独立核验**。
+`reassay/kernel/` 是 02 §7 第 1、2 步的实现：**输入 → 授权 → 受控读写 → 记录 → 独立核验**。
 内核默认只操作内存、不碰磁盘、不启动进程、不调用模型；需要落盘时显式用 `persist.py`。
 
 | 文件 | 落什么 | 明确不做什么 |
@@ -65,7 +65,7 @@
 | `cli.py` | 只读检查 CLI | web、任务/收件箱模型 |
 
 ```python
-from myagi.kernel import Grant, Kernel, VersionedWorkspace
+from reassay.kernel import Grant, Kernel, VersionedWorkspace
 
 ws = VersionedWorkspace(paths=("docs/",))
 k = Kernel(ws)
@@ -112,13 +112,13 @@ k.write(subject="alice", target="docs/a.md", data=b"hi",
 
 | 文件 | 做什么 | 不做什么 |
 |---|---|---|
-| [`types.py`](myagi/types.py) | `Instruction` / `Outcome` / `Workspace` / `Lock` / `Entry` / `Snapshot` | 无逻辑 |
-| [`io_gate.py`](myagi/io_gate.py) | I/O 文件面：`FakeIoFile`（测试）/ `FileIoFile`（真实，JSON Lines） | 不判定、不区分来源 |
-| [`metronome.py`](myagi/metronome.py) | 文件变了才推进；执行指令；校验锁 | **不碰磁盘** |
-| [`record.py`](myagi/record.py) | 两段式历史 pending / verified | 不判定真伪 |
-| [`judgment.py`](myagi/judgment.py) | 只有一个 `raise` | **规则未定，不实现** |
-| [`sandbox.py`](myagi/sandbox.py) | **第二层边界**：三种模式，没有后端就拒绝 | **没有真正的强制后端** |
-| [`runners.py`](myagi/runners.py) | **唯一真正执行外部程序的模块** | 默认不放行任何命令 |
+| [`types.py`](reassay/types.py) | `Instruction` / `Outcome` / `Workspace` / `Lock` / `Entry` / `Snapshot` | 无逻辑 |
+| [`io_gate.py`](reassay/io_gate.py) | I/O 文件面：`FakeIoFile`（测试）/ `FileIoFile`（真实，JSON Lines） | 不判定、不区分来源 |
+| [`metronome.py`](reassay/metronome.py) | 文件变了才推进；执行指令；校验锁 | **不碰磁盘** |
+| [`record.py`](reassay/record.py) | 两段式历史 pending / verified | 不判定真伪 |
+| [`judgment.py`](reassay/judgment.py) | 只有一个 `raise` | **规则未定，不实现** |
+| [`sandbox.py`](reassay/sandbox.py) | **第二层边界**：三种模式，没有后端就拒绝 | **没有真正的强制后端** |
+| [`runners.py`](reassay/runners.py) | **唯一真正执行外部程序的模块** | 默认不放行任何命令 |
 
 ---
 
@@ -134,17 +134,17 @@ uv run radon cc src -s -a   # 全部 A / B；平均 A
 PostgreSQL 集成测试需要真实数据库；没有 DSN 时显式跳过：
 
 ```powershell
-$env:MYAGI_TEST_PG_DSN = "postgresql://postgres@127.0.0.1:5432/postgres"
+$env:REASSAY_TEST_PG_DSN = "postgresql://postgres@127.0.0.1:5432/postgres"
 uv run pytest tests/test_kernel_pg.py -q
 ```
 
 ### 一个完整回路
 
 ```python
-from myagi.io_gate import FileIoFile
-from myagi.metronome import Metronome, VirtualText
-from myagi.record import Record
-from myagi.types import Lock, Workspace
+from reassay.io_gate import FileIoFile
+from reassay.metronome import Metronome, VirtualText
+from reassay.record import Record
+from reassay.types import Lock, Workspace
 
 ws = Workspace(name="demo", paths=("docs/",), locks=(Lock("docs/spec.md", "冻结的规格"),))
 m = Metronome(io=FileIoFile("io.jsonl"), text=VirtualText(ws), record=Record())
@@ -228,7 +228,7 @@ e2e 里 `tick()` 连续两次 `advanced=True`，看着像重复执行。追下�
 
 ## 还没有的
 
-> kernel v1 的留白另见 [docs/03-kernel.md](../docs/03-kernel.md) §6。下表是原型 `myagi/` 的缺口。
+> kernel v1 的留白另见 [docs/03-kernel.md](../docs/03-kernel.md) §6。下表是原型 `reassay/` 的缺口。
 
 | 缺什么 | 为什么 |
 |---|---|

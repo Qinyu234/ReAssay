@@ -3,8 +3,8 @@
 //! 极薄的桌面壳：**不承载语义，只负责把本地 HTTP 页面装进窗口。**
 //!
 //! 启动顺序：
-//! 1. 找到仓库根（`MYAGI_ROOT` 或向上找 `pyproject.toml`）；
-//! 2. 用 `uv run python -m myagi.kernel.server` 拉起本地服务；
+//! 1. 找到仓库根（`REASSAY_ROOT` 或向上找 `pyproject.toml`）；
+//! 2. 用 `uv run python -m reassay.kernel.server` 拉起本地服务；
 //! 3. 等 `<state>/server.json` 出现，把窗口导航到它；
 //! 4. 退出时杀掉子进程。
 //!
@@ -45,7 +45,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to build MyAgi");
+        .expect("failed to build Reassay");
 
     app.run(|app_handle, event| {
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
@@ -61,9 +61,9 @@ fn start_and_navigate(
     state: &Arc<Mutex<Option<(Child, PathBuf)>>>,
 ) -> Result<(), String> {
     let root = find_root()?;
-    let state_dir = env::var("MYAGI_STATE")
+    let state_dir = env::var("REASSAY_STATE")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| root.join(".myagi"));
+        .unwrap_or_else(|_| root.join(".reassay"));
     fs::create_dir_all(&state_dir).map_err(|error| {
         format!("无法创建状态目录 {}：{error}", state_dir.display())
     })?;
@@ -72,7 +72,7 @@ fn start_and_navigate(
     // 上一次异常退出可能留下指向死端口的 server.json；先删掉再等新的。
     let _ = fs::remove_file(&discovery);
 
-    let paths = env::var("MYAGI_PATHS").unwrap_or_else(|_| "docs".to_string());
+    let paths = env::var("REASSAY_PATHS").unwrap_or_else(|_| "docs".to_string());
     let log_path = state_dir.join("desktop-server.log");
     let log = fs::File::create(&log_path)
         .map_err(|error| format!("无法写 {}：{error}", log_path.display()))?;
@@ -86,7 +86,7 @@ fn start_and_navigate(
             "run",
             "python",
             "-m",
-            "myagi.kernel.server",
+            "reassay.kernel.server",
             "--state",
         ])
         .arg(&state_dir)
@@ -104,8 +104,8 @@ fn start_and_navigate(
 
     let child = command.spawn().map_err(|error| {
         format!(
-            "无法启动 `uv run python -m myagi.kernel.server`：{error}\n\
-             确认 uv 在 PATH 上，或设置 MYAGI_ROOT / MYAGI_STATE。日志：{}",
+            "无法启动 `uv run python -m reassay.kernel.server`：{error}\n\
+             确认 uv 在 PATH 上，或设置 REASSAY_ROOT / REASSAY_STATE。日志：{}",
             log_path.display()
         )
     })?;
@@ -156,19 +156,19 @@ fn show_error(app: &AppHandle, message: &str) {
     if let Some(window) = app.get_webview_window("main") {
         let quoted =
             serde_json::to_string(message).unwrap_or_else(|_| "\"\"".into());
-        let _ = window.eval(&format!("window.myagiError({quoted});"));
+        let _ = window.eval(&format!("window.reassayError({quoted});"));
     }
     eprintln!("{message}");
 }
 
 fn find_root() -> Result<PathBuf, String> {
-    if let Ok(value) = env::var("MYAGI_ROOT") {
+    if let Ok(value) = env::var("REASSAY_ROOT") {
         let path = PathBuf::from(value);
         if path.join("pyproject.toml").is_file() {
             return Ok(path);
         }
         return Err(format!(
-            "MYAGI_ROOT={} 下没有 pyproject.toml",
+            "REASSAY_ROOT={} 下没有 pyproject.toml",
             path.display()
         ));
     }
@@ -182,7 +182,7 @@ fn find_root() -> Result<PathBuf, String> {
             return Ok(found);
         }
     }
-    Err("找不到 MyAgi 仓库根；设置 MYAGI_ROOT 指向包含 pyproject.toml 的目录。".into())
+    Err("找不到 Reassay 仓库根；设置 REASSAY_ROOT 指向包含 pyproject.toml 的目录。".into())
 }
 
 fn walk_up(start: &Path) -> Option<PathBuf> {

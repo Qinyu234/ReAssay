@@ -40,9 +40,13 @@ __all__ = [
 ]
 
 
-SNAPSHOT_TRAILER = b"MyAgi-Snapshot:"
-SNAPSHOT_DATA_TRAILER = b"MyAgi-Snapshot-Data:"
-_INDEX_NAME = "myagi-commits.jsonl"
+SNAPSHOT_TRAILER = b"Reassay-Snapshot:"
+SNAPSHOT_DATA_TRAILER = b"Reassay-Snapshot-Data:"
+# 旧名（MyAgi）的 trailer 已进历史 commit；改名后**双读**，绝不静默放弃旧历史。
+LEGACY_SNAPSHOT_TRAILER = b"MyAgi-Snapshot:"
+LEGACY_SNAPSHOT_DATA_TRAILER = b"MyAgi-Snapshot-Data:"
+_INDEX_NAME = "reassay-commits.jsonl"
+_LEGACY_INDEX_NAME = "myagi-commits.jsonl"
 _BRANCH = b"refs/heads/main"
 
 
@@ -197,7 +201,15 @@ class GitHistory:
         else:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             self._repo = Repo.init(str(self._path), mkdir=True)
-        self._index = SnapshotCommitIndex(self._path / _INDEX_NAME)
+        self._index = SnapshotCommitIndex(self._index_path())
+
+    def _index_path(self) -> Path:
+        """新名索引；旧名索引存在而新名不存在时继续读旧名（派生索引，可重建）。"""
+        index_path = self._path / _INDEX_NAME
+        legacy = self._path / _LEGACY_INDEX_NAME
+        if not index_path.exists() and legacy.exists():
+            return legacy
+        return index_path
 
     @property
     def path(self) -> Path:
@@ -222,7 +234,7 @@ class GitHistory:
         store: ObjectStore,
         at: datetime | float,
         message: str = "",
-        author: str = "MyAgi <myagi@localhost>",
+        author: str = "Reassay <reassay@localhost>",
     ) -> str:
         """写 tree/commit。**幂等：同一快照同一 commit 直接返回。**"""
         existing = self._index.get(snapshot.snapshot_id)
@@ -442,18 +454,20 @@ def _timestamp(at: datetime | float) -> int:
 
 
 def _snapshot_from_message(message: bytes) -> str | None:
-    for line in message.splitlines():
-        if line.startswith(SNAPSHOT_TRAILER):
-            value = line[len(SNAPSHOT_TRAILER):].strip()
-            return value.decode("ascii") if value else None
+    for key in (SNAPSHOT_TRAILER, LEGACY_SNAPSHOT_TRAILER):
+        for line in message.splitlines():
+            if line.startswith(key):
+                value = line[len(key):].strip()
+                return value.decode("ascii") if value else None
     return None
 
 
 def _snapshot_data_from_message(message: bytes) -> str | None:
-    for line in message.splitlines():
-        if line.startswith(SNAPSHOT_DATA_TRAILER):
-            value = line[len(SNAPSHOT_DATA_TRAILER):].strip()
-            return value.decode("ascii") if value else None
+    for key in (SNAPSHOT_DATA_TRAILER, LEGACY_SNAPSHOT_DATA_TRAILER):
+        for line in message.splitlines():
+            if line.startswith(key):
+                value = line[len(key):].strip()
+                return value.decode("ascii") if value else None
     return None
 
 

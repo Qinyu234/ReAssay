@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from myagi.kernel.server import KernelServer
-from myagi.kernel import (
+from reassay.kernel.server import KernelServer
+from reassay.kernel import (
     INSTRUCTION_CONTRACT,
     Gateway,
     Source,
@@ -241,7 +241,7 @@ def test_static_index_injects_token(tmp_path: Path) -> None:
     web = tmp_path / "web"
     web.mkdir()
     (web / "index.html").write_text(
-        "<meta name='token' content='__MYAGI_TOKEN__'>", encoding="utf-8"
+        "<meta name='token' content='__REASSAY_TOKEN__'>", encoding="utf-8"
     )
     running = KernelServer.start(
         state_dir=tmp_path, paths=("docs/",), web_dir=web

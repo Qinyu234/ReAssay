@@ -22,7 +22,7 @@
 ## 2. DSSE / SLSA / in-toto（格式与语义层）
 
 - **DSSE**：规范 v1.0.2，Apache-2.0；PAE + payloadType + payload + signatures；采用方 = in-toto/TUF/sigstore/gittuf/GUAC。"拒绝规范化"直接回应自研签名格式"重排字段验签失败"的经典坑。
-- **SLSA provenance**：**v1.2 是当前版（Approved），v1.1 已 Retired**；字段 = subject+digest、buildDefinition（externalParameters/internalParameters/resolvedDependencies）、runDetails。**语义注意**：SLSA 的 builder.id 是信任集中点，MyAgi 的 H1 要求证据独立于模型陈述——对应物是"签名者 ≠ 被证明的陈述者"。规范许可 Community Specification License 1.0。
+- **SLSA provenance**：**v1.2 是当前版（Approved），v1.1 已 Retired**；字段 = subject+digest、buildDefinition（externalParameters/internalParameters/resolvedDependencies）、runDetails。**语义注意**：SLSA 的 builder.id 是信任集中点，Reassay 的 H1 要求证据独立于模型陈述——对应物是"签名者 ≠ 被证明的陈述者"。规范许可 Community Specification License 1.0。
 - **in-toto**：PyPI 3.1.0（2026-04-25），Apache-2.0，Purdue/NYU/NJIT；**classifier 无 Windows**；发版慢（3.0.0 2024-05 → 3.1.0 2026-04）。**layout/link 与 R-3.2 同构度最高**（授权矩阵 + 独立签名证据条目 + 产物规则 CREATE/DELETE/MODIFY/ALLOW/DISALLOW/REQUIRE/MATCH）——抄语义，不装包。
 
 ## 3. RFC 3161 时间戳

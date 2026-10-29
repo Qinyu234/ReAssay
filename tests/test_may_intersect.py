@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.metronome import _may_intersect
+from reassay.metronome import _may_intersect
 
 
 @pytest.mark.parametrize(

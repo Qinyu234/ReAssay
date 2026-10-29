@@ -44,7 +44,7 @@ _PRIORITY = ("C", "B", "A")
 
 def main() -> int:
     proc = subprocess.run(
-        [sys.executable, "-m", "radon", "cc", "src/myagi", "-s", "-j"],
+        [sys.executable, "-m", "radon", "cc", "src/reassay", "-s", "-j"],
         capture_output=True,
         text=True,
         check=True,

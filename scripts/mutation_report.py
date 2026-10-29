@@ -4,7 +4,7 @@
 用法：
     uv run python scripts/mutation_report.py
 
-读 ``mutants/src/myagi/*.meta``（mutmut 的缓存），
+读 ``mutants/src/reassay/*.meta``（mutmut 的缓存），
 按函数分组输出存活数。**不依赖 ``mutmut results``**——
 那个命令在某些环境下返回空，而 meta 文件是 mutmut 自己写的真源。
 """
@@ -17,13 +17,13 @@ import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-MUTANTS = pathlib.Path("mutants/src/myagi")
+MUTANTS = pathlib.Path("mutants/src/reassay")
 SEP = "\u01c1"  # mutmut 的名字分隔符 ǁ
 
 
 def main() -> int:
     if not MUTANTS.exists():
-        print("找不到 mutants/src/myagi —— 先跑 scripts/run_mutation.sh")
+        print("找不到 mutants/src/reassay —— 先跑 scripts/run_mutation.sh")
         return 1
 
     survived: collections.Counter[str] = collections.Counter()

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.kernel.objects import MemoryObjectStore, git_blob_id
-from myagi.kernel.state import (
+from reassay.kernel.objects import MemoryObjectStore, git_blob_id
+from reassay.kernel.state import (
     OutOfScope,
     StaleSnapshot,
     Superseded,
@@ -157,7 +157,7 @@ def test_existing_store_is_shared() -> None:
 
 
 def test_snapshot_rejects_unsorted_or_duplicate_versions() -> None:
-    from myagi.kernel.state import StateSnapshot
+    from reassay.kernel.state import StateSnapshot
 
     with pytest.raises(ValueError):
         StateSnapshot(

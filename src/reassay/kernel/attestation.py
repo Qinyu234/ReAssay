@@ -45,7 +45,7 @@ PAE_PREFIX = b"DSSEv1 "
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 PROVENANCE_TYPE = "https://slsa.dev/provenance/v1"
 IN_TOTO_PAYLOAD_TYPE = "application/vnd.in-toto+json"
-DEFAULT_BUILD_TYPE = "https://myagi.local/build/v1"
+DEFAULT_BUILD_TYPE = "https://reassay.local/build/v1"
 
 
 class AttestationError(ValueError):

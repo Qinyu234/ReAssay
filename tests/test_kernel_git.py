@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from myagi.kernel import (
+from reassay.kernel import (
     GitError,
     GitHistory,
     LooseObjectStore,
@@ -51,7 +51,7 @@ def test_commit_is_git_readable_and_contains_snapshot(tmp_path: Path) -> None:
     assert commit != initial
 
     shown = _git(tmp_path / "repo", "cat-file", "-p", commit)
-    assert "MyAgi-Snapshot: " + workspace.current.snapshot_id in shown
+    assert "Reassay-Snapshot: " + workspace.current.snapshot_id in shown
     assert "docs" in _git(
         tmp_path / "repo", "cat-file", "-p", f"{commit}^{{tree}}"
     )
@@ -118,7 +118,7 @@ def test_index_can_be_rebuilt_from_commit_trailers(tmp_path: Path) -> None:
         expected_blob=None,
     )
     commit = history.commit_snapshot(workspace.current, store=store, at=101.0)
-    (tmp_path / "repo" / "myagi-commits.jsonl").unlink()
+    (tmp_path / "repo" / "reassay-commits.jsonl").unlink()
 
     rebuilt = GitHistory(tmp_path / "repo")
     rows = rebuilt.rebuild_index()
@@ -135,3 +135,52 @@ def test_index_rejects_two_commits_for_one_snapshot(tmp_path: Path) -> None:
     index.record(workspace.current, commit_id="a" * 40)
     with pytest.raises(GitError):
         index.record(workspace.current, commit_id="b" * 40)
+
+
+def test_legacy_myagi_trailer_commit_is_readable(tmp_path: Path) -> None:
+    """改名前的 commit 用 MyAgi-Snapshot 键；双读，绝不静默放弃旧历史。"""
+    workspace, store = _workspace(tmp_path)
+    history = GitHistory(tmp_path / "repo")
+    commit = history.commit_snapshot(workspace.current, store=store, at=100.0)
+    shown = _git(tmp_path / "repo", "cat-file", "-p", commit)
+    data_line = next(
+        line for line in shown.splitlines()
+        if line.startswith("Reassay-Snapshot-Data: ")
+    )
+    blob_id = data_line.split(": ", 1)[1]
+    legacy_msg = (
+        "snapshot\n\n"
+        f"MyAgi-Snapshot: {workspace.current.snapshot_id}\n"
+        f"MyAgi-Snapshot-Data: {blob_id}\n"
+    )
+    _git(tmp_path / "repo", "config", "user.email", "test@example.com")
+    _git(tmp_path / "repo", "config", "user.name", "Test")
+    tree_id = _git(
+        tmp_path / "repo", "rev-parse", f"{commit}^{{tree}}"
+    ).strip()
+    new_commit = _git(
+        tmp_path / "repo", "commit-tree", tree_id, "-p", commit,
+        "-m", legacy_msg,
+    ).strip()
+    _git(tmp_path / "repo", "update-ref", "refs/heads/main", new_commit)
+
+    restored = GitHistory(tmp_path / "repo").snapshot_from_commit(new_commit)
+    assert restored == workspace.current
+
+    fresh = GitHistory(tmp_path / "repo")
+    assert [row.snapshot_id for row in fresh.rebuild_index()] == [
+        workspace.current.snapshot_id
+    ]
+
+
+def test_legacy_myagi_index_file_is_used(tmp_path: Path) -> None:
+    """旧名索引文件存在而新名不存在时继续读旧名（派生索引，可重建）。"""
+    workspace, store = _workspace(tmp_path)
+    history = GitHistory(tmp_path / "repo")
+    history.commit_snapshot(workspace.current, store=store, at=100.0)
+    (tmp_path / "repo" / "reassay-commits.jsonl").rename(
+        tmp_path / "repo" / "myagi-commits.jsonl"
+    )
+
+    reopened = GitHistory(tmp_path / "repo")
+    assert reopened.commit_for(workspace.current.snapshot_id) is not None

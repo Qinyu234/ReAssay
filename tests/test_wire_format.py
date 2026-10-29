@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.types import (
+from reassay.types import (
     DEFAULT_USER,
     Conflict,
     Instruction,

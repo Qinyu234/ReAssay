@@ -44,9 +44,9 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.io_gate import default_registry, FakeIoFile
-from myagi.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
-from myagi.types import (
+from reassay.io_gate import default_registry, FakeIoFile
+from reassay.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
+from reassay.types import (
     Conflict,
     Instruction,
     InstructionVerb,
@@ -58,7 +58,7 @@ from myagi.types import (
     Workspace,
     digest,
 )
-from myagi.io_gate import slice_text
+from reassay.io_gate import slice_text
 
 # ------------------------------------------------------------------ 帮助
 
@@ -279,7 +279,7 @@ class TestDigest:
         assert digest("x") == digest("x")
 
     def test_digest_length(self) -> None:
-        from myagi.types import DIGEST_CHARS
+        from reassay.types import DIGEST_CHARS
 
         assert len(digest("anything")) == DIGEST_CHARS
         assert digest("") is not None

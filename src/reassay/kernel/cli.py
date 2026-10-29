@@ -1,4 +1,4 @@
-"""只读检查 CLI：`python -m myagi.kernel.cli`。
+"""只读检查 CLI：`python -m reassay.kernel.cli`。
 
 不是 TUI，也不是产品交互面——只是让人能在不起服务的情况下看清
 "现在在哪、历史是什么、谁还没收敛"。交互形态仍未设计。
@@ -22,8 +22,8 @@ def _short(value: str) -> str:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="myagi-kernel",
-        description="只读检查 MyAgi kernel 状态目录。",
+        prog="reassay-kernel",
+        description="只读检查 Reassay kernel 状态目录。",
     )
     parser.add_argument(
         "--state",

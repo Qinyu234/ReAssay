@@ -12,11 +12,11 @@ import dataclasses
 import pytest
 from conftest import cause_conflict, read, write
 
-from myagi.io_gate import FakeIoFile
-from myagi.judgment import EvidenceRuleMissing
-from myagi.metronome import Metronome
-from myagi.record import AlreadyFinal, NotVerified, Record, UnknownRef
-from myagi.types import (
+from reassay.io_gate import FakeIoFile
+from reassay.judgment import EvidenceRuleMissing
+from reassay.metronome import Metronome
+from reassay.record import AlreadyFinal, NotVerified, Record, UnknownRef
+from reassay.types import (
     Conflict,
     Evidence,
     Kind,

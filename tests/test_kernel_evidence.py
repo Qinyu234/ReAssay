@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.judgment import EvidenceRuleMissing
-from myagi.kernel.evidence import (
+from reassay.judgment import EvidenceRuleMissing
+from reassay.kernel.evidence import (
     ArtifactVerifier,
     Evidence,
     EvidenceKind,
@@ -13,7 +13,7 @@ from myagi.kernel.evidence import (
     SemanticVerifier,
     VerificationStatus,
 )
-from myagi.kernel.objects import MemoryObjectStore
+from reassay.kernel.objects import MemoryObjectStore
 
 
 def _setup() -> tuple[MemoryObjectStore, str]:

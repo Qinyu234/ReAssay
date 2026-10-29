@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from myagi.kernel import Grant, Timeline, open_kernel
-from myagi.kernel.cli import main
+from reassay.kernel import Grant, Timeline, open_kernel
+from reassay.kernel.cli import main
 
 
 def _state(tmp_path: Path) -> None:

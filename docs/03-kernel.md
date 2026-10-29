@@ -12,10 +12,10 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用�
 步骤 7 的 AppContainer 门（原语落地；先报 0x80070005，定位为 Low 完整性后正向通过）；
 以及**本地 HTTP 接入 + TypeScript 浏览器客户端**（`server.py` + `web/`）。
 
-**实现状态（2026-10-29）：** `src/myagi/kernel/` 可导入；**kernel 268 个测试**
+**实现状态（2026-10-29）：** `src/reassay/kernel/` 可导入；**kernel 268 个测试**
 （266 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
 拒绝路径在可用机器上显式 skip；正向用例已真实通过；含 PG 相关 10 个，其中 9 个需要真库，未设
-`MYAGI_TEST_PG_DSN` 时 9 个跳过）；全仓 **679 个测试，677 passed、2 skipped**；
+`REASSAY_TEST_PG_DSN` 时 9 个跳过）；全仓 **679 个测试，677 passed、2 skipped**；
 `mypy` 在 38 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
 （PostgreSQL）、`dulwich`（git commit/tree）、`duckdb`（只读对账），
 默认 `dependencies = []` 不变；浏览器客户端另有 `web/`（TypeScript + esbuild，
@@ -37,7 +37,7 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用�
 | L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照）；`Instruction` 线上形态、`Gateway`、`ViewState`；最小 TUI（历史/差异/事实/待办 + `:write`/`:read`/`:diff`/`:retry`） | web、任务/收件箱模型、多客户端并发、两种交互形式的切换 |
 
 旧的 `metronome` / `record` / `io_gate` 保留为上一版原型，**不被新内核复用**。
-新内核在 `src/myagi/kernel/`，两条路径暂不互通；迁移是后续独立任务。
+新内核在 `src/reassay/kernel/`，两条路径暂不互通；迁移是后续独立任务。
 
 ---
 
@@ -85,7 +85,7 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用�
 ## 4. 模块
 
 ```text
-src/myagi/kernel/
+src/reassay/kernel/
 ├── trace.py      W3C traceparent
 ├── objects.py    git blob 哈希 + 内存对象库
 ├── state.py      版本化工作区、快照、CAS 写入、rewind_to
@@ -113,7 +113,7 @@ src/myagi/kernel/
 ├── tui.py        最小 TUI 客户端（ANSI + msvcrt/termios，无新依赖）
 ├── server.py     本地 HTTP 接入（token / Host / Origin；dispatch 与 socket 分离）
 ├── appcontainer.py 步骤 7 的 AppContainer 门（ctypes；Low IL 拒绝）
-└── cli.py        只读检查 CLI（`python -m myagi.kernel.cli`）
+└── cli.py        只读检查 CLI（`python -m reassay.kernel.cli`）
 ```
 
 依赖方向：`session` 依赖其余模块；`persist` 依赖 `objects`/`state`/`facts`/`session`；
@@ -189,13 +189,13 @@ pending 动作会留下来。文件路径的 `PersistentActionJournal` 现在支
 ### 4.3 git 存史与 time travel（`git_history.py` / `time_travel.py`）
 
 - `GitHistory.commit_snapshot(snapshot, store=...)` 把快照版本表写成 git tree
-  与 commit，commit message 带 `MyAgi-Snapshot: <id>` 与
-  `MyAgi-Snapshot-Data: <blob>` 两个 trailer；同一快照幂等。
+  与 commit，commit message 带 `Reassay-Snapshot: <id>` 与
+  `Reassay-Snapshot-Data: <blob>` 两个 trailer；同一快照幂等。
 - `GitHistory.snapshot_from_commit()` 只读 git 对象即可恢复逐字快照；
   `rebuild_snapshots()` 从 commit 链重建全部快照。
 - `GitHistory.fork(snapshot_id, destination)` 用
   `git worktree add --detach <commit>` 从历史快照开独立工作区。
-- `GitHistory.rebuild_index()` 从 commit trailer 重建 `myagi-commits.jsonl`，
+- `GitHistory.rebuild_index()` 从 commit trailer 重建 `reassay-commits.jsonl`，
   证明权威方向是 **git → 索引**。
 - `TimeTravel.open(state_dir=..., paths=...)` 让工作区对象库直接使用
   `<state>/repo/.git/objects`，不产生第二份对象库。
@@ -245,10 +245,10 @@ pending 动作会留下来。文件路径的 `PersistentActionJournal` 现在支
 它**不创建文件、不追加、不修改**；空目录只会得到内存里的空基线。
 
 ```powershell
-python -m myagi.kernel.cli --state .myagi --paths docs status
-python -m myagi.kernel.cli --state .myagi --paths docs history
-python -m myagi.kernel.cli --state .myagi --paths docs diff <before> <after>
-python -m myagi.kernel.cli --state .myagi --paths docs pending
+python -m reassay.kernel.cli --state .reassay --paths docs status
+python -m reassay.kernel.cli --state .reassay --paths docs history
+python -m reassay.kernel.cli --state .reassay --paths docs diff <before> <after>
+python -m reassay.kernel.cli --state .reassay --paths docs pending
 ```
 
 这不是 TUI，也不是最终交互面。它只是让"现在在哪、历史是什么、谁还没收敛"
@@ -394,7 +394,7 @@ CreateProcess(security capabilities)   → 0
 **本地安全信封**（回环不是安全边界）：
 
 - 只绑 `127.0.0.1`，端口由系统分配，写进 `<state>/server.json`；
-- 启动时生成 Bearer token，同一文件与首页 `<meta name="myagi-token">` 注入；
+- 启动时生成 Bearer token，同一文件与首页 `<meta name="reassay-token">` 注入；
 - `Host` 只接受 `127.0.0.1:<port>` / `localhost:<port>`（挡 DNS rebinding）；
 - `Origin` 不在白名单直接 403；默认只看同源，开发期用 `--allow-origin`；
 - 强制 JSON POST、`Content-Length` 上限 1 MiB、拒绝 chunked；
@@ -416,15 +416,15 @@ CreateProcess(security capabilities)   → 0
 `http://127.0.0.1:<port>`，不复制前端、不复制内核。
 
 ```text
-myagi-desktop.exe
-  → 找仓库根（MYAGI_ROOT 或向上找 pyproject.toml）
-  → uv run python -m myagi.kernel.server --state <state> --paths <paths>
+reassay-desktop.exe
+  → 找仓库根（REASSAY_ROOT 或向上找 pyproject.toml）
+  → uv run python -m reassay.kernel.server --state <state> --paths <paths>
   → 等 <state>/server.json
   → window.location.replace(url)
   → 退出时 taskkill /PID <uv> /T /F，删 server.json
 ```
 
-- 启动参数用环境变量：`MYAGI_STATE`、`MYAGI_PATHS`（`;` 分隔）、`MYAGI_ROOT`；
+- 启动参数用环境变量：`REASSAY_STATE`、`REASSAY_PATHS`（`;` 分隔）、`REASSAY_ROOT`；
 - 服务日志写 `<state>/desktop-server.log`，启动失败显示在加载页；
 - **没有捆绑 Python**：依赖仓库与 `uv`，打包是后续独立任务；
 - **没有单实例锁**：两个窗口会各拉一个服务（端口不同、状态目录相同）；
@@ -512,7 +512,7 @@ PostgreSQL 集成测试需要**真实数据库**；没有 DSN 时 9 个测试显
 不伪装成通过：
 
 ```powershell
-$env:MYAGI_TEST_PG_DSN = "postgresql://postgres@127.0.0.1:5432/postgres"
+$env:REASSAY_TEST_PG_DSN = "postgresql://postgres@127.0.0.1:5432/postgres"
 .\.venv\Scripts\python.exe -m pytest tests/test_kernel_pg.py -q
 ```
 
@@ -542,10 +542,10 @@ uv pip install "duckdb>=2.0"   # 只读对账层，可选
 
 ```powershell
 # 非交互：只画一帧，适合冒烟与测试
-.\.venv\Scripts\python.exe -m myagi.kernel.tui --state .state --paths docs --once
+.\.venv\Scripts\python.exe -m reassay.kernel.tui --state .state --paths docs --once
 
 # 交互：q 退出，j/k 选历史，tab 切视图，: 进命令
-.\.venv\Scripts\python.exe -m myagi.kernel.tui --state .state --paths docs
+.\.venv\Scripts\python.exe -m reassay.kernel.tui --state .state --paths docs
 ```
 
 命令：`:write <path> <text>`、`:read <path>`、`:diff <before> <after>`、
@@ -565,7 +565,7 @@ npm run build
 cd ..
 
 # 起服务；--open 会打开浏览器
-uv run python -m myagi.kernel.server --state .state --paths docs --open
+uv run python -m reassay.kernel.server --state .state --paths docs --open
 ```
 
 服务只绑 `127.0.0.1`，URL 与 token 写在 `.state/server.json`；`Ctrl-C` 停止并
@@ -576,12 +576,12 @@ uv run python -m myagi.kernel.server --state .state --paths docs --open
 ```powershell
 cd desktop
 .\build.ps1                 # 需要 Rust + VS Build Tools + WebView2
-$env:MYAGI_STATE = "..\.state"
-$env:MYAGI_PATHS = "docs"
-.\src-tauri\target\debug\myagi-desktop.exe
+$env:REASSAY_STATE = "..\.state"
+$env:REASSAY_PATHS = "docs"
+.\src-tauri\target\debug\reassay-desktop.exe
 ```
 
-壳会自己拉起 `uv run python -m myagi.kernel.server`，等 `server.json` 后把窗口
+壳会自己拉起 `uv run python -m reassay.kernel.server`，等 `server.json` 后把窗口
 导航过去；关闭窗口时 `taskkill /T` 清掉进程树并删 `server.json`。
 `build.ps1` 会把 exe relabel 成 Medium——本机工作区是 Low，Low 进程开
 WebView2 会被拒绝。

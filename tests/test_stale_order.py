@@ -17,9 +17,9 @@ from __future__ import annotations
 import pytest
 from conftest import read, write
 
-from myagi.io_gate import default_registry, FakeIoFile
-from myagi.metronome import Metronome
-from myagi.types import Conflict, Status
+from reassay.io_gate import default_registry, FakeIoFile
+from reassay.metronome import Metronome
+from reassay.types import Conflict, Status
 
 
 # ------------------------------------------------- 两条 write 会互相覆盖
@@ -104,8 +104,8 @@ def test_overlap_is_order_dependent_content_difference() -> None:
     看起来不相交，但跑出来相交"。只有读写之后，两个动作要么都写同一路径、
     要么不写——判据不变，但不再需要那个绕。
     """
-    from myagi.metronome import VirtualText
-    from myagi.types import Lock, Workspace
+    from reassay.metronome import VirtualText
+    from reassay.types import Lock, Workspace
 
     ws = Workspace(
         name="w",
@@ -129,8 +129,8 @@ def test_verify_commutativity_directly() -> None:
 
     两条写**同一内容**，交换顺序结果相同 → 不冲突。
     """
-    from myagi.metronome import VirtualText
-    from myagi.types import Instruction, InstructionVerb, Kind, Workspace
+    from reassay.metronome import VirtualText
+    from reassay.types import Instruction, InstructionVerb, Kind, Workspace
 
     ws = Workspace(name="w", paths=("docs/",))
     text = VirtualText(ws)
@@ -154,8 +154,8 @@ def test_verify_commutativity_directly() -> None:
 
 def test_overlap_detects_order_dependence() -> None:
     """两条写不同内容 → 顺序依赖 → 算冲突。"""
-    from myagi.metronome import VirtualText
-    from myagi.types import Instruction, InstructionVerb, Kind, Workspace
+    from reassay.metronome import VirtualText
+    from reassay.types import Instruction, InstructionVerb, Kind, Workspace
 
     text = VirtualText(Workspace(name="w", paths=("docs/",)))
     m = Metronome(io=FakeIoFile(), text=text, clock=_clock(), interval=0, registry=default_registry())
@@ -170,8 +170,8 @@ def test_overlap_detects_order_dependence() -> None:
 
 def test_overlap_is_false_for_same_content() -> None:
     """两条写同样内容 → 顺序无关 → 不算冲突。"""
-    from myagi.metronome import VirtualText
-    from myagi.types import Instruction, InstructionVerb, Kind, Workspace
+    from reassay.metronome import VirtualText
+    from reassay.types import Instruction, InstructionVerb, Kind, Workspace
 
     text = VirtualText(Workspace(name="w", paths=("docs/",)))
     m = Metronome(io=FakeIoFile(), text=text, clock=_clock(), interval=0, registry=default_registry())
@@ -301,8 +301,8 @@ def test_read_never_conflicts_with_a_write(
 def test_clone_is_independent() -> None:
     """副本必须**完全独立**——共享任何可变状态，
     "各跑一次"就变成"互相干扰"。"""
-    from myagi.metronome import VirtualText
-    from myagi.types import Workspace
+    from reassay.metronome import VirtualText
+    from reassay.types import Workspace
 
     text = VirtualText(Workspace(name="w", paths=("docs/",)))
     text.apply("docs/a.md", "原文")
@@ -315,8 +315,8 @@ def test_clone_is_independent() -> None:
 
 
 def test_clone_starts_from_the_same_state() -> None:
-    from myagi.metronome import VirtualText
-    from myagi.types import Lock, Workspace
+    from reassay.metronome import VirtualText
+    from reassay.types import Lock, Workspace
 
     text = VirtualText(
         Workspace(name="w", paths=("docs/",), locks=(Lock("docs/p.md", "锁住"),))
@@ -327,6 +327,6 @@ def test_clone_starts_from_the_same_state() -> None:
 
 
 def _clock():
-    from myagi.metronome import FakeClock
+    from reassay.metronome import FakeClock
 
     return FakeClock()

@@ -447,7 +447,7 @@ def _interactive(gateway: Gateway) -> int:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="myagi-tui",
+        prog="reassay-tui",
         description="最小 L6 客户端：看历史、提交指令、接收反馈。",
     )
     parser.add_argument("--state", required=True, type=Path)

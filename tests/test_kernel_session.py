@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from myagi.kernel import (
+from reassay.kernel import (
     ActionPending,
     ActionState,
     BudgetLedger,
@@ -448,7 +448,7 @@ def test_generic_handler_failure_is_recorded_and_budget_released() -> None:
 
 def test_registering_without_inverse_is_rejected() -> None:
     kernel, _ = _kernel()
-    from myagi.kernel import InvalidGrant
+    from reassay.kernel import InvalidGrant
 
     with pytest.raises(InvalidGrant):
         kernel.register(
@@ -512,7 +512,7 @@ def test_handlers_are_version_specific() -> None:
 
 
 def _write_v2(context: object) -> HandlerResult:
-    from myagi.kernel import HandlerContext
+    from reassay.kernel import HandlerContext
 
     assert isinstance(context, HandlerContext)
     workspace = context.workspace

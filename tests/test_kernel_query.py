@@ -8,7 +8,7 @@ import pytest
 
 duckdb = pytest.importorskip("duckdb")
 
-from myagi.kernel import (  # noqa: E402
+from reassay.kernel import (  # noqa: E402
     FactKind,
     LedgerQuery,
     PersistentActionJournal,

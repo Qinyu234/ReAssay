@@ -3,7 +3,7 @@ r"""PostgreSQL 台账：真库集成测试（没有 DSN 时显式跳过）。
 运行方式：
 
 ```powershell
-$env:MYAGI_TEST_PG_DSN = "postgresql://postgres@127.0.0.1:5432/postgres"
+$env:REASSAY_TEST_PG_DSN = "postgresql://postgres@127.0.0.1:5432/postgres"
 .\.venv\Scripts\python.exe -m pytest tests/test_kernel_pg.py -q
 ```
 """
@@ -19,7 +19,7 @@ import pytest
 
 psycopg = pytest.importorskip("psycopg")
 
-from myagi.kernel import (  # noqa: E402
+from reassay.kernel import (  # noqa: E402
     FactKind,
     Grant,
     LedgerUnavailable,
@@ -30,16 +30,16 @@ from myagi.kernel import (  # noqa: E402
 
 
 def _dsn() -> str:
-    value = os.environ.get("MYAGI_TEST_PG_DSN", "")
+    value = os.environ.get("REASSAY_TEST_PG_DSN", "")
     if not value:
-        pytest.skip("没有设置 MYAGI_TEST_PG_DSN；PostgreSQL 集成测试跳过。")
+        pytest.skip("没有设置 REASSAY_TEST_PG_DSN；PostgreSQL 集成测试跳过。")
     return value
 
 
 @pytest.fixture()
 def ledger() -> Iterator[PgLedger]:
     dsn = _dsn()
-    schema = f"myagi_test_{uuid.uuid4().hex[:12]}"
+    schema = f"reassay_test_{uuid.uuid4().hex[:12]}"
     instance = PgLedger(dsn, schema=schema)
     instance.initialize()
     try:
@@ -148,7 +148,7 @@ def test_budget_quote_violation_is_recorded(ledger: PgLedger) -> None:
 
 
 def test_snapshot_index_records_commit(tmp_path: Path, ledger: PgLedger) -> None:
-    from myagi.kernel import GitHistory, LooseObjectStore, VersionedWorkspace
+    from reassay.kernel import GitHistory, LooseObjectStore, VersionedWorkspace
 
     store = LooseObjectStore(tmp_path / "objects")
     workspace = VersionedWorkspace(paths=("docs/",), store=store)
@@ -162,7 +162,7 @@ def test_snapshot_index_records_commit(tmp_path: Path, ledger: PgLedger) -> None
 
 
 def test_snapshot_index_rebuilds_from_git(tmp_path: Path, ledger: PgLedger) -> None:
-    from myagi.kernel import GitHistory, LooseObjectStore, VersionedWorkspace
+    from reassay.kernel import GitHistory, LooseObjectStore, VersionedWorkspace
 
     store = LooseObjectStore(tmp_path / "objects")
     workspace = VersionedWorkspace(paths=("docs/",), store=store)
@@ -182,7 +182,7 @@ def test_snapshot_index_rebuilds_from_git(tmp_path: Path, ledger: PgLedger) -> N
 
 def test_open_pg_kernel_survives_restart(tmp_path: Path) -> None:
     dsn = _dsn()
-    schema = f"myagi_kernel_{uuid.uuid4().hex[:12]}"
+    schema = f"reassay_kernel_{uuid.uuid4().hex[:12]}"
     state = tmp_path / "state"
     options = {
         "paths": ("docs/",),

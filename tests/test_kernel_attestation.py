@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from myagi.kernel import (
+from reassay.kernel import (
     AttestationError,
     Envelope,
     FactKind,
@@ -41,7 +41,7 @@ def test_envelope_round_trip_preserves_payload_bytes() -> None:
             resolved_dependencies=(
                 ResourceDescriptor(name="model:test", digest=(("sha256", "b" * 64),)),
             ),
-            builder_id="myagi.local",
+            builder_id="reassay.local",
         ),
     )
     envelope = statement.envelope((Signature(keyid="k1", sig=b"sig"),))

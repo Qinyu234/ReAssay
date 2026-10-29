@@ -6,7 +6,7 @@ import inspect
 
 import pytest
 
-from myagi.kernel.grants import (
+from reassay.kernel.grants import (
     Capability,
     CapabilityRegistry,
     Denial,

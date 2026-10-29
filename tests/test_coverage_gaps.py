@@ -18,9 +18,9 @@ from __future__ import annotations
 import pytest
 from conftest import LOCKED_PATH, write
 
-from myagi.io_gate import default_registry, FakeIoFile
-from myagi.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
-from myagi.types import (
+from reassay.io_gate import default_registry, FakeIoFile
+from reassay.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
+from reassay.types import (
     Conflict,
     Instruction,
     InstructionVerb,
@@ -198,9 +198,9 @@ def test_read_and_write_never_conflict() -> None:
 
 
 def test_record_iterates() -> None:
-    from myagi.record import Record
+    from reassay.record import Record
 
-    from myagi.types import Provenance, Snapshot
+    from reassay.types import Provenance, Snapshot
 
     rec = Record()
     snap = Snapshot(1, "d", "w", 0)
@@ -213,8 +213,8 @@ def test_record_iterates() -> None:
 
 
 def test_record_by_status() -> None:
-    from myagi.record import Record
-    from myagi.types import Provenance, Snapshot
+    from reassay.record import Record
+    from reassay.types import Provenance, Snapshot
 
     rec = Record()
     snap = Snapshot(1, "d", "w", 0)
@@ -231,7 +231,7 @@ def test_record_by_status() -> None:
 
 
 def test_fake_io_raw_write() -> None:
-    from myagi.io_gate import FakeIoFile
+    from reassay.io_gate import FakeIoFile
 
     io = FakeIoFile()
     io.write(_i(1, InstructionVerb.READ))
@@ -239,7 +239,7 @@ def test_fake_io_raw_write() -> None:
 
 
 def test_file_io_append_raw(tmp_path) -> None:
-    from myagi.io_gate import FileIoFile
+    from reassay.io_gate import FileIoFile
 
     p = tmp_path / "io.jsonl"
     p.write_text('{"kind":"meta"}\n', encoding="utf-8")

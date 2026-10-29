@@ -13,9 +13,9 @@ import pathlib
 import pytest
 from conftest import LOCKED_CONTENT, LOCKED_PATH, read, write
 
-from myagi.io_gate import default_registry, FakeIoFile
-from myagi.metronome import FakeClock, Metronome, VirtualText
-from myagi.types import Conflict, Kind, Lock, Workspace
+from reassay.io_gate import default_registry, FakeIoFile
+from reassay.metronome import FakeClock, Metronome, VirtualText
+from reassay.types import Conflict, Kind, Lock, Workspace
 
 ALL_ORIGINS = [Kind.HUMAN, Kind.MODEL, Kind.TOOL, Kind.ENVIRONMENT]
 
@@ -23,7 +23,7 @@ ALL_ORIGINS = [Kind.HUMAN, Kind.MODEL, Kind.TOOL, Kind.ENVIRONMENT]
 def _text() -> VirtualText:
     return VirtualText(
         Workspace(
-            name="myagi",
+            name="reassay",
             paths=("docs/",),
             locks=(Lock(path=LOCKED_PATH, content=LOCKED_CONTENT),),
         )
@@ -90,7 +90,7 @@ def test_a_human_write_is_locked_like_a_model_write(io: FakeIoFile) -> None:
 
 def _src(name: str) -> str:
     root = pathlib.Path(__file__).resolve().parent.parent
-    return (root / "src" / "myagi" / name).read_text(encoding="utf-8")
+    return (root / "src" / "reassay" / name).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("mod", ["metronome.py", "record.py"])

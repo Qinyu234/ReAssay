@@ -655,7 +655,7 @@ wheels = [
 ]
 
 [[package]]
-name = "myagi"
+name = "reassay"
 version = "0.0.1"
 source = { editable = "." }
 

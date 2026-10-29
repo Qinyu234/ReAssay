@@ -34,10 +34,10 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.io_gate import default_registry, FakeIoFile
-from myagi.metronome import FakeClock, Metronome, VirtualText
-from myagi.record import Record
-from myagi.types import (
+from reassay.io_gate import default_registry, FakeIoFile
+from reassay.metronome import FakeClock, Metronome, VirtualText
+from reassay.record import Record
+from reassay.types import (
     Conflict,
     Kind,
     Provenance,
@@ -202,7 +202,7 @@ class TestResolutionRefs:
 
     def test_conflict_entries_have_distinct_refs(self) -> None:
         """两条冲突记录**指纹不能相同**——否则 pending 清单里分不清。"""
-        from myagi.io_gate import default_registry, parse_instructions
+        from reassay.io_gate import default_registry, parse_instructions
 
         rows = [
             '{"verb": "write", "target": "docs/a.md", "arg": {"content": "甲"}}',

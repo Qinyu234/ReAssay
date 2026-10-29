@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from myagi.kernel.replay import (
+from reassay.kernel.replay import (
     ReplayConflict,
     ReplayMiss,
     ReplayStore,

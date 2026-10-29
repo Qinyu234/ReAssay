@@ -5,11 +5,11 @@
 #   bash scripts/show_survivors.sh Record.append   # 只含 Record.append 的
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-/tmp/myagi-wsl-venv}"
+export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-/tmp/reassay-wsl-venv}"
 
 KEY="${1:-}"
 
-# mutmut results 每行形如 "    myagi.types.x_digest__mutmut_3: survived"
+# mutmut results 每行形如 "    reassay.types.x_digest__mutmut_3: survived"
 # 先把行首空白和 " survived" 都去掉，得到纯名字
 NAMES=$(uv run mutmut results 2>/dev/null | grep 'survived' | sed -e 's/^[[:space:]]*//' -e 's/: survived$//' -e 's/: no tests$//' -e 's/: timeout$//')
 

@@ -42,7 +42,7 @@ DSH 的做法（一手，本机 ASAR）：
 
 ## 现在实际强制到什么程度
 
-步骤 7 的原语在 `myagi.kernel.appcontainer`：`CreateAppContainerProfile` +
+步骤 7 的原语在 `reassay.kernel.appcontainer`：`CreateAppContainerProfile` +
 `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`，默认零 capability（不联网），
 工作目录按 container SID 授 ACL。**它是 partial 边界**（硬链接等别名逃逸）。
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from myagi.kernel import (
+from reassay.kernel import (
     AppContainerSandbox,
     AppContainerTimeout,
     AppContainerUnavailable,
@@ -45,7 +45,7 @@ def test_unavailable_sandbox_refuses_to_run() -> None:
 
 
 def test_profile_name_length_is_bounded() -> None:
-    from myagi.kernel.appcontainer import AppContainerError
+    from reassay.kernel.appcontainer import AppContainerError
 
     with pytest.raises(AppContainerError):
         profile_sid("x" * 65)

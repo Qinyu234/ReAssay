@@ -18,7 +18,7 @@ import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-MUTANTS = pathlib.Path("mutants/src/myagi")
+MUTANTS = pathlib.Path("mutants/src/reassay")
 SEP = "\u01c1"
 
 

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MyAgi",
+  "productName": "Reassay",
   "version": "0.1.0",
-  "identifier": "dev.myagi.desktop",
+  "identifier": "dev.reassay.desktop",
   "build": {
     "frontendDist": "../loader"
   },
@@ -10,7 +10,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "MyAgi",
+        "title": "Reassay",
         "url": "index.html",
         "width": 1440,
         "height": 900,

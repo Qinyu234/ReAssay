@@ -10,9 +10,9 @@ import dataclasses
 import pytest
 from conftest import LOCKED_CONTENT, LOCKED_PATH, write
 
-from myagi.io_gate import FakeIoFile
-from myagi.metronome import Metronome, NotFound, VirtualText
-from myagi.types import Conflict, Workspace, _normalize
+from reassay.io_gate import FakeIoFile
+from reassay.metronome import Metronome, NotFound, VirtualText
+from reassay.types import Conflict, Workspace, _normalize
 
 
 def test_workspace_is_immutable(workspace: Workspace) -> None:

@@ -13,13 +13,13 @@ import json
 import pytest
 from conftest import read, write
 
-from myagi.io_gate import default_registry, FakeIoFile
-from myagi.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
-from myagi.types import Instruction, InstructionVerb, Kind, Workspace
+from reassay.io_gate import default_registry, FakeIoFile
+from reassay.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
+from reassay.types import Instruction, InstructionVerb, Kind, Workspace
 
 
 def _text() -> VirtualText:
-    return VirtualText(Workspace(name="myagi", paths=("docs/",)))
+    return VirtualText(Workspace(name="reassay", paths=("docs/",)))
 
 
 # ------------------------------------------------------ 只有读写两个动词
@@ -147,7 +147,7 @@ def test_apply_only_when_no_conflict(
 
 
 def test_file_io_reads_instructions_from_disk(tmp_path) -> None:
-    from myagi.io_gate import FileIoFile
+    from reassay.io_gate import FileIoFile
 
     p = tmp_path / "io.jsonl"
     p.write_text('{"kind":"meta","workspace":"demo"}\n', encoding="utf-8")
@@ -177,8 +177,8 @@ def test_file_io_reads_instructions_from_disk(tmp_path) -> None:
 
 def test_appended_outcome_is_a_complete_json_line(tmp_path) -> None:
     """**写回的行必须能被原样读回。**"""
-    from myagi.io_gate import FileIoFile
-    from myagi.types import Conflict, Outcome
+    from reassay.io_gate import FileIoFile
+    from reassay.types import Conflict, Outcome
 
     p = tmp_path / "io.jsonl"
     p.write_text('{"kind":"meta"}\n', encoding="utf-8")
@@ -208,8 +208,8 @@ def test_appended_outcome_is_a_complete_json_line(tmp_path) -> None:
 
 
 def test_appended_outcome_round_trips(tmp_path) -> None:
-    from myagi.io_gate import FileIoFile
-    from myagi.types import Conflict, Outcome
+    from reassay.io_gate import FileIoFile
+    from reassay.types import Conflict, Outcome
 
     p = tmp_path / "io.jsonl"
     p.write_text('{"kind":"meta"}\n', encoding="utf-8")
@@ -226,8 +226,8 @@ def test_appended_outcome_round_trips(tmp_path) -> None:
 
 def test_appending_does_not_disturb_existing_lines(tmp_path) -> None:
     """**追加**不改前面的行——行式格式的全部意义。"""
-    from myagi.io_gate import FileIoFile
-    from myagi.types import Conflict, Outcome
+    from reassay.io_gate import FileIoFile
+    from reassay.types import Conflict, Outcome
 
     p = tmp_path / "io.jsonl"
     p.write_text('{"kind":"meta"}\n', encoding="utf-8")
@@ -243,7 +243,7 @@ def test_appending_does_not_disturb_existing_lines(tmp_path) -> None:
 
 
 def test_bad_json_names_the_line(tmp_path) -> None:
-    from myagi.io_gate import FileIoFile, IoError_
+    from reassay.io_gate import FileIoFile, IoError_
 
     p = tmp_path / "bad.jsonl"
     p.write_text('{"kind":"meta"}\nnot json\n', encoding="utf-8")
@@ -252,7 +252,7 @@ def test_bad_json_names_the_line(tmp_path) -> None:
 
 
 def test_missing_file_is_explicit(tmp_path) -> None:
-    from myagi.io_gate import FileIoFile, IoError_
+    from reassay.io_gate import FileIoFile, IoError_
 
     with pytest.raises(IoError_, match="不存在"):
         FileIoFile(str(tmp_path / "nope.jsonl")).fingerprint()

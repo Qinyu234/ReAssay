@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>MyAgi</title>
+<title>Reassay</title>
 <style>
   :root { color-scheme: light; }
   body {
@@ -30,13 +30,13 @@
 <body>
 <div class="box">
   <div class="brand">m.</div>
-  <div class="title">MyAgi</div>
+  <div class="title">Reassay</div>
   <div class="hint" id="hint"><span class="spinner"></span>正在启动本地内核…</div>
   <div class="error" id="error"></div>
 </div>
 <script>
   // Rust 侧启动失败或超时会写进来；成功则整页被导航到本地 HTTP。
-  window.myagiError = function (message) {
+  window.reassayError = function (message) {
     document.getElementById("hint").textContent = "启动失败";
     document.getElementById("error").textContent = message;
   };

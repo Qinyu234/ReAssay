@@ -33,15 +33,15 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from myagi.io_gate import (
+from reassay.io_gate import (
     FakeIoFile,
     PreprocessError,
     default_registry,
     parse_instructions,
     slice_text,
 )
-from myagi.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
-from myagi.types import (
+from reassay.metronome import FakeClock, Metronome, VirtualText, handle_text_verb
+from reassay.types import (
     Conflict,
     Instruction,
     InstructionVerb,
@@ -448,7 +448,7 @@ def test_check_never_writes(target: str, content: str) -> None:
 @settings(max_examples=100)
 def test_snapshot_identity_is_injective_on_tick(seq: int) -> None:
     """不同拍的**身份不同**——否则"指认快照"就指认不出东西。"""
-    from myagi.types import Snapshot
+    from reassay.types import Snapshot
 
     a = Snapshot(tick=seq, io_digest=digest("x"), workspace="w", read_seq=seq)
     b = Snapshot(tick=seq + 1, io_digest=digest("x"), workspace="w", read_seq=seq + 1)
@@ -458,7 +458,7 @@ def test_snapshot_identity_is_injective_on_tick(seq: int) -> None:
 @given(seq=st.integers(min_value=0, max_value=1000), conflicts=st.integers(min_value=0, max_value=3))
 @settings(max_examples=50)
 def test_clean_snapshot_iff_no_conflicts(seq: int, conflicts: int) -> None:
-    from myagi.types import Snapshot
+    from reassay.types import Snapshot
 
     snap = Snapshot(
         tick=seq, io_digest="d", workspace="w", read_seq=seq, conflicts=conflicts

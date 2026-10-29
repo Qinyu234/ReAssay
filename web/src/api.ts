@@ -5,7 +5,7 @@ import type {
 } from "./types.js";
 
 const token =
-  document.querySelector<HTMLMetaElement>('meta[name="myagi-token"]')
+  document.querySelector<HTMLMetaElement>('meta[name="reassay-token"]')
     ?.content ?? "";
 
 export class ApiError extends Error {

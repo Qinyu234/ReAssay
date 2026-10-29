@@ -4,9 +4,9 @@
 它不复制前端，也不复制内核：启动 Python 的本地 HTTP 服务，然后把窗口导航到它。
 
 ```text
-myagi-desktop.exe
-  └─ 找仓库根（MYAGI_ROOT 或向上找 pyproject.toml）
-  └─ uv run python -m myagi.kernel.server --state <state> --paths <paths>
+reassay-desktop.exe
+  └─ 找仓库根（REASSAY_ROOT 或向上找 pyproject.toml）
+  └─ uv run python -m reassay.kernel.server --state <state> --paths <paths>
   └─ 等 <state>/server.json
   └─ window.location.replace(http://127.0.0.1:<port>)
   └─ 退出时 taskkill /T 子进程树，删 server.json
@@ -27,21 +27,21 @@ cd desktop
 .\build.ps1 -Release   # release
 ```
 
-产物：`src-tauri/target/<profile>/myagi-desktop.exe`。
+产物：`src-tauri/target/<profile>/reassay-desktop.exe`。
 
 **为什么要 relabel**：当前工作区被 DSH 标成 Low 完整性，Low 进程创建 WebView2
 会 `E_ACCESSDENIED`。`build.ps1` 会把 exe 改成 Medium；手工构建时也要做：
 
 ```powershell
-icacls .\src-tauri\target\debug\myagi-desktop.exe /setintegritylevel Medium
+icacls .\src-tauri\target\debug\reassay-desktop.exe /setintegritylevel Medium
 ```
 
 ## 运行
 
 ```powershell
-$env:MYAGI_STATE = "C:\path\to\state"   # 默认 <repo>/.myagi
-$env:MYAGI_PATHS = "docs"               # 多个前缀用 ; 分隔
-.\src-tauri\target\debug\myagi-desktop.exe
+$env:REASSAY_STATE = "C:\path\to\state"   # 默认 <repo>/.reassay
+$env:REASSAY_PATHS = "docs"               # 多个前缀用 ; 分隔
+.\src-tauri\target\debug\reassay-desktop.exe
 ```
 
 状态目录里需要 `grants.jsonl` 才允许写，浏览器主体是 `human:web`。

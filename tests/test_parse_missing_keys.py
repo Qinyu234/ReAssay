@@ -38,13 +38,13 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.io_gate import (
+from reassay.io_gate import (
     PreprocessError,
     default_registry,
     parse_instructions,
     slice_text,
 )
-from myagi.types import InstructionVerb, Kind, Slicing
+from reassay.types import InstructionVerb, Kind, Slicing
 
 
 def _parse(chunks: list[str]):
@@ -108,9 +108,9 @@ class TestMissingTarget:
 
     def test_missing_target_is_out_of_scope_downstream(self) -> None:
         """空目标进入节拍器后应当是**范围外**，而不是被当成合法路径。"""
-        from myagi.io_gate import FakeIoFile
-        from myagi.metronome import FakeClock, Metronome, VirtualText
-        from myagi.types import Workspace
+        from reassay.io_gate import FakeIoFile
+        from reassay.metronome import FakeClock, Metronome, VirtualText
+        from reassay.types import Workspace
 
         [instruction] = _parse(['{"verb": "write", "arg": {"content": "x"}}'])
         io = FakeIoFile()

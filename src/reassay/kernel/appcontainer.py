@@ -51,7 +51,7 @@ __all__ = [
     "delete_profile",
 ]
 
-DEFAULT_PROFILE = "MyAgi.Sandbox"
+DEFAULT_PROFILE = "Reassay.Sandbox"
 _MAX_PROFILE_LENGTH = 64
 
 _HRESULT_ALREADY_EXISTS = 0x800700B7 - 0x100000000
@@ -356,7 +356,7 @@ def profile_sid(name: str = DEFAULT_PROFILE) -> str:
     apis = _apis()
     sid = ctypes.c_void_p()
     result = int(apis.userenv.CreateAppContainerProfile(
-        name, name, "MyAgi executor sandbox", None, 0, ctypes.byref(sid)
+        name, name, "Reassay executor sandbox", None, 0, ctypes.byref(sid)
     ))
     if result < 0 and result not in (
         _HRESULT_ALREADY_EXISTS,

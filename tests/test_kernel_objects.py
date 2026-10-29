@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.kernel.objects import (
+from reassay.kernel.objects import (
     MemoryObjectStore,
     ObjectCorruption,
     UnknownObject,

@@ -23,6 +23,7 @@
 | **[policy-engines.md](policy-engines.md)** | **L4 Grant 判定引擎实证**：OPA / Cedar（模板链接=可撤销授权）/ SpiceDB / Casbin / MCP 新修订 |
 | **[provenance-attestation.md](provenance-attestation.md)** | **H1 证据链零件实证**：sigstore / DSSE / SLSA v1.2 / in-toto / RFC 3161 / Tessera |
 | **[time-travel-primitives.md](time-travel-primitives.md)** | **time travel 脊柱实证**：7 原语 × 成熟机制 × Windows；重放与推理确定性无关 |
+| **[naming-candidates.md](naming-candidates.md)** | **改名查重（MyAgi→Reassay，已定案）**：PyPI/GitHub/商标矩阵、功能查重（kedge 等）、§8 定名与 §6 波及范围 |
 
 **为什么合并**：原本是 `pi-analysis` / `cape-frameworks-analysis` / `external-practice-reversals` / `topic4-5-industry-practice` / `swe-skills-practice` 五份，互相重复引用 Pi 和 Claude Code。合并后只有一处陈述。
 
@@ -50,6 +51,7 @@
 | **L4 Grant 判定引擎：Cedar 还是 OPA** | [policy-engines.md](policy-engines.md) |
 | **H1 证据链：sigstore / 时间戳 / 透明日志** | [provenance-attestation.md](provenance-attestation.md) |
 | **time travel 7 原语：每个抄谁** | [time-travel-primitives.md](time-travel-primitives.md) |
+| **改名查重与定名（MyAgi→Reassay）** | [naming-candidates.md](naming-candidates.md) |
 | **我们独有的四条** | [module-mapping.md](module-mapping.md) §10 |
 
 ---

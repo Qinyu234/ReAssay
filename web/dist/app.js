@@ -1,5 +1,5 @@
 // src/api.ts
-var token = document.querySelector('meta[name="myagi-token"]')?.content ?? "";
+var token = document.querySelector('meta[name="reassay-token"]')?.content ?? "";
 var ApiError = class extends Error {
   constructor(status, code, message) {
     super(message);

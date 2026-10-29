@@ -41,7 +41,7 @@
 - **对应需要**：01 §6.1 三态命名、失败分流、重试退避。
 - **成熟度**：5.6.3；BSD-3-Clause；官方 PyPI 描述明言 **"we don't support Microsoft Windows"**。**一手**：PyPI JSON + Celery docs。
 - **可照搬/不照搬**：照搬状态命名与单向前进（PENDING→RECEIVED→STARTED→SUCCESS/FAILURE/RETRY/REVOKED）与 `acks_late` 表达的交付保证两难；**不照搬** PENDING=未知的语义与默认执行前 ack（崩溃任务永远停在 PENDING 无人收敛）。
-- **意外度**：高（反常识）。若照抄专家会抄错对象——它证明 01 §6.1 的三态设计不是自创，也证明"pending 必须可收敛"是 MyAgi 自己的强要求。
+- **意外度**：高（反常识）。若照抄专家会抄错对象——它证明 01 §6.1 的三态设计不是自创，也证明"pending 必须可收敛"是 Reassay 自己的强要求。
 - **归类**：通用基础件（库）。
 
 ## 4. Temporal — 领域专家；抄 5 条语义，不装服务

@@ -14,13 +14,13 @@ import json
 
 import pytest
 
-from myagi.io_gate import (
+from reassay.io_gate import (
     PreprocessError,
     default_registry,
     parse_instructions,
     slice_text,
 )
-from myagi.types import Kind, Slicing
+from reassay.types import Kind, Slicing
 
 
 # ------------------------------------------------------------ 定位

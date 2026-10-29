@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from myagi.kernel import Gateway, Instruction, Source
+from reassay.kernel import Gateway, Instruction, Source
 
 pytest.importorskip("dulwich")
 
-from myagi.kernel.git_history import GitHistory  # noqa: E402
+from reassay.kernel.git_history import GitHistory  # noqa: E402
 
 
 def _gateway(root: Path) -> Gateway:

@@ -30,7 +30,7 @@ FORBIDDEN = {
 # 这些模块会直接碰文件系统
 FS_MODULES = {"pathlib", "os", "io"}
 
-SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "myagi"
+SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "reassay"
 
 
 def _imports(path: pathlib.Path) -> set[str]:
@@ -101,9 +101,9 @@ def test_metronome_has_no_polling_loop() -> None:
 
 def test_core_is_testable_without_real_environment() -> None:
     """**能用假件跑完整拍**——这是零磁盘的全部意义。"""
-    from myagi.io_gate import FakeIoFile, default_registry
-    from myagi.metronome import FakeClock, Metronome, VirtualText
-    from myagi.types import Instruction, InstructionVerb, Kind, Workspace
+    from reassay.io_gate import FakeIoFile, default_registry
+    from reassay.metronome import FakeClock, Metronome, VirtualText
+    from reassay.types import Instruction, InstructionVerb, Kind, Workspace
 
     io = FakeIoFile()
     io.write(

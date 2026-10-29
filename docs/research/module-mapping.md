@@ -111,7 +111,7 @@ Pi `durable` 规范 §1 的八条不变量，我们取了六条（原样）：
 | 7. **条目自带完整来源（全量寻址，无增量链）** | #7 |
 | 8. 记录独立，可单独 `blame` | #5 |
 
-**这一块几乎可以直接对着写。** 代码见 [`src/myagi/record.py`](../../src/myagi/record.py)。
+**这一块几乎可以直接对着写。** 代码见 [`src/reassay/record.py`](../../src/reassay/record.py)。
 
 ### 3.2 改了哪两条，为什么
 
@@ -190,7 +190,7 @@ Chord 在**上下文组装那一刻**做权限判定。这是一个**时机**，
 
 对照表在这里的作用是**反向的**：它确认了**确实没有人做过这件事**，所以不能"参照着改"，只能从零定。
 
-**当前状态**：`src/myagi/judgment.py` **没有签名、没有分支**，只有一个入口 `authority_is_unresolved()`，**永远抛 `EvidenceRuleMissing`**。见 [02-design §11.1](../archive/2026-10-26-requirements-reset/02-design.md)——旧版"完整签名 + 一句 raise"留下 51 个不可判分支，是**签名在撒谎**，已拆掉。
+**当前状态**：`src/reassay/judgment.py` **没有签名、没有分支**，只有一个入口 `authority_is_unresolved()`，**永远抛 `EvidenceRuleMissing`**。见 [02-design §11.1](../archive/2026-10-26-requirements-reset/02-design.md)——旧版"完整签名 + 一句 raise"留下 51 个不可判分支，是**签名在撒谎**，已拆掉。
 
 ---
 
@@ -342,7 +342,7 @@ Pi 的 `env/docs/semantics.md` 逐条写明了 Windows / POSIX 的边界行为�
 也就是说 **`check_touch` 与 `fs-sandbox` 是同一层的东西**：都是进程内策略，都不是内核边界。
 差别在于 DSH **还有第二层**（`bash-sandbox` 的真内核强制），而我们**原来只有第一层**。
 
-**2026-10-26 的补法**（`src/myagi/sandbox.py`）：
+**2026-10-26 的补法**（`src/reassay/sandbox.py`）：
 
 | 情形 | 行为 |
 |---|---|

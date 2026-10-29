@@ -36,7 +36,7 @@
 
 - **Temporal saga 官方三纪律**：补偿先注册、失败逆序执行、补偿幂等——照抄进 L4 Registry。
 - **Planarian statepoints**（arXiv 2609.35366，2026-09，论文一手；代码未见公开）：snapshot = 本地增量 checkpoint + 透明记录远程补偿动作；rollback = 回本地 + 重放远程补偿。
-- **真正自研的点**：**补偿动作本身也要授权**——Temporal 不管这条，MyAgi 的 H2 要求它。
+- **真正自研的点**：**补偿动作本身也要授权**——Temporal 不管这条，Reassay 的 H2 要求它。
 
 ## 4. 差分缓存 / 时间重建
 
@@ -46,7 +46,7 @@
 
 ## 5. 冲突——语义必须自研，零件全成熟
 
-- 成熟机制只有三档：强制拒绝（Windows share modes → ERROR_SHARING_VIOLATION；HTTP If-Match/412 = 03 的 `expected_blob` CAS 语义）、自动合并（CRDT——**MyAgi 的反例参照**，永不暂停）、后写覆盖。
+- 成熟机制只有三档：强制拒绝（Windows share modes → ERROR_SHARING_VIOLATION；HTTP If-Match/412 = 03 的 `expected_blob` CAS 语义）、自动合并（CRDT——**Reassay 的反例参照**，永不暂停）、后写覆盖。
 - **"暂停 + 双方审计"无整体照搬物**；最接近的零件组合 = Temporal signal（暂停执行者）+ Windows 强制共享模式（后来者必须停）+ saga"补偿先注册"（审计材料先行）。恰合 01 §6.7：机制抄成熟实现、编排语义由我们定。
 - etcd（MVCC 全局 revision + CAS，冲突方原子失败，无暂停语义）Linux-first，官方文档未核对。
 

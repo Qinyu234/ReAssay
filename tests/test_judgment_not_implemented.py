@@ -12,10 +12,10 @@ import inspect
 
 import pytest
 
-from myagi import judgment
-from myagi.judgment import Decision, DecisionKind, EvidenceRuleMissing
-from myagi.record import Record
-from myagi.types import Evidence, Kind, Provenance, Snapshot
+from reassay import judgment
+from reassay.judgment import Decision, DecisionKind, EvidenceRuleMissing
+from reassay.record import Record
+from reassay.types import Evidence, Kind, Provenance, Snapshot
 
 
 def test_authority_is_unresolved_refuses() -> None:

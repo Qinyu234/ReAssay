@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from myagi.kernel.monitor import (
+from reassay.kernel.monitor import (
     FileEvent,
     FileEventKind,
     InMemoryMonitor,

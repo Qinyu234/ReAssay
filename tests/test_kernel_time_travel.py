@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from myagi.kernel import (
+from reassay.kernel import (
     GitHistory,
     LooseObjectStore,
     SnapshotLog,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from myagi.kernel import (
+from reassay.kernel import (
     ConflictFeedback,
     FactKind,
     FeedbackKind,

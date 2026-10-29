@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.types import Lock, Workspace
+from reassay.types import Lock, Workspace
 
 
 def _ws(*paths: str, locks: tuple[Lock, ...] = ()) -> Workspace:

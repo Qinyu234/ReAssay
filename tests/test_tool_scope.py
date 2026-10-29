@@ -43,9 +43,9 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.io_gate import FakeIoFile, default_registry, parse_instructions
-from myagi.metronome import FakeClock, Metronome, VirtualText
-from myagi.types import (
+from reassay.io_gate import FakeIoFile, default_registry, parse_instructions
+from reassay.metronome import FakeClock, Metronome, VirtualText
+from reassay.types import (
     Conflict,
     InstructionKind,
     InstructionRegistry,
@@ -193,7 +193,7 @@ class TestEndToEnd:
     """走真实 ``_execute``，确认拒绝落在 `OUT_OF_SCOPE`。"""
 
     def test_target_outside_tool_scope_is_out_of_scope(self) -> None:
-        from myagi.types import Instruction
+        from reassay.types import Instruction
 
         registry = _registry_with("write", ("docs/a/",))
         m = _metronome(registry)
@@ -210,7 +210,7 @@ class TestEndToEnd:
         assert "声明" in outcome.body
 
     def test_target_inside_tool_scope_executes(self) -> None:
-        from myagi.types import Instruction
+        from reassay.types import Instruction
 
         registry = _registry_with("write", ("docs/a/",))
         m = _metronome(registry)

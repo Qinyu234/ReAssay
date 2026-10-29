@@ -1,4 +1,4 @@
-"""`python -m myagi.kernel.cli` 的入口。"""
+"""`python -m reassay.kernel.cli` 的入口。"""
 
 from __future__ import annotations
 

@@ -23,10 +23,10 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.io_gate import FakeIoFile, default_registry
-from myagi.metronome import FakeClock, Metronome, VirtualText
-from myagi.record import Record
-from myagi.types import (
+from reassay.io_gate import FakeIoFile, default_registry
+from reassay.metronome import FakeClock, Metronome, VirtualText
+from reassay.record import Record
+from reassay.types import (
     Instruction,
     InstructionRegistry,
     InstructionVerb,
@@ -42,7 +42,7 @@ LOCKED_CONTENT = "原始内容"
 @pytest.fixture
 def workspace() -> Workspace:
     return Workspace(
-        name="myagi",
+        name="reassay",
         paths=("docs/",),
         locks=(Lock(path=LOCKED_PATH, content=LOCKED_CONTENT),),
     )

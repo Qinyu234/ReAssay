@@ -171,7 +171,7 @@ def render(
     selected = max(0, min(selected, len(view.snapshots) - 1))
 
     header = (
-        f"MyAgi · L6  {_short(view.current, 12)}  "
+        f"Reassay · L6  {_short(view.current, 12)}  "
         f"history {len(view.snapshots)}  pending {len(view.pending)}  "
         f"facts {len(view.facts)}"
     )

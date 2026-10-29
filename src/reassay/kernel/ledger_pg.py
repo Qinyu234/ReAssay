@@ -15,7 +15,7 @@
 - 一致性单位仍是快照，不是事务。PG 事务只保证"一条台账记录完整落盘"。
 - 没有 PG 时，文件台账仍然能读全部历史；本模块是可选适配器。
 
-依赖：`psycopg>=3.3`。测试用 `MYAGI_TEST_PG_DSN` 指向一个真实 PostgreSQL；
+依赖：`psycopg>=3.3`。测试用 `REASSAY_TEST_PG_DSN` 指向一个真实 PostgreSQL；
 没有设置时相关测试跳过，不伪装成通过。
 """
 
@@ -64,7 +64,7 @@ __all__ = [
 
 
 SCHEMA_VERSION = 1
-_FACT_LOCK = "myagi.facts"
+_FACT_LOCK = "reassay.facts"
 
 
 class LedgerUnavailable(RuntimeError):
@@ -149,7 +149,7 @@ class PgLedger:
         self,
         dsn: str,
         *,
-        schema: str = "myagi",
+        schema: str = "reassay",
         connect: bool = True,
     ) -> None:
         if not schema.isidentifier():
@@ -361,7 +361,7 @@ class PgLedger:
 class PgFactLog(FactLog):
     """事实链的 PG 适配器。**追加在单事务内完成，加载时重验整条链。**"""
 
-    def __init__(self, connection: Any, *, schema: str = "myagi") -> None:
+    def __init__(self, connection: Any, *, schema: str = "reassay") -> None:
         super().__init__()
         self._conn = connection
         self._schema = schema
@@ -489,7 +489,7 @@ class PgActionJournal(ActionJournal):
     不是失败。租约过期后重取；重启对账用 `expired()` + `reconcile_expired()`。
     """
 
-    def __init__(self, connection: Any, *, schema: str = "myagi") -> None:
+    def __init__(self, connection: Any, *, schema: str = "reassay") -> None:
         super().__init__()
         self._conn = connection
         self._schema = schema
@@ -763,7 +763,7 @@ class PgBudgetLedger(BudgetLedger):
     `budget_head` 行锁串行化；跨进程重放 entries 见 `open_pg_kernel`。
     """
 
-    def __init__(self, connection: Any, *, schema: str = "myagi", limit: int) -> None:
+    def __init__(self, connection: Any, *, schema: str = "reassay", limit: int) -> None:
         self._conn = connection
         self._schema = schema
         head = connection.execute(
@@ -903,7 +903,7 @@ class PgBudgetLedger(BudgetLedger):
 class PgSnapshotIndex:
     """快照索引镜像。**权威是 git commit 链；这张表可重建。**"""
 
-    def __init__(self, connection: Any, *, schema: str = "myagi") -> None:
+    def __init__(self, connection: Any, *, schema: str = "reassay") -> None:
         self._conn = connection
         self._schema = schema
 
@@ -1012,7 +1012,7 @@ def open_pg_kernel(
     state_dir: str,
     dsn: str,
     limit_micro: int | None = None,
-    schema: str = "myagi",
+    schema: str = "reassay",
     clock: Any | None = None,
     verifier: Any | None = None,
 ) -> tuple[Kernel, SnapshotLog, PgLedger]:

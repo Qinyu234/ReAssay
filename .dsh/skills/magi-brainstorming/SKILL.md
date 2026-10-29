@@ -1,6 +1,6 @@
 ---
 name: magi-brainstorming
-description: Use before any design discussion in MyAgi — when the human is stating a design constraint, correcting a misreading, or asking to advance a topic. Prevents building on a wrong reading of what they want. Skip when the instruction is closed (a file operation, a direct question with one answer).
+description: Use before any design discussion in Reassay — when the human is stating a design constraint, correcting a misreading, or asking to advance a topic. Prevents building on a wrong reading of what they want. Skip when the instruction is closed (a file operation, a direct question with one answer).
 ---
 
 # 意图确认

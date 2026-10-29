@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from myagi.kernel import (
+from reassay.kernel import (
     Capability,
     CapabilityRegistry,
     Condition,

@@ -6,7 +6,7 @@ import dataclasses
 
 import pytest
 
-from myagi.kernel.facts import Fact, FactChainBroken, FactKind, FactLog
+from reassay.kernel.facts import Fact, FactChainBroken, FactKind, FactLog
 
 
 def _log() -> FactLog:

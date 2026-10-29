@@ -44,8 +44,8 @@ from pathlib import Path
 
 import pytest
 
-from myagi.io_gate import FileIoFile, IoError_, default_registry, parse_instructions
-from myagi.types import (
+from reassay.io_gate import FileIoFile, IoError_, default_registry, parse_instructions
+from reassay.types import (
     Conflict,
     Instruction,
     InstructionVerb,
