@@ -114,6 +114,7 @@ src/reassay/kernel/
 ├── timeline.py   只读时间线（快照 + 动作 + 事实）
 ├── interface.py  L6 契约：Instruction 编解码 + Gateway + ViewState
 ├── command.py    指令文本：解析（前缀文法）、`@名字=值` 元数据、写回文本
+├── tick.py       心跳：两次一组（起跳定基线 / 落地推读点），`ticks.jsonl`
 ├── tasks.py      task / execution 索引（append-only，denied 也记录）
 ├── render.py     纯渲染：显示宽度、帧布局（无终端 I/O）
 ├── tui.py        最小 TUI 客户端（ANSI + msvcrt/termios，无新依赖）
@@ -124,6 +125,7 @@ src/reassay/kernel/
 
 依赖方向：`session` 依赖其余模块；`persist` 依赖 `objects`/`state`/`facts`/`session`；
 `command` 只依赖 `session`（`Instruction` 用延迟导入避免环），被 `interface` 引用；
+`tick` 是叶子（只碰自己的 `ticks.jsonl`），被 `interface` 引用；
 `ledger_pg` 依赖 `persist`/`session`/`facts`/`actions`/`budget`；
 `policy` 依赖 `grants`/`state`；
 `git_history` 依赖 `objects`/`state`；`time_travel` 依赖 `git_history`/`ledger_pg`/`persist`；
@@ -566,7 +568,7 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | **`read` 的 `offset` / `limit`** | 契约已定（1-based，缺省 1 / 2000，硬上限 2000 行 50 KiB） | `read <path> [offset] [limit]` 的**参数已经能被解析并进入 `arguments`**，但内核的 `read` 处理器仍**只返回全文**——分段还没实现 |
 | **CAS 基线用哪个指纹** | 契约写 `expected_sha256`，内核现有 `expected_blob`（git blob id）。**两者语义不同源，必须二选一** | 内核用 `expected_blob`；`write` 已按它工作 |
 | **工具返回值入记录前的机密判定** | H5 + X-13；要在 `read` / `bash` / `edit` 三个返回点各挡一次，挡法未比较 | **一个都没有**。工具结果直接进事实与上下文 |
-| **tick 粒度索引（heartbeat 并发）** | 01 §6.1、§8.13；规则沿用原型 | kernel 里**没有 tick 概念**，只有 `tasks.jsonl`；`/preview` 的时间线是前端 mock。移植是独立任务 |
+| ~~**tick 粒度索引（heartbeat 并发）**~~ | 01 §6.1（**两次一组，每次看起跳**）、§8.13 | **2026-10-30 已落**：`tick.py` + `ticks.jsonl`，`Gateway.liftoff()/land()`；`accept()` 有打开的拍就用**拍初快照**做基线，拍内第二次写拿到 `stale_snapshot`（这就是"每次看起跳"）。仍留白的：**谁**来起跳/落地（没有调度器，由调用方显式推）；失败恢复时是**续拍**还是**作废重跳**（用户未定，倾向后者）；`/preview` 的时间线仍是前端 mock |
 | **Goal / Eval / Policy 本体** | 01 §6.6：地基完成后才做 | 只有 `contracts.py` 的数据结构与 H4 钉住；**本轮不推进** |
 | 授权策略：谁、在什么条件下发 grant | 01 §6.3 未定；需能负责的人 | `GrantLedger` 只校验已发出的 grant，不产生 grant |
 | 授权策略内容（谁写规则、默认值） | 01 §6.3 未定，需能负责的人 | 已有 naive 判定引擎；**没有预置策略内容** |

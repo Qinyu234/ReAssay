@@ -134,6 +134,7 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 
 ## 6. L3 控制协调
 
+- **心跳：两次一组**（01 §6.1，用户 2026-10-30）——**起跳**定快照与读点，**落地**收结果并推进 `read_seq`；**每一次都看起跳**，拍内不改基线。落在本层就是"一拍两半"的调度骨架：起跳写快照、排批、落地对账；内核里还没有 tick，见 03 §6。
 - 三态状态机、幂等、失败分流：抄 Temporal 5 条语义（start-to-close 超时即对账、async completion 的 task token、heartbeat 换取消、独立 ID 空间 dedup、non-retryable 分流）；持久化落 §5.4 的 PG actions 表。
 - 两层批：外层冻结、内层三态；状态词汇抄 OpenAI Batch 8 态 / Anthropic 逐条 succeeded-errored-expired（[durable-execution](research/durable-execution.md) §6）。批参数（水位、大小）仍留白（01 §6.1 未定）。
 - **不装任何 durable 服务**（Temporal server、Hatchet、DBOS、Restate、Inngest 全部出局——服务底座与 L5 冲突或许可证出局）。

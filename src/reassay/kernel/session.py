@@ -67,6 +67,7 @@ from .trace import TraceContext
 
 __all__ = [
     "Source",
+    "Pin",
     "Request",
     "ResultStatus",
     "Refusal",
@@ -175,6 +176,18 @@ class SnapshotPersistFailed(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class Pin:
+    """**一拍起跳时定下的基线。** 拍内所有动作都用它，不改。
+
+    `snapshot` 是起跳时的当前快照；`read_seq` 是起跳时的读点（落地才前进）。
+    """
+
+    tick: int
+    snapshot: str
+    read_seq: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class Request:
     """统一请求信封。**来源只记录，不改变路径。**"""
 
@@ -189,6 +202,7 @@ class Request:
     expected_blob: str | None = None
     quote: Quote | None = None
     idempotency_key: str | None = None
+    pin: Pin | None = None
 
     def __post_init__(self) -> None:
         if not self.subject.strip():
@@ -385,18 +399,23 @@ class Kernel:
     # ------------------------------------------------------------- 提交
 
     def submit(self, request: Request) -> Result:
-        """一次提交 = **一个心跳步**。
+        """一次提交 = **一拍里的一次动作**。
 
-        `request.snapshot` 为空时，基线就是**当前快照**；写请求的 `expected_blob`
-        为空时取这条路径当前的 blob（没有这条路径就是 `None`，即"应当不存在"）。
-        前端不送这两样——它们由后端按 step 装配，X-5 仍然成立：动作指认一个确定状态。
+        带 `request.pin` 时（心跳起跳定过基线），**所有判定都用拍初快照**：
+        写仍然对拍初快照做"必须是当前快照"的检查——这就是"**每次都看起跳**"：
+        拍内第一条写会前进工作区，第二条写就会因为基线过期被拒（`stale_snapshot`），
+        而不是偷偷改看新快照。没有 `pin` 时才退回"取当前快照"。
         """
         now = self._clock()
         trace = request.trace if request.trace is not None else TraceContext.new()
         snapshot = (
-            request.snapshot
-            if request.snapshot is not None
-            else self._workspace.current.snapshot_id
+            request.pin.snapshot
+            if request.pin is not None
+            else (
+                request.snapshot
+                if request.snapshot is not None
+                else self._workspace.current.snapshot_id
+            )
         )
         try:
             capability = self._registry.get(request.capability, request.version)

@@ -11,6 +11,10 @@
 
 ## 现在的状态
 
+2026-10-30（续七）：**心跳落进 kernel。** 在续六的语义之后落了代码：新增 `kernel/tick.py`（两次一组：**起跳**定快照与读点、**落地**收结果并推 `read_seq`，存储 `ticks.jsonl`，崩溃留下的半拍**如实重建**）；`Gateway` 有了 `liftoff()/land()/current_tick()`，`accept()` 有打开的拍就用**拍初快照**做基线——于是**同一拍里第二次写拿到 `stale_snapshot`**，这就是"每次看起跳"的可测形态；落地后新起跳读到上一拍的读点，可以继续写。HTTP 加 `POST /v1/ticks/liftoff` 与 `/v1/ticks/land`，`GET /v1/view` 多一个 `tick` 字段。全仓 **750 passed、2 skipped**（新增 `test_kernel_tick` 14 个、`test_kernel_tick_server` 6 个），`mypy` 41 个源文件。仍留白：**谁来推拍**（没有调度器）、**中途崩溃是续拍还是作废重跳**（未定，倾向作废重跳）、`read_seq` 还没有可数的对象。
+
+2026-10-30（续六）：**心跳语义写死：两次一组，每次看起跳。** 用户："心跳是两次一组，因此每次都看起跳。"落点：01 §6.1 新增该条（起跳定快照与读点、落地收结果并推 `read_seq`、拍内不改基线、每次取拍初快照），H6 第 5 项与术语表（新增**起跳 / 落地**）同步；02 L3、04 §6、03 留白表跟着改口径。
+
 2026-10-30（续五）：**本机 PostgreSQL 18.6 起来，PG 集成测试全绿。** 人类说"postgreSQL 我下载完毕了"。实际检查发现**官方安装器没有装完**：`initcluster.ps1` 那一步失败（原因为中文系统安装器自身问题），`data/` 没生成、`postgresql-x64-18` 服务也没注册，只剩 `bin/` 与 pgAdmin。于是用它的 `bin/` 在用户态 `initdb` 出 `%USERPROFILE%\pgdata`（18.6、5432、`scram-sha-256`、日志 `%USERPROFILE%\pgdata.log`），**不装服务、不要管理员**。结果：`tests/test_kernel_pg.py` **10 个全过**（此前一直是 skip），全仓 **732 个测试，730 passed、2 skipped**；剩下的 2 个与库无关（本机无 ReFS 卷、AppContainer 拒绝路径在可用机器上不适用）。用法写进 [03 §7](03-kernel.md)，04 §5.5 补一句"不再依赖 WSL 的 16.15"。
 
 2026-10-30（续四）：**接口收成两个。** 人类要求"对代码进行精简。以及 API 现在可能还是太深了……接口只有：1，前端，将限定操作解析为指令文本。2，后端接入指令文本执行，储存，保证每一步能够复原。"新增 [`06-interface.md`](06-interface.md) 并把实现落地：新增 `kernel/command.py`（与 `bash` **同一份**前缀文法的解析器 + `@名字=值` 元数据）、`session.command_arguments`（前缀表：`read` / `write`）、`Gateway.accept(text, user_id=…)`（**后端五步**：解析 → 翻译 → 钉基线 → 授权 → 记账）。线上只剩 `{user_id, command}`；`POST /v1/commands` 与旧 `/v1/instructions` 是同一个处理函数。**前端不再送快照与 CAS 基线**——`web/src/main.ts` 只拼 `write <path> "<content>"`，重试就是把同一段文本再送一次。审计记录多存一个 `command` 字段，**复原一条指令只需那行文本 + 它的快照**。按人类"先不删，只改 API"的要求，§05 的散装清单**一个模块都没删**。全仓 721 个测试（710 passed、11 skipped），`mypy` 40 个源文件，`tsc --noEmit` 与前端构建通过。

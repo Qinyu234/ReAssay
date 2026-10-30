@@ -40,6 +40,7 @@ from .interface import INSTRUCTION_CONTRACT, Gateway, result_to_json
 from .session import SnapshotPersistFailed, UnknownCommand
 from .state import StateError
 from .tasks import TaskError
+from .tick import TickError
 
 __all__ = ["ApiError", "Api", "KernelServer", "main"]
 
@@ -122,6 +123,10 @@ class Api:
             if method == "POST" and segments[1:] == ["commands"]:
                 # 与 /v1/instructions 同一件事：`{user_id, command}` 进，结果出。
                 return self._submit(body)
+            if method == "POST" and segments[1:] == ["ticks", "liftoff"]:
+                return self._liftoff()
+            if method == "POST" and segments[1:] == ["ticks", "land"]:
+                return self._land(body)
             if method == "POST" and segments[1:] == ["tasks"]:
                 return self._create_task(body)
             if method == "POST" and segments[1:] == ["checkpoints"]:
@@ -204,6 +209,28 @@ class Api:
             except ValueError as exc:
                 raise ApiError(400, "invalid_command", str(exc)) from exc
         return _json_response(result_to_json(result))
+
+    def _liftoff(self) -> Response:
+        """**起跳**：拍号 +1，把当前快照定成这一拍的基线（01 §6.1）。"""
+        with self._write_lock:
+            try:
+                tick = self._gateway.liftoff()
+            except TickError as exc:
+                raise ApiError(409, "tick_open", str(exc)) from exc
+        return _json_response(tick.to_json())
+
+    def _land(self, body: bytes) -> Response:
+        """**落地**：收这一拍的结果，`read_seq` 从这里才前进。"""
+        payload = _parse_object(body) if body.strip() else {}
+        read_seq = payload.get("read_seq")
+        if read_seq is not None and not isinstance(read_seq, int):
+            raise ApiError(400, "invalid_request", "read_seq 必须是整数或 null。")
+        with self._write_lock:
+            try:
+                tick = self._gateway.land(read_seq=read_seq)
+            except TickError as exc:
+                raise ApiError(409, "no_open_tick", str(exc)) from exc
+        return _json_response(tick.to_json())
 
     def _create_task(self, body: bytes) -> Response:
         payload = _parse_object(body)

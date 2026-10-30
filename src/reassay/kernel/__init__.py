@@ -180,6 +180,7 @@ from .command import (
     format_command,
     parse_command,
 )
+from .tick import NoOpenTick, Phase, Tick, TickError, TickLog
 from .interface import (
     INSTRUCTION_CONTRACT,
     ChangeRow,
@@ -215,6 +216,7 @@ from .session import (
     HandlerContext,
     HandlerResult,
     Kernel,
+    Pin,
     Refusal,
     Request,
     Result,
@@ -266,6 +268,12 @@ __all__ = [
     "Command",
     "COMMAND_CONTRACT",
     "CommandError",
+    "NoOpenTick",
+    "Phase",
+    "Pin",
+    "Tick",
+    "TickError",
+    "TickLog",
     "SnapshotPersistFailed",
     "ConfigStatus",
     "ConflictFeedback",

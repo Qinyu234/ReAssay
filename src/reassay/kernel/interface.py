@@ -32,6 +32,7 @@ from .command import Command, CommandError, format_command, parse_command
 from .grants import Grant, GrantError
 from .session import (
     Kernel,
+    Pin,
     Request,
     Result,
     ResultStatus,
@@ -39,6 +40,7 @@ from .session import (
     UnknownCommand,
     command_arguments,
 )
+from .tick import Tick, TickLog
 from .tasks import (
     Execution,
     ExecutionStatus,
@@ -46,6 +48,7 @@ from .tasks import (
     TaskLog,
     task_status,
 )
+from .state import StateError
 from .timeline import StatePaths
 from .trace import InvalidTraceContext, TraceContext
 
@@ -96,6 +99,7 @@ _KEYS = frozenset(
         "trace",
         "task_id",
         "command",
+        "tick",
     }
 )
 
@@ -129,6 +133,7 @@ class Instruction:
     trace: str | None = None
     task_id: str | None = None
     command: str | None = None
+    tick: int | None = None
     contract: int = INSTRUCTION_CONTRACT
 
     def __post_init__(self) -> None:
@@ -169,6 +174,7 @@ class Instruction:
             "trace": self.trace,
             "task_id": self.task_id,
             "command": self.command,
+            "tick": self.tick,
         }
 
     def to_json_text(self) -> str:
@@ -224,6 +230,11 @@ class Instruction:
             trace=optional("trace"),
             task_id=optional("task_id"),
             command=optional("command"),
+            tick=(
+                int(str(data["tick"]))
+                if data.get("tick") is not None
+                else None
+            ),
             contract=int(str(data.get("contract", INSTRUCTION_CONTRACT))),
         )
 
@@ -239,8 +250,12 @@ class Instruction:
 
     # ------------------------------------------------------------- 进内核
 
-    def to_request(self) -> Request:
-        """编译成内核请求。**这是唯一一条进入执行的路径。**"""
+    def to_request(self, *, pin: Pin | None = None) -> Request:
+        """编译成内核请求。**这是唯一一条进入执行的路径。**
+
+        `pin` 是这一拍起跳时定下的基线；给定时内核**只看起跳**，
+        不再看 `self.snapshot`（那是装配时写下的值，用于审计）。
+        """
         return Request(
             source=self.source,
             subject=self.subject,
@@ -254,6 +269,7 @@ class Instruction:
             snapshot=self.snapshot,
             expected_blob=self.expected_blob,
             idempotency_key=self.idempotency_key,
+            pin=pin,
         )
 
 
@@ -443,6 +459,7 @@ class ViewState:
     facts: tuple[FactRow, ...]
     tasks: tuple[TaskRow, ...] = ()
     executions: tuple[ExecutionRow, ...] = ()
+    tick: "Tick | None" = None
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -453,6 +470,7 @@ class ViewState:
             "facts": [row.to_json() for row in self.facts],
             "tasks": [row.to_json() for row in self.tasks],
             "executions": [row.to_json() for row in self.executions],
+            "tick": None if self.tick is None else self.tick.to_json(),
         }
 
 
@@ -499,11 +517,15 @@ class Gateway:
         state_dir: Path,
         clock: Callable[[], float],
         tasks: TaskLog,
+        ticks: TickLog | None = None,
     ) -> None:
         self._kernel = kernel
         self._state_dir = state_dir
         self._clock = clock
         self._tasks = tasks
+        self._ticks = (
+            ticks if ticks is not None else TickLog(state_dir / "ticks.jsonl")
+        )
 
     @classmethod
     def open(
@@ -542,6 +564,7 @@ class Gateway:
             state_dir=layout.root,
             clock=clock if clock is not None else time.time,
             tasks=TaskLog(layout.tasks),
+            ticks=TickLog(layout.root / "ticks.jsonl"),
         )
 
     def checkpoint(self, *, message: str = "checkpoint") -> str | None:
@@ -583,6 +606,25 @@ class Gateway:
         """
         return self._submit(instruction)
 
+    # ------------------------------------------------------------- 心跳
+
+    def liftoff(self) -> Tick:
+        """**起跳**：拍号 +1，把当前快照定成这一拍的基线。"""
+        return self._ticks.liftoff(
+            snapshot=self._kernel.snapshot.snapshot_id, now=self._clock()
+        )
+
+    def land(self, *, read_seq: int | None = None) -> Tick:
+        """**落地**：收这一拍的结果，读点从这里才前进。"""
+        return self._ticks.land(read_seq=read_seq, now=self._clock())
+
+    def current_tick(self) -> Tick | None:
+        """最近一跳（含未落地的半拍）。**"每次都看起跳"就是看它。**"""
+        return self._ticks.current()
+
+    def ticks(self) -> tuple[Tick, ...]:
+        return self._ticks.ticks()
+
     def accept(
         self,
         text: str,
@@ -597,7 +639,8 @@ class Gateway:
 
         1. **解析**（纯函数）——语法不对就 `CommandError`，什么都没发生；
         2. **翻译**（查前缀表）——不在表里就 `UnknownCommand`，连参数都不解释；
-        3. **钉住基线**——当前快照 + 这条路径当前的 blob，**在动手之前**定下（X-5）；
+        3. **看起跳**——有打开的拍就用**它起跳时定下的快照**做基线（01 §6.1：
+           两次一组，每次看起跳）；没有打开的拍才退回"当前快照"；
         4. **`source` 由 user_id 推出**（`model:` 开头即模型），不做任何分叉（X-7）；
         5. 进内核：静态范围 → 授权（默认拒绝）→ 执行 → 记账。
 
@@ -605,30 +648,58 @@ class Gateway:
         """
         command = parse_command(text)
         target, arguments = command_arguments(command)
-        return self._submit(
-            Instruction(
-                source=source,
-                subject=user_id,
-                capability=command.name,
-                target=target,
-                arguments=arguments,
-                snapshot=self._kernel.snapshot.snapshot_id,
-                expected_blob=self._kernel.blob_of(target),
-                idempotency_key=command.value("idem"),
-                trace=command.value("trace"),
-                task_id=task_id,
-                command=text,
+        pin = self._pin()
+        base = pin.snapshot if pin is not None else self._kernel.snapshot.snapshot_id
+        instruction = Instruction(
+            source=source,
+            subject=user_id,
+            capability=command.name,
+            target=target,
+            arguments=arguments,
+            snapshot=base,
+            expected_blob=self._blob_in(base, target),
+            idempotency_key=command.value("idem"),
+            trace=command.value("trace"),
+            task_id=task_id,
+            command=text,
+            tick=pin.tick if pin is not None else None,
+        )
+        result = self._submit(instruction, pin=pin)
+        if pin is not None:
+            self._ticks.note(
+                result.execution_id,
+                status=result.status.value,
+                refusal=result.refusal.value,
+                now=self._clock(),
             )
+        return result
+
+    def _pin(self) -> Pin | None:
+        open_tick = self._ticks.open_tick()
+        if open_tick is None:
+            return None
+        return Pin(
+            tick=open_tick.index,
+            snapshot=open_tick.snapshot,
+            read_seq=open_tick.read_seq,
         )
 
-    def _submit(self, instruction: Instruction) -> Result:
+    def _blob_in(self, snapshot_id: str, path: str) -> str | None:
+        """**指认快照里**这条路径的 blob——不是当前快照里的。"""
+        try:
+            version = self._kernel.workspace.version_of(path, snapshot_id=snapshot_id)
+        except (StateError, KeyError):
+            return None
+        return None if version is None else version.blob
+
+    def _submit(self, instruction: Instruction, *, pin: Pin | None = None) -> Result:
         execution_id = f"exec_{secrets.token_hex(8)}"
         task_id = instruction.task_id
         if task_id is not None:
             self._tasks.task(task_id)
         started = self._clock()
         try:
-            result = self._kernel.submit(instruction.to_request())
+            result = self._kernel.submit(instruction.to_request(pin=pin))
         except Exception as exc:
             self._tasks.record(
                 execution_id=execution_id,
@@ -802,6 +873,7 @@ class Gateway:
             facts=facts,
             tasks=tuple(tasks),
             executions=executions,
+            tick=self._ticks.current(),
         )
 
 
