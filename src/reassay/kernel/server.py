@@ -34,15 +34,10 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from .command import COMMAND_CONTRACT, CommandError
 from .git_history import GitError
-from .interface import (
-    INSTRUCTION_CONTRACT,
-    Gateway,
-    Instruction,
-    InstructionError,
-    result_to_json,
-)
-from .session import SnapshotPersistFailed
+from .interface import INSTRUCTION_CONTRACT, Gateway, result_to_json
+from .session import SnapshotPersistFailed, UnknownCommand
 from .state import StateError
 from .tasks import TaskError
 
@@ -124,6 +119,9 @@ class Api:
                 return self._execution(segments[2])
             if method == "POST" and segments[1:] == ["instructions"]:
                 return self._submit(body)
+            if method == "POST" and segments[1:] == ["commands"]:
+                # 与 /v1/instructions 同一件事：`{user_id, command}` 进，结果出。
+                return self._submit(body)
             if method == "POST" and segments[1:] == ["tasks"]:
                 return self._create_task(body)
             if method == "POST" and segments[1:] == ["checkpoints"]:
@@ -157,6 +155,7 @@ class Api:
         return _json_response(
             {
                 "contract": INSTRUCTION_CONTRACT,
+                "command_contract": COMMAND_CONTRACT,
                 "state_dir": str(self._state_dir),
                 "paths": list(self._gateway.kernel.workspace.paths),
                 "current": self._gateway.kernel.snapshot.snapshot_id,
@@ -174,13 +173,36 @@ class Api:
         return _json_response(self._gateway.view(fact_limit=limit).to_json())
 
     def _submit(self, body: bytes) -> Response:
+        """**唯一一条写入入口**：`{user_id, command}` 进，一条结果出。
+
+        `command` 是指令文本，`user_id` 是鉴权/授权的实体（本轮只做路由与归因：
+        来源由 `user_id` 推出，判定仍走同一条路径，不按来源分叉，X-7）。
+        """
         payload = _parse_object(body)
-        try:
-            instruction = Instruction.from_json(payload)
-        except InstructionError as exc:
-            raise ApiError(400, "invalid_instruction", str(exc)) from exc
+        user_id = payload.get("user_id")
+        if not isinstance(user_id, str) or not user_id.strip():
+            raise ApiError(400, "invalid_request", "user_id 必须是非空字符串。")
+        text = payload.get("command")
+        if not isinstance(text, str) or not text.strip():
+            raise ApiError(400, "invalid_request", "command 必须是非空字符串。")
+        task_id = payload.get("task_id")
+        if task_id is not None and not isinstance(task_id, str):
+            raise ApiError(400, "invalid_request", "task_id 必须是字符串或 null。")
         with self._write_lock:
-            result = self._gateway.submit(instruction)
+            try:
+                result = self._gateway.accept(
+                    text, user_id=user_id, task_id=task_id
+                )
+            except CommandError as exc:
+                raise ApiError(400, "invalid_command", str(exc)) from exc
+            except UnknownCommand as exc:
+                raise ApiError(
+                    400,
+                    "unknown_command",
+                    f"指令 {exc.args[0]!r} 不在注册表里。",
+                ) from exc
+            except ValueError as exc:
+                raise ApiError(400, "invalid_command", str(exc)) from exc
         return _json_response(result_to_json(result))
 
     def _create_task(self, body: bytes) -> Response:
@@ -381,6 +403,9 @@ class _Handler(BaseHTTPRequestHandler):
             response = self._srv.api.dispatch(method, self.path, body)
         except ApiError as exc:
             response = _error(exc.status, exc.code, exc.message)
+        except (CommandError, UnknownCommand, ValueError) as exc:
+            # 解析/翻译阶段的错误**不是语义拒绝**：什么都没发生。
+            response = _error(400, "invalid_command", str(exc))
         except Exception as exc:  # noqa: BLE001
             response = _error(
                 500, "internal_error", f"{type(exc).__name__}: {exc}"

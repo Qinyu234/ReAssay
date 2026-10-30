@@ -19,6 +19,7 @@
 | 看**为什么这样组装** | [04 设计](docs/04-design.md)（路线 1：git 存史 + PostgreSQL 台账） |
 | 看 **kernel 实际做了什么** | [03 kernel](docs/03-kernel.md)（实现记录、机制来源、留白） |
 | 看**代码长什么样** | [05 模块地图](docs/05-module-map.md)（按层摆放现有模块、真实 import 图、每个模块内部实现、散装清单） |
+| 看**接口** | [06 接口](docs/06-interface.md)（只有两个：前端产指令文本、后端接指令文本） |
 | **跑起来 / 跑测试** | [快速开始](#快速开始) |
 | 看**真实工作台** | [任务页](docs/assets/tasks.png) · [快照页](docs/assets/webui.png)；起服务后访问 `/` |
 | 看**新 UI 骨架** | [对话](docs/assets/preview.png) · [时间线](docs/assets/preview-timeline.png) · [tick 详情](docs/assets/preview-tick.png) · [IDE](docs/assets/preview-ide.png)；起服务后访问 `/preview` |

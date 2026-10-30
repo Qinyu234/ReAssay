@@ -11,13 +11,19 @@ import {
   type Tab,
 } from "./render.js";
 import type {
-  Instruction,
+  CommandRequest,
   InstructionResult,
   TaskDetail,
   ViewState,
 } from "./types.js";
 
 const api = new Api();
+
+/**
+ * 指令的主体。**本轮是内部简化**：没有登录，前端只声明"我是谁"；
+ * 鉴权与授权是另一套机制（实时矩阵），不在这个字段里做。
+ */
+const USER_ID = "human:web";
 
 const el = {
   list: document.getElementById("snapshot-list") as HTMLElement,
@@ -66,7 +72,8 @@ let taskDetail: TaskDetail | null = null;
 let taskDetailFor: string | null = null;
 let readerFile: { snapshot: string; path: string; text: string } | null = null;
 let tab: Tab = "overview";
-let lastInstruction: Instruction | null = null;
+/** 最近一次提交的**指令文本**：重试就是把同一段文本再送一次。 */
+let lastCommand: string | null = null;
 let busy = false;
 
 function selectedSnapshot() {
@@ -361,27 +368,23 @@ async function load(): Promise<void> {
   }
 }
 
-function expectedBlob(path: string): string | null {
-  if (view === null) return null;
-  const current = view.snapshots.find(
-    (item) => item.snapshot_id === view?.current,
-  );
-  return current?.versions.find((item) => item.path === path)?.blob ?? null;
+/**
+ * **前端唯一的输出**：把限定操作解析成指令文本。
+ *
+ * 这里只拼 `write <path> "<content>"`，不送快照、不送基线、不送来源——
+ * 那三样都是**后端的判定输入**，不是前端的输入。
+ */
+function buildCommand(target: string, data: string): string {
+  if (data.includes('"')) {
+    throw new Error("内容里含有双引号：请先替换成别的引号再写入。");
+  }
+  return `write ${target} "${data}"`;
 }
 
-function buildInstruction(target: string, data: string): Instruction | null {
-  if (view === null) return null;
-  return {
-    contract: 1,
-    source: "human",
-    subject: "human:web",
-    capability: "write",
-    target,
-    arguments: { data },
-    snapshot: view.current,
-    expected_blob: expectedBlob(target),
-    task_id: taskId,
-  };
+function commandRequest(command: string): CommandRequest {
+  const order: CommandRequest = { user_id: USER_ID, command };
+  if (taskId !== null) order.task_id = taskId;
+  return order;
 }
 
 function showFeedback(result: InstructionResult): void {
@@ -406,14 +409,14 @@ function showFeedback(result: InstructionResult): void {
   }
 }
 
-async function send(instruction: Instruction): Promise<void> {
+async function send(command: string): Promise<void> {
   if (busy) return;
   busy = true;
   el.write.disabled = true;
   el.status.textContent = "提交中…";
   try {
-    const result = await api.submit(instruction);
-    lastInstruction = instruction;
+    const result = await api.submit(commandRequest(command));
+    lastCommand = command;
     el.status.textContent =
       result.status === "ok"
         ? `ok · ${short(result.snapshot, 8)}`
@@ -442,16 +445,10 @@ async function send(instruction: Instruction): Promise<void> {
   }
 }
 
+/** 重试 = **把同一段指令文本再送一次**；基线由后端重新取。 */
 async function retrySubmit(): Promise<void> {
-  if (lastInstruction === null || view === null) return;
-  const base = lastInstruction;
-  const retry: Instruction = {
-    ...base,
-    snapshot: view.current,
-    expected_blob: expectedBlob(base.target),
-    idempotency_key: null,
-  };
-  await send(retry);
+  if (lastCommand === null) return;
+  await send(lastCommand);
 }
 
 async function checkpoint(): Promise<void> {
@@ -522,8 +519,14 @@ el.write.addEventListener("click", () => {
     toast("先填路径");
     return;
   }
-  const instruction = buildInstruction(target, el.payload.value);
-  if (instruction !== null) void send(instruction);
+  let command: string;
+  try {
+    command = buildCommand(target, el.payload.value);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "指令不合法");
+    return;
+  }
+  void send(command);
 });
 
 el.payload.addEventListener("keydown", (event) => {

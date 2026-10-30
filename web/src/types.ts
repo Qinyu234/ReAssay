@@ -106,9 +106,19 @@ export interface InstructionResult {
   refusal: string;
   feedback: Feedback | null;
   artifact: string | null;
+  /** `read` 的文本结果；二进制或非读动作为 `null`。 */
+  data: string | null;
   trace: { trace_id: string; span_id: string };
 }
 
+/** **前端唯一的输出**：一个 user_id + 一段指令文本。 */
+export interface CommandRequest {
+  user_id: string;
+  command: string;
+  task_id?: string | null;
+}
+
+/** 审计记录里的一条执行。前端**只读**，从不构造它。 */
 export interface Instruction {
   contract?: number;
   source: "human" | "model" | "tool" | "environment";
@@ -122,4 +132,6 @@ export interface Instruction {
   idempotency_key?: string | null;
   trace?: string | null;
   task_id?: string | null;
+  /** 原始指令文本：**每一步都靠它复原**。 */
+  command?: string | null;
 }

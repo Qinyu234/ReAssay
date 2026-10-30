@@ -114,6 +114,7 @@ src/reassay/kernel/
 ├── refs.py       ReFS block cloning 受控原语（可选）
 ├── timeline.py   只读时间线（快照 + 动作 + 事实）
 ├── interface.py  L6 契约：Instruction 编解码 + Gateway + ViewState
+├── command.py    指令文本：解析（前缀文法）、`@名字=值` 元数据、写回文本
 ├── tasks.py      task / execution 索引（append-only，denied 也记录）
 ├── render.py     纯渲染：显示宽度、帧布局（无终端 I/O）
 ├── tui.py        最小 TUI 客户端（ANSI + msvcrt/termios，无新依赖）
@@ -123,6 +124,7 @@ src/reassay/kernel/
 ```
 
 依赖方向：`session` 依赖其余模块；`persist` 依赖 `objects`/`state`/`facts`/`session`；
+`command` 只依赖 `session`（`Instruction` 用延迟导入避免环），被 `interface` 引用；
 `ledger_pg` 依赖 `persist`/`session`/`facts`/`actions`/`budget`；
 `policy` 依赖 `grants`/`state`；
 `git_history` 依赖 `objects`/`state`；`time_travel` 依赖 `git_history`/`ledger_pg`/`persist`；
@@ -386,23 +388,25 @@ CreateProcess(security capabilities)   → 0
 
 ### 4.15 本地 HTTP 与浏览器客户端（`server.py` / `web/`）
 
-**传输是壳，语义仍是同一套。** 浏览器和 TUI 都编译 `Instruction`，服务端只做
-鉴权、路由与序列化：
+**传输是壳，语义仍是同一套。** 2026-10-30 起，**前端只送 `user_id` + 指令文本**，
+服务端负责解析、翻译、钉基线、授权、执行、记账：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `POST` | `/v1/instructions` | body = `Instruction`，返回 `Result` |
+| `POST` | `/v1/commands` | body = `{user_id, command}`，返回 `Result`（**唯一写入入口**） |
+| `POST` | `/v1/instructions` | 与上面**同一个处理函数**，旧路径保留，不维护第二套契约 |
 | `GET` | `/v1/view?facts=N` | 返回 `ViewState` |
-| `GET` | `/v1/snapshots/{id}/files/{path}` | 读快照里的文件字节 |
+| `GET` | `/v1/snapshots/{id}/files/{path}` | 读快照里的文件字节（等价于 `read` 指令；批量视图仍走这里） |
 | `POST` | `/v1/checkpoints` | 显式 checkpoint，返回 commit |
 | `POST` | `/v1/tasks` | 建 task |
 | `GET` | `/v1/tasks/{id}` | task 的**全部** execution（不受 view 50 条限制） |
-| `GET` | `/v1/executions/{id}` | 单条执行审计，含完整 instruction |
+| `GET` | `/v1/executions/{id}` | 单条执行审计，含完整 instruction **与原始指令文本** |
 | `POST` | `/v1/snapshots/{id}/forks` | checkpoint 后把快照 fork 到 `<state>/forks/<name>` |
-| `GET` | `/v1/health` | 契约版本、状态目录、当前快照 |
+| `GET` | `/v1/health` | 契约版本（`contract` / `command_contract`）、状态目录、当前快照 |
 
 **语义结果永远 200**：`denied` / `failed` 是正常业务结果，body 的 `status` 才是
-权威；4xx 只表示格式/鉴权/路由错误。这样浏览器不会把竞争反馈当成网络故障。
+权威；4xx 只表示格式/鉴权/路由错误——**解析或翻译失败也走 4xx**（`invalid_command`
+/ `unknown_command`），因为那时什么都没发生。这样浏览器不会把竞争反馈当成网络故障。
 
 **本地安全信封**（回环不是安全边界）：
 

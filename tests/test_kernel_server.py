@@ -10,13 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from reassay.kernel import INSTRUCTION_CONTRACT
 from reassay.kernel.server import KernelServer
-from reassay.kernel import (
-    INSTRUCTION_CONTRACT,
-    Gateway,
-    Source,
-    Instruction,
-)
 
 
 def _grant(root: Path, subject: str = "human:web") -> None:
@@ -89,21 +84,14 @@ def _request(
         conn.close()
 
 
-def _instruction(
-    server: KernelServer, text: str = "hello", *, task_id: str | None = None
+def _command(
+    command: str, *, user_id: str = "human:web", task_id: str | None = None
 ) -> dict[str, object]:
-    gateway = Gateway.open(state_dir=server.state_dir, paths=("docs/",))
-    view = gateway.view()
-    return Instruction(
-        source=Source.HUMAN,
-        subject="human:web",
-        capability="write",
-        target="docs/a.md",
-        arguments=(("data", text),),
-        snapshot=view.current,
-        expected_blob=None,
-        task_id=task_id,
-    ).to_json()
+    """**外部唯一的输入**：一个 user_id + 一段指令文本。"""
+    payload: dict[str, object] = {"user_id": user_id, "command": command}
+    if task_id is not None:
+        payload["task_id"] = task_id
+    return payload
 
 
 def test_health_requires_token(server: KernelServer) -> None:
@@ -168,7 +156,10 @@ def test_preflight_allows_same_origin(server: KernelServer) -> None:
 
 def test_submit_instruction_then_view(server: KernelServer) -> None:
     status, payload, _ = _request(
-        server, "POST", "/v1/instructions", _instruction(server)
+        server,
+        "POST",
+        "/v1/instructions",
+        _command('write docs/a.md "hello"'),
     )
     assert status == 200
     assert isinstance(payload, dict)
@@ -181,36 +172,88 @@ def test_submit_instruction_then_view(server: KernelServer) -> None:
     assert view["snapshots"][-1]["changes"][0]["path"] == "docs/a.md"
 
 
-def test_semantic_denial_is_200(server: KernelServer) -> None:
-    stale = _instruction(server, "one")
-    assert _request(server, "POST", "/v1/instructions", stale)[0] == 200
-
+def test_commands_alias_is_the_same_entry(server: KernelServer) -> None:
     status, payload, _ = _request(
-        server, "POST", "/v1/instructions", stale
+        server,
+        "POST",
+        "/v1/commands",
+        _command('write docs/a.md "via alias"'),
     )
 
     assert status == 200
     assert isinstance(payload, dict)
-    assert payload["status"] == "denied"
-    assert payload["refusal"] == "stale_snapshot"
-    assert payload["feedback"]["retryable"] is True
+    assert payload["status"] == "ok"
 
 
-def test_invalid_instruction_is_400(server: KernelServer) -> None:
+def test_second_command_reuses_backend_baseline(server: KernelServer) -> None:
+    """前端**不送快照**：同一个路径连写两次都成功，基线由后端取。"""
+    assert (
+        _request(
+            server, "POST", "/v1/instructions", _command('write docs/a.md "one"')
+        )[0]
+        == 200
+    )
     status, payload, _ = _request(
-        server,
-        "POST",
-        "/v1/instructions",
-        {"source": "human", "subject": "a"},
+        server, "POST", "/v1/instructions", _command('write docs/a.md "two"')
+    )
+
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert payload["status"] == "ok"
+
+
+def test_unknown_command_is_400(server: KernelServer) -> None:
+    status, payload, _ = _request(
+        server, "POST", "/v1/instructions", _command("frobnicate docs/a.md")
     )
 
     assert status == 400
     assert isinstance(payload, dict)
-    assert payload["error"]["code"] == "invalid_instruction"
+    assert payload["error"]["code"] == "unknown_command"
+
+
+def test_read_command_returns_bytes(server: KernelServer) -> None:
+    _request(
+        server, "POST", "/v1/instructions", _command('write docs/a.md "hello"')
+    )
+
+    status, payload, _ = _request(
+        server, "POST", "/v1/instructions", _command("read docs/a.md")
+    )
+
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert payload["status"] == "ok"
+    assert payload["data"] == "hello"
+
+
+def test_command_without_shell_metacharacters_is_400(server: KernelServer) -> None:
+    status, payload, _ = _request(
+        server,
+        "POST",
+        "/v1/instructions",
+        _command("write docs/a.md x | y"),
+    )
+
+    assert status == 400
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "invalid_command"
+
+
+def test_invalid_envelope_is_400(server: KernelServer) -> None:
+    status, payload, _ = _request(
+        server, "POST", "/v1/instructions", {"source": "human"}
+    )
+
+    assert status == 400
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "invalid_request"
 
 
 def test_read_snapshot_file(server: KernelServer) -> None:
-    _request(server, "POST", "/v1/instructions", _instruction(server, "hello"))
+    _request(
+        server, "POST", "/v1/instructions", _command('write docs/a.md "hello"')
+    )
 
     status, view, _ = _request(server, "GET", "/v1/view")
     assert isinstance(view, dict)
@@ -237,7 +280,7 @@ def test_task_endpoint_and_execution_in_view(server: KernelServer) -> None:
         server,
         "POST",
         "/v1/instructions",
-        _instruction(server, task_id=task_id),
+        _command('write docs/a.md "hello"', task_id=task_id),
     )
     assert status == 200
     assert isinstance(result, dict)
@@ -255,8 +298,11 @@ def test_task_endpoint_and_execution_in_view(server: KernelServer) -> None:
 def test_denied_execution_is_task_failure(server: KernelServer) -> None:
     status, task, _ = _request(server, "POST", "/v1/tasks", {"name": "test"})
     assert isinstance(task, dict)
-    payload = _instruction(server, task_id=task["task_id"])
-    payload["subject"] = "human:nobody"
+    payload = _command(
+        'write docs/a.md "hello"',
+        user_id="human:nobody",
+        task_id=task["task_id"],
+    )
 
     status, result, _ = _request(
         server, "POST", "/v1/instructions", payload
@@ -275,8 +321,11 @@ def test_denied_execution_is_task_failure(server: KernelServer) -> None:
 def test_task_detail_and_execution_audit(server: KernelServer) -> None:
     _, task, _ = _request(server, "POST", "/v1/tasks", {"name": "audit"})
     assert isinstance(task, dict)
-    payload = _instruction(server, "secret", task_id=task["task_id"])
-    payload["subject"] = "human:nobody"
+    payload = _command(
+        'write docs/a.md "secret"',
+        user_id="human:nobody",
+        task_id=task["task_id"],
+    )
     _, result, _ = _request(server, "POST", "/v1/instructions", payload)
     assert isinstance(result, dict)
 
@@ -293,10 +342,10 @@ def test_task_detail_and_execution_audit(server: KernelServer) -> None:
     )
     assert status == 200
     assert isinstance(audit, dict)
-    assert audit["execution"]["instruction"]["arguments"] == {
-        "data": "secret"
-    }
-    assert audit["execution"]["instruction"]["task_id"] == task["task_id"]
+    instruction = audit["execution"]["instruction"]
+    assert instruction["command"] == 'write docs/a.md "secret"'
+    assert instruction["arguments"] == {"data": "secret"}
+    assert instruction["task_id"] == task["task_id"]
 
 
 def test_unknown_task_or_execution_is_404(server: KernelServer) -> None:
@@ -320,7 +369,12 @@ def test_fork_snapshot_to_state_forks(tmp_path: Path) -> None:
     _grant(tmp_path)
     running = KernelServer.start(state_dir=tmp_path, paths=("docs/",))
     try:
-        _request(running, "POST", "/v1/instructions", _instruction(running, "forked"))
+        _request(
+            running,
+            "POST",
+            "/v1/instructions",
+            _command('write docs/a.md "forked"'),
+        )
         _, view, _ = _request(running, "GET", "/v1/view")
         assert isinstance(view, dict)
         snapshot = view["current"]
@@ -373,7 +427,12 @@ def test_checkpoint_endpoint(tmp_path: Path) -> None:
     _grant(tmp_path)
     running = KernelServer.start(state_dir=tmp_path, paths=("docs/",))
     try:
-        _request(running, "POST", "/v1/instructions", _instruction(running))
+        _request(
+            running,
+            "POST",
+            "/v1/instructions",
+            _command('write docs/a.md "hello"'),
+        )
         status, payload, _ = _request(
             running, "POST", "/v1/checkpoints", {"message": "web"}
         )

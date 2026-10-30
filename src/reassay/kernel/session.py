@@ -22,9 +22,9 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from .actions import (
     Action,
@@ -79,6 +79,8 @@ __all__ = [
     "Kernel",
     "ActionPending",
     "SnapshotPersistFailed",
+    "UnknownCommand",
+    "command_arguments",
 ]
 
 
@@ -154,6 +156,10 @@ class ConflictFeedback:
 
 class ActionPending(Exception):
     """动作还没收敛，不能核验。"""
+
+
+class UnknownCommand(KeyError):
+    """指令文本的前缀不在注册表里。**连参数都不解释**，不是授权问题。"""
 
 
 class SnapshotPersistFailed(Exception):
@@ -250,6 +256,48 @@ def _payload(**fields: object) -> str:
     )
 
 
+if TYPE_CHECKING:
+    from .command import Command
+
+
+def _read_args(args: tuple[str, ...]) -> tuple[str, tuple[tuple[str, str], ...]]:
+    """`read <path> [offset] [limit]`：位置参数。"""
+    if not args:
+        raise ValueError("用法：read <path> [offset] [limit]")
+    if len(args) > 3:
+        raise ValueError("read 最多三个参数：<path> [offset] [limit]")
+    pairs: list[tuple[str, str]] = []
+    for name, value in (("offset", args[1:2]), ("limit", args[2:3])):
+        if value:
+            pairs.append((name, value[0]))
+    return args[0], tuple(pairs)
+
+
+def _write_args(args: tuple[str, ...]) -> tuple[str, tuple[tuple[str, str], ...]]:
+    """`write <path> <content>`：位置参数，内容允许带空格（引号串）。"""
+    if len(args) != 2:
+        raise ValueError("用法：write <path> <content>")
+    return args[0], (("data", args[1]),)
+
+
+# 每个前缀的参数怎么读。**这不是权限**：表里出现不等于能跑（H2）。
+_ARGUMENTS: dict[
+    str, Callable[[tuple[str, ...]], tuple[str, tuple[tuple[str, str], ...]]]
+] = {"read": _read_args, "write": _write_args}
+
+
+def command_arguments(command: "Command") -> tuple[str, tuple[tuple[str, str], ...]]:
+    """把一条指令文本映射成 `(target, arguments)`。
+
+    **未知前缀在这里就拒绝**：注册表里没有的命令，连参数都不解释。
+    参数个数不对是 `ValueError`（请求不合法），不是拒绝。
+    """
+    parser = _ARGUMENTS.get(command.name)
+    if parser is None:
+        raise UnknownCommand(command.name)
+    return parser(command.args)
+
+
 class Kernel:
     """内存内核。**默认拒绝；所有动作都留下事实。**"""
 
@@ -337,6 +385,12 @@ class Kernel:
     # ------------------------------------------------------------- 提交
 
     def submit(self, request: Request) -> Result:
+        """一次提交 = **一个心跳步**。
+
+        `request.snapshot` 为空时，基线就是**当前快照**；写请求的 `expected_blob`
+        为空时取这条路径当前的 blob（没有这条路径就是 `None`，即"应当不存在"）。
+        前端不送这两样——它们由后端按 step 装配，X-5 仍然成立：动作指认一个确定状态。
+        """
         now = self._clock()
         trace = request.trace if request.trace is not None else TraceContext.new()
         snapshot = (
@@ -785,6 +839,18 @@ class Kernel:
     @property
     def snapshot(self) -> StateSnapshot:
         return self._workspace.current
+
+    def blob_of(self, path: str) -> str | None:
+        """当前快照里这条路径的 blob。**没有这条路径就是 `None`（应当不存在）。**
+
+        这是给"指令文本不带快照"用的：前端只送 `user_id` 与文本，后端在
+        **动手之前**用这里钉住基线，写进请求，再进授权（X-5）。
+        """
+        try:
+            version = self._workspace.version_of(path)
+        except (OutOfScope, UnknownPath):
+            return None
+        return None if version is None else version.blob
 
     # ------------------------------------------------------------- 内部
 

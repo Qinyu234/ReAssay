@@ -1,7 +1,7 @@
 import type {
+  CommandRequest,
   ExecutionDetail,
   ForkResult,
-  Instruction,
   InstructionResult,
   TaskDetail,
   TaskRow,
@@ -59,10 +59,11 @@ export class Api {
     return request<ViewState>(`/v1/view?facts=${facts}`);
   }
 
-  submit(instruction: Instruction): Promise<InstructionResult> {
-    return request<InstructionResult>("/v1/instructions", {
+  /** **唯一一条写入入口**：`{ user_id, command }` 进，一条结果出。 */
+  submit(order: CommandRequest): Promise<InstructionResult> {
+    return request<InstructionResult>("/v1/commands", {
       method: "POST",
-      body: JSON.stringify(instruction),
+      body: JSON.stringify(order),
     });
   }
 

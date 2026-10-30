@@ -11,6 +11,8 @@
 
 ## 现在的状态
 
+2026-10-30（续四）：**接口收成两个。** 人类要求"对代码进行精简。以及 API 现在可能还是太深了……接口只有：1，前端，将限定操作解析为指令文本。2，后端接入指令文本执行，储存，保证每一步能够复原。"新增 [`06-interface.md`](06-interface.md) 并把实现落地：新增 `kernel/command.py`（与 `bash` **同一份**前缀文法的解析器 + `@名字=值` 元数据）、`session.command_arguments`（前缀表：`read` / `write`）、`Gateway.accept(text, user_id=…)`（**后端五步**：解析 → 翻译 → 钉基线 → 授权 → 记账）。线上只剩 `{user_id, command}`；`POST /v1/commands` 与旧 `/v1/instructions` 是同一个处理函数。**前端不再送快照与 CAS 基线**——`web/src/main.ts` 只拼 `write <path> "<content>"`，重试就是把同一段文本再送一次。审计记录多存一个 `command` 字段，**复原一条指令只需那行文本 + 它的快照**。按人类"先不删，只改 API"的要求，§05 的散装清单**一个模块都没删**。全仓 721 个测试（710 passed、11 skipped），`mypy` 40 个源文件，`tsc --noEmit` 与前端构建通过。
+
 2026-10-30（续三）：**模块地图。** 人类要求"按照模块，层级绘制图表。现有散装代码很难受"。新增 [`05-module-map.md`](05-module-map.md)：24 张 Mermaid 图，分五部分——① 总览（三个执行体、两套内核、各层规模）；② 按 02 层级摆放现有模块（**L0 与 L2 是空的，L4 的两个大头不在主路径**）；③ 真实 import 图与一条指令的完整调用链；④ **每个模块内部实现**（kernel 18 处、原型 5 处、web 2 处、桌面壳 1 处）；⑤ 散装清单。**三条要人类看的结论**：`policy` / `replay` / `contracts` / `query` 共 1,233 行没有调用方；`metronome` 那一套 2,469 行仍是"另一套内核"，01 §6.1 的 tick 语义**只存在于其中**；H5 / H6 / X-14 三条现在**没有任何代码在强制**。图全部用真实 Mermaid 11 解析器校验并逐张渲染检查过。**本轮只出图与清单，不改目录**。全仓 698 个测试（696 passed、2 skipped）。
 
 2026-10-30（续二）：**最小工具参数级契约。** 人类要求"给出 read, write, edit 等工具的全部参数，比如 `edit fileA.md line 1-50 "BBB"`"。新增 [`research/minimal-tools-contract.md`](research/minimal-tools-contract.md)：从 Pi 的 `core/tools/*.ts` 与 `truncate.ts` 取一手 schema，给出四个工具的全量字段、硬上限（2000 行 / 50 KiB，与 Pi 同值）、错误码与可重试性。**结论一条需要人类拍板**：`edit` **不加行号参数**——行号在上游截断时会漂移，`old_text` 的唯一性才能判"这段内容确实是我以为的那段"；Pi 也不做，任务分类里把"fuzzy edit matching"列为 "Usually not worth opening"。另记一处会分叉的取舍：契约的 `expected_sha256` 与内核现有的 `expected_blob` 语义不同源，落地前必须二选一。
@@ -61,6 +63,7 @@
 | [03-kernel.md](03-kernel.md) | **kernel 实现记录**。纵向切片的范围、机制来源、语义决定与留白（v1：PG 台账 / 记录-重放 / git 存史 / naive 判定 / 监控 / 只读对账）；判据仍引用 01 | 实现中；留白见文内 |
 | [04-design.md](04-design.md) | **机制组装设计（路线 1：git 存史 + PostgreSQL 台账）**。time travel 七原语的机制选型、台账落地方案、生长顺序；引用 01/02 与 research/ 证据，不复制判据 | 候选；路线已由用户批准（2026-10-28），文档待人类批准 |
 | [05-module-map.md](05-module-map.md) | **模块地图**。按层摆放现有模块、真实 import 图、每个模块内部实现、散装清单；**只描述现状，不承诺方向** | 低——会随代码过期；§7 写了怎么自查 |
+| [06-interface.md](06-interface.md) | **接口**。只有两个：前端产指令文本、后端接指令文本。文法、前缀参数表、后端五步、可复原的依据 | 高——接口变了先改这里 |
 | [executor-workbench.html](executor-workbench.html) | **桌面开发者工作区 + 任务对话原型**。log 搜索、time travel、代码 blame、组件回测与 step fork；窄屏默认进入待办/任务界面 | 设计提案；不是需求判据或已定交互语义 |
 | [design-space.html](design-space.html) | **交互式视觉入口**。Mermaid 层级图、按层需求映射、确认/候选/未决过滤 | **暂落后于 02**（2026-10-27 的增量未入），待重新生成；不是判据来源 |
 | [REFERENCE.md](REFERENCE.md) | **外部调研报告**。组件化 vs 插件、快照复现的证据基础 | 低——外部事实会过期；与 research/ 同类，只是未移入 |
@@ -73,6 +76,7 @@
 执行计划当前**没有活文件**。`02-architecture.md` 只建立从需求到抽象职责的可讨论映射，不冻结对象模型、接口、实现或技术选型；机制组装与选型见 `04-design.md`（2026-10-28 用户授权先行写出，01 判据稳定后仍需回头复核其映射）。
 `03-kernel.md` 是**实现记录**，不是需求判据，也不是冻结的详细设计：它只说明 kernel 落了 02 的哪一小块、04 的哪几步、哪些地方明确留白。
 `05-module-map.md` 是**代码现状的图**，不是设计：它按 02 的层级摆放**现在已经存在的文件**，并列出散装之处；目录重排尚未发生，§5 的清单等人类拍板。
+`06-interface.md` 是**接口契约**：文字层只有两个接口（前端产指令文本、后端接指令文本），前端不送快照、不送来源。
 
 ---
 

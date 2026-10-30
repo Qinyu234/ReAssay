@@ -35,10 +35,11 @@ var Api = class {
   view(facts = 50) {
     return request(`/v1/view?facts=${facts}`);
   }
-  submit(instruction) {
-    return request("/v1/instructions", {
+  /** **唯一一条写入入口**：`{ user_id, command }` 进，一条结果出。 */
+  submit(order) {
+    return request("/v1/commands", {
       method: "POST",
-      body: JSON.stringify(instruction)
+      body: JSON.stringify(order)
     });
   }
   checkpoint(message = "web") {
@@ -300,6 +301,7 @@ function renderFeedback(result) {
 
 // src/main.ts
 var api = new Api();
+var USER_ID = "human:web";
 var el = {
   list: document.getElementById("snapshot-list"),
   count: document.getElementById("snapshot-count"),
@@ -346,7 +348,7 @@ var taskDetail = null;
 var taskDetailFor = null;
 var readerFile = null;
 var tab = "overview";
-var lastInstruction = null;
+var lastCommand = null;
 var busy = false;
 function selectedSnapshot() {
   if (view === null) return null;
@@ -573,26 +575,16 @@ async function load() {
     }
   }
 }
-function expectedBlob(path) {
-  if (view === null) return null;
-  const current = view.snapshots.find(
-    (item) => item.snapshot_id === view?.current
-  );
-  return current?.versions.find((item) => item.path === path)?.blob ?? null;
+function buildCommand(target, data) {
+  if (data.includes('"')) {
+    throw new Error("\u5185\u5BB9\u91CC\u542B\u6709\u53CC\u5F15\u53F7\uFF1A\u8BF7\u5148\u66FF\u6362\u6210\u522B\u7684\u5F15\u53F7\u518D\u5199\u5165\u3002");
+  }
+  return `write ${target} "${data}"`;
 }
-function buildInstruction(target, data) {
-  if (view === null) return null;
-  return {
-    contract: 1,
-    source: "human",
-    subject: "human:web",
-    capability: "write",
-    target,
-    arguments: { data },
-    snapshot: view.current,
-    expected_blob: expectedBlob(target),
-    task_id: taskId
-  };
+function commandRequest(command) {
+  const order = { user_id: USER_ID, command };
+  if (taskId !== null) order.task_id = taskId;
+  return order;
 }
 function showFeedback(result) {
   const html = renderFeedback(result);
@@ -615,14 +607,14 @@ function showFeedback(result) {
     });
   }
 }
-async function send(instruction) {
+async function send(command) {
   if (busy) return;
   busy = true;
   el.write.disabled = true;
   el.status.textContent = "\u63D0\u4EA4\u4E2D\u2026";
   try {
-    const result = await api.submit(instruction);
-    lastInstruction = instruction;
+    const result = await api.submit(commandRequest(command));
+    lastCommand = command;
     el.status.textContent = result.status === "ok" ? `ok \xB7 ${short(result.snapshot, 8)}` : `${result.status} \xB7 ${result.refusal}`;
     if (result.status === "ok") {
       toast(`\u5199\u5165\u6210\u529F \xB7 ${short(result.snapshot, 10)}`);
@@ -648,15 +640,8 @@ async function send(instruction) {
   }
 }
 async function retrySubmit() {
-  if (lastInstruction === null || view === null) return;
-  const base = lastInstruction;
-  const retry = {
-    ...base,
-    snapshot: view.current,
-    expected_blob: expectedBlob(base.target),
-    idempotency_key: null
-  };
-  await send(retry);
+  if (lastCommand === null) return;
+  await send(lastCommand);
 }
 async function checkpoint() {
   el.checkpoint.disabled = true;
@@ -718,8 +703,14 @@ el.write.addEventListener("click", () => {
     toast("\u5148\u586B\u8DEF\u5F84");
     return;
   }
-  const instruction = buildInstruction(target, el.payload.value);
-  if (instruction !== null) void send(instruction);
+  let command;
+  try {
+    command = buildCommand(target, el.payload.value);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "\u6307\u4EE4\u4E0D\u5408\u6CD5");
+    return;
+  }
+  void send(command);
 });
 el.payload.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {

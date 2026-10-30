@@ -28,8 +28,17 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Mapping
 
+from .command import Command, CommandError, format_command, parse_command
 from .grants import Grant, GrantError
-from .session import Kernel, Request, Result, ResultStatus, Source
+from .session import (
+    Kernel,
+    Request,
+    Result,
+    ResultStatus,
+    Source,
+    UnknownCommand,
+    command_arguments,
+)
 from .tasks import (
     Execution,
     ExecutionStatus,
@@ -55,6 +64,11 @@ __all__ = [
     "ViewState",
     "Gateway",
     "result_to_json",
+    "format_command",
+    "parse_command",
+    "Command",
+    "CommandError",
+    "UnknownCommand",
 ]
 
 
@@ -81,6 +95,7 @@ _KEYS = frozenset(
         "idempotency_key",
         "trace",
         "task_id",
+        "command",
     }
 )
 
@@ -95,10 +110,11 @@ class GrantFileError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Instruction:
-    """前端编译出来的唯一输出。
+    """**审计记录里的一条执行**，不是前端接口。
 
-    `snapshot` 是**所依据的状态**（写操作必填）；`expected_blob` 是 CAS 的
-    预期内容。两者都不是"提示"，是判定输入。
+    前端只送 `user_id` + 指令文本（`command`）。这里其余字段都是后端从文本与
+    当前状态装配出来的：`snapshot` 是**所依据的状态**，`expected_blob` 是 CAS 的
+    预期内容，两者都不是"提示"，是判定输入。
     """
 
     source: Source
@@ -112,6 +128,7 @@ class Instruction:
     idempotency_key: str | None = None
     trace: str | None = None
     task_id: str | None = None
+    command: str | None = None
     contract: int = INSTRUCTION_CONTRACT
 
     def __post_init__(self) -> None:
@@ -151,6 +168,7 @@ class Instruction:
             "idempotency_key": self.idempotency_key,
             "trace": self.trace,
             "task_id": self.task_id,
+            "command": self.command,
         }
 
     def to_json_text(self) -> str:
@@ -205,6 +223,7 @@ class Instruction:
             idempotency_key=optional("idempotency_key"),
             trace=optional("trace"),
             task_id=optional("task_id"),
+            command=optional("command"),
             contract=int(str(data.get("contract", INSTRUCTION_CONTRACT))),
         )
 
@@ -438,7 +457,18 @@ class ViewState:
 
 
 def result_to_json(result: Result) -> dict[str, object]:
-    """`Result` 的线上形态。**bytes 不外传；要读文件走快照端点。**"""
+    """`Result` 的线上形态。
+
+    `read` 的结果把字节解成文本放 `data`（二进制就不放，免得上线污染 JSON）；
+    其余动作的 `data` 本来就没有。"读一个文件"和"改一个文件"是同一件事的两种答案，
+    前端不需要为此走第二个端点。
+    """
+    data: str | None = None
+    if result.data is not None:
+        try:
+            data = result.data.decode("utf-8")
+        except UnicodeDecodeError:
+            data = None
     return {
         "status": result.status.value,
         "snapshot": result.snapshot,
@@ -451,6 +481,7 @@ def result_to_json(result: Result) -> dict[str, object]:
             None if result.feedback is None else result.feedback.to_json()
         ),
         "artifact": result.artifact,
+        "data": data,
         "trace": {
             "trace_id": result.trace.trace_id,
             "span_id": result.trace.span_id,
@@ -545,11 +576,52 @@ class Gateway:
         return self._kernel
 
     def submit(self, instruction: Instruction) -> Result:
-        """提交一条指令，并留下一条 execution 记录。
+        """提交一条已装配的指令，并留下一条 execution 记录。
 
-        `execution_id` 在授权之前生成，所以 denied 也有 id；task 只做索引，
-        不参与判定。记录落盘失败会抛出，不假装成功。
+        这是**内部入口**：`Instruction` 的 `snapshot` / `expected_blob` 必须已经
+        被装配好。外部只走 `accept()`——它收的是一段指令文本。
         """
+        return self._submit(instruction)
+
+    def accept(
+        self,
+        text: str,
+        *,
+        user_id: str,
+        source: Source = Source.HUMAN,
+        task_id: str | None = None,
+    ) -> Result:
+        """**外部唯一的入口**：`user_id` + 一段指令文本进，一条结果出。
+
+        五步，顺序固定：
+
+        1. **解析**（纯函数）——语法不对就 `CommandError`，什么都没发生；
+        2. **翻译**（查前缀表）——不在表里就 `UnknownCommand`，连参数都不解释；
+        3. **钉住基线**——当前快照 + 这条路径当前的 blob，**在动手之前**定下（X-5）；
+        4. **`source` 由 user_id 推出**（`model:` 开头即模型），不做任何分叉（X-7）；
+        5. 进内核：静态范围 → 授权（默认拒绝）→ 执行 → 记账。
+
+        审计记录里存的是**指令文本本身**，所以"每一步可复原"从这一行就能重放。
+        """
+        command = parse_command(text)
+        target, arguments = command_arguments(command)
+        return self._submit(
+            Instruction(
+                source=source,
+                subject=user_id,
+                capability=command.name,
+                target=target,
+                arguments=arguments,
+                snapshot=self._kernel.snapshot.snapshot_id,
+                expected_blob=self._kernel.blob_of(target),
+                idempotency_key=command.value("idem"),
+                trace=command.value("trace"),
+                task_id=task_id,
+                command=text,
+            )
+        )
+
+    def _submit(self, instruction: Instruction) -> Result:
         execution_id = f"exec_{secrets.token_hex(8)}"
         task_id = instruction.task_id
         if task_id is not None:

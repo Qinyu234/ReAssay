@@ -173,6 +173,13 @@ from .bundle import (
     facts_with_evidence,
 )
 from .refs import RefsError, RefsUnavailable, clone_file, is_refs
+from .command import (
+    COMMAND_CONTRACT,
+    Command,
+    CommandError,
+    format_command,
+    parse_command,
+)
 from .interface import (
     INSTRUCTION_CONTRACT,
     ChangeRow,
@@ -213,6 +220,8 @@ from .session import (
     Result,
     ResultStatus,
     Source,
+    UnknownCommand,
+    command_arguments,
 )
 from .state import (
     Change,
@@ -254,6 +263,9 @@ __all__ = [
     "Change",
     "ChangeKind",
     "ChangeRow",
+    "Command",
+    "COMMAND_CONTRACT",
+    "CommandError",
     "SnapshotPersistFailed",
     "ConfigStatus",
     "ConflictFeedback",
@@ -311,6 +323,10 @@ __all__ = [
     "TaskLog",
     "TaskRow",
     "UnknownExecution",
+    "UnknownCommand",
+    "command_arguments",
+    "format_command",
+    "parse_command",
     "task_status",
     "LeaseHeld",
     "LedgerQuery",
