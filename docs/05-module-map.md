@@ -1,11 +1,11 @@
 # Reassay 模块地图
 
-**更新：** 2026-10-30
+**更新：** 2026-10-30（含当天精简后的重测）
 **状态：** 现状记录。**只描述代码现在是什么样，不承诺它应该是什么样。**
-**目的：** 把散在 41 个 Python 文件、14 个 TypeScript 文件里的职责画成图，让"这一段属于哪一层、和谁耦合、缺什么"能一眼看到。
+**目的：** 把散在 44 个 Python 文件、12 个 TypeScript 文件里的职责画成图，让"这一段属于哪一层、和谁耦合、缺什么"能一眼看到。
 
 > **维护边界：** 判据在 [01-requirements.md](01-requirements.md)，层级职责在 [02-architecture.md](02-architecture.md)，机制选型在 [04-design.md](04-design.md)，kernel 实现记录在 [03-kernel.md](03-kernel.md)。**本文不写判据、不选机制**；它只回答一个问题：**代码长什么样。**
-> 目录重排**尚未发生**：本文 §5 的清单是候选，等人类拍板。
+> 目录重排**尚未发生**：本文 §5 的清单是候选，等人类拍板。当天已按"零行为变化"删掉了几处重复（§5.4 / §5.5 标了"已处理"）。
 
 ---
 
@@ -38,15 +38,15 @@ flowchart TB
         TAURI["Tauri 窗口<br/>命名 mutex 单实例<br/>拉起子进程 → 等 server.json"]
     end
 
-    subgraph WEB["前端 web/src/ · TS 4,349 行 · esbuild 无框架"]
+    subgraph WEB["前端 web/src/ · TS 3,521 行 · esbuild 无框架"]
         direction LR
-        APP["真实工作台 /<br/>main.ts 652 · render.ts 258<br/>api.ts 114 · types.ts · diff.ts 88"]
+        APP["真实工作台 /<br/>main.ts 417 · panel.ts 207 · render.ts 242<br/>command.ts 12 · api.ts 100 · types.ts · diff.ts 71"]
         PVR["预览骨架 /preview<br/>store 425 · render 811<br/>types 225 · fixtures 800 · main 387<br/>mock，不发请求"]
     end
 
     subgraph PY["Python src/reassay/ · 12,017 行 · mypy strict 39 文件"]
         direction TB
-        K["kernel/ · 10,156 行 · 32 文件<br/>当前唯一的权威路径<br/>统一 instruction → 授权 → 执行 → 记录"]
+        K["kernel/ · 10,895 行 · 36 文件<br/>当前唯一的权威路径<br/>统一 instruction → 授权 → 执行 → 记录"]
         P["原型 · 2,469 行 · 8 文件<br/>metronome / record / io_gate<br/>types / runners / sandbox<br/>judgment / __init__"]
     end
 
@@ -79,9 +79,9 @@ flowchart TB
 
 | 部分 | 文件 | 行数 | 测试 |
 |---|---|---|---|
-| `src/reassay/kernel/` | 32 | 10,156 | 约 150 个，见 §3.4 |
+| `src/reassay/kernel/` | 36 | 10,517 | 约 150 个，见 §3.4 |
 | `src/reassay/` 原型 | 8 | 2,469 | 约 290 个，见 §3.4 |
-| `web/src/` | 14 | 4,349 | 无（只做 `tsc --noEmit` + 构建） |
+| `web/src/` | 12 | 3,521 | 无（只做 `tsc --noEmit` + 构建） |
 | `desktop/src-tauri/src/` | 1 | 258 | 无 |
 | `scripts/` | 4 py + 5 sh | 234 | 无 |
 | `tests/` | 62 | 8,365 | **698 个测试**（696 passed、2 skipped） |
@@ -100,11 +100,14 @@ flowchart TB
     end
 
     subgraph L6["L6 交互与接入"]
-        IF["interface.py 779<br/>Instruction 线上契约<br/>Gateway 唯一门面<br/>ViewState 只读帧"]
-        SRV["server.py 634<br/>GET/POST /v1/* · token · Host/Origin"]
-        TUI["tui.py 488"]
-        REN["render.py 233"]
-        CLI["cli.py 135"]
+        IF["interface.py 582<br/>Instruction 线上契约<br/>Gateway 唯一门面"]
+        ROWS["rows.py 239<br/>ViewState 与行的形状<br/>+ 线上 JSON 编码"]
+        API["api.py 257<br/>路由表 dispatch()<br/>无 socket、无鉴权"]
+        SRV["server.py 329<br/>传输壳：token · Host/Origin<br/>静态文件 · server.json"]
+        SERVE["serve.py 49<br/>命令行入口"]
+        TUI["tui.py 415"]
+        REN["render.py 191"]
+        CLI["cli.py 107"]
     end
 
     subgraph L4["L4 能力、授权与效应边界"]
@@ -157,10 +160,14 @@ flowchart TB
     end
 
     WEBAPP -->|HTTP| SRV
-    DESK -->|拉起进程| SRV
-    SRV --> IF
+    DESK -->|拉起进程| SERVE
+    SERVE --> SRV
+    SRV --> API
+    API --> IF
+    API --> ROWS
     TUI --> IF
-    REN --> IF
+    REN --> ROWS
+    IF --> ROWS
     CLI --> TL
     IF --> SES
     IF --> GHG
@@ -230,6 +237,7 @@ flowchart LR
         REFS["refs"]
         APP["appcontainer"]
         TASK["tasks"]
+        TICK["tick"]
     end
 
     subgraph MID["中层"]
@@ -249,7 +257,10 @@ flowchart LR
     subgraph TOP["上层：被外部直接调用"]
         SES["session"]
         IF["interface"]
+        ROWS["rows"]
+        API["api"]
         SRV["server"]
+        SERVE["serve"]
         REN["render"]
         TUI["tui"]
         CLI["cli"]
@@ -292,47 +303,61 @@ flowchart LR
     TTL --> IF
     TRC --> IF
     PER --> IF
-    IF --> SRV
-    IF --> REN
+    SES --> ROWS
+    TASK --> ROWS
+    TICK --> ROWS
+    ROWS --> IF
+    ROWS --> REN
+    ROWS --> TUI
+    TICK --> IF
+    IF --> API
+    ROWS --> API
+    API --> SRV
+    SRV --> SERVE
     TUI --> IF
-    REN --> TUI
     TTL --> CLI
     JDG["judgment.py（包外上一层）"] --> EVI
     classDef leaf fill:#f7f7f7
     class LEAF leaf
 ```
 
-**三条要读出来的事实**：
+**四条要读出来的事实**：
 
 1. **`session.py` 是扇入中心**（9 条入边），而它又被 `persist` 与 `ledger_pg` 反向 import（`from .session import Kernel`）。**这是一个环**：`session → facts / actions / state`，`persist → session`。
-2. **`timeline.py` 与 `interface.py` 的依赖高度重叠**：两者都读 `persist` + `state` + `actions` + `facts`；`timeline` 被 `interface` 用了一次，`cli.py` 又单独绕到 `timeline`。
-3. **`policy` → `grants` 是唯一一条指向 L4 内部的边**，而 `grants` 的主路径（`GrantLedger.authorize`）**并不经过 `policy`**。判定引擎 448 行，`session.submit` 走的是 `GrantLedger` 自己的规则链。
+2. **`rows.py` 是 2026-10-30 新增的中间层**：行的形状与 `to_json` 从 `interface` 搬了出来，于是 `render`（TUI 渲染）与 `tui` **不再依赖 `Gateway`**——它们只要行。
+3. **`api.py` 与 `server.py` 分开之后**，`dispatch()` 可以脱离 socket 单独调用；`serve.py` 只依赖 `server`，`python -m reassay.kernel.server` 由 `kernel/__main__.py` 转给 `serve.main`。
+4. **`policy` → `grants` 是唯一一条指向 L4 内部的边**，而 `grants` 的主路径（`GrantLedger.authorize`）**并不经过 `policy`**。判定引擎 448 行，`session.submit` 走的是 `GrantLedger` 自己的规则链。
 
-### 3.2 一条指令的完整调用链（`/v1/instructions`）
+### 3.2 一条指令的完整调用链（`/v1/commands`）
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant U as 浏览器
     participant W as web/main.ts
-    participant S as server.Api
+    participant S as api.Api.dispatch
+    participant H as server._Handler
     participant G as interface.Gateway
     participant T as tasks.TaskLog
     participant K as session.Kernel
     participant A as actions.ActionJournal
     participant L as grants.GrantLedger
     participant B as budget.BudgetLedger
-    participant H as 处理器 read/write
+    participant X as 处理器 read/write
     participant F as facts.FactLog
     participant P as persist.WAL
 
     U->>W: 填 target + 内容，点提交
-    W->>S: POST /v1/instructions (Bearer token)
-    S->>S: _authorized() / _host_allowed() / _read_body()
-    S->>G: submit(Instruction)
+    W->>W: command.ts 拼出 `write <path> "<content>"`（**唯一输出**）
+    W->>H: POST /v1/commands {user_id, command}
+    H->>H: _authorized() / _host_allowed() / _read_body()
+    H->>S: dispatch(POST, /v1/commands, body)
+    S->>G: accept(text, user_id)
+    G->>G: parse_command → command_arguments（语法/前缀表）
+    G->>G: _pin()：有打开的拍就用**拍初快照**做基线
+    G->>K: submit(Request{pin})
     G->>G: execution_id = exec_<hex>（授权之前就生成）
     G->>T: task(task_id)（task 只是索引）
-    G->>K: submit(Request)
     K->>K: registry.get / contains / permits（静态范围）
     alt 观察类能力
         K->>F: append OBSERVATION
@@ -343,18 +368,23 @@ sequenceDiagram
         K->>B: reserve(quote)
         K->>A: begin(pending)
         K->>F: append AUTHORIZATION
-        K->>H: handler(HandlerContext)
-        H-->>K: HandlerResult 或 StaleSnapshot / Superseded
+        K->>X: handler(HandlerContext)
+        X-->>K: HandlerResult 或 StaleSnapshot / Superseded
+        opt 处理器抛异常
+            K->>K: _abort()：失败事实 + fail + 退预扣（**只有这一条路**）
+        end
         K->>P: persist_snapshot（快照先进 WAL）
         K->>A: succeed()
         K->>F: append EXECUTION（不写"成功"）
         K->>B: settle()
     end
     K-->>G: Result
-    G->>T: record(execution)
+    G->>T: record(execution，含原始指令文本)
+    G->>G: 有打开的拍就 note 一条 instruction
     G-->>S: Result
-    S-->>W: JSON
-    W->>W: renderAll()
+    S-->>H: Response → JSON
+    H-->>W: 200 + Result
+    W->>W: renderPanel()
 ```
 
 **这说明了两件事**：授权确实在动作之前（H2 成立）；执行与"成功"是两条事实（H3 成立）。**但有两处要看清**：
@@ -509,37 +539,41 @@ flowchart LR
 
 ---
 
-### 4.3 `kernel/server.py` — 本地 HTTP
+### 4.3 `kernel/api.py` + `server.py` + `serve.py` — 本地 HTTP（2026-10-30 一拆三）
 
 ```mermaid
 flowchart TB
-    subgraph WIRE["传输层 _Handler（BaseHTTPRequestHandler）"]
+    subgraph WIRE["server.py · 传输 _Handler（BaseHTTPRequestHandler）"]
         D1["do_GET / do_POST / do_OPTIONS"]
         D2["_host_allowed()：只认 127.0.0.1 / localhost"]
         D3["_authorized()：Bearer token"]
         D4["_read_body()：最大 1 MiB，慢客户端 30 s 超时 → 408"]
         D5["_send()：CSP / frame-ancestors none / no-referrer"]
+        ST1["静态：非 /v1/* → web/dist<br/>/preview → preview.html"]
+        KS["KernelServer.start()<br/>Gateway.open → token → Api → HTTPServer<br/>线程 serve_forever<br/>写 server.json 发现文件"]
     end
 
-    subgraph ROUTE["路由层 Api.dispatch（没有 socket）"]
-        RT["GET /v1/health · /v1/view<br/>GET /v1/tasks/{id} · /v1/executions/{id}<br/>POST /v1/instructions · /v1/tasks · /v1/checkpoints<br/>POST /v1/snapshots/{id}/forks<br/>GET /v1/snapshots/{id}/files/{path*}"]
+    subgraph ROUTE["api.py · 路由 Api.dispatch（没有 socket）"]
+        RT["GET /v1/health · /v1/view<br/>GET /v1/tasks/{id} · /v1/executions/{id}<br/>POST /v1/commands · /v1/tasks · /v1/checkpoints<br/>POST /v1/ticks/liftoff · /v1/ticks/land<br/>POST /v1/snapshots/{id}/forks<br/>GET /v1/snapshots/{id}/files/{path*}"]
         ERR["ApiError → JSON error<br/>SnapshotPersistFailed → 503<br/>KeyError/TypeError/ValueError → 400"]
     end
 
-    subgraph STATIC["静态"]
-        ST1["非 /v1/* → web/dist<br/>/preview → preview.html"]
+    subgraph ENTRY["serve.py · 命令行"]
+        CLI2["--state / --paths / --port / --web-dir<br/>--allow-origin / --open"]
     end
 
     D1 --> D2 --> D3 --> D4 --> ROUTE
     ROUTE --> GW2["Gateway"]
     ROUTE --> ERR
-    D1 --> STATIC
-
-    KS["KernelServer.start()<br/>Gateway.open → token → Api → HTTPServer<br/>线程 serve_forever<br/>写 server.json 发现文件"]
+    D1 --> ST1
+    ENTRY --> KS
     KS --> WIRE
 ```
 
-**分工**：`dispatch(method, target, body)` 是纯函数式的——**没有 socket、没有鉴权**，所以能直接测（`test_kernel_server` 391 行）。这是整个仓库里分层最干净的一处。
+**分工**：`Api.dispatch(method, target, body)` 是纯函数式的——**没有 socket、没有鉴权**，所以能直接测。
+2026-10-30 把 685 行的 `server.py` 按这三块切开之后，**每一块都能单独读**：`api.py` 257 行只有路由与编码，
+`server.py` 329 行只有字节进出，`serve.py` 49 行只有参数。[`__main__.py`](../src/reassay/kernel/__main__.py)
+把 `python -m reassay.kernel.server` 转给 `serve.main`。
 
 ---
 
@@ -1025,23 +1059,35 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    subgraph ENTRY["入口 main.ts 652"]
+    subgraph ENTRY["main.ts 417 · 只管状态与事件"]
         E1["load()：Api.view() → renderAll()"]
-        E2["send(instruction)：Api.submit() → showFeedback()"]
-        E3["retrySubmit()：用反馈里的 current_snapshot 重建基线"]
+        E2["send(command)：Api.submit() → showResultFeedback()"]
+        E3["retrySubmit()：**把同一段文本再送一次**"]
         E4["checkpoint() / forkSnapshot()"]
         E5["openFile / openDiff / openExecution / loadTaskDetail / createTask"]
-        E6["buildInstruction(target, data)：expectedBlob() 取当前 blob"]
+        E6["事件绑定：快照、标签页、任务选择、阅读器、定时刷新"]
     end
 
-    subgraph API2["api.ts 114"]
+    subgraph CMD["command.ts 12 · 前端唯一的输出"]
+        C1["buildCommand(target, data)<br/>→ `write <path> &quot;<content>&quot;`"]
+    end
+
+    subgraph PANEL2["panel.ts 207 · 只读面板"]
+        P1["el：全部 getElementById 收在一处"]
+        P2["toast / setConnection / showReader / fillReader / closeReader"]
+        P3["renderTasks / renderExecutions"]
+        P4["renderPanel(state)：整页铺一帧"]
+        P5["showFeedback(html)：反馈条"]
+    end
+
+    subgraph API2["api.ts 100"]
         A1["token 来自 meta[name=reassay-token]"]
         A2["request()：Authorization Bearer + JSON"]
         A3["view / submit / checkpoint / createTask<br/>task / execution / fork / file"]
         A4["ApiError(status, code, message)"]
     end
 
-    subgraph VIEW["render.ts 258 · 纯字符串"]
+    subgraph VIEW["render.ts 242 · 纯字符串"]
         V1["esc / short / factText / statusMark / timeText"]
         V2["renderSnapshots / renderContent"]
         V3["renderTasksTab"]
@@ -1049,27 +1095,33 @@ flowchart TB
         V5["Tab = overview|diff|facts|pending|tasks"]
     end
 
-    subgraph DIFF2["diff.ts 88"]
+    subgraph DIFF2["diff.ts 71"]
         D1["lineDiff(before, after)<br/>最长公共子序列"]
         D2["DIFF_LIMIT = 600"]
     end
 
-    TYPES2["types.ts 112<br/>ChangeRow / VersionRow / SnapshotRow<br/>PendingRow / FactRow / TaskRow / ExecutionRow<br/>ViewState / TaskDetail / ForkResult / Feedback<br/>InstructionResult / Instruction"]
+    TYPES2["types.ts 123<br/>ChangeRow / VersionRow / SnapshotRow<br/>PendingRow / FactRow / TaskRow / ExecutionRow<br/>ViewState / TaskDetail / ForkResult / Feedback<br/>InstructionResult / CommandRequest"]
 
     E1 --> A1
-    A1 --> A2
     A2 --> A4
     E2 --> A3
-    E1 --> V2
-    E2 --> V4
+    E2 --> C1
+    E1 --> P4
+    E2 --> P5
     E5 --> D1
+    E5 --> P2
+    P4 --> V2
+    P5 --> V4
     V1 --> V2
     TYPES2 --> A2
     TYPES2 --> V2
-    TYPES2 --> E6
+    TYPES2 --> C1
+    TYPES2 --> P4
 ```
 
-**数据流是一条单向线**：`Api` 拿 JSON → 塞进 `#snapshot-list` / `#content` / `#feedback` 的 `innerHTML`。**没有前端 store，没有路由，没有组件**——所有状态就是 DOM 本身。这是 652 行能撑住五个标签页 + 文件查看 + 差异 + 任务页的原因，也是它下次加功能会疼的原因。
+**数据流是一条单向线**：`Api` 拿 JSON → `renderPanel` 把它铺进 `#snapshot-list` / `#content` / `#feedback`。
+**没有前端 store，没有路由，没有组件**——所有状态就是 `main.ts` 里的十个模块级变量 + DOM 本身。
+2026-10-30 把纯 DOM 的 `panel.ts` 与只拼字符串的 `command.ts` 分出去之后，`main.ts` 只剩"谁改了什么状态"。
 
 ---
 
@@ -1147,25 +1199,29 @@ flowchart TB
 
 ### 5.1 零调用方的模块（448 + 336 + 264 行）
 
+**2026-10-30：人类选了"只做零行为变化的减法"，所以这一节一个模块都没删。** 下表仍是现状，等待拍板。
+
 | 模块 | 行数 | 谁 import 它 |
 |---|---|---|
-| `kernel/policy.py` | 448 | 只有 `grants.py` 一行 `from .grants import ...` 的反向；`PolicySet` / `PolicyGrantIssuer` **没有调用方** |
-| `kernel/replay.py` | 336 | **无**（只有 `test_kernel_replay`） |
-| `kernel/contracts.py` | 264 | **无**（只有 `test_kernel_contracts`） |
-| `kernel/query.py` | 185 | **无**（只有 `test_kernel_query`） |
+| `kernel/policy.py` | 384 | 只有 `grants.py` 一行 `from .grants import ...` 的反向；`PolicySet` / `PolicyGrantIssuer` **没有调用方** |
+| `kernel/replay.py` | 284 | **无**（只有 `test_kernel_replay`） |
+| `kernel/contracts.py` | 206 | **无**（只有 `test_kernel_contracts`） |
+| `kernel/query.py` | 159 | **无**（只有 `test_kernel_query`） |
 
-合计约 **1,233 行**没有进入任何运行路径。它们不是死代码（都有测试、都有对应需求），但**读者无法从调用链知道它们存不存在**。
+合计约 **1,033 行**没有进入任何运行路径。它们不是死代码（都有测试、都有对应需求），但**读者无法从调用链知道它们存不存在**。
 
 ### 5.2 两套并行的东西
 
 | 现象 | 证据 | 代价 |
 |---|---|---|
-| **两套内核** | `metronome` / `record` / `io_gate`（2,469 行，8 文件） vs `kernel/`（10,156 行，32 文件）；03 §1 写明"不被复用，两条路径暂不互通" | 约 4,164 行测试压在原型上；**tick 语义只在原型里有** |
+| **两套内核** | `metronome` / `record` / `io_gate`（2,469 行，8 文件） vs `kernel/`（10,895 行，36 文件）；03 §1 写明"不被复用，两条路径暂不互通" | 约 4,164 行测试压在原型上；**tick 语义只在原型里有** |
 | **两套授权** | `grants.GrantLedger.authorize`（主路径） vs `policy.PolicySet.decide`（未接入） | 448 行的判定引擎不可达 |
 | **两套视图清单** | `tui._MODES = snapshot/diff/facts/pending` vs `web.render.Tab = overview/diff/facts/pending/tasks` | 加一个视图要改两处，且两处不一致 |
 | **两套执行路径** | `runners.run_bash`（`shell=True`，原型） vs 01 §6.3 已定的"最小 bash、`shell=False`、只跑注册项" （未实现） | 唯一能执行的地方恰好违反已定方向 |
 
 ### 5.3 有纪律、没有强制的不变量
+
+**2026-10-30 之后，"tick 粒度"这一行已经从"只有原型"变成"kernel 里有"，但其余四条没变。**
 
 | 不变量 | 现在由什么保证 | 缺什么 |
 |---|---|---|
@@ -1174,26 +1230,29 @@ flowchart TB
 | **H5 机密不可读** | **无** | `grep` 全仓没有机密范围、没有读入口拒绝、没有输出过滤 |
 | **H6 内核不可改** | **无测试** | 01 §3 已写明"H6 目前是纪律，不是被钉住的判定点" |
 | **X-14 裁决默认给人** | **无** | 被拒绝的结果只回到发起方，没有"在等人决定"的记录或界面 |
-| **tick 粒度** | 只在原型 `metronome` | kernel 只有 `tasks.jsonl` |
+| **tick 粒度** | 已落进 kernel（`tick.py`，2026-10-30） | 谁起跳/落地仍由调用方显式推，没有调度器 |
 
 ### 5.4 大文件（单文件超过 600 行的）
 
+**2026-10-30 精简之后，这一节只剩三个。** 删掉的四行留在表底，标"已处理"，并写清换成了什么。
+
 | 文件 | 行数 | 里面混了几件事 |
 |---|---|---|
-| `kernel/ledger_pg.py` | 1,047 | 建表 + 分区管理 + 四本账 + 快照索引 + `open_pg_kernel` 装配 |
-| `kernel/session.py` | 974 | 静态校验 + 快照指认 + 授权 + 预算 + 动作生命周期 + 处理器调用 + 事实记账（全在一个 `submit` 里） |
-| `kernel/interface.py` | 779 | 编解码 + 8 个只读行 + `ViewState` + `Gateway`（12 个方法）+ fork 命名规则 |
-| `kernel/appcontainer.py` | 680 | ctypes 结构体 + 探测 + 运行 + ACL 授予 + 错误分类 |
-| `kernel/server.py` | 634 | HTTP 传输 + 鉴权 + 路由 + 静态文件 + CLI |
-| `web/src/preview/render.ts` | 811 | 整页模板 + 会话列表 + tick 列表 + 筛选逻辑 |
+| `kernel/ledger_pg.py` | 953 | 建表 + 分区管理 + 四本账 + 快照索引 + `open_pg_kernel` 装配 |
+| `kernel/session.py` | 949 | 静态校验 + 快照指认 + 授权 + 预算 + 动作生命周期 + 处理器调用 + 事实记账（全在一个 `submit` 里；失败路径已收成 `_abort()` 一处） |
+| `kernel/appcontainer.py` | 603 | ctypes 结构体 + 探测 + 运行 + ACL 授予 + 错误分类 |
+| ~~`kernel/interface.py`~~ | ~~779~~ → 582 | **已处理**：8 个只读行 + `ViewState` + `result_to_json` 搬进 `rows.py`（239 行）；这里只剩 `Instruction` 编解码与 `Gateway` 装配 |
+| ~~`kernel/server.py`~~ | ~~634~~ → 329 | **已处理**：路由与 `Response` 搬进 `api.py`（257 行），CLI 搬进 `serve.py`（49 行） |
+| `web/src/preview/render.ts` | 811 | 整页模板 + 会话列表 + tick 列表 + 筛选逻辑（`/preview` 仍是 mock，不属于主路径） |
 | `web/src/preview/fixtures.ts` | 800 | 全部 mock 数据（第 292 行还夹了一条 import，见 §5.6） |
-| `kernel/persist.py` | 582 | 对象库 + 快照链 + 事实文件 + 动作台账 + 装配 |
+| ~~`web/src/main.ts`~~ | ~~652~~ → 417 | **已处理**：纯 DOM 面板进 `panel.ts`（207 行），`buildCommand` 进 `command.ts`（12 行） |
+| `kernel/persist.py` | 526 | 对象库 + 快照链 + 事实文件 + 动作台账 + 装配（已降到 600 以下） |
 
 ### 5.5 依赖环与扇入中心
 
 - **`session.py` 扇入 9 条、扇出 8 条**，同时被 `persist.py` 与 `ledger_pg.py` 反向 import（`from .session import Kernel`）。**这是唯一的一个环**。
 - `interface.Gateway` 一个类依赖 5 个模块（`session` / `tasks` / `timeline` / `git_history` / `persist`），是读取方向的最大扇出点。
-- `src/reassay/__init__.py`（95 行）与 `src/reassay/kernel/__init__.py`（428 行）是**纯 re-export**，`mypy strict` 下它们让"谁依赖谁"在静态分析里变模糊——测试里大量 `from reassay.kernel import ...` 走的都是这个桶。
+- `src/reassay/__init__.py`（54 行）与 `src/reassay/kernel/__init__.py`（447 行）是**纯 re-export**，`mypy strict` 下它们让"谁依赖谁"在静态分析里变模糊——测试里大量 `from reassay.kernel import ...` 走的都是这个桶。**`reassay/__init__.py` 里那 16 个 `types` 重导出已经删掉**（同一个 `Tick` / `Instruction` 名字在两处指两个类，读者没法判断该用哪个）。
 
 ### 5.6 命名与位置的硬编码
 
@@ -1201,7 +1260,7 @@ flowchart TB
 |---|---|
 | `import { render } from "./render.js"` 出现在 **`fixtures.ts` 第 292 行**（文件中间） | `web/src/preview/fixtures.ts:292` |
 | `_MODES` 与 `Tab` 各维护一份视图清单 | `tui.py` / `render.ts` |
-| `read` / `write` 两个能力硬编码在 `Kernel.__init__`，同时 `_handlers` 再登记一次 | `session.py:272-290` |
+| `read` / `write` 两个能力硬编码在 `Kernel.__init__`，同时 `_handlers` 再登记一次 | `session.py` 的 `Kernel.__init__` |
 | `expected_sha256`（契约文档） vs `expected_blob`（内核实现）语义不同源 | [minimal-tools-contract](research/minimal-tools-contract.md) vs `state.py` |
 | 原型 `runners.run_bash` 用 `shell=True` | 与 01 §6.3 的"名义 bash、`shell=False`"相反 |
 
@@ -1228,6 +1287,8 @@ flowchart TB
 
 **这份文档会过期。** 它不是冻结的设计，是 2026-10-30 这一天的代码快照；改了目录或拆了模块就回来改这里，或者在 §5 上标"已处理"。
 
+**2026-10-30 已按这个规矩改过一次**：拆了 `interface` / `server` / `main.ts` 之后，§1 的规模数字、§2 的 L6 方框、§3.1 的依赖图、§3.2 的时序图、§4.3 / §4.16 的内部图、§5.4 / §5.5 的行数全部重测重画。
+
 ---
 
 ## 7. 本图的自检
@@ -1247,6 +1308,7 @@ flowchart TB
 | 改动 | 会过期的位置 |
 |---|---|
 | 拆 / 合模块 | §2 全部、§3.1、§4 对应小节、§5 |
+| 再拆 `interface` / `server` / `main.ts` 那一类 | §1 的规模表、§2 的 L6 方框、§3.1 的边、§4.3 / §4.16、§5.4 |
 | 引入 tick 或执行能力 | §1（"两套内核"）、§2.1 的 L3/L4 行、§5.2、§5.3 |
 | 接上 `policy.py` | §3.1 的 `policy → grants` 边、§4.6、§5.1 与 §5.2 的"两套授权" |
 | 目录重排 | §2 的层摆放、§5.6 的硬编码位置 |

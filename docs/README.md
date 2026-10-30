@@ -11,13 +11,15 @@
 
 ## 现在的状态
 
+2026-10-30（续八）：**精简：只做零行为变化的减法。** 人类说"pgsql16-18全军覆没，无法下载。先把之前的代码精简任务做完吧"，并在三个选项里选了**只做零行为变化的减法**（契约与返回形状一律不变，测试只增不减）。删掉的东西：`command.to_instruction()`（死代码，还让 `command ⇄ interface` 成环）、`POST /v1/instructions`（兼容别名 = 第二种形状，现在 404 有测试钉住）、`reassay.__init__` 的 16 个 `types` 重导出（同一个 `Tick` / `Instruction` 名字在两处指两个类）、`session.submit` 里手抄三遍的失败处理（收成 `_abort()` 一处）。拆开的东西：`interface.py`（779 → 582）把行与 `to_json` 搬进 `rows.py`（239），于是 `render`/`tui` 不再依赖 `Gateway`；`server.py`（634）拆成 `api.py`（257，路由，无 socket）+ `server.py`（329，传输壳）+ `serve.py`（49，入口，`python -m reassay.kernel.server` 仍可用）；`web/src/main.ts`（652）拆出 `panel.ts`（207，纯 DOM）+ `command.ts`（12，唯一拼指令文本的地方）。新增 `tests/test_module_boundaries.py`（7 条静态约束：`api` 不许碰 socket、`server` 不许有 `main`、`rows` 不许认识 `Gateway`、`panel.ts` 不许 import `api.ts`……）。**全仓 759 个用例（748 passed、11 skipped）**，`mypy` 44 个源文件，`tsc --noEmit` 与前端构建通过；真实服务手工冒烟（起服务 → `POST /v1/commands` → `GET /v1/view`）通过。**05 §5 那 1,033 行零调用方模块按约定一个没删。**
+
 2026-10-30（续七）：**心跳落进 kernel。** 在续六的语义之后落了代码：新增 `kernel/tick.py`（两次一组：**起跳**定快照与读点、**落地**收结果并推 `read_seq`，存储 `ticks.jsonl`，崩溃留下的半拍**如实重建**）；`Gateway` 有了 `liftoff()/land()/current_tick()`，`accept()` 有打开的拍就用**拍初快照**做基线——于是**同一拍里第二次写拿到 `stale_snapshot`**，这就是"每次看起跳"的可测形态；落地后新起跳读到上一拍的读点，可以继续写。HTTP 加 `POST /v1/ticks/liftoff` 与 `/v1/ticks/land`，`GET /v1/view` 多一个 `tick` 字段。全仓 **750 passed、2 skipped**（新增 `test_kernel_tick` 14 个、`test_kernel_tick_server` 6 个），`mypy` 41 个源文件。仍留白：**谁来推拍**（没有调度器）、**中途崩溃是续拍还是作废重跳**（未定，倾向作废重跳）、`read_seq` 还没有可数的对象。
 
 2026-10-30（续六）：**心跳语义写死：两次一组，每次看起跳。** 用户："心跳是两次一组，因此每次都看起跳。"落点：01 §6.1 新增该条（起跳定快照与读点、落地收结果并推 `read_seq`、拍内不改基线、每次取拍初快照），H6 第 5 项与术语表（新增**起跳 / 落地**）同步；02 L3、04 §6、03 留白表跟着改口径。
 
 2026-10-30（续五）：**本机 PostgreSQL 起来过，PG 集成测试全绿；随后连同安装残留一起删掉。** 人类说"postgreSQL 我下载完毕了"。检查发现**官方安装器没有装完**——`initcluster.ps1` 那一步失败，`data/` 没生成、服务也没注册，只剩 `bin/` 与 pgAdmin。后来用它的 `bin/` 在用户态 `initdb` 出 `%USERPROFILE%\pgdata`（18.6、5432、`scram-sha-256`），`tests/test_kernel_pg.py` **10 个全过**（此前一直是 skip）。**安装器失败的真实原因已定位**：它用 `-not $CheckACL` 判空，而安装器传的最后一个参数是 `"0"`，非空字符串取反为假 → 直接 `exit 1`；与空格、中文路径无关（`C:\PostgreSQL\18` 同样失败）。人类决定换 17，于是按"将现有记录全部删除"清掉了 `%USERPROFILE%\pgdata`、`C:\Program Files\PostgreSQL`、`C:\PostgreSQL`、临时安装目录、开始菜单与卸载项。**PG 测试现在回到"无 DSN 即跳过"**，换装好之后设 `REASSAY_TEST_PG_DSN` 即可。
 
-2026-10-30（续四）：**接口收成两个。** 人类要求"对代码进行精简。以及 API 现在可能还是太深了……接口只有：1，前端，将限定操作解析为指令文本。2，后端接入指令文本执行，储存，保证每一步能够复原。"新增 [`06-interface.md`](06-interface.md) 并把实现落地：新增 `kernel/command.py`（与 `bash` **同一份**前缀文法的解析器 + `@名字=值` 元数据）、`session.command_arguments`（前缀表：`read` / `write`）、`Gateway.accept(text, user_id=…)`（**后端五步**：解析 → 翻译 → 钉基线 → 授权 → 记账）。线上只剩 `{user_id, command}`；`POST /v1/commands` 与旧 `/v1/instructions` 是同一个处理函数。**前端不再送快照与 CAS 基线**——`web/src/main.ts` 只拼 `write <path> "<content>"`，重试就是把同一段文本再送一次。审计记录多存一个 `command` 字段，**复原一条指令只需那行文本 + 它的快照**。按人类"先不删，只改 API"的要求，§05 的散装清单**一个模块都没删**。全仓 721 个测试（710 passed、11 skipped），`mypy` 40 个源文件，`tsc --noEmit` 与前端构建通过。
+2026-10-30（续四）：**接口收成两个。** 人类要求"对代码进行精简。以及 API 现在可能还是太深了……接口只有：1，前端，将限定操作解析为指令文本。2，后端接入指令文本执行，储存，保证每一步能够复原。"新增 [`06-interface.md`](06-interface.md) 并把实现落地：新增 `kernel/command.py`（与 `bash` **同一份**前缀文法的解析器 + `@名字=值` 元数据）、`session.command_arguments`（前缀表：`read` / `write`）、`Gateway.accept(text, user_id=…)`（**后端五步**：解析 → 翻译 → 钉基线 → 授权 → 记账）。线上只剩 `{user_id, command}`；`POST /v1/commands` 当时是旧 `/v1/instructions` 的别名（**续八已删掉旧路径**）。**前端不再送快照与 CAS 基线**——`web/src/main.ts` 只拼 `write <path> "<content>"`，重试就是把同一段文本再送一次。审计记录多存一个 `command` 字段，**复原一条指令只需那行文本 + 它的快照**。按人类"先不删，只改 API"的要求，§05 的散装清单**一个模块都没删**。全仓 721 个测试（710 passed、11 skipped），`mypy` 40 个源文件，`tsc --noEmit` 与前端构建通过。
 
 2026-10-30（续三）：**模块地图。** 人类要求"按照模块，层级绘制图表。现有散装代码很难受"。新增 [`05-module-map.md`](05-module-map.md)：24 张 Mermaid 图，分五部分——① 总览（三个执行体、两套内核、各层规模）；② 按 02 层级摆放现有模块（**L0 与 L2 是空的，L4 的两个大头不在主路径**）；③ 真实 import 图与一条指令的完整调用链；④ **每个模块内部实现**（kernel 18 处、原型 5 处、web 2 处、桌面壳 1 处）；⑤ 散装清单。**三条要人类看的结论**：`policy` / `replay` / `contracts` / `query` 共 1,233 行没有调用方；`metronome` 那一套 2,469 行仍是"另一套内核"，01 §6.1 的 tick 语义**只存在于其中**；H5 / H6 / X-14 三条现在**没有任何代码在强制**。图全部用真实 Mermaid 11 解析器校验并逐张渲染检查过。**本轮只出图与清单，不改目录**。全仓 698 个测试（696 passed、2 skipped）。
 
@@ -81,8 +83,8 @@
 
 执行计划当前**没有活文件**。`02-architecture.md` 只建立从需求到抽象职责的可讨论映射，不冻结对象模型、接口、实现或技术选型；机制组装与选型见 `04-design.md`（2026-10-28 用户授权先行写出，01 判据稳定后仍需回头复核其映射）。
 `03-kernel.md` 是**实现记录**，不是需求判据，也不是冻结的详细设计：它只说明 kernel 落了 02 的哪一小块、04 的哪几步、哪些地方明确留白。
-`05-module-map.md` 是**代码现状的图**，不是设计：它按 02 的层级摆放**现在已经存在的文件**，并列出散装之处；目录重排尚未发生，§5 的清单等人类拍板。
-`06-interface.md` 是**接口契约**：文字层只有两个接口（前端产指令文本、后端接指令文本），前端不送快照、不送来源。
+`05-module-map.md` 是**代码现状的图**，不是设计：它按 02 的层级摆放**现在已经存在的文件**，并列出散装之处；目录重排尚未发生，§5 的清单等人类拍板（2026-10-30 的减法已在 §5.4 / §5.5 标"已处理"，并重测了全部规模数字）。
+`06-interface.md` 是**接口契约**：文字层只有两个接口（前端产指令文本、后端接指令文本），前端不送快照、不送来源；旧 `/v1/instructions` 已于 2026-10-30 删除，§5 记了那一轮精简删了什么。
 
 ---
 

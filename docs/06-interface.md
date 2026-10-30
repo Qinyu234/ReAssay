@@ -117,8 +117,8 @@ POST /v1/ticks/land      落地：收这一拍的结果，read_seq 从这里才�
 - **授权没变**：`grants.jsonl`、默认拒绝、`forbidden 覆盖 permit` 都还在。`user_id` 本轮**只做路由与归因**，
   鉴权与授权是另一套机制（用户："授权机制是另外的……权限是别的"；"鉴权方面是实时矩阵"）。
 - **语义结果仍是 200**，`denied` / `failed` 是业务结果；只有解析/翻译失败是 4xx。
-- **旧路径还在**：`POST /v1/instructions` 与 `/v1/commands` 是同一个处理函数；`Instruction`
-  作为**审计记录的形状**保留，不再由前端构造。
+- **`Instruction` 仍是审计记录的形状**：它进 `tasks.jsonl`，但**不再由前端构造**，也不再有第二组
+  路由。2026-10-30 精简时删掉了 `POST /v1/instructions`——一条写入路径就够了，留着等于维护第二个形状。
 
 ---
 
@@ -131,7 +131,19 @@ POST /v1/ticks/land      落地：收这一拍的结果，read_seq 从这里才�
 | 3 | `edit` / `todo` / `bash` 等前缀 | 文法与解析器已就绪，但**前缀表里只有 `read` / `write`** |
 | 4 | 前端 `user_id` | 固定为 `human:web`，没有登录 |
 | 5 | 前端送**结构化参数** | 现在前端只产文本；结构化参数属于 `command` 的"参数是什么"，不是第二套接口 |
-| 6 | **精简**（删零调用方模块） | 人类本轮选择"先不删，只改 API"。05 §5 的清单原样保留 |
+| 6 | **精简** | 2026-10-30 已做**零行为变化**的那一批（见下）；05 §5 里"零调用方模块"（`policy` / `replay` / `contracts` / `query`，约 1,233 行）**没删**，它们有测试与需求 |
+
+**这一轮精简删了什么**（全部零行为变化，测试数与断言只增不减）：
+
+| 删掉/拆开 | 为什么 |
+|---|---|
+| `command.to_instruction()` 与只有它会用的 `_marker()` | 死代码：装配只走 `Gateway.accept`；它还让 `command ⇄ interface` 成了循环依赖 |
+| `POST /v1/instructions` | 兼容别名 = 第二种形状；写入入口只留 `/v1/commands`，`404` 有测试钉住 |
+| `reassay.__init__` 的 16 个 `types` 重导出 | 同一个 `Tick` / `Instruction` 名字在两处指两个类，读者无法判断该用哪个 |
+| `session.submit` 里手抄三遍的失败处理 | 合并成 `_abort()` 一处；竞争仍带 `ConflictFeedback`，其余异常行为不变 |
+| `interface.py` → `interface.py` + `rows.py` | 文件里一半是行的形状与 `to_json`；现在 `render`/`tui` 只依赖 `rows`，不再拉进 `Gateway` |
+| `server.py` → `api.py`（路由）+ `server.py`（传输）+ `serve.py`（入口） | 685 行的三个职责，拆完路由可以脱离 socket 单独测 |
+| 前端 `main.ts` → `main.ts` + `panel.ts` + `command.ts` | `main.ts` 只留状态与事件；纯 DOM 面板与"拼指令文本"各自成文件 |
 
 ---
 

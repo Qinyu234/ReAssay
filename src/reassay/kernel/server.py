@@ -1,51 +1,38 @@
-"""本地 HTTP 接入：**传输壳，不是第二套语义。**
+"""本地 HTTP 传输壳：**听回环、认 token、挡浏览器越权、喂静态文件。**
 
-浏览器 / 未来的桌面 App 都通过这一层说话，但判定、快照、台账仍在
-`Gateway` / `Kernel` 里。这里只做四件事：
+路由与序列化在 `api.py`；这里只管"字节怎么进出"：
 
 ```text
 听 127.0.0.1     → 只绑回环，端口由系统分配
 认 token         → 启动时生成，写进 <state>/server.json 与首页 meta
 挡浏览器越权     → Host 允许列表、Origin 白名单、强制 application/json
-转发 instruction → dispatch() 不碰 socket，stdio 以后可复用
+喂静态文件       → web/dist，首页注入 token
 ```
 
-**语义结果永远 200**：`denied` / `failed` 是正常业务结果，body 里的 `status`
-才是权威；只有格式错、鉴权失败、内部异常才用 4xx/5xx。否则前端会把
-"被拒绝"当成传输错误，丢掉 `ConflictFeedback`。
-
 不做 REST 资源树、不做 WebSocket、不做 TLS、不在 HTTP 层自动 checkpoint。
+**`dispatch()` 不碰 socket**，所以以后换 stdio 传输时路由可以原样复用。
 """
 
 from __future__ import annotations
 
-import argparse
 import hmac
 import json
 import os
 import secrets
 import threading
-import webbrowser
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from http import HTTPStatus
+from collections.abc import Callable, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, cast
-from urllib.parse import parse_qs, unquote, urlsplit
+from typing import cast
+from urllib.parse import urlsplit
 
-from .command import COMMAND_CONTRACT, CommandError
-from .git_history import GitError
-from .interface import INSTRUCTION_CONTRACT, Gateway, result_to_json
-from .session import SnapshotPersistFailed, UnknownCommand
-from .state import StateError
-from .tasks import TaskError
-from .tick import TickError
+from .api import _MAX_BODY, Api, ApiError, Response, _error
+from .command import CommandError
+from .interface import INSTRUCTION_CONTRACT, Gateway
+from .session import UnknownCommand
 
-__all__ = ["ApiError", "Api", "KernelServer", "main"]
+__all__ = ["KernelServer"]
 
-_MAX_BODY = 1024 * 1024
-_JSON = "application/json; charset=utf-8"
 _CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -56,260 +43,6 @@ _CONTENT_TYPES = {
     ".json": "application/json; charset=utf-8",
     ".map": "application/json; charset=utf-8",
 }
-
-
-class ApiError(Exception):
-    """传输层错误。**语义拒绝不用它。**"""
-
-    def __init__(self, status: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-        self.code = code
-        self.message = message
-
-
-@dataclass(frozen=True, slots=True)
-class Response:
-    status: int
-    body: bytes
-    content_type: str = _JSON
-    headers: tuple[tuple[str, str], ...] = ()
-
-
-def _json_response(payload: object, *, status: int = 200) -> Response:
-    body = json.dumps(
-        payload, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
-    return Response(status=status, body=body)
-
-
-def _error(status: int, code: str, message: str) -> Response:
-    return _json_response(
-        {"error": {"code": code, "message": message}}, status=status
-    )
-
-
-class Api:
-    """路由与序列化。**没有 socket，也没有鉴权**（那些在 Handler）。"""
-
-    def __init__(self, gateway: Gateway, *, state_dir: Path) -> None:
-        self._gateway = gateway
-        self._state_dir = state_dir
-        self._write_lock = threading.Lock()
-
-    def dispatch(
-        self, method: str, target: str, body: bytes
-    ) -> Response:
-        parsed = urlsplit(target)
-        segments = [unquote(part) for part in parsed.path.strip("/").split("/")]
-        if not segments or segments[0] != "v1":
-            raise ApiError(404, "not_found", "只有 /v1/* 是 API。")
-
-        try:
-            if method == "GET" and segments[1:] == ["health"]:
-                return self._health()
-            if method == "GET" and segments[1:] == ["view"]:
-                return self._view(parse_qs(parsed.query))
-            if method == "GET" and len(segments) == 3 and segments[1] == "tasks":
-                return self._task(segments[2])
-            if (
-                method == "GET"
-                and len(segments) == 3
-                and segments[1] == "executions"
-            ):
-                return self._execution(segments[2])
-            if method == "POST" and segments[1:] == ["instructions"]:
-                return self._submit(body)
-            if method == "POST" and segments[1:] == ["commands"]:
-                # 与 /v1/instructions 同一件事：`{user_id, command}` 进，结果出。
-                return self._submit(body)
-            if method == "POST" and segments[1:] == ["ticks", "liftoff"]:
-                return self._liftoff()
-            if method == "POST" and segments[1:] == ["ticks", "land"]:
-                return self._land(body)
-            if method == "POST" and segments[1:] == ["tasks"]:
-                return self._create_task(body)
-            if method == "POST" and segments[1:] == ["checkpoints"]:
-                return self._checkpoint(body)
-            if (
-                method == "POST"
-                and len(segments) == 4
-                and segments[1] == "snapshots"
-                and segments[3] == "forks"
-            ):
-                return self._fork(segments[2], body)
-            if (
-                method == "GET"
-                and len(segments) >= 5
-                and segments[1] == "snapshots"
-                and segments[3] == "files"
-            ):
-                return self._read(segments[2], "/".join(segments[4:]))
-        except ApiError:
-            raise
-        except SnapshotPersistFailed as exc:
-            return _error(503, "snapshot_persist_failed", str(exc))
-        except (KeyError, TypeError, ValueError) as exc:
-            return _error(400, "invalid_request", str(exc))
-
-        raise ApiError(404, "not_found", f"没有这条路由：{method} {parsed.path}")
-
-    # ------------------------------------------------------------- 路由
-
-    def _health(self) -> Response:
-        return _json_response(
-            {
-                "contract": INSTRUCTION_CONTRACT,
-                "command_contract": COMMAND_CONTRACT,
-                "state_dir": str(self._state_dir),
-                "paths": list(self._gateway.kernel.workspace.paths),
-                "current": self._gateway.kernel.snapshot.snapshot_id,
-            }
-        )
-
-    def _view(self, query: Mapping[str, list[str]]) -> Response:
-        raw = query.get("facts", ["50"])[0]
-        try:
-            limit = int(raw)
-        except ValueError as exc:
-            raise ApiError(400, "invalid_query", "facts 必须是整数。") from exc
-        if limit < 0 or limit > 500:
-            raise ApiError(400, "invalid_query", "facts 必须在 0..500。")
-        return _json_response(self._gateway.view(fact_limit=limit).to_json())
-
-    def _submit(self, body: bytes) -> Response:
-        """**唯一一条写入入口**：`{user_id, command}` 进，一条结果出。
-
-        `command` 是指令文本，`user_id` 是鉴权/授权的实体（本轮只做路由与归因：
-        来源由 `user_id` 推出，判定仍走同一条路径，不按来源分叉，X-7）。
-        """
-        payload = _parse_object(body)
-        user_id = payload.get("user_id")
-        if not isinstance(user_id, str) or not user_id.strip():
-            raise ApiError(400, "invalid_request", "user_id 必须是非空字符串。")
-        text = payload.get("command")
-        if not isinstance(text, str) or not text.strip():
-            raise ApiError(400, "invalid_request", "command 必须是非空字符串。")
-        task_id = payload.get("task_id")
-        if task_id is not None and not isinstance(task_id, str):
-            raise ApiError(400, "invalid_request", "task_id 必须是字符串或 null。")
-        with self._write_lock:
-            try:
-                result = self._gateway.accept(
-                    text, user_id=user_id, task_id=task_id
-                )
-            except CommandError as exc:
-                raise ApiError(400, "invalid_command", str(exc)) from exc
-            except UnknownCommand as exc:
-                raise ApiError(
-                    400,
-                    "unknown_command",
-                    f"指令 {exc.args[0]!r} 不在注册表里。",
-                ) from exc
-            except ValueError as exc:
-                raise ApiError(400, "invalid_command", str(exc)) from exc
-        return _json_response(result_to_json(result))
-
-    def _liftoff(self) -> Response:
-        """**起跳**：拍号 +1，把当前快照定成这一拍的基线（01 §6.1）。"""
-        with self._write_lock:
-            try:
-                tick = self._gateway.liftoff()
-            except TickError as exc:
-                raise ApiError(409, "tick_open", str(exc)) from exc
-        return _json_response(tick.to_json())
-
-    def _land(self, body: bytes) -> Response:
-        """**落地**：收这一拍的结果，`read_seq` 从这里才前进。"""
-        payload = _parse_object(body) if body.strip() else {}
-        read_seq = payload.get("read_seq")
-        if read_seq is not None and not isinstance(read_seq, int):
-            raise ApiError(400, "invalid_request", "read_seq 必须是整数或 null。")
-        with self._write_lock:
-            try:
-                tick = self._gateway.land(read_seq=read_seq)
-            except TickError as exc:
-                raise ApiError(409, "no_open_tick", str(exc)) from exc
-        return _json_response(tick.to_json())
-
-    def _create_task(self, body: bytes) -> Response:
-        payload = _parse_object(body)
-        name = payload.get("name")
-        if not isinstance(name, str):
-            raise ApiError(400, "invalid_request", "name 必须是字符串。")
-        with self._write_lock:
-            task = self._gateway.create_task(name)
-        return _json_response(task.to_json())
-
-    def _checkpoint(self, body: bytes) -> Response:
-        payload = _parse_object(body) if body.strip() else {}
-        message = payload.get("message", "checkpoint")
-        if not isinstance(message, str):
-            raise ApiError(400, "invalid_request", "message 必须是字符串。")
-        with self._write_lock:
-            commit = self._gateway.checkpoint(message=message)
-        return _json_response({"commit": commit})
-
-    def _task(self, task_id: str) -> Response:
-        try:
-            task, executions = self._gateway.task_detail(task_id)
-        except TaskError as exc:
-            raise ApiError(404, "not_found", str(exc)) from exc
-        return _json_response(
-            {
-                "task": task.to_json(),
-                "executions": [row.to_json() for row in executions],
-            }
-        )
-
-    def _execution(self, execution_id: str) -> Response:
-        try:
-            execution = self._gateway.execution(execution_id)
-        except TaskError as exc:
-            raise ApiError(404, "not_found", str(exc)) from exc
-        return _json_response({"execution": execution.to_json()})
-
-    def _fork(self, snapshot_id: str, body: bytes) -> Response:
-        payload = _parse_object(body) if body.strip() else {}
-        name = payload.get("name")
-        if name is not None and not isinstance(name, str):
-            raise ApiError(400, "invalid_request", "name 必须是字符串。")
-        with self._write_lock:
-            try:
-                row = self._gateway.fork(snapshot_id, name)
-            except StateError as exc:
-                raise ApiError(404, "not_found", str(exc)) from exc
-            except GitError as exc:
-                raise ApiError(409, "fork_failed", str(exc)) from exc
-        return _json_response(row.to_json())
-
-    def _read(self, snapshot_id: str, path: str) -> Response:
-        if not path:
-            raise ApiError(400, "invalid_request", "缺少路径。")
-        try:
-            data = self._gateway.kernel.workspace.read(
-                path, snapshot_id=snapshot_id
-            ).data
-        except StateError as exc:
-            # 没有这个快照 / 没有这个文件 / 路径越界，都是调用方的问题。
-            raise ApiError(404, "not_found", str(exc)) from exc
-        return Response(
-            status=200,
-            body=data,
-            content_type="text/plain; charset=utf-8",
-        )
-
-
-def _parse_object(body: bytes) -> dict[str, object]:
-    if not body.strip():
-        raise ApiError(400, "invalid_json", "请求体不能为空。")
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError as exc:
-        raise ApiError(400, "invalid_json", f"不是合法 JSON：{exc}") from exc
-    if not isinstance(payload, dict):
-        raise ApiError(400, "invalid_json", "请求体必须是 JSON 对象。")
-    return cast(dict[str, object], payload)
 
 
 class _Server(ThreadingHTTPServer):
@@ -561,7 +294,7 @@ class KernelServer:
         port: int = 0,
         web_dir: str | Path | None = None,
         allow_origins: Sequence[str] = (),
-        clock: Any = None,
+        clock: Callable[[], float] | None = None,
     ) -> KernelServer:
         root = Path(state_dir)
         root.mkdir(parents=True, exist_ok=True)
@@ -636,50 +369,3 @@ class KernelServer:
 def _default_web_dir() -> Path | None:
     candidate = Path(__file__).resolve().parents[3] / "web" / "dist"
     return candidate if candidate.is_dir() else None
-
-
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="reassay-serve",
-        description="本地 HTTP 接入：只绑 127.0.0.1，token 在 <state>/server.json。",
-    )
-    parser.add_argument("--state", required=True, type=Path)
-    parser.add_argument(
-        "--paths", action="append", required=True, help="工作区路径前缀。"
-    )
-    parser.add_argument("--port", type=int, default=0)
-    parser.add_argument("--web-dir", type=Path, default=None)
-    parser.add_argument(
-        "--allow-origin",
-        action="append",
-        default=[],
-        help="开发期额外允许的 Origin，可重复。",
-    )
-    parser.add_argument("--open", action="store_true", help="启动后打开浏览器。")
-    return parser
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
-    server = KernelServer.start(
-        state_dir=args.state,
-        paths=tuple(args.paths),
-        port=args.port,
-        web_dir=args.web_dir,
-        allow_origins=tuple(args.allow_origin),
-    )
-    print(f"Reassay  {server.url}")
-    print(f"token  {server.token}")
-    print(f"state  {Path(args.state).resolve()}")
-    print("Ctrl-C 停止。")
-    if args.open:
-        webbrowser.open(server.url)
-    try:
-        server.wait()
-    finally:
-        server.shutdown()
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

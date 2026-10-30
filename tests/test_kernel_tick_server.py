@@ -84,10 +84,10 @@ def test_liftoff_then_commands_then_land(server: KernelServer) -> None:
     assert tick["phase"] == "liftoff"
 
     first = _request(
-        server, "POST", "/v1/instructions", _command('write docs/a.md "one"')
+        server, "POST", "/v1/commands", _command('write docs/a.md "one"')
     )
     second = _request(
-        server, "POST", "/v1/instructions", _command('write docs/a.md "two"')
+        server, "POST", "/v1/commands", _command('write docs/a.md "two"')
     )
     assert isinstance(first[1], dict)
     assert isinstance(second[1], dict)

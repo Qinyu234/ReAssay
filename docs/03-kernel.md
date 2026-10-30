@@ -112,30 +112,35 @@ src/reassay/kernel/
 ├── query.py      DuckDB 只读对账层（可选）
 ├── refs.py       ReFS block cloning 受控原语（可选）
 ├── timeline.py   只读时间线（快照 + 动作 + 事实）
-├── interface.py  L6 契约：Instruction 编解码 + Gateway + ViewState
+├── interface.py  L6 契约：Instruction 编解码 + Gateway（只做装配）
+├── rows.py       ViewState 与各行的形状、到线上 JSON 的编码（不调判定）
 ├── command.py    指令文本：解析（前缀文法）、`@名字=值` 元数据、写回文本
 ├── tick.py       心跳：两次一组（起跳定基线 / 落地推读点），`ticks.jsonl`
 ├── tasks.py      task / execution 索引（append-only，denied 也记录）
 ├── render.py     纯渲染：显示宽度、帧布局（无终端 I/O）
 ├── tui.py        最小 TUI 客户端（ANSI + msvcrt/termios，无新依赖）
-├── server.py     本地 HTTP 接入（token / Host / Origin；dispatch 与 socket 分离）
+├── api.py        路由表：`dispatch(method, target, body) → Response`（无 socket、无鉴权）
+├── server.py     本地 HTTP 传输壳（token / Host / Origin / 静态文件 / 端口与发现文件）
+├── serve.py      命令行入口 `python -m reassay.kernel.serve`
 ├── appcontainer.py 步骤 7 的 AppContainer 门（ctypes；Low IL 拒绝）
 └── cli.py        只读检查 CLI（`python -m reassay.kernel.cli`）
 ```
 
 依赖方向：`session` 依赖其余模块；`persist` 依赖 `objects`/`state`/`facts`/`session`；
-`command` 只依赖 `session`（`Instruction` 用延迟导入避免环），被 `interface` 引用；
-`tick` 是叶子（只碰自己的 `ticks.jsonl`），被 `interface` 引用；
+`command` 只依赖标准库（解析是纯函数），被 `interface` 引用；
+`tick` 是叶子（只碰自己的 `ticks.jsonl`），被 `rows` 与 `interface` 引用；
+`rows` 依赖 `session`/`state`/`tasks`/`tick`，**不被 `interface` 以外的东西引用**；
 `ledger_pg` 依赖 `persist`/`session`/`facts`/`actions`/`budget`；
 `policy` 依赖 `grants`/`state`；
 `git_history` 依赖 `objects`/`state`；`time_travel` 依赖 `git_history`/`ledger_pg`/`persist`；
 `monitor` 依赖 `state`（路径规范化）；`query` 是可选叶子；`bundle` 依赖 `attestation`/`facts`；
 `refs` 是可选叶子（ctypes）；
 `replay`、`attestation` 是叶子；`timeline` 依赖 `persist`/`state`/`actions`/`facts`；
-`interface` 依赖 `session`/`timeline`/`grants`；`render` 依赖 `interface`；
-`tui` 依赖 `interface`/`render`/`session`；`server` 依赖 `interface`/`session`，
-并把 SPA 静态文件从 `web/dist` 送出去；`appcontainer` 是 ctypes 叶子；
-`cli` 依赖 `timeline`；`evidence` 依赖 `facts` 与 `objects`。
+`interface` 依赖 `session`/`rows`/`timeline`/`grants`；`render` 只依赖 `rows`（不碰网络）；
+`tui` 依赖 `interface`/`rows`/`render`/`session`；
+`api` 依赖 `interface`/`rows`/`session`；`server` 依赖 `api` 并负责 socket；
+`serve` 只依赖 `server`（`python -m reassay.kernel.server` 由 `__main__.py` 转给 `serve.main`）；
+`appcontainer` 是 ctypes 叶子；`cli` 依赖 `timeline`；`evidence` 依赖 `facts` 与 `objects`。
 
 ### 4.1 持久化（`persist.py`）
 
@@ -387,7 +392,7 @@ CreateProcess(security capabilities)   → 0
 **仍然保留的边界**：不可用即拒绝，不降级为裸跑；AppContainer 是 partial，
 硬链接等别名逃逸仍在，是否可接受属 01 §6.3 的未定项，本模块不代答。
 
-### 4.15 本地 HTTP 与浏览器客户端（`server.py` / `web/`）
+### 4.15 本地 HTTP 与浏览器客户端（`api.py` / `server.py` / `serve.py` / `web/`）
 
 **传输是壳，语义仍是同一套。** 2026-10-30 起，**前端只送 `user_id` + 指令文本**，
 服务端负责解析、翻译、钉基线、授权、执行、记账：
@@ -395,7 +400,6 @@ CreateProcess(security capabilities)   → 0
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `POST` | `/v1/commands` | body = `{user_id, command}`，返回 `Result`（**唯一写入入口**） |
-| `POST` | `/v1/instructions` | 与上面**同一个处理函数**，旧路径保留，不维护第二套契约 |
 | `GET` | `/v1/view?facts=N` | 返回 `ViewState` |
 | `GET` | `/v1/snapshots/{id}/files/{path}` | 读快照里的文件字节（等价于 `read` 指令；批量视图仍走这里） |
 | `POST` | `/v1/checkpoints` | 显式 checkpoint，返回 commit |
@@ -408,6 +412,12 @@ CreateProcess(security capabilities)   → 0
 **语义结果永远 200**：`denied` / `failed` 是正常业务结果，body 的 `status` 才是
 权威；4xx 只表示格式/鉴权/路由错误——**解析或翻译失败也走 4xx**（`invalid_command`
 / `unknown_command`），因为那时什么都没发生。这样浏览器不会把竞争反馈当成网络故障。
+
+**这一个文件拆成了三件事**（2026-10-30 精简）：`api.py` 是路由表与 JSON 编码
+（`dispatch(method, target, body) → Response`，无 socket、无鉴权）；`server.py` 是传输壳
+（token、Host/Origin、慢客户端、静态文件、端口与 `server.json`）；`serve.py` 是命令行入口，
+`python -m reassay.kernel.server` 仍可用（`__main__.py` 转给 `serve.main`）。
+`/v1/instructions` **已删**——写入入口只有一条，旧形状不再维护，`404` 有测试钉住。
 
 **本地安全信封**（回环不是安全边界）：
 
@@ -504,7 +514,7 @@ execution 保留完整 instruction（含 arguments），所以能在事后调回
 `execution_id` 索引，不复制指令。HTTP 侧：
 
 - `POST /v1/tasks` `{"name": "debug login"}` → task；
-- `POST /v1/instructions` 的 instruction 可带 `task_id`；
+- `POST /v1/commands` 的 body 可带 `task_id`，那条执行就归到这个 task；
 - `GET /v1/view` 返回 `tasks` 与最近 50 条 `executions`；
 - `GET /v1/tasks/{id}` 返回 task 与**全部** execution；
 - `GET /v1/executions/{id}` 返回单条执行，含完整 instruction（审计用）。
@@ -545,12 +555,12 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | 04 步骤 8：证据 bundle | `bundle.EvidenceBundle` 整批摘要 + 签名 seam | `test_kernel_bundle.py` |
 | 04 步骤 9：ReFS 物化 | `refs.is_refs` / `refs.clone_file`（受控原语） | `test_kernel_refs.py` |
 | 04 步骤 10：只读对账 | `query.LedgerQuery`（DuckDB，可选） | `test_kernel_query.py` |
-| L6：指令唯一入口 | `interface.Instruction` 编解码；`Gateway.submit` 编译成 `Request` | `test_kernel_interface.py` |
+| L6：指令唯一入口 | `interface.Instruction` 编解码；`Gateway.accept` 走后端五步，`Gateway.submit` 编译成 `Request` | `test_kernel_interface.py`、`test_kernel_command.py` |
 | 界面不持有状态 | `ViewState` 每次从 Kernel/Timeline 重读；TUI 不写状态目录 | `test_kernel_interface.py` |
 | 崩溃顺序 | `Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前；失败抛 `SnapshotPersistFailed` | `test_kernel_commit.py` |
 | WAL 与 checkpoint 分离 | 每条写只进 `snapshots.jsonl`；`Gateway.checkpoint()` 批量 commit | `test_kernel_checkpoint.py` |
 | 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |
-| L6：HTTP 接入 | `server.Api.dispatch` 与 socket 分离；Host/Origin/token 三层校验 | `test_kernel_server.py` |
+| L6：HTTP 接入 | `api.Api.dispatch` 与 socket 分离（`server._Handler` 只管字节）；Host/Origin/token 三层校验；旧 `/v1/instructions` 已删且有 404 测试 | `test_kernel_server.py` |
 | 浏览器客户端 | `web/src/*.ts`：指令文本、反馈、快照/差异/事实/待办 | 手工冒烟 + 截图 `docs/assets/webui.png` |
 | 桌面壳 | `desktop/src-tauri/src/main.rs`：拉服务、等 `server.json`、导航、清理进程树 | 手工启动 + 窗口截图 `docs/assets/desktop.png` |
 

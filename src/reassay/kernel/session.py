@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Callable
 
@@ -31,7 +31,6 @@ from .actions import (
     ActionJournal,
     ActionState,
     DuplicateAction,
-    IllegalTransition,
 )
 from .budget import (
     BudgetExceeded,
@@ -54,7 +53,6 @@ from .grants import (
     InvalidGrant,
     UnknownCapability,
 )
-from .objects import ObjectStore
 from .state import (
     OutOfScope,
     StaleSnapshot,
@@ -582,105 +580,34 @@ class Kernel:
         handler = self._handlers[(capability.name, capability.version)]
         try:
             outcome = handler(context)
-        except (StaleSnapshot, Superseded) as exc:
-            current_snapshot = self._workspace.current.snapshot_id
-            feedback = self._feedback_for(
-                kind=(
-                    FeedbackKind.SUPERSEDED
-                    if isinstance(exc, Superseded)
-                    else FeedbackKind.STALE_SNAPSHOT
-                ),
-                request=request,
-                base_snapshot=request.snapshot or snapshot,
-                current_snapshot=current_snapshot,
-                detail=f"{type(exc).__name__}: {exc}",
-            )
-            self._journal.fail(
-                action_id, error=f"{type(exc).__name__}: {exc}", now=now
-            )
-            self._facts.append(
-                kind=FactKind.FAILURE,
-                subject=request.subject,
-                snapshot=current_snapshot,
-                trace_id=trace.trace_id,
-                payload=_payload(
-                    action_id=action_id,
-                    capability=capability.name,
-                    target=request.target,
-                    source=request.source.value,
-                    error=f"{type(exc).__name__}: {exc}",
-                    feedback=feedback.to_json(),
-                ),
-                at=now,
-            )
-            self._release(reservation)
-            return Result(
-                status=ResultStatus.DENIED,
-                trace=trace,
-                snapshot=current_snapshot,
-                action_id=action_id,
-                grant_id=grant.grant_id if grant is not None else None,
-                detail=f"{type(exc).__name__}: {exc}",
-                refusal=(
-                    Refusal.SUPERSEDED
-                    if isinstance(exc, Superseded)
-                    else Refusal.STALE_SNAPSHOT
-                ),
-                feedback=feedback,
-            )
-        except (OutOfScope, UnknownPath) as exc:
-            self._journal.fail(
-                action_id, error=f"{type(exc).__name__}: {exc}", now=now
-            )
-            self._facts.append(
-                kind=FactKind.FAILURE,
-                subject=request.subject,
-                snapshot=self._workspace.current.snapshot_id,
-                trace_id=trace.trace_id,
-                payload=_payload(
-                    action_id=action_id,
-                    capability=capability.name,
-                    target=request.target,
-                    source=request.source.value,
-                    error=f"{type(exc).__name__}: {exc}",
-                ),
-                at=now,
-            )
-            self._release(reservation)
-            return Result(
-                status=ResultStatus.FAILED,
-                trace=trace,
-                snapshot=self._workspace.current.snapshot_id,
-                action_id=action_id,
-                grant_id=grant.grant_id if grant is not None else None,
-                detail=f"{type(exc).__name__}: {exc}",
-            )
         except Exception as exc:  # noqa: BLE001
-            self._journal.fail(
-                action_id, error=f"{type(exc).__name__}: {exc}", now=now
+            # **只有一条失败路径**：竞争多带一份反馈，其余异常只是文本；
+            # 两者都落到同一个 `_abort`（记失败事实 + 收敛动作 + 退预扣）。
+            conflict = (
+                self._conflict(
+                    exc,
+                    request=request,
+                    base_snapshot=request.snapshot or snapshot,
+                )
+                if isinstance(exc, (StaleSnapshot, Superseded))
+                else None
             )
-            self._facts.append(
-                kind=FactKind.FAILURE,
-                subject=request.subject,
-                snapshot=self._workspace.current.snapshot_id,
-                trace_id=trace.trace_id,
-                payload=_payload(
-                    action_id=action_id,
-                    capability=capability.name,
-                    target=request.target,
-                    source=request.source.value,
-                    error=f"{type(exc).__name__}: {exc}",
-                ),
-                at=now,
-            )
-            self._release(reservation)
-            return Result(
-                status=ResultStatus.FAILED,
-                trace=trace,
-                snapshot=self._workspace.current.snapshot_id,
+            return self._abort(
                 action_id=action_id,
-                grant_id=grant.grant_id if grant is not None else None,
-                detail=f"{type(exc).__name__}: {exc}",
+                request=request,
+                trace=trace,
+                capability=capability,
+                grant_id=self._grant_id(grant),
+                reservation=reservation,
+                error=f"{type(exc).__name__}: {exc}",
+                status=(
+                    ResultStatus.DENIED if conflict is not None else ResultStatus.FAILED
+                ),
+                refusal=(
+                    Refusal.NONE if conflict is None else Refusal(conflict.kind.value)
+                ),
+                feedback=conflict,
+                now=now,
             )
 
         # 崩溃顺序：**快照先进 WAL，台账才允许说"发生过"。**
@@ -758,7 +685,7 @@ class Kernel:
                 trace=trace,
                 snapshot=self._workspace.current.snapshot_id,
                 action_id=action_id,
-                grant_id=grant.grant_id if grant is not None else None,
+                grant_id=self._grant_id(grant),
                 detail=billing_error,
             )
         return Result(
@@ -766,7 +693,7 @@ class Kernel:
             trace=trace,
             snapshot=self._workspace.current.snapshot_id,
             action_id=action_id,
-            grant_id=grant.grant_id if grant is not None else None,
+            grant_id=self._grant_id(grant),
             data=outcome.data,
             artifact=outcome.artifact,
             detail=outcome.detail,
@@ -943,6 +870,80 @@ class Kernel:
             retryable=True,
             detail=detail,
         )
+
+    def _conflict(
+        self,
+        exc: StaleSnapshot | Superseded,
+        *,
+        request: Request,
+        base_snapshot: str,
+    ) -> ConflictFeedback:
+        """竞争异常的反馈。**两种竞争的 kind 与异常名同源**，不另立映射表。"""
+        kind = (
+            FeedbackKind.SUPERSEDED
+            if isinstance(exc, Superseded)
+            else FeedbackKind.STALE_SNAPSHOT
+        )
+        return self._feedback_for(
+            kind=kind,
+            request=request,
+            base_snapshot=base_snapshot,
+            current_snapshot=self._workspace.current.snapshot_id,
+            detail=f"{type(exc).__name__}: {exc}",
+        )
+
+    def _abort(
+        self,
+        *,
+        action_id: str,
+        request: Request,
+        trace: TraceContext,
+        capability: Capability,
+        grant_id: str | None,
+        reservation: Reservation | None,
+        error: str,
+        status: ResultStatus,
+        refusal: Refusal,
+        feedback: ConflictFeedback | None,
+        now: float,
+    ) -> Result:
+        """**处理器失败的唯一收口**：记失败事实 → 收敛动作 → 退预扣 → 回结果。
+
+        `status` / `refusal` / `feedback` 由调用方定：竞争是 `denied`（动作没发生），
+        其余是 `failed`（动作可能发生了）。快照取**失败之后**的当前值。
+        """
+        current_snapshot = self._workspace.current.snapshot_id
+        self._journal.fail(action_id, error=error, now=now)
+        self._facts.append(
+            kind=FactKind.FAILURE,
+            subject=request.subject,
+            snapshot=current_snapshot,
+            trace_id=trace.trace_id,
+            payload=_payload(
+                action_id=action_id,
+                capability=capability.name,
+                target=request.target,
+                source=request.source.value,
+                error=error,
+                **({} if feedback is None else {"feedback": feedback.to_json()}),
+            ),
+            at=now,
+        )
+        self._release(reservation)
+        return Result(
+            status=status,
+            trace=trace,
+            snapshot=current_snapshot,
+            action_id=action_id,
+            grant_id=grant_id,
+            detail=error,
+            refusal=refusal,
+            feedback=feedback,
+        )
+
+    @staticmethod
+    def _grant_id(grant: Grant | None) -> str | None:
+        return None if grant is None else grant.grant_id
 
     def _release(self, reservation: Reservation | None) -> None:
         if reservation is None or self._budget is None:

@@ -30,23 +30,18 @@ word    := 非空白、非引号、非 shell 元字符
 问号 `?`、波浪号 `~`、井号 `#`、未闭合引号、空命令、换行（换行请写进引号串）。
 **没有 shell**：管道、重定向、命令替换在这里没有意义。
 
-## 与旧接口的关系
+## 与审计记录的关系
 
-旧接口是 `Instruction`（12 个字段的 JSON）。它没有被删，但**只有编解码在用**：
-`Instruction` 仍然进 `tasks.jsonl` 的审计记录。前端不再需要构造它，
-也不必知道 `snapshot` 是什么——那是后端按自己的心跳步装配的。
+审计记录里存的是 `Instruction`（12 个字段的 JSON），字段由 `interface.Gateway`
+按"后端五步"装配。**这里不装配它**：一旦让 `command.py` 认识 `Instruction`，
+`command ⇄ interface` 就成了第二处互相依赖（现在只有 `interface → command`）。
+前端不必知道 `snapshot` 是什么，那是后端在起跳时钉下的。
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Callable
-
-from .session import Source
-
-if TYPE_CHECKING:
-    from .interface import Instruction
 
 __all__ = [
     "COMMAND_CONTRACT",
@@ -56,7 +51,6 @@ __all__ = [
     "audit_meta",
     "format_command",
     "parse_command",
-    "to_instruction",
 ]
 
 COMMAND_CONTRACT = 1
@@ -192,50 +186,8 @@ def _quote(value: str) -> str:
     return value
 
 
-def to_instruction(
-    command: Command,
-    *,
-    source: Source,
-    user_id: str,
-    snapshot: str | None,
-    expected_blob: str | None,
-    task_id: str | None,
-    adapter: Callable[[Command], tuple[str, tuple[tuple[str, str], ...]]],
-) -> "Instruction":
-    """把指令文本装配成旧接口的 `Instruction`。
-
-    **`snapshot` / `expected_blob` 由后端决定**：前端只给 `user_id` 与文本；
-    这两样是判定的输入，不是前端的输入。`@base` / `@expected` 只作审计留痕。
-    `adapter` 是**唯一一处知道每个前缀参数怎么读**的地方（位置参数 / 标志 / 子命令）。
-    """
-    from .interface import Instruction  # noqa: PLC0415 - 避免与 interface 循环导入
-
-    target, arguments = adapter(command)
-    return Instruction(
-        source=source,
-        subject=user_id,
-        capability=command.name,
-        target=target,
-        arguments=arguments,
-        snapshot=snapshot,
-        expected_blob=expected_blob,
-        idempotency_key=_marker(command, "idem"),
-        trace=_marker(command, "trace"),
-        task_id=task_id,
-    )
-
-
 def audit_meta(command: Command) -> AuditMeta:
     """指令文本里**只作留痕、不参与判定**的元数据。"""
     return AuditMeta(
         {key: value for key, value in command.meta if key in _AUDIT_KEYS}
     )
-
-
-def _marker(command: Command, key: str) -> str | None:
-    value = command.value(key)
-    if value is None:
-        return None
-    if value == "":
-        raise CommandError(f"元数据 {key!r} 不能为空。")
-    return value

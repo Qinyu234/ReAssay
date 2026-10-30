@@ -181,21 +181,23 @@ from .command import (
     parse_command,
 )
 from .tick import NoOpenTick, Phase, Tick, TickError, TickLog
-from .interface import (
-    INSTRUCTION_CONTRACT,
+from .rows import (
     ChangeRow,
     ExecutionRow,
     FactRow,
     ForkRow,
-    Gateway,
-    GrantFileError,
-    Instruction,
-    InstructionError,
     PendingRow,
     SnapshotRow,
     TaskRow,
     ViewState,
     result_to_json,
+)
+from .interface import (
+    INSTRUCTION_CONTRACT,
+    Gateway,
+    GrantFileError,
+    Instruction,
+    InstructionError,
 )
 from .tasks import (
     Execution,

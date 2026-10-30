@@ -82,6 +82,14 @@ var Api = class {
   }
 };
 
+// src/command.ts
+function buildCommand(target, data) {
+  if (data.includes('"')) {
+    throw new Error("\u5185\u5BB9\u91CC\u542B\u6709\u53CC\u5F15\u53F7\uFF1A\u8BF7\u5148\u66FF\u6362\u6210\u522B\u7684\u5F15\u53F7\u518D\u5199\u5165\u3002");
+  }
+  return `write ${target} "${data}"`;
+}
+
 // src/diff.ts
 var DIFF_LIMIT = 600;
 function split(text) {
@@ -299,9 +307,7 @@ function renderFeedback(result) {
     ${actions}`;
 }
 
-// src/main.ts
-var api = new Api();
-var USER_ID = "human:web";
+// src/panel.ts
 var el = {
   list: document.getElementById("snapshot-list"),
   count: document.getElementById("snapshot-count"),
@@ -341,6 +347,113 @@ var el = {
   readerEdit: document.getElementById("reader-edit"),
   readerClose: document.getElementById("reader-close")
 };
+function toast(message) {
+  el.toast.textContent = message;
+  el.toast.classList.add("show");
+  window.setTimeout(() => el.toast.classList.remove("show"), 2600);
+}
+function setConnection(ok) {
+  el.connection.textContent = ok ? "\u672C\u5730 HTTP \u5DF2\u8FDE\u63A5" : "\u8FDE\u63A5\u65AD\u5F00";
+  el.connection.style.color = ok ? "#659447" : "#b94040";
+}
+function showReader(title) {
+  el.readerPath.textContent = title;
+  el.readerBody.textContent = "\u8BFB\u53D6\u4E2D\u2026";
+  el.readerEdit.hidden = true;
+  el.reader.hidden = false;
+}
+function fillReader(body, html = false) {
+  if (html) el.readerBody.innerHTML = body;
+  else el.readerBody.textContent = body;
+}
+function allowEditInReader(allow) {
+  el.readerEdit.hidden = !allow;
+}
+function closeReader() {
+  el.reader.hidden = true;
+  el.readerBody.textContent = "";
+  el.readerEdit.hidden = true;
+}
+function renderTasks(view2, taskId2) {
+  const tasks = view2.tasks;
+  const kept = tasks.some((item) => item.task_id === taskId2) ? taskId2 : tasks.length > 0 ? tasks[tasks.length - 1].task_id : null;
+  el.taskSelect.innerHTML = tasks.length === 0 ? '<option value="">\u65E0\u4EFB\u52A1</option>' : tasks.map((task) => {
+    const mark = task.status === "failed" ? "\u2717" : task.status === "hangup" ? "\u23F8" : task.status === "succeeded" ? "\u2713" : "\u25CB";
+    return `<option value="${esc(task.task_id)}">${mark} ${esc(short(task.name, 22))}</option>`;
+  }).join("");
+  el.taskSelect.value = kept ?? "";
+  return kept;
+}
+function renderExecutions(view2, taskId2) {
+  const rows = view2.executions.filter((item) => item.task_id === taskId2).slice(-6).reverse();
+  el.execCount.textContent = String(rows.length);
+  el.execList.innerHTML = rows.length === 0 ? '<div class="mini"><span>\u8FD8\u6CA1\u6709\u6267\u884C</span></div>' : rows.map(
+    (item) => `<div class="mini exec ${esc(item.status)}"><b>${esc(item.capability)} ${esc(item.target)}</b><span>${esc(item.status)} \xB7 ${esc(item.refusal === "none" ? item.detail : item.refusal)}</span></div>`
+  ).join("");
+}
+function renderPanel(state) {
+  const { view: view2, tab: tab2 } = state;
+  const snapshot = view2.snapshots.find((item) => item.snapshot_id === state.selected) ?? null;
+  el.list.innerHTML = renderSnapshots(view2, state.selected);
+  el.count.textContent = String(view2.snapshots.length);
+  el.pendingBadge.textContent = String(view2.pending.length);
+  el.pendingCount.textContent = `${view2.pending.length} \u4E2A\u5F85\u529E`;
+  el.workspace.textContent = view2.paths.join(", ") || "\u5DE5\u4F5C\u533A";
+  if (tab2 === "tasks") {
+    const open = view2.tasks.filter((item) => item.status === "open").length;
+    const failed = view2.tasks.filter((item) => item.status === "failed").length;
+    const hangup = view2.tasks.filter((item) => item.status === "hangup").length;
+    el.title.textContent = "\u4EFB\u52A1";
+    el.kicker.textContent = "TASK INDEX";
+    el.chips.innerHTML = [
+      `<span class="chip">\u5168\u90E8 <b>${view2.tasks.length}</b></span>`,
+      `<span class="chip">\u8FDB\u884C\u4E2D <b>${open}</b></span>`,
+      `<span class="chip">\u5931\u8D25 <b>${failed}</b></span>`,
+      `<span class="chip">\u6302\u8D77 <b>${hangup}</b></span>`
+    ].join("");
+    el.content.innerHTML = renderTasksTab(view2, state.taskId, state.detail ?? null);
+  } else if (snapshot !== null) {
+    el.title.textContent = `#${snapshot.ordinal} \xB7 ${short(snapshot.snapshot_id, 12)}`;
+    el.kicker.textContent = snapshot.snapshot_id === view2.current ? "CURRENT SNAPSHOT" : "HISTORICAL SNAPSHOT";
+    el.chips.innerHTML = [
+      snapshot.snapshot_id === view2.current ? '<span class="chip"><b>\u5F53\u524D</b></span>' : "",
+      `<span class="chip">\u7236 <b>${esc(short(snapshot.parent ?? "\u2014", 10))}</b></span>`,
+      `<span class="chip">\u6587\u4EF6 <b>${snapshot.paths.length}</b></span>`,
+      `<span class="chip">\u53D8\u5316 <b>${snapshot.changes.length}</b></span>`
+    ].filter(Boolean).join("");
+    el.content.innerHTML = renderContent(view2, snapshot, tab2);
+  } else {
+    el.title.textContent = "\u6CA1\u6709\u5FEB\u7167";
+    el.chips.innerHTML = "";
+    el.content.innerHTML = '<div class="empty">\u8FD8\u6CA1\u6709\u72B6\u6001\u3002</div>';
+  }
+  const current = view2.snapshots.find((item) => item.snapshot_id === view2.current) ?? null;
+  el.currentShort.textContent = current ? short(current.snapshot_id, 10) : "\u2014";
+  el.currentId.textContent = view2.current;
+  el.currentOrdinal.textContent = current ? String(current.ordinal) : "\u2014";
+  el.currentParent.textContent = current?.parent ? short(current.parent, 10) : "\u2014";
+  el.currentFiles.textContent = current ? String(current.paths.length) : "\u2014";
+  const context = renderContext(view2, snapshot);
+  el.paths.innerHTML = context.paths;
+  el.pendingList.innerHTML = context.pending;
+  el.factList.innerHTML = context.facts;
+  document.querySelectorAll(".tab").forEach((button) => {
+    button.classList.toggle("active", button.dataset.tab === tab2);
+  });
+}
+function showFeedback(html) {
+  if (!html) {
+    el.feedback.hidden = true;
+    return false;
+  }
+  el.feedback.innerHTML = html;
+  el.feedback.hidden = false;
+  return true;
+}
+
+// src/main.ts
+var api = new Api();
+var USER_ID = "human:web";
 var view = null;
 var selected = null;
 var taskId = null;
@@ -354,34 +467,25 @@ function selectedSnapshot() {
   if (view === null) return null;
   return view.snapshots.find((item) => item.snapshot_id === selected) ?? null;
 }
-function toast(message) {
-  el.toast.textContent = message;
-  el.toast.classList.add("show");
-  window.setTimeout(() => el.toast.classList.remove("show"), 2600);
-}
-function setConnection(ok) {
-  el.connection.textContent = ok ? "\u672C\u5730 HTTP \u5DF2\u8FDE\u63A5" : "\u8FDE\u63A5\u65AD\u5F00";
-  el.connection.style.color = ok ? "#659447" : "#b94040";
+function readerError(error, fallback) {
+  return error instanceof ApiError ? `${error.status} ${error.code}
+${error.message}` : fallback;
 }
 async function openFile(path) {
   if (view === null) return;
   const snapshot = selectedSnapshot();
   const snapshotId = snapshot?.snapshot_id ?? view.current;
-  el.readerPath.textContent = `${path} \xB7 ${short(snapshotId, 10)}`;
-  el.readerBody.textContent = "\u8BFB\u53D6\u4E2D\u2026";
-  el.readerEdit.hidden = true;
+  showReader(`${path} \xB7 ${short(snapshotId, 10)}`);
   readerFile = null;
-  el.reader.hidden = false;
   try {
     const text = await api.file(snapshotId, path);
-    el.readerBody.textContent = text;
+    fillReader(text);
     if (snapshotId === view.current && !text.includes("\0")) {
       readerFile = { snapshot: snapshotId, path, text };
-      el.readerEdit.hidden = false;
+      allowEditInReader(true);
     }
   } catch (error) {
-    el.readerBody.textContent = error instanceof ApiError ? `${error.status} ${error.code}
-${error.message}` : "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE";
+    fillReader(readerError(error, "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE"));
   }
 }
 async function readOrEmpty(snapshot, path) {
@@ -398,69 +502,41 @@ async function openDiff(path, kind) {
   if (snapshot === null) return;
   const beforeSnapshot = kind === "added" ? null : snapshot.parent;
   const afterSnapshot = kind === "removed" ? null : snapshot.snapshot_id;
-  el.readerPath.textContent = `${path} \xB7 \u5DEE\u5F02`;
-  el.readerBody.textContent = "\u8BFB\u53D6\u4E2D\u2026";
-  el.readerEdit.hidden = true;
+  showReader(`${path} \xB7 \u5DEE\u5F02`);
   readerFile = null;
-  el.reader.hidden = false;
   try {
     const [before, after] = await Promise.all([
       readOrEmpty(beforeSnapshot, path),
       readOrEmpty(afterSnapshot, path)
     ]);
     if (before === null && after === null) {
-      el.readerBody.textContent = "\u4E24\u4E2A\u5FEB\u7167\u91CC\u90FD\u6CA1\u6709\u8FD9\u4E2A\u6587\u4EF6\u3002";
+      fillReader("\u4E24\u4E2A\u5FEB\u7167\u91CC\u90FD\u6CA1\u6709\u8FD9\u4E2A\u6587\u4EF6\u3002");
       return;
     }
     const lines = lineDiff(before ?? "", after ?? "");
-    el.readerBody.innerHTML = lines.map((line) => {
-      const sign = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
-      return `<div class="diff-line ${line.kind}"><span class="diff-sign">${sign}</span><span class="diff-text">${esc(line.text) || " "}</span></div>`;
-    }).join("");
+    fillReader(
+      lines.map((line) => {
+        const sign = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
+        return `<div class="diff-line ${line.kind}"><span class="diff-sign">${sign}</span><span class="diff-text">${esc(line.text) || " "}</span></div>`;
+      }).join(""),
+      true
+    );
   } catch (error) {
-    el.readerBody.textContent = error instanceof ApiError ? `${error.status} ${error.code}
-${error.message}` : "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE";
+    fillReader(readerError(error, "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE"));
   }
 }
-function closeReader() {
-  el.reader.hidden = true;
-  el.readerBody.textContent = "";
-  el.readerEdit.hidden = true;
+function closeReaderView() {
+  closeReader();
   readerFile = null;
 }
 async function openExecution(executionId) {
-  el.readerPath.textContent = `execution \xB7 ${executionId}`;
-  el.readerBody.textContent = "\u8BFB\u53D6\u4E2D\u2026";
-  el.readerEdit.hidden = true;
+  showReader(`execution \xB7 ${executionId}`);
   readerFile = null;
-  el.reader.hidden = false;
   try {
-    const execution = await api.execution(executionId);
-    el.readerBody.textContent = JSON.stringify(execution, null, 2);
+    fillReader(JSON.stringify(await api.execution(executionId), null, 2));
   } catch (error) {
-    el.readerBody.textContent = error instanceof ApiError ? `${error.status} ${error.code}
-${error.message}` : "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE";
+    fillReader(readerError(error, "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE"));
   }
-}
-function renderTasks() {
-  if (view === null) return;
-  const tasks = view.tasks;
-  if (!tasks.some((item) => item.task_id === taskId)) {
-    taskId = tasks.length > 0 ? tasks[tasks.length - 1].task_id : null;
-  }
-  el.taskSelect.innerHTML = tasks.length === 0 ? '<option value="">\u65E0\u4EFB\u52A1</option>' : tasks.map((task) => {
-    const mark = task.status === "failed" ? "\u2717" : task.status === "hangup" ? "\u23F8" : task.status === "succeeded" ? "\u2713" : "\u25CB";
-    return `<option value="${esc(task.task_id)}">${mark} ${esc(short(task.name, 22))}</option>`;
-  }).join("");
-  el.taskSelect.value = taskId ?? "";
-}
-function renderExecutions() {
-  if (view === null) return;
-  const rows = view.executions.filter((item) => item.task_id === taskId).slice(-6).reverse();
-  el.execCount.textContent = String(rows.length);
-  el.execList.innerHTML = rows.length === 0 ? '<div class="mini"><span>\u8FD8\u6CA1\u6709\u6267\u884C</span></div>' : rows.map(
-    (item) => `<div class="mini exec ${esc(item.status)}"><b>${esc(item.capability)} ${esc(item.target)}</b><span>${esc(item.status)} \xB7 ${esc(item.refusal === "none" ? item.detail : item.refusal)}</span></div>`
-  ).join("");
 }
 async function loadTaskDetail() {
   const target = taskId;
@@ -506,58 +582,14 @@ async function createTask(name) {
 }
 function renderAll() {
   if (view === null) return;
-  const snapshot = selectedSnapshot();
-  el.list.innerHTML = renderSnapshots(view, selected);
-  el.count.textContent = String(view.snapshots.length);
-  el.pendingBadge.textContent = String(view.pending.length);
-  el.pendingCount.textContent = `${view.pending.length} \u4E2A\u5F85\u529E`;
-  el.workspace.textContent = view.paths.join(", ") || "\u5DE5\u4F5C\u533A";
-  renderTasks();
-  renderExecutions();
-  if (tab === "tasks") {
-    const open = view.tasks.filter((item) => item.status === "open").length;
-    const failed = view.tasks.filter((item) => item.status === "failed").length;
-    const hangup = view.tasks.filter((item) => item.status === "hangup").length;
-    el.title.textContent = "\u4EFB\u52A1";
-    el.kicker.textContent = "TASK INDEX";
-    el.chips.innerHTML = [
-      `<span class="chip">\u5168\u90E8 <b>${view.tasks.length}</b></span>`,
-      `<span class="chip">\u8FDB\u884C\u4E2D <b>${open}</b></span>`,
-      `<span class="chip">\u5931\u8D25 <b>${failed}</b></span>`,
-      `<span class="chip">\u6302\u8D77 <b>${hangup}</b></span>`
-    ].join("");
-    el.content.innerHTML = renderTasksTab(
-      view,
-      taskId,
-      taskDetailFor === taskId ? taskDetail : null
-    );
-  } else if (snapshot !== null) {
-    el.title.textContent = `#${snapshot.ordinal} \xB7 ${short(snapshot.snapshot_id, 12)}`;
-    el.kicker.textContent = snapshot.snapshot_id === view.current ? "CURRENT SNAPSHOT" : "HISTORICAL SNAPSHOT";
-    el.chips.innerHTML = [
-      snapshot.snapshot_id === view.current ? '<span class="chip"><b>\u5F53\u524D</b></span>' : "",
-      `<span class="chip">\u7236 <b>${esc(short(snapshot.parent ?? "\u2014", 10))}</b></span>`,
-      `<span class="chip">\u6587\u4EF6 <b>${snapshot.paths.length}</b></span>`,
-      `<span class="chip">\u53D8\u5316 <b>${snapshot.changes.length}</b></span>`
-    ].filter(Boolean).join("");
-    el.content.innerHTML = renderContent(view, snapshot, tab);
-  } else {
-    el.title.textContent = "\u6CA1\u6709\u5FEB\u7167";
-    el.chips.innerHTML = "";
-    el.content.innerHTML = '<div class="empty">\u8FD8\u6CA1\u6709\u72B6\u6001\u3002</div>';
-  }
-  const current = view.snapshots.find((item) => item.snapshot_id === view?.current) ?? null;
-  el.currentShort.textContent = current ? short(current.snapshot_id, 10) : "\u2014";
-  el.currentId.textContent = view.current;
-  el.currentOrdinal.textContent = current ? String(current.ordinal) : "\u2014";
-  el.currentParent.textContent = current?.parent ? short(current.parent, 10) : "\u2014";
-  el.currentFiles.textContent = current ? String(current.paths.length) : "\u2014";
-  const context = renderContext(view, snapshot);
-  el.paths.innerHTML = context.paths;
-  el.pendingList.innerHTML = context.pending;
-  el.factList.innerHTML = context.facts;
-  document.querySelectorAll(".tab").forEach((button) => {
-    button.classList.toggle("active", button.dataset.tab === tab);
+  taskId = renderTasks(view, taskId);
+  renderExecutions(view, taskId);
+  renderPanel({
+    view,
+    selected,
+    taskId,
+    tab,
+    detail: taskDetailFor === taskId ? taskDetail : null
   });
 }
 async function load() {
@@ -575,37 +607,19 @@ async function load() {
     }
   }
 }
-function buildCommand(target, data) {
-  if (data.includes('"')) {
-    throw new Error("\u5185\u5BB9\u91CC\u542B\u6709\u53CC\u5F15\u53F7\uFF1A\u8BF7\u5148\u66FF\u6362\u6210\u522B\u7684\u5F15\u53F7\u518D\u5199\u5165\u3002");
-  }
-  return `write ${target} "${data}"`;
-}
 function commandRequest(command) {
   const order = { user_id: USER_ID, command };
   if (taskId !== null) order.task_id = taskId;
   return order;
 }
-function showFeedback(result) {
-  const html = renderFeedback(result);
-  if (!html) {
+function showResultFeedback(html) {
+  if (!showFeedback(html)) return;
+  document.getElementById("retry")?.addEventListener("click", () => {
+    void retrySubmit();
+  });
+  document.getElementById("dismiss")?.addEventListener("click", () => {
     el.feedback.hidden = true;
-    return;
-  }
-  el.feedback.innerHTML = html;
-  el.feedback.hidden = false;
-  const retry = document.getElementById("retry");
-  if (retry !== null) {
-    retry.addEventListener("click", () => {
-      void retrySubmit();
-    });
-  }
-  const dismiss = document.getElementById("dismiss");
-  if (dismiss !== null) {
-    dismiss.addEventListener("click", () => {
-      el.feedback.hidden = true;
-    });
-  }
+  });
 }
 async function send(command) {
   if (busy) return;
@@ -623,7 +637,7 @@ async function send(command) {
       selected = result.snapshot;
       await load();
     } else {
-      showFeedback(result);
+      showResultFeedback(renderFeedback(result));
       await load();
     }
     if (tab === "tasks") void loadTaskDetail();
@@ -752,7 +766,7 @@ el.content.addEventListener("click", (event) => {
   const path = button.dataset.file;
   if (path) void openFile(path);
 });
-el.readerClose.addEventListener("click", closeReader);
+el.readerClose.addEventListener("click", closeReaderView);
 el.readerEdit.addEventListener("click", () => {
   if (readerFile === null || view === null) return;
   if (readerFile.snapshot !== view.current) {
@@ -762,19 +776,19 @@ el.readerEdit.addEventListener("click", () => {
   el.target.value = readerFile.path;
   el.payload.value = readerFile.text;
   const path = readerFile.path;
-  closeReader();
+  closeReaderView();
   el.payload.focus();
   toast(`\u5DF2\u8F7D\u5165\u7F16\u8F91\u5668\uFF1A${path}`);
 });
 el.reader.addEventListener("click", (event) => {
-  if (event.target === el.reader) closeReader();
+  if (event.target === el.reader) closeReaderView();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !el.reader.hidden) closeReader();
+  if (event.key === "Escape" && !el.reader.hidden) closeReaderView();
 });
 el.taskSelect.addEventListener("change", () => {
   taskId = el.taskSelect.value || null;
-  renderExecutions();
+  renderExecutions(view, taskId);
   if (tab === "tasks") {
     renderAll();
     void loadTaskDetail();

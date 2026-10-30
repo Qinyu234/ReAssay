@@ -41,7 +41,7 @@
 | **接口** | 只有两个：前端产指令文本、后端接指令文本（`{user_id, command}`）。见 [06 接口](docs/06-interface.md) |
 | **真实工作台** | `/`：任务/执行审计、快照历史、文件查看与逐行差异、写入授权、checkpoint、fork；前端不持有权威状态 |
 | **新 UI 骨架** | `/preview`：project/session、tick 时间线、任务追踪/发布、IDE 模式；**mock 数据，不调用后端 API** |
-| **测试** | **750 个**（2 skipped：本机无 ReFS 卷、AppContainer 拒绝路径不适用；设了 `REASSAY_TEST_PG_DSN` 时 PG 的 10 个也会跑）；`mypy` 41 个源文件；`tsc --noEmit` 与前端构建通过 |
+| **测试** | **759 个**（2 skipped：本机无 ReFS 卷、AppContainer 拒绝路径不适用；设了 `REASSAY_TEST_PG_DSN` 时 PG 的 10 个也会跑）；`mypy` 44 个源文件；`tsc --noEmit` 与前端构建通过 |
 | **未定** | 节拍器拍间隔、`authorize` / `verify` 的判定规则、bootstrap agent 形态、运行时抽象（详见 [01 §8](docs/01-requirements.md)） |
 | **地基六条**（2026-10-30） | 机密不可读（H5）、内核不可改（H6）、权限只有读/写/执行、执行收敛到最小 bash、heartbeat 并发沿用原型、裁决默认给人（X-14）。**H5/H6 尚无实现**，见 [03 §6](docs/03-kernel.md) |
 
@@ -99,8 +99,13 @@ cd desktop
 Reassay/
 ├── src/reassay/
 │   ├── kernel/            kernel v1（L6 接入 + 本地 HTTP + 台账 + time travel）
-│   │   ├── interface.py   Instruction / ViewState / Gateway
+│   │   ├── command.py     指令文本：解析 / 写回（纯函数）
+│   │   ├── interface.py   Instruction 编解码 + Gateway（只做装配）
+│   │   ├── rows.py        ViewState 与行的形状、线上 JSON
+│   │   ├── api.py         路由 dispatch()，无 socket
 │   │   ├── server.py      127.0.0.1 HTTP，token + Host/Origin 校验
+│   │   ├── serve.py       命令行入口（`python -m reassay.kernel.server` 同义）
+│   │   ├── tick.py        心跳：两次一组，起跳定基线
 │   │   ├── session.py     请求 → 授权 → 执行 → 记录
 │   │   ├── state.py       版本化快照、CAS、快照 diff
 │   │   ├── persist.py     WAL / 快照链 / 事实 / 动作
@@ -114,6 +119,9 @@ Reassay/
 │   └── judgment.py        行为判定：只有拒绝，没有实现
 │
 ├── web/                   真实工作台（TypeScript + esbuild；dist 入库）
+│   ├── src/main.ts        状态与事件绑定
+│   ├── src/panel.ts       只读面板（不碰网络）
+│   ├── src/command.ts     前端唯一的输出：拼指令文本
 │   └── src/preview/       新 UI 骨架（/preview，mock）
 ├── desktop/               Tauri 2 桌面壳（拉服务、导航窗口、清进程树）
 │
@@ -122,12 +130,14 @@ Reassay/
 │   ├── 02-architecture.md 层级与边界
 │   ├── 03-kernel.md       kernel 实现记录与留白
 │   ├── 04-design.md       机制组装与生长顺序
+│   ├── 05-module-map.md   模块地图（图版）
+│   ├── 06-interface.md    两个接口：指令文本进、执行记录出
 │   ├── research/          外部证据
 │   ├── testing/           fuzz / 环复杂度 / mutation
 │   ├── specs/             早期候选（冻结）
 │   └── archive/           历史版本（只读）
 │
-├── tests/                 698 个测试
+├── tests/                 653 个测试函数（759 个用例，含参数化）
 ├── research/              参考代码库（只读，不参与构建）
 └── .dsh/skills/           协作 skill（不是产品代码）
 ```
@@ -161,12 +171,16 @@ Reassay/
 
 | 想改什么 | 去哪里 |
 |---|---|
-| 指令契约、ViewState、Gateway | [`kernel/interface.py`](src/reassay/kernel/interface.py) |
-| 本地 HTTP 路由与鉴权 | [`kernel/server.py`](src/reassay/kernel/server.py) |
+| 指令文本（解析 / 写回） | [`kernel/command.py`](src/reassay/kernel/command.py) |
+| 指令契约与 Gateway 装配 | [`kernel/interface.py`](src/reassay/kernel/interface.py) |
+| ViewState 与线上 JSON | [`kernel/rows.py`](src/reassay/kernel/rows.py) |
+| 本地 HTTP 路由（无 socket） | [`kernel/api.py`](src/reassay/kernel/api.py) |
+| 本地 HTTP 传输与鉴权 | [`kernel/server.py`](src/reassay/kernel/server.py)、[`kernel/serve.py`](src/reassay/kernel/serve.py) |
+| 心跳（起跳 / 落地） | [`kernel/tick.py`](src/reassay/kernel/tick.py) |
 | 授权与判定 | [`kernel/grants.py`](src/reassay/kernel/grants.py)、[`kernel/policy.py`](src/reassay/kernel/policy.py) |
 | 快照、CAS、落盘 | [`kernel/state.py`](src/reassay/kernel/state.py)、[`kernel/persist.py`](src/reassay/kernel/persist.py) |
 | git commit / fork / undo | [`kernel/git_history.py`](src/reassay/kernel/git_history.py)、[`kernel/time_travel.py`](src/reassay/kernel/time_travel.py) |
-| 真实工作台 | [`web/src/main.ts`](web/src/main.ts)、[`web/src/render.ts`](web/src/render.ts)、[`web/src/api.ts`](web/src/api.ts) |
+| 真实工作台 | [`web/src/main.ts`](web/src/main.ts)、[`web/src/panel.ts`](web/src/panel.ts)、[`web/src/command.ts`](web/src/command.ts)、[`web/src/render.ts`](web/src/render.ts)、[`web/src/api.ts`](web/src/api.ts) |
 | 新 UI 骨架 | [`web/src/preview/`](web/src/preview/README.md) |
 | 原型节拍器 | [`src/reassay/metronome.py`](src/reassay/metronome.py) |
 | 桌面壳 | [`desktop/`](desktop) |
@@ -184,6 +198,8 @@ Reassay/
 | [02-architecture.md](docs/02-architecture.md) | L0–L6 层级、模块边界、需求到职责的映射 | 候选；随需求修订 |
 | [04-design.md](docs/04-design.md) | time travel 七原语、台账方案、机制选型与生长顺序 | 候选；路线已定 |
 | [03-kernel.md](docs/03-kernel.md) | kernel 落了哪一块、机制来源、语义决定与留白 | 实现记录 |
+| [05-module-map.md](docs/05-module-map.md) | 每个模块属于哪一层、谁 import 谁、哪里散 | 代码快照；随代码改 |
+| [06-interface.md](docs/06-interface.md) | 指令文本文法、后端五步、为什么"每一步能复原" | 契约；对外承诺 |
 | [research/](docs/research/README.md) | 外部实践、模块对照、沙箱/存储/策略证据 | 低；会过期 |
 | [testing/](docs/testing/README.md) | fuzz + 环复杂度 + mutation 的方法 | 中 |
 | [specs/](docs/specs/README.md) | 早期候选形态；**不采纳**，只作追溯 | 冻结 |

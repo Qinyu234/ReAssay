@@ -1,7 +1,7 @@
-"""`python -m reassay.kernel.cli` 的入口。"""
+"""`python -m reassay.kernel.server`：**服务入口只有 serve.py 一份**，这里只是别名。"""
 
 from __future__ import annotations
 
-from .cli import main
+from .serve import main
 
 raise SystemExit(main())

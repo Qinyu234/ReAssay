@@ -40,31 +40,19 @@
 | ``record`` | 两段式历史 | 不判定真伪 |
 | ``types`` | 不可变值类型 | 无逻辑 |
 | ``judgment`` | 只有拒绝 | **规则未定，不实现** |
+| ``kernel`` | 当前唯一的权威路径 | 不复用上面五个 |
+
+## 这里不重导出
+
+上面这些名字**只从各自的模块取**（`from reassay.types import Tick`、`from reassay.kernel import …`）。
+这个包级名字空间以前还把 `types` 的 16 个名字再导出一遍，于是同一个 `Tick` / `Instruction`
+既能从 `reassay` 拿、也能从 `reassay.kernel` 拿，**两份语义不同的同名类同时可见**。
+现在只保留模块本身。
 """
 
 from __future__ import annotations
 
 from . import io_gate, judgment, kernel, metronome, record, types
-from .types import (
-    Conflict,
-    Entry,
-    Evidence,
-    Instruction,
-    InstructionKind,
-    InstructionRegistry,
-    InstructionVerb,
-    Kind,
-    Lock,
-    Outcome,
-    Provenance,
-    Ref,
-    Resolution,
-    Slicing,
-    Snapshot,
-    Status,
-    Tick,
-    Workspace,
-)
 
 __all__ = [
     "io_gate",
@@ -73,22 +61,4 @@ __all__ = [
     "metronome",
     "record",
     "types",
-    "Conflict",
-    "Entry",
-    "Evidence",
-    "Instruction",
-    "InstructionKind",
-    "InstructionRegistry",
-    "InstructionVerb",
-    "Kind",
-    "Lock",
-    "Outcome",
-    "Provenance",
-    "Ref",
-    "Resolution",
-    "Slicing",
-    "Snapshot",
-    "Status",
-    "Tick",
-    "Workspace",
 ]

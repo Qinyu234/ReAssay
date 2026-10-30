@@ -1,21 +1,21 @@
 import { Api, ApiError } from "./api.js";
+import { buildCommand } from "./command.js";
 import { lineDiff } from "./diff.js";
 import {
-  esc,
-  renderContent,
-  renderContext,
-  renderFeedback,
-  renderSnapshots,
-  renderTasksTab,
-  short,
-  type Tab,
-} from "./render.js";
-import type {
-  CommandRequest,
-  InstructionResult,
-  TaskDetail,
-  ViewState,
-} from "./types.js";
+  allowEditInReader,
+  closeReader,
+  el,
+  fillReader,
+  renderExecutions,
+  renderPanel,
+  renderTasks,
+  setConnection,
+  showFeedback,
+  showReader,
+  toast,
+} from "./panel.js";
+import { esc, renderFeedback, short, type Tab } from "./render.js";
+import type { CommandRequest, ViewState } from "./types.js";
 
 const api = new Api();
 
@@ -25,50 +25,10 @@ const api = new Api();
  */
 const USER_ID = "human:web";
 
-const el = {
-  list: document.getElementById("snapshot-list") as HTMLElement,
-  count: document.getElementById("snapshot-count") as HTMLElement,
-  title: document.getElementById("snapshot-title") as HTMLElement,
-  chips: document.getElementById("snapshot-chips") as HTMLElement,
-  kicker: document.getElementById("head-kicker") as HTMLElement,
-  content: document.getElementById("content") as HTMLElement,
-  feedback: document.getElementById("feedback") as HTMLElement,
-  status: document.getElementById("status") as HTMLElement,
-  target: document.getElementById("target") as HTMLInputElement,
-  payload: document.getElementById("payload") as HTMLTextAreaElement,
-  write: document.getElementById("write") as HTMLButtonElement,
-  checkpoint: document.getElementById("checkpoint") as HTMLButtonElement,
-  fork: document.getElementById("fork") as HTMLButtonElement,
-  refresh: document.getElementById("refresh") as HTMLButtonElement,
-  connection: document.getElementById("connection") as HTMLElement,
-  paths: document.getElementById("paths") as HTMLElement,
-  pendingList: document.getElementById("pending-list") as HTMLElement,
-  factList: document.getElementById("fact-list") as HTMLElement,
-  pendingBadge: document.getElementById("pending-badge") as HTMLElement,
-  pendingCount: document.getElementById("pending-count") as HTMLElement,
-  currentShort: document.getElementById("current-short") as HTMLElement,
-  currentId: document.getElementById("current-id") as HTMLElement,
-  currentOrdinal: document.getElementById("current-ordinal") as HTMLElement,
-  currentParent: document.getElementById("current-parent") as HTMLElement,
-  currentFiles: document.getElementById("current-files") as HTMLElement,
-  workspace: document.getElementById("workspace-paths") as HTMLElement,
-  toast: document.getElementById("toast") as HTMLElement,
-  taskSelect: document.getElementById("task-select") as HTMLSelectElement,
-  taskNew: document.getElementById("task-new") as HTMLButtonElement,
-  taskName: document.getElementById("task-name") as HTMLInputElement,
-  execList: document.getElementById("execution-list") as HTMLElement,
-  execCount: document.getElementById("exec-count") as HTMLElement,
-  reader: document.getElementById("reader") as HTMLElement,
-  readerPath: document.getElementById("reader-path") as HTMLElement,
-  readerBody: document.getElementById("reader-body") as HTMLElement,
-  readerEdit: document.getElementById("reader-edit") as HTMLButtonElement,
-  readerClose: document.getElementById("reader-close") as HTMLButtonElement,
-};
-
 let view: ViewState | null = null;
 let selected: string | null = null;
 let taskId: string | null = null;
-let taskDetail: TaskDetail | null = null;
+let taskDetail: import("./types.js").TaskDetail | null = null;
 let taskDetailFor: string | null = null;
 let readerFile: { snapshot: string; path: string; text: string } | null = null;
 let tab: Tab = "overview";
@@ -83,38 +43,27 @@ function selectedSnapshot() {
   );
 }
 
-function toast(message: string): void {
-  el.toast.textContent = message;
-  el.toast.classList.add("show");
-  window.setTimeout(() => el.toast.classList.remove("show"), 2600);
-}
-
-function setConnection(ok: boolean): void {
-  el.connection.textContent = ok ? "本地 HTTP 已连接" : "连接断开";
-  el.connection.style.color = ok ? "#659447" : "#b94040";
+function readerError(error: unknown, fallback: string): string {
+  return error instanceof ApiError
+    ? `${error.status} ${error.code}\n${error.message}`
+    : fallback;
 }
 
 async function openFile(path: string): Promise<void> {
   if (view === null) return;
   const snapshot = selectedSnapshot();
   const snapshotId = snapshot?.snapshot_id ?? view.current;
-  el.readerPath.textContent = `${path} · ${short(snapshotId, 10)}`;
-  el.readerBody.textContent = "读取中…";
-  el.readerEdit.hidden = true;
+  showReader(`${path} · ${short(snapshotId, 10)}`);
   readerFile = null;
-  el.reader.hidden = false;
   try {
     const text = await api.file(snapshotId, path);
-    el.readerBody.textContent = text;
+    fillReader(text);
     if (snapshotId === view.current && !text.includes("\u0000")) {
       readerFile = { snapshot: snapshotId, path, text };
-      el.readerEdit.hidden = false;
+      allowEditInReader(true);
     }
   } catch (error) {
-    el.readerBody.textContent =
-      error instanceof ApiError
-        ? `${error.status} ${error.code}\n${error.message}`
-        : "读取失败：服务不可达";
+    fillReader(readerError(error, "读取失败：服务不可达"));
   }
 }
 
@@ -136,100 +85,46 @@ async function openDiff(path: string, kind: string | undefined): Promise<void> {
   if (snapshot === null) return;
   const beforeSnapshot = kind === "added" ? null : snapshot.parent;
   const afterSnapshot = kind === "removed" ? null : snapshot.snapshot_id;
-  el.readerPath.textContent = `${path} · 差异`;
-  el.readerBody.textContent = "读取中…";
-  el.readerEdit.hidden = true;
+  showReader(`${path} · 差异`);
   readerFile = null;
-  el.reader.hidden = false;
   try {
     const [before, after] = await Promise.all([
       readOrEmpty(beforeSnapshot, path),
       readOrEmpty(afterSnapshot, path),
     ]);
     if (before === null && after === null) {
-      el.readerBody.textContent = "两个快照里都没有这个文件。";
+      fillReader("两个快照里都没有这个文件。");
       return;
     }
     const lines = lineDiff(before ?? "", after ?? "");
-    el.readerBody.innerHTML = lines
-      .map((line) => {
-        const sign = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
-        return `<div class="diff-line ${line.kind}"><span class="diff-sign">${sign}</span><span class="diff-text">${esc(line.text) || " "}</span></div>`;
-      })
-      .join("");
+    fillReader(
+      lines
+        .map((line) => {
+          const sign =
+            line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
+          return `<div class="diff-line ${line.kind}"><span class="diff-sign">${sign}</span><span class="diff-text">${esc(line.text) || " "}</span></div>`;
+        })
+        .join(""),
+      true,
+    );
   } catch (error) {
-    el.readerBody.textContent =
-      error instanceof ApiError
-        ? `${error.status} ${error.code}\n${error.message}`
-        : "读取失败：服务不可达";
+    fillReader(readerError(error, "读取失败：服务不可达"));
   }
 }
 
-function closeReader(): void {
-  el.reader.hidden = true;
-  el.readerBody.textContent = "";
-  el.readerEdit.hidden = true;
+function closeReaderView(): void {
+  closeReader();
   readerFile = null;
 }
 
 async function openExecution(executionId: string): Promise<void> {
-  el.readerPath.textContent = `execution · ${executionId}`;
-  el.readerBody.textContent = "读取中…";
-  el.readerEdit.hidden = true;
+  showReader(`execution · ${executionId}`);
   readerFile = null;
-  el.reader.hidden = false;
   try {
-    const execution = await api.execution(executionId);
-    el.readerBody.textContent = JSON.stringify(execution, null, 2);
+    fillReader(JSON.stringify(await api.execution(executionId), null, 2));
   } catch (error) {
-    el.readerBody.textContent =
-      error instanceof ApiError
-        ? `${error.status} ${error.code}\n${error.message}`
-        : "读取失败：服务不可达";
+    fillReader(readerError(error, "读取失败：服务不可达"));
   }
-}
-
-function renderTasks(): void {
-  if (view === null) return;
-  const tasks = view.tasks;
-  if (!tasks.some((item) => item.task_id === taskId)) {
-    taskId = tasks.length > 0 ? tasks[tasks.length - 1].task_id : null;
-  }
-  el.taskSelect.innerHTML =
-    tasks.length === 0
-      ? '<option value="">无任务</option>'
-      : tasks
-          .map((task) => {
-            const mark =
-              task.status === "failed"
-                ? "✗"
-                : task.status === "hangup"
-                  ? "⏸"
-                  : task.status === "succeeded"
-                    ? "✓"
-                    : "○";
-            return `<option value="${esc(task.task_id)}">${mark} ${esc(short(task.name, 22))}</option>`;
-          })
-          .join("");
-  el.taskSelect.value = taskId ?? "";
-}
-
-function renderExecutions(): void {
-  if (view === null) return;
-  const rows = view.executions
-    .filter((item) => item.task_id === taskId)
-    .slice(-6)
-    .reverse();
-  el.execCount.textContent = String(rows.length);
-  el.execList.innerHTML =
-    rows.length === 0
-      ? '<div class="mini"><span>还没有执行</span></div>'
-      : rows
-          .map(
-            (item) =>
-              `<div class="mini exec ${esc(item.status)}"><b>${esc(item.capability)} ${esc(item.target)}</b><span>${esc(item.status)} · ${esc(item.refusal === "none" ? item.detail : item.refusal)}</span></div>`,
-          )
-          .join("");
 }
 
 async function loadTaskDetail(): Promise<void> {
@@ -280,72 +175,14 @@ async function createTask(name: string): Promise<void> {
 
 function renderAll(): void {
   if (view === null) return;
-  const snapshot = selectedSnapshot();
-  el.list.innerHTML = renderSnapshots(view, selected);
-  el.count.textContent = String(view.snapshots.length);
-  el.pendingBadge.textContent = String(view.pending.length);
-  el.pendingCount.textContent = `${view.pending.length} 个待办`;
-  el.workspace.textContent = view.paths.join(", ") || "工作区";
-  renderTasks();
-  renderExecutions();
-
-  if (tab === "tasks") {
-    const open = view.tasks.filter((item) => item.status === "open").length;
-    const failed = view.tasks.filter((item) => item.status === "failed").length;
-    const hangup = view.tasks.filter((item) => item.status === "hangup").length;
-    el.title.textContent = "任务";
-    el.kicker.textContent = "TASK INDEX";
-    el.chips.innerHTML = [
-      `<span class="chip">全部 <b>${view.tasks.length}</b></span>`,
-      `<span class="chip">进行中 <b>${open}</b></span>`,
-      `<span class="chip">失败 <b>${failed}</b></span>`,
-      `<span class="chip">挂起 <b>${hangup}</b></span>`,
-    ].join("");
-    el.content.innerHTML = renderTasksTab(
-      view,
-      taskId,
-      taskDetailFor === taskId ? taskDetail : null,
-    );
-  } else if (snapshot !== null) {
-    el.title.textContent = `#${snapshot.ordinal} · ${short(snapshot.snapshot_id, 12)}`;
-    el.kicker.textContent =
-      snapshot.snapshot_id === view.current
-        ? "CURRENT SNAPSHOT"
-        : "HISTORICAL SNAPSHOT";
-    el.chips.innerHTML = [
-      snapshot.snapshot_id === view.current
-        ? '<span class="chip"><b>当前</b></span>'
-        : "",
-      `<span class="chip">父 <b>${esc(short(snapshot.parent ?? "—", 10))}</b></span>`,
-      `<span class="chip">文件 <b>${snapshot.paths.length}</b></span>`,
-      `<span class="chip">变化 <b>${snapshot.changes.length}</b></span>`,
-    ]
-      .filter(Boolean)
-      .join("");
-    el.content.innerHTML = renderContent(view, snapshot, tab);
-  } else {
-    el.title.textContent = "没有快照";
-    el.chips.innerHTML = "";
-    el.content.innerHTML = '<div class="empty">还没有状态。</div>';
-  }
-
-  const current =
-    view.snapshots.find((item) => item.snapshot_id === view?.current) ?? null;
-  el.currentShort.textContent = current ? short(current.snapshot_id, 10) : "—";
-  el.currentId.textContent = view.current;
-  el.currentOrdinal.textContent = current ? String(current.ordinal) : "—";
-  el.currentParent.textContent = current?.parent
-    ? short(current.parent, 10)
-    : "—";
-  el.currentFiles.textContent = current ? String(current.paths.length) : "—";
-
-  const context = renderContext(view, snapshot);
-  el.paths.innerHTML = context.paths;
-  el.pendingList.innerHTML = context.pending;
-  el.factList.innerHTML = context.facts;
-
-  document.querySelectorAll<HTMLButtonElement>(".tab").forEach((button) => {
-    button.classList.toggle("active", button.dataset.tab === tab);
+  taskId = renderTasks(view, taskId);
+  renderExecutions(view, taskId);
+  renderPanel({
+    view,
+    selected,
+    taskId,
+    tab,
+    detail: taskDetailFor === taskId ? taskDetail : null,
   });
 }
 
@@ -368,45 +205,20 @@ async function load(): Promise<void> {
   }
 }
 
-/**
- * **前端唯一的输出**：把限定操作解析成指令文本。
- *
- * 这里只拼 `write <path> "<content>"`，不送快照、不送基线、不送来源——
- * 那三样都是**后端的判定输入**，不是前端的输入。
- */
-function buildCommand(target: string, data: string): string {
-  if (data.includes('"')) {
-    throw new Error("内容里含有双引号：请先替换成别的引号再写入。");
-  }
-  return `write ${target} "${data}"`;
-}
-
 function commandRequest(command: string): CommandRequest {
   const order: CommandRequest = { user_id: USER_ID, command };
   if (taskId !== null) order.task_id = taskId;
   return order;
 }
 
-function showFeedback(result: InstructionResult): void {
-  const html = renderFeedback(result);
-  if (!html) {
+function showResultFeedback(html: string): void {
+  if (!showFeedback(html)) return;
+  document.getElementById("retry")?.addEventListener("click", () => {
+    void retrySubmit();
+  });
+  document.getElementById("dismiss")?.addEventListener("click", () => {
     el.feedback.hidden = true;
-    return;
-  }
-  el.feedback.innerHTML = html;
-  el.feedback.hidden = false;
-  const retry = document.getElementById("retry");
-  if (retry !== null) {
-    retry.addEventListener("click", () => {
-      void retrySubmit();
-    });
-  }
-  const dismiss = document.getElementById("dismiss");
-  if (dismiss !== null) {
-    dismiss.addEventListener("click", () => {
-      el.feedback.hidden = true;
-    });
-  }
+  });
 }
 
 async function send(command: string): Promise<void> {
@@ -428,7 +240,7 @@ async function send(command: string): Promise<void> {
       selected = result.snapshot;
       await load();
     } else {
-      showFeedback(result);
+      showResultFeedback(renderFeedback(result));
       await load();
     }
     if (tab === "tasks") void loadTaskDetail();
@@ -571,7 +383,7 @@ el.content.addEventListener("click", (event) => {
   if (path) void openFile(path);
 });
 
-el.readerClose.addEventListener("click", closeReader);
+el.readerClose.addEventListener("click", closeReaderView);
 el.readerEdit.addEventListener("click", () => {
   if (readerFile === null || view === null) return;
   if (readerFile.snapshot !== view.current) {
@@ -581,20 +393,20 @@ el.readerEdit.addEventListener("click", () => {
   el.target.value = readerFile.path;
   el.payload.value = readerFile.text;
   const path = readerFile.path;
-  closeReader();
+  closeReaderView();
   el.payload.focus();
   toast(`已载入编辑器：${path}`);
 });
 el.reader.addEventListener("click", (event) => {
-  if (event.target === el.reader) closeReader();
+  if (event.target === el.reader) closeReaderView();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !el.reader.hidden) closeReader();
+  if (event.key === "Escape" && !el.reader.hidden) closeReaderView();
 });
 
 el.taskSelect.addEventListener("change", () => {
   taskId = el.taskSelect.value || null;
-  renderExecutions();
+  renderExecutions(view!, taskId);
   if (tab === "tasks") {
     renderAll();
     void loadTaskDetail();

@@ -145,7 +145,7 @@ def test_preflight_allows_same_origin(server: KernelServer) -> None:
     status, _, headers = _request(
         server,
         "OPTIONS",
-        "/v1/instructions",
+        "/v1/commands",
         token=False,
         headers={"Origin": server.url},
     )
@@ -154,11 +154,11 @@ def test_preflight_allows_same_origin(server: KernelServer) -> None:
     assert headers["access-control-allow-origin"] == server.url
 
 
-def test_submit_instruction_then_view(server: KernelServer) -> None:
+def test_submit_command_then_view(server: KernelServer) -> None:
     status, payload, _ = _request(
         server,
         "POST",
-        "/v1/instructions",
+        "/v1/commands",
         _command('write docs/a.md "hello"'),
     )
     assert status == 200
@@ -172,29 +172,30 @@ def test_submit_instruction_then_view(server: KernelServer) -> None:
     assert view["snapshots"][-1]["changes"][0]["path"] == "docs/a.md"
 
 
-def test_commands_alias_is_the_same_entry(server: KernelServer) -> None:
+def test_old_instruction_route_is_gone(server: KernelServer) -> None:
+    """写入入口**只有一条**：`/v1/instructions` 已删，不再维护第二个形状。"""
     status, payload, _ = _request(
         server,
         "POST",
-        "/v1/commands",
+        "/v1/instructions",
         _command('write docs/a.md "via alias"'),
     )
 
-    assert status == 200
+    assert status == 404
     assert isinstance(payload, dict)
-    assert payload["status"] == "ok"
+    assert payload["error"]["code"] == "not_found"
 
 
 def test_second_command_reuses_backend_baseline(server: KernelServer) -> None:
     """前端**不送快照**：同一个路径连写两次都成功，基线由后端取。"""
     assert (
         _request(
-            server, "POST", "/v1/instructions", _command('write docs/a.md "one"')
+            server, "POST", "/v1/commands", _command('write docs/a.md "one"')
         )[0]
         == 200
     )
     status, payload, _ = _request(
-        server, "POST", "/v1/instructions", _command('write docs/a.md "two"')
+        server, "POST", "/v1/commands", _command('write docs/a.md "two"')
     )
 
     assert status == 200
@@ -204,7 +205,7 @@ def test_second_command_reuses_backend_baseline(server: KernelServer) -> None:
 
 def test_unknown_command_is_400(server: KernelServer) -> None:
     status, payload, _ = _request(
-        server, "POST", "/v1/instructions", _command("frobnicate docs/a.md")
+        server, "POST", "/v1/commands", _command("frobnicate docs/a.md")
     )
 
     assert status == 400
@@ -214,11 +215,11 @@ def test_unknown_command_is_400(server: KernelServer) -> None:
 
 def test_read_command_returns_bytes(server: KernelServer) -> None:
     _request(
-        server, "POST", "/v1/instructions", _command('write docs/a.md "hello"')
+        server, "POST", "/v1/commands", _command('write docs/a.md "hello"')
     )
 
     status, payload, _ = _request(
-        server, "POST", "/v1/instructions", _command("read docs/a.md")
+        server, "POST", "/v1/commands", _command("read docs/a.md")
     )
 
     assert status == 200
@@ -231,7 +232,7 @@ def test_command_without_shell_metacharacters_is_400(server: KernelServer) -> No
     status, payload, _ = _request(
         server,
         "POST",
-        "/v1/instructions",
+        "/v1/commands",
         _command("write docs/a.md x | y"),
     )
 
@@ -242,7 +243,7 @@ def test_command_without_shell_metacharacters_is_400(server: KernelServer) -> No
 
 def test_invalid_envelope_is_400(server: KernelServer) -> None:
     status, payload, _ = _request(
-        server, "POST", "/v1/instructions", {"source": "human"}
+        server, "POST", "/v1/commands", {"source": "human"}
     )
 
     assert status == 400
@@ -252,7 +253,7 @@ def test_invalid_envelope_is_400(server: KernelServer) -> None:
 
 def test_read_snapshot_file(server: KernelServer) -> None:
     _request(
-        server, "POST", "/v1/instructions", _command('write docs/a.md "hello"')
+        server, "POST", "/v1/commands", _command('write docs/a.md "hello"')
     )
 
     status, view, _ = _request(server, "GET", "/v1/view")
@@ -279,7 +280,7 @@ def test_task_endpoint_and_execution_in_view(server: KernelServer) -> None:
     status, result, _ = _request(
         server,
         "POST",
-        "/v1/instructions",
+        "/v1/commands",
         _command('write docs/a.md "hello"', task_id=task_id),
     )
     assert status == 200
@@ -305,7 +306,7 @@ def test_denied_execution_is_task_failure(server: KernelServer) -> None:
     )
 
     status, result, _ = _request(
-        server, "POST", "/v1/instructions", payload
+        server, "POST", "/v1/commands", payload
     )
     assert status == 200
     assert isinstance(result, dict)
@@ -326,7 +327,7 @@ def test_task_detail_and_execution_audit(server: KernelServer) -> None:
         user_id="human:nobody",
         task_id=task["task_id"],
     )
-    _, result, _ = _request(server, "POST", "/v1/instructions", payload)
+    _, result, _ = _request(server, "POST", "/v1/commands", payload)
     assert isinstance(result, dict)
 
     status, detail, _ = _request(
@@ -372,7 +373,7 @@ def test_fork_snapshot_to_state_forks(tmp_path: Path) -> None:
         _request(
             running,
             "POST",
-            "/v1/instructions",
+            "/v1/commands",
             _command('write docs/a.md "forked"'),
         )
         _, view, _ = _request(running, "GET", "/v1/view")
@@ -430,7 +431,7 @@ def test_checkpoint_endpoint(tmp_path: Path) -> None:
         _request(
             running,
             "POST",
-            "/v1/instructions",
+            "/v1/commands",
             _command('write docs/a.md "hello"'),
         )
         status, payload, _ = _request(
@@ -459,7 +460,7 @@ def test_slow_body_is_408_not_a_hung_thread(
     monkeypatch.setattr("reassay.kernel.server._Handler.timeout", 0.5)
     conn = http.client.HTTPConnection("127.0.0.1", _port(server), timeout=5)
     try:
-        conn.putrequest("POST", "/v1/instructions")
+        conn.putrequest("POST", "/v1/commands")
         conn.putheader("Authorization", f"Bearer {server.token}")
         conn.putheader("Content-Type", "application/json")
         conn.putheader("Content-Length", "10")
@@ -477,7 +478,7 @@ def test_slow_body_is_408_not_a_hung_thread(
 def test_oversized_body_is_413(server: KernelServer) -> None:
     conn = http.client.HTTPConnection("127.0.0.1", _port(server), timeout=5)
     try:
-        conn.putrequest("POST", "/v1/instructions")
+        conn.putrequest("POST", "/v1/commands")
         conn.putheader("Authorization", f"Bearer {server.token}")
         conn.putheader("Content-Type", "application/json")
         conn.putheader("Content-Length", str(2 * 1024 * 1024))

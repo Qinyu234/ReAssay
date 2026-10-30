@@ -26,7 +26,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from .interface import Gateway, Instruction, SnapshotRow, ViewState
+from .interface import Gateway, Instruction
+from .rows import SnapshotRow, ViewState
 from .render import render
 from .session import SnapshotPersistFailed, Result, ResultStatus, Source
 

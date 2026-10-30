@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import unicodedata
 
-from .interface import FactRow, PendingRow, SnapshotRow, ViewState
+from .rows import FactRow, PendingRow, SnapshotRow, ViewState
 
 __all__ = ["display_width", "clip", "pad", "render"]
 

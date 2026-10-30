@@ -1,18 +1,25 @@
-"""L6 接入契约：**一条 instruction 进，一条记录出。**
+"""L6 接入契约：**一条指令文本进，一条执行记录出。**
 
-01 §6.6 把交互留给"两种形式"，但没有留下第二套语义。这里的边界只有三件事：
+01 §6.6 把交互留给"两种形式"，但没有留下第二套语义。这里的边界只有两件事：
 
 ```text
 前端（TUI / web / 任何东西）
-  │ 1. 把人的动作编译成 Instruction        ← 前端唯一的输出
+  │ 1. 把人的动作编译成指令文本            ← 前端唯一的输出
   │ 2. 读 ViewState（当前、历史、待办、事实） ← 前端唯一的输入
   ▼
 Kernel / Timeline / ActionJournal / FactLog
 ```
 
 **前端不持有权威状态**（01 §7："让界面参与状态管理"是明确不做）。它可以把
-`ViewState` 缓存一帧，但任何判断都回到这里重新读。web 端将来复用同一组
-`Instruction` / `ViewState`，只是换传输方式。
+`ViewState` 缓存一帧，但任何判断都回到这里重新读。
+
+## 这个文件只做"装配"
+
+| 这里有什么 | 这里**没有**什么 |
+|---|---|
+| `Instruction`：审计记录的线上形状 | 行的形状与 `to_json`（在 `rows.py`） |
+| `Gateway.accept()`：文本 → 五步 → `Result` | 路由、HTTP、socket（在 `server.py`） |
+| `Gateway` 的其余方法：心跳、视图、fork、checkpoint | 授权判定（在 `grants.py` / `session.py`） |
 
 `Instruction` 是 `Request` 的线上形态：字段一一对应，`trace` 用 W3C
 `traceparent` 字符串。**解析严格**——未知字段整体失败，不猜、不忽略。
@@ -28,8 +35,21 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Mapping
 
-from .command import Command, CommandError, format_command, parse_command
+from .command import parse_command
 from .grants import Grant, GrantError
+from .rows import (
+    ChangeRow,
+    ExecutionRow,
+    FactRow,
+    ForkRow,
+    PendingRow,
+    SnapshotRow,
+    TaskRow,
+    ViewState,
+    change_rows,
+    execution_row,
+    task_row,
+)
 from .session import (
     Kernel,
     Pin,
@@ -37,18 +57,11 @@ from .session import (
     Result,
     ResultStatus,
     Source,
-    UnknownCommand,
     command_arguments,
 )
-from .tick import Tick, TickLog
-from .tasks import (
-    Execution,
-    ExecutionStatus,
-    Task,
-    TaskLog,
-    task_status,
-)
 from .state import StateError
+from .tasks import Execution, ExecutionStatus, Task, TaskLog
+from .tick import Tick, TickLog
 from .timeline import StatePaths
 from .trace import InvalidTraceContext, TraceContext
 
@@ -57,21 +70,7 @@ __all__ = [
     "InstructionError",
     "GrantFileError",
     "Instruction",
-    "ChangeRow",
-    "SnapshotRow",
-    "PendingRow",
-    "FactRow",
-    "TaskRow",
-    "ExecutionRow",
-    "ForkRow",
-    "ViewState",
     "Gateway",
-    "result_to_json",
-    "format_command",
-    "parse_command",
-    "Command",
-    "CommandError",
-    "UnknownCommand",
 ]
 
 
@@ -273,240 +272,6 @@ class Instruction:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class ChangeRow:
-    kind: str
-    path: str
-    before_blob: str | None
-    after_blob: str | None
-
-    def to_json(self) -> dict[str, object]:
-        return {
-            "kind": self.kind,
-            "path": self.path,
-            "before_blob": self.before_blob,
-            "after_blob": self.after_blob,
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class SnapshotRow:
-    ordinal: int
-    snapshot_id: str
-    parent: str | None
-    paths: tuple[str, ...]
-    versions: tuple[tuple[str, str], ...]
-    changes: tuple[ChangeRow, ...]
-
-    def blob_of(self, path: str) -> str | None:
-        for candidate, blob in self.versions:
-            if candidate == path:
-                return blob
-        return None
-
-    def to_json(self) -> dict[str, object]:
-        return {
-            "ordinal": self.ordinal,
-            "snapshot_id": self.snapshot_id,
-            "parent": self.parent,
-            "paths": list(self.paths),
-            "versions": [
-                {"path": path, "blob": blob} for path, blob in self.versions
-            ],
-            "changes": [change.to_json() for change in self.changes],
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class PendingRow:
-    action_id: str
-    capability: str
-    target: str
-    actor: str
-    state: str
-    updated_at: float
-    note: str | None
-
-    def to_json(self) -> dict[str, object]:
-        return {
-            "action_id": self.action_id,
-            "capability": self.capability,
-            "target": self.target,
-            "actor": self.actor,
-            "state": self.state,
-            "updated_at": self.updated_at,
-            "note": self.note,
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class FactRow:
-    seq: int
-    kind: str
-    subject: str
-    snapshot: str
-    at: float
-    payload: str
-
-    def to_json(self) -> dict[str, object]:
-        return {
-            "seq": self.seq,
-            "kind": self.kind,
-            "subject": self.subject,
-            "snapshot": self.snapshot,
-            "at": self.at,
-            "payload": self.payload,
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class TaskRow:
-    task_id: str
-    name: str
-    created_at: float
-    status: str
-    executions: int
-
-    def to_json(self) -> dict[str, object]:
-        return {
-            "task_id": self.task_id,
-            "name": self.name,
-            "created_at": self.created_at,
-            "status": self.status,
-            "executions": self.executions,
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class ExecutionRow:
-    execution_id: str
-    task_id: str | None
-    capability: str
-    target: str
-    status: str
-    refusal: str
-    detail: str
-    action_id: str
-    snapshot: str
-    at: float
-
-    def to_json(self) -> dict[str, object]:
-        return {
-            "execution_id": self.execution_id,
-            "task_id": self.task_id,
-            "capability": self.capability,
-            "target": self.target,
-            "status": self.status,
-            "refusal": self.refusal,
-            "detail": self.detail,
-            "action_id": self.action_id,
-            "snapshot": self.snapshot,
-            "at": self.at,
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class ForkRow:
-    """一次 fork 的结果：**只暴露路径与指向的快照。**"""
-
-    name: str
-    snapshot_id: str
-    commit: str
-    path: str
-
-    def to_json(self) -> dict[str, object]:
-        return {
-            "name": self.name,
-            "snapshot_id": self.snapshot_id,
-            "commit": self.commit,
-            "path": self.path,
-        }
-
-
-def _execution_row(item: Execution) -> ExecutionRow:
-    return ExecutionRow(
-        execution_id=item.execution_id,
-        task_id=item.task_id,
-        capability=str(item.instruction.get("capability", "")),
-        target=str(item.instruction.get("target", "")),
-        status=item.status.value,
-        refusal=item.refusal,
-        detail=item.detail,
-        action_id=item.action_id,
-        snapshot=item.snapshot,
-        at=item.at,
-    )
-
-
-def _task_row(task: Task, executions: tuple[Execution, ...]) -> TaskRow:
-    return TaskRow(
-        task_id=task.task_id,
-        name=task.name,
-        created_at=task.created_at,
-        status=task_status(tuple(item.status for item in executions)),
-        executions=len(executions),
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class ViewState:
-    """一帧可渲染的只读视图。**不含判定，也不含前端自己的状态。**"""
-
-    current: str
-    paths: tuple[str, ...]
-    snapshots: tuple[SnapshotRow, ...]
-    pending: tuple[PendingRow, ...]
-    facts: tuple[FactRow, ...]
-    tasks: tuple[TaskRow, ...] = ()
-    executions: tuple[ExecutionRow, ...] = ()
-    tick: "Tick | None" = None
-
-    def to_json(self) -> dict[str, object]:
-        return {
-            "current": self.current,
-            "paths": list(self.paths),
-            "snapshots": [row.to_json() for row in self.snapshots],
-            "pending": [row.to_json() for row in self.pending],
-            "facts": [row.to_json() for row in self.facts],
-            "tasks": [row.to_json() for row in self.tasks],
-            "executions": [row.to_json() for row in self.executions],
-            "tick": None if self.tick is None else self.tick.to_json(),
-        }
-
-
-def result_to_json(result: Result) -> dict[str, object]:
-    """`Result` 的线上形态。
-
-    `read` 的结果把字节解成文本放 `data`（二进制就不放，免得上线污染 JSON）；
-    其余动作的 `data` 本来就没有。"读一个文件"和"改一个文件"是同一件事的两种答案，
-    前端不需要为此走第二个端点。
-    """
-    data: str | None = None
-    if result.data is not None:
-        try:
-            data = result.data.decode("utf-8")
-        except UnicodeDecodeError:
-            data = None
-    return {
-        "status": result.status.value,
-        "snapshot": result.snapshot,
-        "action_id": result.action_id,
-        "execution_id": result.execution_id,
-        "grant_id": result.grant_id,
-        "detail": result.detail,
-        "refusal": result.refusal.value,
-        "feedback": (
-            None if result.feedback is None else result.feedback.to_json()
-        ),
-        "artifact": result.artifact,
-        "data": data,
-        "trace": {
-            "trace_id": result.trace.trace_id,
-            "span_id": result.trace.span_id,
-        },
-    }
-
-
 class Gateway:
     """一个状态目录的接入点。**前端只跟它说话。**"""
 
@@ -567,29 +332,6 @@ class Gateway:
             ticks=TickLog(layout.root / "ticks.jsonl"),
         )
 
-    def checkpoint(self, *, message: str = "checkpoint") -> str | None:
-        """把 WAL 里尚未进 git 的快照**批量**提交成 commit 链。
-
-        这是显式检查点，不是每次写入的自动动作：git commit 存的是全量
-        快照树，按心跳逐个提交会制造大量无意义 commit。调用时机由前端/批
-        边界/空闲决定（01 §6.1 的批参数仍未定，这里不预设立即）。
-
-        返回当前快照的 commit id；没有任何快照时返回 `None`。需要
-        `dulwich`，没有安装时抛 `GitUnavailable`。
-        """
-        from .git_history import GitHistory  # noqa: PLC0415
-
-        git = GitHistory(self._state_dir / "repo")
-        for snapshot in self._kernel.workspace.history():
-            if git.commit_for(snapshot.snapshot_id) is None:
-                git.commit_snapshot(
-                    snapshot,
-                    store=self._kernel.workspace.store,
-                    at=self._clock(),
-                    message=message,
-                )
-        return git.commit_for(self._kernel.snapshot.snapshot_id)
-
     @property
     def state_dir(self) -> Path:
         return self._state_dir
@@ -599,10 +341,10 @@ class Gateway:
         return self._kernel
 
     def submit(self, instruction: Instruction) -> Result:
-        """提交一条已装配的指令，并留下一条 execution 记录。
+        """**按一条已装配的 `Instruction` 执行**，并留下一条 execution 记录。
 
-        这是**内部入口**：`Instruction` 的 `snapshot` / `expected_blob` 必须已经
-        被装配好。外部只走 `accept()`——它收的是一段指令文本。
+        这是内部入口（测试、重放用）。`snapshot` / `expected_blob` 必须已经装配好；
+        外部只走 `accept()`——它收的是一段指令文本。
         """
         return self._submit(instruction)
 
@@ -731,30 +473,30 @@ class Gateway:
         )
         return replace(result, execution_id=execution_id)
 
-    def create_task(self, name: str) -> TaskRow:
-        task = self._tasks.create(name, now=self._clock())
-        return TaskRow(
-            task_id=task.task_id,
-            name=task.name,
-            created_at=task.created_at,
-            status="open",
-            executions=0,
-        )
+    # ------------------------------------------------------------- 检查点与 fork
 
-    def task_detail(
-        self, task_id: str
-    ) -> tuple[TaskRow, tuple[ExecutionRow, ...]]:
-        """一个 task 的**全部** execution，不受 view 的最近 50 条限制。"""
-        task = self._tasks.task(task_id)
-        items = self._tasks.executions(task_id=task_id)
-        return (
-            _task_row(task, items),
-            tuple(_execution_row(item) for item in items),
-        )
+    def checkpoint(self, *, message: str = "checkpoint") -> str | None:
+        """把 WAL 里尚未进 git 的快照**批量**提交成 commit 链。
 
-    def execution(self, execution_id: str) -> Execution:
-        """执行审计：返回**完整 instruction**（含 arguments）。"""
-        return self._tasks.execution(execution_id)
+        这是显式检查点，不是每次写入的自动动作：git commit 存的是全量
+        快照树，按心跳逐个提交会制造大量无意义 commit。调用时机由前端/批
+        边界/空闲决定（01 §6.1 的批参数仍未定，这里不预设立即）。
+
+        返回当前快照的 commit id；没有任何快照时返回 `None`。需要
+        `dulwich`，没有安装时抛 `GitUnavailable`。
+        """
+        from .git_history import GitHistory  # noqa: PLC0415
+
+        git = GitHistory(self._state_dir / "repo")
+        for snapshot in self._kernel.workspace.history():
+            if git.commit_for(snapshot.snapshot_id) is None:
+                git.commit_snapshot(
+                    snapshot,
+                    store=self._kernel.workspace.store,
+                    at=self._clock(),
+                    message=message,
+                )
+        return git.commit_for(self._kernel.snapshot.snapshot_id)
 
     def fork(self, snapshot_id: str, name: str | None = None) -> ForkRow:
         """把历史快照开成 `<state>/forks/<name>` 的 detached worktree。
@@ -783,44 +525,38 @@ class Gateway:
             path=str(target),
         )
 
+    # ------------------------------------------------------------- 读
+
+    def create_task(self, name: str) -> TaskRow:
+        return task_row(self._tasks.create(name, now=self._clock()), ())
+
+    def task_detail(
+        self, task_id: str
+    ) -> tuple[TaskRow, tuple[ExecutionRow, ...]]:
+        """一个 task 的**全部** execution，不受 view 的最近 50 条限制。"""
+        task = self._tasks.task(task_id)
+        items = self._tasks.executions(task_id=task_id)
+        return (
+            task_row(task, items),
+            tuple(execution_row(item) for item in items),
+        )
+
+    def execution(self, execution_id: str) -> Execution:
+        """执行审计：返回**完整 instruction**（含 arguments）。"""
+        return self._tasks.execution(execution_id)
+
     def read_text(self, snapshot_id: str, path: str) -> str:
         return self._kernel.workspace.read(
             path, snapshot_id=snapshot_id
         ).data.decode("utf-8", errors="replace")
 
     def diff(self, before: str, after: str) -> tuple[ChangeRow, ...]:
-        difference = self._kernel.workspace.diff(before, after)
-        return tuple(
-            ChangeRow(
-                kind=change.kind.value,
-                path=change.path,
-                before_blob=change.before.blob if change.before is not None else None,
-                after_blob=change.after.blob if change.after is not None else None,
-            )
-            for change in difference.changes
-        )
+        return change_rows(self._kernel.workspace.diff(before, after).changes)
 
     def view(self, *, fact_limit: int = 20) -> ViewState:
         workspace = self._kernel.workspace
-        history = workspace.history()
         snapshots: list[SnapshotRow] = []
-        for snapshot in history:
-            changes: tuple[ChangeRow, ...] = ()
-            if snapshot.parent is not None:
-                difference = workspace.diff(snapshot.parent, snapshot.snapshot_id)
-                changes = tuple(
-                    ChangeRow(
-                        kind=change.kind.value,
-                        path=change.path,
-                        before_blob=(
-                            change.before.blob if change.before is not None else None
-                        ),
-                        after_blob=(
-                            change.after.blob if change.after is not None else None
-                        ),
-                    )
-                    for change in difference.changes
-                )
+        for snapshot in workspace.history():
             snapshots.append(
                 SnapshotRow(
                     ordinal=snapshot.ordinal,
@@ -830,49 +566,49 @@ class Gateway:
                     versions=tuple(
                         (path, version.blob) for path, version in snapshot.versions
                     ),
-                    changes=changes,
+                    changes=(
+                        ()
+                        if snapshot.parent is None
+                        else change_rows(
+                            workspace.diff(snapshot.parent, snapshot.snapshot_id).changes
+                        )
+                    ),
                 )
             )
-        pending = tuple(
-            PendingRow(
-                action_id=action.action_id,
-                capability=action.capability,
-                target=action.target,
-                actor=action.actor,
-                state=action.state.value,
-                updated_at=action.updated_at,
-                note=action.note,
-            )
-            for action in self._kernel.journal.pending()
-        )
-        facts = tuple(
-            FactRow(
-                seq=fact.seq,
-                kind=fact.kind.value,
-                subject=fact.subject,
-                snapshot=fact.snapshot,
-                at=fact.at,
-                payload=fact.payload,
-            )
-            for fact in self._kernel.facts.entries()[-fact_limit:]
-        )
-        recent = self._tasks.executions(limit=50)
-        executions = tuple(_execution_row(item) for item in recent)
-        tasks = tuple(
-            _task_row(
-                task,
-                self._tasks.executions(task_id=task.task_id),
-            )
-            for task in self._tasks.tasks()
-        )
         return ViewState(
             current=workspace.current.snapshot_id,
             paths=workspace.paths,
             snapshots=tuple(snapshots),
-            pending=pending,
-            facts=facts,
-            tasks=tuple(tasks),
-            executions=executions,
+            pending=tuple(
+                PendingRow(
+                    action_id=action.action_id,
+                    capability=action.capability,
+                    target=action.target,
+                    actor=action.actor,
+                    state=action.state.value,
+                    updated_at=action.updated_at,
+                    note=action.note,
+                )
+                for action in self._kernel.journal.pending()
+            ),
+            facts=tuple(
+                FactRow(
+                    seq=fact.seq,
+                    kind=fact.kind.value,
+                    subject=fact.subject,
+                    snapshot=fact.snapshot,
+                    at=fact.at,
+                    payload=fact.payload,
+                )
+                for fact in self._kernel.facts.entries()[-fact_limit:]
+            ),
+            tasks=tuple(
+                task_row(task, self._tasks.executions(task_id=task.task_id))
+                for task in self._tasks.tasks()
+            ),
+            executions=tuple(
+                execution_row(item) for item in self._tasks.executions(limit=50)
+            ),
             tick=self._ticks.current(),
         )
 
