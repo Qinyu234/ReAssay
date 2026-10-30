@@ -115,7 +115,7 @@ flowchart TB
         GR["grants.py 370<br/>Capability·Grant·GrantLedger"]
         CMD["command.py 154<br/>指令文本解析（纯函数）"]
         TOOLS["tools.py · 2026-10-30<br/>**注册表**：前缀 · 参数 · 权限<br/>代码里的常量，不是动态表"]
-        EDIT["editing.py · 未实现<br/>string replace / insert / line offset<br/>+ CRLF→LF 归一（06 §3）"]
+        EDIT["editing.py 340<br/>string replace / insert / line offset<br/>+ CRLF→LF 归一（06 §3）"]
         FROM["content_ref.py · 未实现<br/>@from 取 blob<br/>**先过机密判定**（06 §4）"]
         SEC["secrets.py · 未实现<br/>H5 的机密范围<br/>（挡的是所有读入口）"]
         APP["appcontainer.py 603<br/>OS 兜底（未接入）"]
@@ -198,7 +198,7 @@ flowchart TB
 | **L1** 工作契约 | **空** | Goal / Eval / Policy / IntentConfig 的数据结构也删了；01 §6.6 定的是"地基完成后才做" |
 | **L2** Meta / Bootstrap | **空** | `01 §6.6` 已定"后置" |
 | **L3** 控制与协调 | `session.py`（`submit` 一趟走完）、`actions.py`、`budget.py`、`tasks.py`、`tick.py` | **没有调度器**：心跳的起跳/落地要调用方显式推；没有两层批；没有并发仲裁 |
-| **L4** 能力与效应 | 在跑的：`grants.py`、`command.py`、`appcontainer.py`、`refs.py`、`monitor.py`；**契约要求、还没写**：`editing.py`、`content_ref.py`、`secrets.py` | 没有注册表（只有 `read`/`write` 两项硬编码）；**H5 没有实现**，而 06 §4 已把 `@from` 判成「必须过 H5」——所以 `secrets.py` 是 `content_ref.py` 的前置；没有执行能力 |
+| **L4** 能力与效应 | 在跑的：`grants.py`、`command.py`、`tools.py`、`editing.py`、`appcontainer.py`、`refs.py`、`monitor.py`；**契约要求、还没写**：`content_ref.py`、`secrets.py` | 没有注册表（只有 `read`/`write` 两项硬编码）；**H5 没有实现**，而 06 §4 已把 `@from` 判成「必须过 H5」——所以 `secrets.py` 是 `content_ref.py` 的前置；没有执行能力 |
 | **L5** 状态与证据 | 12 个模块，仍是最重的一层 | time travel 只有 commit/fork/undo，没有"重算"分支；记录-重放已删 |
 | **L6** 交互与接入 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`tui.py`、`render.py`、`cli.py`、`web/`、`desktop/` | 没有"等人裁决"的呈现路径（X-14） |
 | **验证平面** | 没有模块；只有 `tests/` | 设计期 Goal-Eval 校验、运行期证据核验都还没有设施 |
@@ -1122,12 +1122,12 @@ flowchart TB
 06（接口契约）在 2026-10-30 定下三件事，它们都需要新模块；**一个都还没写**。
 写在这里是为了让"缺什么"能一眼看到，而不是藏在 06 的三张表里。
 
-**`editing.py` 已经没有卡点**——06 §3.2 的三个不变式（递增、在范围内、换的是 `lines[line:to+1]`）
-把最后一个开放问题收掉了，剩下两件事卡在别处（H5 没实现、机密范围没定）。
+**`editing.py` 已经落地**（`tests/test_kernel_editing.py` 33 个用例，含经内核走授权与同拍基线）。
+剩下两件事卡在别处：H5 没实现、机密范围没定。
 
 | 模块（建议名） | 契约出处 | 它要做什么 | 卡在哪 |
 |---|---|---|---|
-| `editing.py` | 06 §3.1–§3.5 | string replace（`old_string` 唯一 / `@replace_all` 全部）、insert line、**line offset 直接替换**（两个行号 `line`…`to`，含两端，检查递增）、写前把 CRLF 归一成 LF、算好整份再走同一套 CAS | **没有卡点**：契约已定完（06 §3.2 三个不变式），可以开工 |
+| ~~`editing.py`~~ | 06 §3.1–§3.5 | **2026-10-30 已落**：`editing.py`（三种形态 + LF 归一）+ 注册表两行（`Edit` / `Insert`）+ 两个内核处理器。失败码走 `Result.reason`，改不动时什么都不发生。 | **已处理** |
 | `secrets.py` | 06 §4 第 4 条 + 01 H5 | 机密范围本身 + 在**每个读入口**挡一次（`read` / `edit` 返回点 / `@from` 取 blob 前） | **机密范围的内容与维护者未定**（01 §8）；H5 至今零实现（§5.3） |
 | `content_ref.py` | 06 §4 | 解析 `@from=exec_<id>` / `@from=blob:<blob>`，从对象库取字节交给写处理器 | **依赖 `secrets.py`**：先挡机密再取。反过来做，`@from` 会成为绕过读入口的那条路 |
 

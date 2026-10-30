@@ -61,7 +61,7 @@ from .state import (
     UnknownPath,
     VersionedWorkspace,
 )
-from . import tools
+from . import editing, tools
 from .trace import TraceContext
 
 __all__ = [
@@ -262,6 +262,8 @@ class Result:
     detail: str = ""
     refusal: Refusal = Refusal.NONE
     feedback: ConflictFeedback | None = None
+    reason: str | None = None
+    """机器可读的失败原因（目前是 `edit` 的 `edit_no_match` / `line_reversed` 等）。"""
 
 
 def _payload(**fields: object) -> str:
@@ -280,12 +282,19 @@ def command_arguments(command: "Command") -> tuple[str, tuple[tuple[str, str], .
     **查的是 `tools.DEFAULT`**——"有哪些前缀、参数怎么读"只有那一张表。
     **未知前缀在这里就拒绝**：表里没有的命令，连参数都不解释。
     参数个数不对是 `ValueError`（请求不合法），不是拒绝。
+
+    元数据（`@replace_all` / `@mode`）一起交给表里那一行的解析器——它们是
+    **同一条指令的一部分**，不是授权输入。
     """
     try:
         entry = tools.DEFAULT.get(command.name)
     except KeyError:
         raise UnknownCommand(command.name) from None
-    return entry.translate(command.args)
+    try:
+        return entry.translate(command.args, dict(command.meta))
+    except TypeError:
+        # 解析器不认元数据（read / write / insert）：元数据只从末尾剥掉，不参与翻译。
+        return entry.translate(command.args)
 
 
 def tool_entry(command: "Command") -> "tools.Tool":
@@ -336,6 +345,8 @@ class Kernel:
         self._handlers: dict[tuple[str, int], Handler] = {
             ("read", 1): _handle_read,
             ("write", 1): _handle_write,
+            ("edit", 1): _handle_edit,
+            ("insert", 1): _handle_insert,
         }
 
     # ------------------------------------------------------------- 装配
@@ -454,21 +465,23 @@ class Kernel:
                     Refusal.MISSING_SNAPSHOT,
                     "写操作必须指认它所依据的快照（X-5）。",
                 )
-            if request.snapshot != self._workspace.current.snapshot_id:
+            # **每次都看起跳**（01 §6.1）：带 pin 时，基线是拍初快照，而不是
+            # 装配时写进 request.snapshot 的值（那可能已经是当前快照）。
+            baseline = (
+                request.pin.snapshot if request.pin is not None else request.snapshot
+            )
+            if baseline != self._workspace.current.snapshot_id:
                 current_snapshot = self._workspace.current.snapshot_id
                 return self._deny(
                     request,
                     trace,
                     snapshot,
                     Refusal.STALE_SNAPSHOT,
-                    (
-                        f"基线 {request.snapshot} 不是当前快照 "
-                        f"{current_snapshot}。"
-                    ),
+                    f"基线 {baseline} 不是当前快照 {current_snapshot}。",
                     feedback=self._feedback_for(
                         kind=FeedbackKind.STALE_SNAPSHOT,
                         request=request,
-                        base_snapshot=request.snapshot,
+                        base_snapshot=baseline,
                         current_snapshot=current_snapshot,
                         detail="写基线已过期；重读当前快照后再提交。",
                     ),
@@ -590,13 +603,22 @@ class Kernel:
                 reservation=reservation,
                 error=f"{type(exc).__name__}: {exc}",
                 status=(
-                    ResultStatus.DENIED if conflict is not None else ResultStatus.FAILED
+                    ResultStatus.DENIED
+                    if conflict is not None or isinstance(exc, editing.EditError)
+                    else ResultStatus.FAILED
                 ),
                 refusal=(
-                    Refusal.NONE if conflict is None else Refusal(conflict.kind.value)
+                    Refusal(conflict.kind.value)
+                    if conflict is not None
+                    else Refusal.INVALID_REQUEST
+                    if isinstance(exc, editing.EditError)
+                    else Refusal.NONE
                 ),
                 feedback=conflict,
                 now=now,
+                reason=(
+                    exc.code if isinstance(exc, editing.EditError) else None
+                ),
             )
 
         # 崩溃顺序：**快照先进 WAL，台账才允许说"发生过"。**
@@ -895,6 +917,7 @@ class Kernel:
         refusal: Refusal,
         feedback: ConflictFeedback | None,
         now: float,
+        reason: str | None = None,
     ) -> Result:
         """**处理器失败的唯一收口**：记失败事实 → 收敛动作 → 退预扣 → 回结果。
 
@@ -928,6 +951,7 @@ class Kernel:
             detail=error,
             refusal=refusal,
             feedback=feedback,
+            reason=reason,
         )
 
     @staticmethod
@@ -1034,7 +1058,7 @@ def _handle_write(context: HandlerContext) -> HandlerResult:
         data = context.argument("content")
     result = context.workspace.write(
         context.request.target,
-        data.encode("utf-8"),
+        editing.normalize_newlines(data.encode("utf-8")),
         base_snapshot=context.base_snapshot,
         expected_blob=context.request.expected_blob,
     )
@@ -1043,6 +1067,76 @@ def _handle_write(context: HandlerContext) -> HandlerResult:
             f"write {result.path} -> {result.blob} "
             f"({'changed' if result.changed else 'unchanged'})"
         ),
+        artifact=result.blob,
+        cost=0,
+    )
+
+
+def _edit_source(context: HandlerContext) -> tuple[bytes, str | None]:
+    """读出要改的那份内容。**`None` 表示这条路径还不存在**（可以新建）。"""
+    try:
+        result = context.workspace.read(
+            context.request.target, snapshot_id=context.base_snapshot
+        )
+    except UnknownPath:
+        return b"", None
+    return result.data, result.version.blob
+
+
+def _handle_edit(context: HandlerContext) -> HandlerResult:
+    """`edit`：两种形态都先算出**整份**新内容，再走与 `write` 同一个 CAS。"""
+    original, blob = _edit_source(context)
+    text = original.decode("utf-8", errors="replace")
+    line = context.argument("line")
+    if line:
+        outcome = editing.replace_lines(
+            text,
+            int(line),
+            int(context.argument("to")),
+            context.argument("data"),
+        )
+        summary = outcome.detail
+    else:
+        outcome = editing.replace_text(
+            text,
+            context.argument("old_string"),
+            context.argument("new_string"),
+            replace_all=context.argument("replace_all") == "true",
+        )
+        summary = outcome.detail
+    result = context.workspace.write(
+        context.request.target,
+        outcome.data,
+        base_snapshot=context.base_snapshot,
+        expected_blob=blob,
+    )
+    return HandlerResult(
+        detail=(
+            f"edit {result.path} -> {result.blob} ({summary}"
+            f"{'' if result.changed else '；内容未变'})"
+        ),
+        data=outcome.data,
+        artifact=result.blob,
+        cost=0,
+    )
+
+
+def _handle_insert(context: HandlerContext) -> HandlerResult:
+    """`insert`：在第 `line` 行之后插一行——同样是算整份再 CAS。"""
+    original, blob = _edit_source(context)
+    text = original.decode("utf-8", errors="replace")
+    outcome = editing.insert_line(
+        text, int(context.argument("line")), context.argument("data")
+    )
+    result = context.workspace.write(
+        context.request.target,
+        outcome.data,
+        base_snapshot=context.base_snapshot,
+        expected_blob=blob,
+    )
+    return HandlerResult(
+        detail=f"insert {result.path} -> {result.blob} ({outcome.detail})",
+        data=outcome.data,
         artifact=result.blob,
         cost=0,
     )

@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from reassay.kernel import tools
+from reassay.kernel.command import Command
 from reassay.kernel.session import UnknownCommand, command_arguments, tool_entry
 from reassay.kernel.tools import (
     CONTRACT,
@@ -22,8 +23,7 @@ from reassay.kernel.tools import (
 
 def test_table_has_exactly_the_shipped_prefixes() -> None:
     """**线上认几条，表里有几条。** 加前缀时这条会提醒你改测试。"""
-    assert tools.DEFAULT.prefixes() == ("read", "write")
-    assert len(tools.DEFAULT) == 2
+    assert tools.DEFAULT.prefixes() == ("read", "write", "edit", "insert")
 
 
 def test_permission_is_only_read_write_execute() -> None:
@@ -39,15 +39,14 @@ def test_every_prefix_maps_to_a_permission() -> None:
 def test_read_is_read_only_write_is_write() -> None:
     assert tools.DEFAULT.get("read").permission is Permission.READ
     assert tools.DEFAULT.get("read").mutates is False
-    assert tools.DEFAULT.get("write").permission is Permission.WRITE
-    assert tools.DEFAULT.get("write").mutates is True
+    for prefix in ("write", "edit", "insert"):
+        assert tools.DEFAULT.get(prefix).permission is Permission.WRITE
+        assert tools.DEFAULT.get(prefix).mutates is True
 
 
 def test_design_sheet_prefixes_are_not_registered() -> None:
     """06 §1 标"设计稿"的前缀**不在表里**——表只收录跑得起来的。"""
     for prefix in (
-        "edit",
-        "insert",
         "list_dir",
         "stat_path",
         "delete_path",
@@ -58,6 +57,12 @@ def test_design_sheet_prefixes_are_not_registered() -> None:
         assert prefix not in tools.DEFAULT
         with pytest.raises(KeyError):
             tools.DEFAULT.get(prefix)
+
+
+def test_tool_names_follow_claude_code() -> None:
+    """用户 2026-10-30：唯一匹配用 Claude Code 的取名。"""
+    assert tools.DEFAULT.get("edit").tool == "Edit"
+    assert tools.DEFAULT.get("insert").tool == "Insert"
 
 
 def test_thin_wrapper_shape() -> None:
@@ -112,6 +117,74 @@ def test_write_arguments_come_from_the_table() -> None:
     assert (target, dict(arguments)) == ("docs/a.md", {"data": "hello there"})
 
 
+def test_edit_string_replace_arguments() -> None:
+    target, arguments = command_arguments(
+        _command("edit", ("docs/a.md", "old", "new"))
+    )
+    assert (target, dict(arguments)) == (
+        "docs/a.md",
+        {"old_string": "old", "new_string": "new"},
+    )
+
+
+def test_edit_replace_all_is_read_from_meta() -> None:
+    _, arguments = command_arguments(
+        _command(
+            "edit",
+            ("docs/a.md", "old", "new"),
+            (("replace_all", "true"),),
+        )
+    )
+    assert dict(arguments)["replace_all"] == "true"
+
+
+def test_edit_replace_all_rejects_non_boolean() -> None:
+    with pytest.raises(ValueError):
+        command_arguments(
+            _command("edit", ("docs/a.md", "o", "n"), (("replace_all", "maybe"),))
+        )
+
+
+def test_edit_line_mode_when_second_arg_is_numeric() -> None:
+    target, arguments = command_arguments(
+        _command("edit", ("docs/a.md", "3", "7", "body"))
+    )
+    assert (target, dict(arguments)) == (
+        "docs/a.md",
+        {"line": "3", "to": "7", "data": "body"},
+    )
+
+
+def test_edit_mode_text_escapes_the_numeric_ambiguity() -> None:
+    target, arguments = command_arguments(
+        _command("edit", ("docs/a.md", "1", "2"), (("mode", "text"),))
+    )
+    assert (target, dict(arguments)) == (
+        "docs/a.md",
+        {"old_string": "1", "new_string": "2", "mode": "text"},
+    )
+
+
+def test_edit_line_mode_needs_three_args() -> None:
+    with pytest.raises(ValueError):
+        command_arguments(_command("edit", ("docs/a.md", "3", "7")))
+
+
+def test_insert_arguments() -> None:
+    target, arguments = command_arguments(
+        _command("insert", ("docs/a.md", "2", "new line"))
+    )
+    assert (target, dict(arguments)) == (
+        "docs/a.md",
+        {"line": "2", "data": "new line"},
+    )
+
+
+def test_insert_rejects_negative_line() -> None:
+    with pytest.raises(ValueError):
+        command_arguments(_command("insert", ("docs/a.md", "-1", "x")))
+
+
 def test_unknown_prefix_is_refused_before_arguments() -> None:
     with pytest.raises(UnknownCommand):
         command_arguments(_command("frobnicate", ("docs/a.md",)))
@@ -130,7 +203,7 @@ def test_wire_shape_is_stable() -> None:
     """`GET /v1/tools` 的形状：改字段名等于改前端契约，要升 `CONTRACT`。"""
     assert CONTRACT == 1
     rows = tools.DEFAULT.to_json()
-    assert [row["prefix"] for row in rows] == ["read", "write"]
+    assert [row["prefix"] for row in rows] == ["read", "write", "edit", "insert"]
     assert set(rows[0]) == {
         "prefix",
         "tool",
@@ -143,7 +216,7 @@ def test_wire_shape_is_stable() -> None:
     assert all(isinstance(row["mutates"], bool) for row in rows)
 
 
-def _command(name: str, args: tuple[str, ...]):
-    from reassay.kernel.command import Command
-
-    return Command(name=name, args=args)
+def _command(
+    name: str, args: tuple[str, ...], meta: tuple[tuple[str, str], ...] = ()
+) -> Command:
+    return Command(name=name, args=args, meta=meta)

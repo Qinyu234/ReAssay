@@ -43,6 +43,14 @@ meta    := @name=value
 - **没有 shell**：管道、重定向、命令替换在解析阶段就没有意义；
 - `@名字=值` 是**元数据**，必须连续写在末尾；值里不能有引号与控制字符。
 
+### 引号串里的三个转义
+
+换行只能写在引号串里；引号串里认 `\n`（换行）、`\t`（制表符）、`\\`（一个反斜杠），
+其余反斜杠字面保留。没有这一步，`edit` 的多行替换就只能靠真换行，而"一次只送一条指令"
+会把那条文本挡掉。
+
+**换行只允许出现在引号串里**：报价外出现换行，整条指令就是 `invalid_command`。
+
 ### 已注册的前缀与参数怎么读
 
 | 指令 | 参数 | 目标 | 状态 |
@@ -50,10 +58,10 @@ meta    := @name=value
 | `read <path> [offset] [limit]` | `offset` / `limit`（位置参数，1-based，缺省 1 / 2000） | `<path>` | **已实现**（`offset`/`limit` 已解析，内核仍返回全文，见 §7 #1） |
 | `write <path> <content>` | `data`（引号串，可含空格） | `<path>` | **已实现**（经注册表；写出前把 CRLF 归一成 LF，§3.5） |
 | `write <path> @from=<ref>` | 正文从对象库取（§4），**过机密判定** | `<path>` | 设计稿，未实现 |
-| `edit <path> "<old>" "<new>"` | 形态 1：string replace，`old_string` 唯一（§3.1） | `<path>` | 设计稿，未实现 |
-| `edit <path> "<old>" "<new>" @replace_all=true` | 形态 1 的全部替换（§3.1） | `<path>` | 设计稿，未实现 |
-| `insert <path> <line> "<text>"` | 形态 2：在第 `line` 行**之后**插入一行（§3.2） | `<path>` | 设计稿，未实现 |
-| `edit <path> <line> <to> "<text>"` | 形态 3：第 `line`…`to` 行（**含两端**）整段替换（§3.2） | `<path>` | 设计稿，未实现 |
+| `edit <path> "<old>" "<new>"` | 形态 1：string replace，`old_string` 唯一（§3.1） | `<path>` | **已实现** |
+| `edit <path> "<old>" "<new>" @replace_all=true` | 形态 1 的全部替换（§3.1） | `<path>` | **已实现** |
+| `insert <path> <line> "<text>"` | 形态 2：在第 `line` 行**之后**插入一行（§3.2） | `<path>` | **已实现** |
+| `edit <path> <line> <to> "<text>"` | 形态 3：第 `line`…`to` 行（**含两端**）整段替换（§3.2） | `<path>` | **已实现** |
 | `list_dir <path>` | 无 | `<path>` | 设计稿，未实现 |
 | `stat_path <path>` | 无 | `<path>` | 设计稿，未实现 |
 | `delete_path <path>` | 无 | `<path>` | 设计稿，未实现 |
@@ -73,6 +81,8 @@ meta    := @name=value
 |---|---|---|---|---|---|
 | `read` | `Read` | `read` | `read` | 否 | **是**（只写 OBSERVATION） |
 | `write` | `Write` | `write` | `write` | 是 | 否 |
+| `edit` | `Edit` | `write` | `edit` | 是 | 否 |
+| `insert` | `Insert` | `write` | `insert` | 是 | 否 |
 
 - **权限只有三类**：`read` / `write` / `execute`（01 §6.3 用户已定），没有第四类；
 - **不是动态注册表**：没有 `register()` / `unregister()`；重名即错误，不静默替换；
@@ -84,6 +94,10 @@ meta    := @name=value
 
 `GET /v1/tools` 返回 `{contract, count, tools: [...]}`，其中 `contract` 是这张表的
 线上形态版本（当前 `1`）；**加一行工具不升它，改字段名要升**。
+
+**`edit` 的失败码走 `Result.reason`**（`failed` 或 `denied` 都带）：`edit_no_match` /
+`edit_not_unique` / `edit_empty_old_string` / `line_reversed` / `line_out_of_range` /
+`insert_needs_single_line`。它们都是**什么都没发生**（没有新快照），不是授权拒绝。
 
 ### 元数据
 

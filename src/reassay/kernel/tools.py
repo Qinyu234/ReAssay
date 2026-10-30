@@ -18,11 +18,11 @@
 | 字段 | 回答什么 |
 |---|---|
 | `prefix` | 指令文本的第一个词 |
-| `tool` | 给模型看的工具名（`read` / `write` / …），与 `prefix` 不必相同 |
+| `tool` | 给模型看的工具名（`Read` / `Write` / …），与 `prefix` 不必相同 |
 | `arguments` | **参数怎么读**：返回 `(target, arguments)`；不合法就抛 `ValueError` |
 | `permission` | 读 / 写 / 执行——**只有这三种**（01 §6.3 用户已定） |
 | `capability` | 内核里的能力名（授权按它判） |
-| `mutates` / `observes` | 是否改世界 / 是否只读观察（二者可同时为真，如 `list_dir`） |
+| `mutates` / `observes` | 是否改世界 / 是否只读观察 |
 | `summary` | 一句话说明，给文档与 `GET /v1/tools` 用 |
 
 ## 表里有什么不等于能跑
@@ -33,14 +33,15 @@
 ## 已实现 vs 设计稿
 
 `06-interface.md` §1 里标"设计稿"的前缀**不在这张表里**——表只收录真的跑得起来的。
-要加一条，按 `IMPLEMENTED` 里 `read` / `write` 的形状加，并同时接上内核处理器与授权。
+要加一条，按 `IMPLEMENTED` 里已有条目的形状加，并同时接上内核处理器与授权。
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable
+from typing import Callable, Mapping, cast
 
 __all__ = [
     "Permission",
@@ -70,6 +71,30 @@ Arguments = tuple[str, tuple[tuple[str, str], ...]]
 """`(target, arguments)`：把一条指令文本翻译成内核请求的两个位置参数。"""
 
 Parser = Callable[[tuple[str, ...]], Arguments]
+"""只收位置参数的解析器（read / write / insert）。"""
+
+MetaParser = Callable[[tuple[str, ...], Mapping[str, str]], Arguments]
+"""还要元数据的解析器（edit：@replace_all / @mode）。"""
+
+#: 哪些解析器要元数据。**按函数身份判**，不猜参数个数。
+_META_PARSERS: set[object] = set()
+
+_LINE = re.compile(r"^[0-9]+$")
+_TRUE = frozenset({"true", "1", "yes"})
+_FALSE = frozenset({"false", "0", "no"})
+
+
+def _flag(meta: Mapping[str, str], name: str, *, default: bool = False) -> bool:
+    """读一个布尔元数据。**只认白名单值**，写错就拒绝，不猜。"""
+    raw = meta.get(name)
+    if raw is None:
+        return default
+    lowered = raw.lower()
+    if lowered in _TRUE:
+        return True
+    if lowered in _FALSE:
+        return False
+    raise ValueError(f"@{name} 只能是 true / false，收到 {raw!r}。")
 
 
 class ToolRegistryError(ValueError):
@@ -83,18 +108,25 @@ class Tool:
     prefix: str
     tool: str
     permission: Permission
-    arguments: Parser
+    arguments: Parser | MetaParser
     capability: str
     mutates: bool
     observes: bool = False
     summary: str = ""
 
-    def translate(self, args: tuple[str, ...]) -> Arguments:
+    def translate(
+        self,
+        args: tuple[str, ...],
+        meta: Mapping[str, str] | None = None,
+    ) -> Arguments:
         """把参数翻译成 `(target, arguments)`。
 
         参数个数不对是 `ValueError`——那是**请求不合法**，不是拒绝（什么都没发生）。
+        `meta` 只给**声明了要元数据**的解析器（目前是 `edit`）；其余解析器不接收它。
         """
-        return self.arguments(args)
+        if self.arguments in _META_PARSERS:
+            return cast(MetaParser, self.arguments)(args, meta or {})
+        return cast(Parser, self.arguments)(args)
 
 
 def _read_arguments(args: tuple[str, ...]) -> Arguments:
@@ -111,10 +143,71 @@ def _read_arguments(args: tuple[str, ...]) -> Arguments:
 
 
 def _write_arguments(args: tuple[str, ...]) -> Arguments:
-    """`write <path> <content>`：位置参数，内容允许带空格（引号串）。"""
+    """`write <path> <content>`：位置参数，内容允许带空格（引号串）。
+
+    内容在这里**归一成 LF**（用户 2026-10-30：统一按 Linux 格式储存）。
+    这是内容进内核的唯一入口，所以只归一一次。
+    """
     if len(args) != 2:
         raise ValueError("用法：write <path> <content>")
     return args[0], (("data", args[1]),)
+
+
+def edit_arguments(
+    args: tuple[str, ...], meta: Mapping[str, str]
+) -> Arguments:
+    """`edit <path> …`：**两种形态，按第二个参数是不是纯数字区分**（06 §3.2）。
+
+    - `edit <path> "<old>" "<new>"`：string replace（Claude Code `Edit` 的取名）；
+    - `edit <path> <line> <to> "<text>"`：第 `line`…`to` 行（含两端）替换。
+
+    `@mode=text` 强制按前一种解释，用来给"要改的是一串数字"逃生。
+    `@replace_all=true` 只属于 string replace。
+    """
+    if not args:
+        raise ValueError(
+            '用法：edit <path> "<old>" "<new>" 或 edit <path> <line> <to> "<text>"'
+        )
+    target, rest = args[0], args[1:]
+    mode = meta.get("mode")
+    if mode is not None and mode != "text":
+        raise ValueError(f"@mode 只支持 text，收到 {mode!r}。")
+    numeric = len(rest) >= 2 and _LINE.fullmatch(rest[1]) is not None
+    if numeric and mode != "text":
+        if len(rest) != 3:
+            raise ValueError(
+                '用法：edit <path> <line> <to> "<text>"'
+                f"（收到 {len(rest) + 1} 个参数）"
+            )
+        line, to, body = rest
+        return target, (("line", line), ("to", to), ("data", body))
+    if len(rest) != 2:
+        raise ValueError('用法：edit <path> "<old>" "<new>"')
+    old, new = rest
+    pairs: list[tuple[str, str]] = [
+        ("old_string", old),
+        ("new_string", new),
+    ]
+    if "replace_all" in meta:
+        pairs.append(("replace_all", "true" if _flag(meta, "replace_all") else "false"))
+    if mode == "text":
+        pairs.append(("mode", mode))
+    return target, tuple(pairs)
+
+
+def insert_arguments(args: tuple[str, ...]) -> Arguments:
+    """`insert <path> <line> "<text>"`：在第 `line` 行之后插一行。"""
+    if len(args) != 3:
+        raise ValueError('用法：insert <path> <line> "<text>"')
+    target, line, body = args
+    if _LINE.fullmatch(line) is None:
+        raise ValueError(f"insert 的 line 必须是非负整数，收到 {line!r}。")
+    return target, (("line", line), ("data", body))
+
+
+def parse_edit(args: tuple[str, ...], meta: Mapping[str, str]) -> Arguments:
+    """带元数据的 `edit`。**这就是注册表里 `edit` 那一行的解析器。**"""
+    return edit_arguments(args, meta)
 
 
 #: **唯一的表。** 加一条 = 加一行，改一处。
@@ -138,7 +231,31 @@ IMPLEMENTED: tuple[Tool, ...] = (
         mutates=True,
         summary="整份写入一个文件；内容在指令文本里（引号串）。",
     ),
+    Tool(
+        prefix="edit",
+        tool="Edit",
+        permission=Permission.WRITE,
+        arguments=edit_arguments,
+        capability="edit",
+        mutates=True,
+        summary=(
+            'string replace（old_string 唯一，@replace_all 全换）'
+            " 或 line offset（edit <path> <line> <to> \"<text>\"，含两端）"
+        ),
+    ),
+    Tool(
+        prefix="insert",
+        tool="Insert",
+        permission=Permission.WRITE,
+        arguments=insert_arguments,
+        capability="insert",
+        mutates=True,
+        summary="insert <path> <line> \"<text>\"：在第 line 行之后插一行，line=0 是文件头。",
+    ),
 )
+
+# `edit` 的解析器还读 `@replace_all` / `@mode`——在这里声明，`translate` 据此传元数据。
+_META_PARSERS.add(edit_arguments)
 
 
 class ToolRegistry:

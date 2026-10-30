@@ -41,7 +41,7 @@
 | **接口** | 只有两个：前端产指令文本、后端接指令文本（`{user_id, command}`）。见 [06 接口](docs/06-interface.md) |
 | **真实工作台** | `/`：任务/执行审计、快照历史、文件查看与逐行差异、写入授权、checkpoint、fork；前端不持有权威状态 |
 | **新 UI 骨架** | `/preview`：project/session、tick 时间线、任务追踪/发布、IDE 模式；**mock 数据，不调用后端 API** |
-| **测试** | **317 个**（306 passed、11 skipped：10 个 PG 测试没有 DSN、1 个 ReFS 测试本机没有卷）；`mypy` 33 个源文件；`tsc --noEmit` 与前端构建通过 |
+| **测试** | **373 个**（362 passed、11 skipped：10 个 PG 测试没有 DSN、1 个 ReFS 测试本机没有卷）；`mypy` 35 个源文件；`tsc --noEmit` 与前端构建通过 |
 | **未定** | 节拍器拍间隔、`authorize` / `verify` 的判定规则、bootstrap agent 形态、运行时抽象（详见 [01 §8](docs/01-requirements.md)） |
 | **地基六条**（2026-10-30） | 机密不可读（H5）、内核不可改（H6）、权限只有读/写/执行、执行收敛到最小 bash、heartbeat 并发沿用原型、裁决默认给人（X-14）。**H5/H6 尚无实现**，见 [03 §6](docs/03-kernel.md) |
 
@@ -134,7 +134,7 @@ Reassay/
 │   ├── specs/             早期候选（冻结）
 │   └── archive/           历史版本（只读）
 │
-├── tests/                 292 个测试函数（317 个用例，含参数化）
+├── tests/                 316 个测试函数（373 个用例，含参数化）
 ├── research/              参考代码库（只读，不参与构建）
 └── .dsh/skills/           协作 skill（不是产品代码）
 ```
@@ -169,6 +169,8 @@ Reassay/
 | 想改什么 | 去哪里 |
 |---|---|
 | 指令文本（解析 / 写回） | [`kernel/command.py`](src/reassay/kernel/command.py) |
+| 工具注册表（前缀 / 参数 / 权限） | [`kernel/tools.py`](src/reassay/kernel/tools.py) |
+| `edit` / `insert` 的三种改法 | [`kernel/editing.py`](src/reassay/kernel/editing.py) |
 | 指令契约与 Gateway 装配 | [`kernel/interface.py`](src/reassay/kernel/interface.py) |
 | ViewState 与线上 JSON | [`kernel/rows.py`](src/reassay/kernel/rows.py) |
 | 本地 HTTP 路由（无 socket） | [`kernel/api.py`](src/reassay/kernel/api.py) |

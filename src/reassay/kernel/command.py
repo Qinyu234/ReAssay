@@ -30,12 +30,19 @@ word    := 非空白、非引号、非 shell 元字符
 问号 `?`、波浪号 `~`、井号 `#`、未闭合引号、空命令、换行（换行请写进引号串）。
 **没有 shell**：管道、重定向、命令替换在这里没有意义。
 
-## 与审计记录的关系
+## 引号串里的转义
 
-审计记录里存的是 `Instruction`（12 个字段的 JSON），字段由 `interface.Gateway`
-按"后端五步"装配。**这里不装配它**：一旦让 `command.py` 认识 `Instruction`，
-`command ⇄ interface` 就成了第二处互相依赖（现在只有 `interface → command`）。
-前端不必知道 `snapshot` 是什么，那是后端在起跳时钉下的。
+换行只能写在引号串里，但"写一行多行的新内容"还需要换行本身。所以引号串里认三个转义：
+
+| 写法 | 变成 |
+|---|---|
+| `\\n` | 换行 |
+| `\\t` | 制表符 |
+| `\\\\` | 一个反斜杠 |
+
+**只在这三个之外字面保留反斜杠**——所以 `C:\\dir` 要写成 `"C:\\\\dir"`，
+而 `edit a.md "a\\nb" "x"` 里的 `a\\nb` 是一条两行的 old_string。
+不做这一步，`edit` 的多行替换就只能靠真正的换行，而"一次只送一条指令"又会把它挡掉。
 """
 
 from __future__ import annotations
@@ -58,10 +65,6 @@ COMMAND_CONTRACT = 1
 # 只留痕、不参与判定的元数据。
 _AUDIT_KEYS = frozenset({"base", "expected"})
 
-
-class AuditMeta(dict[str, str]):
-    """留痕元数据。**它不是 dict**，免得误用成判定输入。"""
-
 _PREFIX = re.compile(r"[A-Za-z0-9._-]+")
 _WORD = re.compile(r"[^\s'\"|&;<>()$`*?~#]+")
 _META_NAME = re.compile(r"[a-z][a-z0-9_]*")
@@ -71,6 +74,13 @@ _WS = " \t"
 
 _SEPARATORS = "\n"
 _FORBIDDEN = "|&;<>$`()*?~#"
+
+# 引号串里的三个转义，见模块文档。
+_ESCAPES = {"n": "\n", "t": "\t", "\\": "\\"}
+
+
+class AuditMeta(dict[str, str]):
+    """留痕元数据。**它不是 dict**，免得误用成判定输入。"""
 
 
 class CommandError(ValueError):
@@ -95,6 +105,27 @@ class Command:
         return format_command(self)
 
 
+def _unquote(chunk: str) -> str:
+    """处理引号串里的 `\\n` / `\\t` / `\\\\`；其余反斜杠字面保留。"""
+    if "\\" not in chunk:
+        return chunk
+    out: list[str] = []
+    index = 0
+    length = len(chunk)
+    while index < length:
+        char = chunk[index]
+        if char == "\\" and index + 1 < length:
+            nxt = chunk[index + 1]
+            mapped = _ESCAPES.get(nxt)
+            if mapped is not None:
+                out.append(mapped)
+                index += 2
+                continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
 def _scan(text: str, start: int) -> tuple[list[str], int]:
     """从 start 扫到换行为止，返回这一段的分词结果与结束位置。"""
     parts: list[str] = []
@@ -113,7 +144,7 @@ def _scan(text: str, start: int) -> tuple[list[str], int]:
             end = text.find(char, index + 1)
             if end < 0:
                 raise CommandError("引号没有闭合。")
-            parts.append(text[index + 1 : end])
+            parts.append(_unquote(text[index + 1 : end]))
             index = end + 1
             continue
         match = _WORD.match(text, index)
@@ -154,9 +185,23 @@ def _split_meta(
 
 
 def parse_command(text: str) -> Command:
-    """把一段文本解析成一条指令。**纯函数**：不读盘、不查注册表、不授权。"""
-    if "\n" in text or "\r" in text:
-        raise CommandError("一次只送一条指令（换行请写进引号串）。")
+    """把一段文本解析成一条指令。**纯函数**：不读盘、不查注册表、不授权。
+
+    **换行只允许出现在引号串里**（"一次只送一条指令"）。先扫一遍引号状态，
+    报价外出现换行就整条拒绝，再去分词——这样 `write a\\nread b` 不会被
+    悄悄解释成一条参数里带换行的指令。
+    """
+    quote: str | None = None
+    for char in text:
+        if quote is None:
+            if char in ("'", '"'):
+                quote = char
+            elif char in ("\n", "\r"):
+                raise CommandError("一次只送一条指令（换行请写进引号串）。")
+        elif char == quote:
+            quote = None
+    if quote is not None:
+        raise CommandError("引号没有闭合。")
     parts, _ = _scan(text, 0)
     if not parts:
         raise CommandError("指令文本不能为空。")
@@ -178,11 +223,15 @@ def format_command(command: Command) -> str:
     return " ".join(pieces)
 
 
+def _escape_for_quote(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
+
+
 def _quote(value: str) -> str:
-    if value == "" or any(char in _WS for char in value):
+    if value == "" or any(char in _WS for char in value) or "\n" in value or "\t" in value:
         if '"' in value:
             raise CommandError("参数里不能同时出现空格与双引号。")
-        return f'"{value}"'
+        return f'"{_escape_for_quote(value)}"'
     return value
 
 

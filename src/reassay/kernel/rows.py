@@ -270,6 +270,7 @@ def result_to_json(result: Result) -> dict[str, object]:
         "grant_id": result.grant_id,
         "detail": result.detail,
         "refusal": result.refusal.value,
+        "reason": result.reason,
         "feedback": (
             None if result.feedback is None else result.feedback.to_json()
         ),
