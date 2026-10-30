@@ -12,12 +12,28 @@
 |---|---|---|
 | L6 / 前端 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`tui.py`、`render.py` | `Gateway` 装配；行的形状与 `to_json`；路由；传输壳；命令行入口；最小 TUI |
 | 指令与心跳 | `command.py`、`tick.py` | 指令文本（解析 / 写回，纯函数）；两次一组的心跳 |
+| 工具与编辑 | `tools.py`、`editing.py`、`paths.py` | **注册表**（前缀 / 参数 / 权限，代码里的常量）；三种改法 + LF 归一；**目录投影** |
+| 权限（占位） | `permissions.py` | 读 / 写 / 执行三类各一个策略类；**恒放行，`IMPLEMENTED=False`**，一个调用点都没接 |
 | 状态与落盘 | `state.py`、`persist.py`、`objects.py`、`timeline.py`、`tasks.py` | 快照、CAS、WAL、事实/动作、任务/执行索引 |
 | 授权与预算 | `grants.py`、`budget.py`、`actions.py` | 显式 grant（**唯一一套判定**）、报价/预留、动作三态 |
 | 事实与证据 | `facts.py`、`evidence.py`、`attestation.py`、`bundle.py` | 哈希链事实、结构核验（`EvidenceRuleMissing`）、DSSE/SLSA |
 | 存史与对账 | `ledger_pg.py`、`git_history.py`、`time_travel.py`、`refs.py` | PG 三本台账、commit/fork/undo、ReFS 原语 |
 | 边界 | `appcontainer.py`、`monitor.py` | OS 沙箱门、RDCW/USN 被动监控 |
 | CLI | `cli.py` | 只读检查 |
+
+## 十个前缀
+
+`tools.IMPLEMENTED` 是**唯一的表**——加一条工具 = 加一行。现在十行，都能跑：
+
+| 读 | 写 |
+|---|---|
+| `read` · `list_dir` · `stat_path` · `stat_blob` | `write` · `edit` · `insert` · `delete_path` · `move_path` · `copy_path` |
+
+**执行类一个都没有**（`run_exec` 连注册表都没有）。契约见 [06](../../../docs/06-interface.md)
+§1 的表与 §3.6 的目录语义。
+
+**目录不是条目**：快照里只有"路径 → blob"，`docs` 的存在是因为 `docs/a.md` 存在。
+代价写在 06 §3.6.1（建不了空目录、删不掉目录、不能递归复制）。
 
 `__init__.py` 是公开导出面；具体语义与留白见 [docs/03-kernel.md](../../../docs/03-kernel.md)。
 L6 那七个文件的分工由 `tests/test_module_boundaries.py` 钉住（`api` 不许碰 socket、
@@ -27,10 +43,12 @@ L6 那七个文件的分工由 `tests/test_module_boundaries.py` 钉住（`api` 
 
 - 不是完整框架，也不是 provider 接入层；不调用模型、不启动外部进程；
 - 不定义授权策略内容（谁在什么条件下发 grant 仍未定）；
-- 不实现语义核验（目标是否达成）。
+- 不实现语义核验（目标是否达成）；
+- **不实现三类权限的判据**：`permissions.py` 是占位，恒放行。默认拒绝仍在 `grants.py`。
 
 ## 测试
 
-`tests/test_kernel_*.py`，341 个（含 `test_module_boundaries.py` 的边界约束）；运行方式见 [tests/README.md](../../../tests/README.md)。
+`tests/test_kernel_*.py`，451 个（含 `test_module_boundaries.py` 的边界约束）；运行方式见
+[tests/README.md](../../../tests/README.md)。
 
 入口：[`src/reassay/`](../README.md) · [仓库 README](../../../README.md) · [03 kernel](../../../docs/03-kernel.md)。

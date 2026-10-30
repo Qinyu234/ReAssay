@@ -116,6 +116,8 @@ flowchart TB
         CMD["command.py 154<br/>指令文本解析（纯函数）"]
         TOOLS["tools.py · 2026-10-30<br/>**注册表**：前缀 · 参数 · 权限<br/>代码里的常量，不是动态表"]
         EDIT["editing.py 340<br/>string replace / insert / line offset<br/>+ CRLF→LF 归一（06 §3）"]
+        PATHS["paths.py · 2026-10-30<br/>目录是**投影**：list_dir / stat_path<br/>（06 §3.6）"]
+        PERM["permissions.py · 2026-10-30<br/>读 / 写 / 执行 **三类占位**<br/>IMPLEMENTED=False，恒放行"]
         FROM["content_ref.py · 未实现<br/>@from 取 blob<br/>**先过机密判定**（06 §4）"]
         SEC["secrets.py · 未实现<br/>H5 的机密范围<br/>（挡的是所有读入口）"]
         APP["appcontainer.py 603<br/>OS 兜底（未接入）"]
@@ -171,6 +173,8 @@ flowchart TB
     SES --> FAC
     SES --> EVI
     SES --> ST
+    SES --> PATHS
+    TOOLS --> PERM
     TICK --> ROWS
     PER --> SES
     PG --> PER
@@ -198,7 +202,7 @@ flowchart TB
 | **L1** 工作契约 | **空** | Goal / Eval / Policy / IntentConfig 的数据结构也删了；01 §6.6 定的是"地基完成后才做" |
 | **L2** Meta / Bootstrap | **空** | `01 §6.6` 已定"后置" |
 | **L3** 控制与协调 | `session.py`（`submit` 一趟走完）、`actions.py`、`budget.py`、`tasks.py`、`tick.py` | **没有调度器**：心跳的起跳/落地要调用方显式推；没有两层批；没有并发仲裁 |
-| **L4** 能力与效应 | 在跑的：`grants.py`、`command.py`、`tools.py`、`editing.py`、`appcontainer.py`、`refs.py`、`monitor.py`；**契约要求、还没写**：`content_ref.py`、`secrets.py` | 没有注册表（只有 `read`/`write` 两项硬编码）；**H5 没有实现**，而 06 §4 已把 `@from` 判成「必须过 H5」——所以 `secrets.py` 是 `content_ref.py` 的前置；没有执行能力 |
+| **L4** 能力与效应 | 在跑的：`grants.py`、`command.py`、`tools.py`、`editing.py`、`paths.py`、`permissions.py`（占位）、`appcontainer.py`、`refs.py`、`monitor.py`；**契约要求、还没写**：`content_ref.py`（依赖 `secrets.py`，而 H5 零实现） | 三类权限**已分文件但没判据**（§5.6）；没有执行能力（`run_exec` 连注册表都没有） |
 | **L5** 状态与证据 | 12 个模块，仍是最重的一层 | time travel 只有 commit/fork/undo，没有"重算"分支；记录-重放已删 |
 | **L6** 交互与接入 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`tui.py`、`render.py`、`cli.py`、`web/`、`desktop/` | 没有"等人裁决"的呈现路径（X-14） |
 | **验证平面** | 没有模块；只有 `tests/` | 设计期 Goal-Eval 校验、运行期证据核验都还没有设施 |
@@ -1117,21 +1121,22 @@ flowchart TB
 - `interface.Gateway` 一个类依赖 5 个模块（`session` / `tasks` / `timeline` / `git_history` / `persist`），是读取方向的最大扇出点。
 - `src/reassay/__init__.py`（15 行，**空包**）与 `src/reassay/kernel/__init__.py`（371 行）是 re-export 面。**包级那一层现在什么都不导**，只剩 kernel 这一桶——测试里大量 `from reassay.kernel import ...` 走的都是它。
 
-### 5.6 契约要求、代码没有：三个**该有但还没有**的模块
+### 5.6 契约要求、代码没有：两个**该有但还没有**的模块
 
-06（接口契约）在 2026-10-30 定下三件事，它们都需要新模块；**一个都还没写**。
-写在这里是为了让"缺什么"能一眼看到，而不是藏在 06 的三张表里。
-
-**`editing.py` 已经落地**（`tests/test_kernel_editing.py` 33 个用例，含经内核走授权与同拍基线）。
-剩下两件事卡在别处：H5 没实现、机密范围没定。
+06（接口契约）在 2026-10-30 定下三件事，它们都需要新模块。**`editing.py` 与 `paths.py`
+已经落地**；剩下的两件事都卡在别处：H5 没实现、机密范围没定。
 
 | 模块（建议名） | 契约出处 | 它要做什么 | 卡在哪 |
 |---|---|---|---|
 | ~~`editing.py`~~ | 06 §3.1–§3.5 | **2026-10-30 已落**：`editing.py`（三种形态 + LF 归一）+ 注册表两行（`Edit` / `Insert`）+ 两个内核处理器。失败码走 `Result.reason`，改不动时什么都不发生。 | **已处理** |
+| ~~`paths.py`~~ | 06 §3.6 | **2026-10-30 已落**：目录投影（`list_dir` / `stat_path`）+ 注册表六行（含 `delete_path` / `move_path` / `copy_path` / `stat_blob`）+ 状态层两条原语（`delete` / `rename`）。**目录不是条目**，代价写在 06 §3.6.1。 | **已处理** |
+| ~~`permissions.py`~~ | 01 §6.3 + 用户 2026-10-30 | **2026-10-30 已落（占位）**：三类各一个策略类，`check()` 恒放行、`reason="stub"`，`IMPLEMENTED=False`。**一个调用点都没接**——默认拒绝仍在 `grants.py`。 | **占位**（等真判据） |
 | `secrets.py` | 06 §4 第 4 条 + 01 H5 | 机密范围本身 + 在**每个读入口**挡一次（`read` / `edit` 返回点 / `@from` 取 blob 前） | **机密范围的内容与维护者未定**（01 §8）；H5 至今零实现（§5.3） |
 | `content_ref.py` | 06 §4 | 解析 `@from=exec_<id>` / `@from=blob:<blob>`，从对象库取字节交给写处理器 | **依赖 `secrets.py`**：先挡机密再取。反过来做，`@from` 会成为绕过读入口的那条路 |
 
-**顺序是确定的**：`editing.py` 可以单独做（它不碰机密）；`content_ref.py` **必须在 `secrets.py` 之后**。
+**顺序是确定的**：`editing.py` 与 `paths.py` 可以单独做（它们不碰机密）；`content_ref.py`
+**必须在 `secrets.py` 之后**。`permissions.py` 的占位**不阻塞任何东西**——它只是把
+"还没设计"画成了能跑的形状（06 §3.6.6）。
 
 ### 5.7 命名与位置的硬编码
 
@@ -1160,7 +1165,7 @@ flowchart TB
 | [02-architecture.md](02-architecture.md) §3 | 层级的**定义**。本文 §2 是把现有文件按它摆放 |
 | [03-kernel.md](03-kernel.md) §4 | kernel 的**实现记录**（文字版）。本文 §4 是**图版**，两者互为补充：03 讲"为什么这样做"，05 讲"代码在哪、和谁连" |
 | [04-design.md](04-design.md) | 机制选型。本文不选型 |
-| [06-interface.md](06-interface.md) | **接口契约**。本文 §4 画的 `command.py` / `interface.py` 就是实现它的地方；06 §1 表里标"设计稿"的前缀**代码里还没有**，这里也不画 |
+| [06-interface.md](06-interface.md) | **接口契约**。本文 §4 画的 `command.py` / `interface.py` 就是实现它的地方；06 §1 表里标"设计稿"的只剩 `run_exec` 与 `@from`，代码里也确实只有这两条没写 |
 | [research/compiler-layer.md](research/compiler-layer.md) | **尚未实现的下一层**（解析 → 编译 → 授权 → 执行）。它落地后，§2 的 L4 会长出"解析器 / 编译器 / 注册表"三个新模块 |
 
 **这份文档会过期。** 它不是冻结的设计，是 2026-10-30 这一天的代码快照；改了目录或拆了模块就回来改这里。
@@ -1191,7 +1196,7 @@ flowchart TB
 | 拆 / 合模块 | §2 全部、§3.1、§4 对应小节、§5 |
 | 再拆 `interface` / `server` / `main.ts` 那一类 | §1 的规模表、§2 的 L6 方框、§3.1 的边、§4.3 / §4.14、§5.4 |
 | 引入 tick 或执行能力 | §2.1 的 L3/L4 行、§5.2、§5.3 |
-| **实现 06 里设计稿的前缀**（`edit` / `insert` / `@from` …） | §2 的 L4 方框（三个「未实现」的方框要变成实数）、§2.1 的 L4 行、§5.6、§6 的对照表 |
+| **实现 06 里设计稿的前缀**（`run_exec` / `@from` …） | §2 的 L4 方框（两个「未实现」的方框要变成实数）、§2.1 的 L4 行、§5.6、§6 的对照表 |
 | 目录重排 | §2 的层摆放、§5.6 的硬编码位置 |
 | 前端加标签页 | §4.14 的 `Tab`、§5.2 的"两套视图清单" |
 

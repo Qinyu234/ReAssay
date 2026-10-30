@@ -55,13 +55,15 @@ from .grants import (
 )
 from .state import (
     OutOfScope,
+    PathConflict,
     StaleSnapshot,
     StateSnapshot,
     Superseded,
     UnknownPath,
+    Version,
     VersionedWorkspace,
 )
-from . import editing, tools
+from . import editing, paths, tools
 from .trace import TraceContext
 
 __all__ = [
@@ -161,6 +163,17 @@ class ActionPending(Exception):
 
 class UnknownCommand(KeyError):
     """指令文本的前缀不在注册表里。**连参数都不解释**，不是授权问题。"""
+
+
+#: **按内容地址寻址**的能力：它们的 `target` 是一个 blob id，不是工作区路径。
+#: 现在只有 `stat_blob`。这个集合只在 `submit` 里用来跳过"必须在工作区内"的
+#: 检查——它**不**跳过授权（这几项都是只读，本来就不需要 grant）。
+_CONTENT_ADDRESSED = frozenset({"stat_blob"})
+
+#: **以工作区根为对象**的能力：`list_dir .` 的 `.` 是根，而根不是一条路径
+#: （它是整张版本表），所以 `workspace.contains(".")` 为假。这几项在这里放行，
+#: 放行的理由写死成集合，**不是**"路径检查遇到点号就算了"。
+_ROOT_ADDRESSED = frozenset({"list_dir", "stat_path"})
 
 
 class SnapshotPersistFailed(Exception):
@@ -284,17 +297,15 @@ def command_arguments(command: "Command") -> tuple[str, tuple[tuple[str, str], .
     参数个数不对是 `ValueError`（请求不合法），不是拒绝。
 
     元数据（`@replace_all` / `@mode`）一起交给表里那一行的解析器——它们是
-    **同一条指令的一部分**，不是授权输入。
+    **同一条指令的一部分**，不是授权输入。要不要收元数据由注册表声明的
+    **解析器身份**决定（`Tool.wants_meta`），不靠捕获 `TypeError` 去猜：
+    解析器内部真的抛 `TypeError` 时，猜法会把它吞成"这个解析器不认元数据"。
     """
     try:
         entry = tools.DEFAULT.get(command.name)
     except KeyError:
         raise UnknownCommand(command.name) from None
-    try:
-        return entry.translate(command.args, dict(command.meta))
-    except TypeError:
-        # 解析器不认元数据（read / write / insert）：元数据只从末尾剥掉，不参与翻译。
-        return entry.translate(command.args)
+    return entry.translate(command.args, dict(command.meta))
 
 
 def tool_entry(command: "Command") -> "tools.Tool":
@@ -347,6 +358,12 @@ class Kernel:
             ("write", 1): _handle_write,
             ("edit", 1): _handle_edit,
             ("insert", 1): _handle_insert,
+            ("list_dir", 1): _handle_list_dir,
+            ("stat_path", 1): _handle_stat_path,
+            ("stat_blob", 1): _handle_stat_blob,
+            ("delete_path", 1): _handle_delete,
+            ("move_path", 1): _handle_move,
+            ("copy_path", 1): _handle_copy,
         }
 
     # ------------------------------------------------------------- 装配
@@ -374,6 +391,15 @@ class Kernel:
     def issue_grant(self, grant: Grant) -> Grant:
         """登记一条已发出的授权。**这里不判断该不该发。**"""
         return self._ledger.issue(grant)
+
+    def revoke_grant(self, grant_id: str, *, at: float) -> None:
+        """撤销一条授权。**grant 不删除，撤销时间留档。**
+
+        `at` 是判定用的时间点：该时刻及之后的调用不再被这条 grant 覆盖，
+        之前的调用仍可核验。这与 `GrantLedger.revoke` 是同一条路，这里只是
+        让"撤权"也走内核这一层，免得调用方去够内部的台账。
+        """
+        self._ledger.revoke(grant_id, at=at)
 
     def register(self, capability: Capability, handler: Handler) -> Capability:
         """登记能力与处理器。**改世界的能力，其逆元必须先登记。**"""
@@ -434,7 +460,22 @@ class Kernel:
                 Refusal.INVALID_REQUEST,
                 "请求必须指定目标路径。",
             )
-        if not self._workspace.contains(request.target):
+        # **按内容地址寻址的能力不走工作区范围**：`stat_blob` 的"目标"是一个
+        # 40 位十六进制 blob id，它从来不在任何工作区路径下。对象库只增不改，
+        # 所以这个例外不会 weaken CAS——它连写都不做。
+        #
+        # **根也不是一条路径**：`list_dir .` 的 `.` 是"整张版本表"，`contains(".")`
+        # 为假；只有列目录/看根元数据的那两项能指它。解析在处理器里做（`paths.node_path`），
+        # 这里只是**不拦**——不把 `.` 改写成什么别的路径，那会多出一个需要核对的形状。
+        root_ref = capability.name in _ROOT_ADDRESSED and request.target.strip() in (
+            ".",
+            "./",
+        )
+        if (
+            capability.name not in _CONTENT_ADDRESSED
+            and not root_ref
+            and not self._workspace.contains(request.target)
+        ):
             return self._deny(
                 request,
                 trace,
@@ -594,6 +635,22 @@ class Kernel:
                 if isinstance(exc, (StaleSnapshot, Superseded))
                 else None
             )
+            # **"什么都没发生"的三种例外**：改不动、路径不合、两路相撞。
+            # 它们都带机器可读的 `code`，都走 `denied / invalid_request`，
+            # 与授权拒绝区分开（授权拒绝的 refusal 是 `unauthorized`）。
+            coded = (
+                exc
+                if isinstance(exc, (editing.EditError, paths.PathError))
+                else None
+            )
+            if conflict is not None:
+                status, refusal = ResultStatus.DENIED, Refusal(conflict.kind.value)
+            elif coded is not None:
+                status, refusal = ResultStatus.DENIED, Refusal.INVALID_REQUEST
+            elif isinstance(exc, PathConflict):
+                status, refusal = ResultStatus.DENIED, Refusal.CONFLICT
+            else:
+                status, refusal = ResultStatus.FAILED, Refusal.NONE
             return self._abort(
                 action_id=action_id,
                 request=request,
@@ -602,22 +659,16 @@ class Kernel:
                 grant_id=self._grant_id(grant),
                 reservation=reservation,
                 error=f"{type(exc).__name__}: {exc}",
-                status=(
-                    ResultStatus.DENIED
-                    if conflict is not None or isinstance(exc, editing.EditError)
-                    else ResultStatus.FAILED
-                ),
-                refusal=(
-                    Refusal(conflict.kind.value)
-                    if conflict is not None
-                    else Refusal.INVALID_REQUEST
-                    if isinstance(exc, editing.EditError)
-                    else Refusal.NONE
-                ),
+                status=status,
+                refusal=refusal,
                 feedback=conflict,
                 now=now,
                 reason=(
-                    exc.code if isinstance(exc, editing.EditError) else None
+                    coded.code
+                    if coded is not None
+                    else "path_existing"
+                    if isinstance(exc, PathConflict)
+                    else None
                 ),
             )
 
@@ -996,7 +1047,14 @@ class Kernel:
         handler = self._handlers[(capability.name, capability.version)]
         try:
             outcome = handler(context)
-        except (OutOfScope, StaleSnapshot, Superseded, UnknownPath) as exc:
+        except (OutOfScope, StaleSnapshot, Superseded, UnknownPath, paths.PathError) as exc:
+            # 只读观察**没有动作状态可收敛**，所以这里不调 `_abort`；但"为什么没读到"
+            # 必须与改世界那边同形：有 `code` 就往 `reason` 里放，别让人去正则里抠。
+            #
+            # **`PathError` 是 `denied`，`UnknownPath` 仍是 `failed`**：前者是"这个请求
+            # 不合法"（路径越界、问一个文件有没有孩子），后者是"这个世界里没有它"——
+            # 那不是拒绝，是一次失败的观察。这两件事不能合并成一个状态。
+            coded = exc if isinstance(exc, paths.PathError) else None
             self._facts.append(
                 kind=FactKind.FAILURE,
                 subject=request.subject,
@@ -1011,10 +1069,16 @@ class Kernel:
                 at=now,
             )
             return Result(
-                status=ResultStatus.FAILED,
+                status=(
+                    ResultStatus.DENIED if coded is not None else ResultStatus.FAILED
+                ),
                 trace=trace,
                 snapshot=snapshot,
                 detail=f"{type(exc).__name__}: {exc}",
+                refusal=(
+                    Refusal.INVALID_REQUEST if coded is not None else Refusal.NONE
+                ),
+                reason=None if coded is None else coded.code,
             )
         self._facts.append(
             kind=FactKind.OBSERVATION,
@@ -1137,6 +1201,198 @@ def _handle_insert(context: HandlerContext) -> HandlerResult:
     return HandlerResult(
         detail=f"insert {result.path} -> {result.blob} ({outcome.detail})",
         data=outcome.data,
+        artifact=result.blob,
+        cost=0,
+    )
+
+
+# ------------------------------------------------------------------ 只读：目录与元数据
+
+
+def _versions_at(context: HandlerContext) -> tuple[tuple[str, Version], ...]:
+    """**拍初快照**的版本表。目录投影只在这张表上做，不看当前快照。"""
+    return context.workspace.snapshot(context.base_snapshot).versions
+
+
+def _bytes_of(context: HandlerContext, blob: str) -> int | None:
+    """真实字节数。**对象库缺失时返回 `None`，不编一个数出来。**"""
+    try:
+        return len(context.workspace.store.get(blob).data)
+    except Exception:  # noqa: BLE001 — 库坏了会让 verify 先报，这里只是元数据
+        return None
+
+
+def _handle_list_dir(context: HandlerContext) -> HandlerResult:
+    """`list_dir`：**直接孩子**，按投影算（`paths.list_dir`）。"""
+    listing = paths.list_dir(_versions_at(context), context.request.target)
+    rows = [
+        {**entry.to_json(), "size": _bytes_of(context, entry.blob)}
+        if entry.blob is not None
+        else entry.to_json()
+        for entry in listing.entries
+    ]
+    payload = {
+        "path": listing.path,
+        "entries": rows,
+        "total": listing.total,
+    }
+    return HandlerResult(
+        detail=(
+            f"list_dir {listing.path} -> {len(rows)} 项"
+            f"（{len(listing.dirs)} 目录 / {len(listing.files)} 文件）"
+        ),
+        data=json.dumps(
+            payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8"),
+        cost=0,
+    )
+
+
+def _handle_stat_path(context: HandlerContext) -> HandlerResult:
+    """`stat_path`：一条路径的元数据。**目录会给 `kind=dir`。**"""
+    entry = paths.stat_path(_versions_at(context), context.request.target)
+    size = _bytes_of(context, entry.blob) if entry.blob is not None else None
+    payload = {**entry.to_json(), "size": size}
+    return HandlerResult(
+        detail=f"stat_path {entry.path} -> {entry.kind}",
+        data=json.dumps(
+            payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8"),
+        artifact=entry.blob,
+        cost=0,
+    )
+
+
+def _handle_stat_blob(context: HandlerContext) -> HandlerResult:
+    """`stat_blob <ref>`：**按内容地址查对象库**。
+
+    正文可以从来没有被写成文件（`@from` 要取的就是这种：某条 execution 曾写出的
+    blob，或者一个只在对象库里的地址）。所以它不是 `stat_path`。
+
+    对象库**只增不改**，所以在 = 内容永远不变；这也正是它能安全地只读的原因。
+    """
+    blob_id = context.request.target
+    if not context.workspace.store.has(blob_id):
+        raise paths.PathError("path_not_found", f"对象库里没有 {blob_id}。")
+    data = context.workspace.store.get(blob_id).data
+    payload = {"blob": blob_id, "size": len(data)}
+    return HandlerResult(
+        detail=f"stat_blob {blob_id} -> {len(data)} 字节",
+        data=json.dumps(
+            payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8"),
+        artifact=blob_id,
+        cost=0,
+    )
+
+
+# ------------------------------------------------------------------ 写：删、移、复制
+
+
+def _handle_delete(context: HandlerContext) -> HandlerResult:
+    """`delete_path`：删一个**文件**。目录是投影，删不掉（见 `paths.py`）。
+
+    **先看它是什么，再删。** 直接 `workspace.delete` 会在"这其实是个目录前缀"
+    时给出 `Superseded`（因为版本表里没有这条路径），那个理由会误导人。
+    """
+    versions = _versions_at(context)
+    entry = paths.stat_path(versions, context.request.target)
+    if entry.kind == "dir" and entry.path != paths.ROOT:
+        raise paths.PathError(
+            "delete_needs_file",
+            f"{entry.path} 是目录（由文件投影出来，不是一个条目）；"
+            "目录删不掉，请逐个删它下面的文件。",
+        )
+    result = context.workspace.delete(
+        context.request.target,
+        base_snapshot=context.base_snapshot,
+        expected_blob=context.request.expected_blob,
+    )
+    return HandlerResult(
+        detail=f"delete_path {result.path} (曾 {result.blob})",
+        artifact=result.blob,
+        cost=0,
+    )
+
+
+def _handle_move(context: HandlerContext) -> HandlerResult:
+    """`move_path <path> <to>`：**不覆盖**（`mv` 的默认语义），源与目标同时生效。
+
+    `workspace.rename` 只搬版本表里的指针，不复制字节——内容寻址的好处之一。
+    一次写入、一个新快照：不会出现"删了源、还没写目标"的中间态。
+
+    **先看源是什么**：`workspace.rename` 在源不存在时会抛 `UnknownPath`，那会
+    落到通用失败路径、没有机器可读的码。这里先 `stat_path`，让"没有这个文件"
+    与"它是目录"各自有话说。
+    """
+    versions = _versions_at(context)
+    source_entry = paths.stat_path(versions, context.request.target)
+    if source_entry.kind == "dir":
+        raise paths.PathError(
+            "source_is_dir",
+            f"{source_entry.path} 是目录（投影出来的前缀）；移动只认文件。",
+        )
+    destination = context.argument("to")
+    if not destination:
+        raise paths.PathError("path_not_found", "目标地址不能为空。")
+    renamed = context.workspace.rename(
+        context.request.target,
+        destination,
+        base_snapshot=context.base_snapshot,
+        expected_blob=context.request.expected_blob,
+        overwrite=False,
+    )
+    return HandlerResult(
+        detail=f"move {renamed.path} -> {renamed.to} ({renamed.blob})",
+        artifact=renamed.blob,
+        cost=0,
+    )
+
+
+def _handle_copy(context: HandlerContext) -> HandlerResult:
+    """`copy_path <path> <to>`：**目标可以已存在**（复制过去覆盖是常规用法）。
+
+    与 `move` 的差别只有一条：源留在原处。所以走两步——读出源在拍初快照里的
+    内容，再走与 `write` **同一个** CAS 写到目标。仍然是一次写入。
+
+    **源不存在就是 `path_not_found`。** 不能拿 `_edit_source` 的"空文件兜底"
+    来复制：那会把 `copy_path nope.md x.md` 变成"创建一个空文件"，而调用方
+    以为自己复制失败了——正是 04 §5 说的"一半的事实比没有更糟"。
+    """
+    destination = context.argument("to")
+    if not destination:
+        raise paths.PathError("path_not_found", "目标地址不能为空。")
+    versions = _versions_at(context)
+    try:
+        target = paths.stat_path(versions, destination)
+    except paths.PathError:
+        target = None
+    if target is not None and target.kind == "dir":
+        raise paths.PathError(
+            "target_is_dir",
+            f"{target.path} 是目录（由文件投影出来的前缀），不能当文件目标。",
+        )
+    source_entry = paths.stat_path(versions, context.request.target)
+    if source_entry.kind == "dir":
+        raise paths.PathError(
+            "source_is_dir",
+            f"{source_entry.path} 是目录（投影出来的前缀）；复制只认文件，"
+            "递归复制还没设计。",
+        )
+    data = context.workspace.store.get(source_entry.blob or "").data
+    result = context.workspace.write(
+        destination,
+        data,
+        base_snapshot=context.base_snapshot,
+        expected_blob=None if target is None else target.blob,
+    )
+    return HandlerResult(
+        detail=(
+            f"copy {context.request.target} -> {result.path} ({result.blob}"
+            f"{'' if result.changed else '；内容未变'})"
+        ),
+        # **不回传字节**：复制不是读。把整份内容塞进 `data` 会让"复制"变成一条
+        # 绕过读入口的取正文旁路（H5 挡的是读，不是复制）。要内容就 `read`。
         artifact=result.blob,
         cost=0,
     )

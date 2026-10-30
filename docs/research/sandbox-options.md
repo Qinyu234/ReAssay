@@ -5,7 +5,8 @@
 **状态：** 选型记录，**不是设计**
 **问题来源：** 用户 **"市面上的沙箱有没有可以直接复用的，或者可以参考"**
 **上游：** [`external-practice.md`](external-practice.md) §9.5、[`module-mapping.md`](module-mapping.md) §9.5
-**下游：** [`../../../src/reassay/sandbox.py`](../../src/reassay/sandbox.py) 的 `Backend` 接口
+**下游：** `src/reassay/sandbox.py` 的 `Backend` 接口
+（**2026-10-30 已删**：沙箱原型随精简一起下线，见 [05 §2](../05-module-map.md)；现在 OS 兜底在 `kernel/appcontainer.py`）
 
 ---
 

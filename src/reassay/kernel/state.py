@@ -28,6 +28,8 @@ __all__ = [
     "StateSnapshot",
     "ReadResult",
     "WriteResult",
+    "RemoveResult",
+    "RenameResult",
     "ChangeKind",
     "Change",
     "SnapshotDiff",
@@ -37,6 +39,7 @@ __all__ = [
     "UnknownPath",
     "StaleSnapshot",
     "Superseded",
+    "PathConflict",
     "normalize_path",
     "snapshot_digest",
 ]
@@ -60,6 +63,10 @@ class StaleSnapshot(StateError):
 
 class Superseded(StateError):
     """当前内容与预期不符。**被取代者不删除，调用方必须重读。**"""
+
+
+class PathConflict(StateError):
+    """两条路径撞在一起（目标已存在 / 源与目标相同）。**什么都不发生。**"""
 
 
 def normalize_path(path: str) -> str | None:
@@ -204,6 +211,28 @@ class WriteResult:
     version: Version
     snapshot_id: str
     changed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveResult:
+    """一次删的结果。**`previous` 是删掉的那个 blob**，恢复靠它（不靠回滚）。"""
+
+    path: str
+    blob: str
+    previous: str
+    snapshot_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class RenameResult:
+    """一次改名/移动的结果。**源与目标在同一个快照里同时生效。**"""
+
+    path: str
+    to: str
+    blob: str
+    previous: str | None
+    """改名后目标位置原来的 blob；`None` 表示那里本来是空的。"""
+    snapshot_id: str
 
 
 class ChangeKind(str, Enum):
@@ -471,6 +500,112 @@ class VersionedWorkspace:
             version=new_versions[normalized],
             snapshot_id=snapshot.snapshot_id,
             changed=True,
+        )
+
+    def delete(
+        self,
+        path: str,
+        *,
+        base_snapshot: str,
+        expected_blob: str | None,
+    ) -> RemoveResult:
+        """删一条路径。**与 `write` 同一个 CAS**：基线与预期都不符就不删。
+
+        `expected_blob=None` 表示"它应当已经不存在"——那时什么也不做，抛
+        `UnknownPath`，因为"删掉一个不存在的东西"不能被算成成功（否则重放一条
+        删除指令会永远成功，历史就没法核验了）。
+
+        **删掉的内容不消失**：它在对象库里，恢复 = 一次普通写入（01 §6.2：
+        撤销是移除 diff，不是改写历史）。所以这里不需要逆元。
+        """
+        normalized = self._require_path(path)
+        if base_snapshot != self._current.snapshot_id:
+            raise StaleSnapshot(
+                f"删 {normalized} 的基线是 {base_snapshot}，"
+                f"当前已是 {self._current.snapshot_id}；请重读后再删。"
+            )
+        current = self._current.version_of(normalized)
+        current_blob = current.blob if current is not None else None
+        if current_blob != expected_blob:
+            raise Superseded(
+                f"{normalized} 当前地址是 {current_blob!r}，"
+                f"调用方预期 {expected_blob!r}；不删。"
+            )
+        if current_blob is None or current is None:
+            raise UnknownPath(f"快照里没有 {normalized}；没有可删的东西。")
+        self._ordinal += 1
+        remaining = dict(self._versions)
+        del remaining[normalized]
+        snapshot = self._make_snapshot(remaining, parent=self._current.snapshot_id)
+        self._snapshots[snapshot.snapshot_id] = snapshot
+        self._versions = remaining
+        self._current = snapshot
+        return RemoveResult(
+            path=normalized,
+            blob=current_blob,
+            previous=current_blob,
+            snapshot_id=snapshot.snapshot_id,
+        )
+
+    def rename(
+        self,
+        path: str,
+        to: str,
+        *,
+        base_snapshot: str,
+        expected_blob: str | None,
+        overwrite: bool = False,
+    ) -> RenameResult:
+        """把 `path` 改名成 `to`（移动 = 改名到另一个目录）。
+
+        - **源必须存在且等于 `expected_blob`**（与 `write` 同一个 CAS）；
+        - **目标默认不能已存在**（`overwrite=False`）——这是 `mv` 的默认语义。
+          `copy_path` 传 `overwrite=True`，因为"复制过去覆盖"是它的常规用法；
+          但 `mv a a` 无论哪种都是 `PathConflict`：源与目标相同没有意义；
+        - **一次写入、一个新快照**：源与目标同时生效，不会出现"删了源、还没写目标"
+          的中间态（那是可观测的一半事实）。
+
+        目标必须也在工作区范围内：`to` 走与 `path` 同一个 `_require_path`。
+        """
+        source = self._require_path(path)
+        destination = self._require_path(to)
+        if source == destination:
+            raise PathConflict(f"源与目标是同一条路径 {source}；改名到自身没有意义。")
+        if base_snapshot != self._current.snapshot_id:
+            raise StaleSnapshot(
+                f"{source} → {destination} 的基线是 {base_snapshot}，"
+                f"当前已是 {self._current.snapshot_id}；请重读后再改。"
+            )
+        current = self._current.version_of(source)
+        current_blob = current.blob if current is not None else None
+        if current_blob != expected_blob:
+            raise Superseded(
+                f"{source} 当前地址是 {current_blob!r}，"
+                f"调用方预期 {expected_blob!r}；不改。"
+            )
+        if current_blob is None:
+            raise UnknownPath(f"快照里没有 {source}；没有可移动的内容。")
+        existing = self._current.version_of(destination)
+        existing_blob = existing.blob if existing is not None else None
+        if existing_blob is not None and not overwrite:
+            raise PathConflict(
+                f"{destination} 已经存在（{existing_blob}）；改名不覆盖，"
+                "要覆盖请先删它。"
+            )
+        self._ordinal += 1
+        new_versions = dict(self._versions)
+        del new_versions[source]
+        new_versions[destination] = Version(blob=current_blob, ordinal=self._ordinal)
+        snapshot = self._make_snapshot(new_versions, parent=self._current.snapshot_id)
+        self._snapshots[snapshot.snapshot_id] = snapshot
+        self._versions = new_versions
+        self._current = snapshot
+        return RenameResult(
+            path=source,
+            to=destination,
+            blob=current_blob,
+            previous=existing_blob,
+            snapshot_id=snapshot.snapshot_id,
         )
 
     # ------------------------------------------------------------- 内部

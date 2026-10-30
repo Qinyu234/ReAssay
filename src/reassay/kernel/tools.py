@@ -34,6 +34,13 @@
 
 `06-interface.md` §1 里标"设计稿"的前缀**不在这张表里**——表只收录真的跑得起来的。
 要加一条，按 `IMPLEMENTED` 里已有条目的形状加，并同时接上内核处理器与授权。
+
+## 目标地址只进参数，不进判定
+
+`move_path` / `copy_path` 有**两个**路径，但表里的 `target` 只有一个（源）。
+内核的静态范围检查与授权的输入都是**一条**路径（H2：授权输入里不含目标文本），
+所以目标地址在这里是**参数**（`("to", <path>)`），不是判定输入。两处都判要改
+内核的请求信封，那是另一轮的事——现在**不假装它已经被判过**。
 """
 
 from __future__ import annotations
@@ -42,6 +49,8 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Mapping, cast
+
+from . import permissions
 
 __all__ = [
     "Permission",
@@ -60,11 +69,15 @@ CONTRACT = 1
 
 
 class Permission(str, Enum):
-    """**只有三类**（用户 2026-10-30：权限只有读 / 写 / 执行）。"""
+    """**只有三类**（用户 2026-10-30：权限只有读 / 写 / 执行）。
 
-    READ = "read"
-    WRITE = "write"
-    EXECUTE = "execute"
+    三类各有一个**占位模块**（`permissions.py`），现在一律放行、什么都没判。
+    这个枚举是那张表的形状——**一份权威，两处引用**，不各写一份字符串。
+    """
+
+    READ = permissions.PermissionClass.READ.value
+    WRITE = permissions.PermissionClass.WRITE.value
+    EXECUTE = permissions.PermissionClass.EXECUTE.value
 
 
 Arguments = tuple[str, tuple[tuple[str, str], ...]]
@@ -114,6 +127,11 @@ class Tool:
     observes: bool = False
     summary: str = ""
 
+    @property
+    def wants_meta(self) -> bool:
+        """这行的解析器收不收元数据。**按函数身份判，不靠捕获 `TypeError` 去猜。**"""
+        return self.arguments in _META_PARSERS
+
     def translate(
         self,
         args: tuple[str, ...],
@@ -124,7 +142,7 @@ class Tool:
         参数个数不对是 `ValueError`——那是**请求不合法**，不是拒绝（什么都没发生）。
         `meta` 只给**声明了要元数据**的解析器（目前是 `edit`）；其余解析器不接收它。
         """
-        if self.arguments in _META_PARSERS:
+        if self.wants_meta:
             return cast(MetaParser, self.arguments)(args, meta or {})
         return cast(Parser, self.arguments)(args)
 
@@ -206,8 +224,54 @@ def insert_arguments(args: tuple[str, ...]) -> Arguments:
 
 
 def parse_edit(args: tuple[str, ...], meta: Mapping[str, str]) -> Arguments:
-    """带元数据的 `edit`。**这就是注册表里 `edit` 那一行的解析器。**"""
+    """带元数据的 `edit`。**这就是注册表里 `edit` 那一行。**"""
     return edit_arguments(args, meta)
+
+
+def _single_path_arguments(prefix: str) -> Parser:
+    """`list_dir <path>` / `stat_path <path>` / `delete_path <path>`：**一个路径**。
+
+    三行共用这一个工厂：写得不一样，读法一模一样。`06 §1` 表里这三行的
+    `target` 都是 `<path>`，所以它们不需要各写一份解析器。
+
+    **只读的那两项允许省略路径**（`list_dir` = 列根）：根不是一条路径，`""`
+    比 `.` 少一个需要解释的形状。写入类（`delete_path`）**必须给路径**——
+    "删掉省略的那个目标"是绝不该有的默认值。
+    """
+    allow_root = prefix in ("list_dir", "stat_path")
+
+    def parse(args: tuple[str, ...]) -> Arguments:
+        if not args:
+            if allow_root:
+                return ".", ()
+            raise ValueError(f"用法：{prefix} <path>")
+        if len(args) != 1:
+            raise ValueError(f"用法：{prefix} <path>")
+        return args[0], ()
+
+    return parse
+
+
+def _move_pair_arguments(args: tuple[str, ...]) -> Arguments:
+    """`move_path <path> <to>` / `copy_path <path> <to>`：源 + 目标。
+
+    **`target` 只放源**：内核的静态范围检查与授权的输入是**一条**路径（H2），
+    目标地址不参与判定，它只是参数（交给处理器）。两处都判要改内核，不在这轮。
+    """
+    if len(args) != 2:
+        raise ValueError("用法：move_path <path> <to> / copy_path <path> <to>")
+    return args[0], (("to", args[1]),)
+
+
+def _stat_blob_arguments(args: tuple[str, ...]) -> Arguments:
+    """`stat_blob <ref>`：**按内容地址查**，不走路径。
+
+    正文可能从来没有被写成文件（`@from` 取的就是这种），所以它不是
+    `stat_path`——虽然它也是只读，但它的"路径"是一个 40 位十六进制地址。
+    """
+    if len(args) != 1:
+        raise ValueError("用法：stat_blob <blob>")
+    return args[0], ()
 
 
 #: **唯一的表。** 加一条 = 加一行，改一处。
@@ -251,6 +315,65 @@ IMPLEMENTED: tuple[Tool, ...] = (
         capability="insert",
         mutates=True,
         summary="insert <path> <line> \"<text>\"：在第 line 行之后插一行，line=0 是文件头。",
+    ),
+    # ---------------------------------------------------------------- 只读：目录与元数据
+    Tool(
+        prefix="list_dir",
+        tool="ListDir",
+        permission=Permission.READ,
+        arguments=_single_path_arguments("list_dir"),
+        capability="list_dir",
+        mutates=False,
+        observes=True,
+        summary="列一层的**直接孩子**（目录是投影出来的，不是条目）；根写作 .",
+    ),
+    Tool(
+        prefix="stat_path",
+        tool="StatPath",
+        permission=Permission.READ,
+        arguments=_single_path_arguments("stat_path"),
+        capability="stat_path",
+        mutates=False,
+        observes=True,
+        summary="一条路径的元数据：文件给 blob / 字节数，目录给前缀；不存在即理由。",
+    ),
+    Tool(
+        prefix="stat_blob",
+        tool="StatBlob",
+        permission=Permission.READ,
+        arguments=_stat_blob_arguments,
+        capability="stat_blob",
+        mutates=False,
+        observes=True,
+        summary="按内容地址查对象库：在不在、多大。对象库只增，所以在就是不可变的。",
+    ),
+    # ---------------------------------------------------------------- 写：删、移、复制
+    Tool(
+        prefix="delete_path",
+        tool="DeletePath",
+        permission=Permission.WRITE,
+        arguments=_single_path_arguments("delete_path"),
+        capability="delete_path",
+        mutates=True,
+        summary="删一个**文件**；目录不删（目录是投影，删不掉）。靠快照恢复。",
+    ),
+    Tool(
+        prefix="move_path",
+        tool="MovePath",
+        permission=Permission.WRITE,
+        arguments=_move_pair_arguments,
+        capability="move_path",
+        mutates=True,
+        summary="改名 / 移动一个文件：一次写入产出新快照，源与目标同时生效。",
+    ),
+    Tool(
+        prefix="copy_path",
+        tool="CopyPath",
+        permission=Permission.WRITE,
+        arguments=_move_pair_arguments,
+        capability="copy_path",
+        mutates=True,
+        summary="复制一个文件；内容已在对象库里，不重复存。逆元是快照恢复。",
     ),
 )
 

@@ -23,7 +23,18 @@ from reassay.kernel.tools import (
 
 def test_table_has_exactly_the_shipped_prefixes() -> None:
     """**线上认几条，表里有几条。** 加前缀时这条会提醒你改测试。"""
-    assert tools.DEFAULT.prefixes() == ("read", "write", "edit", "insert")
+    assert tools.DEFAULT.prefixes() == (
+        "read",
+        "write",
+        "edit",
+        "insert",
+        "list_dir",
+        "stat_path",
+        "stat_blob",
+        "delete_path",
+        "move_path",
+        "copy_path",
+    )
 
 
 def test_permission_is_only_read_write_execute() -> None:
@@ -39,30 +50,63 @@ def test_every_prefix_maps_to_a_permission() -> None:
 def test_read_is_read_only_write_is_write() -> None:
     assert tools.DEFAULT.get("read").permission is Permission.READ
     assert tools.DEFAULT.get("read").mutates is False
-    for prefix in ("write", "edit", "insert"):
+    for prefix in (
+        "write",
+        "edit",
+        "insert",
+        "delete_path",
+        "move_path",
+        "copy_path",
+    ):
         assert tools.DEFAULT.get(prefix).permission is Permission.WRITE
         assert tools.DEFAULT.get(prefix).mutates is True
 
 
+def test_new_readers_are_read_only() -> None:
+    for prefix in ("list_dir", "stat_path", "stat_blob"):
+        entry = tools.DEFAULT.get(prefix)
+        assert entry.permission is Permission.READ
+        assert entry.mutates is False
+        assert entry.observes is True
+
+
+def test_no_execute_tool_is_registered_yet() -> None:
+    """执行类**一个都没有**：`run_exec` 还没设计（注册表也没有）。"""
+    assert tools.DEFAULT.by_permission(Permission.EXECUTE) == ()
+
+
 def test_design_sheet_prefixes_are_not_registered() -> None:
-    """06 §1 标"设计稿"的前缀**不在表里**——表只收录跑得起来的。"""
-    for prefix in (
-        "list_dir",
-        "stat_path",
-        "delete_path",
-        "move_path",
-        "copy_path",
-        "run_exec",
-    ):
+    """06 §1 标"设计稿"的前缀**不在表里**——表只收录跑得起来的。
+
+    2026-10-30 之前这里是六项；`list_dir` / `stat_path` / `delete_path` /
+    `move_path` / `copy_path` 已经落地（见 `test_kernel_paths_tools.py`），
+    所以现在只剩 `run_exec` 与 `@from`（它有自己的一行，靠元数据表达）。
+    """
+    for prefix in ("run_exec",):
         assert prefix not in tools.DEFAULT
         with pytest.raises(KeyError):
             tools.DEFAULT.get(prefix)
+
+
+def test_from_is_not_a_prefix_but_meta() -> None:
+    """`@from` 不是前缀：它挂在 `write` 上，所以**表里没有一行叫 from**。"""
+    assert "from" not in tools.DEFAULT
+    assert "write" in tools.DEFAULT
 
 
 def test_tool_names_follow_claude_code() -> None:
     """用户 2026-10-30：唯一匹配用 Claude Code 的取名。"""
     assert tools.DEFAULT.get("edit").tool == "Edit"
     assert tools.DEFAULT.get("insert").tool == "Insert"
+
+
+def test_new_tools_use_pascal_case_unix_names() -> None:
+    """新加的五项沿用同一套取名：`ListDir` / `StatPath` / `DeletePath` / …"""
+    assert tools.DEFAULT.get("list_dir").tool == "ListDir"
+    assert tools.DEFAULT.get("stat_path").tool == "StatPath"
+    assert tools.DEFAULT.get("delete_path").tool == "DeletePath"
+    assert tools.DEFAULT.get("move_path").tool == "MovePath"
+    assert tools.DEFAULT.get("copy_path").tool == "CopyPath"
 
 
 def test_thin_wrapper_shape() -> None:
@@ -203,7 +247,7 @@ def test_wire_shape_is_stable() -> None:
     """`GET /v1/tools` 的形状：改字段名等于改前端契约，要升 `CONTRACT`。"""
     assert CONTRACT == 1
     rows = tools.DEFAULT.to_json()
-    assert [row["prefix"] for row in rows] == ["read", "write", "edit", "insert"]
+    assert [row["prefix"] for row in rows] == list(tools.DEFAULT.prefixes())
     assert set(rows[0]) == {
         "prefix",
         "tool",
@@ -214,6 +258,44 @@ def test_wire_shape_is_stable() -> None:
         "summary",
     }
     assert all(isinstance(row["mutates"], bool) for row in rows)
+
+
+def test_new_arguments_come_from_the_table() -> None:
+    """五个新前缀的参数读法。**一个路径的三项共用一个工厂**，两个路径的两项也是。"""
+    for prefix in ("list_dir", "stat_path", "delete_path"):
+        target, arguments = command_arguments(_command(prefix, ("docs/a.md",)))
+        assert (target, arguments) == ("docs/a.md", ())
+    for prefix in ("move_path", "copy_path"):
+        target, arguments = command_arguments(
+            _command(prefix, ("docs/a.md", "docs/b.md"))
+        )
+        assert (target, dict(arguments)) == ("docs/a.md", {"to": "docs/b.md"})
+
+
+def test_list_dir_and_stat_path_allow_the_root() -> None:
+    """根不是一条路径，但只读的那两项要能指它（`list_dir` = 列根）。"""
+    assert command_arguments(_command("list_dir", ()))[0] == "."
+    assert command_arguments(_command("stat_path", ()))[0] == "."
+
+
+def test_delete_path_requires_a_path() -> None:
+    """**写入类不许省略目标**："删掉默认那个"是绝不该有的语义。"""
+    with pytest.raises(ValueError):
+        command_arguments(_command("delete_path", ()))
+
+
+def test_stat_blob_takes_one_address() -> None:
+    target, arguments = command_arguments(_command("stat_blob", ("abc123",)))
+    assert (target, arguments) == ("abc123", ())
+    with pytest.raises(ValueError):
+        command_arguments(_command("stat_blob", ("a", "b")))
+
+
+def test_wants_meta_is_declared_per_row() -> None:
+    """哪一行收元数据由表声明，**不靠捕获 `TypeError` 去猜**（那会吞掉真 bug）。"""
+    assert tools.DEFAULT.get("edit").wants_meta is True
+    for prefix in ("read", "write", "insert", "list_dir", "delete_path"):
+        assert tools.DEFAULT.get(prefix).wants_meta is False
 
 
 def _command(

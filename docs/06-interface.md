@@ -3,7 +3,8 @@
 **更新：** 2026-10-30
 **状态：** 接口已实现（`kernel/command.py`、`session.command_arguments`、`interface.Gateway.accept`、
 `api._submit`、`web/src/`）。**契约部分**（`edit` 三种形态、`@from`、LF 统一、下一批前缀）已按
-人类 2026-10-30 的五条答复改定，**代码还没有**——§1 表里哪几行是真的，表内标着。
+人类 2026-10-30 的五条答复改定。**十个前缀真的能跑**（§1 表），`run_exec` 与 `@from` 还是设计稿。
+§3.6 是这一批落地时逼出来的新契约：**目录是投影，不是条目**。
 **范围：** **文字层只有两个接口。** 你原话：
 
 > **"1，前端，将限定操作解析为指令文本。2，后端接入指令文本执行，储存，保证每一步能够复原。API 大致是 human/model/web other than models，虽然本质来说是本地和网络。"**
@@ -62,10 +63,12 @@ meta    := @name=value
 | `edit <path> "<old>" "<new>" @replace_all=true` | 形态 1 的全部替换（§3.1） | `<path>` | **已实现** |
 | `insert <path> <line> "<text>"` | 形态 2：在第 `line` 行**之后**插入一行（§3.2） | `<path>` | **已实现** |
 | `edit <path> <line> <to> "<text>"` | 形态 3：第 `line`…`to` 行（**含两端**）整段替换（§3.2） | `<path>` | **已实现** |
-| `list_dir <path>` | 无 | `<path>` | 设计稿，未实现 |
-| `stat_path <path>` | 无 | `<path>` | 设计稿，未实现 |
-| `delete_path <path>` | 无 | `<path>` | 设计稿，未实现 |
-| `move_path <path> <to>` / `copy_path <path> <to>` | 位置参数 | `<path>`（源） | 设计稿，未实现 |
+| `list_dir [path]` | 无；省略 = 列根（根写作 `.`） | `<path>` | **已实现**（§3.6） |
+| `stat_path [path]` | 无；省略 = 看根 | `<path>` | **已实现**（§3.6） |
+| `stat_blob <blob>` | 无；**按内容地址寻址**，不走路径 | `<blob>` | **已实现**（§3.6） |
+| `delete_path <path>` | 无；**必须给路径**，且只能是文件 | `<path>` | **已实现**（§3.6） |
+| `move_path <path> <to>` | 位置参数；目标默认**不覆盖** | `<path>`（源） | **已实现**（§3.6） |
+| `copy_path <path> <to>` | 位置参数；目标**可以已存在**（覆盖） | `<path>`（源） | **已实现**（§3.6） |
 | `run_exec <cmd> <args…>` | 名义 `bash` 的受控形态 | 注册项 | **未实现**（注册表都没有） |
 
 **行号一律从 0 开始**（`line=0` 是第一行 / 文件头），与用户 2026-10-30 的说法一致。
@@ -83,8 +86,16 @@ meta    := @name=value
 | `write` | `Write` | `write` | `write` | 是 | 否 |
 | `edit` | `Edit` | `write` | `edit` | 是 | 否 |
 | `insert` | `Insert` | `write` | `insert` | 是 | 否 |
+| `list_dir` | `ListDir` | `read` | `list_dir` | 否 | **是** |
+| `stat_path` | `StatPath` | `read` | `stat_path` | 否 | **是** |
+| `stat_blob` | `StatBlob` | `read` | `stat_blob` | 否 | **是** |
+| `delete_path` | `DeletePath` | `write` | `delete_path` | 是 | 否 |
+| `move_path` | `MovePath` | `write` | `move_path` | 是 | 否 |
+| `copy_path` | `CopyPath` | `write` | `copy_path` | 是 | 否 |
 
 - **权限只有三类**：`read` / `write` / `execute`（01 §6.3 用户已定），没有第四类；
+  三类各有一个**占位模块**（`kernel/permissions.py`，恒放行、`IMPLEMENTED=False`，
+  见 §3.6 末）；
 - **不是动态注册表**：没有 `register()` / `unregister()`；重名即错误，不静默替换；
   表跟着代码版本走（见 [tool-registry-reference](research/tool-registry-reference.md)）；
 - **一处改，三处跟**：`accept()` 查表翻译参数、`Kernel` 按表登记能力、
@@ -95,9 +106,29 @@ meta    := @name=value
 `GET /v1/tools` 返回 `{contract, count, tools: [...]}`，其中 `contract` 是这张表的
 线上形态版本（当前 `1`）；**加一行工具不升它，改字段名要升**。
 
-**`edit` 的失败码走 `Result.reason`**（`failed` 或 `denied` 都带）：`edit_no_match` /
-`edit_not_unique` / `edit_empty_old_string` / `line_reversed` / `line_out_of_range` /
-`insert_needs_single_line`。它们都是**什么都没发生**（没有新快照），不是授权拒绝。
+**失败码走 `Result.reason`**（`denied` 或 `failed` 都带），它们都是**什么都没发生**
+（没有新快照），不是授权拒绝：
+
+| 码 | 来自 | 什么时候 |
+|---|---|---|
+| `edit_no_match` / `edit_not_unique` / `edit_empty_old_string` | `edit` | 形态 1 找不到 / 不唯一 / 空串 |
+| `line_reversed` / `line_out_of_range` / `insert_needs_single_line` | `edit` / `insert` | 行号反了 / 越界 / 插行时给了多行 |
+| `path_not_found` | `list_dir` / `stat_path` / `stat_blob` / `delete_path` / `move_path` / `copy_path` | 快照或对象库里没有它 |
+| `path_out_of_scope` | `paths.node_path` | 路径逃出工作区根（`..`、绝对路径） |
+| `path_ambiguous` | `list_dir` | 同一个名字既是文件又是目录前缀（§3.6） |
+| `delete_needs_file` | `delete_path` | 目标是目录——目录是投影，删不掉 |
+| `source_is_dir` / `target_is_dir` | `move_path` / `copy_path` | 拿目录当文件用（递归还没设计） |
+| `path_existing` | `move_path` | 目标已存在，或源与目标相同（`mv` 默认不覆盖） |
+
+**`reason` 与 `refusal` 是两件事**，别混：
+
+| | 回答 | 例 |
+|---|---|---|
+| `refusal` | **为什么这个动作没被允许发生** | `unauthorized`（没有 grant）、`out_of_scope`（不在工作区）、`stale_snapshot`（基线过期）、`invalid_request`（请求本身不合法） |
+| `reason` | **具体是哪一条规矩挡下的** | `edit_no_match`、`path_not_found`、`delete_needs_file` |
+
+`denied + invalid_request + reason=…` 是"这条指令写得不对/对这个快照不成立"；
+`denied + unauthorized` 是"没有授权"。**两者都不改变世界**，区别在于是改指令还是去要授权。
 
 ### 元数据
 
@@ -277,6 +308,98 @@ edit docs/a.md 10 16 "replacement"           ← 第 10…16 行换成 "replacem
 **没做**：不检查工作区里的文件是不是 LF（kernel 不碰工作区磁盘，只碰对象库）；
 不做"写回时还原来访者的行尾"——统一就是统一。
 
+### 3.6 目录：**投影出来的，不是条目**
+
+`list_dir` / `stat_path` / `delete_path` / `move_path` / `copy_path` 与 `stat_blob`
+是这一批落地的六个前缀。它们逼出了一件之前没说过的事：**快照里没有目录。**
+
+#### 3.6.1 快照里只有一张"路径 → blob"的表
+
+`docs/a.md` 存在，`docs` 就在——**目录是投影，不是第二条记录**。这不是省事：
+
+1. **写死了就会有幽灵目录**：`docs/` 只剩一个条目时它还算不算存在？删掉最后一个
+   文件要不要连带删目录？这些都得有规则，而**规则还没定**；
+2. **CAS 的形状不该分叉**：`VersionedWorkspace` 只做"一条路径一份字节"的
+   compare-and-swap。加一种"目录条目"就要给它加第二种写原语；
+3. **空目录表达不了**：连设计稿都把 `mkdir d` 写成 `write_file(d/, 占位)`
+   （[compiler-layer](research/compiler-layer.md) §3.3）——说明它本来就不是一等条目。
+
+代价是显式的，写在这里而不是留给读者发现：
+
+- **建不了空目录**（没有可写的路径）；
+- **删不掉目录**：`delete_path <dir>` → `delete_needs_file`，请用 `list_dir`
+  列出它下面的文件逐个删；
+- **不能"改名一个目录"**：`move_path` / `copy_path` 只认文件（`source_is_dir`）。
+  递归复制/移动要不要做，是另一件事，现在没做。
+
+#### 3.6.2 根写作 `.`
+
+`list_dir` 与 `stat_path` 可以**省略路径**，省略即列/看根。根**不是一条路径**
+——它是整张版本表——所以：
+
+- 它永远存在（空工作区也列得出来，只是没有孩子）；
+- `workspace.contains(".")` 为假，所以内核的范围检查对这两项**放行 `"."`**
+  （`session._ROOT_ADDRESSED` 是一个写死的集合，不是"遇到点号就放行"）；
+- **写入类不许省略路径**：`delete_path` 少一个参数是 `ValueError`。"删掉省略的那个
+  目标"是绝不该有的默认值。
+
+#### 3.6.3 一层的孩子，与那个撞车
+
+`list_dir` 只给**直接孩子**：`docs/sub/deep/c.md` 不出现在 `docs` 这一层。
+文件在前、目录在后，各自按名字排序（**不按版本表的顺序**——那会让列表顺序
+取决于插入历史）。每项的 `size` 来自对象库里的真实字节，不是地址长度。
+
+**一个名字既是文件又是目录前缀时**（`docs` 与 `docs/x.md` 同时存在），投影到
+一棵树上就矛盾了。这时报 `path_ambiguous`，**不猜哪个优先**——静默择一会让
+`list_dir` 的结果说不清是从哪条路径来的。
+
+#### 3.6.4 改世界的三项
+
+| 指令 | 语义 | 一次写入？ |
+|---|---|---|
+| `delete_path <path>` | 从版本表里摘掉一条路径；**内容留在对象库**，恢复 = 一次普通写入 | 是 |
+| `move_path <path> <to>` | 源与目标在**同一个快照**里同时生效；目标默认**不覆盖**（`mv` 语义） | 是 |
+| `copy_path <path> <to>` | **源留在原处**；目标**可以已存在**（覆盖是常规用法） | 是 |
+
+三条都与 `write` 用**同一个 CAS**（`base_snapshot` + `expected_blob`），所以
+不会出现"删了源、还没写目标"的中间态——那是可观测的一半事实，比没有更糟（04 §5）。
+
+**源不存在就是失败，不是"创建一个空文件"。** `copy_path nope.md x.md` 早期版本的
+实现会退化成写一个空 blob（因为 `edit` 需要"文件还不存在时也能新建"的兜底），
+那会让调用方以为自己复制成功了。现在它报 `path_not_found`，**什么都不写**。
+
+**目标地址只进参数，不进判定。** `move_path` / `copy_path` 有两个路径，但内核的
+静态范围检查与授权的输入都是**一条**（H2：授权输入里不含目标文本），所以 `to`
+是参数。两处都判要改内核的请求信封，**这一轮没做**——这条限制写在这里，而不是
+假装它已经判过了。
+
+#### 3.6.5 `stat_blob`：按内容地址寻址
+
+```text
+stat_blob 3f2a0c…      ← 40 位 git blob id，不是工作区路径
+```
+
+它回答"对象库里有这个地址吗、多大"。存在的理由很实际：**正文可以从来没被写成
+文件**——`@from` 要取的就是这种。对象库只增不改，所以在 = 内容永远不变。
+
+它不是路径，所以内核的"必须在工作区内"检查对它放行（`session._CONTENT_ADDRESSED`）。
+它**不**因此获得读正文的能力：只回地址与大小，不回字节。要字节是 `read` 或
+将来的 `@from`，那两条都要过机密判定（§4 第 4 条）。
+
+#### 3.6.6 权限：三类，三个占位
+
+用户 2026-10-30：**"权限就三种，读，写，执行，都会单独设计模块，所以现在就用
+stub 填充，不需要考虑。"** 落地为 `kernel/permissions.py`：
+
+- `IMPLEMENTED = False`，测试把它钉住；改成 `True` 却没写判定，测试就红；
+- 三类各一个策略类（`ReadPolicy` / `WritePolicy` / `ExecutePolicy`），
+  `check()` **恒放行**，且结论里 `reason="stub"`——**没有任何一条结论暗示判过**；
+- 注册表的 `Permission` 枚举**引用**这里的值，不各写一份字符串；
+- **调用点今天一个都没有**：`Kernel.submit` 的授权判仍在 `grants.py`，写权限占位
+  放行**不会**让没有 grant 的写通过（有用例钉这条）。
+
+将来接上时，三类权限在 `submit` 里的位置是**静态范围检查之后、授权判定之前**。
+
 ---
 
 ## 4. 大内容与二进制：只带引用（`@from`），**并且要过机密判定**
@@ -358,10 +481,13 @@ write docs/a.md @from=blob:3f2a0c…
 |---|---|---|
 | 1 | **读/写的时间**（用户提到"读哪些，读的时间"） | `read` 只按当前快照读；"读取时间窗"要等 tick 粒度索引（01 §8.13）。拍初快照已能用，但接口还没有"我要读第 N 拍"的写法 |
 | 2 | 多步指令 | 一次只接受一条；`edit` 三种形态也各自是一条——一次改动多次编辑就落地重起跳 |
-| 3 | **已设计、未实现的前缀** | `edit` / `insert` / `list_dir` / `stat_path` / `delete_path` / `move_path` / `copy_path` / `run_exec` 都是契约（§1 表），代码里**一个都没有** |
+| 3 | **已设计、未实现的前缀** | 只剩 `run_exec`（执行类**一个都没有**）。其余九个 + `stat_blob` 都能跑（§1 表） |
 | 4 | **`@from` 引用通道** | §4 是设计，没有实现；而且它**依赖 H5**（见 §8） |
 | 5 | 前端 `user_id` | 固定为 `human:web`，没有登录 |
 | 6 | 前端送**结构化参数** | 现在前端只产文本；结构化参数属于 `command` 的"参数是什么"，不是第二套接口 |
+| 7 | **目录要不要成为条目** | 现在的答案是"不"（§3.6.1）。于是**建不了空目录、删不掉目录、不能递归复制**。要做就得给快照加第二种条目，那是内核形状的改动 |
+| 8 | **`move_path` / `copy_path` 的目标不判授权** | 现在目标是参数（§3.6.4）。两处都判要改请求信封 |
+| 9 | **`list_dir` / `stat_path` 只考虑文件** | 目录一律按"有一堆路径以它开头"投影。**没有符号链接、没有设备、没有权限位**——快照里也没有这些 |
 
 **精简的历史**（两轮，都已入库）：`e46ef64` 零行为变化的减法；`fd0cfa9` 实施删除
 （原型 7 个模块 2,467 行 + 四个零调用方模块 1,033 行 + 26 个测试文件；Python 文件 41 → 33）。
@@ -385,3 +511,15 @@ write docs/a.md @from=blob:3f2a0c…
 
 **LF 统一只覆盖对象库。** §3.5 保证写进去的 blob 是 LF，但**不检查工作区里的文件是什么**——
 kernel 不碰工作区磁盘。工作区里已经有 CRLF 的文件，读出来仍然是 CRLF，要等第一次写才被归一。
+
+**权限层是占位，而且一个调用点都没接。** `permissions.py` 三类策略恒放行、`reason="stub"`
+（§3.6.6）。这不影响今天的结论——默认拒绝仍在 `GrantLedger`，有用例钉"占位放行不会让
+没 grant 的写通过"——但它也**不提供任何保护**。谁读 `denied/unauthorized` 以为背后有
+一个"权限矩阵"，会读错：那一条来自 grant，不来自这三类。
+
+**目录的代价还没有人对账。** 删不掉目录、建不了空目录、不能递归复制/移动（§3.6.1）。
+这三条都是"目录不是条目"的直接后果，不是遗漏。如果将来要 `rm -r` 或 `cp -r`，
+先决定的是快照要不要认目录，而不是给 `delete_path` 加个开关。
+
+**`read` 还在回全文。** `offset` / `limit` 解析了但没用（§7.2 #1）。现在 `list_dir` 能给
+"每项多大"，所以一个聪明的调用方可以先用它判断要不要整份读——但那只是绕道，不是修好。

@@ -1,7 +1,7 @@
 # `src/` — 代码
 
-**版本：** 0.11（2026-10-30 删掉上一版原型与四个零调用方模块；现在只有一套内核）
-**状态：** `reassay/kernel/` 是**唯一**的实现：32 个文件、9,794 行、317 个测试（306 passed、11 skipped）。
+**版本：** 0.12（2026-10-30 十个前缀落地 + 三类权限占位）
+**状态：** `reassay/kernel/` 是**唯一**的实现：36 个文件、11,188 行、451 个测试（440 passed、11 skipped）。
 **上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)、[docs/04-design.md](../docs/04-design.md)、[docs/06-interface.md](../docs/06-interface.md)
 
 > 2026-10-26 的上一版原型（`metronome` / `record` / `io_gate` / `types` / `runners` / `sandbox` / `judgment`）
@@ -42,13 +42,17 @@
 |---|---|---|
 | `trace.py` | W3C `traceparent` | 采样、导出 |
 | `command.py` | 指令文本：解析（前缀文法）/ 写回 / `@名字=值` 元数据 | 授权、执行、读盘 |
+| `tools.py` | **注册表**：前缀 / 参数读法 / 权限 / 能力名（代码里的常量，不是动态表） | 授权判定（那是 `grants.py`） |
+| `editing.py` | 三种改法（string replace / insert line / line offset）+ CRLF→LF 归一 | 读盘、写盘、判定 |
+| `paths.py` | **目录投影**：`list_dir` / `stat_path` 的纯函数；目录不是快照条目 | 授权、机密判定 |
 | `tick.py` | 心跳：两次一组（起跳定基线 / 落地推读点） | 谁来推拍（没有调度器） |
 | `rows.py` | `ViewState` 与各行的形状、到线上 JSON 的编码 | 判定、网络 |
 | `api.py` | 路由表 `dispatch(method, target, body) → Response` | socket、鉴权 |
 | `serve.py` | 命令行入口（`python -m reassay.kernel.server` 转给它） | 路由、传输 |
 | `objects.py` | git blob 寻址 + 内存对象库 | packfile、tree/commit |
-| `state.py` | 版本化快照、CAS 写入、读钉版本、快照 diff | 落盘、事件监听、time travel |
+| `state.py` | 版本化快照、CAS 写入、读钉版本、快照 diff、删 / 改名原语 | 落盘、事件监听、time travel、**授权**（原语不判 grant） |
 | `grants.py` | 能力登记（含逆元）、显式 grant、默认拒绝 | **授权策略**（谁发 grant） |
+| `permissions.py` | 读 / 写 / 执行三类各一个策略类 | **判据**（现在恒放行，`IMPLEMENTED=False`；一个调用点都没接） |
 | `budget.py` | 报价、预留、结算 | 供应商 usage API |
 | `actions.py` | pending / succeeded / failed | 持久化、重试调度 |
 | `facts.py` | 追加式哈希链事实 | 分布式共识 |
@@ -128,8 +132,8 @@ k.write(subject="alice", target="docs/a.md", data=b"hi",
 
 ```powershell
 uv sync
-uv run pytest -q     # 317 tests：306 passed、11 skipped
-uv run mypy          # Success: no issues found in 33 source files
+uv run pytest -q     # 451 tests：440 passed、11 skipped
+uv run mypy          # Success: no issues found in 37 source files
 ```
 
 11 个 skipped 是条件性跳过：10 个 PostgreSQL 台账测试（没有 DSN）、1 个 ReFS 正向测试（本机没有卷）。
@@ -162,7 +166,7 @@ gateway.land()                                        # 落地：read_seq 从这
 
 线上形态只有一对字段：`{ "user_id": "alice", "command": "write docs/a.md \"hi\"" }`
 （`POST /v1/commands`）。审计记录里存的是**那行文本本身**，复原一条指令 = 它的文本 + 它的基线快照。
-文法、五个步骤与下一批前缀（`edit` 三形态、`@from`）见 [06-interface.md](../docs/06-interface.md)。
+文法、五个步骤与十个前缀见 [06-interface.md](../docs/06-interface.md)。
 
 ---
 
@@ -178,7 +182,7 @@ gateway.land()                                        # 落地：read_seq 从这
 
 ## 证据强度
 
-- **一手（用户 2026-10-25 / 10-30）**：tick 由 I/O 变更或到点驱动；指令文本是接口；心跳两次一组、每次看起跳；`edit` 三种形态（唯一匹配 / 插行 / 改行）；大内容只带引用（`@from`）。
-- **推导**：`@名字=值` 元数据的键；`rows.py` 的拆分；`api` / `server` / `serve` 的切法。
-- **须注意**：**动词集合会变，而且现在只有 `read` / `write` 真的能跑。** 06 §1 表里标"设计稿"的前缀
-  还没有代码——每加一个前缀就多一条需要判定"能不能做"的路径，不该预先扩容。
+- **一手（用户 2026-10-25 / 10-30）**：tick 由 I/O 变更或到点驱动；指令文本是接口；心跳两次一组、每次看起跳；`edit` 三种形态（唯一匹配 / 插行 / 改行）；大内容只带引用（`@from`）；**权限只有读 / 写 / 执行，三类各一个模块（现在是 stub）**。
+- **推导**：`@名字=值` 元数据的键；`rows.py` 的拆分；`api` / `server` / `serve` 的切法；**目录是投影而不是条目**（用户没说过，是从"快照只存路径 → blob"推出来的，代价写在 06 §3.6.1）。
+- **须注意**：**十个前缀真能跑，执行类一个都没有。** `run_exec` 与 `@from` 还是设计稿；
+  `permissions.py` 是**占位**，恒放行且没有任何调用点——别把它当成"权限已经做了"。
