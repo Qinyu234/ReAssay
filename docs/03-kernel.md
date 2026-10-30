@@ -34,14 +34,15 @@ ReFS 正向测试因本机无 ReFS 卷，AppContainer 的拒绝路径在可用�
 
 | 层 | 这一版落什么 | 不落什么 |
 |---|---|---|
-| L1 工作契约 | `Goal` / `EvalCriterion` / `Policy` / `IntentConfig` 作为**数据**；Goal-Eval 覆盖检查；H4 的评价契约钉住 | 评分流程、自动评审、bootstrap 生成 |
+| L1 工作契约 | **空**——`contracts.py` 的数据结构曾在这里，2026-10-30 删掉了（01 §6.6：地基完成后才做） | 评分流程、自动评审、bootstrap 生成 |
 | L3 控制协调 | 动作三态 `PENDING / SUCCEEDED / FAILED`；同 id 幂等；取消后仍是 pending；预算预留/结算 | 两层批、超时、并发调度 |
-| L4 能力与效应 | 能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验；naive Grant 判定引擎（permit/forbid、模板链接）；AppContainer 受控原语与正向验证（Low IL 显式拒绝并提示修复） | 授权策略（谁在什么条件下发 grant）、OS 边界的完整强制 |
-| L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、快照 diff、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件；可选 PG 台账、commit/tree、worktree fork、撤销当前快照、记录-重放；RDCW/USN 监控原语、DuckDB 只读对账 | 读守卫/工作集、冲突仲裁、重算、补偿执行 |
+| L4 能力与效应 | 指令文本解析（`command.py`，与 `bash` 同一份前缀文法）、能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验；AppContainer 受控原语与正向验证（Low IL 显式拒绝并提示修复） | 授权策略（谁在什么条件下发 grant）、**判定引擎**（`policy.py` 曾有过，没接进来，已删）、OS 边界的完整强制 |
+| L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、快照 diff、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件；可选 PG 台账、commit/tree、worktree fork、撤销当前快照；RDCW/USN 监控原语 | 读守卫/工作集、冲突仲裁、重算、补偿执行、**记录-重放与 DuckDB 对账**（模块已删） |
 | L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照）；`Instruction` 线上形态、`Gateway`、`ViewState`；最小 TUI（历史/差异/事实/待办 + `:write`/`:read`/`:diff`/`:retry`） | web、任务/收件箱模型、多客户端并发、两种交互形式的切换 |
 
-旧的 `metronome` / `record` / `io_gate` 保留为上一版原型，**不被新内核复用**。
-新内核在 `src/reassay/kernel/`，两条路径暂不互通；迁移是后续独立任务。
+**2026-10-30：上一版原型（`metronome` / `record` / `io_gate` / `types` / `runners` / `sandbox` / `judgment`）
+已删**，`src/reassay/kernel/` 现在是唯一的实现。原型里唯一有独有能力的是 tick 语义，它已经在
+`kernel/tick.py` 里；`EvidenceRuleMissing` 搬进了 `kernel/evidence.py`。
 
 ---
 
@@ -94,22 +95,18 @@ src/reassay/kernel/
 ├── objects.py    git blob 哈希 + 内存对象库
 ├── state.py      版本化工作区、快照、CAS 写入、rewind_to
 ├── grants.py     能力登记、Grant、默认拒绝
-├── policy.py     naive Grant 判定引擎（Cedar 形状子集）
 ├── budget.py     报价、预留、结算
 ├── actions.py    pending / succeeded / failed、租约、过期对账
 ├── facts.py      追加式、哈希链事实、DSSE 证据字段
 ├── attestation.py DSSE 信封 + in-toto Statement + SLSA 字段语义
 ├── bundle.py     证据 bundle 装配、整批摘要、签名 seam
 ├── evidence.py   证据独立性 + 结构核验（语义核验留白）
-├── contracts.py  Goal / Eval / Policy / IntentConfig / H4
 ├── session.py    统一请求 → 授权 → 执行 → 记账
 ├── persist.py    git loose object / 快照链 / 事实文件 / 动作台账
 ├── ledger_pg.py  PostgreSQL 三本台账 + 分区 + 快照索引镜像
 ├── git_history.py 快照 → git tree/commit；worktree fork
 ├── time_travel.py 指认 → commit → fork → undo 的最小编排
-├── replay.py     原始 wire 记录与回放 + 三粒度报告
 ├── monitor.py    RDCW 在线事件 + USN 重启补齐（Windows）
-├── query.py      DuckDB 只读对账层（可选）
 ├── refs.py       ReFS block cloning 受控原语（可选）
 ├── timeline.py   只读时间线（快照 + 动作 + 事实）
 ├── interface.py  L6 契约：Instruction 编解码 + Gateway（只做装配）
@@ -131,11 +128,10 @@ src/reassay/kernel/
 `tick` 是叶子（只碰自己的 `ticks.jsonl`），被 `rows` 与 `interface` 引用；
 `rows` 依赖 `session`/`state`/`tasks`/`tick`，**不被 `interface` 以外的东西引用**；
 `ledger_pg` 依赖 `persist`/`session`/`facts`/`actions`/`budget`；
-`policy` 依赖 `grants`/`state`；
 `git_history` 依赖 `objects`/`state`；`time_travel` 依赖 `git_history`/`ledger_pg`/`persist`；
-`monitor` 依赖 `state`（路径规范化）；`query` 是可选叶子；`bundle` 依赖 `attestation`/`facts`；
+`monitor` 依赖 `state`（路径规范化）；`bundle` 依赖 `attestation`/`facts`；
 `refs` 是可选叶子（ctypes）；
-`replay`、`attestation` 是叶子；`timeline` 依赖 `persist`/`state`/`actions`/`facts`；
+`attestation` 是叶子；`timeline` 依赖 `persist`/`state`/`actions`/`facts`；
 `interface` 依赖 `session`/`rows`/`timeline`/`grants`；`render` 只依赖 `rows`（不碰网络）；
 `tui` 依赖 `interface`/`rows`/`render`/`session`；
 `api` 依赖 `interface`/`rows`/`session`；`server` 依赖 `api` 并负责 socket；
@@ -230,19 +226,25 @@ pending 动作会留下来。文件路径的 `PersistentActionJournal` 现在支
 补偿执行、冲突仲裁。`rewind_to` 是状态层原语，不检查 grant；外部副作用的
 撤销仍必须走 L4 的授权与逆元执行。
 
-### 4.4 记录-重放（`replay.py`）
+### 4.3x 已删：`replay.py` / `policy.py` / `query.py`
 
-- `ReplayStore` 追加 JSONL，键 = `sha256(原始请求字节):attempt`；同键不同响应
-  报 `ReplayConflict`，不覆盖。
-- `record_call(store, request, call, ...)` 记录**解析前**的响应字节；
-  `replay_call` 只回放，miss 时抛 `ReplayMiss`，不偷偷退回真实调用。
-- `compare_wire(...)` 分开报告 exact / final decision / tool sequence 三粒度
-  （DFAH 语义）；没有提取器时只能证明精确相等。
+三个模块整段删掉了（2026-10-30，`fd0cfa9`）。它们有过、没接进来的东西：
 
-**没做**：provider driver 的真实接入（provider 由人类定，涉及密钥与成本）；
-重算/重建分支。当前只钉住 seam 与记账语义。
+- **`replay.py`**（284 行）：`ReplayStore` 按 `sha256(原始请求字节):attempt` 追加 JSONL，
+  同键不同响应报 `ReplayConflict`；`compare_wire` 分三粒度报告（DFAH 语义）。
+  **现在的位置**：06 §5 —— "每一步能复原"靠的是**存原始指令文本 + 基线快照**，
+  重放就是把那行文本再送进同一个入口，不需要第二套 wire 记录。
+- **`policy.py`**（384 行）：纯 Python 的 Cedar 形状子集（permit/forbid、默认 deny、
+  forbid 覆盖 permit、模板链接即可撤销授权、`validate(registry)`）。
+  **现在的位置**：`grants.py` 的直白规则链。判定策略本身仍未定（01 §6.3）。
+- **`query.py`**（159 行）：DuckDB 只读对账（`summary` / `pending` / `recent_facts` /
+  `export_parquet`）。**现在的位置**：`/v1/view` 与 `cli.py`。
 
-### 4.5 证据格式（`attestation.py`）
+判定标准是**能不能从调用链证明它存在**，不是有没有测试。
+
+---
+
+### 4.4 证据格式（`attestation.py`）
 
 - DSSE v1.0.2 PAE：`DSSEv1 <len(type)> <type> <len(payload)> <payload>`；
   信封 JSON 用 base64 保存 payload 与 signature。
@@ -255,7 +257,7 @@ pending 动作会留下来。文件路径的 `PersistentActionJournal` 现在支
 **没做**：签名（sigstore）、RFC 3161 时间戳、布局验证（in-toto layout/link）；
 这些按 04 §8 的步骤 8 阈值触发。
 
-### 4.6 只读时间线与 CLI（`timeline.py` / `cli.py`）
+### 4.5 只读时间线与 CLI（`timeline.py` / `cli.py`）
 
 `Timeline.open(state_dir=..., paths=...)` 只读加载状态目录，提供
 `history()` / `diff()` / `latest_diff()` / `pending()` / `recent_facts()` / `summary()`。
@@ -271,22 +273,7 @@ python -m reassay.kernel.cli --state .reassay --paths docs pending
 这不是 TUI，也不是最终交互面。它只是让"现在在哪、历史是什么、谁还没收敛"
 在终端里可读；TUI 的形态仍按 01 §6.6 留白。
 
-### 4.7 Grant 判定引擎（`policy.py`）
-
-2026-10-29 用户补充后，默认路径从 Cedar/cedarpy 改为**纯 Python 的 Cedar 形状子集**：
-
-- 四要素：principal / action / resource / context；
-- `permit` / `forbid`；**默认 deny**，**forbid 覆盖 permit**；
-- 条件只支持少量字段（subject/capability/version/path/now/snapshot/cost/source）
-  与 eq/ne/lt/le/gt/ge/prefix/in；
-- **模板链接 = 可撤销授权**：`PolicySet.link()` 生成规则，`unlink()` 撤销；
-- `validate(registry)` 在注册期检查未登记能力/版本，以及"给只读能力发 permit"；
-- `PolicyGrantIssuer` 用策略判定显式构造 `Grant`，默认拒绝；它不产生策略内容。
-
-**没做**：完整 Cedar 表达式语言、形式化验证、批量授权、官方 corpus；
-外部 OPA/Cedar 判定器只保留为可替换配件。谁在什么条件下写规则仍未定（01 §6.3）。
-
-### 4.8 竞争反馈（`session.ConflictFeedback`）
+### 4.6 竞争反馈（`session.ConflictFeedback`）
 
 2026-10-29 用户补充：**race 的默认接收者是反馈，不是人类**。
 
@@ -298,7 +285,7 @@ python -m reassay.kernel.cli --state .reassay --paths docs pending
 - **不按来源分叉**（X-7），也不写"human_pending"；只有反馈无法收敛或涉及
   不可逆外部效应时，才进入"暂停 + 双方审计"的语义冲突路径。
 
-### 4.9 被动监控（`monitor.py`）
+### 4.7 被动监控（`monitor.py`）
 
 - `WindowsDirectoryMonitor`：`ReadDirectoryChangesW` 后台线程 + 缓冲区解析，
   在线事件转成 `FileEvent`；只感知，不拦截。
@@ -309,18 +296,7 @@ python -m reassay.kernel.cli --state .reassay --paths docs pending
 - 本机实测：RDCW 在线冒烟与 `C:` 的 USN 查询都通过；**尚未接**"读后被他人
   修改"的工作区读守卫（X-11 的消费端）。
 
-### 4.10 只读对账层（`query.py`）
-
-- `LedgerQuery` 用 DuckDB 直接对导出的 `facts.jsonl` / `actions.jsonl` /
-  `snapshots.jsonl` 建视图；**不进入写入路径**。
-- `current_actions` 视图按 `updated_at` 取每个动作的最新 revision，避免把
-  append-only 转移行当成动作数。
-- 提供 `summary()` / `pending()` / `recent_facts()` / `facts_by_kind()` /
-  `export_parquet()`；没有 duckdb 时显式 `AnalyticsUnavailable`。
-
-**没做**：Parquet 冷归档索引、DuckDB 与 PG 的自动同步；这些都还是配件。
-
-### 4.11 证据 bundle（`bundle.py`）
+### 4.8 证据 bundle（`bundle.py`）
 
 - `EvidenceBundle.from_facts()` 收集带 `Fact.evidence` 的事实，解析 DSSE 信封，
   对整批事实摘要（subject）只做一次；
@@ -333,7 +309,7 @@ python -m reassay.kernel.cli --state .reassay --paths docs pending
 **没做**：sigstore 证书/OIDC、RFC 3161 时间戳、in-toto layout/link 验证；
 这些是步骤 8 的外部审计配件。
 
-### 4.12 ReFS block cloning（`refs.py`）
+### 4.9 ReFS block cloning（`refs.py`）
 
 - `is_refs(path)` 只读查询卷文件系统名；
 - `clone_file(src, dst)` 只在源/目标都在 ReFS 卷上时发
@@ -341,7 +317,7 @@ python -m reassay.kernel.cli --state .reassay --paths docs pending
 - 不做 NTFS 上的"悄悄普通复制"；本机无 ReFS 卷，所以正向测试显式跳过。
 - 它是 fork 物化的**可选加速**，不是 fork 语义的替代；git worktree 仍是默认。
 
-### 4.13 L6 接入契约与最小 TUI（`interface.py` / `render.py` / `tui.py`）
+### 4.10 L6 接入契约与最小 TUI（`interface.py` / `rows.py` / `render.py` / `tui.py`）
 
 **唯一写入口是一条 `Instruction`**；前端只编译，不判定、不持有权威状态。
 
@@ -367,7 +343,7 @@ python -m reassay.kernel.cli --state .reassay --paths docs pending
 
 **不做的**：任务/收件箱模型（01 §6.6 未定）、web 传输、多客户端并发。
 
-### 4.14 AppContainer 门（`appcontainer.py`）
+### 4.11 AppContainer 门（`appcontainer.py`）
 
 步骤 7 的原语：`CreateAppContainerProfile` + `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`。
 `probe()` 是**实测**，不是能力声明。
@@ -392,7 +368,7 @@ CreateProcess(security capabilities)   → 0
 **仍然保留的边界**：不可用即拒绝，不降级为裸跑；AppContainer 是 partial，
 硬链接等别名逃逸仍在，是否可接受属 01 §6.3 的未定项，本模块不代答。
 
-### 4.15 本地 HTTP 与浏览器客户端（`api.py` / `server.py` / `serve.py` / `web/`）
+### 4.12 本地 HTTP 与浏览器客户端（`api.py` / `server.py` / `serve.py` / `web/`）
 
 **传输是壳，语义仍是同一套。** 2026-10-30 起，**前端只送 `user_id` + 指令文本**，
 服务端负责解析、翻译、钉基线、授权、执行、记账：
@@ -468,7 +444,7 @@ project 最近 20 拍，支持按 task / intent / 标题搜索，按今天、7 �
 **不做**：REST 资源树、WebSocket、TLS、多用户、HTTP 层自动 checkpoint。
 `dispatch()` 不碰 socket，将来加 stdio 是同一函数的第二个适配器。
 
-### 4.16 Tauri 桌面壳（`desktop/`）
+### 4.13 Tauri 桌面壳（`desktop/`）
 
 **薄到只做进程生命周期。** Tauri 2 + 系统 WebView2；窗口内容仍是
 `http://127.0.0.1:<port>`，不复制前端、不复制内核。
@@ -493,7 +469,7 @@ reassay-desktop.exe
 
 ![桌面壳](assets/desktop.png)
 
-### 4.17 任务与执行记录（`tasks.py`）
+### 4.14 任务与执行记录（`tasks.py`）
 
 **task 是人类可读的索引，不是授权。** 一条 instruction 对应一条 execution；
 `execution_id` 在 `Gateway.submit` 入口生成，早于授权判定，所以 denied 也有 id，
@@ -531,9 +507,8 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | 判据 | 代码位置 | 测试 |
 |---|---|---|
 | H1 提案不是事实 | `facts.record_execution` 与 `facts.record_verification` 分开；`evidence` 只返回结构结论 | `test_kernel_evidence.py` |
-| H2 目标不是授权 | `grants.GrantLedger.authorize` 默认拒绝；`policy.PolicySet` 默认 deny；`contracts.IntentConfig` 明确"确认不是授权" | `test_kernel_grants.py`、`test_kernel_policy.py` |
+| H2 目标不是授权 | `grants.GrantLedger.authorize` 默认拒绝（**唯一一套判定**；`policy.py` 已删） | `test_kernel_grants.py` |
 | H3 做了不是做对了 | `actions.ActionState` 终态 + `VERIFICATION` 独立事实 | `test_kernel_actions.py`、`test_kernel_session.py` |
-| H4 优化不能改判据 | `contracts.EvaluationContract.pin` + `OptimizationRun` 拒改 | `test_kernel_contracts.py` |
 | X-3 全量寻址 | `objects` 的 blob id；`facts.Fact.previous` 链 | `test_kernel_objects.py`、`test_kernel_facts.py` |
 | X-5 指认快照 | `state.ReadResult.snapshot_id`；写请求必须带 `expected_blob` | `test_kernel_state.py` |
 | X-6 不静默替换 | `state.VersionedWorkspace.write` 抛 `Superseded` | `test_kernel_state.py` |
@@ -546,15 +521,12 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | 04 步骤 1：PG 三本台账 | `ledger_pg.PgLedger` / `PgFactLog` / `PgActionJournal` / `PgBudgetLedger` | `test_kernel_pg.py` |
 | 04 步骤 1：DSSE 证据字段 | `attestation` 信封；`Fact.evidence` 进哈希链 | `test_kernel_attestation.py` |
 | 04 步骤 2：租约对账 | `ActionJournal.claim/expired/reconcile_expired` 与 PG 行锁 | `test_kernel_actions.py`、`test_kernel_pg.py` |
-| 04 步骤 3：记录-重放 | `replay.ReplayStore` 原字节 + attempt 键 + 三粒度 | `test_kernel_replay.py` |
 | 04 步骤 4：git 存史/fork/undo | `git_history.GitHistory`、`time_travel.TimeTravel` | `test_kernel_git.py`、`test_kernel_time_travel.py` |
 | 04 §5.1 权威方向 git → PG | commit trailer 可重建索引；`PgSnapshotIndex` 可 truncate 重建 | `test_kernel_git.py`、`test_kernel_pg.py` |
-| 04 步骤 6：naive Grant 判定 | `policy.PolicySet` / `PolicyTemplate` / `PolicyGrantIssuer` | `test_kernel_policy.py` |
 | race 默认反馈 | `session.ConflictFeedback`；`Result.feedback`；不默认 human | `test_kernel_conflict_feedback.py`、`test_kernel_session.py` |
 | 04 步骤 5：被动监控 | `monitor.WindowsDirectoryMonitor` / `UsnJournal` / 解析函数 | `test_kernel_monitor.py` |
 | 04 步骤 8：证据 bundle | `bundle.EvidenceBundle` 整批摘要 + 签名 seam | `test_kernel_bundle.py` |
 | 04 步骤 9：ReFS 物化 | `refs.is_refs` / `refs.clone_file`（受控原语） | `test_kernel_refs.py` |
-| 04 步骤 10：只读对账 | `query.LedgerQuery`（DuckDB，可选） | `test_kernel_query.py` |
 | L6：指令唯一入口 | `interface.Instruction` 编解码；`Gateway.accept` 走后端五步，`Gateway.submit` 编译成 `Request` | `test_kernel_interface.py`、`test_kernel_command.py` |
 | 界面不持有状态 | `ViewState` 每次从 Kernel/Timeline 重读；TUI 不写状态目录 | `test_kernel_interface.py` |
 | 崩溃顺序 | `Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前；失败抛 `SnapshotPersistFailed` | `test_kernel_commit.py` |
@@ -579,7 +551,7 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | **CAS 基线用哪个指纹** | 契约写 `expected_sha256`，内核现有 `expected_blob`（git blob id）。**两者语义不同源，必须二选一** | 内核用 `expected_blob`；`write` 已按它工作 |
 | **工具返回值入记录前的机密判定** | H5 + X-13；要在 `read` / `bash` / `edit` 三个返回点各挡一次，挡法未比较 | **一个都没有**。工具结果直接进事实与上下文 |
 | ~~**tick 粒度索引（heartbeat 并发）**~~ | 01 §6.1（**两次一组，每次看起跳**）、§8.13 | **2026-10-30 已落**：`tick.py` + `ticks.jsonl`，`Gateway.liftoff()/land()`；`accept()` 有打开的拍就用**拍初快照**做基线，拍内第二次写拿到 `stale_snapshot`（这就是"每次看起跳"）。仍留白的：**谁**来起跳/落地（没有调度器，由调用方显式推）；失败恢复时是**续拍**还是**作废重跳**（用户未定，倾向后者）；`/preview` 的时间线仍是前端 mock |
-| **Goal / Eval / Policy 本体** | 01 §6.6：地基完成后才做 | 只有 `contracts.py` 的数据结构与 H4 钉住；**本轮不推进** |
+| **Goal / Eval / Policy 本体** | 01 §6.6：地基完成后才做 | **连数据结构都没有**（`contracts.py` 2026-10-30 删掉）；等真要做时按新判据重写 |
 | 授权策略：谁、在什么条件下发 grant | 01 §6.3 未定；需能负责的人 | `GrantLedger` 只校验已发出的 grant，不产生 grant |
 | 授权策略内容（谁写规则、默认值） | 01 §6.3 未定，需能负责的人 | 已有 naive 判定引擎；**没有预置策略内容** |
 | 语义核验：产物是否达成 Goal/Eval | 01 §2.3、§6.5；评测基础设施未就绪 | `VerificationStatus.SEMANTIC_UNRESOLVED` |
@@ -717,4 +689,4 @@ WebView2 会被拒绝。
 | 7 OS 兜底 | **本轮正向验证** | `appcontainer.probe`/`AppContainerSandbox`；定位 Low IL 后 profile 与容器进程成功，echo/超时用例通过；不可用环境仍拒绝 |
 | 8 证据 bundle | **本轮落地格式/seam** | `EvidenceBundle` 整批摘要 + 注入式签名；sigstore/RFC3161/布局验证未接 |
 | 9 物化加速 | **本轮落地受控原语** | `refs.is_refs`/`clone_file`；本机无 ReFS，正向测试跳过 |
-| 10 对账面 DuckDB | **本轮落地只读层** | `LedgerQuery`；导出/同步与冷归档调度未做 |
+| 10 对账面 DuckDB | **模块已删**（`query.py`，2026-10-30） | 只剩 `/v1/view` 与 `cli.py` |

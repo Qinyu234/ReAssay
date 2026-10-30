@@ -1,28 +1,27 @@
 # `src/reassay/` — Python 包
 
-两套东西并存，**不要混用**：
+**只有一套东西：`kernel/`。** 2026-10-26 的 v0.2 原型（`metronome` / `record` / `io_gate` /
+`types` / `runners` / `sandbox` / `judgment`）连同它的 411 个测试一起删掉了（`fd0cfa9`）。
 
 | 目录 | 是什么 | 测试 |
 |---|---|---|
-| [`kernel/`](kernel/README.md) | **kernel v1**：L6 接入、授权、快照、台账、HTTP、time travel | 287 |
-| 本层其余模块 | **v0.2 原型**：metronome + I/O 文件 + 两段式记录 | 411 |
-
-## kernel 与原型的关系
-
-- `kernel/` 是 02 纵向切片与 04 步骤 1–6、8–10 的实现；
-- 原型模块（`metronome.py` / `record.py` / `io_gate.py` / `types.py` / `judgment.py` 等）**不被 kernel 复用**，也暂不迁移；
-- 原型的 tick 语义是“I/O 文件变了或时钟到点才走下一步”，它不是 kernel 的 scheduler；UI 里的“tick 时间线”是展示概念，先由 `/preview` 的 mock 承载。
+| [`kernel/`](kernel/README.md) | **唯一实现**：指令文本、心跳、授权、快照、台账、本地 HTTP、time travel | 317 |
+| `__init__.py` | **空包**：所有入口按模块取，不重导出 | — |
 
 ```text
 src/reassay/
-├── kernel/         可运行的 v1 内核
-├── metronome.py    原型节拍器（tick）
-├── io_gate.py      原型 I/O 文件面
-├── record.py       原型两段式记录
-├── types.py        原型值类型
-├── judgment.py     行为判定：只有拒绝
-├── sandbox.py      原型第二层边界
-└── runners.py      原型外部程序执行
+├── __init__.py     空包（只写文档，不导名字）
+└── kernel/         可运行的唯一内核
 ```
 
-入口：[`src/README.md`](../README.md) · [kernel](kernel/README.md) · [03 kernel 文档](../../docs/03-kernel.md) · [01 需求](../../docs/01-requirements.md)。
+## 为什么删原型
+
+- 它与 kernel 是**两套内核**，01 写明"不被复用"，两条路径从未接通；
+- 唯一有独特能力的是 tick 语义——**已经搬进 `kernel/tick.py`**（起跳 / 落地，两次一组）；
+- `EvidenceRuleMissing` 搬进了 `kernel/evidence.py`（语义核验"规则未定所以不判断"）；
+- 删掉它顺带消掉一处冲突：原型 `runners.run_bash` 用 `shell=True`，与 01 §6.3 已定的
+  "名义 bash、`shell=False`、只跑注册项"相反。
+
+墓碑（曾经有什么、为什么不够）在 [05 §4.13](../../docs/05-module-map.md)。
+
+入口：[`src/README.md`](../README.md) · [kernel](kernel/README.md) · [03 kernel 文档](../../docs/03-kernel.md) · [06 接口契约](../../docs/06-interface.md) · [01 需求](../../docs/01-requirements.md)。

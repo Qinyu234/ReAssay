@@ -1,8 +1,8 @@
 # Reassay 模块地图
 
-**更新：** 2026-10-30（含当天精简后的重测）
+**更新：** 2026-10-30（精简 + 删除两轮之后的现状）
 **状态：** 现状记录。**只描述代码现在是什么样，不承诺它应该是什么样。**
-**目的：** 把散在 44 个 Python 文件、12 个 TypeScript 文件里的职责画成图，让"这一段属于哪一层、和谁耦合、缺什么"能一眼看到。
+**目的：** 把散在 33 个 Python 文件、12 个 TypeScript 文件里的职责画成图，让"这一段属于哪一层、和谁耦合、缺什么"能一眼看到。
 
 > **维护边界：** 判据在 [01-requirements.md](01-requirements.md)，层级职责在 [02-architecture.md](02-architecture.md)，机制选型在 [04-design.md](04-design.md)，kernel 实现记录在 [03-kernel.md](03-kernel.md)。**本文不写判据、不选机制**；它只回答一个问题：**代码长什么样。**
 > 目录重排**尚未发生**：本文 §5 的清单是候选，等人类拍板。当天已按"零行为变化"删掉了几处重复（§5.4 / §5.5 标了"已处理"）。
@@ -22,11 +22,11 @@
 
 **图的读法**：实线 = 有依赖；虚线 = 只是语义引用或需要同时打开。§3.1 那张依赖图**严格按 import 抽**，其余图按语义画。方框里的数字是该文件行数（`git ls-files` + `Measure-Object -Line` 口径，只数 `src` / `web/src` / `tests` / `desktop/src-tauri/src` / `scripts`）。
 
-**这份文档怎么验证的**：24 个 Mermaid 块都用真实的 Mermaid 11 解析器跑过（`mermaid.parse`），并逐个渲染成图检查过布局——**不是靠肉眼数括号**。检查脚本不留在仓库里，方法见 §7。
+**这份文档怎么验证的**：当初的 24 个 Mermaid 块都用真实的 Mermaid 11 解析器跑过（`mermaid.parse`），并逐个渲染成图检查过布局——**不是靠肉眼数括号**。2026-10-30 删掉原型与四个模块后剩 **19 个块**，改动过的块（§1、§2、§3.1、§4.6、§5 相关的）按同样方法重跑过；没有重跑的只改了文字。检查脚本不留在仓库里，方法见 §7。
 
 ---
 
-## 1. 总览：一个仓库，三个执行体，两套内核
+## 1. 总览：一个仓库，三个执行体，**一套内核**
 
 ```mermaid
 flowchart TB
@@ -44,14 +44,12 @@ flowchart TB
         PVR["预览骨架 /preview<br/>store 425 · render 811<br/>types 225 · fixtures 800 · main 387<br/>mock，不发请求"]
     end
 
-    subgraph PY["Python src/reassay/ · 12,017 行 · mypy strict 39 文件"]
-        direction TB
-        K["kernel/ · 10,895 行 · 36 文件<br/>当前唯一的权威路径<br/>统一 instruction → 授权 → 执行 → 记录"]
-        P["原型 · 2,469 行 · 8 文件<br/>metronome / record / io_gate<br/>types / runners / sandbox<br/>judgment / __init__"]
+    subgraph PY["Python src/reassay/ · 9,809 行 · mypy strict 33 文件"]
+        K["kernel/ · 9,794 行 · 32 文件<br/>**唯一的路径**<br/>指令文本 → 授权 → 执行 → 记录"]
     end
 
     subgraph STORE["状态与外部世界"]
-        S1["&lt;state&gt;/ 状态目录<br/>objects · snapshots.jsonl<br/>facts.jsonl · actions.jsonl<br/>tasks.jsonl · grants.jsonl"]
+        S1["&lt;state&gt;/ 状态目录<br/>objects · snapshots.jsonl<br/>facts.jsonl · actions.jsonl<br/>tasks.jsonl · grants.jsonl · ticks.jsonl"]
         S2["PostgreSQL（可选）<br/>六张表 · 分区 · SKIP LOCKED"]
         S3["git 仓 repo/（dulwich）<br/>commit 链 · worktree"]
         S4["OS<br/>AppContainer · USN · RDCW · ReFS"]
@@ -61,30 +59,33 @@ flowchart TB
     H1 --> APP
     H1 --> PVR
     TAURI -->|"localhost HTTP + token"| APP
-    APP -->|"/v1/*"| K
+    APP -->|"/v1/commands"| K
     K --> S1
     K --> S2
     K --> S3
     K --> S4
-    P -.->|"不被 kernel 复用"| K
-    P --> S4
-
-    classDef proto stroke-dasharray: 5 5
-    class P proto
 ```
 
-**三个执行体**：桌面壳（只管拉窗口）、HTTP 服务（`kernel/server.py`）、内核（`kernel/session.py`）。**两套内核**：`kernel/` 是当前路径；`metronome` / `record` / `io_gate` 是 2026-10-26 的原型，03 §1 写明"不被新内核复用，两条路径暂不互通"。
+**三个执行体**：桌面壳（只管拉窗口）、HTTP 服务（`kernel/server.py`）、内核（`kernel/session.py`）。
+**2026-10-30 起只有一套内核**：`metronome` / `record` / `io_gate` 那一套原型连同它的测试一起删掉了
+（原型里唯一的独有能力——tick 语义——已经在 `kernel/tick.py` 里）。在这里记一笔是因为**删掉的
+东西不该从图里悄悄消失**：它们在 `fd0cfa9` 之前一直存在，读旧文档的人需要知道去哪了。
 
 **规模对照**（行数含 docstring，这个仓库 docstring 占比很高，不能当逻辑量读）：
 
-| 部分 | 文件 | 行数 | 测试 |
+| 部分 | 文件 | 行数 |
+|---|---|---|
+| `src/reassay/kernel/` | 32 | 9,794 |
+| `src/reassay/` 其余 | 1（空包 `__init__.py`） | 15 |
+| `web/src/` | 12 | 3,521 |
+| `desktop/src-tauri/src/` | 1 | 258 |
+| `scripts/` | 4 py + 5 sh | 234 |
+| `tests/` | 31（30 个 `test_*.py` + `conftest.py`） | 4,255（**317 个用例：306 passed、11 skipped**） |
+
+| 删除前后 | Python 文件 | 行数 | 用例 |
 |---|---|---|---|
-| `src/reassay/kernel/` | 36 | 10,517 | 约 150 个，见 §3.4 |
-| `src/reassay/` 原型 | 8 | 2,469 | 约 290 个，见 §3.4 |
-| `web/src/` | 12 | 3,521 | 无（只做 `tsc --noEmit` + 构建） |
-| `desktop/src-tauri/src/` | 1 | 258 | 无 |
-| `scripts/` | 4 py + 5 sh | 234 | 无 |
-| `tests/` | 62 | 8,365 | **698 个测试**（696 passed、2 skipped） |
+| 删之前（`e46ef64`） | 44 | 12,276 | 759 |
+| 删之后（`fd0cfa9`） | 33 | 9,809 | 317 |
 
 ---
 
@@ -111,53 +112,38 @@ flowchart TB
     end
 
     subgraph L4["L4 能力、授权与效应边界"]
-        GR["grants.py 427<br/>Capability·Grant·GrantLedger"]
-        POL["policy.py 448<br/>Cedar 形状子集（未接入）"]
-        APP["appcontainer.py 680<br/>OS 兜底（未接入）"]
-        REFS["refs.py 136"]
-        MON["monitor.py 471"]
+        GR["grants.py 370<br/>Capability·Grant·GrantLedger"]
+        CMD["command.py 154<br/>指令文本解析（纯函数）"]
+        APP["appcontainer.py 603<br/>OS 兜底（未接入）"]
+        REFS["refs.py 118"]
+        MON["monitor.py 414"]
     end
 
     subgraph L3["L3 控制与协调"]
-        SES["session.py 974<br/>Kernel.submit 唯一入口"]
-        ACT["actions.py 379<br/>pending 三态·租约"]
-        BUD["budget.py 165"]
-        TASK["tasks.py 278<br/>task 只是 execution 索引"]
+        SES["session.py 949<br/>Kernel.submit 唯一入口"]
+        ACT["actions.py 334<br/>pending 三态·租约"]
+        BUD["budget.py 128"]
+        TASK["tasks.py 242<br/>task 只是 execution 索引"]
+        TICK["tick.py 303<br/>起跳 / 落地"]
     end
 
     subgraph L5["L5 状态、版本与证据"]
-        ST["state.py 491<br/>快照·CAS·diff"]
-        OBJ["objects.py 105"]
-        PER["persist.py 582<br/>文件后端"]
-        PG["ledger_pg.py 1047<br/>PG 后端"]
-        GHG["git_history.py 490"]
-        TT["time_travel.py 173"]
-        FAC["facts.py 276"]
-        EVI["evidence.py 212"]
-        ATT["attestation.py 360"]
-        BUN["bundle.py 202"]
-        TRC["trace.py 114"]
-        TL["timeline.py 142"]
-        RPL["replay.py 336<br/>无调用方"]
-        QRY["query.py 185<br/>无调用方"]
+        ST["state.py 409<br/>快照·CAS·diff"]
+        OBJ["objects.py 73"]
+        PER["persist.py 526<br/>文件后端"]
+        PG["ledger_pg.py 953<br/>PG 后端"]
+        GHG["git_history.py 428"]
+        TT["time_travel.py 141"]
+        FAC["facts.py 242"]
+        EVI["evidence.py 181"]
+        ATT["attestation.py 305"]
+        BUN["bundle.py 174"]
+        TRC["trace.py 90"]
+        TL["timeline.py 112"]
     end
 
-    subgraph L1["L1 工作契约"]
-        CON["contracts.py 264<br/>Goal·Eval·Policy·IntentConfig（无调用方）"]
-    end
-
+    L1["L1 工作契约：空（contracts.py 已删）"]:::empty
     L2["L2 Meta / Bootstrap：空"]:::empty
-
-    subgraph PROTO["原型：另一套内核，不与上面复用"]
-        MET["metronome.py 722"]
-        REC["record.py 314"]
-        IOG["io_gate.py 273"]
-        TYP["types.py 691"]
-        RUN["runners.py 98"]
-        SBX["sandbox.py 184"]
-        JDG["judgment.py 82"]
-        PVR["web/ preview<br/>mock，不发请求"]
-    end
 
     WEBAPP -->|HTTP| SRV
     DESK -->|拉起进程| SERVE
@@ -168,6 +154,8 @@ flowchart TB
     TUI --> IF
     REN --> ROWS
     IF --> ROWS
+    IF --> CMD
+    IF --> TICK
     CLI --> TL
     IF --> SES
     IF --> GHG
@@ -179,7 +167,7 @@ flowchart TB
     SES --> FAC
     SES --> EVI
     SES --> ST
-    POL --> GR
+    TICK --> ROWS
     PER --> SES
     PG --> PER
     GHG --> ST
@@ -189,30 +177,29 @@ flowchart TB
     BUN --> ATT
     BUN --> FAC
     EVI --> OBJ
-    JDG --> EVI
-    TYP --> MET
-    RUN --> SBX
-    RUN --> MET
 
     classDef empty stroke-dasharray: 5 5,fill:#fafafa
-    classDef proto fill:#f7f7f7
-    class MET,REC,IOG,TYP,RUN,SBX,JDG,PVR proto
 ```
 
-图上**每一层的方框里都写着"未接入 / 无调用方"**——这不是设计意图，是 import 图直接读出来的结果。**L2 和 L0 是空的**；L4 的两个大头（`policy` / `appcontainer`）都不在 `session.submit` 的路径上。
+**2026-10-30 删掉的东西留在图外，记在这段话里**：`policy.py`（448 行，L4 的判定引擎）、
+`replay.py`（284）、`contracts.py`（206，L1 唯一的内容）、`query.py`（159），以及整个原型
+（`metronome` / `record` / `io_gate` / `types` / `runners` / `sandbox` / `judgment`）。
+**L1 因此又空了**——这不是进步，是承认它还没做。H5 / H6 / X-14 依旧没有任何代码在强制。
 
 ### 2.1 按层清点
 
 | 层 | 现有模块 | 缺口（只记"空"，不在这里裁决） |
 |---|---|---|
 | **L0** 产品目的 | 无代码（只有 `01` 的文字） | 不变量 H1–H6 没有任何一个被代码强制；见 §5.3 |
-| **L1** 工作契约 | `contracts.py`（数据类 + GoalEvalMap） | 无 Bootstrap；Eval/Policy 是数据结构，没有运行器 |
+| **L1** 工作契约 | **空** | Goal / Eval / Policy / IntentConfig 的数据结构也删了；01 §6.6 定的是"地基完成后才做" |
 | **L2** Meta / Bootstrap | **空** | `01 §6.6` 已定"后置" |
-| **L3** 控制与协调 | `session.py`（`submit` 一趟走完）、`actions.py`、`budget.py`、`tasks.py` | **没有节拍器**：kernel 里没有 tick；没有两层批；没有并发调度（`grep parallel\|threading` 只有 3 处，全是 `threading.Lock` 或监控线程） |
-| **L4** 能力与效应 | `grants.py`、`policy.py`、`appcontainer.py`、`refs.py`、`monitor.py` | **没有注册表**（只有 `read`/`write` 两项硬编码）、**没有机密带（H5）**、没有执行能力、`policy.py` 与 `grants.py` 不在主路径上 |
-| **L5** 状态与证据 | 13 个模块，最重的一层 | `replay.py`、`query.py` 无调用方；time travel 只有 commit/fork/undo，没有"重算"分支 |
-| **L6** 交互与接入 | `interface.py`、`server.py`、`tui.py`、`render.py`、`cli.py`、`web/`、`desktop/` | 没有"等人裁决"的呈现路径（X-14） |
+| **L3** 控制与协调 | `session.py`（`submit` 一趟走完）、`actions.py`、`budget.py`、`tasks.py`、`tick.py` | **没有调度器**：心跳的起跳/落地要调用方显式推；没有两层批；没有并发仲裁 |
+| **L4** 能力与效应 | `grants.py`、`command.py`、`appcontainer.py`、`refs.py`、`monitor.py` | **没有注册表**（只有 `read`/`write` 两项硬编码）、**没有机密带（H5）**、没有执行能力 |
+| **L5** 状态与证据 | 12 个模块，仍是最重的一层 | time travel 只有 commit/fork/undo，没有"重算"分支；记录-重放已删 |
+| **L6** 交互与接入 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`tui.py`、`render.py`、`cli.py`、`web/`、`desktop/` | 没有"等人裁决"的呈现路径（X-14） |
 | **验证平面** | 没有模块；只有 `tests/` | 设计期 Goal-Eval 校验、运行期证据核验都还没有设施 |
+
+---
 
 ---
 
@@ -230,10 +217,7 @@ flowchart LR
         ACT["actions"]
         BUD["budget"]
         FAC["facts"]
-        CON["contracts"]
-        RPL["replay"]
         ATT["attestation"]
-        QRY["query"]
         REFS["refs"]
         APP["appcontainer"]
         TASK["tasks"]
@@ -247,7 +231,6 @@ flowchart LR
         EVI["evidence"]
         GHG["git_history"]
         BUN["bundle"]
-        POL["policy"]
         PER["persist"]
         TTL["timeline"]
         PG["ledger_pg"]
@@ -275,7 +258,6 @@ flowchart LR
     ST --> PER
     ST --> PG
     OBJ --> EVI
-    POL --> GR
     GR --> SES
     ACT --> SES
     BUD --> SES
@@ -316,17 +298,16 @@ flowchart LR
     SRV --> SERVE
     TUI --> IF
     TTL --> CLI
-    JDG["judgment.py（包外上一层）"] --> EVI
     classDef leaf fill:#f7f7f7
     class LEAF leaf
 ```
 
 **四条要读出来的事实**：
 
-1. **`session.py` 是扇入中心**（9 条入边），而它又被 `persist` 与 `ledger_pg` 反向 import（`from .session import Kernel`）。**这是一个环**：`session → facts / actions / state`，`persist → session`。
+1. **`session.py` 是扇入中心**，而它又被 `persist` 与 `ledger_pg` 反向 import（`from .session import Kernel`）。**这是一个环**：`session → facts / actions / state`，`persist → session`。
 2. **`rows.py` 是 2026-10-30 新增的中间层**：行的形状与 `to_json` 从 `interface` 搬了出来，于是 `render`（TUI 渲染）与 `tui` **不再依赖 `Gateway`**——它们只要行。
 3. **`api.py` 与 `server.py` 分开之后**，`dispatch()` 可以脱离 socket 单独调用；`serve.py` 只依赖 `server`，`python -m reassay.kernel.server` 由 `kernel/__main__.py` 转给 `serve.main`。
-4. **`policy` → `grants` 是唯一一条指向 L4 内部的边**，而 `grants` 的主路径（`GrantLedger.authorize`）**并不经过 `policy`**。判定引擎 448 行，`session.submit` 走的是 `GrantLedger` 自己的规则链。
+4. **`command.py` 现在只依赖标准库**（叶子）。这是删掉 `to_instruction()` 换来的：它以前要靠延迟导入 `Instruction` 才能不形成环，现在根本不需要认识它。
 
 ### 3.2 一条指令的完整调用链（`/v1/commands`）
 
@@ -413,19 +394,22 @@ flowchart LR
 
 ### 3.4 测试归属
 
+**2026-10-30 之前这里有 60 个测试文件、一半行数压在原型上；删干净之后只剩 30 个，全部对着在跑的代码。**
+
 | 被测对象 | 测试文件 | 行数 |
 |---|---|---|
-| `kernel/session.py` | `test_kernel_session` `test_kernel_conflict_feedback` `test_mutation_killers` | 459 + 102 + 230 |
-| `kernel/interface.py` | `test_kernel_interface` `test_kernel_wire_format` | 171 + 268 |
-| `kernel/server.py` | `test_kernel_server` | 391 |
+| `kernel/session.py` | `test_kernel_session` `test_kernel_conflict_feedback` | 459 + 102 |
+| `kernel/interface.py` / `rows.py` | `test_kernel_interface` | 171 |
+| `kernel/api.py` / `server.py` / `serve.py` | `test_kernel_server` `test_kernel_tick_server` | 439 + 120 |
+| `kernel/command.py` / `tick.py` | `test_kernel_command` `test_kernel_tick` | 143 + 150 |
 | `kernel/persist.py` / `pg` / `git` / `time_travel` | `test_kernel_persist` `test_kernel_pg` `test_kernel_git` `test_kernel_commit` `test_kernel_checkpoint` `test_kernel_time_travel` | 354 + 207 + 153 + 129 + 61 + 109 |
-| `kernel/state.py` / `objects.py` | `test_kernel_state` `test_kernel_objects` `test_ref_identity` | 192 + 42 + 183 |
-| `kernel/grants.py` / `policy.py` | `test_kernel_grants` `test_kernel_policy` `test_kernel_budget` | 239 + 194 + 75 |
-| `kernel/facts.py` / `evidence` / `attestation` / `bundle` | `test_kernel_facts` `test_kernel_evidence` `test_kernel_attestation` `test_kernel_bundle` `test_verify_shape` | 76 + 97 + 84 + 77 + 118 |
-| `kernel/tasks.py` | `test_kernel_tasks` | 125 |
-| 原型 `metronome` / `io_gate` / `record` / `types` | 24 个 `test_*.py`（不含 `test_kernel_*`、`test_sandbox`） | **约 4,164** |
+| `kernel/state.py` / `objects.py` | `test_kernel_state` `test_kernel_objects` | 192 + 42 |
+| `kernel/grants.py` / `budget.py` / `actions.py` | `test_kernel_grants` `test_kernel_budget` `test_kernel_actions` | 239 + 75 + 135 |
+| `kernel/facts.py` / `evidence` / `attestation` / `bundle` | `test_kernel_facts` `test_kernel_evidence` `test_kernel_attestation` `test_kernel_bundle` | 76 + 97 + 84 + 77 |
+| 跨模块的静态约束 | `test_module_boundaries` | 80 |
 
-**一半的测试行数在原型上，而原型不在 kernel 路径里。** 这是 §5.1 第一条的直接证据。
+**没有"测了但没人用"的测试了**——这是删除那一轮最大的直接收益：以前约 4,164 行测试在守一个
+不被复用的原型。
 
 ---
 
@@ -494,7 +478,8 @@ flowchart TB
 
 - `submit` 一个函数里七个阶段，任何一处改动都要读完整 360 行；
 - 处理器表与注册表**两处登记**（`Capability` 一处、`_handlers` 一处），可以不一致；
-- `PolicyGrantIssuer`（`policy.py`）没有被接进来，授权判定走的是 `GrantLedger` 里的直白规则。
+- **没有任何判定策略**：授权只校验已经发出的 grant（`GrantLedger` 的直白规则链）。
+  曾经有一台 Cedar 形状引擎（`policy.py`），从没接进来，已删（§4.12）。
 
 ---
 
@@ -665,7 +650,7 @@ flowchart LR
 
 ---
 
-### 4.6 `kernel/grants.py` + `policy.py` — 登记、授权与判定
+### 4.6 `kernel/grants.py` — 登记、授权（**现在只有这一套**）
 
 ```mermaid
 flowchart TB
@@ -696,28 +681,10 @@ flowchart TB
     G3 --> G4
 ```
 
-`policy.py` 是一个**位置不同**的独立子系统：
-
-```mermaid
-flowchart LR
-    subgraph POLX["policy.py 448 · Cedar 形状子集"]
-        P1["PolicyRequest / Condition / PolicyRule"]
-        P2["PolicySet：add / remove / link / unlink"]
-        P3["decide()：forbid 覆盖 permit，默认 deny"]
-        P4["PolicyTemplate.instantiate = 可撤销授权"]
-        P5["PolicyGrantIssuer：由策略签发 grant"]
-        P6["validate(registry)：只校验能力名/版本/前缀"]
-    end
-
-    P4 --> P2
-    P2 --> P3
-    P5 --> P2
-    P6 -.-> R1
-```
-
-**一句实话**：`grants.py` 的 `authorize` 是一条直白规则链（能力 → 路径前缀 → 有效期 → 预算 → 快照），`policy.py` 是另一套完整的 Cedar 形状引擎，**两者没有接上**：`decide()` 和 `PolicyGrantIssuer` 都没有被 `session.submit` 调用。`test_kernel_policy` 194 行测的是 `policy.py` 自己，`test_kernel_grants` 239 行测的是 `grants.py`。
-
-**这决定了它的地位**：`policy.py` 里的类型（`PolicyRequest`、`PolicyRule`）确实 import 自 `grants.py`，所以 §3.1 图上有 `policy → grants` 一条边；但那是**类型依赖**，不是"判定已经接进主路径"。真要接，得回答 01 §6.3 仍未定的"谁在什么条件下发 grant"。
+**一句实话**：`grants.py` 的 `authorize` 是一条直白规则链（能力 → 路径前缀 → 有效期 → 预算 → 快照）。
+**它没有判定策略**：只校验**已经发出的** grant，谁来发、在什么条件下发，01 §6.3 仍未定，
+所以这里也没有。`policy.py` 曾经是一套完整的 Cedar 形状引擎（448 行），**从未接进这条链**，
+2026-10-30 删掉了（见 §4.12）。真要接，得先回答同一个问题。
 
 ---
 
@@ -915,147 +882,44 @@ flowchart LR
 
 ---
 
-### 4.12 `kernel/replay.py` + `query.py` + `contracts.py` — 三个孤立模块
+### 4.12 2026-10-30 删掉的：`policy.py` / `replay.py` / `contracts.py` / `query.py`
 
-```mermaid
-flowchart LR
-    subgraph RP["replay.py 336"]
-        R1["ReplayStore：wire JSON 存取"]
-        R2["replay_key(request, attempt)"]
-        R3["record_call / replay_call"]
-        R4["ReplayReport：三粒度<br/>default_decision / default_tools"]
-    end
+**这一节不是"还留着的小节"，是墓碑。** 四个模块各写了几百行，但没有任何进入运行路径的
+import——不连 `kernel/__init__.py` 的重导出都没有调用方。删之前的样子记在这里，是因为
+**以后要重写它们时，得知道曾经有什么、为什么不够**：
 
-    subgraph QY["query.py 185（可选 duckdb）"]
-        Q1["LedgerQuery：只读 SQL"]
-        Q2["summary / pending / recent_facts / facts_by_kind"]
-        Q3["export_parquet / dump_jsonl"]
-    end
+| 模块 | 行数 | 里面有过什么 | 为什么删 |
+|---|---|---|---|
+| `policy.py` | 384 | Cedar 形状子集：`PolicyRequest` / `Condition` / `PolicyRule` / `PolicySet.decide()`（forbid 覆盖 permit）/ `PolicyTemplate.instantiate` / `PolicyGrantIssuer` | `GrantLedger.authorize` 走的是自己的直白规则链，**`decide()` 从来没有被 `session.submit` 调用**。两套授权只能留一套，留的是在跑的那套 |
+| `replay.py` | 284 | `ReplayStore`（wire JSON 存取）/ `replay_key` / `record_call` / `replay_call` / 三粒度 `ReplayReport` | "每一步能复原"现在靠**存原始指令文本 + 快照**（06 §5），不需要第二套 wire 记录 |
+| `contracts.py` | 206 | `Goal` / `Eval` / `GoalEvalMap` / `IntentConfig` / `EvaluationContract.pin()` / `OptimizationRun` | 01 §6.6 定的是"地基完成后才做"；先写数据结构等于替人类拍板 |
+| `query.py` | 159 | `LedgerQuery`：DuckDB 只读 SQL（`summary` / `pending` / `facts_by_kind` / `export_parquet`） | 可选依赖、没有入口。真要查账，`/v1/view` 与 `cli.py` 已经够用 |
 
-    subgraph CT["contracts.py 264（L1）"]
-        C1["Goal / EvalCriterion / Eval"]
-        C2["GoalEvalMap：uncovered / require_covered"]
-        C3["Policy / ConfigStatus / IntentConfig"]
-        C4["EvaluationContract.pin()"]
-        C5["OptimizationRun：assert_contract<br/>reject_attempt"]
-    end
-
-    RP --> XX["没有被任何模块 import"]
-    QY --> XX
-    CT --> XX
-```
-
-**这三个模块各写了几百行，但没有任何模块 import 它们。** `contracts.py` 唯一的使用者是 `01` 的文字和 `test_kernel_contracts`。这是 §5.1 第二条的证据。
+**共同点：都有测试、都能跑，但没有一个在调用链上。** 判据是"能不能从调用链证明它存在"，
+不是"有没有测试"——这是这一轮删除的标准。
 
 ---
 
-### 4.13 原型：`metronome.py` — 唯一实现了节拍器的地方
+### 4.13 已删的原型：`metronome` / `record` / `io_gate` / `types` / `runners` / `sandbox` / `judgment`
 
-```mermaid
-flowchart TB
-    subgraph MC["Metronome.tick()"]
-        M1{"文件变了? 或 到点了?"}
-        M1 -->|都不成立| M2["advanced=False"]
-        M1 -->|任一成立| M3["① 推进拍号 → Snapshot（带 wall）"]
-        M3 --> M4["② 读出 read_seq 之后的新指令"]
-        M4 --> M5["③ 乱序检查：同文件 seen_at 反序"]
-        M5 --> M6["④ conflict 检查：双写 → 两者都 pending"]
-        M6 --> M7["⑤ 执行：逐条 _execute"]
-        M7 --> M8["⑥ read_seq 拍末才前进<br/>→ Tick"]
-    end
+**这一节也是墓碑。** 7 个文件、2,467 行、约 4,164 行测试，2026-10-26 的上一版内核：
 
-    subgraph VT["VirtualText（虚拟文件树）"]
-        V1["read / apply / check / fingerprint"]
-        V2["snapshot_state / clone"]
-        V3["checkpoint / restore"]
-    end
+| 文件 | 行数 | 里面有过什么 | 现在在哪 |
+|---|---|---|---|
+| `metronome.py` | 560 | `Metronome.tick()`：文件变了或到点了才推进；一拍一快照、`read_seq` 拍末前进 | **搬进了 `kernel/tick.py`**（起跳/落地），这是唯一有独有能力的文件 |
+| `types.py` | 518 | 不可变值类型（`Instruction` / `Workspace` / `Lock` / `Kind` …） | 与 `kernel` 的同名类**语义不同**，两套并存只会让人看错 |
+| `io_gate.py` | 211 | I/O 面：截取 / 切分 / 截断 / 类型注册 | kernel 里没有 I/O 面（指令从 HTTP 直进） |
+| `record.py` | 252 | 两段式历史：`pending` → `resolved` | `kernel/actions.py` 的三态 + `facts.py` 的哈希链是现行做法 |
+| `runners.py` | 68 | `run_bash`：`subprocess.run(shell=True)` | **与 01 §6.3 相反**（用户已定 `shell=False`、只跑注册项）。删掉它顺带消掉了一处"唯一能执行的地方恰好违反已定方向" |
+| `sandbox.py` | 132 | 三种 `SandboxMode` + `Backend` 协议 | `kernel/appcontainer.py` 是现行的 OS 门 |
+| `judgment.py` | 54 | `EvidenceRuleMissing` + `authority_is_unresolved()` | `EvidenceRuleMissing` **留下并搬进 `kernel/evidence.py`**，其余删掉 |
 
-    subgraph CK["Clock"]
-        K1["LocalClock（time.time）"]
-        K2["FakeClock（advance）"]
-    end
-
-    MC --> VT
-    MC --> CK
-    M7 --> EX["executor 参数<br/>默认 handle_text_verb（只记录）<br/>显式传 run_with_bash 才真跑"]
-```
-
-**01 §6.1 说"heartbeat 并发沿用原型规则"，规则就在这一个文件里**：一拍一快照、快照在动手之前定、`read_seq` 拍末才前进。kernel 里没有对应实现。
+**唯一被留下的东西**：`EvidenceRuleMissing`——语义核验"规则未定所以不判断"用的类型。
+它现在住在唯一使用它的地方，不再依赖原型。
 
 ---
 
-### 4.14 原型：`judgment.py` + `sandbox.py` + `runners.py`
-
-```mermaid
-flowchart TB
-    subgraph JDG2["judgment.py 82"]
-        J1["EvidenceRuleMissing"]
-        J2["DecisionKind / Decision"]
-        J3["authority_is_unresolved()"]
-        J4["没有分支、只有一个入口<br/>『接收参数就是承诺』"]
-    end
-
-    subgraph SBX2["sandbox.py 184"]
-        S0["SandboxMode<br/>READ_ONLY / WORKSPACE_WRITE / DANGER_FULL_ACCESS"]
-        S1["enforce(command, mode, root, backend)"]
-        S2{"有可用后端?"}
-        S2 -->|有| S3["返回受限 argv"]
-        S2 -->|无| S4["SandboxUnavailableError<br/>绝不回退裸跑"]
-        S5["Backend 协议 / NoBackend"]
-    end
-
-    subgraph RUNX["runners.py 98"]
-        R0["run_bash(command, mode=READ_ONLY, root, cwd)"]
-        R1["enforce() → subprocess.run(shell=True)"]
-        R2["超时 30 s，不吞异常"]
-        R3["唯一真正执行外部程序的地方"]
-    end
-
-    S1 --> R0
-    R0 --> R1
-    J1 --> EVB["kernel/evidence.py<br/>唯一的跨路径引用"]
-```
-
-**这里有一个和 01 §6.3 冲突的实现**：`runners.run_bash` 是 `shell=True`。用户 2026-10-30 已定"`bash` 是名义工具，不是 shell，`shell=False` 只跑注册项 argv"。**原型与已定方向不一致，而 kernel 里根本没有执行能力**，所以这个冲突现在是悬空的。
-
----
-
-### 4.15 原型：`io_gate.py` + `record.py` + `types.py`
-
-```mermaid
-flowchart LR
-    subgraph IOG2["io_gate.py 273（唯一外部面）"]
-        I1["default_registry()"]
-        I2["slice_text()：定位 + 切分 + 截断"]
-        I3["parse_instructions()"]
-        I4["IoFile / FakeIoFile / FileIoFile"]
-    end
-
-    subgraph REC2["record.py 314（两段式历史）"]
-        R1["PENDING → VERIFIED"]
-        R2["supersede：旧条目留着"]
-        R3["没有 DRAFT"]
-    end
-
-    subgraph TYP2["types.py 691（值类型）"]
-        T1["Kind / InstructionVerb / Status / Conflict"]
-        T2["Slicing / InstructionKind / InstructionRegistry"]
-        T3["Instruction / Outcome / Lock / Workspace"]
-        T4["Snapshot / Provenance / Evidence / Entry / Tick"]
-        T5["digest() / Ref"]
-    end
-
-    I2 --> T2
-    I3 --> T3
-    R1 --> T4
-    IOG2 --> REC2
-    REC2 --> MET2["metronome"]
-    TYP2 --> MET2
-```
-
----
-
-### 4.16 `web/src/` 真实工作台
+### 4.14 `web/src/` 真实工作台
 
 ```mermaid
 flowchart TB
@@ -1125,7 +989,7 @@ flowchart TB
 
 ---
 
-### 4.17 `web/src/preview/` 预览骨架
+### 4.15 `web/src/preview/` 预览骨架
 
 ```mermaid
 flowchart TB
@@ -1174,7 +1038,7 @@ flowchart TB
 
 ---
 
-### 4.18 `desktop/src-tauri/src/main.rs`
+### 4.16 `desktop/src-tauri/src/main.rs`
 
 ```mermaid
 flowchart TB
@@ -1195,64 +1059,54 @@ flowchart TB
 
 ## 5. 散装清单
 
-按"值得处理的程度"排序。**每一条都给出证据（文件 + 行 + 数字），不给解决方案**——方案需要人类拍板（本轮不改目录）。
+按"值得处理的程度"排序。**每一条都给出证据（文件 + 行 + 数字），不给解决方案**——方案需要人类拍板。
 
-### 5.1 零调用方的模块（448 + 336 + 264 行）
+### 5.1 零调用方的模块：**已清空**
 
-**2026-10-30：人类选了"只做零行为变化的减法"，所以这一节一个模块都没删。** 下表仍是现状，等待拍板。
+`fd0cfa9` 删掉了 `policy.py`（384）/ `replay.py`（284）/ `contracts.py`（206）/ `query.py`（159），
+共 **1,033 行**。它们唯一的调用方是 `kernel/__init__.py` 的重导出。**这一节现在是空的。**
 
-| 模块 | 行数 | 谁 import 它 |
+### 5.2 两套并行的东西：**只剩一处**
+
+| 现象 | 证据 | 状态 |
 |---|---|---|
-| `kernel/policy.py` | 384 | 只有 `grants.py` 一行 `from .grants import ...` 的反向；`PolicySet` / `PolicyGrantIssuer` **没有调用方** |
-| `kernel/replay.py` | 284 | **无**（只有 `test_kernel_replay`） |
-| `kernel/contracts.py` | 206 | **无**（只有 `test_kernel_contracts`） |
-| `kernel/query.py` | 159 | **无**（只有 `test_kernel_query`） |
-
-合计约 **1,033 行**没有进入任何运行路径。它们不是死代码（都有测试、都有对应需求），但**读者无法从调用链知道它们存不存在**。
-
-### 5.2 两套并行的东西
-
-| 现象 | 证据 | 代价 |
-|---|---|---|
-| **两套内核** | `metronome` / `record` / `io_gate`（2,469 行，8 文件） vs `kernel/`（10,895 行，36 文件）；03 §1 写明"不被复用，两条路径暂不互通" | 约 4,164 行测试压在原型上；**tick 语义只在原型里有** |
-| **两套授权** | `grants.GrantLedger.authorize`（主路径） vs `policy.PolicySet.decide`（未接入） | 448 行的判定引擎不可达 |
-| **两套视图清单** | `tui._MODES = snapshot/diff/facts/pending` vs `web.render.Tab = overview/diff/facts/pending/tasks` | 加一个视图要改两处，且两处不一致 |
-| **两套执行路径** | `runners.run_bash`（`shell=True`，原型） vs 01 §6.3 已定的"最小 bash、`shell=False`、只跑注册项" （未实现） | 唯一能执行的地方恰好违反已定方向 |
+| ~~两套内核~~ | 原型 vs `kernel/` | **已消除**：原型 7 个文件连同约 4,164 行测试一起删掉（§4.13） |
+| ~~两套授权~~ | `GrantLedger.authorize` vs `PolicySet.decide` | **已消除**：删的是没接进来的那一套（§4.12） |
+| ~~两套执行路径~~ | `runners.run_bash`（`shell=True`） | **已消除**：随 `runners.py` 一起删掉 |
+| **两套视图清单** | `tui._MODES = snapshot/diff/facts/pending` vs `web.render.Tab = overview/diff/facts/pending/tasks` | **还在**：加一个视图要改两处，且两处不一致 |
 
 ### 5.3 有纪律、没有强制的不变量
 
-**2026-10-30 之后，"tick 粒度"这一行已经从"只有原型"变成"kernel 里有"，但其余四条没变。**
+**删掉四个模块不改变这一节任何一条**——H5 / H6 / X-14 依旧是纪律，不是判定点。
 
 | 不变量 | 现在由什么保证 | 缺什么 |
 |---|---|---|
 | **H2 目标不是授权** | `session.submit` 的顺序（授权在 handler 之前） | **成立**，且有测试 |
 | **H3 做了不是做对了** | EXECUTION 与 VERIFICATION 分开 | 成立；语义核验永远 `SEMANTIC_UNRESOLVED` |
-| **H5 机密不可读** | **无** | `grep` 全仓没有机密范围、没有读入口拒绝、没有输出过滤 |
+| **H5 机密不可读** | **无** | 全仓没有机密范围、没有读入口拒绝、没有输出过滤 |
 | **H6 内核不可改** | **无测试** | 01 §3 已写明"H6 目前是纪律，不是被钉住的判定点" |
 | **X-14 裁决默认给人** | **无** | 被拒绝的结果只回到发起方，没有"在等人决定"的记录或界面 |
 | **tick 粒度** | 已落进 kernel（`tick.py`，2026-10-30） | 谁起跳/落地仍由调用方显式推，没有调度器 |
 
-### 5.4 大文件（单文件超过 600 行的）
-
-**2026-10-30 精简之后，这一节只剩三个。** 删掉的四行留在表底，标"已处理"，并写清换成了什么。
+### 5.4 大文件（单文件超过 600 行的）：**只剩三个**
 
 | 文件 | 行数 | 里面混了几件事 |
 |---|---|---|
 | `kernel/ledger_pg.py` | 953 | 建表 + 分区管理 + 四本账 + 快照索引 + `open_pg_kernel` 装配 |
 | `kernel/session.py` | 949 | 静态校验 + 快照指认 + 授权 + 预算 + 动作生命周期 + 处理器调用 + 事实记账（全在一个 `submit` 里；失败路径已收成 `_abort()` 一处） |
 | `kernel/appcontainer.py` | 603 | ctypes 结构体 + 探测 + 运行 + ACL 授予 + 错误分类 |
-| ~~`kernel/interface.py`~~ | ~~779~~ → 582 | **已处理**：8 个只读行 + `ViewState` + `result_to_json` 搬进 `rows.py`（239 行）；这里只剩 `Instruction` 编解码与 `Gateway` 装配 |
-| ~~`kernel/server.py`~~ | ~~634~~ → 329 | **已处理**：路由与 `Response` 搬进 `api.py`（257 行），CLI 搬进 `serve.py`（49 行） |
 | `web/src/preview/render.ts` | 811 | 整页模板 + 会话列表 + tick 列表 + 筛选逻辑（`/preview` 仍是 mock，不属于主路径） |
 | `web/src/preview/fixtures.ts` | 800 | 全部 mock 数据（第 292 行还夹了一条 import，见 §5.6） |
-| ~~`web/src/main.ts`~~ | ~~652~~ → 417 | **已处理**：纯 DOM 面板进 `panel.ts`（207 行），`buildCommand` 进 `command.ts`（12 行） |
-| `kernel/persist.py` | 526 | 对象库 + 快照链 + 事实文件 + 动作台账 + 装配（已降到 600 以下） |
+
+**已处理的四行**（留在这里是为了说明"曾经大、现在不大"）：`interface.py` 779 → 582（`rows.py`）、
+`server.py` 634 → 329（`api.py` + `serve.py`）、`main.ts` 652 → 417（`panel.ts` + `command.ts`）、
+`persist.py` 582 → 526。
 
 ### 5.5 依赖环与扇入中心
 
-- **`session.py` 扇入 9 条、扇出 8 条**，同时被 `persist.py` 与 `ledger_pg.py` 反向 import（`from .session import Kernel`）。**这是唯一的一个环**。
+- **`session.py` 扇入最多**，同时被 `persist.py` 与 `ledger_pg.py` 反向 import（`from .session import Kernel`）。**这是唯一的一个环**。
 - `interface.Gateway` 一个类依赖 5 个模块（`session` / `tasks` / `timeline` / `git_history` / `persist`），是读取方向的最大扇出点。
-- `src/reassay/__init__.py`（54 行）与 `src/reassay/kernel/__init__.py`（447 行）是**纯 re-export**，`mypy strict` 下它们让"谁依赖谁"在静态分析里变模糊——测试里大量 `from reassay.kernel import ...` 走的都是这个桶。**`reassay/__init__.py` 里那 16 个 `types` 重导出已经删掉**（同一个 `Tick` / `Instruction` 名字在两处指两个类，读者没法判断该用哪个）。
+- `src/reassay/__init__.py`（15 行，**空包**）与 `src/reassay/kernel/__init__.py`（371 行）是 re-export 面。**包级那一层现在什么都不导**，只剩 kernel 这一桶——测试里大量 `from reassay.kernel import ...` 走的都是它。
 
 ### 5.6 命名与位置的硬编码
 
@@ -1260,18 +1114,16 @@ flowchart TB
 |---|---|
 | `import { render } from "./render.js"` 出现在 **`fixtures.ts` 第 292 行**（文件中间） | `web/src/preview/fixtures.ts:292` |
 | `_MODES` 与 `Tab` 各维护一份视图清单 | `tui.py` / `render.ts` |
-| `read` / `write` 两个能力硬编码在 `Kernel.__init__`，同时 `_handlers` 再登记一次 | `session.py` 的 `Kernel.__init__` |
+| `read` / `write` 两个能力硬编码在 `Kernel.__init__`，同时 `_handlers` 再登记一次，前缀表在 `session._ARGUMENTS` 里又是第三份 | `session.py` / `interface.py` |
 | `expected_sha256`（契约文档） vs `expected_blob`（内核实现）语义不同源 | [minimal-tools-contract](research/minimal-tools-contract.md) vs `state.py` |
-| 原型 `runners.run_bash` 用 `shell=True` | 与 01 §6.3 的"名义 bash、`shell=False`"相反 |
 
 ### 5.7 明确标了"未实现"的
 
 | 位置 | 内容 |
 |---|---|
-| `judgment.py` | 全文"未实现且不允许被调用"；只有一个入口、没有分支 |
-| `kernel/evidence.SemanticVerifier` | 永远返回 `SEMANTIC_UNRESOLVED`（设计如此） |
-| `kernel/query.py` / `refs.py` / `monitor.py` / `appcontainer.py` | 都有 `...Unavailable` 异常，可选依赖缺失即显式失败 |
-| `reassay/kernel/__init__.py` | 把上面这些一起 re-export，**读者看不出哪些在跑、哪些是候补** |
+| `kernel/evidence.SemanticVerifier` | 永远抛 `EvidenceRuleMissing`（设计如此：规则未定就不判断） |
+| `kernel/refs.py` / `monitor.py` / `appcontainer.py` | 都有 `...Unavailable` 异常，可选依赖缺失即显式失败 |
+| `reassay/kernel/__init__.py` | 把上面这些一起 re-export，**读者看不出哪些在跑、哪些是候补**（仍成立） |
 
 ---
 
@@ -1283,11 +1135,15 @@ flowchart TB
 | [02-architecture.md](02-architecture.md) §3 | 层级的**定义**。本文 §2 是把现有文件按它摆放 |
 | [03-kernel.md](03-kernel.md) §4 | kernel 的**实现记录**（文字版）。本文 §4 是**图版**，两者互为补充：03 讲"为什么这样做"，05 讲"代码在哪、和谁连" |
 | [04-design.md](04-design.md) | 机制选型。本文不选型 |
+| [06-interface.md](06-interface.md) | **接口契约**。本文 §4 画的 `command.py` / `interface.py` 就是实现它的地方；06 §1 表里标"设计稿"的前缀**代码里还没有**，这里也不画 |
 | [research/compiler-layer.md](research/compiler-layer.md) | **尚未实现的下一层**（解析 → 编译 → 授权 → 执行）。它落地后，§2 的 L4 会长出"解析器 / 编译器 / 注册表"三个新模块 |
 
-**这份文档会过期。** 它不是冻结的设计，是 2026-10-30 这一天的代码快照；改了目录或拆了模块就回来改这里，或者在 §5 上标"已处理"。
+**这份文档会过期。** 它不是冻结的设计，是 2026-10-30 这一天的代码快照；改了目录或拆了模块就回来改这里。
 
-**2026-10-30 已按这个规矩改过一次**：拆了 `interface` / `server` / `main.ts` 之后，§1 的规模数字、§2 的 L6 方框、§3.1 的依赖图、§3.2 的时序图、§4.3 / §4.16 的内部图、§5.4 / §5.5 的行数全部重测重画。
+**2026-10-30 这一天改过两次**：第一次拆了 `interface` / `server` / `main.ts`（§1 规模、§2 的 L6 方框、
+§3.1 依赖图、§4.3 / §4.14 内部图、§5.4 行数全部重测重画）；第二次**删了原型与四个零调用方模块**
+（§1 从"两套内核"变"一套"、§2 去掉原型子图并空出 L1、§3.1 去掉 4 个节点、§3.4 重写测试归属、
+§4.12 / §4.13 改成墓碑、§5.1 / §5.2 清空）。
 
 ---
 
@@ -1301,18 +1157,18 @@ flowchart TB
 | §2 / §3.1 的模块清单 | 用 `ast` 抽每个 `.py` 的顶层类/函数/常量；用 `grep '^from \\.'` 抽真实 import |
 | 测试归属 | 从 `tests/*.py` 的 `from reassay... import` 反查 |
 | `PreviewState` 25 字段 / `PreviewAction` 21 种 | 直接从 `web/src/preview/types.ts` 数 |
-| 图本身 | 24 个块逐块 `mermaid.parse()` + 逐块渲染成 PNG，人工看图 |
+| 图本身 | 当初 24 个块逐块 `mermaid.parse()` + 逐块渲染成 PNG，人工看图；2026-10-30 删减后剩 19 块 |
 
 ### 7.2 改了代码之后先看哪里
 
 | 改动 | 会过期的位置 |
 |---|---|
 | 拆 / 合模块 | §2 全部、§3.1、§4 对应小节、§5 |
-| 再拆 `interface` / `server` / `main.ts` 那一类 | §1 的规模表、§2 的 L6 方框、§3.1 的边、§4.3 / §4.16、§5.4 |
-| 引入 tick 或执行能力 | §1（"两套内核"）、§2.1 的 L3/L4 行、§5.2、§5.3 |
-| 接上 `policy.py` | §3.1 的 `policy → grants` 边、§4.6、§5.1 与 §5.2 的"两套授权" |
+| 再拆 `interface` / `server` / `main.ts` 那一类 | §1 的规模表、§2 的 L6 方框、§3.1 的边、§4.3 / §4.14、§5.4 |
+| 引入 tick 或执行能力 | §2.1 的 L3/L4 行、§5.2、§5.3 |
+| **实现 06 里设计稿的前缀**（`edit` / `insert` / `@from` …） | §2.1 的 L4 行（`command.py` 会变重）、§5.6 的"三处登记"、§6 的对照表 |
 | 目录重排 | §2 的层摆放、§5.6 的硬编码位置 |
-| 前端加标签页 | §4.16 的 `Tab`、§5.2 的"两套视图清单" |
+| 前端加标签页 | §4.14 的 `Tab`、§5.2 的"两套视图清单" |
 
 ### 7.3 有意不画的东西
 

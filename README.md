@@ -41,7 +41,7 @@
 | **接口** | 只有两个：前端产指令文本、后端接指令文本（`{user_id, command}`）。见 [06 接口](docs/06-interface.md) |
 | **真实工作台** | `/`：任务/执行审计、快照历史、文件查看与逐行差异、写入授权、checkpoint、fork；前端不持有权威状态 |
 | **新 UI 骨架** | `/preview`：project/session、tick 时间线、任务追踪/发布、IDE 模式；**mock 数据，不调用后端 API** |
-| **测试** | **759 个**（2 skipped：本机无 ReFS 卷、AppContainer 拒绝路径不适用；设了 `REASSAY_TEST_PG_DSN` 时 PG 的 10 个也会跑）；`mypy` 44 个源文件；`tsc --noEmit` 与前端构建通过 |
+| **测试** | **317 个**（306 passed、11 skipped：10 个 PG 测试没有 DSN、1 个 ReFS 测试本机没有卷）；`mypy` 33 个源文件；`tsc --noEmit` 与前端构建通过 |
 | **未定** | 节拍器拍间隔、`authorize` / `verify` 的判定规则、bootstrap agent 形态、运行时抽象（详见 [01 §8](docs/01-requirements.md)） |
 | **地基六条**（2026-10-30） | 机密不可读（H5）、内核不可改（H6）、权限只有读/写/执行、执行收敛到最小 bash、heartbeat 并发沿用原型、裁决默认给人（X-14）。**H5/H6 尚无实现**，见 [03 §6](docs/03-kernel.md) |
 
@@ -109,14 +109,11 @@ Reassay/
 │   │   ├── session.py     请求 → 授权 → 执行 → 记录
 │   │   ├── state.py       版本化快照、CAS、快照 diff
 │   │   ├── persist.py     WAL / 快照链 / 事实 / 动作
-│   │   ├── grants.py      grant 数据与默认拒绝
-│   │   ├── policy.py      naive Grant 判定引擎
+│   │   ├── grants.py      grant 数据与默认拒绝（唯一一套判定）
 │   │   ├── git_history.py / time_travel.py
 │   │   ├── ledger_pg.py   PostgreSQL 三本台账
 │   │   └── ...
-│   ├── metronome.py       原型节拍器：tick = I/O 变更或时钟到点
-│   ├── record.py / io_gate.py / types.py
-│   └── judgment.py        行为判定：只有拒绝，没有实现
+│   └── __init__.py        空包：所有入口按模块取，不重导出
 │
 ├── web/                   真实工作台（TypeScript + esbuild；dist 入库）
 │   ├── src/main.ts        状态与事件绑定
@@ -137,7 +134,7 @@ Reassay/
 │   ├── specs/             早期候选（冻结）
 │   └── archive/           历史版本（只读）
 │
-├── tests/                 653 个测试函数（759 个用例，含参数化）
+├── tests/                 292 个测试函数（317 个用例，含参数化）
 ├── research/              参考代码库（只读，不参与构建）
 └── .dsh/skills/           协作 skill（不是产品代码）
 ```
@@ -177,13 +174,13 @@ Reassay/
 | 本地 HTTP 路由（无 socket） | [`kernel/api.py`](src/reassay/kernel/api.py) |
 | 本地 HTTP 传输与鉴权 | [`kernel/server.py`](src/reassay/kernel/server.py)、[`kernel/serve.py`](src/reassay/kernel/serve.py) |
 | 心跳（起跳 / 落地） | [`kernel/tick.py`](src/reassay/kernel/tick.py) |
-| 授权与判定 | [`kernel/grants.py`](src/reassay/kernel/grants.py)、[`kernel/policy.py`](src/reassay/kernel/policy.py) |
+| 授权与判定 | [`kernel/grants.py`](src/reassay/kernel/grants.py)（唯一一套） |
 | 快照、CAS、落盘 | [`kernel/state.py`](src/reassay/kernel/state.py)、[`kernel/persist.py`](src/reassay/kernel/persist.py) |
 | git commit / fork / undo | [`kernel/git_history.py`](src/reassay/kernel/git_history.py)、[`kernel/time_travel.py`](src/reassay/kernel/time_travel.py) |
 | 真实工作台 | [`web/src/main.ts`](web/src/main.ts)、[`web/src/panel.ts`](web/src/panel.ts)、[`web/src/command.ts`](web/src/command.ts)、[`web/src/render.ts`](web/src/render.ts)、[`web/src/api.ts`](web/src/api.ts) |
 | 新 UI 骨架 | [`web/src/preview/`](web/src/preview/README.md) |
-| 原型节拍器 | [`src/reassay/metronome.py`](src/reassay/metronome.py) |
 | 桌面壳 | [`desktop/`](desktop) |
+| **下一批接口**（`edit` 三形态、`@from`） | 契约在 [06 §3 / §4](docs/06-interface.md)，**代码还没写** |
 
 更细的模块说明在 [src/README.md](src/README.md) 与 [03](docs/03-kernel.md)。
 
