@@ -126,6 +126,7 @@ H1–H4 四条硬约束；X-1–X-12（X-12 仍候选）；§2.8 正确先于经
 - `LISTEN/NOTIFY`（pg_notify）+ psycopg3 `conn.notifies()`：节拍器唤醒与"解释为什么这次等待了"（01 §6.1）。
 - 声明式分区：台账按时间 RANGE 分区，旧分区 `detach` 即归档——"长间隔归档不拖慢高频写"（01 §6.2）。
 - **PGlite 降级**（用户已确认接受本机 PG 服务，PGlite 作降级）：仅测试/CLI 场景；降级模式下无 pg_notify → 轮询，且需 Python ≥3.14。降级不改变任何语义。
+- **本机实例已就位**（2026-10-30）：官方安装器在本机 `initcluster.ps1` 一步失败，没有数据目录也没注册服务；改为用它的 `bin/` 在用户态 `initdb` 出 `%USERPROFILE%\pgdata`（PostgreSQL 18.6，端口 5432，`scram-sha-256`），详见 [03 §7](03-kernel.md)。**不再依赖 WSL 里的 16.15**；10 个 PG 集成测试现在对 18.6 真库全绿。
 
 ### 5.6 只读对账面
 

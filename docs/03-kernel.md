@@ -17,11 +17,10 @@ DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用�
 每条 instruction 都留下 execution（denied 也在内），task 状态由 execution 派生；
 本轮把任务页、单条执行审计和快照 fork 入口接到浏览器。
 
-**实现状态（2026-10-29）：** `src/reassay/kernel/` 可导入；**kernel 287 个测试**
-（285 passed、2 skipped：ReFS 正向测试因本机无 ReFS 卷；AppContainer 的
-拒绝路径在可用机器上显式 skip；正向用例已真实通过；含 PG 相关 10 个，其中 9 个需要真库，未设
-`REASSAY_TEST_PG_DSN` 时 9 个跳过）；全仓 **698 个测试，696 passed、2 skipped**；
-`mypy` 在 39 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
+**实现状态（2026-10-30）：** `src/reassay/kernel/` 可导入；全仓 **732 个测试，730 passed、2 skipped**
+（PG 10 个测试现在全部对**本机 PostgreSQL 18.6** 真库跑通；剩下 2 个 skip 与库无关：
+ReFS 正向测试因本机无 ReFS 卷，AppContainer 的拒绝路径在可用机器上显式 skip）；
+`mypy` 在 40 个源文件上无错误。新增第三方依赖是**可选的**：`psycopg`
 （PostgreSQL）、`dulwich`（git commit/tree）、`duckdb`（只读对账），
 默认 `dependencies = []` 不变；浏览器客户端另有 `web/`（TypeScript + esbuild，
 构建产物已入库）。具体命令见 §7。
@@ -550,7 +549,7 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | WAL 与 checkpoint 分离 | 每条写只进 `snapshots.jsonl`；`Gateway.checkpoint()` 批量 commit | `test_kernel_checkpoint.py` |
 | 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |
 | L6：HTTP 接入 | `server.Api.dispatch` 与 socket 分离；Host/Origin/token 三层校验 | `test_kernel_server.py` |
-| 浏览器客户端 | `web/src/*.ts`：指令编译、反馈、快照/差异/事实/待办 | 手工冒烟 + 截图 `docs/assets/webui.png` |
+| 浏览器客户端 | `web/src/*.ts`：指令文本、反馈、快照/差异/事实/待办 | 手工冒烟 + 截图 `docs/assets/webui.png` |
 | 桌面壳 | `desktop/src-tauri/src/main.rs`：拉服务、等 `server.json`、导航、清理进程树 | 手工启动 + 窗口截图 `docs/assets/desktop.png` |
 
 ---
@@ -562,9 +561,9 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | **机密不可读（H5）** | 01 §3、§8.10、§8.11；机密范围的内容与维护者未定；间接读取的挡法未比较 | **完全没有实现**。`read` 能力、bash 输出、`/v1/snapshots/{id}/files/{path}` 路由、快照收录、事实落盘都没有机密判断；`docs/` 下任何文件都能进快照与事实。这不是"没做完"，是**这一层还不存在** |
 | **内核不可改的路径检查（H6）** | 01 §3；需要遍历全部入口，尚未设计 | 五项语义各自成立（默认拒绝、CAS `superseded`、事实链、WAL 先于台账、一拍一快照的意图），但**没有一条测试在验"不存在绕过路径"**；H6 目前是纪律，不是被钉住的判定点 |
 | **裁决默认给人（X-14）** | 01 §4；待裁决队列与前端裁决面板未建 | 现状相反：`ConflictFeedback` 直接回发起方，前端给「基于当前快照重试」按钮。**没有"报错给人"的通道** |
-| **执行能力（最小 bash 路径）** | 01 §6.3、§8.12；形态已定（名义工具 + 解析器 + 注册表，见 [契约](research/minimal-tools-contract.md) §3.4） | kernel **没有 exec 能力**（`session.py` 只登记 `read`/`write`）；**没有命令解析器、没有注册表、没有 argv 执行路径**；原型 `runners.run_bash` 走 `shell=True`，与被否掉的做法一致，不会被复用 |
+| **执行能力（最小 bash 路径）** | 01 §6.3、§8.12；形态已定（名义工具 + 解析器 + 注册表，见 [契约](research/minimal-tools-contract.md) §3.4） | kernel **没有 exec 能力**（`session.py` 只登记 `read`/`write`）；**没有 argv 执行路径**。2026-10-30 已补**文本解析器**（`command.py`，与 bash 同一份前缀文法）与前缀参数表，但表里只有 `read` / `write`——**注册表与 argv 执行仍未做**；原型 `runners.run_bash` 走 `shell=True`，与被否掉的做法一致，不会被复用 |
 | **`edit` 能力** | [最小工具契约](research/minimal-tools-contract.md) 给了参数级形态（`path` + `edits[]{old_text,new_text}` + `expected_sha256`）；实现未做 | kernel **没有 `edit` 能力**，只有 `write`（整份覆盖）；`edit_no_match` / `edit_not_unique` / `edit_overlap` 三个错误码都不存在 |
-| **`read` 的 `offset` / `limit`** | 契约已定（1-based，缺省 1 / 2000，硬上限 2000 行 50 KiB） | kernel 的 `read` **只返回全文**，没有分段参数 |
+| **`read` 的 `offset` / `limit`** | 契约已定（1-based，缺省 1 / 2000，硬上限 2000 行 50 KiB） | `read <path> [offset] [limit]` 的**参数已经能被解析并进入 `arguments`**，但内核的 `read` 处理器仍**只返回全文**——分段还没实现 |
 | **CAS 基线用哪个指纹** | 契约写 `expected_sha256`，内核现有 `expected_blob`（git blob id）。**两者语义不同源，必须二选一** | 内核用 `expected_blob`；`write` 已按它工作 |
 | **工具返回值入记录前的机密判定** | H5 + X-13；要在 `read` / `bash` / `edit` 三个返回点各挡一次，挡法未比较 | **一个都没有**。工具结果直接进事实与上下文 |
 | **tick 粒度索引（heartbeat 并发）** | 01 §6.1、§8.13；规则沿用原型 | kernel 里**没有 tick 概念**，只有 `tasks.jsonl`；`/preview` 的时间线是前端 mock。移植是独立任务 |
@@ -597,17 +596,34 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 .\.venv\Scripts\python.exe -m mypy
 ```
 
-PostgreSQL 集成测试需要**真实数据库**；没有 DSN 时 9 个测试显式跳过，
+PostgreSQL 集成测试需要**真实数据库**；没有 DSN 时 10 个测试显式跳过，
 不伪装成通过：
 
 ```powershell
-$env:REASSAY_TEST_PG_DSN = "postgresql://postgres@127.0.0.1:5432/postgres"
+$env:REASSAY_TEST_PG_DSN = "postgresql://postgres:postgres@127.0.0.1:5432/postgres?connect_timeout=5"
 .\.venv\Scripts\python.exe -m pytest tests/test_kernel_pg.py -q
 ```
 
-本机验证用的是 WSL Ubuntu 24.04 的 PostgreSQL **16.15**；设计目标是 18，
-DDL/查询只用 16 与 18 共有的特性（声明式分区、`SKIP LOCKED`、JSONB、
-advisory lock）。没有把"16 上通过"写成"18 已验证"。
+**本机集群（2026-10-30 起，PostgreSQL 18.6 原生 Windows）**：
+
+| 项 | 值 |
+|---|---|
+| 数据目录 | `%USERPROFILE%\pgdata`（用户态，不在 `C:\Program Files` 下） |
+| 端口 / 监听 | `5432` / `127.0.0.1`（`listen_addresses` 只在 IPv4 回环上响应） |
+| 认证 | `scram-sha-256`，超级用户 `postgres` |
+| 日志 | `%USERPROFILE%\pgdata.log` |
+| 启动 | `& 'C:\Program Files\PostgreSQL\18\bin\pg_ctl.exe' -D "$env:USERPROFILE\pgdata" -l "$env:USERPROFILE\pgdata.log" start` |
+| 停止 | 同上，`stop` |
+
+**为什么不用官方安装器的服务**：安装器在 `initcluster.ps1` 这一步失败
+（`The database cluster initialisation failed`），之后没有建数据目录、也没有注册
+`postgresql-x64-18` 服务，只剩 `bin/` 与 `pgAdmin`。所以本机改为
+`initdb` 自建用户态集群——**不装服务、不需要管理员权限**，与本仓库"单机、可重建"的用法一致。
+安装器留下的 `C:\Program Files\PostgreSQL\18` 仍然可用（`bin/` 里的工具就是它）。
+
+历史上（2026-10-29）的验证用的是 WSL Ubuntu 24.04 的 PostgreSQL **16.15**；
+设计目标是 18，DDL/查询只用 16 与 18 共有的特性（声明式分区、`SKIP LOCKED`、JSONB、
+advisory lock）。**现在 18.6 上已经实测通过**，这条"16 上通过 ≠ 18 已验证"的保留意见可以撤了。
 
 默认安装不引入第三方依赖。需要台账 / git 存史 / 对账时：
 

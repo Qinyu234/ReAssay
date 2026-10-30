@@ -11,6 +11,8 @@
 
 ## 现在的状态
 
+2026-10-30（续五）：**本机 PostgreSQL 18.6 起来，PG 集成测试全绿。** 人类说"postgreSQL 我下载完毕了"。实际检查发现**官方安装器没有装完**：`initcluster.ps1` 那一步失败（原因为中文系统安装器自身问题），`data/` 没生成、`postgresql-x64-18` 服务也没注册，只剩 `bin/` 与 pgAdmin。于是用它的 `bin/` 在用户态 `initdb` 出 `%USERPROFILE%\pgdata`（18.6、5432、`scram-sha-256`、日志 `%USERPROFILE%\pgdata.log`），**不装服务、不要管理员**。结果：`tests/test_kernel_pg.py` **10 个全过**（此前一直是 skip），全仓 **732 个测试，730 passed、2 skipped**；剩下的 2 个与库无关（本机无 ReFS 卷、AppContainer 拒绝路径在可用机器上不适用）。用法写进 [03 §7](03-kernel.md)，04 §5.5 补一句"不再依赖 WSL 的 16.15"。
+
 2026-10-30（续四）：**接口收成两个。** 人类要求"对代码进行精简。以及 API 现在可能还是太深了……接口只有：1，前端，将限定操作解析为指令文本。2，后端接入指令文本执行，储存，保证每一步能够复原。"新增 [`06-interface.md`](06-interface.md) 并把实现落地：新增 `kernel/command.py`（与 `bash` **同一份**前缀文法的解析器 + `@名字=值` 元数据）、`session.command_arguments`（前缀表：`read` / `write`）、`Gateway.accept(text, user_id=…)`（**后端五步**：解析 → 翻译 → 钉基线 → 授权 → 记账）。线上只剩 `{user_id, command}`；`POST /v1/commands` 与旧 `/v1/instructions` 是同一个处理函数。**前端不再送快照与 CAS 基线**——`web/src/main.ts` 只拼 `write <path> "<content>"`，重试就是把同一段文本再送一次。审计记录多存一个 `command` 字段，**复原一条指令只需那行文本 + 它的快照**。按人类"先不删，只改 API"的要求，§05 的散装清单**一个模块都没删**。全仓 721 个测试（710 passed、11 skipped），`mypy` 40 个源文件，`tsc --noEmit` 与前端构建通过。
 
 2026-10-30（续三）：**模块地图。** 人类要求"按照模块，层级绘制图表。现有散装代码很难受"。新增 [`05-module-map.md`](05-module-map.md)：24 张 Mermaid 图，分五部分——① 总览（三个执行体、两套内核、各层规模）；② 按 02 层级摆放现有模块（**L0 与 L2 是空的，L4 的两个大头不在主路径**）；③ 真实 import 图与一条指令的完整调用链；④ **每个模块内部实现**（kernel 18 处、原型 5 处、web 2 处、桌面壳 1 处）；⑤ 散装清单。**三条要人类看的结论**：`policy` / `replay` / `contracts` / `query` 共 1,233 行没有调用方；`metronome` 那一套 2,469 行仍是"另一套内核"，01 §6.1 的 tick 语义**只存在于其中**；H5 / H6 / X-14 三条现在**没有任何代码在强制**。图全部用真实 Mermaid 11 解析器校验并逐张渲染检查过。**本轮只出图与清单，不改目录**。全仓 698 个测试（696 passed、2 skipped）。

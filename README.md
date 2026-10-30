@@ -38,9 +38,10 @@
 | 项 | 状态 |
 |---|---|
 | **阶段** | 设计文档成型；**kernel v1 纵向切片**可运行 |
+| **接口** | 只有两个：前端产指令文本、后端接指令文本（`{user_id, command}`）。见 [06 接口](docs/06-interface.md) |
 | **真实工作台** | `/`：任务/执行审计、快照历史、文件查看与逐行差异、写入授权、checkpoint、fork；前端不持有权威状态 |
 | **新 UI 骨架** | `/preview`：project/session、tick 时间线、任务追踪/发布、IDE 模式；**mock 数据，不调用后端 API** |
-| **测试** | **698 个**（696 passed、2 skipped）；`mypy` 39 个源文件；`tsc --noEmit` 与前端构建通过 |
+| **测试** | **732 个**（730 passed、2 skipped；**本机 PostgreSQL 18.6 真库已跑通**）；`mypy` 40 个源文件；`tsc --noEmit` 与前端构建通过 |
 | **未定** | 节拍器拍间隔、`authorize` / `verify` 的判定规则、bootstrap agent 形态、运行时抽象（详见 [01 §8](docs/01-requirements.md)） |
 | **地基六条**（2026-10-30） | 机密不可读（H5）、内核不可改（H6）、权限只有读/写/执行、执行收敛到最小 bash、heartbeat 并发沿用原型、裁决默认给人（X-14）。**H5/H6 尚无实现**，见 [03 §6](docs/03-kernel.md) |
 
@@ -64,12 +65,15 @@ uv run python -m reassay.kernel.server --state .state --paths docs --open
 - **真实工作台**：`/`
 - **新 UI 骨架**：`/preview`
 
-需要 PostgreSQL 台账测试时，先设置 DSN 再跑：
+需要 PostgreSQL 台账测试时，先起库再设 DSN：
 
 ```powershell
-$env:REASSAY_TEST_PG_DSN = "postgresql://user:pass@127.0.0.1:5432/postgres?connect_timeout=5"
+& 'C:\Program Files\PostgreSQL\18\bin\pg_ctl.exe' -D "$env:USERPROFILE\pgdata" -l "$env:USERPROFILE\pgdata.log" start
+$env:REASSAY_TEST_PG_DSN = "postgresql://postgres:postgres@127.0.0.1:5432/postgres?connect_timeout=5"
 uv run python -m pytest
 ```
+
+本机的这个集群是用户态的（`initdb` 生成，不装服务），建法与诊断见 [03 §7](docs/03-kernel.md)。
 
 前端改动：
 
