@@ -1122,9 +1122,12 @@ flowchart TB
 06（接口契约）在 2026-10-30 定下三件事，它们都需要新模块；**一个都还没写**。
 写在这里是为了让"缺什么"能一眼看到，而不是藏在 06 的三张表里。
 
+**`editing.py` 已经没有卡点**——06 §3.2 的三个不变式（递增、在范围内、换的是 `lines[line:to+1]`）
+把最后一个开放问题收掉了，剩下两件事卡在别处（H5 没实现、机密范围没定）。
+
 | 模块（建议名） | 契约出处 | 它要做什么 | 卡在哪 |
 |---|---|---|---|
-| `editing.py` | 06 §3.1–§3.5 | string replace（`old_string` 唯一 / `@replace_all` 全部）、insert line、**line offset 直接替换**、写前把 CRLF 归一成 LF、算好整份再走同一套 CAS | **形态 3 缺结束行参数**（06 §7 #12）：`edit <path> <line> "<text>"` 没说替换到哪一行 |
+| `editing.py` | 06 §3.1–§3.5 | string replace（`old_string` 唯一 / `@replace_all` 全部）、insert line、**line offset 直接替换**（两个行号 `line`…`to`，含两端，检查递增）、写前把 CRLF 归一成 LF、算好整份再走同一套 CAS | **没有卡点**：契约已定完（06 §3.2 三个不变式），可以开工 |
 | `secrets.py` | 06 §4 第 4 条 + 01 H5 | 机密范围本身 + 在**每个读入口**挡一次（`read` / `edit` 返回点 / `@from` 取 blob 前） | **机密范围的内容与维护者未定**（01 §8）；H5 至今零实现（§5.3） |
 | `content_ref.py` | 06 §4 | 解析 `@from=exec_<id>` / `@from=blob:<blob>`，从对象库取字节交给写处理器 | **依赖 `secrets.py`**：先挡机密再取。反过来做，`@from` 会成为绕过读入口的那条路 |
 

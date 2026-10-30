@@ -53,7 +53,7 @@ meta    := @name=value
 | `edit <path> "<old>" "<new>"` | 形态 1：string replace，`old_string` 唯一（§3.1） | `<path>` | 设计稿，未实现 |
 | `edit <path> "<old>" "<new>" @replace_all=true` | 形态 1 的全部替换（§3.1） | `<path>` | 设计稿，未实现 |
 | `insert <path> <line> "<text>"` | 形态 2：在第 `line` 行**之后**插入一行（§3.2） | `<path>` | 设计稿，未实现 |
-| `edit <path> <line> "<text>"` | 形态 3：从第 `line` 行起**整段替换**（§3.2） | `<path>` | 设计稿，未实现 |
+| `edit <path> <line> <to> "<text>"` | 形态 3：第 `line`…`to` 行（**含两端**）整段替换（§3.2） | `<path>` | 设计稿，未实现 |
 | `list_dir <path>` | 无 | `<path>` | 设计稿，未实现 |
 | `stat_path <path>` | 无 | `<path>` | 设计稿，未实现 |
 | `delete_path <path>` | 无 | `<path>` | 设计稿，未实现 |
@@ -154,7 +154,7 @@ POST /v1/ticks/land      落地：收这一拍的结果，read_seq 从这里才�
 | `edit <path> "<old>" "<new>"` | `Edit(old_string, new_string)` | **字符串替换**，`old_string` 必须唯一 |
 | `edit <path> "<old>" "<new>" @replace_all=true` | `Edit(..., replace_all: true)` | 替换**全部**匹配（对应它那条唯一性检查的例外） |
 | `insert <path> <line> "<text>"` | 无对应（它不做插行） | 在第 `line-1` 行**之后**插入一行 |
-| `edit <path> <line> "<text>"` | 无对应（它不做按行改） | **把第 `line-1` 行开始的那一段替换成 `text`**（见 3.2：不是"只换一行"） |
+| `edit <path> <line> <to> "<text>"` | 无对应（它不做按行改） | **把第 `line`…`to` 行（含两端）替换成 `text`**（见 3.2：不是"只换一行"） |
 
 统一叫法（后文都用）：**形态 1 = string replace（字符串替换）**，**形态 2 = insert line（插行）**，
 **形态 3 = line offset edit（按行偏移替换）**。
@@ -165,7 +165,7 @@ POST /v1/ticks/land      落地：收这一拍的结果，read_seq 从这里才�
 |---|---|---|---|
 | **1** string replace | `edit <path> "<old>" "<new>"` | 知道**内容**、不知道行号；可能跨行、缩进可被工具重新格式化 | 同一段文本出现多次时要额外声明 `@replace_all` |
 | **2** insert line | `insert <path> <line> "<text>"` | 追加一行；**不需要读全文** | 行号会漂（上一次编辑改了行数就错位） |
-| **3** line offset edit | `edit <path> <line> "<text>"` | 按位置改，省去旧文本 | 行号会漂；丢了"我改的还是那一段吗"的校验 |
+| **3** line offset edit | `edit <path> <line> <to> "<text>"` | 按位置改，省去旧文本；能一次换多行 | 行号会漂；丢了"我改的还是那一段吗"的校验 |
 
 ### 3.1 形态 1：string replace（`Edit` 的取名）
 
@@ -194,33 +194,42 @@ edit docs/a.md "TODO" "DONE" @replace_all=true
 ### 3.2 形态 2 / 3：按行偏移
 
 ```text
-insert docs/a.md 0 "first line"      ← 插到第 1 行之前（= 文件头）
-insert docs/a.md 3 "after line 3"    ← 插到第 3 行之后
-edit docs/a.md 7 "replacement"       ← 从第 7 行开始换
+insert docs/a.md 0 "first line"              ← 插到第 1 行之前（= 文件头）
+insert docs/a.md 3 "after line 3"            ← 插到第 3 行之后
+edit docs/a.md 10 16 "replacement"           ← 第 10…16 行换成 "replacement"
 ```
 
 **行号统一从 0 开始**（用户原话："以 line-1 为插入，比如 line0 就是第一行"）：
 
 - `insert` 的 `line` 是**插入点之前的最后一行**：`line=0` = 文件头，`line=N` = 第 N 行之后。
   合法范围 **`0..len(lines)`**；
-- `edit` 的 `line` 是**被替换那一段的起始行**：`line=0` = 第 1 行。
+- `edit` 收**两个行号**（用户 2026-10-30："两个 line，然后检查循序，中间的是被替换的行"）：
+  第一个是**起点**，第二个是**终点**——**两端都包含**，中间那段整体换成 `text`。
 
-**形态 3 是"line offset 直接替换"，不是"替换一行"。** 用户 2026-10-30 明确纠正了这一点：
-`edit <path> <line> "<text>"` 的含义是**把从第 `line` 行开始的那一段替换成 `text`**，
-`text` 可以是多行。结束行由哪个参数给，见 §7 待定项（§7 #8）——这是这一条还差的一笔。
+**三个不变式**：
 
-**范围与失败码**：
+1. **递增**：`line <= to`。`line > to` 是 `line_reversed`，**不写**；
+2. **在范围内**：`0 <= line` 且 `to < len(lines)`，否则 `line_out_of_range`，**不写**；
+3. **被替换的是中间那段**：`lines[line : to + 1]`。`line == to` 就是"换一行"（它只是这个
+   形态的一个特例，不是它的定义——用户 2026-10-30 纠正过一次）。
+
+**`text` 可以跨行**：写进引号串里用 `\n`（或直接写字面换行——解析器允许引号串里有换行）。
+替换后的行数可以比原来多、也可以少，**行号是替换前的位置**。
+
+**失败码**：
 
 | 码 | 什么时候 |
 |---|---|
-| `line_out_of_range` | `insert` 的 `line > len(lines)`；`edit <line>` 的 `line >= len(lines)` |
-| `line_zero_invalid` | `edit <path> 0 "x"` 且文件为空（第 0 行不存在） |
+| `line_out_of_range` | `insert` 的 `line > len(lines)`；`edit` 的 `to >= len(lines)` 或出现负数 |
+| `line_reversed` | `edit` 的 `line > to`——顺序反了，**不猜你想改哪段** |
+| `insert_needs_single_line` | `insert` 的 `text` 含换行（插行只插一行；多行请改写用 `edit` 或连发多条） |
 | `edit_no_match` / `edit_not_unique` | 形态 1 专用 |
-| `insert_needs_single_line` | `insert` 的 `text` 含换行——插行只插一行，多行请连发多条或改用形态 3 |
+
+**空文件**：`len(lines) == 0`，所以 `edit` 的**任何**行号都越界（`line_out_of_range`）；
+`insert 0 "x"` 是唯一能往空文件里写的方式。
 
 **`edit` 的两种写法怎么区分**：第二个位置参数若**整体匹配 `^[0-9]+$`** 按形态 3 解释，否则按形态 1。
 **代价**：改一个纯数字内容（`edit a.md "1" "2"`）会撞上，得写成 `edit a.md "1" "2" @mode=text`。
-这条规则定了（§7 #7 已答），`@mode` 是它的逃生口。
 
 ### 3.3 三种形态混用：同一拍里的顺序
 
@@ -327,6 +336,7 @@ write docs/a.md @from=blob:3f2a0c…
 | 9 | `@from` 要不要过机密判定 | **要过** | §4 第 4 条 |
 | 10 | 行尾怎么统一 | **统一按 Linux 格式（LF）存储** | §3.5 |
 | 11 | 纯数字 `old` 的歧义 | 用 `@mode=text` 显式声明（被 7 #8 的取名顺带定下） | §3.2 |
+| 12 | 形态 3 的结束行怎么给 | **两个 line**：`edit <path> <line> <to> "<text>"`，检查递增，中间（含两端）被替换 | §3.2 |
 
 ### 7.2 还没答的
 
@@ -338,7 +348,6 @@ write docs/a.md @from=blob:3f2a0c…
 | 4 | **`@from` 引用通道** | §4 是设计，没有实现；而且它**依赖 H5**（见 §8） |
 | 5 | 前端 `user_id` | 固定为 `human:web`，没有登录 |
 | 6 | 前端送**结构化参数** | 现在前端只产文本；结构化参数属于 `command` 的"参数是什么"，不是第二套接口 |
-| 12 | **形态 3 的结束行怎么给** | `edit <path> <line> "<text>"` 只说"从第 `line` 行起替换成 `text`"，**没说替换到哪一行结束**。候选：① 删到文件末尾；② 第二个位置参数写成 `line:end`（含头不含尾）；③ 再用一个位置参数给结束行。**没定**，见 §8 |
 
 **精简的历史**（两轮，都已入库）：`e46ef64` 零行为变化的减法；`fd0cfa9` 实施删除
 （原型 7 个模块 2,467 行 + 四个零调用方模块 1,033 行 + 26 个测试文件；Python 文件 41 → 33）。
@@ -355,9 +364,6 @@ write docs/a.md @from=blob:3f2a0c…
 
 **读点（`read_seq`）还只是个整数。** 它不指向任何"指令流"——kernel 里没有 I/O 文件，
 指令是从 HTTP 直进的。
-
-**形态 3 少一个结束行。** 用户定的是"line offset 直接替换"，但 `edit <path> <line> "<text>"`
-没说替换**到第几行**为止。这是 §7 #12，写代码前必须定；定之前 `edit <line>` 不能实现。
 
 **`@from` 依赖 H5，而 H5 还没有任何实现。** 用户定的是"要过机密判定"，这条我写进了 §4
 第 4 条——但**判据本身还不存在**（机密范围与维护者未定，01 §8）。所以顺序是：
