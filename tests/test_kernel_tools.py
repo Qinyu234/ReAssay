@@ -292,9 +292,13 @@ def test_stat_blob_takes_one_address() -> None:
 
 
 def test_wants_meta_is_declared_per_row() -> None:
-    """哪一行收元数据由表声明，**不靠捕获 `TypeError` 去猜**（那会吞掉真 bug）。"""
+    """哪一行收元数据由表声明，**不靠捕获 `TypeError` 去猜**（那会吞掉真 bug）。
+
+    `write` 也收：`@fromN` 是写指令的一部分（06 §4），不是留痕元数据。
+    """
     assert tools.DEFAULT.get("edit").wants_meta is True
-    for prefix in ("read", "write", "insert", "list_dir", "delete_path"):
+    assert tools.DEFAULT.get("write").wants_meta is True
+    for prefix in ("read", "insert", "list_dir", "delete_path", "stat_path"):
         assert tools.DEFAULT.get(prefix).wants_meta is False
 
 

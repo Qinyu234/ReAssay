@@ -295,8 +295,9 @@ function renderFeedback(result) {
   const feedback = result.feedback;
   if (result.status === "ok") return "";
   const detail = esc(result.detail);
+  const why = result.reason === null || result.reason === "" ? esc(result.refusal) : `${esc(result.refusal)} \xB7 ${esc(result.reason)}`;
   if (feedback === null) {
-    return `<b>${esc(result.status)} \xB7 ${esc(result.refusal)}</b><div>${detail}</div>`;
+    return `<b>${esc(result.status)} \xB7 ${why}</b><div>${detail}</div>`;
   }
   const base = esc(short(feedback.base_snapshot));
   const current = esc(short(feedback.current_snapshot));

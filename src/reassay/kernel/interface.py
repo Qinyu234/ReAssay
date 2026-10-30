@@ -57,6 +57,7 @@ from .session import (
     Result,
     ResultStatus,
     Source,
+    check_content_refs,
     command_arguments,
 )
 from .state import StateError
@@ -390,6 +391,9 @@ class Gateway:
         """
         command = parse_command(text)
         target, arguments = command_arguments(command)
+        # **正文引用的语法**在碰快照之前查完（06 §4）：序号缺号、段数超限这类毛病
+        # 是"指令写得不对"，在 HTTP 层就该是 400，不该落到内核里留一条拒绝记录。
+        check_content_refs(command)
         pin = self._pin()
         base = pin.snapshot if pin is not None else self._kernel.snapshot.snapshot_id
         instruction = Instruction(

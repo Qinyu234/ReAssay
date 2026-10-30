@@ -96,6 +96,15 @@ export interface Feedback {
   detail: string;
 }
 
+/** **最小重放指令**（06 §9）：把这次改变重做一遍，加它依据的基线快照。 */
+export interface Replay {
+  base: string;
+  final: string;
+  /** 最短指令文本（可能多条）。 */
+  commands: string[];
+  steps: { command: string; summary: string }[];
+}
+
 export interface InstructionResult {
   status: "ok" | "denied" | "failed";
   snapshot: string;
@@ -104,10 +113,14 @@ export interface InstructionResult {
   grant_id: string | null;
   detail: string;
   refusal: string;
+  /** 机器可读的失败原因（`path_not_found` / `line_out_of_range` …）。 */
+  reason: string | null;
   feedback: Feedback | null;
   artifact: string | null;
   /** `read` 的文本结果；二进制或非读动作为 `null`。 */
   data: string | null;
+  /** 只对改世界的成功动作有值；其余为 `null`。 */
+  replay: Replay | null;
   trace: { trace_id: string; span_id: string };
 }
 

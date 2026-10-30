@@ -241,8 +241,15 @@ export function renderFeedback(result: InstructionResult): string {
   const feedback = result.feedback;
   if (result.status === "ok") return "";
   const detail = esc(result.detail);
+  // **`reason` 比 `refusal` 具体**：`refusal` 说"没被允许"（unauthorized /
+  // invalid_request），`reason` 说"是哪一条规矩挡下的"（path_not_found …）。
+  // 两个都显示，人才分得清"该去要授权"还是"该改指令"（06 §1）。
+  const why =
+    result.reason === null || result.reason === ""
+      ? esc(result.refusal)
+      : `${esc(result.refusal)} · ${esc(result.reason)}`;
   if (feedback === null) {
-    return `<b>${esc(result.status)} · ${esc(result.refusal)}</b><div>${detail}</div>`;
+    return `<b>${esc(result.status)} · ${why}</b><div>${detail}</div>`;
   }
   const base = esc(short(feedback.base_snapshot));
   const current = esc(short(feedback.current_snapshot));

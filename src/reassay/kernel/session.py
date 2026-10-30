@@ -63,7 +63,7 @@ from .state import (
     Version,
     VersionedWorkspace,
 )
-from . import editing, paths, replay, tools
+from . import content_ref, editing, paths, replay, tools
 from .trace import TraceContext
 
 __all__ = [
@@ -159,6 +159,20 @@ class ConflictFeedback:
 
 class ActionPending(Exception):
     """动作还没收敛，不能核验。"""
+
+
+class RefusedContent(Exception):
+    """**正文引用取不到**（`@from`，06 §4）。`code` 与 `edit` 的失败码同一套。
+
+    它在**任何账目之前**抛出：调用方既不进执行，也不留一条"动作曾经开始"。
+    与 `ValueError` 的分界是"世界到底是什么样"——这一条要和快照对照才知道。
+    """
+
+    def __init__(self, target: str, code: str, message: str) -> None:
+        super().__init__(message)
+        self.target = target
+        self.code = code
+
 
 
 class UnknownCommand(KeyError):
@@ -257,6 +271,12 @@ class HandlerContext:
     capability: Capability
     base_snapshot: str
     trace: TraceContext
+    content_meta: tuple[content_ref.Segment, ...] = ()
+    """**已经取好的正文段**（`@from`，06 §4）。空组 = 正文在指令文本里。
+
+    在处理器之前取好、取不到就不进执行——所以处理器**不需要**处理"引用没取到"，
+    它只负责把这些段拼起来。
+    """
 
     def argument(self, name: str, default: str = "") -> str:
         return self.request.argument(name, default)
@@ -301,8 +321,8 @@ def command_arguments(command: "Command") -> tuple[str, tuple[tuple[str, str], .
     **未知前缀在这里就拒绝**：表里没有的命令，连参数都不解释。
     参数个数不对是 `ValueError`（请求不合法），不是拒绝。
 
-    元数据（`@replace_all` / `@mode`）一起交给表里那一行的解析器——它们是
-    **同一条指令的一部分**，不是授权输入。要不要收元数据由注册表声明的
+    元数据（`@replace_all` / `@mode` / `@fromN`）一起交给表里那一行的解析器——
+    它们是**同一条指令的一部分**，不是授权输入。要不要收元数据由注册表声明的
     **解析器身份**决定（`Tool.wants_meta`），不靠捕获 `TypeError` 去猜：
     解析器内部真的抛 `TypeError` 时，猜法会把它吞成"这个解析器不认元数据"。
     """
@@ -311,6 +331,29 @@ def command_arguments(command: "Command") -> tuple[str, tuple[tuple[str, str], .
     except KeyError:
         raise UnknownCommand(command.name) from None
     return entry.translate(command.args, dict(command.meta))
+
+
+def check_content_refs(command: "Command") -> None:
+    """**在碰世界之前**把正文引用查一遍（`@from`，06 §4）。
+
+    `accept()` 在翻译之后、看快照之前调它。这样"序号缺号 / 段数超限 / 空值"
+    这类**与快照无关**的毛病在 HTTP 层就是 `400 invalid_command`，而不是
+    落到内核里变成一条"拒绝"记录。
+
+    与快照有关的那部分（文件在不在、行号越界）只能在 `submit` 里判——那时才有
+    拍初快照。所以这里只做**纯语法**检查。
+    """
+    try:
+        entry = tools.DEFAULT.get(command.name)
+    except KeyError:
+        raise UnknownCommand(command.name) from None
+    names = entry.content_meta
+    if not names:
+        return
+    pieces = content_ref.select(command.meta, names)
+    if not pieces:
+        return
+    content_ref.parse_meta(pieces)
 
 
 def tool_entry(command: "Command") -> "tools.Tool":
@@ -578,6 +621,34 @@ class Kernel:
                     str(exc),
                 )
 
+        # **正文的引用要在这里落定**（`@from`，06 §4）：取不到就是不合法，
+        # 排在任何账目之前。放到处理器里的话，动作已经 `begin`、授权事实已经
+        # 写过一条，再来一句"什么都没发生"就与账对不上了。
+        #
+        # 认得的参数名由**表**里那一行声明（`Tool.content_meta`），内核不在这里
+        # 硬编码哪个前缀有引用——那是注册表的知识。
+        try:
+            meta = self._resolve_content_meta(request, capability.name)
+        except RefusedContent as exc:
+            # **带码的拒绝**：路径不合 / 没这个文件 / 行号越界。与授权拒绝
+            # （`unauthorized`）分开——这里改指令就行，不用去要授权。
+            return self._deny(
+                request,
+                trace,
+                snapshot,
+                Refusal.INVALID_REQUEST,
+                str(exc),
+                reason=exc.code,
+            )
+        except ValueError as exc:
+            return self._deny(
+                request,
+                trace,
+                snapshot,
+                Refusal.INVALID_REQUEST,
+                str(exc),
+            )
+
         action_id = (
             request.idempotency_key
             if request.idempotency_key is not None
@@ -623,6 +694,7 @@ class Kernel:
                 request.snapshot if request.snapshot is not None else snapshot
             ),
             trace=trace,
+            content_meta=meta,
         )
         before_snapshot = self._workspace.current.snapshot_id
         handler = self._handlers[(capability.name, capability.version)]
@@ -767,6 +839,47 @@ class Kernel:
             replay=outcome.replay,
         )
 
+    # ------------------------------------------------------------- 正文引用
+
+    def _resolve_content_meta(
+        self, request: Request, capability: str
+    ) -> tuple[content_ref.Segment, ...]:
+        """把 `@fromN` 取成正文段。**取不到就是异常，世界不变。**
+
+        - 哪些参数名是引用，由表里那一行声明（`Tool.content_meta`）；
+        - 没声明这一项的能力**看到** `@from` 也不管它——`read p @from1=…` 的
+          `@from1` 就是一条普通元数据，与在这里取内容没有关系；
+        - 取用的是**拍初快照**：引用与判定必须看同一个世界（04 §5）。
+
+        失败分两种，都还没记账：
+
+        | 抛的 | 线上 |
+        |---|---|
+        | `ValueError`（序号不连续、段数超限…） | `400 invalid_command`——指令写得不对 |
+        | `paths.PathError`（没这个文件 / 越界） | `denied + invalid_request + reason` |
+        """
+        names = content_ref.names_of(capability)
+        if not names:
+            return ()
+        pieces = content_ref.select(request.arguments, names)
+        if not pieces:
+            return ()
+        base = (
+            request.pin.snapshot
+            if request.pin is not None
+            else (request.snapshot or self._workspace.current.snapshot_id)
+        )
+        unknown = sorted(name for name, _ in pieces if name not in names)
+        if unknown:
+            raise ValueError(
+                f"`@{'` / `@'.join(unknown)}` 不是正文引用："
+                f"最多 {len(names)} 段（@from1 … @from{len(names)}）。"
+            )
+        try:
+            return content_ref.resolve(self._workspace, snapshot=base, meta=pieces)
+        except paths.PathError as exc:
+            raise RefusedContent(request.target, exc.code, str(exc)) from exc
+
     # ------------------------------------------------------------- 核验
 
     def verify(self, action_id: str, evidence: Evidence) -> Verification:
@@ -878,6 +991,7 @@ class Kernel:
         *,
         denial: Denial | None = None,
         feedback: ConflictFeedback | None = None,
+        reason: str | None = None,
     ) -> Result:
         self._facts.append(
             kind=FactKind.DENIAL,
@@ -891,6 +1005,7 @@ class Kernel:
                 refusal=refusal.value,
                 denial=denial.value if denial is not None else None,
                 detail=detail,
+                reason=reason,
                 feedback=None if feedback is None else feedback.to_json(),
             ),
             at=self._clock(),
@@ -902,6 +1017,7 @@ class Kernel:
             detail=detail,
             refusal=refusal,
             feedback=feedback,
+            reason=reason,
         )
 
     def _feedback_for(
@@ -1123,9 +1239,23 @@ def _handle_read(context: HandlerContext) -> HandlerResult:
 
 
 def _handle_write(context: HandlerContext) -> HandlerResult:
-    data = context.argument("data")
-    if not data:
-        data = context.argument("content")
+    """`write`：正文要么在指令文本里，要么由 `@fromN` 多段拼成（06 §4）。
+
+    **两种来源在这里汇成一份字节**，之后走同一个 CAS、算同一种重放——
+    下游不需要知道正文是从哪来的。段**已经取好了**（`context.content_meta`）：
+    取不到的话连这里都进不来。
+    """
+    if context.content_meta:
+        # **段间直接粘，不插分隔符**（用户定）。换行来自源文件自己的行尾。
+        data = "".join(piece.text for piece in context.content_meta)
+        origin = " @from " + " + ".join(
+            piece.ref.describe() for piece in context.content_meta
+        )
+    else:
+        data = context.argument("data")
+        if not data:
+            data = context.argument("content")
+        origin = ""
     normalized = editing.normalize_newlines(data.encode("utf-8"))
     before = _text_at(context)
     result = context.workspace.write(
@@ -1137,7 +1267,7 @@ def _handle_write(context: HandlerContext) -> HandlerResult:
     return HandlerResult(
         detail=(
             f"write {result.path} -> {result.blob} "
-            f"({'changed' if result.changed else 'unchanged'})"
+            f"({'changed' if result.changed else 'unchanged'}){origin}"
         ),
         artifact=result.blob,
         cost=0,

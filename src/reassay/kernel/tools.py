@@ -62,6 +62,9 @@ __all__ = [
     "IMPLEMENTED",
     "arguments_for",
     "tool_for",
+    "edit_arguments",
+    "insert_arguments",
+    "write_arguments",
 ]
 
 #: 注册表线上形态的契约版本。**加字段要升它**；只是加一行工具不用。
@@ -93,6 +96,14 @@ MetaParser = Callable[[tuple[str, ...], Mapping[str, str]], Arguments]
 _META_PARSERS: set[object] = set()
 
 _LINE = re.compile(r"^[0-9]+$")
+_FROM_NAME = re.compile(r"^from([0-9]+)$")
+_ORDINAL = re.compile(r"from([0-9]+)")
+
+#: `@fromN` 的序号上限。**不是拍的数**：`@名字=值` 的重复键检查是按名字判的，
+#: 名字必须有界，内核才能从表里知道"哪些参数是引用"。上限定得小一点更好——
+#: 要抄 11 段的人应该想想是不是该换个组织方式。
+_MAX_FROM = 10
+
 _TRUE = frozenset({"true", "1", "yes"})
 _FALSE = frozenset({"false", "0", "no"})
 
@@ -126,6 +137,12 @@ class Tool:
     mutates: bool
     observes: bool = False
     summary: str = ""
+    content_meta: frozenset[str] = frozenset()
+    """哪些**参数名**是"正文引用"，内核要拿它们去取内容（`@from1` …，06 §4）。
+
+    这是**表的知识**，不是 `session.py` 里的一串硬编码名字：加一种引用
+    （比如将来的 `@execN=`）= 在这里加一个名字。
+    """
 
     @property
     def wants_meta(self) -> bool:
@@ -169,6 +186,52 @@ def _write_arguments(args: tuple[str, ...]) -> Arguments:
     if len(args) != 2:
         raise ValueError("用法：write <path> <content>")
     return args[0], (("data", args[1]),)
+
+
+def write_arguments(args: tuple[str, ...], meta: Mapping[str, str]) -> Arguments:
+    """`write`：**正文可以来自 `@fromN`，此时不收位置参数里的内容**（06 §4）。
+
+    ```text
+    write p "正文"                      ← 正文在指令文本里
+    write p @from1=a.md @from2=b.md     ← 正文由段拼成
+    ```
+
+    两条规矩：
+
+    1. **二选一**：`write p "正文" @from1=…` 是 `conflicting_content`。
+       同时给两个正文来源，悄悄挑一个就会有一个被无声丢掉；
+    2. **`@fromN` 是写指令的一部分，不是留痕元数据**：它改变世界的内容。
+       所以它在这里被**翻译进参数**（`("from1", "a.md")` …），与 `@base` /
+       `@expected` 那种"只进审计"的元数据走两条路。
+
+    `write p`（连正文都没有、也没有 `@from`）是请求不合法，不是"写个空文件"——
+    清空文件要写 `write p ""`，指令里看得见。
+    """
+    if not args:
+        raise ValueError('用法：write <path> "<content>" 或 write <path> @from1=<ref> …')
+    if len(args) > 2:
+        raise ValueError('用法：write <path> "<content>"')
+    target, rest = args[0], args[1:]
+    pieces = tuple(sorted(
+        ((name, value) for name, value in meta.items() if _FROM_NAME.fullmatch(name)),
+        key=lambda pair: _ordinal(pair[0]),
+    ))
+    if pieces:
+        if rest:
+            raise ValueError(
+                "conflicting_content: 正文与 `@from` 只能二选一"
+                f"（同时给了 {rest[0]!r} 与 {pieces[0][0]}）。"
+            )
+        return target, pieces
+    if not rest:
+        raise ValueError('write 必须有正文：write <path> "<content>"，清空写 ""。')
+    return target, (("data", rest[0]),)
+
+
+def _ordinal(name: str) -> tuple[int, str]:
+    """`from2` 排在 `from10` 前面。**不按字符串排**，那会得到 from1、from10、from2。"""
+    match = _ORDINAL.match(name)
+    return (int(match.group(1)) if match is not None else 0, name)
 
 
 def edit_arguments(
@@ -290,10 +353,14 @@ IMPLEMENTED: tuple[Tool, ...] = (
         prefix="write",
         tool="Write",
         permission=Permission.WRITE,
-        arguments=_write_arguments,
+        arguments=write_arguments,
         capability="write",
         mutates=True,
-        summary="整份写入一个文件；内容在指令文本里（引号串）。",
+        summary=(
+            '整份写入一个文件；正文在指令文本里（引号串），'
+            "或由 @from1=… @from2=… 多段拼成"
+        ),
+        content_meta=frozenset(f"from{i}" for i in range(1, _MAX_FROM + 1)),
     ),
     Tool(
         prefix="edit",
@@ -377,8 +444,10 @@ IMPLEMENTED: tuple[Tool, ...] = (
     ),
 )
 
-# `edit` 的解析器还读 `@replace_all` / `@mode`——在这里声明，`translate` 据此传元数据。
+# `edit` 的解析器还读 `@replace_all` / `@mode`；`write` 读 `@fromN`——在这里声明，
+# `translate` 据此传元数据。
 _META_PARSERS.add(edit_arguments)
+_META_PARSERS.add(write_arguments)
 
 
 class ToolRegistry:

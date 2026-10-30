@@ -251,6 +251,79 @@ def test_invalid_envelope_is_400(server: KernelServer) -> None:
     assert payload["error"]["code"] == "invalid_request"
 
 
+# ---------------------------------------------------------------- @from 的两层
+
+def test_a_from_write_over_http(server: KernelServer) -> None:
+    """线上形状不变：**正文从不经过 HTTP body**，只送 `@from1=`（06 §4）。"""
+    _request(
+        server, "POST", "/v1/commands", _command('write docs/a.md "A\nB\n"')
+    )
+    status, payload, _ = _request(
+        server,
+        "POST",
+        "/v1/commands",
+        _command("write docs/m.md @from1=docs/a.md:1-1"),
+    )
+
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert payload["status"] == "ok"
+
+    status, text, _ = _request(
+        server, "POST", "/v1/commands", _command("read docs/m.md")
+    )
+    assert status == 200
+    assert isinstance(text, dict)
+    assert text["data"] == "A"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "write docs/m.md @from0=docs/a.md",             # 序号从 1 开始
+        "write docs/m.md @from2=docs/a.md",             # 缺 1
+        'write docs/m.md "x" @from1=docs/a.md',        # 正文与 @from 二选一
+        "write docs/m.md",                              # 没有正文
+    ],
+)
+def test_from_syntax_errors_are_400_not_denials(
+    server: KernelServer, text: str
+) -> None:
+    """**与快照无关的毛病是传输错误**：`400 invalid_command`。
+
+    它们在上内核之前就被拒了，所以不留一条拒绝记录（`/v1/view` 的 facts 不长）。
+    """
+    _request(server, "POST", "/v1/commands", _command('write docs/a.md "A"'))
+    status, payload, _ = _request(
+        server, "POST", "/v1/commands", _command(text)
+    )
+
+    assert status == 400
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "invalid_command"
+
+
+def test_a_from_reference_that_does_not_exist_is_a_denial(
+    server: KernelServer,
+) -> None:
+    """**要与快照对照才知道的毛病是拒绝**：`200` + `denied` + 机器可读的 `reason`。
+
+    它与 `400` 的分界是"改指令"还是"改指令"——但一个进得了内核、留得下对账
+    痕迹，一个连门都没进。用户要"每一步能复原"，这两类不能混。
+    """
+    status, payload, _ = _request(
+        server,
+        "POST",
+        "/v1/commands",
+        _command("write docs/m.md @from1=docs/nope.md"),
+    )
+
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert payload["status"] == "denied"
+    assert payload["reason"] == "path_not_found"
+
+
 def test_read_snapshot_file(server: KernelServer) -> None:
     _request(
         server, "POST", "/v1/commands", _command('write docs/a.md "hello"')
