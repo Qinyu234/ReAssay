@@ -114,6 +114,9 @@ flowchart TB
     subgraph L4["L4 能力、授权与效应边界"]
         GR["grants.py 370<br/>Capability·Grant·GrantLedger"]
         CMD["command.py 154<br/>指令文本解析（纯函数）"]
+        EDIT["editing.py · 未实现<br/>string replace / insert / line offset<br/>+ CRLF→LF 归一（06 §3）"]
+        FROM["content_ref.py · 未实现<br/>@from 取 blob<br/>**先过机密判定**（06 §4）"]
+        SEC["secrets.py · 未实现<br/>H5 的机密范围<br/>（挡的是所有读入口）"]
         APP["appcontainer.py 603<br/>OS 兜底（未接入）"]
         REFS["refs.py 118"]
         MON["monitor.py 414"]
@@ -194,12 +197,10 @@ flowchart TB
 | **L1** 工作契约 | **空** | Goal / Eval / Policy / IntentConfig 的数据结构也删了；01 §6.6 定的是"地基完成后才做" |
 | **L2** Meta / Bootstrap | **空** | `01 §6.6` 已定"后置" |
 | **L3** 控制与协调 | `session.py`（`submit` 一趟走完）、`actions.py`、`budget.py`、`tasks.py`、`tick.py` | **没有调度器**：心跳的起跳/落地要调用方显式推；没有两层批；没有并发仲裁 |
-| **L4** 能力与效应 | `grants.py`、`command.py`、`appcontainer.py`、`refs.py`、`monitor.py` | **没有注册表**（只有 `read`/`write` 两项硬编码）、**没有机密带（H5）**、没有执行能力 |
+| **L4** 能力与效应 | 在跑的：`grants.py`、`command.py`、`appcontainer.py`、`refs.py`、`monitor.py`；**契约要求、还没写**：`editing.py`、`content_ref.py`、`secrets.py` | 没有注册表（只有 `read`/`write` 两项硬编码）；**H5 没有实现**，而 06 §4 已把 `@from` 判成「必须过 H5」——所以 `secrets.py` 是 `content_ref.py` 的前置；没有执行能力 |
 | **L5** 状态与证据 | 12 个模块，仍是最重的一层 | time travel 只有 commit/fork/undo，没有"重算"分支；记录-重放已删 |
 | **L6** 交互与接入 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`tui.py`、`render.py`、`cli.py`、`web/`、`desktop/` | 没有"等人裁决"的呈现路径（X-14） |
 | **验证平面** | 没有模块；只有 `tests/` | 设计期 Goal-Eval 校验、运行期证据核验都还没有设施 |
-
----
 
 ---
 
@@ -417,9 +418,14 @@ flowchart LR
 
 每个模块一张图：左列是输入与入口，中间是内部构造，右列是输出与副作用。**图只画代码里真的存在的东西。**
 
+> 2026-10-30 的两处变化已经落进下面的图：`submit` 的**三条失败路径收成了一条 `_abort()`**（4.1），
+> `interface` 的**行与 `to_json` 搬去了 `rows.py`**（4.2）。契约里那三个还没写的模块
+> （`editing` / `content_ref` / `secrets`）**不进 §4**——§4 只画在跑的东西，它们的位置见 §5.6。
+
 ### 4.1 `kernel/session.py` — `Kernel.submit`
 
-974 行里只有 12 个公开方法，但 `submit` 一个方法就占了 360 行（339–700），串起七件事——图里就是这七件事的顺序，**每次拒绝都走同一条 `_deny` 出口**。
+**949 行**里只有 12 个公开方法，`submit` 一个方法串起七件事——图里就是这七件事的顺序，
+**每次拒绝都走同一条 `_deny` 出口，每次处理器失败都走同一条 `_abort()` 出口**。
 
 ```mermaid
 flowchart TB
@@ -443,8 +449,8 @@ flowchart TB
     S7 --> S8["facts.append(AUTHORIZATION)"]
     S8 --> S9{"handler(HandlerContext)"}
 
-    S9 -->|"StaleSnapshot / Superseded"| F1["journal.fail + FAILURE 事实<br/>release 预算 → DENIED + feedback"]
-    S9 -->|"OutOfScope / UnknownPath / 其他异常"| F2["journal.fail + FAILURE 事实<br/>release 预算 → FAILED"]
+    S9 -->|"StaleSnapshot / Superseded"| F1["_abort()：journal.fail + FAILURE 事实<br/>**带 ConflictFeedback** → DENIED"]
+    S9 -->|"OutOfScope / UnknownPath / 其他异常"| F2["_abort()：journal.fail + FAILURE 事实<br/>无 feedback → FAILED"]
 
     S9 -->|"HandlerResult"| S10{"⑦ persist_snapshot<br/>快照先进 WAL"}
     S10 -->|写不进| F3["SnapshotPersistFailed<br/>不重试，先对账"]
@@ -483,44 +489,46 @@ flowchart TB
 
 ---
 
-### 4.2 `kernel/interface.py` — 线上契约与唯一门面
+### 4.2 `kernel/interface.py` + `rows.py` — 装配与行（2026-10-30 拆开）
+
+**`interface.py`（582 行）只做装配**；行的形状与 `to_json` 在 **`rows.py`（239 行）**。
 
 ```mermaid
 flowchart LR
-    subgraph ENC["编解码"]
-        I1["Instruction<br/>from_json / to_json"]
-        I2["严格解析：未知字段整体失败"]
-        I3["to_request() → Request"]
+    subgraph IF2["interface.py · 装配"]
+        I1["Instruction<br/>from_json / to_json（严格：未知字段整体失败）"]
+        I3["to_request(pin) → Request"]
+        G1["Gateway.open()<br/>open_kernel + 装 grants.jsonl + TaskLog + TickLog"]
+        G2["accept(text, user_id)<br/>parse → 前缀表 → _pin() → _submit"]
+        G3["submit(Instruction) → _submit → TaskLog.record"]
+        G4["liftoff / land / current_tick / ticks"]
+        G5["checkpoint() / fork()"]
+        G6["view() 装配一帧"]
+        G7["read_text / diff / create_task / task_detail / execution"]
     end
 
-    subgraph ROWS["只读行（每行一个 to_json）"]
-        R1["ChangeRow"]
-        R2["SnapshotRow + blob_of()"]
-        R3["PendingRow"]
-        R4["FactRow"]
-        R5["TaskRow"]
-        R6["ExecutionRow"]
-        R7["ForkRow"]
-        R8["ViewState"]
+    subgraph ROWS2["rows.py · 行"]
+        R1["ChangeRow · SnapshotRow · PendingRow<br/>FactRow · TaskRow · ExecutionRow · ForkRow"]
+        R2["ViewState"]
+        R3["change_rows / execution_row / task_row"]
+        R4["result_to_json()"]
     end
 
-    subgraph GW["Gateway"]
-        G1["open(): open_kernel + 装 grants.jsonl + TaskLog"]
-        G2["submit(): 生成 execution_id → Kernel.submit → TaskLog.record"]
-        G3["checkpoint(): 遍历 history，未进 git 的逐个 commit"]
-        G4["fork(): checkpoint → GitHistory.fork 到 forks/&lt;name&gt;"]
-        G5["view(): 组装 ViewState"]
-        G6["read_text / diff / create_task / task_detail / execution"]
-    end
-
-    I3 --> G2
-    G1 --> G2
-    G2 --> R6
-    G5 --> R8
-    G4 --> R7
+    I3 --> G3
+    G2 --> G3
+    G6 --> R2
+    G6 --> R3
+    G5 --> R1
+    G3 --> R4
 ```
 
-**`Gateway` 是 12 个公开方法的一站式门面**：编解码、任务、git、fork、视图全在一个类里。`server.py`、`tui.py` 都只跟它说话，好处是入口唯一，代价是**这个类同时依赖 `session` / `tasks` / `timeline` / `git_history` / `persist` 五个模块**。
+**`Gateway` 仍是 9 个公开方法的一站式门面**（`open` / `accept` / `submit` / `liftoff` / `land` /
+`current_tick` / `ticks` / `checkpoint` / `fork`，加读取面的 `view` / `diff` / `read_text` /
+`create_task` / `task_detail` / `execution`）。它照旧同时依赖 `session` / `tasks` / `tick` /
+`git_history` / `persist` 五个模块——**这是读取方向的最大扇出点**。
+
+**拆分带来的两条边**：`render.py` 与 `tui.py` 现在只 import `rows`，所以 TUI 的渲染不再
+连带把 `Gateway` 拉进依赖；`api.py` 也从 `rows` 取 `result_to_json`，而不是从 `interface`。
 
 ---
 
@@ -1108,7 +1116,20 @@ flowchart TB
 - `interface.Gateway` 一个类依赖 5 个模块（`session` / `tasks` / `timeline` / `git_history` / `persist`），是读取方向的最大扇出点。
 - `src/reassay/__init__.py`（15 行，**空包**）与 `src/reassay/kernel/__init__.py`（371 行）是 re-export 面。**包级那一层现在什么都不导**，只剩 kernel 这一桶——测试里大量 `from reassay.kernel import ...` 走的都是它。
 
-### 5.6 命名与位置的硬编码
+### 5.6 契约要求、代码没有：三个**该有但还没有**的模块
+
+06（接口契约）在 2026-10-30 定下三件事，它们都需要新模块；**一个都还没写**。
+写在这里是为了让"缺什么"能一眼看到，而不是藏在 06 的三张表里。
+
+| 模块（建议名） | 契约出处 | 它要做什么 | 卡在哪 |
+|---|---|---|---|
+| `editing.py` | 06 §3.1–§3.5 | string replace（`old_string` 唯一 / `@replace_all` 全部）、insert line、**line offset 直接替换**、写前把 CRLF 归一成 LF、算好整份再走同一套 CAS | **形态 3 缺结束行参数**（06 §7 #12）：`edit <path> <line> "<text>"` 没说替换到哪一行 |
+| `secrets.py` | 06 §4 第 4 条 + 01 H5 | 机密范围本身 + 在**每个读入口**挡一次（`read` / `edit` 返回点 / `@from` 取 blob 前） | **机密范围的内容与维护者未定**（01 §8）；H5 至今零实现（§5.3） |
+| `content_ref.py` | 06 §4 | 解析 `@from=exec_<id>` / `@from=blob:<blob>`，从对象库取字节交给写处理器 | **依赖 `secrets.py`**：先挡机密再取。反过来做，`@from` 会成为绕过读入口的那条路 |
+
+**顺序是确定的**：`editing.py` 可以单独做（它不碰机密）；`content_ref.py` **必须在 `secrets.py` 之后**。
+
+### 5.7 命名与位置的硬编码
 
 | 现象 | 位置 |
 |---|---|
@@ -1117,7 +1138,7 @@ flowchart TB
 | `read` / `write` 两个能力硬编码在 `Kernel.__init__`，同时 `_handlers` 再登记一次，前缀表在 `session._ARGUMENTS` 里又是第三份 | `session.py` / `interface.py` |
 | `expected_sha256`（契约文档） vs `expected_blob`（内核实现）语义不同源 | [minimal-tools-contract](research/minimal-tools-contract.md) vs `state.py` |
 
-### 5.7 明确标了"未实现"的
+### 5.8 明确标了"未实现"的
 
 | 位置 | 内容 |
 |---|---|
@@ -1166,7 +1187,7 @@ flowchart TB
 | 拆 / 合模块 | §2 全部、§3.1、§4 对应小节、§5 |
 | 再拆 `interface` / `server` / `main.ts` 那一类 | §1 的规模表、§2 的 L6 方框、§3.1 的边、§4.3 / §4.14、§5.4 |
 | 引入 tick 或执行能力 | §2.1 的 L3/L4 行、§5.2、§5.3 |
-| **实现 06 里设计稿的前缀**（`edit` / `insert` / `@from` …） | §2.1 的 L4 行（`command.py` 会变重）、§5.6 的"三处登记"、§6 的对照表 |
+| **实现 06 里设计稿的前缀**（`edit` / `insert` / `@from` …） | §2 的 L4 方框（三个「未实现」的方框要变成实数）、§2.1 的 L4 行、§5.6、§6 的对照表 |
 | 目录重排 | §2 的层摆放、§5.6 的硬编码位置 |
 | 前端加标签页 | §4.14 的 `Tab`、§5.2 的"两套视图清单" |
 
