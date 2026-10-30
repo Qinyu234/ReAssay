@@ -20,7 +20,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
 
-from ..judgment import EvidenceRuleMissing
 from .objects import ObjectStore
 
 __all__ = [
@@ -29,11 +28,22 @@ __all__ = [
     "VerificationStatus",
     "Verification",
     "EvidenceError",
+    "EvidenceRuleMissing",
     "IndependenceViolation",
     "ArtifactVerifier",
     "SemanticVerifier",
     "SemanticVerificationUndecided",
 ]
+
+
+class EvidenceRuleMissing(NotImplementedError):
+    """**判定规则未定**，所以不给判断。
+
+    专用类型，不是裸 `NotImplementedError`：让调用方无法用
+    `except NotImplementedError` 把它和"这个功能暂不支持"混在一起。
+    它原本住在 `reassay.judgment`（原型），2026-10-30 原型删除后留在用到它的
+    唯一位置——语义核验的占位。
+    """
 
 
 class EvidenceKind(str, Enum):
@@ -58,7 +68,8 @@ class IndependenceViolation(EvidenceError):
 
 
 class SemanticVerificationUndecided(EvidenceError):
-    """语义核验规则未定。**与 `judgment` 用同一个拒绝类型。**"""
+    """语义核验规则未定。**与 `EvidenceRuleMissing` 是两种不同的事**：
+    一个是"我拒绝判断"，一个是"证据本身不成立"。"""
 
 
 @dataclass(frozen=True, slots=True)

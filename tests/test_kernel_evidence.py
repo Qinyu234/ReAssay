@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from reassay.judgment import EvidenceRuleMissing
 from reassay.kernel.evidence import (
     ArtifactVerifier,
     Evidence,
     EvidenceKind,
+    EvidenceRuleMissing,
     IndependenceViolation,
     SemanticVerifier,
     VerificationStatus,
