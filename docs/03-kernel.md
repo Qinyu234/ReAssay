@@ -602,30 +602,24 @@ PostgreSQL 集成测试需要**真实数据库**；没有 DSN 时 10 个测试�
 不伪装成通过：
 
 ```powershell
-$env:REASSAY_TEST_PG_DSN = "postgresql://postgres:postgres@127.0.0.1:5432/postgres?connect_timeout=5"
+$env:REASSAY_TEST_PG_DSN = "postgresql://postgres:<密码>@127.0.0.1:5432/postgres?connect_timeout=5"
 .\.venv\Scripts\python.exe -m pytest tests/test_kernel_pg.py -q
 ```
 
-**本机集群（2026-10-30 起，PostgreSQL 18.6 原生 Windows）**：
+**本机没有固定的集群路径**：数据目录、`bin/` 位置、密码都取决于你装的版本与安装位置，
+所以这份文档不写死它们。DSN 一设，同一批测试就跑；换版本不用改代码。
 
-| 项 | 值 |
-|---|---|
-| 数据目录 | `%USERPROFILE%\pgdata`（用户态，不在 `C:\Program Files` 下） |
-| 端口 / 监听 | `5432` / `127.0.0.1`（`listen_addresses` 只在 IPv4 回环上响应） |
-| 认证 | `scram-sha-256`，超级用户 `postgres` |
-| 日志 | `%USERPROFILE%\pgdata.log` |
-| 启动 | `& 'C:\Program Files\PostgreSQL\18\bin\pg_ctl.exe' -D "$env:USERPROFILE\pgdata" -l "$env:USERPROFILE\pgdata.log" start` |
-| 停止 | 同上，`stop` |
+**版本口径**：DDL/查询只用 PostgreSQL 16 与 18 共有的特性（声明式分区、`SKIP LOCKED`、
+JSONB、advisory lock），16 / 17 / 18 都跑得通。
 
-**为什么不用官方安装器的服务**：安装器在 `initcluster.ps1` 这一步失败
-（`The database cluster initialisation failed`），之后没有建数据目录、也没有注册
-`postgresql-x64-18` 服务，只剩 `bin/` 与 `pgAdmin`。所以本机改为
-`initdb` 自建用户态集群——**不装服务、不需要管理员权限**，与本仓库"单机、可重建"的用法一致。
-安装器留下的 `C:\Program Files\PostgreSQL\18` 仍然可用（`bin/` 里的工具就是它）。
+**2026-10-30 的实测记录（供后续排查参考）**：18.6 用 `initdb` 自建的**用户态集群**跑过全部
+10 个测试，全绿——所以"代码在 18 上能跑"这一条已经验证过。**但官方 18 安装器的
+`initcluster.ps1` 在本机有 bug**：它用 `-not $CheckACL` 判空，而安装器传的最后一个参数是
+`"0"`，非空字符串取反为假，脚本直接打 `Usage:` 然后 `exit 1`，导致数据目录没建、
+服务没注册。这与空格、中文路径无关（`C:\PostgreSQL\18` 同样失败），换 17 或改用
+`initdb` 自建都能绕开。
 
-历史上（2026-10-29）的验证用的是 WSL Ubuntu 24.04 的 PostgreSQL **16.15**；
-设计目标是 18，DDL/查询只用 16 与 18 共有的特性（声明式分区、`SKIP LOCKED`、JSONB、
-advisory lock）。**现在 18.6 上已经实测通过**，这条"16 上通过 ≠ 18 已验证"的保留意见可以撤了。
+历史上（2026-10-29）的验证用的是 WSL Ubuntu 24.04 的 PostgreSQL **16.15**。
 
 默认安装不引入第三方依赖。需要台账 / git 存史 / 对账时：
 
