@@ -1,0 +1,222 @@
+"""工具注册表：**有哪些工具、每个前缀怎么读、要什么权限——只有这一张表。**
+
+2026-10-30 之前这三件事散在三处：`Kernel.__init__` 硬编码登记 `read` / `write`、
+`session._ARGUMENTS` 管参数、`Kernel._handlers` 再登记一次处理器。加一个前缀要改三处，
+而且三处可以不一致（05 §5.7 记的就是这个）。现在合成一张表。
+
+## 这不是动态注册表
+
+用户对可以运行时随意增删的注册表有明确反感（01 §6.3；[tool-registry](../../docs/research/tool-registry-reference.md)）。
+所以这里：
+
+- **表是代码里的常量**，跟着代码版本走；没有 `register()` / `unregister()`；
+- **重名即错误**（`ToolRegistryError`），不静默替换；
+- **按拍解析**：每次 `accept()` 从当前表里取，不缓存——换表要发新版本，不是运行时改表。
+
+## 一条记录里有什么
+
+| 字段 | 回答什么 |
+|---|---|
+| `prefix` | 指令文本的第一个词 |
+| `tool` | 给模型看的工具名（`read` / `write` / …），与 `prefix` 不必相同 |
+| `arguments` | **参数怎么读**：返回 `(target, arguments)`；不合法就抛 `ValueError` |
+| `permission` | 读 / 写 / 执行——**只有这三种**（01 §6.3 用户已定） |
+| `capability` | 内核里的能力名（授权按它判） |
+| `mutates` / `observes` | 是否改世界 / 是否只读观察（二者可同时为真，如 `list_dir`） |
+| `summary` | 一句话说明，给文档与 `GET /v1/tools` 用 |
+
+## 表里有什么不等于能跑
+
+**注册 ≠ 授权**（H2）。表里出现只是说"这个写法认识、参数解得开"；能不能动世界仍由
+`GrantLedger.authorize` 另判，默认拒绝。
+
+## 已实现 vs 设计稿
+
+`06-interface.md` §1 里标"设计稿"的前缀**不在这张表里**——表只收录真的跑得起来的。
+要加一条，按 `IMPLEMENTED` 里 `read` / `write` 的形状加，并同时接上内核处理器与授权。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Callable
+
+__all__ = [
+    "Permission",
+    "Tool",
+    "ToolRegistry",
+    "ToolRegistryError",
+    "Arguments",
+    "CONTRACT",
+    "IMPLEMENTED",
+    "arguments_for",
+    "tool_for",
+]
+
+#: 注册表线上形态的契约版本。**加字段要升它**；只是加一行工具不用。
+CONTRACT = 1
+
+
+class Permission(str, Enum):
+    """**只有三类**（用户 2026-10-30：权限只有读 / 写 / 执行）。"""
+
+    READ = "read"
+    WRITE = "write"
+    EXECUTE = "execute"
+
+
+Arguments = tuple[str, tuple[tuple[str, str], ...]]
+"""`(target, arguments)`：把一条指令文本翻译成内核请求的两个位置参数。"""
+
+Parser = Callable[[tuple[str, ...]], Arguments]
+
+
+class ToolRegistryError(ValueError):
+    """表本身不合法。**在导入时就抛，不留到调用时。**"""
+
+
+@dataclass(frozen=True, slots=True)
+class Tool:
+    """注册表里的一条。**不可变**。"""
+
+    prefix: str
+    tool: str
+    permission: Permission
+    arguments: Parser
+    capability: str
+    mutates: bool
+    observes: bool = False
+    summary: str = ""
+
+    def translate(self, args: tuple[str, ...]) -> Arguments:
+        """把参数翻译成 `(target, arguments)`。
+
+        参数个数不对是 `ValueError`——那是**请求不合法**，不是拒绝（什么都没发生）。
+        """
+        return self.arguments(args)
+
+
+def _read_arguments(args: tuple[str, ...]) -> Arguments:
+    """`read <path> [offset] [limit]`：位置参数。"""
+    if not args:
+        raise ValueError("用法：read <path> [offset] [limit]")
+    if len(args) > 3:
+        raise ValueError("read 最多三个参数：<path> [offset] [limit]")
+    pairs: list[tuple[str, str]] = []
+    for name, value in (("offset", args[1:2]), ("limit", args[2:3])):
+        if value:
+            pairs.append((name, value[0]))
+    return args[0], tuple(pairs)
+
+
+def _write_arguments(args: tuple[str, ...]) -> Arguments:
+    """`write <path> <content>`：位置参数，内容允许带空格（引号串）。"""
+    if len(args) != 2:
+        raise ValueError("用法：write <path> <content>")
+    return args[0], (("data", args[1]),)
+
+
+#: **唯一的表。** 加一条 = 加一行，改一处。
+IMPLEMENTED: tuple[Tool, ...] = (
+    Tool(
+        prefix="read",
+        tool="Read",
+        permission=Permission.READ,
+        arguments=_read_arguments,
+        capability="read",
+        mutates=False,
+        observes=True,
+        summary="读快照里的一个文件；offset/limit 是行号（1-based），内核目前仍返回全文。",
+    ),
+    Tool(
+        prefix="write",
+        tool="Write",
+        permission=Permission.WRITE,
+        arguments=_write_arguments,
+        capability="write",
+        mutates=True,
+        summary="整份写入一个文件；内容在指令文本里（引号串）。",
+    ),
+)
+
+
+class ToolRegistry:
+    """一张**不可变**的表。构造时校验，之后只读。
+
+    没有 `register()`：表跟着代码版本走。要加工具，就在 `IMPLEMENTED` 加一行，
+    然后让一个测试把"表里有几条、线上认几条"钉住。
+    """
+
+    def __init__(self, tools: tuple[Tool, ...] = IMPLEMENTED) -> None:
+        seen: dict[str, Tool] = {}
+        for entry in tools:
+            if entry.prefix in seen:
+                raise ToolRegistryError(
+                    f"前缀 {entry.prefix!r} 重复；表里同名前缀是错误，不静默替换。"
+                )
+            if entry.capability not in {entry.prefix, entry.tool.lower()}:
+                raise ToolRegistryError(
+                    f"前缀 {entry.prefix!r} 的能力 {entry.capability!r} 与它无关；"
+                    "能力名要么等于前缀，要么等于小写的工具名。"
+                )
+            seen[entry.prefix] = entry
+        self._by_prefix = seen
+
+    # ------------------------------------------------------------- 查询
+
+    def get(self, prefix: str) -> Tool:
+        """按指令文本的第一个词取。**没有就抛 `KeyError`（= 不在注册表里）。**"""
+        try:
+            return self._by_prefix[prefix]
+        except KeyError:
+            raise KeyError(prefix) from None
+
+    def all(self) -> tuple[Tool, ...]:
+        return tuple(self._by_prefix.values())
+
+    def prefixes(self) -> tuple[str, ...]:
+        return tuple(self._by_prefix)
+
+    def tools(self) -> tuple[str, ...]:
+        return tuple(entry.tool for entry in self._by_prefix.values())
+
+    def by_permission(self, permission: Permission) -> tuple[str, ...]:
+        return tuple(
+            entry.prefix
+            for entry in self._by_prefix.values()
+            if entry.permission is permission
+        )
+
+    def __contains__(self, prefix: object) -> bool:
+        return isinstance(prefix, str) and prefix in self._by_prefix
+
+    def __len__(self) -> int:
+        return len(self._by_prefix)
+
+    def to_json(self) -> list[dict[str, object]]:
+        """给 `GET /v1/tools` 用的线上形态。**不含解析器**。"""
+        return [
+            {
+                "prefix": entry.prefix,
+                "tool": entry.tool,
+                "permission": entry.permission.value,
+                "capability": entry.capability,
+                "mutates": entry.mutates,
+                "observes": entry.observes,
+                "summary": entry.summary,
+            }
+            for entry in self._by_prefix.values()
+        ]
+
+
+#: 处理指令文本时用的那张表。**每次调用都从它取，不缓存。**
+DEFAULT = ToolRegistry()
+
+
+def tool_for(prefix: str) -> Tool:
+    return DEFAULT.get(prefix)
+
+
+def arguments_for(args: tuple[str, ...], *, prefix: str) -> Arguments:
+    return DEFAULT.get(prefix).translate(args)

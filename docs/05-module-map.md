@@ -114,6 +114,7 @@ flowchart TB
     subgraph L4["L4 能力、授权与效应边界"]
         GR["grants.py 370<br/>Capability·Grant·GrantLedger"]
         CMD["command.py 154<br/>指令文本解析（纯函数）"]
+        TOOLS["tools.py · 2026-10-30<br/>**注册表**：前缀 · 参数 · 权限<br/>代码里的常量，不是动态表"]
         EDIT["editing.py · 未实现<br/>string replace / insert / line offset<br/>+ CRLF→LF 归一（06 §3）"]
         FROM["content_ref.py · 未实现<br/>@from 取 blob<br/>**先过机密判定**（06 §4）"]
         SEC["secrets.py · 未实现<br/>H5 的机密范围<br/>（挡的是所有读入口）"]
@@ -1135,7 +1136,7 @@ flowchart TB
 |---|---|
 | `import { render } from "./render.js"` 出现在 **`fixtures.ts` 第 292 行**（文件中间） | `web/src/preview/fixtures.ts:292` |
 | `_MODES` 与 `Tab` 各维护一份视图清单 | `tui.py` / `render.ts` |
-| `read` / `write` 两个能力硬编码在 `Kernel.__init__`，同时 `_handlers` 再登记一次，前缀表在 `session._ARGUMENTS` 里又是第三份 | `session.py` / `interface.py` |
+| ~~`read` / `write` 两个能力硬编码在 `Kernel.__init__`，`_handlers` 再登记一次，前缀表在 `_ARGUMENTS` 里又是第三份~~ | **2026-10-30 已合并**：前缀、参数、权限在 `tools.py` 的 `IMPLEMENTED`；`Kernel.__init__` 按表登记能力，`_handlers` 只剩处理器本身 |
 | `expected_sha256`（契约文档） vs `expected_blob`（内核实现）语义不同源 | [minimal-tools-contract](research/minimal-tools-contract.md) vs `state.py` |
 
 ### 5.8 明确标了"未实现"的

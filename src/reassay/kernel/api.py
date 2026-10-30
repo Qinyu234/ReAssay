@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import tools
 from .command import COMMAND_CONTRACT, CommandError
 from .git_history import GitError
 from .interface import INSTRUCTION_CONTRACT, Gateway
@@ -94,6 +95,8 @@ class Api:
         try:
             if method == "GET" and segments[1:] == ["health"]:
                 return self._health()
+            if method == "GET" and segments[1:] == ["tools"]:
+                return self._tools()
             if method == "GET" and segments[1:] == ["view"]:
                 return self._view(parse_qs(parsed.query))
             if method == "GET" and len(segments) == 3 and segments[1] == "tasks":
@@ -148,6 +151,21 @@ class Api:
                 "state_dir": str(self._state_dir),
                 "paths": list(self._gateway.kernel.workspace.paths),
                 "current": self._gateway.kernel.snapshot.snapshot_id,
+            }
+        )
+
+    def _tools(self) -> Response:
+        """**注册表本身**：有哪些前缀、各要什么权限、改不改世界。
+
+        这张表是代码里的常量（`tools.IMPLEMENTED`），**运行时不能增删**；
+        这个端点只是把它读出来，不提供任何写入。`06-interface.md` §1 的
+        "设计稿"行不会出现在这里——表只收录跑得起来的。
+        """
+        return _json_response(
+            {
+                "contract": tools.CONTRACT,
+                "count": len(tools.DEFAULT),
+                "tools": tools.DEFAULT.to_json(),
             }
         )
 

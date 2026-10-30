@@ -186,6 +186,7 @@ from .session import (
     Source,
     UnknownCommand,
     command_arguments,
+    tool_entry,
 )
 from .state import (
     Change,
@@ -202,6 +203,14 @@ from .state import (
     WriteResult,
 )
 from .timeline import StatePaths, Timeline, TimelineSummary
+from .tools import (
+    CONTRACT as TOOL_CONTRACT,
+    IMPLEMENTED,
+    Permission,
+    Tool,
+    ToolRegistry,
+    ToolRegistryError,
+)
 from .trace import InvalidTraceContext, TraceContext
 
 __all__ = [
@@ -285,6 +294,13 @@ __all__ = [
     "UnknownExecution",
     "UnknownCommand",
     "command_arguments",
+    "tool_entry",
+    "TOOL_CONTRACT",
+    "IMPLEMENTED",
+    "Permission",
+    "Tool",
+    "ToolRegistry",
+    "ToolRegistryError",
     "format_command",
     "parse_command",
     "task_status",

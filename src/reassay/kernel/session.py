@@ -61,6 +61,7 @@ from .state import (
     UnknownPath,
     VersionedWorkspace,
 )
+from . import tools
 from .trace import TraceContext
 
 __all__ = [
@@ -80,6 +81,7 @@ __all__ = [
     "SnapshotPersistFailed",
     "UnknownCommand",
     "command_arguments",
+    "tool_entry",
 ]
 
 
@@ -272,42 +274,23 @@ if TYPE_CHECKING:
     from .command import Command
 
 
-def _read_args(args: tuple[str, ...]) -> tuple[str, tuple[tuple[str, str], ...]]:
-    """`read <path> [offset] [limit]`：位置参数。"""
-    if not args:
-        raise ValueError("用法：read <path> [offset] [limit]")
-    if len(args) > 3:
-        raise ValueError("read 最多三个参数：<path> [offset] [limit]")
-    pairs: list[tuple[str, str]] = []
-    for name, value in (("offset", args[1:2]), ("limit", args[2:3])):
-        if value:
-            pairs.append((name, value[0]))
-    return args[0], tuple(pairs)
-
-
-def _write_args(args: tuple[str, ...]) -> tuple[str, tuple[tuple[str, str], ...]]:
-    """`write <path> <content>`：位置参数，内容允许带空格（引号串）。"""
-    if len(args) != 2:
-        raise ValueError("用法：write <path> <content>")
-    return args[0], (("data", args[1]),)
-
-
-# 每个前缀的参数怎么读。**这不是权限**：表里出现不等于能跑（H2）。
-_ARGUMENTS: dict[
-    str, Callable[[tuple[str, ...]], tuple[str, tuple[tuple[str, str], ...]]]
-] = {"read": _read_args, "write": _write_args}
-
-
 def command_arguments(command: "Command") -> tuple[str, tuple[tuple[str, str], ...]]:
     """把一条指令文本映射成 `(target, arguments)`。
 
-    **未知前缀在这里就拒绝**：注册表里没有的命令，连参数都不解释。
+    **查的是 `tools.DEFAULT`**——"有哪些前缀、参数怎么读"只有那一张表。
+    **未知前缀在这里就拒绝**：表里没有的命令，连参数都不解释。
     参数个数不对是 `ValueError`（请求不合法），不是拒绝。
     """
-    parser = _ARGUMENTS.get(command.name)
-    if parser is None:
-        raise UnknownCommand(command.name)
-    return parser(command.args)
+    try:
+        entry = tools.DEFAULT.get(command.name)
+    except KeyError:
+        raise UnknownCommand(command.name) from None
+    return entry.translate(command.args)
+
+
+def tool_entry(command: "Command") -> "tools.Tool":
+    """这条指令在注册表里对应的工具。**调用方负责先确认它在表里。**"""
+    return tools.DEFAULT.get(command.name)
 
 
 class Kernel:
@@ -329,12 +312,18 @@ class Kernel:
         self._budget = budget
         self._clock: Callable[[], float] = clock if clock is not None else time.time
         self._registry = CapabilityRegistry()
-        self._registry.register(
-            Capability(name="read", version=1, mutates=False, observes=True)
-        )
-        self._registry.register(
-            Capability(name="write", version=1, mutates=True, inverse="write")
-        )
+        # **能力从这里登记**：`tools` 表说有哪些前缀、改不改世界、有没有观察，
+        # 这里只补内核需要的那部分（版本、逆元）。加一个前缀 = 表里加一行。
+        for entry in tools.DEFAULT.all():
+            self._registry.register(
+                Capability(
+                    name=entry.capability,
+                    version=1,
+                    mutates=entry.mutates,
+                    observes=entry.observes,
+                    inverse=entry.capability if entry.mutates else None,
+                )
+            )
         self._registry.finalize()
         self._ledger = GrantLedger(self._registry)
         self._journal = journal if journal is not None else ActionJournal()

@@ -48,7 +48,7 @@ meta    := @name=value
 | 指令 | 参数 | 目标 | 状态 |
 |---|---|---|---|
 | `read <path> [offset] [limit]` | `offset` / `limit`（位置参数，1-based，缺省 1 / 2000） | `<path>` | **已实现**（`offset`/`limit` 已解析，内核仍返回全文，见 §7 #1） |
-| `write <path> <content>` | `data`（引号串，可含空格） | `<path>` | **已实现**（写出前把 CRLF 归一成 LF，§3.5） |
+| `write <path> <content>` | `data`（引号串，可含空格） | `<path>` | **已实现**（经注册表；写出前把 CRLF 归一成 LF，§3.5） |
 | `write <path> @from=<ref>` | 正文从对象库取（§4），**过机密判定** | `<path>` | 设计稿，未实现 |
 | `edit <path> "<old>" "<new>"` | 形态 1：string replace，`old_string` 唯一（§3.1） | `<path>` | 设计稿，未实现 |
 | `edit <path> "<old>" "<new>" @replace_all=true` | 形态 1 的全部替换（§3.1） | `<path>` | 设计稿，未实现 |
@@ -64,6 +64,26 @@ meta    := @name=value
 
 **表里出现不等于能跑**（H2）：前缀表只说"这个写法认识"，能不能动世界由授权另判；
 标"设计稿"的行是**契约先写下来**，代码等下一轮——看清楚哪几行是真的。
+
+### 注册表：前缀、参数、权限只有一张表
+
+**2026-10-30 落地。** 这张表是 `kernel/tools.py` 的 `IMPLEMENTED`，**代码里的常量**：
+
+| prefix | tool | permission | capability | mutates | observes |
+|---|---|---|---|---|---|
+| `read` | `Read` | `read` | `read` | 否 | **是**（只写 OBSERVATION） |
+| `write` | `Write` | `write` | `write` | 是 | 否 |
+
+- **权限只有三类**：`read` / `write` / `execute`（01 §6.3 用户已定），没有第四类；
+- **不是动态注册表**：没有 `register()` / `unregister()`；重名即错误，不静默替换；
+  表跟着代码版本走（见 [tool-registry-reference](research/tool-registry-reference.md)）；
+- **一处改，三处跟**：`accept()` 查表翻译参数、`Kernel` 按表登记能力、
+  `GET /v1/tools` 读表输出。以前这三件事散在三处（05 §5.7），现在是一张表；
+- **注册 ≠ 授权**（H2）：表里有只说明"这个写法认识、参数解得开"；能不能动世界仍由
+  `GrantLedger.authorize` 另判，默认拒绝。
+
+`GET /v1/tools` 返回 `{contract, count, tools: [...]}`，其中 `contract` 是这张表的
+线上形态版本（当前 `1`）；**加一行工具不升它，改字段名要升**。
 
 ### 元数据
 
