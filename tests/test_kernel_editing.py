@@ -57,61 +57,81 @@ def test_string_replace_multiline_old_string() -> None:
 
 
 def test_insert_at_head() -> None:
-    assert editing.insert_line("a\nb", 0, "first").data == b"first\na\nb"
+    """`line=1` 是文件头（用户："insert p 1 插入后会从第一行开始"）。"""
+    assert editing.insert_line("a\nb", 1, "first").data == b"first\na\nb"
+
+
+def test_insert_becomes_the_given_line() -> None:
+    """插到中间：新行成为第 2 行，原来的第 2 行挪到第 3 行。"""
+    assert editing.insert_line("a\nb", 2, "mid").data == b"a\nmid\nb"
 
 
 def test_insert_after_last_line() -> None:
-    assert editing.insert_line("a\nb", 2, "last").data == b"a\nb\nlast"
+    """`line = len+1` 是追加到末尾。"""
+    assert editing.insert_line("a\nb", 3, "last").data == b"a\nb\nlast"
 
 
 def test_insert_out_of_range() -> None:
     with pytest.raises(editing.EditError) as caught:
-        editing.insert_line("a\nb", 3, "x")
+        editing.insert_line("a\nb", 4, "x")
     assert caught.value.code == "line_out_of_range"
-    assert "0..2" in str(caught.value)
+    assert "1..3" in str(caught.value)
+
+
+def test_insert_zero_is_out_of_range() -> None:
+    """**行号从 1 开始**：`0` 不再是"文件头"，是个越界值。"""
+    with pytest.raises(editing.EditError) as caught:
+        editing.insert_line("a\nb", 0, "x")
+    assert caught.value.code == "line_out_of_range"
 
 
 def test_insert_multiline_is_refused() -> None:
     with pytest.raises(editing.EditError) as caught:
-        editing.insert_line("a", 0, "x\ny")
+        editing.insert_line("a", 1, "x\ny")
     assert caught.value.code == "insert_needs_single_line"
 
 
 def test_replace_lines_single() -> None:
     """`line == to` 是"换一行"——这个形态的特例。"""
-    assert editing.replace_lines("a\nb\nc", 1, 1, "B").data == b"a\nB\nc"
+    assert editing.replace_lines("a\nb\nc", 2, 2, "B").data == b"a\nB\nc"
 
 
 def test_replace_lines_several_inclusive() -> None:
-    """用户："中间的是被替换的行"——第 line…to 行**含两端**。"""
-    assert editing.replace_lines("a\nb\nc\nd", 1, 2, "X").data == b"a\nX\nd"
+    """用户："中间的是被替换的行"——第 line…to 行**含两端**，1-based。"""
+    assert editing.replace_lines("a\nb\nc\nd", 2, 3, "X").data == b"a\nX\nd"
 
 
 def test_replace_lines_body_may_be_multiline() -> None:
-    assert editing.replace_lines("a\nb\nc", 0, 0, "x\ny\nz").data == b"x\ny\nz\nb\nc"
+    assert editing.replace_lines("a\nb\nc", 1, 1, "x\ny\nz").data == b"x\ny\nz\nb\nc"
+
+
+def test_replace_lines_empty_body_deletes() -> None:
+    """**空文本 = 删掉这一段**，不是"换成一个空行"。重放指令依赖这条。"""
+    assert editing.replace_lines("a\nb\nc", 2, 2, "").data == b"a\nc"
 
 
 def test_replace_lines_reversed_is_refused() -> None:
     """用户："检查循序"。"""
     with pytest.raises(editing.EditError) as caught:
-        editing.replace_lines("a\nb\nc", 2, 1, "x")
+        editing.replace_lines("a\nb\nc", 3, 2, "x")
     assert caught.value.code == "line_reversed"
 
 
 def test_replace_lines_out_of_range() -> None:
     with pytest.raises(editing.EditError) as caught:
-        editing.replace_lines("a\nb\nc", 0, 3, "x")
+        editing.replace_lines("a\nb\nc", 1, 4, "x")
     assert caught.value.code == "line_out_of_range"
 
 
 def test_replace_lines_zero_invalid_on_empty_file() -> None:
     with pytest.raises(editing.EditError) as caught:
-        editing.replace_lines("", 0, 0, "x")
+        editing.replace_lines("", 1, 1, "x")
     assert caught.value.code == "line_out_of_range"
 
 
 def test_insert_into_empty_file() -> None:
-    assert editing.insert_line("", 0, "x").data == b"x"
+    """空文件只有 `insert 1` 能往里写（1-based）。"""
+    assert editing.insert_line("", 1, "x").data == b"x"
 
 
 @pytest.mark.parametrize(
@@ -204,8 +224,9 @@ def test_edit_failure_changes_nothing() -> None:
 
 
 def test_edit_line_mode_through_the_kernel() -> None:
+    """1-based：第 2…3 行换成 X，`b` 与 `c` 一起去掉。"""
     kernel, workspace = _kernel("a\nb\nc\nd\n")
-    result = _edit(kernel, workspace, line="1", to="2", data="X")
+    result = _edit(kernel, workspace, line="2", to="3", data="X")
     assert result.status is ResultStatus.OK
     assert _read(workspace) == "a\nX\nd\n"
 
@@ -235,7 +256,7 @@ def test_insert_through_the_kernel() -> None:
             subject="alice",
             capability="insert",
             target="docs/a.md",
-            arguments=(("line", "0"), ("data", "head")),
+            arguments=(("line", "1"), ("data", "head")),
             snapshot=workspace.current.snapshot_id,
         )
     )

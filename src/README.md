@@ -1,7 +1,7 @@
 # `src/` — 代码
 
 **版本：** 0.12（2026-10-30 十个前缀落地 + 三类权限占位）
-**状态：** `reassay/kernel/` 是**唯一**的实现：36 个文件、11,188 行、451 个测试（440 passed、11 skipped）。
+**状态：** `reassay/kernel/` 是**唯一**的实现：37 个文件、11,615 行、484 个测试（473 passed、11 skipped）。
 **上游：** [docs/02-architecture.md](../docs/02-architecture.md)、[docs/03-kernel.md](../docs/03-kernel.md)、[docs/04-design.md](../docs/04-design.md)、[docs/06-interface.md](../docs/06-interface.md)
 
 > 2026-10-26 的上一版原型（`metronome` / `record` / `io_gate` / `types` / `runners` / `sandbox` / `judgment`）
@@ -45,6 +45,7 @@
 | `tools.py` | **注册表**：前缀 / 参数读法 / 权限 / 能力名（代码里的常量，不是动态表） | 授权判定（那是 `grants.py`） |
 | `editing.py` | 三种改法（string replace / insert line / line offset）+ CRLF→LF 归一 | 读盘、写盘、判定 |
 | `paths.py` | **目录投影**：`list_dir` / `stat_path` 的纯函数；目录不是快照条目 | 授权、机密判定 |
+| `replay.py` | **最小重放指令**：把一次改变压成能重做它的最短指令（可能多条） | 执行、授权（只算指令，不动世界） |
 | `tick.py` | 心跳：两次一组（起跳定基线 / 落地推读点） | 谁来推拍（没有调度器） |
 | `rows.py` | `ViewState` 与各行的形状、到线上 JSON 的编码 | 判定、网络 |
 | `api.py` | 路由表 `dispatch(method, target, body) → Response` | socket、鉴权 |
@@ -132,7 +133,7 @@ k.write(subject="alice", target="docs/a.md", data=b"hi",
 
 ```powershell
 uv sync
-uv run pytest -q     # 451 tests：440 passed、11 skipped
+uv run pytest -q     # 484 tests：473 passed、11 skipped
 uv run mypy          # Success: no issues found in 37 source files
 ```
 

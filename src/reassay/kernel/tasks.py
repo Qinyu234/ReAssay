@@ -104,6 +104,9 @@ class Execution:
     action_id: str
     snapshot: str
     at: float
+    replay: dict[str, object] | None = None
+    """**最小重放指令**（06 §9）：`{base, final, commands, steps}`。
+    只对改世界的成功动作有值；旧记录里没有这个字段，读出来是 `None`。"""
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -117,6 +120,7 @@ class Execution:
             "action_id": self.action_id,
             "snapshot": self.snapshot,
             "at": self.at,
+            "replay": self.replay,
         }
 
     @classmethod
@@ -125,6 +129,7 @@ class Execution:
         if not isinstance(raw_instruction, Mapping):
             raise TaskError("execution 缺少 instruction 对象。")
         task_id = data.get("task_id")
+        raw_replay = data.get("replay")
         return cls(
             execution_id=str(data["execution_id"]),
             task_id=None if task_id is None else str(task_id),
@@ -135,6 +140,11 @@ class Execution:
             action_id=str(data.get("action_id", "")),
             snapshot=str(data.get("snapshot", "")),
             at=float(str(data["at"])),
+            replay=(
+                {str(k): v for k, v in raw_replay.items()}
+                if isinstance(raw_replay, Mapping)
+                else None
+            ),
         )
 
 
@@ -219,6 +229,7 @@ class TaskLog:
         action_id: str,
         snapshot: str,
         at: float,
+        replay: Mapping[str, object] | None = None,
     ) -> Execution:
         if task_id is not None and task_id not in self._tasks:
             raise UnknownTask(f"没有 task {task_id!r}。")
@@ -232,6 +243,7 @@ class TaskLog:
             action_id=action_id,
             snapshot=snapshot,
             at=at,
+            replay=None if replay is None else dict(replay),
         )
         with self._lock:
             self._append(execution.to_json())

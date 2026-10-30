@@ -470,6 +470,7 @@ class Gateway:
             action_id=result.action_id,
             snapshot=result.snapshot,
             at=started,
+            replay=None if result.replay is None else result.replay.to_json(),
         )
         return replace(result, execution_id=execution_id)
 

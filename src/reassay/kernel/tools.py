@@ -177,7 +177,7 @@ def edit_arguments(
     """`edit <path> …`：**两种形态，按第二个参数是不是纯数字区分**（06 §3.2）。
 
     - `edit <path> "<old>" "<new>"`：string replace（Claude Code `Edit` 的取名）；
-    - `edit <path> <line> <to> "<text>"`：第 `line`…`to` 行（含两端）替换。
+    - `edit <path> <line> <to> "<text>"`：第 `line`…`to` 行（含两端，1-based）替换。
 
     `@mode=text` 强制按前一种解释，用来给"要改的是一串数字"逃生。
     `@replace_all=true` 只属于 string replace。
@@ -214,7 +214,7 @@ def edit_arguments(
 
 
 def insert_arguments(args: tuple[str, ...]) -> Arguments:
-    """`insert <path> <line> "<text>"`：在第 `line` 行之后插一行。"""
+    """`insert <path> <line> "<text>"`：新行成为第 `line` 行（1-based，`line=1` 是文件头）。"""
     if len(args) != 3:
         raise ValueError('用法：insert <path> <line> "<text>"')
     target, line, body = args
@@ -304,7 +304,7 @@ IMPLEMENTED: tuple[Tool, ...] = (
         mutates=True,
         summary=(
             'string replace（old_string 唯一，@replace_all 全换）'
-            " 或 line offset（edit <path> <line> <to> \"<text>\"，含两端）"
+            " 或 line offset（edit <path> <line> <to> \"<text>\"，1-based，含两端）"
         ),
     ),
     Tool(
@@ -314,7 +314,7 @@ IMPLEMENTED: tuple[Tool, ...] = (
         arguments=insert_arguments,
         capability="insert",
         mutates=True,
-        summary="insert <path> <line> \"<text>\"：在第 line 行之后插一行，line=0 是文件头。",
+        summary="insert <path> <line> \"<text>\"：新行成为第 line 行（1-based，line=1 是文件头）。",
     ),
     # ---------------------------------------------------------------- 只读：目录与元数据
     Tool(

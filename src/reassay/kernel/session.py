@@ -63,7 +63,7 @@ from .state import (
     Version,
     VersionedWorkspace,
 )
-from . import editing, paths, tools
+from . import editing, paths, replay, tools
 from .trace import TraceContext
 
 __all__ = [
@@ -241,6 +241,8 @@ class HandlerResult:
     data: bytes | None = None
     artifact: str | None = None
     cost: int = 0
+    replay: "replay.Replay | None" = None
+    """**最小重放指令**（见 `replay.py`）。处理器算不出来就不给，`None`。"""
 
 
 Handler = Callable[["HandlerContext"], HandlerResult]
@@ -277,6 +279,9 @@ class Result:
     feedback: ConflictFeedback | None = None
     reason: str | None = None
     """机器可读的失败原因（目前是 `edit` 的 `edit_no_match` / `line_reversed` 等）。"""
+    replay: "replay.Replay | None" = None
+    """**最小重放指令**：把这次改变重做一遍的最短指令（可能多条），
+    加它依据的基线快照。只对改世界的动作有值（06 §9）。"""
 
 
 def _payload(**fields: object) -> str:
@@ -759,6 +764,7 @@ class Kernel:
             data=outcome.data,
             artifact=outcome.artifact,
             detail=outcome.detail,
+            replay=outcome.replay,
         )
 
     # ------------------------------------------------------------- 核验
@@ -1120,9 +1126,11 @@ def _handle_write(context: HandlerContext) -> HandlerResult:
     data = context.argument("data")
     if not data:
         data = context.argument("content")
+    normalized = editing.normalize_newlines(data.encode("utf-8"))
+    before = _text_at(context)
     result = context.workspace.write(
         context.request.target,
-        editing.normalize_newlines(data.encode("utf-8")),
+        normalized,
         base_snapshot=context.base_snapshot,
         expected_blob=context.request.expected_blob,
     )
@@ -1133,7 +1141,25 @@ def _handle_write(context: HandlerContext) -> HandlerResult:
         ),
         artifact=result.blob,
         cost=0,
+        replay=replay.replay_of_write(
+            result.path,
+            before=before,
+            after=normalized.decode("utf-8", errors="replace"),
+            base=context.base_snapshot,
+            final=result.snapshot_id,
+        ),
     )
+
+
+def _text_at(context: HandlerContext) -> str | None:
+    """这条路径在**拍初快照**里的正文；不存在就是 `None`。"""
+    try:
+        result = context.workspace.read(
+            context.request.target, snapshot_id=context.base_snapshot
+        )
+    except (UnknownPath, OutOfScope):
+        return None
+    return result.data.decode("utf-8", errors="replace")
 
 
 def _edit_source(context: HandlerContext) -> tuple[bytes, str | None]:
@@ -1152,12 +1178,13 @@ def _handle_edit(context: HandlerContext) -> HandlerResult:
     original, blob = _edit_source(context)
     text = original.decode("utf-8", errors="replace")
     line = context.argument("line")
+    line_no: int | None = None
+    to_no: int | None = None
     if line:
+        line_no = int(line)
+        to_no = int(context.argument("to"))
         outcome = editing.replace_lines(
-            text,
-            int(line),
-            int(context.argument("to")),
-            context.argument("data"),
+            text, line_no, to_no, context.argument("data")
         )
         summary = outcome.detail
     else:
@@ -1182,16 +1209,26 @@ def _handle_edit(context: HandlerContext) -> HandlerResult:
         data=outcome.data,
         artifact=result.blob,
         cost=0,
+        replay=replay.replay_of_edit(
+            result.path,
+            before=text,
+            after=outcome.data.decode("utf-8", errors="replace"),
+            base=context.base_snapshot,
+            final=result.snapshot_id,
+            line=line_no,
+            to=to_no,
+            data=context.argument("data") if line_no is not None else None,
+        ),
     )
 
 
 def _handle_insert(context: HandlerContext) -> HandlerResult:
-    """`insert`：在第 `line` 行之后插一行——同样是算整份再 CAS。"""
+    """`insert`：新行成为第 `line` 行——同样是算整份再 CAS。"""
     original, blob = _edit_source(context)
     text = original.decode("utf-8", errors="replace")
-    outcome = editing.insert_line(
-        text, int(context.argument("line")), context.argument("data")
-    )
+    line = int(context.argument("line"))
+    body = context.argument("data")
+    outcome = editing.insert_line(text, line, body)
     result = context.workspace.write(
         context.request.target,
         outcome.data,
@@ -1203,6 +1240,13 @@ def _handle_insert(context: HandlerContext) -> HandlerResult:
         data=outcome.data,
         artifact=result.blob,
         cost=0,
+        replay=replay.replay_of_insert(
+            result.path,
+            line=line,
+            data=body,
+            base=context.base_snapshot,
+            final=result.snapshot_id,
+        ),
     )
 
 
@@ -1312,6 +1356,14 @@ def _handle_delete(context: HandlerContext) -> HandlerResult:
         detail=f"delete_path {result.path} (曾 {result.blob})",
         artifact=result.blob,
         cost=0,
+        replay=replay.replay_of_delete(
+            result.path,
+            content=context.workspace.store.get(result.blob).data.decode(
+                "utf-8", errors="replace"
+            ),
+            base=context.base_snapshot,
+            final=result.snapshot_id,
+        ),
     )
 
 
@@ -1346,6 +1398,12 @@ def _handle_move(context: HandlerContext) -> HandlerResult:
         detail=f"move {renamed.path} -> {renamed.to} ({renamed.blob})",
         artifact=renamed.blob,
         cost=0,
+        replay=replay.replay_of_move(
+            renamed.path,
+            renamed.to,
+            base=context.base_snapshot,
+            final=renamed.snapshot_id,
+        ),
     )
 
 
@@ -1395,4 +1453,10 @@ def _handle_copy(context: HandlerContext) -> HandlerResult:
         # 绕过读入口的取正文旁路（H5 挡的是读，不是复制）。要内容就 `read`。
         artifact=result.blob,
         cost=0,
+        replay=replay.replay_of_copy(
+            context.request.target,
+            result.path,
+            base=context.base_snapshot,
+            final=result.snapshot_id,
+        ),
     )

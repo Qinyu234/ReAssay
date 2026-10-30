@@ -32,6 +32,7 @@ myagi-probe-*/
 appdiff.txt
 .coverage
 .tmp-*
+.tmp/
 
 # desktop build
 desktop/node_modules/

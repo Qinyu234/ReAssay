@@ -276,6 +276,7 @@ def result_to_json(result: Result) -> dict[str, object]:
         ),
         "artifact": result.artifact,
         "data": data,
+        "replay": None if result.replay is None else result.replay.to_json(),
         "trace": {
             "trace_id": result.trace.trace_id,
             "span_id": result.trace.span_id,

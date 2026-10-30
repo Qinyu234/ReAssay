@@ -9,12 +9,13 @@
 | 形态 | 函数 | 语法 | 语义 |
 |---|---|---|---|
 | 1 string replace | `replace_text` | `edit <path> "<old>" "<new>"` | Claude Code `Edit` 的取名：`old_string` 必须唯一 |
-| 2 insert line | `insert_line` | `insert <path> <line> "<text>"` | 在第 `line` 行**之后**插一行；`line=0` 是文件头 |
+| 2 insert line | `insert_line` | `insert <path> <line> "<text>"` | 新行成为第 `line` 行；`line=1` 是文件头 |
 | 3 line offset | `replace_lines` | `edit <path> <line> <to> "<text>"` | 第 `line`…`to` 行（**含两端**）换成 `text` |
 
 ## 三条共同的规矩
 
-1. **行从 0 开始数。** 用户 2026-10-30："以 line-1 为插入，比如 line0 就是第一行"。
+1. **行从 1 开始数。** 用户 2026-10-30：「统一为 1base」；`insert p 1` 是"插入后
+   从第一行开始"。这与 `read` 的 `offset` 是同一个基准——**整个系统只有一套行号**。
 2. **行尾统一 LF。** 用户："统一使用 linux 格式储存"。所有入口先 `normalize_newlines`，
    所以同一份内容不会因为 CRLF 变成第二个 blob。
 3. **改不动就报错，不猜。** 找不到、不唯一、越界、顺序反了——每一种都有专用错误码
@@ -84,7 +85,11 @@ def split_lines(text: str) -> list[str]:
 
     `"a\\nb\\n"` → `["a", "b", ""]`：末尾还有一个空行（第 3 行是空的），
     与编辑器里看到的行号一致。**空文本 → `[]`**：空文件没有行，
-    所以 `edit` 的任何行号都越界，只有 `insert 0` 能往里写。
+    所以 `edit` 的任何行号都越界，只有 `insert 1` 能往里写。
+
+    **返回的列表下标是 0-based**（Python 就是这样），但**对外的一切行号都是
+    1-based**：`lines[line - 1]` 才是"第 `line` 行"。转换只在这一层做，
+    指令、失败码、重放指令里都只出现 1-based 的数字。
     """
     if text == "":
         return []
@@ -93,6 +98,11 @@ def split_lines(text: str) -> list[str]:
 
 def _join(lines: list[str]) -> str:
     return "\n".join(lines)
+
+
+def line_count(text: str) -> int:
+    """文件有多少行。**与 `len(split_lines(...))` 同一个数**，只是读着更清楚。"""
+    return len(split_lines(text))
 
 
 # ---------------------------------------------------------------- 形态 1
@@ -155,7 +165,13 @@ def replace_text(
 # ---------------------------------------------------------------- 形态 2
 
 def insert_line(text: str, line: int, body: str) -> EditResult:
-    """形态 2：在第 `line` 行**之后**插入一行。`line=0` = 文件头。
+    """形态 2：插入一行，**让它成为第 `line` 行**。`line=1` = 文件头。
+
+    用户 2026-10-30：「`insert p 1` 是代表插入后会从第一行开始」。所以 `line`
+    不是"插在哪一行之后"，而是**插入后这段话的第一行**——原来的第 `line` 行
+    及其后的行全部往后挪。
+
+    合法范围 **`1..len+1`**（`len+1` = 追加到末尾）。
 
     `body` 必须是一行（`insert_needs_single_line`）；多行请用形态 3 或连发多条。
     """
@@ -165,27 +181,36 @@ def insert_line(text: str, line: int, body: str) -> EditResult:
             "insert 只插一行；要插多行请用 edit <path> <line> <to> \"<text>\"。",
         )
     lines = split_lines(text)
-    if line < 0 or line > len(lines):
+    if line < 1 or line > len(lines) + 1:
         raise EditError(
             "line_out_of_range",
-            f"insert 的 line={line} 越界；合法范围 0..{len(lines)}（行从 0 开始）。",
+            f"insert 的 line={line} 越界；合法范围 1..{len(lines) + 1}"
+            "（行从 1 开始，line=1 是文件头）。",
         )
-    updated = lines[:line] + [body] + lines[line:]
+    updated = lines[: line - 1] + [body] + lines[line - 1 :]
     return EditResult(
         data=_join(updated).encode("utf-8"),
         changed=True,
-        detail=f"在第 {line} 行之后插入 1 行",
+        detail=f"新行成为第 {line} 行",
     )
 
 
 # ---------------------------------------------------------------- 形态 3
 
 def replace_lines(text: str, line: int, to: int, body: str) -> EditResult:
-    """形态 3：第 `line`…`to` 行（**含两端**）整体换成 `body`。
+    """形态 3：第 `line`…`to` 行（**含两端，1-based**）整体换成 `body`。
 
     用户 2026-10-30："两个 line，然后检查循序，中间的是被替换的行"。
+    行号统一 1-based（与 `read` 的 `offset`、`insert` 的 `line` 同一个基准）：
+    `edit p 10 16 "x"` 换掉第 10 到第 16 行，共 7 行。
 
     `body` 可以跨行；替换后的行数可变，**行号是替换前的**。
+    **`line == to` 就是换一行**——那是这个形态的特例，不是它的定义。
+
+    **空 `body` 表示删掉这一段**（用户 2026-10-30 的重放要求逼出来的）：
+    `edit p 2 2 ""` 是把第 2 行**去掉**，不是把它换成一个空行。否则"删一行"
+    就没有写法了——那样重放指令会比原动作改得更多（多出一个空行），
+    而"重放"必须产出**同一份内容**。
     """
     lines = split_lines(text)
     if line > to:
@@ -193,24 +218,30 @@ def replace_lines(text: str, line: int, to: int, body: str) -> EditResult:
             "line_reversed",
             f"line={line} 大于 to={to}；不猜你想改哪一段，按次序写。",
         )
-    if line < 0 or to < 0:
+    if line < 1 or to < 1:
         raise EditError(
             "line_out_of_range",
-            f"行号不能为负（line={line}，to={to}）。",
+            f"行号从 1 开始（line={line}，to={to}）。",
         )
-    if to >= len(lines):
+    if to > len(lines):
         hint = (
-            "空文件里没有行可换——用 insert 0 \"...\" 写第一行。"
+            "空文件里没有行可换——用 insert <path> 1 \"...\" 写第一行。"
             if not lines
-            else f"合法范围 0..{len(lines) - 1}。"
+            else f"合法范围 1..{len(lines)}。"
         )
         raise EditError("line_out_of_range", f"to={to} 越界；{hint}")
-    updated = lines[:line] + body.split("\n") + lines[to + 1 :]
+    # **空 body = 删掉这一段。** 否则 `""` 会变成一个空行，重放就变了内容。
+    replacement = [] if body == "" else body.split("\n")
+    updated = lines[: line - 1] + replacement + lines[to:]
     result = _join(updated)
     return EditResult(
         data=result.encode("utf-8"),
         changed=result != text,
-        detail=f"第 {line}…{to} 行换成 {len(body.split(chr(10)))} 行",
+        detail=(
+            f"第 {line}…{to} 行换成 {len(replacement)} 行"
+            if replacement
+            else f"删掉第 {line}…{to} 行"
+        ),
     )
 
 
@@ -222,7 +253,7 @@ def _clip(value: str, limit: int = 40) -> str:
 
 
 def _positions(text: str, needle: str, limit: int = 3) -> str:
-    """前几处匹配的行号（1-based，给人看的）。"""
+    """前几处匹配的行号（1-based，给人看的）。**对外一律 1-based。**"""
     line = 1
     index = 0
     found: list[str] = []

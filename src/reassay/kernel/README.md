@@ -6,13 +6,16 @@
 `runners` / `sandbox` / `judgment`）与四个零调用方模块（`policy` / `replay` / `contracts` /
 `query`）都已删，理由见 [05 §4.12–4.13](../../../docs/05-module-map.md)。
 
+> **注意同名**：删掉的 `replay.py` 是**记录-重放原型**（存 wire JSON + vcrpy 式打桩）；
+> 现在的 `replay.py` 是**重放指令**（把一次改变压成最小指令）。同名，不同东西。
+
 ## 模块分组
 
 | 组 | 文件 | 负责 |
 |---|---|---|
 | L6 / 前端 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`tui.py`、`render.py` | `Gateway` 装配；行的形状与 `to_json`；路由；传输壳；命令行入口；最小 TUI |
 | 指令与心跳 | `command.py`、`tick.py` | 指令文本（解析 / 写回，纯函数）；两次一组的心跳 |
-| 工具与编辑 | `tools.py`、`editing.py`、`paths.py` | **注册表**（前缀 / 参数 / 权限，代码里的常量）；三种改法 + LF 归一；**目录投影** |
+| 工具与编辑 | `tools.py`、`editing.py`、`paths.py`、`replay.py` | **注册表**（前缀 / 参数 / 权限，代码里的常量）；三种改法 + LF 归一；**目录投影**；**最小重放指令** |
 | 权限（占位） | `permissions.py` | 读 / 写 / 执行三类各一个策略类；**恒放行，`IMPLEMENTED=False`**，一个调用点都没接 |
 | 状态与落盘 | `state.py`、`persist.py`、`objects.py`、`timeline.py`、`tasks.py` | 快照、CAS、WAL、事实/动作、任务/执行索引 |
 | 授权与预算 | `grants.py`、`budget.py`、`actions.py` | 显式 grant（**唯一一套判定**）、报价/预留、动作三态 |
@@ -35,6 +38,16 @@
 **目录不是条目**：快照里只有"路径 → blob"，`docs` 的存在是因为 `docs/a.md` 存在。
 代价写在 06 §3.6.1（建不了空目录、删不掉目录、不能递归复制）。
 
+## 行号与重放
+
+**行号统一 1-based**：`edit p 10 12 "x"` 换第 10–12 行；`insert p 1 "x"` 让新行**成为**
+第 1 行（`0` 是越界值）。这与 `read` 的 `offset` 是同一个基准——系统里只有一套行号。
+
+**每条改世界的成功动作都带 `replay`**（06 §9）：把这次改变压成**最小指令**的一组，
+加它依据的基线。四条本来就最小的（`insert` / `delete_path` / `move_path` / `copy_path`）
+重放就是自己；`write` 与形态 1 的 `edit` 要走一次行级比较。
+**不连续的多处改动给多条指令**，行号按执行到那一步时的内容算。
+
 `__init__.py` 是公开导出面；具体语义与留白见 [docs/03-kernel.md](../../../docs/03-kernel.md)。
 L6 那七个文件的分工由 `tests/test_module_boundaries.py` 钉住（`api` 不许碰 socket、
 `server` 不许有 `main`、`rows` 不许认识 `Gateway`）。
@@ -48,7 +61,7 @@ L6 那七个文件的分工由 `tests/test_module_boundaries.py` 钉住（`api` 
 
 ## 测试
 
-`tests/test_kernel_*.py`，451 个（含 `test_module_boundaries.py` 的边界约束）；运行方式见
+`tests/test_kernel_*.py`，484 个（含 `test_module_boundaries.py` 的边界约束）；运行方式见
 [tests/README.md](../../../tests/README.md)。
 
 入口：[`src/reassay/`](../README.md) · [仓库 README](../../../README.md) · [03 kernel](../../../docs/03-kernel.md)。
