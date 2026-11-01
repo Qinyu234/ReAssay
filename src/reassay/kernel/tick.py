@@ -89,7 +89,22 @@ class InstructionNote:
 
 @dataclass(frozen=True, slots=True)
 class Tick:
-    """一次心跳（两次一组）的投影。"""
+    """一次心跳（两次一组）的投影。
+
+    ## 两个 +1（用户 2026-11-01 三次重述）
+
+    > **"大致机制就是，检测到外部事件的读写锁变化时，+1，开启对于该事件的
+    > 处理，处理完毕，+1，直到下一个事件变更被检测到。"**
+
+    所以一拍里的计数是**两个**：
+
+    | 什么时候 | 计什么 | 字段 |
+    |---|---|---|
+    | 检测到变化、**开始**处理这一拍 | +1 | `beat` = 1 |
+    | 处理完毕（落地） | +1 | `beat` = 2 |
+
+    `beat` 只到 2 为止，**不是**"第二拍"——拍号是 `index`，两者别混。
+    """
 
     index: int
     phase: Phase
@@ -98,19 +113,29 @@ class Tick:
     started_at: float
     landed_at: float | None = None
     instructions: tuple[InstructionNote, ...] = ()
+    trigger: str | None = None
+    """**是什么外部变更开了这一拍**（用户："比如 web 的 I/O 文件从写锁变成了开锁，
+    那么就跳一次节拍"）。不记内容，只记路径与锁的转变；没有变化（手动起跳）是 `None`。"""
 
     @property
     def open(self) -> bool:
         return self.phase is Phase.LIFTOFF
 
+    @property
+    def beat(self) -> int:
+        """本拍走到第几个 +1。**1 = 开始处理，2 = 处理完毕。**"""
+        return 1 if self.open else 2
+
     def to_json(self) -> dict[str, object]:
         return {
             "tick": self.index,
             "phase": self.phase.value,
+            "beat": self.beat,
             "snapshot": self.snapshot,
             "read_seq": self.read_seq,
             "started_at": self.started_at,
             "landed_at": self.landed_at,
+            "trigger": self.trigger,
             "instructions": [row.execution_id for row in self.instructions],
         }
 
@@ -153,10 +178,41 @@ class TickLog:
         """**看起跳**：拿到的是最近一跳（含尚未落地的半拍）。"""
         return self.latest()
 
+    def beat_seq(self) -> int:
+        """**当前拍序**：监听器的指针就是它。
+
+        > 用户 2026-11-01：**"维护指针，选择处理新增事件，处理完成进入下一轮监听响应。
+        > tick 不断 +1"**
+
+        这是一个**单调序号**，不是别处发明的一套进度表。参照的有三处：
+
+        | 参照 | 抄的是什么 | 证据 |
+        |---|---|---|
+        | **Pi `durable`** | 存储按 `cursor` 扫描（`scanEntries(query, limit, cursor)`），"一个 cursor 接着它被返回时的那次扫描顺序往下走" | [spec.md](../../../research/pi-docs/pi-mono/packages/durable/docs/spec.md) §2.2 / CHANGELOG #10546（一手） |
+        | **Temporal** | 事件历史只有一个序号，工作流重放按它逐条重入 | [durable-execution.md](../../../docs/research/durable-execution.md) §1（一手） |
+        | **Cordis** | `emit` / `serial` / `bail` / `waterfall` 四种派发——**消费者状态不属于事件总线**，总线只保证"按注册顺序交付、错误不吞" | [events.ts](../../../research/cordis/packages/core/src/events.ts) `_resolve` / `serial`（一手） |
+
+        **所以这里只有一个数，不是一张状态表。**"已处理器几条"由监听器自己拿 `beat_seq()`
+        比对它上次记下的值算出来——那是**消费者**的状态，不该由被消费的日志来维护
+        （Cordis 的 `EventsService` 里也没有任何"消费者进度"字段）。最初的实现把它做成了
+        `{started, landed, open, pending, beat}` 五个派生字段，是**自己发明机制**：那五个
+        数全都由 `self._ticks` 算得出，却要求每个监听器理解它们的相对关系。
+        """
+        return max(self._ticks) if self._ticks else 0
+
     # ------------------------------------------------------------- 写
 
-    def liftoff(self, *, snapshot: str, now: float) -> Tick:
-        """起跳：拍号 +1，定快照与读点。**这一拍的基线从此不再变。**"""
+    def liftoff(
+        self, *, snapshot: str, now: float, trigger: str | None = None
+    ) -> Tick:
+        """起跳：**第一个 +1**，开始处理这一拍。
+
+        `trigger` 是**是什么外部变更开了这一拍**（用户："web 的 I/O 文件从写锁
+        变成了开锁，那么就跳一次节拍"）。不传就是手动起跳（没有外部变化）。
+
+        它是**归因**，不参与任何判定：起跳定基线靠的是 `snapshot`，与触发事件
+        无关——否则"检测到什么都跳一拍"就会变成"检测到什么就改判定"。
+        """
         with self._lock:
             if self._open is not None:
                 raise TickError("上一拍还没落地，不能起跳。")
@@ -170,6 +226,7 @@ class TickLog:
                 snapshot=snapshot,
                 read_seq=read_seq,
                 started_at=now,
+                trigger=trigger,
             )
             self._append(
                 {
@@ -179,6 +236,7 @@ class TickLog:
                     "snapshot": tick.snapshot,
                     "read_seq": tick.read_seq,
                     "at": now,
+                    "trigger": trigger,
                 }
             )
             self._ticks[tick.index] = tick
@@ -225,6 +283,9 @@ class TickLog:
                 read_seq=open_tick.read_seq if read_seq is None else read_seq,
                 started_at=open_tick.started_at,
                 landed_at=now,
+                # **落地是同一个事件的第二个 +1**，触发归因跟着走——
+                # 否则"处理完的那一拍"就说不清是被什么开起来的。
+                trigger=open_tick.trigger,
             )
             self._append(
                 {
@@ -234,6 +295,7 @@ class TickLog:
                     "snapshot": landed.snapshot,
                     "read_seq": landed.read_seq,
                     "at": now,
+                    "trigger": landed.trigger,
                 }
             )
             self._ticks[landed.index] = landed
@@ -252,6 +314,9 @@ class TickLog:
             started_at=tick.started_at,
             landed_at=tick.landed_at,
             instructions=rows,
+            # **每加一个字段都要记得在这里补一行。** 这个重建函数是手抄的，
+            # 漏一个不会报错——`_ticks` 里存的是对的，返回给调用方的却是缺字段的。
+            trigger=tick.trigger,
         )
 
     def _append(self, row: Mapping[str, object]) -> None:
@@ -329,6 +394,7 @@ class TickLog:
                 snapshot=snapshot,
                 read_seq=read_seq,
                 started_at=at,
+                trigger=None if data.get("trigger") is None else str(data["trigger"]),
             )
             return
         if previous is None:
@@ -348,4 +414,5 @@ class TickLog:
             read_seq=read_seq,
             started_at=previous.started_at,
             landed_at=at,
+            trigger=previous.trigger,
         )

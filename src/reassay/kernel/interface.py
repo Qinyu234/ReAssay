@@ -351,19 +351,29 @@ class Gateway:
 
     # ------------------------------------------------------------- 心跳
 
-    def liftoff(self) -> Tick:
-        """**起跳**：拍号 +1，把当前快照定成这一拍的基线。"""
+    def liftoff(self, *, trigger: str | None = None) -> Tick:
+        """**起跳**：拍号 +1，把当前快照定成这一拍的基线。
+
+        `trigger` 记的是**是什么外部变更开了这一拍**（监听器检测到写锁→开锁时
+        传 `"docs/a.md:write→open"` 这类字符串）。它只留痕，不参与判定。
+        """
         return self._ticks.liftoff(
-            snapshot=self._kernel.snapshot.snapshot_id, now=self._clock()
+            snapshot=self._kernel.snapshot.snapshot_id,
+            now=self._clock(),
+            trigger=trigger,
         )
 
     def land(self, *, read_seq: int | None = None) -> Tick:
-        """**落地**：收这一拍的结果，读点从这里才前进。"""
+        """**落地**：收这一拍的结果（第二个 +1），读点从这里才前进。"""
         return self._ticks.land(read_seq=read_seq, now=self._clock())
 
     def current_tick(self) -> Tick | None:
         """最近一跳（含未落地的半拍）。**"每次都看起跳"就是看它。**"""
         return self._ticks.current()
+
+    def beat_seq(self) -> int:
+        """**当前拍序**：监听器的指针就是它（单调序号，见 `TickLog.beat_seq`）。"""
+        return self._ticks.beat_seq()
 
     def ticks(self) -> tuple[Tick, ...]:
         return self._ticks.ticks()

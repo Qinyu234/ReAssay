@@ -119,7 +119,7 @@ class Api:
                 # 唯一一条写入入口：`{user_id, command}` 进，结果出。
                 return self._submit(body)
             if method == "POST" and segments[1:] == ["ticks", "liftoff"]:
-                return self._liftoff()
+                return self._liftoff(body)
             if method == "POST" and segments[1:] == ["ticks", "land"]:
                 return self._land(body)
             if method == "POST" and segments[1:] == ["tasks"]:
@@ -159,6 +159,9 @@ class Api:
                 "state_dir": str(self._state_dir),
                 "paths": list(self._gateway.kernel.workspace.paths),
                 "current": self._gateway.kernel.snapshot.snapshot_id,
+                # **拍序**：监听器的指针（单调序号）。"已处理到第几条"是**消费者
+                # 自己的状态**，内核不维护——Cordis 的事件服务里也没有这一项。
+                "beat_seq": self._gateway.beat_seq(),
             }
         )
 
@@ -220,11 +223,19 @@ class Api:
                 raise ApiError(400, "invalid_command", str(exc)) from exc
         return _json_response(result_to_json(result))
 
-    def _liftoff(self) -> Response:
-        """**起跳**：拍号 +1，把当前快照定成这一拍的基线（01 §6.1）。"""
+    def _liftoff(self, body: bytes) -> Response:
+        """**起跳**：拍号 +1（第一个 +1），把当前快照定成这一拍的基线。
+
+        `{"trigger": "docs/a.md:write→open"}` 可选：记**是什么外部变更开了这一拍**
+        （监听器检测到写锁→开锁时填）。它是归因，不参与判定——不填就是手动起跳。
+        """
+        payload = _parse_object(body) if body.strip() else {}
+        trigger = payload.get("trigger")
+        if trigger is not None and not isinstance(trigger, str):
+            raise ApiError(400, "invalid_request", "trigger 必须是字符串或 null。")
         with self._write_lock:
             try:
-                tick = self._gateway.liftoff()
+                tick = self._gateway.liftoff(trigger=trigger)
             except TickError as exc:
                 raise ApiError(409, "tick_open", str(exc)) from exc
         return _json_response(tick.to_json())
