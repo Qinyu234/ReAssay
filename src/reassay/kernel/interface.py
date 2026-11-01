@@ -358,15 +358,17 @@ class Gateway:
         > **"只要中央的处理去发监听信号检测到转变，不论是指针还是读写锁变化。"**
 
         拿到它之后：`raise_()` = 第一个 +1，`settle()` = 第二个 +1。
-        这不是第二套 tick 语义——`raise_/settle` 就是 `liftoff/land`，只是把
-        **一个信号开一拍**这个用法收进一个对象，免得每个调用方自己拼。
+        这不是第二套 tick 语义——`raise_/settle` 就是 `liftoff/land`。
+
+        **去重与空拍都不在这里判断**：两者都需要"外部事件变没变 / 有没有活"
+        的知识，而内核看不到工作区外面。调用方通过 `observation=` 把它知道的
+        交进来；不给就**不去重、不判空**（宁可多跳一拍，也不吞真变更）。
         """
         return Signal(
             ticks=self._ticks,
             snapshot=lambda: self._kernel.snapshot.snapshot_id,
             clock=self._clock,
         )
-
     def liftoff(self, *, trigger: str | None = None) -> Tick:
         """**起跳**：拍号 +1，把当前快照定成这一拍的基线。
 

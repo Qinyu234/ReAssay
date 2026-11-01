@@ -1,41 +1,41 @@
-"""中央处理：**把"有转变"变成一个节拍**（用户 2026-11-01 续）。
+"""中央处理：**收到"有转变"就跳一拍——但先看它是不是真的有转变**。
 
-> **"watchdog 不需要太复杂，只要中央的处理去发监听信号检测到转变，不论是指针还是
-> 读写锁变化。"**
+> 用户 2026-11-01 续：**"watchdog 不需要太复杂，只要中央的处理去发监听信号检测到
+> 转变，不论是指针还是读写锁变化。"**
+>
+> 再续：**"去重，或者空回应参数化也要做一下，因为空状态会导致极端堆积。"**
+> 追问后定了两条：**空拍不进日志**（内核自己判断，没活就不开拍）、
+> **"只要外部事件没有变化就不要写"**。
 
-## 这一层只做三件事
+## 三件事，一个形状：**先判，后写**
 
-| 步骤 | 调用 | 内核里的 +1 |
+| 收到的信号 | 判什么 | 结果 |
 |---|---|---|
-| 1. 收到一次"变了"的信号 | `pulse.raise_()` | — |
-| 2. 起跳 | `TickLog.liftoff(trigger=…)` | **第一个 +1**（`beat` 1） |
-| 3. 处理完，落地 | `TickLog.land()` | **第二个 +1**（`beat` 2） |
+| 与上一次**完全相同**（`trigger` 与观察到的世界都没变） | 外部事件没变 | **不写**（`Repeated`） |
+| 变了，但**没活可干** | 这一拍没有要处理的东西 | **不写**（`Idle`） |
+| 变了，也有活 | —— | 起跳（+1）→ 处理 → 落地（+1） |
 
-**它不判断"变的是什么"。** 用户说"不论是指针还是读写锁变化"：读锁→写锁、
-写锁→读锁、指针挪动——**在监听器眼里没有区别**，都是同一件事："有转变，跳一拍"。
-所以这里**没有状态表、没有去抖窗口、没有来源枚举**。多跳一拍不要紧：那一拍里没有
-指令要处理，落地就结束了，代价是空的；**少跳一拍是丢事实**，补不回来。
+**两条都为同一个理由**：`ticks.jsonl` 只追加、不重写。空拍与重复拍会把它**滋大**，
+而它们不携带任何信息——前者说"我没事干"，后者说"和上一条一样"。
 
-## 为什么不是"每个文件一个 watchdog"
+**"没有变化"是看世界，不是看字符串。** 一个只比较 `trigger` 字符串的实现会被
+"`docs/a.md` 改了、又改回原样"骗过去：两次的 `trigger` 一模一样，但中间内容变过。
+所以判据是**观察到的世界**（当前快照 + 读写版本），由调用方给（`observe`），
+不给就退回"比 `trigger` 与拍序"。
 
-中央处理 = 一个对象统管。`watchdog` 那种"为每个路径建一个观察者"的做法，把"有多少
-个监听器"变成了随工作区规模增长的变量；而用户要的是**一个**地方收信号。所以这里的
-`raise_()` 是一个**方法**，不是一个要注册的**观察者**——谁有信号就调它。
+## 空拍为什么可以丢
 
-## 信号不排队
+用户先定过"一拍一次变更，不合并、不跳过"。空拍**不是**变更：它是"信号来了，但
+这一拍里没有任何东西需要处理"。丢掉它不违反那条规矩——那条说的是**别把两次真实
+变更并成一拍**，而空拍连"一次变更"都不是。
 
-`raise_()` 在一次处理还没结束时被调到，**不会**排队等下一拍：那会让"变了两次"变成
-"变了三次"（一次排队 + 一次合并），或者悄悄丢掉一次。这里的规矩与 01 §6.2 的
-"一拍一次变更，不合并、不跳过"一致：**调用方自己负责在落地之后再发下一次信号**；
-提前发就是 `PulseBusy`——一个显式的错，不是静默合并。
+反过来，**有活的信号一条都不能丢**：`raise_()` 在面对活时永远起拍，不做节流。
 
-> 这不是"监听器要做复杂了"。它只要求调用方**按顺序发**，而这本来就是"处理完成
-> 进入下一轮监听"（用户原话）的意思。
+## 判在起跳之前，不是之后
 
-## 内核之外的
-
-信号的**来源**不在这里：文件系统事件由 `monitor.py`（ReadDirectoryChangesW / USN）
-产出，锁状态由调用方自己感知。这一层只认"有一个转变发生了"。
+两条判断都在 `liftoff` **之前**：先看，再决定要不要动日志。放后面的话，
+`ticks.jsonl` 里已经多写了一行，再去"撤销"它——那本日志只追加、不删行，撤销只能
+是再写一行���明"上一条作废"，堆得更多。
 
 详见 [research/beat-mechanism.md](../docs/research/beat-mechanism.md)。
 """
@@ -45,10 +45,17 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum
 
 from .tick import Tick, TickError, TickLog
 
-__all__ = ["PulseBusy", "Pulse", "Signal"]
+__all__ = [
+    "PulseBusy",
+    "SignalOutcome",
+    "Observation",
+    "Pulse",
+    "Signal",
+]
 
 
 class PulseBusy(TickError):
@@ -59,28 +66,59 @@ class PulseBusy(TickError):
     """
 
 
+class SignalOutcome(str, Enum):
+    """一次信号的结果。**`REPEATED` / `IDLE` 都没有写日志。**"""
+
+    RAISED = "raised"
+    """真的开了一拍。"""
+    REPEATED = "repeated"
+    """与上一次相同——**外部事件没变，不写**。"""
+    IDLE = "idle"
+    """变了，但没活可干——**空拍不进日志**。"""
+
+
+@dataclass(frozen=True, slots=True)
+class Observation:
+    """**判"有没有变化"用的观察**。由调用方给——内核不猜工作区外面发生了什么。
+
+    - `digest`：外部事件本身的指纹。**给了才去重**：两个信号指纹相同 = 外部事件
+      没变 = 不写（用户："只要外部事件没有变化就不要写"）。
+      监听器能把"写了两次一样的字节"分开时给它；**给不出就 `None`，
+      这时不去重**——宁可多跳一拍，也不吞掉一次真变更；
+    - `work`：这一拍**有没有活**。`False` 是"我知道没事干"（空拍不进日志），
+      `None` 是"不知道"——不知道就按有事处理。
+    """
+
+    digest: str | None = None
+    work: bool | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class Pulse:
     """一次被接住的转变。**它不描述"变了什么"，只记"有过一次"。**"""
 
-    trigger: str | None
+    outcome: SignalOutcome
+    trigger: str | None = None
     """留给审计的来源说明（例如 `"docs/a.md"`）。**不参与任何判定。**"""
-    tick: Tick
-    """起跳之后的那一拍（`beat == 1`）。"""
+    tick: Tick | None = None
+    """开了一拍才有；`REPEATED` / `IDLE` 时是 `None`（什么都没写）。"""
+    reason: str = ""
+    """没写日志时的说明。**"为什么没写"本身不该只活在返回值里**——调用方要能记。"""
 
 
 class Signal:
-    """一个中央处理：**收到信号就跳一拍**。
+    """一个中央处理：**收到信号，判一下，再决定要不要跳**。
 
     ```python
-    signal = gateway.pulse()                     # 中央处理
-    signal.raise_(trigger="docs/a.md")           # 第一个 +1
-    ...                                          # 处理这一拍
-    signal.settle()                              # 第二个 +1
+    signal = gateway.pulse()
+    outcome = signal.raise_(trigger="docs/a.md")   # 变了 & 有活 → 起跳；否则不写
+    if outcome.tick is not None:
+        ...                                        # 处理这一拍
+        signal.settle()                            # 第二个 +1
     ```
 
-    这不是"另一套 tick 逻辑"：它只是把 `TickLog.liftoff` / `land` 的两步包成一个
-    **一个入口收信号**的形状。拍号、拍序、落地语义仍然只有 `TickLog` 一处定义。
+    这不是"另一套 tick 逻辑"：`raise_` / `settle` 就是 `liftoff` / `land`。
+    多出来的只有**起跳之前的两道判断**。
     """
 
     def __init__(
@@ -94,6 +132,8 @@ class Signal:
         self._snapshot = snapshot
         # **时钟与内核是同一个**：否则"拍的时间"和"执行的时间"来自两张表。
         self._clock = clock if clock is not None else time.time
+        # 上一次**被接住**的信号。只用来判重复；不是状态表。
+        self._last: tuple[str | None, str | None] | None = None
 
     @property
     def ticks(self) -> TickLog:
@@ -104,25 +144,63 @@ class Signal:
         """有没有一次转变还在处理中。"""
         return self._ticks.open_tick() is not None
 
-    def raise_(self, *, trigger: str | None = None) -> Pulse:
-        """**接到一次"变了"的信号**：起跳，记第一个 +1。
+    def raise_(
+        self,
+        *,
+        trigger: str | None = None,
+        observation: Observation | None = None,
+    ) -> Pulse:
+        """**接到一次"变了"的信号**：判一下，然后（也许）起跳。
 
-        在处理还没结束时再调，抛 `PulseBusy`——**不排队、不合并**（见模块文档）。
+        - 处理还没结束时再来：`PulseBusy`（**不排队、不合并**）；
+        - 与上一次完全相同：`REPEATED`，**不写**；
+        - 变了但没活：`IDLE`，**不写**；
+        - 否则：起跳，`RAISED`。
         """
         if self.busy:
             raise PulseBusy(
                 "上一次转变还在处理（beats 未凑满两次）；"
                 "处理完再发下一次信号，不要在这里排队或合并。"
             )
+
+        # **判一：外部事件没变就不写。**
+        #
+        # 比的是**调用方这一次带来的观察**，不是这里现取的。现取没有意义：
+        # 判重发生在**起跳之前**，而处理这一拍（真的写文件）在那之后——现取的
+        # 指纹永远是上一次处理完的样子，同一路径连发两次就会被判成重复、
+        # **把真变更吞掉**。这个 bug 真发生过（探针跑出来的）。
+        #
+        # 比不出来就不要装作比得出来：调用方没给 `digest` 时**不去重**
+        # （宁可多跳，也不吞真变更）。这是契约，写在 `Observation` 上。
+        seen = observation or Observation()
+        mark: tuple[str | None, str | None] | None = (
+            (trigger, seen.digest) if seen.digest is not None else None
+        )
+
+        if mark is not None and mark == self._last:
+            return Pulse(
+                outcome=SignalOutcome.REPEATED,
+                trigger=trigger,
+                reason="与上一次相同：外部事件没有变化",
+            )
+
+        # **判二：没活就不开拍。**
+        if seen.work is False:
+            self._last = mark
+            return Pulse(
+                outcome=SignalOutcome.IDLE,
+                trigger=trigger,
+                reason="变了，但这一拍没有要处理的东西",
+            )
+
         tick = self._ticks.liftoff(
             snapshot=self._snapshot(),
             now=self._clock(),
             trigger=trigger,
         )
-        return Pulse(trigger=trigger, tick=tick)
+        self._last = mark
+        return Pulse(outcome=SignalOutcome.RAISED, trigger=trigger, tick=tick)
 
     def settle(self) -> Tick:
         """**处理完毕**：落地，记第二个 +1。"凑满两次一组"。"""
         return self._ticks.land(read_seq=None, now=self._clock())
-
-
