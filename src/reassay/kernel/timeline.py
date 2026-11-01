@@ -139,3 +139,22 @@ class Timeline:
             return self.workspace.snapshot(snapshot_id)
         except UnknownPath as exc:
             raise UnknownPath(f"没有快照 {snapshot_id}。") from exc
+
+    # ------------------------------------------------------------- 按时间定位
+
+    def snapshot_at(self, at: float) -> StateSnapshot:
+        """那个时刻**世界是什么样**。见 `VersionedWorkspace.at_time`。"""
+        return self.workspace.at_time(at)
+
+    def snapshots_between(
+        self, since: float | None = None, until: float | None = None
+    ) -> tuple[StateSnapshot, ...]:
+        """时间窗里的快照。**两端都含。**"""
+        return self.workspace.moments(since=since, until=until)
+
+    def locate(self, snapshot_id: str) -> float | None:
+        """一条快照的时间。**反向换算**：有了 id 想知道"什么时候"。
+
+        旧记录没有时间戳，给 `None`——不编一个出来。
+        """
+        return self.snapshot(snapshot_id).at

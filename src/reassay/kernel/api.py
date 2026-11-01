@@ -21,6 +21,7 @@ Response(status, body, content_type)
 
 from __future__ import annotations
 
+from datetime import datetime as _datetime
 import json
 import threading
 from collections.abc import Mapping
@@ -107,6 +108,13 @@ class Api:
                 and segments[1] == "executions"
             ):
                 return self._execution(segments[2])
+            # **按时间定位**（06 §10）：给时刻要快照 / 给时间窗要一组快照。
+            # 放在 `/v1/snapshots/<id>/files/…` 前面——`at` 不是快照 id，
+            # 但两条路由的段数不同（3 vs ≥5），不会互相遮住。
+            if method == "GET" and segments[1:] == ["snapshots", "at"]:
+                return self._at(parse_qs(parsed.query))
+            if method == "GET" and segments[1:] == ["snapshots"]:
+                return self._between(parse_qs(parsed.query))
             if method == "POST" and segments[1:] == ["commands"]:
                 # 唯一一条写入入口：`{user_id, command}` 进，结果出。
                 return self._submit(body)
@@ -299,6 +307,82 @@ class Api:
             status=200,
             body=data,
             content_type="text/plain; charset=utf-8",
+        )
+
+    def _at(self, query: Mapping[str, list[str]]) -> Response:
+        """`GET /v1/snapshots/at?when=<秒|ISO>`：**那个时刻世界是什么样**（06 §10）。
+
+        这是**按时间定位**的入口。它回答的是"给一个时刻，返回一条快照"；
+        反方向（给快照 id 要时间）的快照行里已经带 `at`。
+
+        **参数名是 `when` 不是 `at`**：`at` 在快照行里是**结果**，在这里是**输入**，
+        用同一个名字会让人分不清问的是哪一个。
+        """
+        raw = (query.get("when") or [""])[0].strip()
+        if not raw:
+            raise ApiError(
+                400, "invalid_request", "缺少 when：给 Unix 秒或 ISO 时间。"
+            )
+        try:
+            when = float(raw)
+        except ValueError:
+            try:
+                when = _datetime.fromisoformat(raw).timestamp()
+            except ValueError as exc:
+                raise ApiError(
+                    400,
+                    "invalid_request",
+                    f"when={raw!r} 看不懂；给 Unix 秒或 ISO 时间。",
+                ) from exc
+        try:
+            snapshot = self._gateway.kernel.workspace.at_time(when)
+        except StateError as exc:
+            # 链上一条带时间的快照都没有：不是调用方写错了，是数据里没有。
+            raise ApiError(404, "not_found", str(exc)) from exc
+        return _json_response(
+            {
+                "when": when,
+                "ordinal": snapshot.ordinal,
+                "snapshot_id": snapshot.snapshot_id,
+                "at": snapshot.at,
+            }
+        )
+
+    def _between(self, query: Mapping[str, list[str]]) -> Response:
+        """`GET /v1/snapshots?since=<秒>&until=<秒>`：时间窗里的快照（两端含）。"""
+
+        def edge(name: str) -> float | None:
+            raw = (query.get(name) or [""])[0].strip()
+            if not raw:
+                return None
+            try:
+                return float(raw)
+            except ValueError:
+                try:
+                    return _datetime.fromisoformat(raw).timestamp()
+                except ValueError as exc:
+                    raise ApiError(
+                        400,
+                        "invalid_request",
+                        f"{name}={raw!r} 看不懂；给 Unix 秒或 ISO 时间。",
+                    ) from exc
+
+        since, until = edge("since"), edge("until")
+        rows = self._gateway.kernel.workspace.moments(since=since, until=until)
+        return _json_response(
+            {
+                "since": since,
+                "until": until,
+                "count": len(rows),
+                "snapshots": [
+                    {
+                        "ordinal": snapshot.ordinal,
+                        "snapshot_id": snapshot.snapshot_id,
+                        "at": snapshot.at,
+                    }
+                    for snapshot in rows
+                ],
+            }
         )
 
 

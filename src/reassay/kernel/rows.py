@@ -57,6 +57,8 @@ class SnapshotRow:
     paths: tuple[str, ...]
     versions: tuple[tuple[str, str], ...]
     changes: tuple[ChangeRow, ...]
+    at: float | None = None
+    """这个快照被写出来的时刻。**旧快照没有，是 `None`**，前端显示"—"。"""
 
     def blob_of(self, path: str) -> str | None:
         for candidate, blob in self.versions:
@@ -69,6 +71,7 @@ class SnapshotRow:
             "ordinal": self.ordinal,
             "snapshot_id": self.snapshot_id,
             "parent": self.parent,
+            "at": self.at,
             "paths": list(self.paths),
             "versions": [
                 {"path": path, "blob": blob} for path, blob in self.versions

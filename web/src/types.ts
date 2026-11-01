@@ -14,6 +14,8 @@ export interface SnapshotRow {
   ordinal: number;
   snapshot_id: string;
   parent: string | null;
+  /** 这个快照被写出来的时刻（Unix 秒）。**旧快照没有，是 `null`**。 */
+  at: number | null;
   paths: string[];
   versions: VersionRow[];
   changes: ChangeRow[];

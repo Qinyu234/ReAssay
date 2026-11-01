@@ -245,12 +245,16 @@ class SnapshotLog:
         return self._last
 
     def restore(
-        self, *, paths: tuple[str, ...], store: ObjectStore
+        self,
+        *,
+        paths: tuple[str, ...],
+        store: ObjectStore,
+        clock: Callable[[], float] | None = None,
     ) -> VersionedWorkspace:
         """从链恢复工作区。`store` 必须是 `ObjectStore`。"""
         try:
             return VersionedWorkspace.restore(
-                paths=paths, store=store, snapshots=self.load()
+                paths=paths, store=store, snapshots=self.load(), clock=clock
             )
         except StateError as exc:
             raise SnapshotLogError(str(exc)) from exc
@@ -559,7 +563,10 @@ def open_kernel(
     """
     store = LooseObjectStore(objects_dir)
     log = SnapshotLog(snapshots_path)
-    workspace = log.restore(paths=paths, store=store)
+    # **时钟一路传进去**：快照的 `at` 由工作区在抬高 `ordinal` 的那一下取，
+    # 所以它必须和内核记账用的是**同一个时钟**，否则"快照的时间"与"执行的时间"
+    # 会来自两个不同的表。
+    workspace = log.restore(paths=paths, store=store, clock=clock)
     facts = PersistentFactLog(facts_path)
     journal = (
         PersistentActionJournal(actions_path)

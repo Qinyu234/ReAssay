@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from dataclasses import dataclass
 from enum import Enum
-from typing import Mapping
+from typing import Callable, Mapping
 
 from .objects import MemoryObjectStore, ObjectStore, git_blob_id
 
@@ -117,11 +118,30 @@ class Version:
 
 @dataclass(frozen=True, slots=True)
 class StateSnapshot:
-    """一次确定的观察。`versions` 已按路径排序，可直接比较。"""
+    """一次确定的观察。`versions` 已按路径排序，可直接比较。
+
+    ## 时间戳 `at`
+
+    **`at` 进 `to_json`，不进 `snapshot_id`。** 这条次序是判据：
+
+    - `snapshot_id` 回答"**这份内容是什么**"——它由 `ordinal` + `parent` + 版本表
+      算出（`snapshot_digest`）。同一份内容在两次写入里必须给出同一个 id，
+      否则内容寻址就失效了；
+    - `at` 回答"**它是什么时候变成这样的**"——同一份内容可以有两个不同的时刻
+      （撤销一次改动就回到了旧内容，但那是一个**新的**时刻）。
+
+    所以 `at` 是**附加在链上的旁注**，不是身份的一部分。把它塞进摘要会让
+    "内容相同"与"时间相同"被迫绑在一起，而这两件事本来正交。
+
+    `at` 默认 `None`：**老记录里没有它**，读出来是空，界面显示"—"。不编一个
+    时间出来——那比空着更糟。
+    """
 
     ordinal: int
     versions: tuple[tuple[str, Version], ...]
     parent: str | None
+    at: float | None = None
+    """这个快照**被写出来**的时刻（`clock()` 的值）。旧快照没有，是 `None`。"""
 
     def __post_init__(self) -> None:
         if self.ordinal < 0:
@@ -131,6 +151,8 @@ class StateSnapshot:
             raise ValueError("快照的版本表必须按路径排序。")
         if len(paths) != len(set(paths)):
             raise ValueError("快照的版本表不能有重复路径。")
+        if self.at is not None and not isinstance(self.at, (int, float)):
+            raise ValueError("快照的时间戳必须是数字或 None。")
 
     @property
     def snapshot_id(self) -> str:
@@ -153,6 +175,7 @@ class StateSnapshot:
             "snapshot_id": self.snapshot_id,
             "ordinal": self.ordinal,
             "parent": self.parent,
+            "at": self.at,
             "versions": {
                 path: {"blob": version.blob, "ordinal": version.ordinal}
                 for path, version in self.versions
@@ -182,6 +205,11 @@ class StateSnapshot:
             ordinal=int(str(data["ordinal"])),
             versions=tuple(sorted(pairs, key=lambda item: item[0])),
             parent=None if data.get("parent") is None else str(data["parent"]),
+            at=(
+                float(str(data["at"]))
+                if data.get("at") is not None
+                else None
+            ),
         )
         declared = data.get("snapshot_id")
         if declared is not None and str(declared) != snapshot.snapshot_id:
@@ -279,6 +307,7 @@ class VersionedWorkspace:
         *,
         paths: tuple[str, ...],
         store: ObjectStore | None = None,
+        clock: Callable[[], float] | None = None,
     ) -> None:
         if not paths:
             raise ValueError("工作区至少要有—条路径范围。")
@@ -290,6 +319,11 @@ class VersionedWorkspace:
             normalized.append(value)
         self._paths = tuple(sorted(normalized))
         self._store: ObjectStore = store if store is not None else MemoryObjectStore()
+        # **时间从哪儿来**：由工作区自己取（`clock()`），不由每个调用方传。
+        # 原因很实际——`write` / `delete` / `rename` / `rewind_to` 四个改世界
+        # 的原语都要打点，传参就得四处记得；而"忘了传"在这里只会变成 `None`，
+        # 不会报错，也不会有人发现。
+        self._clock: Callable[[], float] = clock if clock is not None else time.time
         self._versions: dict[str, Version] = {}
         self._ordinal = 0
         initial = self._make_snapshot({}, parent=None)
@@ -305,16 +339,22 @@ class VersionedWorkspace:
         paths: tuple[str, ...],
         store: ObjectStore,
         snapshots: tuple[StateSnapshot, ...],
+        clock: Callable[[], float] | None = None,
     ) -> VersionedWorkspace:
         """从快照链恢复工作区。**先校验链，再恢复。**
 
         要求：第一条是空快照（ordinal 0、无父、无版本）；序号从 0 连续；
         每条父快照等于前一条；所有版本的内容都在对象库里。
+
+        恢复出来的快照**带着它们各自的时间戳**（链上写的那个），不是恢复的时刻——
+        否则整个历史会变成"全部在同一秒"。
         """
-        workspace = cls(paths=paths, store=store)
+        workspace = cls(paths=paths, store=store, clock=clock)
         if not snapshots:
             return workspace
-        if snapshots[0] != workspace.current:
+        # **比 id，不比整个对象**：`at` 不进摘要，所以链头那条空快照与刚构造出来
+        # 的空快照内容相同、时间不同——它本来就该不同（一个是当时的，一个是现在的）。
+        if snapshots[0].snapshot_id != workspace.current.snapshot_id:
             raise StateError("快照链的第一条必须是空快照。")
         previous: str | None = None
         for index, snapshot in enumerate(snapshots):
@@ -374,6 +414,57 @@ class VersionedWorkspace:
         return tuple(
             sorted(self._snapshots.values(), key=lambda item: item.ordinal)
         )
+
+    # ------------------------------------------------------------- 按时间定位
+
+    def at_time(self, at: float) -> StateSnapshot:
+        """**那个时刻之后**的第一条快照——也就是"这个时间点上，世界是什么样"。
+
+        找到的是 `at` **之前就已经存在**的最后一条快照：`snapshot.at <= at` 里
+        序号最大的那条。所以 `at_time(now)` 是当前快照，`at_time(很早)` 是空快照。
+
+        **没有时间戳的快照（老记录）不参与。** 它们在时间轴上不存在，猜一个位置
+        会把查询结果排错——这里宁可只认得时间的那些。一条带时间的都快照都没有时
+        抛 `UnknownPath`，说清楚"这条链上没有时间信息"。
+
+        `at` 落在没有快照的空档里怎么办：**给空档前的那一条**。时间戳不是连续事件，
+        世界在两次写入之间就是上一版的样子。
+        """
+        timed = [item for item in self.history() if item.at is not None]
+        if not timed:
+            raise UnknownPath("这条快照链上没有时间戳（都是旧记录），按时间定位不了。")
+        # `history()` 已按 ordinal 排序，所以第一个"超过 at"的前一条就是答案。
+        answer = timed[0]
+        for snapshot in timed:
+            assert snapshot.at is not None  # timed 里都有
+            if snapshot.at > at:
+                break
+            answer = snapshot
+        return answer
+
+    def moments(
+        self, *, since: float | None = None, until: float | None = None
+    ) -> tuple[StateSnapshot, ...]:
+        """`[since, until]` 里的快照，**按 ordinal**。两端含，省略即不限。"""
+        return tuple(
+            snapshot
+            for snapshot in self.history()
+            if snapshot.at is not None
+            and (since is None or snapshot.at >= since)
+            and (until is None or snapshot.at <= until)
+        )
+
+    def first_at_or_after(self, at: float) -> StateSnapshot | None:
+        """**`at` 或之后**的第一条快照。没有就 `None`。
+
+        与 `at_time` 是一对：那个回答"此刻世界是什么样"（给前一条），
+        这个回答"从哪一条开始变"（给后一条）。两个方向都要有——只给一个，
+        查"这次改动发生在几点"就得自己翻。
+        """
+        for snapshot in self.history():
+            if snapshot.at is not None and snapshot.at >= at:
+                return snapshot
+        return None
 
     def diff(self, before: str, after: str) -> SnapshotDiff:
         """比较两个快照。**只读；不产生新快照。**"""
@@ -614,7 +705,14 @@ class VersionedWorkspace:
         self, versions: Mapping[str, Version], *, parent: str | None
     ) -> StateSnapshot:
         pairs = tuple(sorted(versions.items(), key=lambda item: item[0]))
-        return StateSnapshot(ordinal=self._ordinal, versions=pairs, parent=parent)
+        return StateSnapshot(
+            ordinal=self._ordinal,
+            versions=pairs,
+            parent=parent,
+            # **这是"快照被写出来"的时刻**，同时也是 `ordinal` 被抬高的那一下。
+            # 空快照（ordinal 0）也有时间：它是工作区打开的时刻。
+            at=float(self._clock()),
+        )
 
     def _require_path(self, path: str) -> str:
         normalized = normalize_path(path)

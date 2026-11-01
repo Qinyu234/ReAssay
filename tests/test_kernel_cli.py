@@ -131,3 +131,36 @@ def test_cli_reports_empty_state(tmp_path: Path, capsys) -> None:
     output = capsys.readouterr().out
     assert code == 0  # 空状态可读：只有内存里的空基线
     assert "snapshots 1" in output
+
+
+def test_history_shows_the_stamp(tmp_path: Path, capsys) -> None:
+    """`history` 带时间戳——**这是"给快照要时间"在命令行上的样子**。"""
+    _state(tmp_path)
+    main(["--state", str(tmp_path), "--paths", "docs/", "history"])
+    out = capsys.readouterr().out
+    assert "1970-01-01" in out or "100" in out
+
+
+def test_at_locates_a_snapshot_by_time(tmp_path: Path, capsys) -> None:
+    _state(tmp_path)
+    code = main(["--state", str(tmp_path), "--paths", "docs/", "at", "1e9"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert out.strip().split()[0] == "1"
+
+
+def test_at_rejects_a_time_it_cannot_read(tmp_path: Path, capsys) -> None:
+    _state(tmp_path)
+    code = main(["--state", str(tmp_path), "--paths", "docs/", "at", "昨天"])
+    assert code == 2
+    assert "看不懂" in capsys.readouterr().out
+
+
+def test_between_lists_a_window(tmp_path: Path, capsys) -> None:
+    _state(tmp_path)
+    code = main(
+        ["--state", str(tmp_path), "--paths", "docs/", "between", "--since", "0"]
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    assert out.count("\n") >= 2

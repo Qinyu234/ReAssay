@@ -578,6 +578,7 @@ class Gateway:
                             workspace.diff(snapshot.parent, snapshot.snapshot_id).changes
                         )
                     ),
+                    at=snapshot.at,
                 )
             )
         return ViewState(

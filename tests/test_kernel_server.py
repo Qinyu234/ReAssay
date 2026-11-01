@@ -328,7 +328,6 @@ def test_read_snapshot_file(server: KernelServer) -> None:
     _request(
         server, "POST", "/v1/commands", _command('write docs/a.md "hello"')
     )
-
     status, view, _ = _request(server, "GET", "/v1/view")
     assert isinstance(view, dict)
     current = view["current"]
@@ -601,3 +600,54 @@ def test_static_preview_alias(tmp_path: Path) -> None:
         assert body == b"preview skeleton"
     finally:
         running.shutdown()
+
+
+# ---------------------------------------------------------------- 按时间定位（06 §10）
+
+def test_a_snapshot_carries_its_time(server: KernelServer) -> None:
+    """`/v1/view` 的快照行带 `at`。**这是"给快照要时间"那一半。**"""
+    _request(server, "POST", "/v1/commands", _command('write docs/a.md "x"'))
+    status, view, _ = _request(server, "GET", "/v1/view")
+    assert status == 200
+    assert isinstance(view, dict)
+    rows = view["snapshots"]
+    assert isinstance(rows, list)
+    assert all(isinstance(row["at"], (int, float)) for row in rows)
+
+
+def test_snapshot_at_a_moment(server: KernelServer) -> None:
+    """`GET /v1/snapshots/at?when=`：**给时刻要快照**。"""
+    _request(server, "POST", "/v1/commands", _command('write docs/a.md "x"'))
+    status, payload, _ = _request(server, "GET", "/v1/snapshots/at?when=1e9")
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert payload["snapshot_id"] == _request(server, "GET", "/v1/view")[1]["current"]
+
+
+def test_snapshot_at_accepts_iso(server: KernelServer) -> None:
+    status, payload, _ = _request(
+        server, "GET", "/v1/snapshots/at?when=2026-10-31T11:35:00"
+    )
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert "snapshot_id" in payload
+
+
+def test_snapshot_at_needs_a_time(server: KernelServer) -> None:
+    status, payload, _ = _request(server, "GET", "/v1/snapshots/at")
+    assert status == 400
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "invalid_request"
+
+
+def test_a_time_window_lists_snapshots(server: KernelServer) -> None:
+    """`GET /v1/snapshots?since=&until=`：**时间窗里的每一条**。"""
+    _request(server, "POST", "/v1/commands", _command('write docs/a.md "1"'))
+    _request(server, "POST", "/v1/commands", _command('write docs/a.md "2"'))
+    status, payload, _ = _request(
+        server, "GET", "/v1/snapshots?since=0&until=1e9"
+    )
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert payload["count"] == 3  # 空快照 + 两次写
+    assert payload["snapshots"][-1]["ordinal"] == 2
