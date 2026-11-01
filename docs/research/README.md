@@ -9,10 +9,11 @@
 
 ---
 
-## 十六份汇总
+## 十八份汇总
 
 | 文件 | 内容 |
 |---|---|
+| **[external-design-dandelion.md](external-design-dandelion.md)** | **外部设计对照（docs/A.md 评审，2026-11-01）**：kimi 2.6 + opencode 的 dandelion 设计逐条分类——已同构 / 建议吸收（冻结分级 hard/soft/float、统计纪律、三种重试形态、写类后置状态、对账闸、删除路径、step_id）/ 仅参考 / 不取 / 我们独有；每条带落到 01/02/04 的位置 |
 | **[reversible-buffer.md](reversible-buffer.md)** | **可逆 buffer**（2026-10-30）：只保留参数的**一段有期限的暂存**，过期即丢；不做录取/拒绝/提交；`run_exec` 不进 |
 | **[compiler-layer.md](compiler-layer.md)** | **编译层**（2026-10-30）：输出解析 → compiler 展开成**原子操作** → 授权 → 执行；命令是 macro（只是标注）；一套解析器管所有前缀；九个原子操作目录；macro 展开示例；语言范围 |
 | **[tool-environment.md](tool-environment.md)** | **工具环境（"给模型包一层"）**（2026-10-30）：模型怎么发指令、命令文法、命令到原子操作的展开与权限归类、**虚与实的边界**（哪些可以"我说了算"、哪些必须为真） |
@@ -64,6 +65,7 @@
 | **time travel 7 原语：每个抄谁** | [time-travel-primitives.md](time-travel-primitives.md) |
 | **改名查重与定名（MyAgi→Reassay）** | [naming-candidates.md](naming-candidates.md) |
 | **工具注册选型：TigerFS 与 Pi 各可取什么** | [tool-registry-reference.md](tool-registry-reference.md) |
+| **外部设计对照：dandelion 哪些能吸收** | [external-design-dandelion.md](external-design-dandelion.md) |
 | **我们独有的四条** | [module-mapping.md](module-mapping.md) §10 |
 
 ---
@@ -98,4 +100,5 @@
 2. **不把文献当答案**——它们回答的是它们自己的问题。
 3. **不借包名当结构**——曾误把 Scion→durable→chord 搭成三层，已作废。
 4. **过期即改**——外部事实会过期，发现矛盾时先改这里。
-5. **加一行之前先问**：这次改动对应哪条判据（[01-requirements.md](../archive/2026-10-26-requirements-reset/01-requirements.md)），或哪次真实发生的失败？**答不出来就不该改。**
+5. **加一行之前先问**：这次改动对应哪条判据（[01-requirements.md](../01-requirements.md)），或哪次真实发生的失败？**答不出来就不该改。**
+6. **外部事实带日期与等级**——每条外部事实标日期与"一手/二手/未验证"（对齐 docs/A.md 附录 A 的 A-D 写法）；跨设计对照时引用对方的章节，不复制正文。
