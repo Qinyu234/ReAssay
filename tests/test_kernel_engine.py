@@ -239,16 +239,25 @@ def test_the_engine_is_started_with_the_application(tmp_path: Path) -> None:
         running.shutdown()
 
 
-def test_without_serve_there_is_no_engine(tmp_path: Path) -> None:
-    """**没给 `serve` 就不起 engine**：HTTP 照常，但不假装有人在推拍。"""
+def test_only_one_of_serve_or_watch_means_no_engine(tmp_path: Path) -> None:
+    """**只给一个就不转**：说明调用方没说清"谁推拍"。
+
+    这一轮之前，**两个都不给也是不转**；现在两个都不给会起默认变化源
+    （`changes.ChangeSource`：一次成功提交 = 一次到达）。所以"不转"只剩这一种情形：
+    调用方给了一半——那说明它在自己接管推拍，但没接管完。
+    """
     from reassay.kernel.server import KernelServer
 
     (tmp_path / "grants.jsonl").write_text("", encoding="utf-8")
     running = KernelServer.start(
-        state_dir=tmp_path, paths=("docs/",), clock=lambda: 100.0
+        state_dir=tmp_path,
+        paths=("docs/",),
+        clock=lambda: 100.0,
+        watch=lambda: False,
     )
     try:
         assert running.engine is None
+        assert running.source is None
     finally:
         running.shutdown()
 

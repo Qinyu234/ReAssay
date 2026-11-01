@@ -31,11 +31,12 @@ from typing import cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import tools
+from .changes import ChangeSource
 from .command import COMMAND_CONTRACT, CommandError
 from .git_history import GitError
 from .interface import INSTRUCTION_CONTRACT, Gateway
 from .rows import result_to_json
-from .session import SnapshotPersistFailed, UnknownCommand
+from .session import Result, SnapshotPersistFailed, UnknownCommand
 from .state import StateError
 from .tasks import TaskError
 from .tick import TickError
@@ -80,10 +81,25 @@ def _error(status: int, code: str, message: str) -> Response:
 class Api:
     """路由与序列化。**没有 socket，也没有鉴权**（那些在 Handler）。"""
 
-    def __init__(self, gateway: Gateway, *, state_dir: Path) -> None:
+    def __init__(
+        self,
+        gateway: Gateway,
+        *,
+        state_dir: Path,
+        source: ChangeSource | None = None,
+    ) -> None:
         self._gateway = gateway
         self._state_dir = state_dir
         self._write_lock = threading.Lock()
+        # **外部事件到达的地方**（`changes.py`）。
+        #
+        # 一次成功的 `POST /v1/commands` 就是一次外部事件：**它到达了、被处理了**，
+        # 所以这里报一次变化给 engine。不报的话 `ticks.jsonl` 里永远是空的——
+        # 工作台读写都成，但没有一拍被记下来，`U-2 任意回退` 就无从谈起。
+        #
+        # 只在**拿回结果之后**报：语法错、找不到前缀、被拒绝都不算"处理完了一次"。
+        # 拒绝本身有 `executions` 记录，不走这里。
+        self._source = source
 
     def dispatch(
         self, method: str, target: str, body: bytes
@@ -221,7 +237,20 @@ class Api:
                 ) from exc
             except ValueError as exc:
                 raise ApiError(400, "invalid_command", str(exc)) from exc
+        # **处理完了才算一次到达**：上面任何一条异常都表示这条指令没有成为事件。
+        self._report(user_id, result)
         return _json_response(result_to_json(result))
+
+    def _report(self, user_id: str, result: Result) -> None:
+        """告诉变化源"有外部事件，处理完了"。**失败不影响响应。**
+
+        `trigger` 只做归因（`pulse.Pulse` 不拿它判定）：人来的记 `human:ok`，
+        模型来的记 `model:ok`。**判定仍走同一条路径（X-7），这里只是记账。**
+        """
+        if self._source is None:
+            return
+        source = "model" if user_id.startswith("model:") else "human"
+        self._source.raise_(trigger=f"{source}:{result.status.value}")
 
     def _liftoff(self, body: bytes) -> Response:
         """**起跳**：拍号 +1（第一个 +1），把当前快照定成这一拍的基线。

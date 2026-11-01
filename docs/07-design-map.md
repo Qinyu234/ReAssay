@@ -41,14 +41,14 @@ flowchart TB
         FS["文件系统 · 绕过接口的直接改动"]
     end
 
-    subgraph S1["第一段 · 到达与排队（L6 边缘 + L3）"]
-        INGRESS["外部接口<br/>**消息在这落地**<br/>api.py 有服务端，**收件端没有**"]:::planned
-        Q["待处理队列<br/>一条消息 = 一条待处理<br/>**不存在**（文件系统方案已弃，见 §6-1）"]:::planned
+    subgraph S1["第一段 · 到达（L6 边缘 → L3）"]
+        INGRESS["提交入口<br/>POST /v1/commands<br/>**一次成功提交 = 一次到达**"]
+        Q["ChangeSource<br/>changes.py<br/>queue.Queue · 阻塞取一个"]
     end
 
     subgraph S2["第二段 · 应用常驻（L3 → L4 → L5）"]
-        ENG["engine.py · 193 行<br/>常驻循环：watch → 起跳 → 干活 → 落地<br/>**已存在，但没接上**"]
-        SIG["pulse.py · 243 行<br/>中央处理：只认'变了'<br/>REPEATED / IDLE 两道不起跳"]
+        ENG["engine.py · 213 行<br/>常驻循环：watch → 起跳 → 干活 → 落地<br/>**已接上**"]
+        SIG["pulse.py · 265 行<br/>中央处理：只认'变了'<br/>REPEATED / IDLE 两道不起跳"]
         PARSE["指令文本<br/>command.py 243 · tools.py 541<br/>前端拼出 → 后端解析"]
         KER["session.py · 1,647 行<br/>Kernel.submit：授权 → 预算 → 动作 → 记账"]
         TXT["指令文本<br/>**唯一接口**（06 §0）"]
@@ -62,10 +62,10 @@ flowchart TB
 
     WATCH["被动监控 monitor.py · 471<br/>RDCW + USN<br/>**另一个问题，不进这条链**"]
 
-    VENDOR -->|"消息到达 = 读写锁切换"| INGRESS
+    VENDOR -.->|"厂商消息（**未接**）"| INGRESS
     HUMAN -->|"POST /v1/commands"| INGRESS
     INGRESS --> Q
-    Q -.->|"取一条（尚未实现）"| ENG
+    Q -->|"watch() 取一个"| ENG
     ENG --> SIG
     SIG -->|"起跳 +1"| TICKLOG
     SIG -.->|"这一拍有活"| PARSE
@@ -84,12 +84,15 @@ flowchart TB
 
 **三句话讲完这张图**：
 
-1. **消息到达就是"读写锁切换"**（用户的说法）：写入方释放、观察方可以读了。它不触发任何业务逻辑，
-   它只是**让待处理队列多一条**。
-2. **engine 是那个"一直在转"的东西**，但它现在是**空转的**：`serve.py` 是唯一调用
-   `KernelServer.start()` 的地方，而它**不传 `serve` / `watch`**，所以 `engine` 是 `None`。
+1. **一次到达 = 一次变化。** 人提交一条指令，它在 HTTP 线程里被处理完；`Api._report`
+   随即往 `ChangeSource` 里报一次。**没有中间队列**——指令文本本来就是那个请求体。
+2. **engine 是那个"一直在转"的东西，现在真的在转**：`watch()` 阻塞在 `queue.Queue` 上，
+   取到一个就跳一拍；取不到就真的在等，**不忙转、不写日志**。
 3. **内核看不到外部世界**（01 §6.2）。所以"有没有变化"必须由**到达那一段**告诉它，
    内核自己取指纹必然取到"上一次处理完的样子"，会把真变更**吞掉**（这个 bug 踩过）。
+
+**还虚着的两条**：厂商消息没有接（`VENDOR -.->` 是虚线）；`monitor.py` 仍然是旁挂，
+不并进拍。
 
 ---
 
@@ -262,22 +265,41 @@ sequenceDiagram
 要用 **租约**：取件时写 `lease_until`，处理完再提交，超时没提交就重投。**这个已经有了**——
 `actions.Action.lease_until` / `lease_owner`，三态 pending/succeeded/failed，Temporal 语义。
 
-### 3.2 但这台机器现在**不转**
+### 3.2 这条链**已经通了**（2026-11-02）
 
 ```mermaid
 flowchart LR
-    A["serve.py:38<br/>KernelServer.start(dsn, paths, port, web_dir, allow_origins)"] --> B{"serve / watch 给了吗"}
-    B -->|"都没给"| C["engine = None<br/>**HTTP 照常，拍一次都不跳**"]
-    B -->|"两个都给"| D["build_engine → Engine<br/>线程 reassay-engine"]
-    C -.->|"**现状**"| E["工作台能读写<br/>但没有一拍被记下"]
-    D -.->|"**打算**"| F["常驻循环"]
+    A["POST /v1/commands"] --> B["Gateway.accept()<br/>指令已执行完"]
+    B --> C["Api._report()<br/>change 报告一次到达"]
+    C --> D[("ChangeSource<br/>queue.Queue<br/>changes.py")]
+    D -->|"watch() 阻塞取一个"| E["Engine 起跳 +1"]
+    E --> F["observe() 登记 trigger"]
+    F --> G["work() = process()<br/>消费这条变化"]
+    G --> H["落地 +1"]
+    H --> I[("ticks.jsonl<br/>两行一拍")]
 
-    style C fill:#fafafa
-    style E fill:#fafafa
+    style D fill:#eef6ee
+    style I fill:#eef6ee
 ```
 
-`server.py:356` 的注释写得很准：**"没给 watch 就不起 engine——没有'变化从哪来'，转起来就是忙等"**。
-所以现状是**诚实的**：它没有假装在转。但它也意味着**§3 的整条链一条都没跑过**。
+**实测（不是推的）**：起一次 `python -m reassay.kernel.serve`，发两条 `POST /v1/commands`，
+`ticks.jsonl` 恰好四行——`tick 1` 的起跳与落地、`tick 2` 的起跳与落地，`trigger` 都是
+`human:ok`；`GET /v1/health` 的 `beat_seq` 读到 2。**空闲 2 秒文件字节数不变**
+（`watch()` 真的阻塞在等，没有空转写日志）。
+
+**两个 +1 是同一拍的：** 起跳与落地 `tick` 相同、`snapshot` 相同；两次提交是两拍，**不合并**
+（`[1,1,2,2]`）。
+
+**"变化从哪来"的答案只有一句话：一次成功提交 = 一次外部事件到达。**
+不新增队列、不新增表、不碰 PG——指令文本本来就是 `POST /v1/commands` 的请求体，
+它在 HTTP 线程里已经处理完，engine 只需要知道"有过一次"。
+
+**模型这一侧是 mock**（用户 2026-11-01）：`user_id` 以 `model:` 开头就记成模型来源，
+**判定路径与人的完全相同**（X-7）。被拒的提交也跳一拍——它对发起方是有答案的，
+`trigger` 记成 `model:denied`。
+
+**没做的**：真队列（多消费者 `SKIP LOCKED`）、被动监控并进拍（`monitor.py` 仍是旁挂）。
+这两件仍然是 §6-1 / §6-3 的待议项，**这一轮没有动它们**。
 
 ---
 
@@ -350,10 +372,10 @@ flowchart TB
 | 墓碑 | `state.delete` / `restore_path` | ✅ | 看不见 + 锁住；`snapshot_id` 哈希**全表**，含墓碑 |
 | `@from` | `content_ref.py` | ✅ | 只认工作区路径；`blob:` 与字面段**明确不做** |
 | 按时间定位 | `state.at_time` / `first_at_or_after` | ✅ | `at` 进 JSON，**不进 `snapshot_id`** |
-| **engine 常驻循环在跑** | `server.py` / `serve.py` | ❌ | **`serve` 与 `watch` 都没传，`engine is None`** |
-| **外部接口收件端** | — | ❌ | 有服务端（`POST /v1/commands`），**没有"消息到达"的入口** |
-| **待处理队列** | — | ❌ | 文件系统方案已弃（§6-1），PG 方案未写 |
-| `SKIP LOCKED` 取件 | `ledger_pg.py:647` | ✅ | 但 `PgActionJournal` **没进 `open_kernel`**（`persist.py:543`） |
+| **engine 常驻循环在跑** | `server.py` / `serve.py` | ✅ | **2026-11-02 接上**：不传 `serve`/`watch` 时默认起 `ChangeSource`；只给一半才不转 |
+| **变化源** | `changes.py` | ✅ | 一次成功提交 = 一次到达；`watch()` 阻塞取一个；10 个用例（`test_kernel_chain.py`） |
+| **厂商消息入口** | — | ❌ | 人/模型都走 `POST /v1/commands`（模型是 mock）；**没有任何厂商对接** |
+| `SKIP LOCKED` 取件 | `ledger_pg.py:647` | ✅ | 但 `PgActionJournal` **没进 `open_kernel`**（`persist.py:543`）；这一轮**没用它** |
 | 租约三态 | `actions.py` | ✅ | pending / succeeded / failed |
 | PG 台账进装配 | `open_pg_kernel` | ❌ | 函数写了，**没有任何调用方** |
 | `monitor.py` 接进拍 | — | ❌ | 471 行，**零调用方**（`tests/test_kernel_monitor.py` 6 个用例直测） |
@@ -363,54 +385,59 @@ flowchart TB
 | L1 / L2 | — | ❌ | 空的 |
 | "等人裁决"的出口（X-14） | — | ❌ | 拒绝只回到发起方 |
 
-**规模**（2026-11-02 实测，`src` 下 41 个 `.py`）：
+**规模**（2026-11-02 实测）：
 
 | 部分 | 文件 | 行数 |
 |---|---|---|
-| `src/reassay/kernel/` | 40 | 15,168 |
+| `src/reassay/kernel/` | 41 | 15,400 左右 |
 | `web/src/` | 12 | 3,521 |
 | `desktop/src-tauri/src/` | 1 | 258 |
-| `tests/` | 42（41 个 `test_*.py` + `conftest.py`） | 6,915 |
-| **用例** | — | **614 passed / 11 skipped** |
-| `mypy` | 41 文件 | 无错误 |
+| `tests/` | 43（42 个 `test_*.py` + `conftest.py`） | 6,915 + `test_kernel_chain.py` |
+| **用例** | — | **624 passed / 11 skipped**（全链路接通前是 614） |
+| `mypy` | 42 文件 | 无错误 |
 
 ---
 
 ## 6. 变更待议清单
 
-**这一节是给用户改的。** 每条都写成"图里现在是这样 → 我认为的问题 → 可选的改法"。**没有一条已经做。**
+**这一节是给用户改的。** 每条都写成"图里现在是这样 → 我认为的问题 → 可选的改法"。
+**§6-1 / §6-2 已经在 2026-11-02 做过**（选了第四种方案，见下），其余四条**没有做**。
 
-### 6-1 待处理队列用什么承载
+### 6-1 待处理队列用什么承载 —— ✅ 已决：暂时不要队列
 
-- **图里**：`Q` 是虚线（不存在）。
-- **问题**：我上一轮提过用**文件系统**做队列（消息 = 目录里的文件，到达 = 文件出现），
-  用户否了。否得对：文件系统**没有原子"取一条"**，两个消费者会取到同一条，靠的就是我不该自己写的锁。
-- **可选**：
-  - **(a) PG 表 + `SKIP LOCKED` + 租约**：取件、超时重投都是现成的，`ledger_pg.py` 已经
-    写好了 `FOR UPDATE SKIP LOCKED`。代价是**要 PG**，而 PG 现在没进装配。
-  - **(b) 复用 `actions` 表**：不新开表，把"待处理消息"当成一种 pending 动作。代价是
-    `actions` 现在的意思是"**发出去**而结果未知的动作"，塞进去会让这个词变成两个意思。
-  - **(c) 单进程内存队列**：`queue.Queue`，最简单，与"一个应用一个 engine"的形态相符。
-    代价是**重启即丢**，除非落盘——那就回到 (a)。
+- **做过什么**：用户 2026-11-02 "先把最简单的全链路打通"。**最小 = 不引入新存储**：
+  承载"变化"的是**已经有了的那个 HTTP 请求**，`changes.ChangeSource` 只是一个
+  进程内 `queue.Queue`（不落盘、不跨进程）。
+- **为什么这不算糊弄**：指令文本本来就是 `POST /v1/commands` 的请求体，在 HTTP 线程里
+  已经处理完；再塞一个持久队列等于把同一件事存两遍，而这个队列**没有第二个消费者**。
+- **什么时候必须换成真队列**：出现**第二个消费者**（多个 engine / 跨进程）或
+  **重启后不能丢**的需求时。那时选 **(a) PG + `SKIP LOCKED` + 租约**——
+  前提仍然是先把 `open_pg_kernel` 接进 `open_kernel`。
+- **代价（明确记下）**：进程内队列**重启即丢**。正在排队的到达会消失，
+  但**已经处理完的不会**——它们在 `executions` / `facts` / `snapshots` 里。
 
-  **我的倾向是 (a)**：它不需要新机制，且 `SKIP LOCKED` 已经被 04 选定。但 (a) 有个前提条件
-  先要做完：**把 `open_pg_kernel` 接进 `open_kernel`**，否则队列表建不起来。
+### 6-2 `watch()` 挂在哪儿 —— ✅ 已解：阻塞取件 + 停得下来
 
-### 6-2 `watch()` 挂在哪儿
+- **做过什么**：`watch()` **无限阻塞**在 `queue.get()` 上；`stop()` 往队列里塞一个哨兵，
+  `KernelServer.shutdown()` 除了 `Engine.stop()` 还调 `ChangeSource.stop()`。
+  07 之前记的"阻塞 `watch` 停不下来"**已经不存在**——有一条用例卡着
+  （`test_shutdown_does_not_wait_for_a_blocked_watch`：关停必须 < 3 秒）。
+- **没动的**：`Engine._should_work()` **仍然是"非阻塞 `watch`"的形状**：返回 `False` 就
+  `idle += 1` 再来一圈。配**阻塞** `watch` 时它不会空转（因为 `watch` 不返回），
+  但**配非阻塞 `watch` 时仍会**。这个形状没改，因为它不属于这一轮的目标。
+- **还开放**：要不要让 `Engine` 显式支持两种 `watch`（阻塞 / 非阻塞）并各自写清楚。
+  现在的答案是"契约要求阻塞"，没有类型层面的强制。
 
-- **图里**：`Q -.-> ENG`（虚线）。
-- **问题**：`engine.py` 的契约是"`watch()` 是**取一个**，不是**看一眼**"——返回 `True` 却不消费，
-  实测 0.2 秒堆 67 拍、115 行日志。所以 `watch()` 必须真的从队列里**取走**一条。
-- **可选**：
-  - **(a) 阻塞取件**：`watch()` = `queue.take(timeout=…)`，取到就 `True`，超时 `False`。
-    **但**：`Engine._should_work()` 现在把 `False` 当"空转，统计 `idle`"，`while` 立刻再转一圈——
-    **超时返回 `False` 会变成忙等**（0.2 秒几千圈）。要么 `watch()` 无限阻塞，
-    要么 `Engine` 支持"阻塞式 `watch`"。
-  - **(b) `watch()` 无限阻塞**：取不到就一直等，`Engine.run()` 停不下来——`stop()` 之后
-    卡在 `watch()` 里，`shutdown()` 的 `join(timeout=5)` 会超时。
+### 6-3 `monitor.py` 放哪儿
 
-  **这是本轮最确定的一条缺陷**：现在的 `Engine` 契约只能配一个**非阻塞**的 `watch()`，
-  而队列取件天然是**阻塞**的。§6-2 不是风格问题，是**接不上**。
+- **图里**：单独挂在边上，`-.->` 到 `SIG`。**这一轮没动它。**
+- **问题**：471 行、**零调用方**。它监听的是"有人绕过接口改了文件"，那是 01 §6.2 的被动监控，
+  **不是**主路径。
+- **可选**：(a) 保持旁挂，只做"事后感知"，不进拍；(b) 接进 `SIG` 当一个触发器来源，
+  与提交来源**共用一个中央处理**（用户的"不论是指针还是读写锁变化"）；(c) 从图里去掉，承认它没被用。
+
+  **我倾向 (b)**，因为用户原话"**不论是指针还是读写锁变化**，都算一次"——两种来源在监听器里
+  **没有区别**。而且 §6-2 的问题已经解决了：`ChangeSource` 可以从两个源一起喂。
 
 ### 6-3 `monitor.py` 放哪儿
 

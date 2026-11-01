@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from dataclasses import dataclass
 from enum import Enum
 
@@ -131,6 +131,7 @@ class Signal:
         ticks: TickLog,
         snapshot: Callable[[], str],
         clock: Callable[[], float] | None = None,
+        trigger_of: Callable[[], str | None] | None = None,
     ) -> None:
         self._ticks = ticks
         self._snapshot = snapshot
@@ -138,6 +139,14 @@ class Signal:
         self._clock = clock if clock is not None else time.time
         # 上一次**被接住**的信号。只用来判重复；不是状态表。
         self._last: tuple[str | None, str | None] | None = None
+        # **这一拍是被谁开起来的**，由变化源提供（`changes.ChangeSource.take_trigger`）。
+        #
+        # 为什么要这一个入口、而不是让 `raise_(trigger=...)` 的调用方自己填：
+        # `Engine._one()` 调 `raise_()` 时**手上没有 trigger**——它只拿到 `observe()`
+        # 与 `work()` 的返回值（都是 `Observation`）。而"这一拍由哪个外部事件开起来"
+        # 必须进 `ticks.jsonl`（01 §6.1 的归因）。给它一个取值函数，就不用改
+        # `Engine` / `Signal` 的签名。**没有它就是手动起跳（`None`）。**
+        self._trigger_of = trigger_of
 
     @property
     def ticks(self) -> TickLog:
@@ -177,6 +186,10 @@ class Signal:
         # 比不出来就不要装作比得出来：调用方没给 `digest` 时**不去重**
         # （宁可多跳，也不吞真变更）。这是契约，写在 `Observation` 上。
         seen = observation or Observation()
+        # **调用方没给 trigger 就问变化源要一个**：`Engine` 手上没有它。
+        # 给了就不覆盖——显式调用（`POST /v1/ticks/liftoff`、测试）始终优先。
+        if trigger is None and self._trigger_of is not None:
+            trigger = self._trigger_of()
         mark: tuple[str | None, str | None] | None = (
             (trigger, seen.digest) if seen.digest is not None else None
         )
@@ -216,16 +229,28 @@ class Signal:
         *,
         watch: Callable[[], bool],
         work: Callable[[], Observation | None] | None = None,
+        observe: Callable[[], Observation | None] | None = None,
+        trigger_of: Callable[[], str | None] | None = None,
     ) -> "Engine":
         """把中央处理包成**常驻循环**（用户："应用启动就 loop，直到被杀掉"）。
 
         `watch` **必须给**：它是"有没有人告诉我变了"。给一个永远返回 `True` 的
         函数等于忙等——探针实测 0.2 秒就堆出 67 拍。所以它没有默认值。
+
+        `observe` 可选：**起跳之前**跑一次，返回值作为这一次信号的 `Observation`
+        （见 `Engine._one` 的顺序）。`changes.ChangeSource.observe` 靠它登记 trigger。
+
+        `trigger_of` 可选：`raise_` 在起跳前问一次"这一拍是被谁开起来的"。
+        不通过 `raise_(trigger=...)` 传，是因为 `Engine._one()` 调 `raise_` 时手上
+        没有 trigger——它只有 `observe` / `work` 的返回值（都是 `Observation`）。
         """
+        if trigger_of is not None:
+            self._trigger_of = trigger_of
         return _engine_class()(
             signal=self,
             watch=watch,
             work=work if work is not None else (lambda: None),
+            observe=cast(Callable[[], Observation] | None, observe),
         )
 
 

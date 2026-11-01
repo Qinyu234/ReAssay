@@ -163,7 +163,17 @@ class Engine:
         return False
 
     def _one(self) -> bool:
-        """一次变化：起跳 → 干活 → 落地。**干活抛了也要落地。**"""
+        """一次变化：起跳 → 干活 → 落地。**干活抛了也要落地。**
+
+        **顺序是有讲究的：先 `raise_`，后 `work()`。** 起跳要在动手之前定基线
+        （01 §6.1："快照在动手之前定"），所以不能为了"先把这一拍的 trigger 拿到手"
+        就颠倒这两步。
+
+        代价是：`work()` 里领到的那条变化的 `trigger`，起跳那一刻还不存在。
+        所以**取 trigger 的钩子只问"现在手上有什么"**——`Signal` 在起跳前问一次，
+        问不到就是 `None`；变化源把它留在 `_current` 里，等这一拍结束时由
+        `observe()` 补发一次（见 `changes.ChangeSource.observe`）。
+        """
         observation = self.observe() if self.observe is not None else None
         try:
             pulse: Pulse = self.signal.raise_(observation=observation)
@@ -181,6 +191,8 @@ class Engine:
 
         self.stats.raised += 1
         try:
+            # **`work()` 返回的观察这一轮不拿来重判**：起跳已经发生，日志已经写了一行。
+            # 它能做的只有补发 trigger（见 `changes.ChangeSource.observe`）。
             self.work()
         except Exception:
             self.stats.failed += 1

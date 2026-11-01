@@ -27,6 +27,7 @@ from typing import cast
 from urllib.parse import urlsplit
 
 from .api import _MAX_BODY, Api, ApiError, Response, _error
+from .changes import ChangeSource
 from .command import CommandError
 from .engine import Engine
 from .pulse import Observation, Signal
@@ -290,6 +291,7 @@ class KernelServer:
         discovery: Path,
         gateway: Gateway,
         engine: Engine | None = None,
+        source: ChangeSource | None = None,
     ) -> None:
         self._httpd = httpd
         self._url = url
@@ -297,6 +299,7 @@ class KernelServer:
         self._discovery = discovery
         self._gateway = gateway
         self._engine = engine
+        self._source = source
         self._engine_thread: threading.Thread | None = None
         self._thread = threading.Thread(
             target=httpd.serve_forever, name="reassay-http", daemon=True
@@ -325,10 +328,11 @@ class KernelServer:
         resolved_web = (
             Path(web_dir) if web_dir is not None else _default_web_dir()
         )
-        api = Api(gateway, state_dir=root)
+        # **变化源先建，Api 才拿得到它**：`Api._report` 在每次成功提交之后往里报一次。
+        source = ChangeSource()
         httpd = _Server(
             ("127.0.0.1", port),
-            api=api,
+            api=Api(gateway, state_dir=root, source=source),
             token=token,
             web_dir=resolved_web,
             allowed_origins=frozenset(allow_origins),
@@ -353,12 +357,31 @@ class KernelServer:
             os.chmod(discovery, 0o600)
         except OSError:
             pass
-        # **没给 watch 就不起 engine**：没有"变化从哪来"，转起来就是忙等。
-        engine = (
-            None
-            if serve is None or watch is None
-            else build_engine(serve(root, gateway), watch=watch)
-        )
+        # **engine 默认跟着应用起来**（用户："应用启动就 loop，直到被杀掉"）。
+        #
+        # 变化源是 `changes.ChangeSource`：**一次成功提交 = 一次外部事件到达**。
+        # 它由 `Api._report` 喂，`watch()` 从里面阻塞取一个——所以真的空闲时
+        # 就是真的在等，不忙转、不写日志。
+        #
+        # 显式给 `serve` / `watch` 仍然可以覆盖（测试与别的宿主这么用）：
+        # 两个都给就用给的；一个都不给就用默认变化源。
+        engine: Engine | None
+        if serve is not None and watch is not None:
+            engine = build_engine(serve(root, gateway), watch=watch)
+        elif serve is None and watch is None:
+            engine = gateway.pulse().engine(
+                watch=source.watch,
+                # **`observe()` 在起跳之前跑**：登记这一拍的 trigger。
+                # 它的返回值（`Observation`）`Engine` 会转手给 `raise_`——
+                # 这一轮不给 `digest`，所以不去重（宁可多跳，也不吞真变更）。
+                observe=source.observe,
+                # `raise_` 起跳前问一次"这一拍是谁开起来的"，写进 `ticks.jsonl`。
+                trigger_of=source.take_trigger,
+                work=source.process,
+            )
+        else:
+            # 只给一个说明调用方没说清"谁推拍"，**宁可不转，也不假装在转**。
+            engine = None
         server = cls(
             httpd,
             url=url,
@@ -366,6 +389,7 @@ class KernelServer:
             discovery=discovery,
             gateway=gateway,
             engine=engine,
+            source=source if engine is not None else None,
         )
         server._thread.start()
         server._start_engine()
@@ -390,6 +414,11 @@ class KernelServer:
         return self._engine
 
     @property
+    def source(self) -> ChangeSource | None:
+        """喂 engine 的变化源。**没起 engine 就是 `None`。**"""
+        return self._source
+
+    @property
     def url(self) -> str:
         return self._url
 
@@ -412,6 +441,11 @@ class KernelServer:
         # 让它先收手，比在中间硬停好。
         if self._engine is not None:
             self._engine.stop()
+        # **`watch()` 还阻塞在队列上**：只 `Engine.stop()` 是叫不醒它的——
+        # 它的 `_stop` 是给自己的 while 看的，`watch()` 看不见。所以变化源也要停，
+        # 否则下面那个 `join(timeout=5)` 每次都要白等 5 秒（07 §6-2 记的就是这条）。
+        if self._source is not None:
+            self._source.stop()
         if self._thread.is_alive():
             self._httpd.shutdown()
             self._thread.join(timeout=5)
