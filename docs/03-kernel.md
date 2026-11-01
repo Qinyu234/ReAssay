@@ -550,7 +550,7 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | **`read` 的 `offset` / `limit`** | 契约已定（1-based，缺省 1 / 2000，硬上限 2000 行 50 KiB） | `read <path> [offset] [limit]` 的**参数已经能被解析并进入 `arguments`**，但内核的 `read` 处理器仍**只返回全文**——分段还没实现 |
 | **CAS 基线用哪个指纹** | 契约写 `expected_sha256`，内核现有 `expected_blob`（git blob id）。**两者语义不同源，必须二选一** | 内核用 `expected_blob`；`write` 已按它工作 |
 | **工具返回值入记录前的机密判定** | H5 + X-13；要在 `read` / `bash` / `edit` 三个返回点各挡一次，挡法未比较 | **一个都没有**。工具结果直接进事实与上下文 |
-| ~~**tick 粒度索引（heartbeat 并发）**~~ | 01 §6.1（**两次一组，每次看起跳**）、§8.13 | **2026-10-30 已落**：`tick.py` + `ticks.jsonl`，`Gateway.liftoff()/land()`；`accept()` 有打开的拍就用**拍初快照**做基线，拍内第二次写拿到 `stale_snapshot`（这就是"每次看起跳"）。仍留白的：**谁**来起跳/落地（没有调度器，由调用方显式推）；失败恢复时是**续拍**还是**作废重跳**（用户未定，倾向后者）；`/preview` 的时间线仍是前端 mock |
+| ~~**tick 粒度索引（heartbeat 并发）**~~ | 01 §6.1（**两次一组，每次看起跳**）、§8.13 | **2026-10-30 已落**：`tick.py` + `ticks.jsonl`，`Gateway.liftoff()/land()`；`accept()` 有打开的拍就用**拍初快照**做基线，拍内第二次写拿到 `stale_snapshot`（这就是"每次看起跳"）。**2026-11-01**："谁起跳/落地"已定——**engine 随应用启动**（`pulse.py` + `engine.py`，挂在 `KernelServer.start/shutdown`）。仍留白的：`watch()` 的实现（谁来监听外部变化；没给 `watch` 就不起 engine）；失败恢复时是**续拍**还是**作废重跳**（用户未定，倾向后者）；`/preview` 的时间线仍是前端 mock |
 | **Goal / Eval / Policy 本体** | 01 §6.6：地基完成后才做 | **连数据结构都没有**（`contracts.py` 2026-10-30 删掉）；等真要做时按新判据重写 |
 | 授权策略：谁、在什么条件下发 grant | 01 §6.3 未定；需能负责的人 | `GrantLedger` 只校验已发出的 grant，不产生 grant |
 | 授权策略内容（谁写规则、默认值） | 01 §6.3 未定，需能负责的人 | 已有 naive 判定引擎；**没有预置策略内容** |

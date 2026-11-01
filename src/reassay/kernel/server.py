@@ -28,6 +28,8 @@ from urllib.parse import urlsplit
 
 from .api import _MAX_BODY, Api, ApiError, Response, _error
 from .command import CommandError
+from .engine import Engine
+from .pulse import Observation, Signal
 from .interface import INSTRUCTION_CONTRACT, Gateway
 from .session import UnknownCommand
 
@@ -267,7 +269,17 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class KernelServer:
-    """一个已启动的本地 HTTP 服务。**测试与 CLI 共用。**"""
+    """一个已启动的本地 HTTP 服务。**测试与 CLI 共用。**
+
+    ## engine 随应用启动
+
+    用户 2026-11-01：**"在这个程序，或者说这个应用启动时，engine 会进行启动和不断的
+    loop，直到这个被杀掉。"**
+
+    所以 engine 的生命周期**挂在 server 上**：`start()` 之后它就转起来了，
+    `shutdown()` 才停。它不是 `start()` 的一个可选行为——应用一起来，那一格
+    （"谁起跳 / 谁落地"）就有答案了。
+    """
 
     def __init__(
         self,
@@ -276,11 +288,16 @@ class KernelServer:
         url: str,
         token: str,
         discovery: Path,
+        gateway: Gateway,
+        engine: Engine | None = None,
     ) -> None:
         self._httpd = httpd
         self._url = url
         self._token = token
         self._discovery = discovery
+        self._gateway = gateway
+        self._engine = engine
+        self._engine_thread: threading.Thread | None = None
         self._thread = threading.Thread(
             target=httpd.serve_forever, name="reassay-http", daemon=True
         )
@@ -295,7 +312,10 @@ class KernelServer:
         web_dir: str | Path | None = None,
         allow_origins: Sequence[str] = (),
         clock: Callable[[], float] | None = None,
+        serve: Callable[[Path, Gateway], Signal | None] | None = None,
+        watch: Callable[[], bool] | None = None,
     ) -> KernelServer:
+        """启动 HTTP 与 engine。`serve` 给出这一拍的来源与活；不给就只起 HTTP。"""
         root = Path(state_dir)
         root.mkdir(parents=True, exist_ok=True)
         gateway = Gateway.open(
@@ -333,9 +353,41 @@ class KernelServer:
             os.chmod(discovery, 0o600)
         except OSError:
             pass
-        server = cls(httpd, url=url, token=token, discovery=discovery)
+        # **没给 watch 就不起 engine**：没有"变化从哪来"，转起来就是忙等。
+        engine = (
+            None
+            if serve is None or watch is None
+            else build_engine(serve(root, gateway), watch=watch)
+        )
+        server = cls(
+            httpd,
+            url=url,
+            token=token,
+            discovery=discovery,
+            gateway=gateway,
+            engine=engine,
+        )
         server._thread.start()
+        server._start_engine()
         return server
+
+    # ------------------------------------------------------------- engine
+
+    def _start_engine(self) -> None:
+        """**应用一起来它就转**（用户：启动就 loop，直到被杀掉）。"""
+        if self._engine is None:
+            return
+        engine = self._engine
+        self._engine_thread = threading.Thread(
+            target=engine.run,
+            name="reassay-engine",
+            daemon=True,
+        )
+        self._engine_thread.start()
+
+    @property
+    def engine(self) -> Engine | None:
+        return self._engine
 
     @property
     def url(self) -> str:
@@ -356,15 +408,34 @@ class KernelServer:
             self.shutdown()
 
     def shutdown(self) -> None:
+        # **先停 engine 再停 HTTP**：engine 可能正在处理一拍（写了半个快照），
+        # 让它先收手，比在中间硬停好。
+        if self._engine is not None:
+            self._engine.stop()
         if self._thread.is_alive():
             self._httpd.shutdown()
             self._thread.join(timeout=5)
+        if self._engine_thread is not None:
+            self._engine_thread.join(timeout=5)
         self._httpd.server_close()
         try:
             self._discovery.unlink()
         except FileNotFoundError:
             pass
 
+def build_engine(
+    signal: Signal | None,
+    *,
+    watch: Callable[[], bool],
+    work: Callable[[], Observation | None] | None = None,
+) -> Engine | None:
+    """把一个 `Signal` 包成常驻循环。**没给 `Signal` 就不起 engine。**
+
+    `watch` 必须给（见 `Signal.engine`）：默认"永远有变化"就是忙等。
+    """
+    if signal is None:
+        return None
+    return signal.engine(watch=watch, work=work)
 
 def _default_web_dir() -> Path | None:
     candidate = Path(__file__).resolve().parents[3] / "web" / "dist"

@@ -44,10 +44,14 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 from dataclasses import dataclass
 from enum import Enum
 
 from .tick import Tick, TickError, TickLog
+
+if TYPE_CHECKING:
+    from .engine import Engine
 
 __all__ = [
     "PulseBusy",
@@ -204,3 +208,35 @@ class Signal:
     def settle(self) -> Tick:
         """**处理完毕**：落地，记第二个 +1。"凑满两次一组"。"""
         return self._ticks.land(read_seq=None, now=self._clock())
+
+    # ------------------------------------------------------------- 接上常驻循环
+
+    def engine(
+        self,
+        *,
+        watch: Callable[[], bool],
+        work: Callable[[], Observation | None] | None = None,
+    ) -> "Engine":
+        """把中央处理包成**常驻循环**（用户："应用启动就 loop，直到被杀掉"）。
+
+        `watch` **必须给**：它是"有没有人告诉我变了"。给一个永远返回 `True` 的
+        函数等于忙等——探针实测 0.2 秒就堆出 67 拍。所以它没有默认值。
+        """
+        return _engine_class()(
+            signal=self,
+            watch=watch,
+            work=work if work is not None else (lambda: None),
+        )
+
+
+def _engine_class() -> type[Engine]:
+    """**运行时才导入** `Engine`。
+
+    两个模块互相引用（`Signal.engine()` 要造 `Engine`，`Engine` 要 `Signal`）。
+    把 `Engine` 只放进 `TYPE_CHECKING` 解决了类型，**运行时会 `NameError`**——
+    这条踩过，测试直接抓到。所以这里在调用时真的导入一次（模块已被缓存，第二次
+    只是查表）。
+    """
+    from .engine import Engine  # noqa: PLC0415 — 打破 import 环
+
+    return Engine
