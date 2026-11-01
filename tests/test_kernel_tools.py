@@ -32,6 +32,9 @@ def test_table_has_exactly_the_shipped_prefixes() -> None:
         "stat_path",
         "stat_blob",
         "delete_path",
+        # **删除的逆**：`delete_path` 放的是墓碑（看不见 + 锁住），
+        # 没有这一条，删掉的名字就永远占着（06 §3.6.7）。
+        "restore_path",
         "move_path",
         "copy_path",
     )

@@ -422,7 +422,16 @@ IMPLEMENTED: tuple[Tool, ...] = (
         arguments=_single_path_arguments("delete_path"),
         capability="delete_path",
         mutates=True,
-        summary="删一个**文件**；目录不删（目录是投影，删不掉）。靠快照恢复。",
+        summary="删一个**文件**：看不见 + 锁住，不是真删（06 §3.6.7）。靠 restore_path 或快照恢复。",
+    ),
+    Tool(
+        prefix="restore_path",
+        tool="RestorePath",
+        permission=Permission.WRITE,
+        arguments=_single_path_arguments("restore_path"),
+        capability="restore_path",
+        mutates=True,
+        summary="把 delete_path 留下的墓碑揭掉：内容与删之前一模一样。",
     ),
     Tool(
         prefix="move_path",

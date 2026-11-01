@@ -54,8 +54,10 @@ from .grants import (
     UnknownCapability,
 )
 from .state import (
+    NotDeleted,
     OutOfScope,
     PathConflict,
+    PathLocked,
     StaleSnapshot,
     StateSnapshot,
     Superseded,
@@ -410,6 +412,7 @@ class Kernel:
             ("stat_path", 1): _handle_stat_path,
             ("stat_blob", 1): _handle_stat_blob,
             ("delete_path", 1): _handle_delete,
+            ("restore_path", 1): _handle_restore,
             ("move_path", 1): _handle_move,
             ("copy_path", 1): _handle_copy,
         }
@@ -720,9 +723,20 @@ class Kernel:
                 if isinstance(exc, (editing.EditError, paths.PathError))
                 else None
             )
+            # **`PathLocked` 与 `NotDeleted` 也是"什么都没发生"**：墓碑占着的
+            # 名字写不进去（用户 2026-11-01 的 rm 语义）。不放进 `coded` 的话
+            # 它们会落到 `failed`——那对外说的是"执行坏了"，而实际是
+            # "这条路径现在不接受写"。两者对调用方的意思完全不同。
+            state_coded: tuple[str, str] | None = (
+                ("path_locked", str(exc))
+                if isinstance(exc, PathLocked)
+                else ("not_deleted", str(exc))
+                if isinstance(exc, NotDeleted)
+                else None
+            )
             if conflict is not None:
                 status, refusal = ResultStatus.DENIED, Refusal(conflict.kind.value)
-            elif coded is not None:
+            elif coded is not None or state_coded is not None:
                 status, refusal = ResultStatus.DENIED, Refusal.INVALID_REQUEST
             elif isinstance(exc, PathConflict):
                 status, refusal = ResultStatus.DENIED, Refusal.CONFLICT
@@ -743,6 +757,8 @@ class Kernel:
                 reason=(
                     coded.code
                     if coded is not None
+                    else state_coded[0]
+                    if state_coded is not None
                     else "path_existing"
                     if isinstance(exc, PathConflict)
                     else None
@@ -1384,8 +1400,12 @@ def _handle_insert(context: HandlerContext) -> HandlerResult:
 
 
 def _versions_at(context: HandlerContext) -> tuple[tuple[str, Version], ...]:
-    """**拍初快照**的版本表。目录投影只在这张表上做，不看当前快照。"""
-    return context.workspace.snapshot(context.base_snapshot).versions
+    """**拍初快照**里看得见的那部分版本表。目录投影只在这张表上做。
+
+    **墓碑不进投影**：一个被删的文件不该还让它的目录存在（用户 2026-11-01：
+    "只是看不到"）。要查"它是不是被锁着"，用 `snapshot.holds(path)`。
+    """
+    return context.workspace.snapshot(context.base_snapshot).visible_versions()
 
 
 def _bytes_of(context: HandlerContext, blob: str) -> int | None:
@@ -1494,6 +1514,40 @@ def _handle_delete(context: HandlerContext) -> HandlerResult:
             base=context.base_snapshot,
             final=result.snapshot_id,
         ),
+    )
+
+
+def _handle_restore(context: HandlerContext) -> HandlerResult:
+    """`restore_path`：把 `delete_path` 留下的墓碑揭掉。
+
+    删除是"看不见 + 锁住"（用户 2026-11-01），所以**必须有一条恢复的路**——
+    否则一个删掉的路径就永远占着名字。恢复用的是墓碑里存着的那个 blob，
+    不是"恢复时刻的某个猜测"。
+
+    与删除一样**先看它是什么**：没被删的路径是 `not_deleted`，看得见的文件是
+    `path_not_found`（"看不见的才需要恢复"）。两个理由分开，因为要改的东西不同。
+    """
+    versions = _versions_at(context)
+    try:
+        paths.stat_path(versions, context.request.target)
+    except paths.PathError:
+        pass  # 看不见——**这正是预期**：它可能是墓碑
+    else:
+        raise paths.PathError(
+            "not_deleted",
+            f"{context.request.target} 看得见，没有被删；没有需要恢复的东西。",
+        )
+    try:
+        result = context.workspace.restore_path(
+            context.request.target, base_snapshot=context.base_snapshot
+        )
+    except NotDeleted as exc:
+        # 既看不见、又不是墓碑：这条路径从来就没有过。
+        raise paths.PathError("path_not_found", str(exc)) from exc
+    return HandlerResult(
+        detail=f"restore_path {result.path} ({result.blob})",
+        artifact=result.blob,
+        cost=0,
     )
 
 

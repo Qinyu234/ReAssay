@@ -70,6 +70,21 @@ class PathConflict(StateError):
     """两条路径撞在一起（目标已存在 / 源与目标相同）。**什么都不发生。**"""
 
 
+class PathLocked(StateError):
+    """这条路径**被墓碑占着**：看不见，但写不进去（用户 2026-11-01 的 rm 语义）。
+
+    它与 `PathConflict` 分开：那个说"目标已经有了"，这个说"目标删过、还没恢复"。
+    前者可以换个名字，后者要先 `restore_path`。
+    """
+
+
+class NotDeleted(StateError):
+    """想恢复一条**没被删**的路径。**什么都不发生。**
+
+    悄悄成功比报错糟：调用方会以为"恢复"这个动作对任何路径都成立。
+    """
+
+
 def normalize_path(path: str) -> str | None:
     """压成规范路径，**不接触文件系统**。
 
@@ -110,15 +125,48 @@ def snapshot_digest(
 
 @dataclass(frozen=True, slots=True)
 class Version:
-    """一条路径在某个快照里的版本：内容地址 + 单调序号。"""
+    """一条路径在某个快照里的版本：内容地址 + 单调序号。
+
+    ## `deleted`：墓碑，不是"删掉这一行"
+
+    用户 2026-11-01：
+
+    > **"让 rm 语义变更，只是看不到并且锁住，而不是真正删除。"**
+
+    所以 `delete` **不从版本表里抹掉那条路径**，而是把它这一版标成 `deleted`：
+
+    - **看不见**：`visible_versions()` 过滤掉它，于是 `read` / `list_dir` /
+      `stat_path` 的世界里它不存在；
+    - **锁住**：路径**还在表里**，所以 `write` / `rename` 到它上面要先看
+      `holds()`——占着就是 `path_locked`。不然一条 `rm` 被一次写悄无声息地
+      覆盖掉，锁就不存在了。
+
+    `blob` 一直留着：它本来就是对象库里那份不可变的内容，标记只是"当前这一版
+    看不见"。**恢复 = 把这个标记去掉**，不靠找回字节。
+    """
 
     blob: str
     ordinal: int
+    deleted: bool = False
+
+    @property
+    def visible(self) -> bool:
+        return not self.deleted
 
 
 @dataclass(frozen=True, slots=True)
 class StateSnapshot:
     """一次确定的观察。`versions` 已按路径排序，可直接比较。
+
+    ## 两个"看不见"要分开
+
+    | | 什么意思 | 谁用 |
+    |---|---|---|
+    | `versions` | **完整表**，含墓碑 | 快照身份、审计、`holds()` |
+    | `visible_versions()` | **看得见的那部分** | `read` / `list_dir` / `stat_path` / `contains` |
+
+    `snapshot_id` 算的是**完整表**：墓碑必须进身份，否则"锁着"和"没这条路径"
+    会是同一个快照——那就没人知道那个路径被占着了。
 
     ## 时间戳 `at`
 
@@ -161,14 +209,33 @@ class StateSnapshot:
         )
 
     def version_of(self, path: str) -> Version | None:
+        """**完整表**里的那一版——墓碑也算。要"看得见的那一版"用 `visible_of`。"""
         for candidate, version in self.versions:
             if candidate == path:
                 return version
         return None
 
+    def visible_of(self, path: str) -> Version | None:
+        """**看得见**的那一版。墓碑与不存在都返回 `None`。"""
+        version = self.version_of(path)
+        return version if version is not None and version.visible else None
+
+    def holds(self, path: str) -> bool:
+        """这条路径**被一个墓碑占着**（看不见，但不能往里写）。"""
+        version = self.version_of(path)
+        return version is not None and version.deleted
+
+    def visible_versions(self) -> tuple[tuple[str, Version], ...]:
+        """看得见的那部分版本表。**投影与读取都只该看这个。**"""
+        return tuple((path, version) for path, version in self.versions if version.visible)
+
     @property
     def paths(self) -> tuple[str, ...]:
-        return tuple(path for path, _ in self.versions)
+        """**看得见的**路径。墓碑不算——它在世界里已经不存在了。
+
+        要连墓碑一起看（审计、`holds` 检查），读 `versions` 自己过滤。
+        """
+        return tuple(path for path, version in self.versions if version.visible)
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -177,7 +244,12 @@ class StateSnapshot:
             "parent": self.parent,
             "at": self.at,
             "versions": {
-                path: {"blob": version.blob, "ordinal": version.ordinal}
+                path: {
+                    "blob": version.blob,
+                    "ordinal": version.ordinal,
+                    # **只在墓碑上出现**：正常的行不写 `deleted`，老记录的读法就还成立。
+                    **({"deleted": True} if version.deleted else {}),
+                }
                 for path, version in self.versions
             },
         }
@@ -198,6 +270,8 @@ class StateSnapshot:
                     Version(
                         blob=str(raw["blob"]),
                         ordinal=int(str(raw["ordinal"])),
+                        # 没有 `deleted` 字段 = 看得见的（老记录都是这样）。
+                        deleted=bool(raw.get("deleted", False)),
                     ),
                 )
             )
@@ -243,11 +317,24 @@ class WriteResult:
 
 @dataclass(frozen=True, slots=True)
 class RemoveResult:
-    """一次删的结果。**`previous` 是删掉的那个 blob**，恢复靠它（不靠回滚）。"""
+    """一次删的结果。**`previous` 是删掉的那个 blob**，恢复靠它（不靠回滚）。
+
+    用户 2026-11-01 之后，删除是**放墓碑**而不是抹掉：内容没动，只是这一版
+    看不见了。`RemoveResult` 的形状没变——调用方要的仍是"删掉的是哪份内容"。
+    """
 
     path: str
     blob: str
     previous: str
+    snapshot_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreResult:
+    """一次恢复的结果。**`blob` 是被墓碑存着的那个内容**，不是新写的。"""
+
+    path: str
+    blob: str
     snapshot_id: str
 
 
@@ -467,14 +554,21 @@ class VersionedWorkspace:
         return None
 
     def diff(self, before: str, after: str) -> SnapshotDiff:
-        """比较两个快照。**只读；不产生新快照。**"""
+        """比较两个快照。**只读；不产生新快照。**
+
+        **只比看得见的部分**：墓碑不算"这条路径还在"。所以删掉一个文件，
+        diff 里是 `removed`——这正是人期望的"它没了"。`before` 仍是删除前的版本，
+        所以撤销时知道要恢复什么。
+        """
         base = self.snapshot(before)
         target = self.snapshot(after)
-        paths = sorted(set(base.paths) | set(target.paths))
+        base_visible = dict(base.visible_versions())
+        target_visible = dict(target.visible_versions())
+        paths = sorted(set(base_visible) | set(target_visible))
         changes: list[Change] = []
         for path in paths:
-            old = base.version_of(path)
-            new = target.version_of(path)
+            old = base_visible.get(path)
+            new = target_visible.get(path)
             if old is None and new is not None:
                 changes.append(
                     Change(path=path, kind=ChangeKind.ADDED, before=None, after=new)
@@ -495,15 +589,29 @@ class VersionedWorkspace:
         return SnapshotDiff(before=before, after=after, changes=tuple(changes))
 
     def version_of(self, path: str, *, snapshot_id: str | None = None) -> Version | None:
+        """**看得见**的那一版；墓碑与不存在都是 `None`。
+
+        想要墓碑用 `holds()`。读到 `None` 不代表这条路径"自由"——`write` 会查
+        `holds()` 再决定能不能写。
+        """
         snapshot = self._current if snapshot_id is None else self.snapshot(snapshot_id)
         normalized = self._require_path(path)
-        return snapshot.version_of(normalized)
+        return snapshot.visible_of(normalized)
+
+    def holds(self, path: str, *, snapshot_id: str | None = None) -> bool:
+        """这条路径**被墓碑占着**吗。**看不见，但写不进去。**"""
+        snapshot = self._current if snapshot_id is None else self.snapshot(snapshot_id)
+        normalized = self._require_path(path)
+        return snapshot.holds(normalized)
 
     def read(self, path: str, *, snapshot_id: str | None = None) -> ReadResult:
-        """读一条路径。**返回它所属的快照，而不只是字节。**"""
+        """读一条路径。**返回它所属的快照，而不只是字节。**
+
+        墓碑**读不到**：它已经在世界里不存在了（用户："只是看不到"）。
+        """
         normalized = self._require_path(path)
         snapshot = self._current if snapshot_id is None else self.snapshot(snapshot_id)
-        version = snapshot.version_of(normalized)
+        version = snapshot.visible_of(normalized)
         if version is None:
             raise UnknownPath(f"快照 {snapshot.snapshot_id} 里没有 {normalized}。")
         data = self._store.get(version.blob).data
@@ -551,13 +659,18 @@ class VersionedWorkspace:
         任何不匹配都抛异常，**动作不发生**。
         """
         normalized = self._require_path(path)
+        if self._current.holds(normalized):
+            raise PathLocked(
+                f"{normalized} 被一个墓碑占着（删过、还没恢复）；"
+                "看不见不等于可以覆盖——先恢复它或换一条路径。"
+            )
         if base_snapshot != self._current.snapshot_id:
             raise StaleSnapshot(
                 f"写 {normalized} 的基线是 {base_snapshot}，"
                 f"当前已是 {self._current.snapshot_id}；请重读后再写。"
             )
 
-        current_version = self._current.version_of(normalized)
+        current_version = self._current.visible_of(normalized)
         current_blob = current_version.blob if current_version is not None else None
         if current_blob != expected_blob:
             raise Superseded(
@@ -600,14 +713,25 @@ class VersionedWorkspace:
         base_snapshot: str,
         expected_blob: str | None,
     ) -> RemoveResult:
-        """删一条路径。**与 `write` 同一个 CAS**：基线与预期都不符就不删。
+        """**墓碑**：这条路径从此看不见，但**还在表里**，而且锁住。
 
-        `expected_blob=None` 表示"它应当已经不存在"——那时什么也不做，抛
-        `UnknownPath`，因为"删掉一个不存在的东西"不能被算成成功（否则重放一条
-        删除指令会永远成功，历史就没法核验了）。
+        用户 2026-11-01：
 
-        **删掉的内容不消失**：它在对象库里，恢复 = 一次普通写入（01 §6.2：
-        撤销是移除 diff，不是改写历史）。所以这里不需要逆元。
+        > **"让 rm 语义变更，只是看不到并且锁住，而不是真正删除。"**
+
+        所以这里**不删那一条**，只把它的版本标成 `deleted`：
+
+        - **看不见**：之后 `read` / `list_dir` / `stat_path` 都当它不存在；
+        - **锁住**：`write` / `rename` 再碰这条路径是 `PathLocked`。不锁的话，
+          一条 `rm` 会被一次写悄悄覆盖——那"删过"这件事就没人记得了；
+        - **可逆**：`restore()` 把标记去掉，内容从来没离开过对象库。
+
+        与 `write` 同一个 CAS：基线与预期都不符就不删。`expected_blob=None`
+        表示"它应当已经不存在"——那时抛 `UnknownPath`，因为"删掉一个不存在的
+        东西"不能被算成成功（否则重放一条删除指令会永远成功）。
+
+        **再删一次**（当前已经是墓碑）也是 `UnknownPath`：看不见的东西删不掉，
+        与"它不该存在"是同一个回答。
         """
         normalized = self._require_path(path)
         if base_snapshot != self._current.snapshot_id:
@@ -615,7 +739,7 @@ class VersionedWorkspace:
                 f"删 {normalized} 的基线是 {base_snapshot}，"
                 f"当前已是 {self._current.snapshot_id}；请重读后再删。"
             )
-        current = self._current.version_of(normalized)
+        current = self._current.visible_of(normalized)
         current_blob = current.blob if current is not None else None
         if current_blob != expected_blob:
             raise Superseded(
@@ -625,16 +749,65 @@ class VersionedWorkspace:
         if current_blob is None or current is None:
             raise UnknownPath(f"快照里没有 {normalized}；没有可删的东西。")
         self._ordinal += 1
-        remaining = dict(self._versions)
-        del remaining[normalized]
-        snapshot = self._make_snapshot(remaining, parent=self._current.snapshot_id)
+        updated = dict(self._versions)
+        # **不删这一条，只给它盖上标记。** blob 原样留着。
+        updated[normalized] = Version(
+            blob=current_blob, ordinal=self._ordinal, deleted=True
+        )
+        snapshot = self._make_snapshot(updated, parent=self._current.snapshot_id)
         self._snapshots[snapshot.snapshot_id] = snapshot
-        self._versions = remaining
+        self._versions = updated
         self._current = snapshot
         return RemoveResult(
             path=normalized,
             blob=current_blob,
             previous=current_blob,
+            snapshot_id=snapshot.snapshot_id,
+        )
+
+    def restore_path(
+        self,
+        path: str,
+        *,
+        base_snapshot: str,
+    ) -> RestoreResult:
+        """**把墓碑揭掉**：这条路径重新看得见，内容与删之前一模一样。
+
+        这是 `delete` 的逆，也是"锁住"那条规矩的出口——不给出路的话，
+        一个删掉的路径就永远占着名字。
+
+        名字叫 `restore_path` 而不是 `restore`：**`restore` 是类方法**
+        （从快照链重建工作区），同名会把它遮蔽掉——这个坑一踩就让
+        `persist.open_kernel` 整个挂掉。
+
+        **只回滚删除本身**：恢复后的版本是墓碑里存着的那个 blob，不是"恢复时刻
+        的某个猜测"。所以中间发生过什么（写别的文件）都不影响它。
+
+        没被删的路径调用它是 `NotDeleted`：那说明调用方记错了，不该悄悄成功。
+        """
+        normalized = self._require_path(path)
+        if base_snapshot != self._current.snapshot_id:
+            raise StaleSnapshot(
+                f"恢复 {normalized} 的基线是 {base_snapshot}，"
+                f"当前已是 {self._current.snapshot_id}；请重读后再恢复。"
+            )
+        tombstone = self._current.version_of(normalized)
+        if tombstone is None or not tombstone.deleted:
+            raise NotDeleted(
+                f"{normalized} 没有被删（看不见的路径才需要恢复）。"
+            )
+        self._ordinal += 1
+        updated = dict(self._versions)
+        updated[normalized] = Version(
+            blob=tombstone.blob, ordinal=self._ordinal, deleted=False
+        )
+        snapshot = self._make_snapshot(updated, parent=self._current.snapshot_id)
+        self._snapshots[snapshot.snapshot_id] = snapshot
+        self._versions = updated
+        self._current = snapshot
+        return RestoreResult(
+            path=normalized,
+            blob=tombstone.blob,
             snapshot_id=snapshot.snapshot_id,
         )
 
@@ -662,12 +835,20 @@ class VersionedWorkspace:
         destination = self._require_path(to)
         if source == destination:
             raise PathConflict(f"源与目标是同一条路径 {source}；改名到自身没有意义。")
+        # 源看不见就搬不了；目标被墓碑占着也搬不进去——那正是"锁住"。
+        if self._current.holds(source):
+            raise UnknownPath(f"{source} 已经被删（看不见）；没有可移动的内容。")
+        if self._current.holds(destination):
+            raise PathLocked(
+                f"{destination} 被一个墓碑占着（删过、还没恢复）；"
+                "看不见不等于可以覆盖——先恢复它或换一个目标。"
+            )
         if base_snapshot != self._current.snapshot_id:
             raise StaleSnapshot(
                 f"{source} → {destination} 的基线是 {base_snapshot}，"
                 f"当前已是 {self._current.snapshot_id}；请重读后再改。"
             )
-        current = self._current.version_of(source)
+        current = self._current.visible_of(source)
         current_blob = current.blob if current is not None else None
         if current_blob != expected_blob:
             raise Superseded(
@@ -676,7 +857,7 @@ class VersionedWorkspace:
             )
         if current_blob is None:
             raise UnknownPath(f"快照里没有 {source}；没有可移动的内容。")
-        existing = self._current.version_of(destination)
+        existing = self._current.visible_of(destination)
         existing_blob = existing.blob if existing is not None else None
         if existing_blob is not None and not overwrite:
             raise PathConflict(
@@ -685,7 +866,11 @@ class VersionedWorkspace:
             )
         self._ordinal += 1
         new_versions = dict(self._versions)
-        del new_versions[source]
+        # **源变墓碑，而不是消失。** 与 `delete` 同一条规矩：删过的东西
+        # 锁住它的名字，改名也一样——否则 `mv a b` 就等于把 `a` 悄悄解放了。
+        new_versions[source] = Version(
+            blob=current_blob, ordinal=self._ordinal, deleted=True
+        )
         new_versions[destination] = Version(blob=current_blob, ordinal=self._ordinal)
         snapshot = self._make_snapshot(new_versions, parent=self._current.snapshot_id)
         self._snapshots[snapshot.snapshot_id] = snapshot

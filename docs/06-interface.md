@@ -3,10 +3,11 @@
 **更新：** 2026-10-30
 **状态：** 接口已实现（`kernel/command.py`、`session.command_arguments`、`interface.Gateway.accept`、
 `api._submit`、`web/src/`）。**契约部分**（`edit` 三种形态、`@from`、LF 统一、下一批前缀）已按
-人类 2026-10-30 的答复改定。**十一个前缀真的能跑**（§1 表），`run_exec` 不在其中——
+人类 2026-10-30 的答复改定。**十二个前缀真的能跑**（§1 表），`run_exec` 不在其中——
 它不是"还没写"，是**用户明说它不实际存在**（见 §1 表下注）。
 §3.6 是落地目录时逼出来的新契约：**目录是投影，不是条目**。§9 是**重放指令**：行号统一 1-based，
 每条改世界的动作都给出"能重做一遍它的最小指令"。§4 的 `@from` 已落地：**这一轮只认工作区路径**。
+§3.6.7 是 2026-11-01 的语义变更：**删除 = 看不见 + 锁住**，不是真删。
 **范围：** **文字层只有两个接口。** 你原话：
 
 > **"1，前端，将限定操作解析为指令文本。2，后端接入指令文本执行，储存，保证每一步能够复原。API 大致是 human/model/web other than models，虽然本质来说是本地和网络。"**
@@ -68,7 +69,8 @@ meta    := @name=value
 | `list_dir [path]` | 无；省略 = 列根（根写作 `.`） | `<path>` | **已实现**（§3.6） |
 | `stat_path [path]` | 无；省略 = 看根 | `<path>` | **已实现**（§3.6） |
 | `stat_blob <blob>` | 无；**按内容地址寻址**，不走路径 | `<blob>` | **已实现**（§3.6） |
-| `delete_path <path>` | 无；**必须给路径**，且只能是文件 | `<path>` | **已实现**（§3.6） |
+| `delete_path <path>` | 无；**必须给路径**，且只能是文件 | `<path>` | **已实现**（**墓碑**：看不见 + 锁住，§3.6.7） |
+| `restore_path <path>` | 无；**必须给路径** | `<path>` | **已实现**（揭掉墓碑，§3.6.7） |
 | `move_path <path> <to>` | 位置参数；目标默认**不覆盖** | `<path>`（源） | **已实现**（§3.6） |
 | `copy_path <path> <to>` | 位置参数；目标**可以已存在**（覆盖） | `<path>`（源） | **已实现**（§3.6） |
 | `run_exec <cmd> <args…>` | 名义 `bash` 的受控形态 | 注册项 | **不做**（见下表下注） |
@@ -104,6 +106,7 @@ meta    := @name=value
 | `stat_path` | `StatPath` | `read` | `stat_path` | 否 | **是** |
 | `stat_blob` | `StatBlob` | `read` | `stat_blob` | 否 | **是** |
 | `delete_path` | `DeletePath` | `write` | `delete_path` | 是 | 否 |
+| `restore_path` | `RestorePath` | `write` | `restore_path` | 是 | 否 |
 | `move_path` | `MovePath` | `write` | `move_path` | 是 | 否 |
 | `copy_path` | `CopyPath` | `write` | `copy_path` | 是 | 否 |
 
@@ -127,10 +130,12 @@ meta    := @name=value
 |---|---|---|
 | `edit_no_match` / `edit_not_unique` / `edit_empty_old_string` | `edit` | 形态 1 找不到 / 不唯一 / 空串 |
 | `line_reversed` / `line_out_of_range` / `insert_needs_single_line` | `edit` / `insert` | 行号反了 / 越界 / 插行时给了多行 |
-| `path_not_found` | `list_dir` / `stat_path` / `stat_blob` / `delete_path` / `move_path` / `copy_path` / `@from` | 快照或对象库里没有它 |
+| `path_not_found` | `list_dir` / `stat_path` / `stat_blob` / `delete_path` / `restore_path` / `move_path` / `copy_path` / `@from` | 快照或对象库里没有它（**墓碑也算"没有"**） |
 | `path_out_of_scope` | `paths.node_path` / `@from` | 路径逃出工作区根（`..`、绝对路径） |
 | `path_ambiguous` | `list_dir` | 同一个名字既是文件又是目录前缀（§3.6） |
 | `delete_needs_file` | `delete_path` | 目标是目录——目录是投影，删不掉 |
+| `path_locked` | `write` / `move_path` / `copy_path` | 目标被墓碑占着（删过、还没恢复，§3.6.7） |
+| `not_deleted` | `restore_path` | 这条路径看得见，没被删 |
 | `source_is_dir` / `target_is_dir` | `move_path` / `copy_path` | 拿目录当文件用（递归还没设计） |
 | `path_existing` | `move_path` | 目标已存在，或源与目标相同（`mv` 默认不覆盖） |
 | `content_not_text` | `@from` | 源文件不是 UTF-8（二进制先不做，§4.1 第 5 条） |
@@ -392,15 +397,16 @@ edit docs/a.md 3 5 ""        ← 删掉第 3…5 行
 一棵树上就矛盾了。这时报 `path_ambiguous`，**不猜哪个优先**——静默择一会让
 `list_dir` 的结果说不清是从哪条路径来的。
 
-#### 3.6.4 改世界的三项
+#### 3.6.4 改世界的四项
 
 | 指令 | 语义 | 一次写入？ |
 |---|---|---|
-| `delete_path <path>` | 从版本表里摘掉一条路径；**内容留在对象库**，恢复 = 一次普通写入 | 是 |
-| `move_path <path> <to>` | 源与目标在**同一个快照**里同时生效；目标默认**不覆盖**（`mv` 语义） | 是 |
+| `delete_path <path>` | **墓碑**：看不见 + 锁住，不是真删（§3.6.7） | 是 |
+| `restore_path <path>` | 把墓碑揭掉，内容与删之前一模一样（§3.6.7） | 是 |
+| `move_path <path> <to>` | 源与目标在**同一个快照**里同时生效；源**变成墓碑**；目标默认**不覆盖**（`mv` 语义） | 是 |
 | `copy_path <path> <to>` | **源留在原处**；目标**可以已存在**（覆盖是常规用法） | 是 |
 
-三条都与 `write` 用**同一个 CAS**（`base_snapshot` + `expected_blob`），所以
+四条都与 `write` 用**同一个 CAS**（`base_snapshot` + `expected_blob`），所以
 不会出现"删了源、还没写目标"的中间态——那是可观测的一半事实，比没有更糟（04 §5）。
 
 **源不存在就是失败，不是"创建一个空文件"。** `copy_path nope.md x.md` 早期版本的
@@ -411,6 +417,48 @@ edit docs/a.md 3 5 ""        ← 删掉第 3…5 行
 静态范围检查与授权的输入都是**一条**（H2：授权输入里不含目标文本），所以 `to`
 是参数。两处都判要改内核的请求信封，**这一轮没做**——这条限制写在这里，而不是
 假装它已经判过了。
+
+#### 3.6.7 删除 = 看不见 + 锁住（2026-11-01）
+
+用户 2026-11-01：
+
+> **"让 rm 语义变更，只是看不到并且锁住，而不是真正删除。"**
+
+这一条改的是**表示**，不是措辞。以前 `delete_path` 把那条路径从版本表里**抹掉**；
+现在它留下一个**墓碑**（`Version.deleted=True`，blob 原样不动）。
+
+| | 以前 | 现在 |
+|---|---|---|
+| 快照里还有这条路径吗 | **没有** | **有**，标着 `deleted` |
+| 内容 | 在对象库里 | 在对象库里（**一模一样**） |
+| `read` / `list_dir` / `stat_path` | 看不到 | 看不到（**与以前一致**） |
+| `write` / `move_path` 到这条路径 | 可以（等于新建） | **`path_locked`** |
+| 恢复 | 一次普通写入（重新提供内容） | `restore_path`，**内容不用重新提供** |
+
+**"锁住"与"看不见"必须成对出现。** 只隐藏不锁，一条 `rm` 就会被下一次写悄无声息地
+覆盖掉——"删过"这件事没有留下任何痕迹，锁也就不存在。
+
+**代价，写在这里不回避**：删掉的路径**还占着名字**。想在同一条路径建新文件，
+必须先 `restore_path` 或换个名字。这不是 bug，是"锁住"的定义。
+
+三处判断跟着改：
+
+- **`snapshot_id` 算完整表**（含墓碑）。否则"锁着"与"没这条路径"是同一个快照，
+  就没人知道那个名字被占着了；
+- **`paths` / `diff` / 投影只看看得见的**。`diff` 里一次删除是 `removed`——人期望
+  的就是"它没了"；
+- **`move_path` 的源也留墓碑**。否则 `mv a b` 等于把 `a` 悄悄解放了，与 `rm` 的
+  新语义自相矛盾。
+
+线上的失败码多两个：
+
+| 码 | 来自 | 什么时候 |
+|---|---|---|
+| `path_locked` | `write` / `move_path` / `copy_path` | 目标被墓碑占着（删过、还没恢复） |
+| `not_deleted` | `restore_path` | 这条路径看得见，没被删——没有可恢复的东西 |
+
+**两者都是 `denied + invalid_request`，不是 `failed`。** "执行坏了"和"这条路径现在
+不接受写"对调用方是完全不同的意思，不能混成同一个 `failed`。
 
 #### 3.6.5 `stat_blob`：按内容地址寻址
 
@@ -603,6 +651,7 @@ HTTP body。
 | 20 | 三类权限要不要真判据 | **先写 stub**，以后想具体规则。机密检查归读/写检查负责，**现在不管** | §3.6.6 |
 | 21 | `@from` 的重放不再带引用、变成一大段指令，行不行 | **接受**——"现代压缩技术会解决这个问题"。不另做引用型重放 | §9.7 |
 | 22 | 时间戳怎么定位 | 快照自带 `at`，且**按时间查快照 / 按快照查时间两个方向都要能换算** | §10 |
+| 23 | `rm` 是不是真删 | **不是**："只是看不到并且锁住，而不是真正删除" | §3.6.7 |
 
 ### 7.2 还没答的
 
