@@ -14,7 +14,7 @@
 | 文件 | 内容 |
 |---|---|
 | **[external-design-dandelion.md](external-design-dandelion.md)** | **外部设计对照（docs/A.md 评审，2026-11-01）**：kimi 2.6 + opencode 的 dandelion 设计逐条分类——已同构 / 建议吸收（冻结分级 hard/soft/float、统计纪律、三种重试形态、写类后置状态、对账闸、删除路径、step_id）/ 仅参考 / 不取 / 我们独有；每条带落到 01/02/04 的位置 |
-| **[beat-mechanism.md](beat-mechanism.md)** | **心跳的推进机制**（2026-11-01）：监听器 + 指针 + 两个 +1。参照 Pi `durable` 的 cursor 扫描 / Temporal 的事件序号 / Cordis 的事件总线边界；**更正**：指针是一个单调序号（`beat_seq`），"已处理到第几条"属于消费者，内核不维护 |
+| **[beat-mechanism.md](beat-mechanism.md)** | **心跳的推进机制**（2026-11-01）：监听器 + 指针 + 两个 +1。参照 Pi `durable` 的 cursor 扫描 / Temporal 的事件序号 / Cordis 的事件总线边界；**更正**：指针是一个单调序号（`beat_seq`），"已处理到第几条"属于消费者，内核不维护；**中央处理** `Signal`（`gateway.pulse()`）收到任何转变就跳一拍，不分辨来源、不合并 |
 | **[reversible-buffer.md](reversible-buffer.md)** | **可逆 buffer**（2026-10-30）：只保留参数的**一段有期限的暂存**，过期即丢；不做录取/拒绝/提交；`run_exec` 不进 |
 | **[compiler-layer.md](compiler-layer.md)** | **编译层**（2026-10-30）：输出解析 → compiler 展开成**原子操作** → 授权 → 执行；命令是 macro（只是标注）；一套解析器管所有前缀；九个原子操作目录；macro 展开示例；语言范围 |
 | **[tool-environment.md](tool-environment.md)** | **工具环境（"给模型包一层"）**（2026-10-30）：模型怎么发指令、命令文法、命令到原子操作的展开与权限归类、**虚与实的边界**（哪些可以"我说了算"、哪些必须为真） |

@@ -50,6 +50,7 @@ from .rows import (
     execution_row,
     task_row,
 )
+from .pulse import Signal
 from .session import (
     Kernel,
     Pin,
@@ -350,6 +351,21 @@ class Gateway:
         return self._submit(instruction)
 
     # ------------------------------------------------------------- 心跳
+
+    def pulse(self) -> Signal:
+        """**中央处理**：一个入口收"有转变"的信号（用户 2026-11-01 续）。
+
+        > **"只要中央的处理去发监听信号检测到转变，不论是指针还是读写锁变化。"**
+
+        拿到它之后：`raise_()` = 第一个 +1，`settle()` = 第二个 +1。
+        这不是第二套 tick 语义——`raise_/settle` 就是 `liftoff/land`，只是把
+        **一个信号开一拍**这个用法收进一个对象，免得每个调用方自己拼。
+        """
+        return Signal(
+            ticks=self._ticks,
+            snapshot=lambda: self._kernel.snapshot.snapshot_id,
+            clock=self._clock,
+        )
 
     def liftoff(self, *, trigger: str | None = None) -> Tick:
         """**起跳**：拍号 +1，把当前快照定成这一拍的基线。
