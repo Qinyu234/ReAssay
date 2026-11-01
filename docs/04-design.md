@@ -5,7 +5,7 @@
 **依据：** [01-requirements.md](01-requirements.md)（判据）、[02-architecture.md](02-architecture.md)（层级与映射）、[03-kernel.md](03-kernel.md)（kernel 现状）、[research/](research/README.md) 十份实证。
 **路线裁决（用户，2026-10-28）**：三条组装路线中选定**路线 1（git 存史 + PostgreSQL 台账）**；确认**接受本机 PostgreSQL 服务（PGlite 作降级）**；并授权："脊柱我没有听懂，你按照你的专家意见构建，只要优化性优先即可。"
 **两处补充（用户，2026-10-29）**：① **cedarpy 因社区维护与绑定层风险，可能改为 naive 自研判定引擎**（§7.1）；② **race 的默认接收者是反馈，不是人类；模型可以受理**（§4/§5.4）。
-**三处吸收（用户，2026-11-01）**：① **A1 冻结/指认（v2）**——冻结由 **heartbeat 步数控制**：起跳即冻结，**只要时间还在就算 hard**；窗过自动降级、须重新起跳（01 §6.2）；目标仍是**分布稳定**而非位级确定性（01 §2.9）；**不做内容哈希档位、不做 freeze_ratio 数字门禁**。② **A3 三种重试形态**——整轮重试（接受决策唯一合法形态）/ 分叉重试（诊断，样本相关不得用于选择）/ 反事实重试（归因）；比较只走**蒙特卡洛 + 置信区间**。③ **代理指标不做**（用户："没有做 RSI 的意思"）。评审见 [research/external-design-dandelion.md](research/external-design-dandelion.md)。
+**三处吸收（用户，2026-11-01）**：① **A1 冻结/指认（v2）**——冻结由 **heartbeat 步数控制**：起跳即冻结，**只要时间还在就算 hard**；落地即降级、须重新起跳（01 §6.2）。**冻结的单位是"拍"，不是"快照"**——快照是 01 §6.2 明说的"昂贵例外"，给它加冻结字段与那条自相矛盾。目标仍是**分布稳定**而非位级确定性（01 §2.9）；**不做内容哈希档位、不做 freeze_ratio 数字门禁**。② **A3 三种重试形态**——整轮重试（接受决策唯一合法形态）/ 分叉重试（诊断，样本相关不得用于选择）/ 反事实重试（归因）；比较只走**蒙特卡洛 + 置信区间**。③ **代理指标不做**（用户："没有做 RSI 的意思"）。评审见 [research/external-design-dandelion.md](research/external-design-dandelion.md)。
 **作者裁量说明：** §2.6（最小核心）用户未确认，保持候选，本设计**按它推进**；§3.1"没有 schema/事务/索引"纪律的局部让渡范围是**作者的判断**（见 §5.2 圈定），待人类复核。凡作者判断处均标"**我的判断**"。
 
 ---
@@ -57,7 +57,7 @@ H1–H4 四条硬约束；X-1–X-12（X-12 仍候选）；§2.8 正确先于经
 | 原语 | 抄谁 | 内核/配件 | 证据 |
 |---|---|---|---|
 | 指认 | git object model（已有）+ dulwich（packfile 候选）；**冻结窗**（心跳步数控制，2026-11-01 吸收 A1 v2，见下"冻结窗"行） | 语义内核；存储配件 | [windows-mechanisms](research/windows-mechanisms.md) §4 |
-| 冻结窗 | 心跳步数控制：**起跳即冻结**，窗内（时间还在）= hard、可作比较基线；窗过自动降级、须重新起跳；**不做外部依赖逐项哈希档位** | 语义内核；时间/步数元数据 | [external-design-dandelion](research/external-design-dandelion.md) §3 A1（v2 重述） |
+| 冻结窗 | 心跳步数控制：**起跳即冻结**，窗内（这一拍还没结束）= hard、可作比较基线；落地即降级、须重新起跳；**不做外部依赖逐项哈希档位**。**窗属于拍，不属于快照**——`Tick` 已有 `started_at`/`landed_at`，判定所需数据**已经在**，不需要新字段 | 语义内核（`tick.py`）；**无新增存储** | [external-design-dandelion](research/external-design-dandelion.md) §3 A1（v2 重述） |
 | fork | git worktree（`add --detach`）；物化 = ReFS block cloning（唯一非管理员、需 ReFS 卷，Home 版建卷待实测） | 语义内核；机制配件 | [vcs-and-replay](research/vcs-and-replay.md) §2、[windows-mechanisms](research/windows-mechanisms.md) §7.4 |
 | 撤销 | jj op-log 语义：undo=反操作；`--at-op` 读/继续写 | 语义内核 | [vcs-and-replay](research/vcs-and-replay.md) §1、[time-travel-primitives](research/time-travel-primitives.md) §7 |
 | 重放（不重算） | 存**原始 wire JSON** + vcrpy 式替换；DFAH 三粒度报告 | 记录内核（X-10）；引擎配件 | [time-travel-primitives](research/time-travel-primitives.md) §1 |
@@ -75,7 +75,7 @@ H1–H4 四条硬约束；X-1–X-12（X-12 仍候选）；§2.8 正确先于经
 | 数据 | 存放 | 理由 |
 |---|---|---|
 | 文件树内容 | git 对象库（现有，dulwich 补 packfile） | 内容寻址、可 cat-file、可 grep——产品语义 |
-| 快照指针链 | **git commit 链（权威）**；PG `snapshots` 表为其索引镜像 | 见下"权威方向"；**2026-11-01**：索引镜像加**冻结窗**结构字段（起跳时刻 + 步数/时长上限；窗内 hard，窗过降级），重算入口做窗判定（§4） |
+| 快照指针链 | **git commit 链（权威）**；PG `snapshots` 表为其索引镜像 | 见下"权威方向"。**2026-11-01 更正**：**不**给快照加冻结窗字段——窗是**拍级**的（01 §6.2），快照是罕见例外，给它加字段等于把"每个快照都在一个窗里"写成事实，而这是错的 |
 | 事实链 | PG `facts` 表（OBSERVATION / EXECUTION / VERIFICATION，哈希链字段保留） | 高频追加 + 查询 |
 | 动作台账 | PG `actions` 表（三态 + **lease** 字段） | SKIP LOCKED 取件、重启对账 |
 | 预算台账 | PG `budget` 表 | X-12 核算与对账 |
@@ -254,7 +254,7 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 |---|---|---|---|
 | 1 | 台账迁 PG：三表 + lease + 分区；facts 表带 DSSE 证据字段（格式级，不签名） | PostgreSQL 18 + psycopg3 | kernel 三本台账出现查询/对账需求即可启动；无需求可无限期留在 JSONL |
 | 2 | 重启对账：扫 lease 过期 pending | SKIP LOCKED + Temporal 超时语义 | 第一次真实崩溃留下 pending |
-| 3 | 记录-重放：存 wire JSON + vcrpy 式替换 | 无新依赖（hashlib + 文件） | 第一次真实 Policy 对比实验。**前置**：先有第一个真实模型调用路径——**provider 由人类定**（涉及密钥与成本）；本设计只定 seam 与记账语义，不选 provider。**2026-10-30 降级**：重放从主干变可选配件，重算才是 time travel 主干（01 §6.2）。**2026-11-01 吸收**：接受决策只认**整轮重试 × k**，软指标分布 + 置信区间 + 效应量，单次运行不构成结论（01 §2.9）；重算入口校验**冻结窗**——窗过即拒或降级，须重新起跳 |
+| 3 | 记录-重放：存 wire JSON + vcrpy 式替换 | 无新依赖（hashlib + 文件） | 第一次真实 Policy 对比实验。**前置**：先有第一个真实模型调用路径——**provider 由人类定**（涉及密钥与成本）；本设计只定 seam 与记账语义，不选 provider。**2026-10-30 降级**：重放从主干变可选配件，重算才是 time travel 主干（01 §6.2）。**2026-11-01 吸收**：接受决策只认**整轮重试 × k**，软指标分布 + 置信区间 + 效应量，单次运行不构成结论（01 §2.9）；重算入口校验**冻结窗**——每一拍各自起跳、各自冻结，落地即降级，跨拍比较的合法性由 X-11（读版本一致）判 |
 | 4 | fork/撤销语义：**commit/tree 写入（dulwich）** + jj undo 语义 + git worktree | dulwich | 第一次"从历史继续"的真实用例。commit/tree 写入是 fork 前提（§5.1 权威方向的必然结果），不独立设阈值；**commit 按 checkpoint 批量，不按写逐个**。**2026-10-30 收窄**：快照只在不可逆操作处强制打，"不经常有快照"（01 §6.2） |
 | **地-A** | **机密不可读（H5）** | 无新依赖，范围是数据 | 用户 2026-10-30 直接点名。阈值已到（不是等待信号）：用户要求现在就做；难点见 §7.4 |
 | **地-B** | **内核不可改的路径检查（H6）** | 无新依赖 | 同上；需要一条遍历全部入口的检查，**未设计** |
