@@ -39,21 +39,21 @@ cd desktop
 
 第一次会先装 `@tauri-apps/cli`（`node_modules/` 不入库）。
 
-产物：`src-tauri/target/<profile>/reassay-desktop.exe`。
+产物：
 
-**为什么要 relabel**：当前工作区被 DSH 标成 Low 完整性，Low 进程创建 WebView2
-会 `E_ACCESSDENIED`。`build.ps1` 会把 exe 改成 Medium；手工构建时也要做：
+- 构建输出：`src-tauri/target/<profile>/reassay-desktop.exe`（仍在仓库内，常为 Low IL）
+- **实际运行**：`%LOCALAPPDATA%\Reassay\bin\reassay-desktop.exe`（`build.ps1` 会拷过去并标 Medium）
 
-```powershell
-icacls .\src-tauri\target\debug\reassay-desktop.exe /setintegritylevel Medium
-```
+**为什么要拷出再 relabel**：仓库被 DSH 标成 Low 完整性（OI）（CI），在树内
+`icacls … Medium` 会「拒绝访问」。拷到 `%LOCALAPPDATA%` 后再标 Medium；Low 进程
+创建 WebView2 会 `E_ACCESSDENIED`。
 
 ## 运行
 
 ```powershell
 $env:REASSAY_STATE = "C:\path\to\state"   # 默认 <repo>/.reassay
 $env:REASSAY_PATHS = "docs"               # 多个前缀用 ; 分隔
-.\src-tauri\target\debug\reassay-desktop.exe
+& "$env:LOCALAPPDATA\Reassay\bin\reassay-desktop.exe"
 ```
 
 状态目录里需要 `grants.jsonl` 才允许写，浏览器主体是 `human:web`。

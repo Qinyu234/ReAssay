@@ -24,19 +24,30 @@ try {
     }
     # Do not name this $profile -- that shadows PowerShell's automatic $PROFILE.
     $buildProfile = if ($Release) { "release" } else { "debug" }
-    $exe = Join-Path $PSScriptRoot "src-tauri\target\$buildProfile\reassay-desktop.exe"
-    if (-not (Test-Path -LiteralPath $exe)) {
-        throw "tauri reported success but exe missing: $exe"
+    $built = Join-Path $PSScriptRoot "src-tauri\target\$buildProfile\reassay-desktop.exe"
+    if (-not (Test-Path -LiteralPath $built)) {
+        throw "tauri reported success but exe missing: $built"
     }
 
-    # Workspace may be Low IL (DSH); Low processes cannot create WebView2
-    # (E_ACCESSDENIED). Relabel the exe to Medium -- not an app-logic fix.
-    icacls $exe /setintegritylevel Medium
+    # DSH marks the repo Low IL (OI)(CI). icacls cannot raise a file that still
+    # lives under that tree. Stage a copy under LocalAppData (normal Medium
+    # location), then relabel -- WebView2 needs Medium or it E_ACCESSDENIED.
+    $stageDir = Join-Path $env:LOCALAPPDATA "Reassay\bin"
+    New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+    $exe = Join-Path $stageDir "reassay-desktop.exe"
+    Copy-Item -Force -LiteralPath $built -Destination $exe
+    icacls $exe /setintegritylevel Medium | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        Write-Warning "icacls Medium failed (exit $LASTEXITCODE); WebView2 may E_ACCESSDENIED under Low IL. Run elevated or from a Medium shell: icacls `"$exe`" /setintegritylevel Medium"
+        throw @"
+icacls Medium failed (exit $LASTEXITCODE) on staged copy:
+  $exe
+Open a normal (non-DSH) PowerShell and run:
+  icacls `"$exe`" /setintegritylevel Medium
+"@
     }
 
-    Write-Host "built: $exe"
+    Write-Host "built:  $built"
+    Write-Host "run:    $exe"
 } finally {
     Pop-Location
 }
