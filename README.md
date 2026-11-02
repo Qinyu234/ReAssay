@@ -13,7 +13,7 @@ Not a framework. Not an SDK. A set of invariants, a kernel slice that runs, and 
 
 | Face | Role | Shape |
 |---|---|---|
-| **Edit** | Real file editing | VS Code + Copilot-like sidebar; **key-unit** edits + **real-time equivalence** (undo / tab); right-column dialog; selection opens a chat |
+| **Edit** | Real file editing (`/edit`) | Selection delete/replace + caret insert → `edit`/`insert`; **undo = inverse instruction**; right dialog; selection chat |
 | **Brief** | Short delegate, high automation | Minimal: **project + session**, center **bottom dialog**, **model** picker, right **browser + readable files** |
 | **Assay** | Ablation / bench / stability | **Ours** — graphs + optimization |
 

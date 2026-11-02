@@ -6,8 +6,9 @@ TypeScript + esbuild，无运行时框架；构建产物 `dist/` 入库，所以
 
 | 路径 | 是什么 | 数据 |
 |---|---|---|
-| `/` | **真实工作台**：历史/差异/事实/待办、任务页/执行审计、写入、checkpoint、fork | 本地 HTTP `/v1/*` |
-| `/preview` | **新 UI 骨架**：project/session 对话、tick 时间线、任务追踪/发布、IDE | `src/preview/fixtures.ts`（mock，不调用 API） |
+| `/edit` | **Edit face**：file list, key/line human edits → `insert`/`edit`, undo=inverse, right dialog, selection chat | live `/v1/*` |
+| `/` | **Ops workbench** (legacy): snapshots/facts/tasks | live `/v1/*` |
+| `/preview` | **Brief-shaped shell** (mock): project/session, composer, browser | fixtures only |
 
 ## 构建
 
