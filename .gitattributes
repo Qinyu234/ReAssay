@@ -1,1 +1,2 @@
+# Working tree text is UTF-8 without BOM. Editors: see .editorconfig charset=utf-8.
 * text=auto eol=lf
