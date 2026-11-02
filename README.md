@@ -85,7 +85,7 @@ npm run typecheck
 npm run build      # 构建 web/dist（产物入库）
 ```
 
-桌面壳（Tauri 2 + 系统 WebView2）见 [03 §7.3](docs/03-kernel.md)：
+桌面壳（Electron）见 [03 §7.3](docs/03-kernel.md) / [desktop/README.md](desktop/README.md)：
 
 ```powershell
 cd desktop
@@ -121,7 +121,7 @@ Reassay/
 │   ├── src/panel.ts       只读面板（不碰网络）
 │   ├── src/command.ts     前端唯一的输出：拼指令文本
 │   └── src/preview/       新 UI 骨架（/preview，mock）
-├── desktop/               Tauri 2 桌面壳（拉服务、导航窗口、清进程树）
+├── desktop/               Electron 桌面壳（拉服务、导航窗口、清进程树）
 │
 ├── docs/                  活文档
 │   ├── 01-requirements.md 需求与唯一判据
@@ -148,7 +148,7 @@ Reassay/
 |---|---|---|
 | `src/` | [src/README.md](src/README.md) | Python 包（kernel + 原型） |
 | `web/` | [web/README.md](web/README.md) | 真实工作台与 `/preview` |
-| `desktop/` | [desktop/README.md](desktop/README.md) | Tauri 桌面壳 |
+| `desktop/` | [desktop/README.md](desktop/README.md) | Electron 桌面壳 |
 | `docs/` | [docs/README.md](docs/README.md) | 活文档 |
 | `tests/` | [tests/README.md](tests/README.md) | 测试与测试方法入口 |
 | `scripts/` | [scripts/README.md](scripts/README.md) | mutation / fuzz 工具 |
@@ -160,9 +160,9 @@ Reassay/
 - 每个活跃目录层都有 README；只有下面列出的生成/冻结/入口例外；
 - 新增顶层目录前，先证明它不能并进上面任何一个；不要把一次任务产物变成新顶层；
 - 临时的测试/截图/调试输出放 `.tmp-*` 或仓库外，不留在根目录；
-- **生成目录**（`web/dist/`、`desktop/src-tauri/gen/`、`target/`）不配 README；
+- **生成目录**（`web/dist/`、`desktop/node_modules/`、`desktop/dist/`）不配 README；
 - **冻结区**（`docs/archive/*`、`docs/specs/`）不新增文件，由父级 README 指路；
-- **资源/配置叶子目录**（`desktop/src-tauri/icons/`、`capabilities/`）由父级 README 说明；
+- **资源/配置叶子目录**（`desktop/loader/`）由父级 README 说明；
 - `.dsh/skills/*` 的固定入口是 `SKILL.md`，不另设 README。
 
 **代码入口：**

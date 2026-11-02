@@ -444,28 +444,25 @@ project 最近 20 拍，支持按 task / intent / 标题搜索，按今天、7 �
 **不做**：REST 资源树、WebSocket、TLS、多用户、HTTP 层自动 checkpoint。
 `dispatch()` 不碰 socket，将来加 stdio 是同一函数的第二个适配器。
 
-### 4.13 Tauri 桌面壳（`desktop/`）
+### 4.13 Electron 桌面壳（`desktop/`）
 
-**薄到只做进程生命周期。** Tauri 2 + 系统 WebView2；窗口内容仍是
-`http://127.0.0.1:<port>`，不复制前端、不复制内核。
+**薄到只做进程生命周期。** Electron（Chromium；与 VS Code 同族）；窗口内容仍是
+`http://127.0.0.1:<port>`，不复制前端、不复制内核。2026-11-02 起替换原先的
+Tauri / WebView2 壳（DSH Low IL 下 WebView2 易 `E_ACCESSDENIED`）。
 
 ```text
-reassay-desktop.exe
+electron .
   → 找仓库根（REASSAY_ROOT 或向上找 pyproject.toml）
-  → uv run python -m reassay.kernel.server --state <state> --paths <paths>
+  → uv run python -m reassay.kernel --state <state> --paths <paths> --bootstrap-grants
   → 等 <state>/server.json
-  → window.location.replace(url)
+  → BrowserWindow.loadURL(url)
   → 退出时 taskkill /PID <uv> /T /F，删 server.json
 ```
 
 - 启动参数用环境变量：`REASSAY_STATE`、`REASSAY_PATHS`（`;` 分隔）、`REASSAY_ROOT`；
 - 服务日志写 `<state>/desktop-server.log`，启动失败显示在加载页；
 - **没有捆绑 Python**：依赖仓库与 `uv`，打包是后续独立任务；
-- **单实例锁**：命名 mutex `Local\Reassay.Desktop`；第二个实例把已有窗口
-  `ShowWindow` + `SetForegroundWindow` 提到前台后直接退出，不再拉第二个服务。
-  锁由内核在进程结束时释放，崩溃不会留下假锁；
-- 本机工作区是 Low 完整性，Low 进程创建 WebView2 会 `E_ACCESSDENIED`；
-  `desktop/build.ps1` 在构建后把 exe relabel 成 Medium（环境动作，不进仓库）。
+- **单实例锁**：`app.requestSingleInstanceLock()`；第二个实例把已有窗口提到前台。
 
 ![桌面壳](assets/desktop.png)
 
@@ -534,7 +531,7 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |
 | L6：HTTP 接入 | `api.Api.dispatch` 与 socket 分离（`server._Handler` 只管字节）；Host/Origin/token 三层校验；旧 `/v1/instructions` 已删且有 404 测试 | `test_kernel_server.py` |
 | 浏览器客户端 | `web/src/*.ts`：指令文本、反馈、快照/差异/事实/待办 | 手工冒烟 + 截图 `docs/assets/webui.png` |
-| 桌面壳 | `desktop/src-tauri/src/main.rs`：拉服务、等 `server.json`、导航、清理进程树 | 手工启动 + 窗口截图 `docs/assets/desktop.png` |
+| 桌面壳 | `desktop/main.mjs`：拉服务、等 `server.json`、导航、清理进程树 | 手工启动 + 窗口截图 `docs/assets/desktop.png` |
 
 ---
 
@@ -570,7 +567,7 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | 物化加速（ReFS block cloning） | 已有受控原语；本机无 ReFS 卷 | `refs.clone_file` 在非 ReFS 显式拒绝；正向测试跳过 |
 | 台账查询与写入同步 | 只读 DuckDB 层已有 | 导出/同步与 Parquet 冷归档调度未做 |
 | checkpoint 调度 | 01 §6.1 批参数未定 | `Gateway.checkpoint()` 手动/前端触发；没有自动节奏，也不按写提交 |
-| TUI 之外的交互面 | 01 §6.6 的收件箱模型、两种形式怎么切 | HTTP + 浏览器 + Tauri 壳 + task/execution 索引已落地；executor/workflow、stdio 第二传输、安装包与 Python 打包留白 |
+| TUI 之外的交互面 | 01 §6.6 的收件箱模型、两种形式怎么切 | HTTP + 浏览器 + Electron 壳 + task/execution 索引已落地；executor/workflow、stdio 第二传输、安装包与 Python 打包留白 |
 
 ---
 
@@ -660,20 +657,16 @@ execution 列表，denied 也在这里并把任务标成失败。任务存 `<sta
 「任务」标签页可看全部任务与执行审计；「Fork」把当前/选中快照开到
 `<state>/forks/`，路径会出现在 toast 里。
 
-### 7.3 Tauri 桌面壳
+### 7.3 Electron 桌面壳
 
 ```powershell
 cd desktop
-.\build.ps1                 # 需要 Rust + VS Build Tools + WebView2
-$env:REASSAY_STATE = "..\.state"
-$env:REASSAY_PATHS = "docs"
-.\src-tauri\target\debug\reassay-desktop.exe
+.\build.ps1                 # npm install if needed, then electron .
+# or: npm install; npm start
 ```
 
-壳会自己拉起 `uv run python -m reassay.kernel.server`，等 `server.json` 后把窗口
-导航过去；关闭窗口时 `taskkill /T` 清掉进程树并删 `server.json`。
-`build.ps1` 会把 exe relabel 成 Medium——本机工作区是 Low，Low 进程开
-WebView2 会被拒绝。
+壳会自己拉起 `uv run python -m reassay.kernel --bootstrap-grants`，等 `server.json`
+后把窗口导航过去；关闭窗口时 `taskkill /T` 清掉进程树并删 `server.json`。
 
 ---
 

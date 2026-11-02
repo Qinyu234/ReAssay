@@ -20,7 +20,7 @@
 | 哪里散、哪里重、哪里该拆 | §5 散装清单 |
 | 以后代码搬家了，哪些地方会过期 | §7 本图的自检 |
 
-**图的读法**：实线 = 有依赖；虚线 = 只是语义引用或需要同时打开。§3.1 那张依赖图**严格按 import 抽**，其余图按语义画。方框里的数字是该文件行数（`git ls-files` + `Measure-Object -Line` 口径，只数 `src` / `web/src` / `tests` / `desktop/src-tauri/src` / `scripts`）。
+**图的读法**：实线 = 有依赖；虚线 = 只是语义引用或需要同时打开。§3.1 那张依赖图**严格按 import 抽**，其余图按语义画。方框里的数字是该文件行数（`git ls-files` + `Measure-Object -Line` 口径，只数 `src` / `web/src` / `tests` / `desktop/` / `scripts`）。
 
 **这份文档怎么验证的**：当初的 24 个 Mermaid 块都用真实的 Mermaid 11 解析器跑过（`mermaid.parse`），并逐个渲染成图检查过布局——**不是靠肉眼数括号**。2026-10-30 删掉原型与四个模块后剩 **19 个块**，改动过的块（§1、§2、§3.1、§4.6、§5 相关的）按同样方法重跑过；没有重跑的只改了文字。检查脚本不留在仓库里，方法见 §7。
 
@@ -35,7 +35,7 @@ flowchart TB
     end
 
     subgraph SHELL["桌面壳 desktop/ · Rust 258 行"]
-        TAURI["Tauri 窗口<br/>命名 mutex 单实例<br/>拉起子进程 → 等 server.json"]
+        TAURI["Electron 窗口<br/>单实例锁<br/>拉起子进程 → 等 server.json"]
     end
 
     subgraph WEB["前端 web/src/ · TS 3,521 行 · esbuild 无框架"]
@@ -78,7 +78,7 @@ flowchart TB
 | `src/reassay/kernel/` | 32 | 9,794 |
 | `src/reassay/` 其余 | 1（空包 `__init__.py`） | 15 |
 | `web/src/` | 12 | 3,521 |
-| `desktop/src-tauri/src/` | 1 | 258 |
+| `desktop/main.mjs` | 1 | ~200 |
 | `scripts/` | 4 py + 5 sh | 234 |
 | `tests/` | 31（30 个 `test_*.py` + `conftest.py`） | 4,255（**317 个用例：306 passed、11 skipped**） |
 
@@ -97,7 +97,7 @@ flowchart TB
 flowchart TB
     subgraph ENTRY2["入口"]
         WEBAPP["web/ 真实工作台"]
-        DESK["desktop/ Tauri 壳"]
+        DESK["desktop/ Electron 壳"]
     end
 
     subgraph L6["L6 交互与接入"]

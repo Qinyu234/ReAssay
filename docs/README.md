@@ -54,7 +54,9 @@
 
 2026-10-29（续四）：**定名 Reassay，全仓改名。** 用户确认采用 `reassay`（查重与定名记录见 [research/naming-candidates.md](research/naming-candidates.md) §8）：PyPI/GitHub/商标三空；语义 = assay（对照标准测定）+ re-（再来一次），对应"固定评测对比 + time travel"。改名按 §6 波及面执行：包 `src/myagi/` → `src/reassay/`、import 全部替换、`MYAGI_*` → `REASSAY_*` 环境变量、`.myagi` → `.reassay` 状态目录（破坏性切换，本机旧目录手工 rename 一次即可）、桌面壳与 web 品牌名、活文档；git trailer 新键 `Reassay-Snapshot:`，**旧键 `MyAgi-Snapshot:` 双读**（改名前的 commit 历史不丢），旧索引文件 `myagi-commits.jsonl` 存在时继续读。`docs/archive/` 与 `docs/specs/` 冻结不动。全仓 670 个测试（670 passed、11 skipped），`mypy` 38 个源文件无错误。
 
-2026-10-29（续三）：**Tauri 桌面壳。** `desktop/` 用 Tauri 2 + 系统 WebView2 拉起 `uv run python -m reassay.kernel.server`，等 `<state>/server.json` 后把窗口导航到本地 HTTP，退出时 `taskkill /T` 清进程树并删发现文件；不复制前端、不复制内核。本机工作区是 Low 完整性，Low 进程创建 WebView2 会 `E_ACCESSDENIED`，`build.ps1` 构建后把 exe relabel 成 Medium。截图见 [assets/desktop.png](assets/desktop.png)。
+2026-11-02：**Electron 桌面壳替换 Tauri。** `desktop/main.mjs` 用 Electron 拉起 `uv run python -m reassay.kernel --bootstrap-grants`，等 `<state>/server.json` 后 `loadURL`；单实例锁 + 退出 `taskkill /T`。动机：与日后 VS Code / 内嵌浏览器同族 Chromium，并避开 DSH Low IL × WebView2。旧 Tauri/`src-tauri` 已删除。
+
+2026-10-29（续三）：**Tauri 桌面壳（已替换）。** 原用 Tauri 2 + WebView2；见上条 2026-11-02。
 
 2026-10-29（续二）：**本地 HTTP + 浏览器客户端。** 新增 `server.py`（只绑 `127.0.0.1`、Bearer token、Host/Origin 校验、语义结果 200、`dispatch` 与 socket 分离）与 `web/` TypeScript 客户端（历史/差异/事实/待办 + 写入指令 + checkpoint + 竞争反馈重试），视觉沿用 [executor-workbench.html](executor-workbench.html)，截图见 [assets/webui.png](assets/webui.png)。传输按用户决定走本地 HTTP，stdio 后置。kernel 268 个测试（266 passed、2 skipped），全仓 679 个（677 passed、2 skipped），`mypy` 38 个源文件无错误。
 

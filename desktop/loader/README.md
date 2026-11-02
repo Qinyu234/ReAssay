@@ -1,9 +1,10 @@
-# `desktop/loader/` — 启动占位页
+# `desktop/loader/` — startup splash
 
-Tauri 启动后、Python 服务就绪前显示的静态页面。
+Static page shown after Electron opens, before the Python service is ready.
 
-- `index.html` 是唯一入口，`tauri.conf.json` 的 `build.frontendDist` 指向这里；
-- 它不做业务：等 `server.json` 出现后，Rust 侧把窗口导航到 `http://127.0.0.1:<port>`；
-- 没有构建步骤，也不需要 Node；改文案直接改 HTML。
+- `index.html` is the only entry; `main.mjs` loads it via `loadFile`, then
+  navigates to `http://127.0.0.1:<port>` once `server.json` appears;
+- No build step, no Node required to edit copy;
+- Failures call `window.reassayError(message)` from the main process.
 
-入口：[`desktop/`](../README.md) · [Tauri crate](../src-tauri/README.md) · [桌面壳说明](../../docs/03-kernel.md)。
+Entry: [`desktop/`](../README.md) · [kernel notes](../../docs/03-kernel.md).

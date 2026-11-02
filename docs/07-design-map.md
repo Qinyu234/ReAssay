@@ -105,7 +105,7 @@ flowchart TB
 flowchart TB
     subgraph L6["L6 · 交互与接入"]
         WEB["web/ 3,521 行<br/>真实工作台 + 预览骨架"]
-        DESK["desktop/ Tauri 壳 · 258 行"]
+        DESK["desktop/ Electron 壳"]
         API["api.py 412<br/>路由表，**无 socket、无鉴权**"]
         SRV["server.py 443<br/>token · Host/Origin · 静态文件"]
         IF["interface.py 694<br/>Gateway 唯一门面"]
@@ -391,7 +391,7 @@ flowchart TB
 |---|---|---|
 | `src/reassay/kernel/` | 41 | 15,400 左右 |
 | `web/src/` | 12 | 3,521 |
-| `desktop/src-tauri/src/` | 1 | 258 |
+| `desktop/main.mjs` | 1 | ~200 |
 | `tests/` | 43（42 个 `test_*.py` + `conftest.py`） | 6,915 + `test_kernel_chain.py` |
 | **用例** | — | **624 passed / 11 skipped**（全链路接通前是 614） |
 | `mypy` | 42 文件 | 无错误 |

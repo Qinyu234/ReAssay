@@ -2,12 +2,15 @@
   "name": "reassay-desktop",
   "private": true,
   "type": "module",
+  "main": "main.mjs",
   "scripts": {
-    "tauri": "tauri",
-    "dev": "tauri dev",
-    "build": "tauri build --no-bundle"
+    "start": "electron .",
+    "dev": "electron ."
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2"
+    "electron": "^39.0.0"
+  },
+  "allowScripts": {
+    "electron@39.8.10": true
   }
 }

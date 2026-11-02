@@ -34,10 +34,9 @@ appdiff.txt
 .tmp-*
 .tmp/
 
-# desktop build
+# desktop (Electron)
 desktop/node_modules/
-desktop/src-tauri/target/
-desktop/src-tauri/gen/
+desktop/dist/
 
 # mermaid 解析检查的临时目录（不进版本库）
 .mermaidcheck/

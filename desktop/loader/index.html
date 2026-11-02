@@ -35,7 +35,7 @@
   <div class="error" id="error"></div>
 </div>
 <script>
-  // Rust 侧启动失败或超时会写进来；成功则整页被导航到本地 HTTP。
+  // Electron main writes failures here; success navigates the whole page to local HTTP.
   window.reassayError = function (message) {
     document.getElementById("hint").textContent = "启动失败";
     document.getElementById("error").textContent = message;
