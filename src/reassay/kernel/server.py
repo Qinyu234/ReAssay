@@ -474,3 +474,11 @@ def build_engine(
 def _default_web_dir() -> Path | None:
     candidate = Path(__file__).resolve().parents[3] / "web" / "dist"
     return candidate if candidate.is_dir() else None
+
+
+if __name__ == "__main__":
+    # Alias only: keep the CLI body in serve.py (boundary: no relative .serve import).
+    # Without this block, `python -m reassay.kernel.server` imports and exits 0.
+    import importlib
+
+    raise SystemExit(importlib.import_module("reassay.kernel.serve").main())

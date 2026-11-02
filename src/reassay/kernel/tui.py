@@ -20,20 +20,17 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import json
 import os
 import shutil
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from .grants import Grant
 from .interface import Gateway, Instruction
 from .rows import SnapshotRow, ViewState
 from .render import render
 from .secrets import SecretHit
 from .session import SnapshotPersistFailed, Result, ResultStatus, Source
-from . import tools
 
 __all__ = ["main", "run_once", "execute", "CommandOutcome"]
 
@@ -458,33 +455,10 @@ def _interactive(gateway: Gateway) -> int:
 
 
 def _bootstrap_grants(state_dir: Path, paths: tuple[str, ...]) -> Path:
-    """为本地 TUI 写出 `grants.jsonl`：human:tui 对所有改世界能力的授权。
+    """为本地 TUI 写出 `grants.jsonl`：human:tui 对所有改世界能力的授权。"""
+    from .serve import bootstrap_grants
 
-    **不静默默认允许**——只有显式传 `--bootstrap-grants` 才写。已有文件不覆盖。
-    """
-    state_dir.mkdir(parents=True, exist_ok=True)
-    target = state_dir / "grants.jsonl"
-    if target.exists():
-        return target
-    lines: list[str] = []
-    for index, entry in enumerate(tools.DEFAULT.all()):
-        if not entry.mutates:
-            continue
-        grant = Grant(
-            grant_id=f"tui-{entry.capability}-{index}",
-            subject="human:tui",
-            capability=entry.capability,
-            version=1,
-            paths=paths,
-            issued_by="human:bootstrap",
-            issued_at=0.0,
-            expires_at=1e12,
-            max_cost=0,
-            snapshot=None,
-        )
-        lines.append(json.dumps(grant.to_json(), ensure_ascii=False))
-    target.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
-    return target
+    return bootstrap_grants(state_dir, paths, subject="human:tui")
 
 
 def _build_parser() -> argparse.ArgumentParser:

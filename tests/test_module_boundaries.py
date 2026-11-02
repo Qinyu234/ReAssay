@@ -82,9 +82,24 @@ def test_server_does_not_own_the_entry_point() -> None:
 
 
 def test_served_entry_point_still_works() -> None:
-    """`python -m reassay.kernel.server` 的别名还在（桌面壳靠它拉服务）。"""
-    source = (KERNEL / "__main__.py").read_text(encoding="utf-8")
-    assert "from .serve import main" in source
+    """`-m reassay.kernel` / `-m reassay.kernel.server` both reach serve.main."""
+    import subprocess
+    import sys
+
+    server = (KERNEL / "server.py").read_text(encoding="utf-8")
+    assert 'if __name__ == "__main__"' in server
+    assert "reassay.kernel.serve" in server
+    kernel_main = (KERNEL / "__main__.py").read_text(encoding="utf-8")
+    assert "from .serve import main" in kernel_main
+    for module in ("reassay.kernel", "reassay.kernel.server", "reassay.kernel.serve"):
+        completed = subprocess.run(
+            [sys.executable, "-m", module, "--help"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert completed.returncode == 0, module
+        assert "reassay-serve" in completed.stdout, module
 
 
 def test_panel_does_not_talk_to_the_network() -> None:

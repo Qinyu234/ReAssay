@@ -4,7 +4,7 @@
 //!
 //! 启动顺序：
 //! 1. 找到仓库根（`REASSAY_ROOT` 或向上找 `pyproject.toml`）；
-//! 2. 用 `uv run python -m reassay.kernel.server` 拉起本地服务；
+//! 2. 用 `uv run python -m reassay.kernel` 拉起本地服务；
 //! 3. 等 `<state>/server.json` 出现，把窗口导航到它；
 //! 4. 退出时杀掉子进程。
 //!
@@ -151,11 +151,16 @@ fn start_and_navigate(
             "run",
             "python",
             "-m",
-            "reassay.kernel.server",
+            // Use package __main__ (serve.main). Bare `-m reassay.kernel.server`
+            // historically imported server.py and exited 0 with no CLI.
+            "reassay.kernel",
             "--state",
         ])
         .arg(&state_dir)
+        // Local desktop trial: seed human:web grants once if grants.jsonl missing.
+        .arg("--bootstrap-grants")
         .current_dir(&root)
+        .env("REASSAY_ROOT", &root)
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log_err));
     for path in paths.split(';').filter(|item| !item.trim().is_empty()) {
@@ -169,7 +174,7 @@ fn start_and_navigate(
 
     let child = command.spawn().map_err(|error| {
         format!(
-            "无法启动 `uv run python -m reassay.kernel.server`：{error}\n\
+            "无法启动 `uv run python -m reassay.kernel`：{error}\n\
              确认 uv 在 PATH 上，或设置 REASSAY_ROOT / REASSAY_STATE。日志：{}",
             log_path.display()
         )
@@ -236,6 +241,18 @@ fn find_root() -> Result<PathBuf, String> {
             "REASSAY_ROOT={} 下没有 pyproject.toml",
             path.display()
         ));
+    }
+    // Staged beside the LocalAppData copy by build.ps1 (exe lives outside the repo).
+    if let Ok(exe) = env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let marker = parent.join("reassay-root.txt");
+            if let Ok(text) = fs::read_to_string(&marker) {
+                let path = PathBuf::from(text.trim());
+                if path.join("pyproject.toml").is_file() {
+                    return Ok(path);
+                }
+            }
+        }
     }
     if let Ok(cwd) = env::current_dir() {
         if let Some(found) = walk_up(&cwd) {

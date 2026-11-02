@@ -46,8 +46,21 @@ Open a normal (non-DSH) PowerShell and run:
 "@
     }
 
+    # Staged exe lives outside the repo; pin the root for find_root / run.cmd.
+    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    Set-Content -Encoding Ascii -Path (Join-Path $stageDir "reassay-root.txt") -Value $repoRoot
+    $runCmd = Join-Path $stageDir "run.cmd"
+    @(
+        "@echo off"
+        "set `"REASSAY_ROOT=$repoRoot`""
+        "if not defined REASSAY_STATE set `"REASSAY_STATE=%REASSAY_ROOT%\.reassay`""
+        "if not defined REASSAY_PATHS set `"REASSAY_PATHS=docs`""
+        "start `"`" `"$exe`""
+    ) | Set-Content -Encoding Ascii -Path $runCmd
+
     Write-Host "built:  $built"
-    Write-Host "run:    $exe"
+    Write-Host "run:    $runCmd"
+    Write-Host "exe:    $exe"
 } finally {
     Pop-Location
 }

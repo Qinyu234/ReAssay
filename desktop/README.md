@@ -51,10 +51,17 @@ cd desktop
 ## 运行
 
 ```powershell
-$env:REASSAY_STATE = "C:\path\to\state"   # 默认 <repo>/.reassay
-$env:REASSAY_PATHS = "docs"               # 多个前缀用 ; 分隔
+# preferred: wrapper sets REASSAY_ROOT (exe is staged outside the repo)
+& "$env:LOCALAPPDATA\Reassay\bin\run.cmd"
+
+# or directly:
+$env:REASSAY_ROOT = "D:\ReAssay"
+$env:REASSAY_STATE = "C:\path\to\state"   # default <repo>\.reassay
+$env:REASSAY_PATHS = "docs"               # multiple prefixes separated by ;
 & "$env:LOCALAPPDATA\Reassay\bin\reassay-desktop.exe"
 ```
+
+壳会拉 `uv run python -m reassay.kernel --bootstrap-grants`（缺 `grants.jsonl` 时为 `human:web` 写本地授权）。
 
 状态目录里需要 `grants.jsonl` 才允许写，浏览器主体是 `human:web`。
 
