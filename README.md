@@ -11,23 +11,21 @@ Not a framework. Not an SDK. A set of invariants, a kernel slice that runs, and 
 
 ## Three faces
 
-| Face | Role | Copy / invent |
+| Face | Role | Shape |
 |---|---|---|
-| **Edit** | Where you actually edit files | Almost a **VS Code + Copilot sidebar** shape; **intercept edit events** (every change is a contract event, not a silent buffer) |
-| **Brief** | A few lines with an agent, then delegate; high automation | Copy current **VS Code agent / chat** structure (including the newer layout) |
-| **Assay** | Architecture ablation, testbench, stability — the design focus | **Ours** |
+| **Edit** | Real file editing | VS Code + Copilot-like sidebar; **key-unit** edits + **real-time equivalence** (undo / tab); right-column dialog; selection opens a chat |
+| **Brief** | Short delegate, high automation | Minimal: **project + session**, center **bottom dialog**, **model** picker, right **browser + readable files** |
+| **Assay** | Ablation / bench / stability | **Ours** — graphs + optimization |
 
 Faces start separate and fuse on purpose later. Product UI is **English only**.
 
 ### Assay (focus)
 
-Selectable knobs today (growing):
-
-- **Tool registry** (what may run)
-- **Model** — provider, model id, hyperparameters (e.g. thinking)
-- **Fork** any moment; **merge** at arbitrary times on a **causal time graph** (each new node **+1**; same step: +1 in fixed order; build the tree, keep ids naive)
-- **Backtest-style replay:** pull every call site of a registered script into forks, substitute the causally related script, re-run — auto backtest loops
-- **Pointer storage** so history does not explode (share blobs; store edges / pointers, not full copies)
+- **Core unit: optimization** (including performance work)
+- **Critical surface:** graph structure, graph ops, graph display (display often = **git nodes**; git allowlist forbids irreversible ops)
+- **Backtest:** model-driven — needs an **operator**; pull call-sites → fork → substitute → re-run
+- Series / serial node numbers are secondary; **pointer storage** keeps history from exploding
+- Tool registry + model knobs (provider / model / hyperparameters) remain selectable
 
 Kernel seams stay two interfaces: instruction text in, execution record out. Faces compile gestures into that seam; they do not invent a second dialect.
 
