@@ -25,6 +25,6 @@ npm run typecheck
 npm run build
 ```
 
-产物在 `web/dist/`（`app.*` + `preview.*`），由 [build.mjs](../build.mjs) 生成并入库。**不要手改 `dist/`。**
+产物在 `web/dist/`（`app.*` + `edit.*` + `brief.*` + `preview.*`），由 [build.mjs](../build.mjs) 生成并入库。**不要手改 `dist/`。**
 
-入口：[`web/`](../README.md) · [preview](preview/README.md) · [仓库 README](../../README.md)。
+入口：[`web/`](../README.md) · [preview](preview/README.md) · [仓库 README](../../README.md) · [design brief](../../docs/design/README.md)。
