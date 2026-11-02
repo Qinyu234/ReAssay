@@ -18,7 +18,7 @@ function nextId(prefix: string): string {
 }
 
 function now(): string {
-  return new Date().toLocaleTimeString("zh-CN", {
+  return new Date().toLocaleTimeString("en-US", {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -84,8 +84,8 @@ export function createPreviewStore(seed: Seed): PreviewStore {
     const item: Session = {
       id: nextId("s"),
       projectId,
-      title: "新会话",
-      preview: "还没有消息",
+      title: "New session",
+      preview: "No messages yet",
       time: now(),
       day: "today",
     };
@@ -250,18 +250,18 @@ export function createPreviewStore(seed: Seed): PreviewStore {
           priority: action.priority,
           executor: action.executor,
           progress: 0,
-          updatedAt: "刚刚",
+          updatedAt: "Just now",
         };
         state.tasks.unshift(task);
         state.messages.push({
           id: nextId("m"),
           sessionId: state.sessionId,
           role: "system",
-          content: `任务已发布：${title}`,
+          content: `Task published: ${title}`,
           at: now(),
           taskId: task.id,
         });
-        touch(state.sessionId, `任务已发布：${title}`);
+        touch(state.sessionId, `Task published: ${title}`);
         state.rightTab = "tasks";
         state.taskDetailId = task.id;
         break;

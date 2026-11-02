@@ -190,7 +190,7 @@ export const PROVIDERS: ReadonlyArray<{ id: Provider; label: string }> = [
   { id: "deepseek", label: "DeepSeek" },
   { id: "anthropic", label: "Anthropic" },
   { id: "openai", label: "OpenAI" },
-  { id: "local", label: "本地" },
+  { id: "local", label: "Local" },
 ];
 
 export const MODELS: Readonly<Record<Provider, readonly string[]>> = {
@@ -201,14 +201,14 @@ export const MODELS: Readonly<Record<Provider, readonly string[]>> = {
 };
 
 export const EFFORTS: ReadonlyArray<{ id: Effort; label: string }> = [
-  { id: "low", label: "低" },
-  { id: "medium", label: "中" },
-  { id: "high", label: "高" },
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
 ];
 
 export const TASK_STATUS_LABEL: Readonly<Record<TaskStatus, string>> = {
-  queued: "排队",
-  running: "运行中",
-  waiting: "等待",
-  done: "完成",
+  queued: "Queued",
+  running: "Running",
+  waiting: "Waiting",
+  done: "Done",
 };

@@ -85,7 +85,7 @@ var Api = class {
 // src/command.ts
 function buildCommand(target, data) {
   if (data.includes('"')) {
-    throw new Error("\u5185\u5BB9\u91CC\u542B\u6709\u53CC\u5F15\u53F7\uFF1A\u8BF7\u5148\u66FF\u6362\u6210\u522B\u7684\u5F15\u53F7\u518D\u5199\u5165\u3002");
+    throw new Error("Content contains double quotes \u2014 replace them before writing.");
   }
   return `write ${target} "${data}"`;
 }
@@ -183,14 +183,14 @@ function statusMark(status) {
 function timeText(at) {
   const date = new Date(at * 1e3);
   if (Number.isNaN(date.getTime())) return "\u2014";
-  return date.toLocaleString("zh-CN", { hour12: false });
+  return date.toLocaleString("en-US", { hour12: false });
 }
 function taskRow(task, active) {
   const selected2 = task.task_id === active ? " selected" : "";
   return `<button class="row task${selected2}" data-task="${esc(task.task_id)}">
     <span class="kind ${esc(task.status)}">${statusMark(task.status)}</span>
     <span class="path">${esc(task.name)}</span>
-    <span class="blob">${task.executions} \u6267\u884C \xB7 ${esc(task.status)} \xB7 ${esc(timeText(task.created_at))}</span>
+    <span class="blob">${task.executions} exec \xB7 ${esc(task.status)} \xB7 ${esc(timeText(task.created_at))}</span>
   </button>`;
 }
 function executionRow(row) {
@@ -198,18 +198,18 @@ function executionRow(row) {
   return `<button class="row exec" data-exec="${esc(row.execution_id)}" title="${esc(row.detail)}">
     <span class="kind ${esc(row.status)}">${statusMark(row.status)}</span>
     <span class="path">${esc(row.capability)} ${esc(row.target)}</span>
-    <span class="blob">${esc(extra)} \xB7 ${esc(timeText(row.at))} \xB7 \u8BE6\u60C5</span>
+    <span class="blob">${esc(extra)} \xB7 ${esc(timeText(row.at))} \xB7 details</span>
   </button>`;
 }
 function renderTasksTab(view2, active, detail) {
   if (view2.tasks.length === 0) {
-    return empty("\u8FD8\u6CA1\u6709\u4EFB\u52A1\u3002\u5728\u9876\u90E8 \uFF0B \u65B0\u5EFA\u4E00\u4E2A\uFF0C\u5199\u5165\u4F1A\u81EA\u52A8\u6302\u5230\u5B83\u4E0B\u9762\u3002");
+    return empty("No tasks yet. Create one with \uFF0B in the header; writes attach to it.");
   }
   const list = view2.tasks.map((task) => taskRow(task, active)).join("");
   const current = detail !== null && detail.task.task_id === active ? detail : null;
-  const executions = current === null ? active === null ? empty("\u9009\u4E00\u4E2A\u4EFB\u52A1\u67E5\u770B\u6267\u884C\u3002") : '<div class="empty">\u8BFB\u53D6\u6267\u884C\u8BB0\u5F55\u2026</div>' : current.executions.length === 0 ? empty("\u8FD9\u4E2A\u4EFB\u52A1\u8FD8\u6CA1\u6709\u6267\u884C\u3002") : `<div class="rows">${current.executions.slice().reverse().map(executionRow).join("")}</div>`;
-  const heading = current === null ? "\u6267\u884C" : `\u6267\u884C \xB7 <span class="task-title">${esc(current.task.name)}</span>\uFF08${current.task.executions}\uFF09`;
-  return `<div class="section-title">\u4EFB\u52A1\uFF08${view2.tasks.length}\uFF09</div>
+  const executions = current === null ? active === null ? empty("Select a task to view executions.") : '<div class="empty">Loading executions\u2026</div>' : current.executions.length === 0 ? empty("This task has no executions yet.") : `<div class="rows">${current.executions.slice().reverse().map(executionRow).join("")}</div>`;
+  const heading = current === null ? "Executions" : `Executions \xB7 <span class="task-title">${esc(current.task.name)}</span> (${current.task.executions})`;
+  return `<div class="section-title">Tasks (${view2.tasks.length})</div>
     <div class="rows">${list}</div>
     <div class="section-title" style="margin-top:18px">${heading}</div>${executions}`;
 }
@@ -219,7 +219,7 @@ function changeRow(change) {
   return `<button class="row change" data-diff="${esc(change.path)}" data-kind="${esc(change.kind)}">
     <span class="kind ${esc(change.kind)}">${esc(change.kind)}</span>
     <span class="path">${esc(change.path)}</span>
-    <span class="blob">${esc(before)} \u2192 ${esc(after)} \xB7 \u5BF9\u6BD4</span>
+    <span class="blob">${esc(before)} \u2192 ${esc(after)} \xB7 compare</span>
   </button>`;
 }
 function empty(text) {
@@ -227,7 +227,7 @@ function empty(text) {
 }
 function renderSnapshots(view2, selected2) {
   return view2.snapshots.slice().reverse().map((snapshot) => {
-    const current = snapshot.snapshot_id === view2.current ? '<span class="tag current">\u5F53\u524D</span>' : "";
+    const current = snapshot.snapshot_id === view2.current ? '<span class="tag current">Current</span>' : "";
     const classes = [
       "snapshot",
       snapshot.snapshot_id === selected2 ? "selected" : ""
@@ -239,21 +239,21 @@ function renderSnapshots(view2, selected2) {
           ${current}
         </div>
         <div class="snapshot-meta">
-          <span>${snapshot.changes.length} \u5904\u53D8\u5316</span>
-          <span>${snapshot.paths.length} \u4E2A\u6587\u4EF6</span>
+          <span>${snapshot.changes.length} changes</span>
+          <span>${snapshot.paths.length} files</span>
         </div>
       </button>`;
   }).join("");
 }
 function renderContent(view2, snapshot, tab2) {
-  if (snapshot === null) return empty("\u8FD8\u6CA1\u6709\u5FEB\u7167\u3002");
+  if (snapshot === null) return empty("No snapshots yet.");
   if (tab2 === "diff") {
-    if (snapshot.changes.length === 0) return empty("\u8FD9\u4E2A\u5FEB\u7167\u6CA1\u6709\u53D8\u5316\u3002");
-    return `<div class="section-title">\u4E0E\u7236\u5FEB\u7167\u6BD4\u8F83</div><div class="rows">${snapshot.changes.map(changeRow).join("")}</div>`;
+    if (snapshot.changes.length === 0) return empty("This snapshot has no changes.");
+    return `<div class="section-title">Compared to parent</div><div class="rows">${snapshot.changes.map(changeRow).join("")}</div>`;
   }
   if (tab2 === "facts") {
-    if (view2.facts.length === 0) return empty("\u8FD8\u6CA1\u6709\u4E8B\u5B9E\u3002");
-    return `<div class="section-title">\u6700\u8FD1\u4E8B\u5B9E \xB7 \u8FFD\u52A0\u5F0F</div><div class="rows">${view2.facts.slice().reverse().map(
+    if (view2.facts.length === 0) return empty("No facts yet.");
+    return `<div class="section-title">Recent facts \xB7 append-only</div><div class="rows">${view2.facts.slice().reverse().map(
       (fact) => `<div class="row">
           <span class="kind">${esc(fact.kind)}</span>
           <span class="path">${esc(factText(fact.payload))}</span>
@@ -262,8 +262,8 @@ function renderContent(view2, snapshot, tab2) {
     ).join("")}</div>`;
   }
   if (tab2 === "pending") {
-    if (view2.pending.length === 0) return empty("\u6CA1\u6709\u7B49\u5F85\u6536\u655B\u7684\u52A8\u4F5C\u3002");
-    return `<div class="section-title">\u672A\u6536\u655B\u52A8\u4F5C</div><div class="rows">${view2.pending.map(
+    if (view2.pending.length === 0) return empty("No actions waiting to converge.");
+    return `<div class="section-title">Pending actions</div><div class="rows">${view2.pending.map(
       (action) => `<div class="row">
           <span class="kind">${esc(action.state)}</span>
           <span class="path">${esc(action.capability)} ${esc(action.target)}</span>
@@ -275,20 +275,20 @@ function renderContent(view2, snapshot, tab2) {
     (version) => `<button class="row file" data-file="${esc(version.path)}">
         <span class="kind">${esc(short(version.blob, 8))}</span>
         <span class="path">${esc(version.path)}</span>
-        <span class="blob">\u67E5\u770B</span>
+        <span class="blob">View</span>
       </button>`
   ).join("");
-  const changes = snapshot.changes.length === 0 ? empty("\u8FD9\u4E2A\u5FEB\u7167\u6CA1\u6709\u53D8\u5316\u3002") : `<div class="rows">${snapshot.changes.map(changeRow).join("")}</div>`;
-  return `<div class="section-title">\u6587\u4EF6\uFF08${snapshot.paths.length}\uFF09</div>${files ? `<div class="rows">${files}</div>` : empty("\u7A7A\u5FEB\u7167")}<div class="section-title" style="margin-top:18px">\u672C\u5FEB\u7167\u53D8\u5316</div>${changes}`;
+  const changes = snapshot.changes.length === 0 ? empty("This snapshot has no changes.") : `<div class="rows">${snapshot.changes.map(changeRow).join("")}</div>`;
+  return `<div class="section-title">Files (${snapshot.paths.length})</div>${files ? `<div class="rows">${files}</div>` : empty("Empty snapshot")}<div class="section-title" style="margin-top:18px">Changes in this snapshot</div>${changes}`;
 }
 function renderContext(view2, snapshot) {
   const paths = view2.paths.length ? view2.paths.map((path) => `<div>${esc(path)}</div>`).join("") : "<div>\u2014</div>";
   const pending = view2.pending.length ? view2.pending.slice(0, 4).map(
     (action) => `<div class="mini"><b>${esc(action.capability)} ${esc(action.target)}</b><span>${esc(action.action_id)}</span></div>`
-  ).join("") : '<div class="mini"><span>\u6CA1\u6709\u5F85\u529E</span></div>';
+  ).join("") : '<div class="mini"><span>Nothing pending</span></div>';
   const facts = view2.facts.length ? view2.facts.slice(-4).reverse().map(
     (fact) => `<div class="mini"><b>${esc(fact.kind)}</b><span>${esc(factText(fact.payload))}</span></div>`
-  ).join("") : '<div class="mini"><span>\u8FD8\u6CA1\u6709\u4E8B\u5B9E</span></div>';
+  ).join("") : '<div class="mini"><span>No facts yet</span></div>';
   return { paths, pending, facts };
 }
 function renderFeedback(result) {
@@ -302,9 +302,9 @@ function renderFeedback(result) {
   const base = esc(short(feedback.base_snapshot));
   const current = esc(short(feedback.current_snapshot));
   const actual = feedback.actual_blob ? esc(short(feedback.actual_blob, 10)) : "\u2014";
-  const actions = feedback.retryable ? '<div class="actions"><button id="retry">\u57FA\u4E8E\u5F53\u524D\u5FEB\u7167\u91CD\u8BD5</button><button id="dismiss">\u77E5\u9053\u4E86</button></div>' : "";
+  const actions = feedback.retryable ? '<div class="actions"><button id="retry">Retry on current snapshot</button><button id="dismiss">Dismiss</button></div>' : "";
   return `<b>${esc(feedback.kind)} \xB7 ${detail}</b>
-    <div>\u57FA\u7EBF ${base} \u2192 \u5F53\u524D ${current}\uFF1B\u5F53\u524D\u5185\u5BB9 ${actual}</div>
+    <div>Base ${base} \u2192 current ${current}; content ${actual}</div>
     ${actions}`;
 }
 
@@ -354,12 +354,12 @@ function toast(message) {
   window.setTimeout(() => el.toast.classList.remove("show"), 2600);
 }
 function setConnection(ok) {
-  el.connection.textContent = ok ? "\u672C\u5730 HTTP \u5DF2\u8FDE\u63A5" : "\u8FDE\u63A5\u65AD\u5F00";
+  el.connection.textContent = ok ? "Local HTTP connected" : "Disconnected";
   el.connection.style.color = ok ? "#659447" : "#b94040";
 }
 function showReader(title) {
   el.readerPath.textContent = title;
-  el.readerBody.textContent = "\u8BFB\u53D6\u4E2D\u2026";
+  el.readerBody.textContent = "Reading\u2026";
   el.readerEdit.hidden = true;
   el.reader.hidden = false;
 }
@@ -378,7 +378,7 @@ function closeReader() {
 function renderTasks(view2, taskId2) {
   const tasks = view2.tasks;
   const kept = tasks.some((item) => item.task_id === taskId2) ? taskId2 : tasks.length > 0 ? tasks[tasks.length - 1].task_id : null;
-  el.taskSelect.innerHTML = tasks.length === 0 ? '<option value="">\u65E0\u4EFB\u52A1</option>' : tasks.map((task) => {
+  el.taskSelect.innerHTML = tasks.length === 0 ? '<option value="">No tasks</option>' : tasks.map((task) => {
     const mark = task.status === "failed" ? "\u2717" : task.status === "hangup" ? "\u23F8" : task.status === "succeeded" ? "\u2713" : "\u25CB";
     return `<option value="${esc(task.task_id)}">${mark} ${esc(short(task.name, 22))}</option>`;
   }).join("");
@@ -388,7 +388,7 @@ function renderTasks(view2, taskId2) {
 function renderExecutions(view2, taskId2) {
   const rows = view2.executions.filter((item) => item.task_id === taskId2).slice(-6).reverse();
   el.execCount.textContent = String(rows.length);
-  el.execList.innerHTML = rows.length === 0 ? '<div class="mini"><span>\u8FD8\u6CA1\u6709\u6267\u884C</span></div>' : rows.map(
+  el.execList.innerHTML = rows.length === 0 ? '<div class="mini"><span>No executions yet</span></div>' : rows.map(
     (item) => `<div class="mini exec ${esc(item.status)}"><b>${esc(item.capability)} ${esc(item.target)}</b><span>${esc(item.status)} \xB7 ${esc(item.refusal === "none" ? item.detail : item.refusal)}</span></div>`
   ).join("");
 }
@@ -398,35 +398,35 @@ function renderPanel(state) {
   el.list.innerHTML = renderSnapshots(view2, state.selected);
   el.count.textContent = String(view2.snapshots.length);
   el.pendingBadge.textContent = String(view2.pending.length);
-  el.pendingCount.textContent = `${view2.pending.length} \u4E2A\u5F85\u529E`;
-  el.workspace.textContent = view2.paths.join(", ") || "\u5DE5\u4F5C\u533A";
+  el.pendingCount.textContent = `${view2.pending.length} pending`;
+  el.workspace.textContent = view2.paths.join(", ") || "Workspace";
   if (tab2 === "tasks") {
     const open = view2.tasks.filter((item) => item.status === "open").length;
     const failed = view2.tasks.filter((item) => item.status === "failed").length;
     const hangup = view2.tasks.filter((item) => item.status === "hangup").length;
-    el.title.textContent = "\u4EFB\u52A1";
+    el.title.textContent = "Tasks";
     el.kicker.textContent = "TASK INDEX";
     el.chips.innerHTML = [
-      `<span class="chip">\u5168\u90E8 <b>${view2.tasks.length}</b></span>`,
-      `<span class="chip">\u8FDB\u884C\u4E2D <b>${open}</b></span>`,
-      `<span class="chip">\u5931\u8D25 <b>${failed}</b></span>`,
-      `<span class="chip">\u6302\u8D77 <b>${hangup}</b></span>`
+      `<span class="chip">All <b>${view2.tasks.length}</b></span>`,
+      `<span class="chip">Open <b>${open}</b></span>`,
+      `<span class="chip">Failed <b>${failed}</b></span>`,
+      `<span class="chip">Hangup <b>${hangup}</b></span>`
     ].join("");
     el.content.innerHTML = renderTasksTab(view2, state.taskId, state.detail ?? null);
   } else if (snapshot !== null) {
     el.title.textContent = `#${snapshot.ordinal} \xB7 ${short(snapshot.snapshot_id, 12)}`;
     el.kicker.textContent = snapshot.snapshot_id === view2.current ? "CURRENT SNAPSHOT" : "HISTORICAL SNAPSHOT";
     el.chips.innerHTML = [
-      snapshot.snapshot_id === view2.current ? '<span class="chip"><b>\u5F53\u524D</b></span>' : "",
-      `<span class="chip">\u7236 <b>${esc(short(snapshot.parent ?? "\u2014", 10))}</b></span>`,
-      `<span class="chip">\u6587\u4EF6 <b>${snapshot.paths.length}</b></span>`,
-      `<span class="chip">\u53D8\u5316 <b>${snapshot.changes.length}</b></span>`
+      snapshot.snapshot_id === view2.current ? '<span class="chip"><b>Current</b></span>' : "",
+      `<span class="chip">Parent <b>${esc(short(snapshot.parent ?? "\u2014", 10))}</b></span>`,
+      `<span class="chip">Files <b>${snapshot.paths.length}</b></span>`,
+      `<span class="chip">Changes <b>${snapshot.changes.length}</b></span>`
     ].filter(Boolean).join("");
     el.content.innerHTML = renderContent(view2, snapshot, tab2);
   } else {
-    el.title.textContent = "\u6CA1\u6709\u5FEB\u7167";
+    el.title.textContent = "No snapshots";
     el.chips.innerHTML = "";
-    el.content.innerHTML = '<div class="empty">\u8FD8\u6CA1\u6709\u72B6\u6001\u3002</div>';
+    el.content.innerHTML = '<div class="empty">No state yet.</div>';
   }
   const current = view2.snapshots.find((item) => item.snapshot_id === view2.current) ?? null;
   el.currentShort.textContent = current ? short(current.snapshot_id, 10) : "\u2014";
@@ -486,7 +486,7 @@ async function openFile(path) {
       allowEditInReader(true);
     }
   } catch (error) {
-    fillReader(readerError(error, "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE"));
+    fillReader(readerError(error, "Read failed: service unreachable"));
   }
 }
 async function readOrEmpty(snapshot, path) {
@@ -503,7 +503,7 @@ async function openDiff(path, kind) {
   if (snapshot === null) return;
   const beforeSnapshot = kind === "added" ? null : snapshot.parent;
   const afterSnapshot = kind === "removed" ? null : snapshot.snapshot_id;
-  showReader(`${path} \xB7 \u5DEE\u5F02`);
+  showReader(`${path} \xB7 diff`);
   readerFile = null;
   try {
     const [before, after] = await Promise.all([
@@ -511,7 +511,7 @@ async function openDiff(path, kind) {
       readOrEmpty(afterSnapshot, path)
     ]);
     if (before === null && after === null) {
-      fillReader("\u4E24\u4E2A\u5FEB\u7167\u91CC\u90FD\u6CA1\u6709\u8FD9\u4E2A\u6587\u4EF6\u3002");
+      fillReader("File not present in either snapshot.");
       return;
     }
     const lines = lineDiff(before ?? "", after ?? "");
@@ -523,7 +523,7 @@ async function openDiff(path, kind) {
       true
     );
   } catch (error) {
-    fillReader(readerError(error, "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE"));
+    fillReader(readerError(error, "Read failed: service unreachable"));
   }
 }
 function closeReaderView() {
@@ -536,7 +536,7 @@ async function openExecution(executionId) {
   try {
     fillReader(JSON.stringify(await api.execution(executionId), null, 2));
   } catch (error) {
-    fillReader(readerError(error, "\u8BFB\u53D6\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE"));
+    fillReader(readerError(error, "Read failed: service unreachable"));
   }
 }
 async function loadTaskDetail() {
@@ -557,7 +557,7 @@ async function loadTaskDetail() {
     taskDetail = null;
     taskDetailFor = null;
     if (error instanceof ApiError) {
-      toast(`\u8BFB\u53D6\u4EFB\u52A1\u5931\u8D25\uFF1A${error.code}`);
+      toast(`Failed to load task: ${error.code}`);
     }
   }
   if (tab === "tasks") renderAll();
@@ -574,10 +574,10 @@ async function createTask(name) {
     el.taskName.value = "";
     await load();
     if (tab === "tasks") void loadTaskDetail();
-    toast(`\u4EFB\u52A1\uFF1A${task.name}`);
+    toast(`Task: ${task.name}`);
   } catch (error) {
     toast(
-      error instanceof ApiError ? `\u5EFA\u4EFB\u52A1\u5931\u8D25\uFF1A${error.code}` : "\u5EFA\u4EFB\u52A1\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE"
+      error instanceof ApiError ? `Failed to create task: ${error.code}` : "Failed to create task: service unreachable"
     );
   }
 }
@@ -604,7 +604,7 @@ async function load() {
   } catch (error) {
     setConnection(false);
     if (error instanceof ApiError) {
-      toast(`\u8BFB\u53D6\u5931\u8D25\uFF1A${error.code}`);
+      toast(`Read failed: ${error.code}`);
     }
   }
 }
@@ -626,13 +626,13 @@ async function send(command) {
   if (busy) return;
   busy = true;
   el.write.disabled = true;
-  el.status.textContent = "\u63D0\u4EA4\u4E2D\u2026";
+  el.status.textContent = "Submitting\u2026";
   try {
     const result = await api.submit(commandRequest(command));
     lastCommand = command;
     el.status.textContent = result.status === "ok" ? `ok \xB7 ${short(result.snapshot, 8)}` : `${result.status} \xB7 ${result.refusal}`;
     if (result.status === "ok") {
-      toast(`\u5199\u5165\u6210\u529F \xB7 ${short(result.snapshot, 10)}`);
+      toast(`Write ok \xB7 ${short(result.snapshot, 10)}`);
       el.feedback.hidden = true;
       el.payload.value = "";
       selected = result.snapshot;
@@ -647,7 +647,7 @@ async function send(command) {
       toast(`${error.status} ${error.code}: ${error.message}`);
       el.status.textContent = `${error.status} ${error.code}`;
     } else {
-      toast("\u63D0\u4EA4\u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE");
+      toast("Submit failed: service unreachable");
     }
   } finally {
     busy = false;
@@ -663,11 +663,11 @@ async function checkpoint() {
   try {
     const result = await api.checkpoint("web");
     toast(
-      result.commit ? `checkpoint ${short(result.commit, 10)}` : "\u6CA1\u6709\u65B0\u5FEB\u7167\u53EF\u63D0\u4EA4"
+      result.commit ? `checkpoint ${short(result.commit, 10)}` : "No new snapshot to commit"
     );
   } catch (error) {
     if (error instanceof ApiError) {
-      toast(`checkpoint \u5931\u8D25\uFF1A${error.code}`);
+      toast(`checkpoint failed: ${error.code}`);
     }
   } finally {
     el.checkpoint.disabled = false;
@@ -676,7 +676,7 @@ async function checkpoint() {
 async function forkSnapshot() {
   const snapshot = selectedSnapshot();
   if (snapshot === null) {
-    toast("\u5148\u9009\u4E00\u4E2A\u5FEB\u7167");
+    toast("Select a snapshot first");
     return;
   }
   el.fork.disabled = true;
@@ -685,7 +685,7 @@ async function forkSnapshot() {
     toast(`fork \u2192 forks/${result.name}`);
   } catch (error) {
     toast(
-      error instanceof ApiError ? `fork \u5931\u8D25\uFF1A${error.code}` : "fork \u5931\u8D25\uFF1A\u670D\u52A1\u4E0D\u53EF\u8FBE"
+      error instanceof ApiError ? `fork failed: ${error.code}` : "fork failed: service unreachable"
     );
   } finally {
     el.fork.disabled = false;
@@ -708,21 +708,21 @@ document.querySelectorAll(".tab").forEach((button) => {
 });
 el.write.addEventListener("click", () => {
   if (taskId === null) {
-    toast("\u5148\u65B0\u5EFA\u4EFB\u52A1");
+    toast("Create a task first");
     el.taskName.hidden = false;
     el.taskName.focus();
     return;
   }
   const target = el.target.value.trim();
   if (target === "") {
-    toast("\u5148\u586B\u8DEF\u5F84");
+    toast("Enter a path first");
     return;
   }
   let command;
   try {
     command = buildCommand(target, el.payload.value);
   } catch (error) {
-    toast(error instanceof Error ? error.message : "\u6307\u4EE4\u4E0D\u5408\u6CD5");
+    toast(error instanceof Error ? error.message : "Invalid command");
     return;
   }
   void send(command);
@@ -771,7 +771,7 @@ el.readerClose.addEventListener("click", closeReaderView);
 el.readerEdit.addEventListener("click", () => {
   if (readerFile === null || view === null) return;
   if (readerFile.snapshot !== view.current) {
-    toast("\u53EA\u80FD\u7F16\u8F91\u5F53\u524D\u5FEB\u7167\u91CC\u7684\u6587\u4EF6");
+    toast("Only files in the current snapshot can be edited");
     return;
   }
   el.target.value = readerFile.path;
@@ -779,7 +779,7 @@ el.readerEdit.addEventListener("click", () => {
   const path = readerFile.path;
   closeReaderView();
   el.payload.focus();
-  toast(`\u5DF2\u8F7D\u5165\u7F16\u8F91\u5668\uFF1A${path}`);
+  toast(`Loaded into editor: ${path}`);
 });
 el.reader.addEventListener("click", (event) => {
   if (event.target === el.reader) closeReaderView();

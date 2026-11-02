@@ -1,42 +1,42 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f4f5f2">
 <meta name="reassay-token" content="__REASSAY_TOKEN__">
 <meta name="reassay-contract" content="__REASSAY_CONTRACT__">
-<title>Reassay · 工作台</title>
+<title>Reassay · Workbench</title>
 <link rel="stylesheet" href="./app.css">
 </head>
 <body>
 <header class="top">
   <div class="brand">m.</div>
   <div class="brand-name">reassay</div>
-  <div class="workspace"><i class="dot"></i><span id="workspace-paths">工作区</span></div>
+  <div class="workspace"><i class="dot"></i><span id="workspace-paths">Workspace</span></div>
   <div class="task-picker">
-    <select id="task-select" title="当前任务"></select>
-    <input id="task-name" class="task-name" placeholder="任务名，回车创建" hidden>
-    <button class="iconbtn" id="task-new" title="新建任务">＋</button>
+    <select id="task-select" title="Current task"></select>
+    <input id="task-name" class="task-name" placeholder="Task name, Enter to create" hidden>
+    <button class="iconbtn" id="task-new" title="New task">＋</button>
   </div>
   <div class="top-spacer"></div>
-  <span class="top-label" id="connection">连接中…</span>
-  <a class="iconbtn preview-link" href="/preview" target="_blank" title="新版界面骨架（预览）">◫</a>
-  <button class="iconbtn" id="refresh" title="刷新">↻</button>
-  <button class="iconbtn" id="checkpoint" title="检查点">◈</button>
+  <span class="top-label" id="connection">Connecting…</span>
+  <a class="iconbtn preview-link" href="/preview" target="_blank" title="New UI shell (preview)">◫</a>
+  <button class="iconbtn" id="refresh" title="Refresh">↻</button>
+  <button class="iconbtn" id="checkpoint" title="Checkpoint">◈</button>
 </header>
 
 <div class="app">
   <aside class="sidebar">
     <div class="sidebar-head">
       <div class="eyebrow">History</div>
-      <div class="title-row"><h1>快照</h1><span class="count" id="snapshot-count">0</span></div>
-      <div class="subhead">每次写都是一个可回看的版本。</div>
+      <div class="title-row"><h1>Snapshots</h1><span class="count" id="snapshot-count">0</span></div>
+      <div class="subhead">Every write is a version you can revisit.</div>
     </div>
     <div class="snapshot-list" id="snapshot-list"></div>
     <div class="sidebar-foot">
-      <span id="pending-count">0 个待办</span>
-      <span class="online"><i></i>本地运行</span>
+      <span id="pending-count">0 pending</span>
+      <span class="online"><i></i>Local</span>
     </div>
   </aside>
 
@@ -46,16 +46,16 @@
         <div class="kicker" id="head-kicker">CURRENT SNAPSHOT</div>
         <div class="head-actions">
           <div class="tabs" role="tablist">
-            <button class="tab active" data-tab="overview">概览</button>
-            <button class="tab" data-tab="diff">差异</button>
-            <button class="tab" data-tab="facts">事实</button>
-            <button class="tab" data-tab="pending">待办</button>
-            <button class="tab" data-tab="tasks">任务</button>
+            <button class="tab active" data-tab="overview">Overview</button>
+            <button class="tab" data-tab="diff">Diff</button>
+            <button class="tab" data-tab="facts">Facts</button>
+            <button class="tab" data-tab="pending">Pending</button>
+            <button class="tab" data-tab="tasks">Tasks</button>
           </div>
-          <button class="ghost" id="fork" title="把这个快照开成 state/forks 下的独立 worktree">Fork</button>
+          <button class="ghost" id="fork" title="Fork this snapshot into an independent worktree under state/forks">Fork</button>
         </div>
       </div>
-      <h2 class="title" id="snapshot-title">加载中</h2>
+      <h2 class="title" id="snapshot-title">Loading</h2>
       <div class="chips" id="snapshot-chips"></div>
     </section>
 
@@ -66,12 +66,12 @@
     <footer class="composer">
       <div class="composer-box">
         <div class="composer-row">
-          <label class="field path"><span>路径</span><input id="target" placeholder="docs/example.md" spellcheck="false"></label>
-          <button class="send" id="write">写入 <span>↗</span></button>
+          <label class="field path"><span>Path</span><input id="target" placeholder="docs/example.md" spellcheck="false"></label>
+          <button class="send" id="write">Write <span>↗</span></button>
         </div>
-        <textarea id="payload" placeholder="要写入的内容…（Ctrl+Enter 提交）" spellcheck="false"></textarea>
+        <textarea id="payload" placeholder="Content to write… (Ctrl+Enter to submit)" spellcheck="false"></textarea>
         <div class="composer-hint">
-          写入是指令，不是直接改文件；需要 <code>human:web</code> 的 write grant。
+          Write is a command, not a direct file edit; needs a write grant for <code>human:web</code>.
           <span id="status"></span>
         </div>
       </div>
@@ -79,29 +79,29 @@
   </main>
 
   <aside class="context">
-    <div class="context-head"><h2>当前状态</h2><span class="health" id="health">—</span></div>
+    <div class="context-head"><h2>Status</h2><span class="health" id="health">—</span></div>
     <div class="card">
-      <div class="card-label"><span>快照</span><span id="current-short">—</span></div>
+      <div class="card-label"><span>Snapshot</span><span id="current-short">—</span></div>
       <div class="snapshot-id" id="current-id">—</div>
-      <div class="kv"><span>序号</span><span id="current-ordinal">—</span></div>
-      <div class="kv"><span>父快照</span><span id="current-parent">—</span></div>
-      <div class="kv"><span>文件</span><span id="current-files">—</span></div>
+      <div class="kv"><span>Ordinal</span><span id="current-ordinal">—</span></div>
+      <div class="kv"><span>Parent</span><span id="current-parent">—</span></div>
+      <div class="kv"><span>Files</span><span id="current-files">—</span></div>
     </div>
     <div class="card">
-      <div class="card-label"><span>工作区范围</span><span>只读授权</span></div>
+      <div class="card-label"><span>Workspace paths</span><span>Read scope</span></div>
       <div class="paths" id="paths"></div>
-      <div class="warning">目标不等于授权。超出 <code>grants.jsonl</code> 的写入会被拒绝。</div>
+      <div class="warning">A goal is not a grant. Writes outside <code>grants.jsonl</code> are denied.</div>
     </div>
     <div class="card">
-      <div class="card-label"><span>执行</span><span id="exec-count">0</span></div>
+      <div class="card-label"><span>Executions</span><span id="exec-count">0</span></div>
       <div id="execution-list" class="mini-list"></div>
     </div>
     <div class="card">
-      <div class="card-label"><span>待办</span><span id="pending-badge">0</span></div>
+      <div class="card-label"><span>Pending</span><span id="pending-badge">0</span></div>
       <div id="pending-list" class="mini-list"></div>
     </div>
     <div class="card">
-      <div class="card-label"><span>最近事实</span><span>追加式</span></div>
+      <div class="card-label"><span>Recent facts</span><span>Append-only</span></div>
       <div id="fact-list" class="mini-list"></div>
     </div>
   </aside>
@@ -113,8 +113,8 @@
   <div class="reader-panel" role="dialog" aria-modal="true" aria-labelledby="reader-path">
     <div class="reader-head">
       <span class="reader-path" id="reader-path">—</span>
-      <button class="reader-close" id="reader-edit" hidden>载入编辑器</button>
-      <button class="reader-close" id="reader-close">关闭</button>
+      <button class="reader-close" id="reader-edit" hidden>Load in editor</button>
+      <button class="reader-close" id="reader-close">Close</button>
     </div>
     <pre class="reader-body" id="reader-body"></pre>
   </div>

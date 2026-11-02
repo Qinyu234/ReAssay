@@ -6,7 +6,7 @@
  */
 export function buildCommand(target: string, data: string): string {
   if (data.includes('"')) {
-    throw new Error("内容里含有双引号：请先替换成别的引号再写入。");
+    throw new Error("Content contains double quotes — replace them before writing.");
   }
   return `write ${target} "${data}"`;
 }

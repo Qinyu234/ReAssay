@@ -51,7 +51,7 @@ export function statusMark(status: string): string {
 export function timeText(at: number): string {
   const date = new Date(at * 1000);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString("zh-CN", { hour12: false });
+  return date.toLocaleString("en-US", { hour12: false });
 }
 
 function taskRow(task: TaskRow, active: string | null): string {
@@ -59,7 +59,7 @@ function taskRow(task: TaskRow, active: string | null): string {
   return `<button class="row task${selected}" data-task="${esc(task.task_id)}">
     <span class="kind ${esc(task.status)}">${statusMark(task.status)}</span>
     <span class="path">${esc(task.name)}</span>
-    <span class="blob">${task.executions} 执行 · ${esc(task.status)} · ${esc(timeText(task.created_at))}</span>
+    <span class="blob">${task.executions} exec · ${esc(task.status)} · ${esc(timeText(task.created_at))}</span>
   </button>`;
 }
 
@@ -71,7 +71,7 @@ function executionRow(row: ExecutionRow): string {
   return `<button class="row exec" data-exec="${esc(row.execution_id)}" title="${esc(row.detail)}">
     <span class="kind ${esc(row.status)}">${statusMark(row.status)}</span>
     <span class="path">${esc(row.capability)} ${esc(row.target)}</span>
-    <span class="blob">${esc(extra)} · ${esc(timeText(row.at))} · 详情</span>
+    <span class="blob">${esc(extra)} · ${esc(timeText(row.at))} · details</span>
   </button>`;
 }
 
@@ -81,7 +81,7 @@ export function renderTasksTab(
   detail: TaskDetail | null,
 ): string {
   if (view.tasks.length === 0) {
-    return empty("还没有任务。在顶部 ＋ 新建一个，写入会自动挂到它下面。");
+    return empty("No tasks yet. Create one with ＋ in the header; writes attach to it.");
   }
   const list = view.tasks.map((task) => taskRow(task, active)).join("");
   const current =
@@ -89,10 +89,10 @@ export function renderTasksTab(
   const executions =
     current === null
       ? active === null
-        ? empty("选一个任务查看执行。")
-        : '<div class="empty">读取执行记录…</div>'
+        ? empty("Select a task to view executions.")
+        : '<div class="empty">Loading executions…</div>'
       : current.executions.length === 0
-        ? empty("这个任务还没有执行。")
+        ? empty("This task has no executions yet.")
         : `<div class="rows">${current.executions
             .slice()
             .reverse()
@@ -100,9 +100,9 @@ export function renderTasksTab(
             .join("")}</div>`;
   const heading =
     current === null
-      ? "执行"
-      : `执行 · <span class="task-title">${esc(current.task.name)}</span>（${current.task.executions}）`;
-  return `<div class="section-title">任务（${view.tasks.length}）</div>
+      ? "Executions"
+      : `Executions · <span class="task-title">${esc(current.task.name)}</span> (${current.task.executions})`;
+  return `<div class="section-title">Tasks (${view.tasks.length})</div>
     <div class="rows">${list}</div>
     <div class="section-title" style="margin-top:18px">${heading}</div>${executions}`;
 }
@@ -113,7 +113,7 @@ function changeRow(change: ChangeRow): string {
   return `<button class="row change" data-diff="${esc(change.path)}" data-kind="${esc(change.kind)}">
     <span class="kind ${esc(change.kind)}">${esc(change.kind)}</span>
     <span class="path">${esc(change.path)}</span>
-    <span class="blob">${esc(before)} → ${esc(after)} · 对比</span>
+    <span class="blob">${esc(before)} → ${esc(after)} · compare</span>
   </button>`;
 }
 
@@ -128,7 +128,7 @@ export function renderSnapshots(view: ViewState, selected: string | null): strin
     .map((snapshot) => {
       const current =
         snapshot.snapshot_id === view.current
-          ? '<span class="tag current">当前</span>'
+          ? '<span class="tag current">Current</span>'
           : "";
       const classes = [
         "snapshot",
@@ -143,8 +143,8 @@ export function renderSnapshots(view: ViewState, selected: string | null): strin
           ${current}
         </div>
         <div class="snapshot-meta">
-          <span>${snapshot.changes.length} 处变化</span>
-          <span>${snapshot.paths.length} 个文件</span>
+          <span>${snapshot.changes.length} changes</span>
+          <span>${snapshot.paths.length} files</span>
         </div>
       </button>`;
     })
@@ -156,16 +156,16 @@ export function renderContent(
   snapshot: SnapshotRow | null,
   tab: Tab,
 ): string {
-  if (snapshot === null) return empty("还没有快照。");
+  if (snapshot === null) return empty("No snapshots yet.");
   if (tab === "diff") {
-    if (snapshot.changes.length === 0) return empty("这个快照没有变化。");
-    return `<div class="section-title">与父快照比较</div><div class="rows">${snapshot.changes
+    if (snapshot.changes.length === 0) return empty("This snapshot has no changes.");
+    return `<div class="section-title">Compared to parent</div><div class="rows">${snapshot.changes
       .map(changeRow)
       .join("")}</div>`;
   }
   if (tab === "facts") {
-    if (view.facts.length === 0) return empty("还没有事实。");
-    return `<div class="section-title">最近事实 · 追加式</div><div class="rows">${view.facts
+    if (view.facts.length === 0) return empty("No facts yet.");
+    return `<div class="section-title">Recent facts · append-only</div><div class="rows">${view.facts
       .slice()
       .reverse()
       .map(
@@ -178,8 +178,8 @@ export function renderContent(
       .join("")}</div>`;
   }
   if (tab === "pending") {
-    if (view.pending.length === 0) return empty("没有等待收敛的动作。");
-    return `<div class="section-title">未收敛动作</div><div class="rows">${view.pending
+    if (view.pending.length === 0) return empty("No actions waiting to converge.");
+    return `<div class="section-title">Pending actions</div><div class="rows">${view.pending
       .map(
         (action: PendingRow) => `<div class="row">
           <span class="kind">${esc(action.state)}</span>
@@ -194,17 +194,17 @@ export function renderContent(
       (version) => `<button class="row file" data-file="${esc(version.path)}">
         <span class="kind">${esc(short(version.blob, 8))}</span>
         <span class="path">${esc(version.path)}</span>
-        <span class="blob">查看</span>
+        <span class="blob">View</span>
       </button>`,
     )
     .join("");
   const changes =
     snapshot.changes.length === 0
-      ? empty("这个快照没有变化。")
+      ? empty("This snapshot has no changes.")
       : `<div class="rows">${snapshot.changes.map(changeRow).join("")}</div>`;
-  return `<div class="section-title">文件（${snapshot.paths.length}）</div>${
-    files ? `<div class="rows">${files}</div>` : empty("空快照")
-  }<div class="section-title" style="margin-top:18px">本快照变化</div>${changes}`;
+  return `<div class="section-title">Files (${snapshot.paths.length})</div>${
+    files ? `<div class="rows">${files}</div>` : empty("Empty snapshot")
+  }<div class="section-title" style="margin-top:18px">Changes in this snapshot</div>${changes}`;
 }
 
 export function renderContext(view: ViewState, snapshot: SnapshotRow | null): {
@@ -223,7 +223,7 @@ export function renderContext(view: ViewState, snapshot: SnapshotRow | null): {
             `<div class="mini"><b>${esc(action.capability)} ${esc(action.target)}</b><span>${esc(action.action_id)}</span></div>`,
         )
         .join("")
-    : '<div class="mini"><span>没有待办</span></div>';
+    : '<div class="mini"><span>Nothing pending</span></div>';
   const facts = view.facts.length
     ? view.facts
         .slice(-4)
@@ -233,7 +233,7 @@ export function renderContext(view: ViewState, snapshot: SnapshotRow | null): {
             `<div class="mini"><b>${esc(fact.kind)}</b><span>${esc(factText(fact.payload))}</span></div>`,
         )
         .join("")
-    : '<div class="mini"><span>还没有事实</span></div>';
+    : '<div class="mini"><span>No facts yet</span></div>';
   return { paths, pending, facts };
 }
 
@@ -257,9 +257,9 @@ export function renderFeedback(result: InstructionResult): string {
     ? esc(short(feedback.actual_blob, 10))
     : "—";
   const actions = feedback.retryable
-    ? '<div class="actions"><button id="retry">基于当前快照重试</button><button id="dismiss">知道了</button></div>'
+    ? '<div class="actions"><button id="retry">Retry on current snapshot</button><button id="dismiss">Dismiss</button></div>'
     : "";
   return `<b>${esc(feedback.kind)} · ${detail}</b>
-    <div>基线 ${base} → 当前 ${current}；当前内容 ${actual}</div>
+    <div>Base ${base} → current ${current}; content ${actual}</div>
     ${actions}`;
 }

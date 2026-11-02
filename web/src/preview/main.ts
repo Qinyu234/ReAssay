@@ -38,7 +38,7 @@ function sendMessage(): void {
     store.dispatch({
       type: "assistant-reply",
       sessionId,
-      text: "收到。这是骨架里的占位回复——真正接入模型后，这里会流式返回。你可以先点右侧「任务」看发布结果，或切到 IDE 模式看布局。",
+      text: "Got it. This is a placeholder reply in the shell — once a model is wired in, answers stream here. Open Tasks on the right to see publish results, or switch to IDE mode for layout.",
     });
     paint();
     focusComposer();
@@ -57,7 +57,7 @@ function tickListOnly(): void {
   const count = document.querySelector<HTMLElement>(".pv-tick-count");
   if (count !== null) {
     const all = filteredTicks(state);
-    count.textContent = `最近 ${Math.min(all.length, state.tickLimit)} / ${all.length} 拍`;
+    count.textContent = `Latest ${Math.min(all.length, state.tickLimit)} / ${all.length} ticks`;
   }
 }
 
@@ -367,7 +367,7 @@ root.addEventListener("submit", (event) => {
       type: "publish-task",
       title: titleValue,
       description: descValue,
-      executor: executor?.value ?? "未分配",
+      executor: executor?.value ?? "Unassigned",
       priority: (priority?.value ?? "normal") as Priority,
     });
     paint();

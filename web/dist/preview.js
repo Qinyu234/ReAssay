@@ -15,41 +15,41 @@ var SESSIONS = [
   {
     id: "s_audit",
     projectId: "p_reassay",
-    title: "\u4EFB\u52A1\u9875\u4E0E\u6267\u884C\u5BA1\u8BA1",
-    preview: "\u628A task \u7684\u5168\u90E8 execution \u5C55\u5F00\uFF0C\u70B9\u5F00\u80FD\u770B\u5B8C\u6574 instruction\u3002",
+    title: "Task page & execution audit",
+    preview: "Expand every task execution; open one to see the full instruction.",
     time: "10:42",
     day: "today"
   },
   {
     id: "s_fork",
     projectId: "p_reassay",
-    title: "\u5FEB\u7167 fork \u7684\u5165\u53E3",
-    preview: "Fork \u6309\u94AE\u653E\u5728\u5FEB\u7167\u5934\uFF0C\u9ED8\u8BA4\u843D\u5230 state/forks\u3002",
+    title: "Snapshot fork entry point",
+    preview: "Fork button sits on the snapshot header; default target is state/forks.",
     time: "09:18",
     day: "today"
   },
   {
     id: "s_docs",
     projectId: "p_reassay",
-    title: "\u6574\u7406 CLI \u6587\u6863",
-    preview: "\u628A 03-kernel \u7684 \xA77 \u547D\u4EE4\u548C\u65B0\u7684 HTTP \u8DEF\u7531\u5BF9\u9F50\u3002",
-    time: "\u6628\u5929",
+    title: "Tighten CLI docs",
+    preview: "Align 03-kernel \xA77 commands with the new HTTP routes.",
+    time: "Yesterday",
     day: "yesterday"
   },
   {
     id: "s_onboarding",
     projectId: "p_northstar",
-    title: "Onboarding \u6587\u6848",
-    preview: "\u7B2C\u4E00\u5C4F\u53EA\u4FDD\u7559\u4E00\u4E2A\u52A8\u4F5C\uFF1A\u521B\u5EFA\u5DE5\u4F5C\u533A\u3002",
-    time: "\u6628\u5929",
+    title: "Onboarding copy",
+    preview: "First screen keeps one action: create a workspace.",
+    time: "Yesterday",
     day: "yesterday"
   },
   {
     id: "s_bench",
     projectId: "p_reassay",
-    title: "\u8BC4\u6D4B\u53E3\u5F84\u5BF9\u7167",
-    preview: "\u628A bootstrap \u914D\u7F6E\u548C\u56FA\u5B9A\u8BC4\u6D4B\u5206\u5F00\u8BB0\u5F55\u3002",
-    time: "\u5468\u4E00",
+    title: "Eval criteria alignment",
+    preview: "Keep bootstrap config and fixed evals recorded separately.",
+    time: "Monday",
     day: "earlier"
   }
 ];
@@ -58,28 +58,28 @@ var MESSAGES = [
     id: "m1",
     sessionId: "s_audit",
     role: "user",
-    content: "\u628A\u4EFB\u52A1\u9875\u505A\u51FA\u6765\u3002\u5DE6\u4FA7\u9009\u4EFB\u52A1\uFF0C\u4E2D\u95F4\u770B\u6D88\u606F\uFF0C\u53F3\u4FA7\u80FD\u6253\u5F00\u6587\u4EF6\u3002\u5148\u628A\u5BA1\u6279\u94FE\u8DD1\u901A\u3002",
+    content: "Build the task page. Pick a task on the left, read messages in the middle, open files on the right. Get the approval chain working first.",
     at: "10:31"
   },
   {
     id: "m2",
     sessionId: "s_audit",
     role: "assistant",
-    content: "\u6211\u5148\u6309\u73B0\u6709 task/execution \u8BB0\u5F55\u505A\u7D22\u5F15\uFF0C\u4E0D\u65B0\u589E\u6388\u6743\u8BED\u4E49\u3002\u4EFB\u52A1\u9875\u53EA\u8BFB\uFF0C\u6267\u884C\u8BE6\u60C5\u8D70\u4E00\u6761\u5355\u72EC\u7684\u5BA1\u8BA1\u63A5\u53E3\u3002",
+    content: "I'll index existing task/execution records without new auth semantics. Task page stays read-only; execution detail uses a separate audit endpoint.",
     at: "10:32",
-    thinking: "\u4EFB\u52A1\u72B6\u6001\u7531 execution \u6D3E\u751F\uFF0C\u4E0D\u80FD\u628A task \u5F53\u6388\u6743\u5BF9\u8C61\uFF1B\u6267\u884C\u5185\u5BB9\u542B arguments\uFF0C\u6309\u9700\u5355\u72EC\u53D6\uFF0C\u907F\u514D\u6BCF\u5E27 view \u90FD\u53D8\u91CD\u3002",
+    thinking: "Task status derives from executions \u2014 don't treat task as an auth object. Execution payloads include arguments; fetch on demand so every view frame stays light.",
     tool: {
       name: "read",
       target: "src/reassay/kernel/interface.py",
       status: "ok",
-      detail: "\u67E5\u770B TaskRow / ExecutionRow \u4E0E Gateway.submit \u7684\u8BB0\u5F55\u987A\u5E8F\u3002"
+      detail: "Inspect TaskRow / ExecutionRow ordering vs Gateway.submit records."
     }
   },
   {
     id: "m3",
     sessionId: "s_audit",
     role: "user",
-    content: "\u6267\u884C\u8BB0\u5F55\u8981\u80FD\u70B9\u5F00\u770B\u5B8C\u6574 instruction\uFF0Cdenied \u4E5F\u8981\u80FD\u770B\u5230\u539F\u56E0\u3002",
+    content: "Executions must open to the full instruction; denied ones must show the reason.",
     at: "10:39",
     attachments: [
       { id: "a1", name: "execution-sample.json", size: 4821 }
@@ -89,7 +89,7 @@ var MESSAGES = [
     id: "m4",
     sessionId: "s_audit",
     role: "assistant",
-    content: "\u5DF2\u7ECF\u63A5\u4E0A `GET /v1/executions/{id}`\u3002\u53F3\u4FA7\u300C\u4EFB\u52A1\u300D\u91CC\u6BCF\u6761\u6267\u884C\u90FD\u53EF\u5C55\u5F00\uFF0Cdenied \u4F1A\u663E\u793A refusal \u548C\u5B8C\u6574\u53C2\u6570\uFF1B\u4EFB\u52A1\u672C\u8EAB\u4E0D\u5B58\u72B6\u6001\u3002",
+    content: "Wired `GET /v1/executions/{id}`. In Tasks on the right each execution expands; denied shows refusal and full args. Tasks themselves hold no status.",
     at: "10:41",
     taskId: "t_inbox"
   },
@@ -97,70 +97,70 @@ var MESSAGES = [
     id: "m5",
     sessionId: "s_audit",
     role: "system",
-    content: "\u4EFB\u52A1\u5DF2\u53D1\u5E03\uFF1A\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    content: "Task published: Add empty state for the task inbox",
     at: "10:42"
   },
   {
     id: "m6",
     sessionId: "s_fork",
     role: "user",
-    content: "\u4ECE\u5386\u53F2\u5FEB\u7167\u5F00\u4E00\u4E2A\u72EC\u7ACB\u5DE5\u4F5C\u533A\uFF0C\u4F46\u4E0D\u8981\u590D\u5236\u5BF9\u8C61\u5E93\u3002",
+    content: "Open an independent workspace from a historical snapshot without copying the object store.",
     at: "09:12"
   },
   {
     id: "m7",
     sessionId: "s_fork",
     role: "assistant",
-    content: "\u8D70 `git worktree add --detach`\uFF0C\u76EE\u6807\u9501\u5728 `state/forks/`\u3002\u9ED8\u8BA4\u540D\u5E26\u968F\u673A\u540E\u7F00\uFF0C\u91CD\u590D fork \u4E0D\u649E\u5DF2\u6709\u76EE\u5F55\u3002",
+    content: "Use `git worktree add --detach`, locked under `state/forks/`. Default names get a random suffix so repeat forks don't collide.",
     at: "09:18",
     tool: {
       name: "write",
       target: "state/forks/fork-686d49bb-ca8240",
       status: "ok",
-      detail: "worktree \u5DF2\u521B\u5EFA\uFF1B\u539F\u5FEB\u7167\u548C\u5BF9\u8C61\u5E93\u90FD\u6CA1\u6709\u88AB\u590D\u5236\u3002"
+      detail: "Worktree created; original snapshot and object store were not copied."
     }
   },
   {
     id: "m8",
     sessionId: "s_docs",
     role: "user",
-    content: "\u628A\u65B0\u589E\u7684\u4E09\u6761 HTTP \u8DEF\u7531\u8865\u8FDB 03 \u6587\u6863\u3002",
-    at: "\u6628\u5929"
+    content: "Add the three new HTTP routes into the 03 docs.",
+    at: "Yesterday"
   },
   {
     id: "m9",
     sessionId: "s_docs",
     role: "assistant",
-    content: "\u5DF2\u7ECF\u8865\u4E0A `/v1/tasks/{id}`\u3001`/v1/executions/{id}` \u548C `/v1/snapshots/{id}/forks`\uFF0C\u5E76\u540C\u6B65\u4E86\u6D4B\u8BD5\u6570\u3002",
-    at: "\u6628\u5929"
+    content: "Added `/v1/tasks/{id}`, `/v1/executions/{id}`, and `/v1/snapshots/{id}/forks`, and synced the test count.",
+    at: "Yesterday"
   },
   {
     id: "m10",
     sessionId: "s_onboarding",
     role: "user",
-    content: "\u65B0\u7528\u6237\u8FDB\u6765\u4E0D\u8981\u5148\u770B\u5230\u8BBE\u7F6E\uFF0C\u5148\u8BA9\u4ED6\u521B\u5EFA\u4E00\u4E2A\u5DE5\u4F5C\u533A\u3002",
-    at: "\u6628\u5929"
+    content: "New users should create a workspace first \u2014 don't lead with settings.",
+    at: "Yesterday"
   },
   {
     id: "m11",
     sessionId: "s_onboarding",
     role: "assistant",
-    content: "\u7B2C\u4E00\u5C4F\u6539\u6210\u4E00\u4E2A\u8F93\u5165\u6846 + \u4E00\u4E2A\u4E3B\u6309\u94AE\uFF1Bprovider \u548C\u6A21\u578B\u6536\u8FDB\u9ED8\u8BA4\u914D\u7F6E\uFF0C\u521B\u5EFA\u540E\u518D\u5C55\u5F00\u3002",
-    at: "\u6628\u5929"
+    content: "First screen becomes one input + one primary button; provider and model stay in defaults until after create.",
+    at: "Yesterday"
   },
   {
     id: "m12",
     sessionId: "s_bench",
     role: "user",
-    content: "\u8BC4\u6D4B\u53E3\u5F84\u8981\u56FA\u5B9A\uFF0C\u522B\u8BA9 agent \u81EA\u5DF1\u6539 Eval\u3002",
-    at: "\u5468\u4E00"
+    content: "Keep eval criteria fixed \u2014 agents must not rewrite Eval.",
+    at: "Monday"
   },
   {
     id: "m13",
     sessionId: "s_bench",
     role: "assistant",
-    content: "Goal / Eval / Policy \u5206\u5F00\u8BB0\uFF1B\u540C\u4E00\u8F6E\u4F18\u5316\u91CC Eval \u53EA\u80FD\u8BFB\uFF0C\u4E0D\u80FD\u5199\u3002",
-    at: "\u5468\u4E00"
+    content: "Record Goal / Eval / Policy separately; within one optimize round, Eval is read-only.",
+    at: "Monday"
   }
 ];
 var TASKS = [
@@ -168,52 +168,52 @@ var TASKS = [
     id: "t_inbox",
     projectId: "p_reassay",
     sessionId: "s_audit",
-    title: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
-    description: "\u4EFB\u52A1\u9875\u5728\u6CA1\u6709\u4EFB\u4F55 execution \u65F6\u7ED9\u51FA\u660E\u786E\u7A7A\u6001\uFF0C\u5E76\u4FDD\u7559\u300C\u53D1\u5E03\u4EFB\u52A1\u300D\u5165\u53E3\u3002",
+    title: "Add empty state for the task inbox",
+    description: "When the task page has no executions, show a clear empty state and keep the Publish task entry.",
     status: "running",
     priority: "high",
     executor: "deepseek-v4",
     progress: 62,
-    updatedAt: "2 \u5206\u949F\u524D"
+    updatedAt: "2 minutes ago"
   },
   {
     id: "t_fork",
     projectId: "p_reassay",
     sessionId: "s_fork",
-    title: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
-    description: "fork \u6210\u529F\u540E\u5C55\u793A\u76EE\u6807\u8DEF\u5F84\u3001commit \u548C\u6587\u4EF6\u6570\uFF0C\u4E0D\u505A\u6210 toast \u5B64\u5C9B\u3002",
+    title: "Show fork results in the right panel",
+    description: "After a successful fork, show target path, commit, and file count \u2014 not a toast island.",
     status: "waiting",
     priority: "normal",
     executor: "claude-sonnet-4.5",
     progress: 30,
-    updatedAt: "12 \u5206\u949F\u524D"
+    updatedAt: "12 minutes ago"
   },
   {
     id: "t_docs",
     projectId: "p_reassay",
     sessionId: "s_docs",
-    title: "\u6574\u7406 CLI \u6587\u6863",
-    description: "\xA77 \u7684\u547D\u4EE4\u4E0E HTTP \u8DEF\u7531\u4E92\u76F8\u5BF9\u7167\uFF0C\u8865\u4E00\u6761\u6700\u5C0F\u542F\u52A8\u793A\u4F8B\u3002",
+    title: "Tighten CLI docs",
+    description: "Cross-check \xA77 commands with HTTP routes; add one minimal startup example.",
     status: "queued",
     priority: "low",
-    executor: "\u672A\u5206\u914D",
+    executor: "Unassigned",
     progress: 0,
-    updatedAt: "1 \u5C0F\u65F6\u524D"
+    updatedAt: "1 hour ago"
   },
   {
     id: "t_verify",
     projectId: "p_reassay",
     sessionId: "s_audit",
-    title: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
-    description: "\u5207\u6362 session \u540E\u6267\u884C\u5217\u8868\u3001\u8349\u7A3F\u548C\u53F3\u680F\u72B6\u6001\u90FD\u8981\u8DDF\u7740\u53D8\u3002",
+    title: "Verify session switching",
+    description: "After switching sessions, execution list, draft, and right panel must all update.",
     status: "done",
     priority: "normal",
     executor: "deepseek-v4",
     progress: 100,
-    updatedAt: "\u6628\u5929"
+    updatedAt: "Yesterday"
   }
 ];
-var INTERFACE_PY = `"""L6 \u63A5\u5165\u5951\u7EA6\uFF1A\u4E00\u6761 instruction \u8FDB\uFF0C\u4E00\u6761\u8BB0\u5F55\u51FA\u3002"""
+var INTERFACE_PY = `"""L6 ingress contract: one instruction in, one record out."""
 
 from dataclasses import dataclass
 
@@ -239,7 +239,7 @@ class Gateway:
         self._tasks.record(execution_id=execution_id, task_id=instruction.task_id)
         return replace(result, execution_id=execution_id)
 `;
-var TASKS_PY = `"""task \u53EA\u662F\u4EBA\u7C7B\u53EF\u8BFB\u7684\u7D22\u5F15\uFF0C\u4E0D\u662F\u6388\u6743\u3002"""
+var TASKS_PY = `"""task is a human-readable index, not authorization."""
 
 
 def task_status(statuses: tuple[ExecutionStatus, ...]) -> str:
@@ -264,10 +264,10 @@ function paint(): void {
 store.subscribe(paint);
 paint();
 `;
-var KERNEL_DOC = `## \u4EFB\u52A1\u4E0E\u6267\u884C\u8BB0\u5F55
+var KERNEL_DOC = `## Tasks and execution records
 
-task \u662F\u7D22\u5F15\uFF0C\u4E0D\u662F\u6388\u6743\u3002\u4E00\u6761 instruction \u5BF9\u5E94\u4E00\u6761 execution\uFF1B
-execution_id \u5728\u6388\u6743\u4E4B\u524D\u751F\u6210\uFF0C\u6240\u4EE5 denied \u4E5F\u6709 id\u3002
+task is an index, not authorization. One instruction maps to one execution;
+execution_id is minted before auth, so denied still has an id.
 
 - POST /v1/tasks
 - GET  /v1/tasks/{id}
@@ -338,217 +338,217 @@ var TICK_SPECS = [
   {
     minutes: 2,
     taskId: "t_inbox",
-    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    taskTitle: "Add empty state for the task inbox",
     intent: "task-inbox",
     kind: "write",
-    title: "\u4EFB\u52A1\u9875\u8865\u7A7A\u6001\u4E0E\u53D1\u5E03\u5165\u53E3",
-    summary: "\u6CA1\u6709\u4EFB\u4F55 execution \u65F6\u4E0D\u518D\u663E\u793A\u7A7A\u767D\uFF1B\u53D1\u5E03\u5165\u53E3\u4FDD\u6301\u5728\u53F3\u680F\u3002",
+    title: "Task page empty state and publish entry",
+    summary: "With no executions, stop showing a blank pane; keep publish entry in the right panel.",
     files: [f("web/src/preview/render.ts", 42, 6), f("web/src/preview/style.css", 28, 0)],
     instructions: 3
   },
   {
     minutes: 8,
     taskId: "t_inbox",
-    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    taskTitle: "Add empty state for the task inbox",
     intent: "task-inbox",
     kind: "read",
-    title: "\u8BFB\u53D6 task / execution \u7684\u8BB0\u5F55\u7ED3\u6784",
-    summary: "\u786E\u8BA4 TaskRow \u4E0E ExecutionRow \u54EA\u4E9B\u5B57\u6BB5\u80FD\u76F4\u63A5\u7ED9\u4EFB\u52A1\u9875\u7528\u3002",
+    title: "Read task / execution record shape",
+    summary: "Confirm which TaskRow and ExecutionRow fields the task page can use directly.",
     reads: [
-      r("src/reassay/kernel/interface.py", "TaskRow / ExecutionRow \u4E0E submit \u8BB0\u5F55\u987A\u5E8F", 18240),
-      r("src/reassay/kernel/tasks.py", "task \u72B6\u6001\u6D3E\u751F\u89C4\u5219", 9216)
+      r("src/reassay/kernel/interface.py", "TaskRow / ExecutionRow vs submit record order", 18240),
+      r("src/reassay/kernel/tasks.py", "task status derivation rules", 9216)
     ],
     instructions: 2
   },
   {
     minutes: 15,
     taskId: "t_inbox",
-    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    taskTitle: "Add empty state for the task inbox",
     intent: "task-inbox",
     kind: "write",
-    title: "\u4EFB\u52A1\u9875\u63A5\u5165\u53F3\u680F tab",
-    summary: "\u628A\u4EFB\u52A1\u5217\u8868\u3001\u6267\u884C\u8BE6\u60C5\u548C\u53D1\u5E03\u5165\u53E3\u62C6\u6210\u4E09\u4E2A\u53F3\u680F\u89C6\u56FE\u3002",
+    title: "Wire task page into right-panel tabs",
+    summary: "Split task list, execution detail, and publish into three right-panel views.",
     files: [f("web/src/preview/render.ts", 63, 12), f("web/src/preview/main.ts", 18, 4)],
     instructions: 4
   },
   {
     minutes: 24,
     taskId: "t_fork",
-    taskTitle: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
+    taskTitle: "Show fork results in the right panel",
     intent: "fork-result-panel",
     kind: "read",
-    title: "\u8BFB\u53D6 fork \u7684\u8FD4\u56DE\u503C",
-    summary: "\u786E\u8BA4 Gateway.fork \u8FD4\u56DE name / path / commit / snapshot_id\u3002",
+    title: "Read fork return values",
+    summary: "Confirm Gateway.fork returns name / path / commit / snapshot_id.",
     reads: [
-      r("src/reassay/kernel/interface.py", "ForkRow \u4E0E _fork_name \u7684\u5B89\u5168\u7EA6\u675F", 16400)
+      r("src/reassay/kernel/interface.py", "ForkRow and _fork_name safety constraints", 16400)
     ],
     instructions: 1
   },
   {
     minutes: 37,
     taskId: "t_fork",
-    taskTitle: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
+    taskTitle: "Show fork results in the right panel",
     intent: "fork-result-panel",
     kind: "write",
-    title: "fork \u7ED3\u679C\u843D\u5230\u53F3\u680F",
-    summary: "\u4E0D\u518D\u53EA\u5F39 toast\uFF1B\u53F3\u680F\u589E\u52A0\u8DEF\u5F84\u3001commit \u548C\u6587\u4EF6\u6E05\u5355\u3002",
+    title: "Land fork results in the right panel",
+    summary: "Stop toast-only feedback; right panel shows path, commit, and file list.",
     files: [f("web/src/preview/render.ts", 21, 3), f("web/src/preview/style.css", 34, 2)],
     instructions: 2
   },
   {
     minutes: 52,
     taskId: "t_docs",
-    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    taskTitle: "Tighten CLI docs",
     intent: "docs-cli-sync",
     kind: "read",
-    title: "\u8BFB\u53D6 03 \u6587\u6863\u7684 \xA77",
-    summary: "\u6838\u5BF9\u542F\u52A8\u547D\u4EE4\u548C\u65B0\u589E HTTP \u8DEF\u7531\u7684\u5199\u6CD5\u3002",
-    reads: [r("docs/03-kernel.md", "\xA77.1\u2013\xA77.3 \u7684\u542F\u52A8\u4E0E\u684C\u9762\u58F3\u6BB5\u843D", 24800)],
+    title: "Read \xA77 of the 03 docs",
+    summary: "Check startup commands and the new HTTP route wording.",
+    reads: [r("docs/03-kernel.md", "\xA77.1\u2013\xA77.3 startup and desktop shell sections", 24800)],
     instructions: 1
   },
   {
     minutes: 68,
     taskId: "t_verify",
-    taskTitle: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
+    taskTitle: "Verify session switching",
     intent: "session-switch",
     kind: "write",
-    title: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362\u7684\u843D\u70B9",
-    summary: "\u5207\u6362 session \u540E\u5237\u65B0\u4EFB\u52A1\u8BE6\u60C5\uFF0C\u907F\u514D\u663E\u793A\u4E0A\u4E00\u4E2A\u4F1A\u8BDD\u7684\u6570\u636E\u3002",
+    title: "Verify session-switch landing",
+    summary: "Refresh task detail after session switch so the previous session does not linger.",
     files: [f("web/src/preview/main.ts", 9, 5)],
     instructions: 2
   },
   {
     minutes: 86,
     taskId: "t_inbox",
-    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    taskTitle: "Add empty state for the task inbox",
     intent: "task-inbox",
     kind: "read",
-    title: "\u8BFB\u53D6\u53F3\u680F\u9762\u677F\u7ED3\u6784",
-    summary: "\u786E\u8BA4\u6D4F\u89C8\u5668 / \u4EFB\u52A1 / \u53D1\u5E03\u4E09\u4E2A tab \u7684\u5207\u6362\u65B9\u5F0F\u3002",
-    reads: [r("web/src/preview/render.ts", "rightPanel \u4E0E\u4E09\u4E2A tab \u7684\u6E32\u67D3\u5206\u652F", 12800)],
+    title: "Read right-panel structure",
+    summary: "Confirm how Browser / Tasks / Publish tabs switch.",
+    reads: [r("web/src/preview/render.ts", "rightPanel and three-tab render branches", 12800)],
     instructions: 1
   },
   {
     minutes: 110,
     taskId: "t_docs",
-    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    taskTitle: "Tighten CLI docs",
     intent: "docs-cli-sync",
     kind: "write",
-    title: "\u8865 /preview \u7684\u6267\u884C\u8BF4\u660E",
-    summary: "\u5199\u6E05\u7EAF\u524D\u7AEF\u9AA8\u67B6\u7684\u8FB9\u754C\uFF1A\u4E0D\u8C03\u7528\u540E\u7AEF API\u3002",
+    title: "Document /preview run notes",
+    summary: "Spell out the pure-frontend shell boundary: no backend API calls.",
     files: [f("docs/03-kernel.md", 12, 1), f("README.md", 4, 2)],
     instructions: 2
   },
   {
     minutes: 140,
     taskId: "t_fork",
-    taskTitle: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
+    taskTitle: "Show fork results in the right panel",
     intent: "fork-result-panel",
     kind: "read",
-    title: "\u8BFB\u53D6 worktree \u5931\u8D25\u5206\u7C7B",
-    summary: "\u533A\u5206\u6CA1\u6709 commit\u3001\u76EE\u6807\u5DF2\u5B58\u5728\u548C git \u4E0D\u5728 PATH\u3002",
+    title: "Read worktree failure classes",
+    summary: "Separate no-commit, target-exists, and git-not-on-PATH cases.",
     reads: [
-      r("src/reassay/kernel/git_history.py", "fork \u7684 GitError \u5206\u652F", 7600),
-      r("src/reassay/kernel/server.py", "409 fork_failed \u7684\u6620\u5C04", 5430)
+      r("src/reassay/kernel/git_history.py", "fork GitError branches", 7600),
+      r("src/reassay/kernel/server.py", "409 fork_failed mapping", 5430)
     ],
     instructions: 2
   },
   {
     minutes: 175,
     taskId: "t_inbox",
-    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    taskTitle: "Add empty state for the task inbox",
     intent: "task-inbox",
     kind: "write",
-    title: "\u4EFB\u52A1\u9875\u52A0\u7A7A\u6001",
-    summary: "\u65E0\u4EFB\u52A1\u3001\u65E0\u6267\u884C\u3001\u65E0\u5339\u914D\u641C\u7D22\u5404\u6709\u4E00\u6761\u660E\u786E\u6587\u6848\u3002",
+    title: "Add empty states to the task page",
+    summary: "No-task, no-execution, and no-search-match each get clear copy.",
     files: [f("web/src/preview/render.ts", 17, 0)],
     instructions: 1
   },
   {
     minutes: 215,
     taskId: "t_verify",
-    taskTitle: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
+    taskTitle: "Verify session switching",
     intent: "session-switch",
     kind: "write",
-    title: "\u65B0\u4F1A\u8BDD\u6807\u9898\u8DDF\u968F\u9996\u6761\u6D88\u606F",
-    summary: "\u6807\u9898\u4E0D\u518D\u6C38\u8FDC\u53EB\u65B0\u4F1A\u8BDD\uFF1B\u53EA\u53D6\u9996\u6761\u7528\u6237\u6D88\u606F\u3002",
+    title: "New session title follows first message",
+    summary: "Title is no longer always New session; take the first user message only.",
     files: [f("web/src/preview/store.ts", 8, 1)],
     instructions: 1
   },
   {
     minutes: 260,
     taskId: "t_docs",
-    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    taskTitle: "Tighten CLI docs",
     intent: "docs-cli-sync",
     kind: "read",
-    title: "\u8BFB\u53D6\u4EFB\u52A1\u7D22\u5F15\u7684\u6D4B\u8BD5",
-    summary: "\u786E\u8BA4\u4EFB\u52A1 / \u6267\u884C\u8BB0\u5F55\u5728\u91CD\u542F\u540E\u4ECD\u80FD\u6062\u590D\u3002",
-    reads: [r("tests/test_kernel_tasks.py", "\u91CD\u5F00\u72B6\u6001\u76EE\u5F55\u540E\u7684\u65AD\u8A00", 6800)],
+    title: "Read task-index tests",
+    summary: "Confirm tasks / executions survive a state-dir reopen.",
+    reads: [r("tests/test_kernel_tasks.py", "assertions after reopening the state dir", 6800)],
     instructions: 1
   },
   {
     minutes: 320,
     taskId: "t_inbox",
-    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    taskTitle: "Add empty state for the task inbox",
     intent: "task-inbox",
     kind: "write",
-    title: "\u53F3\u680F\u4EFB\u52A1\u8BE6\u60C5\u53EF\u5C55\u5F00",
-    summary: "\u70B9\u4EFB\u52A1\u5361\u5C55\u5F00\u72B6\u6001\u3001\u6267\u884C\u5668\u3001\u8FDB\u5EA6\u548C\u5173\u8054\u4F1A\u8BDD\u3002",
+    title: "Expandable right-panel task detail",
+    summary: "Click a task card to expand status, executor, progress, and linked session.",
     files: [f("web/src/preview/render.ts", 31, 2), f("web/src/preview/style.css", 44, 0)],
     instructions: 3
   },
   {
     minutes: 1500,
     taskId: "t_verify",
-    taskTitle: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
+    taskTitle: "Verify session switching",
     intent: "session-switch",
     kind: "read",
-    title: "\u8BFB\u53D6\u4F1A\u8BDD\u4E0E\u9879\u76EE\u7684\u7ED1\u5B9A",
-    summary: "\u786E\u8BA4\u5207\u6362 project \u65F6\u5982\u4F55\u9009\u62E9\u7B2C\u4E00\u6761 session\u3002",
-    reads: [r("web/src/preview/store.ts", "project / session \u7684\u72B6\u6001\u8FC1\u79FB", 4200)],
+    title: "Read session\u2013project binding",
+    summary: "Confirm how the first session is chosen when switching projects.",
+    reads: [r("web/src/preview/store.ts", "project / session state transitions", 4200)],
     instructions: 1
   },
   {
     minutes: 1620,
     taskId: "t_docs",
-    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    taskTitle: "Tighten CLI docs",
     intent: "docs-cli-sync",
     kind: "write",
-    title: "\u8865 /preview \u622A\u56FE",
-    summary: "\u628A\u5BF9\u8BDD\u4E0E IDE \u4E24\u5F20\u56FE\u653E\u8FDB 03 \u6587\u6863\u3002",
+    title: "Add /preview screenshots",
+    summary: "Put chat and IDE screenshots into the 03 docs.",
     files: [f("docs/03-kernel.md", 4, 0), f("docs/assets/preview.png", 1, 0, "added")],
     instructions: 1
   },
   {
     minutes: 1740,
     taskId: "t_fork",
-    taskTitle: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
+    taskTitle: "Show fork results in the right panel",
     intent: "fork-result-panel",
     kind: "write",
-    title: "fork \u9ED8\u8BA4\u540D\u52A0\u968F\u673A\u540E\u7F00",
-    summary: "\u540C\u4E00\u5FEB\u7167\u91CD\u590D fork \u4E0D\u518D\u649E\u5DF2\u6709 worktree\u3002",
+    title: "Random suffix on default fork names",
+    summary: "Repeat forks of the same snapshot no longer collide with existing worktrees.",
     files: [f("src/reassay/kernel/interface.py", 6, 2), f("tests/test_kernel_server.py", 9, 0)],
     instructions: 2
   },
   {
     minutes: 1860,
     taskId: "t_inbox",
-    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    taskTitle: "Add empty state for the task inbox",
     intent: "task-inbox",
     kind: "read",
-    title: "\u8BFB\u53D6 /preview \u7684 mock \u7ED3\u6784",
-    summary: "\u786E\u8BA4 fixtures \u4E0E store \u7684\u7A33\u5B9A\u8FB9\u754C\u3002",
+    title: "Read /preview mock shape",
+    summary: "Confirm the stable boundary between fixtures and store.",
     reads: [r("web/src/preview/types.ts", "PreviewState / PreviewAction / PreviewStore", 3900)],
     instructions: 1
   },
   {
     minutes: 1980,
     taskId: "t_verify",
-    taskTitle: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
+    taskTitle: "Verify session switching",
     intent: "session-switch",
     kind: "write",
-    title: "\u641C\u7D22\u65E0\u7ED3\u679C\u7A7A\u6001",
-    summary: "\u5DE6\u4FA7\u641C\u7D22\u6CA1\u6709\u5339\u914D\u65F6\u663E\u793A\u660E\u786E\u6587\u6848\u3002",
+    title: "Empty state when search has no hits",
+    summary: "Show clear copy when the left search has no matches.",
     files: [f("web/src/preview/render.ts", 3, 1)],
     instructions: 1,
     outcome: "partial"
@@ -556,33 +556,33 @@ var TICK_SPECS = [
   {
     minutes: 2100,
     taskId: "t_docs",
-    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    taskTitle: "Tighten CLI docs",
     intent: "docs-cli-sync",
     kind: "read",
-    title: "\u8BFB\u53D6 README \u7684\u76EE\u5F55\u6811",
-    summary: "\u786E\u8BA4 preview \u6E90\u7801\u5728\u76EE\u5F55\u6811\u91CC\u7684\u4F4D\u7F6E\u3002",
-    reads: [r("README.md", "\u76EE\u5F55\u4E0E\u6D4B\u8BD5\u6570\u91CF\u6BB5\u843D", 5400)],
+    title: "Read README directory tree",
+    summary: "Confirm where preview sources sit in the directory tree.",
+    reads: [r("README.md", "directory tree and test-count section", 5400)],
     instructions: 1
   },
   {
     minutes: 3e3,
     taskId: "t_fork",
-    taskTitle: "\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F",
+    taskTitle: "Show fork results in the right panel",
     intent: "fork-result-panel",
     kind: "read",
-    title: "\u8BFB\u53D6\u5FEB\u7167 commit \u7D22\u5F15",
-    summary: "\u786E\u8BA4 fork \u524D\u5FC5\u987B\u5148 checkpoint\u3002",
+    title: "Read snapshot commit index",
+    summary: "Confirm checkpoint is required before fork.",
     reads: [r("src/reassay/kernel/git_history.py", "commit_for / snapshot_from_commit", 15200)],
     instructions: 1
   },
   {
     minutes: 4320,
     taskId: "t_inbox",
-    taskTitle: "\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001",
+    taskTitle: "Add empty state for the task inbox",
     intent: "task-inbox",
     kind: "write",
-    title: "\u4EFB\u52A1\u9875\u521D\u7248",
-    summary: "\u5148\u628A\u4EFB\u52A1\u5217\u8868\u548C\u53F3\u680F\u8BE6\u60C5\u753B\u51FA\u6765\u3002",
+    title: "Task page first cut",
+    summary: "Draw the task list and right-panel detail first.",
     files: [f("web/src/preview/render.ts", 72, 0), f("web/src/preview/style.css", 58, 0)],
     instructions: 4,
     outcome: "partial"
@@ -590,35 +590,35 @@ var TICK_SPECS = [
   {
     minutes: 5760,
     taskId: "t_verify",
-    taskTitle: "\u9A8C\u8BC1\u4F1A\u8BDD\u5207\u6362",
+    taskTitle: "Verify session switching",
     intent: "session-switch",
     kind: "read",
-    title: "\u8BFB\u53D6\u9ED8\u8BA4\u4F1A\u8BDD\u9009\u62E9",
-    summary: "\u786E\u8BA4\u5237\u65B0\u540E\u9009\u4E2D\u6700\u8FD1\u4E00\u4E2A\u4F1A\u8BDD\u3002",
-    reads: [r("web/src/preview/store.ts", "state.sessionId \u7684\u521D\u59CB\u5316", 3100)],
+    title: "Read default session selection",
+    summary: "Confirm refresh selects the most recent session.",
+    reads: [r("web/src/preview/store.ts", "state.sessionId initialization", 3100)],
     instructions: 1
   },
   {
     minutes: 7200,
     taskId: "t_docs",
-    taskTitle: "\u6574\u7406 CLI \u6587\u6863",
+    taskTitle: "Tighten CLI docs",
     intent: "docs-cli-sync",
     kind: "write",
-    title: "\u6587\u6863\u91CC\u8BB0\u5F55\u7A33\u5B9A\u8FB9\u754C",
-    summary: "\u8BF4\u660E PreviewStore \u662F\u63A5\u540E\u7AEF\u524D\u7684\u66FF\u6362\u70B9\u3002",
+    title: "Document the stable boundary",
+    summary: "Note that PreviewStore is the swap point before a backend lands.",
     files: [f("web/src/preview/README.md", 12, 0, "added")],
     instructions: 1
   },
-  // 另一个项目的几条，切换 project 后时间线不应为空。
+  // A few ticks for the other project so the timeline is not empty after project switch.
   {
     projectId: "p_northstar",
     minutes: 6,
     taskId: "t_onboarding",
-    taskTitle: "Onboarding \u6587\u6848",
+    taskTitle: "Onboarding copy",
     intent: "onboarding-copy",
     kind: "write",
-    title: "\u7B2C\u4E00\u5C4F\u53EA\u7559\u521B\u5EFA\u52A8\u4F5C",
-    summary: "provider \u548C\u6A21\u578B\u6536\u8FDB\u9ED8\u8BA4\u914D\u7F6E\uFF0C\u521B\u5EFA\u540E\u518D\u5C55\u5F00\u3002",
+    title: "First screen keeps one action",
+    summary: "Provider and model stay in defaults until after create.",
     files: [f("web/src/preview/fixtures.ts", 14, 3)],
     instructions: 2
   },
@@ -626,23 +626,23 @@ var TICK_SPECS = [
     projectId: "p_northstar",
     minutes: 33,
     taskId: "t_onboarding",
-    taskTitle: "Onboarding \u6587\u6848",
+    taskTitle: "Onboarding copy",
     intent: "onboarding-copy",
     kind: "read",
-    title: "\u8BFB\u53D6\u73B0\u6709 onboarding \u6D41\u7A0B",
-    summary: "\u786E\u8BA4\u54EA\u4E9B\u6B65\u9AA4\u53EF\u4EE5\u540E\u7F6E\u5230\u8BBE\u7F6E\u9875\u3002",
-    reads: [r("docs/03-kernel.md", "\u542F\u52A8\u4E0E\u5DE5\u4F5C\u533A\u6BB5\u843D", 7200)],
+    title: "Read existing onboarding flow",
+    summary: "Confirm which steps can move later into settings.",
+    reads: [r("docs/03-kernel.md", "startup and workspace sections", 7200)],
     instructions: 1
   },
   {
     projectId: "p_northstar",
     minutes: 1500,
     taskId: "t_onboarding",
-    taskTitle: "Onboarding \u6587\u6848",
+    taskTitle: "Onboarding copy",
     intent: "onboarding-copy",
     kind: "write",
-    title: "\u6587\u6848\u53BB\u6389\u8BBE\u7F6E\u5F15\u5BFC",
-    summary: "\u9996\u5C4F\u4E0D\u51FA\u73B0 provider/model \u9009\u62E9\u3002",
+    title: "Drop settings guidance from copy",
+    summary: "First screen shows no provider/model picker.",
     files: [f("web/src/preview/render.ts", 9, 6)],
     instructions: 1
   },
@@ -650,11 +650,11 @@ var TICK_SPECS = [
     projectId: "p_northstar",
     minutes: 3e3,
     taskId: "t_onboarding",
-    taskTitle: "Onboarding \u6587\u6848",
+    taskTitle: "Onboarding copy",
     intent: "onboarding-copy",
     kind: "verify",
-    title: "\u6838\u5BF9\u9996\u5C4F\u53EA\u6709\u4E00\u4E2A\u4E3B\u6309\u94AE",
-    summary: "\u7A7A\u6001\u548C\u521B\u5EFA\u540E\u7684\u72B6\u6001\u90FD\u53EA\u6709\u4E00\u4E2A\u4E3B\u52A8\u4F5C\u3002",
+    title: "Confirm first screen has one primary button",
+    summary: "Empty and post-create states each have only one primary action.",
     files: [f("web/src/preview/main.ts", 4, 0)],
     instructions: 1
   }
@@ -703,7 +703,7 @@ var PROVIDERS = [
   { id: "deepseek", label: "DeepSeek" },
   { id: "anthropic", label: "Anthropic" },
   { id: "openai", label: "OpenAI" },
-  { id: "local", label: "\u672C\u5730" }
+  { id: "local", label: "Local" }
 ];
 var MODELS = {
   deepseek: ["deepseek-v4", "deepseek-v4-flash"],
@@ -712,15 +712,15 @@ var MODELS = {
   local: ["qwen3-coder", "llama-4-scout"]
 };
 var EFFORTS = [
-  { id: "low", label: "\u4F4E" },
-  { id: "medium", label: "\u4E2D" },
-  { id: "high", label: "\u9AD8" }
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" }
 ];
 var TASK_STATUS_LABEL = {
-  queued: "\u6392\u961F",
-  running: "\u8FD0\u884C\u4E2D",
-  waiting: "\u7B49\u5F85",
-  done: "\u5B8C\u6210"
+  queued: "Queued",
+  running: "Running",
+  waiting: "Waiting",
+  done: "Done"
 };
 
 // src/preview/render.ts
@@ -763,15 +763,15 @@ function topbar(state) {
       <span class="pv-name">reassay</span>
       <span class="pv-preview">PREVIEW</span>
     </div>
-    <div class="pv-mode-switch" role="tablist" aria-label="\u5DE5\u4F5C\u6A21\u5F0F">
+    <div class="pv-mode-switch" role="tablist" aria-label="Work mode">
       <button class="pv-mode ${state.mode === "chat" ? "active" : ""}"
-        data-mode="chat" role="tab" aria-selected="${state.mode === "chat"}">\u5BF9\u8BDD</button>
+        data-mode="chat" role="tab" aria-selected="${state.mode === "chat"}">Chat</button>
       <button class="pv-mode ${state.mode === "ide" ? "active" : ""}"
         data-mode="ide" role="tab" aria-selected="${state.mode === "ide"}">IDE</button>
     </div>
     <div class="pv-top-right">
-      <a class="pv-back" href="/">\u8FD4\u56DE\u5DE5\u4F5C\u53F0</a>
-      <span class="pv-local"><i></i>\u672C\u5730\u9AA8\u67B6</span>
+      <a class="pv-back" href="/">Back to workbench</a>
+      <span class="pv-local"><i></i>Local shell</span>
       <span class="pv-avatar small">Q</span>
     </div>
   </header>`;
@@ -789,7 +789,7 @@ function projectPicker(state) {
     <button class="pv-project-btn" data-project-toggle="true">
       <span class="pv-project-mark">${esc((project?.name ?? "P").slice(0, 1))}</span>
       <span class="pv-project-copy">
-        <b>${esc(project?.name ?? "\u672A\u9009\u62E9\u9879\u76EE")}</b>
+        <b>${esc(project?.name ?? "No project")}</b>
         <small>${esc(project?.path ?? "")}</small>
       </span>
       <span class="pv-chevron">\u2304</span>
@@ -803,9 +803,9 @@ function sessionList(state) {
     (item) => item.projectId === state.projectId && (query === "" || item.title.toLowerCase().includes(query) || item.preview.toLowerCase().includes(query))
   );
   const groups = [
-    { key: "today", label: "\u4ECA\u5929" },
-    { key: "yesterday", label: "\u6628\u5929" },
-    { key: "earlier", label: "\u66F4\u65E9" }
+    { key: "today", label: "Today" },
+    { key: "yesterday", label: "Yesterday" },
+    { key: "earlier", label: "Earlier" }
   ];
   const body = groups.map((group) => {
     const rows = sessions.filter((item) => item.day === group.key).map(
@@ -819,15 +819,15 @@ function sessionList(state) {
     if (rows === "") return "";
     return `<div class="pv-session-group"><div class="pv-group-label">${group.label}</div>${rows}</div>`;
   }).join("");
-  return body === "" ? `<div class="pv-empty small">\u6CA1\u6709\u5339\u914D\u7684\u4F1A\u8BDD\u3002</div>` : body;
+  return body === "" ? `<div class="pv-empty small">No matching sessions.</div>` : body;
 }
 function sidebar(state) {
   const body = state.sidebarView === "timeline" ? timelineSidebar(state) : `<button class="pv-new-session" data-new-session="true">
-          <span>\uFF0B</span> \u65B0\u5EFA\u4F1A\u8BDD
+          <span>\uFF0B</span> New session
         </button>
         <label class="pv-search">
           <span>\u2315</span>
-          <input id="session-search" placeholder="\u641C\u7D22\u4F1A\u8BDD" spellcheck="false"
+          <input id="session-search" placeholder="Search sessions" spellcheck="false"
             value="${esc(state.sessionQuery)}">
         </label>
         <div class="pv-session-list" id="session-list">${sessionList(state)}</div>`;
@@ -837,7 +837,7 @@ function sidebar(state) {
     ${body}
     <div class="pv-sidebar-foot">
       <span class="pv-avatar tiny">Q</span>
-      <span><b>\u672C\u5730\u9884\u89C8</b><small>mock \u6570\u636E \xB7 \u4E0D\u8C03\u7528 API</small></span>
+      <span><b>Local preview</b><small>mock data \xB7 no API calls</small></span>
       <span class="pv-foot-dot"></span>
     </div>
   </aside>`;
@@ -854,15 +854,15 @@ function messageHTML(state, message) {
       <div class="pv-msg-body">
         <div class="pv-bubble">${rich(message.content)}</div>
         ${attachments ? `<div class="pv-msg-files">${attachments}</div>` : ""}
-        <div class="pv-msg-meta">\u4F60 \xB7 ${esc(message.at)}</div>
+        <div class="pv-msg-meta">You \xB7 ${esc(message.at)}</div>
       </div>
-      <span class="pv-avatar human">\u4F60</span>
+      <span class="pv-avatar human">You</span>
     </div>`;
   }
   const task = message.taskId ? state.tasks.find((item) => item.id === message.taskId) : void 0;
   const taskCard2 = task === void 0 ? "" : `<button class="pv-task-link" data-task-link="${esc(task.id)}">
           <span class="pv-dot ${statusClass(task.status)}"></span>
-          <span><b>${esc(task.title)}</b><small>\u4EFB\u52A1 \xB7 ${TASK_STATUS_LABEL[task.status]}</small></span>
+          <span><b>${esc(task.title)}</b><small>Task \xB7 ${TASK_STATUS_LABEL[task.status]}</small></span>
           <span class="pv-link-arrow">\u2192</span>
         </button>`;
   const tool = message.tool === void 0 ? "" : `<div class="pv-tool">
@@ -871,10 +871,10 @@ function messageHTML(state, message) {
             <span><b>${esc(message.tool.name)}</b> <code>${esc(message.tool.target)}</code></span>
             <small>${esc(message.tool.detail)}</small>
           </span>
-          <span class="pv-tool-state ${message.tool.status}">${message.tool.status === "ok" ? "\u5B8C\u6210" : message.tool.status === "running" ? "\u8FD0\u884C\u4E2D" : "\u62D2\u7EDD"}</span>
+          <span class="pv-tool-state ${message.tool.status}">${message.tool.status === "ok" ? "Done" : message.tool.status === "running" ? "Running" : "Denied"}</span>
         </div>`;
   const thinking = message.thinking === void 0 ? "" : `<details class="pv-thinking">
-          <summary>\u601D\u8003\u4E86 12 \u79D2 \xB7 \u5F3A\u5EA6${effortLabel(state.settings.effort)}</summary>
+          <summary>Thought for 12s \xB7 effort ${effortLabel(state.settings.effort)}</summary>
           <p>${esc(message.thinking)}</p>
         </details>`;
   return `<div class="pv-msg assistant">
@@ -892,7 +892,7 @@ function composer(state) {
   const attachments = state.attachments.map(
     (file) => `<span class="pv-attachment">\u25A4 ${esc(file.name)}
         <small>${sizeText(file.size)}</small>
-        <button type="button" data-detach="${esc(file.id)}" aria-label="\u79FB\u9664\u9644\u4EF6">\xD7</button>
+        <button type="button" data-detach="${esc(file.id)}" aria-label="Remove attachment">\xD7</button>
       </span>`
   ).join("");
   const models = MODELS[state.settings.provider].map(
@@ -902,10 +902,10 @@ function composer(state) {
     <div class="pv-composer">
       ${attachments ? `<div class="pv-composer-files">${attachments}</div>` : ""}
       <textarea id="composer-input" rows="3" spellcheck="false"
-        placeholder="\u7ED9 Reassay \u53D1\u6D88\u606F\u2026\uFF08Enter \u53D1\u9001\uFF0CShift+Enter \u6362\u884C\uFF09">${esc(state.draft)}</textarea>
+        placeholder="Message Reassay\u2026 (Enter to send, Shift+Enter for newline)">${esc(state.draft)}</textarea>
       <div class="pv-composer-bar">
         <div class="pv-composer-tools">
-          <button type="button" class="pv-chip-btn" id="attach">\uFF0B \u9644\u4EF6</button>
+          <button type="button" class="pv-chip-btn" id="attach">+ Attach</button>
           <input type="file" id="file-input" multiple hidden>
           <label class="pv-select"><span>provider</span>
             <select id="provider">
@@ -914,10 +914,10 @@ function composer(state) {
   ).join("")}
             </select>
           </label>
-          <label class="pv-select"><span>\u6A21\u578B</span>
+          <label class="pv-select"><span>Model</span>
             <select id="model">${models}</select>
           </label>
-          <label class="pv-select"><span>\u601D\u8003</span>
+          <label class="pv-select"><span>Effort</span>
             <select id="effort">
               ${EFFORTS.map(
     (item) => `<option value="${item.id}" ${item.id === state.settings.effort ? "selected" : ""}>${item.label}</option>`
@@ -925,9 +925,9 @@ function composer(state) {
             </select>
           </label>
         </div>
-        <button type="button" class="pv-send" id="send">\u53D1\u9001 <span>\u21B5</span></button>
+        <button type="button" class="pv-send" id="send">Send <span>\u21B5</span></button>
       </div>
-      <div class="pv-composer-hint">\u9AA8\u67B6\u9884\u89C8\uFF1A\u6D88\u606F\u53EA\u5B58\u5728\u5F53\u524D\u9875\u9762\uFF0C\u4E0D\u4F1A\u8C03\u7528\u6A21\u578B\u3002</div>
+      <div class="pv-composer-hint">Shell preview: messages stay on this page; no model calls.</div>
     </div>
   </div>`;
 }
@@ -939,25 +939,25 @@ function chat(state) {
   );
   const body = messages.length === 0 ? `<div class="pv-empty-chat">
           <div class="pv-empty-mark">m.</div>
-          <h2>\u4ECE\u4E00\u4E2A\u95EE\u9898\u5F00\u59CB</h2>
-          <p>\u8FD9\u662F\u7EAF\u524D\u7AEF\u9AA8\u67B6\u3002\u9009\u4E00\u4E2A\u65B9\u5411\uFF0C\u6216\u8005\u76F4\u63A5\u5728\u4E0B\u9762\u8F93\u5165\u3002</p>
+          <h2>Start with a question</h2>
+          <p>Pure frontend shell. Pick a direction, or type below.</p>
           <div class="pv-prompts">
-            <button data-prompt="\u68C0\u67E5\u4EFB\u52A1\u9875\u7684\u7A7A\u6001">\u68C0\u67E5\u4EFB\u52A1\u9875\u7684\u7A7A\u6001</button>
-            <button data-prompt="\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F">\u628A fork \u7ED3\u679C\u5C55\u793A\u5728\u53F3\u680F</button>
-            <button data-prompt="\u6574\u7406\u8FD9\u8F6E\u7684\u63A5\u53E3\u53D8\u66F4">\u6574\u7406\u8FD9\u8F6E\u7684\u63A5\u53E3\u53D8\u66F4</button>
+            <button data-prompt="Check the task page empty state">Check the task page empty state</button>
+            <button data-prompt="Show fork results in the right panel">Show fork results in the right panel</button>
+            <button data-prompt="Summarize this round of API changes">Summarize this round of API changes</button>
           </div>
-        </div>` : `<div class="pv-day">\u4ECA\u5929</div>${messages.map((message) => messageHTML(state, message)).join("")}`;
+        </div>` : `<div class="pv-day">Today</div>${messages.map((message) => messageHTML(state, message)).join("")}`;
   return `<main class="pv-chat">
     <header class="pv-chat-head">
       <div>
         <div class="pv-kicker">${esc(project?.name ?? "")} / SESSION</div>
-        <h1>${esc(session?.title ?? "\u65B0\u4F1A\u8BDD")}</h1>
+        <h1>${esc(session?.title ?? "New session")}</h1>
       </div>
       <div class="pv-chat-meta">
         <span class="pv-chip">${esc(providerLabel(state.settings.provider))}</span>
         <span class="pv-chip">${esc(state.settings.model)}</span>
-        <span class="pv-chip">\u601D\u8003 ${effortLabel(state.settings.effort)}</span>
-        <button class="pv-icon-btn" title="\u66F4\u591A">\u22EF</button>
+        <span class="pv-chip">Effort ${effortLabel(state.settings.effort)}</span>
+        <button class="pv-icon-btn" title="More">\u22EF</button>
       </div>
     </header>
     <div class="pv-chat-scroll" id="chat-scroll">
@@ -967,15 +967,15 @@ function chat(state) {
   </main>`;
 }
 function tickDetail(state, tick) {
-  const outcome = tick.outcome === "ok" ? "\u5B8C\u6210" : tick.outcome === "denied" ? "\u88AB\u62D2\u7EDD" : "\u90E8\u5206\u5B8C\u6210";
-  const files = tick.files.length === 0 ? `<div class="pv-empty small">\u8FD9\u4E00\u62CD\u6CA1\u6709\u6539\u52A8\u6587\u4EF6\u3002</div>` : tick.files.map(
+  const outcome = tick.outcome === "ok" ? "Done" : tick.outcome === "denied" ? "Denied" : "Partial";
+  const files = tick.files.length === 0 ? `<div class="pv-empty small">No file changes in this tick.</div>` : tick.files.map(
     (file) => `<div class="pv-file-row">
-              <span class="pv-file-kind ${file.kind}">${file.kind === "added" ? "\u65B0\u589E" : file.kind === "removed" ? "\u5220\u9664" : "\u4FEE\u6539"}</span>
+              <span class="pv-file-kind ${file.kind}">${file.kind === "added" ? "Added" : file.kind === "removed" ? "Removed" : "Modified"}</span>
               <code>${esc(file.path)}</code>
               <span class="pv-diffstat">${file.insertions ? `+${file.insertions}` : ""} ${file.deletions ? `\u2212${file.deletions}` : ""}</span>
             </div>`
   ).join("");
-  const reads = tick.reads.length === 0 ? `<div class="pv-empty small">\u8FD9\u4E00\u62CD\u6CA1\u6709\u8BFB\u53D6\u8BB0\u5F55\u3002</div>` : tick.reads.map(
+  const reads = tick.reads.length === 0 ? `<div class="pv-empty small">No reads in this tick.</div>` : tick.reads.map(
     (read) => `<div class="pv-read-row">
               <code>${esc(read.path)}</code>
               <span>${esc(read.detail)}</span>
@@ -984,12 +984,12 @@ function tickDetail(state, tick) {
   ).join("");
   return `<main class="pv-tick-detail">
     <header class="pv-tick-head">
-      <button class="pv-back-chip" data-tick-back="true">\u2190 \u56DE\u5230\u5BF9\u8BDD</button>
+      <button class="pv-back-chip" data-tick-back="true">\u2190 Back to chat</button>
       <div class="pv-kicker">TICK #${tick.index} \xB7 ${dayLabel(tick.at)} ${timeText(tick.at)} \xB7 <code>${esc(tick.snapshot)}</code></div>
       <h1>${esc(tick.title)}</h1>
       <p class="pv-tick-sub">${esc(tick.summary)}</p>
       <div class="pv-tick-chips">
-        <span class="pv-chip">\u4EFB\u52A1 \xB7 ${esc(tick.taskTitle)}</span>
+        <span class="pv-chip">Task \xB7 ${esc(tick.taskTitle)}</span>
         <span class="pv-chip">intent \xB7 ${esc(tick.intent)}</span>
         <span class="pv-chip">${TICK_KIND_LABEL[tick.kind]}</span>
         <span class="pv-chip ${tick.outcome === "ok" ? "ok" : "warn"}">${outcome}</span>
@@ -997,18 +997,18 @@ function tickDetail(state, tick) {
     </header>
     <div class="pv-tick-scroll">
       <div class="pv-tick-section">
-        <div class="pv-section-head"><h3>\u6539\u52A8\u6587\u4EF6</h3><span>${tick.files.length}</span></div>
+        <div class="pv-section-head"><h3>Changed files</h3><span>${tick.files.length}</span></div>
         <div class="pv-rows">${files}</div>
       </div>
       <div class="pv-tick-section">
-        <div class="pv-section-head"><h3>\u8BFB\u53D6</h3><span>${tick.reads.length}</span></div>
+        <div class="pv-section-head"><h3>Reads</h3><span>${tick.reads.length}</span></div>
         <div class="pv-rows">${reads}</div>
       </div>
       <div class="pv-tick-section">
-        <div class="pv-section-head"><h3>\u8FD9\u4E00\u62CD\u7684\u8BB0\u5F55</h3><span>tick #${tick.index}</span></div>
-        <div class="pv-kv"><span>\u6307\u4EE4</span><b>${tick.instructionCount} \u6761</b></div>
-        <div class="pv-kv"><span>\u7ED3\u679C</span><b>${outcome}</b></div>
-        <div class="pv-kv"><span>\u5FEB\u7167</span><code>${esc(tick.snapshot)}</code></div>
+        <div class="pv-section-head"><h3>Tick record</h3><span>tick #${tick.index}</span></div>
+        <div class="pv-kv"><span>Instructions</span><b>${tick.instructionCount}</b></div>
+        <div class="pv-kv"><span>Outcome</span><b>${outcome}</b></div>
+        <div class="pv-kv"><span>Snapshot</span><code>${esc(tick.snapshot)}</code></div>
         <div class="pv-kv"><span>task / intent</span><code>${esc(tick.taskId)} \xB7 ${esc(tick.intent)}</code></div>
       </div>
     </div>
@@ -1017,31 +1017,31 @@ function tickDetail(state, tick) {
 function browser(state) {
   return `<div class="pv-browser">
     <form class="pv-browser-bar" id="browser-form">
-      <button type="button" class="pv-icon-btn" title="\u540E\u9000">\u2190</button>
-      <button type="button" class="pv-icon-btn" title="\u524D\u8FDB">\u2192</button>
-      <button type="submit" class="pv-icon-btn" title="\u6253\u5F00">\u21BB</button>
+      <button type="button" class="pv-icon-btn" title="Back">\u2190</button>
+      <button type="button" class="pv-icon-btn" title="Forward">\u2192</button>
+      <button type="submit" class="pv-icon-btn" title="Open">\u21BB</button>
       <input id="browser-url" value="${esc(state.browserUrl)}" spellcheck="false"
-        aria-label="\u5730\u5740">
-      <button type="submit" class="pv-go">\u6253\u5F00</button>
+        aria-label="Address">
+      <button type="submit" class="pv-go">Open</button>
     </form>
     <div class="pv-browser-stage">
       <div class="pv-web-page">
-        <div class="pv-web-top"><span>PREVIEW PAGE</span><span>\u4E0D\u53D1\u8BF7\u6C42</span></div>
+        <div class="pv-web-top"><span>PREVIEW PAGE</span><span>No network</span></div>
         <div class="pv-web-kicker">REASSAY / LOCAL</div>
-        <h2>\u5148\u628A\u754C\u9762\u8DD1\u8D77\u6765\uFF0C<br>\u518D\u8C08\u6D41\u7A0B\u3002</h2>
-        <p>\u8FD9\u662F <code>${esc(state.browserUrl)}</code> \u7684\u672C\u5730\u5360\u4F4D\u9875\u3002\u771F\u6B63\u7684\u6D4F\u89C8\u5668\u548C\u6587\u4EF6\u9884\u89C8\u4F1A\u8D70\u53F3\u4FA7\u8FD9\u5757\u9762\u677F\u3002</p>
+        <h2>Ship the UI first,<br>then the workflow.</h2>
+        <p>This is a <code>${esc(state.browserUrl)}</code> local placeholder. Real browser and file preview will use this right panel.</p>
         <div class="pv-web-grid">
-          <div><b>\u4EFB\u52A1\u8FFD\u8E2A</b><span>\u8FD0\u884C\u4E2D\u3001\u7B49\u5F85\u3001\u5B8C\u6210\u7684\u4EFB\u52A1\u90FD\u770B\u5F97\u5230\u3002</span></div>
-          <div><b>\u4EFB\u52A1\u53D1\u5E03</b><span>\u586B\u6807\u9898\u548C\u8BF4\u660E\uFF0C\u53D1\u5E03\u540E\u8FDB\u5165\u4EFB\u52A1\u5217\u8868\u3002</span></div>
-          <div><b>IDE</b><span>\u9876\u90E8\u5207\u6362\u540E\u662F\u6587\u4EF6\u6811 + \u7F16\u8F91\u5668 + \u7EC8\u7AEF\u3002</span></div>
+          <div><b>Task tracking</b><span>See running, waiting, and done tasks.</span></div>
+          <div><b>Publish task</b><span>Fill title and notes; it lands in the task list.</span></div>
+          <div><b>IDE</b><span>Top switch opens file tree + editor + terminal.</span></div>
         </div>
-        <div class="pv-web-foot">\u9AA8\u67B6\u5360\u4F4D \xB7 \u771F\u5B9E\u9875\u9762\u63A5\u5165\u65F6\u66FF\u6362\u8FD9\u4E00\u5C42</div>
+        <div class="pv-web-foot">Shell placeholder \xB7 replace when real pages land</div>
       </div>
     </div>
   </div>`;
 }
 function taskCard(task) {
-  const priority = { low: "\u4F4E", normal: "\u4E2D", high: "\u9AD8" }[task.priority];
+  const priority = { low: "Low", normal: "Medium", high: "High" }[task.priority];
   return `<div class="pv-task ${task.status}" data-task-id="${esc(task.id)}" role="button" tabindex="0">
     <div class="pv-task-top">
       ${statusDot(task.status)}
@@ -1049,7 +1049,7 @@ function taskCard(task) {
       <span class="pv-task-status ${statusClass(task.status)}">${TASK_STATUS_LABEL[task.status]}</span>
     </div>
     <p>${esc(task.description)}</p>
-    <div class="pv-task-meta">${esc(task.executor)} \xB7 \u4F18\u5148\u7EA7 ${priority} \xB7 ${esc(task.updatedAt)}</div>
+    <div class="pv-task-meta">${esc(task.executor)} \xB7 priority ${priority} \xB7 ${esc(task.updatedAt)}</div>
     <div class="pv-progress"><i style="width:${task.progress}%"></i></div>
   </div>`;
 }
@@ -1058,16 +1058,16 @@ function taskDetail(state) {
   if (task === void 0) return "";
   const session = state.sessions.find((item) => item.id === task.sessionId);
   return `<div class="pv-task-detail">
-    <div class="pv-detail-head"><span>\u4EFB\u52A1\u8BE6\u60C5</span>
-      <button class="pv-icon-btn" data-task-close="true" aria-label="\u5173\u95ED">\xD7</button>
+    <div class="pv-detail-head"><span>Task detail</span>
+      <button class="pv-icon-btn" data-task-close="true" aria-label="Close">\xD7</button>
     </div>
     <h3>${esc(task.title)}</h3>
     <p>${esc(task.description)}</p>
-    <div class="pv-kv"><span>\u72B6\u6001</span><b>${TASK_STATUS_LABEL[task.status]}</b></div>
-    <div class="pv-kv"><span>\u6267\u884C\u5668</span><b>${esc(task.executor)}</b></div>
-    <div class="pv-kv"><span>\u8FDB\u5EA6</span><b>${task.progress}%</b></div>
+    <div class="pv-kv"><span>Status</span><b>${TASK_STATUS_LABEL[task.status]}</b></div>
+    <div class="pv-kv"><span>Executor</span><b>${esc(task.executor)}</b></div>
+    <div class="pv-kv"><span>Progress</span><b>${task.progress}%</b></div>
     <div class="pv-kv"><span>ID</span><code>${esc(task.id)}</code></div>
-    ${session ? `<button class="pv-ghost wide" data-session-id="${esc(session.id)}">\u6253\u5F00\u5173\u8054\u4F1A\u8BDD</button>` : ""}
+    ${session ? `<button class="pv-ghost wide" data-session-id="${esc(session.id)}">Open linked session</button>` : ""}
   </div>`;
 }
 function tasks(state) {
@@ -1081,16 +1081,16 @@ function tasks(state) {
   };
   return `<div class="pv-tasks">
     <div class="pv-panel-head">
-      <div><div class="pv-kicker">TASK TRACKING</div><h2>\u4EFB\u52A1\u8FFD\u8E2A</h2></div>
-      <button class="pv-ghost" data-goto-publish="true">\uFF0B \u53D1\u5E03</button>
+      <div><div class="pv-kicker">TASK TRACKING</div><h2>Task tracking</h2></div>
+      <button class="pv-ghost" data-goto-publish="true">+ Publish</button>
     </div>
     <div class="pv-task-summary">
-      <span><b>${counts.running}</b> \u8FD0\u884C\u4E2D</span>
-      <span><b>${counts.waiting}</b> \u7B49\u5F85</span>
-      <span><b>${counts.queued}</b> \u6392\u961F</span>
+      <span><b>${counts.running}</b> running</span>
+      <span><b>${counts.waiting}</b> waiting</span>
+      <span><b>${counts.queued}</b> queued</span>
     </div>
     <div class="pv-task-list">
-      ${rows.length === 0 ? `<div class="pv-empty small">\u8FD9\u4E2A\u9879\u76EE\u8FD8\u6CA1\u6709\u4EFB\u52A1\u3002</div>` : rows.map(taskCard).join("")}
+      ${rows.length === 0 ? `<div class="pv-empty small">No tasks in this project yet.</div>` : rows.map(taskCard).join("")}
     </div>
     ${taskDetail(state)}
   </div>`;
@@ -1098,45 +1098,45 @@ function tasks(state) {
 function publish(state) {
   return `<div class="pv-publish">
     <div class="pv-panel-head">
-      <div><div class="pv-kicker">TASK PUBLISH</div><h2>\u53D1\u5E03\u4EFB\u52A1</h2></div>
-      <span class="pv-chip">\u9AA8\u67B6</span>
+      <div><div class="pv-kicker">TASK PUBLISH</div><h2>Publish task</h2></div>
+      <span class="pv-chip">Shell</span>
     </div>
-    <p class="pv-panel-sub">\u53D1\u5E03\u540E\u8FDB\u5165\u672C\u9879\u76EE\u7684\u4EFB\u52A1\u8FFD\u8E2A\uFF0C\u5E76\u5728\u5F53\u524D\u4F1A\u8BDD\u91CC\u7559\u4E00\u6761\u7CFB\u7EDF\u6D88\u606F\u3002</p>
+    <p class="pv-panel-sub">Publishing adds it to this project\u2019s task list and leaves a system message in the session.</p>
     <form id="publish-form">
-      <label class="pv-field"><span>\u6807\u9898</span>
-        <input id="publish-title" placeholder="\u4F8B\u5982\uFF1A\u8865\u4EFB\u52A1\u6536\u4EF6\u7BB1\u7684\u7A7A\u6001" autocomplete="off">
+      <label class="pv-field"><span>Title</span>
+        <input id="publish-title" placeholder="e.g. Add empty state for the task inbox" autocomplete="off">
       </label>
-      <label class="pv-field"><span>\u8BF4\u660E</span>
-        <textarea id="publish-desc" rows="4" placeholder="\u8981\u505A\u4EC0\u4E48\u3001\u9A8C\u6536\u662F\u4EC0\u4E48"></textarea>
+      <label class="pv-field"><span>Description</span>
+        <textarea id="publish-desc" rows="4" placeholder="What to do and how to accept it"></textarea>
       </label>
       <div class="pv-field-row">
-        <label class="pv-field"><span>\u6267\u884C\u5668</span>
+        <label class="pv-field"><span>Executor</span>
           <select id="publish-executor">
             <option>deepseek-v4</option>
             <option>claude-sonnet-4.5</option>
             <option>gpt-5.2</option>
-            <option>\u672A\u5206\u914D</option>
+            <option>Unassigned</option>
           </select>
         </label>
-        <label class="pv-field"><span>\u4F18\u5148\u7EA7</span>
+        <label class="pv-field"><span>Priority</span>
           <select id="publish-priority">
-            <option value="normal" selected>\u4E2D</option>
-            <option value="high">\u9AD8</option>
-            <option value="low">\u4F4E</option>
+            <option value="normal" selected>Medium</option>
+            <option value="high">High</option>
+            <option value="low">Low</option>
           </select>
         </label>
       </div>
-      <div class="pv-form-error" id="publish-error" hidden>\u6807\u9898\u548C\u8BF4\u660E\u90FD\u8981\u586B\u3002</div>
-      <button type="submit" class="pv-primary wide">\u53D1\u5E03\u4EFB\u52A1</button>
+      <div class="pv-form-error" id="publish-error" hidden>Title and description are required.</div>
+      <button type="submit" class="pv-primary wide">Publish task</button>
     </form>
-    <div class="pv-publish-note">\u9AA8\u67B6\u53EA\u628A\u4EFB\u52A1\u63D2\u8FDB\u53F3\u4FA7\u5217\u8868\uFF0C\u4E0D\u542F\u52A8\u6267\u884C\u5668\u3001\u4E0D\u5199\u540E\u7AEF\u3002</div>
+    <div class="pv-publish-note">Shell only inserts the task into the right list \u2014 no executor, no backend write.</div>
   </div>`;
 }
 function rightPanel(state) {
   const tabs = [
-    { id: "browser", label: "\u6D4F\u89C8\u5668" },
-    { id: "tasks", label: "\u4EFB\u52A1" },
-    { id: "publish", label: "\u53D1\u5E03" }
+    { id: "browser", label: "Browser" },
+    { id: "tasks", label: "Tasks" },
+    { id: "publish", label: "Publish" }
   ];
   const body = state.rightTab === "browser" ? browser(state) : state.rightTab === "tasks" ? tasks(state) : publish(state);
   return `<aside class="pv-right">
@@ -1184,7 +1184,7 @@ function editor(state) {
   const lines = (file?.content ?? "").split("\n");
   return `<main class="pv-ide-main">
     <div class="pv-editor-tabs">
-      <div class="pv-editor-tab active"><span>${file?.name.endsWith(".py") ? "Py" : "Md"}</span>${esc(file?.name ?? "\u672A\u6253\u5F00\u6587\u4EF6")}<span>\xD7</span></div>
+      <div class="pv-editor-tab active"><span>${file?.name.endsWith(".py") ? "Py" : "Md"}</span>${esc(file?.name ?? "No file open")}<span>\xD7</span></div>
       <div class="pv-editor-spacer"></div>
       <span class="pv-editor-path">${esc(file?.path ?? "")}</span>
     </div>
@@ -1194,10 +1194,10 @@ function editor(state) {
     </div>
     <div class="pv-statusbar">
       <span>Python</span><span>UTF-8</span><span>Ln 1, Col 1</span>
-      <span class="pv-statusbar-spacer"></span><span>\u9AA8\u67B6 \xB7 \u53EA\u8BFB</span>
+      <span class="pv-statusbar-spacer"></span><span>Shell \xB7 read-only</span>
     </div>
     <div class="pv-terminal">
-      <div class="pv-terminal-head"><span>\u7EC8\u7AEF</span><span>\u2304</span></div>
+      <div class="pv-terminal-head"><span>Terminal</span><span>\u2304</span></div>
       <pre><span class="pv-term-prompt">reassay@preview</span> <span class="pv-term-path">~/MyAgi</span>
 $ uv run python -m reassay.kernel.server --state .state --paths docs --open
 Reassay  http://127.0.0.1:60368
@@ -1215,7 +1215,7 @@ function ideExplorer(state) {
     <div class="pv-tree">${tree(state.files, state.openFile)}</div>
     <div class="pv-sidebar-foot">
       <span class="pv-avatar tiny">Q</span>
-      <span><b>\u53EA\u8BFB\u9AA8\u67B6</b><small>\u6CA1\u6709\u771F\u5B9E\u6587\u4EF6\u7CFB\u7EDF</small></span>
+      <span><b>Read-only shell</b><small>No real filesystem</small></span>
       <span class="pv-foot-dot"></span>
     </div>
   </aside>`;
@@ -1241,19 +1241,19 @@ function renderSessionList(state) {
   return sessionList(state);
 }
 var TICK_KIND_LABEL = {
-  read: "\u8BFB\u53D6",
-  write: "\u5199\u5165",
-  task: "\u4EFB\u52A1",
-  verify: "\u6838\u9A8C",
-  system: "\u7CFB\u7EDF"
+  read: "Read",
+  write: "Write",
+  task: "Task",
+  verify: "Verify",
+  system: "System"
 };
 var TICK_RANGE_LABEL = {
-  today: "\u4ECA\u5929",
-  "7d": "7 \u5929",
-  all: "\u5168\u90E8"
+  today: "Today",
+  "7d": "7 days",
+  all: "All"
 };
 function timeText(at) {
-  return new Date(at * 1e3).toLocaleTimeString("zh-CN", {
+  return new Date(at * 1e3).toLocaleTimeString("en-US", {
     hour: "2-digit",
     minute: "2-digit"
   });
@@ -1268,9 +1268,9 @@ function dayLabel(at) {
     date.getDate()
   );
   const diff = Math.round((start.getTime() - startOfDay.getTime()) / 864e5);
-  if (diff === 0) return "\u4ECA\u5929";
-  if (diff === 1) return "\u6628\u5929";
-  return `${date.getMonth() + 1} \u6708 ${date.getDate()} \u65E5`;
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return `${date.toLocaleString("en-US", { month: "short" })} ${date.getDate()}`;
 }
 function localDate(at) {
   const date = new Date(at * 1e3);
@@ -1301,7 +1301,7 @@ function renderTickList(state) {
   const all = filteredTicks(state);
   const visible = all.slice(0, state.tickLimit);
   if (visible.length === 0) {
-    return `<div class="pv-empty small">\u6CA1\u6709\u5339\u914D\u7684\u6B65\u9AA4\u3002\u8BD5\u8BD5\u6E05\u7A7A\u641C\u7D22\u6216\u653E\u5BBD\u65F6\u95F4\u3002</div>`;
+    return `<div class="pv-empty small">No matching steps. Clear search or widen the time range.</div>`;
   }
   let previousDay = "";
   const rows = visible.map((tick) => {
@@ -1315,20 +1315,20 @@ function renderTickList(state) {
         <span class="pv-tick-top">
           <span class="pv-tick-time">${timeText(tick.at)}</span>
           <span class="pv-tick-kind ${tick.kind}">${TICK_KIND_LABEL[tick.kind]}</span>
-          ${tick.outcome === "ok" ? "" : `<span class="pv-tick-outcome ${tick.outcome}">${tick.outcome === "denied" ? "\u62D2\u7EDD" : "\u90E8\u5206"}</span>`}
+          ${tick.outcome === "ok" ? "" : `<span class="pv-tick-outcome ${tick.outcome}">${tick.outcome === "denied" ? "Denied" : "Partial"}</span>`}
           <span class="pv-tick-no">#${tick.index}</span>
         </span>
         <span class="pv-tick-title">${esc(tick.title)}</span>
-        <span class="pv-tick-meta">${esc(tick.taskTitle)} \xB7 ${changed} \u6587\u4EF6 \xB7 ${reads} \u8BFB\u53D6</span>
+        <span class="pv-tick-meta">${esc(tick.taskTitle)} \xB7 ${changed} files \xB7 ${reads} reads</span>
       </button>`;
   }).join("");
-  const more = all.length > state.tickLimit ? `<button class="pv-load-more" data-tick-more="true">\u52A0\u8F7D\u66F4\u591A\uFF08${all.length - state.tickLimit}\uFF09</button>` : "";
+  const more = all.length > state.tickLimit ? `<button class="pv-load-more" data-tick-more="true">Load more (${all.length - state.tickLimit})</button>` : "";
   return `${rows}${more}`;
 }
 function viewSwitch(state) {
-  return `<div class="pv-view-switch" role="tablist" aria-label="\u5DE6\u680F\u89C6\u56FE">
-    <button class="${state.sidebarView === "sessions" ? "active" : ""}" data-sidebar-view="sessions">\u4F1A\u8BDD</button>
-    <button class="${state.sidebarView === "timeline" ? "active" : ""}" data-sidebar-view="timeline">\u65F6\u95F4\u7EBF</button>
+  return `<div class="pv-view-switch" role="tablist" aria-label="Sidebar view">
+    <button class="${state.sidebarView === "sessions" ? "active" : ""}" data-sidebar-view="sessions">Sessions</button>
+    <button class="${state.sidebarView === "timeline" ? "active" : ""}" data-sidebar-view="timeline">Timeline</button>
   </div>`;
 }
 function timelineSidebar(state) {
@@ -1337,7 +1337,7 @@ function timelineSidebar(state) {
   const ranges = ["today", "7d", "all"];
   return `<label class="pv-search">
       <span>\u2315</span>
-      <input id="tick-search" placeholder="\u641C\u7D22 task / intent / \u6807\u9898" spellcheck="false"
+      <input id="tick-search" placeholder="Search task / intent / title" spellcheck="false"
         value="${esc(state.tickQuery)}">
     </label>
     <div class="pv-tick-filters">
@@ -1346,19 +1346,19 @@ function timelineSidebar(state) {
     (range) => `<button class="${state.tickRange === range ? "active" : ""}" data-tick-range="${range}">${TICK_RANGE_LABEL[range]}</button>`
   ).join("")}
       </div>
-      <select id="tick-kind" class="pv-kind-select" aria-label="\u6B65\u9AA4\u7C7B\u578B">
-        <option value="all" ${state.tickKind === "all" ? "selected" : ""}>\u5168\u90E8\u7C7B\u578B</option>
-        <option value="write" ${state.tickKind === "write" ? "selected" : ""}>\u5199\u5165</option>
-        <option value="read" ${state.tickKind === "read" ? "selected" : ""}>\u8BFB\u53D6</option>
-        <option value="task" ${state.tickKind === "task" ? "selected" : ""}>\u4EFB\u52A1</option>
-        <option value="verify" ${state.tickKind === "verify" ? "selected" : ""}>\u6838\u9A8C</option>
+      <select id="tick-kind" class="pv-kind-select" aria-label="Step kind">
+        <option value="all" ${state.tickKind === "all" ? "selected" : ""}>All kinds</option>
+        <option value="write" ${state.tickKind === "write" ? "selected" : ""}>Write</option>
+        <option value="read" ${state.tickKind === "read" ? "selected" : ""}>Read</option>
+        <option value="task" ${state.tickKind === "task" ? "selected" : ""}>Task</option>
+        <option value="verify" ${state.tickKind === "verify" ? "selected" : ""}>Verify</option>
       </select>
     </div>
     <label class="pv-date">
-      <span>\u65E5\u671F</span>
+      <span>Date</span>
       <input type="date" id="tick-date" value="${esc(state.tickDate)}">
     </label>
-    <div class="pv-tick-count">\u6700\u8FD1 ${shown} / ${all.length} \u62CD</div>
+    <div class="pv-tick-count">Latest ${shown} / ${all.length} ticks</div>
     <div class="pv-tick-list" id="tick-list">${renderTickList(state)}</div>`;
 }
 
@@ -1369,7 +1369,7 @@ function nextId(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${sequence}`;
 }
 function now() {
-  return (/* @__PURE__ */ new Date()).toLocaleTimeString("zh-CN", {
+  return (/* @__PURE__ */ new Date()).toLocaleTimeString("en-US", {
     hour: "2-digit",
     minute: "2-digit"
   });
@@ -1429,8 +1429,8 @@ function createPreviewStore(seed) {
     const item = {
       id: nextId("s"),
       projectId,
-      title: "\u65B0\u4F1A\u8BDD",
-      preview: "\u8FD8\u6CA1\u6709\u6D88\u606F",
+      title: "New session",
+      preview: "No messages yet",
       time: now(),
       day: "today"
     };
@@ -1587,18 +1587,18 @@ function createPreviewStore(seed) {
           priority: action.priority,
           executor: action.executor,
           progress: 0,
-          updatedAt: "\u521A\u521A"
+          updatedAt: "Just now"
         };
         state.tasks.unshift(task);
         state.messages.push({
           id: nextId("m"),
           sessionId: state.sessionId,
           role: "system",
-          content: `\u4EFB\u52A1\u5DF2\u53D1\u5E03\uFF1A${title}`,
+          content: `Task published: ${title}`,
           at: now(),
           taskId: task.id
         });
-        touch(state.sessionId, `\u4EFB\u52A1\u5DF2\u53D1\u5E03\uFF1A${title}`);
+        touch(state.sessionId, `Task published: ${title}`);
         state.rightTab = "tasks";
         state.taskDetailId = task.id;
         break;
@@ -1672,7 +1672,7 @@ function sendMessage() {
     store.dispatch({
       type: "assistant-reply",
       sessionId,
-      text: "\u6536\u5230\u3002\u8FD9\u662F\u9AA8\u67B6\u91CC\u7684\u5360\u4F4D\u56DE\u590D\u2014\u2014\u771F\u6B63\u63A5\u5165\u6A21\u578B\u540E\uFF0C\u8FD9\u91CC\u4F1A\u6D41\u5F0F\u8FD4\u56DE\u3002\u4F60\u53EF\u4EE5\u5148\u70B9\u53F3\u4FA7\u300C\u4EFB\u52A1\u300D\u770B\u53D1\u5E03\u7ED3\u679C\uFF0C\u6216\u5207\u5230 IDE \u6A21\u5F0F\u770B\u5E03\u5C40\u3002"
+      text: "Got it. This is a placeholder reply in the shell \u2014 once a model is wired in, answers stream here. Open Tasks on the right to see publish results, or switch to IDE mode for layout."
     });
     paint();
     focusComposer();
@@ -1689,7 +1689,7 @@ function tickListOnly() {
   const count = document.querySelector(".pv-tick-count");
   if (count !== null) {
     const all = filteredTicks(state);
-    count.textContent = `\u6700\u8FD1 ${Math.min(all.length, state.tickLimit)} / ${all.length} \u62CD`;
+    count.textContent = `Latest ${Math.min(all.length, state.tickLimit)} / ${all.length} ticks`;
   }
 }
 root.addEventListener("click", (event) => {
@@ -1959,7 +1959,7 @@ root.addEventListener("submit", (event) => {
       type: "publish-task",
       title: titleValue,
       description: descValue,
-      executor: executor?.value ?? "\u672A\u5206\u914D",
+      executor: executor?.value ?? "Unassigned",
       priority: priority?.value ?? "normal"
     });
     paint();

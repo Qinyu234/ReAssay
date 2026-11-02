@@ -64,14 +64,14 @@ export function toast(message: string): void {
 }
 
 export function setConnection(ok: boolean): void {
-  el.connection.textContent = ok ? "本地 HTTP 已连接" : "连接断开";
+  el.connection.textContent = ok ? "Local HTTP connected" : "Disconnected";
   el.connection.style.color = ok ? "#659447" : "#b94040";
 }
 
 /** 右侧阅读器：**内容由调用方给**，这里只负责开关与摆位。 */
 export function showReader(title: string): void {
   el.readerPath.textContent = title;
-  el.readerBody.textContent = "读取中…";
+  el.readerBody.textContent = "Reading…";
   el.readerEdit.hidden = true;
   el.reader.hidden = false;
 }
@@ -101,7 +101,7 @@ export function renderTasks(view: ViewState, taskId: string | null): string | nu
       : null;
   el.taskSelect.innerHTML =
     tasks.length === 0
-      ? '<option value="">无任务</option>'
+      ? '<option value="">No tasks</option>'
       : tasks
           .map((task) => {
             const mark =
@@ -127,7 +127,7 @@ export function renderExecutions(view: ViewState, taskId: string | null): void {
   el.execCount.textContent = String(rows.length);
   el.execList.innerHTML =
     rows.length === 0
-      ? '<div class="mini"><span>还没有执行</span></div>'
+      ? '<div class="mini"><span>No executions yet</span></div>'
       : rows
           .map(
             (item) =>
@@ -153,20 +153,20 @@ export function renderPanel(state: PanelState): void {
   el.list.innerHTML = renderSnapshots(view, state.selected);
   el.count.textContent = String(view.snapshots.length);
   el.pendingBadge.textContent = String(view.pending.length);
-  el.pendingCount.textContent = `${view.pending.length} 个待办`;
-  el.workspace.textContent = view.paths.join(", ") || "工作区";
+  el.pendingCount.textContent = `${view.pending.length} pending`;
+  el.workspace.textContent = view.paths.join(", ") || "Workspace";
 
   if (tab === "tasks") {
     const open = view.tasks.filter((item) => item.status === "open").length;
     const failed = view.tasks.filter((item) => item.status === "failed").length;
     const hangup = view.tasks.filter((item) => item.status === "hangup").length;
-    el.title.textContent = "任务";
+    el.title.textContent = "Tasks";
     el.kicker.textContent = "TASK INDEX";
     el.chips.innerHTML = [
-      `<span class="chip">全部 <b>${view.tasks.length}</b></span>`,
-      `<span class="chip">进行中 <b>${open}</b></span>`,
-      `<span class="chip">失败 <b>${failed}</b></span>`,
-      `<span class="chip">挂起 <b>${hangup}</b></span>`,
+      `<span class="chip">All <b>${view.tasks.length}</b></span>`,
+      `<span class="chip">Open <b>${open}</b></span>`,
+      `<span class="chip">Failed <b>${failed}</b></span>`,
+      `<span class="chip">Hangup <b>${hangup}</b></span>`,
     ].join("");
     el.content.innerHTML = renderTasksTab(view, state.taskId, state.detail ?? null);
   } else if (snapshot !== null) {
@@ -177,19 +177,19 @@ export function renderPanel(state: PanelState): void {
         : "HISTORICAL SNAPSHOT";
     el.chips.innerHTML = [
       snapshot.snapshot_id === view.current
-        ? '<span class="chip"><b>当前</b></span>'
+        ? '<span class="chip"><b>Current</b></span>'
         : "",
-      `<span class="chip">父 <b>${esc(short(snapshot.parent ?? "—", 10))}</b></span>`,
-      `<span class="chip">文件 <b>${snapshot.paths.length}</b></span>`,
-      `<span class="chip">变化 <b>${snapshot.changes.length}</b></span>`,
+      `<span class="chip">Parent <b>${esc(short(snapshot.parent ?? "—", 10))}</b></span>`,
+      `<span class="chip">Files <b>${snapshot.paths.length}</b></span>`,
+      `<span class="chip">Changes <b>${snapshot.changes.length}</b></span>`,
     ]
       .filter(Boolean)
       .join("");
     el.content.innerHTML = renderContent(view, snapshot, tab);
   } else {
-    el.title.textContent = "没有快照";
+    el.title.textContent = "No snapshots";
     el.chips.innerHTML = "";
-    el.content.innerHTML = '<div class="empty">还没有状态。</div>';
+    el.content.innerHTML = '<div class="empty">No state yet.</div>';
   }
 
   const current =

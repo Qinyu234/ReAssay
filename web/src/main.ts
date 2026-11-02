@@ -63,7 +63,7 @@ async function openFile(path: string): Promise<void> {
       allowEditInReader(true);
     }
   } catch (error) {
-    fillReader(readerError(error, "读取失败：服务不可达"));
+    fillReader(readerError(error, "Read failed: service unreachable"));
   }
 }
 
@@ -85,7 +85,7 @@ async function openDiff(path: string, kind: string | undefined): Promise<void> {
   if (snapshot === null) return;
   const beforeSnapshot = kind === "added" ? null : snapshot.parent;
   const afterSnapshot = kind === "removed" ? null : snapshot.snapshot_id;
-  showReader(`${path} · 差异`);
+  showReader(`${path} · diff`);
   readerFile = null;
   try {
     const [before, after] = await Promise.all([
@@ -93,7 +93,7 @@ async function openDiff(path: string, kind: string | undefined): Promise<void> {
       readOrEmpty(afterSnapshot, path),
     ]);
     if (before === null && after === null) {
-      fillReader("两个快照里都没有这个文件。");
+      fillReader("File not present in either snapshot.");
       return;
     }
     const lines = lineDiff(before ?? "", after ?? "");
@@ -108,7 +108,7 @@ async function openDiff(path: string, kind: string | undefined): Promise<void> {
       true,
     );
   } catch (error) {
-    fillReader(readerError(error, "读取失败：服务不可达"));
+    fillReader(readerError(error, "Read failed: service unreachable"));
   }
 }
 
@@ -123,7 +123,7 @@ async function openExecution(executionId: string): Promise<void> {
   try {
     fillReader(JSON.stringify(await api.execution(executionId), null, 2));
   } catch (error) {
-    fillReader(readerError(error, "读取失败：服务不可达"));
+    fillReader(readerError(error, "Read failed: service unreachable"));
   }
 }
 
@@ -145,7 +145,7 @@ async function loadTaskDetail(): Promise<void> {
     taskDetail = null;
     taskDetailFor = null;
     if (error instanceof ApiError) {
-      toast(`读取任务失败：${error.code}`);
+      toast(`Failed to load task: ${error.code}`);
     }
   }
   if (tab === "tasks") renderAll();
@@ -163,12 +163,12 @@ async function createTask(name: string): Promise<void> {
     el.taskName.value = "";
     await load();
     if (tab === "tasks") void loadTaskDetail();
-    toast(`任务：${task.name}`);
+    toast(`Task: ${task.name}`);
   } catch (error) {
     toast(
       error instanceof ApiError
-        ? `建任务失败：${error.code}`
-        : "建任务失败：服务不可达",
+        ? `Failed to create task: ${error.code}`
+        : "Failed to create task: service unreachable",
     );
   }
 }
@@ -200,7 +200,7 @@ async function load(): Promise<void> {
   } catch (error) {
     setConnection(false);
     if (error instanceof ApiError) {
-      toast(`读取失败：${error.code}`);
+      toast(`Read failed: ${error.code}`);
     }
   }
 }
@@ -225,7 +225,7 @@ async function send(command: string): Promise<void> {
   if (busy) return;
   busy = true;
   el.write.disabled = true;
-  el.status.textContent = "提交中…";
+  el.status.textContent = "Submitting…";
   try {
     const result = await api.submit(commandRequest(command));
     lastCommand = command;
@@ -234,7 +234,7 @@ async function send(command: string): Promise<void> {
         ? `ok · ${short(result.snapshot, 8)}`
         : `${result.status} · ${result.refusal}`;
     if (result.status === "ok") {
-      toast(`写入成功 · ${short(result.snapshot, 10)}`);
+      toast(`Write ok · ${short(result.snapshot, 10)}`);
       el.feedback.hidden = true;
       el.payload.value = "";
       selected = result.snapshot;
@@ -249,7 +249,7 @@ async function send(command: string): Promise<void> {
       toast(`${error.status} ${error.code}: ${error.message}`);
       el.status.textContent = `${error.status} ${error.code}`;
     } else {
-      toast("提交失败：服务不可达");
+      toast("Submit failed: service unreachable");
     }
   } finally {
     busy = false;
@@ -270,11 +270,11 @@ async function checkpoint(): Promise<void> {
     toast(
       result.commit
         ? `checkpoint ${short(result.commit, 10)}`
-        : "没有新快照可提交",
+        : "No new snapshot to commit",
     );
   } catch (error) {
     if (error instanceof ApiError) {
-      toast(`checkpoint 失败：${error.code}`);
+      toast(`checkpoint failed: ${error.code}`);
     }
   } finally {
     el.checkpoint.disabled = false;
@@ -284,7 +284,7 @@ async function checkpoint(): Promise<void> {
 async function forkSnapshot(): Promise<void> {
   const snapshot = selectedSnapshot();
   if (snapshot === null) {
-    toast("先选一个快照");
+    toast("Select a snapshot first");
     return;
   }
   el.fork.disabled = true;
@@ -294,8 +294,8 @@ async function forkSnapshot(): Promise<void> {
   } catch (error) {
     toast(
       error instanceof ApiError
-        ? `fork 失败：${error.code}`
-        : "fork 失败：服务不可达",
+        ? `fork failed: ${error.code}`
+        : "fork failed: service unreachable",
     );
   } finally {
     el.fork.disabled = false;
@@ -321,21 +321,21 @@ document.querySelectorAll<HTMLButtonElement>(".tab").forEach((button) => {
 
 el.write.addEventListener("click", () => {
   if (taskId === null) {
-    toast("先新建任务");
+    toast("Create a task first");
     el.taskName.hidden = false;
     el.taskName.focus();
     return;
   }
   const target = el.target.value.trim();
   if (target === "") {
-    toast("先填路径");
+    toast("Enter a path first");
     return;
   }
   let command: string;
   try {
     command = buildCommand(target, el.payload.value);
   } catch (error) {
-    toast(error instanceof Error ? error.message : "指令不合法");
+    toast(error instanceof Error ? error.message : "Invalid command");
     return;
   }
   void send(command);
@@ -387,7 +387,7 @@ el.readerClose.addEventListener("click", closeReaderView);
 el.readerEdit.addEventListener("click", () => {
   if (readerFile === null || view === null) return;
   if (readerFile.snapshot !== view.current) {
-    toast("只能编辑当前快照里的文件");
+    toast("Only files in the current snapshot can be edited");
     return;
   }
   el.target.value = readerFile.path;
@@ -395,7 +395,7 @@ el.readerEdit.addEventListener("click", () => {
   const path = readerFile.path;
   closeReaderView();
   el.payload.focus();
-  toast(`已载入编辑器：${path}`);
+  toast(`Loaded into editor: ${path}`);
 });
 el.reader.addEventListener("click", (event) => {
   if (event.target === el.reader) closeReaderView();
