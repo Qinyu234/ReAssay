@@ -52,4 +52,6 @@ await cp("src/style.css", "dist/app.css");
 await cp("src/preview/style.css", "dist/preview.css");
 await cp("src/edit/style.css", "dist/edit.css");
 await cp("src/brief/style.css", "dist/brief.css");
+// Assay v0.1 design prototype (source of truth under docs/design/prototypes/)
+await cp("../docs/design/prototypes/assay.html", "dist/assay.html");
 console.log("built web/dist");

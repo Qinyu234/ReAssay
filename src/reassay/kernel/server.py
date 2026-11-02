@@ -221,6 +221,8 @@ class _Handler(BaseHTTPRequestHandler):
             relative = "edit.html"
         elif path in ("/brief", "/brief/"):
             relative = "brief.html"
+        elif path in ("/assay", "/assay/"):
+            relative = "assay.html"
         else:
             relative = path.lstrip("/")
         candidate = (web_dir / relative).resolve()

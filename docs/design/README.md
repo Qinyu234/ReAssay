@@ -40,7 +40,8 @@ Kernel contracts (`docs/01`, `docs/06`) are **not** redesigned here. Design comp
 |---|---|
 | `/edit` | Early **Edit** engineering spike — usable for flow reference, **not** visual final |
 | `/brief` | Early **Brief** engineering spike (project/session/composer/model/browser/files) — **not** visual final |
+| `/assay` | **Assay v0.1 design prototype** (static hi-fi from `prototypes/assay.html`) — reviewable in-app; **not** kernel-backed |
 | `/preview` | Heavier Brief-shaped mock — structure hint only |
-| `/` | Legacy **ops / snapshot console** — **do not** treat as Assay; product owner rejects this as the Assay direction |
+| `/` | Legacy **ops / snapshot console** — **do not** treat as Assay product direction |
 
 Screenshots of spikes may be outdated; prefer this folder’s brief over live pixels.

@@ -95,7 +95,7 @@ function faceNav(active) {
   return `<nav class="faces" aria-label="Faces">
     ${item("edit", "/edit", "Edit")}
     ${item("brief", "/brief", "Brief")}
-    ${item("assay", "/", "Assay", "Legacy ops console \u2014 not the Assay design target")}
+    ${item("assay", "/assay", "Assay", "Design prototype v0.1 \u2014 not kernel-backed")}
   </nav>`;
 }
 function humanInboxTasks(tasks2) {

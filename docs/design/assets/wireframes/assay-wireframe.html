@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Assay — Wireframe (lo-fi)</title>
+<style>
+  :root { --ink:#333; --line:#999; --fill:#e8e8e8; --fill2:#f4f4f4; }
+  * { box-sizing:border-box; margin:0; font:12px/1.4 "Segoe UI",system-ui,sans-serif; color:var(--ink); }
+  body { background:#ccc; padding:24px; }
+  .switch { margin-bottom:16px; }
+  .switch button { padding:6px 14px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  .switch button.on { background:#333; color:#fff; }
+  .frame { margin:0 auto; background:#fff; border:1px solid var(--line); }
+  .w1440 { width:1440px; } .w960 { width:960px; }
+  .box { border:1px solid var(--line); background:var(--fill2); display:flex; align-items:center; justify-content:center; text-align:center; color:#666; }
+  .topbar { height:44px; display:flex; align-items:center; gap:12px; padding:0 16px; border-bottom:1px solid var(--line); background:var(--fill); }
+  .pill { border:1px solid var(--line); background:#fff; padding:4px 10px; }
+  .layout { display:grid; grid-template-columns: 240px 1fr 320px; height:calc(100vh - 140px); min-height:640px; }
+  .w960 .layout { grid-template-columns: 200px 1fr 280px; }
+  .col { border-right:1px solid var(--line); padding:12px; display:flex; flex-direction:column; gap:8px; }
+  .col:last-child { border-right:0; }
+  .canvas { position:relative; background:#fafafa; overflow:hidden; }
+  .node { position:absolute; border:1px solid var(--line); background:#fff; padding:8px 12px; font-size:11px; }
+  .edge { position:absolute; height:1px; background:#aaa; transform-origin:left center; }
+  .toolbar { position:absolute; top:12px; left:12px; display:flex; gap:6px; }
+  .h { font-weight:600; color:#333; text-transform:uppercase; letter-spacing:.06em; font-size:10px; }
+  .tag { display:inline-block; border:1px dashed #999; padding:2px 6px; font-size:10px; color:#777; }
+  .note { max-width:1440px; margin:12px auto 0; color:#555; }
+  .small { height:28px; } .mid { height:64px; } .tall { height:110px; }
+</style>
+</head>
+<body>
+<div class="switch">
+  <button class="on" data-w="w1440">1440 desktop</button>
+  <button data-w="w960">960 narrow</button>
+</div>
+
+<div class="frame w1440" id="frame">
+  <div class="topbar">
+    <span class="pill">Reassay</span>
+    <span class="pill">Face switcher: Edit · Brief · <b>Assay</b></span>
+    <span style="flex:1"></span>
+    <span class="pill">Human tasks inbox (collapsible) ▾</span>
+    <span class="pill">Sync ●</span>
+  </div>
+  <div class="layout">
+    <!-- LEFT: runs / history pointers -->
+    <div class="col">
+      <span class="h">Experiments</span>
+      <div class="box small">Search / filter</div>
+      <div class="box mid">Experiment list (named runs, not serial dumps)</div>
+      <span class="h">Focus pointers</span>
+      <div class="box tall">HEAD · baseline · best-so-far<br>(deep history, pointer view)</div>
+      <span class="h">Published tasks</span>
+      <div class="box mid">Task chips — pickable from all faces</div>
+    </div>
+
+    <!-- CENTER: graph canvas -->
+    <div class="col" style="padding:0;">
+      <div class="canvas" style="flex:1;">
+        <div class="toolbar">
+          <span class="pill">Layout ▾</span><span class="pill">Zoom</span><span class="pill">Compare</span>
+        </div>
+        <div class="node" style="left:60px; top:80px;">baseline<br><span class="tag">q 0.71 · $0.042</span></div>
+        <div class="node" style="left:280px; top:60px;">opt: tool-set B<br><span class="tag">q 0.78</span></div>
+        <div class="node" style="left:280px; top:160px;">opt: budget×2<br><span class="tag">q 0.74</span></div>
+        <div class="node" style="left:520px; top:90px;">opt: model M2<br><span class="tag">q 0.83 · running…</span></div>
+        <div class="edge" style="left:180px; top:105px; width:100px;"></div>
+        <div class="edge" style="left:180px; top:120px; width:110px; transform:rotate(14deg);"></div>
+        <div class="edge" style="left:400px; top:85px; width:120px; transform:rotate(4deg);"></div>
+        <div class="box" style="position:absolute; right:16px; bottom:16px; width:200px; height:90px;">Minimap / legend</div>
+      </div>
+      <div class="box" style="height:120px; border-left:0; border-right:0; border-bottom:0;">
+        Bottom strip (collapsed by default): selected-node diff / log peek — NOT a firehose
+      </div>
+    </div>
+
+    <!-- RIGHT: operator -->
+    <div class="col">
+      <span class="h">Operator</span>
+      <div class="box mid">Backtest loop control: run / pause · budget · rate</div>
+      <span class="h">Knobs</span>
+      <div class="box mid">Model picker + thinking/effort</div>
+      <div class="box mid">Tool registry (checkbox set)</div>
+      <span class="h">Objective</span>
+      <div class="box mid">quality · cost · latency weights</div>
+      <span class="h">Actions</span>
+      <div class="box small">Fork node · Compare · Promote to Edit/Brief</div>
+    </div>
+  </div>
+</div>
+
+<p class="note">
+  Lo-fi structure only. Key moves vs legacy ops console: graph canvas is the hero; serial history is pointer-based;
+  operator role is a persistent right column; inbox lives in shared chrome. Bottom strip is collapsed by default to keep "one composition per viewport".
+</p>
+
+<script>
+  const frame = document.getElementById('frame');
+  document.querySelectorAll('.switch button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.switch button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    frame.className = 'frame ' + b.dataset.w;
+  });
+</script>
+</body>
+</html>
