@@ -337,6 +337,17 @@ def _stat_blob_arguments(args: tuple[str, ...]) -> Arguments:
     return args[0], ()
 
 
+def exec_append_arguments(args: tuple[str, ...]) -> Arguments:
+    """`exec_append <path> "<text>"`：把正文**追加**到文件末尾（仿 Pi append）。
+
+    不进最小读写工具集的"新工具"叙事——它是**执行类形态**之一，走 EXECUTE
+    权限；真正改的是文件，CAS 与逆元仍按写原语。
+    """
+    if len(args) != 2:
+        raise ValueError('用法：exec_append <path> "<text>"')
+    return args[0], (("data", args[1]),)
+
+
 #: **唯一的表。** 加一条 = 加一行，改一处。
 IMPLEMENTED: tuple[Tool, ...] = (
     Tool(
@@ -450,6 +461,19 @@ IMPLEMENTED: tuple[Tool, ...] = (
         capability="copy_path",
         mutates=True,
         summary="复制一个文件；内容已在对象库里，不重复存。逆元是快照恢复。",
+    ),
+    # ---------------------------------------------------------------- 执行形态（不扩最小读写集）
+    Tool(
+        prefix="exec_append",
+        tool="ExecAppend",
+        permission=Permission.EXECUTE,
+        arguments=exec_append_arguments,
+        capability="exec_append",
+        mutates=True,
+        summary=(
+            "仿 Pi append：把正文追加到文件末尾。"
+            "执行类形态，不往最小 read/write/edit 集里加新前缀语义。"
+        ),
     ),
 )
 

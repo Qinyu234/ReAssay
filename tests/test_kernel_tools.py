@@ -37,6 +37,8 @@ def test_table_has_exactly_the_shipped_prefixes() -> None:
         "restore_path",
         "move_path",
         "copy_path",
+        # 执行形态（仿 Pi append）；不扩最小 read/write/edit 语义集。
+        "exec_append",
     )
 
 
@@ -73,9 +75,10 @@ def test_new_readers_are_read_only() -> None:
         assert entry.observes is True
 
 
-def test_no_execute_tool_is_registered_yet() -> None:
-    """执行类**一个都没有**：`run_exec` 还没设计（注册表也没有）。"""
-    assert tools.DEFAULT.by_permission(Permission.EXECUTE) == ()
+def test_execute_form_is_exec_append_only() -> None:
+    """执行类只走 `exec_append`（仿 Pi append）；`run_exec` 仍不做。"""
+    assert tools.DEFAULT.by_permission(Permission.EXECUTE) == ("exec_append",)
+    assert "run_exec" not in tools.DEFAULT
 
 
 def test_design_sheet_prefixes_are_not_registered() -> None:

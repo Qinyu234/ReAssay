@@ -65,7 +65,8 @@ from .state import (
     Version,
     VersionedWorkspace,
 )
-from . import content_ref, editing, paths, replay, tools
+from . import content_ref, editing, paths, permissions, replay, tools
+from .secrets import SecretScope
 from .trace import TraceContext
 
 __all__ = [
@@ -376,11 +377,13 @@ class Kernel:
         facts: FactLog | None = None,
         journal: ActionJournal | None = None,
         persist_snapshot: Callable[[StateSnapshot], None] | None = None,
+        secrets: SecretScope | None = None,
     ) -> None:
         self._workspace = workspace
         self._persist_snapshot = persist_snapshot
         self._budget = budget
         self._clock: Callable[[], float] = clock if clock is not None else time.time
+        self._secrets = secrets if secrets is not None else SecretScope.empty()
         self._registry = CapabilityRegistry()
         # **能力从这里登记**：`tools` 表说有哪些前缀、改不改世界、有没有观察，
         # 这里只补内核需要的那部分（版本、逆元）。加一个前缀 = 表里加一行。
@@ -415,7 +418,42 @@ class Kernel:
             ("restore_path", 1): _handle_restore,
             ("move_path", 1): _handle_move,
             ("copy_path", 1): _handle_copy,
+            ("exec_append", 1): _handle_exec_append,
         }
+
+    @property
+    def secrets(self) -> SecretScope:
+        return self._secrets
+
+    def _permission_deny(
+        self,
+        request: Request,
+        capability: Capability,
+        trace: TraceContext,
+        snapshot: str,
+    ) -> Result | None:
+        """查注册表权限类 → `permissions.check`。拒绝则返回 Result，放行返回 None。"""
+        try:
+            entry = tools.DEFAULT.get(capability.name)
+        except KeyError:
+            return None
+        policy = permissions.policy_for(
+            permissions.PermissionClass(entry.permission.value),
+            secrets=self._secrets,
+        )
+        # stat_blob 的 target 是内容地址，不是路径——机密范围按路径定，跳过。
+        target = request.target if capability.name != "stat_blob" else ""
+        verdict = policy.check(subject=request.subject, target=target or ".")
+        if verdict.allowed:
+            return None
+        return self._deny(
+            request,
+            trace,
+            snapshot,
+            Refusal.INVALID_REQUEST,
+            verdict.detail,
+            reason=verdict.reason,
+        )
 
     # ------------------------------------------------------------- 装配
 
@@ -544,6 +582,12 @@ class Kernel:
                 Refusal.OUT_OF_SCOPE,
                 f"{request.target} 不在能力 {capability.name} 的静态范围内。",
             )
+
+        # **I/O 指令清单 → 插入权限判断**（用户 2026-11-02）：表里每一行的
+        # permission 类在动手前过 `permissions`；机密读拒绝落在 ReadPolicy。
+        denied = self._permission_deny(request, capability, trace, snapshot)
+        if denied is not None:
+            return denied
 
         if capability.observes:
             return self._observe(request, capability, trace, snapshot, now)
@@ -891,6 +935,14 @@ class Kernel:
                 f"`@{'` / `@'.join(unknown)}` 不是正文引用："
                 f"最多 {len(names)} 段（@from1 … @from{len(names)}）。"
             )
+        # **@from 取段也是读入口**（H5）：源路径过机密带，命中则什么都不取。
+        from .secrets import SecretHit  # noqa: PLC0415
+
+        for ref in content_ref.parse_meta(pieces):
+            try:
+                self._secrets.check(ref.path)
+            except SecretHit as hit:
+                raise RefusedContent(ref.path, hit.code, str(hit)) from hit
         try:
             return content_ref.resolve(self._workspace, snapshot=base, meta=pieces)
         except paths.PathError as exc:
@@ -1640,6 +1692,40 @@ def _handle_copy(context: HandlerContext) -> HandlerResult:
         replay=replay.replay_of_copy(
             context.request.target,
             result.path,
+            base=context.base_snapshot,
+            final=result.snapshot_id,
+        ),
+    )
+
+
+def _handle_exec_append(context: HandlerContext) -> HandlerResult:
+    """`exec_append <path> "<text>"`：仿 Pi append——把正文接到文件末尾。
+
+    空文件 / 不存在 → 等价于 write；已有内容 → 直接拼接（不插额外换行：
+    换行由调用方写进正文）。CAS 基线仍是拍初的 expected_blob。
+    """
+    chunk = context.argument("data")
+    before = _text_at(context) or ""
+    combined = before + chunk
+    normalized = editing.normalize_newlines(combined.encode("utf-8"))
+    result = context.workspace.write(
+        context.request.target,
+        normalized,
+        base_snapshot=context.base_snapshot,
+        expected_blob=context.request.expected_blob,
+    )
+    return HandlerResult(
+        detail=(
+            f"exec_append {result.path} -> {result.blob} "
+            f"(+{len(chunk)} chars；"
+            f"{'changed' if result.changed else 'unchanged'})"
+        ),
+        artifact=result.blob,
+        cost=0,
+        replay=replay.replay_of_write(
+            result.path,
+            before=before,
+            after=normalized.decode("utf-8", errors="replace"),
             base=context.base_snapshot,
             final=result.snapshot_id,
         ),

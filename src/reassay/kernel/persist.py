@@ -18,12 +18,15 @@ import os
 import tempfile
 import zlib
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from .actions import Action, ActionJournal, ActionState
 from .budget import BudgetLedger
 from .evidence import Verifier
 from .facts import Fact, FactKind, FactLog
+
+if TYPE_CHECKING:
+    from .secrets import SecretScope
 from .objects import (
     Blob,
     ObjectCorruption,
@@ -550,6 +553,7 @@ def open_kernel(
     budget: BudgetLedger | None = None,
     clock: Callable[[], float] | None = None,
     verifier: Verifier | None = None,
+    secrets: SecretScope | None = None,
 ) -> tuple[Kernel, SnapshotLog]:
     """打开/创建一个持久化内核。
 
@@ -561,6 +565,8 @@ def open_kernel(
     是全量快照链，按 checkpoint 批量写（`Gateway.checkpoint` / `TimeTravel.commit`），
     不能每次心跳都提交。
     """
+    from .secrets import SecretScope as _SecretScope  # noqa: PLC0415
+
     store = LooseObjectStore(objects_dir)
     log = SnapshotLog(snapshots_path)
     # **时钟一路传进去**：快照的 `at` 由工作区在抬高 `ordinal` 的那一下取，
@@ -580,6 +586,7 @@ def open_kernel(
         verifier=verifier,
         facts=facts,
         journal=journal,
+        secrets=secrets if secrets is not None else _SecretScope.empty(),
         # 崩溃顺序：写成功时先把快照追加进 WAL，再写动作台账与执行事实。
         # **这不是 git commit**：git 是全量快照链，按 checkpoint 批量提交。
         persist_snapshot=log.append,

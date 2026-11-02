@@ -20,16 +20,20 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import os
 import shutil
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from .grants import Grant
 from .interface import Gateway, Instruction
 from .rows import SnapshotRow, ViewState
 from .render import render
+from .secrets import SecretHit
 from .session import SnapshotPersistFailed, Result, ResultStatus, Source
+from . import tools
 
 __all__ = ["main", "run_once", "execute", "CommandOutcome"]
 
@@ -142,6 +146,13 @@ def execute(
             )
         try:
             content = gateway.read_text(view.current, rest)
+        except SecretHit as exc:
+            return CommandOutcome(
+                view=view,
+                mode=mode,
+                status=f"机密拒绝：{exc.path}（规则 {exc.rule}）",
+                last=last,
+            )
         except Exception as exc:  # noqa: BLE001
             return CommandOutcome(
                 view=view,
@@ -446,6 +457,36 @@ def _interactive(gateway: Gateway) -> int:
                 status = "已刷新"
 
 
+def _bootstrap_grants(state_dir: Path, paths: tuple[str, ...]) -> Path:
+    """为本地 TUI 写出 `grants.jsonl`：human:tui 对所有改世界能力的授权。
+
+    **不静默默认允许**——只有显式传 `--bootstrap-grants` 才写。已有文件不覆盖。
+    """
+    state_dir.mkdir(parents=True, exist_ok=True)
+    target = state_dir / "grants.jsonl"
+    if target.exists():
+        return target
+    lines: list[str] = []
+    for index, entry in enumerate(tools.DEFAULT.all()):
+        if not entry.mutates:
+            continue
+        grant = Grant(
+            grant_id=f"tui-{entry.capability}-{index}",
+            subject="human:tui",
+            capability=entry.capability,
+            version=1,
+            paths=paths,
+            issued_by="human:bootstrap",
+            issued_at=0.0,
+            expires_at=1e12,
+            max_cost=0,
+            snapshot=None,
+        )
+        lines.append(json.dumps(grant.to_json(), ensure_ascii=False))
+    target.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    return target
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="reassay-tui",
@@ -461,6 +502,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--once", action="store_true", help="只画一帧后退出（非交互）。"
     )
+    parser.add_argument(
+        "--bootstrap-grants",
+        action="store_true",
+        help="若尚无 grants.jsonl，为 human:tui 写入本地写/执行授权（方便本机试用）。",
+    )
     parser.add_argument("--width", type=int, default=100)
     parser.add_argument("--height", type=int, default=30)
     return parser
@@ -470,6 +516,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     _use_utf8()
     paths = tuple(str(item) for item in args.paths)
+    if args.bootstrap_grants:
+        _bootstrap_grants(args.state, paths)
     if args.once:
         print(
             run_once(

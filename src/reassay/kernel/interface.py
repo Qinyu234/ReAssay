@@ -33,10 +33,13 @@ import secrets
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import TYPE_CHECKING, Callable, Mapping
 
 from .command import parse_command
 from .grants import Grant, GrantError
+
+if TYPE_CHECKING:
+    from .secrets import SecretScope
 from .rows import (
     ChangeRow,
     ExecutionRow,
@@ -311,6 +314,7 @@ class Gateway:
         from .persist import open_kernel  # noqa: PLC0415
 
         layout = StatePaths(state_dir)
+        secrets = _load_secrets(layout.root / "secrets.json")
         kernel, _ = open_kernel(
             paths=paths,
             objects_dir=layout.objects,
@@ -318,6 +322,7 @@ class Gateway:
             facts_path=layout.facts,
             actions_path=layout.actions,
             clock=clock,
+            secrets=secrets,
         )
         source = (
             Path(grants_path)
@@ -579,6 +584,10 @@ class Gateway:
         return self._tasks.execution(execution_id)
 
     def read_text(self, snapshot_id: str, path: str) -> str:
+        """读快照内文件。**走机密带**（H5），与 `read` 指令同一范围。"""
+        from .secrets import SecretHit  # noqa: PLC0415
+
+        self._kernel.secrets.check(path)
         return self._kernel.workspace.read(
             path, snapshot_id=snapshot_id
         ).data.decode("utf-8", errors="replace")
@@ -691,3 +700,24 @@ def _load_grants(path: Path) -> tuple[Grant, ...]:
                     f"{path}:{lineno} grant 不合法：{exc}"
                 ) from exc
     return tuple(grants)
+
+
+def _load_secrets(path: Path) -> SecretScope:
+    """读 `<state>/secrets.json`：`{"paths": ["keys", ".env"]}`。没有文件 = 空范围。"""
+    from .secrets import SecretScope as _SecretScope  # noqa: PLC0415
+
+    if not path.exists():
+        return _SecretScope.empty()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise GrantFileError(f"{path} 不是合法 JSON：{exc}") from exc
+    if not isinstance(data, dict):
+        raise GrantFileError(f"{path} 必须是 JSON 对象。")
+    raw = data.get("paths", [])
+    if not isinstance(raw, list):
+        raise GrantFileError(f"{path} 的 paths 必须是数组。")
+    try:
+        return _SecretScope.from_paths(tuple(str(item) for item in raw))
+    except ValueError as exc:
+        raise GrantFileError(f"{path} 机密规则不合法：{exc}") from exc

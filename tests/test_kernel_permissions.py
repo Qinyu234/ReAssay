@@ -1,12 +1,4 @@
-"""权限占位：**三类，各一个模块，现在一律放行——而"放行"不是"允许"。**
-
-用户 2026-10-30 定的是"权限就三种……现在就用 stub 填充，不需要考虑"。
-这里的用例钉住的**不是**判据（还没有判据），而是三件事：
-
-1. 三类就是三类，与注册表里的枚举**逐项同名**（不是两份清单）；
-2. **`IMPLEMENTED` 还是 `False`**——谁把它改成 `True` 却没写判定，这条会红；
-3. 占位的结论说"放行"时，`reason` 恒为 `"stub"`：**没有任何一条结论暗示判过**。
-"""
+"""三类权限：I/O 指令插入判定；读过机密带；写在本地 TUI。"""
 
 from __future__ import annotations
 
@@ -19,20 +11,18 @@ from reassay.kernel.permissions import (
     ReadPolicy,
     WritePolicy,
 )
+from reassay.kernel.secrets import SecretScope
 
 
-def test_permission_layer_is_not_implemented() -> None:
-    """这条是这一轮的**诚实钉**：占位就是占位。"""
-    assert permissions.IMPLEMENTED is False
+def test_permission_layer_is_implemented() -> None:
+    assert permissions.IMPLEMENTED is True
 
 
 def test_there_are_exactly_three_classes() -> None:
-    """用户 2026-10-30：**只有读 / 写 / 执行**，没有第四类。"""
     assert [item.value for item in PermissionClass] == ["read", "write", "execute"]
 
 
 def test_the_registry_borrows_the_same_names() -> None:
-    """注册表的枚举**引用**这里的值，不各写一份字符串。"""
     assert {item.value for item in tools.Permission} == {
         item.value for item in PermissionClass
     }
@@ -50,19 +40,29 @@ def test_the_three_policies_are_the_three_classes() -> None:
     assert isinstance(permissions.policy_for(PermissionClass.EXECUTE), ExecutePolicy)
 
 
-@pytest.mark.parametrize("permission", list(PermissionClass))
-def test_stub_allows_but_says_stub(permission: PermissionClass) -> None:
-    """放行，但**结论里没有一句"有权限"**：`reason` 只能是 `"stub"`。"""
-    verdict = permissions.policy_for(permission).check(
-        subject="human:web", target="docs/a.md"
+def test_read_ok_when_scope_empty() -> None:
+    verdict = permissions.policy_for(PermissionClass.READ).check(
+        subject="human:tui", target="docs/a.md"
     )
     assert verdict.allowed is True
-    assert verdict.reason == "stub"
-    assert verdict.detail
+    assert verdict.reason == "ok"
 
 
-def test_write_stub_does_not_replace_the_grant_ledger() -> None:
-    """注册 ≠ 授权（H2）：写权限占位放行，**仍然**要过 `GrantLedger`。"""
+def test_read_denies_secret_hit() -> None:
+    policy = ReadPolicy(secrets=SecretScope.from_paths(["docs/.env"]))
+    verdict = policy.check(subject="human:tui", target="docs/.env")
+    assert verdict.allowed is False
+    assert verdict.reason == "secret"
+
+
+def test_write_does_not_branch_on_caller_kind() -> None:
+    """X-7：写权限层不按 human/model 分叉。"""
+    write = WritePolicy()
+    assert write.check(subject="human:tui", target="docs/a.md").allowed is True
+    assert write.check(subject="model:bot", target="docs/a.md").allowed is True
+
+
+def test_write_does_not_replace_the_grant_ledger() -> None:
     from reassay.kernel import state
     from reassay.kernel.grants import CapabilityRegistry
     from reassay.kernel.session import Kernel, Request, ResultStatus, Source
@@ -96,7 +96,6 @@ def test_verdict_wire_shape() -> None:
 
 
 def test_policies_are_immutable() -> None:
-    """策略是值，不是开关：没有被 `enable()` 这类入口偷偷改掉的可能。"""
     policy = permissions.ReadPolicy()
     for name in ("enable", "disable", "allow", "deny", "set"):
         assert not hasattr(policy, name)

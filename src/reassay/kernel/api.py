@@ -336,6 +336,13 @@ class Api:
     def _read(self, snapshot_id: str, path: str) -> Response:
         if not path:
             raise ApiError(400, "invalid_request", "缺少路径。")
+        # **H5：HTTP 文件路由与 read 同一条机密范围**（01 H5 / 04 §7.4）。
+        from .secrets import SecretHit  # noqa: PLC0415
+
+        try:
+            self._gateway.kernel.secrets.check(path)
+        except SecretHit as hit:
+            raise ApiError(403, hit.code, str(hit)) from hit
         try:
             data = self._gateway.kernel.workspace.read(
                 path, snapshot_id=snapshot_id
