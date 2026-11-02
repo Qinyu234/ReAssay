@@ -25,7 +25,7 @@ Selectable knobs today (growing):
 
 - **Tool registry** (what may run)
 - **Model** — provider, model id, hyperparameters (e.g. thinking)
-- **Fork** any moment; **merge** at arbitrary times on a **causal time tree** (branching is expected; node ids need **≥64-bit** uniqueness)
+- **Fork** any moment; **merge** at arbitrary times on a **causal time tree** (node ids: naive **step +1** for now)
 - **Backtest-style replay:** pull every call site of a registered script into forks, substitute the causally related script, re-run — auto backtest loops
 - **Pointer storage** so history does not explode (share blobs; store edges / pointers, not full copies)
 
