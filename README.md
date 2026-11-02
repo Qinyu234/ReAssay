@@ -43,6 +43,7 @@ Kernel seams stay two interfaces: instruction text in, execution record out. Fac
 | Two interfaces | [docs/06-interface.md](docs/06-interface.md) |
 | Module map | [docs/05-module-map.md](docs/05-module-map.md) |
 | Experience criteria | [docs/08-experience.md](docs/08-experience.md) |
+| **UI/UX design brief (external)** | [docs/design/](docs/design/README.md) |
 | Evidence | [docs/research/](docs/research/README.md) |
 | Doc index | [docs/README.md](docs/README.md) |
 
@@ -86,6 +87,7 @@ src/reassay/kernel/   runnable kernel slice
 web/                  Edit / Brief / Assay UI (English); dist checked in
 desktop/              Electron shell (spawn kernel, load URL)
 docs/                 living design (01 = sole judgment source)
+docs/design/          external UI/UX collaboration workspace
 tests/                pytest
 scripts/              mutation / fuzz helpers
 research/             reference trees (read-only, not in build)

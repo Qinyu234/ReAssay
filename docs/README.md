@@ -94,6 +94,7 @@
 | [REFERENCE.md](REFERENCE.md) | **外部调研报告**。组件化 vs 插件、快照复现的证据基础 | 低——外部事实会过期；与 research/ 同类，只是未移入 |
 | [A.md](A.md) | **外部设计报告**（kimi 2.6 + opencode 的 dandelion 设计，2026-10-28）。评审与吸收建议见 [research/external-design-dandelion.md](research/external-design-dandelion.md)；文件本身保持原样 | 低——外部输入，只作评审对象 |
 | [assets/](assets/README.md) | **截图索引**。工作台、预览骨架、桌面壳 | 低——截图会落后于代码 |
+| **[design/](design/README.md)** | **外包 UI/UX 协作工作区**（brief / faces / constraints / deliverables）。产品界面英文；**Assay 禁止沿用 legacy `/` ops 视觉** | 外包协作；与 01 判据正交 |
 | [research/](research/README.md) | **证据**。外部实践、模块对照、沙箱选型、**最小工具审计** | 低——外部事实会过期 |
 | [testing/](testing/README.md) | **方法**。fuzz + 环复杂度 + mutation | 中 |
 | [specs/](specs/README.md) | 早期候选形态，**不采纳**，只作追溯 | 冻结 |
