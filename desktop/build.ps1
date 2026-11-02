@@ -1,4 +1,4 @@
-﻿param([switch]$Release)
+param([switch]$Release)
 
 $ErrorActionPreference = "Stop"
 Push-Location $PSScriptRoot
