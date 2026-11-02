@@ -602,6 +602,29 @@ def test_static_preview_alias(tmp_path: Path) -> None:
         running.shutdown()
 
 
+def test_static_brief_injects_token(tmp_path: Path) -> None:
+    _grant(tmp_path)
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("workbench", encoding="utf-8")
+    (web / "brief.html").write_text(
+        "<meta name='reassay-token' content='__REASSAY_TOKEN__'>",
+        encoding="utf-8",
+    )
+    running = KernelServer.start(
+        state_dir=tmp_path, paths=("docs/",), web_dir=web
+    )
+    try:
+        status, body, _ = _request(running, "GET", "/brief", token=False)
+        assert status == 200
+        assert running.token.encode() in body
+        status, body, _ = _request(running, "GET", "/brief/", token=False)
+        assert status == 200
+        assert running.token.encode() in body
+    finally:
+        running.shutdown()
+
+
 # ---------------------------------------------------------------- 按时间定位（06 §10）
 
 def test_a_snapshot_carries_its_time(server: KernelServer) -> None:

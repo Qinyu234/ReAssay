@@ -219,6 +219,8 @@ class _Handler(BaseHTTPRequestHandler):
             relative = "preview.html"
         elif path in ("/edit", "/edit/"):
             relative = "edit.html"
+        elif path in ("/brief", "/brief/"):
+            relative = "brief.html"
         else:
             relative = path.lstrip("/")
         candidate = (web_dir / relative).resolve()
@@ -232,7 +234,7 @@ class _Handler(BaseHTTPRequestHandler):
             candidate.suffix.lower(), "application/octet-stream"
         )
         data = candidate.read_bytes()
-        if candidate.name in {"index.html", "edit.html"}:
+        if candidate.name in {"index.html", "edit.html", "brief.html"}:
             text = data.decode("utf-8").replace(
                 "__REASSAY_TOKEN__", self._srv.token
             )

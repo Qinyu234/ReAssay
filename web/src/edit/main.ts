@@ -1,4 +1,6 @@
 import { Api, ApiError } from "../api.js";
+import { esc, faceNav, inboxMarkup } from "../chrome.js";
+import type { TaskRow } from "../types.js";
 import { EditSession } from "./humanEdit.js";
 
 const USER_ID = "human:web";
@@ -15,14 +17,7 @@ let inboxOpen = false;
 let statusText = "Connecting…";
 let logLines: string[] = [];
 let selectionQuote = "";
-
-function esc(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+let tasks: TaskRow[] = [];
 
 function log(msg: string, err = false): void {
   logLines = [`${err ? "!" : "·"} ${msg}`, ...logLines].slice(0, 80);
@@ -36,14 +31,8 @@ function paint(): void {
   root!.innerHTML = `
   <header class="top">
     <div class="brand">reassay</div>
-    <nav class="faces">
-      <a class="on" href="/edit">Edit</a>
-      <a href="/preview">Brief</a>
-      <a href="/" title="Ops workbench">Assay</a>
-    </nav>
-    <div class="inbox" id="inbox">${inboxOpen ? "Human tasks ▾" : "Human tasks ▸"}
-      ${inboxOpen ? `<ul><li>No assigned human tasks yet.</li></ul>` : ""}
-    </div>
+    ${faceNav("edit")}
+    ${inboxMarkup(inboxOpen, tasks)}
     <div class="spacer"></div>
     <div class="status" id="status">${esc(statusText)}${pending ? ` · ${pending} pending` : ""}</div>
   </header>
@@ -158,11 +147,12 @@ function updateSelection(editor: HTMLTextAreaElement): void {
 async function refreshView(): Promise<void> {
   const view = await api.view(20);
   snapshotId = view.current;
+  tasks = view.tasks;
   const snap = view.snapshots.find((s) => s.snapshot_id === view.current);
   viewFiles = (snap?.versions.map((v) => v.path) ?? snap?.paths ?? [])
     .slice()
     .sort();
-  statusText = `Snapshot ${view.current.slice(0, 10)}…`;
+  statusText = `Snapshot ${view.current.slice(0, 10)}… · ${tasks.length} tasks`;
 }
 
 async function openFile(path: string): Promise<void> {

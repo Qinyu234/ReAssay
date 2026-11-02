@@ -30,5 +30,6 @@
 ## Engineering spikes (non-authoritative visuals)
 
 - `/edit` — behavior sketch for Edit human ops.  
-- `/preview` — Brief-shaped mock.  
+- `/brief` — behavior sketch for Brief minimal chrome.  
+- `/preview` — heavier Brief-shaped mock.  
 - `/` — ops console; **not** Assay.

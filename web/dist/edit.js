@@ -82,6 +82,36 @@ var Api = class {
   }
 };
 
+// src/chrome.ts
+function esc(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function faceNav(active) {
+  const item = (face, href, label, title) => {
+    const cls = face === active ? ' class="on"' : "";
+    const t = title ? ` title="${esc(title)}"` : "";
+    return `<a${cls} href="${href}"${t}>${label}</a>`;
+  };
+  return `<nav class="faces" aria-label="Faces">
+    ${item("edit", "/edit", "Edit")}
+    ${item("brief", "/brief", "Brief")}
+    ${item("assay", "/", "Assay", "Legacy ops console \u2014 not the Assay design target")}
+  </nav>`;
+}
+function humanInboxTasks(tasks2) {
+  return tasks2.filter((t) => t.status === "open" || t.status === "hangup");
+}
+function inboxMarkup(open, tasks2) {
+  const items = humanInboxTasks(tasks2);
+  const list = items.length === 0 ? `<li>No open tasks.</li>` : items.map(
+    (t) => `<li><code>${esc(t.task_id.slice(0, 8))}</code> ${esc(t.name)} \xB7 ${esc(t.status)}</li>`
+  ).join("");
+  return `<div class="inbox${open ? " open" : ""}" id="inbox" role="button" tabindex="0" aria-expanded="${open ? "true" : "false"}">
+    ${open ? "Human tasks \u25BE" : "Human tasks \u25B8"}
+    ${open ? `<ul>${list}</ul>` : ""}
+  </div>`;
+}
+
 // src/edit/command.ts
 function quoteArg(value) {
   let out = '"';
@@ -300,9 +330,7 @@ var inboxOpen = false;
 var statusText = "Connecting\u2026";
 var logLines = [];
 var selectionQuote = "";
-function esc(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
+var tasks = [];
 function log(msg, err = false) {
   logLines = [`${err ? "!" : "\xB7"} ${msg}`, ...logLines].slice(0, 80);
   paint();
@@ -314,14 +342,8 @@ function paint() {
   root.innerHTML = `
   <header class="top">
     <div class="brand">reassay</div>
-    <nav class="faces">
-      <a class="on" href="/edit">Edit</a>
-      <a href="/preview">Brief</a>
-      <a href="/" title="Ops workbench">Assay</a>
-    </nav>
-    <div class="inbox" id="inbox">${inboxOpen ? "Human tasks \u25BE" : "Human tasks \u25B8"}
-      ${inboxOpen ? `<ul><li>No assigned human tasks yet.</li></ul>` : ""}
-    </div>
+    ${faceNav("edit")}
+    ${inboxMarkup(inboxOpen, tasks)}
     <div class="spacer"></div>
     <div class="status" id="status">${esc(statusText)}${pending ? ` \xB7 ${pending} pending` : ""}</div>
   </header>
@@ -433,9 +455,10 @@ function updateSelection(editor) {
 async function refreshView() {
   const view = await api.view(20);
   snapshotId = view.current;
+  tasks = view.tasks;
   const snap = view.snapshots.find((s) => s.snapshot_id === view.current);
   viewFiles = (snap?.versions.map((v) => v.path) ?? snap?.paths ?? []).slice().sort();
-  statusText = `Snapshot ${view.current.slice(0, 10)}\u2026`;
+  statusText = `Snapshot ${view.current.slice(0, 10)}\u2026 \xB7 ${tasks.length} tasks`;
 }
 async function openFile(path) {
   if (session && session.pending.length > 0) {

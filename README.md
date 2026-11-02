@@ -14,8 +14,8 @@ Not a framework. Not an SDK. A set of invariants, a kernel slice that runs, and 
 | Face | Role | Shape |
 |---|---|---|
 | **Edit** | Real file editing (`/edit`) | Selection delete/replace + caret insert → `edit`/`insert`; **undo = inverse instruction**; right dialog; selection chat |
-| **Brief** | Short delegate, high automation | Minimal: **project + session**, center **bottom dialog**, **model** picker, right **browser + readable files** |
-| **Assay** | Ablation / bench / stability | **Ours** — graphs + optimization |
+| **Brief** | Short delegate, high automation (`/brief`) | Minimal: **project + session**, center **bottom dialog**, **model** picker, right **browser + readable files** |
+| **Assay** | Ablation / bench / stability | **Ours** — graphs + optimization (visual redesign via [docs/design/](docs/design/README.md)) |
 
 Faces start separate and fuse on purpose later. Product UI is **English only**.
 **Executor does not discriminate** human / model / registered tools: published tasks are choosable on all three faces; a collapsible **human task inbox** lives in the top bar, sidebar, and/or floating ball/pet.

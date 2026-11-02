@@ -39,7 +39,8 @@ Kernel contracts (`docs/01`, `docs/06`) are **not** redesigned here. Design comp
 | URL | Meaning for design |
 |---|---|
 | `/edit` | Early **Edit** engineering spike — usable for flow reference, **not** visual final |
-| `/preview` | Rough Brief-shaped mock — structure hint only |
+| `/brief` | Early **Brief** engineering spike (project/session/composer/model/browser/files) — **not** visual final |
+| `/preview` | Heavier Brief-shaped mock — structure hint only |
 | `/` | Legacy **ops / snapshot console** — **do not** treat as Assay; product owner rejects this as the Assay direction |
 
 Screenshots of spikes may be outdated; prefer this folder’s brief over live pixels.

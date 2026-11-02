@@ -1,11 +1,13 @@
 # `web/src/` — 前端源码
 
-两个入口，**共用同一套 TypeScript + esbuild，没有运行时框架**：
+多个入口，**共用同一套 TypeScript + esbuild，没有运行时框架**：
 
 | 入口 | 目录/文件 | 说明 |
 |---|---|---|
-| 真实工作台 | `main.ts`、`render.ts`、`api.ts`、`types.ts`、`diff.ts`、`style.css` | 读 `/v1/view`，提交 `Instruction`；三栏快照工作台 |
-| 新 UI 骨架 | [`preview/`](preview/README.md) | `/preview`，mock 数据；project/session、tick 时间线、任务、IDE |
+| 真实工作台 | `main.ts`、`render.ts`、`api.ts`、`types.ts`、`diff.ts`、`style.css` | 读 `/v1/view`，提交 `Instruction`；三栏快照工作台（legacy ops，非 Assay 设计目标） |
+| **Edit** | [`edit/`](edit/) + `chrome.ts` | `/edit` 工程切片：人编 ops → `edit`/`insert`、逆元 undo、inbox |
+| **Brief** | [`brief/`](brief/) + `chrome.ts` | `/brief` 工程切片：project/session、composer、model、browser、readable files |
+| 预览骨架 | [`preview/`](preview/README.md) | `/preview`，mock 数据；更重的 Brief 形参考 |
 
 ## 稳定边界
 
