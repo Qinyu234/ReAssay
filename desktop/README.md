@@ -24,6 +24,7 @@ reassay-desktop.exe
 ## 前置
 
 - Windows 10/11 + WebView2（Win11 自带）；
+- Node.js（`npm` / `npx`；`build.ps1` 会在缺 `node_modules` 时自动 `npm install`）；
 - Rust（`rustup`，MSVC target）与 VS Build Tools 的 C++ 链接器；
 - `uv` 在 PATH 上（用来拉起内核）；
 - 已构建的 `web/dist`（仓库里已入库）。
@@ -35,6 +36,8 @@ cd desktop
 .\build.ps1            # debug
 .\build.ps1 -Release   # release
 ```
+
+第一次会先装 `@tauri-apps/cli`（`node_modules/` 不入库）。
 
 产物：`src-tauri/target/<profile>/reassay-desktop.exe`。
 
