@@ -23,7 +23,7 @@ Assumptions made in `prototypes/assay.html` that need maintainer confirmation:
 4. **Peek strip:** bottom diff peek is collapsed by default to keep one composition per viewport. Acceptable, or should node detail live in the right rail instead of the inspector card?
 5. **Node drag:** nodes are freely repositionable (view-only layout state, not persisted semantics). Confirm dragging has no contract meaning.
 
-**Superseded / deferred (maintainer 2026-11-02):** owner **cannot answer** these while the third-face interaction thesis is unsettled. v0.1 graph-lab metaphor is **not** the ideal. See next entry. Do not block Edit/Brief on these five.
+**Deferred (maintainer 2026-11-02):** owner **cannot answer** these while the third-face thesis is still forming. v0.1 remains **useful** (gap to target — not thrown away). See next entry. Do not block Edit/Brief on these five.
 
 ---
 

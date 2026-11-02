@@ -65,12 +65,12 @@ Strip org/workspace chrome and long “therapy chat” as the home experience.
 
 ### Assay (critical — direction corrected 2026-11-02)
 
-**Status:** product owner **cannot yet answer** Assay v0.1 micro-questions — the **interaction superiority of the third face is not settled**, and the shipped `/assay` prototype is **not** the ideal mode.
+**Status:** product owner **cannot yet answer** Assay v0.1 micro-questions — third-face superiority is still forming. **Assay v0.1 is useful** (chrome, tokens, inbox, operator/run affordances, compare) **but has a clear gap** to the ideal interaction — keep it as a living reference, do not treat it as the finished face.
 
-**Negative references (do not chase):**
+**Negative references (do not chase as the hero):**
 
 - Legacy `/` ops / snapshot console  
-- Free-canvas “graph lab” / node-drag playground as the hero (Assay v0.1 drop — retained only as a discarded exploration)
+- Free-canvas “graph lab” / node-drag as the *whole* product story (v0.1 explores this; valuable, incomplete)
 
 **Working ideal (owner language, 2026-11-02):** Assay should feel like **reviewing surveillance footage** — scrub a run and **replay each step’s real-time change**, while steering optimization:
 
@@ -84,7 +84,7 @@ Strip org/workspace chrome and long “therapy chat” as the home experience.
 
 Optimization remains the core *job*; the core *interaction* is **evidence replay + controlled variation**, not graph aesthetics. Graph/git structure may exist underneath as storage/view options — it is **not** the product metaphor to sell.
 
-**Design pause:** do not polish Assay v0.1 chrome further until a wireframe matches the surveillance/replay + dimensions/tasks/eval/policy shape. Edit/Brief design can continue.
+**Design next:** keep v0.1 assets; evolve toward surveillance/replay + dimensions/tasks/eval/policy (close the gap). Edit/Brief design can continue in parallel. Do not throw away v0.1.
 
 ---
 

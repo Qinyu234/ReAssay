@@ -36,7 +36,7 @@
 
 ## Assay
 
-**Redesign mandate:** greenfield. Legacy `/` is a **negative reference**. Assay v0.1 free-canvas prototype at `/assay` is an **exploration to supersede**, not the target IA.
+**Redesign mandate:** greenfield vs legacy `/`. Assay v0.1 at `/assay` is **useful but gap-from-target** — reuse what works; evolve IA toward replay + dimensions / task set / eval / policy.
 
 **Owner correction (2026-11-02):** superiority of the third face is **not yet articulated as “graph lab.”** Desired shape is closer to **CCTV / evidence review**:
 
@@ -62,10 +62,10 @@
 - Snapshot list + facts log + pending strip (legacy `/`)  
 - Generic analytics KPI dashboard  
 - Chat-only “lab”  
-- Free-canvas graph playground / node-drag hero (v0.1 wrong turn)  
+- Graph canvas as the *only* story (v0.1 is a useful slice; not sufficient alone)  
 - A prettier restyle of the ops workbench
 
-Series/serial ids: low visual priority. Graph views optional secondary — not the brand of the face.
+Series/serial ids: low visual priority. Graph views may remain as one supporting view — not the whole brand of the face.
 
 ---
 
