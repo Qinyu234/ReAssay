@@ -36,31 +36,36 @@
 
 ## Assay
 
-**Redesign mandate:** treat Assay as a greenfield surface. The product owner **almost rejects** today’s Assay-facing presentation. Legacy `/` (snapshot / facts / pending / ops console) is a **negative reference** — zero visual lineage, zero information architecture copy.
+**Redesign mandate:** greenfield. Legacy `/` is a **negative reference**. Assay v0.1 free-canvas prototype at `/assay` is an **exploration to supersede**, not the target IA.
+
+**Owner correction (2026-11-02):** superiority of the third face is **not yet articulated as “graph lab.”** Desired shape is closer to **CCTV / evidence review**:
 
 | Area | Content |
 |---|---|
-| Primary | **Graph** canvas (nodes/edges; git-flavored history as *one* view of structure, not the whole product) |
-| Secondary | Optimization / **operator** controls (tool registry, model knobs, backtest run budget / rate) |
-| Supporting | Task pick across faces; compare / fork affordances |
+| Primary | **Step replay scrubber** — play/pause/seek a run; show **real-time change at each step** (what moved, what was written, what was decided) |
+| Selection | **Variable dimensions** (axes under optimization) + **task set** search/select |
+| Systems | **Eval** surface + **Policy** optimization controls |
+| Supporting | Published tasks still pickable across faces; compare runs without dumping serial vanity ids |
 
-**Core unit:** optimization (quality, budget, rate, tool set, model fitness, …).
+**Core unit (job):** optimization (incl. performance).  
+**Core interaction (feel):** surveillance-style replay of step changes under controlled variation.
 
-**What “good” looks like (targets for designers):**
+**What “good” looks like:**
 
-- First viewport reads as a **lab / graph workspace**, not a console log.  
-- Operator role is visible (someone/something steers backtest loops) without burying the graph.  
-- Deep history is assumed; UI must not dump every serial blob — pointers / focus, not a firehose.  
-- Graph ops and display are first-class; serial node numbers stay secondary.
+- First viewport: choose *what* you are looking at (task set / dimensions) and *scrub* evidence — not a decorative node graph.  
+- Replay makes step causality obvious (police reviewing monitors).  
+- Eval and policy are findable without leaving the Assay job.  
+- Deep history via pointers; no firehose of every blob.
 
 **Do not design Assay as:**
 
 - Snapshot list + facts log + pending strip (legacy `/`)  
-- Generic analytics dashboard with KPI cards  
+- Generic analytics KPI dashboard  
 - Chat-only “lab”  
-- A prettier restyle of the current ops workbench
+- Free-canvas graph playground / node-drag hero (v0.1 wrong turn)  
+- A prettier restyle of the ops workbench
 
-Series/serial ids: low visual priority.
+Series/serial ids: low visual priority. Graph views optional secondary — not the brand of the face.
 
 ---
 

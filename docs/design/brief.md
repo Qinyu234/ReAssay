@@ -24,7 +24,7 @@ Three **faces** (modes/regions), English chrome, shareable task fabric:
 |---|---|---|
 | **Edit** | Where humans actually edit files | High — first real product face |
 | **Brief** | Short delegate to an agent; high automation | High — keep **minimal** |
-| **Assay** | Optimization lab: graphs, ablation, backtest | Highest product differentiation — **must not look like the current ops/snapshot UI** |
+| **Assay** | Optimization / eval / policy with **step replay** (surveillance metaphor) | Highest differentiation — **must not** be ops console **or** free-canvas “graph lab” for its own sake |
 
 Faces start separate and fuse later. Shared: **human task inbox** (collapsible) in top bar and/or sidebar and/or floating ball/pet.
 
@@ -63,18 +63,28 @@ Minimal structure only (do not recreate a full IDE inside Brief):
 
 Strip org/workspace chrome and long “therapy chat” as the home experience.
 
-### Assay (critical — redesign from scratch)
+### Assay (critical — direction corrected 2026-11-02)
 
-**Product owner almost rejects the current Assay-facing presentation** (legacy `/` snapshot/facts/tasks console must not be the design target).
+**Status:** product owner **cannot yet answer** Assay v0.1 micro-questions — the **interaction superiority of the third face is not settled**, and the shipped `/assay` prototype is **not** the ideal mode.
 
-Assay is about **optimization** as the core unit (including performance optimization):
+**Negative references (do not chase):**
 
-- **Graphs:** structure, operations, display (often git-derived nodes; irreversible git ops are soft hygiene when full local history can recompute).  
-- **Backtest:** model-operated loops need an **operator** role (budget / rate / tool registry / “new model fitness” — still open; design for the role, not a finished algorithm).  
-- Tool registry + model knobs remain selectable.  
-- Serial node numbers are secondary; pointer-style history storage is a backend concern — UI should assume deep history without dumping every blob.
+- Legacy `/` ops / snapshot console  
+- Free-canvas “graph lab” / node-drag playground as the hero (Assay v0.1 drop — retained only as a discarded exploration)
 
-Deliver **wireframes + visual system** for Assay as a **lab / graph / optimization** surface — not a commit browser with a task dropdown.
+**Working ideal (owner language, 2026-11-02):** Assay should feel like **reviewing surveillance footage** — scrub a run and **replay each step’s real-time change**, while steering optimization:
+
+| Capability | Intent |
+|---|---|
+| **Variable dimensions** | Choose which axes can vary (what you are optimizing over) |
+| **Task set** | Select / search the collection of tasks under study |
+| **Eval** | Evaluation system as a first-class surface (not a buried panel) |
+| **Policy** | Optimize policy against those tasks + eval |
+| **Step replay** | Scrub timeline; inspect **what changed at each step** as it played out |
+
+Optimization remains the core *job*; the core *interaction* is **evidence replay + controlled variation**, not graph aesthetics. Graph/git structure may exist underneath as storage/view options — it is **not** the product metaphor to sell.
+
+**Design pause:** do not polish Assay v0.1 chrome further until a wireframe matches the surveillance/replay + dimensions/tasks/eval/policy shape. Edit/Brief design can continue.
 
 ---
 
@@ -91,7 +101,7 @@ Deliver **wireframes + visual system** for Assay as a **lab / graph / optimizati
 - Kernel protocol changes, new HTTP resources, auth model.  
 - Inventing Chinese UI or dual-locale product.  
 - Replacing instruction grammar (`edit` / `insert` / `write` / …).  
-- Goal / Eval / Policy productization (post-foundation).  
+- Inventing kernel Goal/Eval/Policy **protocols** (engineering later) — but Assay **UI** may and should assume Eval + Policy as visible jobs.  
 - Packaging / installers / marketing site (unless separately contracted).
 
 ---
@@ -101,7 +111,7 @@ Deliver **wireframes + visual system** for Assay as a **lab / graph / optimizati
 1. A stranger can switch Edit / Brief / Assay and know which job they are in within 3 seconds.  
 2. Edit feels like a serious editor + side dialog, not a form that “writes a path.”  
 3. Brief feels like a thin agent station (project/session/composer/browser), not a second IDE.  
-4. Assay feels like an **optimization / graph lab**, and shares **zero** visual identity with the legacy snapshot ops console.  
+4. Assay feels like **surveillance-style step replay** over a chosen task set, with clear places to pick **dimensions**, run **eval**, and steer **policy** — zero identity with legacy ops `/`, and not a graph playground for its own sake.  
 5. All visible strings English; tokens documented; light theme complete; dark tokens sketched.
 
 ---
