@@ -18,6 +18,7 @@ Not a framework. Not an SDK. A set of invariants, a kernel slice that runs, and 
 | **Assay** | Ablation / bench / stability | **Ours** — graphs + optimization |
 
 Faces start separate and fuse on purpose later. Product UI is **English only**.
+**Executor does not discriminate** human / model / registered tools: published tasks are choosable on all three faces; a collapsible **human task inbox** lives in the top bar, sidebar, and/or floating ball/pet.
 
 ### Assay (focus)
 
