@@ -32,7 +32,7 @@ Reassay 的第一目标是**可优化性**（X-1）。优化循环（Goal / Eval
 **非目标**
 
 - 不改 01 的任何判据；不动 02 的层级结构（L0–L6 映射不变）。
-- 不设计对象模型的完整字段；不选 Eval 具体形态（01 §8.1 未定）；不设计 TUI/web（01 §6.6 留白）；不选批参数（01 §6.1 未定）。
+- 不设计对象模型的完整字段；不选 Eval 具体形态（01 §8.1 未定）；不设计界面（01 §6.6 留白，产品面只有网页）；不选批参数（01 §6.1 未定）。
 - 不写实现细节（函数签名、表 DDL 最终版）；那是执行计划的事。
 
 **反目标（技术上做成了，也算失败）**
@@ -158,7 +158,7 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 - 主路线：**AppContainer**（成熟；纯 Python ctypes 可行，参照 QwenPaw 44KB 实现；已知 partial——硬链接等别名逃逸，DSH 同结论）。文件面 = container SID 的 ACL；网络面 = capability SID（`internetClient` = "这一次可以联网"）。
 - 升级口：**实验性 `CreateProcessInSandbox`**（本机 processmodel.dll 存在；声明式 FlatBuffer 规格，schema 已定位 microsoft/mxc；"解析不出 capability 整体失败"与"缺策略≠授权"同构）。**实验性 API 不进入默认路径**，作为可选 backend 待其转正。
 - AppContainer profile **实测（2026-10-29）**：`0x80070005` 的根因是**调用进程 Low 完整性**（`.venv` 带 Low 标签），不是 API 不可用。改为 Medium+ 后 `CreateAppContainerProfile` 与带 security capabilities 的 `CreateProcess` 均成功；容器内 `echo > out.txt` 与超时终止用例通过。**结论：修调用上下文，而不是维持不可用**；仍保留"不可用即拒绝"作为缺省。
-- **缺省隔离（我的判断）**：步骤 7 上线前，执行缺省行为**维持现状**——无 OS 后端即拒绝执行（`SandboxUnavailableError`），唯一例外是显式 `DANGER_FULL_ACCESS`；当前建设范围（01 §2.7：TUI + web 白名单 agent 管理 + git）全部走进程内路径，不经过 shell 执行，所以"没有边界就不跑"（[sandbox-options](research/sandbox-options.md) §4 选项 A）足以覆盖。步骤 7 因此是**任何"执行外部命令"能力的前置闸门**，不是后期加固；AppContainer profile 权限实测进入其前置清单。AppContainer"部分强制"（硬链接等别名逃逸）是否可接受，属 01 §6.3 已登记的未定项（需能负责的人），本设计不代答。
+- **缺省隔离（我的判断）**：步骤 7 上线前，执行缺省行为**维持现状**——无 OS 后端即拒绝执行（`SandboxUnavailableError`），唯一例外是显式 `DANGER_FULL_ACCESS`；当前建设范围（01 §2.7：网页 + web 白名单 agent 管理 + git）全部走进程内路径，不经过 shell 执行，所以"没有边界就不跑"（[sandbox-options](research/sandbox-options.md) §4 选项 A）足以覆盖。步骤 7 因此是**任何"执行外部命令"能力的前置闸门**，不是后期加固；AppContainer profile 权限实测进入其前置清单。AppContainer"部分强制"（硬链接等别名逃逸）是否可接受，属 01 §6.3 已登记的未定项（需能负责的人），本设计不代答。
 
 ### 7.3 Registry
 
@@ -270,7 +270,7 @@ DuckDB v2.0（MIT）作为只读查询层：对账、timeline 批量查询直接
 
 **2026-10-30 校正**：上表之外的 **地-A/地-B/地-C** 是用户点名的新地基，优先级高于表中任何一步；它们**没有停止阈值**——用户已经要求，阈值等于已到。同时 §9 开头的排序校正仍成立：Goal/Eval/Policy、executor、C ABI 都不在近期范围内。
 
-**L6 的首个客户端（2026-10-29）不属于上表**：它不引入新机制，只把已有的 `Request`/`Result`/`Timeline` 暴露成 `Instruction` + `ViewState`，并用一个最小 TUI 验证"前端编译指令、不持有状态"。**前端语言按用户 2026-10-29 的意见走 TypeScript**；传输按用户同日决定走**本地 HTTP**（可复用性优先，stdio 作为第二传输后置）。浏览器客户端已落地（三栏：历史/快照详情/当前状态，指令写入 + checkpoint + 竞争反馈重试 + 快照内文件只读查看），Python TUI 只作参考客户端与测试夹具。**桌面 App 外壳**按用户同日选择走 Tauri，已落地为极薄壳（拉服务 → 等 `server.json` → 导航窗口 → 退出清进程树），带命名 mutex 单实例锁，复用同一 HTTP 契约；**任务索引**也已落地：task 只是人类可读的 `execution_id` 索引，execution 在授权前生成，denied 也记录，task 状态派生。executor/workflow 与收件箱模型仍按 01 §6.6 留白。
+**L6 的首个客户端（2026-10-29）不属于上表**：它不引入新机制，只把已有的 `Request`/`Result`/`Timeline` 暴露成 `Instruction` + `ViewState`，并用一个最小 TUI 验证"前端编译指令、不持有状态"（**TUI 已于 2026-11-03 删除**，用户判定终端没人看、只做 web GUI；同一条约束现在由 `web/` 承担）。**前端语言按用户 2026-10-29 的意见走 TypeScript**；传输按用户同日决定走**本地 HTTP**（可复用性优先，stdio 作为第二传输后置）。浏览器客户端已落地（三栏：历史/快照详情/当前状态，指令写入 + checkpoint + 竞争反馈重试 + 快照内文件只读查看，另有独立编辑页 `/edit`）；Python TUI 曾是参考客户端，现已删除。**桌面 App 外壳**按用户同日选择走 Tauri，已落地为极薄壳（拉服务 → 等 `server.json` → 导航窗口 → 退出清进程树），带命名 mutex 单实例锁，复用同一 HTTP 契约；**任务索引**也已落地：task 只是人类可读的 `execution_id` 索引，execution 在授权前生成，denied 也记录，task 状态派生。executor/workflow 与收件箱模型仍按 01 §6.6 留白。
 
 ## 10. 留给后人的部分
 

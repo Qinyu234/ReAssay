@@ -19,7 +19,7 @@ def _kernel(secrets: SecretScope | None = None) -> Kernel:
     kernel.issue_grant(
         Grant(
             grant_id="g1",
-            subject="human:tui",
+            subject="human:web",
             capability="write",
             version=1,
             paths=("docs/", "keys/"),
@@ -34,13 +34,13 @@ def _kernel(secrets: SecretScope | None = None) -> Kernel:
 def test_empty_scope_allows_read() -> None:
     kernel = _kernel()
     kernel.write(
-        subject="human:tui",
+        subject="human:web",
         target="docs/.env",
         data=b"SECRET=1",
         base_snapshot=kernel.snapshot.snapshot_id,
         expected_blob=None,
     )
-    result = kernel.read(subject="human:tui", target="docs/.env")
+    result = kernel.read(subject="human:web", target="docs/.env")
     assert result.status is ResultStatus.OK
     assert result.data == b"SECRET=1"
 
@@ -48,13 +48,13 @@ def test_empty_scope_allows_read() -> None:
 def test_secret_rule_blocks_read_without_bytes_in_fact() -> None:
     kernel = _kernel(SecretScope.from_paths(["docs/.env"]))
     kernel.write(
-        subject="human:tui",
+        subject="human:web",
         target="docs/.env",
         data=b"SECRET=1",
         base_snapshot=kernel.snapshot.snapshot_id,
         expected_blob=None,
     )
-    result = kernel.read(subject="human:tui", target="docs/.env")
+    result = kernel.read(subject="human:web", target="docs/.env")
     assert result.status is ResultStatus.DENIED
     assert result.reason == "secret"
     assert result.data is None
@@ -85,7 +85,7 @@ def test_append_appends(tmp_path: Path) -> None:
             + json.dumps(
                 {
                     "grant_id": f"g-{capability}",
-                    "subject": "human:tui",
+                    "subject": "human:web",
                     "capability": capability,
                     "version": 1,
                     "paths": ["docs/"],
@@ -106,7 +106,7 @@ def test_append_appends(tmp_path: Path) -> None:
             json.dumps(
                 {
                     "grant_id": f"g-{capability}",
-                    "subject": "human:tui",
+                    "subject": "human:web",
                     "capability": capability,
                     "version": 1,
                     "paths": ["docs/"],
@@ -120,9 +120,9 @@ def test_append_appends(tmp_path: Path) -> None:
         )
     grants.write_text("\n".join(lines) + "\n", encoding="utf-8")
     gateway = Gateway.open(state_dir=tmp_path, paths=("docs/",))
-    first = gateway.accept('write docs/a.md "hi"', user_id="human:tui")
+    first = gateway.accept('write docs/a.md "hi"', user_id="human:web")
     assert first.status is ResultStatus.OK
-    second = gateway.accept('append docs/a.md " there"', user_id="human:tui")
+    second = gateway.accept('append docs/a.md " there"', user_id="human:web")
     assert second.status is ResultStatus.OK
     text = gateway.read_text(gateway.kernel.snapshot.snapshot_id, "docs/a.md")
     assert text == "hi there"

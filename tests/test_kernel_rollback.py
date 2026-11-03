@@ -25,7 +25,7 @@ from reassay.kernel.rollback import DEFAULT_ROLLBACK_SUBJECT
 from reassay.kernel.session import ResultStatus
 
 
-def _grant(gateway: Gateway, capability: str, subject: str = "human:tui") -> None:
+def _grant(gateway: Gateway, capability: str, subject: str = "human:web") -> None:
     gateway.kernel.issue_grant(
         Grant(
             grant_id=f"g-{subject}-{capability}",
@@ -54,8 +54,8 @@ def _text(gateway: Gateway, path: str = "docs/a.md") -> str:
 
 def test_plan_is_newest_first_and_changes_nothing(tmp_path: Path) -> None:
     gateway = _open(tmp_path)
-    gateway.accept('write docs/a.md "one"', user_id="human:tui")
-    second = gateway.accept('write docs/a.md "two"', user_id="human:tui")
+    gateway.accept('write docs/a.md "one"', user_id="human:web")
+    second = gateway.accept('write docs/a.md "two"', user_id="human:web")
     assert second.status is ResultStatus.OK
     before = gateway.kernel.snapshot.snapshot_id
 
@@ -70,8 +70,8 @@ def test_plan_is_newest_first_and_changes_nothing(tmp_path: Path) -> None:
 
 def test_rollback_undoes_everything_by_default(tmp_path: Path) -> None:
     gateway = _open(tmp_path)
-    gateway.accept('write docs/a.md "one"', user_id="human:tui")
-    gateway.accept('write docs/a.md "two"', user_id="human:tui")
+    gateway.accept('write docs/a.md "one"', user_id="human:web")
+    gateway.accept('write docs/a.md "two"', user_id="human:web")
     assert _text(gateway) == "two"
 
     report = gateway.rollback()
@@ -89,9 +89,9 @@ def test_rollback_undoes_everything_by_default(tmp_path: Path) -> None:
 
 def test_rollback_up_to_stops_including_that_action(tmp_path: Path) -> None:
     gateway = _open(tmp_path)
-    first = gateway.accept('write docs/a.md "one"', user_id="human:tui")
-    second = gateway.accept('write docs/a.md "two"', user_id="human:tui")
-    gateway.accept('write docs/a.md "three"', user_id="human:tui")
+    first = gateway.accept('write docs/a.md "one"', user_id="human:web")
+    second = gateway.accept('write docs/a.md "two"', user_id="human:web")
+    gateway.accept('write docs/a.md "three"', user_id="human:web")
     assert _text(gateway) == "three"
 
     # 撤到第二条（含）为止：只回滚第三、第二条，第一条的成果留着。
@@ -107,7 +107,7 @@ def test_rollback_up_to_stops_including_that_action(tmp_path: Path) -> None:
 
 def test_dry_run_executes_nothing(tmp_path: Path) -> None:
     gateway = _open(tmp_path)
-    gateway.accept('write docs/a.md "one"', user_id="human:tui")
+    gateway.accept('write docs/a.md "one"', user_id="human:web")
     rows = len(gateway.commands)
 
     report = gateway.rollback(dry_run=True)
@@ -123,8 +123,8 @@ def test_rollback_itself_is_recorded_so_it_can_be_undone(tmp_path: Path) -> None
     这就是"不需要另一套机制"的地方——撤回撤销 = 再做一次回滚。
     """
     gateway = _open(tmp_path)
-    gateway.accept('write docs/a.md "one"', user_id="human:tui")
-    second = gateway.accept('write docs/a.md "two"', user_id="human:tui")
+    gateway.accept('write docs/a.md "one"', user_id="human:web")
+    second = gateway.accept('write docs/a.md "two"', user_id="human:web")
     assert len(gateway.commands) == 2
 
     report = gateway.rollback(up_to=second.action_id)
@@ -145,7 +145,7 @@ def test_rollback_itself_is_recorded_so_it_can_be_undone(tmp_path: Path) -> None
 def test_a_denied_step_stops_the_rollback(tmp_path: Path) -> None:
     """**回滚没有特权**：没有 `delete_path` 的授权就撤不回去，停在那一格。"""
     gateway = _open(tmp_path, capabilities=("write",))
-    gateway.accept('write docs/a.md "one"', user_id="human:tui")
+    gateway.accept('write docs/a.md "one"', user_id="human:web")
     report = gateway.rollback()
     assert not report.complete
     assert report.steps[0].status == "denied"
@@ -155,8 +155,8 @@ def test_a_denied_step_stops_the_rollback(tmp_path: Path) -> None:
 
 def test_api_plan_and_run(tmp_path: Path) -> None:
     gateway = _open(tmp_path)
-    gateway.accept('write docs/a.md "one"', user_id="human:tui")
-    gateway.accept('write docs/a.md "two"', user_id="human:tui")
+    gateway.accept('write docs/a.md "one"', user_id="human:web")
+    gateway.accept('write docs/a.md "two"', user_id="human:web")
     api = Api(gateway, state_dir=tmp_path)
 
     plan = api.dispatch("GET", "/v1/rollback/plan", b"")

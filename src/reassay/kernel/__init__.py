@@ -175,7 +175,6 @@ from .tasks import (
     UnknownExecution,
     task_status,
 )
-from .render import clip, display_width, pad, render
 from .session import (
     ActionPending,
     SnapshotPersistFailed,
@@ -422,22 +421,18 @@ __all__ = [
     "WindowsDirectoryMonitor",
     "WriteResult",
     "build_fact",
-    "clip",
     "clone_file",
     "delete_profile",
-    "display_width",
     "fact_partition_name",
     "facts_with_evidence",
     "git_blob_id",
     "is_refs",
     "open_kernel",
     "open_pg_kernel",
-    "pad",
     "pae",
     "parse_file_notify_buffer",
     "parse_usn_records",
     "probe",
     "profile_sid",
-    "render",
     "result_to_json",
 ]

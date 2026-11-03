@@ -1,4 +1,4 @@
-"""三类权限：I/O 指令插入判定；读过机密带；写在本地 TUI。"""
+"""三类权限：I/O 指令插入判定；读过机密带；写在本地操作。"""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def test_the_three_policies_are_the_three_classes() -> None:
 
 def test_read_ok_when_scope_empty() -> None:
     verdict = permissions.policy_for(PermissionClass.READ).check(
-        subject="human:tui", target="docs/a.md"
+        subject="human:web", target="docs/a.md"
     )
     assert verdict.allowed is True
     assert verdict.reason == "ok"
@@ -50,7 +50,7 @@ def test_read_ok_when_scope_empty() -> None:
 
 def test_read_denies_secret_hit() -> None:
     policy = ReadPolicy(secrets=SecretScope.from_paths(["docs/.env"]))
-    verdict = policy.check(subject="human:tui", target="docs/.env")
+    verdict = policy.check(subject="human:web", target="docs/.env")
     assert verdict.allowed is False
     assert verdict.reason == "secret"
 
@@ -58,7 +58,7 @@ def test_read_denies_secret_hit() -> None:
 def test_write_does_not_branch_on_caller_kind() -> None:
     """X-7：写权限层不按 human/model 分叉。"""
     write = WritePolicy()
-    assert write.check(subject="human:tui", target="docs/a.md").allowed is True
+    assert write.check(subject="human:web", target="docs/a.md").allowed is True
     assert write.check(subject="model:bot", target="docs/a.md").allowed is True
 
 

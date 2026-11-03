@@ -37,7 +37,7 @@ def _grant(gateway: Gateway, capability: str) -> None:
     gateway.kernel.issue_grant(
         Grant(
             grant_id=f"g-{capability}",
-            subject="human:tui",
+            subject="human:web",
             capability=capability,
             version=1,
             paths=("docs/",),
@@ -72,7 +72,7 @@ def _text(gateway: Gateway, path: str) -> str:
 
 def test_a_write_records_one_row_in_each_table(tmp_path: Path) -> None:
     gateway = _open(tmp_path)
-    result = gateway.accept('write docs/a.md "hello"', user_id="human:tui")
+    result = gateway.accept('write docs/a.md "hello"', user_id="human:web")
     assert result.status is ResultStatus.OK
 
     tables = gateway.commands
@@ -92,9 +92,9 @@ def test_a_write_records_one_row_in_each_table(tmp_path: Path) -> None:
 
 def test_reads_do_not_grow_the_tables(tmp_path: Path) -> None:
     gateway = _open(tmp_path)
-    gateway.accept('write docs/a.md "hello"', user_id="human:tui")
+    gateway.accept('write docs/a.md "hello"', user_id="human:web")
     before = len(gateway.commands)
-    gateway.accept("read docs/a.md", user_id="human:tui")
+    gateway.accept("read docs/a.md", user_id="human:web")
     assert len(gateway.commands) == before
 
 
@@ -106,9 +106,9 @@ def test_the_reverse_command_can_be_submitted_and_undoes_the_write(
 ) -> None:
     """**回滚 = 把 reverse 表里的那条命令再提交一次。**"""
     gateway = _open(tmp_path)
-    first = gateway.accept('write docs/a.md "one"', user_id="human:tui")
+    first = gateway.accept('write docs/a.md "one"', user_id="human:web")
     assert first.status is ResultStatus.OK
-    second = gateway.accept('write docs/a.md "two"', user_id="human:tui")
+    second = gateway.accept('write docs/a.md "two"', user_id="human:web")
     assert second.status is ResultStatus.OK
     assert _text(gateway, "docs/a.md") == "two"
 
@@ -116,7 +116,7 @@ def test_the_reverse_command_can_be_submitted_and_undoes_the_write(
     assert reverse is not None and reverse.command is not None
     assert reverse.command == 'write docs/a.md "one"'
 
-    undone = gateway.accept(reverse.command, user_id="human:tui")
+    undone = gateway.accept(reverse.command, user_id="human:web")
     assert undone.status is ResultStatus.OK
     assert _text(gateway, "docs/a.md") == "one"
 
@@ -124,11 +124,11 @@ def test_the_reverse_command_can_be_submitted_and_undoes_the_write(
 def test_undoing_a_created_file_takes_the_name_away(tmp_path: Path) -> None:
     """创建出来的文件，逆元是 `delete_path`：墓碑占住名字，正文还在对象库。"""
     gateway = _open(tmp_path)
-    created = gateway.accept('write docs/a.md "hello"', user_id="human:tui")
+    created = gateway.accept('write docs/a.md "hello"', user_id="human:web")
     reverse = gateway.commands.reverse_of(created.action_id)
     assert reverse is not None and reverse.command == "delete_path docs/a.md"
 
-    undone = gateway.accept(reverse.command, user_id="human:tui")
+    undone = gateway.accept(reverse.command, user_id="human:web")
     assert undone.status is ResultStatus.OK
     visible = {
         version.path
@@ -145,13 +145,13 @@ def test_undoing_a_created_file_takes_the_name_away(tmp_path: Path) -> None:
 
 def test_append_and_its_reverse_roundtrip(tmp_path: Path) -> None:
     gateway = _open(tmp_path)
-    gateway.accept('write docs/a.md "first"', user_id="human:tui")
-    grown = gateway.accept('append docs/a.md "\\nsecond"', user_id="human:tui")
+    gateway.accept('write docs/a.md "first"', user_id="human:web")
+    grown = gateway.accept('append docs/a.md "\\nsecond"', user_id="human:web")
     assert grown.status is ResultStatus.OK
     assert _text(gateway, "docs/a.md") == "first\nsecond"
     reverse = gateway.commands.reverse_of(grown.action_id)
     assert reverse is not None and reverse.command is not None
-    undone = gateway.accept(reverse.command, user_id="human:tui")
+    undone = gateway.accept(reverse.command, user_id="human:web")
     assert undone.status is ResultStatus.OK
     assert _text(gateway, "docs/a.md") == "first"
 
@@ -166,8 +166,8 @@ def test_writing_the_same_bytes_records_nothing(tmp_path: Path) -> None:
     "改了但没得撤"的行——每条记录都有逆指令。
     """
     gateway = _open(tmp_path)
-    first = gateway.accept('write docs/a.md "same"', user_id="human:tui")
-    again = gateway.accept('write docs/a.md "same"', user_id="human:tui")
+    first = gateway.accept('write docs/a.md "same"', user_id="human:web")
+    again = gateway.accept('write docs/a.md "same"', user_id="human:web")
     assert first.status is ResultStatus.OK
     assert again.status is ResultStatus.OK
     assert again.inverse is None

@@ -71,8 +71,6 @@
 | `refs.py` | ReFS block cloning 受控原语 | NTFS 上的普通复制、无卷时的降级 |
 | `timeline.py` | 只读时间线：历史、diff、pending、事实 | 写入、判定 |
 | `interface.py` | L6 装配：`Instruction` 编解码 + `Gateway`（`accept` 五步、心跳、fork、checkpoint） | 多客户端并发、任务收件箱模型（行与 `ViewState` 在 `rows.py`） |
-| `render.py` | 纯渲染：显示宽度、帧布局、CJK 截断 | 键盘、颜色、终端 I/O |
-| `tui.py` | 最小 TUI：历史/差异/事实/待办 + `:write`/`:read`/`:diff`/`:checkpoint`/`:retry` | 多窗口、任务管理、持久前端状态 |
 | `server.py` | 传输壳：token / Host / Origin 校验、慢客户端、SPA 静态文件、`server.json` | REST 资源树、WebSocket、TLS、多用户（路由在 `api.py`） |
 | `appcontainer.py` | 步骤 7 的 AppContainer 门（`probe` / `AppContainerSandbox`） | 正向边界（Medium+ 通过；Low IL 拒绝并提示） |
 | `cli.py` | 只读检查 CLI | 多客户端并发、任务收件箱 |
@@ -178,7 +176,7 @@ gateway.land()                                        # 落地：read_seq 从这
 | 约束 | 怎么验证的 |
 |---|---|
 | 拆开的层不许粘回去 | `test_module_boundaries.py` **静态解析 AST**：`api` 不碰 socket、`server` 没有 `main`、`rows` 不认识 `Gateway`、`command` 只依赖标准库、`panel.ts` 不 import `api.ts` |
-| 界面不持有权威状态 | `ViewState` 每次从 Kernel/Timeline 重读；TUI 不写状态目录（`test_kernel_interface`） |
+| 界面不持有权威状态 | `ViewState` 每次从 Kernel/Timeline 重读；前端不写状态目录（`test_kernel_interface`） |
 | 每一步能复原 | `tasks.jsonl` 存原始指令文本 + 快照；重放是同一入口再送一次（`test_kernel_session`、`test_kernel_tick`） |
 
 ---

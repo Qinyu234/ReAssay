@@ -5,7 +5,7 @@
 这些边界不是审美，每一条都对应一个"读代码时会被误导"的具体问题：
 
 - `command` 一旦认识 `Instruction`，`command ⇄ interface` 就是第二个环；
-- `rows` 一旦认识 `Gateway`，`render`（TUI 渲染）就会连带拉进整个后端；
+- `rows` 一旦认识 `Gateway`，任何渲染端都会连带拉进整个后端；
 - `api` 一旦拿到 socket，「路由能脱离传输单独测」就没了；
 - `serve` 一旦被 `server` import，入口就又有两份。
 
@@ -58,7 +58,7 @@ def test_command_does_not_know_instructions() -> None:
 def test_rows_does_not_know_the_gateway() -> None:
     """`rows.py` 只放行的形状：它不该 import `interface` / `api` / `server`。"""
     stray = _imports(KERNEL / "rows.py") & {".interface", ".api", ".server", ".serve"}
-    assert not stray, f"rows.py 引了 {sorted(stray)}——render/tui 会连带拉进后端"
+    assert not stray, f"rows.py 引了 {sorted(stray)}——渲染端会连带拉进后端"
 
 
 def test_api_has_no_transport() -> None:

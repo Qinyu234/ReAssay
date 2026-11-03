@@ -37,7 +37,7 @@
 flowchart TB
     subgraph EXT["外部世界（不在本系统内）"]
         VENDOR["API 厂商 · 任何消息源"]
-        HUMAN["人 · 浏览器 / TUI / CLI"]
+        HUMAN["人 · 浏览器（唯一产品面）· CLI（排障）"]
         FS["文件系统 · 绕过接口的直接改动"]
     end
 
@@ -115,7 +115,7 @@ flowchart TB
         SRV["server.py 443<br/>token · Host/Origin · 静态文件"]
         IF["interface.py 694<br/>Gateway 唯一门面"]
         ROWS["rows.py 288<br/>ViewState 与行"]
-        TXT2["CLI · TUI · cli.py<br/>tui.py 489 · render.py 233"]
+        TXT2["CLI（排障）· cli.py 107"]
     end
 
     subgraph L3["L3 · 控制与协调"]
@@ -197,7 +197,7 @@ flowchart TB
 | **L3** 控制与协调 | `engine` / `pulse` / `tick` / `actions` / `budget` / `tasks` | **没有调度器**（已定由 engine 承担）§3；**没有待处理队列**（本轮新增，§3）§3；没有两层批 |
 | **L4** 能力与效应 | `grants` / `command` / `tools` / `editing` / `paths` / `content_ref` / `permissions`（占位） | **执行类零工具**（`run_exec` 用户明说不存在）；`secrets.py` 零实现；`permissions` 无判据 |
 | **L5** 状态与证据 | 12 个模块，最重的一层 | PG 台账**已写但没接进 `open_kernel`**；time travel 只有 commit/fork/undo，没有"重算" |
-| **L6** 交互与接入 | `interface` / `rows` / `api` / `server` / `tui` / `cli` / `web` / `desktop` | **没有"等人裁决"的出口**（X-14）；**没有收件端**（§3） |
+| **L6** 交互与接入 | `interface` / `rows` / `api` / `server` / `cli` / `web` / `desktop` | **没有"等人裁决"的出口**（X-14）；**没有收件端**（§3）。产品面只有 `web/` |
 | **验证平面** | 只有 `tests/` | 设计期 Goal-Eval 校验、运行期证据核验都没有设施 |
 
 ---
@@ -313,7 +313,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     subgraph 写["写"]
-        W1["网页 / TUI 拼出<br/>write p &quot;正文&quot;"] --> W2["POST /v1/commands"]
+        W1["网页拼出<br/>write p &quot;正文&quot;"] --> W2["POST /v1/commands"]
         W2 --> W3["accept：解析 → 查表 → 看起跳"]
         W3 --> W4["submit：静态范围 → grant → 预算<br/>→ begin(pending) → 执行 → 事实"]
         W4 --> W5["CAS：旧值不符就 Superseded<br/>**不覆盖、不合并**"]

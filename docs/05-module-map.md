@@ -106,8 +106,6 @@ flowchart TB
         API["api.py 257<br/>路由表 dispatch()<br/>无 socket、无鉴权"]
         SRV["server.py 329<br/>传输壳：token · Host/Origin<br/>静态文件 · server.json"]
         SERVE["serve.py 49<br/>命令行入口"]
-        TUI["tui.py 415"]
-        REN["render.py 191"]
         CLI["cli.py 107"]
     end
 
@@ -158,8 +156,6 @@ flowchart TB
     SRV --> API
     API --> IF
     API --> ROWS
-    TUI --> IF
-    REN --> ROWS
     IF --> ROWS
     IF --> CMD
     IF --> TICK
@@ -205,7 +201,7 @@ flowchart TB
 | **L3** 控制与协调 | `session.py`（`submit` 一趟走完）、`actions.py`、`budget.py`、`tasks.py`、`tick.py`、`pulse.py`、`engine.py`、`changes.py` | **没有调度器**：心跳由 `pulse`/`engine` 驱动，`changes.ChangeSource` 只是"看一次取一次"的信号源；没有两层批；没有并发仲裁 |
 | **L4** 能力与效应 | 在跑的：`grants.py`、`command.py`、`tools/`（13 个前缀，一个文件一个，写工具自带 `inverse()`）、`commands.py`（**forward / reverse 两张表**，撤销依据）、`rollback.py`（逆序重放）、`editing.py`、`paths.py`、`replay.py`、`content_ref.py`、`permissions.py`（占位）、`secrets.py`、`appcontainer.py`、`refs.py`、`monitor.py` | 三类权限**已分文件**（读/写判据已接，执行类没有工具）；**执行类一个工具都没有**——`run_exec` 用户说了不实际存在（06 §1）；**逆元已接进 `submit`**：成功时构造并写两张表，回滚 = 逆序重放逆指令（尚未做"一键回滚"API） |
 | **L5** 状态与证据 | 12 个模块，仍是最重的一层 | time travel 只有 commit/fork/undo，没有"重算"分支；记录-重放已删 |
-| **L6** 交互与接入 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`tui.py`、`render.py`、`cli.py`、`web/`、`desktop/` | 没有"等人裁决"的呈现路径（X-14） |
+| **L6** 交互与接入 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`cli.py`、`web/`、`desktop/` | 没有"等人裁决"的呈现路径（X-14）；**产品面只有 `web/`** |
 | **验证平面** | 没有模块；只有 `tests/` | 设计期 Goal-Eval 校验、运行期证据核验都还没有设施 |
 
 ---
@@ -251,8 +247,6 @@ flowchart LR
         API["api"]
         SRV["server"]
         SERVE["serve"]
-        REN["render"]
-        TUI["tui"]
         CLI["cli"]
     end
 
@@ -296,14 +290,11 @@ flowchart LR
     TASK --> ROWS
     TICK --> ROWS
     ROWS --> IF
-    ROWS --> REN
-    ROWS --> TUI
     TICK --> IF
     IF --> API
     ROWS --> API
     API --> SRV
     SRV --> SERVE
-    TUI --> IF
     TTL --> CLI
     classDef leaf fill:#f7f7f7
     class LEAF leaf
@@ -312,7 +303,7 @@ flowchart LR
 **四条要读出来的事实**：
 
 1. **`session.py` 是扇入中心**，而它又被 `persist` 与 `ledger_pg` 反向 import（`from .session import Kernel`）。**这是一个环**：`session → facts / actions / state`，`persist → session`。
-2. **`rows.py` 是 2026-10-30 新增的中间层**：行的形状与 `to_json` 从 `interface` 搬了出来，于是 `render`（TUI 渲染）与 `tui` **不再依赖 `Gateway`**——它们只要行。
+2. **`rows.py` 是 2026-10-30 新增的中间层**：行的形状与 `to_json` 从 `interface` 搬了出来，于是 `api` 与网页 **不依赖 `Gateway` 的实现**——它们只要行。
 3. **`api.py` 与 `server.py` 分开之后**，`dispatch()` 可以脱离 socket 单独调用；`serve.py` 只依赖 `server`，`python -m reassay.kernel.server` 由 `kernel/__main__.py` 转给 `serve.main`。
 4. **`command.py` 现在只依赖标准库**（叶子）。这是删掉 `to_instruction()` 换来的：它以前要靠延迟导入 `Instruction` 才能不形成环，现在根本不需要认识它。
 
@@ -547,8 +538,8 @@ flowchart LR
 `create_task` / `task_detail` / `execution`）。它照旧同时依赖 `session` / `tasks` / `tick` /
 `git_history` / `persist` 五个模块——**这是读取方向的最大扇出点**。
 
-**拆分带来的两条边**：`render.py` 与 `tui.py` 现在只 import `rows`，所以 TUI 的渲染不再
-连带把 `Gateway` 拉进依赖；`api.py` 也从 `rows` 取 `result_to_json`，而不是从 `interface`。
+**拆分带来的两条边**：`api.py` 从 `rows` 取 `result_to_json` 与行的形状，而不是从
+`interface`；网页只需 `ViewState` 的 JSON，不依赖 `Gateway` 的实现。
 
 ---
 
@@ -829,7 +820,7 @@ flowchart LR
 
 ---
 
-### 4.10 `kernel/timeline.py` + `cli.py` + `render.py` + `tui.py` — 只读面
+### 4.10 `kernel/timeline.py` + `cli.py` — 只读面
 
 ```mermaid
 flowchart TB
@@ -848,31 +839,13 @@ flowchart TB
         C1["--state / --paths<br/>current / history / diff / facts / pending"]
     end
 
-    subgraph REND["render.py 233 行 · 纯函数"]
-        R1["display_width / clip / pad（CJK 宽度）"]
-        R2["_history_lines / _snapshot_lines / _diff_lines"]
-        R3["_pending_lines / _fact_lines / _help_lines"]
-        R4["_two_columns / render()"]
-    end
-
-    subgraph TUIX["tui.py"]
-        U1["execute(gateway, command)：':write :read :diff :checkpoint :retry'"]
-        U2["run_once()：画一帧（测试用）"]
-        U3["交互循环：j/k/g/G/tab/d/r/?/q"]
-        U4["_MODES = snapshot / diff / facts / pending"]
-    end
-
     SP --> T1
     T1 --> C1
-    T1 --> U2
-    R1 --> R4
-    R2 --> R4
-    R3 --> R4
-    R4 --> U2
-    U1 --> GW3["Gateway"]
 ```
 
-**TUI 的四个视图与 `web` 的五个标签页不是一套东西**：TUI 有 `snapshot / diff / facts / pending`，web 有 `overview / diff / facts / pending / tasks`。两者都从 `ViewState` 出发，但**视图清单各自维护**。
+**只读面只剩两条消费方**：排障用的 `cli.py`，以及网页（`web/` 从 `api.py` 拿 `ViewState` 的
+JSON）。**2026-11-03 起没有 TUI**：用户判定"终端几乎没人看，只做 app、web 的 GUI 就好"，
+`tui.py` 与专为它写的 `render.py` 一并删除（`git log -- src/reassay/kernel/tui.py` 可找回）。
 
 ---
 
@@ -1108,7 +1081,7 @@ flowchart TB
 | ~~两套内核~~ | 原型 vs `kernel/` | **已消除**：原型 7 个文件连同约 4,164 行测试一起删掉（§4.13） |
 | ~~两套授权~~ | `GrantLedger.authorize` vs `PolicySet.decide` | **已消除**：删的是没接进来的那一套（§4.12） |
 | ~~两套执行路径~~ | `runners.run_bash`（`shell=True`） | **已消除**：随 `runners.py` 一起删掉 |
-| **两套视图清单** | `tui._MODES = snapshot/diff/facts/pending` vs `web.render.Tab = overview/diff/facts/pending/tasks` | **还在**：加一个视图要改两处，且两处不一致 |
+| ~~两套视图清单~~ | `tui._MODES` vs `web.render.Tab` | **已消**：2026-11-03 删 TUI，视图清单只剩网页一份 |
 
 ### 5.3 有纪律、没有强制的不变量
 
@@ -1171,7 +1144,7 @@ flowchart TB
 | 现象 | 位置 |
 |---|---|
 | `import { render } from "./render.js"` 出现在 **`fixtures.ts` 第 292 行**（文件中间） | `web/src/preview/fixtures.ts:292` |
-| `_MODES` 与 `Tab` 各维护一份视图清单 | `tui.py` / `render.ts` |
+| ~~`_MODES` 与 `Tab` 各维护一份视图清单~~ | 已消（TUI 删除） |
 | ~~`read` / `write` 两个能力硬编码在 `Kernel.__init__`，`_handlers` 再登记一次，前缀表在 `_ARGUMENTS` 里又是第三份~~ | **2026-10-30 已合并**：前缀、参数、权限在 `tools/` 目录里（2026-11-03 从 `tools.py` 拆成一个前缀一个文件）；`Kernel.__init__` 按表登记能力，`_handlers` 只剩处理器本身 |
 | `expected_sha256`（契约文档） vs `expected_blob`（内核实现）语义不同源 | [minimal-tools-contract](research/minimal-tools-contract.md) vs `state.py` |
 

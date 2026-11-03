@@ -1,4 +1,4 @@
-"""L6 契约：指令编解码、Gateway、命令与纯渲染。"""
+"""L6 契约：指令编解码、Gateway 与命令执行。"""
 
 from __future__ import annotations
 
@@ -12,14 +12,12 @@ from reassay.kernel import (
     GrantFileError,
     Instruction,
     InstructionError,
+    Refusal,
     ResultStatus,
     Source,
+    UnknownCommand,
     ViewState,
-    display_width,
-    render,
 )
-from reassay.kernel.render import clip
-from reassay.kernel.tui import execute, run_once
 
 
 def _grant_file(root: Path) -> Path:
@@ -28,7 +26,7 @@ def _grant_file(root: Path) -> Path:
         json.dumps(
             {
                 "grant_id": "g1",
-                "subject": "human:tui",
+                "subject": "human:web",
                 "capability": "write",
                 "version": 1,
                 "paths": ["docs/"],
@@ -53,7 +51,7 @@ def _gateway(root: Path) -> Gateway:
 def _instruction(view: ViewState, text: str) -> Instruction:
     return Instruction(
         source=Source.HUMAN,
-        subject="human:tui",
+        subject="human:web",
         capability="write",
         target="docs/a.md",
         arguments=(("data", text),),
@@ -143,79 +141,32 @@ def test_gateway_rejects_broken_grant_file(tmp_path: Path) -> None:
 def test_stale_write_returns_feedback_and_retry_succeeds(tmp_path: Path) -> None:
     gateway = _gateway(tmp_path)
     first = gateway.view()
-    ok = execute(gateway, "write docs/a.md one", view=first, mode="snapshot", last=None)
-    assert ok.status.startswith("ok")
+    ok = gateway.submit(_instruction(first, "one"))
+    assert ok.status is ResultStatus.OK
 
-    stale = execute(
-        gateway, "write docs/a.md two", view=first, mode="snapshot", last=ok.last
-    )
-    assert stale.status.startswith("denied")
-    assert "stale_snapshot" in stale.status
-    assert ":retry" in stale.status
+    stale = gateway.submit(_instruction(first, "two"))
+    assert stale.status is ResultStatus.DENIED
+    assert stale.refusal is Refusal.STALE_SNAPSHOT
+    assert stale.feedback is not None
+    assert stale.feedback.retryable
 
-    retried = execute(
-        gateway, "retry", view=stale.view, mode="snapshot", last=stale.last
-    )
-    assert retried.status.startswith("ok")
-    assert gateway.read_text(retried.view.current, "docs/a.md") == "two"
+    retried = gateway.accept("write docs/a.md two", user_id="human:web")
+    assert retried.status is ResultStatus.OK
+    assert gateway.read_text(gateway.view().current, "docs/a.md") == "two"
 
 
 def test_read_command_returns_file_lines(tmp_path: Path) -> None:
     gateway = _gateway(tmp_path)
-    view = gateway.view()
-    execute(gateway, "write docs/a.md hello", view=view, mode="snapshot", last=None)
+    gateway.accept("write docs/a.md hello", user_id="human:web")
 
-    outcome = execute(
-        gateway, "read docs/a.md", view=gateway.view(), mode="snapshot", last=None
-    )
+    result = gateway.accept("read docs/a.md", user_id="human:web")
 
-    assert outcome.mode == "file"
-    assert outcome.extra == ("hello",)
-
-
-def test_render_is_exactly_sized(tmp_path: Path) -> None:
-    gateway = _gateway(tmp_path)
-    execute(gateway, "write docs/a.md hello", view=gateway.view(), mode="snapshot", last=None)
-
-    frame = render(gateway.view(), width=100, height=24, selected=1)
-
-    assert len(frame) == 24
-    assert all(display_width(line) <= 100 for line in frame)
-    assert frame[0].startswith("Reassay")
-
-
-def test_render_narrow_and_cjk_do_not_overflow(tmp_path: Path) -> None:
-    gateway = _gateway(tmp_path)
-    execute(
-        gateway,
-        "write docs/中文.md 内容",
-        view=gateway.view(),
-        mode="snapshot",
-        last=None,
-    )
-
-    frame = render(gateway.view(), width=40, height=18, selected=1)
-
-    assert len(frame) == 18
-    assert all(display_width(line) <= 40 for line in frame)
-    assert display_width("中文") == 4
-    assert clip("中文abc", 4) == "中文"
-
-
-def test_run_once_draws_a_frame(tmp_path: Path) -> None:
-    _gateway(tmp_path)
-
-    text = run_once(state_dir=tmp_path, paths=("docs/",), width=80, height=20)
-
-    assert "Reassay" in text
-    assert len(text.splitlines()) == 20
+    assert result.status is ResultStatus.OK
+    assert result.data == b"hello"
 
 
 def test_unknown_command_is_reported(tmp_path: Path) -> None:
     gateway = _gateway(tmp_path)
 
-    outcome = execute(
-        gateway, "frobnicate", view=gateway.view(), mode="snapshot", last=None
-    )
-
-    assert "未知命令" in outcome.status
+    with pytest.raises(UnknownCommand):
+        gateway.accept("frobnicate", user_id="human:web")

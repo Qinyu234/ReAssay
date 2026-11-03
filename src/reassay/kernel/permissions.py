@@ -3,7 +3,7 @@
 用户 2026-10-30：三类各一模块。用户 2026-11-02：
 
 - secret 属于**读拒绝**（H5），落在 `ReadPolicy`；
-- 写权限存在于**本地 TUI 操作**（`WritePolicy` 认 `human:` 主体）；
+- 写权限存在于**本地操作**（`WritePolicy` 认 `human:` 主体，产品面是 web GUI）；
 - 执行走 `exec` + 功能注册表（`ExecutePolicy`），
   **不把新工具塞进最小读写作集**。
 
@@ -98,8 +98,8 @@ class ReadPolicy(Policy):
 class WritePolicy(Policy):
     """写权限层：**不按发起者种类分叉**（X-7）。
 
-    用户说"写权限存在于本地操作 TUI"指的是**产品入口**（谁发 grant、谁试用）：
-    TUI `--bootstrap-grants` / `grants.jsonl`，不是在判定层歧视 `model:`。
+    用户说"写权限存在于本地操作"指的是**产品入口**（谁发 grant、谁试用）：
+    `serve --bootstrap-grants` / `grants.jsonl`，不是在判定层歧视 `model:`。
     默认拒绝仍只在 `GrantLedger`（H2）。
     """
 

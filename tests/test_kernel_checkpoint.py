@@ -19,7 +19,7 @@ def _gateway(root: Path) -> Gateway:
         json.dumps(
             {
                 "grant_id": "g1",
-                "subject": "human:tui",
+                "subject": "human:web",
                 "capability": "write",
                 "version": 1,
                 "paths": ["docs/"],
@@ -42,7 +42,7 @@ def _write(gateway: Gateway, text: str) -> None:
     result = gateway.submit(
         Instruction(
             source=Source.HUMAN,
-            subject="human:tui",
+            subject="human:web",
             capability="write",
             target="docs/a.md",
             arguments=(("data", text),),

@@ -9,7 +9,7 @@
 PostgreSQL 台账、租约对账、记录-重放、git commit/tree + worktree fork、
 DSSE 证据格式，以及一层 thin 的 time travel 编排。随后落了用户两条补充
 （naive 判定引擎、race 默认反馈）与步骤 5/6/8/9/10 的可执行部分；本轮再补
-**L6 首个客户端**（Instruction 契约 + 最小 TUI）、`Kernel.submit` 的崩溃顺序、
+**L6 契约**（Instruction + Gateway）、`Kernel.submit` 的崩溃顺序、
 步骤 7 的 AppContainer 门（原语落地；先报 0x80070005，定位为 Low 完整性后正向通过）；
 以及**本地 HTTP 接入 + TypeScript 浏览器客户端**（`server.py` + `web/`）。
 功能测试后又补了三处：HTTP 慢客户端超时与 404/413 错误映射、快照文件只读查看、
@@ -38,7 +38,7 @@ ReFS 正向测试因本机无 ReFS 卷，AppContainer 的拒绝路径在可用�
 | L3 控制协调 | 动作三态 `PENDING / SUCCEEDED / FAILED`；同 id 幂等；取消后仍是 pending；预算预留/结算 | 两层批、超时、并发调度 |
 | L4 能力与效应 | 指令文本解析（`command.py`，与 `bash` 同一份前缀文法）、能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验；AppContainer 受控原语与正向验证（Low IL 显式拒绝并提示修复） | 授权策略（谁在什么条件下发 grant）、**判定引擎**（`policy.py` 曾有过，没接进来，已删）、OS 边界的完整强制 |
 | L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、快照 diff、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件；可选 PG 台账、commit/tree、worktree fork、撤销当前快照；RDCW/USN 监控原语 | 读守卫/工作集、冲突仲裁、重算、补偿执行、**记录-重放与 DuckDB 对账**（模块已删） |
-| L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照）；`Instruction` 线上形态、`Gateway`、`ViewState`；最小 TUI（历史/差异/事实/待办 + `:write`/`:read`/`:diff`/`:retry`） | web、任务/收件箱模型、多客户端并发、两种交互形式的切换 |
+| L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照）；`Instruction` 线上形态、`Gateway`、`ViewState`；网页工作台（`web/`，读 / 写 / 差异 / 编辑 / 任务 / 快照） | web、任务/收件箱模型、多客户端并发、两种交互形式的切换 |
 
 **2026-10-30：上一版原型（`metronome` / `record` / `io_gate` / `types` / `runners` / `sandbox` / `judgment`）
 已删**，`src/reassay/kernel/` 现在是唯一的实现。原型里唯一有独有能力的是 tick 语义，它已经在
@@ -125,8 +125,6 @@ src/reassay/kernel/
 ├── pulse.py      `Signal`：起跳 / 落地、去重、空拍不进日志
 ├── tick.py       心跳：两次一组（起跳定基线 / 落地推读点），`ticks.jsonl`
 ├── tasks.py      task / execution 索引（append-only，denied 也记录）
-├── render.py     纯渲染：显示宽度、帧布局（无终端 I/O）
-├── tui.py        最小 TUI 客户端（ANSI + msvcrt/termios，无新依赖）
 ├── api.py        路由表：`dispatch(method, target, body) → Response`（无 socket、无鉴权）
 ├── server.py     本地 HTTP 传输壳（token / Host / Origin / 静态文件 / 端口与发现文件）
 ├── serve.py      命令行入口 `python -m reassay.kernel.serve`
@@ -143,8 +141,7 @@ src/reassay/kernel/
 `monitor` 依赖 `state`（路径规范化）；`bundle` 依赖 `attestation`/`facts`；
 `refs` 是可选叶子（ctypes）；
 `attestation` 是叶子；`timeline` 依赖 `persist`/`state`/`actions`/`facts`；
-`interface` 依赖 `session`/`rows`/`timeline`/`grants`；`render` 只依赖 `rows`（不碰网络）；
-`tui` 依赖 `interface`/`rows`/`render`/`session`；
+`interface` 依赖 `session`/`rows`/`timeline`/`grants`；
 `api` 依赖 `interface`/`rows`/`session`；`server` 依赖 `api` 并负责 socket；
 `serve` 只依赖 `server`（`python -m reassay.kernel.server` 由 `__main__.py` 转给 `serve.main`）；
 `appcontainer` 是 ctypes 叶子；`cli` 依赖 `timeline`；`evidence` 依赖 `facts` 与 `objects`。
@@ -281,8 +278,8 @@ python -m reassay.kernel.cli --state .reassay --paths docs diff <before> <after>
 python -m reassay.kernel.cli --state .reassay --paths docs pending
 ```
 
-这不是 TUI，也不是最终交互面。它只是让"现在在哪、历史是什么、谁还没收敛"
-在终端里可读；TUI 的形态仍按 01 §6.6 留白。
+这不是产品交互面——产品面只有网页。它只是让"现在在哪、历史是什么、谁还没收敛"
+在终端里可读，给排障和脚本用。
 
 ### 4.6 竞争反馈（`session.ConflictFeedback`）
 
@@ -328,7 +325,7 @@ python -m reassay.kernel.cli --state .reassay --paths docs pending
 - 不做 NTFS 上的"悄悄普通复制"；本机无 ReFS 卷，所以正向测试显式跳过。
 - 它是 fork 物化的**可选加速**，不是 fork 语义的替代；git worktree 仍是默认。
 
-### 4.10 L6 接入契约与最小 TUI（`interface.py` / `rows.py` / `render.py` / `tui.py`）
+### 4.10 L6 接入契约（`interface.py` / `rows.py` / `web/`）
 
 **唯一写入口是一条 `Instruction`**；前端只编译，不判定、不持有权威状态。
 
@@ -339,20 +336,17 @@ python -m reassay.kernel.cli --state .reassay --paths docs pending
 | `Gateway.open` | 打开状态目录，装入 `grants.jsonl`（**已发出的授权**，不是前端状态）；文件不存在等于没有授权 |
 | `Gateway.submit` | 返回 `Result`，含 `ConflictFeedback`；denied 不吞 |
 | `ViewState` | 当前快照、历史（含每步 diff）、pending、最近事实 |
-| `render` | 纯函数：给定宽高输出恰好一帧；CJK 按显示宽度截断 |
-| `tui` | ANSI + `msvcrt`/`termios`；`--once` 只画一帧，便于测试 |
 
-命令只有七个：`:write` / `:read` / `:diff` / `:checkpoint` / `:retry` / `:refresh` / `:quit`。
-`:write` 用当前快照做基线；竞争返回 `stale_snapshot` / `superseded` 时，
-`:retry` 用当前快照与当前 blob 重编译同一条指令——**race 默认回到发起方**。
-`:checkpoint` 把 WAL 里未提交的快照批量写进 git，**不是每条写自动 commit**。
+前端只做三件事：编译指令、读 `ViewState`、显示 `Result`。网页（`web/`，TypeScript）
+就是它唯一的形态：
 
-**前端语言：TypeScript（用户 2026-10-29）。** Python TUI 只是参考客户端与测试
-夹具：它证明"前端编译指令、不持有状态"这条约束可执行，不是最终界面。TS 客户端
-需要的 `Instruction` / `ViewState` / `Result` 都是 JSON；还缺的是**传输形态**
-（stdio JSONL 或本地 HTTP），未定。
+- 写文件用 `write` / `edit` / `insert`，编辑页把"选区替换 / 删行 / 插行"编译成指令文本，
+  撤销是**把逆指令再发一遍**（`web/src/edit/humanEdit.ts`）；
+- 竞争返回 `stale_snapshot` / `superseded` 时，前端用当前快照与当前 blob 重编译同一条
+  指令——**race 默认回到发起方**（`ConflictFeedback.retryable`）；
+- `checkpoint` 把 WAL 里未提交的快照批量写进 git，**不是每条写自动 commit**。
 
-**不做的**：任务/收件箱模型（01 §6.6 未定）、web 传输、多客户端并发。
+**不做的**：多客户端并发、登录与多用户（只有一个本地 token）。
 
 ### 4.11 AppContainer 门（`appcontainer.py`）
 
@@ -536,7 +530,7 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | 04 步骤 8：证据 bundle | `bundle.EvidenceBundle` 整批摘要 + 签名 seam | `test_kernel_bundle.py` |
 | 04 步骤 9：ReFS 物化 | `refs.is_refs` / `refs.clone_file`（受控原语） | `test_kernel_refs.py` |
 | L6：指令唯一入口 | `interface.Instruction` 编解码；`Gateway.accept` 走后端五步，`Gateway.submit` 编译成 `Request` | `test_kernel_interface.py`、`test_kernel_command.py` |
-| 界面不持有状态 | `ViewState` 每次从 Kernel/Timeline 重读；TUI 不写状态目录 | `test_kernel_interface.py` |
+| 界面不持有状态 | `ViewState` 每次从 Kernel/Timeline 重读；前端不写状态目录 | `test_kernel_interface.py` |
 | 崩溃顺序 | `Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前；失败抛 `SnapshotPersistFailed` | `test_kernel_commit.py` |
 | WAL 与 checkpoint 分离 | 每条写只进 `snapshots.jsonl`；`Gateway.checkpoint()` 批量 commit | `test_kernel_checkpoint.py` |
 | 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |
@@ -578,7 +572,7 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | 物化加速（ReFS block cloning） | 已有受控原语；本机无 ReFS 卷 | `refs.clone_file` 在非 ReFS 显式拒绝；正向测试跳过 |
 | 台账查询与写入同步 | 只读 DuckDB 层已有 | 导出/同步与 Parquet 冷归档调度未做 |
 | checkpoint 调度 | 01 §6.1 批参数未定 | `Gateway.checkpoint()` 手动/前端触发；没有自动节奏，也不按写提交 |
-| TUI 之外的交互面 | 01 §6.6 的收件箱模型、两种形式怎么切 | HTTP + 浏览器 + Electron 壳 + task/execution 索引已落地；executor/workflow、stdio 第二传输、安装包与 Python 打包留白 |
+| 网页之外的交互面 | 01 §6.6 的收件箱模型 | HTTP + 浏览器 + Electron 壳 + task/execution 索引已落地；executor/workflow、stdio 第二传输、安装包与 Python 打包留白。**产品面只有网页**（2026-11-03 起） |
 
 ---
 
@@ -623,26 +617,23 @@ uv pip install "duckdb>=2.0"   # 只读对账层，可选
 可选依赖写在 `pyproject.toml` 的 `[project.optional-dependencies]`；
 `dev` 组已包含它们，便于跑完整测试。
 
-### 7.1 最小 TUI
+### 7.1 授权文件与网页
 
 状态目录要有 `grants.jsonl` 才允许写（默认拒绝）；每行一个 grant，
-由人或策略引擎写入，TUI 只读：
+由人或策略引擎写入，前端只读：
 
 ```json
-{"grant_id":"g1","subject":"human:tui","capability":"write","version":1,"paths":["docs/"],"issued_by":"human:alice","issued_at":0,"expires_at":1790000000,"max_cost":0,"snapshot":null}
+{"grant_id":"g1","subject":"human:web","capability":"write","version":1,"paths":["docs/"],"issued_by":"human:alice","issued_at":0,"expires_at":1790000000,"max_cost":0,"snapshot":null}
 ```
 
 ```powershell
-# 非交互：只画一帧，适合冒烟与测试
-.\.venv\Scripts\python.exe -m reassay.kernel.tui --state .state --paths docs --once
-
-# 交互：q 退出，j/k 选历史，tab 切视图，: 进命令
-.\.venv\Scripts\python.exe -m reassay.kernel.tui --state .state --paths docs
+# 起服务（会写出 <state>/server.json，里面有 token）
+.\.venv\Scripts\python.exe -m reassay.kernel.serve --state .state --paths docs --bootstrap-grants
 ```
 
-命令：`:write <path> <text>`、`:read <path>`、`:diff <before> <after>`、
-`:checkpoint`、`:retry`、`:refresh`、`:quit`。`:checkpoint` 把 WAL 批量提交成
-git commit；`:retry` 用当前快照重编译上一条指令。
+打开 `server.json` 里的 URL。**网页是唯一的产品面**（2026-11-03 用户：
+"TUI 没有必要，只做 app，web 的 GUI 就好了"）——原来的 Python TUI 与它的
+`render.py` 已删除，`git log -- src/reassay/kernel/tui.py` 里还能找回。
 
 ### 7.2 本地 HTTP 与浏览器
 
