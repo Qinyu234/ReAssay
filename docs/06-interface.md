@@ -445,6 +445,20 @@ POST /v1/search/rebuild       → {"occurrences": 128}   （丢缓存之后重�
 一个实测出来的细节：**FTS5 trigram 的最小匹配长度是 3 个码点**，而中文两字词
 （"回滚"、"授权"）遍地都是，所以正文另存一份、**短查询（<3 字符）走 `LIKE`**。
 
+### 持久化：写只进 forward 表，重开时重放（2026-11-03）
+
+```text
+一次成功的写   → forward.jsonl（+ reverse.jsonl）         ← 唯一真源
+checkpoint     → snapshots.jsonl 补齐链 + git commit       ← 重放起点
+打开状态目录   → 从最后一个快照按 forward 表逐条重放         ← 回到当前
+```
+
+- **快照不是每写一次就落**（用户 2026-11-03："snapshot 功能保留，但不是每一步必须储存"）。
+  想看"此刻是什么样"用 `GET /v1/view`；想留一个可重放起点用 `POST /v1/checkpoints`。
+- 重放**不问授权**：历史已经发生过，授权后来被撤销不该让状态回不来。
+- 重放逐条比对 `snapshot_after`，**对不上就停**（`ReplayDivergence`），不会给你一个
+  静默错了的世界。改过 `forward.jsonl` 的人会在这里被发现。
+
 ## 3. `edit` 的三种形态
 
 **判据来自用户 2026-10-30**：「1，string replace，使用 claude code 那种。2，insert line，

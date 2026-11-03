@@ -224,7 +224,10 @@ class JSONLCommandLog(CommandLog):
                 f"{len(forwards)} vs {len(reverses)}。"
             )
         for forward, reverse in zip(forwards, reverses, strict=True):
-            self.record(forward, reverse)
+            # **加载不是记录**：这里以前调 `self.record`，而子类的 `record` 会
+            # 往文件追加——于是每重开一次状态目录，两张表就翻一倍。用父类的
+            # 内存版落进索引，不碰文件。
+            CommandLog.record(self, forward, reverse)
 
     def record(self, forward: Forward, reverse: Reverse) -> None:
         super().record(forward, reverse)

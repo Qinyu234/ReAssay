@@ -195,6 +195,10 @@ _CONTENT_ADDRESSED = frozenset({"stat_blob"})
 _ROOT_ADDRESSED = frozenset({"list_dir", "stat_path"})
 
 
+class ReplayDivergence(Exception):
+    """重建与记录对不上。**这是内核的错误，不是调用方的**——停下来，别继续写。"""
+
+
 class InverseMissing(Exception):
     """世界已经改变，却构造不出它的逆指令。
 
@@ -623,7 +627,11 @@ class Kernel:
     # ------------------------------------------------------------- 提交
 
     def submit(
-        self, request: Request, *, permit: Approval | None = None
+        self,
+        request: Request,
+        *,
+        permit: Approval | None = None,
+        replay: bool = False,
     ) -> Result:
         """一次提交 = **一拍里的一次动作**。
 
@@ -739,7 +747,12 @@ class Kernel:
                         detail="写基线已过期；重读当前快照后再提交。",
                     ),
                 )
-            if permit is not None:
+            if replay:
+                # **重建不是授权**：重放的是已经在 forward 表里的历史，
+                # 不再问一遍 grant（那时可能已经撤销），也不写任何账。
+                # 走错一步就是 `ReplayDivergence`，由调用方决定怎么办。
+                grant = None
+            elif permit is not None:
                 # **一次批准只能用一次**，且必须对上：主体、能力、目标、指令摘要。
                 # 少一项都算"批的是另一件事"，不执行。
                 problem = self._permit_problem(permit, request, capability, now=now)
@@ -785,7 +798,7 @@ class Kernel:
             grant = None
 
         reservation: Reservation | None = None
-        if capability.priced or request.quote is not None:
+        if not replay and (capability.priced or request.quote is not None):
             if self._budget is None:
                 return self._deny(
                     request,
@@ -843,8 +856,9 @@ class Kernel:
             else f"{trace.trace_id}:{trace.span_id}"
         )
         try:
-            self._journal.begin(
-                action_id=action_id,
+            if not replay:
+                self._journal.begin(
+                    action_id=action_id,
                 capability=capability.name,
                 target=request.target,
                 actor=request.subject,
@@ -859,7 +873,7 @@ class Kernel:
                 request, trace, snapshot, Refusal.DUPLICATE_ACTION, str(exc)
             )
 
-        if grant is not None or permit is not None:
+        if not replay and (grant is not None or permit is not None):
             self._facts.append(
                 kind=FactKind.AUTHORIZATION,
                 subject=request.subject,
@@ -922,6 +936,12 @@ class Kernel:
                 if isinstance(exc, NotDeleted)
                 else None
             )
+            if replay:
+                # 重建时执行失败 = 历史与代码对不上。**不写账、不吞掉**。
+                raise ReplayDivergence(
+                    f"重放 {capability.name} {request.target!r} 失败："
+                    f"{type(exc).__name__}: {exc}"
+                ) from exc
             if conflict is not None:
                 status, refusal = ResultStatus.DENIED, Refusal(conflict.kind.value)
             elif coded is not None or state_coded is not None:
@@ -957,7 +977,9 @@ class Kernel:
         # 世界已经变了，还没允许台账说"成功"。构造失败就是错误——此时既不能报成功
         # （撤不回去），也不能静默重试（会再改一次世界）。
         try:
-            inverse_text = self._construct_inverse(capability, outcome)
+            inverse_text = (
+                None if replay else self._construct_inverse(capability, outcome)
+            )
         except (tools.InverseError, InverseMissing) as exc:
             self._journal.fail(
                 action_id, error=f"inverse missing: {exc}", now=now
@@ -987,7 +1009,11 @@ class Kernel:
         # 否则一次崩溃会留下"账上有、WAL 里没有"的成功动作。
         # 这里**不提交 git**：commit 是全量快照链，按 checkpoint 批量写。
         after_snapshot = self._workspace.current.snapshot_id
-        if self._persist_snapshot is not None and after_snapshot != before_snapshot:
+        if (
+            not replay
+            and self._persist_snapshot is not None
+            and after_snapshot != before_snapshot
+        ):
             try:
                 self._persist_snapshot(self._workspace.current)
             except Exception as exc:  # noqa: BLE001
@@ -1015,32 +1041,33 @@ class Kernel:
                     f"但快照没能写入 WAL：{exc}。不要重试，先对账。"
                 ) from exc
 
-        self._journal.succeed(
-            action_id,
-            result=outcome.detail,
-            artifact=outcome.artifact,
-            after=self._workspace.current.snapshot_id,
-            now=now,
-        )
-        self._facts.append(
-            kind=FactKind.EXECUTION,
-            subject=request.subject,
-            snapshot=self._workspace.current.snapshot_id,
-            trace_id=trace.trace_id,
-            payload=_payload(
-                action_id=action_id,
-                capability=capability.name,
-                target=request.target,
-                source=request.source.value,
-                reported=outcome.detail,
+        if not replay:
+            self._journal.succeed(
+                action_id,
+                result=outcome.detail,
                 artifact=outcome.artifact,
-            ),
-            at=now,
-        )
-        billing_error = self._settle(reservation, outcome.cost)
+                after=self._workspace.current.snapshot_id,
+                now=now,
+            )
+            self._facts.append(
+                kind=FactKind.EXECUTION,
+                subject=request.subject,
+                snapshot=self._workspace.current.snapshot_id,
+                trace_id=trace.trace_id,
+                payload=_payload(
+                    action_id=action_id,
+                    capability=capability.name,
+                    target=request.target,
+                    source=request.source.value,
+                    reported=outcome.detail,
+                    artifact=outcome.artifact,
+                ),
+                at=now,
+            )
+        billing_error = None if replay else self._settle(reservation, outcome.cost)
         # **两张表**：forward 记"发生了什么"，reverse 记"怎么撤回去"。
         # 只有真的改了世界才有这一对——`no_change` 在处理器里就不交 `Mutation`。
-        if inverse_text is not None:
+        if inverse_text is not None and not replay:
             self._commands.record(
                 kernel_commands.Forward(
                     action_id=action_id,
@@ -1104,6 +1131,51 @@ class Kernel:
             inverse=inverse_text,
             approval_id=permit.approval_id if permit is not None else None,
         )
+
+    # ------------------------------------------------------------- 重建
+
+    def replay(self, row: "kernel_commands.Forward", *, expected: str) -> Result:
+        """**重放一条已有的 forward 记录**（`persist` 在打开状态目录时用）。
+
+        与正常提交的区别只有一处：**不写任何账、不问授权、不落快照**——
+        这些事在第一次执行时已经发生过了。世界必须一步一步回到 `expected`；
+        回不到就是 `ReplayDivergence`，由调用方决定停下还是报警。
+        """
+        from .command import parse_command  # noqa: PLC0415
+
+        text = row.command
+        if not text:
+            raise ReplayDivergence(
+                f"forward {row.action_id!r} 没有指令原文，无法重放。"
+            )
+        command = parse_command(text)
+        target, arguments = command_arguments(command)
+        check_content_refs(command)
+        snapshot = self._workspace.current.snapshot_id
+        try:
+            version = self._workspace.version_of(target, snapshot_id=snapshot)
+        except KeyError:
+            version = None
+        request = Request(
+            source=Source.MODEL if row.subject.startswith("model:") else Source.HUMAN,
+            subject=row.subject,
+            capability=command.name,
+            target=target,
+            arguments=arguments,
+            snapshot=snapshot,
+            expected_blob=None if version is None else version.blob,
+            command=text,
+        )
+        result = self.submit(request, replay=True)
+        if result.status is not ResultStatus.OK:
+            raise ReplayDivergence(
+                f"重放 {row.action_id!r} 被拒（{result.refusal.value}）：{result.detail}"
+            )
+        if result.snapshot != expected:
+            raise ReplayDivergence(
+                f"重放 {row.action_id!r} 得到 {result.snapshot}，记录是 {expected}。"
+            )
+        return result
 
     # ------------------------------------------------------------- 审批
 

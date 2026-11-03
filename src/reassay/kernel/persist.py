@@ -555,6 +555,7 @@ def open_kernel(
     reverse_path: str | Path | None = None,
     approvals_path: str | Path | None = None,
     snapshot_every_write: bool = False,
+    replay: bool = False,
     budget: BudgetLedger | None = None,
     clock: Callable[[], float] | None = None,
     verifier: Verifier | None = None,
@@ -618,4 +619,48 @@ def open_kernel(
         persist_snapshot=log.append if snapshot_every_write else None,
     )
     log.ensure(workspace.current)
+    # **重建**：从最后一个快照往后重放 forward 表（P0-3，证据 p0-3）。
+    # 只在显式要求时做——它是"打开"的一部分，不是每次写的代价。
+    if replay and forward_path is not None:
+        _replay_forward(kernel, Path(forward_path))
     return kernel, log
+
+
+def _replay_forward(kernel: Kernel, forward_path: Path) -> int:
+    """把 forward 表里"最后一个快照之后"的行重放一遍。**回不去就抛。**
+
+    起点用 `snapshot_after` 找：最后一条产出了当前快照的行之后就是缺口。
+    找不到任何匹配行时从第一条开始（空快照链的情形）。
+    """
+    from .commands import Forward  # noqa: PLC0415 - 与 open_kernel 同一个局部导入
+
+    if not forward_path.exists():
+        return 0
+    rows = []
+    for lineno, raw in enumerate(
+        forward_path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        if not raw.strip():
+            continue
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise SnapshotLogError(
+                f"{forward_path}:{lineno} 不是 JSON：{exc}"
+            ) from exc
+        if isinstance(data, dict):
+            rows.append(Forward.from_json(data))
+
+    current = kernel.snapshot.snapshot_id
+    start = 0
+    for index, row in enumerate(rows):
+        if row.snapshot_after == current:
+            start = index + 1
+    replayed = 0
+    for row in rows[start:]:
+        expected = row.snapshot_after
+        if expected == kernel.snapshot.snapshot_id:
+            continue
+        kernel.replay(row, expected=expected)
+        replayed += 1
+    return replayed

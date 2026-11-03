@@ -43,6 +43,7 @@ from .search import Hit, SearchIndex, open_index
 
 if TYPE_CHECKING:
     from .approvals import Approval
+    from .persist import SnapshotLog
     from .rollback import RollbackReport, RollbackStep
     from .secrets import SecretScope
 from .rows import (
@@ -301,6 +302,9 @@ class Gateway:
         self._ticks = (
             ticks if ticks is not None else TickLog(state_dir / "ticks.jsonl")
         )
+        # **WAL 的写入口**：checkpoint 时把当前快照记成"重放起点"。
+        # 不记的话，重启要从链头重放整段历史。
+        self._snapshot_log: "SnapshotLog | None" = None
         # **授权的写入口**。没有它就只能读——`grants.jsonl` 从"人手工改的文件"
         # 变成"通过 API 追加的记录"，撤销也不再靠删行。
         self._grant_log = (
@@ -330,7 +334,7 @@ class Gateway:
 
         layout = StatePaths(state_dir)
         secrets = _load_secrets(layout.root / "secrets.json")
-        kernel, _ = open_kernel(
+        kernel, snapshot_log = open_kernel(
             paths=paths,
             objects_dir=layout.objects,
             snapshots_path=layout.snapshots,
@@ -339,11 +343,11 @@ class Gateway:
             forward_path=layout.forward,
             reverse_path=layout.reverse,
             approvals_path=layout.approvals,
-            # **应用侧仍然逐写落快照，但这是显式选择**（用户 2026-11-03：
-            # "snapshot 功能保留，但不是每一步必须储存"）。理由：重建引擎
-            # （从 forward/reverse 两张表重放）还没写，此时关掉逐写快照会让
-            # 重启后的工作区退回最后一个检查点。等重放接了，这里就可以撤。
-            snapshot_every_write=True,
+            # **快照只在检查点写，重启靠重放**（用户 2026-11-03："snapshot 功能
+            # 保留，但不是每一步必须储存"）。逐写快照每写一次就往 `snapshots.jsonl`
+            # 追加一整张"路径 → blob"表；有了 `replay`，这份体积可以省下来。
+            snapshot_every_write=False,
+            replay=True,
             clock=clock,
             secrets=secrets,
         )
@@ -361,7 +365,7 @@ class Gateway:
             kernel.revoke_grant(
                 str(revocation["grant_id"]), at=float(str(revocation["at"]))
             )
-        return cls(
+        gateway = cls(
             kernel,
             state_dir=layout.root,
             clock=clock if clock is not None else time.time,
@@ -370,6 +374,8 @@ class Gateway:
             grants=grant_log,
             index=open_index(layout.root),
         )
+        gateway._snapshot_log = snapshot_log
+        return gateway
 
     @property
     def state_dir(self) -> Path:
@@ -860,6 +866,18 @@ class Gateway:
                     at=self._clock(),
                     message=message,
                 )
+        # **检查点也是重放起点**：把 WAL 里还没有的快照按链序补进去，
+        # 下次打开从最近那一条重放，而不是从链头。快照是缓存，多几条只省时间，
+        # 不改变语义。**必须整段补**：只补当前快照会让 parent 指向上一条
+        # 没落盘的快照，链验不过。
+        if self._snapshot_log is not None:
+            persisted = {
+                snapshot.snapshot_id for snapshot in self._snapshot_log.load()
+            }
+            for snapshot in self._kernel.workspace.history():
+                if snapshot.snapshot_id in persisted:
+                    continue
+                self._snapshot_log.append(snapshot)
         return git.commit_for(self._kernel.snapshot.snapshot_id)
 
     def fork(self, snapshot_id: str, name: str | None = None) -> ForkRow:

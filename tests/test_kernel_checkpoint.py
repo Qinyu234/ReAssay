@@ -53,13 +53,19 @@ def _write(gateway: Gateway, text: str) -> None:
     assert result.status.value == "ok"
 
 
-def test_submit_writes_wal_not_git(tmp_path: Path) -> None:
+def test_submit_writes_forward_not_git(tmp_path: Path) -> None:
+    """**快照不是每写一次就落**（2026-11-03）：写只进 forward 表。
+
+    重启靠 `persist` 重放 forward 表回到当前状态（`tests/test_kernel_replay.py`），
+    所以 `snapshots.jsonl` 里只有链头那一条，直到下一次 checkpoint。
+    """
     gateway = _gateway(tmp_path)
     _write(gateway, "one")
 
     assert (tmp_path / "snapshots.jsonl").exists()
     assert not (tmp_path / "repo").exists()
-    assert (tmp_path / "snapshots.jsonl").read_text(encoding="utf-8").count("\n") == 2
+    assert (tmp_path / "snapshots.jsonl").read_text(encoding="utf-8").count("\n") == 1
+    assert (tmp_path / "forward.jsonl").exists()
 
 
 def test_checkpoint_batches_uncommitted_snapshots_once(tmp_path: Path) -> None:

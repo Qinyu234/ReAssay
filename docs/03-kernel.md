@@ -121,7 +121,7 @@ src/reassay/kernel/
 ├── permissions.py 三类权限的判据（读 / 写 / 执行）
 ├── access.py     访问令牌：**token → subject**（摘要入库，明文只出现一次）
 ├── approvals.py  **待批准队列**：请求 / 决定 / 消费，三个事件只追加
-├── search.py     全库检索：**索引是可丢弃缓存**（SQLite FTS5 / PG tsvector）
+├── search.py     全库检索：**索引是可丢弃缓存**（SQLite FTS5 trigram）
 ├── secrets.py    机密带（H5）：读入口上的拒绝范围，不是第四类权限
 ├── changes.py    `ChangeSource`：外部变化的 `watch` / `observe` / `process`
 ├── engine.py     心跳执行器：一拍 = raise_ → work → settle
@@ -598,6 +598,32 @@ occurrence(digest, tick, path, snapshot) 这些 blob 在哪一拍、哪个路径
 
 ---
 
+### 4.18 重建（`persist._replay_forward` + `Kernel.replay`）
+
+**问题**：`Gateway.open` 以前每写一次都往 `snapshots.jsonl` 追加一整张"路径 → blob"表
+（虽然只是 manifest，不是正文），重启才拿得回状态。用户 2026-11-03 定的是
+"**snapshot 功能保留，但不是每一步必须储存**"。
+
+现在三件事：
+
+| 件 | 行为 |
+|---|---|
+| 写 | **只进 forward 表**；`snapshots.jsonl` 不增长 |
+| checkpoint | 把 WAL 里还没有的快照按链序补齐（**整段补**，只补当前会让 parent 断链），并提交 git |
+| 打开 | 从最后一个快照起，**按 forward 表逐条重放**；每条比对 `snapshot_after`，不等即 `ReplayDivergence` |
+
+**重放不是授权**：`Kernel.replay` 用 `submit(..., replay=True)`，跳过 grant、journal、
+事实、快照与两张表的写入——这些在第一次执行时已经发生过。重放失败（被拒或摘要不等）
+就抛 `ReplayDivergence`，**不会给出一个错的世界**。
+
+**顺手修掉一个真 bug**：`JSONLCommandLog._load()` 调的是 `self.record`，而子类的
+`record` 会往文件追加——**每重开一次，两张表翻一倍**。现在加载走父类的内存版
+（`CommandLog.record`）。这个 bug 以前没暴露，是因为没有"重开"这条路径。
+
+**没做的**：重放失败后的修复命令（现在只能人看日志）；跨 checkpoint 的并行重放。
+
+---
+
 ## 5. 对判据的落点
 
 | 判据 | 代码位置 | 测试 |
@@ -628,6 +654,7 @@ occurrence(digest, tick, path, snapshot) 这些 blob 在哪一拍、哪个路径
 | **身份**：令牌 → subject | `access.TokenLedger` 存 sha256；过期/撤销都不认；body 自称别的 subject → 403 | `test_kernel_access.py`、`test_kernel_authority_api.py`、`test_kernel_server.py` |
 | **授权可发可撤** | `grants.jsonl` + `revocations.jsonl` 只追加；`human:` 才能发；发/撤各留一条 `AUTHORIZATION` 事实 | `test_kernel_access.py`、`test_kernel_authority_api.py` |
 | **待批准队列** | 未授权开单并回 `approval_id`；互斥终态、不能自批、过期读时算、摘要绑定、一次消费 | `test_kernel_approvals.py`、`test_kernel_authority_api.py` |
+| **重建（P0-3）** | 写只进 forward；checkpoint 才补快照；打开时重放到当前，逐条比对 `snapshot_after` | `test_kernel_rebuild.py`、`test_kernel_checkpoint.py` |
 | **检索（U-3）** | 索引是缓存：同内容一次、坐标每拍一条、墓碑仍可搜；中英文子串都命中；`GET /v1/search` | `test_kernel_search.py`、`test_kernel_server.py` |
 | 崩溃顺序 | `Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前；失败抛 `SnapshotPersistFailed` | `test_kernel_commit.py` |
 | WAL 与 checkpoint 分离 | 每条写只进 `snapshots.jsonl`；`Gateway.checkpoint()` 批量 commit | `test_kernel_checkpoint.py` |
