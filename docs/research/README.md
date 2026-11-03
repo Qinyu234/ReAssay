@@ -30,6 +30,7 @@
 | **[policy-engines.md](policy-engines.md)** | **L4 Grant 判定引擎实证**：OPA / Cedar（模板链接=可撤销授权）/ SpiceDB / Casbin / MCP 新修订 |
 | **[provenance-attestation.md](provenance-attestation.md)** | **H1 证据链零件实证**：sigstore / DSSE / SLSA v1.2 / in-toto / RFC 3161 / Tessera |
 | **[time-travel-primitives.md](time-travel-primitives.md)** | **time travel 脊柱实证**：7 原语 × 成熟机制 × Windows；重放与推理确定性无关 |
+| **[search-brief.md](search-brief.md)** | **待检索清单（2026-11-03，不是证据）**：16 个还要外部查证的问题——P0 待批准队列 / 内容搜索 / 从 forward 表重建 / 拍号全局；P1 执行类工具、机密间接读取、编辑器逆操作、授权管理形状、令牌存储；P2 Merkle 日志、幂等、打包、评测、熔断、Windows 监控、回滚语义。每条带「卡在哪 / 要什么形状 / 英文搜索词 / 够了的判据」，并列出**已经查过不用再查**的七条 |
 | **[naming-candidates.md](naming-candidates.md)** | **改名查重（MyAgi→Reassay，已定案）**：PyPI/GitHub/商标矩阵、功能查重（kedge 等）、§8 定名与 §6 波及范围 |
 | **[tool-registry-reference.md](tool-registry-reference.md)** | **注册选型参考**：TigerFS（能力=路径命名空间，零运行时注册表）与 Pi（chord 不可变注册表/两版本规则/reload 六阶段）逐条取证；§4 可取/不取表 |
 
@@ -68,6 +69,7 @@
 | **改名查重与定名（MyAgi→Reassay）** | [naming-candidates.md](naming-candidates.md) |
 | **工具注册选型：TigerFS 与 Pi 各可取什么** | [tool-registry-reference.md](tool-registry-reference.md) |
 | **外部设计对照：dandelion 哪些能吸收** | [external-design-dandelion.md](external-design-dandelion.md) |
+| **下一步该查什么（可直接贴给别的窗口）** | [search-brief.md](search-brief.md) |
 | **我们独有的四条** | [module-mapping.md](module-mapping.md) §10 |
 
 ---
