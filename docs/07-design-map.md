@@ -56,7 +56,9 @@ flowchart TB
 
     subgraph S3["第三段 · 存储与复原（L5）"]
         WS["state.py · 909 行<br/>内容寻址 · CAS · 墓碑 · 时间戳"]
-        WAL["持久化<br/>persist.py 589 / ledger_pg.py 1,047"]
+        WAL["持久化<br/>persist.py / ledger_pg.py"]
+        PAIR["forward.jsonl / reverse.jsonl<br/>**两张表**：指令原文 + 它的逆指令<br/>回滚 = 逆序重放"]
+        SNAP["snapshots.jsonl<br/>**可选检查点**（不是每步必存）"]
         TICKLOG["ticks.jsonl<br/>起跳 / 落地 · 拍号 · 触发器"]
     end
 
@@ -72,6 +74,9 @@ flowchart TB
     PARSE --> TXT -.-> KER
     KER --> WS
     WS --> WAL
+    KER -->|"成功即构造逆指令"| PAIR
+    PAIR -.->|"逆序重放"| KER
+    WS -.->|"只在检查点落盘"| SNAP
     SIG -->|"落地 +1"| TICKLOG
     FS -.->|"事后的感知"| WATCH
     WATCH -.->|"可能引起一拍"| SIG

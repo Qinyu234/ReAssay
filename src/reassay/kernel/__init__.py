@@ -140,6 +140,12 @@ from .command import (
     format_command,
     parse_command,
 )
+from .commands import (
+    CommandLog,
+    Forward,
+    JSONLCommandLog,
+    Reverse,
+)
 from .tick import NoOpenTick, Phase, Tick, TickError, TickLog
 from .rows import (
     ChangeRow,
@@ -258,6 +264,10 @@ __all__ = [
     "Command",
     "COMMAND_CONTRACT",
     "CommandError",
+    "CommandLog",
+    "Forward",
+    "JSONLCommandLog",
+    "Reverse",
     "NoOpenTick",
     "Phase",
     "Pin",

@@ -113,6 +113,7 @@ src/reassay/kernel/
 ├── rows.py       ViewState 与各行的形状、到线上 JSON 的编码（不调判定）
 ├── command.py    指令文本：解析（前缀文法）、`@名字=值` 元数据、写回文本
 ├── tools/        工具注册表：一个前缀一个文件（`fixed/` + `append/`），写工具自带 `inverse()`
+├── commands.py   **forward / reverse 两张表**：指令原文与它的逆指令，同 `action_id`
 ├── editing.py    三种改法（string replace / insert / line offset）+ CRLF→LF 归一
 ├── paths.py      目录投影：`list_dir` / `stat_path` / 墓碑可见性
 ├── replay.py     最小重放指令（把一次改动压成最短的一组指令）
@@ -566,7 +567,7 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | time travel 的 `--at-op` 继续写 / 分歧操作 | 01 §8.9 | 已能按快照只读、fork、撤销当前快照；不能从历史中间节点继续写。**方向已定：默认重算，快照是例外**（01 §6.2） |
 | 重算（重新推理）本体 | 需要 provider 与 batch invariance | 只有记录-重放；**不假装重算已实现**。注意方向已改：重算成为主干，重放降为配件。**2026-11-01**：形态三档已定——**整轮**（接受决策唯一合法形态）/ **分叉**（诊断，样本相关不得用于选择）/ **反事实**（归因），比较 = 蒙特卡洛 + 置信区间（01 §2.9/§8.9）；实现仍缺 |
 | 冻结窗判定（起跳即冻结，落地即降级） | 01 §6.2/§8.9（2026-11-01 v2）；重试批的拍数 k 与每拍步数/时长未定 | **数据已经在了**：`Tick.started_at` / `landed_at` 就是窗的两端，`tick.py` 已能判"这一拍还在不在"。缺的**不是字段**，是两件事：① 没有任何代码把"已落地的拍"当过期基线去拒（`Gateway.accept` 只在有打开的拍时用拍初快照，没有拍就退回当前快照——**它不拒绝**）；② `Tick` 没有步数上限，拍只靠落地结束，"步数控制"里的步数还没定义 |
-| 补偿执行 | 需要真实外部副作用与 H2 授权 | **2026-11-03**：本地状态的逆元**已经真的能构造**——`kernel/tools/` 每个写工具自带 `inverse(Mutation)`，返回一条命令文本；注册期强制"改世界必须有逆元"，`tests/test_kernel_inverse.py` 用往返测试钉住逐字节精确。**没接的**：`Kernel.submit` 还没把逆元存到指令旁边，"逆序重放逆指令"未接进执行路径；`Capability.inverse` 仍只是能力名声明 |
+| 补偿执行 | 需要真实外部副作用与 H2 授权 | **2026-11-03 本地状态这条路通了**：`kernel/tools/` 每个写工具自带 `inverse(Mutation)`；`Kernel.submit` 在成功之后**执行时构造**逆指令，并写 **forward / reverse 两张表**（`forward.jsonl` / `reverse.jsonl`，同 `action_id`）；回滚 = 逆序把 reverse 表里的指令再走一遍 `accept()`。**没接的**：外部副作用的补偿（那要真副作用 + 授权）；也没有"一键回滚到某条 action"的 API |
 | 语义冲突仲裁（暂停 + 双方审计） | 01 §6.2 已确认，无成熟整体可抄 | 未实现；typed feedback 有，审计编排仍缺 |
 | OS 强制执行（正向） | 01 §6.2 已确认归 OS 层；AppContainer 是 partial | 原语与拒绝路径已实现；Medium+ 下正向通过；Low IL 报 `0x80070005` 并提示修复 |
 | 被动监控接入工作区 | 已有 RDCW 在线事件 + USN 读取 | 未实现"读后检测 → 反馈/重取"的读守卫；未接工作集范围 |

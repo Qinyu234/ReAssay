@@ -66,6 +66,7 @@ from .state import (
     VersionedWorkspace,
 )
 from . import content_ref, editing, paths, permissions, replay, tools
+from . import commands as kernel_commands
 from .secrets import SecretScope
 from .trace import TraceContext
 
@@ -233,6 +234,11 @@ class Request:
     quote: Quote | None = None
     idempotency_key: str | None = None
     pin: Pin | None = None
+    command: str | None = None
+    """**这段指令的原文**（`accept()` 收到的那一段）。
+
+    forward 表存的就是它——审计要的是"当时到底写了什么"，而不是由参数重建出来的
+    近似文本（`@from`、引号、空参都没法从 `arguments` 无损还原）。"""
 
     def __post_init__(self) -> None:
         if not self.subject.strip():
@@ -260,6 +266,13 @@ class HandlerResult:
     cost: int = 0
     replay: "replay.Replay | None" = None
     """**最小重放指令**（见 `replay.py`）。处理器算不出来就不给，`None`。"""
+
+    mutation: "tools.Mutation | None" = None
+    """**这次改动实际留下的事实**（前后正文、路径原本存不存在、第二路径的旧内容）。
+
+    它只够 `Tool.inverse` 用，不对外暴露——逆元在 `submit` 里**执行时构造**，
+    不是事后去读两次快照。改世界的处理器都必须给；不给就在 reverse 表里记
+    `no_context`（可查，不是静默留空）。"""
 
 
 Handler = Callable[["HandlerContext"], HandlerResult]
@@ -305,6 +318,13 @@ class Result:
     replay: "replay.Replay | None" = None
     """**最小重放指令**：把这次改变重做一遍的最短指令（可能多条），
     加它依据的基线快照。只对改世界的动作有值（06 §9）。"""
+
+    inverse: str | None = None
+    """**逆指令文本**：执行那一刻由 `Tool.inverse` 构造出来的那条命令。
+    `None` 时看 `inverse_reason`——"没改世界"和"写不出来"是两件事。"""
+
+    inverse_reason: str | None = None
+    """`no_change` / `no_context` / `unrepresentable`（见 `commands.py`）。"""
 
 
 def _payload(**fields: object) -> str:
@@ -378,9 +398,15 @@ class Kernel:
         journal: ActionJournal | None = None,
         persist_snapshot: Callable[[StateSnapshot], None] | None = None,
         secrets: SecretScope | None = None,
+        commands: "kernel_commands.CommandLog | None" = None,
     ) -> None:
         self._workspace = workspace
         self._persist_snapshot = persist_snapshot
+        # **两张表**（用户 2026-11-03）：forward 记发生了什么，reverse 记怎么撤回去。
+        # 记忆默认只在内存；落盘版本由 `persist.open_kernel` 传进来（两个 JSONL）。
+        self._commands = (
+            commands if commands is not None else kernel_commands.CommandLog()
+        )
         self._budget = budget
         self._clock: Callable[[], float] = clock if clock is not None else time.time
         self._secrets = secrets if secrets is not None else SecretScope.empty()
@@ -424,6 +450,14 @@ class Kernel:
     @property
     def secrets(self) -> SecretScope:
         return self._secrets
+
+    @property
+    def commands(self) -> "kernel_commands.CommandLog":
+        """**两张表**：forward（发生了什么）与 reverse（怎么撤回去）。
+
+        只增；回滚 = 把 reverse 表按写反过来的顺序读一遍。
+        """
+        return self._commands
 
     def _permission_deny(
         self,
@@ -864,6 +898,35 @@ class Kernel:
             at=now,
         )
         billing_error = self._settle(reservation, outcome.cost)
+        # **两张表**：逆元在**执行这一刻**构造（用户 2026-11-03：「自动构建的逆元」），
+        # 不是回滚时再去反推。forward 说的"发生过"此时已经落到动作台账，
+        # 两条记录用同一个 `action_id` 对齐。
+        inverse_text, inverse_reason = self._construct_inverse(
+            capability, outcome
+        )
+        if capability.mutates:
+            self._commands.record(
+                kernel_commands.Forward(
+                    action_id=action_id,
+                    snapshot_before=before_snapshot,
+                    snapshot_after=self._workspace.current.snapshot_id,
+                    capability=capability.name,
+                    target=request.target,
+                    subject=request.subject,
+                    command=request.command,
+                    at=now,
+                    tick=request.pin.tick if request.pin is not None else None,
+                ),
+                kernel_commands.Reverse(
+                    action_id=action_id,
+                    snapshot_before=before_snapshot,
+                    snapshot_after=self._workspace.current.snapshot_id,
+                    at=now,
+                    command=inverse_text,
+                    reason=inverse_reason,
+                    tick=request.pin.tick if request.pin is not None else None,
+                ),
+            )
         if billing_error is not None:
             self._facts.append(
                 kind=FactKind.FAILURE,
@@ -886,6 +949,8 @@ class Kernel:
                 action_id=action_id,
                 grant_id=self._grant_id(grant),
                 detail=billing_error,
+                inverse=inverse_text,
+                inverse_reason=inverse_reason,
             )
         return Result(
             status=ResultStatus.OK,
@@ -897,7 +962,31 @@ class Kernel:
             artifact=outcome.artifact,
             detail=outcome.detail,
             replay=outcome.replay,
+            inverse=inverse_text,
+            inverse_reason=inverse_reason,
         )
+
+    def _construct_inverse(
+        self, capability: Capability, outcome: HandlerResult
+    ) -> tuple[str | None, str | None]:
+        """拿这次改动的**事实**去问工具要逆指令。**纯构造，不碰世界。**
+
+        三种"没有逆指令"必须分开记：`no_context`（处理器没交事实，是缺件）、
+        `no_change`（正指令确实没改世界）、`unrepresentable`（改动了，但逆指令
+        写不成一条命令）。塞成同一个 `None` 就分不出"没得撤"与"撤不了"。
+        """
+        if not capability.mutates:
+            return None, None
+        mutation = outcome.mutation
+        if mutation is None:
+            return None, kernel_commands.NO_CONTEXT
+        try:
+            text = tools.DEFAULT.get(capability.name).inverse(mutation)
+        except tools.InverseError:
+            return None, kernel_commands.UNREPRESENTABLE
+        if text is None:
+            return None, kernel_commands.NO_CHANGE
+        return text, None
 
     # ------------------------------------------------------------- 正文引用
 
@@ -1346,6 +1435,13 @@ def _handle_write(context: HandlerContext) -> HandlerResult:
             base=context.base_snapshot,
             final=result.snapshot_id,
         ),
+        mutation=tools.Mutation(
+            path=result.path,
+            arguments=context.request.arguments,
+            before=before or "",
+            after=normalized.decode("utf-8", errors="replace"),
+            existed=before is not None,
+        ),
     )
 
 
@@ -1417,6 +1513,13 @@ def _handle_edit(context: HandlerContext) -> HandlerResult:
             to=to_no,
             data=context.argument("data") if line_no is not None else None,
         ),
+        mutation=tools.Mutation(
+            path=result.path,
+            arguments=context.request.arguments,
+            before=text,
+            after=outcome.data.decode("utf-8", errors="replace"),
+            existed=blob is not None,
+        ),
     )
 
 
@@ -1444,6 +1547,13 @@ def _handle_insert(context: HandlerContext) -> HandlerResult:
             data=body,
             base=context.base_snapshot,
             final=result.snapshot_id,
+        ),
+        mutation=tools.Mutation(
+            path=result.path,
+            arguments=context.request.arguments,
+            before=text,
+            after=outcome.data.decode("utf-8", errors="replace"),
+            existed=blob is not None,
         ),
     )
 
@@ -1554,17 +1664,25 @@ def _handle_delete(context: HandlerContext) -> HandlerResult:
         base_snapshot=context.base_snapshot,
         expected_blob=context.request.expected_blob,
     )
+    removed = context.workspace.store.get(result.blob).data.decode(
+        "utf-8", errors="replace"
+    )
     return HandlerResult(
         detail=f"delete_path {result.path} (曾 {result.blob})",
         artifact=result.blob,
         cost=0,
         replay=replay.replay_of_delete(
             result.path,
-            content=context.workspace.store.get(result.blob).data.decode(
-                "utf-8", errors="replace"
-            ),
+            content=removed,
             base=context.base_snapshot,
             final=result.snapshot_id,
+        ),
+        mutation=tools.Mutation(
+            path=result.path,
+            arguments=context.request.arguments,
+            before=removed,
+            after="",
+            existed=True,
         ),
     )
 
@@ -1600,6 +1718,16 @@ def _handle_restore(context: HandlerContext) -> HandlerResult:
         detail=f"restore_path {result.path} ({result.blob})",
         artifact=result.blob,
         cost=0,
+        mutation=tools.Mutation(
+            path=result.path,
+            arguments=context.request.arguments,
+            before="",
+            after=context.workspace.store.get(result.blob).data.decode(
+                "utf-8", errors="replace"
+            ),
+            # 恢复之前这条路径**看不见**（墓碑），所以"改之前没有它"。
+            existed=False,
+        ),
     )
 
 
@@ -1639,6 +1767,16 @@ def _handle_move(context: HandlerContext) -> HandlerResult:
             renamed.to,
             base=context.base_snapshot,
             final=renamed.snapshot_id,
+        ),
+        mutation=tools.Mutation(
+            path=renamed.path,
+            arguments=context.request.arguments,
+            before=context.workspace.store.get(renamed.blob).data.decode(
+                "utf-8", errors="replace"
+            ),
+            # 搬走之后源名字看不见了（与删除一样是墓碑语义）。
+            after="",
+            existed=True,
         ),
     )
 
@@ -1695,6 +1833,21 @@ def _handle_copy(context: HandlerContext) -> HandlerResult:
             base=context.base_snapshot,
             final=result.snapshot_id,
         ),
+        mutation=tools.Mutation(
+            path=context.request.target,
+            arguments=context.request.arguments,
+            # 源没变：复制改的是**目标**，所以逆元需要的是目标之前的内容。
+            before=data.decode("utf-8", errors="replace"),
+            after=data.decode("utf-8", errors="replace"),
+            existed=True,
+            destination_before=(
+                None
+                if target is None
+                else context.workspace.store.get(target.blob or "").data.decode(
+                    "utf-8", errors="replace"
+                )
+            ),
+        ),
     )
 
 
@@ -1705,7 +1858,8 @@ def _handle_append(context: HandlerContext) -> HandlerResult:
     换行由调用方写进正文）。CAS 基线仍是拍初的 expected_blob。
     """
     chunk = context.argument("data")
-    before = _text_at(context) or ""
+    existing = _text_at(context)
+    before = existing or ""
     combined = before + chunk
     normalized = editing.normalize_newlines(combined.encode("utf-8"))
     result = context.workspace.write(
@@ -1728,5 +1882,12 @@ def _handle_append(context: HandlerContext) -> HandlerResult:
             after=normalized.decode("utf-8", errors="replace"),
             base=context.base_snapshot,
             final=result.snapshot_id,
+        ),
+        mutation=tools.Mutation(
+            path=result.path,
+            arguments=context.request.arguments,
+            before=before,
+            after=normalized.decode("utf-8", errors="replace"),
+            existed=existing is not None,
         ),
     )

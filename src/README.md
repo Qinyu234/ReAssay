@@ -43,6 +43,7 @@
 | `trace.py` | W3C `traceparent` | 采样、导出 |
 | `command.py` | 指令文本：解析（前缀文法）/ 写回 / `@名字=值` 元数据 | 授权、执行、读盘 |
 | `tools/` | **注册表目录**：`fixed/` + `append/`，一个前缀一个文件；写工具**自带 `inverse()`**（逆元是一条命令文本），注册期强制"改世界必须有逆元" | 授权判定（那是 `grants.py`） |
+| `commands.py` | **forward / reverse 两张表**：指令原文与执行时构造的逆指令，同 `action_id`；落盘 `forward.jsonl` / `reverse.jsonl` | 重放（只记账，不执行撤销） |
 | `editing.py` | 三种改法（string replace / insert line / line offset）+ CRLF→LF 归一 | 读盘、写盘、判定 |
 | `paths.py` | **目录投影**：`list_dir` / `stat_path` 的纯函数；目录不是快照条目 | 授权、机密判定 |
 | `replay.py` | **最小重放指令**：把一次改变压成能重做它的最短指令（可能多条） | 执行、授权（只算指令，不动世界） |

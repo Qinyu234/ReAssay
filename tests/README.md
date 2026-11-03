@@ -28,6 +28,7 @@ uv run python -m pytest tests/test_kernel_pg.py
 | `test_kernel_*.py` | 唯一的实现：指令文本、心跳、契约、授权、快照、台账、git/time travel、HTTP、任务、沙箱、OS 门 |
 | `test_kernel_tools.py` | **注册表目录**：十二个前缀、参数怎么读、三类权限、不是动态表、目录扫描即登记 |
 | `test_kernel_inverse.py` | **逆元**：每个写工具从 `Mutation` 构造逆指令，逆指令**重新过文法**再执行，还原字节必须与原字节完全相等；改世界没写逆元 = 建表失败 |
+| `test_kernel_commands.py` | **forward / reverse 两张表**：每次写各记一行、同 `action_id`、能落盘重开；逆指令**真的再提交一次**把世界改回去；没有逆指令时留下理由（`no_change` / `unrepresentable`） |
 | `test_kernel_editing.py` | `edit` / `insert` 三种形态（纯函数）+ 经内核走授权与同拍基线 |
 | `test_kernel_paths.py` | **目录投影**（纯函数）：直接孩子、根、撞车不猜、不跑出去 |
 | `test_kernel_paths_tools.py` | 六个新前缀经内核：范围、授权、失败码、一次写入 |

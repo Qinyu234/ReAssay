@@ -131,9 +131,14 @@ def test_persist_failure_fails_action_and_raises() -> None:
     assert '"persisted":false' in failure.payload
 
 
-def test_open_kernel_persists_snapshot_without_manual_append(
+def test_open_kernel_does_not_persist_every_write_by_default(
     tmp_path: Path,
 ) -> None:
+    """**快照不是每步必须存**（用户 2026-11-03）。
+
+    默认不逐写落盘：两张指令表（forward / reverse）是主路径，快照是可选的
+    检查点。要旧行为就得**显式要**（`snapshot_every_write=True`）。
+    """
     options = {
         "paths": ("docs/",),
         "objects_dir": tmp_path / "objects",
@@ -141,6 +146,34 @@ def test_open_kernel_persists_snapshot_without_manual_append(
         "facts_path": tmp_path / "facts.jsonl",
         "actions_path": tmp_path / "actions.jsonl",
         "clock": lambda: 100.0,
+    }
+    base = open_kernel(**options)
+    kernel, log = base
+    _grant(kernel)
+    result = kernel.write(
+        subject="alice",
+        target="docs/a.md",
+        data=b"one",
+        base_snapshot=kernel.snapshot.snapshot_id,
+        expected_blob=None,
+    )
+    assert result.status.value == "ok"
+    # 写了，但快照链**没有**跟着长：默认不是每步都存。
+    assert log.latest().snapshot_id != kernel.snapshot.snapshot_id
+    # 两张表里已经有这一对了（那才是回滚依据）。
+    assert len(kernel.commands) == 1
+    assert kernel.commands.reverses()[0].command is not None
+
+
+def test_open_kernel_persists_every_write_only_when_asked(tmp_path: Path) -> None:
+    options = {
+        "paths": ("docs/",),
+        "objects_dir": tmp_path / "objects",
+        "snapshots_path": tmp_path / "snapshots.jsonl",
+        "facts_path": tmp_path / "facts.jsonl",
+        "actions_path": tmp_path / "actions.jsonl",
+        "clock": lambda: 100.0,
+        "snapshot_every_write": True,
     }
     kernel, log = open_kernel(**options)
     _grant(kernel)

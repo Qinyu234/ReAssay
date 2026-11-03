@@ -115,6 +115,7 @@ flowchart TB
         GR["grants.py 370<br/>Capability·Grant·GrantLedger"]
         CMD["command.py 154<br/>指令文本解析（纯函数）"]
         TOOLS["tools/ · 2026-11-03<br/>**一个前缀一个文件**（fixed/ + append/）<br/>写工具**自带 inverse()**，注册期强制"]
+        CMDS["commands.py · 2026-11-03<br/>**forward / reverse 两张表**<br/>撤销 = 逆序重放逆指令"]
         EDIT["editing.py 340<br/>string replace / insert / line offset<br/>+ CRLF→LF 归一（06 §3）"]
         PATHS["paths.py · 2026-10-30<br/>目录是**投影**：list_dir / stat_path<br/>（06 §3.6）"]
         PERM["permissions.py · 2026-10-30<br/>读 / 写 / 执行 **三类占位**<br/>IMPLEMENTED=False，恒放行"]
@@ -202,7 +203,7 @@ flowchart TB
 | **L1** 工作契约 | **空** | Goal / Eval / Policy / IntentConfig 的数据结构也删了；01 §6.6 定的是"地基完成后才做" |
 | **L2** Meta / Bootstrap | **空** | `01 §6.6` 已定"后置" |
 | **L3** 控制与协调 | `session.py`（`submit` 一趟走完）、`actions.py`、`budget.py`、`tasks.py`、`tick.py`、`pulse.py`、`engine.py`、`changes.py` | **没有调度器**：心跳由 `pulse`/`engine` 驱动，`changes.ChangeSource` 只是"看一次取一次"的信号源；没有两层批；没有并发仲裁 |
-| **L4** 能力与效应 | 在跑的：`grants.py`、`command.py`、`tools/`（12 个前缀，一个文件一个，写工具自带 `inverse()`）、`editing.py`、`paths.py`、`replay.py`、`content_ref.py`、`permissions.py`（占位）、`secrets.py`、`appcontainer.py`、`refs.py`、`monitor.py` | 三类权限**已分文件**（读/写判据已接，执行类没有工具）；**执行类一个工具都没有**——`run_exec` 用户说了不实际存在（06 §1）；**逆元已能构造、未接进 `submit`** |
+| **L4** 能力与效应 | 在跑的：`grants.py`、`command.py`、`tools/`（12 个前缀，一个文件一个，写工具自带 `inverse()`）、`commands.py`（**forward / reverse 两张表**，撤销依据）、`editing.py`、`paths.py`、`replay.py`、`content_ref.py`、`permissions.py`（占位）、`secrets.py`、`appcontainer.py`、`refs.py`、`monitor.py` | 三类权限**已分文件**（读/写判据已接，执行类没有工具）；**执行类一个工具都没有**——`run_exec` 用户说了不实际存在（06 §1）；**逆元已接进 `submit`**：成功时构造并写两张表，回滚 = 逆序重放逆指令（尚未做"一键回滚"API） |
 | **L5** 状态与证据 | 12 个模块，仍是最重的一层 | time travel 只有 commit/fork/undo，没有"重算"分支；记录-重放已删 |
 | **L6** 交互与接入 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`tui.py`、`render.py`、`cli.py`、`web/`、`desktop/` | 没有"等人裁决"的呈现路径（X-14） |
 | **验证平面** | 没有模块；只有 `tests/` | 设计期 Goal-Eval 校验、运行期证据核验都还没有设施 |
@@ -411,6 +412,7 @@ flowchart LR
 | `kernel/api.py` / `server.py` / `serve.py` | `test_kernel_server` `test_kernel_tick_server` | 499 + 120 |
 | `kernel/command.py` / `tick.py` | `test_kernel_command` `test_kernel_tick` | 143 + 150 |
 | `kernel/tools/`（注册表，一个前缀一个文件） | `test_kernel_tools` `test_kernel_inverse`（逆元往返、逐字节） | 234 + 297 |
+| `kernel/commands.py`（forward / reverse 两张表） | `test_kernel_commands` | 297 |
 | `kernel/editing.py` | `test_kernel_editing` | 239 |
 | `kernel/paths.py` | `test_kernel_paths`（纯函数）`test_kernel_paths_tools`（经内核） | 115 + 353 |
 | `kernel/content_ref.py`（`@from`） | `test_kernel_content_ref` | 296 |

@@ -57,6 +57,16 @@ class StatePaths:
     def tasks(self) -> Path:
         return self.root / "tasks.jsonl"
 
+    @property
+    def forward(self) -> Path:
+        """**forward 表**：每一行是一条改世界的指令（发生了什么）。"""
+        return self.root / "forward.jsonl"
+
+    @property
+    def reverse(self) -> Path:
+        """**reverse 表**：与 forward 同 `action_id` 的逆指令（怎么撤回去）。"""
+        return self.root / "reverse.jsonl"
+
 
 @dataclass(frozen=True, slots=True)
 class TimelineSummary:

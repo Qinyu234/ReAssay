@@ -550,6 +550,9 @@ def open_kernel(
     snapshots_path: str | Path,
     facts_path: str | Path,
     actions_path: str | Path | None = None,
+    forward_path: str | Path | None = None,
+    reverse_path: str | Path | None = None,
+    snapshot_every_write: bool = False,
     budget: BudgetLedger | None = None,
     clock: Callable[[], float] | None = None,
     verifier: Verifier | None = None,
@@ -557,14 +560,25 @@ def open_kernel(
 ) -> tuple[Kernel, SnapshotLog]:
     """打开/创建一个持久化内核。
 
-    返回 `(kernel, snapshot_log)`。**写成功时快照会自动进 WAL**：`Kernel`
-    的 persist 钩子先追加 `snapshots.jsonl`，再写动作台账与执行事实。因此
-    调用方不需要、也不应该再手工 `snapshot_log.append(...)`。
+    返回 `(kernel, snapshot_log)`。
 
-    **WAL 不是 git checkpoint**：每条快照都进 WAL（廉价追加），git commit
-    是全量快照链，按 checkpoint 批量写（`Gateway.checkpoint` / `TimeTravel.commit`），
+    ## 三本记录，各管一件事（2026-11-03）
+
+    | 文件 | 是什么 | 什么时候写 |
+    |---|---|---|
+    | `forward.jsonl` | **发生了什么**：指令原文 + 变更前后快照 | 每次成功的写 |
+    | `reverse.jsonl` | **怎么撤回去**：执行时构造的逆指令 | 与 forward 同一刻、同一个 `action_id` |
+    | `snapshots.jsonl` | 完整状态拷贝（**可选**） | **不是每步**：`snapshot_every_write=True` 才逐写落盘 |
+
+    用户 2026-11-03：「是记录 forward 和 reverse 两张表」「snapshot 功能保留，
+    但不是每一步必须储存」。所以默认**不**逐写落快照：两张指令表是主路径，
+    快照只是可选的检查点/加速器（`Gateway.checkpoint` / `TimeTravel.commit`
+    照旧可用）。
+
+    **WAL 不是 git checkpoint**：git commit 是全量快照链，按 checkpoint 批量写，
     不能每次心跳都提交。
     """
+    from .commands import CommandLog, JSONLCommandLog  # noqa: PLC0415
     from .secrets import SecretScope as _SecretScope  # noqa: PLC0415
 
     store = LooseObjectStore(objects_dir)
@@ -579,6 +593,11 @@ def open_kernel(
         if actions_path is not None
         else None
     )
+    commands: CommandLog = (
+        JSONLCommandLog(forward_path, reverse_path)
+        if forward_path is not None and reverse_path is not None
+        else CommandLog()
+    )
     kernel = Kernel(
         workspace,
         budget=budget,
@@ -587,9 +606,9 @@ def open_kernel(
         facts=facts,
         journal=journal,
         secrets=secrets if secrets is not None else _SecretScope.empty(),
-        # 崩溃顺序：写成功时先把快照追加进 WAL，再写动作台账与执行事实。
-        # **这不是 git commit**：git 是全量快照链，按 checkpoint 批量提交。
-        persist_snapshot=log.append,
+        commands=commands,
+        # **快照默认不逐写落盘**（用户 2026-11-03）：它是可选检查点，不是主路径。
+        persist_snapshot=log.append if snapshot_every_write else None,
     )
     log.ensure(workspace.current)
     return kernel, log

@@ -41,6 +41,19 @@
 注册期强制"改世界必须有逆元"，往返测试（`tests/test_kernel_inverse.py`）钉住逐字节
 还原。规则见 06 §1「逆元」小节。
 
+## 撤销：forward 与 reverse 两张表
+
+`Kernel.submit` 成功后立刻构造逆指令，写**两张只增的表**（`commands.py`）：
+
+| 表 | 落盘 | 一行是什么 |
+|---|---|---|
+| forward | `forward.jsonl` | 指令**原文** + 能力 + 目标 + 变更前后快照 |
+| reverse | `reverse.jsonl` | 执行时构造的**逆指令文本**；没有就写理由（`no_change` / `unrepresentable` / `no_context`） |
+
+回滚 = 把 reverse 表**按写反过来的顺序**读一遍、逐条再走 `accept()`——所以逆指令
+同样过范围、权限与授权。**快照保留但不每步必存**：`snapshot_every_write` 默认关，
+`Gateway.checkpoint` 照旧可用（在没有重放重建引擎之前，`Gateway.open` 显式开了它）。
+
 **目录不是条目**：快照里只有"路径 → blob"，`docs` 的存在是因为 `docs/a.md` 存在。
 代价写在 06 §3.6.1（建不了空目录、删不掉目录、不能递归复制）。
 

@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Mapping
 
 from .command import parse_command
+from .commands import CommandLog
 from .grants import Grant, GrantError
 
 if TYPE_CHECKING:
@@ -274,6 +275,7 @@ class Instruction:
             expected_blob=self.expected_blob,
             idempotency_key=self.idempotency_key,
             pin=pin,
+            command=self.command,
         )
 
 
@@ -321,6 +323,13 @@ class Gateway:
             snapshots_path=layout.snapshots,
             facts_path=layout.facts,
             actions_path=layout.actions,
+            forward_path=layout.forward,
+            reverse_path=layout.reverse,
+            # **应用侧仍然逐写落快照，但这是显式选择**（用户 2026-11-03：
+            # "snapshot 功能保留，但不是每一步必须储存"）。理由：重建引擎
+            # （从 forward/reverse 两张表重放）还没写，此时关掉逐写快照会让
+            # 重启后的工作区退回最后一个检查点。等重放接了，这里就可以撤。
+            snapshot_every_write=True,
             clock=clock,
             secrets=secrets,
         )
@@ -346,6 +355,11 @@ class Gateway:
     @property
     def kernel(self) -> Kernel:
         return self._kernel
+
+    @property
+    def commands(self) -> CommandLog:
+        """**两张表**（forward / reverse）：内核在执行时记下的那一对。"""
+        return self._kernel.commands
 
     def submit(self, instruction: Instruction) -> Result:
         """**按一条已装配的 `Instruction` 执行**，并留下一条 execution 记录。
