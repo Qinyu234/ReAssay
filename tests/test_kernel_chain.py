@@ -64,13 +64,45 @@ def _start(tmp_path: Path, *, subject: str = _HUMAN) -> KernelServer:
     return KernelServer.start(state_dir=tmp_path, paths=("docs/",))
 
 
+def _mint(server: KernelServer, subject: str) -> str:
+    """给 subject 发一条令牌（用网页 token 的 admin 权限发）。"""
+    request = urllib.request.Request(
+        f"{server.url}/v1/tokens",
+        data=json.dumps(
+            {"name": f"for-{subject}", "subject": subject, "hours": 24}
+        ).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {server.token}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        body = json.loads(response.read().decode("utf-8"))
+    return str(body["secret"])
+
+
+_TOKENS: dict[tuple[str, str], str] = {}
+
+
+def _token_for(server: KernelServer, subject: str) -> str:
+    """`human:web` 就是网页那条；别的 subject 现发一条并缓存。"""
+    if subject == _HUMAN:
+        return server.token
+    key = (server.url, subject)
+    if key not in _TOKENS:
+        _TOKENS[key] = _mint(server, subject)
+    return _TOKENS[key]
+
+
 def _post(server: KernelServer, payload: dict[str, object]) -> dict[str, object]:
+    subject = str(payload.get("user_id", _HUMAN))
     request = urllib.request.Request(
         f"{server.url}/v1/commands",
         data=json.dumps(payload).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {server.token}",
+            "Authorization": f"Bearer {_token_for(server, subject)}",
         },
         method="POST",
     )

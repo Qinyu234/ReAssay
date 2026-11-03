@@ -16,7 +16,7 @@
 | L6 / 前端 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`cli.py` | `Gateway` 装配；行的形状与 `to_json`；路由；传输壳；服务入口；只读 CLI。**产品面只有网页**（`web/`） |
 | 指令与心跳 | `command.py`、`tick.py`、`pulse.py`、`engine.py`、`changes.py` | 指令文本（解析 / 写回，纯函数）；两次一组的心跳；常驻 engine（谁起跳/落地）；外部变化的中央监听 |
 | 工具与编辑 | `tools/`、`editing.py`、`paths.py`、`replay.py` | **注册表目录**（`fixed/` + `append/`，一个前缀一个文件，写工具自带 `inverse()`）；三种改法 + LF 归一；**目录投影**；**最小重放指令** |
-| 权限 | `permissions.py`、`secrets.py` | 读 / 写 / 执行三类各一个策略类（读/写判据已接进 `submit`）；机密带（H5 读入口拒绝） |
+| 权限 | `permissions.py`、`secrets.py`、`access.py`、`grants.py` | 读 / 写 / 执行三类各一个策略类（判据已接进 `submit`）；机密带（H5 读入口拒绝）；**令牌 → subject**；授权的发/撤/列（`GrantLog`，两个只追加文件） |
 | 状态与落盘 | `state.py`、`persist.py`、`objects.py`、`timeline.py`、`tasks.py` | 快照、CAS、WAL、事实/动作、任务/执行索引 |
 | 授权与预算 | `grants.py`、`budget.py`、`actions.py` | 显式 grant（**唯一一套判定**）、报价/预留、动作三态 |
 | 事实与证据 | `facts.py`、`evidence.py`、`attestation.py`、`bundle.py` | 哈希链事实、结构核验（`EvidenceRuleMissing`）、DSSE/SLSA |

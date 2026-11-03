@@ -50,6 +50,10 @@
 **产品面只有网页**（用户 2026-11-03："TUI 没有必要，因为 terminal 我发现也几乎没人看。只做 app，web 的 GUI 就好了"）——
 下面的"现在有什么"里已经没有 TUI；`cli.py` 仍在，但只当排障脚本，不算产品面。
 
+**权限这块（2026-11-03 起）**：`/authority` 页能看"我是谁"、能发/撤 grant、能铸令牌（secret
+只显示一次）。身份来自令牌而不是 body 里的自称，所以"模型只能在你给的范围内动手"这句话
+第一次有了结构支撑——但**待批准队列还没有**：被拒即终止。
+
 **图例**：✅ 能用 · ⚠️ 有零件，没接成能用的形态 · ❌ 没有
 
 | 判据 | 现在有什么 | 状态 | 缺口是什么 |
@@ -151,7 +155,8 @@ flowchart LR
 | 一条指令 | `... ` 走 `Gateway.accept` | 同上 |
 | 按时间定位 | CLI `at` / `between` | 同上 |
 | HTTP 服务 | `python -m reassay.kernel.serve --state <dir> --paths docs/` | 同上 |
-| 网页工作台 | 起上面的服务，开浏览器（token 在 `<state>/server.json`） | 需要 `web/dist`（已入库） |
+| 网页工作台 | 起上面的服务，开浏览器（token 在 `<state>/server.json`，或 `<state>/web-token.txt`） | 需要 `web/dist`（已入库） |
+| 授权页 `/authority` | 同上，导航里的 Access | 同上 |
 | PG 台账 | `open_pg_kernel(dsn=…)` | **要 PG**，且**没有调用方** |
 | 桌面壳 | Tauri 打包 | 要 Rust 工具链 |
 

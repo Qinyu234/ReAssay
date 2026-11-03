@@ -36,7 +36,7 @@ ReFS 正向测试因本机无 ReFS 卷，AppContainer 的拒绝路径在可用�
 |---|---|---|
 | L1 工作契约 | **空**——`contracts.py` 的数据结构曾在这里，2026-10-30 删掉了（01 §6.6：地基完成后才做） | 评分流程、自动评审、bootstrap 生成 |
 | L3 控制协调 | 动作三态 `PENDING / SUCCEEDED / FAILED`；同 id 幂等；取消后仍是 pending；预算预留/结算 | 两层批、超时、并发调度 |
-| L4 能力与效应 | 指令文本解析（`command.py`，与 `bash` 同一份前缀文法）、能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验；AppContainer 受控原语与正向验证（Low IL 显式拒绝并提示修复） | 授权策略（谁在什么条件下发 grant）、**判定引擎**（`policy.py` 曾有过，没接进来，已删）、OS 边界的完整强制 |
+| L4 能力与效应 | 指令文本解析（`command.py`，与 `bash` 同一份前缀文法）、能力登记（含逆元声明）、显式 `Grant`、默认拒绝、路径/有效期/预算/快照校验；**令牌换 subject（`access.py`）+ 经 API 发/撤授权**；AppContainer 受控原语与正向验证（Low IL 显式拒绝并提示修复） | 通用授权策略（谁在什么条件下发 grant——本机场景已答：`human:` 可以）、**判定引擎**（`policy.py` 曾有过，没接进来，已删）、待批准队列、OS 边界的完整强制 |
 | L5 状态与证据 | git blob 寻址、不可变对象库、版本化快照、CAS 写入、快照 diff、追加式事实链、执行事实与核验事实分开；git 兼容的 loose object、快照链与事实文件；可选 PG 台账、commit/tree、worktree fork、撤销当前快照；RDCW/USN 监控原语 | 读守卫/工作集、冲突仲裁、重算、补偿执行、**记录-重放与 DuckDB 对账**（模块已删） |
 | L6 交互接入 | 统一请求信封（来源、能力、目标、trace、所依据快照）；`Instruction` 线上形态、`Gateway`、`ViewState`；网页工作台（`web/`，读 / 写 / 差异 / 编辑 / 任务 / 快照） | web、任务/收件箱模型、多客户端并发、两种交互形式的切换 |
 
@@ -118,7 +118,8 @@ src/reassay/kernel/
 ├── editing.py    三种改法（string replace / insert / line offset）+ CRLF→LF 归一
 ├── paths.py      目录投影：`list_dir` / `stat_path` / 墓碑可见性
 ├── replay.py     最小重放指令（把一次改动压成最短的一组指令）
-├── permissions.py 三类权限的占位判据（读 / 写 / 执行）
+├── permissions.py 三类权限的判据（读 / 写 / 执行）
+├── access.py     访问令牌：**token → subject**（摘要入库，明文只出现一次）
 ├── secrets.py    机密带（H5）：读入口上的拒绝范围，不是第四类权限
 ├── changes.py    `ChangeSource`：外部变化的 `watch` / `observe` / `process`
 ├── engine.py     心跳执行器：一拍 = raise_ → work → settle
@@ -144,7 +145,9 @@ src/reassay/kernel/
 `interface` 依赖 `session`/`rows`/`timeline`/`grants`；
 `api` 依赖 `interface`/`rows`/`session`；`server` 依赖 `api` 并负责 socket；
 `serve` 只依赖 `server`（`python -m reassay.kernel.server` 由 `__main__.py` 转给 `serve.main`）；
-`appcontainer` 是 ctypes 叶子；`cli` 依赖 `timeline`；`evidence` 依赖 `facts` 与 `objects`。
+`appcontainer` 是 ctypes 叶子；`cli` 依赖 `timeline`；`evidence` 依赖 `facts` 与 `objects`；
+`access` 是叶子（只依赖标准库），被 `server`（解析身份）与 `api`（发/撤令牌）引用；
+`grants.GrantLog` 只依赖 `grants`，被 `interface`（装载/追加）引用。
 
 ### 4.1 持久化（`persist.py`）
 
@@ -346,7 +349,8 @@ python -m reassay.kernel.cli --state .reassay --paths docs pending
   指令——**race 默认回到发起方**（`ConflictFeedback.retryable`）；
 - `checkpoint` 把 WAL 里未提交的快照批量写进 git，**不是每条写自动 commit**。
 
-**不做的**：多客户端并发、登录与多用户（只有一个本地 token）。
+**不做的**：多客户端并发、密码登录与多用户。身份已经接上（每个客户端一条令牌），
+但**没有登录页**——本机页面直接读 `web-token.txt`。
 
 ### 4.11 AppContainer 门（`appcontainer.py`）
 
@@ -403,7 +407,8 @@ CreateProcess(security capabilities)   → 0
 **本地安全信封**（回环不是安全边界）：
 
 - 只绑 `127.0.0.1`，端口由系统分配，写进 `<state>/server.json`；
-- 启动时生成 Bearer token，同一文件与首页 `<meta name="reassay-token">` 注入；
+- 启动时确保有一条 `human:web` 令牌（`tokens.jsonl` 里存摘要，明文落 `web-token.txt`），
+  同一份明文写进发现文件与首页 `<meta name="reassay-token">`；每个请求按摘要解析出 subject，**body 里的 `user_id` 只能与它相同**；
 - `Host` 只接受 `127.0.0.1:<port>` / `localhost:<port>`（挡 DNS rebinding）；
 - `Origin` 不在白名单直接 403；默认只看同源，开发期用 `--allow-origin`；
 - 强制 JSON POST、`Content-Length` 上限 1 MiB、拒绝 chunked；
@@ -504,6 +509,38 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 
 ---
 
+### 4.15 身份与授权管理（`access.py` / `grants.GrantLog` / `api.py` / `web/authority`）
+
+**问题**：`user_id` 是请求体里的自称，而服务端只有一个共享 bearer token。授权判得再细，
+只要"我是谁"是客户端说的，模型就能把自己写成 `human:web`。判定层假设 `subject` 可信——
+这一层就是让那个假设成立。
+
+```text
+Authorization: Bearer rt_…  → sha256 → tokens.jsonl → subject
+                                        │
+Api.dispatch(subject=…)  ───────────────┘
+  → 内核：静态范围 → 权限层 → GrantLedger（默认拒绝）→ 执行 → 记账
+```
+
+| 件 | 作用 |
+|---|---|
+| `access.AccessToken` | `token_id / name / subject / digest / issued_at / expires_at / revoked_at`；**没有明文字段** |
+| `access.TokenLedger` | `issue()` 返回 `(行, 明文)`（明文只此一次）、`resolve()` 按摘要查（过期/撤销都返回 `None`）、`revoke()` 追加事件 |
+| `access.is_administrator` | 只有 `human:` 能发/撤授权；`model:` 403 |
+| `grants.GrantLog` | 两个只追加文件：`grants.jsonl`（授权）与 `revocations.jsonl`（撤销）；加载时先装授权再盖撤销 |
+| `Gateway.issue_grant / revoke_grant / grants` | **先落文件、再进台账、最后写一条 `AUTHORIZATION` 事实** |
+| `Api` 的 `/v1/grants`、`/v1/tokens`、`/v1/me` | 列 / 发 / 撤；`/v1/me` 告诉前端自己是不是管理员 |
+| `web/authority`（`/authority`） | 授权页：我是谁、授权表、令牌表、发/撤表单；非管理员只读 |
+
+**顺序为什么是"文件 → 台账 → 事实"**：文件是重启后的唯一来源。先落它、再让内存认；
+两者之间崩掉，最坏是"文件里有、内存没有"（重启即恢复）。反过来是"内存允许、重启后消失"，
+那是**权限凭空出现**。
+
+**没做的**：待批准队列（被拒即终止）；通用授权策略引擎（01 §6.3 仍然留白，这里只回答了
+本机场景：人坐在机器前，人发 grant）。
+
+---
+
 ## 5. 对判据的落点
 
 | 判据 | 代码位置 | 测试 |
@@ -531,6 +568,8 @@ denied 也会出现在这里，并把任务标成失败。executor/workflow 仍�
 | 04 步骤 9：ReFS 物化 | `refs.is_refs` / `refs.clone_file`（受控原语） | `test_kernel_refs.py` |
 | L6：指令唯一入口 | `interface.Instruction` 编解码；`Gateway.accept` 走后端五步，`Gateway.submit` 编译成 `Request` | `test_kernel_interface.py`、`test_kernel_command.py` |
 | 界面不持有状态 | `ViewState` 每次从 Kernel/Timeline 重读；前端不写状态目录 | `test_kernel_interface.py` |
+| **身份**：令牌 → subject | `access.TokenLedger` 存 sha256；过期/撤销都不认；body 自称别的 subject → 403 | `test_kernel_access.py`、`test_kernel_authority_api.py`、`test_kernel_server.py` |
+| **授权可发可撤** | `grants.jsonl` + `revocations.jsonl` 只追加；`human:` 才能发；发/撤各留一条 `AUTHORIZATION` 事实 | `test_kernel_access.py`、`test_kernel_authority_api.py` |
 | 崩溃顺序 | `Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前；失败抛 `SnapshotPersistFailed` | `test_kernel_commit.py` |
 | WAL 与 checkpoint 分离 | 每条写只进 `snapshots.jsonl`；`Gateway.checkpoint()` 批量 commit | `test_kernel_checkpoint.py` |
 | 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |

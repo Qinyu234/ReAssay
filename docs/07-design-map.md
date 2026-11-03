@@ -195,9 +195,9 @@ flowchart TB
 | **L1** 工作契约 | **空** | Goal / Eval / Policy / IntentConfig 一个数据结构和一行代码都没有 |
 | **L2** Meta / Bootstrap | **空** | `01 §6.6` 已定"后置" |
 | **L3** 控制与协调 | `engine` / `pulse` / `tick` / `actions` / `budget` / `tasks` | **没有调度器**（已定由 engine 承担）§3；**没有待处理队列**（本轮新增，§3）§3；没有两层批 |
-| **L4** 能力与效应 | `grants` / `command` / `tools` / `editing` / `paths` / `content_ref` / `permissions`（占位） | **执行类零工具**（`run_exec` 用户明说不存在）；`secrets.py` 零实现；`permissions` 无判据 |
+| **L4** 能力与效应 | `grants`（含 `GrantLog`）/ `access`（**token → subject**）/ `command` / `tools` / `editing` / `paths` / `content_ref` / `permissions` / `secrets` | **执行类零工具**（`run_exec` 用户明说不存在）；**待批准队列没有**（被拒即终止）；通用授权策略仍留白（本机答案：`human:` 可发） |
 | **L5** 状态与证据 | 12 个模块，最重的一层 | PG 台账**已写但没接进 `open_kernel`**；time travel 只有 commit/fork/undo，没有"重算" |
-| **L6** 交互与接入 | `interface` / `rows` / `api` / `server` / `cli` / `web` / `desktop` | **没有"等人裁决"的出口**（X-14）；**没有收件端**（§3）。产品面只有 `web/` |
+| **L6** 交互与接入 | `interface` / `rows` / `api` / `server` / `cli` / `web`（含 `/authority` 授权页）/ `desktop` | **没有"等人裁决"的出口**（X-14）；**没有收件端**（§3）。产品面只有 `web/` |
 | **验证平面** | 只有 `tests/` | 设计期 Goal-Eval 校验、运行期证据核验都没有设施 |
 
 ---

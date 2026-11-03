@@ -14,9 +14,11 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Mapping
 
 from .state import normalize_path
@@ -29,6 +31,8 @@ __all__ = [
     "Denial",
     "Denied",
     "GrantError",
+    "GrantFileError",
+    "GrantLog",
     "UnknownCapability",
     "InvalidGrant",
 ]
@@ -424,3 +428,122 @@ class GrantLedger:
         if found is None:
             raise InvalidGrant(f"没有 grant {grant_id!r}。")
         return found
+
+    def rows(self) -> tuple[Grant, ...]:
+        """全部已发 grant，按 `grant_id` 排序。**含已撤销的，撤销时间另问。**"""
+        return tuple(self._grants[key] for key in sorted(self._grants))
+
+    def revoked_at(self, grant_id: str) -> float | None:
+        return self._revoked_at.get(grant_id)
+
+class GrantFileError(ValueError):
+    """`grants.jsonl` / `revocations.jsonl` 不合法。**整份拒绝，不跳过坏行。**"""
+
+
+class GrantLog:
+    """两个只追加的文件：授权本身，与撤销事件。
+
+    为什么撤销单独一个文件：`grants.jsonl` 的一行就是一条 `Grant`，`Grant` 的
+    字段是**授权是什么**，没有"什么时候被撤销"的位置。硬塞进去要么让
+    `Grant.from_json` 认识一个不属于授权的字段，要么改写已发出的行——两者都
+    破坏"已发出的授权是数据、不被修改"这条。所以撤销是**另一个事实**
+    （`revocations.jsonl`），加载时后应用：grant 先全部进来，撤销再逐条盖上去。
+    """
+
+    def __init__(self, path: Path, revocations: Path | None = None) -> None:
+        self.path = path
+        self.revocations_path = (
+            revocations if revocations is not None else path.with_name("revocations.jsonl")
+        )
+        self._revocations: list[dict[str, object]] = []
+
+    # ------------------------------------------------------------- 读
+
+    def load(self) -> tuple[Grant, ...]:
+        """读授权与撤销。**任何一行不合法，整份拒绝。**"""
+        grants = self._read_grants()
+        self._read_revocations(grants)
+        return grants
+
+    def _read_grants(self) -> tuple[Grant, ...]:
+        if not self.path.exists():
+            return ()
+        grants: list[Grant] = []
+        with self.path.open("r", encoding="utf-8") as handle:
+            for lineno, raw in enumerate(handle, 1):
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise GrantFileError(
+                        f"{self.path}:{lineno} 不是合法 JSON：{exc}"
+                    ) from exc
+                if not isinstance(data, dict):
+                    raise GrantFileError(f"{self.path}:{lineno} 不是 JSON 对象。")
+                try:
+                    grants.append(Grant.from_json(data))
+                except (GrantError, KeyError, TypeError, ValueError) as exc:
+                    raise GrantFileError(
+                        f"{self.path}:{lineno} grant 不合法：{exc}"
+                    ) from exc
+        return tuple(grants)
+
+    def _read_revocations(self, grants: tuple[Grant, ...]) -> None:
+        path = self.revocations_path
+        if not path.exists():
+            return
+        known = {grant.grant_id for grant in grants}
+        with path.open("r", encoding="utf-8") as handle:
+            for lineno, raw in enumerate(handle, 1):
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise GrantFileError(
+                        f"{path}:{lineno} 不是合法 JSON：{exc}"
+                    ) from exc
+                if not isinstance(data, dict):
+                    raise GrantFileError(f"{path}:{lineno} 不是 JSON 对象。")
+                grant_id = data.get("grant_id")
+                if not isinstance(grant_id, str) or not grant_id:
+                    raise GrantFileError(f"{path}:{lineno} 缺 grant_id。")
+                if grant_id not in known:
+                    raise GrantFileError(
+                        f"{path}:{lineno} 撤销了不存在的 grant {grant_id!r}。"
+                    )
+                unknown = sorted(set(data) - {"grant_id", "at", "by"})
+                if unknown:
+                    raise GrantFileError(
+                        f"{path}:{lineno} 含未知字段：{', '.join(unknown)}。"
+                    )
+                if "at" not in data:
+                    raise GrantFileError(f"{path}:{lineno} 缺 at。")
+                self._revocations.append(dict(data))
+
+    def revocations(self) -> tuple[dict[str, object], ...]:
+        return tuple(self._revocations)
+
+    # ------------------------------------------------------------- 写
+
+    def append(self, grant: Grant) -> None:
+        """追加一条授权。**不改已有行。**"""
+        _append_line(self.path, grant.to_json())
+
+    def revoke(self, grant_id: str, *, at: float, by: str) -> None:
+        """追加一条撤销事件。**grant 本身不动。**"""
+        _append_line(
+            self.revocations_path,
+            {"grant_id": grant_id, "at": at, "by": by},
+        )
+        self._revocations.append({"grant_id": grant_id, "at": at, "by": by})
+
+
+def _append_line(path: Path, payload: Mapping[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(line + "\n")

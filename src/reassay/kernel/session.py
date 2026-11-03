@@ -536,6 +536,54 @@ class Kernel:
         """
         self._ledger.revoke(grant_id, at=at)
 
+    # ------------------------------------------------------------- 授权
+    #
+    # **发/撤授权也是一条事实**（`FactKind.AUTHORIZATION`，与"某次调用用了哪条
+    # grant"同一种 kind）。不这么做的话，"谁在什么时候给了谁什么"只活在
+    # `grants.jsonl` 里，而那个文件是**输入**，不是记录——谁都能在编辑器里改，
+    # 改完还长得一模一样。事实链至少让它留下一条改不掉的痕迹。
+    #
+    # 授权事件不是一次请求，没有 W3C trace；`trace_id` 用 `authority:<grant_id>`
+    # 作为关联键（同一条 grant 的发与撤因此能对上）。
+
+    def grant_rows(self, *, now: float) -> tuple[Grant, ...]:
+        """全部已发 grant。**判定仍是 `authorize()`，这里只给表。**"""
+        return self._ledger.rows()
+
+    def grant_revoked_at(self, grant_id: str) -> float | None:
+        return self._ledger.revoked_at(grant_id)
+
+    def ledger_get(self, grant_id: str) -> Grant:
+        """按 id 取一条已发 grant。**没有就抛 `InvalidGrant`。**"""
+        return self._ledger.get(grant_id)
+
+    def note_authorization(
+        self,
+        *,
+        grant_id: str,
+        subject: str,
+        capability: str,
+        paths: tuple[str, ...],
+        action: str,
+        actor: str,
+        now: float,
+    ) -> None:
+        """把一次发/撤写进事实链。**调用方已经改完世界，这里只留痕。**"""
+        self._facts.append(
+            kind=FactKind.AUTHORIZATION,
+            subject=actor,
+            snapshot=self._workspace.current.snapshot_id,
+            trace_id=f"authority:{grant_id}",
+            payload=_payload(
+                action=action,
+                grant_id=grant_id,
+                grantee=subject,
+                capability=capability,
+                paths=list(paths),
+            ),
+            at=now,
+        )
+
     def register(self, capability: Capability, handler: Handler) -> Capability:
         """登记能力与处理器。**改世界的能力，其逆元必须先登记。**"""
         if capability.inverse is not None:

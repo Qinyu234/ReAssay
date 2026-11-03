@@ -6,9 +6,14 @@ TypeScript + esbuild，无运行时框架；构建产物 `dist/` 入库，所以
 
 | 路径 | 是什么 | 数据 |
 |---|---|---|
+| `/authority` | **Access face**：who am I（`/v1/me`）、grants 表（发/撤）、tokens 表（铸一次、secret 只显示一次、撤） | live `/v1/*` |
 | `/edit` | **Edit face**：file list, key/line human edits → `insert`/`edit`, undo=inverse, right dialog, selection chat | live `/v1/*` |
 | `/` | **Ops workbench** (legacy): snapshots/facts/tasks | live `/v1/*` |
 | `/preview` | **Brief-shaped shell** (mock): project/session, composer, browser | fixtures only |
+
+**身份在令牌里，不在 body 里**：每个请求带 `Authorization: Bearer rt_…`，服务端按 sha256
+查 `<state>/tokens.jsonl` 得到 subject。页面不再"自称"`human:web`——body 里的 `user_id`
+只能与令牌一致，否则 403。模型要用自己的令牌（`/authority` 里铸），它不能给自己发授权。
 
 ## 构建
 
@@ -16,7 +21,7 @@ TypeScript + esbuild，无运行时框架；构建产物 `dist/` 入库，所以
 cd web
 npm install
 npm run typecheck
-npm run build      # -> dist/app.* + dist/preview.*
+npm run build      # -> dist/app.* / preview.* / edit.* / brief.* / authority.*
 ```
 
 `npm install` 只用于构建；运行不需要 Node。`dist/` 是生成物，不手改。

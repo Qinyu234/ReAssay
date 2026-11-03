@@ -31,13 +31,14 @@ import json
 import re
 import secrets
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Mapping
 
 from .command import parse_command
 from .commands import CommandLog
-from .grants import Grant, GrantError
+from .grants import Grant, GrantError, GrantFileError, GrantLog
 
 if TYPE_CHECKING:
     from .rollback import RollbackReport, RollbackStep
@@ -47,6 +48,7 @@ from .rows import (
     ExecutionRow,
     FactRow,
     ForkRow,
+    GrantRow,
     PendingRow,
     SnapshotRow,
     TaskRow,
@@ -112,10 +114,6 @@ _KEYS = frozenset(
 
 class InstructionError(ValueError):
     """指令不合法。**整条拒绝，不部分执行。**"""
-
-
-class GrantFileError(ValueError):
-    """`grants.jsonl` 不合法。**整份拒绝，不跳过坏行。**"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,6 +289,7 @@ class Gateway:
         clock: Callable[[], float],
         tasks: TaskLog,
         ticks: TickLog | None = None,
+        grants: GrantLog | None = None,
     ) -> None:
         self._kernel = kernel
         self._state_dir = state_dir
@@ -298,6 +297,13 @@ class Gateway:
         self._tasks = tasks
         self._ticks = (
             ticks if ticks is not None else TickLog(state_dir / "ticks.jsonl")
+        )
+        # **授权的写入口**。没有它就只能读——`grants.jsonl` 从"人手工改的文件"
+        # 变成"通过 API 追加的记录"，撤销也不再靠删行。
+        self._grant_log = (
+            grants
+            if grants is not None
+            else GrantLog(state_dir / "grants.jsonl")
         )
 
     @classmethod
@@ -339,14 +345,22 @@ class Gateway:
             if grants_path is not None
             else layout.root / "grants.jsonl"
         )
-        for grant in _load_grants(source):
+        grant_log = GrantLog(
+            source, layout.root / "revocations.jsonl"
+        )
+        for grant in grant_log.load():
             kernel.issue_grant(grant)
+        for revocation in grant_log.revocations():
+            kernel.revoke_grant(
+                str(revocation["grant_id"]), at=float(str(revocation["at"]))
+            )
         return cls(
             kernel,
             state_dir=layout.root,
             clock=clock if clock is not None else time.time,
             tasks=TaskLog(layout.tasks),
             ticks=TickLog(layout.root / "ticks.jsonl"),
+            grants=grant_log,
         )
 
     @property
@@ -361,6 +375,91 @@ class Gateway:
     def commands(self) -> CommandLog:
         """**两张表**（forward / reverse）：内核在执行时记下的那一对。"""
         return self._kernel.commands
+
+    # ------------------------------------------------------------- 授权
+
+    def grants(self) -> tuple["GrantRow", ...]:
+        """**授权表**：已发的每一条 + 它现在还作不作数。
+
+        读的是台账（内存），不是文件：`grants.jsonl` 是输入，文件被手改过也
+        不会让这一层说谎——重启后才会按文件重建。
+        """
+        now = self._clock()
+        return tuple(
+            GrantRow.of(
+                grant,
+                revoked_at=self._kernel.grant_revoked_at(grant.grant_id),
+                now=now,
+            )
+            for grant in self._kernel.grant_rows(now=now)
+        )
+
+    def issue_grant(
+        self,
+        *,
+        subject: str,
+        capability: str,
+        paths: Sequence[str],
+        issued_by: str,
+        expires_in: float = 24 * 3600.0,
+        max_cost: int = 0,
+        snapshot: str | None = None,
+    ) -> "Grant":
+        """发一条授权。**先写文件，再进台账，最后留一条事实。**
+
+        顺序不是随意的：文件是重启后的唯一来源，先落它，再让内存认；
+        两者之间崩掉，最坏是"文件里有、内存没有"（重启即恢复），
+        反过来则是"内存允许、重启后消失"，那是**权限凭空出现**。
+        """
+        if expires_in <= 0:
+            raise ValueError("expires_in 必须是正数（秒）。")
+        capability_obj = self._kernel.registry.get(capability)
+        if not capability_obj.mutates:
+            raise ValueError(
+                f"能力 {capability!r} 是只读的；只读调用不需要授权。"
+            )
+        now = self._clock()
+        grant = Grant(
+            grant_id="g-" + secrets.token_hex(8),
+            subject=subject,
+            capability=capability,
+            version=capability_obj.version,
+            paths=tuple(paths),
+            issued_by=issued_by,
+            issued_at=now,
+            expires_at=now + expires_in,
+            max_cost=max_cost,
+            snapshot=snapshot,
+        )
+        self._grant_log.append(grant)
+        self._kernel.issue_grant(grant)
+        self._kernel.note_authorization(
+            grant_id=grant.grant_id,
+            subject=grant.subject,
+            capability=grant.capability,
+            paths=grant.paths,
+            action="issue",
+            actor=issued_by,
+            now=now,
+        )
+        return grant
+
+    def revoke_grant(self, grant_id: str, *, by: str) -> "Grant":
+        """撤一条授权。**不删行，追加一条撤销事件，并留一条事实。**"""
+        grant = self._kernel.ledger_get(grant_id)
+        now = self._clock()
+        self._grant_log.revoke(grant_id, at=now, by=by)
+        self._kernel.revoke_grant(grant_id, at=now)
+        self._kernel.note_authorization(
+            grant_id=grant_id,
+            subject=grant.subject,
+            capability=grant.capability,
+            paths=grant.paths,
+            action="revoke",
+            actor=by,
+            now=now,
+        )
+        return grant
 
     def rollback_plan(self, *, up_to: str | None = None) -> tuple["RollbackStep", ...]:
         """**只读**：逆序排好的回滚计划（每条都是可直接提交的指令文本）。"""
@@ -713,33 +812,6 @@ def _fork_name(name: str | None, snapshot_id: str) -> str:
     if clean.upper() in _FORK_RESERVED:
         clean = f"fork-{clean}"
     return clean
-
-
-def _load_grants(path: Path) -> tuple[Grant, ...]:
-    """逐行读取授权文件。**任何一行不合法，整份拒绝。**"""
-    if not path.exists():
-        return ()
-    grants: list[Grant] = []
-    with path.open("r", encoding="utf-8") as handle:
-        for lineno, raw in enumerate(handle, 1):
-            line = raw.strip()
-            if not line:
-                continue
-            try:
-                data = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise GrantFileError(
-                    f"{path}:{lineno} 不是合法 JSON：{exc}"
-                ) from exc
-            if not isinstance(data, dict):
-                raise GrantFileError(f"{path}:{lineno} 不是 JSON 对象。")
-            try:
-                grants.append(Grant.from_json(data))
-            except (GrantError, KeyError, TypeError, ValueError) as exc:
-                raise GrantFileError(
-                    f"{path}:{lineno} grant 不合法：{exc}"
-                ) from exc
-    return tuple(grants)
 
 
 def _load_secrets(path: Path) -> SecretScope:

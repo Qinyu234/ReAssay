@@ -11,6 +11,18 @@
 
 ## 现在的状态
 
+2026-11-03（续二十八）：**身份与授权管理：把"权限"从能判做成能管。** 用户："**不是 sandbox，说白了就是权限**"，随后："开始制作，把前后端打通。代码优先选择搜索成熟实践或者开源实践然后抄代码修改。"先做的不是界面，是把一个结构缺陷补掉：`POST /v1/commands` 的 `user_id` 一直是**请求体里的自称**，而服务端只有一个共享 bearer token——模型把 `user_id` 写成 `human:web` 就拿到了人类那条 grant，判定层从 2026-10-30 起一直假设 `subject` 可信。落地两件：
+
+**① 身份（`kernel/access.py`，新）**：`Authorization: Bearer rt_…` → sha256 → `tokens.jsonl` → subject，**在传输层换一次**，`Api.dispatch(..., subject=…)` 只认它；body 里的 `user_id` 若与它不同是**冒充**，`403 subject_mismatch`（不静默忽略——静默忽略会让"我写了 human:web"看起来有效果）。抄的是成熟形状：明文只显示一次、库里只存哈希（GitHub PAT）、`rt_` 前缀便于识别（`ghp_` / `sk_live_`）、撤销追加事件而不删行、令牌自带过期。明文落 `<state>/web-token.txt`（0600）而不是 `server.json`——后者是发现文件，`shutdown()` 会删，令牌跟着消失会让浏览器里已打开的页面突然 401、且每次重启多一行。
+
+**② 发放（`GET/POST /v1/grants`、`POST /v1/grants/<id>/revoke`、`GET/POST /v1/tokens`、`/v1/me`）**：`grants.jsonl` 追加授权、`revocations.jsonl` 追加撤销（**不改写授权行**），加载时先装授权再盖撤销；发与撤各写一条 `FactKind.AUTHORIZATION` 事实（`trace_id = authority:<grant_id>`），因为文件是**输入**、谁都能改，事实链才是记录。**管理权只有一条判据：`human:` 可以，`model:` 403 `not_an_administrator`**——这是 01 §6.3"谁可以发 grant"在本机场景的局部回答，通用策略仍留白。顺序是"文件 → 台账 → 事实"：先落文件再让内存认，两者之间崩掉最坏是"文件里有、内存没有"（重启即恢复）；反过来就是**权限凭空出现**。回滚也没有第二个身份了：`POST /v1/rollback` 以发起者身份跑，原来的 `human:rollback` 默认值已删。
+
+**③ 前端（`web/src/authority/`、`/authority`）**：新 Access face——我是谁（`/v1/me`）、授权表（subject / capability / paths / 到期 / active，可撤）、令牌表（可撤）、发授权与铸令牌表单（secret 只显示一次，带"我已复制"）。非管理员只读，并写明"模型不能给自己扩权"。`api.ts` 加了 7 个方法，`chrome.ts` 的 face 导航加了 Access。
+
+**测试**：新增 `test_kernel_access.py`（13：明文不入库、摘要可重载、过期/撤销不认、撤销是追加、只有 human 能管、发/撤落文件并重载、`AUTHORIZATION` 事实两条）、`test_kernel_authority_api.py`（14：`/v1/me`、模型 403、发/撤/列表、未知能力 404、发完 grant 模型真的能写、令牌只显示一次、撤销后失效、无台账 503、冒充 403）；`test_kernel_server.py` 加 6 条（重启复用 web token、模型令牌端到端、撤销后 401、冒充 403、`/authority` 带 token 的静态页、grant 的 HTTP 往返）。全仓 **717 passed、11 skipped**，`mypy` 60 文件，`tsc --noEmit` 通过。
+
+**还没做的**（下一步）：待批准队列——被拒即终止，没有"请求挂起、人点允许"这条交互。
+
 2026-11-03（续二十七）：**产品面只留网页：删掉 TUI 与它的渲染器。** 人类："TUI 没有必要，因为 terminal 我发现也几乎没人看。只做 app，web 的 GUI 就好了。"这不是"先不做新功能"，是**砍掉一个已经能用的面**——所以连带删的不只是入口：`kernel/tui.py`（510 行：`:write`/`:read`/`:diff`/`:checkpoint`/`:retry` 循环、`--once` 单帧、`human:tui` 的 bootstrap）与 `kernel/render.py`（232 行：显示宽度、CJK 截断、帧布局——只为它写）一起删除，`kernel/__init__` 的 `render`/`clip`/`pad`/`display_width` 四个导出跟着撤。**留下的东西一件没少**：指令文本、`Gateway`、`ViewState`、`ConflictFeedback` 都在 `interface.py`/`rows.py`，网页从来只用这些。`tests/test_kernel_interface.py` 里靠 TUI `execute()` 的 5 个用例改写成**直接打 `Gateway`**（stale→`Result.feedback.retryable`→重提交成功、`read` 的字节在 `Result.data`、未知前缀仍是 `UnknownCommand`），覆盖没减、少了一层中间人。全仓 **684 passed、11 skipped**，`mypy` 59 文件（原 687 / 61）。CLI 保留，但定位改成排障脚本（`cli.py` 头部注明"产品面只有网页"）。文档同步：01 §2.7 建设范围收窄为"人类网页 + web 白名单 agent 管理 + git"、03 §4.10/§7.1 改写成网页与 grants、05 两张依赖图去掉 `tui`/`render` 节点并把"两套视图清单"这条差异标为**已消**、07 的 L6 模块列与"人"入口、08 的 U-1（编辑页 `76407c4` 其实早就有，旧的"没有编辑文件的地方"是错的）/U-6 与起步清单，以及 `src/README.md`、`kernel/README.md`、`rows.py`/`timeline.py`/`secrets.py`/`permissions.py`/`interface.py` 的注释。
 
 2026-11-03（续二十六）：**复核：forward/backward 与 sandbox 到底有没有？** 人类：「我的 forward, backward 体系应该早就有了，你稍微搜索一下吧，而且我个人觉得 sandbox 这种说不定早就有了。」逐条翻过历史（`git grep` / `git log -S` / 原型代码）之后，两条结论都要分开说：

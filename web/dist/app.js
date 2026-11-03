@@ -72,6 +72,44 @@ var Api = class {
       }
     );
   }
+  /** **我是谁**：服务端按令牌回答，前端不自称。 */
+  me() {
+    return request("/v1/me");
+  }
+  /** 注册表里的能力名（发授权时给下拉框用；只列改世界的）。 */
+  tools() {
+    return request("/v1/tools");
+  }
+  grants() {
+    return request("/v1/grants");
+  }
+  issueGrant(order) {
+    return request("/v1/grants", {
+      method: "POST",
+      body: JSON.stringify(order)
+    });
+  }
+  revokeGrant(grantId) {
+    return request(
+      `/v1/grants/${encodeURIComponent(grantId)}/revoke`,
+      { method: "POST", body: "{}" }
+    );
+  }
+  tokens() {
+    return request("/v1/tokens");
+  }
+  issueToken(order) {
+    return request("/v1/tokens", {
+      method: "POST",
+      body: JSON.stringify(order)
+    });
+  }
+  revokeToken(tokenId) {
+    return request(
+      `/v1/tokens/${encodeURIComponent(tokenId)}/revoke`,
+      { method: "POST", body: "{}" }
+    );
+  }
   async file(snapshot, path) {
     const response = await fetch(
       `/v1/snapshots/${encodeURIComponent(snapshot)}/files/${encodePath(path)}`,

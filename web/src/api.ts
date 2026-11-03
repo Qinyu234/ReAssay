@@ -2,9 +2,17 @@ import type {
   CommandRequest,
   ExecutionDetail,
   ForkResult,
+  GrantList,
+  GrantRow,
   InstructionResult,
+  IssueGrantRequest,
+  IssuedToken,
+  Me,
   TaskDetail,
   TaskRow,
+  TokenList,
+  TokenRow,
+  ToolList,
   ViewState,
 } from "./types.js";
 
@@ -99,6 +107,56 @@ export class Api {
         method: "POST",
         body: JSON.stringify(name === undefined ? {} : { name }),
       },
+    );
+  }
+
+  /** **我是谁**：服务端按令牌回答，前端不自称。 */
+  me(): Promise<Me> {
+    return request<Me>("/v1/me");
+  }
+
+  /** 注册表里的能力名（发授权时给下拉框用；只列改世界的）。 */
+  tools(): Promise<ToolList> {
+    return request<ToolList>("/v1/tools");
+  }
+
+  grants(): Promise<GrantList> {
+    return request<GrantList>("/v1/grants");
+  }
+
+  issueGrant(order: IssueGrantRequest): Promise<GrantRow> {
+    return request<GrantRow>("/v1/grants", {
+      method: "POST",
+      body: JSON.stringify(order),
+    });
+  }
+
+  revokeGrant(grantId: string): Promise<GrantRow> {
+    return request<GrantRow>(
+      `/v1/grants/${encodeURIComponent(grantId)}/revoke`,
+      { method: "POST", body: "{}" },
+    );
+  }
+
+  tokens(): Promise<TokenList> {
+    return request<TokenList>("/v1/tokens");
+  }
+
+  issueToken(order: {
+    name: string;
+    subject: string;
+    hours: number;
+  }): Promise<IssuedToken> {
+    return request<IssuedToken>("/v1/tokens", {
+      method: "POST",
+      body: JSON.stringify(order),
+    });
+  }
+
+  revokeToken(tokenId: string): Promise<TokenRow> {
+    return request<TokenRow>(
+      `/v1/tokens/${encodeURIComponent(tokenId)}/revoke`,
+      { method: "POST", body: "{}" },
     );
   }
 

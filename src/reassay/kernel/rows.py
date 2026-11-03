@@ -18,6 +18,7 @@ from .tasks import Execution, Task, task_status
 from .tick import Tick
 
 __all__ = [
+    "GrantRow",
     "ChangeRow",
     "SnapshotRow",
     "PendingRow",
@@ -31,6 +32,67 @@ __all__ = [
     "execution_row",
     "task_row",
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class GrantRow:
+    """`GET /v1/grants` 的一行：**授权本身 + 它现在还算不算数**。
+
+    `revoked_at` 与 `active` 是**同一份数据的两面**：前者是事实（谁在什么时候撤的），
+    后者是这一刻的判定。都放在一行里，前端不必自己算过期。
+    """
+
+    grant_id: str
+    subject: str
+    capability: str
+    version: int
+    paths: tuple[str, ...]
+    issued_by: str
+    issued_at: float
+    expires_at: float
+    max_cost: int
+    snapshot: str | None
+    revoked_at: float | None
+    active: bool
+
+    @classmethod
+    def of(
+        cls, grant: object, *, revoked_at: float | None, now: float
+    ) -> "GrantRow":
+        from .grants import Grant  # noqa: PLC0415 — 只在这一处认识 Grant
+
+        if not isinstance(grant, Grant):  # pragma: no cover - 类型收窄
+            raise TypeError("GrantRow.of 只接受 Grant。")
+        return cls(
+            grant_id=grant.grant_id,
+            subject=grant.subject,
+            capability=grant.capability,
+            version=grant.version,
+            paths=grant.paths,
+            issued_by=grant.issued_by,
+            issued_at=grant.issued_at,
+            expires_at=grant.expires_at,
+            max_cost=grant.max_cost,
+            snapshot=grant.snapshot,
+            revoked_at=revoked_at,
+            active=revoked_at is None and now < grant.expires_at,
+        )
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "grant_id": self.grant_id,
+            "subject": self.subject,
+            "capability": self.capability,
+            "version": self.version,
+            "paths": list(self.paths),
+            "issued_by": self.issued_by,
+            "issued_at": self.issued_at,
+            "expires_at": self.expires_at,
+            "max_cost": self.max_cost,
+            "snapshot": self.snapshot,
+            "revoked_at": self.revoked_at,
+            "active": self.active,
+        }
 
 
 @dataclass(frozen=True, slots=True)

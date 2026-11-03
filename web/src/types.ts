@@ -150,3 +150,73 @@ export interface Instruction {
   /** 原始指令文本：**每一步都靠它复原**。 */
   command?: string | null;
 }
+
+/** `GET /v1/me`：**身份是服务端从令牌查出来的**，前端的自称不算数。 */
+export interface Me {
+  subject: string;
+  administrator: boolean;
+}
+
+/** 一行授权（`GET /v1/grants`）。`active` 是"这一刻还算不算数"。 */
+export interface GrantRow {
+  grant_id: string;
+  subject: string;
+  capability: string;
+  version: number;
+  paths: string[];
+  issued_by: string;
+  issued_at: number;
+  expires_at: number;
+  max_cost: number;
+  snapshot: string | null;
+  revoked_at: number | null;
+  active: boolean;
+}
+
+export interface GrantList {
+  count: number;
+  grants: GrantRow[];
+}
+
+export interface IssueGrantRequest {
+  subject: string;
+  capability: string;
+  paths: string[];
+  hours: number;
+  max_cost?: number;
+}
+
+/** 一行令牌。**没有明文，也没有摘要**——明文只在创建时出现一次。 */
+export interface TokenRow {
+  token_id: string;
+  name: string;
+  subject: string;
+  issued_by: string;
+  issued_at: number;
+  expires_at: number;
+  revoked_at: number | null;
+}
+
+export interface TokenList {
+  count: number;
+  tokens: TokenRow[];
+}
+
+export interface IssuedToken {
+  token: TokenRow;
+  secret: string;
+}
+
+export interface ToolRow {
+  prefix: string;
+  capability: string;
+  permission: string;
+  mutates: boolean;
+  observes: boolean;
+  summary: string;
+}
+
+export interface ToolList {
+  count: number;
+  tools: ToolRow[];
+}

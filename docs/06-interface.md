@@ -19,16 +19,18 @@
 | # | 接口 | 谁 → 谁 | 形态 |
 |---|---|---|---|
 | **1** | 限定操作 → **指令文本** | 前端 | `write docs/a.md "正文"` |
-| **2** | 指令文本 → 执行 / 储存 / 可复原 | 后端 | `accept(text, user_id=…)` |
+| **2** | 指令文本 → 执行 / 储存 / 可复原 | 后端 | `accept(text, subject=…)`（subject 来自令牌） |
 
-线上只有一对字段：
+线上只有一对字段，而**身份不在里面**：
 
 ```json
-{ "user_id": "human:web", "command": "write docs/a.md \"正文\"" }
+{ "command": "write docs/a.md \"正文\"" }
 ```
 
-`user_id` 可以是人、模型、网页，也可以是别的——**本质只有本地和网络**，所以来源不是接口的一部分，
-它由 `user_id` 推出来（`model:` 开头即模型）。**判定仍走同一条路径，不按来源分叉（X-7）。**
+`Authorization: Bearer rt_…` 决定 subject（§2「身份：令牌换 subject」）。
+body 里可以继续带 `user_id`，但它**只能与令牌的 subject 相同**，否则 `403 subject_mismatch`；
+2026-11-03 之前它是自称的，任何人写 `human:web` 就拿到了人类的授权。
+来源由 subject 推出（`model:` 开头即模型），**判定仍走同一条路径，不按来源分叉（X-7）。**
 
 ---
 
@@ -281,7 +283,7 @@ POST /v1/ticks/land      落地：收这一拍的结果，read_seq 从这里才�
 
 ```text
 GET  /v1/rollback/plan?up_to=<action_id>   只读：逆序排好的逆指令（不执行）
-POST /v1/rollback  {user_id?, up_to?, dry_run?}   执行（或预演），返回逐步报告
+POST /v1/rollback  {up_to?, dry_run?}   执行（或预演），返回逐步报告；**以发起者身份跑**
 ```
 
 - `up_to` = **撤到这一条为止（含）**：它自己与比它新的动作都撤，更早的不动；
@@ -299,6 +301,71 @@ POST /v1/rollback  {user_id?, up_to?, dry_run?}   执行（或预演），返回
  "steps": [{"action_id": "…", "command": "write docs/a.md \"one\"",
             "status": "ok", "detail": "write docs/a.md -> …", "undo_action_id": "…"}]}
 ```
+
+### 身份：令牌换 subject，不由请求体自称（2026-11-03）
+
+之前 `POST /v1/commands` 的 `user_id` 是**客户端自己写的字符串**，服务端只有一个
+共享 bearer token。于是"授权"防的是不知道 token 的人，**不防同一个进程里的模型**——
+它把 `user_id` 写成 `human:web` 就拿到了人类那条 grant。判定层一直假设 `subject`
+可信，而它当时不可信。
+
+现在身份**在传输层定**：
+
+```text
+Authorization: Bearer rt_…            （明文只在签发时出现一次）
+  │ server._resolve_token()            sha256 摘要查 tokens.jsonl；过期/撤销都不认
+  ▼
+subject = token.subject                 "human:web" / "model:planner" / …
+  │ Api.dispatch(..., subject=…)
+  ▼
+内核：静态范围 → 权限层 → GrantLedger（默认拒绝）→ 执行 → 记账
+```
+
+**请求体里的 `user_id` 只能与它相同**，不同就是 `403 subject_mismatch`——宁可拒绝，
+也不"以令牌为准悄悄忽略"：后者会让"我写了 `human:web`"看起来有效果。
+
+| 令牌的规矩 | 抄自 |
+|---|---|
+| 明文只显示一次，库里只存 sha256 | GitHub personal access token |
+| 前缀 `rt_`，日志里一眼可认 | GitHub `ghp_` / Stripe `sk_live_` |
+| 撤销是追加一条事件，行不删除 | 与 `grants.jsonl` 同一形状 |
+| 令牌自己带过期时间 | GitHub PAT expiration |
+
+明文落在 `<state>/web-token.txt`（0600），**不是** `server.json`——后者是发现文件，
+退出即删。重启复用同一条，浏览器里已经打开的页面不会突然 401。
+
+### 授权管理：发、列、撤（2026-11-03）
+
+```text
+GET  /v1/me                        {"subject": "human:web", "administrator": true}
+GET  /v1/grants                    全部授权 + 现在还作不作数
+POST /v1/grants                    {subject, capability, paths, hours?, max_cost?}
+POST /v1/grants/<grant_id>/revoke  撤销（追加 revocations.jsonl）
+GET  /v1/tokens                    只回行，不含明文也不含摘要
+POST /v1/tokens                    {name, subject, hours?} → 行 + secret（唯一一次）
+POST /v1/tokens/<token_id>/revoke  撤销
+```
+
+**管理权只有一条判据：`human:` 开头的 subject 可以发/撤，`model:` 不行**
+（`403 not_an_administrator`）。这是 01 §6.3"谁可以发 grant"在这一层的**局部回答**
+（单机、回环、人坐在机器前），不是通用策略引擎。
+
+落盘三件，都是只追加：
+
+| 文件 | 一行是什么 |
+|---|---|
+| `grants.jsonl` | 一条 `Grant`（subject / capability / paths / 有效期 / 预算） |
+| `revocations.jsonl` | `{grant_id, at, by}`——**撤销不改写授权行** |
+| `tokens.jsonl` | `{kind:"token", …digest…}` 或 `{kind:"revoke", token_id, at}` |
+
+发与撤各写一条 `FactKind.AUTHORIZATION` 事实（`trace_id = authority:<grant_id>`，
+payload 带 `action=issue\|revoke`），于是"谁在什么时候给了谁什么"进了哈希链——
+`grants.jsonl` 是**输入**，谁都改得动；事实链才是记录。
+
+回滚没有第二个身份：`POST /v1/rollback` 以**发起者**的身份跑（原来的
+`human:rollback` 默认值已删，它等于一个谁都能冒充的特权主体）。
+
+**还没做的**：待批准队列（被拒即终止，没有"挂起等人点允许"）。
 
 ---
 
@@ -686,8 +753,8 @@ write docs/merged.md @from1=docs/A.md:10-20 @from2=docs/B.md
 顺序有讲究：放到处理器里的话，动作已经 `begin`、授权事实已经写过一条，再来一句
 "什么都没发生"就与账对不上了。用户要"每一步能够复原"，账必须先自洽。
 
-**接口形状不变**：线上仍是 `{user_id, command}`，正文由后端从**快照**取，从不经过
-HTTP body。
+**接口形状不变**：线上仍是 `{command}`（身份在 `Authorization` 头里），正文由后端
+从**快照**取，从不经过 HTTP body。
 
 ### 4.3 引用的是内容，不是权限
 
@@ -785,7 +852,7 @@ HTTP body。
 | 2 | 多步指令 | 一次只接受一条；`edit` 三种形态也各自是一条——一次改动多次编辑就落地重起跳 |
 | 3 | **已设计、未实现的前缀** | 只剩 `run_exec`，而它**用户明说不实际存在**（"只是我的个人存在分类"，§1 表下注）。执行类还是**一个都没有**——三权里那一格是空的 |
 | 4 | **`@from` 只认路径文件** | 用户 2026-10-30：「@from目前只确定路径文件」。所以 `blob:` 与字面段**明确不做**（不是没想好）。要做时形状已留好（§4） |
-| 5 | 前端 `user_id` | 固定为 `human:web`，没有登录 |
+| 5 | 身份 | **已接**（2026-11-03）：bearer token → subject，`tokens.jsonl` 存摘要，`human:` 才能发/撤授权。仍没有密码/登录页——本机页面用 `<state>/web-token.txt` 里那条 |
 | 6 | 前端送**结构化参数** | 现在前端只产文本；结构化参数属于 `command` 的"参数是什么"，不是第二套接口 |
 | 7 | **目录要不要成为条目** | 现在的答案是"不"（§3.6.1）。于是**建不了空目录、删不掉目录、不能递归复制**。要做就得给快照加第二种条目，那是内核形状的改动 |
 | 8 | **`move_path` / `copy_path` 的目标不判授权** | 现在目标是参数（§3.6.4）。两处都判要改请求信封 |

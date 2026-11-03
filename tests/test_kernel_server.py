@@ -58,12 +58,15 @@ def _request(
     payload: object | None = None,
     *,
     token: bool = True,
+    bearer: str | None = None,
     headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, object] | bytes, dict[str, str]]:
     conn = http.client.HTTPConnection("127.0.0.1", _port(server), timeout=5)
     body = None
     merged = {"Content-Type": "application/json"}
-    if token:
+    if bearer is not None:
+        merged["Authorization"] = f"Bearer {bearer}"
+    elif token:
         merged["Authorization"] = f"Bearer {server.token}"
     if headers:
         merged.update(headers)
@@ -82,6 +85,21 @@ def _request(
         return response.status, parsed, response_headers
     finally:
         conn.close()
+
+
+def _mint(server: KernelServer, subject: str) -> str:
+    """给一个 subject 发一条令牌，返回明文。**身份是服务端给的，不是请求体说的。**"""
+    status, payload, _ = _request(
+        server,
+        "POST",
+        "/v1/tokens",
+        {"name": f"for-{subject}", "subject": subject, "hours": 24},
+    )
+    assert status == 201, payload
+    assert isinstance(payload, dict)
+    secret = payload["secret"]
+    assert isinstance(secret, str) and secret.startswith("rt_")
+    return secret
 
 
 def _command(
@@ -378,7 +396,11 @@ def test_denied_execution_is_task_failure(server: KernelServer) -> None:
     )
 
     status, result, _ = _request(
-        server, "POST", "/v1/commands", payload
+        server,
+        "POST",
+        "/v1/commands",
+        payload,
+        bearer=_mint(server, "human:nobody"),
     )
     assert status == 200
     assert isinstance(result, dict)
@@ -399,7 +421,13 @@ def test_task_detail_and_execution_audit(server: KernelServer) -> None:
         user_id="human:nobody",
         task_id=task["task_id"],
     )
-    _, result, _ = _request(server, "POST", "/v1/commands", payload)
+    _, result, _ = _request(
+        server,
+        "POST",
+        "/v1/commands",
+        payload,
+        bearer=_mint(server, "human:nobody"),
+    )
     assert isinstance(result, dict)
 
     status, detail, _ = _request(
@@ -696,3 +724,132 @@ def test_a_time_window_lists_snapshots(server: KernelServer) -> None:
     assert isinstance(payload, dict)
     assert payload["count"] == 3  # 空快照 + 两次写
     assert payload["snapshots"][-1]["ordinal"] == 2
+
+
+# ---------------------------------------------------------------- 身份
+
+
+def test_the_web_token_is_reused_across_restarts(tmp_path: Path) -> None:
+    """重启不该让浏览器里已经打开的页面失效，也不该每次多一行令牌。"""
+    _grant(tmp_path)
+    first = KernelServer.start(
+        state_dir=tmp_path, paths=("docs/",), clock=lambda: 100.0
+    )
+    token = first.token
+    first.shutdown()
+
+    second = KernelServer.start(
+        state_dir=tmp_path, paths=("docs/",), clock=lambda: 100.0
+    )
+    try:
+        assert second.token == token
+        rows = [
+            json.loads(line)
+            for line in (tmp_path / "tokens.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        assert [row["kind"] for row in rows] == ["token"]
+        assert rows[0]["subject"] == "human:web"
+    finally:
+        second.shutdown()
+
+
+def test_a_minted_model_token_acts_as_the_model(server: KernelServer) -> None:
+    secret = _mint(server, "model:planner")
+
+    status, me, _ = _request(server, "GET", "/v1/me", bearer=secret)
+    assert status == 200
+    assert isinstance(me, dict)
+    assert me["subject"] == "model:planner"
+    assert me["administrator"] is False
+
+    status, result, _ = _request(
+        server,
+        "POST",
+        "/v1/commands",
+        _command('write docs/a.md "x"', user_id="model:planner"),
+        bearer=secret,
+    )
+    assert status == 200
+    assert isinstance(result, dict)
+    assert result["status"] == "denied"  # 模型没有 grant
+
+
+def test_a_revoked_token_is_rejected(server: KernelServer) -> None:
+    secret = _mint(server, "model:planner")
+    status, listed, _ = _request(server, "GET", "/v1/tokens")
+    assert isinstance(listed, dict)
+    token_id = [
+        row["token_id"] for row in listed["tokens"] if row["subject"] == "model:planner"
+    ][0]
+
+    status, _, _ = _request(server, "POST", f"/v1/tokens/{token_id}/revoke")
+    assert status == 200
+
+    status, payload, headers = _request(server, "GET", "/v1/me", bearer=secret)
+    assert status == 401
+    assert headers["www-authenticate"] == "Bearer"
+
+
+def test_claiming_another_subject_in_the_body_is_403(server: KernelServer) -> None:
+    secret = _mint(server, "model:planner")
+
+    status, payload, _ = _request(
+        server,
+        "POST",
+        "/v1/commands",
+        _command('write docs/a.md "x"', user_id="human:web"),
+        bearer=secret,
+    )
+
+    assert status == 403
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "subject_mismatch"
+
+
+def test_the_access_page_is_served_with_the_token(server: KernelServer) -> None:
+    status, body, headers = _request(server, "GET", "/authority", token=False)
+
+    assert status == 200
+    assert "text/html" in headers["content-type"]
+    assert isinstance(body, bytes)
+    assert server.token.encode() in body
+
+
+def test_grants_over_http_round_trip(server: KernelServer) -> None:
+    status, created, _ = _request(
+        server,
+        "POST",
+        "/v1/grants",
+        {
+            "subject": "model:planner",
+            "capability": "write",
+            "paths": ["docs/"],
+            "hours": 1,
+        },
+    )
+    assert status == 201
+    assert isinstance(created, dict)
+    assert created["active"] is True
+
+    status, listed, _ = _request(server, "GET", "/v1/grants")
+    assert status == 200
+    assert isinstance(listed, dict)
+    # 夹具里还有一条 human:web 的 write 授权，所以是 2 条。
+    assert listed["count"] == 2
+    assert {row["grant_id"] for row in listed["grants"]} >= {created["grant_id"]}
+
+    # 读授权表对模型也开放：它需要知道"我被允许做什么"，但发不了新的。
+    model = _mint(server, "model:planner")
+    status, _, _ = _request(server, "GET", "/v1/grants", bearer=model)
+    assert status == 200
+    status, payload, _ = _request(
+        server,
+        "POST",
+        "/v1/grants",
+        {"subject": "model:planner", "capability": "write", "paths": ["/"]},
+        bearer=model,
+    )
+    assert status == 403
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "not_an_administrator"

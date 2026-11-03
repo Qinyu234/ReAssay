@@ -70,6 +70,7 @@
 | `monitor.py` | RDCW 在线事件 + USN 查询/解析（Windows） | 读守卫、工作集范围、拦截 |
 | `refs.py` | ReFS block cloning 受控原语 | NTFS 上的普通复制、无卷时的降级 |
 | `timeline.py` | 只读时间线：历史、diff、pending、事实 | 写入、判定 |
+| `access.py` | 访问令牌：token → subject（sha256 入库，明文只出现一次，撤销追加事件） | 密码登录、多用户、OAuth |
 | `interface.py` | L6 装配：`Instruction` 编解码 + `Gateway`（`accept` 五步、心跳、fork、checkpoint） | 多客户端并发、任务收件箱模型（行与 `ViewState` 在 `rows.py`） |
 | `server.py` | 传输壳：token / Host / Origin 校验、慢客户端、SPA 静态文件、`server.json` | REST 资源树、WebSocket、TLS、多用户（路由在 `api.py`） |
 | `appcontainer.py` | 步骤 7 的 AppContainer 门（`probe` / `AppContainerSandbox`） | 正向边界（Medium+ 通过；Low IL 拒绝并提示） |

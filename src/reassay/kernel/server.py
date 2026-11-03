@@ -15,17 +15,18 @@
 
 from __future__ import annotations
 
-import hmac
 import json
 import os
 import secrets
 import threading
+import time
 from collections.abc import Callable, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
+from .access import AccessToken, TokenLedger
 from .api import _MAX_BODY, Api, ApiError, Response, _error
 from .changes import ChangeSource
 from .command import CommandError
@@ -58,11 +59,15 @@ class _Server(ThreadingHTTPServer):
         *,
         api: Api,
         token: str,
+        tokens: TokenLedger,
+        clock: Callable[[], float],
         web_dir: Path | None,
         allowed_origins: frozenset[str],
     ) -> None:
         self.api = api
         self.token = token
+        self.tokens = tokens
+        self.clock = clock
         self.web_dir = web_dir
         self.allowed_origins = allowed_origins
         super().__init__(address, _Handler)
@@ -148,12 +153,17 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(self._static(parsed.path))
             return
 
-        if not self._authorized():
+        # **身份在这里定**： token → subject。解析不出来就是 401，
+        # 解析出来之后 `Api` 只认这一个 subject——请求体里的 `user_id` 只能
+        # 与它相同，否则 403（`api._submit`）。
+        token = self._resolve_token()
+        if token is None:
             self._send(
-                _error(401, "unauthorized", "缺少或错误的 Bearer token。"),
+                _error(401, "unauthorized", "缺少、过期或已撤销的 Bearer token。"),
                 extra=(("WWW-Authenticate", "Bearer"),),
             )
             return
+        subject = token.subject
 
         try:
             body = self._read_body() if method == "POST" else b""
@@ -163,7 +173,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(_error(exc.status, exc.code, exc.message))
             return
         try:
-            response = self._srv.api.dispatch(method, self.path, body)
+            response = self._srv.api.dispatch(
+                method, self.path, body, subject=subject
+            )
         except ApiError as exc:
             response = _error(exc.status, exc.code, exc.message)
         except (CommandError, UnknownCommand, ValueError) as exc:
@@ -181,12 +193,23 @@ class _Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host")
         return host is not None and host in self._srv.hosts
 
-    def _authorized(self) -> bool:
+    def _bearer(self) -> str | None:
         header = self.headers.get("Authorization", "")
         scheme, _, value = header.partition(" ")
         if scheme.lower() != "bearer" or not value:
-            return False
-        return hmac.compare_digest(value, self._srv.token)
+            return None
+        return value
+
+    def _resolve_token(self) -> AccessToken | None:
+        """Bearer → 令牌行。**只在这里读一次明文，之后只谈 subject。**
+
+        **只有一条路**：摘要查台账。网页那条也在台账里（`_web_token` 保证），
+        所以"页面用的令牌"和"发给模型的令牌"是同一种东西，没有特权路径。
+        """
+        secret = self._bearer()
+        if secret is None:
+            return None
+        return self._srv.tokens.resolve(secret, now=self._srv.clock())
 
     def _read_body(self) -> bytes:
         if self.headers.get("Transfer-Encoding"):
@@ -223,6 +246,8 @@ class _Handler(BaseHTTPRequestHandler):
             relative = "brief.html"
         elif path in ("/assay", "/assay/"):
             relative = "assay.html"
+        elif path in ("/authority", "/authority/"):
+            relative = "authority.html"
         else:
             relative = path.lstrip("/")
         candidate = (web_dir / relative).resolve()
@@ -236,7 +261,12 @@ class _Handler(BaseHTTPRequestHandler):
             candidate.suffix.lower(), "application/octet-stream"
         )
         data = candidate.read_bytes()
-        if candidate.name in {"index.html", "edit.html", "brief.html"}:
+        if candidate.name in {
+            "index.html",
+            "edit.html",
+            "brief.html",
+            "authority.html",
+        }:
             text = data.decode("utf-8").replace(
                 "__REASSAY_TOKEN__", self._srv.token
             )
@@ -273,6 +303,36 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             # 客户端提前断开：没有可写的对端，关连接即可，不记成服务端错误。
             self.close_connection = True
+
+
+def _web_token(tokens: TokenLedger, *, root: Path, now: float) -> str:
+    """网页那条令牌：**重启后复用，不每次换**。
+
+    明文落在 `<state>/web-token.txt`（0600），不是 `server.json`——后者是**发现
+    文件**，`shutdown()` 会删它。令牌不能跟着发现文件一起消失：一是浏览器里
+    已经打开的页面会突然 401，二是台账里每重启一次就多一行、旧的永远过期不了。
+
+    找不到或已失效（被撤 / 过期 / 文件被删）才发新的；旧行留在台账里，由人自己撤。
+    """
+    path = root / "web-token.txt"
+    if path.exists():
+        secret = path.read_text(encoding="utf-8").strip()
+        if secret:
+            token = tokens.resolve(secret, now=now)
+            if token is not None and token.subject == "human:web":
+                return secret
+    _token, secret = tokens.issue(
+        name="web",
+        subject="human:web",
+        issued_by="human:bootstrap",
+        now=now,
+    )
+    path.write_text(secret + "\n", encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return secret
 
 
 class KernelServer:
@@ -330,7 +390,12 @@ class KernelServer:
         gateway = Gateway.open(
             state_dir=root, paths=paths, clock=clock
         )
-        token = secrets.token_urlsafe(32)
+        # **网页的令牌**：以前每次启动都换一条随机串（等于每次重启都强制
+        # 重新打开浏览器）。现在它是台账里的一条 `human:web`——留着、可撤、
+        # 可过期；`server.json` 仍写明文，因为本机页面要自己启动会话。
+        resolved_clock = clock if clock is not None else time.time
+        tokens = TokenLedger(root / "tokens.jsonl")
+        token = _web_token(tokens, root=root, now=resolved_clock())
         resolved_web = (
             Path(web_dir) if web_dir is not None else _default_web_dir()
         )
@@ -338,8 +403,16 @@ class KernelServer:
         source = ChangeSource()
         httpd = _Server(
             ("127.0.0.1", port),
-            api=Api(gateway, state_dir=root, source=source),
+            api=Api(
+                gateway,
+                state_dir=root,
+                source=source,
+                tokens=tokens,
+                clock=resolved_clock,
+            ),
             token=token,
+            tokens=tokens,
+            clock=resolved_clock,
             web_dir=resolved_web,
             allowed_origins=frozenset(allow_origins),
         )

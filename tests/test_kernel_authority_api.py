@@ -1,0 +1,291 @@
+"""授权管理 API：**发/撤授权与令牌，且模型不能给自己扩权。**
+
+判据（2026-11-03 用户："说白了就是权限"）：
+
+- 发/撤只有 `human:` 可以——`model:` 来的请求是 403，不是"静默忽略"；
+- 发出去的东西是**数据**：追加到文件，重启后还在，撤销是新增一条事件；
+- 请求体里的 `user_id` 若与令牌的 subject 不一致，是冒充，403。
+
+这一层不测 HTTP 传输（那是 `test_kernel_server.py`），只测路由与判定。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from reassay.kernel.access import TokenLedger
+from reassay.kernel.api import Api, ApiError
+from reassay.kernel.interface import Gateway
+
+
+def _api(tmp_path: Path) -> Api:
+    clock = lambda: 1000.0  # noqa: E731 - 固定时钟，断言好写
+    gateway = Gateway.open(state_dir=tmp_path, paths=("docs/",), clock=clock)
+    tokens = TokenLedger(tmp_path / "tokens.jsonl")
+    return Api(
+        gateway,
+        state_dir=tmp_path,
+        tokens=tokens,
+        clock=clock,
+    )
+
+
+def _grant_body(**over: object) -> bytes:
+    payload: dict[str, object] = {
+        "subject": "model:planner",
+        "capability": "write",
+        "paths": ["docs/"],
+        "hours": 1,
+    }
+    payload.update(over)
+    return json.dumps(payload).encode("utf-8")
+
+
+def _json(response: object) -> dict[str, object]:
+    assert hasattr(response, "body")
+    return json.loads(getattr(response, "body"))
+
+
+# ---------------------------------------------------------------- 我是谁
+
+
+def test_me_reports_the_token_subject_and_whether_it_administers(
+    tmp_path: Path,
+) -> None:
+    api = _api(tmp_path)
+
+    human = _json(api.dispatch("GET", "/v1/me", b"", subject="human:web"))
+    model = _json(api.dispatch("GET", "/v1/me", b"", subject="model:planner"))
+
+    assert human == {"subject": "human:web", "administrator": True}
+    assert model == {"subject": "model:planner", "administrator": False}
+
+
+# ---------------------------------------------------------------- 授权
+
+
+def test_a_model_cannot_issue_grants(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+
+    with pytest.raises(ApiError) as caught:
+        api.dispatch(
+            "POST", "/v1/grants", _grant_body(), subject="model:planner"
+        )
+
+    assert caught.value.status == 403
+    assert caught.value.code == "not_an_administrator"
+    assert not (tmp_path / "grants.jsonl").exists()
+
+
+def test_a_human_issues_and_the_table_shows_it_active(
+    tmp_path: Path,
+) -> None:
+    api = _api(tmp_path)
+
+    created = api.dispatch(
+        "POST", "/v1/grants", _grant_body(), subject="human:web"
+    )
+    assert created.status == 201
+    body = _json(created)
+    grant_id = body["grant_id"]
+    assert body["subject"] == "model:planner"
+    assert body["active"] is True
+    assert body["issued_by"] == "human:web"
+
+    listed = _json(api.dispatch("GET", "/v1/grants", b"", subject="human:web"))
+    assert listed["count"] == 1
+    assert listed["grants"][0]["grant_id"] == grant_id
+
+
+def test_a_revoked_grant_stays_in_the_table_and_reports_inactive(
+    tmp_path: Path,
+) -> None:
+    api = _api(tmp_path)
+    grant_id = _json(
+        api.dispatch("POST", "/v1/grants", _grant_body(), subject="human:web")
+    )["grant_id"]
+
+    revoked = api.dispatch(
+        "POST", f"/v1/grants/{grant_id}/revoke", b"", subject="human:web"
+    )
+
+    assert revoked.status == 200
+    row = _json(revoked)
+    assert row["grant_id"] == grant_id
+    assert row["active"] is False
+    assert row["revoked_at"] == 1000.0
+
+
+def test_a_model_cannot_revoke_a_grant(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+    grant_id = _json(
+        api.dispatch("POST", "/v1/grants", _grant_body(), subject="human:web")
+    )["grant_id"]
+
+    with pytest.raises(ApiError) as caught:
+        api.dispatch(
+            "POST",
+            f"/v1/grants/{grant_id}/revoke",
+            b"",
+            subject="model:planner",
+        )
+    assert caught.value.status == 403
+
+
+def test_revoking_an_unknown_grant_is_404(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+
+    with pytest.raises(ApiError) as caught:
+        api.dispatch(
+            "POST", "/v1/grants/g-nope/revoke", b"", subject="human:web"
+        )
+    assert caught.value.status == 404
+
+
+def test_unknown_capability_is_404_and_bad_paths_are_400(
+    tmp_path: Path,
+) -> None:
+    api = _api(tmp_path)
+
+    with pytest.raises(ApiError) as unknown:
+        api.dispatch(
+            "POST", "/v1/grants", _grant_body(capability="fly"), subject="human:web"
+        )
+    assert unknown.value.status == 404
+    assert unknown.value.code == "unknown_capability"
+
+    with pytest.raises(ApiError) as bad:
+        api.dispatch(
+            "POST", "/v1/grants", _grant_body(paths=[]), subject="human:web"
+        )
+    assert bad.value.status == 400
+    assert bad.value.code == "invalid_request"
+
+
+def test_an_issued_grant_actually_authorises_the_model(tmp_path: Path) -> None:
+    """**端到端**：发完 grant，同一个 `Gateway` 就认这条授权。"""
+    api = _api(tmp_path)
+    api.dispatch("POST", "/v1/grants", _grant_body(), subject="human:web")
+
+    result = api.dispatch(
+        "POST",
+        "/v1/commands",
+        json.dumps({"command": 'write docs/a.md "hi"'}).encode("utf-8"),
+        subject="model:planner",
+    )
+
+    assert result.status == 200
+    assert _json(result)["status"] == "ok"
+
+
+# ---------------------------------------------------------------- 令牌
+
+
+def test_a_human_mints_a_token_and_sees_the_secret_once(
+    tmp_path: Path,
+) -> None:
+    api = _api(tmp_path)
+
+    created = api.dispatch(
+        "POST",
+        "/v1/tokens",
+        json.dumps({"name": "planner", "subject": "model:planner"}).encode("utf-8"),
+        subject="human:web",
+    )
+
+    assert created.status == 201
+    body = _json(created)
+    assert body["secret"].startswith("rt_")
+    assert body["token"]["subject"] == "model:planner"
+
+    listed = _json(api.dispatch("GET", "/v1/tokens", b"", subject="human:web"))
+    assert listed["count"] == 1
+    assert "secret" not in listed["tokens"][0]
+    assert "digest" not in listed["tokens"][0]
+
+
+def test_a_model_cannot_mint_or_list_tokens(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+
+    with pytest.raises(ApiError) as caught:
+        api.dispatch(
+            "POST",
+            "/v1/tokens",
+            json.dumps({"name": "x", "subject": "model:x"}).encode("utf-8"),
+            subject="model:planner",
+        )
+    assert caught.value.status == 403
+
+    with pytest.raises(ApiError) as listing:
+        api.dispatch("GET", "/v1/tokens", b"", subject="model:planner")
+    assert listing.value.status == 403
+
+
+def test_a_revoked_token_cannot_be_used_again(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+    body = _json(
+        api.dispatch(
+            "POST",
+            "/v1/tokens",
+            json.dumps({"name": "planner", "subject": "model:planner"}).encode(
+                "utf-8"
+            ),
+            subject="human:web",
+        )
+    )
+    token_id = body["token"]["token_id"]
+
+    api.dispatch("POST", f"/v1/tokens/{token_id}/revoke", b"", subject="human:web")
+
+    ledger = TokenLedger(tmp_path / "tokens.jsonl")
+    assert ledger.resolve(str(body["secret"]), now=1000.0) is None
+    assert ledger.get(str(token_id)).revoked_at == 1000.0
+
+
+def test_without_a_token_ledger_the_endpoints_are_503(tmp_path: Path) -> None:
+    gateway = Gateway.open(state_dir=tmp_path, paths=("docs/",))
+    api = Api(gateway, state_dir=tmp_path)
+
+    with pytest.raises(ApiError) as caught:
+        api.dispatch("GET", "/v1/tokens", b"", subject="human:web")
+    assert caught.value.status == 503
+
+
+# ---------------------------------------------------------------- 冒充
+
+
+def test_a_body_that_claims_another_subject_is_403(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+    api.dispatch("POST", "/v1/grants", _grant_body(), subject="human:web")
+
+    with pytest.raises(ApiError) as caught:
+        api.dispatch(
+            "POST",
+            "/v1/commands",
+            json.dumps(
+                {"user_id": "human:web", "command": 'write docs/a.md "x"'}
+            ).encode("utf-8"),
+            subject="model:planner",
+        )
+
+    assert caught.value.status == 403
+    assert caught.value.code == "subject_mismatch"
+
+
+def test_the_body_may_restate_its_own_subject(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+    api.dispatch("POST", "/v1/grants", _grant_body(), subject="human:web")
+
+    result = api.dispatch(
+        "POST",
+        "/v1/commands",
+        json.dumps(
+            {"user_id": "model:planner", "command": 'write docs/a.md "x"'}
+        ).encode("utf-8"),
+        subject="model:planner",
+    )
+
+    assert _json(result)["status"] == "ok"

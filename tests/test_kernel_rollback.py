@@ -159,14 +159,17 @@ def test_api_plan_and_run(tmp_path: Path) -> None:
     gateway.accept('write docs/a.md "two"', user_id="human:web")
     api = Api(gateway, state_dir=tmp_path)
 
-    plan = api.dispatch("GET", "/v1/rollback/plan", b"")
+    plan = api.dispatch("GET", "/v1/rollback/plan", b"", subject="human:web")
     assert plan.status == 200
     body = json.loads(plan.body)
     assert body["count"] == 2
     assert body["steps"][0]["command"].startswith("write docs/a.md")
 
     dry = api.dispatch(
-        "POST", "/v1/rollback", json.dumps({"dry_run": True}).encode("utf-8")
+        "POST",
+        "/v1/rollback",
+        json.dumps({"dry_run": True}).encode("utf-8"),
+        subject="human:web",
     )
     assert dry.status == 200
     assert json.loads(dry.body)["dry_run"] is True
@@ -174,7 +177,8 @@ def test_api_plan_and_run(tmp_path: Path) -> None:
     run = api.dispatch(
         "POST",
         "/v1/rollback",
-        json.dumps({"user_id": DEFAULT_ROLLBACK_SUBJECT}).encode("utf-8"),
+        b"",
+        subject=DEFAULT_ROLLBACK_SUBJECT,
     )
     assert run.status == 200
     report = json.loads(run.body)
@@ -190,5 +194,5 @@ def test_api_unknown_action_is_404(tmp_path: Path) -> None:
     gateway = _open(tmp_path)
     api = Api(gateway, state_dir=tmp_path)
     with pytest.raises(ApiError) as caught:
-        api.dispatch("GET", "/v1/rollback/plan?up_to=nope", b"")
+        api.dispatch("GET", "/v1/rollback/plan?up_to=nope", b"", subject="human:web")
     assert caught.value.status == 404

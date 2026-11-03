@@ -2,7 +2,7 @@
 
 import type { TaskRow } from "./types.js";
 
-export type Face = "edit" | "brief" | "assay";
+export type Face = "edit" | "brief" | "assay" | "authority";
 
 export function esc(s: string): string {
   return s
@@ -22,6 +22,7 @@ export function faceNav(active: Face): string {
     ${item("edit", "/edit", "Edit")}
     ${item("brief", "/brief", "Brief")}
     ${item("assay", "/assay", "Assay", "Design prototype v0.1 — not kernel-backed")}
+    ${item("authority", "/authority", "Access", "Grants and tokens — who may do what")}
   </nav>`;
 }
 

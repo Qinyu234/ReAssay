@@ -70,6 +70,15 @@ from .evidence import (
     VerificationStatus,
 )
 from .facts import Fact, FactChainBroken, FactKind, FactLog, build_fact
+from .access import (
+    AccessToken,
+    TokenError,
+    TokenFileError,
+    TokenLedger,
+    hash_secret,
+    is_administrator,
+    new_secret,
+)
 from .grants import (
     Capability,
     CapabilityRegistry,
@@ -150,6 +159,7 @@ from .rollback import RollbackEngine, RollbackReport, RollbackStep
 from .tick import NoOpenTick, Phase, Tick, TickError, TickLog
 from .rows import (
     ChangeRow,
+    GrantRow,
     ExecutionRow,
     FactRow,
     ForkRow,
@@ -256,6 +266,7 @@ __all__ = [
     "BudgetLedger",
     "BundleError",
     "BundleVerificationUnavailable",
+    "AccessToken",
     "Capability",
     "CapabilityRegistry",
     "Change",
@@ -276,6 +287,9 @@ __all__ = [
     "Pin",
     "Tick",
     "TickError",
+    "TokenError",
+    "TokenFileError",
+    "TokenLedger",
     "TickLog",
     "SnapshotPersistFailed",
     "ConflictFeedback",
@@ -426,6 +440,8 @@ __all__ = [
     "fact_partition_name",
     "facts_with_evidence",
     "git_blob_id",
+    "hash_secret",
+    "is_administrator",
     "is_refs",
     "open_kernel",
     "open_pg_kernel",

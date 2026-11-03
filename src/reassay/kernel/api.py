@@ -24,18 +24,21 @@ from __future__ import annotations
 from datetime import datetime as _datetime
 import json
 import threading
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import tools
+from .access import AccessToken, TokenError, TokenLedger, is_administrator
 from .changes import ChangeSource
 from .command import COMMAND_CONTRACT, CommandError
 from .git_history import GitError
+from .grants import Denied, GrantError, InvalidGrant, UnknownCapability
 from .interface import INSTRUCTION_CONTRACT, Gateway
-from .rows import result_to_json
+from .rows import GrantRow, result_to_json
 from .session import Result, SnapshotPersistFailed, UnknownCommand
 from .state import StateError
 from .tasks import TaskError
@@ -72,6 +75,22 @@ def _json_response(payload: object, *, status: int = 200) -> Response:
     return Response(status=status, body=body)
 
 
+def _require_str(payload: Mapping[str, object], name: str) -> str:
+    """取一个必填字符串。**空串等于没给。**"""
+    value = payload.get(name)
+    if not isinstance(value, str) or not value.strip():
+        raise ApiError(400, "invalid_request", f"{name} 必须是非空字符串。")
+    return value.strip()
+
+
+def _grant_json(gateway: Gateway, grant_id: str) -> dict[str, object]:
+    """按 id 取一行授权（已发/已撤都能取到）。"""
+    for row in gateway.grants():
+        if row.grant_id == grant_id:
+            return row.to_json()
+    raise ApiError(404, "not_found", f"没有 grant {grant_id!r}。")
+
+
 def _error(status: int, code: str, message: str) -> Response:
     return _json_response(
         {"error": {"code": code, "message": message}}, status=status
@@ -87,9 +106,15 @@ class Api:
         *,
         state_dir: Path,
         source: ChangeSource | None = None,
+        tokens: TokenLedger | None = None,
+        clock: Callable[[], float] | None = None,
     ) -> None:
         self._gateway = gateway
         self._state_dir = state_dir
+        # **令牌台账**：`server.py` 拿它把请求换成 subject。这里只用它做
+        # 发/撤/列——`Api` 自己不认识明文，也不该认识。
+        self._token_ledger = tokens
+        self._clock = clock if clock is not None else time.time
         self._write_lock = threading.Lock()
         # **外部事件到达的地方**（`changes.py`）。
         #
@@ -102,8 +127,19 @@ class Api:
         self._source = source
 
     def dispatch(
-        self, method: str, target: str, body: bytes
+        self,
+        method: str,
+        target: str,
+        body: bytes,
+        *,
+        subject: str,
     ) -> Response:
+        """路由。**`subject` 由传输层从 token 解析出来，不读请求体。**
+
+        这是这一轮的关键改动：之前 `user_id` 在 body 里，谁都能写成
+        `human:web` 拿到人类的授权。现在 subject 是 `server.py` 从令牌查出来的，
+        `Api` 只接受它——body 里的 `user_id` 若与它不符，直接 403。
+        """
         parsed = urlsplit(target)
         segments = [unquote(part) for part in parsed.path.strip("/").split("/")]
         if not segments or segments[0] != "v1":
@@ -116,6 +152,31 @@ class Api:
                 return self._tools()
             if method == "GET" and segments[1:] == ["view"]:
                 return self._view(parse_qs(parsed.query))
+            # ---- 授权管理（2026-11-03）----
+            if method == "GET" and segments[1:] == ["me"]:
+                return self._me(subject)
+            if method == "GET" and segments[1:] == ["grants"]:
+                return self._grants()
+            if method == "POST" and segments[1:] == ["grants"]:
+                return self._grant_issue(body, subject)
+            if (
+                method == "POST"
+                and len(segments) == 4
+                and segments[1] == "grants"
+                and segments[3] == "revoke"
+            ):
+                return self._grant_revoke(segments[2], subject)
+            if method == "GET" and segments[1:] == ["tokens"]:
+                return self._tokens_list(subject)
+            if method == "POST" and segments[1:] == ["tokens"]:
+                return self._token_issue(body, subject)
+            if (
+                method == "POST"
+                and len(segments) == 4
+                and segments[1] == "tokens"
+                and segments[3] == "revoke"
+            ):
+                return self._token_revoke(segments[2], subject)
             if method == "GET" and len(segments) == 3 and segments[1] == "tasks":
                 return self._task(segments[2])
             if (
@@ -132,13 +193,13 @@ class Api:
             if method == "GET" and segments[1:] == ["snapshots"]:
                 return self._between(parse_qs(parsed.query))
             if method == "POST" and segments[1:] == ["commands"]:
-                # 唯一一条写入入口：`{user_id, command}` 进，结果出。
-                return self._submit(body)
+                # 唯一一条写入入口：`{command}` 进，结果出；subject 来自 token。
+                return self._submit(body, subject)
             # **回滚**（2026-11-03）：计划只读，执行 = 逆序重放 reverse 表。
             if method == "GET" and segments[1:] == ["rollback", "plan"]:
                 return self._rollback_plan(parse_qs(parsed.query))
             if method == "POST" and segments[1:] == ["rollback"]:
-                return self._rollback(body)
+                return self._rollback(body, subject)
             if method == "POST" and segments[1:] == ["ticks", "liftoff"]:
                 return self._liftoff(body)
             if method == "POST" and segments[1:] == ["ticks", "land"]:
@@ -211,16 +272,25 @@ class Api:
             raise ApiError(400, "invalid_query", "facts 必须在 0..500。")
         return _json_response(self._gateway.view(fact_limit=limit).to_json())
 
-    def _submit(self, body: bytes) -> Response:
-        """**唯一一条写入入口**：`{user_id, command}` 进，一条结果出。
+    def _submit(self, body: bytes, subject: str) -> Response:
+        """**唯一一条写入入口**：`{command}` 进，一条结果出。
 
-        `command` 是指令文本，`user_id` 是鉴权/授权的实体（本轮只做路由与归因：
-        来源由 `user_id` 推出，判定仍走同一条路径，不按来源分叉，X-7）。
+        `subject` 来自令牌（`server.py` 解析），**不来自请求体**。body 里若仍带
+        `user_id`，必须与它一致——不一致是冒充，直接 403，而不是"以令牌为准悄悄
+        忽略"。宁可拒绝，也不让"我写了 human:web"看起来像是有效果。
         """
         payload = _parse_object(body)
-        user_id = payload.get("user_id")
-        if not isinstance(user_id, str) or not user_id.strip():
-            raise ApiError(400, "invalid_request", "user_id 必须是非空字符串。")
+        claimed = payload.get("user_id")
+        if claimed is not None:
+            if not isinstance(claimed, str) or not claimed.strip():
+                raise ApiError(400, "invalid_request", "user_id 必须是非空字符串。")
+            if claimed != subject:
+                raise ApiError(
+                    403,
+                    "subject_mismatch",
+                    f"令牌属于 {subject!r}，请求体声称 {claimed!r}。",
+                )
+        user_id = subject
         text = payload.get("command")
         if not isinstance(text, str) or not text.strip():
             raise ApiError(400, "invalid_request", "command 必须是非空字符串。")
@@ -269,16 +339,16 @@ class Api:
             }
         )
 
-    def _rollback(self, body: bytes) -> Response:
-        """`POST /v1/rollback`：`{user_id?, up_to?, dry_run?}` → 回滚报告。
+    def _rollback(self, body: bytes, subject: str) -> Response:
+        """`POST /v1/rollback`：`{up_to?, dry_run?}` → 回滚报告。
 
         **每条逆指令走 `accept()`**（同一个入口），所以授权照判：没授权就是
-        `denied`，回滚停在那一步，剩下的标 `skipped`。
+        `denied`，回滚停在那一步，剩下的标 `skipped`。回滚以**发起者**的身份跑，
+        没有第二个身份可用（之前那个 `human:rollback` 默认值已删——它等于
+        一个谁都能冒充的特权主体）。
         """
         payload = _parse_object(body) if body.strip() else {}
-        user_id = payload.get("user_id", "human:rollback")
-        if not isinstance(user_id, str) or not user_id.strip():
-            raise ApiError(400, "invalid_request", "user_id 必须是非空字符串。")
+        user_id = subject
         up_to = payload.get("up_to")
         if up_to is not None and not isinstance(up_to, str):
             raise ApiError(400, "invalid_request", "up_to 必须是字符串或 null。")
@@ -299,6 +369,147 @@ class Api:
             source = "model" if user_id.startswith("model:") else "human"
             self._source.raise_(trigger=f"{source}:ok")
         return _json_response(report.to_json())
+
+    # ------------------------------------------------------------- 授权
+
+    def _me(self, subject: str) -> Response:
+        """**我是谁**：前端据此决定显不显示"发授权"这块。
+
+        只回 subject 与一个布尔，**不回令牌本身**——前端手里已经有明文了
+        （它就在 `server.json` 里），服务端没有必要再吐一次。
+        """
+        return _json_response(
+            {
+                "subject": subject,
+                "administrator": is_administrator(subject),
+            }
+        )
+
+    def _require_admin(self, subject: str) -> None:
+        """发/撤授权只有人能点。**模型不能给自己扩权。**"""
+        if not is_administrator(subject):
+            raise ApiError(
+                403,
+                "not_an_administrator",
+                f"{subject!r} 不能发或撤授权；只有 human: 主体可以。",
+            )
+
+    def _grants(self) -> Response:
+        """`GET /v1/grants`：**全部授权 + 现在还作不作数**。"""
+        rows = self._gateway.grants()
+        return _json_response(
+            {"count": len(rows), "grants": [row.to_json() for row in rows]}
+        )
+
+    def _grant_issue(self, body: bytes, subject: str) -> Response:
+        """`POST /v1/grants`：`{subject, capability, paths, hours?, max_cost?}`。
+
+        只有人类可以发；发的对象可以是 `model:`（授权给模型）或 `human:`。
+        `paths` 是**授权范围**，与能力的静态范围取交集——两者都过才放行。
+        """
+        self._require_admin(subject)
+        payload = _parse_object(body)
+        grantee = _require_str(payload, "subject")
+        capability = _require_str(payload, "capability")
+        paths = payload.get("paths")
+        if (
+            not isinstance(paths, list)
+            or not paths
+            or not all(isinstance(item, str) and item.strip() for item in paths)
+        ):
+            raise ApiError(400, "invalid_request", "paths 必须是非空字符串数组。")
+        hours = payload.get("hours", 24.0)
+        if not isinstance(hours, (int, float)) or isinstance(hours, bool) or hours <= 0:
+            raise ApiError(400, "invalid_request", "hours 必须是正数。")
+        max_cost = payload.get("max_cost", 0)
+        if not isinstance(max_cost, int) or isinstance(max_cost, bool) or max_cost < 0:
+            raise ApiError(400, "invalid_request", "max_cost 必须是非负整数。")
+        snapshot = payload.get("snapshot")
+        if snapshot is not None and not isinstance(snapshot, str):
+            raise ApiError(400, "invalid_request", "snapshot 必须是字符串或 null。")
+        with self._write_lock:
+            try:
+                grant = self._gateway.issue_grant(
+                    subject=grantee,
+                    capability=capability,
+                    paths=tuple(str(item) for item in paths),
+                    issued_by=subject,
+                    expires_in=float(hours) * 3600.0,
+                    max_cost=max_cost,
+                    snapshot=snapshot,
+                )
+            except UnknownCapability as exc:
+                raise ApiError(404, "unknown_capability", str(exc)) from exc
+            except (InvalidGrant, GrantError, ValueError) as exc:
+                raise ApiError(400, "invalid_grant", str(exc)) from exc
+        return _json_response(_grant_json(self._gateway, grant.grant_id), status=201)
+
+    def _grant_revoke(self, grant_id: str, subject: str) -> Response:
+        """`POST /v1/grants/<id>/revoke`：**撤销，不删除。**"""
+        self._require_admin(subject)
+        with self._write_lock:
+            try:
+                self._gateway.revoke_grant(grant_id, by=subject)
+            except InvalidGrant as exc:
+                raise ApiError(404, "not_found", str(exc)) from exc
+        return _json_response(_grant_json(self._gateway, grant_id))
+
+    def _tokens(self) -> TokenLedger:
+        if self._token_ledger is None:
+            raise ApiError(
+                503, "tokens_unavailable", "这个服务没有接令牌台账。"
+            )
+        return self._token_ledger
+
+    def _tokens_list(self, subject: str) -> Response:
+        """`GET /v1/tokens`：**只有行，没有明文，也没有摘要**。"""
+        self._require_admin(subject)
+        ledger = self._tokens()
+        rows = ledger.rows()
+        return _json_response(
+            {
+                "count": len(rows),
+                "tokens": [row.to_public_json() for row in rows],
+            }
+        )
+
+    def _token_issue(self, body: bytes, subject: str) -> Response:
+        """`POST /v1/tokens`：`{name, subject, hours?}` → 行 + **明文（只有这一次）**。"""
+        self._require_admin(subject)
+        payload = _parse_object(body)
+        name = _require_str(payload, "name")
+        grantee = payload.get("subject", subject)
+        if not isinstance(grantee, str) or not grantee.strip():
+            raise ApiError(400, "invalid_request", "subject 必须是非空字符串。")
+        hours = payload.get("hours", 2160.0)
+        if not isinstance(hours, (int, float)) or isinstance(hours, bool) or hours <= 0:
+            raise ApiError(400, "invalid_request", "hours 必须是正数。")
+        ledger = self._tokens()
+        with self._write_lock:
+            try:
+                token, secret = ledger.issue(
+                    name=name,
+                    subject=grantee,
+                    issued_by=subject,
+                    now=self._clock(),
+                    expires_at=self._clock() + float(hours) * 3600.0,
+                )
+            except TokenError as exc:
+                raise ApiError(400, "invalid_token", str(exc)) from exc
+        return _json_response(
+            {"token": token.to_public_json(), "secret": secret}, status=201
+        )
+
+    def _token_revoke(self, token_id: str, subject: str) -> Response:
+        """`POST /v1/tokens/<id>/revoke`：**撤销即失效，行保留。**"""
+        self._require_admin(subject)
+        ledger = self._tokens()
+        with self._write_lock:
+            try:
+                token = ledger.revoke(token_id, at=self._clock(), by=subject)
+            except TokenError as exc:
+                raise ApiError(404, "not_found", str(exc)) from exc
+        return _json_response(token.to_public_json())
 
     def _report(self, user_id: str, result: Result) -> None:
         """告诉变化源"有外部事件，处理完了"。**失败不影响响应。**
