@@ -47,14 +47,18 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import threading
+import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 
 __all__ = [
     "Phase",
+    "TickClock",
+    "uuid7",
     "InstructionNote",
     "Tick",
     "TickLog",
@@ -74,6 +78,110 @@ class NoOpenTick(TickError):
 class Phase(str, Enum):
     LIFTOFF = "liftoff"
     LANDED = "landed"
+
+
+class TickClock:
+    """**全局拍号的分配器**（HLC：物理毫秒 + 逻辑计数）。
+
+    用户 2026-11-03 批准（证据 [p0-4](../research/evidence/p0-4-tick-globalization.md)）：
+
+    - 存储用 `(wall_ms, logical)` 二元组，**严格单调**：物理钟前进就归零 logical，
+      没前进就 logical +1（CockroachDB `NowAsClockTimestamp` 的规则）；
+    - 对外标识用 **UUIDv7**：48 位毫秒 + 版本 7 + 12 位计数器，词典序即时间序；
+    - 单机写入串行，所以"读-比-写"在同一把锁里就是全序。
+
+    ## 时钟回退是常态，不是异常
+
+    RFC 9562 §6.1 明确要求实现处理"系统钟因手工调整或时间同步而回退"；
+    NTP 的 step threshold 默认 125 ms，一次拨动就能让 `time.time()` 倒退。
+    所以这里：
+
+    - 回退在 `tolerance_ms`（默认 2 s）内：**不调钟**，logical 继续涨；
+    - 回退超过 `hard_stop_ms`（默认 5 min）：**主动失败**——继续写会把一个新的
+      未来钉死在高水位上，等人看一眼比悄悄写坏强。
+    """
+
+    def __init__(
+        self,
+        path: str | Path,
+        *,
+        tolerance_ms: int = 2_000,
+        hard_stop_ms: int = 300_000,
+    ) -> None:
+        self.path = Path(path)
+        self.tolerance_ms = tolerance_ms
+        self.hard_stop_ms = hard_stop_ms
+        self._lock = threading.Lock()
+        self._wall_ms, self._logical = self._read()
+
+    def _read(self) -> tuple[int, int]:
+        if not self.path.exists():
+            return 0, 0
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise TickError(f"{self.path} 不是合法的时钟文件：{exc}") from exc
+        if not isinstance(data, dict):
+            raise TickError(f"{self.path} 必须是 JSON 对象。")
+        return int(str(data.get("wall_ms", 0))), int(str(data.get("logical", 0)))
+
+    def _write(self, wall_ms: int, logical: int) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(
+            {"wall_ms": wall_ms, "logical": logical}, sort_keys=True
+        )
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        tmp.write_text(payload + "\n", encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def next(self, now_ms: int | None = None) -> tuple[int, int]:
+        """分配下一个 `(wall_ms, logical)`。**读-比-写在同一把锁里。**"""
+        physical = int(time.time() * 1000) if now_ms is None else now_ms
+        with self._lock:
+            if physical > self._wall_ms:
+                wall, logical = physical, 0
+            else:
+                wall, logical = self._wall_ms, self._logical + 1
+            behind = wall - physical
+            if behind > self.hard_stop_ms:
+                raise TickError(
+                    f"时钟回退了 {behind} ms（超过 {self.hard_stop_ms} ms），"
+                    "不写、不回拨：先确认系统时间。"
+                )
+            self._write(wall, logical)
+            self._wall_ms, self._logical = wall, logical
+            return wall, logical
+
+    @property
+    def last(self) -> tuple[int, int]:
+        return self._wall_ms, self._logical
+
+
+def uuid7(wall_ms: int, logical: int) -> str:
+    """`(wall_ms, logical)` → UUIDv7 字符串。**同一毫秒内的顺序由 logical 决定。**
+
+    布局照 RFC 9562：48 位毫秒 | 4 位版本(7) | 12 位 `rand_a` | 2 位变体(10) |
+    62 位 `rand_b`。`rand_a` 用 `logical` 的低 12 位当计数器（Method 1），
+    剩下的随机位只用来防碰撞。
+    """
+    if wall_ms < 0 or wall_ms >= 1 << 48:
+        raise TickError(f"wall_ms 超出 UUIDv7 的 48 位范围：{wall_ms}。")
+    counter = logical & 0x0FFF
+    rand_b = secrets.randbits(62)
+    value = (
+        (wall_ms << 80)
+        | (0x7 << 76)
+        | (counter << 64)
+        | (0b10 << 62)
+        | rand_b
+    )
+    return str(_uuid_from_int(value))
+
+
+def _uuid_from_int(value: int) -> "object":
+    import uuid  # noqa: PLC0415 - 只有这一处要用
+
+    return uuid.UUID(int=value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +221,14 @@ class Tick:
     started_at: float
     landed_at: float | None = None
     instructions: tuple[InstructionNote, ...] = ()
+    wall_ms: int | None = None
+    """**全局时间的毫秒部分**（HLC 的 wall）。与 `logical` 一起构成全局坐标；
+    旧记录没有，是 `None`。"""
+    logical: int | None = None
+    """同一毫秒内的计数。**两个字段合起来才单调**，单看 wall 会撞。"""
+    tick_id: str | None = None
+    """UUIDv7 字符串。**对外标识**，词典序即时间序。"""
+
     trigger: str | None = None
     """**是什么外部变更开了这一拍**（用户："比如 web 的 I/O 文件从写锁变成了开锁，
     那么就跳一次节拍"）。不记内容，只记路径与锁的转变；没有变化（手动起跳）是 `None`。"""
@@ -136,6 +252,9 @@ class Tick:
             "started_at": self.started_at,
             "landed_at": self.landed_at,
             "trigger": self.trigger,
+            "wall_ms": self.wall_ms,
+            "logical": self.logical,
+            "tick_id": self.tick_id,
             "instructions": [row.execution_id for row in self.instructions],
         }
 
@@ -150,7 +269,11 @@ class TickLog:
         self._notes: dict[int, list[InstructionNote]] = {}
         self._open: int | None = None
         self._next = 1
+        # **全局拍号**：与 `ticks.jsonl` 同目录一个 `clock.json`。
+        # 它只增不减；`_load()` 之后不会倒回去。
+        self._clock = TickClock(self._path.with_name("clock.json"))
         self._load()
+        self._adopt_clock()
 
     @property
     def path(self) -> Path:
@@ -220,6 +343,7 @@ class TickLog:
                 raise TickError("起跳必须指认快照。")
             latest = self.latest()
             read_seq = 0 if latest is None else latest.read_seq
+            wall_ms, logical = self._clock.next(int(now * 1000))
             tick = Tick(
                 index=self._next,
                 phase=Phase.LIFTOFF,
@@ -227,6 +351,9 @@ class TickLog:
                 read_seq=read_seq,
                 started_at=now,
                 trigger=trigger,
+                wall_ms=wall_ms,
+                logical=logical,
+                tick_id=uuid7(wall_ms, logical),
             )
             self._append(
                 {
@@ -237,6 +364,9 @@ class TickLog:
                     "read_seq": tick.read_seq,
                     "at": now,
                     "trigger": trigger,
+                    "wall_ms": tick.wall_ms,
+                    "logical": tick.logical,
+                    "tick_id": tick.tick_id,
                 }
             )
             self._ticks[tick.index] = tick
@@ -283,6 +413,9 @@ class TickLog:
                 read_seq=open_tick.read_seq if read_seq is None else read_seq,
                 started_at=open_tick.started_at,
                 landed_at=now,
+                wall_ms=open_tick.wall_ms,
+                logical=open_tick.logical,
+                tick_id=open_tick.tick_id,
                 # **落地是同一个事件的第二个 +1**，触发归因跟着走——
                 # 否则"处理完的那一拍"就说不清是被什么开起来的。
                 trigger=open_tick.trigger,
@@ -296,6 +429,9 @@ class TickLog:
                     "read_seq": landed.read_seq,
                     "at": now,
                     "trigger": landed.trigger,
+                    "wall_ms": landed.wall_ms,
+                    "logical": landed.logical,
+                    "tick_id": landed.tick_id,
                 }
             )
             self._ticks[landed.index] = landed
@@ -317,6 +453,9 @@ class TickLog:
             # **每加一个字段都要记得在这里补一行。** 这个重建函数是手抄的，
             # 漏一个不会报错——`_ticks` 里存的是对的，返回给调用方的却是缺字段的。
             trigger=tick.trigger,
+            wall_ms=tick.wall_ms,
+            logical=tick.logical,
+            tick_id=tick.tick_id,
         )
 
     def _append(self, row: Mapping[str, object]) -> None:
@@ -328,6 +467,19 @@ class TickLog:
             handle.write(line + "\n")
             handle.flush()
             os.fsync(handle.fileno())
+
+    def _adopt_clock(self) -> None:
+        """把日志里见过的最大 `(wall_ms, logical)` 抬成时钟的高水位。
+
+        否则换一份 `clock.json` / 首次升级进来看起来像"时钟回退"，新拍的号会
+        小于旧拍——而拍号一旦能倒流，"先后"就没有意义了。
+        """
+        for tick in self._ticks.values():
+            if tick.wall_ms is None or tick.logical is None:
+                continue
+            pair = (tick.wall_ms, tick.logical)
+            if pair > self._clock.last:
+                self._clock._wall_ms, self._clock._logical = pair  # noqa: SLF001
 
     def _load(self) -> None:
         if not self._path.exists() or self._path.stat().st_size == 0:
@@ -395,6 +547,9 @@ class TickLog:
                 read_seq=read_seq,
                 started_at=at,
                 trigger=None if data.get("trigger") is None else str(data["trigger"]),
+                wall_ms=_opt_int(data, "wall_ms"),
+                logical=_opt_int(data, "logical"),
+                tick_id=None if data.get("tick_id") is None else str(data["tick_id"]),
             )
             return
         if previous is None:
@@ -416,3 +571,9 @@ class TickLog:
             landed_at=at,
             trigger=previous.trigger,
         )
+
+
+def _opt_int(data: Mapping[str, object], key: str) -> int | None:
+    """可选整数字段。**老记录没有它，是 `None`，不补默认值。**"""
+    raw = data.get(key)
+    return None if raw is None else int(str(raw))

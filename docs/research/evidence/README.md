@@ -18,7 +18,7 @@
 | [p0-1-approval-queue.md](p0-1-approval-queue.md) | P0-1 待批准队列 | 业界没有 approval 的 RFC；K8s CSR 的"持久请求对象 + 独立批准能力 + 互斥终态 + 摘要绑定"最贴合我们 | **采用，已实现**（`kernel/approvals.py` + `/v1/approvals` + `/authority` 审批面板） |
 | [p0-2-fulltext-search.md](p0-2-fulltext-search.md) | P0-2 全库内容搜索 | SQLite FTS5 **contentless** 表 + `blob_id` 整数桥 + 独立 `occurrence` 表；索引是可丢弃派生物 | **已实现**（2026-11-03：`kernel/search.py` + `/v1/search` + `/v1/search/rebuild` + `/search`；**只用 SQLite**——用户决定「先 SQLite 做全部开发，以后再迁徙」） |
 | [p0-3-replay-snapshot.md](p0-3-replay-snapshot.md) | P0-3 从 forward 表重建 | 日志是唯一真源，快照是 manifest 缓存；`before_root`/`after_root` 两个摘要代替完整状态；先落快照再截断 | **已实现**（2026-11-03：写只进 forward、checkpoint 补快照链、打开时重放并比对 `snapshot_after`；顺手修掉"重开一次两张表翻一倍"的加载 bug） |
-| [p0-4-tick-globalization.md](p0-4-tick-globalization.md) | P0-4 拍号全局 | 存储用 HLC `(wall_ms, logical)`，对外用 UUIDv7；时钟回退是规范预期内的事，`logical` 是硬需求 | **方案采用，但要人拍板**：改的是 `Tick.index` 语义，H6 规定只能人类提交 |
+| [p0-4-tick-globalization.md](p0-4-tick-globalization.md) | P0-4 拍号全局 | 存储用 HLC `(wall_ms, logical)`，对外用 UUIDv7；时钟回退是规范预期内的事，`logical` 是硬需求 | **已实现**（2026-11-03，人类批准：`TickClock` 分配 `(wall_ms, logical)`，`tick_id` 用 UUIDv7；`index` 保留为本目录序号） |
 | [p1-5-minimal-exec.md](p1-5-minimal-exec.md) | P1-5 最小 bash 路径 | 只暴露 `run(argv: list[str])`，永不过 shell；可执行文件在登记时解析成绝对路径；子进程进 Job Object；`.bat`/`.cmd` 在 Windows 必须硬拦 | 采用形状，等 `run_exec` 落地时照抄 |
 | [p1-6-indirect-secret-reads.md](p1-6-indirect-secret-reads.md) | P1-6 机密间接读取 | **默认在执行层挡，输出层只做兜底**：执行层失败=命令失败可见；输出层失败=静默泄漏不可召回 | 采用；`secrets.UNBLOCKABLE_SURFACES` 的三条仍然有效 |
 | [p1-7-human-edit-commands.md](p1-7-human-edit-commands.md) | P1-7 编辑 → 指令 + 逆操作 | "编辑生成逆操作、撤销=再发逆操作"就是 CodeMirror / ProseMirror / Yjs 的共同形状；逆操作需要"改之前的文档" | 形状一致，无需改；缺口只在"逆指令怎么拿旧文"，我们已有 `write_blob` 容器 |
@@ -51,7 +51,7 @@
 ## 3. 与 brief 的对应
 
 `search-brief.md` 的 16 条现在都有对应文件；P0 四条、P1 五条、P2 七条，一一对上。
-**P0 现在的状态**：审批队列、搜索、重建**都已实现**；拍号（P0-4）**人类 2026-11-03 批准方案**，实现是下一步。
+**P0 现在的状态**：四条**全部实现**（审批队列、搜索、重建、拍号全局）。
 **量级实测**（回答"总体量会不会大"）：本仓库全部历史 2,063 个对象 / 4.59 MB，trigram 索引
 按 3× 估约 14 MB；10 万次提交外推约 4 GB 语料，那时再迁 PG。用户 2026-11-03 定：
 **先 SQLite 做全部开发**；协议与 `open_index()` 是留给迁徙的接缝。

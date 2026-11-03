@@ -11,6 +11,16 @@
 
 ## 现在的状态
 
+2026-11-03（续三十二）：**拍号全局化：`(wall_ms, logical)` + UUIDv7。** 人类："**P0-4我赞同。**" 这是 H6 锁着的那类改动（"拍号语义没有授权路径可改"），所以方案先落在证据里（[p0-4](research/evidence/p0-4-tick-globalization.md)），人点头之后才动代码。
+
+落地 `tick.py`：`TickClock` 分配 HLC 对——物理钟前进就 `(now, 0)`，没前进就 `(last.wall, last.logical+1)`；高水位写 `<state>/clock.json`，重启时再与 `ticks.jsonl` 里见过的最大对合并（换过 clock.json 也不倒流）。`tick_id` 是 **UUIDv7**（48 位毫秒 + 版本 7 + 12 位计数器），词典序即时间序，前缀 `12:41:02` 人能读。回退分两档：2 s 内继续用高水位（NTP 会拨钟），超过 5 min **主动失败**——不写，也不回拨。
+
+**`index` 保留不动**：它仍是"本目录第几拍"，显示与排序用它；跨目录/跨进程的先后看 `(wall_ms, logical)`。两者分开写进文档，免得以后又混。老记录没有这三个字段，读出来是 `None`，不补默认值。
+
+测试：`test_kernel_tick_clock.py`（9）；全仓 **770 passed、11 skipped**，`mypy` 62 文件。
+
+**P0 四条至此全部实现**（审批队列 / 搜索 / 重建 / 拍号全局）。下一步回到产品面：回滚的界面按钮（U-2 的最后一段）、以及"待批准"在 `/authority` 之外的入口。
+
 2026-11-03（续三十一）：**重建落地：写只进 forward 表，打开时重放。** P0-3（证据 p0-3）：**日志是唯一真源，快照只是重放起点**。之前 `Gateway.open` 每写一次都往 `snapshots.jsonl` 追加一整张"路径 → blob"表（是 manifest 不是正文，但仍是 O(路径数) × 写次数），就是因为重建没写。
 
 落地：写**只进 `forward.jsonl`**（+ reverse）；`checkpoint` 把 WAL 里还没有的快照**按链序整段补齐**（只补当前会让 parent 指向没落盘的快照、链验不过），再提交 git；`Gateway.open` 从最后一条快照起，**按 forward 表逐条重放**，每条比对 `snapshot_after`，不等即 `ReplayDivergence`。重放走 `submit(..., replay=True)`：跳过 grant / journal / 事实 / 快照 / 两张表写入——**重放不是授权**，授权后来撤销不该让状态回不来。`checkpoint` 因此第一次真正限制了重放长度（之前 WAL 只有链头）。

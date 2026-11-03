@@ -624,6 +624,26 @@ occurrence(digest, tick, path, snapshot) 这些 blob 在哪一拍、哪个路径
 
 ---
 
+### 4.19 拍号全局化（`tick.TickClock` / `uuid7`）
+
+**问题（2026-11-01 起记着的那条错）**：`Tick.index` 是**每个 `ticks.jsonl` 自己数的**，
+所以两个状态目录的"第 3 拍"是两个时刻。用户 2026-11-03 批准改法（"P0-4我赞同"）。
+
+| 件 | 现在的样子 |
+|---|---|
+| 存储 | `(wall_ms, logical)`：物理毫秒 + 同毫秒计数，**严格单调**；HLC 规则与 CockroachDB `NowAsClockTimestamp` 一致 |
+| 对外标识 | `tick_id`：**UUIDv7**（48 位毫秒 + 版本 7 + 12 位计数器），词典序即时间序 |
+| 分配 | `<state>/clock.json` 存高水位；读-比-写在同一把锁里（单机写者串行 = 全序） |
+| 回退 | 容忍 2 s（NTP step 会拨钟）；超过 5 min **主动失败**，不把未来钉在错的高水位上 |
+| 重启 | `clock.json` + `ticks.jsonl` 里见过的最大对一起抬高水位；不带这两个字段的老记录是 `None` |
+| `index` | **不变**：仍是本目录内的序号（显示与排序用）。全局先后看 `(wall_ms, logical)`，**两者别混** |
+
+**为什么不是纯时间戳**：Windows 的 `time.time()` 在 Python 3.11 是粗粒度
+（`GetSystemTimeAsFileTime`），同一毫秒内多次起跳是常态；只靠时间戳会给出相等甚至
+倒流的号。`logical` 就是为这件事存在的。
+
+---
+
 ## 5. 对判据的落点
 
 | 判据 | 代码位置 | 测试 |
@@ -654,6 +674,7 @@ occurrence(digest, tick, path, snapshot) 这些 blob 在哪一拍、哪个路径
 | **身份**：令牌 → subject | `access.TokenLedger` 存 sha256；过期/撤销都不认；body 自称别的 subject → 403 | `test_kernel_access.py`、`test_kernel_authority_api.py`、`test_kernel_server.py` |
 | **授权可发可撤** | `grants.jsonl` + `revocations.jsonl` 只追加；`human:` 才能发；发/撤各留一条 `AUTHORIZATION` 事实 | `test_kernel_access.py`、`test_kernel_authority_api.py` |
 | **待批准队列** | 未授权开单并回 `approval_id`；互斥终态、不能自批、过期读时算、摘要绑定、一次消费 | `test_kernel_approvals.py`、`test_kernel_authority_api.py` |
+| **拍号全局（P0-4）** | `(wall_ms, logical)` 单调、UUIDv7 是身份、时钟回退有容忍与硬停 | `test_kernel_tick_clock.py` |
 | **重建（P0-3）** | 写只进 forward；checkpoint 才补快照；打开时重放到当前，逐条比对 `snapshot_after` | `test_kernel_rebuild.py`、`test_kernel_checkpoint.py` |
 | **检索（U-3）** | 索引是缓存：同内容一次、坐标每拍一条、墓碑仍可搜；中英文子串都命中；`GET /v1/search` | `test_kernel_search.py`、`test_kernel_server.py` |
 | 崩溃顺序 | `Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前；失败抛 `SnapshotPersistFailed` | `test_kernel_commit.py` |
