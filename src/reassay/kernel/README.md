@@ -14,9 +14,9 @@
 | 组 | 文件 | 负责 |
 |---|---|---|
 | L6 / 前端 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`tui.py`、`render.py` | `Gateway` 装配；行的形状与 `to_json`；路由；传输壳；命令行入口；最小 TUI |
-| 指令与心跳 | `command.py`、`tick.py` | 指令文本（解析 / 写回，纯函数）；两次一组的心跳 |
-| 工具与编辑 | `tools.py`、`editing.py`、`paths.py`、`replay.py` | **注册表**（前缀 / 参数 / 权限，代码里的常量）；三种改法 + LF 归一；**目录投影**；**最小重放指令** |
-| 权限（占位） | `permissions.py` | 读 / 写 / 执行三类各一个策略类；**恒放行，`IMPLEMENTED=False`**，一个调用点都没接 |
+| 指令与心跳 | `command.py`、`tick.py`、`pulse.py`、`engine.py`、`changes.py` | 指令文本（解析 / 写回，纯函数）；两次一组的心跳；常驻 engine（谁起跳/落地）；外部变化的中央监听 |
+| 工具与编辑 | `tools/`、`editing.py`、`paths.py`、`replay.py` | **注册表目录**（`fixed/` + `append/`，一个前缀一个文件，写工具自带 `inverse()`）；三种改法 + LF 归一；**目录投影**；**最小重放指令** |
+| 权限 | `permissions.py`、`secrets.py` | 读 / 写 / 执行三类各一个策略类（读/写判据已接进 `submit`）；机密带（H5 读入口拒绝） |
 | 状态与落盘 | `state.py`、`persist.py`、`objects.py`、`timeline.py`、`tasks.py` | 快照、CAS、WAL、事实/动作、任务/执行索引 |
 | 授权与预算 | `grants.py`、`budget.py`、`actions.py` | 显式 grant（**唯一一套判定**）、报价/预留、动作三态 |
 | 事实与证据 | `facts.py`、`evidence.py`、`attestation.py`、`bundle.py` | 哈希链事实、结构核验（`EvidenceRuleMissing`）、DSSE/SLSA |
@@ -24,16 +24,22 @@
 | 边界 | `appcontainer.py`、`monitor.py` | OS 沙箱门、RDCW/USN 被动监控 |
 | CLI | `cli.py` | 只读检查 |
 
-## 十个前缀
+## 十二个前缀
 
-`tools.IMPLEMENTED` 是**唯一的表**——加一条工具 = 加一行。现在十行，都能跑：
+`tools/` **目录就是唯一的表**——加一个工具 = 加一个文件（`fixed/` 或 `append/`，
+模块名即 `prefix`，导出模块级 `TOOL`）。现在十二个，都能跑：
 
 | 读 | 写 |
 |---|---|
-| `read` · `list_dir` · `stat_path` · `stat_blob` | `write` · `edit` · `insert` · `delete_path` · `move_path` · `copy_path` |
+| `read` · `list_dir` · `stat_path` · `stat_blob` | `write` · `edit` · `insert` · `delete_path` · `restore_path` · `move_path` · `copy_path` · `append` |
 
-**执行类一个都没有**（`run_exec` 连注册表都没有）。契约见 [06](../../../docs/06-interface.md)
-§1 的表与 §3.6 的目录语义。
+**执行类一个都没有**（`run_exec` 连注册表都没有）。`append` 放在 `append/` 里是因为
+它是**追加形态**（效果由 heartbeat 统一监听），不是因为它属于执行类——它就是写指令。
+契约见 [06](../../../docs/06-interface.md) §1 的表与 §3.6 的目录语义。
+
+**每个写工具自带 `inverse()`**：逆元在**执行时**由工具自己构造，返回一条命令文本；
+注册期强制"改世界必须有逆元"，往返测试（`tests/test_kernel_inverse.py`）钉住逐字节
+还原。规则见 06 §1「逆元」小节。
 
 **目录不是条目**：快照里只有"路径 → blob"，`docs` 的存在是因为 `docs/a.md` 存在。
 代价写在 06 §3.6.1（建不了空目录、删不掉目录、不能递归复制）。

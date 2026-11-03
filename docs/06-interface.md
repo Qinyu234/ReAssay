@@ -64,7 +64,7 @@ meta    := @name=value
 | `write <path> @from1=… @from2=…` | 正文由**多段**拼成（§4） | `<path>` | **已实现**（只认工作区路径） |
 | `edit <path> "<old>" "<new>"` | 形态 1：string replace，`old_string` 唯一（§3.1） | `<path>` | **已实现** |
 | `edit <path> "<old>" "<new>" @replace_all=true` | 形态 1 的全部替换（§3.1） | `<path>` | **已实现** |
-| `insert <path> <line> "<text>"` | 形态 2：在第 `line` 行**之后**插入一行（§3.2） | `<path>` | **已实现** |
+| `insert <path> <line> "<text>"` | 形态 2：新行**成为**第 `line` 行（`line=1` 是文件头，§3.2） | `<path>` | **已实现** |
 | `edit <path> <line> <to> "<text>"` | 形态 3：第 `line`…`to` 行（**含两端**）整段替换（§3.2） | `<path>` | **已实现** |
 | `list_dir [path]` | 无；省略 = 列根（根写作 `.`） | `<path>` | **已实现**（§3.6） |
 | `stat_path [path]` | 无；省略 = 看根 | `<path>` | **已实现**（§3.6） |
@@ -73,6 +73,7 @@ meta    := @name=value
 | `restore_path <path>` | 无；**必须给路径** | `<path>` | **已实现**（揭掉墓碑，§3.6.7） |
 | `move_path <path> <to>` | 位置参数；目标默认**不覆盖** | `<path>`（源） | **已实现**（§3.6） |
 | `copy_path <path> <to>` | 位置参数；目标**可以已存在**（覆盖） | `<path>`（源） | **已实现**（§3.6） |
+| `append <path> <text>` | `data`（引号串）；**不插额外换行**，要换行就写进正文 | `<path>` | **已实现**（追加形态，`tools/append/`） |
 | `run_exec <cmd> <args…>` | 名义 `bash` 的受控形态 | 注册项 | **不做**（见下表下注） |
 
 **`run_exec` 不是"还没写"。** 用户 2026-10-30：
@@ -94,7 +95,9 @@ meta    := @name=value
 
 ### 注册表：前缀、参数、权限只有一张表
 
-**2026-10-30 落地。** 这张表是 `kernel/tools.py` 的 `IMPLEMENTED`，**代码里的常量**：
+**2026-10-30 落地，2026-11-03 拆成目录。** 这张表在 `kernel/tools/`：
+`fixed/` 一个前缀一个文件、`append/` 是追加形态，模块名就是 `prefix`。
+`tools/__init__.py` 用 `pkgutil` 扫目录，**加一个文件就够了，不需要第二处登记**。
 
 | prefix | tool | permission | capability | mutates | observes |
 |---|---|---|---|---|---|
@@ -109,6 +112,7 @@ meta    := @name=value
 | `restore_path` | `RestorePath` | `write` | `restore_path` | 是 | 否 |
 | `move_path` | `MovePath` | `write` | `move_path` | 是 | 否 |
 | `copy_path` | `CopyPath` | `write` | `copy_path` | 是 | 否 |
+| `append` | `Append` | `write` | `append` | 是 | 否 |
 
 - **权限只有三类**：`read` / `write` / `execute`（01 §6.3 用户已定），没有第四类；
   三类各有一个**占位模块**（`kernel/permissions.py`，恒放行、`IMPLEMENTED=False`，
@@ -122,6 +126,39 @@ meta    := @name=value
 
 `GET /v1/tools` 返回 `{contract, count, tools: [...]}`，其中 `contract` 是这张表的
 线上形态版本（当前 `1`）；**加一行工具不升它，改字段名要升**。
+
+### 逆元：每条写指令的逆元也必须是**一条指令**
+
+用户 2026-11-03：
+
+> **「顺指令是 A 到 B，逆指令就是逆算 B 到 A。总之只要你能做到就行。」**
+> **「我们需要自动构建的逆元，而不是每次非自动生成。」**
+
+落到代码里的形状：
+
+| 谁 | 在哪 | 说明 |
+|---|---|---|
+| 逆元声明 | 每个工具文件里的 `inverse()` | `tools/fixed/write.py` 的 `Write.inverse` 就是 `write` 的逆元 |
+| 逆元入参 | `tools.base.Mutation` | `path` / `arguments` / `before` / `after` / `existed` / `destination_before` |
+| 逆元出参 | **一条命令文本**，或 `None` | `None` 只表示"正指令没有改变世界"；写不出来是 `InverseError` |
+| 注册期校验 | `ToolRegistry.__init__` | 改世界却没写 `inverse` = **建表失败**；只读工具写了逆元也是建表失败 |
+| 正确性 | `tests/test_kernel_inverse.py` | 逆指令**重新过一遍文法**再执行，还原字节必须与原字节**完全相等** |
+
+三条设计后果：
+
+1. **不是"统一 replay"**。逆元是**每个工具自己的**一段逻辑，不是对两份内容做通用
+   diff——用户："不要统一 replay，未来一定会加工具"。加一个工具 = 加一个文件，
+   正逆元写在一起；
+2. **不靠 snapshot 撤销**。用户："snapshot 没搞懂你为什么要这么做，完全没有意义"。
+   存储形态是**少量 git 检查点 + 全量指令集**，撤销 = 逆序执行逆指令；
+3. **逆元可以退化成整份写回**。`edit` 删掉一段、`append` 续写最后一行、`write`
+   覆盖旧内容这类情形，用一段 `edit` 表达不出来（`edit p 2 2 ""` 的 `""` 是"删掉"，
+   不是"换成空行"），就退成 `write <path> "<旧正文>"`——**仍然逐字节精确**，
+   只是不如一段 `edit` 好看。
+
+**还没接的一步（写清楚，不假装）**：`Kernel.submit` 目前只记录正指令，没有在成功
+之后把 `tool.inverse(...)` 的结果写进指令旁边。所以"构造逆元"已经可跑、可测，
+"逆序重放逆指令"这条链**尚未接进执行路径**。
 
 **失败码走 `Result.reason`**（`denied` 或 `failed` 都带），它们都是**什么都没发生**
 （没有新快照），不是授权拒绝：

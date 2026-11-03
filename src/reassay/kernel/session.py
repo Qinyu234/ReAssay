@@ -418,7 +418,7 @@ class Kernel:
             ("restore_path", 1): _handle_restore,
             ("move_path", 1): _handle_move,
             ("copy_path", 1): _handle_copy,
-            ("exec_append", 1): _handle_exec_append,
+            ("append", 1): _handle_append,
         }
 
     @property
@@ -1698,8 +1698,8 @@ def _handle_copy(context: HandlerContext) -> HandlerResult:
     )
 
 
-def _handle_exec_append(context: HandlerContext) -> HandlerResult:
-    """`exec_append <path> "<text>"`：仿 Pi append——把正文接到文件末尾。
+def _handle_append(context: HandlerContext) -> HandlerResult:
+    """`append <path> "<text>"`：把正文接到文件末尾。
 
     空文件 / 不存在 → 等价于 write；已有内容 → 直接拼接（不插额外换行：
     换行由调用方写进正文）。CAS 基线仍是拍初的 expected_blob。
@@ -1716,7 +1716,7 @@ def _handle_exec_append(context: HandlerContext) -> HandlerResult:
     )
     return HandlerResult(
         detail=(
-            f"exec_append {result.path} -> {result.blob} "
+            f"append {result.path} -> {result.blob} "
             f"(+{len(chunk)} chars；"
             f"{'changed' if result.changed else 'unchanged'})"
         ),

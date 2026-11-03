@@ -73,11 +73,11 @@ def test_unblockable_surfaces_are_listed() -> None:
     assert "bash_stdout_stderr" in UNBLOCKABLE_SURFACES
 
 
-def test_exec_append_appends(tmp_path: Path) -> None:
+def test_append_appends(tmp_path: Path) -> None:
     from reassay.kernel.interface import Gateway
 
     grants = tmp_path / "grants.jsonl"
-    for capability in ("write", "exec_append"):
+    for capability in ("write", "append"):
         grants.write_text(
             grants.read_text(encoding="utf-8")
             if grants.exists()
@@ -101,7 +101,7 @@ def test_exec_append_appends(tmp_path: Path) -> None:
         )
     # rewrite cleanly
     lines = []
-    for capability in ("write", "exec_append"):
+    for capability in ("write", "append"):
         lines.append(
             json.dumps(
                 {
@@ -122,7 +122,7 @@ def test_exec_append_appends(tmp_path: Path) -> None:
     gateway = Gateway.open(state_dir=tmp_path, paths=("docs/",))
     first = gateway.accept('write docs/a.md "hi"', user_id="human:tui")
     assert first.status is ResultStatus.OK
-    second = gateway.accept('exec_append docs/a.md " there"', user_id="human:tui")
+    second = gateway.accept('append docs/a.md " there"', user_id="human:tui")
     assert second.status is ResultStatus.OK
     text = gateway.read_text(gateway.kernel.snapshot.snapshot_id, "docs/a.md")
     assert text == "hi there"

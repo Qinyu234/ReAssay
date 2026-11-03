@@ -42,7 +42,7 @@
 |---|---|---|
 | `trace.py` | W3C `traceparent` | 采样、导出 |
 | `command.py` | 指令文本：解析（前缀文法）/ 写回 / `@名字=值` 元数据 | 授权、执行、读盘 |
-| `tools.py` | **注册表**：前缀 / 参数读法 / 权限 / 能力名（代码里的常量，不是动态表） | 授权判定（那是 `grants.py`） |
+| `tools/` | **注册表目录**：`fixed/` + `append/`，一个前缀一个文件；写工具**自带 `inverse()`**（逆元是一条命令文本），注册期强制"改世界必须有逆元" | 授权判定（那是 `grants.py`） |
 | `editing.py` | 三种改法（string replace / insert line / line offset）+ CRLF→LF 归一 | 读盘、写盘、判定 |
 | `paths.py` | **目录投影**：`list_dir` / `stat_path` 的纯函数；目录不是快照条目 | 授权、机密判定 |
 | `replay.py` | **最小重放指令**：把一次改变压成能重做它的最短指令（可能多条） | 执行、授权（只算指令，不动世界） |
@@ -53,7 +53,7 @@
 | `objects.py` | git blob 寻址 + 内存对象库 | packfile、tree/commit |
 | `state.py` | 版本化快照、CAS 写入、读钉版本、快照 diff、删 / 改名原语 | 落盘、事件监听、time travel、**授权**（原语不判 grant） |
 | `grants.py` | 能力登记（含逆元）、显式 grant、默认拒绝 | **授权策略**（谁发 grant） |
-| `permissions.py` | 读 / 写 / 执行三类各一个策略类 | **判据**（现在恒放行，`IMPLEMENTED=False`；一个调用点都没接） |
+| `permissions.py` | 读 / 写 / 执行三类各一个策略类 | **判据内容**（读/写判据已接进 `submit`；执行类没有工具，`run_exec` 不做） |
 | `budget.py` | 报价、预留、结算 | 供应商 usage API |
 | `actions.py` | pending / succeeded / failed | 持久化、重试调度 |
 | `facts.py` | 追加式哈希链事实 | 分布式共识 |

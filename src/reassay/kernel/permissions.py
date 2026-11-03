@@ -4,7 +4,7 @@
 
 - secret 属于**读拒绝**（H5），落在 `ReadPolicy`；
 - 写权限存在于**本地 TUI 操作**（`WritePolicy` 认 `human:` 主体）；
-- 执行走 `exec` / `exec_append` + 功能注册表（`ExecutePolicy`），
+- 执行走 `exec` + 功能注册表（`ExecutePolicy`），
   **不把新工具塞进最小读写作集**。
 
 调用点在 `Kernel.submit`：**静态范围之后、grant 之前**（写）/
@@ -116,7 +116,7 @@ class WritePolicy(Policy):
 
 @dataclass(frozen=True, slots=True)
 class ExecutePolicy(Policy):
-    """执行权限：`exec` / `exec_append`；注册项是否存在由处理器再判。X-7：不分叉。"""
+    """执行权限：`exec`（`run_exec` 还没落地）；注册项是否存在由处理器再判。X-7：不分叉。"""
 
     permission: PermissionClass = PermissionClass.EXECUTE
 

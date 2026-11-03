@@ -22,23 +22,27 @@ from reassay.kernel.tools import (
 
 
 def test_table_has_exactly_the_shipped_prefixes() -> None:
-    """**线上认几条，表里有几条。** 加前缀时这条会提醒你改测试。"""
+    """**线上认几条，表里有几条。** 加工具文件时这条会提醒你改测试。
+
+    顺序是 `tools/fixed/` 按文件名、再 `tools/append/` 按文件名——目录列表
+    本身就是这张表，不另写一份顺序。
+    """
     assert tools.DEFAULT.prefixes() == (
-        "read",
-        "write",
+        "copy_path",
+        "delete_path",
         "edit",
         "insert",
         "list_dir",
-        "stat_path",
-        "stat_blob",
-        "delete_path",
+        "move_path",
+        "read",
         # **删除的逆**：`delete_path` 放的是墓碑（看不见 + 锁住），
         # 没有这一条，删掉的名字就永远占着（06 §3.6.7）。
         "restore_path",
-        "move_path",
-        "copy_path",
-        # 执行形态（仿 Pi append）；不扩最小 read/write/edit 语义集。
-        "exec_append",
+        "stat_blob",
+        "stat_path",
+        "write",
+        # 追加形态：只往末尾加，效果由 heartbeat 统一监听；它也是写指令。
+        "append",
     )
 
 
@@ -62,6 +66,7 @@ def test_read_is_read_only_write_is_write() -> None:
         "delete_path",
         "move_path",
         "copy_path",
+        "append",
     ):
         assert tools.DEFAULT.get(prefix).permission is Permission.WRITE
         assert tools.DEFAULT.get(prefix).mutates is True
@@ -75,9 +80,15 @@ def test_new_readers_are_read_only() -> None:
         assert entry.observes is True
 
 
-def test_execute_form_is_exec_append_only() -> None:
-    """执行类只走 `exec_append`（仿 Pi append）；`run_exec` 仍不做。"""
-    assert tools.DEFAULT.by_permission(Permission.EXECUTE) == ("exec_append",)
+def test_append_is_a_write_tool_in_the_append_directory() -> None:
+    """`append` 是**写指令**，不是执行类。
+
+    用户 2026-11-03：「exec 不是指令，不需要在意」。它走与 `write` 同一套 CAS
+    与逆元；`run_exec`（真正的执行类）仍不做，所以执行权限下**一个工具都没有**。
+    """
+    assert tools.DEFAULT.get("append").permission is Permission.WRITE
+    assert tools.DEFAULT.get("append").mutates is True
+    assert tools.DEFAULT.by_permission(Permission.EXECUTE) == ()
     assert "run_exec" not in tools.DEFAULT
 
 
@@ -113,6 +124,7 @@ def test_new_tools_use_pascal_case_unix_names() -> None:
     assert tools.DEFAULT.get("delete_path").tool == "DeletePath"
     assert tools.DEFAULT.get("move_path").tool == "MovePath"
     assert tools.DEFAULT.get("copy_path").tool == "CopyPath"
+    assert tools.DEFAULT.get("append").tool == "Append"
 
 
 def test_thin_wrapper_shape() -> None:
@@ -132,16 +144,44 @@ def test_duplicate_prefix_is_refused() -> None:
 
 
 def test_unrelated_capability_is_refused() -> None:
-    stray = Tool(
-        prefix="read",
-        tool="Read",
-        permission=Permission.READ,
-        arguments=lambda args: ("", ()),
-        capability="something_else",
-        mutates=False,
-    )
+    class Stray(Tool):
+        prefix = "read"
+        tool = "Read"
+        permission = Permission.READ
+        capability = "something_else"
+
+        def arguments(
+            self, args: tuple[str, ...], meta: object
+        ) -> tuple[str, tuple[tuple[str, str], ...]]:
+            return "", ()
+
     with pytest.raises(ToolRegistryError):
-        ToolRegistry((stray,))
+        ToolRegistry((Stray(),))
+
+
+def test_every_tool_file_is_discovered() -> None:
+    """**加一个文件就够了**：目录里每个模块都被收进表，不需要第二处登记。"""
+    import importlib
+    import pkgutil
+
+    shipped = 0
+    for package_name in ("fixed", "append"):
+        full = f"reassay.kernel.tools.{package_name}"
+        package = importlib.import_module(full)
+        names = [
+            info.name
+            for info in pkgutil.iter_modules(package.__path__)
+            if not info.name.startswith("_")
+        ]
+        assert names, f"tools/{package_name}/ 里一个工具文件都没有"
+        for name in names:
+            module = importlib.import_module(f"{full}.{name}")
+            assert isinstance(module.TOOL, Tool), (
+                f"tools/{package_name}/{name}.py 必须导出一个模块级 `TOOL`"
+            )
+            assert module.TOOL.prefix == name
+        shipped += len(names)
+    assert len(tools.DEFAULT) == shipped
 
 
 def test_registry_cannot_be_mutated() -> None:

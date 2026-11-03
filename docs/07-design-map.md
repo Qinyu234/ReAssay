@@ -49,7 +49,7 @@ flowchart TB
     subgraph S2["第二段 · 应用常驻（L3 → L4 → L5）"]
         ENG["engine.py · 213 行<br/>常驻循环：watch → 起跳 → 干活 → 落地<br/>**已接上**"]
         SIG["pulse.py · 265 行<br/>中央处理：只认'变了'<br/>REPEATED / IDLE 两道不起跳"]
-        PARSE["指令文本<br/>command.py 243 · tools.py 541<br/>前端拼出 → 后端解析"]
+        PARSE["指令文本<br/>command.py 243 · tools/（12 个工具文件）<br/>前端拼出 → 后端解析"]
         KER["session.py · 1,647 行<br/>Kernel.submit：授权 → 预算 → 动作 → 记账"]
         TXT["指令文本<br/>**唯一接口**（06 §0）"]
     end
@@ -125,7 +125,7 @@ flowchart TB
 
     subgraph L4["L4 · 能力、授权与效应边界"]
         CMD["command.py 243<br/>前缀文法，纯函数"]
-        TOOLS2["tools.py 541<br/>**静态注册表** 12 前缀"]
+        TOOLS2["tools/ · 一个前缀一个文件<br/>**静态注册表** 12 前缀<br/>写工具自带 inverse()"]
         ED["editing.py 267 · paths.py 256"]
         FROM["content_ref.py 311<br/>@from 只认工作区路径"]
         GR["grants.py 427<br/>显式 grant，默认拒绝"]
@@ -258,8 +258,8 @@ sequenceDiagram
 |---|---|---|
 | **读写锁切换** | `SELECT … FOR UPDATE SKIP LOCKED` | PG 官方的 queue-like table 用法：取件方锁住行，别的消费者**跳过**，不抢。`ledger_pg.py:647` 已经这么写了 |
 | **指针进度落后** | `beat_seq()` 与"已处理到哪儿"的差 | `beat_seq()` **已有**；"已处理到哪儿"**由消费者自己记**，内核不维护（Cordis 的事件服务里也没有这一项） |
-| **逐步处理** | engine 一圈取一条 | `engine.py` 已有，**没接上** |
-| **指令解析、传递** | `command.py` → `tools.py` → `session.submit` | 全有 |
+| **逐步处理** | engine 一圈取一条 | `engine.py` **已接上**：`server.py` 默认建 engine（`watch`/`observe`/`trigger_of`/`work` 全从 `ChangeSource` 来），有测试钉住"一次提交 = 一拍" |
+| **指令解析、传递** | `command.py` → `tools/` → `session.submit` | 全有 |
 
 **租约还是长事务。** 行锁只在事务里有效，而"处理"横跨一拍。所以不能用长事务（跑得慢会撑爆连接），
 要用 **租约**：取件时写 `lease_until`，处理完再提交，超时没提交就重投。**这个已经有了**——
