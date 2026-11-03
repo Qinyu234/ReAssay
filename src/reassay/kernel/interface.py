@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Callable, Mapping
 from .command import parse_command
 from .commands import CommandLog
 from .grants import Grant, GrantError, GrantFileError, GrantLog
+from .search import Hit, SearchIndex, open_index
 
 if TYPE_CHECKING:
     from .approvals import Approval
@@ -291,6 +292,7 @@ class Gateway:
         tasks: TaskLog,
         ticks: TickLog | None = None,
         grants: GrantLog | None = None,
+        index: SearchIndex | None = None,
     ) -> None:
         self._kernel = kernel
         self._state_dir = state_dir
@@ -306,6 +308,9 @@ class Gateway:
             if grants is not None
             else GrantLog(state_dir / "grants.jsonl")
         )
+        # **检索索引**：派生缓存，删了可以重建（`search.py` 头注释）。
+        # 给 `None` 就不索引（测试与只读宿主）。
+        self._index = index
 
     @classmethod
     def open(
@@ -363,6 +368,7 @@ class Gateway:
             tasks=TaskLog(layout.tasks),
             ticks=TickLog(layout.root / "ticks.jsonl"),
             grants=grant_log,
+            index=open_index(layout.root),
         )
 
     @property
@@ -377,6 +383,98 @@ class Gateway:
     def commands(self) -> CommandLog:
         """**两张表**（forward / reverse）：内核在执行时记下的那一对。"""
         return self._kernel.commands
+
+    # ------------------------------------------------------------- 检索
+
+    @property
+    def index(self) -> SearchIndex | None:
+        return self._index
+
+    def search(
+        self,
+        text: str,
+        *,
+        limit: int = 20,
+        tick_from: int | None = None,
+        tick_to: int | None = None,
+    ) -> tuple[Hit, ...]:
+        """**查所有曾经存在过的内容**，按拍升序回坐标（U-3）。"""
+        if self._index is None:
+            raise ValueError("这个状态目录没有接检索索引。")
+        return self._index.query(
+            text, limit=limit, tick_from=tick_from, tick_to=tick_to
+        )
+
+    def rebuild_index(self) -> int:
+        """**重建检索索引**：遍历全部快照，把看得见的每一版挂上去。
+
+        返回写进去的坐标数。索引是缓存，所以这操作只影响"能不能搜到"，
+        不碰任何历史。删掉 `<state>/index/search.db` 之后跑它一次即可复原。
+        """
+        if self._index is None:
+            raise ValueError("这个状态目录没有接检索索引。")
+        workspace = self._kernel.workspace
+        written = 0
+        # **只索引"这一拍变了什么"**，与实时写入同一口径：一次写一条坐标。
+        # 遍历每个快照的全部可见文件会让同一份内容的坐标随拍数膨胀
+        # （a.md 在第 1、2、3 拍都可见 = 三行），而 U-3 要的是"它出现在哪一刻"。
+        for snapshot in workspace.history():
+            parent = snapshot.parent
+            if parent is None:
+                pairs = list(snapshot.visible_versions())
+            else:
+                pairs = [
+                    (change.path, change.after)
+                    for change in workspace.diff(parent, snapshot.snapshot_id).changes
+                    if change.after is not None and not change.after.deleted
+                ]
+            for path, version in pairs:
+                if version is None:
+                    continue
+                body = workspace.read(
+                    path, snapshot_id=snapshot.snapshot_id
+                ).data
+                self._index.index(
+                    digest=version.blob,
+                    body=body,
+                    path=path,
+                    tick=snapshot.ordinal,
+                    snapshot=snapshot.snapshot_id,
+                )
+                written += 1
+        return written
+
+    def _index_write(
+        self, instruction: Instruction, before: str, after: str
+    ) -> None:
+        """把这次改动新落的内容挂到索引上。**索引失败不影响写成功。**
+
+        索引是派生物：它坏了，检索不准，但世界是对的。所以这里吞异常——
+        让"检索坏了"变成"搜不到"，而不是"写不进去"。
+        """
+        if self._index is None:
+            return
+        try:
+            changes = self._kernel.workspace.diff(before, after).changes
+            # **坐标统一用快照序号**：它单调、可比较，与拍号全局化无关；
+            # 重建时也只能拿到它（历史里没有每一条写对应的拍号）。
+            tick = self._kernel.workspace.snapshot(after).ordinal
+            for change in changes:
+                version = change.after
+                if version is None or version.deleted:
+                    continue
+                text = self._kernel.workspace.read(
+                    change.path, snapshot_id=after
+                ).data
+                self._index.index(
+                    digest=version.blob,
+                    body=text,
+                    path=change.path,
+                    tick=tick,
+                    snapshot=after,
+                )
+        except Exception:  # noqa: BLE001 - 索引是缓存，不配让写失败
+            return
 
     # ------------------------------------------------------------- 审批
 
@@ -700,6 +798,7 @@ class Gateway:
         if task_id is not None:
             self._tasks.task(task_id)
         started = self._clock()
+        before = self._kernel.snapshot.snapshot_id
         try:
             result = self._kernel.submit(
                 instruction.to_request(pin=pin), permit=permit
@@ -717,6 +816,8 @@ class Gateway:
                 at=started,
             )
             raise
+        if result.status is ResultStatus.OK and result.snapshot != before:
+            self._index_write(instruction, before, result.snapshot)
         status = {
             ResultStatus.OK: ExecutionStatus.SUCCEEDED,
             ResultStatus.DENIED: ExecutionStatus.DENIED,

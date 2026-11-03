@@ -121,6 +121,7 @@ src/reassay/kernel/
 ├── permissions.py 三类权限的判据（读 / 写 / 执行）
 ├── access.py     访问令牌：**token → subject**（摘要入库，明文只出现一次）
 ├── approvals.py  **待批准队列**：请求 / 决定 / 消费，三个事件只追加
+├── search.py     全库检索：**索引是可丢弃缓存**（SQLite FTS5 / PG tsvector）
 ├── secrets.py    机密带（H5）：读入口上的拒绝范围，不是第四类权限
 ├── changes.py    `ChangeSource`：外部变化的 `watch` / `observe` / `process`
 ├── engine.py     心跳执行器：一拍 = raise_ → work → settle
@@ -149,6 +150,7 @@ src/reassay/kernel/
 `appcontainer` 是 ctypes 叶子；`cli` 依赖 `timeline`；`evidence` 依赖 `facts` 与 `objects`；
 `access` 是叶子（只依赖标准库），被 `server`（解析身份）与 `api`（发/撤令牌）引用；
 `approvals` 也是叶子，被 `session`（未授权时开单）与 `interface`（决定 / 恢复）引用；
+`search` 只依赖标准库（PG 后端才要 psycopg），被 `interface` 在写成功后喂、被 `api` 查；
 `grants.GrantLog` 只依赖 `grants`，被 `interface`（装载/追加）引用。
 
 ### 4.1 持久化（`persist.py`）
@@ -572,6 +574,30 @@ Api.dispatch(subject=…)  ───────────────┘
 
 ---
 
+### 4.17 检索索引（`search.py`）
+
+**问题**：U-3 要求"给一个词，在所有曾经存在过的内容里找到它，并指出什么时候"。
+`api.py` 里 `search` 曾经出现 0 次。
+
+```text
+blob(digest, body)                      倒排 / trigram：词出现在哪些 blob
+occurrence(digest, tick, path, snapshot) 这些 blob 在哪一拍、哪个路径出现过
+```
+
+| 决定 | 理由 |
+|---|---|
+| 索引**独立文件**（`<state>/index/search.db`），不进事实链 | 它是派生物：删掉重建，不影响历史 |
+| 同一 digest 只索引一次 | 内容寻址：同样内容出现在第 3、7、12 拍是三行坐标、一份正文 |
+| 短查询（<3 字符）走 `LIKE` | FTS5 trigram 的最小匹配是 3 个码点，中文两字词比它短 |
+| 写成功后才索引，**索引失败不影响写** | 索引坏了 = 搜不到，不是写不进去 |
+| 墓碑内容照样可搜 | "曾经存在过"就是 U-3 的判据 |
+| **现在只有 SQLite** | 用户 2026-11-03："先用 sqlite 做全部开发，以后再迁徙"；协议 + `open_index()` 是迁徙接缝 |
+
+**重建**：`POST /v1/search/rebuild` 遍历快照、**只给每拍变了的路径记一条坐标**（与实时写入同一口径，
+否则同一文件的坐标会随拍数膨胀）。**没做的**：分词与相关性排序（现在是子串匹配）。
+
+---
+
 ## 5. 对判据的落点
 
 | 判据 | 代码位置 | 测试 |
@@ -602,6 +628,7 @@ Api.dispatch(subject=…)  ───────────────┘
 | **身份**：令牌 → subject | `access.TokenLedger` 存 sha256；过期/撤销都不认；body 自称别的 subject → 403 | `test_kernel_access.py`、`test_kernel_authority_api.py`、`test_kernel_server.py` |
 | **授权可发可撤** | `grants.jsonl` + `revocations.jsonl` 只追加；`human:` 才能发；发/撤各留一条 `AUTHORIZATION` 事实 | `test_kernel_access.py`、`test_kernel_authority_api.py` |
 | **待批准队列** | 未授权开单并回 `approval_id`；互斥终态、不能自批、过期读时算、摘要绑定、一次消费 | `test_kernel_approvals.py`、`test_kernel_authority_api.py` |
+| **检索（U-3）** | 索引是缓存：同内容一次、坐标每拍一条、墓碑仍可搜；中英文子串都命中；`GET /v1/search` | `test_kernel_search.py`、`test_kernel_server.py` |
 | 崩溃顺序 | `Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前；失败抛 `SnapshotPersistFailed` | `test_kernel_commit.py` |
 | WAL 与 checkpoint 分离 | 每条写只进 `snapshots.jsonl`；`Gateway.checkpoint()` 批量 commit | `test_kernel_checkpoint.py` |
 | 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |

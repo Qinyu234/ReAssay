@@ -165,6 +165,7 @@ from .commands import (
 )
 from .rollback import RollbackEngine, RollbackReport, RollbackStep
 from .tick import NoOpenTick, Phase, Tick, TickError, TickLog
+from .search import Hit, SQLiteIndex, SearchIndex, open_index
 from .rows import (
     ChangeRow,
     GrantRow,
@@ -418,7 +419,9 @@ __all__ = [
     "SnapshotCommitIndex",
     "SnapshotDiff",
     "SnapshotLog",
+    "SearchIndex",
     "SnapshotRow",
+    "SQLiteIndex",
     "SnapshotLogError",
     "Source",
     "StaleSnapshot",
@@ -457,6 +460,7 @@ __all__ = [
     "hash_secret",
     "is_administrator",
     "is_refs",
+    "open_index",
     "open_kernel",
     "open_pg_kernel",
     "pae",

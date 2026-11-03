@@ -54,16 +54,28 @@ await build({
   legalComments: "none",
 });
 
+await build({
+  entryPoints: ["src/search/main.ts"],
+  bundle: true,
+  format: "esm",
+  target: "es2022",
+  outfile: "dist/search.js",
+  sourcemap: true,
+  legalComments: "none",
+});
+
 await cp("index.html", "dist/index.html");
 await cp("preview.html", "dist/preview.html");
 await cp("edit.html", "dist/edit.html");
 await cp("brief.html", "dist/brief.html");
 await cp("authority.html", "dist/authority.html");
+await cp("search.html", "dist/search.html");
 await cp("src/style.css", "dist/app.css");
 await cp("src/preview/style.css", "dist/preview.css");
 await cp("src/edit/style.css", "dist/edit.css");
 await cp("src/brief/style.css", "dist/brief.css");
 await cp("src/authority/style.css", "dist/authority.css");
+await cp("src/search/style.css", "dist/search.css");
 // Assay v0.1 design prototype (source of truth under docs/design/prototypes/)
 await cp("../docs/design/prototypes/assay.html", "dist/assay.html");
 console.log("built web/dist");

@@ -11,6 +11,14 @@
 
 ## 现在的状态
 
+2026-11-03（续三十）：**检索落地（U-3 不再是零）。** 人类两句定了方向：「**sqlite 我建议搬入 postgresql，除非证明总体量不会大**」「**缓存成熟形式，只要符合需求就用**」。两句都照办，但被一条现实卡住：**本机装不上 PostgreSQL**（10-30 已记录"pgsql16-18 全军覆没"），只做 PG 的话这一层在本机既跑不了也验不了。先按"两个后端同一个协议"写（SQLite + PG），随后人类定了方向：「**先用 sqlite 做全部开发，以后再迁徙**」——于是**把 PG 实现删掉**，只留 `SearchIndex` 协议与 `open_index()` 这一个构造点当迁徙接缝（留一段跑不了、也验不了的代码没有价值）。**量级实测**（这就是"证明"）：本仓库全部历史 **2,063 个对象 / 4.59 MB**，trigram 索引按证据的 3× 估约 14 MB；10 万次提交外推约 4 GB 语料，那时再迁。
+
+落地 `kernel/search.py`：`blob`（digest → 正文）与 `occurrence`（digest × tick × path × snapshot）两张表，**同一内容只索引一次，出现几次记几行坐标**；索引是**可丢弃缓存**（删了重建，不影响历史）。一个实打实的坑：FTS5 trigram 的**最小匹配长度是 3 个码点**，而中文两字词（"回滚"、"授权"）遍地都是——所以正文另存一份，**短查询（<3 字符）走 `LIKE`**。写路径上挂在 `Gateway._submit`：写成功后 diff 出变化的路径、按 blob 索引，**索引失败不影响写成功**（索引坏了 = 搜不到，不是写不进去）。墓碑内容照样可搜（"曾经存在过"就是 U-3 的判据）。
+
+接口与界面：`GET /v1/search?q=&limit=&tick_from=&tick_to=` 回 `{query,count,hits[{digest,path,tick,snapshot,snippet}]}`，`POST /v1/search/rebuild` 丢缓存后重建（只给每拍变了的路径记坐标，与实时写入同一口径）；`tick` 统一是**快照序号**（重建时也只有它可拿）；新 **`/search` 页**（faces 导航第一个），一个输入框 + 命中表，点 Open 打开那一刻的文件。`limit` 上限 50，越界/非整数一律 400。
+
+测试：`test_kernel_search.py`（12：索引派生物、短查询、墓碑、坐标=快照序号、删库重建）+ server 3 条（HTTP 检索、空查询 400、页面带 token）；全仓 **754 passed、11 skipped**，`mypy` 62 文件，`tsc --noEmit` 通过。**P0 现在只剩两条**：重建（P0-3，动 `Gateway.open` 的逐写快照）与拍号全局（P0-4，**要人拍板**）。
+
 2026-11-03（续二十九）：**检索回来了，先落「待批准队列」。** 人类把 16 份一手材料放进 `docs/research/evidence.zip`（已解到 [research/evidence/](research/evidence/README.md)，逐条结论与「采用 / 推迟 / 等拍板」写在那个 README 里）。P0 四条里，**P0-1 待批准队列当天落地**——它是我自己判的「不做就谈不上产品」那件：
 
 **形状照 Kubernetes CSR**（证据比了 polkit / K8s / GitHub Environments / GCP Access Approval / Temporal 五处）：**请求是持久对象，决定不可撤销且互斥，过期在读取时判定**。不抄 Temporal/LangGraph 的「进程内挂起」——它们的恢复靠重跑节点，我们的恢复必须靠重放**已存盘的指令**。

@@ -248,6 +248,8 @@ class _Handler(BaseHTTPRequestHandler):
             relative = "assay.html"
         elif path in ("/authority", "/authority/"):
             relative = "authority.html"
+        elif path in ("/search", "/search/"):
+            relative = "search.html"
         else:
             relative = path.lstrip("/")
         candidate = (web_dir / relative).resolve()
@@ -266,6 +268,7 @@ class _Handler(BaseHTTPRequestHandler):
             "edit.html",
             "brief.html",
             "authority.html",
+            "search.html",
         }:
             text = data.decode("utf-8").replace(
                 "__REASSAY_TOKEN__", self._srv.token

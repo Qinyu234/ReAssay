@@ -76,6 +76,29 @@ def _json_response(payload: object, *, status: int = 200) -> Response:
     return Response(status=status, body=body)
 
 
+def _int_param(
+    query: Mapping[str, list[str]],
+    name: str,
+    *,
+    default: int | None,
+    low: int,
+    high: int,
+) -> int | None:
+    """取一个可选整数查询参数。**越界就是 400，不悄悄夹到边界。**"""
+    raw = (query.get(name) or [""])[0].strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_request", f"{name} 必须是整数。") from exc
+    if value < low or value > high:
+        raise ApiError(
+            400, "invalid_request", f"{name} 必须在 [{low}, {high}] 之间。"
+        )
+    return value
+
+
 def _require_str(payload: Mapping[str, object], name: str) -> str:
     """取一个必填字符串。**空串等于没给。**"""
     value = payload.get(name)
@@ -171,6 +194,10 @@ class Api:
                 return self._tokens_list(subject)
             if method == "POST" and segments[1:] == ["tokens"]:
                 return self._token_issue(body, subject)
+            if method == "GET" and segments[1:] == ["search"]:
+                return self._search(parse_qs(parsed.query))
+            if method == "POST" and segments[1:] == ["search", "rebuild"]:
+                return self._search_rebuild()
             if method == "GET" and segments[1:] == ["approvals"]:
                 return self._approvals_list(subject, parse_qs(parsed.query))
             if (
@@ -527,6 +554,49 @@ class Api:
             except TokenError as exc:
                 raise ApiError(404, "not_found", str(exc)) from exc
         return _json_response(token.to_public_json())
+
+    # ------------------------------------------------------------- 检索
+
+    def _search(self, query: Mapping[str, list[str]]) -> Response:
+        """`GET /v1/search?q=&limit=&tick_from=&tick_to=`（U-3）。
+
+        查的是**所有曾经存在过的内容**（内容寻址的 blob），不是当前打开的文件；
+        每条命中带"哪一拍、哪个路径"，坐标可直接拿去 `/v1/snapshots/at` 或 fork。
+        """
+        text = (query.get("q") or [""])[0].strip()
+        if not text:
+            raise ApiError(400, "invalid_request", "q 不能为空。")
+        limit = _int_param(query, "limit", default=20, low=1, high=50) or 20
+        tick_from = _int_param(query, "tick_from", default=None, low=0, high=10**12)
+        tick_to = _int_param(query, "tick_to", default=None, low=0, high=10**12)
+        try:
+            hits = self._gateway.search(
+                text,
+                limit=limit,
+                tick_from=tick_from,
+                tick_to=tick_to,
+            )
+        except ValueError as exc:
+            raise ApiError(503, "search_unavailable", str(exc)) from exc
+        return _json_response(
+            {
+                "query": text,
+                "count": len(hits),
+                "hits": [hit.to_json() for hit in hits],
+            }
+        )
+
+    def _search_rebuild(self) -> Response:
+        """`POST /v1/search/rebuild`：**重建派生索引**（删了缓存之后用它）。
+
+        只碰索引，不碰历史；所以任何已认证主体都能跑——它不会改变"允许什么"。
+        """
+        with self._write_lock:
+            try:
+                written = self._gateway.rebuild_index()
+            except ValueError as exc:
+                raise ApiError(503, "search_unavailable", str(exc)) from exc
+        return _json_response({"occurrences": written})
 
     # ------------------------------------------------------------- 审批
 

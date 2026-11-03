@@ -1,6 +1,6 @@
 # `tests/` — 测试
 
-**739 passed、11 skipped**（2026-11-03；11 个 skipped = 10 个 PG 测试没有 DSN + 1 个 ReFS 正向测试）。
+**754 passed、11 skipped**（2026-11-03；11 个 skipped = 10 个 PG 测试没有 DSN + 1 个 ReFS 正向测试）。
 
 ## 怎么跑
 
@@ -37,6 +37,7 @@ uv run python -m pytest tests/test_kernel_pg.py
 | `test_kernel_permissions.py` | 三类权限：读侧机密带、写/执行各有判据、不替代 grant |
 | `test_kernel_access.py` | **身份**：明文只出现一次、库里只有 sha256、可重载、过期/撤销都不认、撤销是追加事件、只有 `human:` 能管；**授权文件**：发/撤都追加、重启后还在、发/撤各留一条 `AUTHORIZATION` 事实 |
 | `test_kernel_approvals.py` | **待批准队列**：三个事件投影状态、过期读时算、批准/拒绝互斥且不可改判、不能自批、不能重复开单；未授权开单并回 `approval_id`、`resume` 原样执行一次、批了 A 不能跑 B、成功才消费 |
+| `test_kernel_search.py` | **检索（U-3）**：同一内容只索引一次、坐标每拍一条、重开库还在；中英文子串都命中；短查询走 `LIKE`；写成功即可搜到、**墓碑内容仍可搜**；`GET /v1/search` 的形状与参数校验 |
 | `test_kernel_authority_api.py` | **授权管理 API**：`/v1/me`、模型发/撤/列令牌一律 403、发完 grant 模型真的能写、未知能力 404、空 paths 400、令牌 secret 只回一次、撤销后失效、无台账 503、冒充 subject 403 |
 | `test_module_boundaries.py` | **结构约束**：AST 检查 2026-10-30 拆出来的边界（`api` 不碰 socket、`server` 没有 `main`、`rows` 不认识 `Gateway`、`command` 只依赖标准库、`panel.ts` 不 import `api.ts`） |
 

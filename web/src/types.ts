@@ -254,3 +254,18 @@ export interface ApprovalList {
   state: string;
   approvals: ApprovalRow[];
 }
+
+/** 一条检索命中：**内容在哪一拍、哪个路径**（U-3 的坐标）。 */
+export interface SearchHit {
+  digest: string;
+  path: string;
+  tick: number;
+  snapshot: string;
+  snippet: string;
+}
+
+export interface SearchList {
+  query: string;
+  count: number;
+  hits: SearchHit[];
+}

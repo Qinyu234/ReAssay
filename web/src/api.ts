@@ -10,6 +10,7 @@ import type {
   IssueGrantRequest,
   IssuedToken,
   Me,
+  SearchList,
   TaskDetail,
   TaskRow,
   TokenList,
@@ -159,6 +160,13 @@ export class Api {
     return request<TokenRow>(
       `/v1/tokens/${encodeURIComponent(tokenId)}/revoke`,
       { method: "POST", body: "{}" },
+    );
+  }
+
+  /** **全库检索**：所有曾经存在过的内容，按拍升序回坐标。 */
+  search(query: string, limit = 20): Promise<SearchList> {
+    return request<SearchList>(
+      `/v1/search?q=${encodeURIComponent(query)}&limit=${limit}`,
     );
   }
 

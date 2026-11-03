@@ -419,8 +419,31 @@ pending 且 now ≥ expires_at → expired（终，**读时算，不落盘**）
 **还没做的**：批准权按路径/能力细分（现在只要是人就能批全部）；`auto approved`
 与 `break-glass`；批准前的"预算/成本"展示。
 
+### 检索：查所有曾经存在过的内容（2026-11-03）
 
----
+```text
+GET  /v1/search?q=<词>&limit=20&tick_from=&tick_to=
+→ {"query":"…","count":2,"hits":[{"digest":"…","path":"docs/a.md","tick":7,
+                                  "snapshot":"…","snippet":"…"}]}
+
+POST /v1/search/rebuild       → {"occurrences": 128}   （丢缓存之后重建）
+```
+
+**查的不是当前打开的文件**，而是内容寻址的 blob——包括已经被墓碑删掉的内容
+（"曾经存在过"）。坐标是 `(tick, path, snapshot)`；`tick` 是**快照序号**
+（单调、可比较，重建时也只有它可拿）。
+
+索引是**可丢弃的缓存**（`kernel/search.py`）：两张表——`blob`（digest → 正文）与
+`occurrence`（digest × tick × path）；同一份内容只索引一次，出现几次记几行坐标。
+删掉 `<state>/index/search.db` 之后 `POST /v1/search/rebuild` 就能复原。
+
+**后端：现在只有 SQLite**（用户 2026-11-03：「先用 sqlite 做全部开发，以后再迁徙」）。
+`SearchIndex` 是协议、`open_index()` 是唯一构造点，迁徙时加一个实现即可，调用方不动。
+量级实测：本仓库全部历史 **2,063 个对象 / 4.59 MB**（113 次提交），trigram 索引约 14 MB；
+10 万次提交外推约 4 GB 语料，那时该迁 PG。
+
+一个实测出来的细节：**FTS5 trigram 的最小匹配长度是 3 个码点**，而中文两字词
+（"回滚"、"授权"）遍地都是，所以正文另存一份、**短查询（<3 字符）走 `LIKE`**。
 
 ## 3. `edit` 的三种形态
 

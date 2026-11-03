@@ -110,6 +110,12 @@ var Api = class {
       { method: "POST", body: "{}" }
     );
   }
+  /** **全库检索**：所有曾经存在过的内容，按拍升序回坐标。 */
+  search(query, limit = 20) {
+    return request(
+      `/v1/search?q=${encodeURIComponent(query)}&limit=${limit}`
+    );
+  }
   /** 待批准队列：`state=open` 是 pending + approved。 */
   approvals(state = "open") {
     return request(

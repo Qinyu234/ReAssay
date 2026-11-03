@@ -853,3 +853,32 @@ def test_grants_over_http_round_trip(server: KernelServer) -> None:
     assert status == 403
     assert isinstance(payload, dict)
     assert payload["error"]["code"] == "not_an_administrator"
+
+
+def test_search_over_http_finds_written_content(server: KernelServer) -> None:
+    _request(server, "POST", "/v1/commands", _command('write docs/a.md "zebra crossing"'))
+
+    status, payload, _ = _request(server, "GET", "/v1/search?q=zebra")
+
+    assert status == 200
+    assert isinstance(payload, dict)
+    assert payload["count"] == 1
+    assert payload["hits"][0]["path"] == "docs/a.md"
+    assert payload["hits"][0]["tick"] >= 0
+
+
+def test_search_rejects_an_empty_query(server: KernelServer) -> None:
+    status, payload, _ = _request(server, "GET", "/v1/search?q=")
+
+    assert status == 400
+    assert isinstance(payload, dict)
+    assert payload["error"]["code"] == "invalid_request"
+
+
+def test_the_search_page_is_served_with_the_token(server: KernelServer) -> None:
+    status, body, headers = _request(server, "GET", "/search", token=False)
+
+    assert status == 200
+    assert "text/html" in headers["content-type"]
+    assert isinstance(body, bytes)
+    assert server.token.encode() in body
