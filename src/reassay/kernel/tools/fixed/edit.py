@@ -36,7 +36,7 @@ from ..base import (
     is_line,
     line_number,
     lines_of,
-    quote_argument,
+    content_restore,
     span_command,
 )
 
@@ -106,7 +106,7 @@ class Edit(Tool):
         return span_command(mutation.path, start, start + produced - 1, old)
 
     def _whole_file(self, mutation: Mutation) -> str:
-        return f"write {mutation.path} {quote_argument(mutation.before)}"
+        return content_restore(mutation)
 
 
 TOOL = Edit()

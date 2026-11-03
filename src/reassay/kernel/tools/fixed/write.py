@@ -40,7 +40,7 @@ from ..base import (
     Permission,
     Tool,
     ordinal,
-    quote_argument,
+    content_restore,
 )
 
 
@@ -89,12 +89,14 @@ class Write(Tool):
         return target, (("data", rest[0]),)
 
     def inverse(self, mutation: Mutation) -> str | None:
-        if mutation.before == mutation.after:
-            return None
         if not mutation.existed:
             # 改之前那里没有文件：把名字去掉才是原状。
+            # **这一条先判**：`write p ""` 在空路径上确实改变了世界（创建了一个
+            # 空文件），但 `before == after == ""`——拿正文相等当"没改"会漏掉它。
             return f"delete_path {mutation.path}"
-        return f"write {mutation.path} {quote_argument(mutation.before)}"
+        if mutation.before == mutation.after:
+            return None
+        return content_restore(mutation)
 
 
 TOOL = Write()

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Mapping
 
-from ..base import Arguments, Mutation, Permission, Tool, quote_argument
+from ..base import Arguments, Mutation, Permission, Tool, content_restore
 
 
 class CopyPath(Tool):
@@ -42,7 +42,7 @@ class CopyPath(Tool):
             return None
         if mutation.destination_before is None:
             return f"delete_path {destination}"
-        return f"write {destination} {quote_argument(mutation.destination_before)}"
+        return content_restore(mutation, path=destination)
 
 
 TOOL = CopyPath()

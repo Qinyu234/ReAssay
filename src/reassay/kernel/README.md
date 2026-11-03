@@ -24,14 +24,14 @@
 | 边界 | `appcontainer.py`、`monitor.py` | OS 沙箱门、RDCW/USN 被动监控 |
 | CLI | `cli.py` | 只读检查 |
 
-## 十二个前缀
+## 十三个前缀
 
 `tools/` **目录就是唯一的表**——加一个工具 = 加一个文件（`fixed/` 或 `append/`，
-模块名即 `prefix`，导出模块级 `TOOL`）。现在十二个，都能跑：
+模块名即 `prefix`，导出模块级 `TOOL`）。现在十三个，都能跑：
 
 | 读 | 写 |
 |---|---|
-| `read` · `list_dir` · `stat_path` · `stat_blob` | `write` · `edit` · `insert` · `delete_path` · `restore_path` · `move_path` · `copy_path` · `append` |
+| `read` · `list_dir` · `stat_path` · `stat_blob` | `write` · `edit` · `insert` · `delete_path` · `restore_path` · `move_path` · `copy_path` · `append` · `write_blob` |
 
 **执行类一个都没有**（`run_exec` 连注册表都没有）。`append` 放在 `append/` 里是因为
 它是**追加形态**（效果由 heartbeat 统一监听），不是因为它属于执行类——它就是写指令。
@@ -48,7 +48,7 @@
 | 表 | 落盘 | 一行是什么 |
 |---|---|---|
 | forward | `forward.jsonl` | 指令**原文** + 能力 + 目标 + 变更前后快照 |
-| reverse | `reverse.jsonl` | 执行时构造的**逆指令文本**；没有就写理由（`no_change` / `unrepresentable` / `no_context`） |
+| reverse | `reverse.jsonl` | 执行时构造的**逆指令文本**（**必有**：装不进引号串就换成 `write_blob` 容器） |
 
 回滚 = 把 reverse 表**按写反过来的顺序**读一遍、逐条再走 `accept()`——所以逆指令
 同样过范围、权限与授权。**快照保留但不每步必存**：`snapshot_every_write` 默认关，

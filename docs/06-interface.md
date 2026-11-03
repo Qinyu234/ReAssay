@@ -3,7 +3,7 @@
 **更新：** 2026-10-30
 **状态：** 接口已实现（`kernel/command.py`、`session.command_arguments`、`interface.Gateway.accept`、
 `api._submit`、`web/src/`）。**契约部分**（`edit` 三种形态、`@from`、LF 统一、下一批前缀）已按
-人类 2026-10-30 的答复改定。**十二个前缀真的能跑**（§1 表），`run_exec` 不在其中——
+人类 2026-10-30 的答复改定。**十三个前缀真的能跑**（§1 表），`run_exec` 不在其中——
 它不是"还没写"，是**用户明说它不实际存在**（见 §1 表下注）。
 §3.6 是落地目录时逼出来的新契约：**目录是投影，不是条目**。§9 是**重放指令**：行号统一 1-based，
 每条改世界的动作都给出"能重做一遍它的最小指令"。§4 的 `@from` 已落地：**这一轮只认工作区路径**。
@@ -74,6 +74,7 @@ meta    := @name=value
 | `move_path <path> <to>` | 位置参数；目标默认**不覆盖** | `<path>`（源） | **已实现**（§3.6） |
 | `copy_path <path> <to>` | 位置参数；目标**可以已存在**（覆盖） | `<path>`（源） | **已实现**（§3.6） |
 | `append <path> <text>` | `data`（引号串）；**不插额外换行**，要换行就写进正文 | `<path>` | **已实现**（追加形态，`tools/append/`） |
+| `write_blob <path> <blob>` | `blob`（内容地址）；把对象库里已有的内容写到路径 | `<path>` | **已实现**（**逆元用的容器**，不回传正文） |
 | `run_exec <cmd> <args…>` | 名义 `bash` 的受控形态 | 注册项 | **不做**（见下表下注） |
 
 **`run_exec` 不是"还没写"。** 用户 2026-10-30：
@@ -113,6 +114,7 @@ meta    := @name=value
 | `move_path` | `MovePath` | `write` | `move_path` | 是 | 否 |
 | `copy_path` | `CopyPath` | `write` | `copy_path` | 是 | 否 |
 | `append` | `Append` | `write` | `append` | 是 | 否 |
+| `write_blob` | `WriteBlob` | `write` | `write_blob` | 是 | 否 |
 
 - **权限只有三类**：`read` / `write` / `execute`（01 §6.3 用户已定），没有第四类；
   三类各有一个**占位模块**（`kernel/permissions.py`，恒放行、`IMPLEMENTED=False`，
@@ -164,9 +166,19 @@ meta    := @name=value
 | forward | `forward.jsonl` | 指令**原文**、能力、目标、变更前后的快照 id |
 | reverse | `reverse.jsonl` | 执行时构造出的**逆指令文本**；没有就写理由 |
 
-反向表里的 `reason` 分三种，**不合并**：`no_change`（正指令确实没改世界）、
-`unrepresentable`（改动了，但逆指令写不成一条命令，例如旧正文里两种引号都有）、
-`no_context`（处理器没交 `Mutation`，是缺件）。
+**reverse 表的每一行都有逆指令，没有 `null` 这一档。** 用户 2026-11-03：
+
+> 「inverse 不允许缺失，多指令选择一个容器包起来，no_change 会在前面都处理掉。
+>  因此 inverse 的任何缺失都是错误而非特性。」
+
+两条硬规矩：
+
+1. **`no_change` 在处理器里就被处理掉**：没改变世界的指令根本**不进这两张表**，
+   所以不会出现"改了但没得撤"的行；`Result.inverse` 为 `None` 也只表示这一种；
+2. **写不成一条命令就换容器**：正文同时含 `"` 与 `'` 时引号串装不下，逆元改用
+   **内容地址容器** `write_blob <path> <blob>`——blob id 是十六进制，永远装得下。
+   真的构造不出来（工具的 `inverse` 漏了形状）是 `InverseMissing`：动作台账记
+   failed、写失败事实、异常抛给调用方，**不留一条撤不掉的记录**。
 
 **回滚 = 把 reverse 表按写反过来的顺序读一遍、逐条重新提交**——用的是同一个
 `accept()` 入口，所以逆指令同样过静态范围、权限与授权。

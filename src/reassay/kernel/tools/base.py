@@ -94,6 +94,13 @@ class Mutation:
     after: str
     existed: bool = True
     destination_before: str | None = None
+    before_blob: str | None = None
+    """目标路径**改之前**那个 blob 的内容地址（`None` = 原本没有这个文件）。
+
+    逆元在正文无法被文法携带时需要它：内容地址是十六进制，永远写得进一条命令。"""
+    after_blob: str | None = None
+    destination_before_blob: str | None = None
+    """第二路径（`copy_path` 的目标）改之前的 blob。"""
 
     def argument(self, name: str) -> str | None:
         for key, value in self.arguments:
@@ -207,8 +214,9 @@ def quote_argument(value: str) -> str:
     """把一个值写成命令文法的**一个**参数（单引号串或双引号串）。
 
     与 `command.format_command` 同一套转义：`\\\\`、`\\n`、`\\t` 三个。
-    两种引号按需选：值里有 `"` 就用 `'`，两种都有就是**没有容器**——
-    抛 `InverseError`，不写出一个解析不回来的字符串。
+    两种引号按需选：值里有 `"` 就用 `'`。两种都有就是文法没有容器——
+    抛 `InverseError`，**由调用方换一个容器**（`content_restore` 会换成
+    `write_blob <path> <blob>`，内容地址永远装得下）。
     """
     escaped = (
         value.replace("\\", "\\\\")
@@ -220,8 +228,8 @@ def quote_argument(value: str) -> str:
     if "'" not in escaped:
         return f"'{escaped}'"
     raise InverseError(
-        "正文里同时有单引号与双引号，指令文法没有容器能装下它；"
-        "这条改动的逆元写不成一条命令。"
+        "正文里同时有单引号与双引号，引号串装不下它；"
+        "请改用内容地址容器 write_blob <path> <blob>。"
     )
 
 
@@ -248,3 +256,42 @@ def line_number(value: str | None, what: str) -> int:
     if value is None or _LINE.fullmatch(value) is None:
         raise ValueError(f"{what} 必须是行号（1-based），收到 {value!r}。")
     return int(value)
+
+
+def content_restore(
+    mutation: Mutation,
+    *,
+    path: str | None = None,
+    blob: str | None = None,
+) -> str:
+    """把一份旧正文恢复回去的**一条**命令。**永远有解。**
+
+    两种写法，按文法能不能携带这段正文来选：
+
+    - 能携带 → `write <path> "<old>"`（可读、可审）；
+    - 不能携带（正文里同时有 `"` 与 `'`）→ `write_blob <path> <blob>`：
+      **内容地址容器**。blob id 是十六进制，这个容器永远装得下。
+
+    用户 2026-11-03：「多指令选择一个容器包起来……inverse 的任何缺失都是错误而非特性。」
+    所以这里没有"造不出来"的出口：选一个容器把它包起来，而不是记一条理由说撤不了。
+
+    `path` / `blob` 用来指定**第二个路径**（`copy_path` 的目标）：给 `path` 就恢复
+    目标那份旧正文，而不是 `mutation.path` 的。
+    """
+    target = mutation.path if path is None else path
+    payload = mutation.before if path is None else (mutation.destination_before or "")
+    try:
+        return f"write {target} {quote_argument(payload)}"
+    except InverseError:
+        if blob is not None:
+            return f"write_blob {target} {blob}"
+        address = (
+            mutation.before_blob
+            if path is None
+            else mutation.destination_before_blob
+        )
+        if address is None:
+            raise InverseError(
+                f"{target}: 正文无法被文法携带，而且没有内容地址可以包它。"
+            ) from None
+        return f"write_blob {target} {address}"

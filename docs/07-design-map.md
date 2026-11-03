@@ -49,7 +49,7 @@ flowchart TB
     subgraph S2["第二段 · 应用常驻（L3 → L4 → L5）"]
         ENG["engine.py · 213 行<br/>常驻循环：watch → 起跳 → 干活 → 落地<br/>**已接上**"]
         SIG["pulse.py · 265 行<br/>中央处理：只认'变了'<br/>REPEATED / IDLE 两道不起跳"]
-        PARSE["指令文本<br/>command.py 243 · tools/（12 个工具文件）<br/>前端拼出 → 后端解析"]
+        PARSE["指令文本<br/>command.py 243 · tools/（13 个工具文件）<br/>前端拼出 → 后端解析"]
         KER["session.py · 1,647 行<br/>Kernel.submit：授权 → 预算 → 动作 → 记账"]
         TXT["指令文本<br/>**唯一接口**（06 §0）"]
     end
@@ -130,7 +130,7 @@ flowchart TB
 
     subgraph L4["L4 · 能力、授权与效应边界"]
         CMD["command.py 243<br/>前缀文法，纯函数"]
-        TOOLS2["tools/ · 一个前缀一个文件<br/>**静态注册表** 12 前缀<br/>写工具自带 inverse()"]
+        TOOLS2["tools/ · 一个前缀一个文件<br/>**静态注册表** 13 前缀<br/>写工具自带 inverse()"]
         ED["editing.py 267 · paths.py 256"]
         FROM["content_ref.py 311<br/>@from 只认工作区路径"]
         GR["grants.py 427<br/>显式 grant，默认拒绝"]
@@ -373,7 +373,7 @@ flowchart TB
 |---|---|---|---|
 | `Engine` / `Signal` / `Observation` | `engine.py` / `pulse.py` | ✅ | 16 + 25 个用例；**`reassay.kernel.__init__` 没有 re-export 这两个** |
 | `Tick` / `TickLog` | `tick.py` | ✅ | `beat` 只到 2，拍号是 `index` |
-| 12 个前缀 | `tools.IMPLEMENTED` | ✅ | 静态常量，无运行时 `register()` |
+| 13 个前缀 | `tools/`（目录即注册表） | ✅ | 静态常量，无运行时 `register()` |
 | 墓碑 | `state.delete` / `restore_path` | ✅ | 看不见 + 锁住；`snapshot_id` 哈希**全表**，含墓碑 |
 | `@from` | `content_ref.py` | ✅ | 只认工作区路径；`blob:` 与字面段**明确不做** |
 | 按时间定位 | `state.at_time` / `first_at_or_after` | ✅ | `at` 进 JSON，**不进 `snapshot_id`** |

@@ -41,6 +41,8 @@ def test_table_has_exactly_the_shipped_prefixes() -> None:
         "stat_blob",
         "stat_path",
         "write",
+        # 逆元用的内容地址容器：正文装不进引号串时换成它（06 §1「逆元」）。
+        "write_blob",
         # 追加形态：只往末尾加，效果由 heartbeat 统一监听；它也是写指令。
         "append",
     )

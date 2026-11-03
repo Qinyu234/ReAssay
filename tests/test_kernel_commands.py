@@ -20,15 +20,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from reassay.kernel.commands import (
-    NO_CHANGE,
-    UNREPRESENTABLE,
-    JSONLCommandLog,
-)
+from reassay.kernel.commands import JSONLCommandLog
 from reassay.kernel.grants import Grant
 from reassay.kernel.interface import Gateway
 from reassay.kernel.persist import open_kernel
-from reassay.kernel.session import Request, ResultStatus, Source
+from reassay.kernel.command import parse_command
+from reassay.kernel.session import (
+    Request,
+    ResultStatus,
+    Source,
+    command_arguments,
+)
 
 
 def _grant(gateway: Gateway, capability: str) -> None:
@@ -48,7 +50,15 @@ def _grant(gateway: Gateway, capability: str) -> None:
 
 def _open(tmp_path: Path) -> Gateway:
     gateway = Gateway.open(state_dir=tmp_path, paths=("docs/",))
-    for capability in ("write", "delete_path", "restore_path", "edit", "append", "insert"):
+    for capability in (
+        "write",
+        "delete_path",
+        "restore_path",
+        "edit",
+        "append",
+        "insert",
+        "write_blob",
+    ):
         _grant(gateway, capability)
     return gateway
 
@@ -76,7 +86,6 @@ def test_a_write_records_one_row_in_each_table(tmp_path: Path) -> None:
     assert forward.snapshot_before != forward.snapshot_after
     # 这个文件原本不存在，所以逆指令是**去掉名字**，不是写回空正文。
     assert reverse.command == "delete_path docs/a.md"
-    assert reverse.reason is None
     # 同一条结果也把逆指令带回去了（前端与回滚不需要再算一遍）。
     assert result.inverse == "delete_path docs/a.md"
 
@@ -150,25 +159,29 @@ def test_append_and_its_reverse_roundtrip(tmp_path: Path) -> None:
 # ---------------------------------------------------------------- 没有逆指令时
 
 
-def test_writing_the_same_bytes_records_no_change(tmp_path: Path) -> None:
+def test_writing_the_same_bytes_records_nothing(tmp_path: Path) -> None:
+    """`no_change` 在处理器里就被处理掉：**两张表不记它**。
+
+    用户 2026-11-03：「no_change 会在前面都处理掉」。所以 reverse 表里不会出现
+    "改了但没得撤"的行——每条记录都有逆指令。
+    """
     gateway = _open(tmp_path)
-    gateway.accept('write docs/a.md "same"', user_id="human:tui")
+    first = gateway.accept('write docs/a.md "same"', user_id="human:tui")
     again = gateway.accept('write docs/a.md "same"', user_id="human:tui")
+    assert first.status is ResultStatus.OK
     assert again.status is ResultStatus.OK
-    reverse = gateway.commands.reverse_of(again.action_id)
-    assert reverse is not None
-    assert reverse.command is None
-    assert reverse.reason == NO_CHANGE
+    assert again.inverse is None
+    assert len(gateway.commands) == 1
+    assert gateway.commands.reverse_of(again.action_id) is None
 
 
-def test_unrepresentable_content_is_reported_not_hidden(tmp_path: Path) -> None:
-    """正文里两种引号都有时，逆指令写不成一条命令——**理由要留下来**。
+def test_unquotable_content_is_wrapped_in_the_blob_container(tmp_path: Path) -> None:
+    """正文里两种引号都有时，**换容器**而不是"造不出来"。
 
-    这张表的价值就在这里：`null` 与 `no_change` 分得开，可查。
-
-    这样的内容**不可能由指令文本写进来**（文法没有容器），所以这里直接从工作区
-    播种，模拟"外部（git / 别的进程）留下来的文件"；再用一条 `edit` 改它——
-    逆元要把整份旧正文写回去，而那份正文两种引号都有。
+    用户 2026-11-03：「多指令选择一个容器包起来……inverse 的任何缺失都是错误而非特性。」
+    这样的内容不可能由指令文本写进来（文法没有容器），所以直接从工作区播种，模拟
+    外部（git / 别的进程）留下的文件；再用一条 `edit` 改它——逆元要把整份旧正文
+    写回去，而那份正文引号串装不下，于是换成内容地址容器 `write_blob`。
     """
     kernel, _ = open_kernel(
         paths=("docs/",),
@@ -177,41 +190,55 @@ def test_unrepresentable_content_is_reported_not_hidden(tmp_path: Path) -> None:
         facts_path=tmp_path / "facts.jsonl",
         clock=lambda: 100.0,
     )
-    kernel.issue_grant(
-        Grant(
-            grant_id="g-edit",
-            subject="alice",
-            capability="edit",
-            version=1,
-            paths=("docs/",),
-            issued_by="human:alice",
-            issued_at=0.0,
-            expires_at=1000.0,
+    for capability in ("edit", "write_blob"):
+        kernel.issue_grant(
+            Grant(
+                grant_id=f"g-{capability}",
+                subject="alice",
+                capability=capability,
+                version=1,
+                paths=("docs/",),
+                issued_by="human:alice",
+                issued_at=0.0,
+                expires_at=1000.0,
+            )
         )
-    )
+    original = 'both " and \' here\nkeep'
     kernel.workspace.write(
         "docs/a.md",
-        b'both " and \' here\nkeep',
+        original.encode("utf-8"),
         base_snapshot=kernel.snapshot.snapshot_id,
         expected_blob=None,
     )
-    result = kernel.submit(
-        Request(
-            source=Source.HUMAN,
-            subject="alice",
-            capability="edit",
-            target="docs/a.md",
-            arguments=(("old_string", "keep"), ("new_string", "kept")),
-            snapshot=kernel.snapshot.snapshot_id,
-            command='edit docs/a.md "keep" "kept"',
+
+    def submit(text: str) -> object:
+        command = parse_command(text)
+        target, arguments = command_arguments(command)
+        version = kernel.workspace.version_of(target)
+        return kernel.submit(
+            Request(
+                source=Source.HUMAN,
+                subject="alice",
+                capability=command.name,
+                target=target,
+                arguments=arguments,
+                snapshot=kernel.snapshot.snapshot_id,
+                expected_blob=None if version is None else version.blob,
+                command=text,
+            )
         )
-    )
-    assert result.status is ResultStatus.OK
-    assert result.inverse is None
-    assert result.inverse_reason == UNREPRESENTABLE
-    reverse = kernel.commands.reverse_of(result.action_id)
-    assert reverse is not None and reverse.command is None
-    assert reverse.reason == UNREPRESENTABLE
+
+    edited = submit('edit docs/a.md "keep" "kept"')
+    assert edited.status is ResultStatus.OK
+    assert edited.inverse is not None
+    assert edited.inverse.startswith("write_blob docs/a.md ")
+    reverse = kernel.commands.reverse_of(edited.action_id)
+    assert reverse is not None and reverse.command == edited.inverse
+
+    undone = submit(edited.inverse)
+    assert undone.status is ResultStatus.OK
+    restored = kernel.read(subject="alice", target="docs/a.md").data
+    assert restored == original.encode("utf-8")
 
 
 # ---------------------------------------------------------------- 落盘

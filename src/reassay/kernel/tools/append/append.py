@@ -32,7 +32,7 @@ from ..base import (
     Permission,
     Tool,
     lines_of,
-    quote_argument,
+    content_restore,
     span_command,
 )
 
@@ -80,7 +80,7 @@ class Append(Tool):
         return span_command(mutation.path, old_last_line, len(after_lines), last)
 
     def _whole_file(self, mutation: Mutation) -> str:
-        return f"write {mutation.path} {quote_argument(mutation.before)}"
+        return content_restore(mutation)
 
 
 TOOL = Append()
