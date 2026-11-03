@@ -36,7 +36,9 @@
 
 ## Assay
 
-**Redesign mandate:** greenfield vs legacy `/`. Assay v0.1 at `/assay` is **useful but gap-from-target** — reuse what works; evolve IA toward replay + dimensions / task set / eval / policy.
+**Redesign mandate:** greenfield vs legacy `/`. Assay v0.1 was **useful but gap-from-target** — reuse what worked; the IA is now replay + dimensions / task set / eval / policy.
+
+> **Implementation status (2026-11-03):** `/assay` is **kernel-backed**; layout and data mapping are in [interaction-spec.md](interaction-spec.md) §1. The static v0.1 stays under `prototypes/` as visual reference only.
 
 **Owner correction (2026-11-02):** superiority of the third face is **not yet articulated as “graph lab.”** Desired shape is closer to **CCTV / evidence review**:
 

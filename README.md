@@ -9,28 +9,29 @@ Not a framework. Not an SDK. A set of invariants, a kernel slice that runs, and 
 
 ---
 
-## Three faces
+## Three faces (+ two tool faces)
 
 | Face | Role | Shape |
 |---|---|---|
-| **Edit** | Real file editing (`/edit`) | Selection delete/replace + caret insert → `edit`/`insert`; **undo = inverse instruction**; right dialog; selection chat |
-| **Brief** | Short delegate, high automation (`/brief`) | Minimal: **project + session**, center **bottom dialog**, **model** picker, right **browser + readable files** |
-| **Assay** | Ablation / bench / stability (`/assay` design proto) | Graphs + optimization; v0.1 UI prototype static; kernel lab later ([docs/design/](docs/design/README.md)) |
+| **Edit** | Real file editing (`/edit`) | VS Code structure (48 activity bar / 300 sidebar / 35 tabs / 22 status bar) + right dialog; selection delete/replace + caret insert → `edit`/`insert`; **undo = inverse instruction** |
+| **Brief** | Short delegate, high automation (`/brief`) | Minimal: **workspace + session**, real instruction stream, bottom composer, **model** picker (placeholder in this build), right **browser + readable files** |
+| **Assay** | Optimization evidence (`/assay`) | **Surveillance-style replay** over the snapshot chain: scrub a run, see the real diff at each step; task set, read-only dimensions, policy summary, eval placeholder ([docs/design/interaction-spec.md](docs/design/interaction-spec.md)) |
+
+**Tool faces:** `/search` (U-3: every content that ever existed, with its tick) and
+`/authority` (approvals, grants, tokens). `/` is the legacy ops console — engineering
+reference, not a face direction.
 
 Faces start separate and fuse on purpose later. Product UI is **English only**.
-**Executor does not discriminate** human / model / registered tools: published tasks are choosable on all three faces; a collapsible **human task inbox** lives in the top bar, sidebar, and/or floating ball/pet.
+**Executor does not discriminate** human / model / registered tools: published tasks are choosable on all faces; a collapsible **human task inbox** lives in the top bar.
+Kernel seams stay two interfaces: instruction text in, execution record out. Faces compile gestures into that seam; they do not invent a second dialect.
 
 ### Assay (focus)
 
-- **Core unit: optimization** (including performance work)
-- **Critical surface:** graph structure, graph ops, graph display (display often = **git nodes**; git allowlist forbids irreversible ops)
-- **Backtest:** model-driven — needs an **operator**; pull call-sites → fork → substitute → re-run
-- Series / serial node numbers are secondary; **pointer storage** keeps history from exploding
-- Tool registry + model knobs (provider / model / hyperparameters) remain selectable
-
-Kernel seams stay two interfaces: instruction text in, execution record out. Faces compile gestures into that seam; they do not invent a second dialect.
-
----
+- **Core unit: optimization** (including performance work).
+- **Core interaction (owner correction 2026-11-02):** scrub a run and replay each step's real-time change — evidence replay under controlled variation, **not** graph aesthetics. Graph/git structure can exist underneath; it is not the product metaphor.
+- Surfaces: **dimensions** (read-only axes in this build), **task set**, **evidence**, **eval** (placeholder until a frozen case table exists), **policy** (grants + approvals, edited in Access).
+- Series / serial node numbers are secondary; **pointer storage** keeps history from exploding.
+- Tool registry + model knobs remain selectable; the model picker is a labelled placeholder in this build.
 
 ## 30-second map
 

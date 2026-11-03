@@ -65,7 +65,9 @@ Strip org/workspace chrome and long “therapy chat” as the home experience.
 
 ### Assay (critical — direction corrected 2026-11-02)
 
-**Status:** product owner **cannot yet answer** Assay v0.1 micro-questions — third-face superiority is still forming. **Assay v0.1 is useful** (chrome, tokens, inbox, operator/run affordances, compare) **but has a clear gap** to the ideal interaction — keep it as a living reference, do not treat it as the finished face.
+**Status (2026-11-02):** product owner **could not yet answer** Assay v0.1 micro-questions — third-face superiority was still forming. **Assay v0.1 is useful** but had a clear gap to the ideal interaction.
+
+> **Implementation status (2026-11-03):** the gap is closed enough to build on — `/assay` now implements surveillance-style replay over the snapshot chain, with task set / read-only dimensions / evidence / eval placeholder. See [interaction-spec.md](interaction-spec.md) §1. The v0.1 prototype stays as visual reference, not as the target.
 
 **Negative references (do not chase as the hero):**
 

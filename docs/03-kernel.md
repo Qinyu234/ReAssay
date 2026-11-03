@@ -422,15 +422,21 @@ CreateProcess(security capabilities)   → 0
 - `X-Frame-Options: DENY` + `frame-ancestors 'none'`。
 
 **浏览器客户端**：`web/` 是 TypeScript + esbuild，构建产物 `web/dist` 入库，
-所以没有 Node 也能直接起服务。首页按 [executor-workbench.html](executor-workbench.html)
-的视觉语言做成三栏（历史 / 快照详情 / 当前状态），第一版只做**真实存在的对象**：
-快照、差异、事实、待办、写入指令与 checkpoint；点文件行可只读查看内容，
-当前快照与历史快照都走 `/v1/snapshots/{id}/files/{path}`，不在前端缓存权威状态；
-差异标签页的每一行可展开为逐行 `+/-` 对比（前端计算 LCS，缺文件按空处理）。
-当前快照的文件可在阅读器里**载入编辑器**（路径与内容回填 composer，写入仍走
-instruction 与授权）；「任务」标签页展示全部 task 及其全部 execution，点单条
-执行可看完整 instruction 审计；「Fork」会把选中快照 checkpoint 后开到
-`<state>/forks/<name>`，只做检查/外部继续，不复制 ReFS 或第二套对象库。
+所以没有 Node 也能直接起服务。**2026-11-03 起是五张脸 + 一个 legacy 工作台**：
+
+| 路径 | 是什么 |
+|---|---|
+| `/assay` | **Assay**：监视器式回放（快照链 + 步内 diff + 证据对齐）；任务集 / 只读维度 / 策略摘要；Eval 只有派生计数 |
+| `/edit` | **Edit**：VS Code 结构的编辑器（48 活动栏 / 300 侧栏 / 35 标签条 / 22 状态栏），人类编辑 → 指令，撤销 = 发逆指令 |
+| `/brief` | **Brief**：Workspace + Sessions(task) + 真实 instruction stream + composer；模型选择是明确占位 |
+| `/search` | **Search**：查所有曾经存在过的内容（U-3），命中带 `tick / path / snapshot` |
+| `/authority` | **Access**：审批（approve/deny/run once）、授权、令牌 |
+| `/` | **legacy ops 工作台**：历史 / 快照详情 / 当前状态三栏，是工程参考，不是任何一张脸的方向 |
+
+共同纪律：**不在前端缓存权威状态**，每次渲染来自 `/v1/view`；文件内容一律走
+`/v1/snapshots/{id}/files/{path}`；写入仍走 instruction 与授权；「Fork」会把选中快照
+checkpoint 后开到 `<state>/forks/<name>`，只做检查/外部继续，不复制 ReFS 或第二套对象库。
+规格与验收见 [design/interaction-spec.md](design/interaction-spec.md)。
 
 ![任务与执行](assets/tasks.png)
 

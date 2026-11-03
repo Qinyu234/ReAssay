@@ -75,12 +75,14 @@ flowchart TB
 
 | 部分 | 文件 | 行数 |
 |---|---|---|
-| `src/reassay/kernel/` | 32 | 9,794 |
+| `src/reassay/kernel/` | 61 | 16,356 |
 | `src/reassay/` 其余 | 1（空包 `__init__.py`） | 15 |
-| `web/src/` | 12 | 3,521 |
+| `web/src/` | 23（每张脸一个目录 + 共享 chrome/api/types/diff） | 8,688 |
 | `desktop/main.mjs` | 1 | ~200 |
 | `scripts/` | 4 py + 5 sh | 234 |
-| `tests/` | 31（30 个 `test_*.py` + `conftest.py`） | 4,255（**317 个用例：306 passed、11 skipped**） |
+| `tests/` | 53（52 个 `test_*.py` + `conftest.py`） | 9,414（**782 个用例：771 passed、11 skipped**） |
+
+（2026-11-03 复核：上面这组数是当天的；更早那张 32 文件/9,794 行的表是 2026-10-30 的。）
 
 | 删除前后 | Python 文件 | 行数 | 用例 |
 |---|---|---|---|

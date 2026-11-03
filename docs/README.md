@@ -11,6 +11,17 @@
 
 ## 现在的状态
 
+2026-11-03（续三十四）：**文档对齐 + remote 同步。** 人类："**全部完成后文档对齐，git，和remote同步。**" 这一轮不动代码，只把"文档说的"和"仓库里实际的"对齐：
+
+- **根 README** 的 Three faces 表还是"Assay v0.1 design proto"的旧口径，改成现在的五张脸（Assay/Edit/Brief + Search/Access 两个工具面 + legacy `/`），并把 Assay 的"焦点"从 graph 叙事改成 2026-11-02 就定下的**回放/证据**叙事（图只作支撑）。
+- **规格**：`docs/design/faces.md` 与 `brief.md` 的 Assay 段落加了 2026-11-03 实现状态（kernel-backed）；`docs/design/questions.md` 把 11-02 的五个 v0.1 假设逐条标了**已解 / 仍开**（布局默认=快照链不是画布、滑块未沿用、promote/拖拽未做、peek 换成步内 diff），并答了"回放粒度 = 快照步"。
+- **规模与模块图**：05 的行数表、07 的 `web/src` 节点与规模快照从 10-30 的旧数（32 文件/9,794 行、12 文件/3,521 行、317 用例）更新为当天实测（kernel 61 文件/16,356 行；web/src 23 文件/8,688 行；tests 53 文件/9,414 行、782 个用例）；07 的 L6 行补上五张脸。
+- **03 §4.12** 原来写"首页做成三栏（历史/快照详情/当前状态）"，那是 legacy `/`；改成六个入口的表格，并指向 [design/interaction-spec.md](design/interaction-spec.md)。
+- **08 U-1** 的 Edit 描述改成 VS Code 结构（多标签/搜索/历史/状态栏），窄口如实写：整行粒度、无语法高亮、无 split、深色未做。
+- 顺手清掉上一轮误提交的空的 `.msg8.txt`（`git add -A` 把提交信息文件也带进去了）。
+
+验证：`node build.mjs` + `tsc --noEmit` 通过；mermaid 校验 05/07/08 全过；全仓 **771 passed、11 skipped**，`mypy` 62 文件；`main` 与 `origin/main` 同步。
+
 2026-11-03（续三十三）：**三张脸同时推进：Assay 真了，Edit 像 VS Code，Brief 只留最小结构。** 人类："**完成设计之后安排subagent完成任务，如果没有就自己完成。我比较在意Assay模式的交互。对于抄袭VS code的Edit和Brief模式也先把源码下载，或者骨架搭建，总之双向逼近一个最小必要GUI。**"
 
 先出规格再动手：[interaction-spec.md](design/interaction-spec.md) 把既有 [brief.md](design/brief.md)/[faces.md](design/faces.md) 收敛成"每个区域读哪个真实接口、空状态写什么、验收怎么判"，并定下三条执行原则——**Assay 先做且做深**、**Edit/Brief 抄结构不抄皮肤**、**双向逼近（设计往下、骨架往上）**。
