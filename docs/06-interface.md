@@ -272,6 +272,29 @@ POST /v1/ticks/land      落地：收这一拍的结果，read_seq 从这里才�
 - **落地后起跳的新拍**读到的是上一拍的读点，可以继续写；
 - 没有起跳时 `accept()` 仍然可用（退回"当前快照"），**空实现不需要心跳也能跑**。
 
+### 回滚：把 reverse 表逆序重放（2026-11-03）
+
+```text
+GET  /v1/rollback/plan?up_to=<action_id>   只读：逆序排好的逆指令（不执行）
+POST /v1/rollback  {user_id?, up_to?, dry_run?}   执行（或预演），返回逐步报告
+```
+
+- `up_to` = **撤到这一条为止（含）**：它自己与比它新的动作都撤，更早的不动；
+  省略 = 全撤；
+- **每条逆指令走 `accept()`**：同一个入口、同一套范围/权限/授权。回滚**没有特权**，
+  没授权就是 `denied`——这时**停在那一步**，剩下的明确标 `skipped`，报告里给出
+  `blocked_at`；
+- **回滚自己也是动作**：逆指令被提交时进 forward / reverse 两张表，它的逆就是"重做"。
+  所以"撤回撤销"不需要新机制——再回滚一次即可；
+- `dry_run=true` 只返回计划，不动世界、不写表。
+
+```jsonc
+// POST /v1/rollback → 200
+{"requested": null, "dry_run": false, "complete": true, "blocked_at": null,
+ "steps": [{"action_id": "…", "command": "write docs/a.md \"one\"",
+            "status": "ok", "detail": "write docs/a.md -> …", "undo_action_id": "…"}]}
+```
+
 ---
 
 ## 3. `edit` 的三种形态

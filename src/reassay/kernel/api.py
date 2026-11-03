@@ -134,6 +134,11 @@ class Api:
             if method == "POST" and segments[1:] == ["commands"]:
                 # 唯一一条写入入口：`{user_id, command}` 进，结果出。
                 return self._submit(body)
+            # **回滚**（2026-11-03）：计划只读，执行 = 逆序重放 reverse 表。
+            if method == "GET" and segments[1:] == ["rollback", "plan"]:
+                return self._rollback_plan(parse_qs(parsed.query))
+            if method == "POST" and segments[1:] == ["rollback"]:
+                return self._rollback(body)
             if method == "POST" and segments[1:] == ["ticks", "liftoff"]:
                 return self._liftoff(body)
             if method == "POST" and segments[1:] == ["ticks", "land"]:
@@ -240,6 +245,60 @@ class Api:
         # **处理完了才算一次到达**：上面任何一条异常都表示这条指令没有成为事件。
         self._report(user_id, result)
         return _json_response(result_to_json(result))
+
+    def _rollback_plan(self, query: Mapping[str, list[str]]) -> Response:
+        """`GET /v1/rollback/plan?up_to=<action_id>`：**只读**的回滚计划。
+
+        逆序排列、每条都是能直接提交的指令文本；`up_to` 是"撤到这一条（含）为止"。
+        """
+        up_to = (query.get("up_to") or [""])[0].strip() or None
+        try:
+            plan = self._gateway.rollback_plan(up_to=up_to)
+        except KeyError as exc:
+            raise ApiError(
+                404, "not_found", f"两张表里没有动作 {exc.args[0]!r}。"
+            ) from exc
+        return _json_response(
+            {
+                "requested": up_to,
+                "count": len(plan),
+                "steps": [
+                    {"action_id": step.action_id, "command": step.command}
+                    for step in plan
+                ],
+            }
+        )
+
+    def _rollback(self, body: bytes) -> Response:
+        """`POST /v1/rollback`：`{user_id?, up_to?, dry_run?}` → 回滚报告。
+
+        **每条逆指令走 `accept()`**（同一个入口），所以授权照判：没授权就是
+        `denied`，回滚停在那一步，剩下的标 `skipped`。
+        """
+        payload = _parse_object(body) if body.strip() else {}
+        user_id = payload.get("user_id", "human:rollback")
+        if not isinstance(user_id, str) or not user_id.strip():
+            raise ApiError(400, "invalid_request", "user_id 必须是非空字符串。")
+        up_to = payload.get("up_to")
+        if up_to is not None and not isinstance(up_to, str):
+            raise ApiError(400, "invalid_request", "up_to 必须是字符串或 null。")
+        dry_run = payload.get("dry_run", False)
+        if not isinstance(dry_run, bool):
+            raise ApiError(400, "invalid_request", "dry_run 必须是布尔值。")
+        with self._write_lock:
+            try:
+                report = self._gateway.rollback(
+                    up_to=up_to, dry_run=dry_run, user_id=user_id
+                )
+            except KeyError as exc:
+                raise ApiError(
+                    404, "not_found", f"两张表里没有动作 {exc.args[0]!r}。"
+                ) from exc
+        # 回滚本身也是外部事件：一拍被处理完了。
+        if not dry_run and report.executed and self._source is not None:
+            source = "model" if user_id.startswith("model:") else "human"
+            self._source.raise_(trigger=f"{source}:ok")
+        return _json_response(report.to_json())
 
     def _report(self, user_id: str, result: Result) -> None:
         """告诉变化源"有外部事件，处理完了"。**失败不影响响应。**

@@ -179,16 +179,17 @@ class CommandLog:
         return self._by_action.get(action_id)
 
     def undo_plan(self, *, up_to: str | None = None) -> tuple[Reverse, ...]:
-        """回滚计划：**按写反过来的顺序**，可选在某个 `action_id` 处停。
+        """回滚计划：**按写反过来的顺序**。
 
-        这是"逆序重放"的全部编排——没有 diff、没有快照参与。
+        `up_to` = **撤到这一条为止（含）**：它自己以及比它新的动作都要撤，
+        更早的不动。`None` = 全撤。
         """
         rows = list(self._reverse)
         if up_to is not None:
             ids = [row.action_id for row in rows]
             if up_to not in ids:
                 raise KeyError(up_to)
-            rows = rows[: ids.index(up_to) + 1]
+            rows = rows[ids.index(up_to) :]
         return tuple(reversed(rows))
 
     def to_json(self) -> dict[str, object]:

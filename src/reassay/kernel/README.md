@@ -51,7 +51,9 @@
 | reverse | `reverse.jsonl` | 执行时构造的**逆指令文本**（**必有**：装不进引号串就换成 `write_blob` 容器） |
 
 回滚 = 把 reverse 表**按写反过来的顺序**读一遍、逐条再走 `accept()`——所以逆指令
-同样过范围、权限与授权。**快照保留但不每步必存**：`snapshot_every_write` 默认关，
+同样过范围、权限与授权。`rollback.py` 就是这件事的引擎：`GET /v1/rollback/plan`
+只读地看计划，`POST /v1/rollback` 执行（`up_to` 撤到某条为止、`dry_run` 预演）；
+被拒绝就停在那一步，剩下的标 `skipped`。回滚自己也是动作，所以"撤回撤销"天然可用。**快照保留但不每步必存**：`snapshot_every_write` 默认关，
 `Gateway.checkpoint` 照旧可用（在没有重放重建引擎之前，`Gateway.open` 显式开了它）。
 
 **目录不是条目**：快照里只有"路径 → blob"，`docs` 的存在是因为 `docs/a.md` 存在。

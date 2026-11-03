@@ -146,6 +146,7 @@ from .commands import (
     JSONLCommandLog,
     Reverse,
 )
+from .rollback import RollbackEngine, RollbackReport, RollbackStep
 from .tick import NoOpenTick, Phase, Tick, TickError, TickLog
 from .rows import (
     ChangeRow,
@@ -268,6 +269,9 @@ __all__ = [
     "Forward",
     "JSONLCommandLog",
     "Reverse",
+    "RollbackEngine",
+    "RollbackReport",
+    "RollbackStep",
     "NoOpenTick",
     "Phase",
     "Pin",

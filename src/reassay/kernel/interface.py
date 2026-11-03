@@ -40,6 +40,7 @@ from .commands import CommandLog
 from .grants import Grant, GrantError
 
 if TYPE_CHECKING:
+    from .rollback import RollbackReport, RollbackStep
     from .secrets import SecretScope
 from .rows import (
     ChangeRow,
@@ -360,6 +361,31 @@ class Gateway:
     def commands(self) -> CommandLog:
         """**两张表**（forward / reverse）：内核在执行时记下的那一对。"""
         return self._kernel.commands
+
+    def rollback_plan(self, *, up_to: str | None = None) -> tuple["RollbackStep", ...]:
+        """**只读**：逆序排好的回滚计划（每条都是可直接提交的指令文本）。"""
+        from .rollback import RollbackEngine  # noqa: PLC0415 — 避免与 rollback 循环
+
+        return RollbackEngine(self).plan(up_to=up_to)
+
+    def rollback(
+        self,
+        *,
+        up_to: str | None = None,
+        dry_run: bool = False,
+        user_id: str | None = None,
+    ) -> "RollbackReport":
+        """**回滚**：逆序把 reverse 表里的指令重新提交（同一条授权路径）。
+
+        用户 2026-11-03 的两张表是这里唯一的依据；`up_to` 是"撤到这一条（含）为止"。
+        """
+        from .rollback import DEFAULT_ROLLBACK_SUBJECT, RollbackEngine  # noqa: PLC0415
+
+        return RollbackEngine(self).run(
+            up_to=up_to,
+            dry_run=dry_run,
+            user_id=user_id if user_id is not None else DEFAULT_ROLLBACK_SUBJECT,
+        )
 
     def submit(self, instruction: Instruction) -> Result:
         """**按一条已装配的 `Instruction` 执行**，并留下一条 execution 记录。
