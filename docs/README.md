@@ -11,6 +11,20 @@
 
 ## 现在的状态
 
+2026-11-03（续三十三）：**三张脸同时推进：Assay 真了，Edit 像 VS Code，Brief 只留最小结构。** 人类："**完成设计之后安排subagent完成任务，如果没有就自己完成。我比较在意Assay模式的交互。对于抄袭VS code的Edit和Brief模式也先把源码下载，或者骨架搭建，总之双向逼近一个最小必要GUI。**"
+
+先出规格再动手：[interaction-spec.md](design/interaction-spec.md) 把既有 [brief.md](design/brief.md)/[faces.md](design/faces.md) 收敛成"每个区域读哪个真实接口、空状态写什么、验收怎么判"，并定下三条执行原则——**Assay 先做且做深**、**Edit/Brief 抄结构不抄皮肤**、**双向逼近（设计往下、骨架往上）**。
+
+**Assay（`web/src/assay/`，新，~1340 行）**：264 侧栏（任务集 + 只读维度 + 策略摘要）/ 中间舞台（步头、变更路径、父→子行级 diff、◀▶⏯ + 时间轴 + 步带）/ 320 右栏（证据：事实与执行按步对齐；评估：只给派生计数）。数据全部真实：`/v1/view` 的快照链与 `changes`、`/v1/snapshots/{id}/files/{path}` 的原文 + `lineDiff`、`/v1/tools` 的可变能力、`/v1/grants` 与 `/v1/approvals`。**没有编造的数字**：Eval 明确写 "No evaluation runs yet — the frozen case table and result table are not implemented."，Run eval 是禁用按钮。键盘 ←/→/空格/End，600 ms 播放到最新自停。
+
+**Edit（`web/src/edit/`，重写外壳）**：48 活动栏（Files/Search/History）+ 300 可折叠侧栏（Ctrl+B）+ 35 标签条 + 22 状态栏 + 320 dialog。**先下载源码再抄结构**：VS Code 的 `activitybarPart.ts`（48）、`sidebarPart.ts`（`Math.max(width,300)`）、`statusbarPart.ts`（22）、`iconLabel.ts`（单行 icon+name）、`explorerView.ts`（focus/selection 分离、双击打开）——来源与取走的那一条事实记在 [design/vscode-reference.md](design/vscode-reference.md)，源码留在 `research/vscode/`（gitignored，不参与构建）。既有行为全部保留并实测：replace/delete/insert 编译出的指令文本、撤销=发逆指令、redo、pending-before-Sync、只读 reader、`stale_snapshot` 横幅与重试。顺手把 `humanEdit.ts` 的三处逆指令改精确：单空行插入 → `insert`、多行删除 → 改前全文的 `write`、无行形态的 diff → 显式 `write` 对。
+
+**Brief（`web/src/brief/`，重写）**：Workspace（`view.paths` 的根）+ Sessions（`view.tasks`）+ 真实 instruction stream（`executions` + 逐条 `GET /v1/executions/{id}` 取 subject/command）+ composer（`POST /v1/commands`，带 `task_id`）+ 右侧 Model 占位（"Human (this build)"，明确未接）+ Browser/Reader（当前快照文件，404 有人话）。
+
+**顺手修了一个真 bug（接口层）**：`interface.view` 过去把**完整版本表**（含墓碑）塞进 `SnapshotRow.versions`，于是 Brief/Edit 的浏览器把已删除的文件当现存文件列出来。现在只暴露 `visible_versions()`——`paths` 本来就是这个口径，`versions` 漏了。这是实现时被两个 subagent 同时撞出来的。
+
+**验证**：三个 subagent 各自跑了 `node build.mjs` + `tsc --noEmit`，并各自启动真实内核 + 无头 Edge 做了端到端（Assay 6 快照/11 事实/一次拒绝与审批；Edit 的四种人类操作与冲突横幅；Brief 的真实发送/拒绝/404）。我这边总验：**771 passed、11 skipped**，`mypy` 62 文件，`tsc --noEmit` 通过；另用真实内核 + 无头 Edge 截了三张 1440×900 的图（`.screenshots/`，gitignored）。
+
 2026-11-03（续三十二）：**拍号全局化：`(wall_ms, logical)` + UUIDv7。** 人类："**P0-4我赞同。**" 这是 H6 锁着的那类改动（"拍号语义没有授权路径可改"），所以方案先落在证据里（[p0-4](research/evidence/p0-4-tick-globalization.md)），人点头之后才动代码。
 
 落地 `tick.py`：`TickClock` 分配 HLC 对——物理钟前进就 `(now, 0)`，没前进就 `(last.wall, last.logical+1)`；高水位写 `<state>/clock.json`，重启时再与 `ticks.jsonl` 里见过的最大对合并（换过 clock.json 也不倒流）。`tick_id` 是 **UUIDv7**（48 位毫秒 + 版本 7 + 12 位计数器），词典序即时间序，前缀 `12:41:02` 人能读。回退分两档：2 s 内继续用高水位（NTP 会拨钟），超过 5 min **主动失败**——不写，也不回拨。

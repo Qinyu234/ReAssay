@@ -1,0 +1,39 @@
+feat(web): three faces — Assay replay, VS Code-shaped Edit, minimal Brief
+
+The user asked for design first, then subagents, and named Assay's
+interaction as the priority; Edit and Brief should copy VS Code's structure
+and converge on a minimal necessary GUI from both directions.
+
+docs/design/interaction-spec.md turns the existing brief into something
+buildable: each region names the real endpoint it reads, the honest empty
+states, and an acceptance list. Three subagents implemented one face each
+against it, with disjoint file ownership.
+
+Assay (new web/src/assay/): 264 rail (task set, read-only dimensions, policy
+summary), stage (step header, changed paths, parent->step line diff,
+scrubber with playback and a step strip), 320 column (evidence aligned to the
+step, eval as derived counts only). Timeline is the snapshot chain; diffs are
+real file text via lineDiff. Nothing is fabricated: eval says there are no
+runs yet and its Run button is disabled.
+
+Edit (rewritten shell): 48 activity bar (Files/Search/History), collapsible
+300 sidebar, 35 tab strip, 22 status bar, 320 dialog. Structure was taken
+from five downloaded VS Code sources (recorded in design/vscode-reference.md;
+the sources themselves stay in gitignored research/vscode/). Every human-op
+behavior is preserved: instruction text for replace/delete/insert,
+undo-by-inverse, redo, pending-before-Sync, read-only readers, the
+stale_snapshot banner. humanEdit now emits exact inverses: a blank-line insert
+stays insert, multi-line deletion writes the pre-edit document, unsupported
+diffs fall back to an explicit write pair.
+
+Brief (rewritten): Workspace roots, Sessions from tasks, the real instruction
+stream (executions + per-execution detail), composer with task_id, explicit
+"Human (this build)" model placeholder, snapshot browser with a readable 404.
+
+Kernel fix found by two of the faces: interface.view exposed the full version
+table (tombstones included) in SnapshotRow.versions, so deleted files appeared
+in browsers. It now exposes visible_versions() only, matching paths.
+
+771 passed, 11 skipped; mypy 62 files; tsc clean. Screenshots of all three
+faces were taken against a real kernel with headless Edge (kept in
+.screenshots/, gitignored).

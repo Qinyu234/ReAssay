@@ -2,19 +2,20 @@
 
 TypeScript + esbuild，无运行时框架；构建产物 `dist/` 入库，所以只跑 Python 也能起页面。
 
-## 两个入口
+## Faces
 
 | 路径 | 是什么 | 数据 |
 |---|---|---|
-| `/search` | **Search face**：一个输入框，查**所有曾经存在过的内容**；命中带 path / tick / snapshot，可直接打开那一刻的文件 | live `/v1/*` |
-| `/authority` | **Access face**：who am I（`/v1/me`）、**approvals 表**（Approve / Deny / Run once）、grants 表（发/撤）、tokens 表（铸一次、secret 只显示一次、撤） | live `/v1/*` |
-| `/edit` | **Edit face**：file list, key/line human edits → `insert`/`edit`, undo=inverse, right dialog, selection chat | live `/v1/*` |
-| `/` | **Ops workbench** (legacy): snapshots/facts/tasks | live `/v1/*` |
-| `/preview` | **Brief-shaped shell** (mock): project/session, composer, browser | fixtures only |
+| `/assay` | **Assay face**：监视器式回放——任务集 / 维度 / 证据 / 评估占位；拖时间轴看每一步真实改了什么 | live `/v1/*` |
+| `/edit` | **Edit face**：VS Code 结构的编辑器（48 活动栏 / 300 侧栏 / 35 标签条 / 22 状态栏）+ 右侧 dialog；人类编辑 → 指令，撤销 = 发逆指令 | live `/v1/*` |
+| `/brief` | **Brief face**：Workspace + Sessions（task）+ 真实 instruction stream + composer；模型选择是明确占位 | live `/v1/*` |
+| `/search` | **Search face**：查所有曾经存在过的内容，命中带 tick/path/snapshot | live `/v1/*` |
+| `/authority` | **Access face**：审批 / 授权 / 令牌 | live `/v1/*` |
+| `/` | legacy ops workbench（历史参考，不是任何一个 face 的方向） | live `/v1/*` |
+| `/preview` | heavier Brief-shaped mock | fixtures only |
 
-**身份在令牌里，不在 body 里**：每个请求带 `Authorization: Bearer rt_…`，服务端按 sha256
-查 `<state>/tokens.jsonl` 得到 subject。页面不再"自称"`human:web`——body 里的 `user_id`
-只能与令牌一致，否则 403。模型要用自己的令牌（`/authority` 里铸），它不能给自己发授权。
+VS Code 的布局结构来源记录在 `docs/design/vscode-reference.md`；参考源码在
+`research/vscode/`（gitignored，不参与构建）。
 
 ## 构建
 

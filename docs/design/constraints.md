@@ -31,6 +31,6 @@
 
 - `/edit` — behavior sketch for Edit human ops.  
 - `/brief` — behavior sketch for Brief minimal chrome.  
-- `/assay` — Assay v0.1 (graph lab + operator chrome): **useful, gap to target** — evolve toward replay / dimensions / task set / eval / policy; do not delete.  
+- `/assay` — **kernel-backed as of 2026-11-03** (replay / dimensions / evidence / eval placeholder); static v0.1 stays under `docs/design/prototypes/` for visual reference only.  
 - `/preview` — heavier Brief-shaped mock.  
 - `/` — ops console; **not** Assay.

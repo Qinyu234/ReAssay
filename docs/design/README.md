@@ -14,6 +14,7 @@
 | **[brief.md](brief.md)** | Binding product + interaction requirements for design |
 | **[faces.md](faces.md)** | Edit · Brief · Assay — what each face is (and is not) |
 | **[constraints.md](constraints.md)** | Hard constraints, anti-patterns, what designers must not invent |
+| **[interaction-spec.md](interaction-spec.md)** | **实现规格（2026-11-03）**：三张脸的区域、读哪个真实接口、空状态、验收清单；Edit 抄 VS Code 的五件事与参考源码清单 |
 | **[deliverables.md](deliverables.md)** | What to hand back, file layout, review loop |
 | **[assets/](assets/README.md)** | Drop zone for mocks, exports, tokens |
 
@@ -40,7 +41,7 @@ Kernel contracts (`docs/01`, `docs/06`) are **not** redesigned here. Design comp
 |---|---|
 | `/edit` | Early **Edit** engineering spike — usable for flow reference, **not** visual final |
 | `/brief` | Early **Brief** engineering spike (project/session/composer/model/browser/files) — **not** visual final |
-| `/assay` | Assay v0.1 static proto — **useful, gap to target**; evolve toward **surveillance-style step replay** + dimensions / task set / eval / policy (see [brief.md](brief.md)) |
+| `/assay` | **Assay face（2026-11-03 起 kernel-backed）**：监视器式回放 + 任务集/维度/证据/评估，规格见 [interaction-spec.md](interaction-spec.md) §1；静态 v0.1 原型留在 `prototypes/` 只作视觉参考 |
 | `/preview` | Heavier Brief-shaped mock — structure hint only |
 | `/` | Legacy **ops / snapshot console** — **do not** treat as Assay product direction |
 

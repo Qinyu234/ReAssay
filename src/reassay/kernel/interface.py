@@ -949,8 +949,11 @@ class Gateway:
                     snapshot_id=snapshot.snapshot_id,
                     parent=snapshot.parent,
                     paths=snapshot.paths,
+                    # **看不见的不上线**：墓碑只活在快照身份与审计里。前端拿到完整
+                    # 版本表会把删掉的文件当现存文件列出来（Brief 的文件列表就踩过）。
                     versions=tuple(
-                        (path, version.blob) for path, version in snapshot.versions
+                        (path, version.blob)
+                        for path, version in snapshot.visible_versions()
                     ),
                     changes=(
                         ()

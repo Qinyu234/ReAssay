@@ -1,6 +1,6 @@
 # `tests/` — 测试
 
-**770 passed、11 skipped**（2026-11-03；11 个 skipped = 10 个 PG 测试没有 DSN + 1 个 ReFS 正向测试）。
+**771 passed、11 skipped**（2026-11-03；11 个 skipped = 10 个 PG 测试没有 DSN + 1 个 ReFS 正向测试）。
 
 ## 怎么跑
 

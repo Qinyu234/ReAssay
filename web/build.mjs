@@ -76,6 +76,17 @@ await cp("src/edit/style.css", "dist/edit.css");
 await cp("src/brief/style.css", "dist/brief.css");
 await cp("src/authority/style.css", "dist/authority.css");
 await cp("src/search/style.css", "dist/search.css");
-// Assay v0.1 design prototype (source of truth under docs/design/prototypes/)
-await cp("../docs/design/prototypes/assay.html", "dist/assay.html");
+// Assay face (kernel-backed; the static v0.1 prototype stays under docs/design/)
+await build({
+  entryPoints: ["src/assay/main.ts"],
+  bundle: true,
+  format: "esm",
+  target: "es2022",
+  outfile: "dist/assay.js",
+  sourcemap: true,
+  legalComments: "none",
+});
+
+await cp("assay.html", "dist/assay.html");
+await cp("src/assay/style.css", "dist/assay.css");
 console.log("built web/dist");

@@ -342,7 +342,7 @@ python -m reassay.kernel.cli --state .reassay --paths docs pending
 | `Instruction.to_request()` | 编译成内核 `Request`，之后与 CLI、未来的 web 完全同一条路径 |
 | `Gateway.open` | 打开状态目录，装入 `grants.jsonl`（**已发出的授权**，不是前端状态）；文件不存在等于没有授权 |
 | `Gateway.submit` | 返回 `Result`，含 `ConflictFeedback`；denied 不吞 |
-| `ViewState` | 当前快照、历史（含每步 diff）、pending、最近事实 |
+| `ViewState` | 当前快照、历史（含每步 diff）、pending、最近事实；**`versions` 只含可见版本**（墓碑不上线，`paths` 同样） |
 
 前端只做三件事：编译指令、读 `ViewState`、显示 `Result`。网页（`web/`，TypeScript）
 就是它唯一的形态：

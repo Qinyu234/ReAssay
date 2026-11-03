@@ -1,0 +1,1299 @@
+// src/api.ts
+var token = document.querySelector('meta[name="reassay-token"]')?.content ?? "";
+var ApiError = class extends Error {
+  constructor(status2, code, message) {
+    super(message);
+    this.status = status2;
+    this.code = code;
+  }
+  status;
+  code;
+};
+async function errorOf(response) {
+  let code = "http_error";
+  let message = `${response.status} ${response.statusText}`;
+  try {
+    const payload = await response.json();
+    code = payload.error?.code ?? code;
+    message = payload.error?.message ?? message;
+  } catch {
+  }
+  return new ApiError(response.status, code, message);
+}
+async function request(path, init = {}) {
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+  if (init.body !== void 0) headers.set("Content-Type", "application/json");
+  const response = await fetch(path, { ...init, headers });
+  if (!response.ok) throw await errorOf(response);
+  return await response.json();
+}
+function encodePath(path) {
+  return path.split("/").filter((segment) => segment !== "").map(encodeURIComponent).join("/");
+}
+var Api = class {
+  view(facts2 = 50) {
+    return request(`/v1/view?facts=${facts2}`);
+  }
+  /** **唯一一条写入入口**：`{ user_id, command }` 进，一条结果出。 */
+  submit(order) {
+    return request("/v1/commands", {
+      method: "POST",
+      body: JSON.stringify(order)
+    });
+  }
+  checkpoint(message = "web") {
+    return request("/v1/checkpoints", {
+      method: "POST",
+      body: JSON.stringify({ message })
+    });
+  }
+  createTask(name) {
+    return request("/v1/tasks", {
+      method: "POST",
+      body: JSON.stringify({ name })
+    });
+  }
+  task(taskId) {
+    return request(`/v1/tasks/${encodeURIComponent(taskId)}`);
+  }
+  async execution(executionId) {
+    const payload = await request(
+      `/v1/executions/${encodeURIComponent(executionId)}`
+    );
+    return payload.execution;
+  }
+  fork(snapshotId, name) {
+    return request(
+      `/v1/snapshots/${encodeURIComponent(snapshotId)}/forks`,
+      {
+        method: "POST",
+        body: JSON.stringify(name === void 0 ? {} : { name })
+      }
+    );
+  }
+  /** **我是谁**：服务端按令牌回答，前端不自称。 */
+  me() {
+    return request("/v1/me");
+  }
+  /** 注册表里的能力名（发授权时给下拉框用；只列改世界的）。 */
+  tools() {
+    return request("/v1/tools");
+  }
+  grants() {
+    return request("/v1/grants");
+  }
+  issueGrant(order) {
+    return request("/v1/grants", {
+      method: "POST",
+      body: JSON.stringify(order)
+    });
+  }
+  revokeGrant(grantId) {
+    return request(
+      `/v1/grants/${encodeURIComponent(grantId)}/revoke`,
+      { method: "POST", body: "{}" }
+    );
+  }
+  tokens() {
+    return request("/v1/tokens");
+  }
+  issueToken(order) {
+    return request("/v1/tokens", {
+      method: "POST",
+      body: JSON.stringify(order)
+    });
+  }
+  revokeToken(tokenId) {
+    return request(
+      `/v1/tokens/${encodeURIComponent(tokenId)}/revoke`,
+      { method: "POST", body: "{}" }
+    );
+  }
+  /** **全库检索**：所有曾经存在过的内容，按拍升序回坐标。 */
+  search(query, limit = 20) {
+    return request(
+      `/v1/search?q=${encodeURIComponent(query)}&limit=${limit}`
+    );
+  }
+  /** 待批准队列：`state=open` 是 pending + approved。 */
+  approvals(state = "open") {
+    return request(
+      `/v1/approvals?state=${encodeURIComponent(state)}`
+    );
+  }
+  decideApproval(approvalId, decision, comment = "") {
+    return request(
+      `/v1/approvals/${encodeURIComponent(approvalId)}/decide`,
+      { method: "POST", body: JSON.stringify({ decision, comment }) }
+    );
+  }
+  /** 把批准过的那条指令原样再交一次（成功才消费一次批准）。 */
+  resumeApproval(approvalId) {
+    return request(
+      `/v1/approvals/${encodeURIComponent(approvalId)}/resume`,
+      { method: "POST", body: "{}" }
+    );
+  }
+  async file(snapshot, path) {
+    const response = await fetch(
+      `/v1/snapshots/${encodeURIComponent(snapshot)}/files/${encodePath(path)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!response.ok) throw await errorOf(response);
+    return await response.text();
+  }
+};
+
+// src/chrome.ts
+function esc(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function faceNav(active) {
+  const item = (face, href, label, title) => {
+    const cls = face === active ? ' class="on"' : "";
+    const t = title ? ` title="${esc(title)}"` : "";
+    return `<a${cls} href="${href}"${t}>${label}</a>`;
+  };
+  return `<nav class="faces" aria-label="Faces">
+    ${item("assay", "/assay", "Assay", "Surveillance-style replay: scrub a run, see what changed")}
+    ${item("edit", "/edit", "Edit")}
+    ${item("brief", "/brief", "Brief")}
+    ${item("search", "/search", "Search", "Every content that ever existed, with its tick")}
+    ${item("authority", "/authority", "Access", "Grants and tokens \u2014 who may do what")}
+  </nav>`;
+}
+function humanInboxTasks(tasks2) {
+  return tasks2.filter((t) => t.status === "open" || t.status === "hangup");
+}
+function inboxMarkup(open, tasks2) {
+  const items = humanInboxTasks(tasks2);
+  const list = items.length === 0 ? `<li>No open tasks.</li>` : items.map(
+    (t) => `<li><code>${esc(t.task_id.slice(0, 8))}</code> ${esc(t.name)} \xB7 ${esc(t.status)}</li>`
+  ).join("");
+  return `<div class="inbox${open ? " open" : ""}" id="inbox" role="button" tabindex="0" aria-expanded="${open ? "true" : "false"}">
+    ${open ? "Human tasks \u25BE" : "Human tasks \u25B8"}
+    ${open ? `<ul>${list}</ul>` : ""}
+  </div>`;
+}
+
+// src/diff.ts
+var DIFF_LIMIT = 600;
+function split(text2) {
+  if (text2 === "") return [];
+  const lines = text2.split("\n");
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+function lcs(a, b) {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) {
+    start += 1;
+  }
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA -= 1;
+    endB -= 1;
+  }
+  const out = a.slice(0, start).map((text2) => ({ kind: "same", text: text2 }));
+  const midA = a.slice(start, endA);
+  const midB = b.slice(start, endB);
+  const n = midA.length;
+  const m = midB.length;
+  if (n * m > DIFF_LIMIT * DIFF_LIMIT) {
+    for (const text2 of midA) out.push({ kind: "del", text: text2 });
+    for (const text2 of midB) out.push({ kind: "add", text: text2 });
+  } else {
+    const table = Array.from(
+      { length: n + 1 },
+      () => new Array(m + 1).fill(0)
+    );
+    for (let i2 = n - 1; i2 >= 0; i2 -= 1) {
+      for (let j2 = m - 1; j2 >= 0; j2 -= 1) {
+        table[i2][j2] = midA[i2] === midB[j2] ? table[i2 + 1][j2 + 1] + 1 : Math.max(table[i2 + 1][j2], table[i2][j2 + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (midA[i] === midB[j]) {
+        out.push({ kind: "same", text: midA[i] });
+        i += 1;
+        j += 1;
+      } else if (table[i + 1][j] >= table[i][j + 1]) {
+        out.push({ kind: "del", text: midA[i] });
+        i += 1;
+      } else {
+        out.push({ kind: "add", text: midB[j] });
+        j += 1;
+      }
+    }
+    while (i < n) out.push({ kind: "del", text: midA[i++] });
+    while (j < m) out.push({ kind: "add", text: midB[j++] });
+  }
+  for (const text2 of a.slice(endA)) out.push({ kind: "same", text: text2 });
+  return out;
+}
+function lineDiff(before, after) {
+  return lcs(split(before), split(after));
+}
+
+// src/assay/main.ts
+var api = new Api();
+var root = document.querySelector("#root");
+if (root === null) throw new Error("root missing");
+var token2 = document.querySelector('meta[name="reassay-token"]')?.content ?? "";
+var PLAY_MS = 600;
+var NEAR_SECONDS = 60;
+var MAX_FACTS = 8;
+var DIFF_CONTEXT = 3;
+var MAX_DIFF_ROWS = 500;
+var FACT_KINDS = /* @__PURE__ */ new Set([
+  "observation",
+  "execution",
+  "failure",
+  "authorization",
+  "denial",
+  "verification"
+]);
+var snapshots = [];
+var facts = [];
+var executions = [];
+var tasks = [];
+var paths = [];
+var tools = [];
+var grants = [];
+var approvals = [];
+var toolsLoaded = null;
+var grantsLoaded = null;
+var approvalsLoaded = null;
+var current = "";
+var tick = null;
+var selected = -1;
+var playing = false;
+var playTimer = null;
+var connected = false;
+var readFailed = false;
+var status = "Connecting\u2026";
+var inboxOpen = false;
+var taskQuery = "";
+var selectedTask = null;
+var dimCaps = /* @__PURE__ */ new Set();
+var dimPaths = /* @__PURE__ */ new Set();
+var openPath = null;
+var openDiff = null;
+var diffCache = /* @__PURE__ */ new Map();
+var diffSeq = 0;
+function describe(error) {
+  if (error instanceof ApiError) return `${error.code}: ${error.message}`;
+  return error instanceof Error ? error.message : String(error);
+}
+function pad(value) {
+  return value < 10 ? `0${value}` : String(value);
+}
+function clockOf(seconds) {
+  if (seconds === null) return "\u2014";
+  const date = new Date(seconds * 1e3);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+function fullTime(seconds) {
+  const date = new Date(seconds * 1e3);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clockOf(seconds)}`;
+}
+function dayOf(seconds) {
+  const date = new Date(seconds * 1e3);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+function shortId(value) {
+  if (value === null) return "\u2014";
+  return value.length > 8 ? `${value.slice(0, 8)}\u2026` : value;
+}
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+function truncate(text2, max) {
+  return text2.length > max ? `${text2.slice(0, max)}\u2026` : text2;
+}
+function byId(id) {
+  return document.querySelector(`#${id}`);
+}
+function factKindClass(kind) {
+  return FACT_KINDS.has(kind) ? kind : "observation";
+}
+function snapshotI(index) {
+  return index >= 0 && index < snapshots.length ? snapshots[index] : null;
+}
+function selectedSnapshot() {
+  return snapshotI(selected);
+}
+function latestIndex() {
+  const index = snapshots.findIndex((row) => row.snapshot_id === current);
+  return index >= 0 ? index : snapshots.length - 1;
+}
+function isLatest() {
+  return snapshots.length > 0 && selected === latestIndex();
+}
+function indexOfSnapshot(snapshotId) {
+  return snapshots.findIndex((row) => row.snapshot_id === snapshotId);
+}
+function knownSnapshots() {
+  return new Set(snapshots.map((row) => row.snapshot_id));
+}
+function executionsAt(snapshot, known) {
+  const at = snapshot.at;
+  return executions.filter((row) => {
+    if (row.snapshot === snapshot.snapshot_id) return true;
+    if (known.has(row.snapshot)) return false;
+    return at !== null && Math.abs(row.at - at) <= NEAR_SECONDS;
+  }).sort((a, b) => a.at - b.at);
+}
+function scopedExecutions(list) {
+  if (selectedTask === null) return list;
+  return list.filter((row) => row.task_id === selectedTask);
+}
+function factsAt(snapshot) {
+  const at = snapshot.at;
+  if (at === null) return [];
+  return facts.filter((fact) => fact.at <= at).slice(-MAX_FACTS).reverse();
+}
+function taskLabel(taskId) {
+  if (taskId === null) return "All tasks";
+  const task = tasks.find((row) => row.task_id === taskId);
+  return task?.name ?? shortId(taskId);
+}
+function dimensionsActive() {
+  return dimCaps.size > 0 || dimPaths.size > 0;
+}
+function underPrefix(path, prefix) {
+  if (path === prefix) return true;
+  return path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
+}
+function capabilitiesTouching(snapshotId) {
+  const found = /* @__PURE__ */ new Set();
+  for (const row of executions) {
+    if (row.snapshot === snapshotId) found.add(row.capability);
+  }
+  return found;
+}
+function snapshotMatchesDimensions(snapshot) {
+  if (!dimensionsActive()) return true;
+  if (dimCaps.size > 0) {
+    const caps = capabilitiesTouching(snapshot.snapshot_id);
+    for (const cap of dimCaps) {
+      if (caps.has(cap)) return true;
+    }
+  }
+  if (dimPaths.size > 0) {
+    for (const change of snapshot.changes) {
+      for (const prefix of dimPaths) {
+        if (underPrefix(change.path, prefix)) return true;
+      }
+    }
+  }
+  return false;
+}
+function changeMatchesDimensions(change, snapshot) {
+  if (!dimensionsActive()) return true;
+  if (dimPaths.size > 0) {
+    for (const prefix of dimPaths) {
+      if (underPrefix(change.path, prefix)) return true;
+    }
+  }
+  if (dimCaps.size > 0) {
+    const caps = capabilitiesTouching(snapshot.snapshot_id);
+    for (const cap of dimCaps) {
+      if (caps.has(cap)) return true;
+    }
+  }
+  return false;
+}
+function attribution(snapshot, path) {
+  const names = /* @__PURE__ */ new Set();
+  for (const row of executions) {
+    if (row.snapshot !== snapshot.snapshot_id) continue;
+    if (row.status !== "succeeded") continue;
+    if (row.target === path) names.add(row.capability);
+  }
+  return [...names].sort().join(" + ");
+}
+function paintShell() {
+  root.innerHTML = `
+  <header class="top">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">R</span>reassay</div>
+    ${faceNav("assay")}
+    ${inboxMarkup(inboxOpen, tasks)}
+    <div class="spacer"></div>
+    <div class="status" id="status"></div>
+  </header>
+  <div class="shell">
+    <aside class="rail" aria-label="Task set, dimensions and policy">
+      <section class="rail-block">
+        <h2>Task set</h2>
+        <input class="filter" id="task-filter" type="search" placeholder="Filter tasks\u2026"
+               autocomplete="off" spellcheck="false" aria-label="Filter tasks"
+               value="${esc(taskQuery)}">
+        <div id="task-list"></div>
+      </section>
+      <section class="rail-block">
+        <h2>Dimensions</h2>
+        <p class="rail-note">Read-only \u2014 highlights only, nothing is written.</p>
+        <div id="dims"></div>
+      </section>
+      <section class="rail-block">
+        <h2>Policy</h2>
+        <div id="policy"></div>
+      </section>
+    </aside>
+    <main class="stage" aria-label="Replay stage">
+      <section class="step" id="step"></section>
+      <section class="changes" id="changes"></section>
+      <footer class="scrub">
+        <div class="controls">
+          <button class="ctrl" type="button" data-act="prev" title="Previous step (\u2190)" aria-label="Previous step">\u25C0</button>
+          <button class="ctrl" type="button" data-act="next" title="Next step (\u2192)" aria-label="Next step">\u25B6</button>
+          <button class="ctrl play" type="button" data-act="play" id="play" title="Play (space)" aria-label="Play">\u23EF</button>
+          <input class="range" id="range" type="range" min="0" max="0" value="0" step="1"
+                 aria-label="Snapshot timeline">
+          <span class="pos" id="pos">\u2014</span>
+          <button class="ctrl" type="button" data-act="end" title="Jump to latest (End)" aria-label="Jump to latest">\u2913</button>
+        </div>
+        <div class="strip-wrap">
+          <div class="strip" id="strip" aria-label="Steps of the snapshot chain" role="group"></div>
+          <div class="strip-legend">
+            <span>Each cell is one step; a dot marks executions.</span>
+            <span><kbd>\u2190</kbd><kbd>\u2192</kbd> step \xB7 <kbd>space</kbd> play \xB7 <kbd>End</kbd> latest</span>
+          </div>
+        </div>
+      </footer>
+    </main>
+    <aside class="right" aria-label="Evidence and eval">
+      <section class="right-block">
+        <h2>Evidence</h2>
+        <div id="evidence"></div>
+      </section>
+      <section class="right-block">
+        <h2>Eval</h2>
+        <div id="eval"></div>
+      </section>
+    </aside>
+  </div>`;
+  paintStatus();
+}
+function paintStatus() {
+  const host = byId("status");
+  if (host === null) return;
+  host.innerHTML = `<span class="dot${connected ? " on" : ""}" aria-hidden="true"></span><span id="status-text" title="${esc(status)}">${esc(status)}</span>`;
+}
+function setStatus(text2) {
+  status = text2;
+  paintStatus();
+}
+function paintTasks() {
+  const host = byId("task-list");
+  if (host === null) return;
+  if (tasks.length === 0) {
+    host.innerHTML = `<p class="empty">No tasks yet.</p>`;
+    return;
+  }
+  const query = taskQuery.trim().toLowerCase();
+  const ordered = [...tasks].sort((a, b) => b.created_at - a.created_at);
+  const filtered = query === "" ? ordered : ordered.filter(
+    (task) => `${task.name} ${task.task_id} ${task.status}`.toLowerCase().includes(query)
+  );
+  const allRow = `<button class="task all${selectedTask === null ? " on" : ""}" type="button"
+      data-task="" aria-current="${selectedTask === null ? "true" : "false"}">
+      <span class="task-name">All tasks</span>
+      <span class="task-meta">${esc(plural(tasks.length, "task"))} in this view</span>
+    </button>`;
+  const rows = filtered.length === 0 ? `<p class="empty">No tasks match this filter.</p>` : filtered.map(taskMarkup).join("");
+  host.innerHTML = allRow + rows;
+}
+function taskMarkup(task) {
+  const on = task.task_id === selectedTask;
+  return `<button class="task${on ? " on" : ""}" type="button"
+    data-task="${esc(task.task_id)}" aria-current="${on ? "true" : "false"}"
+    title="${esc(task.name)}">
+    <span class="task-name">${esc(task.name)}</span>
+    <span class="task-meta">
+      <span class="chip status-${esc(task.status)}">${esc(task.status)}</span>
+      <code>${esc(shortId(task.task_id))}</code>
+      <span class="dim-sep">\xB7</span>${task.executions} exec
+    </span>
+  </button>`;
+}
+function paintDims() {
+  const host = byId("dims");
+  if (host === null) return;
+  if (toolsLoaded === null) {
+    host.innerHTML = `<p class="empty">Loading capabilities\u2026</p>`;
+    return;
+  }
+  if (!toolsLoaded) {
+    host.innerHTML = `<p class="empty">Capabilities unavailable.</p>`;
+    return;
+  }
+  const writable = tools.filter((tool) => tool.mutates);
+  const capRows = writable.length === 0 ? `<p class="empty">No mutating capabilities are registered.</p>` : writable.map(
+    (tool) => `<label class="dim-row" title="${esc(tool.summary)}">
+            <input type="checkbox" data-dim="cap" data-value="${esc(tool.capability)}"${dimCaps.has(tool.capability) ? " checked" : ""}>
+            <span class="dim-name">${esc(tool.capability)}</span>
+            <span class="dim-meta">${esc(tool.permission)}</span>
+          </label>`
+  ).join("");
+  const latest = snapshotI(latestIndex());
+  const pathRows = paths.length === 0 ? `<p class="empty">No path prefixes are configured.</p>` : paths.map((prefix) => {
+    const count = latest === null ? 0 : latest.paths.filter((path) => underPrefix(path, prefix)).length;
+    return `<label class="dim-row" title="${esc(prefix)}">
+            <input type="checkbox" data-dim="path" data-value="${esc(prefix)}"${dimPaths.has(prefix) ? " checked" : ""}>
+            <span class="dim-name">${esc(prefix)}</span>
+            <span class="dim-meta">${count} files</span>
+          </label>`;
+  }).join("");
+  host.innerHTML = `
+    <div class="dim-group"><h3>Capabilities</h3>${capRows}</div>
+    <div class="dim-group"><h3>Path prefixes</h3>${pathRows}</div>`;
+}
+function paintPolicy() {
+  const host = byId("policy");
+  if (host === null) return;
+  const active = grants.filter((grant) => grant.active);
+  const waiting = approvals.filter(
+    (row) => row.state === "pending" || row.state === "approved"
+  );
+  const shown = active.slice(0, 3);
+  const grantBlock = grantsLoaded === null ? `<p class="empty">Loading policy\u2026</p>` : !grantsLoaded ? `<p class="empty">Grants unavailable.</p>` : grants.length === 0 ? `<p class="empty">No grants \u2014 every capability is denied.</p>` : `<div class="policy-line"><span>Active grants</span><b>${active.length} / ${grants.length}</b></div>
+       ${active.length === 0 ? `<p class="empty">No active grants \u2014 every capability is denied.</p>` : `<ul class="policy-list">${shown.map(
+    (grant) => `<li title="expires ${esc(fullTime(grant.expires_at))}">
+                 <code>${esc(grant.subject)}</code>
+                 <span class="arrow">\u2192</span>
+                 <code>${esc(grant.capability)}</code>
+                 <span class="policy-day">${esc(dayOf(grant.expires_at))}</span>
+               </li>`
+  ).join("")}</ul>`}
+       ${active.length > shown.length ? `<p class="tiny">+ ${active.length - shown.length} more in Access</p>` : ""}`;
+  const approvalBlock = approvalsLoaded === null ? "" : !approvalsLoaded ? `<p class="empty">Approvals unavailable.</p>` : `<div class="policy-line"><span>Approvals waiting</span><b>${waiting.length}</b></div>
+         ${waiting.length > 0 ? `<p class="tiny">Pending and approved requests are decided in Access.</p>` : ""}`;
+  host.innerHTML = `
+    ${grantBlock}
+    ${approvalBlock}
+    <a class="link" href="/authority" title="Grants, approvals and tokens live in the Access face">Open Access \u2197</a>`;
+}
+function paintStep() {
+  const host = byId("step");
+  if (host === null) return;
+  const snapshot = selectedSnapshot();
+  if (snapshot === null) {
+    host.innerHTML = `<div class="stage-empty"><p class="empty">No snapshots yet.</p></div>`;
+    return;
+  }
+  const last = snapshotI(snapshots.length - 1);
+  const lastOrdinal = last?.ordinal ?? snapshot.ordinal;
+  const tickLabel = tick !== null && tick.snapshot === snapshot.snapshot_id ? String(tick.tick) : "\u2014";
+  const tickTitle = tickLabel === "\u2014" ? "No tick recorded for this step in the current view." : "Kernel tick that points at this snapshot.";
+  host.innerHTML = `
+    <div class="step-kicker">
+      <span>Step <b>${snapshot.ordinal}</b> <span class="sep">/</span> ${lastOrdinal}</span>
+      ${isLatest() ? `<span class="flag">latest</span>` : ""}
+      ${snapshot.parent === null ? `<span class="flag quiet">root</span>` : ""}
+    </div>
+    <h1 class="step-title">
+      <span title="${esc(tickTitle)}">tick ${esc(tickLabel)}</span>
+      <span class="sep">\xB7</span>
+      <span ${snapshot.at === null ? `title="Old snapshots carry no timestamp."` : `title="${esc(fullTime(snapshot.at))}"`}>${snapshot.at === null ? "\u2014" : clockOf(snapshot.at)}</span>
+      <span class="sep">\xB7</span>
+      <code title="${esc(snapshot.snapshot_id)}">${esc(shortId(snapshot.snapshot_id))}</code>
+    </h1>
+    <div class="step-meta">
+      <span>${plural(snapshot.changes.length, "changed path")}</span>
+      <span class="sep">\xB7</span>
+      <span>${plural(snapshot.paths.length, "tracked path")}</span>
+      ${snapshot.parent === null ? "" : `<span class="sep">\xB7</span><span>parent <code title="${esc(snapshot.parent)}">${esc(shortId(snapshot.parent))}</code></span>`}
+      ${selectedTask === null ? "" : `<span class="sep">\xB7</span><span>task set <strong>${esc(taskLabel(selectedTask))}</strong></span>`}
+    </div>`;
+}
+function paintChanges() {
+  const host = byId("changes");
+  if (host === null) return;
+  const snapshot = selectedSnapshot();
+  if (snapshot === null) {
+    host.innerHTML = "";
+    return;
+  }
+  const dims = dimensionsActive();
+  const head = `<div class="changes-head">
+      <h2>Changed paths <span class="count">${snapshot.changes.length}</span></h2>
+      <span class="hint">${dims ? "Highlighting selected dimensions" : "Click a path to compare parent \u2192 this step"}</span>
+    </div>`;
+  if (snapshot.parent === null) {
+    host.innerHTML = `${head}<div class="change-list"><p class="empty pad">This is the root snapshot, so there is nothing to diff.</p></div>`;
+    return;
+  }
+  if (snapshot.changes.length === 0) {
+    host.innerHTML = `${head}<div class="change-list"><p class="empty pad">This step changed no paths.</p></div>`;
+    return;
+  }
+  const rows = snapshot.changes.map(changeMarkup).join("");
+  const noMatch = dims && !snapshot.changes.some((change) => changeMatchesDimensions(change, snapshot));
+  host.innerHTML = `${head}${noMatch ? `<p class="empty">No changed paths match the selected dimensions.</p>` : ""}<div class="change-list">${rows}</div>`;
+}
+function changeMarkup(change) {
+  const snapshot = selectedSnapshot();
+  if (snapshot === null) return "";
+  const dims = dimensionsActive();
+  const matches = changeMatchesDimensions(change, snapshot);
+  const isOpen = openPath === change.path;
+  const writer = attribution(snapshot, change.path);
+  const before = change.before_blob ?? "none";
+  const after = change.after_blob ?? "none";
+  const title = `${change.path} \xB7 before blob ${before} \xB7 after blob ${after}`;
+  const classes = [
+    "change",
+    dims ? matches ? "hit" : "dim" : "",
+    isOpen ? "open" : ""
+  ].filter((part) => part !== "").join(" ");
+  return `<div class="change-item">
+    <button class="${classes}" type="button" data-path="${esc(change.path)}"
+            aria-expanded="${isOpen ? "true" : "false"}" title="${esc(title)}">
+      <span class="chip kind-${esc(change.kind)}">${esc(change.kind)}</span>
+      <code class="path">${esc(change.path)}</code>
+      ${writer === "" ? "" : `<span class="by" title="Capability recorded at this step for this path">${esc(writer)}</span>`}
+      <span class="disclose" aria-hidden="true">${isOpen ? "\u25BE" : "\u25B8"}</span>
+    </button>
+    ${isOpen ? diffMarkup(change) : ""}
+  </div>`;
+}
+function diffMarkup(change) {
+  const state = openDiff;
+  const badge = `<span class="chip kind-${esc(change.kind)}">${esc(change.kind)}</span><code>${esc(change.path)}</code>`;
+  if (state === null) {
+    return `<div class="diff"><div class="diff-head">${badge}</div></div>`;
+  }
+  if (state.state === "loading") {
+    return `<div class="diff"><div class="diff-head">${badge}</div><div class="diff-loading">Reading the parent and step text from the kernel\u2026</div></div>`;
+  }
+  if (state.state === "error") {
+    return `<div class="diff"><div class="diff-head">${badge}</div>
+      <div class="diff-error">${esc(state.message)}
+        <button class="btn small" type="button" data-act="retry-diff">Retry</button>
+      </div></div>`;
+  }
+  const notes = [];
+  if (state.beforeMissing) notes.push("The path did not exist in the parent step.");
+  if (state.afterMissing) notes.push("The path has no readable content in this step.");
+  const body = state.rows.length === 0 ? `<div class="diff-empty">No lines on either side of this step.</div>` : state.rows.map(diffRowMarkup).join("");
+  return `<div class="diff">
+    <div class="diff-head">${badge}
+      <span class="diff-stat"><b class="adds">+${state.adds}</b><b class="dels">\u2212${state.dels}</b></span>
+    </div>
+    ${notes.length === 0 ? "" : `<div class="diff-note">${esc(notes.join(" "))}</div>`}
+    <div class="diff-body">${body}</div>
+    ${state.hidden > 0 ? `<div class="diff-more">\u2026 ${state.hidden} more lines not shown.</div>` : ""}
+  </div>`;
+}
+function diffRowMarkup(row) {
+  if (row.kind === "gap") {
+    return `<div class="line gap">${esc(row.text)}</div>`;
+  }
+  const sign = row.kind === "add" ? "+" : row.kind === "del" ? "\u2212" : " ";
+  return `<div class="line ${row.kind}"><span class="ln">${row.oldNo ?? ""}</span><span class="ln">${row.newNo ?? ""}</span><span class="sign">${sign}</span><span class="text">${esc(row.text)}</span></div>`;
+}
+function paintScrub() {
+  const snapshot = selectedSnapshot();
+  const range = byId("range");
+  const pos = byId("pos");
+  const prev = document.querySelector('[data-act="prev"]');
+  const next = document.querySelector('[data-act="next"]');
+  const play = byId("play");
+  if (pos !== null) {
+    pos.textContent = snapshot === null ? "\u2014" : `${snapshot.ordinal} / ${snapshots[snapshots.length - 1]?.ordinal ?? snapshot.ordinal}`;
+  }
+  if (range !== null) {
+    range.max = String(Math.max(snapshots.length - 1, 0));
+    range.value = String(selected < 0 ? 0 : selected);
+    range.disabled = snapshots.length < 2;
+    const span = Math.max(snapshots.length - 1, 1);
+    const fraction = selected < 0 ? 0 : Math.round(selected / span * 100);
+    range.style.setProperty("--fill", `${fraction}%`);
+    range.setAttribute(
+      "aria-valuetext",
+      snapshot === null ? "No snapshots" : `Step ${snapshot.ordinal}${snapshot.at === null ? "" : `, ${clockOf(snapshot.at)}`}`
+    );
+  }
+  if (prev !== null) prev.disabled = selected <= 0;
+  if (next !== null) next.disabled = snapshots.length === 0 || selected >= snapshots.length - 1;
+  if (play !== null) {
+    play.disabled = snapshots.length < 2;
+    play.classList.toggle("playing", playing);
+    play.setAttribute("aria-pressed", playing ? "true" : "false");
+    const label = playing ? "Pause" : isLatest() ? "Replay from the first step" : "Play";
+    play.setAttribute("aria-label", label);
+    play.title = playing ? "Pause (space)" : isLatest() ? "Replay from the first step (space)" : "Play (space)";
+  }
+}
+function paintStrip() {
+  const host = byId("strip");
+  if (host === null) return;
+  if (snapshots.length === 0) {
+    host.innerHTML = "";
+    return;
+  }
+  const execSnaps = new Set(executions.map((row) => row.snapshot));
+  const taskSnaps = selectedTask === null ? null : new Set(
+    executions.filter((row) => row.task_id === selectedTask).map((row) => row.snapshot)
+  );
+  const dims = dimensionsActive();
+  const cells = snapshots.map((snapshot, index) => {
+    const marked = taskSnaps === null ? execSnaps.has(snapshot.snapshot_id) : taskSnaps.has(snapshot.snapshot_id);
+    const dim = dims && !snapshotMatchesDimensions(snapshot);
+    const classes = ["cell", dim ? "dim" : "", marked ? "has-exec" : ""].filter((part) => part !== "").join(" ");
+    const title = [
+      `step ${snapshot.ordinal}`,
+      clockOf(snapshot.at),
+      plural(snapshot.changes.length, "change"),
+      shortId(snapshot.snapshot_id)
+    ].join(" \xB7 ");
+    return `<button class="${classes}" type="button" data-step="${index}"
+        title="${esc(title)}" aria-label="Step ${snapshot.ordinal}"></button>`;
+  }).join("");
+  host.innerHTML = `<div class="strip-track" id="strip-track">${cells}<span class="strip-playhead" id="strip-playhead" aria-hidden="true"></span></div>`;
+  paintStripSelection();
+}
+function paintStripSelection() {
+  const track = byId("strip-track");
+  if (track === null) return;
+  const cells = track.querySelectorAll(".cell");
+  cells.forEach((cell, index) => {
+    cell.classList.toggle("on", index === selected);
+    cell.setAttribute("aria-current", index === selected ? "step" : "false");
+  });
+  const head = byId("strip-playhead");
+  if (head !== null) {
+    const fraction = (selected + 0.5) / Math.max(snapshots.length, 1) * 100;
+    head.style.left = `${fraction}%`;
+  }
+  const on = track.querySelector(".cell.on");
+  if (on !== null) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+function paintEvidence() {
+  const host = byId("evidence");
+  if (host === null) return;
+  const snapshot = selectedSnapshot();
+  if (snapshot === null) {
+    host.innerHTML = `<p class="empty">No snapshots yet.</p>`;
+    return;
+  }
+  const factList = factsAt(snapshot);
+  const execList = scopedExecutions(executionsAt(snapshot, knownSnapshots())).sort(
+    (a, b) => b.at - a.at
+  );
+  const factsBlock = factList.length === 0 ? `<p class="empty">No facts at this step.</p>` : `<ul class="ev-list">${factList.map(factMarkup).join("")}</ul>`;
+  const execsBlock = execList.length === 0 ? `<p class="empty">No executions at this step.</p>` : `<ul class="ev-list">${execList.map(execMarkup).join("")}</ul>`;
+  host.innerHTML = `
+    <div class="ev-sub">
+      <span>Facts <span class="count">${factList.length}</span></span>
+      <span class="hint" title="view.facts with at \u2264 this step's timestamp, last 8">\u2264 step \xB7 last 8</span>
+    </div>
+    ${factsBlock}
+    <div class="ev-sub">
+      <span>Executions <span class="count">${execList.length}</span></span>
+      <span class="hint" title="Snapshot match, or timestamp within 60 s when the execution's snapshot is off this timeline">same step \xB7 \xB160 s</span>
+    </div>
+    ${execsBlock}`;
+}
+function factMarkup(fact) {
+  const detail = factDetail(fact);
+  return `<li class="fact">
+    <div class="fact-line">
+      <span class="chip kind-${factKindClass(fact.kind)}">${esc(fact.kind)}</span>
+      <code class="seq">#${fact.seq}</code>
+      <span class="time" title="${esc(fullTime(fact.at))}">${clockOf(fact.at)}</span>
+    </div>
+    <div class="fact-sub"><code>${esc(fact.subject)}</code>${detail === "" ? "" : ` <span>${esc(detail)}</span>`}</div>
+  </li>`;
+}
+function factDetail(fact) {
+  let parsed;
+  try {
+    parsed = JSON.parse(fact.payload);
+  } catch {
+    return truncate(fact.payload, 90);
+  }
+  if (typeof parsed !== "object" || parsed === null) {
+    return truncate(fact.payload, 90);
+  }
+  const payload = parsed;
+  const parts = [];
+  const capability = text(payload.capability);
+  const target = text(payload.target);
+  const grantee = text(payload.grantee);
+  const action = text(payload.action);
+  const refusal = text(payload.refusal);
+  const reason = text(payload.reason);
+  const error = text(payload.error);
+  if (capability !== null && target !== null) parts.push(`${capability} ${target}`);
+  else if (capability !== null) parts.push(capability);
+  else if (target !== null) parts.push(target);
+  if (action !== null && grantee !== null) parts.push(`${action} ${grantee}`);
+  else if (grantee !== null) parts.push(grantee);
+  if (refusal !== null && refusal !== "none") parts.push(`refusal: ${refusal}`);
+  if (reason !== null) parts.push(reason);
+  if (error !== null) parts.push(truncate(error, 70));
+  return truncate(parts.join(" \xB7 "), 120);
+}
+function text(value) {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+function execMarkup(row) {
+  const refused = row.refusal !== "" && row.refusal !== "none" ? `<span class="refusal">${esc(row.refusal)}</span>` : "";
+  const task = row.task_id === null ? "" : `<span class="task-tag" title="Task ${esc(row.task_id)}">${esc(shortId(row.task_id))}</span>`;
+  return `<li class="exec">
+    <div class="exec-line">
+      <span class="chip status-${esc(row.status)}">${esc(row.status)}</span>
+      <code class="cap">${esc(row.capability)}</code>
+      <span class="time" title="${esc(fullTime(row.at))}">${clockOf(row.at)}</span>
+    </div>
+    <div class="exec-sub"><code>${esc(row.target)}</code> ${refused} ${task}</div>
+  </li>`;
+}
+function paintEval() {
+  const host = byId("eval");
+  if (host === null) return;
+  const counts = {
+    succeeded: 0,
+    failed: 0,
+    denied: 0,
+    hangup: 0
+  };
+  for (const row of executions) counts[row.status] += 1;
+  const refusals = /* @__PURE__ */ new Map();
+  for (const row of executions) {
+    if (row.status !== "denied") continue;
+    const reason = row.refusal === "" || row.refusal === "none" ? "no reason recorded" : row.refusal;
+    refusals.set(reason, (refusals.get(reason) ?? 0) + 1);
+  }
+  const refusalRows = [...refusals.entries()].sort((a, b) => b[1] - a[1]).map(([reason, count]) => `<li><span>${esc(reason)}</span><b>${count}</b></li>`).join("");
+  const stats = ["succeeded", "failed", "denied", "hangup"].map((label) => `<div class="stat"><b>${counts[label]}</b><span>${label}</span></div>`).join("");
+  host.innerHTML = `
+    <div class="eval-grid">${stats}</div>
+    <p class="eval-fine">Derived from ${plural(executions.length, "execution")} returned by <code>/v1/view</code> (at most 50).</p>
+    <div class="eval-sub">Denial reasons</div>
+    ${refusalRows === "" ? `<p class="empty">No denials in this view.</p>` : `<ul class="refusal-list">${refusalRows}</ul>`}
+    <p class="eval-note">No evaluation runs yet \u2014 the frozen case table and result table are not implemented.</p>
+    <button class="btn" type="button" disabled
+      title="Run eval is unavailable: the frozen case table and result table are not implemented in this build.">Run eval</button>`;
+}
+function paintSelection() {
+  paintStep();
+  paintChanges();
+  paintScrub();
+  paintStripSelection();
+  paintEvidence();
+}
+function paintAll() {
+  paintTasks();
+  paintDims();
+  paintPolicy();
+  paintStep();
+  paintChanges();
+  paintScrub();
+  paintStrip();
+  paintEvidence();
+  paintEval();
+  paintStatus();
+}
+function buildDiffRows(lines) {
+  const full = [];
+  let oldNo = 0;
+  let newNo = 0;
+  let adds = 0;
+  let dels = 0;
+  for (const line of lines) {
+    if (line.kind === "same") {
+      oldNo += 1;
+      newNo += 1;
+      full.push({ kind: "same", text: line.text, oldNo, newNo });
+    } else if (line.kind === "del") {
+      oldNo += 1;
+      dels += 1;
+      full.push({ kind: "del", text: line.text, oldNo, newNo: null });
+    } else {
+      newNo += 1;
+      adds += 1;
+      full.push({ kind: "add", text: line.text, oldNo: null, newNo });
+    }
+  }
+  const keep = /* @__PURE__ */ new Set();
+  full.forEach((row, index2) => {
+    if (row.kind === "same") return;
+    const from = Math.max(0, index2 - DIFF_CONTEXT);
+    const to = Math.min(full.length - 1, index2 + DIFF_CONTEXT);
+    for (let around = from; around <= to; around += 1) keep.add(around);
+  });
+  const rows = [];
+  let index = 0;
+  while (index < full.length) {
+    if (keep.has(index)) {
+      rows.push(full[index]);
+      index += 1;
+      continue;
+    }
+    const start = index;
+    while (index < full.length && !keep.has(index)) index += 1;
+    const skipped = index - start;
+    rows.push({
+      kind: "gap",
+      text: `\u2026 ${skipped} unchanged ${skipped === 1 ? "line" : "lines"}`,
+      oldNo: null,
+      newNo: null
+    });
+  }
+  if (rows.length > MAX_DIFF_ROWS) {
+    return {
+      rows: rows.slice(0, MAX_DIFF_ROWS),
+      adds,
+      dels,
+      hidden: rows.length - MAX_DIFF_ROWS
+    };
+  }
+  return { rows, adds, dels, hidden: 0 };
+}
+async function openChange(change, force = false) {
+  const snapshot = selectedSnapshot();
+  if (snapshot === null) return;
+  const key = `${snapshot.snapshot_id}|${change.path}`;
+  const cached = diffCache.get(key);
+  if (cached !== void 0 && !force) {
+    openPath = change.path;
+    openDiff = cached;
+    paintChanges();
+    return;
+  }
+  const seq = diffSeq += 1;
+  openPath = change.path;
+  openDiff = { state: "loading" };
+  paintChanges();
+  const parent = snapshot.parent;
+  let before = "";
+  let after = "";
+  let beforeMissing = false;
+  let afterMissing = false;
+  try {
+    try {
+      after = await api.file(snapshot.snapshot_id, change.path);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) afterMissing = true;
+      else throw error;
+    }
+    if (parent === null) {
+      beforeMissing = true;
+    } else {
+      try {
+        before = await api.file(parent, change.path);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) beforeMissing = true;
+        else throw error;
+      }
+    }
+  } catch (error) {
+    if (seq !== diffSeq) return;
+    openDiff = { state: "error", message: describe(error) };
+    paintChanges();
+    return;
+  }
+  if (seq !== diffSeq) return;
+  if (openPath !== change.path) return;
+  if (selectedSnapshot()?.snapshot_id !== snapshot.snapshot_id) return;
+  const built = buildDiffRows(lineDiff(before, after));
+  const ready = {
+    state: "ready",
+    rows: built.rows,
+    adds: built.adds,
+    dels: built.dels,
+    hidden: built.hidden,
+    beforeMissing,
+    afterMissing
+  };
+  diffCache.set(key, ready);
+  openDiff = ready;
+  paintChanges();
+}
+function toggleChange(path) {
+  if (openPath === path) {
+    openPath = null;
+    openDiff = null;
+    diffSeq += 1;
+    paintChanges();
+    return;
+  }
+  const change = selectedSnapshot()?.changes.find((row) => row.path === path);
+  if (change === void 0) return;
+  void openChange(change);
+}
+function retryDiff() {
+  const snapshot = selectedSnapshot();
+  if (snapshot === null || openPath === null) return;
+  const change = snapshot.changes.find((row) => row.path === openPath);
+  if (change !== void 0) void openChange(change, true);
+}
+function stopPlayback() {
+  if (playTimer !== null) {
+    window.clearInterval(playTimer);
+    playTimer = null;
+  }
+  playing = false;
+}
+function selectStep(index, options = {}) {
+  if (snapshots.length === 0) return;
+  const bounded = Math.min(Math.max(index, 0), snapshots.length - 1);
+  if (options.keepPlaying !== true) stopPlayback();
+  if (bounded !== selected) {
+    selected = bounded;
+    openPath = null;
+    openDiff = null;
+    diffSeq += 1;
+  }
+  paintSelection();
+}
+function stepBy(delta) {
+  if (snapshots.length === 0) return;
+  selectStep(selected + delta);
+}
+function advance() {
+  if (!playing) return;
+  if (selected >= snapshots.length - 1) {
+    stopPlayback();
+    paintSelection();
+    return;
+  }
+  selectStep(selected + 1, { keepPlaying: true });
+  if (selected >= snapshots.length - 1) {
+    stopPlayback();
+    paintSelection();
+  }
+}
+function togglePlay() {
+  if (playing) {
+    stopPlayback();
+    paintSelection();
+    return;
+  }
+  if (snapshots.length < 2) return;
+  if (isLatest()) {
+    selectStep(0, { keepPlaying: true });
+  }
+  playing = true;
+  playTimer = window.setInterval(advance, PLAY_MS);
+  paintSelection();
+}
+function goLatest() {
+  if (snapshots.length === 0) return;
+  selectStep(latestIndex());
+}
+function selectTask(taskId) {
+  selectedTask = taskId;
+  paintTasks();
+  paintStrip();
+  paintEvidence();
+  paintStep();
+  paintChanges();
+  if (taskId === null) return;
+  const mine = executions.filter((row) => row.task_id === taskId);
+  if (mine.length === 0) {
+    setStatus(`No executions recorded for ${taskLabel(taskId)} in this view.`);
+    return;
+  }
+  const steps = mine.map((row) => indexOfSnapshot(row.snapshot)).filter((index) => index >= 0);
+  if (steps.length === 0) {
+    setStatus(`${taskLabel(taskId)} has no step on this timeline.`);
+    return;
+  }
+  selectStep(Math.max(...steps));
+}
+function toggleInbox() {
+  inboxOpen = !inboxOpen;
+  const old = document.getElementById("inbox");
+  if (old !== null) old.outerHTML = inboxMarkup(inboxOpen, tasks);
+}
+root.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target.closest("#inbox") !== null) {
+    toggleInbox();
+    return;
+  }
+  const action = target.closest("[data-act]")?.dataset.act;
+  if (action !== void 0) {
+    if (action === "prev") stepBy(-1);
+    else if (action === "next") stepBy(1);
+    else if (action === "play") togglePlay();
+    else if (action === "end") goLatest();
+    else if (action === "retry-diff") retryDiff();
+    return;
+  }
+  const pathButton = target.closest("[data-path]");
+  if (pathButton !== null) {
+    toggleChange(pathButton.dataset.path ?? "");
+    return;
+  }
+  const stepButton = target.closest("[data-step]");
+  if (stepButton !== null) {
+    const index = Number(stepButton.dataset.step);
+    if (Number.isFinite(index)) selectStep(index);
+    return;
+  }
+  const taskButton = target.closest("[data-task]");
+  if (taskButton !== null) {
+    const id = taskButton.dataset.task ?? "";
+    selectTask(id === "" ? null : id);
+  }
+});
+root.addEventListener("input", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) return;
+  if (target.id === "task-filter") {
+    taskQuery = target.value;
+    paintTasks();
+    return;
+  }
+  if (target.id === "range") {
+    const index = Number(target.value);
+    if (Number.isFinite(index)) selectStep(index);
+  }
+});
+root.addEventListener("change", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) return;
+  const dim = target.dataset.dim;
+  if (dim === void 0) return;
+  const value = target.dataset.value ?? "";
+  if (dim === "cap") {
+    if (target.checked) dimCaps.add(value);
+    else dimCaps.delete(value);
+  } else if (dim === "path") {
+    if (target.checked) dimPaths.add(value);
+    else dimPaths.delete(value);
+  } else {
+    return;
+  }
+  paintStrip();
+  paintChanges();
+  paintStep();
+});
+function isTypingTarget(target) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+}
+document.addEventListener("keydown", (event) => {
+  const target = event.target;
+  if (target instanceof Element && target.closest("#inbox") !== null) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      toggleInbox();
+    }
+    return;
+  }
+  if (isTypingTarget(target)) return;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === " ") {
+    event.preventDefault();
+    togglePlay();
+    return;
+  }
+  if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    stepBy(-1);
+    return;
+  }
+  if (event.key === "ArrowRight") {
+    event.preventDefault();
+    stepBy(1);
+    return;
+  }
+  if (event.key === "End") {
+    event.preventDefault();
+    goLatest();
+  }
+});
+function applyView(view) {
+  snapshots = [...view.snapshots].sort((a, b) => a.ordinal - b.ordinal);
+  facts = [...view.facts].sort((a, b) => a.seq - b.seq);
+  executions = [...view.executions];
+  tasks = [...view.tasks];
+  paths = [...view.paths];
+  current = view.current;
+  tick = view.tick ?? null;
+  const currentIndex = snapshots.findIndex((row) => row.snapshot_id === current);
+  selected = currentIndex >= 0 ? currentIndex : snapshots.length - 1;
+  if (selectedTask !== null && !tasks.some((row) => row.task_id === selectedTask)) {
+    selectedTask = null;
+  }
+}
+async function load() {
+  try {
+    const view = await api.view(200);
+    applyView(view);
+    readFailed = false;
+    connected = true;
+    status = `${plural(snapshots.length, "snapshot")} \xB7 ${plural(executions.length, "execution")} \xB7 ${plural(facts.length, "fact")}`;
+  } catch (error) {
+    readFailed = true;
+    connected = false;
+    status = `offline \u2014 ${describe(error)}`;
+    toolsLoaded = false;
+    grantsLoaded = false;
+    approvalsLoaded = false;
+    paintShell();
+    paintAll();
+    return;
+  }
+  const [toolResult, grantResult, approvalResult] = await Promise.allSettled([
+    api.tools(),
+    api.grants(),
+    api.approvals("open")
+  ]);
+  const failures = [];
+  toolsLoaded = toolResult.status === "fulfilled";
+  grantsLoaded = grantResult.status === "fulfilled";
+  approvalsLoaded = approvalResult.status === "fulfilled";
+  if (toolResult.status === "fulfilled") tools = toolResult.value.tools;
+  else failures.push(`tools: ${describe(toolResult.reason)}`);
+  if (grantResult.status === "fulfilled") grants = grantResult.value.grants;
+  else failures.push(`grants: ${describe(grantResult.reason)}`);
+  if (approvalResult.status === "fulfilled") approvals = approvalResult.value.approvals;
+  else failures.push(`approvals: ${describe(approvalResult.reason)}`);
+  if (failures.length > 0) status = `${status} \xB7 ${failures.join(" \xB7 ")}`;
+  paintShell();
+  paintAll();
+}
+async function probeHealth() {
+  try {
+    const response = await fetch("/v1/health", {
+      headers: { Authorization: `Bearer ${token2}` }
+    });
+    const reachable = response.ok && !readFailed;
+    if (!reachable) {
+      connected = false;
+      if (!readFailed) status = "offline";
+      paintStatus();
+      return;
+    }
+    if (!connected) {
+      connected = true;
+      paintStatus();
+    }
+  } catch {
+    connected = false;
+    if (!readFailed) status = "offline";
+    paintStatus();
+  }
+}
+async function boot() {
+  await load();
+  await probeHealth();
+}
+paintShell();
+paintAll();
+void boot();
+//# sourceMappingURL=assay.js.map

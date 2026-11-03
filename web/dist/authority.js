@@ -156,10 +156,10 @@ function faceNav(active) {
     return `<a${cls} href="${href}"${t}>${label}</a>`;
   };
   return `<nav class="faces" aria-label="Faces">
-    ${item("search", "/search", "Search", "Every content that ever existed, with its tick")}
+    ${item("assay", "/assay", "Assay", "Surveillance-style replay: scrub a run, see what changed")}
     ${item("edit", "/edit", "Edit")}
     ${item("brief", "/brief", "Brief")}
-    ${item("assay", "/assay", "Assay", "Design prototype v0.1 \u2014 not kernel-backed")}
+    ${item("search", "/search", "Search", "Every content that ever existed, with its tick")}
     ${item("authority", "/authority", "Access", "Grants and tokens \u2014 who may do what")}
   </nav>`;
 }

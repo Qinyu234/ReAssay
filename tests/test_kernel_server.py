@@ -882,3 +882,12 @@ def test_the_search_page_is_served_with_the_token(server: KernelServer) -> None:
     assert "text/html" in headers["content-type"]
     assert isinstance(body, bytes)
     assert server.token.encode() in body
+
+
+def test_the_assay_page_is_served_with_the_token(server: KernelServer) -> None:
+    status, body, headers = _request(server, "GET", "/assay", token=False)
+
+    assert status == 200
+    assert "text/html" in headers["content-type"]
+    assert isinstance(body, bytes)
+    assert server.token.encode() in body

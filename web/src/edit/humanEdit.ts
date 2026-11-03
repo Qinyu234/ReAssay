@@ -53,7 +53,11 @@ function applyInsert(doc: string, line: number, text: string): string {
 
 /**
  * Replace inclusive 1-based lines [fromLine, toLine] with newText
- * (empty = delete). Inverse restores oldText over the post-edit span.
+ * (empty = delete). The inverse restores oldText over the post-edit span.
+ *
+ * `fullDocBefore` is only needed for a multi-line deletion: a single `insert`
+ * cannot restore a block, so the exact inverse is a `write` of the pre-edit
+ * document. Callers that omit it accept the limited first-line insert.
  */
 export function replaceLinesOp(
   path: string,
@@ -61,6 +65,7 @@ export function replaceLinesOp(
   toLine: number,
   newText: string,
   oldText: string,
+  fullDocBefore?: string,
 ): HumanOp {
   const newCount = newText === "" ? 0 : splitLines(newText).length;
   const command =
@@ -72,19 +77,12 @@ export function replaceLinesOp(
   if (newCount === 0) {
     // Deleted a span. Restore at fromLine.
     if (oldText === "") {
-      inverse = buildReplaceLines(path, fromLine, fromLine, "");
+      inverse = buildInsertLine(path, fromLine, "");
     } else if (!oldText.includes("\n")) {
       inverse = buildInsertLine(path, fromLine, oldText);
-    } else if (fromLine === 1) {
-      // May restore onto empty file — single write is the honest inverse.
-      inverse = buildWrite(path, oldText);
+    } else if (fullDocBefore !== undefined) {
+      inverse = buildWrite(path, fullDocBefore);
     } else {
-      // Insert first line then the rest is local; kernel gets write of joined
-      // restore via replace of the line now at fromLine if present — use write
-      // of full doc only when we cannot express; prefer insert+edit in apply.
-      inverse = buildWrite(path, ""); // placeholder overwritten by session sync
-      // Better inverse command: replace line at fromLine with oldText + that line
-      // is wrong. Keep write of restored prefix only when empty; else insert first.
       inverse = buildInsertLine(path, fromLine, splitLines(oldText)[0]!);
     }
   } else {
@@ -101,9 +99,10 @@ export function replaceLinesOp(
     revert: (doc) => {
       if (newCount === 0) {
         const lines = splitLines(doc);
+        const restore = oldText === "" ? [""] : splitLines(oldText);
         return joinLines([
           ...lines.slice(0, fromLine - 1),
-          ...splitLines(oldText),
+          ...restore,
           ...lines.slice(fromLine - 1),
         ]);
       }
@@ -150,17 +149,22 @@ export function opFromDocs(
     endB -= 1;
   }
   const fromLine = start + 1;
+  const oldCount = endA >= start ? endA - start + 1 : 0;
+  const newCount = endB >= start ? endB - start + 1 : 0;
   const oldText = endA >= start ? joinLines(a.slice(start, endA + 1)) : "";
   const newText = endB >= start ? joinLines(b.slice(start, endB + 1)) : "";
 
+  // A bare newline: `insert` an empty line. Without this the only honest
+  // description would be a whole-file write.
+  if (oldCount === 0 && newCount === 1 && oldText === "" && newText === "") {
+    return insertLineOp(path, fromLine, "");
+  }
   if (oldText === "" && newText !== "" && !newText.includes("\n")) {
     return insertLineOp(path, fromLine, newText);
   }
   if (oldText === "" && newText !== "") {
-    // Multi-line insert at fromLine: replace empty by inserting block.
-    // Represent as replace of 0 lines via delete_lines inverse style:
-    // use replaceLinesOp with toLine = fromLine - 1 impossible — instead
-    // replace the following line if any, or write.
+    // Multi-line insert: there is no `insert` for a block, so fold it into the
+    // nearest existing line. The inverse is then the replace that removes it.
     if (a.length === 0) {
       return {
         kind: "write",
@@ -182,7 +186,7 @@ export function opFromDocs(
   }
   if (oldText !== "") {
     const toLine = endA + 1;
-    return replaceLinesOp(path, fromLine, toLine, newText, oldText);
+    return replaceLinesOp(path, fromLine, toLine, newText, oldText, before);
   }
   return null;
 }
@@ -202,7 +206,22 @@ export class EditSession {
   }
 
   noteChange(next: string): HumanOp | null {
-    const op = opFromDocs(this.path, this.doc, next);
+    const before = this.doc;
+    let op = opFromDocs(this.path, before, next);
+    if (op === null && before !== next) {
+      // Some document changes have no honest line-diff form (for example
+      // deleting a line that was already empty). A whole-file `write` is a
+      // real instruction with a real inverse, so nothing is left only in the
+      // browser — the local buffer never becomes the authority.
+      op = {
+        kind: "write",
+        path: this.path,
+        command: buildWrite(this.path, next),
+        inverse: buildWrite(this.path, before),
+        apply: () => next,
+        revert: () => before,
+      };
+    }
     this.doc = next;
     if (op === null) return null;
     this.undoStack.push(op);
@@ -242,7 +261,12 @@ export class EditSession {
     return batch;
   }
 
-  markSynced(): void {
-    this.baseline = this.doc;
+  /**
+   * Move the "synced" point. `doc` is the document the just-submitted batch
+   * produced; passing it keeps edits typed while a sync was in flight marked
+   * dirty instead of silently accepting them as synced.
+   */
+  markSynced(doc: string = this.doc): void {
+    this.baseline = doc;
   }
 }
