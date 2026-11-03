@@ -158,6 +158,11 @@ meta    := @name=value
    不是"换成空行"），就退成 `write <path> "<旧正文>"`——**仍然逐字节精确**，
    只是不如一段 `edit` 好看。
 
+**别和 2026-10-26 原型的 `forward` / `backward` 混起来。** 那两个词在已删的
+`metronome.py` 里指**同一对指令的两种执行顺序**（`a 再 b` vs `b 再 a`，结果不同
+就是冲突，见 `archive/2026-10-26-requirements-reset/02-design.md` §10.1）。这里的
+forward / reverse 是**一条指令与它的逆**——两件不同的事，只是名字像。
+
 **已经接了（2026-11-03）**：`Kernel.submit` 在成功之后立刻构造逆指令，并把
 **forward 与 reverse 两张表**各写一行（同一个 `action_id`）：
 

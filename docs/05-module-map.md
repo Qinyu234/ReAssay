@@ -939,8 +939,15 @@ import——不连 `kernel/__init__.py` 的重导出都没有调用方。删之�
 | `io_gate.py` | 211 | I/O 面：截取 / 切分 / 截断 / 类型注册 | kernel 里没有 I/O 面（指令从 HTTP 直进） |
 | `record.py` | 252 | 两段式历史：`pending` → `resolved` | `kernel/actions.py` 的三态 + `facts.py` 的哈希链是现行做法 |
 | `runners.py` | 68 | `run_bash`：`subprocess.run(shell=True)` | **与 01 §6.3 相反**（用户已定 `shell=False`、只跑注册项）。删掉它顺带消掉了一处"唯一能执行的地方恰好违反已定方向" |
-| `sandbox.py` | 132 | 三种 `SandboxMode` + `Backend` 协议 | `kernel/appcontainer.py` 是现行的 OS 门 |
+| `sandbox.py` | 132 | 三种 `SandboxMode` + `Backend` 协议 + **没后端就 `SandboxUnavailableError`**（fail-closed） | **只留下了强制那一层**：`kernel/appcontainer.py` 的 `AppContainerSandbox.run(argv)` / `probe()` / `AppContainerUnavailable`（不可用就拒绝，不降级裸跑）。**策略层（模式枚举、后端选择、`SandboxUnavailableError`）现在没有**——它只在"要有 `run_exec`"时才需要，当前执行类零工具（06 §1） |
 | `judgment.py` | 54 | `EvidenceRuleMissing` + `authority_is_unresolved()` | `EvidenceRuleMissing` **留下并搬进 `kernel/evidence.py`**，其余删掉 |
+
+**2026-11-03 复核（用户：「sandbox 这种说不定早就有了」）**：确实有，但只有一层。
+`appcontainer.py` 是**执行边界**（真起进程、Low IL 如实拒绝）；被删的 `sandbox.py`
+是**策略层**（三种模式 / 选后端 / fail-closed 错误类型）。所以"没有沙箱"的说法
+不对，"沙箱已完整"也不对：**能强制，但没有模式与后端选择**。恢复它的触发条件是
+做 `run_exec`（第一个真的执行外部命令的前缀）——那时 `run_exec` 必须先过
+`SandboxMode` 判定，再走 `AppContainerSandbox`。
 
 **唯一被留下的东西**：`EvidenceRuleMissing`——语义核验"规则未定所以不判断"用的类型。
 它现在住在唯一使用它的地方，不再依赖原型。
