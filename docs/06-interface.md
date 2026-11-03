@@ -365,7 +365,60 @@ payload 带 `action=issue\|revoke`），于是"谁在什么时候给了谁什么
 回滚没有第二个身份：`POST /v1/rollback` 以**发起者**的身份跑（原来的
 `human:rollback` 默认值已删，它等于一个谁都能冒充的特权主体）。
 
-**还没做的**：待批准队列（被拒即终止，没有"挂起等人点允许"）。
+### 审批：请求活下来，等人回答（2026-11-03）
+
+没有授权时不再直接终止：**开一张请求、把 `approval_id` 交回调用方**，等人在
+`/authority` 页里点允许/拒绝。形状照 Kubernetes CSR（证据见
+[research/evidence/p0-1](research/evidence/p0-1-approval-queue.md)）。
+
+```text
+POST /v1/commands                    → 200 denied + "approval_id": "ap_…"
+GET  /v1/approvals?state=open        → 待处理（pending + approved），模型只看自己的
+POST /v1/approvals/<id>/decide       → {decision: approved|denied|cancelled|revoked, comment?}
+POST /v1/approvals/<id>/resume       → 把**批准过的那条指令**原样再交一次
+```
+
+**状态是投影，不是字段**（文件里只有三种事件，只追加）：
+
+```text
+（无）─requested─► pending ─approved─► approved ─consumed─► consumed（终）
+                     │                    │
+                     ├─denied─► denied（终）  ├─revoked─► revoked（终）
+                     └─cancelled─► cancelled（终）
+
+pending 且 now ≥ expires_at → expired（终，**读时算，不落盘**）
+```
+
+八条规则：
+
+1. **决定不可撤销、不可改判**：`approved` 与 `denied` 互斥；已批准只能 `revoked`
+   （再要批准就重新申请，不复用旧单——否则 `policy_snapshot` 会失真）。
+2. **不能批自己**：`decided_by == 请求的 subject` 直接拒绝（GitHub 的
+   "Prevent self-review"；K8s 靠 RBAC 不给权限，我们显式校验）。
+3. **只有人能批**：`human:` 才能 `decide`，`model:` 是 `403 not_an_administrator`。
+4. **一次批准只对一条指令有效**：执行前比对 `command_digest`，批了 A 拿来跑 B
+   一律拒绝（同能力、同路径也不行）。
+5. **一次消费**：成功才写 `consumed`；失败留在 `approved` 可以再试；第二次 `resume`
+   返回 400。
+6. **过期在读取时判定**：没有后台扫描线程；`expires_at` 默认 15 分钟。
+7. **同一主体对同一指令不重复开单**：模型重试拿到同一个 `approval_id`。
+8. **批准不等于发 grant**：`resume` 绕过 `GrantLedger`，只对这一次有效；`AUTHORIZATION`
+   事实里记 `approval_id`、`grant_id` 为 `null`。授权表仍回答"长期允许什么"。
+
+`approvals.jsonl` 一行一个事件：
+
+```jsonc
+{"kind":"requested","approval_id":"ap_…","action_id":"…","command":"write docs/a.md \"x\"",
+ "capability":"write","target":"docs/a.md","subject":"model:planner",
+ "requested_at":1762256462.31,"expires_at":1762257362.31,"reason":"…（no_grant）"}
+{"kind":"decided","approval_id":"ap_…","decision":"approved","decided_by":"human:web",
+ "decided_at":1762256470.02,"comment":"本次允许"}
+{"kind":"consumed","approval_id":"ap_…","consumed_at":1762256470.4,"result":"write docs/a.md -> …"}
+```
+
+**还没做的**：批准权按路径/能力细分（现在只要是人就能批全部）；`auto approved`
+与 `break-glass`；批准前的"预算/成本"展示。
+
 
 ---
 

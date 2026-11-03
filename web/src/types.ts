@@ -220,3 +220,37 @@ export interface ToolList {
   count: number;
   tools: ToolRow[];
 }
+
+/** 一张待批准请求（事件投影出来的状态，**不是字段**）。 */
+export interface ApprovalRow {
+  approval_id: string;
+  action_id: string;
+  command: string;
+  command_digest: string;
+  capability: string;
+  target: string;
+  subject: string;
+  requested_at: number;
+  expires_at: number;
+  reason: string;
+  state:
+    | "pending"
+    | "approved"
+    | "consumed"
+    | "denied"
+    | "revoked"
+    | "cancelled"
+    | "expired";
+  decision: string | null;
+  decided_by: string | null;
+  decided_at: number | null;
+  comment: string;
+  consumed_at: number | null;
+  consume_result: string | null;
+}
+
+export interface ApprovalList {
+  count: number;
+  state: string;
+  approvals: ApprovalRow[];
+}

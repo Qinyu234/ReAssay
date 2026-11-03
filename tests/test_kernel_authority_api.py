@@ -289,3 +289,129 @@ def test_the_body_may_restate_its_own_subject(tmp_path: Path) -> None:
     )
 
     assert _json(result)["status"] == "ok"
+
+
+# ---------------------------------------------------------------- 审批
+
+
+def test_a_denied_write_shows_up_in_the_approval_queue(
+    tmp_path: Path,
+) -> None:
+    api = _api(tmp_path)
+
+    result = api.dispatch(
+        "POST",
+        "/v1/commands",
+        json.dumps({"command": 'write docs/a.md "x"'}).encode("utf-8"),
+        subject="model:planner",
+    )
+    body = _json(result)
+    assert body["status"] == "denied"
+    assert body["approval_id"].startswith("ap_")
+
+    listed = _json(
+        api.dispatch("GET", "/v1/approvals", b"", subject="human:web")
+    )
+    assert listed["count"] == 1
+    assert listed["approvals"][0]["state"] == "pending"
+    assert listed["approvals"][0]["command"] == 'write docs/a.md "x"'
+
+
+def test_a_model_only_sees_its_own_approvals(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+    api.dispatch(
+        "POST",
+        "/v1/commands",
+        json.dumps({"command": 'write docs/a.md "x"'}).encode("utf-8"),
+        subject="model:planner",
+    )
+
+    listed = _json(
+        api.dispatch("GET", "/v1/approvals", b"", subject="model:other")
+    )
+
+    assert listed["count"] == 0
+
+
+def test_only_a_human_decides_and_self_review_is_refused(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+    approval_id = _json(
+        api.dispatch(
+            "POST",
+            "/v1/commands",
+            json.dumps({"command": 'write docs/a.md "x"'}).encode("utf-8"),
+            subject="model:planner",
+        )
+    )["approval_id"]
+
+    with pytest.raises(ApiError) as caught:
+        api.dispatch(
+            "POST",
+            f"/v1/approvals/{approval_id}/decide",
+            json.dumps({"decision": "approved"}).encode("utf-8"),
+            subject="model:planner",
+        )
+    assert caught.value.status == 403
+
+
+def test_approve_then_resume_runs_the_stored_command(tmp_path: Path) -> None:
+    api = _api(tmp_path)
+    approval_id = _json(
+        api.dispatch(
+            "POST",
+            "/v1/commands",
+            json.dumps({"command": 'write docs/a.md "x"'}).encode("utf-8"),
+            subject="model:planner",
+        )
+    )["approval_id"]
+
+    decided = api.dispatch(
+        "POST",
+        f"/v1/approvals/{approval_id}/decide",
+        json.dumps({"decision": "approved", "comment": "ok"}).encode("utf-8"),
+        subject="human:web",
+    )
+    assert decided.status == 200
+    assert _json(decided)["state"] == "approved"
+
+    resumed = api.dispatch(
+        "POST", f"/v1/approvals/{approval_id}/resume", b"", subject="human:web"
+    )
+    assert resumed.status == 200
+    body = _json(resumed)
+    assert body["status"] == "ok"
+    assert body["approval_id"] == approval_id
+
+    again = api.dispatch(
+        "POST", f"/v1/approvals/{approval_id}/resume", b"", subject="human:web"
+    )
+    assert again.status == 400
+
+
+def test_a_stranger_cannot_resume_someone_elses_approval(
+    tmp_path: Path,
+) -> None:
+    api = _api(tmp_path)
+    approval_id = _json(
+        api.dispatch(
+            "POST",
+            "/v1/commands",
+            json.dumps({"command": 'write docs/a.md "x"'}).encode("utf-8"),
+            subject="model:planner",
+        )
+    )["approval_id"]
+    api.dispatch(
+        "POST",
+        f"/v1/approvals/{approval_id}/decide",
+        json.dumps({"decision": "approved"}).encode("utf-8"),
+        subject="human:web",
+    )
+
+    with pytest.raises(ApiError) as caught:
+        api.dispatch(
+            "POST",
+            f"/v1/approvals/{approval_id}/resume",
+            b"",
+            subject="model:other",
+        )
+    assert caught.value.status == 403

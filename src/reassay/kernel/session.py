@@ -43,6 +43,7 @@ from .budget import (
 )
 from .evidence import ArtifactVerifier, Evidence, Verification, Verifier
 from .facts import FactKind, FactLog
+from .approvals import Approval, ApprovalLog, ApprovalState, command_digest
 from .grants import (
     Capability,
     CapabilityRegistry,
@@ -331,6 +332,13 @@ class Result:
     """**最小重放指令**：把这次改变重做一遍的最短指令（可能多条），
     加它依据的基线快照。只对改世界的动作有值（06 §9）。"""
 
+    approval_id: str | None = None
+    """未授权时开的审批单号。**没有审批队列 / 不是授权拒绝时为 `None`。**
+
+    它是"这次被拒了，但可以等人批"的唯一凭据；批准后用
+    `POST /v1/approvals/<id>/resume` 把**同一条指令**再交一次。
+    """
+
     inverse: str | None = None
     """**逆指令文本**：执行那一刻由 `Tool.inverse` 构造出来的那条命令。
 
@@ -410,8 +418,12 @@ class Kernel:
         persist_snapshot: Callable[[StateSnapshot], None] | None = None,
         secrets: SecretScope | None = None,
         commands: "kernel_commands.CommandLog | None" = None,
+        approvals: ApprovalLog | None = None,
     ) -> None:
         self._workspace = workspace
+        # **待批准队列**：没有它时，未授权就是终态（旧行为，测试与 CLI 用）。
+        # 给了它，未授权会先开一张请求，再把 `approval_id` 交回调用方。
+        self._approvals = approvals
         self._persist_snapshot = persist_snapshot
         # **两张表**（用户 2026-11-03）：forward 记发生了什么，reverse 记怎么撤回去。
         # 记忆默认只在内存；落盘版本由 `persist.open_kernel` 传进来（两个 JSONL）。
@@ -553,6 +565,11 @@ class Kernel:
     def grant_revoked_at(self, grant_id: str) -> float | None:
         return self._ledger.revoked_at(grant_id)
 
+    @property
+    def approvals(self) -> ApprovalLog | None:
+        """**待批准队列**。没有接时是 `None`（未授权就是终态）。"""
+        return self._approvals
+
     def ledger_get(self, grant_id: str) -> Grant:
         """按 id 取一条已发 grant。**没有就抛 `InvalidGrant`。**"""
         return self._ledger.get(grant_id)
@@ -605,8 +622,14 @@ class Kernel:
 
     # ------------------------------------------------------------- 提交
 
-    def submit(self, request: Request) -> Result:
+    def submit(
+        self, request: Request, *, permit: Approval | None = None
+    ) -> Result:
         """一次提交 = **一拍里的一次动作**。
+
+        `permit` 是一张**已批准的审批单**：它替 `GrantLedger` 回答"这一次为什么可以"，
+        但只对这一条指令（摘要相同）、这一个主体、一次有效。授权表仍然回答
+        "长期允许什么"，两者不互相替代。
 
         带 `request.pin` 时（心跳起跳定过基线），**所有判定都用拍初快照**：
         写仍然对拍初快照做"必须是当前快照"的检查——这就是"**每次都看起跳**"：
@@ -716,24 +739,48 @@ class Kernel:
                         detail="写基线已过期；重读当前快照后再提交。",
                     ),
                 )
-            try:
-                grant = self._ledger.authorize(
-                    subject=request.subject,
-                    capability=capability,
-                    path=request.target,
-                    cost=request.quote.amount if request.quote is not None else 0,
-                    now=now,
-                    snapshot=request.snapshot,
-                )
-            except Denied as exc:
-                return self._deny(
-                    request,
-                    trace,
-                    snapshot,
-                    Refusal.UNAUTHORIZED,
-                    str(exc),
-                    denial=exc.denial,
-                )
+            if permit is not None:
+                # **一次批准只能用一次**，且必须对上：主体、能力、目标、指令摘要。
+                # 少一项都算"批的是另一件事"，不执行。
+                problem = self._permit_problem(permit, request, capability, now=now)
+                if problem is not None:
+                    return self._deny(
+                        request,
+                        trace,
+                        snapshot,
+                        Refusal.UNAUTHORIZED,
+                        problem,
+                        approval_id=permit.approval_id,
+                    )
+                grant = None
+            else:
+                try:
+                    grant = self._ledger.authorize(
+                        subject=request.subject,
+                        capability=capability,
+                        path=request.target,
+                        cost=request.quote.amount if request.quote is not None else 0,
+                        now=now,
+                        snapshot=request.snapshot,
+                    )
+                except Denied as exc:
+                    approval_id = self._request_approval(
+                        request=request,
+                        capability=capability.name,
+                        reason=str(exc),
+                        decision=exc.denial.value,
+                        now=now,
+                        action_id=self._action_id(request, trace),
+                    )
+                    return self._deny(
+                        request,
+                        trace,
+                        snapshot,
+                        Refusal.UNAUTHORIZED,
+                        str(exc),
+                        denial=exc.denial,
+                        approval_id=approval_id,
+                    )
         else:
             grant = None
 
@@ -812,14 +859,17 @@ class Kernel:
                 request, trace, snapshot, Refusal.DUPLICATE_ACTION, str(exc)
             )
 
-        if grant is not None:
+        if grant is not None or permit is not None:
             self._facts.append(
                 kind=FactKind.AUTHORIZATION,
                 subject=request.subject,
                 snapshot=snapshot,
                 trace_id=trace.trace_id,
                 payload=_payload(
-                    grant_id=grant.grant_id,
+                    grant_id=grant.grant_id if grant is not None else None,
+                    approval_id=(
+                        permit.approval_id if permit is not None else None
+                    ),
                     capability=capability.name,
                     target=request.target,
                     source=request.source.value,
@@ -1036,6 +1086,11 @@ class Kernel:
                 detail=billing_error,
                 inverse=inverse_text,
             )
+        if permit is not None and self._approvals is not None:
+            # **一次批准只消费一次**：成功才算用掉；失败留在 approved，可以再试。
+            self._approvals.consume(
+                permit.approval_id, now=now, result=outcome.detail
+            )
         return Result(
             status=ResultStatus.OK,
             trace=trace,
@@ -1047,7 +1102,82 @@ class Kernel:
             detail=outcome.detail,
             replay=outcome.replay,
             inverse=inverse_text,
+            approval_id=permit.approval_id if permit is not None else None,
         )
+
+    # ------------------------------------------------------------- 审批
+
+    def _action_id(self, request: Request, trace: TraceContext) -> str:
+        """幂等键同名的那条 id。**审批与 forward 记录指向同一个 action。**"""
+        if request.idempotency_key is not None:
+            return request.idempotency_key
+        return f"{trace.trace_id}:{trace.span_id}"
+
+    def _request_approval(
+        self,
+        *,
+        request: Request,
+        capability: str,
+        reason: str,
+        decision: str,
+        now: float,
+        action_id: str,
+    ) -> str | None:
+        """未授权时开一张审批单。**同一主体对同一指令不重复开单。**"""
+        if self._approvals is None:
+            return None
+        command = request.command or ""
+        if not command.strip():
+            # 没有指令原文就没法"重放原指令"——这种拒绝不该进审批队列。
+            return None
+        existing = self._approvals.pending_for(
+            subject=request.subject, digest=command_digest(command), now=now
+        )
+        if existing is not None:
+            return existing.approval_id
+        approval = self._approvals.request(
+            command=command,
+            capability=capability,
+            target=request.target,
+            subject=request.subject,
+            action_id=action_id,
+            reason=f"{reason}（{decision}）",
+            now=now,
+        )
+        return approval.approval_id
+
+    def _permit_problem(
+        self,
+        permit: Approval,
+        request: Request,
+        capability: Capability,
+        *,
+        now: float,
+    ) -> str | None:
+        """检查这张审批单能不能替这次调用背书。**返回 `None` 才放行。**
+
+        校验放在**执行之前**（Temporal Update 的 validator 那条），失败不写世界；
+        其中摘要比对是硬的：批了 A 却拿来跑 B，哪怕同能力同路径也不行。
+        """
+        current = permit
+        if self._approvals is not None:
+            current = self._approvals.get(permit.approval_id)
+        state = current.state_at(now)
+        if state is not ApprovalState.APPROVED:
+            return f"审批 {current.approval_id!r} 不是可执行状态（{state.value}）。"
+        if current.subject != request.subject:
+            return (
+                f"审批属于 {current.subject!r}，这次调用是 {request.subject!r}。"
+            )
+        if current.capability != capability.name:
+            return (
+                f"审批的是能力 {current.capability!r}，这次是 {capability.name!r}。"
+            )
+        if current.target != request.target:
+            return f"审批的是 {current.target!r}，这次是 {request.target!r}。"
+        if current.digest != command_digest(request.command or ""):
+            return "指令与审批时的那一条不一致（摘要不同）；批准一次只对那一条有效。"
+        return None
 
     def _construct_inverse(
         self, capability: Capability, outcome: HandlerResult
@@ -1234,6 +1364,7 @@ class Kernel:
         denial: Denial | None = None,
         feedback: ConflictFeedback | None = None,
         reason: str | None = None,
+        approval_id: str | None = None,
     ) -> Result:
         self._facts.append(
             kind=FactKind.DENIAL,
@@ -1260,6 +1391,7 @@ class Kernel:
             refusal=refusal,
             feedback=feedback,
             reason=reason,
+            approval_id=approval_id,
         )
 
     def _feedback_for(

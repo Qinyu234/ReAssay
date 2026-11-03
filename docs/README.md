@@ -11,6 +11,16 @@
 
 ## 现在的状态
 
+2026-11-03（续二十九）：**检索回来了，先落「待批准队列」。** 人类把 16 份一手材料放进 `docs/research/evidence.zip`（已解到 [research/evidence/](research/evidence/README.md)，逐条结论与「采用 / 推迟 / 等拍板」写在那个 README 里）。P0 四条里，**P0-1 待批准队列当天落地**——它是我自己判的「不做就谈不上产品」那件：
+
+**形状照 Kubernetes CSR**（证据比了 polkit / K8s / GitHub Environments / GCP Access Approval / Temporal 五处）：**请求是持久对象，决定不可撤销且互斥，过期在读取时判定**。不抄 Temporal/LangGraph 的「进程内挂起」——它们的恢复靠重跑节点，我们的恢复必须靠重放**已存盘的指令**。
+
+落地：`kernel/approvals.py`（`Approval` + `ApprovalLog`：`approvals.jsonl` 只有 `requested` / `decided` / `consumed` 三个事件，**状态是投影**：`state_at(now)`，过期不落盘）；未授权时 `Kernel._request_approval` 开单并把 `approval_id` 放进 `Result`（同一主体对同一指令不重复开单，模型重试拿到同一张）；`POST /v1/approvals/<id>/decide` 只允许 `human:`、**不能批自己的**、已批准只能 `revoked` 不能改判；`POST /v1/approvals/<id>/resume` 用**审批记录里的原文**、以**申请人的身份**再交一次，执行前比对 `command_digest`（批了 A 不能跑 B），**成功才消费一次**，第二次 400。**批准 ≠ 发 grant**：`resume` 绕过 `GrantLedger` 一次，`AUTHORIZATION` 事实里 `grant_id=null`、`approval_id` 有值。`/authority` 页加了 Approvals 面板（Approve / Deny / Run once）。
+
+**其余 P0 按证据排了顺序**：P0-2 搜索（SQLite FTS5 contentless + `blob_id` 桥 + 独立 `occurrence` 表；索引可丢弃重建；要在 Windows 上重测 FTS5）、P0-3 重建（快照 = manifest，`before_root`/`after_root` 两个摘要，先落快照再截断）、P0-4 拍号（HLC `(wall_ms, logical)` + UUIDv7——**这步等人拍板**，它改的是 H6 锁住的 `Tick.index` 语义）。P1/P2 的 12 份只记决定，暂不动代码。
+
+测试：新增 `test_kernel_approvals.py`（17）+ `test_kernel_authority_api.py` 5 条审批用例；全仓 **739 passed、11 skipped**，`mypy` 61 文件，`tsc --noEmit` 通过。
+
 2026-11-03（续二十八）：**身份与授权管理：把"权限"从能判做成能管。** 用户："**不是 sandbox，说白了就是权限**"，随后："开始制作，把前后端打通。代码优先选择搜索成熟实践或者开源实践然后抄代码修改。"先做的不是界面，是把一个结构缺陷补掉：`POST /v1/commands` 的 `user_id` 一直是**请求体里的自称**，而服务端只有一个共享 bearer token——模型把 `user_id` 写成 `human:web` 就拿到了人类那条 grant，判定层从 2026-10-30 起一直假设 `subject` 可信。落地两件：
 
 **① 身份（`kernel/access.py`，新）**：`Authorization: Bearer rt_…` → sha256 → `tokens.jsonl` → subject，**在传输层换一次**，`Api.dispatch(..., subject=…)` 只认它；body 里的 `user_id` 若与它不同是**冒充**，`403 subject_mismatch`（不静默忽略——静默忽略会让"我写了 human:web"看起来有效果）。抄的是成熟形状：明文只显示一次、库里只存哈希（GitHub PAT）、`rt_` 前缀便于识别（`ghp_` / `sk_live_`）、撤销追加事件而不删行、令牌自带过期。明文落 `<state>/web-token.txt`（0600）而不是 `server.json`——后者是发现文件，`shutdown()` 会删，令牌跟着消失会让浏览器里已打开的页面突然 401、且每次重启多一行。

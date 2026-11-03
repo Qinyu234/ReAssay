@@ -6,7 +6,7 @@ TypeScript + esbuild，无运行时框架；构建产物 `dist/` 入库，所以
 
 | 路径 | 是什么 | 数据 |
 |---|---|---|
-| `/authority` | **Access face**：who am I（`/v1/me`）、grants 表（发/撤）、tokens 表（铸一次、secret 只显示一次、撤） | live `/v1/*` |
+| `/authority` | **Access face**：who am I（`/v1/me`）、**approvals 表**（Approve / Deny / Run once）、grants 表（发/撤）、tokens 表（铸一次、secret 只显示一次、撤） | live `/v1/*` |
 | `/edit` | **Edit face**：file list, key/line human edits → `insert`/`edit`, undo=inverse, right dialog, selection chat | live `/v1/*` |
 | `/` | **Ops workbench** (legacy): snapshots/facts/tasks | live `/v1/*` |
 | `/preview` | **Brief-shaped shell** (mock): project/session, composer, browser | fixtures only |

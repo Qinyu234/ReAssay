@@ -120,6 +120,7 @@ src/reassay/kernel/
 ├── replay.py     最小重放指令（把一次改动压成最短的一组指令）
 ├── permissions.py 三类权限的判据（读 / 写 / 执行）
 ├── access.py     访问令牌：**token → subject**（摘要入库，明文只出现一次）
+├── approvals.py  **待批准队列**：请求 / 决定 / 消费，三个事件只追加
 ├── secrets.py    机密带（H5）：读入口上的拒绝范围，不是第四类权限
 ├── changes.py    `ChangeSource`：外部变化的 `watch` / `observe` / `process`
 ├── engine.py     心跳执行器：一拍 = raise_ → work → settle
@@ -147,6 +148,7 @@ src/reassay/kernel/
 `serve` 只依赖 `server`（`python -m reassay.kernel.server` 由 `__main__.py` 转给 `serve.main`）；
 `appcontainer` 是 ctypes 叶子；`cli` 依赖 `timeline`；`evidence` 依赖 `facts` 与 `objects`；
 `access` 是叶子（只依赖标准库），被 `server`（解析身份）与 `api`（发/撤令牌）引用；
+`approvals` 也是叶子，被 `session`（未授权时开单）与 `interface`（决定 / 恢复）引用；
 `grants.GrantLog` 只依赖 `grants`，被 `interface`（装载/追加）引用。
 
 ### 4.1 持久化（`persist.py`）
@@ -541,6 +543,35 @@ Api.dispatch(subject=…)  ───────────────┘
 
 ---
 
+### 4.16 待批准队列（`approvals.py`）
+
+**问题**：没有授权就 `denied` 然后结束。模型想写一个没授权的路径，只有"失败 → 人去改
+`grants.jsonl` → 重试"这一条，中间没有"等人回答"的位置。
+
+形状照 Kubernetes CSR（[证据](../research/evidence/p0-1-approval-queue.md)）：
+
+| 件 | 作用 |
+|---|---|
+| `Approval` | 一条请求 + 它收到的决定与消费；**状态由 `state_at(now)` 投影**，没有可变状态列 |
+| `ApprovalLog` | `approvals.jsonl` 三个事件：`requested` / `decided` / `consumed`；只追加 |
+| `command_digest` | 指令原文的 sha256：执行前比对，挡"批了 A、执行 B" |
+| `Kernel._request_approval` | 未授权时开单（同一主体 + 同一指令不重复开） |
+| `Kernel._permit_problem` | `resume` 前的校验：状态 / 主体 / 能力 / 目标 / 摘要，五项全对才放行 |
+| `Gateway.resume_approval` | 用**审批记录里的原文**、以**申请人的身份**再交一次，成功才消费 |
+| `/v1/approvals`、`/v1/approvals/<id>/decide`、`…/resume` | 列表 / 决定 / 恢复 |
+| `/authority` 的 Approvals 面板 | 人点 Approve / Deny / Run once |
+
+**为什么状态是投影**：文件里只有事件。过期不写 `expired` 行，读取时按 `now` 算——
+一旦写成字段，它就变成"可以争论"的状态，而事件是"发生过"的事实。
+
+**批准 ≠ 授权**：`resume` 绕过 `GrantLedger` 一次，`AUTHORIZATION` 事实里
+`grant_id=None`、`approval_id` 有值。两条线各自回答"长期允许什么"与"这一次为什么可以"。
+
+**没做的**：批准权按路径细分（能力表是指令前缀表，放不进一个没有处理器的
+`approval.decide`）；`auto approved` / `break-glass`。
+
+---
+
 ## 5. 对判据的落点
 
 | 判据 | 代码位置 | 测试 |
@@ -570,6 +601,7 @@ Api.dispatch(subject=…)  ───────────────┘
 | 界面不持有状态 | `ViewState` 每次从 Kernel/Timeline 重读；前端不写状态目录 | `test_kernel_interface.py` |
 | **身份**：令牌 → subject | `access.TokenLedger` 存 sha256；过期/撤销都不认；body 自称别的 subject → 403 | `test_kernel_access.py`、`test_kernel_authority_api.py`、`test_kernel_server.py` |
 | **授权可发可撤** | `grants.jsonl` + `revocations.jsonl` 只追加；`human:` 才能发；发/撤各留一条 `AUTHORIZATION` 事实 | `test_kernel_access.py`、`test_kernel_authority_api.py` |
+| **待批准队列** | 未授权开单并回 `approval_id`；互斥终态、不能自批、过期读时算、摘要绑定、一次消费 | `test_kernel_approvals.py`、`test_kernel_authority_api.py` |
 | 崩溃顺序 | `Kernel(persist_snapshot=...)` 在 `journal.succeed` 之前；失败抛 `SnapshotPersistFailed` | `test_kernel_commit.py` |
 | WAL 与 checkpoint 分离 | 每条写只进 `snapshots.jsonl`；`Gateway.checkpoint()` 批量 commit | `test_kernel_checkpoint.py` |
 | 04 步骤 7：OS 门 | `appcontainer.probe` / `AppContainerSandbox` 显式拒绝 | `test_kernel_appcontainer.py` |

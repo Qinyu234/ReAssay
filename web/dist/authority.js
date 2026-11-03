@@ -110,6 +110,25 @@ var Api = class {
       { method: "POST", body: "{}" }
     );
   }
+  /** 待批准队列：`state=open` 是 pending + approved。 */
+  approvals(state = "open") {
+    return request(
+      `/v1/approvals?state=${encodeURIComponent(state)}`
+    );
+  }
+  decideApproval(approvalId, decision, comment = "") {
+    return request(
+      `/v1/approvals/${encodeURIComponent(approvalId)}/decide`,
+      { method: "POST", body: JSON.stringify({ decision, comment }) }
+    );
+  }
+  /** 把批准过的那条指令原样再交一次（成功才消费一次批准）。 */
+  resumeApproval(approvalId) {
+    return request(
+      `/v1/approvals/${encodeURIComponent(approvalId)}/resume`,
+      { method: "POST", body: "{}" }
+    );
+  }
   async file(snapshot, path) {
     const response = await fetch(
       `/v1/snapshots/${encodeURIComponent(snapshot)}/files/${encodePath(path)}`,
@@ -159,6 +178,7 @@ var me = null;
 var grants = [];
 var tokens = [];
 var tools = [];
+var approvals = [];
 var tasks = [];
 var status = "Connecting\u2026";
 var busy = false;
@@ -202,6 +222,30 @@ function tokenRow(row) {
     <td>${when(row.expires_at)}</td>
     <td>${state}</td>
     <td>${action}</td>
+  </tr>`;
+}
+function approvalRow(row) {
+  const state = `<span class="bad ${row.state === "approved" ? "on" : row.state === "pending" ? "wait" : "off"}">${esc(row.state)}</span>`;
+  const actions = [];
+  if (me?.administrator && row.state === "pending") {
+    actions.push(
+      `<button data-action="decide-approval" data-id="${esc(row.approval_id)}" data-decision="approved">Approve</button>`
+    );
+    actions.push(
+      `<button data-action="decide-approval" data-id="${esc(row.approval_id)}" data-decision="denied">Deny</button>`
+    );
+  }
+  if (row.state === "approved" && me?.administrator) {
+    actions.push(
+      `<button class="primary" data-action="resume-approval" data-id="${esc(row.approval_id)}">Run once</button>`
+    );
+  }
+  return `<tr>
+    <td><code>${esc(row.subject)}</code></td>
+    <td><code class="cmd">${esc(row.command)}</code></td>
+    <td>${when(row.expires_at)}</td>
+    <td>${state}</td>
+    <td>${actions.join(" ")}</td>
   </tr>`;
 }
 function forms() {
@@ -267,6 +311,16 @@ function paint() {
       <div class="badge ${admin ? "on" : "off"}">${admin ? "administrator" : "read-only"}</div>
     </div>
     <section class="panel">
+      <h2>Approvals <span class="count">${approvals.length}</span></h2>
+      <p class="hint">A denied instruction can wait here instead of dying. Approving
+      allows <strong>exactly that command</strong>, once; the digest is checked before
+      running, so "approve A, run B" does not work.</p>
+      <table>
+        <thead><tr><th>subject</th><th>command</th><th>expires</th><th>state</th><th></th></tr></thead>
+        <tbody>${approvals.length === 0 ? `<tr><td colspan="5" class="empty">Nothing waiting.</td></tr>` : approvals.map(approvalRow).join("")}</tbody>
+      </table>
+    </section>
+    <section class="panel">
       <h2>Grants <span class="count">${grants.length}</span></h2>
       <p class="hint">What a subject may do, on which paths, until when. Default is
       deny: an instruction with no covering grant is refused and recorded.</p>
@@ -292,15 +346,17 @@ function input(id) {
   return element?.value.trim() ?? "";
 }
 async function refresh() {
-  const [view, meResult, grantList, toolList] = await Promise.all([
+  const [view, meResult, grantList, toolList, approvalList] = await Promise.all([
     api.view(10),
     api.me(),
     api.grants(),
-    api.tools()
+    api.tools(),
+    api.approvals("open")
   ]);
   me = meResult;
   grants = grantList.grants;
   tools = toolList.tools;
+  approvals = approvalList.approvals;
   tasks = view.tasks;
   if (meResult.administrator) {
     tokens = (await api.tokens()).tokens;
@@ -366,6 +422,30 @@ async function issueToken() {
     busy = false;
   }
 }
+async function decideApproval(id, decision) {
+  busy = true;
+  try {
+    await api.decideApproval(id, decision);
+    await refresh();
+    setStatus(decision === "approved" ? "Approved \u2014 Run once to execute." : "Denied.");
+  } catch (error) {
+    setStatus(describe(error));
+  } finally {
+    busy = false;
+  }
+}
+async function resumeApproval(id) {
+  busy = true;
+  try {
+    const result = await api.resumeApproval(id);
+    await refresh();
+    setStatus(`Ran once: ${result.status}.`);
+  } catch (error) {
+    setStatus(describe(error));
+  } finally {
+    busy = false;
+  }
+}
 async function revokeGrant(id) {
   if (!window.confirm("Revoke this grant? The row stays; the revocation is appended.")) return;
   busy = true;
@@ -397,7 +477,11 @@ root.addEventListener("click", (event) => {
   const action = target.closest("[data-action]")?.dataset.action;
   if (action === void 0) return;
   const id = target.closest("[data-action]")?.dataset.id ?? "";
-  if (action === "issue-grant") void issueGrant();
+  const decision = target.closest("[data-action]")?.dataset.decision;
+  if (action === "decide-approval") {
+    void decideApproval(id, decision === "denied" ? "denied" : "approved");
+  } else if (action === "resume-approval") void resumeApproval(id);
+  else if (action === "issue-grant") void issueGrant();
   else if (action === "issue-token") void issueToken();
   else if (action === "revoke-grant") void revokeGrant(id);
   else if (action === "revoke-token") void revokeToken(id);

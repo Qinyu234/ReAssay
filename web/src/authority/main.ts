@@ -16,6 +16,7 @@
 import { Api, ApiError } from "../api.js";
 import { esc, faceNav, inboxMarkup } from "../chrome.js";
 import type {
+  ApprovalRow,
   GrantRow,
   Me,
   TaskRow,
@@ -31,6 +32,7 @@ let me: Me | null = null;
 let grants: GrantRow[] = [];
 let tokens: TokenRow[] = [];
 let tools: ToolRow[] = [];
+let approvals: ApprovalRow[] = [];
 let tasks: TaskRow[] = [];
 let status = "Connecting…";
 let busy = false;
@@ -90,6 +92,31 @@ function tokenRow(row: TokenRow): string {
     <td>${when(row.expires_at)}</td>
     <td>${state}</td>
     <td>${action}</td>
+  </tr>`;
+}
+
+function approvalRow(row: ApprovalRow): string {
+  const state = `<span class="bad ${row.state === "approved" ? "on" : row.state === "pending" ? "wait" : "off"}">${esc(row.state)}</span>`;
+  const actions: string[] = [];
+  if (me?.administrator && row.state === "pending") {
+    actions.push(
+      `<button data-action="decide-approval" data-id="${esc(row.approval_id)}" data-decision="approved">Approve</button>`,
+    );
+    actions.push(
+      `<button data-action="decide-approval" data-id="${esc(row.approval_id)}" data-decision="denied">Deny</button>`,
+    );
+  }
+  if (row.state === "approved" && me?.administrator) {
+    actions.push(
+      `<button class="primary" data-action="resume-approval" data-id="${esc(row.approval_id)}">Run once</button>`,
+    );
+  }
+  return `<tr>
+    <td><code>${esc(row.subject)}</code></td>
+    <td><code class="cmd">${esc(row.command)}</code></td>
+    <td>${when(row.expires_at)}</td>
+    <td>${state}</td>
+    <td>${actions.join(" ")}</td>
   </tr>`;
 }
 
@@ -160,6 +187,18 @@ function paint(): void {
       <div class="badge ${admin ? "on" : "off"}">${admin ? "administrator" : "read-only"}</div>
     </div>
     <section class="panel">
+      <h2>Approvals <span class="count">${approvals.length}</span></h2>
+      <p class="hint">A denied instruction can wait here instead of dying. Approving
+      allows <strong>exactly that command</strong>, once; the digest is checked before
+      running, so "approve A, run B" does not work.</p>
+      <table>
+        <thead><tr><th>subject</th><th>command</th><th>expires</th><th>state</th><th></th></tr></thead>
+        <tbody>${approvals.length === 0
+          ? `<tr><td colspan="5" class="empty">Nothing waiting.</td></tr>`
+          : approvals.map(approvalRow).join("")}</tbody>
+      </table>
+    </section>
+    <section class="panel">
       <h2>Grants <span class="count">${grants.length}</span></h2>
       <p class="hint">What a subject may do, on which paths, until when. Default is
       deny: an instruction with no covering grant is refused and recorded.</p>
@@ -191,15 +230,17 @@ function input(id: string): string {
 }
 
 async function refresh(): Promise<void> {
-  const [view, meResult, grantList, toolList] = await Promise.all([
+  const [view, meResult, grantList, toolList, approvalList] = await Promise.all([
     api.view(10),
     api.me(),
     api.grants(),
     api.tools(),
+    api.approvals("open"),
   ]);
   me = meResult;
   grants = grantList.grants;
   tools = toolList.tools;
+  approvals = approvalList.approvals;
   tasks = view.tasks;
   if (meResult.administrator) {
     tokens = (await api.tokens()).tokens;
@@ -272,6 +313,35 @@ async function issueToken(): Promise<void> {
   }
 }
 
+async function decideApproval(
+  id: string,
+  decision: "approved" | "denied",
+): Promise<void> {
+  busy = true;
+  try {
+    await api.decideApproval(id, decision);
+    await refresh();
+    setStatus(decision === "approved" ? "Approved — Run once to execute." : "Denied.");
+  } catch (error) {
+    setStatus(describe(error));
+  } finally {
+    busy = false;
+  }
+}
+
+async function resumeApproval(id: string): Promise<void> {
+  busy = true;
+  try {
+    const result = await api.resumeApproval(id);
+    await refresh();
+    setStatus(`Ran once: ${result.status}.`);
+  } catch (error) {
+    setStatus(describe(error));
+  } finally {
+    busy = false;
+  }
+}
+
 async function revokeGrant(id: string): Promise<void> {
   if (!window.confirm("Revoke this grant? The row stays; the revocation is appended.")) return;
   busy = true;
@@ -305,7 +375,11 @@ root.addEventListener("click", (event) => {
   const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
   if (action === undefined) return;
   const id = target.closest<HTMLElement>("[data-action]")?.dataset.id ?? "";
-  if (action === "issue-grant") void issueGrant();
+  const decision = target.closest<HTMLElement>("[data-action]")?.dataset.decision;
+  if (action === "decide-approval") {
+    void decideApproval(id, decision === "denied" ? "denied" : "approved");
+  } else if (action === "resume-approval") void resumeApproval(id);
+  else if (action === "issue-grant") void issueGrant();
   else if (action === "issue-token") void issueToken();
   else if (action === "revoke-grant") void revokeGrant(id);
   else if (action === "revoke-token") void revokeToken(id);

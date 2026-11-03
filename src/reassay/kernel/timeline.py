@@ -67,6 +67,11 @@ class StatePaths:
         """**reverse 表**：与 forward 同 `action_id` 的逆指令（怎么撤回去）。"""
         return self.root / "reverse.jsonl"
 
+    @property
+    def approvals(self) -> Path:
+        """**待批准队列**：请求 / 决定 / 消费，三个事件只追加（2026-11-03）。"""
+        return self.root / "approvals.jsonl"
+
 
 @dataclass(frozen=True, slots=True)
 class TimelineSummary:

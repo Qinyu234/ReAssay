@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from .actions import Action, ActionJournal, ActionState
+from .approvals import ApprovalLog as _ApprovalLog
 from .budget import BudgetLedger
 from .evidence import Verifier
 from .facts import Fact, FactKind, FactLog
@@ -552,6 +553,7 @@ def open_kernel(
     actions_path: str | Path | None = None,
     forward_path: str | Path | None = None,
     reverse_path: str | Path | None = None,
+    approvals_path: str | Path | None = None,
     snapshot_every_write: bool = False,
     budget: BudgetLedger | None = None,
     clock: Callable[[], float] | None = None,
@@ -607,6 +609,11 @@ def open_kernel(
         journal=journal,
         secrets=secrets if secrets is not None else _SecretScope.empty(),
         commands=commands,
+        approvals=(
+            _ApprovalLog(Path(approvals_path))
+            if approvals_path is not None
+            else None
+        ),
         # **快照默认不逐写落盘**（用户 2026-11-03）：它是可选检查点，不是主路径。
         persist_snapshot=log.append if snapshot_every_write else None,
     )

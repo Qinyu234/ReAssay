@@ -120,6 +120,7 @@ flowchart TB
         FROM["content_ref.py 249 · 2026-10-30<br/>**@from**：正文按段取<br/>只认工作区路径（06 §4）"]
         SEC["secrets.py · 未实现<br/>H5 的机密范围<br/>（挡的是所有读入口）"]
         ACC["access.py · 2026-11-03<br/>**token → subject**<br/>摘要入库，明文一次"]
+        APR["approvals.py · 2026-11-03<br/>**待批准队列**<br/>三个事件，状态靠投影"]
         APP["appcontainer.py 603<br/>OS 兜底（未接入）"]
         REFS["refs.py 118"]
         MON["monitor.py 414"]
@@ -200,7 +201,7 @@ flowchart TB
 | **L1** 工作契约 | **空** | Goal / Eval / Policy / IntentConfig 的数据结构也删了；01 §6.6 定的是"地基完成后才做" |
 | **L2** Meta / Bootstrap | **空** | `01 §6.6` 已定"后置" |
 | **L3** 控制与协调 | `session.py`（`submit` 一趟走完）、`actions.py`、`budget.py`、`tasks.py`、`tick.py`、`pulse.py`、`engine.py`、`changes.py` | **没有调度器**：心跳由 `pulse`/`engine` 驱动，`changes.ChangeSource` 只是"看一次取一次"的信号源；没有两层批；没有并发仲裁 |
-| **L4** 能力与效应 | 在跑的：`grants.py`（含 `GrantLog`：授权 + 撤销两个只追加文件）、`access.py`（**令牌换 subject**）、`command.py`、`tools/`（13 个前缀，一个文件一个，写工具自带 `inverse()`）、`commands.py`（**forward / reverse 两张表**，撤销依据）、`rollback.py`（逆序重放）、`editing.py`、`paths.py`、`replay.py`、`content_ref.py`、`permissions.py`、`secrets.py`、`appcontainer.py`、`refs.py`、`monitor.py` | 三类权限**已分文件**；**执行类一个工具都没有**——`run_exec` 用户说了不实际存在（06 §1）；**逆元已接进 `submit`**，回滚 = 逆序重放逆指令（09 已有一键 API：`/v1/rollback`）；**身份与授权管理已接**（2026-11-03）：`human:` 才能发/撤，模型不能；待批准队列仍没有 |
+| **L4** 能力与效应 | 在跑的：`grants.py`（含 `GrantLog`：授权 + 撤销两个只追加文件）、`access.py`（**令牌换 subject**）、`approvals.py`（**待批准队列**）、`command.py`、`tools/`（13 个前缀，一个文件一个，写工具自带 `inverse()`）、`commands.py`（**forward / reverse 两张表**，撤销依据）、`rollback.py`（逆序重放）、`editing.py`、`paths.py`、`replay.py`、`content_ref.py`、`permissions.py`、`secrets.py`、`appcontainer.py`、`refs.py`、`monitor.py` | 三类权限**已分文件**；**执行类一个工具都没有**——`run_exec` 用户说了不实际存在（06 §1）；**逆元已接进 `submit`**，回滚 = 逆序重放逆指令（09 已有一键 API：`/v1/rollback`）；**身份与授权管理已接**（2026-11-03）：`human:` 才能发/撤，模型不能；**待批准队列已接**：未授权开单、人批、原样恢复一次 |
 | **L5** 状态与证据 | 12 个模块，仍是最重的一层 | time travel 只有 commit/fork/undo，没有"重算"分支；记录-重放已删 |
 | **L6** 交互与接入 | `interface.py`、`rows.py`、`api.py`、`server.py`、`serve.py`、`cli.py`、`web/`、`desktop/` | 没有"等人裁决"的呈现路径（X-14）；**产品面只有 `web/`** |
 | **验证平面** | 没有模块；只有 `tests/` | 设计期 Goal-Eval 校验、运行期证据核验都还没有设施 |
@@ -296,6 +297,7 @@ flowchart LR
     ROWS --> API
     API --> SRV
     ACC --> SRV
+    APR --> SES
     SRV --> SERVE
     TTL --> CLI
     classDef leaf fill:#f7f7f7

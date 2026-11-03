@@ -41,6 +41,7 @@ from .commands import CommandLog
 from .grants import Grant, GrantError, GrantFileError, GrantLog
 
 if TYPE_CHECKING:
+    from .approvals import Approval
     from .rollback import RollbackReport, RollbackStep
     from .secrets import SecretScope
 from .rows import (
@@ -332,6 +333,7 @@ class Gateway:
             actions_path=layout.actions,
             forward_path=layout.forward,
             reverse_path=layout.reverse,
+            approvals_path=layout.approvals,
             # **应用侧仍然逐写落快照，但这是显式选择**（用户 2026-11-03：
             # "snapshot 功能保留，但不是每一步必须储存"）。理由：重建引擎
             # （从 forward/reverse 两张表重放）还没写，此时关掉逐写快照会让
@@ -375,6 +377,82 @@ class Gateway:
     def commands(self) -> CommandLog:
         """**两张表**（forward / reverse）：内核在执行时记下的那一对。"""
         return self._kernel.commands
+
+    # ------------------------------------------------------------- 审批
+
+    @property
+    def approvals(self) -> tuple["Approval", ...] | None:
+        """**审批表的全部行**。没有接队列时是 `None`。"""
+        queue = self._kernel.approvals
+        return None if queue is None else queue.rows()
+
+    def approval(self, approval_id: str) -> "Approval":
+        queue = self._kernel.approvals
+        if queue is None:
+            raise ValueError("这个状态目录没有接审批队列。")
+        return queue.get(approval_id)
+
+    def decide_approval(
+        self,
+        approval_id: str,
+        *,
+        decision: str,
+        by: str,
+        comment: str = "",
+    ) -> "Approval":
+        """对一张请求做决定。**校验失败不落盘**（在 `ApprovalLog.decide` 里）。"""
+        queue = self._kernel.approvals
+        if queue is None:
+            raise ValueError("这个状态目录没有接审批队列。")
+        return queue.decide(
+            approval_id,
+            decision=decision,
+            by=by,
+            now=self._clock(),
+            comment=comment,
+        )
+
+    def resume_approval(self, approval_id: str) -> Result:
+        """**把批准过的那条指令原样再交一次。**
+
+        - 指令原文来自审批记录，**不是调用方给的**（否则"批 A 跑 B"就有缝）；
+        - 以**申请人**的身份执行（`subject` 取自审批记录）；
+        - 执行仍然走 `Kernel.submit`，只是带一张通行证；授权表不参与，
+          `AUTHORIZATION` 事实里记的是 `approval_id`；
+        - 成功才算消费；失败留在 `approved`，可以再试。
+        """
+        queue = self._kernel.approvals
+        if queue is None:
+            raise ValueError("这个状态目录没有接审批队列。")
+        approval = queue.get(approval_id)
+        state = approval.state_at(self._clock())
+        if state.value != "approved":
+            raise ValueError(f"审批 {approval_id!r} 不是可执行状态（{state.value}）。")
+        from .command import parse_command  # noqa: PLC0415
+
+        command = parse_command(approval.command)
+        target, arguments = command_arguments(command)
+        check_content_refs(command)
+        pin = self._pin()
+        base = pin.snapshot if pin is not None else self._kernel.snapshot.snapshot_id
+        instruction = Instruction(
+            source=(
+                Source.MODEL
+                if approval.subject.startswith("model:")
+                else Source.HUMAN
+            ),
+            subject=approval.subject,
+            capability=command.name,
+            target=target,
+            arguments=arguments,
+            snapshot=base,
+            expected_blob=self._blob_in(base, target),
+            idempotency_key=command.value("idem"),
+            trace=command.value("trace"),
+            command=approval.command,
+            tick=pin.tick if pin is not None else None,
+        )
+        return self._submit(instruction, pin=pin, permit=approval)
 
     # ------------------------------------------------------------- 授权
 
@@ -610,14 +688,22 @@ class Gateway:
             return None
         return None if version is None else version.blob
 
-    def _submit(self, instruction: Instruction, *, pin: Pin | None = None) -> Result:
+    def _submit(
+        self,
+        instruction: Instruction,
+        *,
+        pin: Pin | None = None,
+        permit: "Approval | None" = None,
+    ) -> Result:
         execution_id = f"exec_{secrets.token_hex(8)}"
         task_id = instruction.task_id
         if task_id is not None:
             self._tasks.task(task_id)
         started = self._clock()
         try:
-            result = self._kernel.submit(instruction.to_request(pin=pin))
+            result = self._kernel.submit(
+                instruction.to_request(pin=pin), permit=permit
+            )
         except Exception as exc:
             self._tasks.record(
                 execution_id=execution_id,

@@ -110,6 +110,25 @@ var Api = class {
       { method: "POST", body: "{}" }
     );
   }
+  /** 待批准队列：`state=open` 是 pending + approved。 */
+  approvals(state = "open") {
+    return request(
+      `/v1/approvals?state=${encodeURIComponent(state)}`
+    );
+  }
+  decideApproval(approvalId, decision, comment = "") {
+    return request(
+      `/v1/approvals/${encodeURIComponent(approvalId)}/decide`,
+      { method: "POST", body: JSON.stringify({ decision, comment }) }
+    );
+  }
+  /** 把批准过的那条指令原样再交一次（成功才消费一次批准）。 */
+  resumeApproval(approvalId) {
+    return request(
+      `/v1/approvals/${encodeURIComponent(approvalId)}/resume`,
+      { method: "POST", body: "{}" }
+    );
+  }
   async file(snapshot, path) {
     const response = await fetch(
       `/v1/snapshots/${encodeURIComponent(snapshot)}/files/${encodePath(path)}`,

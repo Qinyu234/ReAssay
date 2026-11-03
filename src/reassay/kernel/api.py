@@ -33,6 +33,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import tools
 from .access import AccessToken, TokenError, TokenLedger, is_administrator
+from .approvals import Approval, ApprovalError, ApprovalNotFound
 from .changes import ChangeSource
 from .command import COMMAND_CONTRACT, CommandError
 from .git_history import GitError
@@ -170,6 +171,22 @@ class Api:
                 return self._tokens_list(subject)
             if method == "POST" and segments[1:] == ["tokens"]:
                 return self._token_issue(body, subject)
+            if method == "GET" and segments[1:] == ["approvals"]:
+                return self._approvals_list(subject, parse_qs(parsed.query))
+            if (
+                method == "POST"
+                and len(segments) == 4
+                and segments[1] == "approvals"
+                and segments[3] == "decide"
+            ):
+                return self._approval_decide(segments[2], body, subject)
+            if (
+                method == "POST"
+                and len(segments) == 4
+                and segments[1] == "approvals"
+                and segments[3] == "resume"
+            ):
+                return self._approval_resume(segments[2], subject)
             if (
                 method == "POST"
                 and len(segments) == 4
@@ -385,13 +402,13 @@ class Api:
             }
         )
 
-    def _require_admin(self, subject: str) -> None:
-        """发/撤授权只有人能点。**模型不能给自己扩权。**"""
+    def _require_admin(self, subject: str, *, action: str = "发或撤授权") -> None:
+        """需要人类身份的动作。**模型不能给自己扩权，也不能替人做决定。**"""
         if not is_administrator(subject):
             raise ApiError(
                 403,
                 "not_an_administrator",
-                f"{subject!r} 不能发或撤授权；只有 human: 主体可以。",
+                f"{subject!r} 不能{action}；只有 human: 主体可以。",
             )
 
     def _grants(self) -> Response:
@@ -510,6 +527,84 @@ class Api:
             except TokenError as exc:
                 raise ApiError(404, "not_found", str(exc)) from exc
         return _json_response(token.to_public_json())
+
+    # ------------------------------------------------------------- 审批
+
+    def _approvals(self) -> tuple[Approval, ...]:
+        rows = self._gateway.approvals
+        if rows is None:
+            raise ApiError(
+                503, "approvals_unavailable", "这个服务没有接审批队列。"
+            )
+        return rows
+
+    def _approvals_list(
+        self, subject: str, query: Mapping[str, list[str]]
+    ) -> Response:
+        """`GET /v1/approvals?state=pending|open|all`。
+
+        **模型只看得到自己的单**；人看全部。过滤按投影状态算（过期在这里才显形），
+        所以调用方不会看到一堆"永远 pending"。
+        """
+        wanted = (query.get("state") or ["open"])[0].strip() or "open"
+        now = self._clock()
+        rows = []
+        for row in self._approvals():
+            if not is_administrator(subject) and row.subject != subject:
+                continue
+            state = row.state_at(now).value
+            if wanted == "all":
+                pass
+            elif wanted == "open":
+                if state not in ("pending", "approved"):
+                    continue
+            elif state != wanted:
+                continue
+            rows.append(row.to_json(now=now))
+        return _json_response({"count": len(rows), "state": wanted, "approvals": rows})
+
+    def _approval_decide(
+        self, approval_id: str, body: bytes, subject: str
+    ) -> Response:
+        """`POST /v1/approvals/<id>/decide`：**只有人能批，且不能批自己的。**"""
+        self._require_admin(subject, action="处理审批")
+        payload = _parse_object(body)
+        decision = _require_str(payload, "decision")
+        comment = payload.get("comment", "")
+        if not isinstance(comment, str):
+            raise ApiError(400, "invalid_request", "comment 必须是字符串。")
+        with self._write_lock:
+            try:
+                approval = self._gateway.decide_approval(
+                    approval_id, decision=decision, by=subject, comment=comment
+                )
+            except ApprovalNotFound as exc:
+                raise ApiError(404, "not_found", str(exc)) from exc
+            except ApprovalError as exc:
+                raise ApiError(400, "invalid_approval", str(exc)) from exc
+        return _json_response(approval.to_json(now=self._clock()))
+
+    def _approval_resume(self, approval_id: str, subject: str) -> Response:
+        """`POST /v1/approvals/<id>/resume`：**把批过的那条指令原样再交一次**。
+
+        申请人和人都可以触发（指令已经是批准过的那一条，不会因为谁按了按钮而变）。
+        """
+        approval = self._gateway.approval(approval_id)
+        if not is_administrator(subject) and approval.subject != subject:
+            raise ApiError(
+                403,
+                "not_the_applicant",
+                f"审批属于 {approval.subject!r}，{subject!r} 不能替它执行。",
+            )
+        with self._write_lock:
+            try:
+                result = self._gateway.resume_approval(approval_id)
+            except ApprovalNotFound as exc:
+                raise ApiError(404, "not_found", str(exc)) from exc
+            except ApprovalError as exc:
+                raise ApiError(400, "invalid_approval", str(exc)) from exc
+        self._report(approval.subject, result)
+        return _json_response(result_to_json(result))
 
     def _report(self, user_id: str, result: Result) -> None:
         """告诉变化源"有外部事件，处理完了"。**失败不影响响应。**

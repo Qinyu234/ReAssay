@@ -340,6 +340,9 @@ def result_to_json(result: Result) -> dict[str, object]:
             None if result.feedback is None else result.feedback.to_json()
         ),
         "artifact": result.artifact,
+        # **未授权时开的审批单号**（2026-11-03）：前端据此显示"已提交审批"，
+        # 模型据此等待而不是重试。没有审批队列时是 None。
+        "approval_id": result.approval_id,
         "data": data,
         "replay": None if result.replay is None else result.replay.to_json(),
         "trace": {

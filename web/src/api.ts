@@ -1,4 +1,6 @@
 import type {
+  ApprovalList,
+  ApprovalRow,
   CommandRequest,
   ExecutionDetail,
   ForkResult,
@@ -156,6 +158,32 @@ export class Api {
   revokeToken(tokenId: string): Promise<TokenRow> {
     return request<TokenRow>(
       `/v1/tokens/${encodeURIComponent(tokenId)}/revoke`,
+      { method: "POST", body: "{}" },
+    );
+  }
+
+  /** 待批准队列：`state=open` 是 pending + approved。 */
+  approvals(state = "open"): Promise<ApprovalList> {
+    return request<ApprovalList>(
+      `/v1/approvals?state=${encodeURIComponent(state)}`,
+    );
+  }
+
+  decideApproval(
+    approvalId: string,
+    decision: "approved" | "denied" | "cancelled" | "revoked",
+    comment = "",
+  ): Promise<ApprovalRow> {
+    return request<ApprovalRow>(
+      `/v1/approvals/${encodeURIComponent(approvalId)}/decide`,
+      { method: "POST", body: JSON.stringify({ decision, comment }) },
+    );
+  }
+
+  /** 把批准过的那条指令原样再交一次（成功才消费一次批准）。 */
+  resumeApproval(approvalId: string): Promise<InstructionResult> {
+    return request<InstructionResult>(
+      `/v1/approvals/${encodeURIComponent(approvalId)}/resume`,
       { method: "POST", body: "{}" },
     );
   }

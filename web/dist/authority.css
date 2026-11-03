@@ -107,3 +107,9 @@ td button:hover, .form button:hover, .secret button:hover { border-color: var(--
   margin: 0 0 8px; padding: 8px 10px; background: #fff; border: 1px solid var(--line);
   border-radius: 6px; font-family: var(--mono); font-size: 12px; overflow-x: auto;
 }
+
+.bad.wait { background: #fdf5e3; color: #8a6a1f; border-color: #e8d7a8; }
+td code.cmd {
+  display: inline-block; max-width: 42ch; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; vertical-align: bottom;
+}

@@ -70,6 +70,14 @@ from .evidence import (
     VerificationStatus,
 )
 from .facts import Fact, FactChainBroken, FactKind, FactLog, build_fact
+from .approvals import (
+    Approval,
+    ApprovalError,
+    ApprovalLog,
+    ApprovalNotFound,
+    ApprovalState,
+    command_digest,
+)
 from .access import (
     AccessToken,
     TokenError,
@@ -267,6 +275,11 @@ __all__ = [
     "BundleError",
     "BundleVerificationUnavailable",
     "AccessToken",
+    "Approval",
+    "ApprovalError",
+    "ApprovalLog",
+    "ApprovalNotFound",
+    "ApprovalState",
     "Capability",
     "CapabilityRegistry",
     "Change",
@@ -436,6 +449,7 @@ __all__ = [
     "WriteResult",
     "build_fact",
     "clone_file",
+    "command_digest",
     "delete_profile",
     "fact_partition_name",
     "facts_with_evidence",
