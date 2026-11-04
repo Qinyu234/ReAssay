@@ -64,6 +64,15 @@ _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 _INTERNET_CLIENT_SID = "S-1-15-3-1"
 _TOKEN_ADJUST_PRIVILEGES = 0x0020
 _TOKEN_QUERY = 0x0008
+#: **`TokenIntegrityLevel` 是 25，不是 18。**（`TOKEN_INFORMATION_CLASS`：
+#: 18 = `TokenSessionId`，25 = `TokenIntegrityLevel`。）
+#:
+#: 写成 18 的后果不是"取不到"，而是**崩进程**：`GetTokenInformation` 按
+#: 18 返回一个 4 字节的会话 id，代码却把它当 `_TOKEN_MANDATORY_LABEL`
+#: 读，`Label.Sid` 取到的是垃圾指针，`GetSidSubAuthorityCount` 一解引用
+#: 就是 `Windows fatal exception: access violation`——Python 层接不住。
+#: 2026-11-04 实测：整个测试进程在收集阶段就死掉。
+_TOKEN_INTEGRITY_LEVEL = 25
 _SE_INCREASE_QUOTA = "SeIncreaseQuotaPrivilege"
 
 
@@ -415,7 +424,20 @@ class AppContainerProbe:
 
 
 def _integrity_rid(apis: _Apis) -> int | None:
-    """当前进程的完整性级别（`S-1-16-<rid>`）。**只读，不改令牌。**"""
+    """当前进程的完整性级别（`S-1-16-<rid>`）。**只读，不改令牌。**
+
+    ## 为什么这里每一步都要挡
+
+    这是一个**会崩进程**的调用，不是会抛异常的调用。`GetSidSubAuthority*`
+    拿到一个坏 SID 时不做参数校验，直接解引用——结果是
+    `Windows fatal exception: access violation`，**Python 层接不住**，
+    整个测试进程当场死掉（2026-11-04 实测：收集阶段就崩在
+    `test_kernel_appcontainer.py` 的模块级 `probe()` 上）。
+
+    所以这里的纪律是：**先看指针非空，再数子权限数，最后才取**，
+    而且 `GetSidSubAuthorityCount` 返回的计数要 > 0 才去减一——
+    `count - 1` 在 0 时会读越界。
+    """
     token = wintypes.HANDLE()
     if not apis.advapi32.OpenProcessToken(
         apis.kernel32.GetCurrentProcess(),
@@ -426,24 +448,30 @@ def _integrity_rid(apis: _Apis) -> int | None:
     try:
         size = wintypes.DWORD(0)
         apis.advapi32.GetTokenInformation(
-            token, 18, None, 0, ctypes.byref(size)
+            token, _TOKEN_INTEGRITY_LEVEL, None, 0, ctypes.byref(size)
         )
         if size.value == 0:
             return None
         buffer = ctypes.create_string_buffer(size.value)
         if not apis.advapi32.GetTokenInformation(
-            token, 18, buffer, size.value, ctypes.byref(size)
+            token, _TOKEN_INTEGRITY_LEVEL, buffer, size.value, ctypes.byref(size)
         ):
             return None
         label = ctypes.cast(
             buffer, ctypes.POINTER(_TOKEN_MANDATORY_LABEL)
         ).contents
-        count = apis.advapi32.GetSidSubAuthorityCount(label.Label.Sid)
+        sid = label.Label.Sid
+        # **SID 指针必须非空**：后面两个 API 都不检查它。
+        if not sid:
+            return None
+        count = apis.advapi32.GetSidSubAuthorityCount(sid)
         if not count:
             return None
-        value = apis.advapi32.GetSidSubAuthority(
-            label.Label.Sid, count.contents.value - 1
-        )
+        sub_authorities = int(count.contents.value)
+        # **0 个子权限时不能减一**：那会读越界并崩进程。
+        if sub_authorities <= 0:
+            return None
+        value = apis.advapi32.GetSidSubAuthority(sid, sub_authorities - 1)
         if not value:
             return None
         return int(value.contents.value)

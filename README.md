@@ -58,6 +58,7 @@ Kernel seams stay two interfaces: instruction text in, execution record out. Fac
 | Experience criteria | [docs/08-experience.md](docs/08-experience.md) |
 | **UI/UX design brief (external)** | [docs/design/](docs/design/README.md) |
 | Evidence | [docs/research/](docs/research/README.md) |
+| **How this is tested**（fuzz + 环复杂度 + 变异） | [docs/testing/README.md](docs/testing/README.md) |
 | Doc index | [docs/README.md](docs/README.md) |
 
 Read order when new: **00 → 01 → 02 → 04 → 03**.
@@ -68,7 +69,11 @@ Read order when new: **00 → 01 → 02 → 04 → 03**.
 
 ```powershell
 uv sync
-uv run python -m pytest -q
+uv run python -m pytest -q            # unit + hypothesis properties
+uv run python -m radon cc src -s -a   # complexity (ordering aid, not a verdict)
+
+# mutation testing must run under WSL (mutmut refuses native Windows)
+wsl -d Ubuntu-24.04 -- bash scripts/mutate.sh
 
 # local HTTP (binds 127.0.0.1; URL + token in <state>/server.json)
 uv run python -m reassay.kernel --state .reassay --paths docs --bootstrap-grants --open
