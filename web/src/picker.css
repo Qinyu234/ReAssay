@@ -1,0 +1,88 @@
+/*
+ * **选择带：仓库 + 时间段。** 每个脸共用这一份。
+ *
+ * 人类 2026-11-04：
+ *   "选择时间段，和仓库，应该是这样。毕竟我 fork 回测的会有点多。"
+ *
+ * 它是一张自上而下的条：一行、48px、不挤压任何脸自己的布局。
+ * 变量名跟 tokens 一致（`--ink` / `--muted` / `--line`），缺了就退回中性色，
+ * 所以它能挂到任何一张脸上而不必先满足它的主题。
+ */
+
+.picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--line, #d8ddd4);
+  background: var(--panel, #f7f8f5);
+  font: 12px/1.4 var(--font, ui-sans-serif, system-ui, sans-serif);
+  color: var(--ink, #22261f);
+}
+
+.picker .pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted, #6b7166);
+}
+
+.picker .pick > span {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.picker select,
+.picker input {
+  font: inherit;
+  color: inherit;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--line, #d8ddd4);
+  border-radius: 6px;
+  padding: 4px 6px;
+  min-width: 150px;
+}
+
+.picker select:focus-visible,
+.picker input:focus-visible,
+.picker button:focus-visible {
+  outline: 2px solid var(--accent, #4a6b3f);
+  outline-offset: 1px;
+}
+
+.picker button {
+  font: inherit;
+  color: inherit;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--line, #d8ddd4);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.picker button:hover {
+  background: var(--hover, #e8ede4);
+}
+
+.picker .pick-meta {
+  color: var(--muted, #6b7166);
+  font-variant-numeric: tabular-nums;
+}
+
+.picker .pick-status {
+  margin-left: auto;
+  color: var(--muted, #6b7166);
+  font-style: italic;
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 切换失败要看得见：不靠颜色单独表意，前面还有一个词。 */
+.picker .pick-status:not(:empty)::before {
+  content: "";
+}

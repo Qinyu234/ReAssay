@@ -33,6 +33,7 @@ from .command import CommandError
 from .engine import Engine
 from .pulse import Observation, Signal
 from .interface import INSTRUCTION_CONTRACT, Gateway
+from .repos import RepoError, RepoRegistry, discover_repos
 from .session import UnknownCommand
 
 __all__ = ["KernelServer"]
@@ -309,6 +310,34 @@ class _Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
 
+def _open_repos(
+    *, root: Path, paths: tuple[str, ...], clock: Callable[[], float]
+) -> RepoRegistry:
+    """建仓库列表：**同级目录里像状态目录的那些**，加上 `repos.json` 里登记的。
+
+    人类 2026-11-04：**"选择时间段，和仓库……我 fork 回测的会有点多。"**
+
+    发现范围只有一处：**父目录的直接子目录**（不递归、不进 `forks/`）。
+    再远就要人显式登记（`POST /v1/repos`）——**自动发现不能变成扫全盘**，
+    那会让"有哪些仓库"取决于机器上碰巧存在什么。
+    """
+    registry = RepoRegistry(
+        current=root, current_paths=paths, registry_path=root / "repos.json"
+    )
+    registry.load()
+    for name, path in discover_repos(root.parent):
+        if path == root.resolve():
+            continue
+        if any(entry.path == str(path) for entry in registry.entries()):
+            continue
+        try:
+            registry.add(name, path)
+        except RepoError:
+            continue
+    _ = clock
+    return registry
+
+
 def _web_token(tokens: TokenLedger, *, root: Path, now: float) -> str:
     """网页那条令牌：**重启后复用，不每次换**。
 
@@ -405,6 +434,7 @@ class KernelServer:
         )
         # **变化源先建，Api 才拿得到它**：`Api._report` 在每次成功提交之后往里报一次。
         source = ChangeSource()
+        repos = _open_repos(root=root, paths=paths, clock=resolved_clock)
         httpd = _Server(
             ("127.0.0.1", port),
             api=Api(
@@ -413,6 +443,7 @@ class KernelServer:
                 source=source,
                 tokens=tokens,
                 clock=resolved_clock,
+                repos=repos,
             ),
             token=token,
             tokens=tokens,

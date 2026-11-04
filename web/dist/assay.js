@@ -35,6 +35,34 @@ var Api = class {
   view(facts2 = 50) {
     return request(`/v1/view?facts=${facts2}`);
   }
+  /** **选仓库**：列出全部状态目录 + 哪一个当前选中。 */
+  repos() {
+    return request("/v1/repos");
+  }
+  /** **切仓库**。切换失败时后端不改指针，所以调用方拿到的还是原仓库。 */
+  selectRepo(name) {
+    return request("/v1/repos/select", {
+      method: "POST",
+      body: JSON.stringify({ name })
+    });
+  }
+  /** 登记一个仓库（只登记，不切换）。 */
+  addRepo(name, path, paths2 = []) {
+    return request("/v1/repos", {
+      method: "POST",
+      body: JSON.stringify({ name, path, paths: paths2 })
+    });
+  }
+  /** **选时间段**：时间窗里有哪些快照（两端含）。 */
+  moments(since, until) {
+    const params = new URLSearchParams();
+    if (since !== void 0) params.set("since", String(since));
+    if (until !== void 0) params.set("until", String(until));
+    const query = params.toString();
+    return request(
+      `/v1/snapshots${query ? `?${query}` : ""}`
+    );
+  }
   /** **唯一一条写入入口**：`{ user_id, command }` 进，一条结果出。 */
   submit(order) {
     return request("/v1/commands", {
@@ -177,6 +205,141 @@ function inboxMarkup(open, tasks2) {
   </div>`;
 }
 
+// src/picker.ts
+var ALL_TIME = { since: null, until: null, label: "All time" };
+function stamp(at) {
+  if (at === null) return "\u2014";
+  const d = new Date(at * 1e3);
+  const pad2 = (n) => String(n).padStart(2, "0");
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+function parseEdge(raw) {
+  const text2 = raw.trim();
+  if (text2 === "") return null;
+  const value = new Date(text2).getTime();
+  return Number.isNaN(value) ? null : Math.floor(value / 1e3);
+}
+function toLocalInput(seconds) {
+  if (seconds === null) return "";
+  const d = new Date(seconds * 1e3);
+  const pad2 = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+function pickerMarkup(repos, range, moments) {
+  const options = repos.map(
+    (repo) => `<option value="${esc(repo.name)}"${repo.current ? " selected" : ""}${repo.exists ? "" : " disabled"}>${esc(repo.name)}${repo.exists ? "" : " (missing)"}</option>`
+  ).join("");
+  const count = moments.length === 0 ? "no snapshots in range" : `${moments.length} snapshot${moments.length === 1 ? "" : "s"}`;
+  const first = moments[0];
+  const last = moments[moments.length - 1];
+  const span = first && last ? `${stamp(first.at)} \u2192 ${stamp(last.at)}` : "\u2014";
+  return `<div class="picker" id="picker">
+    <label class="pick">
+      <span>Repo</span>
+      <select id="picker-repo" aria-label="Repository">${options}</select>
+    </label>
+    <label class="pick">
+      <span>From</span>
+      <input id="picker-since" type="datetime-local" value="${toLocalInput(range.since)}" aria-label="From">
+    </label>
+    <label class="pick">
+      <span>To</span>
+      <input id="picker-until" type="datetime-local" value="${toLocalInput(range.until)}" aria-label="To">
+    </label>
+    <button id="picker-apply" type="button">Apply</button>
+    <button id="picker-all" type="button">All time</button>
+    <span class="pick-meta" id="picker-meta">${esc(range.label)} \xB7 ${esc(count)} \xB7 ${esc(span)}</span>
+    <span class="pick-status" id="picker-status" role="status"></span>
+  </div>`;
+}
+function mountPicker(host, api2, initial = ALL_TIME) {
+  let repos = [];
+  let range = initial;
+  let moments = [];
+  const listeners = [];
+  const repoListeners = [];
+  const status2 = (text2) => {
+    const node = host.querySelector("#picker-status");
+    if (node) node.textContent = text2;
+  };
+  const paint = () => {
+    host.innerHTML = pickerMarkup(repos, range, moments);
+    wire();
+  };
+  const wire = () => {
+    host.querySelector("#picker-repo")?.addEventListener(
+      "change",
+      async (event) => {
+        const name = event.target.value;
+        status2(`switching to ${name}\u2026`);
+        try {
+          const result = await api2.selectRepo(name);
+          status2(result.changed ? `now in ${name}` : "already here");
+          await load2();
+          if (result.changed) {
+            for (const listener of repoListeners) listener();
+          }
+        } catch (error) {
+          status2(`switch failed: ${String(error)}`);
+          await load2();
+        }
+      }
+    );
+    host.querySelector("#picker-apply")?.addEventListener(
+      "click",
+      () => {
+        const since = parseEdge(
+          host.querySelector("#picker-since")?.value ?? ""
+        );
+        const until = parseEdge(
+          host.querySelector("#picker-until")?.value ?? ""
+        );
+        range = {
+          since,
+          until,
+          label: since === null && until === null ? "All time" : `${since === null ? "\u2026" : stamp(since)} \u2192 ${until === null ? "\u2026" : stamp(until)}`
+        };
+        for (const listener of listeners) listener(range);
+        void load2();
+      }
+    );
+    host.querySelector("#picker-all")?.addEventListener(
+      "click",
+      () => {
+        range = ALL_TIME;
+        for (const listener of listeners) listener(range);
+        void load2();
+      }
+    );
+  };
+  const load2 = async () => {
+    try {
+      const [list, window2] = await Promise.all([
+        api2.repos(),
+        api2.moments(range.since ?? void 0, range.until ?? void 0)
+      ]);
+      repos = list.repos;
+      moments = window2.snapshots;
+      status2("");
+    } catch (error) {
+      repos = [];
+      moments = [];
+      status2(`cannot list repos: ${String(error)}`);
+    }
+    paint();
+  };
+  return {
+    range: () => range,
+    refresh: load2,
+    onChange(listener) {
+      listeners.push(listener);
+    },
+    onRepoSwitched(listener) {
+      repoListeners.push(listener);
+    }
+  };
+}
+
 // src/diff.ts
 var DIFF_LIMIT = 600;
 function split(text2) {
@@ -270,6 +433,22 @@ var grantsLoaded = null;
 var approvalsLoaded = null;
 var current = "";
 var tick = null;
+var picker = null;
+var currentRange = ALL_TIME;
+function snapshotsInRange(rows, range) {
+  if (range.since === null && range.until === null) return rows;
+  const kept = rows.filter((row) => {
+    if (row.at === null) return false;
+    if (range.since !== null && row.at < range.since) return false;
+    if (range.until !== null && row.at > range.until) return false;
+    return true;
+  });
+  if (kept.length === 0) {
+    setStatus(`no snapshots in ${range.label} \u2014 showing all time`);
+    return rows;
+  }
+  return kept;
+}
 var selected = -1;
 var playing = false;
 var playTimer = null;
@@ -426,6 +605,7 @@ function paintShell() {
     <div class="spacer"></div>
     <div class="status" id="status"></div>
   </header>
+  <div id="picker-host"></div>
   <div class="shell">
     <aside class="rail" aria-label="Task set, dimensions and policy">
       <section class="rail-block">
@@ -479,6 +659,26 @@ function paintShell() {
     </aside>
   </div>`;
   paintStatus();
+}
+var pickerMounted = false;
+function ensurePicker() {
+  if (pickerMounted) return;
+  const host = byId("picker-host");
+  if (host === null) return;
+  picker = mountPicker(host, api, currentRange);
+  picker.onChange((range) => {
+    currentRange = range;
+    void load().then(() => {
+      paintAll();
+    });
+  });
+  picker.onRepoSwitched(() => {
+    void load().then(() => {
+      paintAll();
+    });
+  });
+  pickerMounted = true;
+  void picker.refresh();
 }
 function paintStatus() {
   const host = byId("status");
@@ -1237,6 +1437,7 @@ async function load() {
     readFailed = false;
     connected = true;
     status = `${plural(snapshots.length, "snapshot")} \xB7 ${plural(executions.length, "execution")} \xB7 ${plural(facts.length, "fact")}`;
+    snapshots = snapshotsInRange(snapshots, currentRange);
   } catch (error) {
     readFailed = true;
     connected = false;
@@ -1291,6 +1492,7 @@ async function probeHealth() {
 }
 async function boot() {
   await load();
+  ensurePicker();
   await probeHealth();
 }
 paintShell();

@@ -89,4 +89,6 @@ await build({
 
 await cp("assay.html", "dist/assay.html");
 await cp("src/assay/style.css", "dist/assay.css");
+// 选择带（仓库 + 时间段）：所有脸共用这一份样式。
+await cp("src/picker.css", "dist/picker.css");
 console.log("built web/dist");

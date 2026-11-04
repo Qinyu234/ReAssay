@@ -269,3 +269,37 @@ export interface SearchList {
   count: number;
   hits: SearchHit[];
 }
+
+/** 一条仓库（一个状态目录）。**"这次跑在哪条历史上"由它回答。** */
+export interface RepoEntry {
+  name: string;
+  path: string;
+  paths: string[];
+  current: boolean;
+  exists: boolean;
+}
+
+export interface RepoList {
+  current: string;
+  repos: RepoEntry[];
+}
+
+export interface RepoSelectResult {
+  current: string;
+  changed: boolean;
+  repo?: RepoEntry;
+}
+
+/** 时间窗里的快照（`GET /v1/snapshots?since=&until=`）。 */
+export interface SnapshotMoment {
+  ordinal: number;
+  snapshot_id: string;
+  at: number | null;
+}
+
+export interface SnapshotMomentList {
+  since: number | null;
+  until: number | null;
+  count: number;
+  snapshots: SnapshotMoment[];
+}

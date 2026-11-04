@@ -25,6 +25,7 @@
 
 import { Api, ApiError } from "../api.js";
 import { esc, faceNav, inboxMarkup } from "../chrome.js";
+import { ALL_TIME, mountPicker, type PickerHandle, type TimeRange } from "../picker.js";
 import { lineDiff } from "../diff.js";
 import type { DiffLine } from "../diff.js";
 import type {
@@ -125,6 +126,32 @@ let grantsLoaded: boolean | null = null;
 let approvalsLoaded: boolean | null = null;
 let current = "";
 let tick: TickRow | null = null;
+
+/** **选择带的状态**：选了哪个仓库、哪一段时间。它只影响取数，不改历史。 */
+let picker: PickerHandle | null = null;
+let currentRange: TimeRange = ALL_TIME;
+
+/**
+ * 按时间段筛快照。**两端都含**（与 `moments()` 同一口径）。
+ *
+ * 没有 `at` 的老快照不参与筛选：它们在时间轴上不存在，猜一个位置会把
+ * 区间选错。全时段（两端都 `null`）时原样返回——那时不该丢任何一条。
+ */
+function snapshotsInRange(rows: SnapshotRow[], range: TimeRange): SnapshotRow[] {
+  if (range.since === null && range.until === null) return rows;
+  const kept = rows.filter((row) => {
+    if (row.at === null) return false;
+    if (range.since !== null && row.at < range.since) return false;
+    if (range.until !== null && row.at > range.until) return false;
+    return true;
+  });
+  // **窗口为空就报出来**，但不把页面清空：空表比"看起来像仓库坏了"好懂。
+  if (kept.length === 0) {
+    setStatus(`no snapshots in ${range.label} — showing all time`);
+    return rows;
+  }
+  return kept;
+}
 
 let selected = -1;
 let playing = false;
@@ -334,6 +361,7 @@ function paintShell(): void {
     <div class="spacer"></div>
     <div class="status" id="status"></div>
   </header>
+  <div id="picker-host"></div>
   <div class="shell">
     <aside class="rail" aria-label="Task set, dimensions and policy">
       <section class="rail-block">
@@ -387,6 +415,36 @@ function paintShell(): void {
     </aside>
   </div>`;
   paintStatus();
+}
+
+/**
+ * **选择带只装一次**（人类 2026-11-04："选择时间段，和仓库……我 fork 回测的会有点多"）。
+ *
+ * `paintShell` 会重画整页，所以这里要判断"是不是已经装过"——否则每次
+ * `paintShell` 都会把选择器重挂一遍，而重挂会丢掉用户正在编辑的时间框。
+ */
+let pickerMounted = false;
+
+function ensurePicker(): void {
+  if (pickerMounted) return;
+  const host = byId<HTMLElement>("picker-host");
+  if (host === null) return;
+  picker = mountPicker(host, api, currentRange);
+  picker.onChange((range) => {
+    currentRange = range;
+    // **换时间段**：只需重取一次视图然后重画（窗口是本地过滤）。
+    void load().then(() => {
+      paintAll();
+    });
+  });
+  // **换仓库**：整条快照链都变了，必须全量重取。
+  picker.onRepoSwitched(() => {
+    void load().then(() => {
+      paintAll();
+    });
+  });
+  pickerMounted = true;
+  void picker.refresh();
 }
 
 function paintStatus(): void {
@@ -1287,6 +1345,10 @@ async function load(): Promise<void> {
     readFailed = false;
     connected = true;
     status = `${plural(snapshots.length, "snapshot")} · ${plural(executions.length, "execution")} · ${plural(facts.length, "fact")}`;
+    // **时间窗是本地过滤**：`/v1/view` 已经是全量快照链，选择一段只是
+    // 少看几条——不额外请求、不动历史。窗口为空时退回全时段（否则整页空白，
+    // 看起来像"仓库坏了"）。
+    snapshots = snapshotsInRange(snapshots, currentRange);
   } catch (error) {
     readFailed = true;
     connected = false;
@@ -1343,6 +1405,9 @@ async function probeHealth(): Promise<void> {
 
 async function boot(): Promise<void> {
   await load();
+  // **选择带在这里装**：必须在 `paintShell()` 之后——它要挂到页面里那个
+  // `#picker-host` 上，而 `paintShell()` 会重写 `#root`。
+  ensurePicker();
   await probeHealth();
 }
 

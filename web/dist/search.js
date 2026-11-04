@@ -35,6 +35,34 @@ var Api = class {
   view(facts = 50) {
     return request(`/v1/view?facts=${facts}`);
   }
+  /** **选仓库**：列出全部状态目录 + 哪一个当前选中。 */
+  repos() {
+    return request("/v1/repos");
+  }
+  /** **切仓库**。切换失败时后端不改指针，所以调用方拿到的还是原仓库。 */
+  selectRepo(name) {
+    return request("/v1/repos/select", {
+      method: "POST",
+      body: JSON.stringify({ name })
+    });
+  }
+  /** 登记一个仓库（只登记，不切换）。 */
+  addRepo(name, path, paths = []) {
+    return request("/v1/repos", {
+      method: "POST",
+      body: JSON.stringify({ name, path, paths })
+    });
+  }
+  /** **选时间段**：时间窗里有哪些快照（两端含）。 */
+  moments(since, until) {
+    const params = new URLSearchParams();
+    if (since !== void 0) params.set("since", String(since));
+    if (until !== void 0) params.set("until", String(until));
+    const query2 = params.toString();
+    return request(
+      `/v1/snapshots${query2 ? `?${query2}` : ""}`
+    );
+  }
   /** **唯一一条写入入口**：`{ user_id, command }` 进，一条结果出。 */
   submit(order) {
     return request("/v1/commands", {

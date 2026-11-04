@@ -40,6 +40,7 @@ from .git_history import GitError
 from .grants import Denied, GrantError, InvalidGrant, UnknownCapability
 from .interface import INSTRUCTION_CONTRACT, Gateway
 from .rows import GrantRow, result_to_json
+from .repos import RepoError, RepoRegistry
 from .session import Result, SnapshotPersistFailed, UnknownCommand
 from .state import StateError
 from .tasks import TaskError
@@ -132,6 +133,7 @@ class Api:
         source: ChangeSource | None = None,
         tokens: TokenLedger | None = None,
         clock: Callable[[], float] | None = None,
+        repos: "RepoRegistry | None" = None,
     ) -> None:
         self._gateway = gateway
         self._state_dir = state_dir
@@ -149,6 +151,87 @@ class Api:
         # 只在**拿回结果之后**报：语法错、找不到前缀、被拒绝都不算"处理完了一次"。
         # 拒绝本身有 `executions` 记录，不走这里。
         self._source = source
+        # **仓库**（2026-11-04 人类："选择时间段，和仓库……我 fork 回测的会有点多"）：
+        # 一个服务看着多个状态目录，由一个指针决定"现在在哪个仓库"。
+        # 给 `None` 就是单仓库（既有行为，测试与 CLI 都用这种）。
+        self._repos = repos
+
+    # ------------------------------------------------------------- 仓库
+
+    def _repos_json(self) -> Response:
+        if self._repos is None:
+            return _json_response(
+                {
+                    "current": str(self._state_dir.resolve()),
+                    "repos": [
+                        {
+                            "name": Path(self._state_dir).resolve().name,
+                            "path": str(self._state_dir.resolve()),
+                            "paths": [],
+                            "current": True,
+                            "exists": True,
+                        }
+                    ],
+                }
+            )
+        return _json_response(
+            {
+                "current": str(self._repos.current),
+                "repos": [entry.to_json() for entry in self._repos.entries()],
+            }
+        )
+
+    def _repo_add(self, body: bytes) -> Response:
+        """登记一个仓库。**只登记，不切换。**"""
+        if self._repos is None:
+            raise ApiError(400, "invalid_request", "这个服务没有接仓库列表。")
+        payload = _parse_object(body)
+        name = _require_str(payload, "name")
+        path = _require_str(payload, "path")
+        raw_paths = payload.get("paths")
+        paths: tuple[str, ...] = ()
+        if isinstance(raw_paths, list) and raw_paths:
+            paths = tuple(str(item) for item in raw_paths)
+        try:
+            entry = self._repos.add(name, path, paths=paths)
+        except RepoError as exc:
+            raise ApiError(400, "invalid_repo", str(exc)) from exc
+        return _json_response(entry.to_json())
+
+    def _repo_select(self, body: bytes) -> Response:
+        """切换当前仓库。**打开失败就退回原仓库。**
+
+        顺序有意为之：先**打开**新仓库（可能失败：坏文件、路径不在允许范围），
+        打开成功才换指针。反过来会在失败时留下"指针已换、网关还是旧的"
+        这种半截状态——那比不切换更坏。
+        """
+        if self._repos is None:
+            raise ApiError(400, "invalid_request", "这个服务没有接仓库列表。")
+        payload = _parse_object(body)
+        name = _require_str(payload, "name")
+        with self._write_lock:
+            try:
+                path, paths = self._repos.resolve(name)
+            except RepoError as exc:
+                raise ApiError(404, "unknown_repo", str(exc)) from exc
+            if path == self._repos.current:
+                return _json_response(
+                    {"current": str(path), "changed": False}
+                )
+            try:
+                gateway = Gateway.open(
+                    state_dir=path, paths=paths, clock=self._clock
+                )
+            except Exception as exc:  # noqa: BLE001 — 打不开就报，指针不动
+                raise ApiError(
+                    409, "repo_open_failed", f"{path} 打不开：{exc}"
+                ) from exc
+            entry = self._repos.select(name)
+            self._gateway = gateway
+            self._state_dir = path
+        return _json_response(
+            {"current": str(path), "changed": True, "repo": entry.to_json()}
+        )
 
     def dispatch(
         self,
@@ -176,6 +259,13 @@ class Api:
                 return self._tools()
             if method == "GET" and segments[1:] == ["view"]:
                 return self._view(parse_qs(parsed.query))
+            # ---- 仓库（2026-11-04）：选仓库 ----
+            if method == "GET" and segments[1:] == ["repos"]:
+                return self._repos_json()
+            if method == "POST" and segments[1:] == ["repos"]:
+                return self._repo_add(body)
+            if method == "POST" and segments[1:] == ["repos", "select"]:
+                return self._repo_select(body)
             # ---- 授权管理（2026-11-03）----
             if method == "GET" and segments[1:] == ["me"]:
                 return self._me(subject)

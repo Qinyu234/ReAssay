@@ -10,7 +10,11 @@ import type {
   IssueGrantRequest,
   IssuedToken,
   Me,
+  RepoEntry,
+  RepoList,
+  RepoSelectResult,
   SearchList,
+  SnapshotMomentList,
   TaskDetail,
   TaskRow,
   TokenList,
@@ -68,6 +72,38 @@ function encodePath(path: string): string {
 export class Api {
   view(facts = 50): Promise<ViewState> {
     return request<ViewState>(`/v1/view?facts=${facts}`);
+  }
+
+  /** **选仓库**：列出全部状态目录 + 哪一个当前选中。 */
+  repos(): Promise<RepoList> {
+    return request<RepoList>("/v1/repos");
+  }
+
+  /** **切仓库**。切换失败时后端不改指针，所以调用方拿到的还是原仓库。 */
+  selectRepo(name: string): Promise<RepoSelectResult> {
+    return request<RepoSelectResult>("/v1/repos/select", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+  }
+
+  /** 登记一个仓库（只登记，不切换）。 */
+  addRepo(name: string, path: string, paths: string[] = []): Promise<RepoEntry> {
+    return request<RepoEntry>("/v1/repos", {
+      method: "POST",
+      body: JSON.stringify({ name, path, paths }),
+    });
+  }
+
+  /** **选时间段**：时间窗里有哪些快照（两端含）。 */
+  moments(since?: number, until?: number): Promise<SnapshotMomentList> {
+    const params = new URLSearchParams();
+    if (since !== undefined) params.set("since", String(since));
+    if (until !== undefined) params.set("until", String(until));
+    const query = params.toString();
+    return request<SnapshotMomentList>(
+      `/v1/snapshots${query ? `?${query}` : ""}`,
+    );
   }
 
   /** **唯一一条写入入口**：`{ user_id, command }` 进，一条结果出。 */
