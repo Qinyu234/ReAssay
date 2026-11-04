@@ -1,6 +1,7 @@
-# evidence/ — 检索回来的一手材料（2026-11-03）
+# evidence/ — 检索回来的一手材料（2026-11-03；2026-11-04 追加 P0-7）
 
-**这是证据，不是结论。** 十六份回答 [../search-brief.md](../search-brief.md) 的 P0/P1/P2；
+**这是证据，不是结论。** 十七份里的十六份回答 [../search-brief.md](../search-brief.md) 的 P0/P1/P2；
+p0-7 是 11-04 对远程 foundation 链的对照（同一体的另一种答案，用来确认我们的取舍不是闭门造车）。
 每份都标了来源日期，正文里的链接是一手（官方文档 / 规范 / 源码仓 / 本机实测）。
 **决定写在这份 README 里**，正文只负责"凭什么"。
 
@@ -31,6 +32,7 @@
 | [p2-14-circuit-breaker.md](p2-14-circuit-breaker.md) | P2-14 熔断 | 三态（closed/open/half-open）+ 两个计数器；打断只发生在**动作边界**，绝不在写操作中途 | 采用；等有真实失败数据再定阈值 |
 | [p2-15-windows-fs-monitoring.md](p2-15-windows-fs-monitoring.md) | P2-15 Windows 监控 | `ReadDirectoryChangesW` 缓冲溢出仍返回 TRUE 且丢整批；USN 只记"变过 + 原因"，不能还原内容 | 与现状吻合：事件只当提示，事实来自内容摘要 |
 | [p2-16-rollback-semantics.md](p2-16-rollback-semantics.md) | P2-16 回滚语义 | 补偿=沿原路径退回且历史保留；快照=状态严格等于某刻且其后丢弃；两者不能互相替代 | 确认我们选补偿（reverse 表）是对的 |
+| [p0-7-remote-foundation-chain.md](p0-7-remote-foundation-chain.md) | 2026-11-04 远程 `cursor/*` foundation 链（P0-7） | 那条链把 **counterfactual replay 写进 non-goal**，与 [00-product](../../00-product.md) §4 相反，所以不合并；但 **ADR 写法**（Decision / reuse / not adopt / consequences）与 **bash 四分类目录**（readonly / reversible / irreversible / builtin，33 条）值得抽走 | **不合并，抽走两条资产，删分支**（人类 2026-11-04）；六个 ADR 正文已保存在该文件附录 |
 
 ---
 

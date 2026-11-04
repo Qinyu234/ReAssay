@@ -160,12 +160,18 @@ class SnapshotLog:
         return self._path
 
     def append(self, snapshot: StateSnapshot) -> None:
-        """追加一条快照。**重复 id 幂等；乱序或断链直接拒绝。**"""
+        """追加一条快照。**重复 id 幂等；乱序或断链直接拒绝。**
+
+        空文件的第一条由**调用方**决定：父线用 `ensure`（从 `ordinal 0`），
+        fork 用 `anchor`（从分叉点）。这里对空文件保持父线语义——
+        **fork 链头只能经 `anchor` 写入**，`append` 不做第二种解释。
+        """
         last = self._current_last()
         if last is None:
             if snapshot.ordinal != 0 or snapshot.parent is not None:
                 raise SnapshotLogError(
-                    "空快照链只能从 ordinal 0、无父快照开始。"
+                    "空快照链只能从 ordinal 0、无父快照开始"
+                    "（fork 链头请用 anchor）。"
                 )
         else:
             if snapshot.snapshot_id == last.snapshot_id:
@@ -196,13 +202,53 @@ class SnapshotLog:
         if not self._path.exists() or self._path.stat().st_size == 0:
             self.append(snapshot)
 
+    def anchor(self, snapshot: StateSnapshot) -> None:
+        """把**分叉点**写成一条 fork 链的第一行。**只给 fork 用。**
+
+        父线的链从 `ordinal 0` 起（`append` 硬性要求），fork 的链没有 0..k-1
+        那一段——它由 manifest 引用。所以 fork 链的头是"从第 k 条继续"，
+        校验规则因此是：**第一条可以是任意 ordinal 的快照**，之后仍必须逐条相接。
+
+        不放松 `append` 的任何一条：这里只处理"空文件 + 一条非零序号的链头"，
+        其余仍走 `append`。「fork 不复制父线全量」就是靠它成立的
+        （[00-product](../docs/00-product.md) §10.4）。
+        """
+        if self._path.exists() and self._path.stat().st_size > 0:
+            raise SnapshotLogError(
+                "anchor 只能写进空的 fork 链；已有内容请用 append。"
+            )
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        line = json.dumps(
+            snapshot.to_json(),
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        with self._path.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        self._last = snapshot
+        # **必须置 `_loaded`**：不然下一次 `append` 会重新从文件里读，把刚写的
+        # 锚点当成"链头"，再对它做一次 `parent is None` 的校验而失败。
+        self._loaded = True
+
     def load(self) -> tuple[StateSnapshot, ...]:
+        """读出整条链。**父线从 0 起连续；fork 链从它的锚点起连续。**
+
+        校验规则只有一条：**序号逐条 +1、父快照逐条相接**。起点由文件自己决定——
+        父线的第一条是 `ordinal 0` 的空快照，fork 的第一条是分叉点（`anchor`）。
+        这条规则比原来的"必须从 0 起"更宽，但**不更松**：链的连续性照样验，
+        只是**链头**允许不是 0——否则 fork 必须把父线 0..k-1 抄一份，
+        而那正是 [00-product](../docs/00-product.md) §10.4 明确不做的。
+        """
         if not self._path.exists():
             self._last = None
             self._loaded = True
             return ()
         snapshots: list[StateSnapshot] = []
         previous: str | None = None
+        expected: int | None = None
         with self._path.open("r", encoding="utf-8") as handle:
             for lineno, raw in enumerate(handle, 1):
                 line = raw.strip()
@@ -224,9 +270,11 @@ class SnapshotLog:
                     raise SnapshotLogError(
                         f"{self._path}:{lineno} 快照不合法：{exc}"
                     ) from exc
-                if snapshot.ordinal != len(snapshots):
+                if expected is None:
+                    expected = snapshot.ordinal
+                if snapshot.ordinal != expected:
                     raise SnapshotLogError(
-                        f"{self._path}:{lineno} 序号应为 {len(snapshots)}，"
+                        f"{self._path}:{lineno} 序号应为 {expected}，"
                         f"实际 {snapshot.ordinal}。"
                     )
                 if snapshot.parent != previous:
@@ -236,6 +284,7 @@ class SnapshotLog:
                     )
                 snapshots.append(snapshot)
                 previous = snapshot.snapshot_id
+                expected += 1
         self._last = snapshots[-1] if snapshots else None
         self._loaded = True
         return tuple(snapshots)

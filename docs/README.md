@@ -11,6 +11,17 @@
 
 ## 现在的状态
 
+2026-11-04（续三十五）：**定位重置 + MVP 闭环落地。** 人类："**重置现有设计，明确产品定位，从最小开始。**" 一句话目标：**做一个 event-sourced、支持 time travel 与反事实回测的 agent 运行时——让 agent 的历史执行可以被 fork、换工具、重跑、归因，且数据完全可导出。**
+
+- **新权威**：[00-product.md](00-product.md)。定位（不是框架，是给 agent 加"可回测性"的运行时层）、用户（要验证"换工具会不会更好"的开发者，不是做 demo 的人）、四条价值排序、六条不做、**MVP 唯一硬指标**（快照→fork→换工具→重跑→diff→归因）、六阶段路线、一句话风险。**与任何旧文档冲突时以它为准。**
+- **两次裁决**（人类原话记在 00-product §10）：① **归因 ≠ 选择**——`01` §8.9 原写"分叉结果被用于选择算不满足"，把 fork 本身一起挡掉了；改成 fork 用于归因与诊断，替换决策仍要整轮重跑 k 次。代码里是 `Conclusion.claim` 字段，`selection` 直接拒绝。② **授权是匹配版本，准确来说是匹配授权的时间段和时间因果图**——三个判据分开判：版本（`write@1` 不覆盖 `write@2`）、时间段（`[issued_at, expires_at)`，新增 `not_yet`）、时间因果图（授权必须**先于**它解释的状态产生，新增 `not_causal`）。
+- **fork 落地**（`kernel/fork.py`）：**内容寻址 + manifest 引用**，不复制父线全量，不共享可写目录。`StackedObjectStore` 先读自己的 `objects/` 再读父线、**只写自己那份**；`SnapshotLog.anchor()` 让 fork 链从分叉点起（父线仍强制从 ordinal 0 起）；`restore_fork_workspace` 从 manifest 的 base 恢复。
+- **虚拟事件发射器**（`kernel/emitter.py`）：**起点 0 + 相对增量**，`Axis.TICK/TIME/SIGNAL` 只是驱动轴、**语义等价**；模式事件化（`raise`/`act`/`refuse`/`settle`，**空拍与被拒都是一等事件**）；`compare_schedules` 把**调度差异**（同事件不同增量）与**内容差异**（对方没有的事件）分开报。
+- **闭环**（`kernel/backtest.py`）：`open_fork` → `swap_tool`（登记新版本，**必须带批准人**，并同时为新版本发授权）→ `rerun`（每条 act 都走 `Gateway.accept`，授权照判）→ `diff` → `attribute`。**父线一个字节不改**。
+- **顺手修的真 bug**：三处读 `ticks.jsonl` 的代码把字段名当成 `index`/`started_at`/`landed_at`，而那张表是**每次心跳一行**（`tick`/`phase`/`at`）——`Emitter` 里统一收进 `_tick_spans`，一次心跳不等于一拍。
+
+验证：全仓 **804 passed、11 skipped**（新增 `test_kernel_backtest.py` 23 个 + `test_kernel_emitter.py` 10 个），`mypy` 64 文件无错。
+
 2026-11-03（续三十四）：**文档对齐 + remote 同步。** 人类："**全部完成后文档对齐，git，和remote同步。**" 这一轮不动代码，只把"文档说的"和"仓库里实际的"对齐：
 
 - **根 README** 的 Three faces 表还是"Assay v0.1 design proto"的旧口径，改成现在的五张脸（Assay/Edit/Brief + Search/Access 两个工具面 + legacy `/`），并把 Assay 的"焦点"从 graph 叙事改成 2026-11-02 就定下的**回放/证据**叙事（图只作支撑）。

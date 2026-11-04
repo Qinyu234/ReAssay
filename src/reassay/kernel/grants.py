@@ -57,11 +57,17 @@ class Denial(str, Enum):
     UNKNOWN_CAPABILITY = "unknown_capability"
     NO_GRANT = "no_grant"
     SUBJECT_MISMATCH = "subject_mismatch"
+    NOT_YET = "not_yet"
+    """**授权还没生效**：动作发生在 `issued_at` 之前。
+    "先做后批"与"先批后做"必须分得开——否则补一张授权就能解释任何历史。"""
     EXPIRED = "expired"
     REVOKED = "revoked"
     OUT_OF_SCOPE = "out_of_scope"
     OVER_COST = "over_cost"
     SNAPSHOT_MISMATCH = "snapshot_mismatch"
+    NOT_CAUSAL = "not_causal"
+    """**时间因果图上够不着**：授权在动作发生之后才被签发，
+    而动作当时已经产生的后果它无从知晓（人类 2026-11-04："时间因果图"）。"""
 
 
 class Denied(PermissionError):
@@ -246,11 +252,29 @@ class Grant:
         now: float,
         snapshot: str | None,
     ) -> Denial:
-        """逐项检查，返回第一个不满足的原因；全部满足返回 `NONE`。"""
+        """逐项检查，返回第一个不满足的原因；全部满足返回 `NONE`。
+
+        ## 授权是一个**时间段**，不是一个开关
+
+        人类 2026-11-04：**"授权是匹配版本，准确来说是匹配授权的时间段和时间因果图。"**
+
+        所以这里判的是一个**半开区间** `[issued_at, expires_at)`：
+
+        - `now < issued_at` → `NOT_YET`：授权还没生效。签发时刻之前发生的事
+          **不能**用这条授权解释——否则"先做后批"看起来和"先批后做"一样；
+        - `now >= expires_at` → `EXPIRED`：到期即失效，不看谁在问。
+
+        另一个维度（时间**因果图**）在 `GrantLedger.authorize` 里：授权只能
+        解释它**看得见**的动作（事实链 + 快照链上先于它的那些），不能事后
+        追溯解释一个它当时还没见过的执行。两处分开，是因为时间段是授权
+        自己的属性，而因果是授权与**动作**之间的关系。
+        """
         if self.subject != subject:
             return Denial.SUBJECT_MISMATCH
         if self.capability != capability or self.version != version:
             return Denial.NO_GRANT
+        if now < self.issued_at:
+            return Denial.NOT_YET
         if now >= self.expires_at:
             return Denial.EXPIRED
         if snapshot is not None and self.snapshot is not None and self.snapshot != snapshot:
@@ -367,8 +391,24 @@ class GrantLedger:
         cost: int,
         now: float,
         snapshot: str | None,
+        snapshot_at: float | None = None,
     ) -> Grant:
-        """找出覆盖这次调用的 grant。**没有就抛 `Denied`，不推断。**"""
+        """找出覆盖这次调用的 grant。**没有就抛 `Denied`，不推断。**
+
+        ## 两个维度，两个判据（人类 2026-11-04）
+
+        > **"授权是匹配版本，准确来说是匹配授权的时间段和时间因果图。"**
+
+        | 维度 | 判据 | 在哪里判 |
+        |---|---|---|
+        | **时间段** | 授权是半开区间 `[issued_at, expires_at)`，在区间外不问谁 | `Grant.covers` |
+        | **时间因果图** | 授权必须**先于**它所解释的动作生效；动作依据的快照，必须是授权签发那一刻**已经存在**的状态 | 这里 |
+
+        因果那条是这一层新加的：`snapshot_at` 是这次动作依据的那个快照的
+        **产生时刻**。若它晚于 `grant.issued_at`，说明授权签发时那个状态还不存在——
+        授权解释不了一个它没见过的世界，判 `NOT_CAUSAL`。
+        **"先批后做"与"先做后批"因此在内核里分得开**，不靠人肉眼对时间戳。
+        """
         if cost < 0:
             raise InvalidGrant("调用成本不能为负。")
         if self._registry is not None:
@@ -387,7 +427,20 @@ class GrantLedger:
         for grant in self._grants.values():
             if grant.capability != capability.name:
                 continue
+            # **版本要匹配**：授权批准的是**某一个版本的实现**，不是"这个名字下
+            # 的一切"。换工具登记新版本（`write@1 → write@2`）之后，旧授权
+            # 不覆盖新实现——这正是"批准的是哪个实现"可审计的地方。
+            # 换工具之后要重跑，就得为**新版本**单独发一条授权。
             if grant.version != capability.version:
+                continue
+            # **时间因果图**：动作依据的状态必须在那条授权的因果视野里。
+            # 授权**先于**那个状态产生 → 它见过这个世界（先批后做，放行）；
+            # 授权**晚于**那个状态产生 → 它没见过（先做后批，判 NOT_CAUSAL）。
+            # 放在 `covers` 之前，因为它是"这条授权能不能解释这件事"的前置问题，
+            # 而 `covers` 判的是"在它的范围内够不够格"。
+            if snapshot_at is not None and grant.issued_at > snapshot_at:
+                if best_denial is Denial.NO_GRANT:
+                    best_denial = Denial.NOT_CAUSAL
                 continue
             if grant.grant_id in self._revoked_at:
                 if self._revoked_at[grant.grant_id] <= now:

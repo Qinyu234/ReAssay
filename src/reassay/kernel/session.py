@@ -60,6 +60,7 @@ from .state import (
     PathConflict,
     PathLocked,
     StaleSnapshot,
+    StateError,
     StateSnapshot,
     Superseded,
     UnknownPath,
@@ -775,6 +776,11 @@ class Kernel:
                         cost=request.quote.amount if request.quote is not None else 0,
                         now=now,
                         snapshot=request.snapshot,
+                        # **时间因果图**（人类 2026-11-04）：这次动作依据的状态
+                        # 是什么时候产生的。授权必须签在它之前，否则它解释不了
+                        # 一个自己没见过的世界。取不到时刻（老快照没有 `at`）
+                        # 就传 `None`——那时不判这一项，而不是判失败。
+                        snapshot_at=self._snapshot_moment(request.snapshot),
                     )
                 except Denied as exc:
                     approval_id = self._request_approval(
@@ -1595,6 +1601,20 @@ class Kernel:
         except QuoteViolated as exc:
             return str(exc)
         return None
+
+    def _snapshot_moment(self, snapshot_id: str | None) -> float | None:
+        """这个快照**是什么时候产生的**。老记录没有 `at` 时返回 `None`。
+
+        `None` 的含义是"不知道"，不是"它最早"——所以调用方拿到 `None` 就
+        不判时间因果这一项（`grants.GrantLedger.authorize` 的 `snapshot_at`），
+        而不是把它当成 0 或无穷大。宁可少判一项，不要编一个时刻。
+        """
+        if snapshot_id is None:
+            return None
+        try:
+            return self._workspace.snapshot(snapshot_id).at
+        except (StateError, KeyError):
+            return None
 
     def _observe(
         self,

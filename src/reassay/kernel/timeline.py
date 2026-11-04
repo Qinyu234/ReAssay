@@ -72,6 +72,12 @@ class StatePaths:
         """**待批准队列**：请求 / 决定 / 消费，三个事件只追加（2026-11-03）。"""
         return self.root / "approvals.jsonl"
 
+    @property
+    def ticks(self) -> Path:
+        """**拍号**。一棵 fork 的拍号从 0 起，所以这是每棵树自己的文件
+        （[00-product](../docs/00-product.md) §10.2）。"""
+        return self.root / "ticks.jsonl"
+
 
 @dataclass(frozen=True, slots=True)
 class TimelineSummary:
