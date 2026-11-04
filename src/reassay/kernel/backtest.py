@@ -188,7 +188,11 @@ def fork_grants(
     （"这条授权必须早于这个时刻生效"）让这里退到它之前。
     """
     base = time.time() if now is None else now
-    if not_before is not None and base > not_before:
+    # **`>=` 不是 `>`**：`now` 恰好等于分叉点时这条授权仍然"晚于"它要解释的那份
+    # 世界（同一时刻签的授权不能解释同一时刻的快照，因果图判的是严格先后），
+    # 用 `>` 会漏掉这个边界，然后整轮回测全被 `not_causal` 拒掉——而报错看起来
+    # 像"换的工具不行"。2026-11-05 的变异测试把它活了下来，这条边界才被补上。
+    if not_before is not None and base >= not_before:
         # **退到世界之前**：授权要能解释那个快照，就必须签在它之前。
         base = not_before - 1.0
     at = base
