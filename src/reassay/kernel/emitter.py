@@ -148,16 +148,30 @@ class Emitter:
         ticks: tuple[dict[str, object], ...],
         forwards: tuple[dict[str, object], ...],
         refusals: tuple[dict[str, object], ...] = (),
+        observations: tuple[dict[str, object], ...] = (),
         axis: Axis = Axis.TICK,
     ) -> Emitter:
-        """把父线的 ticks / forward / 拒绝拼成一条模式事件流。
+        """把父线的 ticks / forward / 拒绝 / **观察** 拼成一条模式事件流。
 
-        三者的对应关系是**拍号**（`tick`）：一拍里先后发生什么，看 `at`。
+        四者的对应关系是**拍号**（`tick`）：一拍里先后发生什么，看 `at`。
         没有对应动作的拍仍然发 `raise → settle`——**空拍也是模式**
         （它记录"当时确实有一拍什么都没做"）。
+
+        ## 为什么要有 `observations`
+
+        **只读动作不进 forward 表**（那张表只记改了世界的动作，
+        `commands.py` 头注释）。如果事件源只读 forward，"读了一次"这件事
+        在模式里就消失了——于是 replay 与父线的调度**永远对得上**，
+        只是因为它什么都没看到。观察进模式事件，`read` 才是一个能被
+        复现、能被比较的步骤。
         """
         by_tick: dict[int | None, list[tuple[float, EventKind, dict[str, object]]]] = {}
         for row in forwards:
+            tick = _opt_int(row.get("tick"))
+            by_tick.setdefault(tick, []).append(
+                (float(str(row.get("at", 0.0))), EventKind.ACT, row)
+            )
+        for row in observations:
             tick = _opt_int(row.get("tick"))
             by_tick.setdefault(tick, []).append(
                 (float(str(row.get("at", 0.0))), EventKind.ACT, row)
@@ -169,7 +183,21 @@ class Emitter:
             )
         events: list[PatternEvent] = []
         last_ts: float | None = None
-        for index, raised_at, landed_at in _tick_spans(ticks):
+        spans = _tick_spans(ticks)
+        # **没有拍号的观察按时刻归拍**：事实链不记 `tick`，但它有 `at`。
+        # 用 `at` 落进哪一拍的区间（`[raise, settle)`）来定，落不进去就丢掉
+        # （它不属于任何一拍，不该被编进某一拍的语义里）。
+        for at, kind, row in sorted(
+            by_tick.pop(None, []), key=lambda item: item[0]
+        ):
+            for index, raised_at, landed_at in spans:
+                if raised_at is None:
+                    continue
+                end = landed_at if landed_at is not None else raised_at
+                if raised_at <= at <= end:
+                    by_tick.setdefault(index, []).append((at, kind, row))
+                    break
+        for index, raised_at, landed_at in spans:
             if raised_at is not None:
                 events.append(
                     _mk(

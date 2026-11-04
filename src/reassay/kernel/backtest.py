@@ -40,8 +40,9 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Mapping, Sequence
 
 from .command import CommandError, parse_command
 from .commands import CommandLog, JSONLCommandLog
@@ -64,7 +65,7 @@ from .persist import (
     PersistentFactLog,
     SnapshotLog,
 )
-from .session import Handler, Kernel, Result, Source
+from .session import Handler, HandlerContext, HandlerResult, Kernel, Result, Source
 from .state import SnapshotDiff
 from .tasks import TaskLog
 from .tick import TickLog
@@ -74,11 +75,42 @@ __all__ = [
     "Backtest",
     "BacktestResult",
     "Forked",
+    "Mode",
+    "NotReproducible",
     "SwapPlan",
     "fork_grants",
     "open_fork",
     "read_forks",
 ]
+
+
+class Mode(str, Enum):
+    """**replay 与 explore**：两种重跑，同一次 fork，一条判据。
+
+    定义见 [00-product](../../docs/00-product.md) §7.1。一句话：
+
+    | | replay | explore |
+    |---|---|---|
+    | 回答 | "当时到底发生了什么" | "换掉这个会怎样" |
+    | 只读工具的输出 | **沿用父线记录的那一份** | **重新取一次** |
+    | 允许换工具 | **不许** | 允许 |
+    | 有差异时 | `ReplayDivergence`（告警） | 差异就是证据，去归因 |
+    """
+
+    REPLAY = "replay"
+    EXPLORE = "explore"
+
+
+class NotReproducible(Exception):
+    """**复现失败**：`replay` 模式下重跑与父线不一致。
+
+    这不是"结论"，是**告警**：说明这条历史不能被重新问一遍，所以任何基于它的
+    归因都不可信。人类 2026-11-04 的价值排序第 2 项：
+    **宁可说"复现不了"，不要给一个看起来干净的假结果。**
+
+    **不叫 `ReplayDivergence`**：`session.ReplayDivergence` 已经是"重建 forward 表
+    时状态目录坏了"。那个是存储层的事，这个是回测层的事，同名会让人以为是同一个。
+    """
 
 
 # ------------------------------------------------------------------ 换工具
@@ -262,6 +294,8 @@ class BacktestResult:
     conclusion: Conclusion | None
     """**归因结论**。`None` 只出现在零差异时——那时没有可归因的东西。"""
     results: tuple[Result, ...] = ()
+    mode: Mode = Mode.EXPLORE
+    """这次是复现还是探索。**结论能不能算证据，先看这一栏**（00-product §7.1）。"""
 
     @property
     def changed(self) -> bool:
@@ -301,7 +335,7 @@ class BacktestResult:
 
 @dataclass
 class Backtest:
-    """**闭环驱动**。一次回测 = 一棵 fork + 一次换工具 + 一次重跑 + 一次归因。"""
+    """**闭环驱动**。一次回测 = 一棵 fork + 一次重跑 +（可选）换工具 + 一次归因。"""
 
     parent: Gateway
     forked: Forked
@@ -310,6 +344,12 @@ class Backtest:
     results: tuple[Result, ...] = ()
     restate_subject: str = "model:backtest"
     """重跑时以谁的身份提交。**它也必须是授权的 subject**（授权按主体精确匹配）。"""
+    mode: Mode = Mode.EXPLORE
+    """**replay 还是 explore**（[00-product](../../docs/00-product.md) §7.1）。
+
+    默认 `EXPLORE`：会换工具的才是回测的常态。`REPLAY` 是"先证明这条历史
+    可复现"的那一步，**换工具在它里面被拒**（那是两件不同的事，
+    混在一起会让"复现不了"和"换了工具所以不同"分不开）。"""
 
     # ------------------------------------------------------------- 换工具
 
@@ -346,6 +386,13 @@ class Backtest:
             raise ForkError(
                 "换工具要一起给出批准人（issued_by）："
                 "授权按版本匹配，write@1 的授权不覆盖 write@2。"
+            )
+        if self.mode is Mode.REPLAY:
+            # **replay 不许换工具**：它问的是"当时发生了什么"，换掉实现就答不了
+            # 那个问题了。要换就去 `Mode.EXPLORE`——两者混在一起，
+            # "复现不了"和"换了工具所以不同"就分不开了（00-product §7.1）。
+            raise ForkError(
+                "replay 模式不允许换工具；换工具属于 explore（见 00-product §7.1）。"
             )
         kernel = self.forked.gateway.kernel
         current = kernel.registry.get(plan.capability)
@@ -387,8 +434,14 @@ class Backtest:
     def rerun(
         self, emitter: Emitter, *, subject: str | None = None
     ) -> tuple[Result, ...]:
-        """按模式事件把整段重跑一遍。**每一条 act 都走 `Gateway.accept`。**"""
+        """按模式事件把整段重跑一遍。**每一条 act 都走 `Gateway.accept`。**
+
+        `replay` 与 `explore` 的差别只有一处、且**在提交之前**：只读观察的输出
+        从哪儿来。见 `_pin_observations`。
+        """
         gateway = self.forked.gateway
+        if self.mode is Mode.REPLAY:
+            self._pin_observations()
         out: list[Result] = []
         open_tick = False
         for item in emitter.emissions():
@@ -418,6 +471,105 @@ class Backtest:
             gateway.land()
         self.results = (*self.results, *out)
         return tuple(out)
+
+    def _pin_observations(self) -> None:
+        """**replay：把只读工具钉回父线记录的那一份输出。**
+
+        ## 为什么不能只是"再跑一遍"
+
+        只读工具的输出就是**外部输入的样本**（[00-product](../../docs/00-product.md) §7.1）。
+        `read` 今天读到的字节明天可能不同——文件被改过、上游换过版本、
+        甚至只是**换了个工具实现**。若 replay 时重新取，跑出来的"复现"
+        其实是一次新的探索，而它会被贴上"可复现"的标签。
+
+        所以 replay 换掉每个只读能力的处理器：**不读工作区，直接按父线那次
+        记录的 `artifact`（blob id）从对象库取回内容**。对象库只增不改，
+        所以同一 artifact 永远同一份字节——这就是"沿用"的物理保证。
+
+        ## 为什么走新版本而不是覆盖
+
+        与 `swap_tool` 同一个理由：注册表不让同一 `(名字, 版本)` 登记两次。
+        被钉住的是 `read@2`，`read@1` 仍然指"真的去读"——**父线的语义不被改写**。
+
+        ## 找不到父线记录时
+
+        `NotReproducible`：这条历史里没有那次观察的落点。**不猜、不退回重新读**。
+        """
+        store = self.forked.gateway.kernel.workspace.store
+        kernel = self.forked.gateway.kernel
+        upto = self.forked.tree.manifest.base_ordinal
+        ordinals = {
+            snapshot.snapshot_id: snapshot.ordinal
+            for snapshot in self.parent.kernel.workspace.history()
+            if snapshot.ordinal <= upto
+        }
+        for capability, artifact in _observation_artifacts(
+            Path(self.parent.state_dir) / "facts.jsonl",
+            snapshot_ordinals=ordinals,
+        ).items():
+            try:
+                registered = kernel.registry.get(capability)
+            except Exception:  # noqa: BLE001 — 父线有此能力、本线没有：不强行钉
+                continue
+            if registered.mutates:
+                continue
+
+            def _pinned(
+                context: HandlerContext,
+                *,
+                blob: str = artifact,
+            ) -> HandlerResult:
+                try:
+                    data = store.get(blob).data
+                except Exception as exc:  # noqa: BLE001 — 父线的对象不在库里
+                    raise NotReproducible(
+                        f"父线记录的内容 {blob} 在对象库里取不到（{exc}）；"
+                        "这条历史没法按原样复现。"
+                    ) from exc
+                return HandlerResult(
+                    detail=f"replayed {context.capability.name} {context.request.target}",
+                    data=data,
+                    artifact=blob,
+                )
+
+            pinned = replace(registered, version=registered.version + 1)
+            kernel.register(pinned, _pinned)
+
+    def check_reproducible(self, outcome: BacktestResult) -> None:
+        """**replay 的判据**：有任何差异就不是可复现，抛 `NotReproducible`。
+
+        "差异"包括两种，**都算**：
+
+        - **内容**：`diff` 非空（世界变了，或本来该变的没变）；
+        - **调度**：`schedule.content_equal` 为假（有对方没有的事件）。
+
+        只有增量不同（`timing`）**不算**不可复现：机器快慢不是历史问题。
+        但也**不会**被悄悄吞掉——`schedule.timing` 照样出现在结果里。
+
+        **没有调度可比时也不算通过**：`schedule is None` 意味着父线没记过拍、
+        或 fork 没记过拍。那时"可复现"这句话**没有被验证过**，
+        所以 replay 必须把它当失败——宁可说"证明不了"，不要默认通过。
+        """
+        if self.mode is not Mode.REPLAY:
+            raise ForkError("check_reproducible 只对 replay 模式有意义。")
+        if outcome.diff is not None and outcome.diff.changes:
+            raise NotReproducible(
+                f"replay 产生了 {len(outcome.diff.changes)} 处差异"
+                f"（{', '.join(change.path for change in outcome.diff.changes)}）；"
+                "这条历史不可复现，不能据此归因。"
+            )
+        if outcome.schedule is None:
+            raise NotReproducible(
+                "父线或本线没有记录拍，调度层无从比较；"
+                "这条历史未被证明可复现（不能默认通过）。"
+            )
+        if not outcome.schedule.content_equal:
+            raise NotReproducible(
+                "replay 的事件流与父线不同"
+                f"（父线多 {len(outcome.schedule.only_in_parent)} 条，"
+                f"本线多 {len(outcome.schedule.only_in_fork)} 条）；"
+                "这条历史不可复现，不能据此归因。"
+            )
 
     # ------------------------------------------------------------- 归因
 
@@ -471,7 +623,12 @@ class Backtest:
     def run(
         self, emitter: Emitter, *, subject: str | None = None, detail: str = ""
     ) -> BacktestResult:
-        """**唯一被认作闭环的入口。** 重跑 + diff + 归因，一次性交齐。"""
+        """**唯一被认作闭环的入口。** 重跑 + diff + 归因，一次性交齐。
+
+        `replay` 模式下**多一道闸**：结果必须可复现，否则抛 `NotReproducible`——
+        复现失败的运行**不出结论**（[00-product](../../docs/00-product.md) §7.1：
+        宁可说"复现不了"，不要给一个看起来干净的假结果）。
+        """
         self.rerun(emitter, subject=subject)
         outcome = self.finish(detail=detail)
         parent_emitter = self.parent_emitter()
@@ -481,7 +638,7 @@ class Backtest:
             if parent_emitter is None or fork_emitter is None
             else compare_schedules(parent_emitter, fork_emitter)
         )
-        return BacktestResult(
+        result = BacktestResult(
             fork=outcome.fork,
             base_snapshot=outcome.base_snapshot,
             result_snapshot=outcome.result_snapshot,
@@ -490,40 +647,103 @@ class Backtest:
             schedule=schedule,
             conclusion=outcome.conclusion,
             results=outcome.results,
+            mode=self.mode,
         )
+        if self.mode is Mode.REPLAY:
+            self.check_reproducible(result)
+        return result
 
     # ------------------------------------------------------------- 事件源
 
     def parent_emitter(self) -> Emitter | None:
-        """父线在**分叉点及之前**的那段模式事件。没有就 `None`（空父线）。"""
+        """父线在**分叉点这一拍、且快照不早于分叉点**的模式事件。没有就 `None`。
+
+        ## 对齐口径
+
+        比较的对象是**从分叉点开始的那一步**。所以父线的参照是：
+
+        - 落在分叉点所在拍（`_base_tick`）里的；
+        - 且**快照序号不低于分叉点**的动作——分叉点之前的写不重跑，
+          它们只是 fork 的起点状态。
+
+        只按拍取会多算：一拍里可能先写过（进 forward），分叉点却在写之前。
+        那样父线会多出一条 `write`，而它与复现无关。
+
+        ## 观察不受快照序号约束
+
+        只读观察不改快照，所以"快照序号"对它们没有意义。它们在**这一拍里、
+        时刻不早于分叉点**就是可重跑的——分叉点之前那些早期的读不属于这一步。
+        """
         workspace = self.parent.kernel.workspace
         upto = self.forked.tree.manifest.base_ordinal
+        base_tick = self._base_tick()
+        if base_tick is None:
+            return None
+        base_at = self._base_moment()
         rows = [
             row
             for row in _read_jsonl(Path(self.parent.state_dir) / "forward.jsonl")
-            if _ordinal_of(workspace, row.get("snapshot_after")) in range(0, upto + 1)
+            if _as_int(row.get("tick")) == base_tick
+            and _ordinal_of(workspace, row.get("snapshot_after")) >= upto
+        ]
+        ordinals = {
+            snapshot.snapshot_id: snapshot.ordinal
+            for snapshot in workspace.history()
+            if snapshot.ordinal <= upto
+        }
+        observations = [
+            row
+            for row in _observations(Path(self.parent.state_dir) / "facts.jsonl")
+            if ordinals.get(str(row.get("snapshot"))) is not None
+            and (base_at is None or float(str(row.get("at", 0.0))) >= base_at)
         ]
         ticks = tuple(
             row
             for row in _read_jsonl(StatePaths(self.parent.state_dir).ticks)
-            if _at_most(row.get("tick"), upto)
+            if _as_int(row.get("tick")) == base_tick
         )
         if not ticks:
-            # **父线没记过拍**：没有调度可比。`None` 比"编一个空 emitter"诚实。
             return None
-        return Emitter.from_ticks(ticks=ticks, forwards=tuple(rows), axis=self.axis)
+        return Emitter.from_ticks(
+            ticks=ticks,
+            forwards=tuple(rows),
+            observations=tuple(observations),
+            axis=self.axis,
+        )
+
+    def _base_moment(self) -> float | None:
+        """分叉点那一刻。取不到就 `None`（老快照没有 `at`）。"""
+        try:
+            return self.forked.tree.base.at
+        except Exception:  # noqa: BLE001 — 快照 shape 不对时按"不知道"处理
+            return None
+
+    def _base_tick(self) -> int | None:
+        """分叉点快照落在父线第几拍。
+
+        父线一拍起跳时记下 `snapshot`；分叉点若是某拍的起跳快照，那一拍就是它。
+        **找不到就 `None`**（分叉点不在任何拍上：例如父线只写过、没起过拍）。
+        """
+        for tick in self.parent.ticks():
+            if tick.snapshot == self.forked.tree.manifest.base_snapshot:
+                return tick.index
+        return None
 
     def fork_emitter(self) -> Emitter | None:
         rows = _read_jsonl(self.forked.state_dir / "forward.jsonl")
-        # `ticks.jsonl` 每次心跳一行：**落地的那一行**才算这一拍结束。
-        ticks = tuple(
-            row
-            for row in _read_jsonl(self.forked.ticks_path)
-            if str(row.get("phase", "")) == "landed"
+        observations = _observations(
+            Path(self.forked.state_dir) / "facts.jsonl"
         )
+        # **整张表都给它**：`_tick_spans` 要靠 liftoff + landed 两行才算出一拍区间。
+        ticks = tuple(_read_jsonl(self.forked.ticks_path))
         if not ticks:
             return None
-        return Emitter.from_ticks(ticks=ticks, forwards=tuple(rows), axis=self.axis)
+        return Emitter.from_ticks(
+            ticks=ticks,
+            forwards=tuple(rows),
+            observations=tuple(observations),
+            axis=self.axis,
+        )
 
 
 # ------------------------------------------------------------------ 内部
@@ -555,6 +775,118 @@ def _read_jsonl(path: Path) -> list[dict[str, object]]:
 
 def _as_int(value: object) -> int | None:
     return None if value is None else int(str(value))
+
+
+def _observations(facts_path: Path) -> list[dict[str, object]]:
+    """事实链里的 `OBSERVATION` 行，**整理成模式事件源要的形状**。
+
+    `Observations` 不进 forward 表，所以调度比较必须从事实链里取它们。
+    这里只做形状搬运，不改语义：
+
+    ```text
+    事实行 {kind, snapshot, payload:{capability,target}, at}
+      → 事件源行 {command: "<capability> <target>", subject, at, tick: None}
+    ```
+
+    `tick` 给 `None`：事实链不记拍号，而这个函数也不猜——把观察挂到哪一拍
+    由 `Emitter.from_ticks` 按 `at` 的顺序决定（它本来就把同一拍里的动作
+    按 `at` 排序）。
+    """
+    if not facts_path.exists():
+        return []
+    out: list[dict[str, object]] = []
+    for lineno, raw in enumerate(
+        facts_path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        if not raw.strip():
+            continue
+        try:
+            row = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{facts_path}:{lineno} 不是合法 JSON：{exc}") from exc
+        if not isinstance(row, dict) or str(row.get("kind")) != "observation":
+            continue
+        # **`payload` 是 JSON 文本，不是对象**：`_payload()` 把它序列化成一串
+        # 写进事实链（事实链只存字符串）。不先解它，这里会静默地什么都取不到。
+        payload = row.get("payload")
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+        if not isinstance(payload, dict):
+            continue
+        capability = payload.get("capability")
+        target = payload.get("target")
+        if not isinstance(capability, str) or not isinstance(target, str):
+            continue
+        out.append(
+            {
+                "command": f"{capability} {target}".strip(),
+                "subject": row.get("subject"),
+                "at": row.get("at"),
+                "tick": None,
+                "snapshot": row.get("snapshot"),
+            }
+        )
+    return out
+
+
+def _observation_artifacts(
+    facts_path: Path, *, snapshot_ordinals: Mapping[str, int]
+) -> dict[str, str]:
+    """父线上**分叉点之前**每个只读能力最后一次观察的 artifact（blob id）。
+
+    ## 为什么从事实链里取，而不是从 forward 表
+
+    forward 表只记**改了世界**的动作（`commands.py` 头注释：`no_change` 不进两张表）。
+    只读观察不改世界，所以它只在**事实链**里有一行 `OBSERVATION` 事实，
+    带着 `artifact`——而 `read` 的 artifact 正好是它读到的那个 blob。
+
+    ## 为什么只取"最后一次"
+
+    同一条路径被读多次、内容没变，artifact 相同；内容变了说明中间有写，
+    而写会进 forward 表、由重跑本身复现。取最后一条即可，不必按时间重放
+    每一次观察——**replay 复现的是世界，不是"重读了几遍"这件事**。
+
+    ## 为什么要有 `snapshot_ordinals`
+
+    fork 只继承**分叉点之前**的历史。分叉点之后父线读到的内容不属于这条线，
+    拿它去钉等于让 fork 读到了未来。`snapshot_ordinals` 是"快照 id → 序号"，
+    由调用方从父线工作区给；序号 > 分叉点的观察**一律不要**。
+    """
+    if not facts_path.exists():
+        return {}
+    out: dict[str, str] = {}
+    for raw in facts_path.read_text(encoding="utf-8").splitlines():
+        if not raw.strip():
+            continue
+        try:
+            row = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("kind")) != "observation":
+            continue
+        # **只认分叉点及之前的观察**：之后的属于父线的未来。
+        if snapshot_ordinals.get(str(row.get("snapshot"))) is None:
+            continue
+        payload = row.get("payload")
+        # 同一个坑：事实链里的 `payload` 是 JSON 文本。
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+        if not isinstance(payload, dict):
+            continue
+        blob = payload.get("artifact")
+        capability = payload.get("capability")
+        if not isinstance(blob, str) or not isinstance(capability, str):
+            continue
+        out[capability] = blob
+    return out
 
 
 def _at_most(value: object, limit: int) -> bool:
