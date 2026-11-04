@@ -880,26 +880,34 @@ class Gateway:
                 self._snapshot_log.append(snapshot)
         return git.commit_for(self._kernel.snapshot.snapshot_id)
 
-    def fork(self, snapshot_id: str, name: str | None = None) -> ForkRow:
-        """把历史快照开成 `<state>/forks/<name>` 的 detached worktree。
+    def export(self, snapshot_id: str, name: str | None = None) -> ForkRow:
+        """把历史快照**铺成文件**：`<state>/exports/<name>` 的 detached worktree。
 
-        fork 前先 checkpoint，因为 worktree 需要 commit 作为树指针。目标
-        严格落在 `<state>/forks/` 下；名字只保留安全字符，不做路径拼接。
+        ## 这不是 fork
+
+        用户 2026-11-04：**"现有那个其实是'导出'。"**
+
+        铺出来的是**一份文件副本**：它不能继续执行、没有自己的链、没有拍。
+        真正的 fork 是 `/v1/backtests` 那条（manifest 引用、能重跑，H7）。
+        两个概念共用一个词会一直要解释，所以这里改成 `export`。
+
+        导出前先 checkpoint，因为 worktree 需要 commit 作为树指针。目标
+        严格落在 `<state>/exports/` 下；名字只保留安全字符，不做路径拼接。
         """
         from .git_history import GitError, GitHistory  # noqa: PLC0415
 
         self._kernel.workspace.snapshot(snapshot_id)
         clean = _fork_name(name, snapshot_id)
-        self.checkpoint(message=f"fork {snapshot_id[:12]}")
+        self.checkpoint(message=f"export {snapshot_id[:12]}")
         git = GitHistory(self._state_dir / "repo")
-        forks_root = (self._state_dir / "forks").resolve()
-        target = (forks_root / clean).resolve()
-        if target.parent != forks_root:
-            raise ValueError(f"fork 名 {clean!r} 不能逃出 forks 目录。")
+        exports_root = (self._state_dir / "exports").resolve()
+        target = (exports_root / clean).resolve()
+        if target.parent != exports_root:
+            raise ValueError(f"导出名 {clean!r} 不能逃出 exports 目录。")
         git.fork(snapshot_id, target)
         commit = git.commit_for(snapshot_id)
         if commit is None:
-            raise GitError(f"fork 后仍没有快照 {snapshot_id} 的 commit。")
+            raise GitError(f"导出后仍没有快照 {snapshot_id} 的 commit。")
         return ForkRow(
             name=clean,
             snapshot_id=snapshot_id,

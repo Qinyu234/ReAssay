@@ -1,0 +1,62 @@
+refactor: cut code nothing calls, expose the closed loop over HTTP, use stock tools
+
+    1，剔除无关代码。
+    2，建议使用成熟测试环境，不然使用有成熟测试语言。   (2026-11-04)
+
+Cut dead code by measurement, not by feel.
+
+A scan of real consumers (excluding __init__ re-exports) found six chains with
+no product path: attestation -> bundle, ledger_pg -> time_travel, monitor,
+refs. Ask first, then act:
+
+    "删五条，留 appcontainer"   (appcontainer had just been fixed; the
+                                 execute-class capability will need a boundary)
+
+Removed: attestation.py, bundle.py, monitor.py, refs.py, time_travel.py,
+ledger_pg.py, and their six test files. __init__ re-exports: 210 -> 168.
+PostgreSQL is gone entirely (ledger_pg was its only implementation), together
+with the `postgres` optional dependency and REASSAY_TEST_PG_DSN. Skipped tests:
+11 -> 1 (ten of them were PG).
+
+The same scan found something worse: fork, backtest and emitter had NO product
+call path - the closed loop only ran from tests. A loop that only a test can
+reach is neither credible nor used (00-product 9). So:
+
+- POST /v1/backtests: snapshot -> fork -> swap tool -> rerun -> diff ->
+  attribution, in one call. GET /v1/backtests lists what has been run.
+- The old POST /v1/snapshots/{id}/forks is now .../exports. It was a git
+  worktree checkout: files on disk, nothing that can keep running. Gateway.fork
+  became Gateway.export, and `fork` now means only the manifest fork that can
+  be re-run (H7).
+
+The new route does not accept executable code. `swap` takes a capability and
+optional prefix rewrites; the "new implementation" is the next registered
+version of that capability with a visible marker. Anything that took a function
+over HTTP would be remote code execution.
+
+A real bug fell out of writing the API test: fork_grants issued grants at
+wall-clock time, while the snapshot a backtest forks from sits earlier on the
+repository's own clock. GrantLedger then judged them not_causal and every step
+was refused - which reads as "the swapped tool doesn't work". Grants are now
+issued before the fork point (not_before), which is what prior approval means.
+
+Test tooling: use stock tools instead of hand-rolling.
+
+    "最好使用成熟测试工具而不是纯粹自己写案例。"
+
+This is a subtraction. scripts/ went from 14 files to 4:
+
+- dead_code.py          -> vulture (which immediately found an unused parameter
+                           that only static analysis sees:
+                           replay_of_delete(content=...); removed)
+- mutation_scope.py     -> radon's own output
+- survivors.py family   -> mutmut results --all true (plain `results` omits
+                           killed mutants, so "fewer rows" reads as "fewer
+                           mutants" - that cost me one wrong reading already)
+- run_mutation.sh       -> mutate.sh / mutate_one.sh
+
+Also fixed the SyntaxWarning in appcontainer.py (a docstring containing \S).
+
+Tests: 892 passed, 1 skipped. mypy: 60 files clean. vulture
+--min-confidence 80: clean. src/ is 60 files / 19,101 lines; tests/ is 58
+files / 14,358 lines.

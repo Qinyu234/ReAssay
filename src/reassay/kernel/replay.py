@@ -381,9 +381,13 @@ def replay_of_insert(
 
 
 def replay_of_delete(
-    path: str, *, content: str, base: str, final: str
+    path: str, *, base: str, final: str
 ) -> Replay:
-    """`delete_path` 的重放就是它自己。**内容在对象库里，删指令足以重做。**"""
+    """`delete_path` 的重放就是它自己。**内容在对象库里，删指令足以重做。**
+
+    **没有 `content` 参数**（`vulture` 报出来的）：函数体从来不看它，
+    而"删掉的内容"本来就在对象库里——留着它会让调用方以为要先读一遍。
+    """
     return _assemble(
         base=base,
         final=final,

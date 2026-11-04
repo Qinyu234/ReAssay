@@ -25,7 +25,7 @@ from datetime import datetime as _datetime
 import json
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -34,14 +34,24 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import tools
 from .access import AccessToken, TokenError, TokenLedger, is_administrator
 from .approvals import Approval, ApprovalError, ApprovalNotFound
+from .backtest import (
+    Backtest,
+    Mode,
+    NotReproducible,
+    SwapPlan,
+    fork_grants,
+    open_fork,
+    read_forks,
+)
 from .changes import ChangeSource
 from .command import COMMAND_CONTRACT, CommandError
+from .emitter import Emitter
 from .git_history import GitError
 from .grants import Denied, GrantError, InvalidGrant, UnknownCapability
 from .interface import INSTRUCTION_CONTRACT, Gateway
 from .rows import GrantRow, result_to_json
 from .repos import RepoError, RepoRegistry
-from .session import Result, SnapshotPersistFailed, UnknownCommand
+from .session import HandlerContext, HandlerResult, Result, SnapshotPersistFailed, UnknownCommand
 from .state import StateError
 from .tasks import TaskError
 from .tick import TickError
@@ -346,9 +356,14 @@ class Api:
                 method == "POST"
                 and len(segments) == 4
                 and segments[1] == "snapshots"
-                and segments[3] == "forks"
+                and segments[3] == "exports"
             ):
-                return self._fork(segments[2], body)
+                return self._export(segments[2], body)
+            # ---- 回测（2026-11-04）：闭环唯一的产品入口 ----
+            if method == "GET" and segments[1:] == ["backtests"]:
+                return self._backtests()
+            if method == "POST" and segments[1:] == ["backtests"]:
+                return self._backtest(body, subject)
             if (
                 method == "GET"
                 and len(segments) >= 5
@@ -844,19 +859,156 @@ class Api:
             raise ApiError(404, "not_found", str(exc)) from exc
         return _json_response({"execution": execution.to_json()})
 
-    def _fork(self, snapshot_id: str, body: bytes) -> Response:
+    def _export(self, snapshot_id: str, body: bytes) -> Response:
+        """`POST /v1/snapshots/{id}/exports`：**把历史快照铺成文件**。
+
+        ## 为什么叫 exports 不叫 forks
+
+        两个东西曾经共用一个词，而它们不是一件事：
+
+        | | 做什么 | 能不能继续跑 |
+        |---|---|---|
+        | **export**（这里） | git worktree 把快照的文件铺到 `forks/<name>` | **不能**——它只是一份文件副本 |
+        | **fork**（`/v1/backtests`） | manifest fork：自己的链、自己的拍、能重跑 | 能 |
+
+        用户 2026-11-04 定的名字：**"现有那个其实是'导出'"**。
+        改名之后，`fork` 这个词只有一个意思（H7 的那个）。
+        """
         payload = _parse_object(body) if body.strip() else {}
         name = payload.get("name")
         if name is not None and not isinstance(name, str):
             raise ApiError(400, "invalid_request", "name 必须是字符串。")
         with self._write_lock:
             try:
-                row = self._gateway.fork(snapshot_id, name)
+                row = self._gateway.export(snapshot_id, name)
             except StateError as exc:
                 raise ApiError(404, "not_found", str(exc)) from exc
             except GitError as exc:
-                raise ApiError(409, "fork_failed", str(exc)) from exc
+                raise ApiError(409, "export_failed", str(exc)) from exc
         return _json_response(row.to_json())
+
+    def _backtests(self) -> Response:
+        """`GET /v1/backtests`：这个仓库已经开过哪些回测。**只读。**"""
+        forks = read_forks(self._gateway.state_dir)
+        return _json_response(
+            {
+                "count": len(forks),
+                "backtests": [
+                    {
+                        "fork": tree.manifest.fork_id,
+                        "base_snapshot": tree.manifest.base_snapshot,
+                        "base_ordinal": tree.manifest.base_ordinal,
+                        "created_at": tree.manifest.created_at,
+                    }
+                    for tree in forks
+                ],
+            }
+        )
+
+    def _backtest(self, body: bytes, subject: str) -> Response:
+        """`POST /v1/backtests`：**跑一次回测**——快照 → fork → 换工具 → 重跑 → diff → 归因。
+
+        ## 请求
+
+        ```json
+        {
+          "snapshot": "<分叉点快照 id>",
+          "mode": "explore",            // 缺省 explore；replay 时不许换工具
+          "commands": ["read docs/a.md"],  // 这一拍要重跑的动作（指令文本）
+          "ticks": 1,                    // 跑几拍；每拍内执行 commands
+          "swap": {                      // 可选：换掉一个能力的实现
+            "capability": "read",
+            "replaces": ["cat"]          // 旧前缀，改写首词
+          }
+        }
+        ```
+
+        ## 为什么只收"指令文本"与"换哪个能力"，不收可执行代码
+
+        换工具 = 换**同名能力的下一个版本**，而"新实现"从 HTTP 传过来就是
+        远程代码执行。这一版只支持 `replaces`（前缀改写）与 `passthrough`
+        （原实现 + 标记），足够回答"换个工具会不会不一样"，
+        并且**不给网络入口一个执行任意函数的通道**。
+
+        真正的自定义实现走 Python（`Backtest.swap_tool`），那是开发者本机的事。
+        """
+        payload = _parse_object(body)
+        snapshot = _require_str(payload, "snapshot")
+        mode_text = str(payload.get("mode", "explore")).strip().lower()
+        try:
+            mode = Mode(mode_text)
+        except ValueError as exc:
+            raise ApiError(
+                400, "invalid_request", f"mode 只能是 replay / explore，收到 {mode_text!r}。"
+            ) from exc
+
+        raw_commands = payload.get("commands", [])
+        if not isinstance(raw_commands, list):
+            raise ApiError(400, "invalid_request", "commands 必须是数组。")
+        commands = [str(item) for item in raw_commands]
+        ticks = payload.get("ticks", 1)
+        if not isinstance(ticks, int) or ticks < 1:
+            raise ApiError(400, "invalid_request", "ticks 必须是正整数。")
+
+        swap = payload.get("swap")
+        if swap is not None and not isinstance(swap, dict):
+            raise ApiError(400, "invalid_request", "swap 必须是对象或省略。")
+
+        with self._write_lock:
+            try:
+                forked = open_fork(
+                    parent=self._gateway,
+                    snapshot_id=snapshot,
+                    clock=self._clock,
+                    grants=fork_grants(
+                        subject=subject,
+                        paths=self._gateway.kernel.workspace.paths,
+                        capabilities=_MUTATING_CAPABILITIES,
+                        # **授权与世界同一个钟**：回测依据的快照是这条链上
+                        # 更早的时刻，真实时钟会晚于它，于是被判 not_causal。
+                        # 所以签在分叉点之前——那正是"先批后做"。
+                        not_before=self._gateway.kernel.workspace.snapshot(
+                            snapshot
+                        ).at,
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001 — 分叉失败都要报 400
+                raise ApiError(400, "fork_failed", str(exc)) from exc
+
+            backtest = Backtest(
+                parent=self._gateway,
+                forked=forked,
+                mode=mode,
+                restate_subject=subject,
+            )
+
+            if swap is not None:
+                capability = _require_str(swap, "capability")
+                replaces = swap.get("replaces", [])
+                if not isinstance(replaces, list):
+                    raise ApiError(400, "invalid_request", "swap.replaces 必须是数组。")
+                try:
+                    budget = backtest.swap_tool(
+                        SwapPlan(
+                            capability=capability,
+                            handler=_passthrough(backtest, capability),
+                            replaces=tuple(str(item) for item in replaces),
+                        ),
+                        issued_by=subject,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    raise ApiError(400, "swap_failed", str(exc)) from exc
+                del budget
+
+            emitter = _one_beat(commands, ticks=ticks)
+            try:
+                outcome = backtest.run(emitter, subject=subject)
+            except NotReproducible as exc:
+                # **复现失败不是 500**：它是回答"这条历史不可复现"，
+                # 所以 409 带理由，而不是一个坏掉的服务。
+                raise ApiError(409, "not_reproducible", str(exc)) from exc
+
+        return _json_response(outcome.to_json())
 
     def _read(self, snapshot_id: str, path: str) -> Response:
         if not path:
@@ -970,3 +1122,82 @@ def _parse_object(body: bytes) -> dict[str, object]:
     return cast(dict[str, object], payload)
 
 
+
+
+#: 回测里要授权的**写能力**。只读能力不需要 grant（只读调用不要授权）。
+_MUTATING_CAPABILITIES: tuple[str, ...] = (
+    "write",
+    "edit",
+    "insert",
+    "append",
+    "write_blob",
+    "copy_path",
+    "move_path",
+    "delete_path",
+    "restore_path",
+)
+
+
+def _passthrough(
+    backtest: "Backtest", capability: str
+) -> "Callable[[HandlerContext], HandlerResult]":
+    """换工具时用的**默认新实现**：原实现照跑，但在报告里留痕。
+
+    ## 为什么不是"执行用户传过来的代码"
+
+    换工具在 HTTP 上如果接受任意函数，那个入口就是远程代码执行。
+    所以这一版只支持"同能力的另一个**登记版本**"：
+
+    - 它真的走了一遍新版本（授权按版本匹配，`write@1` 的授权不覆盖 `write@2`）；
+    - 它的行为与旧版一致，但 `detail` 带 `[swapped:<capability>]`，
+      于是 forward 表与事实链里**看得见这次换过**；
+    - 差异仍然只能来自 `replaces`（前缀改写）——那是"换个工具做同一件事"。
+
+    真正的自定义实现走 Python（`Backtest.swap_tool`），不在网络入口上。
+    """
+    from .session import HandlerContext, HandlerResult
+
+    kernel = backtest.forked.gateway.kernel
+    current = kernel.registry.get(capability)
+    original_handler = kernel._handlers[(capability, current.version)]
+
+    def swapped(context: HandlerContext) -> HandlerResult:
+        outcome = original_handler(context)
+        return HandlerResult(
+            detail=f"{outcome.detail} [swapped:{capability}]",
+            data=outcome.data,
+            artifact=outcome.artifact,
+            cost=outcome.cost,
+            replay=outcome.replay,
+            mutation=outcome.mutation,
+        )
+
+    return swapped
+
+
+def _one_beat(commands: Sequence[str], *, ticks: int) -> "Emitter":
+    """把"这一拍要重跑的动作"排成模式事件流。
+
+    **一拍：`raise` → 每条动作一个 `act` → `settle`。**
+    `ticks > 1` 时重复这一拍，用来表达"同一段动作跑多轮"。
+
+    回测要问的是"**换掉这个，结论会不会不同**"，而"这一拍里做了什么"
+    才是被比较的对象；更细的调度留给 `Emitter` 的调用方。
+    """
+    from .emitter import Emitter, EventKind, PatternEvent
+
+    events: list[PatternEvent] = []
+    for round_index in range(ticks):
+        events.append(PatternEvent(len(events), EventKind.RAISE, 0))
+        for command in commands:
+            events.append(
+                PatternEvent(
+                    len(events),
+                    EventKind.ACT,
+                    0,
+                    command=command,
+                    tick=round_index + 1,
+                )
+            )
+        events.append(PatternEvent(len(events), EventKind.SETTLE, 0))
+    return Emitter(events=tuple(events))

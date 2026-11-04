@@ -94,7 +94,8 @@ npm install
 npm run build
 ```
 
-Optional Postgres ledger tests: set `REASSAY_TEST_PG_DSN`, then pytest (tests skip cleanly without it).
+> **PostgreSQL 后端已删除**（2026-11-04）：`ledger_pg` 与依赖它的 `time_travel`
+> 没有任何产品调用路径，按"剔除无关代码"一并移除。存储只有 SQLite 与 git。
 
 ---
 

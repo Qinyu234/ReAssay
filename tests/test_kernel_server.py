@@ -463,7 +463,7 @@ def test_unknown_task_or_execution_is_404(server: KernelServer) -> None:
     assert payload["error"]["code"] == "not_found"
 
 
-def test_fork_snapshot_to_state_forks(tmp_path: Path) -> None:
+def test_export_snapshot_to_state_exports(tmp_path: Path) -> None:
     pytest.importorskip("dulwich")
     if shutil.which("git") is None:
         pytest.skip("git CLI 不在 PATH")
@@ -483,7 +483,7 @@ def test_fork_snapshot_to_state_forks(tmp_path: Path) -> None:
         status, payload, _ = _request(
             running,
             "POST",
-            f"/v1/snapshots/{snapshot}/forks",
+            f"/v1/snapshots/{snapshot}/exports",
             {"name": "probe"},
         )
         assert status == 200
@@ -491,12 +491,12 @@ def test_fork_snapshot_to_state_forks(tmp_path: Path) -> None:
         assert payload["name"] == "probe"
         assert payload["snapshot_id"] == snapshot
         fork = Path(payload["path"])
-        assert fork.parent == (tmp_path / "forks").resolve()
+        assert fork.parent == (tmp_path / "exports").resolve()
         assert (fork / "docs" / "a.md").read_text(encoding="utf-8") == "forked"
 
         # 同一快照再 fork 一次：默认名不能和上一次撞。
         status, second, _ = _request(
-            running, "POST", f"/v1/snapshots/{snapshot}/forks", {}
+            running, "POST", f"/v1/snapshots/{snapshot}/exports", {}
         )
         assert status == 200
         assert isinstance(second, dict)
@@ -513,7 +513,7 @@ def test_fork_snapshot_to_state_forks(tmp_path: Path) -> None:
         status, payload, _ = _request(
             running,
             "POST",
-            f"/v1/snapshots/{snapshot}/forks",
+            f"/v1/snapshots/{snapshot}/exports",
             {"name": "../../escape"},
         )
         assert status == 400

@@ -151,7 +151,7 @@ def test_string_replace_edit_replays_in_line_form() -> None:
     [
         (lambda: replay.replay_of_insert(PATH, line=2, data="x", base="b", final="f"),
          (f"insert {PATH} 2 x",)),
-        (lambda: replay.replay_of_delete(PATH, content="old", base="b", final="f"),
+        (lambda: replay.replay_of_delete(PATH, base="b", final="f"),
          (f"delete_path {PATH}",)),
         (lambda: replay.replay_of_move(PATH, "docs/g.md", base="b", final="f"),
          (f"move_path {PATH} docs/g.md",)),

@@ -168,6 +168,7 @@ def fork_grants(
     issued_by: str = "human:backtest",
     now: float | None = None,
     ttl: float = 3600.0,
+    not_before: float | None = None,
 ) -> tuple[Grant, ...]:
     """重跑者要的那几条授权。**回测不跳过授权**——它只是把授权发得明确。
 
@@ -175,11 +176,22 @@ def fork_grants(
     给 `1` 授权的是原始实现；换过工具之后要给**新版本**再发一次
     （`version=2`）——旧授权不会自动覆盖新实现，这是审计要的。
 
-    `now` 省略时取**当前时刻**，不是 0：`issued_at=0` 配上 `ttl` 秒会让授权
-    在真实时钟下立刻过期，而那是一次很难看出来的失败（回测报"被拒"，
-    看上去像"换的工具不行"）。
+    ## 时刻必须与世界用同一个钟
+
+    `now` 省略时取**真实当前时刻**。但这只在仓库时钟也是真实时钟时才对得上：
+
+    授权还要过**时间因果图**（`grant.issued_at` 不得晚于它所解释的快照时刻）。
+    若仓库是用固定时钟造的（测试与回放都是），真实时刻会**晚于**那个世界——
+    于是授权被判 `not_causal`，回测全被拒，看起来像"换的工具不行"。
+
+    所以调用方知道世界的时间时，应当传 `now=<仓库时钟>`，或者传 `not_before`
+    （"这条授权必须早于这个时刻生效"）让这里退到它之前。
     """
-    at = time.time() if now is None else now
+    base = time.time() if now is None else now
+    if not_before is not None and base > not_before:
+        # **退到世界之前**：授权要能解释那个快照，就必须签在它之前。
+        base = not_before - 1.0
+    at = base
     return tuple(
         Grant(
             grant_id="g-" + f"{capability}".replace(".", "_") + "-" + _rand(),

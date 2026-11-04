@@ -2015,7 +2015,6 @@ def _handle_delete(context: HandlerContext) -> HandlerResult:
         cost=0,
         replay=replay.replay_of_delete(
             result.path,
-            content=removed,
             base=context.base_snapshot,
             final=result.snapshot_id,
         ),
