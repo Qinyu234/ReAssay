@@ -22,7 +22,7 @@
 
 大文件（2026-11-05 剪枝后）：`session.py` 2296 行、`api.py` 约 1390、`interface.py` 1125、`backtest.py` 926、`state.py` 908。`session.py` 仍是首要瘦身对象。
 
-2026-11-05 已剪：`composition` / `projector` / `appcontainer`（零产品调用路径）。`calls.py` 未接线、在研，暂留。
+2026-11-05 已剪：`composition` / `projector` / `appcontainer`（零产品调用路径），随后又剪掉 `calls.py`（唯一残留的孤立模块）。按此判据已无可剪。
 
 ## 分支细节
 
