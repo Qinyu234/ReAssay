@@ -20,7 +20,8 @@ import (
 )
 
 var uiTemplates = template.Must(template.New("ui").Funcs(template.FuncMap{
-	"short": ShortID,
+	"short":         ShortID,
+	"fixtureNotice": func() string { return FixtureNotice },
 }).ParseFS(embedded,
 	"static/assay.html", "static/edit.html", "static/brief.html",
 	"static/report.html", "static/state.html", "static/step.html"))
@@ -33,6 +34,8 @@ type assayView struct {
 	Variants      []Variant
 	Baseline      string
 	Checkpoint    string
+	Fixtures      bool
+	Data          FixtureSet
 	Step          stepView
 	Report        *Report
 	Error         string
@@ -59,7 +62,7 @@ func (s *Server) assayView() assayView {
 			checkpoint = latest.ID
 		}
 	}
-	return assayView{
+	view := assayView{
 		FormatVersion: FormatVersion,
 		Stubs:         Stubs,
 		Snapshots:     snapshots,
@@ -67,8 +70,13 @@ func (s *Server) assayView() assayView {
 		Variants:      Variants(),
 		Baseline:      BaselineVariant,
 		Checkpoint:    checkpoint,
+		Fixtures:      s.Fixtures,
 		Step:          s.stepView(len(snapshots) - 1),
 	}
+	if s.Fixtures {
+		view.Data = FixtureData
+	}
+	return view
 }
 
 func (s *Server) renderHTML(w http.ResponseWriter, name string, view any) {

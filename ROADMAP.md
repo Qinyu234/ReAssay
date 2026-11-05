@@ -62,6 +62,14 @@
 
 **视觉设计系统是既有资产，不是随手写 CSS**：唯一来源是 `docs/design/assets/tokens/tokens.json`（2026-11-02 验收，light-first warm paper、signal 深青绿 `#0E6B5C`、禁紫/靛渐变、禁 chrome 用 pill），组件参考 `web/src/assay/style.css` 与 `docs/design/prototypes/assay.html`。`go/static/style.css` 是这套系统在 Go + htmx 下的移植，改用系统字体栈以免单 exe 依赖 CDN。改动视觉前先读 token；`go/ui_test.go:TestUIHonoursDesignSystem` 钉住不该退化的 token。
 
+## 展示层 fixture（默认开，可关）
+
+`go/fixtures.go` 造的是**「要研究什么」的规划面**：Task set / Dimensions / Policy / Eval / Approvals。目的是骨架阶段就能判断信息架构，不必等内核长出这些概念。
+
+**硬边界**：fixture 绝不写 `journal.jsonl`、不写对象库、不被内核读取。快照 / run / diff / 结论 / 授权 / 可复现状态属于「发生了什么」的证据面，**永不造假**——证据可以编造的产品没有存在理由。每个面板带 `fixture` chip 与 `FixtureNotice`，topbar 有全局 `FIXTURES ON`；`REASSAY_FIXTURES=off` 一键回到诚实空态。契约 `TestFixturesNeverEnterTheJournal` 逐字检查落盘文件不含任何假值。
+
+真实数据到位后，替换 `FixtureData` 的来源即可，模板的 `{{if .Fixtures}}` 分支不用改。
+
 **旧三张脸前端没有丢**：完整 TS 实现在 `web/src/{assay,edit,brief}/` 与 `web/src/style.css`，成品截图在 `.screenshots/{assay,edit,brief,picker}.png`（2026-11-03/04），是上述 composition 与逐步回放的参照。`.trae-html-share-packages/docs/design-space.html.zip` 与 `docs/design-space.html` 是更早的**设计空间文档页**（深色、中文），不是三张脸界面；`docs/design/assets/` 是验收过的 token 设计包。
 
 桌面壳已从 Electron 换成 **Wails v3**（`desktop/wails/`，独立 Go module、18MB exe；Windows WebView2、无 CGO / npm）。`web/`（TS）、旧 Electron 文件与 Python `src/` 冻结保留，**不删除、不再维护**；交付与验证只走 `bash go/build.sh` / `bash scripts/go_quality.sh`，桌面版另走 `bash desktop/wails/build.sh`，均不依赖 Node / npm / uv。

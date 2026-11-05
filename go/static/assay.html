@@ -17,6 +17,7 @@
     <a href="/brief">Brief</a>
   </nav>
   <div class="spacer"></div>
+  {{if .Fixtures}}<span class="fixture-flag" title="Display-only synthetic planning data. Journal and evidence are untouched.">FIXTURES ON</span>{{end}}
   <div class="status"><span class="dot"></span> local <span class="mono">· format v{{.FormatVersion}}</span></div>
 </div>
 
@@ -44,21 +45,51 @@
     </section>
 
     <section class="block">
-      <h2>Task set</h2>
-      <p class="block-note">Which tasks are under study. Declared before the data exists.</p>
+      <h2>Task set {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
+      <p class="block-note">Which tasks are under study.</p>
+      {{if .Fixtures}}
+      <div class="fx-list">
+        {{range .Data.Tasks}}
+        <div class="fx-row">
+          <span class="fx-id">{{.ID}}</span>
+          <span class="fx-label">{{.Label}}</span>
+          <span class="tag {{.Status}}">{{.Status}}</span>
+        </div>
+        {{end}}
+      </div>
+      <p class="fx-note">{{fixtureNotice}}</p>
+      {{else}}
       <div class="panel-empty"><span class="stage-chip">stage 2</span> No task set yet.<br><span class="muted">The kernel has no task collection in stage 1.</span></div>
+      {{end}}
     </section>
 
     <section class="block">
-      <h2>Dimensions</h2>
-      <p class="block-note">The axes that may vary. Read-only until they are backed by records.</p>
+      <h2>Dimensions {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
+      <p class="block-note">The axes that may vary.</p>
+      {{if .Fixtures}}
+      <table class="compact fx-table">
+        <thead><tr><th>axis</th><th>values</th><th>mode</th></tr></thead>
+        <tbody>{{range .Data.Dimensions}}<tr>
+          <td>{{.Name}}</td><td class="muted">{{.Values}}</td><td><span class="tag {{.Mode}}">{{.Mode}}</span></td>
+        </tr>{{end}}</tbody>
+      </table>
+      <p class="fx-note">{{fixtureNotice}}</p>
+      {{else}}
       <div class="panel-empty"><span class="stage-chip">stage 2</span> No dimensions yet.<br><span class="muted">Only the closed variant table varies anything today.</span></div>
+      {{end}}
     </section>
 
     <section class="block">
-      <h2>Policy</h2>
-      <p class="block-note">Optimization policy over tasks and eval. Deliberately absent.</p>
+      <h2>Policy {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
+      <p class="block-note">Optimization policy over tasks and eval.</p>
+      {{if .Fixtures}}
+      <table class="kv compact fx-table">
+        <tbody>{{range .Data.Policy}}<tr><th>{{.Key}}</th><td>{{.Value}}</td></tr>{{end}}</tbody>
+      </table>
+      <p class="fx-note">{{fixtureNotice}}</p>
+      {{else}}
       <div class="panel-empty"><span class="stage-chip">not planned</span> No policy surface.<br><span class="muted">Statistical selection was cut; see 09.</span></div>
+      {{end}}
     </section>
 
     <section class="block">

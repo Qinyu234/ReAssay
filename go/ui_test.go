@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -228,18 +229,61 @@ func TestPairedTestSurvivesEditFrames(t *testing.T) {
 	}
 }
 
-func TestEmptyPanelsAreDeclaredNotFaked(t *testing.T) {
+func TestFixturePanelsAreFilledAndLabelled(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	_, assay := getBody(t, ts, "/")
-	for _, want := range []string{"Task set", "Dimensions", "Policy", "No task set yet", "stage 2"} {
+	for _, want := range []string{
+		"FIXTURES ON", "Task set", "Dimensions", "Policy",
+		"T-104", "read@1 / read@2 / read@3", "understand, not select",
+		FixtureNotice,
+	} {
 		if !strings.Contains(assay, want) {
-			t.Fatalf("assay skeleton is missing %q", want)
+			t.Fatalf("assay fixture panel is missing %q", want)
 		}
 	}
 	_, state := getBody(t, ts, "/ui/state")
-	for _, want := range []string{"Eval", "No evaluation system", "Approvals"} {
+	for _, want := range []string{"Eval", "Approvals", "paired runs", "A-21", FixtureNotice} {
 		if !strings.Contains(state, want) {
-			t.Fatalf("state skeleton is missing %q", want)
+			t.Fatalf("state fixture panel is missing %q", want)
+		}
+	}
+}
+
+// The whole point of the boundary: synthetic planning data may fill the UI,
+// but no fabricated value may ever reach the append-only journal.
+func TestFixturesNeverEnterTheJournal(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	before := len(server.Journal.Snapshots())
+	for _, path := range []string{"/", "/ui/state", "/ui/step?i=0", "/edit"} {
+		status, _ := getBody(t, ts, path)
+		if status != http.StatusOK {
+			t.Fatalf("GET %s must be 200, got %d", path, status)
+		}
+	}
+	if after := len(server.Journal.Snapshots()); after != before {
+		t.Fatalf("rendering fixtures must not append snapshots: %d -> %d", before, after)
+	}
+	raw, err := os.ReadFile(server.Journal.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, banned := range []string{"T-104", "paired runs", "synthetic", "A-21"} {
+		if strings.Contains(string(raw), banned) {
+			t.Fatalf("fabricated value %q leaked into journal.jsonl", banned)
+		}
+	}
+}
+
+func TestFixturesCanBeSwitchedOff(t *testing.T) {
+	t.Setenv("REASSAY_FIXTURES", "off")
+	ts, _ := testHTTPServer(t)
+	_, assay := getBody(t, ts, "/")
+	if strings.Contains(assay, "T-104") || strings.Contains(assay, "FIXTURES ON") {
+		t.Fatal("REASSAY_FIXTURES=off must remove every synthetic value")
+	}
+	for _, want := range []string{"No task set yet", "No dimensions yet", "stage 2"} {
+		if !strings.Contains(assay, want) {
+			t.Fatalf("the honest empty state must come back, missing %q", want)
 		}
 	}
 }

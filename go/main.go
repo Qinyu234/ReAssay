@@ -32,10 +32,11 @@ var embedded embed.FS
 // Server 把一次进程的全部状态收在一起。没有包级变量：两个 Server 实例
 // 指向两个状态根时应当互不相见。
 type Server struct {
-	Store   *Store
-	Journal *Journal
-	World   *World
-	Now     func() int64
+	Store    *Store
+	Journal  *Journal
+	World    *World
+	Now      func() int64
+	Fixtures bool // display-only synthetic panels; REASSAY_FIXTURES=off disables
 }
 
 // OpenServer 打开（必要时初始化）一个状态根。
@@ -52,7 +53,10 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{Store: store, Journal: journal, World: world, Now: now}
+	server := &Server{
+		Store: store, Journal: journal, World: world, Now: now,
+		Fixtures: os.Getenv("REASSAY_FIXTURES") != "off",
+	}
 
 	// 第一次跑：铺一份最小世界 + 事实臂记录 + 授权。已有历史就沿用。
 	snapshot, ok := journal.LatestSnapshot()

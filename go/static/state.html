@@ -37,13 +37,36 @@
 </section>
 
 <section class="block">
-  <h2>Eval</h2>
+  <h2>Eval {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
   <p class="block-note">First-class evaluation surface. Not a buried panel.</p>
+  {{if .Fixtures}}
+  <table class="compact fx-table">
+    <thead><tr><th>metric</th><th>value</th><th>note</th></tr></thead>
+    <tbody>{{range .Data.Metrics}}<tr>
+      <td>{{.Name}}</td><td class="mono">{{.Value}}</td><td class="muted">{{.Note}}</td>
+    </tr>{{end}}</tbody>
+  </table>
+  <p class="fx-note">{{fixtureNotice}}</p>
+  {{else}}
   <div class="panel-empty"><span class="stage-chip">not planned</span> No evaluation system.<br><span class="muted">The statistical/experiment layer was cut in stage 1; see 09.</span></div>
+  {{end}}
 </section>
 
 <section class="block">
-  <h2>Approvals</h2>
+  <h2>Approvals {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
+  {{if .Fixtures}}
+  <div class="fx-list">
+    {{range .Data.Approvals}}
+    <div class="fx-row">
+      <span class="fx-id">{{.ID}}</span>
+      <span class="fx-label">{{.Kind}}</span>
+      <span class="tag {{.State}}">{{.State}}</span>
+    </div>
+    {{end}}
+  </div>
+  <p class="fx-note">{{fixtureNotice}}</p>
+  {{else}}
   <div class="panel-empty"><span class="stage-chip">stage 2</span> No pending approvals.<br><span class="muted">Human call is not wired into the kernel yet.</span></div>
+  {{end}}
 </section>
 {{end}}
