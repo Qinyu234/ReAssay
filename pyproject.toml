@@ -35,6 +35,10 @@ packages = ["src/reassay"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# 本机 TEMP 不可写（`%LOCALAPPDATA%\Temp`、`C:\WINDOWS\Temp` 建目录都 PermissionError），
+# `tempfile.gettempdir()` 于是退到「当前工作目录」，仓库根会堆出上千个 `tmp<8位>`。
+# 显式钉住 base temp，原因与复现见 `tests/conftest.py` 的 `_base_temp`。
+tmp_path_retention_policy = "none"
 
 [tool.mypy]
 python_version = "3.11"

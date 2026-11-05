@@ -19,9 +19,8 @@
 | 权限 | `permissions.py`、`secrets.py`、`access.py`、`grants.py` | 读 / 写 / 执行三类各一个策略类（判据已接进 `submit`）；机密带（H5 读入口拒绝）；**令牌 → subject**；授权的发/撤/列（`GrantLog`，两个只追加文件） |
 | 状态与落盘 | `state.py`、`persist.py`、`objects.py`、`timeline.py`、`tasks.py` | 快照、CAS、WAL、事实/动作、任务/执行索引 |
 | 授权与预算 | `grants.py`、`budget.py`、`actions.py` | 显式 grant（**唯一一套判定**）、报价/预留、动作三态 |
-| 事实与证据 | `facts.py`、`evidence.py`、`attestation.py`、`bundle.py` | 哈希链事实、结构核验（`EvidenceRuleMissing`）、DSSE/SLSA |
-| 存史与对账 | `ledger_pg.py`、`git_history.py`、`time_travel.py`、`refs.py` | PG 三本台账、commit/fork/undo、ReFS 原语 |
-| 边界 | `appcontainer.py`、`monitor.py` | OS 沙箱门、RDCW/USN 被动监控 |
+| 事实与证据 | `facts.py`、`evidence.py` | 哈希链事实、结构核验（`EvidenceRuleMissing`） |
+| 存史与对账 | `git_history.py`、`commands.py`、`rollback.py` | commit/tree、forward/reverse 双表、逆序回滚 |
 
 ## 十三个前缀
 
@@ -77,7 +76,7 @@ L6 那七个文件的分工由 `tests/test_module_boundaries.py` 钉住（`api` 
 - 不是完整框架，也不是 provider 接入层；不调用模型、不启动外部进程；
 - 不定义授权策略内容（谁在什么条件下发 grant 仍未定）；
 - 不实现语义核验（目标是否达成）；
-- **不实现三类权限的判据**：`permissions.py` 是占位，恒放行。默认拒绝仍在 `grants.py`。
+- `permissions.py` 的读策略已接机密带；写 / 执行策略恒放行，默认拒绝仅在 `grants.py`；`SecretScope` 默认空范围。
 
 ## 测试
 
