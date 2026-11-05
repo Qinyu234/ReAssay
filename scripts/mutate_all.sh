@@ -48,8 +48,20 @@ mkdir -p "$WORK"
 cd "$WORK" || exit 2
 
 # 每次都从干净副本开始：上一次的 mutants/ 会让 mutmut 复用 stats。
-rm -rf src tests mutants .mutmut-cache
+rm -rf src tests web mutants .mutmut-cache
 cp -r "$SRC/pyproject.toml" "$SRC/src" "$SRC/tests" . || exit 2
+# **`web/dist` 也要带上。**
+# `KernelServer.start` 缺省按 `Path(__file__).parents[3] / "web" / "dist"` 找静态
+# 页面；沙箱里没有这一份时 `/authority` 返回 404，于是
+# `test_the_access_page_is_served_with_the_token` 在**收集统计阶段**就红，
+# 整轮 `failed to collect stats`（2026-11-05 实测，0/18566 判决）。
+#
+# 那个用例验的是真产品行为（页面要服务出来、要注入 token），**不该跳过**；
+# 该补齐的是环境。`web/dist` 是入库的生成物，复制它不改变被测代码。
+if [ -d "$SRC/web/dist" ]; then
+  mkdir -p web
+  cp -r "$SRC/web/dist" web/ || exit 2
+fi
 
 python3 - <<'PY'
 import pathlib
@@ -71,6 +83,28 @@ uv pip install --python .venv/bin/python -q \
   pytest mypy hypothesis mutmut radon pytest-cov 'psycopg[binary]' dulwich duckdb
 
 echo "start: $(date -Is)" | tee -a "$LOG"
+
+# **预检：先把沙箱里的整套测试跑一遍。**
+#
+# 为什么必须先跑这一步：mutmut 的 stats 阶段遇到任何环境性失败都会
+# `failed to collect stats. runner returned 1` 然后**整轮作废**。
+# 2026-11-05 连撞两次，每次都是同一个形状——跑 6 分钟变异生成，再花
+# 6 分钟收集，最后死在一条**与变异无关**的环境依赖上：
+#
+#   1. `test_kernel_serve.py` 的子进程 import 不到 reassay（缺 PYTHONPATH）；
+#   2. `test_kernel_server.py` 的 `/authority` 404（沙箱里没有 web/dist）。
+#
+# 这两个在测试套件里各占一行，却让 18,566 个变异体一个都没判。先跑一遍
+# 只要 4 分钟，就能一次看到**所有**这类问题，而不是每轮撞一个。
+echo "preflight: 沙箱里先跑一遍测试（环境错在这里暴露，不带进变异）" | tee -a "$LOG"
+if ! .venv/bin/python -m pytest tests -q -p no:cacheprovider \
+     --no-header -x >> "$LOG" 2>&1; then
+  echo "!!! 预检失败：沙箱环境不完整，变异跑起来也不会有判决" >&2
+  tail -25 "$LOG" >&2
+  exit 7
+fi
+echo "preflight ok" | tee -a "$LOG"
+
 .venv/bin/python -m mutmut run >> "$LOG" 2>&1
 run_status=$?
 echo "run exit: $run_status" | tee -a "$LOG"

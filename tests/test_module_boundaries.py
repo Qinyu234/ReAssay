@@ -10,16 +10,43 @@
 - `serve` 一旦被 `server` import，入口就又有两份。
 
 这是**静态约束**：只读 import，不启动任何东西。
+
+**一个例外**：`test_served_entry_point_still_works` 要起子进程跑三个入口的
+`--help`——"入口还在"这件事静态读不出来。它启动的子进程显式带 `PYTHONPATH`，
+理由见 `_child_env`。
 """
 
 from __future__ import annotations
 
 import ast
 import pathlib
+import os
+
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KERNEL = ROOT / "src" / "reassay" / "kernel"
 WEB = ROOT / "web" / "src"
+
+
+def _child_env() -> dict[str, str]:
+    """子进程环境：把 `<repo>/src` 挂到 `PYTHONPATH`。
+
+    ## 为什么不能光靠 `sys.executable`
+
+    子进程能不能 `import reassay` 取决于**装没装过**，而不是当前目录：
+    开发 venv 里是可编辑安装，变异沙箱 `mutants/` 里不是。少了这一步，
+    `python -m reassay.kernel --help` 返回 1，而 mutmut 在**收集统计**阶段
+    遇到任何失败就整轮作废（2026-11-05 实测，0/18566 判决）。
+
+    显式给出路径之后两种环境都对；在沙箱里 `ROOT` 就是沙箱自己，
+    挂上去的是**变异后的**源码——那正是变异测试要的。
+    """
+    env = dict(os.environ)
+    src = str(ROOT / "src")
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = src if not existing else f"{src}{os.pathsep}{existing}"
+    return env
 
 
 def _imports(path: pathlib.Path) -> set[str]:
@@ -97,6 +124,11 @@ def test_served_entry_point_still_works() -> None:
             check=False,
             capture_output=True,
             text=True,
+            # **子进程要能 import reassay**：取决于装没装过，而不是当前目录。
+            # 变异沙箱 `mutants/` 里没有那层安装，于是 `--help` 返回 1，
+            # 整轮 `failed to collect stats`（2026-11-05 实测）。显式给路径，
+            # 两种环境都对——沙箱里 `ROOT` 就是沙箱自己，挂的是变异后的源码。
+            env=_child_env(),
         )
         assert completed.returncode == 0, module
         assert "reassay-serve" in completed.stdout, module
@@ -104,6 +136,11 @@ def test_served_entry_point_still_works() -> None:
 
 def test_panel_does_not_talk_to_the_network() -> None:
     """`panel.ts` 是只读面板：不许 import `api.ts`，也不许调 fetch。"""
+    if not WEB.is_dir():  # pragma: no cover — 只在变异沙箱里走这条
+        # **没有前端源码就不判这一条**。它不是"通过"，是**这次查不了**：
+        # 变异测试只带 Python 侧，`web/src` 不在沙箱里。跳过比让整轮没判决好，
+        # 但绝不能静默算通过（`pytest.skip` 会明确记进 skipped 数）。
+        pytest.skip("web/src 不在这份检出里：前端边界检查无从下手")
     source = (WEB / "panel.ts").read_text(encoding="utf-8")
     for banned in ('from "./api.js"', "fetch(", "XMLHttpRequest"):
         assert banned not in source, f"panel.ts 里出现了 {banned!r}"
