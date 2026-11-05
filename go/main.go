@@ -1,21 +1,24 @@
-// Reassay Go skeleton — the smallest runnable shape of the closed loop.
+// Reassay — 反事实回测运行时，单二进制。
 //
-// Scope: snapshot -> fork -> swap_tool -> rerun -> diff -> attribution.
-// Deliberately absent: statistics, selection, UI faces, model backends.
-// Pure standard library; the UI is embedded so the build is one binary.
-
+// 阶段 1（Assay）：基础 AB 测试可跑——同 checkpoint、同输入、只换一个变量、
+// 两臂都跑、输出 diff；输入钉住；不可复现显式报出；`claim` 拒绝 `selection`。
+//
+// 纯标准库。UI 用 `go:embed` 打进来，所以运行时不依赖 Python / Node / 任何服务。
+// 状态是一个目录：`format.json` + `journal.jsonl` + `objects/`，都能用别的工具读。
 package main
 
 import (
-	"crypto/sha256"
 	"embed"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -24,293 +27,437 @@ import (
 //go:embed static/index.html
 var embedded embed.FS
 
-// ---------- Content-addressed object store ----------
+// ---------- 状态根 ----------
 
-type Store struct{ blobs map[string][]byte }
-
-func NewStore() *Store { return &Store{blobs: map[string][]byte{}} }
-
-func (s *Store) Put(b []byte) string {
-	h := sha256.Sum256(b)
-	id := hex.EncodeToString(h[:])
-	if _, ok := s.blobs[id]; !ok {
-		cp := make([]byte, len(b))
-		copy(cp, b)
-		s.blobs[id] = cp
-	}
-	return id
+// Server 把一次进程的全部状态收在一起。没有包级变量：两个 Server 实例
+// 指向两个状态根时应当互不相见。
+type Server struct {
+	Store   *Store
+	Journal *Journal
+	World   *World
+	Now     func() int64
 }
 
-// ---------- Snapshot ----------
-
-type Snapshot struct {
-	ID     string            `json:"id"`
-	Parent string            `json:"parent"`
-	At     int64             `json:"at"`
-	Files  map[string]string `json:"files"`
-}
-
-func (s Snapshot) Fingerprint() string {
-	keys := make([]string, 0, len(s.Files))
-	for k := range s.Files {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var b strings.Builder
-	for _, k := range keys {
-		b.WriteString(k)
-		b.WriteByte('=')
-		b.WriteString(s.Files[k])
-		b.WriteByte('\n')
-	}
-	h := sha256.Sum256([]byte(b.String()))
-	return hex.EncodeToString(h[:8])
-}
-
-// ---------- Tools and grants ----------
-
-type Tool interface {
-	Capability() string
-	Version() string
-	Run(input string) (string, error)
-}
-
-type ReadV1 struct{}
-
-func (ReadV1) Capability() string { return "read" }
-func (ReadV1) Version() string    { return "read@1" }
-func (ReadV1) Run(in string) (string, error) {
-	return "v1:" + in, nil
-}
-
-type ReadV2 struct{}
-
-func (ReadV2) Capability() string { return "read" }
-func (ReadV2) Version() string    { return "read@2" }
-func (ReadV2) Run(in string) (string, error) {
-	return "v2:" + strings.ToUpper(in), nil
-}
-
-type Grant struct {
-	Capability string `json:"capability"`
-	Version    string `json:"version"`
-	IssuedAt   int64  `json:"issued_at"`
-	IssuedBy   string `json:"issued_by"`
-}
-
-// Authorize checks version, time window and temporal causality separately.
-func (g Grant) Authorize(t Tool, checkpointAt int64) error {
-	if g.Capability != t.Capability() {
-		return fmt.Errorf("no_grant: capability mismatch")
-	}
-	if g.Version != t.Version() {
-		return fmt.Errorf("no_grant: grant covers %s, tool is %s", g.Version, t.Version())
-	}
-	if g.IssuedAt > checkpointAt {
-		return fmt.Errorf("not_causal: grant issued after the checkpoint it explains")
-	}
-	if g.IssuedBy == "" {
-		return fmt.Errorf("no_grant: a new implementation needs an approver")
-	}
-	return nil
-}
-
-// ---------- Virtual emitter: origin 0 + relative delta ----------
-
-type Event struct {
-	Origin  int    `json:"origin"`
-	Delta   int    `json:"delta"`
-	Kind    string `json:"kind"`
-	Payload string `json:"payload"`
-}
-
-type Emitter struct{ events []Event }
-
-func (e *Emitter) Raise(delta int, kind, payload string) {
-	e.events = append(e.events, Event{Origin: 0, Delta: delta, Kind: kind, Payload: payload})
-}
-
-// ---------- Fork: manifest reference, never a full copy ----------
-
-type Fork struct {
-	BaseID   string
-	Store    *Store
-	Snapshot Snapshot
-	Tool     Tool
-	Emitter  *Emitter
-}
-
-func OpenFork(base Snapshot, store *Store) *Fork {
-	return &Fork{
-		BaseID: base.ID,
-		Store:  store,
-		Snapshot: Snapshot{
-			ID:     "fork-of-" + base.ID,
-			Parent: base.ID,
-			At:     base.At,
-			Files:  map[string]string{},
-		},
-		Emitter: &Emitter{},
-	}
-}
-
-// ---------- The closed loop ----------
-
-type DiffRow struct {
-	Path   string `json:"path"`
-	Parent string `json:"parent"`
-	Fork   string `json:"fork"`
-}
-
-type Conclusion struct {
-	Claim       string    `json:"claim"`
-	Diverged    bool      `json:"diverged"`
-	Diff        []DiffRow `json:"diff"`
-	Attribution []string  `json:"attribution"`
-	Schedule    []Event   `json:"schedule"`
-}
-
-// Validate is where "attribution != selection" becomes a check, not a comment.
-func (c Conclusion) Validate() error {
-	if c.Claim != "attribution" {
-		return fmt.Errorf("claim %q rejected: fork output may only attribute", c.Claim)
-	}
-	return nil
-}
-
-func RunBacktest(base Snapshot, parentTool, newTool Tool, grant Grant, store *Store) (Conclusion, error) {
-	if err := grant.Authorize(newTool, base.At); err != nil {
-		return Conclusion{}, err
-	}
-	fork := OpenFork(base, store)
-	fork.Tool = newTool
-
-	// Both arms start from the same checkpoint and see the same input sequence.
-	// A read tool's output is the sample of external input; that is enough for MVP.
-	inputs := []string{"a.md", "b.md", "c.md"}
-	parentObs := map[string]string{}
-	forkObs := map[string]string{}
-	for i, in := range inputs {
-		p, err := parentTool.Run(in)
-		if err != nil {
-			return Conclusion{}, err
-		}
-		f, err := fork.Tool.Run(in)
-		if err != nil {
-			return Conclusion{}, err
-		}
-		parentObs[in] = store.Put([]byte(p))
-		forkObs[in] = store.Put([]byte(f))
-		fork.Emitter.Raise(i+1, "OBSERVATION", forkObs[in])
-		fork.Snapshot.Files[in] = forkObs[in]
-	}
-
-	// Divergence is judged by content fingerprint, not by "which file changed".
-	var diff []DiffRow
-	for _, in := range inputs {
-		if parentObs[in] != forkObs[in] {
-			diff = append(diff, DiffRow{Path: in, Parent: parentObs[in], Fork: forkObs[in]})
-		}
-	}
-	c := Conclusion{
-		Claim:    "attribution",
-		Diverged: len(diff) > 0,
-		Diff:     diff,
-		Schedule: fork.Emitter.events,
-	}
-	if len(diff) > 0 {
-		c.Attribution = append(c.Attribution, fmt.Sprintf(
-			"difference is attributable to swapping %s -> %s on capability %s",
-			parentTool.Version(), newTool.Version(), newTool.Capability()))
-	}
-	if err := c.Validate(); err != nil {
-		return Conclusion{}, err
-	}
-	return c, nil
-}
-
-// ---------- Demo fixtures ----------
-
-func demoBase() Snapshot {
-	return Snapshot{
-		ID: "snap-0001",
-		At: time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC).Unix(),
-		Files: map[string]string{},
-	}
-}
-
-func demoGrant() Grant {
-	return Grant{
-		Capability: "read",
-		Version:    "read@2",
-		IssuedAt:   time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC).Unix(),
-		IssuedBy:   "human:web",
-	}
-}
-
-func runSmoke() error {
-	base := demoBase()
-	c, err := RunBacktest(base, ReadV1{}, ReadV2{}, demoGrant(), NewStore())
+// OpenServer 打开（必要时初始化）一个状态根。
+func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
+	store, err := OpenStore(root)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	out, _ := json.MarshalIndent(c, "", "  ")
-	fmt.Println("snapshot -> fork -> swap_tool -> rerun -> diff -> attribution")
-	fmt.Println(string(out))
+	journal, err := OpenJournal(filepath.Join(root, JournalFile))
+	if err != nil {
+		return nil, err
+	}
+	world, err := OpenWorld(store, worldDir)
+	if err != nil {
+		return nil, err
+	}
+	server := &Server{Store: store, Journal: journal, World: world, Now: now}
 
-	// The runtime gives evidence, never a verdict about which tool is better.
-	c.Claim = "selection"
-	if err := c.Validate(); err == nil {
-		return fmt.Errorf("claim=selection must be rejected")
+	// 第一次跑：铺一份最小世界 + 事实臂记录 + 授权。已有历史就沿用。
+	snapshot, ok := journal.LatestSnapshot()
+	if !ok {
+		snapshot, err = SeedDemo(store, journal, now())
+		if err != nil {
+			return nil, fmt.Errorf("seed: %w", err)
+		}
+		if err := SeedDemoGrants(journal, snapshot.At, now()); err != nil {
+			return nil, fmt.Errorf("seed grants: %w", err)
+		}
 	}
-	fmt.Println("claim=selection rejected: OK")
-
-	// A grant issued after the checkpoint must not explain that checkpoint.
-	late := demoGrant()
-	late.IssuedAt = base.At + 1
-	if err := late.Authorize(ReadV2{}, base.At); err == nil {
-		return fmt.Errorf("not_causal must be enforced")
+	// 内置样本世界就是这个快照的内容：replay 的世界冻结检查拿它比。
+	if worldDir == "" {
+		world.Files = snapshot.Files
 	}
-	fmt.Println("not_causal enforced: OK")
-	return nil
+	return server, nil
 }
 
-func main() {
-	smoke := flag.Bool("smoke", false, "run one closed loop and exit")
-	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
-	flag.Parse()
+func (s *Server) checkpointAt(snapshot SnapshotRecord) int64 { return snapshot.At }
 
-	if *smoke {
-		if err := runSmoke(); err != nil {
-			log.Fatal(err)
-		}
-		return
+// ---------- 回测 ----------
+
+// backtestRequest 是 POST /v1/backtests 的入参。
+//
+// **不收代码**：`variant` 只能是闭表里的名字。如果这里能塞一个实现进去，
+// 这条路由就是远程代码执行。
+type backtestRequest struct {
+	Variant    string `json:"variant"`
+	Mode       string `json:"mode"`
+	Checkpoint string `json:"checkpoint"`
+}
+
+func (s *Server) runBacktest(request backtestRequest) (Report, error) {
+	mode, err := ParseMode(orDefault(request.Mode, string(ModeReplay)))
+	if err != nil {
+		return Report{}, err
 	}
+	variant, err := LookupVariant(request.Variant)
+	if err != nil {
+		return Report{}, err
+	}
+
+	var snapshot SnapshotRecord
+	if request.Checkpoint == "" {
+		found, ok := s.Journal.LatestSnapshot()
+		if !ok {
+			return Report{}, fmt.Errorf("no checkpoint exists")
+		}
+		snapshot = found
+	} else {
+		found, ok := s.Journal.Snapshot(request.Checkpoint)
+		if !ok {
+			return Report{}, fmt.Errorf("%w: %s", ErrMissingPin, request.Checkpoint)
+		}
+		snapshot = found
+	}
+
+	baselineVariant, err := LookupVariant(BaselineVariant)
+	if err != nil {
+		return Report{}, err
+	}
+	baseline := baselineVariant.Build()
+	variantTool := variant.Build()
+	now := s.Now()
+
+	// 授权：换工具必须换版本，换版本必须有覆盖新版本的授权。
+	authorizer := NewAuthorizer(s.Journal.Grants())
+	if _, err := authorizer.Permit(variantTool, s.checkpointAt(snapshot), now); err != nil {
+		return Report{}, err
+	}
+
+	// F4：输入按模式取，两种来源不许混。
+	var inputs InputSet
+	switch mode {
+	case ModeReplay:
+		factual, ok := s.Journal.FactualRun(snapshot.ID)
+		if !ok {
+			return Report{}, fmt.Errorf(
+				"%w: checkpoint %s has no factual run; run explore first, or replay has nothing to pin to",
+				ErrMissingPin, ShortID(snapshot.ID))
+		}
+		inputs, err = PinnedInputs(factual)
+		if err != nil {
+			return Report{}, err
+		}
+		if factual.Tool != baseline.Name() {
+			// 记录里的基线不是当前基线：不能拿 A 的历史去解释 B 的实现。
+			return Report{}, fmt.Errorf(
+				"%w: factual run used %s, this build's baseline is %s",
+				ErrMixedInput, factual.Tool, baseline.Name())
+		}
+	case ModeExplore:
+		inputs, err = s.World.Acquire()
+		if err != nil {
+			return Report{}, err
+		}
+	}
+
+	current, err := s.World.Current()
+	if err != nil {
+		return Report{}, err
+	}
+
+	runID := fmt.Sprintf("run-%d", now)
+	backtest := Backtest{
+		RunID:        runID,
+		Checkpoint:   snapshot.ID,
+		CheckpointAt: s.checkpointAt(snapshot),
+		Mode:         mode,
+		Inputs:       inputs,
+		Baseline:     baseline,
+		Variant:      variantTool,
+		Store:        s.Store,
+		CurrentWorld: current,
+		Now:          now,
+	}
+	report, err := backtest.Run()
+	if err != nil {
+		return Report{}, err
+	}
+
+	if err := s.record(report, now); err != nil {
+		return report, fmt.Errorf("record: %w", err)
+	}
+	return report, nil
+}
+
+// record 把两臂与结论写进只增日志。**不可复现时不写结论**——
+// 拒绝下结论不是一条结论。
+func (s *Server) record(report Report, now int64) error {
+	for _, arm := range report.Arms {
+		if !arm.Executed {
+			// replay 的事实臂没有真的跑：它已经有记录了，重复写会让历史看起来
+			// 比实际发生过的更多。
+			continue
+		}
+		row := RunRecord{
+			V:           FormatVersion,
+			Kind:        KindRun,
+			RunID:       report.RunID,
+			Checkpoint:  report.Checkpoint,
+			Arm:         arm.Arm,
+			Tool:        arm.Tool,
+			Capability:  capabilityOf(arm.Tool),
+			Mode:        report.Mode,
+			InputOrigin: report.InputOrigin,
+			Samples:     arm.Obs,
+			At:          now,
+		}
+		if err := s.Journal.Append(row); err != nil {
+			return err
+		}
+	}
+	if report.Conclusion == nil {
+		return nil
+	}
+	return s.Journal.Append(ConclusionRecord{
+		V:          FormatVersion,
+		Kind:       KindConclusion,
+		RunID:      report.RunID,
+		Conclusion: *report.Conclusion,
+		At:         now,
+	})
+}
+
+func capabilityOf(tool string) string {
+	variant, err := LookupVariant(tool)
+	if err != nil {
+		return ""
+	}
+	return variant.Capability
+}
+
+// ---------- HTTP ----------
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Print(err)
+	}
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	code := "bad_request"
+
+	var denied Denied
+	switch {
+	case errors.As(err, &denied):
+		status = http.StatusForbidden
+		code = string(denied.Denial)
+	case errors.Is(err, ErrUnknownVar):
+		code = "unknown_variant"
+	case errors.Is(err, ErrMixedInput):
+		code = "mixed_input"
+	case errors.Is(err, ErrMissingPin):
+		code = "missing_pinned_input"
+	case errors.Is(err, ErrSameTool):
+		code = "no_variable_changed"
+	case errors.Is(err, ErrClaim):
+		code = "claim_rejected"
+	case errors.Is(err, ErrFormat):
+		code = "unsupported_format"
+	case errors.Is(err, ErrUnsupported):
+		status = http.StatusNotImplemented
+		code = "not_implemented"
+	}
+	writeJSON(w, status, map[string]any{"error": code, "detail": err.Error()})
+}
+
+func (s *Server) handler() http.Handler {
+	mux := http.NewServeMux()
 
 	sub, err := fs.Sub(embedded, "static")
 	if err != nil {
 		log.Fatal(err)
 	}
-	http.Handle("/", http.FileServer(http.FS(sub)))
-	http.HandleFunc("/v1/health", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"ok":true,"face":"go-skeleton"}`)
+	mux.Handle("/", http.FileServer(http.FS(sub)))
+
+	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, _ *http.Request) {
+		snapshot, ok := s.Journal.LatestSnapshot()
+		payload := map[string]any{
+			"ok":             true,
+			"face":           "assay",
+			"format_version": FormatVersion,
+			"state_root":     s.Store.Root(),
+			"stubs":          Stubs,
+			"has_checkpoint": ok,
+		}
+		if ok {
+			payload["checkpoint"] = ShortID(snapshot.ID)
+		}
+		writeJSON(w, http.StatusOK, payload)
 	})
-	http.HandleFunc("/v1/backtests", func(w http.ResponseWriter, r *http.Request) {
+
+	mux.HandleFunc("/v1/variants", func(w http.ResponseWriter, _ *http.Request) {
+		rows := make([]map[string]string, 0, len(Variants()))
+		for _, variant := range Variants() {
+			rows = append(rows, map[string]string{
+				"name":       variant.Name,
+				"capability": variant.Capability,
+				"documented": variant.Documented,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"baseline": BaselineVariant,
+			"variants": rows,
+		})
+	})
+
+	mux.HandleFunc("/v1/snapshots", func(w http.ResponseWriter, _ *http.Request) {
+		records := s.Journal.Snapshots()
+		rows := make([]map[string]any, 0, len(records))
+		for _, record := range records {
+			rows = append(rows, map[string]any{
+				"id":     record.ID,
+				"short":  ShortID(record.ID),
+				"parent": record.Parent,
+				"at":     record.At,
+				"origin": record.Origin,
+				"files":  sortedKeys(record.Files),
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"snapshots": rows})
+	})
+
+	mux.HandleFunc("/v1/runs", func(w http.ResponseWriter, _ *http.Request) {
+		runs := s.Journal.Runs()
+		rows := make([]map[string]any, 0, len(runs))
+		for _, run := range runs {
+			rows = append(rows, map[string]any{
+				"run_id":       run.RunID,
+				"checkpoint":   ShortID(run.Checkpoint),
+				"arm":          run.Arm,
+				"tool":         run.Tool,
+				"mode":         run.Mode,
+				"input_origin": run.InputOrigin,
+				"observations": len(run.Samples),
+				"at":           run.At,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"runs": rows})
+	})
+
+	mux.HandleFunc("/v1/backtests", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
 			return
 		}
-		c, err := RunBacktest(demoBase(), ReadV1{}, ReadV2{}, demoGrant(), NewStore())
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<16))
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unreadable_body"})
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(c); err != nil {
-			log.Print(err)
+		var request backtestRequest
+		if err := json.Unmarshal(body, &request); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":  "bad_json",
+				"detail": err.Error(),
+			})
+			return
 		}
+		report, err := s.runBacktest(request)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		report.Warning = strings.TrimSpace(report.Warning)
+		writeJSON(w, http.StatusOK, report)
 	})
-	log.Printf("reassay-go listening on http://%s", *addr)
-	log.Fatal(http.ListenAndServe(*addr, nil))
+
+	return mux
+}
+
+// ---------- 命令行 ----------
+
+func main() {
+	smoke := flag.Bool("smoke", false, "run the closed loop once and exit")
+	readOnly := flag.String("read", "", "read a state root without running anything (proves the files are readable)")
+	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
+	state := flag.String("state", ".reassay-go", "state root")
+	worldDir := flag.String("world", "", "directory to read inputs from (empty = built-in sample)")
+	flag.Parse()
+
+	if *readOnly != "" {
+		if err := readState(*readOnly); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
+	now := func() int64 { return time.Now().Unix() }
+
+	if *smoke {
+		if err := runSmoke(now); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
+	server, err := OpenServer(*state, *worldDir, now)
+	if err != nil {
+		log.Fatal(err)
+	}
+	snapshot, _ := server.Journal.LatestSnapshot()
+	log.Printf("reassay-go listening on http://%s (state %s, checkpoint %s)",
+		*addr, server.Store.Root(), ShortID(snapshot.ID))
+	log.Fatal(http.ListenAndServe(*addr, server.handler()))
+}
+
+// ---------- 只读：证明不启动也能读 ----------
+
+// readState 只用 `encoding/json` 读一个状态根。它刻意不碰 Store / Journal，
+// 因为要证明的是"这些文件是普通格式，别的工具也能读"。
+func readState(root string) error {
+	formatRaw, err := os.ReadFile(filepath.Join(root, FormatFile))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("== %s\n%s\n", FormatFile, strings.TrimSpace(string(formatRaw)))
+
+	journalRaw, err := os.ReadFile(filepath.Join(root, JournalFile))
+	if err != nil {
+		return err
+	}
+	counts := map[string]int{}
+	for _, line := range strings.Split(string(journalRaw), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var header struct {
+			V    int    `json:"v"`
+			Kind string `json:"kind"`
+		}
+		if err := json.Unmarshal([]byte(line), &header); err != nil {
+			return fmt.Errorf("%s: %w", JournalFile, err)
+		}
+		counts[fmt.Sprintf("v%d %s", header.V, header.Kind)]++
+	}
+
+	kinds := make([]string, 0, len(counts))
+	for kind := range counts {
+		kinds = append(kinds, kind)
+	}
+	sort.Strings(kinds)
+	fmt.Printf("\n== %s (plain JSONL)\n", JournalFile)
+	for _, kind := range kinds {
+		fmt.Printf("  %-20s %d\n", kind, counts[kind])
+	}
+
+	objects, err := filepath.Glob(filepath.Join(root, "objects", "*", "*"))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("  objects             %d blobs\n", len(objects))
+	return nil
+}
+
+// ---------- 小工具 ----------
+
+func orDefault(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
 }

@@ -6,7 +6,7 @@
 
 | # | 阶段 | 完成判据 |
 |---|---|---|
-| 1 | **Assay（优先）** | 基础 AB 测试可跑：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff；输入钉住；不可复现显式报出；`claim` 拒绝 `selection` |
+| 1 | **Assay（优先）** | 基础 AB 测试可跑：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff；输入钉住；不可复现显式报出；`claim` 拒绝 `selection` —— **已完成**，见下 |
 | 2 | **Edit（VS Code 形态）** | 打开 / 编辑 / 保存；每次保存 = 一条可指认的新快照；手势编译成指令文本 |
 | 3 | **Brief** | 最小委派界面 |
 
@@ -27,20 +27,28 @@
 | 数据可带走 | 工程事实：快照与记录有版本号、可独立读出；不写进价值排序 |
 | 交付 | 单 exe / 一条命令，运行时依赖最少 |
 
-## 起点：Go 骨架已跑通什么
+## 阶段 1 现状（2026-11-05 完成）
 
-`go/main.go`（316 行，纯标准库，9.7MB 单 exe + `go:embed` UI，`bash go/build.sh` 构建）：
-内容寻址对象库、fork manifest 引用、授权三判据（版本 / 时间段 / `not_causal`）、起点 0 + 相对增量、diff 按内容指纹、调度差异单列、`claim` 拒绝 `selection`、`-smoke`、`/v1/health`、`/v1/backtests`。
+`go/` 共 9 个文件、约 2,000 行（含注释），纯标准库，单 exe + `go:embed` UI，`bash go/build.sh` 构建。
 
-阶段 1 要补的四块：
+| 要求的四块 | 落点 | 怎么验 |
+|---|---|---|
+| **F4 输入钉住** | `backtest.go` 的 `InputSet.Origin` + `Mode.Origin()`；`PinnedInputs` 只从事实臂记录取，`World.Acquire` 只现取 | `Origin` 与 `Mode` 不符即 `mixed_input`；`-smoke` 两模式各跑一次 |
+| **F8 不可复现显式报出** | `Backtest.reproduce()` 逐条查四种 `Divergence`：`world_drift` / `output_mismatch` / `missing_input` / `missing_recorded_output` | replay 一旦有差异：`reproducibility=diverged`、`conclusion` 为空、`warning` 写明不归因 |
+| **持久化 + 格式版本号** | `store.go`：`format.json`（`format_version`）+ `journal.jsonl`（每行自带 `v`/`kind`）+ `objects/<sha256>` | `reassay -read <state>` 只用 `encoding/json` 读，不启动运行时 |
+| **变体表** | `variants.go`：代码常量闭表 `read@1` / `read@2` / `read@3` | 表外名字 → `unknown_variant`；HTTP 只收名字，不收实现 |
 
-1. **F4 输入钉住** —— replay 沿用父线那一份观察，explore 重新取；两者不许混。
-2. **F8 不可复现显式报出** —— replay 下任何差异即告警，不继续归因。
-3. **持久化 + 格式版本号** —— 现在 `Store` 是内存态；落盘后要能不启动本程序也读出来。
-4. **变体表** —— 以代码常量形式存在即可（骨架的 `read@1` / `read@2` 已是这个形状）；不恢复 Python 的 `variants.py`，也不恢复统计层。
+阶段 1 的完成判据（同 checkpoint / 同输入 / 只换一个变量 / 两臂都跑 / 输出 diff / 输入钉住 / 不可复现报出 / `claim` 拒绝 `selection`）由 `reassay -smoke` 一次跑完，任一不成立即非零退出。
+
+三处刻意的取舍：
+
+- **replay 的事实臂不重跑**：它直接沿用记录里的产出，报告里 `executed=false` 是明示，不是遗漏。
+- **explore 不声称可复现**：`reproducibility` 是三态，explore 落到 `not_claimed`——把它写成 `true` 等于在一件没检查的事情上点头。
+- **H5 / H6 是显式 stub**：`stub.go` 里那两条会出现在 `/v1/health`，`H5Redact` 一律报错而不是原样返回。
 
 ## 分支细节
 
 - `docs/00-product.md` 保留定位、用户、价值排序、MVP 硬指标与「犹豫时问一句」；演进路线以本文件为准。
 - `docs/09-eval-contract.md` 记统计层为何剪除；基础 AB 测试的边界见本文件阶段 1。
 - `src/reassay/`、`web/`、`tests/` 冻结保留，**不删除**；等 Go 侧覆盖到同等能力再决定处置。
+- `go/contract_test.go` 由另一路协作方维护，钉的是不变量而不是实现细节；`go/main.go` 改动后它以 `go test ./go/` 作为旁证。

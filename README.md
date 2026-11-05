@@ -16,33 +16,34 @@
 
 ## Where it stands
 
+**活跃主干是 `go/`**（单 exe、纯标准库）；`src/reassay/`、`web/`、`tests/` 冻结为语义参考，不再维护。路线见 [ROADMAP.md](ROADMAP.md)。
+
 | Piece | State |
 |---|---|
-| **fork**（内容寻址 + manifest 引用，不复制父线全量，不共享可写目录） | shipped — `kernel/fork.py` |
-| **虚拟事件发射器**（起点 0 + 相对增量；拍 / 时间只是驱动轴） | shipped — `kernel/emitter.py` |
-| **闭环驱动**（换工具 = 新版本 + 新授权 → 重跑 → diff → 归因） | shipped — `kernel/backtest.py` |
-| **归因 ≠ 选择**（`Conclusion.claim`；`selection` 被拒） | shipped |
-| **授权 = 版本 + 时间段 + 时间因果图**（`not_yet` / `not_causal`） | shipped |
-| Assay / Edit / Brief 三个界面 | shipped，尚未接上 fork 闭环（下一步） |
-| 副作用工具 + paper world、多 seed 分布、composition 展开 | 未做（路线 2–6） |
+| **基础 AB 测试**（同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff） | shipped — `go/backtest.go` |
+| **F4 输入钉住**（replay 沿用记录 / explore 现取，不许混） | shipped — `InputSet.Origin`，混用即 `mixed_input` |
+| **F8 不可复现显式报出**（replay 有差异就不归因） | shipped — `reproducibility=diverged`，`conclusion` 为空 |
+| **持久化 + 格式版本号**（`format.json` + `journal.jsonl` + 内容寻址对象） | shipped，`reassay -read <state>` 不启动运行时也能读 |
+| **变体表**（代码常量闭表，表外一律拒） | shipped — `read@1` / `read@2` / `read@3` |
+| **归因 ≠ 选择**（`claim=selection` 被拒） | shipped |
+| **授权 = 版本 + 时间段 + 时间因果图**（`not_yet` / `not_causal` / `expired`） | shipped |
+| Edit / Brief 两个界面 | 未做（阶段 2 / 3） |
+| H5 机密不可读 / H6 内核不可改 | **显式 stub**，`stub.go` 里列名，`/v1/health` 里可见 |
 
 > **In the long run we are all dead; contracts, traces, and compensation paths survive.**
 
-## Faces (+ two tool faces)
+## Faces
+
+Three faces, built in this order. Only the first one exists today.
 
 | Face | Role | Shape |
 |---|---|---|
-| **Edit** | Real file editing (`/edit`) | VS Code structure (48 activity bar / 300 sidebar / 35 tabs / 22 status bar) + right dialog; selection delete/replace + caret insert → `edit`/`insert`; **undo = inverse instruction** |
-| **Brief** | Short delegate, high automation (`/brief`) | Minimal: **workspace + session**, real instruction stream, bottom composer, **model** picker (placeholder in this build), right **browser + readable files** |
-| **Assay** | Optimization evidence (`/assay`) | **Surveillance-style replay** over the snapshot chain: scrub a run, see the real diff at each step; task set, read-only dimensions, policy summary, eval placeholder ([docs/design/interaction-spec.md](docs/design/interaction-spec.md)) |
+| **Assay** | Counterfactual evidence (`/`) | Pick a variant and an input mode, run one paired AB over a checkpoint, read the diff and the divergences. Built. |
+| **Edit** | Real file editing | VS Code structure; every save is a new identifiable snapshot; gestures compile into instruction text. **Stage 2, not built.** |
+| **Brief** | Short delegate, high automation | Workspace + session, instruction stream, bottom composer. **Stage 3, not built.** |
 
-**Tool faces:** `/search` (U-3: every content that ever existed, with its tick) and
-`/authority` (approvals, grants, tokens). `/` is the legacy ops console — engineering
-reference, not a face direction.
-
-Faces start separate and fuse on purpose later. Product UI is **English only**.
-**Executor does not discriminate** human / model / registered tools: published tasks are choosable on all faces; a collapsible **human task inbox** lives in the top bar.
-Kernel seams stay two interfaces: instruction text in, execution record out. Faces compile gestures into that seam; they do not invent a second dialect.
+Faces will share one seam and never invent a second dialect: **instruction text in, execution record out**.
+Product UI is **English only**.
 
 ## 30-second map
 
@@ -68,49 +69,37 @@ Read order when new: **00 → 01 → 02 → 04 → 03**.
 ## Quick start
 
 ```powershell
+# 主干：Go，单 exe，无运行时依赖
+bash go/build.sh                     # 或 go build -o go/reassay.exe ./go
+.\go\reassay.exe -smoke              # 阶段 1 的自检：闭环 + F4/F8 + 三条拒绝
+.\go\reassay.exe                     # http://127.0.0.1:8080（Assay）
+.\go\reassay.exe -world docs         # 从真实目录取输入，replay 会检查它是否还冻结
+.\go\reassay.exe -read .reassay-go   # 不启动运行时，直接读磁盘状态
+```
+
+```powershell
+# 冻结的 Python 参考实现（语义参考，不再维护）
 uv sync
-uv run python -m pytest -q            # unit + hypothesis properties
-uv run python -m radon cc src -s -a   # complexity (ordering aid, not a verdict)
-
-# mutation testing must run under WSL (mutmut refuses native Windows)
-wsl -d Ubuntu-24.04 -- bash scripts/mutate.sh
-
-# local HTTP (binds 127.0.0.1; URL + token in <state>/server.json)
-uv run python -m reassay.kernel --state .reassay --paths docs --bootstrap-grants --open
-```
-
-Desktop (Electron shell — same kernel HTTP):
-
-```powershell
-cd desktop
-.\build.ps1
-```
-
-Frontend rebuild (when changing `web/`):
-
-```powershell
-cd web
-npm install
-npm run build
+scripts\run_tests.ps1                # 冻结的契约测试
 ```
 
 > **PostgreSQL 后端已删除**（2026-11-04）：`ledger_pg` 与依赖它的 `time_travel`
-> 没有任何产品调用路径，按"剔除无关代码"一并移除。存储只有 SQLite 与 git。
+> 没有任何产品调用路径，按"剔除无关代码"一并移除。
 
 ---
 
 ## Layout
 
 ```text
-src/reassay/kernel/   runnable kernel slice
-web/                  Edit / Brief / Assay UI (English); dist checked in
-desktop/              Electron shell (spawn kernel, load URL)
+go/                   active trunk: single binary, stdlib only, embedded UI
+src/reassay/kernel/   frozen Python reference (semantic only, not maintained)
+web/                  frozen Edit / Brief / Assay UI (English); dist checked in
+desktop/              frozen Electron shell
 docs/                 living design (01 = sole judgment source)
 docs/design/          external UI/UX collaboration workspace
-tests/                pytest
-scripts/              mutation / fuzz helpers
+tests/                frozen pytest contract set
+scripts/              helper scripts
 research/             reference trees (read-only, not in build)
-.dsh/skills/          collaboration skills (not product)
 ```
 
 Judgment lives only in **01**. Other docs cite; they do not fork the rules.

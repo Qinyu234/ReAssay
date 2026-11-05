@@ -48,5 +48,11 @@ desktop/dist/
 # 本地工具链（不入库）
 .tools/
 
-# Go 骨架的构建产物（不入库）
+# Go 主干：构建产物与本地状态根都不入库（二进制能重建，状态是运行期产物）
 go/reassay.exe
+go/*.log
+go/.reassay-go*/
+go/.world-*/
+.reassay-go*/
+# 本机 TEMP 不可写，Go 的自检临时目录会退到当前目录（见 go/smoke.go 的 scratch）
+.reassay-*
