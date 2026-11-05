@@ -47,6 +47,28 @@ def server(tmp_path: Path) -> Iterator[KernelServer]:
         running.shutdown()
 
 
+def _built_web() -> Path:
+    """仓库里**已经构建好的** `web/dist`。
+
+    ## 为什么不能让 server 自己去找
+
+    `KernelServer.start` 缺省走 `_default_web_dir()`，那是
+    `Path(__file__).parents[3] / "web" / "dist"`——一个**按目录布局猜**的路径。
+    在变异沙箱里猜不准：源码被拷进 `mutants/`，而 `web/` 在沙箱上一层，
+    于是 `/authority` 返回 404，mutmut 在**收集统计**阶段整轮作废
+    （2026-11-05 实测两次，都是 0/18566 判决）。
+
+    所以这里**显式给出**路径：从测试文件自己的位置上一级找 `web/dist`。
+    找不到就 `pytest.skip`——那是"这份检出里没有前端产物"，
+    **不是通过**（会明确记进 skipped 数）。
+    """
+    here = Path(__file__).resolve().parent.parent
+    candidate = here / "web" / "dist"
+    if not candidate.is_dir():  # pragma: no cover — 只在缺前端产物的检出里走
+        pytest.skip("web/dist 不在这份检出里：静态页面无从服务")
+    return candidate
+
+
 def _port(server: KernelServer) -> int:
     return int(server.url.rsplit(":", 1)[1])
 
@@ -807,15 +829,6 @@ def test_claiming_another_subject_in_the_body_is_403(server: KernelServer) -> No
     assert payload["error"]["code"] == "subject_mismatch"
 
 
-def test_the_access_page_is_served_with_the_token(server: KernelServer) -> None:
-    status, body, headers = _request(server, "GET", "/authority", token=False)
-
-    assert status == 200
-    assert "text/html" in headers["content-type"]
-    assert isinstance(body, bytes)
-    assert server.token.encode() in body
-
-
 def test_grants_over_http_round_trip(server: KernelServer) -> None:
     status, created, _ = _request(
         server,
@@ -875,19 +888,40 @@ def test_search_rejects_an_empty_query(server: KernelServer) -> None:
     assert payload["error"]["code"] == "invalid_request"
 
 
-def test_the_search_page_is_served_with_the_token(server: KernelServer) -> None:
-    status, body, headers = _request(server, "GET", "/search", token=False)
+# ---------------------------------------------------------------- 静态页面
 
-    assert status == 200
-    assert "text/html" in headers["content-type"]
-    assert isinstance(body, bytes)
-    assert server.token.encode() in body
+#: 每一张脸各自的 HTML 与路由。**三张脸共用一个检查**：它们的失效方式
+#: 完全一样（没有 `web/dist` 就 404），分开写只会让同一处漂移三遍。
+_SERVED_FACES = (
+    ("/authority", "authority.html"),
+    ("/search", "search.html"),
+    ("/assay", "assay.html"),
+)
 
 
-def test_the_assay_page_is_served_with_the_token(server: KernelServer) -> None:
-    status, body, headers = _request(server, "GET", "/assay", token=False)
+@pytest.mark.parametrize(("route", "page"), _SERVED_FACES)
+def test_each_face_is_served_with_the_token(tmp_path: Path, route: str, page: str) -> None:
+    """**真页面、真注入**：路由要服务出仓库里构建好的那一份 HTML，
+    并且把服务端的 token 注进去（前端拿不到 token 就连不上内核）。
 
-    assert status == 200
-    assert "text/html" in headers["content-type"]
-    assert isinstance(body, bytes)
-    assert server.token.encode() in body
+    不用 `server` fixture：那条路径依赖 `_default_web_dir()` 的布局猜测，
+    在变异沙箱里猜不准（源码在 `mutants/`，`web/` 在外层）。这里**显式**
+    指到仓库的 `web/dist`——`mutate_all.sh` 用 mutmut 的 `also_copy` 把
+    `web/` 一并带进沙箱，所以这条在变异轮里同样能跑，而不是被跳过。
+    """
+    web = _built_web()
+    _grant(tmp_path)
+    running = KernelServer.start(
+        state_dir=tmp_path, paths=("docs/",), web_dir=web, clock=lambda: 100.0
+    )
+    try:
+        status, body, headers = _request(running, "GET", route, token=False)
+        assert status == 200
+        assert "text/html" in headers["content-type"]
+        assert isinstance(body, bytes)
+        assert running.token.encode() in body
+        # 页面要真的来自那份构建产物，不是某个兜底 HTML。
+        shipped = (web / page).read_bytes()
+        assert len(body) >= len(shipped)
+    finally:
+        running.shutdown()

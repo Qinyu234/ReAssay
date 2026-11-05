@@ -50,18 +50,6 @@ cd "$WORK" || exit 2
 # 每次都从干净副本开始：上一次的 mutants/ 会让 mutmut 复用 stats。
 rm -rf src tests web mutants .mutmut-cache
 cp -r "$SRC/pyproject.toml" "$SRC/src" "$SRC/tests" . || exit 2
-# **`web/dist` 也要带上。**
-# `KernelServer.start` 缺省按 `Path(__file__).parents[3] / "web" / "dist"` 找静态
-# 页面；沙箱里没有这一份时 `/authority` 返回 404，于是
-# `test_the_access_page_is_served_with_the_token` 在**收集统计阶段**就红，
-# 整轮 `failed to collect stats`（2026-11-05 实测，0/18566 判决）。
-#
-# 那个用例验的是真产品行为（页面要服务出来、要注入 token），**不该跳过**；
-# 该补齐的是环境。`web/dist` 是入库的生成物，复制它不改变被测代码。
-if [ -d "$SRC/web/dist" ]; then
-  mkdir -p web
-  cp -r "$SRC/web/dist" web/ || exit 2
-fi
 
 python3 - <<'PY'
 import pathlib
@@ -74,9 +62,28 @@ if cut >= 0:
 text += "\n[tool.mutmut]\n"
 # 整个包：**不设 only_mutate**。这就是"全量"的意思。
 text += 'source_paths = ["src/reassay/kernel"]\n'
+# **`also_copy` 是 mutmut 自己的开关**，不是我的补丁。
+#
+# 需求：`KernelServer.start` 缺省按 `Path(__file__).parents[3] / "web" / "dist"`
+# 找静态页面。源码在沙箱里被拷进 `mutants/`，而 `web/` 在沙箱上一层，
+# 于是 `/authority` `/assay` `/search` 返回 404，mutmut 在**收集统计**阶段
+# 整轮作废（2026-11-05 实测三次，每次 0/18566 判决）。
+#
+# 之前我是自己在 `mutants/` 外面手 `cp`——那不是工具在做，所以 `mutants/`
+# 里始终没有它。`also_copy` 明说"这些路径也拷进变异目录"，mutmut 每次
+# 重建 `mutants/` 时都会带上。`web/dist` 是入库的生成物，拷它不改被测代码。
+text += 'also_copy = ["web"]\n'
 path.write_text(text, encoding="utf-8")
 print("source_paths = src/reassay/kernel (whole package)")
+print("also_copy    = web  (静态页面，给 server 的默认路由用)")
 PY
+
+# also_copy 要求源路径在**变异工作目录**里存在，所以这里仍然要先把
+# `web/` 放到工作目录——但拷进 `mutants/` 那一步由 mutmut 做，不由我。
+if [ -d "$SRC/web/dist" ]; then
+  mkdir -p web
+  cp -r "$SRC/web/dist" web/ || exit 2
+fi
 
 uv venv --python 3.12 .venv >/dev/null 2>&1
 uv pip install --python .venv/bin/python -q \
