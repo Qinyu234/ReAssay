@@ -49,7 +49,7 @@
     <header class="work-head">
       <div class="kicker">02 / where history is produced</div>
       <h1>Edit</h1>
-      <p class="lede">Every save is one addressable snapshot. The gesture is compiled into instruction text first; the kernel records the resulting frame. The parent line is never rewritten.</p>
+      <p class="lede">Every save is one addressable frame. The gesture is compiled into instruction text, then recorded as a forward/backward delta — not as a copy of the whole world. The parent line is never rewritten.</p>
     </header>
 
     {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
@@ -83,8 +83,8 @@
     <section class="panel">
       <div class="panel-head"><h2>What a save does</h2><span class="sub">one write, one frame</span></div>
       <div class="panel-body stage-body">
-        <p>Instruction text in, execution record out. The bytes are stored as a content-addressed blob; the frame holds only <code>path → blob id</code> plus the compiled instruction.</p>
-        <p>Switch to <a href="/">Assay</a> after saving: the step replay timeline has one more frame, and <strong>Changed paths</strong> is computed against the parent frame by comparing blob ids.</p>
+        <p>Instruction text in, execution record out. The bytes go to a content-addressed blob; the frame records only <code>forward</code> (what changed) and <code>backward</code> (its strict inverse) plus the compiled instruction. The current world is rebuilt by replaying forward from the anchor.</p>
+        <p>Switch to <a href="/">Assay</a> after saving: the step replay timeline has one more frame, and <strong>Changed paths</strong> reads the recorded forward delta directly.</p>
         <p class="muted">Because the live world changed, replaying an older checkpoint reports <code>diverged</code> instead of a clean result. That is F8 working, not a regression.</p>
       </div>
     </section>

@@ -12,7 +12,18 @@
 
 差异化只有 Assay，所以先做它。Edit 负责产生历史，Brief 最后。
 
-**编辑骨架边界**：`/edit` 三栏（文件树 / 编辑区 / checkpoint chain），`/ui/edit/save` 是唯一写入口，POST 后 303 重建整页（`hx-boost` 下为异步 body 交换）。保存 = 内容寻址 blob + 一条新快照（`parent` 指向前一帧、`origin=edit`、`instruction` 是编译后的指令文本）。`instruction` 是 `omitempty` 的向后兼容字段，不 bump format。**没有**撤销 / 回滚 / 语法高亮 / 右栏对话；父线永不改写。编辑后实时世界变化，旧 checkpoint 的 replay 会按 F8 报 `diverged`——这是正确行为，不是回归。
+**编辑骨架边界**：`/edit` 三栏（文件树 / 编辑区 / checkpoint chain），`/ui/edit/save` 是唯一写入口，POST 后 303 重建整页（`hx-boost` 下为异步 body 交换）。保存 = 内容寻址 blob + 一条新帧（`parent` 指向前一帧、`origin=edit`、`instruction` 是编译后的指令文本）。**没有**撤销 / 回滚 / 语法高亮 / 右栏对话；父线永不改写。编辑后实时世界变化，旧 checkpoint 的 replay 会按 F8 报 `diverged`——这是正确行为，不是回归。
+
+## 存储模型：diff-first（v2）
+
+**快照基本不存**：只有 seed 锚点帧存一次全量 `files`；之后每帧只存 `forward`（做了什么）与 `backward`（执行那一刻构造的严格逆元）两列 diff + 编译后的 `instruction`。维护两列的意义就在这里；若每帧存全量再事后比较，两列就白维护了（`docs/03-kernel.md`、`commands.py` 的原设计）。
+
+- 当前世界 = 启动时**从锚点重放 forward** 重建（`Journal.Projected()`，即 `Gateway.open` 语义）；任意一帧的世界由 `FrameFiles(i)` 前缀重放得到，不另存副本。
+- 帧 id = `DeltaID(parent, forward, backward, instruction)`，**不依赖全量文件表**；逆元与指令都进指纹。
+- step replay 的 `Changed paths` 直接读记录的 forward 列，不再比较两帧全量。
+- `reassay -read` 会打印「anchors / delta frames / forward+backward 行数」，不启动运行时也能看清存了什么。
+- **`FormatVersion` 1 → 2 是硬断**：v1 reader 会静默丢掉 diff，必须明确拒绝；旧状态根不能直接打开，格式不匹配一律 `ErrFormat`。
+- 契约：`go/delta_test.go` 钉住「只有 1 个锚点 / 每帧两列且严格互逆 / 重开后重放结果一致 / 逆元往返 / DeltaID 对父帧与两列都敏感」。
 
 **接缝约束**：新帧没有事实臂（baseline run），因此 UI 的配对测试固定绑到「有事实臂的基线帧」（`assayView.Checkpoint`），而不是跟随 latest；否则会得到 `missing_pinned_input`。`/v1/backtests` 的 API 默认语义不变。要让新帧也能做配对实验，需先为它建立事实臂——这是阶段 2 后续的一块真实功能，不是已实现。
 
@@ -39,7 +50,7 @@
 |---|---|---|
 | **F4 输入钉住** | `backtest.go` 的 `InputSet.Origin` + `Mode.Origin()`；`PinnedInputs` 只从事实臂记录取，`World.Acquire` 只现取 | `Origin` 与 `Mode` 不符即 `mixed_input`；`-smoke` 两模式各跑一次 |
 | **F8 不可复现显式报出** | `Backtest.reproduce()` 逐条查四种 `Divergence`：`world_drift` / `output_mismatch` / `missing_input` / `missing_recorded_output` | replay 一旦有差异：`reproducibility=diverged`、`conclusion` 为空、`warning` 写明不归因 |
-| **持久化 + 格式版本号** | `store.go`：`format.json`（`format_version`）+ `journal.jsonl`（每行自带 `v`/`kind`）+ `objects/<sha256>` | `reassay -read <state>` 只用 `encoding/json` 读，不启动运行时 |
+| **持久化 + 格式版本号** | `store.go`：`format.json`（v2）+ `journal.jsonl`（锚点 1 帧 + 每帧 forward/backward 两列 diff，每行自带 `v`/`kind`）+ `objects/<sha256>` | `reassay -read <state>` 只用 `encoding/json` 读，不启动运行时 |
 | **变体表** | `variants.go`：代码常量闭表 `read@1` / `read@2` / `read@3` | 表外名字 → `unknown_variant`；HTTP 只收名字，不收实现 |
 
 阶段 1 的完成判据（同 checkpoint / 同输入 / 只换一个变量 / 两臂都跑 / 输出 diff / 输入钉住 / 不可复现报出 / `claim` 拒绝 `selection`）由 `reassay -smoke` 一次跑完，任一不成立即非零退出。

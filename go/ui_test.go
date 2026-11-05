@@ -183,7 +183,10 @@ func TestEditSaveAppendsExactlyOneSnapshot(t *testing.T) {
 	if last.Instruction != EditInstruction("a.md", wantBody) {
 		t.Fatal("instruction text must be deterministic")
 	}
-	stored, err := server.Store.Get(last.Files["a.md"])
+	if len(last.Forward) != 1 || last.Forward[0].Path != "a.md" {
+		t.Fatalf("a save must record exactly one forward delta, got %+v", last.Forward)
+	}
+	stored, err := server.Store.Get(last.Forward[0].After)
 	if err != nil || string(stored) != wantBody {
 		t.Fatalf("the edited bytes must be readable from the object store: %v / %q", err, stored)
 	}
@@ -414,18 +417,27 @@ func TestStepReplayClampsOutOfRange(t *testing.T) {
 	}
 }
 
-func TestChangedPathsAreComputedFromBlobIDs(t *testing.T) {
-	parent := map[string]string{"same": "a", "edited": "b", "gone": "c"}
-	cur := map[string]string{"same": "a", "edited": "B", "new": "d"}
+// The replay timeline reads the delta recorded at write time. It must not
+// compare two full file tables — that is exactly what the two columns replace.
+func TestFrameChangesComeFromRecordedDeltas(t *testing.T) {
+	frame := SnapshotRecord{
+		Origin: "edit",
+		Forward: []Change{
+			{Path: "edited", Before: "b", After: "B"},
+			{Path: "gone", Before: "c", After: ""},
+			{Path: "new", Before: "", After: "d"},
+		},
+	}
 	want := []pathChange{
 		{"edited", "changed", ShortID("B")},
 		{"gone", "removed", ShortID("c")},
 		{"new", "added", ShortID("d")},
 	}
-	if got := changedPaths(cur, parent); !reflect.DeepEqual(got, want) {
-		t.Fatalf("changed paths must be real, sorted blob-id differences\ngot  %+v\nwant %+v", got, want)
+	if got := frameChanges(frame); !reflect.DeepEqual(got, want) {
+		t.Fatalf("changes must come from the recorded forward column\ngot  %+v\nwant %+v", got, want)
 	}
-	if got := changedPaths(map[string]string{"x": "1"}, map[string]string{"x": "1"}); len(got) != 0 {
-		t.Fatalf("identical frames must report no change, got %+v", got)
+	anchor := SnapshotRecord{Files: map[string]string{"a.md": "x", "b.md": "y"}}
+	if got := frameChanges(anchor); len(got) != 2 || got[0].Kind != "added" {
+		t.Fatalf("an anchor frame is the initial set of additions, got %+v", got)
 	}
 }

@@ -74,11 +74,11 @@ func editChain(snapshots []SnapshotRecord) []editFrame {
 
 // editFiles returns the tree plus the path that actually resolved (which may
 // be the first file when the requested path is empty or unknown).
-func editFiles(latest SnapshotRecord, path string) ([]editFile, string) {
-	keys := sortedKeys(latest.Files)
+func editFiles(current map[string]string, path string) ([]editFile, string) {
+	keys := sortedKeys(current)
 	files := make([]editFile, 0, len(keys))
 	for _, key := range keys {
-		files = append(files, editFile{key, ShortID(latest.Files[key]), key == path})
+		files = append(files, editFile{key, ShortID(current[key]), key == path})
 	}
 	if path == "" && len(keys) > 0 {
 		path = keys[0]
@@ -97,8 +97,8 @@ func editFiles(latest SnapshotRecord, path string) ([]editFile, string) {
 	return files, path
 }
 
-func (s *Server) editBody(latest SnapshotRecord, path string) (string, error) {
-	blob, ok := latest.Files[path]
+func (s *Server) editBody(current map[string]string, path string) (string, error) {
+	blob, ok := current[path]
 	if !ok {
 		return "", nil // a brand-new path has no bytes yet
 	}
@@ -124,9 +124,10 @@ func (s *Server) editView(path string) editView {
 	view.LastSaved = latest.Instruction
 	view.Chain = editChain(s.Journal.Snapshots())
 
-	view.Files, path = editFiles(latest, path)
+	current := s.Journal.Projected() // 重放 forward 表得到，不是某一帧的全量副本
+	view.Files, path = editFiles(current, path)
 	view.Active = path
-	body, err := s.editBody(latest, path)
+	body, err := s.editBody(current, path)
 	if err != nil {
 		view.Error = err.Error()
 	}
@@ -178,30 +179,31 @@ func (s *Server) renderEditSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	files := make(map[string]string, len(latest.Files)+1)
-	for key, value := range latest.Files {
-		files[key] = value
-	}
-	files[path] = blob
+	// 存的是两列 diff，不是新的一份全量世界。Backward 是执行那一刻构造的
+	// 严格逆元：逆元缺失是错误，不允许留下一条撤不回去的 forward。
+	forward := Change{Path: path, Before: s.Journal.Projected()[path], After: blob}
+	backward := forward.Invert()
+	instruction := EditInstruction(path, body)
 
-	snapshot := SnapshotRecord{
+	frame := SnapshotRecord{
 		V:           FormatVersion,
 		Kind:        KindSnapshot,
-		ID:          SnapshotID(latest.ID, files),
+		ID:          DeltaID(latest.ID, []Change{forward}, []Change{backward}, instruction),
 		Parent:      latest.ID,
 		At:          s.Now(),
 		Origin:      "edit",
-		Instruction: EditInstruction(path, body),
-		Files:       files,
+		Instruction: instruction,
+		Forward:     []Change{forward},
+		Backward:    []Change{backward},
 	}
-	if err := s.Journal.Append(snapshot); err != nil {
+	if err := s.Journal.Append(frame); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// The built-in sample world is the live world. Updating it is what makes
-	// F8 honest: an old checkpoint can no longer claim to reproduce byte-for-byte.
+	// 当前世界是重放结果；同步给内置世界后，旧 checkpoint 的 replay 会按
+	// F8 报 diverged——世界变了就说复现不了，不给干净的假结果。
 	if s.World.Dir == "" {
-		s.World.Files = files
+		s.World.Files = s.Journal.Projected()
 	}
 	http.Redirect(w, r,
 		"/edit?path="+url.QueryEscape(path)+"&saved=1",

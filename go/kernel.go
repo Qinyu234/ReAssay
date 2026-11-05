@@ -39,6 +39,34 @@ func SnapshotID(parent string, files map[string]string) string {
 	return hex.EncodeToString(digest.Sum(nil))
 }
 
+// DeltaID 由父帧 + 两列 diff + 指令文本算出。帧 id 不再依赖全量文件表：
+// 同一个父帧、同一对 forward/backward、同一条指令，永远是同一个 id。
+// Backward 也进指纹——逆元不同就是不同的动作，不能只凭 forward 判等。
+func DeltaID(parent string, forward, backward []Change, instruction string) string {
+	digest := sha256.New()
+	digest.Write([]byte("reassay/frame/v2\n"))
+	digest.Write([]byte(parent))
+	digest.Write([]byte{'\n'})
+	digest.Write([]byte(instruction))
+	digest.Write([]byte{'\n'})
+	write := func(tag byte, c Change) {
+		digest.Write([]byte{tag})
+		digest.Write([]byte(c.Path))
+		digest.Write([]byte{0})
+		digest.Write([]byte(c.Before))
+		digest.Write([]byte{0})
+		digest.Write([]byte(c.After))
+		digest.Write([]byte{'\n'})
+	}
+	for _, c := range forward {
+		write('F', c)
+	}
+	for _, c := range backward {
+		write('B', c)
+	}
+	return hex.EncodeToString(digest.Sum(nil))
+}
+
 // ShortID 只用于显示。判定一律用全长 id，短号会撞。
 func ShortID(id string) string {
 	if len(id) <= 12 {

@@ -24,7 +24,9 @@ import (
 
 // FormatVersion 是整个状态根的磁盘契约版本。改动会让旧构建误读新状态时，
 // 必须 +1，并让旧构建明确报错而不是猜。**不做静默兼容。**
-const FormatVersion = 1
+// v2: frames store forward/backward deltas, not a full file table per frame.
+// A v1 reader would silently drop the deltas, so this must be a hard break.
+const FormatVersion = 2
 
 const (
 	// FormatFile 与 JournalFile 是状态根下仅有的两个约定文件名。
@@ -150,10 +152,25 @@ type recordHeader struct {
 	Kind string `json:"kind"`
 }
 
-// SnapshotRecord 一帧世界。`Files` 是 路径 -> blob id，不是正文。
-// Instruction 是产生这一帧的手势编译成的指令文本（阶段 2 的 Edit）；
-// omitempty 让旧记录保持原样，属于向后兼容的字段扩展，不必 bump format。
-// 没有指令的记录（seed / fork）留空，不编造一条。
+// Change 是一条 diff：路径从 Before 变到 After（两个都是 blob id）。
+// Before=="" 表示新增，After=="" 表示删除。两列都不允许"没有"这一档。
+type Change struct {
+	Path   string `json:"path"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
+}
+
+// Invert 是严格逆元。逆元缺失是错误而非特性：写不成一条逆指令就换容器，
+// 不允许留下一条无法撤回的 forward。
+func (c Change) Invert() Change { return Change{Path: c.Path, Before: c.After, After: c.Before} }
+
+// SnapshotRecord 是链上的一帧，**通常不存全量世界**：
+//
+//   - 锚点帧（seed）存一次 Files: 路径 -> blob id，作为重放起点；
+//   - 之后每帧只存 Forward（做了什么）与 Backward（怎么撤回去）两列 diff，
+//     以及编译后的 Instruction。当前世界靠从锚点重放 Forward 重建。
+//
+// 这正是维护两列的意义；若每帧都存全量再事后比较，两列就白维护了。
 type SnapshotRecord struct {
 	V           int               `json:"v"`
 	Kind        string            `json:"kind"`
@@ -162,7 +179,9 @@ type SnapshotRecord struct {
 	At          int64             `json:"at"`
 	Origin      string            `json:"origin"`
 	Instruction string            `json:"instruction,omitempty"`
-	Files       map[string]string `json:"files"`
+	Files       map[string]string `json:"files,omitempty"`
+	Forward     []Change          `json:"forward,omitempty"`
+	Backward    []Change          `json:"backward,omitempty"`
 }
 
 // RunRecord 一条臂的一次运行。`Samples` 里同时有输入与输出 blob，
@@ -208,6 +227,67 @@ type Journal struct {
 	runs        []RunRecord
 	grants      []Grant
 	conclusions []ConclusionRecord
+
+	// projected 是启动时重放 forward 表得到的当前世界。它是**派生量**：
+	// 删掉重新扫一遍就能重建，磁盘上的真相只有 append-only 的那些行。
+	projected map[string]string
+}
+
+func applyChange(files map[string]string, change Change) {
+	if change.After == "" {
+		delete(files, change.Path)
+		return
+	}
+	files[change.Path] = change.After
+}
+
+func (j *Journal) applyFrame(frame SnapshotRecord) {
+	if j.projected == nil {
+		j.projected = map[string]string{}
+	}
+	if frame.Files != nil { // 锚点：重放起点
+		j.projected = make(map[string]string, len(frame.Files))
+		for key, blob := range frame.Files {
+			j.projected[key] = blob
+		}
+		return
+	}
+	for _, change := range frame.Forward {
+		applyChange(j.projected, change)
+	}
+}
+
+// Projected 返回当前世界（副本）。调用方改它不会污染索引。
+func (j *Journal) Projected() map[string]string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := make(map[string]string, len(j.projected))
+	for key, blob := range j.projected {
+		out[key] = blob
+	}
+	return out
+}
+
+// FrameFiles 从锚点重放到第 index 帧，得到那一帧的世界。只读回放用它，
+// 不额外存任何一份全量。
+func (j *Journal) FrameFiles(index int) map[string]string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := map[string]string{}
+	for i := 0; i <= index && i < len(j.snapshots); i++ {
+		frame := j.snapshots[i]
+		if frame.Files != nil {
+			out = make(map[string]string, len(frame.Files))
+			for key, blob := range frame.Files {
+				out[key] = blob
+			}
+			continue
+		}
+		for _, change := range frame.Forward {
+			applyChange(out, change)
+		}
+	}
+	return out
 }
 
 // OpenJournal 打开并扫一遍。遇到不认识的版本或 kind 直接报错：
@@ -262,6 +342,7 @@ func (j *Journal) index(raw []byte) error {
 			return err
 		}
 		j.snapshots = append(j.snapshots, record)
+		j.applyFrame(record)
 	case KindRun:
 		var record RunRecord
 		if err := json.Unmarshal(raw, &record); err != nil {

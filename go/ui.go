@@ -174,32 +174,29 @@ type stepView struct {
 
 func clock(at int64) string { return time.Unix(at, 0).Format("15:04:05") }
 
-func changedPaths(cur, parent map[string]string) []pathChange {
-	seen := make(map[string]bool, len(cur)+len(parent))
-	for k := range cur {
-		seen[k] = true
-	}
-	for k := range parent {
-		seen[k] = true
-	}
-	keys := make([]string, 0, len(seen))
-	for k := range seen {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	out := make([]pathChange, 0, len(keys))
-	for _, k := range keys {
-		now, inCur := cur[k]
-		before, inParent := parent[k]
-		switch {
-		case inCur && !inParent:
-			out = append(out, pathChange{k, "added", ShortID(now)})
-		case !inCur && inParent:
-			out = append(out, pathChange{k, "removed", ShortID(before)})
-		case now != before:
-			out = append(out, pathChange{k, "changed", ShortID(now)})
+// frameChanges reads the diff that was **recorded at write time**. It does not
+// compare two full file tables after the fact — that would make the two delta
+// columns pointless. An anchor frame has no Forward, so its whole file table
+// is the initial set of additions.
+func frameChanges(frame SnapshotRecord) []pathChange {
+	var out []pathChange
+	if frame.Files != nil {
+		for _, key := range sortedKeys(frame.Files) {
+			out = append(out, pathChange{key, "added", ShortID(frame.Files[key])})
 		}
+		return out
 	}
+	for _, change := range frame.Forward {
+		kind, blob := "changed", change.After
+		switch {
+		case change.Before == "":
+			kind = "added"
+		case change.After == "":
+			kind, blob = "removed", change.Before
+		}
+		out = append(out, pathChange{change.Path, kind, ShortID(blob)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
 }
 
@@ -287,14 +284,6 @@ func (s *Server) stepView(index int) stepView {
 		index = total - 1
 	}
 	cur := snapshots[index]
-
-	parentFiles := map[string]string{}
-	if cur.Parent != "" {
-		if parent, ok := s.Journal.Snapshot(cur.Parent); ok {
-			parentFiles = parent.Files
-		}
-	}
-
 	evidence := s.stepEvidence(cur, snapshots, index)
 
 	prev, next := index, index
@@ -312,8 +301,8 @@ func (s *Server) stepView(index int) stepView {
 		Index: index, Total: total, Last: total - 1, Prev: prev, Next: next,
 		IsLatest: index == total-1,
 		ID:       ShortID(cur.ID), Parent: ShortID(cur.Parent),
-		Origin: cur.Origin, At: clock(cur.At), Tracked: len(cur.Files),
-		Changes: changedPaths(cur.Files, parentFiles), Evidence: evidence,
+		Origin: cur.Origin, At: clock(cur.At), Tracked: len(s.Journal.FrameFiles(index)),
+		Changes: frameChanges(cur), Evidence: evidence,
 		Cells: cells,
 	}
 }

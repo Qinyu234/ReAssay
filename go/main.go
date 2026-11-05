@@ -69,9 +69,10 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 			return nil, fmt.Errorf("seed grants: %w", err)
 		}
 	}
-	// 内置样本世界就是这个快照的内容：replay 的世界冻结检查拿它比。
+	// 内置样本世界 = 从锚点重放 forward 表得到的当前世界。启动时重放，
+	// 不额外存一份全量快照（Gateway.open 的语义）。
 	if worldDir == "" {
-		world.Files = snapshot.Files
+		world.Files = journal.Projected()
 	}
 	return server, nil
 }
@@ -319,14 +320,16 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/v1/snapshots", func(w http.ResponseWriter, _ *http.Request) {
 		records := s.Journal.Snapshots()
 		rows := make([]map[string]any, 0, len(records))
-		for _, record := range records {
+		for i, record := range records {
 			rows = append(rows, map[string]any{
-				"id":     record.ID,
-				"short":  ShortID(record.ID),
-				"parent": record.Parent,
-				"at":     record.At,
-				"origin": record.Origin,
-				"files":  sortedKeys(record.Files),
+				"id":       record.ID,
+				"short":    ShortID(record.ID),
+				"parent":   record.Parent,
+				"at":       record.At,
+				"origin":   record.Origin,
+				"files":    sortedKeys(s.Journal.FrameFiles(i)),
+				"forward":  len(record.Forward),
+				"backward": len(record.Backward),
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"snapshots": rows})
@@ -432,6 +435,7 @@ func readState(root string) error {
 		return err
 	}
 	counts := map[string]int{}
+	anchors, deltaFrames, forwardRows, backwardRows := 0, 0, 0, 0
 	for _, line := range strings.Split(string(journalRaw), "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -444,6 +448,23 @@ func readState(root string) error {
 			return fmt.Errorf("%s: %w", JournalFile, err)
 		}
 		counts[fmt.Sprintf("v%d %s", header.V, header.Kind)]++
+		if header.Kind == KindSnapshot {
+			var frame struct {
+				Files    map[string]string `json:"files"`
+				Forward  []Change          `json:"forward"`
+				Backward []Change          `json:"backward"`
+			}
+			if err := json.Unmarshal([]byte(line), &frame); err != nil {
+				return fmt.Errorf("%s: %w", JournalFile, err)
+			}
+			if frame.Files != nil {
+				anchors++
+			} else {
+				deltaFrames++
+				forwardRows += len(frame.Forward)
+				backwardRows += len(frame.Backward)
+			}
+		}
 	}
 
 	kinds := make([]string, 0, len(counts))
@@ -455,6 +476,9 @@ func readState(root string) error {
 	for _, kind := range kinds {
 		fmt.Printf("  %-20s %d\n", kind, counts[kind])
 	}
+	fmt.Printf("  anchors           %d full file table(s)\n", anchors)
+	fmt.Printf("  delta frames      %d (forward %d / backward %d rows)\n",
+		deltaFrames, forwardRows, backwardRows)
 
 	objects, err := filepath.Glob(filepath.Join(root, "objects", "*", "*"))
 	if err != nil {
