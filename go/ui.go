@@ -329,11 +329,3 @@ func (s *Server) renderStep(w http.ResponseWriter, r *http.Request) {
 	}
 	s.renderHTML(w, "step", s.stepView(index))
 }
-
-func (s *Server) renderBrief(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "GET only", http.StatusMethodNotAllowed)
-		return
-	}
-	s.renderHTML(w, "brief.html", s.assayView())
-}

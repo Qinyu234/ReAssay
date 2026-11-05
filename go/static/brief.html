@@ -20,36 +20,71 @@
   <div class="status"><span class="dot"></span> local <span class="mono">· format v{{.FormatVersion}}</span></div>
 </div>
 
-<div class="shell single">
+<div class="shell">
+
+  <aside class="rail">
+    <section class="block">
+      <div class="block-head"><h2>Sessions</h2><span class="muted mono">{{len .Sessions}} frames</span></div>
+      <p class="block-note">Real frames in this state root. Pick one to inspect its files.</p>
+      <div class="chain">
+        {{range .Sessions}}
+        <a class="chain-item {{if eq .Index $.Selected}}on{{end}}" href="/brief?frame={{.Index}}">
+          <span class="chain-ord">{{.Index}}</span>
+          <span class="chain-id">{{.ShortID}}</span>
+          <span class="chain-meta"><span>{{.Origin}}</span>{{if .IsSeed}}<span class="tag">seed</span>{{end}}</span>
+        </a>
+        {{else}}<p class="empty">No frames yet.</p>{{end}}
+      </div>
+    </section>
+  </aside>
+
   <main class="work">
     <header class="work-head">
       <div class="kicker">03 / minimal delegation</div>
       <h1>Brief</h1>
-      <p class="lede">A short delegate to an agent, with as little chrome as the job allows. Last in the roadmap, declared rather than half-built.</p>
+      <p class="lede">A short delegate to an agent, with as little chrome as the job allows. This build has no agent backend, so the composer is a documented stub.</p>
     </header>
 
     <section class="panel">
-      <div class="panel-head">
-        <h2>Brief — stage 3</h2>
-        <span class="chip neutral">not implemented</span>
+      <div class="panel-head"><h2>Thread</h2><span class="sub">frame {{.SelectedShort}}</span></div>
+      <div class="panel-body thread">
+        <div id="stream" class="stream">
+          <p class="empty">No agent is connected to this build. Sending a message shows an honest denial.</p>
+        </div>
+        <form class="composer" method="post" action="/ui/brief/compose"
+              hx-post="/ui/brief/compose" hx-target="#stream" hx-swap="beforeend">
+          <textarea name="message" rows="3" placeholder="Delegate an instruction…" spellcheck="false"></textarea>
+          <div class="composer-bar">
+            <span id="model-slot" class="model-pick">
+              <button type="button" class="btn btn-sm" title="not wired"
+                      hx-get="/ui/brief/model" hx-target="#model-slot" hx-swap="innerHTML">{{.ModelLabel}}</button>
+            </span>
+            <button class="btn btn-primary btn-sm" type="submit">Send</button>
+          </div>
+        </form>
       </div>
-      <div class="panel-body stage-body">
-        <span class="stage-mark">declared placeholder</span>
-        <p>Project and session, a centre column with a bottom composer, a model picker, and a readable-files rail. No org/workspace chrome and no long chat as the home experience.</p>
-        <p>It reuses the same kernel seam as the other faces: instruction text in, execution record out. Same Go + htmx stack, no TypeScript.</p>
-        <p class="muted">Edit must produce dependable history before delegation is worth adding.</p>
-        <a class="btn" href="/">← Back to Assay</a>
-      </div>
-      <div class="panel-foot">Roadmap: Assay → Edit → Brief.</div>
-    </section>
-
-    <section class="panel">
-      <div class="panel-head"><h2>Declared stubs</h2><span class="sub">not implemented</span></div>
-      <div class="panel-body">
-        <ul class="stub-list">{{range .Stubs}}<li><strong>{{.ID}}</strong> — {{.Status}}: <span>{{.Why}}</span></li>{{end}}</ul>
-      </div>
+      <div class="panel-foot">The composer does not write to the journal. With no agent backend, it returns a stub denial.</div>
     </section>
   </main>
+
+  <aside class="inspector">
+    <section class="block">
+      <div class="block-head"><h2>Reader</h2><span class="muted mono">frame {{.SelectedShort}}</span></div>
+      <p class="block-note">Read-only view of the selected frame's files.</p>
+      <div class="tree">
+        {{range .Files}}
+        <a class="file-row {{if .Active}}on{{end}}" href="/ui/brief/file?frame={{$.Selected}}&amp;path={{.Path}}"
+           hx-get="/ui/brief/file?frame={{$.Selected}}&amp;path={{.Path}}" hx-target="#reader" hx-swap="innerHTML">
+          <span class="file-name">{{.Path}}</span><code>{{.Blob}}</code>
+        </a>
+        {{else}}<p class="empty">No files in this frame.</p>{{end}}
+      </div>
+      <div id="reader" class="reader-wrap">
+        <p class="empty">Select a file to read it.</p>
+      </div>
+    </section>
+  </aside>
+
 </div>
 </body>
 </html>

@@ -8,7 +8,7 @@
 |---|---|---|
 | 1 | **Assay（优先）** | 基础 AB 测试可跑：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff；输入钉住；不可复现显式报出；`claim` 拒绝 `selection` —— **已完成**，见下 |
 | 2 | **Edit（VS Code 形态）** | **无保存动作**；每次编辑 = 一条最小指令，forward/backward 自动落盘；逐条回退、可撤回撤销 —— **最小骨架已落地**，见下 |
-| 3 | **Brief** | 最小委派界面 |
+| 3 | **Brief** | **无 agent 后端**：三栏只读真实数据 + 诚实 stub，见下 |
 
 差异化只有 Assay，所以先做它。Edit 负责产生历史，Brief 最后。
 
@@ -17,6 +17,10 @@
 **回退**：`/ui/edit/undo` 取最近一条 delta 帧的 Backward 作为新帧的 Forward 重放；该 undo 自己进两表、其逆元就是「重做」——`rollback.py` 纪律 3「撤回撤销天然可用」。`/ui/edit/checkpoint` 写稀疏检查点（缓存，不是事实）。
 
 **没有**语法高亮 / 右栏对话 / 多处不连续改动拆多条指令；父线永不改写。编辑后实时世界变化，旧 checkpoint 的 replay 会按 F8 报 `diverged`——正确行为，不是回归。
+
+**Brief 边界（阶段 3 最小骨架，2026-11-06 落地）**：三栏 = 左 `Sessions`（链上真实帧）/ 中 `Thread`+底部 composer / 右 `Reader`（真实文件）。左栏与右栏只读真实数据；composer 与 model picker 是**诚实的占位**——本构建没有 agent 后端，也按「不新增第二套方言或写入口」不发明第二个写入通道。发送指令只把一句 `not wired` 的 denial 渲染进 stream，**不写 journal、不写对象库**（与 H5/H6 stub 同一纪律）。另提供 spec 引用的只读读文件端点 `GET /v1/snapshots/{id}/files/{path}`。
+
+**性能**：`/v1/snapshots` 列全表原本逐帧独立重放（`FrameFiles(i)` 每帧从最近检查点重放）→ O(n²)；改为 `Journal.FrameFilesAll()` 一次前向扫描（遇锚点重置、否则累积 Forward）→ O(n)。Bench：2000 帧下 62.4 ms/op → 1.40 ms/op（约 45×）。`bench_test.go` 固化该对比。
 
 ## 存储模型：diff-first（v2）
 

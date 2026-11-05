@@ -361,6 +361,28 @@ func (j *Journal) FrameFiles(index int) map[string]string {
 	return files
 }
 
+// FrameFilesAll 一次性算出每一帧的世界。按帧序前向走一遍即可：遇到锚点就
+// 重置为世界快照，否则在该帧的 Forward 上累积。这与逐帧独立重放语义等价，
+// 但只是一次 O(n) 扫描——逐帧 FrameFiles(i) 会是 O(n²)，列全表时尤其明显。
+// HTTP 的 /v1/snapshots 列全表，是该优化最直接的受益者。
+func (j *Journal) FrameFilesAll() []map[string]string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := make([]map[string]string, len(j.snapshots))
+	cur := map[string]string{}
+	for i, frame := range j.snapshots {
+		if frame.Files != nil { // 锚点：重置重放起点
+			cur = copyFiles(frame.Files)
+		} else {
+			for _, change := range frame.Forward {
+				applyChange(cur, change)
+			}
+		}
+		out[i] = copyFiles(cur)
+	}
+	return out
+}
+
 // OpenJournal 打开并扫一遍。遇到不认识的版本或 kind 直接报错：
 // 猜着读一份更新的日志，比读不出来更危险。
 func OpenJournal(path string) (*Journal, error) {

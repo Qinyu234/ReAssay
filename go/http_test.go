@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -64,6 +65,21 @@ func decode(t *testing.T, resp *http.Response) (int, map[string]any) {
 		t.Fatalf("endpoint must return a JSON object, got %q: %v", raw, err)
 	}
 	return resp.StatusCode, payload
+}
+
+// getRaw fetches a non-JSON (HTML fragment) endpoint and returns the body as text.
+func getRaw(t *testing.T, url string) (int, string) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(raw)
 }
 
 func TestHealthExposesFormatVersionAndDeclaredStubs(t *testing.T) {
@@ -236,5 +252,108 @@ func TestBacktestRejectsBadMethodAndBadJSON(t *testing.T) {
 func TestDeclaredStubsRefuseRatherThanPretend(t *testing.T) {
 	if _, err := H5Redact([]byte("api-key")); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("an H5 stub must refuse, not silently return data: %v", err)
+	}
+}
+
+// ---------- Brief (stage 3) ----------
+
+// Brief must render the real session list and read real file content — no
+// synthesised evidence, even though it is the "delegate" face.
+func TestBriefRendersRealSessionsAndReadsFiles(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	status, page := getRaw(t, ts.URL+"/brief")
+	if status != http.StatusOK {
+		t.Fatalf("/brief must be 200, got %d", status)
+	}
+	if !strings.Contains(page, "Sessions") || !strings.Contains(page, "a.md") {
+		t.Fatalf("/brief must list real sessions and files, got a slice of %q", page)
+	}
+
+	// The htmx fragment reads a real blob from the seeded frame.
+	status, frag := getRaw(t, ts.URL+"/ui/brief/file?frame=0&path=a.md")
+	if status != http.StatusOK || !strings.Contains(frag, "alpha line one") {
+		t.Fatalf("/ui/brief/file must serve real content, got %d / %q", status, frag)
+	}
+
+	// The spec's JSON read endpoint, resolved by snapshot id.
+	_, snaps := getJSON(t, ts.URL+"/v1/snapshots")
+	rows := snaps["snapshots"].([]any)
+	id := rows[0].(map[string]any)["id"].(string)
+	status, file := getJSON(t, ts.URL+"/v1/snapshots/"+id+"/files/a.md")
+	if status != http.StatusOK {
+		t.Fatalf("read endpoint must be 200, got %d", status)
+	}
+	if file["content"] != "alpha line one\nalpha line two\n" {
+		t.Fatalf("read endpoint must return the real blob, got %v", file["content"])
+	}
+
+	if after := len(server.Journal.Snapshots()); after != 1 {
+		t.Fatalf("reading must not create snapshots: %d", after)
+	}
+}
+
+// The composer is a documented stub: it returns an honest denial and writes
+// nothing to the journal. No second dialect, no fake agent reply.
+func TestBriefComposeIsHonestStub(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	before := len(server.Journal.Snapshots())
+
+	resp, err := http.PostForm(ts.URL+"/ui/brief/compose", url.Values{"message": {"delegate: summarise a.md"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("compose must be 200, got %d", resp.StatusCode)
+	}
+	if !strings.Contains(string(raw), "not wired") {
+		t.Fatalf("compose must say it is not wired, got %q", raw)
+	}
+	if after := len(server.Journal.Snapshots()); after != before {
+		t.Fatalf("compose must not write to the journal: %d -> %d", before, after)
+	}
+}
+
+// A path that does not exist in the frame shows a 404 copy, never a blank pane.
+func TestBriefFileMissingPathShows404Copy(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	before := len(server.Journal.Snapshots())
+	status, frag := getRaw(t, ts.URL+"/ui/brief/file?frame=0&path=missing.md")
+	if status != http.StatusOK || !strings.Contains(frag, "404") || !strings.Contains(frag, "No such path") {
+		t.Fatalf("missing path must show a 404 copy, got %d / %q", status, frag)
+	}
+	if after := len(server.Journal.Snapshots()); after != before {
+		t.Fatalf("a 404 read must not create history: %d -> %d", before, after)
+	}
+}
+
+// The model picker is a clickable placeholder that is honest about being unwired.
+func TestBriefModelPickerIsStub(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	status, body := getRaw(t, ts.URL+"/ui/brief/model")
+	if status != http.StatusOK || !strings.Contains(body, "not wired") {
+		t.Fatalf("model picker must be an honest stub, got %d / %q", status, body)
+	}
+}
+
+// The spec's JSON read endpoint must refuse an unknown frame, not fabricate one.
+func TestSnapshotFileRejectsUnknownFrame(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	status, body := getJSON(t, ts.URL+"/v1/snapshots/deadbeef/files/a.md")
+	if status != http.StatusNotFound || body["error"] != "no_such_frame" {
+		t.Fatalf("unknown frame must 404 with no_such_frame, got %d / %v", status, body)
+	}
+}
+
+// The spec's JSON read endpoint must refuse an unknown path within a real frame.
+func TestSnapshotFileRejectsUnknownPath(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	_, snaps := getJSON(t, ts.URL+"/v1/snapshots")
+	id := snaps["snapshots"].([]any)[0].(map[string]any)["id"].(string)
+	status, body := getJSON(t, ts.URL+"/v1/snapshots/"+id+"/files/nope.md")
+	if status != http.StatusNotFound || body["error"] != "no_such_path" {
+		t.Fatalf("unknown path must 404 with no_such_path, got %d / %v", status, body)
 	}
 }

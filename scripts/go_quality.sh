@@ -72,6 +72,12 @@ mutants = [
     ("backtest.go", 'if want := b.Mode.Origin(); b.Inputs.Origin != want {', 'if want := b.Mode.Origin(); b.Inputs.Origin == want {', "F4 input origin must not mix"),
     ("backtest.go", 'if b.Baseline.Name() == b.Variant.Name() {',  'if b.Baseline.Name() != b.Variant.Name() {',  "exactly one variable must be swapped"),
     ("backtest.go", 'if len(report.Divergences) > 0 {',            'if len(report.Divergences) > 999 {',          "F8 drift must refuse to conclude"),
+    # Stage 3 (Brief): read-only browser + honest stubs. Each flip must be caught
+    # by the Brief HTTP contracts added alongside the face.
+    ("brief.go",    'if frame < 0 || frame >= total || path == "" {', 'if frame < 0 || frame >= total || path != "" {', "missing/empty path guard must stay"),
+    ("brief.go",    'No such path <code>%s</code> in frame %s (404)', 'No such path <code>%s</code> in frame %s (200)', "missing path must keep its 404 copy"),
+    ("brief.go",    'if _, ok := s.Journal.Snapshot(id); !ok {',    'if _, ok := s.Journal.Snapshot(id); ok {',      "unknown frame must be refused"),
+    ("brief.go",    '"error": "no_such_path"',                     '"error": "ok_path"',                          "unknown path must be refused"),
 ]
 
 killed = survived = skipped = 0

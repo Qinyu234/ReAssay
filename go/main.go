@@ -300,6 +300,10 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/ui/edit/checkpoint", s.renderEditCheckpoint)
 	mux.HandleFunc("/edit", s.renderEdit)
 	mux.HandleFunc("/brief", s.renderBrief)
+	mux.HandleFunc("/ui/brief/file", s.renderBriefFile)
+	mux.HandleFunc("/ui/brief/compose", s.renderBriefCompose)
+	mux.HandleFunc("/ui/brief/model", s.renderBriefModel)
+	mux.HandleFunc("/v1/snapshots/{id}/files/{path...}", s.renderSnapshotFile)
 	mux.HandleFunc("/", s.renderAssay)
 
 	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, _ *http.Request) {
@@ -335,6 +339,8 @@ func (s *Server) handler() http.Handler {
 
 	mux.HandleFunc("/v1/snapshots", func(w http.ResponseWriter, _ *http.Request) {
 		records := s.Journal.Snapshots()
+		// 一次前向扫描得到每一帧的世界，避免逐帧独立重放的 O(n²)。
+		worlds := s.Journal.FrameFilesAll()
 		rows := make([]map[string]any, 0, len(records))
 		for i, record := range records {
 			rows = append(rows, map[string]any{
@@ -343,7 +349,7 @@ func (s *Server) handler() http.Handler {
 				"parent":   record.Parent,
 				"at":       record.At,
 				"origin":   record.Origin,
-				"files":    sortedKeys(s.Journal.FrameFiles(i)),
+				"files":    sortedKeys(worlds[i]),
 				"forward":  len(record.Forward),
 				"backward": len(record.Backward),
 			})

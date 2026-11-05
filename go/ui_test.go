@@ -117,8 +117,9 @@ func TestUIHonoursDesignSystem(t *testing.T) {
 }
 
 // Stage 2 turned Edit into a working face. Brief is still a declared
-// placeholder and must stay honest about it.
-func TestEditIsAWorkingFaceAndBriefIsAPlaceholder(t *testing.T) {
+// Both Edit and Brief are now working minimal faces. Brief reads real journal
+// data (sessions/files) and labels its lack of an agent backend honestly.
+func TestEditAndBriefAreWorkingFaces(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	status, edit := getBody(t, ts, "/edit")
 	if status != http.StatusOK {
@@ -134,11 +135,13 @@ func TestEditIsAWorkingFaceAndBriefIsAPlaceholder(t *testing.T) {
 		}
 	}
 	status, brief := getBody(t, ts, "/brief")
-	if status != http.StatusOK || !strings.Contains(brief, "Brief — stage 3") {
-		t.Fatalf("brief must remain a declared placeholder, got %d", status)
+	if status != http.StatusOK || !strings.Contains(brief, "Sessions") {
+		t.Fatalf("brief must render real sessions, got %d", status)
 	}
-	if !strings.Contains(brief, "/static/htmx.min.js") {
-		t.Fatal("brief must use the same Go + htmx stack")
+	for _, want := range []string{"Reader", "/ui/brief/file", "not wired", "/static/htmx.min.js"} {
+		if !strings.Contains(brief, want) {
+			t.Fatalf("brief face is missing %q", want)
+		}
 	}
 }
 
