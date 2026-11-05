@@ -220,6 +220,161 @@ def test_dataset_kind_is_echoed(tmp_path: Path) -> None:
     assert payload["dataset"]["kind"] == "fit"
 
 
+# ------------------------------------------------------------------ 变体表
+
+
+def test_variants_are_listed_with_what_they_prove(tmp_path: Path) -> None:
+    """`GET /v1/experiments/variants`：**能换什么，以及换上它什么会变。**
+
+    面板靠这张表画选项。`documented` 不是注释——它是这个变体存在的理由，
+    所以必须出现在 HTTP 上，否则面板只能显示一个裸名字。
+    """
+    api, _, _ = _api(tmp_path)
+
+    payload = _json(api.dispatch("GET", "/v1/experiments/variants", b"", subject=WHOM))
+
+    assert payload["count"] >= 2
+    names = [item["name"] for item in payload["variants"]]
+    assert "write-uppercase" in names
+    assert "write-suffix" in names
+    for item in payload["variants"]:
+        assert item["capability"] == "write"
+        assert item["documented"].strip()
+
+
+def _fork_body(state: Path, expected: str) -> None:
+    """断言 fork 的对象库里**有一份**正文恰好是 `expected`。
+
+    内核不落"工作区快照"：正文是 zlib 压缩的内容寻址对象。所以"盘上真是大写"
+    这句话只能这样验——去对象库解压，看那一份在不在。**必须恰好相等**：
+    只查 `in` 的话，`"hello" in "hello\n\n..."` 也是真，验不出任何东西。
+    """
+    import zlib
+
+    bodies: list[str] = []
+    for path in state.rglob("objects/*/*"):
+        if not path.is_file():
+            continue
+        payload = zlib.decompress(path.read_bytes())
+        # `blob <len>\x00<正文>`
+        bodies.append(payload.split(b"\x00", 1)[1].decode("utf-8"))
+    assert expected in bodies, bodies
+
+
+def test_a_variant_actually_changes_what_gets_written(tmp_path: Path) -> None:
+    """**换掉实现，不是换掉标签。** 大写变体让写进去的正文真的变大写。
+
+    这是这一层的核心断言：如果变体只是被记了一笔、处理器却没换，
+    对比就会显示"两条臂完全一样"，而那是个假结论。
+    """
+    api, gateway, state = _api(tmp_path)
+    base = _write(gateway, text="hello\n")
+
+    payload = _post(
+        api,
+        "/v1/experiments",
+        {
+            "base": base,
+            "dataset": {
+                "kind": "fit",
+                "rows": [{"command": 'write docs/a.md "hello\n"'}],
+            },
+            "variables": [{"variant": "write-uppercase"}],
+        },
+    )
+
+    arm = payload["arms"][1]
+    assert arm["variable"] == "write-uppercase"
+    assert arm["stats"]["steps"] == 1
+    assert arm["diverged"] is True
+
+    # 大写是**盘上**的事实：fork 的对象库里有一份正文**恰好**是 `HELLO\n`，
+    # 而且原来那份 `hello\n` 只剩父线那一个——变体真的换了实现。
+    _fork_body(state, "HELLO\n")
+
+
+def test_suffix_and_uppercase_diverge_from_the_baseline_in_different_ways(
+    tmp_path: Path,
+) -> None:
+    """同一份输入、两个变体：**都偏离基线，且偏离得不一样**。
+
+    大写不改行数，后缀加一行。两条臂因此不该互相"看起来一样"——
+    这正是"彻底对比"要能分辨的东西。
+    """
+    api, gateway, state = _api(tmp_path)
+    base = _write(gateway, text="hello\n")
+    dataset = {
+        "kind": "fit",
+        "rows": [{"command": 'write docs/a.md "hello\n"'}],
+    }
+
+    payload = _post(
+        api,
+        "/v1/experiments",
+        {
+            "base": base,
+            "dataset": dataset,
+            "variables": [{"variant": "write-uppercase"}, {"variant": "write-suffix"}],
+        },
+    )
+
+    added = {arm["variable"]: arm["stats"]["lines_added"] for arm in payload["arms"]}
+    removed = {arm["variable"]: arm["stats"]["lines_removed"] for arm in payload["arms"]}
+    # 大写：`hello` → `HELLO` 是"删一行、加一行"，**净变化 0**。
+    # 后缀：正文后多了**一个空行 + 一行标记**，净 +2（空行也是一行）。
+    # 两者因此可分辨——但**行数不是全部**：下面的内容断言才是"彻底对比"。
+    assert added["write-uppercase"] - removed["write-uppercase"] == 0
+    assert added["write-uppercase"] > 0
+    assert added["write-suffix"] - removed["write-suffix"] == 2
+    # 基线臂没有变量名，靠 `baseline` 这个布尔位认——名字是空的，
+    # 面板不能靠"名字像 baseline"来区分。
+    assert payload["arms"][0]["baseline"] is True
+    assert payload["arms"][0]["variable"] is None
+    # 行数说"差不多"，内容说"不一样"——**两件事都要能看见**。
+    _fork_body(state, "HELLO\n")
+    _fork_body(state, "hello\n\n[variant: suffixed]")
+
+
+def test_the_same_variant_twice_is_refused(tmp_path: Path) -> None:
+    """同一个变体两次：两条臂会**同名落到同一个 fork 目录**。
+
+    与其让第二条悄悄覆盖第一条，不如直接拒——否则"两条臂"是个谎言。
+    """
+    api, gateway, _ = _api(tmp_path)
+    base = _write(gateway)
+
+    with pytest.raises(ApiError) as caught:
+        _post(
+            api,
+            "/v1/experiments",
+            {
+                "base": base,
+                "dataset": {"kind": "fit", "rows": [{"command": "read docs/a.md"}]},
+                "variables": [{"variant": "write-suffix"}, {"variant": "write-suffix"}],
+            },
+        )
+
+    assert "重复" in str(caught.value)
+
+
+def test_a_variable_may_be_renamed(tmp_path: Path) -> None:
+    """`name` 是给结果表用的标签；不写就等于变体名。"""
+    api, gateway, _ = _api(tmp_path)
+    base = _write(gateway, text="hello\n")
+
+    payload = _post(
+        api,
+        "/v1/experiments",
+        {
+            "base": base,
+            "dataset": {"kind": "fit", "rows": [{"command": 'write docs/a.md "x\n"'}]},
+            "variables": [{"variant": "write-suffix", "name": "加一行"}],
+        },
+    )
+
+    assert payload["arms"][1]["variable"] == "加一行"
+
+
 # ------------------------------------------------------------------ 拒绝
 
 
@@ -269,10 +424,10 @@ def test_unknown_dataset_kind_is_refused(tmp_path: Path) -> None:
 
 
 def test_variables_over_http_are_refused_with_a_reason(tmp_path: Path) -> None:
-    """**不造假的 handler**：一个原样透传的假实现会让"换工具"结论失真。
+    """**HTTP 只收名字，不收代码**：一个原样透传的假实现会让"换工具"结论失真。
 
-    HTTP 入口不认识任何 Python 函数，所以带变量时必须明说"要注入实现"，
-    而不是拿个占位的跑一遍看起来像成功。
+    请求里给的是变体名，`api.py` 查 `variants` 那张写死的表。表外的名字
+    一律拒——它不是一个已登记、可复现的实现。
     """
     api, gateway, _ = _api(tmp_path)
     base = _write(gateway)
@@ -283,11 +438,24 @@ def test_variables_over_http_are_refused_with_a_reason(tmp_path: Path) -> None:
             "/v1/experiments",
             {
                 "base": base,
-                "variables": [{"name": "v", "capability": "write"}],
+                "variables": [{"name": "v", "variant": "not-a-variant"}],
             },
         )
 
-    assert caught.value.code == "handlers_required"
+    assert caught.value.code == "unknown_variant"
+
+
+def test_variables_still_demand_the_variant_field(tmp_path: Path) -> None:
+    """给 `capability` 不给 `variant` 是老形状：拒，并说清换成什么。"""
+    api, gateway, _ = _api(tmp_path)
+    base = _write(gateway)
+
+    with pytest.raises(ApiError):
+        _post(
+            api,
+            "/v1/experiments",
+            {"base": base, "variables": [{"name": "v", "capability": "write"}]},
+        )
 
 
 def test_bad_ticks_is_refused(tmp_path: Path) -> None:

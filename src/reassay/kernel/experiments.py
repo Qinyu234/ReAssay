@@ -345,9 +345,9 @@ def statistics(outcome: BacktestResult, *, store: Any = None) -> Statistics:
     for change in diff.changes:
         counts[change.kind.value] = counts.get(change.kind.value, 0) + 1
         if store is not None:
-            before = _lines(_content(store, change.before))
-            after = _lines(_content(store, change.after))
-            added, removed = _line_delta(before, after)
+            added, removed = _text_delta(
+                _content(store, change.before), _content(store, change.after)
+            )
             lines_added += added
             lines_removed += removed
     return Statistics(
@@ -375,7 +375,14 @@ def _content(store: Any, version: Any) -> bytes | None:
 def _lines(data: bytes | None) -> list[str]:
     if data is None:
         return []
-    return data.decode("utf-8", errors="replace").splitlines()
+    text = data.decode("utf-8", errors="replace")
+    if not text:
+        return []
+    parts = text.split("\n")
+    if parts and parts[-1] == "":
+        # 末尾那个换行不是一行内容，只是"上一行结束了"。
+        parts.pop()
+    return parts
 
 
 def _line_delta(before: Sequence[str], after: Sequence[str]) -> tuple[int, int]:
@@ -384,15 +391,12 @@ def _line_delta(before: Sequence[str], after: Sequence[str]) -> tuple[int, int]:
         return len(after), 0
     if not after:
         return 0, len(before)
-    # LCS 的 DP 只需要两行，空间 O(min)。
-    if len(before) < len(after):
-        shorter, longer = before, after
-    else:
-        shorter, longer = after, before
-    previous = [0] * (len(shorter) + 1)
-    for row in longer:
+    # 空行是**真的一行**，不能当"没东西"跳过：`["a", "", "b"]` 里的 `""`
+    # 和相邻行不相等，它就是一次插入。所以 DP 一律按行比，不做任何预筛。
+    previous = [0] * (len(before) + 1)
+    for row in after:
         current = [0]
-        for index, column in enumerate(shorter, start=1):
+        for index, column in enumerate(before, start=1):
             if row == column:
                 current.append(previous[index - 1] + 1)
             else:
@@ -400,6 +404,27 @@ def _line_delta(before: Sequence[str], after: Sequence[str]) -> tuple[int, int]:
         previous = current
     common = previous[-1]
     return len(after) - common, len(before) - common
+
+
+def _text_delta(before: bytes | None, after: bytes | None) -> tuple[int, int]:
+    """内容级增删行数。切行规则与 `git diff --numstat` 对齐。
+
+    ## 为什么不用 `splitlines()`
+
+    `splitlines()` 会把**末尾那个换行吃掉**，于是 `"a\\n"` 被当成 `["a"]`、
+    `"a\\n\\n"` 被当成 `["a", ""]`。同一个文件"有没有以换行结尾"就成了一个
+    隐形的行数差，而行数是要拿来横向对比的，不能带这种随手来的差异。
+
+    `split("\\n")` 再丢掉末尾空串才是对的口径：那里只是"最后一行有换行"，
+    不是一行内容。`"a\\n"` → `["a"]`，`"a\\n\\n"` → `["a", ""]`，`""` → `[]`。
+
+    ## 空行**照样算一行**
+
+    `"a\\n\\n[variant]"` 在末尾多了"一个空行 + 一行标记"，就是 `+2`。
+    这不是误差：空行是真的一行。把它当"没东西"跳过，会让插入空行的改动
+    在对比里消失——那才是更坏的错误。
+    """
+    return _line_delta(_lines(before), _lines(after))
 
 
 def diff_detail(
@@ -418,9 +443,11 @@ def diff_detail(
         return []
     out: list[dict[str, Any]] = []
     for change in outcome.diff.changes[:limit]:
-        before = _lines(_content(store, change.before))
-        after = _lines(_content(store, change.after))
-        added, removed = _line_delta(before, after)
+        before_raw = _content(store, change.before)
+        after_raw = _content(store, change.after)
+        before = _lines(before_raw)
+        after = _lines(after_raw)
+        added, removed = _text_delta(before_raw, after_raw)
         out.append(
             {
                 "path": change.path,

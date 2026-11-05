@@ -28,10 +28,10 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import tools
+from . import tools, variants
 from .access import AccessToken, TokenError, TokenLedger, is_administrator
 from .approvals import Approval, ApprovalError, ApprovalNotFound
 from .backtest import (
@@ -51,7 +51,14 @@ from .grants import Denied, GrantError, InvalidGrant, UnknownCapability
 from .interface import INSTRUCTION_CONTRACT, Gateway
 from .rows import GrantRow, result_to_json
 from .repos import RepoError, RepoRegistry
-from .session import HandlerContext, HandlerResult, Result, SnapshotPersistFailed, UnknownCommand
+from .session import (
+    Handler,
+    HandlerContext,
+    HandlerResult,
+    Result,
+    SnapshotPersistFailed,
+    UnknownCommand,
+)
 from .state import StateError
 from .tasks import TaskError
 from .tick import TickError
@@ -365,6 +372,8 @@ class Api:
             if method == "POST" and segments[1:] == ["backtests"]:
                 return self._backtest(body, subject)
             # ---- 实验（2026-11-05）：一键跑完 数据集×起点×变量 ----
+            if method == "GET" and segments[1:] == ["experiments", "variants"]:
+                return self._variants()
             if method == "POST" and segments[1:] == ["experiments"]:
                 return self._experiment(body, subject)
             if (
@@ -1013,6 +1022,27 @@ class Api:
 
         return _json_response(outcome.to_json())
 
+    def _variants(self) -> Response:
+        """`GET /v1/experiments/variants`：**能换什么，以及换上它会发生什么。**
+
+        这张表是代码里的常量（`variants._VARIANTS`），运行时不能增删。
+        每个变体都带一句 `documented`——写不出"换上之后什么可观察地为真"
+        的变体不该存在，因为对比结果会无从解释。
+        """
+        return _json_response(
+            {
+                "count": len(variants.names()),
+                "variants": [
+                    {
+                        "name": variant.name,
+                        "capability": variant.capability,
+                        "documented": variant.documented,
+                    }
+                    for variant in (variants.find(name) for name in variants.names())
+                ],
+            }
+        )
+
     def _experiment(self, body: bytes, subject: str) -> Response:
         """`POST /v1/experiments`：**一键跑完一场实验**。
 
@@ -1105,29 +1135,62 @@ class Api:
         raw_variables = payload.get("variables") or []
         if not isinstance(raw_variables, list):
             raise ApiError(400, "invalid_request", "variables 必须是数组。")
-        if raw_variables:
-            # **先判这条**：HTTP 不认识任何 Python 函数，所以带变量的请求
-            # 一定跑不成。先把结论说清楚，而不是先去校验每个变量的字段
-            # ——那会让调用方以为"改对字段就能跑"。
-            raise ApiError(
-                400,
-                "handlers_required",
-                "带变量的实验需要注入处理器实现，HTTP 入口不认识任何 Python "
-                "函数。请用 experiments.run(..., handlers={...}) 在进程内跑，"
-                "或者只跑基线（variables 留空）。",
+        variables: list[exp.Variable] = []
+        handlers: dict[str, Any] = {}
+        for index, item in enumerate(raw_variables):
+            if not isinstance(item, dict):
+                raise ApiError(400, "invalid_request", f"variables[{index}] 必须是对象。")
+            try:
+                variant = variants.find(_require_str(item, "variant"))
+            except variants.VariantError as exc:
+                raise ApiError(400, "unknown_variant", str(exc)) from exc
+            label = str(item.get("name") or variant.name)
+            if label in handlers:
+                raise ApiError(
+                    400, "invalid_request", f"变量名 {label!r} 重复；每个变体只能出现一次。"
+                )
+            replaces = item.get("replaces") or []
+            if not isinstance(replaces, list):
+                raise ApiError(
+                    400, "invalid_request", f"variables[{index}].replaces 必须是数组。"
+                )
+            variables.append(
+                exp.Variable(
+                    name=label,
+                    capability=variant.capability,
+                    replaces=tuple(str(x) for x in replaces),
+                )
             )
+            handlers[label] = variant
 
         ticks = payload.get("ticks", 1)
         if not isinstance(ticks, int) or ticks < 1:
             raise ApiError(400, "invalid_request", "ticks 必须是正整数。")
 
         experiment = exp.Experiment(
-            base=base, name=name, dataset=dataset, ticks=ticks
+            base=base,
+            name=name,
+            dataset=dataset,
+            ticks=ticks,
+            variables=tuple(variables),
         )
+        # **把变体名解析成真处理器**：`experiments.run` 要的是
+        # `{变量名: handler}`，而 HTTP 只认得变体名。解析在这里做，
+        # 因为只有这一层知道"当前那个实现"是什么。
+        built = {
+            label: variants.resolve(
+                variant.name, self._handler_for(variant.capability)
+            )
+            for label, variant in handlers.items()
+        }
         with self._write_lock:
             try:
                 outcome = exp.run(
-                    experiment, parent=self._gateway, subject=subject
+                    experiment,
+                    parent=self._gateway,
+                    subject=subject,
+                    handlers=built or None,
+                    issued_by=subject,
                 )
             except StateError as exc:
                 # 起点不存在：是调用方给错了坐标，不是服务坏了。
@@ -1137,6 +1200,29 @@ class Api:
             except FitError as exc:
                 raise ApiError(400, "invalid_dataset", str(exc)) from exc
         return _json_response(outcome.to_json(diffs=True))
+
+    def _handler_for(self, capability: str) -> Handler:
+        """那个能力**现在**的处理器。变体拿它当基底，只改一处行为。
+
+        ## 为什么取"当前"而不是"原始"
+
+        一次实验里可能已经换过一次工具。在新实现上再叠一个新实现，语义仍然
+        是"同一批指令、不同实现"——那是能比的前提。若强行回到最初那个，
+        第二次换工具就会悄悄撤销第一次，而结果里看不出来。
+        """
+        kernel = self._gateway.kernel
+        try:
+            entry = kernel._registry.get(capability)  # noqa: SLF001 — 同包协作
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError(
+                404, "not_found", f"没有登记能力 {capability!r}。"
+            ) from exc
+        try:
+            return kernel._handlers[(entry.name, entry.version)]  # noqa: SLF001
+        except KeyError:  # pragma: no cover — 登记时两者一起写
+            raise ApiError(
+                500, "no_handler", f"能力 {capability!r} 没有处理器。"
+            ) from None
 
     def _read(self, snapshot_id: str, path: str) -> Response:
         if not path:
