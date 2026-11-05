@@ -37,6 +37,16 @@ type Server struct {
 	World    *World
 	Now      func() int64
 	Fixtures bool // display-only synthetic panels; REASSAY_FIXTURES=off disables
+
+	// cmdCh is the single-owner mutation queue. Every edit, undo, and checkpoint
+	// is funneled through one goroutine (run) that owns all writes — the reassay
+	// analogue of Temporal's deterministic runner, which applies one workflow
+	// task at a time, in delivery order (docs/develop/go/best-practices/
+	// multithreading). Adapted from temporalio/sdk-go (MIT, © Temporal
+	// Technologies Inc.). A *editCmd pointer is sent so the result field set by
+	// the owner goroutine propagates back to the caller.
+	cmdCh chan *editCmd
+	quit  chan struct{}
 }
 
 // OpenServer 打开（必要时初始化）一个状态根。
@@ -56,6 +66,8 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 	server := &Server{
 		Store: store, Journal: journal, World: world, Now: now,
 		Fixtures: os.Getenv("REASSAY_FIXTURES") != "off",
+		cmdCh:     make(chan *editCmd, 64),
+		quit:      make(chan struct{}),
 	}
 
 	// 第一次跑：铺一份最小世界 + 事实臂记录 + 授权。已有历史就沿用。
@@ -74,6 +86,7 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 	if worldDir == "" {
 		world.Files = journal.Projected()
 	}
+	go server.run()
 	return server, nil
 }
 

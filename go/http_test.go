@@ -29,6 +29,7 @@ func testHTTPServer(t *testing.T) (*httptest.Server, *Server) {
 	}
 	ts := httptest.NewServer(server.handler())
 	t.Cleanup(ts.Close)
+	t.Cleanup(server.Close)
 	return ts, server
 }
 

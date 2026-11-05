@@ -10,6 +10,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -198,7 +199,114 @@ func (s *Server) renderEdit(w http.ResponseWriter, r *http.Request) {
 	s.renderHTML(w, "edit.html", view)
 }
 
-// appendDelta is the single write path: one forward/backward pair, one frame.
+// editCmd is one mutation to apply. It mirrors a Temporal Workflow Task: a unit
+// of work handed to the single owner goroutine, which projects the current state
+// from the journal (replay) and appends the resulting delta as a new event.
+//
+// Adapted from temporalio/sdk-go (MIT License, © Temporal Technologies Inc.):
+//   - the deterministic runner applies one task at a time, in order
+//     (docs/develop/go/best-practices/multithreading)
+//   - the event history is the source of truth; state is rebuilt by replay,
+//     never from a memory snapshot
+//     (docs/queries — "This history is the source of truth for everything that
+//      happens in the Workflow")
+//   - Workflow code emits Commands; the Service records them as Events
+//     (docs/encyclopedia/event-history/event-history-go)
+// Our journal IS that event history; each edit delta is one command.
+type editCmd struct {
+	op     string // "input" | "undo" | "checkpoint" | "save"
+	path   string
+	body   string
+	result string // for input/save: "ok" | "nochange"
+	done   chan error
+}
+
+// errNoUndo means an undo was requested but there was no editable frame to revert.
+var errNoUndo = errors.New("nothing to undo")
+
+// run is the only goroutine that mutates the journal or the live world. Every
+// edit, undo, and checkpoint is funneled through it, so the read-latest ->
+// compute-delta -> append sequence is atomic with respect to other mutations.
+// This is the reassay analogue of Temporal's deterministic runner: one owner,
+// one task at a time; causal order equals delivery order, so no wall-clock
+// batching is ever needed (the naive scheme this design replaces).
+func (s *Server) run() {
+	for {
+		select {
+		case cmd := <-s.cmdCh:
+			cmd.done <- s.applyEdit(cmd)
+		case <-s.quit:
+			return
+		}
+	}
+}
+
+// Close stops the owner goroutine. Safe to call once.
+func (s *Server) Close() { close(s.quit) }
+
+// dispatch hands a command to the owner goroutine and waits for it to apply.
+// It replaces the previous direct calls to appendEditFrame/appendDelta, which
+// were racy under concurrent HTTP handlers (read-latest and append were not
+// atomic — a TOCTOU that could fork the chain or make undo restore a stale
+// prior value).
+func (s *Server) dispatch(op, path, body string) (string, error) {
+	cmd := &editCmd{op: op, path: path, body: body, done: make(chan error, 1)}
+	s.cmdCh <- cmd
+	return cmd.result, <-cmd.done
+}
+
+func (s *Server) applyEdit(cmd *editCmd) error {
+	switch cmd.op {
+	case "input", "save":
+		status, err := s.appendEditFrame(cmd.path, cmd.body)
+		cmd.result = status
+		return err
+	case "undo":
+		return s.applyUndo(cmd.path)
+	case "checkpoint":
+		return s.applyCheckpoint(cmd.path)
+	default:
+		return fmt.Errorf("unknown edit op %q", cmd.op)
+	}
+}
+
+// applyUndo replays ONE backward delta. The undo is itself recorded, so its own
+// inverse is a redo — "撤回撤销" comes for free (rollback.py 纪律 3).
+func (s *Server) applyUndo(path string) error {
+	frames := s.Journal.Snapshots()
+	idx := -1
+	for i := len(frames) - 1; i >= 0; i-- {
+		if len(frames[i].Forward) == 1 {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return errNoUndo
+	}
+	undoForward := frames[idx].Backward[0]
+	instruction := "undo " + frames[idx].Instruction
+	return s.appendDelta(undoForward, undoForward.Invert(), instruction, "undo")
+}
+
+// applyCheckpoint writes a sparse replay cache (interface.py:871 "快照是缓存,
+// 多几条只省时间"). It goes through the owner goroutine so it can never race a
+// concurrent edit for the same latest frame.
+func (s *Server) applyCheckpoint(path string) error {
+	latest, ok := s.Journal.LatestSnapshot()
+	if !ok {
+		return fmt.Errorf("no checkpoint to fork from")
+	}
+	files := s.Journal.Projected()
+	return s.Journal.Append(SnapshotRecord{
+		V: FormatVersion, Kind: KindSnapshot,
+		ID: SnapshotID(latest.ID, files), Parent: latest.ID, At: s.Now(),
+		Origin: "checkpoint", Files: files,
+	})
+}
+
+// appendDelta is the core append, called only from the owner goroutine
+// (applyEdit). One forward/backward pair, one frame.
 func (s *Server) appendDelta(forward Change, backward Change, instruction, origin string) error {
 	latest, ok := s.Journal.LatestSnapshot()
 	if !ok {
@@ -267,7 +375,7 @@ func (s *Server) renderEditSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
-	status, err := s.appendEditFrame(path, r.FormValue("body"))
+	status, err := s.dispatch("save", path, r.FormValue("body"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -295,15 +403,16 @@ func (s *Server) renderEditInput(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
-	if _, err := s.appendEditFrame(path, r.FormValue("body")); err != nil {
+	if _, err := s.dispatch("input", path, r.FormValue("body")); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	s.renderHTML(w, "edit-trace", s.editView(path))
 }
 
-// renderEditUndo replays ONE backward delta. The undo is itself recorded, so
-// its own inverse is a redo — "撤回撤销" comes for free (rollback.py 纪律 3).
+// renderEditUndo replays ONE backward delta via the owner goroutine; the undo is
+// itself recorded, so its own inverse is a redo — "撤回撤销" comes for free
+// (rollback.py 纪律 3). See applyUndo for the core logic.
 func (s *Server) renderEditUndo(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -318,30 +427,21 @@ func (s *Server) renderEditUndo(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
-	frames := s.Journal.Snapshots()
-	idx := -1
-	for i := len(frames) - 1; i >= 0; i-- {
-		if len(frames[i].Forward) == 1 {
-			idx = i
-			break
-		}
-	}
 	flag := "undone=1"
-	if idx >= 0 {
-		undoForward := frames[idx].Backward[0]
-		instruction := "undo " + frames[idx].Instruction
-		if err := s.appendDelta(undoForward, undoForward.Invert(), instruction, "undo"); err != nil {
+	if _, err := s.dispatch("undo", path, ""); err != nil {
+		if err == errNoUndo {
+			flag = "nochange=1"
+		} else {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-	} else {
-		flag = "nochange=1"
 	}
 	http.Redirect(w, r, "/edit?path="+url.QueryEscape(path)+"&"+flag, http.StatusSeeOther)
 }
 
-// renderEditCheckpoint writes a sparse replay cache. interface.py:871:
-// "下次打开从最近那一条重放，而不是从链头。快照是缓存，多几条只省时间".
+// renderEditCheckpoint writes a sparse replay cache via the owner goroutine.
+// interface.py:871: "下次打开从最近那一条重放，而不是从链头。快照是缓存，多几条
+// 只省时间". See applyCheckpoint for the core logic.
 func (s *Server) renderEditCheckpoint(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -356,17 +456,7 @@ func (s *Server) renderEditCheckpoint(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
-	latest, ok := s.Journal.LatestSnapshot()
-	if !ok {
-		http.Error(w, "no checkpoint yet", http.StatusConflict)
-		return
-	}
-	files := s.Journal.Projected()
-	if err := s.Journal.Append(SnapshotRecord{
-		V: FormatVersion, Kind: KindSnapshot,
-		ID: SnapshotID(latest.ID, files), Parent: latest.ID, At: s.Now(),
-		Origin: "checkpoint", Files: files,
-	}); err != nil {
+	if _, err := s.dispatch("checkpoint", path, ""); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

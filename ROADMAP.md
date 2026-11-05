@@ -31,6 +31,17 @@
 - **`FormatVersion` 1 → 2 是硬断**：v1 reader 会静默丢掉 diff，必须明确拒绝；旧状态根不能直接打开，格式不匹配一律 `ErrFormat`。
 - 契约：`go/delta_test.go` 钉住「只有 1 个锚点 / 每帧两列且严格互逆 / 重开后重放结果一致 / 逆元往返 / DeltaID 对父帧与两列都敏感」。
 
+## 并发模型：单写者命令循环（Temporal 启发）
+
+**问题**：`net/http` 每请求一个 goroutine，htmx 的 `input` 又高频触发。原先 `appendEditFrame`/`appendDelta` 是「读最新帧 → 算 delta → 追加」三段，但**不是原子的**——两个并发请求可能都读到同一个 `latest`，各自以它为父追加，链被 fork；更糟的是后到的 undo 会按**过时的 before** 还原，丢掉中间编辑。这正是用户早先「naive 因果逻辑 + 时序批处理」想避开却没避开的并发错误类。
+
+**解法（借鉴 temporalio/sdk-go，MIT，© Temporal Technologies）**：所有 mutation 不直接写，而是发一条 `editCmd` 给**唯一所有者 goroutine**（`Server.run`），由它串行地做「读投影 → 算 delta → 追加」。队列顺序即因果顺序，**不需要时间戳排序**（这正是被替换的 naive 方案）。
+
+- 映射：`run()` ↔ Temporal 的 **deterministic runner**（一次只跑一个 workflow task，按序决定哪个线程，`docs/develop/go/best-practices/multithreading`）；journal ↔ **Event History**（"This history is the source of truth"，`docs/queries`）；forward delta ↔ Workflow 发出的 **Command**（`docs/encyclopedia/event-history/event-history-go`）。
+- **底层分歧（刻意保留）**：Temporal 存完整命令历史并全量重放、面向分布式多 actor、带 activity/timer/signal；我们刻意只存 diff、单用户、不要那套。
+- `Server` 加 `cmdCh chan *editCmd`（缓冲 64）+ `quit`；`OpenServer` 末尾 `go server.run()`；4 个 mutating handler（input/undo/checkpoint/save）全部改走 `dispatch(op,path,body)` → `applyEdit` → 核心写函数，不再直接调 `appendEditFrame`/`appendDelta`/`journal.Append`。`*editCmd` 用指针传递，使 `result` 字段能从 owner 回传。
+- 契约：`go/concurrency_test.go` 的 `TestConcurrentEditsStayLinear` 并发 24 次同路径编辑，断言链严格线性（每帧 parent == 前一帧 id、无父有多个子）、无丢帧、最终世界 == 最后一帧的 blob。注：本工具链是无 cgo 的便携 Go，`-race` 跑不了；该测试以确定性线性不变量捕捉 fork/丢更新。
+
 **接缝约束**：新帧没有事实臂（baseline run），因此 UI 的配对测试固定绑到「有事实臂的基线帧」（`assayView.Checkpoint`），而不是跟随 latest；否则会得到 `missing_pinned_input`。`/v1/backtests` 的 API 默认语义不变。要让新帧也能做配对实验，需先为它建立事实臂——这是阶段 2 后续的一块真实功能，不是已实现。
 
 ## 实现约束
