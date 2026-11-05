@@ -25,17 +25,18 @@
   <aside class="rail">
     <section class="block">
       <h2>Checkpoint chain</h2>
-      <p class="block-note">Read-only. Each frame is content-addressed; replay never writes a new one.</p>
+      <p class="block-note">Read-only. Click a frame to replay it. Scrubbing never writes history.</p>
       <div class="chain">
         {{range $i, $s := .Snapshots}}
-        <div class="chain-item {{if eq $i 0}}on{{end}}">
+        <button class="chain-item {{if eq $i $.Step.Index}}on{{end}}" type="button"
+                hx-get="/ui/step?i={{$i}}" hx-target="#step" hx-swap="innerHTML">
           <span class="chain-ord">{{$i}}</span>
           <span class="chain-id" title="{{$s.ID}}">{{short $s.ID}}</span>
           <span class="chain-meta">
             <span>{{$s.Origin}}</span>
             {{if eq $i 0}}<span class="tag">checkpoint</span>{{end}}
           </span>
-        </div>
+        </button>
         {{else}}
         <p class="empty">No snapshots yet.</p>
         {{end}}
@@ -54,14 +55,21 @@
         {{end}}
       </div>
     </section>
+
+    <section class="block">
+      <h2>Declared stubs</h2>
+      <ul class="stub-list">{{range .Stubs}}<li><strong>{{.ID}}</strong> — {{.Status}}: <span>{{.Why}}</span></li>{{end}}</ul>
+    </section>
   </aside>
 
   <main class="work">
     <header class="work-head">
       <div class="kicker">01 / paired intervention</div>
-      <h1>Same checkpoint. One variable changed.</h1>
-      <p class="lede">Replay the factual arm from one addressable snapshot, swap a single tool version, then read the difference. Evidence only — the runtime never answers which one you should choose.</p>
+      <h1>Review the run. Then change one thing.</h1>
+      <p class="lede">Replay is read-only: scrub the snapshot chain and inspect what changed at each step. A paired test starts from one checkpoint, swaps a single tool version, and reports the difference — evidence only, never a verdict.</p>
     </header>
+
+    <div id="step">{{template "step" .Step}}</div>
 
     <section class="panel">
       <div class="panel-head">
@@ -90,18 +98,6 @@
     </section>
 
     <div id="report">{{template "report" .}}</div>
-
-    <section class="panel">
-      <div class="panel-head"><h2>Declared stubs</h2><span class="sub">not implemented</span></div>
-      <div class="panel-body">
-        <div class="notice">
-          <p>Deliberately empty. These must not be mistaken for implemented controls.</p>
-          <ul class="stub-list">
-            {{range .Stubs}}<li><strong>{{.ID}}</strong> — {{.Status}}: <span>{{.Why}}</span></li>{{end}}
-          </ul>
-        </div>
-      </div>
-    </section>
   </main>
 
   <aside class="inspector">

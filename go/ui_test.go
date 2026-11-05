@@ -7,10 +7,12 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -54,6 +56,7 @@ func TestAssayPageIsHtmxDrivenAndHasThreeFaces(t *testing.T) {
 		"hx-post=\"/ui/backtests\"", "hx-target=\"#report\"",
 		"href=\"/\"", "href=\"/edit\"", "href=\"/brief\"",
 		"Declared stubs",
+		"id=\"step\"", "Step replay", "/ui/step",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("assay page is missing %q", want)
@@ -203,5 +206,69 @@ func TestKernelAPIIsNotShadowedByTheUI(t *testing.T) {
 	status, body := getJSON(t, ts.URL+"/v1/health")
 	if status != http.StatusOK || body["face"] != "assay" {
 		t.Fatalf("the catch-all UI route must not shadow /v1, got %d / %v", status, body)
+	}
+}
+
+// Step replay is a read-only projection: every frame is an htmx fragment and
+// scrubbing must never append a snapshot, whatever the caller sends.
+func TestStepReplayReturnsAReadOnlyFragment(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	before := len(server.Journal.Snapshots())
+	for _, query := range []string{"", "?i=0", "?i=-5", "?i=9999", "?i=abc"} {
+		status, body := getBody(t, ts, "/ui/step"+query)
+		if status != http.StatusOK {
+			t.Fatalf("/ui/step%s must be 200, got %d", query, status)
+		}
+		if strings.Contains(strings.ToLower(body), "<html") {
+			t.Fatalf("/ui/step%s must swap a fragment, not a whole page", query)
+		}
+		for _, want := range []string{
+			"Step replay", "Changed paths", "Evidence", `hx-get="/ui/step`,
+			`hx-target="#step"`, "class=\"strip\"",
+		} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("/ui/step%s is missing %q", query, want)
+			}
+		}
+	}
+	if after := len(server.Journal.Snapshots()); after != before {
+		t.Fatalf("scrubbing must not write history: %d -> %d", before, after)
+	}
+}
+
+func TestStepReplayClampsOutOfRange(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	total := len(server.Journal.Snapshots())
+	if total == 0 {
+		t.Fatal("a seeded server must have at least one frame")
+	}
+	last := total - 1
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"?i=-5", 0}, {"?i=0", 0}, {"?i=9999", last}, {"?i=abc", last},
+	} {
+		_, body := getBody(t, ts, "/ui/step"+tc.query)
+		want := fmt.Sprintf("STEP %d / %d", tc.want, last)
+		if !strings.Contains(body, want) {
+			t.Errorf("/ui/step%s must clamp to %q, got %q", tc.query, want, body[:min(len(body), 200)])
+		}
+	}
+}
+
+func TestChangedPathsAreComputedFromBlobIDs(t *testing.T) {
+	parent := map[string]string{"same": "a", "edited": "b", "gone": "c"}
+	cur := map[string]string{"same": "a", "edited": "B", "new": "d"}
+	want := []pathChange{
+		{"edited", "changed", ShortID("B")},
+		{"gone", "removed", ShortID("c")},
+		{"new", "added", ShortID("d")},
+	}
+	if got := changedPaths(cur, parent); !reflect.DeepEqual(got, want) {
+		t.Fatalf("changed paths must be real, sorted blob-id differences\ngot  %+v\nwant %+v", got, want)
+	}
+	if got := changedPaths(map[string]string{"x": "1"}, map[string]string{"x": "1"}); len(got) != 0 {
+		t.Fatalf("identical frames must report no change, got %+v", got)
 	}
 }

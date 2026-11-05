@@ -275,6 +275,7 @@ func (s *Server) handler() http.Handler {
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(sub))))
 	mux.HandleFunc("/ui/backtests", s.runFromForm)
 	mux.HandleFunc("/ui/state", s.renderState)
+	mux.HandleFunc("/ui/step", s.renderStep)
 	mux.HandleFunc("/edit", s.renderEdit)
 	mux.HandleFunc("/brief", s.renderBrief)
 	mux.HandleFunc("/", s.renderAssay)

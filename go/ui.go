@@ -1,9 +1,12 @@
-// Server-rendered UI. Pure html/template + html forms: no TypeScript, no npm,
-// no build step, no client-side framework. Everything is embedded in the one
-// binary. English only.
+// Server-rendered UI. Pure html/template + htmx: no TypeScript, no npm,
+// no build step, no hand-written JavaScript. Everything is embedded in the
+// one binary. English only.
 //
 // Faces follow the roadmap order: Assay is the product; Edit and Brief are
 // declared placeholders for stages 2 and 3, not half-built imitations.
+//
+// Step replay is a read-only projection of the snapshot chain: every frame
+// is served as an htmx fragment, so scrubbing never writes history.
 
 package main
 
@@ -11,13 +14,16 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"sort"
+	"strconv"
+	"time"
 )
 
 var uiTemplates = template.Must(template.New("ui").Funcs(template.FuncMap{
 	"short": ShortID,
 }).ParseFS(embedded,
 	"static/assay.html", "static/edit.html", "static/brief.html",
-	"static/report.html", "static/state.html"))
+	"static/report.html", "static/state.html", "static/step.html"))
 
 type assayView struct {
 	FormatVersion int
@@ -26,18 +32,21 @@ type assayView struct {
 	Runs          []RunRecord
 	Variants      []Variant
 	Baseline      string
+	Step          stepView
 	Report        *Report
 	Error         string
 }
 
 func (s *Server) assayView() assayView {
+	snapshots := s.Journal.Snapshots()
 	return assayView{
 		FormatVersion: FormatVersion,
 		Stubs:         Stubs,
-		Snapshots:     s.Journal.Snapshots(),
+		Snapshots:     snapshots,
 		Runs:          s.Journal.Runs(),
 		Variants:      Variants(),
 		Baseline:      BaselineVariant,
+		Step:          s.stepView(len(snapshots) - 1),
 	}
 }
 
@@ -91,6 +100,203 @@ func (s *Server) renderState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderHTML(w, "state", s.assayView())
+}
+
+// ---------- read-only step replay ----------
+
+// pathChange is one real difference between a frame and its parent. Files
+// holds blob ids, so "changed" means the id changed. Nothing is synthesised.
+type pathChange struct {
+	Path string
+	Kind string // added | removed | changed
+	Blob string
+}
+
+type evidenceRow struct {
+	Kind   string // execution | authorization | conclusion
+	Label  string
+	Detail string
+	At     string
+}
+
+type stepCell struct {
+	Index   int
+	Current bool
+}
+
+type stepView struct {
+	Index, Total int
+	Last         int
+	Prev, Next   int
+	IsLatest     bool
+	ID           string
+	Parent       string
+	Origin       string
+	At           string
+	Tracked      int
+	Changes      []pathChange
+	Evidence     []evidenceRow
+	Cells        []stepCell
+}
+
+func clock(at int64) string { return time.Unix(at, 0).Format("15:04:05") }
+
+func changedPaths(cur, parent map[string]string) []pathChange {
+	seen := make(map[string]bool, len(cur)+len(parent))
+	for k := range cur {
+		seen[k] = true
+	}
+	for k := range parent {
+		seen[k] = true
+	}
+	keys := make([]string, 0, len(seen))
+	for k := range seen {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]pathChange, 0, len(keys))
+	for _, k := range keys {
+		now, inCur := cur[k]
+		before, inParent := parent[k]
+		switch {
+		case inCur && !inParent:
+			out = append(out, pathChange{k, "added", ShortID(now)})
+		case !inCur && inParent:
+			out = append(out, pathChange{k, "removed", ShortID(before)})
+		case now != before:
+			out = append(out, pathChange{k, "changed", ShortID(now)})
+		}
+	}
+	return out
+}
+
+type timedEvidence struct {
+	at  int64
+	row evidenceRow
+}
+
+func (s *Server) runEvidence(cur SnapshotRecord) []timedEvidence {
+	var out []timedEvidence
+	for _, run := range s.Journal.Runs() {
+		if run.Checkpoint != cur.ID && run.At != cur.At {
+			continue
+		}
+		out = append(out, timedEvidence{run.At, evidenceRow{
+			"execution", run.Arm + " · " + run.Tool,
+			strconv.Itoa(len(run.Samples)) + " observations (" + run.InputOrigin + ")",
+			clock(run.At),
+		}})
+	}
+	return out
+}
+
+func (s *Server) grantEvidence(cur SnapshotRecord) []timedEvidence {
+	var out []timedEvidence
+	for _, grant := range s.Journal.Grants() {
+		if grant.IssuedAt > cur.At {
+			continue
+		}
+		out = append(out, timedEvidence{grant.IssuedAt, evidenceRow{
+			"authorization", grant.Capability, grant.Version, clock(grant.IssuedAt),
+		}})
+	}
+	return out
+}
+
+func (s *Server) conclusionEvidence(cur SnapshotRecord, snapshots []SnapshotRecord, index int) []timedEvidence {
+	var nextAt int64 = 1<<62 - 1
+	if index+1 < len(snapshots) {
+		nextAt = snapshots[index+1].At
+	}
+	var out []timedEvidence
+	for _, record := range s.Journal.Conclusions() {
+		if record.At < cur.At || record.At >= nextAt {
+			continue
+		}
+		out = append(out, timedEvidence{record.At, evidenceRow{
+			"conclusion", record.Conclusion.Claim,
+			strconv.Itoa(len(record.Conclusion.Diff)) + " diff rows", clock(record.At),
+		}})
+	}
+	return out
+}
+
+// stepEvidence pins evidence to one frame: runs on its checkpoint, grants
+// issued no later than it, conclusions recorded before the next frame. This
+// mirrors the "facts at <= step, executions at step" rule of the TS face.
+func (s *Server) stepEvidence(cur SnapshotRecord, snapshots []SnapshotRecord, index int) []evidenceRow {
+	rows := s.runEvidence(cur)
+	rows = append(rows, s.grantEvidence(cur)...)
+	rows = append(rows, s.conclusionEvidence(cur, snapshots, index)...)
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].at > rows[j].at })
+	out := make([]evidenceRow, 0, 8)
+	for i, row := range rows {
+		if i >= 8 {
+			break
+		}
+		out = append(out, row.row)
+	}
+	return out
+}
+
+// stepView projects one frame. Index outside the chain is clamped, never
+// rejected: scrubbing past either end simply stays on the end frame.
+func (s *Server) stepView(index int) stepView {
+	snapshots := s.Journal.Snapshots()
+	total := len(snapshots)
+	if total == 0 {
+		return stepView{}
+	}
+	if index < 0 {
+		index = 0
+	}
+	if index >= total {
+		index = total - 1
+	}
+	cur := snapshots[index]
+
+	parentFiles := map[string]string{}
+	if cur.Parent != "" {
+		if parent, ok := s.Journal.Snapshot(cur.Parent); ok {
+			parentFiles = parent.Files
+		}
+	}
+
+	evidence := s.stepEvidence(cur, snapshots, index)
+
+	prev, next := index, index
+	if index > 0 {
+		prev = index - 1
+	}
+	if index+1 < total {
+		next = index + 1
+	}
+	cells := make([]stepCell, 0, total)
+	for i := 0; i < total; i++ {
+		cells = append(cells, stepCell{i, i == index})
+	}
+	return stepView{
+		Index: index, Total: total, Last: total - 1, Prev: prev, Next: next,
+		IsLatest: index == total-1,
+		ID:       ShortID(cur.ID), Parent: ShortID(cur.Parent),
+		Origin: cur.Origin, At: clock(cur.At), Tracked: len(cur.Files),
+		Changes: changedPaths(cur.Files, parentFiles), Evidence: evidence,
+		Cells: cells,
+	}
+}
+
+func (s *Server) renderStep(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	index := len(s.Journal.Snapshots()) - 1
+	if raw := r.URL.Query().Get("i"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			index = parsed
+		}
+	}
+	s.renderHTML(w, "step", s.stepView(index))
 }
 
 func (s *Server) renderEdit(w http.ResponseWriter, r *http.Request) {
