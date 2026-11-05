@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"os"
 	"reflect"
@@ -94,6 +95,31 @@ func TestForwardReplayRebuildsTheWorld(t *testing.T) {
 	}
 	if got := reopened.Journal.FrameFiles(1); !reflect.DeepEqual(got, want) {
 		t.Fatalf("frame 1 replay must match the projection, got %v", got)
+	}
+}
+
+// commands.py: "no_change 会在前面都处理掉". Content addressing makes an
+// unchanged save produce the same blob id, so it must not append a frame.
+func TestNoChangeDoesNotEnterTheTwoColumns(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	seed := server.Journal.Projected()
+	raw, err := server.Store.Get(seed["a.md"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, location := postFormNoRedirect(t, ts, "/ui/edit/save", url.Values{
+		"path": {"a.md"}, "body": {string(raw)},
+	})
+	if status != http.StatusSeeOther || !strings.Contains(location, "nochange=1") {
+		t.Fatalf("an unchanged save must be refused cleanly, got %d %q", status, location)
+	}
+	if got := len(server.Journal.Snapshots()); got != 1 {
+		t.Fatalf("no_change must not append a frame, got %d", got)
+	}
+	for _, frame := range server.Journal.Snapshots() {
+		if len(frame.Forward) != 0 || len(frame.Backward) != 0 {
+			t.Fatalf("no_change must not enter either column: %+v", frame)
+		}
 	}
 }
 

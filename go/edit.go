@@ -144,8 +144,11 @@ func (s *Server) renderEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := s.editView(r.URL.Query().Get("path"))
-	if r.URL.Query().Get("saved") == "1" {
-		view.Flash = "Saved as a new snapshot. The checkpoint chain grew by one frame."
+	switch {
+	case r.URL.Query().Get("saved") == "1":
+		view.Flash = "Saved as a new frame: one forward/backward delta pair."
+	case r.URL.Query().Get("nochange") == "1":
+		view.Flash = "No change — nothing was recorded. no_change never enters the two columns."
 	}
 	s.renderHTML(w, "edit.html", view)
 }
@@ -182,6 +185,14 @@ func (s *Server) renderEditSave(w http.ResponseWriter, r *http.Request) {
 	// 存的是两列 diff，不是新的一份全量世界。Backward 是执行那一刻构造的
 	// 严格逆元：逆元缺失是错误，不允许留下一条撤不回去的 forward。
 	forward := Change{Path: path, Before: s.Journal.Projected()[path], After: blob}
+	if forward.Before == forward.After {
+		// commands.py 的硬约束：no_change 不进两张表。内容寻址让"没变"
+		// 就是同一个 blob，所以这里不需要比较正文，也不该为它留下一帧。
+		http.Redirect(w, r,
+			"/edit?path="+url.QueryEscape(path)+"&nochange=1",
+			http.StatusSeeOther)
+		return
+	}
 	backward := forward.Invert()
 	instruction := EditInstruction(path, body)
 

@@ -20,6 +20,7 @@
 
 - 当前世界 = 启动时**从锚点重放 forward** 重建（`Journal.Projected()`，即 `Gateway.open` 语义）；任意一帧的世界由 `FrameFiles(i)` 前缀重放得到，不另存副本。
 - 帧 id = `DeltaID(parent, forward, backward, instruction)`，**不依赖全量文件表**；逆元与指令都进指纹。
+- `no_change` 不进两表：内容寻址下 `forward.before == after` 就是没变，直接拒绝、不写帧、不写任一列（`commands.py` 的硬约束）。
 - step replay 的 `Changed paths` 直接读记录的 forward 列，不再比较两帧全量。
 - `reassay -read` 会打印「anchors / delta frames / forward+backward 行数」，不启动运行时也能看清存了什么。
 - **`FormatVersion` 1 → 2 是硬断**：v1 reader 会静默丢掉 diff，必须明确拒绝；旧状态根不能直接打开，格式不匹配一律 `ErrFormat`。
