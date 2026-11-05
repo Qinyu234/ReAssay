@@ -87,6 +87,30 @@ export interface ForkResult {
   path: string;
 }
 
+/**
+ * **从这一拍 fork 一条新线**（`POST /v1/snapshots/{id}/forks`）。
+ *
+ * 这是"回滚"在这个产品里的唯一形态：父线一个字节不动，新线是 `forks/<name>/`
+ * 里的一棵**能继续执行**的树（manifest + 自己的链 + 自己的拍）。
+ * 与 `export` 不同——那个只是把文件铺出来，不能继续跑。
+ */
+export interface RollbackForkResult {
+  /** 新线的名字（= `forks/` 下的目录名）。 */
+  fork: string;
+  /** 绝对路径：`<state>/forks/<fork>`。 */
+  path: string;
+  /** manifest 的路径。**没有它，这棵树自解释不了。** */
+  manifest: string;
+  /** 分叉点：从哪一拍长出来的。 */
+  base_snapshot: string;
+  base_ordinal: number;
+  created_at: number;
+  paths: string[];
+  /** 新线**现在的链头**。还没写过东西时就是分叉点本身。 */
+  snapshot: string;
+  ordinal: number;
+}
+
 export interface Feedback {
   kind: string;
   path: string;

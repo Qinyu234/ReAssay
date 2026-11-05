@@ -1,12 +1,48 @@
 # 产品定义（唯一权威）
 
-**更新：** 2026-11-04
+**更新：** 2026-11-05
 
 > **这份文件回答"做哪里、停哪里"。** 其余文档引用它，不改写它。
 > 当它与任何旧文档（含 `01-requirements.md`）冲突时，**以本文件为准**；
 > 旧文档按本文件修订，修订记录见 [README](README.md) 的 changelog。
 
 ---
+
+## 0. 学术定位：CIEL 的 checkpointed paired intervention
+
+**人类 2026-11-05：**「我的架构准确来说就是 CIEL 的 Checkpointed Paired
+Intervention，这个基本就是我要做的东西了。」
+
+这条把本产品从"一个自己想的回测工具"钉到了一个**已有的、有形式化定义的
+研究框架**上。出处：CHILL-Harness（arXiv:[2607.25825](https://arxiv.org/abs/2607.25825)）
+的附录 A.4 与附录 A.2。下面是它的骨架，与本仓库代码的对应关系写在右边。
+
+| CIEL 的概念 | 它要求什么 | 本仓库的落点 |
+|---|---|---|
+| **checkpoint**（$\chi_t$） | 一个**可指认**的执行上下文：状态 + 环境 + 目标 | 内容寻址快照（`snapshots.jsonl` + 对象库），`snapshot_id` 就是 $\chi_t$ 的身份证 |
+| **factual workflow**（$\omega_t^0$） | 基线：当时**实际**执行的那一份 | `experiments.run` 的 **baseline 臂**（必经的第一条，不是可选） |
+| **paired intervention**（$\omega$） | 从**同一个** checkpoint 出发的另一个可采纳实现 | `variants.py` 的变体表 + 每变体一条 arm，全部从同一个 `base` fork |
+| **state-sufficient paired replay**（Assumption A.2） | 两个臂**从同一恢复的上下文出发**，且**工作流指派与 checkpoint 之后的随机性独立** | fork 用同一个 `base_snapshot`；`diverged` 按**内容指纹**判而不是按"改了哪个文件" |
+| **paired workflow-effect**（$\widetilde\Gamma^{\text{pair}}$） | 两条臂的经验效用差 | `Arm.stats` + `diverged`；**统计只算客观量，不做选优** |
+| **reliability weight**（$w_{t,\omega}$） | 一次配对有多可信 | `ExperimentResult.unstable`：基线自己就变了 ⇒ 这一组配对不可信 |
+| **conservative tie-breaking** | 没有正效应就 Keep | `Conclusion` **拒绝** `Claim.SELECTION`——本运行时只给证据，不给"该选哪个" |
+
+**这条定位决定了三条不肯让步的事**：
+
+1. **配对必须真的成对。** 两条臂若不同起点、不同输入，差的就不是工作流，
+   而是别的什么东西——那样的数字比没有更坏。
+2. **不可复现要让 $w$ 掉下去，而不是悄悄仍按 1 算。** 所以
+   `unstable` / `NotReproducible` / `ReplayDivergence` 都是**一等输出**，
+   不是日志里的一行。
+3. **"哪个更好"不出自这个运行时。** CIEL 里那一步是**学习**出来的
+   （$\widehat\Gamma_\phi$ 是学出来的估计器）；本产品提供的是**产生配对记录**
+   的那一半。越过这条线，就等于把"证据"换成"我的偏好"。
+
+> **注意先后**：CIEL 是**目标**，不是已经完成的东西。上面右列的落点是
+> **现有代码**，中间还有缺口（多 seed 聚合、$w$ 的量化、配对记录的导出格式）。
+> 说"我们实现了 CIEL"是不诚实的；说"我们的数据结构长得像它、并且正朝它补齐"
+> 才是。
+
 
 ## 1. 一句话
 

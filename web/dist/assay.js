@@ -100,6 +100,24 @@ var Api = class {
       }
     );
   }
+  /**
+   * **回滚 = 从这一拍 fork 一条新线**（父线不动）。
+   *
+   * 请求体只有一个名字：这条路由**不收指令、不收内容**，所以它不可能
+   * 变成第二个写入入口。名字为空 = 让服务端起一个带随机后缀的。
+   *
+   * 非 2xx 一律抛 `ApiError`（`invalid_fork_name` / `not_found` /
+   * `fork_open_failed`）——调用方必须把它显示出来，**不能用空结果冒充成功**。
+   */
+  forkFrom(snapshotId, name) {
+    return request(
+      `/v1/snapshots/${encodeURIComponent(snapshotId)}/forks`,
+      {
+        method: "POST",
+        body: JSON.stringify({ name: name.trim() })
+      }
+    );
+  }
   /** **我是谁**：服务端按令牌回答，前端不自称。 */
   me() {
     return request("/v1/me");
@@ -149,6 +167,18 @@ var Api = class {
     return request(
       `/v1/approvals?state=${encodeURIComponent(state)}`
     );
+  }
+  /**
+   * **只问一条**：它现在是不是还在等你决定。
+   *
+   * 收件箱要回答"我点了之后它怎么样了"，而列表接口只能按状态筛。
+   * 这里拉 `state=all` 再按 id 找：单机的队列很短，为了一条详情加一条
+   * 后端路由，不值得（能不改就不改）。找不到就是 `null`——**没取到 ≠ 不存在**，
+   * 调用方要自己决定怎么说。
+   */
+  async approval(approvalId) {
+    const listed = await this.approvals("all");
+    return listed.approvals.find((row) => row.approval_id === approvalId) ?? null;
   }
   decideApproval(approvalId, decision, comment = "") {
     return request(
@@ -209,6 +239,23 @@ function faceNav(active) {
     ${item("search", "/search", "Search", "Every content that ever existed, with its tick")}
     ${item("authority", "/authority", "Access", "Grants and tokens \u2014 who may do what")}
   </nav>`;
+}
+var DESTRUCTIVE_CAPABILITIES = /* @__PURE__ */ new Set([
+  "delete_path",
+  "move_path",
+  "restore_path"
+]);
+function isDestructive(capability, command = "") {
+  if (DESTRUCTIVE_CAPABILITIES.has(capability)) return true;
+  const verb = command.trim().split(/\s+/, 1)[0] ?? "";
+  return DESTRUCTIVE_CAPABILITIES.has(verb);
+}
+function remaining(expiresAt, nowSeconds) {
+  const left = Math.floor(expiresAt - nowSeconds);
+  if (left <= 0) return "expired";
+  if (left < 60) return `${left}s`;
+  if (left < 3600) return `${Math.floor(left / 60)}m`;
+  return `${Math.floor(left / 3600)}h ${Math.floor(left % 3600 / 60)}m`;
 }
 function humanInboxTasks(tasks2) {
   return tasks2.filter((t) => t.status === "open" || t.status === "hangup");
@@ -452,6 +499,12 @@ var grantsLoaded = null;
 var approvalsLoaded = null;
 var current = "";
 var tick = null;
+var me = null;
+var meFailed = false;
+var approvalDrafts = /* @__PURE__ */ new Map();
+var decidingId = null;
+var decisionNote = "";
+var approvalsAt = Date.now() / 1e3;
 var experiment = null;
 var experimentError = "";
 var experimentBusy = false;
@@ -463,6 +516,11 @@ var variantsLoaded = null;
 var experimentVariants = /* @__PURE__ */ new Set();
 var picker = null;
 var currentRange = ALL_TIME;
+var rollbackName = "";
+var rollbackBusy = false;
+var rollbackResult = null;
+var rollbackError = "";
+var experimentBase = null;
 function snapshotsInRange(rows, range) {
   if (range.since === null && range.until === null) return rows;
   const kept = rows.filter((row) => {
@@ -655,6 +713,7 @@ function paintShell() {
     </aside>
     <main class="stage" aria-label="Replay stage">
       <section class="step" id="step"></section>
+      <section class="rollback" id="rollback" aria-label="Rollback: fork a new line from this step"></section>
       <section class="changes" id="changes"></section>
       <footer class="scrub">
         <div class="controls">
@@ -675,10 +734,14 @@ function paintShell() {
         </div>
       </footer>
     </main>
-    <aside class="right" aria-label="Evidence and eval">
+    <aside class="right" aria-label="Evidence, approvals and eval">
       <section class="right-block">
         <h2>Evidence</h2>
         <div id="evidence"></div>
+      </section>
+      <section class="right-block">
+        <h2>Pending approvals <span class="count" id="approvals-count"></span></h2>
+        <div id="approvals"></div>
       </section>
       <section class="right-block">
         <h2>Eval</h2>
@@ -786,9 +849,6 @@ function paintPolicy() {
   const host = byId("policy");
   if (host === null) return;
   const active = grants.filter((grant) => grant.active);
-  const waiting = approvals.filter(
-    (row) => row.state === "pending" || row.state === "approved"
-  );
   const shown = active.slice(0, 3);
   const grantBlock = grantsLoaded === null ? `<p class="empty">Loading policy\u2026</p>` : !grantsLoaded ? `<p class="empty">Grants unavailable.</p>` : grants.length === 0 ? `<p class="empty">No grants \u2014 every capability is denied.</p>` : `<div class="policy-line"><span>Active grants</span><b>${active.length} / ${grants.length}</b></div>
        ${active.length === 0 ? `<p class="empty">No active grants \u2014 every capability is denied.</p>` : `<ul class="policy-list">${shown.map(
@@ -800,11 +860,8 @@ function paintPolicy() {
                </li>`
   ).join("")}</ul>`}
        ${active.length > shown.length ? `<p class="tiny">+ ${active.length - shown.length} more in Access</p>` : ""}`;
-  const approvalBlock = approvalsLoaded === null ? "" : !approvalsLoaded ? `<p class="empty">Approvals unavailable.</p>` : `<div class="policy-line"><span>Approvals waiting</span><b>${waiting.length}</b></div>
-         ${waiting.length > 0 ? `<p class="tiny">Pending and approved requests are decided in Access.</p>` : ""}`;
   host.innerHTML = `
     ${grantBlock}
-    ${approvalBlock}
     <a class="link" href="/authority" title="Grants, approvals and tokens live in the Access face">Open Access \u2197</a>`;
 }
 function paintStep() {
@@ -839,6 +896,191 @@ function paintStep() {
       ${snapshot.parent === null ? "" : `<span class="sep">\xB7</span><span>parent <code title="${esc(snapshot.parent)}">${esc(shortId(snapshot.parent))}</code></span>`}
       ${selectedTask === null ? "" : `<span class="sep">\xB7</span><span>task set <strong>${esc(taskLabel(selectedTask))}</strong></span>`}
     </div>`;
+}
+function rollbackTarget() {
+  return selectedSnapshot();
+}
+function isAtHead() {
+  return snapshots.length > 0 && selected === latestIndex();
+}
+function rollbackUndoList(target) {
+  if (isAtHead() || target.parent === null) return null;
+  const headIndex = latestIndex();
+  const targetIndex = selected;
+  if (headIndex <= targetIndex) return null;
+  const seen = /* @__PURE__ */ new Map();
+  for (let index = targetIndex + 1; index <= headIndex; index += 1) {
+    const row = snapshotI(index);
+    if (row === null) continue;
+    for (const change of row.changes) {
+      if (!seen.has(change.path)) seen.set(change.path, change);
+    }
+  }
+  return [...seen.values()];
+}
+function rollbackHeader(target, ahead) {
+  return `<header class="rb-head">
+      <h2>Rollback <span class="flag quiet">fork \xB7 not rewrite</span></h2>
+      <span class="hint">\u65E7\u5386\u53F2\u4E0D\u52A8\uFF1A\u4ECE step ${target.ordinal} \u957F\u4E00\u6761\u65B0\u7EBF</span>
+    </header>`;
+}
+function rollbackExplain(target, ahead) {
+  const where = isAtHead() ? "\u4F60\u6B63\u7AD9\u5728\u94FE\u5C3E\uFF08step " + target.ordinal + "\uFF09\u3002" : `\u4F60\u9009\u7684\u662F step ${target.ordinal}\uFF0C\u94FE\u5C3E\u5728 step ${hi(snapshots[latestIndex()])}\u2014\u2014\u4E2D\u95F4\u6709 ${plural(ahead, "step")}\u3002`;
+  return `<div class="rb-what">
+      <p class="rb-line"><b>\u8FD9\u4E0D\u662F\u64A4\u9500\uFF0C\u662F\u9009\u4E00\u4E2A checkpoint\u3002</b>
+        \u5728 CIEL\uFF08checkpointed paired intervention\uFF09\u91CC\uFF0C\u8FD9\u4E00\u6B65\u5C31\u662F\u9009\u5B9A checkpoint\uFF1B
+        \u4E00\u4E2A\u53EF\u6307\u8BA4\u7684\u6267\u884C\u4E0A\u4E0B\u6587\uFF0C\u8BA9<b>\u53E6\u4E00\u6761\u5B9E\u73B0</b>\u4ECE<b>\u540C\u4E00\u4E2A\u8D77\u70B9</b>\u51FA\u53D1\u3002
+        \u6240\u4EE5\u8FD9\u91CC\u505A\u7684\u662F<b>\u4ECE\u8FD9\u4E00\u62CD fork \u4E00\u6761\u65B0\u7EBF</b>\uFF0C\u65B0\u7EBF\u653E\u5728
+        <code>forks/&lt;name&gt;/</code>\uFF0C\u6709\u81EA\u5DF1\u7684\u5FEB\u7167\u94FE\u4E0E\u62CD\u53F7\uFF08\u4ECE 0 \u8D77\uFF09\uFF1B
+        <b>\u7236\u7EBF\u7684\u6BCF\u4E00\u62CD\u3001\u6BCF\u4E00\u5F20\u8868\u90FD\u4E0D\u53D8</b>\u3002\u5386\u53F2\u53EA\u589E\u4E0D\u6539\uFF0800-product \xA74 \u7B2C 3 \u6761\uFF09\uFF0C
+        \u5E72\u9884\u53D1\u751F\u5728\u7F16\u6392\u5C42\uFF0C\u4E0D\u5728\u8BB0\u5F55\u91CC\u3002</p>
+      <p class="rb-fine">${esc(where)} \u6709\u4E00\u4EF6\u4E8B\u8981\u8BF4\u6E05\uFF1A\u5FC3\u91CC\u60F3\u7684"\u64A4\u9500"\u4E0E\u8FD9\u91CC\u505A\u7684
+        "\u518D\u5F00\u4E00\u6761\u7EBF"\u4E0D\u662F\u4E00\u56DE\u4E8B\u2014\u2014\u5B83\u53EA\u591A\u4E00\u6761\u7EBF\uFF0C\u4E0D\u4F1A\u8BA9\u65E7\u7684\u7EBF\u6D88\u5931\uFF0C\u4E5F\u4E0D\u4F1A\u8BA9\u4EFB\u4F55\u4E00\u62CD
+        "\u770B\u8D77\u6765\u6CA1\u53D1\u751F\u8FC7"\u3002</p>
+    </div>`;
+}
+function rollbackDiffBlock(target) {
+  if (isAtHead()) {
+    return `<div class="rb-diff">
+      <p class="rb-fine">\u5C31\u7AD9\u5728\u94FE\u5C3E\uFF1A\u6CA1\u6709"\u4E4B\u540E\u7684\u6539\u52A8"\u53EF\u9000\u3002</p>
+    </div>`;
+  }
+  const paths2 = rollbackUndoList(target);
+  const targetPaths = target.paths;
+  const body = paths2 === null ? `<p class="rb-fine">${target.parent === null ? "\u8FD9\u4E00\u62CD\u662F\u6839\u5FEB\u7167\uFF1A\u6CA1\u6709\u4EFB\u4F55\u6539\u52A8\u53EF\u9000\u3002" : "\u53D6\u4E0D\u5230\u8FD9\u4E00\u6BB5\u6539\u52A8\u3002"}</p>` : paths2.length === 0 ? `<p class="rb-fine">\u94FE\u5C3E\u8FD9\u4E00\u4FA7\u6CA1\u6709\u8BB0\u5F55\u5230\u8DEF\u5F84\u6539\u52A8\uFF08\u53EF\u80FD\u662F\u540C\u4E00\u5185\u5BB9\u7684\u65B0\u5FEB\u7167\uFF09\u3002</p>` : `<ul class="rb-undo">${paths2.map(
+    (change) => `<li>
+                <span class="chip kind-${esc(change.kind)}">${esc(change.kind)}</span>
+                <code>${esc(change.path)}</code>
+                ${targetPaths.includes(change.path) ? `<span class="rb-back">\u2192 \u56DE\u5230 step ${target.ordinal} \u7684\u90A3\u4E00\u7248</span>` : `<span class="rb-back gone">\u2192 \u65B0\u7EBF\u91CC\u6CA1\u6709\u5B83</span>`}
+              </li>`
+  ).join("")}</ul>`;
+  return `<div class="rb-diff">
+    <div class="rb-sub">Changed since this step <span class="count">${paths2 === null ? "\u2014" : paths2.length}</span></div>
+    ${body}
+    <p class="rb-fine">\u76F8\u5BF9\u94FE\u5C3E\u7684\u6539\u52A8\uFF1A\u65B0\u7EBF\u7684\u4E16\u754C\u5C31\u662F\u8FD9\u4E00\u62CD\u7684\u6837\u5B50\u3002
+      \u914D\u5BF9\u5B9E\u9A8C\u4F1A\u4ECE\u8FD9\u91CC\u518D\u5F00\u4E24\u6761\u81C2\uFF0C\u6240\u4EE5\u8FD9\u6BB5\u6539\u52A8\u662F\u4E24\u6761\u81C2**\u5171\u540C**\u7684\u8D77\u70B9\u3002</p>
+  </div>`;
+}
+function hi(row) {
+  return row === null ? "\u2014" : String(row.ordinal);
+}
+function rollbackStateBlock(target) {
+  if (rollbackBusy) {
+    return `<div class="rb-state rb-running" role="status">
+      <span class="rb-dot" aria-hidden="true"></span>\u6B63\u5728\u5EFA\u65B0\u7EBF\u2026\uFF08\u8BF7\u6C42\u5DF2\u7ECF\u53D1\u51FA\uFF0C\u8FD8\u6CA1\u6709\u56DE\u6267\uFF09
+    </div>`;
+  }
+  if (rollbackError !== "") {
+    return `<div class="rb-state rb-failed" role="alert">
+      <b>\u6CA1\u80FD\u5EFA\u51FA\u65B0\u7EBF</b>
+      <code class="rb-error">${esc(rollbackError)}</code>
+      <span class="rb-fine">\u7236\u7EBF\u6CA1\u6709\u88AB\u6539\u52A8\uFF1B\u518D\u8BD5\u4E00\u6B21\u6216\u6362\u4E2A\u540D\u5B57\uFF08\u540C\u540D\u4E0D\u4F1A\u8986\u76D6\uFF0C\u53EA\u4F1A\u88AB\u62D2\u7EDD\uFF09\u3002</span>
+    </div>`;
+  }
+  if (rollbackResult !== null) {
+    const result = rollbackResult;
+    const isBase = experimentBase !== null && experimentBase.snapshot_id === result.snapshot;
+    return `<div class="rb-state rb-done" role="status">
+      <b>\u65B0\u7EBF\u5DF2\u5EFA\u597D</b>
+      <dl class="rb-fields">
+        <dt>fork</dt><dd><code title="${esc(result.fork)}">${esc(result.fork)}</code></dd>
+        <dt>\u8DEF\u5F84</dt><dd><code class="rb-path">${esc(result.path)}</code></dd>
+        <dt>manifest</dt><dd><code class="rb-path">${esc(result.manifest)}</code></dd>
+        <dt>checkpoint</dt><dd>step ${result.base_ordinal} \xB7 <code title="${esc(result.base_snapshot)}">${esc(shortId(result.base_snapshot))}</code></dd>
+        <dt>\u65B0\u7EBF\u94FE\u5934</dt><dd>step ${result.ordinal} \xB7 <code title="${esc(result.snapshot)}">${esc(shortId(result.snapshot))}</code></dd>
+      </dl>
+      <span class="rb-fine">\u7236\u7EBF\u4ECD\u7136\u662F\u5B83\u539F\u6765\u7684\u6837\u5B50\uFF1B\u914D\u5BF9\u5B9E\u9A8C\u7684\u4E24\u6761\u81C2\u90FD\u8981\u4ECE\u540C\u4E00\u4E2A
+        checkpoint \u51FA\u53D1\uFF0C\u6240\u4EE5\u5EFA\u8BAE\u5728\u8FD9\u91CC\u628A\u5B83\u4EA4\u7ED9 Eval\u3002</span>
+      <div class="rb-handoff">
+        <button class="btn small" type="button" id="rb-use-base"
+          ${isBase ? "disabled" : ""}>
+          ${isBase ? "\u2713 \u5DF2\u662F\u5B9E\u9A8C\u8D77\u70B9" : "Use this fork as the experiment base"}
+        </button>
+        <span class="rb-fine">\u8D77\u70B9 = \u94FE\u5934 <code>${esc(shortId(result.snapshot))}</code>
+          \uFF08CIEL \u7684 checkpoint \u03C7_t\uFF1B\u56DE\u53BB\u6539\u5B83\u5C31\u7B49\u4E8E\u6362\u4E86\u4E00\u4E2A\u8D77\u70B9\uFF09\u3002</span>
+      </div>
+    </div>`;
+  }
+  return `<div class="rb-state rb-idle">
+    <span class="rb-fine">\u8FD8\u6CA1\u6709\u5EFA\u8FC7\u65B0\u7EBF\u3002</span>
+  </div>`;
+}
+function paintRollback() {
+  const host = byId("rollback");
+  if (host === null) return;
+  const target = rollbackTarget();
+  if (target === null) {
+    host.innerHTML = `<header class="rb-head"><h2>Rollback</h2></header>
+      <p class="rb-fine">\u9009\u4E00\u62CD\uFF0C\u624D\u80FD\u4ECE\u8FD9\u91CC fork\u3002</p>`;
+    return;
+  }
+  const ahead = snapshots.length - 1 - selected;
+  const atHead = isAtHead();
+  const disabled = atHead || rollbackBusy;
+  const reason = atHead ? `\u5DF2\u7ECF\u5728\u8FD9\u91CC\u4E86\uFF1A\u9009\u4E2D\u7684\u5C31\u662F\u94FE\u5C3E step ${target.ordinal}\u3002\u56DE\u6EDA\u7684\u610F\u601D\u662F"\u79BB\u5F00\u8FD9\u91CC\u3001\u53BB\u66F4\u65E9\u7684\u4E00\u62CD"\uFF0C\u7AD9\u5728\u94FE\u5C3E\u6CA1\u6709\u53EF\u79BB\u5F00\u7684\u5730\u65B9\u3002` : rollbackBusy ? "\u4E0A\u4E00\u4E2A\u8BF7\u6C42\u8FD8\u6CA1\u56DE\u6765\u3002" : "";
+  const title = reason === "" ? `\u4ECE step ${target.ordinal} fork \u4E00\u6761\u65B0\u7EBF\uFF08\u7236\u7EBF\u4E0D\u52A8\uFF09` : reason;
+  host.innerHTML = `
+    <div class="rb-body">
+      ${rollbackHeader(target, ahead)}
+      ${rollbackExplain(target, ahead)}
+      ${rollbackDiffBlock(target)}
+      <div class="rb-form">
+        <label class="rb-field">
+          <span>\u540D\u5B57\uFF08<code>forks/&lt;name&gt;/</code>\uFF1B\u7559\u7A7A = \u81EA\u52A8\u5E26\u968F\u673A\u540E\u7F00\uFF09</span>
+          <input id="rb-name" type="text" spellcheck="false" autocomplete="off"
+                 value="${esc(rollbackName)}" placeholder="rollback-to-${target.ordinal}"
+                 ${rollbackBusy ? "disabled" : ""}>
+        </label>
+        <button class="btn rb-go" type="button" id="rb-go"
+          title="${esc(title)}" ${disabled ? "disabled" : ""}>
+          ${rollbackBusy ? "Forking\u2026" : `Fork from step ${target.ordinal}`}
+        </button>
+      </div>
+      ${reason === "" ? "" : `<p class="rb-why">${esc(reason)}</p>`}
+      ${rollbackStateBlock(target)}
+    </div>`;
+}
+function useForkAsExperimentBase() {
+  if (rollbackResult === null) return;
+  experimentBase = {
+    snapshot_id: rollbackResult.snapshot,
+    label: rollbackResult.fork
+  };
+  paintRollback();
+  paintEval();
+  setStatus(`experiment base \u2190 ${rollbackResult.fork} (${shortId(rollbackResult.snapshot)})`);
+}
+function experimentCheckpoint() {
+  if (experimentBase !== null) {
+    return {
+      snapshot_id: experimentBase.snapshot_id,
+      label: `fork ${experimentBase.label}`,
+      ordinal: null
+    };
+  }
+  const here = selectedSnapshot();
+  if (here === null) return null;
+  return { snapshot_id: here.snapshot_id, label: "\u9009\u4E2D\u62CD", ordinal: here.ordinal };
+}
+async function runRollback(snapshotId) {
+  if (rollbackBusy) return;
+  rollbackBusy = true;
+  rollbackError = "";
+  rollbackResult = null;
+  paintRollback();
+  try {
+    const result = await api.forkFrom(snapshotId, rollbackName);
+    rollbackResult = result;
+    rollbackName = "";
+    setStatus(`forked ${result.fork} from step ${result.base_ordinal} \u2192 ${result.path}`);
+  } catch (error) {
+    rollbackResult = null;
+    rollbackError = describe(error);
+    setStatus(`rollback failed \u2014 ${rollbackError}`);
+  } finally {
+    rollbackBusy = false;
+    paintRollback();
+  }
 }
 function paintChanges() {
   const host = byId("changes");
@@ -1112,9 +1354,13 @@ function variantBlock() {
 function paintEval() {
   const host = byId("eval");
   if (host === null) return;
+  const checkpoint = experimentCheckpoint();
+  const base = checkpoint?.snapshot_id ?? "";
   const here = selectedSnapshot();
-  const base = here?.snapshot_id ?? "";
-  const selectedNote = base === "" ? `<p class="empty">\u9009\u4E00\u62CD\u4F5C\u4E3A\u8D77\u70B9\uFF0C\u624D\u80FD\u8DD1\u5B9E\u9A8C\u3002</p>` : `<p class="eval-fine">\u8D77\u70B9 <code>${esc(base.slice(0, 12))}</code>${here === null ? "" : ` \xB7 step ${here.ordinal}`}</p>`;
+  const basePinned = experimentBase !== null;
+  const selectedNote = base === "" ? `<p class="empty">\u9009\u4E00\u62CD\u4F5C\u4E3A\u8D77\u70B9\uFF0C\u624D\u80FD\u8DD1\u5B9E\u9A8C\u3002</p>` : `<p class="eval-fine">\u8D77\u70B9 <code title="${esc(base)}">${esc(base.slice(0, 12))}</code>${basePinned ? ` \xB7 \u6765\u81EA fork <b>${esc(checkpoint?.label.replace(/^fork /, "") ?? "")}</b>
+             <button class="btn small" type="button" id="exp-drop-base"
+               title="\u8D77\u70B9\u6539\u56DE\u5F53\u524D\u9009\u4E2D\u7684\u90A3\u4E00\u62CD">\u6539\u7528\u9009\u4E2D\u62CD</button>` : ` \xB7 step ${checkpoint?.ordinal ?? "\u2014"}\uFF08\u8DDF\u7740\u9009\u62E9\u5E26\u8D70\uFF09`}</p>`;
   const scriptLines = experimentScript.split("\n").map((line) => line.trim()).filter((line) => line !== "");
   const isFit = scriptLines.length > 0;
   const datasetNote = isFit ? `<span class="eval-fine">\u81EA\u5B9A\u4E49\u6307\u4EE4\uFF08fit\uFF0C${scriptLines.length} \u6761\uFF09</span>` : `<span class="eval-fine">\u91CD\u653E\u7236\u7EBF\uFF08history\uFF09</span>`;
@@ -1181,6 +1427,11 @@ function paintEval() {
   }
   byId("run-experiment")?.addEventListener("click", () => {
     void runExperiment(base);
+  });
+  byId("exp-drop-base")?.addEventListener("click", () => {
+    experimentBase = null;
+    paintRollback();
+    paintEval();
   });
 }
 async function runExperiment(base) {
@@ -1254,6 +1505,7 @@ function experimentMarkup(result) {
 }
 function paintSelection() {
   paintStep();
+  paintRollback();
   paintChanges();
   paintScrub();
   paintStripSelection();
@@ -1264,10 +1516,12 @@ function paintAll() {
   paintDims();
   paintPolicy();
   paintStep();
+  paintRollback();
   paintChanges();
   paintScrub();
   paintStrip();
   paintEvidence();
+  paintApprovals();
   paintEval();
   paintStatus();
 }
@@ -1479,6 +1733,138 @@ function selectTask(taskId) {
   }
   selectStep(Math.max(...steps));
 }
+function pendingApprovals() {
+  return approvals.filter((row) => row.state === "pending");
+}
+function approvalCard(row) {
+  const danger = isDestructive(row.capability, row.command);
+  const mine = me !== null && row.subject === me.subject;
+  const canDecide = me?.administrator === true && !mine;
+  const draft = approvalDrafts.get(row.approval_id) ?? "";
+  const busy = decidingId === row.approval_id;
+  const disabled = busy || decidingId !== null;
+  const verb = danger ? "Delete" : "Change";
+  const origin = checkpointAt(row.requested_at);
+  const gate = canDecide ? "" : mine ? `<p class="ap-gate">\u4F60\u81EA\u5DF1\u7684\u8BF7\u6C42\u2014\u2014\u6279\u51C6\u8981\u53E6\u4E00\u4E2A\u4EBA\u6765\uFF08self-review \u88AB\u5185\u6838\u62D2\u7EDD\uFF09\u3002</p>` : `<p class="ap-gate">\u53EA\u6709 <code>human:</code> \u4EE4\u724C\u80FD\u6279\u3002\u8FD9\u4E2A\u8EAB\u4EFD\u6279\u4E0D\u4E86\uFF0C\u5355\u5B50\u8FD8\u5728\u8FD9\u91CC\u3002</p>`;
+  const needsReason = danger && draft.trim() === "";
+  const approveTitle = needsReason ? "\u5220\u9664\u7C7B\u64CD\u4F5C\uFF1A\u5148\u5728 Comment \u91CC\u5199\u4E0B\u51ED\u4EC0\u4E48\u6279\u51C6\u5B83" : canDecide ? "" : "\u8FD9\u4E2A\u8EAB\u4EFD\u6279\u4E0D\u4E86";
+  const approveDisabled = !canDecide || disabled || needsReason;
+  return `<li class="ap-card${danger ? " danger" : ""}" data-approval="${esc(row.approval_id)}">
+    <div class="ap-head">
+      <span class="chip ap-kind ${danger ? "danger" : "mutate"}">${danger ? "delete" : "change"}</span>
+      <code class="ap-cap">${esc(row.capability)}</code>
+      <span class="ap-left" title="expires at ${esc(fullTime(row.expires_at))}">${esc(remaining(row.expires_at, approvalsAt))} left</span>
+    </div>
+    <pre class="ap-cmd"><code>${esc(row.command)}</code></pre>
+    <dl class="ap-evidence">
+      <dt>checkpoint</dt>
+      <dd>${origin === null ? `<span class="ap-unknown">\u8FD9\u4E00\u6B65\u7684\u5FEB\u7167\u4E0D\u5728\u5F53\u524D\u89C6\u56FE\u91CC\uFF08\u4E0D\u77E5\u9053\u5B83\u8DD1\u5728\u54EA\u6761\u5386\u53F2\u4E0A\uFF09</span>` : `<code title="${esc(origin.snapshot_id)}">${esc(shortId(origin.snapshot_id))}</code>
+           <span class="ap-unknown">step ${origin.ordinal}</span>`}</dd>
+      <dt>subject</dt>
+      <dd><code>${esc(row.subject)}</code>${row.subject.startsWith("model:") ? ` <span class="ap-unknown">\u6A21\u578B\u8BF7\u6C42</span>` : ""}${mine ? ` <span class="ap-unknown">\u5C31\u662F\u4F60</span>` : ""}</dd>
+      <dt>capability</dt>
+      <dd><code>${esc(row.capability)}</code>${danger ? ` <span class="ap-unknown">\u5220\u9664\u7C7B \xB7 \u53EA\u80FD\u9760\u56DE\u6EDA\u62FF\u56DE\u6765</span>` : ` <span class="ap-unknown">\u6539\u5185\u5BB9 \xB7 \u53EF\u56DE\u6EDA</span>`}</dd>
+      <dt>target</dt>
+      <dd><code>${esc(row.target)}</code></dd>
+      <dt>asked</dt>
+      <dd>${esc(fullTime(row.requested_at))}</dd>
+    </dl>
+    ${row.reason === "" ? "" : `<p class="ap-reason">\u4E3A\u4EC0\u4E48\u6765\u95EE\uFF1A${esc(truncate(row.reason, 140))}</p>`}
+    ${gate}
+    <label class="ap-comment">
+      <span>Comment <span class="ap-required">${needsReason ? "\u5220\u9664\u7C7B\u5FC5\u987B\u5199\u7406\u7531\u624D\u80FD\u6279\u51C6" : "\u843D\u76D8\uFF0C\u6210\u4E3A\u4EE5\u540E\u5224\u65AD\u5E72\u9884\u503C\u4E0D\u503C\u5F97\u7684\u8BC1\u636E"}</span></span>
+      <input type="text" class="ap-comment-input" data-comment="${esc(row.approval_id)}"
+             placeholder="\u4E3A\u4EC0\u4E48\u6279 / \u4E3A\u4EC0\u4E48\u4E0D\u6279" spellcheck="false"
+             value="${esc(draft)}"${canDecide ? "" : " disabled"}>
+    </label>
+    <div class="ap-actions">
+      <button class="btn small ap-approve" type="button"
+              data-approve="${esc(row.approval_id)}"${approveDisabled ? " disabled" : ""}
+              title="${esc(approveTitle)}">
+        ${busy ? "Approving\u2026" : `Approve ${verb.toLowerCase()}`}
+      </button>
+      <button class="btn small ap-deny" type="button"
+              data-deny="${esc(row.approval_id)}"${canDecide && !disabled ? "" : " disabled"}
+              title="${esc(canDecide ? "\u62D2\u7EDD\u5B83\uFF1B\u7406\u7531\u4F1A\u843D\u76D8" : "\u8FD9\u4E2A\u8EAB\u4EFD\u6279\u4E0D\u4E86")}">
+        Deny
+      </button>
+      <a class="ap-link" href="/authority" title="Full approval history in the Access face">Access \u2197</a>
+    </div>
+    <p class="ap-cite">digest ${esc(row.command_digest.slice(0, 16))} \xB7 ${esc(row.approval_id)}</p>
+  </li>`;
+}
+function checkpointAt(asked) {
+  let best = null;
+  for (const row of snapshots) {
+    if (row.at === null || row.at > asked) continue;
+    if (best === null || (best.at ?? 0) < row.at) best = row;
+  }
+  return best;
+}
+function paintApprovals() {
+  const host = byId("approvals");
+  const count = byId("approvals-count");
+  if (host === null) return;
+  const waiting = pendingApprovals();
+  if (count !== null) {
+    count.textContent = approvalsLoaded === true && waiting.length > 0 ? String(waiting.length) : "";
+  }
+  if (approvalsLoaded === null) {
+    host.innerHTML = `<p class="empty">Loading approvals\u2026</p>`;
+    return;
+  }
+  if (!approvalsLoaded) {
+    host.innerHTML = `<p class="approval-missing">\u6CA1\u53D6\u5230\u5BA1\u6279\u5217\u8868 \u2014 \u8FD9\u91CC\u4EC0\u4E48\u90FD\u4E0D\u663E\u793A\uFF0C
+      \u4E0D\u4EE3\u8868\u6CA1\u6709\u5F85\u6279\u7684\u8BF7\u6C42\u3002\u5185\u6838\u53EF\u80FD\u6CA1\u63A5\u5BA1\u6279\u961F\u5217\uFF0C\u6216\u8005\u4EE4\u724C\u770B\u4E0D\u4E86\u3002
+      <a class="link" href="/authority">\u5728 Access \u91CC\u770B</a></p>`;
+    return;
+  }
+  const note = decisionNote === "" ? "" : `<p class="ap-note">${esc(decisionNote)}</p>`;
+  const meNote = meFailed ? `<p class="ap-gate">\u4F60\u7684\u8EAB\u4EFD\u6CA1\u53D6\u5230\uFF0C\u6240\u4EE5\u4E0D\u77E5\u9053\u8BE5\u4E0D\u8BE5\u7ED9\u4F60\u6309\u94AE\u2014\u2014\u5355\u5B50\u7167\u5217\u3002</p>` : me !== null && !me.administrator ? `<p class="ap-gate">\u8FD9\u4E2A\u4EE4\u724C\u662F <code>${esc(me.subject)}</code>\uFF0C\u4E0D\u662F <code>human:</code>\uFF1A\u770B\u5F97\u89C1\uFF0C\u6279\u4E0D\u4E86\u3002</p>` : "";
+  if (waiting.length === 0) {
+    host.innerHTML = `<p class="empty">\u6CA1\u6709\u5F85\u6279 \u2014 \u8FD9\u4E00\u523B\u6CA1\u6709\u4EBA\u5728\u7B49\u51B3\u5B9A\u3002</p>${note}${meNote}`;
+    return;
+  }
+  const dangerous = waiting.filter((row) => isDestructive(row.capability, row.command)).length;
+  const legend = dangerous === 0 ? `<p class="ap-legend">\u8FD9\u6279\u90FD\u662F\u6539\u5185\u5BB9\u7684\uFF08<code>write</code> / <code>edit</code> / \u2026\uFF09\uFF0C\u64A4\u9500\u9760\u56DE\u6EDA\u3002</p>` : `<p class="ap-legend"><span class="chip ap-kind danger">delete</span> \u7684\u7EA2\u8FB9\u5355\u5B50\u662F<b>\u5220\u9664\u7C7B</b>\uFF1A
+       \u5185\u5BB9\u4F1A\u4ECE\u8FD9\u4E00\u6B65\u4E4B\u540E\u6D88\u5931\uFF0C\u53EA\u80FD\u9760\u56DE\u6EDA\u5FEB\u7167\u62FF\u56DE\u6765\u3002\u4E00\u5171 ${dangerous} \u5F20\u2014\u2014
+       \u5B83\u4EEC\u5FC5\u987B\u5199\u4E0A\u7406\u7531\u624D\u80FD\u6279\u51C6\u3002</p>`;
+  host.innerHTML = `
+    <p class="ap-legend">\u6279\u51C6\u53EA\u5BF9<b>\u90A3\u4E00\u6761\u6307\u4EE4</b>\u6709\u6548\u4E00\u6B21\uFF08\u6458\u8981\u4F1A\u5728\u6267\u884C\u524D\u518D\u6BD4\u4E00\u904D\uFF09\u3002
+      \u8FD9\u662F\u4E00\u6B21**\u4EBA\u7C7B\u5224\u5B9A**\uFF1A\u7406\u7531\u4F1A\u843D\u76D8\uFF0C\u6210\u4E3A"\u8FD9\u4E2A\u5E72\u9884\u503C\u4E0D\u503C\u5F97"\u7684\u8BC1\u636E\u3002</p>
+    ${legend}
+    ${note}
+    ${meNote}
+    <ul class="ap-list">${waiting.map(approvalCard).join("")}</ul>`;
+}
+async function decideApproval(approvalId, decision) {
+  if (decidingId !== null) return;
+  decidingId = approvalId;
+  decisionNote = "";
+  paintApprovals();
+  try {
+    const comment = approvalDrafts.get(approvalId) ?? "";
+    const row = await api.decideApproval(approvalId, decision, comment);
+    approvalDrafts.delete(approvalId);
+    decisionNote = decision === "approved" ? `\u6279\u51C6\u4E86 ${row.capability} on ${row.target} \u2014\u2014 \u53EA\u5BF9\u90A3\u6761\u6307\u4EE4\u6709\u6548\u4E00\u6B21\uFF1B\u8981\u771F\u7684\u8DD1\uFF0C\u53BB Access \u6309 Run once\u3002` : `\u62D2\u7EDD\u4E86 ${row.capability} on ${row.target}${comment === "" ? "" : `\uFF08${comment}\uFF09`}\u3002`;
+  } catch (error) {
+    decisionNote = `\u6CA1\u6210\u529F\uFF1A${describe(error)}`;
+    await refreshApprovals();
+  } finally {
+    decidingId = null;
+    paintApprovals();
+  }
+}
+async function refreshApprovals() {
+  try {
+    const listed = await api.approvals("pending");
+    approvals = listed.approvals;
+    approvalsAt = Date.now() / 1e3;
+    approvalsLoaded = true;
+  } catch {
+    approvalsLoaded = false;
+  }
+}
 function toggleInbox() {
   inboxOpen = !inboxOpen;
   const old = document.getElementById("inbox");
@@ -1500,6 +1886,17 @@ root.addEventListener("click", (event) => {
     else if (action === "retry-diff") retryDiff();
     return;
   }
+  if (target.closest("#rb-go") !== null) {
+    const snapshot = rollbackTarget();
+    if (snapshot !== null && !isAtHead() && !rollbackBusy) {
+      void runRollback(snapshot.snapshot_id);
+    }
+    return;
+  }
+  if (target.closest("#rb-use-base") !== null) {
+    useForkAsExperimentBase();
+    return;
+  }
   const pathButton = target.closest("[data-path]");
   if (pathButton !== null) {
     toggleChange(pathButton.dataset.path ?? "");
@@ -1515,14 +1912,32 @@ root.addEventListener("click", (event) => {
   if (taskButton !== null) {
     const id = taskButton.dataset.task ?? "";
     selectTask(id === "" ? null : id);
+    return;
+  }
+  const approveButton = target.closest("[data-approve]");
+  if (approveButton !== null) {
+    void decideApproval(approveButton.dataset.approve ?? "", "approved");
+    return;
+  }
+  const denyButton = target.closest("[data-deny]");
+  if (denyButton !== null) {
+    void decideApproval(denyButton.dataset.deny ?? "", "denied");
   }
 });
 root.addEventListener("input", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
+  if (target.id === "rb-name") {
+    rollbackName = target.value;
+    return;
+  }
   if (target.id === "task-filter") {
     taskQuery = target.value;
     paintTasks();
+    return;
+  }
+  if (target.dataset.comment !== void 0) {
+    approvalDrafts.set(target.dataset.comment, target.value);
     return;
   }
   if (target.id === "range") {
@@ -1615,15 +2030,18 @@ async function load() {
     grantsLoaded = false;
     approvalsLoaded = false;
     variantsLoaded = false;
+    me = null;
+    meFailed = true;
     paintShell();
     paintAll();
     return;
   }
-  const [toolResult, grantResult, approvalResult, variantResult] = await Promise.allSettled([
+  const [toolResult, grantResult, approvalResult, variantResult, meResult] = await Promise.allSettled([
     api.tools(),
     api.grants(),
-    api.approvals("open"),
-    api.variants()
+    api.approvals("pending"),
+    api.variants(),
+    api.me()
   ]);
   const failures = [];
   toolsLoaded = toolResult.status === "fulfilled";
@@ -1634,10 +2052,20 @@ async function load() {
   else failures.push(`tools: ${describe(toolResult.reason)}`);
   if (grantResult.status === "fulfilled") grants = grantResult.value.grants;
   else failures.push(`grants: ${describe(grantResult.reason)}`);
-  if (approvalResult.status === "fulfilled") approvals = approvalResult.value.approvals;
-  else failures.push(`approvals: ${describe(approvalResult.reason)}`);
+  if (approvalResult.status === "fulfilled") {
+    approvals = approvalResult.value.approvals;
+    approvalsAt = Date.now() / 1e3;
+  } else failures.push(`approvals: ${describe(approvalResult.reason)}`);
   if (variantResult.status === "fulfilled") variants = variantResult.value.variants;
   else failures.push(`variants: ${describe(variantResult.reason)}`);
+  if (meResult.status === "fulfilled") {
+    me = meResult.value;
+    meFailed = false;
+  } else {
+    me = null;
+    meFailed = true;
+    failures.push(`me: ${describe(meResult.reason)}`);
+  }
   if (failures.length > 0) status = `${status} \xB7 ${failures.join(" \xB7 ")}`;
   paintShell();
   paintAll();

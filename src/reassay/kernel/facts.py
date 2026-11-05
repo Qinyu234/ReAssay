@@ -10,7 +10,13 @@
 |---|---|---|
 | `OBSERVATION` | 看到了什么，基于哪个快照 | 看到的东西对不对 |
 | `EXECUTION` / `FAILURE` | 做了什么，执行方报告了什么 | 是否达成目标（H3） |
+| `MODEL_CALL` | 问模型的那个请求（指纹），以及它的记录落在哪（`wire`） | 回答得好不好 |
 | `VERIFICATION` | 独立证据核验了什么 | 没证据时不得出现 |
+
+`MODEL_CALL` 与 `OBSERVATION` 是**同一个手法**（[04](../../docs/04-design.md) §4 的
+④重放）：事实里只放落点（记录对象库里的 blob id），原件放在对象库里。
+于是"这条历史里模型说过什么"可回放——不重新推理、不花推理费。
+细节见 `modelwire.py`；这里只加一个 kind，不改任何判定。
 
 `EXECUTION` 的 `payload` 里**没有"success"字段**；成功是另一条
 `VERIFICATION` 事实。这不是命名问题，是让两类事实在类型上无法合并。
@@ -43,6 +49,12 @@ class FactKind(str, Enum):
     FAILURE = "failure"
     AUTHORIZATION = "authorization"
     DENIAL = "denial"
+    MODEL_CALL = "model_call"
+    """**一次模型调用的记录落点**（`modelwire.ModelExchange`）。
+
+    加它而不复用 `OBSERVATION`：`OBSERVATION` 的 `payload` 里 `capability` 是
+    一个工具名，而"问模型"没有工具名；硬塞进去会让按能力筛观察的调用方
+    （例如 `_observation_artifacts`）把模型调用当成一次工具读。"""
     VERIFICATION = "verification"
 
 

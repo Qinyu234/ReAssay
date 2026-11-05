@@ -228,17 +228,25 @@ def test_variants_are_listed_with_what_they_prove(tmp_path: Path) -> None:
 
     面板靠这张表画选项。`documented` 不是注释——它是这个变体存在的理由，
     所以必须出现在 HTTP 上，否则面板只能显示一个裸名字。
+
+    ## 为什么不再断言"每个变体都换 write"
+
+    2026-11-05 加了 `model-replay`（`modelwire` 那条记录/回放 seam）：它换的是
+    **模型那一步**，不是 write。原来那句"所有变体 capability == 'write'"想钉的是
+    "表里没有来历不明的变体"，所以改成：**已知的两条 write 变体必须是 write**、
+    每个变体都必须给出非空 `documented`、`count` 与列表长度一致。
     """
     api, _, _ = _api(tmp_path)
 
     payload = _json(api.dispatch("GET", "/v1/experiments/variants", b"", subject=WHOM))
 
-    assert payload["count"] >= 2
-    names = [item["name"] for item in payload["variants"]]
-    assert "write-uppercase" in names
-    assert "write-suffix" in names
+    assert payload["count"] == len(payload["variants"])
+    assert payload["count"] >= 3
+    by_name = {item["name"]: item for item in payload["variants"]}
+    assert by_name["write-uppercase"]["capability"] == "write"
+    assert by_name["write-suffix"]["capability"] == "write"
+    assert by_name["model-replay"]["capability"] == "model"
     for item in payload["variants"]:
-        assert item["capability"] == "write"
         assert item["documented"].strip()
 
 
@@ -502,3 +510,79 @@ def test_experiment_does_not_change_the_parent_head(tmp_path: Path) -> None:
     )
 
     assert gateway.kernel.workspace.current.snapshot_id == before
+
+
+# ------------------------------------------------------- 阶段 3：k 次重复
+
+
+def test_replicates_are_measured_over_http(tmp_path: Path) -> None:
+    """`replicates` 能从 HTTP 走到底：**k 次重复的分布、复现裁决、对比区间
+    都出现在响应里**。
+
+    只钉"这条路通"，统计口径在 `test_kernel_experiments.py` 里钉。
+    """
+    api, gateway, _ = _api(tmp_path)
+    base = _write(gateway)
+
+    payload = _post(
+        api,
+        "/v1/experiments",
+        {
+            "base": base,
+            "dataset": {"kind": "fit", "rows": [{"command": 'write docs/a.md "c\n"'}]},
+            "replicates": 3,
+        },
+    )
+
+    assert payload["replicates"] == 3
+    assert payload["distribution"]["arms"][0]["n"] == 3
+    assert payload["reproducibility"]["verdict"] == "same"
+    # 2026-11-05：`Comparisons` 被 `Pairs`（`{"checkpoint", "pairs"}`）取代，
+    # `trusted` 随 `Comparisons` 一起没了。这里钉**同一个判据**：
+    # **基线臂的 k 次逐字节一致**（这就是"这条臂的分布能不能拿去对比"）。
+    # 去 `pairs` 里找 `trusted` 会在一条**没有变量**的实验上撞 `KeyError`
+    # ——没有干预臂就没有配对，那时 `pairs` 是空数组，不是缺键。
+    assert payload["reproducibility"]["reproducible"] is True
+    assert payload["pairs"]["checkpoint"] == base
+    # 只留完整的那一次作为 `outcome`，分布单独给。
+    assert payload["arms"][0]["distribution"]["n"] == 3
+
+
+def test_without_replicates_the_result_says_unproven(tmp_path: Path) -> None:
+    """不传 k：**照样带这些字段**，但复现性只到 `unproven`。
+
+    前端不该靠"键在不在"去猜有没有重复——同一个形状，读数不同。
+    """
+    api, gateway, _ = _api(tmp_path)
+    base = _write(gateway)
+
+    payload = _post(
+        api,
+        "/v1/experiments",
+        {
+            "base": base,
+            "dataset": {"kind": "fit", "rows": [{"command": 'write docs/a.md "c\n"'}]},
+        },
+    )
+
+    assert payload["replicates"] == 1
+    assert payload["reproducibility"]["verdict"] == "unproven"
+    assert payload["reproducibility"]["reproducible"] is False
+    stats = payload["arms"][0]["distribution"]["stats"]["steps"]
+    assert stats["n"] == 1
+    assert stats["ci"]["finite"] is False
+
+
+def test_bad_replicates_is_refused(tmp_path: Path) -> None:
+    """0 / 负数 / 字符串 / **`true`** 都拒。
+
+    `bool` 是 `int` 的子类，不显式挡的话 `true` 会被当成 1 悄悄通过——
+    而那多半是把 `ticks` 和 `replicates` 搞混了。
+    """
+    api, gateway, _ = _api(tmp_path)
+    base = _write(gateway)
+
+    for bad in (0, -1, "many", True):
+        with pytest.raises(ApiError) as caught:
+            _post(api, "/v1/experiments", {"base": base, "replicates": bad})
+        assert caught.value.code == "invalid_request"

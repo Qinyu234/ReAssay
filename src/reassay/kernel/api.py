@@ -46,9 +46,11 @@ from .backtest import (
 from .changes import ChangeSource
 from .command import COMMAND_CONTRACT, CommandError
 from .emitter import Emitter
+from .fork import ForkError
 from .git_history import GitError
 from .grants import Denied, GrantError, InvalidGrant, UnknownCapability
 from .interface import INSTRUCTION_CONTRACT, Gateway
+from .persist import SnapshotLog
 from .rows import GrantRow, result_to_json
 from .repos import RepoError, RepoRegistry
 from .session import (
@@ -59,7 +61,7 @@ from .session import (
     SnapshotPersistFailed,
     UnknownCommand,
 )
-from .state import StateError
+from .state import StateError, StateSnapshot
 from .tasks import TaskError
 from .tick import TickError
 
@@ -366,6 +368,15 @@ class Api:
                 and segments[3] == "exports"
             ):
                 return self._export(segments[2], body)
+            # **回滚 = 从这里 fork 一条新线**（2026-11-05）。与 `exports` 同一形状，
+            # 但它是能继续执行的那一种：旧历史不动，新线是 append-only 的新枝。
+            if (
+                method == "POST"
+                and len(segments) == 4
+                and segments[1] == "snapshots"
+                and segments[3] == "forks"
+            ):
+                return self._fork(segments[2], body)
             # ---- 回测（2026-11-04）：闭环唯一的产品入口 ----
             if method == "GET" and segments[1:] == ["backtests"]:
                 return self._backtests()
@@ -899,6 +910,107 @@ class Api:
                 raise ApiError(409, "export_failed", str(exc)) from exc
         return _json_response(row.to_json())
 
+    def _fork(self, snapshot_id: str, body: bytes) -> Response:
+        """`POST /v1/snapshots/{id}/forks`：**从这一拍 fork 一条能继续跑的新线**。
+
+        ## 这在意的是"回滚"，不是"改写历史"
+
+        产品底线是 event-sourced append-only（[00-product](../../docs/00-product.md)
+        §4 第 3 条）。所以"回到某一拍"**不是**把父线的链改成旧内容——那是原地
+        改写历史，会让所有基于旧快照的结论失效。这里的做法是：
+
+        ```text
+        父线  …… → 拍 k → 拍 k+1 → 拍 k+2        （一个字节都不动）
+                     └→ forks/<name>/  新线从拍 k 继续往下走
+        ```
+
+        判据只有一条：**请求只带一个名字**。它不收指令、不收内容、不收
+        `mode`——一旦能收，这条路由就会变成第二个写入入口；写入仍然只有
+        `POST /v1/commands`（以及它授权的回滚）那一条。
+
+        ## 与 `POST .../exports` 不一样
+
+        | | exports | forks（这里） |
+        |---|---|---|
+        | 结果 | 一份文件副本 | manifest fork：自己的链、自己的拍 |
+        | 能不能继续跑 | 不能 | **能**（`backtest.open_fork` 打开它） |
+        | 父线 | 不变 | 不变 |
+
+        ## 失败怎么报
+
+        它**永远不返回 200 带一个空结果**：名字不合法是 400 `invalid_fork_name`，
+        种子快照不在链上是 404 `not_found`，父线对象库不完整是 409 `fork_open_failed`
+        （只有这一种是父线自己的状态坏了，不是调用方的输入错）。前端据此说清楚
+        "树没建出来"，而不是显示一个空白。
+        """
+        payload = _parse_object(body) if body.strip() else {}
+        name = payload.get("name")
+        if name is not None and not isinstance(name, str):
+            raise ApiError(400, "invalid_request", "name 必须是字符串。")
+        try:
+            tree = self._gateway.open_fork_node(
+                snapshot_id,
+                None if name is None or name.strip() == "" else name,
+            )
+        except ForkError as exc:
+            raise ApiError(400, "invalid_fork_name", str(exc)) from exc
+        except StateError as exc:
+            raise ApiError(404, "not_found", str(exc)) from exc
+        return _json_response(
+            {
+                "fork": tree.manifest.fork_id,
+                "path": str(tree.root),
+                "manifest": str(tree.manifest_path),
+                "base_snapshot": tree.manifest.base_snapshot,
+                "base_ordinal": tree.manifest.base_ordinal,
+                "created_at": tree.manifest.created_at,
+                "paths": list(tree.manifest.paths),
+                **self._fork_head(tree.root),
+            },
+            status=201,
+        )
+
+    def _fork_head(self, root: Path) -> dict[str, object]:
+        """新线的**链头**。没写过东西时就是分叉点本身——那时如实报 `snapshot`。
+
+        ## 为什么不直接叫 `SnapshotLog.load`
+
+        `load` 校验"父快照逐条相接"，而 fork 链的第一行**没有父**（它从
+        分叉点继续，0..k-1 由 manifest 引用——`fork.restore_fork_workspace`
+        也是这么读的）。所以这里按**同一口径**自己读：第一行是锚点，之后逐条相接。
+        校验失败就是 409：那一刻树已经在磁盘上，但它读不出来，必须说出来。
+        """
+        path = root / "snapshots.jsonl"
+        if not path.exists():
+            raise ApiError(409, "fork_open_failed", f"{root} 里没有快照。")
+        previous: str | None = None
+        head: StateSnapshot | None = None
+        for lineno, raw in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            if not raw.strip():
+                continue
+            try:
+                snapshot = StateSnapshot.from_json(json.loads(raw))
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise ApiError(
+                    409, "fork_open_failed", f"{path}:{lineno} 读不出来：{exc}"
+                ) from exc
+            if previous is not None and snapshot.parent != previous:
+                raise ApiError(
+                    409,
+                    "fork_open_failed",
+                    f"{path}:{lineno} 的父快照不是上一行 {previous}。",
+                )
+            previous = snapshot.snapshot_id
+            head = snapshot
+        if head is None:
+            raise ApiError(409, "fork_open_failed", f"{root} 里没有快照。")
+        return {
+            "snapshot": head.snapshot_id,
+            "ordinal": head.ordinal,
+        }
+
     def _backtests(self) -> Response:
         """`GET /v1/backtests`：这个仓库已经开过哪些回测。**只读。**"""
         forks = read_forks(self._gateway.state_dir)
@@ -1057,9 +1169,16 @@ class Api:
             "rows": [{"command": "...", "delta_ms": 100}, ...]
           },
           "variables": [{"name": "v", "capability": "write"}],
-          "ticks": 1
+          "ticks": 1,
+          "replicates": 3
         }
         ```
+
+        `ticks` 与 `replicates` 是两件事：前者是"每条动作跑几拍"（并发批处理
+        的容器），后者是"同一份输入重复跑几次"（阶段 3 的 k，样本量）。
+        `replicates > 1` 时结果里给出每条臂的分布、置信区间、可复现裁决，
+        以及变体 − 基线的配对差异区间；**区间重叠时它会明确标成"判不了"**，
+        不会给一个方向。
 
         `dataset.kind` 只有两种，与 `experiments.Dataset` 一致：
 
@@ -1167,11 +1286,25 @@ class Api:
         if not isinstance(ticks, int) or ticks < 1:
             raise ApiError(400, "invalid_request", "ticks 必须是正整数。")
 
+        # **阶段 3 的 k**：同一份输入重复跑几次。与 `ticks` 不是一回事——
+        # ticks 是并发批处理的容器，replicates 是样本量。缺省 1 = 不重复；
+        # 结果里照样有 `distribution`，只是每条臂 `n=1`、区间不可用。
+        replicates = payload.get("replicates", 1)
+        if (
+            not isinstance(replicates, int)
+            or isinstance(replicates, bool)
+            or replicates < 1
+        ):
+            # `bool` 是 `int` 的子类：`true` 会被当成 1 悄悄通过，而它多半
+            # 是调用方把两个字段搞混了——那不该被一个默认值接住。
+            raise ApiError(400, "invalid_request", "replicates 必须是正整数。")
+
         experiment = exp.Experiment(
             base=base,
             name=name,
             dataset=dataset,
             ticks=ticks,
+            replicates=replicates,
             variables=tuple(variables),
         )
         # **把变体名解析成真处理器**：`experiments.run` 要的是

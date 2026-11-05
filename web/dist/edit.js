@@ -100,6 +100,24 @@ var Api = class {
       }
     );
   }
+  /**
+   * **回滚 = 从这一拍 fork 一条新线**（父线不动）。
+   *
+   * 请求体只有一个名字：这条路由**不收指令、不收内容**，所以它不可能
+   * 变成第二个写入入口。名字为空 = 让服务端起一个带随机后缀的。
+   *
+   * 非 2xx 一律抛 `ApiError`（`invalid_fork_name` / `not_found` /
+   * `fork_open_failed`）——调用方必须把它显示出来，**不能用空结果冒充成功**。
+   */
+  forkFrom(snapshotId, name) {
+    return request(
+      `/v1/snapshots/${encodeURIComponent(snapshotId)}/forks`,
+      {
+        method: "POST",
+        body: JSON.stringify({ name: name.trim() })
+      }
+    );
+  }
   /** **我是谁**：服务端按令牌回答，前端不自称。 */
   me() {
     return request("/v1/me");
@@ -149,6 +167,18 @@ var Api = class {
     return request(
       `/v1/approvals?state=${encodeURIComponent(state)}`
     );
+  }
+  /**
+   * **只问一条**：它现在是不是还在等你决定。
+   *
+   * 收件箱要回答"我点了之后它怎么样了"，而列表接口只能按状态筛。
+   * 这里拉 `state=all` 再按 id 找：单机的队列很短，为了一条详情加一条
+   * 后端路由，不值得（能不改就不改）。找不到就是 `null`——**没取到 ≠ 不存在**，
+   * 调用方要自己决定怎么说。
+   */
+  async approval(approvalId) {
+    const listed = await this.approvals("all");
+    return listed.approvals.find((row) => row.approval_id === approvalId) ?? null;
   }
   decideApproval(approvalId, decision, comment = "") {
     return request(

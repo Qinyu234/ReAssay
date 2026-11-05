@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,14 +22,29 @@ import pytest
 from reassay.kernel.backtest import Backtest
 from reassay.kernel.experiment import from_script
 from reassay.kernel.experiments import (
+    COMPARISONS,
     Dataset,
     Experiment,
     ExperimentError,
+    Gate,
+    Pair,
+    Sample,
+    Statistics,
     Variable,
+    _benjamini_hochberg,
+    _decide,
+    _difference,
+    _effect_series,
+    _reliability,
+    _two_sided_p,
     diff_detail,
+    gate,
+    replicability,
     run,
     statistics,
+    summarise,
 )
+from reassay.kernel.fork import Claim, Conclusion, ForkError
 from reassay.kernel.grants import Grant
 from reassay.kernel.interface import Gateway
 from reassay.kernel.session import ResultStatus, Source, _handle_write
@@ -798,3 +814,714 @@ def test_result_json_is_stable(tmp_path: Path) -> None:
     assert payload["mode"] == "explore"
     assert isinstance(payload["arms"], list)
     assert payload["arms"][0]["baseline"] is True
+
+
+# ------------------------------------------------------- 阶段 3：k 次分布
+#
+# [00-product](../../docs/00-product.md) §7 阶段 3 的完成判据：
+# **"同一变体 k 次给出分布与置信区间，抖动超出即标不可复现"**。
+#
+# 这一节钉三件事，以及把它们串起来的"宁可说复现不了"：
+#
+# 1. `replicates = k` 真的让每条臂（基线也含）跑 k 次，并聚合成分布；
+# 2. 复现性**按内容指纹判，不按统计量判**；k<2 不算"可复现"；
+# 3. 差异区间重叠 → **判不了**，而不是给一个方向。
+
+
+def _jitter(*stats: Statistics, stable: bool = False) -> list[Sample]:
+    """手搓几次重复：只给统计量和指纹，不跑回测。
+
+    **统计层是纯函数**，所以这些"抖动"可以被精确指定——用真的回测去
+    制造想要的分布，等于在测调度而不是测统计。
+
+    `stable=True` 时 k 次共用同一个内容指纹（内容一致）；默认每次不同，
+    因为默认值是"最坏的那一侧"：一个辅助函数不该悄悄替测试做出
+    "这条臂是复现的"这个前提。
+    """
+    return [
+        Sample(
+            index=index,
+            stats=item,
+            fingerprint=(("docs/a.md", "modified", "stable" if stable else f"blob-{index}"),),
+        )
+        for index, item in enumerate(stats)
+    ]
+
+
+def _stat(**kwargs: int) -> Statistics:
+    fields = dict.fromkeys(COMPARISONS, 0)
+    fields.update(kwargs)
+    return Statistics(
+        steps=fields["steps"],
+        refused=fields["refused"],
+        changed_files=fields["changed_files"],
+        added=fields["added"],
+        removed=fields["removed"],
+        modified=fields["modified"],
+        lines_added=fields["lines_added"],
+        lines_removed=fields["lines_removed"],
+    )
+
+
+def _stable_run(tmp_path: Path, *, replicates: int):
+    """一场能真的跑起来的 k 次实验：基线 + 一个"行为不变"的变体。"""
+    gateway = _gateway(tmp_path)
+    base = _seed(gateway)
+    outcome = run(
+        _experiment(
+            base,
+            replicates=replicates,
+            variables=(Variable(name="v", capability="write"),),
+        ),
+        parent=gateway,
+        handlers={"v": _same()},
+    )
+    return outcome
+
+
+def test_replicates_must_be_positive() -> None:
+    """`replicates=0` 不会被悄悄当成 1：那样调用方会以为拿到了分布。"""
+    with pytest.raises(ExperimentError, match="replicates 必须是正整数"):
+        Experiment(base="x", replicates=0)
+
+
+def test_replicates_default_to_one(tmp_path: Path) -> None:
+    """不传 k = 只跑一次。**默认值不变**，既有语义不动。"""
+    outcome = _stable_run(tmp_path, replicates=1)
+
+    assert outcome.experiment.replicates == 1
+    for arm in outcome.arms:
+        assert arm.summary().n == 1
+
+
+def test_replicates_run_each_arm_k_times(tmp_path: Path) -> None:
+    """**基线也要跑 k 次**：没有基线的分布，"差异"就没有可比的对象。
+
+    这条同时钉住"每跑一次就是一个新的 fork"——k 次如果复用同一个 fork，
+    第 2 次起写的就是已经改过的世界了。
+    """
+    outcome = _stable_run(tmp_path, replicates=3)
+
+    assert len(outcome.arms) == 2
+    for arm in outcome.arms:
+        assert len(arm.samples) == 3
+        assert [sample.index for sample in arm.samples] == [0, 1, 2]
+        assert arm.summary().n == 3
+
+
+def test_replicates_produce_a_distribution_per_statistic() -> None:
+    """每个统计量各有 `n/min/median/max/stdev/CI`，**不合并成一个总分**。"""
+    summary = summarise(
+        _jitter(
+            _stat(steps=1, changed_files=1, lines_added=1),
+            _stat(steps=1, changed_files=1, lines_added=5),
+            _stat(steps=1, changed_files=1, lines_added=3),
+        ),
+        variable="v",
+    )
+
+    assert [item.name for item in summary.stats] == list(COMPARISONS)
+    added = summary.series("lines_added")
+    assert added.n == 3
+    assert (added.min, added.median, added.max) == (1.0, 3.0, 5.0)
+    assert added.values == (1.0, 5.0, 3.0)
+    # 样本标准差（n−1 分母）：[1, 5, 3] 的 s 是 2。
+    assert added.stdev == pytest.approx(2.0)
+    # 不抖的那个量：min == median == max，区间退化（见下一条测试）。
+    assert summary.series("changed_files").stdev == 0.0
+
+
+def test_stdev_uses_the_sample_denominator() -> None:
+    """**n−1 分母**，不是总体标准差。
+
+    这是有意的：k 次是从"这个变体的所有重跑"里抽的样本，要估的是总体的
+    离散度。用 `pstdev` 会把抖动报小一点，而这里的全部意义是不把抖动报小。
+    """
+    series = summarise(_jitter(_stat(changed_files=1), _stat(changed_files=3))).series(
+        "changed_files"
+    )
+
+    assert series.stdev == pytest.approx(1.4142135623730951, rel=1e-9)
+    assert series.stdev != pytest.approx(1.0)  # 那是 pstdev 会给出的数
+
+
+def test_ci_is_a_t_interval_around_the_mean() -> None:
+    """区间 = 均值 ± t(0.975, k−1)·s/√k，**能按公式手算出来**。
+
+    这条钉住口径本身：换成 z=1.96、换成中位数的区间、或者算成了标准误
+    而不是区间端点，都会让这组数字变。
+    """
+    values = [1.0, 2.0, 3.0, 4.0]
+    series = summarise(
+        _jitter(*(_stat(changed_files=int(value)) for value in values))
+    ).series("changed_files")
+
+    stdev = 1.2909944487358056  # [1,2,3,4] 的样本标准差
+    half = 3.1824463052837086 * stdev / math.sqrt(4)  # t(0.975, df=3)
+    assert series.ci.finite is True
+    assert series.ci.low == pytest.approx(2.5 - half, rel=1e-6)
+    assert series.ci.high == pytest.approx(2.5 + half, rel=1e-6)
+    assert series.ci.level == 0.95
+    assert "t(0.975" in series.ci.method
+
+
+def test_ci_widens_when_the_jitter_widens() -> None:
+    """抖动越大区间越宽——这是"抖动超出"能被看见的机制。"""
+    tight = summarise(_jitter(_stat(steps=1), _stat(steps=2), _stat(steps=1))).series(
+        "steps"
+    )
+    loose = summarise(_jitter(_stat(steps=1), _stat(steps=9), _stat(steps=1))).series(
+        "steps"
+    )
+
+    assert (loose.ci.high - loose.ci.low) > (tight.ci.high - tight.ci.low)
+
+
+def test_one_sample_has_no_interval() -> None:
+    """k=1：**算不出区间**，明说 `finite=False`，端点就是那个观测值。
+
+    这条是"宁可说证明不了"的最小落点：一个样本若被报成一个宽度 0 的
+    区间，拿它去比就会得到"分得清"，而那什么都没证明。
+    """
+    series = summarise(_jitter(_stat(changed_files=1))).series("changed_files")
+
+    assert series.n == 1
+    assert series.ci.finite is False
+    assert (series.ci.low, series.ci.high) == (1.0, 1.0)
+    assert "1 次" in series.ci.reason
+
+
+def test_identical_replicates_have_a_degenerate_interval() -> None:
+    """k 次完全一致（s=0）：区间**退化**成一点，标 `finite=False`。
+
+    这不是"精度极高"：k 次一样只说明这 k 次一样，不说明总体没有方差。
+    把它当成一个宽度 0 的置信区间，就会得出"两条臂一定分得清"的假结论。
+    """
+    series = summarise(
+        _jitter(_stat(changed_files=1), _stat(changed_files=1), _stat(changed_files=1))
+    ).series("changed_files")
+
+    assert series.stdev == 0.0
+    assert series.ci.finite is False
+    assert (series.ci.low, series.ci.high) == (1.0, 1.0)
+
+
+# ------------------------------------------------- 阶段 3：不可复现检测
+
+
+def test_a_run_without_repetition_is_not_called_reproducible(
+    tmp_path: Path,
+) -> None:
+    """**k=1 不算可复现**：一个样本的一致性是一个恒真命题，不能当证据。
+
+    与 `backtest.check_reproducible` 里"没有可比也不算通过"同一条精神。
+    """
+    outcome = _stable_run(tmp_path, replicates=1)
+
+    for arm in outcome.arms:
+        rep = replicability(arm.samples)
+        assert rep.verdict == "unproven"
+        assert rep.reproducible is False
+    assert outcome.distribution.reproducibility.verdict == "unproven"
+
+
+def test_real_reruns_of_the_same_input_are_byte_identical(tmp_path: Path) -> None:
+    """同一份输入、同一个起点跑 k 次，内容**逐字节一致**。
+
+    这是阶段 3 判据里"不抖"的那一侧。它成立靠的是 `_one_arm` 每次开
+    新的 fork、用父线的时钟——任何一处退了，指纹就会分裂。
+    """
+    outcome = _stable_run(tmp_path, replicates=3)
+
+    for arm in outcome.arms:
+        assert arm.summary().distinct_fingerprints == 1
+        assert replicability(arm.samples).verdict == "same"
+    assert outcome.distribution.reproducible is True
+
+
+def test_reproducibility_is_judged_by_content_not_by_statistics() -> None:
+    """**两次重跑的统计量一模一样，内容却不同 → 不可复现。**
+
+    这是这一层最重要的判据：`changed_files=1 / lines_added=1` 的两次重跑
+    可能写进了两份不同的内容。按统计量判"可复现"，正是"看起来干净的
+    假结果"最典型的来源。
+    """
+    same_numbers_different_content = [
+        Sample(index=0, stats=_stat(changed_files=1, lines_added=1), fingerprint=(("a", "modified", "x"),)),
+        Sample(index=1, stats=_stat(changed_files=1, lines_added=1), fingerprint=(("a", "modified", "y"),)),
+    ]
+
+    rep = replicability(same_numbers_different_content, variable="v")
+
+    assert rep.verdict == "different"
+    assert rep.reproducible is False
+    assert rep.trusted is False
+    assert rep.signatures == 2
+    assert "不可信" in rep.detail
+
+
+def test_statistics_alone_cannot_spot_drift_but_fingerprints_can() -> None:
+    """分布层面：统计量没抖（`spread == 0`），复现性照样判"不可复现"。
+
+    两件事必须**分开报**——合并成一个"稳不稳"会把"数字碰巧一样"的
+    内容漂移藏起来。所以这里同时断言：统计量一模一样 **且** 判了不同。
+    """
+    samples = [
+        Sample(index=0, stats=_stat(changed_files=1), fingerprint=(("a", "modified", "x"),)),
+        Sample(index=1, stats=_stat(changed_files=1), fingerprint=(("a", "modified", "y"),)),
+    ]
+
+    summary = summarise(samples)
+
+    assert summary.series("changed_files").spread == 0.0
+    assert summary.distinct_fingerprints == 2
+    assert replicability(samples).verdict == "different"
+
+
+def test_identical_fingerprints_are_judged_same() -> None:
+    """反过来：指纹逐项相等时才判 `same`。
+
+    与上一条成对存在——只有"数字一样但内容不同"能红、内容真的一样能绿，
+    才说明判据落在指纹上而不是统计量上。
+    """
+    fingerprint = (("a", "modified", "x"),)
+    samples = [
+        Sample(index=0, stats=_stat(changed_files=1), fingerprint=fingerprint),
+        Sample(index=1, stats=_stat(changed_files=1), fingerprint=fingerprint),
+    ]
+
+    assert replicability(samples, variable="v").verdict == "same"
+    assert summarise(samples).distinct_fingerprints == 1
+
+
+def test_an_unreproducible_arm_poisons_the_whole_experiment(tmp_path: Path) -> None:
+    """任一臂不可复现 → **整场**不是复现的，而且**这一组配对的 w 掉下去**。
+
+    "多数臂一致就算一致"会把这个平均掉，而配对恰恰是在两条臂之间做的：
+    一条不成立，那次配对就不成立（CIEL：$w_{t,\\omega}$ 是这次配对的属性）。
+    """
+    outcome = _stable_run(tmp_path, replicates=2)
+    base, variable = outcome.arms
+    poisoned = replace(
+        variable,
+        samples=(
+            variable.samples[0],
+            replace(
+                variable.samples[1],
+                fingerprint=(("docs/a.md", "modified", "drifted"),),
+            ),
+        ),
+    )
+    drifted = replace(outcome, arms=(base, poisoned))
+
+    rep = drifted.distribution.reproducibility
+    assert rep.verdict == "different"
+    assert rep.reproducible is False
+    pair = drifted.pairs.items[0]
+    assert pair.intervention_reproducibility.verdict == "different"
+    assert pair.reliability < 1.0
+    assert pair.decided is False
+
+
+# ------------------------------------------------- 阶段 3：区间重叠不下结论
+
+
+def test_overlapping_difference_interval_is_undecidable() -> None:
+    """**区间含 0 就是分不清**，不报方向。
+
+    这里的配对差在 ±2 之间来回，均值是 0：无论取哪一次，"变体比基线多"
+    都是随机的一次观测，不是稳定差别。
+    """
+    base = _jitter(_stat(steps=1), _stat(steps=1), _stat(steps=1))
+    variable = _jitter(_stat(steps=3), _stat(steps=-1), _stat(steps=2))
+
+    series = _difference(variable, base, name="steps")
+    decided = _decide(series)
+
+    assert decided.ci.low <= 0.0 <= decided.ci.high
+    assert decided.ci.finite is False
+    assert "分不清" in decided.ci.reason
+    # 数值原样保留：判不了不等于把观测抹掉。
+    assert decided.values == series.values
+
+
+def test_a_clear_difference_keeps_a_finite_interval_but_no_direction() -> None:
+    """**判得了 = 区间不重叠**，但也只到"分布分开了"为止。
+
+    四条配对差是 19/18/21/22——**有抖动**（不是常数差），均值远在 0 的
+    一侧。这里刻意不给"变体更好"：`Claim.SELECTION` 仍被 `Conclusion`
+    拒绝，判不退回成选优（见 `test_statistics_still_cannot_conclude_selection`）。
+    """
+    base = _jitter(_stat(lines_added=1), _stat(lines_added=2), _stat(lines_added=1), _stat(lines_added=2))
+    variable = _jitter(_stat(lines_added=20), _stat(lines_added=20), _stat(lines_added=22), _stat(lines_added=24))
+
+    decided = _decide(_difference(variable, base, name="lines_added"))
+
+    assert decided.values == (19.0, 18.0, 21.0, 22.0)
+    assert decided.ci.finite is True
+    assert decided.ci.low > 0.0
+    assert decided.ci.high > decided.ci.low
+
+
+def test_a_constant_difference_is_not_treated_as_clear() -> None:
+    """配对差**每次都一样**：不是"差得很清楚"，是抖动没被观测到。
+
+    两条臂各自都在抖（所以各自的分位数是正常的），但**配对之后**的差
+    恒为 3——抖动被共同因素消掉了。这时给出的区间只是那个点本身，不能
+    当成"分布分得很开"的证据：那是 s=0 的退化区间，只是它出现在差值上。
+    """
+    base = _jitter(_stat(steps=1), _stat(steps=2), _stat(steps=1))
+    variable = _jitter(_stat(steps=4), _stat(steps=5), _stat(steps=4))
+
+    decided = _decide(_difference(variable, base, name="steps"))
+
+    assert decided.values == (3.0, 3.0, 3.0)
+    assert decided.ci.finite is False
+    # 退化区间的理由是 "s=0"：与逐点一致的那条是同一个原因。
+    assert decided.ci.method == "degenerate: s=0"
+
+
+def test_paired_difference_requires_the_same_k() -> None:
+    """长度不等时**报错**，不截断、不退化成两组相减：两种都会改变统计量含义。"""
+    with pytest.raises(ExperimentError, match="重复次数相同"):
+        _difference(_jitter(_stat(steps=1)), _jitter(_stat(steps=1), _stat(steps=2)))
+
+
+def test_reproducible_real_experiment_reports_pairs(tmp_path: Path) -> None:
+    """端到端：一场真的 k 次实验里，每个统计量都有一条**可以从结果读到**的
+    配对效应序列，且两条臂各自 k 次都一致。"""
+    outcome = _stable_run(tmp_path, replicates=3)
+    payload = outcome.to_json()
+
+    assert payload["replicates"] == 3
+    assert payload["reproducibility"]["verdict"] == "same"
+    # 每条臂都有自己的分布，与整场的分布在同一份 JSON 里。
+    assert payload["arms"][0]["distribution"]["n"] == 3
+    assert payload["arms"][1]["distribution"]["n"] == 3
+    assert payload["pairs"]["checkpoint"] == outcome.experiment.base
+    assert len(payload["pairs"]["pairs"]) == 1
+    pair = payload["pairs"]["pairs"][0]
+    assert pair["variable"] == "v"
+    assert pair["n"] == 3
+    assert set(pair["effects"]) == set(COMPARISONS)
+    # "换了个行为一样的实现"：每个效应都是 0、区间退化——**不该被报成清楚了**。
+    for series in pair["effects"].values():
+        assert series["values"] == [0.0, 0.0, 0.0]
+        assert series["ci"]["finite"] is False
+    assert pair["decided"] is False
+
+
+def test_statistics_still_cannot_conclude_selection() -> None:
+    """**阶段 3 不改变"归因 ≠ 选择"**：统计上分得清，也不许下选择结论。
+
+    这是任务里明说的约束：`Conclusion` 拒绝 `Claim.SELECTION`，而这一层
+    只做统计描述。若哪天有人想顺手在这里加一个 `winner`，这条会红。
+    """
+    with pytest.raises(ForkError, match="选择结论"):
+        Conclusion(claim=Claim.SELECTION, subject="v", paths=(), snapshot="s")
+
+
+# --------------------------------------------- CIEL：reliability weight w
+
+
+def _pair_of(
+    base: list[Sample], variable: list[Sample], *, checkpoint: str = "snap-1"
+) -> Pair:
+    """手搓一条配对记录，**不跑回测**：w 是纯函数，可以精确指定输入。"""
+    base_rep = replicability(base, variable=None)
+    var_rep = replicability(variable, variable="v")
+    series = tuple(
+        _decide(_difference(variable, base, name=name)) for name in COMPARISONS
+    )
+    return Pair(
+        variable="v",
+        checkpoint=checkpoint,
+        n=len(variable),
+        effects=series,
+        reliability=_reliability(_effect_series(series).median, base_rep, var_rep),
+        baseline_reproducibility=base_rep,
+        intervention_reproducibility=var_rep,
+    )
+
+
+def test_reliability_is_a_number_not_a_boolean() -> None:
+    """**w 是一个 `[0.05, 1]` 里的实数**，不是一个布尔。
+
+    布尔只能说"可信/不可信"，而 CIEL 把 w 乘进配对效应再学习：它必须能
+    *连续地*表达"这次配对有多可信"。
+    """
+    pair = _pair_of(
+        _jitter(_stat(steps=1), _stat(steps=2), _stat(steps=1)),
+        _jitter(_stat(steps=5), _stat(steps=6), _stat(steps=5)),
+    )
+
+    assert isinstance(pair.reliability, float)
+    assert 0.05 <= pair.reliability <= 1.0
+
+
+def test_reliability_drops_when_the_jitter_grows() -> None:
+    """**抖动超出 → w 掉下去**，而不是仍按 1 算（产品 §4 第 2 条）。
+
+    同样的效应均值、不同的抖动：抖得越大 w 越小。这是"不可复现要让 w
+    掉下去"的量化形态。
+    """
+    base = _jitter(_stat(steps=1), _stat(steps=1), _stat(steps=1), stable=True)
+    tight = _pair_of(
+        base, _jitter(_stat(steps=6), _stat(steps=7), _stat(steps=6), stable=True)
+    )
+    loose = _pair_of(
+        base, _jitter(_stat(steps=2), _stat(steps=8), _stat(steps=9), stable=True)
+    )
+
+    # 两条臂各自都一致（所以 consistency=1、floor=1），差别只在抖动。
+    assert tight.intervention_reproducibility.verdict == "same"
+    assert loose.intervention_reproducibility.verdict == "same"
+    assert loose.reliability < tight.reliability
+
+
+def test_a_split_arm_lowers_reliability_below_one() -> None:
+    """一条臂的 k 次内容分裂 → `consistency` 掉，w **严格小于 1**。"""
+    base = _jitter(_stat(steps=1), _stat(steps=2), _stat(steps=1))
+    clean = _jitter(_stat(steps=9), _stat(steps=10), _stat(steps=9))
+    split = [
+        clean[0],
+        replace(clean[1], fingerprint=(("docs/a.md", "modified", "drifted"),)),
+        clean[2],
+    ]
+
+    assert _pair_of(base, clean).reliability >= _pair_of(base, split).reliability
+    assert _pair_of(base, split).reliability < 1.0
+
+
+def test_baseline_jitter_pulls_down_the_whole_pair() -> None:
+    """**基线抖了，整组配对的 w 都要降**——这是 CIEL 的纪律，也是
+    `ExperimentResult.unstable` 在阶段 3 的量化形态。
+
+    这里两条臂的**统计量**完全一样，唯一的差别是基线那几次的内容指纹
+    分裂了。若 w 只看变体，它会仍然是满的。
+    """
+    base_clean = _jitter(
+        _stat(lines_added=1), _stat(lines_added=2), _stat(lines_added=3), stable=True
+    )
+    variable = _jitter(
+        _stat(lines_added=21), _stat(lines_added=24), _stat(lines_added=22), stable=True
+    )
+    clean = _pair_of(base_clean, variable).reliability
+    # 先确认"干净的一侧"确实拿到了一个远高于地板的 w，否则下面的
+    # "下降"测的是地板，不是基线抖动。
+    assert clean > 0.2
+
+    base_split = [
+        base_clean[0],
+        replace(base_clean[1], fingerprint=(("docs/a.md", "modified", "drifted"),)),
+        base_clean[2],
+    ]
+    pair = _pair_of(base_split, variable)
+
+    assert pair.baseline_reproducibility.verdict == "different"
+    assert pair.reliability < clean
+    assert pair.decided is False
+
+
+def test_pair_records_the_shared_checkpoint(tmp_path: Path) -> None:
+    """**配对的效力来自"同一个 checkpoint"**，所以它必须被写进记录里。
+
+    两条记录 `checkpoint` 不同就不该被当成一组配对——那正是
+    `state-sufficient paired replay`（Assumption A.2）要防的。
+    """
+    outcome = _stable_run(tmp_path, replicates=2)
+
+    assert outcome.pairs.checkpoint == outcome.experiment.base
+    for pair in outcome.pairs.items:
+        assert pair.checkpoint == outcome.experiment.base
+
+
+def test_a_fully_consistent_clear_pair_has_high_reliability_and_decides() -> None:
+    """两条臂都 k 次一致、且效应远离抖动 → `w` 高、`decided is True`。
+
+    这里不钉 `w == 1`：k=4 时抖动仍然不可忽略（`0.913`），把它吹成 1 才
+    是造假。钉的是"高到能下结论"这条闸——`decided` 要求效应区间可用且
+    不含 0，而不是 `w` 恰好是 1。
+    """
+    base = _jitter(
+        _stat(lines_added=1), _stat(lines_added=2), _stat(lines_added=2), _stat(lines_added=1),
+        stable=True,
+    )
+    variable = _jitter(
+        _stat(lines_added=21), _stat(lines_added=24), _stat(lines_added=22), _stat(lines_added=23),
+        stable=True,
+    )
+
+    pair = _pair_of(base, variable)
+
+    assert pair.baseline_reproducibility.verdict == "same"
+    assert pair.intervention_reproducibility.verdict == "same"
+    assert pair.reliability > 0.9
+    assert pair.effect("lines_added").ci.finite is True
+    assert pair.decided is True
+
+
+def test_w_one_alone_does_not_mean_decided() -> None:
+    """`w == 1` 不等于 `decided`：**两个问题分开回答**。
+
+    w 说"这条记录有多可信"，decided 说"这次够不够下结论"。这里效应恒定
+    （区间退化），所以 w 可以很高，但 `decided` 仍然是假。
+    """
+    base = _jitter(_stat(steps=1), _stat(steps=2), _stat(steps=1))
+    variable = _jitter(_stat(steps=4), _stat(steps=5), _stat(steps=4))
+
+    pair = _pair_of(base, variable)
+
+    assert pair.effect("steps").ci.finite is False
+    assert pair.decided is False
+
+
+# ------------------------------------- 三态门控（abproof：PASS/UNDERPOWERED/ERROR）
+
+
+def _gated(pairs: list[Pair], *, alpha: float = 0.05) -> list[Pair]:
+    """给手搓的配对套门控。**把 p 补进 p_values**，否则门控无从判。"""
+    filled = [
+        replace(
+            pair,
+            p_values=tuple(
+                (item.name, _two_sided_p(item.values)) for item in pair.effects
+            ),
+        )
+        for pair in pairs
+    ]
+    return list(gate(filled, alpha=alpha))
+
+
+def test_a_clear_reproducible_pair_passes_the_gate() -> None:
+    """效应分得清、两条臂 k 次都一致 → `PASS`。
+
+    四条配对差 19/18/21/22 有抖动、均值远离 0，p 很小，校正后仍然显著。
+    """
+    base = _jitter(
+        _stat(lines_added=1), _stat(lines_added=2), _stat(lines_added=2),
+        _stat(lines_added=1), stable=True,
+    )
+    variable = _jitter(
+        _stat(lines_added=20), _stat(lines_added=20), _stat(lines_added=22),
+        _stat(lines_added=24), stable=True,
+    )
+
+    (pair,) = _gated([_pair_of(base, variable)])
+
+    assert pair.gate is Gate.PASS
+    assert "lines_added" in pair.significant
+    assert pair.gate_reason
+
+
+def test_a_single_replicate_is_underpowered_not_pass() -> None:
+    """**k=1 说不了任何事，所以是 `UNDERPOWERED`。**
+
+    这是三态门控存在的理由：一个样本没有抖动，p 算不出来。把它读成
+    "通过"就是拿一次观测当结论。
+    """
+    base = _jitter(_stat(lines_added=1), stable=True)
+    variable = _jitter(_stat(lines_added=99), stable=True)
+    (pair,) = _gated([_pair_of(base, variable)])
+
+    assert pair.gate is Gate.UNDERPOWERED
+    assert pair.gate is not Gate.PASS
+    assert "多跑几次" in pair.gate_reason
+
+
+def test_a_constant_difference_is_underpowered() -> None:
+    """配对差**恒定**（s=0）→ p 不可算 → `UNDERPOWERED`，不是"极显著"。
+
+    `s=0` 时机灵的做法是报 p=0（数学上会滑向"完全确定"），那正是
+    "看起来干干净净的假结果"最典型的来源。这里显式拒绝回答。
+    """
+    base = _jitter(_stat(steps=1), _stat(steps=2), _stat(steps=1), stable=True)
+    variable = _jitter(_stat(steps=4), _stat(steps=5), _stat(steps=4), stable=True)
+
+    (pair,) = _gated([_pair_of(base, variable)])
+
+    assert pair.gate is Gate.UNDERPOWERED
+    assert dict(pair.p_values)["steps"] is None
+
+
+def test_an_unreproducible_arm_is_error_not_underpowered() -> None:
+    """**实验坏掉 ≠ 样本不够。** 这条把两者分开。
+
+    一条臂的 k 次内容互相对不上时，再加样本也不会成立；读成
+    `UNDERPOWERED` 会让人以为"再多跑几次就有了"。
+    """
+    base = _jitter(_stat(steps=1), _stat(steps=2), _stat(steps=1), stable=True)
+    clean = _jitter(_stat(steps=9), _stat(steps=10), _stat(steps=9), stable=True)
+    split = [
+        clean[0],
+        replace(clean[1], fingerprint=(("docs/a.md", "modified", "drifted"),)),
+        clean[2],
+    ]
+
+    (pair,) = _gated([_pair_of(base, split)])
+
+    assert pair.intervention_reproducibility.verdict != "same"
+    assert pair.gate is Gate.ERROR
+    assert "不成立" in pair.gate_reason
+
+
+def test_benjamini_hochberg_needs_the_front_of_the_sorted_list() -> None:
+    """BH 是**阈值滑动**，不是逐个比 `α`。
+
+    p = 0.01 / 0.02 / 0.03 / 0.9，m=4：最靠后的满足 `p_i ≤ i/m·α` 的是
+    第 3 个（0.03 ≤ 0.75·0.05=0.0375）→ 前 3 个都算显著。逐个比 α
+    也会得到 3 个，但临界情形会分道扬镳——见下一条。
+    """
+    surviving = _benjamini_hochberg([0.01, 0.02, 0.03, 0.9], alpha=0.05)
+
+    assert surviving == {0, 1, 2}
+
+
+def test_benjamini_hochberg_is_stricter_than_comparing_each_to_alpha() -> None:
+    """`m=8` 里有两个 p 过了 `α=0.05`，**BH 一个都不放行**。
+
+    注意 BH 的一个性质：**如果最大的 p 本身就 ≤ α，它会把全部放行**
+    （最后一个位置的阈值正好是 `α`）。所以它不是"永远更严"，
+    真正被它挡住的是"最小的几个勉强过线、后面全超"的形状——
+    而那种形状恰恰是"多指标里挑一个好看"的典型。
+    """
+    values = [0.04, 0.045, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06]
+
+    assert [v <= 0.05 for v in values].count(True) == 2
+    assert _benjamini_hochberg(values, alpha=0.05) == set()
+
+
+def test_metrics_without_a_p_do_not_dilute_the_threshold() -> None:
+    """算不出 p 的量**不进分母**。
+
+    否则一个"答不了"的量会替别的量放宽阈值——那是让结论更容易出现，
+    方向正好反了。
+    """
+    # 只有 2 个可算 p；若把 None 也计进 m，阈值会变成 i/3·α 而更宽松。
+    surviving = _benjamini_hochberg([0.01, None, 0.02], alpha=0.05)
+
+    assert surviving == {0, 2}
+
+
+def test_correction_runs_across_pairs_not_within_one() -> None:
+    """多重比较要**跨变体**做：变体一多，"总能找到一个显著"就会发生。
+
+    三条配对，p 分别是 0.04 / 0.06 / 0.06。逐个按 `α=0.05` 判，第一条
+    过线；三组合起来 `m=3` 做 BH：最大那个 0.06 > α，再往下
+    `2/3·0.05=0.033 < 0.06`、`1/3·0.05=0.017 < 0.04`，全都不成立。
+    于是**一条都不许叫 PASS**。
+    """
+    def one(p: float) -> Pair:
+        base = _jitter(_stat(steps=1), _stat(steps=2), _stat(steps=1), stable=True)
+        variable = _jitter(
+            _stat(steps=2), _stat(steps=3), _stat(steps=2), stable=True
+        )
+        pair = _pair_of(base, variable)
+        return replace(pair, p_values=(("steps", p),))
+
+    survivors = list(gate([one(0.04), one(0.06), one(0.06)]))
+
+    assert all(item.gate is Gate.UNDERPOWERED for item in survivors)
+    assert all(item.significant == () for item in survivors)
+
+

@@ -11,6 +11,56 @@
 
 ## 现在的状态
 
+2026-11-05（续）：**定位钉到 CIEL，统计口径换成抄成熟实现。**
+
+人类两句定调：「**我的架构准确来说就是 CIEL 的 Checkpointed Paired
+Intervention，这个基本就是我要做的东西了。**」「**这种微服务架构……基本
+都是有人做过的，所以抄代码然后按照我的思路改就好了。**」
+
+两份新的权威文件：
+
+- [`00-product.md`](00-product.md) **§0**：CIEL 的概念 ↔ 本仓库代码的逐条对照
+  （checkpoint ↔ 快照 id、factual workflow ↔ baseline 臂、paired
+  intervention ↔ 变体臂、$w_{t,\omega}$ ↔ `Pair.reliability`）。同时写明
+  **三件不肯让步的事**：配对必须真的成对、不可复现要让 $w$ 掉下去、
+  "哪个更好"不出自这个运行时。
+- [`09-eval-contract.md`](09-eval-contract.md)：**统计口径的权威**，逐条写明
+  抄自哪个实现、抄什么。
+
+**统计层**（`experiments.py`）现在给的是**配对记录**，不是"结论"：
+
+| 落点 | 内容 |
+|---|---|
+| `replicates=k` | 同一份输入跑 k 次；**基线也跑 k 次**（配对要求成对） |
+| `Sample` / `Summary` | 每次的统计量 + **内容指纹**；k 次的分布（min/median/max/stdev/CI） |
+| `Pair` | `checkpoint` + 逐指标配对效应 + $w$ + 三态门控 |
+| `Gate` | **`PASS` / `UNDERPOWERED` / `ERROR`**（抄 `abproof`） |
+| `_two_sided_p` + `_benjamini_hochberg` | 配对 t 检验 + **FDR 校正**（抄 `agentic-trader`） |
+| `replicability` | k 次**按内容**判同异，不按统计量判 |
+
+`Gate` 的纪律是这一层的全部意义：**`UNDERPOWERED` 绝不升格成 `PASS`**；
+而 `ERROR`（某条臂 k 次自己对不上）**不许降级成 `UNDERPOWERED`**——那会让
+"实验坏了"看起来像"样本不够"。途中测试抓到两个真 bug：`cutoff=-1` 时
+`usable[:-1]` 把"一个都不显著"读成"几乎全部显著"；以及 `unproven`（k=1）
+被错判成 `ERROR`。
+
+**模型侧** 新增 [`modelwire.py`](../src/reassay/kernel/modelwire.py)：wire
+记录 / 回放的 seam。**不接任何真 provider**（密钥与成本由人类定）。记录键是
+`(checkpoint, request_fingerprint)`，所以两条不同历史上的同名调用不会撞；
+`ReplayMismatch("checkpoint_mismatch")` 把"这条历史没录过"与"录过但换了世界"
+分开报。配对记录（`Pairing`）会**把无效的也导出来**（`valid=false`）——
+对应 CIEL 里"不可复现要让 $w$ 掉下去"，而不是悄悄丢掉。
+
+**前端**：`/assay` 多了两块——**Variants**（勾一条变体就多一条臂，附
+"换上它什么会变"）与 **Pending approvals**（带证据的审批：checkpoint、
+subject、capability、target、理由；删除类危险操作视觉分离且理由为空时
+不给批）。`/authority` 一行未动。
+
+验证：全仓 **1272 passed、1 skipped**，`mypy --strict` **64 文件无错**，
+`npm run typecheck` / `build` 通过，真 `serve` 端到端 11 项核对全过。
+
+---
+
 2026-11-05：**实验闭环。** 人类："**实验面板需要的是彻底的对比，历史回测，模拟测试
 (拟合数据接入 mock 发射器)和效果统计评估等模块的抽象化，一键化。**"
 

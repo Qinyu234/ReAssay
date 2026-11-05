@@ -43,6 +43,7 @@ from .search import Hit, SearchIndex, open_index
 
 if TYPE_CHECKING:
     from .approvals import Approval
+    from .fork import ForkTree
     from .persist import SnapshotLog
     from .rollback import RollbackReport, RollbackStep
     from .secrets import SecretScope
@@ -914,6 +915,79 @@ class Gateway:
             commit=commit,
             path=str(target),
         )
+
+    def open_fork_node(
+        self, snapshot_id: str, name: str | None = None
+    ) -> "ForkTree":
+        """**从这一拍 fork 一条新线**：能继续执行的那个 `fork`（H7）。
+
+        ## 与 `export` / `/v1/backtests` 的分工
+
+        | | 做什么 | 能不能继续跑 |
+        |---|---|---|
+        | `export` | 把文件铺出来 | **不能**（只是副本） |
+        | `open_fork_node`（这里） | 建一棵 manifest fork：自己的链、自己的拍 | **能**，而且是 `fork` 权威 |
+        | `/v1/backtests` | 同上，再**重跑一段、diff、归因** | 能 |
+
+        前端上的"回滚"用的是这一条：**从这里长一条新线，旧历史一个字节不动**。
+        它不跑任何指令，所以不是在"改写历史"，只是多一棵树。
+
+        ## 为什么分两步报告
+
+        名字先校验（`check_fork_name`），磁盘确认写完 manifest 之后才返回——
+        所以返回成功就等于树在。反过来"先报成功、再失败"会留下一个用户以为
+        存在、其实没有的线。
+
+        ## 父线**不打开**，只读它的 `objects/`
+
+        这里不重开父网关：父线的 `objects/` 是只增不改的内容库（§10.4），
+        新树通过 `StackedObjectStore` 只读引用它。新树自己有一个目录：
+        `manifest.json` + 链头那一行（分叉点）+ 空的 `objects/`——
+        因为它**能继续跑**，而不是"只写 manifest 的半个目录"。
+        """
+        from .fork import ForkError, StackedObjectStore, open_fork_tree  # noqa: PLC0415
+        from .persist import (  # noqa: PLC0415
+            LooseObjectStore,
+            SnapshotLog,
+            SnapshotLogError,
+        )
+
+        base = self._kernel.workspace.snapshot(snapshot_id)
+        tree = open_fork_tree(
+            parent_state=self._state_dir,
+            base_snapshot=base,
+            paths=self._kernel.workspace.paths,
+            created_at=self._clock(),
+            name=name,
+        )
+        try:
+            # **形状校验**：父线的每个对象在这棵树里都取得到。取不到说明父线
+            # 的对象库不完整——那时报出来，而不是交一棵读不出来的线。
+            store = StackedObjectStore(
+                own=LooseObjectStore(tree.root / "objects"),
+                parent=LooseObjectStore(self._state_dir / "objects"),
+            )
+            missing = [
+                version.blob
+                for _, version in base.versions
+                if not store.has(version.blob)
+            ]
+            # **分叉点先写进新线自己的链**：fork 目录因此自解释——只看这一份
+            # 也知道它从哪来。走 `anchor`（fork 链头不是 ordinal 0），与
+            # `backtest.open_fork` 同一个落点，只是这里不继续跑。
+            log = SnapshotLog(tree.root / "snapshots.jsonl")
+            log.anchor(base)
+            (tree.root / "objects").mkdir(parents=True, exist_ok=True)
+        except (SnapshotLogError, OSError, ValueError) as exc:
+            raise ForkError(
+                f"fork {tree.manifest.fork_id} 的内容不完整：{exc}"
+            ) from exc
+        if missing:
+            raise ForkError(
+                f"父线对象库里缺 {len(missing)} 个对象（例如 {missing[0]}）；"
+                f"fork {tree.manifest.fork_id} 的内容不完整。"
+            )
+        return tree
 
     # ------------------------------------------------------------- 读
 

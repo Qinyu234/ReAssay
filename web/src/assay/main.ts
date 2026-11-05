@@ -9,22 +9,25 @@
  *
  *   left    task set      /v1/view.tasks          (search + pick a task)
  *           dimensions    /v1/tools, /v1/view, /v1/grants  (read-only highlights)
- *           policy        /v1/grants, /v1/approvals  (read-only; edit in /authority)
+ *           policy        /v1/grants               (read-only; edit in /authority)
  *   center  step header   selected snapshot: ordinal, at, snapshot id, parent
  *           changed paths selected snapshot.changes; click one to read the real
  *                         before/after text from /v1/snapshots/{id}/files/{path}
  *                         and render a line diff with ../diff.ts
  *           scrubber      /v1/view.snapshots; ◀ ▶ ⏯, range, step strip
  *   right   evidence      view.facts (at ≤ step, last 8) + view.executions at step
+ *           approvals     /v1/approvals?state=pending — **待我决定**: approve / deny
+ *                         with a comment right here; /authority stays the full face
  *           eval          derived execution counts only; no eval runs exist
  *
- * Nothing on this page writes: dimensions only highlight, policy links to the
- * Access face, and the eval button says why it is disabled. No fabricated
- * numbers, no fake runs.
+ * The one thing on this page that writes is the approvals inbox, and it writes
+ * through the same `POST /v1/approvals/<id>/decide` the Access face uses. The
+ * kernel still refuses a decision from a non-`human:` subject and still refuses
+ * self-review; the panel only hides the buttons it knows would be refused.
  */
 
 import { Api, ApiError } from "../api.js";
-import { esc, faceNav, inboxMarkup } from "../chrome.js";
+import { esc, faceNav, inboxMarkup, isDestructive, remaining } from "../chrome.js";
 import { ALL_TIME, mountPicker, type PickerHandle, type TimeRange } from "../picker.js";
 import { lineDiff } from "../diff.js";
 import type { DiffLine } from "../diff.js";
@@ -36,8 +39,11 @@ import type {
   ExperimentResult,
   FactRow,
   GrantRow,
-  SnapshotRow,
-  TaskRow,
+  Me,
+  RepoEntry,
+  RepoSelectResult,
+  RollbackForkResult,
+  SnapshotRow,  TaskRow,
   ToolRow,
   VariantRow,
   ViewState,
@@ -130,6 +136,25 @@ let approvalsLoaded: boolean | null = null;
 let current = "";
 let tick: TickRow | null = null;
 
+// ------------------------------------------------------------ 待我决定
+//
+// **审批入口的第二个位置**（第一个仍是 `/authority`，那边一行没动）。
+// 产品定位里"待我决定"是过渡期优先的工作模式：edit / brief / assay 是一等
+// 操作，人在这里看着回放，被卡住的那条指令就该在这里能批掉，而不是换个页面。
+
+/** 我是谁——服务端按令牌回答。`null` = 还没问到。 */
+let me: Me | null = null;
+/** 我自己的身份没取到（与"不是管理员"不同：那时不能说"你没权限"）。 */
+let meFailed = false;
+/** 每张单的备注草稿。**重画不能吞掉人正在打的字**（面板每次重画都会重建 DOM）。 */
+const approvalDrafts = new Map<string, string>();
+/** 正在提交的那张单（按钮转圈，防连点）。 */
+let decidingId: string | null = null;
+/** 上一次决定的回音——`approval_id` 留着，方便在列表里认出来。 */
+let decisionNote = "";
+/** 列表的"现在"。倒计时用它算；每次刷新取一次，不在每秒重算。 */
+let approvalsAt = Date.now() / 1000;
+
 /**
  * **实验面板的状态**。`null` = 还没跑过。
  *
@@ -161,6 +186,38 @@ const experimentVariants = new Set<string>();
 /** **选择带的状态**：选了哪个仓库、哪一段时间。它只影响取数，不改历史。 */
 let picker: PickerHandle | null = null;
 let currentRange: TimeRange = ALL_TIME;
+
+/**
+ * **回滚面板的状态**（三态：idle / running / done / failed）。
+ *
+ * 回滚在这个产品里**不是**把链改回旧内容——那是原地改写历史，违反 append-only
+ * （`docs/00-product.md` §4 第 3 条）。它的意思是**从选中的那一拍 fork 一条新线**，
+ * 旧历史一个字节不动。所以这个面板产出的是一份坐标（名字 + 路径 + 链头），
+ * 不是"历史被改回去了"。
+ *
+ * `rollbackError` 非空 = 上一次请求**失败**，必须说出来；绝不能把失败画成
+ * "还没有 fork"——那会用"空"冒充成功。
+ */
+let rollbackName = "";
+let rollbackBusy = false;
+let rollbackResult: RollbackForkResult | null = null;
+let rollbackError = "";
+
+/**
+ * **实验起点**（CIEL 的 checkpoint，记作 χ_t）。
+ *
+ * 人类 2026-11-05："我的架构准确来说就是 CIEL 的 Checkpointed Paired
+ * Intervention"——所以"回滚"不是孤立功能，它是**配对实验的第一步：选 checkpoint**。
+ *
+ * 默认跟着 `selectedSnapshot()` 走（点一拍 = 从这一拍开始），但 fork 出来的
+ * 那条线可以**被实验面板接手**：点一下"use this fork as the experiment base"，
+ * 起点就钉在 fork 的链头上。`null` = 跟着选中拍走。
+ *
+ * 只有 `snapshot_id` 会被交给 `/v1/experiments`：配对实验的两条臂本来就都
+ * 从**同一个 checkpoint** 重新 fork（`experiments.run` 内部再做 `open_fork`），
+ * 所以这里交接的是"起点"本身，不是那棵已经建好的树。
+ */
+let experimentBase: { snapshot_id: string; label: string } | null = null;
 
 /**
  * 按时间段筛快照。**两端都含**（与 `moments()` 同一口径）。
@@ -414,6 +471,7 @@ function paintShell(): void {
     </aside>
     <main class="stage" aria-label="Replay stage">
       <section class="step" id="step"></section>
+      <section class="rollback" id="rollback" aria-label="Rollback: fork a new line from this step"></section>
       <section class="changes" id="changes"></section>
       <footer class="scrub">
         <div class="controls">
@@ -434,10 +492,14 @@ function paintShell(): void {
         </div>
       </footer>
     </main>
-    <aside class="right" aria-label="Evidence and eval">
+    <aside class="right" aria-label="Evidence, approvals and eval">
       <section class="right-block">
         <h2>Evidence</h2>
         <div id="evidence"></div>
+      </section>
+      <section class="right-block">
+        <h2>Pending approvals <span class="count" id="approvals-count"></span></h2>
+        <div id="approvals"></div>
       </section>
       <section class="right-block">
         <h2>Eval</h2>
@@ -575,9 +637,6 @@ function paintPolicy(): void {
   const host = byId<HTMLElement>("policy");
   if (host === null) return;
   const active = grants.filter((grant) => grant.active);
-  const waiting = approvals.filter(
-    (row) => row.state === "pending" || row.state === "approved",
-  );
   const shown = active.slice(0, 3);
   const grantBlock = grantsLoaded === null
     ? `<p class="empty">Loading policy…</p>`
@@ -599,15 +658,10 @@ function paintPolicy(): void {
              )
              .join("")}</ul>`}
        ${active.length > shown.length ? `<p class="tiny">+ ${active.length - shown.length} more in Access</p>` : ""}`;
-  const approvalBlock = approvalsLoaded === null
-    ? ""
-    : !approvalsLoaded
-      ? `<p class="empty">Approvals unavailable.</p>`
-      : `<div class="policy-line"><span>Approvals waiting</span><b>${waiting.length}</b></div>
-         ${waiting.length > 0 ? `<p class="tiny">Pending and approved requests are decided in Access.</p>` : ""}`;
+  // **审批不在这一块了**：待决定的单子在右栏的 "Pending approvals" 里，
+  // 那里能直接批/拒。这里只留一个跳转，避免同一份数字画两遍、还不一致。
   host.innerHTML = `
     ${grantBlock}
-    ${approvalBlock}
     <a class="link" href="/authority" title="Grants, approvals and tokens live in the Access face">Open Access ↗</a>`;
 }
 
@@ -653,8 +707,276 @@ function paintStep(): void {
     </div>`;
 }
 
-function paintChanges(): void {
-  const host = byId<HTMLElement>("changes");
+// ---------------------------------------------------------------- rollback
+
+/**
+ * **"回滚"在这个产品里是什么**：*从选中的那一拍 fork 一条新线，旧历史一个字节不动。*
+ *
+ * 所以这个面板**不**写历史、**不**调 `/v1/rollback`（那条会把逆指令重新提交到
+ * 当前线上——那是改动世界，不是 time travel），也**不**平移到旧快照。
+ * 它只做一件事：`POST /v1/snapshots/{id}/forks`，然后交回那份坐标。
+ *
+ * 面板要回答三个问题，一个都不能省：
+ *
+ * 1. **回到哪一拍**——选中的那一拍，以及它与链尾之间改了什么；
+ * 2. **这个动作到底做什么**——fork 出一条新线，不是改写历史；
+ * 3. **成了没有**——成功给路径与链头，失败给 `code: message`。
+ *    "已经在这里了"是第四种状态：按钮禁用，并且说明为什么。
+ */
+function rollbackTarget(): SnapshotRow | null {
+  return selectedSnapshot();
+}
+
+/** 链尾（父线现在的最后一拍）。`selected` 之外唯一需要的那条。 */
+function headSnapshot(): SnapshotRow | null {
+  return snapshotI(latestIndex());
+}
+
+/** 站不站在链尾：**"已经在这里了"与链尾是同一个判据**，只写一处。 */
+function isAtHead(): boolean {
+  return snapshots.length > 0 && selected === latestIndex();
+}
+
+/**
+ * **从链尾到选中拍之间改了什么**。`null` = 不用算（就站在链尾，或那一拍是根）。
+ *
+ * ## 为什么走"每一拍自己的 `changes`"，而不是再取一次两快照的 diff
+ *
+ * `/v1/view` 里的 `changes` 就是"这一拍相对父快照改了什么"，已经在手上；
+ * 把它们按时间顺序叠起来，就得到 `head → 选中拍` 的路径范围，**不新算一套**。
+ * 两端之间返回的路径是最初被碰过的那些——比只有一个数字更能回答
+ * "回滚会把这几个文件退回去"。
+ */
+function rollbackUndoList(target: SnapshotRow): ChangeRow[] | null {
+  if (isAtHead() || target.parent === null) return null;
+  const headIndex = latestIndex();
+  const targetIndex = selected;
+  if (headIndex <= targetIndex) return null;
+  const seen = new Map<string, ChangeRow>();
+  // 从选中拍的下一拍开始，往后走到链尾：凡是**之后又改过**的路径都是要退回去的。
+  for (let index = targetIndex + 1; index <= headIndex; index += 1) {
+    const row = snapshotI(index);
+    if (row === null) continue;
+    for (const change of row.changes) {
+      if (!seen.has(change.path)) seen.set(change.path, change);
+    }
+  }
+  return [...seen.values()];
+}
+
+function rollbackHeader(target: SnapshotRow, ahead: number): string {  return `<header class="rb-head">
+      <h2>Rollback <span class="flag quiet">fork · not rewrite</span></h2>
+      <span class="hint">旧历史不动：从 step ${target.ordinal} 长一条新线</span>
+    </header>`;
+}
+
+function rollbackExplain(target: SnapshotRow, ahead: number): string {
+  const where = isAtHead()
+    ? "你正站在链尾（step " + target.ordinal + "）。"
+    : `你选的是 step ${target.ordinal}，链尾在 step ${hi(snapshots[latestIndex()])}——中间有 ${plural(ahead, "step")}。`;
+  return `<div class="rb-what">
+      <p class="rb-line"><b>这不是撤销，是选一个 checkpoint。</b>
+        在 CIEL（checkpointed paired intervention）里，这一步就是选定 checkpoint；
+        一个可指认的执行上下文，让<b>另一条实现</b>从<b>同一个起点</b>出发。
+        所以这里做的是<b>从这一拍 fork 一条新线</b>，新线放在
+        <code>forks/&lt;name&gt;/</code>，有自己的快照链与拍号（从 0 起）；
+        <b>父线的每一拍、每一张表都不变</b>。历史只增不改（00-product §4 第 3 条），
+        干预发生在编排层，不在记录里。</p>
+      <p class="rb-fine">${esc(where)} 有一件事要说清：心里想的"撤销"与这里做的
+        "再开一条线"不是一回事——它只多一条线，不会让旧的线消失，也不会让任何一拍
+        "看起来没发生过"。</p>
+    </div>`;
+}
+
+/** 目标拍与链尾之间改了什么。**用的是已有数据**，不再请求。 */
+function rollbackDiffBlock(target: SnapshotRow): string {
+  if (isAtHead()) {
+    return `<div class="rb-diff">
+      <p class="rb-fine">就站在链尾：没有"之后的改动"可退。</p>
+    </div>`;
+  }
+  const paths = rollbackUndoList(target);
+  const targetPaths = target.paths;
+  const body =
+    paths === null
+      ? `<p class="rb-fine">${target.parent === null
+        ? "这一拍是根快照：没有任何改动可退。"
+        : "取不到这一段改动。"}</p>`
+      : paths.length === 0
+        ? `<p class="rb-fine">链尾这一侧没有记录到路径改动（可能是同一内容的新快照）。</p>`
+        : `<ul class="rb-undo">${paths
+            .map(
+              (change) => `<li>
+                <span class="chip kind-${esc(change.kind)}">${esc(change.kind)}</span>
+                <code>${esc(change.path)}</code>
+                ${targetPaths.includes(change.path)
+                  ? `<span class="rb-back">→ 回到 step ${target.ordinal} 的那一版</span>`
+                  : `<span class="rb-back gone">→ 新线里没有它</span>`}
+              </li>`,
+            )
+            .join("")}</ul>`;
+  return `<div class="rb-diff">
+    <div class="rb-sub">Changed since this step <span class="count">${
+      paths === null ? "—" : paths.length
+    }</span></div>
+    ${body}
+    <p class="rb-fine">相对链尾的改动：新线的世界就是这一拍的样子。
+      配对实验会从这里再开两条臂，所以这段改动是两条臂**共同**的起点。</p>
+  </div>`;
+}
+
+function hi(row: SnapshotRow | null): string {
+  return row === null ? "—" : String(row.ordinal);
+}
+
+/** 三态：running（请求在路上）/ done（有坐标）/ failed（有理由）/ idle。 */
+function rollbackStateBlock(target: SnapshotRow): string {
+  if (rollbackBusy) {
+    return `<div class="rb-state rb-running" role="status">
+      <span class="rb-dot" aria-hidden="true"></span>正在建新线…（请求已经发出，还没有回执）
+    </div>`;
+  }
+  if (rollbackError !== "") {
+    return `<div class="rb-state rb-failed" role="alert">
+      <b>没能建出新线</b>
+      <code class="rb-error">${esc(rollbackError)}</code>
+      <span class="rb-fine">父线没有被改动；再试一次或换个名字（同名不会覆盖，只会被拒绝）。</span>
+    </div>`;
+  }
+  if (rollbackResult !== null) {
+    const result = rollbackResult;
+    const isBase =
+      experimentBase !== null && experimentBase.snapshot_id === result.snapshot;
+    return `<div class="rb-state rb-done" role="status">
+      <b>新线已建好</b>
+      <dl class="rb-fields">
+        <dt>fork</dt><dd><code title="${esc(result.fork)}">${esc(result.fork)}</code></dd>
+        <dt>路径</dt><dd><code class="rb-path">${esc(result.path)}</code></dd>
+        <dt>manifest</dt><dd><code class="rb-path">${esc(result.manifest)}</code></dd>
+        <dt>checkpoint</dt><dd>step ${result.base_ordinal} · <code title="${esc(result.base_snapshot)}">${esc(shortId(result.base_snapshot))}</code></dd>
+        <dt>新线链头</dt><dd>step ${result.ordinal} · <code title="${esc(result.snapshot)}">${esc(shortId(result.snapshot))}</code></dd>
+      </dl>
+      <span class="rb-fine">父线仍然是它原来的样子；配对实验的两条臂都要从同一个
+        checkpoint 出发，所以建议在这里把它交给 Eval。</span>
+      <div class="rb-handoff">
+        <button class="btn small" type="button" id="rb-use-base"
+          ${isBase ? "disabled" : ""}>
+          ${isBase ? "✓ 已是实验起点" : "Use this fork as the experiment base"}
+        </button>
+        <span class="rb-fine">起点 = 链头 <code>${esc(shortId(result.snapshot))}</code>
+          （CIEL 的 checkpoint χ_t；回去改它就等于换了一个起点）。</span>
+      </div>
+    </div>`;
+  }
+  return `<div class="rb-state rb-idle">
+    <span class="rb-fine">还没有建过新线。</span>
+  </div>`;
+}
+
+function paintRollback(): void {
+  const host = byId<HTMLElement>("rollback");
+  if (host === null) return;
+  const target = rollbackTarget();
+  if (target === null) {
+    host.innerHTML = `<header class="rb-head"><h2>Rollback</h2></header>
+      <p class="rb-fine">选一拍，才能从这里 fork。</p>`;
+    return;
+  }
+  const ahead = snapshots.length - 1 - selected;
+  const atHead = isAtHead();
+  // **"已经在这里了"**：按钮禁用，并且说明为什么——不是悄悄失效。
+  const disabled = atHead || rollbackBusy;
+  const reason = atHead
+    ? `已经在这里了：选中的就是链尾 step ${target.ordinal}。回滚的意思是"离开这里、去更早的一拍"，站在链尾没有可离开的地方。`
+    : rollbackBusy
+      ? "上一个请求还没回来。"
+      : "";
+  const title =
+    reason === ""
+      ? `从 step ${target.ordinal} fork 一条新线（父线不动）`
+      : reason;
+  host.innerHTML = `
+    <div class="rb-body">
+      ${rollbackHeader(target, ahead)}
+      ${rollbackExplain(target, ahead)}
+      ${rollbackDiffBlock(target)}
+      <div class="rb-form">
+        <label class="rb-field">
+          <span>名字（<code>forks/&lt;name&gt;/</code>；留空 = 自动带随机后缀）</span>
+          <input id="rb-name" type="text" spellcheck="false" autocomplete="off"
+                 value="${esc(rollbackName)}" placeholder="rollback-to-${target.ordinal}"
+                 ${rollbackBusy ? "disabled" : ""}>
+        </label>
+        <button class="btn rb-go" type="button" id="rb-go"
+          title="${esc(title)}" ${disabled ? "disabled" : ""}>
+          ${rollbackBusy ? "Forking…" : `Fork from step ${target.ordinal}`}
+        </button>
+      </div>
+      ${reason === "" ? "" : `<p class="rb-why">${esc(reason)}</p>`}
+      ${rollbackStateBlock(target)}
+    </div>`;
+}
+
+/**
+ * **把 fork 的链头交给实验面板当起点**（CIEL 的 checkpoint 交接）。
+ *
+ * 交接的是一份**坐标**（`snapshot_id`），不是那棵树的句柄：`/v1/experiments`
+ * 会拿它当 `base`，在**同一个 checkpoint 上**分别长出一条基线臂与每条变体臂——
+ * 配对实验的前提就是"同一个起点"，所以这里不能交一个"已经跑过的结果"。
+ */
+function useForkAsExperimentBase(): void {
+  if (rollbackResult === null) return;
+  experimentBase = {
+    snapshot_id: rollbackResult.snapshot,
+    label: rollbackResult.fork,
+  };
+  // **只重画受影响的两块**：回滚面板上的按钮要变成"已是起点"，
+  // Eval 的起点说明要跟着改。不动整页，避免把刚看到的证据收起来。
+  paintRollback();
+  paintEval();
+  setStatus(`experiment base ← ${rollbackResult.fork} (${shortId(rollbackResult.snapshot)})`);
+}
+
+/** 当前实验起点：手交的 fork 优先，否则跟着选中拍走。 */
+function experimentCheckpoint(): { snapshot_id: string; label: string; ordinal: number | null } | null {
+  if (experimentBase !== null) {
+    return {
+      snapshot_id: experimentBase.snapshot_id,
+      label: `fork ${experimentBase.label}`,
+      ordinal: null,
+    };
+  }
+  const here = selectedSnapshot();
+  if (here === null) return null;
+  return { snapshot_id: here.snapshot_id, label: "选中拍", ordinal: here.ordinal };
+}
+
+/** 发请求。**失败与成功是两条不同的分支**，失败永远带着理由显示。 */async function runRollback(snapshotId: string): Promise<void> {
+  if (rollbackBusy) return;
+  rollbackBusy = true;
+  rollbackError = "";
+  rollbackResult = null;
+  paintRollback();
+  try {
+    const result = await api.forkFrom(snapshotId, rollbackName);
+    rollbackResult = result;
+    // **建好了之后名字留空**：同一个名字再建一次会被拒（同名不覆盖），
+    // 把上一次的名字留在框里等于给用户埋一个 400。
+    rollbackName = "";
+    // **不要重取 view**：新线是树里的另一棵，不在当前仓库的链上。
+    // 重取只会让"刚刚发生了什么"看起来翻转。
+    setStatus(`forked ${result.fork} from step ${result.base_ordinal} → ${result.path}`);
+  } catch (error) {
+    rollbackResult = null;
+    rollbackError = describe(error);
+    setStatus(`rollback failed — ${rollbackError}`);
+  } finally {
+    rollbackBusy = false;
+    paintRollback();
+  }
+}
+
+function paintChanges(): void {  const host = byId<HTMLElement>("changes");
   if (host === null) return;
   const snapshot = selectedSnapshot();
   if (snapshot === null) {
@@ -987,13 +1309,20 @@ function paintEval(): void {
   if (host === null) return;
 
   // 选中了哪一拍 = 实验的起点。没有起点就没有实验可言。
+  // **回滚面板交过来的 fork 优先**（CIEL：配对实验的起点是可以被"选"的）。
+  const checkpoint = experimentCheckpoint();
+  const base = checkpoint?.snapshot_id ?? "";
   const here = selectedSnapshot();
-  const base = here?.snapshot_id ?? "";
+  const basePinned = experimentBase !== null;
 
   const selectedNote = base === ""
     ? `<p class="empty">选一拍作为起点，才能跑实验。</p>`
-    : `<p class="eval-fine">起点 <code>${esc(base.slice(0, 12))}</code>${
-        here === null ? "" : ` · step ${here.ordinal}`
+    : `<p class="eval-fine">起点 <code title="${esc(base)}">${esc(base.slice(0, 12))}</code>${
+        basePinned
+          ? ` · 来自 fork <b>${esc(checkpoint?.label.replace(/^fork /, "") ?? "")}</b>
+             <button class="btn small" type="button" id="exp-drop-base"
+               title="起点改回当前选中的那一拍">改用选中拍</button>`
+          : ` · step ${checkpoint?.ordinal ?? "—"}（跟着选择带走）`
       }</p>`;
 
   const scriptLines = experimentScript
@@ -1096,6 +1425,11 @@ function paintEval(): void {
   byId<HTMLButtonElement>("run-experiment")?.addEventListener("click", () => {
     void runExperiment(base);
   });
+  byId<HTMLButtonElement>("exp-drop-base")?.addEventListener("click", () => {
+    experimentBase = null;
+    paintRollback();
+    paintEval();
+  });
 }
 
 /** 跑一场实验。**所有数字都来自 `/v1/experiments` 的返回**，不在这里算。 */
@@ -1197,6 +1531,7 @@ function experimentMarkup(result: ExperimentResult): string {
 
 function paintSelection(): void {
   paintStep();
+  paintRollback();
   paintChanges();
   paintScrub();
   paintStripSelection();
@@ -1208,10 +1543,12 @@ function paintAll(): void {
   paintDims();
   paintPolicy();
   paintStep();
+  paintRollback();
   paintChanges();
   paintScrub();
   paintStrip();
   paintEvidence();
+  paintApprovals();
   paintEval();
   paintStatus();
 }
@@ -1452,6 +1789,219 @@ function selectTask(taskId: string | null): void {
   selectStep(Math.max(...steps));
 }
 
+// ------------------------------------------------------------ 待我决定
+//
+// ## 这是 ARCO 的 authorization constraint，判定者是人（2026-11-05 人类）
+//
+// "我的架构准确来说就是 CIEL 的 Checkpointed Paired Intervention"——那么这张
+// 卡片就不是"一个待办"，而是一条**需要带证据的判断**：这个人批准的那条指令，
+// 之后会成为"这个干预值不值得"的样本。所以卡片要给的顺序是：
+//
+//   1. **这是什么**（capability + 危险程度）；2. **原文**（批的就是这条）；3. **上下文**
+//   （哪个 checkpoint 上、谁要的、改哪条路径、什么时候会过期）；4. **为什么来问**
+//   （`reason`：哪条判据挡下的）；5. **判定与理由**（comment 会落盘）。
+//
+// **没有上下文的审批等于点橡皮图章**——所以能拿到的证据全列出来，拿不到的
+// 就写明"拿不到"，不装作有。
+//
+// ## 保守方向（CIEL 的 conservative tie-breaking）
+//
+// 拿不准时偏向**不批**：危险操作要额外确认，comment 写明了再按；按钮缺失就说
+// 清为什么没有，而不是给一个按了会 4xx 的按钮。
+
+function pendingApprovals(): ApprovalRow[] {
+  return approvals.filter((row) => row.state === "pending");
+}
+
+/**
+ * 一条审批单：**能批就批，不能批要说清为什么**。
+ *
+ * `origin` 是这张单被开出来那一步的快照（`snapshot_id` + 序号），由调用方从
+ * 视图里查——`Approval` 自己不带这个字段，所以它按 `submitted_at` 对时间找最近
+ * 的一拍。**找不到就写"不知道"**：猜一个 checkpoint 比没有更坏。
+ */
+function approvalCard(row: ApprovalRow): string {
+  const danger = isDestructive(row.capability, row.command);
+  const mine = me !== null && row.subject === me.subject;
+  const canDecide = me?.administrator === true && !mine;
+  const draft = approvalDrafts.get(row.approval_id) ?? "";
+  const busy = decidingId === row.approval_id;
+  const disabled = busy || decidingId !== null;
+  const verb = danger ? "Delete" : "Change";
+  const origin = checkpointAt(row.requested_at);
+
+  const gate = canDecide
+    ? ""
+    : mine
+      ? `<p class="ap-gate">你自己的请求——批准要另一个人来（self-review 被内核拒绝）。</p>`
+      : `<p class="ap-gate">只有 <code>human:</code> 令牌能批。这个身份批不了，单子还在这里。</p>`;
+
+  // **拒绝在保守方向上还要一步确认**：删除类的单子，理由空着先拒一次是允许的，
+  // 但按"批准"必须先写下理由——一次删除的批准，事后要能回答"当时凭什么"
+  // （CIEL 的 conservative tie-breaking：没有正证据就 Keep，不该悄悄放行）。
+  const needsReason = danger && draft.trim() === "";
+  const approveTitle = needsReason
+    ? "删除类操作：先在 Comment 里写下凭什么批准它"
+    : canDecide ? "" : "这个身份批不了";
+  const approveDisabled = !canDecide || disabled || needsReason;
+
+  return `<li class="ap-card${danger ? " danger" : ""}" data-approval="${esc(row.approval_id)}">
+    <div class="ap-head">
+      <span class="chip ap-kind ${danger ? "danger" : "mutate"}">${danger ? "delete" : "change"}</span>
+      <code class="ap-cap">${esc(row.capability)}</code>
+      <span class="ap-left" title="expires at ${esc(fullTime(row.expires_at))}">${esc(remaining(row.expires_at, approvalsAt))} left</span>
+    </div>
+    <pre class="ap-cmd"><code>${esc(row.command)}</code></pre>
+    <dl class="ap-evidence">
+      <dt>checkpoint</dt>
+      <dd>${origin === null
+        ? `<span class="ap-unknown">这一步的快照不在当前视图里（不知道它跑在哪条历史上）</span>`
+        : `<code title="${esc(origin.snapshot_id)}">${esc(shortId(origin.snapshot_id))}</code>
+           <span class="ap-unknown">step ${origin.ordinal}</span>`}</dd>
+      <dt>subject</dt>
+      <dd><code>${esc(row.subject)}</code>${
+        row.subject.startsWith("model:") ? ` <span class="ap-unknown">模型请求</span>` : ""
+      }${mine ? ` <span class="ap-unknown">就是你</span>` : ""}</dd>
+      <dt>capability</dt>
+      <dd><code>${esc(row.capability)}</code>${
+        danger ? ` <span class="ap-unknown">删除类 · 只能靠回滚拿回来</span>` : ` <span class="ap-unknown">改内容 · 可回滚</span>`
+      }</dd>
+      <dt>target</dt>
+      <dd><code>${esc(row.target)}</code></dd>
+      <dt>asked</dt>
+      <dd>${esc(fullTime(row.requested_at))}</dd>
+    </dl>
+    ${row.reason === "" ? "" : `<p class="ap-reason">为什么来问：${esc(truncate(row.reason, 140))}</p>`}
+    ${gate}
+    <label class="ap-comment">
+      <span>Comment <span class="ap-required">${needsReason ? "删除类必须写理由才能批准" : "落盘，成为以后判断干预值不值得的证据"}</span></span>
+      <input type="text" class="ap-comment-input" data-comment="${esc(row.approval_id)}"
+             placeholder="为什么批 / 为什么不批" spellcheck="false"
+             value="${esc(draft)}"${canDecide ? "" : " disabled"}>
+    </label>
+    <div class="ap-actions">
+      <button class="btn small ap-approve" type="button"
+              data-approve="${esc(row.approval_id)}"${approveDisabled ? " disabled" : ""}
+              title="${esc(approveTitle)}">
+        ${busy ? "Approving…" : `Approve ${verb.toLowerCase()}`}
+      </button>
+      <button class="btn small ap-deny" type="button"
+              data-deny="${esc(row.approval_id)}"${canDecide && !disabled ? "" : " disabled"}
+              title="${esc(canDecide ? "拒绝它；理由会落盘" : "这个身份批不了")}">
+        Deny
+      </button>
+      <a class="ap-link" href="/authority" title="Full approval history in the Access face">Access ↗</a>
+    </div>
+    <p class="ap-cite">digest ${esc(row.command_digest.slice(0, 16))} · ${esc(row.approval_id)}</p>
+  </li>`;
+}
+
+/** 那一时刻最近的一拍（`at ≤ asked` 里最晚的一条）。**找不到就 `null`。** */
+function checkpointAt(asked: number): SnapshotRow | null {
+  let best: SnapshotRow | null = null;
+  for (const row of snapshots) {
+    if (row.at === null || row.at > asked) continue;
+    if (best === null || (best.at ?? 0) < row.at) best = row;
+  }
+  return best;
+}
+
+/**
+ * **三态**：加载中 / 没取到 / 取到了。
+ *
+ * `approvalsLoaded === false` 时**绝不说"没有待批"**——那是在替一个失败的
+ * 请求下结论。空列表才说"没有待批"，而且说的是"这一刻"（过期是读时算的）。
+ */
+function paintApprovals(): void {
+  const host = byId<HTMLElement>("approvals");
+  const count = byId<HTMLElement>("approvals-count");
+  if (host === null) return;
+  const waiting = pendingApprovals();
+  if (count !== null) {
+    count.textContent = approvalsLoaded === true && waiting.length > 0
+      ? String(waiting.length)
+      : "";
+  }
+  if (approvalsLoaded === null) {
+    host.innerHTML = `<p class="empty">Loading approvals…</p>`;
+    return;
+  }
+  if (!approvalsLoaded) {
+    host.innerHTML = `<p class="approval-missing">没取到审批列表 — 这里什么都不显示，
+      不代表没有待批的请求。内核可能没接审批队列，或者令牌看不了。
+      <a class="link" href="/authority">在 Access 里看</a></p>`;
+    return;
+  }
+  const note = decisionNote === "" ? "" : `<p class="ap-note">${esc(decisionNote)}</p>`;
+  // **空列表也得看清是谁在看**：没有待批，和"你没权限所以看不到"是两件事。
+  const meNote = meFailed
+    ? `<p class="ap-gate">你的身份没取到，所以不知道该不该给你按钮——单子照列。</p>`
+    : me !== null && !me.administrator
+      ? `<p class="ap-gate">这个令牌是 <code>${esc(me.subject)}</code>，不是 <code>human:</code>：看得见，批不了。</p>`
+      : "";
+  if (waiting.length === 0) {
+    host.innerHTML = `<p class="empty">没有待批 — 这一刻没有人在等决定。</p>${note}${meNote}`;
+    return;
+  }
+  const dangerous = waiting.filter((row) => isDestructive(row.capability, row.command)).length;
+  const legend = dangerous === 0
+    ? `<p class="ap-legend">这批都是改内容的（<code>write</code> / <code>edit</code> / …），撤销靠回滚。</p>`
+    : `<p class="ap-legend"><span class="chip ap-kind danger">delete</span> 的红边单子是<b>删除类</b>：
+       内容会从这一步之后消失，只能靠回滚快照拿回来。一共 ${dangerous} 张——
+       它们必须写上理由才能批准。</p>`;
+  host.innerHTML = `
+    <p class="ap-legend">批准只对<b>那一条指令</b>有效一次（摘要会在执行前再比一遍）。
+      这是一次**人类判定**：理由会落盘，成为"这个干预值不值得"的证据。</p>
+    ${legend}
+    ${note}
+    ${meNote}
+    <ul class="ap-list">${waiting.map(approvalCard).join("")}</ul>`;
+}
+
+/**
+ * 批 / 拒一张单。**先落盘，再重取**——不在这里改内存里的状态，
+ * 免得前端显示的状态和 `approvals.jsonl` 投影出来的不一致。
+ */
+async function decideApproval(
+  approvalId: string,
+  decision: "approved" | "denied",
+): Promise<void> {
+  if (decidingId !== null) return;
+  decidingId = approvalId;
+  decisionNote = "";
+  paintApprovals();
+  try {
+    const comment = approvalDrafts.get(approvalId) ?? "";
+    const row = await api.decideApproval(approvalId, decision, comment);
+    approvalDrafts.delete(approvalId);
+    // **批准 ≠ 执行**：批准只是允许那一条跑一次。跑不跑是人再按一下的事，
+    // 所以这里把这句话说出来，而不是顺手 resume（那是替人做决定）。
+    decisionNote = decision === "approved"
+      ? `批准了 ${row.capability} on ${row.target} —— 只对那条指令有效一次；要真的跑，去 Access 按 Run once。`
+      : `拒绝了 ${row.capability} on ${row.target}${comment === "" ? "" : `（${comment}）`}。`;
+  } catch (error) {
+    decisionNote = `没成功：${describe(error)}`;
+    // 失败最常见的原因是"它已经不 pending 了"（别人批过 / 过期了）。
+    // 重取一次让列表说真话；这里不猜状态，也不把那一行悄悄划掉。
+    await refreshApprovals();
+  } finally {
+    decidingId = null;
+    paintApprovals();
+  }
+}
+
+/** 只重取待批列表（决定之后、或者别人动过之后）。 */
+async function refreshApprovals(): Promise<void> {
+  try {
+    const listed = await api.approvals("pending");
+    approvals = listed.approvals;
+    approvalsAt = Date.now() / 1000;
+    approvalsLoaded = true;
+  } catch {
+    approvalsLoaded = false;
+  }
+}
+
 function toggleInbox(): void {
   inboxOpen = !inboxOpen;
   const old = document.getElementById("inbox");
@@ -1476,6 +2026,19 @@ root.addEventListener("click", (event) => {
     else if (action === "retry-diff") retryDiff();
     return;
   }
+  // **回滚按钮**：禁用的时候浏览器根本不会派发点击，所以这里再看一眼
+  // "是不是已经站在链尾"——那是"禁用 + 说明"的同一条判据，不能有两套。
+  if (target.closest("#rb-go") !== null) {
+    const snapshot = rollbackTarget();
+    if (snapshot !== null && !isAtHead() && !rollbackBusy) {
+      void runRollback(snapshot.snapshot_id);
+    }
+    return;
+  }
+  if (target.closest("#rb-use-base") !== null) {
+    useForkAsExperimentBase();
+    return;
+  }
   const pathButton = target.closest<HTMLElement>("[data-path]");
   if (pathButton !== null) {
     toggleChange(pathButton.dataset.path ?? "");
@@ -1491,15 +2054,38 @@ root.addEventListener("click", (event) => {
   if (taskButton !== null) {
     const id = taskButton.dataset.task ?? "";
     selectTask(id === "" ? null : id);
+    return;
+  }
+  const approveButton = target.closest<HTMLButtonElement>("[data-approve]");
+  if (approveButton !== null) {
+    void decideApproval(approveButton.dataset.approve ?? "", "approved");
+    return;
+  }
+  const denyButton = target.closest<HTMLButtonElement>("[data-deny]");
+  if (denyButton !== null) {
+    void decideApproval(denyButton.dataset.deny ?? "", "denied");
   }
 });
 
+/**
+ * 备注输入。**只记草稿，不重画**——重画会把 input 重建，光标和正在打的字都没了。
+ * 所以输备注这一支不调 `paintApprovals()`，只在提交决定时读草稿。
+ */
 root.addEventListener("input", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
+  if (target.id === "rb-name") {
+    // **只记值，不重画**：重画会把光标踢出输入框。
+    rollbackName = target.value;
+    return;
+  }
   if (target.id === "task-filter") {
     taskQuery = target.value;
     paintTasks();
+    return;
+  }
+  if (target.dataset.comment !== undefined) {
+    approvalDrafts.set(target.dataset.comment, target.value);
     return;
   }
   if (target.id === "range") {
@@ -1602,16 +2188,21 @@ async function load(): Promise<void> {
     grantsLoaded = false;
     approvalsLoaded = false;
     variantsLoaded = false;
+    me = null;
+    meFailed = true;
     paintShell();
     paintAll();
     return;
   }
-  const [toolResult, grantResult, approvalResult, variantResult] =
+  // **`state=pending`**：收件箱只回答"有没有人在等我"。已批未跑的单子
+  // （`approved`）还活在队列里，但它不在"待我决定"这个问题的答案里。
+  const [toolResult, grantResult, approvalResult, variantResult, meResult] =
     await Promise.allSettled([
       api.tools(),
       api.grants(),
-      api.approvals("open"),
+      api.approvals("pending"),
       api.variants(),
+      api.me(),
     ]);
   const failures: string[] = [];
   toolsLoaded = toolResult.status === "fulfilled";
@@ -1622,10 +2213,20 @@ async function load(): Promise<void> {
   else failures.push(`tools: ${describe(toolResult.reason)}`);
   if (grantResult.status === "fulfilled") grants = grantResult.value.grants;
   else failures.push(`grants: ${describe(grantResult.reason)}`);
-  if (approvalResult.status === "fulfilled") approvals = approvalResult.value.approvals;
-  else failures.push(`approvals: ${describe(approvalResult.reason)}`);
+  if (approvalResult.status === "fulfilled") {
+    approvals = approvalResult.value.approvals;
+    approvalsAt = Date.now() / 1000;
+  } else failures.push(`approvals: ${describe(approvalResult.reason)}`);
   if (variantResult.status === "fulfilled") variants = variantResult.value.variants;
   else failures.push(`variants: ${describe(variantResult.reason)}`);
+  if (meResult.status === "fulfilled") {
+    me = meResult.value;
+    meFailed = false;
+  } else {
+    me = null;
+    meFailed = true;
+    failures.push(`me: ${describe(meResult.reason)}`);
+  }
   if (failures.length > 0) status = `${status} · ${failures.join(" · ")}`;
   paintShell();
   paintAll();

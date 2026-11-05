@@ -1200,6 +1200,252 @@ input[type="range"].range:focus-visible {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
+/* ---------------------------------------------------------- 待我决定（审批） */
+
+/* **危险操作必须和只读操作长得不一样。** `write` / `edit` 是改内容，撤销靠回滚；
+   `delete_path` 让内容从这一步之后消失。同一张卡片换一个红边 + 红 chip + 红按钮
+   不够——所以还加一条左边框色条和淡红底：扫一眼整列时，红的就是要毁东西的。 */
+.ap-list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ap-card {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+}
+
+.ap-card.danger {
+  border-color: var(--danger);
+  box-shadow: inset 3px 0 0 var(--danger);
+  background: var(--danger-soft);
+}
+
+.ap-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ap-kind {
+  flex: none;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ap-kind.mutate {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.ap-kind.danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.ap-cap {
+  overflow: hidden;
+  color: var(--ink-1);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ap-left {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.ap-card.danger .ap-left {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+/* 指令原文**换行显示，不截断**：批的是这一条指令，截一半等于没让人看。 */
+.ap-cmd {
+  margin: 6px 0 4px;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-0);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ap-card.danger .ap-cmd {
+  box-shadow: inset 2px 0 0 var(--danger);
+}
+
+/* **审批的证据块**：checkpoint / subject / capability / target / asked。
+   一张卡片要能回答"这是什么、跑在哪条历史上、谁要的、凭什么来问我"——
+   否则批准就是点橡皮图章（CIEL 要的是带证据的判定）。 */
+.ap-evidence {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 2px 6px;
+  margin: 6px 0 0;
+  font-size: 10.5px;
+}
+
+.ap-evidence dt {
+  color: var(--ink-2);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ap-evidence dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-1);
+}
+
+.ap-evidence code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+/* 拿不准的就写"不知道"——**不猜一个 checkpoint**，也不装作有。 */
+.ap-unknown {
+  margin-left: 4px;
+  color: var(--ink-2);
+  font-style: italic;
+}
+
+.ap-required {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+/* 这条判定**属于哪一条记录**：摘要 + 审批 id，方便事后在 Access / 事实链里对上。 */
+.ap-cite {
+  margin: 6px 0 0;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  overflow-wrap: anywhere;
+}
+
+.ap-reason {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: 10.5px;
+}
+
+.ap-gate {
+  margin: 6px 0 0;
+  color: var(--warn);
+  font-size: 10.5px;
+}
+
+.ap-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 10.5px;
+}
+
+.ap-comment-input {
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-0);
+  font-size: 11.5px;
+}
+
+.ap-comment-input:disabled {
+  opacity: 0.55;
+}
+
+.ap-comment-input:focus {
+  outline: none;
+  border-color: var(--signal);
+  box-shadow: 0 0 0 3px var(--signal-soft);
+}
+
+.ap-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ap-deny {
+  color: var(--ink-1);
+}
+
+.ap-card.danger .ap-approve {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+.ap-card.danger .ap-approve:disabled {
+  opacity: 0.5;
+}
+
+.ap-link {
+  margin-left: auto;
+  color: var(--signal);
+  font-size: 10.5px;
+  text-decoration: none;
+}
+
+.ap-link:hover {
+  text-decoration: underline;
+}
+
+.ap-legend {
+  margin: 0 0 6px;
+  color: var(--ink-2);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.ap-legend .chip {
+  margin-right: 4px;
+}
+
+.ap-note {
+  margin: 0 0 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--signal-soft);
+  color: var(--ink-0);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+/* **取不到就说取不到**：不是空列表的样式，也不藏起来。 */
+.approval-missing {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--danger);
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--ink-0);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 /* -------------------------------------------------------------------- eval */
 
 .eval-grid {
@@ -1522,6 +1768,328 @@ input[type="range"].range:focus-visible {
   font-size: 11.5px;
 }
 
+/* ------------------------------------------------------------- rollback */
+
+/*
+ * **回滚 = 选一个 checkpoint，从它 fork 一条新线。** 不是撤销。
+ *
+ * 所以它贴在 step 头下面、改动列表上面：用户在这里先看清"我要离开哪一拍"，
+ * 再看"离开的那一段改了什么"，然后才按按钮。颜色只用 signal（起点/动作）
+ * 与 danger（失败）两种——它不制造第三种语义。
+ */
+
+.rollback {
+  flex: none;
+  padding: 10px 20px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-0);
+}
+
+.rollback:empty {
+  display: none;
+}
+
+.rb-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: 6px;
+}
+
+.rb-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rb-head .hint {
+  color: var(--ink-2);
+  font-size: 11px;
+  text-align: right;
+}
+
+.rb-line {
+  margin: 0 0 4px;
+  color: var(--ink-0);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.rb-line b {
+  font-weight: 600;
+}
+
+.rb-line code,
+.rb-fine code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.rb-fine {
+  margin: 2px 0;
+  color: var(--ink-2);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+/* 改动清单：**与上面的 changed paths 同一套 chip**，不另造语汇。 */
+.rb-diff {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.rb-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--ink-1);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.rb-sub .count {
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.rb-undo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 4px;
+  padding: 0;
+  max-height: 132px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.rb-undo li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-1);
+  font-size: 11px;
+}
+
+.rb-undo .chip {
+  flex: none;
+}
+
+.rb-undo code {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 52%;
+  overflow: hidden;
+  color: var(--ink-0);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* **"这一拍里有没有它"是紧跟在路径后面的短注**：不进 `flex: 1` 的抽取，
+   也不靠 `margin-left:auto`——它属于这条路径，不属于整行。 */
+.rb-back {
+  flex: none;
+  max-width: 46%;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rb-back.gone {
+  color: var(--danger);
+}
+
+/* 表单：**名字 + 一个动作**。动作是绿的，因为它是"建立"而不是"破坏"。 */
+.rb-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.rb-field {
+  display: flex;
+  flex: 1;
+  min-width: 200px;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--ink-2);
+  font-size: 10.5px;
+}
+
+.rb-field input {
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--ink-0);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.rb-field input:disabled {
+  background: var(--surface-1);
+}
+
+.rb-go {
+  border-color: var(--signal);
+  background: var(--signal);
+  color: var(--signal-on);
+}
+
+.rb-go:hover:not(:disabled) {
+  background: var(--signal-hover);
+}
+
+.rb-go[disabled] {
+  border-color: var(--line);
+  background: var(--surface-1);
+  color: var(--ink-2);
+}
+
+/* **"已经在这里了"必须说话**：禁用一个按钮却不解释，等于让人怀疑它坏了。 */
+.rb-why {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--ink-1);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* 三态：running / done / failed。**空不是其中任何一种。** */
+.rb-state {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.rb-running {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-style: dashed;
+  color: var(--ink-1);
+}
+
+.rb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--signal);
+}
+
+.rb-done {
+  border-color: var(--signal);
+  background: var(--signal-soft);
+}
+
+.rb-done > b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--signal-active);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rb-failed {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.rb-failed > b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rb-error {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink-0);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.rb-idle {
+  border-style: dashed;
+  background: transparent;
+}
+
+/* 坐标表：名字 / 路径 / manifest / 两个快照。**全部是代码字体**——它们是坐标。 */
+.rb-fields {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 2px 8px;
+  margin: 0 0 4px;
+}
+
+.rb-fields dt {
+  color: var(--ink-2);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rb-fields dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-0);
+  font-size: 11px;
+}
+
+.rb-fields code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.rb-path {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* 交给 Eval 的那一步：**起点可以选**，这是 CIEL 的 checkpoint。 */
+.rb-handoff {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
 /* ------------------------------------------------------------- empty states */
 
 .empty {
@@ -1563,7 +2131,8 @@ input[type="range"].range:focus-visible {
 
   .step,
   .changes,
-  .scrub {
+  .scrub,
+  .rollback {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
   }

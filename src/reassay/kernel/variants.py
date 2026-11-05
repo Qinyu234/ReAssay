@@ -32,12 +32,21 @@
 对比要能归因。如果变体本身引入随机（比如随机丢写），同一份输入跑两次
 结果不同，差异就不再是"变量造成的"。所以这里的变体都**确定地**改变
 一个可观察量，且效果与输入一一对应。
+
+## `model-replay` 为什么也在同一张表里
+
+它换的不是一个会改世界的工具，而是**模型那一步**：不发任何请求，交回父线
+记下的那一份回答（`modelwire`）。把它放进同一张表，是因为它对实验面板说的是
+同一句话——"**换上它之后，什么可观察地为真**"：可观察到的是"一个请求都没发、
+结果与父线一致"。它也因此和别的变体走同一条路：`api._handler_for` 取当前实现，
+`swap_tool` 登记新版本，授权的 subject/version 语义一模一样。
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from .session import Handler, HandlerContext, HandlerResult, _handle_write
 
@@ -128,6 +137,99 @@ def _suffixed(original: Handler) -> Handler:
     return handler
 
 
+def _replayed(original: Handler) -> Handler:
+    """**不发任何请求，直接交回父线记下的那一份回答。**
+
+    ## 为什么它长得像"只读工具钉住"
+
+    `backtest._pin_observations` 换掉只读能力的处理器：不读工作区，按父线事实里的
+    `artifact` 从对象库取回。这里一模一样，只是被钉住的是**模型**：
+    按**回放键**（请求内容 + checkpoint，见 `modelwire.ModelCall`）从父线记下的
+    `MODEL_CALL` 里取回回答，`result.data` 就是当时那份答复。
+
+    ## checkpoint 从哪来
+
+    `context.base_snapshot` —— 这条指令依据的那个世界（X-5）。CIEL 的 Assumption A.2
+    要求两条臂从**同一个 checkpoint** 出发，所以它必须进键：同一个问题在另一条
+    历史上问的，不是同一次配对。取不到父线在世界里的回答时，`modelwire` 会报
+    `checkpoint_mismatch` 或 `no_record`，**不会**退到"随便哪条历史的那份"。
+
+    ## 父线在哪
+
+    处理器拿不到 gateway，但 `workspace` 带着它的状态目录
+    （`state_dir` / `root`，哪个在就用哪个）。记录库在 `<父线状态目录>/model_calls/`，
+    事实链在同一目录的 `facts.jsonl`——**与 `_pin_observations` 认同一个状态目录**。
+
+    ## 对不上就抛，不换一份顶上
+
+    父线没记过这个问题的回答、或记录本身是在回放里录的，就抛
+    `modelwire.ReplayMismatch`。它不会被吞成 `failed`：`session.submit` 对
+    观察失败是记一条 `FAILURE` 事实、交回一个 `Result`，那样"对不上"看起来
+    只是"这一步没读到"——而实际上它是"这条历史答不了这个问题"，
+    两者对调用方的意思完全不同。
+
+    ## 为什么"不发请求"是可以证明的
+
+    这个处理器**没有下游**。它只读父线的事实文件与记录库，构造时连一个
+    client 都不需要——所以它不可能凭空发一次调用：没有可发的东西。
+    """
+
+    marker = "replayed by variant model-replay"
+
+    def handler(context: HandlerContext) -> HandlerResult:
+        from . import modelwire  # noqa: PLC0415 — 只在真的被换上来时导入
+
+        root = _parent_state(context)
+        if root is None:
+            raise modelwire.ReplayMismatch(
+                "no_record",
+                "model-replay 找不到父线状态目录：它要按父线记下的调用回放，"
+                "而工作区没带任何状态目录。",
+            )
+        client = modelwire.replay_live(
+            modelwire.Transcript.open(root / "model_calls"),
+            modelwire.read_model_calls(root / "facts.jsonl"),
+            at=0.0,
+        )
+        call = modelwire.CallingClient(subject=context.request.subject).call(
+            (modelwire.Message(role="user", content=context.request.command or ""),),
+            model=_model_of(context),
+            checkpoint=context.base_snapshot,
+        )
+        reply = client.send(call)
+        return HandlerResult(
+            detail=f"{marker}: {len(reply.text)} 字符",
+            data=reply.text.encode("utf-8"),
+        )
+
+    return handler
+
+
+def _parent_state(context: HandlerContext) -> Path | None:
+    """处理器能看见的**状态目录**。没有就是 `None`——那时只能报"回放不了"。"""
+    for name in ("state_dir", "root"):
+        value = getattr(context.workspace, name, None)
+        if isinstance(value, (str, Path)) and str(value):
+            return Path(value)
+    return None
+
+
+def _model_of(context: HandlerContext) -> str:
+    """回放哪一个模型。**顺序固定**，因为回放键就是按它算的。
+
+    1. 请求参数里显式给的 `model=`；
+    2. 能力名本身（`model`）——那是这条请求唯一稳定的名字。
+
+    **不算**"父线当时用的是哪个模型"：那正是回放要交回的东西的一部分。
+    在这里去读父线，等于用答案来算问题。
+    """
+    explicit = context.request.argument("model")
+    if explicit:
+        return explicit
+    capability = getattr(context.capability, "name", None)
+    return str(capability) if capability else "model"
+
+
 #: **唯一的那张表。** 加变体就是加一行——名字一经发布不要改，
 #: 因为实验记录里存的是它（改成另一个名字，旧记录就指不到实现了）。
 _VARIANTS: tuple[Variant, ...] = (
@@ -148,6 +250,16 @@ _VARIANTS: tuple[Variant, ...] = (
             "用来验证统计能看见纯增量。"
         ),
         build=_suffixed,
+    ),
+    Variant(
+        name="model-replay",
+        capability="model",
+        documented=(
+            "换上它之后：模型这一步不发任何请求，直接交回父线记下的那一份回答，"
+            "所以结果与父线一致（零差异）；父线没记过这个请求时显式报"
+            " ReplayMismatch，不换一份顶上。"
+        ),
+        build=_replayed,
     ),
 )
 

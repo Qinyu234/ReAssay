@@ -53,6 +53,8 @@ from .fork import (
     ForkError,
     ForkTree,
     StackedObjectStore,
+    check_fork_name,
+    fork_name,
     open_fork_tree,
     read_manifest,
     restore_fork_workspace,
@@ -227,12 +229,15 @@ def open_fork(
     parent_dir = Path(parent.state_dir).resolve()
     base = parent.kernel.workspace.snapshot(snapshot_id)
     now = (clock or time.time)()
+    # **名字先校验、再建树**：`open_fork_tree` 会自己再校验一次（单一落点），
+    # 这里提前一步是为了让"名字不合法"在动磁盘之前就失败。
+    clean = check_fork_name(name) if name is not None else fork_name(snapshot_id)
     tree = open_fork_tree(
         parent_state=parent_dir,
         base_snapshot=base,
         paths=parent.kernel.workspace.paths,
         created_at=now,
-        name=name,
+        name=clean,
     )
     layout = StatePaths(tree.root)
     store = StackedObjectStore(

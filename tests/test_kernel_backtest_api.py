@@ -210,18 +210,21 @@ def test_backtests_are_listed_after_being_run(tmp_path: Path) -> None:
 # ---------------------------------------------------------------- 改名：export
 
 
-def test_the_old_fork_route_is_gone(tmp_path: Path) -> None:
-    """**旧的 fork 路由不再存在**：它做的事其实是导出。"""
+def test_the_fork_route_is_a_fork_again_not_an_export(tmp_path: Path) -> None:
+    """**`/forks` 与 `/exports` 是两件事**（2026-11-05 恢复）。
+
+    2026-11-04 把旧的那个"铺文件"改名为 `exports`，于是 `/forks` 整个消失了。
+    现在 `/forks` 回来了，但它指的是**能继续执行的那种 fork**（H7）：
+    建 manifest、有自己的链，父线一个字节不动。细则见
+    `test_kernel_rollback_fork.py`；这里只钉"两条路由各行其道"。
+    """
     api, gateway, _ = _api(tmp_path)
     base = _write(gateway, "s\n")
-    with pytest.raises(ApiError) as caught:
-        api.dispatch(
-            "POST",
-            f"/v1/snapshots/{base}/forks",
-            b"{}",
-            subject=WHOM,
-        )
-    assert caught.value.status == 404
+    body = _post(api, f"/v1/snapshots/{base}/forks", {})
+    assert body["fork"].startswith("fork-")
+    assert body["base_ordinal"] > 0
+    # **export 名下的东西没被这条路由弄出来**。
+    assert not (gateway.state_dir / "exports").exists()
 
 
 def test_export_route_exists(tmp_path: Path) -> None:

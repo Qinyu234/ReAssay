@@ -74,6 +74,7 @@ __all__ = [
     "ForkManifest",
     "ForkTree",
     "StackedObjectStore",
+    "check_fork_name",
     "fork_name",
     "open_fork_tree",
     "read_manifest",
@@ -262,6 +263,26 @@ def _check_parent(parent_dir: Path) -> None:
         return
 
 
+def check_fork_name(name: str) -> str:
+    """校验并返回 fork 名。**名字里的每一条限制只有一个落点。**
+
+    `open_fork_tree` 建目录时用它，`Gateway.open_fork_node` 在**报告之前**
+    也用它——否则一个非法名字会先报成功、建目录时才失败，那等于"一半的 fork"。
+    """
+    clean = name.strip()
+    if (
+        "/" in clean
+        or "\\" in clean
+        or clean in ("", ".", "..")
+        or clean != name
+        or not clean.isprintable()
+    ):
+        raise ForkError(
+            f"fork 名 {name!r} 不合法：不能含路径分隔符、首尾空白或不可打字符。"
+        )
+    return clean
+
+
 def open_fork_tree(
     *,
     parent_state: str | Path,
@@ -275,6 +296,9 @@ def open_fork_tree(
 
     `objects/` 与 `snapshots.jsonl` 等到**第一次真正写入**时由 `persist.open_fork`
     创建——"看了一眼但什么都没做"的 fork 不应该留下半个状态目录。
+
+    **目标已存在就直接拒绝**（含"空目录也算占用"）。`target` 取 `resolve()`
+    之后再比父目录——名字是调用方给的，`..` 与符号链接都不该把它带出 `forks/`。
     """
     parent_dir = Path(parent_state).resolve()
     _check_parent(parent_dir)
@@ -283,14 +307,16 @@ def open_fork_tree(
         if forks_root is not None
         else parent_dir / "forks"
     )
-    clean = name or fork_name(base_snapshot.snapshot_id)
-    if "/" in clean or "\\" in clean or clean in ("", ".", ".."):
-        raise ForkError(f"fork 名 {clean!r} 不能含路径分隔符。")
+    clean = check_fork_name(name) if name is not None else fork_name(
+        base_snapshot.snapshot_id
+    )
     target = (root_dir / clean).resolve()
     if target.parent != root_dir:
         raise ForkError(f"fork 名 {clean!r} 不能逃出 forks 目录。")
-    if target.exists() and any(target.iterdir()):
-        raise ForkError(f"fork 目标 {target} 已存在且非空。")
+    # **存在就不行**，空目录也不行：空目录多半是上一次失败留下的壳，
+    # 复用它会让两棵树的 manifest 抢同一个目录。
+    if target.exists():
+        raise ForkError(f"fork 目标 {target} 已存在。")
     flat_paths = tuple(sorted(str(item) for item in paths))
     if not flat_paths:
         raise ForkError("fork 必须带上路径范围。")

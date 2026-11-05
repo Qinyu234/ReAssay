@@ -415,3 +415,141 @@ def test_a_stranger_cannot_resume_someone_elses_approval(
             subject="model:other",
         )
     assert caught.value.status == 403
+
+
+# ------------------------------------------------- 收件箱（`/assay` 的待我决定）
+
+
+def _pending(api: Api, command: str) -> str:
+    """让模型发一条没有授权的指令 → 拿回审批单 id（状态是 pending）。"""
+    approval_id = _json(
+        api.dispatch(
+            "POST",
+            "/v1/commands",
+            json.dumps({"command": command}).encode("utf-8"),
+            subject="model:planner",
+        )
+    )["approval_id"]
+    assert isinstance(approval_id, str) and approval_id.startswith("ap_")
+    return approval_id
+
+
+def test_the_pending_filter_is_what_the_inbox_asks_for(tmp_path: Path) -> None:
+    """**`/assay` 的"待我决定"只问 `state=pending`。**
+
+    这一条钉的是那个过滤的口径：`approved` 还在队列里（`open` 会带它），
+    但它已经不是"在等我"了——它等的是有人按 Run once。
+    """
+    api = _api(tmp_path)
+    still_waiting = _pending(api, 'write docs/a.md "x"')
+    decided = _pending(api, 'write docs/b.md "y"')
+    api.dispatch(
+        "POST",
+        f"/v1/approvals/{decided}/decide",
+        json.dumps({"decision": "approved", "comment": "ok"}).encode("utf-8"),
+        subject="human:web",
+    )
+
+    pending = _json(
+        api.dispatch("GET", "/v1/approvals?state=pending", b"", subject="human:web")
+    )
+    open_ = _json(
+        api.dispatch("GET", "/v1/approvals?state=open", b"", subject="human:web")
+    )
+
+    assert [row["approval_id"] for row in pending["approvals"]] == [still_waiting]
+    assert {row["approval_id"] for row in open_["approvals"]} == {
+        still_waiting,
+        decided,
+    }
+
+
+def test_a_pending_row_carries_everything_the_card_shows(tmp_path: Path) -> None:
+    """**卡片要的五个字段全在列表里**：指令原文、能力、目标、申请人、到期时刻。
+
+    缺任何一个，前端就得再问一次后端——那是不想加的额外请求。
+    """
+    api = _api(tmp_path)
+    approval_id = _pending(api, 'write docs/a.md "x"')
+
+    listed = _json(
+        api.dispatch("GET", "/v1/approvals?state=pending", b"", subject="human:web")
+    )
+    row = listed["approvals"][0]
+
+    assert row["approval_id"] == approval_id
+    assert row["command"] == 'write docs/a.md "x"'
+    assert row["capability"] == "write"
+    assert row["target"] == "docs/a.md"
+    assert row["subject"] == "model:planner"
+    assert row["state"] == "pending"
+    # 倒计时 = `expires_at - now`，两边都得有数值才能算。
+    assert isinstance(row["expires_at"], (int, float))
+    assert row["expires_at"] > row["requested_at"]
+
+
+def test_the_inbox_can_decide_with_a_comment(tmp_path: Path) -> None:
+    """界面上"批/拒"按钮就是这一条：`decide` 带 `comment`，从 pending 出去。"""
+    api = _api(tmp_path)
+    approval_id = _pending(api, "delete_path docs/a.md")
+
+    denied = _json(
+        api.dispatch(
+            "POST",
+            f"/v1/approvals/{approval_id}/decide",
+            json.dumps({"decision": "denied", "comment": "别删这个"}).encode("utf-8"),
+            subject="human:web",
+        )
+    )
+
+    assert denied["state"] == "denied"
+    assert denied["comment"] == "别删这个"
+    assert denied["decided_by"] == "human:web"
+    # 拒了就不在"待我决定"里了。
+    listed = _json(
+        api.dispatch("GET", "/v1/approvals?state=pending", b"", subject="human:web")
+    )
+    assert listed["count"] == 0
+
+
+def test_the_judgement_is_written_down_not_just_acted_on(tmp_path: Path) -> None:
+    """**理由必须落盘**（2026-11-05 人类：CIEL 的 authorization constraint，判定者是人）。
+
+    CIEL 里一次"干预值不值得"的判断要有证据。落在本仓库就是：单子里写着
+    **为什么来问**（`reason`：哪条判据挡下的），决定里写着**凭什么批/拒**
+    （`comment`），两者都追加在 `approvals.jsonl` 里，`export` 能带走。
+
+    这条钉的是"两者都在"，而不是"接口接受 comment"——后者不落盘也照样 200。
+    """
+    api = _api(tmp_path)
+    approval_id = _pending(api, "delete_path docs/a.md")
+
+    asked = _json(
+        api.dispatch("GET", "/v1/approvals?state=pending", b"", subject="human:web")
+    )["approvals"][0]
+    # 为什么来问：没有覆盖这次调用的授权（`no_grant`）——判定人要知道是哪条判据挡的。
+    assert asked["reason"].strip() != ""
+    assert "no_grant" in asked["reason"]
+    # 判定要引用得上的东西：操作是 `delete_path`，路径是 `docs/a.md`。
+    assert asked["capability"] == "delete_path"
+    assert asked["target"] == "docs/a.md"
+
+    api.dispatch(
+        "POST",
+        f"/v1/approvals/{approval_id}/decide",
+        json.dumps(
+            {"decision": "approved", "comment": "确认是过期草稿，可以删"}
+        ).encode("utf-8"),
+        subject="human:web",
+    )
+
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "approvals.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    decided = [row for row in rows if row["kind"] == "decided"]
+    assert len(decided) == 1
+    assert decided[0]["approval_id"] == approval_id
+    assert decided[0]["comment"] == "确认是过期草稿，可以删"
+    assert decided[0]["decided_by"] == "human:web"
