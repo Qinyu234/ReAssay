@@ -51,4 +51,4 @@
 - `docs/00-product.md` 保留定位、用户、价值排序、MVP 硬指标与「犹豫时问一句」；演进路线以本文件为准。
 - `docs/09-eval-contract.md` 记统计层为何剪除；基础 AB 测试的边界见本文件阶段 1。
 - `src/reassay/`、`web/`、`tests/` 冻结保留，**不删除**；等 Go 侧覆盖到同等能力再决定处置。
-- `go/contract_test.go` 由另一路协作方维护，钉的是不变量而不是实现细节；`go/main.go` 改动后它以 `go test ./go/` 作为旁证。
+- 测试由另一路协作方维护，均不碰主代码：`go/contract_test.go`（不变量）、`go/fuzz_test.go`（5 个原生 fuzz）、`go/http_test.go`（10 个 HTTP 黑盒）。验证入口：`bash scripts/go_quality.sh`（契约 + fuzz + 9 个变异体 + CC 报告）、`bash go/build.sh`（测试门禁 + 单 exe）。已实测：`-smoke` 全通过、真实进程 HTTP 全端点、`-read` 纯 JSON 读取、`go:embed` UI 在 exe 内。
