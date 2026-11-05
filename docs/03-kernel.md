@@ -20,7 +20,7 @@
 | 闭环 | `fork` `emitter` `backtest` | 快照 fork、事件发射、换工具重跑、diff、归因 |
 | 证据 | `facts` `evidence` | 哈希链、结构核验 |
 
-2026-11-05 晚：统计/实验层（`experiments` `experiment` `variants` `modelwire`）整条剪除；注册面 `calls.py` 随后剪除。按「零产品调用路径」判据，内核已剪到头。
+2026-11-05 晚：统计/实验层与 `calls.py` 已剪除；按零调用方判据，内核已剪到头。
 
 撤销：`commands.py` 写 forward/reverse 两张只增表，逆元在**执行时**由写工具构造；`rollback.py` 逆序重放，授权照判、被拒即停。快照不每步必存，`Gateway.open` 靠重放 forward 表回到当前。
 
