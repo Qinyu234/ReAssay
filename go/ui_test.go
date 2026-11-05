@@ -68,12 +68,46 @@ func TestStaticAssetsAreEmbeddedInTheBinary(t *testing.T) {
 		want string
 	}{
 		{"/static/htmx.min.js", "htmx"},
-		{"/static/style.css", "--bg"},
+		{"/static/style.css", "--surface-0"},
 	}
 	for _, tc := range cases {
 		status, body := getBody(t, ts, tc.path)
 		if status != http.StatusOK || !strings.Contains(body, tc.want) {
 			t.Fatalf("%s must be served from the embedded FS, got %d / %q", tc.path, status, body[:min(len(body), 80)])
+		}
+	}
+}
+
+// The UI is a port of the accepted design package
+// (docs/design/assets/tokens/tokens.json, light-first, deep-teal signal).
+// This test exists because a previous rewrite silently replaced it with an
+// ad-hoc GitHub-dark palette. Visual tokens are a contract, not a preference.
+func TestUIHonoursDesignSystem(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	status, css := getBody(t, ts, "/static/style.css")
+	if status != http.StatusOK {
+		t.Fatalf("stylesheet must be served, got %d", status)
+	}
+	for _, want := range []string{
+		"color-scheme: light",
+		"--surface-0: #fafaf8",
+		"--signal: #0e6b5c",
+		"--font-mono",
+		"prefers-reduced-motion",
+	} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("stylesheet lost design token %q", want)
+		}
+	}
+	for _, banned := range []string{"#0d1117", "#58a6ff", "#161b22"} {
+		if strings.Contains(css, banned) {
+			t.Fatalf("stylesheet reintroduced the ad-hoc dark palette: %q", banned)
+		}
+	}
+	for _, path := range []string{"/", "/edit", "/brief"} {
+		status, body := getBody(t, ts, path)
+		if status != http.StatusOK || !strings.Contains(body, "/static/style.css") {
+			t.Fatalf("%s must use the shared design system, got %d", path, status)
 		}
 	}
 }

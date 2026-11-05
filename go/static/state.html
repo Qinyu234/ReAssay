@@ -1,22 +1,38 @@
 {{define "state"}}
-<div class="toolbar">
-  <button type="button" hx-get="/ui/state" hx-target="#state" hx-swap="innerHTML">Refresh state</button>
-  <span class="muted">Read-only views. Refreshing does not write history.</span>
-</div>
-<div class="grid">
-  <section class="card">
-    <h2>Snapshot chain</h2>
-    <table>
-      <thead><tr><th>id</th><th>parent</th><th>origin</th></tr></thead>
-      <tbody>{{range .Snapshots}}<tr><td><code>{{short .ID}}</code></td><td><code>{{short .Parent}}</code></td><td>{{.Origin}}</td></tr>{{end}}</tbody>
-    </table>
-  </section>
-  <section class="card">
-    <h2>Runs</h2>
-    <table>
-      <thead><tr><th>arm</th><th>tool</th><th>mode</th><th>inputs</th></tr></thead>
-      <tbody>{{range .Runs}}<tr><td>{{.Arm}}</td><td>{{.Tool}}</td><td>{{.Mode}}</td><td>{{len .Samples}} ({{.InputOrigin}})</td></tr>{{end}}</tbody>
-    </table>
-  </section>
-</div>
+<section class="block">
+  <div class="block-head">
+    <h2>State</h2>
+    <button class="btn btn-sm" type="button" hx-get="/ui/state" hx-target="#state" hx-swap="innerHTML">Refresh</button>
+  </div>
+  <p class="block-note">Read-only views. Refreshing does not write history.</p>
+</section>
+
+<section class="block">
+  <h2>Snapshot chain</h2>
+  {{if .Snapshots}}
+  <table class="compact">
+    <thead><tr><th>id</th><th>parent</th><th>origin</th></tr></thead>
+    <tbody>{{range .Snapshots}}<tr>
+      <td><code>{{short .ID}}</code></td><td><code>{{short .Parent}}</code></td><td>{{.Origin}}</td>
+    </tr>{{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">None yet.</p>{{end}}
+</section>
+
+<section class="block">
+  <h2>Runs</h2>
+  {{if .Runs}}
+  <table class="compact">
+    <thead><tr><th>arm</th><th>tool</th><th>mode</th><th>inputs</th></tr></thead>
+    <tbody>{{range .Runs}}<tr>
+      <td>{{.Arm}}</td><td>{{.Tool}}</td><td>{{.Mode}}</td><td>{{len .Samples}} <span class="muted">({{.InputOrigin}})</span></td>
+    </tr>{{end}}</tbody>
+  </table>
+  {{else}}<p class="empty">None yet.</p>{{end}}
+</section>
+
+<section class="block">
+  <h2>Format</h2>
+  <p class="block-note">v{{.FormatVersion}} · content-addressed objects + append-only journal. Readable without starting this program.</p>
+</section>
 {{end}}

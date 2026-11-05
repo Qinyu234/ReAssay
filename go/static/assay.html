@@ -8,46 +8,106 @@
 <script src="/static/htmx.min.js" defer></script>
 </head>
 <body hx-boost="true">
-<header>
-  <div class="brand">Reassay</div>
-  <nav>
-    <a class="active" href="/">Assay</a>
+
+<div class="topbar">
+  <div class="brand"><span class="brand-mark">R</span> Reassay</div>
+  <nav class="faces" aria-label="Faces">
+    <a class="on" href="/" aria-current="page">Assay</a>
     <a href="/edit">Edit</a>
     <a href="/brief">Brief</a>
   </nav>
-  <div class="meta">format v{{.FormatVersion}} · local only</div>
-</header>
+  <div class="spacer"></div>
+  <div class="status"><span class="dot"></span> local <span class="mono">· format v{{.FormatVersion}}</span></div>
+</div>
 
-<main>
-  <section class="card lead">
-    <h1>Paired intervention</h1>
-    <p class="lede">Same checkpoint, same inputs, one swapped implementation. Evidence only — never a verdict.</p>
-    <form hx-post="/ui/backtests" hx-target="#report" hx-swap="innerHTML">
-      <label>Variant
-        <select name="variant">
-          {{range .Variants}}<option value="{{.Name}}">{{.Name}} — {{.Capability}}{{if eq .Name $.Baseline}} (baseline){{end}}</option>{{end}}
-        </select>
-      </label>
-      <label>Mode
-        <select name="mode">
-          <option value="replay">replay — pinned inputs</option>
-          <option value="explore">explore — fresh inputs</option>
-        </select>
-      </label>
-      <button type="submit">Run paired test</button>
-    </form>
-    <p class="muted">htmx swaps only the report below. No client-side state, no TypeScript.</p>
-  </section>
+<div class="shell">
 
-  <div id="report">{{template "report" .}}</div>
+  <aside class="rail">
+    <section class="block">
+      <h2>Checkpoint chain</h2>
+      <p class="block-note">Read-only. Each frame is content-addressed; replay never writes a new one.</p>
+      <div class="chain">
+        {{range $i, $s := .Snapshots}}
+        <div class="chain-item {{if eq $i 0}}on{{end}}">
+          <span class="chain-ord">{{$i}}</span>
+          <span class="chain-id" title="{{$s.ID}}">{{short $s.ID}}</span>
+          <span class="chain-meta">
+            <span>{{$s.Origin}}</span>
+            {{if eq $i 0}}<span class="tag">checkpoint</span>{{end}}
+          </span>
+        </div>
+        {{else}}
+        <p class="empty">No snapshots yet.</p>
+        {{end}}
+      </div>
+    </section>
 
-  <div id="state">{{template "state" .}}</div>
+    <section class="block">
+      <h2>Closed variants</h2>
+      <p class="block-note">Names only. The browser never supplies implementation code.</p>
+      <div class="vlist">
+        {{range .Variants}}
+        <div class="vrow">
+          <span>{{.Name}}{{if eq .Name $.Baseline}} <span class="tag">baseline</span>{{end}}</span>
+          <span class="cap">{{.Capability}}</span>
+        </div>
+        {{end}}
+      </div>
+    </section>
+  </aside>
 
-  <section class="card">
-    <h2>Declared stubs</h2>
-    <p class="muted">These are deliberately empty and must not be mistaken for implemented controls.</p>
-    <ul>{{range .Stubs}}<li><strong>{{.ID}}</strong> — {{.Status}}: {{.Why}}</li>{{end}}</ul>
-  </section>
-</main>
+  <main class="work">
+    <header class="work-head">
+      <div class="kicker">01 / paired intervention</div>
+      <h1>Same checkpoint. One variable changed.</h1>
+      <p class="lede">Replay the factual arm from one addressable snapshot, swap a single tool version, then read the difference. Evidence only — the runtime never answers which one you should choose.</p>
+    </header>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Run a paired test</h2>
+        <span class="sub">baseline → variant</span>
+      </div>
+      <div class="panel-body">
+        <form class="run" hx-post="/ui/backtests" hx-target="#report" hx-swap="innerHTML">
+          <label class="field">
+            <span>Variant</span>
+            <select name="variant">
+              {{range .Variants}}<option value="{{.Name}}">{{.Name}} — {{.Capability}}{{if eq .Name $.Baseline}} (baseline){{end}}</option>{{end}}
+            </select>
+          </label>
+          <label class="field">
+            <span>Input mode</span>
+            <select name="mode">
+              <option value="replay">replay — pinned inputs</option>
+              <option value="explore">explore — fresh inputs</option>
+            </select>
+          </label>
+          <button class="btn btn-primary" type="submit">Run paired test</button>
+        </form>
+      </div>
+      <div class="panel-foot">htmx swaps only the report below. No client-side state, no TypeScript.</div>
+    </section>
+
+    <div id="report">{{template "report" .}}</div>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Declared stubs</h2><span class="sub">not implemented</span></div>
+      <div class="panel-body">
+        <div class="notice">
+          <p>Deliberately empty. These must not be mistaken for implemented controls.</p>
+          <ul class="stub-list">
+            {{range .Stubs}}<li><strong>{{.ID}}</strong> — {{.Status}}: <span>{{.Why}}</span></li>{{end}}
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <aside class="inspector">
+    <div id="state">{{template "state" .}}</div>
+  </aside>
+
+</div>
 </body>
 </html>
