@@ -171,6 +171,22 @@ var Api = class {
     if (!response.ok) throw await errorOf(response);
     return await response.text();
   }
+  /**
+   * **一键跑一场实验**：起点 × 数据集 × 变量。
+   *
+   * `dataset.kind=history` 省略 `dataset` 就行——父线重放是最常见的用法。
+   * `fit` 要给 `rows`（每行一条动作）或 `benchmark`（爬来的题目集）。
+   *
+   * **带 `variables` 会被后端 400**（`handlers_required`）：HTTP 不认识
+   * Python 函数，所以它不拿一个假实现顶替"换了工具"。这个面板 accordingly
+   * 只跑基线，并把这条说清楚，而不是让按钮看起来能用。
+   */
+  experiment(order) {
+    return request("/v1/experiments", {
+      method: "POST",
+      body: JSON.stringify(order)
+    });
+  }
 };
 
 // src/chrome.ts
@@ -433,6 +449,11 @@ var grantsLoaded = null;
 var approvalsLoaded = null;
 var current = "";
 var tick = null;
+var experiment = null;
+var experimentError = "";
+var experimentBusy = false;
+var experimentRuns = 1;
+var experimentScript = "";
 var picker = null;
 var currentRange = ALL_TIME;
 function snapshotsInRange(rows, range) {
@@ -1059,29 +1080,104 @@ function execMarkup(row) {
 function paintEval() {
   const host = byId("eval");
   if (host === null) return;
-  const counts = {
-    succeeded: 0,
-    failed: 0,
-    denied: 0,
-    hangup: 0
-  };
-  for (const row of executions) counts[row.status] += 1;
-  const refusals = /* @__PURE__ */ new Map();
-  for (const row of executions) {
-    if (row.status !== "denied") continue;
-    const reason = row.refusal === "" || row.refusal === "none" ? "no reason recorded" : row.refusal;
-    refusals.set(reason, (refusals.get(reason) ?? 0) + 1);
-  }
-  const refusalRows = [...refusals.entries()].sort((a, b) => b[1] - a[1]).map(([reason, count]) => `<li><span>${esc(reason)}</span><b>${count}</b></li>`).join("");
-  const stats = ["succeeded", "failed", "denied", "hangup"].map((label) => `<div class="stat"><b>${counts[label]}</b><span>${label}</span></div>`).join("");
+  const here = selectedSnapshot();
+  const base = here?.snapshot_id ?? "";
+  const selectedNote = base === "" ? `<p class="empty">\u9009\u4E00\u62CD\u4F5C\u4E3A\u8D77\u70B9\uFF0C\u624D\u80FD\u8DD1\u5B9E\u9A8C\u3002</p>` : `<p class="eval-fine">\u8D77\u70B9 <code>${esc(base.slice(0, 12))}</code>${here === null ? "" : ` \xB7 step ${here.ordinal}`}</p>`;
+  const datasetNote = experimentScript.trim() === "" ? `<span class="eval-fine">\u91CD\u653E\u7236\u7EBF\uFF08history\uFF09</span>` : `<span class="eval-fine">\u81EA\u5B9A\u4E49\u6307\u4EE4\uFF08fit\uFF0C${experimentScript.split("\n").filter((line) => line.trim() !== "").length} \u6761\uFF09</span>`;
+  const button = experimentBusy ? `<button class="btn" type="button" disabled>Running\u2026</button>` : base === "" ? `<button class="btn" type="button" disabled title="\u5148\u9009\u4E00\u62CD\u4F5C\u4E3A\u8D77\u70B9">Run experiment</button>` : `<button class="btn" type="button" id="run-experiment">Run experiment</button>`;
   host.innerHTML = `
-    <div class="eval-grid">${stats}</div>
-    <p class="eval-fine">Derived from ${plural(executions.length, "execution")} returned by <code>/v1/view</code> (at most 50).</p>
-    <div class="eval-sub">Denial reasons</div>
-    ${refusalRows === "" ? `<p class="empty">No denials in this view.</p>` : `<ul class="refusal-list">${refusalRows}</ul>`}
-    <p class="eval-note">No evaluation runs yet \u2014 the frozen case table and result table are not implemented.</p>
-    <button class="btn" type="button" disabled
-      title="Run eval is unavailable: the frozen case table and result table are not implemented in this build.">Run eval</button>`;
+    ${selectedNote}
+    <div class="eval-sub">Dataset</div>
+    <div class="exp-controls">
+      <label class="exp-field">
+        <span>\u6BCF\u4EFD\u8F93\u5165\u8DD1\u51E0\u6B21</span>
+        <input id="exp-runs" type="number" min="1" max="20" value="${experimentRuns}" />
+      </label>
+      <div>${datasetNote}</div>
+      <label class="exp-field wide">
+        <span>\u81EA\u5B9A\u4E49\u6307\u4EE4\uFF08\u6BCF\u884C\u4E00\u6761\uFF1B\u7559\u7A7A = \u91CD\u653E\u7236\u7EBF\uFF09</span>
+        <textarea id="exp-script" rows="3" spellcheck="false"
+          placeholder='write docs/a.md "hello"'></textarea>
+      </label>
+    </div>
+    <div class="exp-actions">${button}</div>
+    ${experimentError === "" ? "" : `<p class="eval-note err">${esc(experimentError)}</p>`}
+    ${experiment === null ? "" : experimentMarkup(experiment)}`;
+  const script = byId("exp-script");
+  if (script !== null) {
+    script.value = experimentScript;
+    script.addEventListener("input", () => {
+      experimentScript = script.value;
+    });
+  }
+  const runs = byId("exp-runs");
+  if (runs !== null) {
+    runs.addEventListener("change", () => {
+      const parsed = Number.parseInt(runs.value, 10);
+      experimentRuns = Number.isFinite(parsed) && parsed >= 1 ? Math.min(parsed, 20) : 1;
+    });
+  }
+  byId("run-experiment")?.addEventListener("click", () => {
+    void runExperiment(base);
+  });
+}
+async function runExperiment(base) {
+  if (base === "" || experimentBusy) return;
+  experimentBusy = true;
+  experimentError = "";
+  paintEval();
+  try {
+    const lines = experimentScript.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+    const order = { base, name: "assay", ticks: experimentRuns };
+    if (lines.length > 0) {
+      order.dataset = {
+        kind: "fit",
+        rows: lines.map((command) => ({ command }))
+      };
+    }
+    experiment = await api.experiment(order);
+  } catch (error) {
+    experiment = null;
+    experimentError = error instanceof ApiError ? `${error.code}: ${error.message}` : String(error);
+  } finally {
+    experimentBusy = false;
+    paintEval();
+  }
+}
+function experimentMarkup(result) {
+  const arms = result.arms.map((arm) => {
+    const label = arm.baseline ? "baseline" : arm.variable ?? "?";
+    const diverged = arm.baseline ? "" : arm.diverged ? `<span class="badge diverged">diverged</span>` : `<span class="badge same">same</span>`;
+    const stats = arm.stats;
+    const changes = arm.diff === void 0 || arm.diff.length === 0 ? `<p class="empty">No file changes.</p>` : `<ul class="exp-changes">${arm.diff.map(
+      (row) => `<li><code>${esc(row.path)}</code>
+                   <span>${esc(row.kind)}</span>
+                   <b class="add">+${row.lines_added}</b>
+                   <b class="del">\u2212${row.lines_removed}</b></li>`
+    ).join("")}</ul>`;
+    return `<div class="exp-arm">
+        <div class="exp-arm-head"><b>${esc(label)}</b>${diverged}</div>
+        <div class="eval-grid">
+          <div class="stat"><b>${stats.steps}</b><span>steps</span></div>
+          <div class="stat"><b>${stats.refused}</b><span>refused</span></div>
+          <div class="stat"><b>${stats.changed_files}</b><span>files</span></div>
+          <div class="stat"><b>${stats.lines_added}</b><span>lines +</span></div>
+          <div class="stat"><b>${stats.lines_removed}</b><span>lines \u2212</span></div>
+        </div>
+        ${arm.detail === "" ? "" : `<p class="eval-note err">${esc(arm.detail)}</p>`}
+        ${changes}
+      </div>`;
+  }).join("");
+  const warning = result.unstable ? `<p class="eval-note warn">\u57FA\u7EBF\u81EA\u5DF1\u5C31\u6539\u4E86\u4E1C\u897F \u2014\u2014 \u8FD9\u4E2A\u8D77\u70B9\u4E0A\u7684\u91CD\u8DD1\u4E0D\u7A33\u5B9A\uFF0C
+       \u4E0B\u9762\u7684\u5BF9\u6BD4\u53EA\u80FD\u5F53\u4F5C\u53C2\u8003\u3002</p>` : "";
+  return `<div class="exp-result">
+    ${warning}
+    <p class="eval-fine">${result.dataset.kind} \xB7 ${result.mode} \xB7
+      ${plural(result.arms.length, "arm")}</p>
+    ${arms}
+    <p class="eval-fine">These are counts, not scores: this build records how much
+      changed, not whether it was better.</p>
+  </div>`;
 }
 function paintSelection() {
   paintStep();

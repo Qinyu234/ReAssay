@@ -3,6 +3,8 @@ import type {
   ApprovalRow,
   CommandRequest,
   ExecutionDetail,
+  ExperimentRequest,
+  ExperimentResult,
   ForkResult,
   GrantList,
   GrantRow,
@@ -239,5 +241,22 @@ export class Api {
     );
     if (!response.ok) throw await errorOf(response);
     return await response.text();
+  }
+
+  /**
+   * **一键跑一场实验**：起点 × 数据集 × 变量。
+   *
+   * `dataset.kind=history` 省略 `dataset` 就行——父线重放是最常见的用法。
+   * `fit` 要给 `rows`（每行一条动作）或 `benchmark`（爬来的题目集）。
+   *
+   * **带 `variables` 会被后端 400**（`handlers_required`）：HTTP 不认识
+   * Python 函数，所以它不拿一个假实现顶替"换了工具"。这个面板 accordingly
+   * 只跑基线，并把这条说清楚，而不是让按钮看起来能用。
+   */
+  experiment(order: ExperimentRequest): Promise<ExperimentResult> {
+    return request<ExperimentResult>("/v1/experiments", {
+      method: "POST",
+      body: JSON.stringify(order),
+    });
   }
 }

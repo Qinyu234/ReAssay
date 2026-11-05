@@ -303,3 +303,92 @@ export interface SnapshotMomentList {
   count: number;
   snapshots: SnapshotMoment[];
 }
+
+// ---------------------------------------------------------------- experiments
+
+/** 拟合数据里的一行（`kernel/experiment.py` 的 `from_rows`）。 */
+export interface FitRow {
+  command: string;
+  /** 绝对时刻（秒）。与 `delta_ms` 二选一。 */
+  at?: number;
+  /** 相对上一条的间隔（毫秒）。给了就以它为准。 */
+  delta_ms?: number;
+  subject?: string;
+  /** `true` 排出 `REFUSE` 而不是 `ACT`——被拒也是模式的一部分。 */
+  refused?: boolean;
+  reason?: string;
+}
+
+export interface ExperimentRequest {
+  base: string;
+  name?: string;
+  dataset?: {
+    kind: "history" | "fit";
+    /** `kind=fit` 时二选一。 */
+    rows?: FitRow[];
+    benchmark?: unknown;
+    detail?: string;
+  };
+  /** 带变量的实验需要注入 Python 实现；HTTP 入口会 400。 */
+  variables?: { name: string; capability: string }[];
+  ticks?: number;
+}
+
+/**
+ * 一条臂的**客观**统计。
+ *
+ * 没有一个数字需要价值判断：改了哪些文件、增删几行、几步、几次被拒。
+ * 准确率 / 胜率**不在这里**——那需要一个"期望结果"，是另一件事。
+ */
+export interface ArmStats {
+  steps: number;
+  refused: number;
+  changed_files: number;
+  added: number;
+  removed: number;
+  modified: number;
+  lines_added: number;
+  lines_removed: number;
+}
+
+/** 内容级差异的一行（`experiments.diff_detail`）。 */
+export interface DiffDetailRow {
+  path: string;
+  kind: "added" | "removed" | "modified";
+  before_lines: number;
+  after_lines: number;
+  lines_added: number;
+  lines_removed: number;
+  truncated: boolean;
+}
+
+export interface ArmRow {
+  variable: string | null;
+  baseline: boolean;
+  stats: ArmStats;
+  /** 与基线是不是**同一条轨迹**（按内容判，不按改了哪个文件判）。 */
+  diverged: boolean;
+  detail: string;
+  outcome: {
+    fork: string;
+    base_snapshot: string;
+    result_snapshot: string;
+    children: number;
+    changed: boolean;
+    changes: { path: string; kind: string }[];
+    schedule: unknown;
+    conclusion: unknown;
+    results: { status: string; refusal: string; detail: string; snapshot: string }[];
+  };
+  diff?: DiffDetailRow[];
+}
+
+export interface ExperimentResult {
+  name: string;
+  base: string;
+  mode: string;
+  dataset: { kind: string; detail: string };
+  /** 基线自己就有差异 ⇒ 这个起点上的重跑本身不稳定，对比要打折看。 */
+  unstable: boolean;
+  arms: ArmRow[];
+}

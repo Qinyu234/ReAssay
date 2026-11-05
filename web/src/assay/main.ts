@@ -32,6 +32,8 @@ import type {
   ApprovalRow,
   ChangeRow,
   ExecutionRow,
+  ExperimentRequest,
+  ExperimentResult,
   FactRow,
   GrantRow,
   SnapshotRow,
@@ -126,6 +128,21 @@ let grantsLoaded: boolean | null = null;
 let approvalsLoaded: boolean | null = null;
 let current = "";
 let tick: TickRow | null = null;
+
+/**
+ * **实验面板的状态**。`null` = 还没跑过。
+ *
+ * 这是 `/assay` 右栏 "Eval" 从占位变成真东西的地方：它不再只是在数
+ * execution，而是真的在选中的那一拍上跑一场实验，然后交回每条臂的**客观**
+ * 统计与内容级差异。
+ */
+let experiment: ExperimentResult | null = null;
+let experimentError = "";
+let experimentBusy = false;
+/** 用户选的基线条数（重复跑同一份输入，看它稳不稳）。 */
+let experimentRuns = 1;
+/** 用户自己写的一串指令（`fit` 数据集）。空 = 重放父线。 */
+let experimentScript = "";
 
 /** **选择带的状态**：选了哪个仓库、哪一段时间。它只影响取数，不改历史。 */
 let picker: PickerHandle | null = null;
@@ -916,38 +933,148 @@ function execMarkup(row: ExecutionRow): string {
 function paintEval(): void {
   const host = byId<HTMLElement>("eval");
   if (host === null) return;
-  const counts: Record<ExecutionRow["status"], number> = {
-    succeeded: 0,
-    failed: 0,
-    denied: 0,
-    hangup: 0,
-  };
-  for (const row of executions) counts[row.status] += 1;
-  const refusals = new Map<string, number>();
-  for (const row of executions) {
-    if (row.status !== "denied") continue;
-    const reason = row.refusal === "" || row.refusal === "none"
-      ? "no reason recorded"
-      : row.refusal;
-    refusals.set(reason, (refusals.get(reason) ?? 0) + 1);
-  }
-  const refusalRows = [...refusals.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([reason, count]) => `<li><span>${esc(reason)}</span><b>${count}</b></li>`)
-    .join("");
-  const stats = (["succeeded", "failed", "denied", "hangup"] as const)
-    .map((label) => `<div class="stat"><b>${counts[label]}</b><span>${label}</span></div>`)
-    .join("");
+
+  // 选中了哪一拍 = 实验的起点。没有起点就没有实验可言。
+  const here = selectedSnapshot();
+  const base = here?.snapshot_id ?? "";
+
+  const selectedNote = base === ""
+    ? `<p class="empty">选一拍作为起点，才能跑实验。</p>`
+    : `<p class="eval-fine">起点 <code>${esc(base.slice(0, 12))}</code>${
+        here === null ? "" : ` · step ${here.ordinal}`
+      }</p>`;
+
+  const datasetNote = experimentScript.trim() === ""
+    ? `<span class="eval-fine">重放父线（history）</span>`
+    : `<span class="eval-fine">自定义指令（fit，${experimentScript
+        .split("\n")
+        .filter((line) => line.trim() !== "").length} 条）</span>`;
+
+  const button = experimentBusy
+    ? `<button class="btn" type="button" disabled>Running…</button>`
+    : base === ""
+      ? `<button class="btn" type="button" disabled title="先选一拍作为起点">Run experiment</button>`
+      : `<button class="btn" type="button" id="run-experiment">Run experiment</button>`;
+
   host.innerHTML = `
-    <div class="eval-grid">${stats}</div>
-    <p class="eval-fine">Derived from ${plural(executions.length, "execution")} returned by <code>/v1/view</code> (at most 50).</p>
-    <div class="eval-sub">Denial reasons</div>
-    ${refusalRows === ""
-      ? `<p class="empty">No denials in this view.</p>`
-      : `<ul class="refusal-list">${refusalRows}</ul>`}
-    <p class="eval-note">No evaluation runs yet — the frozen case table and result table are not implemented.</p>
-    <button class="btn" type="button" disabled
-      title="Run eval is unavailable: the frozen case table and result table are not implemented in this build.">Run eval</button>`;
+    ${selectedNote}
+    <div class="eval-sub">Dataset</div>
+    <div class="exp-controls">
+      <label class="exp-field">
+        <span>每份输入跑几次</span>
+        <input id="exp-runs" type="number" min="1" max="20" value="${experimentRuns}" />
+      </label>
+      <div>${datasetNote}</div>
+      <label class="exp-field wide">
+        <span>自定义指令（每行一条；留空 = 重放父线）</span>
+        <textarea id="exp-script" rows="3" spellcheck="false"
+          placeholder='write docs/a.md "hello"'></textarea>
+      </label>
+    </div>
+    <div class="exp-actions">${button}</div>
+    ${experimentError === "" ? "" : `<p class="eval-note err">${esc(experimentError)}</p>`}
+    ${experiment === null ? "" : experimentMarkup(experiment)}`;
+
+  const script = byId<HTMLTextAreaElement>("exp-script");
+  if (script !== null) {
+    script.value = experimentScript;
+    script.addEventListener("input", () => {
+      experimentScript = script.value;
+    });
+  }
+  const runs = byId<HTMLInputElement>("exp-runs");
+  if (runs !== null) {
+    runs.addEventListener("change", () => {
+      const parsed = Number.parseInt(runs.value, 10);
+      experimentRuns = Number.isFinite(parsed) && parsed >= 1 ? Math.min(parsed, 20) : 1;
+    });
+  }
+  byId<HTMLButtonElement>("run-experiment")?.addEventListener("click", () => {
+    void runExperiment(base);
+  });
+}
+
+/** 跑一场实验。**所有数字都来自 `/v1/experiments` 的返回**，不在这里算。 */
+async function runExperiment(base: string): Promise<void> {
+  if (base === "" || experimentBusy) return;
+  experimentBusy = true;
+  experimentError = "";
+  paintEval();
+  try {
+    const lines = experimentScript
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+    const order: ExperimentRequest = { base, name: "assay", ticks: experimentRuns };
+    if (lines.length > 0) {
+      order.dataset = {
+        kind: "fit",
+        rows: lines.map((command) => ({ command })),
+      };
+    }
+    experiment = await api.experiment(order);
+  } catch (error) {
+    experiment = null;
+    experimentError =
+      error instanceof ApiError ? `${error.code}: ${error.message}` : String(error);
+  } finally {
+    experimentBusy = false;
+    paintEval();
+  }
+}
+
+function experimentMarkup(result: ExperimentResult): string {
+  const arms = result.arms
+    .map((arm) => {
+      const label = arm.baseline ? "baseline" : (arm.variable ?? "?");
+      const diverged = arm.baseline
+        ? ""
+        : arm.diverged
+          ? `<span class="badge diverged">diverged</span>`
+          : `<span class="badge same">same</span>`;
+      const stats = arm.stats;
+      const changes =
+        arm.diff === undefined || arm.diff.length === 0
+          ? `<p class="empty">No file changes.</p>`
+          : `<ul class="exp-changes">${arm.diff
+              .map(
+                (row) =>
+                  `<li><code>${esc(row.path)}</code>
+                   <span>${esc(row.kind)}</span>
+                   <b class="add">+${row.lines_added}</b>
+                   <b class="del">−${row.lines_removed}</b></li>`,
+              )
+              .join("")}</ul>`;
+      return `<div class="exp-arm">
+        <div class="exp-arm-head"><b>${esc(label)}</b>${diverged}</div>
+        <div class="eval-grid">
+          <div class="stat"><b>${stats.steps}</b><span>steps</span></div>
+          <div class="stat"><b>${stats.refused}</b><span>refused</span></div>
+          <div class="stat"><b>${stats.changed_files}</b><span>files</span></div>
+          <div class="stat"><b>${stats.lines_added}</b><span>lines +</span></div>
+          <div class="stat"><b>${stats.lines_removed}</b><span>lines −</span></div>
+        </div>
+        ${arm.detail === "" ? "" : `<p class="eval-note err">${esc(arm.detail)}</p>`}
+        ${changes}
+      </div>`;
+    })
+    .join("");
+
+  // **基线不稳定一定要说出来**：那时"差异是变量造成的"就不成立了，
+  // 后面所有对比都要打折看。
+  const warning = result.unstable
+    ? `<p class="eval-note warn">基线自己就改了东西 —— 这个起点上的重跑不稳定，
+       下面的对比只能当作参考。</p>`
+    : "";
+
+  return `<div class="exp-result">
+    ${warning}
+    <p class="eval-fine">${result.dataset.kind} · ${result.mode} ·
+      ${plural(result.arms.length, "arm")}</p>
+    ${arms}
+    <p class="eval-fine">These are counts, not scores: this build records how much
+      changed, not whether it was better.</p>
+  </div>`;
 }
 
 function paintSelection(): void {

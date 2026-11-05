@@ -1281,6 +1281,135 @@ input[type="range"].range:focus-visible {
   font-size: 11.5px;
 }
 
+/* ------------------------------------------------------------------ 实验面板 */
+
+/* **两个警告色意义不同**：红 = 跑不成/出错；黄 = 能跑但结论要打折。 */
+.eval-note.err {
+  border-color: #b4544a;
+  color: #b4544a;
+}
+
+.eval-note.warn {
+  border-style: solid;
+  border-color: #b08a3c;
+  color: #8a6a2c;
+}
+
+.exp-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.exp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.exp-field input,
+.exp-field textarea {
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+  color: var(--ink-0);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.exp-field textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.exp-actions {
+  margin: 10px 0;
+}
+
+.exp-result {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.exp-arm {
+  margin: 10px 0;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.exp-arm-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+/* **`diverged` 与 `same` 的对比是这个面板的核心读数**：
+   两条臂改了同一批文件但内容不同，必须一眼看出来。 */
+.badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.badge.diverged {
+  background: #b4544a;
+  color: #fff;
+}
+
+.badge.same {
+  border: 1px solid var(--line-strong);
+  color: var(--ink-2);
+}
+
+.exp-changes {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.exp-changes li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.exp-changes code {
+  flex: 1;
+  overflow: hidden;
+  color: var(--ink-0);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exp-changes span {
+  color: var(--ink-2);
+  font-size: 10px;
+}
+
+.exp-changes b {
+  font-weight: 500;
+}
+
+.exp-changes .add {
+  color: #3f7a4e;
+}
+
+.exp-changes .del {
+  color: #b4544a;
+}
+
 .btn {
   padding: 6px 12px;
   border: 1px solid var(--line);
