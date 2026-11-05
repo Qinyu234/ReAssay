@@ -7,18 +7,23 @@
 | # | 阶段 | 完成判据 |
 |---|---|---|
 | 1 | **Assay（优先）** | 基础 AB 测试可跑：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff；输入钉住；不可复现显式报出；`claim` 拒绝 `selection` —— **已完成**，见下 |
-| 2 | **Edit（VS Code 形态）** | 打开 / 编辑 / 保存；每次保存 = 一条可指认的新快照；手势编译成指令文本 —— **最小骨架已落地**，见下 |
+| 2 | **Edit（VS Code 形态）** | **无保存动作**；每次编辑 = 一条最小指令，forward/backward 自动落盘；逐条回退、可撤回撤销 —— **最小骨架已落地**，见下 |
 | 3 | **Brief** | 最小委派界面 |
 
 差异化只有 Assay，所以先做它。Edit 负责产生历史，Brief 最后。
 
-**编辑骨架边界**：`/edit` 三栏（文件树 / 编辑区 / checkpoint chain），`/ui/edit/save` 是唯一写入口，POST 后 303 重建整页（`hx-boost` 下为异步 body 交换）。保存 = 内容寻址 blob + 一条新帧（`parent` 指向前一帧、`origin=edit`、`instruction` 是编译后的指令文本）。**没有**撤销 / 回滚 / 语法高亮 / 右栏对话；父线永不改写。编辑后实时世界变化，旧 checkpoint 的 replay 会按 F8 报 `diverged`——这是正确行为，不是回归。
+**编辑骨架边界**：`/edit` 三栏（文件树 / 编辑区 / 指令轨迹）。**界面没有保存按钮**——`08-experience.md:16` 的取舍是「界面表现得像保存，底下每次都是新快照」。textarea 由 htmx `input changed delay:400ms` 自动 POST `/ui/edit/input`，服务端把变化压成一条最小指令（`insert@` / `delete@` / `replace@`，`06-interface.md:31`），自动写一帧 forward/backward；只交换 `#edit-trace` 片段，不替换编辑区、不丢光标。`/ui/edit/save` 只是同一写入逻辑的显式/批次入口（供 API 与契约），UI 不暴露。
+
+**回退**：`/ui/edit/undo` 取最近一条 delta 帧的 Backward 作为新帧的 Forward 重放；该 undo 自己进两表、其逆元就是「重做」——`rollback.py` 纪律 3「撤回撤销天然可用」。`/ui/edit/checkpoint` 写稀疏检查点（缓存，不是事实）。
+
+**没有**语法高亮 / 右栏对话 / 多处不连续改动拆多条指令；父线永不改写。编辑后实时世界变化，旧 checkpoint 的 replay 会按 F8 报 `diverged`——正确行为，不是回归。
 
 ## 存储模型：diff-first（v2）
 
 **快照基本不存**：只有 seed 锚点帧存一次全量 `files`；之后每帧只存 `forward`（做了什么）与 `backward`（执行那一刻构造的严格逆元）两列 diff + 编译后的 `instruction`。维护两列的意义就在这里；若每帧存全量再事后比较，两列就白维护了（`docs/03-kernel.md`、`commands.py` 的原设计）。
 
-- 当前世界 = 启动时**从锚点重放 forward** 重建（`Journal.Projected()`，即 `Gateway.open` 语义）；任意一帧的世界由 `FrameFiles(i)` 前缀重放得到，不另存副本。
+- 当前世界 = 启动时**从最近一条重放**而非链头（`Journal.Projected()`；`interface.py:871`「下次打开从最近那一条重放，而不是从链头。快照是缓存，多几条只省时间，不改变语义」）。
+- **time travel 语义**：`Journal.Seek(target)` 找目标**之前**最近的检查点算 forward 步数、找**之后**最近的检查点算 backward 步数，选较短的一侧重放（backward = 逆序应用各帧的 Backward）。不是「给 id 查一张表」，也不是永远从链头走到目标。step replay 会把「哪个检查点 / 哪个方向 / 几步」显示出来。检查点是稀疏缓存，只缩短步数、不改变结果。
 - 帧 id = `DeltaID(parent, forward, backward, instruction)`，**不依赖全量文件表**；逆元与指令都进指纹。
 - `no_change` 不进两表：内容寻址下 `forward.before == after` 就是没变，直接拒绝、不写帧、不写任一列（`commands.py` 的硬约束）。
 - step replay 的 `Changed paths` 直接读记录的 forward 列，不再比较两帧全量。
@@ -34,7 +39,7 @@
 |---|---|
 | 界面 | 只有 Edit / Brief / Assay；其余脸与 legacy 台退场 |
 | 内核 | 指令文本进、执行记录出；不新增第二套方言或写入口 |
-| time travel | **只读回放**：给 snapshot id 看那一帧的文件与事件，不产生拍、不写世界 |
+| time travel | **找最近检查点 + 双向就近重放**（见下），只读，不产生拍、不写世界 |
 | 搜索 / 回滚 / 撤销 / 从历史继续写 | 追加功能，后置 |
 | 统计选优 / PASS / 多 seed / CIEL | 不做。架构只提供**基础 AB 测试**，不给结论 |
 | 本地优先 | 工程约束，不强调、不作为差异化 |

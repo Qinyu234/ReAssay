@@ -24,7 +24,8 @@ var uiTemplates = template.Must(template.New("ui").Funcs(template.FuncMap{
 	"fixtureNotice": func() string { return FixtureNotice },
 }).ParseFS(embedded,
 	"static/assay.html", "static/edit.html", "static/brief.html",
-	"static/report.html", "static/state.html", "static/step.html"))
+	"static/report.html", "static/state.html", "static/step.html",
+	"static/edit-trace.html"))
 
 type assayView struct {
 	FormatVersion int
@@ -170,6 +171,7 @@ type stepView struct {
 	Changes      []pathChange
 	Evidence     []evidenceRow
 	Cells        []stepCell
+	Seek         SeekPlan
 }
 
 func clock(at int64) string { return time.Unix(at, 0).Format("15:04:05") }
@@ -285,6 +287,13 @@ func (s *Server) stepView(index int) stepView {
 	}
 	cur := snapshots[index]
 	evidence := s.stepEvidence(cur, snapshots, index)
+	// time travel = 找最近检查点 + 选较短方向重放。把这条路径显示出来，
+	// 而不是假装"给 id 查一张表"。
+	seekFiles, seek, err := s.Journal.Seek(index)
+	tracked := 0
+	if err == nil {
+		tracked = len(seekFiles)
+	}
 
 	prev, next := index, index
 	if index > 0 {
@@ -301,9 +310,9 @@ func (s *Server) stepView(index int) stepView {
 		Index: index, Total: total, Last: total - 1, Prev: prev, Next: next,
 		IsLatest: index == total-1,
 		ID:       ShortID(cur.ID), Parent: ShortID(cur.Parent),
-		Origin: cur.Origin, At: clock(cur.At), Tracked: len(s.Journal.FrameFiles(index)),
+		Origin: cur.Origin, At: clock(cur.At), Tracked: tracked,
 		Changes: frameChanges(cur), Evidence: evidence,
-		Cells: cells,
+		Cells: cells, Seek: seek,
 	}
 }
 

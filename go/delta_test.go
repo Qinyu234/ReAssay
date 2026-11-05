@@ -75,7 +75,11 @@ func TestForwardReplayRebuildsTheWorld(t *testing.T) {
 	}
 	forward := Change{Path: "a.md", Before: seed.Files["a.md"], After: fresh}
 	backward := forward.Invert()
-	instruction := EditInstruction("a.md", "edited bytes\n")
+	seedBody, err := server.Store.Get(seed.Files["a.md"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	instruction := EditInstruction("a.md", minimalEdit(string(seedBody), "edited bytes\n"))
 	if err := server.Journal.Append(SnapshotRecord{
 		V: FormatVersion, Kind: KindSnapshot,
 		ID: DeltaID(seed.ID, []Change{forward}, []Change{backward}, instruction),

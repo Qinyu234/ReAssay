@@ -125,7 +125,8 @@ func TestEditIsAWorkingFaceAndBriefIsAPlaceholder(t *testing.T) {
 		t.Fatalf("edit must be 200, got %d", status)
 	}
 	for _, want := range []string{
-		`action="/ui/edit/save"`, `name="body"`, "Compiled instruction",
+		`name="body"`, `/ui/edit/input`, `hx-trigger="input changed delay:400ms"`,
+		"Instruction trace", "/ui/edit/undo", "/ui/edit/checkpoint",
 		"Checkpoint chain", "/static/htmx.min.js",
 	} {
 		if !strings.Contains(edit, want) {
@@ -180,8 +181,13 @@ func TestEditSaveAppendsExactlyOneSnapshot(t *testing.T) {
 	if last.Origin != "edit" || last.Instruction == "" {
 		t.Fatalf("the gesture must be recorded as instruction text, got %+v", last)
 	}
-	if last.Instruction != EditInstruction("a.md", wantBody) {
-		t.Fatal("instruction text must be deterministic")
+	seedBody, err := server.Store.Get(before[0].Files["a.md"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantInstruction := EditInstruction("a.md", minimalEdit(string(seedBody), wantBody))
+	if last.Instruction != wantInstruction {
+		t.Fatalf("instruction must be the minimal edit, got %q want %q", last.Instruction, wantInstruction)
 	}
 	if len(last.Forward) != 1 || last.Forward[0].Path != "a.md" {
 		t.Fatalf("a save must record exactly one forward delta, got %+v", last.Forward)

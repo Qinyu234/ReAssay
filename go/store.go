@@ -268,26 +268,97 @@ func (j *Journal) Projected() map[string]string {
 	return out
 }
 
-// FrameFiles 从锚点重放到第 index 帧，得到那一帧的世界。只读回放用它，
-// 不额外存任何一份全量。
-func (j *Journal) FrameFiles(index int) map[string]string {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	out := map[string]string{}
-	for i := 0; i <= index && i < len(j.snapshots); i++ {
-		frame := j.snapshots[i]
-		if frame.Files != nil {
-			out = make(map[string]string, len(frame.Files))
-			for key, blob := range frame.Files {
-				out[key] = blob
-			}
+// SeekPlan 是一次只读定位走过的路。time travel 的语义不是"给 id 查表"，
+// 而是"找到最近的检查点，再选较短的方向重放过去"。
+type SeekPlan struct {
+	Anchor int    // 起点检查点帧序号
+	Target int    // 目标帧序号
+	Dir    string // forward | backward
+	Steps  int    // 重放了几帧
+}
+
+// seekLocked 是真正的双向定位：
+//
+//   - forward：从目标之前最近的检查点，逐帧应用 Forward；
+//   - backward：从目标之后最近的检查点，逆序应用各帧的 Backward；
+//   - 两边都有时选步数少的一侧。检查点是缓存，多几条只省步数，不改变语义。
+//
+// 调用方持锁；不额外存任何一份目标帧的全量。
+func copyFiles(files map[string]string) map[string]string {
+	out := make(map[string]string, len(files))
+	for key, blob := range files {
+		out[key] = blob
+	}
+	return out
+}
+
+// nearestCheckpoints 找目标前后各一个最近的检查点（-1 表示该侧没有）。
+func (j *Journal) nearestCheckpoints(target int) (int, int) {
+	before, after := -1, -1
+	for i, frame := range j.snapshots {
+		if frame.Files == nil {
 			continue
 		}
-		for _, change := range frame.Forward {
+		if i <= target {
+			before = i
+		} else if after == -1 {
+			after = i
+		}
+	}
+	return before, after
+}
+
+func (j *Journal) replayForward(from, target int) map[string]string {
+	out := copyFiles(j.snapshots[from].Files)
+	for i := from + 1; i <= target; i++ {
+		for _, change := range j.snapshots[i].Forward {
 			applyChange(out, change)
 		}
 	}
 	return out
+}
+
+func (j *Journal) replayBackward(from, target int) map[string]string {
+	out := copyFiles(j.snapshots[from].Files)
+	for i := from; i > target; i-- {
+		for _, change := range j.snapshots[i].Backward {
+			applyChange(out, change)
+		}
+	}
+	return out
+}
+
+func (j *Journal) seekLocked(target int) (map[string]string, SeekPlan, error) {
+	if target < 0 || target >= len(j.snapshots) {
+		return nil, SeekPlan{}, fmt.Errorf("frame %d out of range (0..%d)", target, len(j.snapshots)-1)
+	}
+	before, after := j.nearestCheckpoints(target)
+	if before < 0 && after < 0 {
+		return nil, SeekPlan{}, fmt.Errorf("no checkpoint in the chain")
+	}
+	if before >= 0 && (after < 0 || target-before <= after-target) {
+		return j.replayForward(before, target),
+			SeekPlan{before, target, "forward", target - before}, nil
+	}
+	return j.replayBackward(after, target),
+		SeekPlan{after, target, "backward", after - target}, nil
+}
+
+func (j *Journal) Seek(target int) (map[string]string, SeekPlan, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.seekLocked(target)
+}
+
+// FrameFiles 是 Seek 的便利包装，供只需那一帧世界的调用方使用。
+func (j *Journal) FrameFiles(index int) map[string]string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	files, _, err := j.seekLocked(index)
+	if err != nil {
+		return map[string]string{}
+	}
+	return files
 }
 
 // OpenJournal 打开并扫一遍。遇到不认识的版本或 kind 直接报错：

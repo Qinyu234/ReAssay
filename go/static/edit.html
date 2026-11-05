@@ -47,9 +47,9 @@
 
   <main class="work">
     <header class="work-head">
-      <div class="kicker">02 / where history is produced</div>
+      <div class="kicker">02 / instruction-level history</div>
       <h1>Edit</h1>
-      <p class="lede">Every save is one addressable frame. The gesture is compiled into instruction text, then recorded as a forward/backward delta — not as a copy of the whole world. The parent line is never rewritten.</p>
+      <p class="lede">No save button. Every edit is recorded automatically as one minimal instruction with its inverse; undo replays one backward delta. Checkpoints are sparse replay caches, not facts.</p>
     </header>
 
     {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
@@ -67,30 +67,31 @@
             <input type="text" name="path" value="{{.Active}}" placeholder="docs/intro.md">
           </label>
           <label class="field">
-            <span>Content</span>
-            <textarea name="body" rows="16" spellcheck="false">{{.Body}}</textarea>
+            <span>Content — auto-recorded as you type</span>
+            <textarea name="body" rows="14" spellcheck="false"
+                      hx-post="/ui/edit/input" hx-trigger="input changed delay:400ms"
+                      hx-target="#edit-trace" hx-swap="innerHTML"
+                      hx-include="closest form">{{.Body}}</textarea>
           </label>
-          <div class="instruction">
-            <span>Compiled instruction</span>
-            <code>{{.Instruction}}</code>
-          </div>
-          <button class="btn btn-primary" type="submit">Save — one new snapshot</button>
+          <p class="muted">htmx posts on input; the server compresses the change into <code>insert@</code> / <code>delete@</code> / <code>replace@</code> and appends one forward/backward pair. No client-side state, no explicit save.</p>
         </form>
       </div>
-      <div class="panel-foot">No undo, no rollback, no syntax highlighting in this skeleton. Those are later; the write path is deliberately single.</div>
+      <div class="panel-foot">The textarea is never replaced by the async response — only the instruction trace is swapped.</div>
     </section>
 
     <section class="panel">
-      <div class="panel-head"><h2>What a save does</h2><span class="sub">one write, one frame</span></div>
+      <div class="panel-head"><h2>What a step does</h2><span class="sub">one instruction, one frame</span></div>
       <div class="panel-body stage-body">
-        <p>Instruction text in, execution record out. The bytes go to a content-addressed blob; the frame records only <code>forward</code> (what changed) and <code>backward</code> (its strict inverse) plus the compiled instruction. The current world is rebuilt by replaying forward from the anchor.</p>
-        <p>Switch to <a href="/">Assay</a> after saving: the step replay timeline has one more frame, and <strong>Changed paths</strong> reads the recorded forward delta directly.</p>
+        <p>Instruction text in, execution record out. The bytes go to a content-addressed blob; the frame records only <code>forward</code> and <code>backward</code> (strict inverse) plus the compiled instruction.</p>
+        <p>Time travel is <strong>not a lookup table</strong>: switch to <a href="/">Assay</a> and the step replay shows which nearest checkpoint it started from and which direction it replayed. Checkpoints only shorten the walk.</p>
         <p class="muted">Because the live world changed, replaying an older checkpoint reports <code>diverged</code> instead of a clean result. That is F8 working, not a regression.</p>
       </div>
     </section>
   </main>
 
   <aside class="inspector">
+    <section class="block" id="edit-trace">{{template "edit-trace" .}}</section>
+
     <section class="block">
       <div class="block-head"><h2>Checkpoint chain</h2><span class="muted mono">{{.SnapshotCount}} frames</span></div>
       <p class="block-note">Append-only. The newest frame is at the top.</p>
@@ -99,7 +100,7 @@
         <div class="chain-item">
           <span class="chain-ord">{{.Index}}</span>
           <span class="chain-id">{{.ID}}</span>
-          <span class="chain-meta"><span>{{.Origin}}</span>{{if .Instruction}}<span class="tag">instruction</span>{{end}}</span>
+          <span class="chain-meta"><span>{{.Origin}}</span>{{if .Checkpoint}}<span class="tag">checkpoint</span>{{end}}</span>
         </div>
         {{else}}<p class="empty">No snapshots yet.</p>{{end}}
       </div>

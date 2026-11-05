@@ -16,6 +16,12 @@
       {{.Tracked}} tracked paths <span class="sep">·</span>
       parent <code>{{.Parent}}</code> <span class="sep">·</span> {{.Origin}}
     </p>
+    <p class="seek-path">
+      <span class="stage-chip">seek</span>
+      nearest checkpoint <code>{{.Seek.Anchor}}</code>
+      → <strong>{{.Seek.Dir}}</strong> {{.Seek.Steps}} step(s) → frame {{.Seek.Target}}
+      <span class="muted">· two-way replay, never a lookup table</span>
+    </p>
 
     <div class="changed">
       <div class="changed-head">
