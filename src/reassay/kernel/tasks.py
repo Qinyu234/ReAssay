@@ -6,6 +6,20 @@
 
 存储是 append-only 的 `tasks.jsonl`：一行一个 task 或 execution。文件可 grep、
 可直接读；加载时只做校验，不重写。
+
+## `Binding`：task 作为**实验单元**的那一半（2026-11-05）
+
+人类定调："**task 注册的是实验单元：scenario + 起止条件 + 用哪个 composition
+脚本 + 哪个 projector 模式**"，并且"**两者分开注册、在 task 启动时绑定**"。
+
+所以 `Task` 多了一个**可选**的 `binding`。它可选不是偷懒，是为了不破坏
+既有记录：旧 `tasks.jsonl` 里没有这个字段，读出来是 `None`，语义是
+"这个 task 只是个名字索引，不是实验单元"。把它当默认值填一个 Binding，
+会让所有旧 task 悄悄变成"实验单元"，而那些从来没有脚本和 projector。
+
+**绑定为什么是快照，不是引用**：`Binding` 里存的是 `composition_script_id`
+（内容寻址的脚本 id），不是"当前最新的那个脚本"。于是"这个 task 当时用的是
+哪份流程"永远可回答——脚本后来被改了，旧 task 仍然指向旧那份。
 """
 
 from __future__ import annotations
@@ -20,6 +34,8 @@ from enum import Enum
 from pathlib import Path
 
 __all__ = [
+    "Binding",
+    "BindingError",
     "ExecutionStatus",
     "Task",
     "Execution",
@@ -43,11 +59,75 @@ class UnknownExecution(TaskError):
     """execution_id 不存在。"""
 
 
+class BindingError(TaskError):
+    """task 的实验单元绑定不合法。"""
+
+
 class ExecutionStatus(str, Enum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     DENIED = "denied"
     HANGUP = "hangup"
+
+
+@dataclass(frozen=True, slots=True)
+class Binding:
+    """**一个 task 作为实验单元时要定下来的四件事。**
+
+    | 字段 | 回答 |
+    |---|---|
+    | `composition_script_id` | 用哪份流程（内容寻址，改不动历史） |
+    | `projector_mode` | 回测时喂哪种来源的信息 |
+    | `scenario` | 在什么场景里跑（给人看的自由标签，**不进指纹**） |
+    | `start_when` / `stop_when` | 起止条件（**名字**，不是表达式） |
+
+    ## 为什么 `start_when` / `stop_when` 是字符串，不是可调用对象
+
+    与 `composition.Guard` 同一条纪律：注册面收**名字**，不收代码。
+    一个能收 lambda 的注册面就是远程代码执行，而且脚本再也不能被内容寻址
+    ——函数没有稳定的哈希。
+
+    ## 为什么 `scenario` 不进指纹
+
+    它是**人能读的标签**（"修一个 off-by-one"），不是判据。让它进指纹，
+    改一个错别字就会让"同一份实验"变成两份。
+    """
+
+    composition_script_id: str
+    projector_mode: str
+    scenario: str = ""
+    start_when: str = ""
+    stop_when: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.composition_script_id.strip():
+            raise BindingError("实验单元必须绑定一份 composition 脚本。")
+        if not self.projector_mode.strip():
+            raise BindingError(
+                "实验单元必须写明 projector_mode——"
+                "否则「这次看到的到底是历史还是现生成的」事后答不了。"
+            )
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "composition_script_id": self.composition_script_id,
+            "projector_mode": self.projector_mode,
+            "scenario": self.scenario,
+            "start_when": self.start_when,
+            "stop_when": self.stop_when,
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, object]) -> Binding:
+        if not isinstance(data, Mapping):
+            raise BindingError("binding 必须是对象。")
+        return cls(
+            composition_script_id=str(data["composition_script_id"]),
+            projector_mode=str(data["projector_mode"]),
+            scenario=str(data.get("scenario", "")),
+            start_when=str(data.get("start_when", "")),
+            stop_when=str(data.get("stop_when", "")),
+        )
 
 
 def task_status(statuses: tuple[ExecutionStatus, ...]) -> str:
@@ -69,6 +149,8 @@ class Task:
     task_id: str
     name: str
     created_at: float
+    binding: Binding | None = None
+    """**实验单元的那一半。** `None` = 这个 task 只是名字索引（旧记录都是）。"""
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -76,6 +158,7 @@ class Task:
             "task_id": self.task_id,
             "name": self.name,
             "created_at": self.created_at,
+            "binding": None if self.binding is None else self.binding.to_json(),
         }
 
     @classmethod
@@ -86,10 +169,17 @@ class Task:
             raise TaskError("task_id 不能为空。")
         if not name.strip():
             raise TaskError("task 名不能为空。")
+        raw_binding = data.get("binding")
+        binding: Binding | None = None
+        if raw_binding is not None:
+            if not isinstance(raw_binding, Mapping):
+                raise BindingError("binding 必须是对象。")
+            binding = Binding.from_json(raw_binding)
         return cls(
             task_id=task_id,
             name=name,
             created_at=float(str(data["created_at"])),
+            binding=binding,
         )
 
 
@@ -201,7 +291,14 @@ class TaskLog:
                         f"{self._path}:{lineno} 未知记录类型：{kind!r}"
                     )
 
-    def create(self, name: str, *, now: float) -> Task:
+    def create(
+        self, name: str, *, now: float, binding: Binding | None = None
+    ) -> Task:
+        """建一个 task。**`binding` 可选**：不给就只是个名字索引。
+
+        给了它就等于把这个 task 注册成**实验单元**：脚本 id + projector 模式
+        在**这一刻**被钉住，之后改脚本不会回头改这个 task 记录。
+        """
         cleaned = name.strip()
         if not cleaned:
             raise TaskError("task 名不能为空。")
@@ -211,6 +308,7 @@ class TaskLog:
             task_id=f"task_{secrets.token_hex(6)}",
             name=cleaned,
             created_at=now,
+            binding=binding,
         )
         with self._lock:
             self._append(task.to_json())
