@@ -24,6 +24,7 @@
 | [`test.cmd`](test.cmd) | Windows 入口：`pytest` / `dead` / `cc` / `cov` / `mut` | 只是转发；判定全在工具里 |
 | [`mutate.sh`](mutate.sh) | 在 WSL 里跑 mutmut（整包） | **必须**：mutmut 拒绝原生 Windows，且要先把项目复制到 WSL 原生盘（否则 uv 会重建 Windows 的 `.venv`） |
 | [`mutate_one.sh`](mutate_one.sh) | 同上，但**只变异一个文件** | 同上；整包 16,885 个变异体跑不完，**按文件跑才有结论** |
+| [`mutate_all.sh`](mutate_all.sh) | **整包**变异（每个文件都变异） | 回答"整体还有多少存货"。不带 `only_mutate`；分量大，跑不完**不算结论** |
 | [`mutation-summary.sh`](mutation-summary.sh) | 汇总 mutmut 结果 | `mutmut results` **默认不列被杀死项**；不汇总会把"总数变少"误读成"变异体变少" |
 | [`mutant-diff.py`](mutant-diff.py) | 存活清单**按 diff 归组** | 归组要读 `mutants/` 里每个变异体的 diff，`mutmut` 没有这个视图 |
 | [`kill-check.py`](kill-check.py) | 存活变异体**逐个重放**，看新用例是否变红 | mutmut 只给"这一轮的全量结果"，给不了"这几条用例杀不杀得死这几个" |

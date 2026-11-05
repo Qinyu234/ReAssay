@@ -29,7 +29,12 @@
 
 **tick 默认开启**（人类："tick 是默认开启，因为不写 tick 的并发逻辑很麻烦"），
 但**一条动作一拍**：`Kernel.accept` 对拍开始时快照做 CAS，同一拍第二条写必然
-`stale_snapshot`（实测过）。拍本身不是核心概念——它只为并发批处理而存在。
+`stale_snapshot`（实测过）。拍本身不是核心概念——它只为并发批处理而存在
+（同一人："批并不是很核心的概念，因为我只是为了并发批处理做的"）。
+
+**筛选粒度是 task，不是拍**：`dataset.tasks` / `since` / `until` 收窄要重放
+的那一段。`forward.jsonl` 不带 `task_id`，所以靠 `action_id` 到
+`tasks.jsonl` 的 execution 行上对。按拍筛会把横跨多拍的同一项工作切碎。
 
 HTTP：`POST /v1/experiments`（一键跑，返回带内容级 diff）；带 `variables` 时
 **明确 400**，因为 HTTP 不认识 Python 函数，不拿假实现顶替。
