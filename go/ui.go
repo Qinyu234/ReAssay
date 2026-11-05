@@ -32,13 +32,33 @@ type assayView struct {
 	Runs          []RunRecord
 	Variants      []Variant
 	Baseline      string
+	Checkpoint    string
 	Step          stepView
 	Report        *Report
 	Error         string
 }
 
+// baselineCheckpoint is the frame that actually has a factual (baseline) run.
+// Editing appends frames with no factual arm, so replay must not silently
+// follow the newest frame — that would report a missing pin instead of a
+// reproducible comparison.
+func (s *Server) baselineCheckpoint() string {
+	for _, snapshot := range s.Journal.Snapshots() {
+		if _, ok := s.Journal.FactualRun(snapshot.ID); ok {
+			return snapshot.ID
+		}
+	}
+	return ""
+}
+
 func (s *Server) assayView() assayView {
 	snapshots := s.Journal.Snapshots()
+	checkpoint := s.baselineCheckpoint()
+	if checkpoint == "" {
+		if latest, ok := s.Journal.LatestSnapshot(); ok {
+			checkpoint = latest.ID
+		}
+	}
 	return assayView{
 		FormatVersion: FormatVersion,
 		Stubs:         Stubs,
@@ -46,6 +66,7 @@ func (s *Server) assayView() assayView {
 		Runs:          s.Journal.Runs(),
 		Variants:      Variants(),
 		Baseline:      BaselineVariant,
+		Checkpoint:    checkpoint,
 		Step:          s.stepView(len(snapshots) - 1),
 	}
 }
@@ -81,8 +102,12 @@ func (s *Server) runFromForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request := backtestRequest{
-		Variant: r.FormValue("variant"),
-		Mode:    r.FormValue("mode"),
+		Variant:    r.FormValue("variant"),
+		Mode:       r.FormValue("mode"),
+		Checkpoint: r.FormValue("checkpoint"),
+	}
+	if request.Checkpoint == "" {
+		request.Checkpoint = s.baselineCheckpoint()
 	}
 	view := s.assayView()
 	report, err := s.runBacktest(request)
@@ -297,14 +322,6 @@ func (s *Server) renderStep(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.renderHTML(w, "step", s.stepView(index))
-}
-
-func (s *Server) renderEdit(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "GET only", http.StatusMethodNotAllowed)
-		return
-	}
-	s.renderHTML(w, "edit.html", s.assayView())
 }
 
 func (s *Server) renderBrief(w http.ResponseWriter, r *http.Request) {

@@ -276,6 +276,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/ui/backtests", s.runFromForm)
 	mux.HandleFunc("/ui/state", s.renderState)
 	mux.HandleFunc("/ui/step", s.renderStep)
+	mux.HandleFunc("/ui/edit/save", s.renderEditSave)
 	mux.HandleFunc("/edit", s.renderEdit)
 	mux.HandleFunc("/brief", s.renderBrief)
 	mux.HandleFunc("/", s.renderAssay)

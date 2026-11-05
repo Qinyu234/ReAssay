@@ -20,36 +20,99 @@
   <div class="status"><span class="dot"></span> local <span class="mono">· format v{{.FormatVersion}}</span></div>
 </div>
 
-<div class="shell single">
+<div class="shell">
+
+  <aside class="rail">
+    <section class="block">
+      <h2>Files</h2>
+      <p class="block-note">Tracked paths at the current checkpoint. Content is read from the object store, never from a snapshot copy.</p>
+      <div class="tree">
+        {{range .Files}}
+        <a class="file-row {{if .Active}}on{{end}}" href="/edit?path={{.Path}}">
+          <span class="file-name">{{.Path}}</span><code>{{.Blob}}</code>
+        </a>
+        {{else}}<p class="empty">No files yet.</p>{{end}}
+      </div>
+      <form class="new-file" method="get" action="/edit">
+        <input type="text" name="path" placeholder="new/path.md" aria-label="Open or create a path">
+        <button class="btn btn-sm" type="submit">Open</button>
+      </form>
+    </section>
+
+    <section class="block">
+      <h2>Declared stubs</h2>
+      <ul class="stub-list">{{range .Stubs}}<li><strong>{{.ID}}</strong> — {{.Status}}: <span>{{.Why}}</span></li>{{end}}</ul>
+    </section>
+  </aside>
+
   <main class="work">
     <header class="work-head">
       <div class="kicker">02 / where history is produced</div>
       <h1>Edit</h1>
-      <p class="lede">The editing face follows Assay in the roadmap. It is declared here rather than half-built.</p>
+      <p class="lede">Every save is one addressable snapshot. The gesture is compiled into instruction text first; the kernel records the resulting frame. The parent line is never rewritten.</p>
     </header>
+
+    {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+    {{if .Error}}<div class="notice error">{{.Error}}</div>{{end}}
 
     <section class="panel">
       <div class="panel-head">
-        <h2>Edit — stage 2</h2>
-        <span class="chip neutral">not implemented</span>
+        <h2>{{if .Active}}{{.Active}}{{else}}New file{{end}}</h2>
+        <span class="sub">checkpoint {{.Checkpoint}}</span>
       </div>
-      <div class="panel-body stage-body">
-        <span class="stage-mark">declared placeholder</span>
-        <p>Open, edit, save. Every save becomes one addressable snapshot, and every gesture compiles into instruction text before it reaches the kernel. Undo is an inverse instruction, not a private buffer.</p>
-        <p>The mental model is VS Code with a narrow right-hand dialog. Stage 2 adapts the existing Go + htmx stack; no TypeScript, no build step.</p>
-        <p class="muted">Stage 1 ships Assay first because paired intervention is the differentiation.</p>
-        <a class="btn" href="/">← Back to Assay</a>
+      <div class="panel-body">
+        <form class="edit-form" method="post" action="/ui/edit/save">
+          <label class="field">
+            <span>Path</span>
+            <input type="text" name="path" value="{{.Active}}" placeholder="docs/intro.md">
+          </label>
+          <label class="field">
+            <span>Content</span>
+            <textarea name="body" rows="16" spellcheck="false">{{.Body}}</textarea>
+          </label>
+          <div class="instruction">
+            <span>Compiled instruction</span>
+            <code>{{.Instruction}}</code>
+          </div>
+          <button class="btn btn-primary" type="submit">Save — one new snapshot</button>
+        </form>
       </div>
-      <div class="panel-foot">Roadmap: Assay → Edit → Brief.</div>
+      <div class="panel-foot">No undo, no rollback, no syntax highlighting in this skeleton. Those are later; the write path is deliberately single.</div>
     </section>
 
     <section class="panel">
-      <div class="panel-head"><h2>Declared stubs</h2><span class="sub">not implemented</span></div>
-      <div class="panel-body">
-        <ul class="stub-list">{{range .Stubs}}<li><strong>{{.ID}}</strong> — {{.Status}}: <span>{{.Why}}</span></li>{{end}}</ul>
+      <div class="panel-head"><h2>What a save does</h2><span class="sub">one write, one frame</span></div>
+      <div class="panel-body stage-body">
+        <p>Instruction text in, execution record out. The bytes are stored as a content-addressed blob; the frame holds only <code>path → blob id</code> plus the compiled instruction.</p>
+        <p>Switch to <a href="/">Assay</a> after saving: the step replay timeline has one more frame, and <strong>Changed paths</strong> is computed against the parent frame by comparing blob ids.</p>
+        <p class="muted">Because the live world changed, replaying an older checkpoint reports <code>diverged</code> instead of a clean result. That is F8 working, not a regression.</p>
       </div>
     </section>
   </main>
+
+  <aside class="inspector">
+    <section class="block">
+      <div class="block-head"><h2>Checkpoint chain</h2><span class="muted mono">{{.SnapshotCount}} frames</span></div>
+      <p class="block-note">Append-only. The newest frame is at the top.</p>
+      <div class="chain">
+        {{range .Chain}}
+        <div class="chain-item">
+          <span class="chain-ord">{{.Index}}</span>
+          <span class="chain-id">{{.ID}}</span>
+          <span class="chain-meta"><span>{{.Origin}}</span>{{if .Instruction}}<span class="tag">instruction</span>{{end}}</span>
+        </div>
+        {{else}}<p class="empty">No snapshots yet.</p>{{end}}
+      </div>
+    </section>
+    {{if .LastSaved}}
+    <section class="block">
+      <h2>Last instruction</h2>
+      <p class="block-note">Recorded on the newest frame, not kept in the browser.</p>
+      <div class="notice"><code>{{.LastSaved}}</code></div>
+    </section>
+    {{end}}
+  </aside>
+
 </div>
 </body>
 </html>

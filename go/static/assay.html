@@ -44,6 +44,24 @@
     </section>
 
     <section class="block">
+      <h2>Task set</h2>
+      <p class="block-note">Which tasks are under study. Declared before the data exists.</p>
+      <div class="panel-empty"><span class="stage-chip">stage 2</span> No task set yet.<br><span class="muted">The kernel has no task collection in stage 1.</span></div>
+    </section>
+
+    <section class="block">
+      <h2>Dimensions</h2>
+      <p class="block-note">The axes that may vary. Read-only until they are backed by records.</p>
+      <div class="panel-empty"><span class="stage-chip">stage 2</span> No dimensions yet.<br><span class="muted">Only the closed variant table varies anything today.</span></div>
+    </section>
+
+    <section class="block">
+      <h2>Policy</h2>
+      <p class="block-note">Optimization policy over tasks and eval. Deliberately absent.</p>
+      <div class="panel-empty"><span class="stage-chip">not planned</span> No policy surface.<br><span class="muted">Statistical selection was cut; see 09.</span></div>
+    </section>
+
+    <section class="block">
       <h2>Closed variants</h2>
       <p class="block-note">Names only. The browser never supplies implementation code.</p>
       <div class="vlist">
@@ -74,10 +92,11 @@
     <section class="panel">
       <div class="panel-head">
         <h2>Run a paired test</h2>
-        <span class="sub">baseline → variant</span>
+        <span class="sub">checkpoint {{short .Checkpoint}} → variant</span>
       </div>
       <div class="panel-body">
         <form class="run" hx-post="/ui/backtests" hx-target="#report" hx-swap="innerHTML">
+          <input type="hidden" name="checkpoint" value="{{.Checkpoint}}">
           <label class="field">
             <span>Variant</span>
             <select name="variant">

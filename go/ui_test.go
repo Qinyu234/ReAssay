@@ -115,18 +115,131 @@ func TestUIHonoursDesignSystem(t *testing.T) {
 	}
 }
 
-func TestEditAndBriefAreDeclaredPlaceholders(t *testing.T) {
+// Stage 2 turned Edit into a working face. Brief is still a declared
+// placeholder and must stay honest about it.
+func TestEditIsAWorkingFaceAndBriefIsAPlaceholder(t *testing.T) {
 	ts, _ := testHTTPServer(t)
-	for path, want := range map[string]string{
-		"/edit":  "Edit — stage 2",
-		"/brief": "Brief — stage 3",
+	status, edit := getBody(t, ts, "/edit")
+	if status != http.StatusOK {
+		t.Fatalf("edit must be 200, got %d", status)
+	}
+	for _, want := range []string{
+		`action="/ui/edit/save"`, `name="body"`, "Compiled instruction",
+		"Checkpoint chain", "/static/htmx.min.js",
 	} {
-		status, body := getBody(t, ts, path)
-		if status != http.StatusOK || !strings.Contains(body, want) {
-			t.Fatalf("%s must be a declared placeholder, got %d", path, status)
+		if !strings.Contains(edit, want) {
+			t.Fatalf("edit face is missing %q", want)
 		}
-		if !strings.Contains(body, "/static/htmx.min.js") {
-			t.Fatalf("%s must use the same Go + htmx stack", path)
+	}
+	status, brief := getBody(t, ts, "/brief")
+	if status != http.StatusOK || !strings.Contains(brief, "Brief — stage 3") {
+		t.Fatalf("brief must remain a declared placeholder, got %d", status)
+	}
+	if !strings.Contains(brief, "/static/htmx.min.js") {
+		t.Fatal("brief must use the same Go + htmx stack")
+	}
+}
+
+func postFormNoRedirect(t *testing.T, ts *httptest.Server, path string, values url.Values) (int, string) {
+	t.Helper()
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.PostForm(ts.URL+path, values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode, resp.Header.Get("Location")
+}
+
+// One save = exactly one snapshot, with the gesture compiled into instruction
+// text and the parent line left untouched. This is the stage-2 completion rule.
+func TestEditSaveAppendsExactlyOneSnapshot(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	before := server.Journal.Snapshots()
+	wantBody := "alpha line one\nalpha line two\nEDITED\n"
+	status, location := postFormNoRedirect(t, ts, "/ui/edit/save", url.Values{
+		"path": {"a.md"}, "body": {wantBody},
+	})
+	if status != http.StatusSeeOther || !strings.Contains(location, "saved=1") {
+		t.Fatalf("save must redirect to the rebuilt page, got %d %q", status, location)
+	}
+	after := server.Journal.Snapshots()
+	if len(after) != len(before)+1 {
+		t.Fatalf("one save must append one frame: %d -> %d", len(before), len(after))
+	}
+	if after[0].ID != before[0].ID {
+		t.Fatal("the parent line must not be rewritten")
+	}
+	last := after[len(after)-1]
+	if last.Parent != before[len(before)-1].ID {
+		t.Fatal("the new frame must point at the previous head")
+	}
+	if last.Origin != "edit" || last.Instruction == "" {
+		t.Fatalf("the gesture must be recorded as instruction text, got %+v", last)
+	}
+	if last.Instruction != EditInstruction("a.md", wantBody) {
+		t.Fatal("instruction text must be deterministic")
+	}
+	stored, err := server.Store.Get(last.Files["a.md"])
+	if err != nil || string(stored) != wantBody {
+		t.Fatalf("the edited bytes must be readable from the object store: %v / %q", err, stored)
+	}
+}
+
+func TestEditSaveFeedsTheReplayTimeline(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	postFormNoRedirect(t, ts, "/ui/edit/save", url.Values{
+		"path": {"a.md"}, "body": {"a different body\n"},
+	})
+	total := len(server.Journal.Snapshots())
+	if total < 2 {
+		t.Fatalf("expected a two-frame chain, got %d", total)
+	}
+	_, fragment := getBody(t, ts, fmt.Sprintf("/ui/step?i=%d", total-1))
+	for _, want := range []string{"a.md", "changed", "Changed paths"} {
+		if !strings.Contains(fragment, want) {
+			t.Fatalf("the new frame must show its real diff, missing %q", want)
+		}
+	}
+}
+
+// Editing appends frames with no factual arm. The paired test must stay on
+// the baseline frame that does have one, and report the world change through
+// F8 rather than collapsing into "missing pinned input".
+func TestPairedTestSurvivesEditFrames(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	postFormNoRedirect(t, ts, "/ui/edit/save", url.Values{
+		"path": {"a.md"}, "body": {"edited bytes\n"},
+	})
+	if len(server.Journal.Snapshots()) < 2 {
+		t.Fatal("expected an extra frame after saving")
+	}
+	status, body := postForm(t, ts, "/ui/backtests", url.Values{
+		"variant": {"read@2"}, "mode": {"replay"},
+	})
+	if status != http.StatusOK || strings.Contains(body, "missing_pinned_input") {
+		t.Fatalf("paired test must still run after editing, got %d / %q", status, body[:min(len(body), 200)])
+	}
+	if !strings.Contains(body, "Report") ||
+		!(strings.Contains(body, ReproducibilityVerified) || strings.Contains(body, ReproducibilityDiverged)) {
+		t.Fatalf("the report must state a reproducibility state, got %q", body[:min(len(body), 300)])
+	}
+}
+
+func TestEmptyPanelsAreDeclaredNotFaked(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	_, assay := getBody(t, ts, "/")
+	for _, want := range []string{"Task set", "Dimensions", "Policy", "No task set yet", "stage 2"} {
+		if !strings.Contains(assay, want) {
+			t.Fatalf("assay skeleton is missing %q", want)
+		}
+	}
+	_, state := getBody(t, ts, "/ui/state")
+	for _, want := range []string{"Eval", "No evaluation system", "Approvals"} {
+		if !strings.Contains(state, want) {
+			t.Fatalf("state skeleton is missing %q", want)
 		}
 	}
 }

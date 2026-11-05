@@ -151,14 +151,18 @@ type recordHeader struct {
 }
 
 // SnapshotRecord 一帧世界。`Files` 是 路径 -> blob id，不是正文。
+// Instruction 是产生这一帧的手势编译成的指令文本（阶段 2 的 Edit）；
+// omitempty 让旧记录保持原样，属于向后兼容的字段扩展，不必 bump format。
+// 没有指令的记录（seed / fork）留空，不编造一条。
 type SnapshotRecord struct {
-	V      int               `json:"v"`
-	Kind   string            `json:"kind"`
-	ID     string            `json:"id"`
-	Parent string            `json:"parent"`
-	At     int64             `json:"at"`
-	Origin string            `json:"origin"`
-	Files  map[string]string `json:"files"`
+	V           int               `json:"v"`
+	Kind        string            `json:"kind"`
+	ID          string            `json:"id"`
+	Parent      string            `json:"parent"`
+	At          int64             `json:"at"`
+	Origin      string            `json:"origin"`
+	Instruction string            `json:"instruction,omitempty"`
+	Files       map[string]string `json:"files"`
 }
 
 // RunRecord 一条臂的一次运行。`Samples` 里同时有输入与输出 blob，

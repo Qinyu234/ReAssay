@@ -7,10 +7,14 @@
 | # | 阶段 | 完成判据 |
 |---|---|---|
 | 1 | **Assay（优先）** | 基础 AB 测试可跑：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff；输入钉住；不可复现显式报出；`claim` 拒绝 `selection` —— **已完成**，见下 |
-| 2 | **Edit（VS Code 形态）** | 打开 / 编辑 / 保存；每次保存 = 一条可指认的新快照；手势编译成指令文本 |
+| 2 | **Edit（VS Code 形态）** | 打开 / 编辑 / 保存；每次保存 = 一条可指认的新快照；手势编译成指令文本 —— **最小骨架已落地**，见下 |
 | 3 | **Brief** | 最小委派界面 |
 
 差异化只有 Assay，所以先做它。Edit 负责产生历史，Brief 最后。
+
+**编辑骨架边界**：`/edit` 三栏（文件树 / 编辑区 / checkpoint chain），`/ui/edit/save` 是唯一写入口，POST 后 303 重建整页（`hx-boost` 下为异步 body 交换）。保存 = 内容寻址 blob + 一条新快照（`parent` 指向前一帧、`origin=edit`、`instruction` 是编译后的指令文本）。`instruction` 是 `omitempty` 的向后兼容字段，不 bump format。**没有**撤销 / 回滚 / 语法高亮 / 右栏对话；父线永不改写。编辑后实时世界变化，旧 checkpoint 的 replay 会按 F8 报 `diverged`——这是正确行为，不是回归。
+
+**接缝约束**：新帧没有事实臂（baseline run），因此 UI 的配对测试固定绑到「有事实臂的基线帧」（`assayView.Checkpoint`），而不是跟随 latest；否则会得到 `missing_pinned_input`。`/v1/backtests` 的 API 默认语义不变。要让新帧也能做配对实验，需先为它建立事实臂——这是阶段 2 后续的一块真实功能，不是已实现。
 
 ## 实现约束
 
@@ -29,7 +33,7 @@
 
 ## 阶段 1 现状（2026-11-05 完成）
 
-`go/` 共 9 个文件、约 2,000 行（含注释），纯标准库，单 exe + `go:embed` UI，`bash go/build.sh` 构建。
+`go/` 为纯标准库，单 exe + `go:embed` UI，`bash go/build.sh` 构建。
 
 | 要求的四块 | 落点 | 怎么验 |
 |---|---|---|
@@ -50,11 +54,11 @@
 
 **Go + htmx**：没有 TypeScript、没有 npm、没有构建步骤。htmx 2.0.11（0BSD，许可证见 `go/static/htmx.LICENSE`）vendored 在 `go/static/htmx.min.js`，随 `go:embed` 进单 exe。服务端 `html/template` 只渲染 `report` / `state` / `step` 片段，`hx-post` / `hx-get` 做异步局部交换，`hx-boost` 管三张脸导航；零手写 JS。
 
-- **Assay**：三栏 composition —— 左 checkpoint chain / 闭变体表 / stubs，中只读逐步回放 + 配对测试 + 报告，右状态 inspector。
+- **Assay**：三栏 composition —— 左 checkpoint chain / **Task set / Dimensions / Policy 空态骨架** / 闭变体表 / stubs，中只读逐步回放 + 配对测试 + 报告，右状态 inspector + **Eval / Approvals 空态骨架**。骨架面板只声明位置，不填假数据（与 H5/H6 stub 同一纪律）。
 - **只读逐步回放**：`/ui/step?i=N` 返回片段；`STEP i / N`、`CHANGED PATHS`（与父帧按 blob id 真实比较）、`EVIDENCE`（该帧的 run / grant / conclusion）、scrubber（◀ ▶ / range / step strip / ←→ 键）。全部是 htmx 异步片段交换，**不写历史**。
-- **Edit / Brief**：明确标注阶段 2 / 3 的占位页，不假装已实现。
+- **Edit**：阶段 2 最小骨架已可用；**Brief** 仍是明示的阶段 3 占位页。
 
-当前只有 1 帧快照是**真实状态**：历史由阶段 2 的 Edit（每次保存一拍）产生，不为了填满时间轴造假数据。
+时间轴的帧数由 Edit 的保存次数决定，不为了填满 scrubber 造假帧。
 
 **视觉设计系统是既有资产，不是随手写 CSS**：唯一来源是 `docs/design/assets/tokens/tokens.json`（2026-11-02 验收，light-first warm paper、signal 深青绿 `#0E6B5C`、禁紫/靛渐变、禁 chrome 用 pill），组件参考 `web/src/assay/style.css` 与 `docs/design/prototypes/assay.html`。`go/static/style.css` 是这套系统在 Go + htmx 下的移植，改用系统字体栈以免单 exe 依赖 CDN。改动视觉前先读 token；`go/ui_test.go:TestUIHonoursDesignSystem` 钉住不该退化的 token。
 

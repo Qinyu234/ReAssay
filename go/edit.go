@@ -1,0 +1,209 @@
+// Stage 2 minimal Edit: open / edit / save. Every save is one addressable
+// snapshot, and the gesture is compiled into instruction text before it is
+// recorded. No undo, no rollback, no syntax highlighting: those are later.
+//
+// The write path is deliberately single: the form submits instruction-shaped
+// text (path + bytes), the kernel appends exactly one snapshot record. There
+// is no second write entry and no client-side state.
+
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+type editFile struct {
+	Path   string
+	Blob   string
+	Active bool
+}
+
+type editFrame struct {
+	Index       int
+	ID          string
+	Origin      string
+	Instruction string
+}
+
+type editView struct {
+	FormatVersion int
+	Stubs         []Stub
+	Files         []editFile
+	Chain         []editFrame
+	Active        string
+	Body          string
+	Instruction   string
+	Checkpoint    string
+	SnapshotCount int
+	LastSaved     string
+	Error         string
+	Flash         string
+}
+
+// validEditPath keeps the skeleton's write surface small: relative, no parent
+// traversal, no separators, no NUL. New paths are allowed; they show up as
+// "added" in the replay timeline.
+func validEditPath(path string) bool {
+	if path == "" || strings.HasPrefix(path, "/") || strings.Contains(path, "..") {
+		return false
+	}
+	return !strings.ContainsAny(path, "\\\x00")
+}
+
+// EditInstruction compiles one save gesture into deterministic text. It is
+// the "instruction text in" half of the kernel seam; the snapshot record is
+// the "execution record out" half.
+func EditInstruction(path, body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return fmt.Sprintf("replace %s with %d bytes (%x)", path, len(body), sum[:4])
+}
+
+func editChain(snapshots []SnapshotRecord) []editFrame {
+	out := make([]editFrame, 0, 8)
+	for i := len(snapshots) - 1; i >= 0 && len(out) < 8; i-- {
+		out = append(out, editFrame{
+			i, ShortID(snapshots[i].ID), snapshots[i].Origin, snapshots[i].Instruction,
+		})
+	}
+	return out
+}
+
+// editFiles returns the tree plus the path that actually resolved (which may
+// be the first file when the requested path is empty or unknown).
+func editFiles(latest SnapshotRecord, path string) ([]editFile, string) {
+	keys := sortedKeys(latest.Files)
+	files := make([]editFile, 0, len(keys))
+	for _, key := range keys {
+		files = append(files, editFile{key, ShortID(latest.Files[key]), key == path})
+	}
+	if path == "" && len(keys) > 0 {
+		path = keys[0]
+	}
+	found := false
+	for i := range files {
+		if files[i].Path == path {
+			files[i].Active = true
+			found = true
+		}
+	}
+	if !found && len(files) > 0 {
+		path = files[0].Path
+		files[0].Active = true
+	}
+	return files, path
+}
+
+func (s *Server) editBody(latest SnapshotRecord, path string) (string, error) {
+	blob, ok := latest.Files[path]
+	if !ok {
+		return "", nil // a brand-new path has no bytes yet
+	}
+	body, err := s.Store.Get(blob)
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
+}
+
+func (s *Server) editView(path string) editView {
+	view := editView{
+		FormatVersion: FormatVersion,
+		Stubs:         Stubs,
+		SnapshotCount: len(s.Journal.Snapshots()),
+	}
+	latest, ok := s.Journal.LatestSnapshot()
+	if !ok {
+		view.Error = "no checkpoint yet"
+		return view
+	}
+	view.Checkpoint = ShortID(latest.ID)
+	view.LastSaved = latest.Instruction
+	view.Chain = editChain(s.Journal.Snapshots())
+
+	view.Files, path = editFiles(latest, path)
+	view.Active = path
+	body, err := s.editBody(latest, path)
+	if err != nil {
+		view.Error = err.Error()
+	}
+	view.Body = body
+	if path != "" {
+		view.Instruction = EditInstruction(path, body)
+	}
+	return view
+}
+
+func (s *Server) renderEdit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	view := s.editView(r.URL.Query().Get("path"))
+	if r.URL.Query().Get("saved") == "1" {
+		view.Flash = "Saved as a new snapshot. The checkpoint chain grew by one frame."
+	}
+	s.renderHTML(w, "edit.html", view)
+}
+
+// renderEditSave is the only write entry of the Edit face. It appends one
+// snapshot, then redirects so the whole page (tree, editor, chain) is rebuilt
+// from the journal. hx-boost turns this into an asynchronous body swap.
+func (s *Server) renderEditSave(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	path := r.FormValue("path")
+	body := r.FormValue("body")
+	if !validEditPath(path) {
+		http.Error(w, "invalid path", http.StatusBadRequest)
+		return
+	}
+
+	latest, ok := s.Journal.LatestSnapshot()
+	if !ok {
+		http.Error(w, "no checkpoint to fork from", http.StatusConflict)
+		return
+	}
+	blob, err := s.Store.Put([]byte(body))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	files := make(map[string]string, len(latest.Files)+1)
+	for key, value := range latest.Files {
+		files[key] = value
+	}
+	files[path] = blob
+
+	snapshot := SnapshotRecord{
+		V:           FormatVersion,
+		Kind:        KindSnapshot,
+		ID:          SnapshotID(latest.ID, files),
+		Parent:      latest.ID,
+		At:          s.Now(),
+		Origin:      "edit",
+		Instruction: EditInstruction(path, body),
+		Files:       files,
+	}
+	if err := s.Journal.Append(snapshot); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	// The built-in sample world is the live world. Updating it is what makes
+	// F8 honest: an old checkpoint can no longer claim to reproduce byte-for-byte.
+	if s.World.Dir == "" {
+		s.World.Files = files
+	}
+	http.Redirect(w, r,
+		"/edit?path="+url.QueryEscape(path)+"&saved=1",
+		http.StatusSeeOther)
+}

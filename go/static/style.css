@@ -446,6 +446,28 @@ ul.plain { margin: 8px 0 0; padding-left: 18px; }
 ul.plain li { margin-bottom: 5px; }
 .empty { padding: var(--space-4); color: var(--ink-2); font-size: var(--text-sm); text-align: center; }
 
+/* Declared-but-empty panels: a visible skeleton, never a fake value. */
+.panel-empty {
+  padding: var(--space-3);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+  color: var(--ink-1);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.stage-chip {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--ink-2);
+  font: 600 10px var(--font-mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
 .stub-list { margin: 0; padding: 0; list-style: none; }
 .stub-list li { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: var(--text-sm); }
 .stub-list li:last-child { border-bottom: 0; }
@@ -466,6 +488,72 @@ ul.plain li { margin-bottom: 5px; }
 }
 .stage-body { max-width: 62ch; color: var(--ink-1); }
 .stage-body p { margin: 0 0 var(--space-3); }
+
+/* ============================================================ stage 2 edit */
+
+.tree { display: grid; gap: 2px; }
+.file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--ink-1);
+  text-decoration: none;
+  font: var(--text-sm) var(--font-mono);
+}
+.file-row:hover { background: var(--surface-1); color: var(--ink-0); }
+.file-row.on { background: var(--signal-soft); border-color: #cfe2db; color: var(--ink-0); }
+.file-row code { color: var(--ink-2); }
+.new-file { display: flex; gap: 6px; margin-top: var(--space-3); }
+.new-file input { min-width: 0; flex: 1; }
+
+input[type="text"], textarea {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--ink-0);
+  font: var(--text-sm) var(--font-mono);
+}
+input[type="text"] { min-height: 30px; }
+input[type="text"]:focus, textarea:focus {
+  outline: none;
+  border-color: var(--signal);
+  box-shadow: 0 0 0 3px var(--signal-soft);
+}
+textarea { resize: vertical; line-height: 1.55; }
+
+.edit-form { display: grid; gap: var(--space-4); }
+.edit-form .field { min-width: 0; }
+.instruction {
+  display: grid;
+  gap: 5px;
+  padding: var(--space-3);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+}
+.instruction > span {
+  color: var(--ink-2);
+  font: 500 10px var(--font-mono);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.instruction code { color: var(--signal-active); font-size: var(--text-sm); word-break: break-all; }
+.flash {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid #cfe2db;
+  border-radius: var(--radius-md);
+  background: var(--signal-soft);
+  color: var(--signal-active);
+  font-size: var(--text-sm);
+}
+.notice.error { color: var(--danger); }
 
 /* ============================================================ step replay */
 
