@@ -286,15 +286,12 @@ export class Api {
    * `variables` 里给的是**变体名**，不是代码。表外的名字后端会 400
    * （`unknown_variant`），因为"任意实现"等于远程代码执行。
    */
-  experiment(order: ExperimentRequest): Promise<ExperimentResult> {
-    return request<ExperimentResult>("/v1/experiments", {
-      method: "POST",
-      body: JSON.stringify(order),
-    });
+  experiment(_order: ExperimentRequest): Promise<ExperimentResult> {
+    return Promise.reject(new Error("experiment layer removed"));
   }
 
-  /** **能换什么**：一张写死的变体表，外加每个变体证明什么。 */
+  /** **能换什么**：实验层已移除，不再提供变体表。 */
   variants(): Promise<VariantList> {
-    return request<VariantList>("/v1/experiments/variants");
+    return Promise.reject(new Error("experiment layer removed"));
   }
 }

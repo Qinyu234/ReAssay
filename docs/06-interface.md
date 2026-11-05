@@ -20,7 +20,7 @@ HTTP（本地 127.0.0.1，token 在 `<state>/server.json`）：
 |---|---|
 | 视图 / 快照链 | `GET /v1/view`、`GET /v1/snapshots?since=&until=` |
 | 指令 | `POST /v1/commands` |
-| 闭环 | `POST/GET /v1/backtests`、`/v1/experiments`、变体表 |
+| 闭环 | `POST/GET /v1/backtests` |
 | 选仓库 / 时间段 | `GET /v1/repos`、`POST /v1/repos/select` |
 | 回滚 | `GET /v1/rollback/plan`、`POST /v1/rollback` |
 | 导出 / 快照文件 | `POST /v1/snapshots/{id}/exports`、`GET .../files/{path}` |

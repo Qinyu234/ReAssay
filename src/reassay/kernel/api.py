@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import tools, variants
+from . import tools
 from .access import AccessToken, TokenError, TokenLedger, is_administrator
 from .approvals import Approval, ApprovalError, ApprovalNotFound
 from .backtest import (
@@ -382,11 +382,6 @@ class Api:
                 return self._backtests()
             if method == "POST" and segments[1:] == ["backtests"]:
                 return self._backtest(body, subject)
-            # ---- 实验（2026-11-05）：一键跑完 数据集×起点×变量 ----
-            if method == "GET" and segments[1:] == ["experiments", "variants"]:
-                return self._variants()
-            if method == "POST" and segments[1:] == ["experiments"]:
-                return self._experiment(body, subject)
             if (
                 method == "GET"
                 and len(segments) >= 5
@@ -1134,205 +1129,7 @@ class Api:
 
         return _json_response(outcome.to_json())
 
-    def _variants(self) -> Response:
-        """`GET /v1/experiments/variants`：**能换什么，以及换上它会发生什么。**
 
-        这张表是代码里的常量（`variants._VARIANTS`），运行时不能增删。
-        每个变体都带一句 `documented`——写不出"换上之后什么可观察地为真"
-        的变体不该存在，因为对比结果会无从解释。
-        """
-        return _json_response(
-            {
-                "count": len(variants.names()),
-                "variants": [
-                    {
-                        "name": variant.name,
-                        "capability": variant.capability,
-                        "documented": variant.documented,
-                    }
-                    for variant in (variants.find(name) for name in variants.names())
-                ],
-            }
-        )
-
-    def _experiment(self, body: bytes, subject: str) -> Response:
-        """`POST /v1/experiments`：**一键跑完一场实验**。
-
-        ## 请求
-
-        ```json
-        {
-          "base": "<快照 id>",
-          "name": "可选的名字",
-          "dataset": {
-            "kind": "fit",
-            "rows": [{"command": "...", "delta_ms": 100}, ...]
-          },
-          "variables": [{"name": "v", "capability": "write"}],
-          "ticks": 1,
-          "replicates": 3
-        }
-        ```
-
-        `ticks` 与 `replicates` 是两件事：前者是"每条动作跑几拍"（并发批处理
-        的容器），后者是"同一份输入重复跑几次"（阶段 3 的 k，样本量）。
-        `replicates > 1` 时结果里给出每条臂的分布、置信区间、可复现裁决，
-        以及变体 − 基线的配对差异区间；**区间重叠时它会明确标成"判不了"**，
-        不会给一个方向。
-
-        `dataset.kind` 只有两种，与 `experiments.Dataset` 一致：
-
-        - `fit`：给 `rows`（或 `benchmark`：一份爬来的题目集）。这是**custom
-          的入口**——"回测数据和服务器承压不一定一致"，所以要能自己构造输入；
-        - `history`：不给数据，从 `base` 那一拍重放父线真实发生过的动作。
-
-        ## 为什么变量目前只支持"不换实现"的登记
-
-        `Variable` 只描述"换哪个能力"，**实现由调用方注入**，而这个 HTTP
-        入口不认识任何 Python 函数。所以这里把 `handlers` 留空——这意味着一场
-        带变量的实验通过 HTTP 跑时会**明确返回 400**，而不是拿一个原样透传的
-        假实现去跑。假实现会让"换了工具"看起来有效果或无效，两种都是假的。
-
-        要真的换实现，走 `experiments.run(..., handlers={...})`（进程内调用）。
-        这条路由目前服务于**基线实验**（"这条历史可复现吗"）与**只用 fit 数据
-        的对照**——那已经能回答"同一份输入、同一个起点，结果是稳定的吗"。
-        """
-        from . import experiments as exp  # noqa: PLC0415
-        from .experiment import FitError  # noqa: PLC0415
-
-        payload = _parse_object(body)
-        base = _require_str(payload, "base")
-        name = str(payload.get("name") or "experiment")
-
-        raw_dataset = payload.get("dataset")
-        # **省略 dataset 就是"重放父线"**：那是最常见的用法，
-        # 不该强迫调用方写一个空的 `{"kind": "history"}`。
-        if raw_dataset is None:
-            raw_dataset = {"kind": "history"}
-        if not isinstance(raw_dataset, dict):
-            raise ApiError(400, "invalid_request", "dataset 必须是对象。")
-        kind = str(raw_dataset.get("kind") or "history")
-        # **时间段与 task 粒度**（人类 2026-11-05："选中的是时间段，然后
-        # 粒度或者说单位是 tasks"）。两者只对 history 有意义：fit 数据
-        # 自带它的输入，没有"时间窗"可筛。
-        window = _window_of(raw_dataset)
-        raw_tasks = raw_dataset.get("tasks") or []
-        if not isinstance(raw_tasks, list):
-            raise ApiError(400, "invalid_request", "dataset.tasks 必须是数组。")
-        tasks = tuple(str(item) for item in raw_tasks)
-        dataset: exp.Dataset
-        if kind == "history":
-            dataset = exp.Dataset(
-                kind="history",
-                detail="父线重放",
-                tasks=tasks,
-                since=window["since"],
-                until=window["until"],
-            )
-        elif kind == "fit":
-            try:
-                emitter = _fit_emitter(raw_dataset)
-            except FitError as exc:
-                raise ApiError(400, "invalid_dataset", str(exc)) from exc
-            if tasks or window["since"] is not None or window["until"] is not None:
-                raise ApiError(
-                    400,
-                    "invalid_request",
-                    "dataset.kind=fit 不接受 tasks / since / until："
-                    "拟合数据自带输入，没有可筛的时间窗。要筛历史请用 kind=history。",
-                )
-            dataset = exp.Dataset(
-                kind="fit",
-                emitter=emitter,
-                detail=str(raw_dataset.get("detail") or ""),
-            )
-        else:
-            raise ApiError(
-                400, "invalid_request", f"dataset.kind 只能是 history 或 fit，收到 {kind!r}。"
-            )
-
-        raw_variables = payload.get("variables") or []
-        if not isinstance(raw_variables, list):
-            raise ApiError(400, "invalid_request", "variables 必须是数组。")
-        variables: list[exp.Variable] = []
-        handlers: dict[str, Any] = {}
-        for index, item in enumerate(raw_variables):
-            if not isinstance(item, dict):
-                raise ApiError(400, "invalid_request", f"variables[{index}] 必须是对象。")
-            try:
-                variant = variants.find(_require_str(item, "variant"))
-            except variants.VariantError as exc:
-                raise ApiError(400, "unknown_variant", str(exc)) from exc
-            label = str(item.get("name") or variant.name)
-            if label in handlers:
-                raise ApiError(
-                    400, "invalid_request", f"变量名 {label!r} 重复；每个变体只能出现一次。"
-                )
-            replaces = item.get("replaces") or []
-            if not isinstance(replaces, list):
-                raise ApiError(
-                    400, "invalid_request", f"variables[{index}].replaces 必须是数组。"
-                )
-            variables.append(
-                exp.Variable(
-                    name=label,
-                    capability=variant.capability,
-                    replaces=tuple(str(x) for x in replaces),
-                )
-            )
-            handlers[label] = variant
-
-        ticks = payload.get("ticks", 1)
-        if not isinstance(ticks, int) or ticks < 1:
-            raise ApiError(400, "invalid_request", "ticks 必须是正整数。")
-
-        # **阶段 3 的 k**：同一份输入重复跑几次。与 `ticks` 不是一回事——
-        # ticks 是并发批处理的容器，replicates 是样本量。缺省 1 = 不重复；
-        # 结果里照样有 `distribution`，只是每条臂 `n=1`、区间不可用。
-        replicates = payload.get("replicates", 1)
-        if (
-            not isinstance(replicates, int)
-            or isinstance(replicates, bool)
-            or replicates < 1
-        ):
-            # `bool` 是 `int` 的子类：`true` 会被当成 1 悄悄通过，而它多半
-            # 是调用方把两个字段搞混了——那不该被一个默认值接住。
-            raise ApiError(400, "invalid_request", "replicates 必须是正整数。")
-
-        experiment = exp.Experiment(
-            base=base,
-            name=name,
-            dataset=dataset,
-            ticks=ticks,
-            replicates=replicates,
-            variables=tuple(variables),
-        )
-        # **把变体名解析成真处理器**：`experiments.run` 要的是
-        # `{变量名: handler}`，而 HTTP 只认得变体名。解析在这里做，
-        # 因为只有这一层知道"当前那个实现"是什么。
-        built = {
-            label: variants.resolve(
-                variant.name, self._handler_for(variant.capability)
-            )
-            for label, variant in handlers.items()
-        }
-        with self._write_lock:
-            try:
-                outcome = exp.run(
-                    experiment,
-                    parent=self._gateway,
-                    subject=subject,
-                    handlers=built or None,
-                    issued_by=subject,
-                )
-            except StateError as exc:
-                # 起点不存在：是调用方给错了坐标，不是服务坏了。
-                raise ApiError(404, "not_found", str(exc)) from exc
-            except exp.ExperimentError as exc:
-                raise ApiError(400, "experiment_failed", str(exc)) from exc
-            except FitError as exc:
-                raise ApiError(400, "invalid_dataset", str(exc)) from exc
-        return _json_response(outcome.to_json(diffs=True))
 
     def _handler_for(self, capability: str) -> Handler:
         """那个能力**现在**的处理器。变体拿它当基底，只改一处行为。
@@ -1489,31 +1286,6 @@ def _window_of(raw: Mapping[str, object]) -> dict[str, float | None]:
     return {"since": edge("since"), "until": edge("until")}
 
 
-def _fit_emitter(raw: Mapping[str, object]) -> "Emitter":
-    """把 `dataset` 里给的数据编成发射器。**两种说法，一个出口。**
-
-    - `rows`: 每行一条动作（`experiment.from_rows`）；
-    - `benchmark`: 一份题目集，字段名可以是 command/prompt/input/…
-      （`experiment.from_benchmark`）。人类 2026-11-05：**"可以从网络上爬
-      benchmark"**——爬来的字段名不会等你。
-    """
-    from .experiment import from_benchmark, from_rows  # noqa: PLC0415
-
-    rows = raw.get("rows")
-    benchmark = raw.get("benchmark")
-    if rows is not None and benchmark is not None:
-        raise ApiError(
-            400, "invalid_request", "rows 与 benchmark 只能给一个。"
-        )
-    if isinstance(rows, list):
-        return from_rows(rows)
-    if benchmark is not None:
-        return from_benchmark(benchmark)
-    raise ApiError(
-        400,
-        "invalid_request",
-        "dataset.kind=fit 时必须给 rows 或 benchmark。",
-    )
 
 
 def _parse_object(body: bytes) -> dict[str, object]:

@@ -12,7 +12,7 @@
 |---|---|
 | 入口 | `__main__` `serve` `server` `cli` |
 | 路由/装配 | `api` `interface` `rows` |
-| 闭环与实验 | `fork` `emitter` `backtest` `experiments` `experiment` `variants` `modelwire` |
+| 闭环 | `fork` `emitter` `backtest` |
 | 状态/存史 | `state` `persist` `objects` `content_ref` `git_history` `timeline` `tasks` `commands` `rollback` `replay` |
 | 权限 | `grants` `permissions` `secrets` `access` `approvals` |
 | 指令/心跳 | `command` `tick` `pulse` `engine` `changes` |
@@ -20,10 +20,10 @@
 
 依赖方向（`tests/test_module_boundaries.py` 静态钉住）：`api` 不碰 socket、`server` 无 `main`、`rows` 不认识 `Gateway`、`command` 不认识 `Instruction`。`__init__.py` 只是公开导出面，**不算调用路径**——判定「零产品调用方」时必须排除它。
 
-大文件（2026-11-05）：`session.py` 2296 行、`experiments.py` 2247、`api.py` 1609、`modelwire.py` 1281、`interface.py` 1125。按「最小核心」定位，这五个是首要瘦身对象。
+大文件（2026-11-05 剪枝后）：`session.py` 2296 行、`api.py` 约 1390、`interface.py` 1125、`backtest.py` 926、`state.py` 908。`session.py` 仍是首要瘦身对象。
 
 2026-11-05 已剪：`composition` / `projector` / `appcontainer`（零产品调用路径）。`calls.py` 未接线、在研，暂留。
 
 ## 分支细节
 
-删掉的原型与模块（2026-10-30：`metronome` `record` `io_gate` `runners` `judgment` `policy` `contracts` `query`；2026-11-04：`attestation` `bundle` `ledger_pg` `time_travel` `monitor` `refs`）记在 git 历史，不再维护。Mermaid 图与自检方法见历史版本。
+删掉的原型与模块（2026-10-30：`metronome` `record` `io_gate` `runners` `judgment` `policy` `contracts` `query`；2026-11-04：`attestation` `bundle` `ledger_pg` `time_travel` `monitor` `refs`；2026-11-05 两刀：`appcontainer` `composition` `projector` `experiments` `experiment` `variants` `modelwire`）记在 git 历史，不再维护。Mermaid 图与自检方法见历史版本。

@@ -17,8 +17,10 @@
 | 工具 | `tools/` `editing` `paths` `replay` | 13 个前缀、三种改法、目录投影、最小重放指令 |
 | 权限 | `permissions` `secrets` `access` `grants` | 三类策略、机密带、令牌→subject、grant 发/撤 |
 | 状态 | `state` `persist` `objects` `timeline` `tasks` | 快照、CAS、WAL、事实/动作、任务索引 |
-| 闭环 | `fork` `emitter` `backtest` `experiments` `variants` | 快照 fork、事件发射、换工具重跑、配对统计 |
-| 证据 | `facts` `evidence` `modelwire` | 哈希链、结构核验、模型 wire 记录/回放 seam |
+| 闭环 | `fork` `emitter` `backtest` | 快照 fork、事件发射、换工具重跑、diff、归因 |
+| 证据 | `facts` `evidence` | 哈希链、结构核验 |
+
+2026-11-05 晚：统计/实验层（`experiments` `experiment` `variants` `modelwire`）整条剪除。
 
 撤销：`commands.py` 写 forward/reverse 两张只增表，逆元在**执行时**由写工具构造；`rollback.py` 逆序重放，授权照判、被拒即停。快照不每步必存，`Gateway.open` 靠重放 forward 表回到当前。
 

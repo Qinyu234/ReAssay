@@ -31,12 +31,12 @@
 | 5 | human call 三层优化 | 未做 |
 | 6 | live shadow 校准 | 未做 |
 
-闭环：`fork.py`（内容寻址 + manifest 引用，父线只读）、`emitter.py`（起点 0 + 相对增量）、`backtest.py`（换工具＝新版本 + 新授权 → 重跑 → diff → 归因）、`experiments.py`（配对统计）。HTTP：`POST /v1/backtests`、`/v1/experiments`。
+闭环：`fork.py`（内容寻址 + manifest 引用，父线只读）、`emitter.py`（起点 0 + 相对增量）、`backtest.py`（换工具＝新版本 + 新授权 → 重跑 → diff → 归因）。HTTP：`POST /v1/backtests`。
 
 两条不肯让步：配对必须真的成对（同 checkpoint、同任务）；`Conclusion.claim` 拒绝 `selection`——运行时只给证据，不给「该选哪个」。
 
 ## 分支细节
 
-学术定位是 CIEL 的 checkpointed paired intervention（CHILL-Harness 附录 A.2/A.4）：checkpoint ↔ 快照 id，factual ↔ baseline 臂，paired intervention ↔ 变体臂，$w$ ↔ reliability。**是目标不是已完成**；缺口＝多 seed 聚合、$w$ 量化、配对记录导出格式。
+**2026-11-05 晚：统计/实验层整条剪除**（路线 3 不再推进）。CIEL 的 checkpointed paired intervention 曾作为方向，但其统计口径 6 项未落地，把半成品层留在主干里比没有更坏——处置记在 09。产品当前只给闭环机制证据，不做统计选优。
 
 两次裁决：归因 ≠ 选择；授权＝匹配版本 + 时间段 + 时间因果图（`no_grant` / `not_yet` / `expired` / `not_causal`）。replay（沿用父线输出、不许改）vs explore（重新取、可换工具）：replay 下任何差异即 `ReplayDivergence`，不许继续归因。原文见 git 历史。

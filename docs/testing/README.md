@@ -20,7 +20,7 @@ wsl -d Ubuntu-24.04 -- bash scripts/mutate.sh   # mutmut 不接受原生 Windows
 
 前端：`cd web && npm run typecheck && npm run build`（tsconfig strict）。
 
-现状：`tests/` 70 文件 / 1196 个 test 函数 / 21k 行；`src/reassay/kernel` 49 模块 / 23.7k 行；mypy strict 无错。**结构性偏差**：只有 1 个文件用 hypothesis、2 个用 mock，属性测试覆盖远窄于文档宣称；前端零测试；无 CI。
+现状（2026-11-05 剪枝后）：`tests/` 10 文件 / **138 个契约测试**；`src/reassay/kernel` 约 17.8k 行；mypy strict 无错；前端零测试、无 CI。保留的是逆元往返、模块边界、授权三判据、闭环、属性测试（hypothesis `max_examples=10`）、机密带、内容寻址、双表与回滚。
 
 2026-11-05 本地全量：`1265 passed / 6 failed / 1 skipped / 1 error`（6m08s）。7 个失败全部落在 Python 子进程启动 git 的 `WinError 5`——是会话沙箱限制（bash 里 git 2.55 正常），非代码回归；但测试只查 `shutil.which("git")`、不查能否启动，失败信息会误导，应改成实际启动一次探测。
 

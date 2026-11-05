@@ -24,7 +24,7 @@
 
 ## 实现
 
-2026-11-05：闭环（`fork` / `emitter` / `backtest`）已 shipped，`POST /v1/backtests`、`/v1/experiments`、变体表、Gate 三态 + BH-FDR 已接 HTTP；五张脸 Assay / Edit / Brief + `/search` + `/authority`。路线 1 落地，2–6 未做。统计口径缺 6 项（09）。H5 机密带有 seam 但默认空范围、无配置入口；H6 无测试钉住；X-14 现状相反。
+2026-11-05：闭环（`fork` / `emitter` / `backtest`）已 shipped，`POST /v1/backtests` 可用；五张脸 Assay / Edit / Brief + `/search` + `/authority`。路线 1 落地，2–6 未做。**统计/实验层整条已剪除**（09 记处置）。测试收敛到 138 个契约测试 / 24s。H5 机密带有 seam 但默认空范围、无配置入口；H6 无测试钉住；X-14 现状相反。
 
 分发面：wheel 不含 `web/dist`、无 `console_scripts`、无 CI；`LICENSE` 为 MIT 2026 Qinyu234（README / pyproject 仍写「未定」，待统一）。
 

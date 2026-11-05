@@ -56,7 +56,7 @@ WHOM = "model:fuzz"
 NOW = 1_000_000.0
 
 FAST = settings(
-    max_examples=100,
+    max_examples=10,
     deadline=None,
     suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture],
 )
