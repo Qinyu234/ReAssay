@@ -27,9 +27,11 @@ web/node_modules/
 # 测试的临时区。**根目录下不该再出现 `tmp*`**：原因见 scripts/run_tests.ps1（本机系统
 # TEMP 不可写，gettempdir 会退到当前目录）。`myagi-tmp-<user>/` 是 scripts/run_tests.ps1
 # 显式指定的那个受管临时区；`tmp*/pytest-of-*` 留着只是兜底，出现就说明有人没走入口。
+# `.scratch/` 是我自己探针脚本的落脚处，同样不该进版本库。
 myagi-tmp-*/
 pytest-of-*/
 tmp*/
+.scratch/
 .screenshots/
 appdiff.txt
 .coverage

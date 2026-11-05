@@ -35,9 +35,9 @@ packages = ["src/reassay"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-# 本机 TEMP 不可写（`%LOCALAPPDATA%\Temp`、`C:\WINDOWS\Temp` 建目录都 PermissionError），
-# `tempfile.gettempdir()` 于是退到「当前工作目录」，仓库根会堆出上千个 `tmp<8位>`。
-# 显式钉住 base temp，原因与复现见 `tests/conftest.py` 的 `_base_temp`。
+# 每个用例的临时目录用完即删。注意这**只删用例目录**，`pytest-<n>/` 那层还在，
+# 所以入口是 `scripts/run_tests.ps1`（跑完整片删掉）。直接跑 `pytest` 时
+# 本机 TEMP 不可写，`tmp_path` 会落进仓库根——原因见那个脚本的开头。
 tmp_path_retention_policy = "none"
 
 [tool.mypy]
