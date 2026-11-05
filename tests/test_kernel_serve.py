@@ -133,7 +133,34 @@ def _run(*args: str, timeout: float = 30.0) -> subprocess.CompletedProcess[str]:
         text=True,
         timeout=timeout,
         check=False,
+        env=_child_env(),
     )
+
+
+def _child_env() -> dict[str, str]:
+    """子进程的环境：**把 `reassay` 的父目录挂到 `PYTHONPATH` 上**。
+
+    ## 为什么不能光靠 `sys.executable`
+
+    这个测试起的是**真子进程**。子进程能不能 `import reassay`，取决于
+    **环境**而不是当前目录：在开发环境的 venv 里它是以可编辑模式安装的，
+    所以能导；但在变异测试的 `mutants/` 沙箱里，那层安装关系不存在，
+    于是 `python -m reassay.kernel.serve --help` 直接
+    `ModuleNotFoundError: No module named 'reassay'`，返回 1。
+
+    2026-11-05 实测：整包变异测试跑到收集统计这一步时，因为这个挂了
+    （`failed to collect stats. runner returned 1`），**一个变异体都没判**。
+
+    显式给出路径，这个测试就不再依赖"装没装过"——它对两种环境都对。
+    """
+    import os  # noqa: PLC0415
+
+    env = dict(os.environ)
+    root = Path(__file__).resolve().parents[1]
+    src = str(root / "src")
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = src if not existing else f"{src}{os.pathsep}{existing}"
+    return env
 
 
 def test_help_speaks_the_program_name() -> None:
@@ -173,6 +200,7 @@ def test_a_real_server_starts_and_says_where_it_is(tmp_path: Path) -> None:
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env=_child_env(),
     )
     try:
         recorded = _wait_for(lambda: (state / "server.json").exists())
@@ -214,6 +242,7 @@ def test_the_server_exits_cleanly_when_terminated(tmp_path: Path) -> None:
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env=_child_env(),
     )
     try:
         assert _wait_for(lambda: (state / "server.json").exists())
