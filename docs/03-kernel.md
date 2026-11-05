@@ -399,6 +399,12 @@ CreateProcess(security capabilities)   → 0
 | `GET` | `/v1/health` | 契约版本（`contract` / `command_contract`）、状态目录、当前快照 |
 | `POST` | `/v1/backtests` | 一次回测（快照 → fork → 换工具 → 重跑 → diff → 归因） |
 | `POST` | `/v1/experiments` | **一键跑完一场实验**：起点 × 数据集（历史重放 / 拟合数据 / benchmark）× 变量，基线 + 各臂一次交齐，带内容级 diff |
+| `GET` | `/v1/experiments/variants` | **能换什么**：变体表（名字 + 换掉哪个能力 + 换上之后什么可观察地为真） |
+
+**`variables` 只收变体名，不收代码。** 变体表在
+[`variants.py`](../src/reassay/kernel/variants.py) 里写死；表外的名字返回
+400 `unknown_variant`。这不是小气：一旦这个字段能指向任意实现，
+`POST /v1/experiments` 就是远程代码执行。
 
 **语义结果永远 200**：`denied` / `failed` 是正常业务结果，body 的 `status` 才是
 权威；4xx 只表示格式/鉴权/路由错误——**解析或翻译失败也走 4xx**（`invalid_command`

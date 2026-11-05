@@ -177,15 +177,18 @@ var Api = class {
    * `dataset.kind=history` 省略 `dataset` 就行——父线重放是最常见的用法。
    * `fit` 要给 `rows`（每行一条动作）或 `benchmark`（爬来的题目集）。
    *
-   * **带 `variables` 会被后端 400**（`handlers_required`）：HTTP 不认识
-   * Python 函数，所以它不拿一个假实现顶替"换了工具"。这个面板 accordingly
-   * 只跑基线，并把这条说清楚，而不是让按钮看起来能用。
+   * `variables` 里给的是**变体名**，不是代码。表外的名字后端会 400
+   * （`unknown_variant`），因为"任意实现"等于远程代码执行。
    */
   experiment(order) {
     return request("/v1/experiments", {
       method: "POST",
       body: JSON.stringify(order)
     });
+  }
+  /** **能换什么**：一张写死的变体表，外加每个变体证明什么。 */
+  variants() {
+    return request("/v1/experiments/variants");
   }
 };
 
@@ -455,6 +458,9 @@ var experimentBusy = false;
 var experimentRuns = 1;
 var experimentScript = "";
 var experimentTasks = /* @__PURE__ */ new Set();
+var variants = [];
+var variantsLoaded = null;
+var experimentVariants = /* @__PURE__ */ new Set();
 var picker = null;
 var currentRange = ALL_TIME;
 function snapshotsInRange(rows, range) {
@@ -1078,6 +1084,31 @@ function execMarkup(row) {
     <div class="exec-sub"><code>${esc(row.target)}</code> ${refused} ${task}</div>
   </li>`;
 }
+function variantBlock() {
+  if (variantsLoaded === null) {
+    return `<p class="eval-fine">\u6B63\u5728\u95EE\u670D\u52A1\u7AEF\u80FD\u6362\u4EC0\u4E48\u2026</p>`;
+  }
+  if (variantsLoaded === false) {
+    return `<p class="eval-note err">\u53D8\u4F53\u8868\u6CA1\u53D6\u5230\uFF0C\u8FD9\u6B21\u53EA\u80FD\u8DD1\u57FA\u7EBF\u3002</p>`;
+  }
+  if (variants.length === 0) {
+    return `<p class="eval-fine">\u8FD9\u4E2A\u6784\u5EFA\u6CA1\u6709\u767B\u8BB0\u4EFB\u4F55\u53D8\u4F53\u3002</p>`;
+  }
+  const rows = variants.map(
+    (variant) => `<label class="exp-variant">
+        <input type="checkbox" class="exp-variant-box" value="${esc(variant.name)}"
+          ${experimentVariants.has(variant.name) ? "checked" : ""} />
+        <span class="exp-variant-body">
+          <b>${esc(variant.name)}</b>
+          <code class="exp-variant-cap">${esc(variant.capability)}</code>
+          <span class="exp-variant-note">${esc(variant.documented)}</span>
+        </span>
+      </label>`
+  ).join("");
+  const captioned = experimentVariants.size === 0 ? `\u6CA1\u9009\u53D8\u4F53\uFF1A\u53EA\u8DD1\u57FA\u7EBF\u3002` : `\u57FA\u7EBF + ${plural(experimentVariants.size, "\u6761\u53D8\u4F53\u81C2")}\uFF1B\u6BCF\u6761\u81C2\u662F\u540C\u4E00\u4E2A\u8D77\u70B9\u3001\u540C\u4E00\u4EFD\u8F93\u5165\u3002`;
+  return `<div class="exp-variants">${rows}</div>
+    <p class="eval-fine">${captioned}</p>`;
+}
 function paintEval() {
   const host = byId("eval");
   if (host === null) return;
@@ -1113,6 +1144,8 @@ function paintEval() {
           placeholder='write docs/a.md "hello"'></textarea>
       </label>
     </div>
+    <div class="eval-sub">Variants</div>
+    ${variantBlock()}
     <div class="eval-sub">Tasks</div>
     ${taskBlock}
     <div class="exp-actions">${button}</div>
@@ -1122,6 +1155,13 @@ function paintEval() {
     box.addEventListener("change", () => {
       if (box.checked) experimentTasks.add(box.value);
       else experimentTasks.delete(box.value);
+      paintEval();
+    });
+  }
+  for (const box of host.querySelectorAll(".exp-variant-box")) {
+    box.addEventListener("change", () => {
+      if (box.checked) experimentVariants.add(box.value);
+      else experimentVariants.delete(box.value);
       paintEval();
     });
   }
@@ -1164,6 +1204,9 @@ async function runExperiment(base) {
         until: currentRange.until ?? void 0,
         detail: currentRange.label
       };
+    }
+    if (experimentVariants.size > 0) {
+      order.variables = [...experimentVariants].map((variant) => ({ variant }));
     }
     experiment = await api.experiment(order);
   } catch (error) {
@@ -1571,25 +1614,30 @@ async function load() {
     toolsLoaded = false;
     grantsLoaded = false;
     approvalsLoaded = false;
+    variantsLoaded = false;
     paintShell();
     paintAll();
     return;
   }
-  const [toolResult, grantResult, approvalResult] = await Promise.allSettled([
+  const [toolResult, grantResult, approvalResult, variantResult] = await Promise.allSettled([
     api.tools(),
     api.grants(),
-    api.approvals("open")
+    api.approvals("open"),
+    api.variants()
   ]);
   const failures = [];
   toolsLoaded = toolResult.status === "fulfilled";
   grantsLoaded = grantResult.status === "fulfilled";
   approvalsLoaded = approvalResult.status === "fulfilled";
+  variantsLoaded = variantResult.status === "fulfilled";
   if (toolResult.status === "fulfilled") tools = toolResult.value.tools;
   else failures.push(`tools: ${describe(toolResult.reason)}`);
   if (grantResult.status === "fulfilled") grants = grantResult.value.grants;
   else failures.push(`grants: ${describe(grantResult.reason)}`);
   if (approvalResult.status === "fulfilled") approvals = approvalResult.value.approvals;
   else failures.push(`approvals: ${describe(approvalResult.reason)}`);
+  if (variantResult.status === "fulfilled") variants = variantResult.value.variants;
+  else failures.push(`variants: ${describe(variantResult.reason)}`);
   if (failures.length > 0) status = `${status} \xB7 ${failures.join(" \xB7 ")}`;
   paintShell();
   paintAll();

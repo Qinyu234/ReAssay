@@ -177,15 +177,18 @@ var Api = class {
    * `dataset.kind=history` 省略 `dataset` 就行——父线重放是最常见的用法。
    * `fit` 要给 `rows`（每行一条动作）或 `benchmark`（爬来的题目集）。
    *
-   * **带 `variables` 会被后端 400**（`handlers_required`）：HTTP 不认识
-   * Python 函数，所以它不拿一个假实现顶替"换了工具"。这个面板 accordingly
-   * 只跑基线，并把这条说清楚，而不是让按钮看起来能用。
+   * `variables` 里给的是**变体名**，不是代码。表外的名字后端会 400
+   * （`unknown_variant`），因为"任意实现"等于远程代码执行。
    */
   experiment(order) {
     return request("/v1/experiments", {
       method: "POST",
       body: JSON.stringify(order)
     });
+  }
+  /** **能换什么**：一张写死的变体表，外加每个变体证明什么。 */
+  variants() {
+    return request("/v1/experiments/variants");
   }
 };
 

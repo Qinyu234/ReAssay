@@ -39,6 +39,7 @@ import type {
   SnapshotRow,
   TaskRow,
   ToolRow,
+  VariantRow,
   ViewState,
 } from "../types.js";
 
@@ -145,6 +146,17 @@ let experimentRuns = 1;
 let experimentScript = "";
 /** 选中的 task（粒度是 task，不是拍）。空集 = 不限。 */
 const experimentTasks = new Set<string>();
+/**
+ * **能换什么**（`GET /v1/experiments/variants`）。
+ *
+ * 变体是一张写死的表，不是任意代码——HTTP 只收名字。面板把它列出来，
+ * 顺带显示每个变体"换上之后什么会变"，而不是甩一串看不懂的名字给用户。
+ * 空表 + `variantsLoaded === false` 表示"没问到"，不能当成"没有变体"。
+ */
+let variants: VariantRow[] = [];
+let variantsLoaded: boolean | null = null;
+/** 用户勾选的变体名。每条变体是**一条臂**，基线永远也会跑。 */
+const experimentVariants = new Set<string>();
 
 /** **选择带的状态**：选了哪个仓库、哪一段时间。它只影响取数，不改历史。 */
 let picker: PickerHandle | null = null;
@@ -932,6 +944,44 @@ function execMarkup(row: ExecutionRow): string {
   </li>`;
 }
 
+/**
+ * **能换什么**：一张写死的变体表。
+ *
+ * 三件事都要说：名字（请求里发的就是它）、换掉哪个能力、**换上之后什么会变**。
+ * 只有名字的话，用户只能靠猜——而这个面板的全部价值在于"差异能解释"。
+ */
+function variantBlock(): string {
+  if (variantsLoaded === null) {
+    return `<p class="eval-fine">正在问服务端能换什么…</p>`;
+  }
+  if (variantsLoaded === false) {
+    // **没问到 ≠ 没有**：报错比"空的"诚实，否则用户会以为没有可选变体。
+    return `<p class="eval-note err">变体表没取到，这次只能跑基线。</p>`;
+  }
+  if (variants.length === 0) {
+    return `<p class="eval-fine">这个构建没有登记任何变体。</p>`;
+  }
+  const rows = variants
+    .map(
+      (variant) => `<label class="exp-variant">
+        <input type="checkbox" class="exp-variant-box" value="${esc(variant.name)}"
+          ${experimentVariants.has(variant.name) ? "checked" : ""} />
+        <span class="exp-variant-body">
+          <b>${esc(variant.name)}</b>
+          <code class="exp-variant-cap">${esc(variant.capability)}</code>
+          <span class="exp-variant-note">${esc(variant.documented)}</span>
+        </span>
+      </label>`,
+    )
+    .join("");
+  const captioned =
+    experimentVariants.size === 0
+      ? `没选变体：只跑基线。`
+      : `基线 + ${plural(experimentVariants.size, "条变体臂")}；每条臂是同一个起点、同一份输入。`;
+  return `<div class="exp-variants">${rows}</div>
+    <p class="eval-fine">${captioned}</p>`;
+}
+
 function paintEval(): void {
   const host = byId<HTMLElement>("eval");
   if (host === null) return;
@@ -1005,6 +1055,8 @@ function paintEval(): void {
           placeholder='write docs/a.md "hello"'></textarea>
       </label>
     </div>
+    <div class="eval-sub">Variants</div>
+    ${variantBlock()}
     <div class="eval-sub">Tasks</div>
     ${taskBlock}
     <div class="exp-actions">${button}</div>
@@ -1015,6 +1067,14 @@ function paintEval(): void {
     box.addEventListener("change", () => {
       if (box.checked) experimentTasks.add(box.value);
       else experimentTasks.delete(box.value);
+      paintEval();
+    });
+  }
+
+  for (const box of host.querySelectorAll<HTMLInputElement>(".exp-variant-box")) {
+    box.addEventListener("change", () => {
+      if (box.checked) experimentVariants.add(box.value);
+      else experimentVariants.delete(box.value);
       paintEval();
     });
   }
@@ -1064,6 +1124,11 @@ async function runExperiment(base: string): Promise<void> {
         until: currentRange.until ?? undefined,
         detail: currentRange.label,
       };
+    }
+    // **变量 = 变体名**。空集表示只跑基线；给了就把每条变体都当一条臂。
+    // 只发名字：面板不认识实现，也不该认识。
+    if (experimentVariants.size > 0) {
+      order.variables = [...experimentVariants].map((variant) => ({ variant }));
     }
     experiment = await api.experiment(order);
   } catch (error) {
@@ -1536,25 +1601,31 @@ async function load(): Promise<void> {
     toolsLoaded = false;
     grantsLoaded = false;
     approvalsLoaded = false;
+    variantsLoaded = false;
     paintShell();
     paintAll();
     return;
   }
-  const [toolResult, grantResult, approvalResult] = await Promise.allSettled([
-    api.tools(),
-    api.grants(),
-    api.approvals("open"),
-  ]);
+  const [toolResult, grantResult, approvalResult, variantResult] =
+    await Promise.allSettled([
+      api.tools(),
+      api.grants(),
+      api.approvals("open"),
+      api.variants(),
+    ]);
   const failures: string[] = [];
   toolsLoaded = toolResult.status === "fulfilled";
   grantsLoaded = grantResult.status === "fulfilled";
   approvalsLoaded = approvalResult.status === "fulfilled";
+  variantsLoaded = variantResult.status === "fulfilled";
   if (toolResult.status === "fulfilled") tools = toolResult.value.tools;
   else failures.push(`tools: ${describe(toolResult.reason)}`);
   if (grantResult.status === "fulfilled") grants = grantResult.value.grants;
   else failures.push(`grants: ${describe(grantResult.reason)}`);
   if (approvalResult.status === "fulfilled") approvals = approvalResult.value.approvals;
   else failures.push(`approvals: ${describe(approvalResult.reason)}`);
+  if (variantResult.status === "fulfilled") variants = variantResult.value.variants;
+  else failures.push(`variants: ${describe(variantResult.reason)}`);
   if (failures.length > 0) status = `${status} · ${failures.join(" · ")}`;
   paintShell();
   paintAll();

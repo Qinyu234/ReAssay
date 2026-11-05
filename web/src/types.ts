@@ -334,9 +334,26 @@ export interface ExperimentRequest {
     since?: number | string;
     until?: number | string;
   };
-  /** 带变量的实验需要注入 Python 实现；HTTP 入口会 400。 */
-  variables?: { name: string; capability: string }[];
+  /** **变量 = 变体名**。HTTP 只收名字：表外的名字一律拒，不收代码。 */
+  variables?: { variant: string; name?: string; replaces?: string[] }[];
   ticks?: number;
+}
+
+/**
+ * 一个可选变体（`GET /v1/experiments/variants`）。
+ *
+ * `documented` 是这个变体**存在的理由**：换上它之后，什么可观察地为真。
+ * 面板要把它显示出来，否则用户只能看到一串不认识的名字。
+ */
+export interface VariantRow {
+  name: string;
+  capability: string;
+  documented: string;
+}
+
+export interface VariantList {
+  count: number;
+  variants: VariantRow[];
 }
 
 /**
