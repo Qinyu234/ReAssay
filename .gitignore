@@ -44,3 +44,9 @@ desktop/dist/
 
 # mermaid 解析检查的临时目录（不进版本库）
 .mermaidcheck/
+
+# 本地工具链（不入库）
+.tools/
+
+# Go 骨架的构建产物（不入库）
+go/reassay.exe

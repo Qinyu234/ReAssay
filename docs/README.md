@@ -28,6 +28,8 @@
 
 分发面：wheel 不含 `web/dist`、无 `console_scripts`、无 CI；`LICENSE` 为 MIT 2026 Qinyu234（README / pyproject 仍写「未定」，待统一）。
 
+单 exe 验证：`go/` 是纯标准库骨架（闭环 smoke + `go:embed` UI），`bash go/build.sh` 构建；工具链在 `.tools/`（不入库）。
+
 ## 分支细节
 
 `archive/` `research/` `specs/` `design/` `testing/mutation-survivors.md` 是历史与过程产物，**不是判据来源、不维护、不必读**；需要时按文件名查 git 历史。根 `README.md` 是仓库入口，不是判据。
