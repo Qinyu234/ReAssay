@@ -364,6 +364,9 @@ class Api:
                 return self._backtests()
             if method == "POST" and segments[1:] == ["backtests"]:
                 return self._backtest(body, subject)
+            # ---- 实验（2026-11-05）：一键跑完 数据集×起点×变量 ----
+            if method == "POST" and segments[1:] == ["experiments"]:
+                return self._experiment(body, subject)
             if (
                 method == "GET"
                 and len(segments) >= 5
@@ -1010,6 +1013,110 @@ class Api:
 
         return _json_response(outcome.to_json())
 
+    def _experiment(self, body: bytes, subject: str) -> Response:
+        """`POST /v1/experiments`：**一键跑完一场实验**。
+
+        ## 请求
+
+        ```json
+        {
+          "base": "<快照 id>",
+          "name": "可选的名字",
+          "dataset": {
+            "kind": "fit",
+            "rows": [{"command": "...", "delta_ms": 100}, ...]
+          },
+          "variables": [{"name": "v", "capability": "write"}],
+          "ticks": 1
+        }
+        ```
+
+        `dataset.kind` 只有两种，与 `experiments.Dataset` 一致：
+
+        - `fit`：给 `rows`（或 `benchmark`：一份爬来的题目集）。这是**custom
+          的入口**——"回测数据和服务器承压不一定一致"，所以要能自己构造输入；
+        - `history`：不给数据，从 `base` 那一拍重放父线真实发生过的动作。
+
+        ## 为什么变量目前只支持"不换实现"的登记
+
+        `Variable` 只描述"换哪个能力"，**实现由调用方注入**，而这个 HTTP
+        入口不认识任何 Python 函数。所以这里把 `handlers` 留空——这意味着一场
+        带变量的实验通过 HTTP 跑时会**明确返回 400**，而不是拿一个原样透传的
+        假实现去跑。假实现会让"换了工具"看起来有效果或无效，两种都是假的。
+
+        要真的换实现，走 `experiments.run(..., handlers={...})`（进程内调用）。
+        这条路由目前服务于**基线实验**（"这条历史可复现吗"）与**只用 fit 数据
+        的对照**——那已经能回答"同一份输入、同一个起点，结果是稳定的吗"。
+        """
+        from . import experiments as exp  # noqa: PLC0415
+        from .experiment import FitError  # noqa: PLC0415
+
+        payload = _parse_object(body)
+        base = _require_str(payload, "base")
+        name = str(payload.get("name") or "experiment")
+
+        raw_dataset = payload.get("dataset")
+        # **省略 dataset 就是"重放父线"**：那是最常见的用法，
+        # 不该强迫调用方写一个空的 `{"kind": "history"}`。
+        if raw_dataset is None:
+            raw_dataset = {"kind": "history"}
+        if not isinstance(raw_dataset, dict):
+            raise ApiError(400, "invalid_request", "dataset 必须是对象。")
+        kind = str(raw_dataset.get("kind") or "history")
+        dataset: exp.Dataset
+        if kind == "history":
+            dataset = exp.Dataset(kind="history", detail="父线重放")
+        elif kind == "fit":
+            try:
+                emitter = _fit_emitter(raw_dataset)
+            except FitError as exc:
+                raise ApiError(400, "invalid_dataset", str(exc)) from exc
+            dataset = exp.Dataset(
+                kind="fit",
+                emitter=emitter,
+                detail=str(raw_dataset.get("detail") or ""),
+            )
+        else:
+            raise ApiError(
+                400, "invalid_request", f"dataset.kind 只能是 history 或 fit，收到 {kind!r}。"
+            )
+
+        raw_variables = payload.get("variables") or []
+        if not isinstance(raw_variables, list):
+            raise ApiError(400, "invalid_request", "variables 必须是数组。")
+        if raw_variables:
+            # **先判这条**：HTTP 不认识任何 Python 函数，所以带变量的请求
+            # 一定跑不成。先把结论说清楚，而不是先去校验每个变量的字段
+            # ——那会让调用方以为"改对字段就能跑"。
+            raise ApiError(
+                400,
+                "handlers_required",
+                "带变量的实验需要注入处理器实现，HTTP 入口不认识任何 Python "
+                "函数。请用 experiments.run(..., handlers={...}) 在进程内跑，"
+                "或者只跑基线（variables 留空）。",
+            )
+
+        ticks = payload.get("ticks", 1)
+        if not isinstance(ticks, int) or ticks < 1:
+            raise ApiError(400, "invalid_request", "ticks 必须是正整数。")
+
+        experiment = exp.Experiment(
+            base=base, name=name, dataset=dataset, ticks=ticks
+        )
+        with self._write_lock:
+            try:
+                outcome = exp.run(
+                    experiment, parent=self._gateway, subject=subject
+                )
+            except StateError as exc:
+                # 起点不存在：是调用方给错了坐标，不是服务坏了。
+                raise ApiError(404, "not_found", str(exc)) from exc
+            except exp.ExperimentError as exc:
+                raise ApiError(400, "experiment_failed", str(exc)) from exc
+            except FitError as exc:
+                raise ApiError(400, "invalid_dataset", str(exc)) from exc
+        return _json_response(outcome.to_json(diffs=True))
+
     def _read(self, snapshot_id: str, path: str) -> Response:
         if not path:
             raise ApiError(400, "invalid_request", "缺少路径。")
@@ -1108,6 +1215,33 @@ class Api:
                 ],
             }
         )
+
+
+def _fit_emitter(raw: Mapping[str, object]) -> "Emitter":
+    """把 `dataset` 里给的数据编成发射器。**两种说法，一个出口。**
+
+    - `rows`: 每行一条动作（`experiment.from_rows`）；
+    - `benchmark`: 一份题目集，字段名可以是 command/prompt/input/…
+      （`experiment.from_benchmark`）。人类 2026-11-05：**"可以从网络上爬
+      benchmark"**——爬来的字段名不会等你。
+    """
+    from .experiment import from_benchmark, from_rows  # noqa: PLC0415
+
+    rows = raw.get("rows")
+    benchmark = raw.get("benchmark")
+    if rows is not None and benchmark is not None:
+        raise ApiError(
+            400, "invalid_request", "rows 与 benchmark 只能给一个。"
+        )
+    if isinstance(rows, list):
+        return from_rows(rows)
+    if benchmark is not None:
+        return from_benchmark(benchmark)
+    raise ApiError(
+        400,
+        "invalid_request",
+        "dataset.kind=fit 时必须给 rows 或 benchmark。",
+    )
 
 
 def _parse_object(body: bytes) -> dict[str, object]:

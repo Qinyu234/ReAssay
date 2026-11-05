@@ -397,6 +397,8 @@ CreateProcess(security capabilities)   → 0
 | `GET` | `/v1/executions/{id}` | 单条执行审计，含完整 instruction **与原始指令文本** |
 | `POST` | `/v1/snapshots/{id}/forks` | checkpoint 后把快照 fork 到 `<state>/forks/<name>` |
 | `GET` | `/v1/health` | 契约版本（`contract` / `command_contract`）、状态目录、当前快照 |
+| `POST` | `/v1/backtests` | 一次回测（快照 → fork → 换工具 → 重跑 → diff → 归因） |
+| `POST` | `/v1/experiments` | **一键跑完一场实验**：起点 × 数据集（历史重放 / 拟合数据 / benchmark）× 变量，基线 + 各臂一次交齐，带内容级 diff |
 
 **语义结果永远 200**：`denied` / `failed` 是正常业务结果，body 的 `status` 才是
 权威；4xx 只表示格式/鉴权/路由错误——**解析或翻译失败也走 4xx**（`invalid_command`
