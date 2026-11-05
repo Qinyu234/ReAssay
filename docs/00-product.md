@@ -22,14 +22,7 @@
 
 ## 实现
 
-| 路线 | 阶段 | 状态 |
-|---|---|---|
-| 1 | 只读工具替换 + replay/explore 双模式 | 已落地（`Backtest.mode` / `NotReproducible`） |
-| 2 | 副作用工具 + paper world | 未做 |
-| 3 | 多 seed 聚合 + 不可复现检测 + 批测量 | 未做 |
-| 4 | composition 展开（`parent_call_id`） | 未做（注册面骨架已剪） |
-| 5 | human call 三层优化 | 未做 |
-| 6 | live shadow 校准 | 未做 |
+演进路线以根目录 [ROADMAP.md](../ROADMAP.md) 为准（**Assay → Edit（VS Code）→ Brief**，Go 重写、快速开发）；本文件只保留定位、判据与 MVP 硬指标。
 
 闭环：`fork.py`（内容寻址 + manifest 引用，父线只读）、`emitter.py`（起点 0 + 相对增量）、`backtest.py`（换工具＝新版本 + 新授权 → 重跑 → diff → 归因）。HTTP：`POST /v1/backtests`。
 

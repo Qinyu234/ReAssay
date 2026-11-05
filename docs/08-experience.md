@@ -23,7 +23,7 @@
 | U-2 | ⚠️ 能力齐（`GET /v1/rollback/plan`、`POST /v1/rollback`、forward/reverse 双表、撤回撤销），缺界面入口 |
 | U-3 | ✅ `/v1/search` + `/search` 页（FTS5 trigram，索引是可丢弃缓存）；中文无分词与相关性排序 |
 | U-4 | ✅ 快照 `at` + 拍号 `index` + HLC `(wall_ms, logical)` + UUIDv7 全局单调 |
-| U-5 | ⚠️ 有起点可取、闭环已接 HTTP；统计/实验层已剪除，不做配对选优（见 09） |
+| U-5 | ⚠️ 有起点可取、闭环已接 HTTP；基础 AB 测试见 ROADMAP 阶段 1，不做统计选优（见 09） |
 | U-6 | ✅ 内核 / CLI / HTTP / 网页都只依赖 Python + 入库的 `web/dist` |
 
 产品面只有网页（TUI 已删，`cli.py` 仅排障）。
