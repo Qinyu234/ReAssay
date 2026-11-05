@@ -1330,6 +1330,41 @@ input[type="range"].range:focus-visible {
   margin: 10px 0;
 }
 
+/* **task 是实验的粒度单位**：一行一个，可以多选。 */
+.exp-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.exp-task {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: var(--radius-md);
+  color: var(--ink-1);
+  font-size: 11.5px;
+}
+
+.exp-task:hover {
+  background: var(--surface-0);
+}
+
+.exp-task span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exp-task-box {
+  margin: 0;
+  accent-color: var(--ink-0);
+}
+
 .exp-result {
   margin-top: 12px;
   border-top: 1px solid var(--line);

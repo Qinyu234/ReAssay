@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from reassay.kernel.backtest import Backtest
 from reassay.kernel.experiment import from_script
 from reassay.kernel.experiments import (
     Dataset,
@@ -304,6 +305,242 @@ def test_baseline_never_diverges_from_itself(tmp_path: Path) -> None:
     outcome = run(_experiment(base), parent=gateway)
 
     assert outcome.baseline.diverged is False
+
+
+# ------------------------------------------------------------------ 历史重放
+
+
+def test_history_replays_actions_after_the_base(tmp_path: Path) -> None:
+    """**起点之后发生过的动作**都要重放，不是只重放起点所在的那一拍。
+
+    2026-11-05 端到端实测踩到的坑：起点选在最新快照时 `steps: 0`，
+    看着像跑成功了，实际什么都没跑。原因是当时按"起点那一拍"取输入，
+    而那一拍之后根本没有动作。
+    """
+    gateway = _gateway(tmp_path)
+    base = _seed(gateway, text="start\n")
+    _grant(gateway, "model:x")
+    for text in ("one\n", "two\n", "three\n"):
+        result = gateway.accept(
+            f'write docs/a.md "{text}"', user_id="model:x", source=Source.MODEL
+        )
+        assert result.status.value == "ok", result.detail
+
+    outcome = run(
+        _experiment(base, dataset=Dataset(kind="history")),
+        parent=gateway,
+        subject="model:x",
+    )
+
+    # 起点之后有三条写，全部要重放。
+    assert outcome.baseline.stats.steps == 3
+
+
+def test_history_at_head_has_nothing_to_replay(tmp_path: Path) -> None:
+    """最新快照做起点：**没有"之后"**，所以明确失败而不是伪造一次空跑。
+
+    "之后"按快照序号判：起点自己那次写到不了自己之后。
+    """
+    gateway = _gateway(tmp_path)
+    base = _seed(gateway)
+    assert base == gateway.kernel.workspace.current.snapshot_id
+
+    with pytest.raises(ExperimentError, match="没有可重放的动作"):
+        run(_experiment(base, dataset=Dataset(kind="history")), parent=gateway)
+
+
+def test_history_excludes_the_write_that_landed_on_the_base(tmp_path: Path) -> None:
+    """落在起点自身的动作不算"起点之后"——它是起点状态的一部分。
+
+    若把起点自己那次也算上，这里会是 2；正确的读数是 1。
+    """
+    gateway = _gateway(tmp_path)
+    _seed(gateway, text="one\n")
+    _grant(gateway, "model:x")
+    first = gateway.accept(
+        'write docs/b.md "after\n"', user_id="model:x", source=Source.MODEL
+    )
+    assert first.status.value == "ok", first.detail
+    second = gateway.accept(
+        'write docs/c.md "later\n"', user_id="model:x", source=Source.MODEL
+    )
+    assert second.status.value == "ok", second.detail
+    marker = first.snapshot
+
+    outcome = run(
+        _experiment(marker, dataset=Dataset(kind="history")),
+        parent=gateway,
+        subject="model:x",
+    )
+
+    # 只有 second 在 marker 之后；first 自己落在 marker 上，不算。
+    assert outcome.baseline.stats.steps == 1
+
+
+def test_history_keeps_real_time_gaps(tmp_path: Path) -> None:
+    """间隔是**时间 diff**：起点之后三条相隔 10 秒，重放时也要是 10 秒。"""
+    from reassay.kernel.backtest import open_fork  # noqa: PLC0415
+    from reassay.kernel.experiments import _history_emitter  # noqa: PLC0415
+
+    gateway = _gateway(tmp_path)
+    base = _seed(gateway, text="start\n")
+    _grant(gateway, "model:x")
+    # **时钟在构造时就被读进 `Kernel._clock`**（`session.py:439`），所以
+    # 换 `kernel.clock` 不会生效——要直接换 `_clock`。
+    times = iter([NOW + 10.0, NOW + 20.0, NOW + 30.0])
+    gateway.kernel._clock = lambda: next(times)  # noqa: SLF001
+    for index in range(3):
+        result = gateway.accept(
+            f'write docs/a.md "{index}\n"', user_id="model:x", source=Source.MODEL
+        )
+        assert result.status.value == "ok", result.detail
+    gateway.kernel._clock = lambda: NOW  # noqa: SLF001
+
+    forked = open_fork(parent=gateway, snapshot_id=base, clock=lambda: NOW)
+    backtest = Backtest(parent=gateway, forked=forked, restate_subject="model:x")
+    emitter = _history_emitter(backtest)
+
+    assert emitter is not None
+    deltas = [e.delta_ns for e in emitter.events if e.kind.value == "act"]
+    assert len(deltas) == 3
+    # 第一条恒为 0，之后每条是相邻两条 at 的差（10 秒）。
+    assert deltas[0] == 0
+    assert all(delta == 10_000_000_000 for delta in deltas[1:])
+
+
+# --------------------------------------------------- 时间段 + task 粒度（筛选）
+
+
+def _tasked(gateway: Gateway, name: str, times: list[float], texts: list[str]) -> str:
+    """建一个 task，把几条写挂到它上面，返回 task_id。
+
+    forward 行不带 `task_id`——它在 `tasks.jsonl` 的 execution 行上，
+    所以筛选必须靠 `action_id` 把两边对起来。
+    """
+    task = gateway.create_task(name)
+    from reassay.kernel.grants import InvalidGrant  # noqa: PLC0415
+
+    try:
+        _grant(gateway, "model:x")
+    except InvalidGrant:
+        pass  # 已经发过了：这个 helper 会被同一个 gateway 调多次
+    clock = iter(times)
+    original = gateway.kernel._clock  # noqa: SLF001
+    try:
+        for text in texts:
+            gateway.kernel._clock = lambda: next(clock)  # noqa: SLF001
+            result = gateway.accept(
+                f'write docs/{name}.md "{text}"',
+                user_id="model:x",
+                source=Source.MODEL,
+                task_id=task.task_id,
+            )
+            assert result.status.value == "ok", result.detail
+    finally:
+        gateway.kernel._clock = original  # noqa: SLF001
+    return task.task_id
+
+
+def test_history_filters_by_task(tmp_path: Path) -> None:
+    """**粒度是 task**：只重放选中的那个 task 的动作。"""
+    gateway = _gateway(tmp_path)
+    base = _seed(gateway, text="start\n")
+    kept = _tasked(gateway, "alpha", [NOW + 10.0, NOW + 20.0], ["a1\n", "a2\n"])
+    _tasked(gateway, "beta", [NOW + 30.0], ["b1\n"])
+
+    outcome = run(
+        _experiment(
+            base,
+            dataset=Dataset(kind="history", tasks=(kept,)),
+        ),
+        parent=gateway,
+        subject="model:x",
+    )
+
+    # alpha 有两条，beta 有一条且被筛掉。
+    assert outcome.baseline.stats.steps == 2
+
+
+def test_history_without_task_filter_replays_everything(tmp_path: Path) -> None:
+    gateway = _gateway(tmp_path)
+    base = _seed(gateway, text="start\n")
+    _tasked(gateway, "alpha", [NOW + 10.0, NOW + 20.0], ["a1\n", "a2\n"])
+    _tasked(gateway, "beta", [NOW + 30.0], ["b1\n"])
+
+    outcome = run(
+        _experiment(base, dataset=Dataset(kind="history")),
+        parent=gateway,
+        subject="model:x",
+    )
+
+    assert outcome.baseline.stats.steps == 3
+
+
+def test_history_filters_by_time_window(tmp_path: Path) -> None:
+    """**选中的是时间段**：两端都含，窗外的不重放。"""
+    gateway = _gateway(tmp_path)
+    base = _seed(gateway, text="start\n")
+    _tasked(
+        gateway,
+        "alpha",
+        [NOW + 10.0, NOW + 20.0, NOW + 30.0],
+        ["a1\n", "a2\n", "a3\n"],
+    )
+
+    outcome = run(
+        _experiment(
+            base,
+            dataset=Dataset(kind="history", since=NOW + 10.0, until=NOW + 20.0),
+        ),
+        parent=gateway,
+        subject="model:x",
+    )
+
+    assert outcome.baseline.stats.steps == 2
+
+
+def test_time_window_and_task_are_both_applied(tmp_path: Path) -> None:
+    """两个条件都要满足：时间段说"看哪一段"，task 说"看哪些工作"。"""
+    gateway = _gateway(tmp_path)
+    base = _seed(gateway, text="start\n")
+    kept = _tasked(
+        gateway, "alpha", [NOW + 10.0, NOW + 30.0], ["a1\n", "a2\n"]
+    )
+    _tasked(gateway, "beta", [NOW + 20.0], ["b1\n"])
+
+    outcome = run(
+        _experiment(
+            base,
+            dataset=Dataset(
+                kind="history", tasks=(kept,), since=NOW + 30.0
+            ),
+        ),
+        parent=gateway,
+        subject="model:x",
+    )
+
+    # alpha 的 a2 在 NOW+30、beta 的 b1 在 NOW+20：只剩 a2。
+    assert outcome.baseline.stats.steps == 1
+
+
+def test_unknown_task_yields_nothing_to_replay(tmp_path: Path) -> None:
+    gateway = _gateway(tmp_path)
+    base = _seed(gateway, text="start\n")
+    _tasked(gateway, "alpha", [NOW + 10.0], ["a1\n"])
+
+    with pytest.raises(ExperimentError, match="没有可重放的动作"):
+        run(
+            _experiment(
+                base, dataset=Dataset(kind="history", tasks=("no-such-task",))
+            ),
+            parent=gateway,
+            subject="model:x",
+        )
+
+
+def test_backwards_window_is_refused() -> None:
+    with pytest.raises(ExperimentError, match="晚于右端"):
+        Dataset(kind="history", since=10.0, until=5.0)
 
 
 def test_failing_arm_does_not_stop_the_others(tmp_path: Path) -> None:

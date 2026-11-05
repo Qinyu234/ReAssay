@@ -1063,14 +1063,35 @@ class Api:
         if not isinstance(raw_dataset, dict):
             raise ApiError(400, "invalid_request", "dataset 必须是对象。")
         kind = str(raw_dataset.get("kind") or "history")
+        # **时间段与 task 粒度**（人类 2026-11-05："选中的是时间段，然后
+        # 粒度或者说单位是 tasks"）。两者只对 history 有意义：fit 数据
+        # 自带它的输入，没有"时间窗"可筛。
+        window = _window_of(raw_dataset)
+        raw_tasks = raw_dataset.get("tasks") or []
+        if not isinstance(raw_tasks, list):
+            raise ApiError(400, "invalid_request", "dataset.tasks 必须是数组。")
+        tasks = tuple(str(item) for item in raw_tasks)
         dataset: exp.Dataset
         if kind == "history":
-            dataset = exp.Dataset(kind="history", detail="父线重放")
+            dataset = exp.Dataset(
+                kind="history",
+                detail="父线重放",
+                tasks=tasks,
+                since=window["since"],
+                until=window["until"],
+            )
         elif kind == "fit":
             try:
                 emitter = _fit_emitter(raw_dataset)
             except FitError as exc:
                 raise ApiError(400, "invalid_dataset", str(exc)) from exc
+            if tasks or window["since"] is not None or window["until"] is not None:
+                raise ApiError(
+                    400,
+                    "invalid_request",
+                    "dataset.kind=fit 不接受 tasks / since / until："
+                    "拟合数据自带输入，没有可筛的时间窗。要筛历史请用 kind=history。",
+                )
             dataset = exp.Dataset(
                 kind="fit",
                 emitter=emitter,
@@ -1215,6 +1236,38 @@ class Api:
                 ],
             }
         )
+
+
+def _window_of(raw: Mapping[str, object]) -> dict[str, float | None]:
+    """把 `since` / `until` 解析成秒。**与 `_between` 同一口径**（含两端）。
+
+    ISO 时间与 Unix 秒都收：界面上给的是 `datetime-local`，而脚本里更愿意
+    直接给秒。认两种比要求调用方先转换更省事。
+    """
+    from datetime import datetime as _dt  # noqa: PLC0415
+
+    def edge(name: str) -> float | None:
+        if raw.get(name) is None:
+            return None
+        value = raw[name]
+        if isinstance(value, (int, float)):
+            return float(value)
+        text = str(value).strip()
+        if text == "":
+            return None
+        try:
+            return float(text)
+        except ValueError:
+            try:
+                return _dt.fromisoformat(text).timestamp()
+            except ValueError as exc:
+                raise ApiError(
+                    400,
+                    "invalid_request",
+                    f"dataset.{name}={text!r} 看不懂；给 Unix 秒或 ISO 时间。",
+                ) from exc
+
+    return {"since": edge("since"), "until": edge("until")}
 
 
 def _fit_emitter(raw: Mapping[str, object]) -> "Emitter":

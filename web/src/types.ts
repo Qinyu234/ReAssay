@@ -328,6 +328,11 @@ export interface ExperimentRequest {
     rows?: FitRow[];
     benchmark?: unknown;
     detail?: string;
+    /** `kind=history`：只重放这些 task（`tasks.jsonl` 的 id）。 */
+    tasks?: string[];
+    /** `kind=history`：时间窗（Unix 秒或 ISO，两端含）。 */
+    since?: number | string;
+    until?: number | string;
   };
   /** 带变量的实验需要注入 Python 实现；HTTP 入口会 400。 */
   variables?: { name: string; capability: string }[];

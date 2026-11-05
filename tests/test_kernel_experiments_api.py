@@ -64,16 +64,49 @@ def _post(api: Api, path: str, payload: dict) -> dict:
 # ------------------------------------------------------------------ 基线
 
 
-def test_history_baseline_runs(tmp_path: Path) -> None:
-    """`kind=history`：从起点那一拍重放父线真实发生过的动作。"""
+def test_history_baseline_replays_actions_after_the_base(tmp_path: Path) -> None:
+    """`kind=history`：从起点之后重放父线真实发生过的动作。
+
+    起点必须是**更早**的那一份快照：起点自己那次写落在起点上，不算"之后"。
+    """
+    api, gateway, _ = _api(tmp_path)
+    base = _write(gateway, text="start\n")
+    gateway.kernel.issue_grant(
+        Grant(
+            grant_id="g-model",
+            subject="model:web",
+            capability="write",
+            version=1,
+            paths=("docs",),
+            issued_by=WHOM,
+            issued_at=0.0,
+            expires_at=10_000_000_000.0,
+        )
+    )
+    later = gateway.accept(
+        'write docs/a.md "later\n"', user_id="model:web", source=Source.MODEL
+    )
+    assert later.status.value == "ok", later.detail
+
+    payload = _post(
+        api,
+        "/v1/experiments",
+        {"base": base, "dataset": {"kind": "history"}},
+    )
+
+    assert payload["base"] == base
+    assert payload["arms"][0]["stats"]["steps"] == 1
+
+
+def test_history_at_head_is_refused_with_a_reason(tmp_path: Path) -> None:
+    """最新快照做起点：没有"之后"，所以**明确报错**而不是伪造一次空跑。"""
     api, gateway, _ = _api(tmp_path)
     base = _write(gateway)
 
-    payload = _post(api, "/v1/experiments", {"base": base})
+    with pytest.raises(ApiError) as caught:
+        _post(api, "/v1/experiments", {"base": base})
 
-    assert payload["base"] == base
-    assert len(payload["arms"]) == 1
-    assert payload["arms"][0]["baseline"] is True
+    assert "没有可重放的动作" in str(caught.value)
 
 
 def test_fit_rows_run_without_history(tmp_path: Path) -> None:

@@ -143,6 +143,8 @@ let experimentBusy = false;
 let experimentRuns = 1;
 /** 用户自己写的一串指令（`fit` 数据集）。空 = 重放父线。 */
 let experimentScript = "";
+/** 选中的 task（粒度是 task，不是拍）。空集 = 不限。 */
+const experimentTasks = new Set<string>();
 
 /** **选择带的状态**：选了哪个仓库、哪一段时间。它只影响取数，不改历史。 */
 let picker: PickerHandle | null = null;
@@ -944,11 +946,43 @@ function paintEval(): void {
         here === null ? "" : ` · step ${here.ordinal}`
       }</p>`;
 
-  const datasetNote = experimentScript.trim() === ""
-    ? `<span class="eval-fine">重放父线（history）</span>`
-    : `<span class="eval-fine">自定义指令（fit，${experimentScript
-        .split("\n")
-        .filter((line) => line.trim() !== "").length} 条）</span>`;
+  const scriptLines = experimentScript
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  const isFit = scriptLines.length > 0;
+
+  const datasetNote = isFit
+    ? `<span class="eval-fine">自定义指令（fit，${scriptLines.length} 条）</span>`
+    : `<span class="eval-fine">重放父线（history）</span>`;
+
+  // **时间段**来自常驻的选择带。它是"看哪一段"，与起点不同：
+  // 起点决定从哪开始，时间段决定在父线里筛哪些动作。
+  const windowNote =
+    currentRange.since === null && currentRange.until === null
+      ? `<span class="eval-fine">不限时间（选择带里可以选一段）</span>`
+      : `<span class="eval-fine">时间段：${esc(currentRange.label)}</span>`;
+
+  // **粒度是 task**：从父线已有的 task 里挑，挑空 = 不限。
+  const taskRows = tasks
+    .map(
+      (task) => `<label class="exp-task">
+        <input type="checkbox" class="exp-task-box" value="${esc(task.task_id)}"
+          ${experimentTasks.has(task.task_id) ? "checked" : ""} />
+        <span>${esc(task.name)}</span>
+      </label>`,
+    )
+    .join("");
+  const taskBlock = isFit
+    ? `<p class="eval-fine">自定义指令不看 task（fit 数据自带输入）。</p>`
+    : tasks.length === 0
+      ? `<p class="empty">还没有 task。粒度是 task：先在 Brief 里建一个，或者留空 = 全部。</p>`
+      : `<div class="exp-tasks">${taskRows}</div>
+         <p class="eval-fine">${
+           experimentTasks.size === 0
+             ? "不限 task：重放时间段里的全部动作"
+             : `只重放 ${experimentTasks.size} 个 task`
+         }</p>`;
 
   const button = experimentBusy
     ? `<button class="btn" type="button" disabled>Running…</button>`
@@ -964,16 +998,26 @@ function paintEval(): void {
         <span>每份输入跑几次</span>
         <input id="exp-runs" type="number" min="1" max="20" value="${experimentRuns}" />
       </label>
-      <div>${datasetNote}</div>
+      <div>${datasetNote} · ${windowNote}</div>
       <label class="exp-field wide">
         <span>自定义指令（每行一条；留空 = 重放父线）</span>
         <textarea id="exp-script" rows="3" spellcheck="false"
           placeholder='write docs/a.md "hello"'></textarea>
       </label>
     </div>
+    <div class="eval-sub">Tasks</div>
+    ${taskBlock}
     <div class="exp-actions">${button}</div>
     ${experimentError === "" ? "" : `<p class="eval-note err">${esc(experimentError)}</p>`}
     ${experiment === null ? "" : experimentMarkup(experiment)}`;
+
+  for (const box of host.querySelectorAll<HTMLInputElement>(".exp-task-box")) {
+    box.addEventListener("change", () => {
+      if (box.checked) experimentTasks.add(box.value);
+      else experimentTasks.delete(box.value);
+      paintEval();
+    });
+  }
 
   const script = byId<HTMLTextAreaElement>("exp-script");
   if (script !== null) {
@@ -1010,6 +1054,15 @@ async function runExperiment(base: string): Promise<void> {
       order.dataset = {
         kind: "fit",
         rows: lines.map((command) => ({ command })),
+      };
+    } else {
+      // **粒度是 task，窗口来自选择带。** 两者都只对 history 有意义。
+      order.dataset = {
+        kind: "history",
+        tasks: [...experimentTasks],
+        since: currentRange.since ?? undefined,
+        until: currentRange.until ?? undefined,
+        detail: currentRange.label,
       };
     }
     experiment = await api.experiment(order);

@@ -102,11 +102,26 @@ class Dataset:
 
     | kind | 输入从哪来 | 什么时候用 |
     |---|---|---|
-    | `history` | 父线 `ticks` / `forward` 重放 | "当时换掉这个会怎样" |
+    | `history` | 父线的执行记录重放 | "当时换掉这个会怎样" |
     | `fit` | 调用方给的拟合数据 | "回测数据和服务器承压不一定一致" |
 
     `fit` 里还分 benchmark / 脚本，但那些是**怎么读**的差别，不是
     "输入是什么"的差别——所以它们都落在 `fit` 里，由 `emitter` 直接带上。
+
+    ## **粒度是 task，不是拍**
+
+    人类 2026-11-05：**"选中的是时间段，然后粒度或者说单位是 tasks，
+    自动或者手动选择构造都有可能，实际上从网上下载也有可能。"**
+
+    所以 `history` 这一支可以按 **task** 收窄：
+
+    - `tasks` 给了：只重放这些 task 里的动作；
+    - `since` / `until` 给了：只重放这个时间段里的动作；
+    - 两者都给：两个条件都满足才重放（时间段用于"看哪一段"，
+      task 用于"看哪些工作"）。
+
+    **拍不在这里**：拍只是并发批处理的容器，把它当筛选单位会让
+    "同一个 task 横跨好几拍"这种正常情况直接查不到。
     """
 
     kind: str
@@ -115,6 +130,12 @@ class Dataset:
     """`fit` 必填：已经编好的事件流（`experiment.from_rows` 等的产物）。"""
     detail: str = ""
     """给人看的说明：这份数据是什么、从哪来。"""
+    tasks: tuple[str, ...] = ()
+    """只重放这些 task（`tasks.jsonl` 里的 id）。空 = 不限。"""
+    since: float | None = None
+    """时间窗左端（含）。`None` = 不限。"""
+    until: float | None = None
+    """时间窗右端（含）。`None` = 不限。"""
 
     def __post_init__(self) -> None:
         if self.kind not in ("history", "fit"):
@@ -130,6 +151,10 @@ class Dataset:
             raise ExperimentError(
                 "dataset.kind=history 时不要带 emitter：历史由起点那一拍自己决定。"
                 "要自定义输入请用 kind=fit。"
+            )
+        if self.since is not None and self.until is not None and self.since > self.until:
+            raise ExperimentError(
+                f"时间窗左端 {self.since} 晚于右端 {self.until}；换个区间。"
             )
 
 
@@ -570,6 +595,33 @@ def _capabilities_used(gateway: Gateway) -> tuple[str, ...]:
     return tuple(sorted(found))
 
 
+def _next_arm_serial(gateway: Gateway) -> int:
+    """**下一个可用的臂序号**：扫一遍已有的 fork 目录，取最大值 +1。
+
+    ## 为什么用序号而不是时间戳
+
+    时间戳在测试里会被冻结（时钟常常是 `lambda: NOW`），同一毫秒里连跑两条
+    臂就会撞。序号是**确定性的**，同一份状态目录重跑得到同一串名字——这让
+    结果可复现，也让"这条臂在哪"能被直接找到。
+
+    ## 为什么必须扫盘而不是只计数
+
+    序号只增不减：中途删掉几个目录不该让新实验复用旧名字，否则"哪个 fork
+    是这一次跑的"就说不清了。
+    """
+    forks = Path(gateway.state_dir) / "forks"
+    if not forks.is_dir():
+        return 1
+    highest = 0
+    for entry in forks.iterdir():
+        if not entry.is_dir():
+            continue
+        tail = entry.name.rsplit("-", 1)[-1]
+        if tail.isdigit():
+            highest = max(highest, int(tail))
+    return highest + 1
+
+
 def _store_of(gateway: Gateway) -> Any:
     return gateway.kernel.workspace.store
 
@@ -621,7 +673,15 @@ def _one_arm(
     # 会撞上第一条已经建好的目录（`open_fork_tree` 拒绝非空目标），于是
     # "一条基线 + 一个变量"从一开始就跑不起来。基线用 `baseline` 做后缀：
     # 它在结果里也确实是这个名字。
-    arm_name = f"{experiment.name}-{variable.name if variable else 'baseline'}"
+    #
+    # **还要避免"同一场实验跑两次"撞车**：`Experiment.name` 常常是固定的
+    # （界面上就是 "assay"），而 fork 目录是按名字建的。所以再挂一个自增
+    # 序号——2026-11-05 端到端实测就是这样：第二次 `POST /v1/experiments`
+    # 直接失败在 "fork 目标已存在且非空"。
+    arm_name = (
+        f"{experiment.name}-{variable.name if variable else 'baseline'}"
+        f"-{_next_arm_serial(parent)}"
+    )
     try:
         forked = open_fork(
             parent=parent,
@@ -664,77 +724,129 @@ def _one_arm(
 
 
 def _emitter_for(experiment: Experiment, *, backtest: Backtest) -> Emitter:
-    """历史就用父线重放；拟合就用调用方编好的那一份。
+    """历史就重放父线；拟合就用调用方编好的那一份。
 
-    ## 历史这一支为什么现在能接上
+    ## 历史 = 从起点开始的**一段**，不是"起点那一拍"
+
+    `Backtest.parent_emitter()` 取的是**分叉点所在那一拍**的动作——那是为
+    `Backtest` 自己的对照口径设计的（"父线在这一步做了什么"）。但实验要的
+    不是一拍，是**一段可以做对照的历史**：
+
+    - 起点选在最新快照时，"起点那一拍之后"根本没有动作，于是重放出 0 步
+      （2026-11-05 端到端实测就是这样：`steps: 0`，看着像跑成功了）；
+    - 起点选在中间时，只看一拍也丢掉了后面所有动作——那一段本来就是要
+      重新问一遍的东西。
+
+    所以这里换成 `_history_emitter`：**从起点（或其所在拍）开始，把父线
+    之后发生过的动作按真实 `at` 排成一条时间线**。
+
+    ## 拍只是并发批处理的容器
 
     人类 2026-11-05：**"批并不是很核心的概念，因为我只是为了并发批处理做的。"**
 
-    这句话解开了一个结构上的结。`Emitter.from_ticks` 是**按拍分组**的：
-    它要 `ticks` 里的 `raise/settle` 两行才算得出一拍的时间区间，没有拍
-    就直接抛"父线里没有可重放的拍"。也就是说，按历史重放**曾经必须**有拍。
-
-    但拍只是并发批处理的实现手段，不是要重放的东西本身。所以要重放的
-    从来是**带时刻的那串动作**（`forward` + `facts` 里的观察），拍只是
-    当时把它们切块的容器。
-
-    所以这里优先用 `Backtest.parent_emitter()`——它按起点那一拍取真实的
-    动作与观察，保留了 `at` 之间的**真实间隔**（"根据时间 diff"）。
-    父线确实没有拍时（例如只写过、没起过拍），退到 `_timeline_emitter`：
-    直接从 forward 表的 `at` 编一条时间线，**不要求有拍**。
+    所以这里不依赖 `ticks.jsonl` 里必须有 `raise/settle`：要重放的从来是
+    带时刻的那串动作（`forward` + `facts` 里的观察）。有拍时就按拍定起点，
+    没拍时就按时刻定起点——**两种都能跑**。
     """
     dataset = experiment.dataset
     if dataset.kind == "fit":
         assert dataset.emitter is not None
         return dataset.emitter
-    history = backtest.parent_emitter()
-    if history is None:
-        history = _timeline_emitter(backtest)
+    history = _history_emitter(backtest, dataset=dataset)
     if history is None:
         raise ExperimentError(
-            f"起点 {experiment.base} 上既没有拍、也没有可重放的动作；"
-            "这条历史没有场景可重跑。"
+            f"起点 {experiment.base} 之后没有可重放的动作；"
+            "这条历史没有场景可重跑（选一个更早的起点、放宽时间段/任务，"
+            "或者给一份 fit 数据）。"
         )
     return history
 
 
-def _timeline_emitter(backtest: Backtest) -> Emitter | None:
-    """**不依赖拍**的时间线：直接把 forward 表里的动作按 `at` 排开。
+def _history_emitter(
+    backtest: Backtest, *, dataset: Dataset | None = None
+) -> Emitter | None:
+    """**从起点开始的那一段历史**，按真实 `at` 排开。
 
-    从分叉点的那一拍（或那一刻）开始取。没有拍时就取分叉点时刻之后的
-    全部动作——那是"从这一刻起父线做了什么"，与拍无关。
+    ## 筛选口径（全部都要满足）
 
-    间隔用相邻两条的 `at` 做差（**时间 diff**）。第一条恒为 0。
+    1. **落在起点之后**：`snapshot_after` 的序号 **>** 分叉点序号。
+       **必须严格大于**：起点自己那次写的 `snapshot_after` 就是起点快照，
+       它的序号等于 `upto`。用 `>=` 会把起点那次写也重放一遍——2026-11-05
+       实测就是这样多了一条（3 条变 4 条）。
+    2. **时间段**（`dataset.since` / `until`，两端含）：父线的 `at` 落在
+       窗内。没给就不限。
+    3. **task 粒度**（`dataset.tasks`）：只留属于这些 task 的动作。
+       **关联靠 `action_id`**——`forward.jsonl` 里没有 `task_id`，那条记录
+       在 `tasks.jsonl` 的 execution 行上。所以这里要把两边对起来。
+       没给就不限。
+
+    顺序按 `at`（**时间 diff**），第一条增量恒为 0。
+
+    ## 为什么筛选单位是 task 而不是拍
+
+    人类 2026-11-05：**"粒度或者说单位是 tasks"**。拍是并发批处理的容器，
+    一个 task 横跨好几拍是常态；按拍筛会把同一个工作切碎。按 task 筛
+    得到的才是"这项工作当时做了什么"。
     """
     state_dir = Path(backtest.parent.state_dir)
-    forwards = _rows(state_dir / "forward.jsonl")
     upto = backtest.forked.tree.manifest.base_ordinal
     base_at = backtest._base_moment()  # noqa: SLF001 — 同包内部协作
-    keep = []
-    for row in forwards:
-        if _ordinal(backtest.parent, row.get("snapshot_after")) < upto:
+    since = None if dataset is None else dataset.since
+    until = None if dataset is None else dataset.until
+    wanted = set() if dataset is None else set(dataset.tasks)
+    by_task = _actions_by_task(state_dir) if wanted else {}
+
+    keep: list[dict[str, Any]] = []
+    for row in _rows(state_dir / "forward.jsonl"):
+        if row.get("command") is None:
+            continue
+        # **严格大于**：`== upto` 是起点自己那次写，不重放。
+        if _ordinal(backtest.parent, row.get("snapshot_after")) <= upto:
             continue
         at = row.get("at")
-        if base_at is not None and isinstance(at, (int, float)) and at < base_at:
+        moment = float(at) if isinstance(at, (int, float)) else None
+        if base_at is not None and moment is not None and moment < base_at:
             continue
+        if since is not None and moment is not None and moment < since:
+            continue
+        if until is not None and moment is not None and moment > until:
+            continue
+        if wanted:
+            action = row.get("action_id")
+            if action is None or str(action) not in by_task:
+                continue
+            if not (by_task[str(action)] & wanted):
+                continue
         keep.append(row)
     if not keep:
         return None
+    keep.sort(key=lambda row: float(row.get("at") or 0.0))
+
     from .experiment import from_rows  # noqa: PLC0415 — 避免循环导入
 
-    rows = [
-        {
-            "command": row.get("command"),
-            "at": row.get("at"),
-            "subject": row.get("subject"),
-        }
-        for row in keep
-        if row.get("command") is not None
-    ]
-    if not rows:
-        return None
-    return from_rows(rows)
+    return from_rows(
+        [
+            {
+                "command": row.get("command"),
+                "at": row.get("at"),
+                "subject": row.get("subject"),
+            }
+            for row in keep
+        ]
+    )
 
+
+def _actions_by_task(state_dir: Path) -> dict[str, set[str]]:
+    """`action_id → {task_id, …}`。**一个动作可能属于多个 task**（同一个
+    action 被两次执行引用），所以值是集合而不是单值。"""
+    out: dict[str, set[str]] = {}
+    for row in _rows(state_dir / "tasks.jsonl"):
+        action = row.get("action_id")
+        task = row.get("task_id")
+        if not isinstance(action, str) or not isinstance(task, str):
+            continue
+        out.setdefault(action, set()).add(task)
+    return out
 
 def _rows(path: Path) -> list[dict[str, Any]]:
     if not path.exists():

@@ -454,6 +454,7 @@ var experimentError = "";
 var experimentBusy = false;
 var experimentRuns = 1;
 var experimentScript = "";
+var experimentTasks = /* @__PURE__ */ new Set();
 var picker = null;
 var currentRange = ALL_TIME;
 function snapshotsInRange(rows, range) {
@@ -1083,7 +1084,19 @@ function paintEval() {
   const here = selectedSnapshot();
   const base = here?.snapshot_id ?? "";
   const selectedNote = base === "" ? `<p class="empty">\u9009\u4E00\u62CD\u4F5C\u4E3A\u8D77\u70B9\uFF0C\u624D\u80FD\u8DD1\u5B9E\u9A8C\u3002</p>` : `<p class="eval-fine">\u8D77\u70B9 <code>${esc(base.slice(0, 12))}</code>${here === null ? "" : ` \xB7 step ${here.ordinal}`}</p>`;
-  const datasetNote = experimentScript.trim() === "" ? `<span class="eval-fine">\u91CD\u653E\u7236\u7EBF\uFF08history\uFF09</span>` : `<span class="eval-fine">\u81EA\u5B9A\u4E49\u6307\u4EE4\uFF08fit\uFF0C${experimentScript.split("\n").filter((line) => line.trim() !== "").length} \u6761\uFF09</span>`;
+  const scriptLines = experimentScript.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  const isFit = scriptLines.length > 0;
+  const datasetNote = isFit ? `<span class="eval-fine">\u81EA\u5B9A\u4E49\u6307\u4EE4\uFF08fit\uFF0C${scriptLines.length} \u6761\uFF09</span>` : `<span class="eval-fine">\u91CD\u653E\u7236\u7EBF\uFF08history\uFF09</span>`;
+  const windowNote = currentRange.since === null && currentRange.until === null ? `<span class="eval-fine">\u4E0D\u9650\u65F6\u95F4\uFF08\u9009\u62E9\u5E26\u91CC\u53EF\u4EE5\u9009\u4E00\u6BB5\uFF09</span>` : `<span class="eval-fine">\u65F6\u95F4\u6BB5\uFF1A${esc(currentRange.label)}</span>`;
+  const taskRows = tasks.map(
+    (task) => `<label class="exp-task">
+        <input type="checkbox" class="exp-task-box" value="${esc(task.task_id)}"
+          ${experimentTasks.has(task.task_id) ? "checked" : ""} />
+        <span>${esc(task.name)}</span>
+      </label>`
+  ).join("");
+  const taskBlock = isFit ? `<p class="eval-fine">\u81EA\u5B9A\u4E49\u6307\u4EE4\u4E0D\u770B task\uFF08fit \u6570\u636E\u81EA\u5E26\u8F93\u5165\uFF09\u3002</p>` : tasks.length === 0 ? `<p class="empty">\u8FD8\u6CA1\u6709 task\u3002\u7C92\u5EA6\u662F task\uFF1A\u5148\u5728 Brief \u91CC\u5EFA\u4E00\u4E2A\uFF0C\u6216\u8005\u7559\u7A7A = \u5168\u90E8\u3002</p>` : `<div class="exp-tasks">${taskRows}</div>
+         <p class="eval-fine">${experimentTasks.size === 0 ? "\u4E0D\u9650 task\uFF1A\u91CD\u653E\u65F6\u95F4\u6BB5\u91CC\u7684\u5168\u90E8\u52A8\u4F5C" : `\u53EA\u91CD\u653E ${experimentTasks.size} \u4E2A task`}</p>`;
   const button = experimentBusy ? `<button class="btn" type="button" disabled>Running\u2026</button>` : base === "" ? `<button class="btn" type="button" disabled title="\u5148\u9009\u4E00\u62CD\u4F5C\u4E3A\u8D77\u70B9">Run experiment</button>` : `<button class="btn" type="button" id="run-experiment">Run experiment</button>`;
   host.innerHTML = `
     ${selectedNote}
@@ -1093,16 +1106,25 @@ function paintEval() {
         <span>\u6BCF\u4EFD\u8F93\u5165\u8DD1\u51E0\u6B21</span>
         <input id="exp-runs" type="number" min="1" max="20" value="${experimentRuns}" />
       </label>
-      <div>${datasetNote}</div>
+      <div>${datasetNote} \xB7 ${windowNote}</div>
       <label class="exp-field wide">
         <span>\u81EA\u5B9A\u4E49\u6307\u4EE4\uFF08\u6BCF\u884C\u4E00\u6761\uFF1B\u7559\u7A7A = \u91CD\u653E\u7236\u7EBF\uFF09</span>
         <textarea id="exp-script" rows="3" spellcheck="false"
           placeholder='write docs/a.md "hello"'></textarea>
       </label>
     </div>
+    <div class="eval-sub">Tasks</div>
+    ${taskBlock}
     <div class="exp-actions">${button}</div>
     ${experimentError === "" ? "" : `<p class="eval-note err">${esc(experimentError)}</p>`}
     ${experiment === null ? "" : experimentMarkup(experiment)}`;
+  for (const box of host.querySelectorAll(".exp-task-box")) {
+    box.addEventListener("change", () => {
+      if (box.checked) experimentTasks.add(box.value);
+      else experimentTasks.delete(box.value);
+      paintEval();
+    });
+  }
   const script = byId("exp-script");
   if (script !== null) {
     script.value = experimentScript;
@@ -1133,6 +1155,14 @@ async function runExperiment(base) {
       order.dataset = {
         kind: "fit",
         rows: lines.map((command) => ({ command }))
+      };
+    } else {
+      order.dataset = {
+        kind: "history",
+        tasks: [...experimentTasks],
+        since: currentRange.since ?? void 0,
+        until: currentRange.until ?? void 0,
+        detail: currentRange.label
       };
     }
     experiment = await api.experiment(order);
