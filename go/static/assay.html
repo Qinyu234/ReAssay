@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reassay · Assay</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js" defer></script>
+</head>
+<body hx-boost="true">
+<header>
+  <div class="brand">Reassay</div>
+  <nav>
+    <a class="active" href="/">Assay</a>
+    <a href="/edit">Edit</a>
+    <a href="/brief">Brief</a>
+  </nav>
+  <div class="meta">format v{{.FormatVersion}} · local only</div>
+</header>
+
+<main>
+  <section class="card lead">
+    <h1>Paired intervention</h1>
+    <p class="lede">Same checkpoint, same inputs, one swapped implementation. Evidence only — never a verdict.</p>
+    <form hx-post="/ui/backtests" hx-target="#report" hx-swap="innerHTML">
+      <label>Variant
+        <select name="variant">
+          {{range .Variants}}<option value="{{.Name}}">{{.Name}} — {{.Capability}}{{if eq .Name $.Baseline}} (baseline){{end}}</option>{{end}}
+        </select>
+      </label>
+      <label>Mode
+        <select name="mode">
+          <option value="replay">replay — pinned inputs</option>
+          <option value="explore">explore — fresh inputs</option>
+        </select>
+      </label>
+      <button type="submit">Run paired test</button>
+    </form>
+    <p class="muted">htmx swaps only the report below. No client-side state, no TypeScript.</p>
+  </section>
+
+  <div id="report">{{template "report" .}}</div>
+
+  <div id="state">{{template "state" .}}</div>
+
+  <section class="card">
+    <h2>Declared stubs</h2>
+    <p class="muted">These are deliberately empty and must not be mistaken for implemented controls.</p>
+    <ul>{{range .Stubs}}<li><strong>{{.ID}}</strong> — {{.Status}}: {{.Why}}</li>{{end}}</ul>
+  </section>
+</main>
+</body>
+</html>

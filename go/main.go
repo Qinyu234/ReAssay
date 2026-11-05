@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-//go:embed static/index.html
+//go:embed static/*
 var embedded embed.FS
 
 // ---------- 状态根 ----------
@@ -272,7 +272,12 @@ func (s *Server) handler() http.Handler {
 	if err != nil {
 		log.Fatal(err)
 	}
-	mux.Handle("/", http.FileServer(http.FS(sub)))
+	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(sub))))
+	mux.HandleFunc("/ui/backtests", s.runFromForm)
+	mux.HandleFunc("/ui/state", s.renderState)
+	mux.HandleFunc("/edit", s.renderEdit)
+	mux.HandleFunc("/brief", s.renderBrief)
+	mux.HandleFunc("/", s.renderAssay)
 
 	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		snapshot, ok := s.Journal.LatestSnapshot()

@@ -46,6 +46,15 @@
 - **explore 不声称可复现**：`reproducibility` 是三态，explore 落到 `not_claimed`——把它写成 `true` 等于在一件没检查的事情上点头。
 - **H5 / H6 是显式 stub**：`stub.go` 里那两条会出现在 `/v1/health`，`H5Redact` 一律报错而不是原样返回。
 
+## UI 栈（全 Go）
+
+**Go + htmx**：没有 TypeScript、没有 npm、没有构建步骤。htmx 2.0.11（0BSD，许可证见 `go/static/htmx.LICENSE`）vendored 在 `go/static/htmx.min.js`，随 `go:embed` 进单 exe。服务端 `html/template` 只渲染 `report` / `state` 片段，`hx-post` / `hx-get` 做局部交换，`hx-boost` 管三张脸导航；零手写 JS。
+
+- **Assay**：完整配对测试界面 —— 选变体/模式 → 报告片段 → 只读状态刷新。
+- **Edit / Brief**：明确标注阶段 2 / 3 的占位页，不假装已实现。
+
+`web/`（TS）、`desktop/`（Electron）与 Python `src/` 冻结保留，**不删除、不再维护**；交付与验证只走 `bash go/build.sh` / `bash scripts/go_quality.sh`，不依赖 Node / npm / uv。
+
 ## 分支细节
 
 - `docs/00-product.md` 保留定位、用户、价值排序、MVP 硬指标与「犹豫时问一句」；演进路线以本文件为准。

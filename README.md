@@ -1,5 +1,8 @@
 # Reassay
 
+> **当前交付入口**：`bash go/build.sh` —— Go + htmx 单 exe（约 14MB，`go:embed` 内嵌 UI），无 Python / uv / Node / npm 运行时依赖。`web/`（TS）与 `desktop/`（Electron）已冻结、不再维护；下方 Python 内核与前端说明仅作历史参考。
+
+
 > **做一个 event-sourced、支持 time travel 与反事实回测的 agent 运行时——
 > 让 agent 的历史执行可以被 fork、换工具、重跑、归因，且数据完全可导出。**
 
