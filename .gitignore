@@ -56,3 +56,6 @@ go/.world-*/
 .reassay-go*/
 # 本机 TEMP 不可写，Go 的自检临时目录会退到当前目录（见 go/smoke.go 的 scratch）
 .reassay-*
+
+# Wails 桌面壳构建产物（不入库）
+desktop/reassay-desktop.exe

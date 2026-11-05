@@ -53,7 +53,7 @@
 - **Assay**：完整配对测试界面 —— 选变体/模式 → 报告片段 → 只读状态刷新。
 - **Edit / Brief**：明确标注阶段 2 / 3 的占位页，不假装已实现。
 
-`web/`（TS）、`desktop/`（Electron）与 Python `src/` 冻结保留，**不删除、不再维护**；交付与验证只走 `bash go/build.sh` / `bash scripts/go_quality.sh`，不依赖 Node / npm / uv。
+桌面壳已从 Electron 换成 **Wails v3**（`desktop/wails/`，独立 Go module、18MB exe；Windows WebView2、无 CGO / npm）。`web/`（TS）、旧 Electron 文件与 Python `src/` 冻结保留，**不删除、不再维护**；交付与验证只走 `bash go/build.sh` / `bash scripts/go_quality.sh`，桌面版另走 `bash desktop/wails/build.sh`，均不依赖 Node / npm / uv。
 
 ## 分支细节
 
