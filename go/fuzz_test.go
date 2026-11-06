@@ -10,6 +10,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -147,6 +148,95 @@ func FuzzPinnedInputs(f *testing.F) {
 			if obs.Key != samples[i].Key || obs.In != samples[i].In || obs.Out != samples[i].Out {
 				t.Fatalf("pinning must preserve each observation verbatim at %d", i)
 			}
+		}
+	})
+}
+
+// FuzzSeekFrameAgreement: the heart of time travel. For *arbitrary* chains,
+// Seek (bidirectional nearest-checkpoint replay) must reconstruct exactly the
+// same world as FrameFilesAll (single forward scan) and as a pure forward
+// reference replay — for every target frame. A mismatch is either a silent
+// state divergence or a replay bug; both are unacceptable because replay is the
+// source of truth.
+func FuzzSeekFrameAgreement(f *testing.F) {
+	f.Add([]byte{1, 0, 0, 0, 0})
+	f.Add([]byte{10, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9})
+	f.Add([]byte{48, 4, 0, 0, 0, 4, 1, 0, 0, 0, 4, 2, 0, 0, 0})
+	f.Fuzz(func(t *testing.T, data []byte) {
+		frames := fzDecodeChain(data)
+		if len(frames) == 0 {
+			return
+		}
+		j := &Journal{snapshots: frames}
+		all := j.FrameFilesAll()
+		if len(all) != len(frames) {
+			t.Fatalf("FrameFilesAll returned %d worlds for %d frames", len(all), len(frames))
+		}
+		for target := 0; target < len(frames); target++ {
+			got, _, err := j.Seek(target)
+			if err != nil {
+				t.Fatalf("arbitrary chain must seek target %d without error: %v", target, err)
+			}
+			want := fzReferenceReplay(frames, target)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("Seek(target=%d) diverges from reference replay", target)
+			}
+			if !reflect.DeepEqual(all[target], want) {
+				t.Fatalf("FrameFilesAll[%d] diverges from reference replay", target)
+			}
+			if !reflect.DeepEqual(got, all[target]) {
+				t.Fatalf("Seek(target=%d) diverges from FrameFilesAll", target)
+			}
+		}
+	})
+}
+
+// FuzzMinimalEditLossless: the instruction-level compression must be lossless for
+// *every* before/after pair, including multibyte UTF-8, NUL bytes, and empty
+// strings. The edit is recorded as one minimal instruction, so a reconstruction
+// mismatch would mean the recorded delta cannot replay to the intended text.
+func FuzzMinimalEditLossless(f *testing.F) {
+	f.Add("abc", "abXc")
+	f.Add("", "hello")
+	f.Add("hello", "")
+	f.Add("你好世界", "世界你好")
+	f.Add("\x00\x01\xff", "a\nb")
+	f.Add(strings.Repeat("x", 256), strings.Repeat("y", 256))
+	f.Fuzz(func(t *testing.T, before, after string) {
+		cmd := minimalEdit(before, after)
+		if cmd.Kind == "none" {
+			if before != after {
+				t.Fatalf("minimalEdit reported no_change but %q != %q", before, after)
+			}
+			return
+		}
+		got := fzApplyEditCommand(before, cmd)
+		if got != after {
+			t.Fatalf("minimalEdit not lossless: %q -> %q reconstructed as %q (cmd %+v)",
+				before, after, got, cmd)
+		}
+	})
+}
+
+// FuzzChangeInvert: Change.Invert must be involutive and exact — its whole
+// reason for existing is that a forward delta must always have a precise
+// backward twin, so undo can never be ambiguous.
+func FuzzChangeInvert(f *testing.F) {
+	f.Add("p", "b", "a")
+	f.Add("", "", "")
+	f.Add("x", "\x00", "\xff")
+	f.Add("长路径.md", "前", "后")
+	f.Fuzz(func(t *testing.T, path, before, after string) {
+		c := Change{Path: path, Before: before, After: after}
+		inv := c.Invert()
+		if inv != c.Invert() {
+			t.Fatal("Invert must be deterministic")
+		}
+		if inv.Path != c.Path || inv.Before != c.After || inv.After != c.Before {
+			t.Fatalf("Invert swapped the wrong fields: %+v -> %+v", c, inv)
+		}
+		if inv.Invert() != c {
+			t.Fatal("Invert must be involutive: Invert(Invert(c)) == c")
 		}
 	})
 }

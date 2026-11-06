@@ -1,11 +1,13 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Reassay · Assay</title>
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/htmx.min.js" defer></script>
+<script src="/static/theme.js" defer></script>
+<script>(function(){try{var t=localStorage.getItem('reassay-theme');if(t!=='light'&&t!=='dark'){t=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
 </head>
 <body hx-boost="true">
 
@@ -17,6 +19,7 @@
     <a href="/brief">Brief</a>
   </nav>
   <div class="spacer"></div>
+  <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme">Light</button>
   {{if .Fixtures}}<span class="fixture-flag" title="Display-only synthetic planning data. Journal and evidence are untouched.">FIXTURES ON</span>{{end}}
   <div class="status"><span class="dot"></span> local <span class="mono">· format v{{.FormatVersion}}</span></div>
 </div>

@@ -849,3 +849,55 @@ kbd {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ============================================================
+   Dark theme — default (user requires dark to avoid eye strain).
+   Activated by <html data-theme="dark">. Light remains the :root
+   token set. Keep signal deep teal; no purple/indigo; same radii.
+   ============================================================ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --surface-0: #16181d;
+  --surface-1: #1c1f26;
+  --surface-2: #232730;
+  --line: #2e333d;
+  --line-strong: #3a4150;
+
+  --ink-0: #e8e6e1;
+  --ink-1: #a8a499;
+  --ink-2: #76726a;
+  --ink-inverse: #16181d;
+
+  --signal: #1f9e88;
+  --signal-hover: #25a890;
+  --signal-active: #1f8f7a;
+  --signal-soft: #14302b;
+  --signal-on: #07251f;
+
+  --ok: #3fae5f;
+  --ok-soft: #15291c;
+  --warn: #d9952b;
+  --warn-soft: #2e2410;
+  --danger: #e0584a;
+  --danger-soft: #2e1613;
+  --info: #5b9bd1;
+  --info-soft: #142536;
+  --edge: #3a4150;
+}
+
+/* ---------- Theme toggle (topbar) ---------- */
+.theme-toggle {
+  font: 600 12px/1 var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  letter-spacing: .04em;
+  color: var(--ink-1);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 8px);
+  padding: 6px 10px;
+  cursor: pointer;
+  transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+.theme-toggle:hover { color: var(--ink-0); border-color: var(--line-strong); background: var(--signal-soft); }
+.theme-toggle:active { transform: translateY(1px); }
+.theme-toggle:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
