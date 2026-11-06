@@ -390,3 +390,39 @@ func TestRegistryCommitIsAtomicAcrossReaders(t *testing.T) {
 	close(start)
 	wg.Wait()
 }
+
+func TestExternalChannelVariantsRequireCredential(t *testing.T) {
+	for _, channel := range []string{"external", "EXTERNAL", " External ", "eXtErNaL"} {
+		t.Run(channel, func(t *testing.T) {
+			m := Manifest{ID: "app.noauth@v1", Body: Body{
+				Kind: "event_template", Channel: channel, AuthConfirm: "preauthorized",
+			}}
+			d := decideEmission(m, Settings{}, false)
+			if d.Permit || d.Level != "L0" {
+				t.Fatalf("channel %q without auth_ref must hit the L0 ceiling, got %+v", channel, d)
+			}
+		})
+	}
+}
+
+func TestBreakingWaivesL0ForChannelVariants(t *testing.T) {
+	for _, channel := range []string{"external", "EXTERNAL", " External "} {
+		t.Run(channel, func(t *testing.T) {
+			m := Manifest{ID: "app.noauth@v1", Body: Body{
+				Kind: "event_template", Channel: channel, AuthConfirm: "preauthorized",
+			}}
+			if d := decideEmission(m, Settings{}, true); !d.Permit {
+				t.Fatalf("breaking must still waive L0 for %q, got %+v", channel, d)
+			}
+		})
+	}
+}
+
+func TestLocalChannelStillPermittedWithoutCredential(t *testing.T) {
+	m := Manifest{ID: "app.local@v1", Body: Body{
+		Kind: "event_template", Channel: "local", AuthConfirm: "preauthorized",
+	}}
+	if d := decideEmission(m, Settings{}, false); !d.Permit {
+		t.Fatalf("local fs_write must not require an external credential, got %+v", d)
+	}
+}

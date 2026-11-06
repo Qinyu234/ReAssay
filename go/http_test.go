@@ -628,3 +628,96 @@ func TestConcurrentRegistryRegistrationsPersist(t *testing.T) {
 		t.Fatalf("registry.json must have a stable id order, got %v", ids)
 	}
 }
+
+func postFormWith(t *testing.T, target string, form url.Values, headers map[string]string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestConfirmPathCannotRegisterExternalWithoutCredential(t *testing.T) {
+	for _, channel := range []string{"external", "EXTERNAL", " External ", "eXtErNaL"} {
+		t.Run(channel, func(t *testing.T) {
+			ts, server := testHTTPServer(t)
+			resp := postFormWith(t, ts.URL+"/ui/registry/confirm", url.Values{
+				"tier":     {"T3"},
+				"id":       {"app.bypass@v1"},
+				"channel":  {channel},
+				"effect":   {"api_call"},
+				"target":   {"model.call@v1"},
+				"decision": {"authorize"},
+				"auth_ref": {""},
+			}, nil)
+			defer resp.Body.Close()
+			if _, ok := server.Registry.GetUser("app.bypass@v1"); ok {
+				t.Fatalf("confirm path registered an external T3 (%q) with no auth_ref", channel)
+			}
+		})
+	}
+}
+
+func TestConfirmPathWithCredentialRegisters(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	resp := postFormWith(t, ts.URL+"/ui/registry/confirm", url.Values{
+		"tier":     {"T3"},
+		"id":       {"app.credentialed@v1"},
+		"channel":  {"external"},
+		"effect":   {"api_call"},
+		"target":   {"model.call@v1"},
+		"decision": {"authorize"},
+		"auth_ref": {"did:key:zUserA"},
+	}, nil)
+	defer resp.Body.Close()
+	if _, ok := server.Registry.GetUser("app.credentialed@v1"); !ok {
+		t.Fatal("a credentialed external T3 must still register through the confirm card")
+	}
+}
+
+func TestCrossOriginPostIsRejected(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	resp := postFormWith(t, ts.URL+"/ui/registry/breaking",
+		url.Values{"commitment": {breakingCommitment}},
+		map[string]string{"Origin": "https://evil.example"})
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin state-changing POST must be rejected, got %d", resp.StatusCode)
+	}
+	if server.Breaking.Load() {
+		t.Fatal("cross-origin POST must not enable breaking")
+	}
+}
+
+func TestSameOriginPostIsAllowed(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	resp := postFormWith(t, ts.URL+"/ui/registry/breaking",
+		url.Values{"commitment": {breakingCommitment}},
+		map[string]string{"Origin": ts.URL})
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("same-origin POST must be allowed, got %d", resp.StatusCode)
+	}
+	if !server.Breaking.Load() {
+		t.Fatal("same-origin POST must still enable breaking")
+	}
+}
+
+func TestOversizedFormIsRejected(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	resp := postFormWith(t, ts.URL+"/ui/brief/compose",
+		url.Values{"message": {strings.Repeat("x", 200000)}}, nil)
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		t.Fatal("an oversized form must be rejected before parsing")
+	}
+}

@@ -57,7 +57,7 @@ func (s *Server) registerManifest(w http.ResponseWriter, r *http.Request) {
 	channel := strings.TrimSpace(r.FormValue("channel"))
 	authRef := strings.TrimSpace(r.FormValue("auth_ref"))
 
-	if tier == "T3" && strings.EqualFold(channel, "external") {
+	if tier == "T3" && isExternalChannel(channel) {
 		if authRef == "" {
 			view := s.assayView()
 			view.RegistryMsg = "external effect requires an explicit auth_ref — the system will not inject or invent a credential (spec §4.4)"
@@ -293,6 +293,12 @@ func (s *Server) doRegister(r *http.Request, authConfirm string) (string, bool, 
 			AuthRef:     strings.TrimSpace(r.FormValue("auth_ref")),
 			AuthConfirm: authConfirm,
 		},
+	}
+	if kind == "event_template" && isExternalChannel(m.Body.Channel) {
+		m.Body.Channel = "external"
+		if strings.TrimSpace(m.Body.AuthRef) == "" {
+			return "external effect requires an explicit auth_ref", false, ""
+		}
 	}
 	if err := s.Registry.ValidateInheritance(m); err != nil {
 		return err.Error(), false, ""

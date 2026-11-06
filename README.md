@@ -21,7 +21,7 @@ State is a directory: `format.json` + `journal.jsonl` + `objects/`. No runtime d
 
 ## Model
 
-Capabilities are T0–T3 manifests declared via predicates; registration is a fail-closed human-call (UI) path.
+Capabilities are T0–T3 manifests declared via predicates; one registration tool, multiple triggers (UI / MCP / worker) — see spec §4.4.2.
 Writes are serialized (single-writer actor, immutable registry snapshots); reads are concurrent.
 No async workers, no multi-service split: journal order is the authority — see spec §5.5 / §5.6.
 

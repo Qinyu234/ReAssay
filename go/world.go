@@ -61,7 +61,7 @@ func (w *World) Keys() ([]string, error) {
 	}
 	keys := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !worldKeyAllowed(entry.Name()) {
 			continue
 		}
 		keys = append(keys, normalizePath(entry.Name()))
@@ -125,12 +125,19 @@ func (w *World) Acquire() (InputSet, error) {
 	return InputSet{Origin: OriginAcquire, Obs: observations}, nil
 }
 
+func worldKeyAllowed(name string) bool {
+	if name == "" || strings.HasPrefix(name, ".") {
+		return false
+	}
+	return !strings.ContainsAny(name, "/\\\x00") && !strings.Contains(name, "..")
+}
+
 func readTextFile(path string) ([]byte, bool, error) {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, false, err
 	}
-	if info.Size() > maxWorldFile {
+	if !info.Mode().IsRegular() || info.Size() > maxWorldFile {
 		return nil, false, nil
 	}
 	body, err := os.ReadFile(path)

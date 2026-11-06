@@ -204,6 +204,7 @@ type editCmd struct {
 var (
 	errNoUndo     = errors.New("nothing to undo")
 	errSuperseded = errors.New("superseded")
+	errClosed     = errors.New("server closed")
 )
 
 func (s *Server) run() {
@@ -217,16 +218,33 @@ func (s *Server) run() {
 	}
 }
 
-func (s *Server) Close() { close(s.quit) }
+func (s *Server) Close() {
+	s.closeOnce.Do(func() { close(s.quit) })
+	s.runWG.Wait()
+}
 
 func (s *Server) dispatch(op, path, body string) (string, error) {
 	return s.dispatchAt(op, path, body, "")
 }
 
 func (s *Server) dispatchAt(op, path, body, base string) (string, error) {
+	select {
+	case <-s.quit:
+		return "", errClosed
+	default:
+	}
 	cmd := &editCmd{op: op, path: path, body: body, base: base, done: make(chan error, 1)}
-	s.cmdCh <- cmd
-	return cmd.result, <-cmd.done
+	select {
+	case s.cmdCh <- cmd:
+	case <-s.quit:
+		return "", errClosed
+	}
+	select {
+	case err := <-cmd.done:
+		return cmd.result, err
+	case <-s.quit:
+		return "", errClosed
+	}
 }
 
 func (s *Server) applyEdit(cmd *editCmd) error {

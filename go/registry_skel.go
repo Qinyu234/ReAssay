@@ -250,21 +250,51 @@ func (r *Registry) Filter(q, tier, store string) []Manifest {
 	return out
 }
 
+const maxInheritanceDepth = 32
+
 func effectiveCapsIn(s *registryState, m Manifest) []string {
-	if len(m.Caps) > 0 {
-		return m.Caps
-	}
-	if m.InheritsFrom != "" {
-		if p, err := lookupIn(s, m.InheritsFrom); err == nil {
-			return effectiveCapsIn(s, p)
+	seen := map[string]bool{}
+	cur := m
+	for depth := 0; depth < maxInheritanceDepth; depth++ {
+		if len(cur.Caps) > 0 {
+			return cur.Caps
 		}
+		if cur.InheritsFrom == "" || seen[cur.InheritsFrom] {
+			break
+		}
+		seen[cur.InheritsFrom] = true
+		parent, err := lookupIn(s, cur.InheritsFrom)
+		if err != nil {
+			break
+		}
+		cur = parent
 	}
-	if m.Body.Kind == "composite" {
+	if cur.Body.Kind == "composite" {
 		var refs []string
-		for _, n := range m.Body.Graph {
+		for _, n := range cur.Body.Graph {
 			refs = append(refs, n.Ref)
 		}
 		return refs
+	}
+	return nil
+}
+
+func inheritanceChainError(s *registryState, m Manifest) error {
+	seen := map[string]bool{}
+	cur := m
+	for depth := 0; cur.InheritsFrom != ""; depth++ {
+		if depth >= maxInheritanceDepth {
+			return fmt.Errorf("registry: inheritance chain exceeds %d hops", maxInheritanceDepth)
+		}
+		if seen[cur.InheritsFrom] {
+			return fmt.Errorf("registry: inheritance cycle at %q — child ≤ parent cannot be established", cur.InheritsFrom)
+		}
+		seen[cur.InheritsFrom] = true
+		parent, err := lookupIn(s, cur.InheritsFrom)
+		if err != nil {
+			return fmt.Errorf("registry: inherits_from %q not found", cur.InheritsFrom)
+		}
+		cur = parent
 	}
 	return nil
 }
@@ -282,6 +312,9 @@ func (r *Registry) ValidateInheritance(m Manifest) error {
 		return nil
 	}
 	s := r.state()
+	if err := inheritanceChainError(s, m); err != nil {
+		return err
+	}
 	parent, err := lookupIn(s, m.InheritsFrom)
 	if err != nil {
 		return fmt.Errorf("registry: inherits_from %q not found", m.InheritsFrom)
@@ -420,6 +453,10 @@ func (r *Registry) EmitTemplate(id string, settings Settings, breaking bool) (Em
 	return e, d, nil
 }
 
+func isExternalChannel(channel string) bool {
+	return strings.EqualFold(strings.TrimSpace(channel), "external")
+}
+
 func decideEmission(m Manifest, settings Settings, breaking bool) EmissionDecision {
 	d := EmissionDecision{Template: m.ID, Channel: m.Body.Channel, Target: m.Body.Target, AuthRef: m.Body.AuthRef}
 	if m.Body.Kind != "event_template" {
@@ -428,7 +465,7 @@ func decideEmission(m Manifest, settings Settings, breaking bool) EmissionDecisi
 		d.Reason = "non-effect node is not gated by the permission levels"
 		return d
 	}
-	if m.Body.Channel == "external" && m.Body.AuthRef == "" {
+	if isExternalChannel(m.Body.Channel) && strings.TrimSpace(m.Body.AuthRef) == "" {
 		if breaking {
 			d.Level = "breaking"
 			d.Permit = true

@@ -10,10 +10,12 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -34,8 +36,10 @@ type Server struct {
 	Settings Settings
 	Breaking atomic.Bool
 
-	cmdCh chan *editCmd
-	quit  chan struct{}
+	cmdCh     chan *editCmd
+	quit      chan struct{}
+	closeOnce sync.Once
+	runWG     sync.WaitGroup
 }
 
 func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
@@ -86,7 +90,11 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 	if worldDir == "" {
 		world.setFiles(journal.Projected())
 	}
-	go server.run()
+	server.runWG.Add(1)
+	go func() {
+		defer server.runWG.Done()
+		server.run()
+	}()
 	return server, nil
 }
 
@@ -289,6 +297,33 @@ func writeError(w http.ResponseWriter, err error) {
 	writeJSON(w, status, map[string]any{"error": code, "detail": err.Error()})
 }
 
+func guardStateChangingRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		default:
+			next.ServeHTTP(w, r)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			parsed, err := url.Parse(origin)
+			scheme := "http"
+			if r.TLS != nil {
+				scheme = "https"
+			}
+			if err != nil || !strings.EqualFold(parsed.Scheme, scheme) || !strings.EqualFold(parsed.Host, r.Host) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "cross_origin_denied"})
+				return
+			}
+		}
+		if r.Body == nil {
+			r.Body = http.NoBody
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
 
@@ -414,7 +449,7 @@ func (s *Server) handler() http.Handler {
 		writeJSON(w, http.StatusOK, report)
 	})
 
-	return mux
+	return guardStateChangingRequests(mux)
 }
 
 func main() {

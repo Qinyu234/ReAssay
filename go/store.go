@@ -100,7 +100,22 @@ func (s *Store) Put(b []byte) (string, error) {
 	return id, nil
 }
 
+func validBlobID(id string) bool {
+	if len(id) != 64 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Store) Get(id string) ([]byte, error) {
+	if !validBlobID(id) {
+		return nil, fmt.Errorf("%w: invalid blob id %q", ErrCorrupt, id)
+	}
 	b, err := os.ReadFile(s.ObjectPath(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%w: %s", ErrNoBlob, id)
@@ -116,6 +131,9 @@ func (s *Store) Get(id string) ([]byte, error) {
 }
 
 func (s *Store) Has(id string) bool {
+	if !validBlobID(id) {
+		return false
+	}
 	_, err := os.Stat(s.ObjectPath(id))
 	return err == nil
 }

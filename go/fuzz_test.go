@@ -220,3 +220,53 @@ func FuzzChangeInvert(f *testing.F) {
 		}
 	})
 }
+
+func allLowerHex(id string) bool {
+	if len(id) != 64 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func TestStoreGetRejectsNonBlobIDs(t *testing.T) {
+	s, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{
+		"", "ab", "../../format.json", "..\\..\\secret",
+		strings.Repeat("A", 64), strings.Repeat("0", 63), strings.Repeat("0", 65), "objects/../journal.jsonl",
+	} {
+		t.Run(id, func(t *testing.T) {
+			if _, err := s.Get(id); !errors.Is(err, ErrCorrupt) {
+				t.Fatalf("non-blob id %q must be rejected before filesystem access, got %v", id, err)
+			}
+		})
+	}
+}
+
+func FuzzStoreGetRejectsInvalidIDs(f *testing.F) {
+	for _, seed := range []string{
+		"", "..", "../../format.json", "..\\secret", strings.Repeat("A", 64),
+		strings.Repeat("0", 63), strings.Repeat("0", 65), "\x00", "objects/../journal.jsonl", "/etc/passwd",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, id string) {
+		if allLowerHex(id) {
+			return
+		}
+		s, err := OpenStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Get(id); !errors.Is(err, ErrCorrupt) {
+			t.Fatalf("invalid blob id %q must fail closed, got %v", id, err)
+		}
+	})
+}

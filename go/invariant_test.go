@@ -404,6 +404,23 @@ func TestLoadSettingsCorePaths(t *testing.T) {
 	}
 }
 
+func TestProtectedPathRequiresDirectoryBoundary(t *testing.T) {
+	if protectedPath("gopher.md", []string{"go"}) {
+		t.Fatal("a bare string prefix must not make a protected directory")
+	}
+	if protectedPath("goose/store.go", []string{"go"}) {
+		t.Fatal("a sibling directory sharing the prefix must not match")
+	}
+	for _, p := range []string{"go", "go/"} {
+		if !protectedPath("go/store.go", []string{p}) {
+			t.Fatalf("a file inside %q must match", p)
+		}
+	}
+	if !protectedPath("go/store.go", []string{"go/store.go"}) {
+		t.Fatal("an exact path must match")
+	}
+}
+
 func TestStateViewReportsCorePathChanges(t *testing.T) {
 	server, err := OpenServer(t.TempDir(), "", func() int64 { return 1 })
 	if err != nil {
