@@ -1,4 +1,5 @@
 {{define "edit-trace"}}
+{{if .Stale}}<div class="notice error">{{.Stale}} — reload before retrying</div>{{end}}
 <div class="block-head">
   <h2>Instruction trace</h2>
   <span class="muted mono">{{.SnapshotCount}} frames</span>

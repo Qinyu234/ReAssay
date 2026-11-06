@@ -65,6 +65,7 @@
       </div>
       <div class="panel-body">
         <form class="edit-form" method="post" action="/ui/edit/save">
+          <input id="edit-base" type="hidden" name="base" value="{{.Base}}">
           <label class="field">
             <span>Path</span>
             <input type="text" name="path" value="{{.Active}}" placeholder="docs/intro.md">

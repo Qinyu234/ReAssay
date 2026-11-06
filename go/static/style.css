@@ -337,6 +337,8 @@ a:hover { color: var(--signal-hover); }
 /* controls */
 form.run { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: end; }
 .field { display: grid; gap: 6px; min-width: 190px; }
+.field.grow  { flex: 1 1 200px; min-width: 0; }
+.field.grow2 { flex: 2 1 280px; min-width: 0; }
 .field > span {
   color: var(--ink-2);
   font: 500 10px var(--font-mono);
@@ -382,6 +384,52 @@ select:focus { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px
 .btn-primary:active { background: var(--signal-active); }
 .btn-sm { min-height: 26px; padding: 3px 10px; font-size: var(--text-xs); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* T3 external-effect credential confirmation card (agent-style permission prompt) */
+.confirm-card {
+  margin: var(--space-3) 0;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--signal);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+}
+.confirm-head {
+  display: flex; align-items: center; gap: 8px;
+  font: 600 var(--text-md) var(--font-ui);
+  color: var(--ink-0);
+  margin-bottom: var(--space-2);
+}
+.confirm-icon { color: var(--warn); font-size: 15px; line-height: 1; }
+.confirm-body { margin: 0 0 var(--space-3); color: var(--ink-1); }
+.confirm-body b { color: var(--ink-0); }
+.confirm-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: grid; gap: 4px; }
+.confirm-list li {
+  display: grid; grid-template-columns: 132px 1fr; gap: 10px; align-items: baseline;
+  font-size: var(--text-sm);
+}
+.confirm-list li span { color: var(--ink-2); }
+.confirm-list li code { font: 500 var(--text-sm) var(--font-mono); color: var(--signal-active); word-break: break-all; }
+.confirm-note { margin: 0 0 var(--space-3); color: var(--ink-1); }
+.confirm-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.confirm-actions .btn {
+  flex-direction: column; align-items: flex-start; gap: 1px;
+  min-height: 46px; padding: 7px 14px; line-height: 1.15;
+}
+.confirm-actions .btn small { font-weight: 400; font-size: 10.5px; color: var(--ink-2); opacity: .85; }
+.confirm-actions .btn-primary small { color: var(--signal-on); opacity: .82; }
+.commitment {
+  margin: 0 0 var(--space-3); padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--line-strong); border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  font: 500 var(--text-sm) var(--font-mono); color: var(--ink-0);
+  white-space: pre-wrap; word-break: break-word;
+}
+
+/* tag variants: credential + confirm choice in the registry list */
+.tag.cred { background: var(--signal-soft); color: var(--signal-active); }
+.tag.ok { background: var(--ok-soft); color: var(--ok); }
+.tag.dim { background: var(--surface-1); color: var(--ink-3); border: 1px solid var(--line); }
 
 /* data */
 table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
@@ -901,3 +949,11 @@ kbd {
 .theme-toggle:hover { color: var(--ink-0); border-color: var(--line-strong); background: var(--signal-soft); }
 .theme-toggle:active { transform: translateY(1px); }
 .theme-toggle:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+
+/* ---------- Registry filter + per-row actions ---------- */
+.filter { align-items: center; }
+.filter input, .filter select { min-width: 0; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.actions .inline { display: inline-flex; margin: 0; padding: 0; }
+.btn-ghost.danger { color: var(--signal-danger, #e5484d); border-color: var(--signal-danger, #e5484d); }
+.btn-ghost.danger:hover { background: var(--signal-danger-soft, rgba(229,72,77,.12)); }

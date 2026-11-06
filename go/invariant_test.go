@@ -1,16 +1,10 @@
-// Heavy deterministic + soak invariants. The fuzz targets in fuzz_test.go
-// explore *arbitrary* bytes; these build structured-but-random chains at high
-// volume so a plain `go test -count=N` run already exercises thousands of
-// cases without waiting for the fuzzer to grow its corpus.
-//
-// Every builder here is a pure function of its (optional) seed, so a failure is
-// reproducible from the failing input alone.
-
 package main
 
 import (
 	"fmt"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
@@ -24,8 +18,6 @@ func fzCopyMap(m map[string]string) map[string]string {
 	return out
 }
 
-// fzByteReader consumes a fuzz byte slice sequentially. Out-of-range reads
-// return zero so short inputs still build a (degenerate) chain deterministically.
 type fzByteReader struct {
 	data []byte
 	pos  int
@@ -48,11 +40,6 @@ func (r *fzByteReader) u32() uint32 {
 	return v
 }
 
-// fzBuildChain grows a random-but-valid chain from a PRNG: frame 0 is always an
-// anchor; later frames are either checkpoints (copy of current state) or single
-// deltas whose Forward/Backward columns are exact inverses and consistent with
-// the running world. This guarantees the only way a Seek/FrameFilesAll mismatch
-// can appear is a real bug, not a malformed chain.
 func fzBuildChain(r *rand.Rand) []SnapshotRecord {
 	const maxFrames = 64
 	n := 1 + r.Intn(maxFrames)
@@ -66,7 +53,7 @@ func fzBuildChain(r *rand.Rand) []SnapshotRecord {
 	})
 	paths := []string{"a.md"}
 	for i := 1; i < n; i++ {
-		if r.Intn(5) == 0 { // checkpoint: replay cache, not a new fact
+		if r.Intn(5) == 0 {
 			frames = append(frames, SnapshotRecord{
 				V: FormatVersion, Kind: KindSnapshot,
 				ID:    fmt.Sprintf("ck%d", r.Int()),
@@ -95,8 +82,6 @@ func fzBuildChain(r *rand.Rand) []SnapshotRecord {
 	return frames
 }
 
-// fzDecodeChain is the fuzz-facing twin of fzBuildChain: it derives the chain
-// purely from the fuzz byte slice, so a crasher reproduces on re-run.
 func fzDecodeChain(data []byte) []SnapshotRecord {
 	if len(data) < 1 {
 		return nil
@@ -142,9 +127,6 @@ func fzDecodeChain(data []byte) []SnapshotRecord {
 	return frames
 }
 
-// fzReferenceReplay is the authoritative recomputation: from frame 0 forward,
-// resetting at each anchor. Both Seek (bidirectional) and FrameFilesAll (single
-// forward scan) must agree with it for every target.
 func fzReferenceReplay(frames []SnapshotRecord, target int) map[string]string {
 	out := map[string]string{}
 	for i := 0; i <= target; i++ {
@@ -160,9 +142,6 @@ func fzReferenceReplay(frames []SnapshotRecord, target int) map[string]string {
 	return out
 }
 
-// fzApplyEditCommand reconstructs a string from a minimalEdit command. The loss
-// of minimalEdit is the property under test: before -> cmd -> after must be
-// identity for *every* before/after pair Go's fuzzer can throw at it.
 func fzApplyEditCommand(before string, c EditCommand) string {
 	switch c.Kind {
 	case "insert":
@@ -176,8 +155,6 @@ func fzApplyEditCommand(before string, c EditCommand) string {
 	}
 }
 
-// TestSeekFrameAgreementHeavy: 1000 random chains × up to 64 targets each —
-// three-way agreement between Seek, FrameFilesAll, and the reference replay.
 func TestSeekFrameAgreementHeavy(t *testing.T) {
 	for iter := 0; iter < 1000; iter++ {
 		frames := fzBuildChain(rand.New(rand.NewSource(int64(iter + 1))))
@@ -205,9 +182,6 @@ func TestSeekFrameAgreementHeavy(t *testing.T) {
 	}
 }
 
-// TestConcurrentEditsStress: 4 rounds × 512 goroutines hammering one path
-// through the single-owner command loop. The chain must stay strictly linear
-// (no fork, no lost update) no matter how the scheduler interleaves the sends.
 func TestConcurrentEditsStress(t *testing.T) {
 	server, err := OpenServer(t.TempDir(), "", func() int64 { return 1 })
 	if err != nil {
@@ -245,5 +219,203 @@ func TestConcurrentEditsStress(t *testing.T) {
 		if c > 1 {
 			t.Fatalf("parent %s has %d children — fork detected under concurrency", ShortID(p), c)
 		}
+	}
+}
+
+func verifyChain() []SnapshotRecord {
+	first := Change{Path: "a.md", Before: "blob-a0", After: "blob-a1"}
+	second := Change{Path: "notes.md", After: "blob-n1"}
+	third := Change{Path: "go/store.go", Before: "blob-g0", After: "blob-g1"}
+	seedFiles := map[string]string{"a.md": "blob-a0", "go/store.go": "blob-g0"}
+	seed := SnapshotRecord{V: FormatVersion, Kind: KindSnapshot,
+		ID: SnapshotID("", seedFiles), Origin: "seed", Files: seedFiles}
+	f1 := SnapshotRecord{V: FormatVersion, Kind: KindSnapshot, Parent: seed.ID, Instruction: "edit a",
+		ID:      DeltaID(seed.ID, []Change{first}, []Change{first.Invert()}, "edit a"),
+		Forward: []Change{first}, Backward: []Change{first.Invert()}}
+	f2 := SnapshotRecord{V: FormatVersion, Kind: KindSnapshot, Parent: f1.ID,
+		ID:      DeltaID(f1.ID, []Change{second}, []Change{second.Invert()}, ""),
+		Forward: []Change{second}, Backward: []Change{second.Invert()}}
+	f3 := SnapshotRecord{V: FormatVersion, Kind: KindSnapshot, Parent: f2.ID,
+		ID:      DeltaID(f2.ID, []Change{third}, []Change{third.Invert()}, ""),
+		Forward: []Change{third}, Backward: []Change{third.Invert()}}
+	return []SnapshotRecord{seed, f1, f2, f3}
+}
+
+func verifyCheckpointChain() []SnapshotRecord {
+	frames := verifyChain()
+	world := map[string]string{"a.md": "blob-a1", "go/store.go": "blob-g1", "notes.md": "blob-n1"}
+	parent := frames[len(frames)-1].ID
+	return append(frames, SnapshotRecord{V: FormatVersion, Kind: KindSnapshot,
+		ID: SnapshotID(parent, world), Parent: parent, Origin: "checkpoint", Files: world})
+}
+
+func hasIssue(res VerifyResult, code string) bool {
+	for _, issue := range res.Issues {
+		if issue.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func TestVerifyCleanChain(t *testing.T) {
+	res := (&Journal{snapshots: verifyChain()}).Verify(nil)
+	if !res.OK() {
+		t.Fatalf("clean chain must verify, got %+v", res.Issues)
+	}
+	if res.Frames != 4 {
+		t.Fatalf("expected 4 frames, got %d", res.Frames)
+	}
+}
+
+func TestVerifyCorePathChanged(t *testing.T) {
+	j := &Journal{snapshots: verifyChain()}
+	for _, paths := range [][]string{{"go"}, {"go/store.go"}, {"a.md"}} {
+		if !hasIssue(j.Verify(paths), IssueCoreCode) {
+			t.Fatalf("core path %v must be reported", paths)
+		}
+	}
+	if hasIssue(j.Verify([]string{"docs"}), IssueCoreCode) {
+		t.Fatal("an unrelated protected path must not match")
+	}
+}
+
+func TestVerifyParentBreak(t *testing.T) {
+	frames := verifyChain()
+	frames[2].Parent = "bogus"
+	if !hasIssue((&Journal{snapshots: frames}).Verify(nil), IssueParent) {
+		t.Fatal("a broken parent link must be reported")
+	}
+}
+
+func TestVerifyInverseMismatch(t *testing.T) {
+	frames := verifyChain()
+	frames[1].Backward = []Change{{Path: "a.md", Before: "blob-a1", After: "wrong"}}
+	res := (&Journal{snapshots: frames}).Verify(nil)
+	if !hasIssue(res, IssueInverse) || !hasIssue(res, IssueReplay) {
+		t.Fatalf("a broken inverse must report inverse and replay divergence, got %+v", res.Issues)
+	}
+}
+
+func TestVerifyForwardBeforeMismatch(t *testing.T) {
+	frames := verifyChain()
+	frames[1].Forward = []Change{{Path: "a.md", Before: "wrong", After: "blob-a1"}}
+	frames[1].Backward = []Change{frames[1].Forward[0].Invert()}
+	if !hasIssue((&Journal{snapshots: frames}).Verify(nil), IssueBefore) {
+		t.Fatal("a forward change claiming the wrong prior blob must be reported")
+	}
+}
+
+func TestVerifyCheckpointFrame(t *testing.T) {
+	frames := verifyCheckpointChain()
+	if !(&Journal{snapshots: frames}).Verify(nil).OK() {
+		t.Fatal("a plain checkpoint frame must verify")
+	}
+	last := len(frames) - 1
+	frames[last].Forward = []Change{{Path: "a.md", Before: "blob-a1", After: "blob-a2"}}
+	if !hasIssue((&Journal{snapshots: frames}).Verify(nil), IssueCheckpointConflict) {
+		t.Fatal("a checkpoint carrying delta columns must be reported")
+	}
+}
+
+func TestVerifyIsReadOnly(t *testing.T) {
+	j := &Journal{snapshots: verifyChain()}
+	if !hasIssue(j.Verify([]string{"go"}), IssueCoreCode) {
+		t.Fatal("core path check did not run")
+	}
+	if len(j.snapshots) != 4 || j.snapshots[1].Backward[0].After != "blob-a0" || j.projected != nil {
+		t.Fatal("Verify mutated journal state")
+	}
+}
+
+func TestVerifyFrameCommitment(t *testing.T) {
+	frames := verifyChain()
+	frames[1].Forward[0].After = "blob-forged"
+	frames[1].Backward[0].Before = "blob-forged"
+	if !hasIssue((&Journal{snapshots: frames}).Verify(nil), IssueCommitment) {
+		t.Fatal("a delta frame whose content no longer matches its id must be reported")
+	}
+	seed := verifyChain()
+	seed[0].Files["a.md"] = "blob-forged"
+	if !hasIssue((&Journal{snapshots: seed}).Verify(nil), IssueCommitment) {
+		t.Fatal("a checkpoint whose files no longer match its id must be reported")
+	}
+}
+
+func TestVerifyCheckpointMustMatchRebuiltWorld(t *testing.T) {
+	frames := verifyCheckpointChain()
+	j := &Journal{snapshots: frames}
+	if !j.Verify(nil).OK() {
+		t.Fatalf("a checkpoint equal to the rebuilt world must verify, got %+v", j.Verify(nil).Issues)
+	}
+	frames[len(frames)-1].Files["a.md"] = "blob-forged"
+	res := (&Journal{snapshots: frames}).Verify(nil)
+	if !hasIssue(res, IssueAnchor) || !hasIssue(res, IssueCommitment) {
+		t.Fatalf("a forged checkpoint must break both the anchor and its commitment, got %+v", res.Issues)
+	}
+}
+
+func TestRebuildMatchesProjectedState(t *testing.T) {
+	j := &Journal{snapshots: verifyChain()}
+	world := j.Rebuild()
+	want := map[string]string{"a.md": "blob-a1", "go/store.go": "blob-g1", "notes.md": "blob-n1"}
+	if !sameFiles(world, want) {
+		t.Fatalf("rebuild must restore the world from the anchor and forward deltas, got %+v", world)
+	}
+	j.projected = copyFiles(world)
+	res := j.Verify(nil)
+	if !res.Rebuilt || !res.OK() {
+		t.Fatalf("a projected state equal to the rebuild must verify, got %+v", res.Issues)
+	}
+	j.projected["a.md"] = "blob-forged"
+	res = j.Verify(nil)
+	if !hasIssue(res, IssueRebuild) {
+		t.Fatalf("a projected state that bypassed the journal must be reported, got %+v", res.Issues)
+	}
+}
+
+func TestVerifyCannotDetectFullChainRecompute(t *testing.T) {
+	frames := verifyChain()
+	frames[1].Forward[0].After = "blob-forged"
+	frames[1].Backward[0].Before = "blob-forged"
+	for i := 1; i < len(frames); i++ {
+		if i > 1 {
+			frames[i].Parent = frames[i-1].ID
+		}
+		frames[i].ID = frameCommitment(frames[i])
+	}
+	if res := (&Journal{snapshots: frames}).Verify(nil); !res.OK() {
+		t.Fatalf("in-chain hashes are not a trust root; a fully recomputed chain must still verify, got %+v", res.Issues)
+	}
+}
+
+func TestLoadSettingsCorePaths(t *testing.T) {
+	dir := t.TempDir()
+	data := []byte(`{"external_veto":["app.t3@v1"],"core_paths":["go","go/store.go"]}`)
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), data, 0o644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+	s, err := loadSettings(dir)
+	if err != nil {
+		t.Fatalf("load settings: %v", err)
+	}
+	if len(s.CorePaths) != 2 || s.CorePaths[0] != "go" || len(s.ExternalVeto) != 1 {
+		t.Fatalf("settings did not deserialize, got %+v", s)
+	}
+}
+
+func TestStateViewReportsCorePathChanges(t *testing.T) {
+	server, err := OpenServer(t.TempDir(), "", func() int64 { return 1 })
+	if err != nil {
+		t.Fatalf("open server: %v", err)
+	}
+	defer server.Close()
+	server.Settings.CorePaths = []string{"a.md"}
+	if _, err := server.dispatch("input", "a.md", "changed\n"); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	view := server.assayView()
+	if !hasIssue(view.Verify, IssueCoreCode) {
+		t.Fatalf("state view must report a core path change, got %+v", view.Verify.Issues)
 	}
 }

@@ -1,21 +1,3 @@
-// Contract tests for the Go rewrite.
-//
-// These pin invariants, not implementation details. Whoever writes the main
-// code may reorganise anything as long as these keep passing:
-//
-//   - on-disk state carries an explicit format version and refuses a mismatch
-//   - content addressing is stable; a tampered object is not evidence
-//   - grants deny by named reason: version / window / causality / approver
-//   - replay and explore never mix their input origin (F4)
-//   - replay that cannot reproduce the recorded history refuses to conclude (F8)
-//   - both arms share a checkpoint and only one implementation version changes
-//   - the runtime attributes; it never selects
-//   - the journal is append-only and rebuildable by re-scanning
-//
-// No placeholder/skipped tests: a test that cannot assert anything is not
-// written. Tests requiring an interface the main code has not exposed yet
-// belong to a later round.
-
 package main
 
 import (
@@ -27,8 +9,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// ---------- helpers ----------
 
 func testStore(t *testing.T) *Store {
 	t.Helper()
@@ -86,8 +66,6 @@ func (foreignTool) Capability() string { return "other" }
 func (foreignTool) Run(in []byte) ([]byte, error) {
 	return in, nil
 }
-
-// ---------- on-disk contract ----------
 
 func TestFormatVersionIsWrittenAndEnforced(t *testing.T) {
 	root := t.TempDir()
@@ -191,16 +169,11 @@ func TestJournalIsAppendOnlyAndRebuildable(t *testing.T) {
 	}
 }
 
-// ---------- authorisation contract ----------
-
 func TestGrantDeniesByNamedReason(t *testing.T) {
 	tool := mustVariant(t, "read@2")
 	const checkpoint, now = int64(1000), int64(1000)
 	base := validGrant(tool, checkpoint)
 
-	// Authorize checks the time window before causality, so a grant issued
-	// after the checkpoint can only be judged as not_causal once `at` has
-	// reached its issuance time. Otherwise not_yet correctly fires first.
 	cases := []struct {
 		name   string
 		mutate func(*Grant)
@@ -240,8 +213,6 @@ func TestAuthorizerPermitIsDefaultDeny(t *testing.T) {
 		t.Fatal("no grant must mean no permission")
 	}
 }
-
-// ---------- input / mode contract (F4) ----------
 
 func TestModeDecidesInputOrigin(t *testing.T) {
 	replay, err := ParseMode("replay")
@@ -297,8 +268,6 @@ func TestVariantsShareOneCapabilityAndAreUnique(t *testing.T) {
 	}
 }
 
-// ---------- conclusion / emitter contract ----------
-
 func TestConclusionOnlyAttributes(t *testing.T) {
 	if err := (Conclusion{Claim: ClaimAttribution}).Validate(); err != nil {
 		t.Fatalf("attribution must be admissible: %v", err)
@@ -337,8 +306,6 @@ func TestEmitterUsesOriginZeroAndIsAppendOnly(t *testing.T) {
 		t.Fatal("Events must return a copy; emitted events are immutable")
 	}
 }
-
-// ---------- backtest contract ----------
 
 func exploreBacktest(t *testing.T, s *Store) Backtest {
 	t.Helper()

@@ -1,10 +1,3 @@
-// 内核的数据形状：快照、工具、观察、授权、事件。
-//
-// 这里的每一条都是**判据的载体**，不是方便的容器：
-//   - Snapshot  指认一帧世界，id 由内容算出（H3）；
-//   - Tool      只认"见过什么字节 → 产出什么字节"，因此换工具是唯一变量；
-//   - Grant     版本 / 时间段 / 时间因果三条独立判（H2）；
-//   - Event     起点 0 + 相对增量，拍与时间只是驱动轴。
 package main
 
 import (
@@ -15,10 +8,6 @@ import (
 	"strings"
 )
 
-// ---------- 快照 ----------
-
-// SnapshotID 由父帧 + 文件表算出。**不含时钟**：同样的父帧与同样的内容，
-// 永远是同一个 id——否则"可指认"就退化成"可编号"。
 func SnapshotID(parent string, files map[string]string) string {
 	keys := make([]string, 0, len(files))
 	for key := range files {
@@ -39,9 +28,6 @@ func SnapshotID(parent string, files map[string]string) string {
 	return hex.EncodeToString(digest.Sum(nil))
 }
 
-// DeltaID 由父帧 + 两列 diff + 指令文本算出。帧 id 不再依赖全量文件表：
-// 同一个父帧、同一对 forward/backward、同一条指令，永远是同一个 id。
-// Backward 也进指纹——逆元不同就是不同的动作，不能只凭 forward 判等。
 func DeltaID(parent string, forward, backward []Change, instruction string) string {
 	digest := sha256.New()
 	digest.Write([]byte("reassay/frame/v2\n"))
@@ -67,7 +53,6 @@ func DeltaID(parent string, forward, backward []Change, instruction string) stri
 	return hex.EncodeToString(digest.Sum(nil))
 }
 
-// ShortID 只用于显示。判定一律用全长 id，短号会撞。
 func ShortID(id string) string {
 	if len(id) <= 12 {
 		return id
@@ -75,46 +60,28 @@ func ShortID(id string) string {
 	return id[:12]
 }
 
-// ---------- 工具 ----------
-
-// Tool 是**纯函数**：给一段观察到的字节，产出它这一段的结果。
-//
-// 这样定义是有意的：换工具时唯一变化的就是这个函数，输入由内核钉住，
-// 于是两臂之间的差只可能来自工具本身。真实工具会碰文件系统、网络、模型；
-// 那些副作用属于"取观察"那一步，不属于"换的变量"。
 type Tool interface {
 	Name() string
 	Capability() string
 	Run(in []byte) ([]byte, error)
 }
 
-// ---------- 观察与输入 ----------
-
-// Observation 是配对的最小单元：同一个 key，一进一出两个 blob。
-//
-// `In` 是**当时看到的字节**，`Out` 是**当时产出的字节**。replay 拿这两个
-// 当既定事实；explore 只沿用 `In` 的取法（重新取），`Out` 重新算。
 type Observation struct {
 	Key string `json:"key"`
 	In  string `json:"in"`
 	Out string `json:"out,omitempty"`
 }
 
-// 输入来源。**只有两种，且不许混**（F4）：一次回测里两臂必须看同一份输入，
-// 而这份输入要么整份来自记录，要么整份现取。
 const (
-	OriginPin     = "pin"     // 沿用父线那一份观察
-	OriginAcquire = "acquire" // 重新取
+	OriginPin     = "pin"
+	OriginAcquire = "acquire"
 )
 
-// InputSet 是一次回测冻结下来的输入集。`Origin` 是它的出处，不是装饰：
-// 报告里必须能回答"这次比较的输入是从记录来的，还是刚刚取的"。
 type InputSet struct {
 	Origin string        `json:"origin"`
 	Obs    []Observation `json:"obs"`
 }
 
-// Keys 按原顺序返回逻辑键。
 func (s InputSet) Keys() []string {
 	keys := make([]string, 0, len(s.Obs))
 	for _, observation := range s.Obs {
@@ -123,12 +90,6 @@ func (s InputSet) Keys() []string {
 	return keys
 }
 
-// ---------- 模式 ----------
-
-// Mode 决定输入从哪来。
-//
-//	replay  输入整份来自父线记录；工具不许改历史，任何差异都是"不可复现"。
-//	explore 输入现取一次后冻结；两臂看同一份新输入，换的只有工具。
 type Mode string
 
 const (
@@ -147,7 +108,6 @@ func ParseMode(value string) (Mode, error) {
 	}
 }
 
-// Origin 是这种模式唯一允许的输入出处。
 func (m Mode) Origin() string {
 	if m == ModeReplay {
 		return OriginPin
@@ -155,21 +115,16 @@ func (m Mode) Origin() string {
 	return OriginAcquire
 }
 
-// ---------- 授权 ----------
-
-// Denial 是拒绝的理由。分开命名而不是一句话：拒绝理由要能被机器判，
-// 否则"为什么被拒"只能靠读日志。
 type Denial string
 
 const (
-	DenialNoGrant    Denial = "no_grant"
-	DenialNotYet     Denial = "not_yet"
-	DenialExpired    Denial = "expired"
-	DenialNotCausal  Denial = "not_causal"
-	DenialApprover   Denial = "no_approver"
+	DenialNoGrant   Denial = "no_grant"
+	DenialNotYet    Denial = "not_yet"
+	DenialExpired   Denial = "expired"
+	DenialNotCausal Denial = "not_causal"
+	DenialApprover  Denial = "no_approver"
 )
 
-// Grant 是一条授权。**默认拒绝**：没有这条，任何动作都做不了。
 type Grant struct {
 	V          int      `json:"v"`
 	Kind       string   `json:"kind"`
@@ -183,7 +138,6 @@ type Grant struct {
 	RevokedAt  int64    `json:"revoked_at,omitempty"`
 }
 
-// Denied 是带理由的拒绝。调用方据此决定能不能继续。
 type Denied struct {
 	Denial Denial
 	Detail string
@@ -197,11 +151,6 @@ func deny(code Denial, format string, args ...any) error {
 	return Denied{Denial: code, Detail: fmt.Sprintf(format, args...)}
 }
 
-// Authorize 判三件事，**分别判、分别报**：
-//
-//	版本   —— 覆盖 write@1 的授权不覆盖 write@2；换工具必须换授权。
-//	时间段 —— [issued_at, expires_at) 半开；太早是 not_yet，太晚是 expired。
-//	因果   —— 签发于某帧之后的授权，解释不了那一帧（先批后做，不能反过来）。
 func (g Grant) Authorize(tool Tool, checkpointAt, at int64) error {
 	if g.RevokedAt != 0 && at >= g.RevokedAt {
 		return deny(DenialExpired, "grant %s revoked at %d", g.GrantID, g.RevokedAt)
@@ -227,15 +176,12 @@ func (g Grant) Authorize(tool Tool, checkpointAt, at int64) error {
 	return nil
 }
 
-// Authorizer 按主体查出可用授权。当前只有一条主体（本地单用户），
-// 但接缝留在这里：授权判定从不看目标，只看主体 + 能力 + 时间。
 type Authorizer struct {
 	grants []Grant
 }
 
 func NewAuthorizer(grants []Grant) *Authorizer { return &Authorizer{grants: grants} }
 
-// Permit 返回第一条放行的授权；一条都没有就返回最具体的那条拒绝。
 func (a *Authorizer) Permit(tool Tool, checkpointAt, at int64) (Grant, error) {
 	var last error
 	for _, grant := range a.grants {
@@ -251,10 +197,6 @@ func (a *Authorizer) Permit(tool Tool, checkpointAt, at int64) (Grant, error) {
 	return Grant{}, last
 }
 
-// ---------- 事件 ----------
-
-// Event 是虚拟发射器的一条。`Origin` 恒为 0（这次运行的起点），
-// `Delta` 是相对上一个起点的增量——拍号由外部驱动，事件不自己数时间。
 type Event struct {
 	Origin  int    `json:"origin"`
 	Delta   int    `json:"delta"`
@@ -262,7 +204,6 @@ type Event struct {
 	Payload string `json:"payload"`
 }
 
-// Emitter 只追加事件，不改已发出的。
 type Emitter struct{ events []Event }
 
 func (e *Emitter) Raise(delta int, kind, payload string) {
@@ -281,10 +222,6 @@ func (e *Emitter) Counts() map[string]int {
 	return counts
 }
 
-// ---------- 手写的小工具 ----------
-
-// preview 给报告里的 diff 行配一段可读文本。**只用于显示**：
-// 判定一律用 blob id 比，不用文本比——文本会被编码与换行悄悄改掉。
 func preview(store *Store, id string) string {
 	if id == "" {
 		return ""
@@ -300,7 +237,6 @@ func preview(store *Store, id string) string {
 	return string(b)
 }
 
-// sortedKeys 让报告顺序稳定。
 func sortedKeys(m map[string]string) []string {
 	keys := make([]string, 0, len(m))
 	for key := range m {
@@ -310,7 +246,6 @@ func sortedKeys(m map[string]string) []string {
 	return keys
 }
 
-// normalizePath 把逻辑键收成统一形状：正斜杠、无前导 ./。
 func normalizePath(path string) string {
 	path = strings.ReplaceAll(path, "\\", "/")
 	path = strings.TrimPrefix(path, "./")

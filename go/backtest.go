@@ -1,13 +1,3 @@
-// 基础 AB 测试：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff。
-//
-// 这个文件只回答"两臂差在哪"，不回答"哪个更好"。选择需要重复与分布，
-// 这里一次都不做——所以 `Conclusion.Validate` 会拒掉 `selection`。
-//
-// 三件事在这里落地：
-//
-//	F4 输入钉住  —— `InputSet.Origin` 与 `Mode` 必须对得上，混用直接拒绝。
-//	F8 不可复现  —— replay 下先验"这份历史能不能重现"，不能就报出来、不归因。
-//	只换一个变量 —— 能力必须相同、版本必须不同，否则没有比较可言。
 package main
 
 import (
@@ -15,17 +5,13 @@ import (
 	"strings"
 )
 
-// 两条臂。命名固定，因为报告与记录里要按名字查。
 const (
 	ArmBaseline = "baseline"
 	ArmVariant  = "variant"
 )
 
-// ClaimATTRIBUTION 是本运行时唯一允许下的结论类型。
 const ClaimAttribution = "attribution"
 
-// Divergence 一条"这份历史重现不了"的证据。**分种类**：
-// 世界变了、工具变了、记录缺了，是三件不同的事，混成一句就没法处理。
 type Divergence struct {
 	Key          string `json:"key"`
 	Kind         string `json:"kind"`
@@ -37,18 +23,15 @@ type Divergence struct {
 }
 
 const (
-	// DivergenceWorldDrift 记录里的字节与世界现在的字节不一致：世界没冻结。
 	DivergenceWorldDrift = "world_drift"
-	// DivergenceOutputMismatch 用记录里的工具重跑，产出与记录不一致：历史不自洽。
+
 	DivergenceOutputMismatch = "output_mismatch"
-	// DivergenceMissingInput 记录的输入 blob 不在库里（被删 / 被改 / 从没写过）。
+
 	DivergenceMissingInput = "missing_input"
-	// DivergenceMissingOutput 记录里没有这一条的产出，replay 无从比对。
+
 	DivergenceMissingOutput = "missing_recorded_output"
 )
 
-// ArmResult 一条臂的结果。`Executed=false` 表示这次没有真的跑，
-// 直接沿用了记录——报告里必须能看出来，否则"两臂都跑了"是假的。
 type ArmResult struct {
 	Arm      string        `json:"arm"`
 	Tool     string        `json:"tool"`
@@ -57,7 +40,6 @@ type ArmResult struct {
 	Events   []Event       `json:"events,omitempty"`
 }
 
-// DiffRow 一行差异。判定用 blob id，文本只给人看。
 type DiffRow struct {
 	Key          string `json:"key"`
 	Baseline     string `json:"baseline"`
@@ -66,7 +48,6 @@ type DiffRow struct {
 	VariantText  string `json:"variant_text,omitempty"`
 }
 
-// Conclusion 归因。**只能声称 attribution**。
 type Conclusion struct {
 	Claim       string    `json:"claim"`
 	Diverged    bool      `json:"diverged"`
@@ -75,7 +56,6 @@ type Conclusion struct {
 	Schedule    []Event   `json:"schedule"`
 }
 
-// Validate 把"归因 ≠ 选择"变成一道检查，而不是一句注释。
 func (c Conclusion) Validate() error {
 	if c.Claim != ClaimAttribution {
 		return fmt.Errorf("%w: %q — fork output may only attribute", ErrClaim, c.Claim)
@@ -83,15 +63,12 @@ func (c Conclusion) Validate() error {
 	return nil
 }
 
-// 可复现性三态。**explore 不是"可复现"，是"没声称"**——把两者都写成 true
-// 会让报告在一件它没检查过的事情上给出肯定回答。
 const (
-	ReproducibilityVerified   = "verified"    // replay 且逐条对上了
-	ReproducibilityDiverged   = "diverged"    // replay 且对不上，不归因
-	ReproducibilityNotClaimed = "not_claimed" // explore：输入是现取的，本来就不承诺世界没变
+	ReproducibilityVerified   = "verified"
+	ReproducibilityDiverged   = "diverged"
+	ReproducibilityNotClaimed = "not_claimed"
 )
 
-// Report 是一次回测的完整回答。
 type Report struct {
 	RunID           string       `json:"run_id"`
 	Checkpoint      string       `json:"checkpoint"`
@@ -107,10 +84,6 @@ type Report struct {
 	Warning         string       `json:"warning,omitempty"`
 }
 
-// Backtest 是一次待跑的 AB。
-//
-// `CurrentWorld` 可空：给了就检查"世界是否还逐字节冻结"，不给就只查记录自洽。
-// 这不是可选优化——不给的时候 replay 的结论弱一档，报告里会写明。
 type Backtest struct {
 	RunID        string
 	Checkpoint   string
@@ -124,7 +97,6 @@ type Backtest struct {
 	Now          int64
 }
 
-// validate 是所有拒绝发生的唯一地方：跑之前把"没得比"的情形挡住。
 func (b Backtest) validate() error {
 	if b.Store == nil {
 		return fmt.Errorf("backtest needs a store")
@@ -135,17 +107,17 @@ func (b Backtest) validate() error {
 	if len(b.Inputs.Obs) == 0 {
 		return fmt.Errorf("backtest needs at least one observation")
 	}
-	// F4：输入出处与模式必须一致。混用会让"两臂看同一份输入"这个前提消失。
+
 	if want := b.Mode.Origin(); b.Inputs.Origin != want {
 		return fmt.Errorf("%w: mode %s needs origin %q, got %q",
 			ErrMixedInput, b.Mode, want, b.Inputs.Origin)
 	}
-	// 只换一个变量：能力必须相同。
+
 	if b.Baseline.Capability() != b.Variant.Capability() {
 		return fmt.Errorf("%w: baseline is %s, variant is %s — different capabilities are not one variable",
 			ErrSameTool, b.Baseline.Capability(), b.Variant.Capability())
 	}
-	// 只换一个变量：版本必须不同，否则两臂是同一条。
+
 	if b.Baseline.Name() == b.Variant.Name() {
 		return fmt.Errorf("%w: both arms are %s — nothing was swapped",
 			ErrSameTool, b.Baseline.Name())
@@ -153,7 +125,6 @@ func (b Backtest) validate() error {
 	return nil
 }
 
-// Run 跑一次回测。返回的 Report 一定可以被序列化；错误只在"根本没法比"时返回。
 func (b Backtest) Run() (Report, error) {
 	if err := b.validate(); err != nil {
 		return Report{}, err
@@ -169,8 +140,6 @@ func (b Backtest) Run() (Report, error) {
 		Reproducibility: ReproducibilityNotClaimed,
 	}
 
-	// F8：replay 下先确认这份历史能不能重现。**不能重现就不往下走**——
-	// 在一个漂移过的世界上比较两臂，量到的是环境噪声，不是工具差异。
 	if b.Mode == ModeReplay {
 		report.Divergences = b.reproduce()
 		if len(report.Divergences) > 0 {
@@ -220,12 +189,11 @@ func (b Backtest) Run() (Report, error) {
 	return report, nil
 }
 
-// reproduce 是 F8 的实现：逐条验"记录里的输入还在不在、世界还对不对、重跑还一样吗"。
 func (b Backtest) reproduce() []Divergence {
 	var divergences []Divergence
 
 	for _, observation := range b.Inputs.Obs {
-		// 1. 输入 blob 必须还在库里，否则这份历史已经不可读了。
+
 		if observation.In == "" {
 			divergences = append(divergences, Divergence{
 				Key: observation.Key, Kind: DivergenceMissingInput,
@@ -242,7 +210,6 @@ func (b Backtest) reproduce() []Divergence {
 			continue
 		}
 
-		// 2. 记录里的产出必须存在——没有产出就无从比对。
 		if observation.Out == "" {
 			divergences = append(divergences, Divergence{
 				Key: observation.Key, Kind: DivergenceMissingOutput,
@@ -259,7 +226,6 @@ func (b Backtest) reproduce() []Divergence {
 			continue
 		}
 
-		// 3. 世界是否还逐字节冻结。只比 blob id，不比你看到的文本。
 		if b.CurrentWorld != nil {
 			current, ok := b.CurrentWorld[observation.Key]
 			switch {
@@ -282,7 +248,6 @@ func (b Backtest) reproduce() []Divergence {
 			}
 		}
 
-		// 4. 用记录里的工具重跑一次，看产出是否还是记录里的那一段。
 		produced, err := b.Baseline.Run(in)
 		if err != nil {
 			divergences = append(divergences, Divergence{
@@ -308,12 +273,11 @@ func (b Backtest) reproduce() []Divergence {
 	return divergences
 }
 
-// runBaseline 跑事实臂：replay 直接沿用记录，explore 真的跑一遍。
 func (b Backtest) runBaseline() (ArmResult, error) {
 	arm := ArmResult{Arm: ArmBaseline, Tool: b.Baseline.Name()}
 
 	if b.Mode == ModeReplay {
-		// **沿用父线那一份观察**：不重算产出，只把记录搬过来。
+
 		arm.Executed = false
 		arm.Obs = append([]Observation(nil), b.Inputs.Obs...)
 		return arm, nil
@@ -338,7 +302,6 @@ func (b Backtest) runBaseline() (ArmResult, error) {
 	return arm, nil
 }
 
-// runVariant 跑变体臂：两臂共用同一份输入，只把工具换掉。
 func (b Backtest) runVariant() (ArmResult, error) {
 	arm := ArmResult{Arm: ArmVariant, Tool: b.Variant.Name(), Executed: true}
 	emitter := &Emitter{}
@@ -363,7 +326,6 @@ func (b Backtest) runVariant() (ArmResult, error) {
 	return arm, nil
 }
 
-// diff 按 blob id 比。文本只填给报告看。
 func (b Backtest) diff(baseline, variant []Observation) ([]DiffRow, error) {
 	if len(baseline) != len(variant) {
 		return nil, fmt.Errorf("%w: arms saw %d and %d observations",
@@ -390,7 +352,6 @@ func (b Backtest) diff(baseline, variant []Observation) ([]DiffRow, error) {
 	return rows, nil
 }
 
-// PinnedInputs 从事实臂的记录里取出输入集（replay 的唯一来源）。
 func PinnedInputs(record RunRecord) (InputSet, error) {
 	if len(record.Samples) == 0 {
 		return InputSet{}, fmt.Errorf("%w: factual run %s has no samples", ErrMissingPin, record.RunID)
@@ -405,7 +366,6 @@ func PinnedInputs(record RunRecord) (InputSet, error) {
 	return InputSet{Origin: OriginPin, Obs: observations}, nil
 }
 
-// Summary 给 UI 用的一句话摘要。
 func (r Report) Summary() string {
 	switch r.Reproducibility {
 	case ReproducibilityDiverged:
@@ -417,5 +377,4 @@ func (r Report) Summary() string {
 	return "no difference — the swap changed nothing observable"
 }
 
-// joinKeys 只用于消息。
 func joinKeys(keys []string) string { return strings.Join(keys, ", ") }

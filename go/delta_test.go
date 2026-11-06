@@ -1,6 +1,3 @@
-// Contracts for the delta-first storage model. The point of maintaining
-// forward/backward columns is that a frame does NOT need a full file table.
-
 package main
 
 import (
@@ -13,8 +10,6 @@ import (
 	"testing"
 )
 
-// Only the anchor frame may carry `files`. Every later frame must carry both
-// delta columns, and backward must be the strict inverse of forward.
 func TestFramesStoreDeltasNotFullFileTables(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	for _, body := range []string{"first edit\n", "second edit\n"} {
@@ -60,8 +55,6 @@ func TestFramesStoreDeltasNotFullFileTables(t *testing.T) {
 	}
 }
 
-// Gateway.open semantics: the current world is rebuilt by replaying forward.
-// Restarting from the same state root must produce exactly the same projection.
 func TestForwardReplayRebuildsTheWorld(t *testing.T) {
 	root := t.TempDir()
 	server, err := OpenServer(root, "", func() int64 { return 1000 })
@@ -82,7 +75,7 @@ func TestForwardReplayRebuildsTheWorld(t *testing.T) {
 	instruction := EditInstruction("a.md", minimalEdit(string(seedBody), "edited bytes\n"))
 	if err := server.Journal.Append(SnapshotRecord{
 		V: FormatVersion, Kind: KindSnapshot,
-		ID: DeltaID(seed.ID, []Change{forward}, []Change{backward}, instruction),
+		ID:     DeltaID(seed.ID, []Change{forward}, []Change{backward}, instruction),
 		Parent: seed.ID, At: 1001, Origin: "edit", Instruction: instruction,
 		Forward: []Change{forward}, Backward: []Change{backward},
 	}); err != nil {
@@ -102,8 +95,6 @@ func TestForwardReplayRebuildsTheWorld(t *testing.T) {
 	}
 }
 
-// commands.py: "no_change 会在前面都处理掉". Content addressing makes an
-// unchanged save produce the same blob id, so it must not append a frame.
 func TestNoChangeDoesNotEnterTheTwoColumns(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	seed := server.Journal.Projected()

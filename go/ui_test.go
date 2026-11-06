@@ -1,9 +1,3 @@
-// Contract tests for the Go + htmx UI.
-//
-// The server must return HTML *fragments* for hx-* endpoints (never a whole
-// page), embed every asset in the binary, keep the /v1 API intact, and never
-// write history on a read-only view.
-
 package main
 
 import (
@@ -82,10 +76,6 @@ func TestStaticAssetsAreEmbeddedInTheBinary(t *testing.T) {
 	}
 }
 
-// The UI is a port of the accepted design package
-// (docs/design/assets/tokens/tokens.json, light-first, deep-teal signal).
-// This test exists because a previous rewrite silently replaced it with an
-// ad-hoc GitHub-dark palette. Visual tokens are a contract, not a preference.
 func TestUIHonoursDesignSystem(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	status, css := getBody(t, ts, "/static/style.css")
@@ -116,9 +106,6 @@ func TestUIHonoursDesignSystem(t *testing.T) {
 	}
 }
 
-// Stage 2 turned Edit into a working face. Brief is still a declared
-// Both Edit and Brief are now working minimal faces. Brief reads real journal
-// data (sessions/files) and labels its lack of an agent backend honestly.
 func TestEditAndBriefAreWorkingFaces(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	status, edit := getBody(t, ts, "/edit")
@@ -158,8 +145,6 @@ func postFormNoRedirect(t *testing.T, ts *httptest.Server, path string, values u
 	return resp.StatusCode, resp.Header.Get("Location")
 }
 
-// One save = exactly one snapshot, with the gesture compiled into instruction
-// text and the parent line left untouched. This is the stage-2 completion rule.
 func TestEditSaveAppendsExactlyOneSnapshot(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	before := server.Journal.Snapshots()
@@ -218,9 +203,6 @@ func TestEditSaveFeedsTheReplayTimeline(t *testing.T) {
 	}
 }
 
-// Editing appends frames with no factual arm. The paired test must stay on
-// the baseline frame that does have one, and report the world change through
-// F8 rather than collapsing into "missing pinned input".
 func TestPairedTestSurvivesEditFrames(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	postFormNoRedirect(t, ts, "/ui/edit/save", url.Values{
@@ -261,8 +243,6 @@ func TestFixturePanelsAreFilledAndLabelled(t *testing.T) {
 	}
 }
 
-// The whole point of the boundary: synthetic planning data may fill the UI,
-// but no fabricated value may ever reach the append-only journal.
 func TestFixturesNeverEnterTheJournal(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	before := len(server.Journal.Snapshots())
@@ -346,7 +326,7 @@ func TestHtmxStateFragmentIsReadOnly(t *testing.T) {
 	if strings.Contains(strings.ToLower(body), "<html") {
 		t.Fatal("hx-get must swap a fragment, not a whole page")
 	}
-	for _, want := range []string{"Snapshot chain", "Runs", `hx-get="/ui/state"`, `hx-target="#state"`} {
+	for _, want := range []string{"Snapshot chain", "Chain verification", "Runs", `hx-get="/ui/state"`, `hx-target="#state"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("state fragment is missing %q", want)
 		}
@@ -378,8 +358,6 @@ func TestKernelAPIIsNotShadowedByTheUI(t *testing.T) {
 	}
 }
 
-// Step replay is a read-only projection: every frame is an htmx fragment and
-// scrubbing must never append a snapshot, whatever the caller sends.
 func TestStepReplayReturnsAReadOnlyFragment(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	before := len(server.Journal.Snapshots())
@@ -426,8 +404,6 @@ func TestStepReplayClampsOutOfRange(t *testing.T) {
 	}
 }
 
-// The replay timeline reads the delta recorded at write time. It must not
-// compare two full file tables — that is exactly what the two columns replace.
 func TestFrameChangesComeFromRecordedDeltas(t *testing.T) {
 	frame := SnapshotRecord{
 		Origin: "edit",

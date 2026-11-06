@@ -1,27 +1,18 @@
-// 能力注册与分层执行 —— 最小骨架（spec v0.6.2）。
-//
-// 只搭四样东西，证明架构可成立，不实现执行细节：
-//   1. Manifest：T0 原子能力 / T1 工程抽象基底 / T3 事件模板 的统一信封。
-//   2. Registry：pre（随代码不可改写）+ user（append-only）两分，合并遇同名冲突报错，
-//      绝不静默替换（spec §6 / 用户硬约束）。
-//   3. T1 解释器骨架：只做"类型限制 + AOP 鉴权门控"两件事；效应经 T3 发射。
-//   4. T3 发射 + 重放：按回溯范围条件化（spec §4.4.1）——task 内不回放、非 task 回放。
-//
-// T2（WASM 沙箱）首版不含（spec §4.3）。本文件不依赖既有 Journal/Actor，
-// 仅复用 package main；接 actor 留给后续实现。
 package main
 
-import "fmt"
-
-// ---------- 信任层 ----------
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
 
 type Tier int
 
 const (
-	TierT0 Tier = iota // 原子能力：纯 manifest，从不执行
-	TierT1             // 工程抽象基底：组合/条件/for/ref，纯数据
-	TierT3             // 事件模板：对世界产生效应
-	// T2 首版不含。
+	TierT0 Tier = iota
+	TierT1
+	TierT3
 )
 
 func (t Tier) String() string {
@@ -36,69 +27,67 @@ func (t Tier) String() string {
 	return "?"
 }
 
-// ---------- Manifest 信封 ----------
-
-// IOSchema 是最小化的类型化 I/O 契约：只记录字段名与类型，用于类型限制。
 type IOSchema struct {
-	Type       string            // "object"
-	Properties map[string]string // 字段 -> 类型（"string"/"number"/...）
+	Type       string
+	Properties map[string]string
 	Required   []string
 }
 
-// Pred 是 T1 的有限谓词：声明式布尔，作用在已注册输出的字段路径，非代码（spec §4.2）。
 type Pred struct {
-	Field string // 如 "$.done"
-	Op    string // "eq"/"ne"/"gt"/"lt"/"in"
+	Field string
+	Op    string
 	Value any
 }
 
-// Loop 是 T1 的有界迭代原语，对齐 Go/Rust 的 for，非 while-true（spec §4.2）。
 type Loop struct {
-	Kind  string // "for-each"/"for-count"/"range"
-	Over  string // collection 或 count 字段名
-	Max   int    // 显式上界
-	Sub   []Node
+	Kind string
+	Over string
+	Max  int
+	Sub  []Node
 }
 
-// Node 是 T1 图中的一个节点：引用一个已注册能力（T0 或经 ref 的 T1 子组合）。
 type Node struct {
-	Ref  string   // 指向 Registry 中的 manifest id（含 @vN）
-	Out  string   // 本节点输出别名，供下游 edge 引用
-	In   []string // 引用的上游输出别名（类型限制的对象）
-	IsIO bool     // true = 读写类节点，走 AOP 鉴权门控
-	Auth string   // 该节点引用的 auth_ref（I/O 节点用）
+	Ref  string
+	Out  string
+	In   []string
+	IsIO bool
+	Auth string
 }
 
-// Body 按 kind 承载各层字段；未用的字段留零值即可。
 type Body struct {
-	Kind string // "atomic" | "composite" | "event_template"
+	Kind string
 
-	// T0 原子能力
-	IO            *IOSchema
-	Impl          string   // "builtin:..." | "wasm:sha256:..."
-	Determinism   string   // "pure"/"impure"
-	SideEffects   []string
+	IO          *IOSchema
+	Impl        string
+	Determinism string
+	SideEffects []string
 
-	// T1 工程抽象基底
-	Graph     []Node
-	Preds     map[string]Pred
-	Loops     []Loop
-	Refs      []string // 引用的 T1 子组合 id
+	Graph []Node
+	Preds map[string]Pred
+	Loops []Loop
+	Refs  []string
 
-	// T3 事件模板
-	Channel       string // "external" | "local"
-	Effect        string // "api_call"/"git_push"/"ui"/"fs_write"
-	Target        string // 引用的已注册 T0 id（external 必引，不裸 socket）
+	Channel       string
+	Effect        string
+	Target        string
 	PayloadSchema *IOSchema
-	AuthRef       string // 指向 user-registry 中用户显式注册的凭证（spec §4.4）
+	AuthRef       string
+	AuthConfirm   string
+
+	Params      map[string]any
+	Abstraction string
 }
 
 type Manifest struct {
 	ID              string
-	ContractVersion string // semver；id 的 @vN == major
-	Store           string // "pre" | "user"
+	ContractVersion string
+	Store           string
 	Signature       string
 	Deps            []string
+	InheritsFrom    string
+	Caps            []string
+	Supersedes      string
+	Tombstone       bool
 	Body            Body
 }
 
@@ -114,36 +103,96 @@ func (m Manifest) Tier() Tier {
 	return TierT0
 }
 
-// ---------- Registry：pre + user 两分 ----------
-
-type Registry struct {
+type registryState struct {
 	pre  map[string]Manifest
 	user map[string]Manifest
 }
 
-func NewRegistry() *Registry {
-	return &Registry{pre: map[string]Manifest{}, user: map[string]Manifest{}}
+type Registry struct {
+	mu sync.Mutex
+	st atomic.Pointer[registryState]
 }
 
-// RegisterPre 注册系统表项（随代码不可改写）。
-func (r *Registry) RegisterPre(m Manifest) { r.pre[m.ID] = m }
+func NewRegistry() *Registry {
+	r := &Registry{}
+	r.st.Store(&registryState{pre: map[string]Manifest{}, user: map[string]Manifest{}})
+	return r
+}
 
-// RegisterUser 注册用户项（append-only）。同名覆盖或撞 pre 都报错 —— 绝不静默替换。
-func (r *Registry) RegisterUser(m Manifest) error {
-	if _, inPre := r.pre[m.ID]; inPre {
-		return fmt.Errorf("registry: user manifest %q collides with pre-registry (no silent replace)", m.ID)
+func (r *Registry) state() *registryState { return r.st.Load() }
+
+func cloneState(s *registryState) *registryState {
+	next := &registryState{
+		pre:  make(map[string]Manifest, len(s.pre)),
+		user: make(map[string]Manifest, len(s.user)),
 	}
-	if _, exists := r.user[m.ID]; exists {
-		return fmt.Errorf("registry: user manifest %q already exists (append-only, no overwrite)", m.ID)
+	for k, v := range s.pre {
+		next.pre[k] = v
 	}
-	r.user[m.ID] = m
+	for k, v := range s.user {
+		next.user[k] = v
+	}
+	return next
+}
+
+func (r *Registry) update(fn func(*registryState) error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := cloneState(r.state())
+	if err := fn(next); err != nil {
+		return err
+	}
+	r.st.Store(next)
 	return nil
 }
 
-// Lookup 解析合并 pre ∪ user；同名冲突报错。
-func (r *Registry) Lookup(id string) (Manifest, error) {
-	inPre, okPre := r.pre[id]
-	inUser, okUser := r.user[id]
+func (r *Registry) RegisterPre(m Manifest) {
+	_ = r.update(func(s *registryState) error {
+		s.pre[m.ID] = m
+		return nil
+	})
+}
+
+func (r *Registry) RegisterUser(m Manifest) error { return r.Commit(m, "") }
+
+func (r *Registry) Commit(m Manifest, supersedes string) error {
+	return r.update(func(s *registryState) error {
+		if _, inPre := s.pre[m.ID]; inPre {
+			return fmt.Errorf("registry: user manifest %q collides with pre-registry (no silent replace)", m.ID)
+		}
+		if _, exists := s.user[m.ID]; exists {
+			return fmt.Errorf("registry: user manifest %q already exists (append-only, no overwrite)", m.ID)
+		}
+		if supersedes != "" {
+			if _, ok := s.user[supersedes]; !ok {
+				return fmt.Errorf("registry: cannot edit %q — not in the user table", supersedes)
+			}
+		}
+		s.user[m.ID] = m
+		if supersedes != "" {
+			old := s.user[supersedes]
+			old.Tombstone = true
+			s.user[supersedes] = old
+		}
+		return nil
+	})
+}
+
+func (r *Registry) TombstoneUser(id string) error {
+	return r.update(func(s *registryState) error {
+		m, ok := s.user[id]
+		if !ok {
+			return fmt.Errorf("registry: user manifest %q not found", id)
+		}
+		m.Tombstone = true
+		s.user[id] = m
+		return nil
+	})
+}
+
+func lookupIn(s *registryState, id string) (Manifest, error) {
+	inPre, okPre := s.pre[id]
+	inUser, okUser := s.user[id]
 	if okPre && okUser {
 		return Manifest{}, fmt.Errorf("registry: %q present in both pre and user (conflict, no silent replace)", id)
 	}
@@ -156,43 +205,121 @@ func (r *Registry) Lookup(id string) (Manifest, error) {
 	return Manifest{}, fmt.Errorf("registry: %q not found", id)
 }
 
-// All 返回合并视图，遇冲突报错。
-func (r *Registry) All() ([]Manifest, error) {
+func (r *Registry) Lookup(id string) (Manifest, error) { return lookupIn(r.state(), id) }
+
+func allIn(s *registryState) ([]Manifest, error) {
 	var out []Manifest
-	for _, m := range r.pre {
-		if _, clash := r.user[m.ID]; clash {
+	for _, m := range s.pre {
+		if _, clash := s.user[m.ID]; clash {
 			return nil, fmt.Errorf("registry: %q collision on merge", m.ID)
 		}
 		out = append(out, m)
 	}
-	for _, m := range r.user {
+	for _, m := range s.user {
 		out = append(out, m)
 	}
 	return out, nil
 }
 
-// ---------- AOP 鉴权门控（接口，避开既有 Authorizer） ----------
+func (r *Registry) All() ([]Manifest, error) { return allIn(r.state()) }
+
+func (r *Registry) GetUser(id string) (Manifest, bool) {
+	m, ok := r.state().user[id]
+	return m, ok
+}
+
+func (r *Registry) Filter(q, tier, store string) []Manifest {
+	all, err := r.All()
+	if err != nil {
+		return nil
+	}
+	q = strings.ToLower(strings.TrimSpace(q))
+	var out []Manifest
+	for _, m := range all {
+		if q != "" && !strings.Contains(strings.ToLower(m.ID+" "+m.Body.Abstraction), q) {
+			continue
+		}
+		if tier != "" && m.Tier().String() != tier {
+			continue
+		}
+		if store != "" && m.Store != store {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func effectiveCapsIn(s *registryState, m Manifest) []string {
+	if len(m.Caps) > 0 {
+		return m.Caps
+	}
+	if m.InheritsFrom != "" {
+		if p, err := lookupIn(s, m.InheritsFrom); err == nil {
+			return effectiveCapsIn(s, p)
+		}
+	}
+	if m.Body.Kind == "composite" {
+		var refs []string
+		for _, n := range m.Body.Graph {
+			refs = append(refs, n.Ref)
+		}
+		return refs
+	}
+	return nil
+}
+
+func toSet(s []string) map[string]bool {
+	set := make(map[string]bool, len(s))
+	for _, x := range s {
+		set[x] = true
+	}
+	return set
+}
+
+func (r *Registry) ValidateInheritance(m Manifest) error {
+	if m.InheritsFrom == "" {
+		return nil
+	}
+	s := r.state()
+	parent, err := lookupIn(s, m.InheritsFrom)
+	if err != nil {
+		return fmt.Errorf("registry: inherits_from %q not found", m.InheritsFrom)
+	}
+	parentCaps := toSet(effectiveCapsIn(s, parent))
+	for _, c := range m.Caps {
+		if !parentCaps[c] {
+			return fmt.Errorf("registry: capability %q exceeds parent scope — child ≤ parent (spec §4.4.2)", c)
+		}
+	}
+	childCaps := toSet(effectiveCapsIn(s, m))
+	if m.Body.Kind == "composite" {
+		for _, n := range m.Body.Graph {
+			if !childCaps[n.Ref] {
+				return fmt.Errorf("registry: node %q refs %q outside inherited scope — child ≤ parent (spec §4.4.2)", n.Out, n.Ref)
+			}
+		}
+	}
+	if m.Body.Kind == "event_template" && m.Body.Target != "" {
+		if !childCaps[m.Body.Target] {
+			return fmt.Errorf("registry: T3 target %q outside inherited scope — child ≤ parent (spec §4.4.2)", m.Body.Target)
+		}
+	}
+	return nil
+}
 
 type authGate interface {
 	PermitIO(capID, authRef string) bool
 }
 
-// DenyEvent 记录一次被 AOP 门控拒绝的 I/O（随 journal 可重放，spec §4.2）。
 type DenyEvent struct {
 	Capability string
 	AuthRef    string
 	Reason     string
 }
 
-// ---------- T1 解释器骨架 ----------
-
-// RunComposite 解析一个 T1 组合并"执行"骨架：
-//  1. 类型限制：每个节点引用的能力必须存在于 Registry（未知 ref 直接拒绝）。
-//  2. AOP 鉴权：I/O 节点经 gate 检查；拒绝则记 DenyEvent 并中止该路径。
-//  3. 效应发射：遇到 T3 节点，记录 EmitEvent（不真发，交给宿主引擎）。
-// 不实现真实的节点计算 —— 骨架只验证"组合是否合法 + 门控是否生效"。
-func (r *Registry) RunComposite(id string, gate authGate) (emitted []EmitEvent, denies []DenyEvent, err error) {
-	m, err := r.Lookup(id)
+func runCompositeIn(s *registryState, id string, gate authGate) (emitted []EmitEvent, denies []DenyEvent, err error) {
+	m, err := lookupIn(s, id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -200,48 +327,140 @@ func (r *Registry) RunComposite(id string, gate authGate) (emitted []EmitEvent, 
 		return nil, nil, fmt.Errorf("registry: %q is not a T1 composite", id)
 	}
 	for _, n := range m.Body.Graph {
-		capM, err := r.Lookup(n.Ref)
+		capM, err := lookupIn(s, n.Ref)
 		if err != nil {
 			return nil, nil, fmt.Errorf("registry: type restriction failed: node %q refs unknown %q", n.Out, n.Ref)
 		}
 		if n.IsIO {
 			if !gate.PermitIO(n.Ref, n.Auth) {
 				denies = append(denies, DenyEvent{Capability: n.Ref, AuthRef: n.Auth, Reason: "aop auth gate denied"})
-				return emitted, denies, nil // AOP 失败即中止整段组合（fail-closed），不发射任何效应
+				return emitted, denies, nil
 			}
 		}
 		if capM.Tier() == TierT3 {
 			emitted = append(emitted, EmitEvent{
 				Template: capM.ID, Channel: capM.Body.Channel,
 				Target: capM.Body.Target, AuthRef: capM.Body.AuthRef,
-				Scope: "task", // 默认 task 内效应；重放范围由 Replay 决定
+				Scope: "task",
 			})
 		}
 	}
 	return emitted, denies, nil
 }
 
-// ---------- T3 效应 + 范围条件化重放（spec §4.4.1） ----------
+func (r *Registry) RunComposite(id string, gate authGate) ([]EmitEvent, []DenyEvent, error) {
+	return runCompositeIn(r.state(), id, gate)
+}
 
 type EmitEvent struct {
 	Template string
 	Channel  string
 	Target   string
 	AuthRef  string
-	Scope    string // "task" | "nontask" —— 标记该效应的回溯归属
+	Scope    string
 }
 
-// Replay 按回溯范围决定 T3 是否重新执行（spec §4.4.1）：
-//   - scope == "task"：T3 是动作事件，task 自身回溯内不回放（仅记录，不重发）。
-//   - scope == "nontask"：非 task / 非 A/B 选定时间段，回放，重建外部世界发生了什么。
-// 记录始终无条件写入（见 Emit）；本函数只决定"是否重新执行"。
 func Replay(events []EmitEvent, scope string) (replayed, recordedOnly []EmitEvent) {
 	for _, e := range events {
 		if scope == "task" {
-			recordedOnly = append(recordedOnly, e) // 不重新执行
+			recordedOnly = append(recordedOnly, e)
 		} else {
 			replayed = append(replayed, e)
 		}
 	}
 	return replayed, recordedOnly
+}
+
+type Settings struct {
+	ExternalVeto []string `json:"external_veto"`
+	CorePaths    []string `json:"core_paths"`
+}
+
+type EmissionDecision struct {
+	Template string
+	Channel  string
+	Target   string
+	AuthRef  string
+	Level    string
+	Permit   bool
+	Reason   string
+}
+
+func (r *Registry) Emit(id string, gate authGate, settings Settings, breaking bool) (permitted []EmitEvent, decisions []EmissionDecision, denies []DenyEvent, err error) {
+	s := r.state()
+	emitted, denies, err := runCompositeIn(s, id, gate)
+	if err != nil {
+		return nil, nil, denies, err
+	}
+	for _, e := range emitted {
+		m, lerr := lookupIn(s, e.Template)
+		if lerr != nil {
+			decisions = append(decisions, EmissionDecision{Template: e.Template, Level: "L4", Permit: false, Reason: "template not registered"})
+			continue
+		}
+		d := decideEmission(m, settings, breaking)
+		decisions = append(decisions, d)
+		if d.Permit {
+			permitted = append(permitted, e)
+		}
+	}
+	return permitted, decisions, denies, nil
+}
+
+func (r *Registry) EmitTemplate(id string, settings Settings, breaking bool) (EmitEvent, EmissionDecision, error) {
+	m, err := lookupIn(r.state(), id)
+	if err != nil {
+		return EmitEvent{}, EmissionDecision{}, err
+	}
+	if m.Tier() != TierT3 {
+		return EmitEvent{}, EmissionDecision{}, fmt.Errorf("registry: %q is not a T3 event template", id)
+	}
+	d := decideEmission(m, settings, breaking)
+	e := EmitEvent{Template: m.ID, Channel: m.Body.Channel, Target: m.Body.Target, AuthRef: m.Body.AuthRef, Scope: "task"}
+	return e, d, nil
+}
+
+func decideEmission(m Manifest, settings Settings, breaking bool) EmissionDecision {
+	d := EmissionDecision{Template: m.ID, Channel: m.Body.Channel, Target: m.Body.Target, AuthRef: m.Body.AuthRef}
+	if m.Body.Kind != "event_template" {
+		d.Level = "L2"
+		d.Permit = true
+		d.Reason = "non-effect node is not gated by the permission levels"
+		return d
+	}
+	if m.Body.Channel == "external" && m.Body.AuthRef == "" {
+		if breaking {
+			d.Level = "breaking"
+			d.Permit = true
+			d.Reason = "L0 ceiling loosened by developer mode (breaking)"
+			return d
+		}
+		d.Level = "L0"
+		d.Permit = false
+		d.Reason = "external effect without an explicit credential is barred by trace integrity (L0 ceiling); enable breaking to override"
+		return d
+	}
+	for _, v := range settings.ExternalVeto {
+		if v == m.ID {
+			d.Level = "L1"
+			d.Permit = false
+			d.Reason = "vetoed by settings-level higher permission (L1 overrides L2 always-allow)"
+			return d
+		}
+	}
+	switch m.Body.AuthConfirm {
+	case "preauthorized":
+		d.Level = "L2"
+		d.Permit = true
+		d.Reason = "pre-authorized (Always allow)"
+	case "per_emission":
+		d.Level = "L3"
+		d.Permit = true
+		d.Reason = "allow once (confirm each emission)"
+	default:
+		d.Level = "L4"
+		d.Permit = false
+		d.Reason = "no authorization recorded (Deny)"
+	}
+	return d
 }

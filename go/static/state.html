@@ -20,6 +20,27 @@
 </section>
 
 <section class="block">
+  <h2>Chain verification</h2>
+  <p class="block-note">Read-only check of frame commitments, anchors and reconstruction. No instruction execution.</p>
+  <p class="block-note">{{.Verify.Frames}} frames · {{.Verify.Anchors}} anchors · {{if .Verify.Rebuilt}}projection checked{{else}}no projected state{{end}} · {{len .Verify.CorePaths}} protected paths</p>
+  {{if .Verify.OK}}
+  <p class="block-note">OK</p>
+  {{else}}
+  <table class="compact">
+    <thead><tr><th>frame</th><th>code</th><th>detail</th></tr></thead>
+    <tbody>{{range .Verify.Issues}}<tr>
+      <td>{{.Frame}}</td><td><code>{{.Code}}</code></td><td class="muted">{{.Detail}}</td>
+    </tr>{{end}}</tbody>
+  </table>
+  {{end}}
+  {{if .Verify.CorePaths}}
+  <p class="block-note">core_paths: {{range .Verify.CorePaths}}<code>{{.}}</code> {{end}}</p>
+  {{else}}
+  <p class="block-note">core_paths: none (settings.json)</p>
+  {{end}}
+</section>
+
+<section class="block">
   <h2>Runs</h2>
   {{if .Runs}}
   <table class="compact">

@@ -1,31 +1,33 @@
-// Server-rendered UI. Pure html/template + htmx: no TypeScript, no npm,
-// no build step, no hand-written JavaScript. Everything is embedded in the
-// one binary. English only.
-//
-// Faces follow the roadmap order: Assay is the product; Edit and Brief are
-// declared placeholders for stages 2 and 3, not half-built imitations.
-//
-// Step replay is a read-only projection of the snapshot chain: every frame
-// is served as an htmx fragment, so scrubbing never writes history.
-
 package main
 
 import (
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
 var uiTemplates = template.Must(template.New("ui").Funcs(template.FuncMap{
 	"short":         ShortID,
 	"fixtureNotice": func() string { return FixtureNotice },
+	"paramsLines": func(m map[string]any) string {
+		if len(m) == 0 {
+			return ""
+		}
+		var b strings.Builder
+		for k, v := range m {
+			fmt.Fprintf(&b, "%s = %v\n", k, v)
+		}
+		return strings.TrimRight(b.String(), "\n")
+	},
 }).ParseFS(embedded,
 	"static/assay.html", "static/edit.html", "static/brief.html",
 	"static/report.html", "static/state.html", "static/step.html",
-	"static/edit-trace.html"))
+	"static/registry.html", "static/edit-trace.html", "static/edit-input.html"))
 
 type assayView struct {
 	FormatVersion int
@@ -40,12 +42,20 @@ type assayView struct {
 	Step          stepView
 	Report        *Report
 	Error         string
+
+	RegistryList       []Manifest
+	RegistryMsg        string
+	RegistryOK         bool
+	RegistryConfirm    *pendingReg
+	RegistryBreaking   bool
+	BreakingCommitment string
+	RegistryQuery      string
+	RegistryTier       string
+	RegistryStore      string
+	RegistryEdit       *Manifest
+	Verify             VerifyResult
 }
 
-// baselineCheckpoint is the frame that actually has a factual (baseline) run.
-// Editing appends frames with no factual arm, so replay must not silently
-// follow the newest frame — that would report a missing pin instead of a
-// reproducible comparison.
 func (s *Server) baselineCheckpoint() string {
 	for _, snapshot := range s.Journal.Snapshots() {
 		if _, ok := s.Journal.FactualRun(snapshot.ID); ok {
@@ -77,6 +87,14 @@ func (s *Server) assayView() assayView {
 	if s.Fixtures {
 		view.Data = FixtureData
 	}
+	if s.Registry != nil {
+		if list, err := s.Registry.All(); err == nil {
+			view.RegistryList = list
+		}
+	}
+	view.RegistryBreaking = s.Breaking.Load()
+	view.BreakingCommitment = breakingCommitment
+	view.Verify = s.Journal.Verify(s.Settings.CorePaths)
 	return view
 }
 
@@ -99,8 +117,6 @@ func (s *Server) renderAssay(w http.ResponseWriter, r *http.Request) {
 	s.renderHTML(w, "assay.html", s.assayView())
 }
 
-// runFromForm is the only write entry of the UI. It resolves a variant by name
-// from the closed table; no code is ever accepted from the browser.
 func (s *Server) runFromForm(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -136,18 +152,14 @@ func (s *Server) renderState(w http.ResponseWriter, r *http.Request) {
 	s.renderHTML(w, "state", s.assayView())
 }
 
-// ---------- read-only step replay ----------
-
-// pathChange is one real difference between a frame and its parent. Files
-// holds blob ids, so "changed" means the id changed. Nothing is synthesised.
 type pathChange struct {
 	Path string
-	Kind string // added | removed | changed
+	Kind string
 	Blob string
 }
 
 type evidenceRow struct {
-	Kind   string // execution | authorization | conclusion
+	Kind   string
 	Label  string
 	Detail string
 	At     string
@@ -176,10 +188,6 @@ type stepView struct {
 
 func clock(at int64) string { return time.Unix(at, 0).Format("15:04:05") }
 
-// frameChanges reads the diff that was **recorded at write time**. It does not
-// compare two full file tables after the fact — that would make the two delta
-// columns pointless. An anchor frame has no Forward, so its whole file table
-// is the initial set of additions.
 func frameChanges(frame SnapshotRecord) []pathChange {
 	var out []pathChange
 	if frame.Files != nil {
@@ -253,9 +261,6 @@ func (s *Server) conclusionEvidence(cur SnapshotRecord, snapshots []SnapshotReco
 	return out
 }
 
-// stepEvidence pins evidence to one frame: runs on its checkpoint, grants
-// issued no later than it, conclusions recorded before the next frame. This
-// mirrors the "facts at <= step, executions at step" rule of the TS face.
 func (s *Server) stepEvidence(cur SnapshotRecord, snapshots []SnapshotRecord, index int) []evidenceRow {
 	rows := s.runEvidence(cur)
 	rows = append(rows, s.grantEvidence(cur)...)
@@ -271,8 +276,6 @@ func (s *Server) stepEvidence(cur SnapshotRecord, snapshots []SnapshotRecord, in
 	return out
 }
 
-// stepView projects one frame. Index outside the chain is clamped, never
-// rejected: scrubbing past either end simply stays on the end frame.
 func (s *Server) stepView(index int) stepView {
 	snapshots := s.Journal.Snapshots()
 	total := len(snapshots)
@@ -287,8 +290,7 @@ func (s *Server) stepView(index int) stepView {
 	}
 	cur := snapshots[index]
 	evidence := s.stepEvidence(cur, snapshots, index)
-	// time travel = 找最近检查点 + 选较短方向重放。把这条路径显示出来，
-	// 而不是假装"给 id 查一张表"。
+
 	seekFiles, seek, err := s.Journal.Seek(index)
 	tracked := 0
 	if err == nil {

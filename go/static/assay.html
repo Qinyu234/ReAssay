@@ -112,6 +112,11 @@
       <h2>Declared stubs</h2>
       <ul class="stub-list">{{range .Stubs}}<li><strong>{{.ID}}</strong> — {{.Status}}: <span>{{.Why}}</span></li>{{end}}</ul>
     </section>
+
+    <section class="block">
+      <h2>Registry</h2>
+      <p class="block-note">Merged pre ∪ user ({{len .RegistryList}} entries). Register your own in the panel below — casual params, append-only.</p>
+    </section>
   </aside>
 
   <main class="work">
@@ -151,6 +156,8 @@
     </section>
 
     <div id="report">{{template "report" .}}</div>
+
+    {{template "registry" .}}
   </main>
 
   <aside class="inspector">

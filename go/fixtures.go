@@ -1,17 +1,3 @@
-// Synthetic *planning* data for the skeleton UI.
-//
-// Scope is deliberately narrow: these fill "what are we going to study"
-// panels (task set, dimensions, policy, eval, approvals) so the information
-// architecture can be judged before the kernel has those concepts.
-//
-// Hard boundary: nothing here is ever appended to the journal, stored as a
-// blob, or read by the kernel. Evidence — snapshots, runs, diffs, conclusions,
-// grants, reproducibility — is never fabricated. A product whose evidence can
-// be invented has no reason to exist.
-//
-// Every panel carrying these values is labelled FIXTURE, and the whole set can
-// be turned off with REASSAY_FIXTURES=off.
-
 package main
 
 type FixtureTask struct {
@@ -82,5 +68,4 @@ var FixtureData = FixtureSet{
 	},
 }
 
-// FixtureNotice is the one sentence every fabricated panel must carry.
 const FixtureNotice = "Synthetic values for layout only — not recorded by the kernel."

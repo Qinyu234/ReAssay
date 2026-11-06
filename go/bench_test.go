@@ -1,9 +1,3 @@
-// Benchmarks for the replay path. The single real cost that scales with history
-// length is "list every frame's world": the old handler called FrameFiles(i) once
-// per frame, and each FrameFiles replays from the nearest checkpoint, so listing
-// N frames was O(n^2). FrameFilesAll does one O(n) forward pass instead.
-//
-// Run: go test -bench=. -benchmem ./...
 package main
 
 import (
@@ -11,8 +5,6 @@ import (
 	"testing"
 )
 
-// benchChain writes one anchor plus n delta frames (each edits a.md) and returns
-// the opened journal. Used by the replay benchmarks to compare costs at scale.
 func benchChain(b *testing.B, n int) *Journal {
 	b.Helper()
 	dir := b.TempDir()
@@ -49,8 +41,8 @@ func benchChain(b *testing.B, n int) *Journal {
 		change := Change{Path: "a.md", Before: cur["a.md"], After: after}
 		frame := SnapshotRecord{
 			V: FormatVersion, Kind: KindSnapshot,
-			ID:       DeltaID(anchor.ID, []Change{change}, []Change{change.Invert()}, "edit a.md"),
-			Parent:   anchor.ID, At: int64(2 + i), Origin: "edit",
+			ID:     DeltaID(anchor.ID, []Change{change}, []Change{change.Invert()}, "edit a.md"),
+			Parent: anchor.ID, At: int64(2 + i), Origin: "edit",
 			Forward:  []Change{change},
 			Backward: []Change{change.Invert()},
 		}
@@ -70,8 +62,6 @@ func BenchmarkFrameFilesAll(b *testing.B) {
 	}
 }
 
-// BenchmarkFrameFilesPerFrame is the pre-optimisation reference: one replay per
-// frame. It should be visibly slower and grow quadratically with history length.
 func BenchmarkFrameFilesPerFrame(b *testing.B) {
 	j := benchChain(b, 2000)
 	records := j.Snapshots()

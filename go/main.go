@@ -1,10 +1,3 @@
-// Reassay — 反事实回测运行时，单二进制。
-//
-// 阶段 1（Assay）：基础 AB 测试可跑——同 checkpoint、同输入、只换一个变量、
-// 两臂都跑、输出 diff；输入钉住；不可复现显式报出；`claim` 拒绝 `selection`。
-//
-// 纯标准库。UI 用 `go:embed` 打进来，所以运行时不依赖 Python / Node / 任何服务。
-// 状态是一个目录：`format.json` + `journal.jsonl` + `objects/`，都能用别的工具读。
 package main
 
 import (
@@ -21,35 +14,30 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 //go:embed static/*
 var embedded embed.FS
 
-// ---------- 状态根 ----------
-
-// Server 把一次进程的全部状态收在一起。没有包级变量：两个 Server 实例
-// 指向两个状态根时应当互不相见。
 type Server struct {
 	Store    *Store
 	Journal  *Journal
 	World    *World
 	Now      func() int64
-	Fixtures bool // display-only synthetic panels; REASSAY_FIXTURES=off disables
+	Fixtures bool
 
-	// cmdCh is the single-owner mutation queue. Every edit, undo, and checkpoint
-	// is funneled through one goroutine (run) that owns all writes — the reassay
-	// analogue of Temporal's deterministic runner, which applies one workflow
-	// task at a time, in delivery order (docs/develop/go/best-practices/
-	// multithreading). Adapted from temporalio/sdk-go (MIT, © Temporal
-	// Technologies Inc.). A *editCmd pointer is sent so the result field set by
-	// the owner goroutine propagates back to the caller.
+	Registry     *Registry
+	RegistryPath string
+
+	Settings Settings
+	Breaking atomic.Bool
+
 	cmdCh chan *editCmd
 	quit  chan struct{}
 }
 
-// OpenServer 打开（必要时初始化）一个状态根。
 func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 	store, err := OpenStore(root)
 	if err != nil {
@@ -66,11 +54,24 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 	server := &Server{
 		Store: store, Journal: journal, World: world, Now: now,
 		Fixtures: os.Getenv("REASSAY_FIXTURES") != "off",
-		cmdCh:     make(chan *editCmd, 64),
-		quit:      make(chan struct{}),
+		cmdCh:    make(chan *editCmd, 64),
+		quit:     make(chan struct{}),
 	}
 
-	// 第一次跑：铺一份最小世界 + 事实臂记录 + 授权。已有历史就沿用。
+	reg := seedPreRegistry()
+	regPath := filepath.Join(root, "registry.json")
+	if err := reg.LoadUser(regPath); err != nil {
+		return nil, fmt.Errorf("registry load: %w", err)
+	}
+	server.Registry = reg
+	server.RegistryPath = regPath
+
+	settings, err := loadSettings(root)
+	if err != nil {
+		return nil, fmt.Errorf("settings load: %w", err)
+	}
+	server.Settings = settings
+
 	snapshot, ok := journal.LatestSnapshot()
 	if !ok {
 		snapshot, err = SeedDemo(store, journal, now())
@@ -81,10 +82,9 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 			return nil, fmt.Errorf("seed grants: %w", err)
 		}
 	}
-	// 内置样本世界 = 从锚点重放 forward 表得到的当前世界。启动时重放，
-	// 不额外存一份全量快照（Gateway.open 的语义）。
+
 	if worldDir == "" {
-		world.Files = journal.Projected()
+		world.setFiles(journal.Projected())
 	}
 	go server.run()
 	return server, nil
@@ -92,12 +92,25 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 
 func (s *Server) checkpointAt(snapshot SnapshotRecord) int64 { return snapshot.At }
 
-// ---------- 回测 ----------
+func loadSettings(root string) (Settings, error) {
+	path := filepath.Join(root, "settings.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return Settings{}, nil
+		}
+		return Settings{}, err
+	}
+	if len(data) == 0 {
+		return Settings{}, nil
+	}
+	var s Settings
+	if err := json.Unmarshal(data, &s); err != nil {
+		return Settings{}, fmt.Errorf("settings: bad file: %w", err)
+	}
+	return s, nil
+}
 
-// backtestRequest 是 POST /v1/backtests 的入参。
-//
-// **不收代码**：`variant` 只能是闭表里的名字。如果这里能塞一个实现进去，
-// 这条路由就是远程代码执行。
 type backtestRequest struct {
 	Variant    string `json:"variant"`
 	Mode       string `json:"mode"`
@@ -137,13 +150,11 @@ func (s *Server) runBacktest(request backtestRequest) (Report, error) {
 	variantTool := variant.Build()
 	now := s.Now()
 
-	// 授权：换工具必须换版本，换版本必须有覆盖新版本的授权。
 	authorizer := NewAuthorizer(s.Journal.Grants())
 	if _, err := authorizer.Permit(variantTool, s.checkpointAt(snapshot), now); err != nil {
 		return Report{}, err
 	}
 
-	// F4：输入按模式取，两种来源不许混。
 	var inputs InputSet
 	switch mode {
 	case ModeReplay:
@@ -158,7 +169,7 @@ func (s *Server) runBacktest(request backtestRequest) (Report, error) {
 			return Report{}, err
 		}
 		if factual.Tool != baseline.Name() {
-			// 记录里的基线不是当前基线：不能拿 A 的历史去解释 B 的实现。
+
 			return Report{}, fmt.Errorf(
 				"%w: factual run used %s, this build's baseline is %s",
 				ErrMixedInput, factual.Tool, baseline.Name())
@@ -199,13 +210,10 @@ func (s *Server) runBacktest(request backtestRequest) (Report, error) {
 	return report, nil
 }
 
-// record 把两臂与结论写进只增日志。**不可复现时不写结论**——
-// 拒绝下结论不是一条结论。
 func (s *Server) record(report Report, now int64) error {
 	for _, arm := range report.Arms {
 		if !arm.Executed {
-			// replay 的事实臂没有真的跑：它已经有记录了，重复写会让历史看起来
-			// 比实际发生过的更多。
+
 			continue
 		}
 		row := RunRecord{
@@ -244,8 +252,6 @@ func capabilityOf(tool string) string {
 	}
 	return variant.Capability
 }
-
-// ---------- HTTP ----------
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -292,6 +298,12 @@ func (s *Server) handler() http.Handler {
 	}
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(sub))))
 	mux.HandleFunc("/ui/backtests", s.runFromForm)
+	mux.HandleFunc("/ui/registry", s.renderRegistry)
+	mux.HandleFunc("/ui/registry/register", s.registerManifest)
+	mux.HandleFunc("/ui/registry/confirm", s.confirmRegister)
+	mux.HandleFunc("/ui/registry/breaking", s.confirmBreaking)
+	mux.HandleFunc("/ui/registry/emit", s.emitEffect)
+	mux.HandleFunc("/ui/registry/tombstone", s.tombstoneEntry)
 	mux.HandleFunc("/ui/state", s.renderState)
 	mux.HandleFunc("/ui/step", s.renderStep)
 	mux.HandleFunc("/ui/edit/save", s.renderEditSave)
@@ -339,7 +351,7 @@ func (s *Server) handler() http.Handler {
 
 	mux.HandleFunc("/v1/snapshots", func(w http.ResponseWriter, _ *http.Request) {
 		records := s.Journal.Snapshots()
-		// 一次前向扫描得到每一帧的世界，避免逐帧独立重放的 O(n²)。
+
 		worlds := s.Journal.FrameFilesAll()
 		rows := make([]map[string]any, 0, len(records))
 		for i, record := range records {
@@ -405,8 +417,6 @@ func (s *Server) handler() http.Handler {
 	return mux
 }
 
-// ---------- 命令行 ----------
-
 func main() {
 	smoke := flag.Bool("smoke", false, "run the closed loop once and exit")
 	readOnly := flag.String("read", "", "read a state root without running anything (proves the files are readable)")
@@ -441,10 +451,6 @@ func main() {
 	log.Fatal(http.ListenAndServe(*addr, server.handler()))
 }
 
-// ---------- 只读：证明不启动也能读 ----------
-
-// readState 只用 `encoding/json` 读一个状态根。它刻意不碰 Store / Journal，
-// 因为要证明的是"这些文件是普通格式，别的工具也能读"。
 func readState(root string) error {
 	formatRaw, err := os.ReadFile(filepath.Join(root, FormatFile))
 	if err != nil {
@@ -509,8 +515,6 @@ func readState(root string) error {
 	fmt.Printf("  objects             %d blobs\n", len(objects))
 	return nil
 }
-
-// ---------- 小工具 ----------
 
 func orDefault(value, fallback string) string {
 	if value == "" {

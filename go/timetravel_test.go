@@ -1,7 +1,3 @@
-// Time travel = find the nearest checkpoint, then replay forward or backward
-// whichever way is shorter. Edit = auto-recorded instruction-level deltas with
-// one-step undo. Both are original Python-face semantics, not new inventions.
-
 package main
 
 import (
@@ -32,7 +28,7 @@ func pureForward(frames []SnapshotRecord, target int) map[string]string {
 
 func TestSeekChoosesNearestCheckpointInBothDirections(t *testing.T) {
 	ts, server := testHTTPServer(t)
-	// chain: 0 anchor, 1-2 edits, 3 checkpoint, 4-5 edits, 6 checkpoint
+
 	for i := 0; i < 2; i++ {
 		postFormNoRedirect(t, ts, "/ui/edit/save", url.Values{
 			"path": {"a.md"}, "body": {"step one " + string(rune('a'+i)) + "\n"},
@@ -116,8 +112,6 @@ func TestAutoInputRecordsAndUndoReplays(t *testing.T) {
 		t.Fatal("the world must have moved")
 	}
 
-	// Undo replays one backward delta; that undo is itself recorded, so a
-	// second undo is a redo (rollback.py 纪律 3：撤回撤销天然可用).
 	postFormNoRedirect(t, ts, "/ui/edit/undo", url.Values{"path": {"a.md"}})
 	if got := server.Journal.Projected()["a.md"]; got != original {
 		t.Fatalf("undo must restore the exact prior blob, got %q want %q", got, original)

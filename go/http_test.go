@@ -1,23 +1,17 @@
-// HTTP black-box contract tests for the Assay face.
-//
-// These go through the real ServeMux returned by Server.handler(), so they
-// validate the wire shape a client actually sees rather than internal calls.
-// No process is spawned and no port is reserved: httptest owns the listener.
-//
-// Pinned here: the health/format/stub surface, the embedded UI, read-only
-// replay views, the closed variant table, error codes, and the fact that a
-// POST /v1/backtests accepts names only (never executable code).
-
 package main
 
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -67,7 +61,6 @@ func decode(t *testing.T, resp *http.Response) (int, map[string]any) {
 	return resp.StatusCode, payload
 }
 
-// getRaw fetches a non-JSON (HTML fragment) endpoint and returns the body as text.
 func getRaw(t *testing.T, url string) (int, string) {
 	t.Helper()
 	resp, err := http.Get(url)
@@ -220,8 +213,7 @@ func TestBacktestAcceptsNamesOnly(t *testing.T) {
 	if status != http.StatusBadRequest || body["error"] != "unknown_variant" {
 		t.Fatalf("an off-table variant must be refused by name, got %d / %v", status, body)
 	}
-	// A field that looks like code must not change anything: the route only
-	// ever resolves a name from the closed table.
+
 	status, body = postJSON(t, ts.URL+"/v1/backtests",
 		`{"variant":"read@2","mode":"replay","code":"package main; func main(){}"}`)
 	if status != http.StatusOK {
@@ -255,10 +247,6 @@ func TestDeclaredStubsRefuseRatherThanPretend(t *testing.T) {
 	}
 }
 
-// ---------- Brief (stage 3) ----------
-
-// Brief must render the real session list and read real file content — no
-// synthesised evidence, even though it is the "delegate" face.
 func TestBriefRendersRealSessionsAndReadsFiles(t *testing.T) {
 	ts, server := testHTTPServer(t)
 
@@ -270,13 +258,11 @@ func TestBriefRendersRealSessionsAndReadsFiles(t *testing.T) {
 		t.Fatalf("/brief must list real sessions and files, got a slice of %q", page)
 	}
 
-	// The htmx fragment reads a real blob from the seeded frame.
 	status, frag := getRaw(t, ts.URL+"/ui/brief/file?frame=0&path=a.md")
 	if status != http.StatusOK || !strings.Contains(frag, "alpha line one") {
 		t.Fatalf("/ui/brief/file must serve real content, got %d / %q", status, frag)
 	}
 
-	// The spec's JSON read endpoint, resolved by snapshot id.
 	_, snaps := getJSON(t, ts.URL+"/v1/snapshots")
 	rows := snaps["snapshots"].([]any)
 	id := rows[0].(map[string]any)["id"].(string)
@@ -293,8 +279,6 @@ func TestBriefRendersRealSessionsAndReadsFiles(t *testing.T) {
 	}
 }
 
-// The composer is a documented stub: it returns an honest denial and writes
-// nothing to the journal. No second dialect, no fake agent reply.
 func TestBriefComposeIsHonestStub(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	before := len(server.Journal.Snapshots())
@@ -316,7 +300,6 @@ func TestBriefComposeIsHonestStub(t *testing.T) {
 	}
 }
 
-// A path that does not exist in the frame shows a 404 copy, never a blank pane.
 func TestBriefFileMissingPathShows404Copy(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	before := len(server.Journal.Snapshots())
@@ -329,7 +312,6 @@ func TestBriefFileMissingPathShows404Copy(t *testing.T) {
 	}
 }
 
-// The model picker is a clickable placeholder that is honest about being unwired.
 func TestBriefModelPickerIsStub(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	status, body := getRaw(t, ts.URL+"/ui/brief/model")
@@ -338,7 +320,6 @@ func TestBriefModelPickerIsStub(t *testing.T) {
 	}
 }
 
-// The spec's JSON read endpoint must refuse an unknown frame, not fabricate one.
 func TestSnapshotFileRejectsUnknownFrame(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	status, body := getJSON(t, ts.URL+"/v1/snapshots/deadbeef/files/a.md")
@@ -347,7 +328,6 @@ func TestSnapshotFileRejectsUnknownFrame(t *testing.T) {
 	}
 }
 
-// The spec's JSON read endpoint must refuse an unknown path within a real frame.
 func TestSnapshotFileRejectsUnknownPath(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	_, snaps := getJSON(t, ts.URL+"/v1/snapshots")
@@ -355,5 +335,296 @@ func TestSnapshotFileRejectsUnknownPath(t *testing.T) {
 	status, body := getJSON(t, ts.URL+"/v1/snapshots/"+id+"/files/nope.md")
 	if status != http.StatusNotFound || body["error"] != "no_such_path" {
 		t.Fatalf("unknown path must 404 with no_such_path, got %d / %v", status, body)
+	}
+}
+
+func TestRegistryBreakingRequiresVerbatimCommitment(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	resp, _ := http.PostForm(ts.URL+"/ui/registry/breaking", url.Values{"commitment": {"no match"}})
+	resp.Body.Close()
+	if server.Breaking.Load() {
+		t.Fatal("breaking must not enable on a mismatched phrase")
+	}
+
+	resp, _ = http.PostForm(ts.URL+"/ui/registry/breaking", url.Values{"commitment": {breakingCommitment}})
+	resp.Body.Close()
+	if !server.Breaking.Load() {
+		t.Fatal("breaking must enable after the verbatim commitment")
+	}
+
+	found := false
+	for _, c := range server.Journal.Confirms() {
+		if c.Decision == "breaking" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("enabling breaking must record a high-severity audit confirm event")
+	}
+}
+
+func TestRegistryEmitRecordsJournalEvent(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	resp, _ := http.PostForm(ts.URL+"/ui/registry/register", url.Values{
+		"tier": {"T3"}, "id": {"app.notify@v1"}, "version": {"1.0.0"},
+		"channel": {"external"}, "effect": {"api_call"}, "target": {"model.call@v1"},
+		"auth_ref": {"did:key:zUserA"},
+	})
+	resp.Body.Close()
+
+	resp, _ = http.PostForm(ts.URL+"/ui/registry/confirm", url.Values{
+		"tier": {"T3"}, "id": {"app.notify@v1"}, "version": {"1.0.0"},
+		"channel": {"external"}, "effect": {"api_call"}, "target": {"model.call@v1"},
+		"auth_ref": {"did:key:zUserA"}, "decision": {"authorize"},
+	})
+	resp.Body.Close()
+
+	preauth := false
+	for _, c := range server.Journal.Confirms() {
+		if c.Decision == "preauthorized" && c.Template == "app.notify@v1" {
+			preauth = true
+		}
+	}
+	if !preauth {
+		t.Fatal("authorizing a T3 must record a preauthorized confirm event")
+	}
+
+	resp, _ = http.PostForm(ts.URL+"/ui/registry/emit", url.Values{"id": {"app.notify@v1"}})
+	resp.Body.Close()
+
+	emissions := server.Journal.Emissions()
+	if len(emissions) != 1 {
+		t.Fatalf("exactly one emission event must be recorded, got %d", len(emissions))
+	}
+	e := emissions[0]
+	if e.Template != "app.notify@v1" || !e.Permit || e.Level != "L2" {
+		t.Fatalf("emission event must capture the L2 permitted decision, got %+v", e)
+	}
+}
+
+func TestRegistryFilterQuery(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+
+	resp, _ := http.PostForm(ts.URL+"/ui/registry/register", url.Values{
+		"tier": {"T0"}, "id": {"app.alpha@v1"}, "version": {"1.0.0"},
+		"abstraction": {"fetch news"},
+	})
+	resp.Body.Close()
+	resp, _ = http.PostForm(ts.URL+"/ui/registry/register", url.Values{
+		"tier": {"T1"}, "id": {"app.beta@v1"}, "version": {"1.0.0"},
+		"abstraction": {"summarise"},
+	})
+	resp.Body.Close()
+
+	_, all := getRaw(t, ts.URL+"/ui/registry")
+	if !strings.Contains(all, "app.alpha@v1") || !strings.Contains(all, "app.beta@v1") {
+		t.Fatal("unfiltered view must list both user entries")
+	}
+
+	_, filtered := getRaw(t, ts.URL+"/ui/registry?q=news")
+	if !strings.Contains(filtered, "app.alpha@v1") {
+		t.Fatal("filter q=news must keep app.alpha@v1")
+	}
+	if strings.Contains(filtered, "app.beta@v1") {
+		t.Fatal("filter q=news must drop app.beta@v1")
+	}
+
+	_, onlyUser := getRaw(t, ts.URL+"/ui/registry?store=user")
+	if strings.Contains(onlyUser, "dsh.atomic.read@v1") {
+		t.Fatal("filter store=user must drop pre entries")
+	}
+}
+
+func TestRegistryTombstonePersists(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	resp, _ := http.PostForm(ts.URL+"/ui/registry/register", url.Values{
+		"tier": {"T0"}, "id": {"app.del@v1"}, "version": {"1.0.0"},
+	})
+	resp.Body.Close()
+
+	resp, _ = http.PostForm(ts.URL+"/ui/registry/tombstone", url.Values{"id": {"app.del@v1"}})
+	resp.Body.Close()
+
+	m, ok := server.Registry.GetUser("app.del@v1")
+	if !ok || !m.Tombstone {
+		t.Fatal("tombstoned entry must remain flagged in registry")
+	}
+	found := false
+	for _, c := range server.Journal.Confirms() {
+		if c.Decision == "tombstone" && c.Template == "app.del@v1" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("tombstoning must record a confirm event")
+	}
+
+	raw, err := os.ReadFile(server.RegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []Manifest
+	if err := json.Unmarshal(raw, &list); err != nil {
+		t.Fatal(err)
+	}
+	persisted := false
+	for _, x := range list {
+		if x.ID == "app.del@v1" && x.Tombstone {
+			persisted = true
+		}
+	}
+	if !persisted {
+		t.Fatal("tombstone flag must survive to registry.json (not erased)")
+	}
+}
+
+func TestRegistryEditNewVersion(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	resp, _ := http.PostForm(ts.URL+"/ui/registry/register", url.Values{
+		"tier": {"T0"}, "id": {"app.edit@v1"}, "version": {"1.0.0"},
+		"abstraction": {"original"},
+	})
+	resp.Body.Close()
+
+	resp, _ = http.PostForm(ts.URL+"/ui/registry/register", url.Values{
+		"tier": {"T0"}, "supersedes": {"app.edit@v1"}, "abstraction": {"revised"},
+	})
+	resp.Body.Close()
+
+	if _, ok := server.Registry.GetUser("app.edit@v2"); !ok {
+		t.Fatal("edit must create a new version app.edit@v2")
+	}
+	old, ok := server.Registry.GetUser("app.edit@v1")
+	if !ok || !old.Tombstone {
+		t.Fatal("old version must be tombstoned (not erased)")
+	}
+	if newM, ok := server.Registry.GetUser("app.edit@v2"); !ok || newM.Supersedes != "app.edit@v1" || newM.Body.Abstraction != "revised" {
+		t.Fatal("new version must carry supersedes + edited fields")
+	}
+
+	raw, err := os.ReadFile(server.RegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []Manifest
+	if err := json.Unmarshal(raw, &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("registry.json must keep both versions, got %d", len(list))
+	}
+}
+
+func TestRegistryEditT3ExternalThroughConfirm(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	base := url.Values{
+		"tier": {"T3"}, "id": {"app.notify@v1"}, "version": {"1.0.0"},
+		"channel": {"external"}, "effect": {"api_call"}, "target": {"model.call@v1"},
+		"auth_ref": {"did:key:zUserA"},
+	}
+	resp, _ := http.PostForm(ts.URL+"/ui/registry/register", base)
+	resp.Body.Close()
+	confirm := cloneValues(base)
+	confirm.Set("decision", "authorize")
+	resp, _ = http.PostForm(ts.URL+"/ui/registry/confirm", confirm)
+	resp.Body.Close()
+
+	if _, ok := server.Registry.GetUser("app.notify@v1"); !ok {
+		t.Fatal("initial T3 registration failed")
+	}
+
+	edit := url.Values{
+		"tier": {"T3"}, "id": {"app.notify@v1"}, "version": {"1.0.0"},
+		"supersedes": {"app.notify@v1"}, "abstraction": {"revised notify"},
+		"channel": {"external"}, "effect": {"api_call"}, "target": {"model.call@v1"},
+		"auth_ref": {"did:key:zUserA"},
+	}
+	resp, _ = http.PostForm(ts.URL+"/ui/registry/register", edit)
+	resp.Body.Close()
+
+	editConfirm := cloneValues(edit)
+	editConfirm.Set("decision", "authorize")
+	resp, _ = http.PostForm(ts.URL+"/ui/registry/confirm", editConfirm)
+	resp.Body.Close()
+
+	if _, ok := server.Registry.GetUser("app.notify@v2"); !ok {
+		t.Fatal("editing a T3 external through the confirm card must create v2")
+	}
+	if old, ok := server.Registry.GetUser("app.notify@v1"); !ok || !old.Tombstone {
+		t.Fatal("old v1 must be tombstoned")
+	}
+	newM, _ := server.Registry.GetUser("app.notify@v2")
+	if newM.Supersedes != "app.notify@v1" || newM.Body.Abstraction != "revised notify" {
+		t.Fatalf("edit fields must survive the confirm card, got %+v", newM)
+	}
+	audit := false
+	for _, c := range server.Journal.Confirms() {
+		if c.Decision == "preauthorized" && c.Template == "app.notify@v2" {
+			audit = true
+		}
+	}
+	if !audit {
+		t.Fatal("confirm audit must reference the effective new id, not the superseded one")
+	}
+}
+
+func cloneValues(v url.Values) url.Values {
+	out := url.Values{}
+	for k, vals := range v {
+		out[k] = append([]string(nil), vals...)
+	}
+	return out
+}
+
+func TestConcurrentRegistryRegistrationsPersist(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	const n = 24
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			resp, err := http.PostForm(ts.URL+"/ui/registry/register", url.Values{
+				"tier":        {"T0"},
+				"id":          {fmt.Sprintf("app.par%d@v1", i)},
+				"abstraction": {"concurrent"},
+			})
+			if err != nil {
+				t.Errorf("register %d: %v", i, err)
+				return
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("register %d: status %d", i, resp.StatusCode)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	raw, err := os.ReadFile(server.RegistryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []Manifest
+	if err := json.Unmarshal(raw, &list); err != nil {
+		t.Fatalf("registry.json corrupted by concurrent saves: %v", err)
+	}
+	if len(list) != n {
+		t.Fatalf("concurrent saves lost entries: got %d, want %d", len(list), n)
+	}
+	ids := make([]string, len(list))
+	for i, m := range list {
+		ids[i] = m.ID
+		if _, ok := server.Registry.GetUser(m.ID); !ok {
+			t.Fatalf("persisted id %s is missing from the live snapshot", m.ID)
+		}
+	}
+	if !sort.StringsAreSorted(ids) {
+		t.Fatalf("registry.json must have a stable id order, got %v", ids)
 	}
 }

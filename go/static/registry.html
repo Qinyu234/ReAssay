@@ -1,0 +1,198 @@
+{{define "registry"}}
+<section class="panel" id="registry">
+  <div class="panel-head">
+    <h2>Capability registry</h2>
+    <span class="sub">pre ∪ user · hybrid</span>
+  </div>
+  <div class="panel-body">
+    <p class="block-note">Browse the merged registry. Register your own entry into the user table — it appends, never overwrites, and collides loudly with a pre or same-named user entry. Your params and abstraction are yours to define; the form stays casual.</p>
+
+    <form class="run filter" hx-get="/ui/registry" hx-target="#registry" hx-swap="innerHTML">
+      <input class="grow2" type="text" name="q" placeholder="search id / abstraction" value="{{.RegistryQuery}}">
+      <select name="tier">
+        <option value="">all tiers</option>
+        <option value="T0" {{if eq .RegistryTier "T0"}}selected{{end}}>T0</option>
+        <option value="T1" {{if eq .RegistryTier "T1"}}selected{{end}}>T1</option>
+        <option value="T3" {{if eq .RegistryTier "T3"}}selected{{end}}>T3</option>
+      </select>
+      <select name="store">
+        <option value="">all stores</option>
+        <option value="pre" {{if eq .RegistryStore "pre"}}selected{{end}}>pre</option>
+        <option value="user" {{if eq .RegistryStore "user"}}selected{{end}}>user</option>
+      </select>
+      <button class="btn" type="submit">Filter</button>
+      <a class="btn btn-ghost" hx-get="/ui/registry" hx-target="#registry" hx-swap="innerHTML">Clear</a>
+    </form>
+
+    <h3>Registered</h3>
+    {{if .RegistryList}}
+    <table class="data compact">
+      <thead><tr><th>tier</th><th>id</th><th>store</th><th>params / abstraction</th><th>actions</th></tr></thead>
+      <tbody>
+      {{range .RegistryList}}
+        <tr>
+          <td><span class="tag">{{.Tier}}</span></td>
+          <td><code>{{.ID}}</code></td>
+          <td>{{if eq .Store "pre"}}<span class="tag">pre</span>{{else}}<span class="tag ready">user</span>{{end}}{{if .Tombstone}} <span class="tag dim">tombstoned</span>{{end}}{{if .Supersedes}} <span class="tag dim">↳ {{.Supersedes}}</span>{{end}}</td>
+          <td class="muted">{{if .InheritsFrom}}<span class="tag dim">← {{.InheritsFrom}}</span> {{end}}{{if .Caps}}<span class="tag dim">caps: {{range $i, $c := .Caps}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}</span> {{end}}{{range $k, $v := .Body.Params}}<code>{{$k}}={{$v}}</code> {{end}}{{if .Body.Abstraction}}· {{.Body.Abstraction}}{{end}}{{if eq .Tier.String "T3"}}{{if .Body.AuthRef}} · <span class="tag cred">auth: {{.Body.AuthRef}}</span>{{end}}{{if .Body.AuthConfirm}} <span class="tag ok">{{.Body.AuthConfirm}}</span>{{end}}{{end}}</td>
+          <td class="actions">{{if eq .Store "user"}}<button class="btn btn-ghost" hx-get="/ui/registry?edit={{.ID}}" hx-target="#registry" hx-swap="innerHTML">Edit</button>{{if not .Tombstone}}<form class="inline" hx-post="/ui/registry/tombstone" hx-target="#registry" hx-swap="innerHTML"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-ghost danger" type="submit">Tombstone</button></form>{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <div class="empty">No capabilities registered yet.</div>
+    {{end}}
+
+    <div id="registry-msg">{{template "registry-msg" .}}</div>
+
+    <h3>Register your own{{if .RegistryEdit}} <span class="tag dim">→ new version of {{.RegistryEdit.ID}}</span>{{end}}</h3>
+    <form class="edit-form" hx-post="/ui/registry/register" hx-target="#registry-msg" hx-swap="innerHTML">
+      {{if .RegistryEdit}}<input type="hidden" name="supersedes" value="{{.RegistryEdit.ID}}">{{end}}
+      <label class="field">
+        <span>Tier</span>
+        <select name="tier">
+          <option value="T0" {{if .RegistryEdit}}{{if eq .RegistryEdit.Tier.String "T0"}}selected{{end}}{{end}}>T0 · atomic capability</option>
+          <option value="T1" {{if .RegistryEdit}}{{if eq .RegistryEdit.Tier.String "T1"}}selected{{end}}{{end}}>T1 · composite / abstraction</option>
+          <option value="T3" {{if .RegistryEdit}}{{if eq .RegistryEdit.Tier.String "T3"}}selected{{end}}{{end}}>T3 · event template</option>
+        </select>
+      </label>
+
+      <div class="run">
+        <label class="field grow2">
+          <span>ID (with @vN, e.g. my.tool@v1)</span>
+          <input type="text" name="id" placeholder="my.tool@v1" value="{{if .RegistryEdit}}{{.RegistryEdit.ID}}{{end}}">
+        </label>
+        <label class="field grow">
+          <span>Contract version</span>
+          <input type="text" name="version" placeholder="1.0.0" value="{{if .RegistryEdit}}{{.RegistryEdit.ContractVersion}}{{end}}">
+        </label>
+      </div>
+
+      <div class="run">
+        <label class="field grow">
+          <span>Inherits from (parent id) — leave empty for a root</span>
+          <input type="text" name="inherits_from" placeholder="parent.flow@v1" value="{{if .RegistryEdit}}{{.RegistryEdit.InheritsFrom}}{{end}}">
+        </label>
+        <label class="field grow2">
+          <span>Caps — manifest ids this entry may use (comma/newline). Empty = inherit all from parent; child ≤ parent</span>
+          <input type="text" name="caps" placeholder="tool.fetch@v1, model.call@v1" value="{{if .RegistryEdit}}{{range $i, $c := .RegistryEdit.Caps}}{{if $i}}, {{end}}{{$c}}{{end}}{{end}}">
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Params — one <code>key = value</code> per line, anything goes</span>
+        <textarea name="params" rows="4" placeholder="rate = 30&#10;model = deepseek&#10;my arbitrary field = whatever">{{if .RegistryEdit}}{{paramsLines .RegistryEdit.Body.Params}}{{end}}</textarea>
+      </label>
+
+      <label class="field">
+        <span>Abstraction — free text describing the composite (T1)</span>
+        <textarea name="abstraction" rows="3" placeholder="fetch → summarize → model.call">{{if .RegistryEdit}}{{.RegistryEdit.Body.Abstraction}}{{end}}</textarea>
+      </label>
+
+      <div class="run">
+        <label class="field grow">
+          <span>T3 channel (external/local)</span>
+          <input type="text" name="channel" placeholder="external" value="{{if .RegistryEdit}}{{.RegistryEdit.Body.Channel}}{{end}}">
+        </label>
+        <label class="field grow">
+          <span>T3 effect</span>
+          <input type="text" name="effect" placeholder="api_call" value="{{if .RegistryEdit}}{{.RegistryEdit.Body.Effect}}{{end}}">
+        </label>
+        <label class="field grow">
+          <span>T3 target (a registered id)</span>
+          <input type="text" name="target" placeholder="tool.fetch@v1" value="{{if .RegistryEdit}}{{.RegistryEdit.Body.Target}}{{end}}">
+        </label>
+      </div>
+
+      <label class="field">
+        <span>T3 auth_ref — explicit credential id (required for external effects)</span>
+        <input type="text" name="auth_ref" placeholder="did:key:z6Mk… / my-api-token@v1" value="{{if .RegistryEdit}}{{.RegistryEdit.Body.AuthRef}}{{end}}">
+      </label>
+
+      <button class="btn btn-primary" type="submit">{{if .RegistryEdit}}Save new version{{else}}Register{{end}}</button>
+    </form>
+
+    <h3>Trigger T3 emission (human-call)</h3>
+    <form class="run" hx-post="/ui/registry/emit" hx-target="#registry-msg" hx-swap="innerHTML">
+      <input class="grow2" type="text" name="id" placeholder="T3 template id, e.g. app.notify@v1">
+      <button class="btn" type="submit">Emit</button>
+    </form>
+    <p class="block-note">Runs the template through the permission levels (L0 ceiling → L1 settings → L2/L3 authorization → L4 deny; breaking loosens L0) and records the outcome as a journal emission event (spec §4.4). This is a UI action, hence in-the-loop.</p>
+
+    <h3>Developer mode (breaking / trace non-integrity)</h3>
+    {{if .RegistryBreaking}}
+      <p class="flash">Developer mode is ON for this session only — the L0 trace-integrity ceiling is loosened. Not persisted; restarts reset it.</p>
+      <form class="run" hx-post="/ui/registry/breaking" hx-target="#registry" hx-swap="innerHTML">
+        <input type="hidden" name="action" value="disable">
+        <button class="btn btn-ghost" type="submit">Disable developer mode</button>
+      </form>
+    {{else}}
+      <p class="block-note">Enabling this loosens the L0 trace-integrity ceiling (spec §4.4.2). It is an axis separate from the permission levels, off by default, and never persisted. You must type the commitment verbatim to proceed — a high-friction, online-exam-style authorization.</p>
+      <div class="confirm-card">
+        <div class="confirm-head"><span class="confirm-icon">⚠</span> Developer-mode authorization</div>
+        <pre class="commitment">{{.BreakingCommitment}}</pre>
+        <form class="run" hx-post="/ui/registry/breaking" hx-target="#registry" hx-swap="innerHTML">
+          <input class="grow2" type="text" name="commitment" placeholder="type the sentence above, exactly" autocomplete="off">
+          <button class="btn btn-primary" type="submit">Enable developer mode</button>
+        </form>
+      </div>
+    {{end}}
+  </div>
+  <div class="panel-foot">Append-only: pre is frozen; user entries are added, versioned, or tombstoned — never overwritten. Spec §4.4 / §5.5.</div>
+</section>
+{{end}}
+
+{{/* 注册反馈 / T3 外部效应凭证确认卡片：定点刷入 #registry-msg。 */}}
+{{define "registry-msg"}}
+  {{if .RegistryConfirm}}
+    {{template "registry-confirm-card" .RegistryConfirm}}
+  {{else if .RegistryMsg}}
+    {{if .RegistryOK}}<p class="flash">{{.RegistryMsg}}</p>
+    {{else}}<p class="notice error">{{.RegistryMsg}}</p>{{end}}
+  {{end}}
+{{end}}
+
+{{/* T3 外部效应凭证确认卡片 —— 沿用现有 agent 产品的权限提示范式，
+     零学习成本：Always allow / Allow once / Deny。 */}}
+{{define "registry-confirm-card"}}
+  <div class="confirm-card">
+    <div class="confirm-head">
+      <span class="confirm-icon">⚠</span> Confirm external effect credential
+    </div>
+    <p class="confirm-body">You are registering a <b>T3</b> template that emits an <b>external</b> effect. When it fires, it will use the credential below. The system will not inject or invent one (spec §4.4).</p>
+    <ul class="confirm-list">
+      <li><span>effect</span><code>{{.Effect}}</code></li>
+      <li><span>target</span><code>{{.Target}}</code></li>
+      <li><span>channel</span><code>{{.Channel}}</code></li>
+      <li><span>credential (auth_ref)</span><code>{{.AuthRef}}</code></li>
+    </ul>
+    <p class="confirm-note">How should this credential be treated when the effect fires? (Trace integrity is the ceiling — Always allow cannot override it. Developer mode / breaking is a separate settings switch.)</p>
+    <form class="confirm-actions" hx-post="/ui/registry/confirm" hx-target="#registry" hx-swap="innerHTML">
+      <input type="hidden" name="tier" value="{{.Tier}}">
+      <input type="hidden" name="id" value="{{.ID}}">
+      <input type="hidden" name="version" value="{{.Version}}">
+      <input type="hidden" name="params" value="{{.Params}}">
+      <input type="hidden" name="abstraction" value="{{.Abstraction}}">
+      <input type="hidden" name="inherits_from" value="{{.InheritsFrom}}">
+      <input type="hidden" name="caps" value="{{.Caps}}">
+      <input type="hidden" name="supersedes" value="{{.Supersedes}}">
+      <input type="hidden" name="channel" value="{{.Channel}}">
+      <input type="hidden" name="effect" value="{{.Effect}}">
+      <input type="hidden" name="target" value="{{.Target}}">
+      <input type="hidden" name="auth_ref" value="{{.AuthRef}}">
+      <button class="btn btn-primary" type="submit" hx-vals='{"decision":"authorize"}'>
+        Always allow
+        <small>pre-authorize · bounded by integrity &amp; settings</small>
+      </button>
+      <button class="btn" type="submit" hx-vals='{"decision":"once"}'>
+        Allow once
+        <small>confirm each emission</small>
+      </button>
+      <button class="btn btn-ghost" type="submit" hx-vals='{"decision":"cancel"}'>
+        Deny
+        <small>don't register</small>
+      </button>
+    </form>
+  </div>
+{{end}}

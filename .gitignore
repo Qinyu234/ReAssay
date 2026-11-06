@@ -50,6 +50,7 @@ desktop/dist/
 
 # Go 主干：构建产物与本地状态根都不入库（二进制能重建，状态是运行期产物）
 go/reassay.exe
+go/reassay-go.exe
 go/*.log
 go/.reassay-go*/
 go/.world-*/
@@ -62,3 +63,6 @@ desktop/reassay-desktop.exe
 
 # go native fuzzing temp dir (sandbox denies system Temp)
 go/.fuzztmp/
+
+# frozen blocks are tracked; extracted staging is not
+archive/_extracted/

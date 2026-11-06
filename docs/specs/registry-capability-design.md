@@ -1,14 +1,10 @@
 # 能力注册与分层执行规范（Registry & Tiered Execution）
 
-**版本：** 0.6.2
-**日期：** 2026-11-06
-**状态：** 候选设计（candidate design）。**先定契约，再写实现。**
-**上游：** 用户 2026-11-06 决定——「原子能力注册 + 有限谓词注册」；dsh = deepseek harness；落设计文档。
-**v5 修订：** 相对 v0.4 的关键修正（见 §11）：T1 不是"以 skill/loop/automation 等为具体动词的语言"，而是**工程抽象基底（engineering abstraction substrate）**——通用原语（组合/条件/有界迭代/引用子组合）+ 类型限制 + AOP 门控 + 重放。skill/loop/automation/system_prompt/subsystem 等是"在此基底上**可被实现**的模式"，而非我们 shipped 的具体功能；用户本就对现有工具中这些抽象的实践方式不满（即 dsh 三问题的根）。v0.2 的"T0–T3 与功能平面正交""T3=事件模板""注册表两分"保持不变。
-**v6 修订：** 由用户 6 条反馈收敛未决项（§9）：① loop 改用 **for 类型**（对齐 Go/Rust 的 `for`，非 `while-true`）② automation 触发器**放开**（event 监听 / 文件监听 / 任意复杂），硬约束"**绝不污染历史可复现数据**" ③ AOP 首版**仅 I/O 鉴权** ④ T2 **首版不含**（延后至确遇基底表达不了的含状态逻辑）⑤ 新增 **base/template 规范性抽象**（推荐层，非 shipped 功能）⑥ T3 两通道**采用默认**（external/local + sql 归 fs_write，用户未裁 tradeoff）。
-**v6.1 修订：** T3 强化——① T3 效应发射与 event **同机制记录**（作为 journal 中的一类 event 落盘，重放复用 event 语义，external 走 dry-run/影子不真发）② 权限系统**重点关照 external 效应**：每个 external 效应的 `auth_ref` 必须指向**用户在 user-registry 中显式注册的凭证**（禁静默注入），发射前需**用户确认**（或显式预授权记录为确认 event，范围不可静默扩大）；未注册/未确认 → 拒发并记 deny 事件。
-**v6.2 修订：** T3 重放语义由"external 一律 dry-run"修正为**按回溯范围决定回不回放**：T3 是动作事件（action event），**在 task 自身回溯范围内（含 A/B 选定的该 task 时间段）不回放**（仅以"已记录"呈现、不重新执行，避免对外动作被重复触发）；**在非 task、非 A/B 选定的时间段回放**（系统级/跨 task 回溯、外部状态对账、影子重跑时随之复现）。记录始终无条件，仅重放执行按范围条件化。
-**对齐：** [`../research/minimal-tools-contract.md`](../research/minimal-tools-contract.md)（T0 工具的严格 I/O 雏形）、[`../research/tool-registry-reference.md`](../research/tool-registry-reference.md)（chord / TigerFS 取舍）、[`../../ROADMAP.md`](../../ROADMAP.md)（单写者 actor + diff-first journal + time-travel 重放）。
+**版本：** 0.6.20
+**日期：** 2026-11-07
+**状态：** candidate design。先定契约，再写实现。#1–#6 全部落地，全量测试绿。
+**上游：** 原子能力注册 + 有限谓词注册；dsh = deepseek harness。历次反转点见 §11，正文只保留当前立场。
+**对齐：** [`../research/minimal-tools-contract.md`](../research/minimal-tools-contract.md)、[`../research/tool-registry-reference.md`](../research/tool-registry-reference.md)、[`../../ROADMAP.md`](../../ROADMAP.md)（单写者 actor + diff-first journal + time-travel 重放）。
 
 ---
 
@@ -225,6 +221,40 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 
 记录与重放的边界：**T3 始终无条件写入 journal（作为 event）**；只有"重放是否重新执行"按上述范围条件化。该规则闭合 dsh 问题①——既保留动作事件的全量可审计记录，又杜绝在 task 自身回溯中误重发对外动作。
 
+#### 4.4.2 权限等级（permission levels）
+T3 外部效应的"用户确认"不是扁平的三选一，而是位于一套**权限等级**之内。等级从约束强到弱为：
+
+| 等级 | 名称 | 性质 | 映射 |
+|---|---|---|---|
+| L0 | **回溯完整性（trace/replay integrity）** | 天花板：所有授予都受其约束；不能授权会破坏可回放/可审计的效应。是系统属性，非用户逐项授予 | — |
+| L1 | **设置里的更高权限（settings-level）** | 在设置中配置，位于 always allow 之上；即使某模板已被预授权，设置里的更高权限仍可否决 | 已接线：`Settings.ExternalVeto`（`<root>/settings.json` 加载）经 `decideEmission` 在 L2 之前否决（§4.4.2.1） |
+| L2 | **always allow（预授权）** | 受 L0 + L1 约束的宽授权；记录为 confirm event 入 journal（spec §4.4） | 确认卡片 "Always allow" |
+| L3 | **allow once（每次确认）** | spec §4.4 默认行为；每次发射仍请求确认 | 确认卡片 "Allow once" |
+| L4 | **deny** | 不登记 / 不发射 | 确认卡片 "Deny" |
+| — | **breaking / 开发者模式（回溯非完整性）** | **独立轴**：显式松开 L0 天花板的逃生口；打开后可授权原本被 L0 禁止的效应。需 **线上考试式完整授权**（逐字键入承诺语句，不持久、不默认记忆），**默认关** | 真实 UI 已落地：registry 面「开发者模式」区块，逐字键入承诺短语（常量 `breakingCommitment`）才解锁；置 `Server.Breaking`（仅会话内存、不落盘）；升级/降级各记一条高严重度审计 `ConfirmRecord`（decision=breaking / breaking-off） |
+
+- **闭合关系**：确认卡片当前提供 L2 / L3 / L4 三档，全部落在 L0 天花板与 L1 设置权限之下；L0 不可被 L2 越过，L1 可否决 L2。
+- **breaking 不是"更低授权"而是"松开天花板"**：它不在每次确认的对话框里，而是与正常授权等级正交的逃生口——打开即放弃回溯完整性保证（仅用于本地开发期调试）。
+- **breaking 需要完整授权（线上考试式承诺）**：进入 breaking **不是一次点击切换**，而是一次**高摩擦的完整授权**——类比**线上考试 / 合规确认**：必须在该次会话**逐字键入一段承诺语句**（例如「我已知悉并自愿放弃回溯完整性，后果自负」），系统校验与模板**完全一致**才放行；**不持久、不默认记忆**。升级前与升级后均记录为高严重度审计事件（谁、何时、键入了何承诺）。
+- **可选加固（暂不做）**：真人 + 真实键盘输入 + 非 SSH / 非脚本环境的轻量校验，用于抬高 anti-automation 门槛；当前按用户裁定「不用太麻烦」暂缓，仅留接口位，不阻塞主流程。
+- **禁静默升级**：L2 预授权范围不可被静默扩大（spec §4.4）；是否进入 breaking 模式必须由用户以 **线上考试式承诺授权**显式开启，系统绝不代开、绝不静默记忆。
+- **权限绑定线程上下文，子 ≤ 父**：按母 / 子线程执行上下文绑定，非登录人 / 本机全局。严格继承下 permission spec 无法表达超过授予者权威的授权——这是**继承模型的结构属性**，由谓词层（类型限制 + AOP 门控）在 capability 边界强制，不依赖运行时传播引擎。v0.6.5 误写的「母 ≤ 子」作废（§9 #11）。
+- **时间单调性：无人在环只减不增**：人类交互是权限增长的唯一来源；自主 / 全自动路径只能收紧、撤销、降档，绝不自我提权。与「子 ≤ 父」正交叠加，闭合「自主运行绝不自我提权」。
+- **UI = human call**：UI 表面即一次人在环动作，是权限可增长的唯一合法入口（注册 / 确认凭证 / 预授权 / 升级）；不经 UI 的后台 / 调度即「无人在环」。判据等价于「是否经过 UI」，无需 mode 标志。与继承天花板、独立轴 breaking 共同构成三层闭合。
+
+#### 4.4.2.1 执行化落地（#1–#6）
+
+| # | 机制 | 契约 |
+|---|---|---|
+| #1 | 继承收窄 | `InheritsFrom` + `Caps`；`ValidateInheritance` 在注册路径 fail-closed：`Caps ⊆ parent.effectiveCaps`，T1 `Graph.Ref` / T3 `Target ∈ effectiveCaps`。effectiveCaps = 自身 Caps，否则递归取母，否则 T1 取 Graph 引用集 |
+| #2 | L1 | `settings.json → Settings.ExternalVeto`，`decideEmission` 在 L2 之前否决 |
+| #3 | breaking | registry 面逐字键入 `breakingCommitment` 解锁 `Server.Breaking`（仅会话内存、不落盘）；开关各记一条 `ConfirmRecord` |
+| #4 | 发射记录 | 注册授权记 `ConfirmRecord`；UI 发射经 `EmitTemplate` / `decideEmission` 记 `EmissionRecord`（level / permit / reason / scope）。记录无条件，重放按 §4.4.1 条件化 |
+| #5 | 检索 | `Filter(q, tier, store)` 纯函数，空维度不过滤；`All()` 冲突时返回空（fail-closed） |
+| #6 | 编辑 / 墓碑 | 编辑 = 发新版本（`bumpVersion` + `Supersedes`），旧条目置 `Tombstone` 且保留落盘；`POST /ui/registry/tombstone` 软删并记审计。pre 不可编辑 / 墓碑 |
+
+`decideEmission(m, settings, breaking)` 为纯函数，沿 L0 → L1 → L2/L3（`AuthConfirm`）→ L4 判定；T3 external 无 `auth_ref` 由 L0 拒，除非 breaking 松开。确认卡片（Always allow / Allow once / Deny）只在 UI / human-call 路径产生 `AuthConfirm`。编辑与注册同路径，墓碑属「只减不增」的收窄动作，二者都不产生 in-place 覆盖。
+
 ### 4.5 规范性抽象：base / template（可选推荐层）
 
 用户允许"稍微设置一些模板或 base 作为规范性抽象"。本规范据此提供**推荐层**：少量 base（基底模板）/ template（工作流模板）作为规范示例，帮助用户快速实现常见模式，而不必从零写基底声明。
@@ -255,7 +285,119 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 模板求值 + 效应发射；external 效应由权限系统重点关照——`auth_ref` 须指向用户显式注册并确认的凭证，未确认则拒发并记 deny 事件；发射作为 event 入 journal。**重放执行按回溯范围条件化（§4.4.1）：task 自身回溯 / A/B 选定时间段不回放，非 task / 非 A/B 选定时间段回放**。全代码逃逸默认不存在，仅留极薄 first-party 逃生口（附录 A，默认关闭）。
 
 ### 5.5 执行引擎：单写者 actor（复用既有）
-所有 mutation（T1 工作流执行、T2 实例化、T3 发射、AOP 结果、automation 触发）发 `cmd` 给唯一 owner goroutine 串行处理。队列顺序即因果顺序，不需时间戳。T1 重放、T2、T3、AOP、automation 都走这条 actor（同 ROADMAP `Server.run`）。**automation 触发器（event / 文件监听 / 任意复杂）引发的执行流必须走此 actor 并入 journal，确保历史可复现数据不被污染。**
+所有 mutation（T1 工作流执行、T2 实例化、T3 发射、AOP 结果、automation 触发）发 `cmd` 给唯一 owner goroutine 串行处理。队列顺序即因果顺序，不需时间戳。**automation 触发器引发的执行流必须走此 actor 并入 journal，确保历史可复现数据不被污染。**
+
+### 5.6 并发模型：同步单写者 + 不可变快照
+
+| 层 | 机制 | 理由 |
+|---|---|---|
+| 写 | `Journal.Append`（mu 内写盘 + 索引）、`cmdCh` actor、`Registry.update`（单写者 clone-and-swap） | 队列序 = 因果序 = 回放序；L0 回溯完整性要求三者同一全序 |
+| 读 | `atomic.Pointer[registryState]` 无锁快照；Journal 查询在 mu 下取拷贝 | 一次决策只读一个自洽快照；读不阻塞写 |
+| UI 开关 | `Breaking` 为 `atomic.Bool`，仅 human-call 路径可写 | 权限增长唯一入口；后台路径只读 |
+| 落盘 | `registry.json` 稳定排序 + 原子替换 | append-only 语义不依赖数组顺序，并发写不截断 |
+| 编辑写 | 请求带 `base`（读时 `latest.ID`），actor 内与当前 head 比对，不等即 `superseded`（409） | 线性化只防链 fork；「读时版本 ≠ 提交时版本」须由 OCC 打回，否则 A 静默覆盖 B |
+
+**读-改-写竞争**：单写者只保证「同时写」的线性化，不保证「基于旧快照写」。UI 表单下发完整 frame id 作 pin，成功响应以 `hx-swap-oob` 刷新 pin；stale 写返回 `superseded` 并在编辑区上方提示重载后重试（H3 / X-14 不自行选边）。未带 pin 的旧 API 调用视为指认提交瞬间 head，保留兼容、不受 OCC 保护。
+
+**适用范围（v0.6.17 用户裁定）**：上述读写因果只覆盖 **model / human 的简单因果冲突**——同一条单链、两个本地写者各基于同一 `latest.ID` 读后改写，判据仅为「读时 head ≠ 提交时 head」。**不覆盖**：跨 run / thread 分区的因果（无全局 sequencer）、外部系统副作用引发的因果、逻辑 / 向量时钟、多副本并发、指令级因果（谁授权谁改）、帧信息自洽（属 §5.8）。§5.7 的 A / B 是方向原则，不受此范围限制；但把 pin 当全局时钟、或用它判定跨分区因果，属误用。
+
+**不采用异步架构 / 多服务**：
+
+1. 异步提交令记录序 ≠ 决策序 ≠ 回放序；要恢复等价性必须补全局 sequencer + 幂等键 + 逻辑时钟，等于把 §5.5 的复杂度搬回来。
+2. 反事实 replay 要求确定性重放；多服务引入时钟偏移，秒级 `Now()` 不可比，Seek / checkpoint 全序失效。
+3. UI = human call 是权限增长唯一入口；后台 worker 属「无人在环」只减不增，不得承担注册 / 授权 / T3 发射。
+4. cost 非目标，无吞吐压力驱动异步化。
+
+扩展方向是**按 run / thread 分区**，每分区仍是单写者顺序 journal；并发只放只读侧（快照 / Seek / 渲染）。上述拒绝以 §5.7 的目标函数为前提，翻转条件见 §5.7。
+
+已知边界：`At` 在 Journal 锁外取，**journal 物理顺序为唯一权威**，`At` 仅展示元数据；`Close()` 后不再 dispatch（关闭仅发生于进程退出 / 测试收尾）。
+
+### 5.7 方向性权衡：超时默认无 / 延迟换正确性
+
+并发无免费解。§5.6 的同步单写者是**当前目标函数下的选择**，不是教条。目标函数固定为：**L0 回溯完整性 ≡ replay 确定性 ≡ 权限单调收窄 > 延迟 > 吞吐**（cost 非目标，§5.6）。据此拍板两条方向原则：
+
+| 原则 | 定义 | 作用域 | 代价 |
+|---|---|---|---|
+| **A 超时默认无** | 等待**不确定的外部 / 人类输入**必须有显式时间上界；超界即判定**没有**（无凭证 / 无确认 / 不发射 / 无 pin）。未响应 ≠ 同意；不无限持有写者；不 fail-open | 人类确认、外部响应、凭证与授权时效、因果 pin | 慢用户被拒，须重走 UI |
+| **B 延迟换正确性** | **内部确定性路径**宁可增加延迟也保住全序与不丢因果：单写者排队、actor 内写盘后返回、CAS head 比对、原子替换落盘、stale 打回 | journal append、registry 提交、编辑写、落盘 | 吞吐与响应延迟；stale 时延迟转嫁为人工重试 |
+
+**边界（禁止交叉）**：① B 只用于确定性内部操作（延迟有自然上界），A 只用于可能无限等待的输入。② **绝不在 actor 内等待人类 / 外部**：不确定延迟注入全序队列会阻塞所有写，且超时后队列状态不可判；human call 必须在 actor 外完成，只把已定决策作为 `cmd` 送入。③ 超时 ≠ 跳过校验，缺省值一律 `deny` / `superseded` / `no emission`，与 §2.1 撞名 fail-closed 同向。④ 禁止用自动合并 / 自动重试 / last-write-wins 消掉 stale 打回的延迟——那是静默选边（H3 / X-14）。
+
+| 层 | 判定 | 现状 |
+|---|---|---|
+| Journal / Registry 写 | B：同步排队 + 原子替换，写盘后才返回 | 已落地（§5.6） |
+| 编辑写 pin | B：head 不符即 `superseded` + 人工重载 | 已落地（v0.6.15） |
+| 授权凭证 | A：`Grant.ExpiresAt` 过期 → `DenialExpired` | 已落地（capability grant 路径） |
+| T3 发射 / L2 预授权 | A：无 `AuthConfirm` 即 L4 deny；但预授权无时效 | 部分：缺确认已 fail-closed，凭证无时效 |
+| breaking 会话开关 | A：仅会话内存、不落盘 | 未落地显式时限 |
+| UI / 外部响应 | A：服务端无 deadline，等待无上界 | 未落地 |
+
+**时效已裁定（v0.6.20 用户裁定）：统一 5min**。A 类等待的上界只有一个值 **5 分钟**，覆盖人类确认、外部响应、凭证与授权时效、因果 pin、breaking 会话；**按层 / 按调用点分类配置一律不做**——分类必然产生「某类可以无限等待」的例外，等于从内部拆掉 A。要求：单一常量、单一来源；超界即缺省 `deny` / `superseded` / `no emission`；取不到时钟、取不到配置同样 fail-closed，绝不按无限等待处理。B 类内部确定性路径不套 5min，其延迟由写盘完成自然定界。
+
+因果 pin 因此**带时效**：读时 pin 满 5min 即判 `superseded`，**绝不退回「未带 pin = 提交瞬间 head」的兼容语义**——否则 A 会抵消 B 的因果保护，A 写重新静默覆盖 B。实现时还须解决「未带 pin 的旧 API 默认视为有 pin」这一反向漏洞（约 10 处既有测试依赖该兼容语义），否则 fail-closed 只在 UI 路径成立。
+
+**当前状态：口径已裁定，运行时未落地。** `Grant.ExpiresAt` 仍由调用方自定过期、T3 预授权 / breaking / UI / 外部响应无统一上界、pin 无时效；上表「现状」列不变。实现属独立解禁，不在本轮。
+
+**翻转条件**：目标函数若改为吞吐 / 延迟优先（多租户、跨机、秒级 SLA），§5.6 的同步单写者不再成立，须**整体切换**为分区内单写者 + 全局 sequencer + 幂等键 + 逻辑时钟，并显式重新定义或放弃「记录序 ≡ 决策序 ≡ 回放序」。**局部异步化（仅把落盘 / T3 发射改 fire-and-forget）明确禁止**：拿不到吞吐收益，却先破坏全序。
+
+### 5.8 校验的信息模型（#2 契约）
+
+`Forward` / `Backward` **不是初始指令集**，而是**复现所需的必要信息**：`Change{Path, Before, After}` 是状态差分及其逆元（`Invert()` = 交换 Before/After），记录「这一帧让世界从哪个 blob 变成哪个 blob」，不是「请执行某条命令」。指令信息在**帧级**：`SnapshotRecord.Instruction` 为指令原文，纯文本、不可执行，供溯源「当时看见了什么」，与 `Forward` 列并列，**不属于列**。复现所需信息 = 帧 = `{Parent 链, Instruction, Forward, Backward, Files}`。历史文档中「forward 表 = 指令日志」的措辞作废。
+
+**Verify = 帧信息自身的自洽检查，不是指令重现**。重现是**消费**这些信息的产物，不是**校验**它们的手段；校验不执行指令、不逐帧 Seek。`Rebuild()` 仅用必要信息恢复世界作交叉比对（§5.9），仍不执行指令。检查项（三次线性遍历、纯只读）：
+
+| 检查 | 判据 | 失败码 |
+|---|---|---|
+| 链 | `frames[i].Parent == frames[i-1].ID` | `parent_break` |
+| 帧承诺 | `ID == SnapshotID(Parent, Files)`（checkpoint 帧）或 `ID == DeltaID(Parent, Forward, Backward, Instruction)`（delta 帧） | `id_mismatch` |
+| 逆元 | 两列等长且 `Backward[i][k] == Forward[i][k].Invert()` | `inverse_mismatch` |
+| 前向信息 | `Forward[i].Before` 等于前一帧累积中该路径的 blob | `forward_before_mismatch` |
+| 锚一致 | `Files != nil` 且 `i > 0` 的帧，其 `Files` 等于按 `Forward` 重建到该点的世界 | `anchor_mismatch` |
+| checkpoint | `Files != nil` 的帧不得携带 `Forward` / `Backward`（否则重放静默丢弃） | `checkpoint_conflict` |
+| 双向闭合 | 按 checkpoint 分段，各段从段末世界按 `Backward` 逆序回退，逐帧等于前向累积；段首即该 checkpoint 的 `Files` | `replay_divergence` |
+| 重建 | `Rebuild()` 的世界等于运行时 `Projected()` | `rebuild_divergence` |
+| 受保护路径 | `Forward` 命中 `CorePaths`（精确路径或目录前缀） | `core_code_changed` |
+
+`Files != nil` 的 checkpoint **不是权威重置点**（v0.6.17 的该裁定作废，见 §5.9）：它是从 `Forward` 列重建出的世界快照，`applyFrame` 的换表只是 O(m) 实现优化，语义上必须等于累积结果。它同时是双向闭合的分段边界，故段内 `Backward` 必须能逆推回它。
+
+复杂度：三次线性遍历（前向累积 + 分段逆向回退 + `Rebuild()` 独立重建）+ 逐帧 ID 重算与比对 = **O(n·m)**（n 帧、m 状态内文件数），对帧数线性；每帧 `copyFiles` 是 m 的代价。O(n²) 只在「把重现当查询、对每帧独立 `Seek(i)`」时出现，故 Verify **不得逐帧 Seek**、不得复用 `FrameFiles(index)`。不做实现 fingerprint、不新增落盘字段：`CorePaths` 只来自 `<root>/settings.json`（键 `core_paths` / `external_veto`），是校验输入而非 journal 字段；结果挂 State 面板，不写 journal。
+
+**与读写因果正交**：本节检查帧记录的**结构自洽**，与 §5.6 的 model/human 简单因果冲突是两件事；前者只读、不产生写，后者管写路径的 pin 打回。
+
+### 5.9 checkpoint 的致信与重建（v0.6.18 用户裁定）
+
+**定位**：checkpoint 不是重放缓存，而是**信任锚**。用户裁定「checkpoint 需要致信和重建机制，防篡改的简单逻辑就是这个东西的意义」——把世界钉在一个可证明的全量状态上，并允许任何时刻从它恢复世界。**由此推翻 v0.6.17「checkpoint 是权威重置点、不要求等于前向累积」**：若 checkpoint 可凭空重置世界而该重置不记在任何 delta 里，它本身就是最省事的篡改入口，防篡改无从谈起。
+
+| 层 | 机制 | 状态 | 能防 | 不能防 |
+|---|---|---|---|---|
+| 对象 | blob 内容寻址，`Store.Get` 校验 sha256 | 已有 | 改 blob 内容不改名 | 改「路径 → 合法 blob」的映射 |
+| 帧 | `ID ≡ SnapshotID / DeltaID(内容, Parent)`，Verify 逐帧重算 | 已落地 | 单帧内容与承诺不符、局部篡改 | 同步重算链 |
+| 锚 | `Files ≡` 按 `Forward` 重建的世界，ID 把全量状态钉成承诺 | 已落地 | 伪造 checkpoint、绕过 delta 直接改世界 | 同步重算 checkpoint 及其 ID |
+| 重建 | `Journal.Rebuild()` 只用 `Files` + `Forward` 恢复世界，与 `Projected()` 交叉比对 | 已落地 | 绕过 journal 改投影态、实现分叉 | 链内任何一致改写 |
+
+**致信** = 三条链内承诺叠加：帧承诺绑定「内容 ↔ ID」、parent 链绑定「帧不可跳过的序列」、checkpoint 绑定「整段重建结果 ↔ 一个 ID」。三者同族 sha256，**无秘密**。
+
+**重建** = 消费最小必要信息（`Files` + `Forward`）恢复世界；它不读 `Backward` / `Instruction` / `ID`，是与自洽检查正交的第二条路径。重建纯只读、不写 journal、不自动修复投影态（H3 / X-14 不自行选边），检出分歧即报错交 human call。
+
+**能力边界（必须明示）**：链内承诺只能检出「未同步重算」的改写。持有 journal 写权限者可同时改内容并重算该帧及后续全部 ID / Parent / checkpoint.Files，校验仍全绿；`TestVerifyCannotDetectFullChainRecompute` 是该边界的回归实证。要防到整体重算，必须有**链外信任根**——把 checkpoint ID 锚到 journal 之外、且不被同一写者改写的地方。候选：① human call 确认记录（与「UI = 权限增长唯一入口」同向）；② 独立 append-only anchor 文件（仅提高改写成本，同盘同权限不构成密码学信任根）；③ 外部签名 / WORM。**待拍板，未实现**：本轮不新增落盘字段或文件。
+
+**与 §5.7 的关系**：链外锚若由 human call 产生，其等待受 A（超时默认无）约束；`Rebuild` 是纯只读确定性路径，不属 B 的写延迟范畴。
+
+### 5.10 实现基线的稳定边界（v0.6.19 用户裁定）
+
+用户裁定：致信机制要求**稳定的架构**——若被承诺的实现集合持续漂移，checkpoint 锚与链外信任根都失去可判对象。据此冻结上一代实现，划出单一活跃边界：
+
+| 区 | 内容 | 性质 |
+|---|---|---|
+| 活跃主干 | `go/`（唯一二进制，stdlib only，内嵌 UI） | 唯一可改、参与构建与 `go test ./...` |
+| 权威设计 | `docs/specs/registry-capability-design.md` | 设计只写一处；archive / research 文档均非权威 |
+| 冻结区 | `archive/*.tar.gz`（4 块，清单见 `archive/MANIFEST.md`） | 上一代 Python kernel / 前端 / 桌面 / 实验脚本；**不参与构建、不可变、非设计依据** |
+| 冻结历史 / 参考 | `docs/archive/`、`docs/research/`、`research/` | 冻结历史与被引用选型参考；`research/` 为外部下载码 |
+| 缓存 | `.venv/`、依赖与各类 `__pycache__` | 已 ignore，不属架构 |
+
+边界规则：① 冻结包一旦生成不再修改，变更只能新增块并追加 MANIFEST 行（含 SHA256）；② 取回包仅为查阅，取回物不得重新成为主干或权威；③ 主干外的代码不被 `Verify` / `Rebuild()` / journal 引用。
+
+**与 §5.9 的关系**：链内承诺无秘密，防整体重算须有链外信任根（§9 #13）。信任根最终要钉的是「哪个实现产出了这个世界」；活跃边界收敛为单一 `go/` 后，可承诺集合稳定且可枚举，链外锚才有明确对象。**本轮不做运行时实现 fingerprint、不新增落盘字段**——冻结是边界声明，不是把实现哈希写进 journal。
 
 ---
 
@@ -267,7 +409,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 4. `host_imports` 集随契约演进，旧集 shim 保可用（dsh 问题②根本解）。
 5. `signature` 覆盖 `(id, contract_version, store, canonical(body))`。
 6. **漏升号 = 拒绝**；**两版本规则**（current+previous，更旧→superseded）。
-7. **注册表版本语义**：pre-registry 随代码不可变；user-registry append-only；解析合并 `pre ∪ user`，同名冲突报错。
+7. **注册表版本语义**：pre-registry 随代码不可变；user-registry append-only；解析合并 `pre ∪ user`，同名冲突报错。**编辑/删除不改此条**：编辑=发新版本（`Supersedes` 指回旧 id），删除=置 `Tombstone` 软删标志，旧条目均保留落盘（§4.4.2.1）。
 
 ---
 
@@ -309,6 +451,9 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | 8 | 注册表存储格式 | 复用 v2 `format.json`+`journal.jsonl` 信封，加 `store` 字段区分 pre/user（§4.0 已含） |
 | 9 | **T3 两通道（用户未裁 tradeoff）** | **默认**：external/local 二分 + sql 归入 `fs_write`（依据「sqlite 即文件」）；用户未参与 tradeoff 裁定，采用默认，后续可调整 |
 | 10 | **template / base 规范性抽象** | 允许少量 base/template 作为**推荐模式层**（非强制 shipped 功能）；template 仍是 T1 基底声明实例，经 `ref` 引用，不引入新原语、不破坏可重放（§4.5） |
+| 11 | **权限是否按 user 绑定/隔离** | **已裁定（v0.6.5 / 方向修正 v0.6.7）**："user"=线程执行上下文（母线程/子线程），非登录人/本机全局。不变量（严格继承）：**权限规范不可能授予子线程高于母线程自身权限的权限**（子 ≤ 父，沿母→子单调收窄），由**谓词层（类型限制+AOP 门控）**在 capability 边界强制，故与谓词耦合。授权/升级范围绝不可沿母→子上浮 | §4.4.2 |
+| 12 | **并发方向权衡（超时 / 延迟 / 吞吐）** | **已裁定（v0.6.16）**：并发无免费解，目标函数固定为 L0 回溯完整性 ≡ replay 确定性 > 延迟 > 吞吐；A 超时默认无（超界判「没有」，未响应≠同意）+ B 延迟换正确性（内部确定性路径宁慢不丢全序）。禁止 actor 内等待人类、禁止局部异步化；目标函数翻转须整体切换架构。**数值补充（v0.6.20）**：A 类上界统一 5min、单一常量不分类配置，pin 过期判 `superseded`；口径已裁定、运行时未落地。边界与翻转条件见 §5.7 |
+| 13 | **链外信任根（防整体重算）** | **待拍板（v0.6.18）**：链内 sha256 承诺无秘密，同步重算整条链仍可通过校验；要防到该层必须把 checkpoint ID 锚到 journal 之外。候选：human-confirm 锚 / 独立 append-only anchor 文件 / 外部签名或 WORM（同盘同权限的独立文件只提高改写成本，不构成密码学信任根）。未实现，本轮不新增落盘字段 | §5.9 |
 
 ---
 
@@ -324,10 +469,17 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 - **T0/T1/T3 开放注册、T2 受限**：信任梯度越大门槛越高，把"执行别人代码"风险压到最小且可审计。
 - **v0.6 收敛（用户 6 条反馈）**：① loop 改用 for 类型（对齐 Go/Rust，非 while-true）② automation 触发器放开（event/文件监听/任意复杂），硬约束"绝不污染历史可复现数据" ③ AOP 首版仅 I/O 鉴权 ④ T2 首版不含 ⑤ 允许 base/template 作为推荐性规范抽象（非 shipped 功能，仍是 T1 基底实例）⑥ T3 两通道采用默认（external/local + sql 归 fs_write）。
 - **v0.6.1 T3 强化**：① T3 效应与 event 同机制记录（journal 一类 event，重放复用 event 语义，external dry-run）② 权限系统重点关照 external 效应——用户显式注册凭证（auth_ref 指向 user-registry，禁静默注入）+ 发射前用户确认（或显式预授权记录为确认 event，范围不静默扩大），未注册/未确认拒发记 deny 事件。
+- **核心信条：谓词连携 + 执行单元自包含（v0.6.6 用户裁定；方向修正 v0.6.7）**：真正的关键不是权限等级表，而是**谓词层如何把每个执行单元连携起来**，且**每个执行单元内部逻辑自包含**。含义：① 执行单元（T0/T1/T3 节点）的边界由谓词界定——其 I/O、依赖、效应全部经类型限制 + AOP 读写门控在 capability 边界声明与强制，内部逻辑不外泄、不隐式越界；② 单元之间**仅靠谓词连携**（type_guard / ref / contract），不靠共享可变状态或隐式上下文串接；③ 由此，**权限单调收窄是继承模型 + 谓词边界门控的结构性结果，而非另立一套权限传播引擎**：在严格继承型线程中，permission spec 在语法 / 语义上无法表达一笔超过授予者（母线程）自身权威的授权（子 ≤ 父），父若想让子越权，必先突破某个子单元的谓词边界，而该边界由 AOP 门控 fail-closed 拦下。权限等级（L0–L4 / breaking）是这套基础的**可观测呈现**，谓词 + 自包含才是地基。
+- **并发目标函数（v0.6.16 用户裁定）**：并发本质是 trade-off，故 §5.6 的同步单写者不写成教条。两条方向原则固定：**时间超过上限就默认没有**（A，管不确定等待）+ **以延迟增加改进正确性**（B，管确定性写）；代价分别为「慢用户被拒」与「吞吐 + 人工重试」，均接受，因 cost 非目标。边界、按层现状与翻转条件见 §5.7。
+- **读写因果的适用范围（v0.6.17 用户裁定）**：之前的读写因果**只基于 model/human 的简单因果冲突**（同链、双本地写者、判据 = 读时 head ≠ 提交时 head）；不覆盖跨分区、外部副作用、逻辑时钟、多副本、指令级因果与帧结构自洽。详见 §5.6。
+- **校验的信息模型（v0.6.17 用户裁定）**：forward / backward 不是初始指令集，而是复现所需的必要信息；指令信息在帧级（`Instruction`）不在列级。Verify 检查帧信息自洽，不重放、不执行指令——重现是消费信息的产物，不是校验手段。详见 §5.8。
+- **checkpoint = 防篡改锚（v0.6.18 用户裁定；推翻 v0.6.17）**：用户明确「checkpoint 需要致信和重建机制，防篡改的简单逻辑就是这个东西的意义」。据此 checkpoint 不再是可凭空重置世界的权威点：其 `Files` 必须等于按 `Forward` 重建的世界，每帧 `ID` 必须等于内容承诺，`Rebuild()` 提供与自洽检查正交的第二条路径。链内承诺的能力上限由 `TestVerifyCannotDetectFullChainRecompute` 固定，链外信任根待拍板。详见 §5.9。
+- **稳定架构 / 冻结旧代码（v0.6.19 用户裁定）**：致信机制要求稳定的实现基线，故把 `go/` 之前的上一代实现按块打包冻结到 `archive/`（python-kernel / web-prototype / desktop-prototype / dev-scripts），原目录移走，主干只留 `go/` + 权威 spec。冻结包不可变、不参与构建、非设计依据；这是为链外信任根准备可枚举的承诺对象，**不是**运行时实现 fingerprint。详见 §5.10。
+- **统一时效 5min（v0.6.20 用户裁定）**：A 类不确定等待的上界只设一个值 5 分钟，不按层分类配置，避免「某类可无限等待」的例外从内部拆掉超时默认无；pin 同享该时效且过期一律 `superseded`，不降级为未带 pin 兼容语义。B 类确定性写路径不受此时限约束。口径已裁定，运行时未落地。详见 §5.7。
 
 ---
 
-## 11. 修订记录（v0.1 → v0.5）
+## 11. 修订记录
 
 | 版本 | 反转点 | 立场变化 | 落点 |
 |---|---|---|---|
@@ -340,6 +492,25 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | **v0.5** | **T1 = 工程抽象基底** | **v0.4 的"以 skill/loop/... 为具体动词"过实 → 这些是被实现的模式而非 shipped 功能；T1=通用原语(组合/条件/有界迭代/ref)+类型+AOP 的基底，用户自行实现所需模式** | **§1 / §3.1 / §4.2 / §5.2 / §8 / §10 / §11** |
 | v0.6 | 6 条反馈收敛未决项 | loop=for 类型（非 while）；automation 触发器放开+历史可复现硬约束；AOP 首版仅 I/O 鉴权；T2 首版不含；新增 base/template 规范性抽象；T3 两通道取默认 | §4.2 / §4.3 / §4.4 / §4.5 / §5.2 / §5.5 / §9 / §10 |
 | v0.6.1 | T3 强化 | T3 效应与 event 同记录（external dry-run）；权限重点关照 external，用户注册+确认凭证，禁静默代发 | §4.4 / §5.4 / §10 |
+| v0.6.2 | 权限等级裁定 | 权限非扁平三选一，而是等级制：L0 回溯完整性(天花板) > L1 设置更高权限 > L2 always allow(受①②约束) > L3 allow once > L4 deny；breaking/开发者模式(回溯非完整性)为独立轴、settings 开关、默认关 | §4.4.2 |
+| v0.6.3 | breaking = 完整授权 | 升级非点击切换，需手动键入短语、不持久、记审计；权限绑定列未决 | §4.4.2 / §9 |
+| v0.6.4 | breaking = 线上考试式承诺 | 改为逐字键入承诺；真人/键盘/非 SSH 加固暂缓 | §4.4.2 |
+| v0.6.5 | 权限绑定线程上下文 | user=线程上下文；此处误写「母 ≤ 子」，由 v0.6.7 推翻 | §4.4.2 |
+| v0.6.6 | 谓词连携 + 单元自包含 | 关键在 capability 边界谓词，等级表仅呈现 | §10 |
+| v0.6.7 | 方向修正：子 ≤ 父 | 继承模型的结构属性，非运行时算出；v0.6.5 作废 | §4.4.2 |
+| v0.6.8 | 新模式为权威线路 | 用户确认「子 ≤ 父」为唯一线路 | §4.4.2 |
+| v0.6.9 | 时间单调性 | 方向修正：人在环是权限增长唯一来源；无人在环只减不增 | §4.4.2 |
+| v0.6.10 | UI = human call | 人在环判据 ≡ 是否经过 UI，无需 mode 标志 | §4.4.2 |
+| v0.6.11 | 继承收窄执行化 | `InheritsFrom` / `Caps` + 注册期 `ValidateInheritance` fail-closed（child.Caps ⊆ parent.effectiveCaps） | §4.4.2.1 |
+| v0.6.12 | #2 / #3 / #4 落地 | L1 `Settings.ExternalVeto` 先于 L2 否决；breaking 真实 UI（仅会话内存）；T3 授权 / 发射记 `ConfirmRecord` / `EmissionRecord` | §4.4.2.1 |
+| v0.6.13 | #5 / #6 落地 | `Filter` + 编辑发新版本 `Supersedes` + 墓碑软删，旧条目保留落盘 | §4.4.2.1 / §6.7 |
+| v0.6.14 | 并发模型收敛 + 精简 | **架构判定：保持同步单写者，不采用异步 / 多服务**（§5.6）。实现：Registry 改不可变快照 + 单写者 `update`（读无锁、一次决策一快照）、`Breaking` 改 `atomic.Bool`、World.Files 加 RWMutex、`registry.json` 稳定排序 + 原子替换；合并审计函数、压缩 UI 文案与文档。代码零注释 | §5.6 |
+| v0.6.15 | 因果管理：读时 pin / stale 打回 | 落地 H3：编辑写带 `base`（读时 `latest.ID`），`appendEditFrame` 在 actor 内比对 head，不等即 `errSuperseded`（HTTP 409）；UI hidden pin + `hx-swap-oob` 每次成功后刷新，stale 在编辑区上方提示重载重试；未带 pin 的旧 API 兼容为提交瞬间 head。新增 6 个单测 / HTTP 契约测试，全量回归全绿 | §5.6 |
+| v0.6.16 | 并发方向权衡明确化 | 用户裁定「并发本质 trade off」：新增 §5.7，明确目标函数（L0 回溯完整性 ≡ replay 确定性 > 延迟 > 吞吐）、A 超时默认无 / B 延迟换正确性、四条禁止交叉边界、按层落地状态与**翻转条件**（目标函数改吞吐优先须整体切换，禁止局部异步化）；§5.6 的「拒绝异步」改注为以此目标函数为前提。纯文档，未改产品代码 | §5.7 / §9 #12 / §10 |
+| v0.6.17 | 校验信息模型 + 因果范围收窄 + #2 落地 | 用户确认口径并解禁：新增 §5.8——forward/backward = 复现所需必要信息（非初始指令集），指令信息在帧级；Verify = 帧信息自洽检查，不重放不执行指令，线性遍历 O(n·m)，`CorePaths` 仅来自 settings.json、结果挂 State 面板、不写 journal。§5.6 追加适用范围：读写因果**仅** model/human 简单因果冲突，列明不覆盖项 | §5.6 / §5.8 / §10 |
+| v0.6.18 | checkpoint 致信与重建 | 用户裁定 checkpoint 的意义 = 防篡改锚，**推翻 v0.6.17「权威重置点」**：Verify 增 `id_mismatch`（逐帧重算内容承诺）/ `anchor_mismatch`（checkpoint.Files ≡ 重建世界）/ `rebuild_divergence`（独立重建 ≡ 投影态）；新增只读 `Journal.Rebuild()`；State 面板显示锚数与重建检查，checkpoint UI 文案改 trust anchor。明确链内哈希无秘密、整体重算不可检出，链外信任根待拍板。全量回归全绿 | §5.8 / §5.9 / §9 #13 / §10 |
+| v0.6.19 | 实现基线的稳定边界 | 用户裁定「致信导致需要稳定架构，旧代码分块打包储存」：新增 §5.10，划出活跃主干（`go/`）/ 权威设计（spec）/ 冻结区（`archive/*.tar.gz`）/ 冻结历史 / 缓存五区；4 个不可变分块包（含 SHA256 与取回方式，见 `archive/MANIFEST.md`），原 `src/` `tests/` `web/` `desktop/` `scripts/` 与 Python 配置移走；README / .gitignore 同步。纯结构整理，未改 `go/` 产品代码 | §5.10 / §10 |
+| v0.6.20 | 时效统一 5min | 用户裁定「时效目前设置是统一的 5min」：§5.7 待拍板项收口——A 类等待统一 5min、单一常量、不做分类配置，超界 / 取不到时钟或配置一律 fail-closed；因果 pin 带同一时效，过期判 `superseded`，绝不退回未带 pin 兼容语义；B 类确定性写路径不套该时限。口径已裁定、运行时未落地，实现属独立解禁。纯文档 | §5.7 / §9 #12 / §10 |
 
 ---
 
