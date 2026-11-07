@@ -906,6 +906,9 @@ type PoolEntry struct {
 	Effect   string
 	Code     string
 	Frame    string
+	// State is the delivery state: queued, in flight, or settled. It is derived
+	// from Attempts, never stored (see broker.go).
+	State DeliveryState
 }
 
 // Pool folds the journal into one entry per instruction.
@@ -943,6 +946,7 @@ func (j *Journal) Pool() []PoolEntry {
 	}
 	for i := range out {
 		out[i].Frame = frames[out[i].CallID]
+		out[i].State = deliveryState(out[i].Attempts)
 	}
 	return out
 }

@@ -19,6 +19,7 @@
 | 文法 | `command.go` | 指令文本 → 调用的**唯一**解析器：`<prefix> <path> [args] [@key=value]`；前缀→manifest 只有一条规则（`<prefix>@<version>`），别名与并列版本按「最短 id、再字典序」定序 |
 | 重试 | `retry.go` | 按失败类（`Coded`）决定是否重试；指数退避 + equal jitter，5 次上限、8 秒预算 |
 | 并发 | `main.go` `kernel.go` | 单写者 actor：所有 mutation 发给唯一 goroutine，串行做「读投影 → 算 delta → 追加」 |
+| 投递 | `broker.go` | AMQP/JMS 的投递状态：`queued`（无尝试）/ `in_flight`（最后一条是 permit 或 fail）/ `settled`（ok/deny/closed），全部由尝试链推导；死信用 `Abandon` 写 `closed/interrupted` |
 | 时间 | `hlc.go` | 混合逻辑时钟 `(l, c)`；id 定宽可排序，`seq` 才是唯一的序 |
 | 注册 | `registry_*.go` | 20 个 pre-manifest、用户 manifest 落 `registry.json`、层级/谓词校验、T3 发射 |
 | 闭环 | `backtest.go` `brief.go` | 换一个变量重跑、配对 diff、四类 divergence、只读简报 |
@@ -43,7 +44,7 @@
 | 权限 scope | `Grant.Paths` 有字段，无处校验 |
 | 用户 manifest 入历史 | `registry.json` 在 journal 之外，重放看不见它 |
 | AB 的缺口模型 | 只有对照表，没有 `Gap` 见证与异步搜索 |
-| broker / orchestrator | 单进程函数调用，无消息总线 |
+| 订阅派发 | 没有消费者从 `seq` 往后拉：投递状态齐了，但「谁该收到下一条」还没人负责 |
 | read 分段 | `read` 接受 `offset`/`limit` 但返回全文（明说，不假装分页） |
 | 签名与时间戳验证 / 冷归档 | 未接 |
 

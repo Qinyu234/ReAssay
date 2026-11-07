@@ -147,6 +147,9 @@ const (
 	// CodeBadInstruction: the text is not a command in this grammar. Nothing was
 	// authorized, so there is nothing to retry.
 	CodeBadInstruction = "bad_instruction"
+	// CodeInterrupted: an attempt was left open and settled by the broker instead
+	// of concluding. Redriving it would apply an effect nobody watched finish.
+	CodeInterrupted = "interrupted"
 	// CodeNotFound, CodePermission, CodeExists are filesystem verdicts.
 	CodeNotFound   = "not_found"
 	CodePermission = "permission"
@@ -183,6 +186,7 @@ var permanentCodes = map[string]bool{
 	CodeNoManifest:           true,
 	CodeNotExpressible:       true,
 	CodeBadInstruction:       true,
+	CodeInterrupted:          true,
 	CodeConflictIrreversible: true,
 	CodeNotFound:             true,
 	CodePermission:           true,

@@ -14,11 +14,12 @@
 | 执行 | `exec.go`：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit/deny/fail/ok/closed` 五态 | 拒绝也进历史；失败按指数退避 + equal jitter 重试（5 次上限），每次尝试单独记录 |
 | 并发 | 单写者 actor（`Server.run`）：读投影 → 算 delta → 追加 | `concurrency_test.go` 24 路并发仍严格线性 |
 | 时间 | `hlc.go`：`(物理纳秒, 计数)` 混合逻辑时钟，id 形如 `2026-11-07T12:57:11.123456789Z-0001` | 时钟回拨、重启、同纳秒都不倒序；顺序只由 `seq` 决定 |
+| 投递 | `broker.go`：`queued / in_flight / settled` 三态由尝试链推导，没有存储的计数器 | `/v1/pending` 列出未收尾的投递；`/v1/pending/abandon` 是死信动作，写 `closed/interrupted` 并保留原调用身份 |
 | 回合 | `Journal.Seek`：找最近检查点，双向就近重放 | `/ui/step?i=N` 只读，不写历史 |
 | AB | `backtest.go`：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff、输入钉住、divergence 四类 | `reassay -smoke` 一次跑完；`claim` 拒绝 `selection` |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：25 个生产文件 7,737 行；29 个测试文件 9,019 行；277 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.8%**（`go test -cover`，约 65 秒）。
+规模：26 个生产文件 7,935 行；30 个测试文件 9,212 行；283 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.5%**（`go test -cover`，约 62 秒）。
 
 ## 明确未实现
 
@@ -26,7 +27,7 @@
 |---|---|
 | 组合（T1 / T3 复合能力） | `registry_skel.go` 有谓词、继承校验、发射路由；`resolve` 仍硬拒 `Body.Kind != "atomic"` |
 | AB 跑「缺口」而非「对比」 | 现在产出一张对照 diff 表；要的是 `Gap{Run, ArmA, ArmB, Kind}` 见证 + 异步搜索 |
-| broker / orchestrator | 单进程函数调用；消息总线、`PublishAndAwait`、提交与执行分离都还没有 |
+| 订阅派发（Bus） | `pending` 投递状态已落地（见上），但还没有订阅者从 `seq` 往后拉：现在靠调用方直接发下一条消息 |
 | 第二个服务 | 只有 fs 一个服务；kernel 仍认 `path` 这个名词（`Change.Path`、`Job.World`） |
 | 权限的 scope | `Grant.Paths` 有字段，无处校验 |
 | 用户 manifest 入历史 | `registry.json` 在 journal 之外 |

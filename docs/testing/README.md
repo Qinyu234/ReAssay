@@ -12,12 +12,12 @@
 
 ```bash
 bash go/build.sh            # 测试门禁 + 构建单 exe（含 -smoke）
-cd go && go test ./...      # 29 文件 / 277 测试函数 / 9 fuzz / 2 bench，约 65 秒
+cd go && go test ./...      # 30 文件 / 283 测试函数 / 9 fuzz / 2 bench，约 62 秒
 cd go && go test -coverprofile cover.out -covermode atomic .
 cd go && go test -fuzz FuzzCommandText -fuzztime 30s .
 ```
 
-现状（2026-11-08）：语句覆盖 **90.8%**；`-smoke` 一次跑完整条闭环，任一判据不成立即非零退出。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
+现状（2026-11-08）：语句覆盖 **90.5%**；`-smoke` 一次跑完整条闭环，任一判据不成立即非零退出。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
 
 按问题的分布：
 

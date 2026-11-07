@@ -75,6 +75,13 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 	// reissue a name history already holds.
 	server.Clock.Seed(journal.LastMessageID(), now())
 
+	// A delivery left in flight by a previous process is not replayed: the kernel
+	// cannot tell a dead consumer from a slow one, so it reports the count and a
+	// person settles it (POST /v1/pending/abandon).
+	if pending := journal.Pending(); len(pending) > 0 {
+		log.Printf("reassay: %d delivery(ies) left in flight — see GET /v1/pending", len(pending))
+	}
+
 	reg := seedPreRegistry()
 	regPath := filepath.Join(root, "registry.json")
 	if err := reg.LoadUser(regPath); err != nil {
@@ -415,6 +422,7 @@ func (s *Server) handler() http.Handler {
 			"state_root":     s.Store.Root(),
 			"stubs":          Stubs,
 			"has_checkpoint": ok,
+			"pending":        len(s.Journal.Pending()),
 		}
 		if ok {
 			payload["checkpoint"] = ShortID(snapshot.ID)
@@ -473,6 +481,66 @@ func (s *Server) handler() http.Handler {
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"runs": rows})
+	})
+
+	mux.HandleFunc("/v1/pending", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
+			return
+		}
+		rows := make([]map[string]any, 0, 4)
+		for _, entry := range s.Journal.Pending() {
+			row := map[string]any{
+				"call_id":  entry.CallID,
+				"state":    entry.State,
+				"attempts": len(entry.Attempts),
+			}
+			if entry.Effect != "" {
+				row["effect"] = entry.Effect
+			}
+			if entry.Code != "" {
+				row["code"] = entry.Code
+			}
+			if command := entry.Command; command != nil {
+				row["instruction"] = command.Instruction
+				row["manifest"] = command.Manifest
+				row["user"] = command.User
+				row["at"] = command.At
+				if command.Run != "" {
+					row["run"] = command.Run
+					row["step"] = command.Step
+				}
+			}
+			rows = append(rows, row)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"pending": rows})
+	})
+
+	// Settling an in-flight delivery by hand: the broker's dead-letter action.
+	// The decision is a form post so the same call works from the UI later.
+	mux.HandleFunc("/v1/pending/abandon", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
+			return
+		}
+		if err := r.ParseForm(); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_form"})
+			return
+		}
+		callID := r.FormValue("call_id")
+		if callID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "call_id_required"})
+			return
+		}
+		if err := s.Abandon(callID, r.FormValue("reason")); err != nil {
+			if errors.Is(err, ErrNotPending) {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"abandoned": callID})
 	})
 
 	mux.HandleFunc("/v1/backtests", func(w http.ResponseWriter, r *http.Request) {

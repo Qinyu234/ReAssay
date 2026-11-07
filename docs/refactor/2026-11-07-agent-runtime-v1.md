@@ -13,7 +13,7 @@
 | §3.4 Verify | ✅ 断链 / 跳号 / 孤立帧；✅ 逆元回执（`go/inverse_test.go` 逐原子跑正反两个方向） |
 | §3.5 v2 → v3 硬断 | ✅ |
 | §4.1–4.4 调用时序与授权 | ✅ `go/exec.go`：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；五态 `permit/deny/fail/ok/closed`；失败按类重试（指数退避 + equal jitter）；`Base` 前置校验。✅ `go/command.go` 把记录的 `backward_cmd` 解析回调用交给同一执行器（undo 走的就是这条路），§4.3 的三层区分因此在运行期成立 |
-| §4.5 run 生命周期 / §4.6 planner | ❌ 只有 `run`/`step` 字段，没有 run 对象、没有 scripted/human planner |
+| §4.5 run 生命周期 / §4.6 planner | ⚠️ 投递状态（`queued`/`in_flight`/`settled`）与死信动作已落地（`go/broker.go`、`/v1/pending`）；仍无 run 对象、无 scripted/human planner |
 | §5 registry | ✅ manifest 收窄、builtin 闭表、resolve、层级校验；⚠️ 用户 manifest 仍落 `registry.json`，不进 journal |
 | §6 重放与实验 | ⚠️ replay 与配对条件在；实验仍产出**对照表**，不是「跑缺口」 |
 | §7 API 最小集 | ❌ 只有 `/v1/health` `/v1/snapshots` `/v1/runs` `/v1/variants` `/v1/backtests` + `/ui/*`；无 token、无 grant 端点、无 `reassay run` / `reassay verify` |
