@@ -24,13 +24,13 @@
 
 | 判据 | 落点 |
 |---|---|
-| H1 | `facts.py` / `evidence.py`；`SEMANTIC_UNRESOLVED` 不假装语义核验 |
-| H2 | `grants.py`：`authorize` 判版本 / `[issued_at,expires_at)` / 因果先后 |
-| H3 | `state.py` + `objects.py` 内容寻址；`Gateway.accept` 走 CAS |
-| H5 | `secrets.SecretScope` + `permissions.ReadPolicy` + `api` 读路径 |
-| H6 | `go/` 的 forward/backward 双列帧 + 每帧 `backward_cmd` 逆元、撤回撤销本身也入史 |
+| H1 | `go/store.go`：append-only `journal.jsonl`，逐行 `seq` + `prev` 哈希链；`Verify` 只读重算，断链即报 |
+| H2 | `go/kernel.go`：`Grant.AuthorizeFor` 判版本 / `[issued_at, expires_at)` / 时间因果（`not_causal`） |
+| H3 | `go/exec.go`：调用带 `Base`，世界已动即 `superseded`，不写帧、不改世界 |
+| H5 | `go/stub.go`：显式 stub，`H5Redact` 直接拒绝；没有机密带，读路径没有拒绝范围 |
+| H6 | `go/store.go` 的双列帧（`forward`/`backward`）+ 每帧 `backward_cmd`；撤回也入史 |
 
-**真值（2026-11-05）**：H5 机制在，但默认 `SecretScope.empty()` 不命中且无配置入口；H6 无一条测试在验「不存在绕过路径」；X-14 现状相反（冲突反馈直接回发起方）；`WritePolicy` / `ExecutePolicy` 恒放行，默认拒绝仍只在 `GrantLedger`。这些不是「已满足」。
+**真值（2026-11-08）**：H1–H3 有测试；H5 仍是 stub（返回值入记录前不判定）；H4 的 pending 由尝试链推导、`/v1/pending` 可查、`abandon` 是死信动作；H6 只有 `Verify` 的篡改检测，**没有一条测试在验「不存在绕过路径」**。X-14 现状相反（冲突反馈直接回发起方）。**H7 的 fork 未实现**：journal 是单线，回测是同一 checkpoint 上跑两臂，不是分叉树。
 
 ## 分支细节
 

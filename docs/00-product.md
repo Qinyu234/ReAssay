@@ -14,7 +14,7 @@
 
 **边界**：通用 agent 编排平台、多模态深度处理、全局虚拟时钟、大而全 tool 抽象、三套隔离视图、message 层自定义，都不做或晚做。
 
-**MVP 唯一硬指标**：快照 → fork → 换工具 → 重跑 → diff → 归因 跑通一次。闭环不通，不加任何新功能。
+**MVP 唯一硬指标**：快照 → fork → 换工具 → 重跑 → diff → 归因 跑通一次。闭环不通，不加任何新功能。**现状：fork 一环未实现**（journal 是单线，回测是在同一个 checkpoint 上跑两臂），所以这条硬指标今天不算达成。
 
 **一句话风险**：滑成「日志 + 重放系统」；fork / override 一推迟就失去差异化。
 
@@ -24,7 +24,9 @@
 
 演进路线以根目录 [ROADMAP.md](../ROADMAP.md) 为准（**Assay → Edit（VS Code）→ Brief**，Go 重写、快速开发）；本文件只保留定位、判据与 MVP 硬指标。
 
-闭环：`fork.py`（内容寻址 + manifest 引用，父线只读）、`emitter.py`（起点 0 + 相对增量）、`backtest.py`（换工具＝新版本 + 新授权 → 重跑 → diff → 归因）。HTTP：`POST /v1/backtests`。
+闭环（Go 主干现状）：`go/store.go`（内容寻址 + append-only 日志）、`go/exec.go`（每步一条指令、一次授权、一帧）、`go/backtest.go`（同 checkpoint + pin 输入 + 换版本 → 重跑 → diff → 只归因）。HTTP：`POST /v1/backtests`、`POST /v1/commands`。
+
+**fork 未实现**：没有分叉树，只有同一 checkpoint 上的两臂对照；可换的臂也只有本仓库注册的版本（`read@v1..v3`、`write@v1`）。这两条是当前与「自己的 agent 历史」之间最大的距离，记在 ROADMAP。
 
 两条不肯让步：配对必须真的成对（同 checkpoint、同任务）；`Conclusion.claim` 拒绝 `selection`——运行时只给证据，不给「该选哪个」。
 

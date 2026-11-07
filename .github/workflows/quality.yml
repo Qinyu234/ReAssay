@@ -61,10 +61,17 @@ jobs:
             go test -run='^$' -fuzz="^$target$" -fuzztime=5s . || exit 1
           done
 
+      # Two claims that must be visible in the log, not just implied by a green
+      # job: concurrent writers stay linear, and a seeded world replays into the
+      # same backtest the binary reports. If either stops happening the grep
+      # fails before anyone reads a passing summary.
       - name: build and self-check
         run: |
           go build -o reassay .
-          go run . -smoke
+          go test -count=1 -run 'TestConcurrentEditsStayLinear|TestConcurrentEditsStress' -v .
+          go run . -smoke | tee smoke.log
+          grep -q 'replay read@v1 -> read@v2' smoke.log
+          grep -q 'all checks passed' smoke.log
 
   # The slow stage: one full suite per mutant. It is red when a mutant survives,
   # which is the standard this project was built to, so it runs on main and on
