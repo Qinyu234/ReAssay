@@ -12,9 +12,9 @@
 
 | 组 | 文件 | 负责 |
 |---|---|---|
-| 存储 | `store.go` | `format.json` v3、`journal.jsonl`（逐行 `seq` + `prev` 哈希链）、`objects/<sha256>`、重放投影、`Seek`、`Verify` |
+| 存储 | `store.go` | `format.json` v3、`journal.jsonl`（逐行 `seq` + `prev` 哈希链）、`objects/<sha256>`、回放投影、`Seek`、`Verify` |
 | 变更 | `world.go` `store.go` | 帧 = `forward` / `backward` 两列 diff + `backward_cmd`；提交前校验每个 `Before` 等于当前投影 |
-| 能力 | `cap_core.go` `cap_observe.go` `cap_write.go` `cap_edit.go` `cap_path.go` `cap_transform.go` | 16 个 impl：4 观察 + 9 改世界 + 3 个 read 臂；纯函数 translate / exec / inverse |
+| 能力 | `cap_core.go` `cap_observe.go` `cap_write.go` `cap_edit.go` `cap_path.go` `cap_transform.go` | 16 个可跑 impl：7 个观察（4 个基础 + 3 个 read 臂）+ 9 个改世界；纯函数 translate / exec / inverse |
 | 执行 | `exec.go` | resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit / deny / fail / ok / closed` |
 | 文法 | `command.go` | 指令文本 → 调用的**唯一**解析器，外加**唯一的门** `Admit`：`<prefix> <path> [args] [@key=value] [@manifest=<id>]`；前缀→manifest 只有一条规则（`<prefix>@<version>`），别名与并列版本按「最短 id、再字典序」定序，`@manifest` 在这条规则内选版本 |
 | 重试 | `retry.go` | 按失败类（`Coded`）决定是否重试；指数退避 + equal jitter，5 次上限、8 秒预算 |
@@ -26,9 +26,11 @@
 | 重放 | `replay.go` | 检查点 + 其后记录的指令 → 两臂（原样 / 换一句）在临时 journal 上重跑；每句过门、每步比世界；`reproduced` / `first_divergence`；不写历史 |
 | 界面 | `ui.go` `main.go` `static/` | 三张脸（Assay / Edit / Brief）+ `/v1/*` 只读端点，htmx 局部交换 |
 
+三个词，全文只用这套：**回放**＝只读地重现记录（不执行，`Seek` / `/ui/step`）；**重放**＝把记录下来的指令重新执行一遍（必须过门，undo 与 `/v1/replay` 都是）；**反事实重放**＝重放时最多换掉一句，两臂逐步比较世界。
+
 撤销：逆元在**执行时**由该能力构造（`Capability.Inverse`），并以指令文本存进帧的 `backward_cmd`；重放这条文本要重新过一遍授权。逆元只有三种容器：`write <path> "<text>"`、`write_blob <path> <sha>`、`edit <line> <to> "<text>"`，加上 delete/restore/move 的自身形态。
 
-**回放这条文本不是测试里的特权**：编辑器的 undo 就是把 `backward_cmd` 交给同一个门（`Admit`）和同一个执行器（`command.go` → `exec.go`），所以「逆元是同一文法的指令」在运行期也成立，而不是只在测试里。录进帧的文本过不了门时，undo 报 `bad_instruction` 并拒绝，不去猜 diff 的形状——这也意味着本系统自己写出的逆元文本，必须是自己愿意接收的文本。
+**重放这条文本不是测试里的特权**：编辑器的 undo 就是把 `backward_cmd` 交给同一个门（`Admit`）和同一个执行器（`command.go` → `exec.go`），所以「逆元是同一文法的指令」在运行期也成立，而不是只在测试里。录进帧的文本过不了门时，undo 报 `bad_instruction` 并拒绝，不去猜 diff 的形状——这也意味着本系统自己写出的逆元文本，必须是自己愿意接收的文本。
 
 三层可逆保证，全部不依赖「文件」这个名词：**声明**（注册时缺逆元即 panic）、**表达**（逆元是同一文法的指令文本）、**回执**（把 `after` 交给逆元必须得到 `before`——`inverse_test.go` 逐原子跑）。
 
@@ -64,7 +66,7 @@
 | H6 内核不可改 | 默认拒绝、CAS、只增日志都在，**没有一条测试**验「不存在绕过路径」，目前是纪律 |
 | X-14 裁决给人 | 现状相反：冲突反馈直接回发起方，无「报错给人」通道 |
 | 读取鉴权 | 没有 token；只能绑 `127.0.0.1` |
-| 用户 manifest 入历史 | `registry.json` 在 journal 之外，重放看不见它 |
+| 用户 manifest 入历史 | `registry.json` 在 journal 之外，回放看不见它 |
 | AB 的缺口模型 | 只有对照表，没有 `Gap` 见证与异步搜索 |
 | 订阅派发 | 没有消费者从 `seq` 往后拉：投递状态齐了，但「谁该收到下一条」还没人负责 |
 | read 分段 | `read` 接受 `offset`/`limit` 但返回全文（明说，不假装分页） |

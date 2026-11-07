@@ -29,7 +29,7 @@ HTTP 只绑本机（默认 `127.0.0.1:8080`，无鉴权）：
 | 词表 | `GET /v1/commands`，或 `POST {"instruction":"help"}` / `"help <prefix>"`：文法 + 可用的词 + 每个词声明的 `@flag`，由注册表生成，不授权、不记录 |
 | 自检 | `GET /v1/health`（`product` / `version` / `built` / `format` / `contract`，两条 stub 声明，`Verify` 结果） |
 | 界面片段 | `GET /`（Assay）、`/edit`、`/brief`、`/ui/step?i=N`、`/ui/state`、`/ui/registry` |
-| 写入口 | `POST /ui/edit/input`、`/ui/edit/save`、`/ui/edit/undo`、`/ui/edit/checkpoint`、`/ui/backtests`、`/ui/registry/*` |
+| 界面写入口 | `POST /ui/edit/input`、`/ui/edit/save`、`/ui/edit/undo`、`/ui/edit/checkpoint`、`/ui/backtests`、`/ui/registry/*` |
 
 **`/v1` 不是兼容性承诺。** 它是这条线的形状，不会再有 `/v2`：线格式要断，就升 `format`、换契约指纹、按名字拒绝（`contract_mismatch`），而客户端和服务端是同一个 exe，一起换。理由：**有独立寿命的东西才配有一个版本号。** `format` 版本化文件（比二进制活得长），`manifest@vN` 版本化语义（旧调用还要能被解释），线格式和二进制同生同死，所以没有版本，只有指纹。
 

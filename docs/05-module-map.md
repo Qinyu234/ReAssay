@@ -17,16 +17,16 @@
 | 入口 / 装配 | `main.go`（`Server`、路由、`-smoke`、`-read`） |
 | 存储 / 历史 | `store.go`（格式、Journal、Verify、投影、Seek、池、墓碑） |
 | 世界 / 变更 | `world.go`（投影、`commitFrame`、seed、demo grants） |
-| 执行 | `exec.go`（executor）、`retry.go`（失败分类与退避）、`hlc.go`（消息 id） |
+| 执行 | `exec.go`（executor）、`command.go`（指令文法与门 `Admit`）、`retry.go`（失败分类与退避）、`hlc.go`（消息 id） |
 | 能力 | `cap_core.go`（闭表与文法）、`cap_observe.go`、`cap_write.go`、`cap_edit.go`、`cap_path.go`、`cap_transform.go` |
 | 注册 | `registry_skel.go`（schema / 继承 / 谓词 / Emit）、`registry_persist.go`、`registry_ui.go` |
-| 闭环 | `backtest.go`（双臂、divergence、report）、`brief.go` |
+| 闭环 | `backtest.go`（双臂、divergence、report）、`replay.go`（反事实重放）、`brief.go` |
 | 界面 | `ui.go`、`static/*.html`、`static/style.css`、`static/htmx.min.js`、`static/theme.js` |
 | 其它 | `kernel.go`（ID 派生、Tool 抽象、Authorizer）、`edit.go`（编辑/撤销/checkpoint/dispatch）、`variants.go`、`fixtures.go`、`stub.go`、`smoke.go` |
 
 依赖方向（靠测试守，不靠跨包可见性）：`cap_*.go` 不认识 `Server`（只拿 `Job`）；`exec.go` 是唯一调 `cap.Exec` 的地方；`store.go` 不认识能力；`ui.go` 只读投影与记录，不写。
 
-大文件：`store.go` 约 1.1k 行是首要瘦身对象（格式、日志、池、墓碑、校验挤在一起）；`main.go` 612 行里装配与 handler 混在一处。
+大文件：`store.go` 约 1.1k 行是首要瘦身对象（格式、日志、池、墓碑、校验挤在一起）；`main.go` 约 900 行里装配与 handler 混在一处。
 
 ## 分支细节
 

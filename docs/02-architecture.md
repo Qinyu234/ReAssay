@@ -26,8 +26,8 @@
 |---|---|
 | L2 | `store.go`（append-only JSONL + 内容寻址对象库）、`world.go`（投影与提交） |
 | L3 | `main.go` 的单写者 actor（`cmdCh` + `run`）、`retry.go`（失败三态与退避） |
-| L4 | 能力闭表在 `cap_*.go`（注册表 = `capabilityTable`；写能力自带 `Inverse`）、`registry_*.go`（manifest / 授权范围）、`kernel.go` 的 `Authorizer` |
-| L5 | `store.go` 的 `Verify` / `Seek` / 帧池、`exec.go`（调用记录）、`hlc.go`（消息 id） |
+| L4 | 能力闭表在 `cap_*.go`（注册表 = `capabilityTable`；写能力自带 `Inverse`）、`command.go`（文法与唯一的门 `Admit`）、`registry_*.go`（manifest / 授权范围）、`kernel.go` 的 `Authorizer` |
+| L5 | `store.go` 的 `Verify` / `Seek` / 帧池、`exec.go`（调用记录）、`replay.go`（反事实重放）、`hlc.go`（消息 id） |
 | L6 | `main.go` 路由 → `ui.go` / `brief.go` / `registry_ui.go`，`static/` 经 `go:embed` 进单 exe；**无 token 层**（只绑 127.0.0.1） |
 
 依赖方向由测试钉住（单 package，没有跨包可见性）：`cap_*.go` 只拿 `Job`、不认识 `Server`；`exec.go` 是唯一调 `cap.Exec` 的地方；`store.go` 不认识能力。

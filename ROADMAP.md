@@ -7,7 +7,7 @@
 
 | 面 | 落点 | 判据 |
 |---|---|---|
-| 历史 | `store.go`：`format.json`（v3）+ `journal.jsonl`（逐行 `seq` + `prev` 哈希链）+ `objects/<sha256>` | 断链即 `Verify` 报错；重开重放得到同一个世界 |
+| 历史 | `store.go`：`format.json`（v3）+ `journal.jsonl`（逐行 `seq` + `prev` 哈希链）+ `objects/<sha256>` | 断链即 `Verify` 报错；重开回放得到同一个世界 |
 | 变更 | 每帧 `forward` / `backward` 两列 diff + `backward_cmd`（可重放的逆元指令文本）；只有 seed 与 checkpoint 存全量 | `inverse_test.go`：9 个会改世界的原子、15 个场景，逐条「跑正向 → 从记录里取逆元文本 → 解析成指令 → 再跑 → 世界逐字节回到原样」 |
 | 文法 | `command.go`：指令文本 → 调用的唯一解析器，外加唯一的门 `Admit`（引号/转义/`@key=value`/`@manifest=<id>`），编辑器的 undo 也靠它把 `backward_cmd` 送回执行器 | 解析不回来即 `bad_instruction`；拼错的 flag 被拒而不是被忽略；能指定的版本只有该词已有的那些，且照常按版本授权；系统自己写出的逆元文本也要过同一道门 |
 | 能力 | `cap_*.go` 16 个 impl（3 个 read 臂 + 13 个原子）；`registry_persist.go` 20 个 manifest | 会改世界的能力必须在注册时声明逆元，缺则启动失败；指令文法统一（pure translate / exec / inverse） |
@@ -17,12 +17,12 @@
 | 投递 | `broker.go`：`queued / in_flight / settled` 三态由尝试链推导，没有存储的计数器 | `/v1/pending` 列出未收尾的投递；`/v1/pending/abandon` 是死信动作，写 `closed/interrupted` 并保留原调用身份 |
 | 入口 | `POST /v1/commands`：一条指令或一批（`instructions`）。先整批过门（大小 / 控制字符 / 参数个数 / `@flag` 是否声明 / 路径是否越出世界），再按序执行，**第一条不成立就停**，已提交的保留、不补偿 | 不是指令 → 400 且不记录；拒绝 → 200 且已入史；`stopped_at` 点名停在哪一步；`GET /v1/commands`（或 `help`）给出注册表生成的词表 |
 | 范围 | `Grant.Paths` 真正参与判定：`**` 为全世界，普通项是前缀；能力用 `Targets` 说明它会碰哪些键（move/copy 两个） | `scope_test.go`：越界即 `scope` 拒绝，移动的目标名也在检查范围内 |
-| 回合 | `Journal.Seek`：找最近检查点，双向就近重放 | `/ui/step?i=N` 只读，不写历史 |
+| 回合 | `Journal.Seek`：找最近检查点，双向就近回放 | `/ui/step?i=N` 只读，不写历史 |
 | AB | `backtest.go`：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff、输入钉住、divergence 四类 | `reassay -smoke` 一次跑完；`claim` 拒绝 `selection` |
 | 反事实重放 | `replay.go`：取检查点之后记录的指令，两臂（原样 / 换一句）各在临时 journal 上重跑，每句过门、每步比世界 | `/v1/replay`；`reproduced` 说明原样臂回到了记录里的世界，`first_divergence` 指认第一处不同；不写历史 |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：28 个生产文件 9,122 行；36 个测试文件 10,804 行；322 个测试函数 + 9 个 fuzz + 2 个 bench + 17 个变异体；语句覆盖 **90.4%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
+规模：28 个生产文件 9,122 行；36 个测试文件 10,804 行；322 个测试函数 + 9 个 fuzz + 2 个 bench + 17 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
 ## 明确未实现
 
@@ -44,14 +44,14 @@
 
 能分发的最小形态已经在：`bash go/build.sh` → 单个 exe，`-smoke` 自检，`-read` 只读查看状态根。还差的是**分发本身**。
 
-1. **许可**：`LICENSE` 是 MIT 2026 Qinyu234，而 `README.md` 仍写「TBD」——本轮已修。
+1. **许可**：`LICENSE` 是 MIT 2026 Qinyu234，根 `README.md` 同步为 MIT。
 2. ~~版本~~：已加 `-version`，输出 `reassay 0.8.0-pre · format 3 · contract <12位> · built <HLC> · sha256 <前12位>`——时间是二进制自身的链接时间，哈希是它自身的字节，契约是它自己那份词表，都不能靠改常量伪造。`/v1/health` 给同名的五个字段。**`/v1` 不是兼容性承诺**（不会有 `/v2`）：线格式要断就升 `format`、换指纹、按名字拒绝，客户端和服务端同一个 exe 一起换。
-3. ~~CI~~：已加 `.github/workflows/quality.yml` —— ubuntu + windows 两个平台，推/Pull Request 跑格式、vet、测试+覆盖、9 个 fuzz、构建与 `-smoke`；变异体在 main 与手动触发时跑。
-4. **跨平台**：只在 Windows 上验过。本工具链无 cgo，`-race` 跑不了，所以并发靠不变量而非竞态检测。
+3. ~~CI~~：已加 `.github/workflows/quality.yml` —— ubuntu + windows 两个平台，推/Pull Request 跑格式、vet、测试+覆盖、9 个 fuzz、构建与 `-smoke`；`-smoke` 那步还断言「并发线性」与「seed→回测」两条，变异体在 main 与手动触发时跑。
+4. **跨平台**：Windows 上手工验过；ubuntu 由 CI 覆盖（测试、fuzz、构建、`-smoke` 都跑过），**没有手工验**。本工具链无 cgo，`-race` 跑不了，所以并发靠不变量而非竞态检测。
 5. **不会误伤别人**：无鉴权，只能绑 `127.0.0.1`（默认如此）；`-addr` 可以改成公网，没有任何东西拦。
 6. **状态迁移**：v2 → v3 是硬断（旧状态根一律 `ErrFormat`）。第一次公开发布前必须写进升级说明，否则第一批用户的 `.reassay-go` 会打不开。
 
-判据：1 和 3 已完成，2 是剩下的「能发」成本；4–6 是「敢让人用」的成本。
+判据：1–3 已完成；4–6 是「敢让人用」的成本。
 
 ## 文档
 

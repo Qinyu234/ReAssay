@@ -15,7 +15,7 @@
 | §4.1–4.4 调用时序与授权 | ✅ `go/exec.go`：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；五态 `permit/deny/fail/ok/closed`；失败按类重试（指数退避 + equal jitter）；`Base` 前置校验。✅ `go/command.go` 把记录的 `backward_cmd` 解析回调用交给同一执行器（undo 走的就是这条路），§4.3 的三层区分因此在运行期成立 |
 | §4.5 run 生命周期 / §4.6 planner | ⚠️ 投递状态（`queued`/`in_flight`/`settled`）与死信动作已落地（`go/broker.go`、`/v1/pending`）；仍无 run 对象、无 scripted/human planner |
 | §5 registry | ✅ manifest 收窄、builtin 闭表、resolve、层级校验；⚠️ 用户 manifest 仍落 `registry.json`，不进 journal |
-| §6 重放与实验 | ⚠️ replay 与配对条件在；实验仍产出**对照表**，不是「跑缺口」 |
+| §6 重放与实验 | ✅ 反事实重放（`/v1/replay`，两臂过门、逐步比世界）与配对回测（`/v1/backtests`）都在；实验仍产出**对照表**，不是「跑缺口」 |
 | §7 API 最小集 | ⚠️ 有 `/v1/health` `/v1/snapshots` `/v1/runs` `/v1/variants` `/v1/backtests` `/v1/pending` `/v1/commands` + `/ui/*`；仍无 token、无 grant 端点、无 `reassay run` / `reassay verify` |
 | §8 UI 四件 | ⚠️ 只删了 `static/index.html`；fixtures 与 stubs 栏还在（`REASSAY_FIXTURES=off` 可关）；无 swap 入口、无文本 diff、无 run/step 分组 |
 | §9 删除清单 | 已删：`static/index.html`、`ErrNotReplay`；未删：`variants.go`、`fixtures.go`、`H5Redact`、`SeedDemoGrants`、`Report.Summary`、`joinKeys`、`Level`——因为 `/v1/backtests` 这条闭环还在用它们 |
