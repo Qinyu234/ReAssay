@@ -212,7 +212,7 @@ func TestPairedTestSurvivesEditFrames(t *testing.T) {
 		t.Fatal("expected an extra frame after saving")
 	}
 	status, body := postForm(t, ts, "/ui/backtests", url.Values{
-		"variant": {"read@2"}, "mode": {"replay"},
+		"variant": {"read@v2"}, "mode": {"replay"},
 	})
 	if status != http.StatusOK || strings.Contains(body, "missing_pinned_input") {
 		t.Fatalf("paired test must still run after editing, got %d / %q", status, body[:min(len(body), 200)])
@@ -228,7 +228,7 @@ func TestFixturePanelsAreFilledAndLabelled(t *testing.T) {
 	_, assay := getBody(t, ts, "/")
 	for _, want := range []string{
 		"FIXTURES ON", "Task set", "Dimensions", "Policy",
-		"T-104", "read@1 / read@2 / read@3", "understand, not select",
+		"T-104", "read@v1 / read@v2 / read@v3", "understand, not select",
 		FixtureNotice,
 	} {
 		if !strings.Contains(assay, want) {
@@ -283,7 +283,7 @@ func TestFixturesCanBeSwitchedOff(t *testing.T) {
 func TestHtmxBacktestReturnsAFragment(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	status, body := postForm(t, ts, "/ui/backtests", url.Values{
-		"variant": {"read@2"},
+		"variant": {"read@v2"},
 		"mode":    {"replay"},
 	})
 	if status != http.StatusOK {

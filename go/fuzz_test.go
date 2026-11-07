@@ -81,11 +81,11 @@ func FuzzSnapshotID(f *testing.F) {
 }
 
 func FuzzGrantAuthorize(f *testing.F) {
-	f.Add(int64(0), int64(0), int64(0), "read@2")
-	f.Add(int64(1000), int64(2000), int64(1500), "read@2")
+	f.Add(int64(0), int64(0), int64(0), "read@v2")
+	f.Add(int64(1000), int64(2000), int64(1500), "read@v2")
 	f.Add(int64(-1), int64(-1), int64(-1), "")
 	f.Fuzz(func(t *testing.T, issued, expires, checkpoint int64, version string) {
-		variant, err := LookupVariant("read@2")
+		variant, err := LookupVariant("read@v2")
 		if err != nil {
 			t.Fatal(err)
 		}

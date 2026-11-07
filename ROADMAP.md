@@ -1,114 +1,59 @@
 # Roadmap
 
-更新 2026-11-05。**以 Go 重写、快速开发为主**。Python 实现、前端与 138 个契约测试冻结为语义参考，不删除、不再维护；`go/` 是唯一活跃主干。
+更新 2026-11-08。**`go/` 是唯一活跃主干**：单 exe、纯标准库、无 npm、无 Python、无构建步骤。
+上一代实现（Python 内核、TS 前端、Electron/Wails 桌面壳、脚本）冻结在 `archive/*.tar.gz`，取回方式见 [`archive/MANIFEST.md`](archive/MANIFEST.md)；v0.6 的旧路线图归档为 [`docs/archive/2026-11-08-roadmap-v0.6.md`](docs/archive/2026-11-08-roadmap-v0.6.md)（其中 138 个契约测试、v2 存储、`web/` `desktop/` 在库等描述均已失效）。
 
-## 主干：三个界面，按此顺序
+## 已实现
 
-| # | 阶段 | 完成判据 |
+| 面 | 落点 | 判据 |
 |---|---|---|
-| 1 | **Assay（优先）** | 基础 AB 测试可跑：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff；输入钉住；不可复现显式报出；`claim` 拒绝 `selection` —— **已完成**，见下 |
-| 2 | **Edit（VS Code 形态）** | **无保存动作**；每次编辑 = 一条最小指令，forward/backward 自动落盘；逐条回退、可撤回撤销 —— **最小骨架已落地**，见下 |
-| 3 | **Brief** | **无 agent 后端**：三栏只读真实数据 + 诚实 stub，见下 |
+| 历史 | `store.go`：`format.json`（v3）+ `journal.jsonl`（逐行 `seq` + `prev` 哈希链）+ `objects/<sha256>` | 断链即 `Verify` 报错；重开重放得到同一个世界 |
+| 变更 | 每帧 `forward` / `backward` 两列 diff + `backward_cmd`（可重放的逆元指令文本）；只有 seed 与 checkpoint 存全量 | `inverse_test.go`：9 个会改世界的原子、15 个场景，逐条「跑正向 → 从记录里取逆元文本 → 解析成指令 → 再跑 → 世界逐字节回到原样」 |
+| 能力 | `cap_*.go` 16 个 impl（3 个 read 臂 + 13 个原子）；`registry_persist.go` 20 个 manifest | 会改世界的能力必须在注册时声明逆元，缺则启动失败；指令文法统一（pure translate / exec / inverse） |
+| 执行 | `exec.go`：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit/deny/fail/ok/closed` 五态 | 拒绝也进历史；失败按指数退避 + equal jitter 重试（5 次上限），每次尝试单独记录 |
+| 并发 | 单写者 actor（`Server.run`）：读投影 → 算 delta → 追加 | `concurrency_test.go` 24 路并发仍严格线性 |
+| 时间 | `hlc.go`：`(物理纳秒, 计数)` 混合逻辑时钟，id 形如 `2026-11-07T12:57:11.123456789Z-0001` | 时钟回拨、重启、同纳秒都不倒序；顺序只由 `seq` 决定 |
+| 回合 | `Journal.Seek`：找最近检查点，双向就近重放 | `/ui/step?i=N` 只读，不写历史 |
+| AB | `backtest.go`：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff、输入钉住、divergence 四类 | `reassay -smoke` 一次跑完；`claim` 拒绝 `selection` |
+| UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-差异化只有 Assay，所以先做它。Edit 负责产生历史，Brief 最后。
+规模：24 个生产文件 7,524 行；29 个测试文件 9,027 行；274 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.7%**（`go test -cover`，约 45 秒）。
 
-**编辑骨架边界**：`/edit` 三栏（文件树 / 编辑区 / 指令轨迹）。**界面没有保存按钮**——`08-experience.md:16` 的取舍是「界面表现得像保存，底下每次都是新快照」。textarea 由 htmx `input changed delay:400ms` 自动 POST `/ui/edit/input`，服务端把变化压成一条最小指令（`insert@` / `delete@` / `replace@`，`06-interface.md:31`），自动写一帧 forward/backward；只交换 `#edit-trace` 片段，不替换编辑区、不丢光标。`/ui/edit/save` 只是同一写入逻辑的显式/批次入口（供 API 与契约），UI 不暴露。
+## 明确未实现
 
-**回退**：`/ui/edit/undo` 取最近一条 delta 帧的 Backward 作为新帧的 Forward 重放；该 undo 自己进两表、其逆元就是「重做」——`rollback.py` 纪律 3「撤回撤销天然可用」。`/ui/edit/checkpoint` 写稀疏检查点（缓存，不是事实）。
-
-**没有**语法高亮 / 右栏对话 / 多处不连续改动拆多条指令；父线永不改写。编辑后实时世界变化，旧 checkpoint 的 replay 会按 F8 报 `diverged`——正确行为，不是回归。
-
-**Brief 边界（阶段 3 最小骨架，2026-11-06 落地）**：三栏 = 左 `Sessions`（链上真实帧）/ 中 `Thread`+底部 composer / 右 `Reader`（真实文件）。左栏与右栏只读真实数据；composer 与 model picker 是**诚实的占位**——本构建没有 agent 后端，也按「不新增第二套方言或写入口」不发明第二个写入通道。发送指令只把一句 `not wired` 的 denial 渲染进 stream，**不写 journal、不写对象库**（与 H5/H6 stub 同一纪律）。另提供 spec 引用的只读读文件端点 `GET /v1/snapshots/{id}/files/{path}`。
-
-**性能**：`/v1/snapshots` 列全表原本逐帧独立重放（`FrameFiles(i)` 每帧从最近检查点重放）→ O(n²)；改为 `Journal.FrameFilesAll()` 一次前向扫描（遇锚点重置、否则累积 Forward）→ O(n)。Bench：2000 帧下 62.4 ms/op → 1.40 ms/op（约 45×）。`bench_test.go` 固化该对比。
-
-## 存储模型：diff-first（v2）
-
-**快照基本不存**：只有 seed 锚点帧存一次全量 `files`；之后每帧只存 `forward`（做了什么）与 `backward`（执行那一刻构造的严格逆元）两列 diff + 编译后的 `instruction`。维护两列的意义就在这里；若每帧存全量再事后比较，两列就白维护了（`docs/03-kernel.md`、`commands.py` 的原设计）。
-
-- 当前世界 = 启动时**从最近一条重放**而非链头（`Journal.Projected()`；`interface.py:871`「下次打开从最近那一条重放，而不是从链头。快照是缓存，多几条只省时间，不改变语义」）。
-- **time travel 语义**：`Journal.Seek(target)` 找目标**之前**最近的检查点算 forward 步数、找**之后**最近的检查点算 backward 步数，选较短的一侧重放（backward = 逆序应用各帧的 Backward）。不是「给 id 查一张表」，也不是永远从链头走到目标。step replay 会把「哪个检查点 / 哪个方向 / 几步」显示出来。检查点是稀疏缓存，只缩短步数、不改变结果。
-- 帧 id = `DeltaID(parent, forward, backward, instruction)`，**不依赖全量文件表**；逆元与指令都进指纹。
-- `no_change` 不进两表：内容寻址下 `forward.before == after` 就是没变，直接拒绝、不写帧、不写任一列（`commands.py` 的硬约束）。
-- step replay 的 `Changed paths` 直接读记录的 forward 列，不再比较两帧全量。
-- `reassay -read` 会打印「anchors / delta frames / forward+backward 行数」，不启动运行时也能看清存了什么。
-- **`FormatVersion` 1 → 2 是硬断**：v1 reader 会静默丢掉 diff，必须明确拒绝；旧状态根不能直接打开，格式不匹配一律 `ErrFormat`。
-- 契约：`go/delta_test.go` 钉住「只有 1 个锚点 / 每帧两列且严格互逆 / 重开后重放结果一致 / 逆元往返 / DeltaID 对父帧与两列都敏感」。
-
-## 并发模型：单写者命令循环（Temporal 启发）
-
-**问题**：`net/http` 每请求一个 goroutine，htmx 的 `input` 又高频触发。原先 `appendEditFrame`/`appendDelta` 是「读最新帧 → 算 delta → 追加」三段，但**不是原子的**——两个并发请求可能都读到同一个 `latest`，各自以它为父追加，链被 fork；更糟的是后到的 undo 会按**过时的 before** 还原，丢掉中间编辑。这正是用户早先「naive 因果逻辑 + 时序批处理」想避开却没避开的并发错误类。
-
-**解法（借鉴 temporalio/sdk-go，MIT，© Temporal Technologies）**：所有 mutation 不直接写，而是发一条 `editCmd` 给**唯一所有者 goroutine**（`Server.run`），由它串行地做「读投影 → 算 delta → 追加」。队列顺序即因果顺序，**不需要时间戳排序**（这正是被替换的 naive 方案）。
-
-- 映射：`run()` ↔ Temporal 的 **deterministic runner**（一次只跑一个 workflow task，按序决定哪个线程，`docs/develop/go/best-practices/multithreading`）；journal ↔ **Event History**（"This history is the source of truth"，`docs/queries`）；forward delta ↔ Workflow 发出的 **Command**（`docs/encyclopedia/event-history/event-history-go`）。
-- **底层分歧（刻意保留）**：Temporal 存完整命令历史并全量重放、面向分布式多 actor、带 activity/timer/signal；我们刻意只存 diff、单用户、不要那套。
-- `Server` 加 `cmdCh chan *editCmd`（缓冲 64）+ `quit`；`OpenServer` 末尾 `go server.run()`；4 个 mutating handler（input/undo/checkpoint/save）全部改走 `dispatch(op,path,body)` → `applyEdit` → 核心写函数，不再直接调 `appendEditFrame`/`appendDelta`/`journal.Append`。`*editCmd` 用指针传递，使 `result` 字段能从 owner 回传。
-- 契约：`go/concurrency_test.go` 的 `TestConcurrentEditsStayLinear` 并发 24 次同路径编辑，断言链严格线性（每帧 parent == 前一帧 id、无父有多个子）、无丢帧、最终世界 == 最后一帧的 blob。注：本工具链是无 cgo 的便携 Go，`-race` 跑不了；该测试以确定性线性不变量捕捉 fork/丢更新。
-
-**接缝约束**：新帧没有事实臂（baseline run），因此 UI 的配对测试固定绑到「有事实臂的基线帧」（`assayView.Checkpoint`），而不是跟随 latest；否则会得到 `missing_pinned_input`。`/v1/backtests` 的 API 默认语义不变。要让新帧也能做配对实验，需先为它建立事实臂——这是阶段 2 后续的一块真实功能，不是已实现。
-
-## 实现约束
-
-| 项 | 处置 |
+| 缺口 | 现状 |
 |---|---|
-| 界面 | 只有 Edit / Brief / Assay；其余脸与 legacy 台退场 |
-| 内核 | 指令文本进、执行记录出；不新增第二套方言或写入口 |
-| time travel | **找最近检查点 + 双向就近重放**（见下），只读，不产生拍、不写世界 |
-| 搜索 / 回滚 / 撤销 / 从历史继续写 | 追加功能，后置 |
-| 统计选优 / PASS / 多 seed / CIEL | 不做。架构只提供**基础 AB 测试**，不给结论 |
-| 本地优先 | 工程约束，不强调、不作为差异化 |
-| 读取鉴权 / 机密带（H5 / H6） | **留空 stub**，显式标注，不假装已实现 |
-| 出网 | 当前确无出网操作；不写成硬判据 |
-| 数据可带走 | 工程事实：快照与记录有版本号、可独立读出；不写进价值排序 |
-| 交付 | 单 exe / 一条命令，运行时依赖最少 |
+| 组合（T1 / T3 复合能力） | `registry_skel.go` 有谓词、继承校验、发射路由；`resolve` 仍硬拒 `Body.Kind != "atomic"` |
+| AB 跑「缺口」而非「对比」 | 现在产出一张对照 diff 表；要的是 `Gap{Run, ArmA, ArmB, Kind}` 见证 + 异步搜索 |
+| broker / orchestrator | 单进程函数调用；消息总线、`PublishAndAwait`、提交与执行分离都还没有 |
+| 第二个服务 | 只有 fs 一个服务；kernel 仍认 `path` 这个名词（`Change.Path`、`Job.World`） |
+| 权限的 scope | `Grant.Paths` 有字段，无处校验 |
+| 用户 manifest 入历史 | `registry.json` 在 journal 之外 |
+| 读取鉴权 / H5 机密带 / H6 不可改证明 | 显式 stub，`/v1/health` 会列出这两条 |
+| 执行类能力（跑 argv） | 一个都没有 |
+| Agent runtime（`model.call` / `tool.fetch`） | 注册为 declared-only，`ErrNoImpl` 明确拒绝 |
 
-## 阶段 1 现状（2026-11-05 完成）
+## 离可分发还有多远
 
-`go/` 为纯标准库，单 exe + `go:embed` UI，`bash go/build.sh` 构建。
+能分发的最小形态已经在：`bash go/build.sh` → 单个 exe，`-smoke` 自检，`-read` 只读查看状态根。还差的是**分发本身**。
 
-| 要求的四块 | 落点 | 怎么验 |
-|---|---|---|
-| **F4 输入钉住** | `backtest.go` 的 `InputSet.Origin` + `Mode.Origin()`；`PinnedInputs` 只从事实臂记录取，`World.Acquire` 只现取 | `Origin` 与 `Mode` 不符即 `mixed_input`；`-smoke` 两模式各跑一次 |
-| **F8 不可复现显式报出** | `Backtest.reproduce()` 逐条查四种 `Divergence`：`world_drift` / `output_mismatch` / `missing_input` / `missing_recorded_output` | replay 一旦有差异：`reproducibility=diverged`、`conclusion` 为空、`warning` 写明不归因 |
-| **持久化 + 格式版本号** | `store.go`：`format.json`（v2）+ `journal.jsonl`（锚点 1 帧 + 每帧 forward/backward 两列 diff，每行自带 `v`/`kind`）+ `objects/<sha256>` | `reassay -read <state>` 只用 `encoding/json` 读，不启动运行时 |
-| **变体表** | `variants.go`：代码常量闭表 `read@1` / `read@2` / `read@3` | 表外名字 → `unknown_variant`；HTTP 只收名字，不收实现 |
+1. **许可**：`LICENSE` 是 MIT 2026 Qinyu234，而 `README.md` 仍写「TBD」——本轮已修。
+2. **版本**：没有 `-version`，二进制不报自己是谁；`format.json` 只有格式号，没有产品版本号。
+3. **CI**：没有 `.github/`。整套验证 45 秒、`-smoke` 一次跑完，接一条 workflow 的成本极低。
+4. **跨平台**：只在 Windows 上验过。本工具链无 cgo，`-race` 跑不了，所以并发靠不变量而非竞态检测。
+5. **不会误伤别人**：无鉴权，只能绑 `127.0.0.1`（默认如此）；`-addr` 可以改成公网，没有任何东西拦。
+6. **状态迁移**：v2 → v3 是硬断（旧状态根一律 `ErrFormat`）。第一次公开发布前必须写进升级说明，否则第一批用户的 `.reassay-go` 会打不开。
 
-阶段 1 的完成判据（同 checkpoint / 同输入 / 只换一个变量 / 两臂都跑 / 输出 diff / 输入钉住 / 不可复现报出 / `claim` 拒绝 `selection`）由 `reassay -smoke` 一次跑完，任一不成立即非零退出。
+判据：1–3 是「能发」的成本，4–6 是「敢让人用」的成本。
 
-三处刻意的取舍：
+## 文档
 
-- **replay 的事实臂不重跑**：它直接沿用记录里的产出，报告里 `executed=false` 是明示，不是遗漏。
-- **explore 不声称可复现**：`reproducibility` 是三态，explore 落到 `not_claimed`——把它写成 `true` 等于在一件没检查的事情上点头。
-- **H5 / H6 是显式 stub**：`stub.go` 里那两条会出现在 `/v1/health`，`H5Redact` 一律报错而不是原样返回。
+判据只写一处，其余引用不复制规则：
 
-## UI 栈（全 Go）
-
-**Go + htmx**：没有 TypeScript、没有 npm、没有构建步骤。htmx 2.0.11（0BSD，许可证见 `go/static/htmx.LICENSE`）vendored 在 `go/static/htmx.min.js`，随 `go:embed` 进单 exe。服务端 `html/template` 只渲染 `report` / `state` / `step` 片段，`hx-post` / `hx-get` 做异步局部交换，`hx-boost` 管三张脸导航；零手写 JS。
-
-- **Assay**：三栏 composition —— 左 checkpoint chain / **Task set / Dimensions / Policy 空态骨架** / 闭变体表 / stubs，中只读逐步回放 + 配对测试 + 报告，右状态 inspector + **Eval / Approvals 空态骨架**。骨架面板只声明位置，不填假数据（与 H5/H6 stub 同一纪律）。
-- **只读逐步回放**：`/ui/step?i=N` 返回片段；`STEP i / N`、`CHANGED PATHS`（与父帧按 blob id 真实比较）、`EVIDENCE`（该帧的 run / grant / conclusion）、scrubber（◀ ▶ / range / step strip / ←→ 键）。全部是 htmx 异步片段交换，**不写历史**。
-- **Edit**：阶段 2 最小骨架已可用；**Brief** 仍是明示的阶段 3 占位页。
-
-时间轴的帧数由 Edit 的保存次数决定，不为了填满 scrubber 造假帧。
-
-**视觉设计系统是既有资产，不是随手写 CSS**：唯一来源是 `docs/design/assets/tokens/tokens.json`（2026-11-02 验收，light-first warm paper、signal 深青绿 `#0E6B5C`、禁紫/靛渐变、禁 chrome 用 pill），组件参考 `web/src/assay/style.css` 与 `docs/design/prototypes/assay.html`。`go/static/style.css` 是这套系统在 Go + htmx 下的移植，改用系统字体栈以免单 exe 依赖 CDN。改动视觉前先读 token；`go/ui_test.go:TestUIHonoursDesignSystem` 钉住不该退化的 token。
-
-## 展示层 fixture（默认开，可关）
-
-`go/fixtures.go` 造的是**「要研究什么」的规划面**：Task set / Dimensions / Policy / Eval / Approvals。目的是骨架阶段就能判断信息架构，不必等内核长出这些概念。
-
-**硬边界**：fixture 绝不写 `journal.jsonl`、不写对象库、不被内核读取。快照 / run / diff / 结论 / 授权 / 可复现状态属于「发生了什么」的证据面，**永不造假**——证据可以编造的产品没有存在理由。每个面板带 `fixture` chip 与 `FixtureNotice`，topbar 有全局 `FIXTURES ON`；`REASSAY_FIXTURES=off` 一键回到诚实空态。契约 `TestFixturesNeverEnterTheJournal` 逐字检查落盘文件不含任何假值。
-
-真实数据到位后，替换 `FixtureData` 的来源即可，模板的 `{{if .Fixtures}}` 分支不用改。
-
-**旧三张脸前端没有丢**：完整 TS 实现在 `web/src/{assay,edit,brief}/` 与 `web/src/style.css`，成品截图在 `.screenshots/{assay,edit,brief,picker}.png`（2026-11-03/04），是上述 composition 与逐步回放的参照。`.trae-html-share-packages/docs/design-space.html.zip` 与 `docs/design-space.html` 是更早的**设计空间文档页**（深色、中文），不是三张脸界面；`docs/design/assets/` 是验收过的 token 设计包。
-
-桌面壳已从 Electron 换成 **Wails v3**（`desktop/wails/`，独立 Go module、18MB exe；Windows WebView2、无 CGO / npm）。`web/`（TS）、旧 Electron 文件与 Python `src/` 冻结保留，**不删除、不再维护**；交付与验证只走 `bash go/build.sh` / `bash scripts/go_quality.sh`，桌面版另走 `bash desktop/wails/build.sh`，均不依赖 Node / npm / uv。
-
-## 分支细节
-
-- `docs/00-product.md` 保留定位、用户、价值排序、MVP 硬指标与「犹豫时问一句」；演进路线以本文件为准。
-- `docs/09-eval-contract.md` 记统计层为何剪除；基础 AB 测试的边界见本文件阶段 1。
-- `src/reassay/`、`web/`、`tests/` 冻结保留，**不删除**；等 Go 侧覆盖到同等能力再决定处置。
-- 测试由另一路协作方维护，均不碰主代码：`go/contract_test.go`（不变量）、`go/fuzz_test.go`（5 个原生 fuzz）、`go/http_test.go`（10 个 HTTP 黑盒）。验证入口：`bash scripts/go_quality.sh`（契约 + fuzz + 9 个变异体 + CC 报告）、`bash go/build.sh`（测试门禁 + 单 exe）。已实测：`-smoke` 全通过、真实进程 HTTP 全端点、`-read` 纯 JSON 读取、`go:embed` UI 在 exe 内。
+- `docs/00-product.md` 定位与价值排序
+- `docs/01-requirements.md` 判据层（H/X/R）
+- `docs/03-kernel.md` 内核现状真值
+- `docs/specs/registry-capability-design.md` registry 语义权威
+- `docs/09-eval-contract.md` 统计口径与已剪除的决定
+- `docs/refactor/2026-11-07-agent-runtime-v1.md` v0.7 实施依据（部分已落地，见该文顶部状态表）
+- `docs/README.md` 索引

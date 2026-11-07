@@ -10,7 +10,7 @@
 
 ## 实现
 
-`/v1/experiments` 与 `/v1/experiments/variants` 已移除；`web/src/api.ts` 的两个同名函数显式 reject——不发请求、不造假空数据。闭环仍走 `POST /v1/backtests`，`Conclusion.claim` 依旧拒绝 `selection`。
+`/v1/experiments` 与 `/v1/experiments/variants` 已移除，前端也没有留下发请求或造假空数据的入口。闭环仍走 `POST /v1/backtests`，`Conclusion.claim` 依旧拒绝 `selection`。
 
 ## 分支细节
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,7 +15,7 @@ import (
 	"time"
 )
 
-const FormatVersion = 2
+const FormatVersion = 3
 
 const (
 	FormatFile  = "format.json"
@@ -30,8 +31,8 @@ var (
 	ErrMixedInput  = errors.New("mixed_input")
 	ErrSameTool    = errors.New("no_variable_changed")
 	ErrClaim       = errors.New("claim_rejected")
-	ErrNotReplay   = errors.New("not_a_replay")
 	ErrUnknownVar  = errors.New("unknown_variant")
+	ErrNoImport    = errors.New("no_import_source")
 	ErrUnsupported = errors.New("not_implemented")
 )
 
@@ -141,6 +142,8 @@ func (s *Store) Has(id string) bool {
 type recordHeader struct {
 	V    int    `json:"v"`
 	Kind string `json:"kind"`
+	Seq  uint64 `json:"seq"`
+	Prev string `json:"prev"`
 }
 
 type Change struct {
@@ -154,11 +157,15 @@ func (c Change) Invert() Change { return Change{Path: c.Path, Before: c.After, A
 type SnapshotRecord struct {
 	V           int               `json:"v"`
 	Kind        string            `json:"kind"`
+	Seq         uint64            `json:"seq,omitempty"`
+	Prev        string            `json:"prev,omitempty"`
 	ID          string            `json:"id"`
 	Parent      string            `json:"parent"`
 	At          int64             `json:"at"`
 	Origin      string            `json:"origin"`
 	Instruction string            `json:"instruction,omitempty"`
+	CallID      string            `json:"call_id,omitempty"`
+	BackwardCmd string            `json:"backward_cmd,omitempty"`
 	Files       map[string]string `json:"files,omitempty"`
 	Forward     []Change          `json:"forward,omitempty"`
 	Backward    []Change          `json:"backward,omitempty"`
@@ -167,6 +174,8 @@ type SnapshotRecord struct {
 type RunRecord struct {
 	V           int           `json:"v"`
 	Kind        string        `json:"kind"`
+	Seq         uint64        `json:"seq,omitempty"`
+	Prev        string        `json:"prev,omitempty"`
 	RunID       string        `json:"run_id"`
 	Checkpoint  string        `json:"checkpoint"`
 	Arm         string        `json:"arm"`
@@ -181,6 +190,8 @@ type RunRecord struct {
 type ConclusionRecord struct {
 	V          int        `json:"v"`
 	Kind       string     `json:"kind"`
+	Seq        uint64     `json:"seq,omitempty"`
+	Prev       string     `json:"prev,omitempty"`
 	RunID      string     `json:"run_id"`
 	Conclusion Conclusion `json:"conclusion"`
 	At         int64      `json:"at"`
@@ -189,6 +200,8 @@ type ConclusionRecord struct {
 type ConfirmRecord struct {
 	V        int    `json:"v"`
 	Kind     string `json:"kind"`
+	Seq      uint64 `json:"seq,omitempty"`
+	Prev     string `json:"prev,omitempty"`
 	Template string `json:"template,omitempty"`
 	Channel  string `json:"channel,omitempty"`
 	Target   string `json:"target,omitempty"`
@@ -201,6 +214,8 @@ type ConfirmRecord struct {
 type EmissionRecord struct {
 	V        int    `json:"v"`
 	Kind     string `json:"kind"`
+	Seq      uint64 `json:"seq,omitempty"`
+	Prev     string `json:"prev,omitempty"`
 	Template string `json:"template"`
 	Channel  string `json:"channel"`
 	Target   string `json:"target,omitempty"`
@@ -212,6 +227,82 @@ type EmissionRecord struct {
 	At       int64  `json:"at"`
 }
 
+// CallRecord is one event in the life of one call: an attempt started, an
+// attempt did not happen, or the call reached a conclusion. Every record of a
+// call carries the same CallID, so the trace is a filter, not a join.
+//
+// The event set is closed and small — see the Effect constants. A record is
+// written when an attempt is authorized, when that attempt does not happen, and
+// when the call concludes; nothing is ever rewritten.
+type CallRecord struct {
+	V       int    `json:"v"`
+	Kind    string `json:"kind"`
+	Seq     uint64 `json:"seq,omitempty"`
+	Prev    string `json:"prev,omitempty"`
+	CallID  string `json:"call_id"`
+	Run     string `json:"run,omitempty"`
+	Step    int    `json:"step,omitempty"`
+	Attempt int    `json:"attempt,omitempty"`
+	// TraceID and ParentID place the call in a causal tree. A root call is its
+	// own trace and has no parent; a composed step names the composite's call as
+	// its parent. Nothing in this build nests yet, but the shape is recorded so a
+	// trace never has to be retro-fitted onto history.
+	TraceID    string   `json:"trace_id,omitempty"`
+	ParentID   string   `json:"parent_id,omitempty"`
+	User       string   `json:"user_id"`
+	Capability string   `json:"capability"`
+	Manifest   string   `json:"manifest"`
+	Paths      []string `json:"paths,omitempty"`
+	Effect     string   `json:"effect"`
+	RuleID     string   `json:"rule_id"`
+	GrantID    string   `json:"grant_id,omitempty"`
+	// Code is the failure class: one token from the closed table in retry.go.
+	// A denial records its denial class here too, so "why" is a type in the log
+	// and Detail is prose beside it.
+	Code   string `json:"code,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	At     int64  `json:"at"`
+}
+
+// Succeeded reports whether this record concludes a call that finished.
+func (c CallRecord) Succeeded() bool { return c.Effect == EffectOK }
+
+// Terminal reports whether this record closes the call, so no further record
+// for the same CallID is expected.
+func (c CallRecord) Terminal() bool {
+	return c.Effect == EffectOK || c.Effect == EffectDeny || c.Effect == EffectClosed
+}
+
+// CommandRecord is the instruction as it entered the executor, before anything
+// was resolved or authorized. It is the inbound half of a call: what was asked,
+// by whom, with which arguments, and when. The caller's own words are kept
+// verbatim because they are the only description of the gesture that the
+// requester actually chose.
+type CommandRecord struct {
+	V           int               `json:"v"`
+	Kind        string            `json:"kind"`
+	Seq         uint64            `json:"seq,omitempty"`
+	Prev        string            `json:"prev,omitempty"`
+	CallID      string            `json:"call_id"`
+	Run         string            `json:"run,omitempty"`
+	Step        int               `json:"step,omitempty"`
+	TraceID     string            `json:"trace_id,omitempty"`
+	ParentID    string            `json:"parent_id,omitempty"`
+	User        string            `json:"user_id"`
+	Capability  string            `json:"capability"`
+	Manifest    string            `json:"manifest"`
+	Origin      string            `json:"origin,omitempty"`
+	Instruction string            `json:"instruction,omitempty"`
+	Args        []string          `json:"args,omitempty"`
+	Meta        map[string]string `json:"meta,omitempty"`
+	Paths       []string          `json:"paths,omitempty"`
+	// Base is the world the instruction was computed against, when the caller
+	// supplied one. Recording it makes the precondition part of the message
+	// rather than a check the UI happened to perform.
+	Base string `json:"base,omitempty"`
+	At   int64  `json:"at"`
+}
+
 const (
 	KindSnapshot   = "snapshot"
 	KindRun        = "run"
@@ -219,11 +310,44 @@ const (
 	KindConclusion = "conclusion"
 	KindConfirm    = "confirm"
 	KindEmission   = "emission"
+	KindCommand    = "command"
+	KindCall       = "call"
+)
+
+// The life of one call, as records that share a CallID:
+//
+//	command   the instruction entered the executor              (once per call)
+//	call permit  that attempt passed authorization and started
+//	call fail    that attempt did not happen: the capability refused it,
+//	             faulted, or could not express its inverse
+//	call ok      the call finished; a Frame names the world change, if any
+//	call deny    authorization refused the attempt            (terminal)
+//	call closed  the retry loop stopped on the last failure    (terminal)
+//
+// deny, ok and closed are terminal; permit and fail are not. So the last record
+// for a CallID is the call's conclusion, and a last record of permit or fail
+// says the call was interrupted — which is exactly what a crash between records
+// is, and it should be visible rather than inferred.
+const (
+	EffectPermit = "permit"
+	EffectDeny   = "deny"
+	EffectFail   = "fail"
+	EffectOK     = "ok"
+	EffectClosed = "closed"
+)
+
+const (
+	RuleGrantMatch  = "grant.match"
+	RuleNoManifest  = "manifest.unavailable"
+	RuleDefaultDeny = "default.deny"
 )
 
 type Journal struct {
 	path string
 	mu   sync.Mutex
+
+	nextSeq  uint64
+	lastHash string
 
 	snapshots   []SnapshotRecord
 	runs        []RunRecord
@@ -231,6 +355,12 @@ type Journal struct {
 	conclusions []ConclusionRecord
 	confirms    []ConfirmRecord
 	emissions   []EmissionRecord
+	commands    []CommandRecord
+	calls       []CallRecord
+
+	// lastID is the most recent message id the log issued. It seeds the hybrid
+	// clock at open, so a restart cannot reissue a name history already holds.
+	lastID string
 
 	projected map[string]string
 }
@@ -395,6 +525,10 @@ const (
 	IssueRebuild            = "rebuild_divergence"
 	IssueReplay             = "replay_divergence"
 	IssueCoreCode           = "core_code_changed"
+	// IssueOrphanFrame means a frame names a call the pool does not have. The
+	// frames are an index over the instruction pool, so a frame the pool cannot
+	// explain is a change nobody asked for.
+	IssueOrphanFrame = "frame_without_instruction"
 )
 
 func frameCommitment(f SnapshotRecord) string {
@@ -459,6 +593,14 @@ func (j *Journal) Verify(corePaths []string) VerifyResult {
 	add := func(frame int, code, detail string) {
 		res.Issues = append(res.Issues, VerifyIssue{Frame: frame, Code: code, Detail: detail})
 	}
+	// The pool explains frames, so a diff frame must name a call the pool holds.
+	known := make(map[string]bool, len(j.commands)+len(j.calls))
+	for _, command := range j.commands {
+		known[command.CallID] = true
+	}
+	for _, call := range j.calls {
+		known[call.CallID] = true
+	}
 	forward := make([]map[string]string, len(frames))
 	checkpoints := []int{}
 	cur := map[string]string{}
@@ -468,6 +610,9 @@ func (j *Journal) Verify(corePaths []string) VerifyResult {
 		}
 		if i > 0 && f.Parent != frames[i-1].ID {
 			add(i, IssueParent, fmt.Sprintf("parent %s, previous %s", ShortID(f.Parent), ShortID(frames[i-1].ID)))
+		}
+		if f.Files == nil && f.CallID != "" && !known[f.CallID] {
+			add(i, IssueOrphanFrame, fmt.Sprintf("frame names call %s, which is not in the instruction pool", f.CallID))
 		}
 		if len(f.Backward) != len(f.Forward) {
 			add(i, IssueInverse, fmt.Sprintf("forward %d changes, backward %d", len(f.Forward), len(f.Backward)))
@@ -575,6 +720,12 @@ func (j *Journal) index(raw []byte) error {
 	if header.V != FormatVersion {
 		return fmt.Errorf("%w: record v%d, this build reads v%d", ErrBadRecord, header.V, FormatVersion)
 	}
+	if header.Seq != j.nextSeq+1 {
+		return fmt.Errorf("%w: seq %d, want %d", ErrBadRecord, header.Seq, j.nextSeq+1)
+	}
+	if header.Prev != j.lastHash {
+		return fmt.Errorf("%w: prev %s, want %s", ErrBadRecord, ShortID(header.Prev), ShortID(j.lastHash))
+	}
 
 	switch header.Kind {
 	case KindSnapshot:
@@ -614,46 +765,75 @@ func (j *Journal) index(raw []byte) error {
 			return err
 		}
 		j.emissions = append(j.emissions, record)
+	case KindCommand:
+		var record CommandRecord
+		if err := json.Unmarshal(raw, &record); err != nil {
+			return err
+		}
+		j.commands = append(j.commands, record)
+	case KindCall:
+		var record CallRecord
+		if err := json.Unmarshal(raw, &record); err != nil {
+			return err
+		}
+		j.calls = append(j.calls, record)
+		j.lastID = record.CallID
 	default:
 		return fmt.Errorf("%w: unknown kind %q", ErrBadRecord, header.Kind)
 	}
+	j.nextSeq = header.Seq
+	j.lastHash = lineHash(raw)
 	return nil
 }
 
-func (j *Journal) Append(record any) error {
+func lineHash(raw []byte) string {
+	sum := sha256.Sum256(bytes.TrimSuffix(raw, []byte("\n")))
+	return hex.EncodeToString(sum[:])
+}
 
+func stampRecord(body []byte, seq uint64, prev string) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrBadRecord, err)
+	}
+	encodedSeq, _ := json.Marshal(seq)
+	encodedPrev, _ := json.Marshal(prev)
+	fields["seq"] = encodedSeq
+	fields["prev"] = encodedPrev
+	return json.Marshal(fields)
+}
+
+func (j *Journal) Append(record any) error {
 	body, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
-	body = append(body, '\n')
 
 	j.mu.Lock()
-	file, err := os.OpenFile(j.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	defer j.mu.Unlock()
+
+	stamped, err := stampRecord(body, j.nextSeq+1, j.lastHash)
 	if err != nil {
-		j.mu.Unlock()
 		return err
 	}
-	if _, err := file.Write(body); err != nil {
+	line := append(stamped, '\n')
+
+	file, err := os.OpenFile(j.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(line); err != nil {
 		file.Close()
-		j.mu.Unlock()
 		return err
 	}
 	if err := file.Sync(); err != nil {
 		file.Close()
-		j.mu.Unlock()
 		return err
 	}
 	if err := file.Close(); err != nil {
-		j.mu.Unlock()
 		return err
 	}
-	if err := j.index(body); err != nil {
-		j.mu.Unlock()
-		return err
-	}
-	j.mu.Unlock()
-	return nil
+	return j.index(stamped)
 }
 
 func (j *Journal) Snapshots() []SnapshotRecord {
@@ -690,6 +870,151 @@ func (j *Journal) Emissions() []EmissionRecord {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return append([]EmissionRecord(nil), j.emissions...)
+}
+
+func (j *Journal) Calls() []CallRecord {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]CallRecord(nil), j.calls...)
+}
+
+// LastMessageID is the most recent id the log issued.
+func (j *Journal) LastMessageID() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.lastID
+}
+
+// Commands is every instruction that entered the executor, in arrival order.
+func (j *Journal) Commands() []CommandRecord {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]CommandRecord(nil), j.commands...)
+}
+
+// PoolEntry is one instruction and what became of it. The pool is the primary
+// structure of the journal: every instruction that was offered, in order, with
+// its attempts and its conclusion. Frames are an index over this for time
+// travel, not a second history.
+type PoolEntry struct {
+	CallID string
+	// Command is nil for a call recorded before instructions were captured, so
+	// an old journal reads as "this happened, and what was asked is not known"
+	// rather than pretending the call had no request.
+	Command  *CommandRecord
+	Attempts []CallRecord
+	Effect   string
+	Code     string
+	Frame    string
+}
+
+// Pool folds the journal into one entry per instruction.
+func (j *Journal) Pool() []PoolEntry {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+
+	frames := make(map[string]string, len(j.snapshots))
+	for _, frame := range j.snapshots {
+		if frame.CallID != "" {
+			frames[frame.CallID] = frame.ID
+		}
+	}
+
+	at := make(map[string]int, len(j.commands)+len(j.calls))
+	out := make([]PoolEntry, 0, len(j.commands))
+	for _, command := range j.commands {
+		record := command
+		at[command.CallID] = len(out)
+		out = append(out, PoolEntry{CallID: command.CallID, Command: &record})
+	}
+	for _, call := range j.calls {
+		i, seen := at[call.CallID]
+		if !seen {
+			// A call with no command: an older journal, or a frame written
+			// before the pool existed. Keep it, marked as unexplained.
+			at[call.CallID] = len(out)
+			out = append(out, PoolEntry{CallID: call.CallID})
+			i = at[call.CallID]
+		}
+		entry := &out[i]
+		entry.Attempts = append(entry.Attempts, call)
+		entry.Effect = call.Effect
+		entry.Code = call.Code
+	}
+	for i := range out {
+		out[i].Frame = frames[out[i].CallID]
+	}
+	return out
+}
+
+// EffectiveCalls folds the call log to one record per call id, keeping the last.
+// A call that was permitted and then failed has two records; folding turns them
+// into the failure, which is what actually happened. Order follows the first
+// sighting, so the result is stable across restarts.
+func (j *Journal) EffectiveCalls() []CallRecord {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	at := make(map[string]int, len(j.calls))
+	out := make([]CallRecord, 0, len(j.calls))
+	for _, call := range j.calls {
+		if i, seen := at[call.CallID]; seen {
+			out[i] = call
+			continue
+		}
+		at[call.CallID] = len(out)
+		out = append(out, call)
+	}
+	return out
+}
+
+// CommittedCalls is the set of call ids that a frame names: those calls moved
+// the world. It is derived from the frames rather than stored, so it cannot
+// disagree with them.
+func (j *Journal) CommittedCalls() map[string]bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := make(map[string]bool, len(j.snapshots))
+	for _, frame := range j.snapshots {
+		if frame.CallID != "" {
+			out[frame.CallID] = true
+		}
+	}
+	return out
+}
+
+// Tombstones reports, for every path currently absent, the blob its deletion
+// kept in history. It is derived by folding the frames, never stored: a stored
+// tombstone table could disagree with the frames that produced it.
+func (j *Journal) Tombstones() map[string]string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := map[string]string{}
+	for _, frame := range j.snapshots {
+		if frame.Files != nil {
+			continue
+		}
+		for _, change := range frame.Forward {
+			if change.After == "" {
+				if change.Before != "" {
+					out[change.Path] = change.Before
+				}
+				continue
+			}
+			delete(out, change.Path)
+		}
+	}
+	for path := range j.projected {
+		delete(out, path)
+	}
+	return out
+}
+
+// NextSeq reports the seq the next appended record will receive. Callers use it
+// to mint an id before appending, so ids stay clock-free and collision-free.
+func (j *Journal) NextSeq() uint64 {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.nextSeq + 1
 }
 
 func (j *Journal) Snapshot(id string) (SnapshotRecord, bool) {

@@ -5,8 +5,10 @@ Not a framework — a runtime layer that makes history forkable, re-runnable, di
 
 ## Status
 
-`go/` is the only active trunk: one binary, stdlib only, embedded UI. Prior implementations are frozen in `archive/*.tar.gz` (`archive/MANIFEST.md`); `tar -xzf archive/<block>.tar.gz` restores one block at the repo root.
+Pre-release. `go/` is the only active trunk: one binary, stdlib only, embedded UI, no build step.
+Prior implementations are frozen in `archive/*.tar.gz` (`archive/MANIFEST.md`); `tar -xzf archive/<block>.tar.gz` restores one block at the repo root.
 MVP gate: `snapshot → fork → swap tool → rerun → diff → attribute`.
+What works, what does not, and what is missing before it can be handed to anyone: [`ROADMAP.md`](ROADMAP.md).
 
 ## Run
 
@@ -22,13 +24,15 @@ State is a directory: `format.json` + `journal.jsonl` + `objects/`. No runtime d
 ## Model
 
 Capabilities are T0–T3 manifests declared via predicates; one registration tool, multiple triggers (UI / MCP / worker) — see spec §4.4.2.
+Every world change goes through one executor: resolve → authorize → record the instruction → record the permit → run → record the frame → record the conclusion. A refusal is recorded too.
+A capability that can move the world must declare, at registration, how to undo it — as a command in the same grammar, so the inverse can be replayed and re-authorized.
 Writes are serialized (single-writer actor, immutable registry snapshots); reads are concurrent.
-No async workers, no multi-service split: journal order is the authority — see spec §5.5 / §5.6.
+Journal order is the authority; message ids are hybrid logical clock stamps, never the order.
 
 ## Docs
 
-`docs/00-product.md` (stance) · `docs/01-requirements.md` · `docs/04-design.md` · `docs/03-kernel.md` · `docs/specs/registry-capability-design.md` (authority) · `docs/testing/README.md` · `ROADMAP.md`
+`docs/00-product.md` (stance) · `docs/01-requirements.md` · `docs/04-design.md` · `docs/03-kernel.md` (code truth) · `docs/specs/registry-capability-design.md` (registry semantics) · `docs/testing/README.md` · `ROADMAP.md`
 
 ## License
 
-TBD.
+MIT — see [`LICENSE`](LICENSE).

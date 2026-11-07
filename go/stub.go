@@ -1,9 +1,6 @@
 package main
 
-import (
-	"errors"
-	"fmt"
-)
+import "fmt"
 
 type Stub struct {
 	ID     string `json:"id"`
@@ -31,5 +28,3 @@ func H5Redact(body []byte) ([]byte, error) {
 	_ = body
 	return nil, fmt.Errorf("%w: H5 secret band is a declared stub", ErrUnsupported)
 }
-
-var ErrStub = errors.New("declared_stub")

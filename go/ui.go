@@ -218,7 +218,7 @@ type timedEvidence struct {
 func (s *Server) runEvidence(cur SnapshotRecord) []timedEvidence {
 	var out []timedEvidence
 	for _, run := range s.Journal.Runs() {
-		if run.Checkpoint != cur.ID && run.At != cur.At {
+		if run.Checkpoint != cur.ID {
 			continue
 		}
 		out = append(out, timedEvidence{run.At, evidenceRow{
@@ -230,27 +230,16 @@ func (s *Server) runEvidence(cur SnapshotRecord) []timedEvidence {
 	return out
 }
 
-func (s *Server) grantEvidence(cur SnapshotRecord) []timedEvidence {
-	var out []timedEvidence
-	for _, grant := range s.Journal.Grants() {
-		if grant.IssuedAt > cur.At {
-			continue
+func (s *Server) conclusionEvidence(cur SnapshotRecord) []timedEvidence {
+	runsHere := map[string]bool{}
+	for _, run := range s.Journal.Runs() {
+		if run.Checkpoint == cur.ID {
+			runsHere[run.RunID] = true
 		}
-		out = append(out, timedEvidence{grant.IssuedAt, evidenceRow{
-			"authorization", grant.Capability, grant.Version, clock(grant.IssuedAt),
-		}})
-	}
-	return out
-}
-
-func (s *Server) conclusionEvidence(cur SnapshotRecord, snapshots []SnapshotRecord, index int) []timedEvidence {
-	var nextAt int64 = 1<<62 - 1
-	if index+1 < len(snapshots) {
-		nextAt = snapshots[index+1].At
 	}
 	var out []timedEvidence
 	for _, record := range s.Journal.Conclusions() {
-		if record.At < cur.At || record.At >= nextAt {
+		if !runsHere[record.RunID] {
 			continue
 		}
 		out = append(out, timedEvidence{record.At, evidenceRow{
@@ -261,10 +250,9 @@ func (s *Server) conclusionEvidence(cur SnapshotRecord, snapshots []SnapshotReco
 	return out
 }
 
-func (s *Server) stepEvidence(cur SnapshotRecord, snapshots []SnapshotRecord, index int) []evidenceRow {
+func (s *Server) stepEvidence(cur SnapshotRecord) []evidenceRow {
 	rows := s.runEvidence(cur)
-	rows = append(rows, s.grantEvidence(cur)...)
-	rows = append(rows, s.conclusionEvidence(cur, snapshots, index)...)
+	rows = append(rows, s.conclusionEvidence(cur)...)
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].at > rows[j].at })
 	out := make([]evidenceRow, 0, 8)
 	for i, row := range rows {
@@ -289,7 +277,7 @@ func (s *Server) stepView(index int) stepView {
 		index = total - 1
 	}
 	cur := snapshots[index]
-	evidence := s.stepEvidence(cur, snapshots, index)
+	evidence := s.stepEvidence(cur)
 
 	seekFiles, seek, err := s.Journal.Seek(index)
 	tracked := 0

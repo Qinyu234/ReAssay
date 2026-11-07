@@ -1,12 +1,25 @@
 # archive/ — 只读历史区
 
-**更新：** 2026-10-26
+**更新：** 2026-11-08
 
 > **这一层只用于追溯决策来由，不作为当前依据。** 其中的观点可能已被推翻。
 
 ---
 
 ## 内容
+
+### 2026-11-08：v0.6 路线图 + 过程产物
+
+原在 `docs/` 根下与 `docs/testing/` 下。归档理由分两类：**已被取代**（v0.6 路线图描述的是 v2 存储、138 个 Python 契约测试、`web/` `desktop/` 在库），或**不属于判据层**（外部报告、mock、变异报告——按 `docs/README.md` 的约定，根级只留 00–09 + 索引）。
+
+| 文件 | 是什么 | 状态 |
+|---|---|---|
+| [2026-11-08-roadmap-v0.6.md](2026-11-08-roadmap-v0.6.md) | 旧 `ROADMAP.md`：三个阶段、diff-first v2、单写者 actor 的引入过程 | **已被取代**，现行路线图见 [`../../ROADMAP.md`](../../ROADMAP.md) |
+| [external-agent-architecture-report.md](external-agent-architecture-report.md) | 外部 Agent 架构技术报告（原 `docs/REFERENCE.md`，无日期无署名） | 参考读物，不是判据 |
+| [2026-10-28-dandelion-report.md](2026-10-28-dandelion-report.md) | dandelion 框架技术报告（原 `docs/A.md`，外部产品） | 参考读物，不是判据 |
+| [executor-workbench.html](executor-workbench.html) | 执行器工作台的静态 mock | 未落地，仅存档 |
+| [design-space.html](design-space.html) | 早期设计空间文档页（深色、中文） | 已被 `docs/design/` 取代 |
+| [2026-11-05-mutation-survivors.md](2026-11-05-mutation-survivors.md) | Python 时代的变异测试存活报告（原 `docs/testing/mutation-survivors.md`） | 随 `src/` 归档，Go 侧未重跑 |
 
 ### 2026-10-26：需求重写前的整套文档
 

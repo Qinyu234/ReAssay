@@ -1,29 +1,33 @@
 # Reassay 模块地图
 
-更新 2026-11-05。一份仓库、一个内核、一条产品面。
+更新 2026-11-08。一份仓库、一个内核、一条产品面。
 
 ## 主干
 
-模块按 02 的 L0–L6 摆放；**目录即注册表**（`tools/` 一个前缀一个文件）。判据：`interface` 拆 `rows`、`server` 拆 `api`/`serve`，这些边界不是审美——粘回去会让「路由能脱离传输单独测」消失。
+`go/` 是**一个 package**（`main`），按文件分组而非按包分组。理由：单 exe、无外部依赖、无复用方；拆包只会制造导出面，而导出面一出现就会有人从"不该走的路"调进来。**边界靠文件职责与测试守，不靠 import 图**。
+
+目录即注册表的时代结束了：现在**能力表即注册表**（`capabilityTable` 一个 `impl` 一个条目），一个前缀一个文件的分法保留在 `cap_*.go` 里。
+
+`static/` 与 `go:embed` 是唯一的产品面资源；htmx 与设计 token 都在里面，没有 npm。
 
 ## 实现
 
-| 组 | 模块 |
+| 组 | 文件 |
 |---|---|
-| 入口 | `__main__` `serve` `server` `cli` |
-| 路由/装配 | `api` `interface` `rows` |
-| 闭环 | `fork` `emitter` `backtest` |
-| 状态/存史 | `state` `persist` `objects` `content_ref` `git_history` `timeline` `tasks` `commands` `rollback` `replay` |
-| 权限 | `grants` `permissions` `secrets` `access` `approvals` |
-| 指令/心跳 | `command` `tick` `pulse` `engine` `changes` |
-| 其它 | `facts` `evidence` `search` `repos` `trace` `budget` `actions` `paths` `editing` |
+| 入口 / 装配 | `main.go`（`Server`、路由、`-smoke`、`-read`） |
+| 存储 / 历史 | `store.go`（格式、Journal、Verify、投影、Seek、池、墓碑） |
+| 世界 / 变更 | `world.go`（投影、`commitFrame`、seed、demo grants） |
+| 执行 | `exec.go`（executor）、`retry.go`（失败分类与退避）、`hlc.go`（消息 id） |
+| 能力 | `cap_core.go`（闭表与文法）、`cap_observe.go`、`cap_write.go`、`cap_edit.go`、`cap_path.go`、`cap_transform.go` |
+| 注册 | `registry_skel.go`（schema / 继承 / 谓词 / Emit）、`registry_persist.go`、`registry_ui.go` |
+| 闭环 | `backtest.go`（双臂、divergence、report）、`brief.go` |
+| 界面 | `ui.go`、`static/*.html`、`static/style.css`、`static/htmx.min.js`、`static/theme.js` |
+| 其它 | `kernel.go`（ID 派生、Tool 抽象、Authorizer）、`edit.go`（编辑/撤销/checkpoint/dispatch）、`variants.go`、`fixtures.go`、`stub.go`、`smoke.go` |
 
-依赖方向（`tests/test_module_boundaries.py` 静态钉住）：`api` 不碰 socket、`server` 无 `main`、`rows` 不认识 `Gateway`、`command` 不认识 `Instruction`。`__init__.py` 只是公开导出面，**不算调用路径**——判定「零产品调用方」时必须排除它。
+依赖方向（靠测试守，不靠跨包可见性）：`cap_*.go` 不认识 `Server`（只拿 `Job`）；`exec.go` 是唯一调 `cap.Exec` 的地方；`store.go` 不认识能力；`ui.go` 只读投影与记录，不写。
 
-大文件（2026-11-05 剪枝后）：`session.py` 2296 行、`api.py` 约 1390、`interface.py` 1125、`backtest.py` 926、`state.py` 908。`session.py` 仍是首要瘦身对象。
-
-2026-11-05 已剪：`composition` / `projector` / `appcontainer`（零产品调用路径），随后又剪掉 `calls.py`（唯一残留的孤立模块）。按此判据已无可剪。
+大文件：`store.go` 约 1.1k 行是首要瘦身对象（格式、日志、池、墓碑、校验挤在一起）；`main.go` 612 行里装配与 handler 混在一处。
 
 ## 分支细节
 
-删掉的原型与模块（2026-10-30：`metronome` `record` `io_gate` `runners` `judgment` `policy` `contracts` `query`；2026-11-04：`attestation` `bundle` `ledger_pg` `time_travel` `monitor` `refs`；2026-11-05 两刀：`appcontainer` `composition` `projector` `experiments` `experiment` `variants` `modelwire`）记在 git 历史，不再维护。Mermaid 图与自检方法见历史版本。
+Python 时代的模块图（`api` / `session` / `interface` / `command` / `tick` / `pulse` ……）随 `src/` 归档在 `archive/python-kernel.tar.gz`；那份依赖方向表（`api` 不碰 socket、`rows` 不认识 `Gateway`）作为设计判断仍可读，但不再是本仓库的结构。删除记录见 git 历史。

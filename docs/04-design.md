@@ -25,4 +25,4 @@ time travel 是脊柱（第一公民）：每一步都要能指认、能 fork、
 
 ## 分支细节
 
-L5 台账原设计含 PostgreSQL 三本台账（`SKIP LOCKED` 取件、分区、租约），**该后端已于 2026-11-04 删除**，存储只有 SQLite 与 git。生长顺序、人类核对项、验证平面细节见历史版本（git）。
+L5 台账原设计含 PostgreSQL 三本台账（`SKIP LOCKED` 取件、分区、租约），**该后端已于 2026-11-04 删除**。Go 主干的存储只有两样：append-only JSONL 日志（`journal.jsonl`）与内容寻址对象库（`objects/<sha256>`），没有 SQLite、没有 git 依赖。生长顺序、人类核对项、验证平面细节见历史版本（git）。

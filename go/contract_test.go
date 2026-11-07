@@ -170,7 +170,7 @@ func TestJournalIsAppendOnlyAndRebuildable(t *testing.T) {
 }
 
 func TestGrantDeniesByNamedReason(t *testing.T) {
-	tool := mustVariant(t, "read@2")
+	tool := mustVariant(t, "read@v2")
 	const checkpoint, now = int64(1000), int64(1000)
 	base := validGrant(tool, checkpoint)
 
@@ -180,7 +180,7 @@ func TestGrantDeniesByNamedReason(t *testing.T) {
 		at     int64
 		want   Denial
 	}{
-		{"wrong version", func(g *Grant) { g.Version = "read@1" }, now, DenialNoGrant},
+		{"wrong version", func(g *Grant) { g.Version = "read@v1" }, now, DenialNoGrant},
 		{"wrong capability", func(g *Grant) { g.Capability = "other" }, now, DenialNoGrant},
 		{"no approver", func(g *Grant) { g.IssuedBy = "" }, now, DenialApprover},
 		{"too early", func(g *Grant) { g.IssuedAt = now + 1 }, now, DenialNotYet},
@@ -203,7 +203,7 @@ func TestGrantDeniesByNamedReason(t *testing.T) {
 }
 
 func TestAuthorizerPermitIsDefaultDeny(t *testing.T) {
-	tool := mustVariant(t, "read@2")
+	tool := mustVariant(t, "read@v2")
 	g := validGrant(tool, 1000)
 	allowed, err := NewAuthorizer([]Grant{g}).Permit(tool, 1000, 1000)
 	if err != nil || allowed.GrantID != g.GrantID {
@@ -253,8 +253,10 @@ func TestVariantsShareOneCapabilityAndAreUnique(t *testing.T) {
 			t.Fatalf("duplicate variant name %q", v.Name)
 		}
 		seen[v.Name] = true
-		if v.Capability != CapabilityRead {
-			t.Fatalf("variant %q changes the capability, so it is not one variable", v.Name)
+		// A swap is only one variable when both arms share a capability, so the
+		// table is grouped by capability, not forced to a single one.
+		if v.Capability != CapabilityRead && v.Capability != CapabilityWrite {
+			t.Fatalf("variant %q declares an unknown capability %q", v.Name, v.Capability)
 		}
 		if built := v.Build(); built.Name() != v.Name || built.Capability() != v.Capability {
 			t.Fatalf("Build must produce the declared tool for %q", v.Name)
@@ -323,7 +325,7 @@ func exploreBacktest(t *testing.T, s *Store) Backtest {
 	return Backtest{
 		RunID: "contract-explore", Checkpoint: "checkpoint-1", CheckpointAt: 1000,
 		Mode: ModeExplore, Inputs: inputs,
-		Baseline: mustVariant(t, BaselineVariant), Variant: mustVariant(t, "read@2"),
+		Baseline: mustVariant(t, BaselineVariant), Variant: mustVariant(t, "read@v2"),
 		Store: s, Now: 1000,
 	}
 }
@@ -379,7 +381,7 @@ func TestExploreRunProducesPairedAttribution(t *testing.T) {
 		}
 	}
 	if report.Conclusion == nil {
-		t.Fatal("swapping read@1 -> read@2 must produce an attribution")
+		t.Fatal("swapping read@v1 -> read@v2 must produce an attribution")
 	}
 	if err := report.Conclusion.Validate(); err != nil {
 		t.Fatal(err)
@@ -418,7 +420,7 @@ func TestReplayRefusesToConcludeOnDrift(t *testing.T) {
 	b := Backtest{
 		RunID: "contract-replay", Checkpoint: snapshot.ID, CheckpointAt: snapshot.At,
 		Mode: ModeReplay, Inputs: inputs,
-		Baseline: mustVariant(t, BaselineVariant), Variant: mustVariant(t, "read@2"),
+		Baseline: mustVariant(t, BaselineVariant), Variant: mustVariant(t, "read@v2"),
 		Store: s, CurrentWorld: snapshot.Files, Now: now + 1,
 	}
 	clean, err := b.Run()
@@ -470,11 +472,16 @@ func TestSeedDemoGrantsAreCausal(t *testing.T) {
 		if g.IssuedAt > snapshot.At {
 			t.Fatalf("grant %s is issued after the checkpoint it explains", g.GrantID)
 		}
-		tool, err := LookupVariant(g.Version)
+		manifest, err := preManifests.Lookup(g.Version)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("grant %s names %q, which is not in the registry: %v", g.GrantID, g.Version, err)
 		}
-		if err := g.Authorize(tool.Build(), snapshot.At, now); err != nil {
+		cap, err := CapabilityFor(manifest.Body.Impl)
+		if err != nil {
+			t.Fatalf("grant %s names %q, which cannot run: %v", g.GrantID, g.Version, err)
+		}
+		tool := capTool{name: manifest.ID, capability: capabilityOfManifest(manifest), cap: cap}
+		if err := g.Authorize(tool, snapshot.At, now); err != nil {
 			t.Fatalf("seeded grant %s must be valid: %v", g.GrantID, err)
 		}
 	}

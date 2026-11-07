@@ -1,29 +1,35 @@
-# 测试方法：fuzz + 环形复杂度 + mutation
+# 测试方法
 
-更新 2026-11-05。
+更新 2026-11-08。
 
 ## 主干
 
 四类工具回答四个不同问题，**不能互相替代**：单测验「这条路径对不对」；fuzz / 属性测试验「不变量在任意输入下还成立吗」；环形复杂度只作排序辅助、不是判决；变异测试验「测试能不能抓到被改坏的代码」。
 
-判决规则：变异存活不等于代码错，但**「失败被读成成功」是硬闸门**——mutmut 收集阶段任何失败都会让整轮作废。
+判决规则：变异存活不等于代码错，但**「失败被读成成功」是硬闸门**——测试脚本自身报错必须让整轮作废，不能当成通过。
 
 ## 实现
 
-```powershell
-uv sync
-uv run python -m pytest -q
-uv run python -m mypy
-uv run python -m radon cc src -s -a
-wsl -d Ubuntu-24.04 -- bash scripts/mutate.sh   # mutmut 不接受原生 Windows
+```bash
+bash go/build.sh            # 测试门禁 + 构建单 exe（含 -smoke）
+cd go && go test ./...      # 29 文件 / 274 测试函数 / 9 fuzz / 2 bench，约 45 秒
+cd go && go test -coverprofile cover.out -covermode atomic .
+cd go && go test -fuzz FuzzCommandText -fuzztime 30s .
 ```
 
-前端：`cd web && npm run typecheck && npm run build`（tsconfig strict）。
+现状（2026-11-08）：语句覆盖 **90.7%**；`-smoke` 一次跑完整条闭环，任一判据不成立即非零退出。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
 
-现状（2026-11-05 剪枝后）：`tests/` 10 文件 / **138 个契约测试**；`src/reassay/kernel` 约 17.8k 行；mypy strict 无错；前端零测试、无 CI。保留的是逆元往返、模块边界、授权三判据、闭环、属性测试（hypothesis `max_examples=10`）、机密带、内容寻址、双表与回滚。
+按问题的分布：
 
-2026-11-05 本地全量：`1265 passed / 6 failed / 1 skipped / 1 error`（6m08s）。7 个失败全部落在 Python 子进程启动 git 的 `WinError 5`——是会话沙箱限制（bash 里 git 2.55 正常），非代码回归；但测试只查 `shutil.which("git")`、不查能否启动，失败信息会误导，应改成实际启动一次探测。
+| 问题 | 落点 |
+|---|---|
+| 逆元真的能回滚吗 | `inverse_test.go`：逐原子跑正向、取记录里的逆元文本、解析、再跑、比世界 |
+| 历史是不是一条链 | `journal_chain_test.go`、`delta_test.go`、`pool_test.go` |
+| 拒绝/失败有没有被记录 | `lifecycle_test.go`、`retry_test.go`、`tombstone_test.go` |
+| 并发会不会 fork | `concurrency_test.go`、`stress_test.go` |
+| 任意输入下不 panic | `fuzz_test.go`（9 个目标）、`attack_test.go` |
+| 列表是不是 O(n) | `bench_test.go` |
 
 ## 分支细节
 
-四类系统性漏测、fuzz / 复杂度放在哪、证据强度分级、mutmut 沙箱环境陷阱（WSL 下 uv 会重建 Windows `.venv`）见历史版本（git）。脚本：`scripts/mutate_all.sh`、`mutation-summary.sh`、`mutant-diff.py`。
+Python 时代的 `pytest` / `mypy` / `radon` / `mutmut` 入口随 `src/`、`scripts/` 一起归档（`archive/python-kernel.tar.gz`、`archive/dev-scripts.tar.gz`），不再维护。变异测试的结论留在 [`../archive/2026-11-05-mutation-survivors.md`](../archive/2026-11-05-mutation-survivors.md)（过程产物，不是判据）。

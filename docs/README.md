@@ -1,6 +1,6 @@
 # Reassay 文档
 
-更新 2026-11-05。**判据只写一处**：00 是定位唯一权威，01 是判据层，09 是统计口径唯一权威；其余引用，不复制规则。
+更新 2026-11-08。**判据只写一处**：00 是定位唯一权威，01 是判据层，09 是统计口径唯一权威；其余引用，不复制规则。
 
 ## 主干
 
@@ -11,7 +11,7 @@
 | 00-product | 定位、用户、MVP 硬指标、六阶段路线 |
 | 01-requirements | H1–H7 / X-1…X-14 / R-* |
 | 02-architecture | L0–L6 分层 |
-| 03-kernel | 内核实现与留白（现状真值） |
+| 03-kernel | 内核实现与留白（现状真值，Go 侧） |
 | 04-design | 装配决策 |
 | 05-module-map | 模块与依赖边界 |
 | 06-interface | 两个接口 |
@@ -24,12 +24,20 @@
 
 ## 实现
 
-2026-11-05：闭环（`fork` / `emitter` / `backtest`）已 shipped，`POST /v1/backtests` 可用；界面收敛为 **Assay / Edit / Brief 三个**，顺序与判据见 [ROADMAP.md](../ROADMAP.md)。**统计/实验层整条已剪除**，架构只提供基础 AB 测试（09 记处置）。测试收敛到 138 个契约测试 / 24s。H5/H6 与读取鉴权为**留空 stub**（已裁决）；X-14 现状相反。Python 实现、前端与测试冻结保留，不删除。
+2026-11-08：闭环（`fork` / `emitter` / `backtest`）available，`POST /v1/backtests` 可用；界面收敛为 **Assay / Edit / Brief 三个**。**统计/实验层整条已剪除**，架构只提供基础 AB 测试（09 记处置）。H5/H6 与读取鉴权是**留空 stub**（已裁决），X-14 现状相反。
 
-分发面：wheel 不含 `web/dist`、无 `console_scripts`、无 CI；`LICENSE` 为 MIT 2026 Qinyu234（README / pyproject 仍写「未定」，待统一）。
-
-单 exe 验证：`go/` 是纯标准库骨架（闭环 smoke + `go:embed` UI），`bash go/build.sh` 构建；工具链在 `.tools/`（不入库）。
+| 项 | 真值 |
+|---|---|
+| 主干 | `go/`：24 个生产文件 7,524 行，纯标准库，`go:embed` UI，`bash go/build.sh` → 单 exe |
+| 存储 | `format.json` v3 + `journal.jsonl`（`seq` + `prev` 哈希链）+ `objects/<sha256>`；diff-first，只有 seed 与 checkpoint 存全量 |
+| 能力 | 20 个 manifest / 16 个可跑 impl / 9 个会改世界的原子；逆元在注册时强制声明，并以指令文本记录 |
+| 测试 | 29 个测试文件 9,027 行、274 个测试函数、9 个 fuzz、2 个 bench，语句覆盖 90.7%，约 45 秒 |
+| 分发面 | 许可 MIT（`LICENSE`）；无 CI、无 `-version`、只在 Windows 验过；无鉴权，只能绑 `127.0.0.1` |
 
 ## 分支细节
 
-`archive/` `research/` `specs/` `design/` `testing/mutation-survivors.md` 是历史与过程产物，**不是判据来源、不维护、不必读**；需要时按文件名查 git 历史。根 `README.md` 是仓库入口，不是判据。
+`archive/`（含 `docs/archive/`）`research/` `specs/constraint-first-agent.md` `design/` `testing/mutation-survivors.md` 是历史与过程产物，**不是判据来源、不维护、不必读**；需要时按文件名查 git 历史。根 `README.md` 是仓库入口，不是判据。
+
+`specs/registry-capability-design.md` 是 registry 语义的**唯一权威**（其余 specs 文件仍是历史候选）。
+
+`refactor/` 是**实施依据**（不是判据来源）：[`refactor/2026-11-07-agent-runtime-v1.md`](refactor/2026-11-07-agent-runtime-v1.md) 定义 v0.7 的 agent runtime、数据模型 v3 与 registry 工具化；文首状态表逐条标注已落地 / 未落地。

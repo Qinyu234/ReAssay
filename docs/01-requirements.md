@@ -28,7 +28,7 @@
 | H2 | `grants.py`：`authorize` 判版本 / `[issued_at,expires_at)` / 因果先后 |
 | H3 | `state.py` + `objects.py` 内容寻址；`Gateway.accept` 走 CAS |
 | H5 | `secrets.SecretScope` + `permissions.ReadPolicy` + `api` 读路径 |
-| H6 | `commands.py` forward/reverse 双表、`rollback.py` 逆序重放 |
+| H6 | `go/` 的 forward/backward 双列帧 + 每帧 `backward_cmd` 逆元、撤回撤销本身也入史 |
 
 **真值（2026-11-05）**：H5 机制在，但默认 `SecretScope.empty()` 不命中且无配置入口；H6 无一条测试在验「不存在绕过路径」；X-14 现状相反（冲突反馈直接回发起方）；`WritePolicy` / `ExecutePolicy` 恒放行，默认拒绝仍只在 `GrantLedger`。这些不是「已满足」。
 

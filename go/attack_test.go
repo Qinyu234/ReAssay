@@ -375,8 +375,9 @@ func TestAttackConcurrentPersistNeverTruncates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != writers+5 {
-		t.Fatalf("a concurrent persist lost entries: %d, want %d", len(all), writers+5)
+	wantAll := writers + preManifestCount()
+	if len(all) != wantAll {
+		t.Fatalf("a concurrent persist lost entries: %d, want %d", len(all), wantAll)
 	}
 }
 
@@ -418,7 +419,7 @@ func TestAttackOversizedFormIsRejected(t *testing.T) {
 		want  int
 	}{
 		{"below_limit", strings.Repeat("a", 50000), http.StatusOK},
-		{"above_limit", strings.Repeat("a", 70000), http.StatusBadRequest},
+		{"above_limit", strings.Repeat("a", maxRequestBody), http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -460,8 +461,9 @@ func TestAttackBulkRegistryLoadStaysConsistent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != n+5 {
-		t.Fatalf("merged view has %d entries, want %d", len(all), n+5)
+	wantAll := n + preManifestCount()
+	if len(all) != wantAll {
+		t.Fatalf("merged view has %d entries, want %d", len(all), wantAll)
 	}
 	if got := len(r.Filter("bulk.0999", "", "")); got != 1 {
 		t.Fatalf("Filter on a bulk-loaded id returned %d rows, want 1", got)

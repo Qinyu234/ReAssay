@@ -183,11 +183,12 @@ func (s *Server) emitEffect(w http.ResponseWriter, r *http.Request) {
 		s.renderHTML(w, "registry", view)
 		return
 	}
-	if err := s.Journal.Append(EmissionRecord{
+	emission := EmissionRecord{
 		V: FormatVersion, Kind: KindEmission, Template: e.Template,
 		Channel: e.Channel, Target: e.Target, AuthRef: e.AuthRef,
 		Level: d.Level, Permit: d.Permit, Reason: d.Reason, Scope: "task", At: s.Now(),
-	}); err != nil {
+	}
+	if err := s.mutate(func() error { return s.Journal.Append(emission) }); err != nil {
 		view.RegistryMsg = "emitted but failed to record: " + err.Error()
 		view.RegistryOK = false
 		s.renderHTML(w, "registry", view)
@@ -207,7 +208,7 @@ func (s *Server) appendConfirm(rec ConfirmRecord) {
 	rec.V = FormatVersion
 	rec.Kind = KindConfirm
 	rec.At = s.Now()
-	if err := s.Journal.Append(rec); err != nil {
+	if err := s.mutate(func() error { return s.Journal.Append(rec) }); err != nil {
 		log.Printf("confirm record: %v", err)
 	}
 }
@@ -225,13 +226,13 @@ func (s *Server) tombstoneEntry(w http.ResponseWriter, r *http.Request) {
 	view := s.assayView()
 	s.Registry.persistMu.Lock()
 	defer s.Registry.persistMu.Unlock()
-	if err := s.Registry.TombstoneUser(id); err != nil {
+	if err := s.mutate(func() error { return s.Registry.TombstoneUser(id) }); err != nil {
 		view.RegistryMsg = err.Error()
 		view.RegistryOK = false
 		s.renderHTML(w, "registry", view)
 		return
 	}
-	if err := s.Registry.SaveUser(s.RegistryPath); err != nil {
+	if err := s.mutate(func() error { return s.Registry.SaveUser(s.RegistryPath) }); err != nil {
 		view.RegistryMsg = "tombstoned but failed to persist: " + err.Error()
 		view.RegistryOK = false
 		s.renderHTML(w, "registry", view)
@@ -307,10 +308,10 @@ func (s *Server) doRegister(r *http.Request, authConfirm string) (string, bool, 
 	}
 	s.Registry.persistMu.Lock()
 	defer s.Registry.persistMu.Unlock()
-	if err := s.Registry.Commit(m, supersedes); err != nil {
+	if err := s.mutate(func() error { return s.Registry.Commit(m, supersedes) }); err != nil {
 		return err.Error(), false, ""
 	}
-	if err := s.Registry.SaveUser(s.RegistryPath); err != nil {
+	if err := s.mutate(func() error { return s.Registry.SaveUser(s.RegistryPath) }); err != nil {
 		return "committed but failed to persist: " + err.Error(), false, ""
 	}
 	if supersedes != "" {

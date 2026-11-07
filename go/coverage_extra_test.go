@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -63,12 +64,12 @@ func TestCoverageWorldErrors(t *testing.T) {
 	if _, err := OpenWorld(store, file); err == nil {
 		t.Fatal("a plain file passed as world dir must error")
 	}
-	bad := &World{Store: store, Dir: filepath.Join(t.TempDir(), "missing")}
-	if _, err := bad.Keys(); err == nil {
-		t.Fatal("Keys on a missing dir must error")
+	bad := &World{Store: store, Imp: &ImportSource{Store: store, Dir: filepath.Join(t.TempDir(), "missing")}}
+	if _, err := bad.Read(); err == nil {
+		t.Fatal("Read on a missing import dir must error")
 	}
-	if _, err := bad.Current(); err == nil {
-		t.Fatal("Current on a missing dir must error")
+	if _, err := (&World{Store: store, Files: map[string]string{}}).Read(); !errors.Is(err, ErrNoImport) {
+		t.Fatalf("Read without a mounted dir must report no_import_source, got %v", err)
 	}
 }
 
@@ -131,9 +132,9 @@ func TestCoverageRunBacktestErrors(t *testing.T) {
 	if _, err := s.runBacktest(backtestRequest{Checkpoint: "nope"}); err == nil {
 		t.Fatal("a missing checkpoint must error")
 	}
-	s.World = &World{Store: s.Store, Dir: filepath.Join(t.TempDir(), "missing")}
+	s.World = &World{Store: s.Store, Files: map[string]string{}}
 	if _, err := s.runBacktest(backtestRequest{Mode: "explore"}); err == nil {
-		t.Fatal("explore over an unreadable world must error")
+		t.Fatal("explore over an empty committed world must error")
 	}
 }
 
@@ -196,8 +197,8 @@ func TestCoverageReadStateErrors(t *testing.T) {
 }
 
 func TestCoverageAuthorizerDenyReturnsLast(t *testing.T) {
-	a := NewAuthorizer([]Grant{{Capability: CapabilityRead, Version: "read@1", Paths: []string{"**"}, IssuedBy: ""}})
-	if _, err := a.Permit(readEcho{}, 0, 1); err == nil {
+	a := NewAuthorizer([]Grant{{Capability: CapabilityRead, Version: "read@v1", Paths: []string{"**"}, IssuedBy: ""}})
+	if _, err := a.Permit(toolNamed("read@v1"), 0, 1); err == nil {
 		t.Fatal("a grant with no approver must be denied and surface its error")
 	}
 }
@@ -210,7 +211,7 @@ func TestCoverageBacktestMissingBlob(t *testing.T) {
 	b := Backtest{
 		Mode:     ModeExplore,
 		Inputs:   InputSet{Origin: OriginAcquire, Obs: []Observation{{Key: "a", In: "missing-blob"}}},
-		Baseline: readEcho{}, Variant: readUpper{},
+		Baseline: toolNamed("read@v1"), Variant: toolNamed("read@v2"),
 		Store: store, Now: 1,
 	}
 	if _, err := b.runBaseline(); err == nil {
@@ -384,10 +385,22 @@ func TestCoverageReadStateSuccess(t *testing.T) {
 	if err := s.Journal.Append(snap); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.appendDelta(
-		Change{Path: "x.md", Before: "x", After: "y"},
-		Change{Path: "x.md", Before: "y", After: "x"},
-		"edit x", "edit"); err != nil {
+	forward := Change{Path: "x.md", Before: "x", After: "y"}
+	backward := forward.Invert()
+	latest, ok := s.Journal.LatestSnapshot()
+	if !ok {
+		t.Fatal("the seed must leave a checkpoint")
+	}
+	if err := s.World.commitFrame(s.Journal, SnapshotRecord{
+		V: FormatVersion, Kind: KindSnapshot,
+		ID:          DeltaID(latest.ID, []Change{forward}, []Change{backward}, "edit x"),
+		Parent:      latest.ID,
+		At:          2000,
+		Origin:      "edit",
+		Instruction: "edit x",
+		Forward:     []Change{forward},
+		Backward:    []Change{backward},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := readState(dir); err != nil {

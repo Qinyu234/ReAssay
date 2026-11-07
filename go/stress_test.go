@@ -194,8 +194,9 @@ func TestStressRegistryCOWUnderConcurrentReaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != writers+5 {
-		t.Fatalf("the registry lost a concurrent commit: %d entries, want %d", len(all), writers+5)
+	wantAll := writers + preManifestCount()
+	if len(all) != wantAll {
+		t.Fatalf("the registry lost a concurrent commit: %d entries, want %d", len(all), wantAll)
 	}
 }
 
@@ -224,7 +225,7 @@ func TestStressSameIDRaceAdmitsOneWinner(t *testing.T) {
 	}
 }
 
-func TestStressFormBoundaryAt64KiB(t *testing.T) {
+func TestStressFormBoundaryAtLimit(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	prefix := "tier=T0&id=boundary@v1&params="
 	cases := []struct {
@@ -232,9 +233,9 @@ func TestStressFormBoundaryAt64KiB(t *testing.T) {
 		size int
 		want int
 	}{
-		{"exactly_at_limit", 1<<16 - len(prefix), http.StatusOK},
-		{"one_byte_over", 1<<16 - len(prefix) + 1, http.StatusBadRequest},
-		{"far_over", 1 << 17, http.StatusBadRequest},
+		{"exactly_at_limit", maxRequestBody - len(prefix), http.StatusOK},
+		{"one_byte_over", maxRequestBody - len(prefix) + 1, http.StatusBadRequest},
+		{"far_over", maxRequestBody * 2, http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -291,30 +291,73 @@ func TestCoverageWorldDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, err := w.Keys()
+	read, err := w.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
+	keys := sortedKeys(read)
 	if len(keys) != maxWorldKeys || keys[0] != "f00.md" || keys[len(keys)-1] != "f07.md" {
-		t.Fatalf("keys must be sorted and capped at %d, got %v", maxWorldKeys, keys)
+		t.Fatalf("Read must be sorted and capped at %d, got %v", maxWorldKeys, keys)
 	}
-	current, err := w.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(current) != maxWorldKeys {
-		t.Fatalf("Current must read %d text files, got %d", maxWorldKeys, len(current))
-	}
-	body, err := s.Get(current["f00.md"])
+	body, err := s.Get(read["f00.md"])
 	if err != nil || string(body) != "body f00.md" {
-		t.Fatalf("Current must hash the file bytes, got %q / %v", body, err)
+		t.Fatalf("Read must hash the file bytes, got %q / %v", body, err)
 	}
-	input, err := w.Acquire()
+
+	// The mounted directory is an import source, not the world (I-R5): until a
+	// frame is committed, the committed world stays empty.
+	if committed, err := w.Current(); err != nil || len(committed) != 0 {
+		t.Fatalf("the committed world must stay empty until an import is committed, got %v / %v", committed, err)
+	}
+	if _, err := w.Acquire(); err == nil {
+		t.Fatal("Acquire over an empty committed world must error, even with files on disk")
+	}
+}
+
+func TestCommittedWorldIgnoresDisk(t *testing.T) {
+	root := t.TempDir()
+	worldDir := filepath.Join(root, "world")
+	if err := os.MkdirAll(worldDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worldDir, "note.md"), []byte("first\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	server, err := OpenServer(filepath.Join(root, "state"), worldDir, func() int64 { return 1000 })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if input.Origin != OriginAcquire || len(input.Obs) != maxWorldKeys || input.Obs[0].Key != "f00.md" {
-		t.Fatalf("Acquire must pin the acquired keys, got %+v", input)
+	defer server.Close()
+
+	before, err := server.World.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != 1 {
+		t.Fatalf("the import must have committed one file, got %v", before)
+	}
+
+	if err := os.WriteFile(filepath.Join(worldDir, "note.md"), []byte("second\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worldDir, "new.md"), []byte("third\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := server.World.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameFiles(before, after) {
+		t.Fatalf("an external edit must not reach the committed world: %v -> %v", before, after)
+	}
+	input, err := server.World.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(input.Obs) != 1 || input.Obs[0].Key != "note.md" {
+		t.Fatalf("explore must pin the committed world, not the disk, got %+v", input.Obs)
 	}
 }
 
@@ -398,7 +441,7 @@ func TestCoverageKernelHelpers(t *testing.T) {
 		t.Fatalf("Denied.Error=%q", got)
 	}
 	var denied Denied
-	if _, err := NewAuthorizer(nil).Permit(readEcho{}, 0, 1); !errors.As(err, &denied) || denied.Denial != DenialNoGrant {
+	if _, err := NewAuthorizer(nil).Permit(toolNamed("read@v1"), 0, 1); !errors.As(err, &denied) || denied.Denial != DenialNoGrant {
 		t.Fatalf("empty authorizer must name no_grant, got %v", err)
 	}
 	if capabilityOf("not-a-variant") != "" {
@@ -426,9 +469,9 @@ func TestCoverageVariantOutputs(t *testing.T) {
 	cases := []struct {
 		name, in, want string
 	}{
-		{"read@1", " a ", "v1: a "},
-		{"read@2", "ab", "v2:AB"},
-		{"read@3", "  hi \n", "v3:hi"},
+		{"read@v1", " a ", "v1: a "},
+		{"read@v2", "ab", "v2:AB"},
+		{"read@v3", "  hi \n", "v3:hi"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -471,7 +514,7 @@ func TestCoverageReportSummary(t *testing.T) {
 func TestCoverageReproduceDivergenceBranches(t *testing.T) {
 	s := coverageStore(t)
 	in, _ := s.Put([]byte("hello"))
-	outBytes, _ := readEcho{}.Run([]byte("hello"))
+	outBytes, _ := toolNamed("read@v1").Run([]byte("hello"))
 	out, _ := s.Put(outBytes)
 	other, _ := s.Put([]byte("other"))
 	missing := strings.Repeat("0", 64)
@@ -482,15 +525,15 @@ func TestCoverageReproduceDivergenceBranches(t *testing.T) {
 		baseline Tool
 		want     string
 	}{
-		{"no-input-blob", Observation{Key: "a.md", Out: out}, nil, readEcho{}, DivergenceMissingInput},
-		{"unreadable-input", Observation{Key: "a.md", In: missing, Out: out}, nil, readEcho{}, DivergenceMissingInput},
-		{"no-output-blob", Observation{Key: "a.md", In: in}, nil, readEcho{}, DivergenceMissingOutput},
-		{"unreadable-output", Observation{Key: "a.md", In: in, Out: "ZZ"}, nil, readEcho{}, DivergenceMissingOutput},
-		{"key-gone", Observation{Key: "a.md", In: in, Out: out}, map[string]string{}, readEcho{}, DivergenceWorldDrift},
-		{"bytes-changed", Observation{Key: "a.md", In: in, Out: out}, map[string]string{"a.md": other}, readEcho{}, DivergenceWorldDrift},
-		{"output-mismatch", Observation{Key: "a.md", In: in, Out: other}, nil, readEcho{}, DivergenceOutputMismatch},
+		{"no-input-blob", Observation{Key: "a.md", Out: out}, nil, toolNamed("read@v1"), DivergenceMissingInput},
+		{"unreadable-input", Observation{Key: "a.md", In: missing, Out: out}, nil, toolNamed("read@v1"), DivergenceMissingInput},
+		{"no-output-blob", Observation{Key: "a.md", In: in}, nil, toolNamed("read@v1"), DivergenceMissingOutput},
+		{"unreadable-output", Observation{Key: "a.md", In: in, Out: "ZZ"}, nil, toolNamed("read@v1"), DivergenceMissingOutput},
+		{"key-gone", Observation{Key: "a.md", In: in, Out: out}, map[string]string{}, toolNamed("read@v1"), DivergenceWorldDrift},
+		{"bytes-changed", Observation{Key: "a.md", In: in, Out: out}, map[string]string{"a.md": other}, toolNamed("read@v1"), DivergenceWorldDrift},
+		{"output-mismatch", Observation{Key: "a.md", In: in, Out: other}, nil, toolNamed("read@v1"), DivergenceOutputMismatch},
 		{"tool-fails", Observation{Key: "a.md", In: in, Out: out}, nil, coverageErrTool{}, DivergenceOutputMismatch},
-		{"clean", Observation{Key: "a.md", In: in, Out: out}, nil, readEcho{}, ""},
+		{"clean", Observation{Key: "a.md", In: in, Out: out}, nil, toolNamed("read@v1"), ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -516,7 +559,7 @@ func TestCoverageBacktestErrorPaths(t *testing.T) {
 	base := Backtest{
 		Checkpoint: "cp", Mode: ModeExplore,
 		Inputs:   InputSet{Origin: OriginAcquire, Obs: []Observation{{Key: "a.md", In: missing}}},
-		Baseline: readEcho{}, Variant: readUpper{}, Store: s,
+		Baseline: toolNamed("read@v1"), Variant: toolNamed("read@v2"), Store: s,
 	}
 	if _, err := base.Run(); err == nil || !strings.Contains(err.Error(), "baseline a.md") {
 		t.Fatalf("an unreadable input must fail the baseline arm, got %v", err)
@@ -608,7 +651,14 @@ func TestCoverageJournalRecordErrors(t *testing.T) {
 	if _, err := OpenJournal(path); err == nil || !strings.Contains(err.Error(), JournalFile+":1") {
 		t.Fatalf("a bad journal line must be located, got %v", err)
 	}
-	if err := os.WriteFile(path, []byte("\n"+`{"v":2,"kind":"grant","grant_id":"g"}`+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := OpenJournal(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Append(Grant{V: FormatVersion, Kind: KindGrant, GrantID: "g"}); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := OpenJournal(path)
@@ -720,9 +770,9 @@ func TestCoverageRunBacktestFailures(t *testing.T) {
 		request backtestRequest
 		want    error
 	}{
-		{"unknown-mode", backtestRequest{Variant: "read@2", Mode: "nope"}, ErrUnsupported},
+		{"unknown-mode", backtestRequest{Variant: "read@v2", Mode: "nope"}, ErrUnsupported},
 		{"unknown-variant", backtestRequest{Variant: "nope", Mode: "replay"}, ErrUnknownVar},
-		{"unknown-checkpoint", backtestRequest{Variant: "read@2", Mode: "replay", Checkpoint: "nope"}, ErrMissingPin},
+		{"unknown-checkpoint", backtestRequest{Variant: "read@v2", Mode: "replay", Checkpoint: "nope"}, ErrMissingPin},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -735,7 +785,7 @@ func TestCoverageRunBacktestFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, _ := server.Journal.LatestSnapshot()
-	if _, err := server.runBacktest(backtestRequest{Variant: "read@2", Mode: "replay", Checkpoint: snapshot.ID}); !errors.Is(err, ErrMissingPin) {
+	if _, err := server.runBacktest(backtestRequest{Variant: "read@v2", Mode: "replay", Checkpoint: snapshot.ID}); !errors.Is(err, ErrMissingPin) {
 		t.Fatalf("a checkpoint with no factual run must refuse to pin, got %v", err)
 	}
 }
@@ -788,41 +838,37 @@ func TestCoverageSmokeClosedLoop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("smoke closed loop: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "all checks passed") || !strings.Contains(out, "replay after edit") {
-		t.Fatalf("smoke must exercise both the seeded and drifted worlds, got %q", out)
+	if !strings.Contains(out, "all checks passed") ||
+		!strings.Contains(out, "external edit after import: invisible") {
+		t.Fatalf("smoke must exercise both the seeded world and the read-only mount, got %q", out)
 	}
 }
 
 func TestCoverageEvidenceRows(t *testing.T) {
 	j := &Journal{
-		snapshots: []SnapshotRecord{{ID: "s0", At: 100}, {ID: "s1", At: 200}},
+		snapshots: []SnapshotRecord{{ID: "s0", At: 100}, {ID: "s1", At: 100}},
 		runs: []RunRecord{
-			{Checkpoint: "s0", At: 100, Arm: ArmBaseline, Tool: "read@1", InputOrigin: OriginPin, Samples: []Observation{{Key: "a.md"}}},
-			{Checkpoint: "other", At: 350, Arm: ArmVariant, Tool: "read@2"},
-		},
-		grants: []Grant{
-			{IssuedAt: 90, Capability: CapabilityRead, Version: "read@1"},
-			{IssuedAt: 300, Capability: CapabilityRead, Version: "read@2"},
+			{RunID: "r1", Checkpoint: "s0", At: 100, Arm: ArmBaseline, Tool: "read@v1", InputOrigin: OriginPin, Samples: []Observation{{Key: "a.md"}}},
+			{RunID: "r2", Checkpoint: "other", At: 100, Arm: ArmVariant, Tool: "read@v2"},
 		},
 		conclusions: []ConclusionRecord{
-			{At: 150, Conclusion: Conclusion{Claim: ClaimAttribution, Diff: []DiffRow{{}}}},
-			{At: 250, Conclusion: Conclusion{Claim: ClaimAttribution}},
+			{RunID: "r1", At: 150, Conclusion: Conclusion{Claim: ClaimAttribution, Diff: []DiffRow{{}}}},
+			{RunID: "r2", At: 250, Conclusion: Conclusion{Claim: ClaimAttribution}},
 		},
 	}
 	s := &Server{Journal: j}
-	rows := s.conclusionEvidence(j.snapshots[0], j.snapshots, 0)
+	rows := s.conclusionEvidence(j.snapshots[0])
 	if len(rows) != 1 || rows[0].row.Kind != "conclusion" || rows[0].row.Detail != "1 diff rows" {
-		t.Fatalf("only the conclusion between two frames belongs to the earlier frame, got %+v", rows)
+		t.Fatalf("a conclusion belongs to the checkpoint of its own run, got %+v", rows)
 	}
-	rows = s.conclusionEvidence(j.snapshots[1], j.snapshots, 1)
-	if len(rows) != 1 || rows[0].row.Kind != "conclusion" {
-		t.Fatalf("the last frame has no upper bound, got %+v", rows)
+	if rows := s.conclusionEvidence(j.snapshots[1]); len(rows) != 0 {
+		t.Fatalf("no run is pinned to s1, so no conclusion belongs to it, got %+v", rows)
 	}
 	if got := s.runEvidence(j.snapshots[0]); len(got) != 1 || got[0].row.Kind != "execution" {
-		t.Fatalf("run evidence must be scoped to the frame, got %+v", got)
+		t.Fatalf("run evidence must be scoped to the frame id, got %+v", got)
 	}
-	if got := s.grantEvidence(j.snapshots[0]); len(got) != 1 || got[0].row.Kind != "authorization" {
-		t.Fatalf("grants issued after the frame must be excluded, got %+v", got)
+	if got := s.runEvidence(j.snapshots[1]); len(got) != 0 {
+		t.Fatalf("the same wall-clock second must not leak runs into another frame, got %+v", got)
 	}
 	if got := s.baselineCheckpoint(); got != "s0" {
 		t.Fatalf("baselineCheckpoint=%q", got)
@@ -831,9 +877,9 @@ func TestCoverageEvidenceRows(t *testing.T) {
 		t.Fatalf("an empty journal has no baseline checkpoint, got %q", got)
 	}
 	for i := 0; i < 12; i++ {
-		j.conclusions = append(j.conclusions, ConclusionRecord{At: 150, Conclusion: Conclusion{Claim: ClaimAttribution}})
+		j.conclusions = append(j.conclusions, ConclusionRecord{RunID: "r1", At: 150, Conclusion: Conclusion{Claim: ClaimAttribution}})
 	}
-	if got := s.stepEvidence(j.snapshots[0], j.snapshots, 0); len(got) != 8 {
+	if got := s.stepEvidence(j.snapshots[0]); len(got) != 8 {
 		t.Fatalf("step evidence must be capped at 8 rows, got %d", len(got))
 	}
 }
@@ -915,9 +961,6 @@ func TestCoverageEditActorFailures(t *testing.T) {
 	if _, err := empty.appendEditFrame("a.md", "x", ""); err == nil || !strings.Contains(err.Error(), "no checkpoint") {
 		t.Fatalf("editing without a checkpoint must fail, got %v", err)
 	}
-	if err := empty.appendDelta(Change{}, Change{}, "i", "edit"); err == nil {
-		t.Fatal("appendDelta without a checkpoint must fail")
-	}
 	if err := empty.applyCheckpoint("a.md"); err == nil {
 		t.Fatal("applyCheckpoint without a checkpoint must fail")
 	}
@@ -932,12 +975,18 @@ func TestCoverageRunBacktestAcquireFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(worldDir, "big.md"), []byte(strings.Repeat("x", maxWorldFile+1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The oversized file is skipped by the import, so nothing is committed.
+	// OpenServer must not create the seed demo world when a mount is given:
+	// that would inject files nobody imported.
 	server, err := OpenServer(filepath.Join(root, "state"), worldDir, func() int64 { return 1000 })
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer server.Close()
-	if _, err := server.runBacktest(backtestRequest{Variant: "read@2", Mode: "explore"}); err == nil {
+	if snapshots := server.Journal.Snapshots(); len(snapshots) != 0 {
+		t.Fatalf("a mount with no readable file must commit nothing, got %d frame(s)", len(snapshots))
+	}
+	if _, err := server.runBacktest(backtestRequest{Variant: "read@v2", Mode: "explore"}); err == nil {
 		t.Fatal("explore must fail when the world has no readable text file")
 	}
 }

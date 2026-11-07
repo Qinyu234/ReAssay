@@ -134,11 +134,22 @@ func TestVariantsEndpointIsAClosedTable(t *testing.T) {
 	if !ok || len(rows) < 2 {
 		t.Fatalf("a closed variant table needs at least two rows, got %v", body["variants"])
 	}
+	// The table is closed but not single-capability: it names one implementation
+	// per (name, capability) pair, and every row must belong to a known group.
+	groups := map[string]int{}
 	for _, raw := range rows {
 		row, ok := raw.(map[string]any)
-		if !ok || row["name"] == "" || row["capability"] != CapabilityRead {
-			t.Fatalf("each variant must name one implementation of the same capability: %v", raw)
+		if !ok || row["name"] == "" {
+			t.Fatalf("each variant must name one implementation: %v", raw)
 		}
+		capability, ok := row["capability"].(string)
+		if !ok || (capability != CapabilityRead && capability != CapabilityWrite) {
+			t.Fatalf("each variant must declare a known capability: %v", raw)
+		}
+		groups[capability]++
+	}
+	if groups[CapabilityRead] < 2 {
+		t.Fatalf("the read capability needs at least two versions to swap, got %v", groups)
 	}
 }
 
@@ -185,7 +196,7 @@ func TestRunsEndpointShowsThePinnedFactualArm(t *testing.T) {
 
 func TestBacktestReplayOverHTTP(t *testing.T) {
 	ts, _ := testHTTPServer(t)
-	status, body := postJSON(t, ts.URL+"/v1/backtests", `{"variant":"read@2","mode":"replay"}`)
+	status, body := postJSON(t, ts.URL+"/v1/backtests", `{"variant":"read@v2","mode":"replay"}`)
 	if status != http.StatusOK {
 		t.Fatalf("a valid replay must be 200, got %d / %v", status, body)
 	}
@@ -215,7 +226,7 @@ func TestBacktestAcceptsNamesOnly(t *testing.T) {
 	}
 
 	status, body = postJSON(t, ts.URL+"/v1/backtests",
-		`{"variant":"read@2","mode":"replay","code":"package main; func main(){}"}`)
+		`{"variant":"read@v2","mode":"replay","code":"package main; func main(){}"}`)
 	if status != http.StatusOK {
 		t.Fatalf("extra fields must be ignored, not executed: %d / %v", status, body)
 	}
@@ -223,7 +234,7 @@ func TestBacktestAcceptsNamesOnly(t *testing.T) {
 
 func TestBacktestRejectsUnknownMode(t *testing.T) {
 	ts, _ := testHTTPServer(t)
-	status, body := postJSON(t, ts.URL+"/v1/backtests", `{"variant":"read@2","mode":"magic"}`)
+	status, body := postJSON(t, ts.URL+"/v1/backtests", `{"variant":"read@v2","mode":"magic"}`)
 	if status != http.StatusNotImplemented || body["error"] != "not_implemented" {
 		t.Fatalf("an unknown mode must be refused with 501, got %d / %v", status, body)
 	}
@@ -715,7 +726,7 @@ func TestSameOriginPostIsAllowed(t *testing.T) {
 func TestOversizedFormIsRejected(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	resp := postFormWith(t, ts.URL+"/ui/brief/compose",
-		url.Values{"message": {strings.Repeat("x", 200000)}}, nil)
+		url.Values{"message": {strings.Repeat("x", maxRequestBody+1)}}, nil)
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
 		t.Fatal("an oversized form must be rejected before parsing")

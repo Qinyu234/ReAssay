@@ -197,6 +197,7 @@ type editCmd struct {
 	path   string
 	body   string
 	base   string
+	fn     func() error
 	result string
 	done   chan error
 }
@@ -227,23 +228,58 @@ func (s *Server) dispatch(op, path, body string) (string, error) {
 	return s.dispatchAt(op, path, body, "")
 }
 
+// dispatchAt runs one editor op on the writer, retrying a failed attempt under
+// the same policy the executor uses. A retry re-enqueues instead of waiting on
+// the actor, so the backoff never holds the writer.
 func (s *Server) dispatchAt(op, path, body, base string) (string, error) {
+	policy := s.Retry.orDefault()
+	started := policy.Clock()
+	for attempt := 1; ; attempt++ {
+		cmd := &editCmd{op: op, path: path, body: body, base: base, done: make(chan error, 1)}
+		err := s.enqueue(cmd)
+		if err == nil {
+			return cmd.result, nil
+		}
+		if !retryableError(err) {
+			return "", err
+		}
+		wait, ok := policy.Next(attempt, policy.Clock().Sub(started))
+		if !ok {
+			return "", err
+		}
+		policy.Sleep(wait)
+	}
+}
+
+// mutate runs fn on the single writer. Every mutation goes through here so
+// seq allocation, journal appends and registry commits share one order.
+func (s *Server) mutate(fn func() error) error {
+	if fn == nil {
+		return fmt.Errorf("nil mutation")
+	}
+	if s.cmdCh == nil {
+		// Tests build a bare Server with no writer goroutine.
+		return fn()
+	}
+	return s.enqueue(&editCmd{op: "fn", fn: fn, done: make(chan error, 1)})
+}
+
+func (s *Server) enqueue(cmd *editCmd) error {
 	select {
 	case <-s.quit:
-		return "", errClosed
+		return errClosed
 	default:
 	}
-	cmd := &editCmd{op: op, path: path, body: body, base: base, done: make(chan error, 1)}
 	select {
 	case s.cmdCh <- cmd:
 	case <-s.quit:
-		return "", errClosed
+		return errClosed
 	}
 	select {
 	case err := <-cmd.done:
-		return cmd.result, err
+		return err
 	case <-s.quit:
-		return "", errClosed
+		return errClosed
 	}
 }
 
@@ -257,11 +293,16 @@ func (s *Server) applyEdit(cmd *editCmd) error {
 		return s.applyUndo(cmd.path)
 	case "checkpoint":
 		return s.applyCheckpoint(cmd.path)
+	case "fn":
+		return cmd.fn()
 	default:
 		return fmt.Errorf("unknown edit op %q", cmd.op)
 	}
 }
 
+// applyUndo puts the last reversible frame's change back. It is an instruction
+// like any other, so it enters the pool, is authorized, and is retried — a frame
+// written without a call would be a world change nobody asked for.
 func (s *Server) applyUndo(path string) error {
 	frames := s.Journal.Snapshots()
 	idx := -1
@@ -274,9 +315,38 @@ func (s *Server) applyUndo(path string) error {
 	if idx < 0 {
 		return errNoUndo
 	}
-	undoForward := frames[idx].Backward[0]
+	// The backward change is the one that puts the world back: it names the blob
+	// that was there before, or the absence that was there before.
+	undo := frames[idx].Backward[0]
 	instruction := "undo " + frames[idx].Instruction
-	return s.appendDelta(undoForward, undoForward.Invert(), instruction, "undo")
+
+	capability, manifest := "write_blob", "write_blob@v1"
+	args := []string{undo.Path, undo.After}
+	switch tombstone := s.Journal.Tombstones()[undo.Path]; {
+	case undo.After == "":
+		// Nothing was there before: undoing a creation removes the name.
+		capability, manifest = "delete_path", "delete_path@v1"
+		args = []string{undo.Path}
+	case tombstone == undo.After:
+		// The name was deleted by the frame being undone, so the content we want
+		// back is exactly the content the tombstone kept: restore it rather than
+		// writing over a locked name.
+		capability, manifest = "restore_path", "restore_path@v1"
+		args = []string{undo.Path}
+	}
+
+	inv := Invocation{
+		User: "local", Capability: capability, Manifest: manifest,
+		Paths: []string{undo.Path}, Origin: "undo",
+	}
+	out := s.invokeOnActor(inv, instruction, args, nil)
+	if !out.Permitted() {
+		// Nothing else will conclude this call: the retry loop is not involved
+		// when the executor runs directly on the writer.
+		_ = s.closeCallOnActor(inv, out, 1, 0)
+		return outcomeError{detail: out.Detail, retry: out.MayRetry}
+	}
+	return nil
 }
 
 func (s *Server) applyCheckpoint(path string) error {
@@ -285,45 +355,16 @@ func (s *Server) applyCheckpoint(path string) error {
 		return fmt.Errorf("no checkpoint to fork from")
 	}
 	files := s.Journal.Projected()
-	return s.Journal.Append(SnapshotRecord{
+	return s.World.commitFrame(s.Journal, SnapshotRecord{
 		V: FormatVersion, Kind: KindSnapshot,
 		ID: SnapshotID(latest.ID, files), Parent: latest.ID, At: s.Now(),
 		Origin: "checkpoint", Files: files,
 	})
 }
 
-func (s *Server) appendDelta(forward Change, backward Change, instruction, origin string) error {
-	latest, ok := s.Journal.LatestSnapshot()
-	if !ok {
-		return fmt.Errorf("no checkpoint to fork from")
-	}
-	frame := SnapshotRecord{
-		V:           FormatVersion,
-		Kind:        KindSnapshot,
-		ID:          DeltaID(latest.ID, []Change{forward}, []Change{backward}, instruction),
-		Parent:      latest.ID,
-		At:          s.Now(),
-		Origin:      origin,
-		Instruction: instruction,
-		Forward:     []Change{forward},
-		Backward:    []Change{backward},
-	}
-	if err := s.Journal.Append(frame); err != nil {
-		return err
-	}
-	if s.World.Dir == "" {
-		s.World.setFiles(s.Journal.Projected())
-	}
-	return nil
-}
-
 func (s *Server) appendEditFrame(path, body, base string) (string, error) {
-	latest, ok := s.Journal.LatestSnapshot()
-	if !ok {
+	if _, ok := s.Journal.LatestSnapshot(); !ok {
 		return "", fmt.Errorf("no checkpoint to fork from")
-	}
-	if base != "" && base != latest.ID {
-		return "", fmt.Errorf("%w: read %s, head is %s", errSuperseded, ShortID(base), ShortID(latest.ID))
 	}
 	current := s.Journal.Projected()
 	before, err := s.editBody(current, path)
@@ -331,20 +372,47 @@ func (s *Server) appendEditFrame(path, body, base string) (string, error) {
 		return "", err
 	}
 	cmd := minimalEdit(before, body)
-	if cmd.Kind == "none" {
-		return "nochange", nil
-	}
 	blob, err := s.Store.Put([]byte(body))
 	if err != nil {
 		return "", err
 	}
 	forward := Change{Path: path, Before: current[path], After: blob}
-	if forward.Before == forward.After {
-		return "nochange", nil
+
+	// A save that changes nothing is still an instruction: the caller asked for
+	// this body here, and "asked and nothing moved" is a different fact from
+	// "never asked". It enters the pool, produces no frame, and therefore adds no
+	// step to the timeline.
+	instruction := EditInstruction(path, cmd)
+	if cmd.Kind == "none" || forward.Before == forward.After {
+		instruction = "save " + path + " (unchanged)"
 	}
-	if err := s.appendDelta(forward, forward.Invert(),
-		EditInstruction(path, cmd), "edit"); err != nil {
-		return "", err
+
+	// A save is a write call, not a special edit handler: it is authorized,
+	// recorded and committed like any other capability use. We are already on
+	// the writer here, so the executor body runs directly.
+	inv := Invocation{
+		User:       "local",
+		Capability: CapabilityWrite,
+		Manifest:   "write@v1",
+		Paths:      []string{path},
+		Base:       base,
+		Origin:     "edit",
+	}
+	out := s.invokeOnActor(inv, instruction, []string{path, body}, nil)
+	if !out.Permitted() {
+		// Nothing else will conclude this call: the retry loop is not involved
+		// when the executor runs directly on the writer.
+		_ = s.closeCallOnActor(inv, out, 1, 0)
+		if out.Code == CodeSuperseded {
+			// The editor keeps its 409: this is the one failure the UI must show
+			// rather than swallow, because the user's text was computed from a
+			// world that has moved.
+			return "", fmt.Errorf("%w: %s", errSuperseded, out.Detail)
+		}
+		return "", outcomeError{detail: out.Detail, retry: out.MayRetry}
+	}
+	if !out.Mutated {
+		return "nochange", nil
 	}
 	return "ok", nil
 }

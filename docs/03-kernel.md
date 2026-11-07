@@ -1,48 +1,47 @@
-# Kernel v1：一条可运行的纵向切片
+# Kernel：一条可运行的纵向切片
 
-更新 2026-11-05。**这份是现状真值**，不是设计意图。
-
-> **2026-11-05 晚起：Python 实现冻结为语义参考，`go/` 是唯一活跃主干。**
-> 下面的模块表描述的是已冻结的 Python 版；Go 侧当前能力见 [ROADMAP](../ROADMAP.md)。
+更新 2026-11-08。**这份是现状真值**，不是设计意图。描述对象是 `go/`（Python 内核已冻结在 `archive/python-kernel.tar.gz`，只作语义参考）。
 
 ## 主干
 
-`输入 → 授权 → 受控读写 → 记录 → 独立核验`。默认只操作内存；落盘与 git 是显式接入。**没有设计的地方留白，不补默认值**。
+`指令 → 授权 → 受控读写 → 记录 → 独立核验`。默认只操作内存投影；落盘、导入、外部来源都是显式接入。**没有设计的地方留白，不补默认值**。
 
-内核接缝只有两个：指令文本进，执行记录出。界面把手势编译进这条缝，不发明第二套方言。
+内核接缝只有一个：指令文本进，执行记录出。界面把手势编译进这条缝，不发明第二套方言。
 
 ## 实现
 
 | 组 | 文件 | 负责 |
 |---|---|---|
-| L6 | `interface` `rows` `api` `server` `serve` `cli` | Gateway 装配、行的形状、路由、传输壳、只读 CLI |
-| 指令/心跳 | `command` `tick` `pulse` `engine` `changes` | 指令解析（纯函数）、HLC+UUIDv7 全局拍、常驻 engine |
-| 工具 | `tools/` `editing` `paths` `replay` | 13 个前缀、三种改法、目录投影、最小重放指令 |
-| 权限 | `permissions` `secrets` `access` `grants` | 三类策略、机密带、令牌→subject、grant 发/撤 |
-| 状态 | `state` `persist` `objects` `timeline` `tasks` | 快照、CAS、WAL、事实/动作、任务索引 |
-| 闭环 | `fork` `emitter` `backtest` | 快照 fork、事件发射、换工具重跑、diff、归因 |
-| 证据 | `facts` `evidence` | 哈希链、结构核验 |
+| 存储 | `store.go` | `format.json` v3、`journal.jsonl`（逐行 `seq` + `prev` 哈希链）、`objects/<sha256>`、重放投影、`Seek`、`Verify` |
+| 变更 | `world.go` `store.go` | 帧 = `forward` / `backward` 两列 diff + `backward_cmd`；提交前校验每个 `Before` 等于当前投影 |
+| 能力 | `cap_core.go` `cap_observe.go` `cap_write.go` `cap_edit.go` `cap_path.go` `cap_transform.go` | 16 个 impl：4 观察 + 9 改世界 + 3 个 read 臂；纯函数 translate / exec / inverse |
+| 执行 | `exec.go` | resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit / deny / fail / ok / closed` |
+| 重试 | `retry.go` | 按失败类（`Coded`）决定是否重试；指数退避 + equal jitter，5 次上限、8 秒预算 |
+| 并发 | `main.go` `kernel.go` | 单写者 actor：所有 mutation 发给唯一 goroutine，串行做「读投影 → 算 delta → 追加」 |
+| 时间 | `hlc.go` | 混合逻辑时钟 `(l, c)`；id 定宽可排序，`seq` 才是唯一的序 |
+| 注册 | `registry_*.go` | 20 个 pre-manifest、用户 manifest 落 `registry.json`、层级/谓词校验、T3 发射 |
+| 闭环 | `backtest.go` `brief.go` | 换一个变量重跑、配对 diff、四类 divergence、只读简报 |
+| 界面 | `ui.go` `main.go` `static/` | 三张脸（Assay / Edit / Brief）+ `/v1/*` 只读端点，htmx 局部交换 |
 
-2026-11-05 晚：统计/实验层与 `calls.py` 已剪除；按零调用方判据，内核已剪到头。
+撤销：逆元在**执行时**由该能力构造（`Capability.Inverse`），并以指令文本存进帧的 `backward_cmd`；重放这条文本要重新过一遍授权。逆元只有三种容器：`write <path> "<text>"`、`write_blob <path> <sha>`、`edit <line> <to> "<text>"`，加上 delete/restore/move 的自身形态。
 
-撤销：`commands.py` 写 forward/reverse 两张只增表，逆元在**执行时**由写工具构造；`rollback.py` 逆序重放，授权照判、被拒即停。快照不每步必存，`Gateway.open` 靠重放 forward 表回到当前。
+三层可逆保证，全部不依赖「文件」这个名词：**声明**（注册时缺逆元即 panic）、**表达**（逆元是同一文法的指令文本）、**回执**（把 `after` 交给逆元必须得到 `before`——`inverse_test.go` 逐原子跑）。
 
-十三个前缀：`read` / `list_dir` / `stat_path` / `stat_blob` + `write` / `edit` / `insert` / `delete_path` / `restore_path` / `move_path` / `copy_path` / `append` / `write_blob`。**执行类一个都没有**（`run_exec` 未落地）。行号统一 1-based。
+13 个原子前缀：`read` / `list_dir` / `stat_path` / `stat_blob` + `write` / `write_blob` / `edit` / `insert` / `append` / `copy_path` / `move_path` / `delete_path` / `restore_path`。**执行类一个都没有**（跑 argv 未落地）。行号统一 1-based。
 
 ## 分支细节：明确未实现（真值）
 
 | 留白 | 现状 |
 |---|---|
-| H5 机密不可读 | seam 在（`secrets` + `api` 读路径 + `ReadPolicy`），默认 `SecretScope.empty()` 不命中、无配置入口；工具返回值入记录前无判定 |
-| H6 内核不可改 | 五项语义各自成立，**没有一条测试**验「不存在绕过路径」，目前是纪律 |
+| 组合能力 | `registry_skel.go` 有 `Pred`/`Loop`/继承校验/发射路由；`resolve` 硬拒非 atomic |
+| H5 机密不可读 | `stub.go` 的 `H5Redact` 一律报错；无机密带配置，工具返回值入记录前无判定 |
+| H6 内核不可改 | 默认拒绝、CAS、只增日志都在，**没有一条测试**验「不存在绕过路径」，目前是纪律 |
 | X-14 裁决给人 | 现状相反：冲突反馈直接回发起方，无「报错给人」通道 |
-| 执行 / `edit` / `read` 分段 | 注册表只有 read/write；无 argv 执行路径；`read` 只返回全文 |
-| CAS 指纹二选一 | 契约写 `expected_sha256`，内核用 `expected_blob`，语义不同源 |
-| Goal / Eval / Policy 本体 | 连数据结构都没有 |
-| 重算（重新推理）本体 | 只有记录-重放，不假装已实现 |
-| 冻结窗 / 并发仲裁 / checkpoint 调度 / 被动监控 | 数据已在，判定与接线未做 |
-| 签名与时间戳验证 / Parquet 冷归档 | 未接 |
+| 权限 scope | `Grant.Paths` 有字段，无处校验 |
+| 用户 manifest 入历史 | `registry.json` 在 journal 之外，重放看不见它 |
+| AB 的缺口模型 | 只有对照表，没有 `Gap` 见证与异步搜索 |
+| broker / orchestrator | 单进程函数调用，无消息总线 |
+| read 分段 | `read` 接受 `offset`/`limit` 但返回全文（明说，不假装分页） |
+| 签名与时间戳验证 / 冷归档 | 未接 |
 
-其它留白（两层批、超时、语义冲突仲裁、OS 正向强制、pending 跨进程收敛）见历史版本。已落地的历史留白（tick 粒度索引、补偿执行）不再列为缺口。
-
-怎么跑：`uv run python -m pytest -q`；`uv run python -m mypy`；服务 `uv run python -m reassay.kernel --state .reassay --paths docs --bootstrap-grants --open`。
+怎么跑：`bash go/build.sh` → `go/reassay.exe -smoke`；服务 `./go/reassay.exe`（`http://127.0.0.1:8080`）；只读查看 `./go/reassay.exe -read <state>`；测试 `cd go && go test ./...`。

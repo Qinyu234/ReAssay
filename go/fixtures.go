@@ -47,7 +47,7 @@ var FixtureData = FixtureSet{
 		{"T-107", "audit grant window", "policy", "blocked"},
 	},
 	Dimensions: []FixtureDimension{
-		{"tool version", "read@1 / read@2 / read@3", "variable"},
+		{"tool version", "read@v1 / read@v2 / read@v3", "variable"},
 		{"input origin", "pin / acquire", "controlled"},
 		{"capability", "read (fixed)", "fixed"},
 	},

@@ -577,7 +577,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | base / template 推荐层 | §4.5 | 契约（非强制） | 按设计就不要求 shipped（→ L3） |
 | 单写者 actor + 并发模型 + OCC | §5.5 / §5.6 | 已落地 | `cmdCh`、`atomic.Pointer`、`Registry.update`、CAS pin → `superseded` 409；读写因果仅覆盖 model / human 简单冲突 |
 | A / B 方向权衡 + 统一 5min | §5.7 | 口径已裁定，部分未落地 | B 与 `Grant.ExpiresAt` 已落地；统一上界、pin 时效、breaking 显式时限未落地（→ I1 / I2） |
-| 校验信息模型 + `Verify` + `CorePaths` | §5.8 | 已落地 | `Journal.Verify` 9 类失败码 + State 面板；不重放、不执行指令 |
+| 校验信息模型 + `Verify` + `CorePaths` | §5.8 | 已落地 | `Journal.Verify` 10 类失败码（v0.7 增 `frame_without_instruction`）+ State 面板；不重放、不执行指令 |
 | checkpoint 致信与重建 | §5.9 | 链内已落地 / 链外待拍板（P1 已否决 v0.6.31） | `id_mismatch` / `anchor_mismatch` / 只读 `Rebuild()`；整体重算不可检出（→ P1） |
 | 实现基线稳定边界 | §5.10 | 已落地（结构） | `go/` 唯一主干 + 4 块 `archive/*.tar.gz`；无运行时 fingerprint |
 | 运行时安全基线 | §5.11 / §5.11.1 / §5.11.2 / §5.11.3 | 已落地 | 凭证门控 / channel 规范化 / blob id 校验 / 同源校验 / body 上界；含过时测试清单、三方对账判定、25 例定向变异、92.8% 覆盖补齐，以及 v0.6.28 对抗输入 + 压力负荷审计（5 处缺陷修复）、v0.6.29 确定性天花板判定、v0.6.30 并发持久化串行化修复（persistMu）、v0.6.31 否决并移除链外信任锚（P1） |
@@ -586,7 +586,9 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 
 ### 9.1.1 代码模块清单（与 §9.1 主题对照，消除漂移）
 
-§9.1 按主题列状态；下表把 `go/` 每个产品文件映射到其职责，确保权威索引覆盖全部代码（无孤儿文件、无未文档子系统）。标注「§9.1 已述」者即上表对应行；标注「此前未列入」者为 v0.6.29 reconcile 补登的真实子系统（先前 §9.1 只点名核心文件，导致代码长出子系统而 spec 滞后）。
+§9.1 按主题列状态；下表把 `go/` 每个产品文件映射到其职责，确保权威索引覆盖全部代码（无孤儿文件、无未文档子系统）。标注「§9.1 已述」者即上表对应行；标注「此前未列入」者为 v0.6.29 reconcile 补登的真实子系统（先前 §9.1 只点名核心文件，导致代码长出子系统而 spec 滞后）；标注「v0.7」者为 2026-11-08 按 [`docs/refactor/2026-11-07-agent-runtime-v1.md`](../refactor/2026-11-07-agent-runtime-v1.md) 落地后补登。
+
+现为 24 个产品文件（另 29 个 `*_test.go` 不列）。
 
 | 文件 | 职责 | 状态 |
 |---|---|---|
@@ -600,16 +602,27 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | registry_ui.go | 注册 / 确认 / breaking / emit / tombstone handler + doRegister | 已落地（§4.4.2 / #1–#6） |
 | backtest.go | **Backtest 引擎**：baseline/variant 双臂、divergence、report、PinnedInputs | 已落地（**§9.1 此前未列入**） |
 | world.go | World 抽象（Store 之上的文件世界）+ SeedDemo / SeedDemoGrants | 已落地（**§9.1 此前未列入**） |
-| variants.go | 内置工具变体注册表（read@1·2·3）+ LookupVariant | 已落地（**§9.1 此前未列入**） |
+| variants.go | 内置工具变体注册表（read@v1·v2·v3）+ LookupVariant | 已落地（**§9.1 此前未列入**） |
 | brief.go | brief / 会话视图 + compose / model（诚实 stub）handler | 已落地（**§9.1 此前未列入**） |
 | stub.go | Stub 类型 + H5Redact（拒绝 redact 的诚实 stub） | 已落地（**§9.1 此前未列入**） |
 | fixtures.go | UI 合成 fixture 数据集（仅布局，kernel 不记录） | 已落地（**§9.1 此前未列入**） |
 | smoke.go | 闭环冒烟 harness（runSmoke / scratch / smokeSeeded / smokeWorldDrift） | 已落地（**§9.1 此前未列入**） |
+| exec.go | 执行器：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；五态 `call` 记录 | 已落地（v0.7 §4） |
+| retry.go | 失败分类（`Coded`）、指数退避 + equal jitter、永久码表 | 已落地（v0.7 §4.2） |
+| hlc.go | 混合逻辑时钟：消息 id 的 `(l, c)`、定宽编码、从日志恢复 | 已落地（v0.7 §3.3） |
+| cap_core.go | 能力闭表 / `Permission` / `Request` / `Job` / `Mutation` / 指令文法 / 逆元容器 | 已落地（v0.7 §5.3） |
+| cap_observe.go | 4 个观察能力：`read`·`list_dir`·`stat_path`·`stat_blob` | 已落地（v0.7 §5.3） |
+| cap_write.go | 5 个内容写能力：`write`·`write_blob`·`edit`·`insert`·`append` | 已落地（v0.7 §5.3） |
+| cap_path.go | 4 个路径能力：`copy_path`·`move_path`·`delete_path`·`restore_path` | 已落地（v0.7 §5.3） |
+| cap_edit.go | 编辑纯函数（三种形态）+ 换行规范化 | 已落地（v0.7 §5.3） |
+| cap_transform.go | 3 个 read 臂的纯变换（AB 换臂用） | 已落地（v0.7 §5.3） |
 | ~~trust.go~~ | 链外信任锚（P1，v0.6.30 曾新增） | **已移除（v0.6.31 否决 P1，见 §9.2 P1 / §9.3 #13）** |
 
 ### 9.2 当前待办台账
 
 组：**P** 拍板阻塞（口径未定，禁止实现）· **I** 已裁定、待解禁实现 · **L** 明确延后（保持现状即可）· **E** 工程状态（非设计项）。
+
+> **2026-11-07 补充裁定（R1 / R2）**：用户裁定 ① registry 长期保留，定位为**工具注册**；② 产品承诺加入 **agent runtime**。据此，P2 / P3 的 **v0.7 子集**解禁：`Invocation` 契约、规则行 v1（`Level` → `rule_id`）、caps 逐跳自校验、执行记录（plan / decision / result）入 journal、registry 驱动工具解析。**仍未解禁**：完整授权矩阵的剩余项、MCP adapter、签名 / 两版本 shim、统一 5min 全量（I1）、pin 时效（I2）。实施范围、schema 与里程碑见 [`docs/refactor/2026-11-07-agent-runtime-v1.md`](../refactor/2026-11-07-agent-runtime-v1.md)；与本文冲突时，registry 语义以本文为准，执行记录 schema 以该重构文档为准。
 
 | ID | 组 | 待办 | 状态 / 前置 | 落点 |
 |---|---|---|---|---|
@@ -660,6 +673,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | 12 | **并发方向权衡（超时 / 延迟 / 吞吐）** | **已裁定（v0.6.16）**：并发无免费解，目标函数固定为 L0 回溯完整性 ≡ replay 确定性 > 延迟 > 吞吐；A 超时默认无（超界判「没有」，未响应≠同意）+ B 延迟换正确性（内部确定性路径宁慢不丢全序）。禁止 actor 内等待人类、禁止局部异步化；目标函数翻转须整体切换架构。**数值补充（v0.6.20）**：A 类上界统一 5min、单一常量不分类配置，pin 过期判 `superseded`；口径已裁定、运行时未落地（→ §9.2 I1 / I2）。边界与翻转条件见 §5.7 |
 | 13 | **链外信任根（防整体重算）** | **已否决（v0.6.31）**：v0.6.30 曾选定「独立 append-only anchor 文件」并实现为 `<state-root>/trust.anchor`（registry.json 哈希 + checkpoint ID，OpenServer 加载 fail-closed，闭合 v0.6.28 之 `registry.json` 注入缺口）。用户 v0.6.31 裁定否决：同盘同权限文件只提高改写成本、不构成密码学信任根，属无用机械，按「不留无用机械」原则移除（代码 `trust.go` / `trust_test.go` 删除，接线自 `store.go` / `main.go` / `registry_ui.go` 撤回，`persistMu` 并发修复保留）。v0.6.19「不新增落盘字段」 restrain 维持；未来钩子仍为 ① human-confirm 锚 / ② 外部签名 / ③ WORM |
 | 14 | **授权矩阵落地范围** | **待拍板（v0.6.21）**：① `kernel.Grant` 与 `Manifest.AuthConfirm` 是否合并为一张带 TTL / 撤销 / `human_call` 来源的授权表（合并会动 `Denial*` 5 类契约测试）② `Level` 是否退役为 `rule_id`（影响 `EmissionRecord` / UI 断言）③ waiver 是否仅限 L0 ④ `ExternalVeto` 是否从模板 ID 列表升级为规则行；⑤ **是否解禁触发统一的代码落地**：`Invocation` 契约 + 注册工具与 HTTP 解耦 + MCP adapter（会动 `doRegister` 签名及 UI handler）。口径已定（v0.6.22 / v0.6.23）：**一个注册工具、多个 trigger（UI / MCP / worker 只是 transport）**；**human/model 主体对称**；**「只有人类能扩权」是可替换的保守策略行，非 Invariant**；借矩阵结构、授权代数与「授权规则与主体类别解耦」，不借的是「grant 为可事后改写的游离元数据」（本系统须与 effect 同序入 journal）。**用户明确：实现机制尚未想好，本轮只固化逻辑模式，不预设机制、不写运行时代码**；矩阵、触发统一、主体对称均为契约（→ §9.2 P2 / P3） |
+| 15 | **registry 定位与 agent runtime** | **已裁定（2026-11-07）**：① registry 不是可选清单，是**工具注册**，长期保留并接管执行解析；② 产品承诺加入 **agent runtime**（run / plan / decision / result / planner）。据此解禁 P2 / P3 的 v0.7 子集（见 §9.2 顶部补充裁定），完整矩阵、MCP、签名、I1 / I2 仍待办。实施依据：[`docs/refactor/2026-11-07-agent-runtime-v1.md`](../refactor/2026-11-07-agent-runtime-v1.md) |
 
 ---
 

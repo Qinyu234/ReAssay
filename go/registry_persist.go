@@ -8,14 +8,42 @@ import (
 	"sort"
 )
 
+// seedPreRegistry is the closed pre-registry: manifests the host ships with.
+// Each one names a builtin impl; a manifest whose impl is not in the table is
+// declared-only and refuses to run (see builtins.go). The demo read variants
+// live here too, so there is exactly one table of capabilities — the registry —
+// rather than a parallel list beside it.
 func seedPreRegistry() *Registry {
 	r := NewRegistry()
 	for _, m := range []Manifest{
-		{ID: "tool.fetch@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "builtin:http", Determinism: "impure", SideEffects: []string{"network"}}},
-		{ID: "tool.fs_read@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "builtin:fs", Determinism: "pure"}},
-		{ID: "tool.fs_write@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "builtin:fs", Determinism: "impure", SideEffects: []string{"fs_write"}}},
+		{ID: "read@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "read.echo", Determinism: "pure", Abstraction: "returns the observed bytes verbatim. The baseline."}},
+		{ID: "read@v2", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "read.upper", Determinism: "pure", Abstraction: "upper-cases the observed bytes. One variable: case."}},
+		{ID: "read@v3", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "read.trim", Determinism: "pure", Abstraction: "trims the observed bytes. One variable: whitespace."}},
+		{ID: "write@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "write", Determinism: "impure", SideEffects: []string{"fs_write"}, Abstraction: "replaces a path's bytes. The commit produces the change, not the transform."}},
+
+		// The rest of the ported capability set. Each is one impl, so a grant on
+		// "<prefix>@v1" names exactly one behaviour.
+		{ID: "edit@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "edit", Determinism: "pure", SideEffects: []string{"fs_write"}, Abstraction: "string replace or line span"}},
+		{ID: "insert@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "insert", Determinism: "pure", SideEffects: []string{"fs_write"}, Abstraction: "insert one line at a 1-based position"}},
+		{ID: "append@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "append", Determinism: "pure", SideEffects: []string{"fs_write"}, Abstraction: "append text to the end, adding no newline"}},
+		{ID: "write_blob@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "write_blob", Determinism: "pure", SideEffects: []string{"fs_write"}, Abstraction: "put stored bytes at a path (content-address container)"}},
+		{ID: "copy_path@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "copy_path", Determinism: "pure", SideEffects: []string{"fs_write"}, Abstraction: "copy a file; content is not stored twice"}},
+		{ID: "move_path@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "move_path", Determinism: "pure", SideEffects: []string{"fs_write"}, Abstraction: "rename or move; no overwrite by default"}},
+		{ID: "delete_path@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "delete_path", Determinism: "pure", SideEffects: []string{"fs_write"}, Abstraction: "remove a name; the bytes stay recoverable as a tombstone"}},
+		{ID: "restore_path@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "restore_path", Determinism: "pure", SideEffects: []string{"fs_write"}, Abstraction: "lift a tombstone; content is exactly what it was"}},
+		{ID: "list_dir@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "list_dir", Determinism: "pure", Abstraction: "direct children of a projected prefix"}},
+		{ID: "stat_path@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "stat_path", Determinism: "pure", Abstraction: "file blob and size, or prefix children"}},
+		{ID: "stat_blob@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "stat_blob", Determinism: "pure", Abstraction: "content address lookup in the object store"}},
+
+		// The alias tier: names a client may speak before the host ships the real
+		// thing. fetch/ui/model name an impl the table does not carry, so they
+		// are registered, visible, and refuse to run (ErrNoImpl). fs_read and
+		// fs_write alias read/write, so they already run.
+		{ID: "tool.fetch@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "http", Determinism: "impure", SideEffects: []string{"network"}}},
+		{ID: "tool.fs_read@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "read", Determinism: "pure"}},
+		{ID: "tool.fs_write@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "write", Determinism: "impure", SideEffects: []string{"fs_write"}}},
 		{ID: "ui.assay@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "ui", Determinism: "pure"}},
-		{ID: "model.call@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "builtin:model", Determinism: "impure", SideEffects: []string{"model"}}},
+		{ID: "model.call@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "model", Determinism: "impure", SideEffects: []string{"model"}}},
 	} {
 		r.RegisterPre(m)
 	}

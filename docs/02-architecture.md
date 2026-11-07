@@ -1,6 +1,6 @@
 # Reassay 抽象层级与模块边界
 
-更新 2026-11-05。层级＝复杂度的包装，不是模块清单。
+更新 2026-11-08。层级＝复杂度的包装，不是模块清单。
 
 ## 主干
 
@@ -22,15 +22,15 @@
 
 ## 实现
 
-| 层 | 模块 |
+| 层 | 模块（Go 主干，`go/*.go`） |
 |---|---|
-| L2 | `state.py` `objects.py` `persist.py`（append-only JSONL + git blob 对象库）；PG 后端 2026-11-04 已删 |
-| L3 | `actions.py`（三态）、`tick.py` `pulse.py` `engine.py`（两次一组、每次看起跳）、`budget.py` |
-| L4 | `tools/` 目录即注册表（一前缀一文件，写工具自带 `inverse()`）、`grants.py` `permissions.py` `secrets.py` |
-| L5 | `facts.py` `evidence.py` `git_history.py` `commands.py` `rollback.py` |
-| L6 | `api.py` → `server.py` → `serve.py`，`web/dist`，`access.py` 令牌→subject |
+| L2 | `store.go`（append-only JSONL + 内容寻址对象库）、`world.go`（投影与提交） |
+| L3 | `main.go` 的单写者 actor（`cmdCh` + `run`）、`retry.go`（失败三态与退避） |
+| L4 | 能力闭表在 `cap_*.go`（注册表 = `capabilityTable`；写能力自带 `Inverse`）、`registry_*.go`（manifest / 授权范围）、`kernel.go` 的 `Authorizer` |
+| L5 | `store.go` 的 `Verify` / `Seek` / 帧池、`exec.go`（调用记录）、`hlc.go`（消息 id） |
+| L6 | `main.go` 路由 → `ui.go` / `brief.go` / `registry_ui.go`，`static/` 经 `go:embed` 进单 exe；**无 token 层**（只绑 127.0.0.1） |
 
-依赖方向由 `tests/test_module_boundaries.py` 静态钉住：`api` 不碰 socket、`server` 无 `main`、`rows` 不认识 `Gateway`、`command` 不认识 `Instruction`。
+依赖方向由测试钉住（单 package，没有跨包可见性）：`cap_*.go` 只拿 `Job`、不认识 `Server`；`exec.go` 是唯一调 `cap.Exec` 的地方；`store.go` 不认识能力。
 
 ## 分支细节
 

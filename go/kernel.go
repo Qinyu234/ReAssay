@@ -30,7 +30,7 @@ func SnapshotID(parent string, files map[string]string) string {
 
 func DeltaID(parent string, forward, backward []Change, instruction string) string {
 	digest := sha256.New()
-	digest.Write([]byte("reassay/frame/v2\n"))
+	digest.Write([]byte("reassay/frame/v3\n"))
 	digest.Write([]byte(parent))
 	digest.Write([]byte{'\n'})
 	digest.Write([]byte(instruction))
@@ -123,15 +123,20 @@ const (
 	DenialExpired   Denial = "expired"
 	DenialNotCausal Denial = "not_causal"
 	DenialApprover  Denial = "no_approver"
+	DenialExhausted Denial = "exhausted"
 )
 
 type Grant struct {
 	V          int      `json:"v"`
 	Kind       string   `json:"kind"`
+	Seq        uint64   `json:"seq,omitempty"`
+	Prev       string   `json:"prev,omitempty"`
 	GrantID    string   `json:"grant_id"`
+	User       string   `json:"user_id"`
 	Capability string   `json:"capability"`
 	Version    string   `json:"version"`
 	Paths      []string `json:"paths,omitempty"`
+	MaxUses    int      `json:"max_uses,omitempty"`
 	IssuedBy   string   `json:"issued_by"`
 	IssuedAt   int64    `json:"issued_at"`
 	ExpiresAt  int64    `json:"expires_at"`
@@ -147,13 +152,28 @@ func (d Denied) Error() string {
 	return fmt.Sprintf("%s: %s", d.Denial, d.Detail)
 }
 
+// Kind is the denial class, so a record can say why it was refused without a
+// reader having to parse the sentence.
+func (d Denied) Kind() string { return string(d.Denial) }
+
 func deny(code Denial, format string, args ...any) error {
 	return Denied{Denial: code, Detail: fmt.Sprintf(format, args...)}
 }
 
 func (g Grant) Authorize(tool Tool, checkpointAt, at int64) error {
+	return g.AuthorizeFor("", tool, checkpointAt, at, 0)
+}
+
+// AuthorizeFor adds the two things a call needs beyond the tool itself: who is
+// calling, and how many uses the grant has already been charged. Uses are
+// derived from history, never stored, so a grant cannot drift from the calls
+// that spent it.
+func (g Grant) AuthorizeFor(user string, tool Tool, checkpointAt, at int64, used int) error {
 	if g.RevokedAt != 0 && at >= g.RevokedAt {
 		return deny(DenialExpired, "grant %s revoked at %d", g.GrantID, g.RevokedAt)
+	}
+	if g.User != "" && user != "" && g.User != user {
+		return deny(DenialNoGrant, "grant %s is for %q, call is from %q", g.GrantID, g.User, user)
 	}
 	if g.Capability != tool.Capability() {
 		return deny(DenialNoGrant, "grant covers capability %q, tool is %q", g.Capability, tool.Capability())
@@ -172,6 +192,9 @@ func (g Grant) Authorize(tool Tool, checkpointAt, at int64) error {
 	}
 	if g.IssuedAt > checkpointAt {
 		return deny(DenialNotCausal, "grant issued at %d, but the checkpoint it would explain is %d", g.IssuedAt, checkpointAt)
+	}
+	if g.MaxUses > 0 && used >= g.MaxUses {
+		return deny(DenialExhausted, "grant %s allows %d use(s), %d already spent", g.GrantID, g.MaxUses, used)
 	}
 	return nil
 }

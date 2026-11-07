@@ -36,6 +36,14 @@ type Server struct {
 	Settings Settings
 	Breaking atomic.Bool
 
+	// Retry bounds automatic retries of a failed execution. A test replaces the
+	// seams; production runs DefaultRetry.
+	Retry RetryPolicy
+
+	// Clock stamps message ids. It is a hybrid logical clock, so an id never
+	// goes backwards even when the wall clock does.
+	Clock *HLC
+
 	cmdCh     chan *editCmd
 	quit      chan struct{}
 	closeOnce sync.Once
@@ -58,9 +66,14 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 	server := &Server{
 		Store: store, Journal: journal, World: world, Now: now,
 		Fixtures: os.Getenv("REASSAY_FIXTURES") != "off",
+		Retry:    DefaultRetry(),
+		Clock:    &HLC{},
 		cmdCh:    make(chan *editCmd, 64),
 		quit:     make(chan struct{}),
 	}
+	// The clock resumes from the last id the log issued, so a restart cannot
+	// reissue a name history already holds.
+	server.Clock.Seed(journal.LastMessageID(), now())
 
 	reg := seedPreRegistry()
 	regPath := filepath.Join(root, "registry.json")
@@ -76,8 +89,11 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 	}
 	server.Settings = settings
 
+	// Seed the demo world only when no mount is given. A mount is the sole
+	// source of a mounted deployment: injecting demo files beside imported
+	// ones would put files in history that nobody imported.
 	snapshot, ok := journal.LatestSnapshot()
-	if !ok {
+	if !ok && worldDir == "" {
 		snapshot, err = SeedDemo(store, journal, now())
 		if err != nil {
 			return nil, fmt.Errorf("seed: %w", err)
@@ -87,15 +103,50 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 		}
 	}
 
-	if worldDir == "" {
-		world.setFiles(journal.Projected())
-	}
+	world.setFiles(journal.Projected())
 	server.runWG.Add(1)
 	go func() {
 		defer server.runWG.Done()
 		server.run()
 	}()
+
+	// A -world directory is an import source, not the world. Its contents
+	// become history once, through importWorld, and only if they differ from
+	// whatever is already committed. Later edits on disk change nothing
+	// (I-R5): the world is what the journal says it is.
+	if worldDir != "" {
+		if err := server.importWorld(); err != nil {
+			server.Close()
+			return nil, fmt.Errorf("import from %s: %w", worldDir, err)
+		}
+	}
 	return server, nil
+}
+
+// importWorld commits the mounted directory's contents as the seed frame, and
+// only as the seed frame. Once the journal has any frame, the world is what
+// the journal says it is: a later disk edit is invisible by design (I-R5) and
+// may only enter history through an explicit action, never through startup.
+func (s *Server) importWorld() error {
+	read, err := s.World.Read()
+	if err != nil {
+		return err
+	}
+	return s.mutate(func() error {
+		if _, seeded := s.Journal.LatestSnapshot(); seeded {
+			return nil
+		}
+		// A mount with nothing readable commits nothing. Writing an empty seed
+		// frame would let a broken deployment look initialised.
+		if len(read) == 0 {
+			return nil
+		}
+		return s.World.commitFrame(s.Journal, SnapshotRecord{
+			V: FormatVersion, Kind: KindSnapshot,
+			ID: SnapshotID("", read), Parent: "",
+			At: s.Now(), Origin: "import", Files: read,
+		})
+	})
 }
 
 func (s *Server) checkpointAt(snapshot SnapshotRecord) int64 { return snapshot.At }
@@ -212,7 +263,7 @@ func (s *Server) runBacktest(request backtestRequest) (Report, error) {
 		return Report{}, err
 	}
 
-	if err := s.record(report, now); err != nil {
+	if err := s.mutate(func() error { return s.record(report, now) }); err != nil {
 		return report, fmt.Errorf("record: %w", err)
 	}
 	return report, nil
@@ -297,6 +348,8 @@ func writeError(w http.ResponseWriter, err error) {
 	writeJSON(w, status, map[string]any{"error": code, "detail": err.Error()})
 }
 
+const maxRequestBody = 1 << 20
+
 func guardStateChangingRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -319,7 +372,7 @@ func guardStateChangingRequests(next http.Handler) http.Handler {
 		if r.Body == nil {
 			r.Body = http.NoBody
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -427,7 +480,7 @@ func (s *Server) handler() http.Handler {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unreadable_body"})
 			return
