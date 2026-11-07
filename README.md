@@ -23,7 +23,7 @@ State is a directory: `format.json` + `journal.jsonl` + `objects/`. No runtime d
 
 ## Model
 
-Capabilities are T0–T3 manifests declared via predicates; one registration tool, multiple triggers (UI / MCP / worker) — see spec §4.4.2.
+Capabilities are atomic manifests resolved through one closed table (`capabilityTable`); a manifest names an implementation and is authorized by capability + version + path scope. One trigger exists today: HTTP/UI (`/v1/commands`). MCP and worker triggers are not implemented.
 Every world change goes through one executor: resolve → authorize → record the instruction → record the permit → run → record the frame → record the conclusion. A refusal is recorded too.
 A capability that can move the world must declare, at registration, how to undo it — as a command in the same grammar, so the inverse can be replayed and re-authorized.
 Writes are serialized (single-writer actor, immutable registry snapshots); reads are concurrent.
