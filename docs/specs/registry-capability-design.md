@@ -517,7 +517,11 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 
 **通过的压力切面（无需修代码，作为回归护栏）**：1200 帧长链的 `Verify` / `Seek` / `FrameFilesAll` / `Rebuild` 一致性；6 类畸形帧（parent / id / inverse 长度与内容 / before / CorePaths）均被 `Verify` 点名；32 路并发 CAS 恰好 1 胜 31 `superseded` 且只追加 1 帧；40 路注册表 COW 并发读写无丢失；同 id 24 路竞争仅 1 个赢家；64 KiB 表单精确边界（恰好 / +1 / 远超）；24 路并发 `SaveUser` 无截断且可回读；24 路并发 `Close` + `dispatch` 无 panic 无挂起；16×8 混合 HTTP 负载下 `Verify` / `Projected≡Rebuild` / 无 fork / 内存与盘一致；12×12 重复编辑帧链完整；1000 条批量注册表加载与持久化往返；畸形 journal 5 类（含 8 MiB 超长行）全 fail-closed；畸形 registry 6 类容错；manifest 字段 HTML 转义；70 KB 表单被 64 KiB 上界拒绝。
 
-**基线**：全量 `go test -cover` 92.3%（`go tool cover -func` total 92.5%）；`go vet` / `gofmt -l` / `git diff --check` 干净。长时脚本见 §9.2 E7。
+**基线**：全量 `go test -cover` 93.9%（`go tool cover -func` total 93.9%）；`go vet` / `gofmt -l` / `git diff --check` 干净。长时脚本见 §9.2 E7。
+
+**确定性覆盖率天花板（v0.6.29 判定）**：残余 sub-90% 全部属于「不可补」类别，非确定性可触发的分支已全部覆盖——① `main` 0%（进程入口，不可测）；② `smoke.go` 66–75%（冒烟 harness 自身，环境回退分支不可确定性触发，真实天花板）；③ L6 写盘 / fs 故障注入（按 §5.11 不补 flaky 测试）：`store.go` 的 `Append` 72.2% / `writeFileAtomic` 66.7% / `OpenStore` 87.5% / `OpenServer` 88.2%，以及 `record` 88.9% / `SeedDemo` 79.3% / `SeedDemoGrants` 87.5% / `runBaseline` 88.9% / `renderEditUndo` 88.2% / `renderEditCheckpoint` 85.7% 的写盘或 `Store.Put` 错误分支；④ `dispatchAt` 87.5% 的「关闭中」竞态分支（`<-s.quit` 在 send/receive 之间命中，属 race，不可确定性触发）；⑤ 三处冗余防御死代码（不可达，不强行覆盖）：`Emit` 430-432、`ValidateInheritance` 319-321（与 `inheritanceChainError` 293-296 同错误信息、先判，故不可达）、`readState` 的 `filepath.Glob` 错误分支（静态 pattern 永不为错）。
+
+**soak-20261107-132942 复盘（40 全量轮，FULL=40/SHUFFLE=6/ATTACK=150/FUZZ=120s）**：轮次 1–35 全 PASS；轮次 36–38 报 `[build failed]`、39–40 报 `TestCoverageEditUndoCheckpointBranches` / `TestCoverageV1BacktestsHandler` 各 1 例失败。三方对账结论：**非产品缺陷**——该 soak 在本会话编辑 `coverage_extra_test.go` 期间并发启动，36–38 命中正在改写的编译中断态，39–40 命中尚未把「303→`ErrUseLastResponse` 不跟随重定向」「403→400」两处断言改定的旧态；冻结当前（已提交 `3d838ce`）后重跑 3 轮全量 + 攻击压力 + 9 路 fuzz 全绿。教训：**soak 必须跑在冻结 / 已提交态上，不可边改边跑**；长跑前先 `git commit` 或另开干净工作树。
 
 ---
 
@@ -576,7 +580,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | 校验信息模型 + `Verify` + `CorePaths` | §5.8 | 已落地 | `Journal.Verify` 9 类失败码 + State 面板；不重放、不执行指令 |
 | checkpoint 致信与重建 | §5.9 | 链内已落地 / 链外待拍板 | `id_mismatch` / `anchor_mismatch` / 只读 `Rebuild()`；整体重算不可检出（→ P1） |
 | 实现基线稳定边界 | §5.10 | 已落地（结构） | `go/` 唯一主干 + 4 块 `archive/*.tar.gz`；无运行时 fingerprint |
-| 运行时安全基线 | §5.11 / §5.11.1 / §5.11.2 / §5.11.3 | 已落地 | 凭证门控 / channel 规范化 / blob id 校验 / 同源校验 / body 上界；含过时测试清单、三方对账判定、25 例定向变异、92.5% 覆盖补齐，以及 v0.6.28 对抗输入 + 压力负荷审计（5 处缺陷修复） |
+| 运行时安全基线 | §5.11 / §5.11.1 / §5.11.2 / §5.11.3 | 已落地 | 凭证门控 / channel 规范化 / blob id 校验 / 同源校验 / body 上界；含过时测试清单、三方对账判定、25 例定向变异、93.9% 覆盖补齐，以及 v0.6.28 对抗输入 + 压力负荷审计（5 处缺陷修复）与 v0.6.29 确定性天花板判定 |
 | contract versioning | §6 | 契约（部分落地） | 编辑发新版 / `Supersedes` / 墓碑已落地（§6.7）；pin major + shim、两版本规则、签名校验未落地（→ I5） |
 | dsh 映射 / 既有资产接缝 | §7 / §8 | 说明性 | 无待办 |
 
