@@ -25,7 +25,7 @@ SKIP_MUTATION=1 bash go/quality.sh   # 只跑前四段
 CC_ALL=1 bash go/quality.sh          # 打印每个函数的环复杂度
 ```
 
-Windows 上 `bash` 可能指向 WSL（那里没有这套工具链）。用 Git Bash 跑：
+CI 跑同一套东西：`.github/workflows/quality.yml`（ubuntu + windows）每次推与 Pull Request 跑前四段，main 与手动触发加跑变异体。本地没有 CI runner 时用 Git Bash。Windows 上 `bash` 可能指向 WSL（那里没有这套工具链）：
 
 ```powershell
 & "C:\Program Files\Git\bin\bash.exe" go/quality.sh
@@ -35,7 +35,7 @@ Windows 上 `bash` 可能指向 WSL（那里没有这套工具链）。用 Git B
 - 变异：`go/mutation_test.go`，`REASSAY_MUTATE=1 go test -run TestMutants .`。先跑一次未变异的副本确认基线是绿的（否则「全都被杀死」可能只是副本本身跑不起来），再把每个变异体打到 `.tools/mutwork-<pid>/` 里的独立副本，4 路并行；工作树不动
 - 环复杂度：`go/cc_test.go`，随普通 `go test` 一起跑，`-v` 时打印。**它是报告不是闸门**：复杂函数是重构候选，不是测试失败
 
-现状（2026-11-08）：26 个生产文件 7,935 行 / 32 个测试文件、285 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.6%**；变异体 11 个（4 路并行，全杀）。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
+现状（2026-11-08）：26 个生产文件 8,006 行 / 32 个测试文件、285 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.5%**；变异体 11 个（4 路并行，全杀）。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
 
 按问题的分布：
 
@@ -47,7 +47,7 @@ Windows 上 `bash` 可能指向 WSL（那里没有这套工具链）。用 Git B
 | 投递停在哪儿 | `broker_test.go`（queued / in_flight / settled、死信） |
 | 并发会不会 fork | `concurrency_test.go`、`stress_test.go` |
 | 任意输入下不 panic | `fuzz_test.go`（9 个目标）、`attack_test.go` |
-| 哪些函数该拆 | `cc_test.go`（当前最高：`Verify` 30、`smokeImportSource` 28、`invokeOnActor` 22） |
+| 哪些函数该拆 | `cc_test.go`（当前最高：`smokeImportSource` 28、`invokeOnActor` 22、`handler`/`index` 21；`Verify` 曾是 30，已拆成四问） |
 | 列表是不是 O(n) | `bench_test.go` |
 
 ## 分支细节

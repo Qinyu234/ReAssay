@@ -222,7 +222,7 @@ func TestConcurrentEditsStress(t *testing.T) {
 	}
 }
 
-func verifyChain() []SnapshotRecord {
+func sampleChain() []SnapshotRecord {
 	first := Change{Path: "a.md", Before: "blob-a0", After: "blob-a1"}
 	second := Change{Path: "notes.md", After: "blob-n1"}
 	third := Change{Path: "go/store.go", Before: "blob-g0", After: "blob-g1"}
@@ -242,7 +242,7 @@ func verifyChain() []SnapshotRecord {
 }
 
 func verifyCheckpointChain() []SnapshotRecord {
-	frames := verifyChain()
+	frames := sampleChain()
 	world := map[string]string{"a.md": "blob-a1", "go/store.go": "blob-g1", "notes.md": "blob-n1"}
 	parent := frames[len(frames)-1].ID
 	return append(frames, SnapshotRecord{V: FormatVersion, Kind: KindSnapshot,
@@ -259,7 +259,7 @@ func hasIssue(res VerifyResult, code string) bool {
 }
 
 func TestVerifyCleanChain(t *testing.T) {
-	res := (&Journal{snapshots: verifyChain()}).Verify(nil)
+	res := (&Journal{snapshots: sampleChain()}).Verify(nil)
 	if !res.OK() {
 		t.Fatalf("clean chain must verify, got %+v", res.Issues)
 	}
@@ -269,7 +269,7 @@ func TestVerifyCleanChain(t *testing.T) {
 }
 
 func TestVerifyCorePathChanged(t *testing.T) {
-	j := &Journal{snapshots: verifyChain()}
+	j := &Journal{snapshots: sampleChain()}
 	for _, paths := range [][]string{{"go"}, {"go/store.go"}, {"a.md"}} {
 		if !hasIssue(j.Verify(paths), IssueCoreCode) {
 			t.Fatalf("core path %v must be reported", paths)
@@ -281,7 +281,7 @@ func TestVerifyCorePathChanged(t *testing.T) {
 }
 
 func TestVerifyParentBreak(t *testing.T) {
-	frames := verifyChain()
+	frames := sampleChain()
 	frames[2].Parent = "bogus"
 	if !hasIssue((&Journal{snapshots: frames}).Verify(nil), IssueParent) {
 		t.Fatal("a broken parent link must be reported")
@@ -289,7 +289,7 @@ func TestVerifyParentBreak(t *testing.T) {
 }
 
 func TestVerifyInverseMismatch(t *testing.T) {
-	frames := verifyChain()
+	frames := sampleChain()
 	frames[1].Backward = []Change{{Path: "a.md", Before: "blob-a1", After: "wrong"}}
 	res := (&Journal{snapshots: frames}).Verify(nil)
 	if !hasIssue(res, IssueInverse) || !hasIssue(res, IssueReplay) {
@@ -298,7 +298,7 @@ func TestVerifyInverseMismatch(t *testing.T) {
 }
 
 func TestVerifyForwardBeforeMismatch(t *testing.T) {
-	frames := verifyChain()
+	frames := sampleChain()
 	frames[1].Forward = []Change{{Path: "a.md", Before: "wrong", After: "blob-a1"}}
 	frames[1].Backward = []Change{frames[1].Forward[0].Invert()}
 	if !hasIssue((&Journal{snapshots: frames}).Verify(nil), IssueBefore) {
@@ -319,7 +319,7 @@ func TestVerifyCheckpointFrame(t *testing.T) {
 }
 
 func TestVerifyIsReadOnly(t *testing.T) {
-	j := &Journal{snapshots: verifyChain()}
+	j := &Journal{snapshots: sampleChain()}
 	if !hasIssue(j.Verify([]string{"go"}), IssueCoreCode) {
 		t.Fatal("core path check did not run")
 	}
@@ -329,13 +329,13 @@ func TestVerifyIsReadOnly(t *testing.T) {
 }
 
 func TestVerifyFrameCommitment(t *testing.T) {
-	frames := verifyChain()
+	frames := sampleChain()
 	frames[1].Forward[0].After = "blob-forged"
 	frames[1].Backward[0].Before = "blob-forged"
 	if !hasIssue((&Journal{snapshots: frames}).Verify(nil), IssueCommitment) {
 		t.Fatal("a delta frame whose content no longer matches its id must be reported")
 	}
-	seed := verifyChain()
+	seed := sampleChain()
 	seed[0].Files["a.md"] = "blob-forged"
 	if !hasIssue((&Journal{snapshots: seed}).Verify(nil), IssueCommitment) {
 		t.Fatal("a checkpoint whose files no longer match its id must be reported")
@@ -356,7 +356,7 @@ func TestVerifyCheckpointMustMatchRebuiltWorld(t *testing.T) {
 }
 
 func TestRebuildMatchesProjectedState(t *testing.T) {
-	j := &Journal{snapshots: verifyChain()}
+	j := &Journal{snapshots: sampleChain()}
 	world := j.Rebuild()
 	want := map[string]string{"a.md": "blob-a1", "go/store.go": "blob-g1", "notes.md": "blob-n1"}
 	if !sameFiles(world, want) {
@@ -375,7 +375,7 @@ func TestRebuildMatchesProjectedState(t *testing.T) {
 }
 
 func TestVerifyCannotDetectFullChainRecompute(t *testing.T) {
-	frames := verifyChain()
+	frames := sampleChain()
 	frames[1].Forward[0].After = "blob-forged"
 	frames[1].Backward[0].Before = "blob-forged"
 	for i := 1; i < len(frames); i++ {

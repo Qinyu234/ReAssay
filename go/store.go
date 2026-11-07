@@ -582,6 +582,23 @@ func protectedPath(path string, corePaths []string) bool {
 	return false
 }
 
+// verifyIssues is the append list each stage writes into, so a stage reads as the
+// question it asks rather than as slice plumbing.
+type verifyIssues []VerifyIssue
+
+func (v *verifyIssues) add(frame int, code, detail string) {
+	*v = append(*v, VerifyIssue{Frame: frame, Code: code, Detail: detail})
+}
+
+// Verify walks the log and reports what does not add up.
+//
+// It asks five separate questions, and they are separate functions because a
+// later answer is only meaningful if the earlier one held: is the chain the chain
+// (verifyChain), does every frame name something that was asked for
+// (verifyRequested), is the inverse the exact inverse (verifyInverse), do the
+// forward columns and checkpoints agree with the world they describe
+// (verifyFrames), and does replaying backwards land where the frames say it
+// should (verifyReplay).
 func (j *Journal) Verify(corePaths []string) VerifyResult {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -590,10 +607,46 @@ func (j *Journal) Verify(corePaths []string) VerifyResult {
 	if len(frames) == 0 {
 		return res
 	}
-	add := func(frame int, code, detail string) {
-		res.Issues = append(res.Issues, VerifyIssue{Frame: frame, Code: code, Detail: detail})
+	res.Issues = append(res.Issues, verifyChain(frames)...)
+	res.Issues = append(res.Issues, j.verifyRequested(frames)...)
+	res.Issues = append(res.Issues, verifyInverse(frames)...)
+	forward, checkpoints, issues := verifyFrames(frames, corePaths)
+	res.Issues = append(res.Issues, issues...)
+	res.Issues = append(res.Issues, verifyReplay(frames, forward, checkpoints)...)
+	res.Anchors = len(checkpoints)
+	if j.projected != nil {
+		res.Rebuilt = true
+		if rebuilt := j.rebuildLocked(); !sameFiles(rebuilt, j.projected) {
+			res.Issues = append(res.Issues, VerifyIssue{
+				Frame: len(frames) - 1, Code: IssueRebuild,
+				Detail: "reconstructed world differs from the projected state",
+			})
+		}
 	}
-	// The pool explains frames, so a diff frame must name a call the pool holds.
+	return res
+}
+
+// verifyChain: a frame's id must commit to its own content, and its parent must be
+// the frame before it. This is the only stage that looks at nothing but the frames.
+func verifyChain(frames []SnapshotRecord) []VerifyIssue {
+	var issues verifyIssues
+	for i, f := range frames {
+		if want := frameCommitment(f); f.ID != want {
+			issues.add(i, IssueCommitment,
+				fmt.Sprintf("id %s, content commits to %s", ShortID(f.ID), ShortID(want)))
+		}
+		if i > 0 && f.Parent != frames[i-1].ID {
+			issues.add(i, IssueParent,
+				fmt.Sprintf("parent %s, previous %s", ShortID(f.Parent), ShortID(frames[i-1].ID)))
+		}
+	}
+	return issues
+}
+
+// verifyRequested: the frames are an index over the instruction pool, so a diff
+// frame has to name a call the pool holds. A change nobody asked for is not
+// evidence of anything.
+func (j *Journal) verifyRequested(frames []SnapshotRecord) []VerifyIssue {
 	known := make(map[string]bool, len(j.commands)+len(j.calls))
 	for _, command := range j.commands {
 		known[command.CallID] = true
@@ -601,58 +654,84 @@ func (j *Journal) Verify(corePaths []string) VerifyResult {
 	for _, call := range j.calls {
 		known[call.CallID] = true
 	}
+	var issues verifyIssues
+	for i, f := range frames {
+		if f.Files == nil && f.CallID != "" && !known[f.CallID] {
+			issues.add(i, IssueOrphanFrame,
+				fmt.Sprintf("frame names call %s, which is not in the instruction pool", f.CallID))
+		}
+	}
+	return issues
+}
+
+// verifyInverse: the backward column must be the exact inverse of the forward
+// column, position by position. It needs no world, so it is its own pass.
+func verifyInverse(frames []SnapshotRecord) []VerifyIssue {
+	var issues verifyIssues
+	for i, f := range frames {
+		if len(f.Backward) != len(f.Forward) {
+			issues.add(i, IssueInverse,
+				fmt.Sprintf("forward %d changes, backward %d", len(f.Forward), len(f.Backward)))
+			continue
+		}
+		for k, ch := range f.Backward {
+			if ch != f.Forward[k].Invert() {
+				issues.add(i, IssueInverse, fmt.Sprintf("change %d on %s", k, ch.Path))
+				break
+			}
+		}
+	}
+	return issues
+}
+
+// verifyFrames accumulates the world the frames describe and checks each frame
+// against it: nothing under corePaths may move, and each Before must be the value
+// that was actually there. A checkpoint is held to the same world, and it may not
+// carry delta columns — replay would discard them, so accepting one would mean
+// accepting two different histories.
+func verifyFrames(frames []SnapshotRecord, corePaths []string) ([]map[string]string, []int, []VerifyIssue) {
+	var issues verifyIssues
 	forward := make([]map[string]string, len(frames))
-	checkpoints := []int{}
+	checkpoints := make([]int, 0, 4)
 	cur := map[string]string{}
 	for i, f := range frames {
-		if want := frameCommitment(f); f.ID != want {
-			add(i, IssueCommitment, fmt.Sprintf("id %s, content commits to %s", ShortID(f.ID), ShortID(want)))
-		}
-		if i > 0 && f.Parent != frames[i-1].ID {
-			add(i, IssueParent, fmt.Sprintf("parent %s, previous %s", ShortID(f.Parent), ShortID(frames[i-1].ID)))
-		}
-		if f.Files == nil && f.CallID != "" && !known[f.CallID] {
-			add(i, IssueOrphanFrame, fmt.Sprintf("frame names call %s, which is not in the instruction pool", f.CallID))
-		}
-		if len(f.Backward) != len(f.Forward) {
-			add(i, IssueInverse, fmt.Sprintf("forward %d changes, backward %d", len(f.Forward), len(f.Backward)))
-		} else {
-			for k, ch := range f.Backward {
-				if ch != f.Forward[k].Invert() {
-					add(i, IssueInverse, fmt.Sprintf("change %d on %s", k, ch.Path))
-					break
-				}
-			}
-		}
 		for _, ch := range f.Forward {
 			if protectedPath(ch.Path, corePaths) {
-				add(i, IssueCoreCode, ch.Path)
+				issues.add(i, IssueCoreCode, ch.Path)
 			}
 			if cur[ch.Path] != ch.Before {
-				add(i, IssueBefore, ch.Path)
+				issues.add(i, IssueBefore, ch.Path)
 			}
 		}
-		if f.Files != nil {
-			checkpoints = append(checkpoints, i)
-			if i > 0 && !sameFiles(cur, f.Files) {
-				add(i, IssueAnchor, "checkpoint files differ from the world rebuilt from forward deltas")
-			}
-			if len(f.Forward) > 0 || len(f.Backward) > 0 {
-				add(i, IssueCheckpointConflict, "checkpoint frame carries delta columns that replay would discard")
-			}
-			cur = copyFiles(f.Files)
-		} else {
+		if f.Files == nil {
 			for _, ch := range f.Forward {
 				applyChange(cur, ch)
 			}
+		} else {
+			checkpoints = append(checkpoints, i)
+			if i > 0 && !sameFiles(cur, f.Files) {
+				issues.add(i, IssueAnchor, "checkpoint files differ from the world rebuilt from forward deltas")
+			}
+			if len(f.Forward) > 0 || len(f.Backward) > 0 {
+				issues.add(i, IssueCheckpointConflict, "checkpoint frame carries delta columns that replay would discard")
+			}
+			cur = copyFiles(f.Files)
 		}
 		forward[i] = copyFiles(cur)
 	}
-	verifySegment := func(from, to int) {
+	return forward, checkpoints, issues
+}
+
+// verifyReplay walks each segment between checkpoints backwards: applying a
+// frame's backward column has to return the state before that frame. Segments stop
+// at checkpoints because those are where the forward accumulation was pinned.
+func verifyReplay(frames []SnapshotRecord, forward []map[string]string, checkpoints []int) []VerifyIssue {
+	var issues verifyIssues
+	segment := func(from, to int) {
 		back := copyFiles(forward[to])
 		for i := to; i >= from; i-- {
 			if !sameFiles(back, forward[i]) {
-				add(i, IssueReplay, "backward replay disagrees with forward accumulation")
+				issues.add(i, IssueReplay, "backward replay disagrees with forward accumulation")
 			}
 			for _, ch := range frames[i].Backward {
 				applyChange(back, ch)
@@ -662,20 +741,12 @@ func (j *Journal) Verify(corePaths []string) VerifyResult {
 	start := 0
 	for _, c := range checkpoints {
 		if c > start {
-			verifySegment(start, c-1)
+			segment(start, c-1)
 		}
 		start = c
 	}
-	verifySegment(start, len(frames)-1)
-	res.Anchors = len(checkpoints)
-	rebuilt := j.rebuildLocked()
-	if j.projected != nil {
-		res.Rebuilt = true
-		if !sameFiles(rebuilt, j.projected) {
-			add(len(frames)-1, IssueRebuild, "reconstructed world differs from the projected state")
-		}
-	}
-	return res
+	segment(start, len(frames)-1)
+	return issues
 }
 
 func OpenJournal(path string) (*Journal, error) {

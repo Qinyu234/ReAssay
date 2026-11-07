@@ -19,7 +19,7 @@
 | AB | `backtest.go`：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff、输入钉住、divergence 四类 | `reassay -smoke` 一次跑完；`claim` 拒绝 `selection` |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：26 个生产文件 7,935 行；32 个测试文件 9,530 行；285 个测试函数 + 9 个 fuzz + 2 个 bench + 11 个变异体；语句覆盖 **90.6%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
+规模：26 个生产文件 8,006 行；32 个测试文件 9,556 行；285 个测试函数 + 9 个 fuzz + 2 个 bench + 11 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
 ## 明确未实现
 
@@ -41,12 +41,12 @@
 
 1. **许可**：`LICENSE` 是 MIT 2026 Qinyu234，而 `README.md` 仍写「TBD」——本轮已修。
 2. **版本**：没有 `-version`，二进制不报自己是谁；`format.json` 只有格式号，没有产品版本号。
-3. **CI**：没有 `.github/`。`bash go/quality.sh` 五段全跑（格式/vet → 契约测试 → 覆盖 → 9 个 fuzz → 11 个变异体）约 10 分钟，接一条 workflow 的成本极低。
+3. ~~CI~~：已加 `.github/workflows/quality.yml` —— ubuntu + windows 两个平台，推/Pull Request 跑格式、vet、测试+覆盖、9 个 fuzz、构建与 `-smoke`；变异体在 main 与手动触发时跑。
 4. **跨平台**：只在 Windows 上验过。本工具链无 cgo，`-race` 跑不了，所以并发靠不变量而非竞态检测。
 5. **不会误伤别人**：无鉴权，只能绑 `127.0.0.1`（默认如此）；`-addr` 可以改成公网，没有任何东西拦。
 6. **状态迁移**：v2 → v3 是硬断（旧状态根一律 `ErrFormat`）。第一次公开发布前必须写进升级说明，否则第一批用户的 `.reassay-go` 会打不开。
 
-判据：1–3 是「能发」的成本，4–6 是「敢让人用」的成本。
+判据：1 和 3 已完成，2 是剩下的「能发」成本；4–6 是「敢让人用」的成本。
 
 ## 文档
 
