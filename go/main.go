@@ -346,6 +346,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code = "no_variable_changed"
 	case errors.Is(err, ErrClaim):
 		code = "claim_rejected"
+	case errors.Is(err, ErrReplay):
+		code = "replay_refused"
 	case errors.Is(err, ErrFormat):
 		code = "unsupported_format"
 	case errors.Is(err, ErrUnsupported):
@@ -505,6 +507,35 @@ func (s *Server) runTexts(texts []string, admitted []Instruction) ([]map[string]
 		}
 	}
 	return steps, -1
+}
+
+// handleReplay is the counterfactual endpoint. It is a read operation on
+// history: the recorded journal is never appended to, and both arms live in
+// scratch journals that are removed before the reply is written.
+func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unreadable_body"})
+		return
+	}
+	var request ReplayRequest
+	if err := json.Unmarshal(body, &request); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":  "bad_json",
+			"detail": err.Error(),
+		})
+		return
+	}
+	report, err := s.runReplay(request)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
 }
 
 // wireFields is the response envelope a caller is allowed to read. It is declared
@@ -760,6 +791,12 @@ func (s *Server) handler() http.Handler {
 	// record. Only text that is not an instruction at all is a 400, because then
 	// nothing was accepted and there is nothing to record.
 	mux.HandleFunc("/v1/commands", s.handleCommands)
+
+	// A counterfactual replay: one checkpoint, the instructions recorded after
+	// it, and at most one replaced. It reads history and writes none — the two
+	// arms run on scratch journals — so it is safe to call while the server is
+	// serving.
+	mux.HandleFunc("/v1/replay", s.handleReplay)
 
 	mux.HandleFunc("/v1/backtests", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

@@ -19,16 +19,17 @@
 | 范围 | `Grant.Paths` 真正参与判定：`**` 为全世界，普通项是前缀；能力用 `Targets` 说明它会碰哪些键（move/copy 两个） | `scope_test.go`：越界即 `scope` 拒绝，移动的目标名也在检查范围内 |
 | 回合 | `Journal.Seek`：找最近检查点，双向就近重放 | `/ui/step?i=N` 只读，不写历史 |
 | AB | `backtest.go`：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff、输入钉住、divergence 四类 | `reassay -smoke` 一次跑完；`claim` 拒绝 `selection` |
+| 反事实重放 | `replay.go`：取检查点之后记录的指令，两臂（原样 / 换一句）各在临时 journal 上重跑，每句过门、每步比世界 | `/v1/replay`；`reproduced` 说明原样臂回到了记录里的世界，`first_divergence` 指认第一处不同；不写历史 |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：27 个生产文件 8,790 行；35 个测试文件 10,568 行；315 个测试函数 + 9 个 fuzz + 2 个 bench + 17 个变异体；语句覆盖 **90.8%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
+规模：28 个生产文件 9,100 行；36 个测试文件 10,766 行；321 个测试函数 + 9 个 fuzz + 2 个 bench + 17 个变异体；语句覆盖 **90.8%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
 ## 明确未实现
 
 | 缺口 | 现状 |
 |---|---|
 | 组合 / plan | **已裁定不做**（2026-11-08）：计划就是一组文件操作，不需要设计模块，模型和人都直接写指令。`registry_skel.go` 的复合骨架因此只剩 T3 发射在用 |
-| fork / 分叉树 | **未实现**（2026-11-08 起明确记为缺口）：`journal` 是单线，一个 parent 一个孩子；回测是同一 checkpoint 上跑两臂，不是分叉。产品一句话里的 fork 目前无代码 |
+| fork / 分叉树 | **分叉树不做**（2026-11-08）：`journal` 保持单线；fork 的语义由 `/v1/replay` 的临时两臂承担——从检查点重放其后记录的指令，最多换一句，跑完即弃、不写历史。没有「把这条线继续写下去」的持久分支 |
 | AB 跑「缺口」而非「对比」 | 现在产出一张对照 diff 表；要的是 `Gap{Run, ArmA, ArmB, Kind}` 见证 + 异步搜索 |
 | 订阅派发（Bus） | `pending` 投递状态已落地（见上），但还没有订阅者从 `seq` 往后拉：现在靠调用方直接发下一条消息 |
 | 外来报文的适配层 | 门只收本系统的文法：对端要么直接发 `{"instruction":"…"}`，要么自己先拼好文本。没有「外来 JSON → 指令行」的映射（模板），也没有出站 `event` 的订阅者 |

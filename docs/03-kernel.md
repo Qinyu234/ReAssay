@@ -23,6 +23,7 @@
 | 时间 | `hlc.go` | 混合逻辑时钟 `(l, c)`；id 定宽可排序，`seq` 才是唯一的序 |
 | 注册 | `registry_*.go` | 20 个 pre-manifest、用户 manifest 落 `registry.json`、层级/谓词校验、T3 发射 |
 | 闭环 | `backtest.go` `brief.go` | 换一个变量重跑、配对 diff、四类 divergence、只读简报 |
+| 重放 | `replay.go` | 检查点 + 其后记录的指令 → 两臂（原样 / 换一句）在临时 journal 上重跑；每句过门、每步比世界；`reproduced` / `first_divergence`；不写历史 |
 | 界面 | `ui.go` `main.go` `static/` | 三张脸（Assay / Edit / Brief）+ `/v1/*` 只读端点，htmx 局部交换 |
 
 撤销：逆元在**执行时**由该能力构造（`Capability.Inverse`），并以指令文本存进帧的 `backward_cmd`；重放这条文本要重新过一遍授权。逆元只有三种容器：`write <path> "<text>"`、`write_blob <path> <sha>`、`edit <line> <to> "<text>"`，加上 delete/restore/move 的自身形态。

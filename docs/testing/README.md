@@ -35,7 +35,7 @@ CI 跑同一套东西：`.github/workflows/quality.yml`（ubuntu + windows）每
 - 变异：`go/mutation_test.go`，`REASSAY_MUTATE=1 go test -run TestMutants .`。先跑一次未变异的副本确认基线是绿的（否则「全都被杀死」可能只是副本本身跑不起来），再把每个变异体打到 `.tools/mutwork-<pid>/` 里的独立副本，4 路并行；工作树不动
 - 环复杂度：`go/cc_test.go`，随普通 `go test` 一起跑，`-v` 时打印。**它是报告不是闸门**：复杂函数是重构候选，不是测试失败
 
-现状（2026-11-08）：27 个生产文件 8,790 行 / 35 个测试文件 10,568 行、315 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.8%**；变异体 17 个（4 路并行）。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
+现状（2026-11-08）：28 个生产文件 9,100 行 / 36 个测试文件 10,766 行、321 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.8%**；变异体 17 个（4 路并行）。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
 
 按问题的分布：
 
@@ -46,6 +46,7 @@ CI 跑同一套东西：`.github/workflows/quality.yml`（ubuntu + windows）每
 | 历史是不是一条链 | `journal_chain_test.go`、`delta_test.go`、`pool_test.go` |
 | 拒绝/失败有没有被记录 | `lifecycle_test.go`、`retry_test.go`、`tombstone_test.go` |
 | 投递停在哪儿 | `broker_test.go`（queued / in_flight / settled、死信） |
+| 重放是不是真重跑 | `replay_test.go`：原样臂必须回到记录里的世界（`reproduced`）、换一句必须归因到那一步（`first_divergence`）、重放不写一条记录、换掉的那句也要过门 |
 | 并发会不会 fork | `concurrency_test.go`、`stress_test.go` |
 | 任意输入下不 panic | `fuzz_test.go`（9 个目标）、`attack_test.go` |
 | 哪些函数该拆 | `cc_test.go`（当前最高：`smokeImportSource` 28、`invokeOnActor` 23、`handler`/`index` 21；`Verify` 曾是 30，已拆成四问） |
