@@ -50,6 +50,8 @@
 
 `help`（`GET /v1/commands`，或 `POST {"instruction":"help"}`）不是指令：不授权、不执行、不记录，答案是从注册表生成的词表和每个词声明的 flag。
 
+词表自带**契约指纹**（`contract`，12 位）：文法 + 保留字 + 每个词的权限/是否改世界/flag/manifest + 响应字段名的哈希，从 pre-registry 算，所以 `registry.json` 里的用户 manifest 改不动它。对端可以先比对再开口；带错指纹的请求拿 `contract_mismatch`（`want`/`got`），不必发了才知道听错。线格式本身**没有版本号**：它和二进制同生同死，见 [06](06-interface.md)。
+
 ## 分支细节：明确未实现（真值）
 
 | 留白 | 现状 |

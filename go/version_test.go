@@ -20,7 +20,7 @@ func TestVersionNamesTheBinaryByStampAndHash(t *testing.T) {
 	}
 	line := VersionLine()
 	for _, want := range []string{
-		Product, ProductVersion, "format 3",
+		Product, ProductVersion, "format 3", "contract " + Contract(),
 		"built " + stamp, "sha256 " + ShortHash(digest),
 	} {
 		if !strings.Contains(line, want) {
@@ -54,5 +54,8 @@ func TestHealthNamesTheBuild(t *testing.T) {
 	}
 	if payload["built"] != buildStamp() {
 		t.Fatalf("health must name the build stamp, got %v want %v", payload["built"], buildStamp())
+	}
+	if payload["contract"] != Contract() {
+		t.Fatalf("health must name the vocabulary contract, got %v want %v", payload["contract"], Contract())
 	}
 }

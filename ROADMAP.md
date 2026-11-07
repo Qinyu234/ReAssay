@@ -21,7 +21,7 @@
 | AB | `backtest.go`：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff、输入钉住、divergence 四类 | `reassay -smoke` 一次跑完；`claim` 拒绝 `selection` |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：27 个生产文件 8,551 行；35 个测试文件 10,146 行；305 个测试函数 + 9 个 fuzz + 2 个 bench + 14 个变异体；语句覆盖 **90.7%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
+规模：27 个生产文件 8,691 行；35 个测试文件 10,367 行；309 个测试函数 + 9 个 fuzz + 2 个 bench + 15 个变异体；语句覆盖 **90.8%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
 ## 明确未实现
 
@@ -43,7 +43,7 @@
 能分发的最小形态已经在：`bash go/build.sh` → 单个 exe，`-smoke` 自检，`-read` 只读查看状态根。还差的是**分发本身**。
 
 1. **许可**：`LICENSE` 是 MIT 2026 Qinyu234，而 `README.md` 仍写「TBD」——本轮已修。
-2. ~~版本~~：已加 `-version`，输出 `reassay 0.8.0-pre · format 3 · built <HLC> · sha256 <前12位>`——时间是二进制自身的链接时间，哈希是它自身的字节，都不能靠改常量伪造。`/v1/health` 也给 `product` / `version` / `built`。
+2. ~~版本~~：已加 `-version`，输出 `reassay 0.8.0-pre · format 3 · contract <12位> · built <HLC> · sha256 <前12位>`——时间是二进制自身的链接时间，哈希是它自身的字节，契约是它自己那份词表，都不能靠改常量伪造。`/v1/health` 给同名的五个字段。**`/v1` 不是兼容性承诺**（不会有 `/v2`）：线格式要断就升 `format`、换指纹、按名字拒绝，客户端和服务端同一个 exe 一起换。
 3. ~~CI~~：已加 `.github/workflows/quality.yml` —— ubuntu + windows 两个平台，推/Pull Request 跑格式、vet、测试+覆盖、9 个 fuzz、构建与 `-smoke`；变异体在 main 与手动触发时跑。
 4. **跨平台**：只在 Windows 上验过。本工具链无 cgo，`-race` 跑不了，所以并发靠不变量而非竞态检测。
 5. **不会误伤别人**：无鉴权，只能绑 `127.0.0.1`（默认如此）；`-addr` 可以改成公网，没有任何东西拦。

@@ -436,6 +436,184 @@ func TestCommandHelpRefusesAWordNobodySpeaks(t *testing.T) {
 	}
 }
 
+// TestContractIsOneValueEverywhere: the fingerprint describes the build, so every
+// door that reports it reports the same value, and writing to the world does not
+// change what the build can be asked to do.
+func TestContractIsOneValueEverywhere(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	if len(Contract()) != 12 {
+		t.Fatalf("the contract must be a short digest, got %q", Contract())
+	}
+
+	_, health := getJSON(t, ts.URL+"/v1/health")
+	_, doc := getJSON(t, ts.URL+"/v1/commands")
+	_, all := postInstruction(t, ts.URL+"/v1/commands", "help")
+	_, one := postInstruction(t, ts.URL+"/v1/commands", "help write")
+
+	reported := map[string]any{
+		"health":     health["contract"],
+		"get help":   doc["contract"],
+		"post help":  all["help"].(map[string]any)["contract"],
+		"help write": one["help"].(map[string]any)["contract"],
+	}
+	for door, got := range reported {
+		if got != Contract() {
+			t.Fatalf("%s reports contract %v, the build speaks %q", door, got, Contract())
+		}
+	}
+
+	if status, payload := postInstruction(t, ts.URL+"/v1/commands", `write a.md "x"`); status != 200 {
+		t.Fatalf("the setup write must succeed, got %d: %v", status, payload)
+	}
+	_, after := getJSON(t, ts.URL+"/v1/health")
+	if after["contract"] != Contract() {
+		t.Fatalf("a world change must not move the contract, got %v", after["contract"])
+	}
+}
+
+// TestContractMovesWithTheVocabularyNotWithProse is the definition written as a
+// test: a flag, a manifest, a word or the grammar is contract; a summary or a
+// display name is prose, and a contract that moved on prose would teach callers to
+// ignore it.
+func TestContractMovesWithTheVocabularyNotWithProse(t *testing.T) {
+	server := &Server{Registry: seedPreRegistry()}
+	base, err := server.commandDoc("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := contractDigest(base)
+	if digest != Contract() {
+		t.Fatalf("the contract must be the digest of this build's doc: %q vs %q", digest, Contract())
+	}
+	if len(base.Tools) == 0 {
+		t.Fatal("the pre-registry must document at least one word")
+	}
+
+	prose := base
+	prose.Tools = append([]ToolDoc{}, base.Tools...)
+	prose.Tools[0].Summary = "words that changed"
+	prose.Tools[0].Tool = "Renamed"
+	if got := contractDigest(prose); got != digest {
+		t.Fatalf("summaries and display names are not contract, got %q vs %q", got, digest)
+	}
+
+	for name, change := range map[string]func(*CommandDoc){
+		"a declared flag": func(d *CommandDoc) { d.Tools[0].Meta = []string{"extra"} },
+		"a manifest":      func(d *CommandDoc) { d.Tools[0].Manifests = []string{"x@v9"} },
+		"a word":          func(d *CommandDoc) { d.Tools = d.Tools[1:] },
+		"a permission":    func(d *CommandDoc) { d.Tools[0].Permission = "execute" },
+		"the grammar":     func(d *CommandDoc) { d.Grammar += " and a pipe" },
+	} {
+		moved := base
+		moved.Tools = append([]ToolDoc{}, base.Tools...)
+		moved.Tools[0].Meta = append([]string{}, base.Tools[0].Meta...)
+		moved.Tools[0].Manifests = append([]string{}, base.Tools[0].Manifests...)
+		change(&moved)
+		if got := contractDigest(moved); got == digest {
+			t.Fatalf("%s must move the contract", name)
+		}
+	}
+
+	// The response envelope is contract too: a renamed field breaks a peer as
+	// surely as a renamed word.
+	defer func(n int) { wireFields = wireFields[:n] }(len(wireFields))
+	wireFields = append(wireFields, "extraField")
+	if got := contractDigest(base); got == digest {
+		t.Fatalf("the response envelope must move the contract")
+	}
+}
+
+// TestContractMismatchIsNamed: a peer that says which vocabulary it wrote for is
+// refused by name instead of being misunderstood.
+func TestContractMismatchIsNamed(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	before := len(server.Journal.Commands())
+
+	body, err := json.Marshal(map[string]any{"instruction": `write a.md "x"`, "contract": "000000000000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, payload := postJSON(t, ts.URL+"/v1/commands", string(body))
+	if status != 400 || payload["error"] != "contract_mismatch" {
+		t.Fatalf("a different vocabulary must be refused by name, got %d: %v", status, payload)
+	}
+	if payload["want"] != Contract() || payload["got"] != "000000000000" {
+		t.Fatalf("the refusal must name both vocabularies, got %v", payload)
+	}
+	if len(server.Journal.Commands()) != before {
+		t.Fatalf("a refused contract must not be recorded")
+	}
+
+	body, err = json.Marshal(map[string]any{"instruction": `write a.md "x"`, "contract": Contract()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, payload := postJSON(t, ts.URL+"/v1/commands", string(body)); status != 200 {
+		t.Fatalf("the same vocabulary must be accepted, got %d: %v", status, payload)
+	}
+}
+
+// TestWireFieldsCoverEveryReply pins the declared envelope to the one actually
+// produced: a field added to a response has to be declared, and declaring it moves
+// the contract fingerprint.
+func TestWireFieldsCoverEveryReply(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	declared := map[string]bool{}
+	for _, field := range wireFields {
+		declared[field] = true
+	}
+	seen := map[string]bool{}
+
+	var collect func(any)
+	collect = func(value any) {
+		switch v := value.(type) {
+		case map[string]any:
+			for key, item := range v {
+				seen[key] = true
+				collect(item)
+			}
+		case []any:
+			for _, item := range v {
+				collect(item)
+			}
+		}
+	}
+
+	_, ok := postInstructions(t, ts.URL+"/v1/commands",
+		`write w1.md "a"`, `append w1.md "b"`, `read w1.md`)
+	collect(ok)
+	// A refused step and the stop itself.
+	_, stopped := postInstructions(t, ts.URL+"/v1/commands",
+		`delete_path w1.md`, `write w1.md "c"`)
+	collect(stopped)
+	// The doc, in both its forms.
+	_, doc := getJSON(t, ts.URL+"/v1/commands")
+	collect(doc)
+	_, help := postInstruction(t, ts.URL+"/v1/commands", "help write")
+	collect(help)
+	// A refused request.
+	_, refused := postInstruction(t, ts.URL+"/v1/commands", "../etc/x")
+	collect(refused)
+	// A refused vocabulary: the only reply that carries want/got.
+	body, err := json.Marshal(map[string]any{"instruction": `write w2.md "d"`, "contract": "nope"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, mismatch := postJSON(t, ts.URL+"/v1/commands", string(body))
+	collect(mismatch)
+
+	for key := range seen {
+		if !declared[key] {
+			t.Fatalf("response field %q is not declared in wireFields — the contract cannot describe itself", key)
+		}
+	}
+	for key := range declared {
+		if !seen[key] {
+			t.Fatalf("wireFields declares %q but no reply used it — the declaration has rotted", key)
+		}
+	}
+}
+
 func TestCommandEndpointRefusesAnyOtherMethod(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	resp, err := http.NewRequest("DELETE", ts.URL+"/v1/commands", nil)

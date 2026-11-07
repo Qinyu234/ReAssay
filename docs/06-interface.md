@@ -26,9 +26,13 @@ HTTP 只绑本机（默认 `127.0.0.1:8080`，无鉴权）：
 | 投递 | `GET /v1/pending`（未收尾的投递）、`POST /v1/pending/abandon`（死信动作） |
 | 写入口 | `POST /v1/commands`：body 是 `{"instruction":"edit a.md \\"old\\" \\"new\\""}`，或 `{"instructions":[...]}` 一次多步；前缀决定跑哪个已注册能力。先整批过门，再按序执行，第一条不成立就停（`stopped_at`），已提交的保留、不补偿 |
 | 词表 | `GET /v1/commands`，或 `POST {"instruction":"help"}` / `"help <prefix>"`：文法 + 可用的词 + 每个词声明的 `@flag`，由注册表生成，不授权、不记录 |
-| 自检 | `GET /v1/health`（含两条 stub 声明与 `Verify` 结果） |
+| 自检 | `GET /v1/health`（`product` / `version` / `built` / `format` / `contract`，两条 stub 声明，`Verify` 结果） |
 | 界面片段 | `GET /`（Assay）、`/edit`、`/brief`、`/ui/step?i=N`、`/ui/state`、`/ui/registry` |
 | 写入口 | `POST /ui/edit/input`、`/ui/edit/save`、`/ui/edit/undo`、`/ui/edit/checkpoint`、`/ui/backtests`、`/ui/registry/*` |
+
+**`/v1` 不是兼容性承诺。** 它是这条线的形状，不会再有 `/v2`：线格式要断，就升 `format`、换契约指纹、按名字拒绝（`contract_mismatch`），而客户端和服务端是同一个 exe，一起换。理由：**有独立寿命的东西才配有一个版本号。** `format` 版本化文件（比二进制活得长），`manifest@vN` 版本化语义（旧调用还要能被解释），线格式和二进制同生同死，所以没有版本，只有指纹。
+
+**契约指纹**（`contract`，12 位）：这份词表的哈希——文法、保留字、每个词的权限/是否改世界/声明的 `@flag`/能解析到的 manifest，加上调用方要读的响应字段名。摘要是文案，不算契约（改个错字不该让对端拒绝你）。`GET /v1/health` 和 `help` 都给同一个值；调用方可以在 body 里带 `"contract":"..."` 表明自己是照哪份词表写的，不匹配就拿 `contract_mismatch`（带 `want`/`got`），而不是等发错了才知道。
 
 **导出 ≠ fork**：导出是把快照铺成文件副本，**不能继续执行**；能重跑的才叫 fork。（导出路由目前不存在。）新入口不收可执行代码：换臂只收 manifest id，新实现是「同能力的下一个登记版本 + 留痕」——否则该路由就是远程代码执行。
 

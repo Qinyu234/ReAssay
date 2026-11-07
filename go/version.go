@@ -6,14 +6,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
 
-// What this binary is, answered by two things that cannot be faked by editing a
-// constant: when it was linked (an HLC stamp off its own mtime) and what it is (a
-// hash of its own bytes). A version string on its own is a claim; the hash is
-// checkable against the file the operator is actually running.
+// What this binary is, answered by three things that cannot be faked by editing a
+// constant: when it was linked (an HLC stamp off its own mtime), what it is (a hash
+// of its own bytes), and what it can be asked to do (a hash of its own vocabulary).
+// A version string on its own is a claim; the other three are checkable against
+// what the operator is actually running.
 //
 // The HLC stamp is the same encoding message ids use, so a version line and a
 // journal line are comparable as text. Regression, restarts and a copied binary
@@ -74,6 +76,47 @@ func VersionLine() string {
 	if digest == "" {
 		digest = "unknown"
 	}
-	return fmt.Sprintf("%s %s · format %d · built %s · sha256 %s",
-		Product, ProductVersion, FormatVersion, buildStamp(), digest)
+	return fmt.Sprintf("%s %s · format %d · contract %s · built %s · sha256 %s",
+		Product, ProductVersion, FormatVersion, Contract(), buildStamp(), digest)
+}
+
+// Contract is the fingerprint of the vocabulary this build speaks: the grammar, the
+// reserved words, every word with its permission, its flags and the manifests it can
+// resolve to, and the response envelope a caller parses.
+//
+// It exists because a wire path version (`/v1`) cannot answer the question a peer
+// actually has, which is "will you understand what I am about to say". A fingerprint
+// can be compared before the first message and refused by name; a `v1` can only be
+// trusted. It is computed from the pre-registry alone, so a local registry.json
+// cannot make two copies of the same build disagree about themselves.
+//
+// What is deliberately excluded: summaries and display names. Those are prose, and a
+// contract that moved when someone fixed a typo would teach callers to ignore it.
+//
+// There is no "compatible enough" halfway house: an added envelope field moves the
+// fingerprint too, because the point is to be checkable before the first message,
+// not to be generous after it.
+var Contract = sync.OnceValue(func() string {
+	doc, err := (&Server{Registry: seedPreRegistry()}).commandDoc("")
+	if err != nil {
+		return ""
+	}
+	return contractDigest(doc)
+})
+
+// contractDigest hashes the part of a doc a caller depends on. One line per fact,
+// tab separated, so the digest is stable for a given vocabulary and a diff of the
+// input is readable when it moves.
+func contractDigest(doc CommandDoc) string {
+	var b strings.Builder
+	b.WriteString("grammar\t" + doc.Grammar + "\n")
+	b.WriteString("reserved\t" + strings.Join(doc.Reserved, ",") + "\n")
+	b.WriteString("wire\t" + strings.Join(wireFields, ",") + "\n")
+	for _, tool := range doc.Tools {
+		fmt.Fprintf(&b, "tool\t%s\t%s\t%t\t%s\t%s\n",
+			tool.Prefix, tool.Permission, tool.Mutates,
+			strings.Join(tool.Meta, ","), strings.Join(tool.Manifests, ","))
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:])[:12]
 }

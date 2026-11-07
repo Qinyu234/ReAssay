@@ -403,6 +403,10 @@ type CommandDoc struct {
 	Grammar  string    `json:"grammar"`
 	Reserved []string  `json:"reserved"`
 	Tools    []ToolDoc `json:"tools"`
+	// Contract is the fingerprint of this build's vocabulary (see Contract). It
+	// describes the build, not the filter, so `help write` answers with the same
+	// value as `help`.
+	Contract string `json:"contract"`
 }
 
 // ToolDoc is one word a caller may start an instruction with.
@@ -420,6 +424,17 @@ type ToolDoc struct {
 // unknown prefix is refused with the list of known ones, which is the useful half
 // of the answer to "what was I supposed to type?".
 func (s *Server) CommandHelp(prefix string) (CommandDoc, error) {
+	doc, err := s.commandDoc(prefix)
+	if err != nil {
+		return CommandDoc{}, err
+	}
+	doc.Contract = Contract()
+	return doc, nil
+}
+
+// commandDoc is the doc without the stamp, so the contract can be computed from
+// the pre-registry alone without recursing through CommandHelp.
+func (s *Server) commandDoc(prefix string) (CommandDoc, error) {
 	if prefix != "" {
 		if _, err := s.manifestForPrefix(prefix); err != nil {
 			return CommandDoc{}, err

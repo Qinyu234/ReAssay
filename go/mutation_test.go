@@ -62,6 +62,9 @@ var mutants = []mutant{
 		"a flag the capability never declared must be refused at the door"},
 	{"main.go", "if out.Effect != EffectOK {", "if out.Effect == EffectOK {",
 		"a batch must stop at the step that did not apply"},
+	{"main.go", "if request.Contract != \"\" && request.Contract != Contract() {",
+		"if request.Contract != \"\" && request.Contract == Contract() {",
+		"a caller that names another vocabulary must be refused"},
 }
 
 func TestMutants(t *testing.T) {

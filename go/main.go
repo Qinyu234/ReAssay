@@ -416,9 +416,20 @@ func readCommandTexts(w http.ResponseWriter, r *http.Request) ([]string, bool) {
 	var request struct {
 		Instruction  string   `json:"instruction"`
 		Instructions []string `json:"instructions"`
+		// Contract is optional: a caller that has read `help` can say which
+		// vocabulary it wrote for, and be refused by name if this build speaks a
+		// different one. Absent means "I did not check", which is allowed — the
+		// gate below still decides whether the text is legal.
+		Contract string `json:"contract"`
 	}
 	if err := json.Unmarshal(body, &request); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_json"})
+		return nil, false
+	}
+	if request.Contract != "" && request.Contract != Contract() {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": "contract_mismatch", "want": Contract(), "got": request.Contract,
+		})
 		return nil, false
 	}
 	texts := request.Instructions
@@ -489,6 +500,23 @@ func (s *Server) runTexts(texts []string, admitted []Instruction) ([]map[string]
 		}
 	}
 	return steps, -1
+}
+
+// wireFields is the response envelope a caller is allowed to read. It is declared
+// beside the code that produces it because it is part of the contract fingerprint
+// (see Contract): renaming `steps` breaks a peer as surely as renaming a word. A
+// test checks live responses against this list, so the declaration cannot quietly
+// rot — adding a field fails that test until the list is updated, and updating the
+// list moves the fingerprint, which is the point.
+var wireFields = []string{
+	// the command envelope
+	"ok", "total", "stopped_at", "steps", "help",
+	"error", "detail", "want", "got", "index",
+	"call_id", "effect", "rule_id", "attempts", "mutated", "frame", "code", "backward", "out",
+	// the doc inside `help`: these names are what a caller reads to learn the
+	// vocabulary, so they are as much a part of the contract as the words.
+	"grammar", "reserved", "tools", "contract",
+	"prefix", "tool", "permission", "mutates", "summary", "meta", "manifests",
 }
 
 // outcomePayload is the caller's view of one recorded call: the ids it needs to
@@ -587,6 +615,7 @@ func (s *Server) handler() http.Handler {
 			"version":        ProductVersion,
 			"built":          buildStamp(),
 			"format_version": FormatVersion,
+			"contract":       Contract(),
 			"state_root":     s.Store.Root(),
 			"stubs":          Stubs,
 			"has_checkpoint": ok,
