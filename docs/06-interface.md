@@ -12,6 +12,8 @@
 
 指令文法：`<prefix> <path> [args] [@key=value]`，前缀表由能力注册表决定。13 个原子（读 4 / 写 9），见 [03](03-kernel.md)。行号统一 1-based；`insert p 1` 让新行成为第 1 行，`0` 是越界值。
 
+外部接口只认**事件**：来的都是字节，`command` 是「外部操控原子能力的快捷通道」，不是能力。字节到调用之间只有一道门（`Admit`），它先过滤再执行——大小、控制字符、参数个数、`@flag` 是否被该能力声明、路径是否越出世界。拒绝即 400 且不入史；身份不来自 body。
+
 大内容只带引用：`write <path> @from1=<path>` 从世界里另一条路径取正文；逆元在文法承载不了字节时切到 `write_blob <path> <sha>`（内容地址永远是十六进制，一定装得下）。
 
 HTTP 只绑本机（默认 `127.0.0.1:8080`，无鉴权）：
@@ -22,7 +24,8 @@ HTTP 只绑本机（默认 `127.0.0.1:8080`，无鉴权）：
 | 变体 / 跑次 | `GET /v1/variants`、`GET /v1/runs` |
 | 闭环 | `GET/POST /v1/backtests` |
 | 投递 | `GET /v1/pending`（未收尾的投递）、`POST /v1/pending/abandon`（死信动作） |
-| 写入口 | `POST /v1/commands`：body 是 `{"instruction":"edit a.md \\"old\\" \\"new\\""}`，前缀决定跑哪个已注册能力 |
+| 写入口 | `POST /v1/commands`：body 是 `{"instruction":"edit a.md \\"old\\" \\"new\\""}`，或 `{"instructions":[...]}` 一次多步；前缀决定跑哪个已注册能力。先整批过门，再按序执行，第一条不成立就停（`stopped_at`），已提交的保留、不补偿 |
+| 词表 | `GET /v1/commands`，或 `POST {"instruction":"help"}` / `"help <prefix>"`：文法 + 可用的词 + 每个词声明的 `@flag`，由注册表生成，不授权、不记录 |
 | 自检 | `GET /v1/health`（含两条 stub 声明与 `Verify` 结果） |
 | 界面片段 | `GET /`（Assay）、`/edit`、`/brief`、`/ui/step?i=N`、`/ui/state`、`/ui/registry` |
 | 写入口 | `POST /ui/edit/input`、`/ui/edit/save`、`/ui/edit/undo`、`/ui/edit/checkpoint`、`/ui/backtests`、`/ui/registry/*` |

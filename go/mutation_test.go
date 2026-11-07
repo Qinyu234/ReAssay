@@ -58,6 +58,10 @@ var mutants = []mutant{
 		"an irreversible conflict must never be retried"},
 	{"edit.go", "if frame.BackwardCmd == \"\" {", "if frame.BackwardCmd != \"\" {",
 		"a frame with no recorded inverse cannot be undone"},
+	{"command.go", "if !metaAccepted(cap.Meta, name) {", "if metaAccepted(cap.Meta, name) {",
+		"a flag the capability never declared must be refused at the door"},
+	{"main.go", "if out.Effect != EffectOK {", "if out.Effect == EffectOK {",
+		"a batch must stop at the step that did not apply"},
 }
 
 func TestMutants(t *testing.T) {

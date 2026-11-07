@@ -1,11 +1,72 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// The text door is the transport for the capabilities that already exist: the
+// body names one of the registered tools, and the executor does the rest. The
+// endpoint adds no capability of its own.
+
+func postInstruction(t *testing.T, url, text string) (int, map[string]any) {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"instruction": text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return postJSON(t, url, string(body))
+}
+
+func postInstructions(t *testing.T, url string, texts ...string) (int, map[string]any) {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"instructions": texts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return postJSON(t, url, string(body))
+}
+
+func stepsOf(t *testing.T, payload map[string]any) []map[string]any {
+	t.Helper()
+	raw, ok := payload["steps"].([]any)
+	if !ok {
+		t.Fatalf("the answer must carry steps, got %v", payload)
+	}
+	out := make([]map[string]any, 0, len(raw))
+	for _, item := range raw {
+		step, ok := item.(map[string]any)
+		if !ok {
+			t.Fatalf("each step must be an object, got %v", item)
+		}
+		out = append(out, step)
+	}
+	return out
+}
+
+func toolPrefixesOf(t *testing.T, payload map[string]any) []string {
+	t.Helper()
+	raw, ok := payload["tools"].([]any)
+	if !ok {
+		t.Fatalf("the doc must carry tools, got %v", payload)
+	}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		tool, ok := item.(map[string]any)
+		if !ok {
+			t.Fatalf("each tool must be an object, got %v", item)
+		}
+		name, _ := tool["prefix"].(string)
+		out = append(out, name)
+	}
+	return out
+}
 
 // TestCommandEndpointRunsAnInstruction is the transport for the capabilities that
 // already exist: the body names one of the registered tools, and the executor does
@@ -13,16 +74,19 @@ import (
 func TestCommandEndpointRunsAnInstruction(t *testing.T) {
 	ts, server := testHTTPServer(t)
 
-	status, payload := postJSON(t, ts.URL+"/v1/commands", `{"instruction":"write a.md \"hello\""}`)
+	status, payload := postInstruction(t, ts.URL+"/v1/commands", `write a.md "hello"`)
 	if status != 200 {
 		t.Fatalf("a valid instruction must be accepted, got %d: %v", status, payload)
 	}
-	if payload["effect"] != EffectOK || payload["mutated"] != true {
-		t.Fatalf("the write must be permitted and must have moved the world, got %v", payload)
+	steps := stepsOf(t, payload)
+	if payload["ok"] != true || len(steps) != 1 {
+		t.Fatalf("one instruction is one step, and it succeeded: %v", payload)
 	}
-	frame, _ := payload["frame"].(string)
-	if frame == "" {
-		t.Fatalf("a world change must name its frame, got %v", payload)
+	if steps[0]["effect"] != EffectOK || steps[0]["mutated"] != true {
+		t.Fatalf("the write must be permitted and must have moved the world, got %v", steps[0])
+	}
+	if frame, _ := steps[0]["frame"].(string); frame == "" {
+		t.Fatalf("a world change must name its frame, got %v", steps[0])
 	}
 
 	body, err := server.Store.Get(server.Journal.Projected()["a.md"])
@@ -39,26 +103,93 @@ func TestCommandEndpointRunsAnInstruction(t *testing.T) {
 	}
 }
 
-// TestCommandEndpointRejectsTextThatIsNotAnInstruction: a 400 means nothing was
+// TestCommandEndpointIgnoresCallerSuppliedIdentity: the body may say who it is;
+// that is a claim, not an identity. The grant lookup uses the server's user, so a
+// caller cannot reach another user's grants by asking nicely.
+func TestCommandEndpointIgnoresCallerSuppliedIdentity(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	body, err := json.Marshal(map[string]any{
+		"instruction": `write a.md "x"`,
+		"user":        "root",
+		"grant":       "*",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, payload := postJSON(t, ts.URL+"/v1/commands", string(body)); status != 200 {
+		t.Fatalf("the instruction is valid, got %d: %v", status, payload)
+	}
+	commands := server.Journal.Commands()
+	if user := commands[len(commands)-1].User; user != "local" {
+		t.Fatalf("identity must not come from the body, the call is recorded as %q", user)
+	}
+}
+
+// TestCommandEndpointRefusesTextThatIsNotAnInstruction: a 400 means nothing was
 // accepted, so nothing was recorded. A denial is not a 400 — it happened and it is
 // in the log, so the caller gets it back with its class.
-func TestCommandEndpointRejectsTextThatIsNotAnInstruction(t *testing.T) {
+func TestCommandEndpointRefusesTextThatIsNotAnInstruction(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	before := len(server.Journal.Commands())
 
-	for _, body := range []string{
-		`{}`,
-		`{"instruction":"   "}`,
-		`{"instruction":"nonsense a.md"}`,
-		`not json`,
+	for _, tc := range []struct{ name, body string }{
+		{"empty object", `{}`},
+		{"blank text", `{"instruction":"   "}`},
+		{"unknown prefix", `{"instruction":"nonsense a.md"}`},
+		{"not json", `not json`},
 	} {
-		status, _ := postJSON(t, ts.URL+"/v1/commands", body)
+		status, _ := postJSON(t, ts.URL+"/v1/commands", tc.body)
 		if status != 400 {
-			t.Fatalf("%s must be refused as a bad instruction, got %d", body, status)
+			t.Fatalf("%s must be refused as a bad instruction, got %d", tc.name, status)
 		}
 	}
 	if got := len(server.Journal.Commands()); got != before {
 		t.Fatalf("a refused instruction must not be recorded, went from %d to %d", before, got)
+	}
+}
+
+// TestCommandDoorRefusesWhatTheExecutorMustNotSee is the "never trust the caller"
+// half: shape, size, flags and paths are settled before any call is recorded.
+func TestCommandDoorRefusesWhatTheExecutorMustNotSee(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	before := len(server.Journal.Commands())
+	worldBefore := len(server.Journal.Projected())
+
+	for _, tc := range []struct{ name, text string }{
+		{"walk up", `write ../x "y"`},
+		{"walk up in the middle", `write a/../../x "y"`},
+		{"absolute", `write /etc/passwd "y"`},
+		{"backslash", `write "a\\b" "y"`},
+		{"hidden", `write .hidden "y"`},
+		{"drive letter", `write C:x "y"`},
+		{"reserved character", `write a:b "y"`},
+		{"empty segment", `write a//b "y"`},
+		{"undeclared flag", `read a.md @depth=3`},
+		{"misspelt flag", `write a.md "x" @over_tombstne=true`},
+		{"repeated flag", `write a.md "x" @over_tombstone=true @over_tombstone=false`},
+		{"bad flag value", `edit a.md "old" "new" @replace_all=maybe`},
+		{"flag that cannot apply", `edit a.md 1 1 "x" @replace_all=true`},
+		{"control character", "write a.md \"a\x01b\""},
+		{"too long", `write a.md "` + strings.Repeat("x", maxInstructionBytes) + `"`},
+		{"too many arguments", `write a.md ` + strings.Repeat(`"x" `, maxFields+1)},
+	} {
+		status, payload := postInstruction(t, ts.URL+"/v1/commands", tc.text)
+		if status != 400 {
+			t.Fatalf("%s: %q must be refused before it runs, got %d: %v", tc.name, tc.text, status, payload)
+		}
+		if payload["error"] != "bad_instruction" {
+			t.Fatalf("%s: the refusal must be classified as a bad instruction, got %v", tc.name, payload)
+		}
+	}
+	if got := len(server.Journal.Commands()); got != before {
+		t.Fatalf("refused text must never be recorded, went from %d to %d", before, got)
+	}
+	if _, ok := server.Journal.Projected()["x"]; ok {
+		t.Fatalf("nothing refused may reach the world")
+	}
+	if got := len(server.Journal.Projected()); got != worldBefore {
+		t.Fatalf("the world must be untouched, went from %d to %d keys", worldBefore, got)
 	}
 }
 
@@ -80,22 +211,244 @@ func TestCommandEndpointReportsADenialAsAnOutcome(t *testing.T) {
 	ts := httptest.NewServer(server.handler())
 	t.Cleanup(ts.Close)
 
-	status, payload := postJSON(t, ts.URL+"/v1/commands", `{"instruction":"write a.md \"y\""}`)
+	status, payload := postInstruction(t, ts.URL+"/v1/commands", `write a.md "y"`)
 	if status != 200 {
 		t.Fatalf("a recorded denial is an outcome, not a transport error, got %d", status)
 	}
-	if payload["effect"] != EffectDeny {
-		t.Fatalf("an un-granted call must be denied, got %v", payload)
+	steps := stepsOf(t, payload)
+	if steps[0]["effect"] != EffectDeny {
+		t.Fatalf("an un-granted call must be denied, got %v", steps[0])
 	}
-	if payload["call_id"] == "" || payload["code"] == "" {
-		t.Fatalf("the answer must name the recorded call and its class, got %v", payload)
+	if steps[0]["call_id"] == "" || steps[0]["code"] == "" {
+		t.Fatalf("the answer must name the recorded call and its class, got %v", steps[0])
+	}
+	if payload["ok"] != false || payload["stopped_at"] != float64(0) {
+		t.Fatalf("a denial stops a batch, got %v", payload)
 	}
 }
 
-func TestCommandEndpointIsPostOnly(t *testing.T) {
+// TestCommandEndpointRunsABatchInOrder: one message is often several steps. They
+// run in the order they were sent, each one authorized and recorded on its own.
+func TestCommandEndpointRunsABatchInOrder(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	status, payload := postInstructions(t, ts.URL+"/v1/commands",
+		`write a.md "1"`, `append a.md "2"`, `read a.md`)
+	if status != 200 {
+		t.Fatalf("a valid batch must be accepted, got %d: %v", status, payload)
+	}
+	steps := stepsOf(t, payload)
+	if payload["ok"] != true || len(steps) != 3 || payload["total"] != float64(3) {
+		t.Fatalf("all three steps must run and report success, got %v", payload)
+	}
+	if _, stopped := payload["stopped_at"]; stopped {
+		t.Fatalf("a batch that ran to the end must not claim it stopped, got %v", payload)
+	}
+	body, err := server.Store.Get(server.Journal.Projected()["a.md"])
+	if err != nil || string(body) != "12" {
+		t.Fatalf("the steps must apply in order, got %q / %v", body, err)
+	}
+	if out, _ := steps[2]["out"].(string); !strings.Contains(out, "12") {
+		t.Fatalf("the last step must see what the earlier ones did, got %v", steps[2])
+	}
+}
+
+// TestCommandEndpointStopsAtTheFirstFailure is the deliberate semantics of a
+// batch: it stops, it does not compensate. What ran is history; undoing it is a
+// decision a person makes after reading the log, not something a failed batch does
+// quietly.
+func TestCommandEndpointStopsAtTheFirstFailure(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	status, payload := postInstructions(t, ts.URL+"/v1/commands",
+		`write a.md "one"`, `delete_path a.md`, `write a.md "two"`, `write zz-never.md "never"`)
+	if status != 200 {
+		t.Fatalf("a recorded refusal is an outcome, got %d: %v", status, payload)
+	}
+	if payload["ok"] != false || payload["stopped_at"] != float64(2) {
+		t.Fatalf("the batch must stop at the tombstoned step, got %v", payload)
+	}
+	steps := stepsOf(t, payload)
+	if len(steps) != 3 {
+		t.Fatalf("no step after the stop may run, got %d steps: %v", len(steps), steps)
+	}
+	// A permanent refusal is concluded by the broker as closed: it is not going
+	// to succeed on a retry, so nothing re-drives it.
+	if steps[2]["effect"] != EffectClosed || steps[2]["code"] != CodeTombstoned {
+		t.Fatalf("the third step must be closed as tombstoned, got %v", steps[2])
+	}
+	projected := server.Journal.Projected()
+	if _, ok := projected["a.md"]; ok {
+		t.Fatalf("the stop must leave the world where the last good step put it")
+	}
+	if _, ok := projected["zz-never.md"]; ok {
+		t.Fatalf("a step after the stop must not run")
+	}
+	if len(server.Journal.Commands()) != 3 {
+		t.Fatalf("exactly the steps that were attempted are recorded, got %d", len(server.Journal.Commands()))
+	}
+}
+
+// TestCommandDoorAdmitsTheWholeBatchFirst: the fourth step being nonsense must be
+// known before the first step writes anything, otherwise a typo halfway through a
+// message leaves a half-applied world behind.
+func TestCommandDoorAdmitsTheWholeBatchFirst(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	status, payload := postInstructions(t, ts.URL+"/v1/commands",
+		`write zz1.md "one"`, `write zz2.md "two"`, `write ../escape "three"`)
+	if status != 400 {
+		t.Fatalf("a batch with one bad step is a bad batch, got %d: %v", status, payload)
+	}
+	if payload["index"] != float64(2) {
+		t.Fatalf("the refusal must point at the step that was wrong, got %v", payload)
+	}
+	if len(server.Journal.Commands()) != 0 {
+		t.Fatalf("nothing ran, so nothing is recorded, got %d", len(server.Journal.Commands()))
+	}
+	for _, name := range []string{"zz1.md", "zz2.md"} {
+		if _, ok := server.Journal.Projected()[name]; ok {
+			t.Fatalf("a refused batch must not have written its first steps (%s)", name)
+		}
+	}
+}
+
+func TestCommandDoorRefusesAnOversizedBatch(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	before := len(server.Journal.Commands())
+	texts := make([]string, maxInstructions+1)
+	for i := range texts {
+		texts[i] = fmt.Sprintf(`write f%d.md "x"`, i)
+	}
+	status, payload := postInstructions(t, ts.URL+"/v1/commands", texts...)
+	if status != 400 {
+		t.Fatalf("a batch above the limit must be refused, got %d: %v", status, payload)
+	}
+	if got := len(server.Journal.Commands()); got != before {
+		t.Fatalf("nothing ran, so nothing is recorded, went from %d to %d", before, got)
+	}
+}
+
+// TestCommandHelpListsEveryRunnableTool: the doc is generated from the registry, so
+// it cannot advertise a word that does not run, and cannot miss one that does.
+func TestCommandHelpListsEveryRunnableTool(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	before := len(server.Journal.Commands())
+
+	status, payload := getJSON(t, ts.URL+"/v1/commands")
+	if status != 200 {
+		t.Fatalf("help must be readable, got %d: %v", status, payload)
+	}
+	prefixes := toolPrefixesOf(t, payload)
+	want := server.commandPrefixes()
+	if len(prefixes) != len(want) {
+		t.Fatalf("the doc must list every prefix: got %v, want %v", prefixes, want)
+	}
+	known := map[string]bool{}
+	for _, prefix := range prefixes {
+		known[prefix] = true
+	}
+	for _, prefix := range want {
+		if !known[prefix] {
+			t.Fatalf("the doc is missing %q, it lists %v", prefix, prefixes)
+		}
+	}
+	if grammar, _ := payload["grammar"].(string); !strings.Contains(grammar, "<prefix>") {
+		t.Fatalf("the doc must state the grammar, got %v", payload["grammar"])
+	}
+	if got := len(server.Journal.Commands()); got != before {
+		t.Fatalf("reading the doc is not a call and must not be recorded, got %d new", got-before)
+	}
+}
+
+// TestCommandHelpNamesAWordAndItsFlags: the doc is the answer to "which flags does
+// this take", so it has to carry the declarations the door enforces.
+func TestCommandHelpNamesAWordAndItsFlags(t *testing.T) {
 	ts, _ := testHTTPServer(t)
-	status, _ := getJSON(t, ts.URL+"/v1/commands")
-	if status != 405 {
-		t.Fatalf("GET must be refused, got %d", status)
+
+	status, payload := postInstruction(t, ts.URL+"/v1/commands", "help write")
+	if status != 200 {
+		t.Fatalf("help is not an instruction and must always be answered, got %d: %v", status, payload)
+	}
+	doc, ok := payload["help"].(map[string]any)
+	if !ok {
+		t.Fatalf("the answer must carry the doc, got %v", payload)
+	}
+	prefixes := toolPrefixesOf(t, doc)
+	if len(prefixes) != 1 || prefixes[0] != "write" {
+		t.Fatalf("help write must narrow the doc to one word, got %v", prefixes)
+	}
+	tools := doc["tools"].([]any)
+	write := tools[0].(map[string]any)
+	meta, _ := write["meta"].([]any)
+	if len(meta) != 2 || meta[0] != CodeOverTombstoneArg || meta[1] != "from[0-9]*" {
+		t.Fatalf("the doc must list the declared flags, got %v", write["meta"])
+	}
+	if write["permission"] != string(PermWrite) || write["mutates"] != true {
+		t.Fatalf("the doc must say what the word does to the world, got %v", write)
+	}
+	if manifests, _ := write["manifests"].([]any); len(manifests) == 0 {
+		t.Fatalf("the doc must name the manifests behind the word, got %v", write)
+	}
+}
+
+// TestCommandHelpDescribesTheArmThatRuns: three manifests share the word `read`,
+// and only one of them is what typing `read` resolves to. The doc must describe
+// that one, or it teaches a summary nobody will experience.
+func TestCommandHelpDescribesTheArmThatRuns(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	status, payload := postInstruction(t, ts.URL+"/v1/commands", "help read")
+	if status != 200 {
+		t.Fatalf("help must be answered, got %d: %v", status, payload)
+	}
+	doc, _ := payload["help"].(map[string]any)
+	tools, _ := doc["tools"].([]any)
+	if len(tools) != 1 {
+		t.Fatalf("help read must narrow the doc to one word, got %v", doc["tools"])
+	}
+	read := tools[0].(map[string]any)
+	baseline, err := CapabilityFor("read.echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read["summary"] != baseline.Summary {
+		t.Fatalf("the doc must describe the arm that runs, got %q want %q", read["summary"], baseline.Summary)
+	}
+	manifests, _ := read["manifests"].([]any)
+	if len(manifests) == 0 || manifests[0] != "read@v1" {
+		t.Fatalf("the canonical manifest must come first, got %v", manifests)
+	}
+	for _, id := range manifests {
+		if strings.HasPrefix(id.(string), "tool.") {
+			t.Fatalf("an alias whose id starts elsewhere is not a word anyone can type: %v", id)
+		}
+	}
+}
+
+func TestCommandHelpRefusesAWordNobodySpeaks(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	status, payload := postInstruction(t, ts.URL+"/v1/commands", "help nonsense")
+	if status != 400 {
+		t.Fatalf("an unknown word must be refused, got %d: %v", status, payload)
+	}
+	if detail, _ := payload["detail"].(string); !strings.Contains(detail, "known prefixes") {
+		t.Fatalf("the refusal must say what the known words are, got %v", payload)
+	}
+}
+
+func TestCommandEndpointRefusesAnyOtherMethod(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	resp, err := http.NewRequest("DELETE", ts.URL+"/v1/commands", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{}
+	got, err := client.Do(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Body.Close()
+	if got.StatusCode != 405 {
+		t.Fatalf("DELETE must be refused, got %d", got.StatusCode)
 	}
 }

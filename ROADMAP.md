@@ -9,19 +9,19 @@
 |---|---|---|
 | 历史 | `store.go`：`format.json`（v3）+ `journal.jsonl`（逐行 `seq` + `prev` 哈希链）+ `objects/<sha256>` | 断链即 `Verify` 报错；重开重放得到同一个世界 |
 | 变更 | 每帧 `forward` / `backward` 两列 diff + `backward_cmd`（可重放的逆元指令文本）；只有 seed 与 checkpoint 存全量 | `inverse_test.go`：9 个会改世界的原子、15 个场景，逐条「跑正向 → 从记录里取逆元文本 → 解析成指令 → 再跑 → 世界逐字节回到原样」 |
-| 文法 | `command.go`：指令文本 → 调用的唯一解析器（引号/转义/`@key=value`），编辑器的 undo 就靠它把 `backward_cmd` 送回执行器 | 解析不回来即 `bad_instruction`，不去猜 diff 形状；别名与并列版本有确定的定序 |
+| 文法 | `command.go`：指令文本 → 调用的唯一解析器，外加唯一的门 `Admit`（引号/转义/`@key=value`），编辑器的 undo 也靠它把 `backward_cmd` 送回执行器 | 解析不回来即 `bad_instruction`；拼错的 flag 被拒而不是被忽略；系统自己写出的逆元文本也要过同一道门 |
 | 能力 | `cap_*.go` 16 个 impl（3 个 read 臂 + 13 个原子）；`registry_persist.go` 20 个 manifest | 会改世界的能力必须在注册时声明逆元，缺则启动失败；指令文法统一（pure translate / exec / inverse） |
 | 执行 | `exec.go`：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit/deny/fail/ok/closed` 五态 | 拒绝也进历史；失败按指数退避 + equal jitter 重试（5 次上限），每次尝试单独记录 |
 | 并发 | 单写者 actor（`Server.run`）：读投影 → 算 delta → 追加 | `concurrency_test.go` 24 路并发仍严格线性 |
 | 时间 | `hlc.go`：`(物理纳秒, 计数)` 混合逻辑时钟，id 形如 `2026-11-07T12:57:11.123456789Z-0001` | 时钟回拨、重启、同纳秒都不倒序；顺序只由 `seq` 决定 |
 | 投递 | `broker.go`：`queued / in_flight / settled` 三态由尝试链推导，没有存储的计数器 | `/v1/pending` 列出未收尾的投递；`/v1/pending/abandon` 是死信动作，写 `closed/interrupted` 并保留原调用身份 |
-| 入口 | `POST /v1/commands`：接收一条指令文本（`command` 是记录类型，不是能力），解析后交给同一个执行器 | 不是指令 → 400 且不记录；拒绝 → 200 且已入史 |
+| 入口 | `POST /v1/commands`：一条指令或一批（`instructions`）。先整批过门（大小 / 控制字符 / 参数个数 / `@flag` 是否声明 / 路径是否越出世界），再按序执行，**第一条不成立就停**，已提交的保留、不补偿 | 不是指令 → 400 且不记录；拒绝 → 200 且已入史；`stopped_at` 点名停在哪一步；`GET /v1/commands`（或 `help`）给出注册表生成的词表 |
 | 范围 | `Grant.Paths` 真正参与判定：`**` 为全世界，普通项是前缀；能力用 `Targets` 说明它会碰哪些键（move/copy 两个） | `scope_test.go`：越界即 `scope` 拒绝，移动的目标名也在检查范围内 |
 | 回合 | `Journal.Seek`：找最近检查点，双向就近重放 | `/ui/step?i=N` 只读，不写历史 |
 | AB | `backtest.go`：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff、输入钉住、divergence 四类 | `reassay -smoke` 一次跑完；`claim` 拒绝 `selection` |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：27 个生产文件 8,228 行；35 个测试文件 9,825 行；295 个测试函数 + 9 个 fuzz + 2 个 bench + 12 个变异体；语句覆盖 **90.4%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
+规模：27 个生产文件 8,551 行；35 个测试文件 10,146 行；305 个测试函数 + 9 个 fuzz + 2 个 bench + 14 个变异体；语句覆盖 **90.7%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
 ## 明确未实现
 
@@ -30,6 +30,7 @@
 | 组合 / plan | **已裁定不做**（2026-11-08）：计划就是一组文件操作，不需要设计模块，模型和人都直接写指令。`registry_skel.go` 的复合骨架因此只剩 T3 发射在用 |
 | AB 跑「缺口」而非「对比」 | 现在产出一张对照 diff 表；要的是 `Gap{Run, ArmA, ArmB, Kind}` 见证 + 异步搜索 |
 | 订阅派发（Bus） | `pending` 投递状态已落地（见上），但还没有订阅者从 `seq` 往后拉：现在靠调用方直接发下一条消息 |
+| 外来报文的适配层 | 门只收本系统的文法：对端要么直接发 `{"instruction":"…"}`，要么自己先拼好文本。没有「外来 JSON → 指令行」的映射（模板），也没有出站 `event` 的订阅者 |
 | 第二个服务 | 只有 fs 一个服务；kernel 仍认 `path` 这个名词（`Change.Path`、`Job.World`） |
 | 读取鉴权 | 没有 token：能连上端口就能写，所以只能绑 `127.0.0.1` |
 | 用户 manifest 入历史 | `registry.json` 在 journal 之外 |

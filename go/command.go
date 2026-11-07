@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 )
@@ -59,6 +60,9 @@ func (s *Server) ParseInstruction(text string) (Instruction, error) {
 	}
 	for _, field := range fields[1:] {
 		if name, value, ok := cutMeta(field); ok {
+			if _, dup := inst.Meta[name]; dup {
+				return Instruction{}, fmt.Errorf("%w: @%s is given twice", ErrBadInstruction, name)
+			}
 			inst.Meta[name] = value
 			continue
 		}
@@ -88,9 +92,23 @@ func cutMeta(field string) (string, string, bool) {
 // depend on map iteration: `read` resolves to the baseline arm `read@v1` every
 // time, not to whichever arm the loop happened to reach first.
 func (s *Server) manifestForPrefix(prefix string) (Manifest, error) {
+	candidates := s.manifestsFor(prefix)
+	if len(candidates) == 0 {
+		return Manifest{}, fmt.Errorf("%w: no manifest speaks %q (known prefixes: %s)",
+			ErrBadInstruction, prefix, strings.Join(s.commandPrefixes(), ", "))
+	}
+	return candidates[0], nil
+}
+
+// manifestsFor lists the manifests a word may resolve to, in the order
+// manifestForPrefix picks from: shortest id first, then lexicographic. An alias
+// whose own id starts with another word (`tool.fs_read@v1`) is not listed: the
+// canonical rule only looks at `<prefix>@<version>`, so listing it would advertise
+// a spelling nobody can type.
+func (s *Server) manifestsFor(prefix string) []Manifest {
 	all, err := s.Registry.All()
 	if err != nil {
-		return Manifest{}, err
+		return nil
 	}
 	var candidates []Manifest
 	for _, m := range all {
@@ -103,17 +121,13 @@ func (s *Server) manifestForPrefix(prefix string) (Manifest, error) {
 		}
 		candidates = append(candidates, m)
 	}
-	if len(candidates) == 0 {
-		return Manifest{}, fmt.Errorf("%w: no manifest speaks %q (known prefixes: %s)",
-			ErrBadInstruction, prefix, strings.Join(s.commandPrefixes(), ", "))
-	}
 	sort.Slice(candidates, func(i, j int) bool {
 		if len(candidates[i].ID) != len(candidates[j].ID) {
 			return len(candidates[i].ID) < len(candidates[j].ID)
 		}
 		return candidates[i].ID < candidates[j].ID
 	})
-	return candidates[0], nil
+	return candidates
 }
 
 // commandPrefixes lists the words this build can start an instruction with.
@@ -145,7 +159,7 @@ func (s *Server) commandPrefixes() []string {
 // executor. It is for callers already on the writer: one attempt, no backoff, and
 // the call is concluded here because no retry loop will do it.
 func (s *Server) runInstructionOnActor(command, origin string) (Outcome, error) {
-	inst, err := s.ParseInstruction(command)
+	inst, err := s.Admit(command)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -221,4 +235,242 @@ func splitCommand(command string) ([]string, error) {
 		out = append(out, current.String())
 	}
 	return out, nil
+}
+
+// ---------------------------------------------------------------- 门
+
+// Limits on what may enter through the text door. They are small on purpose: an
+// instruction that needs more than this is a program, and a document in an
+// instruction is a few bytes, not a file — a file goes through a content address
+// (`write_blob <path> <blob>`), which is hexadecimal and cannot go wrong.
+const (
+	maxInstructionBytes = 8 << 10
+	maxInstructions     = 64
+	maxFields           = 32
+	maxMetaKeys         = 8
+	maxWorldKey         = 255
+)
+
+// Admit is the door all instruction text goes through before the executor sees
+// it, and it is the only door: a check written inside a handler is forgotten by
+// the next handler, so the checks live here and both the HTTP entry point and the
+// undo path call this function.
+//
+// It answers one question — may this text become a call at all? What it refuses
+// was never a legal instruction: nothing was authorized, nothing ran, nothing is
+// recorded. A refusal is therefore a rejected request (400), not a denial, which
+// is history.
+//
+// The rule it enforces is not "the caller is hostile" but "the caller is not
+// trusted to have sent something this build can actually mean": a misspelt flag,
+// a control character, a path shaped like an escape, a batch of 10,000 steps.
+func (s *Server) Admit(text string) (Instruction, error) {
+	if err := checkText(text); err != nil {
+		return Instruction{}, err
+	}
+	inst, err := s.ParseInstruction(text)
+	if err != nil {
+		return Instruction{}, err
+	}
+	if err := checkShape(inst); err != nil {
+		return Instruction{}, err
+	}
+	if err := s.checkCall(inst); err != nil {
+		return Instruction{}, err
+	}
+	return inst, nil
+}
+
+// checkText is the limit and the alphabet: how much there is, and whether it is
+// text this grammar can hold.
+func checkText(text string) error {
+	if len(text) > maxInstructionBytes {
+		return fmt.Errorf("%w: %d bytes, the limit is %d",
+			ErrBadInstruction, len(text), maxInstructionBytes)
+	}
+	for _, r := range text {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf(
+				"%w: control character %#x; write \\n or \\t, or send the bytes to write_blob",
+				ErrBadInstruction, r)
+		}
+	}
+	return nil
+}
+
+// checkShape is the count: a call with a hundred arguments is a program, and a
+// program belongs in a plan file, not in one instruction.
+func checkShape(inst Instruction) error {
+	if len(inst.Args) > maxFields {
+		return fmt.Errorf("%w: %d arguments, the limit is %d",
+			ErrBadInstruction, len(inst.Args), maxFields)
+	}
+	if len(inst.Meta) > maxMetaKeys {
+		return fmt.Errorf("%w: %d @flags, the limit is %d",
+			ErrBadInstruction, len(inst.Meta), maxMetaKeys)
+	}
+	return nil
+}
+
+// checkCall is the part that needs the capability: which flags it actually reads,
+// and which world keys the call will touch. Translation is repeated by the
+// executor, and that is fine — it is pure, and the alternative is admitting text
+// whose paths only get checked after the command record is already history.
+func (s *Server) checkCall(inst Instruction) error {
+	cap, err := s.resolve(inst.Manifest)
+	if err != nil {
+		return err
+	}
+	for _, name := range sortedKeys(inst.Meta) {
+		if !metaAccepted(cap.Meta, name) {
+			return fmt.Errorf("%w: %s takes no @%s (it accepts: %s)",
+				ErrBadInstruction, cap.Prefix, name, orNone(cap.Meta))
+		}
+	}
+	request, err := cap.Translate(inst.Args, inst.Meta)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrBadInstruction, err)
+	}
+	for _, target := range cap.targets(request) {
+		if err := checkWorldPath(target); err != nil {
+			return fmt.Errorf("%w: %v", ErrBadInstruction, err)
+		}
+	}
+	return nil
+}
+
+// metaAccepted reports whether a capability declared this flag. A declaration may
+// be a glob (path.Match), because write takes an unbounded @from1..@fromN.
+func metaAccepted(declared []string, name string) bool {
+	for _, pattern := range declared {
+		if ok, err := path.Match(pattern, name); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}
+
+// orNone spells a capability's declared flags for a refusal, including the case
+// where it takes none.
+func orNone(names []string) string {
+	if len(names) == 0 {
+		return "no @flags"
+	}
+	return "@" + strings.Join(names, ", @")
+}
+
+// checkWorldPath refuses a key that could mean something outside the world. The
+// world is a map rather than a directory, but the same string is handed to os
+// functions when the world is written out and to a client that may read it as a
+// path, so a key has to be safe under both readings.
+//
+// `.` is the root and is allowed: list_dir spells it that way.
+func checkWorldPath(key string) error {
+	if key == "" {
+		return fmt.Errorf("empty path")
+	}
+	if key == "." {
+		return nil
+	}
+	if len(key) > maxWorldKey {
+		return fmt.Errorf("%q is %d bytes, the limit is %d", key, len(key), maxWorldKey)
+	}
+	if strings.HasPrefix(key, "/") || strings.Contains(key, "\\") {
+		return fmt.Errorf("%q is not a world key: no absolute paths and no backslashes", key)
+	}
+	for _, seg := range strings.Split(key, "/") {
+		switch {
+		case seg == "":
+			return fmt.Errorf("%q is not a world key: empty segment", key)
+		case seg == "." || seg == "..":
+			return fmt.Errorf("%q is not a world key: %q is relative", key, seg)
+		case strings.HasPrefix(seg, "."):
+			return fmt.Errorf("%q is not a world key: %q is hidden", key, seg)
+		case strings.ContainsAny(seg, ":\x00*?\"<>|"):
+			return fmt.Errorf("%q is not a world key: %q holds a character that is not portable", key, seg)
+		}
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- help
+
+// CommandDoc is the answer to `help`: how an instruction is spelled, and what
+// this build can be asked to do. It is generated from the registry rather than
+// written by hand, so a tool that cannot run cannot appear in it, and a tool that
+// can run cannot be missing from it.
+type CommandDoc struct {
+	Grammar  string    `json:"grammar"`
+	Reserved []string  `json:"reserved"`
+	Tools    []ToolDoc `json:"tools"`
+}
+
+// ToolDoc is one word a caller may start an instruction with.
+type ToolDoc struct {
+	Prefix     string   `json:"prefix"`
+	Tool       string   `json:"tool"`
+	Permission string   `json:"permission"`
+	Mutates    bool     `json:"mutates"`
+	Summary    string   `json:"summary"`
+	Meta       []string `json:"meta"`
+	Manifests  []string `json:"manifests"`
+}
+
+// CommandHelp builds the doc; prefix narrows it to one word, "" means all. An
+// unknown prefix is refused with the list of known ones, which is the useful half
+// of the answer to "what was I supposed to type?".
+func (s *Server) CommandHelp(prefix string) (CommandDoc, error) {
+	if prefix != "" {
+		if _, err := s.manifestForPrefix(prefix); err != nil {
+			return CommandDoc{}, err
+		}
+	}
+	doc := CommandDoc{
+		Grammar:  `<prefix> <path> [args] [@key=value] — quotes group, \n \t \\ escape, @key=value is a flag`,
+		Reserved: []string{"help"},
+		Tools:    []ToolDoc{},
+	}
+	for _, word := range s.commandPrefixes() {
+		if prefix != "" && word != prefix {
+			continue
+		}
+		// Describe the manifest the word actually resolves to, not whichever one
+		// the registry happened to hand us first: three read arms share one word,
+		// and their summaries are not interchangeable.
+		canonical, err := s.manifestForPrefix(word)
+		if err != nil {
+			continue
+		}
+		c, err := CapabilityFor(canonical.Body.Impl)
+		if err != nil {
+			continue
+		}
+		ids := make([]string, 0, 1)
+		for _, m := range s.manifestsFor(word) {
+			ids = append(ids, m.ID)
+		}
+		doc.Tools = append(doc.Tools, ToolDoc{
+			Prefix:     c.Prefix,
+			Tool:       c.Tool,
+			Permission: string(c.Permission),
+			Mutates:    c.Mutates,
+			Summary:    c.Summary,
+			Meta:       append([]string{}, c.Meta...),
+			Manifests:  ids,
+		})
+	}
+	return doc, nil
+}
+
+// cutHelpWord recognises the one reserved word. `help` is not a capability and
+// not a prefix: it is answered without authorizing, running or recording.
+func cutHelpWord(text string) (prefix string, ok bool) {
+	fields := strings.Fields(strings.TrimSpace(text))
+	if len(fields) == 0 || len(fields) > 2 || fields[0] != "help" {
+		return "", false
+	}
+	if len(fields) == 2 {
+		return fields[1], true
+	}
+	return "", true
 }

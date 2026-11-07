@@ -355,6 +355,171 @@ func writeError(w http.ResponseWriter, err error) {
 	writeJSON(w, status, map[string]any{"error": code, "detail": err.Error()})
 }
 
+// handleCommands is the two halves of the text door: read the grammar, or send an
+// instruction. They are one route because they are one question — `help` is the
+// same door, answered without running anything.
+func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		doc, err := s.CommandHelp("")
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, doc)
+	case http.MethodPost:
+		s.runCommands(w, r)
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
+	}
+}
+
+// runCommands admits the whole batch before running any of it, then stops at the
+// first step that does not apply. Admitting first is what makes a 400 mean
+// "nothing ran" even for a batch of twenty; stopping is what makes the record
+// readable afterwards — the steps before the stop are history, and they are not
+// compensated, because undoing them is a decision someone makes after reading the
+// log, not something a failed batch does quietly.
+func (s *Server) runCommands(w http.ResponseWriter, r *http.Request) {
+	texts, ok := readCommandTexts(w, r)
+	if !ok {
+		return
+	}
+	// `help` is answered before admission because it is not an instruction: it has
+	// to work even when no instruction would.
+	if len(texts) == 1 {
+		if prefix, isHelp := cutHelpWord(texts[0]); isHelp {
+			writeCommandHelp(w, s, prefix)
+			return
+		}
+	}
+	admitted, ok := s.admitTexts(w, texts)
+	if !ok {
+		return
+	}
+	steps, stopped := s.runTexts(texts, admitted)
+	reply := map[string]any{"ok": stopped < 0, "total": len(texts), "steps": steps}
+	if stopped >= 0 {
+		reply["stopped_at"] = stopped
+	}
+	writeJSON(w, http.StatusOK, reply)
+}
+
+// readCommandTexts reads the body and settles the outer shape: one instruction or
+// a batch, and how big it may be.
+func readCommandTexts(w http.ResponseWriter, r *http.Request) ([]string, bool) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unreadable_body"})
+		return nil, false
+	}
+	var request struct {
+		Instruction  string   `json:"instruction"`
+		Instructions []string `json:"instructions"`
+	}
+	if err := json.Unmarshal(body, &request); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_json"})
+		return nil, false
+	}
+	texts := request.Instructions
+	if request.Instruction != "" {
+		texts = append([]string{request.Instruction}, texts...)
+	}
+	if len(texts) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "instruction_required"})
+		return nil, false
+	}
+	if len(texts) > maxInstructions {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":  "too_many_instructions",
+			"detail": fmt.Sprintf("%d instructions, the limit is %d", len(texts), maxInstructions),
+		})
+		return nil, false
+	}
+	return texts, true
+}
+
+func writeCommandHelp(w http.ResponseWriter, s *Server, prefix string) {
+	doc, err := s.CommandHelp(prefix)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": "bad_instruction", "detail": err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "total": 0, "steps": []any{}, "help": doc,
+	})
+}
+
+// admitTexts settles every step before the first one runs, and names the step that
+// was wrong: a batch is refused as a whole or not at all.
+func (s *Server) admitTexts(w http.ResponseWriter, texts []string) ([]Instruction, bool) {
+	admitted := make([]Instruction, len(texts))
+	for i, text := range texts {
+		inst, err := s.Admit(text)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "bad_instruction", "detail": err.Error(), "index": i,
+			})
+			return nil, false
+		}
+		admitted[i] = inst
+	}
+	return admitted, true
+}
+
+// runTexts runs the steps in order and returns where it stopped (-1: it did not).
+func (s *Server) runTexts(texts []string, admitted []Instruction) ([]map[string]any, int) {
+	steps := make([]map[string]any, 0, len(texts))
+	for i, inst := range admitted {
+		out, err := s.invoke(Invocation{
+			User:       "local",
+			Capability: inst.Capability,
+			Manifest:   inst.Manifest,
+			Origin:     "api",
+		}, texts[i], inst.Args, inst.Meta)
+		if err != nil {
+			steps = append(steps, map[string]any{"index": i, "error": err.Error()})
+			return steps, i
+		}
+		steps = append(steps, outcomePayload(i, out))
+		if out.Effect != EffectOK {
+			return steps, i
+		}
+	}
+	return steps, -1
+}
+
+// outcomePayload is the caller's view of one recorded call: the ids it needs to
+// keep, the effect it must act on, and the inverse text if the world moved.
+func outcomePayload(index int, out Outcome) map[string]any {
+	payload := map[string]any{
+		"index":    index,
+		"call_id":  out.CallID,
+		"effect":   out.Effect,
+		"rule_id":  out.RuleID,
+		"attempts": out.Attempts,
+		"mutated":  out.Mutated,
+	}
+	if out.Frame != "" {
+		payload["frame"] = out.Frame
+	}
+	if out.Code != "" {
+		payload["code"] = out.Code
+	}
+	if out.Detail != "" {
+		payload["detail"] = out.Detail
+	}
+	if out.Backward != "" {
+		payload["backward"] = out.Backward
+	}
+	if len(out.Out) > 0 {
+		payload["out"] = string(out.Out)
+	}
+	return payload
+}
+
 const maxRequestBody = 1 << 20
 
 func guardStateChangingRequests(next http.Handler) http.Handler {
@@ -546,74 +711,19 @@ func (s *Server) handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"abandoned": callID})
 	})
 
-	// One instruction, posted as text. This is the transport for the capabilities
-	// that already exist — the body says `edit a.md "old" "new"`, and the prefix
-	// decides which registered tool runs. `command` here is a record kind (the
-	// instruction as it entered), not a capability.
+	// The text door. GET is `help` — the grammar and the tools this build can be
+	// asked to run; POST takes one instruction, or a batch of them.
+	//
+	// `command` here is a record kind (the instruction as it entered) and a
+	// transport, never a capability: the first word picks which registered tool
+	// runs. Identity never comes from the body — a caller that sends
+	// {"user":"root"} is still "local", because the grant lookup uses the
+	// server's user, not the caller's claim.
 	//
 	// A denial is 200: it happened, it was recorded, and the caller needs the
-	// record. Only text that is not an instruction is a 400, because then nothing
-	// was accepted and there is nothing to record.
-	mux.HandleFunc("/v1/commands", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
-			return
-		}
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unreadable_body"})
-			return
-		}
-		var request struct {
-			Instruction string `json:"instruction"`
-		}
-		if err := json.Unmarshal(body, &request); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_json"})
-			return
-		}
-		if strings.TrimSpace(request.Instruction) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "instruction_required"})
-			return
-		}
-		inst, err := s.ParseInstruction(request.Instruction)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-			return
-		}
-		out, err := s.invoke(Invocation{
-			User:       "local",
-			Capability: inst.Capability,
-			Manifest:   inst.Manifest,
-			Origin:     "api",
-		}, request.Instruction, inst.Args, inst.Meta)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
-		}
-		payload := map[string]any{
-			"call_id":  out.CallID,
-			"effect":   out.Effect,
-			"rule_id":  out.RuleID,
-			"attempts": out.Attempts,
-			"mutated":  out.Mutated,
-		}
-		if out.Frame != "" {
-			payload["frame"] = out.Frame
-		}
-		if out.Code != "" {
-			payload["code"] = out.Code
-		}
-		if out.Detail != "" {
-			payload["detail"] = out.Detail
-		}
-		if out.Backward != "" {
-			payload["backward"] = out.Backward
-		}
-		if len(out.Out) > 0 {
-			payload["out"] = string(out.Out)
-		}
-		writeJSON(w, http.StatusOK, payload)
-	})
+	// record. Only text that is not an instruction at all is a 400, because then
+	// nothing was accepted and there is nothing to record.
+	mux.HandleFunc("/v1/commands", s.handleCommands)
 
 	mux.HandleFunc("/v1/backtests", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

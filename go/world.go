@@ -179,11 +179,14 @@ func (s *ImportSource) snapshot() (map[string]string, error) {
 	return files, nil
 }
 
+// worldKeyAllowed is the import rule: one file name from the mount, so it is flat
+// as well as safe. The traversal rule itself lives in checkWorldPath, shared with
+// the text door so the two cannot drift apart.
 func worldKeyAllowed(name string) bool {
-	if name == "" || strings.HasPrefix(name, ".") {
+	if name == "." || strings.Contains(name, "/") || strings.Contains(name, "..") {
 		return false
 	}
-	return !strings.ContainsAny(name, "/\\\x00") && !strings.Contains(name, "..")
+	return checkWorldPath(name) == nil
 }
 
 func readTextFile(path string) ([]byte, bool, error) {

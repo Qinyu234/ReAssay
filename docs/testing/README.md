@@ -35,13 +35,14 @@ CI 跑同一套东西：`.github/workflows/quality.yml`（ubuntu + windows）每
 - 变异：`go/mutation_test.go`，`REASSAY_MUTATE=1 go test -run TestMutants .`。先跑一次未变异的副本确认基线是绿的（否则「全都被杀死」可能只是副本本身跑不起来），再把每个变异体打到 `.tools/mutwork-<pid>/` 里的独立副本，4 路并行；工作树不动
 - 环复杂度：`go/cc_test.go`，随普通 `go test` 一起跑，`-v` 时打印。**它是报告不是闸门**：复杂函数是重构候选，不是测试失败
 
-现状（2026-11-08）：27 个生产文件 8,228 行 / 35 个测试文件、295 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.4%**；变异体 12 个（4 路并行）。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
+现状（2026-11-08）：27 个生产文件 8,551 行 / 35 个测试文件、305 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.7%**；变异体 14 个（4 路并行）。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
 
 按问题的分布：
 
 | 问题 | 落点 |
 |---|---|
 | 逆元真的能回滚吗 | `inverse_test.go`：逐原子跑正向、取帧里的 `backward_cmd`、用生产解析器解析、再跑、比世界 |
+| 文本门挡住了什么 | `commands_test.go`：越界路径、未声明的 `@flag`、控制字符、超大文本都在入史之前被拒 |
 | 历史是不是一条链 | `journal_chain_test.go`、`delta_test.go`、`pool_test.go` |
 | 拒绝/失败有没有被记录 | `lifecycle_test.go`、`retry_test.go`、`tombstone_test.go` |
 | 投递停在哪儿 | `broker_test.go`（queued / in_flight / settled、死信） |

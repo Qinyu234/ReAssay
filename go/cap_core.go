@@ -182,9 +182,13 @@ type Capability struct {
 	// External means the effect leaves this process. Such a capability cannot be
 	// re-driven after a conflict, because driving it twice would apply it twice:
 	// the broker records the conflict and stops instead.
-	External  bool
-	WantsMeta bool
-	Summary   string
+	External bool
+	// Meta names the @flags this capability reads: a literal name, or a glob
+	// matched by path.Match (`from[0-9]*`). The text door refuses a flag that is
+	// not declared here, so a misspelt flag is a rejected request rather than an
+	// instruction that quietly means something else.
+	Meta    []string
+	Summary string
 
 	Translate func(args []string, meta map[string]string) (Request, error)
 	Exec      func(j Job) (CapResult, error)

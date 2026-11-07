@@ -31,7 +31,7 @@ func ordinal(name string) (int, string) {
 func init() {
 	registerCapability("write", &Capability{
 		Prefix: "write", Tool: "Write", Permission: PermWrite, Name: "write",
-		Mutates: true, WantsMeta: true,
+		Mutates: true, Meta: []string{CodeOverTombstoneArg, "from[0-9]*"},
 		Summary: "write a whole file; the body comes from the instruction or from @from1=… @from2=…",
 		Translate: func(args []string, meta map[string]string) (Request, error) {
 			if len(args) == 0 {
@@ -135,7 +135,7 @@ func init() {
 
 	registerCapability("write_blob", &Capability{
 		Prefix: "write_blob", Tool: "WriteBlob", Permission: PermWrite, Name: "write_blob",
-		Mutates: true, WantsMeta: true,
+		Mutates: true, Meta: []string{CodeOverTombstoneArg},
 		Summary: "put bytes already in the object store at a path (the content-address container; returns no body)",
 		Translate: func(args []string, meta map[string]string) (Request, error) {
 			if len(args) != 2 {
@@ -186,7 +186,7 @@ func init() {
 
 	registerCapability("edit", &Capability{
 		Prefix: "edit", Tool: "Edit", Permission: PermWrite, Name: "edit",
-		Mutates: true, WantsMeta: true,
+		Mutates: true, Meta: []string{"replace_all", "mode"},
 		Summary: `string replace (unique old_string, @replace_all) or line span (edit <path> <line> <to> "<text>", 1-based, inclusive)`,
 		Translate: func(args []string, meta map[string]string) (Request, error) {
 			if len(args) == 0 {
@@ -200,6 +200,13 @@ func init() {
 
 			numeric := len(rest) >= 2 && IsLine(rest[1])
 			if numeric && mode != "text" {
+				if _, ok := meta["replace_all"]; ok {
+					// A flag that cannot apply to the chosen form is refused, not
+					// ignored: the caller asked for something this form does not
+					// do, and quietly editing once would be the wrong answer.
+					return Request{}, fmt.Errorf(
+						`@replace_all applies to the string form, not to a line span (edit <path> <line> <to> "<text>")`)
+				}
 				if len(rest) != 3 {
 					return Request{}, fmt.Errorf(`usage: edit <path> <line> <to> "<text>" (got %d arguments)`, len(rest)+1)
 				}
@@ -352,7 +359,7 @@ func init() {
 
 	registerCapability("append", &Capability{
 		Prefix: "append", Tool: "Append", Permission: PermWrite, Name: "append",
-		Mutates: true, WantsMeta: true,
+		Mutates: true, Meta: []string{CodeOverTombstoneArg},
 		Summary: "append text to the end of a file, adding no newline of its own",
 		Translate: func(args []string, meta map[string]string) (Request, error) {
 			if len(args) != 2 {

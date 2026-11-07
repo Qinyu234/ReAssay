@@ -11,7 +11,7 @@ import (
 func init() {
 	registerCapability("copy_path", &Capability{
 		Prefix: "copy_path", Tool: "CopyPath", Permission: PermWrite, Name: "copy_path",
-		Mutates: true, WantsMeta: true,
+		Mutates: true, Meta: []string{CodeOverTombstoneArg},
 		// A copy writes a second name, so both are inside the grant's scope.
 		Targets: func(r Request) []string { return []string{r.Target, r.Get("to")} },
 		Summary: "copy a file; the content is already in the object store, so it is not stored twice",
@@ -73,7 +73,7 @@ func init() {
 
 	registerCapability("move_path", &Capability{
 		Prefix: "move_path", Tool: "MovePath", Permission: PermWrite, Name: "move_path",
-		Mutates: true, WantsMeta: true,
+		Mutates: true, Meta: []string{CodeOverTombstoneArg},
 		// A move empties one name and fills another; a scope that covers only the
 		// source would let it write outside.
 		Targets: func(r Request) []string { return []string{r.Target, r.Get("to")} },

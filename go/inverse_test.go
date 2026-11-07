@@ -136,11 +136,12 @@ func TestEveryMutatingCapabilityExpressesAReplayableInverse(t *testing.T) {
 			// copy the executor handed back: a receipt has to come from the
 			// record, or it proves nothing about what was written down.
 			command := recordedInverse(t, server, out.Frame)
-			// Parsed by the same parser production uses, so "the inverse is a
-			// command in the grammar" is not a claim this test gets to soften.
-			inst, err := server.ParseInstruction(command)
+			// Judged by the same door production uses, so "the inverse is a
+			// command in the grammar" is not a claim this test gets to soften:
+			// the text this build writes must also be text it would admit.
+			inst, err := server.Admit(command)
 			if err != nil {
-				t.Fatalf("the recorded inverse %q must parse as a command: %v", command, err)
+				t.Fatalf("the recorded inverse %q must pass the text door: %v", command, err)
 			}
 			back, err := server.invoke(Invocation{
 				User: "local", Capability: inst.Capability, Manifest: inst.Manifest,

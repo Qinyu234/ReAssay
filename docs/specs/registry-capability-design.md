@@ -608,7 +608,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | fixtures.go | UI 合成 fixture 数据集（仅布局，kernel 不记录） | 已落地（**§9.1 此前未列入**） |
 | smoke.go | 闭环冒烟 harness（runSmoke / scratch / smokeSeeded / smokeWorldDrift） | 已落地（**§9.1 此前未列入**） |
 | exec.go | 执行器：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；五态 `call` 记录 | 已落地（v0.7 §4） |
-| command.go | 指令文本 → 调用的唯一解析器：前缀解析、引号/转义、`@key=value`、`bad_instruction` | 已落地（v0.7 §4.3） |
+| command.go | 指令文本 → 调用的唯一解析器，外加唯一的门 `Admit`：前缀解析、引号/转义、`@key=value`、`bad_instruction`、`checkWorldPath`、`CommandHelp`（`/v1/commands` 的 GET 与 `help`） | 已落地（v0.7 §4.3，2026-11-08 加门与词表） |
 | broker.go | 投递状态（queued / in_flight / settled，由尝试链推导）、`Pending()`、死信 `Abandon`、`/v1/pending` | 已落地（v0.7 §4.5 子集） |
 | version.go | 二进制身份：HLC 链接时间 + 自身 sha256，`-version` 与 `/v1/health` | 已落地（分发面） |
 | retry.go | 失败分类（`Coded`）、指数退避 + equal jitter、永久码表 | 已落地（v0.7 §4.2） |
