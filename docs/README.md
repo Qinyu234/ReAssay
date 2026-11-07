@@ -24,14 +24,14 @@
 
 ## 实现
 
-2026-11-08：闭环（`fork` / `emitter` / `backtest`）available，`POST /v1/backtests` 可用；界面收敛为 **Assay / Edit / Brief 三个**。**统计/实验层整条已剪除**，架构只提供基础 AB 测试（09 记处置）。H5/H6 与读取鉴权是**留空 stub**（已裁决），X-14 现状相反。
+2026-11-08：闭环可跑通一次——`POST /v1/replay` 做临时反事实重放（从检查点重放、最多换一句、跑完即弃、不写历史），`POST /v1/backtests` 做配对对照。**没有持久分叉树**：`fork` 指的是能重跑，不是一条可以继续写下去的分支。界面收敛为 **Assay / Edit / Brief 三个**。**统计/实验层整条已剪除**，架构只提供基础 AB 测试（09 记处置）。H5/H6 与读取鉴权是**留空 stub**（已裁决），X-14 现状相反。
 
 | 项 | 真值 |
 |---|---|
-| 主干 | `go/`：27 个生产文件 8,691 行，纯标准库，`go:embed` UI，`bash go/build.sh` → 单 exe |
+| 主干 | `go/`：28 个生产文件 9,100 行，纯标准库，`go:embed` UI，`bash go/build.sh` → 单 exe |
 | 存储 | `format.json` v3 + `journal.jsonl`（`seq` + `prev` 哈希链）+ `objects/<sha256>`；diff-first，只有 seed 与 checkpoint 存全量 |
 | 能力 | 20 个 manifest / 16 个可跑 impl / 9 个会改世界的原子；逆元在注册时强制声明，并以指令文本记录；`Grant.Paths` 参与判定 |
-| 测试 | 35 个测试文件 10,367 行、309 个测试函数、9 个 fuzz、2 个 bench、15 个变异体；语句覆盖 90.8%，全量入口 `bash go/quality.sh` |
+| 测试 | 36 个测试文件 10,804 行、322 个测试函数、9 个 fuzz、2 个 bench、17 个变异体；语句覆盖 90.4%，全量入口 `bash go/quality.sh` |
 | 分发面 | 许可 MIT（`LICENSE`）；CI 跑 ubuntu + windows 五段；`-version` 报 HLC 链接时间与自身 sha256；无鉴权，只能绑 `127.0.0.1` |
 
 ## 分支细节

@@ -159,6 +159,44 @@ func TestReplayWritesNothingToTheRecordedJournal(t *testing.T) {
 	}
 }
 
+// TestReplayStartsAtTheCheckpointItIsGiven: the step list is not "all history",
+// it is "what entered after this frame". A replay from a mid-history checkpoint
+// must ignore the commands that produced that checkpoint.
+func TestReplayStartsAtTheCheckpointItIsGiven(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	seed, ok := server.Journal.LatestSnapshot()
+	if !ok {
+		t.Fatal("the demo world must have a checkpoint")
+	}
+	replayCommands(t, ts.URL+"/v1/commands", `write r.md "a"`)
+	mid, ok := server.Journal.LatestSnapshot()
+	if !ok || mid.ID == seed.ID {
+		t.Fatal("the write must commit a frame to replay from")
+	}
+	replayCommands(t, ts.URL+"/v1/commands", `append r.md "b"`, `append r.md "c"`)
+
+	report, err := server.runReplay(ReplayRequest{Checkpoint: mid.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Steps) != 2 {
+		t.Fatalf("only the two instructions after %s belong here, got %d steps", ShortID(mid.ID), len(report.Steps))
+	}
+	if !report.Reproduced {
+		t.Fatalf("the unswapped arm must still end at the recorded world: %+v", report)
+	}
+
+	// The same history from the seed has three steps, which is the other half of
+	// the claim: the checkpoint decides where the replay begins.
+	fromSeed, err := server.runReplay(ReplayRequest{Checkpoint: seed.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fromSeed.Steps) != 3 {
+		t.Fatalf("from the seed all three instructions must replay, got %d", len(fromSeed.Steps))
+	}
+}
+
 // recordCount is every record the journal would replay, not just snapshots: a
 // replay could leak a command or a call without changing the frame count.
 func recordCount(s *Server) int {
