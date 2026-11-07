@@ -16,6 +16,7 @@
 | 变更 | `world.go` `store.go` | 帧 = `forward` / `backward` 两列 diff + `backward_cmd`；提交前校验每个 `Before` 等于当前投影 |
 | 能力 | `cap_core.go` `cap_observe.go` `cap_write.go` `cap_edit.go` `cap_path.go` `cap_transform.go` | 16 个 impl：4 观察 + 9 改世界 + 3 个 read 臂；纯函数 translate / exec / inverse |
 | 执行 | `exec.go` | resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit / deny / fail / ok / closed` |
+| 文法 | `command.go` | 指令文本 → 调用的**唯一**解析器：`<prefix> <path> [args] [@key=value]`；前缀→manifest 只有一条规则（`<prefix>@<version>`），别名与并列版本按「最短 id、再字典序」定序 |
 | 重试 | `retry.go` | 按失败类（`Coded`）决定是否重试；指数退避 + equal jitter，5 次上限、8 秒预算 |
 | 并发 | `main.go` `kernel.go` | 单写者 actor：所有 mutation 发给唯一 goroutine，串行做「读投影 → 算 delta → 追加」 |
 | 时间 | `hlc.go` | 混合逻辑时钟 `(l, c)`；id 定宽可排序，`seq` 才是唯一的序 |
@@ -24,6 +25,8 @@
 | 界面 | `ui.go` `main.go` `static/` | 三张脸（Assay / Edit / Brief）+ `/v1/*` 只读端点，htmx 局部交换 |
 
 撤销：逆元在**执行时**由该能力构造（`Capability.Inverse`），并以指令文本存进帧的 `backward_cmd`；重放这条文本要重新过一遍授权。逆元只有三种容器：`write <path> "<text>"`、`write_blob <path> <sha>`、`edit <line> <to> "<text>"`，加上 delete/restore/move 的自身形态。
+
+**回放这条文本不是测试里的特权**：编辑器的 undo 就是 `ParseInstruction(backward_cmd)` 再交给同一个执行器（`command.go` → `exec.go`），所以「逆元是同一文法的指令」在运行期也成立，而不是只在测试里。录进帧的文本解析不回来时，undo 报 `bad_instruction` 并拒绝，不去猜 diff 的形状。
 
 三层可逆保证，全部不依赖「文件」这个名词：**声明**（注册时缺逆元即 panic）、**表达**（逆元是同一文法的指令文本）、**回执**（把 `after` 交给逆元必须得到 `before`——`inverse_test.go` 逐原子跑）。
 

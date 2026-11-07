@@ -1,7 +1,7 @@
 package main
 
 import (
-	"fmt"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -136,15 +136,15 @@ func TestEveryMutatingCapabilityExpressesAReplayableInverse(t *testing.T) {
 			// copy the executor handed back: a receipt has to come from the
 			// record, or it proves nothing about what was written down.
 			command := recordedInverse(t, server, out.Frame)
-			atom, args, meta := parseCommand(t, command)
-
-			manifest, err := preManifests.Lookup(atom)
+			// Parsed by the same parser production uses, so "the inverse is a
+			// command in the grammar" is not a claim this test gets to soften.
+			inst, err := server.ParseInstruction(command)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("the recorded inverse %q must parse as a command: %v", command, err)
 			}
 			back, err := server.invoke(Invocation{
-				User: "local", Capability: capabilityOfManifest(manifest), Manifest: atom,
-			}, "", args, meta)
+				User: "local", Capability: inst.Capability, Manifest: inst.Manifest,
+			}, "", inst.Args, inst.Meta)
 			if err != nil {
 				t.Fatalf("the recorded inverse %q must run: %v", command, err)
 			}
@@ -285,109 +285,91 @@ func recordedInverse(t *testing.T, s *Server, frameID string) string {
 	return ""
 }
 
-// parseCommand turns recorded instruction text back into the manifest that owns
-// its prefix, its positional arguments and its meta flags. It is deliberately
-// mechanical: if the text could not be parsed back, the grammar would not be
-// shared with the forward command.
-func parseCommand(t *testing.T, command string) (string, []string, map[string]string) {
-	t.Helper()
-	fields, err := splitCommand(command)
-	if err != nil {
-		t.Fatalf("the recorded inverse %q is not a well-formed command: %v", command, err)
+// TestUndoReplaysTheRecordedInverse is the product path: the editor's undo goes
+// through the recorded command text, not through a second guess at what the diff
+// meant. Two undos in a row therefore redo, because the undo records its own
+// inverse like any other call.
+func TestUndoReplaysTheRecordedInverse(t *testing.T) {
+	server := newBareServer(t, t.TempDir())
+	before := server.Journal.Projected()
+	original := "alpha line one\nalpha line two\n"
+
+	if _, err := runAtom(t, server, "write@v1", []string{"a.md", "rewritten\n"}); err != nil {
+		t.Fatal(err)
 	}
-	if len(fields) == 0 {
-		t.Fatalf("the recorded inverse %q names no capability", command)
+	edited := server.Journal.Projected()
+	if edited["a.md"] == before["a.md"] {
+		t.Fatal("the fixture must actually change a.md")
 	}
-	var args []string
-	meta := map[string]string{}
-	for _, field := range fields[1:] {
-		if name, value, ok := strings.Cut(field, "="); ok && strings.HasPrefix(name, "@") {
-			meta[strings.TrimPrefix(name, "@")] = value
-			continue
-		}
-		args = append(args, field)
+
+	if _, err := server.dispatch("undo", "a.md", ""); err != nil {
+		t.Fatalf("undo must replay the recorded inverse, got %v", err)
 	}
-	return manifestForPrefix(t, fields[0]), args, meta
+	if got := server.Journal.Projected(); !sameFiles(got, before) {
+		t.Fatalf("undo must restore the world\ngot  %v\nwant %v", got, before)
+	}
+	body, err := server.Store.Get(server.Journal.Projected()["a.md"])
+	if err != nil || string(body) != original {
+		t.Fatalf("undo must restore the exact bytes, got %q / %v", body, err)
+	}
+
+	// The undo recorded its own inverse, so the next undo redoes the edit.
+	if _, err := server.dispatch("undo", "a.md", ""); err != nil {
+		t.Fatalf("a second undo must replay the undo inverse, got %v", err)
+	}
+	if got := server.Journal.Projected(); !sameFiles(got, edited) {
+		t.Fatalf("the second undo must redo the edit\ngot  %v\nwant %v", got, edited)
+	}
 }
 
-// manifestForPrefix finds the runnable manifest that speaks a command prefix. An
-// alias such as tool.fs_write@v1 names the same capability, so the shortest id
-// wins and the inverse always speaks the canonical name.
-func manifestForPrefix(t *testing.T, prefix string) string {
-	t.Helper()
-	all, err := preManifests.All()
+// TestParseInstructionRefusesNonCommands keeps the grammar honest: text that is
+// not an instruction is rejected before anything is authorized or recorded.
+func TestParseInstructionRefusesNonCommands(t *testing.T) {
+	server := newBareServer(t, t.TempDir())
+	cases := []struct{ text, why string }{
+		{"", "empty text"},
+		{"   ", "only whitespace"},
+		{"nosuch a.md", "unknown prefix"},
+		{`write a.md "unterminated`, "unterminated quote"},
+		{`write a.md trailing\`, "trailing backslash"},
+	}
+	for _, tc := range cases {
+		if _, err := server.ParseInstruction(tc.text); !errors.Is(err, ErrBadInstruction) {
+			t.Fatalf("%q (%s) must be refused, got %v", tc.text, tc.why, err)
+		}
+	}
+}
+
+// TestParseInstructionPicksTheCanonicalManifest pins the prefix rule: an alias
+// and the canonical name speak the same capability, and parsing always answers
+// with the canonical one so a replay never depends on which alias was meant.
+func TestParseInstructionPicksTheCanonicalManifest(t *testing.T) {
+	server := newBareServer(t, t.TempDir())
+	inst, err := server.ParseInstruction(`write a.md "hey"`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	best := ""
-	for _, manifest := range all {
-		if manifest.Tombstone || manifest.Body.Kind != "atomic" {
-			continue
-		}
-		cap, err := CapabilityFor(manifest.Body.Impl)
-		if err != nil || cap.Prefix != prefix {
-			continue
-		}
-		if best == "" || len(manifest.ID) < len(best) {
-			best = manifest.ID
-		}
+	if inst.Manifest != "write@v1" || inst.Capability != "write" {
+		t.Fatalf("write must resolve to the canonical manifest, got %+v", inst)
 	}
-	if best == "" {
-		t.Fatalf("no runnable manifest speaks the command prefix %q", prefix)
+	if len(inst.Args) != 2 || inst.Args[0] != "a.md" || inst.Args[1] != "hey" {
+		t.Fatalf("the arguments must survive the round trip, got %v", inst.Args)
 	}
-	return best
-}
-
-// splitCommand tokenises an instruction: whitespace separated, with a quoted
-// argument unescaped. An empty quoted argument stays an argument, because
-// `edit p 1 1 ""` deletes a line and dropping the "" would ask for something else.
-func splitCommand(command string) ([]string, error) {
-	var out []string
-	var current strings.Builder
-	var quote rune
-	escaped := false
-	for _, r := range command {
-		switch {
-		case escaped:
-			switch r {
-			case 'n':
-				current.WriteByte('\n')
-			case 't':
-				current.WriteByte('\t')
-			default:
-				current.WriteRune(r)
-			}
-			escaped = false
-		case quote != 0:
-			switch r {
-			case '\\':
-				escaped = true
-			case quote:
-				quote = 0
-				out = append(out, current.String())
-				current.Reset()
-			default:
-				current.WriteRune(r)
-			}
-		case r == '"' || r == '\'':
-			quote = r
-		case r == ' ' || r == '\t':
-			if current.Len() > 0 {
-				out = append(out, current.String())
-				current.Reset()
-			}
-		default:
-			current.WriteRune(r)
-		}
+	// Arms share the prefix, so the tie is broken by id rather than by iteration
+	// order: the baseline arm is the stable answer.
+	read, err := server.ParseInstruction("read a.md")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if quote != 0 {
-		return nil, fmt.Errorf("unterminated quote")
+	if read.Manifest != "read@v1" {
+		t.Fatalf("read must resolve to the baseline arm, got %q", read.Manifest)
 	}
-	if escaped {
-		return nil, fmt.Errorf("trailing backslash")
+	// Meta is not positional.
+	edit, err := server.ParseInstruction(`edit a.md 1 1 "x" @replace_all=true`)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if current.Len() > 0 {
-		out = append(out, current.String())
+	if len(edit.Args) != 4 || edit.Meta["replace_all"] != "true" {
+		t.Fatalf("meta must be separated from positional arguments, got %+v", edit)
 	}
-	return out, nil
 }

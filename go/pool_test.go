@@ -74,8 +74,18 @@ func TestUndoIsAnInstruction(t *testing.T) {
 	if last.Effect != EffectOK {
 		t.Fatalf("the undo must conclude successfully, got %q", last.Effect)
 	}
-	if last.Command.Manifest != "delete_path@v1" && last.Command.Manifest != "write_blob@v1" {
-		t.Fatalf("the undo must name a real capability, got %q", last.Command.Manifest)
+	// The undo names the manifest the reverted frame recorded, not a shape the
+	// handler guessed: a save is reverted by the `write` its capability declared,
+	// and that path goes through the registry like any other call.
+	manifest, err := server.Registry.Lookup(last.Command.Manifest)
+	if err != nil {
+		t.Fatalf("the undo must name a manifest the registry holds, got %q", last.Command.Manifest)
+	}
+	if _, err := CapabilityFor(manifest.Body.Impl); err != nil {
+		t.Fatalf("the undo must name a runnable capability, got %q: %v", last.Command.Manifest, err)
+	}
+	if last.Command.Manifest != "write@v1" {
+		t.Fatalf("undoing a save must replay the write it declared, got %q", last.Command.Manifest)
 	}
 
 	// The world is back, and every frame is explained by the pool.

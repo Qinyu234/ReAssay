@@ -9,6 +9,7 @@
 |---|---|---|
 | 历史 | `store.go`：`format.json`（v3）+ `journal.jsonl`（逐行 `seq` + `prev` 哈希链）+ `objects/<sha256>` | 断链即 `Verify` 报错；重开重放得到同一个世界 |
 | 变更 | 每帧 `forward` / `backward` 两列 diff + `backward_cmd`（可重放的逆元指令文本）；只有 seed 与 checkpoint 存全量 | `inverse_test.go`：9 个会改世界的原子、15 个场景，逐条「跑正向 → 从记录里取逆元文本 → 解析成指令 → 再跑 → 世界逐字节回到原样」 |
+| 文法 | `command.go`：指令文本 → 调用的唯一解析器（引号/转义/`@key=value`），编辑器的 undo 就靠它把 `backward_cmd` 送回执行器 | 解析不回来即 `bad_instruction`，不去猜 diff 形状；别名与并列版本有确定的定序 |
 | 能力 | `cap_*.go` 16 个 impl（3 个 read 臂 + 13 个原子）；`registry_persist.go` 20 个 manifest | 会改世界的能力必须在注册时声明逆元，缺则启动失败；指令文法统一（pure translate / exec / inverse） |
 | 执行 | `exec.go`：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit/deny/fail/ok/closed` 五态 | 拒绝也进历史；失败按指数退避 + equal jitter 重试（5 次上限），每次尝试单独记录 |
 | 并发 | 单写者 actor（`Server.run`）：读投影 → 算 delta → 追加 | `concurrency_test.go` 24 路并发仍严格线性 |
@@ -17,7 +18,7 @@
 | AB | `backtest.go`：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff、输入钉住、divergence 四类 | `reassay -smoke` 一次跑完；`claim` 拒绝 `selection` |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：24 个生产文件 7,524 行；29 个测试文件 9,027 行；274 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.7%**（`go test -cover`，约 45 秒）。
+规模：25 个生产文件 7,737 行；29 个测试文件 9,019 行；277 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.8%**（`go test -cover`，约 65 秒）。
 
 ## 明确未实现
 

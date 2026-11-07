@@ -144,6 +144,9 @@ const (
 	CodeNoManifest = "no_manifest"
 	// CodeNotExpressible: the inverse exists in principle but not as a command.
 	CodeNotExpressible = "inverse_not_expressible"
+	// CodeBadInstruction: the text is not a command in this grammar. Nothing was
+	// authorized, so there is nothing to retry.
+	CodeBadInstruction = "bad_instruction"
 	// CodeNotFound, CodePermission, CodeExists are filesystem verdicts.
 	CodeNotFound   = "not_found"
 	CodePermission = "permission"
@@ -179,6 +182,7 @@ var permanentCodes = map[string]bool{
 	CodeNoImplementation:     true,
 	CodeNoManifest:           true,
 	CodeNotExpressible:       true,
+	CodeBadInstruction:       true,
 	CodeConflictIrreversible: true,
 	CodeNotFound:             true,
 	CodePermission:           true,
@@ -213,6 +217,8 @@ func reasonCode(err error) string {
 		return CodeNoImplementation
 	case errors.Is(err, ErrInverse):
 		return CodeNotExpressible
+	case errors.Is(err, ErrBadInstruction):
+		return CodeBadInstruction
 	case errors.Is(err, ErrDenied):
 		return CodeDenied
 	case errors.Is(err, errClosed):

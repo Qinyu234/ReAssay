@@ -12,7 +12,7 @@
 | §3.3 ID 与顺序 | ✅ `seq` 定序、`prev` 成链、消息 id 用 HLC；⚠️ `DeltaID` 域名已改 `frame/v3`，但**帧指纹还不含 `run`/`step`** |
 | §3.4 Verify | ✅ 断链 / 跳号 / 孤立帧；✅ 逆元回执（`go/inverse_test.go` 逐原子跑正反两个方向） |
 | §3.5 v2 → v3 硬断 | ✅ |
-| §4.1–4.4 调用时序与授权 | ✅ `go/exec.go`：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；五态 `permit/deny/fail/ok/closed`；失败按类重试（指数退避 + equal jitter）；`Base` 前置校验 |
+| §4.1–4.4 调用时序与授权 | ✅ `go/exec.go`：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；五态 `permit/deny/fail/ok/closed`；失败按类重试（指数退避 + equal jitter）；`Base` 前置校验。✅ `go/command.go` 把记录的 `backward_cmd` 解析回调用交给同一执行器（undo 走的就是这条路），§4.3 的三层区分因此在运行期成立 |
 | §4.5 run 生命周期 / §4.6 planner | ❌ 只有 `run`/`step` 字段，没有 run 对象、没有 scripted/human planner |
 | §5 registry | ✅ manifest 收窄、builtin 闭表、resolve、层级校验；⚠️ 用户 manifest 仍落 `registry.json`，不进 journal |
 | §6 重放与实验 | ⚠️ replay 与配对条件在；实验仍产出**对照表**，不是「跑缺口」 |

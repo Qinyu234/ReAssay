@@ -300,9 +300,10 @@ func (s *Server) applyEdit(cmd *editCmd) error {
 	}
 }
 
-// applyUndo puts the last reversible frame's change back. It is an instruction
-// like any other, so it enters the pool, is authorized, and is retried — a frame
-// written without a call would be a world change nobody asked for.
+// applyUndo puts the last reversible frame's change back by replaying the inverse
+// command that frame recorded. The inverse is not recomputed from the diff shape:
+// the capability said what to run at the moment it ran, and that sentence is what
+// goes back through the door — authorized again, recorded again, retried again.
 func (s *Server) applyUndo(path string) error {
 	frames := s.Journal.Snapshots()
 	idx := -1
@@ -315,35 +316,17 @@ func (s *Server) applyUndo(path string) error {
 	if idx < 0 {
 		return errNoUndo
 	}
-	// The backward change is the one that puts the world back: it names the blob
-	// that was there before, or the absence that was there before.
-	undo := frames[idx].Backward[0]
-	instruction := "undo " + frames[idx].Instruction
-
-	capability, manifest := "write_blob", "write_blob@v1"
-	args := []string{undo.Path, undo.After}
-	switch tombstone := s.Journal.Tombstones()[undo.Path]; {
-	case undo.After == "":
-		// Nothing was there before: undoing a creation removes the name.
-		capability, manifest = "delete_path", "delete_path@v1"
-		args = []string{undo.Path}
-	case tombstone == undo.After:
-		// The name was deleted by the frame being undone, so the content we want
-		// back is exactly the content the tombstone kept: restore it rather than
-		// writing over a locked name.
-		capability, manifest = "restore_path", "restore_path@v1"
-		args = []string{undo.Path}
+	frame := frames[idx]
+	if frame.BackwardCmd == "" {
+		// A frame with no recorded inverse cannot be undone by replaying
+		// anything. Guessing one from the diff would be inventing history.
+		return fmt.Errorf("%w: frame %s recorded no inverse command", errNoUndo, ShortID(frame.ID))
 	}
-
-	inv := Invocation{
-		User: "local", Capability: capability, Manifest: manifest,
-		Paths: []string{undo.Path}, Origin: "undo",
+	out, err := s.runInstructionOnActor(frame.BackwardCmd, "undo")
+	if err != nil {
+		return err
 	}
-	out := s.invokeOnActor(inv, instruction, args, nil)
 	if !out.Permitted() {
-		// Nothing else will conclude this call: the retry loop is not involved
-		// when the executor runs directly on the writer.
-		_ = s.closeCallOnActor(inv, out, 1, 0)
 		return outcomeError{detail: out.Detail, retry: out.MayRetry}
 	}
 	return nil
