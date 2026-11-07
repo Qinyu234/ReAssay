@@ -115,7 +115,7 @@ type Registry struct {
 	// committed. Without it, SaveUser snapshots the state pointer inside its
 	// lock but writes outside it, and a concurrent Commit can replace that
 	// pointer, causing a persisted file to silently drop a just-registered
-	// entry. It is independent of mu and of the server's trustMu.
+	// entry. It is independent of mu.
 	persistMu sync.Mutex
 	st        atomic.Pointer[registryState]
 }

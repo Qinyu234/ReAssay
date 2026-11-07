@@ -40,7 +40,6 @@ type Server struct {
 	quit      chan struct{}
 	closeOnce sync.Once
 	runWG     sync.WaitGroup
-	trustMu   sync.Mutex
 }
 
 func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
@@ -62,7 +61,6 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 		cmdCh:    make(chan *editCmd, 64),
 		quit:     make(chan struct{}),
 	}
-	server.Journal.onCheckpoint = func() { _ = server.refreshTrust() }
 
 	reg := seedPreRegistry()
 	regPath := filepath.Join(root, "registry.json")
@@ -89,14 +87,6 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 		}
 	}
 
-	if bootstrap, err := verifyTrustAnchor(root, regPath, journal); err != nil {
-		return nil, err
-	} else if bootstrap {
-		if err := writeTrustAnchor(root, regPath, journal, now()); err != nil {
-			return nil, err
-		}
-	}
-
 	if worldDir == "" {
 		world.setFiles(journal.Projected())
 	}
@@ -109,15 +99,6 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 }
 
 func (s *Server) checkpointAt(snapshot SnapshotRecord) int64 { return snapshot.At }
-
-// refreshTrust rewrites the chain-outside trust anchor (P1) from the current
-// registry.json hash and latest journal checkpoint. Serialized so concurrent
-// snapshot appends cannot leave a half-written anchor.
-func (s *Server) refreshTrust() error {
-	s.trustMu.Lock()
-	defer s.trustMu.Unlock()
-	return writeTrustAnchor(filepath.Dir(s.RegistryPath), s.RegistryPath, s.Journal, s.Now())
-}
 
 func loadSettings(root string) (Settings, error) {
 	path := filepath.Join(root, "settings.json")

@@ -237,12 +237,6 @@ func (s *Server) tombstoneEntry(w http.ResponseWriter, r *http.Request) {
 		s.renderHTML(w, "registry", view)
 		return
 	}
-	if err := s.refreshTrust(); err != nil {
-		view.RegistryMsg = "tombstoned but failed to refresh trust anchor: " + err.Error()
-		view.RegistryOK = false
-		s.renderHTML(w, "registry", view)
-		return
-	}
 	s.appendConfirm(ConfirmRecord{Template: id, Decision: "tombstone", Note: "kept, not erased"})
 	view.RegistryMsg = "tombstoned " + id + " (kept in registry.json, not erased)"
 	view.RegistryOK = true
@@ -318,9 +312,6 @@ func (s *Server) doRegister(r *http.Request, authConfirm string) (string, bool, 
 	}
 	if err := s.Registry.SaveUser(s.RegistryPath); err != nil {
 		return "committed but failed to persist: " + err.Error(), false, ""
-	}
-	if err := s.refreshTrust(); err != nil {
-		return "committed but failed to refresh trust anchor: " + err.Error(), false, ""
 	}
 	if supersedes != "" {
 		return "edited " + supersedes + " → " + id + " (old tombstoned, not erased)", true, id

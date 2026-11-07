@@ -1,6 +1,6 @@
 # 能力注册与分层执行规范（Registry & Tiered Execution）
 
-**版本：** 0.6.28
+**版本：** 0.6.31
 **日期：** 2026-11-07
 **状态：** candidate design。先定契约，再写实现。#1–#6 全部落地，全量测试绿；设计状态与待办台账见 §9。
 **上游：** 原子能力注册 + 有限谓词注册；dsh = deepseek harness。历次反转点见 §11，正文只保留当前立场。
@@ -414,9 +414,9 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 
 **重建** = 消费最小必要信息（`Files` + `Forward`）恢复世界；它不读 `Backward` / `Instruction` / `ID`，是与自洽检查正交的第二条路径。重建纯只读、不写 journal、不自动修复投影态（H3 / X-14 不自行选边），检出分歧即报错交 human call。
 
-**能力边界（必须明示）**：链内承诺只能检出「未同步重算」的改写。持有 journal 写权限者可同时改内容并重算该帧及后续全部 ID / Parent / checkpoint.Files，校验仍全绿；`TestVerifyCannotDetectFullChainRecompute` 是该边界的回归实证。要防到整体重算，必须有**链外信任根**——把 checkpoint ID 锚到 journal 之外、且不被同一写者改写的地方。候选：① human call 确认记录（与「UI = 权限增长唯一入口」同向）；② 独立 append-only anchor 文件（仅提高改写成本，同盘同权限不构成密码学信任根）；③ 外部签名 / WORM。**待拍板，未实现**：本轮不新增落盘字段或文件。
+**能力边界（必须明示）**：链内承诺只能检出「未同步重算」的改写。持有 journal 写权限者可同时改内容并重算该帧及后续全部 ID / Parent / checkpoint.Files，校验仍全绿；`TestVerifyCannotDetectFullChainRecompute` 是该边界的回归实证。要防到整体重算，必须有**链外信任根**——把 checkpoint ID 锚到 journal 之外、且不被同一写者改写的地方。候选 ②「独立 append-only anchor 文件」经 v0.6.30 实现、v0.6.31 **否决**（仅提高改写成本、不构成密码学信任根，属无用机械）；剩余钩子 ① human-confirm 锚 / ③ 外部签名 / WORM 仍待未来。**现状（v0.6.31）**：不新增落盘字段或文件，v0.6.19「不新增落盘字段」 restrain 维持。
 
-**与 §5.7 的关系**：链外锚若由链外授权事件产生（保守策略下为 human-confirm），其等待受 A（超时默认无）约束；`Rebuild` 是纯只读确定性路径，不属 B 的写延迟范畴。
+**与 §5.7 的关系**：若未来引入链外锚（human-confirm 锚等），其等待受 A（超时默认无）约束；`Rebuild` 是纯只读确定性路径，不属 B 的写延迟范畴。v0.6.31 否决 anchor 文件方案后，当前无链外锚。
 
 ### 5.10 实现基线的稳定边界（v0.6.19 用户裁定）
 
@@ -432,7 +432,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 
 边界规则：① 冻结包一旦生成不再修改，变更只能新增块并追加 MANIFEST 行（含 SHA256）；② 取回包仅为查阅，取回物不得重新成为主干或权威；③ 主干外的代码不被 `Verify` / `Rebuild()` / journal 引用。
 
-**与 §5.9 的关系**：链内承诺无秘密，防整体重算须有链外信任根（§9.2 P1，v0.6.30 已落地为 `trust.anchor`）。信任根最终要钉的是「哪个实现产出了这个世界」；活跃边界收敛为单一 `go/` 后，可承诺集合稳定且可枚举，链外锚才有明确对象。v0.6.19 的「不新增落盘字段」 restrain 是待 P1 拍板时的临时立场，P1 选定 append-only anchor 文件后即被取代——`trust.anchor` 是链外承诺文件、非运行时实现 fingerprint、不写进 journal。
+**与 §5.9 的关系**：链内承诺无秘密，防整体重算须有链外信任根（§9.2 P1，v0.6.31 已否决 anchor 文件方案）。信任根最终要钉的是「哪个实现产出了这个世界」；活跃边界收敛为单一 `go/` 后，可承诺集合稳定且可枚举。v0.6.19 的「不新增落盘字段」 restrain 维持——v0.6.31 否决 P1 后不新增落盘字段或文件；未来钩子为 human-confirm 锚 / 外部签名 / WORM（均不在当前实现）。
 
 ### 5.11 运行时安全基线（v0.6.25 安全 / 逻辑审计落地）
 
@@ -503,7 +503,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 
 用户「从攻击角度攻击代码，进行压力情况测试」「修复被发现的弱点，攻击并不是纯粹的攻击，而是各个情况的压力负荷」。口径：**对抗输入只是压力的一个切面**，其余切面是并发抢占、长链规模、体积边界、畸形盘文件、生命周期竞态；判定仍按 §5.11 三方对账（先写会失败的红测 → 判定代码 / 测试 / 文档哪一方权威 → 再改）。新增 `go/attack_test.go`（对抗 + 容错）与 `go/stress_test.go`（负荷 + 不变式），统一 `TestAttack*` / `TestStress*` 前缀便于定向与长跑；产品代码零注释、零第三方依赖。
 
-**红测打穿的 5 处真实攻击面**（A1–A4 为代码缺陷，先红后绿已修；A5 判定归属既有待拍板项 P1，按口径不擅改）：
+**红测打穿的 5 处真实攻击面**（A1–A4 为代码缺陷，先红后绿已修；A5 曾归属 P1，v0.6.31 否决 anchor 方案后作为已知开放缺口登记，未来钩子见 §5.9 / §9.3 #13）：
 
 | # | 攻击 / 负荷 | 后果 | 修复 |
 |---|---|---|---|
@@ -511,13 +511,13 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | A2 | `Store.Get` 已由 S3 加 `validBlobID`，但 `Has` 仍直接 `os.Stat(s.ObjectPath(id))` | 任意字符串（含 `../`、`\x00`、大写 hex、65 位）可触碰文件系统做存在性探测 | `Has` 复用同一 `validBlobID`，非法 id 在**任何文件访问之前**返回 false |
 | A3 | world 目录放符号链接，`readTextFile` 用 `os.Stat` 跟随 | 读到 world 目录外文件 → 边界逃逸 / 信息泄露；目录条目则让整个 `Current()` 报错，单个畸形条目放大成全量失败 | `Keys()` 过滤 `ModeSymlink` + `worldKeyAllowed`（拒 `..` / 分隔符 / NUL / 隐藏）；`readTextFile` 改 `os.Lstat` + `Mode().IsRegular()`，非普通文件跳过而不 abort |
 | A4 | `Close()` 二次调用 `close(s.quit)` panic；关闭后 `dispatchAt` 阻塞在 `cmd.done` | 生命周期竞态下 panic 或永久挂起；writer goroutine 未退出即返回，后台仍写盘（实测 `TempDir RemoveAll: directory is not empty`） | `sync.Once` 幂等；`dispatchAt` 三处 `select` 监听 `quit` 并返回 `errClosed`；`OpenServer` 用 `runWG` 托管 writer，`Close()` 等待其真正退出 |
-| A5 | 同上族：被篡改 / 手工构造的 `registry.json` 注入 `AuthConfirm=preauthorized` 的 external 模板 | 可绕过注册确认流程取得预授权 external 发射 | **不修**：属 §9.2 P1 链外信任根（同盘同权限文件本就不构成密码学信任根），口径未定禁止实现。改为验证**唯一写路径**的防线（`TestAttackRegistrationPathCannotInjectUncredentialedExternal`：直接 POST `confirm` 亦无法绕过凭证门控），并把差距登记 §9.2 |
+| A5 | 同上族：被篡改 / 手工构造的 `registry.json` 注入 `AuthConfirm=preauthorized` 的 external 模板 | 可绕过注册确认流程取得预授权 external 发射 | **已知开放缺口（v0.6.31）**：曾属 §9.2 P1 链外信任根；v0.6.31 否决 anchor 文件方案（同盘同权限文件不构成密码学信任根，属无用机械）。当前为接受的风险项，防线退守**唯一写路径**（`TestAttackRegistrationPathCannotInjectUncredentialedExternal`：直接 POST `confirm` 亦无法绕过凭证门控）；未来钩子为 human-confirm 锚 / 外部签名 / WORM |
 
 **三方对账的一处过时测试**：`coverage_logic_test.go` 的 `TestCoverageReadTextFileBranches` 断言「读目录必须 surfaced error」。该断言固化的是 v0.6.27 覆盖补齐时的实现细节，且与同函数「超长文件 / NUL 文件 → 跳过且不报错」自相矛盾；压力视角下单个非普通文件条目不应让整个世界读取失败。判定为**测试口径过时**（代码 §A3 修复为准），同步改断言为「跳过且不报错」并在此登记；既有断言除此之外无一改动。
 
 **通过的压力切面（无需修代码，作为回归护栏）**：1200 帧长链的 `Verify` / `Seek` / `FrameFilesAll` / `Rebuild` 一致性；6 类畸形帧（parent / id / inverse 长度与内容 / before / CorePaths）均被 `Verify` 点名；32 路并发 CAS 恰好 1 胜 31 `superseded` 且只追加 1 帧；40 路注册表 COW 并发读写无丢失；同 id 24 路竞争仅 1 个赢家；64 KiB 表单精确边界（恰好 / +1 / 远超）；24 路并发 `SaveUser` 无截断且可回读；24 路并发 `Close` + `dispatch` 无 panic 无挂起；16×8 混合 HTTP 负载下 `Verify` / `Projected≡Rebuild` / 无 fork / 内存与盘一致；12×12 重复编辑帧链完整；1000 条批量注册表加载与持久化往返；畸形 journal 5 类（含 8 MiB 超长行）全 fail-closed；畸形 registry 6 类容错；manifest 字段 HTML 转义；70 KB 表单被 64 KiB 上界拒绝。
 
-**基线**：全量 `go test -cover` 92.8%（`go tool cover -func` total 92.8%，v0.6.30 因新增 `trust.go` 链外信任锚 + `persistMu` 并发串行化代码，较 v0.6.29 的 93.9% 略降；其磁盘写错误分支属 L6 故障注入不补）；`go vet` / `gofmt -l` / `git diff --check` 干净。长时脚本见 §9.2 E7。
+**基线**：全量 `go test -cover` 93.5%（`go tool cover -func` total 93.6%，v0.6.31 因否决并移除 `trust.go` 链外信任锚、去掉其 L6 写错分支，较 v0.6.30 的 92.8% 回升；`persistMu` 并发串行化修复保留）；`go vet` / `gofmt -l` / `git diff --check` 干净。长时脚本见 §9.2 E7。
 
 **确定性覆盖率天花板（v0.6.29 判定）**：残余 sub-90% 全部属于「不可补」类别，非确定性可触发的分支已全部覆盖——① `main` 0%（进程入口，不可测）；② `smoke.go` 66–75%（冒烟 harness 自身，环境回退分支不可确定性触发，真实天花板）；③ L6 写盘 / fs 故障注入（按 §5.11 不补 flaky 测试）：`store.go` 的 `Append` 72.2% / `writeFileAtomic` 66.7% / `OpenStore` 87.5% / `OpenServer` 88.2%，以及 `record` 88.9% / `SeedDemo` 79.3% / `SeedDemoGrants` 87.5% / `runBaseline` 88.9% / `renderEditUndo` 88.2% / `renderEditCheckpoint` 85.7% 的写盘或 `Store.Put` 错误分支；④ `dispatchAt` 87.5% 的「关闭中」竞态分支（`<-s.quit` 在 send/receive 之间命中，属 race，不可确定性触发）；⑤ 三处冗余防御死代码（不可达，不强行覆盖）：`Emit` 430-432、`ValidateInheritance` 319-321（与 `inheritanceChainError` 293-296 同错误信息、先判，故不可达）、`readState` 的 `filepath.Glob` 错误分支（静态 pattern 永不为错）。
 
@@ -578,9 +578,9 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | 单写者 actor + 并发模型 + OCC | §5.5 / §5.6 | 已落地 | `cmdCh`、`atomic.Pointer`、`Registry.update`、CAS pin → `superseded` 409；读写因果仅覆盖 model / human 简单冲突 |
 | A / B 方向权衡 + 统一 5min | §5.7 | 口径已裁定，部分未落地 | B 与 `Grant.ExpiresAt` 已落地；统一上界、pin 时效、breaking 显式时限未落地（→ I1 / I2） |
 | 校验信息模型 + `Verify` + `CorePaths` | §5.8 | 已落地 | `Journal.Verify` 9 类失败码 + State 面板；不重放、不执行指令 |
-| checkpoint 致信与重建 | §5.9 | 链内已落地 / 链外待拍板 | `id_mismatch` / `anchor_mismatch` / 只读 `Rebuild()`；整体重算不可检出（→ P1） |
+| checkpoint 致信与重建 | §5.9 | 链内已落地 / 链外待拍板（P1 已否决 v0.6.31） | `id_mismatch` / `anchor_mismatch` / 只读 `Rebuild()`；整体重算不可检出（→ P1） |
 | 实现基线稳定边界 | §5.10 | 已落地（结构） | `go/` 唯一主干 + 4 块 `archive/*.tar.gz`；无运行时 fingerprint |
-| 运行时安全基线 | §5.11 / §5.11.1 / §5.11.2 / §5.11.3 | 已落地 | 凭证门控 / channel 规范化 / blob id 校验 / 同源校验 / body 上界；含过时测试清单、三方对账判定、25 例定向变异、92.8% 覆盖补齐，以及 v0.6.28 对抗输入 + 压力负荷审计（5 处缺陷修复）、v0.6.29 确定性天花板判定、v0.6.30 链外信任锚（P1 落地）+ 并发持久化串行化修复 |
+| 运行时安全基线 | §5.11 / §5.11.1 / §5.11.2 / §5.11.3 | 已落地 | 凭证门控 / channel 规范化 / blob id 校验 / 同源校验 / body 上界；含过时测试清单、三方对账判定、25 例定向变异、92.8% 覆盖补齐，以及 v0.6.28 对抗输入 + 压力负荷审计（5 处缺陷修复）、v0.6.29 确定性天花板判定、v0.6.30 并发持久化串行化修复（persistMu）、v0.6.31 否决并移除链外信任锚（P1） |
 | contract versioning | §6 | 契约（部分落地） | 编辑发新版 / `Supersedes` / 墓碑已落地（§6.7）；pin major + shim、两版本规则、签名校验未落地（→ I5） |
 | dsh 映射 / 既有资产接缝 | §7 / §8 | 说明性 | 无待办 |
 
@@ -605,7 +605,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | stub.go | Stub 类型 + H5Redact（拒绝 redact 的诚实 stub） | 已落地（**§9.1 此前未列入**） |
 | fixtures.go | UI 合成 fixture 数据集（仅布局，kernel 不记录） | 已落地（**§9.1 此前未列入**） |
 | smoke.go | 闭环冒烟 harness（runSmoke / scratch / smokeSeeded / smokeWorldDrift） | 已落地（**§9.1 此前未列入**） |
-| trust.go | **链外信任锚**（P1，v0.6.30 新增） | 已落地（见 §5.9 / §9.3 #13） |
+| ~~trust.go~~ | 链外信任锚（P1，v0.6.30 曾新增） | **已移除（v0.6.31 否决 P1，见 §9.2 P1 / §9.3 #13）** |
 
 ### 9.2 当前待办台账
 
@@ -613,7 +613,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 
 | ID | 组 | 待办 | 状态 / 前置 | 落点 |
 |---|---|---|---|---|
-| P1 | **已解禁·已落地（v0.6.30）** | 链外信任根 = 独立 append-only anchor 文件 | 选定「独立 append-only anchor 文件」候选，实现为 `<state-root>/trust.anchor`：提交 `registry.json` 内容哈希 + 最新 checkpoint ID，每次权威变更（registry 落盘 / 新快照追加）后原子重写，`OpenServer` 加载时 fail-closed 校验。直接闭合 v0.6.28 之 `registry.json` 注入 `AuthConfirm=preauthorized` 缺口（篡改后即被检出、拒绝加载）。**诚实局限**：同盘同权限文件只提高改写成本、不构成密码学信任根；human-confirm 锚 / 外部签名 / WORM 为未来加固钩子点 | §5.9 / §5.11.3 A5 / §9.3 #13 |
+| P1 | **已否决（v0.6.31）** | 链外信任根 = 独立 append-only anchor 文件 | v0.6.30 曾落地为 `<state-root>/trust.anchor`（registry.json 哈希 + checkpoint ID，OpenServer 加载 fail-closed），闭合 v0.6.28 的 `registry.json` 注入缺口；用户 v0.6.31 裁定**否决**：同盘同权限文件只提高改写成本、不构成密码学信任根，属无用机械，按「不留无用机械」原则移除（`trust.go` / `trust_test.go` 删除，`store.go` / `main.go` / `registry_ui.go` 撤回信任接线，`persistMu` 并发修复保留）。v0.6.28 注入缺口回到开放（→ §5.11.3 A5）。未来钩子仍为 ① human-confirm 锚 / ② 外部签名 / ③ WORM | §5.9 / §5.11.3 A5 / §9.3 #13 |
 | P2 | 拍板阻塞 | 授权矩阵落地范围 ①–④ | ① `kernel.Grant` 与 `AuthConfirm` 合并为一张带 TTL / 撤销 / 来源的授权表（动 `Denial*` 5 类契约测试）② `Level` 退役为 `rule_id`（动 `EmissionRecord` / UI 断言）③ waiver 是否仅限 L0 ④ `ExternalVeto` 升级为规则行 | §9.3 #14 |
 | P3 | 拍板阻塞 | 触发统一 + 主体对称的实现机制 | **用户已明确「没想好」，只固化逻辑模式，勿催解禁**；`Invocation` 契约 + `caps` 逐跳自校验 + 工具与 HTTP 解耦 + MCP adapter，动 `doRegister` 签名与 UI handler | §4.4.2 / §9.3 #14 ⑤ |
 | P4 | 拍板阻塞 | 保守策略的替换条件 | v0.6.23 已把「只有人类能扩权」降为可替换策略行，但**何时换 / 换成什么 / 由谁授权换**未定；当前默认 `require_confirm` 保持 | §4.4.2 |
@@ -636,9 +636,9 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | E5 | 工程状态 | 持久化失败时内存与盘不一致 | v0.6.27 覆盖测试暴露：`tombstoneEntry` / `doRegister` 先 commit 内存再 `SaveUser`，失败时虽返回 `… failed to persist`，内存态已变、重启丢失；测试固化现状，代码未改。是否改为「先落盘再提交」或失败回滚属独立解禁 | §5.11.2 |
 | E6 | 工程状态 | 覆盖率产物 | `go/coverprofile.out` 为本地 `-coverprofile` 产物，已加入 `.gitignore`，不入库 | — |
 | E7 | 工程状态 | 长时压力脚本 | `.tools/soak.sh`：本地长跑编排（重复全量 / 乱序 / 攻击压力 / fuzz / vet），被 ignore、不入库、不改主干；跑法与结论见 §5.11.3 | §5.11.3 |
-| E8 | 工程状态（已修复） | 并发注册持久化丢条目 | `SaveUser` 锁内捕获状态指针、锁外写盘，并发 `Commit` 替换指针致写盘内容陈旧、偶发丢条目；`doRegister` / `tombstoneEntry` 加 `persistMu` 把 `Commit`+`SaveUser`+`refreshTrust` 串行化修复（v0.6.30） | — |
+| E8 | 工程状态（已修复） | 并发注册持久化丢条目 | `SaveUser` 锁内捕获状态指针、锁外写盘，并发 `Commit` 替换指针致写盘内容陈旧、偶发丢条目；`doRegister` / `tombstoneEntry` 加 `persistMu` 把 `Commit`+`SaveUser` 串行化修复（v0.6.30；v0.6.31 移除信任锚后 persistMu 保留） | — |
 
-**依赖与可独立项**：`P2 → I3`、`P3 → I4`；I1 / I2 与 P 组正交，可单独解禁；I5 独立；P1 已落地（v0.6.30），不阻塞其余项。L / E 组不进入实现排期。**I2 / P2 / I3 解禁时须同步改「断言运行时旧形态」的测试，清单与判定顺序见 §5.11**——不得只改代码让测试变绿。
+**依赖与可独立项**：`P2 → I3`、`P3 → I4`；I1 / I2 与 P 组正交，可单独解禁；I5 独立；P1 已否决（v0.6.31），不涉及其余项。L / E 组不进入实现排期。**I2 / P2 / I3 解禁时须同步改「断言运行时旧形态」的测试，清单与判定顺序见 §5.11**——不得只改代码让测试变绿。
 
 ### 9.3 已拍板决议存档
 
@@ -658,7 +658,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | 10 | **template / base 规范性抽象** | 允许少量 base/template 作为**推荐模式层**（非强制 shipped 功能）；template 仍是 T1 基底声明实例，经 `ref` 引用，不引入新原语、不破坏可重放（§4.5） |
 | 11 | **权限是否按 user 绑定/隔离** | **已裁定（v0.6.5 / 方向修正 v0.6.7）**："user"=线程执行上下文（母线程/子线程），非登录人/本机全局。不变量（严格继承）：**权限规范不可能授予子线程高于母线程自身权限的权限**（子 ≤ 父，沿母→子单调收窄），由**谓词层（类型限制+AOP 门控）**在 capability 边界强制，故与谓词耦合。授权/升级范围绝不可沿母→子上浮。**动机补充（v0.6.23 用户）**：当初设 `user_id` 是因为**权限系统需要被传递到工具**，让每跳执行单元在自身谓词边界自校验；它是权限 spec 的载荷句柄，不是身份标识，也不构成中心式传播引擎。主体对称（§4.4.2）由此成立 |
 | 12 | **并发方向权衡（超时 / 延迟 / 吞吐）** | **已裁定（v0.6.16）**：并发无免费解，目标函数固定为 L0 回溯完整性 ≡ replay 确定性 > 延迟 > 吞吐；A 超时默认无（超界判「没有」，未响应≠同意）+ B 延迟换正确性（内部确定性路径宁慢不丢全序）。禁止 actor 内等待人类、禁止局部异步化；目标函数翻转须整体切换架构。**数值补充（v0.6.20）**：A 类上界统一 5min、单一常量不分类配置，pin 过期判 `superseded`；口径已裁定、运行时未落地（→ §9.2 I1 / I2）。边界与翻转条件见 §5.7 |
-| 13 | **链外信任根（防整体重算）** | **已解禁·已落地（v0.6.30）**：选定「独立 append-only anchor 文件」候选，实现为 `<state-root>/trust.anchor`，提交 `registry.json` 内容哈希 + 最新 checkpoint ID，每次权威变更（registry 落盘 / 新快照追加）后原子重写，`OpenServer` 加载时 fail-closed 校验，直接闭合 v0.6.28 之 `registry.json` 注入缺口。诚实局限：同盘同权限文件只提高改写成本、不构成密码学信任根；human-confirm 锚 / 外部签名 / WORM 仍为未来加固钩子点。该实现取代 v0.6.19「不新增落盘字段」的临时 restrain（彼时为待 P1 拍板而设） |
+| 13 | **链外信任根（防整体重算）** | **已否决（v0.6.31）**：v0.6.30 曾选定「独立 append-only anchor 文件」并实现为 `<state-root>/trust.anchor`（registry.json 哈希 + checkpoint ID，OpenServer 加载 fail-closed，闭合 v0.6.28 之 `registry.json` 注入缺口）。用户 v0.6.31 裁定否决：同盘同权限文件只提高改写成本、不构成密码学信任根，属无用机械，按「不留无用机械」原则移除（代码 `trust.go` / `trust_test.go` 删除，接线自 `store.go` / `main.go` / `registry_ui.go` 撤回，`persistMu` 并发修复保留）。v0.6.19「不新增落盘字段」 restrain 维持；未来钩子仍为 ① human-confirm 锚 / ② 外部签名 / ③ WORM |
 | 14 | **授权矩阵落地范围** | **待拍板（v0.6.21）**：① `kernel.Grant` 与 `Manifest.AuthConfirm` 是否合并为一张带 TTL / 撤销 / `human_call` 来源的授权表（合并会动 `Denial*` 5 类契约测试）② `Level` 是否退役为 `rule_id`（影响 `EmissionRecord` / UI 断言）③ waiver 是否仅限 L0 ④ `ExternalVeto` 是否从模板 ID 列表升级为规则行；⑤ **是否解禁触发统一的代码落地**：`Invocation` 契约 + 注册工具与 HTTP 解耦 + MCP adapter（会动 `doRegister` 签名及 UI handler）。口径已定（v0.6.22 / v0.6.23）：**一个注册工具、多个 trigger（UI / MCP / worker 只是 transport）**；**human/model 主体对称**；**「只有人类能扩权」是可替换的保守策略行，非 Invariant**；借矩阵结构、授权代数与「授权规则与主体类别解耦」，不借的是「grant 为可事后改写的游离元数据」（本系统须与 effect 同序入 journal）。**用户明确：实现机制尚未想好，本轮只固化逻辑模式，不预设机制、不写运行时代码**；矩阵、触发统一、主体对称均为契约（→ §9.2 P2 / P3） |
 
 ---
@@ -679,7 +679,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 - **并发目标函数（v0.6.16 用户裁定）**：并发本质是 trade-off，故 §5.6 的同步单写者不写成教条。两条方向原则固定：**时间超过上限就默认没有**（A，管不确定等待）+ **以延迟增加改进正确性**（B，管确定性写）；代价分别为「慢用户被拒」与「吞吐 + 人工重试」，均接受，因 cost 非目标。边界、按层现状与翻转条件见 §5.7。
 - **读写因果的适用范围（v0.6.17 用户裁定）**：之前的读写因果**只基于 model/human 的简单因果冲突**（同链、双本地写者、判据 = 读时 head ≠ 提交时 head）；不覆盖跨分区、外部副作用、逻辑时钟、多副本、指令级因果与帧结构自洽。详见 §5.6。
 - **校验的信息模型（v0.6.17 用户裁定）**：forward / backward 不是初始指令集，而是复现所需的必要信息；指令信息在帧级（`Instruction`）不在列级。Verify 检查帧信息自洽，不重放、不执行指令——重现是消费信息的产物，不是校验手段。详见 §5.8。
-- **checkpoint = 防篡改锚（v0.6.18 用户裁定；推翻 v0.6.17）**：用户明确「checkpoint 需要致信和重建机制，防篡改的简单逻辑就是这个东西的意义」。据此 checkpoint 不再是可凭空重置世界的权威点：其 `Files` 必须等于按 `Forward` 重建的世界，每帧 `ID` 必须等于内容承诺，`Rebuild()` 提供与自洽检查正交的第二条路径。链内承诺的能力上限由 `TestVerifyCannotDetectFullChainRecompute` 固定，链外信任根待拍板。详见 §5.9。
+- **checkpoint = 防篡改锚（v0.6.18 用户裁定；推翻 v0.6.17）**：用户明确「checkpoint 需要致信和重建机制，防篡改的简单逻辑就是这个东西的意义」。据此 checkpoint 不再是可凭空重置世界的权威点：其 `Files` 必须等于按 `Forward` 重建的世界，每帧 `ID` 必须等于内容承诺，`Rebuild()` 提供与自洽检查正交的第二条路径。链内承诺的能力上限由 `TestVerifyCannotDetectFullChainRecompute` 固定，链外信任根（anchor 文件方案）v0.6.31 已否决，剩余钩子待未来。详见 §5.9。
 - **稳定架构 / 冻结旧代码（v0.6.19 用户裁定）**：致信机制要求稳定的实现基线，故把 `go/` 之前的上一代实现按块打包冻结到 `archive/`（python-kernel / web-prototype / desktop-prototype / dev-scripts），原目录移走，主干只留 `go/` + 权威 spec。冻结包不可变、不参与构建、非设计依据；这是为链外信任根准备可枚举的承诺对象，**不是**运行时实现 fingerprint。详见 §5.10。
 - **统一时效 5min（v0.6.20 用户裁定）**：A 类不确定等待的上界只设一个值 5 分钟，不按层分类配置，避免「某类可无限等待」的例外从内部拆掉超时默认无；pin 同享该时效且过期一律 `superseded`，不降级为未带 pin 兼容语义。B 类确定性写路径不受此时限约束。口径已裁定，运行时未落地。详见 §5.7。
 - **触发统一：一个工具、多个 trigger（v0.6.22 用户裁定，修正 v0.6.21 的表述）**：用户「我不是统一了吗，UI 应该本质是对于注册工具的 trigger，model 也是，只不过一个是 UI，一个是 MCP」。据此把「UI = 权限增长唯一入口」从**结构性特权入口**降为 `Invocation.origin` 上的一个取值：UI / MCP / worker 归一为同一个注册工具的同一种调用，差别只在 transport；`human_call` 不是主体类别、不是独立授权系统。统一的是工具与调用契约，**不是权限结果**——「无人在环只减不增」保留，改写成一条 `require_confirm` 规则：model 可请求、只有 human 可授予，二者共用同一全序与同一 pin。此前 §5.6「后台不得注册」的入口禁令同步改为规则限定。**v0.6.23 再降级**：该规则本身也是可替换保守策略，且 human/model 主体对称，禁止把主体类别写成机制性歧视。详见 §4.4.2。
@@ -730,6 +730,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | v0.6.28 | 对抗输入 + 压力负荷审计（修复 4 处缺陷 + 1 处归属 P1） | 用户「从攻击角度攻击代码，进行压力情况测试」「修复被发现的弱点，攻击并不是纯粹的攻击，而是各个情况的压力负荷」：新增 `go/attack_test.go` / `go/stress_test.go`，红测优先打穿 5 处真实缺陷——① 继承环 / 深链致 `effectiveCapsIn` 无限递归 **stack overflow 进程崩溃**（`effectiveCapsIn` 改迭代 + `seen` + 深度 32，新增 `inheritanceChainError` 在注册入口 fail-closed）② `Has` 缺 `validBlobID` 可路径穿越探测（复用 S3 校验）③ `os.Stat` 跟随符号链接致 world 边界逃逸（`os.Lstat` + `IsRegular` + `worldKeyAllowed` + symlink 过滤）④ `Close` 非幂等 / 关闭后 `dispatch` 永久挂起 / writer 未退出仍写盘（`sync.Once` + `errClosed` + `runWG.Wait`）⑤ 篡改 `registry.json` 可注入预授权 external 模板 → 判为 §9.2 P1 链外信任根表现，**不擅自修**，改验证唯一写路径。三方对账判定 `TestCoverageReadTextFileBranches` 的「读目录须报错」为过时口径，同步改测试与文档。通过的压力面：1200 帧长链、6 类畸形帧、32 路 CAS、40 路 COW、并发持久化 / 关闭、64 KiB 边界、混合 HTTP 负载、1000 条批量加载、畸形 journal / registry 容错。全量 cover 92.3%，vet / gofmt / diff check 干净。新增 §5.11.3、§9.1 / §9.2 P1 补充与 E7 / §11 同步 | §5.11.3 / §9.1 / §9.2 P1 E7 / §11 |
 | v0.6.29 | 覆盖率确定性天花板 + soak 复盘 | 用户「保证覆盖率最高化」：将总覆盖率推至 93.9%，补齐确定性可触发分支（assayView 回退 / runBacktest 无 checkpoint + 授权门 / readState 成功路径 / ValidateInheritance 缺父拒绝）；固化残余 sub-90% 全属不可补类别（进程入口 / 冒烟 harness / L6 写盘故障注入 / 关闭中竞态 / 冗余防御死代码）。记录 soak-20261107-132942 失败系边改边跑的产物态（非产品缺陷），立规 soak 须跑冻结 / 已提交态。纯测试 + 文档，`go/` 零产品改动 | §5.11.3 / §9.1 / §11 |
 | v0.6.30 | 消除 spec↔code 漂移 + 解禁信任根（P1） | 用户「消除飘逸，进行非阻塞内容；解禁信任根」：① 新增 §9.1.1 代码模块清单，把 `go/` 全部 16 个产品文件映射职责，补登先前未文档的真实子系统（backtest 引擎 / world / variants / brief / stub / fixtures / smoke），§9.2 E1 标已入库。② 解禁 P1：新增 `trust.go` 实现链外信任锚 `<state-root>/trust.anchor`（registry.json 哈希 + 最新 checkpoint ID），每次权威变更后原子重写、`OpenServer` 加载时 fail-closed；`Journal.Append` 增 `onCheckpoint` 钩子（释放锁后触发，无死锁），`Server.refreshTrust` 串行化写锚；直接闭合 v0.6.28 的 registry.json 注入缺口。③ 修复并发注册持久化丢条目：`SaveUser` 锁内捕获状态指针、锁外写盘，并发 `Commit` 替换指针致写盘陈旧；`Registry` 增 `persistMu` 把 `Commit`+`SaveUser`+`refreshTrust` 串行化（doRegister / tombstoneEntry）。全量回归 + vet + gofmt 干净；覆盖率因新增代码降至 92.8%（磁盘写错误分支属 L6 不补） | §9.1.1 / §9.2 P1 E1 E8 / §9.3 #13 / §5.9 / §5.11.3 |
+| v0.6.31 | 否决并移除链外信任锚（P1） | 用户「不构成密码学信任，那么我们不设置这个得了」：推翻 v0.6.30 的 P1 落地——`trust.go` / `trust_test.go` 删除，`store.go` 撤回 `onCheckpoint` 钩子 + `isSnapshotRecord` 辅助、`main.go` 撤回 `trustMu` / `refreshTrust` / OpenServer 加载校验、`registry_ui.go` 撤回 `doRegister` / `tombstoneEntry` 中的 `refreshTrust` 调用；`Registry.persistMu` 并发持久化修复保留（真实弱点，无关信任）。理由：同盘同权限文件只提高改写成本、不构成密码学信任根，属无用机械。v0.6.28 的 `registry.json` 注入缺口回到开放（→ §5.11.3 A5）；未来钩子为 human-confirm 锚 / 外部签名 / WORM。覆盖率因移除 trust.go 回升至 93.6%（L6 写错分支不补）。§9.2 P1 改「已否决」、§9.3 #13 同步、§9.1.1 移除 trust.go 行、§5.9 / §5.10 / §5.11.3 A5 同步 | §9.1.1 / §9.2 P1 / §9.3 #13 / §5.9 / §5.10 / §5.11.3 A5 / §10 |
 
 ---
 

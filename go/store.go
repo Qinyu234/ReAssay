@@ -225,10 +225,6 @@ type Journal struct {
 	path string
 	mu   sync.Mutex
 
-	// onCheckpoint is invoked after a snapshot frame is appended (without mu
-	// held) so the server can refresh the chain-outside trust anchor (P1).
-	onCheckpoint func()
-
 	snapshots   []SnapshotRecord
 	runs        []RunRecord
 	grants      []Grant
@@ -624,11 +620,6 @@ func (j *Journal) index(raw []byte) error {
 	return nil
 }
 
-func isSnapshotRecord(r any) bool {
-	_, ok := r.(SnapshotRecord)
-	return ok
-}
-
 func (j *Journal) Append(record any) error {
 
 	body, err := json.Marshal(record)
@@ -657,15 +648,11 @@ func (j *Journal) Append(record any) error {
 		j.mu.Unlock()
 		return err
 	}
-	snap := isSnapshotRecord(record)
 	if err := j.index(body); err != nil {
 		j.mu.Unlock()
 		return err
 	}
 	j.mu.Unlock()
-	if snap && j.onCheckpoint != nil {
-		j.onCheckpoint()
-	}
 	return nil
 }
 
