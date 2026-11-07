@@ -588,7 +588,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 
 §9.1 按主题列状态；下表把 `go/` 每个产品文件映射到其职责，确保权威索引覆盖全部代码（无孤儿文件、无未文档子系统）。标注「§9.1 已述」者即上表对应行；标注「此前未列入」者为 v0.6.29 reconcile 补登的真实子系统（先前 §9.1 只点名核心文件，导致代码长出子系统而 spec 滞后）；标注「v0.7」者为 2026-11-08 按 [`docs/refactor/2026-11-07-agent-runtime-v1.md`](../refactor/2026-11-07-agent-runtime-v1.md) 落地后补登。
 
-现为 26 个产品文件（另 30 个 `*_test.go` 不列）。
+现为 27 个产品文件（另 35 个 `*_test.go` 不列）。
 
 | 文件 | 职责 | 状态 |
 |---|---|---|
@@ -610,6 +610,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | exec.go | 执行器：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；五态 `call` 记录 | 已落地（v0.7 §4） |
 | command.go | 指令文本 → 调用的唯一解析器：前缀解析、引号/转义、`@key=value`、`bad_instruction` | 已落地（v0.7 §4.3） |
 | broker.go | 投递状态（queued / in_flight / settled，由尝试链推导）、`Pending()`、死信 `Abandon`、`/v1/pending` | 已落地（v0.7 §4.5 子集） |
+| version.go | 二进制身份：HLC 链接时间 + 自身 sha256，`-version` 与 `/v1/health` | 已落地（分发面） |
 | retry.go | 失败分类（`Coded`）、指数退避 + equal jitter、永久码表 | 已落地（v0.7 §4.2） |
 | hlc.go | 混合逻辑时钟：消息 id 的 `(l, c)`、定宽编码、从日志恢复 | 已落地（v0.7 §3.3） |
 | cap_core.go | 能力闭表 / `Permission` / `Request` / `Job` / `Mutation` / 指令文法 / 逆元容器 | 已落地（v0.7 §5.3） |

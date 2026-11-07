@@ -42,6 +42,8 @@ var mutants = []mutant{
 		"a frame computed against a moved world must be refused"},
 	{"exec.go", "if rule != RuleGrantMatch {", "if rule == RuleGrantMatch {",
 		"authorization must default to deny"},
+	{"kernel.go", "if !g.Covers(paths) {", "if g.Covers(paths) {",
+		"a grant's scope must be enforced"},
 	{"exec.go", "if inv.Base != \"\" {", "if inv.Base == \"\" {",
 		"a caller that names its base must be held to it"},
 	{"broker.go", "if attempts[len(attempts)-1].Terminal() {", "if !attempts[len(attempts)-1].Terminal() {",

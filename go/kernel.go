@@ -124,6 +124,9 @@ const (
 	DenialNotCausal Denial = "not_causal"
 	DenialApprover  Denial = "no_approver"
 	DenialExhausted Denial = "exhausted"
+	// DenialScope: the grant is real and current, but it does not cover the keys
+	// this call would touch.
+	DenialScope Denial = "scope"
 )
 
 type Grant struct {
@@ -161,14 +164,45 @@ func deny(code Denial, format string, args ...any) error {
 }
 
 func (g Grant) Authorize(tool Tool, checkpointAt, at int64) error {
-	return g.AuthorizeFor("", tool, checkpointAt, at, 0)
+	return g.AuthorizeFor("", tool, nil, checkpointAt, at, 0)
+}
+
+// Covers reports whether every path is inside the grant's scope.
+//
+// An absent scope means none was declared, and then the gate is the grant itself.
+// A declared scope narrows it: `**` is the spelling for the whole world, and a
+// plain entry covers itself and everything under it. There is deliberately no glob
+// engine — a pattern language would need its own semantics, its own tests, and a
+// second way to say the same thing.
+func (g Grant) Covers(paths []string) bool {
+	if len(g.Paths) == 0 {
+		return true
+	}
+	for _, scope := range g.Paths {
+		if scope == "**" {
+			return true
+		}
+	}
+	for _, path := range paths {
+		inside := false
+		for _, scope := range g.Paths {
+			if path == scope || strings.HasPrefix(path, strings.TrimSuffix(scope, "/")+"/") {
+				inside = true
+				break
+			}
+		}
+		if !inside {
+			return false
+		}
+	}
+	return true
 }
 
 // AuthorizeFor adds the two things a call needs beyond the tool itself: who is
-// calling, and how many uses the grant has already been charged. Uses are
-// derived from history, never stored, so a grant cannot drift from the calls
-// that spent it.
-func (g Grant) AuthorizeFor(user string, tool Tool, checkpointAt, at int64, used int) error {
+// calling, how many uses the grant has already been charged, and which keys the
+// call would touch. Uses are derived from history, never stored, so a grant cannot
+// drift from the calls that spent it.
+func (g Grant) AuthorizeFor(user string, tool Tool, paths []string, checkpointAt, at int64, used int) error {
 	if g.RevokedAt != 0 && at >= g.RevokedAt {
 		return deny(DenialExpired, "grant %s revoked at %d", g.GrantID, g.RevokedAt)
 	}
@@ -180,6 +214,10 @@ func (g Grant) AuthorizeFor(user string, tool Tool, checkpointAt, at int64, used
 	}
 	if g.Version != tool.Name() {
 		return deny(DenialNoGrant, "grant covers %s, tool is %s", g.Version, tool.Name())
+	}
+	if !g.Covers(paths) {
+		return deny(DenialScope, "grant %s covers %s, call would touch %s",
+			g.GrantID, strings.Join(g.Paths, ", "), strings.Join(paths, ", "))
 	}
 	if g.IssuedBy == "" {
 		return deny(DenialApprover, "a new implementation needs an approver")

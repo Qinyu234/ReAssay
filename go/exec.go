@@ -163,6 +163,12 @@ func (s *Server) invokeOnActor(inv Invocation, instruction string, args []string
 	if capErr == nil {
 		request, capErr = cap.Translate(args, meta)
 	}
+	// The paths a call will touch are the capability's answer, not the caller's:
+	// a grant is checked against what is about to happen, and a move touches two
+	// names even though the instruction names one.
+	if capErr == nil {
+		inv.Paths = cap.targets(request)
+	}
 
 	rule, grant, cause := s.authorize(inv, cap, capErr)
 
@@ -379,7 +385,7 @@ func (s *Server) authorize(inv Invocation, cap *Capability, resolveErr error) (s
 	var last error
 	spent := s.spentUses()
 	for _, grant := range s.Journal.Grants() {
-		if err := grant.AuthorizeFor(inv.User, tool, s.checkpointAt(checkpoint), now, spent[grant.GrantID]); err != nil {
+		if err := grant.AuthorizeFor(inv.User, tool, inv.Paths, s.checkpointAt(checkpoint), now, spent[grant.GrantID]); err != nil {
 			last = err
 			continue
 		}

@@ -22,6 +22,7 @@ HTTP 只绑本机（默认 `127.0.0.1:8080`，无鉴权）：
 | 变体 / 跑次 | `GET /v1/variants`、`GET /v1/runs` |
 | 闭环 | `GET/POST /v1/backtests` |
 | 投递 | `GET /v1/pending`（未收尾的投递）、`POST /v1/pending/abandon`（死信动作） |
+| 写入口 | `POST /v1/commands`：body 是 `{"instruction":"edit a.md \\"old\\" \\"new\\""}`，前缀决定跑哪个已注册能力 |
 | 自检 | `GET /v1/health`（含两条 stub 声明与 `Verify` 结果） |
 | 界面片段 | `GET /`（Assay）、`/edit`、`/brief`、`/ui/step?i=N`、`/ui/state`、`/ui/registry` |
 | 写入口 | `POST /ui/edit/input`、`/ui/edit/save`、`/ui/edit/undo`、`/ui/edit/checkpoint`、`/ui/backtests`、`/ui/registry/*` |

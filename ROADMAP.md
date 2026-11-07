@@ -15,11 +15,13 @@
 | 并发 | 单写者 actor（`Server.run`）：读投影 → 算 delta → 追加 | `concurrency_test.go` 24 路并发仍严格线性 |
 | 时间 | `hlc.go`：`(物理纳秒, 计数)` 混合逻辑时钟，id 形如 `2026-11-07T12:57:11.123456789Z-0001` | 时钟回拨、重启、同纳秒都不倒序；顺序只由 `seq` 决定 |
 | 投递 | `broker.go`：`queued / in_flight / settled` 三态由尝试链推导，没有存储的计数器 | `/v1/pending` 列出未收尾的投递；`/v1/pending/abandon` 是死信动作，写 `closed/interrupted` 并保留原调用身份 |
+| 入口 | `POST /v1/commands`：接收一条指令文本（`command` 是记录类型，不是能力），解析后交给同一个执行器 | 不是指令 → 400 且不记录；拒绝 → 200 且已入史 |
+| 范围 | `Grant.Paths` 真正参与判定：`**` 为全世界，普通项是前缀；能力用 `Targets` 说明它会碰哪些键（move/copy 两个） | `scope_test.go`：越界即 `scope` 拒绝，移动的目标名也在检查范围内 |
 | 回合 | `Journal.Seek`：找最近检查点，双向就近重放 | `/ui/step?i=N` 只读，不写历史 |
 | AB | `backtest.go`：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff、输入钉住、divergence 四类 | `reassay -smoke` 一次跑完；`claim` 拒绝 `selection` |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：26 个生产文件 8,006 行；32 个测试文件 9,556 行；285 个测试函数 + 9 个 fuzz + 2 个 bench + 11 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
+规模：27 个生产文件 8,228 行；35 个测试文件 9,825 行；295 个测试函数 + 9 个 fuzz + 2 个 bench + 12 个变异体；语句覆盖 **90.4%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
 ## 明确未实现
 
@@ -29,7 +31,7 @@
 | AB 跑「缺口」而非「对比」 | 现在产出一张对照 diff 表；要的是 `Gap{Run, ArmA, ArmB, Kind}` 见证 + 异步搜索 |
 | 订阅派发（Bus） | `pending` 投递状态已落地（见上），但还没有订阅者从 `seq` 往后拉：现在靠调用方直接发下一条消息 |
 | 第二个服务 | 只有 fs 一个服务；kernel 仍认 `path` 这个名词（`Change.Path`、`Job.World`） |
-| 权限的 scope | `Grant.Paths` 有字段，无处校验 |
+| 读取鉴权 | 没有 token：能连上端口就能写，所以只能绑 `127.0.0.1` |
 | 用户 manifest 入历史 | `registry.json` 在 journal 之外 |
 | 读取鉴权 / H5 机密带 / H6 不可改证明 | 显式 stub，`/v1/health` 会列出这两条 |
 | 执行类能力（跑 argv） | 一个都没有 |
@@ -40,7 +42,7 @@
 能分发的最小形态已经在：`bash go/build.sh` → 单个 exe，`-smoke` 自检，`-read` 只读查看状态根。还差的是**分发本身**。
 
 1. **许可**：`LICENSE` 是 MIT 2026 Qinyu234，而 `README.md` 仍写「TBD」——本轮已修。
-2. **版本**：没有 `-version`，二进制不报自己是谁；`format.json` 只有格式号，没有产品版本号。
+2. ~~版本~~：已加 `-version`，输出 `reassay 0.8.0-pre · format 3 · built <HLC> · sha256 <前12位>`——时间是二进制自身的链接时间，哈希是它自身的字节，都不能靠改常量伪造。`/v1/health` 也给 `product` / `version` / `built`。
 3. ~~CI~~：已加 `.github/workflows/quality.yml` —— ubuntu + windows 两个平台，推/Pull Request 跑格式、vet、测试+覆盖、9 个 fuzz、构建与 `-smoke`；变异体在 main 与手动触发时跑。
 4. **跨平台**：只在 Windows 上验过。本工具链无 cgo，`-race` 跑不了，所以并发靠不变量而非竞态检测。
 5. **不会误伤别人**：无鉴权，只能绑 `127.0.0.1`（默认如此）；`-addr` 可以改成公网，没有任何东西拦。

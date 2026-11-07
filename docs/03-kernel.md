@@ -41,11 +41,11 @@
 | H5 机密不可读 | `stub.go` 的 `H5Redact` 一律报错；无机密带配置，工具返回值入记录前无判定 |
 | H6 内核不可改 | 默认拒绝、CAS、只增日志都在，**没有一条测试**验「不存在绕过路径」，目前是纪律 |
 | X-14 裁决给人 | 现状相反：冲突反馈直接回发起方，无「报错给人」通道 |
-| 权限 scope | `Grant.Paths` 有字段，无处校验 |
+| 读取鉴权 | 没有 token；只能绑 `127.0.0.1` |
 | 用户 manifest 入历史 | `registry.json` 在 journal 之外，重放看不见它 |
 | AB 的缺口模型 | 只有对照表，没有 `Gap` 见证与异步搜索 |
 | 订阅派发 | 没有消费者从 `seq` 往后拉：投递状态齐了，但「谁该收到下一条」还没人负责 |
 | read 分段 | `read` 接受 `offset`/`limit` 但返回全文（明说，不假装分页） |
 | 签名与时间戳验证 / 冷归档 | 未接 |
 
-怎么跑：`bash go/build.sh` → `go/reassay.exe -smoke`；服务 `./go/reassay.exe`（`http://127.0.0.1:8080`）；只读查看 `./go/reassay.exe -read <state>`；测试 `cd go && go test ./...`。
+怎么跑：`./go/reassay.exe -version`（HLC 链接时间 + 自身 sha256）；`bash go/build.sh` → `go/reassay.exe -smoke`；服务 `./go/reassay.exe`（`http://127.0.0.1:8080`）；只读查看 `./go/reassay.exe -read <state>`；测试 `cd go && go test ./...`。

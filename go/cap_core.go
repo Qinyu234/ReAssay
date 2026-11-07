@@ -189,6 +189,11 @@ type Capability struct {
 	Translate func(args []string, meta map[string]string) (Request, error)
 	Exec      func(j Job) (CapResult, error)
 	Inverse   func(m Mutation) (string, error)
+	// Targets names the world keys an invocation will touch, before it runs. The
+	// scope check happens before authorization, so a capability that reaches two
+	// keys (a move, a copy) has to say so; otherwise its destination would never be
+	// checked against the grant. Nil means "just Request.Target".
+	Targets func(Request) []string
 
 	// Transform is the pure part of an observer: given bytes, return the bytes
 	// this version of the capability reports. The AB path needs it because a
@@ -231,6 +236,17 @@ func registerCapability(impl string, c *Capability) {
 		panic("capability without a translator: " + impl)
 	}
 	capabilityTable[impl] = c
+}
+
+// targets is the declared target list, with the one-key default.
+func (c *Capability) targets(r Request) []string {
+	if c.Targets != nil {
+		return c.Targets(r)
+	}
+	if r.Target == "" {
+		return nil
+	}
+	return []string{r.Target}
 }
 
 // CapabilityFor resolves an impl name from the closed table.

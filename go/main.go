@@ -418,6 +418,9 @@ func (s *Server) handler() http.Handler {
 		payload := map[string]any{
 			"ok":             true,
 			"face":           "assay",
+			"product":        Product,
+			"version":        ProductVersion,
+			"built":          buildStamp(),
 			"format_version": FormatVersion,
 			"state_root":     s.Store.Root(),
 			"stubs":          Stubs,
@@ -543,6 +546,75 @@ func (s *Server) handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"abandoned": callID})
 	})
 
+	// One instruction, posted as text. This is the transport for the capabilities
+	// that already exist — the body says `edit a.md "old" "new"`, and the prefix
+	// decides which registered tool runs. `command` here is a record kind (the
+	// instruction as it entered), not a capability.
+	//
+	// A denial is 200: it happened, it was recorded, and the caller needs the
+	// record. Only text that is not an instruction is a 400, because then nothing
+	// was accepted and there is nothing to record.
+	mux.HandleFunc("/v1/commands", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unreadable_body"})
+			return
+		}
+		var request struct {
+			Instruction string `json:"instruction"`
+		}
+		if err := json.Unmarshal(body, &request); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_json"})
+			return
+		}
+		if strings.TrimSpace(request.Instruction) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "instruction_required"})
+			return
+		}
+		inst, err := s.ParseInstruction(request.Instruction)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		out, err := s.invoke(Invocation{
+			User:       "local",
+			Capability: inst.Capability,
+			Manifest:   inst.Manifest,
+			Origin:     "api",
+		}, request.Instruction, inst.Args, inst.Meta)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		payload := map[string]any{
+			"call_id":  out.CallID,
+			"effect":   out.Effect,
+			"rule_id":  out.RuleID,
+			"attempts": out.Attempts,
+			"mutated":  out.Mutated,
+		}
+		if out.Frame != "" {
+			payload["frame"] = out.Frame
+		}
+		if out.Code != "" {
+			payload["code"] = out.Code
+		}
+		if out.Detail != "" {
+			payload["detail"] = out.Detail
+		}
+		if out.Backward != "" {
+			payload["backward"] = out.Backward
+		}
+		if len(out.Out) > 0 {
+			payload["out"] = string(out.Out)
+		}
+		writeJSON(w, http.StatusOK, payload)
+	})
+
 	mux.HandleFunc("/v1/backtests", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
@@ -575,11 +647,17 @@ func (s *Server) handler() http.Handler {
 
 func main() {
 	smoke := flag.Bool("smoke", false, "run the closed loop once and exit")
+	version := flag.Bool("version", false, "print what this binary is and exit")
 	readOnly := flag.String("read", "", "read a state root without running anything (proves the files are readable)")
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
 	state := flag.String("state", ".reassay-go", "state root")
 	worldDir := flag.String("world", "", "directory to read inputs from (empty = built-in sample)")
 	flag.Parse()
+
+	if *version {
+		fmt.Println(VersionLine())
+		return
+	}
 
 	if *readOnly != "" {
 		if err := readState(*readOnly); err != nil {

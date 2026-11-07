@@ -16,7 +16,7 @@
 | §4.5 run 生命周期 / §4.6 planner | ⚠️ 投递状态（`queued`/`in_flight`/`settled`）与死信动作已落地（`go/broker.go`、`/v1/pending`）；仍无 run 对象、无 scripted/human planner |
 | §5 registry | ✅ manifest 收窄、builtin 闭表、resolve、层级校验；⚠️ 用户 manifest 仍落 `registry.json`，不进 journal |
 | §6 重放与实验 | ⚠️ replay 与配对条件在；实验仍产出**对照表**，不是「跑缺口」 |
-| §7 API 最小集 | ❌ 只有 `/v1/health` `/v1/snapshots` `/v1/runs` `/v1/variants` `/v1/backtests` + `/ui/*`；无 token、无 grant 端点、无 `reassay run` / `reassay verify` |
+| §7 API 最小集 | ⚠️ 有 `/v1/health` `/v1/snapshots` `/v1/runs` `/v1/variants` `/v1/backtests` `/v1/pending` `/v1/commands` + `/ui/*`；仍无 token、无 grant 端点、无 `reassay run` / `reassay verify` |
 | §8 UI 四件 | ⚠️ 只删了 `static/index.html`；fixtures 与 stubs 栏还在（`REASSAY_FIXTURES=off` 可关）；无 swap 入口、无文本 diff、无 run/step 分组 |
 | §9 删除清单 | 已删：`static/index.html`、`ErrNotReplay`；未删：`variants.go`、`fixtures.go`、`H5Redact`、`SeedDemoGrants`、`Report.Summary`、`joinKeys`、`Level`——因为 `/v1/backtests` 这条闭环还在用它们 |
 | M1 | ✅ |
