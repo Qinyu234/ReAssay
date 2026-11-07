@@ -110,7 +110,14 @@ type registryState struct {
 
 type Registry struct {
 	mu sync.Mutex
-	st atomic.Pointer[registryState]
+	// persistMu serializes a Commit (or Tombstone) together with the SaveUser
+	// that follows it, so the file on disk always reflects the state just
+	// committed. Without it, SaveUser snapshots the state pointer inside its
+	// lock but writes outside it, and a concurrent Commit can replace that
+	// pointer, causing a persisted file to silently drop a just-registered
+	// entry. It is independent of mu and of the server's trustMu.
+	persistMu sync.Mutex
+	st        atomic.Pointer[registryState]
 }
 
 func NewRegistry() *Registry {

@@ -223,6 +223,8 @@ func (s *Server) tombstoneEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.FormValue("id"))
 	view := s.assayView()
+	s.Registry.persistMu.Lock()
+	defer s.Registry.persistMu.Unlock()
 	if err := s.Registry.TombstoneUser(id); err != nil {
 		view.RegistryMsg = err.Error()
 		view.RegistryOK = false
@@ -231,6 +233,12 @@ func (s *Server) tombstoneEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.Registry.SaveUser(s.RegistryPath); err != nil {
 		view.RegistryMsg = "tombstoned but failed to persist: " + err.Error()
+		view.RegistryOK = false
+		s.renderHTML(w, "registry", view)
+		return
+	}
+	if err := s.refreshTrust(); err != nil {
+		view.RegistryMsg = "tombstoned but failed to refresh trust anchor: " + err.Error()
 		view.RegistryOK = false
 		s.renderHTML(w, "registry", view)
 		return
@@ -303,11 +311,16 @@ func (s *Server) doRegister(r *http.Request, authConfirm string) (string, bool, 
 	if err := s.Registry.ValidateInheritance(m); err != nil {
 		return err.Error(), false, ""
 	}
+	s.Registry.persistMu.Lock()
+	defer s.Registry.persistMu.Unlock()
 	if err := s.Registry.Commit(m, supersedes); err != nil {
 		return err.Error(), false, ""
 	}
 	if err := s.Registry.SaveUser(s.RegistryPath); err != nil {
 		return "committed but failed to persist: " + err.Error(), false, ""
+	}
+	if err := s.refreshTrust(); err != nil {
+		return "committed but failed to refresh trust anchor: " + err.Error(), false, ""
 	}
 	if supersedes != "" {
 		return "edited " + supersedes + " → " + id + " (old tombstoned, not erased)", true, id
