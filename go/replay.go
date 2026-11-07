@@ -69,31 +69,9 @@ func (s *Server) runReplay(request ReplayRequest) (ReplayReport, error) {
 	if !ok {
 		return ReplayReport{}, fmt.Errorf("%w: no snapshot %q", ErrReplay, request.Checkpoint)
 	}
-
-	recorded := s.commandsAfter(checkpoint)
-	if len(recorded) == 0 {
-		return ReplayReport{}, fmt.Errorf("%w: nothing recorded after checkpoint %s", ErrReplay, ShortID(checkpoint.ID))
-	}
-	complete := true
-	if request.Steps > 0 && request.Steps < len(recorded) {
-		recorded = recorded[:request.Steps]
-		complete = false
-	}
-	if request.Steps < 0 || request.Steps > len(recorded) {
-		return ReplayReport{}, fmt.Errorf("%w: %d steps asked for, %d recorded", ErrReplay, request.Steps, len(recorded))
-	}
-	if request.Swap != nil {
-		if request.Swap.At < 0 || request.Swap.At >= len(recorded) {
-			return ReplayReport{}, fmt.Errorf("%w: swap step %d is outside 0..%d", ErrReplay, request.Swap.At, len(recorded)-1)
-		}
-		if request.Swap.Instruction == "" {
-			return ReplayReport{}, fmt.Errorf("%w: a swap needs replacement text", ErrReplay)
-		}
-		// The replacement is text like any other: refuse it before a single step
-		// runs, so a bad swap cannot leave half a counterfactual behind.
-		if _, err := s.Admit(request.Swap.Instruction); err != nil {
-			return ReplayReport{}, fmt.Errorf("%w: swap step %d: %v", ErrReplay, request.Swap.At, err)
-		}
+	recorded, complete, err := s.replayPlan(checkpoint, request)
+	if err != nil {
+		return ReplayReport{}, err
 	}
 
 	baseline, closeBaseline, err := s.newReplayArm(checkpoint, files)
@@ -113,50 +91,94 @@ func (s *Server) runReplay(request ReplayRequest) (ReplayReport, error) {
 		FirstDivergence: -1,
 		Steps:           make([]ReplayStep, 0, len(recorded)),
 	}
-
 	for i, command := range recorded {
-		variantText := command.Instruction
-		swapped := request.Swap != nil && request.Swap.At == i
-		if swapped {
-			variantText = request.Swap.Instruction
-		}
-
-		if _, err := baseline.runInstructionOnActor(command.Instruction, "replay"); err != nil {
-			return ReplayReport{}, fmt.Errorf("%w: recorded step %d no longer admits: %v", ErrReplay, i, err)
-		}
-		variantOut, err := variant.runInstructionOnActor(variantText, "replay")
-		if err != nil {
-			return ReplayReport{}, fmt.Errorf("%w: step %d: %v", ErrReplay, i, err)
-		}
-
-		baseWorld, err := baseline.World.Current()
+		step, err := replayStep(baseline, variant, i, command, request.Swap)
 		if err != nil {
 			return ReplayReport{}, err
 		}
-		variantWorld, err := variant.World.Current()
-		if err != nil {
-			return ReplayReport{}, err
-		}
-		same := sameFiles(baseWorld, variantWorld)
-		if !same && report.FirstDivergence < 0 {
+		if !step.Same && report.FirstDivergence < 0 {
 			report.FirstDivergence = i
 		}
-		report.Diverged = report.Diverged || !same
-		report.Steps = append(report.Steps, ReplayStep{
-			Index:       i,
-			Instruction: variantText,
-			Swapped:     swapped,
-			Effect:      variantOut.Effect,
-			Code:        variantOut.Code,
-			Same:        same,
-		})
+		report.Diverged = report.Diverged || !step.Same
+		report.Steps = append(report.Steps, step)
 	}
+	return s.finishReplay(report, baseline, variant)
+}
 
+// replayPlan settles how much of the history is under test and whether the
+// replacement is legal, before either arm is built. The replacement is text like
+// any other: refusing it here is what keeps a bad swap from leaving half a
+// counterfactual behind.
+func (s *Server) replayPlan(checkpoint SnapshotRecord, request ReplayRequest) ([]CommandRecord, bool, error) {
+	recorded := s.commandsAfter(checkpoint)
+	if len(recorded) == 0 {
+		return nil, false, fmt.Errorf("%w: nothing recorded after checkpoint %s", ErrReplay, ShortID(checkpoint.ID))
+	}
+	complete := true
+	if request.Steps > 0 && request.Steps < len(recorded) {
+		recorded = recorded[:request.Steps]
+		complete = false
+	}
+	if request.Steps < 0 || request.Steps > len(recorded) {
+		return nil, false, fmt.Errorf("%w: %d steps asked for, %d recorded", ErrReplay, request.Steps, len(recorded))
+	}
+	if request.Swap == nil {
+		return recorded, complete, nil
+	}
+	if request.Swap.At < 0 || request.Swap.At >= len(recorded) {
+		return nil, false, fmt.Errorf("%w: swap step %d is outside 0..%d", ErrReplay, request.Swap.At, len(recorded)-1)
+	}
+	if request.Swap.Instruction == "" {
+		return nil, false, fmt.Errorf("%w: a swap needs replacement text", ErrReplay)
+	}
+	if _, err := s.Admit(request.Swap.Instruction); err != nil {
+		return nil, false, fmt.Errorf("%w: swap step %d: %v", ErrReplay, request.Swap.At, err)
+	}
+	return recorded, complete, nil
+}
+
+// replayStep runs one sentence in both arms and reports what the variant did.
+// Both calls go through runInstructionOnActor, which is the door plus the
+// executor: a replay has no second way in.
+func replayStep(baseline, variant *Server, i int, command CommandRecord, swap *ReplaySwap) (ReplayStep, error) {
+	variantText := command.Instruction
+	swapped := swap != nil && swap.At == i
+	if swapped {
+		variantText = swap.Instruction
+	}
+	if _, err := baseline.runInstructionOnActor(command.Instruction, "replay"); err != nil {
+		return ReplayStep{}, fmt.Errorf("%w: recorded step %d no longer admits: %v", ErrReplay, i, err)
+	}
+	out, err := variant.runInstructionOnActor(variantText, "replay")
+	if err != nil {
+		return ReplayStep{}, fmt.Errorf("%w: step %d: %v", ErrReplay, i, err)
+	}
+	baseWorld, err := baseline.World.Current()
+	if err != nil {
+		return ReplayStep{}, err
+	}
+	variantWorld, err := variant.World.Current()
+	if err != nil {
+		return ReplayStep{}, err
+	}
+	return ReplayStep{
+		Index:       i,
+		Instruction: variantText,
+		Swapped:     swapped,
+		Effect:      out.Effect,
+		Code:        out.Code,
+		Same:        sameFiles(baseWorld, variantWorld),
+	}, nil
+}
+
+// finishReplay compares the arms' final worlds and, when the whole recorded tail
+// was replayed, checks the unswapped arm against the world the journal holds.
+func (s *Server) finishReplay(report ReplayReport, baseline, variant *Server) (ReplayReport, error) {
 	baseWorld, err := baseline.World.Current()
 	if err != nil {
 		return ReplayReport{}, err
 	}
-	if complete {
+	if report.Complete {
 		report.Reproduced = sameFiles(baseWorld, s.Journal.Projected())
 	}
 	variantWorld, err := variant.World.Current()

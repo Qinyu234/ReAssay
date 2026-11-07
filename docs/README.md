@@ -28,7 +28,7 @@
 
 | 项 | 真值 |
 |---|---|
-| 主干 | `go/`：28 个生产文件 9,100 行，纯标准库，`go:embed` UI，`bash go/build.sh` → 单 exe |
+| 主干 | `go/`：28 个生产文件 9,122 行，纯标准库，`go:embed` UI，`bash go/build.sh` → 单 exe |
 | 存储 | `format.json` v3 + `journal.jsonl`（`seq` + `prev` 哈希链）+ `objects/<sha256>`；diff-first，只有 seed 与 checkpoint 存全量 |
 | 能力 | 20 个 manifest / 16 个可跑 impl / 9 个会改世界的原子；逆元在注册时强制声明，并以指令文本记录；`Grant.Paths` 参与判定 |
 | 测试 | 36 个测试文件 10,804 行、322 个测试函数、9 个 fuzz、2 个 bench、17 个变异体；语句覆盖 90.4%，全量入口 `bash go/quality.sh` |
