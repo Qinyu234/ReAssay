@@ -16,7 +16,7 @@
 | 变更 | `world.go` `store.go` | 帧 = `forward` / `backward` 两列 diff + `backward_cmd`；提交前校验每个 `Before` 等于当前投影 |
 | 能力 | `cap_core.go` `cap_observe.go` `cap_write.go` `cap_edit.go` `cap_path.go` `cap_transform.go` | 16 个 impl：4 观察 + 9 改世界 + 3 个 read 臂；纯函数 translate / exec / inverse |
 | 执行 | `exec.go` | resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit / deny / fail / ok / closed` |
-| 文法 | `command.go` | 指令文本 → 调用的**唯一**解析器，外加**唯一的门** `Admit`：`<prefix> <path> [args] [@key=value]`；前缀→manifest 只有一条规则（`<prefix>@<version>`），别名与并列版本按「最短 id、再字典序」定序 |
+| 文法 | `command.go` | 指令文本 → 调用的**唯一**解析器，外加**唯一的门** `Admit`：`<prefix> <path> [args] [@key=value] [@manifest=<id>]`；前缀→manifest 只有一条规则（`<prefix>@<version>`），别名与并列版本按「最短 id、再字典序」定序，`@manifest` 在这条规则内选版本 |
 | 重试 | `retry.go` | 按失败类（`Coded`）决定是否重试；指数退避 + equal jitter，5 次上限、8 秒预算 |
 | 并发 | `main.go` `kernel.go` | 单写者 actor：所有 mutation 发给唯一 goroutine，串行做「读投影 → 算 delta → 追加」 |
 | 投递 | `broker.go` | AMQP/JMS 的投递状态：`queued`（无尝试）/ `in_flight`（最后一条是 permit 或 fail）/ `settled`（ok/deny/closed），全部由尝试链推导；死信用 `Abandon` 写 `closed/interrupted` |
@@ -45,6 +45,8 @@
 | 目标路径过 `checkWorldPath`：无绝对路径、无反斜杠、无 `..`、无隐藏段、无跨平台保留字符 | 同上；`list_dir .` 的 `.` 是唯一例外 |
 
 拒绝是**被拒的请求**（400，什么都没发生），和 deny（200，已入史）是两种事实。身份永远不来自 body：调用记录里的 user 是服务端的，不是调用方自称的。
+
+`@manifest=<id>` 也由门处理，但它不是参数，是解析指令：只在本词已有的版本里选，选完就从 meta 里消失（能力看不到它），然后照常进授权判定——grant 按 manifest id 匹配，所以「换版本」不是绕开授权的办法。历史记的是**实际跑的那个版本**（`command.manifest`），不是那个词。
 
 一批指令（一条外部消息常常是多步）：**先整批过门，再按序执行，第一条不成立就停**。已经提交的步骤保留，不做事后补偿——补偿是一个人在读完记录之后做的决定，不是一次失败的批量悄悄做的事。回复里 `stopped_at` 点名停在哪一步。
 

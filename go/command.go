@@ -26,6 +26,17 @@ import (
 // `<prefix>@<version>`. Version aliases (`tool.fs_write@v1`) exist so a client
 // may use another name for the same capability, but the inverse always speaks
 // the canonical one, so a replay never has to wonder which alias was meant.
+//
+// A caller that wants a version other than the canonical one says so with
+// `@manifest=<id>`. That flag is a resolution directive, not an argument: it is
+// consumed here and never reaches the capability, so a tool cannot be told two
+// different things about which version is running. It only picks among the
+// manifests that already speak this word — it cannot move a call to another
+// capability — and the grant check then decides whether that version is allowed.
+
+// MetaManifest is the one flag every word accepts, because choosing a version is
+// a property of the call, not of any single tool.
+const MetaManifest = "manifest"
 
 // Instruction is one parsed command.
 type Instruction struct {
@@ -45,30 +56,39 @@ func (s *Server) ParseInstruction(text string) (Instruction, error) {
 	if len(fields) == 0 {
 		return Instruction{}, fmt.Errorf("%w: empty instruction", ErrBadInstruction)
 	}
-	manifest, err := s.manifestForPrefix(fields[0])
+	args := make([]string, 0, len(fields)-1)
+	meta := map[string]string{}
+	for _, field := range fields[1:] {
+		if name, value, ok := cutMeta(field); ok {
+			if _, dup := meta[name]; dup {
+				return Instruction{}, fmt.Errorf("%w: @%s is given twice", ErrBadInstruction, name)
+			}
+			meta[name] = value
+			continue
+		}
+		args = append(args, field)
+	}
+	want, named := meta[MetaManifest]
+	if named && want == "" {
+		return Instruction{}, fmt.Errorf("%w: @manifest= needs a manifest id", ErrBadInstruction)
+	}
+	manifest, err := s.manifestNamed(fields[0], want)
 	if err != nil {
 		return Instruction{}, err
 	}
+	// The version is now the call's, so the flag has done its job. Leaving it in
+	// Meta would let a capability read "manifest" as an argument it never declared.
+	delete(meta, MetaManifest)
 	cap, err := CapabilityFor(manifest.Body.Impl)
 	if err != nil {
 		return Instruction{}, err
 	}
-	inst := Instruction{
+	return Instruction{
 		Capability: cap.Name,
 		Manifest:   manifest.ID,
-		Meta:       map[string]string{},
-	}
-	for _, field := range fields[1:] {
-		if name, value, ok := cutMeta(field); ok {
-			if _, dup := inst.Meta[name]; dup {
-				return Instruction{}, fmt.Errorf("%w: @%s is given twice", ErrBadInstruction, name)
-			}
-			inst.Meta[name] = value
-			continue
-		}
-		inst.Args = append(inst.Args, field)
-	}
-	return inst, nil
+		Args:       args,
+		Meta:       meta,
+	}, nil
 }
 
 // ErrBadInstruction means the text is not a command in this grammar. It is a
@@ -92,12 +112,32 @@ func cutMeta(field string) (string, string, bool) {
 // depend on map iteration: `read` resolves to the baseline arm `read@v1` every
 // time, not to whichever arm the loop happened to reach first.
 func (s *Server) manifestForPrefix(prefix string) (Manifest, error) {
+	return s.manifestNamed(prefix, "")
+}
+
+// manifestNamed is manifestForPrefix with the caller allowed to choose among the
+// versions that speak this word. An empty want is the canonical choice. A want
+// that is not one of them is a misspelt instruction, not a denial: nothing about
+// it can be authorized or recorded. The list it prints is the same list `help`
+// advertises, so the two can never disagree about what exists.
+func (s *Server) manifestNamed(prefix, want string) (Manifest, error) {
 	candidates := s.manifestsFor(prefix)
 	if len(candidates) == 0 {
 		return Manifest{}, fmt.Errorf("%w: no manifest speaks %q (known prefixes: %s)",
 			ErrBadInstruction, prefix, strings.Join(s.commandPrefixes(), ", "))
 	}
-	return candidates[0], nil
+	if want == "" {
+		return candidates[0], nil
+	}
+	ids := make([]string, 0, len(candidates))
+	for _, m := range candidates {
+		if m.ID == want {
+			return m, nil
+		}
+		ids = append(ids, m.ID)
+	}
+	return Manifest{}, fmt.Errorf("%w: %q is not a version of %q (this build has: %s)",
+		ErrBadInstruction, want, prefix, strings.Join(ids, ", "))
 }
 
 // manifestsFor lists the manifests a word may resolve to, in the order
@@ -441,8 +481,8 @@ func (s *Server) commandDoc(prefix string) (CommandDoc, error) {
 		}
 	}
 	doc := CommandDoc{
-		Grammar:  `<prefix> <path> [args] [@key=value] — quotes group, \n \t \\ escape, @key=value is a flag`,
-		Reserved: []string{"help"},
+		Grammar:  `<prefix> <path> [args] [@key=value] [@manifest=<id>] — quotes group, \n \t \\ escape, @manifest picks a version`,
+		Reserved: []string{"help", "@manifest"},
 		Tools:    []ToolDoc{},
 	}
 	for _, word := range s.commandPrefixes() {

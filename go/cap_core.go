@@ -239,6 +239,13 @@ func registerCapability(impl string, c *Capability) {
 	if c.Translate == nil {
 		panic("capability without a translator: " + impl)
 	}
+	// @manifest is the call's, not the tool's: a capability that declared it would
+	// be claiming a flag the parser consumes before the capability ever runs.
+	for _, name := range c.Meta {
+		if name == MetaManifest {
+			panic("capability declares the reserved flag @manifest: " + impl)
+		}
+	}
 	capabilityTable[impl] = c
 }
 

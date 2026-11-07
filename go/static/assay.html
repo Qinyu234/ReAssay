@@ -130,6 +130,28 @@
 
     <section class="panel">
       <div class="panel-head">
+        <h2>Instructions</h2>
+        <span class="sub">{{len .Commands}} recorded · newest first</span>
+      </div>
+      <div class="panel-body">
+        {{if .Commands}}
+        <table class="compact instructions">
+          <thead><tr><th>seq</th><th>user</th><th>version</th><th>instruction</th><th>result</th></tr></thead>
+          <tbody>{{range .Commands}}<tr>
+            <td class="mono">{{.Seq}}</td>
+            <td>{{.User}}</td>
+            <td><code>{{.Manifest}}</code></td>
+            <td class="mono instr">{{.Instruction}}</td>
+            <td>{{if .Effect}}<span class="tag {{.Effect}}">{{.Effect}}</span>{{else}}<span class="tag dim">pending</span>{{end}}{{if .Code}} <code>{{.Code}}</code>{{end}}</td>
+          </tr>{{end}}</tbody>
+        </table>
+        {{else}}<p class="empty">Nothing asked yet. Instructions enter at <code>POST /v1/commands</code>.</p>{{end}}
+      </div>
+      <div class="panel-foot">The text is what entered the door; the version is what actually ran.</div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
         <h2>Run a paired test</h2>
         <span class="sub">checkpoint {{short .Checkpoint}} → variant</span>
       </div>

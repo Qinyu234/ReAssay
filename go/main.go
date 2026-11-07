@@ -494,7 +494,12 @@ func (s *Server) runTexts(texts []string, admitted []Instruction) ([]map[string]
 			steps = append(steps, map[string]any{"index": i, "error": err.Error()})
 			return steps, i
 		}
-		steps = append(steps, outcomePayload(i, out))
+		payload := outcomePayload(i, out)
+		// The caller may have named a version, so the reply names the one that
+		// actually ran: a step that reports only its word would leave the caller
+		// guessing whether `@manifest` was honoured.
+		payload["manifest"] = inst.Manifest
+		steps = append(steps, payload)
 		if out.Effect != EffectOK {
 			return steps, i
 		}
@@ -513,6 +518,8 @@ var wireFields = []string{
 	"ok", "total", "stopped_at", "steps", "help",
 	"error", "detail", "want", "got", "index",
 	"call_id", "effect", "rule_id", "attempts", "mutated", "frame", "code", "backward", "out",
+	// the version that actually ran, which may differ from the word's canonical one
+	"manifest",
 	// the doc inside `help`: these names are what a caller reads to learn the
 	// vocabulary, so they are as much a part of the contract as the words.
 	"grammar", "reserved", "tools", "contract",

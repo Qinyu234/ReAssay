@@ -34,6 +34,7 @@ type assayView struct {
 	Stubs         []Stub
 	Snapshots     []SnapshotRecord
 	Runs          []RunRecord
+	Commands      []commandView
 	Variants      []Variant
 	Baseline      string
 	Checkpoint    string
@@ -54,6 +55,49 @@ type assayView struct {
 	RegistryStore      string
 	RegistryEdit       *Manifest
 	Verify             VerifyResult
+}
+
+// commandView is one instruction joined with what became of it. The text that
+// entered the door and the call's outcome are different records on purpose; the
+// UI shows them together because "asked" without "answered" is half a fact.
+type commandView struct {
+	Seq         uint64
+	User        string
+	Manifest    string
+	Instruction string
+	Effect      string
+	Code        string
+	CallID      string
+}
+
+// commandViews joins commands to their effective call record, newest first: the
+// last thing asked is the thing being looked at.
+func (s *Server) commandViews() []commandView {
+	calls := s.Journal.EffectiveCalls()
+	effective := make(map[string]CallRecord, len(calls))
+	for _, call := range calls {
+		effective[call.CallID] = call
+	}
+	commands := s.Journal.Commands()
+	out := make([]commandView, 0, len(commands))
+	for _, command := range commands {
+		row := commandView{
+			Seq:         command.Seq,
+			User:        command.User,
+			Manifest:    command.Manifest,
+			Instruction: command.Instruction,
+			CallID:      command.CallID,
+		}
+		if call, ok := effective[command.CallID]; ok {
+			row.Effect = call.Effect
+			row.Code = call.Code
+		}
+		out = append(out, row)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
 }
 
 func (s *Server) baselineCheckpoint() string {
@@ -78,6 +122,7 @@ func (s *Server) assayView() assayView {
 		Stubs:         Stubs,
 		Snapshots:     snapshots,
 		Runs:          s.Journal.Runs(),
+		Commands:      s.commandViews(),
 		Variants:      Variants(),
 		Baseline:      BaselineVariant,
 		Checkpoint:    checkpoint,

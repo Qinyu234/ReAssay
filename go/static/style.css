@@ -473,6 +473,9 @@ table.data th {
 table.kv th { width: 150px; color: var(--ink-2); font-weight: 400; }
 table.kv td { color: var(--ink-0); }
 table.compact th, table.compact td { padding: 5px 6px; font-size: var(--text-xs); }
+/* A recorded instruction is arbitrary text: wrap it rather than let one long
+   command push the result column off the panel. */
+table.compact td.instr { max-width: 46ch; overflow-wrap: anywhere; white-space: pre-wrap; }
 
 h3 {
   margin: var(--space-5) 0 var(--space-2);

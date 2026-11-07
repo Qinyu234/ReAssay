@@ -426,3 +426,38 @@ func TestFrameChangesComeFromRecordedDeltas(t *testing.T) {
 		t.Fatalf("an anchor frame is the initial set of additions, got %+v", got)
 	}
 }
+
+// TestAssayShowsEveryInstructionWithItsVersionAndResult: the command record
+// existed only in the journal and the terminal. The face that reviews a run has
+// to show what was asked, by whom, which version answered, and whether it
+// applied — otherwise the newest half of the product is invisible in the UI.
+func TestAssayShowsEveryInstructionWithItsVersionAndResult(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	for _, text := range []string{`write note.md note`, `read note.md @manifest=read@v2`} {
+		if status, payload := postInstruction(t, ts.URL+"/v1/commands", text); status != http.StatusOK {
+			t.Fatalf("%q must be accepted, got %d: %v", text, status, payload)
+		}
+	}
+
+	status, body := getBody(t, ts, "/")
+	if status != http.StatusOK {
+		t.Fatalf("the assay page must render, got %d", status)
+	}
+	for _, want := range []string{
+		"Instructions",
+		"write note.md note",
+		"read note.md @manifest=read@v2",
+		"read@v2",
+		">local<",
+		">ok<",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the instruction panel must show %q", want)
+		}
+	}
+	newest := strings.Index(body, "read note.md @manifest=read@v2")
+	older := strings.Index(body, "write note.md note")
+	if newest < 0 || older < 0 || newest > older {
+		t.Fatalf("the panel lists newest first: read at %d, write at %d", newest, older)
+	}
+}

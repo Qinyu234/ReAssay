@@ -630,3 +630,165 @@ func TestCommandEndpointRefusesAnyOtherMethod(t *testing.T) {
 		t.Fatalf("DELETE must be refused, got %d", got.StatusCode)
 	}
 }
+
+// TestInstructionChoosesAVersion: `@manifest` is how a caller says which version
+// of a word runs. The canonical arm stays the default, and the version that
+// actually ran is what the record and the reply say.
+func TestInstructionChoosesAVersion(t *testing.T) {
+	ts, server := testHTTPServer(t)
+
+	_, base := postInstruction(t, ts.URL+"/v1/commands", `read a.md`)
+	plain := stepsOf(t, base)[0]
+	if plain["manifest"] != "read@v1" {
+		t.Fatalf("without @manifest the canonical arm runs, got %v", plain["manifest"])
+	}
+	original, _ := plain["out"].(string)
+
+	_, upper := postInstruction(t, ts.URL+"/v1/commands", `read a.md @manifest=read@v2`)
+	step := stepsOf(t, upper)[0]
+	if step["effect"] != EffectOK {
+		t.Fatalf("a granted version must run, got %v", step)
+	}
+	if step["manifest"] != "read@v2" {
+		t.Fatalf("the reply must name the version that ran, got %v", step["manifest"])
+	}
+	got, _ := step["out"].(string)
+	if want := "v2:" + strings.ToUpper(strings.TrimPrefix(original, "v1:")); got != want {
+		t.Fatalf("read@v2 must be the upper arm: got %q, want %q", got, want)
+	}
+
+	commands := server.Journal.Commands()
+	if len(commands) == 0 {
+		t.Fatal("the chosen version must be recorded")
+	}
+	last := commands[len(commands)-1]
+	if last.Manifest != "read@v2" {
+		t.Fatalf("history must record the version that ran, got %q", last.Manifest)
+	}
+	if _, ok := last.Meta[MetaManifest]; ok {
+		t.Fatal("@manifest is a resolution directive, not an argument to the tool")
+	}
+}
+
+// TestVersionChoiceCannotInventAVersion keeps the door closed: a caller may pick
+// among the versions a word already has, not name one into existence, not cross
+// into another word, and not use the flag to smuggle an undeclared one.
+func TestVersionChoiceCannotInventAVersion(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	before := len(server.Journal.Commands())
+
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{"no such version", `read a.md @manifest=read@v9`, "not a version"},
+		{"empty value", `read a.md @manifest=`, "needs a manifest id"},
+		{"another word's version", `write b.md "x" @manifest=read@v2`, "not a version of"},
+		{"alias is not advertised", `read a.md @manifest=tool.fs_read@v1`, "not a version"},
+		{"given twice", `read a.md @manifest=read@v2 @manifest=read@v3`, "given twice"},
+		{"does not open other flags", `read a.md @manifest=read@v2 @replace_all=false`, "takes no @replace_all"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			status, payload := postInstruction(t, ts.URL+"/v1/commands", tc.text)
+			if status != http.StatusBadRequest {
+				t.Fatalf("%q must be refused at the door, got %d: %v", tc.text, status, payload)
+			}
+			if payload["error"] != "bad_instruction" {
+				t.Fatalf("the refusal must name bad_instruction, got %v", payload["error"])
+			}
+			if detail, _ := payload["detail"].(string); !strings.Contains(detail, tc.want) {
+				t.Fatalf("the refusal must say %q, got %q", tc.want, detail)
+			}
+		})
+	}
+	if after := len(server.Journal.Commands()); after != before {
+		t.Fatalf("refused text must record nothing, %d -> %d", before, after)
+	}
+}
+
+// TestVersionIsAuthorizedNotAssumed: choosing a version is not a way around the
+// grant. A grant for read@v1 does not cover read@v2, and the denial is history.
+func TestVersionIsAuthorizedNotAssumed(t *testing.T) {
+	server := newGrantlessServer(t)
+	if err := server.mutate(func() error {
+		return server.Journal.Append(Grant{
+			V: FormatVersion, Kind: KindGrant,
+			GrantID:    "g-read-v1",
+			User:       "local",
+			Capability: CapabilityRead,
+			Version:    "read@v1",
+			Paths:      []string{"**"},
+			IssuedBy:   "human:test",
+			IssuedAt:   server.Now(),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(text string) Outcome {
+		inst, err := server.Admit(text)
+		if err != nil {
+			t.Fatalf("%q must still be legal text: %v", text, err)
+		}
+		out, err := server.invoke(Invocation{
+			User: "local", Capability: inst.Capability, Manifest: inst.Manifest, Origin: "test",
+		}, text, inst.Args, inst.Meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	if out := run(`read a.md @manifest=read@v2`); out.Effect != EffectDeny || out.Code != string(DenialNoGrant) {
+		t.Fatalf("a grant for read@v1 must not cover read@v2, got %+v", out)
+	}
+	if out := run(`read a.md @manifest=read@v1`); out.Effect != EffectOK {
+		t.Fatalf("the granted version must run, got %+v", out)
+	}
+
+	denied := 0
+	for _, call := range server.Journal.EffectiveCalls() {
+		if call.Manifest == "read@v2" && call.Effect == EffectDeny {
+			denied++
+		}
+	}
+	if denied == 0 {
+		t.Fatal("the denial must name the version it refused")
+	}
+}
+
+// TestHelpAdvertisesTheVersionFlag: a caller cannot use what the doc never
+// mentions, so the grammar and the reserved list both carry @manifest.
+func TestHelpAdvertisesTheVersionFlag(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	_, doc := getJSON(t, ts.URL+"/v1/commands")
+	grammar, _ := doc["grammar"].(string)
+	if !strings.Contains(grammar, "@manifest=") {
+		t.Fatalf("the grammar must spell the version flag, got %q", grammar)
+	}
+	raw, _ := doc["reserved"].([]any)
+	found := false
+	for _, item := range raw {
+		if item == "@manifest" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("@manifest is reserved and must be listed, got %v", doc["reserved"])
+	}
+}
+
+// TestNoCapabilityClaimsTheReservedFlag: the parser consumes @manifest before a
+// capability runs, so a capability that declared it would be describing a flag
+// it can never see.
+func TestNoCapabilityClaimsTheReservedFlag(t *testing.T) {
+	for impl, cap := range capabilityTable {
+		for _, name := range cap.Meta {
+			if name == MetaManifest {
+				t.Fatalf("%s declares @manifest, which belongs to the call", impl)
+			}
+		}
+	}
+}
