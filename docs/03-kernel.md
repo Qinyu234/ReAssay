@@ -26,6 +26,8 @@
 | 重放 | `replay.go` | 检查点 + 其后记录的指令 → 两臂（原样 / 换一句）在临时 journal 上重跑；每句过门、每步比世界；`reproduced` / `first_divergence`；不写历史 |
 | 界面 | `ui.go` `main.go` `static/` | 三张脸（Assay / Edit / Brief）+ `/v1/*` 只读端点，htmx 局部交换 |
 
+**世界**＝被操作的那张文件表（`路径 → 内容哈希`），不是磁盘。它由 journal 投影而来，所以能回答「第 7 步时文件是什么样」，而磁盘只有「现在」。`-world` 给世界一个真实根目录（默认 `<exe>/user/<project>/`）：读到的是投影，提交的帧写穿到目录，目录上的外部改动只会让写入报 `conflict`，不会进历史。
+
 三个词，全文只用这套：**回放**＝只读地重现记录（不执行，`Seek` / `/ui/step`）；**重放**＝把记录下来的指令重新执行一遍（必须过门，undo 与 `/v1/replay` 都是）；**反事实重放**＝重放时最多换掉一句，两臂逐步比较世界。
 
 撤销：逆元在**执行时**由该能力构造（`Capability.Inverse`），并以指令文本存进帧的 `backward_cmd`；重放这条文本要重新过一遍授权。逆元只有三种容器：`write <path> "<text>"`、`write_blob <path> <sha>`、`edit <line> <to> "<text>"`，加上 delete/restore/move 的自身形态。

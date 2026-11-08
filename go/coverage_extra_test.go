@@ -64,9 +64,9 @@ func TestCoverageWorldErrors(t *testing.T) {
 	if _, err := OpenWorld(store, file); err == nil {
 		t.Fatal("a plain file passed as world dir must error")
 	}
-	bad := &World{Store: store, Imp: &ImportSource{Store: store, Dir: filepath.Join(t.TempDir(), "missing")}}
+	bad := &World{Store: store, Root: filepath.Join(t.TempDir(), "missing")}
 	if _, err := bad.Read(); err == nil {
-		t.Fatal("Read on a missing import dir must error")
+		t.Fatal("Read on a missing root must error")
 	}
 	if _, err := (&World{Store: store, Files: map[string]string{}}).Read(); !errors.Is(err, ErrNoImport) {
 		t.Fatalf("Read without a mounted dir must report no_import_source, got %v", err)

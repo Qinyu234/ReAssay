@@ -296,8 +296,8 @@ func TestCoverageWorldDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := sortedKeys(read)
-	if len(keys) != maxWorldKeys || keys[0] != "f00.md" || keys[len(keys)-1] != "f07.md" {
-		t.Fatalf("Read must be sorted and capped at %d, got %v", maxWorldKeys, keys)
+	if len(keys) != 9 || keys[0] != "f00.md" || keys[len(keys)-1] != "f08.md" {
+		t.Fatalf("Read must list every addressable file in sorted order, got %v", keys)
 	}
 	body, err := s.Get(read["f00.md"])
 	if err != nil || string(body) != "body f00.md" {

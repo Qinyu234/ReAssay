@@ -72,3 +72,7 @@ go/coverprofile.out
 
 # 根目录不该出现构建产物：`bash go/build.sh` 的输出在 go/ 下
 /reassay.exe
+
+# 工作世界与状态根：user/<project>/ 是运行期数据，.reassay/ 是它的历史，都不入库
+user/
+.reassay/

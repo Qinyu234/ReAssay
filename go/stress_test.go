@@ -290,18 +290,18 @@ func TestStressConcurrentCloseAndDispatchNeverPanics(t *testing.T) {
 	}
 }
 
-func TestStressWorldKeyAllowedRejectsTraversal(t *testing.T) {
+func TestStressWorldKeyRejectsTraversal(t *testing.T) {
 	for _, name := range []string{
-		"", ".hidden", "..", "../secret", "..\\secret", "a/b.md", "a\\b.md",
-		"a..b", "with\x00nul", "/absolute.md", "x/../../etc/passwd",
+		"", ".hidden", "..", "../secret", "..\\secret", "a\\b.md",
+		"with\x00nul", "/absolute.md", "x/../../etc/passwd",
 	} {
-		if worldKeyAllowed(name) {
+		if err := checkWorldPath(name); err == nil {
 			t.Errorf("world key %q must be rejected", name)
 		}
 	}
-	for _, name := range []string{"a.md", "notes-2026.txt", "x.y.md", "README"} {
-		if !worldKeyAllowed(name) {
-			t.Errorf("world key %q must be allowed", name)
+	for _, name := range []string{"a.md", "notes-2026.txt", "x.y.md", "README", "sub/dir/file.go"} {
+		if err := checkWorldPath(name); err != nil {
+			t.Errorf("world key %q must be allowed: %v", name, err)
 		}
 	}
 }

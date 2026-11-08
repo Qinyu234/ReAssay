@@ -14,12 +14,17 @@ What works, what does not, and what is missing before it can be handed to anyone
 
 ```bash
 bash go/build.sh
-./go/reassay.exe -smoke          # self-check
-./go/reassay.exe                 # http://127.0.0.1:8080
-./go/reassay.exe -read <state>   # inspect disk state without starting
+./go/reassay.exe -smoke             # self-check
+./go/reassay.exe -grants all        # serve <exe>/user/<project> on http://127.0.0.1:8080
+./go/reassay.exe -read <state>      # inspect disk state without starting
 ```
 
-State is a directory: `format.json` + `journal.jsonl` + `objects/`. No runtime deps.
+A world is a directory: `<exe>/user/<project>/`. Its text files are committed once as
+the seed frame, and after that every committed change is written through to the
+directory. `.gitignore` decides what is tracked, hidden names are skipped, and a file
+edited on disk behind the runtime's back is reported as a conflict (`conflict`) rather
+than overwritten. State lives outside the tree, in `<exe>/.reassay/<project>/`:
+`format.json` + `journal.jsonl` + `objects/`. No runtime deps.
 
 ## Model
 

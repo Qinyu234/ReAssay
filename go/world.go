@@ -3,37 +3,28 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 )
 
-const (
-	maxWorldFile = 1 << 20
-
-	maxWorldKeys = 8
-)
+const maxWorldFile = 4 << 20
 
 // World is the committed world: the file table the journal projects, and the
 // only thing execution is allowed to read.
 //
-// A -world directory is a read-only import source, never the world itself
-// (I-R5). Its contents enter history only through ImportSource, and only when
-// a caller asks for them; nothing here polls the disk. External edits are
-// therefore invisible by construction: whoever changed a file outside the
-// journal cannot make their change look like something the journal recorded.
+// A Root makes the world a real directory. The file table is still the truth for
+// reads and for replay; Root is where a committed change lands, so the directory
+// an operator sees is the world the journal projects. A World with no Root is
+// memory-only, which is what tests and the built-in demo use.
+//
+// Reads never touch the disk. That is what keeps a replay reproducible: it
+// compares recorded bytes, not whatever happens to be at that path today.
 type World struct {
 	Store *Store
-	Imp   *ImportSource
+	Root  string
 	Files map[string]string
 	mu    sync.RWMutex
-}
-
-// ImportSource is a read-only view of a directory mounted with -world.
-type ImportSource struct {
-	Dir   string
-	Store *Store
 }
 
 func (w *World) setFiles(files map[string]string) {
@@ -57,7 +48,14 @@ func (w *World) commitFrame(j *Journal, frame SnapshotRecord) error {
 			}
 		}
 	}
+	// The directory is written before the frame is appended, and taken back if
+	// the append fails: history must never claim a change the disk does not have.
+	undo, err := w.writeFrame(frame)
+	if err != nil {
+		return err
+	}
 	if err := j.Append(frame); err != nil {
+		undo()
 		return err
 	}
 	w.setFiles(j.Projected())
@@ -98,7 +96,7 @@ func OpenWorld(store *Store, dir string) (*World, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("world dir %q is not a directory", dir)
 	}
-	return &World{Store: store, Files: map[string]string{}, Imp: &ImportSource{Dir: dir, Store: store}}, nil
+	return &World{Store: store, Root: dir, Files: map[string]string{}}, nil
 }
 
 // Keys lists the committed world, never the import source.
@@ -134,59 +132,14 @@ func (w *World) Acquire() (InputSet, error) {
 	return InputSet{Origin: OriginAcquire, Obs: observations}, nil
 }
 
-// Read reports what the import source currently holds, as blobs. It is a pure
-// read: it changes no state and creates no frame. Callers that want these
-// bytes to become the world must commit them as a frame.
+// Read reports what the directory currently holds, as blobs. It is a pure read:
+// it changes no state and creates no frame. Callers that want these bytes to
+// become the world must commit them as a frame.
 func (w *World) Read() (map[string]string, error) {
-	if w.Imp == nil {
-		return nil, fmt.Errorf("%w: no -world directory is mounted", ErrNoImport)
+	if w.Root == "" {
+		return nil, fmt.Errorf("%w: no directory is mounted", ErrNoImport)
 	}
-	return w.Imp.snapshot()
-}
-
-func (s *ImportSource) snapshot() (map[string]string, error) {
-	entries, err := os.ReadDir(s.Dir)
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !worldKeyAllowed(entry.Name()) {
-			continue
-		}
-		names = append(names, normalizePath(entry.Name()))
-	}
-	sort.Strings(names)
-	if len(names) > maxWorldKeys {
-		names = names[:maxWorldKeys]
-	}
-
-	files := make(map[string]string, len(names))
-	for _, key := range names {
-		body, ok, err := readTextFile(filepath.Join(s.Dir, filepath.FromSlash(key)))
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			continue
-		}
-		blob, err := s.Store.Put(body)
-		if err != nil {
-			return nil, err
-		}
-		files[key] = blob
-	}
-	return files, nil
-}
-
-// worldKeyAllowed is the import rule: one file name from the mount, so it is flat
-// as well as safe. The traversal rule itself lives in checkWorldPath, shared with
-// the text door so the two cannot drift apart.
-func worldKeyAllowed(name string) bool {
-	if name == "." || strings.Contains(name, "/") || strings.Contains(name, "..") {
-		return false
-	}
-	return checkWorldPath(name) == nil
+	return w.snapshotTree()
 }
 
 func readTextFile(path string) ([]byte, bool, error) {

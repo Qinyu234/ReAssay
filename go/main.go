@@ -117,41 +117,41 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 		server.run()
 	}()
 
-	// A -world directory is an import source, not the world. Its contents
-	// become history once, through importWorld, and only if they differ from
-	// whatever is already committed. Later edits on disk change nothing
-	// (I-R5): the world is what the journal says it is.
+	// A -world directory is the working tree. It is committed once, as the seed
+	// frame; afterwards the journal is the truth about it (I-R5). Drift on disk
+	// is reported here, never absorbed: a change nobody recorded is exactly the
+	// thing a replay must not silently adopt.
 	if worldDir != "" {
-		if err := server.importWorld(); err != nil {
+		if err := server.seedWorld(); err != nil {
 			server.Close()
-			return nil, fmt.Errorf("import from %s: %w", worldDir, err)
+			return nil, fmt.Errorf("seed from %s: %w", worldDir, err)
 		}
 	}
 	return server, nil
 }
 
-// importWorld commits the mounted directory's contents as the seed frame, and
-// only as the seed frame. Once the journal has any frame, the world is what
-// the journal says it is: a later disk edit is invisible by design (I-R5) and
-// may only enter history through an explicit action, never through startup.
-func (s *Server) importWorld() error {
-	read, err := s.World.Read()
+// seedWorld commits the directory as the seed frame, once.
+func (s *Server) seedWorld() error {
+	disk, err := s.World.Read()
 	if err != nil {
 		return err
 	}
 	return s.mutate(func() error {
 		if _, seeded := s.Journal.LatestSnapshot(); seeded {
+			if drift := diffWorlds(s.Journal.Projected(), disk); len(drift) > 0 {
+				log.Printf("reassay: %d file(s) on disk differ from the journal; they stay invisible to replay until imported", len(drift))
+			}
 			return nil
 		}
-		// A mount with nothing readable commits nothing. Writing an empty seed
+		// A directory with nothing addressable commits nothing: an empty seed
 		// frame would let a broken deployment look initialised.
-		if len(read) == 0 {
+		if len(disk) == 0 {
 			return nil
 		}
 		return s.World.commitFrame(s.Journal, SnapshotRecord{
 			V: FormatVersion, Kind: KindSnapshot,
-			ID: SnapshotID("", read), Parent: "",
-			At: s.Now(), Origin: "import", Files: read,
+			ID: SnapshotID("", disk), Parent: "",
+			At: s.Now(), Origin: "import", Files: disk,
 		})
 	})
 }
@@ -833,8 +833,10 @@ func main() {
 	version := flag.Bool("version", false, "print what this binary is and exit")
 	readOnly := flag.String("read", "", "read a state root without running anything (proves the files are readable)")
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
-	state := flag.String("state", ".reassay-go", "state root")
-	worldDir := flag.String("world", "", "directory to read inputs from (empty = built-in sample)")
+	project := flag.String("project", "", "project under user/ to serve (default: the only one)")
+	grants := flag.String("grants", "none", "issue this user's grants when serving a project: none or all")
+	state := flag.String("state", "", "state root (default: <exe>/.reassay/<project>)")
+	worldDir := flag.String("world", "", "world root (default: <exe>/user/<project>)")
 	flag.Parse()
 
 	if *version {
@@ -858,14 +860,98 @@ func main() {
 		return
 	}
 
-	server, err := OpenServer(*state, *worldDir, now)
+	world, stateRoot, err := resolveRoots(*project, *worldDir, *state)
 	if err != nil {
 		log.Fatal(err)
 	}
+	server, err := OpenServer(stateRoot, world, now)
+	if err != nil {
+		log.Fatal(err)
+	}
+	switch *grants {
+	case "none":
+	case "all":
+		// A project under user/ is the operator's own tree, so -grants all is
+		// the same trust domain as the demo world. It stays off by default:
+		// serving a directory must not hand out permissions nobody asked for.
+		if len(server.Journal.Grants()) == 0 {
+			snapshot, ok := server.Journal.LatestSnapshot()
+			if !ok {
+				log.Fatal("no committed world to grant against")
+			}
+			if err := SeedDemoGrants(server.Journal, snapshot.At, now()); err != nil {
+				log.Fatal(err)
+			}
+			log.Printf("granted every runnable capability to user local")
+		}
+	default:
+		log.Fatalf("-grants takes none or all, got %q", *grants)
+	}
 	snapshot, _ := server.Journal.LatestSnapshot()
-	log.Printf("reassay-go listening on http://%s (state %s, checkpoint %s)",
-		*addr, server.Store.Root(), ShortID(snapshot.ID))
+	log.Printf("reassay-go listening on http://%s (world %s, state %s, checkpoint %s)",
+		*addr, world, stateRoot, ShortID(snapshot.ID))
 	log.Fatal(http.ListenAndServe(*addr, server.handler()))
+}
+
+// resolveRoots turns the root flags into the two directories the runtime needs:
+// where the files are, and where their history lives.
+//
+// A project is a directory under <exe>/user/. Naming one is enough; leaving it
+// out means "the only one", which is the common case and an error the moment
+// there is a choice — guessing which project to write to is not a default worth
+// having.
+func resolveRoots(project, world, state string) (string, string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", "", err
+	}
+	here := filepath.Dir(exe)
+	userDir := filepath.Join(here, "user")
+	if world == "" {
+		if project == "" {
+			project, err = onlyProject(userDir)
+			if err != nil {
+				return "", "", err
+			}
+		}
+		world = filepath.Join(userDir, project)
+	} else if project == "" {
+		project = filepath.Base(filepath.Clean(world))
+	}
+	if state == "" {
+		if project == "" {
+			state = ".reassay-go"
+		} else {
+			state = filepath.Join(here, ".reassay", project)
+		}
+	}
+	return world, state, nil
+}
+
+func onlyProject(userDir string) (string, error) {
+	entries, err := os.ReadDir(userDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("no %s directory next to the binary: create %s<project>/, or pass -world", userDir, userDir+string(filepath.Separator))
+		}
+		return "", err
+	}
+	var names []string
+	for _, entry := range entries {
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	switch len(names) {
+	case 0:
+		return "", fmt.Errorf("%s holds no project: create %s<project>/, or pass -world", userDir, userDir+string(filepath.Separator))
+	case 1:
+		return names[0], nil
+	default:
+		return "", fmt.Errorf("%s holds %d projects (%s): pass -project",
+			userDir, len(names), strings.Join(names, ", "))
+	}
 }
 
 func readState(root string) error {
