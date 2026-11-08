@@ -35,6 +35,9 @@ func TestAtHTTPIsAProjection(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("at/0 must be 200, got %d / %v", status, body)
 	}
+	if frame, _ := body["frame"].(string); frame == "" {
+		t.Fatalf("at/0 must name the frame a backtest can start from, got %v", body)
+	}
 	if after := len(server.Journal.Snapshots()); after != before {
 		t.Fatalf("an HTTP query must not append history: %d -> %d", before, after)
 	}

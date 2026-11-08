@@ -23,7 +23,7 @@ HTTP 只绑本机（默认 `127.0.0.1:8080`，无鉴权）：
 | 面 | 路由 |
 |---|---|
 | 视图 / 快照链 | `GET /v1/snapshots`、`GET /v1/snapshots/{id}/files/{path...}` |
-| 时间旅行查询 | `GET /v1/at/{seq}`：该逻辑时刻的文件表；只读，不写 journal |
+| 时间旅行查询 | `GET /v1/at/{seq}`：该逻辑时刻的文件表 + `frame` id（可直接作为回测 / 回放的 checkpoint）；只读，不写 journal |
 | 外部实体 | `GET /v1/externals`：已注册外部实体与 `auth_ref`；只读，不代发请求 |
 | 变体 / 跑次 | `GET /v1/variants`、`GET /v1/runs` |
 | 闭环 | `GET/POST /v1/backtests` |

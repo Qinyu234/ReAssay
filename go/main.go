@@ -559,7 +559,14 @@ func (s *Server) handleAt(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no_such_frame", "detail": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"seq": seq, "files": files, "seek": plan})
+	frames := s.Journal.Snapshots()
+	if seq < 0 || seq >= len(frames) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no_such_frame"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"seq": seq, "frame": frames[seq].ID, "files": files, "seek": plan,
+	})
 }
 
 // handleReplay is the counterfactual endpoint. It is a read operation on
