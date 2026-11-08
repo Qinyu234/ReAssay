@@ -12,13 +12,95 @@ import (
 	"strings"
 )
 
-// The disk side of the world. Reads still come from the journal's projection;
-// these are the two places the directory is consulted or written:
+// The disk side of the fs module. It is the only place in the runtime that opens
+// a directory, and the only place that knows a key is a file path.
 //
 //	snapshotTree  the directory -> what should be in history
-//	writeFrame    a committed frame -> the directory
+//	writeChanges  a committed frame -> the directory
 //
-// Both are deliberate and narrow. Nothing else in the runtime opens the root.
+// The center calls both through Module, so it never learns either rule.
+
+const maxWorldFile = 4 << 20
+
+// fsModule is the first module and the only one compiled in: a directory tree.
+type fsModule struct {
+	Store *Store
+	Root  string
+}
+
+func (m *fsModule) Name() string { return "fs" }
+
+// Validate is the key rule for files. It lives here, not in the door, because
+// "no absolute paths and no .." is a fact about this module's keys, not about
+// instructions in general.
+func (m *fsModule) Validate(key string) error { return checkWorldPath(key) }
+
+func (m *fsModule) Snapshot() (map[string]string, error) {
+	if m.Root == "" {
+		return nil, fmt.Errorf("%w: no root is set", ErrNoImport)
+	}
+	return m.snapshotTree()
+}
+
+func (m *fsModule) Apply(changes []Change) (func(), error) {
+	if m.Root == "" {
+		return func() {}, nil
+	}
+	return m.writeChanges(changes)
+}
+
+// Digest hashes the module's own share of the table. Keys are sorted so the
+// digest depends on content, never on map order; the module name is mixed in so
+// two modules with equal keys cannot collide.
+func (m *fsModule) Digest(files map[string]string) (string, error) {
+	keys := make([]string, 0, len(files))
+	for key := range files {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	digest := sha256.New()
+	fmt.Fprintf(digest, "reassay/module/%s/v1\n", m.Name())
+	for _, key := range keys {
+		fmt.Fprintf(digest, "%s=%s\n", key, files[key])
+	}
+	return hex.EncodeToString(digest.Sum(nil))[:16], nil
+}
+
+// fsDefault is the module a bare Server gets: no root, no disk, key rules only.
+var fsDefault = &fsModule{}
+
+// openFSModule opens a directory as a module. The directory rules live here, so
+// the center can open a world without knowing it is one.
+func openFSModule(store *Store, dir string) (*fsModule, error) {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return nil, fmt.Errorf("world dir: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("world dir %q is not a directory", dir)
+	}
+	return &fsModule{Store: store, Root: dir}, nil
+}
+
+// readTextFile reports the bytes of one regular text file, or ok=false when the
+// name is not something this module carries.
+func readTextFile(path string) ([]byte, bool, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, false, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxWorldFile {
+		return nil, false, nil
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false, err
+	}
+	if strings.IndexByte(string(body), 0) >= 0 {
+		return nil, false, nil
+	}
+	return body, true, nil
+}
 
 // snapshotTree walks the root and returns key -> blob for every text file that
 // is addressable as a world key.
@@ -28,17 +110,17 @@ import (
 // over maxWorldFile, and anything that is not regular text. A skipped file is not
 // an error: a project has binaries and build output, and refusing to start over
 // them would make the runtime unusable.
-func (w *World) snapshotTree() (map[string]string, error) {
-	if w.Root == "" {
+func (m *fsModule) snapshotTree() (map[string]string, error) {
+	if m.Root == "" {
 		return nil, fmt.Errorf("%w: no root is set", ErrNoImport)
 	}
 	files := map[string]string{}
 	var rules []ignoreRule
-	err := filepath.WalkDir(w.Root, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(m.Root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(w.Root, path)
+		rel, err := filepath.Rel(m.Root, path)
 		if err != nil {
 			return err
 		}
@@ -60,10 +142,10 @@ func (w *World) snapshotTree() (map[string]string, error) {
 			rules = append(rules, readIgnore(path, rel)...)
 			return nil
 		}
-		if ignoredTree(rules, rel) || checkWorldPath(rel) != nil {
+		if ignoredTree(rules, rel) || m.Validate(rel) != nil {
 			return nil
 		}
-		return w.importFile(rel, path, files)
+		return m.importFile(rel, path, files)
 	})
 	if err != nil {
 		return nil, err
@@ -73,7 +155,7 @@ func (w *World) snapshotTree() (map[string]string, error) {
 
 // importFile puts one candidate file into the table, or leaves it out when it is
 // not something the door could ever address.
-func (w *World) importFile(rel, path string, files map[string]string) error {
+func (m *fsModule) importFile(rel, path string, files map[string]string) error {
 	body, ok, err := readTextFile(path)
 	if err != nil {
 		return err
@@ -81,7 +163,7 @@ func (w *World) importFile(rel, path string, files map[string]string) error {
 	if !ok {
 		return nil
 	}
-	blob, err := w.Store.Put(body)
+	blob, err := m.Store.Put(body)
 	if err != nil {
 		return err
 	}
@@ -89,44 +171,36 @@ func (w *World) importFile(rel, path string, files map[string]string) error {
 	return nil
 }
 
-// writeFrame lands a committed frame on disk and returns how to take it back.
-// The undo is only used when the journal refuses the frame: the log is the
+// writeChanges lands committed changes on disk and returns how to take them
+// back. The undo is only used when the journal refuses the frame: the log is the
 // authority, so a change it did not accept must not be left behind on disk.
-func (w *World) writeFrame(frame SnapshotRecord) (func(), error) {
-	if w.Root == "" || frame.Files != nil {
-		// A full frame is a snapshot of what the directory already holds; a
-		// memory-only world has nowhere to write.
-		return func() {}, nil
+func (m *fsModule) writeChanges(changes []Change) (func(), error) {
+	done := make([]Change, 0, len(changes))
+	rollback := func() {
+		for i := len(done) - 1; i >= 0; i-- {
+			_ = m.applyChange(done[i].Invert())
+		}
 	}
-	done := make([]Change, 0, len(frame.Forward))
-	for _, change := range frame.Forward {
-		if err := w.checkUnchanged(change); err != nil {
-			for i := len(done) - 1; i >= 0; i-- {
-				_ = w.applyChange(done[i].Invert())
-			}
+	for _, change := range changes {
+		if err := m.checkUnchanged(change); err != nil {
+			rollback()
 			return nil, err
 		}
-		if err := w.applyChange(change); err != nil {
-			for i := len(done) - 1; i >= 0; i-- {
-				_ = w.applyChange(done[i].Invert())
-			}
+		if err := m.applyChange(change); err != nil {
+			rollback()
 			return nil, err
 		}
 		done = append(done, change)
 	}
-	return func() {
-		for i := len(done) - 1; i >= 0; i-- {
-			_ = w.applyChange(done[i].Invert())
-		}
-	}, nil
+	return rollback, nil
 }
 
 // checkUnchanged refuses to write over a file whose bytes are not the ones the
 // frame says it is replacing. Without it, an edit made in an editor between two
 // instructions would be silently overwritten by a runtime that never saw it:
 // the runtime would be right about its own history and wrong about the disk.
-func (w *World) checkUnchanged(change Change) error {
-	path, err := w.diskPath(change.Path)
+func (m *fsModule) checkUnchanged(change Change) error {
+	path, err := m.diskPath(change.Path)
 	if err != nil {
 		return err
 	}
@@ -145,8 +219,8 @@ func (w *World) checkUnchanged(change Change) error {
 }
 
 // applyChange makes one change true on disk. An empty After removes the name.
-func (w *World) applyChange(change Change) error {
-	target, err := w.diskPath(change.Path)
+func (m *fsModule) applyChange(change Change) error {
+	target, err := m.diskPath(change.Path)
 	if err != nil {
 		return err
 	}
@@ -156,7 +230,7 @@ func (w *World) applyChange(change Change) error {
 		}
 		return nil
 	}
-	body, err := w.Store.Get(change.After)
+	body, err := m.Store.Get(change.After)
 	if err != nil {
 		return fmt.Errorf("read blob for %s: %w", change.Path, err)
 	}
@@ -191,16 +265,47 @@ func (w *World) applyChange(change Change) error {
 // would climb out of it. checkWorldPath already refuses traversal; this is the
 // second check, because the root join is where a mistake would become a file
 // written somewhere it was never meant to go.
-func (w *World) diskPath(key string) (string, error) {
+func (m *fsModule) diskPath(key string) (string, error) {
 	if err := checkWorldPath(key); err != nil {
 		return "", err
 	}
-	target := filepath.Join(w.Root, filepath.FromSlash(key))
-	rel, err := filepath.Rel(w.Root, target)
+	target := filepath.Join(m.Root, filepath.FromSlash(key))
+	rel, err := filepath.Rel(m.Root, target)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("%q resolves outside the world root", key)
 	}
 	return target, nil
+}
+
+// checkWorldPath refuses a key that could mean something outside the world. The
+// rules are the module's, not the door's: any module names its own keys, and this
+// one names files.
+func checkWorldPath(key string) error {
+	if key == "" {
+		return fmt.Errorf("empty path")
+	}
+	if key == "." {
+		return nil
+	}
+	if len(key) > maxWorldKey {
+		return fmt.Errorf("%q is %d bytes, the limit is %d", key, len(key), maxWorldKey)
+	}
+	if strings.HasPrefix(key, "/") || strings.Contains(key, "\\") {
+		return fmt.Errorf("%q is not a world key: no absolute paths and no backslashes", key)
+	}
+	for _, seg := range strings.Split(key, "/") {
+		switch {
+		case seg == "":
+			return fmt.Errorf("%q is not a world key: empty segment", key)
+		case seg == "." || seg == "..":
+			return fmt.Errorf("%q is not a world key: %q is relative", key, seg)
+		case strings.HasPrefix(seg, "."):
+			return fmt.Errorf("%q is not a world key: %q is hidden", key, seg)
+		case strings.ContainsAny(seg, ":\x00*?\"<>|"):
+			return fmt.Errorf("%q is not a world key: %q holds a character that is not portable", key, seg)
+		}
+	}
+	return nil
 }
 
 // diffWorlds lists what would have to change for have to become want.

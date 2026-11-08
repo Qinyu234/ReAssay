@@ -2,15 +2,11 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"sort"
-	"strings"
 	"sync"
 )
 
-const maxWorldFile = 4 << 20
-
-// World is the committed world: the file table the journal projects, and the
+// World is the committed world: the state table the journal projects, and the
 // only thing execution is allowed to read.
 //
 // A Root makes the world a real directory. The file table is still the truth for
@@ -23,6 +19,9 @@ const maxWorldFile = 4 << 20
 type World struct {
 	Store *Store
 	Root  string
+	// Mod is the module this state belongs to. A bare World with no module is a
+	// plain table: the demo and most tests use one.
+	Mod   Module
 	Files map[string]string
 	mu    sync.RWMutex
 }
@@ -31,6 +30,14 @@ func (w *World) setFiles(files map[string]string) {
 	w.mu.Lock()
 	w.Files = files
 	w.mu.Unlock()
+}
+
+// Digest is the module's state digest: the comparable form of "the same world".
+func (w *World) Digest() (string, error) {
+	if w.Mod == nil {
+		return "", nil
+	}
+	return w.Mod.Digest(w.files())
 }
 
 // commitFrame appends a world-changing frame and repoints the committed world
@@ -48,9 +55,9 @@ func (w *World) commitFrame(j *Journal, frame SnapshotRecord) error {
 			}
 		}
 	}
-	// The directory is written before the frame is appended, and taken back if
-	// the append fails: history must never claim a change the disk does not have.
-	undo, err := w.writeFrame(frame)
+	// The module is written before the frame is appended, and taken back if the
+	// append fails: history must never claim a change the module does not have.
+	undo, err := w.Mod.Apply(frame.Forward)
 	if err != nil {
 		return err
 	}
@@ -87,16 +94,13 @@ func (w *World) files() map[string]string {
 
 func OpenWorld(store *Store, dir string) (*World, error) {
 	if dir == "" {
-		return &World{Store: store, Files: map[string]string{}}, nil
+		return &World{Store: store, Mod: fsDefault, Files: map[string]string{}}, nil
 	}
-	info, err := os.Stat(dir)
+	mod, err := openFSModule(store, dir)
 	if err != nil {
-		return nil, fmt.Errorf("world dir: %w", err)
+		return nil, err
 	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("world dir %q is not a directory", dir)
-	}
-	return &World{Store: store, Root: dir, Files: map[string]string{}}, nil
+	return &World{Store: store, Root: dir, Mod: mod, Files: map[string]string{}}, nil
 }
 
 // Keys lists the committed world, never the import source.
@@ -132,32 +136,14 @@ func (w *World) Acquire() (InputSet, error) {
 	return InputSet{Origin: OriginAcquire, Obs: observations}, nil
 }
 
-// Read reports what the directory currently holds, as blobs. It is a pure read:
+// Read reports what the module currently holds, as blobs. It is a pure read:
 // it changes no state and creates no frame. Callers that want these bytes to
 // become the world must commit them as a frame.
 func (w *World) Read() (map[string]string, error) {
-	if w.Root == "" {
-		return nil, fmt.Errorf("%w: no directory is mounted", ErrNoImport)
+	if w.Mod == nil {
+		return nil, fmt.Errorf("%w: no module is set", ErrNoImport)
 	}
-	return w.snapshotTree()
-}
-
-func readTextFile(path string) ([]byte, bool, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, false, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxWorldFile {
-		return nil, false, nil
-	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return nil, false, err
-	}
-	if strings.IndexByte(string(body), 0) >= 0 {
-		return nil, false, nil
-	}
-	return body, true, nil
+	return w.Mod.Snapshot()
 }
 
 var demoFiles = map[string]string{

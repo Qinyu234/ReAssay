@@ -158,6 +158,16 @@ func (s *Server) seedWorld() error {
 
 func (s *Server) checkpointAt(snapshot SnapshotRecord) int64 { return snapshot.At }
 
+// module is the module this server serves. A server built without a world still
+// validates keys against the fs rules, because that is the only module compiled
+// in and a key has to be checked before it becomes a record.
+func (s *Server) module() Module {
+	if s.World != nil && s.World.Mod != nil {
+		return s.World.Mod
+	}
+	return fsDefault
+}
+
 func loadSettings(root string) (Settings, error) {
 	path := filepath.Join(root, "settings.json")
 	data, err := os.ReadFile(path)
@@ -661,6 +671,12 @@ func (s *Server) handler() http.Handler {
 		}
 		if ok {
 			payload["checkpoint"] = ShortID(snapshot.ID)
+		}
+		// The module's state digest is the comparable form of "the same world":
+		// two runs at the same state report the same value.
+		if digest, err := s.World.Digest(); err == nil && digest != "" {
+			payload["world_digest"] = digest
+			payload["module"] = s.module().Name()
 		}
 		writeJSON(w, http.StatusOK, payload)
 	})

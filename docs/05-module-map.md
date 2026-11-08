@@ -16,7 +16,8 @@
 |---|---|
 | 入口 / 装配 | `main.go`（`Server`、路由、`-smoke`、`-read`） |
 | 存储 / 历史 | `store.go`（格式、Journal、Verify、投影、Seek、池、墓碑） |
-| 世界 / 变更 | `world.go`（投影、`commitFrame`、seed、demo grants）、`world_disk.go`（目录 → 世界、帧写穿、外部改动冲突）、`ignore.go`（`.gitignore` 子集） |
+| 模块 | `module.go`（Module 契约：`Name` / `Validate` / `Snapshot` / `Apply` / `Digest`）、`world_disk.go`（fs 模块：目录树、写穿、冲突、`.gitignore`） |
+| 世界 / 变更 | `world.go`（投影、`commitFrame`、seed、demo grants） |
 | 执行 | `exec.go`（executor）、`command.go`（指令文法与门 `Admit`）、`retry.go`（失败分类与退避）、`hlc.go`（消息 id） |
 | 能力 | `cap_core.go`（闭表与文法）、`cap_observe.go`、`cap_write.go`、`cap_edit.go`、`cap_path.go`、`cap_transform.go` |
 | 注册 | `registry_skel.go`（schema / 继承 / 谓词 / Emit）、`registry_persist.go`、`registry_ui.go` |

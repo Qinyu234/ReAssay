@@ -290,13 +290,12 @@ func (s *Server) invokeOnActor(inv Invocation, instruction string, args []string
 	}
 
 	// A world change names the call that caused it, and carries the inverse as a
-	// command so it can be replayed through this same door.
-	backward := ""
-	if cap.Mutates {
-		backward, err = cap.Inverse(result.Mutation)
-		if err != nil {
-			return fail(err, false)
-		}
+	// command so it can be replayed through this same door. The text was built by
+	// the capability that made the change; the executor only records it.
+	backward := result.Backward
+	if cap.Mutates && backward == "" {
+		return fail(fmt.Errorf("%w: %s moved the world without an inverse",
+			ErrNoImpl, inv.Manifest), false)
 	}
 	frame := s.frameFor(result.Changes, call.CallID, instruction, inv.Origin, backward)
 	if err := s.World.commitFrame(s.Journal, frame); err != nil {

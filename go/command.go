@@ -372,7 +372,9 @@ func (s *Server) checkCall(inst Instruction) error {
 		return fmt.Errorf("%w: %v", ErrBadInstruction, err)
 	}
 	for _, target := range cap.targets(request) {
-		if err := checkWorldPath(target); err != nil {
+		// The key rule belongs to the module that names the keys. The door checks
+		// that a key is addressable; it does not know what a path is.
+		if err := s.module().Validate(target); err != nil {
 			return fmt.Errorf("%w: %v", ErrBadInstruction, err)
 		}
 	}
@@ -397,40 +399,6 @@ func orNone(names []string) string {
 		return "no @flags"
 	}
 	return "@" + strings.Join(names, ", @")
-}
-
-// checkWorldPath refuses a key that could mean something outside the world. The
-// world is a map rather than a directory, but the same string is handed to os
-// functions when the world is written out and to a client that may read it as a
-// path, so a key has to be safe under both readings.
-//
-// `.` is the root and is allowed: list_dir spells it that way.
-func checkWorldPath(key string) error {
-	if key == "" {
-		return fmt.Errorf("empty path")
-	}
-	if key == "." {
-		return nil
-	}
-	if len(key) > maxWorldKey {
-		return fmt.Errorf("%q is %d bytes, the limit is %d", key, len(key), maxWorldKey)
-	}
-	if strings.HasPrefix(key, "/") || strings.Contains(key, "\\") {
-		return fmt.Errorf("%q is not a world key: no absolute paths and no backslashes", key)
-	}
-	for _, seg := range strings.Split(key, "/") {
-		switch {
-		case seg == "":
-			return fmt.Errorf("%q is not a world key: empty segment", key)
-		case seg == "." || seg == "..":
-			return fmt.Errorf("%q is not a world key: %q is relative", key, seg)
-		case strings.HasPrefix(seg, "."):
-			return fmt.Errorf("%q is not a world key: %q is hidden", key, seg)
-		case strings.ContainsAny(seg, ":\x00*?\"<>|"):
-			return fmt.Errorf("%q is not a world key: %q holds a character that is not portable", key, seg)
-		}
-	}
-	return nil
 }
 
 // ---------------------------------------------------------------- help

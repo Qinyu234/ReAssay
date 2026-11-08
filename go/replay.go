@@ -233,7 +233,7 @@ func (s *Server) newReplayArm(checkpoint SnapshotRecord, files map[string]string
 	arm := &Server{
 		Store:    s.Store,
 		Journal:  journal,
-		World:    &World{Store: s.Store, Files: copyFiles(files)},
+		World:    &World{Store: s.Store, Mod: fsDefault, Files: copyFiles(files)},
 		Now:      s.Now,
 		Registry: s.Registry,
 		Settings: s.Settings,

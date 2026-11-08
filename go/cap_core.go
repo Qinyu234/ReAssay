@@ -246,6 +246,25 @@ func registerCapability(impl string, c *Capability) {
 			panic("capability declares the reserved flag @manifest: " + impl)
 		}
 	}
+	// The inverse belongs to the module that owns the capability. It is invoked
+	// here, at the only point where a result exists, and its text travels in the
+	// result: the center records that text, it never builds or calls the undo.
+	// The field stays as the registration declaration the startup rule checks.
+	if inverse := c.Inverse; inverse != nil {
+		exec := c.Exec
+		c.Exec = func(j Job) (CapResult, error) {
+			result, err := exec(j)
+			if err != nil || len(result.Changes) == 0 {
+				return result, err
+			}
+			text, err := inverse(result.Mutation)
+			if err != nil {
+				return CapResult{}, err
+			}
+			result.Backward = text
+			return result, nil
+		}
+	}
 	capabilityTable[impl] = c
 }
 
