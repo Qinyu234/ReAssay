@@ -12,7 +12,7 @@ import (
 // the inverse is a command in the same grammar.
 
 var wantCapabilities = []string{
-	"read", "list_dir", "stat_path", "stat_blob", "grep", "glob",
+	"read", "list_dir", "stat_path", "stat_blob", "grep", "glob", "exec",
 	"write", "write_blob", "edit", "insert", "append",
 	"copy_path", "move_path", "delete_path", "restore_path",
 }

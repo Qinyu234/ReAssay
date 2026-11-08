@@ -19,7 +19,7 @@
 | 模块 | `world.go` 的 Module 契约（`Name` / `Validate` / `Snapshot` / `Apply` / `Digest`）、`world_disk.go`（fs 模块：目录树、写穿、冲突、`.gitignore`） |
 | 世界 / 变更 | `world.go`（投影、`commitFrame`、seed、demo grants） |
 | 执行 | `exec.go`（executor）、`command.go`（指令文法与门 `Admit`）、`retry.go`（失败分类与退避）、`hlc.go`（消息 id） |
-| 能力 | `cap_core.go`（闭表与文法）、`cap_observe.go`、`cap_write.go`、`cap_edit.go`、`cap_path.go`（三个 read 臂在 `cap_observe.go`） |
+| 能力 | `cap_core.go`（闭表与文法）、`cap_observe.go`、`cap_write.go`、`cap_edit.go`、`cap_path.go`（三个 read 臂在 `cap_observe.go`）、`cap_exec.go`（唯一会跑进程的原子） |
 | 注册 | `registry_skel.go`（schema / 继承 / 谓词 / Emit）、`registry_persist.go`、`registry_ui.go` |
 | 闭环 | `backtest.go`（双臂、divergence、report）、`replay.go`（反事实重放）、`brief.go` |
 | 界面 | `ui.go`、`static/*.html`、`static/style.css`、`static/htmx.min.js`、`static/theme.js` |

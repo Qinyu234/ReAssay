@@ -290,6 +290,7 @@ func (s *Server) invokeOnActor(inv Invocation, instruction string, args []string
 		World:   s.Journal.Projected(),
 		Deleted: s.Journal.Tombstones(),
 		Store:   s.Store,
+		Module:  s.module(),
 	}
 	result, err := cap.Exec(job)
 	if err != nil {
@@ -314,7 +315,13 @@ func (s *Server) invokeOnActor(inv Invocation, instruction string, args []string
 			ErrNoImpl, inv.Manifest), false)
 	}
 	frame := s.frameFor(result.Changes, call.CallID, instruction, inv.Origin, backward)
-	if err := s.World.commitFrame(s.Journal, frame); err != nil {
+	// An external capability already moved the bytes; the runtime records what it
+	// sees instead of writing it again.
+	commit := s.World.commitFrame
+	if cap.External {
+		commit = s.World.commitObserved
+	}
+	if err := commit(s.Journal, frame); err != nil {
 		var conflict ConflictError
 		if errors.As(err, &conflict) {
 			code, retry := conflictCode(cap)

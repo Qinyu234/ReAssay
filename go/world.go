@@ -284,3 +284,21 @@ type Module interface {
 	// same world" a comparison instead of an opinion.
 	Digest(files map[string]string) (string, error)
 }
+
+// commitObserved records a frame whose changes are already on disk: a process the
+// module ran changed the files, and the runtime is catching up rather than making
+// the change. The precondition is still checked, because a change that was already
+// there when the command started is not the command's change.
+func (w *World) commitObserved(j *Journal, frame SnapshotRecord) error {
+	current := j.Projected()
+	for _, change := range frame.Forward {
+		if have := current[change.Path]; have != change.Before {
+			return ConflictError{Path: change.Path, Want: change.Before, Have: have}
+		}
+	}
+	if err := j.Append(frame); err != nil {
+		return err
+	}
+	w.setFiles(j.Projected())
+	return nil
+}

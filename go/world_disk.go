@@ -1,15 +1,20 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	osexec "os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 )
 
 // The disk side of the fs module. It is the only place in the runtime that opens
@@ -68,6 +73,42 @@ func (m *fsModule) Digest(files map[string]string) (string, error) {
 
 // fsDefault is the module a bare Server gets: no root, no disk, key rules only.
 var fsDefault = &fsModule{}
+
+// Run executes one shell command in the module's root and returns its combined
+// output and exit code. It is the only place the runtime starts a process.
+//
+// bash -c, not bash -lc: a login shell reads the operator's profile, which makes
+// the same instruction behave differently on two machines. The command itself can
+// still source whatever it needs.
+func (m *fsModule) Run(command string, timeout time.Duration) (string, int, error) {
+	if m.Root == "" {
+		return "", 0, fmt.Errorf("%w: no root to run in", ErrNoImport)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := osexec.CommandContext(ctx, shellPath(), "-c", command)
+	cmd.Dir = m.Root
+	// A killed shell can leave a child holding the pipe; WaitDelay stops the
+	// wait from outliving the timeout by that child's whole runtime.
+	cmd.WaitDelay = 2 * time.Second
+	out, err := cmd.CombinedOutput()
+	code := 0
+	if err != nil {
+		var exitErr *osexec.ExitError
+		switch {
+		case errors.As(err, &exitErr):
+			code = exitErr.ExitCode()
+		case ctx.Err() != nil:
+			code = -1
+		default:
+			return string(out), -1, err
+		}
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		return string(out), code, fmt.Errorf("timed out after %s", timeout)
+	}
+	return string(out), code, nil
+}
 
 // openFSModule opens a directory as a module. The directory rules live here, so
 // the center can open a world without knowing it is one.
@@ -328,3 +369,24 @@ func diffWorlds(have, want map[string]string) []Change {
 	}
 	return changes
 }
+
+// shellPath is the bash this build runs commands with. On Windows the first
+// "bash" on PATH is usually the WSL stub, which refuses to run without a
+// distribution; Git Bash is what a Go toolchain on Windows already has. The
+// environment variable wins so a machine with a different layout can say so.
+var shellPath = sync.OnceValue(func() string {
+	if custom := os.Getenv("REASSAY_BASH"); custom != "" {
+		return custom
+	}
+	if runtime.GOOS == "windows" {
+		for _, candidate := range []string{
+			`C:\Program Files\Git\bin\bash.exe`,
+			`C:\Program Files (x86)\Git\bin\bash.exe`,
+		} {
+			if _, err := os.Stat(candidate); err == nil {
+				return candidate
+			}
+		}
+	}
+	return "bash"
+})

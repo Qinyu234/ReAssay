@@ -88,7 +88,10 @@ var mutants = []mutant{
 	{"exec.go", "if len(out) <= maxResultBytes {", "if len(out) >= maxResultBytes {",
 		"an observation must be capped, and a short one must not be marked as cut"},
 	{"cap_observe.go", "offset = n", "offset = n - 1",
-		"a page must start at the line the caller named"},
+		"a page must start at the line the caller named"}, {"exec.go", "if cap.External {", "if !cap.External {",
+		"an external change must be recorded, not written twice"},
+	{"world_disk.go", "code = exitErr.ExitCode()", "code = 0",
+		"a failing command must report its exit code"},
 }
 
 func TestMutants(t *testing.T) {

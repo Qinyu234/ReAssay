@@ -69,6 +69,10 @@ type Job struct {
 	World   map[string]string // path -> blob id, the committed world
 	Deleted map[string]string // path -> blob id, for paths currently tombstoned
 	Store   *Store
+	// Module is the module this capability belongs to. A capability that needs
+	// something only its own module can do (run a process in the root, say) type
+	// asserts it here; the center passes the interface and stays ignorant.
+	Module Module
 }
 
 // Text decodes a committed blob as text. ok is false when the path is absent;
