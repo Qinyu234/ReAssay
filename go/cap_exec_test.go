@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,7 +10,20 @@ import (
 
 // TestExecRunsAndReportsTheExitCode: a command's answer is its output plus the
 // code, because "it ran" and "it worked" are different facts.
+// requireShell skips when the resolved shell cannot start under this parent. The
+// MSYS runtime refuses its shared memory when the process tree is sandboxed, and
+// that is a property of the host, not of the capability: CI runs these tests from
+// a normal process.
+func requireShell(t *testing.T) {
+	t.Helper()
+	out, err := exec.Command(shellPath(), "-c", "exit 0").CombinedOutput()
+	if err != nil && strings.Contains(string(out), "fatal error") && strings.Contains(string(out), "msys") {
+		t.Skipf("this host cannot start the shell from a Go process: %s", strings.TrimSpace(string(out)))
+	}
+}
+
 func TestExecRunsAndReportsTheExitCode(t *testing.T) {
+	requireShell(t)
 	server, _ := openTreeServer(t, map[string]string{"a.md": "x\n"})
 	grantManifest(t, server, "exec@v1")
 
@@ -31,6 +45,7 @@ func TestExecRunsAndReportsTheExitCode(t *testing.T) {
 // TestExecRecordsTheFilesItChanged: a process is not undoable, but what it left
 // behind is history. The frame is committed without being written back.
 func TestExecRecordsTheFilesItChanged(t *testing.T) {
+	requireShell(t)
 	server, worldDir := openTreeServer(t, map[string]string{"a.md": "x\n"})
 	grantManifest(t, server, "exec@v1")
 	before := len(server.Journal.Snapshots())
@@ -60,6 +75,7 @@ func TestExecRecordsTheFilesItChanged(t *testing.T) {
 // TestExecTimesOut: a command that never returns is a failure, not a hang. The
 // runtime kills it and says so.
 func TestExecTimesOut(t *testing.T) {
+	requireShell(t)
 	server, _ := openTreeServer(t, map[string]string{"a.md": "x\n"})
 	grantManifest(t, server, "exec@v1")
 

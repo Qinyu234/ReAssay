@@ -107,6 +107,12 @@ func (m *fsModule) Run(command string, timeout time.Duration) (string, int, erro
 	if ctx.Err() == context.DeadlineExceeded {
 		return string(out), code, fmt.Errorf("timed out after %s", timeout)
 	}
+	// A shell that cannot start is an environment fact, not a command failure.
+	// Saying which one it is saves an hour of reading a compiler that never ran.
+	if code != 0 && strings.Contains(string(out), "fatal error") && strings.Contains(string(out), "msys") {
+		return string(out), code, fmt.Errorf("the shell could not start (MSYS shared memory was refused); " +
+			"start the server from a normal process, or set REASSAY_BASH to a shell that runs here")
+	}
 	return string(out), code, nil
 }
 
