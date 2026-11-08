@@ -14,7 +14,7 @@
 |---|---|---|
 | 存储 | `store.go` | `format.json` v3、`journal.jsonl`（逐行 `seq` + `prev` 哈希链）、`objects/<sha256>`、回放投影、`Seek`、`Verify` |
 | 变更 | `world.go` `store.go` | 帧 = `forward` / `backward` 两列 diff + `backward_cmd`；提交前校验每个 `Before` 等于当前投影 |
-| 能力 | `cap_core.go` `cap_observe.go` `cap_write.go` `cap_edit.go` `cap_path.go`（三个 read 臂在 `cap_observe.go`） | 16 个可跑 impl：7 个观察（4 个基础 + 3 个 read 臂）+ 9 个改世界；纯函数 translate / exec / inverse |
+| 能力 | `cap_core.go` `cap_observe.go` `cap_write.go` `cap_edit.go` `cap_path.go`（三个 read 臂在 `cap_observe.go`） | 18 个可跑 impl：9 个观察（6 个基础 + 3 个 read 臂）+ 9 个改世界；纯函数 translate / exec / inverse |
 | 执行 | `exec.go` | resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit / deny / fail / ok / closed` |
 | 文法 | `command.go` | 指令文本 → 调用的**唯一**解析器，外加**唯一的门** `Admit`：`<prefix> <path> [args] [@key=value] [@manifest=<id>]`；前缀→manifest 只有一条规则（`<prefix>@<version>`），别名与并列版本按「最短 id、再字典序」定序，`@manifest` 在这条规则内选版本 |
 | 重试 | `retry.go` | 按失败类（`Coded`）决定是否重试；指数退避 + equal jitter，5 次上限、8 秒预算 |
@@ -52,6 +52,8 @@
 | 目标路径过 `checkWorldPath`：无绝对路径、无反斜杠、无 `..`、无隐藏段、无跨平台保留字符 | 同上；`list_dir .` 的 `.` 是唯一例外 |
 
 拒绝是**被拒的请求**（400，什么都没发生），和 deny（200，已入史）是两种事实。身份永远不来自 body：调用记录里的 user 是服务端的，不是调用方自称的。
+
+两个上限分属两个方向，别混：**入内容库**的单文件上限是 1 MiB——超过的文件目前**整个不进世界**（既不进对象库，也不出现在投影里；「只记 size + sha256」尚未实现）；**回给调用方**的一次观察上限是 4 KiB，超出就截断并显式标记，`read` 用 `offset`/`limit` 继续往后读。前者是存储的边界，后者是 agent 上下文的边界。
 
 `@manifest=<id>` 也由门处理，但它不是参数，是解析指令：只在本词已有的版本里选，选完就从 meta 里消失（能力看不到它），然后照常进授权判定——grant 按 manifest id 匹配，所以「换版本」不是绕开授权的办法。历史记的是**实际跑的那个版本**（`command.manifest`），不是那个词。
 

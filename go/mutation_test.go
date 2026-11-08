@@ -85,6 +85,10 @@ var mutants = []mutant{
 		"reproduced means the arm's digest equals the recorded one"},
 	{"cap_core.go", "result.Backward = text", "_ = text",
 		"a committed change must carry its inverse text"},
+	{"exec.go", "if len(out) <= maxResultBytes {", "if len(out) >= maxResultBytes {",
+		"an observation must be capped, and a short one must not be marked as cut"},
+	{"cap_observe.go", "offset = n", "offset = n - 1",
+		"a page must start at the line the caller named"},
 }
 
 func TestMutants(t *testing.T) {

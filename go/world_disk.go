@@ -20,7 +20,7 @@ import (
 //
 // The center calls both through Module, so it never learns either rule.
 
-const maxWorldFile = 4 << 20
+const maxWorldFile = 1 << 20
 
 // fsModule is the first module and the only one compiled in: a directory tree.
 type fsModule struct {

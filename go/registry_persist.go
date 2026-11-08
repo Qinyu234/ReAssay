@@ -34,6 +34,8 @@ func seedPreRegistry() *Registry {
 		{ID: "list_dir@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "list_dir", Determinism: "pure", Abstraction: "direct children of a projected prefix"}},
 		{ID: "stat_path@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "stat_path", Determinism: "pure", Abstraction: "file blob and size, or prefix children"}},
 		{ID: "stat_blob@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "stat_blob", Determinism: "pure", Abstraction: "content address lookup in the object store"}},
+		{ID: "grep@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "grep", Determinism: "pure", Abstraction: "line search over the committed world; output capped for an agent"}},
+		{ID: "glob@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "glob", Determinism: "pure", Abstraction: "path match over the committed world; a glob, not a regex"}},
 
 		// The alias tier: names a client may speak before the host ships the real
 		// thing. fetch/ui/model name an impl the table does not carry, so they

@@ -12,7 +12,7 @@
 | 模块 | `module.go`：五个方法的契约（Name / Validate / Snapshot / Apply / Digest）；fs 是第一个模块；中心只调契约，不认 `path`、不碰磁盘、不构造逆元 | `module_test.go`：相同状态摘要相同、改一步摘要就变；中心文件里搜不到 `checkWorldPath` / `filepath.` / `os.` / `.Inverse(`；逆元文本由能力产生、执行器只记录 |
 | 变更 | 每帧 `forward` / `backward` 两列 diff + `backward_cmd`（可重放的逆元指令文本）；只有 seed 与 checkpoint 存全量 | `inverse_test.go`：9 个会改世界的原子、15 个场景，逐条「跑正向 → 从记录里取逆元文本 → 解析成指令 → 再跑 → 世界逐字节回到原样」 |
 | 文法 | `command.go`：指令文本 → 调用的唯一解析器，外加唯一的门 `Admit`（引号/转义/`@key=value`/`@manifest=<id>`），编辑器的 undo 也靠它把 `backward_cmd` 送回执行器 | 解析不回来即 `bad_instruction`；拼错的 flag 被拒而不是被忽略；能指定的版本只有该词已有的那些，且照常按版本授权；系统自己写出的逆元文本也要过同一道门 |
-| 能力 | `cap_*.go` 16 个 impl（3 个 read 臂 + 13 个原子）；`registry_persist.go` 20 个 manifest | 会改世界的能力必须在注册时声明逆元，缺则启动失败；指令文法统一（pure translate / exec / inverse） |
+| 能力 | `cap_*.go` 18 个 impl（6 个观察 + 3 个 read 臂 + 9 个改世界）；`registry_persist.go` 22 个 manifest | 会改世界的能力必须在注册时声明逆元，缺则启动失败；指令文法统一（pure translate / exec / inverse） |
 | 执行 | `exec.go`：resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit/deny/fail/ok/closed` 五态 | 拒绝也进历史；失败按指数退避 + equal jitter 重试（5 次上限），每次尝试单独记录 |
 | 并发 | 单写者 actor（`Server.run`）：读投影 → 算 delta → 追加 | `concurrency_test.go` 24 路并发仍严格线性 |
 | 时间 | `hlc.go`：`(物理纳秒, 计数)` 混合逻辑时钟，id 形如 `2026-11-07T12:57:11.123456789Z-0001` | 时钟回拨、重启、同纳秒都不倒序；顺序只由 `seq` 决定 |
@@ -24,7 +24,7 @@
 | 反事实重放 | `replay.go`：取检查点之后记录的指令，两臂（原样 / 换一句）各在临时 journal 上重跑，每句过门、每步比模块摘要 | `/v1/replay`；报告带 `module` 与三个摘要，`reproduced` 说明原样臂的摘要等于记录里的摘要，`first_divergence` 指认第一处不同；不写历史 |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：26 个生产文件 9,693 行；39 个测试文件 11,270 行；335 个测试函数 + 9 个 fuzz + 2 个 bench + 25 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
+规模：26 个生产文件 9,876 行；40 个测试文件 11,388 行；341 个测试函数 + 9 个 fuzz + 2 个 bench + 27 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
 ## 明确未实现
 

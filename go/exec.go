@@ -18,6 +18,22 @@ import (
 // a hand-written handler appends describes something that never went through
 // the executor, which makes the record a claim rather than evidence.
 
+// maxResultBytes is what one observation may put in front of a caller. Four
+// kilobytes is the agent's budget, not the store's: a model reads the answer, and
+// a 100 KiB file arriving whole would spend the context that the next step needs.
+// A result over the cap says so and says how to ask for less.
+const maxResultBytes = 4 << 10
+
+// capResult truncates an observation at maxResultBytes and marks the cut, so a
+// caller can tell a short answer from a clipped one.
+func capResult(out []byte) []byte {
+	if len(out) <= maxResultBytes {
+		return out
+	}
+	trimmed := append([]byte{}, out[:maxResultBytes]...)
+	return append(trimmed, fmt.Sprintf("\n…[truncated: %d bytes total; read in parts]\n", len(out))...)
+}
+
 // Invocation is one requested capability use.
 type Invocation struct {
 	User       string
@@ -281,7 +297,7 @@ func (s *Server) invokeOnActor(inv Invocation, instruction string, args []string
 		return fail(err, retryableError(err))
 	}
 
-	out := Outcome{CallID: call.CallID, Effect: EffectOK, RuleID: rule, Out: result.Out, Attempts: attempt}
+	out := Outcome{CallID: call.CallID, Effect: EffectOK, RuleID: rule, Out: capResult(result.Out), Attempts: attempt}
 	if len(result.Changes) == 0 {
 		if err := s.settle(call); err != nil {
 			out.Detail = "the call ran but its completion was not recorded: " + err.Error()

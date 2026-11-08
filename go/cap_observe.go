@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -168,7 +170,11 @@ func readTransform(j Job, transform func([]byte) []byte) (CapResult, error) {
 	if !ok {
 		return CapResult{}, fmt.Errorf("%w: %s", ErrNoBlob, j.Request.Target)
 	}
-	out := []byte(text)
+	page, err := pageText(text, j.Request)
+	if err != nil {
+		return CapResult{}, err
+	}
+	out := []byte(page)
 	if transform != nil {
 		out = transform(out)
 	}
@@ -237,4 +243,183 @@ func upperTransform(in []byte) []byte {
 
 func trimTransform(in []byte) []byte {
 	return []byte("v3:" + strings.TrimSpace(string(in)))
+}
+
+// ---------------------------------------------------------------- search
+
+// Two observers that answer "where is it" without reading every file into a
+// caller's context: a line search and a path glob. Both read the projection,
+// so a replay sees the same answer the original call saw.
+func init() {
+	registerCapability("grep", &Capability{
+		Prefix: "grep", Tool: "Grep", Permission: PermRead, Name: "grep",
+		Observes: true, Meta: []string{"ignore_case"},
+		Summary: `grep <pattern> [path] [@ignore_case=true]: line search over the committed world; output is capped at 4 KiB`,
+		Translate: func(args []string, meta map[string]string) (Request, error) {
+			if len(args) == 0 {
+				return Request{}, fmt.Errorf(`usage: grep <pattern> [path] [@ignore_case=true]`)
+			}
+			if len(args) > 2 {
+				return Request{}, fmt.Errorf("grep takes at most two arguments: <pattern> [path] (got %d)", len(args))
+			}
+			pattern := args[0]
+			ignoreCase, err := Flag(meta, "ignore_case", false)
+			if err != nil {
+				return Request{}, err
+			}
+			if ignoreCase {
+				pattern = "(?i)" + pattern
+			}
+			// A pattern that cannot compile is a bad instruction, not an empty
+			// result: failing here keeps the refusal before anything runs.
+			if _, err := regexp.Compile(pattern); err != nil {
+				return Request{}, fmt.Errorf("grep pattern: %v", err)
+			}
+			target := "."
+			if len(args) == 2 {
+				target = args[1]
+			}
+			return Request{Target: target, Args: []Arg{{Name: "pattern", Value: pattern}}}, nil
+		},
+		Exec: func(j Job) (CapResult, error) {
+			re, err := regexp.Compile(j.Request.Get("pattern"))
+			if err != nil {
+				return CapResult{}, err
+			}
+			prefix := j.Request.Target
+			if prefix == "." {
+				prefix = ""
+			}
+			var b strings.Builder
+			truncated := false
+			for _, key := range sortedKeys(j.World) {
+				if prefix != "" && !strings.HasPrefix(key, prefix+"/") && key != prefix {
+					continue
+				}
+				text, ok, err := j.Text(key)
+				if err != nil {
+					return CapResult{}, err
+				}
+				if !ok {
+					continue
+				}
+				for i, line := range strings.Split(text, "\n") {
+					if !re.MatchString(line) {
+						continue
+					}
+					fmt.Fprintf(&b, "%s:%d:%s\n", key, i+1, line)
+					if b.Len() >= maxResultBytes {
+						truncated = true
+						break
+					}
+				}
+				if truncated {
+					break
+				}
+			}
+			if truncated {
+				b.WriteString("…[truncated at 4 KiB; narrow the pattern or the path]\n")
+			}
+			return CapResult{
+				Mutation: Mutation{Path: prefix, Args: j.Request.Args},
+				Out:      []byte(b.String()),
+			}, nil
+		},
+	})
+
+	registerCapability("glob", &Capability{
+		Prefix: "glob", Tool: "Glob", Permission: PermRead, Name: "glob",
+		Observes: true,
+		Summary:  `glob <pattern>: paths in the committed world, ` + "`*` `?` `**`" + `; output is capped at 4 KiB`,
+		Translate: func(args []string, _ map[string]string) (Request, error) {
+			if len(args) != 1 {
+				return Request{}, fmt.Errorf("usage: glob <pattern>")
+			}
+			return Request{Target: ".", Args: []Arg{{Name: "pattern", Value: args[0]}}}, nil
+		},
+		Exec: func(j Job) (CapResult, error) {
+			pattern := j.Request.Get("pattern")
+			var b strings.Builder
+			truncated := false
+			for _, key := range sortedKeys(j.World) {
+				if !matchGlob(pattern, key) {
+					continue
+				}
+				b.WriteString(key)
+				b.WriteByte('\n')
+				if b.Len() >= maxResultBytes {
+					truncated = true
+					break
+				}
+			}
+			if truncated {
+				b.WriteString("…[truncated at 4 KiB; narrow the pattern]\n")
+			}
+			return CapResult{Mutation: Mutation{Path: j.Request.Get("pattern")}, Out: []byte(b.String())}, nil
+		},
+	})
+}
+
+// pageText applies offset/limit as 1-based line numbers. With neither argument the
+// whole text is returned, which is what every existing caller expects; the
+// executor's 4 KiB cap is what turns "whole" into "the first part, clearly cut".
+func pageText(text string, r Request) (string, error) {
+	if !r.Has("offset") && !r.Has("limit") {
+		return text, nil
+	}
+	offset, limit, err := pageBounds(r)
+	if err != nil {
+		return "", err
+	}
+	return sliceLines(text, offset, limit), nil
+}
+
+// pageBounds reads the two numbers. A missing limit is -1 ("to the end"), which is
+// different from an explicit 0 ("nothing").
+func pageBounds(r Request) (offset, limit int, err error) {
+	offset, limit = 1, -1
+	if r.Has("offset") {
+		n, convErr := strconv.Atoi(r.Get("offset"))
+		if convErr != nil || n < 1 {
+			return 0, 0, fmt.Errorf("offset must be a positive line number, got %q", r.Get("offset"))
+		}
+		offset = n
+	}
+	if r.Has("limit") {
+		n, convErr := strconv.Atoi(r.Get("limit"))
+		if convErr != nil || n < 0 {
+			return 0, 0, fmt.Errorf("limit must be a non-negative line count, got %q", r.Get("limit"))
+		}
+		limit = n
+	}
+	return offset, limit, nil
+}
+
+// sliceLines keeps the terminator honest: a page that stops before the file's end
+// kept its own newline, and the last page keeps one only when the file had one.
+func sliceLines(text string, offset, limit int) string {
+	if limit == 0 {
+		return ""
+	}
+	lines, trailing := splitLinesKeep(text)
+	if offset > len(lines) {
+		return ""
+	}
+	end := len(lines)
+	if limit > 0 && offset-1+limit < end {
+		end = offset - 1 + limit
+	}
+	out := strings.Join(lines[offset-1:end], "\n")
+	if end < len(lines) || trailing {
+		out += "\n"
+	}
+	return out
+}
+
+func splitLinesKeep(text string) ([]string, bool) {
+	lines := strings.Split(text, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		return lines[:len(lines)-1], true
+	}
+	return lines, false
 }

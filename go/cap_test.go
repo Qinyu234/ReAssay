@@ -12,7 +12,7 @@ import (
 // the inverse is a command in the same grammar.
 
 var wantCapabilities = []string{
-	"read", "list_dir", "stat_path", "stat_blob",
+	"read", "list_dir", "stat_path", "stat_blob", "grep", "glob",
 	"write", "write_blob", "edit", "insert", "append",
 	"copy_path", "move_path", "delete_path", "restore_path",
 }
@@ -58,10 +58,10 @@ func TestMutatingToolsDeclareAnInverse(t *testing.T) {
 	}
 }
 
-// TestObserversAreTheFourReadTools pins which capabilities are pure observers:
+// TestObserversAreTheReadTools pins which capabilities are pure observers:
 // they never produce a frame, so the executor must not wait for one.
-func TestObserversAreTheFourReadTools(t *testing.T) {
-	want := map[string]bool{"read": true, "list_dir": true, "stat_path": true, "stat_blob": true}
+func TestObserversAreTheReadTools(t *testing.T) {
+	want := map[string]bool{"read": true, "list_dir": true, "stat_path": true, "stat_blob": true, "grep": true, "glob": true}
 	for _, name := range wantCapabilities {
 		cap, _ := CapabilityFor(name)
 		if cap.Observes != want[name] {

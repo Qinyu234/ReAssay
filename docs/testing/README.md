@@ -35,7 +35,7 @@ CI 跑同一套东西：`.github/workflows/quality.yml`（ubuntu + windows）每
 - 变异：`go/mutation_test.go`，`REASSAY_MUTATE=1 go test -run TestMutants .`。先跑一次未变异的副本确认基线是绿的（否则「全都被杀死」可能只是副本本身跑不起来），再把每个变异体打到 `.tools/mutwork-<pid>/` 里的独立副本，4 路并行；工作树不动
 - 环复杂度：`go/cc_test.go`，随普通 `go test` 一起跑，`-v` 时打印。**它是报告不是闸门**：复杂函数是重构候选，不是测试失败
 
-现状（2026-11-08）：26 个生产文件 9,693 行 / 39 个测试文件 11,270 行、335 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.5%**；变异体 25 个（4 路并行）。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
+现状（2026-11-08）：26 个生产文件 9,876 行 / 40 个测试文件 11,388 行、341 个测试函数 + 9 个 fuzz + 2 个 bench；语句覆盖 **90.5%**；变异体 25 个（4 路并行）。本工具链无 cgo，`-race` 跑不了——并发靠 `concurrency_test.go` 的线性不变量而不是竞态检测。
 
 按问题的分布：
 
