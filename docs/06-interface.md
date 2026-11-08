@@ -23,6 +23,8 @@ HTTP 只绑本机（默认 `127.0.0.1:8080`，无鉴权）：
 | 面 | 路由 |
 |---|---|
 | 视图 / 快照链 | `GET /v1/snapshots`、`GET /v1/snapshots/{id}/files/{path...}` |
+| 时间旅行查询 | `GET /v1/at/{seq}`：该逻辑时刻的文件表；只读，不写 journal |
+| 外部实体 | `GET /v1/externals`：已注册外部实体与 `auth_ref`；只读，不代发请求 |
 | 变体 / 跑次 | `GET /v1/variants`、`GET /v1/runs` |
 | 闭环 | `GET/POST /v1/backtests` |
 | 反事实重放 | `POST /v1/replay`：`{"checkpoint": id, "steps": n, "swap": {"at": k, "instruction": "..."}}`——重放该检查点之后记录的指令，最多换掉一句。两臂都过同一道门、走同一个执行器；每步比较模块摘要（报告里是 `module` / `baseline_digest` / `variant_digest` / `recorded_digest`），`first_divergence` 指认第一处不同，`reproduced` 说明未换的那臂是否回到了记录里的世界。**不写历史** |

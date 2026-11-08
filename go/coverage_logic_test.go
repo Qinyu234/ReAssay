@@ -71,7 +71,7 @@ func TestCoverageLoadUserSkipsCollisionsAndDuplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := []Manifest{
-		{ID: "tool.fetch@v1", Store: "user", Body: Body{Kind: "composite", Abstraction: "tampered"}},
+		{ID: "tool.fetch@v1", Store: "user", Body: Body{Kind: "event_template", Abstraction: "tampered"}},
 		{ID: "app.one@v1", Store: "user", Body: Body{Kind: "atomic", Abstraction: "first"}},
 		{ID: "app.one@v1", Store: "user", Body: Body{Kind: "atomic", Abstraction: "second"}},
 		{ID: "app.two@v1", Store: "user", Body: Body{Kind: "atomic", Abstraction: "another"}},
@@ -202,9 +202,7 @@ func TestCoverageEffectiveCapsBranches(t *testing.T) {
 	}{
 		{"explicit-caps-win", Manifest{Caps: []string{"z"}, InheritsFrom: "p"}, []string{"z"}},
 		{"grandparent-chain", Manifest{InheritsFrom: "g"}, []string{"a", "b"}},
-		{"missing-parent-composite", Manifest{InheritsFrom: "nope", Body: Body{Kind: "composite", Graph: []Node{{Ref: "r1"}, {Ref: "r2"}}}}, []string{"r1", "r2"}},
 		{"missing-parent-atomic", Manifest{InheritsFrom: "nope", Body: Body{Kind: "atomic"}}, nil},
-		{"composite-graph", Manifest{Body: Body{Kind: "composite", Graph: []Node{{Ref: "r3"}}}}, []string{"r3"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -218,9 +216,6 @@ func TestCoverageEffectiveCapsBranches(t *testing.T) {
 	if err := r.ValidateInheritance(Manifest{InheritsFrom: "p", Caps: []string{"a"}, Body: Body{Kind: "event_template"}}); err != nil {
 		t.Fatalf("an empty T3 target needs no scope entry: %v", err)
 	}
-	if err := r.ValidateInheritance(Manifest{InheritsFrom: "p", Caps: []string{"a"}, Body: Body{Kind: "composite"}}); err != nil {
-		t.Fatalf("an empty T1 graph needs no scope entry: %v", err)
-	}
 }
 
 func TestCoverageTierAndTemplateBoundaries(t *testing.T) {
@@ -231,9 +226,6 @@ func TestCoverageTierAndTemplateBoundaries(t *testing.T) {
 		t.Fatalf("unknown kind defaults to T0, got %s", got)
 	}
 	r := seedRegistry()
-	if _, _, err := r.RunComposite("dsh.atomic.read@v1", stubGate{}); err == nil {
-		t.Fatal("a non-T1 manifest must not run as a composite")
-	}
 	if _, _, err := r.EmitTemplate("missing@v1", Settings{}, false); err == nil {
 		t.Fatal("an unknown template must be rejected")
 	}
@@ -936,22 +928,6 @@ func TestCoverageSeedDemoFailures(t *testing.T) {
 	}
 	if err := SeedDemoGrants(broken, 999, 1000); err == nil {
 		t.Fatal("SeedDemoGrants must surface a failed journal append")
-	}
-}
-
-func TestCoverageEmitErrorPaths(t *testing.T) {
-	r := seedRegistry()
-	if _, _, _, err := r.Emit("missing@v1", stubGate{}, Settings{}, false); err == nil {
-		t.Fatal("an unknown composite must not be emitted")
-	}
-	if err := r.RegisterUser(Manifest{
-		ID: "app.bad@v1", Store: "user",
-		Body: Body{Kind: "composite", Graph: []Node{{Ref: "missing@v1", Out: "x"}}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := r.Emit("app.bad@v1", stubGate{}, Settings{}, false); err == nil {
-		t.Fatal("a composite with an unknown ref must not be emitted")
 	}
 }
 

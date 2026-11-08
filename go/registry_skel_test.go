@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-type stubGate struct{ allow map[string]bool }
-
-func (g stubGate) PermitIO(_, authRef string) bool { return g.allow[authRef] }
-
 func seedRegistry() *Registry {
 	r := NewRegistry()
 	r.RegisterPre(Manifest{
@@ -45,42 +41,6 @@ func TestRegistryPreUserConflictRejected(t *testing.T) {
 	}
 	if _, err := r.Lookup("app.my@v1"); err != nil {
 		t.Fatalf("user lookup should work: %v", err)
-	}
-}
-
-func TestT1TypeRestrictionRejectsUnknownRef(t *testing.T) {
-	r := seedRegistry()
-	r.RegisterUser(Manifest{
-		ID: "app.flow@v1", Store: "user", ContractVersion: "1.0.0",
-		Body: Body{Kind: "composite", Graph: []Node{
-			{Ref: "dsh.atomic.read@v1", Out: "a"},
-			{Ref: "dsh.atomic.NOPE@v1", Out: "b"},
-		}},
-	})
-	_, _, err := r.RunComposite("app.flow@v1", stubGate{})
-	if err == nil {
-		t.Fatal("expected type-restriction failure on unknown ref")
-	}
-}
-
-func TestT1AOPDenyAbortsPath(t *testing.T) {
-	r := seedRegistry()
-	r.RegisterUser(Manifest{
-		ID: "app.io@v1", Store: "user", ContractVersion: "1.0.0",
-		Body: Body{Kind: "composite", Graph: []Node{
-			{Ref: "dsh.atomic.read@v1", Out: "a", IsIO: true, Auth: "bad"},
-			{Ref: "dsh.effect.git_push@v1", Out: "b"},
-		}},
-	})
-	emitted, denies, err := r.RunComposite("app.io@v1", stubGate{allow: map[string]bool{"bad": false}})
-	if err != nil {
-		t.Fatalf("composite should parse; got %v", err)
-	}
-	if len(denies) != 1 {
-		t.Fatalf("expected 1 deny event, got %d", len(denies))
-	}
-	if len(emitted) != 0 {
-		t.Fatalf("denied I/O must not emit T3 effect, got %d", len(emitted))
 	}
 }
 
@@ -131,24 +91,6 @@ func TestInheritanceNarrowing(t *testing.T) {
 	}
 
 	if err := r.ValidateInheritance(Manifest{
-		ID: "app.t1@v1", Store: "user", InheritsFrom: "app.parent@v1",
-		Body: Body{Kind: "composite", Graph: []Node{
-			{Ref: "dsh.effect.git_push@v1", Out: "x"},
-		}},
-	}); err == nil {
-		t.Fatal("T1 child referencing cap outside parent scope must fail")
-	}
-
-	if err := r.ValidateInheritance(Manifest{
-		ID: "app.t1b@v1", Store: "user", InheritsFrom: "app.parent@v1",
-		Body: Body{Kind: "composite", Graph: []Node{
-			{Ref: "dsh.atomic.read@v1", Out: "x"},
-		}},
-	}); err != nil {
-		t.Fatalf("T1 child referencing cap within parent scope must pass: %v", err)
-	}
-
-	if err := r.ValidateInheritance(Manifest{
 		ID: "app.t3@v1", Store: "user", InheritsFrom: "app.parent@v1",
 		Body: Body{Kind: "event_template", Channel: "external", Effect: "api_call", Target: "dsh.effect.git_push@v1"},
 	}); err == nil {
@@ -179,68 +121,58 @@ func registerEmitChain(t *testing.T, r *Registry, t3ID, authConfirm, authRef str
 	}); err != nil {
 		t.Fatalf("register t3: %v", err)
 	}
-	if err := r.RegisterUser(Manifest{
-		ID: "app.run@v1", Store: "user", ContractVersion: "1.0.0",
-		Body: Body{Kind: "composite", Graph: []Node{{Ref: t3ID, Out: "x"}}},
-	}); err != nil {
-		t.Fatalf("register composite: %v", err)
-	}
 }
-
 func TestEmissionL0CeilingBlocksExternalWithoutCredential(t *testing.T) {
 	r := seedRegistry()
-	registerEmitChain(t, r, "app.t3noauth@v1", "preauthorized", "")
-	_, decisions, _, err := r.Emit("app.run@v1", stubGate{}, Settings{}, false)
+	t3 := "app.t3noauth@v1"
+	registerEmitChain(t, r, t3, "preauthorized", "")
+	_, d, err := r.EmitTemplate(t3, Settings{}, false)
 	if err != nil {
-		t.Fatalf("emit should return decisions, not error: %v", err)
+		t.Fatalf("emit should return a decision, not error: %v", err)
 	}
-	if len(decisions) != 1 {
-		t.Fatalf("expected 1 decision, got %d", len(decisions))
-	}
-	if decisions[0].Level != "L0" || decisions[0].Permit {
-		t.Fatalf("external effect without credential must be L0-denied, got %+v", decisions[0])
+	if d.Level != "L0" || d.Permit {
+		t.Fatalf("external effect without credential must be L0-denied, got %+v", d)
 	}
 }
-
 func TestEmissionBreakingLoosensL0(t *testing.T) {
 	r := seedRegistry()
-	registerEmitChain(t, r, "app.t3noauth@v1", "preauthorized", "")
-	_, decisions, _, err := r.Emit("app.run@v1", stubGate{}, Settings{}, true)
+	t3 := "app.t3noauth@v1"
+	registerEmitChain(t, r, t3, "preauthorized", "")
+	_, d, err := r.EmitTemplate(t3, Settings{}, true)
 	if err != nil {
 		t.Fatalf("emit with breaking should not error: %v", err)
 	}
-	if decisions[0].Level != "breaking" || !decisions[0].Permit {
-		t.Fatalf("breaking must loosen the L0 ceiling, got %+v", decisions[0])
+	if d.Level != "breaking" || !d.Permit {
+		t.Fatalf("breaking must loosen the L0 ceiling, got %+v", d)
 	}
 }
-
 func TestEmissionL1SettingsVetoOverridesL2(t *testing.T) {
 	r := seedRegistry()
-	registerEmitChain(t, r, "app.t3ok@v1", "preauthorized", "did:key:zUserA")
+	t3 := "app.t3ok@v1"
+	registerEmitChain(t, r, t3, "preauthorized", "did:key:zUserA")
 
-	permitted, _, _, err := r.Emit("app.run@v1", stubGate{}, Settings{}, false)
+	_, d, err := r.EmitTemplate(t3, Settings{}, false)
 	if err != nil {
 		t.Fatalf("emit without L1 veto should not error: %v", err)
 	}
-	if len(permitted) != 1 {
-		t.Fatalf("without L1 veto, L2 pre-authorized must emit, got %d", len(permitted))
+	if !d.Permit {
+		t.Fatalf("without L1 veto, L2 pre-authorized must emit, got %+v", d)
 	}
 
-	_, decisions, _, err := r.Emit("app.run@v1", stubGate{}, Settings{ExternalVeto: []string{"app.t3ok@v1"}}, false)
+	_, d, err = r.EmitTemplate(t3, Settings{ExternalVeto: []string{t3}}, false)
 	if err != nil {
 		t.Fatalf("emit with L1 veto should not error: %v", err)
 	}
-	if len(decisions) != 1 || decisions[0].Permit || decisions[0].Level != "L1" {
-		t.Fatalf("L1 settings veto must override L2 always-allow, got %+v", decisions[0])
+	if d.Permit || d.Level != "L1" {
+		t.Fatalf("L1 settings veto must override L2 always-allow, got %+v", d)
 	}
 }
-
 func TestRegistryFilter(t *testing.T) {
 	r := seedRegistry()
 	if err := r.RegisterUser(Manifest{ID: "app.alpha@v1", Store: "user", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Abstraction: "fetch news"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.RegisterUser(Manifest{ID: "app.beta@v1", Store: "user", ContractVersion: "1.0.0", Body: Body{Kind: "composite", Abstraction: "summarise"}}); err != nil {
+	if err := r.RegisterUser(Manifest{ID: "app.beta@v1", Store: "user", ContractVersion: "1.0.0", Body: Body{Kind: "event_template", Abstraction: "summarise"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -250,8 +182,8 @@ func TestRegistryFilter(t *testing.T) {
 	if got := r.Filter("news", "", ""); len(got) != 1 {
 		t.Fatalf("q=news matches only app.alpha, got %d", len(got))
 	}
-	if got := r.Filter("", "T1", ""); len(got) != 1 {
-		t.Fatalf("tier=T1 matches only app.beta, got %d", len(got))
+	if got := r.Filter("", "T3", ""); len(got) != 2 {
+		t.Fatalf("tier=T3 matches the pre template and app.beta, got %d", len(got))
 	}
 	if got := r.Filter("", "", "user"); len(got) != 2 {
 		t.Fatalf("store=user matches 2, got %d", len(got))

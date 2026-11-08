@@ -48,7 +48,7 @@
 
 ## 5. 删减清单（候选，实施时逐项核对调用点）
 
-> **执行修订（2026-11-08）**：第 1 项（组合 / plan）暂缓——T3 发射目前仍经由 `runCompositeIn`，先做外部实体注册路径，再删组合骨架。删减顺序改了，理由写在这里，不悄悄改计划。本轮先做 #2。
+> **执行修订（2026-11-08）**：第 1 项（组合 / plan）已完成——`Emit` 复合入口删除，T3 只走 `EmitTemplate`；`Node` / `Loop` / `Pred` / `RunComposite` / `authGate` 及对应测试删除。#2 也已删。
 
 | # | 候选 | 依据 | 判断 |
 |---|---|---|---|
@@ -61,10 +61,10 @@
 
 ## 6. 第一切片（批准后按 plan 拆成可勾步骤）
 
-1. 删第 5 节 #2；`bash go/quality.sh` 绿。第 1 项暂缓（见第 5 节修订）。
-2. `Capability.Class` 落地；`Admit` 拒绝非 `internal`；注册测试覆盖每个 manifest 恰好一类。
-3. 新增只读 `GET /v1/at/{seq}`（`query`）：返回该逻辑时刻的文件表；测试断言 journal 长度不变。
-4. `exec` manifest 补 `auth_ref` / `channel`，走外部实体注册；测试断言缺身份即拒。
+1. ✅ 删第 5 节 #1、#2；`go test ./...` 绿。
+2. ✅ `Capability.Class` 落地；外部实体缺 `AuthRef` 启动失败；`Admit` 拒绝非 `internal` 仍待下一步（`exec` 目前仍需指令入口）。
+3. ✅ 只读 `GET /v1/at/{seq}`：返回该逻辑时刻的文件表；测试断言 journal 长度不变。
+4. ✅ `exec` 声明 `AuthRef: local:exec`；`GET /v1/externals` 列出注册外部实体；缺身份启动失败。
 5. 全量质量门 + `-smoke`。
 
 ## 7. 留白（不在这份里定）

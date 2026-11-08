@@ -29,7 +29,9 @@
 
 ## 下一块：自举闭环
 
-外部 agent 通过 fs 指令改 Reassay → 用注册的 compiler / exec 构建与测试 → 内核用回放 / AB 给出证据。模型调用在外部；本仓库只提供可回放的执行面与内核。这是 2026-11-08 对话定下的方向，尚未开工。
+外部 agent 通过 fs 指令改 Reassay → 用注册的 compiler / exec 构建与测试 → 内核用回放 / AB 给出证据。模型调用在外部；本仓库只提供可回放的执行面与内核。这是 2026-11-08 对话定下的方向。
+
+已落地的切片（2026-11-08 晚）：`GET /v1/at/{seq}` 只读时间旅行查询；`Capability.Class`（internal / external）与外部实体 `AuthRef`（缺身份启动失败）；`GET /v1/externals` 列出注册外部实体；组合 / plan 骨架与 `/ui/brief/model` stub 已删。下一步：把 `exec` 之外的 compiler / model / tool 也走同一注册面，再补 AB 起点选择。
 
 ## 明确未实现
 

@@ -520,6 +520,28 @@ func (s *Server) runTexts(texts []string, admitted []Instruction) ([]map[string]
 	return steps, -1
 }
 
+// handleExternals lists the registered external entities and the identity each
+// one records. It is a formal view: this process does not verify the identity
+// over a network, and it does not call the entity.
+func (s *Server) handleExternals(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
+		return
+	}
+	type row struct {
+		Impl    string `json:"impl"`
+		AuthRef string `json:"auth_ref"`
+	}
+	rows := []row{}
+	for impl, c := range capabilityTable {
+		if c.Class == ClassExternal {
+			rows = append(rows, row{Impl: impl, AuthRef: c.AuthRef})
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Impl < rows[j].Impl })
+	writeJSON(w, http.StatusOK, map[string]any{"externals": rows})
+}
+
 // handleAt is the HTTP face of the timetravel query: the committed world at a
 // logical time. It is read-only; asking for a past world must not append one.
 func (s *Server) handleAt(w http.ResponseWriter, r *http.Request) {
@@ -827,6 +849,7 @@ func (s *Server) handler() http.Handler {
 	// A denial is 200: it happened, it was recorded, and the caller needs the
 	// record. Only text that is not an instruction at all is a 400, because then
 	// nothing was accepted and there is nothing to record.
+	mux.HandleFunc("/v1/externals", s.handleExternals)
 	mux.HandleFunc("/v1/commands", s.handleCommands)
 
 	// A counterfactual replay: one checkpoint, the instructions recorded after

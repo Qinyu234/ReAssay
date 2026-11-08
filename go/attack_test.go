@@ -263,7 +263,7 @@ func TestAttackMalformedRegistryFileIsTolerated(t *testing.T) {
 		{"json_null", "null", false},
 		{"empty_array", "[]", false},
 		{"collides_with_pre", `[{"ID":"tool.fetch@v1","Store":"user","Body":{"Kind":"atomic"}}]`, false},
-		{"duplicate_ids", `[{"ID":"dup@v1","Store":"user","Body":{"Kind":"atomic"}},{"ID":"dup@v1","Store":"user","Body":{"Kind":"composite"}}]`, false},
+		{"duplicate_ids", `[{"ID":"dup@v1","Store":"user","Body":{"Kind":"atomic"}},{"ID":"dup@v1","Store":"user","Body":{"Kind":"event_template"}}]`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

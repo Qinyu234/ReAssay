@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -36,5 +37,35 @@ func TestAtHTTPIsAProjection(t *testing.T) {
 	}
 	if after := len(server.Journal.Snapshots()); after != before {
 		t.Fatalf("an HTTP query must not append history: %d -> %d", before, after)
+	}
+}
+
+// TestExternalsListTheirIdentity: an external entity is registered with a
+// formal identity, and the list is a view, not a network call.
+func TestExternalsListTheirIdentity(t *testing.T) {
+	ts, _ := testHTTPServer(t)
+	status, body := getJSON(t, ts.URL+"/v1/externals")
+	if status != http.StatusOK {
+		t.Fatalf("externals must be 200, got %d / %v", status, body)
+	}
+	rows, ok := body["externals"].([]any)
+	if !ok || len(rows) == 0 {
+		t.Fatalf("externals must be a non-empty list, got %v", body["externals"])
+	}
+	first, _ := rows[0].(map[string]any)
+	if first["impl"] != "exec" || first["auth_ref"] != "local:exec" {
+		t.Fatalf("exec must carry its formal identity, got %v", first)
+	}
+}
+
+// TestEveryExternalCapabilityDeclaresIdentity: the registration rule is total.
+func TestEveryExternalCapabilityDeclaresIdentity(t *testing.T) {
+	for impl, c := range capabilityTable {
+		if c.Class == ClassExternal && strings.TrimSpace(c.AuthRef) == "" {
+			t.Errorf("external capability %q has no identity", impl)
+		}
+		if c.Class == ClassInternal && c.AuthRef != "" {
+			t.Errorf("internal capability %q carries an external identity", impl)
+		}
 	}
 }

@@ -11,7 +11,6 @@ type Tier int
 
 const (
 	TierT0 Tier = iota
-	TierT1
 	TierT3
 )
 
@@ -19,8 +18,6 @@ func (t Tier) String() string {
 	switch t {
 	case TierT0:
 		return "T0"
-	case TierT1:
-		return "T1"
 	case TierT3:
 		return "T3"
 	}
@@ -33,27 +30,6 @@ type IOSchema struct {
 	Required   []string
 }
 
-type Pred struct {
-	Field string
-	Op    string
-	Value any
-}
-
-type Loop struct {
-	Kind string
-	Over string
-	Max  int
-	Sub  []Node
-}
-
-type Node struct {
-	Ref  string
-	Out  string
-	In   []string
-	IsIO bool
-	Auth string
-}
-
 type Body struct {
 	Kind string
 
@@ -61,11 +37,6 @@ type Body struct {
 	Impl        string
 	Determinism string
 	SideEffects []string
-
-	Graph []Node
-	Preds map[string]Pred
-	Loops []Loop
-	Refs  []string
 
 	Channel       string
 	Effect        string
@@ -95,8 +66,6 @@ func (m Manifest) Tier() Tier {
 	switch m.Body.Kind {
 	case "atomic":
 		return TierT0
-	case "composite":
-		return TierT1
 	case "event_template":
 		return TierT3
 	}
@@ -276,13 +245,6 @@ func effectiveCapsIn(s *registryState, m Manifest) []string {
 		}
 		cur = parent
 	}
-	if cur.Body.Kind == "composite" {
-		var refs []string
-		for _, n := range cur.Body.Graph {
-			refs = append(refs, n.Ref)
-		}
-		return refs
-	}
 	return nil
 }
 
@@ -333,63 +295,12 @@ func (r *Registry) ValidateInheritance(m Manifest) error {
 		}
 	}
 	childCaps := toSet(effectiveCapsIn(s, m))
-	if m.Body.Kind == "composite" {
-		for _, n := range m.Body.Graph {
-			if !childCaps[n.Ref] {
-				return fmt.Errorf("registry: node %q refs %q outside inherited scope — child ≤ parent (spec §4.4.2)", n.Out, n.Ref)
-			}
-		}
-	}
 	if m.Body.Kind == "event_template" && m.Body.Target != "" {
 		if !childCaps[m.Body.Target] {
 			return fmt.Errorf("registry: T3 target %q outside inherited scope — child ≤ parent (spec §4.4.2)", m.Body.Target)
 		}
 	}
 	return nil
-}
-
-type authGate interface {
-	PermitIO(capID, authRef string) bool
-}
-
-type DenyEvent struct {
-	Capability string
-	AuthRef    string
-	Reason     string
-}
-
-func runCompositeIn(s *registryState, id string, gate authGate) (emitted []EmitEvent, denies []DenyEvent, err error) {
-	m, err := lookupIn(s, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	if m.Tier() != TierT1 {
-		return nil, nil, fmt.Errorf("registry: %q is not a T1 composite", id)
-	}
-	for _, n := range m.Body.Graph {
-		capM, err := lookupIn(s, n.Ref)
-		if err != nil {
-			return nil, nil, fmt.Errorf("registry: type restriction failed: node %q refs unknown %q", n.Out, n.Ref)
-		}
-		if n.IsIO {
-			if !gate.PermitIO(n.Ref, n.Auth) {
-				denies = append(denies, DenyEvent{Capability: n.Ref, AuthRef: n.Auth, Reason: "aop auth gate denied"})
-				return emitted, denies, nil
-			}
-		}
-		if capM.Tier() == TierT3 {
-			emitted = append(emitted, EmitEvent{
-				Template: capM.ID, Channel: capM.Body.Channel,
-				Target: capM.Body.Target, AuthRef: capM.Body.AuthRef,
-				Scope: "task",
-			})
-		}
-	}
-	return emitted, denies, nil
-}
-
-func (r *Registry) RunComposite(id string, gate authGate) ([]EmitEvent, []DenyEvent, error) {
-	return runCompositeIn(r.state(), id, gate)
 }
 
 type EmitEvent struct {
@@ -424,27 +335,6 @@ type EmissionDecision struct {
 	Level    string
 	Permit   bool
 	Reason   string
-}
-
-func (r *Registry) Emit(id string, gate authGate, settings Settings, breaking bool) (permitted []EmitEvent, decisions []EmissionDecision, denies []DenyEvent, err error) {
-	s := r.state()
-	emitted, denies, err := runCompositeIn(s, id, gate)
-	if err != nil {
-		return nil, nil, denies, err
-	}
-	for _, e := range emitted {
-		m, lerr := lookupIn(s, e.Template)
-		if lerr != nil {
-			decisions = append(decisions, EmissionDecision{Template: e.Template, Level: "L4", Permit: false, Reason: "template not registered"})
-			continue
-		}
-		d := decideEmission(m, settings, breaking)
-		decisions = append(decisions, d)
-		if d.Permit {
-			permitted = append(permitted, e)
-		}
-	}
-	return permitted, decisions, denies, nil
 }
 
 func (r *Registry) EmitTemplate(id string, settings Settings, breaking bool) (EmitEvent, EmissionDecision, error) {

@@ -24,7 +24,7 @@ const (
 func init() {
 	registerCapability("exec", &Capability{
 		Prefix: "exec", Tool: "Exec", Permission: PermExecute, Name: "exec",
-		External: true, Meta: []string{"timeout"},
+		External: true, AuthRef: "local:exec", Meta: []string{"timeout"},
 		Summary: `exec "<command>" [@timeout=seconds]: run bash -c in the world root; records exit code, output, and the files the command changed`,
 		Translate: func(args []string, meta map[string]string) (Request, error) {
 			if len(args) != 1 {

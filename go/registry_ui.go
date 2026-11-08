@@ -250,7 +250,7 @@ func (s *Server) doRegister(r *http.Request, authConfirm string) (string, bool, 
 	version := strings.TrimSpace(r.FormValue("version"))
 	supersedes := strings.TrimSpace(r.FormValue("supersedes"))
 
-	kind := map[string]string{"T0": "atomic", "T1": "composite", "T3": "event_template"}[tier]
+	kind := map[string]string{"T0": "atomic", "T3": "event_template"}[tier]
 	if supersedes != "" {
 		old, ok := s.Registry.GetUser(supersedes)
 		if !ok {
@@ -272,7 +272,7 @@ func (s *Server) doRegister(r *http.Request, authConfirm string) (string, bool, 
 			return "id is required (e.g. my.tool@v1)", false, ""
 		}
 		if kind == "" {
-			return "tier must be T0, T1, or T3", false, ""
+			return "tier must be T0 or T3 (T1 plans are not implemented)", false, ""
 		}
 		if version == "" {
 			version = "1.0.0"

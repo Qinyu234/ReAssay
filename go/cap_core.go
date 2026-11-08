@@ -202,6 +202,10 @@ type Capability struct {
 	// Class says which fs API boundary this registration belongs to. It is
 	// derived from External when omitted, so the two can never disagree.
 	Class CapClass
+	// AuthRef is the formal identity of an external entity, recorded with the
+	// call. It is a label, not a credential this process verifies over a network:
+	// network verification has no place in a reproducible trace.
+	AuthRef string
 	// Meta names the @flags this capability reads: a literal name, or a glob
 	// matched by path.Match (`from[0-9]*`). The text door refuses a flag that is
 	// not declared here, so a misspelt flag is a rejected request rather than an
@@ -270,6 +274,12 @@ func registerCapability(impl string, c *Capability) {
 	}
 	if c.External != (c.Class == ClassExternal) {
 		panic("capability class disagrees with External flag: " + impl)
+	}
+	if c.Class == ClassExternal && strings.TrimSpace(c.AuthRef) == "" {
+		panic("external capability without an identity: " + impl)
+	}
+	if c.Class == ClassInternal && c.AuthRef != "" {
+		panic("internal capability must not carry an external identity: " + impl)
 	}
 	// @manifest is the call's, not the tool's: a capability that declared it would
 	// be claiming a flag the parser consumes before the capability ever runs.

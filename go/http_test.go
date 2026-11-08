@@ -416,7 +416,7 @@ func TestRegistryFilterQuery(t *testing.T) {
 	})
 	resp.Body.Close()
 	resp, _ = http.PostForm(ts.URL+"/ui/registry/register", url.Values{
-		"tier": {"T1"}, "id": {"app.beta@v1"}, "version": {"1.0.0"},
+		"tier": {"T0"}, "id": {"app.beta@v1"}, "version": {"1.0.0"},
 		"abstraction": {"summarise"},
 	})
 	resp.Body.Close()
