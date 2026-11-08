@@ -69,6 +69,22 @@ var mutants = []mutant{
 	{"main.go", "if request.Contract != \"\" && request.Contract != Contract() {",
 		"if request.Contract != \"\" && request.Contract == Contract() {",
 		"a caller that names another vocabulary must be refused"},
+	{"world_disk.go", `fmt.Fprintf(digest, "%s=%s\n", key, files[key])`, `fmt.Fprintf(digest, "%s\n", files[key])`,
+		"a digest must cover the key, not only the value"},
+	{"world_disk.go", "if have != change.Before {", "if have == change.Before {",
+		"an external edit must block the write"},
+	{"world_disk.go", `if change.After == "" {`, `if change.After != "" {`,
+		"a removed key must delete the file"},
+	{"world_disk.go", "if ignored(rules, rel, true) {", "if !ignored(rules, rel, true) {",
+		"an ignored directory must not be walked"},
+	{"ignore.go", "verdict = !rule.negate", "verdict = rule.negate",
+		"a negated ignore rule must un-ignore"},
+	{"replay.go", "baseDigest == variantDigest,", "baseDigest != variantDigest,",
+		"a replay step must compare states, not assume sameness"},
+	{"replay.go", "report.Reproduced = baseDigest == recordedDigest", "report.Reproduced = baseDigest != recordedDigest",
+		"reproduced means the arm's digest equals the recorded one"},
+	{"cap_core.go", "result.Backward = text", "_ = text",
+		"a committed change must carry its inverse text"},
 }
 
 func TestMutants(t *testing.T) {

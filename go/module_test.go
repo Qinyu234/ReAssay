@@ -51,11 +51,29 @@ func TestModuleDigestIsComparable(t *testing.T) {
 	}
 }
 
+// TestDigestCoversKeys: two layouts holding the same bytes are different states.
+// A digest over values alone would call them equal and a replay would confirm a
+// world that never existed.
+func TestDigestCoversKeys(t *testing.T) {
+	module := &fsModule{}
+	left, err := module.Digest(map[string]string{"a.md": "x\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := module.Digest(map[string]string{"b.md": "x\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left == right {
+		t.Fatalf("the same bytes under different keys must not share a digest: %s", left)
+	}
+}
+
 // TestCenterDoesNotKnowTheFilesystem is the point of the module boundary: the
 // center records changes and compares digests, and nothing in it may know that a
 // key is a path or that undo is built by a capability.
 func TestCenterDoesNotKnowTheFilesystem(t *testing.T) {
-	for _, name := range []string{"exec.go", "command.go", "world.go", "module.go"} {
+	for _, name := range []string{"exec.go", "command.go", "world.go"} {
 		body, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

@@ -14,7 +14,7 @@
 |---|---|---|
 | 存储 | `store.go` | `format.json` v3、`journal.jsonl`（逐行 `seq` + `prev` 哈希链）、`objects/<sha256>`、回放投影、`Seek`、`Verify` |
 | 变更 | `world.go` `store.go` | 帧 = `forward` / `backward` 两列 diff + `backward_cmd`；提交前校验每个 `Before` 等于当前投影 |
-| 能力 | `cap_core.go` `cap_observe.go` `cap_write.go` `cap_edit.go` `cap_path.go` `cap_transform.go` | 16 个可跑 impl：7 个观察（4 个基础 + 3 个 read 臂）+ 9 个改世界；纯函数 translate / exec / inverse |
+| 能力 | `cap_core.go` `cap_observe.go` `cap_write.go` `cap_edit.go` `cap_path.go`（三个 read 臂在 `cap_observe.go`） | 16 个可跑 impl：7 个观察（4 个基础 + 3 个 read 臂）+ 9 个改世界；纯函数 translate / exec / inverse |
 | 执行 | `exec.go` | resolve → authorize → 记指令 → 记许可 → 执行 → 记帧 → 记结论；`permit / deny / fail / ok / closed` |
 | 文法 | `command.go` | 指令文本 → 调用的**唯一**解析器，外加**唯一的门** `Admit`：`<prefix> <path> [args] [@key=value] [@manifest=<id>]`；前缀→manifest 只有一条规则（`<prefix>@<version>`），别名与并列版本按「最短 id、再字典序」定序，`@manifest` 在这条规则内选版本 |
 | 重试 | `retry.go` | 按失败类（`Coded`）决定是否重试；指数退避 + equal jitter，5 次上限、8 秒预算 |
@@ -26,7 +26,7 @@
 | 重放 | `replay.go` | 检查点 + 其后记录的指令 → 两臂（原样 / 换一句）在临时 journal 上重跑；每句过门、每步比世界；`reproduced` / `first_divergence`；不写历史 |
 | 界面 | `ui.go` `main.go` `static/` | 三张脸（Assay / Edit / Brief）+ `/v1/*` 只读端点，htmx 局部交换 |
 
-**模块**＝隔离的部件，各自有自己的名词、状态和可逆性。每个模块实现同一份契约（`module.go`）：`Name` / `Validate`（只认自己的键）/ `Snapshot` / `Apply`（提交的变更落到模块）/ `Digest`（状态摘要，可比较）。中心只调这五个方法并比较摘要，不解释键的含义、不碰磁盘、不构造逆元。fs 是唯一已编译进来的模块；逆元由能力在 `Exec` 里算好、随 `CapResult.Backward` 返回，执行器只记录文本。
+**模块**＝隔离的部件，各自有自己的名词、状态和可逆性。每个模块实现同一份契约（`world.go` 里的 `Module`）：`Name` / `Validate`（只认自己的键）/ `Snapshot` / `Apply`（提交的变更落到模块）/ `Digest`（状态摘要，可比较）。中心只调这五个方法并比较摘要，不解释键的含义、不碰磁盘、不构造逆元。fs 是唯一已编译进来的模块；逆元由能力在 `Exec` 里算好、随 `CapResult.Backward` 返回，执行器只记录文本。
 
 **世界**＝被操作的那张文件表（`路径 → 内容哈希`），不是磁盘。它由 journal 投影而来，所以能回答「第 7 步时文件是什么样」，而磁盘只有「现在」。`-world` 给世界一个真实根目录（默认 `<exe>/user/<project>/`）：读到的是投影，提交的帧写穿到目录，目录上的外部改动只会让写入报 `conflict`，不会进历史。
 
@@ -66,7 +66,7 @@
 | 留白 | 现状 |
 |---|---|
 | 组合能力 | **不做**（2026-11-08 裁定）：计划就是一组指令文件，不设模块。`resolve` 只认 atomic；`registry_skel.go` 的复合骨架只剩 T3 发射在用 |
-| H5 机密不可读 | `stub.go` 的 `H5Redact` 一律报错；无机密带配置，工具返回值入记录前无判定 |
+| H5 机密不可读 | `version.go` 里的 `H5Redact` 一律报错；无机密带配置，工具返回值入记录前无判定 |
 | H6 内核不可改 | 默认拒绝、CAS、只增日志都在，**没有一条测试**验「不存在绕过路径」，目前是纪律 |
 | X-14 裁决给人 | 现状相反：冲突反馈直接回发起方，无「报错给人」通道 |
 | 读取鉴权 | 没有 token；只能绑 `127.0.0.1` |

@@ -24,7 +24,7 @@
 | 反事实重放 | `replay.go`：取检查点之后记录的指令，两臂（原样 / 换一句）各在临时 journal 上重跑，每句过门、每步比模块摘要 | `/v1/replay`；报告带 `module` 与三个摘要，`reproduced` 说明原样臂的摘要等于记录里的摘要，`first_divergence` 指认第一处不同；不写历史 |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：31 个生产文件 9,707 行；39 个测试文件 11,236 行；334 个测试函数 + 9 个 fuzz + 2 个 bench + 17 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
+规模：26 个生产文件 9,693 行；39 个测试文件 11,270 行；335 个测试函数 + 9 个 fuzz + 2 个 bench + 25 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
 ## 明确未实现
 
