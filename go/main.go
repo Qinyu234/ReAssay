@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -519,6 +520,26 @@ func (s *Server) runTexts(texts []string, admitted []Instruction) ([]map[string]
 	return steps, -1
 }
 
+// handleAt is the HTTP face of the timetravel query: the committed world at a
+// logical time. It is read-only; asking for a past world must not append one.
+func (s *Server) handleAt(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
+		return
+	}
+	seq, err := strconv.Atoi(r.PathValue("seq"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_seq", "detail": err.Error()})
+		return
+	}
+	files, plan, err := s.FilesAt(seq)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no_such_frame", "detail": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"seq": seq, "files": files, "seek": plan})
+}
+
 // handleReplay is the counterfactual endpoint. It is a read operation on
 // history: the recorded journal is never appended to, and both arms live in
 // scratch journals that are removed before the reply is written.
@@ -650,7 +671,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/brief", s.renderBrief)
 	mux.HandleFunc("/ui/brief/file", s.renderBriefFile)
 	mux.HandleFunc("/ui/brief/compose", s.renderBriefCompose)
-	mux.HandleFunc("/ui/brief/model", s.renderBriefModel)
+	mux.HandleFunc("/v1/at/{seq}", s.handleAt)
 	mux.HandleFunc("/v1/snapshots/{id}/files/{path...}", s.renderSnapshotFile)
 	mux.HandleFunc("/", s.renderAssay)
 

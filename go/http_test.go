@@ -323,14 +323,6 @@ func TestBriefFileMissingPathShows404Copy(t *testing.T) {
 	}
 }
 
-func TestBriefModelPickerIsStub(t *testing.T) {
-	ts, _ := testHTTPServer(t)
-	status, body := getRaw(t, ts.URL+"/ui/brief/model")
-	if status != http.StatusOK || !strings.Contains(body, "not wired") {
-		t.Fatalf("model picker must be an honest stub, got %d / %q", status, body)
-	}
-}
-
 func TestSnapshotFileRejectsUnknownFrame(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	status, body := getJSON(t, ts.URL+"/v1/snapshots/deadbeef/files/a.md")

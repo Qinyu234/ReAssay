@@ -32,6 +32,12 @@ func (w *World) setFiles(files map[string]string) {
 	w.mu.Unlock()
 }
 
+// FilesAt is the timetravel read: the world as committed at frame index seq.
+// It is a projection, not an instruction: it never authorizes, appends, or runs.
+func (s *Server) FilesAt(seq int) (map[string]string, SeekPlan, error) {
+	return s.Journal.Seek(seq)
+}
+
 // Digest is the module's state digest: the comparable form of "the same world".
 func (w *World) Digest() (string, error) {
 	if w.Mod == nil {

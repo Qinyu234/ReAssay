@@ -146,15 +146,6 @@ func (s *Server) renderBriefCompose(w http.ResponseWriter, r *http.Request) {
 		template.HTMLEscapeString(text))
 }
 
-func (s *Server) renderBriefModel(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "GET only", http.StatusMethodNotAllowed)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write([]byte(`<span class="muted">not wired — “Human (this build)” is the only actor; no model backend is compiled into this binary.</span>`))
-}
-
 func (s *Server) renderSnapshotFile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})

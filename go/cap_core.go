@@ -31,6 +31,18 @@ const (
 	PermExecute Permission = "execute"
 )
 
+// CapClass is the registration boundary of a capability, not a permission.
+// Internal capabilities are reachable through the instruction grammar; external
+// entities have effects outside the world and are registered separately.
+type CapClass string
+
+const (
+	ClassInternal CapClass = "internal"
+	ClassExternal CapClass = "external"
+)
+
+func (c CapClass) Valid() bool { return c == ClassInternal || c == ClassExternal }
+
 // Arg is one named argument of a translated instruction.
 type Arg struct {
 	Name  string
@@ -187,6 +199,9 @@ type Capability struct {
 	// re-driven after a conflict, because driving it twice would apply it twice:
 	// the broker records the conflict and stops instead.
 	External bool
+	// Class says which fs API boundary this registration belongs to. It is
+	// derived from External when omitted, so the two can never disagree.
+	Class CapClass
 	// Meta names the @flags this capability reads: a literal name, or a glob
 	// matched by path.Match (`from[0-9]*`). The text door refuses a flag that is
 	// not declared here, so a misspelt flag is a rejected request rather than an
@@ -242,6 +257,19 @@ func registerCapability(impl string, c *Capability) {
 	}
 	if c.Translate == nil {
 		panic("capability without a translator: " + impl)
+	}
+	if c.Class == "" {
+		if c.External {
+			c.Class = ClassExternal
+		} else {
+			c.Class = ClassInternal
+		}
+	}
+	if !c.Class.Valid() {
+		panic("capability with unknown class: " + impl)
+	}
+	if c.External != (c.Class == ClassExternal) {
+		panic("capability class disagrees with External flag: " + impl)
 	}
 	// @manifest is the call's, not the tool's: a capability that declared it would
 	// be claiming a flag the parser consumes before the capability ever runs.
