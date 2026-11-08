@@ -23,7 +23,7 @@ HTTP 只绑本机（默认 `127.0.0.1:8080`，无鉴权）：
 | 视图 / 快照链 | `GET /v1/snapshots`、`GET /v1/snapshots/{id}/files/{path...}` |
 | 变体 / 跑次 | `GET /v1/variants`、`GET /v1/runs` |
 | 闭环 | `GET/POST /v1/backtests` |
-| 反事实重放 | `POST /v1/replay`：`{"checkpoint": id, "steps": n, "swap": {"at": k, "instruction": "..."}}`——重放该检查点之后记录的指令，最多换掉一句。两臂都过同一道门、走同一个执行器；每步比较世界，`first_divergence` 指认第一处不同，`reproduced` 说明未换的那臂是否回到了记录里的世界。**不写历史** |
+| 反事实重放 | `POST /v1/replay`：`{"checkpoint": id, "steps": n, "swap": {"at": k, "instruction": "..."}}`——重放该检查点之后记录的指令，最多换掉一句。两臂都过同一道门、走同一个执行器；每步比较模块摘要（报告里是 `module` / `baseline_digest` / `variant_digest` / `recorded_digest`），`first_divergence` 指认第一处不同，`reproduced` 说明未换的那臂是否回到了记录里的世界。**不写历史** |
 | 投递 | `GET /v1/pending`（未收尾的投递）、`POST /v1/pending/abandon`（死信动作） |
 | 写入口 | `POST /v1/commands`：body 是 `{"instruction":"edit a.md \\"old\\" \\"new\\""}`，或 `{"instructions":[...]}` 一次多步；前缀决定跑哪个已注册能力。先整批过门，再按序执行，第一条不成立就停（`stopped_at`），已提交的保留、不补偿 |
 | 词表 | `GET /v1/commands`，或 `POST {"instruction":"help"}` / `"help <prefix>"`：文法 + 可用的词 + 每个词声明的 `@flag`，由注册表生成，不授权、不记录 |

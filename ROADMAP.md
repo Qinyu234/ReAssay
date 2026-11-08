@@ -21,10 +21,10 @@
 | 范围 | `Grant.Paths` 真正参与判定：`**` 为全世界，普通项是前缀；能力用 `Targets` 说明它会碰哪些键（move/copy 两个） | `scope_test.go`：越界即 `scope` 拒绝，移动的目标名也在检查范围内 |
 | 回合 | `Journal.Seek`：找最近检查点，双向就近回放 | `/ui/step?i=N` 只读，不写历史 |
 | AB | `backtest.go`：同 checkpoint、同输入、只换一个变量、两臂都跑、输出 diff、输入钉住、divergence 四类 | `reassay -smoke` 一次跑完；`claim` 拒绝 `selection` |
-| 反事实重放 | `replay.go`：取检查点之后记录的指令，两臂（原样 / 换一句）各在临时 journal 上重跑，每句过门、每步比世界 | `/v1/replay`；`reproduced` 说明原样臂回到了记录里的世界，`first_divergence` 指认第一处不同；不写历史 |
+| 反事实重放 | `replay.go`：取检查点之后记录的指令，两臂（原样 / 换一句）各在临时 journal 上重跑，每句过门、每步比模块摘要 | `/v1/replay`；报告带 `module` 与三个摘要，`reproduced` 说明原样臂的摘要等于记录里的摘要，`first_divergence` 指认第一处不同；不写历史 |
 | UI | 三张脸 Assay / Edit / Brief，Go + htmx，`go:embed` 进单 exe，零手写 JS | `-smoke`；`ui_test.go` 钉住设计 token |
 
-规模：31 个生产文件 9,680 行；39 个测试文件 11,193 行；333 个测试函数 + 9 个 fuzz + 2 个 bench + 17 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
+规模：31 个生产文件 9,707 行；39 个测试文件 11,236 行；334 个测试函数 + 9 个 fuzz + 2 个 bench + 17 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
 ## 明确未实现
 

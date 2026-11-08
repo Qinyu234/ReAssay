@@ -22,6 +22,49 @@ func replayCommands(t *testing.T, url string, texts ...string) {
 	}
 }
 
+func TestReplayComparesStateDigests(t *testing.T) {
+	ts, server := testHTTPServer(t)
+	checkpoint, ok := server.Journal.LatestSnapshot()
+	if !ok {
+		t.Fatal("the demo world must have a checkpoint")
+	}
+	replayCommands(t, ts.URL+"/v1/commands", `write r.md "one"`)
+
+	report, err := server.runReplay(ReplayRequest{Checkpoint: checkpoint.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Module != "fs" {
+		t.Fatalf("the report must name the module it compared, got %q", report.Module)
+	}
+	if report.BaselineDigest == "" || report.VariantDigest == "" || report.RecordedDigest == "" {
+		t.Fatalf("a replay must report three digests, got %+v", report)
+	}
+	if report.BaselineDigest != report.RecordedDigest {
+		t.Fatalf("reproduced means the arm's digest equals the recorded one: %s vs %s",
+			report.BaselineDigest, report.RecordedDigest)
+	}
+	if !report.Reproduced {
+		t.Fatal("equal digests must be reported as reproduced")
+	}
+
+	// A swap that lands different bytes must move the variant's digest and leave
+	// the baseline at the recorded one.
+	diverged, err := server.runReplay(ReplayRequest{
+		Checkpoint: checkpoint.ID,
+		Swap:       &ReplaySwap{At: 0, Instruction: `write r.md "different"`},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diverged.VariantDigest == diverged.BaselineDigest || diverged.VariantDigest == diverged.RecordedDigest {
+		t.Fatalf("a different state must have a different digest: %+v", diverged)
+	}
+	if !diverged.Reproduced {
+		t.Fatal("the unswapped arm still reproduces history even when the swap diverges")
+	}
+}
+
 func TestReplayReproducesRecordedHistory(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	checkpoint, ok := server.Journal.LatestSnapshot()

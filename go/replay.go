@@ -39,7 +39,7 @@ type ReplayRequest struct {
 
 // ReplayStep is one sentence and what it did in each arm. Same is the measured
 // answer to "did the swap change anything by this point?", not a claim about
-// intent: the worlds are compared after every step.
+// intent: the module's state digest is compared after every step.
 type ReplayStep struct {
 	Index       int    `json:"index"`
 	Instruction string `json:"instruction"`
@@ -54,7 +54,7 @@ type ReplayReport struct {
 	// Complete is true when the replay covered every instruction recorded after
 	// the checkpoint, which is the only case where Reproduced can mean anything.
 	Complete bool `json:"complete"`
-	// Reproduced is true when the unswapped arm ended at the world the journal
+	// Reproduced is true when the unswapped arm ended at the state the journal
 	// actually holds. A replay that cannot reproduce history cannot attribute a
 	// difference to anything.
 	Reproduced      bool         `json:"reproduced"`
@@ -62,6 +62,13 @@ type ReplayReport struct {
 	FirstDivergence int          `json:"first_divergence"`
 	Steps           []ReplayStep `json:"steps"`
 	Diff            []DiffRow    `json:"diff,omitempty"`
+	// The comparison is by module state digest, not by inspecting keys: with one
+	// module the numbers line up with the file table, and with two they would
+	// still mean "these two runs are at the same state".
+	Module         string `json:"module,omitempty"`
+	BaselineDigest string `json:"baseline_digest,omitempty"`
+	VariantDigest  string `json:"variant_digest,omitempty"`
+	RecordedDigest string `json:"recorded_digest,omitempty"`
 }
 
 func (s *Server) runReplay(request ReplayRequest) (ReplayReport, error) {
@@ -153,11 +160,11 @@ func replayStep(baseline, variant *Server, i int, command CommandRecord, swap *R
 	if err != nil {
 		return ReplayStep{}, fmt.Errorf("%w: step %d: %v", ErrReplay, i, err)
 	}
-	baseWorld, err := baseline.World.Current()
+	baseDigest, err := baseline.World.Digest()
 	if err != nil {
 		return ReplayStep{}, err
 	}
-	variantWorld, err := variant.World.Current()
+	variantDigest, err := variant.World.Digest()
 	if err != nil {
 		return ReplayStep{}, err
 	}
@@ -167,25 +174,45 @@ func replayStep(baseline, variant *Server, i int, command CommandRecord, swap *R
 		Swapped:     swapped,
 		Effect:      out.Effect,
 		Code:        out.Code,
-		Same:        sameFiles(baseWorld, variantWorld),
+		Same:        baseDigest == variantDigest,
 	}, nil
 }
 
-// finishReplay compares the arms' final worlds and, when the whole recorded tail
-// was replayed, checks the unswapped arm against the world the journal holds.
+// finishReplay compares the arms' final states and, when the whole recorded tail
+// was replayed, checks the unswapped arm against the state the journal holds. The
+// answer is a digest comparison; the diff is only there for a person who wants to
+// see which keys moved.
 func (s *Server) finishReplay(report ReplayReport, baseline, variant *Server) (ReplayReport, error) {
-	baseWorld, err := baseline.World.Current()
+	module := s.module()
+	baseDigest, err := baseline.World.Digest()
 	if err != nil {
 		return ReplayReport{}, err
 	}
+	variantDigest, err := variant.World.Digest()
+	if err != nil {
+		return ReplayReport{}, err
+	}
+	recordedDigest, err := module.Digest(s.Journal.Projected())
+	if err != nil {
+		return ReplayReport{}, err
+	}
+	report.Module = module.Name()
+	report.BaselineDigest = baseDigest
+	report.VariantDigest = variantDigest
+	report.RecordedDigest = recordedDigest
 	if report.Complete {
-		report.Reproduced = sameFiles(baseWorld, s.Journal.Projected())
+		report.Reproduced = baseDigest == recordedDigest
+	}
+
+	baseWorld, err := baseline.World.Current()
+	if err != nil {
+		return ReplayReport{}, err
 	}
 	variantWorld, err := variant.World.Current()
 	if err != nil {
 		return ReplayReport{}, err
 	}
-	report.Diff = worldDiff(s.Store, baseWorld, variantWorld)
+	report.Diff = stateDiff(s.Store, baseWorld, variantWorld)
 	return report, nil
 }
 
@@ -262,10 +289,10 @@ func (s *Server) newReplayArm(checkpoint SnapshotRecord, files map[string]string
 	return arm, cleanup, nil
 }
 
-// worldDiff is the final comparison: one row per key the two arms disagree on.
+// stateDiff is the final comparison: one row per key the two arms disagree on.
 // Body previews come from the shared store, so a row shows the bytes a person
 // would read rather than two hashes they cannot.
-func worldDiff(store *Store, baseline, variant map[string]string) []DiffRow {
+func stateDiff(store *Store, baseline, variant map[string]string) []DiffRow {
 	keys := make(map[string]bool, len(baseline)+len(variant))
 	for key := range baseline {
 		keys[key] = true
