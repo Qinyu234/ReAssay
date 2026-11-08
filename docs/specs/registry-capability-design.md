@@ -626,6 +626,8 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 
 组：**P** 拍板阻塞（口径未定，禁止实现）· **I** 已裁定、待解禁实现 · **L** 明确延后（保持现状即可）· **E** 工程状态（非设计项）。
 
+> **2026-11-08 范围收窄**：模型调用在外部；本规范里的 registry / 授权 / 执行记录仍有效，但「产品包含 agent runtime」不再作为内核实现目标。
+
 > **2026-11-07 补充裁定（R1 / R2）**：用户裁定 ① registry 长期保留，定位为**工具注册**；② 产品承诺加入 **agent runtime**。据此，P2 / P3 的 **v0.7 子集**解禁：`Invocation` 契约、规则行 v1（`Level` → `rule_id`）、caps 逐跳自校验、执行记录（plan / decision / result）入 journal、registry 驱动工具解析。**仍未解禁**：完整授权矩阵的剩余项、MCP adapter、签名 / 两版本 shim、统一 5min 全量（I1）、pin 时效（I2）。实施范围、schema 与里程碑见 [`docs/refactor/2026-11-07-agent-runtime-v1.md`](../refactor/2026-11-07-agent-runtime-v1.md)；与本文冲突时，registry 语义以本文为准，执行记录 schema 以该重构文档为准。
 
 | ID | 组 | 待办 | 状态 / 前置 | 落点 |
@@ -677,7 +679,7 @@ T3 是**动作事件（action event）**——它描述"对世界做了什么"�
 | 12 | **并发方向权衡（超时 / 延迟 / 吞吐）** | **已裁定（v0.6.16）**：并发无免费解，目标函数固定为 L0 回溯完整性 ≡ replay 确定性 > 延迟 > 吞吐；A 超时默认无（超界判「没有」，未响应≠同意）+ B 延迟换正确性（内部确定性路径宁慢不丢全序）。禁止 actor 内等待人类、禁止局部异步化；目标函数翻转须整体切换架构。**数值补充（v0.6.20）**：A 类上界统一 5min、单一常量不分类配置，pin 过期判 `superseded`；口径已裁定、运行时未落地（→ §9.2 I1 / I2）。边界与翻转条件见 §5.7 |
 | 13 | **链外信任根（防整体重算）** | **已否决（v0.6.31）**：v0.6.30 曾选定「独立 append-only anchor 文件」并实现为 `<state-root>/trust.anchor`（registry.json 哈希 + checkpoint ID，OpenServer 加载 fail-closed，闭合 v0.6.28 之 `registry.json` 注入缺口）。用户 v0.6.31 裁定否决：同盘同权限文件只提高改写成本、不构成密码学信任根，属无用机械，按「不留无用机械」原则移除（代码 `trust.go` / `trust_test.go` 删除，接线自 `store.go` / `main.go` / `registry_ui.go` 撤回，`persistMu` 并发修复保留）。v0.6.19「不新增落盘字段」 restrain 维持；未来钩子仍为 ① human-confirm 锚 / ② 外部签名 / ③ WORM |
 | 14 | **授权矩阵落地范围** | **待拍板（v0.6.21）**：① `kernel.Grant` 与 `Manifest.AuthConfirm` 是否合并为一张带 TTL / 撤销 / `human_call` 来源的授权表（合并会动 `Denial*` 5 类契约测试）② `Level` 是否退役为 `rule_id`（影响 `EmissionRecord` / UI 断言）③ waiver 是否仅限 L0 ④ `ExternalVeto` 是否从模板 ID 列表升级为规则行；⑤ **是否解禁触发统一的代码落地**：`Invocation` 契约 + 注册工具与 HTTP 解耦 + MCP adapter（会动 `doRegister` 签名及 UI handler）。口径已定（v0.6.22 / v0.6.23）：**一个注册工具、多个 trigger（UI / MCP / worker 只是 transport）**；**human/model 主体对称**；**「只有人类能扩权」是可替换的保守策略行，非 Invariant**；借矩阵结构、授权代数与「授权规则与主体类别解耦」，不借的是「grant 为可事后改写的游离元数据」（本系统须与 effect 同序入 journal）。**用户明确：实现机制尚未想好，本轮只固化逻辑模式，不预设机制、不写运行时代码**；矩阵、触发统一、主体对称均为契约（→ §9.2 P2 / P3） |
-| 15 | **registry 定位与 agent runtime** | **已裁定（2026-11-07）**：① registry 不是可选清单，是**工具注册**，长期保留并接管执行解析；② 产品承诺加入 **agent runtime**（run / plan / decision / result / planner）。据此解禁 P2 / P3 的 v0.7 子集（见 §9.2 顶部补充裁定），完整矩阵、MCP、签名、I1 / I2 仍待办。实施依据：[`docs/refactor/2026-11-07-agent-runtime-v1.md`](../refactor/2026-11-07-agent-runtime-v1.md) |
+| 15 | **registry 定位与 agent runtime** | **已裁定（2026-11-07）**：① registry 不是可选清单，是**工具注册**，长期保留并接管执行解析；② 产品承诺加入 **agent runtime**（2026-11-08 收窄：模型调用在外部，见 §9.2 顶部）。据此解禁 P2 / P3 的 v0.7 子集（见 §9.2 顶部补充裁定），完整矩阵、MCP、签名、I1 / I2 仍待办。实施依据：[`docs/refactor/2026-11-07-agent-runtime-v1.md`](../refactor/2026-11-07-agent-runtime-v1.md) |
 
 ---
 

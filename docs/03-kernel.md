@@ -1,12 +1,12 @@
-# Kernel：一条可运行的纵向切片
+# 执行核心：一条可运行的纵向切片
 
-更新 2026-11-08。**这份是现状真值**，不是设计意图。描述对象是 `go/`（Python 内核已冻结在 `archive/python-kernel.tar.gz`，只作语义参考）。
+更新 2026-11-08。**这份是现状真值**，不是设计意图。文件名沿用 `kernel`；产品意义上的 kernel 是实验内核（AB / 回测 / 历史回放 / snapshot，见 00），本文描述它的执行地基。描述对象是 `go/`（Python 内核已冻结在 `archive/python-kernel.tar.gz`，只作语义参考）。
 
 ## 主干
 
 `指令 → 授权 → 受控读写 → 记录 → 独立核验`。默认只操作内存投影；落盘、导入、外部来源都是显式接入。**没有设计的地方留白，不补默认值**。
 
-内核接缝只有一个：指令文本进，执行记录出。界面把手势编译进这条缝，不发明第二套方言。
+执行核心接缝只有一个：指令文本进，执行记录出。界面把手势编译进这条缝，不发明第二套方言。
 
 ## 实现
 
@@ -38,7 +38,7 @@
 
 三层可逆保证，全部不依赖「文件」这个名词：**声明**（注册时缺逆元即 panic）、**表达**（逆元是同一文法的指令文本）、**回执**（把 `after` 交给逆元必须得到 `before`——`inverse_test.go` 逐原子跑）。
 
-13 个原子前缀：`read` / `list_dir` / `stat_path` / `stat_blob` + `write` / `write_blob` / `edit` / `insert` / `append` / `copy_path` / `move_path` / `delete_path` / `restore_path`。**执行类一个都没有**（跑 argv 未落地）。行号统一 1-based。
+13 个原子前缀：`read` / `list_dir` / `stat_path` / `stat_blob` + `write` / `write_blob` / `edit` / `insert` / `append` / `copy_path` / `move_path` / `delete_path` / `restore_path`。另有 `exec` 一个外部执行原子（`bash -c`，帧按观察落库，没有 `backward_cmd`）；结构化 argv 执行仍未落地。行号统一 1-based。
 
 ## 文本门：外部的字节，内部的文法
 

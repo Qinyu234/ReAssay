@@ -1,7 +1,7 @@
 # Reassay
 
-Event-sourced agent runtime: time travel, counterfactual replay, paired backtesting.
-Not a framework — a runtime layer that makes recorded history re-runnable, diffable, attributable.
+Event-sourced agent platform: an external agent works on a replayable world; the kernel supplies time travel, counterfactual replay and paired backtesting.
+Not a framework — a platform plus experiment kernel that makes recorded history re-runnable, diffable, attributable. Model calls and compilers stay external.
 
 ## Status
 

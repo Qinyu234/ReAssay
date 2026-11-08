@@ -27,6 +27,10 @@
 
 规模：27 个生产文件 10,081 行；41 个测试文件 11,476 行；345 个测试函数 + 9 个 fuzz + 2 个 bench + 27 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
+## 下一块：自举闭环
+
+外部 agent 通过 fs 指令改 Reassay → 用注册的 compiler / exec 构建与测试 → 内核用回放 / AB 给出证据。模型调用在外部；本仓库只提供可回放的执行面与内核。这是 2026-11-08 对话定下的方向，尚未开工。
+
 ## 明确未实现
 
 | 缺口 | 现状 |
@@ -40,8 +44,8 @@
 | 读取鉴权 | 没有 token：能连上端口就能写，所以只能绑 `127.0.0.1` |
 | 用户 manifest 入历史 | `registry.json` 在 journal 之外 |
 | 读取鉴权 / H5 机密带 / H6 不可改证明 | 显式 stub，`/v1/health` 会列出这两条 |
-| 执行类能力（跑 argv） | 一个都没有 |
-| Agent runtime（`model.call` / `tool.fetch`） | 注册为 declared-only，`ErrNoImpl` 明确拒绝 |
+| 执行类能力（结构化 argv） | `exec` 只有 `bash -c` 一条外部执行；按 argv 注册的确定性执行一个都没有 |
+| 外部 agent 的模型 / 工具 | `model.call` / `tool.fetch` 只作为外部实体声明（declared-only，`ErrNoImpl`）；真实请求都在外部 |
 
 ## 离可分发还有多远
 

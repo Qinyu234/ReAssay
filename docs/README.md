@@ -11,7 +11,7 @@
 | 00-product | 定位、用户、MVP 硬指标、六阶段路线 |
 | 01-requirements | H1–H7 / X-1…X-14 / R-* |
 | 02-architecture | L0–L6 分层 |
-| 03-kernel | 内核实现与留白（现状真值，Go 侧） |
+| 03-kernel | 执行核心实现与留白（旧名 kernel；现状真值，Go 侧） |
 | 04-design | 装配决策 |
 | 05-module-map | 模块与依赖边界 |
 | 06-interface | 两个接口 |
@@ -23,6 +23,8 @@
 读序：00 → 01 → 02 → 04 → 03。
 
 ## 实现
+
+**边界（2026-11-08）**：agent 与模型调用在外部；内核 = AB / 回测 / 历史回放 / snapshot，不代发外部请求。
 
 2026-11-08：闭环可跑通一次——`POST /v1/replay` 做临时反事实重放（从检查点重放、最多换一句、跑完即弃、不写历史），`POST /v1/backtests` 做配对对照。**没有持久分叉树**：`fork` 指的是能重跑，不是一条可以继续写下去的分支。界面收敛为 **Assay / Edit / Brief 三个**。**统计/实验层整条已剪除**，架构只提供基础 AB 测试（09 记处置）。H5/H6 与读取鉴权是**留空 stub**（已裁决），X-14 现状相反。
 
@@ -40,4 +42,4 @@
 
 `specs/registry-capability-design.md` 是 registry 语义的**唯一权威**（其余 specs 文件仍是历史候选）。
 
-`refactor/` 是**实施依据**（不是判据来源）：[`refactor/2026-11-07-agent-runtime-v1.md`](refactor/2026-11-07-agent-runtime-v1.md) 定义 v0.7 的 agent runtime、数据模型 v3 与 registry 工具化；文首状态表逐条标注已落地 / 未落地。
+`refactor/` 是**实施依据**（不是判据来源）：[`refactor/2026-11-07-agent-runtime-v1.md`](refactor/2026-11-07-agent-runtime-v1.md) 是 v0.7 的原始实施依据（2026-11-08 已把 agent runtime 收窄为外部）；数据模型 v3 与 registry 工具化仍有效，文首状态表逐条标注已落地 / 未落地。
