@@ -226,6 +226,9 @@ func (s *Server) invokeOnActor(inv Invocation, instruction string, args []string
 		Paths:      inv.Paths,
 		At:         s.Now(),
 	}
+	if cap != nil {
+		call.AuthRef = cap.AuthRef
+	}
 
 	// fail records a permitted call that did not happen. The permit is already
 	// history, so the failure is appended beside it rather than replacing it.

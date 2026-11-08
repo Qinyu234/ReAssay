@@ -72,3 +72,20 @@ func TestEveryExternalCapabilityDeclaresIdentity(t *testing.T) {
 		}
 	}
 }
+
+// TestExternalIdentityIsRecordedWithTheCall: the identity is part of history,
+// not just a field on the registration table.
+func TestExternalIdentityIsRecordedWithTheCall(t *testing.T) {
+	server, _ := openTreeServer(t, map[string]string{"a.md": "x\n"})
+	grantManifest(t, server, "exec@v1")
+	runText(t, server, `exec "echo hi"`)
+	for _, c := range server.Journal.Calls() {
+		if c.Capability == "exec" {
+			if c.AuthRef != "local:exec" {
+				t.Fatalf("exec call must record its identity, got %+v", c)
+			}
+			return
+		}
+	}
+	t.Fatal("exec call was not recorded")
+}

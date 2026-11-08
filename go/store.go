@@ -247,15 +247,18 @@ type CallRecord struct {
 	// own trace and has no parent; a composed step names the composite's call as
 	// its parent. Nothing in this build nests yet, but the shape is recorded so a
 	// trace never has to be retro-fitted onto history.
-	TraceID    string   `json:"trace_id,omitempty"`
-	ParentID   string   `json:"parent_id,omitempty"`
-	User       string   `json:"user_id"`
-	Capability string   `json:"capability"`
-	Manifest   string   `json:"manifest"`
-	Paths      []string `json:"paths,omitempty"`
-	Effect     string   `json:"effect"`
-	RuleID     string   `json:"rule_id"`
-	GrantID    string   `json:"grant_id,omitempty"`
+	TraceID    string `json:"trace_id,omitempty"`
+	ParentID   string `json:"parent_id,omitempty"`
+	User       string `json:"user_id"`
+	Capability string `json:"capability"`
+	Manifest   string `json:"manifest"`
+	// AuthRef is the formal identity of an external entity, copied from the
+	// registration. Internal calls leave it empty.
+	AuthRef string   `json:"auth_ref,omitempty"`
+	Paths   []string `json:"paths,omitempty"`
+	Effect  string   `json:"effect"`
+	RuleID  string   `json:"rule_id"`
+	GrantID string   `json:"grant_id,omitempty"`
 	// Code is the failure class: one token from the closed table in retry.go.
 	// A denial records its denial class here too, so "why" is a type in the log
 	// and Detail is prose beside it.
