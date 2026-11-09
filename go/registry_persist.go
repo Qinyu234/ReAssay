@@ -48,7 +48,8 @@ func seedPreRegistry() *Registry {
 		{ID: "tool.fs_read@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "read", Determinism: "pure"}},
 		{ID: "tool.fs_write@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "write", Determinism: "impure", SideEffects: []string{"fs_write"}}},
 		{ID: "ui.assay@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "ui", Determinism: "pure"}},
-		{ID: "model.call@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "model", Determinism: "impure", SideEffects: []string{"model"}}},
+		{ID: "model@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "model", Determinism: "impure", SideEffects: []string{"network"}, Abstraction: "Network event: OpenAI-compatible chat via REASSAY_MODEL_URL"}},
+		{ID: "model.call@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "model", Determinism: "impure", SideEffects: []string{"network"}, Abstraction: "alias id for emission targets; speak model@v1"}},
 	} {
 		r.RegisterPre(m)
 	}

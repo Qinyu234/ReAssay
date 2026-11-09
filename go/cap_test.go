@@ -13,7 +13,7 @@ import (
 
 var wantCapabilities = []string{
 	"read", "list_dir", "stat_path", "stat_blob", "grep", "glob", "exec",
-	"compile", "process",
+	"compile", "process", "model",
 	"write", "write_blob", "edit", "insert", "append",
 	"copy_path", "move_path", "delete_path", "restore_path",
 }
@@ -224,7 +224,7 @@ func TestNoChangeHasNoInverse(t *testing.T) {
 // cannot run from a name nobody ever registered. Both refuse, but a client that
 // cannot tell them apart cannot tell a roadmap from a typo.
 func TestCapabilityForTellsDeclaredFromUnknown(t *testing.T) {
-	if _, err := CapabilityFor("model"); !errors.Is(err, ErrNoImpl) || !strings.Contains(err.Error(), "declared") {
+	if _, err := CapabilityFor("http"); !errors.Is(err, ErrNoImpl) || !strings.Contains(err.Error(), "declared") {
 		t.Fatalf("a declared capability must refuse and say it is declared, got %v", err)
 	}
 	if _, err := CapabilityFor("nope"); !errors.Is(err, ErrNoImpl) || !strings.Contains(err.Error(), "not in the capability table") {

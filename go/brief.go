@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 )
 
 type briefSession struct {
@@ -49,7 +51,8 @@ func (s *Server) briefSessions() []briefSession {
 func (s *Server) buildBriefView(frame int) briefView {
 	total := len(s.Journal.Snapshots())
 	if total == 0 {
-		return briefView{FormatVersion: FormatVersion, ModelLabel: "Human (this build)"}
+		label, wired := briefModelLabel()
+		return briefView{FormatVersion: FormatVersion, ModelLabel: label, ModelWired: wired}
 	}
 	if frame < 0 {
 		frame = 0
@@ -65,15 +68,23 @@ func (s *Server) buildBriefView(frame int) briefView {
 	if len(bf) > 0 {
 		bf[0].Active = true
 	}
+	label, wired := briefModelLabel()
 	return briefView{
 		FormatVersion: FormatVersion,
 		Sessions:      s.briefSessions(),
 		Selected:      frame,
 		SelectedShort: ShortID(s.Journal.Snapshots()[frame].ID),
 		Files:         bf,
-		ModelLabel:    "Human (this build)",
-		ModelWired:    false,
+		ModelLabel:    label,
+		ModelWired:    wired,
 	}
+}
+
+func briefModelLabel() (string, bool) {
+	if url := strings.TrimSpace(os.Getenv("REASSAY_MODEL_URL")); url != "" {
+		return "Network · " + redactURL(url), true
+	}
+	return "scripted / set REASSAY_MODEL_URL", false
 }
 
 func (s *Server) renderBrief(w http.ResponseWriter, r *http.Request) {
@@ -141,9 +152,49 @@ func (s *Server) renderBriefCompose(w http.ResponseWriter, r *http.Request) {
 	text := r.FormValue("message")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w,
-		`<div class="msg"><span class="msg-role you">you</span><span class="msg-text">%s</span></div>`+
-			`<div class="msg"><span class="msg-role sys">system</span><span class="msg-text muted">Delegation is not wired in this build — there is no agent backend to receive it. (stub, like H5/H6)</span></div>`,
+		`<div class="msg"><span class="msg-role you">you</span><span class="msg-text">%s</span></div>`,
 		template.HTMLEscapeString(text))
+
+	// Local face owns the dialog. Lines that look like instructions run as a
+	// scripted agent; otherwise try the Network-event model when configured.
+	lines := trimInstructionList(strings.Split(text, "\n"))
+	scripted := len(lines) > 0
+	for _, line := range lines {
+		if _, err := s.Admit(line); err != nil {
+			scripted = false
+			break
+		}
+	}
+	var report agentReport
+	var err error
+	if scripted {
+		report, _, err = s.runAgent(agentRequest{Planner: "scripted", Instructions: lines, User: "local"})
+	} else if strings.TrimSpace(os.Getenv("REASSAY_MODEL_URL")) != "" {
+		report, _, err = s.runAgent(agentRequest{Planner: "model", Prompt: text, User: "local"})
+	} else {
+		fmt.Fprintf(w,
+			`<div class="msg"><span class="msg-role sys">system</span><span class="msg-text muted">`+
+				`No scripted instructions admitted, and REASSAY_MODEL_URL is unset. `+
+				`Send one instruction per line (e.g. read a.md), or POST /v1/agent/runs.</span></div>`)
+		return
+	}
+	if err != nil && !report.OK && len(report.Steps) == 0 {
+		fmt.Fprintf(w,
+			`<div class="msg"><span class="msg-role sys">system</span><span class="msg-text muted">agent: %s</span></div>`,
+			template.HTMLEscapeString(err.Error()))
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "run %s · planner %s · ok=%v", report.RunID, report.Planner, report.OK)
+	for _, step := range report.Steps {
+		fmt.Fprintf(&b, "\n[%d] %s → %s", step.Index, step.Instruction, step.Effect)
+		if step.Detail != "" {
+			fmt.Fprintf(&b, " (%s)", step.Detail)
+		}
+	}
+	fmt.Fprintf(w,
+		`<div class="msg"><span class="msg-role sys">agent</span><span class="msg-text"><pre class="reader">%s</pre></span></div>`,
+		template.HTMLEscapeString(b.String()))
 }
 
 func (s *Server) renderBriefModel(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +203,11 @@ func (s *Server) renderBriefModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write([]byte(`<span class="muted">not wired — “Human (this build)” is the only actor; no model backend is compiled into this binary.</span>`))
+	if url := strings.TrimSpace(os.Getenv("REASSAY_MODEL_URL")); url != "" {
+		fmt.Fprintf(w, `<span class="muted">Network model · %s</span>`, template.HTMLEscapeString(redactURL(url)))
+		return
+	}
+	w.Write([]byte(`<span class="muted">scripted agent ready · set REASSAY_MODEL_URL for Network model</span>`))
 }
 
 func (s *Server) renderSnapshotFile(w http.ResponseWriter, r *http.Request) {

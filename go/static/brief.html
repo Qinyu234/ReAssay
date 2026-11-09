@@ -45,7 +45,7 @@
     <header class="work-head">
       <div class="kicker">Brief · vibe dialog</div>
       <h1>Talk to the work.</h1>
-      <p class="lede">Not an instruction console and not a second IDE. Freeform chat in a session; tools load when a model is wired. This build has no agent backend — sends stay honest stubs.</p>
+      <p class="lede">Not an instruction console and not a second IDE. One instruction per line runs the scripted agent through the kernel door; set <span class="mono">REASSAY_MODEL_URL</span> for a Network-event model planner.</p>
     </header>
 
     <section class="panel vibe-panel">
@@ -66,7 +66,7 @@
           </div>
         </form>
       </div>
-      <div class="panel-foot">The composer does not write to the journal. With no agent backend, it returns a stub denial — never pretends a model answered.</div>
+      <div class="panel-foot">Scripted lines admit and run through the same door as <span class="mono">POST /v1/agent/runs</span>. Model replies are Network events — never faked when the URL is unset.</div>
     </section>
   </main>
 

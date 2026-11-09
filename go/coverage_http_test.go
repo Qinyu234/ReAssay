@@ -516,7 +516,7 @@ func TestCoverageBriefAndUIBranches(t *testing.T) {
 		{http.MethodGet, "/ui/brief/file", "No such path"},
 		{http.MethodGet, "/ui/brief/file?frame=0&path=nope.md", "No such path"},
 		{http.MethodGet, "/ui/brief/file?frame=0&path=a.md", "reader-head"},
-		{http.MethodGet, "/ui/brief/model", "not wired"},
+		{http.MethodGet, "/ui/brief/model", "REASSAY_MODEL_URL"},
 		{http.MethodGet, "/ui/step?i=-5", "step"},
 		{http.MethodGet, "/ui/step?i=9999", "step"},
 		{http.MethodGet, "/ui/brief/compose", "POST only"},
@@ -550,7 +550,7 @@ func TestCoverageBriefAndUIBranches(t *testing.T) {
 
 	empty := &Server{Journal: &Journal{}}
 	view := empty.buildBriefView(0)
-	if view.FormatVersion != FormatVersion || view.ModelLabel != "Human (this build)" || len(view.Sessions) != 0 {
+	if view.FormatVersion != FormatVersion || !strings.Contains(view.ModelLabel, "REASSAY_MODEL_URL") || len(view.Sessions) != 0 {
 		t.Fatalf("an empty journal must still render a usable brief view, got %+v", view)
 	}
 	if got := empty.stepView(3); got.Total != 0 {

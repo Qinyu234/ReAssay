@@ -21,9 +21,10 @@
 
 ## 生长顺序（机制，非 UI）
 
-1. 钉 Network event 最小信封（含 model 作为模板一例）→ 能发、能记、task 自身回溯不重放对外动作。  
-2. 钉 PG Module 同步点：哪些语句/事务边界写入 journal、Digest 比什么、失败怎么诚实标。  
-3. UI local 保持在脸面；不进本规格的内核清单。
+1. **最小 agent（已落地骨架）**：`POST /v1/agent/runs` — `planner=scripted|model`；每步过 `Admit` + 执行器门。`model` = Network event（`REASSAY_MODEL_URL`）。Brief 本地脸面可投递 scripted 行。  
+2. 钉 Network event 重放范围（task 自身回溯不重放对外动作）与凭证门。  
+3. 钉 PG Module 同步点：哪些语句/事务边界写入 journal、Digest 比什么、失败怎么诚实标。  
+4. UI local 保持在脸面；不进本规格的内核清单。
 
 ## 明确不做（本轮）
 

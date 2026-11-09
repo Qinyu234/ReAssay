@@ -290,7 +290,7 @@ func TestBriefRendersRealSessionsAndReadsFiles(t *testing.T) {
 	}
 }
 
-func TestBriefComposeIsHonestStub(t *testing.T) {
+func TestBriefComposeIsHonestWithoutModelOrScript(t *testing.T) {
 	ts, server := testHTTPServer(t)
 	before := len(server.Journal.Snapshots())
 
@@ -303,11 +303,12 @@ func TestBriefComposeIsHonestStub(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("compose must be 200, got %d", resp.StatusCode)
 	}
-	if !strings.Contains(string(raw), "not wired") {
-		t.Fatalf("compose must say it is not wired, got %q", raw)
+	blob := string(raw)
+	if !strings.Contains(blob, "REASSAY_MODEL_URL") && !strings.Contains(blob, "scripted") {
+		t.Fatalf("compose must explain how to run the agent, got %q", blob)
 	}
 	if after := len(server.Journal.Snapshots()); after != before {
-		t.Fatalf("compose must not write to the journal: %d -> %d", before, after)
+		t.Fatalf("non-instruction compose must not write history: %d -> %d", before, after)
 	}
 }
 
@@ -323,11 +324,11 @@ func TestBriefFileMissingPathShows404Copy(t *testing.T) {
 	}
 }
 
-func TestBriefModelPickerIsStub(t *testing.T) {
+func TestBriefModelPickerNamesScriptedOrNetwork(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	status, body := getRaw(t, ts.URL+"/ui/brief/model")
-	if status != http.StatusOK || !strings.Contains(body, "not wired") {
-		t.Fatalf("model picker must be an honest stub, got %d / %q", status, body)
+	if status != http.StatusOK || !strings.Contains(body, "REASSAY_MODEL_URL") {
+		t.Fatalf("model picker must name the Network config, got %d / %q", status, body)
 	}
 }
 

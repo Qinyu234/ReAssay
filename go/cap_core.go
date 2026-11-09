@@ -212,9 +212,8 @@ type Capability struct {
 // declared keeps the names this build knows but cannot run yet, with the reason.
 // Refusing by name is better than pretending the manifest does not exist.
 var declared = map[string]string{
-	"http":  "no outbound network in this build",
-	"model": "no model backend is compiled in",
-	"ui":    "the UI is a client, not a capability",
+	"http": "no outbound network fetch in this build — use model (Network event) or register later",
+	"ui":   "the UI is a client, not a capability",
 }
 
 // ErrNoImpl means a manifest names an implementation this binary does not

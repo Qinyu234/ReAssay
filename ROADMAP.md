@@ -38,7 +38,8 @@
 | P1 | Registry 可逆空间 | 注册表有 Digest/历史，不只是旁路 `registry.json` | 本轮：journal 为源 + 启动重放 |
 | P1 | Mock 从历史 | 从历史 run 的钉住输入生成实验输入（非统计选优） | 本轮：`GET /v1/mock?run=` |
 | P1 | Assay 四能力面 | 去掉 Task/Policy 产品 chrome | 本轮 |
-| P1 | Network event（含 Model） | 出站效应 = 注册事件入史；`model.call` 当作网络事件模板，去掉假 Model 平面 | 设计已裁（`docs/specs/spaces-v1.md`）；实现未做 |
+| P1 | Network event（含 Model） | 出站效应 = 注册事件入史；`model` = Network（`REASSAY_MODEL_URL`） | 本轮：`cap_model.go` + agent model planner |
+| P1 | 最小 agent | scripted / model planner → 注册指令 → 同一执行器门；`POST /v1/agent/runs` | 本轮：`agent.go`；Brief 可投递 scripted |
 | P1 | DB Module = PostgreSQL | 只 PG；可回溯靠引擎；本系统同步入史 + 对照处理 | 设计已裁；实现未做 |
 | P2 | 分发安全 / 迁移说明 | 见下方「离可分发」 | 未做 |
 
@@ -55,7 +56,8 @@
 | 外来报文适配 | 门只收本系统文法 |
 | 第二个进程服务 | 单 exe；第二个服务晚做 |
 | 读取鉴权 / H5 / H6 证明 | stub |
-| `model.call` / `tool.fetch` | declared-only，`ErrNoImpl`——落地归 **Network event**，不另起 runtime |
+| `tool.fetch`（http） | 仍 declared-only；出站优先走 `model` Network event |
+| 独立 Model 平面 | **不做**——`model@v1` 即 Network |
 
 ## 离可分发还有多远
 

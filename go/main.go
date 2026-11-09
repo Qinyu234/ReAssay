@@ -868,6 +868,10 @@ func (s *Server) handler() http.Handler {
 	// nothing was accepted and there is nothing to record.
 	mux.HandleFunc("/v1/commands", s.handleCommands)
 
+	// Minimal agent: planner → registered instructions → same executor door.
+	// Scripted needs no model; model planner is a Network event (spaces-v1).
+	mux.HandleFunc("/v1/agent/runs", s.handleAgentRuns)
+
 	// A counterfactual replay: one checkpoint, the instructions recorded after
 	// it, and at most one replaced. It reads history and writes none — the two
 	// arms run on scratch journals — so it is safe to call while the server is
