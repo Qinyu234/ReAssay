@@ -266,6 +266,19 @@ type EmissionRecord struct {
 	At       int64  `json:"at"`
 }
 
+// RegisterRecord is a Registration change that entered history. The user table
+// is rebuilt from these on open so registry.json is a cache, not the authority.
+type RegisterRecord struct {
+	V          int      `json:"v"`
+	Kind       string   `json:"kind"`
+	Seq        uint64   `json:"seq,omitempty"`
+	Prev       string   `json:"prev,omitempty"`
+	Action     string   `json:"action"` // register | tombstone | supersede
+	Manifest   Manifest `json:"manifest"`
+	Supersedes string   `json:"supersedes,omitempty"`
+	At         int64    `json:"at"`
+}
+
 // CallRecord is one event in the life of one call: an attempt started, an
 // attempt did not happen, or the call reached a conclusion. Every record of a
 // call carries the same CallID, so the trace is a filter, not a join.
@@ -349,6 +362,7 @@ const (
 	KindConclusion = "conclusion"
 	KindConfirm    = "confirm"
 	KindEmission   = "emission"
+	KindRegister   = "register"
 	KindCommand    = "command"
 	KindCall       = "call"
 )
@@ -394,6 +408,7 @@ type Journal struct {
 	conclusions []ConclusionRecord
 	confirms    []ConfirmRecord
 	emissions   []EmissionRecord
+	registers   []RegisterRecord
 	commands    []CommandRecord
 	calls       []CallRecord
 
@@ -875,6 +890,12 @@ func (j *Journal) index(raw []byte) error {
 			return err
 		}
 		j.emissions = append(j.emissions, record)
+	case KindRegister:
+		var record RegisterRecord
+		if err := json.Unmarshal(raw, &record); err != nil {
+			return err
+		}
+		j.registers = append(j.registers, record)
 	case KindCommand:
 		var record CommandRecord
 		if err := json.Unmarshal(raw, &record); err != nil {
@@ -980,6 +1001,12 @@ func (j *Journal) Emissions() []EmissionRecord {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return append([]EmissionRecord(nil), j.emissions...)
+}
+
+func (j *Journal) Registers() []RegisterRecord {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]RegisterRecord(nil), j.registers...)
 }
 
 func (j *Journal) Calls() []CallRecord {

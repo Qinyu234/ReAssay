@@ -27,21 +27,31 @@
 
 规模：27 个生产文件 10,081 行；41 个测试文件 11,476 行；345 个测试函数 + 9 个 fuzz + 2 个 bench + 27 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
-## 明确未实现
+## 产品缺口（P0 / P1）— 以 `docs/00-product.md` 为准
+
+| 级 | 项 | 目标 | 状态 |
+|---|---|---|---|
+| P0 | 禁自由 exec/bash | 外部用户无壳；任意 `bash -c` 不是产品能力 | 本轮：Exec 拒绝 |
+| P0 | Registration 入史 | 用户注册/墓碑写入 journal（`kind=register`），可回放看见 | 本轮 |
+| P0 | 用户版本可回测 | 用户注册的、带已知 `impl` 的原子能力进入 AB 臂表 | 本轮 |
+| P1 | Registry 可逆空间 | 注册表有 Digest/历史，不只是旁路 `registry.json` | 本轮：journal 为源 + 启动重放 |
+| P1 | Mock 从历史 | 从历史 run 的钉住输入生成实验输入（非统计选优） | 本轮：`GET /v1/mock?run=` |
+| P1 | Assay 四能力面 | 去掉 Task/Policy 产品 chrome | 本轮 |
+| P2 | 分发安全 / 迁移说明 / Brief model | 见下方「离可分发」与工程台账 | 未做 |
+
+## 明确不做 / 工程台账
 
 | 缺口 | 现状 |
 |---|---|
-| 组合 / plan | **已裁定不做**（2026-11-08）：计划就是一组文件操作，不需要设计模块，模型和人都直接写指令。`registry_skel.go` 的复合骨架因此只剩 T3 发射在用 |
-| fork / 分叉树 | **分叉树不做**（2026-11-08）：`journal` 保持单线；fork 的语义由 `/v1/replay` 的临时两臂承担——从检查点重放其后记录的指令，最多换一句，跑完即弃、不写历史。没有「把这条线继续写下去」的持久分支 |
-| AB 跑「缺口」而非「对比」 | 现在产出一张对照 diff 表；要的是 `Gap{Run, ArmA, ArmB, Kind}` 见证 + 异步搜索 |
-| 订阅派发（Bus） | `pending` 投递状态已落地（见上），但还没有订阅者从 `seq` 往后拉：现在靠调用方直接发下一条消息 |
-| 外来报文的适配层 | 门只收本系统的文法：对端要么直接发 `{"instruction":"…"}`，要么自己先拼好文本。没有「外来 JSON → 指令行」的映射（模板），也没有出站 `event` 的订阅者 |
-| 第二个服务 | 只有 fs 一个服务；kernel 仍认 `path` 这个名词（`Change.Path`、`Job.World`） |
-| 读取鉴权 | 没有 token：能连上端口就能写，所以只能绑 `127.0.0.1` |
-| 用户 manifest 入历史 | `registry.json` 在 journal 之外 |
-| 读取鉴权 / H5 机密带 / H6 不可改证明 | 显式 stub，`/v1/health` 会列出这两条 |
-| 执行类能力（跑 argv） | 一个都没有 |
-| Agent runtime（`model.call` / `tool.fetch`） | 注册为 declared-only，`ErrNoImpl` 明确拒绝 |
+| 组合 / plan | **已裁定不做**（2026-11-08） |
+| fork / 分叉树 | **不做**；临时 `/v1/replay` 两臂 |
+| 自由 exec / bash -c | **产品禁止**（见 00）；不是「缺 argv 执行器」 |
+| AB「缺口搜索」 | 对照表已有；Gap 见证 + 异步搜索晚做 |
+| 订阅派发（Bus） | pending 有，无从 seq 拉的订阅者 |
+| 外来报文适配 | 门只收本系统文法 |
+| 第二个进程服务 | 单 exe；第二个服务晚做 |
+| 读取鉴权 / H5 / H6 证明 | stub |
+| Agent runtime（`model.call` / `tool.fetch`） | declared-only，`ErrNoImpl` |
 
 ## 离可分发还有多远
 

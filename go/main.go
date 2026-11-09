@@ -84,7 +84,11 @@ func OpenServer(root, worldDir string, now func() int64) (*Server, error) {
 
 	reg := seedPreRegistry()
 	regPath := filepath.Join(root, "registry.json")
-	if err := reg.LoadUser(regPath); err != nil {
+	// Journal register records are the authority for the user table. The JSON
+	// file is only a cache for empty journals / older states.
+	if regs := journal.Registers(); len(regs) > 0 {
+		reg.ApplyRegisters(regs)
+	} else if err := reg.LoadUser(regPath); err != nil {
 		return nil, fmt.Errorf("registry load: %w", err)
 	}
 	server.Registry = reg
@@ -198,7 +202,11 @@ func (s *Server) runBacktest(request backtestRequest) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	variant, err := LookupVariant(request.Variant)
+	reg := s.Registry
+	if reg == nil {
+		reg = preManifests
+	}
+	variant, err := reg.LookupVariant(request.Variant)
 	if err != nil {
 		return Report{}, err
 	}
@@ -218,7 +226,7 @@ func (s *Server) runBacktest(request backtestRequest) (Report, error) {
 		snapshot = found
 	}
 
-	baselineVariant, err := LookupVariant(BaselineVariant)
+	baselineVariant, err := reg.LookupVariant(BaselineVariant)
 	if err != nil {
 		return Report{}, err
 	}
@@ -682,8 +690,13 @@ func (s *Server) handler() http.Handler {
 	})
 
 	mux.HandleFunc("/v1/variants", func(w http.ResponseWriter, _ *http.Request) {
-		rows := make([]map[string]string, 0, len(Variants()))
-		for _, variant := range Variants() {
+		reg := s.Registry
+		if reg == nil {
+			reg = preManifests
+		}
+		arms := reg.arms()
+		rows := make([]map[string]string, 0, len(arms))
+		for _, variant := range arms {
 			rows = append(rows, map[string]string{
 				"name":       variant.Name,
 				"capability": variant.Capability,
@@ -693,6 +706,53 @@ func (s *Server) handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"baseline": BaselineVariant,
 			"variants": rows,
+		})
+	})
+
+	// Mock inputs from a historical run: pin set for controlled experiments.
+	// Not statistical selection — just reusable history (00 Mock).
+	mux.HandleFunc("/v1/mock", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET only"})
+			return
+		}
+		runID := strings.TrimSpace(r.URL.Query().Get("run"))
+		runs := s.Journal.Runs()
+		var found *RunRecord
+		if runID == "" {
+			if len(runs) == 0 {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "no runs"})
+				return
+			}
+			found = &runs[len(runs)-1]
+		} else {
+			for i := range runs {
+				if runs[i].RunID == runID {
+					found = &runs[i]
+					break
+				}
+			}
+			if found == nil {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "run not found"})
+				return
+			}
+		}
+		pins := make([]map[string]string, 0, len(found.Samples))
+		for _, sample := range found.Samples {
+			pins = append(pins, map[string]string{
+				"key": sample.Key,
+				"in":  sample.In,
+				"out": sample.Out,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"run_id":        found.RunID,
+			"checkpoint":    found.Checkpoint,
+			"tool":          found.Tool,
+			"mode":          found.Mode,
+			"input_origin":  found.InputOrigin,
+			"pins":          pins,
+			"note":          "historical observations reused as mock inputs; not a selection verdict",
 		})
 	})
 

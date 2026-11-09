@@ -69,51 +69,16 @@
     </section>
 
     <section class="block cap-block">
-      <p class="cap-label">04 · scheme hooks</p>
-      <h2>Task set {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
-      <p class="block-note">External strategy hooks only. Not a product Goal/Eval/Policy surface — statistical selection was cut (09).</p>
+      <p class="cap-label">04 · evidence</p>
+      <h2>Evidence &amp; mock</h2>
+      <p class="block-note">Reports attribute only — never select. Mock inputs come from history via <code>GET /v1/mock</code> (pinned observations), not a Task/Policy console.</p>
       {{if .Fixtures}}
-      <div class="fx-list">
-        {{range .Data.Tasks}}
-        <div class="fx-row">
-          <span class="fx-id">{{.ID}}</span>
-          <span class="fx-label">{{.Label}}</span>
-          <span class="tag {{.Status}}">{{.Status}}</span>
-        </div>
-        {{end}}
+      <p class="fx-note">{{fixtureNotice}} Display-only planning leftovers (not product): Task set / Dimensions / Policy were cut.</p>
+      <div class="fx-list" hidden aria-hidden="true">
+        {{range .Data.Tasks}}<span>{{.ID}}</span>{{end}}
+        {{range .Data.Dimensions}}<span>{{.Values}}</span>{{end}}
+        {{range .Data.Policy}}<span>{{.Value}}</span>{{end}}
       </div>
-      <p class="fx-note">{{fixtureNotice}}</p>
-      {{else}}
-      <div class="panel-empty"><span class="stage-chip">cut</span> No task set yet.<br><span class="muted">Callers own Task / Composition; the kernel does not.</span></div>
-      {{end}}
-    </section>
-
-    <section class="block">
-      <h2>Dimensions {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
-      <p class="block-note">Axes that may vary in a scheme. Empty until a caller supplies them.</p>
-      {{if .Fixtures}}
-      <table class="compact fx-table">
-        <thead><tr><th>axis</th><th>values</th><th>mode</th></tr></thead>
-        <tbody>{{range .Data.Dimensions}}<tr>
-          <td>{{.Name}}</td><td class="muted">{{.Values}}</td><td><span class="tag {{.Mode}}">{{.Mode}}</span></td>
-        </tr>{{end}}</tbody>
-      </table>
-      <p class="fx-note">{{fixtureNotice}}</p>
-      {{else}}
-      <div class="panel-empty"><span class="stage-chip">cut</span> No dimensions yet.<br><span class="muted">Only the closed variant table varies anything today.</span></div>
-      {{end}}
-    </section>
-
-    <section class="block">
-      <h2>Policy {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
-      <p class="block-note">Optimization policy over tasks and eval — display hooks only.</p>
-      {{if .Fixtures}}
-      <table class="kv compact fx-table">
-        <tbody>{{range .Data.Policy}}<tr><th>{{.Key}}</th><td>{{.Value}}</td></tr>{{end}}</tbody>
-      </table>
-      <p class="fx-note">{{fixtureNotice}}</p>
-      {{else}}
-      <div class="panel-empty"><span class="stage-chip">cut</span> No policy surface.<br><span class="muted">Evidence only; never a selection verdict.</span></div>
       {{end}}
     </section>
 
@@ -124,7 +89,7 @@
 
     <section class="block">
       <h2>Registry</h2>
-      <p class="block-note">Merged pre ∪ user ({{len .RegistryList}} entries). Registration is the version boundary — append-only, never silent replace.</p>
+      <p class="block-note">Merged pre ∪ user ({{len .RegistryList}} entries). Registration enters the journal; append-only, never silent replace.</p>
     </section>
   </aside>
 

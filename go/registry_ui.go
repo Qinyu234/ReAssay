@@ -226,7 +226,17 @@ func (s *Server) tombstoneEntry(w http.ResponseWriter, r *http.Request) {
 	view := s.assayView()
 	s.Registry.persistMu.Lock()
 	defer s.Registry.persistMu.Unlock()
-	if err := s.mutate(func() error { return s.Registry.TombstoneUser(id) }); err != nil {
+	m, _ := s.Registry.GetUser(id)
+	if err := s.mutate(func() error {
+		if err := s.Registry.TombstoneUser(id); err != nil {
+			return err
+		}
+		m.Tombstone = true
+		return s.Journal.Append(RegisterRecord{
+			V: FormatVersion, Kind: KindRegister, Action: "tombstone",
+			Manifest: m, At: s.Now(),
+		})
+	}); err != nil {
 		view.RegistryMsg = err.Error()
 		view.RegistryOK = false
 		s.renderHTML(w, "registry", view)
@@ -239,7 +249,7 @@ func (s *Server) tombstoneEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.appendConfirm(ConfirmRecord{Template: id, Decision: "tombstone", Note: "kept, not erased"})
-	view.RegistryMsg = "tombstoned " + id + " (kept in registry.json, not erased)"
+	view.RegistryMsg = "tombstoned " + id + " (journal + registry.json; not erased)"
 	view.RegistryOK = true
 	s.renderHTML(w, "registry", view)
 }
@@ -279,6 +289,7 @@ func (s *Server) doRegister(r *http.Request, authConfirm string) (string, bool, 
 		}
 	}
 
+	impl := strings.TrimSpace(r.FormValue("impl"))
 	m := Manifest{
 		ID:              id,
 		ContractVersion: version,
@@ -288,6 +299,7 @@ func (s *Server) doRegister(r *http.Request, authConfirm string) (string, bool, 
 		Supersedes:      supersedes,
 		Body: Body{
 			Kind:        kind,
+			Impl:        impl,
 			Params:      parseParams(r.FormValue("params")),
 			Abstraction: strings.TrimSpace(r.FormValue("abstraction")),
 			Channel:     strings.TrimSpace(r.FormValue("channel")),
@@ -308,7 +320,19 @@ func (s *Server) doRegister(r *http.Request, authConfirm string) (string, bool, 
 	}
 	s.Registry.persistMu.Lock()
 	defer s.Registry.persistMu.Unlock()
-	if err := s.mutate(func() error { return s.Registry.Commit(m, supersedes) }); err != nil {
+	action := "register"
+	if supersedes != "" {
+		action = "supersede"
+	}
+	if err := s.mutate(func() error {
+		if err := s.Registry.Commit(m, supersedes); err != nil {
+			return err
+		}
+		return s.Journal.Append(RegisterRecord{
+			V: FormatVersion, Kind: KindRegister, Action: action,
+			Manifest: m, Supersedes: supersedes, At: s.Now(),
+		})
+	}); err != nil {
 		return err.Error(), false, ""
 	}
 	if err := s.mutate(func() error { return s.Registry.SaveUser(s.RegistryPath) }); err != nil {
