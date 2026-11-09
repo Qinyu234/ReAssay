@@ -21,7 +21,7 @@ fi
 export GOCACHE="${GOCACHE:-$ROOT/.tools/gocache}" \
        GOPATH="${GOPATH:-$ROOT/.tools/gopath}" \
        GOTMPDIR="${GOTMPDIR:-$ROOT/.tools/gotmp}" \
-       GOPROXY=off CGO_ENABLED=0 GOFLAGS=-buildvcs=false
+       GOPROXY=off CGO_ENABLED=0 GOFLAGS="-buildvcs=false -mod=vendor"
 mkdir -p "$GOCACHE" "$GOPATH" "$GOTMPDIR"
 cd "$ROOT/go"
 
@@ -31,6 +31,6 @@ echo "== gate: contract tests =="
 TMP="$GOTMPDIR" TEMP="$GOTMPDIR" "$GO" test ./...
 
 echo "== build =="
-"$GO" build -buildvcs=false -o reassay.exe .
+"$GO" build -buildvcs=false -mod=vendor -o reassay.exe .
 ls -lh reassay.exe
 echo "built $ROOT/go/reassay.exe"

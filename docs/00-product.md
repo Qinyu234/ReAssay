@@ -37,19 +37,21 @@
 
 演进路线以根目录 [ROADMAP.md](../ROADMAP.md) 为准（**Assay → Edit（VS Code）→ Brief**，Go 主干）；本文件只保留定位、判据与 MVP 硬指标。
 
-**当前载体**：`go/` 单 exe、纯标准库、`go:embed` UI。服务边界按执行责任 / 资源所有权 / 权限 / 并发 / 生命周期划分；微服务是并发与隔离的可选载体，不是项目目标。第二个独立服务尚未实现。
+**当前载体**：`go/` 单 exe、`go:embed` UI。除对象压缩外以标准库为主（唯一允许的压缩依赖见 04）。服务边界按执行责任 / 资源所有权 / 权限 / 并发 / 生命周期划分；微服务是并发与隔离的可选载体，不是项目目标。第二个独立服务尚未实现。
 
-**产品面**：Assay / Edit / Brief 三脸。当前实现为 Go + htmx（服务端驱动、零前端构建）；HTMX 是实现选择，不是与 Registration / History 同级的架构原则。
+**产品面**：Assay / Edit / Brief 三脸（规格见 [`design/faces.md`](design/faces.md)）。当前实现为 Go + htmx；HTMX 是实现选择，不是与 Registration / History 同级的架构原则。
 
 **闭环落点**：`go/store.go`（内容寻址 + append-only 日志）、`go/exec.go`（每步一条指令、一次授权、一帧）、`go/backtest.go`（同 checkpoint + pin 输入 + 换版本 → 重跑 → diff → 只归因）。HTTP：`POST /v1/backtests`、`POST /v1/commands`、`POST /v1/replay`。
 
-**历史与可逆**：Forward / Backward / Event 只追加、不覆盖。可逆性如实区分：严格逆操作、补偿操作、可重放操作、不可逆（如 `External` exec）。写能力在注册时声明逆元，并以同一文法的指令文本记入帧。
+**历史与可逆**：Forward / Backward / Event 只追加、不覆盖。可逆性如实区分：严格逆操作、补偿操作、可重放操作、不可逆（如 `External` exec）。写能力在注册时声明逆元，并以同一文法的指令文本记入帧。记录 id 用 **HLC** 指认；**序只用 `seq`**。
+
+**可逆空间 ≠ 仅 Filesystem**：Filesystem 是第一个 `Module`，不是宇宙。每个可逆空间自有名词、状态、Forward/Backward 与 Digest；中心只调模块契约。Journal 是「记录的记录」——执行事实与（目标态下的）Registration 变更都入史。实体注册枚举与装配见 [`04-design.md`](04-design.md)。
 
 **Mock**：根据历史 Event / Forward / Backward 生成可控实验输入，并区分历史观测、Mock、重新采集的外部输入。统计选优层已剪除（见 09）；当前机制面是配对 backtest + 反事实 replay，不做 PASS/选优结论。
 
 **fork 的形态**：反事实重放——从检查点重放记录下来的指令，最多换掉一句，两臂逐步比较世界，差异归因到第一处不同的步。没有持久分叉树。可换的东西仍只有本仓库注册的版本；接自己的工具记在 ROADMAP。
 
-**Filesystem（及同类资源服务）**：机制，不是策略。提供有限 FS 指令、Registration、资源状态、权限隔离、Forward/Backward/Event、可恢复与可追溯。不理解 Task / Composition / Agent 工作流 / 外部策略。外部用自己的脚本、Agent 或程序组织调用。
+**Filesystem（及同类资源服务）**：机制，不是策略。提供有限指令、Registration、资源状态、权限隔离、Forward/Backward/Event、可恢复与可追溯。不理解 Task / Composition / Agent 工作流 / 外部策略。外部用自己的脚本、Agent 或程序组织调用。
 
 两条不肯让步：配对必须真的成对（同 checkpoint、同任务）；`Conclusion.claim` 拒绝 `selection`——运行时只给证据，不给「该选哪个」。
 

@@ -1,13 +1,13 @@
 # Roadmap
 
-更新 2026-11-08。**`go/` 是唯一活跃主干**：单 exe、纯标准库、无 npm、无 Python、无构建步骤。
+更新 2026-11-09。**`go/` 是唯一活跃主干**：单 exe、无 npm、无 Python、无构建步骤。标准库为主；**唯一允许的非标准库依赖**是对象压缩 `github.com/klauspost/compress/zstd`（vendor 进 `go/vendor/`，见 04）。
 上一代实现（Python 内核、TS 前端、Electron/Wails 桌面壳、脚本）冻结在 `archive/*.tar.gz`，取回方式见 [`archive/MANIFEST.md`](archive/MANIFEST.md)；v0.6 的旧路线图归档为 [`docs/archive/2026-11-08-roadmap-v0.6.md`](docs/archive/2026-11-08-roadmap-v0.6.md)（其中 138 个契约测试、v2 存储、`web/` `desktop/` 在库等描述均已失效）。
 
 ## 已实现
 
 | 面 | 落点 | 判据 |
 |---|---|---|
-| 历史 | `store.go`：`format.json`（v3）+ `journal.jsonl`（逐行 `seq` + `prev` 哈希链）+ `objects/<sha256>` | 断链即 `Verify` 报错；重开回放得到同一个世界 |
+| 历史 | `store.go`：`format.json`（v3）+ `journal.jsonl`（逐行 `seq` + `prev` 哈希链）+ `objects/<sha256>`（**zstd 载荷**，寻址=明文哈希；裸对象仍可读） | 断链即 `Verify` 报错；重开回放得到同一个世界；`store_object_test.go` 钉压缩与兼容 |
 | 世界 | `world_disk.go`：`-world` 就是一棵真实目录（默认 `<exe>/user/<project>/`）；递归导入、按 `.gitignore` 过滤、跳过隐藏名与非文本；提交的帧写穿到磁盘 | `write` 之后磁盘上确实变了；`delete_path` 真的删掉；磁盘上的外部改动让 `write` 报 `conflict` 而不是被覆盖；`read` / 重放仍只读记录下来的字节 |
 | 执行 | `cap_exec.go`：`exec "<command>" [@timeout=seconds]`，`bash -c` 在世界根里跑；记录退出码、耗时、输出（首尾各 1.5 KB）、以及它改动的文件（成帧，`External`，无逆元） | 会跑的原子显式声明 `External`：帧由 `commitObserved` 落库（不重写磁盘）；`exit=3` 照实报；超时被杀并说明；没有根目录时拒绝 |
 | 模块 | `module.go`：五个方法的契约（Name / Validate / Snapshot / Apply / Digest）；fs 是第一个模块；中心只调契约，不认 `path`、不碰磁盘、不构造逆元 | `module_test.go`：相同状态摘要相同、改一步摘要就变；中心文件里搜不到 `checkWorldPath` / `filepath.` / `os.` / `.Inverse(`；逆元文本由能力产生、执行器只记录 |
