@@ -13,6 +13,7 @@ import (
 
 var wantCapabilities = []string{
 	"read", "list_dir", "stat_path", "stat_blob", "grep", "glob", "exec",
+	"compile", "process",
 	"write", "write_blob", "edit", "insert", "append",
 	"copy_path", "move_path", "delete_path", "restore_path",
 }
@@ -92,6 +93,10 @@ func TestTranslateRejectsMalformedRequests(t *testing.T) {
 		{"move_path", []string{"a"}, "move_path needs a destination"},
 		{"delete_path", []string{"a", "b"}, "delete_path takes one path"},
 		{"restore_path", nil, "restore_path needs a path"},
+		{"compile", nil, "compile needs a script path"},
+		{"compile", []string{"a", "b"}, "compile takes one path"},
+		{"process", nil, "process needs an artifact"},
+		{"process", []string{"a", "b"}, "process takes one artifact"},
 	}
 	for _, tc := range cases {
 		cap, err := CapabilityFor(tc.cap)

@@ -74,21 +74,21 @@ func (m *fsModule) Digest(files map[string]string) (string, error) {
 // fsDefault is the module a bare Server gets: no root, no disk, key rules only.
 var fsDefault = &fsModule{}
 
-// Run executes one shell command in the module's root and returns its combined
-// output and exit code. It is the only place the runtime starts a process.
-//
-// bash -c, not bash -lc: a login shell reads the operator's profile, which makes
-// the same instruction behave differently on two machines. The command itself can
-// still source whatever it needs.
-func (m *fsModule) Run(command string, timeout time.Duration) (string, int, error) {
+// RunArgv starts argv[0] with the remaining arguments in the module's root.
+// It is the only place the runtime starts a process. Callers must pass a fixed
+// executable plus registered inputs — never a free shell string via bash -c.
+func (m *fsModule) RunArgv(argv []string, timeout time.Duration) (string, int, error) {
 	if m.Root == "" {
 		return "", 0, fmt.Errorf("%w: no root to run in", ErrNoImport)
 	}
+	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+		return "", 0, fmt.Errorf("process: empty argv")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := osexec.CommandContext(ctx, shellPath(), "-c", command)
+	cmd := osexec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = m.Root
-	// A killed shell can leave a child holding the pipe; WaitDelay stops the
+	// A killed process can leave a child holding the pipe; WaitDelay stops the
 	// wait from outliving the timeout by that child's whole runtime.
 	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.CombinedOutput()

@@ -37,6 +37,8 @@ func seedPreRegistry() *Registry {
 		{ID: "grep@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "grep", Determinism: "pure", Abstraction: "line search over the committed world; output capped for an agent"}},
 		{ID: "glob@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "glob", Determinism: "pure", Abstraction: "path match over the committed world; a glob, not a regex"}},
 		{ID: "exec@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "exec", Determinism: "impure", SideEffects: []string{"process", "fs_write"}, Abstraction: "refused: free bash -c forbidden; path is FS-registered script → Compiler → Process"}},
+		{ID: "compile@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "compile", Determinism: "pure", Abstraction: "FS-registered script → content-addressed Compiler artifact"}},
+		{ID: "process@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "process", Determinism: "impure", SideEffects: []string{"process", "fs_write"}, Abstraction: "run a Compiler artifact in the world root; observe exit/output/changes"}},
 
 		// The alias tier: names a client may speak before the host ships the real
 		// thing. fetch/ui/model name an impl the table does not carry, so they

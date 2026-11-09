@@ -6,8 +6,7 @@ import (
 
 // exec used to run bash -c in the world root. Free shell is not a product
 // capability (docs/00-product.md). The allowed path is: script registered on
-// FS → registered instruction → Compiler → run binary via Process. Until those
-// services exist, this capability still parses old text but Exec refuses.
+// FS → compile → process. This capability still parses old text but Exec refuses.
 
 func init() {
 	registerCapability("exec", &Capability{

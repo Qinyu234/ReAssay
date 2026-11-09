@@ -9,7 +9,7 @@
 |---|---|---|
 | 历史 | `store.go`：`format.json`（v3）+ `journal.jsonl`（逐行 `seq` + `prev` 哈希链）+ `objects/<sha256>`（**zstd 载荷**，寻址=明文哈希；裸对象仍可读） | 断链即 `Verify` 报错；重开回放得到同一个世界；`store_object_test.go` 钉压缩与兼容 |
 | 世界 | `world_disk.go`：`-world` 就是一棵真实目录（默认 `<exe>/user/<project>/`）；递归导入、按 `.gitignore` 过滤、跳过隐藏名与非文本；提交的帧写穿到磁盘 | `write` 之后磁盘上确实变了；`delete_path` 真的删掉；磁盘上的外部改动让 `write` 报 `conflict` 而不是被覆盖；`read` / 重放仍只读记录下来的字节 |
-| 执行 | `cap_exec.go`：`exec "<command>" [@timeout=seconds]`，`bash -c` 在世界根里跑；记录退出码、耗时、输出（首尾各 1.5 KB）、以及它改动的文件（成帧，`External`，无逆元） | 会跑的原子显式声明 `External`：帧由 `commitObserved` 落库（不重写磁盘）；`exit=3` 照实报；超时被杀并说明；没有根目录时拒绝 |
+| 执行 | 自由 `exec` 拒绝；合法路径 `compile "<script>"` → `process "<artifact>" [@timeout=…]`（`cap_compile.go` / `cap_process.go`）：制品内容寻址，Process 用固定解释器跑文件路径（非 `bash -c`），效应 `External` 入史 | 会跑的原子显式声明 `External`：帧由 `commitObserved` 落库；超时被杀并说明；没有根目录时拒绝 |
 | 模块 | `module.go`：五个方法的契约（Name / Validate / Snapshot / Apply / Digest）；fs 是第一个模块；中心只调契约，不认 `path`、不碰磁盘、不构造逆元 | `module_test.go`：相同状态摘要相同、改一步摘要就变；中心文件里搜不到 `checkWorldPath` / `filepath.` / `os.` / `.Inverse(`；逆元文本由能力产生、执行器只记录 |
 | 变更 | 每帧 `forward` / `backward` 两列 diff + `backward_cmd`（可重放的逆元指令文本）；只有 seed 与 checkpoint 存全量 | `inverse_test.go`：9 个会改世界的原子、15 个场景，逐条「跑正向 → 从记录里取逆元文本 → 解析成指令 → 再跑 → 世界逐字节回到原样」 |
 | 文法 | `command.go`：指令文本 → 调用的唯一解析器，外加唯一的门 `Admit`（引号/转义/`@key=value`/`@manifest=<id>`），编辑器的 undo 也靠它把 `backward_cmd` 送回执行器 | 解析不回来即 `bad_instruction`；拼错的 flag 被拒而不是被忽略；能指定的版本只有该词已有的那些，且照常按版本授权；系统自己写出的逆元文本也要过同一道门 |
@@ -31,8 +31,8 @@
 
 | 级 | 项 | 目标 | 状态 |
 |---|---|---|---|
-| P0 | 禁自由 exec/bash | 禁止指令即 shell；合法路径＝FS 注册脚本→注册指令→Compiler→Process 跑二进制 | 本轮：Exec 拒绝；Compiler/Process 未实现 |
-| P1 | Compiler + Process | 注册服务：编译制品内容寻址；进程受控跑、效应入史 | 未做 |
+| P0 | 禁自由 exec/bash | 禁止指令即 shell；合法路径＝FS 注册脚本→注册指令→Compiler→Process 跑二进制 | 本轮：Exec 拒绝 |
+| P1 | Compiler + Process | 注册指令 `compile` / `process`：制品内容寻址；进程受控跑、效应入史 | 本轮：脚本制品 + bash 文件路径（非 `-c`） |
 | P0 | Registration 入史 | 用户注册/墓碑写入 journal（`kind=register`），可回放看见 | 本轮 |
 | P0 | 用户版本可回测 | 用户注册的、带已知 `impl` 的原子能力进入 AB 臂表 | 本轮 |
 | P1 | Registry 可逆空间 | 注册表有 Digest/历史，不只是旁路 `registry.json` | 本轮：journal 为源 + 启动重放 |
@@ -46,7 +46,7 @@
 |---|---|
 | 组合 / plan | **已裁定不做**（2026-11-08） |
 | fork / 分叉树 | **不做**；临时 `/v1/replay` 两臂 |
-| 自由 exec / bash -c | **产品禁止**（见 00）；合法替代是「注册脚本→Compiler→Process」，不是补一个 argv 壳 |
+| 自由 exec / bash -c | **产品禁止**（见 00）；合法替代是 `compile` + `process`，不是补一个 argv 壳 |
 | AB「缺口搜索」 | 对照表已有；Gap 见证 + 异步搜索晚做 |
 | 订阅派发（Bus） | pending 有，无从 seq 拉的订阅者 |
 | 外来报文适配 | 门只收本系统文法 |
