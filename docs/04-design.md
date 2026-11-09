@@ -26,24 +26,25 @@ time travel 是脊柱（第一公民）：每一步都要能指认、能逆序�
 
 Filesystem 是第一个可逆空间，**不是唯一空间**。细则见 [`specs/spaces-v1.md`](specs/spaces-v1.md)。
 
-- **可逆空间** = 已注册的 `Module`（`Name` / `Validate` / `Snapshot` / `Apply` / `Digest`）。中心不解释键义、不碰磁盘、不构造逆元。FS 已编译；其余按同一契约扩展。
+- **可逆空间** = 已注册的 `Module` 种类 + **可建立的命名实体实例**（`Name` / `Validate` / `Snapshot` / `Apply` / `Digest`，按实例隔离）。中心不解释键义、不碰磁盘、不构造逆元。`fs` 是种类；`fs1`/`fs2`/`fs3` 是实例——**禁止只有一个匿名世界**（否则扩展与模型跨实体沟通都会断）。细则见 [`specs/spaces-v1.md`](specs/spaces-v1.md)。
 - **可逆性四类**（如实声明，不假装全可逆）：严格逆 · 补偿 · 可重放 · 不可逆。
 - **Journal = 记录的记录**：调用、许可、帧、结论只追加。Registration 变更亦入 journal（`kind=register`）。
-- **实体注册（v1 枚举）**：Capability/Manifest · Module · Actor · Grant · Compiler / Process · **DB（PostgreSQL only）** · **Network event**（含 Model）。注册 ≠ 授权；版本边界是 Registration。
+- **实体注册（v1 枚举）**：Capability/Manifest · **Module 实体实例** · Actor · Grant · Compiler / Process · **DB（PostgreSQL only）** · **Network event**（含 Model）。注册 ≠ 授权；版本边界是 Registration。
 - **不注册为内核实体**：Task、Composition、外部工作流策略；**不设独立 Model 平面**；**不设内核 local 事件总线**（local 归 UI）。
 - **外部运行（替代自由 exec）**：FS 登记脚本 → 注册指令 `compile` → 内容寻址制品 → 注册指令 `process` 跑制品并入史。中间没有「指令即 shell」。自由 `bash -c` 永不为产品门；`exec` 仍解析后拒绝。
 
 #### 第二批空间 / 通道（2026-11-09 产品裁决）
 
+0. **命名实体可建**：同 kind 多实例（`fs1`…）；指令与 grant 必须能寻址实体；跨实体沟通只走注册指令/事件。  
 1. **DB = PostgreSQL only**。可回溯默认信任 PG（WAL / PITR）；ReAssay 做 **同步入史 + 对照所需处理**，不重做数据库时间旅行，也不接别的 SQL 方言。  
 2. **Network = event**。出站效应只走注册事件模板入史；不多管协议产品化。  
 3. **Local = UI**。Brief / Edit / Assay 自管；内核不管 UI 以外的 local。  
 4. **Model = Network**。`model.call` 是网络事件模板的一种，不是单独服务抽象。
 
-生长顺序：最小内核 → 快照与授权 → 闭环（fork 由 `/v1/replay` 的临时重放承担）→ **Network event（含 model）→ PG Module 同步** → 分发。统计口径已剪除，见 09。每加一步先问 00 的「是否让闭环更可信或覆盖更广」。
+生长顺序：最小内核 → 快照与授权 → 闭环（fork 由 `/v1/replay` 的临时重放承担）→ **最小 agent → 命名实体（fs1/fs2/…）→ Network/PG 实例** → 分发。统计口径已剪除，见 09。每加一步先问 00 的「是否让闭环更可信或覆盖更广」。
 
 ## 分支细节
 
 L5 曾用 PostgreSQL 当**本系统台账后端**（`SKIP LOCKED` 取件等），**该用法已于 2026-11-04 删除**——journal 仍是 JSONL + objects。今日裁决中的 PG 是**对外的 DB 可逆空间**，与复活 L5 台账不是同一件事。生长顺序、人类核对项、验证平面细节见历史版本（git）。
 
-**2026-11-09**：写入可逆空间 / 实体注册目标；对象库改为 zstd 载荷 + 明文哈希寻址；HLC 指认 / `seq` 排序写入本表；钉 DB=PG / Network=event / Local=UI / Model=Network。
+**2026-11-09**：写入可逆空间 / 实体注册目标；对象库改为 zstd 载荷 + 明文哈希寻址；HLC 指认 / `seq` 排序写入本表；钉 DB=PG / Network=event / Local=UI / Model=Network；钉 **Kind≠单例、可建 fs1/fs2/fs3**。

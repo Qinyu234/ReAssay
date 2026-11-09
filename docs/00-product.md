@@ -56,7 +56,7 @@
 
 **历史与可逆**：Forward / Backward / Event 只追加、不覆盖。可逆性如实区分：严格逆操作、补偿操作、可重放操作、不可逆（如 `External` exec）。写能力在注册时声明逆元，并以同一文法的指令文本记入帧。记录 id 用 **HLC** 指认；**序只用 `seq`**。
 
-**可逆空间 ≠ 仅 Filesystem**：Filesystem 是第一个 `Module`，不是宇宙。每个可逆空间自有名词、状态、Forward/Backward 与 Digest；中心只调模块契约。Journal 是「记录的记录」——执行事实与 Registration 变更都入史。第二批裁决（PG-only DB、Network=event、Local=UI、Model=Network）见 [`04-design.md`](04-design.md) 与 [`specs/spaces-v1.md`](specs/spaces-v1.md)。
+**可逆空间 ≠ 仅 Filesystem**：Filesystem 是第一个 `Module` **种类**，不是宇宙，也不是单例。必须能登记命名实体（`fs1` / `fs2` / `fs3`…）；每个实体自有状态、Forward/Backward 与 Digest；Agent/Model 跨实体沟通靠显式寻址，不靠匿名全局世界。Journal 是「记录的记录」——执行事实与 Registration 变更都入史。第二批裁决见 [`04-design.md`](04-design.md) 与 [`specs/spaces-v1.md`](specs/spaces-v1.md)。
 
 **Mock**：根据历史 Event / Forward / Backward 生成可控实验输入，并区分历史观测、Mock、重新采集的外部输入。统计选优层已剪除（见 09）；当前机制面是配对 backtest + 反事实 replay，不做 PASS/选优结论。
 

@@ -40,7 +40,8 @@
 | P1 | Assay 四能力面 | 去掉 Task/Policy 产品 chrome | 本轮 |
 | P1 | Network event（含 Model） | 出站效应 = 注册事件入史；`model` = Network（`REASSAY_MODEL_URL`） | 本轮：`cap_model.go` + agent model planner |
 | P1 | 最小 agent | scripted / model planner → 注册指令 → 同一执行器门；`POST /v1/agent/runs` | 本轮：`agent.go`；Brief 可投递 scripted |
-| P1 | DB Module = PostgreSQL | 只 PG；可回溯靠引擎；本系统同步入史 + 对照处理 | 设计已裁；实现未做 |
+| P0 | 命名实体实例 | 可登记 `fs1`/`fs2`/…（及后续 `pg1`）；指令与 grant 可寻址；同 kind 多实例隔离 Digest | 设计已裁（spaces-v1 §实体）；实现未做——现状仍单 `World.Mod` |
+| P1 | DB Module = PostgreSQL | 只 PG；可回溯靠引擎；本系统同步入史 + 对照处理；实例名如 `pg1` | 设计已裁；实现未做 |
 | P2 | 分发安全 / 迁移说明 | 见下方「离可分发」 | 未做 |
 
 ## 明确不做 / 工程台账
@@ -51,6 +52,7 @@
 | fork / 分叉树 | **不做**；临时 `/v1/replay` 两臂 |
 | 自由 exec / bash -c | **产品禁止**（见 00）；合法替代是 `compile` + `process`，不是补一个 argv 壳 |
 | 多 DB 方言 / 独立 Model 平面 / 内核 local 总线 | **已裁定不做**（2026-11-09，见 spaces-v1）：DB=PG only；Model⊂Network event；Local=UI |
+| 无名字的第二世界 | **不做**——扩展必须是注册实体（`fs2`），禁止旁路偷挂目录 |
 | AB「缺口搜索」 | 对照表已有；Gap 见证 + 异步搜索晚做 |
 | 订阅派发（Bus） | pending 有，无从 seq 拉的订阅者 |
 | 外来报文适配 | 门只收本系统文法 |
