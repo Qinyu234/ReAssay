@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reassay — Assay v0.2 (replay-primary)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --s0:#FAFAF8; --s1:#F3F2EE; --s2:#FFFFFF; --line:#E3E1DA; --line-strong:#C9C6BB;
+  --ink0:#1C1B17; --ink1:#565349; --ink2:#8B8778;
+  --sig:#0E6B5C; --sig-hover:#0B5A4E; --sig-soft:#E1EFEA;
+  --ok:#2E7D46; --ok-soft:#E4F1E7; --warn:#9A6200; --warn-soft:#F6EBD6;
+  --danger:#B3341F; --danger-soft:#F7E3DD; --info:#2F5D7C; --info-soft:#E3ECF2;
+  --f-ui:'Inter','Segoe UI',system-ui,sans-serif; --f-mono:'IBM Plex Mono','Cascadia Code',Consolas,monospace;
+  --r-sm:4px; --r-md:6px; --r-lg:10px;
+  --e1:0 1px 2px rgba(28,27,23,.06),0 1px 1px rgba(28,27,23,.04);
+  --e2:0 4px 12px rgba(28,27,23,.08),0 1px 3px rgba(28,27,23,.06);
+  --e3:0 12px 32px rgba(28,27,23,.12),0 2px 6px rgba(28,27,23,.06);
+  --d-fast:140ms; --d-norm:220ms; --d-slow:340ms;
+  --ease-out:cubic-bezier(.22,.61,.36,1); --ease-settle:cubic-bezier(.2,.9,.25,1.02);
+}
+@media (prefers-reduced-motion: reduce){ :root{ --d-fast:1ms; --d-norm:1ms; --d-slow:1ms; } }
+*{ box-sizing:border-box; margin:0; }
+html,body{ height:100%; }
+body{ font:13.5px/1.45 var(--f-ui); color:var(--ink0); background:var(--s0); -webkit-font-smoothing:antialiased; overflow:hidden; }
+button{ font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+:focus-visible{ outline:2px solid var(--sig); outline-offset:1px; border-radius:var(--r-sm); }
+
+/* ===== chrome (shared with v0.1) ===== */
+.topbar{ height:48px; display:flex; align-items:center; gap:16px; padding:0 16px; background:var(--s2); border-bottom:1px solid var(--line); position:relative; z-index:30; }
+.brand{ display:flex; align-items:center; gap:8px; font-weight:600; letter-spacing:-.01em; }
+.brand-mark{ width:20px; height:20px; border-radius:5px; background:var(--sig); color:#fff; display:grid; place-items:center; font:500 11px var(--f-mono); }
+.faces{ position:relative; display:flex; background:var(--s1); border:1px solid var(--line); border-radius:var(--r-md); padding:2px; }
+.faces .glide{ position:absolute; top:2px; bottom:2px; left:2px; width:0; background:var(--s2); border:1px solid var(--line-strong); border-radius:var(--r-sm); box-shadow:var(--e1); transition:left var(--d-norm) var(--ease-settle), width var(--d-norm) var(--ease-settle); }
+.faces button{ position:relative; padding:5px 16px; font-weight:500; color:var(--ink1); border-radius:var(--r-sm); transition:color var(--d-fast); }
+.faces button[aria-selected="true"]{ color:var(--ink0); }
+.spacer{ flex:1; }
+.inbox-btn{ display:flex; align-items:center; gap:8px; padding:6px 12px; border:1px solid var(--line); border-radius:var(--r-md); background:var(--s2); box-shadow:var(--e1); transition:box-shadow var(--d-fast), transform var(--d-fast); }
+.inbox-btn:hover{ box-shadow:var(--e2); } .inbox-btn:active{ transform:scale(.98); }
+.badge{ min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:var(--warn); color:#fff; font:600 11px/18px var(--f-ui); text-align:center; }
+.sync{ display:flex; align-items:center; gap:6px; color:var(--ink1); font-size:12.5px; }
+.sync .dot{ width:7px; height:7px; border-radius:50%; background:var(--ok); }
+.popover{ position:absolute; top:54px; right:16px; width:320px; background:var(--s2); border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:var(--e3); opacity:0; transform:translateY(-6px) scale(.98); transform-origin:top right; pointer-events:none; transition:opacity var(--d-fast), transform var(--d-fast) var(--ease-out); z-index:40; overflow:hidden; }
+.popover.open{ opacity:1; transform:none; pointer-events:auto; }
+.popover header{ padding:12px 14px 8px; font-weight:600; font-size:12.5px; }
+.task-item{ display:flex; gap:10px; padding:10px 14px; align-items:flex-start; cursor:pointer; transition:background var(--d-fast); }
+.task-item:hover{ background:var(--s1); } .task-item+.task-item{ border-top:1px solid var(--line); }
+.task-item .k{ font:500 11px var(--f-mono); color:var(--ink2); margin-top:2px; }
+.task-item .t{ font-weight:500; } .task-item .s{ font-size:12px; color:var(--ink1); }
+
+.shell{ display:grid; grid-template-columns:280px 1fr 316px; height:calc(100vh - 48px); }
+@media (max-width:1100px){ .shell{ grid-template-columns:236px 1fr 272px; } }
+
+/* ===== left: setup ===== */
+.rail{ background:var(--s2); border-right:1px solid var(--line); overflow-y:auto; }
+.rail section{ padding:14px 16px; } .rail section+section{ border-top:1px solid var(--line); }
+h2{ font-size:10.5px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--ink2); margin-bottom:10px; }
+.dim-row{ display:flex; align-items:center; gap:9px; padding:6px 8px; border-radius:var(--r-sm); cursor:pointer; transition:background var(--d-fast); }
+.dim-row:hover{ background:var(--s1); }
+.dim-row input[type=checkbox]{ accent-color:var(--sig); width:14px; height:14px; }
+.dim-row .n{ font-weight:500; font-size:12.5px; }
+.dim-row .axis{ margin-left:auto; display:flex; align-items:center; gap:4px; font-size:10.5px; color:var(--ink2); }
+.dim-row input[type=radio]{ accent-color:var(--warn); }
+.dim-row.primary{ background:var(--warn-soft); }
+.search{ width:100%; padding:7px 10px; border:1px solid var(--line); border-radius:var(--r-md); font:inherit; background:var(--s0); transition:border-color var(--d-fast), box-shadow var(--d-fast); }
+.search:focus{ outline:none; border-color:var(--sig); box-shadow:0 0 0 3px var(--sig-soft); }
+.search::placeholder{ color:var(--ink2); }
+.tset{ display:flex; align-items:center; gap:8px; width:100%; text-align:left; padding:8px 10px; border-radius:var(--r-md); transition:background var(--d-fast); }
+.tset:hover{ background:var(--s1); } .tset[aria-current="true"]{ background:var(--sig-soft); }
+.tset .n{ font-weight:500; font-size:12.5px; } .tset .m{ font:400 11px var(--f-mono); color:var(--ink1); margin-left:auto; }
+.run-row{ width:100%; display:flex; align-items:center; gap:8px; text-align:left; padding:8px 10px; border-radius:var(--r-md); transition:background var(--d-fast); }
+.run-row:hover{ background:var(--s1); } .run-row[aria-current="true"]{ background:var(--sig-soft); }
+.run-row .n{ font-weight:500; font-size:12.5px; }
+.run-row .q{ font:500 11.5px var(--f-mono); color:var(--sig); margin-left:auto; }
+.ptr{ font:500 10.5px var(--f-mono); padding:1px 6px; border:1px solid var(--line-strong); border-radius:var(--r-sm); color:var(--ink1); }
+
+/* ===== center: monitor ===== */
+.stage{ display:flex; flex-direction:column; min-width:0; background:var(--s1); }
+.screen-wrap{ flex:1; padding:16px 16px 0; min-height:0; display:flex; }
+.screen{ flex:1; background:var(--s2); border:1px solid var(--line); border-radius:var(--r-lg) var(--r-lg) 0 0; box-shadow:var(--e1); display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.screen-head{ display:flex; align-items:center; gap:14px; padding:10px 16px; border-bottom:1px solid var(--line); font:500 12px var(--f-mono); color:var(--ink1); }
+.rec{ display:flex; align-items:center; gap:6px; color:var(--danger); font-weight:500; }
+.rec .b{ width:8px; height:8px; border-radius:50%; background:var(--danger); animation:blink 2.2s steps(1) infinite; }
+@keyframes blink{ 50%{ opacity:.15; } }
+.screen-head .clock{ margin-left:auto; font-variant-numeric:tabular-nums; }
+.evidence{ flex:1; overflow-y:auto; padding:20px 28px; min-height:0; }
+.ev-card{ max-width:720px; margin:0 auto; animation:stepin var(--d-norm) var(--ease-settle); }
+@keyframes stepin{ from{ opacity:0; transform:translateY(8px); } }
+.ev-type{ display:inline-flex; align-items:center; gap:6px; font:500 11px var(--f-mono); padding:3px 9px; border-radius:var(--r-sm); margin-bottom:10px; }
+.ev-type.tool-call{ background:var(--info-soft); color:var(--info); }
+.ev-type.write{ background:var(--ok-soft); color:var(--ok); }
+.ev-type.decision{ background:var(--warn-soft); color:var(--warn); }
+.ev-type.eval{ background:var(--sig-soft); color:var(--sig); }
+.ev-type.gate{ background:var(--danger-soft); color:var(--danger); }
+.ev-title{ font-size:17px; font-weight:600; letter-spacing:-.01em; margin-bottom:4px; }
+.ev-sub{ font:400 12px var(--f-mono); color:var(--ink2); margin-bottom:16px; }
+.diff{ border:1px solid var(--line); border-radius:var(--r-md); overflow:hidden; font:12px/1.7 var(--f-mono); }
+.diff .ln{ display:flex; padding:0 14px; white-space:pre; }
+.diff .ln .g{ width:34px; flex:none; color:var(--ink2); user-select:none; }
+.diff .plus{ background:var(--ok-soft); } .diff .plus .g{ color:var(--ok); }
+.diff .minus{ background:var(--danger-soft); } .diff .minus .g{ color:var(--danger); }
+.note-block{ border-left:3px solid var(--warn); background:var(--warn-soft); padding:12px 16px; border-radius:0 var(--r-md) var(--r-md) 0; font-size:13px; color:var(--ink0); }
+.artifact{ border:1px solid var(--line); border-radius:var(--r-md); padding:14px 16px; font:12px/1.7 var(--f-mono); background:var(--s0); color:var(--ink1); }
+
+/* transport */
+.transport{ background:var(--s2); border:1px solid var(--line); border-top:0; border-radius:0 0 var(--r-lg) var(--r-lg); margin:0 16px 16px; box-shadow:var(--e1); padding:10px 16px 14px; }
+.tp-row{ display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+.tp-btn{ width:32px; height:32px; display:grid; place-items:center; border:1px solid var(--line); border-radius:var(--r-md); background:var(--s2); color:var(--ink1); box-shadow:var(--e1); transition:all var(--d-fast); font-size:13px; }
+.tp-btn:hover{ color:var(--ink0); box-shadow:var(--e2); } .tp-btn:active{ transform:scale(.94); }
+.tp-btn.play{ width:40px; background:var(--sig); border-color:var(--sig); color:#fff; }
+.tp-btn.play:hover{ background:var(--sig-hover); }
+.speeds{ display:flex; border:1px solid var(--line); border-radius:var(--r-md); overflow:hidden; }
+.speeds button{ padding:5px 10px; font:500 11.5px var(--f-mono); color:var(--ink1); transition:all var(--d-fast); }
+.speeds button:hover{ background:var(--s1); }
+.speeds button[aria-pressed="true"]{ background:var(--ink0); color:var(--s0); }
+.tp-meta{ margin-left:auto; font:500 11.5px var(--f-mono); color:var(--ink1); display:flex; gap:14px; align-items:center; }
+select.grain{ padding:5px 8px; border:1px solid var(--line); border-radius:var(--r-md); font:500 11.5px var(--f-mono); background:var(--s0); color:var(--ink1); }
+select.grain:focus{ outline:none; border-color:var(--sig); }
+.track{ position:relative; height:34px; cursor:pointer; user-select:none; }
+.track .rail-line{ position:absolute; left:0; right:0; top:16px; height:4px; border-radius:2px; background:var(--line); }
+.track .fill-line{ position:absolute; left:0; top:16px; height:4px; border-radius:2px; background:var(--sig); width:0; transition:width 90ms linear; }
+.tick{ position:absolute; top:12px; width:2px; height:12px; background:var(--line-strong); border-radius:1px; transition:background var(--d-fast), transform var(--d-fast); }
+.tick:hover{ background:var(--ink1); transform:scaleY(1.25); }
+.tick.done{ background:var(--sig); }
+.mark{ position:absolute; top:2px; width:8px; height:8px; transform:rotate(45deg); border-radius:1.5px; }
+.mark.write{ background:var(--ok); } .mark.eval{ background:var(--sig); } .mark.gate{ background:var(--danger); }
+.playhead{ position:absolute; top:4px; width:2px; height:26px; background:var(--ink0); border-radius:1px; pointer-events:none; }
+.playhead::after{ content:''; position:absolute; top:-4px; left:-4px; width:10px; height:10px; border-radius:50%; background:var(--ink0); }
+kbd{ font:500 10px var(--f-mono); border:1px solid var(--line-strong); border-bottom-width:2px; border-radius:3px; padding:0 4px; color:var(--ink1); background:var(--s0); }
+
+/* ===== right: eval + policy ===== */
+.op{ background:var(--s2); border-left:1px solid var(--line); overflow-y:auto; }
+.op section{ padding:14px 16px; } .op section+section{ border-top:1px solid var(--line); }
+.score-now{ display:flex; align-items:baseline; gap:10px; }
+.score-now .v{ font:600 30px/1 var(--f-mono); letter-spacing:-.02em; transition:color var(--d-norm); }
+.score-now .d{ font:500 12px var(--f-mono); }
+.score-now .d.up{ color:var(--ok); } .score-now .d.down{ color:var(--danger); }
+.spark{ margin-top:12px; width:100%; height:64px; display:block; }
+.checks{ margin-top:10px; display:grid; gap:2px; }
+.check{ display:flex; align-items:center; gap:8px; font-size:12px; padding:4px 6px; border-radius:var(--r-sm); transition:opacity var(--d-norm); }
+.check .ic{ width:14px; height:14px; border-radius:50%; display:grid; place-items:center; font-size:9px; color:#fff; flex:none; }
+.check.pass .ic{ background:var(--ok); } .check.fail .ic{ background:var(--danger); }
+.check.pending{ opacity:.38; } .check.pending .ic{ background:var(--line-strong); }
+.check .st{ margin-left:auto; font:500 10.5px var(--f-mono); color:var(--ink2); }
+.policy-card{ border:1px solid var(--line); border-radius:var(--r-lg); padding:12px 14px; background:var(--s0); font-size:12.5px; display:grid; gap:6px; }
+.policy-card .ph{ font:500 10.5px var(--f-mono); color:var(--ink2); text-transform:uppercase; letter-spacing:.06em; }
+.policy-card.proposed{ border-color:var(--warn); background:var(--warn-soft); }
+.sweep{ display:flex; align-items:flex-end; gap:10px; height:74px; padding-top:8px; }
+.sweep .col{ flex:1; display:flex; flex-direction:column; align-items:center; gap:5px; }
+.sweep .bar{ width:100%; border-radius:3px 3px 0 0; background:var(--line-strong); transition:height var(--d-slow) var(--ease-out), background var(--d-fast); cursor:pointer; }
+.sweep .col:hover .bar{ background:var(--ink1); }
+.sweep .col.best .bar{ background:var(--sig); }
+.sweep .col.sel .bar{ outline:2px solid var(--ink0); outline-offset:1px; }
+.sweep .lb{ font:500 10px var(--f-mono); color:var(--ink1); }
+.btn{ display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 14px; border-radius:var(--r-md); font-weight:500; font-size:13px; border:1px solid var(--line); background:var(--s2); box-shadow:var(--e1); transition:all var(--d-fast); }
+.btn:hover{ box-shadow:var(--e2); } .btn:active{ transform:scale(.97); }
+.btn.primary{ background:var(--sig); border-color:var(--sig); color:#fff; }
+.btn.primary:hover{ background:var(--sig-hover); }
+.btn.block{ width:100%; } .btn.sm{ padding:5px 10px; font-size:12px; }
+.toasts{ position:fixed; bottom:20px; right:20px; display:grid; gap:8px; z-index:100; }
+.toast{ background:var(--ink0); color:var(--s0); padding:10px 16px; border-radius:var(--r-md); box-shadow:var(--e3); font-size:12.5px; opacity:0; transform:translateY(8px); transition:opacity var(--d-norm), transform var(--d-norm) var(--ease-settle); }
+.toast.in{ opacity:1; transform:none; }
+.scroll::-webkit-scrollbar{ width:10px; } .scroll::-webkit-scrollbar-thumb{ background:var(--line-strong); border-radius:5px; border:3px solid var(--s2); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">R</span>Reassay</div>
+  <nav class="faces" id="faces" role="tablist" aria-label="Faces">
+    <span class="glide" id="glide"></span>
+    <button role="tab" aria-selected="false">Edit</button>
+    <button role="tab" aria-selected="false">Brief</button>
+    <button role="tab" aria-selected="true">Assay</button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="sync"><span class="dot"></span>synced</div>
+  <button class="inbox-btn" id="inbox-btn" aria-haspopup="true" aria-expanded="false">Human tasks <span class="badge">3</span></button>
+</header>
+
+<div class="popover" id="inbox" role="menu">
+  <header>Assigned to humans</header>
+  <div class="task-item"><span class="k">T-118</span><div><div class="t">Approve policy change from sweep “s2”</div><div class="s">Assay · policy gate</div></div></div>
+  <div class="task-item"><span class="k">T-121</span><div><div class="t">Rubric-score 3 replay segments</div><div class="s">Assay · eval</div></div></div>
+  <div class="task-item"><span class="k">T-124</span><div><div class="t">Copyedit contract note in /docs</div><div class="s">Edit · review</div></div></div>
+</div>
+
+<div class="shell">
+  <!-- ================= LEFT: what am I looking at ================= -->
+  <aside class="rail scroll">
+    <section>
+      <h2>Variable dimensions</h2>
+      <div id="dims"></div>
+      <div style="font-size:11px;color:var(--ink2);margin-top:8px">◉ marks the primary sweep axis (one only)</div>
+    </section>
+    <section>
+      <h2>Task set</h2>
+      <input class="search" id="tset-search" type="search" placeholder="Search task sets…" aria-label="Search task sets">
+      <div id="tsets" style="margin-top:8px"></div>
+    </section>
+    <section>
+      <h2>Run</h2>
+      <div id="runs"></div>
+      <div style="margin-top:8px;display:flex;gap:6px">
+        <button class="btn sm block" id="graph-tab">Graph view (v0.1) →</button>
+      </div>
+    </section>
+    <section>
+      <h2>Published tasks</h2>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        <span class="ev-type tool-call" style="cursor:pointer" data-task>ablate tool-set</span>
+        <span class="ev-type tool-call" style="cursor:pointer" data-task>sweep budget</span>
+      </div>
+    </section>
+  </aside>
+
+  <!-- ================= CENTER: replay monitor ================= -->
+  <main class="stage">
+    <div class="screen-wrap">
+      <div class="screen">
+        <div class="screen-head">
+          <span class="rec"><span class="b"></span>RUN</span>
+          <span id="hd-run">s2 / model-M2</span>
+          <span style="color:var(--line-strong)">|</span>
+          <span id="hd-set">task set: core-edit (18)</span>
+          <span class="clock" id="clock">00:00:00.000</span>
+        </div>
+        <div class="evidence scroll" id="evidence"></div>
+      </div>
+    </div>
+    <div class="transport">
+      <div class="tp-row">
+        <button class="tp-btn" id="back" aria-label="Step back">◀</button>
+        <button class="tp-btn play" id="play" aria-label="Play / pause">▶</button>
+        <button class="tp-btn" id="fwd" aria-label="Step forward">▶|</button>
+        <div class="speeds" id="speeds">
+          <button data-s="0.5">0.5×</button><button data-s="1" aria-pressed="true">1×</button><button data-s="2">2×</button><button data-s="4">4×</button>
+        </div>
+        <div class="tp-meta">
+          <span id="step-counter">step 1 / 24</span>
+          <select class="grain" id="grain" aria-label="Replay grain">
+            <option value="tool-call">grain: tool-call</option>
+            <option value="instruction">grain: instruction</option>
+            <option value="file-diff">grain: file-diff</option>
+          </select>
+          <span><kbd>space</kbd> play · <kbd>←</kbd><kbd>→</kbd> step · <kbd>[</kbd><kbd>]</kbd> speed</span>
+        </div>
+      </div>
+      <div class="track" id="track" role="slider" aria-label="Replay scrubber" aria-valuemin="1" aria-valuemax="24" aria-valuenow="1" tabindex="0">
+        <div class="rail-line"></div><div class="fill-line" id="fill"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ================= RIGHT: eval + policy ================= -->
+  <aside class="op scroll">
+    <section>
+      <h2>Eval · at playhead</h2>
+      <div class="score-now"><span class="v" id="score">0.00</span><span class="d" id="score-delta"></span></div>
+      <svg class="spark" id="spark" aria-label="Score over steps"></svg>
+      <div class="checks" id="checks"></div>
+    </section>
+    <section>
+      <h2>Policy</h2>
+      <div class="policy-card">
+        <span class="ph">Current</span>
+        Prefer minimal diffs; never rewrite history; escalate on gate failure.
+      </div>
+      <div class="policy-card proposed" style="margin-top:8px">
+        <span class="ph">Proposed — from this sweep</span>
+        Allow <span style="font-family:var(--f-mono)">fs.edit v3</span> batch writes when task set = core-edit; keep history-rewrite ban.
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <button class="btn primary sm" id="apply-policy">Apply to next run</button>
+          <button class="btn sm" id="promote-policy">Promote…</button>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h2>Sweep · model axis × quality</h2>
+      <div class="sweep" id="sweep"></div>
+      <div style="font-size:11px;color:var(--ink2);margin-top:6px">click a column to load that run’s replay</div>
+    </section>
+  </aside>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+
+/* ================= data ================= */
+const DIMS=[ {n:'model',on:true,axis:true},{n:'budget',on:false,axis:false},{n:'tool registry',on:true,axis:false},{n:'prompt policy',on:false,axis:false} ];
+const TSETS=[ {n:'core-edit',m:'18 tasks · Edit'},{n:'regression-07',m:'6 tasks · Assay'},{n:'brief-delegate',m:'11 tasks · Brief'},{n:'perf-hotpaths',m:'9 tasks · Edit'} ];
+const RUNS=[ {n:'model-M2',q:'0.83',ptr:'HEAD'},{n:'M2 + tool-set B',q:'0.84',ptr:'best'},{n:'baseline',q:'0.71',ptr:''} ];
+const SWEEP=[ {lb:'M1',h:34},{lb:'M1+',h:46},{lb:'M2',h:62,best:1,sel:1},{lb:'M3',h:52},{lb:'M4',h:40} ];
+
+/* 24 steps; t in seconds; type drives badge + body */
+const STEPS=[
+ {t:0,    type:'decision', title:'Plan: refactor edit path', sub:'instruction #1 · policy v12', body:'note', note:'Decompose into 3 hunks; avoid public API surface. Budget cap acknowledged ($0.40).', score:.52},
+ {t:4.2,  type:'tool-call',title:'fs.read · src/edit/apply.ts', sub:'read 212 lines', body:'artifact', art:'apply.ts\n  applyInstruction(doc, instr)\n  resolveRegion(doc, sel)\n  … 208 more lines', score:.52},
+ {t:7.8,  type:'write',    title:'fs.edit · src/edit/apply.ts', sub:'hunk 1/3 · +18 −6', body:'diff', score:.55,
+   diff:[['-','  const r = doc.region(sel);'],['-','  return r.replace(text);'],['+','  const r = resolveRegion(doc, sel);'],['+','  const inv = r.capture();'],['+','  return commit(r.replace(text), inv);']]},
+ {t:11.0, type:'tool-call',title:'shell.run · npm test edit', sub:'exit 0 · 1.9s', body:'artifact', art:'$ npm test -- edit\n  14 passed, 0 failed (1.9s)', score:.58},
+ {t:14.6, type:'write',    title:'fs.edit · src/edit/apply.ts', sub:'hunk 2/3 · +9 −2', body:'diff', score:.60,
+   diff:[['-','  // TODO: inverse ops'],['+','  export function invert(c: Commit): Instr {'],['+','    return c.inverse;'],['+','  }']]},
+ {t:18.1, type:'eval',     title:'automated suite · core-edit', sub:'12/18 tasks so far', body:'note', note:'Interim score 0.60 — ahead of baseline (0.52) at same step.', score:.60, eval:true},
+ {t:22.4, type:'decision', title:'Skip hunk 3, reroute', sub:'instruction #2 · budget check', body:'note', note:'Hunk 3 touches public API — violates current policy. Rerouting through invert() shim instead.', score:.61},
+ {t:26.9, type:'write',    title:'fs.edit · src/edit/invert.ts', sub:'new file · +24 −0', body:'diff', score:.66,
+   diff:[['+','import type { Commit, Instr } from "./types";'],['+',''],['+','export const invert = (c: Commit): Instr => c.inverse;']]},
+ {t:31.2, type:'tool-call',title:'shell.run · npm test', sub:'exit 1 · 2.4s', body:'artifact', art:'$ npm test\n  21 passed, 1 failed (2.4s)\n  ✕ undo restores caret (12ms)', score:.62},
+ {t:34.0, type:'gate',     title:'Gate: regression on undo/caret', sub:'policy: escalate on gate failure', body:'note', note:'Gate failed. Policy says escalate — queued human task T-121 (rubric review) and continued on non-caret tasks.', score:.62, gate:true},
+ {t:38.5, type:'decision', title:'Patch caret restore', sub:'instruction #3', body:'note', note:'Caret offset must survive inverse application; store pre-edit caret in commit envelope.', score:.64},
+ {t:41.1, type:'write',    title:'fs.edit · src/edit/types.ts', sub:'+6 −1', body:'diff', score:.67,
+   diff:[['-','  inverse: Instr;'],['+','  inverse: Instr;'],['+','  caret: [number, number];']]},
+ {t:44.8, type:'tool-call',title:'shell.run · npm test', sub:'exit 0 · 2.1s', body:'artifact', art:'$ npm test\n  22 passed, 0 failed (2.1s)', score:.72},
+ {t:48.0, type:'eval',     title:'automated suite · core-edit', sub:'18/18 tasks', body:'note', note:'Score 0.72 — gate cleared, caret task now passing.', score:.72, eval:true},
+ {t:52.3, type:'write',    title:'fs.edit · docs/edit.md', sub:'+11 −3 · doc sync', body:'diff', score:.74,
+   diff:[['-','Undo is a private buffer.'],['+','Undo applies inverse instructions from the commit envelope.']]},
+ {t:56.6, type:'tool-call',title:'fs.read · docs/design/faces.md', sub:'context pull', body:'artifact', art:'faces.md\n  Edit · Brief · Assay\n  …', score:.74},
+ {t:60.2, type:'decision', title:'Tighten diff budget', sub:'instruction #4', body:'note', note:'Remaining budget $0.12 — restrict further writes to docs + types only.', score:.75},
+ {t:64.7, type:'write',    title:'fs.edit · src/edit/types.ts', sub:'+2 −0', body:'diff', score:.76,
+   diff:[['+','export type Caret = readonly [number, number];']]},
+ {t:68.1, type:'tool-call',title:'shell.run · npm test', sub:'exit 0 · 2.0s', body:'artifact', art:'$ npm test\n  22 passed, 0 failed (2.0s)', score:.78},
+ {t:71.5, type:'eval',     title:'automated suite · regression-07', sub:'6/6 tasks', body:'note', note:'No regressions. Cross-set check passes.', score:.80, eval:true},
+ {t:75.0, type:'decision', title:'Prepare candidate summary', sub:'instruction #5', body:'note', note:'Assemble evidence for promotion review; attach replay range 00:31–00:48 (gate + recovery).', score:.81},
+ {t:78.4, type:'write',    title:'fs.write · assay/candidates/M2.md', sub:'new file · +32 −0', body:'diff', score:.82,
+   diff:[['+','# candidate: model-M2'],['+','quality 0.83 · cost $0.061/eval · gate: recovered']]},
+ {t:82.0, type:'eval',     title:'final automated score', sub:'core-edit + regression-07', body:'note', note:'Final 0.83. Delta vs baseline +0.12 at +45% cost.', score:.83, eval:true},
+ {t:85.3, type:'gate',     title:'Gate: promotion review', sub:'human required', body:'note', note:'Policy: promotions need human approval — task T-118 queued to inbox.', score:.83, gate:true},
+];
+const CHECKS=[ {n:'core-edit suite',at:13},{n:'regression-07',at:19},{n:'undo/caret unit',at:12,failAt:8},{n:'policy: no history rewrite',at:0} ];
+const TOTAL_T=88;
+
+/* ================= left rail ================= */
+function renderDims(){
+  const el=$('#dims'); el.innerHTML='';
+  DIMS.forEach(d=>{
+    const l=document.createElement('label'); l.className='dim-row'+(d.axis?' primary':'');
+    l.innerHTML=`<input type="checkbox" ${d.on?'checked':''}><span class="n">${d.n}</span>
+      <span class="axis"><input type="radio" name="axis" ${d.axis?'checked':''} title="primary axis">primary</span>`;
+    l.querySelector('[type=checkbox]').onchange=e=>{d.on=e.target.checked; if(!d.on&&d.axis){d.axis=false;} renderDims();};
+    l.querySelector('[type=radio]').onchange=()=>{DIMS.forEach(x=>x.axis=false); d.axis=true; d.on=true; renderDims(); toast('Primary axis: '+d.n);};
+    el.appendChild(l);
+  });
+}
+function renderTsets(f=''){
+  const el=$('#tsets'); el.innerHTML='';
+  TSETS.filter(t=>t.n.includes(f.toLowerCase())).forEach((t,i)=>{
+    const b=document.createElement('button'); b.className='tset'; b.setAttribute('aria-current',i===0);
+    b.innerHTML=`<span class="n">${t.n}</span><span class="m">${t.m}</span>`;
+    b.onclick=()=>{ el.querySelectorAll('.tset').forEach(x=>x.setAttribute('aria-current','false'));
+      b.setAttribute('aria-current','true'); $('#hd-set').textContent='task set: '+t.n+' ('+t.m.split(' ')[0]+')';
+      toast('Task set: '+t.n); };
+    el.appendChild(b);
+  });
+}
+function renderRuns(){
+  const el=$('#runs'); el.innerHTML='';
+  RUNS.forEach((r,i)=>{
+    const b=document.createElement('button'); b.className='run-row'; b.setAttribute('aria-current',i===0);
+    b.innerHTML=`<span class="n">${r.n}</span>${r.ptr?`<span class="ptr">${r.ptr}</span>`:''}<span class="q">${r.q}</span>`;
+    b.onclick=()=>{ el.querySelectorAll('.run-row').forEach(x=>x.setAttribute('aria-current','false'));
+      b.setAttribute('aria-current','true'); $('#hd-run').textContent='s2 / '+r.n; seek(0); toast('Run loaded: '+r.n); };
+    el.appendChild(b);
+  });
+}
+renderDims(); renderTsets(); renderRuns();
+$('#tset-search').addEventListener('input',e=>renderTsets(e.target.value));
+$('#graph-tab').onclick=()=>toast('Graph view — v0.1 canvas survives here (secondary tab)');
+document.querySelectorAll('[data-task]').forEach(c=>c.onclick=()=>toast('Task picked: '+c.textContent));
+
+/* sweep chart */
+(function(){
+  const el=$('#sweep');
+  SWEEP.forEach(s=>{
+    const c=document.createElement('div'); c.className='col'+(s.best?' best':'')+(s.sel?' sel':'');
+    c.innerHTML=`<div class="bar" style="height:${s.h}px"></div><span class="lb">${s.lb}</span>`;
+    c.onclick=()=>{ el.querySelectorAll('.col').forEach(x=>x.classList.remove('sel')); c.classList.add('sel');
+      $('#hd-run').textContent='s2 / model-'+s.lb.replace('+','plus'); seek(0); toast('Replay loaded: model '+s.lb); };
+    el.appendChild(c);
+  });
+})();
+
+/* ================= track ================= */
+const track=$('#track'), fill=$('#fill');
+const X=i=> (i/(STEPS.length-1))*100;
+STEPS.forEach((s,i)=>{
+  const t=document.createElement('div'); t.className='tick'; t.style.left=`calc(${X(i)}% - 1px)`;
+  t.title=`step ${i+1} · ${s.type}`;
+  t.onclick=e=>{e.stopPropagation(); seek(i);};
+  track.appendChild(t);
+  if(s.eval||s.gate||s.type==='write'){
+    const m=document.createElement('div'); m.className='mark '+(s.eval?'eval':s.gate?'gate':'write');
+    m.style.left=`calc(${X(i)}% - 4px)`; track.appendChild(m);
+  }
+});
+const ph=document.createElement('div'); ph.className='playhead'; track.appendChild(ph);
+let scrubbing=false;
+track.addEventListener('pointerdown',e=>{scrubbing=true; track.setPointerCapture(e.pointerId); scrub(e);});
+track.addEventListener('pointermove',e=>{ if(scrubbing) scrub(e); });
+track.addEventListener('pointerup',()=>scrubbing=false);
+function scrub(e){
+  const r=track.getBoundingClientRect(), p=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
+  seek(Math.round(p*(STEPS.length-1)));
+}
+
+/* ================= replay engine ================= */
+let cur=0, playing=false, speed=1, timer=null;
+const evidence=$('#evidence'), clock=$('#clock');
+function fmt(t){ const m=String(Math.floor(t/60)).padStart(2,'0'), s=(t%60).toFixed(3).padStart(6,'0'); return `00:${m}:${s}`; }
+function render(){
+  const s=STEPS[cur];
+  evidence.innerHTML=`<div class="ev-card" key="${cur}">
+    <span class="ev-type ${s.type}">${s.type}</span>
+    <div class="ev-title">${s.title}</div>
+    <div class="ev-sub">${s.sub}</div>
+    ${s.body==='diff'?`<div class="diff">${s.diff.map(([sg,tx],j)=>`<div class="ln ${sg==='+'?'plus':'minus'}"><span class="g">${sg==='+'?'+':'−'}</span>${tx}</div>`).join('')}</div>`:''}
+    ${s.body==='note'?`<div class="note-block">${s.note}</div>`:''}
+    ${s.body==='artifact'?`<div class="artifact">${s.art.replace(/\n/g,'<br>')}</div>`:''}
+  </div>`;
+  clock.textContent=fmt(s.t);
+  $('#step-counter').textContent=`step ${cur+1} / ${STEPS.length}`;
+  fill.style.width=X(cur)+'%';
+  ph.style.left=`calc(${X(cur)}% - 1px)`;
+  track.setAttribute('aria-valuenow',cur+1);
+  track.querySelectorAll('.tick').forEach((t,i)=>t.classList.toggle('done',i<=cur));
+  renderEval(s);
+}
+function seek(i){
+  cur=Math.min(STEPS.length-1,Math.max(0,i)); render();
+}
+function step(d){ seek(cur+d); }
+function setPlaying(p){
+  playing=p; $('#play').textContent=p?'❚❚':'▶';
+  clearInterval(timer);
+  if(p){
+    const tickMs=520/speed;
+    timer=setInterval(()=>{
+      if(cur>=STEPS.length-1){ setPlaying(false); toast('Replay end — 24 steps, 3 gates, 4 evals'); return; }
+      step(1);
+    },tickMs);
+  }
+}
+$('#play').onclick=()=>setPlaying(!playing);
+$('#fwd').onclick=()=>step(1); $('#back').onclick=()=>step(-1);
+document.querySelectorAll('#speeds button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#speeds button').forEach(x=>x.removeAttribute('aria-pressed'));
+  b.setAttribute('aria-pressed','true'); speed=+b.dataset.s;
+  if(playing) setPlaying(true);
+});
+$('#grain').onchange=e=>toast('Replay grain: '+e.target.value+' (scrub unit remaps — mock)');
+
+/* ================= eval rail ================= */
+const spark=$('#spark');
+function renderEval(s){
+  const prev=cur>0?STEPS[cur-1].score:STEPS[0].score, d=s.score-prev;
+  const sc=$('#score'); sc.textContent=s.score.toFixed(2);
+  sc.style.color = d>0?'var(--ok)':d<0?'var(--danger)':'var(--ink0)';
+  const dl=$('#score-delta');
+  dl.textContent = d>0?`▲ +${d.toFixed(2)}`:d<0?`▼ ${d.toFixed(2)}`:'';
+  dl.className='d '+(d>0?'up':d<0?'down':'');
+  /* sparkline */
+  const w=spark.clientWidth||284, h=64, pad=6;
+  const sx=i=>pad+(i/(STEPS.length-1))*(w-2*pad), sy=v=>h-pad-((v-.45)/.45)*(h-2*pad);
+  let path='', done='';
+  STEPS.forEach((p,i)=>{ const cmd=(i?'L':'M')+sx(i).toFixed(1)+','+sy(p.score).toFixed(1);
+    path+=cmd; if(i<=cur) done+=cmd; else if(i===cur+1) done+='L'+sx(cur).toFixed(1)+','+sy(s.score).toFixed(1); });
+  spark.innerHTML=`
+    <path d="${path}" fill="none" stroke="var(--line-strong)" stroke-width="1.5" stroke-dasharray="3 3"/>
+    <path d="${done}" fill="none" stroke="var(--sig)" stroke-width="2"/>
+    ${STEPS.map((p,i)=>p.eval?`<circle cx="${sx(i)}" cy="${sy(p.score)}" r="3" fill="${i<=cur?'var(--sig)':'var(--line-strong)'}"/>`:'').join('')}
+    ${STEPS.map((p,i)=>p.gate?`<rect x="${sx(i)-3}" y="${sy(p.score)-3}" width="6" height="6" transform="rotate(45 ${sx(i)} ${sy(p.score)})" fill="${i<=cur?'var(--danger)':'var(--line-strong)'}"/>`:'').join('')}
+    <line x1="${sx(cur)}" y1="4" x2="${sx(cur)}" y2="${h-4}" stroke="var(--ink0)" stroke-width="1.5"/>`;
+  /* checks */
+  const ce=$('#checks'); ce.innerHTML='';
+  CHECKS.forEach(c=>{
+    let st='pending', label='pending';
+    if(cur>=c.at){ st='pass'; label='pass'; }
+    if(c.failAt!=null && cur>=c.failAt && cur<c.at){ st='fail'; label='fail'; }
+    if(c.at===0 && cur>=0){ st='pass'; label='holding'; }
+    const row=document.createElement('div'); row.className='check '+st;
+    row.innerHTML=`<span class="ic">${st==='pass'?'✓':st==='fail'?'✕':'·'}</span>${c.n}<span class="st">${label}</span>`;
+    ce.appendChild(row);
+  });
+}
+addEventListener('resize',()=>render());
+
+/* ================= policy / misc ================= */
+$('#apply-policy').onclick=()=>toast('Policy proposal applied — next run only');
+$('#promote-policy').onclick=()=>toast('Promotion queued — human gate T-118');
+const inboxBtn=$('#inbox-btn'), inbox=$('#inbox');
+inboxBtn.onclick=e=>{ e.stopPropagation(); const o=!inbox.classList.contains('open');
+  inbox.classList.toggle('open',o); inboxBtn.setAttribute('aria-expanded',o); };
+document.addEventListener('click',e=>{ if(!inbox.contains(e.target)) inbox.classList.remove('open'); });
+document.querySelectorAll('.task-item').forEach(t=>t.onclick=()=>{ inbox.classList.remove('open'); toast('Opened: '+t.querySelector('.t').textContent); });
+
+/* face glide */
+const faces=[...document.querySelectorAll('#faces button')], glide=$('#glide');
+function moveGlide(b){ glide.style.left=b.offsetLeft+'px'; glide.style.width=b.offsetWidth+'px'; }
+faces.forEach(b=>b.onclick=()=>{
+  faces.forEach(x=>x.setAttribute('aria-selected',x===b)); moveGlide(b);
+  const n=b.textContent.trim();
+  if(n==='Edit'){ location.href='/edit'; return; }
+  if(n==='Brief'){ location.href='/brief'; return; }
+});
+requestAnimationFrame(()=>moveGlide(faces[2]));
+
+/* keyboard */
+addEventListener('keydown',e=>{
+  if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  if(e.key===' '){ e.preventDefault(); setPlaying(!playing); }
+  if(e.key==='ArrowRight') step(1);
+  if(e.key==='ArrowLeft') step(-1);
+  if(e.key===']'){ const i=[.5,1,2,4].indexOf(speed); document.querySelectorAll('#speeds button')[Math.min(3,i+1)].click(); }
+  if(e.key==='['){ const i=[.5,1,2,4].indexOf(speed); document.querySelectorAll('#speeds button')[Math.max(0,i-1)].click(); }
+  if(e.key==='Escape'){ setPlaying(false); inbox.classList.remove('open'); }
+});
+
+function toast(msg){
+  const t=document.createElement('div'); t.className='toast'; t.textContent=msg;
+  $('#toasts').appendChild(t);
+  requestAnimationFrame(()=>t.classList.add('in'));
+  setTimeout(()=>{ t.classList.remove('in'); setTimeout(()=>t.remove(),260); }, 2600);
+}
+render();
+</script>
+</body>
+</html>
