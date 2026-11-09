@@ -76,3 +76,9 @@ go/coverprofile.out
 # 工作世界与状态根：user/<project>/ 是运行期数据，.reassay/ 是它的历史，都不入库
 user/
 .reassay/
+
+# 本机 IDE / agent / 运行期垃圾（不入库）
+.deep-copilot/
+.state/
+.vscode/
+extensions/

@@ -1,5 +1,10 @@
 # 交互实现规格：Edit · Brief · Assay（2026-11-03）
 
+> **Status (2026-11-09):** Historical handoff for the frozen `web/` TypeScript faces
+> (`archive/web-prototype.tar.gz`). The living product UI is Go + htmx in `go/static/`.
+> Product stance: [`../00-product.md`](../00-product.md). Do not treat paths like
+> `web/src/**` below as the active implementation.
+
 **这份不是新设计，是把 [brief.md](brief.md) 与 [faces.md](faces.md) 收敛成可以开工的规格。**
 产品语言仍是英文；品牌与三张脸的语义不改。区别只有一条：**每个区域写清它读哪个真实接口、
 哪些是诚实的空状态**——本文件里没有"假数据当真的"这种选项。

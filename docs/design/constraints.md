@@ -23,14 +23,14 @@
 
 ## Frontend reality (for handoff)
 
-- Current web stack: TypeScript + esbuild, **no React** in production app today.  
-- Designers may deliver Figma + static HTML prototypes.  
-- Implementation may later adopt a component library — design tokens should travel.
+- **Living product UI:** Go + htmx, embedded from `go/static/` (no npm, no CDN, no client build).  
+- Design tokens: `docs/design/assets/tokens/tokens.json` → `go/static/style.css`.  
+- Designers may deliver Figma + static HTML prototypes under `prototypes/`.  
+- Frozen TypeScript faces: `archive/web-prototype.tar.gz` (reference only).
 
-## Engineering spikes (non-authoritative visuals)
+## Living surfaces
 
-- `/edit` — behavior sketch for Edit human ops.  
-- `/brief` — behavior sketch for Brief minimal chrome.  
-- `/assay` — **kernel-backed as of 2026-11-03** (replay / dimensions / evidence / eval placeholder); static v0.1 stays under `docs/design/prototypes/` for visual reference only.  
-- `/preview` — heavier Brief-shaped mock.  
-- `/` — ops console; **not** Assay.
+- `/` — **Assay** (history / reuse / paired backtest / registry).  
+- `/edit` — **Edit** (tree + auto-recorded instruction edits + trace).  
+- `/brief` — **Brief** (vibe dialog + frame reader).  
+- Static hi-fi under `docs/design/prototypes/` is visual reference only.

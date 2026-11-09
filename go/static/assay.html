@@ -27,9 +27,10 @@
 <div class="shell">
 
   <aside class="rail">
-    <section class="block">
+    <section class="block cap-block">
+      <p class="cap-label">01 · history</p>
       <h2>Checkpoint chain</h2>
-      <p class="block-note">Read-only. Click a frame to replay it. Scrubbing never writes history.</p>
+      <p class="block-note">Read-only scrubbing. Never writes history. Tune scope by picking a frame, then inspect the step.</p>
       <div class="chain">
         {{range $i, $s := .Snapshots}}
         <button class="chain-item {{if eq $i $.Step.Index}}on{{end}}" type="button"
@@ -47,9 +48,30 @@
       </div>
     </section>
 
-    <section class="block">
+    <section class="block cap-block">
+      <p class="cap-label">02 · reuse</p>
+      <h2>Recorded facts</h2>
+      <p class="block-note">Instructions and outcomes live in the main column. The journal is the reuse surface — no separate task inbox.</p>
+    </section>
+
+    <section class="block cap-block">
+      <p class="cap-label">03 · backtest</p>
+      <h2>Closed variants</h2>
+      <p class="block-note">Names only. The browser never supplies implementation code. Pair from one checkpoint below.</p>
+      <div class="vlist">
+        {{range .Variants}}
+        <div class="vrow">
+          <span>{{.Name}}{{if eq .Name $.Baseline}} <span class="tag">baseline</span>{{end}}</span>
+          <span class="cap">{{.Capability}}</span>
+        </div>
+        {{end}}
+      </div>
+    </section>
+
+    <section class="block cap-block">
+      <p class="cap-label">04 · scheme hooks</p>
       <h2>Task set {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
-      <p class="block-note">Which tasks are under study.</p>
+      <p class="block-note">External strategy hooks only. Not a product Goal/Eval/Policy surface — statistical selection was cut (09).</p>
       {{if .Fixtures}}
       <div class="fx-list">
         {{range .Data.Tasks}}
@@ -62,13 +84,13 @@
       </div>
       <p class="fx-note">{{fixtureNotice}}</p>
       {{else}}
-      <div class="panel-empty"><span class="stage-chip">stage 2</span> No task set yet.<br><span class="muted">The kernel has no task collection in stage 1.</span></div>
+      <div class="panel-empty"><span class="stage-chip">cut</span> No task set yet.<br><span class="muted">Callers own Task / Composition; the kernel does not.</span></div>
       {{end}}
     </section>
 
     <section class="block">
       <h2>Dimensions {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
-      <p class="block-note">The axes that may vary.</p>
+      <p class="block-note">Axes that may vary in a scheme. Empty until a caller supplies them.</p>
       {{if .Fixtures}}
       <table class="compact fx-table">
         <thead><tr><th>axis</th><th>values</th><th>mode</th></tr></thead>
@@ -78,34 +100,21 @@
       </table>
       <p class="fx-note">{{fixtureNotice}}</p>
       {{else}}
-      <div class="panel-empty"><span class="stage-chip">stage 2</span> No dimensions yet.<br><span class="muted">Only the closed variant table varies anything today.</span></div>
+      <div class="panel-empty"><span class="stage-chip">cut</span> No dimensions yet.<br><span class="muted">Only the closed variant table varies anything today.</span></div>
       {{end}}
     </section>
 
     <section class="block">
       <h2>Policy {{if .Fixtures}}<span class="fixture-chip">fixture</span>{{end}}</h2>
-      <p class="block-note">Optimization policy over tasks and eval.</p>
+      <p class="block-note">Optimization policy over tasks and eval — display hooks only.</p>
       {{if .Fixtures}}
       <table class="kv compact fx-table">
         <tbody>{{range .Data.Policy}}<tr><th>{{.Key}}</th><td>{{.Value}}</td></tr>{{end}}</tbody>
       </table>
       <p class="fx-note">{{fixtureNotice}}</p>
       {{else}}
-      <div class="panel-empty"><span class="stage-chip">not planned</span> No policy surface.<br><span class="muted">Statistical selection was cut; see 09.</span></div>
+      <div class="panel-empty"><span class="stage-chip">cut</span> No policy surface.<br><span class="muted">Evidence only; never a selection verdict.</span></div>
       {{end}}
-    </section>
-
-    <section class="block">
-      <h2>Closed variants</h2>
-      <p class="block-note">Names only. The browser never supplies implementation code.</p>
-      <div class="vlist">
-        {{range .Variants}}
-        <div class="vrow">
-          <span>{{.Name}}{{if eq .Name $.Baseline}} <span class="tag">baseline</span>{{end}}</span>
-          <span class="cap">{{.Capability}}</span>
-        </div>
-        {{end}}
-      </div>
     </section>
 
     <section class="block">
@@ -115,15 +124,15 @@
 
     <section class="block">
       <h2>Registry</h2>
-      <p class="block-note">Merged pre ∪ user ({{len .RegistryList}} entries). Register your own in the panel below — casual params, append-only.</p>
+      <p class="block-note">Merged pre ∪ user ({{len .RegistryList}} entries). Registration is the version boundary — append-only, never silent replace.</p>
     </section>
   </aside>
 
   <main class="work">
     <header class="work-head">
-      <div class="kicker">01 / paired intervention</div>
-      <h1>Review the run. Then change one thing.</h1>
-      <p class="lede">Replay is read-only: scrub the snapshot chain and inspect what changed at each step. A paired test starts from one checkpoint, swaps a single tool version, and reports the difference — evidence only, never a verdict.</p>
+      <div class="kicker">Assay · four capabilities</div>
+      <h1>History, reuse, backtest, then evidence.</h1>
+      <p class="lede">Scrub the checkpoint chain (read-only). Reuse recorded instructions. Run a paired test that swaps one registered version. The report attributes divergence — it never picks a winner.</p>
     </header>
 
     <div id="step">{{template "step" .Step}}</div>

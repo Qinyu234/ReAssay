@@ -1,7 +1,7 @@
 # Reassay
 
-Event-sourced agent runtime: time travel, counterfactual replay, paired backtesting.
-Not a framework — a runtime layer that makes recorded history re-runnable, diffable, attributable.
+Registration-oriented reversible execution and experimentation: finite instructions, append-only history, counterfactual replay and paired backtesting.
+Not an agent framework — a constrained runtime layer so recorded execution stays re-runnable, diffable, and attributable.
 
 ## Status
 
