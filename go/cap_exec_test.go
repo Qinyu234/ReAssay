@@ -16,8 +16,8 @@ func TestExecIsRefusedAsProductPolicy(t *testing.T) {
 		t.Fatalf("exec must refuse, got %+v", out)
 	}
 	blob := strings.ToLower(out.Detail + string(out.Out) + out.Code)
-	if !strings.Contains(blob, "product") && !strings.Contains(blob, "noimpl") && !strings.Contains(blob, "not a product") {
-		t.Fatalf("refusal must name the product rule, got %+v", out)
+	if !strings.Contains(blob, "bash") && !strings.Contains(blob, "compiler") && !strings.Contains(blob, "forbidden") {
+		t.Fatalf("refusal must name the bash/Compiler rule, got %+v", out)
 	}
 }
 

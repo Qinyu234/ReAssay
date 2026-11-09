@@ -29,8 +29,9 @@ Filesystem 是第一个可逆空间，**不是唯一空间**。
 - **可逆空间** = 已注册的 `Module`（`Name` / `Validate` / `Snapshot` / `Apply` / `Digest`）。中心不解释键义、不碰磁盘、不构造逆元。FS 已编译；Registry / DB / Process 等按同一契约扩展。
 - **可逆性四类**（如实声明，不假装全可逆）：严格逆 · 补偿 · 可重放 · 不可逆。
 - **Journal = 记录的记录**：调用、许可、帧、结论只追加。目标态：Registration 变更也必须是 journal 事件（现状缺口：`registry.json` 仍在 journal 外——见 ROADMAP；实现跟进，本文件钉目标）。
-- **实体注册（v1 枚举）**：Capability/Manifest · Module · Actor · Grant ·（未来）Process/DB 服务。注册 ≠ 授权；版本边界是 Registration。
+- **实体注册（v1 枚举）**：Capability/Manifest · Module · Actor · Grant ·（未来）Compiler / Process / DB 服务。注册 ≠ 授权；版本边界是 Registration。
 - **不注册为内核实体**：Task、Composition、外部工作流策略。
+- **外部运行（替代自由 exec）**：FS 登记脚本 → 注册指令 → Compiler 出二进制（内容寻址）→ Process 跑二进制并入史。中间没有「指令即 shell」。自由 `bash -c` 永不为产品门；Compiler/Process 未落地前，`exec` 指令解析后拒绝。
 
 生长顺序：最小内核 → 快照与授权 → 闭环（fork 由 `/v1/replay` 的临时重放承担）→ 分发。统计口径已剪除，见 09。每加一步先问 00 的「是否让闭环更可信或覆盖更广」。
 

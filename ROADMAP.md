@@ -31,7 +31,8 @@
 
 | 级 | 项 | 目标 | 状态 |
 |---|---|---|---|
-| P0 | 禁自由 exec/bash | 外部用户无壳；任意 `bash -c` 不是产品能力 | 本轮：Exec 拒绝 |
+| P0 | 禁自由 exec/bash | 禁止指令即 shell；合法路径＝FS 注册脚本→注册指令→Compiler→Process 跑二进制 | 本轮：Exec 拒绝；Compiler/Process 未实现 |
+| P1 | Compiler + Process | 注册服务：编译制品内容寻址；进程受控跑、效应入史 | 未做 |
 | P0 | Registration 入史 | 用户注册/墓碑写入 journal（`kind=register`），可回放看见 | 本轮 |
 | P0 | 用户版本可回测 | 用户注册的、带已知 `impl` 的原子能力进入 AB 臂表 | 本轮 |
 | P1 | Registry 可逆空间 | 注册表有 Digest/历史，不只是旁路 `registry.json` | 本轮：journal 为源 + 启动重放 |
@@ -45,7 +46,7 @@
 |---|---|
 | 组合 / plan | **已裁定不做**（2026-11-08） |
 | fork / 分叉树 | **不做**；临时 `/v1/replay` 两臂 |
-| 自由 exec / bash -c | **产品禁止**（见 00）；不是「缺 argv 执行器」 |
+| 自由 exec / bash -c | **产品禁止**（见 00）；合法替代是「注册脚本→Compiler→Process」，不是补一个 argv 壳 |
 | AB「缺口搜索」 | 对照表已有；Gap 见证 + 异步搜索晚做 |
 | 订阅派发（Bus） | pending 有，无从 seq 拉的订阅者 |
 | 外来报文适配 | 门只收本系统文法 |
