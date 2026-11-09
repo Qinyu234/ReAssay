@@ -38,6 +38,7 @@
 
 `archive/`（含 `docs/archive/`）`research/` `specs/constraint-first-agent.md` `design/` `testing/mutation-survivors.md` 是历史与过程产物，**不是判据来源、不维护、不必读**；需要时按文件名查 git 历史。根 `README.md` 是仓库入口，不是判据。
 
-`specs/registry-capability-design.md` 是 registry 语义的**唯一权威**（其余 specs 文件仍是历史候选）。
+`specs/registry-capability-design.md` 是 registry 语义的**唯一权威**。  
+`specs/spaces-v1.md` 是可逆空间第二批裁决的权威（PG-only DB、Network=event、Local=UI、Model=Network）。其余 specs 仍是历史候选。
 
 `refactor/` 是**实施依据**（不是判据来源）：[`refactor/2026-11-07-agent-runtime-v1.md`](refactor/2026-11-07-agent-runtime-v1.md) 定义 v0.7 的 agent runtime、数据模型 v3 与 registry 工具化；文首状态表逐条标注已落地 / 未落地。

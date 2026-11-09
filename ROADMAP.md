@@ -38,7 +38,9 @@
 | P1 | Registry 可逆空间 | 注册表有 Digest/历史，不只是旁路 `registry.json` | 本轮：journal 为源 + 启动重放 |
 | P1 | Mock 从历史 | 从历史 run 的钉住输入生成实验输入（非统计选优） | 本轮：`GET /v1/mock?run=` |
 | P1 | Assay 四能力面 | 去掉 Task/Policy 产品 chrome | 本轮 |
-| P2 | 分发安全 / 迁移说明 / Brief model | 见下方「离可分发」与工程台账 | 未做 |
+| P1 | Network event（含 Model） | 出站效应 = 注册事件入史；`model.call` 当作网络事件模板，去掉假 Model 平面 | 设计已裁（`docs/specs/spaces-v1.md`）；实现未做 |
+| P1 | DB Module = PostgreSQL | 只 PG；可回溯靠引擎；本系统同步入史 + 对照处理 | 设计已裁；实现未做 |
+| P2 | 分发安全 / 迁移说明 | 见下方「离可分发」 | 未做 |
 
 ## 明确不做 / 工程台账
 
@@ -47,12 +49,13 @@
 | 组合 / plan | **已裁定不做**（2026-11-08） |
 | fork / 分叉树 | **不做**；临时 `/v1/replay` 两臂 |
 | 自由 exec / bash -c | **产品禁止**（见 00）；合法替代是 `compile` + `process`，不是补一个 argv 壳 |
+| 多 DB 方言 / 独立 Model 平面 / 内核 local 总线 | **已裁定不做**（2026-11-09，见 spaces-v1）：DB=PG only；Model⊂Network event；Local=UI |
 | AB「缺口搜索」 | 对照表已有；Gap 见证 + 异步搜索晚做 |
 | 订阅派发（Bus） | pending 有，无从 seq 拉的订阅者 |
 | 外来报文适配 | 门只收本系统文法 |
 | 第二个进程服务 | 单 exe；第二个服务晚做 |
 | 读取鉴权 / H5 / H6 证明 | stub |
-| Agent runtime（`model.call` / `tool.fetch`） | declared-only，`ErrNoImpl` |
+| `model.call` / `tool.fetch` | declared-only，`ErrNoImpl`——落地归 **Network event**，不另起 runtime |
 
 ## 离可分发还有多远
 
@@ -75,6 +78,7 @@
 - `docs/01-requirements.md` 判据层（H/X/R）
 - `docs/03-kernel.md` 内核现状真值
 - `docs/specs/registry-capability-design.md` registry 语义权威
+- `docs/specs/spaces-v1.md` 可逆空间第二批裁决（PG / Network event / Local=UI / Model=Network）
 - `docs/09-eval-contract.md` 统计口径与已剪除的决定
 - `docs/refactor/2026-11-07-agent-runtime-v1.md` v0.7 实施依据（部分已落地，见该文顶部状态表）
 - `docs/README.md` 索引
