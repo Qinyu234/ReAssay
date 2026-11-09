@@ -40,8 +40,9 @@
 | P1 | Assay 四能力面 | 去掉 Task/Policy 产品 chrome | 本轮 |
 | P1 | Network event（含 Model） | 出站效应 = 注册事件入史；`model` = Network（`REASSAY_MODEL_URL`） | 本轮：`cap_model.go` + agent model planner |
 | P1 | 最小 agent | scripted / model planner → 注册指令 → 同一执行器门；`POST /v1/agent/runs` | 本轮：`agent.go`；Brief 可投递 scripted |
-| P0 | 命名实体实例 | 可登记 `fs1`/`fs2`/…（及后续 `pg1`）；指令与 grant 可寻址；同 kind 多实例隔离 Digest | 设计已裁（spaces-v1 §实体）；实现未做——现状仍单 `World.Mod` |
-| P1 | DB Module = PostgreSQL | 只 PG；可回溯靠引擎；本系统同步入史 + 对照处理；实例名如 `pg1` | 设计已裁；实现未做 |
+| P0 | Agent 三条（FS 足够） | ①可开发 ②基础指令解析 ③GUI 连上——载体只用 Filesystem，先做顺 | 骨架有；下一步收口 |
+| P1 | 命名实体实例 | 可登记 `fs1`/`fs2`/…；指令与 grant 可寻址 | 原则已裁；**实现顺延**（不挡 FS-only） |
+| P2 | DB Module = PostgreSQL | 只 PG；同步入史；实例如 `pg1` | 设计已裁；**晚于 FS agent 三条** |
 | P2 | 分发安全 / 迁移说明 | 见下方「离可分发」 | 未做 |
 
 ## 明确不做 / 工程台账

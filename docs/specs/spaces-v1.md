@@ -39,11 +39,12 @@
 
 ## 生长顺序（机制，非 UI）
 
-1. **最小 agent（已落地骨架）**：`POST /v1/agent/runs` — `planner=scripted|model`；每步过 `Admit` + 执行器门。`model` = Network event（`REASSAY_MODEL_URL`）。Brief 本地脸面可投递 scripted 行。  
-2. **命名实体（下一步）**：能登记 `fs1`/`fs2`/…，指令与 grant 可寻址；否则模型实体间沟通无落点。  
-3. 钉 Network event 重放范围（task 自身回溯不重放对外动作）与凭证门。  
-4. 钉 PG Module 同步点（实例 `pg1`…）：同步入史、Digest、失败诚实标。  
-5. UI local 保持在脸面；不进本规格的内核清单。
+**2026-11-09 产品补充**：下一步开发以 **Filesystem 足够** 为前提——agent 体验只要求 ①可开发 ②基础指令解析 ③GUI 连上。不在此刻展开 PG / 多通道；命名多实体（`fs1`/`fs2`）仍保留为扩展原则，但**实现上先把单 FS（或同 kind 多 FS）路径做顺**。
+
+1. **Agent 三条（下一步）**：可开发（跑得通、能迭代）· 指令解析（Admit 门）· GUI 连上（Brief/Assay ↔ `/v1/agent/runs`）。载体 = Filesystem。  
+2. **最小 agent（已有骨架）**：`POST /v1/agent/runs`；`model` = Network event（可选）。  
+3. **命名实体（原则已裁，实现顺延）**：需要跨实体沟通时再落 `fs1`/`fs2`；不挡 FS-only 下一步。  
+4. Network event 重放 / 凭证、PG Module（`pg1`）——**晚于 FS agent 三条**。
 
 ## 明确不做（本轮）
 

@@ -41,10 +41,10 @@ Filesystem 是第一个可逆空间，**不是唯一空间**。细则见 [`specs
 3. **Local = UI**。Brief / Edit / Assay 自管；内核不管 UI 以外的 local。  
 4. **Model = Network**。`model.call` 是网络事件模板的一种，不是单独服务抽象。
 
-生长顺序：最小内核 → 快照与授权 → 闭环（fork 由 `/v1/replay` 的临时重放承担）→ **最小 agent → 命名实体（fs1/fs2/…）→ Network/PG 实例** → 分发。统计口径已剪除，见 09。每加一步先问 00 的「是否让闭环更可信或覆盖更广」。
+生长顺序：最小内核 → 快照与授权 → 闭环（fork 由 `/v1/replay` 的临时重放承担）→ **Agent 三条（可开发 · 解析 · GUI），Filesystem 足够** →（需要时）命名多 FS 实体 → Network/PG → 分发。统计口径已剪除，见 09。每加一步先问 00 的「是否让闭环更可信或覆盖更广」。
 
 ## 分支细节
 
 L5 曾用 PostgreSQL 当**本系统台账后端**（`SKIP LOCKED` 取件等），**该用法已于 2026-11-04 删除**——journal 仍是 JSONL + objects。今日裁决中的 PG 是**对外的 DB 可逆空间**，与复活 L5 台账不是同一件事。生长顺序、人类核对项、验证平面细节见历史版本（git）。
 
-**2026-11-09**：写入可逆空间 / 实体注册目标；对象库改为 zstd 载荷 + 明文哈希寻址；HLC 指认 / `seq` 排序写入本表；钉 DB=PG / Network=event / Local=UI / Model=Network；钉 **Kind≠单例、可建 fs1/fs2/fs3**。
+**2026-11-09**：写入可逆空间 / 实体注册目标；对象库改为 zstd 载荷 + 明文哈希寻址；HLC 指认 / `seq` 排序写入本表；钉 DB=PG / Network=event / Local=UI / Model=Network；钉 **Kind≠单例、可建 fs1/fs2/fs3**；下一步开发裁定 **Filesystem 足够支撑 agent 三条**，PG/多通道顺延。
