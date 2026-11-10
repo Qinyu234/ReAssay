@@ -1,0 +1,99 @@
+{{define "steps"}}
+<div id="stepsarea">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Instructions</h2>
+      <span class="sub">checkpoint <code title="{{.Checkpoint}}">{{short .Checkpoint}}</code>
+        · {{len .Rows}} rows · {{.Replayable}} after it · cursor {{.CurAt}} / {{.Total}}</span>
+    </div>
+
+    <div class="panel-body">
+      <div class="steps-bar">
+        <button class="ctrl" type="button" title="Previous row (←)" aria-label="Previous row"
+                hx-get="/ui/cursor?cp={{.Checkpoint}}&amp;at={{.Prev}}" hx-target="#stepsarea" hx-swap="outerHTML">◀</button>
+        <button class="ctrl" type="button" title="Next row (→)" aria-label="Next row"
+                hx-get="/ui/cursor?cp={{.Checkpoint}}&amp;at={{.Next}}" hx-target="#stepsarea" hx-swap="outerHTML">▶</button>
+        <span class="counter">seq {{.Cur.Seq}}</span>
+        {{if .Cur.Replayable}}
+        <form class="steps-swap" hx-post="/ui/replay" hx-target="#stepsarea" hx-swap="outerHTML">
+          <input type="hidden" name="checkpoint" value="{{.Checkpoint}}">
+          <input type="hidden" name="cur" value="{{.CurAt}}">
+          <input type="hidden" name="swap_at" value="{{.Cur.At}}">
+          <label class="field grow"><span>swap the sentence at replay row {{.Cur.At}}</span>
+            <input class="mono" name="instruction" autocomplete="off" spellcheck="false"
+                   placeholder="{{.Cur.Instruction}}">
+          </label>
+          <button class="btn btn-primary" type="submit">Run two arms</button>
+        </form>
+        {{else}}
+        <span class="muted">This row is at or before the checkpoint, so no replay touches it. Move the cursor to a row after the checkpoint.</span>
+        {{end}}
+      </div>
+
+      {{if .Error}}<p class="error">{{.Error}}</p>
+        <p class="muted">Nothing was concluded. The recorded journal was not touched.</p>{{end}}
+
+      <table class="compact">
+        <thead><tr>
+          <th>at</th><th>seq</th><th>user</th><th>version</th><th>instruction</th><th>state</th>
+        </tr></thead>
+        <tbody>
+        {{range .Rows}}
+          <tr class="step-row{{if eq .Idx $.CurAt}} on{{end}}{{if and .Compared (not .Same)}} div{{end}}"
+              hx-get="/ui/cursor?cp={{$.Checkpoint}}&amp;at={{.Idx}}" hx-target="#stepsarea" hx-swap="outerHTML">
+            <td class="mono">{{if .Replayable}}{{.At}}{{else}}–{{end}}</td>
+            <td class="mono">{{.Seq}}</td>
+            <td>{{.User}}</td>
+            <td><code>{{.Manifest}}</code></td>
+            <td class="instr">{{.Instruction}}{{if .Swapped}} <span class="tag cred">swapped</span>{{end}}</td>
+            <td>
+              {{if not .Replayable}}<span class="tag dim">before checkpoint</span>
+              {{else if eq .State "pending"}}<span class="tag dim">not compared</span>
+              {{else if eq .State "same"}}<span class="chip verified">same</span>
+              {{else}}<span class="chip diverged">differs</span>{{end}}
+              {{if .Effect}} <span class="tag {{.Effect}}">{{.Effect}}</span>{{end}}
+              {{if .Code}} <code>{{.Code}}</code>{{end}}
+            </td>
+          </tr>
+        {{else}}
+          <tr><td colspan="6"><span class="empty">Nothing recorded yet. Send an instruction to <code>POST /v1/commands</code>, checkpoint, then come back.</span></td></tr>
+        {{end}}
+        </tbody>
+      </table>
+
+      <div class="steps-attr">
+        {{if .Tested}}
+          {{if .Diverged}}
+            <span class="chip diverged">first divergence</span>
+            <span class="mono">replay row {{.First}}</span>
+            <span class="muted">The arms agreed for {{.First}} row(s) and part company here. This is where to look, not what to choose.</span>
+          {{else}}
+            <span class="chip verified">both arms same</span>
+            <span class="muted">Every replayed sentence left the arms in the same world: the swap changed nothing this tail can see.</span>
+          {{end}}
+          <span class="muted">reproduced <code>{{.Reproduced}}</code> · complete <code>{{.Complete}}</code>{{if .Module}} · module <code>{{.Module}}</code>{{end}}</span>
+        {{else}}
+          <span class="empty">No comparison yet. Stand on a row after the checkpoint, type the sentence that should have been sent, then run the two arms.</span>
+        {{end}}
+      </div>
+
+      {{if .Diff}}
+      <h3>World delta at the end of both arms · {{len .Diff}} keys</h3>
+      <table class="data">
+        <thead><tr><th>key</th><th>arm A</th><th>arm B</th></tr></thead>
+        <tbody>{{range .Diff}}<tr>
+          <td>{{.Key}}</td><td><code>{{short .Baseline}}</code></td><td><code>{{short .Variant}}</code></td>
+        </tr>{{end}}</tbody>
+      </table>
+      {{end}}
+    </div>
+
+    <div class="panel-foot">Both arms go through the same door. A replay writes nothing to the recorded journal — its frames live in scratch state removed before the reply.</div>
+
+    <div class="kbd" hx-get="/ui/cursor?cp={{.Checkpoint}}&amp;at={{.Prev}}" hx-target="#stepsarea" hx-swap="outerHTML"
+         hx-trigger="keyup[key=='ArrowLeft' &amp;&amp; !target.closest('input')] from:body" aria-hidden="true"></div>
+    <div class="kbd" hx-get="/ui/cursor?cp={{.Checkpoint}}&amp;at={{.Next}}" hx-target="#stepsarea" hx-swap="outerHTML"
+         hx-trigger="keyup[key=='ArrowRight' &amp;&amp; !target.closest('input')] from:body" aria-hidden="true"></div>
+  </section>
+</div>
+{{end}}

@@ -78,10 +78,5 @@
       <span><kbd>←</kbd><kbd>→</kbd> step</span>
     </div>
   </footer>
-
-  <div class="kbd" hx-get="/ui/step?i={{.Prev}}" hx-target="#step" hx-swap="innerHTML"
-       hx-trigger="keyup[key=='ArrowLeft'] from:body" aria-hidden="true"></div>
-  <div class="kbd" hx-get="/ui/step?i={{.Next}}" hx-target="#step" hx-swap="innerHTML"
-       hx-trigger="keyup[key=='ArrowRight'] from:body" aria-hidden="true"></div>
 </section>
 {{end}}

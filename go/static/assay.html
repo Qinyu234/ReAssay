@@ -30,18 +30,17 @@
     <section class="block cap-block">
       <p class="cap-label">01 · history</p>
       <h2>Checkpoint chain</h2>
-      <p class="block-note">Read-only scrubbing. Never writes history. Tune scope by picking a frame, then inspect the step.</p>
+      <p class="block-note">Read-only scrubbing. Never writes history. Pick a checkpoint; the main column then lists the instructions recorded after it.</p>
       <div class="chain">
-        {{range $i, $s := .Snapshots}}
-        <button class="chain-item {{if eq $i $.Step.Index}}on{{end}}" type="button"
-                hx-get="/ui/step?i={{$i}}" hx-target="#step" hx-swap="innerHTML">
-          <span class="chain-ord">{{$i}}</span>
-          <span class="chain-id" title="{{$s.ID}}">{{short $s.ID}}</span>
+        {{range .Snapshots}}
+        <a class="chain-item {{if eq .ID $.Cursor.Checkpoint}}on{{end}}" href="/?cp={{.ID}}&amp;at=0">
+          <span class="chain-ord">{{.Seq}}</span>
+          <span class="chain-id" title="{{.ID}}">{{short .ID}}</span>
           <span class="chain-meta">
-            <span>{{$s.Origin}}</span>
-            {{if eq $i 0}}<span class="tag">checkpoint</span>{{end}}
+            <span>{{.Origin}}</span>
+            {{if .Files}}<span class="tag">checkpoint</span>{{end}}
           </span>
-        </button>
+        </a>
         {{else}}
         <p class="empty">No snapshots yet.</p>
         {{end}}
@@ -95,34 +94,13 @@
 
   <main class="work">
     <header class="work-head">
-      <div class="kicker">Assay · four capabilities</div>
-      <h1>History, reuse, backtest, then evidence.</h1>
-      <p class="lede">Scrub the checkpoint chain (read-only). Reuse recorded instructions. Run a paired test that swaps one registered version. The report attributes divergence — it never picks a winner.</p>
+      <div class="kicker">Assay · four capabilities · one cursor, two arms</div>
+      <h1>Stand on a row, then replace one sentence.</h1>
+      <p class="lede">Pick a checkpoint, walk its instructions with the arrows, and let the two arms replay the tail with one sentence swapped.
+        The report names the first row where the worlds part — it never picks a winner.</p>
     </header>
 
-    <div id="step">{{template "step" .Step}}</div>
-
-    <section class="panel">
-      <div class="panel-head">
-        <h2>Instructions</h2>
-        <span class="sub">{{len .Commands}} recorded · newest first</span>
-      </div>
-      <div class="panel-body">
-        {{if .Commands}}
-        <table class="compact instructions">
-          <thead><tr><th>seq</th><th>user</th><th>version</th><th>instruction</th><th>result</th></tr></thead>
-          <tbody>{{range .Commands}}<tr>
-            <td class="mono">{{.Seq}}</td>
-            <td>{{.User}}</td>
-            <td><code>{{.Manifest}}</code></td>
-            <td class="mono instr">{{.Instruction}}</td>
-            <td>{{if .Effect}}<span class="tag {{.Effect}}">{{.Effect}}</span>{{else}}<span class="tag dim">pending</span>{{end}}{{if .Code}} <code>{{.Code}}</code>{{end}}</td>
-          </tr>{{end}}</tbody>
-        </table>
-        {{else}}<p class="empty">Nothing asked yet. Instructions enter at <code>POST /v1/commands</code>.</p>{{end}}
-      </div>
-      <div class="panel-foot">The text is what entered the door; the version is what actually ran.</div>
-    </section>
+    {{template "steps" .Cursor}}
 
     <section class="panel">
       <div class="panel-head">
@@ -148,7 +126,7 @@
           <button class="btn btn-primary" type="submit">Run paired test</button>
         </form>
       </div>
-      <div class="panel-foot">htmx swaps only the report below. No client-side state, no TypeScript.</div>
+      <div class="panel-foot">This pairs two registered versions from one checkpoint. The rows above pair one recorded tail against a replaced sentence — same report discipline.</div>
     </section>
 
     <div id="report">{{template "report" .}}</div>
@@ -157,6 +135,7 @@
   </main>
 
   <aside class="inspector">
+    <div id="step">{{template "step" .Step}}</div>
     <div id="state">{{template "state" .}}</div>
   </aside>
 

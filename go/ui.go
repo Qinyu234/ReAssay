@@ -27,6 +27,7 @@ var uiTemplates = template.Must(template.New("ui").Funcs(template.FuncMap{
 }).ParseFS(embedded,
 	"static/assay.html", "static/edit.html", "static/brief.html",
 	"static/report.html", "static/state.html", "static/step.html",
+	"static/steps.html",
 	"static/registry.html", "static/edit-trace.html", "static/edit-input.html"))
 
 type assayView struct {
@@ -55,6 +56,11 @@ type assayView struct {
 	RegistryStore      string
 	RegistryEdit       *Manifest
 	Verify             VerifyResult
+
+	// Cursor is the one position every other region answers about. The page has
+	// no client-side state: the row you are standing on is a query parameter,
+	// and the fragment swaps it.
+	Cursor cursorView
 }
 
 // commandView is one instruction joined with what became of it. The text that
@@ -147,6 +153,7 @@ func (s *Server) assayView() assayView {
 	view.RegistryBreaking = s.Breaking.Load()
 	view.BreakingCommitment = breakingCommitment
 	view.Verify = s.Journal.Verify(s.Settings.CorePaths)
+	view.Cursor = s.cursor("", 0, nil)
 	return view
 }
 
@@ -166,7 +173,15 @@ func (s *Server) renderAssay(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET only", http.StatusMethodNotAllowed)
 		return
 	}
-	s.renderHTML(w, "assay.html", s.assayView())
+	at := 0
+	if raw := r.URL.Query().Get("at"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			at = parsed
+		}
+	}
+	view := s.assayView()
+	view.Cursor = s.cursor(r.URL.Query().Get("cp"), at, nil)
+	s.renderHTML(w, "assay.html", view)
 }
 
 func (s *Server) runFromForm(w http.ResponseWriter, r *http.Request) {
@@ -370,6 +385,211 @@ func (s *Server) renderStep(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.renderHTML(w, "step", s.stepView(index))
+}
+
+// --- the cursor -------------------------------------------------------------
+//
+// One page, one position. `at` is the row's index inside the instructions
+// recorded after the checkpoint — the same number the replay calls a swap step,
+// so the form hands it to runReplay without a second mapping. Nothing here holds
+// client-side state: the position is a query parameter and the fragment swaps it.
+
+// stepRow is one recorded sentence as the Assay face shows it. Asked and
+// answered are separate records on purpose; the row joins them because "asked
+// without answered" is half a fact. Compared is false until a replay has an
+// opinion about this row, so the face never claims a comparison that did not run.
+type stepRow struct {
+	Idx         int
+	At          int
+	Seq         uint64
+	User        string
+	Manifest    string
+	Instruction string
+	Effect      string
+	Code        string
+	Swapped     bool
+	Same        bool
+	Compared    bool
+	Replayable  bool
+	State       string
+}
+
+type cursorView struct {
+	Checkpoint string
+	Rows       []stepRow
+	Cur        stepRow
+	CurAt      int
+	Total      int
+	Prev       int
+	Next       int
+	HasRows    bool
+	Replayable int
+	Tested     bool
+	Diverged   bool
+	First      int
+	Complete   bool
+	Reproduced bool
+	Module     string
+	Diff       []DiffRow
+	Error      string
+}
+
+func (s *Server) cursorCheckpoint(cp string) (SnapshotRecord, bool) {
+	if cp != "" {
+		if record, _, ok := s.checkpointFiles(cp); ok {
+			return record, true
+		}
+	}
+	if id := s.baselineCheckpoint(); id != "" {
+		if record, _, ok := s.checkpointFiles(id); ok {
+			return record, true
+		}
+	}
+	return s.Journal.LatestSnapshot()
+}
+
+func (s *Server) cursor(cp string, at int, report *ReplayReport) cursorView {
+	view := cursorView{First: -1}
+	checkpoint, ok := s.cursorCheckpoint(cp)
+	if !ok {
+		return view
+	}
+	view.Checkpoint = checkpoint.ID
+
+	effects := map[string]CallRecord{}
+	for _, call := range s.Journal.EffectiveCalls() {
+		effects[call.CallID] = call
+	}
+	opinions := map[int]ReplayStep{}
+	if report != nil {
+		view.Tested = true
+		view.Diverged = report.Diverged
+		view.First = report.FirstDivergence
+		view.Complete = report.Complete
+		view.Reproduced = report.Reproduced
+		view.Module = report.Module
+		view.Diff = report.Diff
+		for _, step := range report.Steps {
+			opinions[step.Index] = step
+		}
+	}
+
+	// The table is the whole recorded record; the checkpoint only decides which
+	// rows a replay may touch. A row at or before the checkpoint is shown — it
+	// happened — but it is not a swap candidate: a replay starts after it.
+	commands := s.Journal.Commands()
+	rows := make([]stepRow, 0, len(commands))
+	replayable := 0
+	for _, command := range commands {
+		row := stepRow{
+			Idx: len(rows), At: -1, Seq: command.Seq, User: command.User,
+			Manifest: command.Manifest, Instruction: command.Instruction,
+			State: "recorded",
+		}
+		if command.Seq > checkpoint.Seq {
+			row.At = replayable
+			row.Replayable = true
+			row.State = "pending"
+			replayable++
+		}
+		if call, ok := effects[command.CallID]; ok {
+			row.Effect, row.Code = call.Effect, call.Code
+		}
+		if row.Replayable {
+			if step, ok := opinions[row.At]; ok {
+				row.Compared, row.Same, row.Swapped = true, step.Same, step.Swapped
+				row.State = "differs"
+				if step.Same {
+					row.State = "same"
+				}
+				if step.Effect != "" {
+					row.Effect = step.Effect
+				}
+				if step.Code != "" {
+					row.Code = step.Code
+				}
+			}
+		}
+		rows = append(rows, row)
+	}
+	if len(rows) == 0 {
+		return view
+	}
+	view.HasRows = true
+	view.Replayable = replayable
+	view.Total = len(rows) - 1
+	if at < 0 {
+		at = 0
+	}
+	if at > view.Total {
+		at = view.Total
+	}
+	view.CurAt = at
+	view.Prev, view.Next = at, at
+	if at > 0 {
+		view.Prev = at - 1
+	}
+	if at < view.Total {
+		view.Next = at + 1
+	}
+	// The face reads newest first — the last thing asked is the thing being
+	// looked at — while At stays the replay's own numbering (0 at the first row
+	// after the checkpoint), so the form can hand it straight to runReplay.
+	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+		rows[i], rows[j] = rows[j], rows[i]
+	}
+	view.Rows = rows
+	view.Cur = rows[at]
+	return view
+}
+
+func (s *Server) renderCursor(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	at := 0
+	if raw := r.URL.Query().Get("at"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			at = parsed
+		}
+	}
+	s.renderHTML(w, "steps", s.cursor(r.URL.Query().Get("cp"), at, nil))
+}
+
+// replayFromForm is the same door as POST /v1/replay, with a form instead of
+// JSON. It calls runReplay directly: a UI that re-implemented the replay would
+// be a second way in, which is the one thing this kernel does not allow.
+func (s *Server) replayFromForm(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	checkpoint := r.FormValue("checkpoint")
+	cur, _ := strconv.Atoi(r.FormValue("cur"))
+	at, _ := strconv.Atoi(r.FormValue("swap_at"))
+	instruction := strings.TrimSpace(r.FormValue("instruction"))
+	if instruction == "" {
+		view := s.cursor(checkpoint, cur, nil)
+		view.Error = "a swap needs replacement text — nothing ran"
+		s.renderHTML(w, "steps", view)
+		return
+	}
+	report, err := s.runReplay(ReplayRequest{
+		Checkpoint: checkpoint,
+		Swap:       &ReplaySwap{At: at, Instruction: instruction},
+	})
+	if err != nil {
+		view := s.cursor(checkpoint, cur, nil)
+		view.Error = err.Error()
+		s.renderHTML(w, "steps", view)
+		return
+	}
+	s.renderHTML(w, "steps", s.cursor(checkpoint, cur, &report))
 }
 
 type FixtureTask struct {

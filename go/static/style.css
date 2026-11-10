@@ -1054,3 +1054,24 @@ kbd {
 .actions .inline { display: inline-flex; margin: 0; padding: 0; }
 .btn-ghost.danger { color: var(--signal-danger, #e5484d); border-color: var(--signal-danger, #e5484d); }
 .btn-ghost.danger:hover { background: var(--signal-danger-soft, rgba(229,72,77,.12)); }
+
+/* --- cursor rows (2026-11-10) -----------------------------------------------
+ * One cursor, two arms: the row you stand on is the only thing the arrows move
+ * and the only thing the inspector explains. Tokens only, no new palette.
+ */
+.steps-bar {
+  display: flex; align-items: flex-end; gap: var(--space-2, 8px); flex-wrap: wrap;
+  padding-bottom: var(--space-3, 10px);
+}
+.steps-swap { display: flex; align-items: flex-end; gap: var(--space-2, 8px); flex: 1 1 320px; }
+table.compact .step-row { cursor: pointer; }
+table.compact .step-row:hover { background: var(--surface-2); }
+table.compact .step-row.on { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--signal); }
+table.compact .step-row.div { box-shadow: inset 3px 0 0 var(--signal-danger, #b3341f); }
+table.compact .step-row.div.on { background: var(--surface-2); }
+.steps-attr {
+  display: flex; align-items: center; gap: var(--space-2, 8px); flex-wrap: wrap;
+  margin-top: var(--space-3, 10px); padding-top: var(--space-3, 10px);
+  border-top: 1px solid var(--line);
+  font-size: var(--text-xs); color: var(--ink-2);
+}

@@ -700,6 +700,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/ui/registry/tombstone", s.tombstoneEntry)
 	mux.HandleFunc("/ui/state", s.renderState)
 	mux.HandleFunc("/ui/step", s.renderStep)
+	mux.HandleFunc("/ui/cursor", s.renderCursor)
+	mux.HandleFunc("/ui/replay", s.replayFromForm)
 	mux.HandleFunc("/ui/edit/save", s.renderEditSave)
 	mux.HandleFunc("/ui/edit/input", s.renderEditInput)
 	mux.HandleFunc("/ui/edit/undo", s.renderEditUndo)

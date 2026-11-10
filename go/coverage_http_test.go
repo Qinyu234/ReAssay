@@ -156,6 +156,9 @@ func TestCoverageHandlerMethodGuards(t *testing.T) {
 		{http.MethodGet, "/ui/backtests", http.StatusMethodNotAllowed, ""},
 		{http.MethodGet, "/ui/brief/compose", http.StatusMethodNotAllowed, ""},
 		{http.MethodGet, "/ui/step", http.StatusOK, ""},
+		{http.MethodGet, "/ui/cursor", http.StatusOK, ""},
+		{http.MethodPost, "/ui/cursor", http.StatusMethodNotAllowed, ""},
+		{http.MethodGet, "/ui/replay", http.StatusMethodNotAllowed, ""},
 		{http.MethodPost, "/ui/state", http.StatusMethodNotAllowed, ""},
 		{http.MethodPost, "/ui/registry", http.StatusMethodNotAllowed, ""},
 		{http.MethodPost, "/ui/step", http.StatusMethodNotAllowed, ""},
@@ -200,7 +203,7 @@ func TestCoverageMalformedFormIsRejected(t *testing.T) {
 		"/ui/registry/register", "/ui/registry/confirm", "/ui/registry/breaking",
 		"/ui/registry/emit", "/ui/registry/tombstone", "/ui/backtests",
 		"/ui/edit/save", "/ui/edit/input", "/ui/edit/undo", "/ui/edit/checkpoint",
-		"/ui/brief/compose",
+		"/ui/brief/compose", "/ui/replay",
 	}
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
