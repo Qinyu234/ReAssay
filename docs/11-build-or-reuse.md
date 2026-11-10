@@ -1,45 +1,38 @@
-# Build or reuse 判断
+# Build or reuse 证据索引
 
-更新 2026-11-11。依据 [`06`](06-overlap-audit.md) / [`07`](07-overlap-evidence.md) / [`08`](08-workplan-revision.md) / [`09`](09-prior-art.md) 一手调研，按新目标 G4 与 Non-goal 6 判定：能可靠复用就不自建，除非不满足关键约束。**关键约束未定义（见 [`10`](10-goal-audit.md) T2），凡依赖它的条目注明条件。**
+更新 2026-11-11。**决定见 [`adr/0015-build-or-reuse.md`](adr/0015-build-or-reuse.md)（accepted）。本文只列一手证据。**
 
 ## 判定口径
 
-REUSE＝借格式/契约/单向导入，不搬第二运行时（ADR-0006）；BUILD＝外部无一手对手且直接服务 G1；STOP＝已商品化或违反 Non-goal。编号沿用 08 的 A/B/C 分类（B 表已被 09 修正）。
+默认不建；BUILD 须举证「不做就守不住 [`12`](12-evaluation-criteria.md) 的哪条限制」；REUSE 只借格式 / 契约 / 单向导入，不搬第二运行时（ADR-0006）。「外部没人做」不是 BUILD 的理由。
 
-## REUSE（不再自建）
+## REUSE 的证据
 
-| 能力块 | 一手证据 | 借什么 |
+| 能力 | 一手出处 |
+|---|---|
+| 可逆执行引擎 / checkpoint / rewind / undo | `@agent-rewind/core` `WorldBackend`(`9adad7b`)、DSH zcode-/checkpoint-/turn-rewind、LangGraph checkpointer、AgentFS |
+| 外部效应屏障 / on effect 补偿 | `audit/effect-ledger.ts` admit-once refuse-and-record |
+| append-only 证据链 / 独立可验 | `audit/evidence-ledger.ts` `prevHash/hash/verifyChain` |
+| 日志撕裂修复 / 崩溃恢复 | DSH `2026-07-19-zstandard-jsonl-session-logs` |
+| 内容寻址对象库 / whiteout | AgentFS `fs_whiteout`、zcode-rewind 去重 |
+| conformance 套件形状 | LangGraph `libs/checkpoint-conformance` |
+| 授权谓词落点 | `AuditEntry` `authorityChain` + 注入式 resolver、PreToolUse 阻断 |
+
+## BUILD 的证据
+
+| 能力 | 一手空档 | 落点 |
 |---|---|---|
-| 可逆执行引擎：checkpoint / rewind / undo / 快照链 | `@agent-rewind/core` `WorldBackend`、DSH zcode-/checkpoint-/turn-rewind、LangGraph checkpointer、AgentFS | 语义与格式；G2 只要「够用」 |
-| 外部效应屏障 / on effect 补偿 | `audit/effect-ledger.ts` refuse-and-record over `(scope, effectKey)` | 效应边界语义；09 已撤回「零外发独有」 |
-| append-only 证据链 / 哈希链 / 独立可验 | `evidence-ledger.ts` `seq/hash/prevHash/verifyChain`；DSH `session.jsonl` | 信封与 canonical JSON + SHA-256 格式，单向导入 |
-| 日志 fsync / 撕裂尾修复 / 崩溃恢复 | DSH 官方 `2026-07-19` session-log 笔记 | 工程做法（08 A2） |
-| 内容寻址对象库 / whiteout | AgentFS `fs_whiteout`、zcode-rewind SHA-256 去重 | 落盘格式（08 A1）；tombstone 与 whiteout 同义 |
-| conformance 套件形状 | LangGraph `checkpoint-conformance` base/extended + PASS/KNOWN-GAP | 可公开跑分的契约形状（08 A4） |
-| 决策记录与交付账格式 | Agent Smith `chose/over/reason` + blocking hook | 记录格式，不搬其运行时（09 A7） |
+| A/B 实验框架（两臂、可控条件、留痕） | 06/09 无对应契约；上一代 Go 主干有，按 ADR-0007 只继承概念 | `src/trial.rs` + `trial` CLI（ADR-0014） |
+| 配对反事实比较（首差、拒绝选优） | 09「仍成立但收窄」；Datom.world 概念相近，非两臂比世界 | `trial.rs::first_difference` |
 
-## BUILD（仅存空档）
+## 撤回的一块
 
-| 能力块 | 对应目标 | 一手空档 |
-|---|---|---|
-| **A/B 实验框架**：两臂、可控条件、过程与结果留痕 | **G1** | 06/09 无对应契约；上一代 Go 主干有，按 ADR-0007 只继承概念（08 B3） |
-| **配对反事实比较**：两臂比世界、指认首个差异、拒绝选优 | **G1** | 09「仍成立但收窄」；Datom.world speculative continuations 概念相近，非两臂比世界 |
-| **注册契约的可判定判据**：可逆性作为准入门槛 | G2 / G3 | Inverse Operation Registry 是模式层二手；lens/BX 三律是数学层；无 agent 工具层落地 |
+「注册契约的可判定判据」原列 BUILD，ADR-0015 按 12「举证不成立即回退」撤回：入口拒绝与 fail-closed 校验在 `effect-ledger` / `evidence-ledger` 已有；G2 降为 sufficient 后，09 的「逆元＝同一文法指令」失去需求依据。Inverse Operation Registry 只是二手模式层，lens/BX 是数学层，无工具层落地不构成举证。
 
-BUILD 面收敛到三块，第三块**只作 conformance 断言，不建 View / Workflow / Task 抽象层**（Non-goal 5，见 10 T3）。
+## STOP 的依据
 
-## STOP
-
-快照 diff UI、trace viewer / 时间线、跨框架状态 schema、编排 / durable execution / HITL、VM 快照 fork、第二套对象库（06 A、08 C）；`src/feature.rs` 声明式 manifest 按 ADR-0012 已退役。Non-goal 1 / 5 / 6 共同排除。
-
-## 条件项（随 T2 裁定变化）
-
-| 条目 | 若保留旧关键约束 | 若重订关键约束 |
-|---|---|---|
-| 可逆执行引擎 | 改 **BUILD**：Node + FSL 许可 + 事后补算不满足强制可逆与单二进制；或降为离线/单向导入验证器 | 维持 REUSE |
-| 授权矩阵 / 权限函数 | 窄 BUILD：09 收窄后未见「矩阵 + 重放重新过门」，但 `AuditEntry` 已有 `authorityChain` | 降为可选策略，不进核心（G3） |
-| 6 语言端口、Wails 桌面壳 | 作为 G1 的**实验样本**保留，不作核心交付 | 停止或仅留参考（Non-goal 6） |
+06 A / 08 C 与 Non-goal 1 / 5 / 6：快照 diff UI、trace viewer、跨框架 schema、编排 / HITL、VM fork、第二套对象库、`src/feature.rs` manifest、`tools/` 6 端口与 Wails 桌面壳。文件留在工作树但不作为系统组成部分，恢复靠 git 历史。
 
 ## 与 08 的关系
 
-08 的 A1–A5 / A6–A7 已被 G4「优先复用」提前覆盖，不再算「迁移」而是默认口径；B1–B6 收缩为上述三块；C 停止项不变，新增 trajectory UI 与编排的明确排除。08 仍是需求评审输入，本表是同一评审下的取舍结论，不另立第二入口。
+08 的 A1–A7、B1–B6、C 三类已被 ADR-0015 吸收；08 保留为需求评审输入，不再单独作为取舍依据。

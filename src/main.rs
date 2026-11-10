@@ -4,6 +4,7 @@ mod fs_workspace;
 mod instruction;
 mod monitor;
 mod record;
+mod trial;
 
 use engine::Engine;
 use feature::run as run_feature;
@@ -106,6 +107,18 @@ fn run() -> io::Result<()> {
             println!("{last}");
             Ok(())
         }
+        [_, command, left, right] if command == "trial" => {
+            let a = trial::snapshot(left)?;
+            let b = trial::snapshot(right)?;
+            match trial::first_difference(&a, &b) {
+                Some(diff) => println!(
+                    "matched=false\tfirst_difference={}\tpresent_left={}\tpresent_right={}\tfiles_left={}\tfiles_right={}",
+                    diff.path, diff.present_left, diff.present_right, a.len(), b.len()
+                ),
+                None => println!("matched=true\tfiles_left={}\tfiles_right={}", a.len(), b.len()),
+            }
+            Ok(())
+        }
         [_, command] if command == "tools" => {
             for entry in instruction::REGISTERED {
                 println!(
@@ -120,7 +133,7 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       feature <root> <manifest>"
+                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       feature <root> <manifest>\n       trial <left> <right>"
             );
             process::exit(2);
         }

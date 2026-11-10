@@ -43,7 +43,7 @@ TimeToBuildBob 已写明「checkpoints＝恢复、commits＝历史、journals＝
 
 - A 类扩大：A6 效应屏障与证据链对齐 `(scope, effectKey)` / `prevHash` / `authorityChain`（借契约，不搬 Node 运行时）；A7 决策记录借 `chose/over/reason` 三元组。
 - B 类收缩为四条：授权矩阵（重新界定为「矩阵 + 重放过门」）、逆元指令对、配对反事实比较、形式化 gate。B5 / B6 维持「不做 UI」。
-- **新增待裁定方向**：可逆执行层已有 3+ 实现，是否把本项目降为「契约 / 验证层」接在 agent-rewind 或 DSH 之上，不继续自建 `src/` 引擎。这决定 A 与 B 的边界，未裁定前不动代码。
+- **新增方向（已由 [`adr/0015`](adr/0015-build-or-reuse.md) 定稿）**：可逆执行层已有 3+ 实现，本项目不再自建 `src/` 引擎，改为 REUSE 外部能力；A 与 B 的边界以该 ADR 为准。
 
 ## 未拉到（二手）
 

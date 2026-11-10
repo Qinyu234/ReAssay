@@ -25,4 +25,4 @@
 5. 不是抽象先行：不为了概念统一提前建立 View、Workflow、Task 或其他抽象层；没有实际消费者与需求时不增加基础设施。
 6. 不是功能完备：不重复实现已能可靠复用的成熟能力，除非它们无法满足系统的关键约束。
 
-除此之外没有目标。术语与三个 gate 见 [`01-prd.md`](01-prd.md)，执行顺序见 [`../ROADMAP.md`](../ROADMAP.md)。
+除此之外没有目标。Feature Restraint 是类似反目标的抑制规则，不增列为 Goal；其口径见 [`12-evaluation-criteria.md`](12-evaluation-criteria.md)。术语与三个 gate 见 [`01-prd.md`](01-prd.md)，执行顺序见 [`../ROADMAP.md`](../ROADMAP.md)。

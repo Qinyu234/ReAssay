@@ -4,6 +4,8 @@
 
 ## 背景
 
+**First Principles（2026-11-11 补充）：Fast · Trial and Error · From Zero。** Feature Restraint 是类似反目标的抑制规则，不是第 7 条 Non-goal；评价标准以限制而非能力表述，唯一权威见 [`12-evaluation-criteria.md`](12-evaluation-criteria.md)。
+
 1. 工业项目管理需要持续变更。
 2. provider 的 API 常出现不可逆漂移，尤其新模型发布和旧模型淘汰。
 3. agent 信息熵增时，删除（移出工作可见区）是几乎不会错的做法。

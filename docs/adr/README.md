@@ -7,6 +7,7 @@
 - 一篇 ADR 只写一个决定，且 ≤ 4096 字节。
 - 状态：`proposed` → `accepted` / `rejected`；只有设计评审能改成 `accepted`。
 - 每篇固定为状态行 + 背景、决定、后果三段。
+- 新 ADR 须在背景段写明所依据的需求决策（00 的 G1–G4 / Non-goals 1–6，或 01 的 §范围）；既有 13 篇不追溯补写。
 - 被推翻的决定保留 `rejected` 和新 ADR 指针，不原地改写历史。
 - ADR 是设计评审的输出物；没有 ADR 不通过设计评审。
 
@@ -26,6 +27,8 @@
 | [`0010-feature-extraction.md`](0010-feature-extraction.md) | 注册功能经提取，文件操作指令化，禁止 bash | accepted |
 | [`0011-registered-instructions.md`](0011-registered-instructions.md) | 注册指令集采纳 Python tools/fixed + tools/append | accepted |
 | [`0012-extraction-source-transform.md`](0012-extraction-source-transform.md) | 提取口径定为源码变换（函数替换），声明式 manifest 退役 | accepted |
-| [`0013-desktop-shell.md`](0013-desktop-shell.md) | 桌面壳 Wails + htmx（无 SSR），Electron 为研究门控 fallback | proposed |
+| [`0013-desktop-shell.md`](0013-desktop-shell.md) | 桌面壳 Wails + htmx（无 SSR），Electron 为研究门控 fallback | accepted |
+| [`0014-two-arm-trial-slice.md`](0014-two-arm-trial-slice.md) | 两臂比较切片（可撤实验） | proposed |
+| [`0015-build-or-reuse.md`](0015-build-or-reuse.md) | build or reuse 决策：REUSE / BUILD / STOP 定稿 | accepted |
 
 新增决定时按编号递增，并同步更新本表与 [`../README.md`](../README.md)。
