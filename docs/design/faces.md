@@ -1,78 +1,92 @@
 # Face specifications — Edit · Brief · Assay
 
+**Authority:** product stance is [`../00-product.md`](../00-product.md). Living UI: `go/static/`.  
+**Updated:** 2026-11-09.
+
+---
+
 ## Edit
+
+VS Code–shaped, then subtract. Living face: `go/static/edit.html`.
 
 | Area | Content |
 |---|---|
-| Left | File tree / open tabs (VS Code-like density OK) |
-| Center | Editor (monospace), dirty/sync affordance |
-| Right | **Dialog** column (ongoing conversation about the file / task) |
-| Overlay | **Selection chat** when text is selected |
-| Top | Face switcher + human task inbox |
+| Left | File tree of the tracked world at the current checkpoint |
+| Center | Editor (monospace); every edit auto-records as one instruction |
+| Right | **Instruction trace** (forward / undo / checkpoint) — not a second product |
+| Top | Face switcher + connection status |
 
-**Interactions to design (not pixel-perfect engineering):**
+**Interactions:**
 
 - Select region → delete or replace (destructive clarity).  
 - Caret insert.  
-- Undo/redo as first-class (visually: history of inverse ops optional later).  
-- Sync / pending state when local edits await contract commit.
+- Undo = replay the recorded inverse through the **same instruction door** (re-authorize, re-record).  
+- No explicit Save as the hero gesture.
 
-**Do not:** make “path + textarea + Write button” the hero (legacy ops smell).
+**Do not:**
+
+- Make “path + textarea + Write button” the hero.  
+- Human-task inbox, automation chrome, or a full Copilot product clone.  
+- Invent a second instruction dialect beside the kernel grammar.
 
 ---
 
 ## Brief
 
+Vibe dialog, not an instruction console and not a second IDE. Living face: `go/static/brief.html`.
+
 | Area | Content |
 |---|---|
-| Left / nav | **Project** list + **session** list only |
+| Left / nav | **Sessions** = journal frames (workspace identity), not a task inbox |
 | Center | Message stream + **bottom composer** |
-| Right | **Browser** panel + **readable files** |
-| Chrome | **Model** picker (provider, model, thinking/effort) |
+| Right | **Reader** — readable files for the selected frame |
+| Chrome | **Model** picker (honest stub until a model is wired) |
 
-**Do not:** duplicate full Edit IDE; heavy multi-tenant org chrome; infinite side tabs.
+**Do not:**
+
+- Duplicate full Edit IDE.  
+- Heavy multi-tenant org chrome or infinite side tabs.  
+- Pretend a model answered when none is connected.  
+- Make “submit a kernel command” the home gesture.
 
 ---
 
 ## Assay
 
-**Redesign mandate:** greenfield vs legacy `/`. Assay v0.1 was **useful but gap-from-target** — reuse what worked; the IA is now replay + dimensions / task set / eval / policy.
+Four capabilities. Feel: **CCTV / evidence review**. Living face: `go/static/assay.html`.
 
-> **Implementation status (2026-11-03):** `/assay` is **kernel-backed**; layout and data mapping are in [interaction-spec.md](interaction-spec.md) §1. The static v0.1 stays under `prototypes/` as visual reference only.
+| Capability | Job | Feel / surface |
+|---|---|---|
+| **History** | Scrub the checkpoint chain; inspect what changed at a step | Step seek — read-only, never writes history |
+| **Reuse** | Treat recorded instructions + outcomes as facts to reuse | Instructions table (text entered the door × version that ran × result) |
+| **Backtest** | Same checkpoint, swap **one registered version**, compare | Paired test / `/v1/replay` — temporary two arms |
+| **Evidence** | Attribute divergence; never pick a winner | Report with `attribution` only (`selection` forbidden) |
 
-**Owner correction (2026-11-02):** superiority of the third face is **not yet articulated as “graph lab.”** Desired shape is closer to **CCTV / evidence review**:
+**Not Assay product surfaces** (external caller strategy — may appear as fixture/cut stubs only):
 
-| Area | Content |
-|---|---|
-| Primary | **Step replay scrubber** — play/pause/seek a run; show **real-time change at each step** (what moved, what was written, what was decided) |
-| Selection | **Variable dimensions** (axes under optimization) + **task set** search/select |
-| Systems | **Eval** surface + **Policy** optimization controls |
-| Supporting | Published tasks still pickable across faces; compare runs without dumping serial vanity ids |
-
-**Core unit (job):** optimization (incl. performance).  
-**Core interaction (feel):** surveillance-style replay of step changes under controlled variation.
+- Task set · Dimensions · Policy · Eval / statistical selection (cut; see `09`)
 
 **What “good” looks like:**
 
-- First viewport: choose *what* you are looking at (task set / dimensions) and *scrub* evidence — not a decorative node graph.  
-- Replay makes step causality obvious (police reviewing monitors).  
-- Eval and policy are findable without leaving the Assay job.  
+- First viewport: scrub evidence and see causality — not a decorative node graph or KPI dashboard.  
+- Variation is over **registered capability versions**, not invented Task/Policy chrome.  
 - Deep history via pointers; no firehose of every blob.
 
 **Do not design Assay as:**
 
-- Snapshot list + facts log + pending strip (legacy `/`)  
-- Generic analytics KPI dashboard  
+- Legacy ops console (`/` snapshot list + facts dump)  
+- Generic analytics dashboard  
 - Chat-only “lab”  
-- Graph canvas as the *only* story (v0.1 is a useful slice; not sufficient alone)  
-- A prettier restyle of the ops workbench
+- Graph canvas as the whole story  
+- An optimization-policy control panel (that is external strategy)
 
-Series/serial ids: low visual priority. Graph views may remain as one supporting view — not the whole brand of the face.
+Series/serial ids: low visual priority.
 
 ---
 
 ## Cross-face
 
-- Same **Human tasks** inbox semantics everywhere.  
-- Switching faces must not feel like opening a different product (shared shell, shared brand).  
-- Published tasks selectable from Edit, Brief, and Assay.
+- Shared shell and brand: Assay · Edit · Brief switcher; connection status.  
+- Switching faces must not feel like opening a different product.  
+- No mandatory shared “human tasks” inbox — tasks/compositions belong to external callers.  
+- Gestures always compile into the single instruction door when they mutate the world.

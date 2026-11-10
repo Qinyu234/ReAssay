@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 const FormatVersion = 3
@@ -84,6 +86,12 @@ func (s *Store) ObjectPath(id string) string {
 	return filepath.Join(s.root, "objects", id[:2], id)
 }
 
+// zstdMagic is the standard zstd frame magic (little-endian 0xFD2FB528).
+var zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
+
+// Put stores plaintext under the sha256 of the uncompressed bytes. On disk the
+// payload is a zstd frame so the object store stays small; the id never changes
+// when compression settings change, so digests and frames stay comparable.
 func (s *Store) Put(b []byte) (string, error) {
 	sum := sha256.Sum256(b)
 	id := hex.EncodeToString(sum[:])
@@ -95,7 +103,11 @@ func (s *Store) Put(b []byte) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	if err := writeFileAtomic(path, b); err != nil {
+	encoded, err := encodeObject(b)
+	if err != nil {
+		return "", err
+	}
+	if err := writeFileAtomic(path, encoded); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -117,18 +129,22 @@ func (s *Store) Get(id string) ([]byte, error) {
 	if !validBlobID(id) {
 		return nil, fmt.Errorf("%w: invalid blob id %q", ErrCorrupt, id)
 	}
-	b, err := os.ReadFile(s.ObjectPath(id))
+	raw, err := os.ReadFile(s.ObjectPath(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%w: %s", ErrNoBlob, id)
 	}
 	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(b)
+	plain, err := decodeObject(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %v", ErrCorrupt, id, err)
+	}
+	sum := sha256.Sum256(plain)
 	if got := hex.EncodeToString(sum[:]); got != id {
 		return nil, fmt.Errorf("%w: %s hashes to %s", ErrCorrupt, id, got)
 	}
-	return b, nil
+	return plain, nil
 }
 
 func (s *Store) Has(id string) bool {
@@ -137,6 +153,29 @@ func (s *Store) Has(id string) bool {
 	}
 	_, err := os.Stat(s.ObjectPath(id))
 	return err == nil
+}
+
+func encodeObject(plain []byte) ([]byte, error) {
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		return nil, err
+	}
+	defer enc.Close()
+	return enc.EncodeAll(plain, make([]byte, 0, len(plain)/2)), nil
+}
+
+// decodeObject returns plaintext. New objects are zstd frames; pre-compression
+// libraries stored raw bytes whose sha256 is the id — those still load.
+func decodeObject(raw []byte) ([]byte, error) {
+	if len(raw) >= 4 && bytes.Equal(raw[:4], zstdMagic) {
+		dec, err := zstd.NewReader(nil)
+		if err != nil {
+			return nil, err
+		}
+		defer dec.Close()
+		return dec.DecodeAll(raw, nil)
+	}
+	return raw, nil
 }
 
 type recordHeader struct {
@@ -227,6 +266,19 @@ type EmissionRecord struct {
 	At       int64  `json:"at"`
 }
 
+// RegisterRecord is a Registration change that entered history. The user table
+// is rebuilt from these on open so registry.json is a cache, not the authority.
+type RegisterRecord struct {
+	V          int      `json:"v"`
+	Kind       string   `json:"kind"`
+	Seq        uint64   `json:"seq,omitempty"`
+	Prev       string   `json:"prev,omitempty"`
+	Action     string   `json:"action"` // register | tombstone | supersede
+	Manifest   Manifest `json:"manifest"`
+	Supersedes string   `json:"supersedes,omitempty"`
+	At         int64    `json:"at"`
+}
+
 // CallRecord is one event in the life of one call: an attempt started, an
 // attempt did not happen, or the call reached a conclusion. Every record of a
 // call carries the same CallID, so the trace is a filter, not a join.
@@ -313,6 +365,7 @@ const (
 	KindConclusion = "conclusion"
 	KindConfirm    = "confirm"
 	KindEmission   = "emission"
+	KindRegister   = "register"
 	KindCommand    = "command"
 	KindCall       = "call"
 )
@@ -358,6 +411,7 @@ type Journal struct {
 	conclusions []ConclusionRecord
 	confirms    []ConfirmRecord
 	emissions   []EmissionRecord
+	registers   []RegisterRecord
 	commands    []CommandRecord
 	calls       []CallRecord
 
@@ -839,6 +893,12 @@ func (j *Journal) index(raw []byte) error {
 			return err
 		}
 		j.emissions = append(j.emissions, record)
+	case KindRegister:
+		var record RegisterRecord
+		if err := json.Unmarshal(raw, &record); err != nil {
+			return err
+		}
+		j.registers = append(j.registers, record)
 	case KindCommand:
 		var record CommandRecord
 		if err := json.Unmarshal(raw, &record); err != nil {
@@ -944,6 +1004,12 @@ func (j *Journal) Emissions() []EmissionRecord {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return append([]EmissionRecord(nil), j.emissions...)
+}
+
+func (j *Journal) Registers() []RegisterRecord {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]RegisterRecord(nil), j.registers...)
 }
 
 func (j *Journal) Calls() []CallRecord {

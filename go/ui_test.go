@@ -125,7 +125,7 @@ func TestEditAndBriefAreWorkingFaces(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(brief, "Sessions") {
 		t.Fatalf("brief must render real sessions, got %d", status)
 	}
-	for _, want := range []string{"Reader", "/ui/brief/file", "not wired", "/static/htmx.min.js"} {
+	for _, want := range []string{"Reader", "/ui/brief/file", "not wired", "/static/htmx.min.js", "vibe dialog"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("brief face is missing %q", want)
 		}
@@ -227,7 +227,7 @@ func TestFixturePanelsAreFilledAndLabelled(t *testing.T) {
 	ts, _ := testHTTPServer(t)
 	_, assay := getBody(t, ts, "/")
 	for _, want := range []string{
-		"FIXTURES ON", "Task set", "Dimensions", "Policy",
+		"FIXTURES ON", "Evidence", "four capabilities",
 		"T-104", "read@v1 / read@v2 / read@v3", "understand, not select",
 		FixtureNotice,
 	} {
@@ -273,10 +273,13 @@ func TestFixturesCanBeSwitchedOff(t *testing.T) {
 	if strings.Contains(assay, "T-104") || strings.Contains(assay, "FIXTURES ON") {
 		t.Fatal("REASSAY_FIXTURES=off must remove every synthetic value")
 	}
-	for _, want := range []string{"No task set yet", "No dimensions yet", "stage 2"} {
+	for _, want := range []string{"four capabilities", "Evidence", "Registry"} {
 		if !strings.Contains(assay, want) {
 			t.Fatalf("the honest empty state must come back, missing %q", want)
 		}
+	}
+	if strings.Contains(assay, "T-104") || strings.Contains(assay, "<h2>Task set") {
+		t.Fatal("Task/Policy product chrome must stay off when fixtures are off")
 	}
 }
 

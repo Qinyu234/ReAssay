@@ -1,6 +1,6 @@
 # Reassay 文档
 
-更新 2026-11-08。**判据只写一处**：00 是定位唯一权威，01 是判据层，09 是统计口径唯一权威；其余引用，不复制规则。
+更新 2026-11-09。**判据只写一处**：00 是定位唯一权威，01 是判据层，09 是统计口径唯一权威；其余引用，不复制规则。
 
 ## 主干
 
@@ -8,7 +8,7 @@
 
 | 文件 | 主干 |
 |---|---|
-| 00-product | 定位、用户、MVP 硬指标、六阶段路线 |
+| 00-product | 可优化性定位、Registration 边界、三原则、MVP 硬指标 |
 | 01-requirements | H1–H7 / X-1…X-14 / R-* |
 | 02-architecture | L0–L6 分层 |
 | 03-kernel | 执行核心实现与留白（旧名 kernel；现状真值，Go 侧） |
@@ -40,6 +40,7 @@
 
 `archive/`（含 `docs/archive/`）`research/` `specs/constraint-first-agent.md` `design/` `testing/mutation-survivors.md` 是历史与过程产物，**不是判据来源、不维护、不必读**；需要时按文件名查 git 历史。根 `README.md` 是仓库入口，不是判据。
 
-`specs/registry-capability-design.md` 是 registry 语义的**唯一权威**（其余 specs 文件仍是历史候选）。
+`specs/registry-capability-design.md` 是 registry 语义的**唯一权威**。  
+`specs/spaces-v1.md` 是可逆空间第二批裁决的权威（PG-only DB、Network=event、Local=UI、Model=Network）。其余 specs 仍是历史候选。
 
 `refactor/` 是**实施依据**（不是判据来源）：[`refactor/2026-11-07-agent-runtime-v1.md`](refactor/2026-11-07-agent-runtime-v1.md) 是 v0.7 的原始实施依据（2026-11-08 已把 agent runtime 收窄为外部）；数据模型 v3 与 registry 工具化仍有效，文首状态表逐条标注已落地 / 未落地。

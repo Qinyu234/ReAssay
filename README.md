@@ -1,11 +1,11 @@
 # Reassay
 
-Event-sourced agent platform: an external agent works on a replayable world; the kernel supplies time travel, counterfactual replay and paired backtesting.
-Not a framework — a platform plus experiment kernel that makes recorded history re-runnable, diffable, attributable. Model calls and compilers stay external.
+Registration-oriented reversible execution and experimentation: finite instructions, append-only history, counterfactual replay and paired backtesting.
+Not an agent framework — a constrained runtime layer so recorded execution stays re-runnable, diffable, and attributable. Model calls and compilers stay external: the kernel registers and records them, it never sends the request itself.
 
 ## Status
 
-Pre-release. `go/` is the only active trunk: one binary, stdlib only, embedded UI, no build step.
+Pre-release. `go/` is the only active trunk: one binary, embedded UI, no build step (stdlib plus vendored zstd for object payloads).
 Prior implementations are frozen in `archive/*.tar.gz` (`archive/MANIFEST.md`); `tar -xzf archive/<block>.tar.gz` restores one block at the repo root.
 MVP gate: `snapshot → fork → swap tool → rerun → diff → attribute`. "Fork" here is a replay from a checkpoint (`POST /v1/replay`), not a persistent branch — see ROADMAP.
 What works, what does not, and what is missing before it can be handed to anyone: [`ROADMAP.md`](ROADMAP.md).

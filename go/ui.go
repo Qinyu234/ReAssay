@@ -109,6 +109,13 @@ func (s *Server) baselineCheckpoint() string {
 	return ""
 }
 
+func variantArms(s *Server) []Variant {
+	if s != nil && s.Registry != nil {
+		return s.Registry.arms()
+	}
+	return Variants()
+}
+
 func (s *Server) assayView() assayView {
 	snapshots := s.Journal.Snapshots()
 	checkpoint := s.baselineCheckpoint()
@@ -123,7 +130,7 @@ func (s *Server) assayView() assayView {
 		Snapshots:     snapshots,
 		Runs:          s.Journal.Runs(),
 		Commands:      s.commandViews(),
-		Variants:      Variants(),
+		Variants:      variantArms(s),
 		Baseline:      BaselineVariant,
 		Checkpoint:    checkpoint,
 		Fixtures:      s.Fixtures,

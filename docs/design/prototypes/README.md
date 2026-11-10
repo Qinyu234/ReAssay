@@ -1,11 +1,10 @@
 # Optional static prototypes
 
-Static HTML/CSS only. Source of truth lives here.
+Static HTML/CSS only. Visual reference — **not** the product runtime.
 
-| File | Served at (after `web` build) | Notes |
-|---|---|---|
-| `assay.html` | 不再直接提供 | Assay v0.1 hi-fi design prototype（**历史参考**）。2026-11-03 起 `/assay` 由 `web/src/assay/` 的真实面提供，本文件不再被构建复制 |
+| File | Role |
+|---|---|
+| `assay.html` | Assay v0.1 hi-fi (historical). Living face: `go/static/assay.html` |
+| `assay-replay.html` | Local assay-replay sketch (if present). Does not ship in the binary |
 
-`web/build.mjs` no longer copies this file; it builds `web/src/assay/main.ts` instead. Keep the prototype for visual reference only.
-
-Do not call production APIs from prototypes unless maintainers agree.
+The TypeScript `web/` tree is frozen in `archive/web-prototype.tar.gz`. Do not call production APIs from prototypes unless maintainers agree.

@@ -166,6 +166,44 @@ func (r *Registry) TombstoneUser(id string) error {
 	})
 }
 
+// ReplaceUser installs the user table wholesale. Journal replay of register
+// records is the authority; registry.json is only a cache.
+func (r *Registry) ReplaceUser(user map[string]Manifest) {
+	_ = r.update(func(s *registryState) error {
+		next := make(map[string]Manifest, len(user))
+		for id, m := range user {
+			next[id] = m
+		}
+		s.user = next
+		return nil
+	})
+}
+
+// ApplyRegisters rebuilds the user table from append-only register history.
+func (r *Registry) ApplyRegisters(regs []RegisterRecord) {
+	user := map[string]Manifest{}
+	for _, rec := range regs {
+		switch rec.Action {
+		case "register", "supersede":
+			if rec.Supersedes != "" {
+				if old, ok := user[rec.Supersedes]; ok {
+					old.Tombstone = true
+					user[rec.Supersedes] = old
+				}
+			}
+			user[rec.Manifest.ID] = rec.Manifest
+		case "tombstone":
+			m := rec.Manifest
+			if existing, ok := user[m.ID]; ok {
+				m = existing
+			}
+			m.Tombstone = true
+			user[m.ID] = m
+		}
+	}
+	r.ReplaceUser(user)
+}
+
 func lookupIn(s *registryState, id string) (Manifest, error) {
 	inPre, okPre := s.pre[id]
 	inUser, okUser := s.user[id]

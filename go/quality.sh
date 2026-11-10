@@ -61,7 +61,7 @@ export GOCACHE="$ROOT/.tools/gocache"
 export GOPATH="$ROOT/.tools/gopath"
 export GOTMPDIR="$ROOT/.tools/gotmp"
 export TMP="$GOTMPDIR" TEMP="$GOTMPDIR"
-export GOPROXY="${GOPROXY:-off}" CGO_ENABLED=0 GOFLAGS=-buildvcs=false
+export GOPROXY="${GOPROXY:-off}" CGO_ENABLED=0 GOFLAGS="-buildvcs=false -mod=vendor"
 mkdir -p "$GOCACHE" "$GOPATH" "$GOTMPDIR"
 
 cd "$HERE"

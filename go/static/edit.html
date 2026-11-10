@@ -23,12 +23,12 @@
   <div class="status"><span class="dot"></span> local <span class="mono">· format v{{.FormatVersion}}</span></div>
 </div>
 
-<div class="shell">
+<div class="shell edit-shell">
 
   <aside class="rail">
     <section class="block">
       <h2>Files</h2>
-      <p class="block-note">Tracked paths at the current checkpoint. Content is read from the object store, never from a snapshot copy.</p>
+      <p class="block-note">Tracked paths at the current checkpoint. Content is read from the object store — VS Code–shaped tree, then subtract the inbox.</p>
       <div class="tree">
         {{range .Files}}
         <a class="file-row {{if .Active}}on{{end}}" href="/edit?path={{.Path}}">
@@ -50,9 +50,9 @@
 
   <main class="work">
     <header class="work-head">
-      <div class="kicker">02 / instruction-level history</div>
-      <h1>Edit</h1>
-      <p class="lede">No save button. Every edit is recorded automatically as one minimal instruction with its inverse; undo replays one backward delta. Checkpoints are sparse replay caches, not facts.</p>
+      <div class="kicker">Edit · instruction-level history</div>
+      <h1>Edit the world, not a buffer.</h1>
+      <p class="lede">No save button. Every edit becomes one minimal instruction with its inverse; undo replays one backward command through the same door. Drop human-task inbox and automation chrome — keep the tree, the editor, and the live trace.</p>
     </header>
 
     {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
@@ -77,7 +77,7 @@
                       hx-target="#edit-trace" hx-swap="innerHTML"
                       hx-include="closest form">{{.Body}}</textarea>
           </label>
-          <p class="muted">htmx posts on input; the server compresses the change into <code>insert@</code> / <code>delete@</code> / <code>replace@</code> and appends one forward/backward pair. No client-side state, no explicit save.</p>
+          <p class="muted">htmx posts on input; the server compresses the change into <code>insert@</code> / <code>delete@</code> / <code>replace@</code> and appends one forward/backward pair. Gestures compile into the single instruction door — no second dialect.</p>
         </form>
       </div>
       <div class="panel-foot">The textarea is never replaced by the async response — only the instruction trace is swapped.</div>

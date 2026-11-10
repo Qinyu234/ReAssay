@@ -1,15 +1,15 @@
 # Roadmap
 
-更新 2026-11-08。**`go/` 是唯一活跃主干**：单 exe、纯标准库、无 npm、无 Python、无构建步骤。
+更新 2026-11-09。**`go/` 是唯一活跃主干**：单 exe、无 npm、无 Python、无构建步骤。标准库为主；**唯一允许的非标准库依赖**是对象压缩 `github.com/klauspost/compress/zstd`（vendor 进 `go/vendor/`，见 04）。
 上一代实现（Python 内核、TS 前端、Electron/Wails 桌面壳、脚本）冻结在 `archive/*.tar.gz`，取回方式见 [`archive/MANIFEST.md`](archive/MANIFEST.md)；v0.6 的旧路线图归档为 [`docs/archive/2026-11-08-roadmap-v0.6.md`](docs/archive/2026-11-08-roadmap-v0.6.md)（其中 138 个契约测试、v2 存储、`web/` `desktop/` 在库等描述均已失效）。
 
 ## 已实现
 
 | 面 | 落点 | 判据 |
 |---|---|---|
-| 历史 | `store.go`：`format.json`（v3）+ `journal.jsonl`（逐行 `seq` + `prev` 哈希链）+ `objects/<sha256>` | 断链即 `Verify` 报错；重开回放得到同一个世界 |
+| 历史 | `store.go`：`format.json`（v3）+ `journal.jsonl`（逐行 `seq` + `prev` 哈希链）+ `objects/<sha256>`（**zstd 载荷**，寻址=明文哈希；裸对象仍可读） | 断链即 `Verify` 报错；重开回放得到同一个世界；`store_object_test.go` 钉压缩与兼容 |
 | 世界 | `world_disk.go`：`-world` 就是一棵真实目录（默认 `<exe>/user/<project>/`）；递归导入、按 `.gitignore` 过滤、跳过隐藏名与非文本；提交的帧写穿到磁盘 | `write` 之后磁盘上确实变了；`delete_path` 真的删掉；磁盘上的外部改动让 `write` 报 `conflict` 而不是被覆盖；`read` / 重放仍只读记录下来的字节 |
-| 执行 | `cap_exec.go`：`exec "<command>" [@timeout=seconds]`，`bash -c` 在世界根里跑；记录退出码、耗时、输出（首尾各 1.5 KB）、以及它改动的文件（成帧，`External`，无逆元） | 会跑的原子显式声明 `External`：帧由 `commitObserved` 落库（不重写磁盘）；`exit=3` 照实报；超时被杀并说明；没有根目录时拒绝 |
+| 执行 | 自由 `exec` 拒绝；合法路径 `compile "<script>"` → `process "<artifact>" [@timeout=…]`（`cap_compile.go` / `cap_process.go`）：制品内容寻址，Process 用固定解释器跑文件路径（非 `bash -c`），效应 `External` 入史 | 会跑的原子显式声明 `External`：帧由 `commitObserved` 落库；超时被杀并说明；没有根目录时拒绝 |
 | 模块 | `module.go`：五个方法的契约（Name / Validate / Snapshot / Apply / Digest）；fs 是第一个模块；中心只调契约，不认 `path`、不碰磁盘、不构造逆元 | `module_test.go`：相同状态摘要相同、改一步摘要就变；中心文件里搜不到 `checkWorldPath` / `filepath.` / `os.` / `.Inverse(`；逆元文本由能力产生、执行器只记录 |
 | 变更 | 每帧 `forward` / `backward` 两列 diff + `backward_cmd`（可重放的逆元指令文本）；只有 seed 与 checkpoint 存全量 | `inverse_test.go`：9 个会改世界的原子、15 个场景，逐条「跑正向 → 从记录里取逆元文本 → 解析成指令 → 再跑 → 世界逐字节回到原样」 |
 | 文法 | `command.go`：指令文本 → 调用的唯一解析器，外加唯一的门 `Admit`（引号/转义/`@key=value`/`@manifest=<id>`），编辑器的 undo 也靠它把 `backward_cmd` 送回执行器 | 解析不回来即 `bad_instruction`；拼错的 flag 被拒而不是被忽略；能指定的版本只有该词已有的那些，且照常按版本授权；系统自己写出的逆元文本也要过同一道门 |
@@ -27,27 +27,46 @@
 
 规模：27 个生产文件 10,081 行；41 个测试文件 11,476 行；345 个测试函数 + 9 个 fuzz + 2 个 bench + 27 个变异体；语句覆盖 **90.5%**。全量验证：`bash go/quality.sh`（格式/vet → 契约测试 → 覆盖 → fuzz → 变异 + 环复杂度）。
 
-## 下一块：自举闭环
+## 已落地的切片（2026-11-08 晚，2026-11-09 合流）
 
-外部 agent 通过 fs 指令改 Reassay → 用注册的 compiler / exec 构建与测试 → 内核用回放 / AB 给出证据。模型调用在外部；本仓库只提供可回放的执行面与内核。这是 2026-11-08 对话定下的方向。
+方向：外部 agent 通过 fs 指令改 Reassay → 用注册的 `compile` / `process` 构建与测试 → 内核用回放 / AB 给出证据。模型调用在外部；本仓库只提供可回放的执行面与内核。
 
-已落地的切片（2026-11-08 晚）：`GET /v1/at/{seq}` 只读时间旅行查询；`Capability.Class`（internal / external）与外部实体 `AuthRef`（缺身份启动失败）；`GET /v1/externals` 列出注册外部实体；组合 / plan 骨架与 `/ui/brief/model` stub 已删。下一步：把 `exec` 之外的 compiler / model / tool 也走同一注册面，再补 AB 起点选择。
+状态：`GET /v1/at/{seq}` 只读时间旅行查询；`Capability.Class`（internal / external）与外部实体 `AuthRef`（缺身份启动失败，`exec`=`local:exec`、`process`=`local:process`、`model`=`network:model`）；`GET /v1/externals` 列出注册外部实体；组合 / plan 骨架已删；Brief 的模型位不再是 stub，`GET /ui/brief/model` 报 scripted / Network 当前形态。compiler / model 已并入同一注册面（见下表），下一步是 Agent 三条收口。
 
-## 明确未实现
+## 产品缺口（P0 / P1）— 以 `docs/00-product.md` 为准
+
+| 级 | 项 | 目标 | 状态 |
+|---|---|---|---|
+| P0 | 禁自由 exec/bash | 禁止指令即 shell；合法路径＝FS 注册脚本→注册指令→Compiler→Process 跑二进制 | 本轮：Exec 拒绝 |
+| P1 | Compiler + Process | 注册指令 `compile` / `process`：制品内容寻址；进程受控跑、效应入史 | 本轮：脚本制品 + bash 文件路径（非 `-c`） |
+| P0 | Registration 入史 | 用户注册/墓碑写入 journal（`kind=register`），可回放看见 | 本轮 |
+| P0 | 用户版本可回测 | 用户注册的、带已知 `impl` 的原子能力进入 AB 臂表 | 本轮 |
+| P1 | Registry 可逆空间 | 注册表有 Digest/历史，不只是旁路 `registry.json` | 本轮：journal 为源 + 启动重放 |
+| P1 | Mock 从历史 | 从历史 run 的钉住输入生成实验输入（非统计选优） | 本轮：`GET /v1/mock?run=` |
+| P1 | Assay 四能力面 | 去掉 Task/Policy 产品 chrome | 本轮 |
+| P1 | Network event（含 Model） | 出站效应 = 注册事件入史；`model` = Network（`REASSAY_MODEL_URL`） | 本轮：`cap_model.go` + agent model planner |
+| P1 | 最小 agent | scripted / model planner → 注册指令 → 同一执行器门；`POST /v1/agent/runs` | 本轮：`agent.go`；Brief 可投递 scripted |
+| P0 | Agent 三条（FS 足够） | ①可开发 ②基础指令解析 ③GUI 连上——载体只用 Filesystem，先做顺 | 骨架有；下一步收口 |
+| P1 | 命名实体实例 | 可登记 `fs1`/`fs2`/…；指令与 grant 可寻址 | 原则已裁；**实现顺延**（不挡 FS-only） |
+| P2 | DB Module = PostgreSQL | 只 PG；同步入史；实例如 `pg1` | 设计已裁；**晚于 FS agent 三条** |
+| P2 | 分发安全 / 迁移说明 | 见下方「离可分发」 | 未做 |
+
+## 明确不做 / 工程台账
 
 | 缺口 | 现状 |
 |---|---|
-| 组合 / plan | **已裁定不做**（2026-11-08）：计划就是一组文件操作，不需要设计模块，模型和人都直接写指令。`registry_skel.go` 的复合骨架因此只剩 T3 发射在用 |
-| fork / 分叉树 | **分叉树不做**（2026-11-08）：`journal` 保持单线；fork 的语义由 `/v1/replay` 的临时两臂承担——从检查点重放其后记录的指令，最多换一句，跑完即弃、不写历史。没有「把这条线继续写下去」的持久分支 |
-| AB 跑「缺口」而非「对比」 | 现在产出一张对照 diff 表；要的是 `Gap{Run, ArmA, ArmB, Kind}` 见证 + 异步搜索 |
-| 订阅派发（Bus） | `pending` 投递状态已落地（见上），但还没有订阅者从 `seq` 往后拉：现在靠调用方直接发下一条消息 |
-| 外来报文的适配层 | 门只收本系统的文法：对端要么直接发 `{"instruction":"…"}`，要么自己先拼好文本。没有「外来 JSON → 指令行」的映射（模板），也没有出站 `event` 的订阅者 |
-| 第二个服务 | 只有 fs 一个服务；kernel 仍认 `path` 这个名词（`Change.Path`、`Job.World`） |
-| 读取鉴权 | 没有 token：能连上端口就能写，所以只能绑 `127.0.0.1` |
-| 用户 manifest 入历史 | `registry.json` 在 journal 之外 |
-| 读取鉴权 / H5 机密带 / H6 不可改证明 | 显式 stub，`/v1/health` 会列出这两条 |
-| 执行类能力（结构化 argv） | `exec` 只有 `bash -c` 一条外部执行；按 argv 注册的确定性执行一个都没有 |
-| 外部 agent 的模型 / 工具 | `model.call` / `tool.fetch` 只作为外部实体声明（declared-only，`ErrNoImpl`）；真实请求都在外部 |
+| 组合 / plan | **已裁定不做**（2026-11-08） |
+| fork / 分叉树 | **不做**；临时 `/v1/replay` 两臂 |
+| 自由 exec / bash -c | **产品禁止**（见 00）；合法替代是 `compile` + `process`，不是补一个 argv 壳 |
+| 多 DB 方言 / 独立 Model 平面 / 内核 local 总线 | **已裁定不做**（2026-11-09，见 spaces-v1）：DB=PG only；Model⊂Network event；Local=UI |
+| 无名字的第二世界 | **不做**——扩展必须是注册实体（`fs2`），禁止旁路偷挂目录 |
+| AB「缺口搜索」 | 对照表已有；Gap 见证 + 异步搜索晚做 |
+| 订阅派发（Bus） | pending 有，无从 seq 拉的订阅者 |
+| 外来报文适配 | 门只收本系统文法 |
+| 第二个进程服务 | 单 exe；第二个服务晚做 |
+| 读取鉴权 / H5 / H6 证明 | stub |
+| `tool.fetch`（http） | 仍 declared-only；出站优先走 `model` Network event |
+| 独立 Model 平面 | **不做**——`model@v1` 即 Network |
 
 ## 离可分发还有多远
 
@@ -70,6 +89,7 @@
 - `docs/01-requirements.md` 判据层（H/X/R）
 - `docs/03-kernel.md` 内核现状真值
 - `docs/specs/registry-capability-design.md` registry 语义权威
+- `docs/specs/spaces-v1.md` 可逆空间第二批裁决（PG / Network event / Local=UI / Model=Network）
 - `docs/09-eval-contract.md` 统计口径与已剪除的决定
 - `docs/refactor/2026-11-07-agent-runtime-v1.md` v0.7 实施依据（部分已落地，见该文顶部状态表）
 - `docs/README.md` 索引

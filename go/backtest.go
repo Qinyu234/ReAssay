@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -454,7 +455,7 @@ func (r *Registry) preVariants() []Variant {
 
 // VariantNames lists the runnable arms, in table order.
 func (r *Registry) VariantNames() []string {
-	variants := r.preVariants()
+	variants := r.arms()
 	names := make([]string, 0, len(variants))
 	for _, variant := range variants {
 		names = append(names, variant.Name)
@@ -462,15 +463,48 @@ func (r *Registry) VariantNames() []string {
 	return names
 }
 
-// LookupVariant finds one runnable arm by name.
+// LookupVariant finds one runnable arm by name (pre arms + user transform arms).
 func (r *Registry) LookupVariant(name string) (Variant, error) {
-	for _, variant := range r.preVariants() {
+	for _, variant := range r.arms() {
 		if variant.Name == name {
 			return variant, nil
 		}
 	}
 	return Variant{}, fmt.Errorf("%w: %q is not in the table (%s)",
 		ErrUnknownVar, name, strings.Join(r.VariantNames(), ", "))
+}
+
+// arms is the AB table: compiled-in comparison arms plus user atomic manifests
+// that name a known pure transform impl (so a registered version can be swapped).
+func (r *Registry) arms() []Variant {
+	out := r.preVariants()
+	seen := make(map[string]bool, len(out))
+	for _, v := range out {
+		seen[v.Name] = true
+	}
+	st := r.state()
+	ids := make([]string, 0, len(st.user))
+	for id := range st.user {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		m := st.user[id]
+		if m.Tombstone || m.Body.Kind != "atomic" || m.Body.Impl == "" || seen[id] {
+			continue
+		}
+		cap, err := CapabilityFor(m.Body.Impl)
+		if err != nil || cap.Transform == nil {
+			continue
+		}
+		out = append(out, Variant{
+			Name:       m.ID,
+			Capability: capabilityOfManifest(m),
+			Documented: m.Body.Abstraction,
+			Manifest:   m,
+		})
+	}
+	return out
 }
 
 // capTool adapts a capability to the AB path's Tool interface. An arm is a
@@ -512,8 +546,8 @@ func (u unbuildable) Run([]byte) ([]byte, error) { return nil, u.why }
 // an identical copy; the pre half never differs, so one instance serves.
 var preManifests = seedPreRegistry()
 
-// LookupVariant, VariantNames and Variants read the pre-registry. They exist so
-// callers that only need the compiled-in arms do not have to carry a Server.
+// LookupVariant, VariantNames and Variants read the pre-registry only. Server
+// paths that include user arms must use Registry.LookupVariant / arms instead.
 func LookupVariant(name string) (Variant, error) { return preManifests.LookupVariant(name) }
 func VariantNames() []string                     { return preManifests.VariantNames() }
 func Variants() []Variant                        { return preManifests.preVariants() }

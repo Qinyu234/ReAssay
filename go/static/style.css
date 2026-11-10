@@ -310,6 +310,65 @@ a:hover { color: var(--signal-hover); }
   letter-spacing: .08em;
   text-transform: uppercase;
 }
+
+/* Assay four-capability rail markers */
+.cap-block { position: relative; }
+.cap-label {
+  margin: 0 0 4px;
+  color: var(--signal);
+  font: 600 10px var(--font-mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+/* Brief vibe dialog: bottom-weighted composer, calm thread */
+.brief-shell .vibe-main { display: flex; flex-direction: column; }
+.vibe-panel .thread {
+  display: flex;
+  flex-direction: column;
+  min-height: 320px;
+  gap: var(--space-3);
+}
+.vibe-panel .stream {
+  flex: 1 1 auto;
+  min-height: 160px;
+  max-height: 42vh;
+  overflow: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+}
+.vibe-panel .composer {
+  margin-top: auto;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.vibe-panel .composer textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 72px;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.vibe-panel .composer textarea:focus {
+  outline: none;
+  border-color: var(--signal);
+  box-shadow: 0 0 0 3px var(--signal-soft);
+}
+.vibe-panel .composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+/* Edit: keep tree/editor/trace; subtract inbox chrome */
+.edit-shell .rail .tree { max-height: 52vh; overflow: auto; }
 .work-head h1 {
   margin: 0 0 6px;
   font-size: var(--text-2xl);

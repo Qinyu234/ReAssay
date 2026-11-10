@@ -36,7 +36,9 @@ func seedPreRegistry() *Registry {
 		{ID: "stat_blob@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "stat_blob", Determinism: "pure", Abstraction: "content address lookup in the object store"}},
 		{ID: "grep@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "grep", Determinism: "pure", Abstraction: "line search over the committed world; output capped for an agent"}},
 		{ID: "glob@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "glob", Determinism: "pure", Abstraction: "path match over the committed world; a glob, not a regex"}},
-		{ID: "exec@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "exec", Determinism: "impure", SideEffects: []string{"process", "fs_write"}, Abstraction: "run one shell command in the world root; its file changes are recorded, the command is not undoable"}},
+		{ID: "exec@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "exec", Determinism: "impure", SideEffects: []string{"process", "fs_write"}, Abstraction: "refused: free bash -c forbidden; path is FS-registered script → Compiler → Process"}},
+		{ID: "compile@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "compile", Determinism: "pure", Abstraction: "FS-registered script → content-addressed Compiler artifact"}},
+		{ID: "process@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "process", Determinism: "impure", SideEffects: []string{"process", "fs_write"}, Abstraction: "run a Compiler artifact in the world root; observe exit/output/changes"}},
 
 		// The alias tier: names a client may speak before the host ships the real
 		// thing. fetch/ui/model name an impl the table does not carry, so they
@@ -46,7 +48,8 @@ func seedPreRegistry() *Registry {
 		{ID: "tool.fs_read@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "read", Determinism: "pure"}},
 		{ID: "tool.fs_write@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "write", Determinism: "impure", SideEffects: []string{"fs_write"}}},
 		{ID: "ui.assay@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "ui", Determinism: "pure"}},
-		{ID: "model.call@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "model", Determinism: "impure", SideEffects: []string{"model"}}},
+		{ID: "model@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "model", Determinism: "impure", SideEffects: []string{"network"}, Abstraction: "Network event: OpenAI-compatible chat via REASSAY_MODEL_URL"}},
+		{ID: "model.call@v1", Store: "pre", ContractVersion: "1.0.0", Body: Body{Kind: "atomic", Impl: "model", Determinism: "impure", SideEffects: []string{"network"}, Abstraction: "alias id for emission targets; speak model@v1"}},
 	} {
 		r.RegisterPre(m)
 	}
