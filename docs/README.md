@@ -1,46 +1,53 @@
-# Reassay 文档
+# 文档
 
-更新 2026-11-09。**判据只写一处**：00 是定位唯一权威，01 是判据层，09 是统计口径唯一权威；其余引用，不复制规则。
+更新 2026-11-10。
 
-## 主干
+## 硬限制
 
-只读根级 11 份（00–09 + 本文件）。每份统一三层：**主干**（不可再减的判据）→ **实现**（代码落点与真值）→ **分支细节**（只在必要时给指针）。新增细节先写进分支文件，主干不再增长。
+**每篇活跃文档 ≤ 4096 字节。** 范围是根 `README.md`、`ROADMAP.md` 与 `docs/**/*.md`；以 `wc -c` 为准。超限即不合格：压缩、拆分或删除，不设例外。
 
-| 文件 | 主干 |
+检查命令：
+
+```bash
+find README.md ROADMAP.md docs -type f -name '*.md' -size +4096c -print
+```
+
+无输出即通过。
+
+## 当前文档
+
+| 文件 | 内容 |
 |---|---|
-| 00-product | 可优化性定位、Registration 边界、三原则、MVP 硬指标 |
-| 01-requirements | H1–H7 / X-1…X-14 / R-* |
-| 02-architecture | L0–L6 分层 |
-| 03-kernel | 执行核心实现与留白（旧名 kernel；现状真值，Go 侧） |
-| 04-design | 装配决策 |
-| 05-module-map | 模块与依赖边界 |
-| 06-interface | 两个接口 |
-| 07-design-map | 设计意图 |
-| 08-experience | U-1…U-6 体验判据 |
-| 09-eval-contract | 配对统计口径与未落地项 |
-| testing/README | 怎么测 |
+| [`00-goal.md`](00-goal.md) | 唯一目标：接入 FS 系统，让 FS 是工作区 |
+| [`01-prd.md`](01-prd.md) | 背景、范围、术语、三个评审 gate |
+| [`02-stack-audit.md`](02-stack-audit.md) | 上一代 Go + htmx 技术栈审计 |
+| [`03-mcp-audit.md`](03-mcp-audit.md) | MCP 开源实现对照，原语优先 |
+| [`04-subtree.md`](04-subtree.md) | 子树方案、风险与 P0 验收 |
+| [`05-feature-extraction.md`](05-feature-extraction.md) | 功能提取方案、风险与 S0 验收 |
+| [`adr/README.md`](adr/README.md) | ADR 索引与规则 |
+| [`README.md`](README.md) | 本索引与硬限制 |
 
-读序：00 → 01 → 02 → 04 → 03。
+根目录 [`../README.md`](../README.md) 只是仓库入口；[`../ROADMAP.md`](../ROADMAP.md) 是执行顺序与三个 gate 状态的入口。
 
-## 实现
+## 当前骨架
 
-**边界（2026-11-08）**：agent 与模型调用在外部；内核 = AB / 回测 / 历史回放 / snapshot，不代发外部请求。
+`src/` 是零依赖 Rust CLI：`init / list / read / write / remove / undo / event / records / verify / feature / tools`；模块划分见根 [`../README.md`](../README.md) 的文件导航。
 
-2026-11-08：闭环可跑通一次——`POST /v1/replay` 做临时反事实重放（从检查点重放、最多换一句、跑完即弃、不写历史），`POST /v1/backtests` 做配对对照。**没有持久分叉树**：`fork` 指的是能重跑，不是一条可以继续写下去的分支。界面收敛为 **Assay / Edit / Brief 三个**。**统计/实验层整条已剪除**，架构只提供基础 AB 测试（09 记处置）。H5/H6 与读取鉴权是**留空 stub**（已裁决），X-14 现状相反。
+- 世界＝子树快照 `snapshot()`；状态根在子树外并启动时断言；硬链接、符号链接、Windows 保留名与备用数据流按「不属于子树」拒绝。
+- 只有注册的 12 条指令能改子树（8 可变：`write` `edit` `insert` `append` `delete_path` `restore_path` `copy_path` `move_path`；4 只读观测：`read` `list_dir` `stat_path` `stat_blob`）；每条可变指令先算逆元、再执行、再连同逆元入记录链；被拒绝的指令也入链。
+- `delete_path` 是墓碑：字节留状态根下对象库、文件不可见；`restore_path` 解墓碑。
+- 事件分 `external` / `outbound`，带契约版本；`verify` 只读地按记录链重放内部状态（含 tombstone 簿记），与真实子树比对，零外发。
+- `cargo test`：30 项，覆盖撤销、拒绝、二进制内容、保留名、硬链接逃逸、状态根外置、tombstone 往返、全 12 动词提取与带外篡改检测。
+- `tools/`：同契约的 5 种参考端口（py3/go/ts/java/c），见 [`../tools/README.md`](../tools/README.md)；CI 不编译。
 
-| 项 | 真值 |
-|---|---|
-| 主干 | `go/`：26 个生产文件 10,081 行，纯标准库，`go:embed` UI，`bash go/build.sh` → 单 exe |
-| 存储 | `format.json` v3 + `journal.jsonl`（`seq` + `prev` 哈希链）+ `objects/<sha256>`；diff-first，只有 seed 与 checkpoint 存全量 |
-| 能力 | 20 个 manifest / 16 个可跑 impl / 9 个会改世界的原子；逆元在注册时强制声明，并以指令文本记录；`Grant.Paths` 参与判定 |
-| 测试 | 41 个测试文件 11,476 行、345 个测试函数、9 个 fuzz、2 个 bench、27 个变异体；语句覆盖 90.5%，全量入口 `bash go/quality.sh` |
-| 分发面 | 许可 MIT（`LICENSE`）；CI 跑 ubuntu + windows 五段；`-version` 报 HLC 链接时间与自身 sha256；无鉴权，只能绑 `127.0.0.1` |
+仍是骨架：未接模型、未做 A/B backtest、形式化验证与极限负载标定。
 
-## 分支细节
+## 规则
 
-`archive/`（含 `docs/archive/`）`research/` `specs/constraint-first-agent.md` `design/` `testing/mutation-survivors.md` 是历史与过程产物，**不是判据来源、不维护、不必读**；需要时按文件名查 git 历史。根 `README.md` 是仓库入口，不是判据。
-
-`specs/registry-capability-design.md` 是 registry 语义的**唯一权威**。  
-`specs/spaces-v1.md` 是可逆空间第二批裁决的权威（PG-only DB、Network=event、Local=UI、Model=Network）。其余 specs 仍是历史候选。
-
-`refactor/` 是**实施依据**（不是判据来源）：[`refactor/2026-11-07-agent-runtime-v1.md`](refactor/2026-11-07-agent-runtime-v1.md) 是 v0.7 的原始实施依据（2026-11-08 已把 agent runtime 收窄为外部）；数据模型 v3 与 registry 工具化仍有效，文首状态表逐条标注已落地 / 未落地。
+- 00 只写唯一目标；PRD 写背景与范围，不另立目标。
+- 一篇 ADR 只写一个决定，固定四段：背景、决定、后果、状态。
+- 三个评审 gate 是硬门槛；设计评审必须输出 ADR；顺序与当前状态只写在 ROADMAP。
+- 不写状态台账、估时、覆盖率清单和多层判据编号；排期只写顺序与依赖，不写时间。
+- 没实现的东西不写成已完成。
+- 新增内容先看能否放进现有文档且仍小于 4096 字节；不能才新增，并同步更新本表。
+- 旧实现与旧文档只从 git 历史查；不新建归档，不把历史材料重新变回主干。

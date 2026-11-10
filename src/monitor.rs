@@ -1,0 +1,266 @@
+use crate::fs_workspace::FsWorkspace;
+use crate::instruction::{decode_pair, encode_pair, Command};
+use crate::record::{escape_field, unescape_field, Record, RecordStore};
+use std::collections::BTreeMap;
+use std::io;
+use std::path::Path;
+
+pub const INSTRUCTION: &str = "instruction";
+pub const EVENT: &str = "event";
+pub const DENIAL: &str = "denial";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventKind {
+    External,
+    Outbound,
+}
+
+impl EventKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::External => "external",
+            Self::Outbound => "outbound",
+        }
+    }
+
+    pub fn parse(value: &str) -> io::Result<Self> {
+        match value {
+            "external" => Ok(Self::External),
+            "outbound" => Ok(Self::Outbound),
+            _ => Err(invalid("unknown event kind")),
+        }
+    }
+}
+
+pub struct Monitor {
+    store: RecordStore,
+}
+
+impl Monitor {
+    pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
+        Ok(Self {
+            store: RecordStore::open(root)?,
+        })
+    }
+
+    pub fn instruction(&mut self, forward: &Command, inverse: &Command) -> io::Result<u64> {
+        self.store
+            .append(INSTRUCTION, &encode_pair(forward, inverse))
+    }
+
+    pub fn event(&mut self, kind: EventKind, contract: &str, payload: &str) -> io::Result<u64> {
+        self.store.append(
+            EVENT,
+            &format!(
+                "{}\t{}\t{}",
+                kind.as_str(),
+                escape_field(contract),
+                escape_field(payload)
+            ),
+        )
+    }
+
+    pub fn denial(&mut self, attempt: &str, reason: &str) -> io::Result<u64> {
+        self.store.append(
+            DENIAL,
+            &format!("{}\t{}", escape_field(attempt), escape_field(reason)),
+        )
+    }
+
+    pub fn records(&self) -> io::Result<Vec<Record>> {
+        self.store.read_all()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplayState {
+    pub instructions: u64,
+    pub external_events: u64,
+    pub outbound_events: u64,
+    pub denials: u64,
+    pub matched: bool,
+}
+
+pub fn replay_internal_state(
+    monitor: &Monitor,
+    workspace: &FsWorkspace,
+) -> io::Result<ReplayState> {
+    let mut state = ReplayState {
+        instructions: 0,
+        external_events: 0,
+        outbound_events: 0,
+        denials: 0,
+        matched: false,
+    };
+    let mut world: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut tombstones: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for record in monitor.records()? {
+        match record.kind.as_str() {
+            INSTRUCTION => {
+                let (forward, inverse) = decode_pair(&record.payload)?;
+                let before = world.clone();
+                apply_in_memory(&mut world, &mut tombstones, &forward)?;
+                let after = world.clone();
+                let mut check_world = after.clone();
+                let mut check_tombstones = tombstones.clone();
+                apply_in_memory(&mut check_world, &mut check_tombstones, &inverse)?;
+                if check_world != before {
+                    return Err(invalid("inverse does not restore prior state"));
+                }
+                world = after;
+                state.instructions += 1;
+            }
+            EVENT => match parse_event(&record.payload)?.0 {
+                EventKind::External => state.external_events += 1,
+                EventKind::Outbound => state.outbound_events += 1,
+            },
+            DENIAL => state.denials += 1,
+            _ => return Err(invalid("unknown record kind")),
+        }
+    }
+    state.matched = world == workspace.snapshot()?;
+    Ok(state)
+}
+
+pub fn parse_event(value: &str) -> io::Result<(EventKind, String, String)> {
+    let fields: Vec<&str> = value.splitn(3, '\t').collect();
+    if fields.len() != 3 {
+        return Err(invalid("invalid event record"));
+    }
+    Ok((
+        EventKind::parse(fields[0])?,
+        unescape_field(fields[1])?,
+        unescape_field(fields[2])?,
+    ))
+}
+
+fn apply_in_memory(
+    world: &mut BTreeMap<String, Vec<u8>>,
+    tombstones: &mut BTreeMap<String, Vec<u8>>,
+    command: &Command,
+) -> io::Result<()> {
+    match command {
+        Command::Write { path, content } => {
+            world.insert(path.clone(), content.clone());
+            Ok(())
+        }
+        Command::Append { path, content } => {
+            let prior = world
+                .get(path)
+                .ok_or_else(|| invalid("append target absent in replay"))?;
+            let mut next = prior.clone();
+            next.extend_from_slice(content);
+            world.insert(path.clone(), next);
+            Ok(())
+        }
+        Command::Edit { path, from, to, content } => {
+            let prior = world
+                .get(path)
+                .ok_or_else(|| invalid("edit target absent in replay"))?;
+            let next = crate::instruction::splice_lines(prior, *from, *to, content)?;
+            world.insert(path.clone(), next);
+            Ok(())
+        }
+        Command::Insert { path, after, content } => {
+            let prior = world
+                .get(path)
+                .ok_or_else(|| invalid("insert target absent in replay"))?;
+            let next = crate::instruction::insert_lines(prior, *after, content)?;
+            world.insert(path.clone(), next);
+            Ok(())
+        }
+        Command::DeletePath { path } => {
+            let bytes = world
+                .remove(path)
+                .ok_or_else(|| invalid("delete target absent in replay"))?;
+            tombstones.insert(path.clone(), bytes);
+            Ok(())
+        }
+        Command::RestorePath { path } => {
+            let bytes = tombstones
+                .remove(path)
+                .ok_or_else(|| invalid("restore target not tombstoned in replay"))?;
+            world.insert(path.clone(), bytes);
+            Ok(())
+        }
+        Command::CopyPath { src, dst } => {
+            let bytes = world
+                .get(src)
+                .ok_or_else(|| invalid("copy source absent in replay"))?
+                .clone();
+            world.insert(dst.clone(), bytes);
+            Ok(())
+        }
+        Command::MovePath { src, dst } => {
+            let bytes = world
+                .remove(src)
+                .ok_or_else(|| invalid("move source absent in replay"))?;
+            world.insert(dst.clone(), bytes);
+            Ok(())
+        }
+    }
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dirs() -> (PathBuf, PathBuf) {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "reassay-monitor-{}-{}-{}",
+            std::process::id(),
+            nanos,
+            seq
+        ));
+        let state = dir.with_file_name(format!("{}-state", dir.file_name().unwrap().to_string_lossy()));
+        fs::create_dir_all(&dir).unwrap();
+        (dir, state)
+    }
+
+    #[test]
+    fn replay_detects_unrecorded_mutation() {
+        let (dir, state) = temp_dirs();
+        let workspace = FsWorkspace::open(&dir).unwrap();
+        let mut monitor = Monitor::open(&state).unwrap();
+        let command = Command::write("a.txt", b"one".to_vec());
+        let inverse = command.inverse(&workspace).unwrap();
+        command.apply(&workspace).unwrap();
+        monitor.instruction(&command, &inverse).unwrap();
+        assert!(replay_internal_state(&monitor, &workspace).unwrap().matched);
+        workspace.write("a.txt", "tampered").unwrap();
+        assert!(!replay_internal_state(&monitor, &workspace).unwrap().matched);
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn event_envelope_keeps_contract_version() {
+        let (_dir, state) = temp_dirs();
+        let mut monitor = Monitor::open(&state).unwrap();
+        monitor
+            .event(EventKind::External, "model/2026-07-28", "reply\nwith tab\there")
+            .unwrap();
+        let record = monitor.records().unwrap().pop().unwrap();
+        let (kind, contract, payload) = parse_event(&record.payload).unwrap();
+        assert_eq!(kind, EventKind::External);
+        assert_eq!(contract, "model/2026-07-28");
+        assert_eq!(payload, "reply\nwith tab\there");
+        fs::remove_dir_all(_dir).unwrap();
+        fs::remove_dir_all(state).unwrap();
+    }
+}
