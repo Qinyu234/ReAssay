@@ -22,7 +22,7 @@ find README.md ROADMAP.md docs -type f -name '*.md' -size +4096c -print
 |---|---|---|
 | 需求决策 | [`00-goal.md`](00-goal.md) 目标与 Non-goals、[`01-prd.md`](01-prd.md) 背景 / 范围 / 术语 / gate | 要什么、不要什么、为什么；供 ADR 背景段引用 |
 | 技术决策 | [`adr/`](adr/README.md) | 怎么做、代价、状态；须写明所依据的需求决策 |
-| 实现 | `src/`、`tools/` | 落地 |
+| 实现 | `src/` | 落地 |
 
 旁路，不占层级：[`12`](12-evaluation-criteria.md) 是判定规则；[`../ROADMAP.md`](../ROADMAP.md) 是执行顺序与 gate 状态（非决策）；02–11 是决策的输入证据与修正记录；根 [`../README.md`](../README.md) 与本文是导航。证据被后续修正时以修正方为准（06→09、08→09、10/11→12），历史结论保留即可。
 
@@ -47,13 +47,14 @@ find README.md ROADMAP.md docs -type f -name '*.md' -size +4096c -print
 
 ## 当前骨架
 
-`src/` 仍是零依赖 Rust CLI（12 指令、tombstone、`verify`、30 测试），模块导航见根 [`../README.md`](../README.md)。**目标与评价标准已重定向；现有引擎停止演进，新工作只在两臂比较线上继续**，见 [`adr/0015`](adr/0015-build-or-reuse.md)。
+`src/` 仍是零依赖 Rust CLI（12 指令、tombstone、`verify`），模块导航见根 [`../README.md`](../README.md)。**目标与评价标准已重定向；现有引擎停止演进，新工作只在两臂比较线上继续**，见 [`adr/0015`](adr/0015-build-or-reuse.md)。
 
 ## 规则
 
 - 00 只写唯一目标；PRD 写背景与范围，不另立目标；评价标准只在 12。
 - 决策记录只有 ADR 一种载体；新 ADR 背景段须写依据，引用口径见 [`adr/README.md`](adr/README.md)；不另建需求决策索引、不引入多层文档体系。
 - PRD 与 ADR 均允许多文件；每篇仍 ≤ 4096 字节，不因分文件放宽。
+- 验证纪律：每条性质都要绿测、红测、fuzz、穷举小世界与变异扫描；Kami/Coq 等形式化工具只在验证侧考虑，不进生产依赖。
 - 一篇 ADR 只写一个决定，固定四段：背景、决定、后果、状态。
 - 三个评审 gate 是硬门槛；设计评审必须输出 ADR；顺序与当前状态只写在 ROADMAP。
 - 不写状态台账、估时、覆盖率清单和多层判据编号；排期只写顺序与依赖，不写时间。

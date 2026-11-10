@@ -31,7 +31,7 @@
 
 ## STOP 的依据
 
-06 A / 08 C 与 Non-goal 1 / 5 / 6：快照 diff UI、trace viewer、跨框架 schema、编排 / HITL、VM fork、第二套对象库、`src/feature.rs` manifest、`tools/` 6 端口与 Wails 桌面壳。文件留在工作树但不作为系统组成部分，恢复靠 git 历史。
+06 A / 08 C 与 Non-goal 1 / 5 / 6：快照 diff UI、trace viewer、跨框架 schema、编排 / HITL、VM fork、第二套对象库、`src/feature.rs` manifest、`tools/` 6 端口与 Wails 桌面壳。已按删除优先策略删除；恢复靠快照 `270c9df`。
 
 ## 与 08 的关系
 

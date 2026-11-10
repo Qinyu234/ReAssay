@@ -31,7 +31,7 @@
 
 **撤回原第三块 BUILD（注册契约的可判定判据）**：按 12「举证不成立即回退 REUSE/STOP」处理。「拒绝在入口 / 构造性 / 跃迁可判定」在 REUSE 的 PreToolUse 阻断与 `verifyChain` fail-closed 已有对应机制；G2 已从强制可逆降为 sufficient，09 里「逆元＝同一文法指令」这条空档失去需求侧依据。自建即重复实现且新增抽象层，违反 Non-goal 5 / 6。
 
-**STOP** — 快照 diff UI、trace viewer / 时间线、跨框架状态 schema、编排 / durable execution / HITL、VM 快照 fork、第二套对象库、`src/feature.rs` 声明式 manifest、`tools/` 的 6 语言端口与 Wails 桌面壳。已有文件留在工作树但不作为系统组成部分、不维护、不进 CI；恢复靠 git 历史。
+**STOP** — 快照 diff UI、trace viewer / 时间线、跨框架状态 schema、编排 / durable execution / HITL、VM 快照 fork、第二套对象库、`src/feature.rs` 声明式 manifest、`tools/` 的 6 语言端口与 Wails 桌面壳。已按删除优先策略删除；恢复靠快照 `270c9df`。
 
 ## 后果
 

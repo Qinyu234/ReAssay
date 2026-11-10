@@ -1,5 +1,4 @@
 mod engine;
-mod feature;
 mod fs_workspace;
 mod instruction;
 mod monitor;
@@ -7,7 +6,6 @@ mod record;
 mod trial;
 
 use engine::Engine;
-use feature::run as run_feature;
 use fs_workspace::FsWorkspace;
 use instruction::Command;
 use monitor::EventKind;
@@ -101,12 +99,6 @@ fn run() -> io::Result<()> {
             println!("{seq}");
             Ok(())
         }
-        [_, command, root, manifest] if command == "feature" => {
-            let mut engine = Engine::open(root)?;
-            let last = run_feature(&mut engine, manifest)?;
-            println!("{last}");
-            Ok(())
-        }
         [_, command, left, right] if command == "trial" => {
             let a = trial::snapshot(left)?;
             let b = trial::snapshot(right)?;
@@ -133,7 +125,7 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       feature <root> <manifest>\n       trial <left> <right>"
+                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>"
             );
             process::exit(2);
         }

@@ -132,10 +132,6 @@ impl Engine {
             .count() as u64)
     }
 
-    pub fn record_denial(&mut self, attempt: &str, reason: &str) -> io::Result<u64> {
-        self.monitor.denial(attempt, reason)
-    }
-
     fn object_directory(&self) -> PathBuf {
         self.state_root.join("objects")
     }

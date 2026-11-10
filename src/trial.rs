@@ -51,15 +51,40 @@ mod tests {
             .collect()
     }
 
+    fn small_worlds() -> Vec<World> {
+        let paths = ["a", "b", "c"];
+        let choices: [Option<&[u8]>; 3] = [None, Some(b"x"), Some(b"y")];
+        let mut out = Vec::new();
+        for code in 0..3usize.pow(paths.len() as u32) {
+            let mut n = code;
+            let mut candidate = World::new();
+            for path in &paths {
+                if let Some(bytes) = choices[n % 3] {
+                    candidate.insert(path.to_string(), bytes.to_vec());
+                }
+                n /= 3;
+            }
+            out.push(candidate);
+        }
+        out
+    }
+
+    fn lcg(state: &mut u64) -> u64 {
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        *state >> 33
+    }
+
     #[test]
-    fn identical_worlds_have_no_difference() {
+    fn green_identical_worlds_have_no_difference() {
         let left = world(&[("a", "x"), ("b", "y")]);
         let right = world(&[("a", "x"), ("b", "y")]);
         assert_eq!(first_difference(&left, &right), None);
     }
 
     #[test]
-    fn first_difference_is_the_smallest_path() {
+    fn green_first_difference_is_smallest_path() {
         let left = world(&[("a", "x"), ("b", "x")]);
         let right = world(&[("a", "y"), ("b", "y")]);
         let diff = first_difference(&left, &right).unwrap();
@@ -69,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_path_is_reported_by_presence() {
+    fn green_missing_path_reports_presence() {
         let left = world(&[("a", "x")]);
         let right = world(&[("a", "x"), ("b", "y")]);
         let diff = first_difference(&left, &right).unwrap();
@@ -79,15 +104,118 @@ mod tests {
     }
 
     #[test]
-    fn byte_change_on_later_path_is_not_masked() {
+    fn green_later_byte_change_not_masked() {
         let left = world(&[("a", "x"), ("z", "old")]);
         let right = world(&[("a", "x"), ("z", "new")]);
-        let diff = first_difference(&left, &right).unwrap();
-        assert_eq!(diff.path, "z");
+        assert_eq!(first_difference(&left, &right).unwrap().path, "z");
     }
 
     #[test]
-    fn snapshot_rejects_missing_root() {
+    fn red_snapshot_rejects_missing_root() {
         assert!(snapshot("definitely-not-a-trial-root").is_err());
+    }
+
+    #[test]
+    fn red_snapshot_rejects_regular_file() {
+        assert!(snapshot("Cargo.toml").is_err());
+    }
+
+    #[test]
+    fn red_empty_vs_nonempty_is_detected() {
+        let left = World::new();
+        let right = world(&[("only", "x")]);
+        let diff = first_difference(&left, &right).unwrap();
+        assert_eq!(diff.path, "only");
+        assert!(!diff.present_left);
+        assert!(diff.present_right);
+    }
+
+    #[test]
+    fn red_swapped_arms_keep_path_and_swap_presence() {
+        let left = world(&[("a", "x"), ("c", "z")]);
+        let right = world(&[("b", "y"), ("c", "w")]);
+        let forward = first_difference(&left, &right).unwrap();
+        let backward = first_difference(&right, &left).unwrap();
+        assert_eq!(forward.path, backward.path);
+        assert_eq!(forward.present_left, backward.present_right);
+        assert_eq!(forward.present_right, backward.present_left);
+    }
+
+    #[test]
+    fn exhaustive_small_worlds_satisfy_laws() {
+        let worlds = small_worlds();
+        assert_eq!(worlds.len(), 27);
+        for left in &worlds {
+            for right in &worlds {
+                let diff = first_difference(left, right);
+                if left == right {
+                    assert!(diff.is_none());
+                    continue;
+                }
+                let found = diff.expect("distinct worlds must report a difference");
+                assert_eq!(found.present_left, left.contains_key(&found.path));
+                assert_eq!(found.present_right, right.contains_key(&found.path));
+                assert_ne!(left.get(&found.path), right.get(&found.path));
+                for path in left.keys().chain(right.keys()) {
+                    if path < &found.path {
+                        assert_eq!(left.get(path), right.get(path));
+                    }
+                }
+                let swapped = first_difference(right, left).unwrap();
+                assert_eq!(swapped.path, found.path);
+            }
+        }
+    }
+
+    #[test]
+    fn fuzz_random_worlds_satisfy_core_law() {
+        let mut seed = 0x5eed_1234_5678_9abc_u64;
+        let names = ["a", "b", "c", "d", "e", "z", "m/n"];
+        let values = ["", "x", "y", "zz", "longer"];
+        for _ in 0..2000 {
+            let mut left = World::new();
+            let mut right = World::new();
+            for name in &names {
+                if lcg(&mut seed) % 4 != 0 {
+                    let value = values[(lcg(&mut seed) as usize) % values.len()];
+                    left.insert(name.to_string(), value.as_bytes().to_vec());
+                }
+                if lcg(&mut seed) % 4 != 0 {
+                    let value = values[(lcg(&mut seed) as usize) % values.len()];
+                    right.insert(name.to_string(), value.as_bytes().to_vec());
+                }
+            }
+            let diff = first_difference(&left, &right);
+            assert_eq!(diff.is_none(), left == right);
+            if let Some(found) = diff {
+                assert_ne!(left.get(&found.path), right.get(&found.path));
+                assert_eq!(found.present_left, left.contains_key(&found.path));
+                assert_eq!(found.present_right, right.contains_key(&found.path));
+            }
+        }
+    }
+
+    #[test]
+    fn multiple_candidate_arms_each_report_own_difference() {
+        let base = world(&[("a", "x"), ("b", "y")]);
+        let arms = [
+            world(&[("a", "x"), ("b", "y")]),
+            world(&[("a", "X"), ("b", "y")]),
+            world(&[("a", "x"), ("b", "y"), ("c", "z")]),
+            world(&[("b", "y")]),
+        ];
+        let reported: Vec<Option<String>> = arms
+            .iter()
+            .map(|arm| first_difference(&base, arm).map(|found| found.path))
+            .collect();
+        assert_eq!(
+            reported,
+            vec![
+                None,
+                Some("a".to_string()),
+                Some("c".to_string()),
+                Some("a".to_string())
+            ]
+        );
     }
 }
