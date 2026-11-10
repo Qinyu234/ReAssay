@@ -4,7 +4,7 @@
 
 ## 当前目标
 
-以 **swe-mini 的 agent 能力**为目标，在 FS 子树工作区实现功能；子树非整棵文件树（ADR-0009）；注册功能经提取，文件操作换指令，禁直接 bash（ADR-0010）。
+工作系统实验环境：A/B 优先、够用可逆、最小核心、受控复用（G1–G4）。唯一口径见 [`docs/00-goal.md`](docs/00-goal.md)；审计 [`docs/10-goal-audit.md`](docs/10-goal-audit.md)、取舍 [`docs/11-build-or-reuse.md`](docs/11-build-or-reuse.md)。**S0–S3 排序待需求评审重排。**
 
 ## 三个 gate（硬门槛）
 
@@ -57,6 +57,6 @@ S1 起每项重走三个 gate；新增能力先过 A/B backtest（ADR-0005）。
 
 不新建归档；旧内容只从 git 历史查。保持 `Cargo.toml` 零依赖。不把未过 gate 的项写成进行中；没实现的东西不写成已完成；未决项保持未决。
 
-## 新增能力（已设计，部分落地）
+## 新增能力（待重审）
 
-S0 后裁定两项新能力，均出 ADR：源码变换提取（ADR-0012，accepted）；桌面壳 Wails + htmx（ADR-0013，accepted）。落地：py3 端口已重构为拦截式 shim（`execute` 门 + `transform_source` 编译前替换，测试通过）；Wails 骨架落 `tools/desktop/`（Go 薄桥调 Rust CLI sidecar，htmx 无 SSR）。go/ts/java/c 待同类重构；桌面壳待 `wails build` 验证。
+ADR-0012（py3 拦截式 shim 已落地）与 ADR-0013（Wails+htmx 骨架已落地）在目标重定向后待重过设计评审；go/ts/java/c 与桌面壳未验证，现状见 `tools/`。

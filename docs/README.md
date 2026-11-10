@@ -28,6 +28,8 @@ find README.md ROADMAP.md docs -type f -name '*.md' -size +4096c -print
 | [`07-overlap-evidence.md`](07-overlap-evidence.md) | 上篇的逐项目一手证据与出处 |
 | [`08-workplan-revision.md`](08-workplan-revision.md) | 修正版工作计划：立刻迁移 / 重写 / 停止 |
 | [`09-prior-art.md`](09-prior-art.md) | 既有实现谱系；修正 06 的 B 表与 08 的 A/B 清单 |
+| [`10-goal-audit.md`](10-goal-audit.md) | 目标重定向审计：新旧对照、支持论据、四处待裁定张力 |
+| [`11-build-or-reuse.md`](11-build-or-reuse.md) | 按 G4 / Non-goal 6 的 build / reuse / stop 取舍 |
 | [`adr/README.md`](adr/README.md) | ADR 索引与规则 |
 | [`README.md`](README.md) | 本索引与硬限制 |
 
