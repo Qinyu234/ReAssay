@@ -24,6 +24,8 @@ find README.md ROADMAP.md docs -type f -name '*.md' -size +4096c -print
 | [`03-mcp-audit.md`](03-mcp-audit.md) | MCP 开源实现对照，原语优先 |
 | [`04-subtree.md`](04-subtree.md) | 子树方案、风险与 P0 验收 |
 | [`05-feature-extraction.md`](05-feature-extraction.md) | 功能提取方案、风险与 S0 验收 |
+| [`06-overlap-audit.md`](06-overlap-audit.md) | 拉取源码后的重复造轮子审计与三分类 |
+| [`07-overlap-evidence.md`](07-overlap-evidence.md) | 上篇的逐项目一手证据与出处 |
 | [`adr/README.md`](adr/README.md) | ADR 索引与规则 |
 | [`README.md`](README.md) | 本索引与硬限制 |
 
