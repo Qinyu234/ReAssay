@@ -1,6 +1,6 @@
 # 修正版工作计划：迁移与重写
 
-更新 2026-11-11。依据 [`06-overlap-audit.md`](06-overlap-audit.md) 三分类。
+更新 2026-11-11。依据 [`06-overlap-audit.md`](06-overlap-audit.md) 三分类。**A/B 清单已被 [`09-prior-art.md`](09-prior-art.md) 修正。**
 **需求评审输入**：清单已确立，确认前不改 [`../ROADMAP.md`](../ROADMAP.md) 的 gate 状态；确认后并入，不另立第二入口。目标仍以 [`00-goal.md`](00-goal.md) 为准。
 
 ## 前提

@@ -1,7 +1,7 @@
 # 重复造轮子审计：三分类
 
 更新 2026-11-11。拉取源码后写，只定位重叠与兼容面，**不替用户拍板方向**。
-源码在 `research/overlap-2026-11-11/`（`.gitignore` 忽略）。逐项一手出处见 [`07-overlap-evidence.md`](07-overlap-evidence.md)；上一轮结论见 git 历史 `75ca9ed`（已删，不恢复）。
+源码在 `research/overlap-2026-11-11/`（`.gitignore` 忽略）。逐项一手出处见 [`07`](07-overlap-evidence.md)；上一轮结论见 git 历史 `75ca9ed`。**B 表已被 [`09`](09-prior-art.md) 修正。**
 
 ## 拉取结果
 
