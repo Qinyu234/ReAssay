@@ -1,6 +1,6 @@
 # research/ — 证据层
 
-**更新：** 2026-10-30
+**更新：** 2026-11-10（新增「同定位系统与方向」一节的索引行；正文其余仍是 2026-10-30 的口径）
 
 > **这一层回答：凭什么这么说。**
 >
@@ -9,7 +9,7 @@
 
 ---
 
-## 十八份汇总
+## 二十二份汇总
 
 | 文件 | 内容 |
 |---|---|
@@ -34,6 +34,7 @@
 | **[search-brief.md](search-brief.md)** | **待检索清单（2026-11-03，不是证据）**：16 个还要外部查证的问题——P0 待批准队列 / 内容搜索 / 从 forward 表重建 / 拍号全局；P1 执行类工具、机密间接读取、编辑器逆操作、授权管理形状、令牌存储；P2 Merkle 日志、幂等、打包、评测、熔断、Windows 监控、回滚语义。每条带「卡在哪 / 要什么形状 / 英文搜索词 / 够了的判据」，并列出**已经查过不用再查**的七条 |
 | **[naming-candidates.md](naming-candidates.md)** | **改名查重（MyAgi→Reassay，已定案）**：PyPI/GitHub/商标矩阵、功能查重（kedge 等）、§8 定名与 §6 波及范围 |
 | **[tool-registry-reference.md](tool-registry-reference.md)** | **注册选型参考**：TigerFS（能力=路径命名空间，零运行时注册表）与 Pi（chord 不可变注册表/两版本规则/reload 六阶段）逐条取证；§4 可取/不取表 |
+| **[2026-11-10-landscape-and-direction.md](2026-11-10-landscape-and-direction.md)** | **同定位系统与方向**（2026-11-10）：四层竞品（录制/重放调试器、观测评测平台、durable execution、沙箱 fork）各自做到哪、停在哪；我们真正的位置（受管指令 + 世界摘要 + 配对比较，拒绝选优）；三个动作（归因可证伪 / conformance 契约 / 入口适配）与不做清单 |
 
 **为什么合并**：原本是 `pi-analysis` / `cape-frameworks-analysis` / `external-practice-reversals` / `topic4-5-industry-practice` / `swe-skills-practice` 五份，互相重复引用 Pi 和 Claude Code。合并后只有一处陈述。
 
@@ -73,6 +74,7 @@
 | **下一步该查什么（可直接贴给别的窗口）** | [search-brief.md](search-brief.md) |
 | **检索回来的 16 份一手材料与决定** | [evidence/README.md](evidence/README.md) |
 | **我们独有的四条** | [module-mapping.md](module-mapping.md) §10 |
+| **同定位系统做到哪、我们该做什么** | [2026-11-10-landscape-and-direction.md](2026-11-10-landscape-and-direction.md) |
 
 ---
 
