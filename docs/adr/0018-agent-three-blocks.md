@@ -1,0 +1,21 @@
+# ADR-0018 Agent 三块：compiler / model / mcp
+
+状态：accepted
+
+## 背景
+
+G1–G4、Non-goal 1/2/5/6；0015–0017。产品 agent≠scripted 夹具；须 compiler + model + MCP，挂 [`0019`](0019-event-instruction-stream.md) 流。`agent.rs`＝AB 夹具。
+
+## 决定
+
+1. **三块**  
+   - **Compiler**：FS 消息块→有界上下文（0020）；greedy 单对话截断；无网络。  
+   - **Model**：块进出；外发＝event；完成双同步（0020）；重放拒外发。边车 `reassay-model`。  
+   - **MCP**：message + **拦截式 bash→可逆 FS**（0022）；无重型 `rmcp`。  
+2. **抄代码**：准抄协议/信封/HTTP JSON；不准搬第二运行时或框架目录。  
+3. **仓**：核心零依赖；model 依赖不回流。  
+4. **非目标**：通用框架、插件市场、选优、GUI。
+
+## 后果
+
+三块可换以便 G1；须防绕过 `Engine`。0016 降为夹具。

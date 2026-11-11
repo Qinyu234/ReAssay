@@ -10,13 +10,7 @@ concurrency:
   group: quality-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CGO_ENABLED: "0"
-
 jobs:
-  # The fast stages, on both platforms the project claims to support. The fuzz
-  # stage is short here by design: a long fuzz run belongs on a schedule, not in
-  # the path of a pull request.
   quality:
     name: quality (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -24,74 +18,36 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    defaults:
-      run:
-        # bash on both: the stages are the same five lines as go/quality.sh, and a
-        # workflow that speaks two shells is a second place to drift.
-        shell: bash
-        working-directory: go
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          go-version: "1.25"
-          # No go.sum: the module has no dependencies, so there is nothing to cache.
-          cache: false
+          components: rustfmt, llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
 
-      - name: format
+      - name: fmt
+        run: cargo fmt --all -- --check
+
+      - name: test (incl. fuzz)
+        run: cargo test --workspace
+
+      - name: coverage
+        run: cargo llvm-cov -p reassay --lib --summary-only --fail-under-lines 85
+
+      - name: coverage json + CRAP
+        shell: bash
         run: |
-          unformatted="$(gofmt -l $(ls *.go | grep -v '_test\.go$'))"
-          if [ -n "$unformatted" ]; then
-            echo "gofmt: $unformatted"
-            exit 1
-          fi
+          cargo llvm-cov -p reassay --lib --json --output-path cover.json --summary-only
+          powershell -NoProfile -File ./scripts/crap.ps1 -RiskLimit 25 -JsonPath cover.json
 
-      - name: vet
-        run: go vet ./...
-
-      - name: test with coverage
-        run: |
-          go test -count=1 -timeout 10m -coverprofile cover.out -covermode atomic ./...
-          go tool cover -func=cover.out | tail -1
-
-      - name: fuzz
-        run: |
-          for target in $(grep -ho '^func Fuzz[A-Za-z0-9_]*' *_test.go | sed 's/^func //'); do
-            echo "fuzz $target"
-            go test -run='^$' -fuzz="^$target$" -fuzztime=5s . || exit 1
-          done
-
-      # Two claims that must be visible in the log, not just implied by a green
-      # job: concurrent writers stay linear, and a seeded world replays into the
-      # same backtest the binary reports. If either stops happening the grep
-      # fails before anyone reads a passing summary.
-      - name: build and self-check
-        run: |
-          go build -o reassay .
-          go test -count=1 -run 'TestConcurrentEditsStayLinear|TestConcurrentEditsStress' -v .
-          go run . -smoke | tee smoke.log
-          grep -q 'replay read@v1 -> read@v2' smoke.log
-          grep -q 'all checks passed' smoke.log
-
-  # The slow stage: one full suite per mutant. It is red when a mutant survives,
-  # which is the standard this project was built to, so it runs on main and on
-  # demand rather than on every pull request.
   mutation:
     name: mutation
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-        working-directory: go
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.25"
-          cache: false
-      - name: mutation (a surviving mutant is red)
-        env:
-          REASSAY_MUTATE: "1"
-        run: go test -count=1 -run TestMutants -timeout 40m -v .
+      - uses: dtolnay/rust-toolchain@stable
+      - name: directed mutation kill
+        shell: powershell
+        run: ./scripts/mutate.ps1

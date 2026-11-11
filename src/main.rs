@@ -1,15 +1,16 @@
-mod engine;
-mod fs_workspace;
-mod instruction;
-mod monitor;
-mod record;
-mod trial;
-
-use engine::Engine;
-use fs_workspace::FsWorkspace;
-use instruction::Command;
-use monitor::EventKind;
+use reassay::agent;
+use reassay::capability::Caps;
+use reassay::checkpoint;
+use reassay::complete;
+use reassay::engine::Engine;
+use reassay::fs_workspace::FsWorkspace;
+use reassay::instruction::{self, Command};
+use reassay::mcp::{self, MessageRequest};
+use reassay::message;
+use reassay::monitor::EventKind;
+use reassay::trial;
 use std::env;
+use std::fs;
 use std::io;
 use std::process;
 
@@ -111,6 +112,125 @@ fn run() -> io::Result<()> {
             }
             Ok(())
         }
+        [_, command, root, script] if command == "agent" => {
+            let source = fs::read_to_string(script)?;
+            let mut engine = Engine::open(root)?;
+            let result = agent::run(&mut engine, &source)?;
+            for step in &result.steps {
+                match step.seq {
+                    Some(seq) => println!(
+                        "step={}\taction={}\tseq={}\tdetail={}",
+                        step.index,
+                        step.action,
+                        seq,
+                        display_payload(&step.detail)
+                    ),
+                    None => println!(
+                        "step={}\taction={}\tdetail={}",
+                        step.index,
+                        step.action,
+                        display_payload(&step.detail)
+                    ),
+                }
+            }
+            if let Some(stopped) = result.stopped_at {
+                println!("ok=false\tstopped_at={stopped}");
+                process::exit(1);
+            }
+            println!("ok=true\tsteps={}", result.steps.len());
+            Ok(())
+        }
+        [_, command, root, name] if command == "checkpoint" => {
+            let engine = Engine::open(root)?;
+            let path = checkpoint::save(&engine, name)?;
+            println!("{}", path.display());
+            Ok(())
+        }
+        [_, command, root, name] if command == "restore" => {
+            let mut engine = Engine::open(root)?;
+            checkpoint::restore(&mut engine, name)?;
+            let state = engine.verify()?;
+            println!("restored={name}\tmatched={}", state.matched);
+            if !state.matched {
+                process::exit(1);
+            }
+            Ok(())
+        }
+        [_, command, root, dialogue] if command == "messages" => {
+            let engine = Engine::open(root)?;
+            for block in message::list_blocks(&engine, dialogue)? {
+                println!(
+                    "{}\t{}\t{}",
+                    block.seq,
+                    block.role.as_str(),
+                    display_payload(&block.body)
+                );
+            }
+            Ok(())
+        }
+        [_, command, root, dialogue, budget_text] if command == "context" => {
+            let budget = budget_text.parse::<u64>().map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidInput, "budget must be a number")
+            })?;
+            let engine = Engine::open(root)?;
+            let (compiled, rendered) = complete::compile_dialogue(&engine, dialogue, budget, "")?;
+            println!(
+                "choice={:?}\tblocks={}\tprice={}",
+                compiled.choice,
+                compiled.blocks.len(),
+                compiled.total_price
+            );
+            print!("{rendered}");
+            Ok(())
+        }
+        [_, command, root, dialogue, user_path, assistant_path, budget_text]
+            if command == "complete" =>
+        {
+            let budget = budget_text.parse::<u64>().map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidInput, "budget must be a number")
+            })?;
+            let user = fs::read_to_string(user_path)?;
+            let assistant = fs::read_to_string(assistant_path)?;
+            let mut engine = Engine::open(root)?;
+            let result = complete::complete(&mut engine, dialogue, &user, &assistant, budget)?;
+            for item in &result.executed {
+                println!("executed={item}");
+            }
+            println!(
+                "ok=true\tchoice={:?}\tuser_seq={}\tassistant_seq={}\tprice={}",
+                result.choice, result.user_seq, result.assistant_seq, result.context_price
+            );
+            Ok(())
+        }
+        [_, command, root, dialogue, text] if command == "mcp-message" => {
+            let mut engine = Engine::open(root)?;
+            let reply = mcp::message(
+                &mut engine,
+                &MessageRequest {
+                    dialogue: dialogue.clone(),
+                    text: text.clone(),
+                },
+            )?;
+            println!(
+                "accepted={}\tdialogue={}\tuser_seq={}\thint={}",
+                reply.accepted, reply.dialogue, reply.user_seq, reply.hint
+            );
+            Ok(())
+        }
+        [_, command, root, script] if command == "mcp-run" => {
+            let source = fs::read_to_string(script)?;
+            let mut engine = Engine::open(root)?;
+            let report = mcp::run_script(&mut engine, &Caps::default_open(), &source)?;
+            for line in &report.log {
+                println!("{line}");
+            }
+            if let Some(stopped) = report.stopped_at {
+                println!("ok=false\tstopped_at={stopped}");
+                process::exit(1);
+            }
+            println!("ok=true");
+            Ok(())
+        }
         [_, command] if command == "tools" => {
             for entry in instruction::REGISTERED {
                 println!(
@@ -125,7 +245,7 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>"
+                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent <root> <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>\n       mcp-run <root> <script>"
             );
             process::exit(2);
         }

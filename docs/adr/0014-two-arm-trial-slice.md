@@ -1,10 +1,10 @@
 # ADR-0014 两臂比较切片（可撤实验）
 
-状态：proposed
+状态：accepted
 
 ## 背景
 
-依据的需求决策：G1（A/B Testing First）、G2（Sufficient Reversibility）、Non-goal 1（不做通用 Agent Framework）、Non-goal 5（不建 View / Workflow / Task 抽象层）、Non-goal 6（不重复实现成熟能力）。判定规则见 [`../12-evaluation-criteria.md`](../12-evaluation-criteria.md)，取舍见 [`../11-build-or-reuse.md`](../11-build-or-reuse.md)。
+依据的需求决策：G1、G2、Non-goal 1 / 5 / 6。判定见 [`../12-evaluation-criteria.md`](../12-evaluation-criteria.md)，取舍见 [`0015-build-or-reuse.md`](0015-build-or-reuse.md)，靶心见 [`0017-ab-target.md`](0017-ab-target.md)。
 
 按 12 的默认动作「不建」，BUILD 须举证：不做两臂比较，G1 没有可比结果；不指认首个差异，比较会退化成选优，而 G1 明确拒绝选优。这两条限制在无运行物时无法被判定。
 
@@ -19,4 +19,4 @@
 
 - 好处：G1 第一次有可运行物；实验可撤；不增加依赖面与抽象层；为后续「面单调」「跃迁可判定」提供可复用的比较原语。
 - 代价：只覆盖比较，不覆盖实验过程留痕、可控条件、A/B backtest 与契约钉住；12 的六条标准中仅两条被间接检验。
-- 状态 `proposed`：设计评审通过前不视为正式实现；通过后改 `accepted`。
+- 已落地；后续 A/B 战役按 ADR-0017 执行。

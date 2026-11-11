@@ -48,6 +48,10 @@ impl Engine {
         &self.workspace
     }
 
+    pub fn state_dir(&self) -> &Path {
+        &self.state_root
+    }
+
     pub fn records(&self) -> io::Result<Vec<Record>> {
         self.monitor.records()
     }

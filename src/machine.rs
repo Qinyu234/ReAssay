@@ -1,0 +1,667 @@
+use crate::capability::{self, Caps, Capability};
+use crate::engine::Engine;
+use std::io;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Cond {
+    Exists(String),
+    NotExists(String),
+}
+
+/// 拦截后的内部步：bash 句法表面 → 本仓可逆 FS 实现（非真 shell）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    Write { path: String, content: String },
+    Append { path: String, content: String },
+    Edit {
+        path: String,
+        from: u64,
+        to: u64,
+        content: String,
+    },
+    Insert {
+        path: String,
+        after: u64,
+        content: String,
+    },
+    Delete { path: String },
+    Restore { path: String },
+    Copy { src: String, dst: String },
+    Move { src: String, dst: String },
+    Read { path: String },
+    List,
+    If {
+        cond: Cond,
+        then_body: Vec<Step>,
+        else_body: Vec<Step>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunReport {
+    pub ok: bool,
+    pub stopped_at: Option<usize>,
+    pub log: Vec<String>,
+}
+
+pub fn parse(script: &str) -> io::Result<Vec<Step>> {
+    let lines: Vec<&str> = script.lines().collect();
+    let (steps, end) = parse_block(&lines, 0, false)?;
+    if end != lines.len() {
+        return Err(invalid("unexpected trailing end"));
+    }
+    Ok(steps)
+}
+
+fn parse_block(
+    lines: &[&str],
+    mut index: usize,
+    in_if: bool,
+) -> io::Result<(Vec<Step>, usize)> {
+    let mut steps = Vec::new();
+    while index < lines.len() {
+        let raw = lines[index].trim();
+        index += 1;
+        if raw.is_empty() || raw.starts_with('#') {
+            continue;
+        }
+        if is_else(raw) || is_fi(raw) {
+            if !in_if {
+                return Err(invalid("else/fi without if"));
+            }
+            return Ok((steps, index - 1));
+        }
+        if let Some(rest) = strip_if(raw) {
+            reject_free_shell(rest)?;
+            let cond = parse_cond(rest)?;
+            let (then_body, after_then) = parse_block(lines, index, true)?;
+            index = after_then;
+            if index >= lines.len() {
+                return Err(invalid("if missing fi"));
+            }
+            let marker = lines[index].trim();
+            index += 1;
+            let else_body = if is_else(marker) {
+                let (body, after_else) = parse_block(lines, index, true)?;
+                index = after_else;
+                if index >= lines.len() || !is_fi(lines[index].trim()) {
+                    return Err(invalid("else missing fi"));
+                }
+                index += 1;
+                body
+            } else if is_fi(marker) {
+                Vec::new()
+            } else {
+                return Err(invalid("expected else or fi"));
+            };
+            steps.push(Step::If {
+                cond,
+                then_body,
+                else_body,
+            });
+            continue;
+        }
+        reject_free_shell(raw)?;
+        steps.push(parse_action(raw)?);
+    }
+    if in_if {
+        return Err(invalid("if missing fi"));
+    }
+    Ok((steps, index))
+}
+
+fn strip_if(raw: &str) -> Option<&str> {
+    raw.strip_prefix("if ").map(str::trim)
+}
+
+fn is_else(raw: &str) -> bool {
+    raw == "else"
+}
+
+fn is_fi(raw: &str) -> bool {
+    matches!(raw, "fi" | "endif")
+}
+
+fn parse_cond(text: &str) -> io::Result<Cond> {
+    let text = text
+        .trim()
+        .trim_end_matches("; then")
+        .trim_end_matches(";then")
+        .trim_end_matches(" then")
+        .trim();
+    // bash: [ -e path ] / [ -f path ] / [ ! -e path ]
+    if let Some(inner) = text.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        return parse_test_expr(inner.trim());
+    }
+    if let Some(rest) = text.strip_prefix("test ") {
+        return parse_test_expr(rest.trim());
+    }
+    // legacy aliases
+    if let Some(path) = text.strip_prefix("exists ") {
+        return ok_exists(path.trim());
+    }
+    if let Some(path) = text.strip_prefix("not exists ") {
+        return ok_not_exists(path.trim());
+    }
+    Err(invalid("unknown condition; use [ -e path ] / [ ! -e path ]"))
+}
+
+fn parse_test_expr(expr: &str) -> io::Result<Cond> {
+    let mut parts = expr.split_whitespace();
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some("!"), Some("-e") | Some("-f"), Some(path), None) => ok_not_exists(path),
+        (Some("-e") | Some("-f"), Some(path), None, None) => ok_exists(path),
+        _ => Err(invalid("unsupported test; only -e/-f path")),
+    }
+}
+
+fn ok_exists(path: &str) -> io::Result<Cond> {
+    if path.is_empty() {
+        return Err(invalid("exists needs path"));
+    }
+    Ok(Cond::Exists(path.to_string()))
+}
+
+fn ok_not_exists(path: &str) -> io::Result<Cond> {
+    if path.is_empty() {
+        return Err(invalid("not exists needs path"));
+    }
+    Ok(Cond::NotExists(path.to_string()))
+}
+
+/// 拒绝未拦截的「真 shell」形态：管道、命令替换、链式、多语句等。
+fn reject_free_shell(raw: &str) -> io::Result<()> {
+    let banned = ["|", "$(", "`", "&&", "||", ">>>"];
+    for token in banned {
+        if raw.contains(token) {
+            return Err(invalid("free-shell construct rejected; intercepted bash only"));
+        }
+    }
+    // allow `if [ -e x ]; then` semicolon only in that form (already stripped before action)
+    if raw.contains(';') && !raw.contains("[") {
+        return Err(invalid("multi-statement ; rejected"));
+    }
+    Ok(())
+}
+
+fn parse_action(raw: &str) -> io::Result<Step> {
+    // echo TEXT > path  /  echo TEXT >> path
+    if let Some(step) = parse_echo_redirect(raw)? {
+        return Ok(step);
+    }
+    let mut parts = raw.splitn(2, char::is_whitespace);
+    let verb = parts.next().unwrap_or("");
+    let arg = parts.next().unwrap_or("").trim();
+    match verb {
+        // bash surface → own FS
+        "cat" => Ok(Step::Read {
+            path: one_path(arg, "cat")?,
+        }),
+        "ls" => {
+            if !arg.is_empty() {
+                return Err(invalid("ls takes no args in v1"));
+            }
+            Ok(Step::List)
+        }
+        "rm" => Ok(Step::Delete {
+            path: one_path(arg, "rm")?,
+        }),
+        "cp" => {
+            let (src, dst) = two_paths(arg, "cp")?;
+            Ok(Step::Copy { src, dst })
+        }
+        "mv" => {
+            let (src, dst) = two_paths(arg, "mv")?;
+            Ok(Step::Move { src, dst })
+        }
+        "touch" => {
+            let path = one_path(arg, "touch")?;
+            Ok(Step::Write {
+                path,
+                content: String::new(),
+            })
+        }
+        // reversible extras (no clean bash 1:1；仍拦截自实现)
+        "edit" => {
+            let mut fields = arg.splitn(4, char::is_whitespace);
+            let path = fields.next().unwrap_or("").trim();
+            let from = parse_u64(fields.next().unwrap_or(""), "edit from")?;
+            let to = parse_u64(fields.next().unwrap_or(""), "edit to")?;
+            let content = fields.next().unwrap_or("").to_string();
+            if path.is_empty() {
+                return Err(invalid("edit needs path from to content"));
+            }
+            Ok(Step::Edit {
+                path: path.to_string(),
+                from,
+                to,
+                content,
+            })
+        }
+        "insert" => {
+            let mut fields = arg.splitn(3, char::is_whitespace);
+            let path = fields.next().unwrap_or("").trim();
+            let after = parse_u64(fields.next().unwrap_or(""), "insert after")?;
+            let content = fields.next().unwrap_or("").to_string();
+            if path.is_empty() {
+                return Err(invalid("insert needs path after content"));
+            }
+            Ok(Step::Insert {
+                path: path.to_string(),
+                after,
+                content,
+            })
+        }
+        "restore" => Ok(Step::Restore {
+            path: one_path(arg, "restore")?,
+        }),
+        "sql" | "git" | "api" => Err(invalid(
+            "sql/git/api are not intercepted verbs; use External Adapter dialects later",
+        )),
+        "bash" | "sh" | "zsh" | "python" | "python3" | "curl" | "wget" | "sudo" => {
+            Err(invalid("shell escape rejected; use intercepted bash surface"))
+        }
+        _ => Err(invalid("unknown intercepted command")),
+    }
+}
+
+fn parse_echo_redirect(raw: &str) -> io::Result<Option<Step>> {
+    let Some(rest) = raw.strip_prefix("echo ") else {
+        return Ok(None);
+    };
+    if let Some((content, path)) = rest.rsplit_once(" >> ") {
+        let path = path.trim();
+        if path.is_empty() || path.contains(char::is_whitespace) {
+            return Err(invalid("echo >> needs one path"));
+        }
+        return Ok(Some(Step::Append {
+            path: path.to_string(),
+            content: unquote(content.trim()),
+        }));
+    }
+    if let Some((content, path)) = rest.rsplit_once(" > ") {
+        let path = path.trim();
+        if path.is_empty() || path.contains(char::is_whitespace) {
+            return Err(invalid("echo > needs one path"));
+        }
+        return Ok(Some(Step::Write {
+            path: path.to_string(),
+            content: unquote(content.trim()),
+        }));
+    }
+    Err(invalid("echo requires > or >> redirect"))
+}
+
+fn unquote(text: &str) -> String {
+    if text.len() >= 2 {
+        let bytes = text.as_bytes();
+        if (bytes[0] == b'"' && bytes[text.len() - 1] == b'"')
+            || (bytes[0] == b'\'' && bytes[text.len() - 1] == b'\'')
+        {
+            return text[1..text.len() - 1].to_string();
+        }
+    }
+    text.to_string()
+}
+
+fn one_path(arg: &str, verb: &str) -> io::Result<String> {
+    if arg.is_empty() || arg.contains(char::is_whitespace) {
+        return Err(invalid(&format!("{verb} needs one path")));
+    }
+    Ok(arg.to_string())
+}
+
+fn two_paths(arg: &str, verb: &str) -> io::Result<(String, String)> {
+    let mut fields = arg.split_whitespace();
+    let src = fields.next().unwrap_or("");
+    let dst = fields.next().unwrap_or("");
+    if src.is_empty() || dst.is_empty() || fields.next().is_some() {
+        return Err(invalid(&format!("{verb} needs src dst")));
+    }
+    Ok((src.to_string(), dst.to_string()))
+}
+
+fn parse_u64(text: &str, label: &str) -> io::Result<u64> {
+    text.parse::<u64>()
+        .map_err(|_| invalid(&format!("{label} must be a number")))
+}
+
+pub fn run(engine: &mut Engine, caps: &Caps, steps: &[Step]) -> io::Result<RunReport> {
+    let mut log = Vec::new();
+    match run_steps(engine, caps, steps, &mut log, 0) {
+        Ok(()) => Ok(RunReport {
+            ok: true,
+            stopped_at: None,
+            log,
+        }),
+        Err((index, error)) => {
+            log.push(format!("error\t{error}"));
+            Ok(RunReport {
+                ok: false,
+                stopped_at: Some(index),
+                log,
+            })
+        }
+    }
+}
+
+fn run_steps(
+    engine: &mut Engine,
+    caps: &Caps,
+    steps: &[Step],
+    log: &mut Vec<String>,
+    base: usize,
+) -> Result<(), (usize, io::Error)> {
+    for (offset, step) in steps.iter().enumerate() {
+        let index = base + offset;
+        match step {
+            Step::Write { path, content } => {
+                require_fs(caps, index)?;
+                let seq = capability::fs_write(engine, path, content).map_err(|e| (index, e))?;
+                log.push(format!("write\t{path}\t{seq}"));
+            }
+            Step::Append { path, content } => {
+                require_fs(caps, index)?;
+                let seq = capability::fs_append(engine, path, content).map_err(|e| (index, e))?;
+                log.push(format!("append\t{path}\t{seq}"));
+            }
+            Step::Edit {
+                path,
+                from,
+                to,
+                content,
+            } => {
+                require_fs(caps, index)?;
+                let seq = capability::fs_edit(engine, path, *from, *to, content)
+                    .map_err(|e| (index, e))?;
+                log.push(format!("edit\t{path}\t{from}\t{to}\t{seq}"));
+            }
+            Step::Insert {
+                path,
+                after,
+                content,
+            } => {
+                require_fs(caps, index)?;
+                let seq = capability::fs_insert(engine, path, *after, content)
+                    .map_err(|e| (index, e))?;
+                log.push(format!("insert\t{path}\t{after}\t{seq}"));
+            }
+            Step::Delete { path } => {
+                require_fs(caps, index)?;
+                let seq = capability::fs_delete(engine, path).map_err(|e| (index, e))?;
+                log.push(format!("rm\t{path}\t{seq}"));
+            }
+            Step::Restore { path } => {
+                require_fs(caps, index)?;
+                let seq = capability::fs_restore(engine, path).map_err(|e| (index, e))?;
+                log.push(format!("restore\t{path}\t{seq}"));
+            }
+            Step::Copy { src, dst } => {
+                require_fs(caps, index)?;
+                let seq = capability::fs_copy(engine, src, dst).map_err(|e| (index, e))?;
+                log.push(format!("cp\t{src}\t{dst}\t{seq}"));
+            }
+            Step::Move { src, dst } => {
+                require_fs(caps, index)?;
+                let seq = capability::fs_move(engine, src, dst).map_err(|e| (index, e))?;
+                log.push(format!("mv\t{src}\t{dst}\t{seq}"));
+            }
+            Step::Read { path } => {
+                require_fs(caps, index)?;
+                let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+                log.push(format!("cat\t{path}\t{}", body.replace('\n', "\\n")));
+            }
+            Step::List => {
+                require_fs(caps, index)?;
+                let paths = capability::fs_list(engine).map_err(|e| (index, e))?;
+                log.push(format!("ls\t{}", paths.join(",")));
+            }
+            Step::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                let pass = eval_cond(engine, cond).map_err(|e| (index, e))?;
+                log.push(format!("if\t{}\t{pass}", cond_label(cond)));
+                if pass {
+                    run_steps(engine, caps, then_body, log, index)?;
+                } else {
+                    run_steps(engine, caps, else_body, log, index)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn eval_cond(engine: &Engine, cond: &Cond) -> io::Result<bool> {
+    match cond {
+        Cond::Exists(path) => capability::fs_exists(engine, path),
+        Cond::NotExists(path) => Ok(!capability::fs_exists(engine, path)?),
+    }
+}
+
+fn cond_label(cond: &Cond) -> String {
+    match cond {
+        Cond::Exists(path) => format!("[ -e {path} ]"),
+        Cond::NotExists(path) => format!("[ ! -e {path} ]"),
+    }
+}
+
+fn require_fs(caps: &Caps, index: usize) -> Result<(), (usize, io::Error)> {
+    if caps.allows(Capability::Fs) {
+        Ok(())
+    } else {
+        Err((
+            index,
+            io::Error::new(io::ErrorKind::PermissionDenied, "capability fs not open"),
+        ))
+    }
+}
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fs_workspace::FsWorkspace;
+    use crate::instruction::Registry;
+    use crate::monitor::Monitor;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_engine() -> io::Result<(PathBuf, PathBuf, Engine)> {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "reassay-sm-{}-{}-{}",
+            std::process::id(),
+            nanos,
+            seq
+        ));
+        let name = dir
+            .file_name()
+            .ok_or_else(|| invalid("temp dir missing file name"))?
+            .to_string_lossy();
+        let state = dir.with_file_name(format!("{name}-state"));
+        fs::create_dir_all(&dir)?;
+        let workspace = FsWorkspace::open(&dir)?;
+        let monitor = Monitor::open(&state)?;
+        Ok((
+            dir,
+            state.clone(),
+            Engine::with_registry(workspace, Registry::standard(), monitor, state),
+        ))
+    }
+
+    fn cleanup(paths: &[impl AsRef<Path>]) {
+        for path in paths {
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+
+    #[test]
+    fn green_bash_surface_maps_to_fs() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let steps = parse(
+            "echo hello > a.txt\necho world >> a.txt\ncp a.txt b.txt\ncat b.txt\n",
+        )?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok);
+        assert_eq!(engine.workspace().read("a.txt")?, "helloworld");
+        assert_eq!(engine.workspace().read("b.txt")?, "helloworld");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    #[test]
+    fn green_if_test_fi() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        capability::fs_write(&mut engine, "a.txt", "1")?;
+        let steps = parse(
+            "if [ -e a.txt ]; then\necho yes > b.txt\nelse\necho no > b.txt\nfi\n",
+        )?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok);
+        assert_eq!(engine.workspace().read("b.txt")?, "yes");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    #[test]
+    fn green_edit_extension() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        capability::fs_write(&mut engine, "t.txt", "a\nb\nc\n")?;
+        let steps = parse("edit t.txt 2 2 BB\n")?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok);
+        assert_eq!(engine.workspace().read("t.txt")?, "a\nBB\nc\n");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    #[test]
+    fn green_insert_restore_mv_ls_touch() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        capability::fs_write(&mut engine, "t.txt", "a\nc\n")?;
+        let steps = parse(
+            "insert t.txt 1 b\ntouch z.txt\nls\nmv t.txt u.txt\ncat u.txt\nrm u.txt\nrestore u.txt\n",
+        )?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok);
+        assert!(engine.workspace().exists_file("u.txt")?);
+        assert!(engine.workspace().exists_file("z.txt")?);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    #[test]
+    fn green_if_not_exists_else() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let steps = parse(
+            "if [ ! -e missing.txt ]; then\necho ok > out.txt\nelse\necho bad > out.txt\nfi\n",
+        )?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok);
+        assert_eq!(engine.workspace().read("out.txt")?, "ok");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    #[test]
+    fn red_fs_cap_closed() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let steps = parse("echo x > a.txt\n")?;
+        let report = run(&mut engine, &Caps::with(vec![]), &steps)?;
+        assert!(!report.ok);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    #[test]
+    fn red_rejects_free_shell_and_escapes() -> io::Result<()> {
+        assert!(parse("cat a.txt | rm b.txt\n").is_err());
+        // no-space pipe：仅靠 reject_free_shell 的 `|` 禁令击杀（否则会当成 path `a.txt|b`）
+        assert!(parse("cat a.txt|b\n").is_err());
+        assert!(parse("python -c pass\n").is_err());
+        assert!(parse("python\n").is_err());
+        assert!(parse("curl http://x\n").is_err());
+        assert!(parse("sql select 1\n").is_err());
+        assert!(parse("echo x > a.txt; rm a.txt\n").is_err());
+        assert!(parse("bash -c ls\n").is_err());
+        Ok(())
+    }
+
+    fn lcg(state: &mut u64) -> u64 {
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        *state >> 33
+    }
+
+    /// Fuzz：随机脚本不得 panic；含管道/链式/替换/逃逸动词的必须拒。
+    #[test]
+    fn fuzz_parse_never_panics_and_kills_free_shell() {
+        let verbs = ["cat", "rm", "ls", "cp", "mv", "touch", "edit", "python", "curl", "echo"];
+        let paths = ["a.txt", "b.txt", "x/y", "p", "z"];
+        let mut seed = 0xba51_f022_u64;
+        for _ in 0..4000 {
+            let v = verbs[(lcg(&mut seed) as usize) % verbs.len()];
+            let p = paths[(lcg(&mut seed) as usize) % paths.len()];
+            let q = paths[(lcg(&mut seed) as usize) % paths.len()];
+            let kind = (lcg(&mut seed) % 7) as u32;
+            let script = match kind {
+                0 => format!("{v} {p}\n"),
+                1 => format!("echo hi > {p}\n"),
+                2 => format!("echo hi >> {p}\n"),
+                3 => format!("{v} {p} | {v} {q}\n"),
+                4 => format!("{v} {p} && {v} {q}\n"),
+                5 => format!("if [ -e {p} ]; then\nls\nfi\n"),
+                _ => format!("$({v})\n"),
+            };
+            let parsed = std::panic::catch_unwind(|| parse(&script));
+            assert!(parsed.is_ok(), "parse panicked on {script:?}");
+            let parsed = parsed.unwrap();
+            match kind {
+                3 | 4 | 6 => assert!(parsed.is_err(), "free-shell accepted: {script:?}"),
+                0 if v == "python" || v == "curl" => {
+                    assert!(parsed.is_err(), "escape accepted: {script:?}");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn green_endif_alias_still_works() -> io::Result<()> {
+        let steps = parse("if [ -e missing.txt ]; then\nls\nendif\n")?;
+        assert_eq!(steps.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn fuzz_roundtrip_echo_cat_rm() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let mut seed = 0xec40_u64;
+        for i in 0..80u64 {
+            let name = format!("f{i}.txt");
+            let body = format!("b{}", lcg(&mut seed) % 10_000);
+            let script = format!("echo {body} > {name}\ncat {name}\nrm {name}\n");
+            let steps = parse(&script)?;
+            let report = run(&mut engine, &Caps::default_open(), &steps)?;
+            assert!(report.ok, "{script}");
+            assert!(!engine.workspace().exists_file(&name)?);
+        }
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+}

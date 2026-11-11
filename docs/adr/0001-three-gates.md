@@ -1,6 +1,6 @@
 # ADR-0001 三个评审 gate 是硬门槛
 
-状态：proposed
+状态：accepted
 
 ## 背景
 

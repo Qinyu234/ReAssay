@@ -6,7 +6,7 @@
 
 用户澄清：FS 工作区并非整棵 Windows 文件树，而是子树。旧 `00-goal.md` / 根 `README.md` 写「把真实目录接进来」，容易被读成对整个宿主文件系统的代理；`FsWorkspace` 虽已拒绝绝对路径与 `..`，但没有把「子树＝世界」写成显式契约，也未挡住硬链接、Windows 保留名与备用数据流。
 
-MCP 的 Roots 是反例：规范原文说它是「informational guidance rather than an access-control mechanism」，协议不强制，且 `2026-07-28` 已 deprecated（见 [`../03-mcp-audit.md`](../03-mcp-audit.md)）。
+MCP 的 Roots 是反例：规范原文说它是「informational guidance rather than an access-control mechanism」，协议不强制，且 `2026-07-28` 已 deprecated（审计细节见 git 历史）。
 
 ## 决定
 
@@ -20,4 +20,4 @@ MCP 的 Roots 是反例：规范原文说它是「informational guidance rather 
 
 - 好处：世界边界可在类型与单一路径上验证，重放比对有确定对象；不会重演 Roots 那种信息性边界。
 - 代价：子树内无法表达链接、挂载点、跨目录别名；要扩到多个目录必须显式新增子树并另行设计。
-- 约束：任何「让路径指到子树外」或「把状态根放进子树」的改动视为绕过本决定。大小写碰撞、崩溃原子写、记录写失败与并发写仍是已知缺口，P1 前关闭。方案与验收见 [`../04-subtree.md`](../04-subtree.md)。
+- 约束：任何「让路径指到子树外」或「把状态根放进子树」的改动视为绕过本决定。大小写碰撞、崩溃原子写、记录写失败与并发写仍是已知缺口。落地见 `src/fs_workspace.rs`。

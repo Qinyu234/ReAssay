@@ -1,0 +1,143 @@
+use reassay::engine::Engine;
+use reassay_model::client::{DryRun, HttpCompleter};
+use reassay_model::greedy::MatchRequest;
+use reassay_model::pricing::{Endpoint, Region, SourceKind};
+use reassay_model::server::{self, ModelSelect, RoundRequest};
+use std::env;
+use std::fs;
+use std::io;
+use std::process;
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("error: {error}");
+        process::exit(1);
+    }
+}
+
+fn run() -> io::Result<()> {
+    let args: Vec<String> = env::args().collect();
+    match args.as_slice() {
+        [_, cmd] if cmd == "catalog" => {
+            for rate in server::list_catalog() {
+                println!(
+                    "{}\t{}\t{}\t{}\t{}\t{}\tin={}\tout={}\tctx={}",
+                    rate.source().as_str(),
+                    rate.region().as_str(),
+                    rate.endpoint.as_str(),
+                    rate.id,
+                    rate.api.as_str(),
+                    rate.api_model,
+                    rate.input_cent_per_mtok,
+                    rate.output_cent_per_mtok,
+                    rate.context_tokens
+                );
+            }
+            Ok(())
+        }
+        [_, cmd, input_text, output_text, budget_text] if cmd == "match" => {
+            let input_tokens = input_text.parse().map_err(|_| invalid("input tokens"))?;
+            let output_tokens = output_text.parse().map_err(|_| invalid("output tokens"))?;
+            let budget = budget_text.parse().map_err(|_| invalid("budget micro-usd"))?;
+            match server::explain_match(&MatchRequest {
+                input_tokens,
+                expected_output_tokens: output_tokens,
+                budget_micro_usd: budget,
+                endpoint: env_endpoint(),
+                source: env_source(),
+                region: env_region(),
+            }) {
+                Some(chosen) => {
+                    println!(
+                        "source={}\tregion={}\tendpoint={}\tmodel={}\tapi={}\tcost_micro_usd={}",
+                        chosen.rate.source().as_str(),
+                        chosen.rate.region().as_str(),
+                        chosen.rate.endpoint.as_str(),
+                        chosen.rate.id,
+                        chosen.rate.api.as_str(),
+                        chosen.cost_micro_usd
+                    );
+                    Ok(())
+                }
+                None => {
+                    println!("matched=false");
+                    process::exit(1);
+                }
+            }
+        }
+        [_, cmd, root, dialogue, user_path, budget_text, model_text]
+            if cmd == "complete" || cmd == "complete-dry" =>
+        {
+            let budget = budget_text.parse().map_err(|_| invalid("budget micro-usd"))?;
+            let user = fs::read_to_string(user_path)?;
+            let model = if model_text == "auto" {
+                ModelSelect::Auto
+            } else {
+                ModelSelect::Id(model_text.clone())
+            };
+            let mut engine = Engine::open(root)?;
+            let req = RoundRequest {
+                dialogue: dialogue.clone(),
+                user,
+                budget_micro_usd: budget,
+                expected_output_tokens: 256,
+                model,
+                endpoint: env_endpoint(),
+                source: env_source(),
+                region: env_region(),
+                replay: env::var("REASSAY_REPLAY").ok().as_deref() == Some("1"),
+            };
+            let result = if cmd == "complete-dry" {
+                server::run_round(&mut engine, &DryRun, &req)?
+            } else {
+                server::run_round(&mut engine, &HttpCompleter::default(), &req)?
+            };
+            println!(
+                "source={}\tregion={}\tendpoint={}\tmodel={}\tapi={}\tdialogue_choice={:?}\tcost_micro_usd={}",
+                result.source,
+                result.region,
+                result.endpoint,
+                result.model_id,
+                result.api,
+                result.dialogue_choice,
+                result.estimated_cost_micro_usd
+            );
+            for item in &result.round.executed {
+                println!("executed={item}");
+            }
+            println!(
+                "ok=true\tuser_seq={}\tassistant_seq={}",
+                result.round.user_seq, result.round.assistant_seq
+            );
+            Ok(())
+        }
+        _ => {
+            eprintln!(
+                "usage: reassay-model catalog\n       reassay-model match <input_tokens> <output_tokens> <budget_micro_usd>\n       reassay-model complete-dry <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model complete <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\nenv: REASSAY_SOURCE=lab|platform  REASSAY_REGION=us|cn|global  REASSAY_ENDPOINT=<id>  REASSAY_REPLAY=1"
+            );
+            process::exit(2);
+        }
+    }
+}
+
+fn env_endpoint() -> Option<Endpoint> {
+    env::var("REASSAY_ENDPOINT")
+        .ok()
+        .and_then(|value| Endpoint::parse(&value))
+}
+
+fn env_source() -> Option<SourceKind> {
+    env::var("REASSAY_SOURCE")
+        .ok()
+        .and_then(|value| SourceKind::parse(&value))
+}
+
+fn env_region() -> Option<Region> {
+    env::var("REASSAY_REGION")
+        .ok()
+        .and_then(|value| Region::parse(&value))
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}

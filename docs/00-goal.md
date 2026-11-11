@@ -1,6 +1,6 @@
 # 目标
 
-更新 2026-11-11。**目标重定向**：从「实现 agent 能力」改为「工作系统实验环境」。本文是当前执行目标的唯一权威；审计见 [`10-goal-audit.md`](10-goal-audit.md)，能力取舍见 [`11-build-or-reuse.md`](11-build-or-reuse.md)。
+更新 2026-11-11。**目标重定向**：从「实现 agent 能力」改为「工作系统实验环境」。本文是当前执行目标的唯一权威；取舍见 [`adr/0015-build-or-reuse.md`](adr/0015-build-or-reuse.md)，A/B 靶心见 [`adr/0017-ab-target.md`](adr/0017-ab-target.md)。
 
 ## 唯一目标
 
