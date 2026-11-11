@@ -15,6 +15,25 @@
 4. 实现落点：`crates/reassay-model` 的 `pick_session` / `plan_dispatch`；核心 `context` 单对话编译不再冒充多 session greedy。
 5. 覆盖 0020§3、0021§3 中与「2×fresh / 仅 reuse-vs-fresh」冲突的句子；以本文为准。
 
+## Model 侧评分（enum context + 时限）
+
+1. 入参本质 `ModelContext`：`Sequential` | `Bundle`（由 compiler 策略映射）。  
+2. **先评新开（fresh）**，再对既有 session 做 **命中 / 未命中** 粗糙有效价（`cached×hit + input×miss`）。  
+3. **Hit 前缀**＝`frozen_prefix_tokens`：仅前导 System（DSH session-prefix 思路）；非 System 起算波动区，不算乐观整段命中。  
+4. 分＝`budget − cost`，取最高分；`score_limit`（默认 50ms）到则停，保留已评最优。  
+5. Model server：**先 compile context，再 `allow_model_call`**；拒绝写 `denial`。`permission_id` 走消息，API `user_id` 另线。  
+6. `pick_session` / `plan_dialogue` 同构；server 扫 `ctx/*` 建 bid 列表。
+
+## 对比：`context::greedy_choice` vs `score_sessions`
+
+| | 核心 `compile` | 边车 `score_sessions` |
+|---|---|---|
+| 产出 | 策略文件 Sequential / Bundle | 最高分 session（含 fresh） |
+| 单位 | body **字节**（角色不加权；与命中无关） | **micro-USD** + Hit/Miss |
+| 用途 | 零依赖裁剪 / 传给 model 的 context enum | 选对话与前缀假设 |
+
+结论：session 边车才是「方便且正确」的计价；核心只做顺序策略 + 字节预算。
+
 ## 后果
 
 - 好处：与真实 cache/batch 计价同构；可测。

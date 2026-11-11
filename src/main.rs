@@ -175,9 +175,10 @@ fn run() -> io::Result<()> {
             let engine = Engine::open(root)?;
             let (compiled, rendered) = complete::compile_dialogue(&engine, dialogue, budget, "")?;
             println!(
-                "choice={:?}\tblocks={}\tprice={}",
+                "choice={:?}\torder={:?}\tblocks={}\tprice={}",
                 compiled.choice,
-                compiled.blocks.len(),
+                compiled.strategy.order(),
+                compiled.strategy.len(),
                 compiled.total_price
             );
             print!("{rendered}");

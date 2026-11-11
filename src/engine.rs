@@ -122,6 +122,11 @@ impl Engine {
         self.monitor.event(kind, contract, payload)
     }
 
+    /// 拒绝对外调用等写入 denial 流（ADR-0025）；不静默丢弃。
+    pub fn record_denial(&mut self, attempt: &str, reason: &str) -> io::Result<u64> {
+        self.monitor.denial(attempt, reason)
+    }
+
     pub fn verify(&self) -> io::Result<ReplayState> {
         replay_internal_state(&self.monitor, &self.workspace)
     }

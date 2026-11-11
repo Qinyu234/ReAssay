@@ -105,8 +105,8 @@ impl Endpoint {
             "anthropic" => Self::Anthropic,
             "google" | "gemini" => Self::Google,
             "xai" | "grok" => Self::XAi,
-            "deepseek" => Self::DeepSeek,
-            "dashscope" | "qwen" | "alibaba" => Self::DashScope,
+            "deepseek" | "dsf" | "deepseek-flash" => Self::DeepSeek,
+            "dashscope" | "qwen" | "alibaba" | "bailian" | "百炼" => Self::DashScope,
             "moonshot" | "kimi" => Self::Moonshot,
             "zhipu" | "glm" | "bigmodel" => Self::Zhipu,
             "volcengine" | "doubao" | "ark" => Self::Volcengine,
@@ -158,6 +158,7 @@ impl Endpoint {
             Self::Google => "GEMINI_API_KEY",
             Self::XAi => "XAI_API_KEY",
             Self::DeepSeek => "DEEPSEEK_API_KEY",
+            // 百炼控制台常见 DASHSCOPE_API_KEY；client 另认 BAILIAN_API_KEY
             Self::DashScope => "DASHSCOPE_API_KEY",
             Self::Moonshot => "MOONSHOT_API_KEY",
             Self::Zhipu => "ZHIPU_API_KEY",
@@ -286,7 +287,8 @@ macro_rules! rate {
     };
 }
 
-const CATALOG: [ModelRate; 28] = [
+// 计价单位：USD centi-dollar / MTok（$0.30 → 30）。约 2026-11 快照；DeepSeek 取 peak；百炼取公开 USD 档。
+const CATALOG: [ModelRate; 32] = [
     // —— US labs ——
     rate!(OpenAi, "gpt-4o-mini", "gpt-4o-mini", ChatCompletions, 15, 60, Some(8), 128_000),
     rate!(OpenAi, "gpt-4o", "gpt-4o", ChatCompletions, 250, 1_000, Some(125), 128_000),
@@ -297,11 +299,15 @@ const CATALOG: [ModelRate; 28] = [
     rate!(Google, "gemini-2.5-flash-lite", "gemini-2.5-flash-lite", GeminiGenerate, 10, 40, None, 1_000_000),
     rate!(Google, "gemini-4-argon", "gemini-4-argon", GeminiGenerate, 200, 1_000, Some(10), 1_000_000),
     rate!(XAi, "grok-4", "grok-4", ChatCompletions, 200, 1_000, Some(20), 256_000),
-    // —— CN labs ——
-    rate!(DeepSeek, "deepseek-v4-flash", "deepseek-chat", ChatCompletions, 30, 120, Some(1), 1_000_000),
-    rate!(DeepSeek, "deepseek-v4-pro", "deepseek-reasoner", ChatCompletions, 135, 404, Some(5), 1_000_000),
-    rate!(DashScope, "qwen3.5-flash", "qwen3.5-flash", ChatCompletions, 3, 30, None, 1_000_000),
-    rate!(DashScope, "qwen3.8-max", "qwen3.8-max", ChatCompletions, 200, 600, None, 1_000_000),
+    // —— DeepSeek 官方（api-docs：deepseek-flash / deepseek-v4-pro；旧 chat/reasoner 已退役）——
+    rate!(DeepSeek, "deepseek-flash", "deepseek-flash", ChatCompletions, 30, 120, Some(1), 1_000_000),
+    rate!(DeepSeek, "deepseek-v4-pro", "deepseek-v4-pro", ChatCompletions, 132, 396, Some(4), 1_000_000),
+    // —— 阿里云百炼 / DashScope（compatible-mode；key=DASHSCOPE_API_KEY|BAILIAN_API_KEY）——
+    rate!(DashScope, "bailian/qwen3.5-flash", "qwen3.5-flash", ChatCompletions, 10, 40, Some(1), 1_000_000),
+    rate!(DashScope, "bailian/qwen3.7-flash", "qwen3.7-flash", ChatCompletions, 3, 13, Some(1), 1_000_000),
+    rate!(DashScope, "bailian/qwen-plus", "qwen-plus", ChatCompletions, 40, 120, None, 131_072),
+    rate!(DashScope, "bailian/qwen3.7-plus", "qwen3.7-plus", ChatCompletions, 40, 160, Some(8), 1_000_000),
+    rate!(DashScope, "bailian/qwen3.8-max", "qwen3.8-max", ChatCompletions, 200, 600, Some(25), 992_000),
     rate!(Moonshot, "kimi-k2.6", "kimi-k2.6", ChatCompletions, 97, 404, Some(16), 262_144),
     rate!(Moonshot, "kimi-k3", "kimi-k3", ChatCompletions, 300, 1_500, Some(30), 1_000_000),
     rate!(Zhipu, "glm-4.7", "glm-4.7", ChatCompletions, 30, 120, Some(6), 200_000),
@@ -311,13 +317,15 @@ const CATALOG: [ModelRate; 28] = [
     rate!(Baidu, "ernie-4.5-turbo", "ernie-4.5-turbo", ChatCompletions, 12, 48, Some(3), 128_000),
     rate!(Tencent, "hunyuan-turbos", "hunyuan-turbos", ChatCompletions, 12, 30, None, 256_000),
     rate!(MiniMax, "minimax-m3.1-flash", "MiniMax-M3.1-Flash", ChatCompletions, 15, 60, None, 200_000),
-    // —— API platforms（同模可能更便宜或路由加价；greedy 按表价）——
+    // —— API platforms ——
     rate!(OpenRouter, "openrouter/auto", "openrouter/auto", ChatCompletions, 20, 80, None, 200_000),
-    rate!(SiliconFlow, "sf/deepseek-v4-flash", "deepseek-ai/DeepSeek-V4-Flash", ChatCompletions, 13, 28, None, 1_000_000),
+    rate!(SiliconFlow, "sf/deepseek-flash", "deepseek-ai/DeepSeek-V4-Flash", ChatCompletions, 13, 28, None, 1_000_000),
     rate!(Together, "together/kimi-k3", "moonshotai/Kimi-K3", ChatCompletions, 300, 1_500, Some(30), 1_000_000),
     rate!(Fireworks, "fw/glm-5.3-flash", "accounts/fireworks/models/glm-5p3-flash", ChatCompletions, 15, 50, Some(3), 1_000_000),
     rate!(AzureOpenAi, "azure/gpt-4o-mini", "gpt-4o-mini", ChatCompletions, 15, 60, Some(8), 128_000),
     rate!(OpenRouter, "openrouter/claude-sonnet-5.5", "anthropic/claude-sonnet-5.5", ChatCompletions, 200, 1_000, Some(10), 1_000_000),
+    // 兼容旧表 id（仍指向现行 api_model）
+    rate!(DeepSeek, "deepseek-v4-flash", "deepseek-flash", ChatCompletions, 30, 120, Some(1), 1_000_000),
 ];
 
 #[cfg(test)]
@@ -353,8 +361,20 @@ mod tests {
 
     #[test]
     fn cn_flash_cheaper_than_us_flagship() {
-        let qwen = find("qwen3.5-flash").unwrap();
+        let qwen = find("bailian/qwen3.7-flash").unwrap();
         let gpt = find("gpt-4o").unwrap();
         assert!(qwen.estimate_round_micro_usd(1_000, 200) < gpt.estimate_round_micro_usd(1_000, 200));
+    }
+
+    #[test]
+    fn deepseek_and_bailian_ids_resolve() {
+        assert_eq!(Endpoint::parse("dsf"), Some(Endpoint::DeepSeek));
+        assert_eq!(Endpoint::parse("bailian"), Some(Endpoint::DashScope));
+        let flash = find("deepseek-flash").unwrap();
+        assert_eq!(flash.api_model, "deepseek-flash");
+        assert_eq!(flash.cached_input_cent_per_mtok, Some(1));
+        let plus = find("qwen-plus").unwrap();
+        assert_eq!(plus.endpoint, Endpoint::DashScope);
+        assert_eq!(find("deepseek-v4-flash").unwrap().api_model, "deepseek-flash");
     }
 }

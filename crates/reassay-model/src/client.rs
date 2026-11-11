@@ -6,13 +6,27 @@ use std::io;
 use std::time::Duration;
 
 pub trait Completer {
-    fn complete(&self, rate: &ModelRate, blocks: &[Block], user: &str) -> io::Result<String>;
+    /// `api_user_id`＝厂商请求 user 字段；与消息里的 permission_id 无关，勿互填。
+    fn complete(
+        &self,
+        rate: &ModelRate,
+        blocks: &[Block],
+        user: &str,
+        api_user_id: Option<&str>,
+    ) -> io::Result<String>;
 }
 
 pub struct DryRun;
 
 impl Completer for DryRun {
-    fn complete(&self, rate: &ModelRate, _blocks: &[Block], user: &str) -> io::Result<String> {
+    fn complete(
+        &self,
+        rate: &ModelRate,
+        _blocks: &[Block],
+        user: &str,
+        api_user_id: Option<&str>,
+    ) -> io::Result<String> {
+        let _ = api_user_id; // dry-run 不把 permission 冒充进 API user
         Ok(format!(
             "dry-run source={}\tregion={}\tendpoint={}\tmodel={}\n/reassay write dry.txt {}\n",
             rate.source().as_str(),
@@ -37,21 +51,24 @@ impl Default for HttpCompleter {
 }
 
 impl Completer for HttpCompleter {
-    fn complete(&self, rate: &ModelRate, blocks: &[Block], user: &str) -> io::Result<String> {
+    fn complete(
+        &self,
+        rate: &ModelRate,
+        blocks: &[Block],
+        user: &str,
+        api_user_id: Option<&str>,
+    ) -> io::Result<String> {
         if rate.endpoint == Endpoint::AzureOpenAi {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "azure needs AZURE_OPENAI_ENDPOINT deployment URL; use complete-dry or openrouter",
             ));
         }
-        let key = env::var(rate.endpoint.api_key_env()).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!("missing env {}", rate.endpoint.api_key_env()),
-            )
-        })?;
+        let key = resolve_api_key(rate.endpoint)?;
         match rate.api {
-            ApiKind::ChatCompletions => self.chat_completions(&key, rate, blocks, user),
+            ApiKind::ChatCompletions => {
+                self.chat_completions(&key, rate, blocks, user, api_user_id)
+            }
             ApiKind::AnthropicMessages => self.anthropic(&key, rate, blocks, user),
             ApiKind::GeminiGenerate => self.gemini(&key, rate, blocks, user),
         }
@@ -65,6 +82,7 @@ impl HttpCompleter {
         rate: &ModelRate,
         blocks: &[Block],
         user: &str,
+        api_user_id: Option<&str>,
     ) -> io::Result<String> {
         let mut messages = Vec::new();
         for block in blocks {
@@ -74,10 +92,14 @@ impl HttpCompleter {
             }));
         }
         messages.push(json!({"role": "user", "content": user}));
-        let body = json!({
+        let mut body = json!({
             "model": rate.api_model,
             "messages": messages,
         });
+        // 仅显式 api_user_id；禁止把权限 id 塞进这里
+        if let Some(uid) = api_user_id {
+            body["user"] = json!(uid);
+        }
         let url = format!(
             "{}/chat/completions",
             rate.endpoint.default_base_url().trim_end_matches('/')
@@ -188,6 +210,27 @@ impl HttpCompleter {
             .map(str::to_string)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "gemini missing text"))
     }
+}
+
+fn resolve_api_key(endpoint: Endpoint) -> io::Result<String> {
+    let primary = endpoint.api_key_env();
+    if let Ok(key) = env::var(primary) {
+        if !key.is_empty() {
+            return Ok(key);
+        }
+    }
+    // 百炼控制台有时只导出 BAILIAN_API_KEY
+    if endpoint == Endpoint::DashScope {
+        if let Ok(key) = env::var("BAILIAN_API_KEY") {
+            if !key.is_empty() {
+                return Ok(key);
+            }
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!("missing env {primary}"),
+    ))
 }
 
 fn openai_role(role: Role) -> &'static str {

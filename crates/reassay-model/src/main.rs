@@ -1,12 +1,14 @@
+use reassay::context::OrderKind;
 use reassay::engine::Engine;
 use reassay_model::client::{DryRun, HttpCompleter};
-use reassay_model::greedy::MatchRequest;
+use reassay_model::greedy::{MatchRequest, DEFAULT_SCORE_LIMIT};
 use reassay_model::pricing::{Endpoint, Region, SourceKind};
 use reassay_model::server::{self, ModelSelect, RoundRequest};
 use std::env;
 use std::fs;
 use std::io;
 use std::process;
+use std::time::Duration;
 
 fn main() {
     if let Err(error) = run() {
@@ -76,29 +78,36 @@ fn run() -> io::Result<()> {
                 ModelSelect::Id(model_text.clone())
             };
             let mut engine = Engine::open(root)?;
-            let req = RoundRequest {
-                dialogue: dialogue.clone(),
-                user,
-                budget_micro_usd: budget,
-                expected_output_tokens: 256,
-                model,
-                endpoint: env_endpoint(),
-                source: env_source(),
-                region: env_region(),
-                replay: env::var("REASSAY_REPLAY").ok().as_deref() == Some("1"),
-            };
+            let mut req = RoundRequest::new(dialogue.clone(), user, budget);
+            req.model = model;
+            req.endpoint = env_endpoint();
+            req.source = env_source();
+            req.region = env_region();
+            req.replay = env::var("REASSAY_REPLAY").ok().as_deref() == Some("1");
+            req.order = env_order();
+            req.score_limit = env_score_limit();
+            if let Ok(pid) = env::var("REASSAY_PERMISSION_ID") {
+                if !pid.is_empty() {
+                    req.permission_id = reassay::capability::PermissionId::new(pid)
+                        .map_err(|e| invalid_dyn(e))?;
+                }
+            }
+            req.api_user_id = env::var("REASSAY_API_USER_ID").ok().filter(|s| !s.is_empty());
             let result = if cmd == "complete-dry" {
                 server::run_round(&mut engine, &DryRun, &req)?
             } else {
                 server::run_round(&mut engine, &HttpCompleter::default(), &req)?
             };
             println!(
-                "source={}\tregion={}\tendpoint={}\tmodel={}\tapi={}\tdialogue_choice={:?}\tcost_micro_usd={}",
+                "source={}\tregion={}\tendpoint={}\tmodel={}\tapi={}\torder={:?}\tprefix={:?}\tscore={}\tdialogue_choice={:?}\tcost_micro_usd={}",
                 result.source,
                 result.region,
                 result.endpoint,
                 result.model_id,
                 result.api,
+                result.order,
+                result.prefix,
+                result.score,
                 result.dialogue_choice,
                 result.estimated_cost_micro_usd
             );
@@ -138,6 +147,25 @@ fn env_region() -> Option<Region> {
         .and_then(|value| Region::parse(&value))
 }
 
+fn env_order() -> OrderKind {
+    match env::var("REASSAY_ORDER").ok().as_deref() {
+        Some("free") | Some("bundle") => OrderKind::Free,
+        _ => OrderKind::Fixed,
+    }
+}
+
+fn env_score_limit() -> Duration {
+    env::var("REASSAY_SCORE_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(Duration::from_millis)
+        .unwrap_or(DEFAULT_SCORE_LIMIT)
+}
+
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn invalid_dyn(error: io::Error) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
 }

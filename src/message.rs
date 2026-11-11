@@ -4,6 +4,7 @@ use std::io;
 
 pub const CTX_ROOT: &str = "ctx";
 
+/// Transcript / 厂商 `messages[].role`。不是权限 id。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     User,
@@ -11,6 +12,8 @@ pub enum Role {
     System,
     Tool,
 }
+
+pub type MessageRole = Role;
 
 impl Role {
     pub fn as_str(self) -> &'static str {
@@ -60,6 +63,28 @@ pub fn validate_dialogue(name: &str) -> io::Result<()> {
 
 pub fn block_path(dialogue: &str, seq: u64, role: Role) -> String {
     format!("{CTX_ROOT}/{dialogue}/{seq:06}.{}", role.as_str())
+}
+
+pub fn list_dialogues(engine: &Engine) -> io::Result<Vec<String>> {
+    let prefix = format!("{CTX_ROOT}/");
+    let mut names = Vec::new();
+    for relative in engine.workspace().list()? {
+        if !relative.starts_with(&prefix) {
+            continue;
+        }
+        let rest = &relative[prefix.len()..];
+        let Some((dialogue, _)) = rest.split_once('/') else {
+            continue;
+        };
+        if validate_dialogue(dialogue).is_err() {
+            continue;
+        }
+        if !names.iter().any(|n| n == dialogue) {
+            names.push(dialogue.to_string());
+        }
+    }
+    names.sort();
+    Ok(names)
 }
 
 pub fn list_blocks(engine: &Engine, dialogue: &str) -> io::Result<Vec<Block>> {
@@ -171,6 +196,7 @@ mod tests {
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].role, Role::User);
         assert_eq!(blocks[1].body, "yo");
+        assert_eq!(list_dialogues(&engine).unwrap(), vec!["main".to_string()]);
         assert!(engine.verify().unwrap().matched);
         fs::remove_dir_all(dir).unwrap();
         fs::remove_dir_all(state).unwrap();

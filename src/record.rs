@@ -21,6 +21,8 @@ impl RecordStore {
         if !path.exists() {
             File::create(&path)?;
         }
+        // DSH A2 风格：截掉无收尾 `\n` 的撕尾半行，避免 open 整段失败
+        repair_torn_tail(&path)?;
         let mut next_seq = 1;
         let file = File::open(&path)?;
         for line in BufReader::new(file).lines() {
@@ -83,6 +85,31 @@ impl RecordStore {
         }
         Ok(out)
     }
+}
+
+fn repair_torn_tail(path: &Path) -> io::Result<()> {
+    let bytes = fs::read(path)?;
+    if bytes.is_empty() || bytes.last() == Some(&b'\n') {
+        return Ok(());
+    }
+    match bytes.iter().rposition(|&b| b == b'\n') {
+        Some(pos) => {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(path)?;
+            file.write_all(&bytes[..=pos])?;
+            file.sync_all()?;
+        }
+        None => {
+            // 整文件无完整行：清空
+            OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(path)?;
+        }
+    }
+    Ok(())
 }
 
 fn invalid(message: &'static str) -> io::Error {
@@ -173,6 +200,23 @@ mod tests {
             ]
         );
         assert_eq!(reopened.append("event", "next").unwrap(), second + 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn open_truncates_torn_tail_without_newline() {
+        let dir = temp_dir();
+        let path = dir.join("events.jsonl");
+        fs::write(
+            &path,
+            b"1\tevent\tok\n2\tevent\tpartial-no-nl",
+        )
+        .unwrap();
+        let store = RecordStore::open(&dir).unwrap();
+        let all = store.read_all().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].seq, 1);
+        assert_eq!(all[0].payload, "ok");
         fs::remove_dir_all(dir).unwrap();
     }
 }

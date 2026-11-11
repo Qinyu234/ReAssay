@@ -2,29 +2,54 @@ use crate::engine::Engine;
 use crate::instruction::Command;
 use std::io;
 
-/// 第一版能力开放表：仅 `fs`（可逆，经 Engine）。
+/// 第一版能力开放表。
 /// MCP 以 bash 句法交互、拦截自实现；sql/api 不进本 SM，走 External Adapter（ADR-0022）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
     Fs,
+    /// 构建完 context 后：是否允许这次 outbound model 调用。
+    Model,
 }
 
 impl Capability {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Fs => "fs",
+            Self::Model => "model",
         }
     }
 
     pub fn parse(value: &str) -> io::Result<Self> {
         match value {
             "fs" => Ok(Self::Fs),
+            "model" | "outbound" => Ok(Self::Model),
             "git" => Err(invalid("git capability removed")),
             "sql" | "pgsql" | "postgres" | "api" => Err(invalid(
                 "sql/api are not SM capabilities; use External Adapter dialects later",
             )),
             _ => Err(invalid("unknown capability")),
         }
+    }
+}
+
+/// 权限 id：走消息 / event，供后续解析指令执行。
+/// 与厂商 API 请求体里的 `user_id` **无关**（不得互填）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermissionId {
+    pub value: String,
+}
+
+impl PermissionId {
+    pub fn new(value: impl Into<String>) -> io::Result<Self> {
+        let value = value.into();
+        if value.is_empty() {
+            return Err(invalid("permission_id required"));
+        }
+        Ok(Self { value })
+    }
+
+    pub fn wire(&self) -> String {
+        format!("permission_id={}", self.value)
     }
 }
 
@@ -40,6 +65,12 @@ impl Caps {
         }
     }
 
+    pub fn complete_open() -> Self {
+        Self {
+            open: vec![Capability::Fs, Capability::Model],
+        }
+    }
+
     pub fn with(open: Vec<Capability>) -> Self {
         Self { open }
     }
@@ -50,6 +81,29 @@ impl Caps {
 
     pub fn list(&self) -> &[Capability] {
         &self.open
+    }
+}
+
+/// Context 建完后的门：是否允许本次 model 调用。
+pub fn allow_model_call(caps: &Caps) -> io::Result<()> {
+    if caps.allows(Capability::Model) {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "capability model not open: refuse outbound call after context build",
+        ))
+    }
+}
+
+/// 厂商 API 的 user_id 不得等于权限 id（两套编号）。
+pub fn api_user_id_decoupled(permission_id: &PermissionId, api_user_id: Option<&str>) -> io::Result<()> {
+    match api_user_id {
+        Some(uid) if uid == permission_id.value => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "api user_id must not equal permission_id",
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -120,6 +174,22 @@ mod tests {
     fn default_only_opens_fs() {
         let caps = Caps::default_open();
         assert!(caps.allows(Capability::Fs));
+        assert!(!caps.allows(Capability::Model));
+        assert!(allow_model_call(&caps).is_err());
+    }
+
+    #[test]
+    fn complete_open_allows_model_call() {
+        assert!(allow_model_call(&Caps::complete_open()).is_ok());
+    }
+
+    #[test]
+    fn permission_id_in_message_not_api_user_id() {
+        let perm = PermissionId::new("perm-7").unwrap();
+        assert!(api_user_id_decoupled(&perm, None).is_ok());
+        assert!(api_user_id_decoupled(&perm, Some("prov-u-9")).is_ok());
+        assert!(api_user_id_decoupled(&perm, Some("perm-7")).is_err());
+        assert_ne!(perm.value, crate::message::Role::User.as_str());
     }
 
     #[test]
@@ -128,5 +198,6 @@ mod tests {
         assert!(Capability::parse("sql").is_err());
         assert!(Capability::parse("api").is_err());
         assert!(Capability::parse("fs").is_ok());
+        assert_eq!(Capability::parse("model").unwrap(), Capability::Model);
     }
 }

@@ -1,3 +1,4 @@
+use crate::capability::{self, Caps, PermissionId};
 use crate::context::{self, Compiled, DialogueChoice};
 use crate::engine::Engine;
 use crate::instruction::Command;
@@ -19,6 +20,8 @@ pub struct RoundResult {
     pub user_seq: u64,
     pub assistant_seq: u64,
     pub context_price: u64,
+    /// 权限 id（走消息/事件）；与 API `user_id` 无关。
+    pub permission_id: PermissionId,
 }
 
 pub fn parse_ops(assistant: &str) -> io::Result<Vec<ParsedOp>> {
@@ -81,9 +84,34 @@ pub fn complete(
     assistant: &str,
     budget: u64,
 ) -> io::Result<RoundResult> {
+    complete_with(
+        engine,
+        dialogue,
+        user,
+        assistant,
+        budget,
+        &Caps::complete_open(),
+        &PermissionId::new("local")?,
+        None,
+    )
+}
+
+/// Context 建完后过 `allow_model_call`；`permission_id` 写入消息侧；`api_user_id` 另线且不得相等。
+pub fn complete_with(
+    engine: &mut Engine,
+    dialogue: &str,
+    user: &str,
+    assistant: &str,
+    budget: u64,
+    caps: &Caps,
+    permission_id: &PermissionId,
+    api_user_id: Option<&str>,
+) -> io::Result<RoundResult> {
     message::validate_dialogue(dialogue)?;
     let existing = message::list_blocks(engine, dialogue)?;
     let compiled = context::compile(&existing, budget, user);
+    capability::allow_model_call(caps)?;
+    capability::api_user_id_decoupled(permission_id, api_user_id)?;
     let target_dialogue = match compiled.choice {
         DialogueChoice::Reuse => dialogue.to_string(),
         DialogueChoice::Fresh => format!("{dialogue}_fresh"),
@@ -95,12 +123,20 @@ pub fn complete(
     engine.event(
         EventKind::Outbound,
         "model/complete",
-        &format!("dialogue={dialogue}\tuser_bytes={}", user.len()),
+        &format!(
+            "dialogue={dialogue}\tuser_bytes={}\t{}",
+            user.len(),
+            permission_id.wire()
+        ),
     )?;
     engine.event(
         EventKind::External,
         "model/complete",
-        &format!("assistant_bytes={}", assistant.len()),
+        &format!(
+            "assistant_bytes={}\t{}",
+            assistant.len(),
+            permission_id.wire()
+        ),
     )?;
 
     let mut executed = Vec::new();
@@ -116,7 +152,10 @@ pub fn complete(
             }
             ParsedOp::SessionCreate { child } => {
                 strip_trailing_users(engine, dialogue)?;
-                let meta = format!("session\nparent={dialogue}\n");
+                let meta = format!(
+                    "session\nparent={dialogue}\n{}\n",
+                    permission_id.wire()
+                );
                 let block = message::append_block(engine, &child, Role::System, &meta)?;
                 executed.push(format!("session_create:{}:{}", child, block.seq));
             }
@@ -133,6 +172,7 @@ pub fn complete(
         user_seq: user_block.seq,
         assistant_seq: assistant_block.seq,
         context_price: compiled.total_price,
+        permission_id: permission_id.clone(),
     })
 }
 
@@ -144,7 +184,7 @@ pub fn compile_dialogue(
 ) -> io::Result<(Compiled, String)> {
     let existing = message::list_blocks(engine, dialogue)?;
     let compiled = context::compile(&existing, budget, new_user);
-    let rendered = context::render(&compiled.blocks, Some(new_user));
+    let rendered = context::render_strategy(&compiled.strategy, Some(new_user));
     Ok((compiled, rendered))
 }
 
