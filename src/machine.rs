@@ -30,6 +30,10 @@ pub enum Step {
     Move { src: String, dst: String },
     Read { path: String },
     List,
+    /// 工作区内 `rustc <src.rs>` → 同目录可执行文件（需 Cap::Rust）。
+    Rustc { src: String },
+    /// 运行工作区内二进制 `runbin <name>`（需 Cap::Rust）。
+    RunBin { name: String },
     If {
         cond: Cond,
         then_body: Vec<Step>,
@@ -171,14 +175,22 @@ fn ok_not_exists(path: &str) -> io::Result<Cond> {
 
 /// 拒绝未拦截的「真 shell」形态：管道、命令替换、链式、多语句等。
 fn reject_free_shell(raw: &str) -> io::Result<()> {
+    // echo 内容＝源码：允许 ; | 等；仍禁命令替换与 &&/|| 真 shell 链
+    if raw.starts_with("echo ") {
+        for token in ["$(", "`", "&&", "||"] {
+            if raw.contains(token) {
+                return Err(invalid("free-shell construct rejected; intercepted bash only"));
+            }
+        }
+        return Ok(());
+    }
     let banned = ["|", "$(", "`", "&&", "||", ">>>"];
     for token in banned {
         if raw.contains(token) {
             return Err(invalid("free-shell construct rejected; intercepted bash only"));
         }
     }
-    // allow `if [ -e x ]; then` semicolon only in that form (already stripped before action)
-    if raw.contains(';') && !raw.contains("[") {
+    if raw.contains(';') && !raw.contains('[') {
         return Err(invalid("multi-statement ; rejected"));
     }
     Ok(())
@@ -255,10 +267,16 @@ fn parse_action(raw: &str) -> io::Result<Step> {
         "restore" => Ok(Step::Restore {
             path: one_path(arg, "restore")?,
         }),
+        "rustc" => Ok(Step::Rustc {
+            src: one_path(arg, "rustc")?,
+        }),
+        "runbin" => Ok(Step::RunBin {
+            name: one_path(arg, "runbin")?,
+        }),
         "sql" | "git" | "api" => Err(invalid(
             "sql/git/api are not intercepted verbs; use External Adapter dialects later",
         )),
-        "bash" | "sh" | "zsh" | "python" | "python3" | "curl" | "wget" | "sudo" => {
+        "bash" | "sh" | "zsh" | "python" | "python3" | "curl" | "wget" | "sudo" | "cargo" => {
             Err(invalid("shell escape rejected; use intercepted bash surface"))
         }
         _ => Err(invalid("unknown intercepted command")),
@@ -270,26 +288,63 @@ fn parse_echo_redirect(raw: &str) -> io::Result<Option<Step>> {
         return Ok(None);
     };
     if let Some((content, path)) = rest.rsplit_once(" >> ") {
-        let path = path.trim();
-        if path.is_empty() || path.contains(char::is_whitespace) {
-            return Err(invalid("echo >> needs one path"));
-        }
-        return Ok(Some(Step::Append {
-            path: path.to_string(),
-            content: unquote(content.trim()),
-        }));
+        return echo_to_step(content, path, true);
     }
     if let Some((content, path)) = rest.rsplit_once(" > ") {
-        let path = path.trim();
-        if path.is_empty() || path.contains(char::is_whitespace) {
-            return Err(invalid("echo > needs one path"));
-        }
-        return Ok(Some(Step::Write {
-            path: path.to_string(),
-            content: unquote(content.trim()),
-        }));
+        return echo_to_step(content, path, false);
+    }
+    if let Some(idx) = rest.rfind(">>") {
+        return echo_to_step(&rest[..idx], &rest[idx + 2..], true);
+    }
+    if let Some(idx) = rest.rfind('>') {
+        return echo_to_step(&rest[..idx], &rest[idx + 1..], false);
     }
     Err(invalid("echo requires > or >> redirect"))
+}
+
+fn echo_to_step(content: &str, path: &str, append: bool) -> io::Result<Option<Step>> {
+    let path = path.trim();
+    if path.is_empty() || path.contains(char::is_whitespace) {
+        return Err(invalid(if append {
+            "echo >> needs one path"
+        } else {
+            "echo > needs one path"
+        }));
+    }
+    let content = unescape_echo(&unquote(content.trim()));
+    if append {
+        Ok(Some(Step::Append {
+            path: path.to_string(),
+            content,
+        }))
+    } else {
+        Ok(Some(Step::Write {
+            path: path.to_string(),
+            content,
+        }))
+    }
+}
+
+fn unescape_echo(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('\\') => out.push('\\'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
 }
 
 fn unquote(text: &str) -> String {
@@ -416,6 +471,16 @@ fn run_steps(
                 let paths = capability::fs_list(engine).map_err(|e| (index, e))?;
                 log.push(format!("ls\t{}", paths.join(",")));
             }
+            Step::Rustc { src } => {
+                require_rust(caps, index)?;
+                let out = run_rustc(engine, src).map_err(|e| (index, e))?;
+                log.push(format!("rustc\t{src}\t{}", out.replace('\n', "\\n")));
+            }
+            Step::RunBin { name } => {
+                require_rust(caps, index)?;
+                let out = run_bin(engine, name).map_err(|e| (index, e))?;
+                log.push(format!("runbin\t{name}\t{}", out.replace('\n', "\\n")));
+            }
             Step::If {
                 cond,
                 then_body,
@@ -457,6 +522,141 @@ fn require_fs(caps: &Caps, index: usize) -> Result<(), (usize, io::Error)> {
             io::Error::new(io::ErrorKind::PermissionDenied, "capability fs not open"),
         ))
     }
+}
+
+fn require_rust(caps: &Caps, index: usize) -> Result<(), (usize, io::Error)> {
+    if caps.allows(Capability::Rust) {
+        Ok(())
+    } else {
+        Err((
+            index,
+            io::Error::new(io::ErrorKind::PermissionDenied, "capability rust not open"),
+        ))
+    }
+}
+
+fn run_rustc(engine: &Engine, src: &str) -> io::Result<String> {
+    validate_workspace_rel(src)?;
+    if !src.ends_with(".rs") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "rustc needs a .rs path",
+        ));
+    }
+    let root = engine.workspace().root();
+    let src_path = root.join(src);
+    if !src_path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("missing source {src}"),
+        ));
+    }
+    let stem = src_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad source name"))?;
+    let out_name = if cfg!(windows) {
+        format!("{stem}.exe")
+    } else {
+        stem.to_string()
+    };
+    let out_path = root.join(&out_name);
+    let output = std::process::Command::new("rustc")
+        .arg(&src_path)
+        .arg("-O")
+        .arg("-o")
+        .arg(&out_path)
+        .current_dir(root)
+        .output()?;
+    let mut text = String::from_utf8_lossy(&output.stderr).into_owned();
+    if !output.stdout.is_empty() {
+        text.push_str(&String::from_utf8_lossy(&output.stdout));
+    }
+    if !output.status.success() {
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            format!("rustc failed: {text}"),
+        ));
+    }
+    // 把产物登记进工作区视图（若尚未被 list 看见，仍在磁盘上）
+    Ok(format!("ok out={out_name} {text}"))
+}
+
+fn run_bin(engine: &Engine, name: &str) -> io::Result<String> {
+    validate_workspace_rel(name)?;
+    let root = engine.workspace().root();
+    let bin = if cfg!(windows) && !name.ends_with(".exe") {
+        root.join(format!("{name}.exe"))
+    } else {
+        root.join(name)
+    };
+    if !bin.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("missing binary {}", bin.display()),
+        ));
+    }
+    let mut child = std::process::Command::new(&bin)
+        .current_dir(root)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        match child.try_wait()? {
+            Some(status) => {
+                let mut stdout = Vec::new();
+                let mut stderr = Vec::new();
+                if let Some(mut out) = child.stdout.take() {
+                    std::io::Read::read_to_end(&mut out, &mut stdout)?;
+                }
+                if let Some(mut err) = child.stderr.take() {
+                    std::io::Read::read_to_end(&mut err, &mut stderr)?;
+                }
+                let mut text = String::from_utf8_lossy(&stdout).into_owned();
+                if !stderr.is_empty() {
+                    if !text.is_empty() {
+                        text.push('\n');
+                    }
+                    text.push_str(&String::from_utf8_lossy(&stderr));
+                }
+                if !status.success() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Other,
+                        format!("runbin failed status={status}: {text}"),
+                    ));
+                }
+                return Ok(text);
+            }
+            None => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "runbin timeout after 60s",
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+    }
+}
+
+fn validate_workspace_rel(path: &str) -> io::Result<()> {
+    if path.is_empty()
+        || path.contains("..")
+        || path.contains('/')
+        || path.contains('\\')
+        || path.contains(':')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "rust paths must be a single relative filename under workspace",
+        ));
+    }
+    Ok(())
 }
 
 fn invalid(message: &str) -> io::Error {

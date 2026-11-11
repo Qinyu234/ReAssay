@@ -9,6 +9,8 @@ pub enum Capability {
     Fs,
     /// 构建完 context 后：是否允许这次 outbound model 调用。
     Model,
+    /// 受控 `rustc` / `runbin`（工作区内编译运行，非自由 shell）。
+    Rust,
 }
 
 impl Capability {
@@ -16,6 +18,7 @@ impl Capability {
         match self {
             Self::Fs => "fs",
             Self::Model => "model",
+            Self::Rust => "rust",
         }
     }
 
@@ -23,6 +26,7 @@ impl Capability {
         match value {
             "fs" => Ok(Self::Fs),
             "model" | "outbound" => Ok(Self::Model),
+            "rust" | "rustc" => Ok(Self::Rust),
             "git" => Err(invalid("git capability removed")),
             "sql" | "pgsql" | "postgres" | "api" => Err(invalid(
                 "sql/api are not SM capabilities; use External Adapter dialects later",
@@ -67,7 +71,7 @@ impl Caps {
 
     pub fn complete_open() -> Self {
         Self {
-            open: vec![Capability::Fs, Capability::Model],
+            open: vec![Capability::Fs, Capability::Model, Capability::Rust],
         }
     }
 

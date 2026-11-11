@@ -1,17 +1,10 @@
 use crate::capability::{self, Caps, PermissionId};
 use crate::context::{self, Compiled, DialogueChoice};
 use crate::engine::Engine;
-use crate::instruction::Command;
+use crate::machine;
 use crate::message::{self, Block, Role};
 use crate::monitor::EventKind;
 use std::io;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ParsedOp {
-    Write { path: String, content: String },
-    Delete { path: String },
-    SessionCreate { child: String },
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoundResult {
@@ -24,57 +17,69 @@ pub struct RoundResult {
     pub permission_id: PermissionId,
 }
 
-pub fn parse_ops(assistant: &str) -> io::Result<Vec<ParsedOp>> {
-    let mut ops = Vec::new();
+/// 从 assistant 文本抽出可执行面：与 MCP 同一套拦截 bash；`session create` 为白名单扩展。
+/// 散文行忽略；不可识别的「像命令」行交给 `machine::parse` 拒绝。
+pub fn extract_script(assistant: &str) -> String {
+    let mut out = Vec::new();
     for raw in assistant.lines() {
         let line = raw.trim();
         if line.is_empty() {
             continue;
         }
-        let Some(rest) = line.strip_prefix("/reassay ") else {
-            continue;
-        };
-        let mut parts = rest.splitn(2, char::is_whitespace);
-        let verb = parts.next().unwrap_or("");
-        let arg = parts.next().unwrap_or("").trim();
-        match verb {
-            "write" => {
-                let mut fields = arg.splitn(2, char::is_whitespace);
-                let path = fields
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let content = fields.next().unwrap_or("").to_string();
-                if path.is_empty() {
-                    return Err(invalid("write needs path"));
-                }
-                ops.push(ParsedOp::Write { path, content });
-            }
-            "delete" => {
-                if arg.is_empty() || arg.contains(char::is_whitespace) {
-                    return Err(invalid("delete needs one path"));
-                }
-                ops.push(ParsedOp::Delete {
-                    path: arg.to_string(),
-                });
-            }
-            "session" => {
-                let mut fields = arg.splitn(2, char::is_whitespace);
-                let action = fields.next().unwrap_or("");
-                let child = fields.next().unwrap_or("").trim();
-                if action != "create" || child.is_empty() {
-                    return Err(invalid("session create needs child id"));
-                }
-                message::validate_dialogue(child)?;
-                ops.push(ParsedOp::SessionCreate {
-                    child: child.to_string(),
-                });
-            }
-            _ => return Err(invalid("unknown /reassay verb")),
+        if is_executable_line(line) {
+            out.push(line);
         }
     }
-    Ok(ops)
+    out.join("\n")
+}
+
+fn is_executable_line(line: &str) -> bool {
+    if line.starts_with("echo ") {
+        return line.contains(" > ")
+            || line.contains(" >> ")
+            || has_trailing_redirect(line);
+    }
+    if line.starts_with("session create ") {
+        return true;
+    }
+    let verb = line.split_whitespace().next().unwrap_or("");
+    if matches!(verb, "else" | "fi" | "endif") {
+        return true;
+    }
+    if verb == "if" {
+        // 仅 bash 条件；忽略 Rust 源码行 `if foo {`（多行 echo 撕裂时常见）
+        return line.starts_with("if [")
+            || line.starts_with("if test ")
+            || line.starts_with("if exists ")
+            || line.starts_with("if not exists ");
+    }
+    matches!(
+        verb,
+        "cat"
+            | "rm"
+            | "cp"
+            | "mv"
+            | "ls"
+            | "touch"
+            | "edit"
+            | "insert"
+            | "restore"
+            | "rustc"
+            | "runbin"
+    )
+}
+
+fn has_trailing_redirect(line: &str) -> bool {
+    // echo ...>file  /  echo ...>>file （无空格）
+    if let Some(idx) = line.rfind(">>") {
+        let path = line[idx + 2..].trim();
+        return !path.is_empty() && !path.contains(char::is_whitespace);
+    }
+    if let Some(idx) = line.rfind('>') {
+        let path = line[idx + 1..].trim();
+        return !path.is_empty() && !path.contains(char::is_whitespace);
+    }
+    false
 }
 
 pub fn complete(
@@ -96,7 +101,7 @@ pub fn complete(
     )
 }
 
-/// Context 建完后过 `allow_model_call`；`permission_id` 写入消息侧；`api_user_id` 另线且不得相等。
+/// Context 建完后过 `allow_model_call`；工具面＝MCP bash；`api_user_id` 另线。
 pub fn complete_with(
     engine: &mut Engine,
     dialogue: &str,
@@ -139,28 +144,7 @@ pub fn complete_with(
         ),
     )?;
 
-    let mut executed = Vec::new();
-    for op in parse_ops(assistant)? {
-        match op {
-            ParsedOp::Write { path, content } => {
-                let seq = engine.execute(Command::write(path.clone(), content.into_bytes()))?;
-                executed.push(format!("write:{path}:{seq}"));
-            }
-            ParsedOp::Delete { path } => {
-                let seq = engine.execute(Command::delete(path.clone()))?;
-                executed.push(format!("delete:{path}:{seq}"));
-            }
-            ParsedOp::SessionCreate { child } => {
-                strip_trailing_users(engine, dialogue)?;
-                let meta = format!(
-                    "session\nparent={dialogue}\n{}\n",
-                    permission_id.wire()
-                );
-                let block = message::append_block(engine, &child, Role::System, &meta)?;
-                executed.push(format!("session_create:{}:{}", child, block.seq));
-            }
-        }
-    }
+    let executed = apply_assistant(engine, caps, dialogue, permission_id, assistant)?;
 
     let user_block = message::append_block(engine, &target_dialogue, Role::User, user)?;
     let assistant_block =
@@ -174,6 +158,76 @@ pub fn complete_with(
         context_price: compiled.total_price,
         permission_id: permission_id.clone(),
     })
+}
+
+fn apply_assistant(
+    engine: &mut Engine,
+    caps: &Caps,
+    dialogue: &str,
+    permission_id: &PermissionId,
+    assistant: &str,
+) -> io::Result<Vec<String>> {
+    let mut executed = Vec::new();
+    let mut bash_buf: Vec<String> = Vec::new();
+
+    let flush_bash = |engine: &mut Engine,
+                      caps: &Caps,
+                      buf: &mut Vec<String>,
+                      executed: &mut Vec<String>|
+     -> io::Result<()> {
+        if buf.is_empty() {
+            return Ok(());
+        }
+        let script = buf.join("\n");
+        buf.clear();
+        let steps = machine::parse(&script)?;
+        let report = machine::run(engine, caps, &steps)?;
+        executed.extend(report.log);
+        if !report.ok {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                format!(
+                    "bash sm stopped at {:?}: last={}",
+                    report.stopped_at,
+                    executed.last().cloned().unwrap_or_default()
+                ),
+            ));
+        }
+        Ok(())
+    };
+
+    for raw in assistant.lines() {
+        let line = raw.trim();
+        if line.is_empty() || !is_executable_line(line) {
+            continue;
+        }
+        if let Some(child) = parse_session_create(line)? {
+            flush_bash(engine, caps, &mut bash_buf, &mut executed)?;
+            strip_trailing_users(engine, dialogue)?;
+            let meta = format!(
+                "session\nparent={dialogue}\n{}\n",
+                permission_id.wire()
+            );
+            let block = message::append_block(engine, &child, Role::System, &meta)?;
+            executed.push(format!("session_create:{}:{}", child, block.seq));
+            continue;
+        }
+        bash_buf.push(line.to_string());
+    }
+    flush_bash(engine, caps, &mut bash_buf, &mut executed)?;
+    Ok(executed)
+}
+
+fn parse_session_create(line: &str) -> io::Result<Option<String>> {
+    let Some(rest) = line.strip_prefix("session create ") else {
+        return Ok(None);
+    };
+    let child = rest.trim();
+    if child.is_empty() || child.contains(char::is_whitespace) {
+        return Err(invalid("session create needs one child id"));
+    }
+    message::validate_dialogue(child)?;
+    Ok(Some(child.to_string()))
 }
 
 pub fn compile_dialogue(
@@ -211,7 +265,7 @@ fn invalid(message: &str) -> io::Error {
 mod tests {
     use super::*;
     use crate::fs_workspace::FsWorkspace;
-    use crate::instruction::Registry;
+    use crate::instruction::{Command, Registry};
     use crate::monitor::Monitor;
     use std::fs;
     use std::path::PathBuf;
@@ -247,18 +301,19 @@ mod tests {
     }
 
     #[test]
-    fn green_dual_sync_write_and_blocks() {
+    fn green_dual_sync_bash_echo_and_blocks() {
         let (dir, state, mut engine) = temp_engine();
         let result = complete(
             &mut engine,
             "main",
             "please write",
-            "/reassay write out.txt hello\nok",
+            "sure\necho hello > out.txt\nok\n",
             10_000,
         )
         .unwrap();
         assert_eq!(result.choice, DialogueChoice::Reuse);
         assert_eq!(engine.workspace().read("out.txt").unwrap(), "hello");
+        assert!(result.executed.iter().any(|e| e.starts_with("write\tout.txt\t")));
         let blocks = message::list_blocks(&engine, "main").unwrap();
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].role, Role::User);
@@ -278,7 +333,7 @@ mod tests {
             &mut engine,
             "main",
             "branch now",
-            "/reassay session create kid\n",
+            "session create kid\n",
             10_000,
         )
         .unwrap();
@@ -294,8 +349,16 @@ mod tests {
     }
 
     #[test]
-    fn red_unknown_reassay_verb() {
-        assert!(parse_ops("/reassay explode x").is_err());
+    fn red_unknown_bash_verb_rejected() {
+        let script = extract_script("curl http://x\n");
+        assert!(script.is_empty() || machine::parse(&script).is_err());
+        let (dir, state, mut engine) = temp_engine();
+        // 看起来像命令但非白名单动词：extract 会忽略 curl；显式喂 machine 拒绝
+        assert!(machine::parse("curl http://x").is_err());
+        let err = complete(&mut engine, "main", "x", "rm\n", 10_000);
+        assert!(err.is_err());
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(state).unwrap();
     }
 
     #[test]
@@ -306,10 +369,10 @@ mod tests {
             &mut engine,
             "main",
             "rm it",
-            "/reassay delete gone.txt\n",
+            "rm gone.txt\n",
             10_000,
         )?;
-        assert!(result.executed.iter().any(|e| e.starts_with("delete:gone.txt:")));
+        assert!(result.executed.iter().any(|e| e.starts_with("rm\tgone.txt\t")));
         assert!(!engine.workspace().exists_file("gone.txt")?);
         let (compiled, rendered) = compile_dialogue(&engine, "main", 10_000, "next")?;
         assert_eq!(compiled.choice, DialogueChoice::Reuse);

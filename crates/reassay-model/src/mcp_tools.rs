@@ -1,0 +1,259 @@
+//! 从 `tools/*.json` 加载通用 MCP Tool 描述；`tools/call` → `x-reassay.bash` → 拦截 SM。
+
+use reassay::capability::Caps;
+use reassay::engine::Engine;
+use reassay::machine;
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub struct McpTool {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Value,
+    pub annotations: Option<Value>,
+    pub bash_template: Option<String>,
+    pub source: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+pub struct CallResult {
+    pub content: Vec<Value>,
+    pub is_error: bool,
+    pub bash: String,
+    pub log: Vec<String>,
+}
+
+pub fn default_tools_dir() -> PathBuf {
+    // 从 crate 或仓库根找 tools/
+    for candidate in ["tools", "../tools", "../../tools"] {
+        let path = Path::new(candidate);
+        if path.is_dir() {
+            return path.to_path_buf();
+        }
+    }
+    PathBuf::from("tools")
+}
+
+pub fn load_dir(dir: impl AsRef<Path>) -> io::Result<Vec<McpTool>> {
+    let dir = dir.as_ref();
+    if !dir.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("tools dir missing: {}", dir.display()),
+        ));
+    }
+    let mut tools = Vec::new();
+    let mut entries: Vec<_> = fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        tools.push(load_file(&path)?);
+    }
+    Ok(tools)
+}
+
+pub fn load_file(path: &Path) -> io::Result<McpTool> {
+    let text = fs::read_to_string(path)?;
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+    let name = value
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid("tool missing name"))?
+        .to_string();
+    let description = value
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let input_schema = value
+        .get("inputSchema")
+        .cloned()
+        .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
+    let annotations = value.get("annotations").cloned();
+    let bash_template = value
+        .pointer("/x-reassay/bash")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    Ok(McpTool {
+        name,
+        description,
+        input_schema,
+        annotations,
+        bash_template,
+        source: path.to_path_buf(),
+    })
+}
+
+/// MCP `tools/list` result 形状（无 jsonrpc 信封）。
+pub fn list_result(tools: &[McpTool]) -> Value {
+    let listed: Vec<Value> = tools
+        .iter()
+        .map(|tool| {
+            let mut obj = json!({
+                "name": tool.name,
+                "description": tool.description,
+                "inputSchema": tool.input_schema,
+            });
+            if let Some(ann) = &tool.annotations {
+                obj["annotations"] = ann.clone();
+            }
+            obj
+        })
+        .collect();
+    json!({ "tools": listed })
+}
+
+pub fn find<'a>(tools: &'a [McpTool], name: &str) -> Option<&'a McpTool> {
+    tools.iter().find(|t| t.name == name)
+}
+
+/// 将 MCP `tools/call` 参数代入 `x-reassay.bash`，经拦截 SM 执行。
+pub fn call(
+    engine: &mut Engine,
+    caps: &Caps,
+    tool: &McpTool,
+    arguments: &Value,
+) -> io::Result<CallResult> {
+    let Some(template) = tool.bash_template.as_deref() else {
+        return Ok(CallResult {
+            content: vec![json!({
+                "type": "text",
+                "text": format!("tool {} has no x-reassay.bash mapping", tool.name)
+            })],
+            is_error: true,
+            bash: String::new(),
+            log: Vec::new(),
+        });
+    };
+    let args = arguments.as_object().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "arguments must be a JSON object")
+    })?;
+    let bash = render_bash(template, args)?;
+    let steps = machine::parse(&bash)?;
+    let report = machine::run(engine, caps, &steps)?;
+    let text = if report.log.is_empty() {
+        format!("ok={}", report.ok)
+    } else {
+        report.log.join("\n")
+    };
+    Ok(CallResult {
+        content: vec![json!({ "type": "text", "text": text })],
+        is_error: !report.ok,
+        bash,
+        log: report.log,
+    })
+}
+
+/// MCP `tools/call` result 形状。
+pub fn call_result(result: &CallResult) -> Value {
+    json!({
+        "content": result.content,
+        "isError": result.is_error,
+        "bash": result.bash,
+    })
+}
+
+fn render_bash(template: &str, args: &Map<String, Value>) -> io::Result<String> {
+    let mut out = template.to_string();
+    // 长 key 优先，避免 {path} 被 {p} 误伤
+    let mut keys: Vec<&String> = args.keys().collect();
+    keys.sort_by_key(|k| std::cmp::Reverse(k.len()));
+    for key in keys {
+        let token = format!("{{{key}}}");
+        let raw = match &args[key] {
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            Value::Null => String::new(),
+            other => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("arg {key} must be scalar, got {other}"),
+                ))
+            }
+        };
+        if raw.contains('\n') || raw.contains('\r') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("arg {key} must be single-line for bash SM"),
+            ));
+        }
+        out = out.replace(&token, &raw);
+    }
+    if out.contains('{') && out.contains('}') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("unsubstituted placeholders remain: {out}"),
+        ));
+    }
+    Ok(out)
+}
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reassay::capability::Caps;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_engine() -> (PathBuf, Engine) {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "reassay-mcp-tools-{}-{}-{}",
+            std::process::id(),
+            nanos,
+            seq
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let engine = Engine::open(&dir).unwrap();
+        (dir, engine)
+    }
+
+    #[test]
+    fn loads_repo_tools_and_lists_mcp_shape() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools");
+        let tools = load_dir(&dir).unwrap();
+        assert!(tools.iter().any(|t| t.name == "fs_write"));
+        let listed = list_result(&tools);
+        let arr = listed["tools"].as_array().unwrap();
+        assert!(arr.len() >= 5);
+        assert!(arr.iter().any(|t| t["name"] == "fs_write"));
+        assert!(arr.iter().any(|t| t.get("inputSchema").is_some()));
+    }
+
+    #[test]
+    fn call_fs_write_via_bash_mapping() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools");
+        let tools = load_dir(&dir).unwrap();
+        let tool = find(&tools, "fs_write").unwrap();
+        let (root, mut engine) = temp_engine();
+        let result = call(
+            &mut engine,
+            &Caps::default_open(),
+            tool,
+            &json!({"path": "a.txt", "content": "hi"}),
+        )
+        .unwrap();
+        assert!(!result.is_error);
+        assert_eq!(result.bash, "echo hi > a.txt");
+        assert_eq!(engine.workspace().read("a.txt").unwrap(), "hi");
+        fs::remove_dir_all(root).unwrap();
+    }
+}

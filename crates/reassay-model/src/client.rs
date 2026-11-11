@@ -28,12 +28,12 @@ impl Completer for DryRun {
     ) -> io::Result<String> {
         let _ = api_user_id; // dry-run 不把 permission 冒充进 API user
         Ok(format!(
-            "dry-run source={}\tregion={}\tendpoint={}\tmodel={}\n/reassay write dry.txt {}\n",
+            "dry-run source={}\tregion={}\tendpoint={}\tmodel={}\necho {} > dry.txt\n",
             rate.source().as_str(),
             rate.region().as_str(),
             rate.endpoint.as_str(),
             rate.id,
-            user.replace('\n', " ")
+            user.replace('\n', " ").replace('>', " ")
         ))
     }
 }
@@ -65,9 +65,11 @@ impl Completer for HttpCompleter {
             ));
         }
         let key = resolve_api_key(rate.endpoint)?;
+        let base = resolve_base_url(rate.endpoint);
+        let api_model = resolve_api_model(rate);
         match rate.api {
             ApiKind::ChatCompletions => {
-                self.chat_completions(&key, rate, blocks, user, api_user_id)
+                self.chat_completions(&key, &base, &api_model, rate, blocks, user, api_user_id)
             }
             ApiKind::AnthropicMessages => self.anthropic(&key, rate, blocks, user),
             ApiKind::GeminiGenerate => self.gemini(&key, rate, blocks, user),
@@ -79,12 +81,19 @@ impl HttpCompleter {
     fn chat_completions(
         &self,
         key: &str,
+        base_url: &str,
+        api_model: &str,
         rate: &ModelRate,
         blocks: &[Block],
         user: &str,
         api_user_id: Option<&str>,
     ) -> io::Result<String> {
         let mut messages = Vec::new();
+        // 系统约定：可执行行＝拦截 bash（与 MCP 同形）
+        messages.push(json!({
+            "role": "system",
+            "content": "Workspace ops use intercepted lines only: echo TEXT > file (TEXT may use \\n for newlines; ; inside echo content OK), echo TEXT >> file, cat/rm/cp/mv/ls/touch, edit/insert/restore, session create id, rustc file.rs, runbin name. No pipes, no &&/||, no cargo/curl/python. Prefer: write one .rs via echo with \\n, then rustc, then runbin."
+        }));
         for block in blocks {
             messages.push(json!({
                 "role": openai_role(block.role),
@@ -93,17 +102,18 @@ impl HttpCompleter {
         }
         messages.push(json!({"role": "user", "content": user}));
         let mut body = json!({
-            "model": rate.api_model,
+            "model": api_model,
             "messages": messages,
         });
+        // DeepSeek：关闭 thinking
+        if rate.endpoint == Endpoint::DeepSeek {
+            body["thinking"] = json!({ "type": "disabled" });
+        }
         // 仅显式 api_user_id；禁止把权限 id 塞进这里
         if let Some(uid) = api_user_id {
             body["user"] = json!(uid);
         }
-        let url = format!(
-            "{}/chat/completions",
-            rate.endpoint.default_base_url().trim_end_matches('/')
-        );
+        let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
         let mut headers = vec![("Authorization", format!("Bearer {key}"))];
         if rate.endpoint == Endpoint::OpenRouter {
             headers.push(("HTTP-Referer", "https://github.com/Qinyu234/ReAssay".into()));
@@ -219,9 +229,13 @@ fn resolve_api_key(endpoint: Endpoint) -> io::Result<String> {
             return Ok(key);
         }
     }
-    // 百炼控制台有时只导出 BAILIAN_API_KEY
-    if endpoint == Endpoint::DashScope {
-        if let Ok(key) = env::var("BAILIAN_API_KEY") {
+    let aliases: &[&str] = match endpoint {
+        Endpoint::DashScope => &["BAILIAN_API_KEY", "QWEN_API_KEY"],
+        Endpoint::DeepSeek => &["DEEPSEEK_KEY"],
+        _ => &[],
+    };
+    for name in aliases {
+        if let Ok(key) = env::var(name) {
             if !key.is_empty() {
                 return Ok(key);
             }
@@ -231,6 +245,44 @@ fn resolve_api_key(endpoint: Endpoint) -> io::Result<String> {
         io::ErrorKind::PermissionDenied,
         format!("missing env {primary}"),
     ))
+}
+
+fn resolve_base_url(endpoint: Endpoint) -> String {
+    let override_env = match endpoint {
+        Endpoint::DeepSeek => Some("DEEPSEEK_BASE_URL"),
+        Endpoint::DashScope => Some("QWEN_BASE_URL"),
+        _ => None,
+    };
+    if let Some(name) = override_env {
+        if let Ok(url) = env::var(name) {
+            let url = url.trim().trim_end_matches('/').to_string();
+            if !url.is_empty() {
+                // 允许只写 host，补 /v1；已含 compatible-mode/v1 或 /v1 则原样
+                if url.ends_with("/v1") || url.contains("/compatible-mode/") {
+                    return url;
+                }
+                return format!("{url}/v1");
+            }
+        }
+    }
+    endpoint.default_base_url().trim_end_matches('/').to_string()
+}
+
+fn resolve_api_model(rate: &ModelRate) -> String {
+    let override_env = match rate.endpoint {
+        Endpoint::DeepSeek => Some("DEEPSEEK_CHAT_MODEL"),
+        Endpoint::DashScope => Some("QWEN_CHAT_MODEL"),
+        _ => None,
+    };
+    if let Some(name) = override_env {
+        if let Ok(model) = env::var(name) {
+            let model = model.trim().to_string();
+            if !model.is_empty() {
+                return model;
+            }
+        }
+    }
+    rate.api_model.to_string()
 }
 
 fn openai_role(role: Role) -> &'static str {

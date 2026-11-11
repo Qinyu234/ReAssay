@@ -1,7 +1,9 @@
+use reassay::capability::Caps;
 use reassay::context::OrderKind;
 use reassay::engine::Engine;
 use reassay_model::client::{DryRun, HttpCompleter};
 use reassay_model::greedy::{MatchRequest, DEFAULT_SCORE_LIMIT};
+use reassay_model::mcp_tools;
 use reassay_model::pricing::{Endpoint, Region, SourceKind};
 use reassay_model::server::{self, ModelSelect, RoundRequest};
 use std::env;
@@ -18,6 +20,7 @@ fn main() {
 }
 
 fn run() -> io::Result<()> {
+    reassay_model::envfile::load_dotenv()?;
     let args: Vec<String> = env::args().collect();
     match args.as_slice() {
         [_, cmd] if cmd == "catalog" => {
@@ -120,9 +123,33 @@ fn run() -> io::Result<()> {
             );
             Ok(())
         }
+        [_, cmd] if cmd == "tools-list" => {
+            let tools = mcp_tools::load_dir(mcp_tools::default_tools_dir())?;
+            println!("{}", serde_json::to_string_pretty(&mcp_tools::list_result(&tools)).unwrap());
+            Ok(())
+        }
+        [_, cmd, root, name, args_json] if cmd == "tools-call" => {
+            let tools = mcp_tools::load_dir(mcp_tools::default_tools_dir())?;
+            let tool = mcp_tools::find(&tools, name).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, format!("unknown tool {name}"))
+            })?;
+            let arguments: serde_json::Value = serde_json::from_str(args_json)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+            let mut engine = Engine::open(root)?;
+            let result =
+                mcp_tools::call(&mut engine, &Caps::default_open(), tool, &arguments)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&mcp_tools::call_result(&result)).unwrap()
+            );
+            if result.is_error {
+                process::exit(1);
+            }
+            Ok(())
+        }
         _ => {
             eprintln!(
-                "usage: reassay-model catalog\n       reassay-model match <input_tokens> <output_tokens> <budget_micro_usd>\n       reassay-model complete-dry <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model complete <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\nenv: REASSAY_SOURCE=lab|platform  REASSAY_REGION=us|cn|global  REASSAY_ENDPOINT=<id>  REASSAY_REPLAY=1"
+                "usage: reassay-model catalog\n       reassay-model match <input_tokens> <output_tokens> <budget_micro_usd>\n       reassay-model complete-dry <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model complete <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model tools-list\n       reassay-model tools-call <root> <tool> '<json-args>'\nenv: REASSAY_SOURCE=lab|platform  REASSAY_REGION=us|cn|global  REASSAY_ENDPOINT=<id>  REASSAY_REPLAY=1"
             );
             process::exit(2);
         }

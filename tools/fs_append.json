@@ -1,0 +1,19 @@
+{
+  "name": "fs_append",
+  "description": "Append to a file (intercepted: echo CONTENT >> PATH).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": { "type": "string" },
+      "content": { "type": "string" }
+    },
+    "required": ["path", "content"]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false
+  },
+  "x-reassay": {
+    "bash": "echo {content} >> {path}"
+  }
+}

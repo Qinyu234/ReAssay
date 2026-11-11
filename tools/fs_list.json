@@ -1,0 +1,14 @@
+{
+  "name": "fs_list",
+  "description": "List workspace files (intercepted: ls).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {}
+  },
+  "annotations": {
+    "readOnlyHint": true
+  },
+  "x-reassay": {
+    "bash": "ls"
+  }
+}

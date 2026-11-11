@@ -1,6 +1,12 @@
 .DS_Store
 Thumbs.db
 
+# secrets — never commit
+.env
+.env.local
+**/.env
+!**/.env.example
+
 # reference code (external download, not part of this project)
 research/*
 !research/README.md

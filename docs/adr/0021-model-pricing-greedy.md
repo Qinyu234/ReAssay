@@ -19,7 +19,8 @@
 3. **选模 greedy**：context+budget 内最低估计轮次价；`REASSAY_SOURCE` / `REGION` / `ENDPOINT` 可收窄。  
    **选 session / batch**：见 [`0023-greedy-session-batch.md`](0023-greedy-session-batch.md)（废止 2×fresh）。
 4. HTTP 走表内 `base_url`+env key；Azure 仅入表。`REASSAY_REPLAY=1` 拒外发。
-5. 不做质量选优。
+5. 不做质量选优。  
+6. **工具面**：模型对世界的调用＝**与 MCP 同一套拦截 bash**（`echo >`/`rm`/… → 同一指令门）。不是 DSH/`dsf` 的 `tools` JSON，也不是另一套 `/reassay` 方言。形如何调 bash，指令就如何进 Engine。
 
 ## 后果
 

@@ -1,0 +1,17 @@
+{
+  "name": "runbin",
+  "description": "Run a workspace binary produced by rustc (intercepted runbin, Cap::Rust).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string", "description": "Binary stem or name.exe" }
+    },
+    "required": ["name"]
+  },
+  "annotations": {
+    "readOnlyHint": true
+  },
+  "x-reassay": {
+    "bash": "runbin {name}"
+  }
+}

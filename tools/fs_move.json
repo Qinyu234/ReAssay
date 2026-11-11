@@ -1,0 +1,19 @@
+{
+  "name": "fs_move",
+  "description": "Move/rename a file (intercepted: mv SRC DST).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "src": { "type": "string" },
+      "dst": { "type": "string" }
+    },
+    "required": ["src", "dst"]
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true
+  },
+  "x-reassay": {
+    "bash": "mv {src} {dst}"
+  }
+}

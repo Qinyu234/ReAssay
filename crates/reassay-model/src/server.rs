@@ -139,6 +139,7 @@ pub fn run_round(
         &req.user,
         req.api_user_id.as_deref(),
     )?;
+    let _ = std::fs::write(engine.workspace().root().join(".last_assistant"), &assistant);
     let byte_budget = pick.input_tokens.saturating_mul(4).max(1) as u64;
     let mut round = complete::complete_with(
         engine,

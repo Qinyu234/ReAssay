@@ -15,9 +15,11 @@
    - **拦截拒绝**：管道、命令替换、`&&`/`||`、多语句 `;`、真 shell 逃逸（`bash`/`python`/`curl`…）；**不** exec 宿主 shell。  
    - 禁止：`sql` / `git` / `api` 作本 SM 动词。
 3. **Capability** 第一版只开 `fs`。SQL/HTTP 日后 Adapter 自有方言，入 `event`，重放拒副作用。
-4. 不做编排/HITL/插件市场；不上重型 `rmcp`。
+4. 不做编排/HITL/插件市场；不上重型 `rmcp`。  
+5. **模型 complete 与 MCP 同形**：assistant 输出里可执行的行＝本 SM bash 子集；禁止另立 `/reassay` 工具方言。session 等无 bash 1:1 的扩展仍走白名单动词（与 `edit`/`insert`/`restore` 同类）。  
+6. **自定义工具目录 `tools/*.json`**：通用 MCP Tool 形（`name`/`description`/`inputSchema`）；执行靠扩展字段 `x-reassay.bash` 代入后进同一 SM。提供 `tools/list`·`tools/call` 结果形，不上重型 `rmcp` 运行时。
 
 ## 后果
 
-- 好处：对模型/人仍是熟悉的 bash 形；世界变更可逆可验。  
+- 好处：对模型/人仍是熟悉的 bash 形；世界变更可逆可验；工具描述可与 MCP 客户端对齐。  
 - 代价：只覆盖白名单子集；完整 bash 永不承诺。
