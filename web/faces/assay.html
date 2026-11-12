@@ -26,15 +26,19 @@
 <div class="shell">
   <aside class="rail">
     <section class="block">
-      <p class="cap-label">01 · history</p>
-      <h2>Euler6 / step</h2>
-      <p class="block-note">Limit advances in multiples of 4032 (= lcm 7,9,64). Profile lands outside protected FS. Full Go+htmx checkpoint scrub lives in <span class="mono">web/design/go-static/</span> (git <span class="mono">d5f4cf9</span>).</p>
-      <pre class="mono" id="eulerStatus">loading…</pre>
+      <p class="cap-label">01 · scrub</p>
+      <h2>Monitor seq</h2>
+      <p class="block-note">Read-only. Cursor walks instruction seq; world rebuilds via forward stream (ADR-0036).</p>
+      <div class="row">
+        <button type="button" id="btnPrev" title="Previous instruction">◀</button>
+        <button type="button" id="btnNext" class="primary" title="Next instruction">▶</button>
+        <span class="mono" id="scrubPos">—</span>
+      </div>
+      <ul class="chain" id="stepList" aria-label="Instruction steps"></ul>
     </section>
     <section class="block">
       <p class="cap-label">02 · dispatch</p>
       <h2>Batch window</h2>
-      <p class="block-note">Greedy plan from model sidecar. Batch preference shows a countdown.</p>
       <div class="row">
         <button type="button" id="btnSpeed">Speed</button>
         <button type="button" id="btnBatch" class="primary">Batch</button>
@@ -45,9 +49,14 @@
   </aside>
   <main class="main">
     <section class="block">
-      <p class="cap-label">03 · catalog</p>
-      <h2>Inference rates</h2>
-      <p class="block-note">Live from reassay-model pricing SQL (public feed).</p>
+      <p class="cap-label">03 · world</p>
+      <h2>Reconstructed files</h2>
+      <pre class="mono" id="worldView">loading…</pre>
+    </section>
+    <section class="block">
+      <p class="cap-label">04 · meta</p>
+      <h2>Euler6 / catalog</h2>
+      <pre class="mono" id="eulerStatus">loading…</pre>
       <pre class="mono" id="catalog">loading…</pre>
     </section>
   </main>

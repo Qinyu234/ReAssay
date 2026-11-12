@@ -31,7 +31,8 @@
 | [`0026-v1-modules.md`](0026-v1-modules.md) | 第一版七模块：FS / Log / Snapshot / Reconstruct / Adapter / Registry / Boundary | accepted |
 | [`0027-sql-event-log-profile.md`](0027-sql-event-log-profile.md) | SQL 事件库 + `user/profile|projects` + 可回退 SQL 子集（sqlite/pgsql） | accepted |
 | [`0028-fs-graph-sql-subsyntax.md`](0028-fs-graph-sql-subsyntax.md) | FS＝图 SM+指令替代；SQL＝子语法（与 FS 分派） | accepted |
-| [`0029-kernel-compilers-draft.md`](0029-kernel-compilers-draft.md) | 流水线三 compiler 初稿（≠语言预替换） | proposed |
+| [`0029-kernel-compilers-draft.md`](0029-kernel-compilers-draft.md) | 流水线三 compiler 地图（≠语言预替换） | accepted |
+| [`0036-assay-scrub-monitor-seq.md`](0036-assay-scrub-monitor-seq.md) | Assay 按 Monitor seq 只读 scrub | accepted |
 | [`0030-kernel-meta-registry.md`](0030-kernel-meta-registry.md) | Kernel 元注册；HLC/Bus 目标 vs 现况 | accepted |
 | [`0031-two-worlds-event-mandatory.md`](0031-two-worlds-event-mandatory.md) | 三层；基元 FS/SQL；语言 compiler＝适配器 | accepted |
 | [`0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md`](0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md) | YoloFS/WAL/快照/sandbox 与 Kernel 协议的复用边界 | accepted |

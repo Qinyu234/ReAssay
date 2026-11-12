@@ -8,6 +8,8 @@
 
 **关键原则**：**参考库只出现在"我们从中参照了什么"的位置，不出现在"我们的结构是什么"的位置。**
 
+对照调研（不克隆进本目录）：[PenguinHarness](../docs/research/penguin-harness.md) — Trace/三接口/审批；不搬 Electron/TS 运行时。
+
 ---
 
 ## 三个代码库

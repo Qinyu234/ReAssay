@@ -12,6 +12,7 @@
 | 需求 | [`01-prd.md`](01-prd.md) |
 | 评价 | [`12-evaluation-criteria.md`](12-evaluation-criteria.md) |
 | 决定 | [`adr/README.md`](adr/README.md) |
+| 调研 | [`research/penguin-harness.md`](research/penguin-harness.md) |
 | 执行 | [`../ROADMAP.md`](../ROADMAP.md)（**更新提案 · 排期重审**） |
 | 实现 | `src/`；`crates/reassay-model` ui；`web/` Assay/Edit/Brief/Session；REUSE [`../src/REUSE.md`](../src/REUSE.md) |
 | 桌面 | 0035＝Tauri **选型**；脚手架未建 |

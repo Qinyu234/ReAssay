@@ -1089,3 +1089,11 @@ button.primary, .primary {
 button.primary:hover { background: var(--signal-hover); }
 .main { flex: 1; min-width: 0; }
 .mono { font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap; }
+
+/* Assay scrub chain (0036) */
+.chain { list-style: none; padding: 0; margin: var(--space-3) 0; max-height: 280px; overflow: auto; }
+.chain-item { display: flex; gap: var(--space-2); padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-md); margin-bottom: 4px; text-decoration: none; color: inherit; }
+.chain-item:hover { background: var(--surface-2); }
+.chain-item.on { border-color: var(--signal); background: var(--surface-2); }
+.chain-ord { font-family: var(--font-mono); font-size: var(--text-xs); opacity: 0.7; min-width: 2.5em; }
+.chain-id { font-family: var(--font-mono); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

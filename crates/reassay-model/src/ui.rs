@@ -3,8 +3,10 @@
 
 use reassay::account::{EULER6_LIMIT, EULER6_STEP};
 use reassay::engine::Engine;
+use reassay::instruction::Command;
 use reassay::machine;
 use reassay::message::{self, Role};
+use reassay::monitor::{self, INSTRUCTION};
 use reassay::session_ops;
 use reassay::user_layout::UserRoot;
 use std::fs;
@@ -47,6 +49,10 @@ fn ensure_state() -> std::io::Result<()> {
     let ws = acc.ensure_workspace("session")?;
     let mut engine = Engine::open(&ws)?;
     let _ = session_ops::reset(&mut engine, "main")?;
+    // Seed a tiny instruction chain so Assay scrub has something to walk.
+    let _ = engine.execute(Command::write("demo/hello.txt", b"one\n".to_vec()));
+    let _ = engine.execute(Command::write("demo/hello.txt", b"two\n".to_vec()));
+    let _ = engine.execute(Command::write("demo/note.txt", b"assay\n".to_vec()));
     *g = Some(UiState {
         engine,
         root: base,
@@ -171,10 +177,83 @@ fn api_get(path: &str) -> std::io::Result<String> {
             let id = query_str(q, "id").unwrap_or_else(|| "main".into());
             session_json(&id)
         }
+        "/api/log" => log_json(),
+        "/api/world" => {
+            let through = query_str(q, "through").and_then(|s| s.parse::<u64>().ok());
+            world_json(through)
+        }
         _ => Err(std::io::Error::new(
             std::io::ErrorKind::NotFound,
             "unknown api",
         )),
+    }
+}
+
+fn log_json() -> std::io::Result<String> {
+    ensure_state()?;
+    let g = STATE.lock().map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::Other, "ui state lock")
+    })?;
+    let st = g.as_ref().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "ui state missing")
+    })?;
+    let records = st.engine.records()?;
+    let mut out = String::from("{\"records\":[");
+    let mut first = true;
+    for r in records {
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        let summary = truncate_summary(&r.payload, 120);
+        out.push_str(&format!(
+            "{{\"seq\":{},\"kind\":\"{}\",\"instruction\":{},\"summary\":\"{}\"}}",
+            r.seq,
+            json_escape(&r.kind),
+            if r.kind == INSTRUCTION { "true" } else { "false" },
+            json_escape(&summary)
+        ));
+    }
+    out.push_str("]}");
+    Ok(out)
+}
+
+fn world_json(through: Option<u64>) -> std::io::Result<String> {
+    ensure_state()?;
+    let g = STATE.lock().map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::Other, "ui state lock")
+    })?;
+    let st = g.as_ref().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "ui state missing")
+    })?;
+    let mon = monitor::Monitor::open(st.engine.state_dir())?;
+    let world = monitor::reconstruct_world_through(&mon, through)?;
+    let mut out = format!(
+        "{{\"through\":{},\"files\":[",
+        through
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "null".into())
+    );
+    for (i, (path, bytes)) in world.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!(
+            "{{\"path\":\"{}\",\"bytes\":{}}}",
+            json_escape(path),
+            bytes.len()
+        ));
+    }
+    out.push_str("]}");
+    Ok(out)
+}
+
+fn truncate_summary(s: &str, max: usize) -> String {
+    let flat: String = s.chars().map(|c| if c == '\t' || c == '\n' { ' ' } else { c }).collect();
+    if flat.chars().count() <= max {
+        flat
+    } else {
+        flat.chars().take(max).collect::<String>() + "…"
     }
 }
 

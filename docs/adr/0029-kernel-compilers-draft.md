@@ -1,6 +1,6 @@
 # ADR-0029 Kernel 与流水线三 compiler（初稿）
 
-状态：proposed
+状态：accepted
 
 ## 背景
 
@@ -36,5 +36,5 @@ context compiler ──(信息等价的 message 块)──► model server
 ## 后果
 
 - 好处：流水线可讲；与 0033 语言 compiler 词面分离。  
-- 代价：仍 proposed；Bus 全强制未完成（0030 现况）。  
-- 升级：转 accepted 需设计评审。
+- 代价：Bus 全强制仍是目标（0030 现况）；模块名未全部改名。  
+- 2026-11-12 评审：接受为**流水线地图**（非实现完成证明）；语言预替换以 0033 为准。

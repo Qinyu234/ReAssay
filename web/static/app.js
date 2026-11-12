@@ -1,4 +1,4 @@
-/* Reassay UI — thin fetch glue to reassay-model ui server. English chrome. */
+/* Reassay UI — Assay scrub + Edit/Brief glue. English chrome. */
 (function () {
   function $(id) {
     return document.getElementById(id);
@@ -10,20 +10,108 @@
     return r.json();
   }
 
-  async function loadAssay() {
-    const euler = $("eulerStatus");
-    const catalog = $("catalog");
+  var scrubSeqs = [];
+  var scrubIdx = -1;
+
+  async function loadWorld(through) {
+    var el = $("worldView");
+    if (!el) return;
+    try {
+      var url = "/api/world" + (through != null ? "?through=" + through : "");
+      var j = await getJson(url);
+      if (!(j.files || []).length) {
+        el.textContent = "(empty world)";
+        return;
+      }
+      el.textContent = (j.files || [])
+        .map(function (f) {
+          return f.path + "\t" + f.bytes + " B";
+        })
+        .join("\n");
+    } catch (e) {
+      el.textContent = String(e);
+    }
+  }
+
+  function setScrubIdx(i) {
+    if (!scrubSeqs.length) {
+      scrubIdx = -1;
+      if ($("scrubPos")) $("scrubPos").textContent = "no instructions";
+      loadWorld(null);
+      return;
+    }
+    scrubIdx = Math.max(0, Math.min(i, scrubSeqs.length - 1));
+    var seq = scrubSeqs[scrubIdx];
+    if ($("scrubPos")) {
+      $("scrubPos").textContent =
+        "at " + (scrubIdx + 1) + "/" + scrubSeqs.length + " · seq " + seq;
+    }
+    document.querySelectorAll("#stepList .chain-item").forEach(function (a, n) {
+      if (n === scrubIdx) a.classList.add("on");
+      else a.classList.remove("on");
+    });
+    loadWorld(seq);
+  }
+
+  async function loadScrub() {
+    var list = $("stepList");
+    if (!list) return;
+    try {
+      var j = await getJson("/api/log");
+      scrubSeqs = (j.records || [])
+        .filter(function (r) {
+          return r.instruction;
+        })
+        .map(function (r) {
+          return r.seq;
+        });
+      list.innerHTML = "";
+      (j.records || []).forEach(function (r) {
+        if (!r.instruction) return;
+        var a = document.createElement("a");
+        a.href = "#";
+        a.className = "chain-item";
+        a.innerHTML =
+          '<span class="chain-ord">' +
+          r.seq +
+          '</span><span class="chain-id">' +
+          (r.summary || "").slice(0, 48) +
+          "</span>";
+        a.onclick = function (ev) {
+          ev.preventDefault();
+          setScrubIdx(scrubSeqs.indexOf(r.seq));
+        };
+        list.appendChild(a);
+      });
+      setScrubIdx(scrubSeqs.length - 1);
+    } catch (e) {
+      list.textContent = String(e);
+    }
+    var prev = $("btnPrev");
+    var next = $("btnNext");
+    if (prev)
+      prev.onclick = function () {
+        setScrubIdx(scrubIdx - 1);
+      };
+    if (next)
+      next.onclick = function () {
+        setScrubIdx(scrubIdx + 1);
+      };
+  }
+
+  async function loadAssayMeta() {
+    var euler = $("eulerStatus");
+    var catalog = $("catalog");
     if (euler) {
       try {
-        const j = await getJson("/api/euler6");
-        euler.textContent = JSON.stringify(j, null, 2);
+        euler.textContent = JSON.stringify(await getJson("/api/euler6"), null, 2);
       } catch (e) {
         euler.textContent = String(e);
       }
     }
     if (catalog) {
       try {
-        const j = await getJson("/api/catalog?limit=12");
+        var j = await getJson("/api/catalog?limit=8");
         catalog.textContent = (j.rates || [])
           .map(function (r) {
             return r.id + "\tin=" + r.input + "\tout=" + r.output;
@@ -37,13 +125,13 @@
   }
 
   function wireDispatch() {
-    const planEl = $("dispatchPlan");
-    const cd = $("countdown");
+    var planEl = $("dispatchPlan");
+    var cd = $("countdown");
     if (!planEl) return;
-    let timer = null;
+    var timer = null;
 
     async function plan(pref) {
-      const j = await getJson("/api/dispatch?pref=" + pref);
+      var j = await getJson("/api/dispatch?pref=" + pref);
       planEl.textContent = JSON.stringify(j, null, 2);
       if (timer) clearInterval(timer);
       if (!cd) return;
@@ -66,12 +154,14 @@
 
     var bS = $("btnSpeed");
     var bB = $("btnBatch");
-    if (bS) bS.onclick = function () {
-      plan("speed");
-    };
-    if (bB) bB.onclick = function () {
-      plan("batch");
-    };
+    if (bS)
+      bS.onclick = function () {
+        plan("speed");
+      };
+    if (bB)
+      bB.onclick = function () {
+        plan("batch");
+      };
   }
 
   async function loadBrief() {
@@ -103,7 +193,12 @@
     };
   }
 
-  if ($("eulerStatus") || $("catalog")) loadAssay();
+  if ($("stepList") || $("worldView")) {
+    loadScrub();
+    loadAssayMeta();
+  } else if ($("eulerStatus") || $("catalog")) {
+    loadAssayMeta();
+  }
   if ($("health")) loadBrief();
   loadEdit();
 })();
