@@ -28,6 +28,7 @@ pub mod mcp;
 pub mod message;
 pub mod monitor;
 pub mod record;
+pub mod sha256;
 pub mod search;
 pub mod session_ops;
 pub mod sql_exec;

@@ -59,6 +59,23 @@ impl Lang {
     }
 }
 
+/// go/py/ts 若 `run=true`：不 exec 宿主，仅产出 External run 意图（P8 / 0033）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalRunIntent {
+    pub lang: Lang,
+    pub filename: String,
+}
+
+impl ExternalRunIntent {
+    pub fn wire_payload(&self) -> String {
+        format!(
+            "external_run\tlang={}\tfile={}",
+            self.lang.as_str(),
+            escape_field(&self.filename)
+        )
+    }
+}
+
 /// 预替换结果：只含受保护服务可执行的叶子（FS 写 / rustc·runbin / SQL）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreSubstitute {
@@ -66,6 +83,29 @@ pub struct PreSubstitute {
     pub steps: Vec<Step>,
     pub sql: Vec<SafeSql>,
     pub bash_surface: String,
+    /// 仅 Go/Py/Ts 且 `run`：由 Kernel `emit_external_run` 记账。
+    pub external_run: Option<ExternalRunIntent>,
+}
+
+pub fn external_run_intent(lang: Lang, filename: &str) -> Option<ExternalRunIntent> {
+    match lang {
+        Lang::Go | Lang::Py | Lang::Ts => Some(ExternalRunIntent {
+            lang,
+            filename: filename.to_string(),
+        }),
+        Lang::Rust => None,
+    }
+}
+
+pub fn emit_external_run_payload(intent: &ExternalRunIntent) -> String {
+    intent.wire_payload()
+}
+
+fn escape_field(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('\t', "\\t")
+        .replace('\n', "\\n")
 }
 
 /// 将「编译并可选跑」意图预替换为 FS/SQL 指令（不直接 exec 宿主 shell）。
@@ -111,8 +151,17 @@ pub fn pre_substitute(
                 "# pre: {lang} source staged; run via external/event if needed\n",
                 lang = lang.as_str()
             ));
+            if run {
+                bash.push_str("# external_run intent → emitter event (no host exec)\n");
+            }
         }
     }
+
+    let external_run = if run {
+        external_run_intent(lang, filename)
+    } else {
+        None
+    };
 
     let mut sql = Vec::new();
     for line in sql_lines {
@@ -129,6 +178,7 @@ pub fn pre_substitute(
         steps,
         sql,
         bash_surface: bash,
+        external_run,
     })
 }
 
@@ -193,10 +243,20 @@ mod tests {
     }
 
     #[test]
-    fn green_py_presub_write_only() {
+    fn green_py_presub_write_plus_external_run_intent() {
         let p = pre_substitute(Lang::Py, "t.py", "print(1)", true, &[]).unwrap();
         assert_eq!(p.steps.len(), 1);
         assert!(matches!(p.steps[0], Step::Write { .. }));
+        let intent = p.external_run.expect("py run → external intent");
+        assert_eq!(intent.lang, Lang::Py);
+        assert_eq!(intent.filename, "t.py");
+        assert!(intent.wire_payload().contains("external_run"));
+    }
+
+    #[test]
+    fn green_rust_run_has_no_external_intent() {
+        let p = pre_substitute(Lang::Rust, "t.rs", "fn main(){}", true, &[]).unwrap();
+        assert!(p.external_run.is_none());
     }
 
     #[test]

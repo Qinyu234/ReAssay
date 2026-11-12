@@ -33,9 +33,10 @@
 | [`0028-fs-graph-sql-subsyntax.md`](0028-fs-graph-sql-subsyntax.md) | FS＝图 SM+指令替代；SQL＝子语法（与 FS 分派） | accepted |
 | [`0029-kernel-compilers-draft.md`](0029-kernel-compilers-draft.md) | 流水线三 compiler 地图（≠语言预替换） | accepted |
 | [`0036-assay-scrub-monitor-seq.md`](0036-assay-scrub-monitor-seq.md) | Assay 按 Monitor seq 只读 scrub | accepted |
+| [`0037-ui-evidence-console-tokens.md`](0037-ui-evidence-console-tokens.md) | UI 借 Archify Evidence Console token | accepted |
 | [`0030-kernel-meta-registry.md`](0030-kernel-meta-registry.md) | Kernel 元注册；HLC/Bus 目标 vs 现况 | accepted |
 | [`0031-two-worlds-event-mandatory.md`](0031-two-worlds-event-mandatory.md) | 三层；基元 FS/SQL；语言 compiler＝适配器 | accepted |
 | [`0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md`](0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md) | YoloFS/WAL/快照/sandbox 与 Kernel 协议的复用边界 | accepted |
 | [`0033-kernel-zones-registry.md`](0033-kernel-zones-registry.md) | 分区；预替换仅 rust 可 rustc/runbin | accepted |
-| [`0034-dangerous-operation-auth.md`](0034-dangerous-operation-auth.md) | 危险五步；现码＝授权门，销毁执行待接 | accepted |
+| [`0034-dangerous-operation-auth.md`](0034-dangerous-operation-auth.md) | 危险五步；`danger_execute` 已接 | accepted |
 | [`0035-desktop-shell.md`](0035-desktop-shell.md) | 桌面＝Tauri 选型；脚手架未建 | accepted |

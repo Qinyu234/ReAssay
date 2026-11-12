@@ -6,7 +6,7 @@ use crate::instruction::{decode_pair, encode_pair, Command};
 use crate::monitor::{
     reconstruct_world_through, instruction_world_subset_of, Monitor, INSTRUCTION,
 };
-use crate::record::{escape_field, Record};
+use crate::record::{entry_hash, escape_field, Record, GENESIS_HASH};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -162,13 +162,16 @@ fn poison_command(cmd: &mut Command) {
 fn rewrite_events(log_root: &Path, records: &[Record]) -> io::Result<()> {
     let path = log_root.join("events.jsonl");
     let mut body = String::new();
+    let mut prev = GENESIS_HASH.to_string();
     for rec in records {
+        let kind_e = escape_field(&rec.kind);
+        let payload_e = escape_field(&rec.payload);
+        let hash = entry_hash(rec.seq, &prev, &kind_e, &payload_e);
         body.push_str(&format!(
-            "{}\t{}\t{}\n",
-            rec.seq,
-            escape_field(&rec.kind),
-            escape_field(&rec.payload)
+            "{}\t{}\t{}\t{}\t{}\n",
+            rec.seq, prev, hash, kind_e, payload_e
         ));
+        prev = hash;
     }
     fs::write(path, body)
 }

@@ -29,8 +29,8 @@ G2 Permission / 够用可逆；[`0025`](0025-append-only-log-epov.md)、[`0030`]
 
 ## 现况（对齐代码）
 
-`src/kernel/danger.rs` 已实现：请求 · 风险报告（无残骸）· 承诺记录 · 验证 · 审计条目形。  
-**销毁本身尚未由 Kernel API 执行**——步骤 5 的「执行」由调用方在验证通过后自行完成并应回写审计；缺宿主接线则只到授权门。
+`src/kernel/danger.rs` + `Kernel::danger_execute`：请求 · 风险 · 承诺校验 · **执行销毁** · 审计 event（无残骸）。  
+Workspace＝清空目录；DataObject(fs)＝删路径；HistoryRange＝截断 `events.jsonl`（保留 `seq < from`，丢弃范围内及之后行）。宿主仍须采集承诺模态。
 
 ## 后果
 

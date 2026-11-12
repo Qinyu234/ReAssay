@@ -1,7 +1,9 @@
 //! REUSE 旁侧：[`engine.reuse/`](../engine.reuse/)（effect 屏障 / 可逆引擎形态）。
+//! 主路径：`execute` / `exec_safe_sql` 经 Kernel `gate_instruction` + Bus（HLC）再入世界（ROADMAP P4）。
 
 use crate::fs_workspace::FsWorkspace;
 use crate::instruction::{decode_pair, Command, Registry};
+use crate::kernel::{Endpoint, Kernel};
 use crate::monitor::{replay_internal_state, EventKind, Monitor, ReplayState, INSTRUCTION};
 #[cfg(test)]
 use crate::monitor::DENIAL;
@@ -18,6 +20,7 @@ pub struct Engine {
     monitor: Monitor,
     state_root: PathBuf,
     sql: Option<Box<dyn ProfileSqlExec>>,
+    kernel: Kernel,
 }
 
 impl Engine {
@@ -26,12 +29,14 @@ impl Engine {
         let state = state_root(workspace.root())?;
         ensure_state_outside(workspace.root(), &state)?;
         let monitor = Monitor::open(&state)?;
+        let kernel = Kernel::open(&state, "engine");
         Ok(Self {
             workspace,
             registry: Registry::standard(),
             monitor,
             state_root: state,
             sql: None,
+            kernel,
         })
     }
 
@@ -45,6 +50,7 @@ impl Engine {
         stmt: &SafeSql,
         project_id: Option<&str>,
     ) -> io::Result<u64> {
+        self.admit_protected("sql", Endpoint::Sql, "sql/exec", project_id.unwrap_or(""))?;
         match self.sql.as_mut() {
             Some(sql) => sql.exec_safe_sql(stmt, project_id),
             None => Err(io::Error::new(
@@ -61,12 +67,14 @@ impl Engine {
         monitor: Monitor,
         state_root: PathBuf,
     ) -> Self {
+        let kernel = Kernel::open(&state_root, "engine-test");
         Self {
             workspace,
             registry,
             monitor,
             state_root,
             sql: None,
+            kernel,
         }
     }
 
@@ -78,11 +86,21 @@ impl Engine {
         &self.state_root
     }
 
+    pub fn kernel(&self) -> &Kernel {
+        &self.kernel
+    }
+
+    pub fn kernel_mut(&mut self) -> &mut Kernel {
+        &mut self.kernel
+    }
+
     pub fn records(&self) -> io::Result<Vec<Record>> {
         self.monitor.records()
     }
 
+    /// FS 指令：Registry 文法门 + Kernel Protected 门 + Bus/HLC，再写世界与 log。
     pub fn execute(&mut self, command: Command) -> io::Result<u64> {
+        self.admit_protected("fs", Endpoint::Fs, "instruction/execute", command.path())?;
         if let Err(error) = self.registry.admit(&command) {
             return Err(self.deny(command.path(), error));
         }
@@ -100,6 +118,24 @@ impl Engine {
                 Err(error)
             }
         }
+    }
+
+    fn admit_protected(
+        &mut self,
+        source_id: &str,
+        from: Endpoint,
+        topic: &str,
+        body: &str,
+    ) -> io::Result<()> {
+        self.kernel.gate_instruction(source_id)?;
+        let _ = self.kernel.bus.send(
+            &mut self.kernel.hlc,
+            from,
+            Endpoint::Kernel,
+            topic,
+            body,
+        );
+        Ok(())
     }
 
     fn apply_command(&self, command: &Command) -> io::Result<()> {
@@ -284,6 +320,21 @@ mod tests {
         assert_eq!(state_report.outbound_events, 1);
         assert_eq!(state_report.denials, 0);
         assert!(state_report.matched);
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn execute_goes_through_kernel_bus_with_hlc() {
+        let (dir, state) = temp_dirs();
+        let mut engine = engine(&dir, &state, Registry::standard());
+        assert_eq!(engine.kernel().bus.len(), 0);
+        engine
+            .execute(Command::write("k.txt", b"gated".to_vec()))
+            .unwrap();
+        assert!(engine.kernel().bus.len() >= 1);
+        let peek = engine.kernel().hlc.peek();
+        assert!(!peek.wire().is_empty());
         fs::remove_dir_all(dir).unwrap();
         fs::remove_dir_all(state).unwrap();
     }

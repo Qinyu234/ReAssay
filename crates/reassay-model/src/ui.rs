@@ -116,7 +116,9 @@ fn route_file(path: &str) -> &str {
         "/edit" => "faces/edit.html",
         "/brief" => "faces/brief.html",
         "/session" => "faces/session.html",
+        "/design/system-map.html" | "/map" => "design/system-map.html",
         p if p.starts_with("/static/") => &p[1..],
+        p if p.starts_with("/design/") => &p[1..],
         _ => "faces/assay.html",
     }
 }

@@ -1,0 +1,18 @@
+[package]
+name = "reassay-desktop"
+version = "0.1.0"
+description = "ReAssay desktop shell scaffold (Tauri 2) — ADR-0035"
+edition = "2021"
+publish = false
+
+# Optional: enable the `tauri` feature after installing Tauri 2 prerequisites.
+# Default binary is a stub so the core workspace never depends on this package.
+[features]
+default = []
+tauri-shell = ["dep:tauri", "dep:tauri-build"]
+
+[dependencies]
+tauri = { version = "2", optional = true, features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true, features = [] }

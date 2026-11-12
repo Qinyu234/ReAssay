@@ -20,4 +20,4 @@ G3/G4、Non-goal 1/6；[`0006`](0006-rust.md)、[`0015`](0015-build-or-reuse.md)
 
 - 好处：与 Rust 核心同语言；壳薄；复用现有 session UI。  
 - 代价：须维护 Tauri 工程与签名/发布；WebView 平台差要测。  
-- 落点：后续 `src-tauri/`（或 `desktop/`）另开切片；本 ADR 只钉选型。**仓库现无 Tauri 工程。**
+- 落点：脚手架在 [`desktop/`](../../desktop/)（`src-tauri`，**不在** workspace members）；`--features tauri-shell` 启用真窗。默认 stub。

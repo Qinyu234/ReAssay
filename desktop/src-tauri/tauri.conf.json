@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ReAssay",
+  "version": "0.1.0",
+  "identifier": "app.reassay.desktop",
+  "build": {
+    "frontendDist": "../../web",
+    "devUrl": "http://127.0.0.1:8787"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "ReAssay",
+        "width": 1280,
+        "height": 800,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "targets": "all",
+    "icon": []
+  }
+}

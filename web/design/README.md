@@ -9,4 +9,6 @@
 | `go-static/brief.html` | Brief：最小对话/实体 |
 | `go-static/steps.html` 等 | htmx 片段 |
 
-现行 `web/faces/*` 复用同一 topbar/faces IA 与 `static/style.css`，数据改走 Rust UI API。完整 Go 模板行为**尚未**全部迁入——见 ROADMAP P1。
+现行 `web/faces/*` 复用同一 topbar/faces IA 与 Evidence Console tokens。  
+系统图：[`system-map.html`](system-map.html)（P10，静态 SVG；`/map`）。  
+Go 模板行为深度 scrub 见 Assay + 0036。

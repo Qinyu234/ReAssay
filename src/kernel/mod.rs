@@ -31,11 +31,15 @@ pub mod validation;
 
 pub use auth::{AuthParams, AuthTemplate};
 pub use danger::{
-    audit_execution, draft_risk, verify_commitment, Commitment, CommitmentModality, DangerAudit,
-    DangerAuthorization, DangerRequest, DangerTarget, RiskReport,
+    audit_execution, draft_risk, execute_destroy, verify_commitment, Commitment,
+    CommitmentModality, DangerAudit, DangerAuthorization, DangerExecuteCtx, DangerRequest,
+    DangerTarget, RiskReport,
 };
 pub use bus::{Bus, Endpoint, Envelope};
-pub use compilers::{pre_substitute, Lang, PreSubstitute};
+pub use compilers::{
+    emit_external_run_payload, external_run_intent, pre_substitute, ExternalRunIntent, Lang,
+    PreSubstitute,
+};
 pub use event::{refuse_instruction_if_event_only, record_event, EventReceipt};
 pub use hlc::{HlcHub, HlcStamp};
 pub use registry::{ContractPolicy, MetaRegistry, ModuleClass, ModuleReg, Zone};
@@ -116,6 +120,41 @@ impl Kernel {
             &audit.wire_payload(),
         )?;
         Ok((audit, receipt))
+    }
+
+    /// 危险销毁：步骤 5 执行 + 审计（ADR-0034）。审计不含残骸。
+    pub fn danger_execute(
+        &mut self,
+        auth: &DangerAuthorization,
+        ctx: &DangerExecuteCtx<'_>,
+    ) -> std::io::Result<(DangerAudit, EventReceipt)> {
+        // HistoryRange 默认用 Kernel log_root（若调用方未填）
+        let log_owned = self.log_root.clone();
+        let ctx = DangerExecuteCtx {
+            workspace_root: ctx.workspace_root,
+            object_path: ctx.object_path,
+            log_root: ctx.log_root.or(Some(log_owned.as_path())),
+        };
+        match execute_destroy(auth, &ctx) {
+            Ok(()) => self.danger_audit_emit(auth, true, "destroyed"),
+            Err(e) => {
+                let _ = self.danger_audit_emit(auth, false, "execute_failed");
+                Err(e)
+            }
+        }
+    }
+
+    /// go/py/ts 外部 run：只记账，不 exec 宿主（0033）。
+    pub fn emit_external_run(
+        &mut self,
+        intent: &ExternalRunIntent,
+    ) -> std::io::Result<EventReceipt> {
+        self.emit_event(
+            "emitter",
+            EventKind::External,
+            "compiler/external_run",
+            &emit_external_run_payload(intent),
+        )
     }
 
     pub fn tick(&mut self) -> HlcStamp {
@@ -243,6 +282,50 @@ mod tests {
             )
             .is_ok());
         let _ = std::fs::remove_dir_all(log_root);
+    }
+
+    #[test]
+    fn green_danger_execute_and_external_run() {
+        let log_root = temp_log();
+        let ws = temp_log();
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::write(ws.join("gone.txt"), b"x").unwrap();
+        let mut k = Kernel::open(&log_root, "test-node");
+        let req = DangerRequest {
+            target: DangerTarget::Workspace {
+                id: "demo".into(),
+            },
+            requester: PermissionId::new("local").unwrap(),
+            reason: "test".into(),
+        };
+        let risk = k.danger_risk(&req);
+        let commitment = Commitment {
+            modality: CommitmentModality::Typing,
+            utterance_digest: "digest".into(),
+            bound_target_wire: risk.target_wire.clone(),
+            bound_summary_hash: risk.summary_hash.clone(),
+            expires_unix: u64::MAX / 2,
+        };
+        let auth = k.danger_verify(&req, &risk, &commitment).unwrap();
+        let (audit, _) = k
+            .danger_execute(
+                &auth,
+                &DangerExecuteCtx {
+                    workspace_root: Some(&ws),
+                    object_path: None,
+                    log_root: None,
+                },
+            )
+            .unwrap();
+        assert!(audit.ok);
+        assert!(!ws.join("gone.txt").exists());
+
+        let p = pre_substitute(Lang::Go, "m.go", "package main", true, &[]).unwrap();
+        let intent = p.external_run.expect("go external run");
+        let receipt = k.emit_external_run(&intent).unwrap();
+        assert!(receipt.seq >= 1);
+        let _ = std::fs::remove_dir_all(log_root);
+        let _ = std::fs::remove_dir_all(ws);
     }
 
     static NEXT: AtomicU64 = AtomicU64::new(0);

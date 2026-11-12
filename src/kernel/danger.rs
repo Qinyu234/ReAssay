@@ -3,7 +3,9 @@
 
 use crate::capability::PermissionId;
 use crate::kernel::hlc::HlcStamp;
+use std::fs;
 use std::io;
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// 销毁目标。
@@ -241,6 +243,116 @@ pub fn audit_execution(
     }
 }
 
+/// 步骤 5 执行上下文：宿主提供路径；审计仍不含残骸字节。
+#[derive(Debug, Clone)]
+pub struct DangerExecuteCtx<'a> {
+    /// Workspace 根目录（`DangerTarget::Workspace`）。
+    pub workspace_root: Option<&'a Path>,
+    /// 数据对象文件路径（`DangerTarget::DataObject`，kind=fs 时）。
+    pub object_path: Option<&'a Path>,
+    /// Kernel / Monitor log 根（`HistoryRange`：截断 events.jsonl）。
+    pub log_root: Option<&'a Path>,
+}
+
+/// 实际销毁（须已 `verify_commitment`）。不把被毁内容写入审计。
+pub fn execute_destroy(auth: &DangerAuthorization, ctx: &DangerExecuteCtx<'_>) -> io::Result<()> {
+    match &auth.request.target {
+        DangerTarget::Workspace { .. } => {
+            let root = ctx.workspace_root.ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "workspace_root required")
+            })?;
+            wipe_dir_contents(root)?;
+            Ok(())
+        }
+        DangerTarget::DataObject { kind, .. } => {
+            if kind != "fs" {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "only fs data objects are wipeable here",
+                ));
+            }
+            let path = ctx.object_path.ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "object_path required")
+            })?;
+            if path.exists() {
+                if path.is_dir() {
+                    fs::remove_dir_all(path)?;
+                } else {
+                    fs::remove_file(path)?;
+                }
+            }
+            Ok(())
+        }
+        DangerTarget::HistoryRange { from_seq, to_seq } => {
+            let log_root = ctx.log_root.ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "log_root required")
+            })?;
+            seal_history_range(log_root, *from_seq, *to_seq)
+        }
+    }
+}
+
+fn wipe_dir_contents(root: &Path) -> io::Result<()> {
+    if !root.exists() {
+        return Ok(());
+    }
+    if !root.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "workspace_root must be a directory",
+        ));
+    }
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = entry.file_type()?;
+        if meta.is_dir() {
+            fs::remove_dir_all(&path)?;
+        } else {
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+/// 保留 `seq < from_seq` 的行；`from_seq..=to_seq` 销毁；其后行亦丢弃（范围后不可再续链）。
+fn seal_history_range(log_root: &Path, from_seq: u64, to_seq: u64) -> io::Result<()> {
+    if from_seq == 0 || to_seq < from_seq {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid history range",
+        ));
+    }
+    let path = log_root.join("events.jsonl");
+    if !path.exists() {
+        return Ok(());
+    }
+    let raw = fs::read_to_string(&path)?;
+    let mut kept = String::new();
+    for line in raw.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let seq = line
+            .split('\t')
+            .next()
+            .and_then(|s| s.parse::<u64>().ok())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "bad log seq"))?;
+        if seq < from_seq {
+            kept.push_str(line);
+            kept.push('\n');
+        } else if seq <= to_seq {
+            // destroyed — omit (no payload leakage into audit)
+            continue;
+        } else {
+            // after sealed range: drop to avoid dangling prevHash links
+            continue;
+        }
+    }
+    fs::write(&path, kept)?;
+    Ok(())
+}
+
 fn denied(msg: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, msg)
 }
@@ -299,5 +411,39 @@ mod tests {
         bad.expires_unix = 10_000;
         bad.bound_summary_hash = "nope".into();
         assert!(verify_commitment(&req, &risk, &bad, Some(100)).is_err());
+    }
+
+    #[test]
+    fn green_execute_wipes_workspace_without_payload_in_audit() {
+        let dir = std::env::temp_dir().join(format!(
+            "reassay-danger-wipe-{}-{}",
+            std::process::id(),
+            now_unix()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("secret.txt"), b"TOPSECRET").unwrap();
+        let req = sample_request();
+        let risk = draft_risk(&req);
+        let commitment = Commitment {
+            modality: CommitmentModality::Typing,
+            utterance_digest: digest_hex(&["I authorize destroy", &risk.target_wire]),
+            bound_target_wire: risk.target_wire.clone(),
+            bound_summary_hash: risk.summary_hash.clone(),
+            expires_unix: now_unix() + 600,
+        };
+        let auth = verify_commitment(&req, &risk, &commitment, None).unwrap();
+        execute_destroy(
+            &auth,
+            &DangerExecuteCtx {
+                workspace_root: Some(&dir),
+                object_path: None,
+                log_root: None,
+            },
+        )
+        .unwrap();
+        assert!(!dir.join("secret.txt").exists());
+        let audit = audit_execution(&auth, true, "destroyed", None);
+        assert!(!audit.wire_payload().contains("TOPSECRET"));
+        let _ = fs::remove_dir_all(dir);
     }
 }

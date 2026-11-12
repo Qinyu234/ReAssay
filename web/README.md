@@ -1,8 +1,9 @@
 # web/ — Assay · Edit · Brief · Session
 
-**设计权威**：git `d5f4cf9` Go+htmx 三脸 IA（游标 / checkpoint / 两臂 scrub）。  
-原模板快照：[`design/go-static/`](design/go-static/)。  
-现行可跑面：`faces/{assay,edit,brief,session}.html` + `static/{style.css,theme.js,app.js,htmx*,session.js,minimal.css}`——接 `reassay-model ui` API；深度 scrub 待 ROADMAP P1。
+**IA**：git `d5f4cf9` 三脸（Assay scrub / Edit / Brief）+ Session。  
+**视觉**：Archify Evidence Console token 单向导入（ADR-0037 · [`VISUAL.reuse.md`](VISUAL.reuse.md)）；暗色默认。  
+原 Go 模板：[`design/go-static/`](design/go-static/)。  
+可跑面：`faces/*` + `static/{style.css,theme.js,app.js,…}` → `reassay-model ui`。
 
 ```bash
 cargo run -p reassay-model -- ui

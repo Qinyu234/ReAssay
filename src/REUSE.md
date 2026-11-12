@@ -6,7 +6,7 @@
 | 0015 项 | 模块 | 旁侧 | 抄自 | **状态** |
 |---|---|---|---|---|
 | 可逆引擎形态 / effect 屏障 | `engine.rs` | [`engine.reuse/`](engine.reuse/) | agent-rewind `effect-ledger.ts` | **部分**：拒外发/重放语义在 Engine·Monitor；非 TS 原样导入 |
-| append-only 证据链 / verifyChain | `record.rs` | [`record.reuse/`](record.reuse/) | `evidence-ledger.ts` | **契约 only**：无 `prevHash`/`hash`/`verifyChain` |
+| append-only 证据链 / verifyChain | `record.rs` | [`record.reuse/`](record.reuse/) | `evidence-ledger.ts` | **已落地** `prev_hash`/`hash`/`verify_chain`（SHA-256，零依赖） |
 | jsonl 耐撕 | `record.rs` | [`record.reuse/`](record.reuse/) `torn-tail.md` | DSH jsonl 思路 | **已落地** `repair_torn_tail` |
 | 内容寻址 / whiteout | `fs_workspace.rs` | [`fs_workspace.reuse/`](fs_workspace.reuse/) | AgentFS whiteout 摘要 | **契约 only**：路径世界 + delete 逆元 |
 | WorldBackend / checkpoint 形状 | `checkpoint.rs` | [`checkpoint.reuse/`](checkpoint.reuse/) | agent-rewind README | **已落地** save/restore 经 Engine |
