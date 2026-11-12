@@ -9,15 +9,15 @@
 ## 决定
 
 1. **MCP＝薄请求面**：`message` 落块；`run`＝脚本 → 拦截 SM。
-2. **表面＝bash 子集，语义＝本仓可逆 FS**  
-   - 映射例：`echo … >`/`>>`→write/append；`cat`→read；`rm`→delete；`cp`/`mv`；`ls`；`touch`；`if [ -e path ]; then` … `else` … `fi`。  
-   - 可逆扩展（无干净 bash 1:1）：`edit` / `insert` / `restore`。  
-   - **拦截拒绝**：管道、命令替换、`&&`/`||`、多语句 `;`、真 shell 逃逸（`bash`/`python`/`curl`…）；**不** exec 宿主 shell。  
-   - 禁止：`sql` / `git` / `api` 作本 SM 动词。
-3. **Capability** 第一版只开 `fs`。SQL/HTTP 日后 Adapter 自有方言，入 `event`，重放拒副作用。
+2. **表面＝bash 形，语义＝FS 图状态机 + 指令替代**（详见 [`0028`](0028-fs-graph-sql-subsyntax.md)）  
+   - 图：顺序边 + `if [ -e path ]; then` / `else` / `fi` 分支。  
+   - 受限叶子→`substitute`→冻结 `Command` 再 `execute`（写路径）；读叶子不入指令流。  
+   - **拦截拒绝**：管道、命令替换、`&&`/`||`、多语句 `;`、真 shell 逃逸；**不** exec 宿主 shell。  
+   - `git` / 任意 `api` 不作本 SM 动词；`sql`＝**另一子语法**入口（0027/0028），非 FS 叶子。
+3. **Capability**：`fs` 开图 SM；`sql` 开子语法（预注册库）；HTTP 仍 Adapter。
 4. 不做编排/HITL/插件市场；不上重型 `rmcp`。  
-5. **模型 complete 与 MCP 同形**：assistant 输出里可执行的行＝本 SM bash 子集；禁止另立 `/reassay` 工具方言。session 等无 bash 1:1 的扩展仍走白名单动词（与 `edit`/`insert`/`restore` 同类）。  
-6. **自定义工具目录 `tools/*.json`**：通用 MCP Tool 形（`name`/`description`/`inputSchema`）；执行靠扩展字段 `x-reassay.bash` 代入后进同一 SM。提供 `tools/list`·`tools/call` 结果形，不上重型 `rmcp` 运行时。
+5. **模型 complete 与 MCP 同形**：可执行行＝FS 图表面或 `sql …` 子语法；禁止另立 `/reassay` 方言。  
+6. **`data/fs/tools/{base,append}/*.json`**：MCP Tool 形；base→append 同名覆盖；`x-reassay.bash` 代入后进同一分派（FS 图或 sql 子语法）。
 
 ## 后果
 

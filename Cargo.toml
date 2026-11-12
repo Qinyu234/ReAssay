@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/reassay-model"]
+members = [".", "crates/reassay-model", "crates/reassay-sql"]
 resolver = "2"
 
 [package]

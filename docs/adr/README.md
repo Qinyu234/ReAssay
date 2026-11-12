@@ -29,3 +29,10 @@
 | [`0024-port-unification.md`](0024-port-unification.md) | 挂接四类/Port 不作内核轴心 | rejected |
 | [`0025-append-only-log-epov.md`](0025-append-only-log-epov.md) | Log：Equivalence / Permission / Ordering / Verification | accepted |
 | [`0026-v1-modules.md`](0026-v1-modules.md) | 第一版七模块：FS / Log / Snapshot / Reconstruct / Adapter / Registry / Boundary | accepted |
+| [`0027-sql-event-log-profile.md`](0027-sql-event-log-profile.md) | SQL 事件库 + `user/profile|projects` + 可回退 SQL 子集（sqlite/pgsql） | accepted |
+| [`0028-fs-graph-sql-subsyntax.md`](0028-fs-graph-sql-subsyntax.md) | FS＝图 SM+指令替代；SQL＝子语法（与 FS 分派） | accepted |
+| [`0029-kernel-compilers-draft.md`](0029-kernel-compilers-draft.md) | Kernel+三编译器初稿；注册世界＝FS/SQL；src/data 布局 | proposed |
+| [`0030-kernel-meta-registry.md`](0030-kernel-meta-registry.md) | Kernel 元注册：Log≠FS · HLC · Bus · 鉴权模板 · 可逆检测 | accepted |
+| [`0031-two-worlds-event-mandatory.md`](0031-two-worlds-event-mandatory.md) | Kernel＝状态控制验证；FS/SQL＝受保护服务；外部＝按需扩展 | accepted |
+| [`0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md`](0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md) | YoloFS/WAL/快照/sandbox 与 Kernel 协议的复用边界 | accepted |
+| [`0033-kernel-zones-registry.md`](0033-kernel-zones-registry.md) | Protected=FS/SQL+四 compiler（预替换）；External=Emitter/Listener EventOnly | accepted |

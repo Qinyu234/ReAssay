@@ -1,0 +1,12 @@
+[package]
+name = "reassay-sql"
+version = "0.1.0"
+edition = "2021"
+description = "Pre-registered SQLite/PostgreSQL backends (peer to FS) for append-only log + rewind-safe profile SQL (ADR-0027)"
+
+[dependencies]
+reassay = { path = "../.." }
+rusqlite = { version = "0.32", features = ["bundled"] }
+postgres = { version = "0.19", default-features = true }
+
+[dev-dependencies]

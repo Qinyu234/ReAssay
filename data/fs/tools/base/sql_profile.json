@@ -1,0 +1,17 @@
+{
+  "name": "sql_profile",
+  "description": "Run one rewind-safe profile SQL statement (ADR-0027 subset). INSERT/UPDATE/DELETE on profile_meta|profile_trait only.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "statement": {
+        "type": "string",
+        "description": "Single safe SQL statement"
+      }
+    },
+    "required": ["statement"]
+  },
+  "x-reassay": {
+    "bash": "sql {{statement}}"
+  }
+}

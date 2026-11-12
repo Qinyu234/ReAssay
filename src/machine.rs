@@ -1,5 +1,9 @@
+//! FS **图类型状态机** + 受限叶子；写路径实现＝**指令替代**（ADR-0028）。
+//! SQL 为另一**子语法**入口（`SafeSql`），不经 `substitute_fs`。
+
 use crate::capability::{self, Caps, Capability};
 use crate::engine::Engine;
+use crate::instruction::Command;
 use std::io;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8,8 +12,8 @@ pub enum Cond {
     NotExists(String),
 }
 
-/// 拦截后的内部步：bash 句法表面 → 本仓可逆 FS 实现（非真 shell）。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 图 SM 节点：分支（`If`）或受限叶子。写叶子经 [`substitute_fs`] → `Command`。
+#[derive(Debug, Clone, PartialEq)]
 pub enum Step {
     Write { path: String, content: String },
     Append { path: String, content: String },
@@ -34,11 +38,73 @@ pub enum Step {
     Rustc { src: String },
     /// 运行工作区内二进制 `runbin <name>`（需 Cap::Rust）。
     RunBin { name: String },
+    /// SQL **子语法**入口（ADR-0027/0028）；非 FS 指令替代。
+    SafeSql { stmt: crate::sql_subset::SafeSql },
+    /// 图分支边。
     If {
         cond: Cond,
         then_body: Vec<Step>,
         else_body: Vec<Step>,
     },
+}
+
+/// FS 写叶子 → 冻结指令（指令替代）。读/分支/Rust/SQL 返回 `None`。
+pub fn substitute_fs(step: &Step) -> Option<Command> {
+    match step {
+        Step::Write { path, content } => Some(Command::write(path.clone(), content.as_bytes().to_vec())),
+        Step::Append { path, content } => {
+            Some(Command::append(path.clone(), content.as_bytes().to_vec()))
+        }
+        Step::Edit {
+            path,
+            from,
+            to,
+            content,
+        } => Some(Command::edit(
+            path.clone(),
+            *from,
+            *to,
+            content.as_bytes().to_vec(),
+        )),
+        Step::Insert {
+            path,
+            after,
+            content,
+        } => Some(Command::insert(
+            path.clone(),
+            *after,
+            content.as_bytes().to_vec(),
+        )),
+        Step::Delete { path } => Some(Command::delete(path.clone())),
+        Step::Restore { path } => Some(Command::restore_path(path.clone())),
+        Step::Copy { src, dst } => Some(Command::copy_path(src.clone(), dst.clone())),
+        Step::Move { src, dst } => Some(Command::move_path(src.clone(), dst.clone())),
+        Step::Read { .. }
+        | Step::List
+        | Step::Rustc { .. }
+        | Step::RunBin { .. }
+        | Step::SafeSql { .. }
+        | Step::If { .. } => None,
+    }
+}
+
+fn exec_substituted(
+    engine: &mut Engine,
+    caps: &Caps,
+    index: usize,
+    step: &Step,
+) -> Result<u64, (usize, io::Error)> {
+    require_fs(caps, index)?;
+    let command = substitute_fs(step).ok_or_else(|| {
+        (
+            index,
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "FS leaf has no instruction substitution",
+            ),
+        )
+    })?;
+    engine.execute(command).map_err(|e| (index, e))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -273,8 +339,15 @@ fn parse_action(raw: &str) -> io::Result<Step> {
         "runbin" => Ok(Step::RunBin {
             name: one_path(arg, "runbin")?,
         }),
-        "sql" | "git" | "api" => Err(invalid(
-            "sql/git/api are not intercepted verbs; use External Adapter dialects later",
+        "sql" => {
+            if arg.is_empty() {
+                return Err(invalid("sql needs a rewind-safe statement"));
+            }
+            let stmt = crate::sql_subset::parse(arg)?;
+            Ok(Step::SafeSql { stmt })
+        }
+        "git" | "api" => Err(invalid(
+            "git/api are not intercepted verbs; use External Adapter dialects later",
         )),
         "bash" | "sh" | "zsh" | "python" | "python3" | "curl" | "wget" | "sudo" | "cargo" => {
             Err(invalid("shell escape rejected; use intercepted bash surface"))
@@ -410,55 +483,38 @@ fn run_steps(
     for (offset, step) in steps.iter().enumerate() {
         let index = base + offset;
         match step {
-            Step::Write { path, content } => {
-                require_fs(caps, index)?;
-                let seq = capability::fs_write(engine, path, content).map_err(|e| (index, e))?;
+            Step::Write { path, .. } => {
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("write\t{path}\t{seq}"));
             }
-            Step::Append { path, content } => {
-                require_fs(caps, index)?;
-                let seq = capability::fs_append(engine, path, content).map_err(|e| (index, e))?;
+            Step::Append { path, .. } => {
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("append\t{path}\t{seq}"));
             }
             Step::Edit {
-                path,
-                from,
-                to,
-                content,
+                path, from, to, ..
             } => {
-                require_fs(caps, index)?;
-                let seq = capability::fs_edit(engine, path, *from, *to, content)
-                    .map_err(|e| (index, e))?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("edit\t{path}\t{from}\t{to}\t{seq}"));
             }
-            Step::Insert {
-                path,
-                after,
-                content,
-            } => {
-                require_fs(caps, index)?;
-                let seq = capability::fs_insert(engine, path, *after, content)
-                    .map_err(|e| (index, e))?;
+            Step::Insert { path, after, .. } => {
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("insert\t{path}\t{after}\t{seq}"));
             }
             Step::Delete { path } => {
-                require_fs(caps, index)?;
-                let seq = capability::fs_delete(engine, path).map_err(|e| (index, e))?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("rm\t{path}\t{seq}"));
             }
             Step::Restore { path } => {
-                require_fs(caps, index)?;
-                let seq = capability::fs_restore(engine, path).map_err(|e| (index, e))?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("restore\t{path}\t{seq}"));
             }
             Step::Copy { src, dst } => {
-                require_fs(caps, index)?;
-                let seq = capability::fs_copy(engine, src, dst).map_err(|e| (index, e))?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("cp\t{src}\t{dst}\t{seq}"));
             }
             Step::Move { src, dst } => {
-                require_fs(caps, index)?;
-                let seq = capability::fs_move(engine, src, dst).map_err(|e| (index, e))?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("mv\t{src}\t{dst}\t{seq}"));
             }
             Step::Read { path } => {
@@ -480,6 +536,17 @@ fn run_steps(
                 require_rust(caps, index)?;
                 let out = run_bin(engine, name).map_err(|e| (index, e))?;
                 log.push(format!("runbin\t{name}\t{}", out.replace('\n', "\\n")));
+            }
+            Step::SafeSql { stmt } => {
+                require_sql(caps, index)?;
+                let seq = engine
+                    .exec_safe_sql(stmt, None)
+                    .map_err(|e| (index, e))?;
+                log.push(format!(
+                    "sql\t{}\t{}",
+                    crate::sql_subset::render(stmt).replace('\n', "\\n"),
+                    seq
+                ));
             }
             Step::If {
                 cond,
@@ -531,6 +598,17 @@ fn require_rust(caps: &Caps, index: usize) -> Result<(), (usize, io::Error)> {
         Err((
             index,
             io::Error::new(io::ErrorKind::PermissionDenied, "capability rust not open"),
+        ))
+    }
+}
+
+fn require_sql(caps: &Caps, index: usize) -> Result<(), (usize, io::Error)> {
+    if caps.allows(Capability::Sql) {
+        Ok(())
+    } else {
+        Err((
+            index,
+            io::Error::new(io::ErrorKind::PermissionDenied, "capability sql not open"),
         ))
     }
 }
@@ -675,6 +753,24 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn green_substitute_fs_write_leaf() {
+        let step = Step::Write {
+            path: "a.txt".into(),
+            content: "hi".into(),
+        };
+        let cmd = substitute_fs(&step).expect("write substitutes");
+        assert_eq!(cmd, Command::write("a.txt", b"hi".as_slice()));
+        assert!(substitute_fs(&Step::List).is_none());
+        assert!(substitute_fs(&Step::SafeSql {
+            stmt: crate::sql_subset::parse(
+                "INSERT INTO profile_meta (key, value_json) VALUES ('k', '{}')"
+            )
+            .unwrap()
+        })
+        .is_none());
+    }
 
     fn temp_engine() -> io::Result<(PathBuf, PathBuf, Engine)> {
         let nanos = SystemTime::now()

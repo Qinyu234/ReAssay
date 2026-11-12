@@ -4,6 +4,8 @@ use crate::monitor::{replay_internal_state, EventKind, Monitor, ReplayState, INS
 #[cfg(test)]
 use crate::monitor::DENIAL;
 use crate::record::Record;
+use crate::sql_exec::ProfileSqlExec;
+use crate::sql_subset::SafeSql;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,6 +15,7 @@ pub struct Engine {
     registry: Registry,
     monitor: Monitor,
     state_root: PathBuf,
+    sql: Option<Box<dyn ProfileSqlExec>>,
 }
 
 impl Engine {
@@ -26,7 +29,27 @@ impl Engine {
             registry: Registry::standard(),
             monitor,
             state_root: state,
+            sql: None,
         })
+    }
+
+    /// 挂上 ADR-0027 SQL 事件库（通常为 `reassay-sql::{SqliteStore,PgStore}` 桥）。
+    pub fn attach_sql(&mut self, sql: Box<dyn ProfileSqlExec>) {
+        self.sql = Some(sql);
+    }
+
+    pub fn exec_safe_sql(
+        &mut self,
+        stmt: &SafeSql,
+        project_id: Option<&str>,
+    ) -> io::Result<u64> {
+        match self.sql.as_mut() {
+            Some(sql) => sql.exec_safe_sql(stmt, project_id),
+            None => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "no SQL EventStore attached; open user log via reassay-sql",
+            )),
+        }
     }
 
     #[cfg(test)]
@@ -41,6 +64,7 @@ impl Engine {
             registry,
             monitor,
             state_root,
+            sql: None,
         }
     }
 

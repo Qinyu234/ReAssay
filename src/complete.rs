@@ -66,6 +66,7 @@ fn is_executable_line(line: &str) -> bool {
             | "restore"
             | "rustc"
             | "runbin"
+            | "sql"
     )
 }
 

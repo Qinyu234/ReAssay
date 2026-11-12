@@ -3,7 +3,7 @@ use crate::instruction::Command;
 use std::io;
 
 /// 第一版能力开放表。
-/// MCP 以 bash 句法交互、拦截自实现；sql/api 不进本 SM，走 External Adapter（ADR-0022）。
+/// MCP 以 bash 句法交互、拦截自实现；任意 sql/api 仍拒；**可回退 SQL 子集**见 ADR-0027。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
     Fs,
@@ -11,6 +11,8 @@ pub enum Capability {
     Model,
     /// 受控 `rustc` / `runbin`（工作区内编译运行，非自由 shell）。
     Rust,
+    /// 对预注册库（sqlite/pgsql）的 ADR-0027 白名单 SQL；与 FS 同级可挂，非强制。
+    Sql,
 }
 
 impl Capability {
@@ -19,6 +21,7 @@ impl Capability {
             Self::Fs => "fs",
             Self::Model => "model",
             Self::Rust => "rust",
+            Self::Sql => "sql",
         }
     }
 
@@ -27,9 +30,10 @@ impl Capability {
             "fs" => Ok(Self::Fs),
             "model" | "outbound" => Ok(Self::Model),
             "rust" | "rustc" => Ok(Self::Rust),
+            "sql" => Ok(Self::Sql),
             "git" => Err(invalid("git capability removed")),
-            "sql" | "pgsql" | "postgres" | "api" => Err(invalid(
-                "sql/api are not SM capabilities; use External Adapter dialects later",
+            "pgsql" | "postgres" | "api" => Err(invalid(
+                "raw pgsql/api are not SM capabilities; use reassay-sql backend + sql subset",
             )),
             _ => Err(invalid("unknown capability")),
         }
@@ -71,7 +75,12 @@ impl Caps {
 
     pub fn complete_open() -> Self {
         Self {
-            open: vec![Capability::Fs, Capability::Model, Capability::Rust],
+            open: vec![
+                Capability::Fs,
+                Capability::Model,
+                Capability::Rust,
+                Capability::Sql,
+            ],
         }
     }
 
@@ -197,10 +206,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_git_and_fake_sql_api_caps() {
+    fn rejects_git_and_raw_api_caps_allows_subset_sql() {
         assert!(Capability::parse("git").is_err());
-        assert!(Capability::parse("sql").is_err());
+        assert_eq!(Capability::parse("sql").unwrap(), Capability::Sql);
         assert!(Capability::parse("api").is_err());
+        assert!(Capability::parse("pgsql").is_err());
         assert!(Capability::parse("fs").is_ok());
         assert_eq!(Capability::parse("model").unwrap(), Capability::Model);
     }

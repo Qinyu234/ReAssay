@@ -135,11 +135,11 @@ mod tests {
     }
 
     #[test]
-    fn red_open_caps_from_list_rejects_git_and_sql() -> io::Result<()> {
+    fn red_open_caps_from_list_rejects_git_allows_subset_sql() -> io::Result<()> {
         let git_err = open_caps_from_list(&["git"]).expect_err("git must be rejected");
         assert_eq!(git_err.kind(), io::ErrorKind::InvalidInput);
-        let sql_err = open_caps_from_list(&["sql"]).expect_err("sql must be rejected");
-        assert_eq!(sql_err.kind(), io::ErrorKind::InvalidInput);
+        let caps = open_caps_from_list(&["sql"])?;
+        assert!(caps.allows(crate::capability::Capability::Sql));
         Ok(())
     }
 

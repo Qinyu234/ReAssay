@@ -1,0 +1,20 @@
+-- ReAssay SQL world (sqlite) — source of truth for migrate (ADR-0027)
+CREATE TABLE IF NOT EXISTS log_record (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('instruction','event','denial')),
+    project_id TEXT,
+    body_json TEXT NOT NULL,
+    ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE IF NOT EXISTS profile_meta (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS profile_trait (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    score REAL,
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    updated_at_seq INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_log_project ON log_record(project_id);

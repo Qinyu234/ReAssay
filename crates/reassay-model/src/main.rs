@@ -124,12 +124,12 @@ fn run() -> io::Result<()> {
             Ok(())
         }
         [_, cmd] if cmd == "tools-list" => {
-            let tools = mcp_tools::load_dir(mcp_tools::default_tools_dir())?;
+            let tools = mcp_tools::load_layered(mcp_tools::default_tools_root())?;
             println!("{}", serde_json::to_string_pretty(&mcp_tools::list_result(&tools)).unwrap());
             Ok(())
         }
         [_, cmd, root, name, args_json] if cmd == "tools-call" => {
-            let tools = mcp_tools::load_dir(mcp_tools::default_tools_dir())?;
+            let tools = mcp_tools::load_layered(mcp_tools::default_tools_root())?;
             let tool = mcp_tools::find(&tools, name).ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, format!("unknown tool {name}"))
             })?;

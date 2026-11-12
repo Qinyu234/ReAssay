@@ -1,12 +1,18 @@
-//! 从 `tools/*.json` 加载通用 MCP Tool 描述；`tools/call` → `x-reassay.bash` → 拦截 SM。
+//! 从 `data/fs/tools/{base,append}/*.json` 加载 MCP Tool；`tools/call` → `x-reassay.bash` → SM。
+//! 加载序：base → append（同名覆盖）。
 
 use reassay::capability::Caps;
 use reassay::engine::Engine;
 use reassay::machine;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+pub const TOOLS_REL: &str = "data/fs/tools";
+pub const TOOLS_BASE: &str = "base";
+pub const TOOLS_APPEND: &str = "append";
 
 #[derive(Debug, Clone)]
 pub struct McpTool {
@@ -26,15 +32,45 @@ pub struct CallResult {
     pub log: Vec<String>,
 }
 
-pub fn default_tools_dir() -> PathBuf {
-    // 从 crate 或仓库根找 tools/
-    for candidate in ["tools", "../tools", "../../tools"] {
+/// 仓库根下的 `data/fs/tools`。
+pub fn default_tools_root() -> PathBuf {
+    for candidate in [
+        TOOLS_REL,
+        &format!("../{TOOLS_REL}"),
+        &format!("../../{TOOLS_REL}"),
+    ] {
         let path = Path::new(candidate);
         if path.is_dir() {
             return path.to_path_buf();
         }
     }
-    PathBuf::from("tools")
+    PathBuf::from(TOOLS_REL)
+}
+
+pub fn default_tools_dir() -> PathBuf {
+    default_tools_root().join(TOOLS_BASE)
+}
+
+/// `base` 然后 `append`；同名工具后者覆盖。
+pub fn load_layered(root: impl AsRef<Path>) -> io::Result<Vec<McpTool>> {
+    let root = root.as_ref();
+    let mut by_name: BTreeMap<String, McpTool> = BTreeMap::new();
+    for layer in [TOOLS_BASE, TOOLS_APPEND] {
+        let dir = root.join(layer);
+        if !dir.is_dir() {
+            continue;
+        }
+        for tool in load_dir(&dir)? {
+            by_name.insert(tool.name.clone(), tool);
+        }
+    }
+    if by_name.is_empty() && !root.join(TOOLS_BASE).is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("tools root missing base: {}", root.display()),
+        ));
+    }
+    Ok(by_name.into_values().collect())
 }
 
 pub fn load_dir(dir: impl AsRef<Path>) -> io::Result<Vec<McpTool>> {
@@ -228,8 +264,8 @@ mod tests {
 
     #[test]
     fn loads_repo_tools_and_lists_mcp_shape() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools");
-        let tools = load_dir(&dir).unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/fs/tools");
+        let tools = load_layered(&root).unwrap();
         assert!(tools.iter().any(|t| t.name == "fs_write"));
         let listed = list_result(&tools);
         let arr = listed["tools"].as_array().unwrap();
@@ -240,8 +276,8 @@ mod tests {
 
     #[test]
     fn call_fs_write_via_bash_mapping() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools");
-        let tools = load_dir(&dir).unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/fs/tools");
+        let tools = load_layered(&root).unwrap();
         let tool = find(&tools, "fs_write").unwrap();
         let (root, mut engine) = temp_engine();
         let result = call(

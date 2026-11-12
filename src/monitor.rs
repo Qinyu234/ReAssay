@@ -85,6 +85,26 @@ pub fn replay_internal_state(
     monitor: &Monitor,
     workspace: &FsWorkspace,
 ) -> io::Result<ReplayState> {
+    let (state, world) = replay_world(monitor, None)?;
+    let mut state = state;
+    state.matched = world == workspace.snapshot()?;
+    Ok(state)
+}
+
+/// 仅按 instruction forward 重建世界（可选截断到 `through_seq`，含该 seq）。
+pub fn reconstruct_world_through(
+    monitor: &Monitor,
+    through_seq: Option<u64>,
+) -> io::Result<BTreeMap<String, Vec<u8>>> {
+    let (_, world) = replay_world(monitor, through_seq)?;
+    Ok(world)
+}
+
+/// 回放并校验每条 inverse∘forward；不与工作区比对。
+fn replay_world(
+    monitor: &Monitor,
+    through_seq: Option<u64>,
+) -> io::Result<(ReplayState, BTreeMap<String, Vec<u8>>)> {
     let mut state = ReplayState {
         instructions: 0,
         external_events: 0,
@@ -95,6 +115,9 @@ pub fn replay_internal_state(
     let mut world: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut tombstones: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     for record in monitor.records()? {
+        if through_seq.is_some_and(|limit| record.seq > limit) {
+            break;
+        }
         match record.kind.as_str() {
             INSTRUCTION => {
                 let (forward, inverse) = decode_pair(&record.payload)?;
@@ -118,8 +141,22 @@ pub fn replay_internal_state(
             _ => return Err(invalid("unknown record kind")),
         }
     }
-    state.matched = world == workspace.snapshot()?;
-    Ok(state)
+    Ok((state, world))
+}
+
+/// 指令可见世界 ⊆ 工作区快照（允许 rustc 产物等 log 外文件）。
+pub fn instruction_world_subset_of(
+    world: &BTreeMap<String, Vec<u8>>,
+    workspace: &FsWorkspace,
+) -> io::Result<bool> {
+    let snap = workspace.snapshot()?;
+    for (path, bytes) in world {
+        match snap.get(path) {
+            Some(have) if have == bytes => {}
+            _ => return Ok(false),
+        }
+    }
+    Ok(true)
 }
 
 pub fn parse_event(value: &str) -> io::Result<(EventKind, String, String)> {
