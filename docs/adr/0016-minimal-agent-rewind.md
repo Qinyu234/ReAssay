@@ -4,7 +4,7 @@
 
 ## 背景
 
-依据：G1（A/B First）、G2（Sufficient Reversibility）、G3、Non-goal 1 / 4 / 5 / 6；[`../12-evaluation-criteria.md`](../12-evaluation-criteria.md)；[`0015-build-or-reuse.md`](0015-build-or-reuse.md)。用户要求开发计划后落地「最小 agent + 可回溯」。0015 冻结 12 指令引擎演进；本切片**不新增指令种类**，只在其上挂薄环。不做 GUI、不做 model 环、不引入第二运行时。
+依据：G1（A/B First）、G2（Sufficient Reversibility）、G3、Non-goal 1 / 4 / 5 / 6；[`../12-evaluation-criteria.md`](../12-evaluation-criteria.md)；[`0015-build-or-reuse.md`](0015-build-or-reuse.md)。用户要求落地「最小 agent + 可回溯」。本切片**不新增指令种类**，只在既有指令面上挂薄环。本文件范围不做 model 环、不引入第二运行时；**不做本夹具自带 GUI**（产品 session UI / Tauri 选型见 0018 面与 [`0035`](0035-desktop-shell.md)，不属本切片复活 diff 仪表盘）。
 
 举证：无 scripted 执行环则无法在子树上试错；无 checkpoint/restore 则 G2「恢复到适当历史再开实验」不可判定；二者都是限制入口，不是功能堆砌。
 
@@ -19,4 +19,4 @@
 
 - 好处：G1/G2 有可跑闭环；agent 可撤（删模块与 CLI 分支）；依赖面仍为零。
 - 代价：无自动规划；restore 以新指令补偿而非时间旅行删史；大世界快照占盘。
-- 覆盖：扩展 0015 的执行线至「agent 试错 + 回溯 + trial」，不复活 STOP 项（UI / Wails / 多语言端口）。
+- 覆盖：扩展 0015 执行线至「夹具试错 + 回溯 + trial」；不复活 STOP（diff 仪表盘 / Wails / Electron / 多语言端口）。

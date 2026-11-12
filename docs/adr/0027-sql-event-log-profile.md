@@ -8,8 +8,11 @@ G2/G3、[`0019`](0019-event-instruction-stream.md)、[`0025`](0025-append-only-l
 
 ## 决定
 
-1. **用户树（运行期，不入库）**：`user/profile/`＝人格分析投影；`user/projects/<id>/`＝项目工作子树。权威 profile 行在已挂接的 SQL 库；目录可有导出文件。
-2. **复原脊梁**＝同一 append-only 表 `log_record(seq, kind, project_id, body_json)`；`kind∈{instruction,event,denial}`。instruction 的 `body_json` 含 `forward`+`inverse`（FS 命令或 **安全 SQL 对**）。禁止用户 SQL 改 `log_*`。jsonl 仍可作未挂库时的兼容落盘。
+1. **用户树（运行期，不入库）**  
+   - **账户布局（现码主路径）**：`user/accounts/<id>/profile/` · `user/accounts/<id>/projects/<名>/`（Euler6 / UI / `account.rs`）。  
+   - **扁平投影（`user_layout`）**：亦可直接开 `user/profile/` + `user/projects/<id>/`（无账户前缀的便利根）。  
+   - 权威 profile 行在已挂接的 SQL 库；目录可有导出文件。
+2. **复原脊梁**＝同一 append-only 表 `log_record(seq, kind, project_id, body_json)`；`kind∈{instruction,event,denial}`。instruction 的 `body_json` 含 `forward`+`inverse`（FS 命令或 **安全 SQL 对**）。禁止用户 SQL **改** `log_*`。**读 log**＝DQL 现场组装（`SELECT … FROM log_record WHERE …`），不设预设查询场景。jsonl 仍可作未挂库时的兼容落盘。
 3. **预注册后端**：Filesystem（已采用）· **SQLite** · **PostgreSQL**。后两者同构 schema（JSON＝TEXT/JSONB）。部署择一挂接，不强制双开。核心零依赖只定子集；执行在 `reassay-sql`。
 4. **先按族分类，再谈回退**（`SqlFamily`）：  
 

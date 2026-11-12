@@ -1,0 +1,82 @@
+﻿{{define "step"}}
+<section class="panel step-panel">
+  <div class="panel-head">
+    <h2>Step replay</h2>
+    <span class="sub">STEP {{.Index}} / {{.Last}}{{if .IsLatest}} · LATEST{{end}}</span>
+  </div>
+
+  <div class="panel-body">
+    <div class="step-kicker">
+      tick {{.Index}} <span class="sep">·</span> {{.At}} <span class="sep">·</span>
+      <code title="{{.ID}}">{{.ID}}</code>
+      {{if .IsLatest}}<span class="chip neutral">latest</span>{{end}}
+    </div>
+    <p class="step-sub">
+      {{len .Changes}} changed paths <span class="sep">·</span>
+      {{.Tracked}} tracked paths <span class="sep">·</span>
+      parent <code>{{.Parent}}</code> <span class="sep">·</span> {{.Origin}}
+    </p>
+    <p class="seek-path">
+      <span class="stage-chip">seek</span>
+      nearest checkpoint <code>{{.Seek.Anchor}}</code>
+      → <strong>{{.Seek.Dir}}</strong> {{.Seek.Steps}} step(s) → frame {{.Seek.Target}}
+      <span class="muted">· two-way replay, never a lookup table</span>
+    </p>
+
+    <div class="changed">
+      <div class="changed-head">
+        <h3>Changed paths <span class="count">{{len .Changes}}</span></h3>
+        <span class="hint">Recorded at write time in the forward column — not recomputed.</span>
+      </div>
+      {{range .Changes}}
+      <div class="change-row">
+        <span class="chip {{.Kind}}">{{.Kind}}</span>
+        <span class="path">{{.Path}}</span>
+        <code>{{.Blob}}</code>
+      </div>
+      {{else}}
+      <div class="empty">No path changed at this frame.</div>
+      {{end}}
+    </div>
+
+    <div class="evidence">
+      <div class="changed-head">
+        <h3>Evidence <span class="count">{{len .Evidence}}</span></h3>
+        <span class="hint">Pinned to this step. Read-only.</span>
+      </div>
+      {{range .Evidence}}
+      <div class="ev-row">
+        <span class="tag {{.Kind}}">{{.Kind}}</span>
+        <span class="ev-label">{{.Label}}</span>
+        <span class="ev-detail">{{.Detail}}</span>
+        <span class="ev-at">{{.At}}</span>
+      </div>
+      {{else}}
+      <div class="empty">No evidence recorded for this step.</div>
+      {{end}}
+    </div>
+  </div>
+
+  <footer class="scrub">
+    <div class="scrub-ctrl">
+      <button class="ctrl" type="button" title="Previous step (←)" aria-label="Previous step"
+              hx-get="/ui/step?i={{.Prev}}" hx-target="#step" hx-swap="innerHTML">◀</button>
+      <button class="ctrl" type="button" title="Next step (→)" aria-label="Next step"
+              hx-get="/ui/step?i={{.Next}}" hx-target="#step" hx-swap="innerHTML">▶</button>
+      <input class="range" type="range" name="i" min="0" max="{{.Last}}" value="{{.Index}}"
+             aria-label="Snapshot timeline"
+             hx-get="/ui/step" hx-trigger="change" hx-target="#step" hx-swap="innerHTML">
+      <span class="counter">{{.Index}} / {{.Last}}</span>
+    </div>
+    <div class="strip" role="group" aria-label="Steps of the snapshot chain">
+      {{range .Cells}}<button class="cell {{if .Current}}on{{end}}" type="button"
+        aria-label="Step {{.Index}}" title="Step {{.Index}}"
+        hx-get="/ui/step?i={{.Index}}" hx-target="#step" hx-swap="innerHTML"></button>{{end}}
+    </div>
+    <div class="scrub-hint">
+      <span>Each cell is one snapshot. Asynchronous fragment swaps; the timeline never writes history.</span>
+      <span><kbd>←</kbd><kbd>→</kbd> step</span>
+    </div>
+  </footer>
+</section>
+{{end}}

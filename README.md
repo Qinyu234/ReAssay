@@ -6,19 +6,20 @@
 
 | 树 | 含义 |
 |---|---|
-| `src/` | Kernel · FS/SQL 指令 · 四语言 compiler 预替换 · 用户布局 |
+| `src/` | Kernel · FS/SQL 指令 · 语言 compiler 预替换 · 用户布局；REUSE 旁侧 `*.reuse/`（[`src/REUSE.md`](src/REUSE.md)，含落地/契约状态） |
 | `crates/` | `reassay-model` · `reassay-sql` |
 | `data/fs/` | FS 工具 JSON（`tools/base`·`append`） |
 | `data/sql/` | SQL schema |
-| `docs/` | ADR |
-| `user/` | 运行期（gitignore）：账户 · 工作区 · session |
+| `docs/` | ADR；术语消歧见 [`docs/01-prd.md`](docs/01-prd.md) |
+| `user/` | 运行期（gitignore）：`accounts/<id>/{profile,projects}` |
+| `web/` | Assay/Edit/Brief/Session；设计快照 `web/design/go-static/`（git `d5f4cf9`） |
 
 ## 三层（0031 / 0033）
 
 | 层 | 含义 |
 |---|---|
 | **Kernel** | 工作区状态变化的统一控制与验证 |
-| **Protected** | **FS · SQL** + **compiler.{rust,go,py,ts}**（文件/SQL **预替换**→安全指令）；Full Contract |
+| **Protected** | **FS · SQL**（基元）+ **语言 compiler 预替换适配器**；Full |
 | **External** | **Emitter · Listener**；Event Only（event 必，log 按需） |
 
 ```
@@ -32,18 +33,20 @@ Protected    External
  Full          Event Only
 ```
 
-\* `pre_substitute`：源文件（+可选 SQL）先换成 FS/SQL 叶子；rust 再挂 `rustc`/`runbin`。
+\* `pre_substitute`：源→FS/SQL 叶子；**仅 rust** 再挂 `rustc`/`runbin`；go/py/ts 只落源。Bus/HLC 全入流＝目标；现况见 [`0030`](docs/adr/0030-kernel-meta-registry.md)。
 
-Kernel 基础验收：forward/backward 指令重构 · 篡改后复原失败 · `copy_workspace_at(seq)` 时间点复制。
+Kernel 基础验收：forward/backward 重构 · 篡改后复原失败 · `copy_workspace_at(seq)`。
 
-元注册 [`0030`](docs/adr/0030-kernel-meta-registry.md) · 分区 [`0033`](docs/adr/0033-kernel-zones-registry.md) · 复用边界 [`0032`](docs/adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md)。
+Euler_6：k=6；上界 **4032** 倍延拓；profile → `user/accounts/.../profile/`（非保护区）。MCP `message` + `mcp-run`。
+
+UI：三脸 + Session；`cargo run -p reassay-model -- ui` → `http://127.0.0.1:8787`。排期提案 [`ROADMAP.md`](ROADMAP.md)。桌面壳＝**Tauri 选型**（[`0035`](docs/adr/0035-desktop-shell.md)）；脚手架未建。
 
 ## 开发
 
 ```bash
 cargo test --workspace
 powershell -File ./scripts/quality.ps1
-cargo run -p reassay-model -- tools-list
+cargo run -p reassay-model -- ui
 ```
 
 文档 ≤4096B。索引 [`docs/README.md`](docs/README.md)。MIT。

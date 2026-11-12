@@ -1,3 +1,5 @@
+//! REUSE 旁侧：[`fs_workspace.reuse/`](../fs_workspace.reuse/)（whiteout 契约摘要）。
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;

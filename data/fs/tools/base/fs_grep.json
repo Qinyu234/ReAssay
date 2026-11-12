@@ -1,0 +1,19 @@
+{
+  "name": "fs_grep",
+  "description": "Search file contents in the current workspace (intercepted: grep PATTERN [GLOB]).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "pattern": { "type": "string", "description": "Literal needle" },
+      "glob": { "type": "string", "description": "Optional path glob" }
+    },
+    "required": ["pattern"]
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false
+  },
+  "x-reassay": {
+    "bash": "grep {pattern}"
+  }
+}

@@ -109,9 +109,9 @@ pub fn run_round(
     }
 
     let rate = select_rate(req, &existing)?;
-    let bids = collect_session_bids(engine, &req.dialogue, rate)?;
+    let bids = collect_session_bids(engine, &req.dialogue, &rate)?;
     let pick = greedy::score_sessions(
-        rate,
+        &rate,
         &bids,
         &req.user,
         req.budget_micro_usd,
@@ -134,7 +134,7 @@ pub fn run_round(
         api_blocks
     };
     let assistant = completer.complete(
-        rate,
+        &rate,
         &send_blocks,
         &req.user,
         req.api_user_id.as_deref(),
@@ -203,10 +203,7 @@ fn collect_session_bids(
     Ok(bids)
 }
 
-fn select_rate(
-    req: &RoundRequest,
-    existing: &[message::Block],
-) -> io::Result<&'static ModelRate> {
+fn select_rate(req: &RoundRequest, existing: &[message::Block]) -> io::Result<ModelRate> {
     match &req.model {
         ModelSelect::Id(id) => pricing::find(id).ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, format!("unknown model {id}"))
@@ -229,8 +226,8 @@ fn select_rate(
     }
 }
 
-pub fn list_catalog() -> Vec<&'static ModelRate> {
-    pricing::catalog().iter().collect()
+pub fn list_catalog() -> Vec<ModelRate> {
+    pricing::catalog()
 }
 
 pub fn explain_match(req: &MatchRequest) -> Option<ModelMatch> {

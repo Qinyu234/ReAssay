@@ -1,4 +1,5 @@
 //! 鉴权**模板**：Kernel 定形；参数由子模块（FS/SQL…）提供后再实例化。
+//! REUSE 旁侧：[`auth.reuse/`](auth.reuse/)（authorityChain / 注入式 resolver）。
 
 use crate::capability::{Caps, Capability, PermissionId};
 use std::io;

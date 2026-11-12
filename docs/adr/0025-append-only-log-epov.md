@@ -19,7 +19,7 @@
    - 谁可 append 何种记录：指令须过 `Registry` + 鉴权；能力外效应须过 `Caps`；拒绝亦 `denial` 入流。  
    - 注册 ≠ 授权；默认拒绝。无「compiler 豁免写」。  
    - `permission_id` 走消息/事件；厂商 API 的 `user_id` 与之**无关**（不得互填）。  
-   - Context 构建完后，outbound 只过「是否允许本次调用」：`Caps::Model` + **`CallBinding{permission_id, api_id}`**（二者关联；后续解析指令执行仍对照此绑定）。与 transcript `message::Role` 解耦。
+   - Context 构建完后，outbound 只过「是否允许本次调用」：`Caps::Model` + `permission_id`（与厂商 API `user_id` 解耦）。**`CallBinding{permission_id, api_id}`＝目标形，代码尚未落地类型**；现况用 `PermissionId` 走消息/事件。与 transcript `message::Role` 解耦。
 4. **Ordering（次序）**  
    - 流上总序＝因果与模式源；instruction 与 event 同序同居，不拆第二时间线。  
    - 完成双同步等固定顺序路径不得打乱相对序语义（见 0020）。

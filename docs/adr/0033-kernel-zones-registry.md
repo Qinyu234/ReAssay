@@ -20,13 +20,20 @@ Protected    External
  Full         Event Only
 ```
 
+与 0031 对齐：FS/SQL＝受保护**基元**；语言 compiler＝预替换**适配器**，不另起世界语义。
+
 ## 决定
 
 1. **Kernel**：工作区状态变化的统一控制与验证。Log append-only，≠FS。  
-2. **Protected**：**FS、SQL** + **`compiler.{rust,go,py,ts}`**；契约 **Full**。  
-3. **Compiler**：调用时 **预替换** 为 FS 写（rust 另含 `rustc`/`runbin`）及可选 SQL 子语法；不 exec 真 shell。  
+2. **Protected**：**FS、SQL**（entity **基元**）+ **`compiler.{rust,go,py,ts}`**（适配器）；契约 **Full**。  
+3. **Compiler 预替换**（`kernel/compilers.rs::pre_substitute`）：  
+   - 四语均：源文件 → `Write`（+可选 SQL 子语法）；不 exec 真 shell。  
+   - **仅 Rust**：另附 `rustc` / `runbin`。  
+   - **Go / Py / Ts**：现状只落源；若需跑，由 External event 记账（调用方），不假装有宿主编译动词。  
 4. **External**：**Emitter、Listener**；契约 **Event Only**。  
-5. **注册件**：`register_protected` / `register_external`；`gate_instruction` / `emit_event`。
+5. **注册件**：`register_protected` / `register_external`；`gate_instruction` / `emit_event`。  
+6. **Agent 框架**：预搭建 entity（基元之上组合）；默认完全权限、可改——不另起内核。≠ `agent.rs` AB 夹具。  
+7. **≠ 流水线 compiler**：context/model/command（0029）是另一套词；见 [`../01-prd.md`](../01-prd.md) 术语表。
 
 ## 验收（Kernel 基础）
 
@@ -37,4 +44,6 @@ Protected    External
 ## 后果
 
 - 落点：`src/kernel/{registry,compilers,timetravel,event,validation,…}` · `src/account`。  
+- Euler_6＝幂和猜想 k=6；limit＝4032 倍延拓 + 步内动态模筛；profile 落 `user/accounts/<id>/profile/`（非保护区）。  
+- UI：Assay/Edit/Brief（设计复活）+ Session；`reassay-model ui`；桌面壳见 [`0035`](0035-desktop-shell.md)；排期 [`../../ROADMAP.md`](../../ROADMAP.md)。  
 - 流水线编译器草稿仍可仅占 Bus 端点。

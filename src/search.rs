@@ -1,0 +1,204 @@
+//! 当前世界 `grep` / `glob`。
+//! 历史：正式＝对 `log_record` 现场 SQL；jsonl 兜底见 `kernel::query` / `logq`。
+
+use crate::engine::Engine;
+use crate::fs_workspace::FsWorkspace;
+use crate::kernel::{self, LogHit};
+use std::io;
+
+pub const MAX_HITS: usize = 500;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrepHit {
+    pub path: String,
+    pub line: u32,
+    pub text: String,
+}
+
+/// 简单 glob：`*` / `?`；`**`＝跨段。
+pub fn glob_match(pattern: &str, path: &str) -> bool {
+    glob_match_rec(pattern.as_bytes(), path.as_bytes())
+}
+
+fn glob_match_rec(pat: &[u8], text: &[u8]) -> bool {
+    let mut pi = 0;
+    let mut ti = 0;
+    while pi < pat.len() {
+        match pat[pi] {
+            b'*' if pi + 1 < pat.len() && pat[pi + 1] == b'*' => {
+                let rest = &pat[pi + 2..];
+                let rest = if rest.first() == Some(&b'/') {
+                    &rest[1..]
+                } else {
+                    rest
+                };
+                if rest.is_empty() {
+                    return true;
+                }
+                let mut t = ti;
+                loop {
+                    if glob_match_rec(rest, &text[t..]) {
+                        return true;
+                    }
+                    if t >= text.len() {
+                        return false;
+                    }
+                    t += 1;
+                }
+            }
+            b'*' => {
+                pi += 1;
+                if pi == pat.len() {
+                    return !text[ti..].contains(&b'/');
+                }
+                while ti <= text.len() {
+                    if glob_match_rec(&pat[pi..], &text[ti..]) {
+                        return true;
+                    }
+                    if ti == text.len() || text[ti] == b'/' {
+                        break;
+                    }
+                    ti += 1;
+                }
+                return false;
+            }
+            b'?' => {
+                if ti >= text.len() || text[ti] == b'/' {
+                    return false;
+                }
+                pi += 1;
+                ti += 1;
+            }
+            c => {
+                if ti >= text.len() || text[ti] != c {
+                    return false;
+                }
+                pi += 1;
+                ti += 1;
+            }
+        }
+    }
+    ti == text.len()
+}
+
+pub fn glob_workspace(ws: &FsWorkspace, pattern: &str) -> io::Result<Vec<String>> {
+    let mut out = Vec::new();
+    for path in ws.list()? {
+        if glob_match(pattern, &path) {
+            out.push(path);
+        }
+    }
+    Ok(out)
+}
+
+pub fn grep_workspace(
+    ws: &FsWorkspace,
+    needle: &str,
+    path_glob: Option<&str>,
+) -> io::Result<Vec<GrepHit>> {
+    if needle.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "grep needle required",
+        ));
+    }
+    let mut hits = Vec::new();
+    for path in ws.list()? {
+        if let Some(g) = path_glob {
+            if !glob_match(g, &path) {
+                continue;
+            }
+        }
+        let Ok(body) = ws.read(&path) else {
+            continue;
+        };
+        for (i, line) in body.lines().enumerate() {
+            if line.contains(needle) {
+                hits.push(GrepHit {
+                    path: path.clone(),
+                    line: (i + 1) as u32,
+                    text: truncate(line, 200),
+                });
+                if hits.len() >= MAX_HITS {
+                    return Ok(hits);
+                }
+            }
+        }
+    }
+    Ok(hits)
+}
+
+/// 问 Kernel log（非 timeline 世界重建）。
+pub fn log_query_engine(
+    engine: &Engine,
+    needle: &str,
+    from_seq: Option<u64>,
+    to_seq: Option<u64>,
+) -> io::Result<Vec<LogHit>> {
+    kernel::query_log(engine.state_dir(), needle, from_seq, to_seq)
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        s.to_string()
+    } else {
+        format!("{}…", &s[..max])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::instruction::Command;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_engine() -> (std::path::PathBuf, Engine) {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("reassay-search-{nanos}-{seq}"));
+        fs::create_dir_all(&dir).unwrap();
+        let engine = Engine::open(&dir).unwrap();
+        (dir, engine)
+    }
+
+    #[test]
+    fn glob_star_and_qmark() {
+        assert!(glob_match("*.rs", "euler6.rs"));
+        assert!(!glob_match("*.rs", "a/b.rs"));
+        assert!(glob_match("**/*.rs", "a/b.rs"));
+        assert!(glob_match("a?c", "abc"));
+    }
+
+    #[test]
+    fn green_grep_glob_and_log_query() {
+        let (dir, mut engine) = temp_engine();
+        let state = engine.state_dir().to_path_buf();
+        engine
+            .execute(Command::write("a.txt", b"hello alpha\n".to_vec()))
+            .unwrap();
+        engine
+            .execute(Command::write("b.txt", b"gamma\n".to_vec()))
+            .unwrap();
+
+        let g = grep_workspace(engine.workspace(), "hello", None).unwrap();
+        assert_eq!(g.len(), 1);
+        assert_eq!(g[0].path, "a.txt");
+
+        let paths = glob_workspace(engine.workspace(), "*.txt").unwrap();
+        assert_eq!(paths, vec!["a.txt".to_string(), "b.txt".to_string()]);
+
+        let hits = log_query_engine(&engine, "alpha", None, None).unwrap();
+        assert!(!hits.is_empty());
+        assert!(hits.iter().any(|h| h.kind == "instruction"));
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(state);
+    }
+}

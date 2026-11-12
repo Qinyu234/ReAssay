@@ -4,18 +4,19 @@
 
 ## 背景
 
-G1–G4、Non-goal 1/2/5/6；0015–0017。产品 agent≠scripted 夹具；须 compiler + model + MCP，挂 [`0019`](0019-event-instruction-stream.md) 流。`agent.rs`＝AB 夹具。
+G1–G4、Non-goal 1/2/5/6；0015–0017。产品 agent≠scripted 夹具；须 compiler + model + MCP，挂 [`0019`](0019-event-instruction-stream.md) 流。`agent.rs`＝AB 夹具。用户钉死：FS/SQL＝entity **基元**；本三块＝**预搭建的 agent 框架 entity**，默认完全权限、可改。
 
 ## 决定
 
-1. **三块**  
+1. **定位**：Agent 框架＝用 FS·SQL 基元预先搭建的 entity（非第二内核）；Caps 默认真全开，运行期可收紧/改写。≠ `agent.rs` AB 夹具（0016）。  
+2. **三块**（流水线；≠ 0033 语言预替换）  
    - **Compiler**：FS 消息块→有界上下文（0020）；greedy 单对话截断；无网络。  
    - **Model**：块进出；外发＝event；完成双同步（0020）；重放拒外发。边车 `reassay-model`。  
    - **MCP**：message + **拦截式 bash→可逆 FS**（0022）；无重型 `rmcp`。  
-2. **抄代码**：准抄协议/信封/HTTP JSON；不准搬第二运行时或框架目录。  
-3. **仓**：核心零依赖；model 依赖不回流。  
-4. **非目标**：通用框架、插件市场、选优、GUI。
+3. **抄代码**：准抄协议/信封/HTTP JSON；契约旁侧 `src/*.reuse/`；不准搬第二运行时。  
+4. **仓**：核心零依赖；model 依赖不回流。  
+5. **非目标**：通用框架产品、插件市场、选优、diff 仪表盘；把框架冻成不可改黑盒。极简单 session UI 与 Tauri 选型另见产品面 / 0035。
 
 ## 后果
 
-三块可换以便 G1；须防绕过 `Engine`。0016 降为夹具。
+三块可换以便 G1；须防绕过 `Engine`。0016 降为夹具。与 [`0030`](0030-kernel-meta-registry.md) entity 口径一致。

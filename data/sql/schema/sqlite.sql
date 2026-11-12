@@ -18,3 +18,4 @@ CREATE TABLE IF NOT EXISTS profile_trait (
     updated_at_seq INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_log_project ON log_record(project_id);
+-- 读历史：对 log_record 现场拼 SELECT（DQL）；不设预设查询场景。

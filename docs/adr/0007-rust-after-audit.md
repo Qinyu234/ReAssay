@@ -12,7 +12,7 @@
 
 维持 [`0006-rust.md`](0006-rust.md) 的 Rust 选型，不回迁 Go + htmx，不恢复旧 `go/` 文件，不新建归档。
 
-只继承概念与测试策略：唯一指令门、可逆对构造器、append-only 链与哈希校验、内容寻址、单写者、CAS、配对判据、fuzz / 变异 / 对抗 / 压力门。所有继承项必须按当前 PRD 重新设计，尤其补上零外发重放、事件流状态、provider 契约快照和形式化验证。
+只继承概念与测试策略：唯一指令门、可逆对构造器、append-only 链、内容寻址叙事、单写者、CAS、配对判据、fuzz / 变异 / 对抗 / 压力门。**哈希链 / whiteout**＝REUSE 契约旁侧（`src/*.reuse/`）；现码 jsonl 已落地耐撕，`prevHash`/`verifyChain` 尚未写入 `record.rs`。所有继承项须按当前 PRD 重设计，尤其零外发重放与事件流状态。
 
 ## 后果
 

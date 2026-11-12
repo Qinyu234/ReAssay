@@ -1,3 +1,5 @@
+//! REUSE 旁侧：[`checkpoint.reuse/`](../checkpoint.reuse/)（WorldBackend 形状）。
+
 use crate::engine::Engine;
 use crate::instruction::Command;
 use crate::trial::{self, World};

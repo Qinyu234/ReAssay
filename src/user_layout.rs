@@ -1,4 +1,5 @@
-//! 用户空间布局（ADR-0027）：`user/profile/` + `user/projects/<id>/`。
+//! 用户空间扁平投影（ADR-0027）：`user/profile/` + `user/projects/<id>/`。
+//! 账户主路径见 `account.rs`：`user/accounts/<id>/{profile,projects}/`。
 //! 运行期数据；默认 gitignore。
 
 use std::fs;

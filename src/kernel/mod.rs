@@ -2,30 +2,38 @@
 //!
 //! ```text
 //! Kernel
-//!   Registry / Auth / HLC
+//!   Registry / Auth / HLC / Danger‡
 //!   Event / Reversibility
 //!   Validation / Time Travel
 //!            |
 //!     +------+------+
 //!     |             |
 //! Protected      External
-//!  FS·SQL        Emitter·Listener
+//!  FS·SQL†       Emitter·Listener
 //!  compilers*    Event Only
 //!  Full
 //! ```
+//! † entity 基元；Agent 框架＝其上预搭建 entity（全权可改）。  
+//! ‡ 危险销毁五步授权（ADR-0034）；审计不含残骸。  
 //! \* rust/go/py/ts：`pre_substitute` → FS/SQL 指令（见 `compilers`）。
 
 pub mod auth;
 pub mod bus;
 pub mod compilers;
+pub mod danger;
 pub mod event;
 pub mod hlc;
+pub mod query;
 pub mod registry;
 pub mod reverse;
 pub mod timetravel;
 pub mod validation;
 
 pub use auth::{AuthParams, AuthTemplate};
+pub use danger::{
+    audit_execution, draft_risk, verify_commitment, Commitment, CommitmentModality, DangerAudit,
+    DangerAuthorization, DangerRequest, DangerTarget, RiskReport,
+};
 pub use bus::{Bus, Endpoint, Envelope};
 pub use compilers::{pre_substitute, Lang, PreSubstitute};
 pub use event::{refuse_instruction_if_event_only, record_event, EventReceipt};
@@ -36,6 +44,7 @@ pub use timetravel::{
     assert_instruction_rebuild, assert_restore_fails_after_tamper, copy_workspace_at,
     reconstruct_at, tamper_instruction, TamperSide,
 };
+pub use query::{query_log, LogHit};
 pub use validation::{validate_engine, validate_log, ValidationReport};
 
 use crate::capability::Caps;
@@ -74,6 +83,41 @@ impl Kernel {
         self.auth.admit(caps, params)
     }
 
+    /// 危险销毁：步骤 2 风险清单（ADR-0034）；不含待毁正文。
+    pub fn danger_risk(&self, request: &DangerRequest) -> RiskReport {
+        let _ = self;
+        draft_risk(request)
+    }
+
+    /// 危险销毁：步骤 4 验证承诺绑定。
+    pub fn danger_verify(
+        &mut self,
+        request: &DangerRequest,
+        risk: &RiskReport,
+        commitment: &Commitment,
+    ) -> std::io::Result<DangerAuthorization> {
+        let mut auth = verify_commitment(request, risk, commitment, None)?;
+        auth.hlc = Some(self.hlc.tick());
+        Ok(auth)
+    }
+
+    /// 危险销毁：步骤 5 审计留痕（无残骸）；记 outbound event。
+    pub fn danger_audit_emit(
+        &mut self,
+        auth: &DangerAuthorization,
+        ok: bool,
+        note: &str,
+    ) -> std::io::Result<(DangerAudit, EventReceipt)> {
+        let audit = audit_execution(auth, ok, note, None);
+        let receipt = self.emit_event(
+            "kernel",
+            EventKind::Outbound,
+            "danger/audit",
+            &audit.wire_payload(),
+        )?;
+        Ok((audit, receipt))
+    }
+
     pub fn tick(&mut self) -> HlcStamp {
         self.hlc.tick()
     }
@@ -104,6 +148,16 @@ impl Kernel {
 
     pub fn validate(&self) -> std::io::Result<ValidationReport> {
         validate_log(&self.log_root, None)
+    }
+
+    /// 扫 Kernel log：哪条 seq/kind 的 payload 含关键词（A/B 轻量历史问询）。
+    pub fn query_log(
+        &self,
+        needle: &str,
+        from_seq: Option<u64>,
+        to_seq: Option<u64>,
+    ) -> std::io::Result<Vec<LogHit>> {
+        query_log(&self.log_root, needle, from_seq, to_seq)
     }
 
     /// 指令级重构（forward 流）；可选截断到 seq。

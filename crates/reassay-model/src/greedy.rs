@@ -16,9 +16,9 @@ pub struct MatchRequest {
     pub region: Option<Region>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ModelMatch {
-    pub rate: &'static ModelRate,
+    pub rate: ModelRate,
     pub cost_micro_usd: u64,
 }
 
@@ -27,7 +27,7 @@ pub fn match_model(req: &MatchRequest) -> Option<ModelMatch> {
         .input_tokens
         .saturating_add(req.expected_output_tokens);
     catalog()
-        .iter()
+        .into_iter()
         .filter(|rate| req.endpoint.map_or(true, |e| e == rate.endpoint))
         .filter(|rate| req.source.map_or(true, |s| s == rate.source()))
         .filter(|rate| match req.region {
@@ -35,10 +35,13 @@ pub fn match_model(req: &MatchRequest) -> Option<ModelMatch> {
             Some(region) => rate.region() == region || rate.region() == Region::Global,
         })
         .filter(|rate| rate.context_tokens >= need)
-        .map(|rate| ModelMatch {
-            rate,
-            cost_micro_usd: rate
-                .estimate_round_micro_usd(req.input_tokens, req.expected_output_tokens),
+        .map(|rate| {
+            let cost_micro_usd = rate
+                .estimate_round_micro_usd(req.input_tokens, req.expected_output_tokens);
+            ModelMatch {
+                rate,
+                cost_micro_usd,
+            }
         })
         .filter(|m| m.cost_micro_usd <= req.budget_micro_usd)
         .min_by_key(|m| m.cost_micro_usd)
@@ -455,8 +458,15 @@ fn tokens_of(blocks: &[Block]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pricing::find;
+    use crate::pricing::{find, reload_catalog, sync_default, default_db_path};
     use reassay::message::Role;
+
+    fn ensure_pricing() {
+        if !default_db_path().exists() {
+            sync_default().expect("pricing-sync");
+        }
+        let _ = reload_catalog();
+    }
 
     fn block(dialogue: &str, seq: u64, role: Role, body: &str) -> Block {
         Block {
@@ -469,7 +479,10 @@ mod tests {
 
     #[test]
     fn picks_session_with_best_prefix_hit_not_two_times_fresh() {
-        let rate = find("gpt-4o").unwrap();
+        ensure_pricing();
+        let rate = find("gpt-5.4")
+            .or_else(|| find("gpt-5.5"))
+            .expect("openai chat model in feed");
         let history = vec![
             block("s1", 1, Role::System, &"p".repeat(400)),
             block("s1", 2, Role::User, &"u".repeat(400)),
@@ -499,7 +512,7 @@ mod tests {
                 baseline_tokens: history_tokens,
             },
         ];
-        let pick = pick_session(rate, &bids, "next", 50_000_000).unwrap();
+        let pick = pick_session(&rate, &bids, "next", 50_000_000).unwrap();
         assert_eq!(pick.session_id, "session1");
         assert_eq!(pick.choice, DialogueChoice::Reuse);
         assert_eq!(pick.prefix, PrefixGuess::Hit);
@@ -524,15 +537,16 @@ mod tests {
     /// 对照 ADR-0023：核心字节预算只答「能不能塞」；session 边车答「哪条最便宜」。
     #[test]
     fn session_usd_prefix_beats_opaque_byte_budget() {
-        let rate = find("deepseek-flash").unwrap();
+        ensure_pricing();
+        let rate = find("deepseek-flash").expect("deepseek-flash");
         let history = vec![block("s1", 1, Role::System, &"p".repeat(800))];
         let history_tokens = tokens_of(&history);
         let user = "next-ask";
         let total = history_tokens + estimate_tokens(user.len());
-        let hit = effective_input_cost(rate, total, history_tokens);
-        let miss = effective_input_cost(rate, total, 0);
+        let hit = effective_input_cost(&rate, total, history_tokens);
+        let miss = effective_input_cost(&rate, total, 0);
         assert!(hit < miss);
-        let pick = plan_dialogue(rate, &history, user, 50_000_000, history_tokens);
+        let pick = plan_dialogue(&rate, &history, user, 50_000_000, history_tokens);
         assert_eq!(pick.choice, DialogueChoice::Reuse);
         assert_eq!(pick.session_id, "current");
         assert_eq!(pick.cost_micro_usd, hit);
@@ -544,7 +558,8 @@ mod tests {
 
     #[test]
     fn score_sessions_fresh_first_then_hit_miss_picks_highest() {
-        let rate = find("deepseek-flash").unwrap();
+        ensure_pricing();
+        let rate = find("deepseek-flash").expect("deepseek-flash");
         let history = vec![block("s1", 1, Role::System, &"p".repeat(800))];
         let history_tokens = tokens_of(&history);
         let bids = vec![SessionBid {
@@ -554,14 +569,14 @@ mod tests {
             prefix_hit_tokens: history_tokens,
             baseline_tokens: 0,
         }];
-        let pick = score_sessions(rate, &bids, "ask", 50_000_000, Duration::from_secs(1));
+        let pick = score_sessions(&rate, &bids, "ask", 50_000_000, Duration::from_secs(1));
         assert_eq!(pick.session_id, "s1");
         assert_eq!(pick.prefix, PrefixGuess::Hit);
         assert_eq!(pick.choice, DialogueChoice::Reuse);
         assert!(pick.score > 0);
         // 同会话 Miss 分更低（仍可能入选若 Hit 超时；此处时限充足）
         let miss = effective_input_cost(
-            rate,
+            &rate,
             history_tokens + estimate_tokens(3),
             0,
         );

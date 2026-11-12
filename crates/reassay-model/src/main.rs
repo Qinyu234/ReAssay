@@ -4,7 +4,7 @@ use reassay::engine::Engine;
 use reassay_model::client::{DryRun, HttpCompleter};
 use reassay_model::greedy::{MatchRequest, DEFAULT_SCORE_LIMIT};
 use reassay_model::mcp_tools;
-use reassay_model::pricing::{Endpoint, Region, SourceKind};
+use reassay_model::pricing::{self, Endpoint, Region, SourceKind};
 use reassay_model::server::{self, ModelSelect, RoundRequest};
 use std::env;
 use std::fs;
@@ -23,10 +23,29 @@ fn run() -> io::Result<()> {
     reassay_model::envfile::load_dotenv()?;
     let args: Vec<String> = env::args().collect();
     match args.as_slice() {
+        [_, cmd] if cmd == "ui" => {
+            let addr = env::var("REASSAY_UI_ADDR").unwrap_or_else(|_| "127.0.0.1:8787".into());
+            reassay_model::ui::serve(&addr)
+        }
+        [_, cmd, addr] if cmd == "ui" => reassay_model::ui::serve(addr),
+        [_, cmd] if cmd == "pricing-sync" => {
+            let report = pricing::sync_default()?;
+            let _ = pricing::reload_catalog()?;
+            println!(
+                "ok db={}\tmodels={}\trates={}\tskipped_non_inference={}\tfeed={}",
+                report.db_path.display(),
+                report.models,
+                report.rates,
+                report.skipped_non_inference,
+                pricing::FEED_URL
+            );
+            Ok(())
+        }
         [_, cmd] if cmd == "catalog" => {
+            let _ = pricing::reload_catalog();
             for rate in server::list_catalog() {
                 println!(
-                    "{}\t{}\t{}\t{}\t{}\t{}\tin={}\tout={}\tctx={}",
+                    "{}\t{}\t{}\t{}\t{}\t{}\tin={}\tout={}\tctx={}\trev={}\tbatch_in={:?}\tbatch_out={:?}",
                     rate.source().as_str(),
                     rate.region().as_str(),
                     rate.endpoint.as_str(),
@@ -35,7 +54,10 @@ fn run() -> io::Result<()> {
                     rate.api_model,
                     rate.input_cent_per_mtok,
                     rate.output_cent_per_mtok,
-                    rate.context_tokens
+                    rate.context_tokens,
+                    rate.underlying_revision.as_deref().unwrap_or("-"),
+                    rate.batch_input_cent_per_mtok,
+                    rate.batch_output_cent_per_mtok
                 );
             }
             Ok(())
@@ -149,7 +171,7 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay-model catalog\n       reassay-model match <input_tokens> <output_tokens> <budget_micro_usd>\n       reassay-model complete-dry <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model complete <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model tools-list\n       reassay-model tools-call <root> <tool> '<json-args>'\nenv: REASSAY_SOURCE=lab|platform  REASSAY_REGION=us|cn|global  REASSAY_ENDPOINT=<id>  REASSAY_REPLAY=1"
+                "usage: reassay-model pricing-sync\n       reassay-model catalog\n       reassay-model match <input_tokens> <output_tokens> <budget_micro_usd>\n       reassay-model complete-dry <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model complete <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model tools-list\n       reassay-model tools-call <root> <tool> '<json-args>'\nenv: REASSAY_SOURCE=lab|platform  REASSAY_REGION=us|cn|global  REASSAY_ENDPOINT=<id>  REASSAY_REPLAY=1\npricing: data/model/pricing (AICostBudget CC BY 4.0 feed → sqlite; inference only)"
             );
             process::exit(2);
         }

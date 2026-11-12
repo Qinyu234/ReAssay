@@ -3,7 +3,7 @@ use crate::instruction::Command;
 use std::io;
 
 /// 第一版能力开放表。
-/// MCP 以 bash 句法交互、拦截自实现；任意 sql/api 仍拒；**可回退 SQL 子集**见 ADR-0027。
+/// MCP＝拦截式 bash→可逆 FS；`Sql`＝ADR-0027 白名单子集（非任意 SQL）；未登记引擎/裸 api 仍拒。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
     Fs,

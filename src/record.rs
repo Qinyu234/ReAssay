@@ -1,3 +1,5 @@
+//! REUSE 旁侧：[`record.reuse/`](../record.reuse/)（证据链 / jsonl 耐撕）。
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reassay · Assay</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js" defer></script>
+<script>
+(function(){try{var t=localStorage.getItem('reassay-theme');if(t!=='light'&&t!=='dark'){t='light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><span class="brand-mark">R</span> Reassay</div>
+  <nav class="faces" aria-label="Faces">
+    <a class="on" href="/" aria-current="page">Assay</a>
+    <a href="/edit">Edit</a>
+    <a href="/brief">Brief</a>
+    <a href="/session">Session</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme">Light</button>
+  <div class="status"><span class="dot"></span> local · kernel</div>
+</div>
+<div class="shell">
+  <aside class="rail">
+    <section class="block">
+      <p class="cap-label">01 · history</p>
+      <h2>Euler6 / step</h2>
+      <p class="block-note">Limit advances in multiples of 4032 (= lcm 7,9,64). Profile lands outside protected FS. Full Go+htmx checkpoint scrub lives in <span class="mono">web/design/go-static/</span> (git <span class="mono">d5f4cf9</span>).</p>
+      <pre class="mono" id="eulerStatus">loading…</pre>
+    </section>
+    <section class="block">
+      <p class="cap-label">02 · dispatch</p>
+      <h2>Batch window</h2>
+      <p class="block-note">Greedy plan from model sidecar. Batch preference shows a countdown.</p>
+      <div class="row">
+        <button type="button" id="btnSpeed">Speed</button>
+        <button type="button" id="btnBatch" class="primary">Batch</button>
+      </div>
+      <p class="mono" id="dispatchPlan">—</p>
+      <p class="mono" id="countdown">—</p>
+    </section>
+  </aside>
+  <main class="main">
+    <section class="block">
+      <p class="cap-label">03 · catalog</p>
+      <h2>Inference rates</h2>
+      <p class="block-note">Live from reassay-model pricing SQL (public feed).</p>
+      <pre class="mono" id="catalog">loading…</pre>
+    </section>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reassay · Brief</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js" defer></script>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><span class="brand-mark">R</span> Reassay</div>
+  <nav class="faces" aria-label="Faces">
+    <a href="/">Assay</a>
+    <a href="/edit">Edit</a>
+    <a class="on" href="/brief" aria-current="page">Brief</a>
+    <a href="/session">Session</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme">Light</button>
+  <div class="status"><span class="dot"></span> local</div>
+</div>
+<div class="shell single">
+  <main class="main work">
+    <section class="block">
+      <p class="cap-label">brief</p>
+      <h2>Entity map</h2>
+      <p class="block-note">FS and SQL are entity primitives. Agent framework is a pre-built entity with full, mutable caps. Minimal Brief face from git: <span class="mono">web/design/go-static/brief.html</span>.</p>
+      <ul>
+        <li>Kernel — control / validation / danger auth</li>
+        <li>Protected — FS · SQL · language compilers (pre_substitute)</li>
+        <li>External — Emitter · Listener (event only)</li>
+      </ul>
+      <pre class="mono" id="health">loading…</pre>
+    </section>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

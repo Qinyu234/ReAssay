@@ -181,7 +181,7 @@ mod tests {
         let p = pre_substitute(
             Lang::Rust,
             "euler6.rs",
-            "fn main(){println!(\"none\");}",
+            "fn main(){println!(\"ok\");}",
             true,
             &[],
         )

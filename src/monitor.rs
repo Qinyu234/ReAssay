@@ -171,6 +171,15 @@ pub fn parse_event(value: &str) -> io::Result<(EventKind, String, String)> {
     ))
 }
 
+/// 仅应用 forward（历史搜索等只读回放；不做 inverse 自检）。
+pub fn apply_forward_only(
+    world: &mut BTreeMap<String, Vec<u8>>,
+    tombstones: &mut BTreeMap<String, Vec<u8>>,
+    command: &Command,
+) -> io::Result<()> {
+    apply_in_memory(world, tombstones, command)
+}
+
 fn apply_in_memory(
     world: &mut BTreeMap<String, Vec<u8>>,
     tombstones: &mut BTreeMap<String, Vec<u8>>,

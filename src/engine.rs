@@ -1,3 +1,5 @@
+//! REUSE 旁侧：[`engine.reuse/`](../engine.reuse/)（effect 屏障 / 可逆引擎形态）。
+
 use crate::fs_workspace::FsWorkspace;
 use crate::instruction::{decode_pair, Command, Registry};
 use crate::monitor::{replay_internal_state, EventKind, Monitor, ReplayState, INSTRUCTION};

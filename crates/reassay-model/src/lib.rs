@@ -4,3 +4,4 @@ pub mod greedy;
 pub mod mcp_tools;
 pub mod pricing;
 pub mod server;
+pub mod ui;

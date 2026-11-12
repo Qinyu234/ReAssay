@@ -34,6 +34,19 @@ pub enum Step {
     Move { src: String, dst: String },
     Read { path: String },
     List,
+    /// 当前世界内容搜索（只读）。
+    Grep {
+        needle: String,
+        path_glob: Option<String>,
+    },
+    /// 当前世界路径 glob（只读）。
+    Glob { pattern: String },
+    /// 问 Kernel log：关键词落在哪条记录（只读；完整 timeline×grep 以后再加）。
+    LogQuery {
+        needle: String,
+        from_seq: Option<u64>,
+        to_seq: Option<u64>,
+    },
     /// 工作区内 `rustc <src.rs>` → 同目录可执行文件（需 Cap::Rust）。
     Rustc { src: String },
     /// 运行工作区内二进制 `runbin <name>`（需 Cap::Rust）。
@@ -81,6 +94,9 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         Step::Move { src, dst } => Some(Command::move_path(src.clone(), dst.clone())),
         Step::Read { .. }
         | Step::List
+        | Step::Grep { .. }
+        | Step::Glob { .. }
+        | Step::LogQuery { .. }
         | Step::Rustc { .. }
         | Step::RunBin { .. }
         | Step::SafeSql { .. }
@@ -297,6 +313,45 @@ fn parse_action(raw: &str) -> io::Result<Step> {
             Ok(Step::Write {
                 path,
                 content: String::new(),
+            })
+        }
+        "grep" => {
+            let mut fields = arg.split_whitespace();
+            let needle = fields
+                .next()
+                .ok_or_else(|| invalid("grep needs PATTERN [GLOB]"))?
+                .to_string();
+            let path_glob = fields.next().map(str::to_string);
+            if fields.next().is_some() {
+                return Err(invalid("grep needs PATTERN [GLOB]"));
+            }
+            Ok(Step::Grep { needle, path_glob })
+        }
+        "glob" => Ok(Step::Glob {
+            pattern: one_path(arg, "glob")?,
+        }),
+        // logq / hsearch：现行＝Kernel log 查询（非 timeline×世界 grep）
+        "logq" | "hsearch" => {
+            let mut fields = arg.split_whitespace();
+            let needle = fields
+                .next()
+                .ok_or_else(|| invalid("logq needs NEEDLE [FROM [TO]]"))?
+                .to_string();
+            let from_seq = match fields.next() {
+                None => None,
+                Some(s) => Some(parse_u64(s, "logq from")?),
+            };
+            let to_seq = match fields.next() {
+                None => None,
+                Some(s) => Some(parse_u64(s, "logq to")?),
+            };
+            if fields.next().is_some() {
+                return Err(invalid("logq needs NEEDLE [FROM [TO]]"));
+            }
+            Ok(Step::LogQuery {
+                needle,
+                from_seq,
+                to_seq,
             })
         }
         // reversible extras (no clean bash 1:1；仍拦截自实现)
@@ -527,6 +582,52 @@ fn run_steps(
                 let paths = capability::fs_list(engine).map_err(|e| (index, e))?;
                 log.push(format!("ls\t{}", paths.join(",")));
             }
+            Step::Grep { needle, path_glob } => {
+                require_fs(caps, index)?;
+                let hits = crate::search::grep_workspace(
+                    engine.workspace(),
+                    needle,
+                    path_glob.as_deref(),
+                )
+                .map_err(|e| (index, e))?;
+                if hits.is_empty() {
+                    log.push(format!("grep\t{needle}\thits=0"));
+                } else {
+                    for h in hits {
+                        log.push(format!(
+                            "grep\t{needle}\t{}\t{}\t{}",
+                            h.path,
+                            h.line,
+                            h.text.replace('\t', "\\t")
+                        ));
+                    }
+                }
+            }
+            Step::Glob { pattern } => {
+                require_fs(caps, index)?;
+                let paths = crate::search::glob_workspace(engine.workspace(), pattern)
+                    .map_err(|e| (index, e))?;
+                log.push(format!("glob\t{pattern}\t{}", paths.join(",")));
+            }
+            Step::LogQuery {
+                needle,
+                from_seq,
+                to_seq,
+            } => {
+                require_fs(caps, index)?;
+                let hits = crate::search::log_query_engine(engine, needle, *from_seq, *to_seq)
+                    .map_err(|e| (index, e))?;
+                if hits.is_empty() {
+                    log.push(format!("logq\t{needle}\thits=0"));
+                } else {
+                    for h in hits {
+                        log.push(format!(
+                            "logq\t{needle}\tseq={}\t{}\t{}",
+                            h.seq, h.kind, h.snippet
+                        ));
+                    }
+                }
+            }
             Step::Rustc { src } => {
                 require_rust(caps, index)?;
                 let out = run_rustc(engine, src).map_err(|e| (index, e))?;
@@ -680,7 +781,7 @@ fn run_bin(engine: &Engine, name: &str) -> io::Result<String> {
         .stderr(std::process::Stdio::piped())
         .spawn()?;
     let deadline =
-        std::time::Instant::now() + std::time::Duration::from_secs(60);
+        std::time::Instant::now() + std::time::Duration::from_secs(180);
     loop {
         match child.try_wait()? {
             Some(status) => {
@@ -713,7 +814,7 @@ fn run_bin(engine: &Engine, name: &str) -> io::Result<String> {
                     let _ = child.wait();
                     return Err(io::Error::new(
                         io::ErrorKind::TimedOut,
-                        "runbin timeout after 60s",
+                        "runbin timeout after 180s",
                     ));
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -957,6 +1058,28 @@ mod tests {
             assert!(report.ok, "{script}");
             assert!(!engine.workspace().exists_file(&name)?);
         }
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    #[test]
+    fn green_logq_asks_kernel_log() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let steps = parse("echo unique-needle-42 > n.txt\nlogq unique-needle-42\n")?;
+        assert!(matches!(
+            steps.last(),
+            Some(Step::LogQuery {
+                needle,
+                from_seq: None,
+                to_seq: None
+            }) if needle == "unique-needle-42"
+        ));
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok);
+        assert!(report
+            .log
+            .iter()
+            .any(|line| line.contains("logq") && line.contains("unique-needle-42") && line.contains("seq=")));
         cleanup(&[&dir, &state]);
         Ok(())
     }

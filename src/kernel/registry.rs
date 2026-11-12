@@ -91,13 +91,13 @@ impl MetaRegistry {
             "fs",
             Endpoint::Fs,
             vec![Capability::Fs, Capability::Rust],
-            "graph SM + instruction substitution; data/fs",
+            "entity primitive; graph SM + instruction substitution; data/fs",
         );
         let _ = r.register_protected(
             "sql",
             Endpoint::Sql,
             vec![Capability::Sql],
-            "sql family+subset; data/sql; sqlite|pgsql",
+            "entity primitive; sql family+subset; data/sql; sqlite|pgsql",
         );
         let _ = r.register_external(
             "emitter",

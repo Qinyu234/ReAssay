@@ -11,8 +11,9 @@ G3、[`0019`](0019-event-instruction-stream.md)、[`0022`](0022-light-mcp.md)、
 1. **两套入模方言（可同脚本分派，语义不混）**  
    - **SQL 子语法**：`sql_subset`；只生成/校验可回退 SQL；挂预注册库（sqlite/pgsql）执行。  
    - **FS 图 SM**：节点＝受限叶子 + `if/else/fi` 分支；边＝顺序与条件。解析后得到图（现实现为嵌套 `Step` 树，等价于可展开图）。
-2. **FS 受限叶子**：仅白名单写/读/列表及可逆扩展（`echo>`/`>>`/`cat`/`rm`/`cp`/`mv`/`ls`/`touch`/`edit`/`insert`/`restore`）。拒管道、替换、`&&`/`||`、真 shell。
-3. **指令替代（FS 写路径唯一实现）**：每个**改世界**的 FS 叶子 `substitute` → 一条 `Command`；再 `Engine::execute` 登记 `forward`+`inverse`。读叶子不替代为指令。禁止绕过替代直接改子树。
+2. **FS 受限叶子**：写/读/列表及可逆扩展（`echo>`/`>>`/`cat`/`rm`/`cp`/`mv`/`ls`/`touch`/`edit`/`insert`/`restore`）；**只读** `grep` / `glob`。拒管道、替换、`&&`/`||`、真 shell。  
+   **历史 / log**：本质＝对 `log_record` **现场拼 SQL**（DQL；见 [`0027`](0027-sql-event-log-profile.md)），不预设查询场景。未挂 SQL 时 jsonl 可有薄 `logq` 兜底；`for timeline { grep/glob }` 等业务场景明确后再写。
+3. **指令替代（FS 写路径唯一实现）**：每个**改世界**的 FS 叶子 `substitute` → 一条 `Command`；再 `Engine::execute` 登记 `forward`+`inverse`。读/搜索叶子不替代为指令。禁止绕过替代直接改子树。
 4. **非 FS**：`rustc`/`runbin` 仍 Cap::Rust 旁路；`sql` 走 SQL 子语法，**不**经 FS 指令替代。
 5. **覆盖 0022**：表面仍可像 bash；语义钉死为本条「图 SM + 指令替代」。0022 中「sql 永拒作 SM 动词」由 0027/本条改为「sql＝另一子语法入口」。
 

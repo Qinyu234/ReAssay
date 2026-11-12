@@ -1,3 +1,5 @@
+//! REUSE 旁侧：[`trial.reuse/`](../trial.reuse/)（conformance 形状；A/B 仍 BUILD）。
+
 use crate::fs_workspace::FsWorkspace;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
