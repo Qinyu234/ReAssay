@@ -1,61 +1,60 @@
 ﻿/*
- * Reassay UI — Evidence Console tokens (ADR-0037).
+ * Reassay UI — Claude Code visual tokens (ADR-0037).
  *
- * Unidirectional REUSE from Archify DESIGN.md ("Evidence Console"):
- * dark-first midnight canvas, mono-forward type, semantic zone colors.
- * Do NOT import Archify runtime / viewer / CDN fonts.
+ * Unidirectional REUSE of Anthropic / Claude Code product surface language:
+ * warm charcoal canvas, cream type, coral accent (#d97757), brand serif + UI sans.
+ * Do NOT import Anthropic assets, CDN fonts, or Claude product runtime.
  *
- * Existing component selectors keep --surface-* / --signal-* names;
- * only the values are remapped. IA (Assay/Edit/Brief/Session) unchanged.
- * English-only chrome. Offline system font stacks only.
+ * Selectors keep --surface-* / --signal-* names; values remapped.
+ * IA (Assay/Edit/Brief/Session) unchanged. English chrome. Offline system fonts.
  */
 
 :root {
-  /* Dark console — ink on canvas (not inverted paper). Distinct surface ladder. */
+  /* Warm dark — Claude Code charcoal (not cold blue-gray). */
   color-scheme: dark;
 
-  --surface-0: #0a0e14; /* page */
-  --surface-1: #121821; /* rail / chrome */
-  --surface-2: #1a2330; /* panel / card */
-  --line: #2a3544;
-  --line-strong: #3d4d63;
+  --surface-0: #141413; /* page */
+  --surface-1: #1a1918; /* rail / chrome */
+  --surface-2: #262624; /* panel */
+  --line: #3a3935;
+  --line-strong: #4a4842;
 
-  --ink-0: #e8eef7;
-  --ink-1: #9aa8bc;
-  --ink-2: #6b7a90;
-  --ink-inverse: #0a0e14;
+  --ink-0: #faf9f5;
+  --ink-1: #b0aea5;
+  --ink-2: #7a7870;
+  --ink-inverse: #141413;
 
-  /* Accent: cool teal (readable on dark; not neon cyan fill) */
-  --signal: #3dbea5;
-  --signal-hover: #54d0b8;
-  --signal-active: #2a9a84;
-  --signal-soft: rgba(61, 190, 165, 0.14);
-  --signal-on: #04120f;
+  /* Claude coral */
+  --signal: #d97757;
+  --signal-hover: #e8916f;
+  --signal-active: #c15f3c;
+  --signal-soft: rgba(217, 119, 87, 0.14);
+  --signal-on: #141413;
 
-  --ok: #4ade80;
-  --ok-soft: rgba(74, 222, 128, 0.12);
-  --warn: #f0b429;
-  --warn-soft: rgba(240, 180, 41, 0.12);
-  --danger: #f07178;
-  --danger-soft: rgba(240, 113, 120, 0.12);
-  --info: #7dd3fc;
-  --info-soft: rgba(125, 211, 252, 0.12);
-  --edge: #3d4d63;
+  --ok: #788c5d;
+  --ok-soft: rgba(120, 140, 93, 0.16);
+  --warn: #c4a35a;
+  --warn-soft: rgba(196, 163, 90, 0.14);
+  --danger: #c45c5c;
+  --danger-soft: rgba(196, 92, 92, 0.14);
+  --info: #6a9bcc;
+  --info-soft: rgba(106, 155, 204, 0.14);
+  --edge: #4a4842;
 
-  --zone-kernel: #3dbea5;
-  --zone-fs: #4ade80;
-  --zone-sql: #c4b5fd;
-  --zone-external: #7dd3fc;
+  --zone-kernel: #d97757;
+  --zone-fs: #788c5d;
+  --zone-sql: #6a9bcc;
+  --zone-external: #b0aea5;
 
-  /* UI sans + mono code — not all-mono “terminal museum” */
-  --font-ui: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-brand: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-ui: system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
   --text-xs: 11px;
   --text-sm: 13px;
   --text-md: 14px;
   --text-lg: 15px;
   --text-xl: 20px;
-  --text-2xl: 24px;
+  --text-2xl: 26px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -65,15 +64,15 @@
   --space-6: 32px;
 
   --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
 
-  --elev-1: 0 1px 0 rgba(255, 255, 255, 0.04);
-  --elev-2: 0 8px 24px rgba(0, 0, 0, 0.35);
-  --elev-3: 0 16px 48px rgba(0, 0, 0, 0.45);
+  --elev-1: 0 1px 0 rgba(250, 249, 245, 0.04);
+  --elev-2: 0 10px 28px rgba(0, 0, 0, 0.35);
+  --elev-3: 0 18px 48px rgba(0, 0, 0, 0.45);
 
   --dur-fast: 140ms;
-  --dur-normal: 180ms;
+  --dur-normal: 200ms;
   --ease-out: cubic-bezier(.22, .61, .36, 1);
 }
 
@@ -92,17 +91,19 @@ html, body { height: 100%; margin: 0; }
 *::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
 
 body {
-  background: var(--surface-0);
+  background:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(217, 119, 87, 0.07), transparent 55%),
+    var(--surface-0);
   color: var(--ink-0);
-  font: 400 var(--text-md) / 1.5 var(--font-ui);
+  font: 400 var(--text-md) / 1.55 var(--font-ui);
   -webkit-font-smoothing: antialiased;
   display: flex;
   flex-direction: column;
 }
 
 .cap-label {
-  font: 700 var(--text-xs) / 1.35 var(--font-mono);
-  letter-spacing: 0.12em;
+  font: 600 var(--text-xs) / 1.35 var(--font-ui);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
@@ -130,54 +131,63 @@ a:hover { color: var(--signal-hover); }
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  height: 52px;
-  padding: 0 var(--space-4);
-  background: var(--surface-1);
+  height: 56px;
+  padding: 0 var(--space-5);
+  background: color-mix(in srgb, var(--surface-0) 88%, transparent);
+  backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  font-weight: 600;
-  letter-spacing: -.01em;
+  gap: 10px;
+  font: 500 var(--text-lg) / 1 var(--font-brand);
+  letter-spacing: -.02em;
   white-space: nowrap;
+  color: var(--ink-0);
 }
 .brand-mark {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: var(--signal);
-  color: var(--signal-on);
-  font: 500 11px var(--font-mono);
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--signal);
+  font: 600 16px/1 var(--font-brand);
+  letter-spacing: 0;
+  font-size: 0; /* hide letter; star via ::before */
+}
+.brand-mark::before {
+  content: "✦";
+  font-size: 16px;
+  line-height: 1;
 }
 
 .faces {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
-  background: var(--surface-1);
+  gap: 4px;
+  padding: 3px;
+  background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: 999px;
 }
 .faces a {
-  padding: 4px 14px;
-  border-radius: var(--radius-sm);
+  padding: 5px 14px;
+  border-radius: 999px;
   color: var(--ink-1);
   font-size: var(--text-sm);
   font-weight: 500;
   text-decoration: none;
-  transition: color var(--dur-fast) var(--ease-out);
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .faces a:hover { color: var(--ink-0); }
 .faces a.on {
-  background: var(--surface-2);
-  color: var(--ink-0);
-  box-shadow: 0 0 0 1px var(--line-strong), var(--elev-1);
+  background: var(--signal-soft);
+  color: var(--signal-hover);
+  box-shadow: none;
 }
 
 .spacer { flex: 1; }
@@ -194,7 +204,8 @@ a:hover { color: var(--signal-hover); }
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--ok);
+  background: var(--signal);
+  box-shadow: 0 0 0 3px var(--signal-soft);
 }
 .status .mono { color: var(--ink-2); }
 
@@ -214,7 +225,7 @@ a:hover { color: var(--signal-hover); }
   height: 100%;
   min-height: calc(100vh - 48px);
   overflow-y: auto;
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--surface-1) 94%, var(--signal) 2%);
 }
 .rail { border-right: 1px solid var(--line); }
 .inspector { border-left: 1px solid var(--line); }
@@ -459,13 +470,13 @@ select:focus { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px
 .btn:hover { background: var(--surface-1); border-color: var(--ink-2); color: var(--ink-0); }
 .btn:active { transform: translateY(1px); }
 .btn-primary {
-  background: var(--signal);
-  border-color: var(--signal);
-  color: var(--signal-on);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), var(--elev-1);
+  background: var(--ink-0);
+  border-color: var(--ink-0);
+  color: var(--ink-inverse);
+  box-shadow: none;
 }
-.btn-primary:hover { background: var(--signal-hover); border-color: var(--signal-hover); color: var(--signal-on); }
-.btn-primary:active { background: var(--signal-active); }
+.btn-primary:hover { background: var(--signal); border-color: var(--signal); color: var(--signal-on); }
+.btn-primary:active { background: var(--signal-active); border-color: var(--signal-active); color: var(--signal-on); }
 .btn-sm { min-height: 26px; padding: 3px 10px; font-size: var(--text-xs); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 
@@ -989,45 +1000,66 @@ kbd {
   word-break: break-word;
 }
 
-/* Light = ink-dark on paper (correct polarity). */
+/* Light = Claude paper cream + coral. */
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --surface-0: #f4f6f8;
-  --surface-1: #eef1f4;
+  --surface-0: #faf9f5;
+  --surface-1: #f3f1e9;
   --surface-2: #ffffff;
-  --line: #d8dee6;
-  --line-strong: #b8c2d0;
+  --line: #e8e6dc;
+  --line-strong: #d4d1c4;
 
-  --ink-0: #12181f;
-  --ink-1: #4a5565;
-  --ink-2: #7a8698;
-  --ink-inverse: #f4f6f8;
+  --ink-0: #141413;
+  --ink-1: #5c5a52;
+  --ink-2: #8a877c;
+  --ink-inverse: #faf9f5;
 
-  --signal: #0f8a72;
-  --signal-hover: #0c735f;
-  --signal-active: #0a5e4e;
-  --signal-soft: rgba(15, 138, 114, 0.12);
+  --signal: #c15f3c;
+  --signal-hover: #d97757;
+  --signal-active: #a34e32;
+  --signal-soft: rgba(193, 95, 60, 0.12);
   --signal-on: #ffffff;
 
-  --ok: #1a7f4b;
-  --ok-soft: rgba(26, 127, 75, 0.1);
-  --warn: #a16207;
-  --warn-soft: rgba(161, 98, 7, 0.1);
-  --danger: #c23b3b;
-  --danger-soft: rgba(194, 59, 59, 0.1);
-  --info: #2563eb;
-  --info-soft: rgba(37, 99, 235, 0.1);
-  --edge: #b8c2d0;
+  --ok: #5f7348;
+  --ok-soft: rgba(95, 115, 72, 0.12);
+  --warn: #9a7b2f;
+  --warn-soft: rgba(154, 123, 47, 0.12);
+  --danger: #b33b3b;
+  --danger-soft: rgba(179, 59, 59, 0.12);
+  --info: #4d7aa8;
+  --info-soft: rgba(77, 122, 168, 0.12);
+  --edge: #d4d1c4;
 
-  --zone-kernel: #0f8a72;
-  --zone-fs: #1a7f4b;
-  --zone-sql: #6d28d9;
-  --zone-external: #2563eb;
+  --zone-kernel: #c15f3c;
+  --zone-fs: #5f7348;
+  --zone-sql: #4d7aa8;
+  --zone-external: #8a877c;
 
-  --elev-1: 0 1px 2px rgba(18, 24, 31, 0.05);
-  --elev-2: 0 8px 24px rgba(18, 24, 31, 0.08);
-  --elev-3: 0 16px 40px rgba(18, 24, 31, 0.12);
+  --elev-1: 0 1px 2px rgba(40, 30, 20, 0.05);
+  --elev-2: 0 10px 28px rgba(40, 30, 20, 0.08);
+  --elev-3: 0 18px 44px rgba(40, 30, 20, 0.12);
+}
+
+:root[data-theme="light"] body {
+  background:
+    radial-gradient(ellipse 80% 45% at 50% -8%, rgba(217, 119, 87, 0.08), transparent 50%),
+    var(--surface-0);
+}
+
+:root[data-theme="light"] .btn-primary,
+:root[data-theme="light"] button.primary,
+:root[data-theme="light"] .primary {
+  background: var(--ink-0);
+  border-color: var(--ink-0);
+  color: var(--ink-inverse);
+}
+:root[data-theme="light"] .btn-primary:hover,
+:root[data-theme="light"] button.primary:hover,
+:root[data-theme="light"] .primary:hover {
+  background: var(--signal);
+  border-color: var(--signal);
+  color: #fff;
 }
 
 :root[data-theme="dark"] {
@@ -1082,14 +1114,14 @@ table.compact .step-row.div.on { background: var(--surface-2); }
 /* thin glue for Assay/Edit/Brief reconnect (Rust ui) */
 .row { display: flex; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-3) 0; }
 button.primary, .primary {
-  background: var(--signal-soft);
-  color: var(--signal);
-  border: 1px solid var(--signal-active);
+  background: var(--ink-0);
+  color: var(--ink-inverse);
+  border: 1px solid var(--ink-0);
   border-radius: var(--radius-md);
   padding: 7px 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 button.primary:hover {
   background: var(--signal);

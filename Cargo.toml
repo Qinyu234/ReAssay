@@ -1,5 +1,6 @@
 [workspace]
 members = [".", "crates/reassay-model", "crates/reassay-sql"]
+exclude = ["desktop/src-tauri"]
 resolver = "2"
 
 [package]

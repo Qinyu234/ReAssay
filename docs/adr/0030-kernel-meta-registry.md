@@ -38,6 +38,5 @@ Kernel（元注册）
 
 ## 后果
 
-- 好处：元层与世界层分离；log 职责清晰；目标/现况可对照。  
-- 代价：须维护注册表与 Bus；全流量门控未完成前双平面并存。  
-- 落点：`src/kernel/`；既有 `monitor`/`record` 为 Log 实现之一。
+- 元层与世界层分离；Engine 主路径已经 Kernel 门（P4）。  
+- 落点：`src/kernel/`；`monitor`/`record`＝Log 实现之一。

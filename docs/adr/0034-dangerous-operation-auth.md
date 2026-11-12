@@ -35,5 +35,4 @@ Workspace＝清空目录；DataObject(fs)＝删路径；HistoryRange＝截断 `e
 ## 后果
 
 - 好处：不可逆销毁有主动承诺与可核验绑定；审计不二次泄漏残骸。  
-- 代价：宿主须接承诺 UI 与实际销毁；实现销毁前必须能算风险清单。  
-- 落点：`src/kernel/danger.rs`；索引见 [`0030`](0030-kernel-meta-registry.md)。
+- 宿主仍须接承诺 UI；风险清单先于执行。落点：`danger.rs` / `Kernel::danger_execute`。

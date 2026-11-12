@@ -33,13 +33,13 @@ Protected    External
  Full          Event Only
 ```
 
-\* `pre_substitute`：源→FS/SQL 叶子；**仅 rust** 再挂 `rustc`/`runbin`；go/py/ts 只落源。Bus/HLC 全入流＝目标；现况见 [`0030`](docs/adr/0030-kernel-meta-registry.md)。
+\* `pre_substitute`：源→FS/SQL；**仅 rust** 挂 `rustc`/`runbin`；go/py/ts 落源 + `external_run` event。Engine 主路径经 Kernel 门+Bus/HLC（0030）。
 
-Kernel 基础验收：forward/backward 重构 · 篡改后复原失败 · `copy_workspace_at(seq)`。
+Kernel 验收：forward/backward 重构 · 篡改后复原失败 · `copy_workspace_at(seq)`。
 
-Euler_6：k=6；上界 **4032** 倍延拓；profile → `user/accounts/.../profile/`（非保护区）。MCP `message` + `mcp-run`。
+Euler_6：k=6；4032 步；profile 非保护区。
 
-UI：三脸 + Session；`cargo run -p reassay-model -- ui` → `http://127.0.0.1:8787`。排期提案 [`ROADMAP.md`](ROADMAP.md)。桌面壳＝**Tauri 选型**（[`0035`](docs/adr/0035-desktop-shell.md)）；脚手架未建。
+UI：三脸 + Session；`cargo run -p reassay-model -- ui` → `:8787`。桌面＝Tauri 脚手架 [`desktop/`](desktop/)（0035）；距可安装包见 [`ROADMAP.md`](ROADMAP.md) **D1–D3**。
 
 ## 开发
 

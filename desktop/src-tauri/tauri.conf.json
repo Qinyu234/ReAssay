@@ -10,10 +10,12 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "ReAssay",
         "width": 1280,
         "height": 800,
-        "resizable": true
+        "resizable": true,
+        "url": "http://127.0.0.1:8787"
       }
     ],
     "security": {
@@ -21,8 +23,19 @@
     }
   },
   "bundle": {
-    "active": false,
-    "targets": "all",
-    "icon": []
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }

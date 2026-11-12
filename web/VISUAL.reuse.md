@@ -1,4 +1,6 @@
-﻿# web visual REUSE — Archify Evidence Console
+﻿# web visual REUSE — Claude Code surface
 
-ADR-0037. Tokens only from https://github.com/tt-a1i/archify/blob/main/DESIGN.md
-Mapped into `static/style.css`. No Archify runtime.
+ADR-0037. Tokens inspired by Claude Code / claude.com product chrome
+(warm charcoal, cream type, coral `#d97757`, brand serif).
+
+Mapped into `static/style.css`. No Anthropic assets, CDN fonts, or product runtime.
