@@ -393,22 +393,6 @@ fn parse_action(raw: &str) -> io::Result<Step> {
             })
         }
         // reversible extras (no clean bash 1:1；仍拦截自实现)
-        "edit" => {
-            let mut fields = arg.splitn(4, char::is_whitespace);
-            let path = fields.next().unwrap_or("").trim();
-            let from = parse_u64(fields.next().unwrap_or(""), "edit from")?;
-            let to = parse_u64(fields.next().unwrap_or(""), "edit to")?;
-            let content = fields.next().unwrap_or("").to_string();
-            if path.is_empty() {
-                return Err(invalid("edit needs path from to content"));
-            }
-            Ok(Step::Edit {
-                path: path.to_string(),
-                from,
-                to,
-                content,
-            })
-        }
         "insert" => {
             let mut fields = arg.splitn(3, char::is_whitespace);
             let path = fields.next().unwrap_or("").trim();
@@ -1074,18 +1058,6 @@ mod tests {
     }
 
     #[test]
-    fn green_edit_extension() -> io::Result<()> {
-        let (dir, state, mut engine) = temp_engine()?;
-        capability::fs_write(&mut engine, "t.txt", "a\nb\nc\n")?;
-        let steps = parse("edit t.txt 2 2 BB\n")?;
-        let report = run(&mut engine, &Caps::default_open(), &steps)?;
-        assert!(report.ok);
-        assert_eq!(engine.workspace().read("t.txt")?, "a\nBB\nc\n");
-        cleanup(&[&dir, &state]);
-        Ok(())
-    }
-
-    #[test]
     fn green_insert_restore_mv_ls_touch() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
         capability::fs_write(&mut engine, "t.txt", "a\nc\n")?;
@@ -1148,7 +1120,7 @@ mod tests {
     #[test]
     fn fuzz_parse_never_panics_and_kills_free_shell() {
         let verbs = [
-            "cat", "rm", "ls", "cp", "mv", "touch", "edit", "python", "curl", "echo",
+            "cat", "rm", "ls", "cp", "mv", "touch", "sed", "python", "curl", "echo",
         ];
         let paths = ["a.txt", "b.txt", "x/y", "p", "z"];
         let mut seed = 0xba51_f022_u64;

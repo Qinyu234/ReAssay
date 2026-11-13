@@ -237,6 +237,33 @@ fn prior_or_delete(workspace: &FsWorkspace, path: &str) -> io::Result<Command> {
     }
 }
 
+/// 行级逆元：只把被替换的那几行换回去，**不存整份文件**。
+/// 行号一律 **1 起算**（与 `sed` 的 `2d` / `1,3p` 一致；`sed` 的 `0` 是特殊地址，
+/// 表示"第 0 行之前"，本实现不支持）。
+fn edit_inverse(workspace: &FsWorkspace, path: &str, from: u64, to: u64) -> io::Result<Command> {
+    let prior = workspace.read_bytes(path)?;
+    let text = std::str::from_utf8(&prior)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "edit needs utf-8 content"))?;
+    let lines: Vec<&str> = text.split('\n').collect();
+    if from == 0 || to < from || to as usize > lines.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "edit range out of bounds (lines are 1-based)",
+        ));
+    }
+    let mut inverse = String::new();
+    for index in from..=to {
+        inverse.push_str(lines[index as usize - 1]);
+        inverse.push('\n');
+    }
+    Ok(Command::Edit {
+        path: path.to_string(),
+        from,
+        to,
+        content: inverse.into_bytes(),
+    })
+}
+
 fn prior_as_write(workspace: &FsWorkspace, path: &str) -> io::Result<Command> {
     let prior = workspace.read_bytes(path)?;
     Ok(Command::Write {
