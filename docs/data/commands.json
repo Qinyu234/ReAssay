@@ -1,12 +1,11 @@
 {
-  "$comment": "FS 指令表：唯一数据源（docs/03 只讲规则，不再列表）。family: R 只读 / M 改字节 / S 命名空间 / X 不可逆。inverse: bash 层面的反向操作，null 表示纯读或不适用。",
-  "updated": "2026-11-13",
+  "$comment": "FS 指令表：唯一数据源（docs/03 只讲规则，不再列表）。family: R 只读 / M 改字节 / S 命名空间 / X 不可逆。inverse: bash 层面的反向操作，null 表示纯读或不适用。not_bash=true 表示拼写不是 bash 动词；internal=true 表示仅内部使用、无表面动词。",
+  "updated": "2026-11-14",
   "commands": [
     { "bash": "cat",   "family": "R", "surface": true,  "implemented": true,  "inverse": null },
     { "bash": "ls",    "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "ls [dir]；-l 等开关未实现" },
-    { "bash": "stat",  "family": "R", "surface": true,  "implemented": true,  "inverse": null },
     { "bash": "grep",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "PATTERN [GLOB]，不含 -n/-i/限定单文件" },
-    { "bash": "glob",  "family": "R", "surface": true,  "implemented": true,  "inverse": null },
+    { "bash": "glob",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "not_bash": true },
     { "bash": "head",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "head [-n N] p，默认 10 行" },
     { "bash": "tail",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "tail [-n N] p，默认 10 行" },
     { "bash": "wc",    "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "wc [-l|-w|-c] p" },
@@ -29,12 +28,13 @@
 
     { "bash": "rm",    "family": "S", "surface": true, "implemented": true, "inverse": "撤隐藏标记", "note": "只写不可见标记，字节原地不动" },
     { "bash": "mv",    "family": "S", "surface": true, "implemented": true, "inverse": "反向 rename", "note": "rename，O(1)" },
-    { "bash": "mkdir", "family": "S", "surface": true, "implemented": true, "inverse": "rmdir" },
-    { "bash": "rmdir", "family": "S", "surface": true, "implemented": true, "inverse": "mkdir" },
-    { "bash": "sed -i Nd", "family": "S", "surface": true, "implemented": true, "inverse": "在第 N-1 行后插入被删的原文", "note": "目录不在世界模型里，故 mkdir/rmdir 重放为空操作" },
+    { "bash": "mkdir", "family": "S", "surface": true, "implemented": true, "inverse": "rmdir", "note": "目录不在世界模型里，重放为空操作" },
+    { "bash": "rmdir", "family": "S", "surface": true, "implemented": true, "inverse": "mkdir", "note": "目录不在世界模型里，重放为空操作；非空目录失败" },
+    { "bash": "sed -i Nd", "family": "S", "surface": true, "implemented": true, "inverse": "在第 N-1 行后插入被删的原文" },
+    { "bash": "restore", "family": "S", "surface": false, "internal": true, "implemented": true, "inverse": "delete_path（重新隐藏）", "not_bash": true, "note": "非 bash；只供 undo 内部使用 RestorePath" },
 
-    { "bash": "vacuum", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "唯一真删；走五步危险授权（voice/handwriting/typing）" },
-    { "bash": "history truncate", "family": "X", "surface": false, "implemented": true, "inverse": null, "note": "Kernel::danger_execute" },
+    { "bash": "vacuum", "family": "X", "surface": false, "implemented": false, "inverse": null, "not_bash": true, "note": "唯一真删；走五步危险授权（voice/handwriting/typing）" },
+    { "bash": "history truncate", "family": "X", "surface": false, "implemented": true, "inverse": null, "not_bash": true, "note": "Kernel::danger_execute" },
 
     { "bash": "chmod", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：世界模型不含权限位（ADR-0009）" },
     { "bash": "chown", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：同上" },

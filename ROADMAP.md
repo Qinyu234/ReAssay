@@ -1,10 +1,10 @@
 # ROADMAP
 
-更新 2026-11-13。**功能排序见 [`docs/02-priority.md`](docs/02-priority.md)**；本文只记进度。
+更新 2026-11-14。**功能排序见 [`docs/02-priority.md`](docs/02-priority.md)**；本文只记进度。
 
 ## 当前
 
-**T0 体感对齐**——让 FS 操作与 bash 无差异（8 项缺口见 02-priority）。
+**T0 体感对齐**——剩余：非 `echo` 重定向、管道 `\|`、非 `echo` 动词的引号语义（见 02-priority）。
 
 ## 已完成（历史）
 
@@ -12,7 +12,7 @@ P1–P10 · Penguin 调研 · D1–D4 桌面与三脸 UI（2026-11-13 整层删�
 
 ## 冻结
 
-`model` 边车 · `pricing`/`greedy` · SQL 子集 · `machine` 图 SM · Euler6/account/session_ops · 渲染层（须先有两臂记录）。
+`model` 边车 · `pricing`/`greedy` · SQL 子集 · Euler6/account/session_ops · 渲染层（0038 已删，out of scope）。
 
 ## 质量
 

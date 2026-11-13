@@ -26,7 +26,7 @@
 
 ```
 kind = event, contract = plan/1
-payload = header\t{plan_id}\t{step_count}
+payload = header\t{plan_id}\t{step_count}\t{world_sha}
         | step\t{ordinal}\t{path}\t{verb}\t{argv}\t{world_before}\t{decision}\t{effects}
 ```
 
@@ -35,6 +35,7 @@ payload = header\t{plan_id}\t{step_count}
 - `world_before`＝执行**前**世界的内容 hash（只对只读/分支/`sed` 记；写入步不需要）。
 - `decision`＝`if=then` / `if=else` / `sed=lines:1,3` / `grep=hits:2` / `denied@{seq}` / `-`。
 - `effects`＝这一步产生的**全部**链 seq（`sed Nc` 一步会展开成多条）。
+- `world_sha`＝执行前世界 hash；`applicable()` 用它判断 plan 是否还适合当前世界。
 
 两阶段：
 
@@ -48,8 +49,8 @@ payload = header\t{plan_id}\t{step_count}
 
 - 每个决策步执行前要做一次世界快照来算 hash，代价 O(世界)。这是为可证性付的钱；
   只对只读/分支/`sed` 收，写入步不收。
-- `world_before` 目前**只记不校**。计划中的用法是：重放 plan 时比对当前世界 hash，
-  不匹配就报「plan 已失效」，而不是默默用新世界继续。这一步还没做，是已知缺口。
+- `world_before` **只记不校**；`applicable()` 用 header 的 `world_sha` 比对起点世界，
+  `plan-of` 会打印 `applicable`。还缺的是：重放入口在过期时拒绝 plan，而不是默默用新世界继续。
 - plan 是「一次执行」的记录，不是可复用的程序：世界变了它就过期。
 
 ## 否决的替代方案
