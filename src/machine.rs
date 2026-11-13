@@ -131,6 +131,10 @@ pub enum Step {
         left: String,
         right: String,
     },
+    /// `pwd`：解析期前缀（根为 `.`），只读。
+    Pwd {
+        dir: String,
+    },
     /// 图分支边。
     If {
         cond: Cond,
@@ -179,6 +183,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         | Step::Head { .. }
         | Step::Wc { .. }
         | Step::Diff { .. }
+        | Step::Pwd { .. }
         | Step::Echo { .. }
         | Step::List { .. }
         | Step::Grep { .. }
@@ -369,8 +374,8 @@ fn join_paths(prefix: &str, path: &str) -> String {
 /// `cd` / `pwd`：解析期指令。`None`＝该行不是它们。
 fn cwd_directive(raw: &str, cwd: &mut Cwd) -> Option<io::Result<Option<Step>>> {
     if raw == "pwd" {
-        return Some(Ok(Some(Step::Echo {
-            text: format!("{}\n", cwd.display()),
+        return Some(Ok(Some(Step::Pwd {
+            dir: cwd.display().to_string(),
         })));
     }
     let rest = if raw == "cd" {
@@ -475,6 +480,7 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
         Step::Rustc { src } => Step::Rustc { src: p(src) },
         Step::RunBin { name } => Step::RunBin { name: p(name) },
         Step::Echo { .. }
+        | Step::Pwd { .. }
         | Step::LogQuery { .. }
         | Step::SafeSql { .. }
         | Step::Unsupported { .. }
@@ -981,6 +987,9 @@ fn run_steps(
                 let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
                 log.push(format!("cat\t{path}\t{}", body.replace('\n', "\\n")));
             }
+            Step::Pwd { dir } => {
+                log.push(format!("pwd\t{dir}"));
+            }
             Step::Echo { text } => {
                 log.push(format!("echo\t{}", text.replace('\n', "\\n")));
             }
@@ -1385,7 +1394,7 @@ mod tests {
         let script = "mkdir sub\necho a > sub/a.txt\necho b > b.txt\ncd sub\npwd\nls\nls ..\ncat a.txt\ncd ..\ncat b.txt\n";
         let report = run(&mut engine, &Caps::default_open(), &parse(script)?)?;
         assert!(report.ok, "report={report:?}");
-        assert!(report.log.contains(&"echo\tsub\\n".to_string()));
+        assert!(report.log.contains(&"pwd\tsub".to_string()));
         assert!(report.log.contains(&"ls\tsub/a.txt".to_string()));
         assert!(
             report.log.contains(&"ls\tb.txt,sub/a.txt".to_string()),

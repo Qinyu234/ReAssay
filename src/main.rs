@@ -2,7 +2,6 @@ use reassay::capability::Caps;
 use reassay::checkpoint;
 use reassay::complete;
 use reassay::engine::Engine;
-use reassay::fs_workspace::FsWorkspace;
 use reassay::instruction::{self, Command};
 use reassay::mcp::{self, MessageRequest};
 use reassay::message;
