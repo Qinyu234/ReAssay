@@ -10,15 +10,17 @@
 
 `cargo`/`git`/`rustfmt` 这类外部工具不是 bash 内建，也不是 FS 命令；它们走 **T0b**（[`02b-t0b-external-tools.md`](02b-t0b-external-tools.md)），默认过审核，不按 FS 命令进 T0。`python`/`node` 是受控脚本例外（先静态扫描逃逸 API，见 [`04b-evidence-and-gates.md`](04b-evidence-and-gates.md)），不算 FS 命令。
 
-## T0 体感对齐（唯一在做的事）
+## T0 体感对齐（已达成）
 
-T0 只剩一项：
+**判据**：一段真实 FS 工作脚本（含重定向、管道、`cd`、`sed -i`、引号、`ls dir`）不改一个字符跑通，且每一步都有 `undo`。
 
-1. **管道 `|`**：仍被硬拒。中间结果走临时对象，目标逆元＝该对象的前像。
+两个测试各自守一半：`green_t0_script_runs_unchanged` 跑整段脚本并要求 `verify` 严格成立；`green_t0_every_step_can_be_undone` 把每条指令的逆元都执行一遍，世界回到起点。
 
-**已完成**：非 `echo` 重定向（[`Step::Redirect`](../src/machine.rs) 包住所有 stdout 型动词，改世界动词拒绝）；全动词统一引号（[`src/shellwords.rs`](../src/shellwords.rs) 是唯一分词器）。
+**已知偏差**：`rmdir` 要求目录为空，而「删除＝不可见」把字节留在盘上，所以含 `mkdir` 的脚本无法整链撤销到底（撤销 `mkdir` 会因目录非空失败）。脚本级撤销因此只在无目录的脚本上验证。
 
-**T0 完成判据**：一段真实 FS 工作脚本（含重定向、管道、`cd`、`sed -i`、引号、`ls dir`）不改一个字符跑通，且每一步都有 `undo`。
+管道 `|` 的做法：**不落临时文件、不起第二个进程**——首段产文本，中间段逐级过滤。只认 `cat/grep/head/tail/wc`，末级可 `tee PATH`；其余段一律拒。
+
+下一步是 T0b（[`02b-t0b-external-tools.md`](02b-t0b-external-tools.md)）。
 
 ## T0b 外部工具
 

@@ -91,6 +91,24 @@ pub fn glob_workspace(ws: &FsWorkspace, pattern: &str) -> io::Result<Vec<String>
     Ok(out)
 }
 
+/// 单行匹配；`ignore_case` 时按 ASCII 大小写不敏感。
+pub fn line_matches(needle: &str, line: &str, ignore_case: bool) -> bool {
+    if ignore_case {
+        line.to_lowercase().contains(&needle.to_lowercase())
+    } else {
+        line.contains(needle)
+    }
+}
+
+/// 纯文本匹配：返回 1 起算的行号与该行原文。管道过滤器复用这一份。
+pub fn grep_text(needle: &str, text: &str, ignore_case: bool) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| line_matches(needle, line, ignore_case))
+        .map(|(index, line)| (index + 1, line.to_string()))
+        .collect()
+}
+
 pub fn grep_workspace(
     ws: &FsWorkspace,
     needle: &str,

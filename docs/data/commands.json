@@ -12,6 +12,7 @@
     { "bash": "pwd",   "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "打印解析期前缀（根为 .）" },
     { "bash": "cd",    "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "解析期展开路径前缀；不进世界状态，无链记录" },
     { "bash": "du",    "family": "R", "surface": false, "implemented": false, "inverse": null },
+    { "bash": "|",     "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "首段须为 stdout 型；中间段只认 cat/grep/head/tail/wc；全程在内存里链式求值，不落临时文件" },
     { "bash": "diff",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "diff a b：逐行找差，不生成补丁" },
     { "bash": "python", "family": "R", "surface": true, "implemented": true, "inverse": null, "note": "python FILE / python3 / py；运行前先静态扫描脚本中的进程逃逸 API" },
     { "bash": "node",   "family": "R", "surface": true, "implemented": true, "inverse": null, "note": "node FILE；运行前先静态扫描脚本中的进程逃逸 API" },
@@ -23,7 +24,7 @@
     { "bash": "cp",      "family": "M", "surface": true, "implemented": true, "inverse": "目标还原为前像；原本不存在则 rm" },
     { "bash": "sed -i s", "family": "M", "surface": true, "implemented": true, "inverse": "逐行 Edit，只回填被改的行" },
     { "bash": "sed -i Nc", "family": "M", "surface": true, "implemented": true, "inverse": "同上的行级 Edit" },
-    { "bash": "tee",     "family": "M", "surface": false, "implemented": false, "inverse": "前像" },
+    { "bash": "tee",     "family": "M", "surface": true,  "implemented": true,  "inverse": "目标前像（原本不存在则 rm）", "note": "只在管道末级：写文件同时透传" },
     { "bash": "truncate", "family": "M", "surface": false, "implemented": false, "inverse": "前像" },
 
     { "bash": "rm",    "family": "S", "surface": true, "implemented": true, "inverse": "撤隐藏标记", "note": "只写不可见标记，字节原地不动" },
@@ -40,5 +41,5 @@
     { "bash": "chown", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：同上" },
     { "bash": "ln",    "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：链接不属于子树" }
   ],
-  "rejected_surface": ["|", "$(", "`", "&&", "||", "bash", "sh", "zsh", "curl", "wget", "sudo", "cargo", "git", "api"]
+  "rejected_surface": ["$(", "`", "&&", "||", "bash", "sh", "zsh", "curl", "wget", "sudo", "cargo", "git", "api"]
 }

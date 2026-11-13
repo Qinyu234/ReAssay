@@ -1,6 +1,6 @@
 //! 引号感知的**词法切分**：一行 → [`Token`] 序列，所有动词共用这一份。
 //!
-//! 只切分，不展开：变量、通配、命令替换都不在范围内；未加引号的 `|`、`;`、
+//! 只切分，不展开：变量、通配、命令替换都不在范围内；未加引号的 `;`、
 //! `&&`、`$(...)`、反引号一律拒绝——放过它们就等于放过「真 shell」。
 //!
 //! 规则（POSIX 子集）：
@@ -9,6 +9,7 @@
 //! - 引号外的 `\` 转义下一个字符（含空格）；
 //! - `""`/`''` 产生空词（`echo ""` 打一行空行）；
 //! - 未加引号的 `>`/`>>` 是重定向 token，加引号的按字面进词；
+//! - 未加引号的 `|` 是管道 token，加引号的按字面进词；`||` 仍是自由 shell；
 //! - 不配对的引号、结尾悬空的 `\` 一律报错。
 
 use std::io;
@@ -22,6 +23,8 @@ pub enum Token {
     Redirect,
     /// 未加引号的 `>>`。
     RedirectAppend,
+    /// 未加引号的 `|`。
+    Pipe,
 }
 
 /// 切分一行。错误由 `machine` 降级成运行期停步（`Step::Unsupported`）。
@@ -78,7 +81,13 @@ pub fn split(line: &str) -> io::Result<Vec<Token>> {
                     None => return Err(invalid("trailing backslash")),
                 }
             }
-            '|' => return Err(invalid("pipes are not intercepted yet")),
+            '|' => {
+                if chars.peek() == Some(&'|') {
+                    return Err(free_shell());
+                }
+                flush(&mut tokens, &mut word, &mut in_word);
+                tokens.push(Token::Pipe);
+            }
             ';' => return Err(invalid("multi-statement ; rejected")),
             '&' if chars.peek() == Some(&'&') => return Err(free_shell()),
             '$' if chars.peek() == Some(&'(') => return Err(free_shell()),
@@ -205,20 +214,41 @@ mod tests {
     }
 
     #[test]
+    fn unquoted_pipes_are_tokens() {
+        assert_eq!(
+            split("echo a | wc -l").unwrap(),
+            vec![
+                Token::Word("echo".into()),
+                Token::Word("a".into()),
+                Token::Pipe,
+                Token::Word("wc".into()),
+                Token::Word("-l".into()),
+            ]
+        );
+        // 贴着词的 `|` 同样是管道。
+        assert_eq!(
+            split("a|b").unwrap(),
+            vec![
+                Token::Word("a".into()),
+                Token::Pipe,
+                Token::Word("b".into()),
+            ]
+        );
+        // 引号内是字面量，不是管道。
+        assert_eq!(words(r#"echo "a | b""#), ["echo", "a | b"]);
+    }
+
+    #[test]
     fn free_shell_outside_quotes_is_rejected() {
         for line in [
-            "a | b",
             "a || b",
             "a; b",
             "a && b",
             "echo $(x)",
             "echo `x`",
-            "echo hi | cat a.txt",
         ] {
             assert!(split(line).is_err(), "accepted free shell: {line:?}");
         }
-        // 引号内是字面量，不是管道。
-        assert_eq!(words(r#"echo "a | b""#), ["echo", "a | b"]);
     }
 
     #[test]

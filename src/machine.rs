@@ -31,6 +31,29 @@ pub enum Cond {
     NotExists(String),
 }
 
+/// 管道里的**一级过滤器**：读 stdin、写 stdout，不碰世界。
+/// 只有无文件参数的调用形才算过滤器（`grep PAT` 而不是 `grep PAT f`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Filter {
+    /// `cat`：原样透传。
+    Cat,
+    /// `grep [-i] [-n] PAT`。
+    Grep {
+        needle: String,
+        ignore_case: bool,
+        numbers: bool,
+    },
+    /// `head -n N` / `tail -n N`。
+    Head {
+        lines: u64,
+        tail: bool,
+    },
+    /// `wc [-l|-w|-c]`。
+    Wc {
+        mode: WcMode,
+    },
+}
+
 /// 图 SM 节点：分支（`If`）或受限叶子。写叶子经 [`substitute_fs`] → `Command`。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -93,11 +116,18 @@ pub enum Step {
         dir: Option<String>,
     },
     /// `CMD ... > PATH` / `>> PATH`：stdout 改写到文件，不落 log。
-    /// `inner` 只会是 stdout 型动词（echo/cat/head/tail/wc/grep/glob/diff）。
+    /// `inner` 只会是 stdout 型动词（echo/cat/head/tail/wc/grep/glob/diff/pipe）。
     Redirect {
         path: String,
         append: bool,
         inner: Box<Step>,
+    },
+    /// `A | B | C`：第一级产文本，其余各级是过滤器，末级可接 `tee PATH`。
+    /// 全程在内存里链式求值：不落临时文件，也不经过第二个进程。
+    Pipe {
+        source: Box<Step>,
+        filters: Vec<Filter>,
+        tee: Option<String>,
     },
     /// 当前世界内容搜索（只读）。
     Grep {
@@ -213,6 +243,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         | Step::Echo { .. }
         | Step::List { .. }
         | Step::Redirect { .. }
+        | Step::Pipe { .. }
         | Step::Grep { .. }
         | Step::Glob { .. }
         | Step::LogQuery { .. }
@@ -280,6 +311,22 @@ pub fn describe(step: &Step) -> (String, String) {
         }
         Step::Pwd { dir } => pair("pwd", dir),
         Step::List { dir } => pair("ls", dir.as_deref().unwrap_or("")),
+        Step::Pipe {
+            source,
+            filters,
+            tee,
+        } => {
+            let (verb, arg) = describe(source);
+            let mut text = format!("{verb} {arg}");
+            for filter in filters {
+                text.push_str(" | ");
+                text.push_str(&filter_describe(filter));
+            }
+            if let Some(path) = tee {
+                text.push_str(&format!(" | tee {path}"));
+            }
+            pair("pipe", &text)
+        }
         Step::Grep { needle, path_glob } => pair(
             "grep",
             &format!("{needle} {}", path_glob.as_deref().unwrap_or("")),
@@ -394,6 +441,17 @@ fn parse_block(
                 continue;
             }
             None => {}
+        }
+        // 管道：先按未加引号的 `|` 切段，再逐段解析。
+        if tokens
+            .iter()
+            .any(|token| matches!(token, crate::shellwords::Token::Pipe))
+        {
+            match parse_pipeline(&tokens) {
+                Ok(step) => steps.push(under_cwd(step, cwd)),
+                Err(error) => steps.push(unsupported(index, raw, error)),
+            }
+            continue;
         }
         match parse_action(&tokens) {
             Ok(step) => steps.push(under_cwd(step, cwd)),
@@ -583,6 +641,15 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             append,
             inner: Box::new(under_cwd(*inner, cwd)),
         },
+        Step::Pipe {
+            source,
+            filters,
+            tee,
+        } => Step::Pipe {
+            source: Box::new(under_cwd(*source, cwd)),
+            filters,
+            tee: tee.map(p),
+        },
         Step::Grep { needle, path_glob } => Step::Grep {
             needle,
             path_glob: Some(match path_glob {
@@ -721,16 +788,186 @@ fn split_redirect(
     }
 }
 
+fn is_stdout_step(step: &Step) -> bool {
+    matches!(
+        step,
+        Step::Echo { .. }
+            | Step::Read { .. }
+            | Step::Head { .. }
+            | Step::Wc { .. }
+            | Step::Grep { .. }
+            | Step::Glob { .. }
+            | Step::Diff { .. }
+    )
+}
+
+/// `A | B | C`：首段产文本，中间段是过滤器，末段是过滤器或 `tee PATH`。
+/// 末段可以带 `>`/`>>`，包住整条管道（与 bash 一样只改去向）。
+fn parse_pipeline(tokens: &[crate::shellwords::Token]) -> io::Result<Step> {
+    use crate::shellwords::Token;
+    let segments: Vec<&[Token]> = tokens
+        .split(|token| matches!(token, Token::Pipe))
+        .collect();
+    if segments.iter().any(|segment| segment.is_empty()) {
+        return Err(invalid("pipe needs a command on both sides"));
+    }
+    for segment in &segments[..segments.len() - 1] {
+        if segment
+            .iter()
+            .any(|token| matches!(token, Token::Redirect | Token::RedirectAppend))
+        {
+            return Err(invalid("redirect inside a pipe stage"));
+        }
+    }
+
+    let source = parse_action(segments[0])?;
+    if !is_stdout_step(&source) {
+        return Err(invalid("pipe needs a stdout command on the left"));
+    }
+
+    let last = segments[segments.len() - 1];
+    let (last_tokens, redirect) = split_redirect(last)?;
+    let words = word_args(last_tokens)?;
+    let tee = match words.as_slice() {
+        ["tee", path] => Some((*path).to_string()),
+        ["tee", ..] => return Err(invalid("tee takes one path")),
+        _ => None,
+    };
+    if tee.is_some() && redirect.is_some() {
+        return Err(invalid("tee cannot also be redirected"));
+    }
+
+    let mut filters = Vec::new();
+    for segment in &segments[1..segments.len() - 1] {
+        filters.push(parse_filter(segment)?);
+    }
+    if tee.is_none() {
+        filters.push(parse_filter(last_tokens)?);
+    }
+
+    let pipe = Step::Pipe {
+        source: Box::new(source),
+        filters,
+        tee,
+    };
+    match redirect {
+        None => Ok(pipe),
+        Some((path, append)) => redirect_step(pipe, path, append),
+    }
+}
+
+/// 管道中间段：只认读 stdin 的形。带文件参数的 `grep PAT f` 不是过滤器，是普通步。
+fn parse_filter(tokens: &[crate::shellwords::Token]) -> io::Result<Filter> {
+    let words = word_args(tokens)?;
+    let Some((verb, args)) = words.split_first() else {
+        return Err(invalid("empty pipe stage"));
+    };
+    match *verb {
+        "cat" => match args {
+            [] => Ok(Filter::Cat),
+            _ => Err(invalid("pipe stage cat takes no path")),
+        },
+        "grep" => {
+            let mut ignore_case = false;
+            let mut numbers = false;
+            let mut needle: Option<&str> = None;
+            for arg in args {
+                match *arg {
+                    "-i" => ignore_case = true,
+                    "-n" => numbers = true,
+                    other if other.starts_with('-') => {
+                        return Err(invalid("grep flag not supported in a pipe"))
+                    }
+                    other => {
+                        if needle.is_some() {
+                            return Err(invalid("pipe stage grep takes one pattern"));
+                        }
+                        needle = Some(other);
+                    }
+                }
+            }
+            let Some(needle) = needle else {
+                return Err(invalid("grep needs a pattern"));
+            };
+            Ok(Filter::Grep {
+                needle: needle.to_string(),
+                ignore_case,
+                numbers,
+            })
+        }
+        verb @ ("head" | "tail") => {
+            let tail = verb == "tail";
+            let lines = match args {
+                [] => 10,
+                ["-n", count] => count
+                    .parse()
+                    .map_err(|_| invalid("head/tail needs a line count"))?,
+                _ => return Err(invalid("head/tail takes -n N")),
+            };
+            Ok(Filter::Head { lines, tail })
+        }
+        "wc" => {
+            let mode = match args {
+                [] => WcMode::All,
+                ["-l"] => WcMode::Lines,
+                ["-w"] => WcMode::Words,
+                ["-c"] => WcMode::Bytes,
+                _ => return Err(invalid("wc takes -l, -w or -c")),
+            };
+            Ok(Filter::Wc { mode })
+        }
+        _ => Err(invalid(
+            "pipe stage must read stdin: cat/grep/head/tail/wc/tee",
+        )),
+    }
+}
+
+fn filter_describe(filter: &Filter) -> String {
+    match filter {
+        Filter::Cat => "cat".to_string(),
+        Filter::Grep {
+            needle,
+            ignore_case,
+            numbers,
+        } => {
+            let mut text = String::from("grep");
+            if *ignore_case {
+                text.push_str(" -i");
+            }
+            if *numbers {
+                text.push_str(" -n");
+            }
+            text.push(' ');
+            text.push_str(needle);
+            text
+        }
+        Filter::Head { lines, tail } => {
+            format!("{} -n {lines}", if *tail { "tail" } else { "head" })
+        }
+        Filter::Wc { mode } => format!(
+            "wc {}",
+            match mode {
+                WcMode::All => "",
+                WcMode::Lines => "-l",
+                WcMode::Words => "-w",
+                WcMode::Bytes => "-c",
+            }
+        )
+        .trim_end()
+        .to_string(),
+    }
+}
+
 /// 重定向只改 stdout 去向：stdout 型动词包成 [`Step::Redirect`]，其余拒绝。
-fn redirect_step(step: Step, path: String, append: bool) -> io::Result<Step> {
-    match &step {
+fn redirect_step(step: Step, path: String, append: bool) -> io::Result<Step> {    match &step {
         Step::Echo { .. }
         | Step::Read { .. }
         | Step::Head { .. }
         | Step::Wc { .. }
         | Step::Grep { .. }
         | Step::Glob { .. }
-        | Step::Diff { .. } => Ok(Step::Redirect {
+        | Step::Diff { .. }
+        | Step::Pipe { .. } => Ok(Step::Redirect {
             path,
             append,
             inner: Box::new(step),
@@ -1100,6 +1337,21 @@ fn run_steps(
                     if *append { "append" } else { "write" }
                 ));
             }
+            Step::Pipe {
+                source,
+                filters,
+                tee,
+            } => {
+                require_fs(caps, index)?;
+                let text = pipe_text(engine, index, source, filters)?;
+                if let Some(path) = tee {
+                    let seq = engine
+                        .execute(Command::redirect(path.clone(), text.clone().into_bytes()))
+                        .map_err(|e| (index, e))?;
+                    log.push(format!("tee\t{path}\t{seq}"));
+                }
+                log.push(format!("pipe\t{}", text.replace('\n', "\\n")));
+            }
             Step::SedSubst { path, from, to, .. } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("edit\t{path}\t{from}\t{to}\t{seq}"));
@@ -1356,6 +1608,20 @@ fn run_steps(
     Ok(())
 }
 
+/// 管道求值：首段产文本，过滤器逐级变换。
+fn pipe_text(
+    engine: &mut Engine,
+    index: usize,
+    source: &Step,
+    filters: &[Filter],
+) -> Result<String, (usize, io::Error)> {
+    let mut text = stdout_for_redirect(engine, index, source)?;
+    for filter in filters {
+        text = apply_filter(engine, index, filter, &text)?;
+    }
+    Ok(text)
+}
+
 /// 重定向时命令的 stdout 文本：只读证据照样入链，只是不落 log。
 fn stdout_for_redirect(
     engine: &mut Engine,
@@ -1440,13 +1706,75 @@ fn stdout_for_redirect(
             }
             Ok(text)
         }
+        Step::Pipe {
+            source, filters, ..
+        } => pipe_text(engine, index, source, filters),
         _ => Err((index, invalid("redirect needs a stdout command"))),
     }
 }
 
+/// 管道一级：纯文本变换，读也照样写 `read/1` 证据行。
+fn apply_filter(
+    engine: &mut Engine,
+    index: usize,
+    filter: &Filter,
+    text: &str,
+) -> Result<String, (usize, io::Error)> {
+    match filter {
+        Filter::Cat => Ok(text.to_string()),
+        Filter::Grep {
+            needle,
+            ignore_case,
+            numbers,
+        } => {
+            let hits = crate::search::grep_text(needle, text, *ignore_case);
+            log_read(
+                engine,
+                &format!("grep-stdin:{needle}"),
+                &format!("hits={}", hits.len()),
+            )
+            .map_err(|e| (index, e))?;
+            let mut out = String::new();
+            for (line, body) in hits {
+                if *numbers {
+                    out.push_str(&format!("{line}:{body}\n"));
+                } else {
+                    out.push_str(&format!("{body}\n"));
+                }
+            }
+            Ok(out)
+        }
+        Filter::Head { lines, tail } => {
+            let all: Vec<&str> = text.lines().collect();
+            let count = (*lines as usize).min(all.len());
+            let picked = if *tail {
+                &all[all.len() - count..]
+            } else {
+                &all[..count]
+            };
+            let label = if *tail { "tail" } else { "head" };
+            log_read(engine, &format!("{label}-stdin"), &picked.join("\n"))
+                .map_err(|e| (index, e))?;
+            Ok(join_lines(picked))
+        }
+        Filter::Wc { mode } => {
+            let lines = text.lines().count();
+            let words = text.split_whitespace().count();
+            let bytes = text.len();
+            let rendered = match mode {
+                WcMode::All => format!("lines={lines}\twords={words}\tbytes={bytes}"),
+                WcMode::Lines => format!("lines={lines}"),
+                WcMode::Words => format!("words={words}"),
+                WcMode::Bytes => format!("bytes={bytes}"),
+            };
+            log_read(engine, "wc-stdin", &rendered).map_err(|e| (index, e))?;
+            Ok(format!("{rendered}\n"))
+        }
+    }
+}
+
 /// 逐行文本：空则空串，非空则每行一个换行（bash 的 stdout 形状）。
-fn join_lines<T: AsRef<str>>(lines: &[T]) -> String {
-    if lines.is_empty() {
+fn join_lines<T: AsRef<str>>(lines: &[T]) -> String {    if lines.is_empty() {
         return String::new();
     }
     let rows: Vec<&str> = lines.iter().map(AsRef::as_ref).collect();
@@ -2432,6 +2760,139 @@ mod tests {
         assert!(report.log.iter().any(|line| line.contains("logq")
             && line.contains("unique-needle-42")
             && line.contains("seq=")));
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 管道全程在内存里链式求值：不落临时文件，世界只在 `>`/`tee` 处改变。
+    #[test]
+    fn green_pipe_chains_text_without_touching_the_world() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        capability::fs_write(&mut engine, "a.txt", "one\ntwo\nthree\n")?;
+        let steps = parse("cat a.txt | grep t | wc -l\n")?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(
+            report.log.iter().any(|line| line == "pipe\tlines=2\\n"),
+            "log={:?}",
+            report.log
+        );
+        assert!(!engine.workspace().exists_file("pipe")?);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 管道末端的重定向：整条管道的 stdout 落到文件，逆元仍是目标前像。
+    #[test]
+    fn green_pipe_head_numbers_and_redirect_keep_the_chain_reversible() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        capability::fs_write(&mut engine, "a.txt", "alpha\nbeta\ngamma\n")?;
+        let steps = parse("cat a.txt | grep -n a | head -n 1 > first.txt\n")?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok, "report={report:?}");
+        assert_eq!(engine.workspace().read("first.txt")?, "1:alpha\n");
+        assert!(engine.verify()?.matched);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `tee`：写文件同时把文本继续交给 stdout。
+    #[test]
+    fn green_tee_writes_the_piped_text() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let steps = parse("echo hi | tee copy.txt\n")?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok, "report={report:?}");
+        assert_eq!(engine.workspace().read("copy.txt")?, "hi\n");
+        assert!(
+            report.log.iter().any(|line| line.starts_with("tee\tcopy.txt\t")),
+            "log={:?}",
+            report.log
+        );
+        assert!(report.log.iter().any(|line| line == "pipe\thi\\n"));
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    #[test]
+    fn red_pipe_only_links_a_stdout_command_to_stdin_filters() -> io::Result<()> {
+        for line in [
+            "| wc -l\n",
+            "cat a.txt |\n",
+            "cat a.txt | | wc -l\n",
+            "cp a b | wc -l\n",
+            "cat a.txt | cp x y\n",
+            "cat a.txt > f | wc -l\n",
+        ] {
+            assert!(only_unsupported(line), "accepted bad pipe: {line:?}");
+        }
+        Ok(())
+    }
+
+    /// T0 判据：一段真实 FS 工作脚本不改一个字符跑通，且 `verify` 仍严格成立。
+    #[test]
+    fn green_t0_script_runs_unchanged() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let script = "\
+mkdir work
+cd work
+echo '# notes' > notes.txt
+echo alpha >> notes.txt
+echo beta >> notes.txt
+cat notes.txt | grep a | wc -l
+cat notes.txt | head -n 1 > first.txt
+sed -i 's/alpha/ALPHA/' notes.txt
+ls
+cat first.txt
+diff notes.txt first.txt
+";
+        let steps = parse(script)?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok, "report={report:?}");
+        assert_eq!(engine.workspace().read("work/first.txt")?, "# notes\n");
+        assert_eq!(
+            engine.workspace().read("work/notes.txt")?,
+            "# notes\nALPHA\nbeta\n"
+        );
+        assert!(report.log.iter().any(|line| line == "pipe\tlines=2\\n"));
+        assert!(report.log.iter().any(|line| line.starts_with("ls\t")));
+        assert!(engine.verify()?.matched);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 判据的另一半：每一步都拿得出 `undo`，全撤销后世界回到起点。
+    /// 只在不建目录的脚本上验——`rmdir` 要求目录空，而「删除＝不可见」会留下字节。
+    #[test]
+    fn green_t0_every_step_can_be_undone() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let before = engine.workspace().snapshot()?;
+        let script = "\
+echo a > a.txt
+echo b >> a.txt
+cat a.txt | head -n 1 > b.txt
+sed -i 's/a/A/' a.txt
+echo z | tee c.txt
+cp a.txt d.txt
+mv d.txt e.txt
+rm b.txt
+";
+        let steps = parse(script)?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok, "report={report:?}");
+
+        let instructions: Vec<u64> = engine
+            .records()?
+            .into_iter()
+            .filter(|record| record.kind == crate::monitor::INSTRUCTION)
+            .map(|record| record.seq)
+            .collect();
+        assert!(instructions.len() >= 8, "script produced {instructions:?}");
+        for seq in instructions.iter().rev() {
+            engine.undo(*seq)?;
+        }
+        assert_eq!(engine.workspace().snapshot()?, before);
+        assert!(engine.verify()?.matched);
         cleanup(&[&dir, &state]);
         Ok(())
     }
