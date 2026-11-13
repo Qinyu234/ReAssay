@@ -256,6 +256,13 @@ fn apply_in_memory(
         // 目录不属世界（世界＝(相对路径, 字节) 的文件集合）；`rmdir` 只删空目录，
         // 故两者在重放中是空操作，forward∘inverse 仍为恒等。
         Command::MakeDir { .. } | Command::RemoveDir { .. } => Ok(()),
+        Command::DeleteLines { path, from, to } => {
+            let doc =
+                crate::instruction::Doc::parse(&world.get(path).cloned().unwrap_or_default())?;
+            let next = doc.splice(*from, *to, &[])?.render();
+            world.insert(path.clone(), next);
+            Ok(())
+        }
     }
 }
 

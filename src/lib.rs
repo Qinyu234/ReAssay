@@ -28,6 +28,7 @@ pub mod message;
 pub mod monitor;
 pub mod record;
 pub mod search;
+pub mod sedscript;
 pub mod session_ops;
 pub mod sha256;
 pub mod sql_exec;

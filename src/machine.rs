@@ -40,6 +40,11 @@ pub enum Step {
     Restore {
         path: String,
     },
+    /// `sed -i`：运行期求值，逐行产生行级指令。
+    SedInPlace {
+        path: String,
+        script: String,
+    },
     MakeDir {
         path: String,
     },
@@ -126,6 +131,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         Step::Restore { path } => Some(Command::restore_path(path.clone())),
         Step::Copy { src, dst } => Some(Command::copy_path(src.clone(), dst.clone())),
         Step::Move { src, dst } => Some(Command::move_path(src.clone(), dst.clone())),
+        Step::SedInPlace { .. } => None,
         Step::MakeDir { path } => Some(Command::make_dir(path.clone())),
         Step::RemoveDir { path } => Some(Command::remove_dir(path.clone())),
         Step::Read { .. }
@@ -396,6 +402,22 @@ fn parse_action(raw: &str) -> io::Result<Step> {
         "restore" => Ok(Step::Restore {
             path: one_path(arg, "restore")?,
         }),
+        "sed" => {
+            let rest = arg
+                .strip_prefix("-i")
+                .ok_or_else(|| invalid("sed needs -i"))?
+                .trim();
+            let (script, file) = rest
+                .rsplit_once(char::is_whitespace)
+                .ok_or_else(|| invalid("sed -i needs SCRIPT FILE"))?;
+            if script.trim().is_empty() {
+                return Err(invalid("sed -i needs SCRIPT FILE"));
+            }
+            Ok(Step::SedInPlace {
+                path: one_path(file.trim(), "sed")?,
+                script: script.trim().to_string(),
+            })
+        }
         "mkdir" => Ok(Step::MakeDir {
             path: one_path(arg, "mkdir")?,
         }),
@@ -575,6 +597,15 @@ fn run_steps(
             Step::Restore { path } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("restore\t{path}\t{seq}"));
+            }
+            Step::SedInPlace { path, script } => {
+                require_fs(caps, index)?;
+                let commands = crate::sedscript::commands(engine.workspace(), path, script)
+                    .map_err(|e| (index, e))?;
+                for command in commands {
+                    engine.execute(command).map_err(|e| (index, e))?;
+                }
+                log.push(format!("sed\t{path}\t{script}"));
             }
             Step::MakeDir { path } => {
                 let seq = exec_substituted(engine, caps, index, step)?;

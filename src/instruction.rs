@@ -12,6 +12,7 @@ pub const FS_COPY_PATH: &str = "fs.copy_path";
 pub const FS_MOVE_PATH: &str = "fs.move_path";
 pub const FS_MAKE_DIR: &str = "fs.make_dir";
 pub const FS_REMOVE_DIR: &str = "fs.remove_dir";
+pub const FS_DELETE_LINES: &str = "fs.delete_lines";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -55,6 +56,12 @@ pub enum Command {
     /// `rmdir`：只删空目录；逆元＝MakeDir。
     RemoveDir {
         path: String,
+    },
+    /// `sed Nd`：删一段行；逆元＝把那段行写回（行级）。
+    DeleteLines {
+        path: String,
+        from: u64,
+        to: u64,
     },
 }
 
@@ -121,6 +128,14 @@ impl Command {
         Self::RemoveDir { path: path.into() }
     }
 
+    pub fn delete_lines(path: impl Into<String>, from: u64, to: u64) -> Self {
+        Self::DeleteLines {
+            path: path.into(),
+            from,
+            to,
+        }
+    }
+
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Write { .. } => FS_WRITE,
@@ -133,6 +148,7 @@ impl Command {
             Self::MovePath { .. } => FS_MOVE_PATH,
             Self::MakeDir { .. } => FS_MAKE_DIR,
             Self::RemoveDir { .. } => FS_REMOVE_DIR,
+            Self::DeleteLines { .. } => FS_DELETE_LINES,
         }
     }
 
@@ -145,7 +161,8 @@ impl Command {
             | Self::DeletePath { path }
             | Self::RestorePath { path }
             | Self::MakeDir { path }
-            | Self::RemoveDir { path } => path,
+            | Self::RemoveDir { path }
+            | Self::DeleteLines { path, .. } => path,
             Self::CopyPath { src, .. } | Self::MovePath { src, .. } => src,
         }
     }
@@ -153,7 +170,12 @@ impl Command {
     pub fn inverse(&self, workspace: &FsWorkspace) -> io::Result<Self> {
         match self {
             Self::Write { path, .. } => prior_or_delete(workspace, path),
-            Self::Edit { path, .. } => prior_as_write(workspace, path),
+            Self::Edit {
+                path,
+                from,
+                to,
+                content,
+            } => edit_inverse(workspace, path, *from, *to, content),
             Self::Insert { path, .. } => prior_as_write(workspace, path),
             Self::Append { path, .. } => prior_as_write(workspace, path),
             Self::DeletePath { path } => {
@@ -168,6 +190,12 @@ impl Command {
             }),
             Self::MakeDir { path } => Ok(Self::RemoveDir { path: path.clone() }),
             Self::RemoveDir { path } => Ok(Self::MakeDir { path: path.clone() }),
+            Self::DeleteLines { path, from, to } => Ok(Self::Edit {
+                path: path.clone(),
+                from: *from,
+                to: *to,
+                content: Doc::parse(&workspace.read_bytes(path)?)?.range(*from, *to)?,
+            }),
         }
     }
 
@@ -219,6 +247,10 @@ impl Command {
             Self::MovePath { src, dst } => workspace.rename_path(src, dst),
             Self::MakeDir { path } => workspace.create_dir(path),
             Self::RemoveDir { path } => workspace.remove_empty_dir(path),
+            Self::DeleteLines { path, from, to } => {
+                let doc = Doc::parse(&workspace.read_bytes(path)?)?;
+                workspace.write_bytes(path, &doc.splice(*from, *to, &[])?.render())
+            }
         }
     }
 }
@@ -237,30 +269,24 @@ fn prior_or_delete(workspace: &FsWorkspace, path: &str) -> io::Result<Command> {
     }
 }
 
-/// 行级逆元：只把被替换的那几行换回去，**不存整份文件**。
-/// 行号一律 **1 起算**（与 `sed` 的 `2d` / `1,3p` 一致；`sed` 的 `0` 是特殊地址，
-/// 表示"第 0 行之前"，本实现不支持）。
-fn edit_inverse(workspace: &FsWorkspace, path: &str, from: u64, to: u64) -> io::Result<Command> {
+/// 行级逆元：只把被替换的那几行换回去。新内容占 `n` 行，
+/// 故逆元目标是 `from ..= from+n-1`，内容＝原行区间文本。
+fn edit_inverse(
+    workspace: &FsWorkspace,
+    path: &str,
+    from: u64,
+    to: u64,
+    content: &[u8],
+) -> io::Result<Command> {
     let prior = workspace.read_bytes(path)?;
-    let text = std::str::from_utf8(&prior)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "edit needs utf-8 content"))?;
-    let lines: Vec<&str> = text.split('\n').collect();
-    if from == 0 || to < from || to as usize > lines.len() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "edit range out of bounds (lines are 1-based)",
-        ));
-    }
-    let mut inverse = String::new();
-    for index in from..=to {
-        inverse.push_str(lines[index as usize - 1]);
-        inverse.push('\n');
-    }
+    let doc = Doc::parse(&prior)?;
+    let old = doc.range(from, to)?;
+    let new_count = text_lines(content)?.len() as u64;
     Ok(Command::Edit {
         path: path.to_string(),
         from,
-        to,
-        content: inverse.into_bytes(),
+        to: from + new_count - 1,
+        content: old,
     })
 }
 
@@ -272,70 +298,122 @@ fn prior_as_write(workspace: &FsWorkspace, path: &str) -> io::Result<Command> {
     })
 }
 
+/// 行模型：**显式携带"末行有无换行"**。
+/// 行号一律 1 起算（与 `sed 2d` / `1,3p` 一致；`sed` 的 `0` 是特殊地址，不支持）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Doc {
+    pub lines: Vec<String>,
+    pub trailing_newline: bool,
+}
+
+impl Doc {
+    pub fn parse(prior: &[u8]) -> io::Result<Self> {
+        let text = std::str::from_utf8(prior)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "edit needs utf-8 content"))?;
+        if text.is_empty() {
+            return Ok(Self {
+                lines: Vec::new(),
+                trailing_newline: true,
+            });
+        }
+        let trailing_newline = text.ends_with('\n');
+        let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+        if trailing_newline {
+            lines.pop();
+        }
+        Ok(Self {
+            lines,
+            trailing_newline,
+        })
+    }
+
+    pub fn render(&self) -> Vec<u8> {
+        if self.lines.is_empty() {
+            return Vec::new();
+        }
+        let mut out = self.lines.join("\n");
+        if self.trailing_newline {
+            out.push('\n');
+        }
+        out.into_bytes()
+    }
+
+    pub fn count(&self) -> u64 {
+        self.lines.len() as u64
+    }
+
+    /// 原行区间文本（行间 `\n`，**不带**末尾换行）——逆元只存这一段。
+    pub fn range(&self, from: u64, to: u64) -> io::Result<Vec<u8>> {
+        self.check(from, to)?;
+        Ok(self.lines[from as usize - 1..to as usize]
+            .join("\n")
+            .into_bytes())
+    }
+
+    fn check(&self, from: u64, to: u64) -> io::Result<()> {
+        if from == 0 || to < from || to > self.count() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "line range out of bounds (lines are 1-based)",
+            ));
+        }
+        Ok(())
+    }
+
+    /// 用 `replacement` 行替换 `from..=to` 行。
+    pub fn splice(&self, from: u64, to: u64, replacement: &[String]) -> io::Result<Self> {
+        self.check(from, to)?;
+        let mut lines = Vec::with_capacity(self.lines.len());
+        lines.extend_from_slice(&self.lines[..from as usize - 1]);
+        lines.extend_from_slice(replacement);
+        lines.extend_from_slice(&self.lines[to as usize..]);
+        Ok(Self {
+            lines,
+            trailing_newline: self.trailing_newline,
+        })
+    }
+
+    /// 在第 `after` 行之后插入（`after == 0` 即插到最前）。
+    pub fn insert(&self, after: u64, insertion: &[String]) -> io::Result<Self> {
+        if after > self.count() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "insert anchor out of bounds",
+            ));
+        }
+        let mut lines = Vec::with_capacity(self.lines.len() + insertion.len());
+        lines.extend_from_slice(&self.lines[..after as usize]);
+        lines.extend_from_slice(insertion);
+        lines.extend_from_slice(&self.lines[after as usize..]);
+        Ok(Self {
+            lines,
+            trailing_newline: self.trailing_newline,
+        })
+    }
+}
+
+/// 把一段字节当作文本行（`""` ＝ 一个空行）。
+pub fn text_lines(text: &[u8]) -> io::Result<Vec<String>> {
+    let text = std::str::from_utf8(text)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "edit needs utf-8 content"))?;
+    let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+    // 末尾 `\n` 是行终止符，不额外产生一个空行。
+    if text.ends_with('\n') {
+        lines.pop();
+    }
+    Ok(lines)
+}
+
 pub fn splice_lines(prior: &[u8], from: u64, to: u64, replacement: &[u8]) -> io::Result<Vec<u8>> {
-    let text = std::str::from_utf8(prior)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "edit needs utf-8 content"))?;
-    let lines: Vec<&str> = text.split('\n').collect();
-    if from < 1 || from > to || to as usize > lines.len() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "edit range out of bounds",
-        ));
-    }
-    let replacement_text = std::str::from_utf8(replacement)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "edit needs utf-8 content"))?;
-    let mut out = String::new();
-    for (i, line) in lines.iter().enumerate() {
-        let index = i as u64 + 1;
-        if index == from {
-            out.push_str(replacement_text);
-            if !replacement_text.ends_with('\n') {
-                out.push('\n');
-            }
-        }
-        if index < from || index > to {
-            out.push_str(line);
-            if index < lines.len() as u64 {
-                out.push('\n');
-            }
-        }
-    }
-    Ok(out.into_bytes())
+    let doc = Doc::parse(prior)?;
+    let lines = text_lines(replacement)?;
+    Ok(doc.splice(from, to, &lines)?.render())
 }
 
 pub fn insert_lines(prior: &[u8], after: u64, insertion: &[u8]) -> io::Result<Vec<u8>> {
-    let text = std::str::from_utf8(prior)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "insert needs utf-8 content"))?;
-    let lines: Vec<&str> = text.split('\n').collect();
-    if after > lines.len() as u64 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "insert anchor out of bounds",
-        ));
-    }
-    let insertion_text = std::str::from_utf8(insertion)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "insert needs utf-8 content"))?;
-    let mut out = String::new();
-    for (i, line) in lines.iter().enumerate() {
-        let index = i as u64;
-        if index == after {
-            out.push_str(insertion_text);
-            if !insertion_text.ends_with('\n') {
-                out.push('\n');
-            }
-        }
-        out.push_str(line);
-        if i + 1 < lines.len() {
-            out.push('\n');
-        }
-    }
-    if after == lines.len() as u64 {
-        out.push_str(insertion_text);
-        if !insertion_text.ends_with('\n') {
-            out.push('\n');
-        }
-    }
-    Ok(out.into_bytes())
+    let doc = Doc::parse(prior)?;
+    let lines = text_lines(insertion)?;
+    Ok(doc.insert(after, &lines)?.render())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -430,6 +508,13 @@ pub const REGISTERED: &[Registration] = &[
         tool: "MakeDir",
         permission: Permission::Write,
         capability: "make_dir",
+        mutates: true,
+    },
+    Registration {
+        prefix: "sed_delete",
+        tool: "SedDelete",
+        permission: Permission::Write,
+        capability: "sed_delete",
         mutates: true,
     },
     Registration {
@@ -548,6 +633,12 @@ fn encode_command(command: &Command) -> String {
         }
         Command::MakeDir { path } => vec![FS_MAKE_DIR.into(), path.clone()],
         Command::RemoveDir { path } => vec![FS_REMOVE_DIR.into(), path.clone()],
+        Command::DeleteLines { path, from, to } => vec![
+            FS_DELETE_LINES.into(),
+            path.clone(),
+            from.to_string(),
+            to.to_string(),
+        ],
     };
     fields
         .iter()
@@ -673,7 +764,7 @@ mod tests {
     #[test]
     fn canonical_registry_is_valid() {
         assert!(validate_registry().is_ok());
-        assert_eq!(REGISTERED.len(), 11);
+        assert_eq!(REGISTERED.len(), 12);
         assert_eq!(Registry::standard().kinds.len(), 10);
     }
 
@@ -709,7 +800,8 @@ mod tests {
         workspace.write("file.txt", "a\nb\nc\n").unwrap();
         let command = Command::edit("file.txt", 2, 2, b"BB\n");
         let inverse = command.inverse(&workspace).unwrap();
-        assert_eq!(inverse, Command::write("file.txt", b"a\nb\nc\n"));
+        // 行级逆元：只回填被替换的那一行，不存整份文件。
+        assert_eq!(inverse, Command::edit("file.txt", 2, 2, b"b"));
         fs::remove_dir_all(dir).unwrap();
     }
 
