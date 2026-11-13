@@ -12,7 +12,7 @@
 |---|---|---|
 | 语法（编译期） | 控制流、管道、重定向；不碰世界 | `if [ -e p ]; then … fi`、`a \| b`、`> f` |
 | 拆解 | 语法节点 → 注册原子 call 的集合与依赖边 | `if` ＝ 谓词 call ＋ 分支边；`\|` ＝ 生产者→消费者边 |
-| 执行（待执行表） | 原子 call，各有 `call_id`、`τ`、forward/inverse | `Write`、`Edit`、`DeletePath` |
+| 执行（待执行表） | 原子 call，各有 `call_id`、`τ`、forward/inverse | `redirect`、`sed_subst`、`rm` |
 
 所以 `if` **不是**原子 call，它的 τ 来自谓词 call；管道不是 call，是两条边的约束。
 把控制流塞进原子表就会让「可交换」判断失去意义——`if` 与任何东西都不可交换，但它不该进那个矩阵。

@@ -25,7 +25,7 @@ R 族**不静默**：`cat/head/tail/wc/ls/grep/glob` 写一条 `read/1` 证据�
 
 ## 2. 写
 
-逆元在 `apply` **之前**、取自前像。`sed -i` 必须落成行级 `Edit`/`DeleteLines`，不能整份写入；行号 1 起算，`0` 被拒。`Append`/`Insert` 的逆元仍是整份文件（bash 没有截断动词）。
+逆元在 `apply` **之前**、取自前像。`sed -i` 必须落成行级的 `sed_subst`/`sed_delete`，不能整份写入；行号 1 起算，`0` 被拒。`redirect_append`/`sed_insert` 的逆元仍是整份文件（`truncate` 现在是独立动词）。
 
 `rm f` 只写不可见标记，字节原地不动；隐藏集在状态根（子树外），必须同时挂在 `read_bytes`/`exists_file`/`list`/`snapshot` 四个出口。
 
@@ -46,4 +46,4 @@ X 族永远走 0034 五步；目前只有截断历史可用，`vacuum` 无实现
 
 清单只在 [`data/commands.json`](data/commands.json)：`bash` 是表面拼写，`family` 是鉴权族，`inverse` 是 bash 层反向操作，`implemented`/`note` 记现状。
 
-非 bash 的只读例外（如 `glob`）和内部指令（`restore` → `RestorePath`）在表中标 `not_bash`/`internal`；`restore` 没有表面动词，只供 `undo` 用。
+非 bash 的只读例外（如 `glob`）和内部指令（`restore` → `rm_undo`）在表中标 `not_bash`/`internal`；`restore` 没有表面动词，只供 `undo` 用。

@@ -30,7 +30,7 @@ FS 表面清单唯一来源：[`data/commands.json`](data/commands.json)。读�
 `echo a > f` 写 `a\n`，`echo -n` 不补。未加引号的 `|` 是管道，加引号才是字面量。管道在内存里链式求值：首段产文本，中间段只认 `cat/grep/head/tail/wc`，末级可 `tee PATH`；不落临时文件，也不起第二个进程。
 
 **8. `Append`/`Insert` 的逆元仍是整份文件。**
-`truncate` 是独立的 M 动词（前像前 N 字节，短则补零），不改这条口子；链随文件增长的口子只在这一处（`Edit`/`DeleteLines` 已是行级）。
+`truncate` 是独立的 M 动词（前像前 N 字节，短则补零），不改这条口子；链随文件增长的口子只在这一处（`sed_subst`/`sed_delete` 已是行级）。
 
 **9. `sed` 行号 1 起算，`0` 被拒。**
 `0` 是 sed 的特殊地址（第 1 行之前），本实现直接报错，不静默当第 1 行。
@@ -45,7 +45,7 @@ FS 表面清单唯一来源：[`data/commands.json`](data/commands.json)。读�
 `cargo test` 会大面积假红，`libsqlite3-sys` 的 `cl.exe` 也 D8050；跑前把 `TEMP`/`TMP` 指到仓内目录。已坑过两次。
 
 **13. 行级删除的逆元是「在 `from-1` 后插入」。**
-删行后文档变短，用 `Edit{from..to}` 反演会越界；`DeleteLines` 的逆元由已注册的 `Insert { after: from-1 }` 拼出。逆元可多步，别自造指令。
+删行后文档变短，用 `sed_subst{from..to}` 反演会越界；`sed_delete` 的逆元由已注册的 `sed_insert { after: from-1 }` 拼出。逆元可多步，别自造指令。
 
 **16. `cd` 是解析期路径前缀，世界状态里没有 cwd。**
 `cd sub` 后的相对路径在解析时展开成 `sub/...`；`cd` 不产生链记录、不需要逆元。代价：未取到的 `if` 分支里的 `cd` 仍影响后续行（bash 不会）。`pwd` 打印当前前缀（根为 `.`）；`/x` 按世界根下的 `x`。

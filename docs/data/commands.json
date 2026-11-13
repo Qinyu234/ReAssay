@@ -22,8 +22,8 @@
     { "bash": "echo >>", "family": "M", "surface": true, "implemented": true, "inverse": "写回原文件内容" },
     { "bash": "touch",   "family": "M", "surface": true, "implemented": true, "inverse": "原本不存在则 rm" },
     { "bash": "cp",      "family": "M", "surface": true, "implemented": true, "inverse": "目标还原为前像；原本不存在则 rm" },
-    { "bash": "sed -i s", "family": "M", "surface": true, "implemented": true, "inverse": "逐行 Edit，只回填被改的行" },
-    { "bash": "sed -i Nc", "family": "M", "surface": true, "implemented": true, "inverse": "同上的行级 Edit" },
+    { "bash": "sed -i s", "family": "M", "surface": true, "implemented": true, "inverse": "逐行 sed_subst，只回填被改的行" },
+    { "bash": "sed -i Nc", "family": "M", "surface": true, "implemented": true, "inverse": "同上的行级 sed_subst" },
     { "bash": "tee",     "family": "M", "surface": true,  "implemented": true,  "inverse": "目标前像（原本不存在则 rm）", "note": "只在管道末级：写文件同时透传" },
     { "bash": "truncate", "family": "M", "surface": true, "implemented": true, "inverse": "前像", "note": "truncate -s N p：取前 N 字节，短则补零；逆元由引擎从前像算" },
 
