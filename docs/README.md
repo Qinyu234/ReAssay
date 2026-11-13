@@ -1,6 +1,6 @@
 # 文档
 
-更新 2026-11-13。本目录 16 份。活跃 Markdown ≤4096B。
+更新 2026-11-13。本目录 17 份。活跃 Markdown ≤4096B。
 
 **读工作只需要两份**：[`02-priority.md`](02-priority.md)（做什么、按什么顺序）与 [`00-goal.md`](00-goal.md)（为什么）。其余是判据与事后记录。
 
@@ -10,6 +10,7 @@
 | **优先级** | [`02-priority.md`](02-priority.md) |
 | 需求/术语 | [`01-prd.md`](01-prd.md) |
 | 评价 | [`12-evaluation-criteria.md`](12-evaluation-criteria.md) |
+| 实现 | [`04-implementation-notes.md`](04-implementation-notes.md)（只记隐式知识） |
 | 决定（事后） | [`adr/README.md`](adr/README.md) |
 | 调研 | [`research/penguin-harness.md`](research/penguin-harness.md) |
 | 进度 | [`../ROADMAP.md`](../ROADMAP.md) |
