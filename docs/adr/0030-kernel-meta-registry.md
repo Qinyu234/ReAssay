@@ -33,7 +33,7 @@ Kernel（元注册）
 5. **Timetravel**：与鉴权同级，均经 Kernel；底物＝append-only log，不是 FS 快照冒充。  
 6. **交流**：`Engine` 内嵌 `Kernel`；`execute` / `exec_safe_sql` 先 `gate_instruction`（fs/sql）再 `Bus.send`（带 HLC），然后入世界与 log（ROADMAP P4）。machine/MCP 经 `Engine::execute` 即走同一门。独立 `Kernel`（如 Euler6）仍可另开。  
 7. **三层用语**（[`0031`](0031-two-worlds-event-mandatory.md) / [`0033`](0033-kernel-zones-registry.md)）：Kernel＝控制与验证；FS/SQL＝受保护基元；语言 compiler＝预替换适配器；外部＝按需（event 必、log 按需）。  
-8. **Entity**：基元＝**FS + SQL**；**Agent 框架**＝预先搭建的 entity（流水线 compiler/model/mcp），默认**完全权限**且**可改**——≠ `agent.rs` 夹具，≠第二内核。  
+8. **Entity**：基元＝**FS + SQL**；**Agent 框架**＝预先搭建的 entity（流水线 compiler/model/mcp），默认**完全权限**且**可改**——≠ 两臂脚本面，≠第二内核。  
 9. **危险销毁**：须走 [`0034`](0034-dangerous-operation-auth.md) 五步；现码＝`Kernel::danger_execute`（wipe + 审计 event）。
 
 ## 后果

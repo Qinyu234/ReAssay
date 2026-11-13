@@ -26,7 +26,7 @@ context compiler ──(信息等价的 message 块)──► model server
 3. **结果双分叉**：① 录入 log；② → command compiler。  
 4. **Command compiler**：编成已注册实体允许形——FS / SQL。草稿：`machine` / `sql_subset` / `instruction`。  
 5. **Kernel**：升格见 [`0030`](0030-kernel-meta-registry.md)。落点：`src/kernel/` + `engine`/`monitor`。  
-6. **Entity**：基元＝FS+SQL；Agent 框架＝预搭建（0018）；≠ `agent.rs` 夹具。  
+6. **Entity**：基元＝FS+SQL；Agent 框架＝预搭建（0018）；≠ 两臂脚本面。  
 7. **布局**：`src/`+`crates/`＝代码；`data/`＝世界资产；`docs/`＝决策；`user/` ignore。
 
 ## 非目标（本稿）

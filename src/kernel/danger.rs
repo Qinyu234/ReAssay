@@ -150,7 +150,10 @@ pub fn draft_risk(request: &DangerRequest) -> RiskReport {
     let target_wire = request.target.wire();
     let (impact, unrecoverable, related, deps) = match &request.target {
         DangerTarget::Workspace { id } => (
-            vec![format!("workspace subtree {id}"), "workspace state log".into()],
+            vec![
+                format!("workspace subtree {id}"),
+                "workspace state log".into(),
+            ],
             vec![
                 "workspace file bytes".into(),
                 "workspace instruction history".into(),
@@ -284,9 +287,9 @@ pub fn execute_destroy(auth: &DangerAuthorization, ctx: &DangerExecuteCtx<'_>) -
             Ok(())
         }
         DangerTarget::HistoryRange { from_seq, to_seq } => {
-            let log_root = ctx.log_root.ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidInput, "log_root required")
-            })?;
+            let log_root = ctx
+                .log_root
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "log_root required"))?;
             seal_history_range(log_root, *from_seq, *to_seq)
         }
     }

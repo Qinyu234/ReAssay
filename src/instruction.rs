@@ -13,14 +13,39 @@ pub const FS_MOVE_PATH: &str = "fs.move_path";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    Write { path: String, content: Vec<u8> },
-    Edit { path: String, from: u64, to: u64, content: Vec<u8> },
-    Insert { path: String, after: u64, content: Vec<u8> },
-    Append { path: String, content: Vec<u8> },
-    DeletePath { path: String },
-    RestorePath { path: String },
-    CopyPath { src: String, dst: String },
-    MovePath { src: String, dst: String },
+    Write {
+        path: String,
+        content: Vec<u8>,
+    },
+    Edit {
+        path: String,
+        from: u64,
+        to: u64,
+        content: Vec<u8>,
+    },
+    Insert {
+        path: String,
+        after: u64,
+        content: Vec<u8>,
+    },
+    Append {
+        path: String,
+        content: Vec<u8>,
+    },
+    DeletePath {
+        path: String,
+    },
+    RestorePath {
+        path: String,
+    },
+    CopyPath {
+        src: String,
+        dst: String,
+    },
+    MovePath {
+        src: String,
+        dst: String,
+    },
 }
 
 #[allow(dead_code)]
@@ -36,12 +61,7 @@ impl Command {
         Self::DeletePath { path: path.into() }
     }
 
-    pub fn edit(
-        path: impl Into<String>,
-        from: u64,
-        to: u64,
-        content: impl Into<Vec<u8>>,
-    ) -> Self {
+    pub fn edit(path: impl Into<String>, from: u64, to: u64, content: impl Into<Vec<u8>>) -> Self {
         Self::Edit {
             path: path.into(),
             from,
@@ -57,11 +77,7 @@ impl Command {
         }
     }
 
-    pub fn insert(
-        path: impl Into<String>,
-        after: u64,
-        content: impl Into<Vec<u8>>,
-    ) -> Self {
+    pub fn insert(path: impl Into<String>, after: u64, content: impl Into<Vec<u8>>) -> Self {
         Self::Insert {
             path: path.into(),
             after,
@@ -140,12 +156,21 @@ impl Command {
                 next.extend_from_slice(content);
                 workspace.write_bytes(path, &next)
             }
-            Self::Edit { path, from, to, content } => {
+            Self::Edit {
+                path,
+                from,
+                to,
+                content,
+            } => {
                 let prior = workspace.read_bytes(path)?;
                 let next = splice_lines(&prior, *from, *to, content)?;
                 workspace.write_bytes(path, &next)
             }
-            Self::Insert { path, after, content } => {
+            Self::Insert {
+                path,
+                after,
+                content,
+            } => {
                 let prior = workspace.read_bytes(path)?;
                 let next = insert_lines(&prior, *after, content)?;
                 workspace.write_bytes(path, &next)
@@ -204,12 +229,7 @@ fn prior_as_write(workspace: &FsWorkspace, path: &str) -> io::Result<Command> {
     })
 }
 
-pub fn splice_lines(
-    prior: &[u8],
-    from: u64,
-    to: u64,
-    replacement: &[u8],
-) -> io::Result<Vec<u8>> {
+pub fn splice_lines(prior: &[u8], from: u64, to: u64, replacement: &[u8]) -> io::Result<Vec<u8>> {
     let text = std::str::from_utf8(prior)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "edit needs utf-8 content"))?;
     let lines: Vec<&str> = text.split('\n').collect();
@@ -299,18 +319,90 @@ pub struct Registration {
 }
 
 pub const REGISTERED: &[Registration] = &[
-    Registration { prefix: "read", tool: "Read", permission: Permission::Read, capability: "read", mutates: false },
-    Registration { prefix: "write", tool: "Write", permission: Permission::Write, capability: "write", mutates: true },
-    Registration { prefix: "edit", tool: "Edit", permission: Permission::Write, capability: "edit", mutates: true },
-    Registration { prefix: "insert", tool: "Insert", permission: Permission::Write, capability: "insert", mutates: true },
-    Registration { prefix: "append", tool: "Append", permission: Permission::Write, capability: "append", mutates: true },
-    Registration { prefix: "delete_path", tool: "DeletePath", permission: Permission::Write, capability: "delete_path", mutates: true },
-    Registration { prefix: "restore_path", tool: "RestorePath", permission: Permission::Write, capability: "restore_path", mutates: true },
-    Registration { prefix: "copy_path", tool: "CopyPath", permission: Permission::Write, capability: "copy_path", mutates: true },
-    Registration { prefix: "move_path", tool: "MovePath", permission: Permission::Write, capability: "move_path", mutates: true },
-    Registration { prefix: "list_dir", tool: "ListDir", permission: Permission::Read, capability: "list_dir", mutates: false },
-    Registration { prefix: "stat_path", tool: "StatPath", permission: Permission::Read, capability: "stat_path", mutates: false },
-    Registration { prefix: "stat_blob", tool: "StatBlob", permission: Permission::Read, capability: "stat_blob", mutates: false },
+    Registration {
+        prefix: "read",
+        tool: "Read",
+        permission: Permission::Read,
+        capability: "read",
+        mutates: false,
+    },
+    Registration {
+        prefix: "write",
+        tool: "Write",
+        permission: Permission::Write,
+        capability: "write",
+        mutates: true,
+    },
+    Registration {
+        prefix: "edit",
+        tool: "Edit",
+        permission: Permission::Write,
+        capability: "edit",
+        mutates: true,
+    },
+    Registration {
+        prefix: "insert",
+        tool: "Insert",
+        permission: Permission::Write,
+        capability: "insert",
+        mutates: true,
+    },
+    Registration {
+        prefix: "append",
+        tool: "Append",
+        permission: Permission::Write,
+        capability: "append",
+        mutates: true,
+    },
+    Registration {
+        prefix: "delete_path",
+        tool: "DeletePath",
+        permission: Permission::Write,
+        capability: "delete_path",
+        mutates: true,
+    },
+    Registration {
+        prefix: "restore_path",
+        tool: "RestorePath",
+        permission: Permission::Write,
+        capability: "restore_path",
+        mutates: true,
+    },
+    Registration {
+        prefix: "copy_path",
+        tool: "CopyPath",
+        permission: Permission::Write,
+        capability: "copy_path",
+        mutates: true,
+    },
+    Registration {
+        prefix: "move_path",
+        tool: "MovePath",
+        permission: Permission::Write,
+        capability: "move_path",
+        mutates: true,
+    },
+    Registration {
+        prefix: "list_dir",
+        tool: "ListDir",
+        permission: Permission::Read,
+        capability: "list_dir",
+        mutates: false,
+    },
+    Registration {
+        prefix: "stat_path",
+        tool: "StatPath",
+        permission: Permission::Read,
+        capability: "stat_path",
+        mutates: false,
+    },
+    Registration {
+        prefix: "stat_blob",
+        tool: "StatBlob",
+        permission: Permission::Read,
+        capability: "stat_blob",
+        mutates: false,
+    },
 ];
 
 pub fn validate_registry() -> Result<(), &'static str> {
@@ -386,14 +478,23 @@ fn encode_command(command: &Command) -> String {
         Command::Append { path, content } => {
             vec![FS_APPEND.into(), path.clone(), to_hex(content)]
         }
-        Command::Edit { path, from, to, content } => vec![
+        Command::Edit {
+            path,
+            from,
+            to,
+            content,
+        } => vec![
             FS_EDIT.into(),
             path.clone(),
             from.to_string(),
             to.to_string(),
             to_hex(content),
         ],
-        Command::Insert { path, after, content } => vec![
+        Command::Insert {
+            path,
+            after,
+            content,
+        } => vec![
             FS_INSERT.into(),
             path.clone(),
             after.to_string(),
@@ -535,7 +636,10 @@ mod tests {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
         let command = Command::write("a/b.txt", b"new".to_vec());
-        assert_eq!(command.inverse(&workspace).unwrap(), Command::delete("a/b.txt"));
+        assert_eq!(
+            command.inverse(&workspace).unwrap(),
+            Command::delete("a/b.txt")
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -575,14 +679,32 @@ mod tests {
     #[test]
     fn pair_encoding_round_trip_all_variants() {
         let samples: Vec<(Command, Command)> = vec![
-            (Command::write("dir/a\tb.bin", vec![0, 10, 255]), Command::delete("dir/a\tb.bin")),
-            (Command::append("x.txt", b"tail"), Command::write("x.txt", b"base")),
-            (Command::edit("e.txt", 1, 2, b"r"), Command::write("e.txt", b"old")),
-            (Command::insert("i.txt", 3, b"ins"), Command::write("i.txt", b"old")),
+            (
+                Command::write("dir/a\tb.bin", vec![0, 10, 255]),
+                Command::delete("dir/a\tb.bin"),
+            ),
+            (
+                Command::append("x.txt", b"tail"),
+                Command::write("x.txt", b"base"),
+            ),
+            (
+                Command::edit("e.txt", 1, 2, b"r"),
+                Command::write("e.txt", b"old"),
+            ),
+            (
+                Command::insert("i.txt", 3, b"ins"),
+                Command::write("i.txt", b"old"),
+            ),
             (Command::delete("d.txt"), Command::restore_path("d.txt")),
             (Command::restore_path("r.txt"), Command::delete("r.txt")),
-            (Command::copy_path("s.txt", "t.txt"), Command::write("t.txt", b"p")),
-            (Command::move_path("s.txt", "t.txt"), Command::move_path("t.txt", "s.txt")),
+            (
+                Command::copy_path("s.txt", "t.txt"),
+                Command::write("t.txt", b"p"),
+            ),
+            (
+                Command::move_path("s.txt", "t.txt"),
+                Command::move_path("t.txt", "s.txt"),
+            ),
         ];
         for (forward, inverse) in samples {
             let encoded = encode_pair(&forward, &inverse);
@@ -593,7 +715,9 @@ mod tests {
     #[test]
     fn empty_registry_denies_every_command() {
         let registry = Registry::empty();
-        assert!(registry.admit(&Command::write("a.txt", b"x".to_vec())).is_err());
+        assert!(registry
+            .admit(&Command::write("a.txt", b"x".to_vec()))
+            .is_err());
         assert!(Registry::standard()
             .admit(&Command::write("a.txt", b"x".to_vec()))
             .is_ok());

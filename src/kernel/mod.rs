@@ -30,25 +30,27 @@ pub mod timetravel;
 pub mod validation;
 
 pub use auth::{AuthParams, AuthTemplate};
-pub use danger::{
-    audit_execution, draft_risk, execute_destroy, verify_commitment, Commitment,
-    CommitmentModality, DangerAudit, DangerAuthorization, DangerExecuteCtx, DangerRequest,
-    DangerTarget, RiskReport,
-};
 pub use bus::{Bus, Endpoint, Envelope};
 pub use compilers::{
     emit_external_run_payload, external_run_intent, pre_substitute, ExternalRunIntent, Lang,
     PreSubstitute,
 };
-pub use event::{refuse_instruction_if_event_only, record_event, EventReceipt};
+pub use danger::{
+    audit_execution, draft_risk, execute_destroy, verify_commitment, Commitment,
+    CommitmentModality, DangerAudit, DangerAuthorization, DangerExecuteCtx, DangerRequest,
+    DangerTarget, RiskReport,
+};
+pub use event::{record_event, refuse_instruction_if_event_only, EventReceipt};
 pub use hlc::{HlcHub, HlcStamp};
+pub use query::{query_log, LogHit};
 pub use registry::{ContractPolicy, MetaRegistry, ModuleClass, ModuleReg, Zone};
-pub use reverse::{check_instruction_pairs, check_log_reversibility, pair_well_formed, ReverseReport};
+pub use reverse::{
+    check_instruction_pairs, check_log_reversibility, pair_well_formed, ReverseReport,
+};
 pub use timetravel::{
     assert_instruction_rebuild, assert_restore_fails_after_tamper, copy_workspace_at,
     reconstruct_at, tamper_instruction, TamperSide,
 };
-pub use query::{query_log, LogHit};
 pub use validation::{validate_engine, validate_log, ValidationReport};
 
 use crate::capability::Caps;
@@ -278,7 +280,11 @@ mod tests {
         assert!(k
             .admit(
                 &caps,
-                &AuthParams::new(PermissionId::new("local").unwrap(), vec![Capability::Fs], "/")
+                &AuthParams::new(
+                    PermissionId::new("local").unwrap(),
+                    vec![Capability::Fs],
+                    "/"
+                )
             )
             .is_ok());
         let _ = std::fs::remove_dir_all(log_root);
@@ -292,9 +298,7 @@ mod tests {
         std::fs::write(ws.join("gone.txt"), b"x").unwrap();
         let mut k = Kernel::open(&log_root, "test-node");
         let req = DangerRequest {
-            target: DangerTarget::Workspace {
-                id: "demo".into(),
-            },
+            target: DangerTarget::Workspace { id: "demo".into() },
             requester: PermissionId::new("local").unwrap(),
             reason: "test".into(),
         };

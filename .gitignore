@@ -31,9 +31,6 @@ mutants/
 # 编辑器/分享工具产物
 .trae-html-share-packages/
 
-# web 依赖（构建产物 web/dist 进版本库，保证无 Node 也能起）
-web/node_modules/
-
 # 测试的临时区。**根目录下不该再出现 `tmp*`**：原因见 scripts/run_tests.ps1（本机系统
 # TEMP 不可写，gettempdir 会退到当前目录）。`myagi-tmp-<user>/` 是 scripts/run_tests.ps1
 # 显式指定的那个受管临时区；`tmp*/pytest-of-*` 留着只是兜底，出现就说明有人没走入口。
@@ -47,10 +44,6 @@ appdiff.txt
 .coverage
 .tmp-*
 .tmp/
-
-# desktop (Electron)
-desktop/node_modules/
-desktop/dist/
 
 # mermaid 解析检查的临时目录（不进版本库）
 .mermaidcheck/

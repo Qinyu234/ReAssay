@@ -1,4 +1,3 @@
-use reassay::agent;
 use reassay::capability::Caps;
 use reassay::checkpoint;
 use reassay::complete;
@@ -76,9 +75,9 @@ fn run() -> io::Result<()> {
             Ok(())
         }
         [_, command, root, seq] if command == "undo" => {
-            let target = seq.parse::<u64>().map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidInput, "seq must be a number")
-            })?;
+            let target = seq
+                .parse::<u64>()
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "seq must be a number"))?;
             let mut engine = Engine::open(root)?;
             let applied = engine.undo(target)?;
             println!("{applied}");
@@ -110,34 +109,6 @@ fn run() -> io::Result<()> {
                 ),
                 None => println!("matched=true\tfiles_left={}\tfiles_right={}", a.len(), b.len()),
             }
-            Ok(())
-        }
-        [_, command, root, script] if command == "agent" => {
-            let source = fs::read_to_string(script)?;
-            let mut engine = Engine::open(root)?;
-            let result = agent::run(&mut engine, &source)?;
-            for step in &result.steps {
-                match step.seq {
-                    Some(seq) => println!(
-                        "step={}\taction={}\tseq={}\tdetail={}",
-                        step.index,
-                        step.action,
-                        seq,
-                        display_payload(&step.detail)
-                    ),
-                    None => println!(
-                        "step={}\taction={}\tdetail={}",
-                        step.index,
-                        step.action,
-                        display_payload(&step.detail)
-                    ),
-                }
-            }
-            if let Some(stopped) = result.stopped_at {
-                println!("ok=false\tstopped_at={stopped}");
-                process::exit(1);
-            }
-            println!("ok=true\tsteps={}", result.steps.len());
             Ok(())
         }
         [_, command, root, name] if command == "checkpoint" => {
@@ -218,7 +189,7 @@ fn run() -> io::Result<()> {
             );
             Ok(())
         }
-        [_, command, root, script] if command == "mcp-run" => {
+        [_, command, root, script] if command == "agent" || command == "mcp-run" => {
             let source = fs::read_to_string(script)?;
             let mut engine = Engine::open(root)?;
             let report = mcp::run_script(&mut engine, &Caps::default_open(), &source)?;
@@ -246,7 +217,7 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent <root> <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>\n       mcp-run <root> <script>"
+                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>"
             );
             process::exit(2);
         }

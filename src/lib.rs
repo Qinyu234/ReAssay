@@ -9,12 +9,11 @@
 //! | Entity 基元 SQL | `sql_exec` / `sql_subset` · 资产 `data/sql/` · 边车 `reassay-sql` |
 //! | 账户/工作区/session | `account`（Euler_6＝幂和猜想 k=6；经 MCP interface） |
 //! | Model server | 边车 `crates/reassay-model`（非本 crate） |
-//! | Agent 框架 | 预搭建 entity（compiler/model/mcp；全权可改）；`agent` 模块＝AB 夹具 |
+//! | Agent 框架 | 预搭建 entity（compiler/model/mcp；全权可改）；两臂＝同一 `machine` 脚本面 |
 //!
 //! REUSE 契约旁侧：见 [`REUSE.md`](REUSE.md) 与各 `*.reuse/`（0015）。
 
 pub mod account;
-pub mod agent;
 pub mod capability;
 pub mod checkpoint;
 pub mod complete;
@@ -28,9 +27,9 @@ pub mod mcp;
 pub mod message;
 pub mod monitor;
 pub mod record;
-pub mod sha256;
 pub mod search;
 pub mod session_ops;
+pub mod sha256;
 pub mod sql_exec;
 pub mod sql_subset;
 pub mod trial;

@@ -23,11 +23,6 @@ fn run() -> io::Result<()> {
     reassay_model::envfile::load_dotenv()?;
     let args: Vec<String> = env::args().collect();
     match args.as_slice() {
-        [_, cmd] if cmd == "ui" => {
-            let addr = env::var("REASSAY_UI_ADDR").unwrap_or_else(|_| "127.0.0.1:8787".into());
-            reassay_model::ui::serve(&addr)
-        }
-        [_, cmd, addr] if cmd == "ui" => reassay_model::ui::serve(addr),
         [_, cmd] if cmd == "pricing-sync" => {
             let report = pricing::sync_default()?;
             let _ = pricing::reload_catalog()?;
@@ -65,7 +60,9 @@ fn run() -> io::Result<()> {
         [_, cmd, input_text, output_text, budget_text] if cmd == "match" => {
             let input_tokens = input_text.parse().map_err(|_| invalid("input tokens"))?;
             let output_tokens = output_text.parse().map_err(|_| invalid("output tokens"))?;
-            let budget = budget_text.parse().map_err(|_| invalid("budget micro-usd"))?;
+            let budget = budget_text
+                .parse()
+                .map_err(|_| invalid("budget micro-usd"))?;
             match server::explain_match(&MatchRequest {
                 input_tokens,
                 expected_output_tokens: output_tokens,
@@ -95,7 +92,9 @@ fn run() -> io::Result<()> {
         [_, cmd, root, dialogue, user_path, budget_text, model_text]
             if cmd == "complete" || cmd == "complete-dry" =>
         {
-            let budget = budget_text.parse().map_err(|_| invalid("budget micro-usd"))?;
+            let budget = budget_text
+                .parse()
+                .map_err(|_| invalid("budget micro-usd"))?;
             let user = fs::read_to_string(user_path)?;
             let model = if model_text == "auto" {
                 ModelSelect::Auto
@@ -113,11 +112,13 @@ fn run() -> io::Result<()> {
             req.score_limit = env_score_limit();
             if let Ok(pid) = env::var("REASSAY_PERMISSION_ID") {
                 if !pid.is_empty() {
-                    req.permission_id = reassay::capability::PermissionId::new(pid)
-                        .map_err(|e| invalid_dyn(e))?;
+                    req.permission_id =
+                        reassay::capability::PermissionId::new(pid).map_err(|e| invalid_dyn(e))?;
                 }
             }
-            req.api_user_id = env::var("REASSAY_API_USER_ID").ok().filter(|s| !s.is_empty());
+            req.api_user_id = env::var("REASSAY_API_USER_ID")
+                .ok()
+                .filter(|s| !s.is_empty());
             let result = if cmd == "complete-dry" {
                 server::run_round(&mut engine, &DryRun, &req)?
             } else {
@@ -147,7 +148,10 @@ fn run() -> io::Result<()> {
         }
         [_, cmd] if cmd == "tools-list" => {
             let tools = mcp_tools::load_layered(mcp_tools::default_tools_root())?;
-            println!("{}", serde_json::to_string_pretty(&mcp_tools::list_result(&tools)).unwrap());
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&mcp_tools::list_result(&tools)).unwrap()
+            );
             Ok(())
         }
         [_, cmd, root, name, args_json] if cmd == "tools-call" => {
@@ -158,8 +162,7 @@ fn run() -> io::Result<()> {
             let arguments: serde_json::Value = serde_json::from_str(args_json)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
             let mut engine = Engine::open(root)?;
-            let result =
-                mcp_tools::call(&mut engine, &Caps::default_open(), tool, &arguments)?;
+            let result = mcp_tools::call(&mut engine, &Caps::default_open(), tool, &arguments)?;
             println!(
                 "{}",
                 serde_json::to_string_pretty(&mcp_tools::call_result(&result)).unwrap()

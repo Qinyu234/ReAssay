@@ -16,12 +16,7 @@ pub fn reset(engine: &mut Engine, dialogue: &str) -> io::Result<u64> {
 }
 
 /// 分支：新对话放入父对话压缩摘要，原对话保留。
-pub fn branch(
-    engine: &mut Engine,
-    from: &str,
-    to: &str,
-    keep_recent: usize,
-) -> io::Result<u64> {
+pub fn branch(engine: &mut Engine, from: &str, to: &str, keep_recent: usize) -> io::Result<u64> {
     message::validate_dialogue(from)?;
     message::validate_dialogue(to)?;
     if from == to {
@@ -61,7 +56,10 @@ pub fn compact(engine: &mut Engine, dialogue: &str, keep_recent: usize) -> io::R
 fn summarize(engine: &Engine, dialogue: &str, keep_recent: usize) -> io::Result<String> {
     let blocks = message::list_blocks(engine, dialogue)?;
     let cut = blocks.len().saturating_sub(keep_recent);
-    let older: Vec<&Block> = blocks.iter().take(cut.max(blocks.len().saturating_sub(0))).collect();
+    let older: Vec<&Block> = blocks
+        .iter()
+        .take(cut.max(blocks.len().saturating_sub(0)))
+        .collect();
     // 分支：尽量带全貌；若过长仍截断
     let all: Vec<&Block> = blocks.iter().collect();
     let src = if older.is_empty() { all } else { older };

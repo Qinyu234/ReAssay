@@ -199,7 +199,12 @@ fn apply_in_memory(
             world.insert(path.clone(), next);
             Ok(())
         }
-        Command::Edit { path, from, to, content } => {
+        Command::Edit {
+            path,
+            from,
+            to,
+            content,
+        } => {
             let prior = world
                 .get(path)
                 .ok_or_else(|| invalid("edit target absent in replay"))?;
@@ -207,7 +212,11 @@ fn apply_in_memory(
             world.insert(path.clone(), next);
             Ok(())
         }
-        Command::Insert { path, after, content } => {
+        Command::Insert {
+            path,
+            after,
+            content,
+        } => {
             let prior = world
                 .get(path)
                 .ok_or_else(|| invalid("insert target absent in replay"))?;
@@ -273,7 +282,10 @@ mod tests {
             nanos,
             seq
         ));
-        let state = dir.with_file_name(format!("{}-state", dir.file_name().unwrap().to_string_lossy()));
+        let state = dir.with_file_name(format!(
+            "{}-state",
+            dir.file_name().unwrap().to_string_lossy()
+        ));
         fs::create_dir_all(&dir).unwrap();
         (dir, state)
     }
@@ -299,7 +311,11 @@ mod tests {
         let (_dir, state) = temp_dirs();
         let mut monitor = Monitor::open(&state).unwrap();
         monitor
-            .event(EventKind::External, "model/2026-07-28", "reply\nwith tab\there")
+            .event(
+                EventKind::External,
+                "model/2026-07-28",
+                "reply\nwith tab\there",
+            )
             .unwrap();
         let record = monitor.records().unwrap().pop().unwrap();
         let (kind, contract, payload) = parse_event(&record.payload).unwrap();

@@ -4,7 +4,7 @@
 use crate::fs_workspace::FsWorkspace;
 use crate::instruction::{decode_pair, encode_pair, Command};
 use crate::monitor::{
-    reconstruct_world_through, instruction_world_subset_of, Monitor, INSTRUCTION,
+    instruction_world_subset_of, reconstruct_world_through, Monitor, INSTRUCTION,
 };
 use crate::record::{entry_hash, escape_field, Record, GENESIS_HASH};
 use std::collections::BTreeMap;
@@ -136,7 +136,7 @@ pub fn assert_restore_fails_after_tamper(
             io::ErrorKind::Other,
             "tampered log still matched workspace",
         )),
-        Ok(_) => Ok(()), // unmatched = 复原失败
+        Ok(_) => Ok(()),  // unmatched = 复原失败
         Err(_) => Ok(()), // inverse∘forward 崩 = 复原失败
     }
 }
@@ -149,8 +149,7 @@ fn poison_command(cmd: &mut Command) {
         | Command::Insert { content, .. } => {
             content.extend_from_slice(b"\n#TAMPER");
         }
-        Command::DeletePath { path }
-        | Command::RestorePath { path } => {
+        Command::DeletePath { path } | Command::RestorePath { path } => {
             path.push_str(".tamper");
         }
         Command::CopyPath { dst, .. } | Command::MovePath { dst, .. } => {

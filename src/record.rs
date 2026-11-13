@@ -182,8 +182,16 @@ fn parse_line(line: &str) -> io::Result<Record> {
     if prev_hash.len() != 64 || hash.len() != 64 {
         return Err(invalid("hash fields must be 64 hex chars"));
     }
-    let kind = unescape_field(fields.next().ok_or_else(|| invalid("missing record kind"))?)?;
-    let payload = unescape_field(fields.next().ok_or_else(|| invalid("missing record payload"))?)?;
+    let kind = unescape_field(
+        fields
+            .next()
+            .ok_or_else(|| invalid("missing record kind"))?,
+    )?;
+    let payload = unescape_field(
+        fields
+            .next()
+            .ok_or_else(|| invalid("missing record payload"))?,
+    )?;
     Ok(Record {
         seq,
         prev_hash,
@@ -200,19 +208,13 @@ fn repair_torn_tail(path: &Path) -> io::Result<()> {
     }
     match bytes.iter().rposition(|&b| b == b'\n') {
         Some(pos) => {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .truncate(true)
-                .open(path)?;
+            let mut file = OpenOptions::new().write(true).truncate(true).open(path)?;
             file.write_all(&bytes[..=pos])?;
             file.sync_all()?;
         }
         None => {
             // 整文件无完整行：清空
-            OpenOptions::new()
-                .write(true)
-                .truncate(true)
-                .open(path)?;
+            OpenOptions::new().write(true).truncate(true).open(path)?;
         }
     }
     Ok(())
@@ -222,7 +224,7 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-pub(crate) fn escape_field(value: &str) -> String {
+pub fn escape_field(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for c in value.chars() {
         match c {
@@ -284,9 +286,7 @@ mod tests {
     fn append_and_reopen_preserves_sequence_and_payload() {
         let dir = temp_dir();
         let mut store = RecordStore::open(&dir).unwrap();
-        let first = store
-            .append("instruction", "write a\n\tb.txt")
-            .unwrap();
+        let first = store.append("instruction", "write a\n\tb.txt").unwrap();
         let second = store.append("event", "model\treply").unwrap();
         drop(store);
         let mut reopened = RecordStore::open(&dir).unwrap();

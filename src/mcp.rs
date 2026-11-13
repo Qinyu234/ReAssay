@@ -83,12 +83,7 @@ mod tests {
         fs::create_dir_all(&dir)?;
         let workspace = FsWorkspace::open(&dir)?;
         let monitor = Monitor::open(&state)?;
-        let engine = Engine::with_registry(
-            workspace,
-            Registry::standard(),
-            monitor,
-            state.clone(),
-        );
+        let engine = Engine::with_registry(workspace, Registry::standard(), monitor, state.clone());
         Ok((dir, state, engine))
     }
 

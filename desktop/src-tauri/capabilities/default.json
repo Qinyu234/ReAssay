@@ -1,8 +1,0 @@
-{
-  "identifier": "default",
-  "description": "Main window — thin shell over local UI (ADR-0035)",
-  "windows": ["main"],
-  "permissions": [
-    "core:default"
-  ]
-}

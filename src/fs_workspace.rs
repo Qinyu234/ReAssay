@@ -97,9 +97,9 @@ impl FsWorkspace {
             if !metadata.is_file() {
                 continue;
             }
-            let relative = path.strip_prefix(base).map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidData, "path escapes subtree")
-            })?;
+            let relative = path
+                .strip_prefix(base)
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "path escapes subtree"))?;
             out.push(relative.to_string_lossy().replace('\\', "/"));
         }
         Ok(())
@@ -343,7 +343,10 @@ mod tests {
             "tail.",
             "tail ",
         ] {
-            assert!(workspace.write(name, "x").is_err(), "{name} must be rejected");
+            assert!(
+                workspace.write(name, "x").is_err(),
+                "{name} must be rejected"
+            );
         }
         fs::remove_dir_all(dir).unwrap();
     }

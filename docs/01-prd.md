@@ -1,6 +1,6 @@
 # PRD
 
-更新 2026-11-12。目标只在 [`00-goal.md`](00-goal.md)。本文：背景、范围、术语、gate。
+更新 2026-11-13。目标只在 [`00-goal.md`](00-goal.md)。本文：背景、范围、术语、gate。
 
 ## 背景
 
@@ -18,9 +18,9 @@
 1. A/B 优先（0014 / 0017）。  
 2. 够用可逆。  
 3. 最小核心；REUSE 旁侧 `src/*.reuse/`；不搬第二运行时（0006 / 0015）。  
-4. 单机。**STOP**＝Electron/Wails、多语言*端口/第二运行时*、diff/trace 仪表盘——**不禁**桌面壳、不禁语言预替换。桌面＝Tauri（0035，`desktop/` 脚手架）；语言 compiler＝预替换→FS/SQL（0033；仅 rust 挂 `rustc`/`runbin`）。  
-5. 指令面在 `Engine`/`Registry` 演进；`agent.rs`＝AB 夹具；产品框架＝compiler块+model+MCP（0018）；MCP＝拦截 bash→可逆 FS（0022）。  
-6. UI＝Assay/Edit/Brief + Session；`web/` + `reassay-model ui`；桌面壳包同一面（见 ROADMAP D1–D3）。
+4. 单机。**STOP**＝Electron/Wails、多语言*端口/第二运行时*、diff/trace 仪表盘、**任何渲染层**（UI/桌面壳/设计稿，2026-11-13 已整层删除）；语言 compiler＝预替换→FS/SQL（0033；仅 rust 挂 `rustc`/`runbin`）。  
+5. 指令面在 `Engine`/`Registry` 演进；**指令脚本＝一道 bash 形面**（`machine::parse`/`run`，含 `cat/ls/rm/cp/mv/touch/echo>/grep/glob/logq/if…fi`），两臂跑同一面、不另设夹具语法；产品框架＝compiler块+model+MCP（0018）；MCP＝拦截 bash→可逆 FS（0022）。  
+6. 输出只看命令行与 log；可读面以 `records`/`verify`/`trial` 为准，不以图形界面为交付。
 
 ## 术语
 
@@ -28,7 +28,7 @@
 |---|---|---|
 | **流水线 compiler** | context / model / command（0018/0029） | 语言预替换 |
 | **语言 compiler** | `compiler.{rust,go,py,ts}`→FS/SQL（0033） | 宿主多语言端口 |
-| **Agent 夹具** | `src/agent.rs` 两臂脚本 | 产品框架 |
+| **指令脚本** | `machine::parse` 的 bash 形面；两臂同用 | 另设夹具 DSL |
 | **Agent 框架** | 预搭建 entity（compiler块/model/mcp；全权可改） | 第二内核 |
 | **七模块** | EPOV 能力图（0026） | 运行时分区 |
 | **三层/分区** | Kernel · Protected · External（0030–0033） | 七 crate |
@@ -36,8 +36,6 @@
 | **事件 / 指令** | 外效应 vs Engine 变更；同序一流（0019） | 第二时间线 |
 | **EPOV** | Equivalence / Permission / Ordering / Verification（0025） | 通用 log 平台 |
 | **危险授权** | 五步（0034）；现码含 `danger_execute` | 普通 Caps |
-| **三脸 UI** | Assay/Edit/Brief + Session | 已删 diff/trace 仪表盘 |
-| **桌面壳** | Tauri（0035）；浏览器与壳共面 | Electron/Wails |
 | **Euler6** | k=6；4032 步；profile 非保护区 | 受保护 FS |
 | **用户树** | `user/accounts/<id>/{profile,projects}/` | 入库源码 |
 | **消息块** | FS 可交换单位（0020） | 隐藏 transcript |

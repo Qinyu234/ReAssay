@@ -1,6 +1,6 @@
 # ADR
 
-更新 2026-11-12。只索引现行决定。过程稿见 git。
+更新 2026-11-13。只索引现行决定。过程稿见 git。
 
 规则：一篇一事 ≤4096B；`proposed`→`accepted`/`rejected`；背景引用 00/01。
 
@@ -31,6 +31,4 @@
 | [`0032`](0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md) | YoloFS/WAL 等复用边界 | accepted |
 | [`0033`](0033-kernel-zones-registry.md) | 分区；预替换；仅 rust 可 rustc | accepted |
 | [`0034`](0034-dangerous-operation-auth.md) | 危险五步；`danger_execute` | accepted |
-| [`0035`](0035-desktop-shell.md) | 桌面＝Tauri；`desktop/` 脚手架 | accepted |
-| [`0036`](0036-assay-scrub-monitor-seq.md) | Assay 按 Monitor seq scrub | accepted |
-| [`0037`](0037-ui-evidence-console-tokens.md) | Claude Code 表面 token | accepted |
+| [`0038`](0038-delete-render-layer.md) | 删渲染层；STOP 一切 UI/壳/设计稿 | accepted |

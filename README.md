@@ -1,6 +1,6 @@
 # Reassay
 
-更新 2026-11-12。工作系统实验环境（G1–G4）：[`docs/00-goal.md`](docs/00-goal.md)。
+更新 2026-11-13。工作系统实验环境（G1–G4）：[`docs/00-goal.md`](docs/00-goal.md)。
 
 ## 布局（`src/` + `data/`）
 
@@ -12,7 +12,6 @@
 | `data/sql/` | SQL schema |
 | `docs/` | ADR；术语消歧见 [`docs/01-prd.md`](docs/01-prd.md) |
 | `user/` | 运行期（gitignore）：`accounts/<id>/{profile,projects}` |
-| `web/` | Assay/Edit/Brief/Session；设计快照 `web/design/go-static/`（git `d5f4cf9`） |
 
 ## 三层（0031 / 0033）
 
@@ -39,14 +38,21 @@ Kernel 验收：forward/backward 重构 · 篡改后复原失败 · `copy_worksp
 
 Euler_6：k=6；4032 步；profile 非保护区。
 
-UI：三脸 + Session；`cargo run -p reassay-model -- ui` → `:8787`。桌面＝Tauri 脚手架 [`desktop/`](desktop/)（0035）；距可安装包见 [`ROADMAP.md`](ROADMAP.md) **D1–D3**。
+UI、桌面壳、设计稿已删（2026-11-13）：无可比实验结果之前，渲染层不构成主干能力。
 
 ## 开发
 
 ```bash
 cargo test --workspace
 powershell -File ./scripts/quality.ps1
-cargo run -p reassay-model -- ui
+```
+
+两臂实验（同一 bash 面脚本，不另设夹具语法）：
+
+```bash
+reassay agent <left-root> arm.sh
+reassay agent <right-root> arm.sh
+reassay trial <left-root> <right-root>
 ```
 
 文档 ≤4096B。索引 [`docs/README.md`](docs/README.md)。MIT。

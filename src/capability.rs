@@ -110,7 +110,10 @@ pub fn allow_model_call(caps: &Caps) -> io::Result<()> {
 }
 
 /// 厂商 API 的 user_id 不得等于权限 id（两套编号）。
-pub fn api_user_id_decoupled(permission_id: &PermissionId, api_user_id: Option<&str>) -> io::Result<()> {
+pub fn api_user_id_decoupled(
+    permission_id: &PermissionId,
+    api_user_id: Option<&str>,
+) -> io::Result<()> {
     match api_user_id {
         Some(uid) if uid == permission_id.value => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -138,12 +141,7 @@ pub fn fs_edit(
     engine.execute(Command::edit(path, from, to, content.as_bytes().to_vec()))
 }
 
-pub fn fs_insert(
-    engine: &mut Engine,
-    path: &str,
-    after: u64,
-    content: &str,
-) -> io::Result<u64> {
+pub fn fs_insert(engine: &mut Engine, path: &str, after: u64, content: &str) -> io::Result<u64> {
     engine.execute(Command::insert(path, after, content.as_bytes().to_vec()))
 }
 

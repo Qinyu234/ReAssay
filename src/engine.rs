@@ -4,9 +4,9 @@
 use crate::fs_workspace::FsWorkspace;
 use crate::instruction::{decode_pair, Command, Registry};
 use crate::kernel::{Endpoint, Kernel};
-use crate::monitor::{replay_internal_state, EventKind, Monitor, ReplayState, INSTRUCTION};
 #[cfg(test)]
 use crate::monitor::DENIAL;
+use crate::monitor::{replay_internal_state, EventKind, Monitor, ReplayState, INSTRUCTION};
 use crate::record::Record;
 use crate::sql_exec::ProfileSqlExec;
 use crate::sql_subset::SafeSql;
@@ -45,11 +45,7 @@ impl Engine {
         self.sql = Some(sql);
     }
 
-    pub fn exec_safe_sql(
-        &mut self,
-        stmt: &SafeSql,
-        project_id: Option<&str>,
-    ) -> io::Result<u64> {
+    pub fn exec_safe_sql(&mut self, stmt: &SafeSql, project_id: Option<&str>) -> io::Result<u64> {
         self.admit_protected("sql", Endpoint::Sql, "sql/exec", project_id.unwrap_or(""))?;
         match self.sql.as_mut() {
             Some(sql) => sql.exec_safe_sql(stmt, project_id),
@@ -128,13 +124,10 @@ impl Engine {
         body: &str,
     ) -> io::Result<()> {
         self.kernel.gate_instruction(source_id)?;
-        let _ = self.kernel.bus.send(
-            &mut self.kernel.hlc,
-            from,
-            Endpoint::Kernel,
-            topic,
-            body,
-        );
+        let _ = self
+            .kernel
+            .bus
+            .send(&mut self.kernel.hlc, from, Endpoint::Kernel, topic, body);
         Ok(())
     }
 
@@ -152,14 +145,9 @@ impl Engine {
                         "restore target already present",
                     ));
                 }
-                let bytes = self
-                    .recall_object(path)?
-                    .ok_or_else(|| {
-                        io::Error::new(
-                            io::ErrorKind::NotFound,
-                            "no retained bytes for restore",
-                        )
-                    })?;
+                let bytes = self.recall_object(path)?.ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::NotFound, "no retained bytes for restore")
+                })?;
                 self.workspace.write_bytes(path, &bytes)?;
                 self.release_object(path)
             }
@@ -173,9 +161,7 @@ impl Engine {
             .records()?
             .into_iter()
             .find(|record| record.seq == seq && record.kind == INSTRUCTION)
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, "instruction seq not found")
-            })?;
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "instruction seq not found"))?;
         let (_, inverse) = decode_pair(&record.payload)?;
         self.execute(inverse)
     }
@@ -255,12 +241,7 @@ fn ensure_state_outside(root: &Path, state: &Path) -> io::Result<()> {
 pub fn state_root(root: &Path) -> io::Result<PathBuf> {
     let name = root
         .file_name()
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "workspace root needs a name",
-            )
-        })?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "workspace root needs a name"))?
         .to_string_lossy();
     Ok(root.with_file_name(format!("{name}.reassay")))
 }
@@ -303,14 +284,18 @@ mod tests {
     fn execute_undo_and_replay_are_consistent() {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
-        engine.execute(Command::write("f.txt", b"one".to_vec())).unwrap();
+        engine
+            .execute(Command::write("f.txt", b"one".to_vec()))
+            .unwrap();
         engine
             .event(EventKind::Outbound, "model/2026-07-28", "request")
             .unwrap();
         engine
             .event(EventKind::External, "model/2026-07-28", "reply")
             .unwrap();
-        let second = engine.execute(Command::write("f.txt", b"two".to_vec())).unwrap();
+        let second = engine
+            .execute(Command::write("f.txt", b"two".to_vec()))
+            .unwrap();
         let undone = engine.undo(second).unwrap();
         assert!(undone > second);
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "one");
@@ -343,7 +328,9 @@ mod tests {
     fn undo_of_delete_restores_the_file() {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
-        engine.execute(Command::write("a.bin", vec![0, 255, 9])).unwrap();
+        engine
+            .execute(Command::write("a.bin", vec![0, 255, 9]))
+            .unwrap();
         let removed = engine.execute(Command::delete("a.bin")).unwrap();
         assert!(!engine.workspace().exists_file("a.bin").unwrap());
         engine.undo(removed).unwrap();
@@ -360,7 +347,9 @@ mod tests {
     fn delete_and_restore_round_trip_keeps_bytes() {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
-        engine.execute(Command::write("note.txt", b"keep me".to_vec())).unwrap();
+        engine
+            .execute(Command::write("note.txt", b"keep me".to_vec()))
+            .unwrap();
         engine.execute(Command::delete("note.txt")).unwrap();
         assert!(!engine.workspace().exists_file("note.txt").unwrap());
         engine.execute(Command::restore_path("note.txt")).unwrap();
@@ -374,15 +363,21 @@ mod tests {
     fn edit_insert_append_are_invertible() {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
-        engine.execute(Command::write("f.txt", b"a\nb\nc\n".to_vec())).unwrap();
-        let edit = engine.execute(Command::edit("f.txt", 2, 2, b"BB\n")).unwrap();
+        engine
+            .execute(Command::write("f.txt", b"a\nb\nc\n".to_vec()))
+            .unwrap();
+        let edit = engine
+            .execute(Command::edit("f.txt", 2, 2, b"BB\n"))
+            .unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "a\nBB\nc\n");
         engine.undo(edit).unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "a\nb\nc\n");
         let append = engine.execute(Command::append("f.txt", b"d\n")).unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "a\nb\nc\nd\n");
         engine.undo(append).unwrap();
-        let insert = engine.execute(Command::insert("f.txt", 0, b"TOP\n")).unwrap();
+        let insert = engine
+            .execute(Command::insert("f.txt", 0, b"TOP\n"))
+            .unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "TOP\na\nb\nc\n");
         engine.undo(insert).unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "a\nb\nc\n");
@@ -395,16 +390,31 @@ mod tests {
     fn copy_and_move_preserve_world() {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
-        engine.execute(Command::write("src.bin", vec![1, 2, 3])).unwrap();
-        let copy = engine.execute(Command::copy_path("src.bin", "dst.bin")).unwrap();
-        assert_eq!(engine.workspace().read_bytes("dst.bin").unwrap(), vec![1, 2, 3]);
+        engine
+            .execute(Command::write("src.bin", vec![1, 2, 3]))
+            .unwrap();
+        let copy = engine
+            .execute(Command::copy_path("src.bin", "dst.bin"))
+            .unwrap();
+        assert_eq!(
+            engine.workspace().read_bytes("dst.bin").unwrap(),
+            vec![1, 2, 3]
+        );
         engine.undo(copy).unwrap();
         assert!(!engine.workspace().exists_file("dst.bin").unwrap());
-        let mv = engine.execute(Command::move_path("src.bin", "moved.bin")).unwrap();
+        let mv = engine
+            .execute(Command::move_path("src.bin", "moved.bin"))
+            .unwrap();
         assert!(!engine.workspace().exists_file("src.bin").unwrap());
-        assert_eq!(engine.workspace().read_bytes("moved.bin").unwrap(), vec![1, 2, 3]);
+        assert_eq!(
+            engine.workspace().read_bytes("moved.bin").unwrap(),
+            vec![1, 2, 3]
+        );
         engine.undo(mv).unwrap();
-        assert_eq!(engine.workspace().read_bytes("src.bin").unwrap(), vec![1, 2, 3]);
+        assert_eq!(
+            engine.workspace().read_bytes("src.bin").unwrap(),
+            vec![1, 2, 3]
+        );
         assert!(engine.verify().unwrap().matched);
         fs::remove_dir_all(dir).unwrap();
         fs::remove_dir_all(state).unwrap();
@@ -414,7 +424,9 @@ mod tests {
     fn unregistered_instruction_is_denied_and_recorded() {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::empty());
-        assert!(engine.execute(Command::write("f.txt", b"x".to_vec())).is_err());
+        assert!(engine
+            .execute(Command::write("f.txt", b"x".to_vec()))
+            .is_err());
         assert_eq!(engine.denial_count().unwrap(), 1);
         assert!(!engine.workspace().exists_file("f.txt").unwrap());
         assert!(engine.verify().unwrap().matched);

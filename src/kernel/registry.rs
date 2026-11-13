@@ -155,7 +155,10 @@ impl MetaRegistry {
 
     pub fn register(&mut self, reg: ModuleReg) -> io::Result<()> {
         if reg.id.is_empty() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "module id required"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "module id required",
+            ));
         }
         if let Some(Zone::Protected) = reg.zone {
             if reg.contract != ContractPolicy::Full {
@@ -224,12 +227,7 @@ mod tests {
         let r = MetaRegistry::bootstrap();
         let prot: Vec<_> = r.protected().map(|m| m.id.as_str()).collect();
         assert!(prot.contains(&"fs") && prot.contains(&"sql"));
-        for id in [
-            "compiler.rust",
-            "compiler.go",
-            "compiler.py",
-            "compiler.ts",
-        ] {
+        for id in ["compiler.rust", "compiler.go", "compiler.py", "compiler.ts"] {
             assert!(prot.contains(&id), "missing {id}");
             assert!(r.allows_instruction(id));
         }

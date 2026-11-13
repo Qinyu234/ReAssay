@@ -1,6 +1,6 @@
 //! 账户 / 工作区 / session；Euler_6 经 MCP interface 真实操作。
 
-use crate::capability::{Caps, Capability, PermissionId};
+use crate::capability::{Capability, Caps, PermissionId};
 use crate::engine::Engine;
 use crate::kernel::{
     assert_instruction_rebuild, assert_restore_fails_after_tamper, copy_workspace_at,
@@ -435,10 +435,7 @@ fn main() {{
 }
 
 /// 经 MCP message + mcp-run（echo/rustc/runbin）对 Euler_6 做真实工作区操作。
-pub fn run_euler6_e2e(
-    user_tree: &UserRoot,
-    account_id: &str,
-) -> io::Result<String> {
+pub fn run_euler6_e2e(user_tree: &UserRoot, account_id: &str) -> io::Result<String> {
     run_euler6_e2e_with_limit(user_tree, account_id, EULER6_LIMIT)
 }
 
@@ -527,10 +524,7 @@ pub fn run_euler6_e2e_with_limit(
 }
 
 /// Euler6 后 Kernel 基础验收：重构 / 篡改失败 / 时间点复制。
-pub fn accept_kernel_foundations(
-    engine: &Engine,
-    copy_dest: &Path,
-) -> io::Result<()> {
+pub fn accept_kernel_foundations(engine: &Engine, copy_dest: &Path) -> io::Result<()> {
     assert_instruction_rebuild(engine.state_dir(), engine.workspace())?;
 
     let first_seq = engine

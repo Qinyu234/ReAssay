@@ -35,9 +35,7 @@ pub fn extract_script(assistant: &str) -> String {
 
 fn is_executable_line(line: &str) -> bool {
     if line.starts_with("echo ") {
-        return line.contains(" > ")
-            || line.contains(" >> ")
-            || has_trailing_redirect(line);
+        return line.contains(" > ") || line.contains(" >> ") || has_trailing_redirect(line);
     }
     if line.starts_with("session create ") {
         return true;
@@ -209,10 +207,7 @@ fn apply_assistant(
         if let Some(child) = parse_session_create(line)? {
             flush_bash(engine, caps, &mut bash_buf, &mut executed)?;
             strip_trailing_users(engine, dialogue)?;
-            let meta = format!(
-                "session\nparent={dialogue}\n{}\n",
-                permission_id.wire()
-            );
+            let meta = format!("session\nparent={dialogue}\n{}\n", permission_id.wire());
             let block = message::append_block(engine, &child, Role::System, &meta)?;
             executed.push(format!("session_create:{}:{}", child, block.seq));
             continue;
@@ -318,7 +313,10 @@ mod tests {
         .unwrap();
         assert_eq!(result.choice, DialogueChoice::Reuse);
         assert_eq!(engine.workspace().read("out.txt").unwrap(), "hello");
-        assert!(result.executed.iter().any(|e| e.starts_with("write\tout.txt\t")));
+        assert!(result
+            .executed
+            .iter()
+            .any(|e| e.starts_with("write\tout.txt\t")));
         let blocks = message::list_blocks(&engine, "main").unwrap();
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].role, Role::User);
@@ -343,8 +341,9 @@ mod tests {
         )
         .unwrap();
         let parent = message::list_blocks(&engine, "main").unwrap();
-        assert!(parent.iter().all(|block| block.role != Role::User
-            || block.body == "branch now"));
+        assert!(parent
+            .iter()
+            .all(|block| block.role != Role::User || block.body == "branch now"));
         assert!(!parent.iter().any(|block| block.body == "dangling1"));
         let child = message::list_blocks(&engine, "kid").unwrap();
         assert_eq!(child[0].role, Role::System);
@@ -370,14 +369,11 @@ mod tests {
     fn green_delete_op_and_compile_dialogue() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine_res()?;
         engine.execute(Command::write("gone.txt", b"x".to_vec()))?;
-        let result = complete(
-            &mut engine,
-            "main",
-            "rm it",
-            "rm gone.txt\n",
-            10_000,
-        )?;
-        assert!(result.executed.iter().any(|e| e.starts_with("rm\tgone.txt\t")));
+        let result = complete(&mut engine, "main", "rm it", "rm gone.txt\n", 10_000)?;
+        assert!(result
+            .executed
+            .iter()
+            .any(|e| e.starts_with("rm\tgone.txt\t")));
         assert!(!engine.workspace().exists_file("gone.txt")?);
         let (compiled, rendered) = compile_dialogue(&engine, "main", 10_000, "next")?;
         assert_eq!(compiled.choice, DialogueChoice::Reuse);

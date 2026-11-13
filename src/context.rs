@@ -65,9 +65,9 @@ impl ContextStrategy {
 
     pub fn from_blocks(blocks: &[Block], order: OrderKind) -> Self {
         match order {
-            OrderKind::Fixed => Self::Sequential(
-                blocks.iter().map(ContextFile::from_block).collect(),
-            ),
+            OrderKind::Fixed => {
+                Self::Sequential(blocks.iter().map(ContextFile::from_block).collect())
+            }
             OrderKind::Free => {
                 let mut parts = BTreeMap::new();
                 for block in blocks {
@@ -167,7 +167,10 @@ pub fn compile_ordered(
 }
 
 pub fn render(blocks: &[Block], new_user: Option<&str>) -> String {
-    render_strategy(&ContextStrategy::from_blocks(blocks, OrderKind::Fixed), new_user)
+    render_strategy(
+        &ContextStrategy::from_blocks(blocks, OrderKind::Fixed),
+        new_user,
+    )
 }
 
 pub fn render_strategy(strategy: &ContextStrategy, new_user: Option<&str>) -> String {
@@ -203,7 +206,10 @@ pub fn render_strategy(strategy: &ContextStrategy, new_user: Option<&str>) -> St
 }
 
 fn total_price(blocks: &[Block]) -> u64 {
-    blocks.iter().map(block_price).fold(0u64, u64::saturating_add)
+    blocks
+        .iter()
+        .map(block_price)
+        .fold(0u64, u64::saturating_add)
 }
 
 fn drop_most_expensive_exchangeable(blocks: &mut Vec<Block>) -> bool {

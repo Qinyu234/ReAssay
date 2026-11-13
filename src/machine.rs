@@ -1,7 +1,7 @@
 //! FS **图类型状态机** + 受限叶子；写路径实现＝**指令替代**（ADR-0028）。
 //! SQL 为另一**子语法**入口（`SafeSql`），不经 `substitute_fs`。
 
-use crate::capability::{self, Caps, Capability};
+use crate::capability::{self, Capability, Caps};
 use crate::engine::Engine;
 use crate::instruction::Command;
 use std::io;
@@ -15,8 +15,14 @@ pub enum Cond {
 /// 图 SM 节点：分支（`If`）或受限叶子。写叶子经 [`substitute_fs`] → `Command`。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
-    Write { path: String, content: String },
-    Append { path: String, content: String },
+    Write {
+        path: String,
+        content: String,
+    },
+    Append {
+        path: String,
+        content: String,
+    },
     Edit {
         path: String,
         from: u64,
@@ -28,11 +34,23 @@ pub enum Step {
         after: u64,
         content: String,
     },
-    Delete { path: String },
-    Restore { path: String },
-    Copy { src: String, dst: String },
-    Move { src: String, dst: String },
-    Read { path: String },
+    Delete {
+        path: String,
+    },
+    Restore {
+        path: String,
+    },
+    Copy {
+        src: String,
+        dst: String,
+    },
+    Move {
+        src: String,
+        dst: String,
+    },
+    Read {
+        path: String,
+    },
     List,
     /// 当前世界内容搜索（只读）。
     Grep {
@@ -40,7 +58,9 @@ pub enum Step {
         path_glob: Option<String>,
     },
     /// 当前世界路径 glob（只读）。
-    Glob { pattern: String },
+    Glob {
+        pattern: String,
+    },
     /// 问 Kernel log：关键词落在哪条记录（只读；完整 timeline×grep 以后再加）。
     LogQuery {
         needle: String,
@@ -48,11 +68,17 @@ pub enum Step {
         to_seq: Option<u64>,
     },
     /// 工作区内 `rustc <src.rs>` → 同目录可执行文件（需 Cap::Rust）。
-    Rustc { src: String },
+    Rustc {
+        src: String,
+    },
     /// 运行工作区内二进制 `runbin <name>`（需 Cap::Rust）。
-    RunBin { name: String },
+    RunBin {
+        name: String,
+    },
     /// SQL **子语法**入口（ADR-0027/0028）；非 FS 指令替代。
-    SafeSql { stmt: crate::sql_subset::SafeSql },
+    SafeSql {
+        stmt: crate::sql_subset::SafeSql,
+    },
     /// 图分支边。
     If {
         cond: Cond,
@@ -64,7 +90,9 @@ pub enum Step {
 /// FS 写叶子 → 冻结指令（指令替代）。读/分支/Rust/SQL 返回 `None`。
 pub fn substitute_fs(step: &Step) -> Option<Command> {
     match step {
-        Step::Write { path, content } => Some(Command::write(path.clone(), content.as_bytes().to_vec())),
+        Step::Write { path, content } => {
+            Some(Command::write(path.clone(), content.as_bytes().to_vec()))
+        }
         Step::Append { path, content } => {
             Some(Command::append(path.clone(), content.as_bytes().to_vec()))
         }
@@ -139,11 +167,7 @@ pub fn parse(script: &str) -> io::Result<Vec<Step>> {
     Ok(steps)
 }
 
-fn parse_block(
-    lines: &[&str],
-    mut index: usize,
-    in_if: bool,
-) -> io::Result<(Vec<Step>, usize)> {
+fn parse_block(lines: &[&str], mut index: usize, in_if: bool) -> io::Result<(Vec<Step>, usize)> {
     let mut steps = Vec::new();
     while index < lines.len() {
         let raw = lines[index].trim();
@@ -229,7 +253,9 @@ fn parse_cond(text: &str) -> io::Result<Cond> {
     if let Some(path) = text.strip_prefix("not exists ") {
         return ok_not_exists(path.trim());
     }
-    Err(invalid("unknown condition; use [ -e path ] / [ ! -e path ]"))
+    Err(invalid(
+        "unknown condition; use [ -e path ] / [ ! -e path ]",
+    ))
 }
 
 fn parse_test_expr(expr: &str) -> io::Result<Cond> {
@@ -261,7 +287,9 @@ fn reject_free_shell(raw: &str) -> io::Result<()> {
     if raw.starts_with("echo ") {
         for token in ["$(", "`", "&&", "||"] {
             if raw.contains(token) {
-                return Err(invalid("free-shell construct rejected; intercepted bash only"));
+                return Err(invalid(
+                    "free-shell construct rejected; intercepted bash only",
+                ));
             }
         }
         return Ok(());
@@ -269,7 +297,9 @@ fn reject_free_shell(raw: &str) -> io::Result<()> {
     let banned = ["|", "$(", "`", "&&", "||", ">>>"];
     for token in banned {
         if raw.contains(token) {
-            return Err(invalid("free-shell construct rejected; intercepted bash only"));
+            return Err(invalid(
+                "free-shell construct rejected; intercepted bash only",
+            ));
         }
     }
     if raw.contains(';') && !raw.contains('[') {
@@ -404,9 +434,9 @@ fn parse_action(raw: &str) -> io::Result<Step> {
         "git" | "api" => Err(invalid(
             "git/api are not intercepted verbs; use External Adapter dialects later",
         )),
-        "bash" | "sh" | "zsh" | "python" | "python3" | "curl" | "wget" | "sudo" | "cargo" => {
-            Err(invalid("shell escape rejected; use intercepted bash surface"))
-        }
+        "bash" | "sh" | "zsh" | "python" | "python3" | "curl" | "wget" | "sudo" | "cargo" => Err(
+            invalid("shell escape rejected; use intercepted bash surface"),
+        ),
         _ => Err(invalid("unknown intercepted command")),
     }
 }
@@ -546,9 +576,7 @@ fn run_steps(
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("append\t{path}\t{seq}"));
             }
-            Step::Edit {
-                path, from, to, ..
-            } => {
+            Step::Edit { path, from, to, .. } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("edit\t{path}\t{from}\t{to}\t{seq}"));
             }
@@ -584,12 +612,9 @@ fn run_steps(
             }
             Step::Grep { needle, path_glob } => {
                 require_fs(caps, index)?;
-                let hits = crate::search::grep_workspace(
-                    engine.workspace(),
-                    needle,
-                    path_glob.as_deref(),
-                )
-                .map_err(|e| (index, e))?;
+                let hits =
+                    crate::search::grep_workspace(engine.workspace(), needle, path_glob.as_deref())
+                        .map_err(|e| (index, e))?;
                 if hits.is_empty() {
                     log.push(format!("grep\t{needle}\thits=0"));
                 } else {
@@ -640,9 +665,7 @@ fn run_steps(
             }
             Step::SafeSql { stmt } => {
                 require_sql(caps, index)?;
-                let seq = engine
-                    .exec_safe_sql(stmt, None)
-                    .map_err(|e| (index, e))?;
+                let seq = engine.exec_safe_sql(stmt, None).map_err(|e| (index, e))?;
                 log.push(format!(
                     "sql\t{}\t{}",
                     crate::sql_subset::render(stmt).replace('\n', "\\n"),
@@ -780,8 +803,7 @@ fn run_bin(engine: &Engine, name: &str) -> io::Result<String> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()?;
-    let deadline =
-        std::time::Instant::now() + std::time::Duration::from_secs(180);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
     loop {
         match child.try_wait()? {
             Some(status) => {
@@ -909,9 +931,7 @@ mod tests {
     #[test]
     fn green_bash_surface_maps_to_fs() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        let steps = parse(
-            "echo hello > a.txt\necho world >> a.txt\ncp a.txt b.txt\ncat b.txt\n",
-        )?;
+        let steps = parse("echo hello > a.txt\necho world >> a.txt\ncp a.txt b.txt\ncat b.txt\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok);
         assert_eq!(engine.workspace().read("a.txt")?, "helloworld");
@@ -920,13 +940,63 @@ mod tests {
         Ok(())
     }
 
+    /// ADR-0017 AB0：就地写 vs 写新删旧——只指认首差，不选优；可 checkpoint→扰动→restore。
+    /// 两臂脚本与其它指令同用一道 bash 面（`parse`/`run`），不另设夹具语法（0016）。
+    #[test]
+    fn ab0_inplace_vs_write_new_delete_old() -> io::Result<()> {
+        use crate::checkpoint::{restore, save};
+        use crate::trial::{first_difference, snapshot};
+
+        let (left_dir, left_state, mut left) = temp_engine()?;
+        let (right_dir, right_state, mut right) = temp_engine()?;
+        let caps = Caps::default_open();
+        let left_root = left_dir.to_string_lossy().to_string();
+        let right_root = right_dir.to_string_lossy().to_string();
+
+        let seed = parse("echo v1 > note.txt\n")?;
+        run(&mut left, &caps, &seed)?;
+        run(&mut right, &caps, &seed)?;
+        assert!(first_difference(&snapshot(&left_root)?, &snapshot(&right_root)?).is_none());
+
+        let left_run = run(&mut left, &caps, &parse("echo v2 > note.txt\n")?)?;
+        let right_run = run(
+            &mut right,
+            &caps,
+            &parse("echo v2 > note.new\nrm note.txt\n")?,
+        )?;
+        assert!(left_run.ok && right_run.ok);
+
+        let diff = first_difference(&snapshot(&left_root)?, &snapshot(&right_root)?)
+            .ok_or_else(|| invalid("AB0 arms must differ"))?;
+        assert!(
+            diff.path == "note.txt" || diff.path == "note.new",
+            "unexpected first_difference={}",
+            diff.path
+        );
+
+        save(&left, "arm-left")?;
+        save(&right, "arm-right")?;
+        run(&mut left, &caps, &parse("echo noise > noise.txt\n")?)?;
+        run(&mut right, &caps, &parse("echo noise > noise.txt\n")?)?;
+        restore(&mut left, "arm-left")?;
+        restore(&mut right, "arm-right")?;
+        assert!(!left.workspace().exists_file("noise.txt")?);
+        assert!(!right.workspace().exists_file("noise.txt")?);
+        assert_eq!(left.workspace().read("note.txt")?, "v2");
+        assert_eq!(right.workspace().read("note.new")?, "v2");
+        assert!(!right.workspace().exists_file("note.txt")?);
+        assert!(left.verify()?.matched);
+        assert!(right.verify()?.matched);
+
+        cleanup(&[&left_dir, &left_state, &right_dir, &right_state]);
+        Ok(())
+    }
+
     #[test]
     fn green_if_test_fi() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
         capability::fs_write(&mut engine, "a.txt", "1")?;
-        let steps = parse(
-            "if [ -e a.txt ]; then\necho yes > b.txt\nelse\necho no > b.txt\nfi\n",
-        )?;
+        let steps = parse("if [ -e a.txt ]; then\necho yes > b.txt\nelse\necho no > b.txt\nfi\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok);
         assert_eq!(engine.workspace().read("b.txt")?, "yes");
@@ -1008,7 +1078,9 @@ mod tests {
     /// Fuzz：随机脚本不得 panic；含管道/链式/替换/逃逸动词的必须拒。
     #[test]
     fn fuzz_parse_never_panics_and_kills_free_shell() {
-        let verbs = ["cat", "rm", "ls", "cp", "mv", "touch", "edit", "python", "curl", "echo"];
+        let verbs = [
+            "cat", "rm", "ls", "cp", "mv", "touch", "edit", "python", "curl", "echo",
+        ];
         let paths = ["a.txt", "b.txt", "x/y", "p", "z"];
         let mut seed = 0xba51_f022_u64;
         for _ in 0..4000 {
@@ -1076,10 +1148,9 @@ mod tests {
         ));
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok);
-        assert!(report
-            .log
-            .iter()
-            .any(|line| line.contains("logq") && line.contains("unique-needle-42") && line.contains("seq=")));
+        assert!(report.log.iter().any(|line| line.contains("logq")
+            && line.contains("unique-needle-42")
+            && line.contains("seq=")));
         cleanup(&[&dir, &state]);
         Ok(())
     }

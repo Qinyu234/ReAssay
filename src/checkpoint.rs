@@ -37,9 +37,11 @@ pub fn load_world(engine: &Engine, name: &str) -> io::Result<World> {
             "checkpoint not found",
         ));
     }
-    trial::snapshot(files.to_str().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "checkpoint path not utf-8")
-    })?)
+    trial::snapshot(
+        files.to_str().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "checkpoint path not utf-8")
+        })?,
+    )
 }
 
 pub fn restore(engine: &mut Engine, name: &str) -> io::Result<()> {
@@ -125,12 +127,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let workspace = FsWorkspace::open(&dir).unwrap();
         let monitor = Monitor::open(&state).unwrap();
-        let engine = Engine::with_registry(
-            workspace,
-            Registry::standard(),
-            monitor,
-            state.clone(),
-        );
+        let engine = Engine::with_registry(workspace, Registry::standard(), monitor, state.clone());
         (dir, state, engine)
     }
 

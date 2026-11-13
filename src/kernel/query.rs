@@ -61,7 +61,8 @@ fn record_matches(kind: &str, payload: &str, needle: &str) -> bool {
     // content 在 log 里是 hex；对 instruction 再扫解码后的 path / utf-8 正文
     if kind == INSTRUCTION {
         if let Ok((forward, inverse)) = decode_pair(payload) {
-            return command_text_matches(&forward, needle) || command_text_matches(&inverse, needle);
+            return command_text_matches(&forward, needle)
+                || command_text_matches(&inverse, needle);
         }
     }
     false

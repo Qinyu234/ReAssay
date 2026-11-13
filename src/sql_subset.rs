@@ -66,10 +66,10 @@ pub fn classify(input: &str) -> io::Result<SqlFamily> {
         "insert" | "update" | "delete" | "merge" | "replace" => Ok(SqlFamily::Dml),
         "grant" | "revoke" => Ok(SqlFamily::Dcl),
         "create" | "alter" | "drop" | "truncate" | "rename" | "comment" => Ok(SqlFamily::Ddl),
-        "begin" | "commit" | "rollback" | "savepoint" | "set" | "pragma" | "vacuum"
-        | "analyze" | "attach" | "detach" | "call" | "do" | "copy" | "listen" | "notify" => {
-            Err(invalid("statement family not in DDL/DCL/DQL/DML agent axis"))
-        }
+        "begin" | "commit" | "rollback" | "savepoint" | "set" | "pragma" | "vacuum" | "analyze"
+        | "attach" | "detach" | "call" | "do" | "copy" | "listen" | "notify" => Err(invalid(
+            "statement family not in DDL/DCL/DQL/DML agent axis",
+        )),
         _ => Err(invalid("unclassified sql head")),
     }
 }
@@ -145,7 +145,9 @@ pub fn parse(input: &str) -> io::Result<SafeSql> {
             return Err(invalid("DDL denied on agent path; migrate channel only"));
         }
         RewindGate::DenyAgent => {
-            return Err(invalid("DCL denied on agent path; use preset DB roles (gate2)"));
+            return Err(invalid(
+                "DCL denied on agent path; use preset DB roles (gate2)",
+            ));
         }
     }
     let raw = input.trim();
@@ -275,7 +277,9 @@ fn parse_update(raw: &str) -> io::Result<SafeSql> {
                 }
             }
             if score.is_none() && evidence_json.is_none() {
-                return Err(invalid("UPDATE profile_trait needs score and/or evidence_json"));
+                return Err(invalid(
+                    "UPDATE profile_trait needs score and/or evidence_json",
+                ));
             }
             Ok(SafeSql::UpdateTrait {
                 id,
@@ -615,16 +619,18 @@ mod tests {
         );
         assert_eq!(SqlFamily::Dml.rewind_gate(), RewindGate::InstructionInverse);
         assert_eq!(SqlFamily::Dql.rewind_gate(), RewindGate::ReadNoInstr);
-        assert_eq!(SqlFamily::Ddl.rewind_gate(), RewindGate::DenyAgentMigrateOnly);
+        assert_eq!(
+            SqlFamily::Ddl.rewind_gate(),
+            RewindGate::DenyAgentMigrateOnly
+        );
         assert_eq!(SqlFamily::Dcl.rewind_gate(), RewindGate::DenyAgent);
     }
 
     #[test]
     fn green_insert_meta() {
-        let s = parse(
-            "INSERT INTO profile_meta (key, value_json) VALUES ('tone', '{\"v\":\"calm\"}')",
-        )
-        .unwrap();
+        let s =
+            parse("INSERT INTO profile_meta (key, value_json) VALUES ('tone', '{\"v\":\"calm\"}')")
+                .unwrap();
         assert!(matches!(s, SafeSql::InsertMeta { .. }));
         assert_eq!(s.family(), SqlFamily::Dml);
     }
@@ -658,10 +664,7 @@ mod tests {
 
     #[test]
     fn red_log_table_rejected() {
-        assert!(parse(
-            "INSERT INTO log_record (kind, body_json) VALUES ('event', '{}')"
-        )
-        .is_err());
+        assert!(parse("INSERT INTO log_record (kind, body_json) VALUES ('event', '{}')").is_err());
     }
 
     #[test]

@@ -1,5 +1,0 @@
-/target
-/gen
-/binaries/*.exe
-/binaries/reassay-model-*
-!/binaries/.gitkeep

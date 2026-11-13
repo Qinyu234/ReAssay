@@ -136,10 +136,7 @@ pub fn pre_substitute(
             });
             bash.push_str(&format!("rustc {filename}\n"));
             if run {
-                let stem = filename
-                    .strip_suffix(".rs")
-                    .unwrap_or(filename)
-                    .to_string();
+                let stem = filename.strip_suffix(".rs").unwrap_or(filename).to_string();
                 steps.push(Step::RunBin { name: stem.clone() });
                 bash.push_str(&format!("runbin {stem}\n"));
             }
