@@ -1,6 +1,6 @@
 # PRD
 
-更新 2026-11-13。目标只在 [`00-goal.md`](00-goal.md)。本文：背景、范围、术语、gate。
+更新 2026-11-13。目标只在 [`00-goal.md`](00-goal.md)，**功能排序只在 [`02-priority.md`](02-priority.md)**。本文：背景、范围、术语、gate。
 
 ## 背景
 
@@ -19,7 +19,7 @@
 2. 够用可逆。  
 3. 最小核心；REUSE 旁侧 `src/*.reuse/`；不搬第二运行时（0006 / 0015）。  
 4. 单机。**STOP**＝Electron/Wails、多语言*端口/第二运行时*、diff/trace 仪表盘、**任何渲染层**（UI/桌面壳/设计稿，2026-11-13 已整层删除）；语言 compiler＝预替换→FS/SQL（0033；仅 rust 挂 `rustc`/`runbin`）。  
-5. 指令面在 `Engine`/`Registry` 演进；**指令脚本＝一道 bash 形面**（`machine::parse`/`run`，含 `cat/ls/rm/cp/mv/touch/echo>/grep/glob/logq/if…fi`），两臂跑同一面、不另设夹具语法；产品框架＝compiler块+model+MCP（0018）；MCP＝拦截 bash→可逆 FS（0022）。  
+5. 指令面在 `Engine`/`Registry` 演进；**指令脚本＝一道 bash 形面**，两臂跑同一面、不另设夹具语法。**体感判据**：FS 操作与 bash 无差异，与可逆冲突时忠实度优先（[`02-priority.md`](02-priority.md) T0）。产品框架＝compiler块+model+MCP（0018）；MCP＝拦截 bash→可逆 FS（0022）。  
 6. 输出只看命令行与 log；可读面以 `records`/`verify`/`trial` 为准，不以图形界面为交付。
 
 ## 术语

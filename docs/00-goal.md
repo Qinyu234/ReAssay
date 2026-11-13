@@ -1,6 +1,6 @@
 # 目标
 
-更新 2026-11-12。**目标重定向**：从「实现 agent 能力」改为「工作系统实验环境」。本文是当前执行目标的唯一权威；取舍见 [`adr/0015-build-or-reuse.md`](adr/0015-build-or-reuse.md)，A/B 靶心见 [`adr/0017-ab-target.md`](adr/0017-ab-target.md)；术语消歧 [`01-prd.md`](01-prd.md)。
+更新 2026-11-13。**目标重定向**：从「实现 agent 能力」改为「工作系统实验环境」。本文是当前执行目标的唯一权威；**功能排序见 [`02-priority.md`](02-priority.md)**；取舍见 [`adr/0015-build-or-reuse.md`](adr/0015-build-or-reuse.md)，A/B 靶心见 [`adr/0017-ab-target.md`](adr/0017-ab-target.md)；术语消歧 [`01-prd.md`](01-prd.md)。
 
 ## 唯一目标
 
@@ -25,4 +25,4 @@
 5. 不是抽象先行：不为了概念统一提前建立 View、Workflow、Task 或其他抽象层；没有实际消费者与需求时不增加基础设施。
 6. 不是功能完备：不重复实现已能可靠复用的成熟能力，除非它们无法满足系统的关键约束。
 
-除此之外没有目标。Feature Restraint 是类似反目标的抑制规则，不增列为 Goal；其口径见 [`12-evaluation-criteria.md`](12-evaluation-criteria.md)。术语与三个 gate 见 [`01-prd.md`](01-prd.md)，执行顺序见 [`../ROADMAP.md`](../ROADMAP.md)。
+除此之外没有目标。Feature Restraint 是类似反目标的抑制规则，不增列为 Goal；其口径见 [`12-evaluation-criteria.md`](12-evaluation-criteria.md)。术语与三个 gate 见 [`01-prd.md`](01-prd.md)，功能排序见 [`02-priority.md`](02-priority.md)，执行顺序见 [`../ROADMAP.md`](../ROADMAP.md)。

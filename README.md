@@ -1,16 +1,20 @@
 # Reassay
 
-更新 2026-11-13。工作系统实验环境（G1–G4）：[`docs/00-goal.md`](docs/00-goal.md)。
+更新 2026-11-13。工作系统实验环境（G1–G4）：[`docs/00-goal.md`](docs/00-goal.md)。**现在在做什么：[`docs/02-priority.md`](docs/02-priority.md)。**
+
+## 唯一的尺子
+
+**FS 上不能和 bash 有体感差异**——以前怎么操作 FS，以后就怎么样。可逆与留痕在冲突时让位于它。在它满足之前，别的功能都是噪声。
 
 ## 布局（`src/` + `data/`）
 
 | 树 | 含义 |
 |---|---|
 | `src/` | Kernel · FS/SQL 指令 · 语言 compiler 预替换 · 用户布局；REUSE 旁侧 `*.reuse/`（[`src/REUSE.md`](src/REUSE.md)，含落地/契约状态） |
-| `crates/` | `reassay-model` · `reassay-sql` |
+| `crates/` | `reassay-model` · `reassay-sql`（冻结） |
 | `data/fs/` | FS 工具 JSON（`tools/base`·`append`） |
 | `data/sql/` | SQL schema |
-| `docs/` | ADR；术语消歧见 [`docs/01-prd.md`](docs/01-prd.md) |
+| `docs/` | 目标/优先级/评价/ADR；索引 [`docs/README.md`](docs/README.md) |
 | `user/` | 运行期（gitignore）：`accounts/<id>/{profile,projects}` |
 
 ## 三层（0031 / 0033）
