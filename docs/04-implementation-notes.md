@@ -78,8 +78,15 @@ bash 没有表达「截断」的命令，所以没为它造动词；链大小随
 所以 `parse(...)` 对「未知动词」返回 `Ok`——测试若断言 `is_err()` 就写错了。
 判据看 `report.ok` / `report.stopped_at`。未取到的分支里的坏行不会被碰到（bash 同样）。
 
-**16. `cd` 是解析期路径前缀，世界状态里没有 cwd。**
-`cd sub` 之后的相对路径在**解析时**就展开成 `sub/...`（`under_cwd`），因此 `cd` 本身不产生链记录、
+**16. `cd` 是解析期路径前缀，世界状态里没有 cwd。**`cd sub` 之后的相对路径在**解析时**就展开成 `sub/...`（`under_cwd`），因此 `cd` 本身不产生链记录、
 不需要逆元。代价：`cd` 写在未取到的 `if` 分支里**仍会**影响后续行（bash 不会）。
 要修就得把 cwd 变成运行期状态＝进世界模型，代价远大于收益——这是有意的取舍。
 `pwd` 打印当前前缀（根为 `.`）。路径以 `/` 开头一律按世界根解释。
+
+**17. 决策点已入链（`plan/1`），时间旅行靠查表。**
+`if` 走向、`sed` 命中行、`grep` 命中数、读前世界 hash，现在都以 `decision` 事件写进同一条链
+（`plan::record_step`）。所以 `run` 不能再用裸 `machine::run`——它不记录；
+入口 `mcp::run_script` / `complete::flush_bash` 走 `run_planned` + `record_step`。
+新增执行入口时照抄这三行，否则那次执行在时间旅行里是瞎的。
+`plan <script>` 只编译不执行；`plan-of <root>` 读回链里最后一个 plan。
+`world_before` 只记不校，`plan` 过期检测还没做（见 ADR-0039「代价」）。

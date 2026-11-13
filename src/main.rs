@@ -202,6 +202,21 @@ fn run() -> io::Result<()> {
             println!("ok=true");
             Ok(())
         }
+        // 预编译：只看语法，不碰世界、不写链。
+        [_, command, script] if command == "plan" => {
+            let source = fs::read_to_string(script)?;
+            print!("{}", reassay::plan::render(&reassay::plan::compile(&source)?));
+            Ok(())
+        }
+        // 链里最后一个 plan（含决策点）。
+        [_, command, root] if command == "plan-of" => {
+            let engine = Engine::open(root)?;
+            match reassay::plan::load(&engine)? {
+                Some(plan) => print!("{}", reassay::plan::render(&plan)),
+                None => println!("no plan recorded"),
+            }
+            Ok(())
+        }
         [_, command] if command == "tools" => {
             for entry in instruction::REGISTERED {
                 println!(
@@ -216,7 +231,7 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>"
+                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script>\n       plan <script> | plan-of <root>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>"
             );
             process::exit(2);
         }

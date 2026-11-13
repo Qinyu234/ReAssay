@@ -13,6 +13,8 @@ pub const DENIAL: &str = "denial";
 pub enum EventKind {
     External,
     Outbound,
+    /// plan 行：决策点的持久化（见 `crate::plan`）。不影响世界。
+    Decision,
 }
 
 impl EventKind {
@@ -20,6 +22,7 @@ impl EventKind {
         match self {
             Self::External => "external",
             Self::Outbound => "outbound",
+            Self::Decision => "decision",
         }
     }
 
@@ -27,6 +30,7 @@ impl EventKind {
         match value {
             "external" => Ok(Self::External),
             "outbound" => Ok(Self::Outbound),
+            "decision" => Ok(Self::Decision),
             _ => Err(invalid("unknown event kind")),
         }
     }
@@ -78,6 +82,8 @@ pub struct ReplayState {
     pub external_events: u64,
     pub outbound_events: u64,
     pub denials: u64,
+    /// plan 决策行数（只为计数；不参与世界重建）。
+    pub decisions: u64,
     pub matched: bool,
 }
 
@@ -110,6 +116,7 @@ fn replay_world(
         external_events: 0,
         outbound_events: 0,
         denials: 0,
+        decisions: 0,
         matched: false,
     };
     let mut world: BTreeMap<String, Vec<u8>> = BTreeMap::new();
@@ -136,6 +143,7 @@ fn replay_world(
             EVENT => match parse_event(&record.payload)?.0 {
                 EventKind::External => state.external_events += 1,
                 EventKind::Outbound => state.outbound_events += 1,
+                EventKind::Decision => state.decisions += 1,
             },
             DENIAL => state.denials += 1,
             _ => return Err(invalid("unknown record kind")),

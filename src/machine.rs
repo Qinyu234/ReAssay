@@ -202,6 +202,7 @@ fn exec_substituted(
     caps: &Caps,
     index: usize,
     step: &Step,
+    effects: &mut Vec<u64>,
 ) -> Result<u64, (usize, io::Error)> {
     require_fs(caps, index)?;
     let command = substitute_fs(step).ok_or_else(|| {
@@ -213,7 +214,48 @@ fn exec_substituted(
             ),
         )
     })?;
-    engine.execute(command).map_err(|e| (index, e))
+    let seq = engine.execute(command).map_err(|e| (index, e))?;
+    effects.push(seq);
+    Ok(seq)
+}
+
+/// 步骤 → (bash 动词, 参数串)。plan 表与日志共用同一套词。
+pub fn describe(step: &Step) -> (String, String) {
+    let pair = |verb: &str, arg: &str| (verb.to_string(), arg.to_string());
+    match step {
+        Step::Write { path, .. } => pair("echo >", path),
+        Step::Append { path, .. } => pair("echo >>", path),
+        Step::Edit { path, from, to, .. } => pair("sed -i", &format!("{path}:{from},{to}")),
+        Step::Insert { path, after, .. } => pair("sed -i", &format!("{path}:after={after}")),
+        Step::Delete { path } => pair("rm", path),
+        Step::Restore { path } => pair("restore", path),
+        Step::SedInPlace { path, script } => pair("sed -i", &format!("{script} {path}")),
+        Step::MakeDir { path } => pair("mkdir", path),
+        Step::RemoveDir { path } => pair("rmdir", path),
+        Step::Copy { src, dst } => pair("cp", &format!("{src} {dst}")),
+        Step::Move { src, dst } => pair("mv", &format!("{src} {dst}")),
+        Step::Read { path } => pair("cat", path),
+        Step::Head { path, lines, tail } => pair(
+            if *tail { "tail" } else { "head" },
+            &format!("-n {lines} {path}"),
+        ),
+        Step::Wc { path, mode } => pair("wc", &format!("{mode:?} {path}")),
+        Step::Diff { left, right } => pair("diff", &format!("{left} {right}")),
+        Step::Echo { .. } => pair("echo", ""),
+        Step::Pwd { dir } => pair("pwd", dir),
+        Step::List { dir } => pair("ls", dir.as_deref().unwrap_or("")),
+        Step::Grep { needle, path_glob } => pair(
+            "grep",
+            &format!("{needle} {}", path_glob.as_deref().unwrap_or("")),
+        ),
+        Step::Glob { pattern } => pair("glob", pattern),
+        Step::LogQuery { needle, .. } => pair("logq", needle),
+        Step::Rustc { src } => pair("rustc", src),
+        Step::RunBin { name } => pair("runbin", name),
+        Step::SafeSql { stmt } => pair("sql", &crate::sql_subset::render(stmt)),
+        Step::Unsupported { command, .. } => pair("?", command),
+        Step::If { cond, .. } => pair("if", &cond_label(cond)),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -905,20 +947,39 @@ fn parse_u64(text: &str, label: &str) -> io::Result<u64> {
 }
 
 pub fn run(engine: &mut Engine, caps: &Caps, steps: &[Step]) -> io::Result<RunReport> {
+    run_planned(engine, caps, steps).map(|(report, _)| report)
+}
+
+/// 同 [`run`]，并把**决策点**（if 走向、sed 命中、grep 命中、读前的世界 hash）
+/// 与每步的链 seq 写成 `plan/1` 事件，供时间旅行查表（`crate::plan`）。
+pub fn run_planned(
+    engine: &mut Engine,
+    caps: &Caps,
+    steps: &[Step],
+) -> io::Result<(RunReport, Vec<crate::plan::StepPlan>)> {
     let mut log = Vec::new();
-    match run_steps(engine, caps, steps, &mut log, 0) {
-        Ok(()) => Ok(RunReport {
-            ok: true,
-            stopped_at: None,
-            log,
-        }),
+    let mut plan = Vec::new();
+    let mut ordinal = 0u64;
+    let outcome = run_steps(engine, caps, steps, &mut log, 0, &mut plan, &mut ordinal);
+    match outcome {
+        Ok(()) => Ok((
+            RunReport {
+                ok: true,
+                stopped_at: None,
+                log,
+            },
+            plan,
+        )),
         Err((index, error)) => {
             log.push(format!("error\t{error}"));
-            Ok(RunReport {
-                ok: false,
-                stopped_at: Some(index),
-                log,
-            })
+            Ok((
+                RunReport {
+                    ok: false,
+                    stopped_at: Some(index),
+                    log,
+                },
+                plan,
+            ))
         }
     }
 }
@@ -929,57 +990,103 @@ fn run_steps(
     steps: &[Step],
     log: &mut Vec<String>,
     base: usize,
+    plan: &mut Vec<crate::plan::StepPlan>,
+    ordinal: &mut u64,
 ) -> Result<(), (usize, io::Error)> {
     for (offset, step) in steps.iter().enumerate() {
         let index = base + offset;
+        *ordinal += 1;
+        let path = if base == 0 {
+            offset.to_string()
+        } else {
+            format!("{base}.{offset}")
+        };
+        let mut effects: Vec<u64> = Vec::new();
+        let mut decision = String::from("-");
+        // 决策的输入是「执行前的世界」：只读/分支/`sed` 要留下它，写入步不需要。
+        let world_before = if matches!(
+            step,
+            Step::Read { .. }
+                | Step::Head { .. }
+                | Step::Wc { .. }
+                | Step::Diff { .. }
+                | Step::List { .. }
+                | Step::Grep { .. }
+                | Step::Glob { .. }
+                | Step::LogQuery { .. }
+                | Step::SedInPlace { .. }
+                | Step::If { .. }
+        ) {
+            crate::plan::world_hash(engine.workspace()).unwrap_or_else(|_| "-".to_string())
+        } else {
+            "-".to_string()
+        };
+        // 先占位再执行：`if` 的子步在递归里追加，父步必须排在前面。
+        let (verb, argv) = describe(step);
+        let slot = plan.len();
+        plan.push(crate::plan::StepPlan {
+            ordinal: *ordinal,
+            path,
+            verb,
+            argv,
+            world_before,
+            decision: String::from("-"),
+            effects: Vec::new(),
+        });
         match step {
             Step::Write { path, .. } => {
-                let seq = exec_substituted(engine, caps, index, step)?;
+                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("write\t{path}\t{seq}"));
             }
             Step::Append { path, .. } => {
-                let seq = exec_substituted(engine, caps, index, step)?;
+                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("append\t{path}\t{seq}"));
             }
             Step::Edit { path, from, to, .. } => {
-                let seq = exec_substituted(engine, caps, index, step)?;
+                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("edit\t{path}\t{from}\t{to}\t{seq}"));
             }
             Step::Insert { path, after, .. } => {
-                let seq = exec_substituted(engine, caps, index, step)?;
+                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("insert\t{path}\t{after}\t{seq}"));
             }
             Step::Delete { path } => {
-                let seq = exec_substituted(engine, caps, index, step)?;
+                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("rm\t{path}\t{seq}"));
             }
             Step::Restore { path } => {
-                let seq = exec_substituted(engine, caps, index, step)?;
+                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("restore\t{path}\t{seq}"));
             }
             Step::SedInPlace { path, script } => {
                 require_fs(caps, index)?;
                 let commands = crate::sedscript::commands(engine.workspace(), path, script)
                     .map_err(|e| (index, e))?;
+                let mut lines = Vec::new();
                 for command in commands {
-                    engine.execute(command).map_err(|e| (index, e))?;
+                    if let Command::Edit { from, .. } = &command {
+                        lines.push(from.to_string());
+                    }
+                    let seq = engine.execute(command).map_err(|e| (index, e))?;
+                    effects.push(seq);
                 }
+                decision = format!("sed=lines:{}", lines.join(","));
                 log.push(format!("sed\t{path}\t{script}"));
             }
             Step::MakeDir { path } => {
-                let seq = exec_substituted(engine, caps, index, step)?;
+                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("mkdir\t{path}\t{seq}"));
             }
             Step::RemoveDir { path } => {
-                let seq = exec_substituted(engine, caps, index, step)?;
+                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("rmdir\t{path}\t{seq}"));
             }
             Step::Copy { src, dst } => {
-                let seq = exec_substituted(engine, caps, index, step)?;
+                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("cp\t{src}\t{dst}\t{seq}"));
             }
             Step::Move { src, dst } => {
-                let seq = exec_substituted(engine, caps, index, step)?;
+                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("mv\t{src}\t{dst}\t{seq}"));
             }
             Step::Read { path } => {
@@ -1049,6 +1156,7 @@ fn run_steps(
                 let hits =
                     crate::search::grep_workspace(engine.workspace(), needle, path_glob.as_deref())
                         .map_err(|e| (index, e))?;
+                decision = format!("grep=hits:{}", hits.len());
                 if hits.is_empty() {
                     log.push(format!("grep\t{needle}\thits=0"));
                 } else {
@@ -1100,6 +1208,7 @@ fn run_steps(
             Step::SafeSql { stmt } => {
                 require_sql(caps, index)?;
                 let seq = engine.exec_safe_sql(stmt, None).map_err(|e| (index, e))?;
+                effects.push(seq);
                 log.push(format!(
                     "sql\t{}\t{}",
                     crate::sql_subset::render(stmt).replace('\n', "\\n"),
@@ -1114,6 +1223,8 @@ fn run_steps(
                 let seq = engine
                     .record_denial(command, reason)
                     .map_err(|e| (index, e))?;
+                decision = format!("denied@{seq}");
+                plan[slot].decision = decision;
                 return Err((
                     index,
                     invalid(&format!("line {line}: denied at {seq}: {reason}")),
@@ -1126,13 +1237,16 @@ fn run_steps(
             } => {
                 let pass = eval_cond(engine, cond).map_err(|e| (index, e))?;
                 log.push(format!("if\t{}\t{pass}", cond_label(cond)));
+                decision = format!("if={}", if pass { "then" } else { "else" });
                 if pass {
-                    run_steps(engine, caps, then_body, log, index)?;
+                    run_steps(engine, caps, then_body, log, index, plan, ordinal)?;
                 } else {
-                    run_steps(engine, caps, else_body, log, index)?;
+                    run_steps(engine, caps, else_body, log, index, plan, ordinal)?;
                 }
             }
         }
+        plan[slot].decision = decision;
+        plan[slot].effects = effects;
     }
     Ok(())
 }

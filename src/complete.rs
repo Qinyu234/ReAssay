@@ -184,7 +184,12 @@ fn apply_assistant(
         let script = buf.join("\n");
         buf.clear();
         let steps = machine::parse(&script)?;
-        let report = machine::run(engine, caps, &steps)?;
+        let compiled = crate::plan::compile(&script)?;
+        crate::plan::record_header(engine, &compiled)?;
+        let (report, executed_plan) = machine::run_planned(engine, caps, &steps)?;
+        for step in &executed_plan {
+            crate::plan::record_step(engine, step)?;
+        }
         executed.extend(report.log);
         if !report.ok {
             return Err(io::Error::new(

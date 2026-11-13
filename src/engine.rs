@@ -77,7 +77,6 @@ impl Engine {
     pub fn workspace(&self) -> &FsWorkspace {
         &self.workspace
     }
-
     pub fn state_dir(&self) -> &Path {
         &self.state_root
     }
@@ -92,6 +91,10 @@ impl Engine {
 
     pub fn records(&self) -> io::Result<Vec<Record>> {
         self.monitor.records()
+    }
+
+    pub fn monitor(&self) -> &crate::monitor::Monitor {
+        &self.monitor
     }
 
     /// FS 指令：Registry 文法门 + Kernel Protected 门 + Bus/HLC，再写世界与 log。

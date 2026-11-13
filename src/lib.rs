@@ -4,7 +4,7 @@
 //! |---|---|
 //! | **Kernel**（元注册·HLC·Bus·鉴权模板·可逆·timetravel；Log≠FS） | `kernel` + `engine`/`monitor`/`record`/`capability` |
 //! | **Context compiler**（信息等价 message） | `context` / `message` / `complete` |
-//! | **Command compiler**（实体允许形） | `machine` / `instruction` / `sql_subset` |
+//! | **Command compiler**（实体允许形） | `machine` / `instruction` / `sql_subset` / `plan` |
 //! | Entity 基元 FS | `fs_workspace` · 资产 `data/fs/` |
 //! | Entity 基元 SQL | `sql_exec` / `sql_subset` · 资产 `data/sql/` · 边车 `reassay-sql` |
 //! | 账户/工作区/session | `account`（Euler_6＝幂和猜想 k=6；经 MCP interface） |
@@ -26,6 +26,7 @@ pub mod machine;
 pub mod mcp;
 pub mod message;
 pub mod monitor;
+pub mod plan;
 pub mod record;
 pub mod search;
 pub mod sedscript;
