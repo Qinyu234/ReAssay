@@ -393,20 +393,6 @@ fn parse_action(raw: &str) -> io::Result<Step> {
             })
         }
         // reversible extras (no clean bash 1:1；仍拦截自实现)
-        "insert" => {
-            let mut fields = arg.splitn(3, char::is_whitespace);
-            let path = fields.next().unwrap_or("").trim();
-            let after = parse_u64(fields.next().unwrap_or(""), "insert after")?;
-            let content = fields.next().unwrap_or("").to_string();
-            if path.is_empty() {
-                return Err(invalid("insert needs path after content"));
-            }
-            Ok(Step::Insert {
-                path: path.to_string(),
-                after,
-                content,
-            })
-        }
         "restore" => Ok(Step::Restore {
             path: one_path(arg, "restore")?,
         }),
@@ -1058,16 +1044,12 @@ mod tests {
     }
 
     #[test]
-    fn green_insert_restore_mv_ls_touch() -> io::Result<()> {
+    fn green_mkdir_touch_mv_ls() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        capability::fs_write(&mut engine, "t.txt", "a\nc\n")?;
-        let steps = parse(
-            "insert t.txt 1 b\ntouch z.txt\nls\nmv t.txt u.txt\ncat u.txt\nrm u.txt\nrestore u.txt\n",
-        )?;
+        let steps = parse("mkdir d\ntouch d/a.txt\nmv d/a.txt d/b.txt\nls\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok);
-        assert!(engine.workspace().exists_file("u.txt")?);
-        assert!(engine.workspace().exists_file("z.txt")?);
+        assert!(engine.workspace().exists_file("d/b.txt")?);
         cleanup(&[&dir, &state]);
         Ok(())
     }

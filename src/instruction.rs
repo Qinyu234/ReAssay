@@ -377,20 +377,6 @@ pub const REGISTERED: &[Registration] = &[
         mutates: true,
     },
     Registration {
-        prefix: "edit",
-        tool: "Edit",
-        permission: Permission::Write,
-        capability: "edit",
-        mutates: true,
-    },
-    Registration {
-        prefix: "insert",
-        tool: "Insert",
-        permission: Permission::Write,
-        capability: "insert",
-        mutates: true,
-    },
-    Registration {
         prefix: "append",
         tool: "Append",
         permission: Permission::Write,
@@ -437,13 +423,6 @@ pub const REGISTERED: &[Registration] = &[
         tool: "StatPath",
         permission: Permission::Read,
         capability: "stat_path",
-        mutates: false,
-    },
-    Registration {
-        prefix: "stat_blob",
-        tool: "StatBlob",
-        permission: Permission::Read,
-        capability: "stat_blob",
         mutates: false,
     },
     Registration {
@@ -694,7 +673,7 @@ mod tests {
     #[test]
     fn canonical_registry_is_valid() {
         assert!(validate_registry().is_ok());
-        assert_eq!(REGISTERED.len(), 14);
+        assert_eq!(REGISTERED.len(), 11);
         assert_eq!(Registry::standard().kinds.len(), 10);
     }
 
