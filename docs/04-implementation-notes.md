@@ -11,10 +11,11 @@
 
 | 面 | 已有 |
 |---|---|
-| 只读 | `cat` `ls`（无参） `grep PATTERN [GLOB]` `glob` `logq` `stat` |
-| 写 | `echo >` `echo >>` `touch` `cp` `mv` `rm` `mkdir` `rmdir` |
+| 只读 | `cat` `ls [dir]` `grep PATTERN [GLOB]` `glob` `logq` `stat` `pwd` |
+| 写 | `echo` `echo >` `echo >>` `touch` `cp` `mv` `rm` `mkdir` `rmdir` |
 | 行级 | `sed -i s///[g]` `Nd` `Nc`（1 起算） |
 | 分支 | `if [ -e p ]; then … else … fi` |
+| 目录 | `cd`（解析期展开，不进世界状态） |
 | 控制 | `checkpoint` `restore` `trial` `records` `verify` `undo` |
 | 明确拒绝 | 管道 `\|`、`$( )`、反引号、`&&`/`\|\|`、`bash/sh/python/curl/sudo/cargo` 转义 |
 
@@ -38,8 +39,10 @@
 **6. 逆元在 `apply` **之前**算，取自前像。**
 `execute` 先 `command.inverse(&workspace)` 再 `apply_command`。所以逆元描述的是「改之前」的状态；行级 `Edit` 的逆元因此必须写成 `from..from+新行数-1`。
 
-**7. `echo` 不补换行，与 bash 不符。**
-`echo a > f` 写的是 `a`，不是 `a\n`。多行累积会粘成一行（`echo a > f; echo b >> f` → `ab`）。`green_bash_surface_maps_to_fs` 目前**把这个偏差固化成预期**（断言 `"helloworld"`）。修它要同时改那条测试。
+**7. `echo` 按 bash 补换行；`|` 要按引号判真假。**
+`echo a > f` 写 `a\n`，`echo -n` 才不补。`echo hi | cat` 里未加引号的 `|` 是管道，
+加引号才是字面量——所以解析 `echo` 不能整行当文本，必须先扫一遍引号外的 `|`（`has_unquoted`）。
+管道本身没实现，扫到就整行降级为停步。
 
 **8. `Append`/`Insert` 的逆元仍是整份文件。**
 bash 没有表达「截断」的命令，所以没为它造动词；链大小随文件增长的口子目前只在这一处（`Edit`/`DeleteLines` 已是行级）。
@@ -47,8 +50,11 @@ bash 没有表达「截断」的命令，所以没为它造动词；链大小随
 **9. `sed` 的行号 1 起算，`0` 被拒。**
 `0` 在 sed 里是特殊地址（第 1 行之前），本实现不支持，直接报错而不是静默当成第 1 行。
 
-**10. 表面不是 shell。**
-`machine::parse` 逐行解析、逐条执行；未识别动词让**整个脚本**在解析期失败（不是逐条各自报错）。这是当前与 bash 最大的行为差异。
+**10. 表面不是 shell：逐行执行，但语法子集窄。**
+坏行只停在该步（前序步已入链），不再否决整份脚本。仍**不支持**：管道 `|`（只在引号外识别并拒绝）、
+`;` 多语句、`$(…)`/反引号、变量与通配展开、`for/while/case`、函数。
+`if` 支持（`else`/`fi`/`endif`），条件只认 `[ -e|-f p ]` 与 `[ ! -e p ]`。
+新动词前先问「bash 有同名同义的吗」，否则它会变成仓库新词。
 
 **11. 注册件只留 bash 有的。**
 `restore_path` 仍注册但**没有表面动词**——bash 没有 `restore`，它只供 `undo` 内部使用。新加指令前先问「bash 有吗」。
@@ -56,11 +62,9 @@ bash 没有表达「截断」的命令，所以没为它造动词；链大小随
 **12. 本机 `%TEMP%` 对子进程不可写。**
 `cargo test` 会大面积假红，`libsqlite3-sys` 的 `cl.exe` 也会 D8050。跑之前把 `TEMP`/`TMP` 指到仓内目录。这条已经坑过两次。
 
-**13. `sudo` 式语义：`sed Nd` 的往返有已知缺陷。**
-删行后文件变短，逆元仍是 `Edit{from..to}`——在变短的文档上越界（`line range out of bounds`）。
-正解：删行的逆元应是 **insert at `from-1`**，而不是 splice。修它要同时决定「内部逆元要不要注册」
-（`Insert` 已按 bash 规则从表面移除，但逆元仍需被 admit）。
-在修好前，`sed Nd` 可以删、但 `undo` 会失败并记一条 denial。
+**13. 行级删除的逆元必须是「在 `from-1` 后插入」，不是 splice。**
+删行后文档变短，用 `Edit{from..to}` 反演会越界。现在 `DeleteLines` 的逆元组合成
+`Insert { after: from-1 }`，靠**已注册件**拼出来——逆元可以多步，但尽量别自造新指令。
 
 **14. `grep` 的「全局」是世界，不是全量历史；但世界底层是 git 形态的内容寻址存储。**
 所以搜索要落在**我们的全局世界**上（一次扫描，省掉逐文件开销），
@@ -68,6 +72,14 @@ bash 没有表达「截断」的命令，所以没为它造动词；链大小随
 因此 ripgrep 可以接到对象库上跑，而不是自己写遍历。
 别把 `grep` 实现成「遍历 snapshot 再逐文件 read」——那既慢又和存储形态脱节。
 
-**15. 执行模型仍与 bash 不同。**
-`machine::parse` 整份解析；任一行不认识就让**整个脚本**失败，前面一行都不执行。
-bash 是逐行执行、逐行报错。修正时要照顾 `if … fi` 跨行，不能天真按行切。
+**15. 坏行＝`Step::Unsupported`，不是解析错误。**
+解析期只有**结构错误**才 `Err`（`if` 不闭合、多余 `fi`）。其余都降级成一步
+`Unsupported { line, command, reason }`：运行到此才停、写一条 denial、前面已成的步留在链里。
+所以 `parse(...)` 对「未知动词」返回 `Ok`——测试若断言 `is_err()` 就写错了。
+判据看 `report.ok` / `report.stopped_at`。未取到的分支里的坏行不会被碰到（bash 同样）。
+
+**16. `cd` 是解析期路径前缀，世界状态里没有 cwd。**
+`cd sub` 之后的相对路径在**解析时**就展开成 `sub/...`（`under_cwd`），因此 `cd` 本身不产生链记录、
+不需要逆元。代价：`cd` 写在未取到的 `if` 分支里**仍会**影响后续行（bash 不会）。
+要修就得把 cwd 变成运行期状态＝进世界模型，代价远大于收益——这是有意的取舍。
+`pwd` 打印当前前缀（根为 `.`）。路径以 `/` 开头一律按世界根解释。

@@ -173,6 +173,19 @@ pub fn fs_list(engine: &Engine) -> io::Result<Vec<String>> {
     engine.workspace().list()
 }
 
+/// `ls [dir]`：只列该前缀之下（目录不是世界对象，故仅按路径前缀过滤）。
+pub fn fs_list_under(engine: &Engine, dir: Option<&str>) -> io::Result<Vec<String>> {
+    let all = engine.workspace().list()?;
+    let Some(dir) = dir else {
+        return Ok(all);
+    };
+    let prefix = format!("{}/", dir.trim_end_matches('/'));
+    Ok(all
+        .into_iter()
+        .filter(|path| path.starts_with(&prefix))
+        .collect())
+}
+
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.to_string())
 }

@@ -66,7 +66,10 @@ pub enum Step {
     Echo {
         text: String,
     },
-    List,
+    List {
+        /// `None`＝当前目录（root）；`Some("a/b")`＝`ls a/b`。
+        dir: Option<String>,
+    },
     /// 当前世界内容搜索（只读）。
     Grep {
         needle: String,
@@ -149,7 +152,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         Step::RemoveDir { path } => Some(Command::remove_dir(path.clone())),
         Step::Read { .. }
         | Step::Echo { .. }
-        | Step::List
+        | Step::List { .. }
         | Step::Grep { .. }
         | Step::Glob { .. }
         | Step::LogQuery { .. }
@@ -189,14 +192,20 @@ pub struct RunReport {
 
 pub fn parse(script: &str) -> io::Result<Vec<Step>> {
     let lines: Vec<&str> = script.lines().collect();
-    let (steps, end) = parse_block(&lines, 0, false)?;
+    let mut cwd = Cwd::default();
+    let (steps, end) = parse_block(&lines, 0, false, &mut cwd)?;
     if end != lines.len() {
         return Err(invalid("unexpected trailing end"));
     }
     Ok(steps)
 }
 
-fn parse_block(lines: &[&str], mut index: usize, in_if: bool) -> io::Result<(Vec<Step>, usize)> {
+fn parse_block(
+    lines: &[&str],
+    mut index: usize,
+    in_if: bool,
+    cwd: &mut Cwd,
+) -> io::Result<(Vec<Step>, usize)> {
     let mut steps = Vec::new();
     while index < lines.len() {
         let raw = lines[index].trim();
@@ -214,7 +223,7 @@ fn parse_block(lines: &[&str], mut index: usize, in_if: bool) -> io::Result<(Vec
             let line = index; // 已 +1，即 1 起算的源码行号
             let cond = reject_free_shell(rest).and_then(|()| parse_cond(rest));
             // 条件非法也要把块结构读完，否则 fi 对不齐；非法条件本身降级成运行期停步。
-            let (then_body, after_then) = parse_block(lines, index, true)?;
+            let (then_body, after_then) = parse_block(lines, index, true, cwd)?;
             index = after_then;
             if index >= lines.len() {
                 return Err(invalid("if missing fi"));
@@ -222,7 +231,7 @@ fn parse_block(lines: &[&str], mut index: usize, in_if: bool) -> io::Result<(Vec
             let marker = lines[index].trim();
             index += 1;
             let else_body = if is_else(marker) {
-                let (body, after_else) = parse_block(lines, index, true)?;
+                let (body, after_else) = parse_block(lines, index, true, cwd)?;
                 index = after_else;
                 if index >= lines.len() || !is_fi(lines[index].trim()) {
                     return Err(invalid("else missing fi"));
@@ -244,8 +253,21 @@ fn parse_block(lines: &[&str], mut index: usize, in_if: bool) -> io::Result<(Vec
             }
             continue;
         }
+        // `cd`/`pwd` 在解析期结算：只改路径前缀，不写世界。
+        match cwd_directive(raw, cwd) {
+            Some(Ok(Some(step))) => {
+                steps.push(step);
+                continue;
+            }
+            Some(Ok(None)) => continue,
+            Some(Err(error)) => {
+                steps.push(unsupported(index, raw, error));
+                continue;
+            }
+            None => {}
+        }
         match reject_free_shell(raw).and_then(|()| parse_action(raw)) {
-            Ok(step) => steps.push(step),
+            Ok(step) => steps.push(under_cwd(step, cwd)),
             // 逐行语义：坏行留作运行期停点，不否决整份脚本。
             Err(error) => steps.push(unsupported(index, raw, error)),
         }
@@ -261,6 +283,161 @@ fn unsupported(line: usize, command: &str, error: io::Error) -> Step {
         line,
         command: command.to_string(),
         reason: error.to_string(),
+    }
+}
+
+/// 解析期当前目录：**只影响路径前缀，绝不进世界状态**（`cd` 无逆元可言）。
+/// 世界根为 `""`；`/x` 视作世界根下的 `x`。
+#[derive(Debug, Default, Clone)]
+struct Cwd {
+    prefix: String,
+}
+
+impl Cwd {
+    fn is_root(&self) -> bool {
+        self.prefix.is_empty()
+    }
+
+    /// 相对路径按当前前缀展开；绝对路径从世界根展开。`..` 到根即止。
+    fn resolve(&self, path: &str) -> String {
+        if path.starts_with('/') {
+            join_paths("", path)
+        } else {
+            join_paths(&self.prefix, path)
+        }
+    }
+
+    fn change(&mut self, target: &str) {
+        self.prefix = if target.is_empty() {
+            String::new()
+        } else {
+            self.resolve(target)
+        };
+    }
+
+    fn display(&self) -> &str {
+        if self.prefix.is_empty() {
+            "."
+        } else {
+            &self.prefix
+        }
+    }
+}
+
+fn join_paths(prefix: &str, path: &str) -> String {
+    let mut stack: Vec<&str> = Vec::new();
+    for part in prefix.split('/').chain(path.split('/')) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                stack.pop();
+            }
+            other => stack.push(other),
+        }
+    }
+    stack.join("/")
+}
+
+/// `cd` / `pwd`：解析期指令。`None`＝该行不是它们。
+fn cwd_directive(raw: &str, cwd: &mut Cwd) -> Option<io::Result<Option<Step>>> {
+    if raw == "pwd" {
+        return Some(Ok(Some(Step::Echo {
+            text: format!("{}\n", cwd.display()),
+        })));
+    }
+    let rest = if raw == "cd" {
+        ""
+    } else if let Some(rest) = raw.strip_prefix("cd ") {
+        rest
+    } else {
+        return None;
+    };
+    let mut fields = rest.split_whitespace();
+    let target = fields.next().unwrap_or("");
+    if fields.next().is_some() {
+        return Some(Err(invalid("cd takes at most one path")));
+    }
+    cwd.change(target);
+    Some(Ok(None))
+}
+
+/// 把一步中的路径字段按当前前缀展开。路径在解析期冻结，故 `cd` 之后的
+/// 同一条指令仍指向解析时的目录（与 bash 的求值时机一致）。
+fn under_cwd(step: Step, cwd: &Cwd) -> Step {
+    if cwd.is_root() {
+        return step;
+    }
+    let p = |path: String| cwd.resolve(&path);
+    match step {
+        Step::Write { path, content } => Step::Write {
+            path: p(path),
+            content,
+        },
+        Step::Append { path, content } => Step::Append {
+            path: p(path),
+            content,
+        },
+        Step::Edit {
+            path,
+            from,
+            to,
+            content,
+        } => Step::Edit {
+            path: p(path),
+            from,
+            to,
+            content,
+        },
+        Step::Insert {
+            path,
+            after,
+            content,
+        } => Step::Insert {
+            path: p(path),
+            after,
+            content,
+        },
+        Step::Delete { path } => Step::Delete { path: p(path) },
+        Step::Restore { path } => Step::Restore { path: p(path) },
+        Step::SedInPlace { path, script } => Step::SedInPlace {
+            path: p(path),
+            script,
+        },
+        Step::MakeDir { path } => Step::MakeDir { path: p(path) },
+        Step::RemoveDir { path } => Step::RemoveDir { path: p(path) },
+        Step::Copy { src, dst } => Step::Copy {
+            src: p(src),
+            dst: p(dst),
+        },
+        Step::Move { src, dst } => Step::Move {
+            src: p(src),
+            dst: p(dst),
+        },
+        Step::Read { path } => Step::Read { path: p(path) },
+        Step::List { dir } => {
+            let dir = match dir {
+                Some(dir) => Some(p(dir)),
+                None => Some(cwd.prefix.clone()),
+            }
+            .filter(|dir| !dir.is_empty());
+            Step::List { dir }
+        }
+        Step::Grep { needle, path_glob } => Step::Grep {
+            needle,
+            path_glob: Some(match path_glob {
+                Some(glob) => p(glob),
+                None => format!("{}/**", cwd.prefix),
+            })
+            .filter(|glob| glob != "/**"),
+        },
+        Step::Glob { pattern } => Step::Glob { pattern: p(pattern) },
+        Step::Rustc { src } => Step::Rustc { src: p(src) },
+        Step::RunBin { name } => Step::RunBin { name: p(name) },
+        Step::Echo { .. }
+        | Step::LogQuery { .. }
+        | Step::SafeSql { .. }
+        | Step::Unsupported { .. }
+        | Step::If { .. } => step,
     }
 }
 
@@ -365,12 +542,15 @@ fn parse_action(raw: &str) -> io::Result<Step> {
         "cat" => Ok(Step::Read {
             path: one_path(arg, "cat")?,
         }),
-        "ls" => {
-            if !arg.is_empty() {
-                return Err(invalid("ls takes no args in v1"));
-            }
-            Ok(Step::List)
-        }
+        "ls" => Ok(Step::List {
+            dir: match arg {
+                "" => None,
+                _ if arg.starts_with('-') => {
+                    return Err(invalid("ls flags are not intercepted yet"))
+                }
+                _ => Some(one_path(arg, "ls")?),
+            },
+        }),
         "rm" => Ok(Step::Delete {
             path: one_path(arg, "rm")?,
         }),
@@ -713,9 +893,10 @@ fn run_steps(
             Step::Echo { text } => {
                 log.push(format!("echo\t{}", text.replace('\n', "\\n")));
             }
-            Step::List => {
+            Step::List { dir } => {
                 require_fs(caps, index)?;
-                let paths = capability::fs_list(engine).map_err(|e| (index, e))?;
+                let paths = capability::fs_list_under(engine, dir.as_deref())
+                    .map_err(|e| (index, e))?;
                 log.push(format!("ls\t{}", paths.join(",")));
             }
             Step::Grep { needle, path_glob } => {
@@ -1006,7 +1187,7 @@ mod tests {
         };
         let cmd = substitute_fs(&step).expect("write substitutes");
         assert_eq!(cmd, Command::write("a.txt", b"hi".as_slice()));
-        assert!(substitute_fs(&Step::List).is_none());
+        assert!(substitute_fs(&Step::List { dir: None }).is_none());
         assert!(substitute_fs(&Step::SafeSql {
             stmt: crate::sql_subset::parse(
                 "INSERT INTO profile_meta (key, value_json) VALUES ('k', '{}')"
@@ -1057,6 +1238,40 @@ mod tests {
         assert!(report.ok);
         assert_eq!(engine.workspace().read("a.txt")?, "hello\nworld\n");
         assert_eq!(engine.workspace().read("b.txt")?, "hello\nworld\n");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `cd`/`pwd`/`ls <dir>`：路径在解析期展开，世界状态里没有「当前目录」。
+    #[test]
+    fn green_cd_pwd_ls_expand_at_parse_time() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let script = "mkdir sub\necho a > sub/a.txt\necho b > b.txt\ncd sub\npwd\nls\nls ..\ncat a.txt\ncd ..\ncat b.txt\n";
+        let report = run(&mut engine, &Caps::default_open(), &parse(script)?)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(report.log.contains(&"echo\tsub\\n".to_string()));
+        assert!(report.log.contains(&"ls\tsub/a.txt".to_string()));
+        assert!(
+            report.log.contains(&"ls\tb.txt,sub/a.txt".to_string()),
+            "log={:?}",
+            report.log
+        );
+        assert!(report.log.contains(&"cat\tsub/a.txt\ta\\n".to_string()));
+        assert!(report.log.contains(&"cat\tb.txt\tb\\n".to_string()));
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `cd` 只改前缀：不产生链记录，也不改世界。
+    #[test]
+    fn green_cd_leaves_no_chain_record() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        engine.execute(Command::write("sub/a.txt", b"a\n".to_vec()))?;
+        let before = engine.workspace().snapshot()?;
+        let report = run(&mut engine, &Caps::default_open(), &parse("cd sub\n")?)?;
+        assert!(report.ok);
+        assert!(report.log.is_empty(), "log={:?}", report.log);
+        assert_eq!(engine.workspace().snapshot()?, before);
         cleanup(&[&dir, &state]);
         Ok(())
     }
