@@ -3,15 +3,15 @@
   "updated": "2026-11-14",
   "commands": [
     { "bash": "cat",   "family": "R", "surface": true,  "implemented": true,  "inverse": null },
-    { "bash": "ls",    "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "ls [dir]；-l 等开关未实现" },
-    { "bash": "grep",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "PATTERN [GLOB]，不含 -n/-i/限定单文件" },
+    { "bash": "ls",    "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "ls [-a] [dir]；-a 是空操作（点文件名进不了世界），-l 因无 mode 位拒绝" },
+    { "bash": "grep",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "grep [-n] [-i] PATTERN [GLOB]" },
     { "bash": "glob",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "not_bash": true },
     { "bash": "head",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "head [-n N] p，默认 10 行" },
     { "bash": "tail",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "tail [-n N] p，默认 10 行" },
     { "bash": "wc",    "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "wc [-l|-w|-c] p" },
     { "bash": "pwd",   "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "打印解析期前缀（根为 .）" },
     { "bash": "cd",    "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "解析期展开路径前缀；不进世界状态，无链记录" },
-    { "bash": "du",    "family": "R", "surface": false, "implemented": false, "inverse": null },
+    { "bash": "du",    "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "du [dir]：逐文件字节数 + total，按路径排序，写 read/1" },
     { "bash": "diff",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "diff a b：逐行找差，不生成补丁" },
     { "bash": "python", "family": "R", "surface": true, "implemented": true, "inverse": null, "note": "python FILE / python3 / py；运行前先静态扫描脚本中的进程逃逸 API" },
     { "bash": "node",   "family": "R", "surface": true, "implemented": true, "inverse": null, "note": "node FILE；运行前先静态扫描脚本中的进程逃逸 API" },
@@ -24,7 +24,7 @@
     { "bash": "sed -i s", "family": "M", "surface": true, "implemented": true, "inverse": "逐行 Edit，只回填被改的行" },
     { "bash": "sed -i Nc", "family": "M", "surface": true, "implemented": true, "inverse": "同上的行级 Edit" },
     { "bash": "tee",     "family": "M", "surface": false, "implemented": false, "inverse": "前像" },
-    { "bash": "truncate", "family": "M", "surface": false, "implemented": false, "inverse": "前像" },
+    { "bash": "truncate", "family": "M", "surface": true, "implemented": true, "inverse": "前像", "note": "truncate -s N p：取前 N 字节，短则补零；逆元由引擎从前像算" },
 
     { "bash": "rm",    "family": "S", "surface": true, "implemented": true, "inverse": "撤隐藏标记", "note": "只写不可见标记，字节原地不动" },
     { "bash": "mv",    "family": "S", "surface": true, "implemented": true, "inverse": "反向 rename", "note": "rename，O(1)" },
@@ -36,9 +36,9 @@
     { "bash": "vacuum", "family": "X", "surface": false, "implemented": false, "inverse": null, "not_bash": true, "note": "唯一真删；走五步危险授权（voice/handwriting/typing）" },
     { "bash": "history truncate", "family": "X", "surface": false, "implemented": true, "inverse": null, "not_bash": true, "note": "Kernel::danger_execute" },
 
-    { "bash": "chmod", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：世界模型不含权限位（ADR-0009）" },
-    { "bash": "chown", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：同上" },
-    { "bash": "ln",    "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：链接不属于子树" }
+    { "bash": "chmod", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：not representable: the world is (path, bytes)" },
+    { "bash": "chown", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：not representable: the world is (path, bytes)" },
+    { "bash": "ln",    "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：not representable: the world is (path, bytes)" }
   ],
   "rejected_surface": ["|", "$(", "`", "&&", "||", "bash", "sh", "zsh", "curl", "wget", "sudo", "cargo", "git", "api"]
 }
