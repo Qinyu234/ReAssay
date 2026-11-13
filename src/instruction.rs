@@ -428,20 +428,6 @@ pub fn insert_lines(prior: &[u8], after: u64, insertion: &[u8]) -> io::Result<Ve
     Ok(doc.insert(after, &lines)?.render())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Permission {
-    Read,
-    Write,
-}
-
-impl Permission {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Permission::Read => "read",
-            Permission::Write => "write",
-        }
-    }
-}
 
 /// 准入集合：`Engine` 用它判断「这种命令是否被登记过」。
 ///
