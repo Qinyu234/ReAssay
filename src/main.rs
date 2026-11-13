@@ -50,9 +50,10 @@ fn run() -> io::Result<()> {
             let engine = Engine::open(root)?;
             let state = engine.verify()?;
             println!(
-                "instructions={} decisions={} external_events={} outbound_events={} denials={} matched={}",
+                "instructions={} decisions={} reads={} external_events={} outbound_events={} denials={} matched={}",
                 state.instructions,
                 state.decisions,
+                state.reads,
                 state.external_events,
                 state.outbound_events,
                 state.denials,
@@ -213,7 +214,13 @@ fn run() -> io::Result<()> {
         [_, command, root] if command == "plan-of" => {
             let engine = Engine::open(root)?;
             match reassay::plan::load(&engine)? {
-                Some(plan) => print!("{}", reassay::plan::render(&plan)),
+                Some(plan) => {
+                    print!("{}", reassay::plan::render(&plan));
+                    println!(
+                        "applicable={}",
+                        reassay::plan::applicable(&engine, &plan)?
+                    );
+                }
                 None => println!("no plan recorded"),
             }
             Ok(())

@@ -4,6 +4,7 @@
 use crate::capability::{self, Capability, Caps};
 use crate::engine::Engine;
 use crate::instruction::Command;
+use crate::monitor::EventKind;
 use std::io;
 
 /// `wc` 的计数选择（一次只认一种，未给则全给）。
@@ -1093,6 +1094,7 @@ fn run_steps(
                 require_fs(caps, index)?;
                 let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
                 log.push(format!("cat\t{path}\t{}", body.replace('\n', "\\n")));
+                log_read(engine, path, &body).map_err(|e| (index, e))?;
             }
             Step::Pwd { dir } => {
                 log.push(format!("pwd\t{dir}"));
@@ -1111,6 +1113,8 @@ fn run_steps(
                     &all[..count]
                 };
                 log.push(format!("{}\t{path}\t{}", if *tail { "tail" } else { "head" }, picked.join("\\n")));
+                log_read(engine, &format!("{}:{path}", if *tail { "tail" } else { "head" }), &picked.join("\n"))
+                    .map_err(|e| (index, e))?;
             }
             Step::Wc { path, mode } => {
                 require_fs(caps, index)?;
@@ -1125,6 +1129,7 @@ fn run_steps(
                     WcMode::Bytes => format!("bytes={bytes}"),
                 };
                 log.push(format!("wc\t{path}\t{rendered}"));
+                log_read(engine, &format!("wc:{path}"), &rendered).map_err(|e| (index, e))?;
             }
             Step::Diff { left, right } => {
                 require_fs(caps, index)?;
@@ -1150,6 +1155,8 @@ fn run_steps(
                 let paths = capability::fs_list_under(engine, dir.as_deref())
                     .map_err(|e| (index, e))?;
                 log.push(format!("ls\t{}", paths.join(",")));
+                log_read(engine, &format!("ls:{}", dir.as_deref().unwrap_or(".")), &paths.join(","))
+                    .map_err(|e| (index, e))?;
             }
             Step::Grep { needle, path_glob } => {
                 require_fs(caps, index)?;
@@ -1157,6 +1164,8 @@ fn run_steps(
                     crate::search::grep_workspace(engine.workspace(), needle, path_glob.as_deref())
                         .map_err(|e| (index, e))?;
                 decision = format!("grep=hits:{}", hits.len());
+                log_read(engine, &format!("grep:{needle}"), &format!("hits={}", hits.len()))
+                    .map_err(|e| (index, e))?;
                 if hits.is_empty() {
                     log.push(format!("grep\t{needle}\thits=0"));
                 } else {
@@ -1175,6 +1184,8 @@ fn run_steps(
                 let paths = crate::search::glob_workspace(engine.workspace(), pattern)
                     .map_err(|e| (index, e))?;
                 log.push(format!("glob\t{pattern}\t{}", paths.join(",")));
+                log_read(engine, &format!("glob:{pattern}"), &paths.join(","))
+                    .map_err(|e| (index, e))?;
             }
             Step::LogQuery {
                 needle,
@@ -1249,6 +1260,17 @@ fn run_steps(
         plan[slot].effects = effects;
     }
     Ok(())
+}
+
+/// 读也入链：`read/1` 只记「读了什么、读到的东西的摘要、多大」，
+/// 不复制字节——同一 seq 的世界本身可重建，重复存就是浪费。
+fn log_read(engine: &mut Engine, what: &str, rendered: &str) -> io::Result<u64> {
+    let digest = crate::sha256::hex(rendered.as_bytes());
+    engine.event(
+        EventKind::Read,
+        crate::plan::READ_CONTRACT,
+        &format!("{what}\t{}\t{}", &digest[..16], rendered.len()),
+    )
 }
 
 fn eval_cond(engine: &Engine, cond: &Cond) -> io::Result<bool> {

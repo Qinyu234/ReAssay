@@ -21,6 +21,9 @@ use std::io;
 /// event contract：`plan/1`。改字段顺序就要改这个版本号。
 pub const CONTRACT: &str = "plan/1";
 
+/// 读事件的 contract（`crate::machine::log_read` 写入）。
+pub const READ_CONTRACT: &str = "read/1";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepPlan {
     /// 执行序（1 起算）；嵌套在 `if` 里的步按实际执行顺序编号。
@@ -41,6 +44,8 @@ pub struct StepPlan {
 pub struct Plan {
     /// 脚本 sha256 的前 16 位，兼作 plan id。
     pub id: String,
+    /// 首次执行**前**的世界 hash。重放前先比对；不符即过期 plan。
+    pub world_sha: String,
     pub steps: Vec<StepPlan>,
 }
 
@@ -52,6 +57,7 @@ pub fn compile(script: &str) -> io::Result<Plan> {
     compile_block(&steps, "", &mut ordinal, &mut out);
     Ok(Plan {
         id: plan_id(script),
+        world_sha: "-".into(),
         steps: out,
     })
 }
@@ -103,11 +109,21 @@ pub fn world_hash(workspace: &FsWorkspace) -> io::Result<String> {
 }
 
 pub fn record_header(engine: &mut Engine, plan: &Plan) -> io::Result<u64> {
+    let world_sha = world_hash(engine.workspace())?;
     engine.event(
         EventKind::Decision,
         CONTRACT,
-        &format!("header\t{}\t{}", plan.id, plan.steps.len()),
+        &format!("header\t{}\t{}\t{}", plan.id, plan.steps.len(), world_sha),
     )
+}
+
+/// 这个 plan 还能不能在当前世界上重放：比对 plan 起点世界 hash。
+/// `false`＝世界已不是它被编译时的样子；不要重放，重新编译。
+pub fn applicable(engine: &Engine, plan: &Plan) -> io::Result<bool> {
+    if plan.world_sha == "-" {
+        return Ok(false);
+    }
+    Ok(world_hash(engine.workspace())? == plan.world_sha)
 }
 
 pub fn record_step(engine: &mut Engine, step: &StepPlan) -> io::Result<u64> {
@@ -146,9 +162,11 @@ pub fn load(engine: &Engine) -> io::Result<Option<Plan>> {
         }
         let fields: Vec<&str> = payload.split('\t').collect();
         match fields.first().copied() {
-            Some("header") if fields.len() == 3 => {
+            Some("header") if fields.len() >= 3 => {
                 plan = Some(Plan {
                     id: fields[1].to_string(),
+                    // 旧记录（3 字段）没有起点 hash，按「不可重放」处理。
+                    world_sha: fields.get(3).unwrap_or(&"-").to_string(),
                     steps: Vec::new(),
                 });
             }
@@ -210,7 +228,12 @@ pub fn world_at(
 
 /// 渲染成人类可读的表（CLI `plan` 用）。
 pub fn render(plan: &Plan) -> String {
-    let mut out = format!("plan {}\tsteps={}\n", plan.id, plan.steps.len());
+    let mut out = format!(
+        "plan {}\tsteps={}\tworld={}\n",
+        plan.id,
+        plan.steps.len(),
+        plan.world_sha
+    );
     for step in &plan.steps {
         out.push_str(&format!(
             "{}\t{}\t{}\t{}\t{}\t{}\n",
@@ -338,4 +361,47 @@ mod tests {
         cleanup(&engine, &dir);
         Ok(())
     }
+
+    /// 读也入链：`read/1` 记下读了什么（摘要＋长度），不只是留在跑完即丢的 log 里。
+    #[test]
+    fn green_reads_enter_the_chain() -> io::Result<()> {
+        let (dir, mut engine) = temp_engine()?;
+        let caps = crate::capability::Caps::default_open();
+        assert!(mcp::run_script(&mut engine, &caps, "echo a > f.txt\ncat f.txt\n")?.ok);
+        let state = engine.verify()?;
+        assert_eq!(state.reads, 1, "state={state:?}");
+        assert!(state.matched);
+        let reads: Vec<String> = engine
+            .records()?
+            .into_iter()
+            .filter(|record| record.kind == monitor::EVENT)
+            .filter_map(|record| monitor::parse_event(&record.payload).ok())
+            .filter(|(kind, contract, _)| {
+                *kind == EventKind::Read && contract == crate::plan::READ_CONTRACT
+            })
+            .map(|(_, _, payload)| payload)
+            .collect();
+        assert_eq!(reads.len(), 1);
+        assert!(reads[0].starts_with("f.txt\t"), "payload={}", reads[0]);
+        cleanup(&engine, &dir);
+        Ok(())
+    }
+
+    /// plan 携带「起点世界 hash」：世界回到起点才可重放，否则算过期。
+    #[test]
+    fn plan_goes_stale_when_the_world_moves() -> io::Result<()> {
+        let (dir, mut engine) = temp_engine()?;
+        let caps = crate::capability::Caps::default_open();
+        assert!(mcp::run_script(&mut engine, &caps, "echo a > f.txt\n")?.ok);
+        let plan = load(&engine)?.ok_or_else(|| bad("plan"))?;
+        assert_ne!(plan.world_sha, "-");
+        // 刚跑完，世界已经变了：这个 plan 不能拿来重放。
+        assert!(!applicable(&engine, &plan)?);
+        // `rm` 只写不可见标记，世界回到起点 → 又可以重放。
+        engine.execute(crate::instruction::Command::delete("f.txt"))?;
+        assert!(applicable(&engine, &plan)?);
+        cleanup(&engine, &dir);
+        Ok(())
+    }
 }
+

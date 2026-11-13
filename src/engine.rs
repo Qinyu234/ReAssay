@@ -103,6 +103,7 @@ impl Engine {
         if let Err(error) = self.registry.admit(&command) {
             return Err(self.deny(command.path(), error));
         }
+
         let inverse = match command.inverse(&self.workspace) {
             Ok(inverse) => inverse,
             Err(error) => return Err(self.deny(command.path(), error)),
@@ -244,8 +245,8 @@ impl Engine {
     }
 }
 
-/// 打开世界并挂上隐藏集；`list`/`read` 等只读入口也须走这里，
-/// 否则已 `rm` 的路径仍会被读到。
+/// 打开世界并挂上隐藏集与**丢弃物**清单；`list`/`read` 等只读入口也须走这里，
+/// 否则已 `rm` 的路径仍会被读到、`target/` 会撑爆链。
 pub fn open_workspace(root: impl AsRef<Path>) -> io::Result<FsWorkspace> {
     let mut workspace = FsWorkspace::open(root)?;
     let state = state_root(workspace.root())?;
@@ -304,6 +305,30 @@ mod tests {
         let workspace = FsWorkspace::open(dir).unwrap();
         let monitor = Monitor::open(state).unwrap();
         Engine::with_registry(workspace, registry, monitor, state.to_path_buf())
+    }
+
+    /// 构建产物**不豁免**：`target/` 也是世界的一部分，写入照常入链，
+    /// 因为「影响工作区的东西都要能进 log」——排除法会让链与快照对不上。
+    #[test]
+    fn build_outputs_are_tracked_like_any_other_path() {
+        let (dir, state) = temp_dirs();
+        let mut engine = engine(&dir, &state, Registry::standard());
+        engine
+            .execute(Command::write("src.txt", b"code".to_vec()))
+            .unwrap();
+        let seq = engine
+            .execute(Command::write("target/app.exe", b"bin".to_vec()))
+            .unwrap();
+        assert_eq!(engine.workspace().read("target/app.exe").unwrap(), "bin");
+        assert_eq!(engine.denial_count().unwrap(), 0);
+        // 链能自证：世界与重放一致，且可撤销。
+        assert!(engine.verify().unwrap().matched);
+        engine.undo(seq).unwrap();
+        assert!(!engine.workspace().exists_file("target/app.exe").unwrap());
+        assert!(engine.verify().unwrap().matched);
+
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(state).unwrap();
     }
 
     #[test]

@@ -15,6 +15,8 @@ pub enum EventKind {
     Outbound,
     /// plan 行：决策点的持久化（见 `crate::plan`）。不影响世界。
     Decision,
+    /// 读行：`read/1`，记录读到了什么（摘要＋长度），不改世界。
+    Read,
 }
 
 impl EventKind {
@@ -23,6 +25,7 @@ impl EventKind {
             Self::External => "external",
             Self::Outbound => "outbound",
             Self::Decision => "decision",
+            Self::Read => "read",
         }
     }
 
@@ -31,6 +34,7 @@ impl EventKind {
             "external" => Ok(Self::External),
             "outbound" => Ok(Self::Outbound),
             "decision" => Ok(Self::Decision),
+            "read" => Ok(Self::Read),
             _ => Err(invalid("unknown event kind")),
         }
     }
@@ -84,6 +88,8 @@ pub struct ReplayState {
     pub denials: u64,
     /// plan 决策行数（只为计数；不参与世界重建）。
     pub decisions: u64,
+    /// 读行数（只为计数；不参与世界重建）。
+    pub reads: u64,
     pub matched: bool,
 }
 
@@ -117,6 +123,7 @@ fn replay_world(
         outbound_events: 0,
         denials: 0,
         decisions: 0,
+        reads: 0,
         matched: false,
     };
     let mut world: BTreeMap<String, Vec<u8>> = BTreeMap::new();
@@ -144,6 +151,7 @@ fn replay_world(
                 EventKind::External => state.external_events += 1,
                 EventKind::Outbound => state.outbound_events += 1,
                 EventKind::Decision => state.decisions += 1,
+                EventKind::Read => state.reads += 1,
             },
             DENIAL => state.denials += 1,
             _ => return Err(invalid("unknown record kind")),

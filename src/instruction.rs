@@ -167,6 +167,14 @@ impl Command {
         }
     }
 
+    /// 该指令会触达的全部路径（含 `cp`/`mv` 的目标）。
+    pub fn targets(&self) -> Vec<&str> {
+        match self {
+            Self::CopyPath { src, dst } | Self::MovePath { src, dst } => vec![src, dst],
+            other => vec![other.path()],
+        }
+    }
+
     pub fn inverse(&self, workspace: &FsWorkspace) -> io::Result<Self> {
         match self {
             Self::Write { path, .. } => prior_or_delete(workspace, path),
