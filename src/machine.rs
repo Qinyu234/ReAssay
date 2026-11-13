@@ -2456,7 +2456,7 @@ mod tests {
     #[test]
     fn red_run_lang_escape_scan_denies_before_spawn() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        capability::fs_write(&mut engine, "script.py", "import subprocess\n")?;
+        capability::fs_redirect(&mut engine, "script.py", "import subprocess\n")?;
         let caps = Caps::with(vec![Capability::Fs, Capability::Exec]);
         let report = run(&mut engine, &caps, &parse("python script.py\n")?)?;
         assert!(!report.ok);
@@ -2627,7 +2627,7 @@ mod tests {
     #[test]
     fn green_if_test_fi() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        capability::fs_write(&mut engine, "a.txt", "1")?;
+        capability::fs_redirect(&mut engine, "a.txt", "1")?;
         let steps = parse("if [ -e a.txt ]; then\necho yes > b.txt\nelse\necho no > b.txt\nfi\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok);
@@ -2788,8 +2788,8 @@ mod tests {
     #[test]
     fn green_diff_records_both_operands_as_reads() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        capability::fs_write(&mut engine, "a.txt", "a\n")?;
-        capability::fs_write(&mut engine, "b.txt", "b\n")?;
+        capability::fs_redirect(&mut engine, "a.txt", "a\n")?;
+        capability::fs_redirect(&mut engine, "b.txt", "b\n")?;
         let report = run(
             &mut engine,
             &Caps::default_open(),
@@ -3242,7 +3242,7 @@ mod tests {
     #[test]
     fn green_pipe_chains_text_without_touching_the_world() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        capability::fs_write(&mut engine, "a.txt", "one\ntwo\nthree\n")?;
+        capability::fs_redirect(&mut engine, "a.txt", "one\ntwo\nthree\n")?;
         let steps = parse("cat a.txt | grep t | wc -l\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok, "report={report:?}");
@@ -3260,7 +3260,7 @@ mod tests {
     #[test]
     fn green_pipe_head_numbers_and_redirect_keep_the_chain_reversible() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        capability::fs_write(&mut engine, "a.txt", "alpha\nbeta\ngamma\n")?;
+        capability::fs_redirect(&mut engine, "a.txt", "alpha\nbeta\ngamma\n")?;
         let steps = parse("cat a.txt | grep -n a | head -n 1 > first.txt\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok, "report={report:?}");
@@ -3275,8 +3275,8 @@ mod tests {
     #[test]
     fn green_du_can_be_piped_and_redirected() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        capability::fs_write(&mut engine, "a.txt", "abc")?;
-        capability::fs_write(&mut engine, "b.txt", "de")?;
+        capability::fs_redirect(&mut engine, "a.txt", "abc")?;
+        capability::fs_redirect(&mut engine, "b.txt", "de")?;
         let steps = parse("du | wc -l\ndu > sizes.txt\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok, "report={report:?}");
