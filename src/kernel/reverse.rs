@@ -77,8 +77,8 @@ mod tests {
 
     #[test]
     fn green_pair_well_formed() {
-        let f = Command::write("a.txt", b"x");
-        let i = Command::delete("a.txt");
+        let f = Command::redirect("a.txt", b"x");
+        let i = Command::rm("a.txt");
         assert!(pair_well_formed(&f, &i));
     }
 

@@ -202,11 +202,11 @@ fn apply_in_memory(
     command: &Command,
 ) -> io::Result<()> {
     match command {
-        Command::Write { path, content } => {
+        Command::Redirect { path, content } => {
             world.insert(path.clone(), content.clone());
             Ok(())
         }
-        Command::Append { path, content } => {
+        Command::RedirectAppend { path, content } => {
             let prior = world
                 .get(path)
                 .ok_or_else(|| invalid("append target absent in replay"))?;
@@ -215,7 +215,7 @@ fn apply_in_memory(
             world.insert(path.clone(), next);
             Ok(())
         }
-        Command::Edit {
+        Command::SedSubst {
             path,
             from,
             to,
@@ -228,7 +228,7 @@ fn apply_in_memory(
             world.insert(path.clone(), next);
             Ok(())
         }
-        Command::Insert {
+        Command::SedInsert {
             path,
             after,
             content,
@@ -240,21 +240,21 @@ fn apply_in_memory(
             world.insert(path.clone(), next);
             Ok(())
         }
-        Command::DeletePath { path } => {
+        Command::Rm { path } => {
             let bytes = world
                 .remove(path)
                 .ok_or_else(|| invalid("delete target absent in replay"))?;
             tombstones.insert(path.clone(), bytes);
             Ok(())
         }
-        Command::RestorePath { path } => {
+        Command::RmUndo { path } => {
             let bytes = tombstones
                 .remove(path)
                 .ok_or_else(|| invalid("restore target not tombstoned in replay"))?;
             world.insert(path.clone(), bytes);
             Ok(())
         }
-        Command::CopyPath { src, dst } => {
+        Command::Cp { src, dst } => {
             let bytes = world
                 .get(src)
                 .ok_or_else(|| invalid("copy source absent in replay"))?
@@ -262,7 +262,7 @@ fn apply_in_memory(
             world.insert(dst.clone(), bytes);
             Ok(())
         }
-        Command::MovePath { src, dst } => {
+        Command::Mv { src, dst } => {
             let bytes = world
                 .remove(src)
                 .ok_or_else(|| invalid("move source absent in replay"))?;
@@ -271,8 +271,8 @@ fn apply_in_memory(
         }
         // 目录不属世界（世界＝(相对路径, 字节) 的文件集合）；`rmdir` 只删空目录，
         // 故两者在重放中是空操作，forward∘inverse 仍为恒等。
-        Command::MakeDir { .. } | Command::RemoveDir { .. } => Ok(()),
-        Command::DeleteLines { path, from, to } => {
+        Command::Mkdir { .. } | Command::Rmdir { .. } => Ok(()),
+        Command::SedDelete { path, from, to } => {
             let doc =
                 crate::instruction::Doc::parse(&world.get(path).cloned().unwrap_or_default())?;
             let next = doc.splice(*from, *to, &[])?.render();
@@ -321,7 +321,7 @@ mod tests {
         let (dir, state) = temp_dirs();
         let workspace = FsWorkspace::open(&dir).unwrap();
         let mut monitor = Monitor::open(&state).unwrap();
-        let command = Command::write("a.txt", b"one".to_vec());
+        let command = Command::redirect("a.txt", b"one".to_vec());
         let inverse = command.inverse(&workspace).unwrap();
         command.apply(&workspace).unwrap();
         monitor.instruction(&command, &inverse).unwrap();

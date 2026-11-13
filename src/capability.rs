@@ -129,11 +129,11 @@ pub fn api_user_id_decoupled(
 }
 
 pub fn fs_write(engine: &mut Engine, path: &str, content: &str) -> io::Result<u64> {
-    engine.execute(Command::write(path, content.as_bytes().to_vec()))
+    engine.execute(Command::redirect(path, content.as_bytes().to_vec()))
 }
 
 pub fn fs_append(engine: &mut Engine, path: &str, content: &str) -> io::Result<u64> {
-    engine.execute(Command::append(path, content.as_bytes().to_vec()))
+    engine.execute(Command::append_redirect(path, content.as_bytes().to_vec()))
 }
 
 pub fn fs_edit(
@@ -143,27 +143,36 @@ pub fn fs_edit(
     to: u64,
     content: &str,
 ) -> io::Result<u64> {
-    engine.execute(Command::edit(path, from, to, content.as_bytes().to_vec()))
+    engine.execute(Command::sed_subst(
+        path,
+        from,
+        to,
+        content.as_bytes().to_vec(),
+    ))
 }
 
 pub fn fs_insert(engine: &mut Engine, path: &str, after: u64, content: &str) -> io::Result<u64> {
-    engine.execute(Command::insert(path, after, content.as_bytes().to_vec()))
+    engine.execute(Command::sed_insert(
+        path,
+        after,
+        content.as_bytes().to_vec(),
+    ))
 }
 
 pub fn fs_delete(engine: &mut Engine, path: &str) -> io::Result<u64> {
-    engine.execute(Command::delete(path))
+    engine.execute(Command::rm(path))
 }
 
 pub fn fs_restore(engine: &mut Engine, path: &str) -> io::Result<u64> {
-    engine.execute(Command::restore_path(path))
+    engine.execute(Command::rm_undo(path))
 }
 
 pub fn fs_copy(engine: &mut Engine, src: &str, dst: &str) -> io::Result<u64> {
-    engine.execute(Command::copy_path(src, dst))
+    engine.execute(Command::cp(src, dst))
 }
 
 pub fn fs_move(engine: &mut Engine, src: &str, dst: &str) -> io::Result<u64> {
-    engine.execute(Command::move_path(src, dst))
+    engine.execute(Command::mv(src, dst))
 }
 
 pub fn fs_read(engine: &Engine, path: &str) -> io::Result<String> {

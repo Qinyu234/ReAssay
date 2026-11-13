@@ -71,7 +71,7 @@ fn run() -> io::Result<()> {
         }
         [_, command, root, relative] if command == "remove" => {
             let mut engine = Engine::open(root)?;
-            let seq = engine.execute(Command::delete(relative.clone()))?;
+            let seq = engine.execute(Command::rm(relative.clone()))?;
             println!("{seq}");
             Ok(())
         }
@@ -86,7 +86,7 @@ fn run() -> io::Result<()> {
         }
         [_, command, root, relative, content] if command == "write" => {
             let mut engine = Engine::open(root)?;
-            let seq = engine.execute(Command::write(
+            let seq = engine.execute(Command::redirect(
                 relative.clone(),
                 content.as_bytes().to_vec(),
             ))?;

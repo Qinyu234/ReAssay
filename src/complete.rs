@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn green_delete_op_and_compile_dialogue() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine_res()?;
-        engine.execute(Command::write("gone.txt", b"x".to_vec()))?;
+        engine.execute(Command::redirect("gone.txt", b"x".to_vec()))?;
         let result = complete(&mut engine, "main", "rm it", "rm gone.txt\n", 10_000)?;
         assert!(result
             .executed

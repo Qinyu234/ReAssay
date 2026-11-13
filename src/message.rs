@@ -136,12 +136,12 @@ pub fn append_block(
         role,
         body: body.to_string(),
     };
-    engine.execute(Command::write(block.path(), body.as_bytes().to_vec()))?;
+    engine.execute(Command::redirect(block.path(), body.as_bytes().to_vec()))?;
     Ok(block)
 }
 
 pub fn delete_block(engine: &mut Engine, block: &Block) -> io::Result<u64> {
-    engine.execute(Command::delete(block.path()))
+    engine.execute(Command::rm(block.path()))
 }
 
 fn invalid(message: &str) -> io::Error {

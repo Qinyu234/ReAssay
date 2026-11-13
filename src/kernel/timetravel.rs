@@ -143,20 +143,20 @@ pub fn assert_restore_fails_after_tamper(
 
 fn poison_command(cmd: &mut Command) {
     match cmd {
-        Command::Write { content, .. }
-        | Command::Append { content, .. }
-        | Command::Edit { content, .. }
-        | Command::Insert { content, .. } => {
+        Command::Redirect { content, .. }
+        | Command::RedirectAppend { content, .. }
+        | Command::SedSubst { content, .. }
+        | Command::SedInsert { content, .. } => {
             content.extend_from_slice(b"\n#TAMPER");
         }
-        Command::DeletePath { path } | Command::RestorePath { path } => {
+        Command::Rm { path } | Command::RmUndo { path } => {
             path.push_str(".tamper");
         }
-        Command::DeleteLines { path, .. } => path.push_str(".tamper"),
-        Command::MakeDir { path } | Command::RemoveDir { path } => {
+        Command::SedDelete { path, .. } => path.push_str(".tamper"),
+        Command::Mkdir { path } | Command::Rmdir { path } => {
             path.push_str(".tamper");
         }
-        Command::CopyPath { dst, .. } | Command::MovePath { dst, .. } => {
+        Command::Cp { dst, .. } | Command::Mv { dst, .. } => {
             dst.push_str(".tamper");
         }
     }
@@ -207,10 +207,10 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         let s1 = engine
-            .execute(Command::write("a.txt", b"one".to_vec()))
+            .execute(Command::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         engine
-            .execute(Command::write("b.txt", b"two".to_vec()))
+            .execute(Command::redirect("b.txt", b"two".to_vec()))
             .unwrap();
         assert_instruction_rebuild(&state, engine.workspace()).unwrap();
 
@@ -232,7 +232,7 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         let seq = engine
-            .execute(Command::write("a.txt", b"one".to_vec()))
+            .execute(Command::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         tamper_instruction(&state, seq, TamperSide::Forward).unwrap();
         assert_restore_fails_after_tamper(&state, engine.workspace()).unwrap();
@@ -245,7 +245,7 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         let seq = engine
-            .execute(Command::write("a.txt", b"one".to_vec()))
+            .execute(Command::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         tamper_instruction(&state, seq, TamperSide::Backward).unwrap();
         assert_restore_fails_after_tamper(&state, engine.workspace()).unwrap();

@@ -73,14 +73,14 @@ fn command_text_matches(cmd: &crate::instruction::Command, needle: &str) -> bool
         return true;
     }
     match cmd {
-        crate::instruction::Command::Write { content, .. }
-        | crate::instruction::Command::Append { content, .. }
-        | crate::instruction::Command::Edit { content, .. }
-        | crate::instruction::Command::Insert { content, .. } => {
+        crate::instruction::Command::Redirect { content, .. }
+        | crate::instruction::Command::RedirectAppend { content, .. }
+        | crate::instruction::Command::SedSubst { content, .. }
+        | crate::instruction::Command::SedInsert { content, .. } => {
             String::from_utf8_lossy(content).contains(needle)
         }
-        crate::instruction::Command::CopyPath { src, dst }
-        | crate::instruction::Command::MovePath { src, dst } => {
+        crate::instruction::Command::Cp { src, dst }
+        | crate::instruction::Command::Mv { src, dst } => {
             src.contains(needle) || dst.contains(needle)
         }
         _ => false,
@@ -118,7 +118,7 @@ mod tests {
         let mut engine = Engine::open(&dir).unwrap();
         let state = engine.state_dir().to_path_buf();
         engine
-            .execute(Command::write("n.txt", b"keyword-xyz\n".to_vec()))
+            .execute(Command::redirect("n.txt", b"keyword-xyz\n".to_vec()))
             .unwrap();
         let by_body = query_log(&state, "keyword-xyz", None, None).unwrap();
         assert!(!by_body.is_empty());

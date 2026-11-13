@@ -2,63 +2,63 @@ use crate::fs_workspace::FsWorkspace;
 use crate::record::{escape_field, unescape_field};
 use std::io;
 
-pub const FS_WRITE: &str = "fs.write";
-pub const FS_EDIT: &str = "fs.edit";
-pub const FS_INSERT: &str = "fs.insert";
-pub const FS_APPEND: &str = "fs.append";
-pub const FS_DELETE_PATH: &str = "fs.delete_path";
-pub const FS_RESTORE_PATH: &str = "fs.restore_path";
-pub const FS_COPY_PATH: &str = "fs.copy_path";
-pub const FS_MOVE_PATH: &str = "fs.move_path";
-pub const FS_MAKE_DIR: &str = "fs.make_dir";
-pub const FS_REMOVE_DIR: &str = "fs.remove_dir";
-pub const FS_DELETE_LINES: &str = "fs.delete_lines";
+pub const FS_REDIRECT: &str = "fs.write";
+pub const FS_SED_SUBST: &str = "fs.edit";
+pub const FS_SED_INSERT: &str = "fs.insert";
+pub const FS_REDIRECT_APPEND: &str = "fs.append";
+pub const FS_RM: &str = "fs.delete_path";
+pub const FS_RM_UNDO: &str = "fs.restore_path";
+pub const FS_CP: &str = "fs.copy_path";
+pub const FS_MV: &str = "fs.move_path";
+pub const FS_MKDIR: &str = "fs.make_dir";
+pub const FS_RMDIR: &str = "fs.remove_dir";
+pub const FS_SED_DELETE: &str = "fs.delete_lines";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    Write {
+    Redirect {
         path: String,
         content: Vec<u8>,
     },
-    Edit {
+    SedSubst {
         path: String,
         from: u64,
         to: u64,
         content: Vec<u8>,
     },
-    Insert {
+    SedInsert {
         path: String,
         after: u64,
         content: Vec<u8>,
     },
-    Append {
+    RedirectAppend {
         path: String,
         content: Vec<u8>,
     },
-    DeletePath {
+    Rm {
         path: String,
     },
-    RestorePath {
+    RmUndo {
         path: String,
     },
-    CopyPath {
+    Cp {
         src: String,
         dst: String,
     },
-    MovePath {
+    Mv {
         src: String,
         dst: String,
     },
-    /// `mkdir`：命名空间变更（S 族）；逆元＝RemoveDir。
-    MakeDir {
+    /// `mkdir`：命名空间变更（S 族）；逆元＝Rmdir。
+    Mkdir {
         path: String,
     },
-    /// `rmdir`：只删空目录；逆元＝MakeDir。
-    RemoveDir {
+    /// `rmdir`：只删空目录；逆元＝Mkdir。
+    Rmdir {
         path: String,
     },
     /// `sed Nd`：删一段行；逆元＝把那段行写回（行级）。
-    DeleteLines {
+    SedDelete {
         path: String,
         from: u64,
         to: u64,
@@ -67,19 +67,24 @@ pub enum Command {
 
 #[allow(dead_code)]
 impl Command {
-    pub fn write(path: impl Into<String>, content: impl Into<Vec<u8>>) -> Self {
-        Self::Write {
+    pub fn redirect(path: impl Into<String>, content: impl Into<Vec<u8>>) -> Self {
+        Self::Redirect {
             path: path.into(),
             content: content.into(),
         }
     }
 
-    pub fn delete(path: impl Into<String>) -> Self {
-        Self::DeletePath { path: path.into() }
+    pub fn rm(path: impl Into<String>) -> Self {
+        Self::Rm { path: path.into() }
     }
 
-    pub fn edit(path: impl Into<String>, from: u64, to: u64, content: impl Into<Vec<u8>>) -> Self {
-        Self::Edit {
+    pub fn sed_subst(
+        path: impl Into<String>,
+        from: u64,
+        to: u64,
+        content: impl Into<Vec<u8>>,
+    ) -> Self {
+        Self::SedSubst {
             path: path.into(),
             from,
             to,
@@ -87,49 +92,49 @@ impl Command {
         }
     }
 
-    pub fn append(path: impl Into<String>, content: impl Into<Vec<u8>>) -> Self {
-        Self::Append {
+    pub fn append_redirect(path: impl Into<String>, content: impl Into<Vec<u8>>) -> Self {
+        Self::RedirectAppend {
             path: path.into(),
             content: content.into(),
         }
     }
 
-    pub fn insert(path: impl Into<String>, after: u64, content: impl Into<Vec<u8>>) -> Self {
-        Self::Insert {
+    pub fn sed_insert(path: impl Into<String>, after: u64, content: impl Into<Vec<u8>>) -> Self {
+        Self::SedInsert {
             path: path.into(),
             after,
             content: content.into(),
         }
     }
 
-    pub fn restore_path(path: impl Into<String>) -> Self {
-        Self::RestorePath { path: path.into() }
+    pub fn rm_undo(path: impl Into<String>) -> Self {
+        Self::RmUndo { path: path.into() }
     }
 
-    pub fn copy_path(src: impl Into<String>, dst: impl Into<String>) -> Self {
-        Self::CopyPath {
+    pub fn cp(src: impl Into<String>, dst: impl Into<String>) -> Self {
+        Self::Cp {
             src: src.into(),
             dst: dst.into(),
         }
     }
 
-    pub fn move_path(src: impl Into<String>, dst: impl Into<String>) -> Self {
-        Self::MovePath {
+    pub fn mv(src: impl Into<String>, dst: impl Into<String>) -> Self {
+        Self::Mv {
             src: src.into(),
             dst: dst.into(),
         }
     }
 
-    pub fn make_dir(path: impl Into<String>) -> Self {
-        Self::MakeDir { path: path.into() }
+    pub fn mkdir(path: impl Into<String>) -> Self {
+        Self::Mkdir { path: path.into() }
     }
 
-    pub fn remove_dir(path: impl Into<String>) -> Self {
-        Self::RemoveDir { path: path.into() }
+    pub fn rmdir(path: impl Into<String>) -> Self {
+        Self::Rmdir { path: path.into() }
     }
 
-    pub fn delete_lines(path: impl Into<String>, from: u64, to: u64) -> Self {
-        Self::DeleteLines {
+    pub fn sed_delete(path: impl Into<String>, from: u64, to: u64) -> Self {
+        Self::SedDelete {
             path: path.into(),
             from,
             to,
@@ -138,67 +143,67 @@ impl Command {
 
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::Write { .. } => FS_WRITE,
-            Self::Edit { .. } => FS_EDIT,
-            Self::Insert { .. } => FS_INSERT,
-            Self::Append { .. } => FS_APPEND,
-            Self::DeletePath { .. } => FS_DELETE_PATH,
-            Self::RestorePath { .. } => FS_RESTORE_PATH,
-            Self::CopyPath { .. } => FS_COPY_PATH,
-            Self::MovePath { .. } => FS_MOVE_PATH,
-            Self::MakeDir { .. } => FS_MAKE_DIR,
-            Self::RemoveDir { .. } => FS_REMOVE_DIR,
-            Self::DeleteLines { .. } => FS_DELETE_LINES,
+            Self::Redirect { .. } => FS_REDIRECT,
+            Self::SedSubst { .. } => FS_SED_SUBST,
+            Self::SedInsert { .. } => FS_SED_INSERT,
+            Self::RedirectAppend { .. } => FS_REDIRECT_APPEND,
+            Self::Rm { .. } => FS_RM,
+            Self::RmUndo { .. } => FS_RM_UNDO,
+            Self::Cp { .. } => FS_CP,
+            Self::Mv { .. } => FS_MV,
+            Self::Mkdir { .. } => FS_MKDIR,
+            Self::Rmdir { .. } => FS_RMDIR,
+            Self::SedDelete { .. } => FS_SED_DELETE,
         }
     }
 
     pub fn path(&self) -> &str {
         match self {
-            Self::Write { path, .. }
-            | Self::Edit { path, .. }
-            | Self::Insert { path, .. }
-            | Self::Append { path, .. }
-            | Self::DeletePath { path }
-            | Self::RestorePath { path }
-            | Self::MakeDir { path }
-            | Self::RemoveDir { path }
-            | Self::DeleteLines { path, .. } => path,
-            Self::CopyPath { src, .. } | Self::MovePath { src, .. } => src,
+            Self::Redirect { path, .. }
+            | Self::SedSubst { path, .. }
+            | Self::SedInsert { path, .. }
+            | Self::RedirectAppend { path, .. }
+            | Self::Rm { path }
+            | Self::RmUndo { path }
+            | Self::Mkdir { path }
+            | Self::Rmdir { path }
+            | Self::SedDelete { path, .. } => path,
+            Self::Cp { src, .. } | Self::Mv { src, .. } => src,
         }
     }
 
     /// 该指令会触达的全部路径（含 `cp`/`mv` 的目标）。
     pub fn targets(&self) -> Vec<&str> {
         match self {
-            Self::CopyPath { src, dst } | Self::MovePath { src, dst } => vec![src, dst],
+            Self::Cp { src, dst } | Self::Mv { src, dst } => vec![src, dst],
             other => vec![other.path()],
         }
     }
 
     pub fn inverse(&self, workspace: &FsWorkspace) -> io::Result<Self> {
         match self {
-            Self::Write { path, .. } => prior_or_delete(workspace, path),
-            Self::Edit {
+            Self::Redirect { path, .. } => prior_or_delete(workspace, path),
+            Self::SedSubst {
                 path,
                 from,
                 to,
                 content,
             } => edit_inverse(workspace, path, *from, *to, content),
-            Self::Insert { path, .. } => prior_as_write(workspace, path),
-            Self::Append { path, .. } => prior_as_write(workspace, path),
-            Self::DeletePath { path } => {
+            Self::SedInsert { path, .. } => prior_as_write(workspace, path),
+            Self::RedirectAppend { path, .. } => prior_as_write(workspace, path),
+            Self::Rm { path } => {
                 workspace.read_bytes(path)?;
-                Ok(Self::RestorePath { path: path.clone() })
+                Ok(Self::RmUndo { path: path.clone() })
             }
-            Self::RestorePath { path } => Ok(Self::DeletePath { path: path.clone() }),
-            Self::CopyPath { dst, .. } => prior_or_delete(workspace, dst),
-            Self::MovePath { src, dst } => Ok(Self::MovePath {
+            Self::RmUndo { path } => Ok(Self::Rm { path: path.clone() }),
+            Self::Cp { dst, .. } => prior_or_delete(workspace, dst),
+            Self::Mv { src, dst } => Ok(Self::Mv {
                 src: dst.clone(),
                 dst: src.clone(),
             }),
-            Self::MakeDir { path } => Ok(Self::RemoveDir { path: path.clone() }),
-            Self::RemoveDir { path } => Ok(Self::MakeDir { path: path.clone() }),
-            Self::DeleteLines { path, from, to } => Ok(Self::Insert {
+            Self::Mkdir { path } => Ok(Self::Rmdir { path: path.clone() }),
+            Self::Rmdir { path } => Ok(Self::Mkdir { path: path.clone() }),
+            Self::SedDelete { path, from, to } => Ok(Self::SedInsert {
                 path: path.clone(),
                 after: from.saturating_sub(1),
                 content: Doc::parse(&workspace.read_bytes(path)?)?.range(*from, *to)?,
@@ -208,14 +213,14 @@ impl Command {
 
     pub fn apply(&self, workspace: &FsWorkspace) -> io::Result<()> {
         match self {
-            Self::Write { path, content } => workspace.write_bytes(path, content),
-            Self::Append { path, content } => {
+            Self::Redirect { path, content } => workspace.write_bytes(path, content),
+            Self::RedirectAppend { path, content } => {
                 let prior = workspace.read_bytes(path)?;
                 let mut next = prior;
                 next.extend_from_slice(content);
                 workspace.write_bytes(path, &next)
             }
-            Self::Edit {
+            Self::SedSubst {
                 path,
                 from,
                 to,
@@ -225,7 +230,7 @@ impl Command {
                 let next = splice_lines(&prior, *from, *to, content)?;
                 workspace.write_bytes(path, &next)
             }
-            Self::Insert {
+            Self::SedInsert {
                 path,
                 after,
                 content,
@@ -234,8 +239,8 @@ impl Command {
                 let next = insert_lines(&prior, *after, content)?;
                 workspace.write_bytes(path, &next)
             }
-            Self::DeletePath { path } => workspace.remove(path),
-            Self::RestorePath { path } => {
+            Self::Rm { path } => workspace.remove(path),
+            Self::RmUndo { path } => {
                 if workspace.exists_file(path)? {
                     return Err(io::Error::new(
                         io::ErrorKind::AlreadyExists,
@@ -247,14 +252,14 @@ impl Command {
                     "restore_path requires the engine object store",
                 ))
             }
-            Self::CopyPath { src, dst } => {
+            Self::Cp { src, dst } => {
                 let bytes = workspace.read_bytes(src)?;
                 workspace.write_bytes(dst, &bytes)
             }
-            Self::MovePath { src, dst } => workspace.rename_path(src, dst),
-            Self::MakeDir { path } => workspace.create_dir(path),
-            Self::RemoveDir { path } => workspace.remove_empty_dir(path),
-            Self::DeleteLines { path, from, to } => {
+            Self::Mv { src, dst } => workspace.rename_path(src, dst),
+            Self::Mkdir { path } => workspace.create_dir(path),
+            Self::Rmdir { path } => workspace.remove_empty_dir(path),
+            Self::SedDelete { path, from, to } => {
                 let doc = Doc::parse(&workspace.read_bytes(path)?)?;
                 workspace.write_bytes(path, &doc.splice(*from, *to, &[])?.render())
             }
@@ -265,12 +270,12 @@ impl Command {
 fn prior_or_delete(workspace: &FsWorkspace, path: &str) -> io::Result<Command> {
     if workspace.exists_file(path)? {
         let prior = workspace.read_bytes(path)?;
-        Ok(Command::Write {
+        Ok(Command::Redirect {
             path: path.to_string(),
             content: prior,
         })
     } else {
-        Ok(Command::DeletePath {
+        Ok(Command::Rm {
             path: path.to_string(),
         })
     }
@@ -289,7 +294,7 @@ fn edit_inverse(
     let doc = Doc::parse(&prior)?;
     let old = doc.range(from, to)?;
     let new_count = text_lines(content)?.len() as u64;
-    Ok(Command::Edit {
+    Ok(Command::SedSubst {
         path: path.to_string(),
         from,
         to: from + new_count - 1,
@@ -299,7 +304,7 @@ fn edit_inverse(
 
 fn prior_as_write(workspace: &FsWorkspace, path: &str) -> io::Result<Command> {
     let prior = workspace.read_bytes(path)?;
-    Ok(Command::Write {
+    Ok(Command::Redirect {
         path: path.to_string(),
         content: prior,
     })
@@ -556,17 +561,17 @@ impl Registry {
         let _ = validate_registry().expect("canonical registry must be valid");
         Self {
             kinds: vec![
-                FS_WRITE,
-                FS_EDIT,
-                FS_INSERT,
-                FS_APPEND,
-                FS_DELETE_PATH,
-                FS_RESTORE_PATH,
-                FS_COPY_PATH,
-                FS_MOVE_PATH,
-                FS_MAKE_DIR,
-                FS_REMOVE_DIR,
-                FS_DELETE_LINES,
+                FS_REDIRECT,
+                FS_SED_SUBST,
+                FS_SED_INSERT,
+                FS_REDIRECT_APPEND,
+                FS_RM,
+                FS_RM_UNDO,
+                FS_CP,
+                FS_MV,
+                FS_MKDIR,
+                FS_RMDIR,
+                FS_SED_DELETE,
             ],
         }
     }
@@ -605,44 +610,46 @@ pub fn decode_pair(value: &str) -> io::Result<(Command, Command)> {
 
 fn encode_command(command: &Command) -> String {
     let fields: Vec<String> = match command {
-        Command::Write { path, content } => vec![FS_WRITE.into(), path.clone(), to_hex(content)],
-        Command::Append { path, content } => {
-            vec![FS_APPEND.into(), path.clone(), to_hex(content)]
+        Command::Redirect { path, content } => {
+            vec![FS_REDIRECT.into(), path.clone(), to_hex(content)]
         }
-        Command::Edit {
+        Command::RedirectAppend { path, content } => {
+            vec![FS_REDIRECT_APPEND.into(), path.clone(), to_hex(content)]
+        }
+        Command::SedSubst {
             path,
             from,
             to,
             content,
         } => vec![
-            FS_EDIT.into(),
+            FS_SED_SUBST.into(),
             path.clone(),
             from.to_string(),
             to.to_string(),
             to_hex(content),
         ],
-        Command::Insert {
+        Command::SedInsert {
             path,
             after,
             content,
         } => vec![
-            FS_INSERT.into(),
+            FS_SED_INSERT.into(),
             path.clone(),
             after.to_string(),
             to_hex(content),
         ],
-        Command::DeletePath { path } => vec![FS_DELETE_PATH.into(), path.clone()],
-        Command::RestorePath { path } => vec![FS_RESTORE_PATH.into(), path.clone()],
-        Command::CopyPath { src, dst } => {
-            vec![FS_COPY_PATH.into(), src.clone(), dst.clone()]
+        Command::Rm { path } => vec![FS_RM.into(), path.clone()],
+        Command::RmUndo { path } => vec![FS_RM_UNDO.into(), path.clone()],
+        Command::Cp { src, dst } => {
+            vec![FS_CP.into(), src.clone(), dst.clone()]
         }
-        Command::MovePath { src, dst } => {
-            vec![FS_MOVE_PATH.into(), src.clone(), dst.clone()]
+        Command::Mv { src, dst } => {
+            vec![FS_MV.into(), src.clone(), dst.clone()]
         }
-        Command::MakeDir { path } => vec![FS_MAKE_DIR.into(), path.clone()],
-        Command::RemoveDir { path } => vec![FS_REMOVE_DIR.into(), path.clone()],
-        Command::DeleteLines { path, from, to } => vec![
-            FS_DELETE_LINES.into(),
+        Command::Mkdir { path } => vec![FS_MKDIR.into(), path.clone()],
+        Command::Rmdir { path } => vec![FS_RMDIR.into(), path.clone()],
+        Command::SedDelete { path, from, to } => vec![
+            FS_SED_DELETE.into(),
             path.clone(),
             from.to_string(),
             to.to_string(),
@@ -665,46 +672,46 @@ fn decode_command(value: &str) -> io::Result<Command> {
         .map(|field| unescape_field(field))
         .collect::<io::Result<Vec<_>>>()?;
     match raw[0] {
-        FS_WRITE if fields.len() == 2 => Ok(Command::Write {
+        FS_REDIRECT if fields.len() == 2 => Ok(Command::Redirect {
             path: fields[0].clone(),
             content: from_hex(&fields[1])?,
         }),
-        FS_APPEND if fields.len() == 2 => Ok(Command::Append {
+        FS_REDIRECT_APPEND if fields.len() == 2 => Ok(Command::RedirectAppend {
             path: fields[0].clone(),
             content: from_hex(&fields[1])?,
         }),
-        FS_EDIT if fields.len() == 4 => Ok(Command::Edit {
+        FS_SED_SUBST if fields.len() == 4 => Ok(Command::SedSubst {
             path: fields[0].clone(),
             from: fields[1].parse().map_err(|_| invalid("bad edit from"))?,
             to: fields[2].parse().map_err(|_| invalid("bad edit to"))?,
             content: from_hex(&fields[3])?,
         }),
-        FS_INSERT if fields.len() == 3 => Ok(Command::Insert {
+        FS_SED_INSERT if fields.len() == 3 => Ok(Command::SedInsert {
             path: fields[0].clone(),
             after: fields[1].parse().map_err(|_| invalid("bad insert after"))?,
             content: from_hex(&fields[2])?,
         }),
-        FS_DELETE_PATH if fields.len() == 1 => Ok(Command::DeletePath {
+        FS_RM if fields.len() == 1 => Ok(Command::Rm {
             path: fields[0].clone(),
         }),
-        FS_RESTORE_PATH if fields.len() == 1 => Ok(Command::RestorePath {
+        FS_RM_UNDO if fields.len() == 1 => Ok(Command::RmUndo {
             path: fields[0].clone(),
         }),
-        FS_COPY_PATH if fields.len() == 2 => Ok(Command::CopyPath {
+        FS_CP if fields.len() == 2 => Ok(Command::Cp {
             src: fields[0].clone(),
             dst: fields[1].clone(),
         }),
-        FS_MOVE_PATH if fields.len() == 2 => Ok(Command::MovePath {
+        FS_MV if fields.len() == 2 => Ok(Command::Mv {
             src: fields[0].clone(),
             dst: fields[1].clone(),
         }),
-        FS_MAKE_DIR if fields.len() == 1 => Ok(Command::MakeDir {
+        FS_MKDIR if fields.len() == 1 => Ok(Command::Mkdir {
             path: fields[0].clone(),
         }),
-        FS_REMOVE_DIR if fields.len() == 1 => Ok(Command::RemoveDir {
+        FS_RMDIR if fields.len() == 1 => Ok(Command::Rmdir {
             path: fields[0].clone(),
         }),
-        FS_DELETE_LINES if fields.len() == 3 => Ok(Command::DeleteLines {
+        FS_SED_DELETE if fields.len() == 3 => Ok(Command::SedDelete {
             path: fields[0].clone(),
             from: fields[1]
                 .parse()
@@ -790,17 +797,17 @@ mod tests {
     fn every_command_kind_registered_exactly_once() {
         let registry = Registry::standard();
         let samples = vec![
-            Command::write("a", b"x".to_vec()),
-            Command::edit("a", 1, 1, b"x".to_vec()),
-            Command::insert("a", 0, b"x".to_vec()),
-            Command::append("a", b"x".to_vec()),
-            Command::delete("a"),
-            Command::restore_path("a"),
-            Command::copy_path("a", "b"),
-            Command::move_path("a", "b"),
-            Command::make_dir("a"),
-            Command::remove_dir("a"),
-            Command::delete_lines("a", 1, 1),
+            Command::redirect("a", b"x".to_vec()),
+            Command::sed_subst("a", 1, 1, b"x".to_vec()),
+            Command::sed_insert("a", 0, b"x".to_vec()),
+            Command::append_redirect("a", b"x".to_vec()),
+            Command::rm("a"),
+            Command::rm_undo("a"),
+            Command::cp("a", "b"),
+            Command::mv("a", "b"),
+            Command::mkdir("a"),
+            Command::rmdir("a"),
+            Command::sed_delete("a", 1, 1),
         ];
         assert_eq!(samples.len(), registry.kinds.len());
         for command in &samples {
@@ -821,11 +828,8 @@ mod tests {
     fn inverse_of_create_is_delete() {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
-        let command = Command::write("a/b.txt", b"new".to_vec());
-        assert_eq!(
-            command.inverse(&workspace).unwrap(),
-            Command::delete("a/b.txt")
-        );
+        let command = Command::redirect("a/b.txt", b"new".to_vec());
+        assert_eq!(command.inverse(&workspace).unwrap(), Command::rm("a/b.txt"));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -834,23 +838,23 @@ mod tests {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
         workspace.write_bytes("a.bin", &[0, 255, 7]).unwrap();
-        let command = Command::write("a.bin", b"new".to_vec());
+        let command = Command::redirect("a.bin", b"new".to_vec());
         assert_eq!(
             command.inverse(&workspace).unwrap(),
-            Command::write("a.bin", vec![0, 255, 7])
+            Command::redirect("a.bin", vec![0, 255, 7])
         );
         fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn inverse_of_edit_restore_prior_text() {
+    fn inverse_of_sed_subst_restore_prior_text() {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
         workspace.write("file.txt", "a\nb\nc\n").unwrap();
-        let command = Command::edit("file.txt", 2, 2, b"BB\n");
+        let command = Command::sed_subst("file.txt", 2, 2, b"BB\n");
         let inverse = command.inverse(&workspace).unwrap();
         // 行级逆元：只回填被替换的那一行，不存整份文件。
-        assert_eq!(inverse, Command::edit("file.txt", 2, 2, b"b"));
+        assert_eq!(inverse, Command::sed_subst("file.txt", 2, 2, b"b"));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -867,31 +871,28 @@ mod tests {
     fn pair_encoding_round_trip_all_variants() {
         let samples: Vec<(Command, Command)> = vec![
             (
-                Command::write("dir/a\tb.bin", vec![0, 10, 255]),
-                Command::delete("dir/a\tb.bin"),
+                Command::redirect("dir/a\tb.bin", vec![0, 10, 255]),
+                Command::rm("dir/a\tb.bin"),
             ),
             (
-                Command::append("x.txt", b"tail"),
-                Command::write("x.txt", b"base"),
+                Command::append_redirect("x.txt", b"tail"),
+                Command::redirect("x.txt", b"base"),
             ),
             (
-                Command::edit("e.txt", 1, 2, b"r"),
-                Command::write("e.txt", b"old"),
+                Command::sed_subst("e.txt", 1, 2, b"r"),
+                Command::redirect("e.txt", b"old"),
             ),
             (
-                Command::insert("i.txt", 3, b"ins"),
-                Command::write("i.txt", b"old"),
+                Command::sed_insert("i.txt", 3, b"ins"),
+                Command::redirect("i.txt", b"old"),
             ),
-            (Command::delete("d.txt"), Command::restore_path("d.txt")),
-            (Command::restore_path("r.txt"), Command::delete("r.txt")),
+            (Command::rm("d.txt"), Command::rm_undo("d.txt")),
+            (Command::rm_undo("r.txt"), Command::rm("r.txt")),
             (
-                Command::copy_path("s.txt", "t.txt"),
-                Command::write("t.txt", b"p"),
+                Command::cp("s.txt", "t.txt"),
+                Command::redirect("t.txt", b"p"),
             ),
-            (
-                Command::move_path("s.txt", "t.txt"),
-                Command::move_path("t.txt", "s.txt"),
-            ),
+            (Command::mv("s.txt", "t.txt"), Command::mv("t.txt", "s.txt")),
         ];
         for (forward, inverse) in samples {
             let encoded = encode_pair(&forward, &inverse);
@@ -903,13 +904,13 @@ mod tests {
     fn empty_registry_denies_every_command() {
         let registry = Registry::empty();
         assert!(registry
-            .admit(&Command::write("a.txt", b"x".to_vec()))
+            .admit(&Command::redirect("a.txt", b"x".to_vec()))
             .is_err());
         assert!(Registry::standard()
-            .admit(&Command::write("a.txt", b"x".to_vec()))
+            .admit(&Command::redirect("a.txt", b"x".to_vec()))
             .is_ok());
         assert!(Registry::standard()
-            .admit(&Command::edit("a.txt", 1, 1, b"x"))
+            .admit(&Command::sed_subst("a.txt", 1, 1, b"x"))
             .is_ok());
     }
 }

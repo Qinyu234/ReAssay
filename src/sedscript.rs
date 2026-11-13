@@ -80,7 +80,7 @@ pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result
                 };
                 if next != *line {
                     let number = index as u64 + 1;
-                    out.push(Command::edit(path, number, number, next.as_bytes()));
+                    out.push(Command::sed_subst(path, number, number, next.as_bytes()));
                 }
             }
             Ok(out)
@@ -89,13 +89,13 @@ pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result
             if line > doc.count() {
                 return Err(invalid("sed address past end of file"));
             }
-            Ok(vec![Command::edit(path, line, line, text.as_bytes())])
+            Ok(vec![Command::sed_subst(path, line, line, text.as_bytes())])
         }
         Op::Delete { line } => {
             if line > doc.count() {
                 return Err(invalid("sed address past end of file"));
             }
-            Ok(vec![Command::delete_lines(path, line, line)])
+            Ok(vec![Command::sed_delete(path, line, line)])
         }
     }
 }

@@ -181,10 +181,10 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         engine
-            .execute(Command::write("a.txt", b"hello alpha\n".to_vec()))
+            .execute(Command::redirect("a.txt", b"hello alpha\n".to_vec()))
             .unwrap();
         engine
-            .execute(Command::write("b.txt", b"gamma\n".to_vec()))
+            .execute(Command::redirect("b.txt", b"gamma\n".to_vec()))
             .unwrap();
 
         let g = grep_workspace(engine.workspace(), "hello", None).unwrap();

@@ -138,7 +138,7 @@ impl Engine {
     fn apply_command(&self, command: &Command) -> io::Result<()> {
         match command {
             // `rm`：只写不可见标记，字节原地不动（O(1)）。
-            Command::DeletePath { path } => {
+            Command::Rm { path } => {
                 if self.workspace.has_hidden_root() {
                     return self.workspace.hide(path);
                 }
@@ -146,7 +146,7 @@ impl Engine {
                 self.retain_object(path, &prior)?;
                 self.workspace.remove(path)
             }
-            Command::RestorePath { path } => {
+            Command::RmUndo { path } => {
                 if self.workspace.has_hidden_root() {
                     if !self.workspace.is_hidden(path) {
                         return Err(io::Error::new(
@@ -314,10 +314,10 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
         engine
-            .execute(Command::write("src.txt", b"code".to_vec()))
+            .execute(Command::redirect("src.txt", b"code".to_vec()))
             .unwrap();
         let seq = engine
-            .execute(Command::write("target/app.exe", b"bin".to_vec()))
+            .execute(Command::redirect("target/app.exe", b"bin".to_vec()))
             .unwrap();
         assert_eq!(engine.workspace().read("target/app.exe").unwrap(), "bin");
         assert_eq!(engine.denial_count().unwrap(), 0);
@@ -336,7 +336,7 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
         engine
-            .execute(Command::write("f.txt", b"one".to_vec()))
+            .execute(Command::redirect("f.txt", b"one".to_vec()))
             .unwrap();
         engine
             .event(EventKind::Outbound, "model/2026-07-28", "request")
@@ -345,7 +345,7 @@ mod tests {
             .event(EventKind::External, "model/2026-07-28", "reply")
             .unwrap();
         let second = engine
-            .execute(Command::write("f.txt", b"two".to_vec()))
+            .execute(Command::redirect("f.txt", b"two".to_vec()))
             .unwrap();
         let undone = engine.undo(second).unwrap();
         assert!(undone > second);
@@ -366,7 +366,7 @@ mod tests {
         let mut engine = engine(&dir, &state, Registry::standard());
         assert_eq!(engine.kernel().bus.len(), 0);
         engine
-            .execute(Command::write("k.txt", b"gated".to_vec()))
+            .execute(Command::redirect("k.txt", b"gated".to_vec()))
             .unwrap();
         assert!(engine.kernel().bus.len() >= 1);
         let peek = engine.kernel().hlc.peek();
@@ -380,9 +380,9 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
         engine
-            .execute(Command::write("a.bin", vec![0, 255, 9]))
+            .execute(Command::redirect("a.bin", vec![0, 255, 9]))
             .unwrap();
-        let removed = engine.execute(Command::delete("a.bin")).unwrap();
+        let removed = engine.execute(Command::rm("a.bin")).unwrap();
         assert!(!engine.workspace().exists_file("a.bin").unwrap());
         engine.undo(removed).unwrap();
         assert_eq!(
@@ -399,11 +399,11 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
         engine
-            .execute(Command::write("note.txt", b"keep me".to_vec()))
+            .execute(Command::redirect("note.txt", b"keep me".to_vec()))
             .unwrap();
-        engine.execute(Command::delete("note.txt")).unwrap();
+        engine.execute(Command::rm("note.txt")).unwrap();
         assert!(!engine.workspace().exists_file("note.txt").unwrap());
-        engine.execute(Command::restore_path("note.txt")).unwrap();
+        engine.execute(Command::rm_undo("note.txt")).unwrap();
         assert_eq!(engine.workspace().read("note.txt").unwrap(), "keep me");
         assert!(engine.verify().unwrap().matched);
         fs::remove_dir_all(dir).unwrap();
@@ -415,19 +415,21 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
         engine
-            .execute(Command::write("f.txt", b"a\nb\nc\n".to_vec()))
+            .execute(Command::redirect("f.txt", b"a\nb\nc\n".to_vec()))
             .unwrap();
         let edit = engine
-            .execute(Command::edit("f.txt", 2, 2, b"BB\n"))
+            .execute(Command::sed_subst("f.txt", 2, 2, b"BB\n"))
             .unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "a\nBB\nc\n");
         engine.undo(edit).unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "a\nb\nc\n");
-        let append = engine.execute(Command::append("f.txt", b"d\n")).unwrap();
+        let append = engine
+            .execute(Command::append_redirect("f.txt", b"d\n"))
+            .unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "a\nb\nc\nd\n");
         engine.undo(append).unwrap();
         let insert = engine
-            .execute(Command::insert("f.txt", 0, b"TOP\n"))
+            .execute(Command::sed_insert("f.txt", 0, b"TOP\n"))
             .unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "TOP\na\nb\nc\n");
         engine.undo(insert).unwrap();
@@ -442,20 +444,16 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
         engine
-            .execute(Command::write("src.bin", vec![1, 2, 3]))
+            .execute(Command::redirect("src.bin", vec![1, 2, 3]))
             .unwrap();
-        let copy = engine
-            .execute(Command::copy_path("src.bin", "dst.bin"))
-            .unwrap();
+        let copy = engine.execute(Command::cp("src.bin", "dst.bin")).unwrap();
         assert_eq!(
             engine.workspace().read_bytes("dst.bin").unwrap(),
             vec![1, 2, 3]
         );
         engine.undo(copy).unwrap();
         assert!(!engine.workspace().exists_file("dst.bin").unwrap());
-        let mv = engine
-            .execute(Command::move_path("src.bin", "moved.bin"))
-            .unwrap();
+        let mv = engine.execute(Command::mv("src.bin", "moved.bin")).unwrap();
         assert!(!engine.workspace().exists_file("src.bin").unwrap());
         assert_eq!(
             engine.workspace().read_bytes("moved.bin").unwrap(),
@@ -476,7 +474,7 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::empty());
         assert!(engine
-            .execute(Command::write("f.txt", b"x".to_vec()))
+            .execute(Command::redirect("f.txt", b"x".to_vec()))
             .is_err());
         assert_eq!(engine.denial_count().unwrap(), 1);
         assert!(!engine.workspace().exists_file("f.txt").unwrap());
@@ -503,7 +501,7 @@ mod tests {
     fn missing_delete_target_is_denied_not_guessed() {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, Registry::standard());
-        assert!(engine.execute(Command::delete("absent.txt")).is_err());
+        assert!(engine.execute(Command::rm("absent.txt")).is_err());
         assert_eq!(engine.denial_count().unwrap(), 1);
         assert!(engine.verify().unwrap().matched);
         fs::remove_dir_all(dir).unwrap();

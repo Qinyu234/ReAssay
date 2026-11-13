@@ -92,7 +92,7 @@ fn truncate(s: &str, max: usize) -> String {
 fn clear_dialogue(engine: &mut Engine, dialogue: &str) -> io::Result<()> {
     let blocks = message::list_blocks(engine, dialogue)?;
     for b in blocks {
-        engine.execute(Command::delete(b.path()))?;
+        engine.execute(Command::rm(b.path()))?;
     }
     Ok(())
 }

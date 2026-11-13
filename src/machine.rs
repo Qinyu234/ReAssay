@@ -43,14 +43,14 @@ pub enum Step {
         content: String,
     },
     /// **无表面动词**：解析期永远不会产生；只为行级 `sed` 逆元保留（可组合）。
-    Edit {
+    SedSubst {
         path: String,
         from: u64,
         to: u64,
         content: String,
     },
     /// **无表面动词**：解析期永远不会产生；只为行级删除逆元保留（可组合）。
-    Insert {
+    SedInsert {
         path: String,
         after: u64,
         content: String,
@@ -59,7 +59,7 @@ pub enum Step {
     Touch {
         path: String,
     },
-    Delete {
+    Rm {
         path: String,
     },
     /// `sed -i`：运行期求值，逐行产生行级指令。
@@ -67,17 +67,17 @@ pub enum Step {
         path: String,
         script: String,
     },
-    MakeDir {
+    Mkdir {
         path: String,
     },
-    RemoveDir {
+    Rmdir {
         path: String,
     },
-    Copy {
+    Cp {
         src: String,
         dst: String,
     },
-    Move {
+    Mv {
         src: String,
         dst: String,
     },
@@ -172,38 +172,39 @@ pub enum Step {
 pub fn substitute_fs(step: &Step) -> Option<Command> {
     match step {
         Step::Write { path, content } => {
-            Some(Command::write(path.clone(), content.as_bytes().to_vec()))
+            Some(Command::redirect(path.clone(), content.as_bytes().to_vec()))
         }
-        Step::Append { path, content } => {
-            Some(Command::append(path.clone(), content.as_bytes().to_vec()))
-        }
-        Step::Edit {
+        Step::Append { path, content } => Some(Command::append_redirect(
+            path.clone(),
+            content.as_bytes().to_vec(),
+        )),
+        Step::SedSubst {
             path,
             from,
             to,
             content,
-        } => Some(Command::edit(
+        } => Some(Command::sed_subst(
             path.clone(),
             *from,
             *to,
             content.as_bytes().to_vec(),
         )),
-        Step::Insert {
+        Step::SedInsert {
             path,
             after,
             content,
-        } => Some(Command::insert(
+        } => Some(Command::sed_insert(
             path.clone(),
             *after,
             content.as_bytes().to_vec(),
         )),
-        Step::Delete { path } => Some(Command::delete(path.clone())),
-        Step::Touch { path } => Some(Command::write(path.clone(), Vec::new())),
-        Step::Copy { src, dst } => Some(Command::copy_path(src.clone(), dst.clone())),
-        Step::Move { src, dst } => Some(Command::move_path(src.clone(), dst.clone())),
+        Step::Rm { path } => Some(Command::rm(path.clone())),
+        Step::Touch { path } => Some(Command::redirect(path.clone(), Vec::new())),
+        Step::Cp { src, dst } => Some(Command::cp(src.clone(), dst.clone())),
+        Step::Mv { src, dst } => Some(Command::mv(src.clone(), dst.clone())),
         Step::SedInPlace { .. } => None,
-        Step::MakeDir { path } => Some(Command::make_dir(path.clone())),
-        Step::RemoveDir { path } => Some(Command::remove_dir(path.clone())),
+        Step::Mkdir { path } => Some(Command::mkdir(path.clone())),
+        Step::Rmdir { path } => Some(Command::rmdir(path.clone())),
         Step::Read { .. }
         | Step::Head { .. }
         | Step::Wc { .. }
@@ -249,15 +250,15 @@ pub fn describe(step: &Step) -> (String, String) {
     match step {
         Step::Write { path, .. } => pair("echo >", path),
         Step::Append { path, .. } => pair("echo >>", path),
-        Step::Edit { path, from, to, .. } => pair("sed -i", &format!("{path}:{from},{to}")),
-        Step::Insert { path, after, .. } => pair("sed -i", &format!("{path}:after={after}")),
-        Step::Delete { path } => pair("rm", path),
+        Step::SedSubst { path, from, to, .. } => pair("sed -i", &format!("{path}:{from},{to}")),
+        Step::SedInsert { path, after, .. } => pair("sed -i", &format!("{path}:after={after}")),
+        Step::Rm { path } => pair("rm", path),
         Step::Touch { path } => pair("touch", path),
         Step::SedInPlace { path, script } => pair("sed -i", &format!("{script} {path}")),
-        Step::MakeDir { path } => pair("mkdir", path),
-        Step::RemoveDir { path } => pair("rmdir", path),
-        Step::Copy { src, dst } => pair("cp", &format!("{src} {dst}")),
-        Step::Move { src, dst } => pair("mv", &format!("{src} {dst}")),
+        Step::Mkdir { path } => pair("mkdir", path),
+        Step::Rmdir { path } => pair("rmdir", path),
+        Step::Cp { src, dst } => pair("cp", &format!("{src} {dst}")),
+        Step::Mv { src, dst } => pair("mv", &format!("{src} {dst}")),
         Step::Read { path } => pair("cat", path),
         Step::Head { path, lines, tail } => pair(
             if *tail { "tail" } else { "head" },
@@ -515,39 +516,39 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             path: p(path),
             content,
         },
-        Step::Edit {
+        Step::SedSubst {
             path,
             from,
             to,
             content,
-        } => Step::Edit {
+        } => Step::SedSubst {
             path: p(path),
             from,
             to,
             content,
         },
-        Step::Insert {
+        Step::SedInsert {
             path,
             after,
             content,
-        } => Step::Insert {
+        } => Step::SedInsert {
             path: p(path),
             after,
             content,
         },
-        Step::Delete { path } => Step::Delete { path: p(path) },
+        Step::Rm { path } => Step::Rm { path: p(path) },
         Step::Touch { path } => Step::Touch { path: p(path) },
         Step::SedInPlace { path, script } => Step::SedInPlace {
             path: p(path),
             script,
         },
-        Step::MakeDir { path } => Step::MakeDir { path: p(path) },
-        Step::RemoveDir { path } => Step::RemoveDir { path: p(path) },
-        Step::Copy { src, dst } => Step::Copy {
+        Step::Mkdir { path } => Step::Mkdir { path: p(path) },
+        Step::Rmdir { path } => Step::Rmdir { path: p(path) },
+        Step::Cp { src, dst } => Step::Cp {
             src: p(src),
             dst: p(dst),
         },
-        Step::Move { src, dst } => Step::Move {
+        Step::Mv { src, dst } => Step::Mv {
             src: p(src),
             dst: p(dst),
         },
@@ -753,16 +754,16 @@ fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
             }),
             _ => Err(invalid("ls takes at most one path")),
         },
-        "rm" => Ok(Step::Delete {
+        "rm" => Ok(Step::Rm {
             path: one_arg(args, "rm")?,
         }),
         "cp" => {
             let (src, dst) = two_args(args, "cp")?;
-            Ok(Step::Copy { src, dst })
+            Ok(Step::Cp { src, dst })
         }
         "mv" => {
             let (src, dst) = two_args(args, "mv")?;
-            Ok(Step::Move { src, dst })
+            Ok(Step::Mv { src, dst })
         }
         "touch" => Ok(Step::Touch {
             path: one_arg(args, "touch")?,
@@ -830,10 +831,10 @@ fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
             Ok(Step::Diff { left, right })
         }
         "sed" => parse_sed(args),
-        "mkdir" => Ok(Step::MakeDir {
+        "mkdir" => Ok(Step::Mkdir {
             path: one_arg(args, "mkdir")?,
         }),
-        "rmdir" => Ok(Step::RemoveDir {
+        "rmdir" => Ok(Step::Rmdir {
             path: one_arg(args, "rmdir")?,
         }),
         "rustc" => Ok(Step::Rustc {
@@ -1099,15 +1100,15 @@ fn run_steps(
                     if *append { "append" } else { "write" }
                 ));
             }
-            Step::Edit { path, from, to, .. } => {
+            Step::SedSubst { path, from, to, .. } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("edit\t{path}\t{from}\t{to}\t{seq}"));
             }
-            Step::Insert { path, after, .. } => {
+            Step::SedInsert { path, after, .. } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("insert\t{path}\t{after}\t{seq}"));
             }
-            Step::Delete { path } => {
+            Step::Rm { path } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("rm\t{path}\t{seq}"));
             }
@@ -1129,19 +1130,19 @@ fn run_steps(
                 }
                 log.push(format!("sed\t{path}\t{script}"));
             }
-            Step::MakeDir { path } => {
+            Step::Mkdir { path } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("mkdir\t{path}\t{seq}"));
             }
-            Step::RemoveDir { path } => {
+            Step::Rmdir { path } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("rmdir\t{path}\t{seq}"));
             }
-            Step::Copy { src, dst } => {
+            Step::Cp { src, dst } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("cp\t{src}\t{dst}\t{seq}"));
             }
-            Step::Move { src, dst } => {
+            Step::Mv { src, dst } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("mv\t{src}\t{dst}\t{seq}"));
             }
@@ -1702,7 +1703,7 @@ mod tests {
             content: "hi".into(),
         };
         let cmd = substitute_fs(&step).expect("write substitutes");
-        assert_eq!(cmd, Command::write("a.txt", b"hi".as_slice()));
+        assert_eq!(cmd, Command::redirect("a.txt", b"hi".as_slice()));
         assert!(substitute_fs(&Step::List { dir: None }).is_none());
         assert!(substitute_fs(&Step::SafeSql {
             stmt: crate::sql_subset::parse(
@@ -1782,7 +1783,7 @@ mod tests {
     #[test]
     fn green_cd_leaves_no_chain_record() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::write("sub/a.txt", b"a\n".to_vec()))?;
+        engine.execute(Command::redirect("sub/a.txt", b"a\n".to_vec()))?;
         let before = engine.workspace().snapshot()?;
         let report = run(&mut engine, &Caps::default_open(), &parse("cd sub\n")?)?;
         assert!(report.ok);
@@ -2039,7 +2040,7 @@ mod tests {
         assert!(engine.verify()?.matched);
 
         // 目录往返。
-        let seq_mkdir = engine.execute(Command::make_dir("d"))?;
+        let seq_mkdir = engine.execute(Command::mkdir("d"))?;
         assert!(engine.workspace().is_dir("d")?);
         engine.undo(seq_mkdir)?;
         assert!(!engine.workspace().is_dir("d")?);
@@ -2076,7 +2077,7 @@ mod tests {
     #[test]
     fn green_touch_preserves_existing_and_creates_missing() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::write("keep.txt", b"old".to_vec()))?;
+        engine.execute(Command::redirect("keep.txt", b"old".to_vec()))?;
         let report = run(
             &mut engine,
             &Caps::default_open(),
@@ -2281,20 +2282,20 @@ mod tests {
         Ok(())
     }
 
-    /// `Edit`/`Insert` 没有表面动词：只能由行级逆元组合出来。
+    /// `SedSubst`/`SedInsert` 没有表面动词：只能由行级逆元组合出来。
     #[test]
-    fn red_edit_insert_have_no_surface_verb() -> io::Result<()> {
+    fn red_sed_subst_sed_insert_have_no_surface_verb() -> io::Result<()> {
         for script in ["edit a.txt 1 2 x\n", "insert a.txt 1 x\n"] {
             assert!(only_unsupported(script));
             let steps = parse(script)?;
             assert!(!steps
                 .iter()
-                .any(|step| matches!(step, Step::Edit { .. } | Step::Insert { .. })));
+                .any(|step| matches!(step, Step::SedSubst { .. } | Step::SedInsert { .. })));
         }
         let steps = parse("echo x > a.txt\nsed -i 1d a.txt\nmkdir d\ntouch d/a\n")?;
         assert!(!steps
             .iter()
-            .any(|step| matches!(step, Step::Edit { .. } | Step::Insert { .. })));
+            .any(|step| matches!(step, Step::SedSubst { .. } | Step::SedInsert { .. })));
         Ok(())
     }
 

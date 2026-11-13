@@ -49,14 +49,14 @@ pub fn restore(engine: &mut Engine, name: &str) -> io::Result<()> {
     let current = engine.workspace().snapshot()?;
     for path in current.keys() {
         if !target.contains_key(path) {
-            engine.execute(Command::delete(path.clone()))?;
+            engine.execute(Command::rm(path.clone()))?;
         }
     }
     for (path, bytes) in &target {
         match current.get(path) {
             Some(existing) if existing == bytes => {}
             _ => {
-                engine.execute(Command::write(path.clone(), bytes.clone()))?;
+                engine.execute(Command::redirect(path.clone(), bytes.clone()))?;
             }
         }
     }
@@ -135,14 +135,14 @@ mod tests {
     fn green_save_mutate_restore_matches() {
         let (dir, state, mut engine) = temp_engine();
         engine
-            .execute(Command::write("a.txt", b"one".to_vec()))
+            .execute(Command::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         save(&engine, "s0").unwrap();
         engine
-            .execute(Command::write("a.txt", b"two".to_vec()))
+            .execute(Command::redirect("a.txt", b"two".to_vec()))
             .unwrap();
         engine
-            .execute(Command::write("b.txt", b"x".to_vec()))
+            .execute(Command::redirect("b.txt", b"x".to_vec()))
             .unwrap();
         restore(&mut engine, "s0").unwrap();
         assert_eq!(engine.workspace().read("a.txt").unwrap(), "one");
