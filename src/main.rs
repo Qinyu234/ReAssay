@@ -50,8 +50,9 @@ fn run() -> io::Result<()> {
             let engine = Engine::open(root)?;
             let state = engine.verify()?;
             println!(
-                "instructions={} external_events={} outbound_events={} denials={} matched={}",
+                "instructions={} decisions={} external_events={} outbound_events={} denials={} matched={}",
                 state.instructions,
+                state.decisions,
                 state.external_events,
                 state.outbound_events,
                 state.denials,
