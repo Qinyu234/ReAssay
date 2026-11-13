@@ -19,7 +19,7 @@
 2. 够用可逆。  
 3. 最小核心；REUSE 旁侧 `src/*.reuse/`；不搬第二运行时（0006 / 0015）。  
 4. 单机。**STOP**＝Electron/Wails、多语言*端口/第二运行时*、diff/trace 仪表盘、**任何渲染层**（UI/桌面壳/设计稿，2026-11-13 已整层删除）；语言 compiler＝预替换→FS/SQL（0033；仅 rust 挂 `rustc`/`runbin`）。  
-5. 指令面在 `Engine`/`Registry` 演进；**指令脚本＝一道 bash 形面**，两臂跑同一面、不另设夹具语法。**体感判据**：FS 操作与 bash 无差异，与可逆冲突时忠实度优先（[`02-priority.md`](02-priority.md) T0）。产品框架＝compiler块+model+MCP（0018）；MCP＝拦截 bash→可逆 FS（0022）。  
+5. 指令面在 `Engine`/`Registry` 演进；**指令脚本＝一道 bash 形面**，两臂跑同一面、不另设夹具语法。**三句判据**：可逆性优先 → 在此前提下还原 bash 能力 → 目前只做 FS 命令。答不出正逆配对的操作用拒在入口处理（[`02-priority.md`](02-priority.md) T0）。产品框架＝compiler块+model+MCP（0018）；MCP＝拦截 bash→可逆 FS（0022）。  
 6. 输出只看命令行与 log；可读面以 `records`/`verify`/`trial` 为准，不以图形界面为交付。
 
 ## 术语
@@ -28,7 +28,7 @@
 |---|---|---|
 | **流水线 compiler** | context / model / command（0018/0029） | 语言预替换 |
 | **语言 compiler** | `compiler.{rust,go,py,ts}`→FS/SQL（0033） | 宿主多语言端口 |
-| **指令脚本** | `machine::parse` 的 bash 形面；两臂同用 | 另设夹具 DSL |
+| **指令脚本** | `machine::parse` 的 bash 形面；两臂同用；仅 FS 命令 | 另设夹具 DSL |
 | **Agent 框架** | 预搭建 entity（compiler块/model/mcp；全权可改） | 第二内核 |
 | **七模块** | EPOV 能力图（0026） | 运行时分区 |
 | **三层/分区** | Kernel · Protected · External（0030–0033） | 七 crate |
