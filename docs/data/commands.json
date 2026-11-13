@@ -14,6 +14,8 @@
     { "bash": "cd",    "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "解析期展开路径前缀；不进世界状态，无链记录" },
     { "bash": "du",    "family": "R", "surface": false, "implemented": false, "inverse": null },
     { "bash": "diff",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "diff a b：逐行找差，不生成补丁" },
+    { "bash": "python", "family": "R", "surface": true, "implemented": true, "inverse": null, "note": "python FILE / python3 / py；运行前先静态扫描脚本中的进程逃逸 API" },
+    { "bash": "node",   "family": "R", "surface": true, "implemented": true, "inverse": null, "note": "node FILE；运行前先静态扫描脚本中的进程逃逸 API" },
 
     { "bash": "echo",    "family": "R", "surface": true, "implemented": true, "inverse": null, "note": "无重定向＝stdout（RunReport.log），不碰世界" },
     { "bash": "echo >",  "family": "M", "surface": true, "implemented": true, "inverse": "原文件内容写回；原本不存在则 rm" },
@@ -38,5 +40,5 @@
     { "bash": "chown", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：同上" },
     { "bash": "ln",    "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：链接不属于子树" }
   ],
-  "rejected_surface": ["|", "$(", "`", "&&", "||", "bash", "sh", "zsh", "python", "curl", "wget", "sudo", "cargo", "git", "api"]
+  "rejected_surface": ["|", "$(", "`", "&&", "||", "bash", "sh", "zsh", "curl", "wget", "sudo", "cargo", "git", "api"]
 }

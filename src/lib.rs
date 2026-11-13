@@ -22,6 +22,7 @@ pub mod engine;
 pub mod fs_workspace;
 pub mod instruction;
 pub mod kernel;
+pub mod langrun;
 pub mod machine;
 pub mod mcp;
 pub mod message;

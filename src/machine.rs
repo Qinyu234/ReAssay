@@ -4,6 +4,7 @@
 use crate::capability::{self, Capability, Caps};
 use crate::engine::Engine;
 use crate::instruction::Command;
+use crate::langrun::Lang;
 use crate::monitor::EventKind;
 use std::io;
 
@@ -103,6 +104,11 @@ pub enum Step {
     RunBin {
         name: String,
     },
+    /// `python FILE` / `node FILE`：先静态扫描逃逸 API，干净才 spawn（需 Cap::Exec）。
+    RunLang {
+        lang: Lang,
+        path: String,
+    },
     /// SQL **子语法**入口（ADR-0027/0028）；非 FS 指令替代。
     SafeSql {
         stmt: crate::sql_subset::SafeSql,
@@ -192,6 +198,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         | Step::LogQuery { .. }
         | Step::Rustc { .. }
         | Step::RunBin { .. }
+        | Step::RunLang { .. }
         | Step::SafeSql { .. }
         | Step::Unsupported { .. }
         | Step::If { .. } => None,
@@ -253,6 +260,7 @@ pub fn describe(step: &Step) -> (String, String) {
         Step::LogQuery { needle, .. } => pair("logq", needle),
         Step::Rustc { src } => pair("rustc", src),
         Step::RunBin { name } => pair("runbin", name),
+        Step::RunLang { lang, path } => pair(lang.as_str(), path),
         Step::SafeSql { stmt } => pair("sql", &crate::sql_subset::render(stmt)),
         Step::Unsupported { command, .. } => pair("?", command),
         Step::If { cond, .. } => pair("if", &cond_label(cond)),
@@ -522,6 +530,10 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
         Step::Glob { pattern } => Step::Glob { pattern: p(pattern) },
         Step::Rustc { src } => Step::Rustc { src: p(src) },
         Step::RunBin { name } => Step::RunBin { name: p(name) },
+        Step::RunLang { lang, path } => Step::RunLang {
+            lang,
+            path: p(path),
+        },
         Step::Echo { .. }
         | Step::Pwd { .. }
         | Step::LogQuery { .. }
@@ -780,6 +792,8 @@ fn parse_action(raw: &str) -> io::Result<Step> {
         "runbin" => Ok(Step::RunBin {
             name: one_path(arg, "runbin")?,
         }),
+        "python" | "python3" | "py" => parse_run_lang(arg, Lang::Python, verb),
+        "node" => parse_run_lang(arg, Lang::Node, verb),
         "sql" => {
             if arg.is_empty() {
                 return Err(invalid("sql needs a rewind-safe statement"));
@@ -790,11 +804,27 @@ fn parse_action(raw: &str) -> io::Result<Step> {
         "git" | "api" => Err(invalid(
             "git/api are not intercepted verbs; use External Adapter dialects later",
         )),
-        "bash" | "sh" | "zsh" | "python" | "python3" | "curl" | "wget" | "sudo" | "cargo" => Err(
-            invalid("shell escape rejected; use intercepted bash surface"),
-        ),
+        "bash" | "sh" | "zsh" | "curl" | "wget" | "sudo" | "cargo" => Err(invalid(
+            "shell escape rejected; use intercepted bash surface",
+        )),
         _ => Err(invalid("unknown intercepted command")),
     }
+}
+
+/// 语言动词只收「恰好一个脚本路径」；`-c`/`-m`/`-e` 与多参数都是逃逸形态。
+fn parse_run_lang(arg: &str, lang: Lang, verb: &str) -> io::Result<Step> {
+    let mut fields = arg.split_whitespace();
+    let path = fields.next().unwrap_or("");
+    if path.is_empty() || path.starts_with('-') || fields.next().is_some() {
+        return Err(invalid(&format!(
+            "{verb} needs exactly one script path; {}",
+            lang.escape_note()
+        )));
+    }
+    Ok(Step::RunLang {
+        lang,
+        path: path.to_string(),
+    })
 }
 
 fn parse_echo_redirect(raw: &str) -> io::Result<Option<Step>> {
@@ -1016,6 +1046,7 @@ fn run_steps(
                 | Step::Glob { .. }
                 | Step::LogQuery { .. }
                 | Step::SedInPlace { .. }
+                | Step::RunLang { .. }
                 | Step::If { .. }
         ) {
             crate::plan::world_hash(engine.workspace()).unwrap_or_else(|_| "-".to_string())
@@ -1216,6 +1247,37 @@ fn run_steps(
                 let out = run_bin(engine, name).map_err(|e| (index, e))?;
                 log.push(format!("runbin\t{name}\t{}", out.replace('\n', "\\n")));
             }
+            Step::RunLang { lang, path } => {
+                require_exec(caps, index)?;
+                // 读不到也要留痕：与 `rm 不存在` 一致，失败尝试必须进 denial 流。
+                let source = match capability::fs_read(engine, path) {
+                    Ok(source) => source,
+                    Err(error) => {
+                        let attempt = format!("{} {path}", lang.as_str());
+                        let seq = engine
+                            .record_denial(&attempt, &error.to_string())
+                            .map_err(|e| (index, e))?;
+                        decision = format!("denied@{seq}");
+                        plan[slot].decision = decision;
+                        return Err((index, invalid(&format!("denied at {seq}: {error}"))));
+                    }
+                };
+                if let Some((line, token)) = crate::langrun::scan(*lang, &source) {
+                    let attempt = format!("{} {path}", lang.as_str());
+                    let reason = format!("script escape API at line {line}: {token}");
+                    let seq = engine
+                        .record_denial(&attempt, &reason)
+                        .map_err(|e| (index, e))?;
+                    decision = format!("denied@{seq}");
+                    plan[slot].decision = decision;
+                    return Err((index, invalid(&format!("denied at {seq}: {reason}"))));
+                }
+                let (exit, rendered) =
+                    run_lang_script(engine, *lang, path).map_err(|e| (index, e))?;
+                log.push(format!("run\t{}\t{path}\texit={exit}", lang.as_str()));
+                log_read(engine, &format!("run:{}:{path}", lang.as_str()), &rendered)
+                    .map_err(|e| (index, e))?;
+            }
             Step::SafeSql { stmt } => {
                 require_sql(caps, index)?;
                 let seq = engine.exec_safe_sql(stmt, None).map_err(|e| (index, e))?;
@@ -1318,6 +1380,51 @@ fn require_sql(caps: &Caps, index: usize) -> Result<(), (usize, io::Error)> {
             io::Error::new(io::ErrorKind::PermissionDenied, "capability sql not open"),
         ))
     }
+}
+
+fn require_exec(caps: &Caps, index: usize) -> Result<(), (usize, io::Error)> {
+    if caps.allows(Capability::Exec) {
+        Ok(())
+    } else {
+        Err((
+            index,
+            io::Error::new(io::ErrorKind::PermissionDenied, "capability exec not open"),
+        ))
+    }
+}
+
+fn run_lang_script(engine: &Engine, lang: Lang, path: &str) -> io::Result<(String, String)> {
+    let file = std::path::Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| invalid("script path needs a file name"))?;
+    let root = engine.workspace().root();
+    let output = std::process::Command::new(lang.interpreter())
+        .arg(file)
+        .current_dir(root)
+        .output()
+        .map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!(
+                    "cannot spawn {}: {error}; is it installed?",
+                    lang.interpreter()
+                ),
+            )
+        })?;
+    let mut rendered = String::from_utf8_lossy(&output.stdout).into_owned();
+    if !output.stderr.is_empty() {
+        if !rendered.is_empty() {
+            rendered.push('\n');
+        }
+        rendered.push_str(&String::from_utf8_lossy(&output.stderr));
+    }
+    let exit = output
+        .status
+        .code()
+        .map(|code| code.to_string())
+        .unwrap_or_else(|| output.status.to_string());
+    Ok((exit, rendered))
 }
 
 fn run_rustc(engine: &Engine, src: &str) -> io::Result<String> {
@@ -1626,6 +1733,95 @@ mod tests {
         Ok(())
     }
 
+    /// 语言运行门：只认 `python FILE` 等窄形态；`-c`/多参数是逃逸，parse 期即软错。
+    #[test]
+    fn green_parse_python_file_is_run_lang() -> io::Result<()> {
+        assert_eq!(
+            parse("python main.py\n")?,
+            vec![Step::RunLang {
+                lang: Lang::Python,
+                path: "main.py".into(),
+            }]
+        );
+        assert!(only_unsupported("python -c \"print(1)\"\n"));
+        assert!(only_unsupported("python a.py b.py\n"));
+        assert!(only_unsupported("node -e \"console.log(1)\"\n"));
+        Ok(())
+    }
+
+    /// 命中逃逸 API：写 denial、步骤失败；不给解释器任何启动机会。
+    #[test]
+    fn red_run_lang_escape_scan_denies_before_spawn() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        capability::fs_write(&mut engine, "script.py", "import subprocess\n")?;
+        let caps = Caps::with(vec![Capability::Fs, Capability::Exec]);
+        let report = run(&mut engine, &caps, &parse("python script.py\n")?)?;
+        assert!(!report.ok);
+        assert_eq!(report.stopped_at, Some(0));
+        assert_eq!(engine.denial_count()?, 1);
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line.contains("import subprocess")),
+            "log={:?}",
+            report.log
+        );
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 目标文件不存在：停步报错，不 panic。
+    #[test]
+    fn red_run_lang_missing_file_stops() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::with(vec![Capability::Fs, Capability::Exec]);
+        let report = run(&mut engine, &caps, &parse("python missing.py\n")?)?;
+        assert!(!report.ok);
+        assert_eq!(report.stopped_at, Some(0));
+        assert!(
+            report.log.iter().any(|line| line.starts_with("error\t")),
+            "log={:?}",
+            report.log
+        );
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `rm` 之后脚本已不可见：运行门只走 `fs_read`，不从盘上直接读。
+    #[test]
+    fn red_run_lang_hidden_script_is_unreachable() -> io::Result<()> {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "reassay-lang-{}-{}-{}",
+            std::process::id(),
+            nanos,
+            seq
+        ));
+        fs::create_dir_all(&dir)?;
+        let state = crate::engine::state_root(&dir)?;
+        let mut engine = Engine::open(&dir)?;
+        let caps = Caps::with(vec![Capability::Fs, Capability::Exec]);
+        run(
+            &mut engine,
+            &caps,
+            &parse("echo print(1) > s.py\nrm s.py\n")?,
+        )?;
+        let report = run(&mut engine, &caps, &parse("python s.py\n")?)?;
+        assert!(!report.ok);
+        assert!(
+            report.log.iter().any(|line| line.contains("not visible")),
+            "log={:?}",
+            report.log
+        );
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
     /// ADR-0017 AB0：就地写 vs 写新删旧——只指认首差，不选优；可 checkpoint→扰动→restore。
     /// 两臂脚本与其它指令同用一道 bash 面（`parse`/`run`），不另设夹具语法（0016）。
     #[test]
@@ -1832,7 +2028,7 @@ mod tests {
             assert!(parsed.is_ok(), "parse panicked on {script:?}");
             match kind {
                 3 | 4 | 6 => assert!(only_unsupported(&script), "free-shell accepted: {script:?}"),
-                0 if v == "python" || v == "curl" => {
+                0 if v == "curl" => {
                     assert!(only_unsupported(&script), "escape accepted: {script:?}");
                 }
                 _ => {}

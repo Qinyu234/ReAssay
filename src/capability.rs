@@ -13,6 +13,8 @@ pub enum Capability {
     Rust,
     /// 对预注册库（sqlite/pgsql）的 ADR-0027 白名单 SQL；与 FS 同级可挂，非强制。
     Sql,
+    /// 受控脚本运行（`python FILE` / `node FILE`）：先静态扫描逃逸 API，再 spawn。
+    Exec,
 }
 
 impl Capability {
@@ -22,6 +24,7 @@ impl Capability {
             Self::Model => "model",
             Self::Rust => "rust",
             Self::Sql => "sql",
+            Self::Exec => "exec",
         }
     }
 
@@ -31,6 +34,7 @@ impl Capability {
             "model" | "outbound" => Ok(Self::Model),
             "rust" | "rustc" => Ok(Self::Rust),
             "sql" => Ok(Self::Sql),
+            "exec" => Ok(Self::Exec),
             "git" => Err(invalid("git capability removed")),
             "pgsql" | "postgres" | "api" => Err(invalid(
                 "raw pgsql/api are not SM capabilities; use reassay-sql backend + sql subset",
@@ -69,7 +73,7 @@ pub struct Caps {
 impl Caps {
     pub fn default_open() -> Self {
         Self {
-            open: vec![Capability::Fs],
+            open: vec![Capability::Fs, Capability::Exec],
         }
     }
 
@@ -80,6 +84,7 @@ impl Caps {
                 Capability::Model,
                 Capability::Rust,
                 Capability::Sql,
+                Capability::Exec,
             ],
         }
     }
@@ -224,5 +229,6 @@ mod tests {
         assert!(Capability::parse("pgsql").is_err());
         assert!(Capability::parse("fs").is_ok());
         assert_eq!(Capability::parse("model").unwrap(), Capability::Model);
+        assert_eq!(Capability::parse("exec").unwrap(), Capability::Exec);
     }
 }
