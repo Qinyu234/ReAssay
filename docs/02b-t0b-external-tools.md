@@ -23,10 +23,30 @@
 
 1. **拦截**：`machine` 认出 `cargo`/`git`/`rustc`/`rustfmt`（现在它们落到 `Unsupported`，整行被拒）。拦住后不执行。
 2. **预替换**：为该命令登记「预期写入面」（git＝工作树、cargo＝`target/`）与替换形；不合法即 `Step::Unsupported` + denial。
-3. **影子**：把世界复制到 `<state>/shadow/<id>/`，命令在那里跑。真世界只读，所以中途崩了不会留下半个世界。
+3. **影子**：把世界复制到 `<state>/shadow/<id>/`，命令在那里跑。**影子提供的是可观测差异，不是写入隔离**——进程没有牢笼，它照样能写绝对路径、写世界本身、起子进程。隔离只有 OS 能给。
 4. **合并**：影子 vs 真世界逐文件比对，差异落成 `fs.*` 指令，逆元取**真世界**前像；合并后再跑 `verify`。
 
 构建产物**照常入链、不开豁免**（[`04b`](04b-evidence-and-gates.md) 第 18 条）。代价先记账：一次 `cargo build` 是几千条指令与前像对象。
+
+## 副作用的三档：只有第一档在模型里
+
+可逆性是**模型内**的性质。世界只建模了「子树里的 `(path, bytes)`」，所以：
+
+| 副作用 | 在模型里 | 影子能观测 | 能确定性关闭 | 处置 |
+|---|---|---|---|---|
+| 子树内文件写入 | 是 | 是 | — | 合并成 `fs.*`，可逆 |
+| 子树外文件写入 | 否 | 否 | 否 | 记 `external` 事件，**不保证** |
+| 进程启动（`build.rs`、git hooks、proc-macro） | 否 | 否 | hooks 可以，`build.rs`/proc-macro 不行 | 结构性判定 → **升级 X 族** |
+| 网络 | 否 | 否 | `--offline` 可以 | 关闭 |
+| 时钟 / 环境变量 | 否 | 否 | 否 | 记事件，**不保证** |
+
+**判据用结构，不用内容扫描**（[`0043`](adr/0043-reversibility-model-boundary.md)）。 「这个 crate 有没有 `build.rs`」「这个依赖是不是 proc-macro」在 vendored 源码里是确定的、离线可判的；而扫描 `build.rs` 的代码是 denylist，等价于 `langrun` 那条已知能被 `getattr` 绕过的规则——同一个错误不该犯第二次。
+
+按机制分类：
+
+- **git**：强制 `-c core.hooksPath=` 与 `--no-verify`、`-c protocol.ext.allow=never`。hooks 是**可确定性关闭**的，所以 git 的大多数命令能降到「文件级」。
+- **cargo / rustc**：依赖树里出现 `build.rs` 或 proc-macro crate，就不是文件级。这一类**无法关闭**，只能判出来 → **升级 X 族**，走 [`0034`](adr/0034-dangerous-operation-auth.md) 五步（[`0043`](adr/0043-reversibility-model-boundary.md)）。
+- 代价要认：`serde` 这类常见依赖是 proc-macro，多数真实 Rust 项目会被判成「非文件级」。
 
 ## git↔fs 映射表
 
