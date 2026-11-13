@@ -475,7 +475,23 @@ fn echo_to_step(content: &str, path: &str, append: bool) -> io::Result<Option<St
             "echo > needs one path"
         }));
     }
-    let content = unescape_echo(&unquote(content.trim()));
+    // bash 语义：echo 默认补一个换行；`echo -n` 才不补。
+    let mut body = unquote(content.trim());
+    let no_newline = body.strip_prefix("-n ").map(str::trim_start).or_else(|| {
+        if body.trim() == "-n" {
+            Some("")
+        } else {
+            None
+        }
+    });
+    let content = match no_newline {
+        Some(rest) => unescape_echo(rest),
+        None => {
+            let mut text = unescape_echo(&body);
+            text.push('\n');
+            text
+        }
+    };
     if append {
         Ok(Some(Step::Append {
             path: path.to_string(),
@@ -957,8 +973,8 @@ mod tests {
         let steps = parse("echo hello > a.txt\necho world >> a.txt\ncp a.txt b.txt\ncat b.txt\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok);
-        assert_eq!(engine.workspace().read("a.txt")?, "helloworld");
-        assert_eq!(engine.workspace().read("b.txt")?, "helloworld");
+        assert_eq!(engine.workspace().read("a.txt")?, "hello\nworld\n");
+        assert_eq!(engine.workspace().read("b.txt")?, "hello\nworld\n");
         cleanup(&[&dir, &state]);
         Ok(())
     }
@@ -1005,8 +1021,8 @@ mod tests {
         restore(&mut right, "arm-right")?;
         assert!(!left.workspace().exists_file("noise.txt")?);
         assert!(!right.workspace().exists_file("noise.txt")?);
-        assert_eq!(left.workspace().read("note.txt")?, "v2");
-        assert_eq!(right.workspace().read("note.new")?, "v2");
+        assert_eq!(left.workspace().read("note.txt")?, "v2\n");
+        assert_eq!(right.workspace().read("note.new")?, "v2\n");
         assert!(!right.workspace().exists_file("note.txt")?);
         assert!(left.verify()?.matched);
         assert!(right.verify()?.matched);
@@ -1048,7 +1064,7 @@ mod tests {
 
         // 复原：撤标记。
         engine.undo(2)?;
-        assert_eq!(engine.workspace().read("a.txt")?, "v1");
+        assert_eq!(engine.workspace().read("a.txt")?, "v1\n");
         assert!(engine.verify()?.matched);
 
         // 目录往返。
@@ -1069,7 +1085,7 @@ mod tests {
         let steps = parse("if [ -e a.txt ]; then\necho yes > b.txt\nelse\necho no > b.txt\nfi\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok);
-        assert_eq!(engine.workspace().read("b.txt")?, "yes");
+        assert_eq!(engine.workspace().read("b.txt")?, "yes\n");
         cleanup(&[&dir, &state]);
         Ok(())
     }
@@ -1093,7 +1109,7 @@ mod tests {
         )?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok);
-        assert_eq!(engine.workspace().read("out.txt")?, "ok");
+        assert_eq!(engine.workspace().read("out.txt")?, "ok\n");
         cleanup(&[&dir, &state]);
         Ok(())
     }

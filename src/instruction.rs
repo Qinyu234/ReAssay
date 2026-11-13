@@ -559,6 +559,7 @@ impl Registry {
                 FS_MOVE_PATH,
                 FS_MAKE_DIR,
                 FS_REMOVE_DIR,
+                FS_DELETE_LINES,
             ],
         }
     }
@@ -696,6 +697,15 @@ fn decode_command(value: &str) -> io::Result<Command> {
         FS_REMOVE_DIR if fields.len() == 1 => Ok(Command::RemoveDir {
             path: fields[0].clone(),
         }),
+        FS_DELETE_LINES if fields.len() == 3 => Ok(Command::DeleteLines {
+            path: fields[0].clone(),
+            from: fields[1]
+                .parse()
+                .map_err(|_| invalid("bad delete_lines from"))?,
+            to: fields[2]
+                .parse()
+                .map_err(|_| invalid("bad delete_lines to"))?,
+        }),
         _ => Err(invalid("unknown instruction kind or arity")),
     }
 }
@@ -765,7 +775,7 @@ mod tests {
     fn canonical_registry_is_valid() {
         assert!(validate_registry().is_ok());
         assert_eq!(REGISTERED.len(), 12);
-        assert_eq!(Registry::standard().kinds.len(), 10);
+        assert_eq!(Registry::standard().kinds.len(), 11);
     }
 
     #[test]

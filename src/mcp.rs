@@ -116,7 +116,7 @@ mod tests {
         let caps = open_caps_from_list(&["fs"])?;
         let report = run_script(&mut engine, &caps, "echo hi > a.txt\n")?;
         assert!(report.ok);
-        assert_eq!(engine.workspace().read("a.txt")?, "hi");
+        assert_eq!(engine.workspace().read("a.txt")?, "hi\n");
         cleanup(&dir, &state)?;
         Ok(())
     }

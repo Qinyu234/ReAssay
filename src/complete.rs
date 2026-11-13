@@ -312,7 +312,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.choice, DialogueChoice::Reuse);
-        assert_eq!(engine.workspace().read("out.txt").unwrap(), "hello");
+        assert_eq!(engine.workspace().read("out.txt").unwrap(), "hello\n");
         assert!(result
             .executed
             .iter()

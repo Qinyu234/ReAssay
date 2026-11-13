@@ -55,3 +55,9 @@ bash 没有表达「截断」的命令，所以没为它造动词；链大小随
 
 **12. 本机 `%TEMP%` 对子进程不可写。**
 `cargo test` 会大面积假红，`libsqlite3-sys` 的 `cl.exe` 也会 D8050。跑之前把 `TEMP`/`TMP` 指到仓内目录。这条已经坑过两次。
+
+**13. `sudo` 式语义：`sed Nd` 的往返有已知缺陷。**
+删行后文件变短，逆元仍是 `Edit{from..to}`——在变短的文档上越界（`line range out of bounds`）。
+正解：删行的逆元应是 **insert at `from-1`**，而不是 splice。修它要同时决定「内部逆元要不要注册」
+（`Insert` 已按 bash 规则从表面移除，但逆元仍需被 admit）。
+在修好前，`sed Nd` 可以删、但 `undo` 会失败并记一条 denial。
