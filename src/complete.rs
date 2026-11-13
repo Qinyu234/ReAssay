@@ -51,25 +51,8 @@ fn is_executable_line(line: &str) -> bool {
             || line.starts_with("if exists ")
             || line.starts_with("if not exists ");
     }
-    matches!(
-        verb,
-        "cat"
-            | "rm"
-            | "cp"
-            | "mv"
-            | "ls"
-            | "touch"
-            | "grep"
-            | "glob"
-            | "logq"
-            | "hsearch"
-            | "edit"
-            | "insert"
-            | "restore"
-            | "rustc"
-            | "runbin"
-            | "sql"
-    )
+    // 表面动词的唯一来源在 machine；这里不再手写清单（避免与 parse_action 漂移）。
+    machine::SURFACE_VERBS.contains(&verb)
 }
 
 fn has_trailing_redirect(line: &str) -> bool {
@@ -370,6 +353,25 @@ mod tests {
         assert!(err.is_err());
         fs::remove_dir_all(dir).unwrap();
         fs::remove_dir_all(state).unwrap();
+    }
+
+    /// 可执行行判定复用 `machine::SURFACE_VERBS`，不再漏掉已实现动词。
+    #[test]
+    fn green_executable_lines_cover_implemented_surface() {
+        for line in [
+            "sed -i s/a/b/ a.txt",
+            "mkdir d",
+            "pwd",
+            "python a.py",
+            "node a.js",
+            "glob *",
+            "logq x",
+            "head a.txt",
+            "diff a.txt b.txt",
+        ] {
+            assert!(is_executable_line(line), "dropped surface verb: {line}");
+        }
+        assert!(!is_executable_line("restore a.txt"));
     }
 
     #[test]

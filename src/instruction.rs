@@ -557,7 +557,6 @@ impl Registry {
         Self {
             kinds: vec![
                 FS_WRITE,
-                FS_INSERT,
                 FS_EDIT,
                 FS_INSERT,
                 FS_APPEND,
@@ -783,7 +782,39 @@ mod tests {
     fn canonical_registry_is_valid() {
         assert!(validate_registry().is_ok());
         assert_eq!(REGISTERED.len(), 12);
-        assert_eq!(Registry::standard().kinds.len(), 12);
+        assert_eq!(Registry::standard().kinds.len(), 11);
+    }
+
+    /// 每个 `Command` 变体的 kind 必须恰好登记一次；漏登记会被拒，重复则是死条目。
+    #[test]
+    fn every_command_kind_registered_exactly_once() {
+        let registry = Registry::standard();
+        let samples = vec![
+            Command::write("a", b"x".to_vec()),
+            Command::edit("a", 1, 1, b"x".to_vec()),
+            Command::insert("a", 0, b"x".to_vec()),
+            Command::append("a", b"x".to_vec()),
+            Command::delete("a"),
+            Command::restore_path("a"),
+            Command::copy_path("a", "b"),
+            Command::move_path("a", "b"),
+            Command::make_dir("a"),
+            Command::remove_dir("a"),
+            Command::delete_lines("a", 1, 1),
+        ];
+        assert_eq!(samples.len(), registry.kinds.len());
+        for command in &samples {
+            assert_eq!(
+                registry
+                    .kinds
+                    .iter()
+                    .filter(|kind| **kind == command.kind())
+                    .count(),
+                1,
+                "kind {} must be registered once",
+                command.kind()
+            );
+        }
     }
 
     #[test]

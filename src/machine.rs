@@ -8,6 +8,14 @@ use crate::langrun::Lang;
 use crate::monitor::EventKind;
 use std::io;
 
+/// `machine::parse` 接受的表面动词（含别名；`pwd`/`cd` 是解析期指令）。
+/// 这是 `complete` 等「哪些行值得交给解释器」判定的唯一来源。
+pub const SURFACE_VERBS: &[&str] = &[
+    "cat", "ls", "rm", "cp", "mv", "touch", "grep", "glob", "logq", "hsearch", "head", "tail",
+    "wc", "diff", "sed", "mkdir", "rmdir", "rustc", "runbin", "python", "python3", "py", "node",
+    "sql", "echo", "pwd", "cd",
+];
+
 /// `wc` 的计数选择（一次只认一种，未给则全给）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WcMode {
@@ -34,21 +42,24 @@ pub enum Step {
         path: String,
         content: String,
     },
+    /// **无表面动词**：解析期永远不会产生；只为行级 `sed` 逆元保留（可组合）。
     Edit {
         path: String,
         from: u64,
         to: u64,
         content: String,
     },
+    /// **无表面动词**：解析期永远不会产生；只为行级删除逆元保留（可组合）。
     Insert {
         path: String,
         after: u64,
         content: String,
     },
-    Delete {
+    /// `touch`：已存在则 no-op（bash 不截断），不存在才建空文件。
+    Touch {
         path: String,
     },
-    Restore {
+    Delete {
         path: String,
     },
     /// `sed -i`：运行期求值，逐行产生行级指令。
@@ -180,7 +191,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
             content.as_bytes().to_vec(),
         )),
         Step::Delete { path } => Some(Command::delete(path.clone())),
-        Step::Restore { path } => Some(Command::restore_path(path.clone())),
+        Step::Touch { path } => Some(Command::write(path.clone(), Vec::new())),
         Step::Copy { src, dst } => Some(Command::copy_path(src.clone(), dst.clone())),
         Step::Move { src, dst } => Some(Command::move_path(src.clone(), dst.clone())),
         Step::SedInPlace { .. } => None,
@@ -236,7 +247,7 @@ pub fn describe(step: &Step) -> (String, String) {
         Step::Edit { path, from, to, .. } => pair("sed -i", &format!("{path}:{from},{to}")),
         Step::Insert { path, after, .. } => pair("sed -i", &format!("{path}:after={after}")),
         Step::Delete { path } => pair("rm", path),
-        Step::Restore { path } => pair("restore", path),
+        Step::Touch { path } => pair("touch", path),
         Step::SedInPlace { path, script } => pair("sed -i", &format!("{script} {path}")),
         Step::MakeDir { path } => pair("mkdir", path),
         Step::RemoveDir { path } => pair("rmdir", path),
@@ -482,7 +493,7 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             content,
         },
         Step::Delete { path } => Step::Delete { path: p(path) },
-        Step::Restore { path } => Step::Restore { path: p(path) },
+        Step::Touch { path } => Step::Touch { path: p(path) },
         Step::SedInPlace { path, script } => Step::SedInPlace {
             path: p(path),
             script,
@@ -664,13 +675,9 @@ fn parse_action(raw: &str) -> io::Result<Step> {
             let (src, dst) = two_paths(arg, "mv")?;
             Ok(Step::Move { src, dst })
         }
-        "touch" => {
-            let path = one_path(arg, "touch")?;
-            Ok(Step::Write {
-                path,
-                content: String::new(),
-            })
-        }
+        "touch" => Ok(Step::Touch {
+            path: one_path(arg, "touch")?,
+        }),
         "grep" => {
             let mut fields = arg.split_whitespace();
             let needle = fields
@@ -761,9 +768,6 @@ fn parse_action(raw: &str) -> io::Result<Step> {
             let (left, right) = two_paths(arg, "diff")?;
             Ok(Step::Diff { left, right })
         }
-        "restore" => Ok(Step::Restore {
-            path: one_path(arg, "restore")?,
-        }),
         "sed" => {
             let rest = arg
                 .strip_prefix("-i")
@@ -836,32 +840,27 @@ fn parse_echo_redirect(raw: &str) -> io::Result<Option<Step>> {
     }
     let rest = rest.trim_start();
     // bash：未加引号的 `|` 是管道；加了引号才是字面量。
-    if has_unquoted(rest, '|') {
+    if has_unquoted(rest, "|") {
         return Err(invalid("pipes are not intercepted yet"));
     }
-    if let Some((content, path)) = rest.rsplit_once(" >> ") {
-        return echo_to_step(content, path, true);
-    }
-    if let Some((content, path)) = rest.rsplit_once(" > ") {
-        return echo_to_step(content, path, false);
-    }
-    if let Some(idx) = rest.rfind(">>") {
-        return echo_to_step(&rest[..idx], &rest[idx + 2..], true);
-    }
-    if let Some(idx) = rest.rfind('>') {
-        return echo_to_step(&rest[..idx], &rest[idx + 1..], false);
-    }
-    // 无重定向：写 stdout（RunReport 的 log），不碰世界。
-    Ok(Some(Step::Echo {
-        text: echo_text(rest),
-    }))
+    // 只有引号外的 `>` 才是重定向；`echo "a > b"` 是整段文本。
+    let Some((index, append)) = unquoted_redirect(rest) else {
+        return Ok(Some(Step::Echo {
+            text: echo_text(rest),
+        }));
+    };
+    let (content, after) = rest.split_at(index);
+    let path = if append { &after[2..] } else { &after[1..] };
+    echo_to_step(content, path, append)
 }
 
-/// 引号外的 `needle`（单引号内全部字面；双引号内仅反斜杠转义转义符）。
-fn has_unquoted(text: &str, needle: char) -> bool {
+/// 引号外的最后一个重定向：返回 `(字节下标, 是否 >>)`。`>>` 按整体识别，
+/// 不能把第二个 `>` 当成单重定向的切点。
+fn unquoted_redirect(text: &str) -> Option<(usize, bool)> {
+    let mut found = None;
     let mut quote: Option<char> = None;
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
+    let mut chars = text.char_indices();
+    while let Some((index, c)) = chars.next() {
         match quote {
             Some(q) => {
                 if c == '\\' && q == '"' {
@@ -871,16 +870,54 @@ fn has_unquoted(text: &str, needle: char) -> bool {
                 }
             }
             None if c == '\'' || c == '"' => quote = Some(c),
-            None if c == needle => return true,
+            None if text[index..].starts_with(">>") => {
+                found = Some((index, true));
+                chars.next();
+            }
+            None if c == '>' => found = Some((index, false)),
             None => {}
         }
     }
-    false
+    found
+}
+
+fn has_unquoted(text: &str, needle: &str) -> bool {
+    unquoted_rfind(text, needle).is_some()
+}
+
+/// 引号外最后一次 `needle` 出现的字节下标。
+/// 单引号内全部字面；双引号内仅反斜杠转义转义符。
+fn unquoted_rfind(text: &str, needle: &str) -> Option<usize> {
+    let mut found = None;
+    let mut quote: Option<char> = None;
+    let mut chars = text.char_indices();
+    while let Some((index, c)) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == '\\' && q == '"' {
+                    chars.next();
+                } else if c == q {
+                    quote = None;
+                }
+            }
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if text[index..].starts_with(needle) => {
+                found = Some(index);
+                for _ in 1..needle.chars().count() {
+                    chars.next();
+                }
+            }
+            None => {}
+        }
+    }
+    found
 }
 
 fn echo_to_step(content: &str, path: &str, append: bool) -> io::Result<Option<Step>> {
-    let path = path.trim();
-    if path.is_empty() || path.contains(char::is_whitespace) {
+    let raw_path = path.trim();
+    let path = unquote(raw_path);
+    let quoted = raw_path != path.as_str();
+    if path.is_empty() || (!quoted && path.contains(char::is_whitespace)) {
         return Err(invalid(if append {
             "echo >> needs one path"
         } else {
@@ -889,15 +926,9 @@ fn echo_to_step(content: &str, path: &str, append: bool) -> io::Result<Option<St
     }
     let content = echo_text(content);
     if append {
-        Ok(Some(Step::Append {
-            path: path.to_string(),
-            content,
-        }))
+        Ok(Some(Step::Append { path, content }))
     } else {
-        Ok(Some(Step::Write {
-            path: path.to_string(),
-            content,
-        }))
+        Ok(Some(Step::Write { path, content }))
     }
 }
 
@@ -1086,9 +1117,14 @@ fn run_steps(
                 let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("rm\t{path}\t{seq}"));
             }
-            Step::Restore { path } => {
-                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
-                log.push(format!("restore\t{path}\t{seq}"));
+            Step::Touch { path } => {
+                require_fs(caps, index)?;
+                if capability::fs_exists(engine, path).map_err(|e| (index, e))? {
+                    log.push(format!("touch\t{path}\tnoop"));
+                } else {
+                    let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                    log.push(format!("touch\t{path}\t{seq}"));
+                }
             }
             Step::SedInPlace { path, script } => {
                 require_fs(caps, index)?;
@@ -1166,6 +1202,8 @@ fn run_steps(
                 require_fs(caps, index)?;
                 let a = capability::fs_read(engine, left).map_err(|e| (index, e))?;
                 let b = capability::fs_read(engine, right).map_err(|e| (index, e))?;
+                log_read(engine, &format!("diff:{left}"), &a).map_err(|e| (index, e))?;
+                log_read(engine, &format!("diff:{right}"), &b).map_err(|e| (index, e))?;
                 let mut differed = false;
                 let al: Vec<&str> = a.lines().collect();
                 let bl: Vec<&str> = b.lines().collect();
@@ -1941,6 +1979,154 @@ mod tests {
         assert!(report.ok);
         assert!(engine.workspace().exists_file("d/b.txt")?);
         cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `touch` 已存在＝no-op（不截断、不写链）；不存在才建空文件（可 undo）。
+    #[test]
+    fn green_touch_preserves_existing_and_creates_missing() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        engine.execute(Command::write("keep.txt", b"old".to_vec()))?;
+        let report = run(
+            &mut engine,
+            &Caps::default_open(),
+            &parse("touch keep.txt\ntouch new.txt\n")?,
+        )?;
+        assert!(report.ok, "report={report:?}");
+        assert_eq!(engine.workspace().read("keep.txt")?, "old");
+        assert_eq!(engine.workspace().read("new.txt")?, "");
+        assert!(report.log.contains(&"touch\tkeep.txt\tnoop".to_string()));
+        // no-op 不占 seq：建新文件仍是第 2 条指令。
+        assert!(
+            report.log.contains(&"touch\tnew.txt\t2".to_string()),
+            "log={:?}",
+            report.log
+        );
+        engine.undo(2)?;
+        assert!(!engine.workspace().exists_file("new.txt")?);
+        assert_eq!(engine.workspace().read("keep.txt")?, "old");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 只有引号外的 `>` 才是重定向；引号内的 `>`/`>>` 是 echo 文本。
+    #[test]
+    fn green_echo_quoted_redirect_only_splits_unquoted() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let steps = parse("echo \"a > b\"\necho 'x >> y'\necho a > \"f g.txt\"\n")?;
+        assert!(matches!(steps[0], Step::Echo { .. }));
+        assert!(matches!(steps[1], Step::Echo { .. }));
+        assert!(matches!(
+            &steps[2],
+            Step::Write { path, content } if path == "f g.txt" && content == "a\n"
+        ));
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(report.log.contains(&"echo\ta > b\\n".to_string()));
+        assert!(report.log.contains(&"echo\tx >> y\\n".to_string()));
+        assert_eq!(engine.workspace().read("f g.txt")?, "a\n");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// bash 的 `mkdir` 不建父目录；失败要写 denial，而不是静默补 `a`。
+    #[test]
+    fn red_mkdir_without_parent_fails_and_denies() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let report = run(&mut engine, &Caps::default_open(), &parse("mkdir a/b\n")?)?;
+        assert!(!report.ok);
+        assert!(!engine.workspace().is_dir("a")?);
+        assert_eq!(engine.denial_count()?, 1);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `diff` 的两个操作数都要留 `read/1` 证据。
+    #[test]
+    fn green_diff_records_both_operands_as_reads() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        capability::fs_write(&mut engine, "a.txt", "a\n")?;
+        capability::fs_write(&mut engine, "b.txt", "b\n")?;
+        let report = run(
+            &mut engine,
+            &Caps::default_open(),
+            &parse("diff a.txt b.txt\n")?,
+        )?;
+        assert!(report.ok, "report={report:?}");
+        assert_eq!(engine.verify()?.reads, 2);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 表面动词表是唯一来源：每个列出的动词都能被 `parse` 变成非 `Unsupported` 步。
+    #[test]
+    fn green_surface_verbs_round_trip_parse() -> io::Result<()> {
+        let samples: &[(&str, &str)] = &[
+            ("cat", "a.txt"),
+            ("ls", ""),
+            ("rm", "a.txt"),
+            ("cp", "a.txt b.txt"),
+            ("mv", "a.txt b.txt"),
+            ("touch", "a.txt"),
+            ("grep", "x"),
+            ("glob", "*"),
+            ("logq", "x"),
+            ("hsearch", "x"),
+            ("head", "a.txt"),
+            ("tail", "a.txt"),
+            ("wc", "a.txt"),
+            ("diff", "a.txt b.txt"),
+            ("sed", "-i s/a/b/ a.txt"),
+            ("mkdir", "a"),
+            ("rmdir", "a"),
+            ("rustc", "a.rs"),
+            ("runbin", "a"),
+            ("python", "a.py"),
+            ("python3", "a.py"),
+            ("py", "a.py"),
+            ("node", "a.js"),
+            (
+                "sql",
+                "INSERT INTO profile_meta (key, value_json) VALUES ('k', '{}')",
+            ),
+            ("echo", "hi"),
+            ("pwd", ""),
+            ("cd", "sub"),
+        ];
+        assert_eq!(samples.len(), SURFACE_VERBS.len());
+        for (verb, arg) in samples {
+            assert!(SURFACE_VERBS.contains(verb), "missing {verb}");
+            let script = if arg.is_empty() {
+                format!("{verb}\n")
+            } else {
+                format!("{verb} {arg}\n")
+            };
+            let steps = parse(&script)?;
+            assert!(
+                !matches!(steps.first(), Some(Step::Unsupported { .. })),
+                "surface verb rejected: {script}"
+            );
+        }
+        for gone in ["edit", "insert", "restore"] {
+            assert!(!SURFACE_VERBS.contains(&gone), "{gone} has no surface verb");
+        }
+        Ok(())
+    }
+
+    /// `Edit`/`Insert` 没有表面动词：只能由行级逆元组合出来。
+    #[test]
+    fn red_edit_insert_have_no_surface_verb() -> io::Result<()> {
+        for script in ["edit a.txt 1 2 x\n", "insert a.txt 1 x\n"] {
+            assert!(only_unsupported(script));
+            let steps = parse(script)?;
+            assert!(!steps
+                .iter()
+                .any(|step| matches!(step, Step::Edit { .. } | Step::Insert { .. })));
+        }
+        let steps = parse("echo x > a.txt\nsed -i 1d a.txt\nmkdir d\ntouch d/a\n")?;
+        assert!(!steps
+            .iter()
+            .any(|step| matches!(step, Step::Edit { .. } | Step::Insert { .. })));
         Ok(())
     }
 

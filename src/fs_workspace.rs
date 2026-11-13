@@ -127,9 +127,9 @@ impl FsWorkspace {
         fs::rename(from, to)
     }
 
-    /// `mkdir`。已存在同名为错，与 bash 一致。
+    /// `mkdir`。已存在同名为错，与 bash 一致；父目录不存在也报错（无 `-p`）。
     pub fn create_dir(&self, relative: &str) -> io::Result<()> {
-        let path = self.resolve(relative, true)?;
+        let path = self.resolve(relative, false)?;
         fs::create_dir(path)
     }
 
