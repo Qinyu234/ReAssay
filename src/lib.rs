@@ -33,6 +33,7 @@ pub mod search;
 pub mod sedscript;
 pub mod session_ops;
 pub mod sha256;
+pub mod shellwords;
 pub mod sql_exec;
 pub mod sql_subset;
 pub mod trial;

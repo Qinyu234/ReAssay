@@ -92,6 +92,13 @@ pub enum Step {
         /// `None`＝当前目录（root）；`Some("a/b")`＝`ls a/b`。
         dir: Option<String>,
     },
+    /// `CMD ... > PATH` / `>> PATH`：stdout 改写到文件，不落 log。
+    /// `inner` 只会是 stdout 型动词（echo/cat/head/tail/wc/grep/glob/diff）。
+    Redirect {
+        path: String,
+        append: bool,
+        inner: Box<Step>,
+    },
     /// 当前世界内容搜索（只读）。
     Grep {
         needle: String,
@@ -204,6 +211,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         | Step::Pwd { .. }
         | Step::Echo { .. }
         | Step::List { .. }
+        | Step::Redirect { .. }
         | Step::Grep { .. }
         | Step::Glob { .. }
         | Step::LogQuery { .. }
@@ -261,6 +269,17 @@ pub fn describe(step: &Step) -> (String, String) {
         Step::Wc { path, mode } => pair("wc", &format!("{mode:?} {path}")),
         Step::Diff { left, right } => pair("diff", &format!("{left} {right}")),
         Step::Echo { .. } => pair("echo", ""),
+        Step::Redirect {
+            path,
+            append,
+            inner,
+        } => {
+            let (verb, _) = describe(inner);
+            pair(
+                &format!("{verb} {}", if *append { ">>" } else { ">" }),
+                path,
+            )
+        }
         Step::Pwd { dir } => pair("pwd", dir),
         Step::List { dir } => pair("ls", dir.as_deref().unwrap_or("")),
         Step::Grep { needle, path_glob } => pair(
@@ -316,7 +335,7 @@ fn parse_block(
         }
         if let Some(rest) = strip_if(raw) {
             let line = index; // 已 +1，即 1 起算的源码行号
-            let cond = reject_free_shell(rest).and_then(|()| parse_cond(rest));
+            let cond = parse_cond(rest);
             // 条件非法也要把块结构读完，否则 fi 对不齐；非法条件本身降级成运行期停步。
             let (then_body, after_then) = parse_block(lines, index, true, cwd)?;
             index = after_then;
@@ -348,8 +367,25 @@ fn parse_block(
             }
             continue;
         }
+        // 所有命令行走同一套词法：引号、转义、重定向都只在这里解释。
+        let tokens = match crate::shellwords::split(raw) {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                steps.push(unsupported(index, raw, error));
+                continue;
+            }
+        };
+        // `sql` 是**子语法**：语句原文交给 `sql_subset`，`'...'` 是 SQL 字符串
+        // 字面量而不是 shell 引号（词法器只负责上面的自由 shell 拦截）。
+        if let Some(rest) = sql_rest(raw) {
+            match parse_sql(rest) {
+                Ok(step) => steps.push(under_cwd(step, cwd)),
+                Err(error) => steps.push(unsupported(index, raw, error)),
+            }
+            continue;
+        }
         // `cd`/`pwd` 在解析期结算：只改路径前缀，不写世界。
-        match cwd_directive(raw, cwd) {
+        match cwd_directive(&tokens, cwd) {
             Some(Ok(Some(step))) => {
                 steps.push(step);
                 continue;
@@ -361,7 +397,7 @@ fn parse_block(
             }
             None => {}
         }
-        match reject_free_shell(raw).and_then(|()| parse_action(raw)) {
+        match parse_action(&tokens) {
             Ok(step) => steps.push(under_cwd(step, cwd)),
             // 逐行语义：坏行留作运行期停点，不否决整份脚本。
             Err(error) => steps.push(unsupported(index, raw, error)),
@@ -434,26 +470,36 @@ fn join_paths(prefix: &str, path: &str) -> String {
 }
 
 /// `cd` / `pwd`：解析期指令。`None`＝该行不是它们。
-fn cwd_directive(raw: &str, cwd: &mut Cwd) -> Option<io::Result<Option<Step>>> {
-    if raw == "pwd" {
-        return Some(Ok(Some(Step::Pwd {
-            dir: cwd.display().to_string(),
-        })));
-    }
-    let rest = if raw == "cd" {
-        ""
-    } else if let Some(rest) = raw.strip_prefix("cd ") {
-        rest
-    } else {
+/// 参数同样来自 [`crate::shellwords`]，所以 `cd "a b"` 指向带空格的目录。
+fn cwd_directive(
+    tokens: &[crate::shellwords::Token],
+    cwd: &mut Cwd,
+) -> Option<io::Result<Option<Step>>> {
+    use crate::shellwords::Token;
+    let Some(Token::Word(verb)) = tokens.first() else {
         return None;
     };
-    let mut fields = rest.split_whitespace();
-    let target = fields.next().unwrap_or("");
-    if fields.next().is_some() {
-        return Some(Err(invalid("cd takes at most one path")));
+    match verb.as_str() {
+        "pwd" => Some(if tokens.len() == 1 {
+            Ok(Some(Step::Pwd {
+                dir: cwd.display().to_string(),
+            }))
+        } else {
+            Err(invalid("pwd takes no arguments"))
+        }),
+        "cd" => Some(match &tokens[1..] {
+            [] => {
+                cwd.change("");
+                Ok(None)
+            }
+            [Token::Word(path)] => {
+                cwd.change(path);
+                Ok(None)
+            }
+            _ => Err(invalid("cd takes at most one path")),
+        }),
+        _ => None,
     }
-    cwd.change(target);
-    Some(Ok(None))
 }
 
 /// 把一步中的路径字段按当前前缀展开。路径在解析期冻结，故 `cd` 之后的
@@ -530,6 +576,15 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             .filter(|dir| !dir.is_empty());
             Step::List { dir }
         }
+        Step::Redirect {
+            path,
+            append,
+            inner,
+        } => Step::Redirect {
+            path: p(path),
+            append,
+            inner: Box::new(under_cwd(*inner, cwd)),
+        },
         Step::Grep { needle, path_glob } => Step::Grep {
             needle,
             path_glob: Some(match path_glob {
@@ -566,6 +621,7 @@ fn is_fi(raw: &str) -> bool {
     matches!(raw, "fi" | "endif")
 }
 
+/// 条件行同样经词法器：`; then` 先剥掉，剩下的词里 `[`/`]`/`!`/`-e` 才是语法。
 fn parse_cond(text: &str) -> io::Result<Cond> {
     let text = text
         .trim()
@@ -573,30 +629,31 @@ fn parse_cond(text: &str) -> io::Result<Cond> {
         .trim_end_matches(";then")
         .trim_end_matches(" then")
         .trim();
-    // bash: [ -e path ] / [ -f path ] / [ ! -e path ]
-    if let Some(inner) = text.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        return parse_test_expr(inner.trim());
+    let tokens = crate::shellwords::split(text)?;
+    let words: Vec<&str> = tokens
+        .iter()
+        .map(|token| match token {
+            crate::shellwords::Token::Word(word) => Ok(word.as_str()),
+            _ => Err(invalid(
+                "unknown condition; use [ -e path ] / [ ! -e path ]",
+            )),
+        })
+        .collect::<io::Result<_>>()?;
+    match words.as_slice() {
+        ["[", rest @ .., "]"] if !rest.is_empty() => parse_test_expr(rest),
+        ["test", rest @ ..] if !rest.is_empty() => parse_test_expr(rest),
+        ["exists", path] => ok_exists(path),
+        ["not", "exists", path] => ok_not_exists(path),
+        _ => Err(invalid(
+            "unknown condition; use [ -e path ] / [ ! -e path ]",
+        )),
     }
-    if let Some(rest) = text.strip_prefix("test ") {
-        return parse_test_expr(rest.trim());
-    }
-    // legacy aliases
-    if let Some(path) = text.strip_prefix("exists ") {
-        return ok_exists(path.trim());
-    }
-    if let Some(path) = text.strip_prefix("not exists ") {
-        return ok_not_exists(path.trim());
-    }
-    Err(invalid(
-        "unknown condition; use [ -e path ] / [ ! -e path ]",
-    ))
 }
 
-fn parse_test_expr(expr: &str) -> io::Result<Cond> {
-    let mut parts = expr.split_whitespace();
-    match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some("!"), Some("-e") | Some("-f"), Some(path), None) => ok_not_exists(path),
-        (Some("-e") | Some("-f"), Some(path), None, None) => ok_exists(path),
+fn parse_test_expr(words: &[&str]) -> io::Result<Cond> {
+    match words {
+        ["!", "-e" | "-f", path] => ok_not_exists(path),
+        ["-e" | "-f", path] => ok_exists(path),
         _ => Err(invalid("unsupported test; only -e/-f path")),
     }
 }
@@ -615,196 +672,182 @@ fn ok_not_exists(path: &str) -> io::Result<Cond> {
     Ok(Cond::NotExists(path.to_string()))
 }
 
-/// 拒绝未拦截的「真 shell」形态：管道、命令替换、链式、多语句等。
-fn reject_free_shell(raw: &str) -> io::Result<()> {
-    // echo 内容＝源码：允许 ; | 等；仍禁命令替换与 &&/|| 真 shell 链
-    if raw.starts_with("echo ") {
-        for token in ["$(", "`", "&&", "||"] {
-            if raw.contains(token) {
-                return Err(invalid(
-                    "free-shell construct rejected; intercepted bash only",
-                ));
-            }
-        }
-        return Ok(());
+/// 一条命令的**唯一**分派口：参数词来自 [`crate::shellwords`]，重定向已剥离。
+/// stdout 型动词 + `>`/`>>` 在这之后包成 [`Step::Redirect`]；改世界动词拒绝重定向。
+fn parse_action(tokens: &[crate::shellwords::Token]) -> io::Result<Step> {
+    let (tokens, redirect) = split_redirect(tokens)?;
+    let words = word_args(tokens)?;
+    let Some((verb, args)) = words.split_first() else {
+        return Err(invalid("unknown intercepted command"));
+    };
+    let step = parse_verb(verb, args)?;
+    match redirect {
+        None => Ok(step),
+        Some((path, append)) => redirect_step(step, path, append),
     }
-    let banned = ["|", "$(", "`", "&&", "||", ">>>"];
-    for token in banned {
-        if raw.contains(token) {
-            return Err(invalid(
-                "free-shell construct rejected; intercepted bash only",
-            ));
-        }
-    }
-    if raw.contains(';') && !raw.contains('[') {
-        return Err(invalid("multi-statement ; rejected"));
-    }
-    Ok(())
 }
 
-fn parse_action(raw: &str) -> io::Result<Step> {
-    // echo TEXT > path  /  echo TEXT >> path
-    if let Some(step) = parse_echo_redirect(raw)? {
-        return Ok(step);
+/// 参数部分只允许普通词；重定向 token 已在 [`split_redirect`] 里拿掉。
+fn word_args(tokens: &[crate::shellwords::Token]) -> io::Result<Vec<&str>> {
+    tokens
+        .iter()
+        .map(|token| match token {
+            crate::shellwords::Token::Word(word) => Ok(word.as_str()),
+            _ => Err(invalid("redirect needs a stdout command")),
+        })
+        .collect()
+}
+
+/// 拆出「参数词 + 可选重定向」。`>`/`>>` 必须是倒数第二个 token，后面恰好一个
+/// 词；多个重定向或位置不对都算非法。
+fn split_redirect(
+    tokens: &[crate::shellwords::Token],
+) -> io::Result<(&[crate::shellwords::Token], Option<(String, bool)>)> {
+    use crate::shellwords::Token;
+    let marks: Vec<usize> = tokens
+        .iter()
+        .enumerate()
+        .filter(|(_, token)| matches!(token, Token::Redirect | Token::RedirectAppend))
+        .map(|(index, _)| index)
+        .collect();
+    let Some(&at) = marks.first() else {
+        return Ok((tokens, None));
+    };
+    if marks.len() > 1 || at == 0 || at + 2 != tokens.len() {
+        return Err(invalid("redirect needs one target after the command"));
     }
-    let mut parts = raw.splitn(2, char::is_whitespace);
-    let verb = parts.next().unwrap_or("");
-    let arg = parts.next().unwrap_or("").trim();
+    let append = matches!(tokens[at], Token::RedirectAppend);
+    match &tokens[at + 1] {
+        Token::Word(path) if !path.is_empty() => Ok((&tokens[..at], Some((path.clone(), append)))),
+        _ => Err(invalid("redirect needs one path")),
+    }
+}
+
+/// 重定向只改 stdout 去向：stdout 型动词包成 [`Step::Redirect`]，其余拒绝。
+fn redirect_step(step: Step, path: String, append: bool) -> io::Result<Step> {
+    match &step {
+        Step::Echo { .. }
+        | Step::Read { .. }
+        | Step::Head { .. }
+        | Step::Wc { .. }
+        | Step::Grep { .. }
+        | Step::Glob { .. }
+        | Step::Diff { .. } => Ok(Step::Redirect {
+            path,
+            append,
+            inner: Box::new(step),
+        }),
+        _ => Err(invalid("redirect needs a stdout command")),
+    }
+}
+
+/// 动词分派：参数已经是解好引号的词，所以 `cat "my file.txt"` 是一个参数。
+fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
     match verb {
         // bash surface → own FS
         "cat" => Ok(Step::Read {
-            path: one_path(arg, "cat")?,
+            path: one_arg(args, "cat")?,
         }),
-        "ls" => Ok(Step::List {
-            dir: match arg {
-                "" => None,
-                _ if arg.starts_with('-') => {
-                    return Err(invalid("ls flags are not intercepted yet"))
-                }
-                _ => Some(one_path(arg, "ls")?),
-            },
-        }),
+        "ls" => match args {
+            [] => Ok(Step::List { dir: None }),
+            [arg] if arg.starts_with('-') => Err(invalid("ls flags are not intercepted yet")),
+            [arg] => Ok(Step::List {
+                dir: Some(arg.to_string()),
+            }),
+            _ => Err(invalid("ls takes at most one path")),
+        },
         "rm" => Ok(Step::Delete {
-            path: one_path(arg, "rm")?,
+            path: one_arg(args, "rm")?,
         }),
         "cp" => {
-            let (src, dst) = two_paths(arg, "cp")?;
+            let (src, dst) = two_args(args, "cp")?;
             Ok(Step::Copy { src, dst })
         }
         "mv" => {
-            let (src, dst) = two_paths(arg, "mv")?;
+            let (src, dst) = two_args(args, "mv")?;
             Ok(Step::Move { src, dst })
         }
         "touch" => Ok(Step::Touch {
-            path: one_path(arg, "touch")?,
+            path: one_arg(args, "touch")?,
         }),
-        "grep" => {
-            let mut fields = arg.split_whitespace();
-            let needle = fields
-                .next()
-                .ok_or_else(|| invalid("grep needs PATTERN [GLOB]"))?
-                .to_string();
-            let path_glob = fields.next().map(str::to_string);
-            if fields.next().is_some() {
-                return Err(invalid("grep needs PATTERN [GLOB]"));
-            }
-            Ok(Step::Grep { needle, path_glob })
-        }
+        "grep" => match args {
+            [needle] => Ok(Step::Grep {
+                needle: needle.to_string(),
+                path_glob: None,
+            }),
+            [needle, glob] => Ok(Step::Grep {
+                needle: needle.to_string(),
+                path_glob: Some(glob.to_string()),
+            }),
+            _ => Err(invalid("grep needs PATTERN [GLOB]")),
+        },
         "glob" => Ok(Step::Glob {
-            pattern: one_path(arg, "glob")?,
+            pattern: one_arg(args, "glob")?,
         }),
         // logq / hsearch：现行＝Kernel log 查询（非 timeline×世界 grep）
         "logq" | "hsearch" => {
-            let mut fields = arg.split_whitespace();
-            let needle = fields
-                .next()
-                .ok_or_else(|| invalid("logq needs NEEDLE [FROM [TO]]"))?
-                .to_string();
-            let from_seq = match fields.next() {
-                None => None,
-                Some(s) => Some(parse_u64(s, "logq from")?),
+            let Some((needle, rest)) = args.split_first() else {
+                return Err(invalid("logq needs NEEDLE [FROM [TO]]"));
             };
-            let to_seq = match fields.next() {
+            let from_seq = match rest.first() {
                 None => None,
-                Some(s) => Some(parse_u64(s, "logq to")?),
+                Some(text) => Some(parse_u64(text, "logq from")?),
             };
-            if fields.next().is_some() {
+            let to_seq = match rest.get(1) {
+                None => None,
+                Some(text) => Some(parse_u64(text, "logq to")?),
+            };
+            if rest.len() > 2 {
                 return Err(invalid("logq needs NEEDLE [FROM [TO]]"));
             }
             Ok(Step::LogQuery {
-                needle,
+                needle: needle.to_string(),
                 from_seq,
                 to_seq,
             })
         }
         // reversible extras (no clean bash 1:1；仍拦截自实现)
-        "head" | "tail" => {
-            let tail = verb == "tail";
-            let mut fields = arg.split_whitespace();
-            let mut count = 10u64;
-            let mut path: Option<String> = None;
-            while let Some(field) = fields.next() {
-                if field == "-n" {
-                    let n = fields
-                        .next()
-                        .ok_or_else(|| invalid(&format!("{verb} -n needs a number")))?;
-                    count = parse_u64(n, &format!("{verb} -n"))?;
-                } else if let Some(digits) = field.strip_prefix('-') {
-                    count = parse_u64(digits, &format!("{verb} -n"))?;
-                } else if path.is_none() {
-                    path = Some(field.to_string());
-                } else {
-                    return Err(invalid(&format!("{verb} needs one path")));
-                }
-            }
-            Ok(Step::Head {
-                path: path.ok_or_else(|| invalid(&format!("{verb} needs one path")))?,
-                lines: count,
-                tail,
-            })
-        }
+        "head" | "tail" => parse_head_tail(verb, args),
         "wc" => {
-            let mut fields = arg.split_whitespace();
             let mut mode = WcMode::All;
-            let mut path: Option<String> = None;
-            while let Some(field) = fields.next() {
-                match field {
+            let mut path: Option<&str> = None;
+            for arg in args {
+                match *arg {
                     "-l" => mode = WcMode::Lines,
                     "-w" => mode = WcMode::Words,
                     "-c" => mode = WcMode::Bytes,
-                    _ if field.starts_with('-') => {
-                        return Err(invalid("wc supports only -l/-w/-c"))
-                    }
-                    _ if path.is_none() => path = Some(field.to_string()),
+                    _ if arg.starts_with('-') => return Err(invalid("wc supports only -l/-w/-c")),
+                    _ if path.is_none() => path = Some(arg),
                     _ => return Err(invalid("wc needs one path")),
                 }
             }
             Ok(Step::Wc {
-                path: path.ok_or_else(|| invalid("wc needs one path"))?,
+                path: path
+                    .ok_or_else(|| invalid("wc needs one path"))?
+                    .to_string(),
                 mode,
             })
         }
         "diff" => {
-            let (left, right) = two_paths(arg, "diff")?;
+            let (left, right) = two_args(args, "diff")?;
             Ok(Step::Diff { left, right })
         }
-        "sed" => {
-            let rest = arg
-                .strip_prefix("-i")
-                .ok_or_else(|| invalid("sed needs -i"))?
-                .trim();
-            let (script, file) = rest
-                .rsplit_once(char::is_whitespace)
-                .ok_or_else(|| invalid("sed -i needs SCRIPT FILE"))?;
-            if script.trim().is_empty() {
-                return Err(invalid("sed -i needs SCRIPT FILE"));
-            }
-            Ok(Step::SedInPlace {
-                path: one_path(file.trim(), "sed")?,
-                script: script.trim().to_string(),
-            })
-        }
+        "sed" => parse_sed(args),
         "mkdir" => Ok(Step::MakeDir {
-            path: one_path(arg, "mkdir")?,
+            path: one_arg(args, "mkdir")?,
         }),
         "rmdir" => Ok(Step::RemoveDir {
-            path: one_path(arg, "rmdir")?,
+            path: one_arg(args, "rmdir")?,
         }),
         "rustc" => Ok(Step::Rustc {
-            src: one_path(arg, "rustc")?,
+            src: one_arg(args, "rustc")?,
         }),
         "runbin" => Ok(Step::RunBin {
-            name: one_path(arg, "runbin")?,
+            name: one_arg(args, "runbin")?,
         }),
-        "python" | "python3" | "py" => parse_run_lang(arg, Lang::Python, verb),
-        "node" => parse_run_lang(arg, Lang::Node, verb),
-        "sql" => {
-            if arg.is_empty() {
-                return Err(invalid("sql needs a rewind-safe statement"));
-            }
-            let stmt = crate::sql_subset::parse(arg)?;
-            Ok(Step::SafeSql { stmt })
-        }
+        "python" | "python3" | "py" => parse_run_lang(args, Lang::Python, verb),
+        "node" => parse_run_lang(args, Lang::Node, verb),
+        "echo" => Ok(echo_step(args)),
         "git" | "api" => Err(invalid(
             "git/api are not intercepted verbs; use External Adapter dialects later",
         )),
@@ -815,140 +858,124 @@ fn parse_action(raw: &str) -> io::Result<Step> {
     }
 }
 
-/// 语言动词只收「恰好一个脚本路径」；`-c`/`-m`/`-e` 与多参数都是逃逸形态。
-fn parse_run_lang(arg: &str, lang: Lang, verb: &str) -> io::Result<Step> {
-    let mut fields = arg.split_whitespace();
-    let path = fields.next().unwrap_or("");
-    if path.is_empty() || path.starts_with('-') || fields.next().is_some() {
-        return Err(invalid(&format!(
-            "{verb} needs exactly one script path; {}",
-            lang.escape_note()
-        )));
+/// `head`/`tail`：`-n N`、`-N` 与路径；其余参数形态一律拒绝。
+fn parse_head_tail(verb: &str, args: &[&str]) -> io::Result<Step> {
+    let tail = verb == "tail";
+    let mut count = 10u64;
+    let mut path: Option<&str> = None;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index];
+        index += 1;
+        if arg == "-n" {
+            let number = args
+                .get(index)
+                .ok_or_else(|| invalid(&format!("{verb} -n needs a number")))?;
+            index += 1;
+            count = parse_u64(number, &format!("{verb} -n"))?;
+        } else if let Some(digits) = arg.strip_prefix('-') {
+            count = parse_u64(digits, &format!("{verb} -n"))?;
+        } else if path.is_none() {
+            path = Some(arg);
+        } else {
+            return Err(invalid(&format!("{verb} needs one path")));
+        }
     }
-    Ok(Step::RunLang {
-        lang,
-        path: path.to_string(),
+    Ok(Step::Head {
+        path: path
+            .ok_or_else(|| invalid(&format!("{verb} needs one path")))?
+            .to_string(),
+        lines: count,
+        tail,
     })
 }
 
-fn parse_echo_redirect(raw: &str) -> io::Result<Option<Step>> {
-    let Some(rest) = raw.strip_prefix("echo") else {
-        return Ok(None);
+/// `sed -i SCRIPT FILE`：FILES 只取最后一个词，其余词按空格拼回 SCRIPT
+/// （兼容 `sed -i s/a b/c/ f` 这种未加引号的脚本）。
+fn parse_sed(args: &[&str]) -> io::Result<Step> {
+    let Some((flag, rest)) = args.split_first() else {
+        return Err(invalid("sed needs -i"));
     };
-    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
-        return Ok(None);
-    }
-    let rest = rest.trim_start();
-    // bash：未加引号的 `|` 是管道；加了引号才是字面量。
-    if has_unquoted(rest, "|") {
-        return Err(invalid("pipes are not intercepted yet"));
-    }
-    // 只有引号外的 `>` 才是重定向；`echo "a > b"` 是整段文本。
-    let Some((index, append)) = unquoted_redirect(rest) else {
-        return Ok(Some(Step::Echo {
-            text: echo_text(rest),
-        }));
+    let inline = flag
+        .strip_prefix("-i")
+        .ok_or_else(|| invalid("sed needs -i"))?
+        .trim();
+    let Some((file, script_args)) = rest.split_last() else {
+        return Err(invalid("sed -i needs SCRIPT FILE"));
     };
-    let (content, after) = rest.split_at(index);
-    let path = if append { &after[2..] } else { &after[1..] };
-    echo_to_step(content, path, append)
-}
-
-/// 引号外的最后一个重定向：返回 `(字节下标, 是否 >>)`。`>>` 按整体识别，
-/// 不能把第二个 `>` 当成单重定向的切点。
-fn unquoted_redirect(text: &str) -> Option<(usize, bool)> {
-    let mut found = None;
-    let mut quote: Option<char> = None;
-    let mut chars = text.char_indices();
-    while let Some((index, c)) = chars.next() {
-        match quote {
-            Some(q) => {
-                if c == '\\' && q == '"' {
-                    chars.next();
-                } else if c == q {
-                    quote = None;
-                }
-            }
-            None if c == '\'' || c == '"' => quote = Some(c),
-            None if text[index..].starts_with(">>") => {
-                found = Some((index, true));
-                chars.next();
-            }
-            None if c == '>' => found = Some((index, false)),
-            None => {}
-        }
+    let mut parts: Vec<&str> = Vec::new();
+    if !inline.is_empty() {
+        parts.push(inline);
     }
-    found
-}
-
-fn has_unquoted(text: &str, needle: &str) -> bool {
-    unquoted_rfind(text, needle).is_some()
-}
-
-/// 引号外最后一次 `needle` 出现的字节下标。
-/// 单引号内全部字面；双引号内仅反斜杠转义转义符。
-fn unquoted_rfind(text: &str, needle: &str) -> Option<usize> {
-    let mut found = None;
-    let mut quote: Option<char> = None;
-    let mut chars = text.char_indices();
-    while let Some((index, c)) = chars.next() {
-        match quote {
-            Some(q) => {
-                if c == '\\' && q == '"' {
-                    chars.next();
-                } else if c == q {
-                    quote = None;
-                }
-            }
-            None if c == '\'' || c == '"' => quote = Some(c),
-            None if text[index..].starts_with(needle) => {
-                found = Some(index);
-                for _ in 1..needle.chars().count() {
-                    chars.next();
-                }
-            }
-            None => {}
-        }
+    parts.extend_from_slice(script_args);
+    if parts.is_empty() || file.is_empty() {
+        return Err(invalid("sed -i needs SCRIPT FILE"));
     }
-    found
+    Ok(Step::SedInPlace {
+        path: file.to_string(),
+        script: parts.join(" "),
+    })
 }
 
-fn echo_to_step(content: &str, path: &str, append: bool) -> io::Result<Option<Step>> {
-    let raw_path = path.trim();
-    let path = unquote(raw_path);
-    let quoted = raw_path != path.as_str();
-    if path.is_empty() || (!quoted && path.contains(char::is_whitespace)) {
-        return Err(invalid(if append {
-            "echo >> needs one path"
-        } else {
-            "echo > needs one path"
-        }));
+/// `echo [-n] ...`：词已解引号，这里只做既有的 `\n`/`\t` 解转义与补换行。
+fn echo_step(args: &[&str]) -> Step {
+    let (no_newline, rest) = match args.split_first() {
+        Some((first, rest)) if *first == "-n" => (true, rest),
+        _ => (false, args),
+    };
+    let mut text = unescape_echo(&rest.join(" "));
+    if !no_newline {
+        text.push('\n');
     }
-    let content = echo_text(content);
-    if append {
-        Ok(Some(Step::Append { path, content }))
+    Step::Echo { text }
+}
+
+/// `sql` 后面是**子语法原文**：`'...'` 是 SQL 字符串字面量，不是 shell 引号。
+fn parse_sql(text: &str) -> io::Result<Step> {
+    if text.is_empty() {
+        return Err(invalid("sql needs a rewind-safe statement"));
+    }
+    Ok(Step::SafeSql {
+        stmt: crate::sql_subset::parse(text)?,
+    })
+}
+
+fn sql_rest(raw: &str) -> Option<&str> {
+    let rest = raw.strip_prefix("sql")?;
+    if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+        Some(rest.trim())
     } else {
-        Ok(Some(Step::Write { path, content }))
+        None
     }
 }
 
-/// bash 语义：默认补一个换行；`echo -n` 才不补。
-fn echo_text(content: &str) -> String {
-    let body = unquote(content.trim());
-    let no_newline = body.strip_prefix("-n ").map(str::trim_start).or_else(|| {
-        if body.trim() == "-n" {
-            Some("")
-        } else {
-            None
+fn one_arg(args: &[&str], verb: &str) -> io::Result<String> {
+    match args {
+        [arg] if !arg.is_empty() => Ok((*arg).to_string()),
+        _ => Err(invalid(&format!("{verb} needs one path"))),
+    }
+}
+
+fn two_args(args: &[&str], verb: &str) -> io::Result<(String, String)> {
+    match args {
+        [src, dst] if !src.is_empty() && !dst.is_empty() => {
+            Ok(((*src).to_string(), (*dst).to_string()))
         }
-    });
-    match no_newline {
-        Some(rest) => unescape_echo(rest),
-        None => {
-            let mut text = unescape_echo(&body);
-            text.push('\n');
-            text
-        }
+        _ => Err(invalid(&format!("{verb} needs src dst"))),
+    }
+}
+
+/// 语言动词只收「恰好一个脚本路径」；`-c`/`-m`/`-e` 与多参数都是逃逸形态。
+fn parse_run_lang(args: &[&str], lang: Lang, verb: &str) -> io::Result<Step> {
+    match args {
+        [path] if !path.is_empty() && !path.starts_with('-') => Ok(Step::RunLang {
+            lang,
+            path: path.to_string(),
+        }),
+        _ => Err(invalid(&format!(
+            "{verb} needs exactly one script path; {}",
+            lang.escape_note()
+        ))),
     }
 }
 
@@ -972,35 +999,6 @@ fn unescape_echo(text: &str) -> String {
         }
     }
     out
-}
-
-fn unquote(text: &str) -> String {
-    if text.len() >= 2 {
-        let bytes = text.as_bytes();
-        if (bytes[0] == b'"' && bytes[text.len() - 1] == b'"')
-            || (bytes[0] == b'\'' && bytes[text.len() - 1] == b'\'')
-        {
-            return text[1..text.len() - 1].to_string();
-        }
-    }
-    text.to_string()
-}
-
-fn one_path(arg: &str, verb: &str) -> io::Result<String> {
-    if arg.is_empty() || arg.contains(char::is_whitespace) {
-        return Err(invalid(&format!("{verb} needs one path")));
-    }
-    Ok(arg.to_string())
-}
-
-fn two_paths(arg: &str, verb: &str) -> io::Result<(String, String)> {
-    let mut fields = arg.split_whitespace();
-    let src = fields.next().unwrap_or("");
-    let dst = fields.next().unwrap_or("");
-    if src.is_empty() || dst.is_empty() || fields.next().is_some() {
-        return Err(invalid(&format!("{verb} needs src dst")));
-    }
-    Ok((src.to_string(), dst.to_string()))
 }
 
 fn parse_u64(text: &str, label: &str) -> io::Result<u64> {
@@ -1066,20 +1064,7 @@ fn run_steps(
         let mut effects: Vec<u64> = Vec::new();
         let mut decision = String::from("-");
         // 决策的输入是「执行前的世界」：只读/分支/`sed` 要留下它，写入步不需要。
-        let world_before = if matches!(
-            step,
-            Step::Read { .. }
-                | Step::Head { .. }
-                | Step::Wc { .. }
-                | Step::Diff { .. }
-                | Step::List { .. }
-                | Step::Grep { .. }
-                | Step::Glob { .. }
-                | Step::LogQuery { .. }
-                | Step::SedInPlace { .. }
-                | Step::RunLang { .. }
-                | Step::If { .. }
-        ) {
+        let world_before = if wants_world_before(step) {
             crate::plan::world_hash(engine.workspace()).unwrap_or_else(|_| "-".to_string())
         } else {
             "-".to_string()
@@ -1104,6 +1089,30 @@ fn run_steps(
             Step::Append { path, .. } => {
                 let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
                 log.push(format!("append\t{path}\t{seq}"));
+            }
+            Step::Redirect {
+                path,
+                append,
+                inner,
+            } => {
+                let text = stdout_for_redirect(engine, index, inner, &mut decision)?;
+                // stdout 只改去向：把命令文本包成 Write/Append，再照常入链。
+                let target = if *append {
+                    Step::Append {
+                        path: path.clone(),
+                        content: text,
+                    }
+                } else {
+                    Step::Write {
+                        path: path.clone(),
+                        content: text,
+                    }
+                };
+                let seq = exec_substituted(engine, caps, index, &target, &mut effects)?;
+                log.push(format!(
+                    "{}\t{path}\t{seq}",
+                    if *append { "append" } else { "write" }
+                ));
             }
             Step::Edit { path, from, to, .. } => {
                 let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
@@ -1360,6 +1369,124 @@ fn run_steps(
         plan[slot].effects = effects;
     }
     Ok(())
+}
+
+/// 这一步是否以「执行前的世界」作决策输入（plan 的 `world_before`）。
+fn wants_world_before(step: &Step) -> bool {
+    match step {
+        Step::Read { .. }
+        | Step::Head { .. }
+        | Step::Wc { .. }
+        | Step::Diff { .. }
+        | Step::List { .. }
+        | Step::Grep { .. }
+        | Step::Glob { .. }
+        | Step::LogQuery { .. }
+        | Step::SedInPlace { .. }
+        | Step::RunLang { .. }
+        | Step::If { .. } => true,
+        Step::Redirect { inner, .. } => wants_world_before(inner),
+        _ => false,
+    }
+}
+
+/// 重定向时命令的 stdout 文本：只读证据照样入链，只是不落 log。
+fn stdout_for_redirect(
+    engine: &mut Engine,
+    index: usize,
+    step: &Step,
+    decision: &mut String,
+) -> Result<String, (usize, io::Error)> {
+    match step {
+        Step::Echo { text } => Ok(text.clone()),
+        Step::Read { path } => {
+            let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+            log_read(engine, path, &body).map_err(|e| (index, e))?;
+            Ok(body)
+        }
+        Step::Head { path, lines, tail } => {
+            let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+            let all: Vec<&str> = body.lines().collect();
+            let count = (*lines as usize).min(all.len());
+            let picked = if *tail {
+                &all[all.len() - count..]
+            } else {
+                &all[..count]
+            };
+            let label = if *tail { "tail" } else { "head" };
+            log_read(engine, &format!("{label}:{path}"), &picked.join("\n"))
+                .map_err(|e| (index, e))?;
+            Ok(join_lines(picked))
+        }
+        Step::Wc { path, mode } => {
+            let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+            let lines = body.lines().count();
+            let words = body.split_whitespace().count();
+            let bytes = body.len();
+            let rendered = match mode {
+                WcMode::All => format!("lines={lines}\twords={words}\tbytes={bytes}"),
+                WcMode::Lines => format!("lines={lines}"),
+                WcMode::Words => format!("words={words}"),
+                WcMode::Bytes => format!("bytes={bytes}"),
+            };
+            log_read(engine, &format!("wc:{path}"), &rendered).map_err(|e| (index, e))?;
+            Ok(format!("{rendered}\n"))
+        }
+        Step::Grep { needle, path_glob } => {
+            let hits =
+                crate::search::grep_workspace(engine.workspace(), needle, path_glob.as_deref())
+                    .map_err(|e| (index, e))?;
+            *decision = format!("grep=hits:{}", hits.len());
+            log_read(
+                engine,
+                &format!("grep:{needle}"),
+                &format!("hits={}", hits.len()),
+            )
+            .map_err(|e| (index, e))?;
+            let mut text = String::new();
+            for hit in &hits {
+                text.push_str(&format!("{}:{}:{}\n", hit.path, hit.line, hit.text));
+            }
+            Ok(text)
+        }
+        Step::Glob { pattern } => {
+            let paths = crate::search::glob_workspace(engine.workspace(), pattern)
+                .map_err(|e| (index, e))?;
+            log_read(engine, &format!("glob:{pattern}"), &paths.join(","))
+                .map_err(|e| (index, e))?;
+            Ok(join_lines(&paths))
+        }
+        Step::Diff { left, right } => {
+            let a = capability::fs_read(engine, left).map_err(|e| (index, e))?;
+            let b = capability::fs_read(engine, right).map_err(|e| (index, e))?;
+            log_read(engine, &format!("diff:{left}"), &a).map_err(|e| (index, e))?;
+            log_read(engine, &format!("diff:{right}"), &b).map_err(|e| (index, e))?;
+            let al: Vec<&str> = a.lines().collect();
+            let bl: Vec<&str> = b.lines().collect();
+            let mut text = String::new();
+            for i in 0..al.len().max(bl.len()) {
+                let x = al.get(i).copied().unwrap_or("");
+                let y = bl.get(i).copied().unwrap_or("");
+                if al.get(i) != bl.get(i) {
+                    text.push_str(&format!("{}\t<{x}\t>{y}\n", i + 1));
+                }
+            }
+            if text.is_empty() {
+                text.push_str("identical\n");
+            }
+            Ok(text)
+        }
+        _ => Err((index, invalid("redirect needs a stdout command"))),
+    }
+}
+
+/// 逐行文本：空则空串，非空则每行一个换行（bash 的 stdout 形状）。
+fn join_lines<T: AsRef<str>>(lines: &[T]) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    let rows: Vec<&str> = lines.iter().map(AsRef::as_ref).collect();
+    format!("{}\n", rows.join("\n"))
 }
 
 /// 读也入链：`read/1` 只记「读了什么、读到的东西的摘要、多大」，
@@ -2018,7 +2145,9 @@ mod tests {
         assert!(matches!(steps[1], Step::Echo { .. }));
         assert!(matches!(
             &steps[2],
-            Step::Write { path, content } if path == "f g.txt" && content == "a\n"
+            Step::Redirect { path, append: false, inner }
+                if path == "f g.txt"
+                    && matches!(inner.as_ref(), Step::Echo { text } if text == "a\n")
         ));
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok, "report={report:?}");
@@ -2026,6 +2155,82 @@ mod tests {
         assert!(report.log.contains(&"echo\tx >> y\\n".to_string()));
         assert_eq!(engine.workspace().read("f g.txt")?, "a\n");
         cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 引号是**全动词共用**的词法：带空格的路径不再被拆成多个参数。
+    #[test]
+    fn green_quoted_paths_work_for_cat_cp_rm() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        run(
+            &mut engine,
+            &caps,
+            &parse("echo v > \"my file.txt\"\necho w > \"x y\"\n")?,
+        )?;
+        let report = run(&mut engine, &caps, &parse("cat \"my file.txt\"\n")?)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(report.log.contains(&"cat\tmy file.txt\tv\\n".to_string()));
+        let report = run(
+            &mut engine,
+            &caps,
+            &parse("cp \"my file.txt\" \"a b\"\nrm \"x y\"\n")?,
+        )?;
+        assert!(report.ok, "report={report:?}");
+        assert!(engine.workspace().exists_file("a b")?);
+        assert!(!engine.workspace().exists_file("x y")?);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `echo "a > b"` 是 stdout 文本：不建文件，也不吞成重定向。
+    #[test]
+    fn green_quoted_echo_redirect_stays_stdout() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let steps = parse("echo \"a > b\"\n")?;
+        assert!(matches!(&steps[0], Step::Echo { text } if text == "a > b\n"));
+        let report = run(&mut engine, &Caps::with(vec![]), &steps)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(report.log.contains(&"echo\ta > b\\n".to_string()));
+        assert!(engine.workspace().snapshot()?.is_empty());
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 重定向是**通用**的：cat 的 stdout 也进带空格的目标文件。
+    #[test]
+    fn green_cat_redirect_to_quoted_target() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        run(&mut engine, &caps, &parse("echo body > \"x y.txt\"\n")?)?;
+        let report = run(
+            &mut engine,
+            &caps,
+            &parse("cat \"x y.txt\" > \"out dir.txt\"\n")?,
+        )?;
+        assert!(report.ok, "report={report:?}");
+        assert_eq!(engine.workspace().read("out dir.txt")?, "body\n");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 改世界动词没有 stdout：给它重定向是非法行，不是静默落盘。
+    #[test]
+    fn red_redirect_needs_a_stdout_command() -> io::Result<()> {
+        assert!(only_unsupported("rm a.txt > b.txt\n"));
+        assert!(only_unsupported("cp a.txt b.txt >> c.txt\n"));
+        assert!(only_unsupported("echo a > b c\n"));
+        assert!(only_unsupported("> f.txt\n"));
+        Ok(())
+    }
+
+    /// 未配对引号与 `a | b` 一样，只停在该行（软错），不否决整份脚本。
+    #[test]
+    fn red_unbalanced_quote_and_pipe_are_unsupported() -> io::Result<()> {
+        assert!(only_unsupported("cat \"a.txt\n"));
+        assert!(only_unsupported("echo 'x\n"));
+        assert!(only_unsupported("a | b\n"));
+        assert!(only_unsupported("cat a.txt | wc a.txt\n"));
         Ok(())
     }
 
@@ -2170,7 +2375,7 @@ mod tests {
     #[test]
     fn red_rejects_free_shell_and_escapes() -> io::Result<()> {
         assert!(only_unsupported("cat a.txt | rm b.txt\n"));
-        // no-space pipe：仅靠 reject_free_shell 的 `|` 禁令击杀（否则会当成 path `a.txt|b`）
+        // no-space pipe：靠词法器的 `|` 禁令击杀（否则会当成 path `a.txt|b`）
         assert!(only_unsupported("cat a.txt|b\n"));
         assert!(only_unsupported("python -c pass\n"));
         assert!(only_unsupported("python\n"));
