@@ -190,10 +190,9 @@ impl Command {
             }),
             Self::MakeDir { path } => Ok(Self::RemoveDir { path: path.clone() }),
             Self::RemoveDir { path } => Ok(Self::MakeDir { path: path.clone() }),
-            Self::DeleteLines { path, from, to } => Ok(Self::Edit {
+            Self::DeleteLines { path, from, to } => Ok(Self::Insert {
                 path: path.clone(),
-                from: *from,
-                to: *to,
+                after: from.saturating_sub(1),
                 content: Doc::parse(&workspace.read_bytes(path)?)?.range(*from, *to)?,
             }),
         }
@@ -550,6 +549,7 @@ impl Registry {
         Self {
             kinds: vec![
                 FS_WRITE,
+                FS_INSERT,
                 FS_EDIT,
                 FS_INSERT,
                 FS_APPEND,
@@ -775,7 +775,7 @@ mod tests {
     fn canonical_registry_is_valid() {
         assert!(validate_registry().is_ok());
         assert_eq!(REGISTERED.len(), 12);
-        assert_eq!(Registry::standard().kinds.len(), 11);
+        assert_eq!(Registry::standard().kinds.len(), 12);
     }
 
     #[test]
