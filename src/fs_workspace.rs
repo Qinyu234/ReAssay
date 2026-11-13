@@ -129,8 +129,26 @@ impl FsWorkspace {
 
     /// `mkdir`。已存在同名为错，与 bash 一致；父目录不存在也报错（无 `-p`）。
     pub fn create_dir(&self, relative: &str) -> io::Result<()> {
-        let path = self.resolve(relative, false)?;
-        fs::create_dir(path)
+        let name_error = || {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("mkdir: {relative}: parent directory missing (bash needs mkdir -p)"),
+            )
+        };
+        let path = self.resolve(relative, false).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                name_error()
+            } else {
+                error
+            }
+        })?;
+        fs::create_dir(path).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                name_error()
+            } else {
+                error
+            }
+        })
     }
 
     /// `rmdir`：只删空目录，与 bash 一致。
