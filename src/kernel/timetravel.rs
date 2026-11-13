@@ -152,6 +152,9 @@ fn poison_command(cmd: &mut Command) {
         Command::DeletePath { path } | Command::RestorePath { path } => {
             path.push_str(".tamper");
         }
+        Command::MakeDir { path } | Command::RemoveDir { path } => {
+            path.push_str(".tamper");
+        }
         Command::CopyPath { dst, .. } | Command::MovePath { dst, .. } => {
             dst.push_str(".tamper");
         }

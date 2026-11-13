@@ -25,7 +25,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
-        let workspace = FsWorkspace::open(root)?;
+        let workspace = open_workspace(root)?;
         let state = state_root(workspace.root())?;
         ensure_state_outside(workspace.root(), &state)?;
         let monitor = Monitor::open(&state)?;
@@ -133,12 +133,25 @@ impl Engine {
 
     fn apply_command(&self, command: &Command) -> io::Result<()> {
         match command {
+            // `rm`：只写不可见标记，字节原地不动（O(1)）。
             Command::DeletePath { path } => {
+                if self.workspace.has_hidden_root() {
+                    return self.workspace.hide(path);
+                }
                 let prior = self.workspace.read_bytes(path)?;
                 self.retain_object(path, &prior)?;
                 self.workspace.remove(path)
             }
             Command::RestorePath { path } => {
+                if self.workspace.has_hidden_root() {
+                    if !self.workspace.is_hidden(path) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::NotFound,
+                            "no hidden marker for restore",
+                        ));
+                    }
+                    return self.workspace.unhide(path);
+                }
                 if self.workspace.exists_file(path)? {
                     return Err(io::Error::new(
                         io::ErrorKind::AlreadyExists,
@@ -226,6 +239,16 @@ impl Engine {
             Err(record_error) => record_error,
         }
     }
+}
+
+/// 打开世界并挂上隐藏集；`list`/`read` 等只读入口也须走这里，
+/// 否则已 `rm` 的路径仍会被读到。
+pub fn open_workspace(root: impl AsRef<Path>) -> io::Result<FsWorkspace> {
+    let mut workspace = FsWorkspace::open(root)?;
+    let state = state_root(workspace.root())?;
+    ensure_state_outside(workspace.root(), &state)?;
+    workspace.set_hidden_root(state.join("hidden"))?;
+    Ok(workspace)
 }
 
 fn ensure_state_outside(root: &Path, state: &Path) -> io::Result<()> {

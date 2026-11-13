@@ -10,6 +10,8 @@ pub const FS_DELETE_PATH: &str = "fs.delete_path";
 pub const FS_RESTORE_PATH: &str = "fs.restore_path";
 pub const FS_COPY_PATH: &str = "fs.copy_path";
 pub const FS_MOVE_PATH: &str = "fs.move_path";
+pub const FS_MAKE_DIR: &str = "fs.make_dir";
+pub const FS_REMOVE_DIR: &str = "fs.remove_dir";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -45,6 +47,14 @@ pub enum Command {
     MovePath {
         src: String,
         dst: String,
+    },
+    /// `mkdir`：命名空间变更（S 族）；逆元＝RemoveDir。
+    MakeDir {
+        path: String,
+    },
+    /// `rmdir`：只删空目录；逆元＝MakeDir。
+    RemoveDir {
+        path: String,
     },
 }
 
@@ -103,6 +113,14 @@ impl Command {
         }
     }
 
+    pub fn make_dir(path: impl Into<String>) -> Self {
+        Self::MakeDir { path: path.into() }
+    }
+
+    pub fn remove_dir(path: impl Into<String>) -> Self {
+        Self::RemoveDir { path: path.into() }
+    }
+
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Write { .. } => FS_WRITE,
@@ -113,6 +131,8 @@ impl Command {
             Self::RestorePath { .. } => FS_RESTORE_PATH,
             Self::CopyPath { .. } => FS_COPY_PATH,
             Self::MovePath { .. } => FS_MOVE_PATH,
+            Self::MakeDir { .. } => FS_MAKE_DIR,
+            Self::RemoveDir { .. } => FS_REMOVE_DIR,
         }
     }
 
@@ -123,7 +143,9 @@ impl Command {
             | Self::Insert { path, .. }
             | Self::Append { path, .. }
             | Self::DeletePath { path }
-            | Self::RestorePath { path } => path,
+            | Self::RestorePath { path }
+            | Self::MakeDir { path }
+            | Self::RemoveDir { path } => path,
             Self::CopyPath { src, .. } | Self::MovePath { src, .. } => src,
         }
     }
@@ -144,6 +166,8 @@ impl Command {
                 src: dst.clone(),
                 dst: src.clone(),
             }),
+            Self::MakeDir { path } => Ok(Self::RemoveDir { path: path.clone() }),
+            Self::RemoveDir { path } => Ok(Self::MakeDir { path: path.clone() }),
         }
     }
 
@@ -192,17 +216,9 @@ impl Command {
                 let bytes = workspace.read_bytes(src)?;
                 workspace.write_bytes(dst, &bytes)
             }
-            Self::MovePath { src, dst } => {
-                let bytes = workspace.read_bytes(src)?;
-                if workspace.exists_file(dst)? {
-                    return Err(io::Error::new(
-                        io::ErrorKind::AlreadyExists,
-                        "move destination already present",
-                    ));
-                }
-                workspace.write_bytes(dst, &bytes)?;
-                workspace.remove(src)
-            }
+            Self::MovePath { src, dst } => workspace.rename_path(src, dst),
+            Self::MakeDir { path } => workspace.create_dir(path),
+            Self::RemoveDir { path } => workspace.remove_empty_dir(path),
         }
     }
 }
@@ -403,6 +419,20 @@ pub const REGISTERED: &[Registration] = &[
         capability: "stat_blob",
         mutates: false,
     },
+    Registration {
+        prefix: "make_dir",
+        tool: "MakeDir",
+        permission: Permission::Write,
+        capability: "make_dir",
+        mutates: true,
+    },
+    Registration {
+        prefix: "remove_dir",
+        tool: "RemoveDir",
+        permission: Permission::Write,
+        capability: "remove_dir",
+        mutates: true,
+    },
 ];
 
 pub fn validate_registry() -> Result<(), &'static str> {
@@ -436,6 +466,8 @@ impl Registry {
                 FS_RESTORE_PATH,
                 FS_COPY_PATH,
                 FS_MOVE_PATH,
+                FS_MAKE_DIR,
+                FS_REMOVE_DIR,
             ],
         }
     }
@@ -508,6 +540,8 @@ fn encode_command(command: &Command) -> String {
         Command::MovePath { src, dst } => {
             vec![FS_MOVE_PATH.into(), src.clone(), dst.clone()]
         }
+        Command::MakeDir { path } => vec![FS_MAKE_DIR.into(), path.clone()],
+        Command::RemoveDir { path } => vec![FS_REMOVE_DIR.into(), path.clone()],
     };
     fields
         .iter()
@@ -558,6 +592,12 @@ fn decode_command(value: &str) -> io::Result<Command> {
         FS_MOVE_PATH if fields.len() == 2 => Ok(Command::MovePath {
             src: fields[0].clone(),
             dst: fields[1].clone(),
+        }),
+        FS_MAKE_DIR if fields.len() == 1 => Ok(Command::MakeDir {
+            path: fields[0].clone(),
+        }),
+        FS_REMOVE_DIR if fields.len() == 1 => Ok(Command::RemoveDir {
+            path: fields[0].clone(),
         }),
         _ => Err(invalid("unknown instruction kind or arity")),
     }
@@ -627,8 +667,8 @@ mod tests {
     #[test]
     fn canonical_registry_is_valid() {
         assert!(validate_registry().is_ok());
-        assert_eq!(REGISTERED.len(), 12);
-        assert_eq!(Registry::standard().kinds.len(), 8);
+        assert_eq!(REGISTERED.len(), 14);
+        assert_eq!(Registry::standard().kinds.len(), 10);
     }
 
     #[test]

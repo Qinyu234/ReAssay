@@ -40,6 +40,12 @@ pub enum Step {
     Restore {
         path: String,
     },
+    MakeDir {
+        path: String,
+    },
+    RemoveDir {
+        path: String,
+    },
     Copy {
         src: String,
         dst: String,
@@ -120,6 +126,8 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         Step::Restore { path } => Some(Command::restore_path(path.clone())),
         Step::Copy { src, dst } => Some(Command::copy_path(src.clone(), dst.clone())),
         Step::Move { src, dst } => Some(Command::move_path(src.clone(), dst.clone())),
+        Step::MakeDir { path } => Some(Command::make_dir(path.clone())),
+        Step::RemoveDir { path } => Some(Command::remove_dir(path.clone())),
         Step::Read { .. }
         | Step::List
         | Step::Grep { .. }
@@ -418,6 +426,12 @@ fn parse_action(raw: &str) -> io::Result<Step> {
         "restore" => Ok(Step::Restore {
             path: one_path(arg, "restore")?,
         }),
+        "mkdir" => Ok(Step::MakeDir {
+            path: one_path(arg, "mkdir")?,
+        }),
+        "rmdir" => Ok(Step::RemoveDir {
+            path: one_path(arg, "rmdir")?,
+        }),
         "rustc" => Ok(Step::Rustc {
             src: one_path(arg, "rustc")?,
         }),
@@ -591,6 +605,14 @@ fn run_steps(
             Step::Restore { path } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("restore\t{path}\t{seq}"));
+            }
+            Step::MakeDir { path } => {
+                let seq = exec_substituted(engine, caps, index, step)?;
+                log.push(format!("mkdir\t{path}\t{seq}"));
+            }
+            Step::RemoveDir { path } => {
+                let seq = exec_substituted(engine, caps, index, step)?;
+                log.push(format!("rmdir\t{path}\t{seq}"));
             }
             Step::Copy { src, dst } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
@@ -989,6 +1011,53 @@ mod tests {
         assert!(right.verify()?.matched);
 
         cleanup(&[&left_dir, &left_state, &right_dir, &right_state]);
+        Ok(())
+    }
+
+    /// `rm` 只写不可见标记：文件仍在盘上，但读不到；`undo` 撤销标记。
+    /// `mkdir`/`rmdir` 互为逆元。走 `Engine::open`（挂隐藏集）。
+    #[test]
+    fn green_rm_hides_bytes_and_dirs_round_trip() -> io::Result<()> {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "reassay-hide-{}-{}-{}",
+            std::process::id(),
+            nanos,
+            seq
+        ));
+        fs::create_dir_all(&dir)?;
+        let state = crate::engine::state_root(&dir)?;
+        let mut engine = Engine::open(&dir)?;
+        let caps = Caps::default_open();
+
+        run(&mut engine, &caps, &parse("echo v1 > a.txt\n")?)?;
+        assert!(engine.workspace().exists_file("a.txt")?);
+
+        run(&mut engine, &caps, &parse("rm a.txt\n")?)?;
+        // 不可见……
+        assert!(!engine.workspace().exists_file("a.txt")?);
+        assert!(engine.workspace().read("a.txt").is_err());
+        // ……但字节仍在盘上（未复制、未删除）。
+        assert!(fs::metadata(dir.join("a.txt")).is_ok());
+        assert!(engine.verify()?.matched);
+
+        // 复原：撤标记。
+        engine.undo(2)?;
+        assert_eq!(engine.workspace().read("a.txt")?, "v1");
+        assert!(engine.verify()?.matched);
+
+        // 目录往返。
+        let seq_mkdir = engine.execute(Command::make_dir("d"))?;
+        assert!(engine.workspace().is_dir("d")?);
+        engine.undo(seq_mkdir)?;
+        assert!(!engine.workspace().is_dir("d")?);
+        assert!(engine.verify()?.matched);
+
+        cleanup(&[&dir, &state]);
         Ok(())
     }
 

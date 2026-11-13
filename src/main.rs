@@ -29,7 +29,7 @@ fn run() -> io::Result<()> {
             Ok(())
         }
         [_, command, root] if command == "list" => {
-            let workspace = FsWorkspace::open(root)?;
+            let workspace = reassay::engine::open_workspace(root)?;
             for path in workspace.list()? {
                 println!("{path}");
             }
@@ -64,7 +64,7 @@ fn run() -> io::Result<()> {
             Ok(())
         }
         [_, command, root, relative] if command == "read" => {
-            let workspace = FsWorkspace::open(root)?;
+            let workspace = reassay::engine::open_workspace(root)?;
             print!("{}", workspace.read(relative)?);
             Ok(())
         }

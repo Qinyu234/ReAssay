@@ -7,17 +7,76 @@ use std::path::{Component, Path, PathBuf};
 
 pub struct FsWorkspace {
     root: PathBuf,
+    /// 隐藏集的落脚处；必在子树之外（0009）。None＝无隐藏语义（旧行为）。
+    hidden_root: Option<PathBuf>,
 }
 
 impl FsWorkspace {
     pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
         fs::create_dir_all(root.as_ref())?;
         let root = fs::canonicalize(root.as_ref())?;
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            hidden_root: None,
+        })
+    }
+
+    /// 挂上隐藏集目录（状态根之下，子树之外）。
+    pub fn set_hidden_root(&mut self, dir: impl Into<PathBuf>) -> io::Result<()> {
+        let dir = dir.into();
+        if dir.starts_with(&self.root) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "hidden root must stay outside the subtree",
+            ));
+        }
+        fs::create_dir_all(&dir)?;
+        self.hidden_root = Some(dir);
+        Ok(())
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    fn hidden_marker(&self, relative: &str) -> Option<PathBuf> {
+        let dir = self.hidden_root.as_ref()?;
+        let encoded = relative.replace('/', "__").replace('\\', "__");
+        Some(dir.join(encoded))
+    }
+
+    /// 该路径当前是否不可见。无隐藏集时恒 false。
+    pub fn is_hidden(&self, relative: &str) -> bool {
+        self.hidden_marker(relative)
+            .map(|path| path.exists())
+            .unwrap_or(false)
+    }
+
+    pub fn has_hidden_root(&self) -> bool {
+        self.hidden_root.is_some()
+    }
+
+    /// `rm`：只写不可见标记，字节原地不动。
+    pub fn hide(&self, relative: &str) -> io::Result<()> {
+        let marker = self
+            .hidden_marker(relative)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no hidden root attached"))?;
+        if let Some(parent) = marker.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(marker, b"")
+    }
+
+    /// 撤销不可见标记（复原）。
+    pub fn unhide(&self, relative: &str) -> io::Result<()> {
+        let marker = self
+            .hidden_marker(relative)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no hidden root attached"))?;
+        match fs::remove_file(marker) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn read(&self, relative: &str) -> io::Result<String> {
@@ -25,6 +84,9 @@ impl FsWorkspace {
     }
 
     pub fn read_bytes(&self, relative: &str) -> io::Result<Vec<u8>> {
+        if self.is_hidden(relative) {
+            return Err(not_found("path is not visible"));
+        }
         let path = self.resolve(relative, false)?;
         self.check_regular_file(&path)?;
         fs::read(path)
@@ -51,7 +113,45 @@ impl FsWorkspace {
         fs::remove_file(path)
     }
 
+    /// `mv`：rename，O(1)，不读不写字节。
+    pub fn rename_path(&self, src: &str, dst: &str) -> io::Result<()> {
+        let from = self.resolve(src, false)?;
+        let to = self.resolve(dst, true)?;
+        self.check_regular_file(&from)?;
+        if fs::symlink_metadata(&to).is_ok() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "move destination already present",
+            ));
+        }
+        fs::rename(from, to)
+    }
+
+    /// `mkdir`。已存在同名为错，与 bash 一致。
+    pub fn create_dir(&self, relative: &str) -> io::Result<()> {
+        let path = self.resolve(relative, true)?;
+        fs::create_dir(path)
+    }
+
+    /// `rmdir`：只删空目录，与 bash 一致。
+    pub fn remove_empty_dir(&self, relative: &str) -> io::Result<()> {
+        let path = self.resolve(relative, false)?;
+        fs::remove_dir(path)
+    }
+
+    pub fn is_dir(&self, relative: &str) -> io::Result<bool> {
+        let path = self.resolve(relative, false)?;
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) => Ok(metadata.is_dir()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn exists_file(&self, relative: &str) -> io::Result<bool> {
+        if self.is_hidden(relative) {
+            return Ok(false);
+        }
         let path = match self.resolve(relative, false) {
             Ok(path) => path,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -100,7 +200,11 @@ impl FsWorkspace {
             let relative = path
                 .strip_prefix(base)
                 .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "path escapes subtree"))?;
-            out.push(relative.to_string_lossy().replace('\\', "/"));
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            if self.is_hidden(&relative) {
+                continue;
+            }
+            out.push(relative);
         }
         Ok(())
     }
@@ -284,6 +388,10 @@ fn invalid_path() -> io::Error {
 
 fn invalid_data(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+fn not_found(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, message)
 }
 
 #[cfg(test)]

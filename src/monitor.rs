@@ -253,6 +253,9 @@ fn apply_in_memory(
             world.insert(dst.clone(), bytes);
             Ok(())
         }
+        // 目录不属世界（世界＝(相对路径, 字节) 的文件集合）；`rmdir` 只删空目录，
+        // 故两者在重放中是空操作，forward∘inverse 仍为恒等。
+        Command::MakeDir { .. } | Command::RemoveDir { .. } => Ok(()),
     }
 }
 
