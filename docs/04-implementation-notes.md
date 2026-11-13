@@ -39,7 +39,7 @@ bash 没有截断动词，所以没造它；链随文件增长的口子只在这
 坏行只停在该步，前序步已入链。不支持：管道、`$(…)`/反引号、变量与通配展开、`for/while/case`、函数。重定向已通用（stdout 型动词 + `>`/`>>`，改世界动词拒绝）；引号已由 `shellwords` 统一，`cat "my file.txt"` 是一个参数。`;` 只在 `echo` 行按字面收下，其他行拒绝；`if` 条件认 `[ -e|-f p ]`/`[ ! -e p ]`，另有非 bash 别名 `test`/`exists`，新脚本别用。新动词前先问 bash 有没有同名同义。
 
 **11. 注册件只留 bash 有的。**
-`restore_path` 只作内部指令供 `undo` 用，没有表面动词；bash 没有 `restore`。新加指令前先问 bash 有吗。
+`rm_undo` 只作内部指令供 `undo` 用，没有表面动词；bash 没有 `restore`。新加指令前先问 bash 有吗。
 
 **12. 本机 `%TEMP%` 对子进程不可写。**
 `cargo test` 会大面积假红，`libsqlite3-sys` 的 `cl.exe` 也 D8050；跑前把 `TEMP`/`TMP` 指到仓内目录。已坑过两次。

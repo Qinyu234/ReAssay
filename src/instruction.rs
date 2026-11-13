@@ -2,17 +2,17 @@ use crate::fs_workspace::FsWorkspace;
 use crate::record::{escape_field, unescape_field};
 use std::io;
 
-pub const FS_REDIRECT: &str = "fs.write";
-pub const FS_SED_SUBST: &str = "fs.edit";
-pub const FS_SED_INSERT: &str = "fs.insert";
-pub const FS_REDIRECT_APPEND: &str = "fs.append";
-pub const FS_RM: &str = "fs.delete_path";
-pub const FS_RM_UNDO: &str = "fs.restore_path";
-pub const FS_CP: &str = "fs.copy_path";
-pub const FS_MV: &str = "fs.move_path";
-pub const FS_MKDIR: &str = "fs.make_dir";
-pub const FS_RMDIR: &str = "fs.remove_dir";
-pub const FS_SED_DELETE: &str = "fs.delete_lines";
+pub const FS_REDIRECT: &str = "fs.redirect";
+pub const FS_SED_SUBST: &str = "fs.sed_subst";
+pub const FS_SED_INSERT: &str = "fs.sed_insert";
+pub const FS_REDIRECT_APPEND: &str = "fs.redirect_append";
+pub const FS_RM: &str = "fs.rm";
+pub const FS_RM_UNDO: &str = "fs.rm_undo";
+pub const FS_CP: &str = "fs.cp";
+pub const FS_MV: &str = "fs.mv";
+pub const FS_MKDIR: &str = "fs.mkdir";
+pub const FS_RMDIR: &str = "fs.rmdir";
+pub const FS_SED_DELETE: &str = "fs.sed_delete";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -249,7 +249,7 @@ impl Command {
                 }
                 Err(io::Error::new(
                     io::ErrorKind::Unsupported,
-                    "restore_path requires the engine object store",
+                    "rm undo needs the engine object store",
                 ))
             }
             Self::Cp { src, dst } => {
@@ -715,10 +715,10 @@ fn decode_command(value: &str) -> io::Result<Command> {
             path: fields[0].clone(),
             from: fields[1]
                 .parse()
-                .map_err(|_| invalid("bad delete_lines from"))?,
+                .map_err(|_| invalid("bad sed_delete from"))?,
             to: fields[2]
                 .parse()
-                .map_err(|_| invalid("bad delete_lines to"))?,
+                .map_err(|_| invalid("bad sed_delete to"))?,
         }),
         _ => Err(invalid("unknown instruction kind or arity")),
     }

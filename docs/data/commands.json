@@ -31,7 +31,7 @@
     { "bash": "mkdir", "family": "S", "surface": true, "implemented": true, "inverse": "rmdir", "note": "目录不在世界模型里，重放为空操作" },
     { "bash": "rmdir", "family": "S", "surface": true, "implemented": true, "inverse": "mkdir", "note": "目录不在世界模型里，重放为空操作；非空目录失败" },
     { "bash": "sed -i Nd", "family": "S", "surface": true, "implemented": true, "inverse": "在第 N-1 行后插入被删的原文" },
-    { "bash": "restore", "family": "S", "surface": false, "internal": true, "implemented": true, "inverse": "delete_path（重新隐藏）", "not_bash": true, "note": "非 bash；只供 undo 内部使用 RestorePath" },
+    { "bash": "restore", "family": "S", "surface": false, "internal": true, "implemented": true, "inverse": "rm（重新隐藏）", "not_bash": true, "note": "非 bash；只供 undo 内部使用 RmUndo" },
 
     { "bash": "vacuum", "family": "X", "surface": false, "implemented": false, "inverse": null, "not_bash": true, "note": "唯一真删；走五步危险授权（voice/handwriting/typing）" },
     { "bash": "history truncate", "family": "X", "surface": false, "implemented": true, "inverse": null, "not_bash": true, "note": "Kernel::danger_execute" },
