@@ -6,14 +6,19 @@ use crate::engine::Engine;
 use crate::instruction::Command;
 use crate::langrun::Lang;
 use crate::monitor::EventKind;
+use crate::search::GrepOptions;
 use std::io;
 
 /// `machine::parse` 接受的表面动词（含别名；`pwd`/`cd` 是解析期指令）。
 /// 这是 `complete` 等「哪些行值得交给解释器」判定的唯一来源。
+///
+/// `chmod`/`chown`/`ln` **不在这里**：它们要的是 mode 位、owner、链接，
+/// 世界模型 (path, bytes) 没有这些状态，故 `parse` 一律降级成带因由的
+/// `Unsupported`，见 [`parse_verb`]。
 pub const SURFACE_VERBS: &[&str] = &[
     "cat", "ls", "rm", "cp", "mv", "touch", "grep", "glob", "logq", "hsearch", "head", "tail",
     "wc", "diff", "sed", "mkdir", "rmdir", "rustc", "runbin", "python", "python3", "py", "node",
-    "sql", "echo", "pwd", "cd",
+    "sql", "echo", "pwd", "cd", "du", "truncate",
 ];
 
 /// `wc` 的计数选择（一次只认一种，未给则全给）。
@@ -90,6 +95,12 @@ pub enum Step {
         path: String,
         script: String,
     },
+    /// `truncate -s N`：运行期读前像，改写成前 N 字节（不足补零）。
+    /// 与 `SedInPlace` 一样 `substitute_fs` 返回 `None`，逆元仍由引擎从前像算。
+    Truncate {
+        size: u64,
+        path: String,
+    },
     Mkdir {
         path: String,
     },
@@ -115,6 +126,11 @@ pub enum Step {
         /// `None`＝当前目录（root）；`Some("a/b")`＝`ls a/b`。
         dir: Option<String>,
     },
+    /// `du [PATH]`：逐文件字节数 + total，只读。
+    Du {
+        /// `None`＝当前目录（root）；`Some("a/b")`＝`du a/b`。
+        dir: Option<String>,
+    },
     /// `CMD ... > PATH` / `>> PATH`：stdout 改写到文件，不落 log。
     /// `inner` 只会是 stdout 型动词（echo/cat/head/tail/wc/grep/glob/diff/pipe）。
     Redirect {
@@ -133,6 +149,7 @@ pub enum Step {
     Grep {
         needle: String,
         path_glob: Option<String>,
+        options: GrepOptions,
     },
     /// 当前世界路径 glob（只读）。
     Glob {
@@ -232,7 +249,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         Step::Touch { path } => Some(Command::redirect(path.clone(), Vec::new())),
         Step::Cp { src, dst } => Some(Command::cp(src.clone(), dst.clone())),
         Step::Mv { src, dst } => Some(Command::mv(src.clone(), dst.clone())),
-        Step::SedInPlace { .. } => None,
+        Step::SedInPlace { .. } | Step::Truncate { .. } => None,
         Step::Mkdir { path } => Some(Command::mkdir(path.clone())),
         Step::Rmdir { path } => Some(Command::rmdir(path.clone())),
         Step::Read { .. }
@@ -242,6 +259,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         | Step::Pwd { .. }
         | Step::Echo { .. }
         | Step::List { .. }
+        | Step::Du { .. }
         | Step::Redirect { .. }
         | Step::Pipe { .. }
         | Step::Grep { .. }
@@ -286,6 +304,7 @@ pub fn describe(step: &Step) -> (String, String) {
         Step::Rm { path } => pair("rm", path),
         Step::Touch { path } => pair("touch", path),
         Step::SedInPlace { path, script } => pair("sed -i", &format!("{script} {path}")),
+        Step::Truncate { size, path } => pair("truncate", &format!("-s {size} {path}")),
         Step::Mkdir { path } => pair("mkdir", path),
         Step::Rmdir { path } => pair("rmdir", path),
         Step::Cp { src, dst } => pair("cp", &format!("{src} {dst}")),
@@ -311,6 +330,7 @@ pub fn describe(step: &Step) -> (String, String) {
         }
         Step::Pwd { dir } => pair("pwd", dir),
         Step::List { dir } => pair("ls", dir.as_deref().unwrap_or("")),
+        Step::Du { dir } => pair("du", dir.as_deref().unwrap_or("")),
         Step::Pipe {
             source,
             filters,
@@ -327,10 +347,25 @@ pub fn describe(step: &Step) -> (String, String) {
             }
             pair("pipe", &text)
         }
-        Step::Grep { needle, path_glob } => pair(
-            "grep",
-            &format!("{needle} {}", path_glob.as_deref().unwrap_or("")),
-        ),
+        Step::Grep {
+            needle,
+            path_glob,
+            options,
+        } => {
+            let mut arg = String::new();
+            if options.ignore_case {
+                arg.push_str("-i ");
+            }
+            if options.line_numbers {
+                arg.push_str("-n ");
+            }
+            arg.push_str(needle);
+            if let Some(glob) = path_glob {
+                arg.push(' ');
+                arg.push_str(glob);
+            }
+            pair("grep", &arg)
+        }
         Step::Glob { pattern } => pair("glob", pattern),
         Step::LogQuery { needle, .. } => pair("logq", needle),
         Step::Rustc { src } => pair("rustc", src),
@@ -600,6 +635,10 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             path: p(path),
             script,
         },
+        Step::Truncate { size, path } => Step::Truncate {
+            size,
+            path: p(path),
+        },
         Step::Mkdir { path } => Step::Mkdir { path: p(path) },
         Step::Rmdir { path } => Step::Rmdir { path: p(path) },
         Step::Cp { src, dst } => Step::Cp {
@@ -632,6 +671,14 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             .filter(|dir| !dir.is_empty());
             Step::List { dir }
         }
+        Step::Du { dir } => {
+            let dir = match dir {
+                Some(dir) => Some(p(dir)),
+                None => Some(cwd.prefix.clone()),
+            }
+            .filter(|dir| !dir.is_empty());
+            Step::Du { dir }
+        }
         Step::Redirect {
             path,
             append,
@@ -650,13 +697,18 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             filters,
             tee: tee.map(p),
         },
-        Step::Grep { needle, path_glob } => Step::Grep {
+        Step::Grep {
+            needle,
+            path_glob,
+            options,
+        } => Step::Grep {
             needle,
             path_glob: Some(match path_glob {
                 Some(glob) => p(glob),
                 None => format!("{}/**", cwd.prefix),
             })
             .filter(|glob| glob != "/**"),
+            options,
         },
         Step::Glob { pattern } => Step::Glob { pattern: p(pattern) },
         Step::Rustc { src } => Step::Rustc { src: p(src) },
@@ -793,6 +845,7 @@ fn is_stdout_step(step: &Step) -> bool {
         step,
         Step::Echo { .. }
             | Step::Read { .. }
+            | Step::Du { .. }
             | Step::Head { .. }
             | Step::Wc { .. }
             | Step::Grep { .. }
@@ -967,6 +1020,7 @@ fn redirect_step(step: Step, path: String, append: bool) -> io::Result<Step> {  
         | Step::Grep { .. }
         | Step::Glob { .. }
         | Step::Diff { .. }
+        | Step::Du { .. }
         | Step::Pipe { .. } => Ok(Step::Redirect {
             path,
             append,
@@ -983,14 +1037,7 @@ fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
         "cat" => Ok(Step::Read {
             path: one_arg(args, "cat")?,
         }),
-        "ls" => match args {
-            [] => Ok(Step::List { dir: None }),
-            [arg] if arg.starts_with('-') => Err(invalid("ls flags are not intercepted yet")),
-            [arg] => Ok(Step::List {
-                dir: Some(arg.to_string()),
-            }),
-            _ => Err(invalid("ls takes at most one path")),
-        },
+        "ls" => parse_ls(args),
         "rm" => Ok(Step::Rm {
             path: one_arg(args, "rm")?,
         }),
@@ -1005,20 +1052,19 @@ fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
         "touch" => Ok(Step::Touch {
             path: one_arg(args, "touch")?,
         }),
-        "grep" => match args {
-            [needle] => Ok(Step::Grep {
-                needle: needle.to_string(),
-                path_glob: None,
-            }),
-            [needle, glob] => Ok(Step::Grep {
-                needle: needle.to_string(),
-                path_glob: Some(glob.to_string()),
-            }),
-            _ => Err(invalid("grep needs PATTERN [GLOB]")),
-        },
+        "grep" => parse_grep(args),
         "glob" => Ok(Step::Glob {
             pattern: one_arg(args, "glob")?,
         }),
+        "du" => match args {
+            [] => Ok(Step::Du { dir: None }),
+            [arg] if arg.starts_with('-') => Err(invalid("du flags are not intercepted yet")),
+            [arg] => Ok(Step::Du {
+                dir: Some(arg.to_string()),
+            }),
+            _ => Err(invalid("du takes at most one path")),
+        },
+        "truncate" => parse_truncate(args),
         // logq / hsearch：现行＝Kernel log 查询（非 timeline×世界 grep）
         "logq" | "hsearch" => {
             let Some((needle, rest)) = args.split_first() else {
@@ -1083,6 +1129,8 @@ fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
         "python" | "python3" | "py" => parse_run_lang(args, Lang::Python, verb),
         "node" => parse_run_lang(args, Lang::Node, verb),
         "echo" => Ok(echo_step(args)),
+        // 世界模型只有 (path, bytes)：mode 位、owner、链接都不在其中，不实现。
+        "chmod" | "chown" | "ln" => Err(invalid("not representable: the world is (path, bytes)")),
         "git" | "api" => Err(invalid(
             "git/api are not intercepted verbs; use External Adapter dialects later",
         )),
@@ -1091,6 +1139,119 @@ fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
         )),
         _ => Err(invalid("unknown intercepted command")),
     }
+}
+
+/// `ls [-a] [PATH]`：`-a` 是**空操作**。点开头的名字在路径解析期就被拒绝，
+/// 根本进不了世界；删除只是写不可见标记，隐藏文件按设计不可见。
+/// 所以 `-a` 不能多看见任何东西，也绝不暴露隐藏文件。
+/// `-l` 要 mode/owner/时间，世界模型没有这些位，明确拒绝而不编造。
+fn parse_ls(args: &[&str]) -> io::Result<Step> {
+    let mut dir: Option<&str> = None;
+    for arg in args {
+        if arg.starts_with('-') && arg.len() > 1 {
+            for flag in arg[1..].chars() {
+                match flag {
+                    'a' => {}
+                    'l' => {
+                        return Err(invalid(
+                            "ls -l is not representable: the world is (path, bytes)",
+                        ))
+                    }
+                    _ => return Err(invalid("ls supports only -a")),
+                }
+            }
+        } else if dir.is_none() {
+            dir = Some(arg);
+        } else {
+            return Err(invalid("ls takes at most one path"));
+        }
+    }
+    Ok(Step::List {
+        dir: dir.map(str::to_string),
+    })
+}
+
+/// `grep [-n] [-i] PATTERN [GLOB]`：开关只收 `-n`/`-i`（可合写，如 `-in`）。
+fn parse_grep(args: &[&str]) -> io::Result<Step> {
+    let mut options = GrepOptions::default();
+    let mut rest: Vec<&str> = Vec::new();
+    let mut flags_done = false;
+    for arg in args {
+        if !flags_done && arg.starts_with('-') && arg.len() > 1 {
+            for flag in arg[1..].chars() {
+                match flag {
+                    'n' => options.line_numbers = true,
+                    'i' => options.ignore_case = true,
+                    _ => return Err(invalid("grep supports only -n/-i")),
+                }
+            }
+        } else {
+            flags_done = true;
+            rest.push(arg);
+        }
+    }
+    match rest.as_slice() {
+        [needle] if !needle.is_empty() => Ok(Step::Grep {
+            needle: needle.to_string(),
+            path_glob: None,
+            options,
+        }),
+        [needle, glob] if !needle.is_empty() && !glob.is_empty() => Ok(Step::Grep {
+            needle: needle.to_string(),
+            path_glob: Some(glob.to_string()),
+            options,
+        }),
+        _ => Err(invalid("grep needs PATTERN [GLOB]")),
+    }
+}
+
+/// `truncate -s N PATH`：N 是十进制字节数，负数/非数字都是错，不回绕。
+fn parse_truncate(args: &[&str]) -> io::Result<Step> {
+    let mut size: Option<u64> = None;
+    let mut path: Option<&str> = None;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index];
+        index += 1;
+        if arg == "-s" {
+            if size.is_some() {
+                return Err(invalid("truncate -s given twice"));
+            }
+            let text = args
+                .get(index)
+                .ok_or_else(|| invalid("truncate -s needs a size"))?;
+            index += 1;
+            size = Some(parse_size(text)?);
+        } else if let Some(text) = arg.strip_prefix("-s") {
+            if size.is_some() {
+                return Err(invalid("truncate -s given twice"));
+            }
+            size = Some(parse_size(text)?);
+        } else if arg.starts_with('-') {
+            return Err(invalid("truncate supports only -s N"));
+        } else if path.is_none() {
+            path = Some(arg);
+        } else {
+            return Err(invalid("truncate needs one path"));
+        }
+    }
+    let size = size.ok_or_else(|| invalid("truncate needs -s N"))?;
+    let path = path.ok_or_else(|| invalid("truncate needs one path"))?;
+    if path.is_empty() {
+        return Err(invalid("truncate needs one path"));
+    }
+    Ok(Step::Truncate {
+        size,
+        path: path.to_string(),
+    })
+}
+
+fn parse_size(text: &str) -> io::Result<u64> {
+    if text.starts_with('-') {
+        return Err(invalid("truncate size must not be negative"));
+    }
+    text.parse::<u64>()
+        .map_err(|_| invalid("truncate -s needs a number"))
 }
 
 /// `head`/`tail`：`-n N`、`-N` 与路径；其余参数形态一律拒绝。
@@ -1382,6 +1543,27 @@ fn run_steps(
                 }
                 log.push(format!("sed\t{path}\t{script}"));
             }
+            Step::Truncate { size, path } => {
+                require_fs(caps, index)?;
+                // 前像决定逆元：引擎用 `redirect` 自己从 pre-image 算 backward。
+                let prior = engine
+                    .workspace()
+                    .read_bytes(path)
+                    .map_err(|e| (index, e))?;
+                let take = usize::try_from(*size)
+                    .map_err(|_| (index, invalid("truncate size does not fit memory")))?;
+                let next = if prior.len() >= take {
+                    prior[..take].to_vec()
+                } else {
+                    let mut padded = prior;
+                    padded.resize(take, 0);
+                    padded
+                };
+                let seq = engine
+                    .execute(Command::redirect(path, next))
+                    .map_err(|e| (index, e))?;
+                log.push(format!("truncate\t{path}\t{size}\t{seq}"));
+            }
             Step::Mkdir { path } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("mkdir\t{path}\t{seq}"));
@@ -1480,11 +1662,36 @@ fn run_steps(
                 )
                 .map_err(|e| (index, e))?;
             }
-            Step::Grep { needle, path_glob } => {
+            Step::Du { dir } => {
                 require_fs(caps, index)?;
-                let hits =
-                    crate::search::grep_workspace(engine.workspace(), needle, path_glob.as_deref())
-                        .map_err(|e| (index, e))?;
+                let (rows, total) = du_rows(engine, dir.as_deref()).map_err(|e| (index, e))?;
+                let mut rendered = String::new();
+                for (path, size) in &rows {
+                    log.push(format!("du\t{path}\t{size}"));
+                    rendered.push_str(&format!("{size}\t{path}\n"));
+                }
+                log.push(format!("du\ttotal\t{total}"));
+                rendered.push_str(&format!("total\t{total}\n"));
+                log_read(
+                    engine,
+                    &format!("du:{}", dir.as_deref().unwrap_or(".")),
+                    &rendered,
+                )
+                .map_err(|e| (index, e))?;
+            }
+            Step::Grep {
+                needle,
+                path_glob,
+                options,
+            } => {
+                require_fs(caps, index)?;
+                let hits = crate::search::grep_workspace(
+                    engine.workspace(),
+                    needle,
+                    path_glob.as_deref(),
+                    *options,
+                )
+                .map_err(|e| (index, e))?;
                 log_read(
                     engine,
                     &format!("grep:{needle}"),
@@ -1496,10 +1703,8 @@ fn run_steps(
                 } else {
                     for h in hits {
                         log.push(format!(
-                            "grep\t{needle}\t{}\t{}\t{}",
-                            h.path,
-                            h.line,
-                            h.text.replace('\t', "\\t")
+                            "grep\t{needle}\t{}",
+                            h.render(options.line_numbers).replace('\t', "\\t")
                         ));
                     }
                 }
@@ -1608,6 +1813,29 @@ fn run_steps(
     Ok(())
 }
 
+/// `du` 的行数据：可见文件按路径排序，外加合计。
+fn du_rows(engine: &Engine, dir: Option<&str>) -> io::Result<(Vec<(String, u64)>, u64)> {
+    let mut rows: Vec<(String, u64)> = Vec::new();
+    for path in capability::fs_list_under(engine, dir)? {
+        let bytes = engine.workspace().read_bytes(&path)?;
+        rows.push((path, bytes.len() as u64));
+    }
+    rows.sort_by(|left, right| left.0.cmp(&right.0));
+    let total: u64 = rows.iter().map(|(_, size)| *size).sum();
+    Ok((rows, total))
+}
+
+/// `du` 的 stdout 形状：每行 `<size>\t<path>`，末行合计。
+fn du_render(engine: &Engine, dir: Option<&str>) -> io::Result<String> {
+    let (rows, total) = du_rows(engine, dir)?;
+    let mut rendered = String::new();
+    for (path, size) in &rows {
+        rendered.push_str(&format!("{size}\t{path}\n"));
+    }
+    rendered.push_str(&format!("total\t{total}\n"));
+    Ok(rendered)
+}
+
 /// 管道求值：首段产文本，过滤器逐级变换。
 fn pipe_text(
     engine: &mut Engine,
@@ -1663,10 +1891,18 @@ fn stdout_for_redirect(
             log_read(engine, &format!("wc:{path}"), &rendered).map_err(|e| (index, e))?;
             Ok(format!("{rendered}\n"))
         }
-        Step::Grep { needle, path_glob } => {
-            let hits =
-                crate::search::grep_workspace(engine.workspace(), needle, path_glob.as_deref())
-                    .map_err(|e| (index, e))?;
+        Step::Grep {
+            needle,
+            path_glob,
+            options,
+        } => {
+            let hits = crate::search::grep_workspace(
+                engine.workspace(),
+                needle,
+                path_glob.as_deref(),
+                *options,
+            )
+            .map_err(|e| (index, e))?;
             log_read(
                 engine,
                 &format!("grep:{needle}"),
@@ -1675,7 +1911,7 @@ fn stdout_for_redirect(
             .map_err(|e| (index, e))?;
             let mut text = String::new();
             for hit in &hits {
-                text.push_str(&format!("{}:{}:{}\n", hit.path, hit.line, hit.text));
+                text.push_str(&format!("{}\n", hit.render(options.line_numbers)));
             }
             Ok(text)
         }
@@ -1709,6 +1945,16 @@ fn stdout_for_redirect(
         Step::Pipe {
             source, filters, ..
         } => pipe_text(engine, index, source, filters),
+        Step::Du { dir } => {
+            let rendered = du_render(engine, dir.as_deref()).map_err(|e| (index, e))?;
+            log_read(
+                engine,
+                &format!("du:{}", dir.as_deref().unwrap_or(".")),
+                &rendered,
+            )
+            .map_err(|e| (index, e))?;
+            Ok(rendered)
+        }
         _ => Err((index, invalid("redirect needs a stdout command"))),
     }
 }
@@ -2589,6 +2835,8 @@ mod tests {
             ("echo", "hi"),
             ("pwd", ""),
             ("cd", "sub"),
+            ("du", ""),
+            ("truncate", "-s 1 a.txt"),
         ];
         assert_eq!(samples.len(), SURFACE_VERBS.len());
         for (verb, arg) in samples {
@@ -2743,6 +2991,232 @@ mod tests {
         Ok(())
     }
 
+    /// `du` 只读：逐文件字节数（按路径排序）+ total，并写 `read/1` 证据。
+    #[test]
+    fn green_du_prints_sorted_sizes_and_total() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        run(
+            &mut engine,
+            &caps,
+            &parse("echo abc > b.txt\necho x > a.txt\nmkdir sub\necho hi > sub/c.txt\n")?,
+        )?;
+        let report = run(&mut engine, &caps, &parse("du\n")?)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(report.log.contains(&"du\ta.txt\t2".to_string()));
+        assert!(report.log.contains(&"du\tb.txt\t4".to_string()));
+        assert!(report.log.contains(&"du\tsub/c.txt\t3".to_string()));
+        assert!(report.log.contains(&"du\ttotal\t9".to_string()));
+        assert_eq!(engine.verify()?.reads, 1);
+
+        // 指定目录只统计该前缀之下。
+        let nested = run(&mut engine, &caps, &parse("du sub\n")?)?;
+        assert!(nested.ok, "report={nested:?}");
+        assert!(nested.log.contains(&"du\tsub/c.txt\t3".to_string()));
+        assert!(nested.log.contains(&"du\ttotal\t3".to_string()));
+        assert!(!nested.log.iter().any(|line| line.contains("a.txt")));
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `truncate -s N`：长文件只留前 N 字节。
+    #[test]
+    fn green_truncate_shortens_longer_file() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        run(&mut engine, &caps, &parse("echo -n abcdef > f.txt\n")?)?;
+        let report = run(&mut engine, &caps, &parse("truncate -s 3 f.txt\n")?)?;
+        assert!(report.ok, "report={report:?}");
+        assert_eq!(engine.workspace().read_bytes("f.txt")?, b"abc");
+        assert!(report
+            .log
+            .iter()
+            .any(|line| line.starts_with("truncate\tf.txt\t3\t")));
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `truncate -s N`：短文件补零到 N（bash 行为）。
+    #[test]
+    fn green_truncate_extends_shorter_file_with_zero_bytes() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        run(&mut engine, &caps, &parse("echo -n ab > f.txt\n")?)?;
+        let report = run(&mut engine, &caps, &parse("truncate -s 5 f.txt\n")?)?;
+        assert!(report.ok, "report={report:?}");
+        assert_eq!(engine.workspace().read_bytes("f.txt")?, b"ab\0\0\0");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `truncate` 的逆元来自前像：`undo` 复原原始字节。
+    #[test]
+    fn green_truncate_undo_restores_prior_bytes() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        run(&mut engine, &caps, &parse("echo abcdef > f.txt\n")?)?;
+        let report = run(&mut engine, &caps, &parse("truncate -s 2 f.txt\n")?)?;
+        assert!(report.ok, "report={report:?}");
+        assert_eq!(engine.workspace().read("f.txt")?, "ab");
+        let seq = engine
+            .records()?
+            .into_iter()
+            .filter(|record| record.kind == crate::monitor::INSTRUCTION)
+            .map(|record| record.seq)
+            .next_back()
+            .ok_or_else(|| invalid("truncate must leave an instruction record"))?;
+        engine.undo(seq)?;
+        assert_eq!(engine.workspace().read("f.txt")?, "abcdef\n");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 缺 `-s`、非数字、负数都在解析期拒绝，且理由明确。
+    #[test]
+    fn red_truncate_rejects_missing_or_bad_size() -> io::Result<()> {
+        for script in [
+            "truncate f.txt\n",
+            "truncate -s f.txt\n",
+            "truncate -s -1 f.txt\n",
+            "truncate -s abc f.txt\n",
+            "truncate -s 1\n",
+        ] {
+            assert!(only_unsupported(script), "accepted: {script}");
+        }
+        let steps = parse("truncate -s -1 f.txt\n")?;
+        match &steps[0] {
+            Step::Unsupported { reason, .. } => {
+                assert!(reason.contains("must not be negative"), "reason={reason}")
+            }
+            _ => panic!("negative size must be unsupported"),
+        }
+        Ok(())
+    }
+
+    /// `grep -n`：每条命中前缀 1 起算行号（`path:line:text`）。
+    #[test]
+    fn green_grep_dash_n_prefixes_line_numbers() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        run(
+            &mut engine,
+            &caps,
+            &parse("echo alpha > a.txt\necho beta >> a.txt\necho alpha >> a.txt\n")?,
+        )?;
+        let report = run(&mut engine, &caps, &parse("grep -n alpha a.txt\n")?)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(report
+            .log
+            .contains(&"grep\talpha\ta.txt:1:alpha".to_string()));
+        assert!(report
+            .log
+            .contains(&"grep\talpha\ta.txt:3:alpha".to_string()));
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `grep -i`：ASCII 大小写不敏感。
+    #[test]
+    fn green_grep_dash_i_is_case_insensitive() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        run(&mut engine, &caps, &parse("echo Hello > a.txt\n")?)?;
+        let report = run(&mut engine, &caps, &parse("grep -i hello a.txt\n")?)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(report.log.contains(&"grep\thello\ta.txt:Hello".to_string()));
+        let sensitive = run(&mut engine, &caps, &parse("grep hello a.txt\n")?)?;
+        assert!(sensitive.log.contains(&"grep\thello\thits=0".to_string()));
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `-n` 与 `-i` 合用，保留 glob 过滤。
+    #[test]
+    fn green_grep_dash_n_and_i_together_with_glob() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        run(
+            &mut engine,
+            &caps,
+            &parse(
+                "echo HELLO > a.txt\necho hello >> a.txt\necho hello > b.txt\necho nope > c.log\n",
+            )?,
+        )?;
+        let report = run(&mut engine, &caps, &parse("grep -in hello *.txt\n")?)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(report
+            .log
+            .contains(&"grep\thello\ta.txt:1:HELLO".to_string()));
+        assert!(report
+            .log
+            .contains(&"grep\thello\ta.txt:2:hello".to_string()));
+        assert!(report
+            .log
+            .contains(&"grep\thello\tb.txt:1:hello".to_string()));
+        assert!(
+            !report.log.iter().any(|line| line.contains("c.log")),
+            "log={:?}",
+            report.log
+        );
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `ls -a` 是空操作：世界里的名字都以点开头就被解析器拒绝，隐藏文件不可见。
+    #[test]
+    fn green_ls_dash_a_is_a_noop() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        run(&mut engine, &caps, &parse("echo x > a.txt\n")?)?;
+        let plain = run(&mut engine, &caps, &parse("ls\n")?)?;
+        let with_flag = run(&mut engine, &caps, &parse("ls -a\n")?)?;
+        assert!(plain.ok && with_flag.ok);
+        assert_eq!(plain.log, with_flag.log);
+        assert_eq!(with_flag.log, vec!["ls\ta.txt".to_string()]);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `-l` 要 mode/owner/时间，世界模型没有这些位：明确拒绝而不是编造。
+    #[test]
+    fn red_ls_dash_l_rejected_without_mode_bits() -> io::Result<()> {
+        assert!(only_unsupported("ls -l\n"));
+        assert!(only_unsupported("ls -la\n"));
+        let steps = parse("ls -l\n")?;
+        match &steps[0] {
+            Step::Unsupported { reason, .. } => assert!(
+                reason.contains("ls -l is not representable"),
+                "reason={reason}"
+            ),
+            _ => panic!("ls -l must be unsupported"),
+        }
+        Ok(())
+    }
+
+    /// `chmod`/`chown`/`ln` 拒绝的理由必须写死在 denial 里，而非「未知动词」。
+    #[test]
+    fn red_chmod_chown_ln_not_representable() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let reason = "not representable: the world is (path, bytes)";
+        for script in [
+            "chmod 755 a.txt\n",
+            "chown root a.txt\n",
+            "ln a.txt b.txt\n",
+        ] {
+            assert!(only_unsupported(script));
+            let report = run(&mut engine, &Caps::default_open(), &parse(script)?)?;
+            assert!(!report.ok, "report={report:?}");
+            assert!(
+                report.log.iter().any(|line| line.contains(reason)),
+                "log={:?}",
+                report.log
+            );
+        }
+        assert_eq!(engine.denial_count()?, 3);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
     #[test]
     fn green_logq_asks_kernel_log() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
@@ -2797,9 +3271,30 @@ mod tests {
     }
 
     /// `tee`：写文件同时把文本继续交给 stdout。
+    /// `du` 也是 stdout 型：能进管道，也能重定向到文件。
     #[test]
-    fn green_tee_writes_the_piped_text() -> io::Result<()> {
+    fn green_du_can_be_piped_and_redirected() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
+        capability::fs_write(&mut engine, "a.txt", "abc")?;
+        capability::fs_write(&mut engine, "b.txt", "de")?;
+        let steps = parse("du | wc -l\ndu > sizes.txt\n")?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(
+            report.log.iter().any(|line| line == "pipe\tlines=3\\n"),
+            "log={:?}",
+            report.log
+        );
+        assert_eq!(
+            engine.workspace().read("sizes.txt")?,
+            "3\ta.txt\n2\tb.txt\ntotal\t5\n"
+        );
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    #[test]
+    fn green_tee_writes_the_piped_text() -> io::Result<()> {        let (dir, state, mut engine) = temp_engine()?;
         let steps = parse("echo hi | tee copy.txt\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok, "report={report:?}");

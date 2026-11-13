@@ -19,7 +19,9 @@ R 族**不静默**：`cat/head/tail/wc/ls/grep/glob` 写一条 `read/1` 证据�
 
 `grep` 的「全局」＝**当前可见世界**，不是全量历史；搜索只扫可见快照。没有内容寻址对象库，`objects/` 只是无隐藏根时删除的回退。
 
-当前缺口：`du` 无；`ls -a` 等开关无；`grep -n/-i` 无。管道 `|` 已在：首段产文本、中间段只认 `cat/grep/head/tail/wc`、末级可 `tee`。
+当前缺口：`stat` 未实现；`ls -l` 因世界没有 mode 位而明确拒绝。`chmod`/`chown`/`ln` 不实现——它们要的状态不在 `(path, bytes)` 里，拒绝理由是 `not representable: the world is (path, bytes)`。
+
+已补齐：`du`、`truncate -s N`、`grep -n`/`-i`、`ls -a`、管道 `|`（首段产文本，中间段只认 `cat/grep/head/tail/wc`，末级可 `tee`）。
 
 ## 2. 写
 

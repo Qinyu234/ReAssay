@@ -15,6 +15,55 @@ pub struct GrepHit {
     pub text: String,
 }
 
+impl GrepHit {
+    /// 一行命中文本：`-n` 时带 1 起算行号（bash 的 `path:line:text`）。
+    pub fn render(&self, line_numbers: bool) -> String {
+        if line_numbers {
+            format!("{}:{}:{}", self.path, self.line, self.text)
+        } else {
+            format!("{}:{}", self.path, self.text)
+        }
+    }
+}
+
+/// `grep` 的开关：`-i` 大小写不敏感，`-n` 输出 1 起算行号。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GrepOptions {
+    pub ignore_case: bool,
+    pub line_numbers: bool,
+}
+
+/// 单行匹配；`ignore_case` 时按 ASCII 大小写不敏感。
+pub fn line_matches(needle: &str, line: &str, ignore_case: bool) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    if ignore_case {
+        contains_ascii_case_insensitive(line, needle)
+    } else {
+        line.contains(needle)
+    }
+}
+
+/// `str::contains` 的 ASCII 大小写不敏感版（无分配，口径同 `eq_ignore_ascii_case`）。
+fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
+    let hay = haystack.as_bytes();
+    let pin = needle.as_bytes();
+    pin.len() <= hay.len()
+        && hay
+            .windows(pin.len())
+            .any(|window| window.eq_ignore_ascii_case(pin))
+}
+
+/// 纯文本匹配：返回 1 起算的行号与该行原文。管道过滤器复用同一份。
+pub fn grep_text(needle: &str, text: &str, ignore_case: bool) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| line_matches(needle, line, ignore_case))
+        .map(|(index, line)| (index + 1, line.to_string()))
+        .collect()
+}
+
 /// 简单 glob：`*` / `?`；`**`＝跨段。
 pub fn glob_match(pattern: &str, path: &str) -> bool {
     glob_match_rec(pattern.as_bytes(), path.as_bytes())
@@ -91,28 +140,11 @@ pub fn glob_workspace(ws: &FsWorkspace, pattern: &str) -> io::Result<Vec<String>
     Ok(out)
 }
 
-/// 单行匹配；`ignore_case` 时按 ASCII 大小写不敏感。
-pub fn line_matches(needle: &str, line: &str, ignore_case: bool) -> bool {
-    if ignore_case {
-        line.to_lowercase().contains(&needle.to_lowercase())
-    } else {
-        line.contains(needle)
-    }
-}
-
-/// 纯文本匹配：返回 1 起算的行号与该行原文。管道过滤器复用这一份。
-pub fn grep_text(needle: &str, text: &str, ignore_case: bool) -> Vec<(usize, String)> {
-    text.lines()
-        .enumerate()
-        .filter(|(_, line)| line_matches(needle, line, ignore_case))
-        .map(|(index, line)| (index + 1, line.to_string()))
-        .collect()
-}
-
 pub fn grep_workspace(
     ws: &FsWorkspace,
     needle: &str,
     path_glob: Option<&str>,
+    options: GrepOptions,
 ) -> io::Result<Vec<GrepHit>> {
     if needle.is_empty() {
         return Err(io::Error::new(
@@ -130,16 +162,14 @@ pub fn grep_workspace(
         let Ok(body) = ws.read(&path) else {
             continue;
         };
-        for (i, line) in body.lines().enumerate() {
-            if line.contains(needle) {
-                hits.push(GrepHit {
-                    path: path.clone(),
-                    line: (i + 1) as u32,
-                    text: truncate(line, 200),
-                });
-                if hits.len() >= MAX_HITS {
-                    return Ok(hits);
-                }
+        for (line, text) in grep_text(needle, &body, options.ignore_case) {
+            hits.push(GrepHit {
+                path: path.clone(),
+                line: line as u32,
+                text: truncate(&text, 200),
+            });
+            if hits.len() >= MAX_HITS {
+                return Ok(hits);
             }
         }
     }
@@ -205,9 +235,20 @@ mod tests {
             .execute(Command::redirect("b.txt", b"gamma\n".to_vec()))
             .unwrap();
 
-        let g = grep_workspace(engine.workspace(), "hello", None).unwrap();
+        let g = grep_workspace(engine.workspace(), "hello", None, GrepOptions::default()).unwrap();
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].path, "a.txt");
+
+        // `-i` 与 `-n` 走同一份匹配器；`grep_text` 供管道过滤器复用。
+        assert!(line_matches("HELLO", "hello alpha", true));
+        assert!(!line_matches("HELLO", "hello alpha", false));
+        assert_eq!(
+            grep_text("hello", "hello alpha\nbye\nHELLO beta\n", true),
+            vec![
+                (1, "hello alpha".to_string()),
+                (3, "HELLO beta".to_string())
+            ]
+        );
 
         let paths = glob_workspace(engine.workspace(), "*.txt").unwrap();
         assert_eq!(paths, vec!["a.txt".to_string(), "b.txt".to_string()]);
