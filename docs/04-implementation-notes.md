@@ -11,7 +11,7 @@
 
 | 面 | 已有 |
 |---|---|
-| 只读 | `cat` `ls [dir]` `grep PATTERN [GLOB]` `glob` `logq` `stat` `pwd` |
+| 只读 | `cat` `ls [dir]` `grep PATTERN [PATH\|GLOB]` `glob` `head` `tail` `wc` `diff` `logq` `stat` `pwd` |
 | 写 | `echo` `echo >` `echo >>` `touch` `cp` `mv` `rm` `mkdir` `rmdir` |
 | 行级 | `sed -i s///[g]` `Nd` `Nc`（1 起算） |
 | 分支 | `if [ -e p ]; then … else … fi` |

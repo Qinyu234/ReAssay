@@ -6,6 +6,15 @@ use crate::engine::Engine;
 use crate::instruction::Command;
 use std::io;
 
+/// `wc` 的计数选择（一次只认一种，未给则全给）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WcMode {
+    All,
+    Lines,
+    Words,
+    Bytes,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cond {
     Exists(String),
@@ -106,6 +115,22 @@ pub enum Step {
         command: String,
         reason: String,
     },
+    /// `head -n N p` / `tail -n N p`。（只读）
+    Head {
+        path: String,
+        lines: u64,
+        tail: bool,
+    },
+    /// `wc [-l|-w|-c] p`。（只读）
+    Wc {
+        path: String,
+        mode: WcMode,
+    },
+    /// `diff a b`：逐行找首差，不生成补丁。（只读）
+    Diff {
+        left: String,
+        right: String,
+    },
     /// 图分支边。
     If {
         cond: Cond,
@@ -151,6 +176,9 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         Step::MakeDir { path } => Some(Command::make_dir(path.clone())),
         Step::RemoveDir { path } => Some(Command::remove_dir(path.clone())),
         Step::Read { .. }
+        | Step::Head { .. }
+        | Step::Wc { .. }
+        | Step::Diff { .. }
         | Step::Echo { .. }
         | Step::List { .. }
         | Step::Grep { .. }
@@ -414,6 +442,19 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             dst: p(dst),
         },
         Step::Read { path } => Step::Read { path: p(path) },
+        Step::Head { path, lines, tail } => Step::Head {
+            path: p(path),
+            lines,
+            tail,
+        },
+        Step::Wc { path, mode } => Step::Wc {
+            path: p(path),
+            mode,
+        },
+        Step::Diff { left, right } => Step::Diff {
+            left: p(left),
+            right: p(right),
+        },
         Step::List { dir } => {
             let dir = match dir {
                 Some(dir) => Some(p(dir)),
@@ -609,6 +650,56 @@ fn parse_action(raw: &str) -> io::Result<Step> {
             })
         }
         // reversible extras (no clean bash 1:1；仍拦截自实现)
+        "head" | "tail" => {
+            let tail = verb == "tail";
+            let mut fields = arg.split_whitespace();
+            let mut count = 10u64;
+            let mut path: Option<String> = None;
+            while let Some(field) = fields.next() {
+                if field == "-n" {
+                    let n = fields
+                        .next()
+                        .ok_or_else(|| invalid(&format!("{verb} -n needs a number")))?;
+                    count = parse_u64(n, &format!("{verb} -n"))?;
+                } else if let Some(digits) = field.strip_prefix('-') {
+                    count = parse_u64(digits, &format!("{verb} -n"))?;
+                } else if path.is_none() {
+                    path = Some(field.to_string());
+                } else {
+                    return Err(invalid(&format!("{verb} needs one path")));
+                }
+            }
+            Ok(Step::Head {
+                path: path.ok_or_else(|| invalid(&format!("{verb} needs one path")))?,
+                lines: count,
+                tail,
+            })
+        }
+        "wc" => {
+            let mut fields = arg.split_whitespace();
+            let mut mode = WcMode::All;
+            let mut path: Option<String> = None;
+            while let Some(field) = fields.next() {
+                match field {
+                    "-l" => mode = WcMode::Lines,
+                    "-w" => mode = WcMode::Words,
+                    "-c" => mode = WcMode::Bytes,
+                    _ if field.starts_with('-') => {
+                        return Err(invalid("wc supports only -l/-w/-c"))
+                    }
+                    _ if path.is_none() => path = Some(field.to_string()),
+                    _ => return Err(invalid("wc needs one path")),
+                }
+            }
+            Ok(Step::Wc {
+                path: path.ok_or_else(|| invalid("wc needs one path"))?,
+                mode,
+            })
+        }
+        "diff" => {
+            let (left, right) = two_paths(arg, "diff")?;
+            Ok(Step::Diff { left, right })
+        }
         "restore" => Ok(Step::Restore {
             path: one_path(arg, "restore")?,
         }),
@@ -892,6 +983,51 @@ fn run_steps(
             }
             Step::Echo { text } => {
                 log.push(format!("echo\t{}", text.replace('\n', "\\n")));
+            }
+            Step::Head { path, lines, tail } => {
+                require_fs(caps, index)?;
+                let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+                let all: Vec<&str> = body.lines().collect();
+                let count = (*lines as usize).min(all.len());
+                let picked = if *tail {
+                    &all[all.len() - count..]
+                } else {
+                    &all[..count]
+                };
+                log.push(format!("{}\t{path}\t{}", if *tail { "tail" } else { "head" }, picked.join("\\n")));
+            }
+            Step::Wc { path, mode } => {
+                require_fs(caps, index)?;
+                let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+                let lines = body.lines().count();
+                let words = body.split_whitespace().count();
+                let bytes = body.len();
+                let rendered = match mode {
+                    WcMode::All => format!("lines={lines}\twords={words}\tbytes={bytes}"),
+                    WcMode::Lines => format!("lines={lines}"),
+                    WcMode::Words => format!("words={words}"),
+                    WcMode::Bytes => format!("bytes={bytes}"),
+                };
+                log.push(format!("wc\t{path}\t{rendered}"));
+            }
+            Step::Diff { left, right } => {
+                require_fs(caps, index)?;
+                let a = capability::fs_read(engine, left).map_err(|e| (index, e))?;
+                let b = capability::fs_read(engine, right).map_err(|e| (index, e))?;
+                let mut differed = false;
+                let al: Vec<&str> = a.lines().collect();
+                let bl: Vec<&str> = b.lines().collect();
+                for i in 0..al.len().max(bl.len()) {
+                    let x = al.get(i).copied().unwrap_or("");
+                    let y = bl.get(i).copied().unwrap_or("");
+                    if al.get(i) != bl.get(i) {
+                        differed = true;
+                        log.push(format!("diff\t{left}\t{right}\t{}\t<{x}\t>{y}", i + 1));
+                    }
+                }
+                if !differed {
+                    log.push(format!("diff\t{left}\t{right}\tidentical"));
+                }
             }
             Step::List { dir } => {
                 require_fs(caps, index)?;
@@ -1272,6 +1408,25 @@ mod tests {
         assert!(report.ok);
         assert!(report.log.is_empty(), "log={:?}", report.log);
         assert_eq!(engine.workspace().snapshot()?, before);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `head`/`tail`/`wc`/`diff` 只读，默认行数 10（同 bash）。
+    #[test]
+    fn green_head_tail_wc_diff() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let script = "echo 1 > a.txt\necho 2 >> a.txt\necho 3 >> a.txt\necho x > b.txt\necho 2 >> b.txt\nhead a.txt\nhead -n 1 a.txt\ntail -n 2 a.txt\nwc -l a.txt\nwc a.txt\ndiff a.txt b.txt\n";
+        let report = run(&mut engine, &Caps::default_open(), &parse(script)?)?;
+        assert!(report.ok, "report={report:?}");
+        let log = &report.log;
+        assert!(log.contains(&"head\ta.txt\t1\\n2\\n3".to_string()));
+        assert!(log.contains(&"head\ta.txt\t1".to_string()));
+        assert!(log.contains(&"tail\ta.txt\t2\\n3".to_string()));
+        assert!(log.contains(&"wc\ta.txt\tlines=3".to_string()));
+        assert!(log.contains(&"wc\ta.txt\tlines=3\twords=3\tbytes=6".to_string()));
+        assert!(log.contains(&"diff\ta.txt\tb.txt\t1\t<1\t>x".to_string()));
+        assert!(log.contains(&"diff\ta.txt\tb.txt\t3\t<3\t>".to_string()));
         cleanup(&[&dir, &state]);
         Ok(())
     }
