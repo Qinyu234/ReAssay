@@ -12,6 +12,10 @@
 
 这条尺子同时决定其余一切：**在它满足之前，任何别的功能都是噪声。** A/B、model、SQL、桌面全部排在它之后。
 
+**FS 本身没有历史**——文件没有"之前"。可逆性只能来自 `events` 与 `commands` 上的 **forward/backward 配对**；算不出 backward 的写操作拒在入口。
+
+**逐条对照表见 [`03-fs-command-map.md`](03-fs-command-map.md)**（bash 指令 × 四族鉴权 × 可逆改写）。那份表是 T0 的施工图，本文只定顺序。
+
 **只做 FS**：`model` 边车、`pricing`/`greedy`、SQL 子集、`rustc`/`runbin`、`pre_substitute` 语言 compiler、`external_run` 事件全部**不进 T0**——它们不是 FS 命令。**例外**：外部工具（T0b）按"过审核 + 影子可回滚"进，不按"FS 命令"进。
 
 ## T0 体感对齐（唯一在做的事）
