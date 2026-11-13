@@ -229,7 +229,6 @@ fn exec_substituted(
     caps: &Caps,
     index: usize,
     step: &Step,
-    effects: &mut Vec<u64>,
 ) -> Result<u64, (usize, io::Error)> {
     require_fs(caps, index)?;
     let command = substitute_fs(step).ok_or_else(|| {
@@ -241,9 +240,7 @@ fn exec_substituted(
             ),
         )
     })?;
-    let seq = engine.execute(command).map_err(|e| (index, e))?;
-    effects.push(seq);
-    Ok(seq)
+    engine.execute(command).map_err(|e| (index, e))
 }
 
 /// 步骤 → (bash 动词, 参数串)。plan 表与日志共用同一套词。
@@ -1007,20 +1004,30 @@ fn parse_u64(text: &str, label: &str) -> io::Result<u64> {
 }
 
 pub fn run(engine: &mut Engine, caps: &Caps, steps: &[Step]) -> io::Result<RunReport> {
-    run_planned(engine, caps, steps).map(|(report, _)| report)
+    run_planned(engine, caps, steps, "").map(|(report, _)| report)
 }
 
-/// 同 [`run`]，并把**决策点**（if 走向、sed 命中、grep 命中、读前的世界 hash）
-/// 与每步的链 seq 写成 `plan/1` 事件，供时间旅行查表（`crate::plan`）。
+/// 同 [`run`]，并返回本次执行配发的**原子调用 id**（`{plan_id}:{ordinal}`），
+/// 供 [`crate::plan::PlanMap`] 归属；执行 seq 只留在链里，不进映射。
 pub fn run_planned(
     engine: &mut Engine,
     caps: &Caps,
     steps: &[Step],
-) -> io::Result<(RunReport, Vec<crate::plan::StepPlan>)> {
+    plan_id: &str,
+) -> io::Result<(RunReport, Vec<String>)> {
     let mut log = Vec::new();
-    let mut plan = Vec::new();
+    let mut calls = Vec::new();
     let mut ordinal = 0u64;
-    let outcome = run_steps(engine, caps, steps, &mut log, 0, &mut plan, &mut ordinal);
+    let outcome = run_steps(
+        engine,
+        caps,
+        steps,
+        &mut log,
+        0,
+        plan_id,
+        &mut ordinal,
+        &mut calls,
+    );
     match outcome {
         Ok(()) => Ok((
             RunReport {
@@ -1028,7 +1035,7 @@ pub fn run_planned(
                 stopped_at: None,
                 log,
             },
-            plan,
+            calls,
         )),
         Err((index, error)) => {
             log.push(format!("error\t{error}"));
@@ -1038,7 +1045,7 @@ pub fn run_planned(
                     stopped_at: Some(index),
                     log,
                 },
-                plan,
+                calls,
             ))
         }
     }
@@ -1050,44 +1057,22 @@ fn run_steps(
     steps: &[Step],
     log: &mut Vec<String>,
     base: usize,
-    plan: &mut Vec<crate::plan::StepPlan>,
+    plan_id: &str,
     ordinal: &mut u64,
+    calls: &mut Vec<String>,
 ) -> Result<(), (usize, io::Error)> {
     for (offset, step) in steps.iter().enumerate() {
         let index = base + offset;
         *ordinal += 1;
-        let path = if base == 0 {
-            offset.to_string()
-        } else {
-            format!("{base}.{offset}")
-        };
-        let mut effects: Vec<u64> = Vec::new();
-        let mut decision = String::from("-");
-        // 决策的输入是「执行前的世界」：只读/分支/`sed` 要留下它，写入步不需要。
-        let world_before = if wants_world_before(step) {
-            crate::plan::world_hash(engine.workspace()).unwrap_or_else(|_| "-".to_string())
-        } else {
-            "-".to_string()
-        };
-        // 先占位再执行：`if` 的子步在递归里追加，父步必须排在前面。
-        let (verb, argv) = describe(step);
-        let slot = plan.len();
-        plan.push(crate::plan::StepPlan {
-            ordinal: *ordinal,
-            path,
-            verb,
-            argv,
-            world_before,
-            decision: String::from("-"),
-            effects: Vec::new(),
-        });
+        // 分解器配发的 id：失败也算一次 forward，故先记后执行。
+        calls.push(format!("{plan_id}:{ordinal}"));
         match step {
             Step::Write { path, .. } => {
-                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("write\t{path}\t{seq}"));
             }
             Step::Append { path, .. } => {
-                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("append\t{path}\t{seq}"));
             }
             Step::Redirect {
@@ -1095,7 +1080,7 @@ fn run_steps(
                 append,
                 inner,
             } => {
-                let text = stdout_for_redirect(engine, index, inner, &mut decision)?;
+                let text = stdout_for_redirect(engine, index, inner)?;
                 // stdout 只改去向：把命令文本包成 Write/Append，再照常入链。
                 let target = if *append {
                     Step::Append {
@@ -1108,22 +1093,22 @@ fn run_steps(
                         content: text,
                     }
                 };
-                let seq = exec_substituted(engine, caps, index, &target, &mut effects)?;
+                let seq = exec_substituted(engine, caps, index, &target)?;
                 log.push(format!(
                     "{}\t{path}\t{seq}",
                     if *append { "append" } else { "write" }
                 ));
             }
             Step::Edit { path, from, to, .. } => {
-                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("edit\t{path}\t{from}\t{to}\t{seq}"));
             }
             Step::Insert { path, after, .. } => {
-                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("insert\t{path}\t{after}\t{seq}"));
             }
             Step::Delete { path } => {
-                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("rm\t{path}\t{seq}"));
             }
             Step::Touch { path } => {
@@ -1131,7 +1116,7 @@ fn run_steps(
                 if capability::fs_exists(engine, path).map_err(|e| (index, e))? {
                     log.push(format!("touch\t{path}\tnoop"));
                 } else {
-                    let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                    let seq = exec_substituted(engine, caps, index, step)?;
                     log.push(format!("touch\t{path}\t{seq}"));
                 }
             }
@@ -1139,31 +1124,25 @@ fn run_steps(
                 require_fs(caps, index)?;
                 let commands = crate::sedscript::commands(engine.workspace(), path, script)
                     .map_err(|e| (index, e))?;
-                let mut lines = Vec::new();
                 for command in commands {
-                    if let Command::Edit { from, .. } = &command {
-                        lines.push(from.to_string());
-                    }
-                    let seq = engine.execute(command).map_err(|e| (index, e))?;
-                    effects.push(seq);
+                    engine.execute(command).map_err(|e| (index, e))?;
                 }
-                decision = format!("sed=lines:{}", lines.join(","));
                 log.push(format!("sed\t{path}\t{script}"));
             }
             Step::MakeDir { path } => {
-                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("mkdir\t{path}\t{seq}"));
             }
             Step::RemoveDir { path } => {
-                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("rmdir\t{path}\t{seq}"));
             }
             Step::Copy { src, dst } => {
-                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("cp\t{src}\t{dst}\t{seq}"));
             }
             Step::Move { src, dst } => {
-                let seq = exec_substituted(engine, caps, index, step, &mut effects)?;
+                let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("mv\t{src}\t{dst}\t{seq}"));
             }
             Step::Read { path } => {
@@ -1188,9 +1167,17 @@ fn run_steps(
                 } else {
                     &all[..count]
                 };
-                log.push(format!("{}\t{path}\t{}", if *tail { "tail" } else { "head" }, picked.join("\\n")));
-                log_read(engine, &format!("{}:{path}", if *tail { "tail" } else { "head" }), &picked.join("\n"))
-                    .map_err(|e| (index, e))?;
+                log.push(format!(
+                    "{}\t{path}\t{}",
+                    if *tail { "tail" } else { "head" },
+                    picked.join("\\n")
+                ));
+                log_read(
+                    engine,
+                    &format!("{}:{path}", if *tail { "tail" } else { "head" }),
+                    &picked.join("\n"),
+                )
+                .map_err(|e| (index, e))?;
             }
             Step::Wc { path, mode } => {
                 require_fs(caps, index)?;
@@ -1233,17 +1220,24 @@ fn run_steps(
                 let paths = capability::fs_list_under(engine, dir.as_deref())
                     .map_err(|e| (index, e))?;
                 log.push(format!("ls\t{}", paths.join(",")));
-                log_read(engine, &format!("ls:{}", dir.as_deref().unwrap_or(".")), &paths.join(","))
-                    .map_err(|e| (index, e))?;
+                log_read(
+                    engine,
+                    &format!("ls:{}", dir.as_deref().unwrap_or(".")),
+                    &paths.join(","),
+                )
+                .map_err(|e| (index, e))?;
             }
             Step::Grep { needle, path_glob } => {
                 require_fs(caps, index)?;
                 let hits =
                     crate::search::grep_workspace(engine.workspace(), needle, path_glob.as_deref())
                         .map_err(|e| (index, e))?;
-                decision = format!("grep=hits:{}", hits.len());
-                log_read(engine, &format!("grep:{needle}"), &format!("hits={}", hits.len()))
-                    .map_err(|e| (index, e))?;
+                log_read(
+                    engine,
+                    &format!("grep:{needle}"),
+                    &format!("hits={}", hits.len()),
+                )
+                .map_err(|e| (index, e))?;
                 if hits.is_empty() {
                     log.push(format!("grep\t{needle}\thits=0"));
                 } else {
@@ -1304,8 +1298,6 @@ fn run_steps(
                         let seq = engine
                             .record_denial(&attempt, &error.to_string())
                             .map_err(|e| (index, e))?;
-                        decision = format!("denied@{seq}");
-                        plan[slot].decision = decision;
                         return Err((index, invalid(&format!("denied at {seq}: {error}"))));
                     }
                 };
@@ -1315,8 +1307,6 @@ fn run_steps(
                     let seq = engine
                         .record_denial(&attempt, &reason)
                         .map_err(|e| (index, e))?;
-                    decision = format!("denied@{seq}");
-                    plan[slot].decision = decision;
                     return Err((index, invalid(&format!("denied at {seq}: {reason}"))));
                 }
                 let (exit, rendered) =
@@ -1328,7 +1318,6 @@ fn run_steps(
             Step::SafeSql { stmt } => {
                 require_sql(caps, index)?;
                 let seq = engine.exec_safe_sql(stmt, None).map_err(|e| (index, e))?;
-                effects.push(seq);
                 log.push(format!(
                     "sql\t{}\t{}",
                     crate::sql_subset::render(stmt).replace('\n', "\\n"),
@@ -1343,8 +1332,6 @@ fn run_steps(
                 let seq = engine
                     .record_denial(command, reason)
                     .map_err(|e| (index, e))?;
-                decision = format!("denied@{seq}");
-                plan[slot].decision = decision;
                 return Err((
                     index,
                     invalid(&format!("line {line}: denied at {seq}: {reason}")),
@@ -1357,37 +1344,15 @@ fn run_steps(
             } => {
                 let pass = eval_cond(engine, cond).map_err(|e| (index, e))?;
                 log.push(format!("if\t{}\t{pass}", cond_label(cond)));
-                decision = format!("if={}", if pass { "then" } else { "else" });
                 if pass {
-                    run_steps(engine, caps, then_body, log, index, plan, ordinal)?;
+                    run_steps(engine, caps, then_body, log, index, plan_id, ordinal, calls)?;
                 } else {
-                    run_steps(engine, caps, else_body, log, index, plan, ordinal)?;
+                    run_steps(engine, caps, else_body, log, index, plan_id, ordinal, calls)?;
                 }
             }
         }
-        plan[slot].decision = decision;
-        plan[slot].effects = effects;
     }
     Ok(())
-}
-
-/// 这一步是否以「执行前的世界」作决策输入（plan 的 `world_before`）。
-fn wants_world_before(step: &Step) -> bool {
-    match step {
-        Step::Read { .. }
-        | Step::Head { .. }
-        | Step::Wc { .. }
-        | Step::Diff { .. }
-        | Step::List { .. }
-        | Step::Grep { .. }
-        | Step::Glob { .. }
-        | Step::LogQuery { .. }
-        | Step::SedInPlace { .. }
-        | Step::RunLang { .. }
-        | Step::If { .. } => true,
-        Step::Redirect { inner, .. } => wants_world_before(inner),
-        _ => false,
-    }
 }
 
 /// 重定向时命令的 stdout 文本：只读证据照样入链，只是不落 log。
@@ -1395,7 +1360,6 @@ fn stdout_for_redirect(
     engine: &mut Engine,
     index: usize,
     step: &Step,
-    decision: &mut String,
 ) -> Result<String, (usize, io::Error)> {
     match step {
         Step::Echo { text } => Ok(text.clone()),
@@ -1436,7 +1400,6 @@ fn stdout_for_redirect(
             let hits =
                 crate::search::grep_workspace(engine.workspace(), needle, path_glob.as_deref())
                     .map_err(|e| (index, e))?;
-            *decision = format!("grep=hits:{}", hits.len());
             log_read(
                 engine,
                 &format!("grep:{needle}"),

@@ -32,13 +32,8 @@ pub fn message(engine: &mut Engine, req: &MessageRequest) -> io::Result<MessageR
 
 pub fn run_script(engine: &mut Engine, caps: &Caps, script: &str) -> io::Result<RunReport> {
     let steps = machine::parse(script)?;
-    let compiled = crate::plan::compile(script)?;
-    crate::plan::record_header(engine, &compiled)?;
-    let (report, executed) = machine::run_planned(engine, caps, &steps)?;
-    for step in &executed {
-        crate::plan::record_step(engine, step)?;
-    }
-    Ok(report)
+    let plan_id = crate::plan::plan_id(script);
+    machine::run_planned(engine, caps, &steps, &plan_id).map(|(report, _calls)| report)
 }
 
 pub fn open_caps_from_list(names: &[&str]) -> io::Result<Caps> {
