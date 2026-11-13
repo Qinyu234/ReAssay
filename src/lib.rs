@@ -27,6 +27,7 @@ pub mod machine;
 pub mod mcp;
 pub mod message;
 pub mod monitor;
+pub mod order;
 pub mod plan;
 pub mod record;
 pub mod search;

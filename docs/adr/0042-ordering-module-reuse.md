@@ -4,7 +4,7 @@
 
 ## 结论
 
-**BUILD**：约 350 行实现 + 200 行测试；运行时依赖仍为 0；新增一个 dev-dependency `proptest`。
+**BUILD**：运行时依赖仍为 0；测试用仓内 LCG fuzz，**不引入** dev-dependency（原计划 `proptest`，实现时判定不必要——现有 `fuzz_*` 测法已够）。
 
 ## 分部件
 
@@ -12,8 +12,8 @@
 |---|---|---|
 | 逆元回滚 | **REUSE** | 本仓 `Command::inverse`、`encode_pair`、`kernel/reverse.rs` 的复验已够；`inverse=None` 即 `Unverifiable`，鉴权仍在 [`0034`](0034-dangerous-operation-auth.md) 五步门内 |
 | 可交换表 | **BUILD** | 检索无「文件系统操作可交换矩阵」的发布物或数据集；CRDT/OT 文献只给证明条件、不给表 |
-| swap 测试 | **BUILD** | 快照 → fwd(a)、fwd(b)、inv(a)、inv(b) → 哈希比前像；任何 apply 错误即「不可交换」 |
-| 测试期验证 | **REUSE proptest（仅 dev）** | 见下方拒绝清单 |
+| swap 测试 | **BUILD** | 两个世界各跑一种顺序比终态，再各自逆序撤销回前像；任何 apply 错误即「不可交换」 |
+| 测试期验证 | **REUSE 仓内 LCG fuzz** | `proptest` 不引入；见下方拒绝清单 |
 | 排序 | **BUILD**（约 40 行 Kahn + 堆） | `petgraph`/`daggy` 只为 toposort 引运行期依赖，与空 `[dependencies]` 冲突 |
 
 ## 硬约束
@@ -22,6 +22,17 @@
 - 行级逆元（`sed -i` 的 `Nd`/`Nc` 类）在同路径上会让 swap 测试**假失败**：一律判「不可交换」，保守即正确（同 [`0041a`](0041a-grammar-vs-atoms.md)）。
 - `AtomCall.inverse` 必须在 plan 时对着 swap 测试所用的**同一前像**物化——`inverse` 依赖前像，不能延迟到执行。
 - `order()` 无法证明即退回串行：串行按 τ 执行永远正确，模块是优化，唯一失败模式是静默重排。
+
+## 实现后修正：只「撤销回前像」不够
+
+[`0041a`](0041a-grammar-vs-atoms.md) 记的朴素检验是「把顺序调回去验证一遍」。实测这个**单独不够**：前像为空文件时，两次写同一路径再依次删掉，世界同样「回到前像」，丢失更新被漏判成可交换。
+
+现行 swap 测试因此是两条：
+
+1. `a;b` 的终态必须等于 `b;a` 的终态；
+2. 两种顺序各自按逆序撤销都要回到前像（可逆性不能因并发而丢）。
+
+两条都过才算可交换。首条直接就是可交换性的定义，第二条才是 0041a 的原式。
 
 ## 测试期候选的拒绝理由
 
