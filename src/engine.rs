@@ -2,7 +2,7 @@
 //! 主路径：`execute` / `exec_safe_sql` 经 Kernel `gate_instruction` + Bus（HLC）再入世界（ROADMAP P4）。
 
 use crate::fs_workspace::FsWorkspace;
-use crate::instruction::{decode_pair, Command, Registry};
+use crate::instruction::{decode_pair, Command, KindSet};
 use crate::kernel::{Endpoint, Kernel};
 #[cfg(test)]
 use crate::monitor::DENIAL;
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 pub struct Engine {
     workspace: FsWorkspace,
-    registry: Registry,
+    kinds: KindSet,
     monitor: Monitor,
     state_root: PathBuf,
     sql: Option<Box<dyn ProfileSqlExec>>,
@@ -32,7 +32,7 @@ impl Engine {
         let kernel = Kernel::open(&state, "engine");
         Ok(Self {
             workspace,
-            registry: Registry::standard(),
+            kinds: KindSet::standard(),
             monitor,
             state_root: state,
             sql: None,
@@ -57,16 +57,16 @@ impl Engine {
     }
 
     #[cfg(test)]
-    pub fn with_registry(
+    pub fn with_kinds(
         workspace: FsWorkspace,
-        registry: Registry,
+        kinds: KindSet,
         monitor: Monitor,
         state_root: PathBuf,
     ) -> Self {
         let kernel = Kernel::open(&state_root, "engine-test");
         Self {
             workspace,
-            registry,
+            kinds,
             monitor,
             state_root,
             sql: None,
@@ -97,10 +97,10 @@ impl Engine {
         &self.monitor
     }
 
-    /// FS 指令：Registry 文法门 + Kernel Protected 门 + Bus/HLC，再写世界与 log。
+    /// FS 指令：KindSet 文法门 + Kernel Protected 门 + Bus/HLC，再写世界与 log。
     pub fn execute(&mut self, command: Command) -> io::Result<u64> {
         self.admit_protected("fs", Endpoint::Fs, "instruction/execute", command.path())?;
-        if let Err(error) = self.registry.admit(&command) {
+        if let Err(error) = self.kinds.admits(&command) {
             return Err(self.deny(command.path(), error));
         }
 
@@ -301,10 +301,10 @@ mod tests {
         (dir, state)
     }
 
-    fn engine(dir: &Path, state: &Path, registry: Registry) -> Engine {
+    fn engine(dir: &Path, state: &Path, kinds: KindSet) -> Engine {
         let workspace = FsWorkspace::open(dir).unwrap();
         let monitor = Monitor::open(state).unwrap();
-        Engine::with_registry(workspace, registry, monitor, state.to_path_buf())
+        Engine::with_kinds(workspace, kinds, monitor, state.to_path_buf())
     }
 
     /// 构建产物**不豁免**：`target/` 也是世界的一部分，写入照常入链，
@@ -312,7 +312,7 @@ mod tests {
     #[test]
     fn build_outputs_are_tracked_like_any_other_path() {
         let (dir, state) = temp_dirs();
-        let mut engine = engine(&dir, &state, Registry::standard());
+        let mut engine = engine(&dir, &state, KindSet::standard());
         engine
             .execute(Command::redirect("src.txt", b"code".to_vec()))
             .unwrap();
@@ -334,7 +334,7 @@ mod tests {
     #[test]
     fn execute_undo_and_replay_are_consistent() {
         let (dir, state) = temp_dirs();
-        let mut engine = engine(&dir, &state, Registry::standard());
+        let mut engine = engine(&dir, &state, KindSet::standard());
         engine
             .execute(Command::redirect("f.txt", b"one".to_vec()))
             .unwrap();
@@ -363,7 +363,7 @@ mod tests {
     #[test]
     fn execute_goes_through_kernel_bus_with_hlc() {
         let (dir, state) = temp_dirs();
-        let mut engine = engine(&dir, &state, Registry::standard());
+        let mut engine = engine(&dir, &state, KindSet::standard());
         assert_eq!(engine.kernel().bus.len(), 0);
         engine
             .execute(Command::redirect("k.txt", b"gated".to_vec()))
@@ -378,7 +378,7 @@ mod tests {
     #[test]
     fn undo_of_delete_restores_the_file() {
         let (dir, state) = temp_dirs();
-        let mut engine = engine(&dir, &state, Registry::standard());
+        let mut engine = engine(&dir, &state, KindSet::standard());
         engine
             .execute(Command::redirect("a.bin", vec![0, 255, 9]))
             .unwrap();
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn delete_and_restore_round_trip_keeps_bytes() {
         let (dir, state) = temp_dirs();
-        let mut engine = engine(&dir, &state, Registry::standard());
+        let mut engine = engine(&dir, &state, KindSet::standard());
         engine
             .execute(Command::redirect("note.txt", b"keep me".to_vec()))
             .unwrap();
@@ -413,7 +413,7 @@ mod tests {
     #[test]
     fn edit_insert_append_are_invertible() {
         let (dir, state) = temp_dirs();
-        let mut engine = engine(&dir, &state, Registry::standard());
+        let mut engine = engine(&dir, &state, KindSet::standard());
         engine
             .execute(Command::redirect("f.txt", b"a\nb\nc\n".to_vec()))
             .unwrap();
@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn copy_and_move_preserve_world() {
         let (dir, state) = temp_dirs();
-        let mut engine = engine(&dir, &state, Registry::standard());
+        let mut engine = engine(&dir, &state, KindSet::standard());
         engine
             .execute(Command::redirect("src.bin", vec![1, 2, 3]))
             .unwrap();
@@ -472,7 +472,7 @@ mod tests {
     #[test]
     fn unregistered_instruction_is_denied_and_recorded() {
         let (dir, state) = temp_dirs();
-        let mut engine = engine(&dir, &state, Registry::empty());
+        let mut engine = engine(&dir, &state, KindSet::empty());
         assert!(engine
             .execute(Command::redirect("f.txt", b"x".to_vec()))
             .is_err());
@@ -500,7 +500,7 @@ mod tests {
     #[test]
     fn missing_delete_target_is_denied_not_guessed() {
         let (dir, state) = temp_dirs();
-        let mut engine = engine(&dir, &state, Registry::standard());
+        let mut engine = engine(&dir, &state, KindSet::standard());
         assert!(engine.execute(Command::rm("absent.txt")).is_err());
         assert_eq!(engine.denial_count().unwrap(), 1);
         assert!(engine.verify().unwrap().matched);

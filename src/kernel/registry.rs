@@ -1,221 +1,209 @@
-//! 注册件：Protected Zone（Full Contract）· External Zone（Event Only）。
+//! 服务注册：**角色决定权利**。
+//!
+//! 注册的不是行为，是一条声明。所以这张表能做的事只有一件：**校验**。
+//! 以前每个字段都能随便填（zone、class、contract 三套枚举各说各的），
+//! 现在只留一个 [`Role`]，其余权利从角色推导，填不出角色允许的东西就拒。
 
 use crate::capability::Capability;
 use crate::kernel::bus::Endpoint;
 use std::collections::BTreeMap;
 use std::io;
 
-/// 分区：受保护 vs 外部扩展。
+/// 能被注册的角色。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Zone {
-    Protected,
-    External,
+pub enum Role {
+    /// 内核自身：不占服务槽，不能注册第二个。
+    Kernel,
+    /// **原语**：能写世界。必须交出成对写入，且可重放。
+    Primitive,
+    /// **适配器**：把外部动作换成原语的操作。**无写权**。
+    Adapter,
+    /// **端点**：只能发事件。
+    Endpoint,
 }
 
-impl Zone {
+/// 角色推出来的权利。注册时按角色填死，不允许自由搭配。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rights {
+    /// 能否把字节写进世界。
+    pub write_world: bool,
+    /// 能否产出指令（适配器产指令但不执行，故与原语分开）。
+    pub emit_instruction: bool,
+    /// 能否发事件。
+    pub emit_event: bool,
+}
+
+impl Role {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Protected => "protected",
-            Self::External => "external",
+            Self::Kernel => "kernel",
+            Self::Primitive => "primitive",
+            Self::Adapter => "adapter",
+            Self::Endpoint => "endpoint",
+        }
+    }
+
+    pub fn rights(self) -> Rights {
+        match self {
+            Self::Kernel => Rights {
+                write_world: false,
+                emit_instruction: false,
+                emit_event: true,
+            },
+            Self::Primitive => Rights {
+                write_world: true,
+                emit_instruction: true,
+                emit_event: true,
+            },
+            Self::Adapter => Rights {
+                write_world: false,
+                emit_instruction: true,
+                emit_event: true,
+            },
+            Self::Endpoint => Rights {
+                write_world: false,
+                emit_instruction: false,
+                emit_event: true,
+            },
+        }
+    }
+
+    /// 该角色允许持有的能力。越界即拒——这是「不许随便填 caps」的那条线。
+    pub fn allows_capability(self, capability: Capability) -> bool {
+        match self {
+            Self::Kernel => false,
+            Self::Primitive => matches!(
+                capability,
+                Capability::Fs | Capability::Sql | Capability::Rust
+            ),
+            Self::Adapter => matches!(
+                capability,
+                Capability::Fs | Capability::Sql | Capability::Rust
+            ),
+            Self::Endpoint => matches!(capability, Capability::Model),
         }
     }
 }
 
-/// 协议义务。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ContractPolicy {
-    /// instruction + event + denial + 可逆/恢复（FS / SQL）。
-    Full,
-    /// 仅强制 event（及必要 denial）；instruction log 按需。
-    EventOnly,
-}
-
-impl ContractPolicy {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Full => "full",
-            Self::EventOnly => "event_only",
-        }
-    }
-
-    pub fn allows_instruction(self) -> bool {
-        matches!(self, Self::Full)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModuleClass {
-    /// Kernel 元层（不占 Zone 槽）。
-    Meta,
-    /// Protected Zone 服务
-    ProtectedService,
-    /// External Zone 服务
-    ExternalService,
-}
-
+/// 一条注册：谁 + 什么角色 + 哪些能力 + 走哪个端点。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModuleReg {
+pub struct Service {
     pub id: String,
-    pub class: ModuleClass,
-    pub zone: Option<Zone>,
-    pub contract: ContractPolicy,
+    pub role: Role,
     pub endpoint: Endpoint,
     pub caps: Vec<Capability>,
     pub notes: String,
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct MetaRegistry {
-    modules: BTreeMap<String, ModuleReg>,
+pub struct ServiceTable {
+    services: BTreeMap<String, Service>,
 }
 
-impl MetaRegistry {
-    /// 预置图：
-    /// ```text
-    /// Kernel — Registry/Auth/HLC · Event/Reversibility · Validation/TimeTravel
-    ///    ├── Protected: FS · SQL     (Full Contract)
-    ///    └── External:  Emitter · Listener  (Event Only)
-    /// ```
+impl ServiceTable {
     pub fn bootstrap() -> Self {
-        let mut r = Self::default();
-        let _ = r.register(ModuleReg {
+        let mut table = Self::default();
+        table.register(Service {
             id: "kernel".into(),
-            class: ModuleClass::Meta,
-            zone: None,
-            contract: ContractPolicy::Full,
+            role: Role::Kernel,
             endpoint: Endpoint::Kernel,
             caps: vec![],
             notes: "control+validation; log≠fs; registry/auth/hlc/event/reverse/timetravel".into(),
-        });
-        let _ = r.register_protected(
-            "fs",
-            Endpoint::Fs,
-            vec![Capability::Fs, Capability::Rust],
-            "entity primitive; graph SM + instruction substitution; data/fs",
-        );
-        let _ = r.register_protected(
-            "sql",
-            Endpoint::Sql,
-            vec![Capability::Sql],
-            "entity primitive; sql family+subset; data/sql; sqlite|pgsql",
-        );
-        let _ = r.register_external(
-            "emitter",
-            Endpoint::Emitter,
-            vec![Capability::Model],
-            "external emit → event required",
-        );
-        let _ = r.register_external(
-            "listener",
-            Endpoint::Listener,
-            vec![],
-            "external listen; event only contract",
-        );
-        for reg in crate::kernel::compilers::compiler_regs() {
-            let _ = r.register(reg);
-        }
-        r
-    }
-
-    pub fn register_protected(
-        &mut self,
-        id: impl Into<String>,
-        endpoint: Endpoint,
-        caps: Vec<Capability>,
-        notes: impl Into<String>,
-    ) -> io::Result<()> {
-        self.register(ModuleReg {
-            id: id.into(),
-            class: ModuleClass::ProtectedService,
-            zone: Some(Zone::Protected),
-            contract: ContractPolicy::Full,
-            endpoint,
-            caps,
-            notes: notes.into(),
         })
-    }
-
-    pub fn register_external(
-        &mut self,
-        id: impl Into<String>,
-        endpoint: Endpoint,
-        caps: Vec<Capability>,
-        notes: impl Into<String>,
-    ) -> io::Result<()> {
-        self.register(ModuleReg {
-            id: id.into(),
-            class: ModuleClass::ExternalService,
-            zone: Some(Zone::External),
-            contract: ContractPolicy::EventOnly,
-            endpoint,
-            caps,
-            notes: notes.into(),
+        .expect("bootstrap entries must be valid");
+        table.register(Service {
+            id: "fs".into(),
+            role: Role::Primitive,
+            endpoint: Endpoint::Fs,
+            caps: vec![Capability::Fs, Capability::Rust],
+            notes: "entity primitive; graph SM + instruction substitution; data/fs".into(),
         })
+        .expect("bootstrap entries must be valid");
+        table.register(Service {
+            id: "sql".into(),
+            role: Role::Primitive,
+            endpoint: Endpoint::Sql,
+            caps: vec![Capability::Sql],
+            notes: "entity primitive; sql family+subset; data/sql; sqlite|pgsql".into(),
+        })
+        .expect("bootstrap entries must be valid");
+        table.register(Service {
+            id: "emitter".into(),
+            role: Role::Endpoint,
+            endpoint: Endpoint::Emitter,
+            caps: vec![Capability::Model],
+            notes: "external emit → event required".into(),
+        })
+        .expect("bootstrap entries must be valid");
+        table.register(Service {
+            id: "listener".into(),
+            role: Role::Endpoint,
+            endpoint: Endpoint::Listener,
+            caps: vec![],
+            notes: "external listen; event only".into(),
+        })
+        .expect("bootstrap entries must be valid");
+        for service in crate::kernel::compilers::compiler_services() {
+            table
+                .register(service)
+                .expect("bootstrap entries must be valid");
+        }
+        table
     }
 
-    pub fn register(&mut self, reg: ModuleReg) -> io::Result<()> {
-        if reg.id.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "module id required",
-            ));
+    /// 注册的唯一入口。角色、能力、id 三者在这里一次性校验。
+    pub fn register(&mut self, service: Service) -> io::Result<()> {
+        if service.id.is_empty() {
+            return Err(invalid("service id required"));
         }
-        if let Some(Zone::Protected) = reg.zone {
-            if reg.contract != ContractPolicy::Full {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "protected zone requires Full contract",
-                ));
-            }
-        }
-        if let Some(Zone::External) = reg.zone {
-            if reg.contract != ContractPolicy::EventOnly {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "external zone requires EventOnly contract",
-                ));
-            }
-        }
-        if self.modules.contains_key(&reg.id) {
+        if self.services.contains_key(&service.id) {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                format!("module {} already registered", reg.id),
+                format!("service {} already registered", service.id),
             ));
         }
-        self.modules.insert(reg.id.clone(), reg);
+        if service.role == Role::Kernel && !self.services.is_empty() {
+            return Err(invalid("kernel is registered exactly once"));
+        }
+        for capability in &service.caps {
+            if !service.role.allows_capability(*capability) {
+                return Err(invalid(&format!(
+                    "role {} may not hold capability {}",
+                    service.role.as_str(),
+                    capability.as_str()
+                )));
+            }
+        }
+        self.services.insert(service.id.clone(), service);
         Ok(())
     }
 
-    pub fn get(&self, id: &str) -> Option<&ModuleReg> {
-        self.modules.get(id)
+    pub fn get(&self, id: &str) -> Option<&Service> {
+        self.services.get(id)
     }
 
-    pub fn protected(&self) -> impl Iterator<Item = &ModuleReg> {
-        self.modules
-            .values()
-            .filter(|m| m.zone == Some(Zone::Protected))
+    pub fn role(&self, id: &str) -> Option<Role> {
+        self.get(id).map(|service| service.role)
     }
 
-    pub fn external(&self) -> impl Iterator<Item = &ModuleReg> {
-        self.modules
-            .values()
-            .filter(|m| m.zone == Some(Zone::External))
+    pub fn of_role(&self, role: Role) -> impl Iterator<Item = &Service> {
+        self.services.values().filter(move |s| s.role == role)
     }
 
-    /// 兼容旧名：受保护服务。
-    pub fn worlds(&self) -> impl Iterator<Item = &ModuleReg> {
-        self.protected()
-    }
-
+    /// 只有角色权利允许产出指令的服务，才准写 `instruction` 记录。
     pub fn allows_instruction(&self, id: &str) -> bool {
-        self.get(id)
-            .map(|m| m.contract.allows_instruction())
+        self.role(id)
+            .map(|role| role.rights().emit_instruction)
             .unwrap_or(false)
     }
 
-    pub fn list(&self) -> impl Iterator<Item = &ModuleReg> {
-        self.modules.values()
+    pub fn list(&self) -> impl Iterator<Item = &Service> {
+        self.services.values()
     }
+}
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.to_string())
 }
 
 #[cfg(test)]
@@ -223,33 +211,59 @@ mod tests {
     use super::*;
 
     #[test]
-    fn green_bootstrap_zones_and_contracts() {
-        let r = MetaRegistry::bootstrap();
-        let prot: Vec<_> = r.protected().map(|m| m.id.as_str()).collect();
-        assert!(prot.contains(&"fs") && prot.contains(&"sql"));
+    fn green_bootstrap_roles_and_rights() {
+        let table = ServiceTable::bootstrap();
+        assert_eq!(table.role("fs"), Some(Role::Primitive));
+        assert_eq!(table.role("sql"), Some(Role::Primitive));
         for id in ["compiler.rust", "compiler.go", "compiler.py", "compiler.ts"] {
-            assert!(prot.contains(&id), "missing {id}");
-            assert!(r.allows_instruction(id));
+            assert_eq!(table.role(id), Some(Role::Adapter), "missing {id}");
         }
-        let ext: Vec<_> = r.external().map(|m| m.id.as_str()).collect();
-        assert_eq!(ext, vec!["emitter", "listener"]);
-        assert!(!r.allows_instruction("emitter"));
+        assert_eq!(table.of_role(Role::Endpoint).count(), 2);
+        assert!(table.allows_instruction("fs"));
+        assert!(table.allows_instruction("compiler.rust"));
+        assert!(!table.allows_instruction("emitter"));
+        assert!(!table.allows_instruction("listener"));
     }
 
     #[test]
-    fn red_protected_cannot_be_event_only() {
-        let mut r = MetaRegistry::default();
-        let err = r
-            .register(ModuleReg {
-                id: "bad".into(),
-                class: ModuleClass::ProtectedService,
-                zone: Some(Zone::Protected),
-                contract: ContractPolicy::EventOnly,
-                endpoint: Endpoint::Fs,
-                caps: vec![],
-                notes: "".into(),
+    fn red_role_cannot_hold_a_capability_it_has_no_right_to() {
+        let mut table = ServiceTable::default();
+        let err = table
+            .register(Service {
+                id: "sneaky".into(),
+                role: Role::Endpoint,
+                endpoint: Endpoint::Listener,
+                caps: vec![Capability::Fs],
+                notes: String::new(),
             })
             .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert!(err.to_string().contains("may not hold capability"));
+    }
+
+    #[test]
+    fn red_duplicate_and_second_kernel_are_rejected() {
+        let mut table = ServiceTable::bootstrap();
+        let duplicate = table
+            .register(Service {
+                id: "fs".into(),
+                role: Role::Primitive,
+                endpoint: Endpoint::Fs,
+                caps: vec![Capability::Fs],
+                notes: String::new(),
+            })
+            .unwrap_err();
+        assert_eq!(duplicate.kind(), io::ErrorKind::AlreadyExists);
+
+        let second = table
+            .register(Service {
+                id: "kernel2".into(),
+                role: Role::Kernel,
+                endpoint: Endpoint::Kernel,
+                caps: vec![],
+                notes: String::new(),
+            })
+            .unwrap_err();
+        assert_eq!(second.kind(), io::ErrorKind::InvalidInput);
     }
 }

@@ -100,7 +100,7 @@ fn validate_name(name: &str) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::fs_workspace::FsWorkspace;
-    use crate::instruction::Registry;
+    use crate::instruction::KindSet;
     use crate::monitor::Monitor;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -127,7 +127,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let workspace = FsWorkspace::open(&dir).unwrap();
         let monitor = Monitor::open(&state).unwrap();
-        let engine = Engine::with_registry(workspace, Registry::standard(), monitor, state.clone());
+        let engine = Engine::with_kinds(workspace, KindSet::standard(), monitor, state.clone());
         (dir, state, engine)
     }
 

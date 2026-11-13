@@ -106,7 +106,7 @@ mod tests {
     use super::*;
     use crate::capability::PermissionId;
     use crate::fs_workspace::FsWorkspace;
-    use crate::instruction::Registry;
+    use crate::instruction::KindSet;
     use crate::monitor::Monitor;
     use std::fs;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -131,7 +131,7 @@ mod tests {
         (
             dir,
             state.clone(),
-            Engine::with_registry(ws, Registry::standard(), mon, state),
+            Engine::with_kinds(ws, KindSet::standard(), mon, state),
         )
     }
 

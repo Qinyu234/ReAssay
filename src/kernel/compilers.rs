@@ -3,7 +3,7 @@
 
 use crate::capability::Capability;
 use crate::kernel::bus::Endpoint;
-use crate::kernel::registry::{ContractPolicy, ModuleClass, ModuleReg, Zone};
+use crate::kernel::registry::{Role, Service};
 use crate::machine::Step;
 use crate::sql_subset::{self, SafeSql};
 use std::io;
@@ -196,16 +196,14 @@ fn validate_filename(name: &str, lang: Lang) -> io::Result<()> {
     Ok(())
 }
 
-/// 四语言注册描述（写入 MetaRegistry）。
-pub fn compiler_regs() -> Vec<ModuleReg> {
+/// 四语言注册描述（写入 [`crate::kernel::registry::ServiceTable`]）。
+/// 角色是**适配器**：只准产出指令，不写世界。
+pub fn compiler_services() -> Vec<Service> {
     Lang::all()
         .into_iter()
-        .map(|lang| ModuleReg {
+        .map(|lang| Service {
             id: lang.registry_id().into(),
-            class: ModuleClass::ProtectedService,
-            zone: Some(Zone::Protected),
-            // 预替换后走 FS(/Rust)；契约 Full 以便 instruction
-            contract: ContractPolicy::Full,
+            role: Role::Adapter,
             endpoint: Endpoint::Kernel,
             caps: match lang {
                 Lang::Rust => vec![Capability::Fs, Capability::Rust],

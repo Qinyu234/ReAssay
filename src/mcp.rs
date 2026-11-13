@@ -51,7 +51,7 @@ pub fn open_caps_from_list(names: &[&str]) -> io::Result<Caps> {
 mod tests {
     use super::*;
     use crate::fs_workspace::FsWorkspace;
-    use crate::instruction::Registry;
+    use crate::instruction::KindSet;
     use crate::monitor::Monitor;
     use std::fs;
     use std::path::PathBuf;
@@ -84,7 +84,7 @@ mod tests {
         fs::create_dir_all(&dir)?;
         let workspace = FsWorkspace::open(&dir)?;
         let monitor = Monitor::open(&state)?;
-        let engine = Engine::with_registry(workspace, Registry::standard(), monitor, state.clone());
+        let engine = Engine::with_kinds(workspace, KindSet::standard(), monitor, state.clone());
         Ok((dir, state, engine))
     }
 

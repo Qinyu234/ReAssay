@@ -1,0 +1,34 @@
+# 0044 注册＝声明角色
+
+- 状态：接受
+- 日期：2026-11-14
+- 相关：[`0030`](0030-kernel-meta-registry.md) · [`0033`](0033-kernel-zones-registry.md) · [`05-entities`](../05-entities.md)
+
+## 问题
+
+「注册」在代码里指至少两件无关的事，而且两边都没有定义**被注册的是什么**：
+
+- `instruction::Registry` 实质是 11 个 kind 字符串的白名单；
+- `kernel::MetaRegistry` 是 `ModuleReg` 数据行，唯一作用是 `allows_instruction(id)` 一个布尔。
+
+同时 `Zone` / `ModuleClass` / `ContractPolicy` 三套枚举都在描述「谁能做什么」，彼此蕴含却可以自由组合；`caps` 想填什么填什么。于是出现 `compiler.*` 标成 Protected + Full（意为可发指令、必须可逆），而没有任何代码路径用它们做准入——**注册进去的是名字，不是能力**。
+
+## 决定
+
+1. **能注册的只有四种角色**：`Kernel`（自身，唯一）、`Primitive`（能写世界）、`Adapter`（把外部动作换成原语操作）、`Endpoint`（只能发事件）。
+2. **角色唯一决定权利**：`Rights { write_world, emit_instruction, emit_event }` 由 `Role::rights()` 推导，**不允许自由搭配**。
+3. **注册产物是一条声明**（`Service`），入口只做三项校验：id 唯一、`caps` 必须属于该角色白名单、`Kernel` 只能有一个。校验失败即拒，不静默丢弃。
+4. **写 `instruction` 的门＝`role.rights().emit_instruction`**，不再是任何「契约」字符串。
+5. **暂不引入 trait**：内核现在没有需要「调用注册者」的地方——原语走 `Engine`，适配器走 `pre_substitute`，端点只发事件。等同一角色出现两种实现且行为不同（T0b 的 git / cargo 两个适配器）再引入。抽象先行被 [`00-goal`](../00-goal.md) 的 Non-goals 第 5 条禁止。
+
+## 删掉的东西
+
+- `instruction::REGISTERED` 那 14 行装饰表：**没有任何运行时作用**（`standard()` 自己硬编码 kind 列表），且含 `stat`/`ls`/`sed`/`rm_restore` 四个永远不可能被 admit 的死行；
+- `validate_registry()`：返回值被 `let _ = ... .expect(...)` 丢弃；
+- `Zone` / `ModuleClass` / `ContractPolicy` 三个枚举，由 `Role` 取代；
+- `instruction::Registry` 改名为 `KindSet`——它就是一个 kind 白名单，名字要说实话。
+
+## 推论
+
+- 新增角色必须同时给出**写权**与**能力白名单**；说不清就别注册。
+- T0b 的外部工具（git / cargo）注册为 `Adapter`：`write_world = false`。它们的效果经影子合并成 `fs.*` 指令，仍由 `Primitive`（fs）执行——**适配器永远拿不到写权**。

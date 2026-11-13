@@ -443,122 +443,17 @@ impl Permission {
     }
 }
 
-pub struct Registration {
-    pub prefix: &'static str,
-    pub tool: &'static str,
-    pub permission: Permission,
-    pub capability: &'static str,
-    pub mutates: bool,
-}
-
-pub const REGISTERED: &[Registration] = &[
-    Registration {
-        prefix: "cat",
-        tool: "Read",
-        permission: Permission::Read,
-        capability: "cat",
-        mutates: false,
-    },
-    Registration {
-        prefix: "redirect",
-        tool: "Write",
-        permission: Permission::Write,
-        capability: "redirect",
-        mutates: true,
-    },
-    Registration {
-        prefix: "append",
-        tool: "Append",
-        permission: Permission::Write,
-        capability: "append",
-        mutates: true,
-    },
-    Registration {
-        prefix: "rm",
-        tool: "DeletePath",
-        permission: Permission::Write,
-        capability: "rm",
-        mutates: true,
-    },
-    Registration {
-        prefix: "rm_restore",
-        tool: "RestorePath",
-        permission: Permission::Write,
-        capability: "rm_restore",
-        mutates: true,
-    },
-    Registration {
-        prefix: "cp",
-        tool: "CopyPath",
-        permission: Permission::Write,
-        capability: "cp",
-        mutates: true,
-    },
-    Registration {
-        prefix: "mv",
-        tool: "MovePath",
-        permission: Permission::Write,
-        capability: "mv",
-        mutates: true,
-    },
-    Registration {
-        prefix: "ls",
-        tool: "ListDir",
-        permission: Permission::Read,
-        capability: "ls",
-        mutates: false,
-    },
-    Registration {
-        prefix: "stat",
-        tool: "StatPath",
-        permission: Permission::Read,
-        capability: "stat",
-        mutates: false,
-    },
-    Registration {
-        prefix: "mkdir",
-        tool: "MakeDir",
-        permission: Permission::Write,
-        capability: "mkdir",
-        mutates: true,
-    },
-    Registration {
-        prefix: "sed",
-        tool: "SedDelete",
-        permission: Permission::Write,
-        capability: "sed",
-        mutates: true,
-    },
-    Registration {
-        prefix: "rmdir",
-        tool: "RemoveDir",
-        permission: Permission::Write,
-        capability: "rmdir",
-        mutates: true,
-    },
-];
-
-pub fn validate_registry() -> Result<(), &'static str> {
-    let mut seen = std::collections::HashSet::new();
-    for entry in REGISTERED {
-        if !seen.insert(entry.prefix) {
-            return Err("duplicate registered prefix");
-        }
-        let lower = entry.tool.to_ascii_lowercase();
-        if entry.capability != entry.prefix && entry.capability != lower.as_str() {
-            return Err("capability unrelated to prefix");
-        }
-    }
-    Ok(())
-}
-
-pub struct Registry {
+/// 准入集合：`Engine` 用它判断「这种命令是否被登记过」。
+///
+/// 它**只是白名单**，不是插件系统：命令的种类、逆元、编解码都由 [`Command`]
+/// 自己给出，注册者不需要实现任何东西。谁想加一种命令，必须先有 `Command` 变体。
+#[derive(Debug, Clone, Default)]
+pub struct KindSet {
     kinds: Vec<&'static str>,
 }
 
-impl Registry {
+impl KindSet {
     pub fn standard() -> Self {
-        let _ = validate_registry().expect("canonical registry must be valid");
         Self {
             kinds: vec![
                 FS_REDIRECT,
@@ -581,13 +476,17 @@ impl Registry {
         Self { kinds: Vec::new() }
     }
 
-    pub fn admit(&self, command: &Command) -> io::Result<()> {
+    pub fn kinds(&self) -> &[&'static str] {
+        &self.kinds
+    }
+
+    pub fn admits(&self, command: &Command) -> io::Result<()> {
         if self.kinds.contains(&command.kind()) {
             return Ok(());
         }
         Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "unregistered instruction",
+            "unregistered command kind",
         ))
     }
 }
@@ -786,16 +685,14 @@ mod tests {
     }
 
     #[test]
-    fn canonical_registry_is_valid() {
-        assert!(validate_registry().is_ok());
-        assert_eq!(REGISTERED.len(), 12);
-        assert_eq!(Registry::standard().kinds.len(), 11);
+    fn canonical_kind_set_is_valid() {
+        assert_eq!(KindSet::standard().kinds.len(), 11);
     }
 
     /// 每个 `Command` 变体的 kind 必须恰好登记一次；漏登记会被拒，重复则是死条目。
     #[test]
     fn every_command_kind_registered_exactly_once() {
-        let registry = Registry::standard();
+        let kinds = KindSet::standard();
         let samples = vec![
             Command::redirect("a", b"x".to_vec()),
             Command::sed_subst("a", 1, 1, b"x".to_vec()),
@@ -809,10 +706,10 @@ mod tests {
             Command::rmdir("a"),
             Command::sed_delete("a", 1, 1),
         ];
-        assert_eq!(samples.len(), registry.kinds.len());
+        assert_eq!(samples.len(), kinds.kinds.len());
         for command in &samples {
             assert_eq!(
-                registry
+                kinds
                     .kinds
                     .iter()
                     .filter(|kind| **kind == command.kind())
@@ -902,15 +799,15 @@ mod tests {
 
     #[test]
     fn empty_registry_denies_every_command() {
-        let registry = Registry::empty();
-        assert!(registry
-            .admit(&Command::redirect("a.txt", b"x".to_vec()))
+        let kinds = KindSet::empty();
+        assert!(kinds
+            .admits(&Command::redirect("a.txt", b"x".to_vec()))
             .is_err());
-        assert!(Registry::standard()
-            .admit(&Command::redirect("a.txt", b"x".to_vec()))
+        assert!(KindSet::standard()
+            .admits(&Command::redirect("a.txt", b"x".to_vec()))
             .is_ok());
-        assert!(Registry::standard()
-            .admit(&Command::sed_subst("a.txt", 1, 1, b"x"))
+        assert!(KindSet::standard()
+            .admits(&Command::sed_subst("a.txt", 1, 1, b"x"))
             .is_ok());
     }
 }

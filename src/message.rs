@@ -152,7 +152,7 @@ fn invalid(message: &str) -> io::Error {
 mod tests {
     use super::*;
     use crate::fs_workspace::FsWorkspace;
-    use crate::instruction::Registry;
+    use crate::instruction::KindSet;
     use crate::monitor::Monitor;
     use std::fs;
     use std::path::PathBuf;
@@ -183,7 +183,7 @@ mod tests {
         (
             dir,
             state.clone(),
-            Engine::with_registry(workspace, Registry::standard(), monitor, state),
+            Engine::with_kinds(workspace, KindSet::standard(), monitor, state),
         )
     }
 

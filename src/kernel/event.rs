@@ -1,7 +1,7 @@
 //! Event 面：External Zone 必经；Protected 亦可记账。
 
 use crate::kernel::hlc::{HlcHub, HlcStamp};
-use crate::kernel::registry::{ContractPolicy, MetaRegistry};
+use crate::kernel::registry::ServiceTable;
 use crate::monitor::{EventKind, Monitor};
 use std::io;
 use std::path::Path;
@@ -17,20 +17,20 @@ pub struct EventReceipt {
 pub fn record_event(
     log_root: &Path,
     hlc: &mut HlcHub,
-    registry: &MetaRegistry,
+    services: &ServiceTable,
     source_id: &str,
     kind: EventKind,
     contract: &str,
     payload: &str,
 ) -> io::Result<EventReceipt> {
-    let reg = registry.get(source_id).ok_or_else(|| {
+    let reg = services.get(source_id).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             format!("unregistered source {source_id}"),
         )
     })?;
-    // Event Only 与 Full 均可打 event；未注册拒。
-    let _ = reg.contract;
+    // 任何已注册角色都可以打 event；未注册拒。
+    let _ = reg.role;
     let stamp = hlc.tick();
     let mut monitor = Monitor::open(log_root)?;
     let body = format!("{}\t{}", stamp.wire(), payload);
@@ -42,21 +42,21 @@ pub fn record_event(
     })
 }
 
-/// External 源禁止走 instruction 门（契约强制）。
+/// 角色权利不允许产指令的源，禁止走 instruction 门。
 pub fn refuse_instruction_if_event_only(
-    registry: &MetaRegistry,
+    services: &ServiceTable,
     source_id: &str,
 ) -> io::Result<()> {
-    let reg = registry.get(source_id).ok_or_else(|| {
+    let reg = services.get(source_id).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             format!("unregistered source {source_id}"),
         )
     })?;
-    if reg.contract == ContractPolicy::EventOnly {
+    if !reg.role.rights().emit_instruction {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            format!("{source_id} is EventOnly; instruction denied"),
+            format!("{source_id} may not emit instructions"),
         ));
     }
     Ok(())
@@ -65,7 +65,7 @@ pub fn refuse_instruction_if_event_only(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::registry::MetaRegistry;
+    use crate::kernel::registry::ServiceTable;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -77,7 +77,7 @@ mod tests {
             .as_nanos();
         let seq = NEXT.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!("reassay-evt-{nanos}-{seq}"));
-        let reg = MetaRegistry::bootstrap();
+        let reg = ServiceTable::bootstrap();
         let mut hlc = crate::kernel::hlc::HlcHub::new("t");
         let receipt = record_event(
             &root,

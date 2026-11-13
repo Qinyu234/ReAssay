@@ -211,14 +211,8 @@ fn run() -> io::Result<()> {
             Ok(())
         }
         [_, command] if command == "tools" => {
-            for entry in instruction::REGISTERED {
-                println!(
-                    "{}\t{}\t{}\t{}",
-                    entry.prefix,
-                    entry.permission.as_str(),
-                    entry.capability,
-                    entry.mutates
-                );
+            for kind in instruction::KindSet::standard().kinds() {
+                println!("{kind}");
             }
             Ok(())
         }

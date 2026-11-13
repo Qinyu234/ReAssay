@@ -630,7 +630,7 @@ mod tests {
         let (root, user) = temp_user();
         let acc = Account::create(&user, "alice").unwrap();
         let (mut engine, kernel) = open_workspace(&acc, "Euler_6", "n0").unwrap();
-        assert!(kernel.registry().get("compiler.rust").is_some());
+        assert!(kernel.services().get("compiler.rust").is_some());
         let pid = PermissionId::new("local").unwrap();
         let seq = create_session(&mut engine, "main", &pid).unwrap();
         assert_eq!(seq, 1);
