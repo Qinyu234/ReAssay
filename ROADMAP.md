@@ -4,16 +4,15 @@
 
 ## 当前
 
-**T0 体感对齐已完成**（判据见 [`docs/02-priority.md`](docs/02-priority.md)）。下一项：**T0b 外部工具**——git 中间件是它的第一个真实消费者。
+**T0b 设计已对齐，机制未实现**（[`docs/02b-t0b-external-tools.md`](docs/02b-t0b-external-tools.md)）。四个决定已定：`.git` 在世界外、`cargo` 只跑 `--offline`、准入折叠进编译期预替换、编译器两种替换都要。
+
+实现顺序：预替换判定（含「不合法即拒」）→ 影子 → 差异合并成 `fs.*` → git 映射表（SQL 侧）。
 
 ## 排期中（未开工，按序）
 
-1. **git 中间件**——影子工作区 + `git`↔`fs` 命令映射表（映射关系交 SQL 侧）。
-2. **编译器静默替换**——[`0033`](docs/adr/0033-kernel-zones-registry.md) 的预替换。
-3. **T0b 四步**——审核 / 影子 / 差异合并成指令 / 丢弃（[`02b`](docs/02b-t0b-external-tools.md)）。
-4. **`vacuum`**——X 族唯一缺口，走 [`0034`](docs/adr/0034-dangerous-operation-auth.md) 五步；`sed -i` 的影子+diff 同理。
-5. **语言环境**——`go`/`java`/C 未注册；`python`/`node` 已 gated。
-6. **ripgrep over 内容寻址库**——前置未满足：`objects/` 仍按路径命名。
+1. **`vacuum`**——X 族唯一缺口，走 [`0034`](docs/adr/0034-dangerous-operation-auth.md) 五步；`sed -i` 的影子+diff 同理。
+2. **语言环境**——`go`/`java`/C 未注册；`python`/`node` 已 gated。
+3. **ripgrep over 内容寻址库**——前置未满足：`objects/` 仍按路径命名。
 
 ## 只做设计，不写实现
 

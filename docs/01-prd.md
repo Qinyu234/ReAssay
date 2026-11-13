@@ -24,11 +24,14 @@
 
 ## 术语
 
+实体意义与交互**只在** [`05-entities.md`](05-entities.md)；下表只做消歧。
+
 | 词 | 含义 | 不是 |
 |---|---|---|
 | **流水线 compiler** | context / model / command（0018/0029） | 语言预替换 |
 | **语言 compiler** | `compiler.{rust,go,py,ts}`→FS/SQL（0033） | 宿主多语言端口 |
-| **指令脚本** | `machine::parse` 的 bash 形面；两臂同用；仅 FS 命令 | 另设夹具 DSL |
+| **指令脚本** | `machine::parse` 的 bash 形面；两臂同用；FS 命令为主，外加受控脚本例外（`python`/`node`，先静态扫描） | 另设夹具 DSL |
+| **外部工具** | `cargo`/`git`/`rustc`/`rustfmt`：经预替换进影子，效果合并成 `fs.*`（[`02b`](02b-t0b-external-tools.md)） | FS 命令；可直接写世界 |
 | **Agent 框架** | 预搭建 entity（compiler块/model/mcp；全权可改） | 第二内核 |
 | **七模块** | EPOV 能力图（0026） | 运行时分区 |
 | **三层/分区** | Kernel · Protected · External（0030–0033） | 七 crate |
