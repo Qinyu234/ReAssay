@@ -62,6 +62,10 @@ pub enum Step {
     Read {
         path: String,
     },
+    /// `echo` 无重定向：写 stdout（`RunReport.log`），不碰世界。
+    Echo {
+        text: String,
+    },
     List,
     /// 当前世界内容搜索（只读）。
     Grep {
@@ -89,6 +93,15 @@ pub enum Step {
     /// SQL **子语法**入口（ADR-0027/0028）；非 FS 指令替代。
     SafeSql {
         stmt: crate::sql_subset::SafeSql,
+    },
+    /// 该行无法成为指令（未知动词、自由 shell 构造、参数非法）。
+    /// 不在解析期否决整份脚本：按 bash 逐行语义，前序步已入链，
+    /// 执行到此才停并写 denial（ADR-0016）。
+    Unsupported {
+        /// 源码 1 起算的行号（只用于报错定位）。
+        line: usize,
+        command: String,
+        reason: String,
     },
     /// 图分支边。
     If {
@@ -135,6 +148,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         Step::MakeDir { path } => Some(Command::make_dir(path.clone())),
         Step::RemoveDir { path } => Some(Command::remove_dir(path.clone())),
         Step::Read { .. }
+        | Step::Echo { .. }
         | Step::List
         | Step::Grep { .. }
         | Step::Glob { .. }
@@ -142,6 +156,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         | Step::Rustc { .. }
         | Step::RunBin { .. }
         | Step::SafeSql { .. }
+        | Step::Unsupported { .. }
         | Step::If { .. } => None,
     }
 }
@@ -196,8 +211,9 @@ fn parse_block(lines: &[&str], mut index: usize, in_if: bool) -> io::Result<(Vec
             return Ok((steps, index - 1));
         }
         if let Some(rest) = strip_if(raw) {
-            reject_free_shell(rest)?;
-            let cond = parse_cond(rest)?;
+            let line = index; // 已 +1，即 1 起算的源码行号
+            let cond = reject_free_shell(rest).and_then(|()| parse_cond(rest));
+            // 条件非法也要把块结构读完，否则 fi 对不齐；非法条件本身降级成运行期停步。
             let (then_body, after_then) = parse_block(lines, index, true)?;
             index = after_then;
             if index >= lines.len() {
@@ -218,20 +234,34 @@ fn parse_block(lines: &[&str], mut index: usize, in_if: bool) -> io::Result<(Vec
             } else {
                 return Err(invalid("expected else or fi"));
             };
-            steps.push(Step::If {
-                cond,
-                then_body,
-                else_body,
-            });
+            match cond {
+                Ok(cond) => steps.push(Step::If {
+                    cond,
+                    then_body,
+                    else_body,
+                }),
+                Err(error) => steps.push(unsupported(line, raw, error)),
+            }
             continue;
         }
-        reject_free_shell(raw)?;
-        steps.push(parse_action(raw)?);
+        match reject_free_shell(raw).and_then(|()| parse_action(raw)) {
+            Ok(step) => steps.push(step),
+            // 逐行语义：坏行留作运行期停点，不否决整份脚本。
+            Err(error) => steps.push(unsupported(index, raw, error)),
+        }
     }
     if in_if {
         return Err(invalid("if missing fi"));
     }
     Ok((steps, index))
+}
+
+fn unsupported(line: usize, command: &str, error: io::Error) -> Step {
+    Step::Unsupported {
+        line,
+        command: command.to_string(),
+        reason: error.to_string(),
+    }
 }
 
 fn strip_if(raw: &str) -> Option<&str> {
@@ -448,9 +478,17 @@ fn parse_action(raw: &str) -> io::Result<Step> {
 }
 
 fn parse_echo_redirect(raw: &str) -> io::Result<Option<Step>> {
-    let Some(rest) = raw.strip_prefix("echo ") else {
+    let Some(rest) = raw.strip_prefix("echo") else {
         return Ok(None);
     };
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return Ok(None);
+    }
+    let rest = rest.trim_start();
+    // bash：未加引号的 `|` 是管道；加了引号才是字面量。
+    if has_unquoted(rest, '|') {
+        return Err(invalid("pipes are not intercepted yet"));
+    }
     if let Some((content, path)) = rest.rsplit_once(" >> ") {
         return echo_to_step(content, path, true);
     }
@@ -463,7 +501,31 @@ fn parse_echo_redirect(raw: &str) -> io::Result<Option<Step>> {
     if let Some(idx) = rest.rfind('>') {
         return echo_to_step(&rest[..idx], &rest[idx + 1..], false);
     }
-    Err(invalid("echo requires > or >> redirect"))
+    // 无重定向：写 stdout（RunReport 的 log），不碰世界。
+    Ok(Some(Step::Echo {
+        text: echo_text(rest),
+    }))
+}
+
+/// 引号外的 `needle`（单引号内全部字面；双引号内仅反斜杠转义转义符）。
+fn has_unquoted(text: &str, needle: char) -> bool {
+    let mut quote: Option<char> = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == '\\' && q == '"' {
+                    chars.next();
+                } else if c == q {
+                    quote = None;
+                }
+            }
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == needle => return true,
+            None => {}
+        }
+    }
+    false
 }
 
 fn echo_to_step(content: &str, path: &str, append: bool) -> io::Result<Option<Step>> {
@@ -475,23 +537,7 @@ fn echo_to_step(content: &str, path: &str, append: bool) -> io::Result<Option<St
             "echo > needs one path"
         }));
     }
-    // bash 语义：echo 默认补一个换行；`echo -n` 才不补。
-    let mut body = unquote(content.trim());
-    let no_newline = body.strip_prefix("-n ").map(str::trim_start).or_else(|| {
-        if body.trim() == "-n" {
-            Some("")
-        } else {
-            None
-        }
-    });
-    let content = match no_newline {
-        Some(rest) => unescape_echo(rest),
-        None => {
-            let mut text = unescape_echo(&body);
-            text.push('\n');
-            text
-        }
-    };
+    let content = echo_text(content);
     if append {
         Ok(Some(Step::Append {
             path: path.to_string(),
@@ -502,6 +548,26 @@ fn echo_to_step(content: &str, path: &str, append: bool) -> io::Result<Option<St
             path: path.to_string(),
             content,
         }))
+    }
+}
+
+/// bash 语义：默认补一个换行；`echo -n` 才不补。
+fn echo_text(content: &str) -> String {
+    let body = unquote(content.trim());
+    let no_newline = body.strip_prefix("-n ").map(str::trim_start).or_else(|| {
+        if body.trim() == "-n" {
+            Some("")
+        } else {
+            None
+        }
+    });
+    match no_newline {
+        Some(rest) => unescape_echo(rest),
+        None => {
+            let mut text = unescape_echo(&body);
+            text.push('\n');
+            text
+        }
     }
 }
 
@@ -644,6 +710,9 @@ fn run_steps(
                 let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
                 log.push(format!("cat\t{path}\t{}", body.replace('\n', "\\n")));
             }
+            Step::Echo { text } => {
+                log.push(format!("echo\t{}", text.replace('\n', "\\n")));
+            }
             Step::List => {
                 require_fs(caps, index)?;
                 let paths = capability::fs_list(engine).map_err(|e| (index, e))?;
@@ -709,6 +778,19 @@ fn run_steps(
                     "sql\t{}\t{}",
                     crate::sql_subset::render(stmt).replace('\n', "\\n"),
                     seq
+                ));
+            }
+            Step::Unsupported {
+                line,
+                command,
+                reason,
+            } => {
+                let seq = engine
+                    .record_denial(command, reason)
+                    .map_err(|e| (index, e))?;
+                return Err((
+                    index,
+                    invalid(&format!("line {line}: denied at {seq}: {reason}")),
                 ));
             }
             Step::If {
@@ -979,6 +1061,56 @@ mod tests {
         Ok(())
     }
 
+    /// `echo` 无重定向 → stdout（log），不写世界。
+    #[test]
+    fn green_echo_without_redirect_goes_to_stdout() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let steps = parse("echo hi\necho -n tail\necho \"a | b\"\n")?;
+        let report = run(&mut engine, &Caps::with(vec![]), &steps)?;
+        assert!(report.ok, "report={report:?}");
+        assert!(report.log.contains(&"echo\thi\\n".to_string()));
+        assert!(report.log.contains(&"echo\ttail".to_string()));
+        assert!(report.log.contains(&"echo\ta | b\\n".to_string()));
+        assert!(!engine.workspace().exists_file("hi")?);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 未加引号的 `|` 是管道：不能把整行吞成 echo 文本。
+    #[test]
+    fn red_unquoted_pipe_in_echo_is_not_text() -> io::Result<()> {
+        assert!(only_unsupported("echo hi | cat a.txt\n"));
+        Ok(())
+    }
+
+    /// bash 逐行：坏行之前的步已入链，坏行处停下并记 denial（ADR-0016）。
+    #[test]
+    fn bad_line_stops_there_and_keeps_earlier_steps() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let steps = parse("echo keep > a.txt\ncurl http://x\necho never > b.txt\n")?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(!report.ok);
+        assert_eq!(report.stopped_at, Some(1));
+        assert_eq!(engine.workspace().read("a.txt")?, "keep\n");
+        assert!(!engine.workspace().exists_file("b.txt")?);
+        assert_eq!(engine.denial_count()?, 1);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 未取到的分支里的坏行不算错（bash 同样不会执行到它）。
+    #[test]
+    fn bad_line_in_untaken_branch_is_not_reached() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let steps = parse("if [ -e no.txt ]; then\ncurl http://x\nfi\necho ok > a.txt\n")?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(report.ok, "report={report:?}");
+        assert_eq!(engine.workspace().read("a.txt")?, "ok\n");
+        assert_eq!(engine.denial_count()?, 0);
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
     /// ADR-0017 AB0：就地写 vs 写新删旧——只指认首差，不选优；可 checkpoint→扰动→restore。
     /// 两臂脚本与其它指令同用一道 bash 面（`parse`/`run`），不另设夹具语法（0016）。
     #[test]
@@ -1124,17 +1256,31 @@ mod tests {
         Ok(())
     }
 
+    /// 自由 shell 不再在解析期否决整份脚本，但绝不成为可执行步：
+    /// 整行降级为 `Unsupported`（`Err` 仅在结构错误如 `if` 不闭合时出现）。
+    fn only_unsupported(script: &str) -> bool {
+        match parse(script) {
+            Err(_) => true,
+            Ok(steps) => {
+                !steps.is_empty()
+                    && steps
+                        .iter()
+                        .all(|step| matches!(step, Step::Unsupported { .. }))
+            }
+        }
+    }
+
     #[test]
     fn red_rejects_free_shell_and_escapes() -> io::Result<()> {
-        assert!(parse("cat a.txt | rm b.txt\n").is_err());
+        assert!(only_unsupported("cat a.txt | rm b.txt\n"));
         // no-space pipe：仅靠 reject_free_shell 的 `|` 禁令击杀（否则会当成 path `a.txt|b`）
-        assert!(parse("cat a.txt|b\n").is_err());
-        assert!(parse("python -c pass\n").is_err());
-        assert!(parse("python\n").is_err());
-        assert!(parse("curl http://x\n").is_err());
-        assert!(parse("sql select 1\n").is_err());
-        assert!(parse("echo x > a.txt; rm a.txt\n").is_err());
-        assert!(parse("bash -c ls\n").is_err());
+        assert!(only_unsupported("cat a.txt|b\n"));
+        assert!(only_unsupported("python -c pass\n"));
+        assert!(only_unsupported("python\n"));
+        assert!(only_unsupported("curl http://x\n"));
+        assert!(only_unsupported("sql select 1\n"));
+        assert!(only_unsupported("echo x > a.txt; rm a.txt\n"));
+        assert!(only_unsupported("bash -c ls\n"));
         Ok(())
     }
 
@@ -1169,11 +1315,10 @@ mod tests {
             };
             let parsed = std::panic::catch_unwind(|| parse(&script));
             assert!(parsed.is_ok(), "parse panicked on {script:?}");
-            let parsed = parsed.unwrap();
             match kind {
-                3 | 4 | 6 => assert!(parsed.is_err(), "free-shell accepted: {script:?}"),
+                3 | 4 | 6 => assert!(only_unsupported(&script), "free-shell accepted: {script:?}"),
                 0 if v == "python" || v == "curl" => {
-                    assert!(parsed.is_err(), "escape accepted: {script:?}");
+                    assert!(only_unsupported(&script), "escape accepted: {script:?}");
                 }
                 _ => {}
             }

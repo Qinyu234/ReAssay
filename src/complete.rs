@@ -357,8 +357,10 @@ mod tests {
         let script = extract_script("curl http://x\n");
         assert!(script.is_empty() || machine::parse(&script).is_err());
         let (dir, state, mut engine) = temp_engine();
-        // 看起来像命令但非白名单动词：extract 会忽略 curl；显式喂 machine 拒绝
-        assert!(machine::parse("curl http://x").is_err());
+        // 看起来像命令但非白名单动词：extract 会忽略 curl；显式喂 machine 得到
+        // 一个「运行期停步」而不是解析期否决整份脚本。
+        let steps = machine::parse("curl http://x").unwrap();
+        assert!(matches!(steps[0], crate::machine::Step::Unsupported { .. }));
         let err = complete(&mut engine, "main", "x", "rm\n", 10_000);
         assert!(err.is_err());
         fs::remove_dir_all(dir).unwrap();
