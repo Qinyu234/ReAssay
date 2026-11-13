@@ -1,0 +1,40 @@
+{
+  "$comment": "FS 指令表：唯一数据源（docs/03 只讲规则，不再列表）。family: R 只读 / M 改字节 / S 命名空间 / X 不可逆。inverse: bash 层面的反向操作，null 表示纯读或不适用。",
+  "updated": "2026-11-13",
+  "commands": [
+    { "bash": "cat",   "family": "R", "surface": true,  "implemented": true,  "inverse": null },
+    { "bash": "ls",    "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "无参；ls dir 未实现" },
+    { "bash": "stat",  "family": "R", "surface": true,  "implemented": true,  "inverse": null },
+    { "bash": "grep",  "family": "R", "surface": true,  "implemented": true,  "inverse": null, "note": "PATTERN [GLOB]，不含 -n/-i/限定单文件" },
+    { "bash": "glob",  "family": "R", "surface": true,  "implemented": true,  "inverse": null },
+    { "bash": "head",  "family": "R", "surface": false, "implemented": false, "inverse": null },
+    { "bash": "tail",  "family": "R", "surface": false, "implemented": false, "inverse": null },
+    { "bash": "wc",    "family": "R", "surface": false, "implemented": false, "inverse": null },
+    { "bash": "pwd",   "family": "R", "surface": false, "implemented": false, "inverse": null },
+    { "bash": "du",    "family": "R", "surface": false, "implemented": false, "inverse": null },
+    { "bash": "diff",  "family": "R", "surface": false, "implemented": false, "inverse": null },
+
+    { "bash": "echo >",  "family": "M", "surface": true, "implemented": true, "inverse": "原文件内容写回；原本不存在则 rm" },
+    { "bash": "echo >>", "family": "M", "surface": true, "implemented": true, "inverse": "写回原文件内容" },
+    { "bash": "touch",   "family": "M", "surface": true, "implemented": true, "inverse": "原本不存在则 rm" },
+    { "bash": "cp",      "family": "M", "surface": true, "implemented": true, "inverse": "目标还原为前像；原本不存在则 rm" },
+    { "bash": "sed -i s", "family": "M", "surface": true, "implemented": true, "inverse": "逐行 Edit，只回填被改的行" },
+    { "bash": "sed -i Nc", "family": "M", "surface": true, "implemented": true, "inverse": "同上的行级 Edit" },
+    { "bash": "tee",     "family": "M", "surface": false, "implemented": false, "inverse": "前像" },
+    { "bash": "truncate", "family": "M", "surface": false, "implemented": false, "inverse": "前像" },
+
+    { "bash": "rm",    "family": "S", "surface": true, "implemented": true, "inverse": "撤隐藏标记", "note": "只写不可见标记，字节原地不动" },
+    { "bash": "mv",    "family": "S", "surface": true, "implemented": true, "inverse": "反向 rename", "note": "rename，O(1)" },
+    { "bash": "mkdir", "family": "S", "surface": true, "implemented": true, "inverse": "rmdir" },
+    { "bash": "rmdir", "family": "S", "surface": true, "implemented": true, "inverse": "mkdir" },
+    { "bash": "sed -i Nd", "family": "S", "surface": true, "implemented": true, "inverse": "在第 N-1 行后插入被删的原文", "note": "目录不在世界模型里，故 mkdir/rmdir 重放为空操作" },
+
+    { "bash": "vacuum", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "唯一真删；走五步危险授权（voice/handwriting/typing）" },
+    { "bash": "history truncate", "family": "X", "surface": false, "implemented": true, "inverse": null, "note": "Kernel::danger_execute" },
+
+    { "bash": "chmod", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：世界模型不含权限位（ADR-0009）" },
+    { "bash": "chown", "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：同上" },
+    { "bash": "ln",    "family": "X", "surface": false, "implemented": false, "inverse": null, "note": "拒绝：链接不属于子树" }
+  ],
+  "rejected_surface": ["|", "$(", "`", "&&", "||", "bash", "sh", "zsh", "python", "curl", "wget", "sudo", "cargo", "git", "api"]
+}

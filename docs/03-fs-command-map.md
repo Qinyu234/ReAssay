@@ -98,3 +98,7 @@ X 族永远走 0034 五步，且承诺只认 voice / handwriting / typing。
 - 缺 S：`mkdir/rmdir`；`mv` 待改 rename
 - 缺 X：`vacuum`
 - 待改：`rm` 从"复制+删除"改为"只写标记"
+
+---
+
+**表已外置**：指令清单、族、逆元与实现状态唯一存放在 [data/commands.json](data/commands.json)。本文只保留规则与已定决策，不再复制表。
