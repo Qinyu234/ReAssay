@@ -4,11 +4,25 @@
 
 ## 当前
 
-**T0 体感对齐**——剩余：非 `echo` 重定向、管道 `\|`、非 `echo` 动词的引号语义（见 02-priority）。
+**T0 体感对齐**——只剩管道 `|`。判据（一段真实 FS 脚本不改一字跑通）**未过**，因为判据含管道。
+
+## 排期中（未开工，按序）
+
+1. **并发排序模块 `order()`**——[`0042`](docs/adr/0042-ordering-module-reuse.md) 已判 BUILD：约 350 行 + 200 行测试，0 运行期依赖，1 个 dev-dep。
+2. **git 中间件**——影子工作区 + `git`↔`fs` 命令映射表（映射关系交 SQL 侧）。
+3. **编译器静默替换**——[`0033`](docs/adr/0033-kernel-zones-registry.md) 的预替换。
+4. **T0b 四步**——审核 / 影子 / 差异合并成指令 / 丢弃（[`02b`](docs/02b-t0b-external-tools.md)）。
+5. **`vacuum`**——X 族唯一缺口，走 [`0034`](docs/adr/0034-dangerous-operation-auth.md) 五步；`sed -i` 的影子+diff 同理。
+6. **语言环境**——`go`/`java`/C 未注册；`python`/`node` 已 gated。
+7. **ripgrep over 内容寻址库**——前置未满足：`objects/` 仍按路径命名。
+
+## 只做设计，不写实现
+
+记忆系统——[`0040`](docs/adr/0040-agent-memory.md)：调研 + 决定，不展开。
 
 ## 已完成（历史）
 
-P1–P10 · Penguin 调研 · D1–D4 桌面与三脸 UI（2026-11-13 整层删除，恢复见 git `40ea10b`）· `src/agent.rs` 三动词夹具（已归并到 `machine`）。
+P1–P10 · Penguin 调研 · D1–D4 桌面与三脸 UI（2026-11-13 整层删除，恢复见 git `40ea10b`）· `src/agent.rs` 三动词夹具（已归并到 `machine`）· 统一分词器与通用重定向（`4d6219d`）· plan 收窄为匹配 + `PlanMap`（`02ed15c`）。
 
 ## 冻结
 
