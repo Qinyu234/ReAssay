@@ -1,25 +1,54 @@
-# 三家记忆架构：抓取结果（证据，不是决定）
+# 两家记忆架构：抓取结果（证据，不是决定）
 
-2026-11 实际抓取。决定见 [`adr/0040`](adr/0040-agent-memory.md)；本文只存证据，供以后重查。
+只记录**指定来源**：Anthropic《The components of agent memory》与 OpenAI Codex 的 Memories 实现。
+通用 memory 文档（Claude 的 memory tool、ChatGPT memory FAQ、DeepSeek 缓存）**不作为依据**——
+它们讲的是消费端功能，不是 agent 的长期记忆机制。决定见 [`adr/0040`](adr/0040-agent-memory.md)。
 
-| | 存储在哪 | 写入粒度 | 读路径 | 满了怎么办 | 能撤销吗 |
-|---|---|---|---|---|---|
-| Anthropic | **客户端目录**（memory tool，模型自己增删改文件） | 按路径/整文件 | 工具调用；不自动注入 | API 侧 context editing 清旧 tool result（触发 100k input tokens，保留最近 3 个 tool 使用）；Code 侧摘要后重启＋保留最近 5 个文件 | 无版本；底物是调用方的文件，可自己版本化 |
-| OpenAI | 服务端「保存的记忆」，与聊天历史分开 | 旧版离散条目；新版持续重写的摘要 | 急切注入 | 读时截断（Agents SDK `SessionSettings(limit=N)`） | 消费端有 version history（套餐门控）；API 无 |
-| DeepSeek | **没有记忆产品**；KV 前缀缓存只是推理优化 | — | 客户端每次重发 transcript | 不截断：超长直接 400 | 不适用 |
+## Anthropic：components of agent memory
 
-来源：Anthropic 的 context-management 公告与 context-engineering 文章、Support 的 Claude memory 条目、
-AWS Bedrock 的 Anthropic tool-use 页（唯一给出 context-editing 参数默认值的一手页）；
-OpenAI 的 Agents SDK 会话文档与 memory FAQ；DeepSeek 的上下文缓存文档。
+`https://www.anthropic.com/research/components-of-agent-memory`，页面打印 **Nov 6, 2026**
+（JSON-LD `datePublished` 同日）。注意：这是 8 天前的文章，**不在「近五天」以内**；
+近五天没有记忆主题的新文（sitemap 里 11-09..11-13 的条目都不是记忆）。
 
-**抓不到的两处**（别把下文当已验证）：Claude 平台 API 文档（重定向环）、OpenAI API 参考（403）。
-因此 `store`/向量存储/`truncation` 的具体行为标为未验证。
+- 形态：memory notes（文件）＋ memory representations（wiki 形态）＋ transcript 作为
+  **searchable event log**（原文图注）。
+- 位置：Managed Agents 挂载一个 memory 目录；Claude Code 是 `MEMORY.md` ＋ memory 文件夹。
+- 写入：由模型判断哪些值得记（"we leave that judgment up to Claude"）；另有一个离线的
+  **dreaming** 回合，翻 transcript 后重写笔记。
+- 读取：harness 在**每次会话开始时**把顶层记忆**主动注入**；下层按需搜索。
+- 上限（原文）："It loads only the first 200 lines or 25 KB of `MEMORY.md`."
+  并且"longer instruction files reduce adherence" → 注入层必须保持小。
+- 版本/撤销：dreaming 重写前会以 transcript 为准核对（"The transcript gave Claude a ground truth"），
+  但**没有文档化的回滚**（未验证）。
+- 明确把 compaction 排除在「记忆」之外（那是替换旧轮次的摘要）。
 
-## 由此改掉的三个判断
+## OpenAI Codex：Memories
 
-1. **压缩只有两种形态**：边界摘要（Anthropic）与读时截断（OpenAI）；DeepSeek 不压缩、直接报错。
-   「三家都在边界压缩」是错的——读时截断不产生新可检索物，也不破坏历史。
-2. **没有一家在 API 层做事务性 undo**。唯一沾边的是 ChatGPT 消费端的 version history。
-   所以「指令成对、可反演」不是复刻任何人，是差异点。
-3. **只有 Anthropic 把记忆放在调用方可控的底物上**（客户端文件）。这支持「记忆住在世界」这个决定：
-   可逆性由我们自己兑现，而不是向厂商讨。
+`https://developers.openai.com/codex/memories`（HTML 403，取同页 `.md` 镜像＋仓库源码）。
+页面本身无发布/更新日期（未验证）；仓库当前 tag `rust-v0.169.0`（2026-11-13）。
+
+- 形态：本地记忆文件——`memory_summary.md`、`MEMORY.md`（原文称 **searchable registry**）、
+  `rollout_summaries/*.md`、`skills/`、`extensions/`；底层另有 SQLite 的 `stage1_outputs`。
+- 位置：Codex home，默认 `~/.codex`；v1 `memories/` 与 v2 `memories_v2/` 并存。
+- 写入：**不是模型工具调用**，而是后台整理——会话 idle（默认 6h）之后、只看 10 天内的，
+  每次启动最多 2 个，限速下限 25%，密钥先脱敏。唯一的直接写入口是**用户明确要求**的
+  `extensions/ad_hoc/notes/`（"only when explicitly asked by the user"）。
+- 读取：只把摘要**自动注入**（`MEMORY_TOOL_DEVELOPER_INSTRUCTIONS_SUMMARY_TOKEN_LIMIT = 2_500`），
+  其余靠 agent 自己检索，提示词给的预算是"≤ 4–6 次搜索"。
+- 上限（常量）：搜索 200 条、列举 2 000 条、单次读 20 000 tokens、合并候选 256、未使用 30 天。
+- 版本/撤销：`memories.version` ＋ `dual_write` 做 v1/v2 迁移；「Delete memories」是整体重置。
+  **没有逐条历史**——整理会把「一次提交的 git baseline」重置（读源码所得，未验证 vs 官方文档）。
+- 另有一条 `AGENTS.md` 通道：启动前从全局 `~/.codex/AGENTS.md` 沿 root→cwd 读取并拼接，
+  上限 `project_doc_max_bytes`＝32 KiB。
+
+## 对 ADR-0040 的影响（三条）
+
+1. **上限落在「注入」而不是「单条」。** 两家都只给小摘要自动注入（25 KB / 2 500 tokens），
+   其余靠检索。我原来把 4KB 说成「单条上限」是对的但不够：真正承重的是注入预算。
+   结论：两个上限都要，且注入那一层必须小到能量出「遵守度」。
+2. **写入不是模型随手调用。** Anthropic 让模型判断、但另设 dreaming 离线回合；Codex 干脆把它
+   挪到后台 idle 之后，且唯一实时入口要用户明说。这支持「压缩边界写、落地前给用户过一遍」。
+3. **没有一家提供逐条历史。** Anthropic 靠 transcript 当 ground truth；Codex 整理时**重置**历史。
+   我们那条「记忆写入＝可逆指令、旧版本留在链里」在这一点上确实不同，不是照抄能得到的。
+
+
