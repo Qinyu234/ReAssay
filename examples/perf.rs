@@ -1,10 +1,11 @@
-//! 指令性能基线。不是基准框架，就是一把能反复用的尺子——数字只看趋势。
+//! 指令性能尺子。只看趋势，不做绝对断言。
 //!
-//!   cargo run --release --example perf            # 200 轮 × 5 条指令
-//!   cargo run --release --example perf -- 2000    # 量级变化
+//!   cargo run --release --example perf            # 200 轮 × 6 条指令，跑 3 遍取中位
+//!   cargo run --release --example perf -- 500 5   # 轮数、遍数
 //!
-//! 量的是四件事：解析+执行、整链自检（replay）、逐步撤销、工作区快照。
-//! 任何一个变成 O(n²)，这里都会直接看出来。
+//! 量四件事：解析+执行、整链自检（replay）、逐步撤销、工作区快照。任何一个
+//! 变成 O(n²)，这里会直接看出来。这台机器上单条指令的下限由 OS 决定：
+//! 每条记录一次 `fsync`（~0.5 ms）+ 每次建/改名文件被杀毒软件扫一遍（~0.4 ms）。
 
 use reassay::engine::Engine;
 use reassay::mcp::{open_caps_from_list, run_script};
@@ -14,23 +15,35 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+struct Stats(Vec<f64>);
+
+impl Stats {
+    fn push(&mut self, seconds: f64) {
+        self.0.push(seconds);
+    }
+
+    fn show(&self, label: &str, unit: &str) -> String {
+        let mut sorted = self.0.clone();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let median = sorted[sorted.len() / 2];
+        format!(
+            "{label:<22} {:>8.2} {unit}   [{:.2} .. {:.2}]",
+            median,
+            sorted[0],
+            sorted[sorted.len() - 1]
+        )
+    }
+}
+
 fn main() -> std::io::Result<()> {
     let rounds: usize = std::env::args()
         .nth(1)
         .and_then(|value| value.parse().ok())
         .unwrap_or(200);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!(
-        "reassay-perf-{}-{nanos}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir)?;
-    let mut engine = Engine::open(&dir)?;
-    let caps = open_caps_from_list(&["fs"])?;
+    let repeats: usize = std::env::args()
+        .nth(2)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(3);
 
     let mut script = String::new();
     for round in 0..rounds {
@@ -42,81 +55,77 @@ fn main() -> std::io::Result<()> {
         script.push_str(&format!("rm d{round}/b.txt\n"));
     }
 
-    let started = Instant::now();
-    let report = run_script(&mut engine, &caps, &script)?;
-    let run = started.elapsed();
-    assert!(report.ok, "perf script failed: {:?}", report.log);
-    let records = engine.records()?;
-    let mut kinds: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    for record in &records {
-        *kinds.entry(record.kind.as_str()).or_default() += 1;
-    }
-    println!("records  {} {kinds:?}", records.len());
-    let instructions = records
-        .iter()
-        .filter(|record| record.kind == "instruction")
-        .count();
-    println!(
-        "run      {instructions} instructions in {run:?} ({:.0} µs/instruction)",
-        run.as_secs_f64() * 1e6 / instructions as f64
+    let caps = open_caps_from_list(&["fs"])?;
+    let (mut run, mut verify, mut undo, mut snapshot) = (
+        Stats(Vec::new()),
+        Stats(Vec::new()),
+        Stats(Vec::new()),
+        Stats(Vec::new()),
     );
+    let mut instructions = 0;
+    for _ in 0..repeats {
+        let dir = temp_dir();
+        let mut engine = Engine::open(&dir)?;
 
-    let started = Instant::now();
-    let state = engine.verify()?;
-    let verify = started.elapsed();
-    assert!(state.matched, "replay must match the live world");
-    println!("verify   {instructions} instructions in {verify:?}");
+        let started = Instant::now();
+        let report = run_script(&mut engine, &caps, &script)?;
+        let elapsed = started.elapsed().as_secs_f64();
+        assert!(report.ok, "perf script failed: {:?}", report.log);
+        let records = engine.records()?;
+        instructions = records.len();
+        assert_eq!(instructions, rounds * 6, "one record per instruction");
+        run.push(elapsed * 1e6 / instructions as f64);
 
-    let seqs: Vec<u64> = engine
-        .records()?
-        .iter()
-        .filter(|record| record.kind == "instruction")
-        .map(|record| record.seq)
-        .rev()
-        .take(rounds.min(200))
-        .collect();
-    let started = Instant::now();
-    for seq in &seqs {
-        if let Err(error) = engine.undo(*seq) {
-            let payload = records
-                .iter()
-                .find(|record| record.seq == *seq)
-                .map(|record| record.payload.clone())
-                .unwrap_or_default();
-            let mut leftovers = Vec::new();
-            for entry in std::fs::read_dir(&dir)? {
-                let entry = entry?;
-                if entry.file_type()?.is_dir() {
-                    for inner in std::fs::read_dir(entry.path())? {
-                        let inner = inner?;
-                        leftovers.push(inner.path().display().to_string());
-                    }
-                }
-            }
-            panic!(
-                "undo {seq} failed: {error}\n  instruction: {payload}\n  leftovers: {leftovers:?}"
-            );
+        let started = Instant::now();
+        let state = engine.verify()?;
+        verify.push(started.elapsed().as_secs_f64() * 1e6 / instructions as f64);
+        assert!(state.matched, "replay must match the live world");
+
+        let seqs: Vec<u64> = records
+            .iter()
+            .filter(|record| record.kind == "instruction")
+            .map(|record| record.seq)
+            .rev()
+            .take(rounds.min(200))
+            .collect();
+        let started = Instant::now();
+        for seq in &seqs {
+            engine.undo(*seq)?;
         }
+        undo.push(started.elapsed().as_secs_f64() * 1e6 / seqs.len() as f64);
+
+        let started = Instant::now();
+        let world = engine.workspace().snapshot()?;
+        snapshot.push(started.elapsed().as_secs_f64() * 1e3);
+        assert!(!world.is_empty());
+        cleanup(&dir);
     }
-    let undo = started.elapsed();
-    println!(
-        "undo     {} steps in {undo:?} ({:.0} µs/step)",
-        seqs.len(),
-        undo.as_secs_f64() * 1e6 / seqs.len() as f64
-    );
 
-    let started = Instant::now();
-    let world = engine.workspace().snapshot()?;
-    println!("snapshot {} files in {:?}", world.len(), started.elapsed());
-
-    drop(cleanup(&dir));
+    println!("{instructions} instructions × {repeats} runs");
+    println!("{}", run.show("run (per instruction)", "µs"));
+    println!("{}", verify.show("verify (per instr)", "µs"));
+    println!("{}", undo.show("undo (per step)", "µs"));
+    println!("{}", snapshot.show("snapshot (per call)", "ms"));
     Ok(())
 }
 
-fn cleanup(dir: &PathBuf) -> std::io::Result<()> {
+fn temp_dir() -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!(
+        "reassay-perf-{}-{nanos}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+fn cleanup(dir: &PathBuf) {
     let _ = std::fs::remove_dir_all(dir);
     if let Ok(state) = reassay::engine::state_root(dir) {
         let _ = std::fs::remove_dir_all(state);
     }
-    Ok(())
 }

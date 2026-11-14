@@ -65,15 +65,17 @@ impl FsWorkspace {
         let marker = self
             .hidden_marker(relative)
             .ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no hidden root attached"))?;
-        if marker.exists() {
-            // 已经不在世界里：再撤一次是恒等（`probe` 里两次撤销同一路径就要这个）。
-            return Ok(());
-        }
-        if let Some(parent) = marker.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        // 标记名把 `/` 编成 `__`，所以 marker 恒在隐藏根下——那个目录由
+        // `set_hidden_root` 建好，这里不必每条指令再建/再 stat 一次。
         let source = self.resolve(relative, false)?;
-        self.check_regular_file(&source)?;
+        match self.check_regular_file(&source) {
+            Ok(()) => {}
+            // 已经不在世界里：再撤一次是恒等（`probe` 里两次撤销同一路径要这个）。
+            Err(error) if error.kind() == io::ErrorKind::NotFound && marker.exists() => {
+                return Ok(())
+            }
+            Err(error) => return Err(error),
+        }
         match fs::rename(&source, &marker) {
             Ok(()) => Ok(()),
             Err(_) => {
@@ -89,12 +91,11 @@ impl FsWorkspace {
         let marker = self
             .hidden_marker(relative)
             .ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no hidden root attached"))?;
-        if !marker.exists() {
-            return Ok(());
-        }
         let target = self.resolve(relative, true)?;
         match fs::rename(&marker, &target) {
             Ok(()) => Ok(()),
+            // 没有标记＝本来就在世界里。
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(_) => {
                 fs::copy(&marker, &target)?;
                 fs::remove_file(&marker)
@@ -306,15 +307,19 @@ impl FsWorkspace {
                 }
                 Err(error) => return Err(error),
             }
-            current = fs::canonicalize(&next)?;
-            if !current.starts_with(&self.root) {
-                return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "path escapes subtree",
-                ));
-            }
+            current = next;
         }
-        Ok(current.join(parts.last().expect("parts is not empty")))
+        // 只解析一次父路径（不是每层一次）：任何一层是符号链接/联接，最终目标
+        // 都会落到 root 之外，这里一次就看得出来。省掉的 N-1 次 canonicalize
+        // 是每条指令都在付的固定开销。
+        let resolved = fs::canonicalize(&current)?;
+        if !resolved.starts_with(&self.root) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "path escapes subtree",
+            ));
+        }
+        Ok(resolved.join(parts.last().expect("parts is not empty")))
     }
 }
 
