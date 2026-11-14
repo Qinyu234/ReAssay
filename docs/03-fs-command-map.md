@@ -17,17 +17,17 @@
 
 ## 1. 只读
 
-只读**不静默**：`cat/head/tail/wc/ls/grep/glob/diff` 写一条 `read/1` 证据行（摘要＋长度，不存字节），世界不变；`diff` 的两个操作数各写一条。`stat` 没有实现。
+只读**不静默**：`cat/head/tail/wc/ls/grep/glob/diff/find` 写一条 `read/1` 证据行（摘要＋长度，不存字节），世界不变；`diff` 的两个操作数各写一条。
 
 `grep` 的「全局」＝**当前可见世界**，不是全量历史；搜索只扫可见快照。没有内容寻址对象库，`objects/` 只是无隐藏根时删除的回退。
 
-当前缺口：`stat` 未实现；`ls -l` 因世界没有 mode 位而明确拒绝。`chmod`/`chown`/`ln` 不实现——它们要的状态不在 `(path, bytes)` 里，拒绝理由是 `not representable: the world is (path, bytes)`。
+当前缺口：`ls -l` 因世界没有 mode 位而明确拒绝。`chmod`/`chown`/`ln` 不实现——它们要的状态不在 `(path, bytes)` 里，拒绝理由是 `not representable: the world is (path, bytes)`。`stat` 同理：它的默认输出是 mode/owner/时间戳，能给的只有字节数（`wc -c`）与在不在（`ls`），编一份少两行的 `stat` 只会骗脚本。
 
-已补齐：`du`、`truncate -s N`、`grep -n`/`-i`、`ls -a`、管道 `|`（首段产文本，中间段只认 `cat/grep/head/tail/wc`，末级可 `tee`）。
+已补齐：`find [DIR] [-name GLOB]`（`-name` 只匹配基名、`*` 不跨 `/`；目录不在世界模型里，故只列文件；输出带给定前缀，按路径排序而不是目录序）、`du`、`truncate -s N`、`grep -n`/`-i`/`-v`、`ls -a`、管道 `|`（首段产文本，中间段只认 `cat/grep/sort/uniq/cut/head/tail/wc`，末级可 `tee [-a] 多目标`）。
 
 ## 2. 写
 
-逆元在 `apply` **之前**、取自前像。`sed -i` 必须落成行级的 `sed_subst`/`sed_delete`，不能整份写入；行号 1 起算，`0` 被拒。`redirect_append`/`sed_insert` 的逆元仍是整份文件（`truncate` 现在是独立动词）。
+逆元在 `apply` **之前**、取自前像。`sed -i` 必须落成行级的 `sed_subst`/`sed_delete`/`sed_insert`，不能整份写入；行号 1 起算，`0` 被拒，地址越过末行静默不做（`d`/`c`/`a`/`i` 都一样，bash 的地址不命中就是不命中）。`redirect_append`/`sed_insert` 的逆元仍是整份文件（`truncate` 现在是独立动词）。
 
 `rm f` 只写不可见标记，字节原地不动；隐藏集在状态根（子树外），必须同时挂在 `read_bytes`/`exists_file`/`list`/`snapshot` 四个出口。
 

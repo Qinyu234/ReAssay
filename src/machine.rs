@@ -23,7 +23,7 @@ use std::io;
 /// 它们不是 FS 指令，是 [`crate::kernel::registry::TOOLS`] 里登记的适配器。
 pub const FS_VERBS: &[&str] = &[
     "cat", "ls", "rm", "cp", "mv", "touch", "grep", "glob", "logq", "head", "tail", "wc", "diff",
-    "sed", "mkdir", "rmdir", "echo", "pwd", "cd", "du", "truncate",
+    "sed", "mkdir", "rmdir", "echo", "pwd", "cd", "du", "find", "truncate",
 ];
 
 /// SQL 是另一**子语法**入口，不属于 FS 面。
@@ -88,6 +88,14 @@ pub enum Filter {
     Uniq { count: bool },
     /// `cut -d C -f LIST`：`LIST` 是逗号分隔的列号（1 起）。
     Cut { delimiter: char, fields: Vec<usize> },
+}
+
+/// `tee [-a] PATH...`：把同一份文本写进**每个**目标（bash 的 `tee a b` 就是这样）。
+/// `append` 是 `-a`：目标已存在才是追加，不存在仍是创建。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tee {
+    pub paths: Vec<String>,
+    pub append: bool,
 }
 
 /// 图 SM 节点：分支（`If`）或受限叶子。写叶子经 [`substitute_fs`] → `Command`。
@@ -173,6 +181,14 @@ pub enum Step {
         /// `None`＝当前目录（root）；`Some("a/b")`＝`du a/b`。
         dir: Option<String>,
     },
+    /// `find [DIR] [-name GLOB]`：按名字遍历下方的文件，只读。
+    /// 目录不是世界对象，所以输出里只有文件；顺序按路径排（bash 是目录序）。
+    Find {
+        /// `None`＝当前目录（root）；`Some("a/b")`＝`find a/b`。
+        dir: Option<String>,
+        /// `-name GLOB`：只匹配**基名**（与 bash 一样），`*` 不跨 `/`。
+        name: Option<String>,
+    },
     /// `CMD ... > PATH` / `>> PATH`：stdout 改写到文件，不落 log。
     /// `inner` 只会是 stdout 型动词（echo/cat/head/tail/wc/grep/glob/diff/pipe）。
     Redirect {
@@ -180,13 +196,13 @@ pub enum Step {
         append: bool,
         inner: Box<Step>,
     },
-    /// `A | B | C`：第一级产文本，其余各级是过滤器，末级可接 `tee PATH`。
+    /// `A | B | C`：第一级产文本，其余各级是过滤器，末级可接 `tee PATH...`。
     /// 全程在内存里链式求值：不落临时文件，也不经过第二个进程。
     Pipe {
         source: Box<Step>,
         filters: Vec<Filter>,
-        /// `tee PATH` 或 `tee -a PATH`：`bool` 就是 append。
-        tee: Option<(String, bool)>,
+        /// `tee [-a] PATH...`：每个目标各写一条指令，各有自己的逆元。
+        tee: Option<Tee>,
     },
     /// 当前世界内容搜索（只读）。
     Grep {
@@ -423,6 +439,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
         | Step::Echo { .. }
         | Step::List { .. }
         | Step::Du { .. }
+        | Step::Find { .. }
         | Step::Redirect { .. }
         | Step::Pipe { .. }
         | Step::Grep { .. }
@@ -508,6 +525,16 @@ pub fn describe(step: &Step) -> (String, String) {
         Step::Pwd { dir } => pair("pwd", dir),
         Step::List { dir } => pair("ls", dir.as_deref().unwrap_or("")),
         Step::Du { dir } => pair("du", dir.as_deref().unwrap_or("")),
+        Step::Find { dir, name } => pair(
+            "find",
+            &format!(
+                "{}{}",
+                dir.as_deref().unwrap_or("."),
+                name.as_ref()
+                    .map(|name| format!(" -name {name}"))
+                    .unwrap_or_default()
+            ),
+        ),
         Step::Pipe {
             source,
             filters,
@@ -519,9 +546,9 @@ pub fn describe(step: &Step) -> (String, String) {
                 text.push_str(" | ");
                 text.push_str(&filter_describe(filter));
             }
-            if let Some((path, append)) = tee {
-                let flag = if *append { "-a " } else { "" };
-                text.push_str(&format!(" | tee {flag}{path}"));
+            if let Some(tee) = tee {
+                let flag = if tee.append { "-a " } else { "" };
+                text.push_str(&format!(" | tee {flag}{}", tee.paths.join(" ")));
             }
             pair("pipe", &text)
         }
@@ -878,6 +905,14 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             .filter(|dir| !dir.is_empty());
             Step::Du { dir }
         }
+        Step::Find { dir, name } => {
+            let dir = match dir {
+                Some(dir) => Some(p(dir)),
+                None => Some(cwd.prefix.clone()),
+            }
+            .filter(|dir| !dir.is_empty());
+            Step::Find { dir, name }
+        }
         Step::Redirect {
             path,
             append,
@@ -894,9 +929,10 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
         } => Step::Pipe {
             source: Box::new(under_cwd(*source, cwd)),
             filters,
-            tee: tee
-                .as_ref()
-                .map(|(path, append)| (p(path.clone()), *append)),
+            tee: tee.as_ref().map(|tee| Tee {
+                paths: tee.paths.iter().map(|path| p(path.clone())).collect(),
+                append: tee.append,
+            }),
         },
         Step::Grep {
             needle,
@@ -1052,6 +1088,7 @@ fn is_stdout_step(step: &Step) -> bool {
         Step::Echo { .. }
             | Step::Read { .. }
             | Step::Du { .. }
+            | Step::Find { .. }
             | Step::Head { .. }
             | Step::Wc { .. }
             | Step::Grep { .. }
@@ -1086,10 +1123,23 @@ fn parse_pipeline(tokens: &[crate::shellwords::Token]) -> io::Result<Step> {
     let last = segments[segments.len() - 1];
     let (last_tokens, redirect) = split_redirect(last)?;
     let words = word_args(last_tokens)?;
-    let tee = match words.as_slice() {
-        ["tee", path] => Some(((*path).to_string(), false)),
-        ["tee", "-a", path] => Some(((*path).to_string(), true)),
-        ["tee", ..] => return Err(invalid("tee takes one path, optionally -a")),
+    let tee = match words.split_first() {
+        Some((&"tee", rest)) => {
+            let (append, paths) = match rest.split_first() {
+                Some((&"-a", paths)) => (true, paths),
+                _ => (false, rest),
+            };
+            if paths.is_empty() {
+                return Err(invalid("tee takes at least one path, optionally -a"));
+            }
+            if paths.iter().any(|path| path.starts_with('-')) {
+                return Err(invalid("tee takes paths, optionally -a"));
+            }
+            Some(Tee {
+                paths: paths.iter().map(|path| (*path).to_string()).collect(),
+                append,
+            })
+        }
         _ => None,
     };
     if tee.is_some() && redirect.is_some() {
@@ -1385,6 +1435,7 @@ fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
             }),
             _ => Err(invalid("du takes at most one path")),
         },
+        "find" => parse_find(args),
         "truncate" => parse_truncate(args),
         // logq：现行＝Kernel log 查询（非 timeline×世界 grep）；没有别名，别名就是两个词。
         "logq" => {
@@ -1456,6 +1507,12 @@ fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
         "echo" => Ok(echo_step(args)),
         // 世界模型只有 (path, bytes)：mode 位、owner、链接都不在其中，不实现。
         "chmod" | "chown" | "ln" => Err(invalid("not representable: the world is (path, bytes)")),
+        // `stat` 的默认输出是 mode/owner/时间戳——世界没有这些位。剩下能给的
+        // （字节数、在不在）`wc -c` 与 `ls` 已经给了，编一份假 stat 只会骗脚本。
+        "stat" => Err(invalid(
+            "stat is not representable: mode/owner/timestamps are not in the world; \
+             bytes are `wc -c`, presence is `ls`",
+        )),
         "curl" => parse_tool(Tool::Curl, verb, args),
         "start" => Ok(Step::Start {
             url: crate::external::classify_start(
@@ -1503,6 +1560,47 @@ fn parse_ls(args: &[&str]) -> io::Result<Step> {
     }
     Ok(Step::List {
         dir: dir.map(str::to_string),
+    })
+}
+
+/// `find [DIR] [-name GLOB]`：只收这两个洞——`-type`/`-maxdepth`/谓词组合
+/// 都要真 `find` 的求值器，且世界里的"类型"只有文件。
+/// DIR 必须在 `-name` 之前（bash 里 `find -name x` 就是报这个）。
+fn parse_find(args: &[&str]) -> io::Result<Step> {
+    let mut dir: Option<&str> = None;
+    let mut name: Option<&str> = None;
+    let mut at = 0;
+    while at < args.len() {
+        let arg = args[at];
+        at += 1;
+        if arg == "-name" {
+            if name.is_some() {
+                return Err(invalid("find -name given twice"));
+            }
+            if dir.is_none() {
+                return Err(invalid(
+                    "find needs DIR before -name (paths precede expression)",
+                ));
+            }
+            let glob = args
+                .get(at)
+                .ok_or_else(|| invalid("find -name needs a glob"))?;
+            if glob.is_empty() {
+                return Err(invalid("find -name needs a glob"));
+            }
+            name = Some(glob);
+            at += 1;
+        } else if arg.starts_with('-') {
+            return Err(invalid("find supports only -name GLOB"));
+        } else if dir.is_some() {
+            return Err(invalid("find takes one path"));
+        } else {
+            dir = Some(arg);
+        }
+    }
+    Ok(Step::Find {
+        dir: dir.map(str::to_string),
+        name: name.map(str::to_string),
     })
 }
 
@@ -1714,18 +1812,28 @@ fn parse_sed(args: &[&str]) -> io::Result<Step> {
     if !inline.is_empty() {
         split_scripts(&mut scripts, inline);
     }
+    // `-e` 之前（或没有 `-e` 时全部）的散词按空格拼回**一段**脚本：
+    // `sed -i s/a b/c/ f` 与 `sed -i 2a X f` 都是这个形状。
+    let mut loose: Vec<&str> = Vec::new();
     let mut at = 0;
     while at < script_args.len() {
         if script_args[at] == "-e" {
             let next = script_args
                 .get(at + 1)
                 .ok_or_else(|| invalid("sed -e needs a script"))?;
+            if !loose.is_empty() {
+                split_scripts(&mut scripts, &loose.join(" "));
+                loose.clear();
+            }
             split_scripts(&mut scripts, next);
             at += 2;
         } else {
-            split_scripts(&mut scripts, script_args[at]);
+            loose.push(script_args[at]);
             at += 1;
         }
+    }
+    if !loose.is_empty() {
+        split_scripts(&mut scripts, &loose.join(" "));
     }
     if scripts.is_empty() || file.is_empty() {
         return Err(invalid("sed -i needs SCRIPT FILE"));
@@ -2017,17 +2125,19 @@ fn run_steps(
             } => {
                 require_fs(caps, index)?;
                 let text = pipe_text(engine, index, source, filters)?;
-                if let Some((path, append)) = tee {
+                if let Some(tee) = tee {
                     let bytes = text.clone().into_bytes();
-                    // bash 的 `tee -a`/`>>` 遇到不存在的文件是**创建**，不是报错。
-                    let exists = engine.workspace().exists_file(path).unwrap_or(false);
-                    let command = if *append && exists {
-                        Command::append_redirect(path.clone(), bytes)
-                    } else {
-                        Command::redirect(path.clone(), bytes)
-                    };
-                    let seq = engine.execute(command).map_err(|e| (index, e))?;
-                    log.push(format!("tee\t{path}\t{seq}"));
+                    for path in &tee.paths {
+                        // bash 的 `tee -a`/`>>` 遇到不存在的文件是**创建**，不是报错。
+                        let exists = engine.workspace().exists_file(path).unwrap_or(false);
+                        let command = if tee.append && exists {
+                            Command::append_redirect(path.clone(), bytes.clone())
+                        } else {
+                            Command::redirect(path.clone(), bytes.clone())
+                        };
+                        let seq = engine.execute(command).map_err(|e| (index, e))?;
+                        log.push(format!("tee\t{path}\t{seq}"));
+                    }
                 }
                 log.push(format!("pipe\t{}", text.replace('\n', "\\n")));
             }
@@ -2238,6 +2348,46 @@ fn run_steps(
                 )
                 .map_err(|e| (index, e))?;
             }
+            Step::Find { dir, name } => {
+                require_fs(caps, index)?;
+                // `find .` 与 `find` 都等于"从根开始"；`./sub` 按 `sub` 定位，
+                // 但输出仍照原样带前缀（bash 就是把给的前缀原样拼回去）。
+                let shown = dir.as_deref().map(|dir| dir.trim_end_matches('/'));
+                let shown = shown.filter(|dir| !dir.is_empty()).unwrap_or(".");
+                let scope = shown.strip_prefix("./").unwrap_or(shown);
+                let scope = if scope.is_empty() || scope == "." {
+                    None
+                } else {
+                    Some(scope)
+                };
+                let paths = capability::fs_list_under(engine, scope).map_err(|e| (index, e))?;
+                // `fs_list_under` 给出的就是带前缀的路径；bash 只在给的前缀是 `.`
+                // （或省略）时才在前面加 `./`，`find ./sub` 也是这个形状。
+                let dot_prefixed = scope.is_none() || shown.starts_with("./");
+                let mut found: Vec<String> = Vec::new();
+                for path in paths {
+                    if let Some(glob) = name {
+                        let base = path.rsplit('/').next().unwrap_or(path.as_str());
+                        if !crate::search::glob_match(glob, base) {
+                            continue;
+                        }
+                    }
+                    if dot_prefixed {
+                        found.push(format!("./{path}"));
+                    } else {
+                        found.push(path);
+                    }
+                }
+                found.sort();
+                let label = match name {
+                    Some(glob) => format!("{shown} -name {glob}"),
+                    None => shown.to_string(),
+                };
+                log.push(format!("find\t{label}\t{}", found.join(",")));
+                log_read(engine, &format!("find:{label}"), &found.join("\n"))
+                    .map_err(|e| (index, e))?;
+            }
+
             Step::Grep {
                 needle,
                 path_glob,
@@ -3539,6 +3689,7 @@ mod tests {
             ("pwd", ""),
             ("cd", "sub"),
             ("du", ""),
+            ("find", "sub -name *.txt"),
             ("truncate", "-s 1 a.txt"),
         ];
         assert_eq!(samples.len(), surface_verbs().len());
@@ -3907,6 +4058,84 @@ mod tests {
         assert_eq!(engine.workspace().read("a.txt")?, "B\nA\n");
         cleanup(&[&dir, &state]);
         Ok(())
+    }
+
+    /// `sed -i` 的 `a`/`i`、`tee` 多目标、`find [DIR] -name`。
+    #[test]
+    fn green_sed_insert_tee_targets_and_find() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        engine.execute(Command::redirect("lines.txt", b"one\ntwo\n".to_vec()))?;
+        engine.execute(Command::redirect("sub/deep.txt", b"x\n".to_vec()))?;
+        engine.execute(Command::redirect("sub/skip.log", b"y\n".to_vec()))?;
+        let caps = Caps::default_open();
+
+        // `2a X` 插在第二行之后；`1i Y` 插在第一行之前。
+        let report = run(
+            &mut engine,
+            &caps,
+            &parse("sed -i 2a X lines.txt\nsed -i 1i Y lines.txt\n")?,
+        )?;
+        assert!(report.ok, "{report:?}");
+        assert_eq!(engine.workspace().read("lines.txt")?, "Y\none\ntwo\nX\n");
+
+        // `tee` 多目标：每个目标各一条指令（各有逆元），文本同时透传。
+        let report = run(
+            &mut engine,
+            &caps,
+            &parse("cat lines.txt | tee one.txt two.txt\n")?,
+        )?;
+        assert!(report.ok, "{report:?}");
+        assert_eq!(engine.workspace().read("one.txt")?, "Y\none\ntwo\nX\n");
+        assert_eq!(engine.workspace().read("two.txt")?, "Y\none\ntwo\nX\n");
+        assert!(
+            report
+                .log
+                .iter()
+                .filter(|line| line.starts_with("tee\t"))
+                .count()
+                == 2,
+            "each target is its own instruction: {:?}",
+            report.log
+        );
+
+        // `find`：路径按 bash 的样子带前缀；基名匹配；没有 `-name` 就是全列。
+        let report = run(&mut engine, &caps, &parse("find sub -name *.txt\n")?)?;
+        assert!(report.ok, "{report:?}");
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line == "find\tsub -name *.txt\tsub/deep.txt"),
+            "only the basename match: {:?}",
+            report.log
+        );
+        let report = run(&mut engine, &caps, &parse("find .\n")?)?;
+        assert!(report.ok, "{report:?}");
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line.contains("./sub/skip.log") && line.contains("./lines.txt")),
+            "find . lists everything, prefixed like bash: {:?}",
+            report.log
+        );
+
+        assert_eq!(engine.workspace().read("sub/deep.txt")?, "x\n");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `find`/`stat` 只收能给出的那部分：谓词、越界地址、不可表示的状态都不进。
+    #[test]
+    fn red_find_and_stat_keep_the_representable_part() {
+        assert!(only_unsupported("find -name *.txt\n"));
+        assert!(only_unsupported("find sub -type f\n"));
+        assert!(only_unsupported("find sub -name *.txt -maxdepth 1\n"));
+        assert!(only_unsupported("stat a.txt\n"));
+        // `tee` 至少一个目标，且不认别的开关。
+        assert!(only_unsupported("cat a.txt | tee\n"));
+        assert!(only_unsupported("cat a.txt | tee -a\n"));
+        assert!(only_unsupported("cat a.txt | tee -x out.txt\n"));
     }
 
     /// `grep -r` 收下；工作区本来就是递归的，`-r` 不改行为。

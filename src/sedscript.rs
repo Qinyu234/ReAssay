@@ -1,6 +1,9 @@
-//! `sed -i` 的最小面：`s///[g]`、`Nd`、`Nc`。
+//! `sed -i` 的最小面：`s///[g]`、`Nd`、`Nc`、`Na TEXT`、`Ni TEXT`。
 //! 行号 **1 起算**（与 `sed 2d` 一致；`sed` 的 `0` 是特殊地址，不支持）。
-//! 每个被改的行单独成为一条行级指令，逆元只含该行原文。
+//! 每个被改的行单独成为一条行级指令，逆元只含该行原文；`a`/`i` 是插入一条行级指令。
+//!
+//! 两条 GNU 语义照抄：命令字母后**前导空白与一个 `\` 都被吃掉**（`2a X` 插的是
+//! `X`）；地址越过末行**静默不做**（`sed` 的地址不命中就是不命中，不是错误）。
 
 use crate::fs_workspace::FsWorkspace;
 use crate::instruction::{Command, Doc};
@@ -17,6 +20,16 @@ pub enum Op {
         line: u64,
     },
     Change {
+        line: u64,
+        text: String,
+    },
+    /// `Na TEXT`：在第 N 行**之后**插入一行。
+    Append {
+        line: u64,
+        text: String,
+    },
+    /// `Ni TEXT`：在第 N 行**之前**插入一行。
+    Insert {
         line: u64,
         text: String,
     },
@@ -55,10 +68,26 @@ pub fn parse(script: &str) -> io::Result<Op> {
         Some('d') => Ok(Op::Delete { line }),
         Some('c') => Ok(Op::Change {
             line,
-            text: script[digits.len() + 1..].to_string(),
+            text: sed_text(&script[digits.len() + 1..]),
         }),
-        _ => Err(invalid("only d and c are supported after an address")),
+        Some('a') => Ok(Op::Append {
+            line,
+            text: sed_text(&script[digits.len() + 1..]),
+        }),
+        Some('i') => Ok(Op::Insert {
+            line,
+            text: sed_text(&script[digits.len() + 1..]),
+        }),
+        _ => Err(invalid("only d, c, a and i are supported after an address")),
     }
+}
+
+/// 命令字母之后的那段文本：吃掉一个可选的 `\` 与前导空白（GNU 就是这么做的）。
+fn sed_text(text: &str) -> String {
+    text.strip_prefix('\\')
+        .unwrap_or(text)
+        .trim_start()
+        .to_string()
 }
 
 /// 求值：返回要执行的指令序列（已按行号排序，删除按从后往前以免错位）。
@@ -87,15 +116,28 @@ pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result
         }
         Op::Change { line, text } => {
             if line > doc.count() {
-                return Err(invalid("sed address past end of file"));
+                return Ok(Vec::new());
             }
             Ok(vec![Command::sed_subst(path, line, line, text.as_bytes())])
         }
         Op::Delete { line } => {
             if line > doc.count() {
-                return Err(invalid("sed address past end of file"));
+                return Ok(Vec::new());
             }
             Ok(vec![Command::sed_delete(path, line, line)])
+        }
+        Op::Append { line, text } => {
+            if line > doc.count() {
+                return Ok(Vec::new());
+            }
+            Ok(vec![Command::sed_insert(path, line, text.as_bytes())])
+        }
+        Op::Insert { line, text } => {
+            if line > doc.count() {
+                return Ok(Vec::new());
+            }
+            // 插在 N 行之前＝插在 N-1 行之后；`1i` 就是 `after = 0`。
+            Ok(vec![Command::sed_insert(path, line - 1, text.as_bytes())])
         }
     }
 }
@@ -131,11 +173,26 @@ mod tests {
     #[test]
     fn green_parse_address_forms() {
         assert_eq!(parse("2d").unwrap(), Op::Delete { line: 2 });
+        // GNU 吃掉命令字母后的前导空白：`3c hello` 换的是 `hello`，不是 ` hello`。
         assert_eq!(
             parse("3c hello").unwrap(),
             Op::Change {
                 line: 3,
-                text: " hello".into()
+                text: "hello".into()
+            }
+        );
+        assert_eq!(
+            parse("2a X").unwrap(),
+            Op::Append {
+                line: 2,
+                text: "X".into()
+            }
+        );
+        assert_eq!(
+            parse("1i\\X").unwrap(),
+            Op::Insert {
+                line: 1,
+                text: "X".into()
             }
         );
     }

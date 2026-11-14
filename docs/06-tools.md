@@ -219,7 +219,7 @@ node_modules             →  <state>/deps（缓存，由清单唯一确定，�
 
 进世界的脚本要扫逃逸 API；**缓存里的不扫**（几万个文件、每次安装都变，也没有前像可比）。世界自己写了 `node_modules/` 下的同名文件，照样扫——那不是缓存，那是世界内容。
 
-拒的：`make`、`npm run`（只收能查表展开的一条命令）、`go generate`（起任意命令）、`node --test`（让 node 自己发现文件，指认不出要扫的那个）；`npx`、`pnpm`（下载并跑生命周期）；`mvn`、`gradle`（插件 + 网络）；`gofmt`（另一个程序，用 `go fmt`）。
+拒的：`make`、`go generate`（起任意命令）、`node --test`（让 node 自己发现文件，指认不出要扫的那个）；`npx`、`pnpm`（下载并跑生命周期）；`mvn`、`gradle`（插件 + 网络）；`gofmt`（另一个程序，用 `go fmt`）。`npm run` 只在能查表展开成**一条** argv 时收：带 shell 语法、环境赋值、或展开后常驻（`dev`/`serve`/`watch`/`preview`）的拒。
 
 ## 缺口：真实工作里常用、这道面没有的
 
@@ -227,11 +227,11 @@ node_modules             →  <state>/deps（缓存，由清单唯一确定，�
 
 | 面 | 缺什么 | 现在只能 |
 |---|---|---|
-| FS 读 | `find`、`grep -v`、`awk`、`xargs`、`printf`、`head -f` | `grep -rn`（工作区就是递归的）、`cat a b`、`cat f \| sort/uniq/cut`、`sed -n p`、`glob` |
-| FS 写 | `sed` 的正则地址与 `d`/`a`/`i` 脚本、`tee` 多目标 | `mkdir -p`、`tee -a`、`sed -i`（`-e` 或 `;` 多条）、`echo >>` |
+| FS 读 | `awk`、`xargs`、`printf`、`head -f`、`stat`（世界没有 mode/owner/时间戳） | `find [DIR] -name`、`grep -rn`/`-v`（工作区就是递归的）、`cat a b`、`cat f \| sort/uniq/cut`、`sed -n p`、`glob` |
+| FS 写 | `sed` 的正则地址与 `y`/`r`/`w`、`tee` 写在管道中间 | `mkdir -p`、`tee [-a] a b`（多目标）、`sed -i`（`s`/`d`/`c`/`a`/`i`，`-e` 或 `;` 多条）、`echo >>` |
 | 变量与配置 | `export`、`$VAR` 展开、`source`、`which`/`command -v`、`env` | 无（`echo $HOME` 会原样打印 `$HOME`） |
 | SQL | `sqlite3`、`psql`、`mysql` 这类**真 CLI** | 只有 `sql` 白名单动词，且要 `reassay-sql` 边车挂上 EventStore |
-| 前端 | `tsc`、`next build`、`npm run dev`（常驻进程）、`npm run` 本身、headless 浏览器/截图 | `vite build`（走 `node node_modules/vite/bin/vite.js`）、`node`、`npm`（不含 `run`）、`curl` 取 HTML、`start URL` 开浏览器 |
+| 前端 | `tsc`、`next build`、`npm run dev`（常驻进程）、headless 浏览器/截图 | `vite build`（走 `node node_modules/vite/bin/vite.js`）、`node`、`npm`（含查表展开的 `npm run`）、`curl` 取 HTML、`start URL` 开浏览器 |
 | 包管理 | `yarn`、`pnpm`、`npx`、`pip` 的远端索引开关 | `npm`（`ls`/`view`/`install`/`ci`/`add`/`publish`/`update`）、`uv`、`go get`、`cargo add` |
 | git | `remote`、`config`、`worktree`、`submodule`、`gc`、`bisect`、交互式 `rebase -i` | 其余约 40 个子命令，见上面的表 |
 | 环境 | `.venv`、`node_modules` 的**产物**不进世界（这是设计），但 `export PATH=` 之类完全不可用 | `uv venv`（`.venv` 是派生面）、`npm install` |

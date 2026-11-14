@@ -16,7 +16,7 @@
 执行入口仍必须走 `run_planned`，别用裸 `machine::run`：`run_planned` 配发 `call_id` 并交给 `PlanMap`。
 
 **18. 读也入链（`read/1`）；被保护的部分之外只记事件。**
-`cat/head/tail/wc/ls/grep/glob` 写 `read/1`：`{what}\t{摘要16}\t{长度}`；只记摘要不存字节。`diff` 的两个操作数各写一条。构建产物、缓存、依赖树在磁盘上但不进世界——它们不是被保护的部分，`verify` 也不看它们；给一条 `external` 事件就够了（[`06`](06-tools.md)）。
+`cat/head/tail/wc/ls/grep/glob/find` 写 `read/1`：`{what}\t{摘要16}\t{长度}`；只记摘要不存字节。`diff` 的两个操作数各写一条。构建产物、缓存、依赖树在磁盘上但不进世界——它们不是被保护的部分，`verify` 也不看它们；给一条 `external` 事件就够了（[`06`](06-tools.md)）。
 
 **19. 跑脚本是逃逸口：先扫文件，再决定是否 spawn。**
 `python FILE`/`node FILE`/`uv run … python FILE` 是 gated surface，但脚本能起任意进程；运行前静态扫描进程逃逸 API，命中即拒并写 denial。扫描是 denylist，不是沙箱：`getattr`/字符串拼接能绕过，真正边界仍是进程沙箱。

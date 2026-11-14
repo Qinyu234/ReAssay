@@ -1,7 +1,8 @@
 # 一条命令跑完所有门：格式、编译、测试、文档同一性、覆盖率、变异。
 #
-#   pwsh -File scripts/check.ps1            # 快速门（约 4 分钟）
-#   pwsh -File scripts/check.ps1 -Full      # 加覆盖率与 CRAP
+#   pwsh -File scripts/check.ps1            # 默认门（约 5 秒的库测试 + 三组集成测试）
+#   pwsh -File scripts/check.ps1 -Slow      # 加上 Euler6 那三个 4032 步的用例
+#   pwsh -File scripts/check.ps1 -Full      # 加覆盖率与 CRAP（也跑 Euler6）
 #   pwsh -File scripts/check.ps1 -Mutants   # 加变异测试（很慢）
 #
 # 默认串行执行：并行跑两套 `cargo test` 会争 target/ 里的锁，实测会把测试进程挂死。
@@ -9,7 +10,7 @@
 param(
     [switch]$Full,
     [switch]$Mutants,
-    [switch]$SkipSlow
+    [switch]$Slow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,9 +47,10 @@ function Step {
 Step 'fmt' { cargo fmt -p reassay -- --check }
 Step 'build' { cargo build --quiet }
 Step 'test (lib)' {
-    # Euler6 那三个用例要算 4032 步，占了整套 120 秒里的一大半；改脚本时用 -SkipSlow 少等。
-    if ($SkipSlow) { cargo test --lib --quiet -- --skip green_euler6 }
-    else { cargo test --lib --quiet }
+    # Euler6 那三个用例要算 4032 步，占整套时间的一大半，覆盖的又是冻结模块：
+    # 默认跳过，`-Slow`（或 `-Full`）才跑。
+    if ($Slow -or $Full) { cargo test --lib --quiet }
+    else { cargo test --lib --quiet -- --skip green_euler6 }
 }
 Step 'test (property)' { cargo test --test property --quiet }
 Step 'test (doc-code)' {

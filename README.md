@@ -42,13 +42,13 @@ reassay mcp-run <root> script.sh          # 只开 Fs + Exec
 reassay mcp-run <root> script.sh net,rust # 再加 Net、Rust
 ```
 
-- **FS 面**：读写、`mkdir -p`、`cp`/`mv`、`grep -rn`/`-v`、`cat a b`、管道（`sort`/`uniq`/`cut`/`head`/`tail`/`wc`/`grep`/`tee -a`）、`sed -n p`、`sed -i`（`-e` 或多条 `;`）、`truncate`、`du`、`diff`、`glob`、`sql`。
+- **FS 面**：读写、`mkdir -p`、`cp`/`mv`、`grep -rn`/`-v`、`cat a b`、管道（`sort`/`uniq`/`cut`/`head`/`tail`/`wc`/`grep`/`tee`，`tee` 可多目标）、`sed -n p`、`sed -i`（`s`/`d`/`c`/`a`/`i`，`-e` 或多条 `;`）、`find [DIR] -name`、`truncate`、`du`、`diff`、`glob`、`sql`。
 - **外部工具**（准入表 → 影子 → 差分合并）：`git`、`cargo`、`go`、`node`/`npm`、`python`/`uv`、`java`/`javac`/`jar`、`curl`、`start`。
 - **依赖树是工具链缓存**，不是世界内容：`npm install` 在 `<state>/deps` 里跑，回世界的只有 `package.json` 与 lockfile；跑脚本时用 junction 把它接进影子。
 - **`npm run X` 是查表替换**：`scripts.X` 从世界里的 `package.json` 取，展开成一条 argv 再跑；带 shell 语法、环境赋值、或展开后常驻（`dev`/`serve`/`watch`/`preview`）的拒。
 - **浏览器按目标分门**：回环地址（`localhost`、`127/8`、`[::1]`）只要 `Exec`；外部主机还要 `Net`，并落一条 `ui/open` 事件。
 
-拒的形状也写清了：`vacuum`、`chmod`/`chown`/`ln`（世界没有 mode/owner/链接）、`bash`/`sh`/`sudo`/`wget`、`npx`/`pnpm`/`mvn`/`gradle`/`make`、`go generate`、`node --test`（让 node 自己发现文件，指认不出要扫的那个）。
+拒的形状也写清了：`vacuum`、`chmod`/`chown`/`ln`（世界没有 mode/owner/链接）、`stat`（同上：只给字节数与在不在，`wc -c` 和 `ls` 已经给了）、`bash`/`sh`/`sudo`/`wget`、`npx`/`pnpm`/`mvn`/`gradle`/`make`、`go generate`、`node --test`（让 node 自己发现文件，指认不出要扫的那个）。
 
 ## 布局
 
@@ -68,13 +68,13 @@ reassay mcp-run <root> script.sh net,rust # 再加 Net、Rust
 ## 开发
 
 ```bash
-pwsh -File ./scripts/check.ps1            # fmt + build + 四组测试
-pwsh -File ./scripts/check.ps1 -SkipSlow  # 跳过 Euler6 那 100 秒
-pwsh -File ./scripts/check.ps1 -Full      # 加覆盖率与 CRAP
+pwsh -File ./scripts/check.ps1            # fmt + build + 四组测试（约 10 秒）
+pwsh -File ./scripts/check.ps1 -Slow      # 加上 Euler6 那三个 4032 步的用例（约 100 秒）
+pwsh -File ./scripts/check.ps1 -Full      # 加覆盖率与 CRAP（也跑 Euler6）
 pwsh -File ./scripts/check.ps1 -Mutants   # 加变异测试（慢）
 ```
 
-四组测试互不替代：单元测试给例子（276），`tests/property.rs` 给不变量（15，固定种子可复现），`tests/doc_code.rs` 查文档承诺与代码是否还对得上（5），`tests/replay_undo_equiv.rs` 查**日志是不是真相**（3：前缀重放 == 真的执行过、`undo(N)` == 重放到 `N-1`、空日志重放为空）。
+四组测试互不替代：单元测试给例子（280，默认跳过 Euler6 的 3 个），`tests/property.rs` 给不变量（15，固定种子可复现），`tests/doc_code.rs` 查文档承诺与代码是否还对得上（5），`tests/replay_undo_equiv.rs` 查**日志是不是真相**（3：前缀重放 == 真的执行过、`undo(N)` == 重放到 `N-1`、空日志重放为空）。
 
 两臂实验（同一 bash 面脚本，不另设夹具语法）：
 
@@ -84,4 +84,4 @@ reassay agent <right-root> arm.sh
 reassay trial <left-root> <right-root>
 ```
 
-文档 ≤4096B。索引 [`docs/README.md`](docs/README.md)。MIT。
+文档索引 [`docs/README.md`](docs/README.md)。MIT。

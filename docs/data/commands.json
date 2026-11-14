@@ -1,6 +1,6 @@
 {
   "$comment": "指令表：唯一数据源（docs/03、docs/06 只讲规则，不再列表）。bash: 表面拼写。via: 谁实现——machine 直译成 fs.*，pipeline 只在管道里，danger 走 0034 五步，其余是外部工具（影子里跑、差异合并）。writes: 是否改世界——false 不改，true 直接改，merge 经影子合并后改。inverse: bash 层面的反向操作，null 表示只读或无逆元。sample: 一条能解析的真实写法，测试拿它当断言（doc_code.rs）。",
-  "updated": "2026-11-14",
+  "updated": "2026-11-15",
   "commands": [
     { "bash": "cat",    "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "cat a.txt" },
     { "bash": "ls",     "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "ls -a", "note": "ls [-a] [dir]；-a 是空操作（点文件名进不了世界），-l 因无 mode 位拒绝" },
@@ -12,16 +12,18 @@
     { "bash": "pwd",    "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "pwd", "note": "打印解析期前缀（根为 .）" },
     { "bash": "cd",     "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "cd sub", "note": "解析期展开路径前缀；不进世界状态，无链记录" },
     { "bash": "du",     "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "du", "note": "du [dir]：逐文件字节数 + total，按路径排序，写 read/1" },
+    { "bash": "find",   "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "find sub -name *.txt", "note": "find [DIR] [-name GLOB]：DIR 必须在 -name 之前（bash 的 paths precede expression）；-name 只匹配基名，* 不跨 /；目录不是世界对象，故只列文件；输出带给定前缀（find . 是 ./x），按路径排序（bash 是目录序）；-type/-maxdepth/谓词组合拒" },
     { "bash": "diff",   "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "diff a.txt b.txt", "note": "diff a b：逐行找差，不生成补丁" },
     { "bash": "logq",   "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "logq x", "not_bash": true, "note": "查 Kernel log（关键词 + seq 区间），不是全量历史 grep。没有别名：别名就是两个词" },
-    { "bash": "sql",    "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "sql INSERT INTO profile_meta (key, value_json) VALUES ('k', '{}')", "not_bash": true, "note": "另一子语法入口（ADR-0027）：只收白名单 DML；写的是 profile 库，不是世界" },
+    { "bash": "sql",    "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "sql INSERT INTO profile_meta (key, value_json) VALUES ('k', '{}')", "not_bash": true, "note": "另一子语法入口（ADR-0027）：只收白名单 DML。语法已认，后端未挂——Engine::open 不带 SQL EventStore，执行到这一步报 no SQL EventStore attached" },
 
     { "bash": "|",      "via": "pipeline", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "cat a.txt | wc -l", "note": "首段须为 stdout 型；中间段只认 cat/grep/head/tail/wc；全程在内存里链式求值，不落临时文件" },
-    { "bash": "tee",    "via": "pipeline", "writes": true, "surface": true, "implemented": true, "inverse": "目标前像（原本不存在则 rm）", "sample": "cat a.txt | tee b.txt", "note": "只在管道末级：写文件同时透传" },
+    { "bash": "tee",    "via": "pipeline", "writes": true, "surface": true, "implemented": true, "inverse": "每个目标各自的前像（原本不存在则 rm）", "sample": "cat a.txt | tee b.txt", "note": "只在管道末级：把同一份文本写进每个目标（tee -a a b 也是），每个目标一条指令、一条逆元" },
     { "bash": "sort",    "via": "pipeline", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "cat a.txt | sort -n -r", "note": "只读 stdin；-n 认行首数字前缀，-r 反序" },
     { "bash": "uniq",    "via": "pipeline", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "cat a.txt | uniq -c", "note": "只吞相邻重复（bash 语义）；-c 加计数" },
     { "bash": "cut",     "via": "pipeline", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "cat a.csv | cut -d , -f 2", "note": "只认 -d 单字符与 -f 逗号列号；没有分隔符的行原样输出" },
     { "bash": "sed -n p","via": "machine",  "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "sed -n 2,3p lines.txt", "note": "只认 p / Np / A,Bp；其它脚本在解析期拒" },
+    { "bash": "sed -i a/i", "via": "machine", "writes": true, "surface": true, "implemented": true, "inverse": "行级 sed_insert 的逆元（整份前像）", "sample": "sed -i 2a X lines.txt", "note": "`Na TEXT` 插在 N 行后、`Ni TEXT` 插在 N 行前；命令字母后的前导空白与一个 \\ 被吃掉；地址越过末行静默不做（bash 的地址不命中就是不命中）" },
 
     { "bash": "echo",   "via": "machine", "writes": false, "surface": true, "implemented": true, "inverse": null, "sample": "echo hi", "note": "无重定向＝stdout（RunReport.log），不碰世界" },
     { "bash": "echo >", "via": "machine", "writes": true, "surface": true, "implemented": true, "inverse": "原文件内容写回；原本不存在则 rm", "sample": "echo hi > a.txt" },
@@ -60,6 +62,7 @@
     { "bash": "chmod",  "via": "machine", "writes": false, "surface": false, "implemented": false, "inverse": null, "rejected": "not representable: the world is (path, bytes)" },
     { "bash": "chown",  "via": "machine", "writes": false, "surface": false, "implemented": false, "inverse": null, "rejected": "not representable: the world is (path, bytes)" },
     { "bash": "ln",     "via": "machine", "writes": false, "surface": false, "implemented": false, "inverse": null, "rejected": "not representable: the world is (path, bytes)" },
+    { "bash": "stat",   "via": "machine", "writes": false, "surface": false, "implemented": false, "inverse": null, "rejected": "stat is not representable: mode/owner/timestamps are not in the world" },
     { "bash": "bash",   "via": "machine", "writes": false, "surface": false, "implemented": false, "inverse": null, "rejected": "shell escape rejected: no closed boundary on what it spawns" },
     { "bash": "sh",     "via": "machine", "writes": false, "surface": false, "implemented": false, "inverse": null, "rejected": "shell escape rejected" },
     { "bash": "zsh",    "via": "machine", "writes": false, "surface": false, "implemented": false, "inverse": null, "rejected": "shell escape rejected" },
