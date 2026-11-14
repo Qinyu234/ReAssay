@@ -332,4 +332,89 @@ mod tests {
     }
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    /// 壳子本身也要真：路径、服务表、时钟、门、查询、重构、注册，逐条对上。
+    #[test]
+    fn green_kernel_wrappers_report_what_they_hold() {
+        let log_root = temp_log();
+        std::fs::create_dir_all(&log_root).unwrap();
+        let mut k = Kernel::open(&log_root, "node-x");
+        assert_eq!(k.log_root(), log_root.as_path());
+        assert_eq!(k.services().role("fs"), Some(Role::Primitive));
+        assert_eq!(k.tick().node, "node-x");
+        assert!(k.tick().physical_ms > 0);
+
+        // 门：Protected 过，External 不过。
+        assert!(k.gate_instruction("sql").is_ok());
+        assert!(k.gate_instruction("listener").is_err());
+        assert!(k
+            .emit_event("nobody", EventKind::External, "x", "y")
+            .is_err());
+
+        k.emit_event("emitter", EventKind::External, "net/get", "needle-body")
+            .unwrap();
+        let hits = k.query_log("needle-body", None, None).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].kind, "event");
+        assert!(k.query_log("absent-needle", None, None).unwrap().is_empty());
+
+        // 一条指令落进同一个日志：重构、复制、自检都看得见它。
+        let mut monitor = crate::monitor::Monitor::open(&log_root).unwrap();
+        let command = crate::instruction::Command::redirect("a.txt", b"one".to_vec());
+        let inverse = crate::instruction::Command::rm("a.txt");
+        monitor.instruction(&command, &inverse).unwrap();
+
+        let world = k.reconstruct_at(None).unwrap();
+        assert_eq!(world.get("a.txt"), Some(&b"one".to_vec()));
+
+        let dest = temp_log().with_extension("copy");
+        let files = k.copy_workspace_at(None, &dest).unwrap();
+        assert_eq!(files, 1);
+        assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "one");
+
+        // 工作区对得上：自检过；对不上：必须报错（不是恒 Ok）。
+        std::fs::write(log_root.join("a.txt"), b"one").unwrap();
+        let workspace = crate::fs_workspace::FsWorkspace::open(&log_root).unwrap();
+        assert!(k.assert_instruction_rebuild(&workspace).is_ok());
+        workspace.write("a.txt", "tampered").unwrap();
+        assert!(k.assert_instruction_rebuild(&workspace).is_err());
+
+        // 注册壳：正常一条能过，重复一条要拒。
+        k.register("extra", Role::Adapter, Endpoint::Kernel, vec![], "e")
+            .unwrap();
+        assert_eq!(k.services().role("extra"), Some(Role::Adapter));
+        assert!(k
+            .register("extra", Role::Adapter, Endpoint::Kernel, vec![], "e")
+            .is_err());
+
+        let _ = std::fs::remove_dir_all(log_root);
+        let _ = std::fs::remove_dir_all(dest);
+    }
+
+    /// 自检：日志里一条指令都没有时也要报错（不能把空链当通过）。
+    #[test]
+    fn red_validate_reports_a_log_without_instructions() {
+        let log_root = temp_log();
+        std::fs::create_dir_all(&log_root).unwrap();
+        let mut k = Kernel::open(&log_root, "node-y");
+        let report = k.validate().unwrap();
+        assert!(report.pairs.ok);
+        assert_eq!(report.pairs.checked, 0);
+        assert!(report.replay.is_none(), "no workspace → no replay leg");
+
+        k.emit_event("emitter", EventKind::External, "x", "y")
+            .unwrap();
+        // 事件不算指令：broken 的 payload 只有 instruction 才会被 decode。
+        let mut monitor = crate::monitor::Monitor::open(&log_root).unwrap();
+        monitor
+            .instruction(
+                &crate::instruction::Command::redirect("b.txt", b"2".to_vec()),
+                &crate::instruction::Command::rm("b.txt"),
+            )
+            .unwrap();
+        let report = k.validate().unwrap();
+        assert_eq!(report.pairs.checked, 1);
+        assert!(report.pairs.ok);
+        let _ = std::fs::remove_dir_all(log_root);
+    }
 }

@@ -92,4 +92,38 @@ mod tests {
         );
         assert!(tmpl.admit(&caps, &params).is_err());
     }
+
+    /// 元层要求与子模块要求求并：全局那条也不能被绕过。
+    #[test]
+    fn red_global_requirement_is_not_optional() {
+        let tmpl = AuthTemplate::new().with_global(vec![Capability::Net]);
+        assert_eq!(tmpl.global_require, vec![Capability::Net]);
+        let caps = Caps::with(vec![Capability::Fs]);
+        let params = AuthParams::new(PermissionId::new("local").unwrap(), vec![], "scope");
+        let error = tmpl.admit(&caps, &params).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("net"), "{error}");
+
+        let opened = AuthTemplate::new().with_global(vec![Capability::Net]);
+        let caps = Caps::with(vec![Capability::Fs, Capability::Net]);
+        assert!(opened.admit(&caps, &params).is_ok());
+    }
+
+    /// 子模块不给 permission_id 就不许过（空串也算没给）。
+    /// 这里直接构造空码：`PermissionId::new` 自己就会拒，门控这层是第二道。
+    #[test]
+    fn red_empty_permission_id_is_rejected() {
+        let tmpl = AuthTemplate::new();
+        let caps = Caps::with(vec![Capability::Fs]);
+        let params = AuthParams::new(
+            PermissionId {
+                value: String::new(),
+            },
+            vec![],
+            "scope",
+        );
+        let error = tmpl.admit(&caps, &params).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("permission_id"), "{error}");
+    }
 }

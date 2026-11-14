@@ -795,4 +795,218 @@ mod tests {
         .unwrap();
         let _ = fs::remove_dir_all(dir);
     }
+
+    /// wire 是落盘的形态（实参走摘要），display 是人看的形态（带原文）。
+    #[test]
+    fn green_target_wire_and_display_are_two_shapes() {
+        let workspace = DangerTarget::Workspace { id: "w".into() };
+        assert_eq!(workspace.wire(), "workspace:w");
+        assert_eq!(workspace.display(), "workspace:w");
+
+        let history = DangerTarget::HistoryRange {
+            from_seq: 2,
+            to_seq: 9,
+        };
+        assert_eq!(history.wire(), "history:2..9");
+
+        let object = DangerTarget::DataObject {
+            kind: "fs".into(),
+            key: "k".into(),
+        };
+        assert_eq!(object.wire(), "object:fs:k");
+
+        let action = DangerTarget::Action {
+            verb: "vacuum".into(),
+            args: vec!["data/sql".into(), "x".into()],
+        };
+        let wire = action.wire();
+        assert!(wire.starts_with("action:vacuum#"), "{wire}");
+        assert_eq!(wire.len(), "action:vacuum#".len() + 16, "16 hex chars");
+        assert!(!wire.contains("data/sql"), "args must not leak: {wire}");
+        assert_eq!(action.display(), "action vacuum data/sql x");
+
+        let bare = DangerTarget::Action {
+            verb: "vacuum".into(),
+            args: vec![],
+        };
+        assert_eq!(bare.display(), "action vacuum");
+        assert_eq!(bare.wire(), format!("action:vacuum#{}", digest_hex(&[])));
+    }
+
+    #[test]
+    fn green_modality_names_are_wire_words() {
+        assert_eq!(CommitmentModality::Voice.as_str(), "voice");
+        assert_eq!(CommitmentModality::Handwriting.as_str(), "handwriting");
+        assert_eq!(CommitmentModality::Typing.as_str(), "typing");
+    }
+
+    /// 摘要函数是证据的一部分：值变了，库里所有旧审计都对不上。
+    #[test]
+    fn green_digest_is_fnv_1a_with_the_separator_byte() {
+        assert_eq!(digest_hex(&["x"]), "08f1c907b58eba68");
+        assert_eq!(digest_hex(&[]), "cbf29ce484222325");
+        assert_ne!(digest_hex(&["a", "b"]), digest_hex(&["ab"]));
+    }
+
+    /// 审计 payload 字段顺序固定，且只带转义后的文本。
+    #[test]
+    fn green_audit_payload_has_fixed_fields_and_no_residue() {
+        let auth = auth_for(DangerTarget::Workspace { id: "w".into() });
+        let audit = audit_execution(&auth, true, "a\tb\nc", Some(1_700_000_000));
+        assert_eq!(audit.target_wire, "workspace:w");
+        assert_eq!(audit.verified_at_unix, auth.verified_at_unix);
+        assert_eq!(audit.executed_at_unix, 1_700_000_000);
+        assert!(audit.ok);
+        assert_eq!(
+            audit.wire_payload(),
+            format!(
+                "danger_audit\ttarget=workspace:w\thash={}\tmodality=typing\trequester=permission_id=local\tverified={}\texecuted=1700000000\tok=true\tnote=a\\tb\\nc",
+                auth.risk.summary_hash, auth.verified_at_unix
+            )
+        );
+    }
+
+    /// 五道拒绝各说各话，且「刚好到期」不算过期。
+    #[test]
+    fn red_each_commitment_refusal_has_its_reason() {
+        let req = sample_request();
+        let risk = draft_risk(&req);
+        let good = Commitment {
+            modality: CommitmentModality::Typing,
+            utterance_digest: "d".into(),
+            bound_target_wire: risk.target_wire.clone(),
+            bound_summary_hash: risk.summary_hash.clone(),
+            expires_unix: 1_000,
+        };
+        let reason = |c: &Commitment, r: &RiskReport, now: u64| {
+            verify_commitment(&req, r, c, Some(now))
+                .unwrap_err()
+                .to_string()
+        };
+
+        let mut empty = good.clone();
+        empty.utterance_digest.clear();
+        assert!(reason(&empty, &risk, 1).contains("utterance_digest"));
+
+        let mut wrong_target = good.clone();
+        wrong_target.bound_target_wire = "workspace:other".into();
+        assert!(reason(&wrong_target, &risk, 1).contains("target mismatch"));
+
+        let mut wrong_summary = good.clone();
+        wrong_summary.bound_summary_hash = "nope".into();
+        assert!(reason(&wrong_summary, &risk, 1).contains("risk summary mismatch"));
+
+        assert_eq!(reason(&good, &risk, 1_001), "commitment expired");
+        // 到期那一刻仍有效（`>` 不是 `>=`）。
+        assert!(verify_commitment(&req, &risk, &good, Some(1_000)).is_ok());
+
+        let empty_requester = DangerRequest {
+            requester: PermissionId {
+                value: String::new(),
+            },
+            ..req.clone()
+        };
+        let error = verify_commitment(&empty_requester, &risk, &good, Some(1))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("requester"), "{error}");
+    }
+
+    /// 风险清单四类目标各有内容；同一个目标换个理由就是另一份清单。
+    #[test]
+    fn green_risk_report_covers_every_target() {
+        let targets = [
+            DangerTarget::Workspace { id: "w".into() },
+            DangerTarget::HistoryRange {
+                from_seq: 2,
+                to_seq: 3,
+            },
+            DangerTarget::DataObject {
+                kind: "fs".into(),
+                key: "k".into(),
+            },
+            DangerTarget::Action {
+                verb: "vacuum".into(),
+                args: vec!["data/sql".into()],
+            },
+        ];
+        let mut hashes = Vec::new();
+        for target in targets {
+            let request = DangerRequest {
+                target: target.clone(),
+                requester: PermissionId::new("local").unwrap(),
+                reason: "why".into(),
+            };
+            let risk = draft_risk(&request);
+            assert_eq!(risk.target_wire, target.wire());
+            assert!(!risk.impact_scope.is_empty(), "{target:?}");
+            assert!(!risk.unrecoverable.is_empty(), "{target:?}");
+            assert_eq!(risk.summary_hash.len(), 16, "{target:?}");
+            hashes.push(risk.summary_hash);
+        }
+        let mut unique = hashes.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), hashes.len(), "each target has its own hash");
+
+        let action = draft_risk(&DangerRequest {
+            target: DangerTarget::Action {
+                verb: "vacuum".into(),
+                args: vec!["data/sql".into()],
+            },
+            requester: PermissionId::new("local").unwrap(),
+            reason: "why".into(),
+        });
+        assert!(action.impact_scope[0].contains("data/sql"), "display shape");
+        assert!(action.dependencies[0].contains("reachable"));
+
+        let history = draft_risk(&DangerRequest {
+            target: DangerTarget::HistoryRange {
+                from_seq: 2,
+                to_seq: 3,
+            },
+            requester: PermissionId::new("local").unwrap(),
+            reason: "why".into(),
+        });
+        assert!(history.impact_scope[0].contains("2..3"));
+
+        // 同目标、不同理由：摘要必须不同（理由也进清单）。
+        let base = DangerRequest {
+            target: DangerTarget::Workspace { id: "w".into() },
+            requester: PermissionId::new("local").unwrap(),
+            reason: "one".into(),
+        };
+        let other = DangerRequest {
+            reason: "two".into(),
+            ..base.clone()
+        };
+        assert_ne!(
+            draft_risk(&base).summary_hash,
+            draft_risk(&other).summary_hash
+        );
+    }
+
+    /// 不传 `now` 时取墙钟：两个时间戳都必须是真实的秒级时间。
+    #[test]
+    fn green_now_defaults_to_the_wall_clock() {
+        let req = sample_request();
+        let risk = draft_risk(&req);
+        let commitment = Commitment {
+            modality: CommitmentModality::Handwriting,
+            utterance_digest: "d".into(),
+            bound_target_wire: risk.target_wire.clone(),
+            bound_summary_hash: risk.summary_hash.clone(),
+            expires_unix: u64::MAX,
+        };
+        let auth = verify_commitment(&req, &risk, &commitment, None).unwrap();
+        assert!(
+            auth.verified_at_unix > 1_600_000_000,
+            "{}",
+            auth.verified_at_unix
+        );
+        assert!(auth.hlc.is_none());
+        let audit = audit_execution(&auth, false, "skipped", None);
+        assert!(audit.executed_at_unix > 1_600_000_000);
+        assert!(!audit.ok);
+    }
 }

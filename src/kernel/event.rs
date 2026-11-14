@@ -95,5 +95,70 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// 收到的回执要能对上人：seq、来源、HLC 都不是默认值。
+    #[test]
+    fn green_event_receipt_names_the_source() {
+        let root = temp_root("receipt");
+        let reg = ServiceTable::bootstrap();
+        let mut hlc = crate::kernel::hlc::HlcHub::new("t");
+        let receipt = record_event(
+            &root,
+            &mut hlc,
+            &reg,
+            "listener",
+            EventKind::External,
+            "model/reply",
+            "bytes=7",
+        )
+        .unwrap();
+        assert_eq!(receipt.seq, 1);
+        assert_eq!(receipt.source_id, "listener");
+        assert_eq!(receipt.hlc.node, "t");
+        assert!(receipt.hlc.physical_ms > 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// 未注册的源：事件门与指令门都按「查无此人」拒，不是权限错。
+    #[test]
+    fn red_unregistered_source_is_not_found() {
+        let root = temp_root("unknown");
+        let reg = ServiceTable::bootstrap();
+        let mut hlc = crate::kernel::hlc::HlcHub::new("t");
+        let error = record_event(
+            &root,
+            &mut hlc,
+            &reg,
+            "stranger",
+            EventKind::External,
+            "x",
+            "y",
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(error.to_string().contains("stranger"), "{error}");
+        let error = refuse_instruction_if_event_only(&reg, "stranger").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// 只发事件的端点（listener）不能产指令：这是角色权利那条线。
+    #[test]
+    fn red_event_only_roles_cannot_emit_instructions() {
+        let reg = ServiceTable::bootstrap();
+        let error = refuse_instruction_if_event_only(&reg, "listener").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("may not emit"), "{error}");
+        assert!(refuse_instruction_if_event_only(&reg, "sql").is_ok());
+    }
+
+    fn temp_root(tag: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!("reassay-evt-{tag}-{nanos}-{seq}"))
+    }
+
     static NEXT: AtomicU64 = AtomicU64::new(0);
 }

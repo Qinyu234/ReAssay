@@ -125,4 +125,72 @@ mod tests {
         assert_eq!(a.from, Endpoint::Emitter);
         assert_eq!(a.to, Endpoint::Kernel);
     }
+
+    /// 端点名字是线上契约（Kernel log 里就写这些词）。
+    #[test]
+    fn green_every_endpoint_has_its_own_name() {
+        let expected = [
+            (Endpoint::Kernel, "kernel"),
+            (Endpoint::Fs, "fs"),
+            (Endpoint::Sql, "sql"),
+            (Endpoint::Emitter, "emitter"),
+            (Endpoint::Listener, "listener"),
+            (Endpoint::ContextCompiler, "context_compiler"),
+            (Endpoint::ModelServer, "model_server"),
+            (Endpoint::CommandCompiler, "command_compiler"),
+        ];
+        for (endpoint, name) in expected {
+            assert_eq!(endpoint.as_str(), name);
+        }
+    }
+
+    #[test]
+    fn green_send_carries_the_whole_envelope() {
+        let mut hub = HlcHub::new("k0");
+        let mut bus = Bus::new();
+        assert!(bus.is_empty());
+        let sent = bus.send(
+            &mut hub,
+            Endpoint::Fs,
+            Endpoint::Kernel,
+            "topic-x",
+            "body-y",
+        );
+        assert_eq!(sent.from, Endpoint::Fs);
+        assert_eq!(sent.to, Endpoint::Kernel);
+        assert_eq!(sent.topic, "topic-x");
+        assert_eq!(sent.body, "body-y");
+        assert_eq!(sent.hlc.node, "k0");
+        assert_eq!(bus.len(), 1);
+        assert!(!bus.is_empty());
+        let polled = bus.poll().expect("one envelope is queued");
+        assert_eq!(polled, sent);
+        assert_eq!(bus.len(), 0);
+        assert!(bus.is_empty());
+        assert!(bus.poll().is_none(), "queue is drained");
+    }
+
+    /// 带远端戳的发送：HLC 要合并远端，而不是本地自增了事。
+    #[test]
+    fn green_send_with_remote_merges_the_stamp() {
+        let mut hub = HlcHub::new("k0");
+        let mut bus = Bus::new();
+        let remote = HlcStamp {
+            physical_ms: u64::MAX / 2,
+            logical: 4,
+            node: "svc".into(),
+        };
+        let sent = bus.send_with_remote(
+            &mut hub,
+            &remote,
+            Endpoint::Emitter,
+            Endpoint::Kernel,
+            "t",
+            "b",
+        );
+        assert_eq!(sent.hlc.physical_ms, u64::MAX / 2, "remote stamp wins");
+        assert_eq!(sent.hlc.logical, 5);
+        assert_eq!(sent.hlc.node, "k0", "node stays local");
+        assert_eq!(hub.peek().physical_ms, u64::MAX / 2);
+    }
 }

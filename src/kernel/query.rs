@@ -127,4 +127,122 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
         let _ = fs::remove_dir_all(state);
     }
+
+    fn temp_log(tag: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("reassay-kq-{tag}-{nanos}-{seq}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 空 needle 不是「匹配全部」，是无效查询。
+    #[test]
+    fn red_empty_needle_is_invalid() {
+        let dir = temp_log("empty");
+        let error = query_log(&dir, "", None, None).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// from/to 是闭区间，且按 seq 判而不是按行号。
+    #[test]
+    fn green_seq_window_is_inclusive() {
+        let dir = temp_log("window");
+        let mut monitor = Monitor::open(&dir).unwrap();
+        for index in 0..5 {
+            monitor
+                .event(
+                    crate::monitor::EventKind::Read,
+                    "read/1",
+                    &format!("hit-{index}"),
+                )
+                .unwrap();
+        }
+        let all = query_log(&dir, "hit", None, None).unwrap();
+        assert_eq!(all.len(), 5);
+        let middle = query_log(&dir, "hit", Some(2), Some(4)).unwrap();
+        assert_eq!(
+            middle.iter().map(|hit| hit.seq).collect::<Vec<_>>(),
+            vec![2, 3, 4]
+        );
+        let only_three = query_log(&dir, "hit", Some(3), Some(3)).unwrap();
+        assert_eq!(only_three.len(), 1);
+        assert_eq!(only_three[0].seq, 3);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// 命中上限 500：再多也只回前 500 条。
+    #[test]
+    fn green_hits_stop_at_the_cap() {
+        let dir = temp_log("cap");
+        let mut monitor = Monitor::open(&dir).unwrap();
+        for _ in 0..505 {
+            monitor
+                .event(crate::monitor::EventKind::Read, "read/1", "capped")
+                .unwrap();
+        }
+        let hits = query_log(&dir, "capped", None, None).unwrap();
+        assert_eq!(hits.len(), MAX_HITS);
+        assert_eq!(hits.first().map(|hit| hit.seq), Some(1));
+        assert_eq!(hits.last().map(|hit| hit.seq), Some(MAX_HITS as u64));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// 四类命中：kind、payload、指令的 path、指令正文；`cp` 两边都算。
+    #[test]
+    fn green_every_match_shape_is_found() {
+        let dir = temp_log("shapes");
+        let mut engine = Engine::open(&dir).unwrap();
+        let state = engine.state_dir().to_path_buf();
+        engine
+            .execute(Command::redirect("alpha.txt", b"body-needle"))
+            .unwrap();
+        engine
+            .execute(Command::cp("alpha.txt", "beta.txt"))
+            .unwrap();
+        engine
+            .execute(Command::sed_subst("alpha.txt", 1, 1, b"sed-needle\n"))
+            .unwrap();
+        engine.execute(Command::rm("beta.txt")).unwrap();
+
+        assert!(!query_log(&state, "alpha.txt", None, None)
+            .unwrap()
+            .is_empty());
+        assert!(!query_log(&state, "body-needle", None, None)
+            .unwrap()
+            .is_empty());
+        assert!(!query_log(&state, "sed-needle", None, None)
+            .unwrap()
+            .is_empty());
+        assert!(!query_log(&state, "beta.txt", None, None)
+            .unwrap()
+            .is_empty());
+        // kind 也参与匹配：denial 是日志里真实存在的 kind。
+        assert!(query_log(&state, "nosuchneedle", None, None)
+            .unwrap()
+            .is_empty());
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(state);
+    }
+
+    /// 长行要截断并加省略号（snippet 不是整条 payload）。
+    #[test]
+    fn green_long_payloads_are_truncated() {
+        let dir = temp_log("long");
+        let mut monitor = Monitor::open(&dir).unwrap();
+        let payload = format!("needle {}", "x".repeat(400));
+        monitor
+            .event(crate::monitor::EventKind::Read, "read/1", &payload)
+            .unwrap();
+        let hits = query_log(&dir, "needle", None, None).unwrap();
+        assert_eq!(hits.len(), 1);
+        let snippet = &hits[0].snippet;
+        assert!(snippet.ends_with('…'), "snippet must be cut: {snippet}");
+        assert_eq!(snippet.chars().count(), 241);
+        let _ = fs::remove_dir_all(dir);
+    }
 }

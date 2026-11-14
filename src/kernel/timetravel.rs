@@ -252,4 +252,101 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&state);
     }
+
+    /// 两个别名入口都真的走 Engine：撤销会追加一条新指令，自检看得到世界。
+    #[test]
+    fn green_ops_wrappers_undo_and_verify() {
+        let (dir, mut engine) = temp_engine();
+        let state = engine.state_dir().to_path_buf();
+        let seq = engine
+            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .unwrap();
+        let undo_seq = ops::undo(&mut engine, seq).unwrap();
+        assert!(undo_seq > seq, "undo appends its own instruction");
+        assert!(!engine.workspace().exists_file("a.txt").unwrap());
+        let report = ops::verify(&engine).unwrap();
+        assert!(report.matched);
+        assert_eq!(report.instructions, 2);
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    /// 复制时间点：文件数按世界算（不是常量 1），内容逐字节一样。
+    #[test]
+    fn green_copy_counts_every_file() {
+        let (dir, mut engine) = temp_engine();
+        let state = engine.state_dir().to_path_buf();
+        engine
+            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .unwrap();
+        engine
+            .execute(Command::redirect("b.txt", b"two".to_vec()))
+            .unwrap();
+        let dest = dir.with_file_name(format!(
+            "{}-copy2",
+            dir.file_name().unwrap().to_string_lossy()
+        ));
+        let files = copy_workspace_at(&state, None, &dest).unwrap();
+        assert_eq!(files, 2);
+        assert_eq!(fs::read_to_string(dest.join("a.txt")).unwrap(), "one");
+        assert_eq!(fs::read_to_string(dest.join("b.txt")).unwrap(), "two");
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&state);
+        let _ = fs::remove_dir_all(dest);
+    }
+
+    /// 验收 1 的两条拒绝：日志里没有指令；指令世界不是工作区子集。
+    #[test]
+    fn red_rebuild_needs_instructions_and_a_matching_world() {
+        let (dir, mut engine) = temp_engine();
+        let state = engine.state_dir().to_path_buf();
+        // 只有事件：没有可重建的指令。
+        engine
+            .event(crate::monitor::EventKind::External, "ext/x", "payload")
+            .unwrap();
+        let error = assert_instruction_rebuild(&state, engine.workspace()).unwrap_err();
+        assert!(error.to_string().contains("no instructions"), "{error}");
+
+        // 有指令，但工作区被改过：重构世界不再是它的子集。
+        engine
+            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .unwrap();
+        assert_instruction_rebuild(&state, engine.workspace()).unwrap();
+        engine.workspace().write("a.txt", "tampered").unwrap();
+        let error = assert_instruction_rebuild(&state, engine.workspace()).unwrap_err();
+        assert!(error.to_string().contains("not subset"), "{error}");
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    /// 篡改必须真的改到日志：改完再读，payload 与原文不同。
+    #[test]
+    fn green_tamper_rewrites_the_payload() {
+        let (dir, mut engine) = temp_engine();
+        let state = engine.state_dir().to_path_buf();
+        let seq = engine
+            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .unwrap();
+        let before = Monitor::open(&state)
+            .unwrap()
+            .records()
+            .unwrap()
+            .into_iter()
+            .find(|record| record.seq == seq)
+            .unwrap()
+            .payload;
+        tamper_instruction(&state, seq, TamperSide::Forward).unwrap();
+        let after = Monitor::open(&state)
+            .unwrap()
+            .records()
+            .unwrap()
+            .into_iter()
+            .find(|record| record.seq == seq)
+            .unwrap()
+            .payload;
+        assert_ne!(before, after, "tampering must change the payload");
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&state);
+    }
 }

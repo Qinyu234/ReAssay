@@ -330,4 +330,134 @@ mod tests {
         let p = pre_substitute(Lang::Go, "m.go", "package main", false, &[sql]).unwrap();
         assert!(p.steps.iter().any(|s| matches!(s, Step::SafeSql { .. })));
     }
+
+    /// 四个名字、四个别名、四个 id、四个扩展名：一张表要能对上。
+    #[test]
+    fn green_lang_names_aliases_ids_and_extensions() {
+        assert_eq!(Lang::as_str(Lang::Rust), "rust");
+        assert_eq!(Lang::as_str(Lang::Go), "go");
+        assert_eq!(Lang::as_str(Lang::Py), "py");
+        assert_eq!(Lang::as_str(Lang::Ts), "ts");
+
+        for (alias, lang) in [
+            ("rust", Lang::Rust),
+            ("rs", Lang::Rust),
+            ("go", Lang::Go),
+            ("py", Lang::Py),
+            ("python", Lang::Py),
+            ("ts", Lang::Ts),
+            ("typescript", Lang::Ts),
+        ] {
+            assert_eq!(Lang::parse(alias).unwrap(), lang, "{alias}");
+        }
+        let error = Lang::parse("cobol").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+
+        assert_eq!(Lang::registry_id(Lang::Rust), "compiler.rust");
+        assert_eq!(Lang::registry_id(Lang::Go), "compiler.go");
+        assert_eq!(Lang::registry_id(Lang::Py), "compiler.py");
+        assert_eq!(Lang::registry_id(Lang::Ts), "compiler.ts");
+
+        assert_eq!(Lang::default_ext(Lang::Rust), "rs");
+        assert_eq!(Lang::default_ext(Lang::Go), "go");
+        assert_eq!(Lang::default_ext(Lang::Py), "py");
+        assert_eq!(Lang::default_ext(Lang::Ts), "ts");
+
+        assert_eq!(
+            Lang::all(),
+            [Lang::Rust, Lang::Go, Lang::Py, Lang::Ts],
+            "order is part of the table"
+        );
+    }
+
+    /// 文件名是**单层相对名**：`..`、斜杠、不带扩展名都拒（这也是防穿越的那条线）。
+    #[test]
+    fn red_compiler_filename_must_be_one_relative_name() {
+        for name in ["", "../x.rs", "a/b.rs", "a\\b.rs", "noext", "x.py"] {
+            let error = pre_substitute(Lang::Rust, name, "", false, &[]).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                io::ErrorKind::InvalidInput,
+                "{name:?} must be refused"
+            );
+        }
+        assert!(pre_substitute(Lang::Rust, "ok.rs", "", false, &[]).is_ok());
+        assert!(pre_substitute(Lang::Py, "ok.py", "", false, &[]).is_ok());
+        // `.rs` 结尾就够了，但 `..rs` 这种前后都带点的名字仍要过 `..` 这道关。
+        assert!(pre_substitute(Lang::Rust, "..rs", "", false, &[]).is_err());
+    }
+
+    /// 线上 payload：字段有名字、位置有顺序，转义要吃掉制表/换行。
+    #[test]
+    fn green_external_run_payload_is_wire_shaped() {
+        let intent = ExternalRunIntent {
+            lang: Lang::Py,
+            filename: "a\tb\nc.py".to_string(),
+        };
+        assert_eq!(
+            intent.wire_payload(),
+            "external_run\tlang=py\tfile=a\\tb\\nc.py"
+        );
+        assert_eq!(
+            emit_external_run_payload(&intent),
+            "external_run\tlang=py\tfile=a\\tb\\nc.py"
+        );
+        let rust = ExternalRunIntent {
+            lang: Lang::Rust,
+            filename: "m.rs".to_string(),
+        };
+        assert_eq!(rust.wire_payload(), "external_run\tlang=rust\tfile=m.rs");
+    }
+
+    /// 只有 go/py/ts 有「外部 run 意图」；rust 是真编译，没有这一层。
+    #[test]
+    fn green_external_run_intent_only_for_the_interpreted_three() {
+        for lang in [Lang::Go, Lang::Py, Lang::Ts] {
+            let intent = external_run_intent(lang, "f").expect("these three have an intent");
+            assert_eq!(intent.lang, lang);
+            assert_eq!(intent.filename, "f");
+        }
+        assert!(external_run_intent(Lang::Rust, "f").is_none());
+    }
+
+    /// 四份注册描述：适配器、走 Kernel、能力按语言分。
+    #[test]
+    fn green_compiler_services_are_adapters() {
+        let services = compiler_services();
+        assert_eq!(services.len(), 4);
+        let ids: Vec<&str> = services.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec!["compiler.rust", "compiler.go", "compiler.py", "compiler.ts"]
+        );
+        for service in &services {
+            assert_eq!(service.role, Role::Adapter);
+            assert_eq!(service.endpoint, Endpoint::Kernel);
+            assert!(service.notes.contains("pre-substituted"));
+        }
+        assert_eq!(
+            services[0].caps,
+            vec![Capability::Fs, Capability::Rust],
+            "only rust needs the Rust capability"
+        );
+        for service in &services[1..] {
+            assert_eq!(service.caps, vec![Capability::Fs]);
+        }
+    }
+
+    /// 不跑（`run=false`）时 rust 只写+编译，go 只写+构建。
+    #[test]
+    fn green_no_run_keeps_only_the_build_steps() {
+        let rust = pre_substitute(Lang::Rust, "m.rs", "", false, &[]).unwrap();
+        assert_eq!(rust.steps.len(), 2);
+        assert!(matches!(rust.steps[0], Step::Write { .. }));
+        assert!(matches!(rust.steps[1], Step::Rustc { .. }));
+        assert!(rust.bash_surface.contains("rustc m.rs"));
+
+        let go = pre_substitute(Lang::Go, "m.go", "", false, &[]).unwrap();
+        assert_eq!(go.steps.len(), 2);
+
+        let ts = pre_substitute(Lang::Ts, "m.ts", "", false, &[]).unwrap();
+        assert_eq!(ts.steps.len(), 1);
+    }
 }

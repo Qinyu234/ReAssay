@@ -314,4 +314,138 @@ mod tests {
             .unwrap_err();
         assert_eq!(second.kind(), io::ErrorKind::InvalidInput);
     }
+
+    /// 角色名字与权利矩阵：这张表是「不许随便填」的那条线本身。
+    #[test]
+    fn green_role_names_and_rights_matrix() {
+        assert_eq!(Role::Kernel.as_str(), "kernel");
+        assert_eq!(Role::Primitive.as_str(), "primitive");
+        assert_eq!(Role::Adapter.as_str(), "adapter");
+        assert_eq!(Role::Endpoint.as_str(), "endpoint");
+
+        let kernel = Role::Kernel.rights();
+        assert!(!kernel.write_world && !kernel.emit_instruction && kernel.emit_event);
+        let primitive = Role::Primitive.rights();
+        assert!(primitive.write_world && primitive.emit_instruction && primitive.emit_event);
+        let adapter = Role::Adapter.rights();
+        assert!(!adapter.write_world && adapter.emit_instruction && adapter.emit_event);
+        let endpoint = Role::Endpoint.rights();
+        assert!(!endpoint.write_world && !endpoint.emit_instruction && endpoint.emit_event);
+    }
+
+    #[test]
+    fn green_capability_matrix_follows_the_role() {
+        assert!(!Role::Kernel.allows_capability(Capability::Fs));
+        assert!(!Role::Kernel.allows_capability(Capability::Model));
+        for capability in [
+            Capability::Fs,
+            Capability::Sql,
+            Capability::Rust,
+            Capability::Net,
+        ] {
+            assert!(
+                Role::Primitive.allows_capability(capability),
+                "{capability:?}"
+            );
+            assert!(
+                Role::Adapter.allows_capability(capability),
+                "{capability:?}"
+            );
+        }
+        assert!(!Role::Primitive.allows_capability(Capability::Exec));
+        assert!(!Role::Adapter.allows_capability(Capability::Model));
+        assert!(Role::Endpoint.allows_capability(Capability::Model));
+        assert!(!Role::Endpoint.allows_capability(Capability::Fs));
+    }
+
+    /// 注册口：空 id、重复、第二个 kernel、越权能力，四种都要拒。
+    #[test]
+    fn red_register_validates_id_role_and_caps() {
+        let mut table = ServiceTable::default();
+        let empty = table
+            .register(Service {
+                id: String::new(),
+                role: Role::Primitive,
+                endpoint: Endpoint::Fs,
+                caps: vec![],
+                notes: String::new(),
+            })
+            .unwrap_err();
+        assert_eq!(empty.kind(), io::ErrorKind::InvalidInput);
+        assert!(empty.to_string().contains("service id"), "{empty}");
+
+        // 空表里的第一条 kernel 合法（而且只准这一条）。
+        table
+            .register(Service {
+                id: "kernel".into(),
+                role: Role::Kernel,
+                endpoint: Endpoint::Kernel,
+                caps: vec![],
+                notes: String::new(),
+            })
+            .expect("first kernel registers");
+        let second = table
+            .register(Service {
+                id: "kernel-again".into(),
+                role: Role::Kernel,
+                endpoint: Endpoint::Kernel,
+                caps: vec![],
+                notes: String::new(),
+            })
+            .unwrap_err();
+        assert_eq!(second.kind(), io::ErrorKind::InvalidInput);
+
+        // 原语可以持 Fs：角色允许的能力必须真的放行。
+        table
+            .register(Service {
+                id: "fs".into(),
+                role: Role::Primitive,
+                endpoint: Endpoint::Fs,
+                caps: vec![Capability::Fs, Capability::Rust],
+                notes: String::new(),
+            })
+            .expect("primitive may hold fs");
+        let duplicate = table
+            .register(Service {
+                id: "fs".into(),
+                role: Role::Primitive,
+                endpoint: Endpoint::Fs,
+                caps: vec![],
+                notes: String::new(),
+            })
+            .unwrap_err();
+        assert_eq!(duplicate.kind(), io::ErrorKind::AlreadyExists);
+        assert!(duplicate.to_string().contains("already registered"));
+    }
+
+    /// 查表：查到就是那条，查不到就是 None（不编一个默认值出来）。
+    #[test]
+    fn green_lookup_and_iteration() {
+        let table = ServiceTable::bootstrap();
+        let fs = table.get("fs").expect("fs is registered");
+        assert_eq!(fs.id, "fs");
+        assert_eq!(fs.endpoint, Endpoint::Fs);
+        assert!(fs.notes.contains("entity primitive"));
+        assert!(table.get("nobody").is_none());
+        assert!(table.role("nobody").is_none());
+        assert!(!table.allows_instruction("nobody"));
+
+        assert_eq!(table.of_role(Role::Primitive).count(), 2);
+        assert_eq!(table.of_role(Role::Kernel).count(), 1);
+        assert!(table.list().count() > 20, "bootstrap fills the table");
+    }
+
+    /// `bootstrap` 的工具能力按工具分：rustc 要 Rust，网络类要 Net，其余只 Fs。
+    #[test]
+    fn green_tool_caps_follow_the_tool() {
+        let table = ServiceTable::bootstrap();
+        let caps = |id: &str| table.get(id).unwrap().caps.clone();
+        assert_eq!(caps("tool.rustc"), vec![Capability::Fs, Capability::Rust]);
+        for id in ["tool.git", "tool.cargo", "tool.curl", "tool.npm", "tool.go"] {
+            assert_eq!(caps(id), vec![Capability::Fs, Capability::Net], "{id}");
+        }
+        assert_eq!(caps("tool.node"), vec![Capability::Fs]);
+        assert_eq!(caps("tool.javac"), vec![Capability::Fs]);
+        assert_eq!(table.role("tool.rustc"), Some(Role::Adapter));
+    }
 }
