@@ -320,6 +320,38 @@ mod tests {
         let _ = fs::remove_dir_all(&state);
     }
 
+    /// 只许篡改 instruction 的那一行：给一个 event 的 seq 要答「查无此指令」。
+    #[test]
+    fn red_tamper_refuses_a_seq_that_is_not_an_instruction() {
+        let (dir, mut engine) = temp_engine();
+        let state = engine.state_dir().to_path_buf();
+        engine
+            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .unwrap();
+        let event_seq = engine
+            .event(crate::monitor::EventKind::External, "ext/x", "payload")
+            .unwrap();
+        let error = tamper_instruction(&state, event_seq, TamperSide::Forward).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(error.to_string().contains("instruction seq"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    /// 没被篡改的日志必须**不能**通过「篡改后复原应失败」这道检查。
+    #[test]
+    fn red_an_untampered_log_fails_the_tamper_check() {
+        let (dir, mut engine) = temp_engine();
+        let state = engine.state_dir().to_path_buf();
+        engine
+            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .unwrap();
+        let error = assert_restore_fails_after_tamper(&state, engine.workspace()).unwrap_err();
+        assert!(error.to_string().contains("still matched"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&state);
+    }
+
     /// 篡改必须真的改到日志：改完再读，payload 与原文不同。
     #[test]
     fn green_tamper_rewrites_the_payload() {

@@ -44,9 +44,7 @@ pub use event::{record_event, refuse_instruction_if_event_only, EventReceipt};
 pub use hlc::{HlcHub, HlcStamp};
 pub use query::{query_log, LogHit};
 pub use registry::{Rights, Role, Service, ServiceTable};
-pub use reverse::{
-    check_instruction_pairs, check_log_reversibility, pair_well_formed, ReverseReport,
-};
+pub use reverse::{check_instruction_pairs, check_log_reversibility, ReverseReport};
 pub use timetravel::{
     assert_instruction_rebuild, assert_restore_fails_after_tamper, copy_workspace_at,
     reconstruct_at, tamper_instruction, TamperSide,
@@ -389,6 +387,23 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(log_root);
         let _ = std::fs::remove_dir_all(dest);
+    }
+
+    /// 门禁壳不是恒 Ok：子模块要的能力没开就要拒。
+    #[test]
+    fn red_kernel_admit_reports_the_missing_capability() {
+        let log_root = temp_log();
+        let k = Kernel::open(&log_root, "node-z");
+        let caps = Caps::with(vec![Capability::Fs]);
+        let params = AuthParams::new(
+            PermissionId::new("local").unwrap(),
+            vec![Capability::Sql],
+            "table:profile_meta",
+        );
+        let error = k.admit(&caps, &params).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("sql"), "{error}");
+        let _ = std::fs::remove_dir_all(log_root);
     }
 
     /// 自检：日志里一条指令都没有时也要报错（不能把空链当通过）。

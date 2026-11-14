@@ -397,15 +397,11 @@ fn seal_history_range(log_root: &Path, from_seq: u64, to_seq: u64) -> io::Result
             .next()
             .and_then(|s| s.parse::<u64>().ok())
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "bad log seq"))?;
+        // 范围内销毁、范围之后丢弃：两者都不写回（范围后的 prevHash 会断，
+        // 不能续链），所以只有「prefix」这一条活分支。
         if seq < from_seq {
             kept.push_str(line);
             kept.push('\n');
-        } else if seq <= to_seq {
-            // destroyed — omit (no payload leakage into audit)
-            continue;
-        } else {
-            // after sealed range: drop to avoid dangling prevHash links
-            continue;
         }
     }
     fs::write(&path, kept)?;
@@ -1008,5 +1004,40 @@ mod tests {
         let audit = audit_execution(&auth, false, "skipped", None);
         assert!(audit.executed_at_unix > 1_600_000_000);
         assert!(!audit.ok);
+    }
+
+    /// 风险清单与请求指向不同目标时，只绑住其中一边也必须拒。
+    /// （正常流程里 risk.target_wire == request.target.wire()，所以这条要手搓。）
+    #[test]
+    fn red_commitment_binds_both_the_risk_and_the_request() {
+        let request = sample_request();
+        let good = draft_risk(&request);
+        let commitment = Commitment {
+            modality: CommitmentModality::Typing,
+            utterance_digest: "d".into(),
+            bound_target_wire: request.target.wire(),
+            bound_summary_hash: good.summary_hash.clone(),
+            expires_unix: 1_000,
+        };
+        // 承诺绑的是请求的目标，但这份风险清单说的是别的目标。
+        let mismatched = RiskReport {
+            target_wire: "workspace:other".into(),
+            ..good
+        };
+        let error = verify_commitment(&request, &mismatched, &commitment, Some(1)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("target mismatch"), "{error}");
+    }
+
+    /// 授权只覆盖「这一次」动作：错的动作要说是「不覆盖」，不是「不是动作」。
+    #[test]
+    fn red_action_mismatch_says_it_does_not_cover() {
+        let auth = action_auth("vacuum", &["data/sql"]);
+        let error = authorize_action(&auth, "vacuum", &[]).unwrap_err();
+        assert!(error.to_string().contains("does not cover"), "{error}");
+        // 非动作目标则是另一句话。
+        let other = auth_for(DangerTarget::Workspace { id: "w".into() });
+        let error = authorize_action(&other, "vacuum", &[]).unwrap_err();
+        assert!(error.to_string().contains("not an action"), "{error}");
     }
 }

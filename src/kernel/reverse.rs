@@ -1,7 +1,7 @@
 //! 可逆性检测：事件流上 instruction 的 forward/backward（inverse）。
 
 use crate::fs_workspace::FsWorkspace;
-use crate::instruction::{decode_pair, Command};
+use crate::instruction::decode_pair;
 use crate::monitor::{replay_internal_state, Monitor, INSTRUCTION};
 use crate::record::Record;
 use std::io;
@@ -64,23 +64,10 @@ pub fn check_instruction_pairs(records: &[Record]) -> ReverseReport {
     }
 }
 
-/// 子模块可对单条 Command 对做快速自检（不触盘）。
-pub fn pair_well_formed(forward: &Command, inverse: &Command) -> bool {
-    // 最弱形：能区分 kind；强检测留给 replay。
-    !forward.kind().is_empty() && !inverse.kind().is_empty()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::instruction::Command;
-
-    #[test]
-    fn green_pair_well_formed() {
-        let f = Command::redirect("a.txt", b"x");
-        let i = Command::rm("a.txt");
-        assert!(pair_well_formed(&f, &i));
-    }
 
     #[test]
     fn green_empty_records_ok() {

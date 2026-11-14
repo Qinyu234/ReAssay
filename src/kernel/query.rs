@@ -79,6 +79,10 @@ fn command_text_matches(cmd: &crate::instruction::Command, needle: &str) -> bool
         | crate::instruction::Command::SedInsert { content, .. } => {
             String::from_utf8_lossy(content).contains(needle)
         }
+        // `cp`/`mv` 的两条路径在 payload 里也是明文（`encode_command` 直接写
+        // src、dst 两个字段），所以这两条分支对「路径」类关键词是冗余的；
+        // 留着是为将来 payload 形状变了时不至于漏命中。变异测试在这一臂上
+        // 留两个活着的变异体，是等价变异，不是缺测试。
         crate::instruction::Command::Cp { src, dst }
         | crate::instruction::Command::Mv { src, dst } => {
             src.contains(needle) || dst.contains(needle)

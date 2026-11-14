@@ -1,8 +1,6 @@
 //! Validation：可逆性 + 工作区一致性（Time Travel 前置检查）。
 
-pub use crate::kernel::reverse::{
-    check_instruction_pairs, check_log_reversibility, pair_well_formed, ReverseReport,
-};
+pub use crate::kernel::reverse::{check_instruction_pairs, check_log_reversibility, ReverseReport};
 pub use crate::kernel::timetravel;
 
 use crate::engine::Engine;
