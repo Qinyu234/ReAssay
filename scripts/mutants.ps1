@@ -20,9 +20,13 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$env:TEMP = Join-Path $root 'target\_tmp'
-$env:TMP = $env:TEMP
-New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
+# cargo-mutants 会把整个工作树拷到 TMPDIR 里再改。**不能**把 TEMP 指到仓内
+# `target\_tmp`：那次拷贝会把 target/（几个 GB）连同临时目录自己一起搬进去，
+# 一轮就是 1.8 GB 的递归拷贝，看起来像「挂了」。所以 scratch 放在仓外。
+$scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("reassay-mutants-" + $PID)
+New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+$env:TEMP = $scratch
+$env:TMP = $scratch
 
 # 模块 → 测试名过滤器。过滤器让每个变异体只跑本模块的测试，否则一次全量 150 秒。
 $targets = @(

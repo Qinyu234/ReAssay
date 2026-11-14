@@ -196,12 +196,78 @@ fn npm_install_env(store: &std::path::Path) -> Vec<(String, String)> {
 /// （`install --save-dev` 会改 `package.json`，`install` 会写 lockfile）。
 fn run_npm_install(engine: &mut Engine, args: &[String], cwd: &str) -> io::Result<ToolOutcome> {
     let store = crate::external::deps_dir(engine.state_dir());
+    prepare_store(&store)?;
+    let world = engine.workspace().snapshot()?;
+    stage_manifests(&store, &world, cwd)?;
+    let output = npm_command(&store, args)?
+        .output()
+        .map_err(|error| io::Error::new(error.kind(), format!("cannot spawn npm: {error}")))?;
+    // 清单回填：只有变了的才落成指令（逆元＝世界里的旧字节）。
+    let seqs = merge_manifests(engine, &store, &world, cwd)?;
+    let text = join_streams(&output.stdout, &output.stderr);
+    let exit = exit_text(output.status.code(), output.status.to_string());
+    if !output.status.success() {
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            format!("exit {exit}: {}", text.trim()),
+        ));
+    }
+    Ok(ToolOutcome {
+        merged: seqs.len(),
+        seqs,
+        text,
+        ok: true,
+        exit,
+    })
+}
+
+/// 装依赖的那条命令行：工作目录是缓存，环境里有一份空的 npmrc。
+fn npm_command(store: &std::path::Path, args: &[String]) -> io::Result<std::process::Command> {
+    let mut wrapped = vec!["/c".to_string(), "npm".to_string()];
+    wrapped.extend(args.iter().cloned());
+    reject_metacharacters(&wrapped)?;
+    let mut command = std::process::Command::new("cmd");
+    command.args(&wrapped).current_dir(store);
+    for (name, value) in npm_install_env(store) {
+        command.env(name, value);
+    }
+    Ok(command)
+}
+
+/// stdout 与 stderr 拼成一段文本：stderr 前补一个换行，别让两段黏成一行。
+fn join_streams(stdout: &[u8], stderr: &[u8]) -> String {
+    let mut text = String::from_utf8_lossy(stdout).into_owned();
+    if !stderr.is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&String::from_utf8_lossy(stderr));
+    }
+    text
+}
+
+/// 退出码的文本形态：没有码（被信号杀掉）就用状态自己的说法。
+fn exit_text(code: Option<i32>, fallback: String) -> String {
+    code.map(|code| code.to_string()).unwrap_or(fallback)
+}
+
+/// 工具链缓存目录的三件小事：两个子目录 + 一个**空** npmrc。
+///
+/// 空 npmrc 是权限口径：宿主 `~/.npmrc` 里可能有 registry token，读它等于把凭证
+/// 带进一次可重放的执行。
+fn prepare_store(store: &std::path::Path) -> io::Result<()> {
     fs::create_dir_all(store.join("node_modules"))?;
     fs::create_dir_all(store.join("home"))?;
-    // 空 npmrc：不读宿主的 registry 与凭证。
-    fs::write(store.join("npmrc"), b"")?;
-    // 世界里的清单 → 缓存目录（不存在就删掉缓存里旧的，别让上一次的清单冒充这一次）。
-    let world = engine.workspace().snapshot()?;
+    fs::write(store.join("npmrc"), b"")
+}
+
+/// 世界里的清单 → 缓存目录。世界没有的那份要**删掉**缓存里的旧的，
+/// 否则上一次的清单会冒充这一次（同名的旧 lockfile 会改变解析结果）。
+fn stage_manifests(
+    store: &std::path::Path,
+    world: &std::collections::BTreeMap<String, Vec<u8>>,
+    cwd: &str,
+) -> io::Result<()> {
     for name in MANIFESTS {
         let cache = store.join(name);
         match world.get(&join(cwd, name)) {
@@ -211,18 +277,16 @@ fn run_npm_install(engine: &mut Engine, args: &[String], cwd: &str) -> io::Resul
             }
         }
     }
-    let mut command = std::process::Command::new("cmd");
-    let mut wrapped = vec!["/c".to_string(), "npm".to_string()];
-    wrapped.extend(args.iter().cloned());
-    reject_metacharacters(&wrapped)?;
-    command.args(&wrapped).current_dir(&store);
-    for (name, value) in npm_install_env(&store) {
-        command.env(name, value);
-    }
-    let output = command
-        .output()
-        .map_err(|error| io::Error::new(error.kind(), format!("cannot spawn npm: {error}")))?;
-    // 清单回填：只有变了的才落成指令（逆元＝世界里的旧字节）。
+    Ok(())
+}
+
+/// 缓存里的清单 → 世界：字节没变就不产指令（`merged=0` 是常态）。
+fn merge_manifests(
+    engine: &mut Engine,
+    store: &std::path::Path,
+    world: &std::collections::BTreeMap<String, Vec<u8>>,
+    cwd: &str,
+) -> io::Result<Vec<u64>> {
     let mut seqs = Vec::new();
     for name in MANIFESTS {
         let Ok(bytes) = fs::read(store.join(name)) else {
@@ -234,32 +298,7 @@ fn run_npm_install(engine: &mut Engine, args: &[String], cwd: &str) -> io::Resul
         }
         seqs.push(engine.execute(Command::redirect(relative, bytes))?);
     }
-    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-    if !output.stderr.is_empty() {
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push_str(&String::from_utf8_lossy(&output.stderr));
-    }
-    let exit = output
-        .status
-        .code()
-        .map(|code| code.to_string())
-        .unwrap_or_else(|| output.status.to_string());
-    let ok = output.status.success();
-    if !ok {
-        return Err(io::Error::new(
-            io::ErrorKind::Other,
-            format!("exit {exit}: {}", text.trim()),
-        ));
-    }
-    Ok(ToolOutcome {
-        merged: seqs.len(),
-        seqs,
-        text,
-        ok,
-        exit,
-    })
+    Ok(seqs)
 }
 
 /// `cwd` 是影子里的相对前缀（空＝根），拼成世界路径。
@@ -830,6 +869,32 @@ mod node_tests {
             .unwrap_or(false)
     }
 
+    fn npm_is_installed() -> bool {
+        std::process::Command::new("cmd")
+            .args(["/c", "npm", "--version"])
+            .output()
+            .map(|out| out.status.success())
+            .unwrap_or(false)
+    }
+
+    /// 清单缺失时 `npm install` 会失败：那条退出码要变成错误，并且带上 npm 的说法。
+    /// 这一支只能靠真跑一次 npm 覆盖，所以没装 npm 就跳过。
+    #[test]
+    fn red_install_without_a_manifest_reports_npms_reason() {
+        if !npm_is_installed() {
+            return;
+        }
+        let (root, mut engine) = engine("install-fail", &[]);
+        // `npm ci` 不带 lockfile 是确定性的用法错误：不联网、几秒内退。
+        let error = run_node(&mut engine, &argv(&["npm", "ci"]), "").unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.contains("exit ") && message.contains("package-lock.json"),
+            "a failed install must report npm's reason: {message}"
+        );
+        cleanup(root, &engine);
+    }
+
     #[test]
     fn green_node_script_writes_are_merged_and_reversible() {
         if !node_is_installed() {
@@ -898,5 +963,148 @@ mod node_tests {
             "the write should land in the toolchain cache"
         );
         cleanup(root, &engine);
+    }
+
+    /// `npm install` 的两半（都在 spawn 之外）：
+    /// 世界的清单进缓存、缓存里变了的清单回世界，字节没变就不产指令。
+    #[test]
+    fn green_manifest_roundtrip_through_the_cache() -> io::Result<()> {
+        let (root, mut engine) = engine(
+            "manifest",
+            &[
+                ("package.json", r#"{"name":"x","version":"1.0.0"}"#),
+                ("sub/package.json", r#"{"name":"sub"}"#),
+            ],
+        );
+        let store = crate::external::deps_dir(engine.state_dir());
+        prepare_store(&store)?;
+        // 空 npmrc 是权限口径：宿主凭证不进这次执行。
+        assert_eq!(fs::read(store.join("npmrc"))?, b"");
+        assert!(store.join("home").is_dir());
+        assert!(store.join("node_modules").is_dir());
+
+        let world = engine.workspace().snapshot()?;
+        stage_manifests(&store, &world, "")?;
+        assert_eq!(
+            fs::read_to_string(store.join("package.json"))?,
+            r#"{"name":"x","version":"1.0.0"}"#
+        );
+        // 世界没有 lockfile ⇒ 缓存里不留上一轮的。
+        assert!(!store.join("package-lock.json").exists());
+
+        // 没有变化：不该产指令。
+        let seqs = merge_manifests(&mut engine, &store, &world, "")?;
+        assert!(seqs.is_empty(), "unchanged manifests must not merge");
+
+        // npm 改了 package.json 并写了 lockfile：两条各自成指令。
+        fs::write(
+            store.join("package.json"),
+            br#"{"name":"x","version":"1.0.0","devDependencies":{"vite":"^8"}}"#,
+        )?;
+        fs::write(store.join("package-lock.json"), b"{\"lockfileVersion\":3}")?;
+        let seqs = merge_manifests(&mut engine, &store, &world, "")?;
+        assert_eq!(seqs.len(), 2, "package.json and the lockfile, one each");
+        assert!(engine.workspace().read("package.json")?.contains("vite"));
+        assert!(engine.workspace().exists_file("package-lock.json")?);
+        // 合进来的每条都能撤销：世界回到合并之前。
+        for seq in seqs.iter().rev() {
+            engine.undo(*seq)?;
+        }
+        assert_eq!(
+            engine.workspace().read("package.json")?,
+            r#"{"name":"x","version":"1.0.0"}"#
+        );
+        assert!(!engine.workspace().exists_file("package-lock.json")?);
+
+        // 子目录：清单按 cwd 取，缓存目录仍是一份（工具链是全局的）。
+        let world = engine.workspace().snapshot()?;
+        stage_manifests(&store, &world, "sub")?;
+        assert_eq!(
+            fs::read_to_string(store.join("package.json"))?,
+            r#"{"name":"sub"}"#
+        );
+        // 世界里的 `sub/package.json` 没有 lockfile，缓存里的那份要被清掉。
+        assert!(!store.join("package-lock.json").exists());
+        cleanup(root, &engine);
+        Ok(())
+    }
+
+    /// 查表替换真的跑起来：脚本体是 `node app.js`，走的是已准入的那门工具。
+    #[test]
+    fn green_project_script_expands_to_one_command() {
+        if !node_is_installed() {
+            return;
+        }
+        let (root, mut engine) = engine(
+            "run-script",
+            &[
+                (
+                    "package.json",
+                    r#"{"name":"x","scripts":{"hello":"node app.js"}}"#,
+                ),
+                ("app.js", "console.log('from the script');\n"),
+            ],
+        );
+        let outcome = run_node(&mut engine, &argv(&["npm", "run", "hello"]), "").unwrap();
+        // 日志里是展开后的那条，不是 `npm run hello`——两者对不上就是记账在撒谎。
+        assert!(
+            outcome.text.starts_with("npm run hello → node app.js\n"),
+            "expanded command must be logged: {}",
+            outcome.text
+        );
+        assert!(
+            outcome.text.contains("from the script"),
+            "stdout should reach the log: {}",
+            outcome.text
+        );
+        // 运行期不留世界差异。
+        assert!(outcome.seqs.is_empty(), "{:?}", outcome.seqs);
+        cleanup(root, &engine);
+    }
+
+    /// 展开后既不在依赖树、也不是已准入的工具：拒，并且说清是哪一个。
+    #[test]
+    fn red_project_script_outside_the_dependency_tree() {
+        let (root, mut engine) = engine(
+            "run-unknown",
+            &[(
+                "package.json",
+                r#"{"name":"x","scripts":{"x":"totally-unknown-tool --flag"}}"#,
+            )],
+        );
+        let error = run_node(&mut engine, &argv(&["npm", "run", "x"]), "").unwrap_err();
+        assert!(
+            error.to_string().contains("totally-unknown-tool"),
+            "{error}"
+        );
+        cleanup(root, &engine);
+    }
+
+    /// 装依赖那条命令行与两段文本拼接：都在 spawn 之外，所以能离线验。
+    #[test]
+    fn green_npm_command_and_output_rendering() -> io::Result<()> {
+        let (root, engine) = engine("npm-cmd", &[("package.json", r#"{"name":"x"}"#)]);
+        let store = crate::external::deps_dir(engine.state_dir());
+        prepare_store(&store)?;
+
+        // 工作目录必须钉在缓存里：在那里跑，`node_modules` 才落在缓存上。
+        let command = npm_command(&store, &argv(&["install", "--save-dev", "vite"]))?;
+        assert_eq!(command.get_current_dir(), Some(store.as_path()));
+        // 参数里带 cmd 元字符：拒绝，不能让 cmd 重切。
+        let error = npm_command(&store, &argv(&["install", "a&calc"])).unwrap_err();
+        assert!(error.to_string().contains("cmd would re-split"), "{error}");
+
+        // 两段输出：stderr 前补换行，别黏成一行。
+        assert_eq!(join_streams(b"hello", b""), "hello");
+        assert_eq!(join_streams(b"hello\n", b"warn\n"), "hello\nwarn\n");
+        assert_eq!(join_streams(b"hello", b"warn\n"), "hello\nwarn\n");
+        assert_eq!(join_streams(b"", b"warn\n"), "warn\n");
+        assert_eq!(join_streams(b"", b""), "");
+
+        // 退出码文本：没有码（被信号杀掉）就用状态自己的说法。
+        assert_eq!(exit_text(Some(0), "signal".into()), "0");
+        assert_eq!(exit_text(None, "signal: 9".into()), "signal: 9");
+        cleanup(root, &engine);
+        Ok(())
     }
 }

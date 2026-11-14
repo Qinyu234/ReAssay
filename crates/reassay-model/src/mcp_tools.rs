@@ -169,7 +169,10 @@ pub fn call(
         });
     };
     let args = arguments.as_object().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "arguments must be a JSON object")
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "arguments must be a JSON object",
+        )
     })?;
     let bash = render_bash(template, args)?;
     let steps = machine::parse(&bash)?;
@@ -289,7 +292,8 @@ mod tests {
         .unwrap();
         assert!(!result.is_error);
         assert_eq!(result.bash, "echo hi > a.txt");
-        assert_eq!(engine.workspace().read("a.txt").unwrap(), "hi");
+        // `echo hi > a.txt` 在 bash 里写的是 `hi\n`——映射成 echo 就得照这个来。
+        assert_eq!(engine.workspace().read("a.txt").unwrap(), "hi\n");
         fs::remove_dir_all(root).unwrap();
     }
 }

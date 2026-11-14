@@ -674,4 +674,184 @@ mod tests {
         )
         .is_err());
     }
+
+    /// DELETE 两张表各一条主键形态；表与主键不配、WHERE 不是 `pk = 字面量` 都拒。
+    #[test]
+    fn green_delete_meta_and_trait() {
+        match parse("DELETE FROM profile_meta WHERE key = 'tone'").unwrap() {
+            SafeSql::DeleteMeta { key } => assert_eq!(key, "tone"),
+            other => panic!("{other:?}"),
+        }
+        match parse("DELETE FROM profile_trait WHERE id = 7").unwrap() {
+            SafeSql::DeleteTrait { id } => assert_eq!(id, 7),
+            other => panic!("{other:?}"),
+        }
+        for bad in [
+            // 主键列与表不配：两张表各错一次。
+            "DELETE FROM profile_meta WHERE id = 1",
+            "DELETE FROM profile_trait WHERE key = 'k'",
+            "DELETE FROM profile_trait WHERE id = 'k'",
+            // 表不在白名单。
+            "DELETE FROM profile_note WHERE key = 'k'",
+            // WHERE 不是等值。
+            "DELETE FROM profile_meta WHERE key > 'k'",
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?} must be refused");
+        }
+    }
+
+    /// UPDATE 的列规则：meta 只认 value_json；trait 认 score/evidence_json，
+    /// 但不许改 name/id，也不许一个都不改。
+    #[test]
+    fn green_and_red_update_columns() {
+        match parse("UPDATE profile_meta SET value_json = '{\"v\":2}' WHERE key = 'k'").unwrap() {
+            SafeSql::UpdateMeta { key, value_json } => {
+                assert_eq!(key, "k");
+                assert_eq!(value_json, "{\"v\":2}");
+            }
+            other => panic!("{other:?}"),
+        }
+        match parse("UPDATE profile_trait SET score = NULL WHERE id = 3").unwrap() {
+            SafeSql::UpdateTrait { score, .. } => assert_eq!(score, Some(None)),
+            other => panic!("{other:?}"),
+        }
+        match parse("UPDATE profile_trait SET score = 2 WHERE id = 3").unwrap() {
+            SafeSql::UpdateTrait { score, .. } => assert_eq!(score, Some(Some(2.0))),
+            other => panic!("{other:?}"),
+        }
+        match parse(r#"UPDATE profile_trait SET evidence_json = '{"e":1}' WHERE id = 3"#).unwrap() {
+            SafeSql::UpdateTrait { evidence_json, .. } => {
+                assert_eq!(evidence_json.as_deref(), Some("{\"e\":1}"))
+            }
+            other => panic!("{other:?}"),
+        }
+        for bad in [
+            // meta 只认 value_json 一个列。
+            "UPDATE profile_meta SET key = 'x' WHERE key = 'k'",
+            "UPDATE profile_meta SET value_json = 'x', key = 'k' WHERE key = 'k'",
+            // value_json 必须是文本、必须是 JSON 对象。
+            "UPDATE profile_meta SET value_json = 1 WHERE key = 'k'",
+            "UPDATE profile_meta SET value_json = 'nope' WHERE key = 'k'",
+            // trait 的列规则。
+            "UPDATE profile_trait SET name = 'x' WHERE id = 1",
+            "UPDATE profile_trait SET id = 2 WHERE id = 1",
+            "UPDATE profile_trait SET other = 1 WHERE id = 1",
+            "UPDATE profile_trait SET score = 'x' WHERE id = 1",
+            r#"UPDATE profile_trait SET evidence_json = 'nope' WHERE id = 1"#,
+            // 一个都不改。
+            "UPDATE profile_trait WHERE id = 1",
+            // 表与主键不配。
+            "UPDATE profile_trait SET score = 1 WHERE key = 'k'",
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?} must be refused");
+        }
+    }
+
+    /// `render` 是入链与重放的唯一文本形态：每种指令都要能写出来，
+    /// 字符串里的单引号要按 SQL 的写法翻倍（否则重放会断在半句）。
+    #[test]
+    fn green_render_covers_every_statement() {
+        let cases = [
+            (
+                SafeSql::InsertMeta {
+                    key: "k".into(),
+                    value_json: r#"{"v":1}"#.into(),
+                },
+                "INSERT INTO profile_meta (key, value_json) VALUES ('k', '{\"v\":1}')",
+            ),
+            (
+                SafeSql::InsertTrait {
+                    name: "n".into(),
+                    score: Some(0.5),
+                    evidence_json: "{}".into(),
+                },
+                "INSERT INTO profile_trait (name, score, evidence_json) VALUES ('n', 0.5, '{}')",
+            ),
+            (
+                SafeSql::InsertTrait {
+                    name: "n".into(),
+                    score: None,
+                    evidence_json: "{}".into(),
+                },
+                "INSERT INTO profile_trait (name, score, evidence_json) VALUES ('n', NULL, '{}')",
+            ),
+            (
+                SafeSql::UpdateMeta {
+                    key: "k".into(),
+                    value_json: "{}".into(),
+                },
+                "UPDATE profile_meta SET value_json = '{}' WHERE key = 'k'",
+            ),
+            (
+                SafeSql::UpdateTrait {
+                    id: 3,
+                    score: Some(Some(0.8)),
+                    evidence_json: None,
+                },
+                "UPDATE profile_trait SET score = 0.8 WHERE id = 3",
+            ),
+            (
+                SafeSql::UpdateTrait {
+                    id: 3,
+                    score: None,
+                    evidence_json: Some("{}".into()),
+                },
+                "UPDATE profile_trait SET evidence_json = '{}' WHERE id = 3",
+            ),
+            (
+                SafeSql::DeleteMeta { key: "k".into() },
+                "DELETE FROM profile_meta WHERE key = 'k'",
+            ),
+            (
+                SafeSql::DeleteTrait { id: 4 },
+                "DELETE FROM profile_trait WHERE id = 4",
+            ),
+        ];
+        for (stmt, expected) in cases {
+            let rendered = render(&stmt);
+            assert_eq!(rendered, expected, "{stmt:?}");
+            // 渲染出来的必须还能被白名单读回去（重放的前提）。
+            assert_eq!(render(&parse(&rendered).unwrap()), rendered, "{rendered}");
+        }
+        // 单引号翻倍：不然 `key = 'it's'` 会断成两句。
+        let quoted = render(&SafeSql::DeleteMeta { key: "it's".into() });
+        assert_eq!(quoted, "DELETE FROM profile_meta WHERE key = 'it''s'");
+        assert_eq!(
+            parse(&quoted).unwrap(),
+            SafeSql::DeleteMeta { key: "it's".into() }
+        );
+    }
+
+    /// INSERT 的列/value 形状：列名非法、个数不配、profile_trait 自带 id、
+    /// score 不是数字、json 不是对象，都不进白名单。
+    #[test]
+    fn red_insert_shapes() {
+        for bad in [
+            "INSERT INTO profile_meta (key!) VALUES ('k')",
+            "INSERT INTO profile_meta (key) VALUES ('k', 'v')",
+            "INSERT INTO profile_meta (key, value_json) VALUES ('k', 'nope')",
+            "INSERT INTO profile_meta (key, value_json) VALUES ('k', '{}') trailing",
+            "INSERT INTO profile_trait (id, name) VALUES (1, 'x')",
+            "INSERT INTO profile_trait (name, score) VALUES ('x', 'high')",
+            "INSERT INTO profile_note (key) VALUES ('k')",
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?} must be refused");
+        }
+        match parse(
+            "INSERT INTO profile_trait (name, score, evidence_json) VALUES ('x', 0.5, '{}')",
+        )
+        .unwrap()
+        {
+            SafeSql::InsertTrait {
+                name,
+                score,
+                evidence_json,
+            } => {
+                assert_eq!(name, "x");
+                assert_eq!(score, Some(0.5));
+                assert_eq!(evidence_json, "{}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
 }

@@ -1,6 +1,10 @@
-﻿# Directed mutation kill for reassay core (zero-dep; surviving mutant = red).
+# Directed mutation kill for reassay core (zero-dep; surviving mutant = red).
 # Copies workspace to temp, applies one textual mutant, runs cargo test -p reassay --lib.
 # Exit 1 if any mutant SURVIVES (tests still pass).
+#
+# 锚点都是**单行原文**：源文件是 CRLF，跨行的 Old 永远匹配不上，会退化成 ANCHOR_MISS。
+# 每个变异体都要问一句「它改的是不是可观测行为」——改注释、改等价写法的会活下来，
+# 那是**故意**留的负对照，用来证明这套脚本真的会跑测试。
 
 $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
@@ -8,28 +12,38 @@ $work = Join-Path $env:TEMP ("reassay-mut-" + [guid]::NewGuid().ToString("n"))
 
 $mutants = @(
     @{
-        Name = "drop-pipe-ban"
+        Name = "find-matches-the-complement"
         File = "src/machine.rs"
-        Old  = '"|", "$(", "`", "&&", "||", ">>>"'
-        New  = '"$(", "`", "&&", "||", ">>>"'
+        Old  = 'if !crate::search::glob_match(glob, base) {'
+        New  = 'if crate::search::glob_match(glob, base) {'
         ExpectKill = $true
     },
     @{
-        Name = "allow-python-escape"
+        Name = "tee-keeps-only-the-first-target"
         File = "src/machine.rs"
-        Old  = '"bash" | "sh" | "zsh" | "python" | "python3" | "curl" | "wget" | "sudo" => {
-            Err(invalid("shell escape rejected; use intercepted bash surface"))
-        }'
-        New  = '"bash" | "sh" | "zsh" | "python" | "python3" | "curl" | "wget" | "sudo" => {
-            Ok(Step::List)
-        }'
+        Old  = 'for path in &tee.paths {'
+        New  = 'for path in tee.paths.iter().take(1) {'
         ExpectKill = $true
     },
     @{
-        Name = "echo-append-as-write"
+        Name = "sed-insert-after-instead-of-before"
+        File = "src/sedscript.rs"
+        Old  = 'line - 1,'
+        New  = 'line,'
+        ExpectKill = $true
+    },
+    @{
+        Name = "sed-address-past-end-becomes-an-error"
+        File = "src/sedscript.rs"
+        Old  = 'if line > doc.count() {'
+        New  = 'if line >= doc.count() {'
+        ExpectKill = $true
+    },
+    @{
+        Name = "append-redirect-truncates"
         File = "src/machine.rs"
-        Old  = 'return Ok(Some(Step::Append {'
-        New  = 'return Ok(Some(Step::Write {'
+        Old  = 'let target = if *append {'
+        New  = 'let target = if !*append {'
         ExpectKill = $true
     },
     @{
@@ -47,10 +61,10 @@ $mutants = @(
         ExpectKill = $true
     },
     @{
-        Name = "equiv-literal-comment"
+        Name = "equiv-doc-word"
         File = "src/machine.rs"
-        Old  = '/// 拒绝未拦截的「真 shell」形态：管道、命令替换、链式、多语句等。'
-        New  = '/// 拒绝未拦截的「真 shell」形态：管道、命令替换、链式、多语句等。 // mut-equiv'
+        Old  = '/// `du [PATH]`：逐文件字节数 + total，只读。'
+        New  = '/// `du [PATH]`：逐文件字节数 + total，只读。 // mut-equiv'
         ExpectKill = $false  # negative control: must SURVIVE
     }
 )
@@ -84,25 +98,42 @@ foreach ($m in $mutants) {
     }
     $mutated = $text.Replace($m.Old, $m.New)
     [System.IO.File]::WriteAllText($target, $mutated, $utf8)
+    # 每个变异体一个墙钟上限：改了控制流之后测试可能**挂住**而不是失败，
+    # 挂住同样算「测试发现了差别」，但得记成 TIMEOUT，不能无限等。
+    # 跳过 Euler6：那三个用例算 4032 步、要 100 秒，和这些变异体无关。
+    $limit = 240
     Push-Location $dir
     try {
-        & cargo test -p reassay --lib --quiet 2>&1 | Out-Null
-        $code = $LASTEXITCODE
-        $out = ""
+        $proc = Start-Process cargo `
+            -ArgumentList 'test', '-p', 'reassay', '--lib', '--', '--skip', 'green_euler6' `
+            -PassThru -NoNewWindow `
+            -RedirectStandardOutput (Join-Path $dir 'stdout.txt') `
+            -RedirectStandardError (Join-Path $dir 'stderr.txt')
+        if ($proc.WaitForExit($limit * 1000)) {
+            $code = $proc.ExitCode
+            $timedOut = $false
+        } else {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            $code = 124
+            $timedOut = $true
+        }
     } finally {
         Pop-Location
     }
     if ($m.ExpectKill) {
-        if ($code -ne 0) {
+        if ($timedOut) {
+            Write-Host "MUTANT $($m.Name): KILLED (timeout after ${limit}s: the suite hung)"
+            $killed++
+        } elseif ($code -ne 0) {
             Write-Host "MUTANT $($m.Name): KILLED"
             $killed++
         } else {
             Write-Host "MUTANT $($m.Name): SURVIVED (red)"
-            Write-Host $out
+            Get-Content (Join-Path $dir 'stdout.txt') -Tail 20 | Write-Host
             $survived++
         }
     } else {
-        if ($code -eq 0) {
+        if ($code -eq 0 -and -not $timedOut) {
             Write-Host "MUTANT $($m.Name): SURVIVED (expected negative control)"
             $expectedSurvive++
         } else {

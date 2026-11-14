@@ -119,10 +119,8 @@ impl HttpCompleter {
             headers.push(("HTTP-Referer", "https://github.com/Qinyu234/ReAssay".into()));
             headers.push(("X-Title", "Reassay".into()));
         }
-        let header_refs: Vec<(&str, &str)> = headers
-            .iter()
-            .map(|(k, v)| (*k, v.as_str()))
-            .collect();
+        let header_refs: Vec<(&str, &str)> =
+            headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let value = post_json(&url, self.timeout, &header_refs, body)?;
         value
             .pointer("/choices/0/message/content")
@@ -265,7 +263,10 @@ fn resolve_base_url(endpoint: Endpoint) -> String {
             }
         }
     }
-    endpoint.default_base_url().trim_end_matches('/').to_string()
+    endpoint
+        .default_base_url()
+        .trim_end_matches('/')
+        .to_string()
 }
 
 fn resolve_api_model(rate: &ModelRate) -> String {

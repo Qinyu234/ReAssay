@@ -583,4 +583,216 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::Unsupported);
         assert!(err.to_string().contains("authorize_action"));
     }
+
+    /// 任意目标的授权：五步里的前四步只认「承诺绑定的是这份风险清单」。
+    fn auth_for(target: DangerTarget) -> DangerAuthorization {
+        let request = DangerRequest {
+            target,
+            requester: PermissionId::new("local").unwrap(),
+            reason: "test".into(),
+        };
+        let risk = draft_risk(&request);
+        let commitment = Commitment {
+            modality: CommitmentModality::Typing,
+            utterance_digest: digest_hex(&["I authorize destroy", &risk.target_wire]),
+            bound_target_wire: risk.target_wire.clone(),
+            bound_summary_hash: risk.summary_hash.clone(),
+            expires_unix: now_unix() + 600,
+        };
+        verify_commitment(&request, &risk, &commitment, None).unwrap()
+    }
+
+    fn temp_root(label: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "reassay-danger-{label}-{}-{}",
+            std::process::id(),
+            now_unix()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 数据对象：只有 `fs` 类能在这里毁；文件与目录都清掉，缺路径就报缺。
+    #[test]
+    fn green_execute_removes_a_data_object() {
+        let dir = temp_root("object");
+        let file = dir.join("obj.bin");
+        fs::write(&file, b"payload").unwrap();
+        fn ctx<'a>(object: Option<&'a std::path::Path>) -> DangerExecuteCtx<'a> {
+            DangerExecuteCtx {
+                workspace_root: None,
+                object_path: object,
+                log_root: None,
+            }
+        }
+
+        let auth = auth_for(DangerTarget::DataObject {
+            kind: "fs".into(),
+            key: "k".into(),
+        });
+        execute_destroy(&auth, &ctx(Some(file.as_path()))).unwrap();
+        assert!(!file.exists());
+
+        // 目录也是 fs 对象：整棵清掉。
+        let sub = dir.join("sub");
+        fs::create_dir_all(sub.join("deep")).unwrap();
+        fs::write(sub.join("deep/x"), b"x").unwrap();
+        execute_destroy(&auth, &ctx(Some(sub.as_path()))).unwrap();
+        assert!(!sub.exists());
+
+        // 不存在的对象不算错（已经是目标状态）。
+        execute_destroy(&auth, &ctx(Some(dir.join("gone").as_path()))).unwrap();
+        // 没给路径是调用方的错。
+        let err = execute_destroy(&auth, &ctx(None)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+
+        // 非 fs 类：这里的执行体不认。
+        let sql = auth_for(DangerTarget::DataObject {
+            kind: "sql".into(),
+            key: "k".into(),
+        });
+        let err = execute_destroy(&sql, &ctx(Some(file.as_path()))).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// 历史范围：只留 `seq < from_seq`；范围内与其后都丢（后面会断链）。
+    /// 非法区间、坏行、缺日志各有各的答案。
+    #[test]
+    fn green_seal_history_range_keeps_only_the_prefix() {
+        let dir = temp_root("history");
+        let log = dir.join("events.jsonl");
+        fs::write(
+            &log,
+            b"1\tinstruction\ta\n2\tevent\tb\n3\tevent\tc\n4\tevent\td\n",
+        )
+        .unwrap();
+        fs::write(dir.join("keep.txt"), b"x").unwrap();
+
+        let auth = auth_for(DangerTarget::HistoryRange {
+            from_seq: 2,
+            to_seq: 3,
+        });
+        execute_destroy(
+            &auth,
+            &DangerExecuteCtx {
+                workspace_root: None,
+                object_path: None,
+                log_root: Some(&dir),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(&log).unwrap(),
+            "1\tinstruction\ta\n",
+            "only the prefix before from_seq survives"
+        );
+        // 别的文件不动：只封这一段历史。
+        assert!(dir.join("keep.txt").exists());
+
+        // 反向区间与 0 都是非法区间。
+        for (from_seq, to_seq) in [(0u64, 1u64), (3, 2)] {
+            let auth = auth_for(DangerTarget::HistoryRange { from_seq, to_seq });
+            let err = execute_destroy(
+                &auth,
+                &DangerExecuteCtx {
+                    workspace_root: None,
+                    object_path: None,
+                    log_root: Some(&dir),
+                },
+            )
+            .unwrap_err();
+            assert_eq!(
+                err.kind(),
+                io::ErrorKind::InvalidInput,
+                "{from_seq}..{to_seq}"
+            );
+        }
+
+        // 没有 events.jsonl：无事可做，不是错误。
+        let empty = temp_root("history-empty");
+        let auth = auth_for(DangerTarget::HistoryRange {
+            from_seq: 1,
+            to_seq: 1,
+        });
+        execute_destroy(
+            &auth,
+            &DangerExecuteCtx {
+                workspace_root: None,
+                object_path: None,
+                log_root: Some(&empty),
+            },
+        )
+        .unwrap();
+
+        // 坏行（第一列不是 seq）：拒绝，不能猜着裁。
+        fs::write(&log, b"nope\tinstruction\ta\n").unwrap();
+        let err = execute_destroy(
+            &auth,
+            &DangerExecuteCtx {
+                workspace_root: None,
+                object_path: None,
+                log_root: Some(&dir),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+
+        // 没给 log_root 也是调用方的错。
+        let err = execute_destroy(
+            &auth,
+            &DangerExecuteCtx {
+                workspace_root: None,
+                object_path: None,
+                log_root: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(empty);
+    }
+
+    /// 工作区目标的两条边界：没给根、根不是目录。
+    #[test]
+    fn red_workspace_destroy_needs_a_directory() {
+        let auth = auth_for(DangerTarget::Workspace { id: "w".into() });
+        let err = execute_destroy(
+            &auth,
+            &DangerExecuteCtx {
+                workspace_root: None,
+                object_path: None,
+                log_root: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+
+        let dir = temp_root("workspace-file");
+        let file = dir.join("not-a-dir");
+        fs::write(&file, b"x").unwrap();
+        let err = execute_destroy(
+            &auth,
+            &DangerExecuteCtx {
+                workspace_root: Some(&file),
+                object_path: None,
+                log_root: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+
+        // 根不存在＝已经是目标状态。
+        execute_destroy(
+            &auth,
+            &DangerExecuteCtx {
+                workspace_root: Some(&dir.join("absent")),
+                object_path: None,
+                log_root: None,
+            },
+        )
+        .unwrap();
+        let _ = fs::remove_dir_all(dir);
+    }
 }

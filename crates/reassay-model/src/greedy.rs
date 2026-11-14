@@ -1,6 +1,4 @@
-use crate::pricing::{
-    estimate_tokens, catalog, Endpoint, ModelRate, Region, SourceKind,
-};
+use crate::pricing::{catalog, estimate_tokens, Endpoint, ModelRate, Region, SourceKind};
 use reassay::context::{ContextStrategy, DialogueChoice, OrderKind};
 use reassay::message::Block;
 use std::collections::BTreeMap;
@@ -23,9 +21,7 @@ pub struct ModelMatch {
 }
 
 pub fn match_model(req: &MatchRequest) -> Option<ModelMatch> {
-    let need = req
-        .input_tokens
-        .saturating_add(req.expected_output_tokens);
+    let need = req.input_tokens.saturating_add(req.expected_output_tokens);
     catalog()
         .into_iter()
         .filter(|rate| req.endpoint.map_or(true, |e| e == rate.endpoint))
@@ -36,8 +32,8 @@ pub fn match_model(req: &MatchRequest) -> Option<ModelMatch> {
         })
         .filter(|rate| rate.context_tokens >= need)
         .map(|rate| {
-            let cost_micro_usd = rate
-                .estimate_round_micro_usd(req.input_tokens, req.expected_output_tokens);
+            let cost_micro_usd =
+                rate.estimate_round_micro_usd(req.input_tokens, req.expected_output_tokens);
             ModelMatch {
                 rate,
                 cost_micro_usd,
@@ -136,20 +132,14 @@ pub struct SessionPick {
 pub const DEFAULT_SCORE_LIMIT: Duration = Duration::from_millis(50);
 
 /// 有效 input 价：cached×hit + input×(total−hit)。无 2×fresh 规则。
-pub fn effective_input_cost(
-    rate: &ModelRate,
-    total_tokens: u32,
-    prefix_hit_tokens: u32,
-) -> u64 {
+pub fn effective_input_cost(rate: &ModelRate, total_tokens: u32, prefix_hit_tokens: u32) -> u64 {
     let hit = prefix_hit_tokens.min(total_tokens);
     let miss = total_tokens.saturating_sub(hit);
     let cached_cent = rate
         .cached_input_cent_per_mtok
         .unwrap_or(rate.input_cent_per_mtok);
-    cent_tokens_to_micro(cached_cent, hit).saturating_add(cent_tokens_to_micro(
-        rate.input_cent_per_mtok,
-        miss,
-    ))
+    cent_tokens_to_micro(cached_cent, hit)
+        .saturating_add(cent_tokens_to_micro(rate.input_cent_per_mtok, miss))
 }
 
 /// 在候选中取最高分且 ≤ budget（分＝budget−cost；例：s1≈1、s2≈2、fresh≈1.1 → s1）。
@@ -458,7 +448,7 @@ fn tokens_of(blocks: &[Block]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pricing::{find, reload_catalog, sync_default, default_db_path};
+    use crate::pricing::{default_db_path, find, reload_catalog, sync_default};
     use reassay::message::Role;
 
     fn ensure_pricing() {
@@ -575,11 +565,7 @@ mod tests {
         assert_eq!(pick.choice, DialogueChoice::Reuse);
         assert!(pick.score > 0);
         // 同会话 Miss 分更低（仍可能入选若 Hit 超时；此处时限充足）
-        let miss = effective_input_cost(
-            &rate,
-            history_tokens + estimate_tokens(3),
-            0,
-        );
+        let miss = effective_input_cost(&rate, history_tokens + estimate_tokens(3), 0);
         assert!(pick.cost_micro_usd < miss);
     }
 
@@ -593,10 +579,7 @@ mod tests {
         let frozen = frozen_prefix_tokens(&blocks);
         assert!(frozen > 0);
         // 后置 System 不计入冻结前缀
-        assert_eq!(
-            frozen,
-            frozen_prefix_tokens(&[blocks[0].clone()])
-        );
+        assert_eq!(frozen, frozen_prefix_tokens(&[blocks[0].clone()]));
         assert_eq!(frozen_prefix_tokens(&blocks[1..]), 0);
     }
 
@@ -605,7 +588,10 @@ mod tests {
         let blocks = vec![block("main", 1, Role::User, "a")];
         let fixed = ContextStrategy::from_blocks(&blocks, OrderKind::Fixed);
         let free = ContextStrategy::from_blocks(&blocks, OrderKind::Free);
-        assert_eq!(ModelContext::from_strategy(&fixed).order(), OrderKind::Fixed);
+        assert_eq!(
+            ModelContext::from_strategy(&fixed).order(),
+            OrderKind::Fixed
+        );
         assert_eq!(ModelContext::from_strategy(&free).order(), OrderKind::Free);
         assert_eq!(
             ModelContext::from_strategy(&fixed).blocks_for_api()[0].body,

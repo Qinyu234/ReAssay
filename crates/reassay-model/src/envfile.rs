@@ -61,10 +61,18 @@ mod tests {
             .unwrap()
             .as_nanos();
         let seq = AtomicU64::new(0).fetch_add(1, Ordering::Relaxed);
-        let dir = env::temp_dir().join(format!("reassay-env-{}-{}", std::process::id(), nanos + seq as u128));
+        let dir = env::temp_dir().join(format!(
+            "reassay-env-{}-{}",
+            std::process::id(),
+            nanos + seq as u128
+        ));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.env");
-        fs::write(&path, "REASSAY_ENV_TEST_A=one\n# c\nREASSAY_ENV_TEST_B=\"two\"\n").unwrap();
+        fs::write(
+            &path,
+            "REASSAY_ENV_TEST_A=one\n# c\nREASSAY_ENV_TEST_B=\"two\"\n",
+        )
+        .unwrap();
         env::remove_var("REASSAY_ENV_TEST_A");
         env::set_var("REASSAY_ENV_TEST_B", "keep");
         load_path(&path).unwrap();

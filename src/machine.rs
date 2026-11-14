@@ -2720,6 +2720,18 @@ fn stdout_for_redirect(
         Step::Pipe {
             source, filters, ..
         } => pipe_text(engine, index, source, filters),
+        // `sed -n 2,3p f > out.txt`：bash 里这就是把选中的行写到文件。
+        Step::SedPrint { path, from, to } => {
+            let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+            let picked = select_lines(&body, *from, *to);
+            log_read(
+                engine,
+                &format!("sed -n:{path}"),
+                &format!("lines={}", picked.len()),
+            )
+            .map_err(|e| (index, e))?;
+            Ok(join_lines(&picked))
+        }
         Step::Du { dir } => {
             let rendered = du_render(engine, dir.as_deref()).map_err(|e| (index, e))?;
             log_read(
@@ -4121,6 +4133,336 @@ mod tests {
         );
 
         assert_eq!(engine.workspace().read("sub/deep.txt")?, "x\n");
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// `rustc a.rs` + `./a`：受控编译 → 产物进世界 → 在影子里跑。这条链
+    /// 只在装了 rustc 的机器上能验，所以先问一句；产物必须**真的**进世界。
+    #[test]
+    fn green_rustc_then_run_the_artifact() -> io::Result<()> {
+        let rustc_ready = std::process::Command::new("rustc")
+            .arg("--version")
+            .output()
+            .map(|out| out.status.success())
+            .unwrap_or(false);
+        if !rustc_ready {
+            return Ok(());
+        }
+        let (dir, state, mut engine) = temp_engine()?;
+        engine.execute(Command::redirect(
+            "hello.rs",
+            b"fn main() { println!(\"from rustc\"); }\n".to_vec(),
+        ))?;
+        // 编译要 Rust，跑产物要 Exec：两件事分别是两道门。
+        let caps = Caps::with(vec![Capability::Fs, Capability::Rust, Capability::Exec]);
+        let report = run(&mut engine, &caps, &parse("rustc hello.rs\n")?)?;
+        assert!(report.ok, "{report:?}");
+        let artifact = if cfg!(windows) { "hello.exe" } else { "hello" };
+        assert!(
+            engine.workspace().exists_file(artifact)?,
+            "the artifact is world content, not a derived file: {:?}",
+            report.log
+        );
+        // 产物在影子里跑：stdout 进 log，写入经合并才进链。
+        let report = run(&mut engine, &caps, &parse(&format!("./{}\n", "hello"))?)?;
+        assert!(report.ok, "{report:?}");
+        assert!(
+            report.log.iter().any(|line| line.contains("from rustc")),
+            "{:?}",
+            report.log
+        );
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 编译入口只收工作区里的单层文件名：`../`、子目录、盘符都不进。
+    #[test]
+    fn red_rust_paths_are_single_names() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::with(vec![Capability::Fs, Capability::Rust]);
+        for script in [
+            "rustc ../x.rs\n",
+            "rustc sub/x.rs\n",
+            "rustc C:x.rs\n",
+            "./sub/app\n",
+            "./app extra\n",
+        ] {
+            let report = run(&mut engine, &caps, &parse(script)?)?;
+            assert!(!report.ok, "{script:?} must be refused: {report:?}");
+        }
+        // 没有源码、没有产物：报缺，不是 panic。
+        for script in ["rustc missing.rs\n", "./missing\n"] {
+            let report = run(&mut engine, &caps, &parse(script)?)?;
+            assert!(!report.ok, "{script:?} must be refused: {report:?}");
+        }
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 只读动词都能被重定向：`stdout_for_redirect` 是 `>` 的唯一出口，
+    /// 每个动词在那里各有一支，写错一支就等于某个动词静默丢输出。
+    #[test]
+    fn green_every_stdout_verb_survives_a_redirect() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        engine.execute(Command::redirect("a.txt", b"alpha\nbeta\n".to_vec()))?;
+        engine.execute(Command::redirect("b.txt", b"alpha\nbeta\n".to_vec()))?;
+        let caps = Caps::default_open();
+        for (script, expected) in [
+            ("du > out.txt", "11\ta.txt\n11\tb.txt\ntotal\t22\n"),
+            ("echo hi > out.txt", "hi\n"),
+            ("cat a.txt > out.txt", "alpha\nbeta\n"),
+            ("head -n 1 a.txt > out.txt", "alpha\n"),
+            ("tail -n 1 a.txt > out.txt", "beta\n"),
+            ("wc -l a.txt > out.txt", "lines=2\n"),
+            ("wc -w a.txt > out.txt", "words=2\n"),
+            ("wc -c a.txt > out.txt", "bytes=11\n"),
+            ("grep alpha > out.txt", "a.txt:alpha\nb.txt:alpha\n"),
+            ("glob *.txt > out.txt", "a.txt\nb.txt\nout.txt\n"),
+            ("diff a.txt b.txt > out.txt", "identical\n"),
+            ("cat a.txt | head -n 1 > out.txt", "alpha\n"),
+            ("sed -n 2p a.txt > out.txt", "beta\n"),
+        ] {
+            let report = run(&mut engine, &caps, &parse(&format!("{script}\n"))?)?;
+            assert!(report.ok, "{script}: {report:?}");
+            assert_eq!(engine.workspace().read("out.txt")?, expected, "{script}");
+        }
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 管道每一级的 `describe`：plan 表和日志里出现的词必须和敲的一样。
+    #[test]
+    fn green_filter_describe_covers_every_filter() {
+        let cases: Vec<(Filter, &str)> = vec![
+            (Filter::Cat, "cat"),
+            (
+                Filter::Grep {
+                    needle: "x".into(),
+                    ignore_case: true,
+                    numbers: true,
+                    invert: true,
+                },
+                "grep -i -n -v x",
+            ),
+            (
+                Filter::Head {
+                    lines: 3,
+                    tail: false,
+                },
+                "head -n 3",
+            ),
+            (
+                Filter::Head {
+                    lines: 2,
+                    tail: true,
+                },
+                "tail -n 2",
+            ),
+            (Filter::Wc { mode: WcMode::All }, "wc"),
+            (
+                Filter::Wc {
+                    mode: WcMode::Bytes,
+                },
+                "wc -c",
+            ),
+            (
+                Filter::Sort {
+                    reverse: true,
+                    numeric: true,
+                },
+                "sort -n -r",
+            ),
+            (Filter::Uniq { count: true }, "uniq -c"),
+            (Filter::Uniq { count: false }, "uniq"),
+            (
+                Filter::Cut {
+                    delimiter: ',',
+                    fields: vec![1, 3],
+                },
+                "cut -d , -f 1,3",
+            ),
+        ];
+        for (filter, expected) in cases {
+            assert_eq!(filter_describe(&filter), expected, "{filter:?}");
+        }
+    }
+
+    /// 解析期不产、只有 undo/编译器才产的几种 `Step`：`Write`/`Append` 与行级
+    /// `SedSubst`/`SedInsert`。它们走的是同一张 `match`，得单独喂一遍。
+    #[test]
+    fn green_private_step_shapes_run_through_the_same_dispatch() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps = Caps::default_open();
+        let steps = vec![
+            Step::Write {
+                path: "w.txt".into(),
+                content: "one\n".into(),
+            },
+            Step::Append {
+                path: "w.txt".into(),
+                content: "two\n".into(),
+            },
+            Step::SedSubst {
+                path: "w.txt".into(),
+                from: 1,
+                to: 1,
+                content: "ONE".into(),
+            },
+            Step::SedInsert {
+                path: "w.txt".into(),
+                after: 2,
+                content: "three".into(),
+            },
+        ];
+        let report = run(&mut engine, &caps, &steps)?;
+        assert!(report.ok, "{report:?}");
+        assert_eq!(engine.workspace().read("w.txt")?, "ONE\ntwo\nthree\n");
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line.starts_with("write\tw.txt\t")),
+            "{:?}",
+            report.log
+        );
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line.starts_with("append\tw.txt\t")),
+            "{:?}",
+            report.log
+        );
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line.starts_with("edit\tw.txt\t1\t1\t")),
+            "{:?}",
+            report.log
+        );
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line.starts_with("insert\tw.txt\t2\t")),
+            "{:?}",
+            report.log
+        );
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 边界形状：空目录删得掉、`wc` 的另外两个模式、无差别的 `diff`、
+    /// `glob` 与 `logq` 的各一支。
+    #[test]
+    fn green_edge_shapes_of_the_read_verbs() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        engine.execute(Command::redirect("a.txt", b"alpha\nbeta\n".to_vec()))?;
+        let caps = Caps::default_open();
+        let script = "mkdir d\nrmdir d\nwc -w a.txt\nwc -c a.txt\ndiff a.txt a.txt\nglob *.txt\nlogq nothing-matches\n";
+        let report = run(&mut engine, &caps, &parse(script)?)?;
+        assert!(report.ok, "{report:?}");
+        for needle in [
+            "rmdir\td\t",
+            "wc\ta.txt\twords=2",
+            "wc\ta.txt\tbytes=11",
+            "diff\ta.txt\ta.txt\tidentical",
+            "glob\t*.txt\ta.txt",
+            "logq\tnothing-matches\thits=0",
+        ] {
+            assert!(
+                report.log.iter().any(|line| line.starts_with(needle)),
+                "missing {needle:?} in {:?}",
+                report.log
+            );
+        }
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 工具的元数据与两条拒绝支路：出站目标只有 `curl` 有；改写远端历史在
+    /// 批准面之前一律拒并留痕；`sql` 的语法收下、后端没挂就说清楚。
+    #[test]
+    fn green_tool_metadata_and_refusals() -> io::Result<()> {
+        let all = [
+            Tool::Git,
+            Tool::Cargo,
+            Tool::Go,
+            Tool::Node,
+            Tool::Python,
+            Tool::Java,
+            Tool::Curl,
+        ];
+        for tool in all {
+            assert!(!tool.as_str().is_empty());
+            assert_eq!(tool.display(&[]), *tool.as_str());
+        }
+        assert!(Tool::Node.argv_has_program());
+        assert!(!Tool::Git.argv_has_program());
+        assert_eq!(
+            Tool::Node.display(&["npm".to_string(), "ls".to_string()]),
+            "npm"
+        );
+        assert!(!Tool::Git.needs_network(&["status".to_string()]));
+        assert!(Tool::Curl.needs_network(&["https://example.com".to_string()]));
+        assert_eq!(
+            Tool::Curl.egress_target(&["curl".to_string(), "https://example.com".to_string()]),
+            Some("https://example.com".to_string())
+        );
+        assert_eq!(Tool::Git.egress_target(&["status".to_string()]), None);
+        assert!(Tool::Git
+            .destructive(&["push".to_string(), "--force".to_string()])
+            .is_some());
+        assert_eq!(Tool::Node.destructive(&["app.js".to_string()]), None);
+
+        let (dir, state, mut engine) = temp_engine()?;
+        // 改写远端历史：有 Net 也拒（没有逆元），并且留下 denial。
+        let caps = Caps::with(vec![Capability::Fs, Capability::Net]);
+        let report = run(
+            &mut engine,
+            &caps,
+            &parse("git push --force origin main\n")?,
+        )?;
+        assert!(!report.ok, "a remote rewrite has no inverse: {report:?}");
+        assert!(
+            report.log.iter().any(|line| line.starts_with("error\t")),
+            "{:?}",
+            report.log
+        );
+
+        // SQL：语法收下，后端没挂 → 报「没有 EventStore」，不是静默成功。
+        let caps = Caps::with(vec![Capability::Fs, Capability::Sql]);
+        let report = run(
+            &mut engine,
+            &caps,
+            &parse("sql INSERT INTO profile_meta (key, value_json) VALUES ('k', '{}')\n")?,
+        )?;
+        assert!(!report.ok, "{report:?}");
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line.contains("no SQL EventStore")),
+            "{:?}",
+            report.log
+        );
+        // 没开 Sql：连入口都不给。
+        let report = run(
+            &mut engine,
+            &Caps::default_open(),
+            &parse("sql INSERT INTO profile_meta (key, value_json) VALUES ('k', '{}')\n")?,
+        )?;
+        assert!(!report.ok, "{report:?}");
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line.contains("capability sql not open")),
+            "{:?}",
+            report.log
+        );
         cleanup(&[&dir, &state]);
         Ok(())
     }

@@ -18,7 +18,7 @@ cargo llvm-cov -p reassay --lib --json --output-path cover.json --summary-only
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "== CRAP =="
-& "$PSScriptRoot\crap.ps1" -RiskLimit 25 -JsonPath (Join-Path $root "cover.json")
+& "$PSScriptRoot\crap.ps1" -JsonPath (Join-Path $root "cover.json")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "== mutation kill =="

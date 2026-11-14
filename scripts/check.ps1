@@ -65,10 +65,13 @@ if ($Full) {
     Step 'coverage' {
         # Euler6 的三个用例要算 4032 步，插桩后一次要好几分钟；它们覆盖的
         # account.rs 是冻结模块，不值得为 CRAP 付这个时间。
-        cargo llvm-cov --lib --lcov --output-path target\cov.lcov --quiet -- --skip green_euler6
+        # 一次跑出 json：行覆盖率 85% 是门，json 给 CRAP 排序用。
+        cargo llvm-cov --lib --json --output-path target\cover.json --fail-under-lines 85 `
+            -- --skip green_euler6
     }
     Step 'crap' {
-        cargo run --quiet --example crap -- target\cov.lcov
+        # 函数级 CRAP，只排序（04b §22）；要当门用加 -Fail。
+        & (Join-Path $PSScriptRoot 'crap.ps1') -JsonPath 'target\cover.json'
     }
 }
 

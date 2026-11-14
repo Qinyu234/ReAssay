@@ -28,11 +28,7 @@ impl<T: EventStore> SqlBridge<T> {
 }
 
 impl<T: EventStore + Send> ProfileSqlExec for SqlBridge<T> {
-    fn exec_safe_sql(
-        &mut self,
-        stmt: &SafeSql,
-        project_id: Option<&str>,
-    ) -> io::Result<u64> {
+    fn exec_safe_sql(&mut self, stmt: &SafeSql, project_id: Option<&str>) -> io::Result<u64> {
         let (seq, _) = self.store.exec_safe_sql(stmt, project_id)?;
         Ok(seq)
     }

@@ -31,14 +31,14 @@ jobs:
       - name: test (incl. fuzz)
         run: cargo test --workspace
 
-      - name: coverage
-        run: cargo llvm-cov -p reassay --lib --summary-only --fail-under-lines 85
-
-      - name: coverage json + CRAP
+      - name: coverage (gate) + CRAP (ranking)
         shell: bash
         run: |
-          cargo llvm-cov -p reassay --lib --json --output-path cover.json --summary-only
-          powershell -NoProfile -File ./scripts/crap.ps1 -RiskLimit 25 -JsonPath cover.json
+          # 一次跑出 json：`--summary-only` 不带 `functions`，CRAP 要那一整段。
+          # 线覆盖率 85% 是**通过条件**；CRAP 只排序（04b §22），加 -Fail 才判死。
+          cargo llvm-cov -p reassay --lib --json --output-path cover.json --fail-under-lines 85
+          # ubuntu 上没有 Windows PowerShell（`powershell`），只有 `pwsh`。
+          pwsh -NoProfile -File ./scripts/crap.ps1 -JsonPath cover.json
 
   mutation:
     name: mutation
@@ -49,5 +49,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: directed mutation kill
-        shell: powershell
+        shell: pwsh
         run: ./scripts/mutate.ps1

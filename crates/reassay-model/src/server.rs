@@ -35,7 +35,11 @@ pub struct RoundRequest {
 }
 
 impl RoundRequest {
-    pub fn new(dialogue: impl Into<String>, user: impl Into<String>, budget_micro_usd: u64) -> Self {
+    pub fn new(
+        dialogue: impl Into<String>,
+        user: impl Into<String>,
+        budget_micro_usd: u64,
+    ) -> Self {
         Self {
             dialogue: dialogue.into(),
             user: user.into(),
@@ -102,7 +106,8 @@ pub fn run_round(
         let _ = engine.record_denial("model/outbound", &error.to_string());
         return Err(error);
     }
-    if let Err(error) = capability::api_user_id_decoupled(&req.permission_id, req.api_user_id.as_deref())
+    if let Err(error) =
+        capability::api_user_id_decoupled(&req.permission_id, req.api_user_id.as_deref())
     {
         let _ = engine.record_denial("model/api_user_id", &error.to_string());
         return Err(error);
@@ -133,13 +138,12 @@ pub fn run_round(
     } else {
         api_blocks
     };
-    let assistant = completer.complete(
-        &rate,
-        &send_blocks,
-        &req.user,
-        req.api_user_id.as_deref(),
-    )?;
-    let _ = std::fs::write(engine.workspace().root().join(".last_assistant"), &assistant);
+    let assistant =
+        completer.complete(&rate, &send_blocks, &req.user, req.api_user_id.as_deref())?;
+    let _ = std::fs::write(
+        engine.workspace().root().join(".last_assistant"),
+        &assistant,
+    );
     let byte_budget = pick.input_tokens.saturating_mul(4).max(1) as u64;
     let mut round = complete::complete_with(
         engine,
@@ -205,9 +209,8 @@ fn collect_session_bids(
 
 fn select_rate(req: &RoundRequest, existing: &[message::Block]) -> io::Result<ModelRate> {
     match &req.model {
-        ModelSelect::Id(id) => pricing::find(id).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::NotFound, format!("unknown model {id}"))
-        }),
+        ModelSelect::Id(id) => pricing::find(id)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("unknown model {id}"))),
         ModelSelect::Auto => {
             let input_tokens = greedy::blocks_input_tokens(existing, &req.user);
             let matched = greedy::match_model(&MatchRequest {

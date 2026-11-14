@@ -9,8 +9,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-pub const FEED_URL: &str =
-    "https://aicostbudget.github.io/ai-api-pricing-data/api/v1/prices.json";
+pub const FEED_URL: &str = "https://aicostbudget.github.io/ai-api-pricing-data/api/v1/prices.json";
 
 #[derive(Debug, Deserialize)]
 struct Feed {
@@ -107,13 +106,7 @@ pub fn sync_from_json(json: &str, db_path: impl AsRef<Path>) -> io::Result<SyncR
             continue;
         }
         if !providers_seen.contains(&m.provider_id) {
-            upsert_provider(
-                &conn,
-                &m.provider_id,
-                &m.provider_id,
-                None,
-                None,
-            )?;
+            upsert_provider(&conn, &m.provider_id, &m.provider_id, None, None)?;
             providers_seen.insert(m.provider_id.clone());
         }
 
@@ -179,10 +172,7 @@ pub fn sync_from_json(json: &str, db_path: impl AsRef<Path>) -> io::Result<SyncR
 
     conn.execute(
         "INSERT OR REPLACE INTO pricing_meta(key,value) VALUES (?1,?2)",
-        [
-            "feed_url",
-            FEED_URL,
-        ],
+        ["feed_url", FEED_URL],
     )
     .map_err(io_err)?;
     if let Some(v) = feed.generated_at {
@@ -378,12 +368,10 @@ fn insert_from_price_record(
         if modality != "text" {
             continue;
         }
-        let amount = c
-            .get("amount")
-            .and_then(|v| {
-                v.as_f64()
-                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-            });
+        let amount = c.get("amount").and_then(|v| {
+            v.as_f64()
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        });
         let Some(amount) = amount else { continue };
         match component {
             "input" => input = Some(amount),
@@ -471,7 +459,11 @@ fn upsert_provider(
 ) -> io::Result<()> {
     let endpoint = Endpoint::from_feed_provider(provider_id);
     let (source, region, alias) = match endpoint {
-        Some(ep) => (ep.source().as_str(), ep.region().as_str(), Some(ep.as_str())),
+        Some(ep) => (
+            ep.source().as_str(),
+            ep.region().as_str(),
+            Some(ep.as_str()),
+        ),
         None => ("lab", "global", None),
     };
     conn.execute(
