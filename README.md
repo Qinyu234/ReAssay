@@ -60,22 +60,23 @@ reassay mcp-run <root> script.sh net,rust # 再加 Net、Rust
 | `crates/` | `reassay-model` · `reassay-sql`（冻结） |
 | `data/fs/` · `data/sql/` | FS 工具 JSON · SQL schema |
 | `docs/` | 目标/优先级/评价/ADR；索引 [`docs/README.md`](docs/README.md)；指令表 [`docs/data/commands.json`](docs/data/commands.json) |
-| `tests/` | `property`（不变量 + 模糊）· `doc_code`（文档同一性）· `replay_undo_equiv`（差分：重放 == 执行过） |
+| `tests/` | `workflows`（复杂业务脚本）· `hostile`（攻击脚本）· `property`（不变量 + 模糊）· `doc_code`（文档同一性）· `replay_undo_equiv`（差分：重放 == 执行过） |
 | `scripts/` | 质量门（`check.ps1`）· 函数级 CRAP（`crap.ps1`）· 变异测试（`mutants.ps1` 全量 / `mutate.ps1` 定向，CI 跑后者） |
 | `user/` | 运行期（gitignore）：`accounts/<id>/{profile,projects}` |
 
 ## 开发
 
 ```bash
-pwsh -File ./scripts/check.ps1            # fmt + build + 四组测试（约 12 秒）
-pwsh -File ./scripts/check.ps1 -Slow      # 加上 Euler6 那三个 4032 步的用例（约 100 秒）
-pwsh -File ./scripts/check.ps1 -Full      # 加覆盖率与 CRAP 排序（也跑 Euler6）
+pwsh -File ./scripts/check.ps1            # fmt + build + 六组测试（约 15 秒）
+pwsh -File ./scripts/check.ps1 -Slow      # 再加上 Euler6 那三个 4032 步的用例（约 110 秒）
+pwsh -File ./scripts/check.ps1 -Full      # 加覆盖率与 CRAP 排序
 pwsh -File ./scripts/check.ps1 -Mutants   # 加 cargo-mutants 全量（很慢）
+cargo run --release --example perf        # 指令性能尺子（每千条的 µs/指令）
 ```
 
 CI（[`quality.yml`](.github/workflows/quality.yml)）与本地同一条尺子，但只用**能复现的**那几条：`fmt --all`、`cargo test --workspace`、行覆盖率 ≥85%。CRAP 只排序（`scripts/crap.ps1`，函数级；`-Fail` 才当门），变异测试跑定向的 `mutate.ps1`——每个变异体有 240 秒墙钟上限，挂住也算被发现。
 
-四组测试互不替代：单元测试给例子（299，默认跳过 Euler6 的 3 个），`tests/property.rs` 给不变量（15，固定种子可复现；`REASSAY_FUZZ_ITERS` 可调到百万级），`tests/doc_code.rs` 查文档承诺与代码是否还对得上（5），`tests/replay_undo_equiv.rs` 查**日志是不是真相**（3：前缀重放 == 真的执行过、`undo(N)` == 重放到 `N-1`、空日志重放为空）。
+六组测试互不替代：单元测试给例子（308），`tests/workflows.rs` 跑一段真的会被写出来的多步脚本（5：建树、条件、`tee`、撤销、重放），`tests/hostile.rs` 用敌意输入打这个面（8：`..`、绝对路径、符号链接、`;`/`$(`/反引号/裸 `&`、无授权工具、超长路径），`tests/property.rs` 给不变量（15，固定种子可复现；`REASSAY_FUZZ_ITERS` 可调到百万级），`tests/doc_code.rs` 查文档承诺与代码是否还对得上（5），`tests/replay_undo_equiv.rs` 查**日志是不是真相**（3：前缀重放 == 真的执行过、`undo(N)` == 重放到 `N-1`、空日志重放为空）。默认门不再跑 Euler6（4032 步、覆盖冻结模块 `account.rs`），它只在 `-Slow` 里。
 
 两臂实验（同一 bash 面脚本，不另设夹具语法）：
 

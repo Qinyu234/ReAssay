@@ -78,6 +78,11 @@ impl Monitor {
     pub fn records(&self) -> io::Result<Vec<Record>> {
         self.store.read_all()
     }
+
+    /// 单条记录（`undo` 用）：不解析整条链。
+    pub fn record(&self, seq: u64) -> io::Result<Option<Record>> {
+        self.store.record(seq)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,16 +140,19 @@ fn replay_world(
         match record.kind.as_str() {
             INSTRUCTION => {
                 let (forward, inverse) = decode_pair(&record.payload)?;
-                let before = world.clone();
+                // 只比这条指令碰得到的路径：全量克隆整个世界是 O(世界大小)，
+                // 4000 步链上光复制就占了大头。判据不变——逆元必须把每条被碰
+                // 的路径恢复成前像。
+                let touched = touched_paths(&forward, &inverse);
+                let before = snapshot_of(&world, &touched);
                 apply_in_memory(&mut world, &mut tombstones, &forward)?;
-                let after = world.clone();
-                let mut check_world = after.clone();
-                let mut check_tombstones = tombstones.clone();
-                apply_in_memory(&mut check_world, &mut check_tombstones, &inverse)?;
-                if check_world != before {
+                apply_in_memory(&mut world, &mut tombstones, &inverse)?;
+                if snapshot_of(&world, &touched) != before {
                     return Err(invalid("inverse does not restore prior state"));
                 }
-                world = after;
+                // 再跑一遍 forward：撤销时墓碑（`rm` 的字节）也被搬回去了，
+                // 后面若还有 `RmUndo`，它要看见的正是「只跑过 forward」的状态。
+                apply_in_memory(&mut world, &mut tombstones, &forward)?;
                 state.instructions += 1;
             }
             EVENT => match parse_event(&record.payload)?.0 {
@@ -158,6 +166,25 @@ fn replay_world(
         }
     }
     Ok((state, world))
+}
+
+/// `forward`/`inverse` 会碰到的全部路径（去重、保序）。
+fn touched_paths(forward: &Command, inverse: &Command) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for command in [forward, inverse] {
+        for path in command.targets() {
+            if !paths.iter().any(|seen| seen == path) {
+                paths.push(path.to_string());
+            }
+        }
+    }
+    paths
+}
+
+/// 只取这些路径的当前字节（`None`＝不存在）。复制量是世界里的**被碰路径**，
+/// 不再是整个世界。
+fn snapshot_of(world: &BTreeMap<String, Vec<u8>>, paths: &[String]) -> Vec<Option<Vec<u8>>> {
+    paths.iter().map(|path| world.get(path).cloned()).collect()
 }
 
 /// 指令可见世界 ⊆ 工作区快照（允许 rustc 产物等 log 外文件）。

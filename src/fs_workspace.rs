@@ -56,26 +56,49 @@ impl FsWorkspace {
         self.hidden_root.is_some()
     }
 
-    /// `rm`：只写不可见标记，字节原地不动。
+    /// `rm`：把字节搬进隐藏集（世界之外），文件名在世界里消失。
+    ///
+    /// 不是「原地留标记」：留着字节的目录就不是空目录，`rm f; rmdir d` 会失败，
+    /// 撤销 `mkdir` 也会失败——那是 bash 里再普通不过的两步。搬走是 rename，
+    /// 同一卷上是 O(1)；跨卷时退回复制+删除。
     pub fn hide(&self, relative: &str) -> io::Result<()> {
         let marker = self
             .hidden_marker(relative)
             .ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no hidden root attached"))?;
+        if marker.exists() {
+            // 已经不在世界里：再撤一次是恒等（`probe` 里两次撤销同一路径就要这个）。
+            return Ok(());
+        }
         if let Some(parent) = marker.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(marker, b"")
+        let source = self.resolve(relative, false)?;
+        self.check_regular_file(&source)?;
+        match fs::rename(&source, &marker) {
+            Ok(()) => Ok(()),
+            Err(_) => {
+                // 跨卷/被占用：复制过去再把原文件删掉，语义不变。
+                fs::copy(&source, &marker)?;
+                fs::remove_file(&source)
+            }
+        }
     }
 
-    /// 撤销不可见标记（复原）。
+    /// 撤销不可见标记（复原）：把字节搬回世界。
     pub fn unhide(&self, relative: &str) -> io::Result<()> {
         let marker = self
             .hidden_marker(relative)
             .ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no hidden root attached"))?;
-        match fs::remove_file(marker) {
+        if !marker.exists() {
+            return Ok(());
+        }
+        let target = self.resolve(relative, true)?;
+        match fs::rename(&marker, &target) {
             Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
+            Err(_) => {
+                fs::copy(&marker, &target)?;
+                fs::remove_file(&marker)
+            }
         }
     }
 

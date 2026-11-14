@@ -288,4 +288,50 @@ mod tests {
         assert!(!surface.protects("target/debug/app.exe"));
         assert!(surface.protects("target/keep.txt"));
     }
+
+    /// 注释与空行不是规则：只有它们时面板是空的（`is_empty` 是给调用方看的信号）。
+    #[test]
+    fn green_comments_and_blank_lines_are_not_rules() {
+        assert!(Surface::parse("# 只是注释\n").is_empty());
+        assert!(Surface::parse("\n\n  \t\n").is_empty());
+        assert!(Surface::parse("").is_empty());
+        assert!(!Surface::parse("target/\n").is_empty());
+        // 注释行不能变成一条「永远命中不了」的规则而把面板撑起来。
+        let surface = Surface::parse("# target/\n");
+        assert!(surface.is_empty());
+        assert!(surface.protects("target/x"));
+    }
+
+    /// `load` 只在**文件不存在**时当作「全收」；别的读错误必须原样报上去，
+    /// 否则权限问题会安静地变成「这个世界没有保护面」。
+    #[test]
+    fn red_load_only_swallows_not_found() -> std::io::Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "reassay-surface-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root)?;
+        // 没有 `surface`：全收。
+        let empty = Surface::load(&root)?;
+        assert!(empty.is_empty());
+        assert!(empty.protects("anything"));
+        // `surface` 是个目录：读不出来，但**不是** NotFound，得报错。
+        std::fs::create_dir_all(root.join("surface"))?;
+        assert!(
+            Surface::load(&root).is_err(),
+            "a broken surface must not become empty"
+        );
+        // 正常文件照样读。
+        std::fs::remove_dir_all(root.join("surface"))?;
+        std::fs::write(root.join("surface"), b"target/\n")?;
+        let loaded = Surface::load(&root)?;
+        assert!(!loaded.protects("target/x"));
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
 }

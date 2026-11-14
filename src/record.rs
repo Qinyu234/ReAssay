@@ -4,9 +4,10 @@
 //! Hash = SHA-256 hex of `seq\tprev_hash\tkind\tpayload`（kind/payload 已 escape）。
 
 use crate::sha256;
+use std::cell::RefCell;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::io::{self, BufRead, BufReader, Seek, SeekFrom, Write};
+use std::path::Path;
 
 /// Genesis prevHash（64 个 `0`），对齐 evidence-ledger 契约。
 pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -29,7 +30,13 @@ pub struct ChainVerify {
 }
 
 pub struct RecordStore {
-    path: PathBuf,
+    /// 追加口一直开着：每条记录重新 `open` 一次在 Windows 上要多一份系统调用。
+    file: File,
+    /// 读口也开着，并按行记下字节偏移：`undo` 只取一条记录，
+    /// 不能每次重开文件从头扫（杀毒软件会对每次 open 重扫整个文件，链一长就是 O(n²)）。
+    reader: RefCell<File>,
+    offsets: Vec<u64>,
+    length: u64,
     next_seq: u64,
     tip_hash: String,
 }
@@ -45,18 +52,34 @@ impl RecordStore {
         repair_torn_tail(&path)?;
         let mut next_seq = 1;
         let mut tip_hash = GENESIS_HASH.to_string();
-        let file = File::open(&path)?;
-        for line in BufReader::new(file).lines() {
-            let line = line?;
-            if line.trim().is_empty() {
-                continue;
+        let mut offsets: Vec<u64> = Vec::new();
+        let mut length = 0u64;
+        let reader = File::open(&path)?;
+        {
+            let mut buffered = BufReader::new(&reader);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                let read = buffered.read_until(b'\n', &mut line)?;
+                if read == 0 {
+                    break;
+                }
+                offsets.push(length);
+                length += read as u64;
+                let text = String::from_utf8_lossy(&line);
+                if text.trim().is_empty() {
+                    continue;
+                }
+                let rec = parse_line(text.trim_end_matches('\n').trim_end_matches('\r'))?;
+                next_seq = next_seq.max(rec.seq.saturating_add(1));
+                tip_hash = rec.hash;
             }
-            let rec = parse_line(&line)?;
-            next_seq = next_seq.max(rec.seq.saturating_add(1));
-            tip_hash = rec.hash;
         }
         Ok(Self {
-            path,
+            file: OpenOptions::new().append(true).open(&path)?,
+            reader: RefCell::new(reader),
+            offsets,
+            length,
             next_seq,
             tip_hash,
         })
@@ -79,26 +102,57 @@ impl RecordStore {
         let payload_e = escape_field(payload);
         let hash = entry_hash(seq, &prev_hash, &kind_e, &payload_e);
         let line = format!("{seq}\t{prev_hash}\t{hash}\t{kind_e}\t{payload_e}\n");
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
-        file.write_all(line.as_bytes())?;
-        file.sync_all()?;
+        self.file.write_all(line.as_bytes())?;
+        self.file.sync_all()?;
+        self.offsets.push(self.length);
+        self.length += line.len() as u64;
         self.next_seq += 1;
         self.tip_hash = hash;
         Ok(seq)
     }
 
+    /// 只读一条记录：按偏移 seek，只解析那一行。
+    pub fn record(&self, seq: u64) -> io::Result<Option<Record>> {
+        let Some(offset) = seq
+            .checked_sub(1)
+            .and_then(|index| self.offsets.get(index as usize).copied())
+        else {
+            return Ok(None);
+        };
+        let mut reader = self.reader.borrow_mut();
+        reader.seek(SeekFrom::Start(offset))?;
+        let mut line = Vec::new();
+        {
+            let mut buffered = BufReader::new(&mut *reader);
+            buffered.read_until(b'\n', &mut line)?;
+        }
+        if line.is_empty() {
+            return Ok(None);
+        }
+        let text = String::from_utf8_lossy(&line);
+        let record = parse_line(text.trim_end_matches('\n').trim_end_matches('\r'))?;
+        // 偏移表与文件必须指同一条：序号对不上就是「没有这条」。
+        Ok((record.seq == seq).then_some(record))
+    }
+
     pub fn read_all(&self) -> io::Result<Vec<Record>> {
-        let file = File::open(&self.path)?;
+        let mut reader = self.reader.borrow_mut();
+        reader.seek(SeekFrom::Start(0))?;
         let mut out = Vec::new();
-        for line in BufReader::new(file).lines() {
-            let line = line?;
-            if line.trim().is_empty() {
+        let mut line = Vec::new();
+        let mut buffered = BufReader::new(&mut *reader);
+        loop {
+            line.clear();
+            let read = buffered.read_until(b'\n', &mut line)?;
+            if read == 0 {
+                break;
+            }
+            let text = String::from_utf8_lossy(&line);
+            let text = text.trim_end_matches('\n').trim_end_matches('\r');
+            if text.trim().is_empty() {
                 continue;
             }
-            out.push(parse_line(&line)?);
+            out.push(parse_line(text)?);
         }
         Ok(out)
     }
@@ -108,7 +162,6 @@ impl RecordStore {
         Ok(verify_chain(&self.read_all()?))
     }
 }
-
 pub fn entry_hash(seq: u64, prev_hash: &str, kind_escaped: &str, payload_escaped: &str) -> String {
     let canonical = format!("{seq}\t{prev_hash}\t{kind_escaped}\t{payload_escaped}");
     sha256::hex(canonical.as_bytes())
@@ -261,6 +314,7 @@ pub(crate) fn unescape_field(value: &str) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -342,5 +396,58 @@ mod tests {
         assert!(!v.ok);
         assert_eq!(v.broken_at_seq, Some(1));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// tip 就是链尾：下一个 append 的 prev 必须接上它。
+    #[test]
+    fn tip_hash_is_the_last_record_hash() {
+        let dir = temp_dir();
+        let mut store = RecordStore::open(&dir).unwrap();
+        assert_eq!(store.tip_hash(), GENESIS_HASH, "empty chain is genesis");
+        store.append("event", "a").unwrap();
+        let first = store.read_all().unwrap().pop().unwrap();
+        assert_eq!(store.tip_hash(), first.hash);
+        store.append("event", "b").unwrap();
+        let second = store.read_all().unwrap().pop().unwrap();
+        assert_eq!(store.tip_hash(), second.hash);
+        assert_eq!(second.prev_hash, first.hash);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 两个 hash 字段各自都必须是 64 个字符：短一个也要拒。
+    #[test]
+    fn a_short_hash_field_is_rejected() {
+        let dir = temp_dir();
+        let store = RecordStore::open(&dir).unwrap();
+        let hash = "a".repeat(64);
+        assert!(parse_line(&format!("1\t{hash}\t{hash}\tevent\tx")).is_ok());
+        assert!(parse_line(&format!("1\t{}\t{hash}\tevent\tx", "a".repeat(63))).is_err());
+        assert!(parse_line(&format!("1\t{hash}\t{}\tevent\tx", "a".repeat(63))).is_err());
+        assert!(parse_line(&format!("1\t{hash}\t{}\tevent\tx", "a".repeat(65))).is_err());
+        assert!(parse_line("x\ta\ta\tevent\tx").is_err());
+        assert!(parse_line(&format!("1\t{hash}\t{hash}\tevent")).is_err());
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 反斜杠、换行、制表符三种转义都要能原样过一遍往返。
+    #[test]
+    fn escapes_round_trip_through_a_field() {
+        for value in [
+            r"a\b",
+            "a\nb",
+            "a\tb",
+            "a\rb",
+            r"C:\work\dir",
+            "混合\\与\t与\n",
+        ] {
+            let escaped = escape_field(value);
+            assert!(!escaped.contains('\n'), "newline survived: {escaped:?}");
+            assert!(!escaped.contains('\t'), "tab survived: {escaped:?}");
+            assert_eq!(unescape_field(&escaped).unwrap(), value);
+        }
+        assert_eq!(escape_field(r"a\b"), r"a\\b");
+        assert!(unescape_field(r"\q").is_err());
+        assert!(unescape_field("tail\\").is_err());
     }
 }

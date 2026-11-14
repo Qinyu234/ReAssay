@@ -1,8 +1,8 @@
 # 一条命令跑完所有门：格式、编译、测试、文档同一性、覆盖率、变异。
 #
-#   pwsh -File scripts/check.ps1            # 默认门（约 5 秒的库测试 + 三组集成测试）
+#   pwsh -File scripts/check.ps1            # 默认门（单元 + 业务脚本 + 攻击脚本 + 三组集成测试）
 #   pwsh -File scripts/check.ps1 -Slow      # 加上 Euler6 那三个 4032 步的用例
-#   pwsh -File scripts/check.ps1 -Full      # 加覆盖率与 CRAP（也跑 Euler6）
+#   pwsh -File scripts/check.ps1 -Full      # 加覆盖率与 CRAP 排序
 #   pwsh -File scripts/check.ps1 -Mutants   # 加变异测试（很慢）
 #
 # 默认串行执行：并行跑两套 `cargo test` 会争 target/ 里的锁，实测会把测试进程挂死。
@@ -48,10 +48,14 @@ Step 'fmt' { cargo fmt -p reassay -- --check }
 Step 'build' { cargo build --quiet }
 Step 'test (lib)' {
     # Euler6 那三个用例要算 4032 步，占整套时间的一大半，覆盖的又是冻结模块：
-    # 默认跳过，`-Slow`（或 `-Full`）才跑。
-    if ($Slow -or $Full) { cargo test --lib --quiet }
+    # 默认跳过，`-Slow` 才跑。默认门的位置由下面两组脚本用例顶上来。
+    if ($Slow) { cargo test --lib --quiet }
     else { cargo test --lib --quiet -- --skip green_euler6 }
 }
+# 复杂业务逻辑：一段真的会被写出来的多步脚本（建树、编辑、条件、tee、撤销、重放）。
+Step 'test (workflows)' { cargo test --test workflows --quiet }
+# 攻击代码：`..`、绝对路径、符号链接、`;`/`$(`/反引号/`&&`、无授权工具、超长路径。
+Step 'test (hostile)' { cargo test --test hostile --quiet }
 Step 'test (property)' { cargo test --test property --quiet }
 Step 'test (doc-code)' {
     if (Test-Path 'tests\doc_code.rs') { cargo test --test doc_code --quiet }

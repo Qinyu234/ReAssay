@@ -513,4 +513,123 @@ mod tests {
             }
         }
     }
+
+    /// 公开入口就是 `schedule` 的第一元：重排只发生在可交换的对上。
+    #[test]
+    fn green_order_returns_the_waves() {
+        let dir = temp_dir();
+        let workspace = FsWorkspace::open(&dir).unwrap();
+        let calls = vec![
+            call(
+                "a",
+                1,
+                &workspace,
+                Command::redirect("a.txt", b"a".to_vec()),
+            ),
+            call(
+                "b",
+                2,
+                &workspace,
+                Command::redirect("b.txt", b"b".to_vec()),
+            ),
+        ];
+        assert_eq!(
+            order(&workspace, &calls).unwrap(),
+            vec![vec!["a".to_string(), "b".to_string()]]
+        );
+    }
+
+    /// 三个一模一样的调用：swap 测试只该跑一次，后两对从记忆里取答案。
+    #[test]
+    fn green_identical_pairs_hit_the_swap_memo() {
+        let dir = temp_dir();
+        let workspace = FsWorkspace::open(&dir).unwrap();
+        let calls: Vec<AtomCall> = (0..3)
+            .map(|index| {
+                call(
+                    &format!("c{index}"),
+                    index as u64 + 1,
+                    &workspace,
+                    Command::redirect("p.txt", b"a".to_vec()),
+                )
+            })
+            .collect();
+        let (waves, probes) = schedule(&workspace, &calls).unwrap();
+        assert_eq!(probes, 1, "identical pairs must reuse the first verdict");
+        assert_eq!(waves.len(), 1);
+    }
+
+    /// 记忆里存的是「可交换」也不能张冠李戴：`a;b` 可交换，`a;c` 不可交换。
+    #[test]
+    fn red_the_memo_does_not_match_a_different_pair() {
+        let dir = temp_dir();
+        let workspace = FsWorkspace::open(&dir).unwrap();
+        let calls = vec![
+            call(
+                "a",
+                1,
+                &workspace,
+                Command::redirect("p.txt", b"a".to_vec()),
+            ),
+            call(
+                "b",
+                2,
+                &workspace,
+                Command::redirect("p.txt", b"a".to_vec()),
+            ),
+            call(
+                "c",
+                3,
+                &workspace,
+                Command::redirect("p.txt", b"b".to_vec()),
+            ),
+        ];
+        let (waves, probes) = schedule(&workspace, &calls).unwrap();
+        // `b` 与 `a` 的 forward 完全相同，所以 (b,c) 这一对确实该命中记忆；
+        // (a,c) 不行——两个 forward 不同，答案也不能张冠李戴。
+        assert_eq!(probes, 2, "only the identical pair may be guessed");
+        assert_eq!(
+            waves,
+            vec![
+                vec!["a".to_string(), "b".to_string()],
+                vec!["c".to_string()]
+            ]
+        );
+    }
+
+    /// 三种拒绝都要能说人话（这些句子会进 denial 流和 stderr）。
+    #[test]
+    fn red_every_order_error_says_what_happened() {
+        let unverifiable = OrderError::Unverifiable {
+            call_id: "vacuum".to_string(),
+            reason: "irreversible",
+        };
+        assert_eq!(
+            unverifiable.to_string(),
+            "unverifiable: vacuum: irreversible"
+        );
+        let conflict = OrderError::Conflict {
+            left: "a".to_string(),
+            right: "b".to_string(),
+        };
+        assert_eq!(
+            conflict.to_string(),
+            "conflict: a and b cannot both settle at the same instant"
+        );
+        let world = OrderError::World(io::Error::new(io::ErrorKind::NotFound, "no root"));
+        assert_eq!(world.to_string(), "order needs a world: no root");
+    }
+
+    /// swap 测试的临时世界要自己清掉：泄漏的目录会一直堆在 %TEMP%。
+    #[test]
+    fn green_scratch_removes_its_directory() {
+        let scratch = Scratch::create().unwrap();
+        let base = scratch.base.clone();
+        let world = scratch.workspace().unwrap();
+        world.write_bytes("a.txt", b"x").unwrap();
+        assert!(base.exists());
+        drop(world);
+        drop(scratch);
+        assert!(!base.exists(), "scratch left {base:?} behind");
+    }
 }

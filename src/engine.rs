@@ -175,9 +175,8 @@ impl Engine {
     pub fn undo(&mut self, seq: u64) -> io::Result<u64> {
         let record = self
             .monitor
-            .records()?
-            .into_iter()
-            .find(|record| record.seq == seq && record.kind == INSTRUCTION)
+            .record(seq)?
+            .filter(|record| record.kind == INSTRUCTION)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "instruction seq not found"))?;
         let (_, inverse) = decode_pair(&record.payload)?;
         self.execute(inverse)

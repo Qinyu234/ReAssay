@@ -89,8 +89,14 @@ pub fn split(line: &str) -> io::Result<Vec<Token>> {
                 tokens.push(Token::Pipe);
             }
             ';' => return Err(invalid("multi-statement ; rejected")),
-            '&' if chars.peek() == Some(&'&') => return Err(free_shell()),
-            '$' if chars.peek() == Some(&'(') => return Err(free_shell()),
+            // bash 里裸 `&` 就是控制符（后台），不是文件名的一部分。只拒 `&&`
+            // 会把 `a & b` 读成一个叫 `a & b` 的词——那是在悄悄改语义。
+            '&' => return Err(free_shell()),
+            // `$` 只有后面跟展开起始符时才是特殊字符（`$(`, `${`, `$NAME`…）；
+            // `$` 后面是 `/` 或空格时 bash 也当字面量，这里照做。
+            '$' if chars.peek().is_some_and(|next| is_expansion_start(*next)) => {
+                return Err(free_shell())
+            }
             '`' => return Err(free_shell()),
             other => {
                 in_word = true;
@@ -112,6 +118,16 @@ fn flush(tokens: &mut Vec<Token>, word: &mut String, in_word: &mut bool) {
 
 fn free_shell() -> io::Error {
     invalid("free-shell construct rejected; intercepted bash only")
+}
+
+/// bash 里 `$` 后面跟这些字符才算展开起始（`$(`, `${`, `$NAME`, `$?`, `$#`…）。
+/// 其它情况（`s/$/x/` 的 `$`、行尾的 `$`）bash 也当字面量，这里照做。
+fn is_expansion_start(ch: char) -> bool {
+    ch.is_ascii_alphanumeric()
+        || matches!(
+            ch,
+            '(' | '{' | '_' | '#' | '?' | '@' | '*' | '!' | '$' | '-'
+        )
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -243,6 +259,40 @@ mod tests {
         for line in ["a || b", "a; b", "a && b", "echo $(x)", "echo `x`"] {
             assert!(split(line).is_err(), "accepted free shell: {line:?}");
         }
+    }
+
+    /// bash 里裸 `&` 是控制符（后台），不是文件名的一部分。只拒 `&&` 会把
+    /// `a & b` 读成一个叫 `a & b` 的词——那是把控制符悄悄变成文件名。
+    #[test]
+    fn a_bare_ampersand_is_free_shell_not_a_word() {
+        for line in ["a & b", "echo a&b", "echo a &"] {
+            assert!(
+                split(line).is_err(),
+                "accepted background operator: {line:?}"
+            );
+        }
+        // 引号内仍是字面量。
+        assert_eq!(words(r#"echo "a & b""#), ["echo", "a & b"]);
+        assert_eq!(words("echo 'a & b'"), ["echo", "a & b"]);
+    }
+
+    /// `$` 只在跟展开起始符时特殊；`s/$/x/`、行尾 `$` 在 bash 里也是字面量。
+    /// 认不出展开就拒，比按字面量写下去更接近 bash。
+    #[test]
+    fn dollar_is_special_only_before_an_expansion() {
+        for line in [
+            "echo $HOME",
+            "echo ${x}",
+            "echo $((1+2))",
+            "echo $?",
+            "echo $1",
+            "echo $_x",
+        ] {
+            assert!(split(line).is_err(), "accepted expansion: {line:?}");
+        }
+        assert_eq!(words("echo s/$/x/"), ["echo", "s/$/x/"]);
+        assert_eq!(words("echo a$ b"), ["echo", "a$", "b"]);
+        assert_eq!(words("echo 100$"), ["echo", "100$"]);
     }
 
     #[test]

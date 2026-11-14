@@ -130,6 +130,18 @@ foreach ($fn in @($data.functions)) {
     }
 }
 
+# 泛型函数会被实例化多次（同文件、同起始行、不同实例）：取覆盖最好的那份，
+# 否则没被调用的那份会把一个测过的函数报成 0%。
+$merged = @{}
+foreach ($row in $rows) {
+    # 泛型实例化的同名函数起点也在同一行：按文件+起始行合并。
+    $key = "$($row.File)|$($row.Line)"
+    if (-not $merged.ContainsKey($key) -or $row.Cov -gt $merged[$key].Cov) {
+        $merged[$key] = $row
+    }
+}
+$rows = @($merged.Values)
+
 $bad = @($rows | Where-Object { $_.C -ge $MinComplexity -and $_.Cov -lt $MinCoverage })
 $rows | Sort-Object Risk -Descending | Select-Object -First $Top | Format-Table -AutoSize |
     Out-String | Write-Host

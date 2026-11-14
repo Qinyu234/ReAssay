@@ -13,7 +13,10 @@
 # 结果留在 target/mutants/<名字>/mutants.out/ 里：missed.txt 是活下来的变异体，那才是清单。
 
 param(
-    [string]$Only = ''
+    [string]$Only = '',
+    # 就地改、就地还原（复用 target/，比拷贝快一个数量级）。仓里没有未提交的
+    # 改动时用它；被打断就 `git checkout -- src` 复原。
+    [switch]$InPlace
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,7 +40,9 @@ $targets = @(
     @{ name = 'record';      file = 'src/record.rs';      filter = 'record::' },
     @{ name = 'instruction'; file = 'src/instruction.rs'; filter = 'instruction::' },
     @{ name = 'sql_subset';  file = 'src/sql_subset.rs';  filter = 'sql_subset::' },
-    @{ name = 'kernel';      file = 'src/kernel';         filter = 'kernel::' }
+    # `--file` 收的是路径前缀/glob：给目录 `src/kernel` 会匹配到 0 个变异体
+    # （不是「没有可变异的东西」，是这个写法不认目录）。
+    @{ name = 'kernel';      file = 'src/kernel/*.rs';    filter = 'kernel::' }
 )
 
 if ($Only -ne '') {
@@ -54,8 +59,11 @@ foreach ($target in $targets) {
     # 每个变异体都要重编一次（约 6 秒），所以一次只做一门，慢慢来。
     # 不给 cargo-mutants 传 `--quiet`：它会自己加 `--verbose`，两者冲突后整轮全红。
     # `--timeout 60`：卡住算 caught；挂死的变异体不能算通过。
-    cargo mutants --file $target.file --timeout 60 --output $out -- --lib $target.filter
-    $missed = Join-Path $out 'missed.txt'
+    $mode = @()
+    if ($InPlace) { $mode = @('--in-place') }
+    cargo mutants @mode --file $target.file --timeout 60 --output $out -- --lib $target.filter
+    # cargo-mutants 把结果写在 `<output>\mutants.out\missed.txt`（不是 output 根下）。
+    $missed = Join-Path $out 'mutants.out\missed.txt'
     if (Test-Path $missed) {
         $count = (Get-Content $missed | Where-Object { $_.Trim() -ne '' }).Count
         if ($count -gt 0) {

@@ -2057,6 +2057,17 @@ pub fn run_planned(
                     .unwrap_or_else(|| "?".to_string());
                 let _ = engine.record_denial(&attempt, &error.to_string());
             }
+            // 失败行要能自己说明白：哪个动词、哪个路径。宿主给的原文是本地化的
+            // （Windows 中文是「系统找不到指定的文件」），路径才是稳定的那一半。
+            let (verb, target) = steps
+                .get(index)
+                .map(describe)
+                .unwrap_or_else(|| ("?".to_string(), String::new()));
+            let error = if !target.is_empty() && !error.to_string().contains(&target) {
+                io::Error::new(error.kind(), format!("{verb} {target}: {error}"))
+            } else {
+                error
+            };
             log.push(format!("error\t{error}"));
             Ok((
                 RunReport {
@@ -2286,15 +2297,7 @@ fn run_steps(
             Step::Wc { path, mode } => {
                 require_fs(caps, index)?;
                 let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
-                let lines = body.lines().count();
-                let words = body.split_whitespace().count();
-                let bytes = body.len();
-                let rendered = match mode {
-                    WcMode::All => format!("lines={lines}\twords={words}\tbytes={bytes}"),
-                    WcMode::Lines => format!("lines={lines}"),
-                    WcMode::Words => format!("words={words}"),
-                    WcMode::Bytes => format!("bytes={bytes}"),
-                };
+                let rendered = wc_counts(&body, *mode);
                 log.push(format!("wc\t{path}\t{rendered}"));
                 log_read(engine, &format!("wc:{path}"), &rendered).map_err(|e| (index, e))?;
             }
@@ -2654,17 +2657,10 @@ fn stdout_for_redirect(
         }
         Step::Wc { path, mode } => {
             let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
-            let lines = body.lines().count();
-            let words = body.split_whitespace().count();
-            let bytes = body.len();
-            let rendered = match mode {
-                WcMode::All => format!("lines={lines}\twords={words}\tbytes={bytes}"),
-                WcMode::Lines => format!("lines={lines}"),
-                WcMode::Words => format!("words={words}"),
-                WcMode::Bytes => format!("bytes={bytes}"),
-            };
+            let rendered = wc_counts(&body, *mode);
             log_read(engine, &format!("wc:{path}"), &rendered).map_err(|e| (index, e))?;
-            Ok(format!("{rendered}\n"))
+            // GNU 的形状：数字在前，文件名在后（单文件不补齐）。
+            Ok(format!("{rendered} {path}\n"))
         }
         Step::Grep {
             needle,
@@ -2852,18 +2848,23 @@ fn apply_filter(
             Ok(out)
         }
         Filter::Wc { mode } => {
-            let lines = text.lines().count();
-            let words = text.split_whitespace().count();
-            let bytes = text.len();
-            let rendered = match mode {
-                WcMode::All => format!("lines={lines}\twords={words}\tbytes={bytes}"),
-                WcMode::Lines => format!("lines={lines}"),
-                WcMode::Words => format!("words={words}"),
-                WcMode::Bytes => format!("bytes={bytes}"),
-            };
+            let rendered = wc_counts(&text, *mode);
             log_read(engine, "wc-stdin", &rendered).map_err(|e| (index, e))?;
             Ok(format!("{rendered}\n"))
         }
+    }
+}
+
+/// `wc` 的计数文本：GNU 的列序（行、词、字节），`-l/-w/-c` 只留一列。
+fn wc_counts(body: &str, mode: WcMode) -> String {
+    let lines = body.lines().count();
+    let words = body.split_whitespace().count();
+    let bytes = body.len();
+    match mode {
+        WcMode::All => format!("{lines} {words} {bytes}"),
+        WcMode::Lines => format!("{lines}"),
+        WcMode::Words => format!("{words}"),
+        WcMode::Bytes => format!("{bytes}"),
     }
 }
 
@@ -3231,8 +3232,8 @@ mod tests {
         assert!(log.contains(&"head\ta.txt\t1\\n2\\n3".to_string()));
         assert!(log.contains(&"head\ta.txt\t1".to_string()));
         assert!(log.contains(&"tail\ta.txt\t2\\n3".to_string()));
-        assert!(log.contains(&"wc\ta.txt\tlines=3".to_string()));
-        assert!(log.contains(&"wc\ta.txt\tlines=3\twords=3\tbytes=6".to_string()));
+        assert!(log.contains(&"wc\ta.txt\t3".to_string()));
+        assert!(log.contains(&"wc\ta.txt\t3 3 6".to_string()));
         assert!(log.contains(&"diff\ta.txt\tb.txt\t1\t<1\t>x".to_string()));
         assert!(log.contains(&"diff\ta.txt\tb.txt\t3\t<3\t>".to_string()));
         cleanup(&[&dir, &state]);
@@ -3459,13 +3460,17 @@ mod tests {
         // 不可见……
         assert!(!engine.workspace().exists_file("a.txt")?);
         assert!(engine.workspace().read("a.txt").is_err());
-        // ……但字节仍在盘上（未复制、未删除）。
-        assert!(fs::metadata(dir.join("a.txt")).is_ok());
+        // ……世界目录里也不再占位置（`rm f; rmdir d` 与撤销 `mkdir` 都要靠这个），
+        // 字节搬进了状态根下的隐藏集。
+        assert!(fs::metadata(dir.join("a.txt")).is_err());
+        let hidden = state.join("hidden").join("a.txt");
+        assert_eq!(fs::read(&hidden)?, b"v1\n");
         assert!(engine.verify()?.matched);
 
-        // 复原：撤标记。
+        // 复原：搬回世界。
         engine.undo(2)?;
         assert_eq!(engine.workspace().read("a.txt")?, "v1\n");
+        assert!(!hidden.exists());
         assert!(engine.verify()?.matched);
 
         // 目录往返。
@@ -3473,6 +3478,26 @@ mod tests {
         assert!(engine.workspace().is_dir("d")?);
         engine.undo(seq_mkdir)?;
         assert!(!engine.workspace().is_dir("d")?);
+        assert!(engine.verify()?.matched);
+
+        // `rm f; rmdir d`：bash 里再普通不过的两步，隐藏的字节不能挡住删目录。
+        let report = run(
+            &mut engine,
+            &caps,
+            &parse("mkdir e\necho v > e/f.txt\nrm e/f.txt\nrmdir e\n")?,
+        )?;
+        assert!(report.ok, "{report:?}");
+        assert!(!engine.workspace().is_dir("e")?);
+
+        // 撤销 `mkdir` 时，目录里 `rm` 掉的文件也不能把它变成「非空」。
+        let seq_mkdir = engine.execute(Command::mkdir("g"))?;
+        run(
+            &mut engine,
+            &caps,
+            &parse("echo v > g/f.txt\nrm g/f.txt\n")?,
+        )?;
+        engine.undo(seq_mkdir)?;
+        assert!(!engine.workspace().is_dir("g")?);
         assert!(engine.verify()?.matched);
 
         cleanup(&[&dir, &state]);
@@ -4214,9 +4239,9 @@ mod tests {
             ("cat a.txt > out.txt", "alpha\nbeta\n"),
             ("head -n 1 a.txt > out.txt", "alpha\n"),
             ("tail -n 1 a.txt > out.txt", "beta\n"),
-            ("wc -l a.txt > out.txt", "lines=2\n"),
-            ("wc -w a.txt > out.txt", "words=2\n"),
-            ("wc -c a.txt > out.txt", "bytes=11\n"),
+            ("wc -l a.txt > out.txt", "2 a.txt\n"),
+            ("wc -w a.txt > out.txt", "2 a.txt\n"),
+            ("wc -c a.txt > out.txt", "11 a.txt\n"),
             ("grep alpha > out.txt", "a.txt:alpha\nb.txt:alpha\n"),
             ("glob *.txt > out.txt", "a.txt\nb.txt\nout.txt\n"),
             ("diff a.txt b.txt > out.txt", "identical\n"),
@@ -4366,8 +4391,8 @@ mod tests {
         assert!(report.ok, "{report:?}");
         for needle in [
             "rmdir\td\t",
-            "wc\ta.txt\twords=2",
-            "wc\ta.txt\tbytes=11",
+            "wc\ta.txt\t2",
+            "wc\ta.txt\t11",
             "diff\ta.txt\ta.txt\tidentical",
             "glob\t*.txt\ta.txt",
             "logq\tnothing-matches\thits=0",
@@ -4898,7 +4923,7 @@ mod tests {
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok, "report={report:?}");
         assert!(
-            report.log.iter().any(|line| line == "pipe\tlines=2\\n"),
+            report.log.iter().any(|line| line == "pipe\t2\\n"),
             "log={:?}",
             report.log
         );
@@ -4932,7 +4957,7 @@ mod tests {
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok, "report={report:?}");
         assert!(
-            report.log.iter().any(|line| line == "pipe\tlines=3\\n"),
+            report.log.iter().any(|line| line == "pipe\t3\\n"),
             "log={:?}",
             report.log
         );
@@ -5004,7 +5029,7 @@ diff notes.txt first.txt
             engine.workspace().read("work/notes.txt")?,
             "# notes\nALPHA\nbeta\n"
         );
-        assert!(report.log.iter().any(|line| line == "pipe\tlines=2\\n"));
+        assert!(report.log.iter().any(|line| line == "pipe\t2\\n"));
         assert!(report.log.iter().any(|line| line.starts_with("ls\t")));
         assert!(engine.verify()?.matched);
         cleanup(&[&dir, &state]);
