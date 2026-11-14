@@ -12,7 +12,7 @@ pub enum Endpoint {
     /// External
     Emitter,
     Listener,
-    /// 流水线草稿端点（可不在 Registry Zone 表）
+    /// 流水线草稿端点（不占服务表）
     ContextCompiler,
     ModelServer,
     CommandCompiler,

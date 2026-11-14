@@ -28,7 +28,7 @@ Protected    External
 2. **Protected**：**FS、SQL**（entity **基元**）+ **`compiler.{rust,go,py,ts}`**（适配器）；契约 **Full**。  
 3. **Compiler 预替换**（`kernel/compilers.rs::pre_substitute`）：  
    - 四语均：源文件 → `Write`（+可选 SQL 子语法）；不 exec 真 shell。  
-   - **仅 Rust**：另附 `rustc` / `runbin`。  
+   - **仅 Rust**：另附 `rustc` / `./NAME`。  
    - **Go / Py / Ts**：现状只落源；若需跑，由 External event 记账（调用方），不假装有宿主编译动词。  
 4. **External**：**Emitter、Listener**；契约 **Event Only**。  
 5. **注册件**：`register_protected` / `register_external`；`gate_instruction` / `emit_event`。  

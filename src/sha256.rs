@@ -49,6 +49,8 @@ pub fn digest(data: &[u8]) -> [u8; 32] {
         let mut hh = h[7];
         for i in 0..64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            // Choice：`(e&f)` 与 `(!e)&g` 的位永不重叠，所以这里 `^` 换成 `|` 也等价
+            // ——变异测试会在这一行留下一个「活着的变异体」，那不是缺测试，是等价变异。
             let ch = (e & f) ^ ((!e) & g);
             let t1 = hh
                 .wrapping_add(s1)
@@ -56,6 +58,8 @@ pub fn digest(data: &[u8]) -> [u8; 32] {
                 .wrapping_add(K[i])
                 .wrapping_add(w[i]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            // 多数决：三条两两 AND 里，`^` 与 `|` 也等价（任两位同时为 1 时结果相同）。
+            // 同行还有两个等价变异体，见上一条注释。
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let t2 = s0.wrapping_add(maj);
             hh = g;

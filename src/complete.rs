@@ -52,7 +52,7 @@ fn is_executable_line(line: &str) -> bool {
             || line.starts_with("if not exists ");
     }
     // 表面动词的唯一来源在 machine；这里不再手写清单（避免与 parse_action 漂移）。
-    machine::SURFACE_VERBS.contains(&verb)
+    machine::is_surface_verb(verb)
 }
 
 fn has_trailing_redirect(line: &str) -> bool {
@@ -338,12 +338,12 @@ mod tests {
 
     #[test]
     fn red_unknown_bash_verb_rejected() {
-        let script = extract_script("curl http://x\n");
+        let script = extract_script("wget http://x\n");
         assert!(script.is_empty() || machine::parse(&script).is_err());
         let (dir, state, mut engine) = temp_engine();
-        // 看起来像命令但非白名单动词：extract 会忽略 curl；显式喂 machine 得到
+        // 看起来像命令但非白名单动词：extract 会忽略 wget；显式喂 machine 得到
         // 一个「运行期停步」而不是解析期否决整份脚本。
-        let steps = machine::parse("curl http://x").unwrap();
+        let steps = machine::parse("wget http://x").unwrap();
         assert!(matches!(steps[0], crate::machine::Step::Unsupported { .. }));
         let err = complete(&mut engine, "main", "x", "rm\n", 10_000);
         assert!(err.is_err());
@@ -351,7 +351,7 @@ mod tests {
         fs::remove_dir_all(state).unwrap();
     }
 
-    /// 可执行行判定复用 `machine::SURFACE_VERBS`，不再漏掉已实现动词。
+    /// 可执行行判定复用 `machine::is_surface_verb`：FS 面 + SQL 子语法 + 登记过的工具。
     #[test]
     fn green_executable_lines_cover_implemented_surface() {
         for line in [

@@ -1,0 +1,84 @@
+# 一条命令跑完所有门：格式、编译、测试、文档同一性、覆盖率、变异。
+#
+#   pwsh -File scripts/check.ps1            # 快速门（约 4 分钟）
+#   pwsh -File scripts/check.ps1 -Full      # 加覆盖率与 CRAP
+#   pwsh -File scripts/check.ps1 -Mutants   # 加变异测试（很慢）
+#
+# 默认串行执行：并行跑两套 `cargo test` 会争 target/ 里的锁，实测会把测试进程挂死。
+
+param(
+    [switch]$Full,
+    [switch]$Mutants,
+    [switch]$SkipSlow
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+# 测试会把临时目录开在仓内，免得写进 %TEMP% 后清理不干净。
+$env:TEMP = Join-Path $root 'target\_tmp'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
+
+$failures = New-Object System.Collections.Generic.List[string]
+
+function Step {
+    param([string]$Name, [scriptblock]$Body)
+    Write-Host ''
+    Write-Host "== $Name" -ForegroundColor Cyan
+    $started = Get-Date
+    try {
+        & $Body
+        if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
+            throw "exit code $LASTEXITCODE"
+        }
+        $seconds = [int]((Get-Date) - $started).TotalSeconds
+        Write-Host "-- $Name ok (${seconds}s)" -ForegroundColor Green
+    } catch {
+        $failures.Add("$Name : $($_.Exception.Message)") | Out-Null
+        Write-Host "-- $Name FAILED: $($_.Exception.Message)" -ForegroundColor Red
+    }
+}
+
+# 只查主包：两个边车 crate 是冻结的（`reassay-sql` 还有未提交的 WIP），
+# `--all` 会把别人的半成品格式也算成我们的失败。
+Step 'fmt' { cargo fmt -p reassay -- --check }
+Step 'build' { cargo build --quiet }
+Step 'test (lib)' {
+    # Euler6 那三个用例要算 4032 步，占了整套 120 秒里的一大半；改脚本时用 -SkipSlow 少等。
+    if ($SkipSlow) { cargo test --lib --quiet -- --skip green_euler6 }
+    else { cargo test --lib --quiet }
+}
+Step 'test (property)' { cargo test --test property --quiet }
+Step 'test (doc-code)' {
+    if (Test-Path 'tests\doc_code.rs') { cargo test --test doc_code --quiet }
+}
+Step 'test (differential)' {
+    # 重放 == 执行过；撤销 == 重放到前一步。验的是「日志是真相」，不是另一种撤销测试。
+    if (Test-Path 'tests\replay_undo_equiv.rs') { cargo test --test replay_undo_equiv --quiet }
+}
+
+if ($Full) {
+    Step 'coverage' {
+        # Euler6 的三个用例要算 4032 步，插桩后一次要好几分钟；它们覆盖的
+        # account.rs 是冻结模块，不值得为 CRAP 付这个时间。
+        cargo llvm-cov --lib --lcov --output-path target\cov.lcov --quiet -- --skip green_euler6
+    }
+    Step 'crap' {
+        cargo run --quiet --example crap -- target\cov.lcov
+    }
+}
+
+if ($Mutants) {
+    Step 'mutants' { & (Join-Path $PSScriptRoot 'mutants.ps1') }
+}
+
+Write-Host ''
+if ($failures.Count -eq 0) {
+    Write-Host 'ALL GATES PASSED' -ForegroundColor Green
+    exit 0
+}
+Write-Host "GATES FAILED ($($failures.Count)):" -ForegroundColor Red
+$failures | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
+exit 1

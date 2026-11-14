@@ -13,7 +13,7 @@
 | **YoloFS** | Linux 可堆叠 FS：staging、每命令 snapshot/travel、path allow/deny/ask；完整中介 agent 的真实 syscall | 设计灵感：staging≠commit、journal 与当前态分离、按路径门控；**不**引入其内核模块作第二运行时（违 0006/0015 STOP 精神） | Kernel 的 instruction 正逆、跨服务 HLC、SQL 同协议、Windows 主开发面 | 借概念；实现仍 `fs_workspace`+图 SM |
 | **DB WAL**（PG/SQLite） | 崩溃恢复、复制、PITR/CDC 的**存储引擎**日志；非稳定业务事件契约 | 耐久与库内恢复；可选 CDC→外部 event；表级 event store 可建在 PG 上 | **不能**当 Kernel 真相：无 forward/inverse 语义、无跨 FS+SQL 统一协议、格式/保留策略属引擎私有 | SQL 服务用库 WAL 保命；Kernel Log / `event` 仍自管 |
 | **FS 快照**（ZFS/Btrfs/APFS） | 块级时间点；ZFS rollback 常需卸载且可毁新快照；APFS revert 权限极严；**非**应用一致（库/缓冲另说） | 运维备份、trial 粗粒度对照、灾备 | **不能**当 instruction 级 timetravel；无 bash/SQL 安全指令集；跨平台能力不齐 | `checkpoint`/`trial::snapshot` 可丢物化；真相在 append-only |
-| **OS sandbox**（bwrap/seccomp/Landlock/Seatbelt…） | 隔离可见面与 syscall；bubblewrap **是否安全边界取决于参数**；防逃逸≠可逆 | 外部/危险执行的**围栏**（rustc/runbin、按需外部） | **不**产生 event/instruction；不验证正逆；不替代路径级受保护语义 | Execution Boundary 可选加固；协议仍在 Kernel |
+| **OS sandbox**（bwrap/seccomp/Landlock/Seatbelt…） | 隔离可见面与 syscall；bubblewrap **是否安全边界取决于参数**；防逃逸≠可逆 | 外部/危险执行的**围栏**（rustc/./NAME、按需外部） | **不**产生 event/instruction；不验证正逆；不替代路径级受保护语义 | Execution Boundary 可选加固；协议仍在 Kernel |
 
 ### 对齐 0031
 

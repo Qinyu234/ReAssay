@@ -49,7 +49,7 @@ pub enum Command {
         src: String,
         dst: String,
     },
-    /// `mkdir`：命名空间变更（S 族）；逆元＝Rmdir。
+    /// `mkdir`：建目录；逆元＝Rmdir。
     Mkdir {
         path: String,
     },
@@ -427,7 +427,6 @@ pub fn insert_lines(prior: &[u8], after: u64, insertion: &[u8]) -> io::Result<Ve
     let lines = text_lines(insertion)?;
     Ok(doc.insert(after, &lines)?.render())
 }
-
 
 /// 准入集合：`Engine` 用它判断「这种命令是否被登记过」。
 ///

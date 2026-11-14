@@ -31,6 +31,8 @@ impl GrepHit {
 pub struct GrepOptions {
     pub ignore_case: bool,
     pub line_numbers: bool,
+    /// `-v`：留下**不**匹配的行（bash 语义）。
+    pub invert: bool,
 }
 
 /// 单行匹配；`ignore_case` 时按 ASCII 大小写不敏感。
@@ -57,9 +59,19 @@ fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
 
 /// 纯文本匹配：返回 1 起算的行号与该行原文。管道过滤器复用同一份。
 pub fn grep_text(needle: &str, text: &str, ignore_case: bool) -> Vec<(usize, String)> {
+    grep_text_with(needle, text, ignore_case, false)
+}
+
+/// 同 [`grep_text`]，`invert` 时留下不匹配的行（`grep -v`）。
+pub fn grep_text_with(
+    needle: &str,
+    text: &str,
+    ignore_case: bool,
+    invert: bool,
+) -> Vec<(usize, String)> {
     text.lines()
         .enumerate()
-        .filter(|(_, line)| line_matches(needle, line, ignore_case))
+        .filter(|(_, line)| line_matches(needle, line, ignore_case) != invert)
         .map(|(index, line)| (index + 1, line.to_string()))
         .collect()
 }
@@ -162,7 +174,7 @@ pub fn grep_workspace(
         let Ok(body) = ws.read(&path) else {
             continue;
         };
-        for (line, text) in grep_text(needle, &body, options.ignore_case) {
+        for (line, text) in grep_text_with(needle, &body, options.ignore_case, options.invert) {
             hits.push(GrepHit {
                 path: path.clone(),
                 line: line as u32,

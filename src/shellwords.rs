@@ -240,13 +240,7 @@ mod tests {
 
     #[test]
     fn free_shell_outside_quotes_is_rejected() {
-        for line in [
-            "a || b",
-            "a; b",
-            "a && b",
-            "echo $(x)",
-            "echo `x`",
-        ] {
+        for line in ["a || b", "a; b", "a && b", "echo $(x)", "echo `x`"] {
             assert!(split(line).is_err(), "accepted free shell: {line:?}");
         }
     }

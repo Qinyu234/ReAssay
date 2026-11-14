@@ -18,7 +18,7 @@
 |---|---|---|
 | 子树内文件写入 | 是 | 合并成 `fs.*`，**可逆** |
 | 子树外写入 / 时钟 / 环境变量 | 否 | 记 `external` 事件，**声明不保证** |
-| 进程 / 网络 | 否 | 能关的确定性关闭，关不掉的升级 X 族 |
+| 进程 / 网络 | 否 | 能关的确定性关闭，关不掉的先过 0034 五步 |
 
 ## 两条推论
 
@@ -31,7 +31,7 @@
 ## 按机制的分类
 
 - **git**：`-c core.hooksPath=`、`--no-verify`、`-c protocol.ext.allow=never`。外部代码的入口是声明式的，**可确定性关闭**，所以 git 多数命令是文件级。
-- **cargo / rustc**：依赖树里出现 `build.rs` 或 proc-macro，就**无法关闭**（关掉就没有 `openssl-sys`、没有 `serde`）。这类判出来即**升级 X 族**，走 [`0034`](0034-dangerous-operation-auth.md) 五步。
+- **cargo / rustc**：依赖树里出现 `build.rs` 或 proc-macro，就**无法关闭**（关掉就没有 `openssl-sys`、没有 `serde`）。这类判出来即走 [`0034`](0034-dangerous-operation-auth.md) 五步。
 - **网络**：`--offline` 关闭；世界内必须存在 `Cargo.lock`。
 
 ## 代价

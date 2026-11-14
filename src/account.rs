@@ -434,7 +434,7 @@ fn main() {{
     )
 }
 
-/// 经 MCP message + mcp-run（echo/rustc/runbin）对 Euler_6 做真实工作区操作。
+/// 经 MCP message + mcp-run（echo/rustc/./euler6）对 Euler_6 做真实工作区操作。
 pub fn run_euler6_e2e(user_tree: &UserRoot, account_id: &str) -> io::Result<String> {
     run_euler6_e2e_with_limit(user_tree, account_id, EULER6_LIMIT)
 }
@@ -483,7 +483,7 @@ pub fn run_euler6_e2e_with_limit(
         script.push_str(&format!("echo '{line}\\n' {redir} euler6.rs\n"));
     }
     script.push_str("rustc euler6.rs\n");
-    script.push_str("runbin euler6\n");
+    script.push_str("./euler6\n");
 
     let report = mcp::run_script(&mut engine, &caps, &script)?;
     if !report.ok {
@@ -496,7 +496,7 @@ pub fn run_euler6_e2e_with_limit(
     let out = report
         .log
         .iter()
-        .find_map(|line| line.strip_prefix("runbin\teuler6\t"))
+        .find_map(|line| line.strip_prefix("./euler6\t"))
         .unwrap_or("")
         .trim()
         .to_string();

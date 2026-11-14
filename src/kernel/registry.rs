@@ -9,6 +9,19 @@ use crate::kernel::bus::Endpoint;
 use std::collections::BTreeMap;
 use std::io;
 
+/// 第一轮**预先构建**的外部工具。
+///
+/// 它们为什么不在 FS 面里：它们的文件本身也是 FS+SQL 的形式，于是有个元构建的循环
+/// ——要写 FS 得先有工具，而工具又要靠写 FS 才建得出来。所以这一轮**不进世界**，
+/// 作为已登记的适配器先在场；等这一轮跑起来，才有条件谈把工具自己建出来。
+///
+/// 一张表：model server 与 human server 共用，没有谁多一份、也没有谁少一份。
+/// 每条都是 [`Role::Adapter`]——只产指令，不写世界。
+pub const TOOLS: &[&str] = &[
+    "cargo", "curl", "git", "go", "jar", "java", "javac", "node", "npm", "pip", "pip3", "py",
+    "python", "python3", "rustc", "start", "uv",
+];
+
 /// 能被注册的角色。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -74,11 +87,11 @@ impl Role {
             Self::Kernel => false,
             Self::Primitive => matches!(
                 capability,
-                Capability::Fs | Capability::Sql | Capability::Rust
+                Capability::Fs | Capability::Sql | Capability::Rust | Capability::Net
             ),
             Self::Adapter => matches!(
                 capability,
-                Capability::Fs | Capability::Sql | Capability::Rust
+                Capability::Fs | Capability::Sql | Capability::Rust | Capability::Net
             ),
             Self::Endpoint => matches!(capability, Capability::Model),
         }
@@ -103,49 +116,74 @@ pub struct ServiceTable {
 impl ServiceTable {
     pub fn bootstrap() -> Self {
         let mut table = Self::default();
-        table.register(Service {
-            id: "kernel".into(),
-            role: Role::Kernel,
-            endpoint: Endpoint::Kernel,
-            caps: vec![],
-            notes: "control+validation; log≠fs; registry/auth/hlc/event/reverse/timetravel".into(),
-        })
-        .expect("bootstrap entries must be valid");
-        table.register(Service {
-            id: "fs".into(),
-            role: Role::Primitive,
-            endpoint: Endpoint::Fs,
-            caps: vec![Capability::Fs, Capability::Rust],
-            notes: "entity primitive; graph SM + instruction substitution; data/fs".into(),
-        })
-        .expect("bootstrap entries must be valid");
-        table.register(Service {
-            id: "sql".into(),
-            role: Role::Primitive,
-            endpoint: Endpoint::Sql,
-            caps: vec![Capability::Sql],
-            notes: "entity primitive; sql family+subset; data/sql; sqlite|pgsql".into(),
-        })
-        .expect("bootstrap entries must be valid");
-        table.register(Service {
-            id: "emitter".into(),
-            role: Role::Endpoint,
-            endpoint: Endpoint::Emitter,
-            caps: vec![Capability::Model],
-            notes: "external emit → event required".into(),
-        })
-        .expect("bootstrap entries must be valid");
-        table.register(Service {
-            id: "listener".into(),
-            role: Role::Endpoint,
-            endpoint: Endpoint::Listener,
-            caps: vec![],
-            notes: "external listen; event only".into(),
-        })
-        .expect("bootstrap entries must be valid");
+        table
+            .register(Service {
+                id: "kernel".into(),
+                role: Role::Kernel,
+                endpoint: Endpoint::Kernel,
+                caps: vec![],
+                notes: "control+validation; log≠fs; registry/auth/hlc/event/reverse/timetravel"
+                    .into(),
+            })
+            .expect("bootstrap entries must be valid");
+        table
+            .register(Service {
+                id: "fs".into(),
+                role: Role::Primitive,
+                endpoint: Endpoint::Fs,
+                caps: vec![Capability::Fs, Capability::Rust],
+                notes: "entity primitive; graph SM + instruction substitution; data/fs".into(),
+            })
+            .expect("bootstrap entries must be valid");
+        table
+            .register(Service {
+                id: "sql".into(),
+                role: Role::Primitive,
+                endpoint: Endpoint::Sql,
+                caps: vec![Capability::Sql],
+                notes: "entity primitive; sql family+subset; data/sql; sqlite|pgsql".into(),
+            })
+            .expect("bootstrap entries must be valid");
+        table
+            .register(Service {
+                id: "emitter".into(),
+                role: Role::Endpoint,
+                endpoint: Endpoint::Emitter,
+                caps: vec![Capability::Model],
+                notes: "external emit → event required".into(),
+            })
+            .expect("bootstrap entries must be valid");
+        table
+            .register(Service {
+                id: "listener".into(),
+                role: Role::Endpoint,
+                endpoint: Endpoint::Listener,
+                caps: vec![],
+                notes: "external listen; event only".into(),
+            })
+            .expect("bootstrap entries must be valid");
         for service in crate::kernel::compilers::compiler_services() {
             table
                 .register(service)
+                .expect("bootstrap entries must be valid");
+        }
+        for name in TOOLS {
+            let caps = match *name {
+                "rustc" => vec![Capability::Fs, Capability::Rust],
+                "curl" | "start" | "git" | "npm" | "pip" | "pip3" | "uv" | "cargo" | "go" => {
+                    vec![Capability::Fs, Capability::Net]
+                }
+                _ => vec![Capability::Fs],
+            };
+            table
+                .register(Service {
+                    id: format!("tool.{name}"),
+                    role: Role::Adapter,
+                    endpoint: Endpoint::Emitter,
+                    caps,
+                    notes: "pre-built round 1; files are FS+SQL, so the meta-build comes later"
+                        .into(),
+                })
                 .expect("bootstrap entries must be valid");
         }
         table
@@ -223,6 +261,16 @@ mod tests {
         assert!(table.allows_instruction("compiler.rust"));
         assert!(!table.allows_instruction("emitter"));
         assert!(!table.allows_instruction("listener"));
+        // 外部工具进的是同一张表：都是适配器，谁也不比谁多一份权利。
+        for name in TOOLS {
+            let id = format!("tool.{name}");
+            assert_eq!(table.role(&id), Some(Role::Adapter), "missing {id}");
+            assert!(table.allows_instruction(&id), "{id} must emit instructions");
+            assert!(
+                !table.get(&id).unwrap().role.rights().write_world,
+                "{id} must not write the world"
+            );
+        }
     }
 
     #[test]

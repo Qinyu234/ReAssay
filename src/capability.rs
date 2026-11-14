@@ -9,12 +9,15 @@ pub enum Capability {
     Fs,
     /// 构建完 context 后：是否允许这次 outbound model 调用。
     Model,
-    /// 受控 `rustc` / `runbin`（工作区内编译运行，非自由 shell）。
+    /// 受控 `rustc` / `./产物`（工作区内编译运行，非自由 shell）。
     Rust,
     /// 对预注册库（sqlite/pgsql）的 ADR-0027 白名单 SQL；与 FS 同级可挂，非强制。
     Sql,
     /// 受控脚本运行（`python FILE` / `node FILE`）：先静态扫描逃逸 API，再 spawn。
     Exec,
+    /// 出站网络请求。**一次授予，不按次确认**：常规外部，默认准许。
+    /// 每次调用落一条 `external` 事件（目标、摘要、长度），不记内容。
+    Net,
 }
 
 impl Capability {
@@ -25,6 +28,7 @@ impl Capability {
             Self::Rust => "rust",
             Self::Sql => "sql",
             Self::Exec => "exec",
+            Self::Net => "net",
         }
     }
 
@@ -35,6 +39,7 @@ impl Capability {
             "rust" | "rustc" => Ok(Self::Rust),
             "sql" => Ok(Self::Sql),
             "exec" => Ok(Self::Exec),
+            "net" | "network" => Ok(Self::Net),
             "git" => Err(invalid("git capability removed")),
             "pgsql" | "postgres" | "api" => Err(invalid(
                 "raw pgsql/api are not SM capabilities; use reassay-sql backend + sql subset",
@@ -85,6 +90,7 @@ impl Caps {
                 Capability::Rust,
                 Capability::Sql,
                 Capability::Exec,
+                Capability::Net,
             ],
         }
     }
@@ -151,7 +157,12 @@ pub fn fs_sed_subst(
     ))
 }
 
-pub fn fs_sed_insert(engine: &mut Engine, path: &str, after: u64, content: &str) -> io::Result<u64> {
+pub fn fs_sed_insert(
+    engine: &mut Engine,
+    path: &str,
+    after: u64,
+    content: &str,
+) -> io::Result<u64> {
     engine.execute(Command::sed_insert(
         path,
         after,
@@ -219,6 +230,13 @@ mod tests {
     #[test]
     fn complete_open_allows_model_call() {
         assert!(allow_model_call(&Caps::complete_open()).is_ok());
+    }
+
+    #[test]
+    fn net_is_opt_in_and_outbound_is_granted_once() {
+        assert!(!Caps::default_open().allows(Capability::Net));
+        assert!(Caps::complete_open().allows(Capability::Net));
+        assert_eq!(Capability::parse("net").unwrap(), Capability::Net);
     }
 
     #[test]

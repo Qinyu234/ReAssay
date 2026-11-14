@@ -4,26 +4,19 @@
 
 ## 唯一的尺子
 
-**可逆性优先；在这个前提下，bash 能力尽量还原；目前只做 FS 相关命令。** 任一操作答不出正逆配对就拒在入口，不为"像 bash"让步。在它满足之前，别的功能都是噪声。
+**可逆性优先；在这个前提下，bash 能力尽量还原。** 任一操作答不出正逆配对就拒在入口，不为"像 bash"让步。
 
-## 布局（`src/` + `data/`）
+可逆性的定义只有一句：**日志等价保留了全部信息**，FS 实体只是它的 cache。所以「不可逆」只有三种：日志丢了（`vacuum`）、效应在世界之外（出站、界面）、内容本来就不进链（缓存与派生物）。
 
-| 树 | 含义 |
-|---|---|
-| `src/` | Kernel · FS/SQL 指令 · 语言 compiler 预替换 · 用户布局；REUSE 旁侧 `*.reuse/`（[`src/REUSE.md`](src/REUSE.md)，含落地/契约状态） |
-| `crates/` | `reassay-model` · `reassay-sql`（冻结） |
-| `data/fs/` | FS 工具 JSON（`tools/base`·`append`） |
-| `data/sql/` | SQL schema |
-| `docs/` | 目标/优先级/评价/ADR；索引 [`docs/README.md`](docs/README.md) |
-| `user/` | 运行期（gitignore）：`accounts/<id>/{profile,projects}` |
+## 指令分三处
 
-## 三层（0031 / 0033）
+| 面 | 归谁 | 里面有什么 |
+|---|---|---|
+| **FS** | 内核原语，受保护 | `cat`/`ls`/`rm`/`cp`/`mv`/`grep`/`sed`/`sort`/`tee`/`mkdir`/`du`/… 世界 = `(path, bytes)`。**只有 fs 相关的词** |
+| **SQL** | 内核原语，受保护 | `sql` 子语法 |
+| **可注册指令集** | `ServiceTable` 里的**适配器** | 语言工具链、包管理、`curl`、`start`；**第一轮预先构建**，model server 与 human server 共用一张表 |
 
-| 层 | 含义 |
-|---|---|
-| **Kernel** | 工作区状态变化的统一控制与验证 |
-| **Protected** | **FS · SQL**（基元）+ **语言 compiler 预替换适配器**；Full |
-| **External** | **Emitter · Listener**；Event Only（event 必，log 按需） |
+工具链不在 FS 面里：它们不是 fs 指令，是登记项（`Role::Adapter`——能产指令、不写世界）。这批工具自己的文件也是 FS+SQL 的形式，于是有个元构建的循环，所以第一轮先在场；把它自己建出来是后面的事（[`docs/06-tools.md`](docs/06-tools.md)）。
 
 ```
 Kernel — Registry/Auth/HLC · Event/Reversibility · Validation/TimeTravel
@@ -32,24 +25,56 @@ Kernel — Registry/Auth/HLC · Event/Reversibility · Validation/TimeTravel
   |             |
 Protected    External
  FS·SQL      Emitter·Listener
- compilers*  
- Full          Event Only
+ compilers*  tool adapters
+ Full         Event Only
 ```
 
-\* `pre_substitute`：源→FS/SQL；**仅 rust** 挂 `rustc`/`runbin`；go/py/ts 落源 + `external_run` event。Engine 主路径经 Kernel 门+Bus/HLC（0030）。
+\* `pre_substitute`：源 → FS/SQL 指令。**四种语言都落成真的执行步骤**：rust → `rustc` + `./NAME`；go → `go build -o NAME` + `./NAME`；py → `python FILE`；ts → `node FILE`（Node 24 直接擦类型）。
 
 Kernel 验收：forward/backward 重构 · 篡改后复原失败 · `copy_workspace_at(seq)`。
 
 Euler_6：k=6；4032 步；profile 非保护区。
 
-UI、桌面壳、设计稿已删（2026-11-13）：无可比实验结果之前，渲染层不构成主干能力。
+## 现在能跑什么
+
+```bash
+reassay mcp-run <root> script.sh          # 只开 Fs + Exec
+reassay mcp-run <root> script.sh net,rust # 再加 Net、Rust
+```
+
+- **FS 面**：读写、`mkdir -p`、`cp`/`mv`、`grep -rn`/`-v`、`cat a b`、管道（`sort`/`uniq`/`cut`/`head`/`tail`/`wc`/`grep`/`tee -a`）、`sed -n p`、`sed -i`（`-e` 或多条 `;`）、`truncate`、`du`、`diff`、`glob`、`sql`。
+- **外部工具**（准入表 → 影子 → 差分合并）：`git`、`cargo`、`go`、`node`/`npm`、`python`/`uv`、`java`/`javac`/`jar`、`curl`、`start`。
+- **依赖树是工具链缓存**，不是世界内容：`npm install` 在 `<state>/deps` 里跑，回世界的只有 `package.json` 与 lockfile；跑脚本时用 junction 把它接进影子。
+- **`npm run X` 是查表替换**：`scripts.X` 从世界里的 `package.json` 取，展开成一条 argv 再跑；带 shell 语法、环境赋值、或展开后常驻（`dev`/`serve`/`watch`/`preview`）的拒。
+- **浏览器按目标分门**：回环地址（`localhost`、`127/8`、`[::1]`）只要 `Exec`；外部主机还要 `Net`，并落一条 `ui/open` 事件。
+
+拒的形状也写清了：`vacuum`、`chmod`/`chown`/`ln`（世界没有 mode/owner/链接）、`bash`/`sh`/`sudo`/`wget`、`npx`/`pnpm`/`mvn`/`gradle`/`make`、`go generate`、`node --test`（让 node 自己发现文件，指认不出要扫的那个）。
+
+## 布局
+
+| 树 | 含义 |
+|---|---|
+| `src/` | Kernel · FS 指令机（`machine.rs`）· SQL 子语法 · 语言预替换 · 用户布局 |
+| `src/external/` | 外部工具：准入骨架（`classify_*`）· 影子 · 差分 · `git`/`cargo`/`go`/`node`/`python`/`java`/`curl`/`browser` |
+| `src/surface.rs` | 保护面（gitignore 语法）与工具的派生面 |
+| `crates/` | `reassay-model` · `reassay-sql`（冻结） |
+| `data/fs/` · `data/sql/` | FS 工具 JSON · SQL schema |
+| `docs/` | 目标/优先级/评价/ADR；索引 [`docs/README.md`](docs/README.md)；指令表 [`docs/data/commands.json`](docs/data/commands.json) |
+| `tests/` | `property`（不变量 + 模糊）· `doc_code`（文档同一性）· `replay_undo_equiv`（差分：重放 == 执行过） |
+| `scripts/` | 质量门（`check.ps1`）· 变异测试（`mutants.ps1`） |
+| `examples/` | `crap`：复杂度 × 覆盖率报告（无依赖） |
+| `user/` | 运行期（gitignore）：`accounts/<id>/{profile,projects}` |
 
 ## 开发
 
 ```bash
-cargo test --workspace
-powershell -File ./scripts/quality.ps1
+pwsh -File ./scripts/check.ps1            # fmt + build + 四组测试
+pwsh -File ./scripts/check.ps1 -SkipSlow  # 跳过 Euler6 那 100 秒
+pwsh -File ./scripts/check.ps1 -Full      # 加覆盖率与 CRAP
+pwsh -File ./scripts/check.ps1 -Mutants   # 加变异测试（慢）
 ```
+
+四组测试互不替代：单元测试给例子（276），`tests/property.rs` 给不变量（15，固定种子可复现），`tests/doc_code.rs` 查文档承诺与代码是否还对得上（5），`tests/replay_undo_equiv.rs` 查**日志是不是真相**（3：前缀重放 == 真的执行过、`undo(N)` == 重放到 `N-1`、空日志重放为空）。
 
 两臂实验（同一 bash 面脚本，不另设夹具语法）：
 

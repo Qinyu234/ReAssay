@@ -33,7 +33,7 @@ forward(a), forward(b), inverse(a), inverse(b)
 
 ## 补：不可逆指令一律打回
 
-X 族（`vacuum`、`history truncate`）没有 inverse，上面的检验对它们**不可用**：
+`vacuum`、`history truncate` 这类没有逆元的操作，上面的检验对它们**不可用**：
 
 - 不进待执行表，不参与调度，不参与投机；
 - 只能串行点执行，且走五步危险授权；

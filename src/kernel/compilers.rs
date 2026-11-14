@@ -76,7 +76,7 @@ impl ExternalRunIntent {
     }
 }
 
-/// 预替换结果：只含受保护服务可执行的叶子（FS 写 / rustc·runbin / SQL）。
+/// 预替换结果：只含受保护服务可执行的叶子（FS 写 / rustc·`./产物` / SQL）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreSubstitute {
     pub lang: Lang,
@@ -120,8 +120,6 @@ pub fn pre_substitute(
     let mut steps = Vec::new();
     let mut bash = String::new();
 
-    // 文件指令预替换 → echo > file（经图 SM / 指令替代）
-    let escaped = source.replace('\\', "\\\\").replace('\'', "'\\''");
     // 用 Step::Write 直接表达，避免巨型 echo 行
     steps.push(Step::Write {
         path: filename.to_string(),
@@ -137,28 +135,58 @@ pub fn pre_substitute(
             bash.push_str(&format!("rustc {filename}\n"));
             if run {
                 let stem = filename.strip_suffix(".rs").unwrap_or(filename).to_string();
-                steps.push(Step::RunBin { name: stem.clone() });
-                bash.push_str(&format!("runbin {stem}\n"));
+                steps.push(Step::Run { name: stem.clone() });
+                bash.push_str(&format!("./{stem}\n"));
             }
         }
-        Lang::Go | Lang::Py | Lang::Ts => {
-            // 无宿主编译器动词：仅落源文件；跑理由 Emitter event 记录（调用方）
-            let _ = escaped;
-            bash.push_str(&format!(
-                "# pre: {lang} source staged; run via external/event if needed\n",
-                lang = lang.as_str()
-            ));
+        Lang::Go => {
+            // `go build -o` 是**精确文件名**：不带 `.exe` 就真是一个没有扩展名的文件，
+            // Windows 的 CreateProcess 不认它当可执行文件（实测「无法在管道中间运行文档」）。
+            // 所以扩展名要我们自己给；`Step::Run` 那边会用 `{name}.exe` 去找它。
+            let stem = filename.strip_suffix(".go").unwrap_or(filename).to_string();
+            let out = if cfg!(windows) {
+                format!("{stem}.exe")
+            } else {
+                stem.clone()
+            };
+            steps.push(Step::Tool {
+                tool: crate::machine::Tool::Go,
+                argv: vec!["build".into(), "-o".into(), out.clone(), ".".into()],
+                cwd: String::new(),
+            });
+            bash.push_str(&format!("go build -o {out} .\n"));
             if run {
-                bash.push_str("# external_run intent → emitter event (no host exec)\n");
+                steps.push(Step::Run { name: stem.clone() });
+                bash.push_str(&format!("./{stem}\n"));
+            }
+        }
+        Lang::Py => {
+            // 没有构建步骤：源码就是可执行物。跑＝一条 python 调用。
+            if run {
+                steps.push(Step::Tool {
+                    tool: crate::machine::Tool::Python,
+                    argv: vec!["python".into(), filename.to_string()],
+                    cwd: String::new(),
+                });
+                bash.push_str(&format!("python {filename}\n"));
+            }
+        }
+        Lang::Ts => {
+            // 同 py：node 自己擦掉类型，没有单独的构建步骤。
+            if run {
+                steps.push(Step::Tool {
+                    tool: crate::machine::Tool::Node,
+                    argv: vec!["node".into(), filename.to_string()],
+                    cwd: String::new(),
+                });
+                bash.push_str(&format!("node {filename}\n"));
             }
         }
     }
 
-    let external_run = if run {
-        external_run_intent(lang, filename)
-    } else {
-        None
-    };
+    // 三种语言现在都产出真的执行步骤，不再需要一个「意图事件」占位。
+    // 机制本身留着（`emit_external_run`），给还没有执行面的语言用。
+    let external_run: Option<ExternalRunIntent> = None;
 
     let mut sql = Vec::new();
     for line in sql_lines {
@@ -222,7 +250,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn green_rust_presub_has_write_rustc_runbin() {
+    fn green_rust_presub_has_write_rustc_and_run() {
         let p = pre_substitute(
             Lang::Rust,
             "euler6.rs",
@@ -234,18 +262,60 @@ mod tests {
         assert_eq!(p.steps.len(), 3);
         assert!(matches!(p.steps[0], Step::Write { .. }));
         assert!(matches!(p.steps[1], Step::Rustc { .. }));
-        assert!(matches!(p.steps[2], Step::RunBin { .. }));
+        assert!(matches!(p.steps[2], Step::Run { .. }));
     }
 
     #[test]
-    fn green_py_presub_write_plus_external_run_intent() {
+    fn green_go_presub_builds_then_runs() {
+        let p = pre_substitute(Lang::Go, "m.go", "package main", true, &[]).unwrap();
+        assert_eq!(p.steps.len(), 3);
+        assert!(matches!(p.steps[0], Step::Write { .. }));
+        match &p.steps[1] {
+            Step::Tool { tool, argv, .. } => {
+                assert_eq!(*tool, crate::machine::Tool::Go);
+                let out = if cfg!(windows) { "m.exe" } else { "m" };
+                assert_eq!(argv.join(" "), format!("build -o {out} ."));
+            }
+            other => panic!("expected a go build step, got {other:?}"),
+        }
+        assert!(matches!(&p.steps[2], Step::Run { name } if name == "m"));
+        assert!(p.bash_surface.contains("go build -o m"));
+        assert!(p.external_run.is_none());
+    }
+
+    #[test]
+    fn green_py_presub_runs_the_file() {
         let p = pre_substitute(Lang::Py, "t.py", "print(1)", true, &[]).unwrap();
+        assert_eq!(p.steps.len(), 2);
+        match &p.steps[1] {
+            Step::Tool { tool, argv, .. } => {
+                assert_eq!(*tool, crate::machine::Tool::Python);
+                assert_eq!(argv.join(" "), "python t.py");
+            }
+            other => panic!("expected a python step, got {other:?}"),
+        }
+        assert!(p.external_run.is_none());
+    }
+
+    /// 不跑就只落源文件：py 没有构建步骤，`run=false` 不该产生任何执行。
+    #[test]
+    fn green_py_without_run_only_writes() {
+        let p = pre_substitute(Lang::Py, "t.py", "print(1)", false, &[]).unwrap();
         assert_eq!(p.steps.len(), 1);
         assert!(matches!(p.steps[0], Step::Write { .. }));
-        let intent = p.external_run.expect("py run → external intent");
-        assert_eq!(intent.lang, Lang::Py);
-        assert_eq!(intent.filename, "t.py");
-        assert!(intent.wire_payload().contains("external_run"));
+    }
+
+    /// ts 直接交给 node（Node 24 默认擦类型）；没有单独的构建步骤。
+    #[test]
+    fn green_ts_presub_runs_through_node() {
+        let p = pre_substitute(Lang::Ts, "t.ts", "const n: number = 1;", true, &[]).unwrap();
+        match &p.steps[1] {
+            Step::Tool { tool, argv, .. } => {
+                assert_eq!(*tool, crate::machine::Tool::Node);
+                assert_eq!(argv.join(" "), "node t.ts");
+            }
+            other => panic!("expected a node step, got {other:?}"),
+        }
     }
 
     #[test]

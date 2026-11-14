@@ -20,7 +20,7 @@ FS 与受限 SQL 能靠 append-only 复现时间状态；表面差在可见性�
 2. **受保护服务基元＝仅 FS、SQL**（不扩第三*基元*服务，除非另开 ADR）。  
    - **独立操作语义**：FS＝图 SM+指令替代；SQL＝族门+子语法。  
    - **统一协议**：状态变更 → instruction（forward/backward）；对外可观察副作用 → event；拒入 → denial；恢复＝按 log 回放/undo。  
-   - **语言 compiler**（`compiler.{rust,go,py,ts}`，0033）＝Protected **适配器**：调用时**预替换**为 FS/SQL 叶子后入同一协议；**不是**第三套世界语义。仅 rust 另挂 `rustc`/`runbin`；go/py/ts 现状＝落源文件（+可选 SQL）。  
+   - **语言 compiler**（`compiler.{rust,go,py,ts}`，0033）＝Protected **适配器**：调用时**预替换**为 FS/SQL 叶子后入同一协议；**不是**第三套世界语义。仅 rust 另挂 `rustc`/`./NAME`；go/py/ts 现状＝落源文件（+可选 SQL）。  
 3. **外部系统**（模型 HTTP、未登记适配器等）：按需接入；**必须**打 `event`（及必要 `denial`）；不强制镜像完整内部 instruction log。  
 4. **覆盖**：FS/SQL 不是「异质保护区」，是同协议下的两服务；异质仅操作语义。
 

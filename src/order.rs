@@ -64,10 +64,7 @@ pub fn order(workspace: &FsWorkspace, calls: &[AtomCall]) -> Result<Schedule, Or
 }
 
 /// 返回层与被真正跑过的 swap 测试数（后者只给测试看）。
-fn schedule(
-    workspace: &FsWorkspace,
-    calls: &[AtomCall],
-) -> Result<(Schedule, usize), OrderError> {
+fn schedule(workspace: &FsWorkspace, calls: &[AtomCall]) -> Result<(Schedule, usize), OrderError> {
     for call in calls {
         if call.inverse.is_none() {
             return Err(OrderError::Unverifiable {
@@ -94,8 +91,8 @@ fn schedule(
                 Some(verdict) => verdict,
                 None => {
                     probes += 1;
-                    let verdict = probe(workspace, &calls[left], &calls[right])
-                        .map_err(OrderError::World)?;
+                    let verdict =
+                        probe(workspace, &calls[left], &calls[right]).map_err(OrderError::World)?;
                     memo.push((
                         calls[left].forward.clone(),
                         calls[right].forward.clone(),
@@ -199,9 +196,14 @@ fn apply_all(world: &FsWorkspace, commands: &[&Command]) -> bool {
 
 fn touched_paths<'a>(left: &'a AtomCall, right: &'a AtomCall) -> Vec<&'a str> {
     let mut paths: Vec<&str> = Vec::new();
-    for command in [Some(&left.forward), Some(&right.forward), left.inverse.as_ref(), right.inverse.as_ref()]
-        .into_iter()
-        .flatten()
+    for command in [
+        Some(&left.forward),
+        Some(&right.forward),
+        left.inverse.as_ref(),
+        right.inverse.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
     {
         for path in command.targets() {
             if !paths.contains(&path) {
@@ -293,8 +295,18 @@ mod tests {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
         let calls = vec![
-            call("a", 1, &workspace, Command::redirect("a.txt", b"a".to_vec())),
-            call("b", 2, &workspace, Command::redirect("b.txt", b"b".to_vec())),
+            call(
+                "a",
+                1,
+                &workspace,
+                Command::redirect("a.txt", b"a".to_vec()),
+            ),
+            call(
+                "b",
+                2,
+                &workspace,
+                Command::redirect("b.txt", b"b".to_vec()),
+            ),
         ];
         let (waves, probes) = schedule(&workspace, &calls).unwrap();
         assert_eq!(probes, 0, "disjoint targets need no swap test");
@@ -306,15 +318,22 @@ mod tests {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
         let calls = vec![
-            call("a", 1, &workspace, Command::redirect("x.txt", b"one".to_vec())),
-            call("b", 2, &workspace, Command::redirect("x.txt", b"two".to_vec())),
+            call(
+                "a",
+                1,
+                &workspace,
+                Command::redirect("x.txt", b"one".to_vec()),
+            ),
+            call(
+                "b",
+                2,
+                &workspace,
+                Command::redirect("x.txt", b"two".to_vec()),
+            ),
         ];
         let (waves, probes) = schedule(&workspace, &calls).unwrap();
         assert_eq!(probes, 1);
-        assert_eq!(
-            waves,
-            vec![vec!["a".to_string()], vec!["b".to_string()]]
-        );
+        assert_eq!(waves, vec![vec!["a".to_string()], vec!["b".to_string()]]);
     }
 
     #[test]
@@ -322,8 +341,18 @@ mod tests {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
         let calls = vec![
-            call("a", 1, &workspace, Command::redirect("x.txt", b"one".to_vec())),
-            call("b", 1, &workspace, Command::redirect("x.txt", b"two".to_vec())),
+            call(
+                "a",
+                1,
+                &workspace,
+                Command::redirect("x.txt", b"one".to_vec()),
+            ),
+            call(
+                "b",
+                1,
+                &workspace,
+                Command::redirect("x.txt", b"two".to_vec()),
+            ),
         ];
         match schedule(&workspace, &calls) {
             Err(OrderError::Conflict { left, right }) => {
@@ -373,10 +402,7 @@ mod tests {
         ];
         let (waves, probes) = schedule(&workspace, &calls).unwrap();
         assert_eq!(probes, 1);
-        assert_eq!(
-            waves,
-            vec![vec!["first".to_string(), "last".to_string()]]
-        );
+        assert_eq!(waves, vec![vec!["first".to_string(), "last".to_string()]]);
     }
 
     #[test]
@@ -412,7 +438,12 @@ mod tests {
         workspace.write_bytes("src.txt", b"body").unwrap();
         let calls = vec![
             call("move", 1, &workspace, Command::mv("src.txt", "dst.txt")),
-            call("write", 2, &workspace, Command::redirect("dst.txt", b"new".to_vec())),
+            call(
+                "write",
+                2,
+                &workspace,
+                Command::redirect("dst.txt", b"new".to_vec()),
+            ),
         ];
         let (waves, _) = schedule(&workspace, &calls).unwrap();
         assert_eq!(
@@ -429,7 +460,9 @@ mod tests {
         let workspace = FsWorkspace::open(&dir).unwrap();
         let mut seed = 0x2f6e_2b1d_u64;
         let mut random = || {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (seed >> 33) as usize
         };
 

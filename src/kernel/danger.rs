@@ -8,12 +8,28 @@ use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// 销毁目标。
+/// 危险授权目标。
+///
+/// 前三种是**对象**（能指到一个东西）；`Action` 是**动作**（指不到东西，
+/// 比如 `vacuum`、`git push`）——这类没有路径可绑，只能绑动词 + 实参。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DangerTarget {
-    Workspace { id: String },
-    HistoryRange { from_seq: u64, to_seq: u64 },
-    DataObject { kind: String, key: String },
+    Workspace {
+        id: String,
+    },
+    HistoryRange {
+        from_seq: u64,
+        to_seq: u64,
+    },
+    DataObject {
+        kind: String,
+        key: String,
+    },
+    /// 动作目标：审计里只留实参摘要，不留实参原文。
+    Action {
+        verb: String,
+        args: Vec<String>,
+    },
 }
 
 impl DangerTarget {
@@ -24,6 +40,20 @@ impl DangerTarget {
                 format!("history:{from_seq}..{to_seq}")
             }
             Self::DataObject { kind, key } => format!("object:{kind}:{key}"),
+            // 实参走摘要：审计不得夹带原文（可能含路径、引用名、令牌）。
+            Self::Action { verb, args } => {
+                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+                format!("action:{verb}#{}", digest_hex(&refs))
+            }
+        }
+    }
+
+    /// 人看的形态（含实参原文）——只用于风险清单展示，不落盘。
+    pub fn display(&self) -> String {
+        match self {
+            Self::Action { verb, args } if args.is_empty() => format!("action {verb}"),
+            Self::Action { verb, args } => format!("action {verb} {}", args.join(" ")),
+            other => other.wire(),
         }
     }
 }
@@ -173,6 +203,12 @@ pub fn draft_risk(request: &DangerRequest) -> RiskReport {
             Vec::new(),
             Vec::new(),
         ),
+        DangerTarget::Action { .. } => (
+            vec![request.target.display()],
+            vec!["no inverse: the action cannot be undone after it runs".into()],
+            Vec::new(),
+            vec!["files reachable from the action's arguments".into()],
+        ),
     };
     let summary_hash = digest_hex(&[
         &target_wire,
@@ -292,6 +328,26 @@ pub fn execute_destroy(auth: &DangerAuthorization, ctx: &DangerExecuteCtx<'_>) -
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "log_root required"))?;
             seal_history_range(log_root, *from_seq, *to_seq)
         }
+        // 动作没有通用执行体：授权通过后由动作自己的持有者执行，
+        // 执行前用 `authorize_action` 自查这张授权是否正好覆盖它。
+        DangerTarget::Action { .. } => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "action targets have no generic executor: call authorize_action, then let the action run",
+        )),
+    }
+}
+
+/// 动作执行前自查：这张授权是否**正好**覆盖这次动作。
+///
+/// 动词与实参全等比较，不做前缀/通配。对象类目标一律不匹配。
+pub fn authorize_action(auth: &DangerAuthorization, verb: &str, args: &[String]) -> io::Result<()> {
+    match &auth.request.target {
+        DangerTarget::Action {
+            verb: bound_verb,
+            args: bound_args,
+        } if bound_verb == verb && bound_args.as_slice() == args => Ok(()),
+        DangerTarget::Action { .. } => Err(denied("authorization does not cover this action")),
+        _ => Err(denied("authorization target is not an action")),
     }
 }
 
@@ -448,5 +504,83 @@ mod tests {
         let audit = audit_execution(&auth, true, "destroyed", None);
         assert!(!audit.wire_payload().contains("TOPSECRET"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    fn action_auth(verb: &str, args: &[&str]) -> DangerAuthorization {
+        let request = DangerRequest {
+            target: DangerTarget::Action {
+                verb: verb.to_string(),
+                args: args.iter().map(|a| a.to_string()).collect(),
+            },
+            requester: PermissionId::new("local").unwrap(),
+            reason: "gc demo".into(),
+        };
+        let risk = draft_risk(&request);
+        let commitment = Commitment {
+            modality: CommitmentModality::Typing,
+            utterance_digest: digest_hex(&["I authorize action", &risk.target_wire]),
+            bound_target_wire: risk.target_wire.clone(),
+            bound_summary_hash: risk.summary_hash.clone(),
+            expires_unix: now_unix() + 600,
+        };
+        verify_commitment(&request, &risk, &commitment, None).unwrap()
+    }
+
+    #[test]
+    fn green_action_target_binds_verb_and_args() {
+        let auth = action_auth("vacuum", &["data/sql"]);
+        assert!(authorize_action(&auth, "vacuum", &["data/sql".to_string()]).is_ok());
+        // 人看得到实参，落盘看不到
+        assert!(auth.request.target.display().contains("data/sql"));
+        assert!(!auth.request.target.wire().contains("data/sql"));
+        assert!(auth.risk.unrecoverable[0].contains("no inverse"));
+    }
+
+    #[test]
+    fn red_action_authorization_is_exact() {
+        let auth = action_auth("vacuum", &["data/sql"]);
+        assert!(authorize_action(&auth, "vacuum", &[]).is_err());
+        assert!(authorize_action(&auth, "git", &["vacuum".to_string()]).is_err());
+        assert!(authorize_action(
+            &auth,
+            "vacuum",
+            &["data/sql".to_string(), "extra".to_string()]
+        )
+        .is_err());
+        // 顺序也绑：换序即另一次动作
+        assert!(
+            authorize_action(&auth, "vacuum", &["sql".to_string(), "data".to_string()]).is_err()
+        );
+    }
+
+    #[test]
+    fn red_object_target_never_authorizes_an_action() {
+        let req = sample_request();
+        let risk = draft_risk(&req);
+        let commitment = Commitment {
+            modality: CommitmentModality::Typing,
+            utterance_digest: digest_hex(&["I authorize destroy", &risk.target_wire]),
+            bound_target_wire: risk.target_wire.clone(),
+            bound_summary_hash: risk.summary_hash.clone(),
+            expires_unix: now_unix() + 600,
+        };
+        let auth = verify_commitment(&req, &risk, &commitment, None).unwrap();
+        assert!(authorize_action(&auth, "vacuum", &[]).is_err());
+    }
+
+    #[test]
+    fn red_action_target_has_no_generic_executor() {
+        let auth = action_auth("vacuum", &[]);
+        let err = execute_destroy(
+            &auth,
+            &DangerExecuteCtx {
+                workspace_root: None,
+                object_path: None,
+                log_root: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+        assert!(err.to_string().contains("authorize_action"));
     }
 }

@@ -124,7 +124,8 @@ pub fn block_price(block: &Block) -> u64 {
     price(block.role, block.body.len())
 }
 
-/// 单对话字节预算截断用。多 session / prefix / batch 见 `reassay-model::greedy`（ADR-0023）。
+/// 单对话字节预算截断用。多 session / prefix / batch 在边车 `crates/reassay-model` 的
+/// `greedy` 里做——这里只负责单轮。
 pub fn greedy_choice(existing: &[Block], budget: u64, new_user_bytes: usize) -> DialogueChoice {
     let reuse = existing
         .iter()

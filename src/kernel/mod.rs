@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! Kernel
-//!   Registry / Auth / HLC / Danger‡
+//!   Services / Auth / HLC / Danger
 //!   Event / Reversibility
 //!   Validation / Time Travel
 //!            |
@@ -36,14 +36,14 @@ pub use compilers::{
     PreSubstitute,
 };
 pub use danger::{
-    audit_execution, draft_risk, execute_destroy, verify_commitment, Commitment,
+    audit_execution, authorize_action, draft_risk, execute_destroy, verify_commitment, Commitment,
     CommitmentModality, DangerAudit, DangerAuthorization, DangerExecuteCtx, DangerRequest,
     DangerTarget, RiskReport,
 };
 pub use event::{record_event, refuse_instruction_if_event_only, EventReceipt};
 pub use hlc::{HlcHub, HlcStamp};
 pub use query::{query_log, LogHit};
-pub use registry::{Role, Rights, Service, ServiceTable};
+pub use registry::{Rights, Role, Service, ServiceTable};
 pub use reverse::{
     check_instruction_pairs, check_log_reversibility, pair_well_formed, ReverseReport,
 };
@@ -322,8 +322,9 @@ mod tests {
         assert!(audit.ok);
         assert!(!ws.join("gone.txt").exists());
 
-        let p = pre_substitute(Lang::Go, "m.go", "package main", true, &[]).unwrap();
-        let intent = p.external_run.expect("go external run");
+        // 意图事件仍然可用（给还没有执行面的语言），只是预替换不再产出它：
+        // go/py/ts 现在都落成真的执行步骤了。
+        let intent = external_run_intent(Lang::Go, "m.go").expect("go external run");
         let receipt = k.emit_external_run(&intent).unwrap();
         assert!(receipt.seq >= 1);
         let _ = std::fs::remove_dir_all(log_root);

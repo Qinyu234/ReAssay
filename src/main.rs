@@ -1,4 +1,4 @@
-use reassay::capability::Caps;
+use reassay::capability::{Capability, Caps};
 use reassay::checkpoint;
 use reassay::complete;
 use reassay::engine::Engine;
@@ -191,23 +191,21 @@ fn run() -> io::Result<()> {
             Ok(())
         }
         [_, command, root, script] if command == "agent" || command == "mcp-run" => {
-            let source = fs::read_to_string(script)?;
-            let mut engine = Engine::open(root)?;
-            let report = mcp::run_script(&mut engine, &Caps::default_open(), &source)?;
-            for line in &report.log {
-                println!("{line}");
-            }
-            if let Some(stopped) = report.stopped_at {
-                println!("ok=false\tstopped_at={stopped}");
-                process::exit(1);
-            }
-            println!("ok=true");
-            Ok(())
+            run_script_cli(root, script, &[])
+        }
+        // 授予额外能力：`mcp-run <root> <script> net,rust`。
+        // 「一次授予」必须能被说出来，否则网络和界面在命令行走不通。
+        [_, command, root, script, grants] if command == "agent" || command == "mcp-run" => {
+            let extra: Vec<&str> = grants.split(',').map(str::trim).collect();
+            run_script_cli(root, script, &extra)
         }
         // 预编译：只看语法，不碰世界、不写链。
         [_, command, script] if command == "plan" => {
             let source = fs::read_to_string(script)?;
-            print!("{}", reassay::plan::render(&reassay::plan::compile(&source)?));
+            print!(
+                "{}",
+                reassay::plan::render(&reassay::plan::compile(&source)?)
+            );
             Ok(())
         }
         [_, command] if command == "tools" => {
@@ -218,11 +216,35 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script>\n       plan <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>"
+                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script> [net,rust,sql,model]\n       plan <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>"
             );
             process::exit(2);
         }
     }
+}
+
+/// 跑一份脚本。默认只开 `Fs` + `Exec`；额外能力要**显式说出**才授予
+/// （`net`、`rust`、`sql`、`model`）——「一次授予」得有个能敲的地方。
+fn run_script_cli(root: &str, script: &str, grants: &[&str]) -> io::Result<()> {
+    let source = fs::read_to_string(script)?;
+    let mut open = Caps::default_open().list().to_vec();
+    for grant in grants.iter().filter(|grant| !grant.is_empty()) {
+        let capability = Capability::parse(grant)?;
+        if !open.contains(&capability) {
+            open.push(capability);
+        }
+    }
+    let mut engine = Engine::open(root)?;
+    let report = mcp::run_script(&mut engine, &Caps::with(open), &source)?;
+    for line in &report.log {
+        println!("{line}");
+    }
+    if let Some(stopped) = report.stopped_at {
+        println!("ok=false\tstopped_at={stopped}");
+        process::exit(1);
+    }
+    println!("ok=true");
+    Ok(())
 }
 
 fn display_payload(value: &str) -> String {
