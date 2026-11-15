@@ -1,7 +1,7 @@
 use crate::schema::migrate_statements_pg;
 use crate::{body_instruction_sql, EventStore};
 use postgres::{Client, NoTls, Row};
-use reassay::record::Record;
+use reassay::record::{entry_hash, escape_field, Record, GENESIS_HASH};
 use reassay::sql_subset::SafeSql;
 use std::io;
 
@@ -219,14 +219,25 @@ impl EventStore for PgStore {
                 &[],
             )
             .map_err(pg_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|r| Record {
-                seq: r.get::<_, i64>(0) as u64,
-                kind: r.get(1),
-                payload: r.get(2),
-            })
-            .collect())
+        let mut out = Vec::with_capacity(rows.len());
+        let mut prev = GENESIS_HASH.to_string();
+        for r in rows {
+            let seq = r.get::<_, i64>(0) as u64;
+            let kind: String = r.get(1);
+            let payload: String = r.get(2);
+            let kind_e = escape_field(&kind);
+            let payload_e = escape_field(&payload);
+            let hash = entry_hash(seq, &prev, &kind_e, &payload_e);
+            out.push(Record {
+                seq,
+                prev_hash: prev.clone(),
+                hash: hash.clone(),
+                kind,
+                payload,
+            });
+            prev = hash;
+        }
+        Ok(out)
     }
 
     fn exec_safe_sql(

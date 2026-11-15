@@ -1,5 +1,9 @@
 # ADR-0015 build or reuse 决策
 
+> **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：STOP 列表中的「VM fork / 第二对象库」是历史决定；分叉/backtest 是 Event Sourcing 原生能力（Fowler 2005 multiple time-lines），当前顺序＝先投影（`reassay model`）再分叉，在投影通过冷启动续跑验收前冻结；STOP 的其余条目仍然有效（diff/trace 仪表盘、编排/HITL、第二运行时、渲染层等）。
+> ADR 是事后决定记录，正文保持原样。
+> **被 [0046](0046-three-views.md) 补充（2026-11-15）**：Assay/Edit/Brief 以「三个 fold_id、UI 零本地真相、全部记录」的新定义另记为设计记录；**不恢复** 0038 删除的旧渲染层，0038 的 STOP 条件未解除。本行不改变撤回决定。
+
 状态：accepted
 
 ## 背景

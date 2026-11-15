@@ -4,13 +4,15 @@
 #   pwsh -File scripts/check.ps1 -Slow      # 加上 Euler6 那三个 4032 步的用例
 #   pwsh -File scripts/check.ps1 -Full      # 加覆盖率与 CRAP 排序
 #   pwsh -File scripts/check.ps1 -Mutants   # 加变异测试（很慢）
+#   pwsh -File scripts/check.ps1 -Comments  # 只加注释 linter（有注释即失败）
 #
 # 默认串行执行：并行跑两套 `cargo test` 会争 target/ 里的锁，实测会把测试进程挂死。
 
 param(
     [switch]$Full,
     [switch]$Mutants,
-    [switch]$Slow
+    [switch]$Slow,
+    [switch]$Comments
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,6 +42,27 @@ function Step {
         $failures.Add("$Name : $($_.Exception.Message)") | Out-Null
         Write-Host "-- $Name FAILED: $($_.Exception.Message)" -ForegroundColor Red
     }
+}
+
+# WindowsApps 里的 python.exe 是商店存根，`--version` 都不返回；不能当成解释器。
+function Resolve-Python {
+    if ($env:REASSAY_PYTHON) { return $env:REASSAY_PYTHON }
+    foreach ($candidate in @('python', 'python3', 'py')) {
+        $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
+        if (-not $cmd -or $cmd.Source -like '*WindowsApps*') { continue }
+        $version = & $cmd.Source --version 2>&1
+        if ($LASTEXITCODE -eq 0 -and "$version" -match 'Python') { return $cmd.Source }
+    }
+    foreach ($pattern in @(
+        (Join-Path $env:USERPROFILE '.workbuddy\binaries\python\versions\*\python.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python*\python.exe')
+    )) {
+        foreach ($found in (Get-ChildItem -Path $pattern -ErrorAction SilentlyContinue | Sort-Object FullName -Descending)) {
+            $version = & $found.FullName --version 2>&1
+            if ($LASTEXITCODE -eq 0 -and "$version" -match 'Python') { return $found.FullName }
+        }
+    }
+    return $null
 }
 
 # 只查主包：两个边车 crate 是冻结的（`reassay-sql` 还有未提交的 WIP），
@@ -81,6 +104,16 @@ if ($Full) {
 
 if ($Mutants) {
     Step 'mutants' { & (Join-Path $PSScriptRoot 'mutants.ps1') }
+}
+
+# 注释 linter 是 opt-in：当前代码仍有注释，挂进默认门会让整套门直接红。
+# 真正执行删除用 `python scripts/strip_comments.py --apply`，见 --help。
+if ($Comments) {
+    Step 'comments (linter)' {
+        $py = Resolve-Python
+        if (-not $py) { throw 'no usable Python; set $env:REASSAY_PYTHON to an interpreter path' }
+        & $py (Join-Path $PSScriptRoot 'strip_comments.py') --check --root $root
+    }
 }
 
 Write-Host ''

@@ -1,20 +1,32 @@
 # 目标
 
-更新 2026-11-13。**目标重定向**：从「实现 agent 能力」改为「工作系统实验环境」。本文是当前执行目标的唯一权威；**功能排序见 [`02-priority.md`](02-priority.md)**；取舍见 [`adr/0015-build-or-reuse.md`](adr/0015-build-or-reuse.md)，A/B 靶心见 [`adr/0017-ab-target.md`](adr/0017-ab-target.md)；术语消歧 [`01-prd.md`](01-prd.md)。
+更新 2026-11-15。本文是当前执行目标的唯一权威；**只写目标、约束与 Non-goals**。机制真相见 [`contract.md`](contract.md)，术语消歧见 [`01-prd.md`](01-prd.md)，功能排序见 [`02-priority.md`](02-priority.md)，决定见 [`adr/README.md`](adr/README.md)。
 
 ## 唯一目标
 
-构建轻量、可控、可回溯的工作系统实验环境：使用者能自由构建、组合和比较不同的工作方式，不被既有 Agent Framework 的架构与扩展生态所限制。
+构建以 append-only 记录为唯一真相、视图纯派生、权限由 `can(op, V)` 判定的轻量单机工作系统实验环境；使用者能自由构建、组合、比较不同工作方式，不被既有 Agent Framework 的架构与扩展生态所限制。
 
 ## Goals
 
-**G1 A/B Testing First**：把不同工作策略、工具组合、执行方式当作可比较的实验对象；在相同或可控条件下运行不同方案，保留实验过程与结果。
-
-**G2 Sufficient Reversibility**：提供满足实际使用需求的历史记录、回退与重放；能检查过去的变化、恢复到适当的历史状态、在历史基础上开展新实验。够用即可，不以极致可逆为目标。
+**G1 A/B Testing First**：把不同工作策略、工具组合、执行方式当作可比较的实验对象，在相同或可控条件下运行、保留过程与结果。**当前策略性冻结**：架构动态性过强、厂商持续极端变更，比较对象不稳定；冻结不是能力缺口。解封前置＝投影（`reassay model` 落地并通过冷启动续跑验收，见 [`0045`](adr/0045-projection-first.md)）。
 
 **G3 Minimal Core, Maximum Construction Freedom**：核心保持最小，非必要的业务策略与功能交给外部注册与组合；尝试不同架构、执行策略、交互方式时无需不断修改核心。
 
 **G4 Compatibility and Controlled Extension**：优先复用成熟外部能力，同时控制系统自身的接口、依赖与扩展边界；避免扩展能力依赖不可控的上下游变化，不承担无法承担的长期兼容性维护责任。
+
+G2 已按裁定降级为约束（见下）；不新增 Goal，面单调。
+
+## 结构（不是 Goal）
+
+三层抽象（记录 → 视图 → 操作）是**结构，不是目标**：定义、推论、回测单位、记录形状、语法层与组件边界的唯一真相在 [`contract.md`](contract.md)；标准 ES + CQRS 对照与术语映射在 [`reference-es.md`](reference-es.md)；决定记录在 [`0045`](adr/0045-projection-first.md) / [`0048`](adr/0048-command-level-replay.md) / [`0049`](adr/0049-grammar-and-proof.md)。
+
+一句话口径：**回测单位＝`Command`，不重新执行程序**；三层借 **Event Sourcing + CQRS** 标准内核（写侧 append 到链、读侧 `fold` 纯派生投影，见 [`reference-es.md`](reference-es.md) §0），唯一自造一格＝`denial` 入链 + `can(op,V)` 作一等投影。
+
+## 约束（不是目标）
+
+**可逆性（原 G2）**：提供满足实际使用需求的历史记录、回退与重放；能检查过去的变化、恢复到适当的历史状态、在历史基础上开展新实验。够用即可，不以极致可逆为目标。**「可逆性从来不是问题」——它是约束条件，不是目标。**
+
+其余仍有效的约束：单机；无渲染层（[`0038`](adr/0038-delete-render-layer.md)）；不继承既有 Agent Framework；不引第二运行时；[`12-evaluation-criteria.md`](12-evaluation-criteria.md) 的 A1、Feature Restraint、删除优先。均不增列为 Goal。
 
 ## Non-goals
 
@@ -24,5 +36,10 @@
 4. 不是全自主 agent 平台：不以最大化自主性为目标；人的判断、控制与实验能力仍然重要。
 5. 不是抽象先行：不为了概念统一提前建立 View、Workflow、Task 或其他抽象层；没有实际消费者与需求时不增加基础设施。
 6. 不是功能完备：不重复实现已能可靠复用的成熟能力，除非它们无法满足系统的关键约束。
+7. 不自造 ES / CQRS 内核：唯一自造一格是 `denial` 入链 + `can(op,V)` 作一等投影。
+8. 不引入 CloudEvents / Aggregate / Saga / Process Manager、读写库物理分离及消息中间件。**CQRS 读写职责分离是本仓标准内核的一部分**（2026-11-15 修正，原「不引入 CQRS 双模型」已撤回；依据见 [`reference-es.md`](reference-es.md) §0）。
+9. 不把评分当定位：评分是可适配层，预设只有账单与时间；三禁（禁评分 / 胜负 / 自动选优）只在 [`0017`](adr/0017-ab-target.md) 的 A/B 靶心层。
+10. 不因单机简化条件而把多 model / 多人 / 多平台当范围外：单机无 model 只是当前简化条件，扩展只需账号管理 + 并发。
+11. 不做多设备 / 携带云端开发：用户 2026-11-15 明确「没有场景也没有设备」；不排期，且**不预留接口**（预留即造一份静态稿式真相，正是 `0038` 删掉的东西）。三类工作流的划分见 [`contract.md`](contract.md) §8。
 
-除此之外没有目标。Feature Restraint 是类似反目标的抑制规则，不增列为 Goal；其口径见 [`12-evaluation-criteria.md`](12-evaluation-criteria.md)。术语与三个 gate 见 [`01-prd.md`](01-prd.md)，功能排序见 [`02-priority.md`](02-priority.md)，执行顺序见 [`../ROADMAP.md`](../ROADMAP.md)。
+除此之外没有目标。Feature Restraint 是类似反目标的抑制规则，不增列为 Goal；其口径见 [`12-evaluation-criteria.md`](12-evaluation-criteria.md)。未决与缺口见 [`open-questions.md`](open-questions.md)，进度见 [`../ROADMAP.md`](../ROADMAP.md)。

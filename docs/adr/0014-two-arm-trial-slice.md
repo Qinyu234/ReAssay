@@ -1,5 +1,8 @@
 # ADR-0014 两臂比较切片（可撤实验）
 
+> **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：本文「代价：不覆盖…A/B backtest」一句把分叉/backtest 排除在外 → 分叉/backtest 是 ES 原生能力，该排除是历史决定；现以 0045 为准：先投影（`reassay model`）再分叉，A/B 属策略性冻结。
+> ADR 是事后决定记录，正文保持原样。
+
 状态：accepted
 
 ## 背景

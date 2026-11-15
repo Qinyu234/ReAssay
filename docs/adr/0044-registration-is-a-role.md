@@ -1,5 +1,10 @@
 # 0044 注册＝声明角色
 
+> **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：`Role`/`Rights` 从「权限来源」降级 → 仅为「入口身份检查」（防伪造来源）；真正的权限＝`can(op,V)`，「组件属于什么、注册条件是什么」不必回答。
+> `write_world` 运行时零消费、`source_id` 硬编码的现状不改（属实现层）。
+> ADR 是事后决定记录，正文保持原样。
+> **被 [0049](0049-grammar-and-proof.md) 补充（2026-11-15）**：严格注册的边界在 `driver 契约`（谁能被加载、能产哪些 kind、白名单、前像从哪来、是否引入塌缩源），`can(op,V)` 管「这一次操作能不能做」；两者都不把 `Role/Rights` 抬回权限来源。`crates/reassay-model/src/mcp_tools.rs` 的 JSON 加载 + 同名覆盖**不得算 kernel 注册**。
+
 - 状态：接受
 - 日期：2026-11-14
 - 相关：[`0030`](0030-kernel-meta-registry.md) · [`0033`](0033-kernel-zones-registry.md) · [`05-entities`](../05-entities.md)

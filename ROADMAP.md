@@ -1,18 +1,22 @@
 # ROADMAP
 
-更新 2026-11-14。**功能排序见 [`docs/02-priority.md`](docs/02-priority.md)**；本文只记进度。
+更新 2026-11-15。**功能排序见 [`docs/02-priority.md`](docs/02-priority.md)**；本文只记进度。
 
 ## 当前
 
 **T0b 机制已实现**（[`docs/02b-t0b-external-tools.md`](docs/02b-t0b-external-tools.md)、[`docs/06-tools.md`](docs/06-tools.md)）：八门工具（`git`/`cargo`/`go`/`node`/`python`/`java`/`curl`/`start`）全走「准入表 → 影子 → 差异合并」，网络出站一次授予 + 每次一条事件，界面落 `ui/open`。
 
-下一步是 T1 两臂（[`02-priority.md`](docs/02-priority.md)）与 git↔fs 映射表落 SQL 侧。
+下一步是 `reassay model` 投影切片（[`0045`](docs/adr/0045-projection-first.md)）：只读、纯函数派生 `V = fold(chain)`、不落新状态，四字段 `tip`/`world`/`verbs`/`denials` + 无逆元动词静态清单（砍 `plans`、降级 `irreversible`）；验收＝冷启动续跑——只用投影信息续跑，最终世界与单进程跑到底逐字节相同。**权限本轮不接 Engine**，只输出「可判 / 不可判」。
+
+口径补齐（2026-11-15）：回测单位＝`Command`、记录形状与塌缩原子化见 [`0048`](docs/adr/0048-command-level-replay.md)；语法层 / 形式化验证 / 组件边界与已知缺口见 [`0049`](docs/adr/0049-grammar-and-proof.md)。以上均为设计约束，不改变「当前」与「排期中」的排序。
 
 ## 排期中（未开工，按序）
 
-1. **`ripgrep over 内容寻址库`**——前置未满足：`objects/` 仍按路径命名。
-2. **git↔fs 映射表**——机制是影子差异，表只做归属与解释，落在 SQL 侧（[`02b`](docs/02b-t0b-external-tools.md)）。
-3. **影子成本**——每次外部命令 O(世界) 复制；要增量复制或写时复制。
+1. **投影 `reassay model`**——见「当前」；先投影，再分叉。
+2. **三段论接缝形状表**——model server / context worker / MCP（用户新义）＝ `CommandCompiler`；请求/工具面另称 MCP 请求面，含 `emits/records` 形状；PI 可能参考。投影验收后定，并发判定才有依据。
+3. **`ripgrep over 内容寻址库`**——前置未满足：`objects/` 仍按路径命名。
+4. **git↔fs 映射表**——机制是影子差异，表只做归属与解释，落在 SQL 侧（[`02b`](docs/02b-t0b-external-tools.md)）。
+5. **影子成本**——每次外部命令 O(世界) 复制；要增量复制或写时复制。
 
 ## 只做设计，不写实现
 
@@ -30,7 +34,16 @@ P1–P10 · Penguin 调研 · D1–D4 桌面与三脸 UI（2026-11-13 整层删�
 
 ## 冻结
 
-`model` 边车 · `pricing`/`greedy` · SQL 子集 · Euler6/account/session_ops · 渲染层（0038 已删，out of scope）。
+**解封前置一律＝投影通过冷启动续跑验收**（A/B 另需接缝形状表覆盖 `emits/records` 且连续不破）。
+
+| 项 | 现况 |
+|---|---|
+| A/B 两臂（T1） | 策略性冻结，非能力缺口（架构动态性过强、厂商极端变更、比较对象不稳定） |
+| 分叉 / backtest · [`0045`](docs/adr/0045-projection-first.md) 的 B（改写 [`0014`](docs/adr/0014-two-arm-trial-slice.md)/[`0015`](docs/adr/0015-build-or-reuse.md)） | 投影落地前冻结 |
+| 渲染层（UI/桌面壳/设计稿） | 旧层按 0038 已删且舍弃；新三视图见 [`0046`](docs/adr/0046-three-views.md)（设计记录，未排期） |
+| Warp 兼容接入 | 不拉代码、暂不接；方向只留「回 `(chain, first-difference, verify matched)`，不回分数」 |
+| `model` 边车 · `pricing`/`greedy` · SQL 子集 · Euler6/account/session_ops | 保持冻结，不在 T0 路径 |
+| 多设备 / 携带云端开发（第 4 类） | 不排期、不预留接口（无场景无设备；见 [`0049`](docs/adr/0049-grammar-and-proof.md)） |
 
 ## 质量
 

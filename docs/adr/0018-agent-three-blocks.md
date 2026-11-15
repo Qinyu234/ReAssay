@@ -1,5 +1,9 @@
 # ADR-0018 Agent 三块：compiler / model / mcp
 
+> **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：三块（Compiler/Model/MCP）的名词口径 → 以 0045 为准：对应用户三段论（model server / context worker / `CommandCompiler`），MCP 五义收敛为「请求面」；模型返回后处理用既有词 `CommandCompiler`，不另起名。
+> 三块是流水线位置，不是注册项。
+> ADR 是事后决定记录，正文保持原样。
+
 状态：accepted
 
 ## 背景

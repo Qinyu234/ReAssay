@@ -85,9 +85,23 @@ user/
 .reassay/
 
 # 本机 IDE / agent / 运行期垃圾（不入库）
+.workbuddy/
 .deep-copilot/
 .state/
 .vscode/
 extensions/
 /target/
 *.reassay/
+
+# --- ReAssay FS/SQL 默认保护（2026-11-15）---
+# 链与 world 是运行期真相，不是源码资产：上面的 user/、.reassay/、*.reassay/、
+# go/.world-*/ 等规则已把它们排除在版本控制外。绝不为了「备份」而提交这些目录，
+# 否则 checkout / merge 就成了第二份真相。配套 .gitattributes 保证链文件不被改写。
+#
+# 反向保证：脚本 / 工具定义 / 指令清单必须留在保护域内、且被版本控制跟踪。
+# 以下为显式契约（当前无父规则忽略这些路径），防止将来新增 ignore 规则时误吞。
+!scripts/
+!scripts/**
+!data/commands.json
+!data/fs/tools/
+!data/fs/tools/**

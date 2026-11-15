@@ -1,5 +1,8 @@
 # ADR-0022 轻量 MCP：message + 拦截式 bash 状态机
 
+> **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：MCP 在仓内曾有五义，当前收敛为「MCP＝请求/工具面」；模型返回后处理出 session/指令的位置用既有词 `CommandCompiler`。本文的「拦截式 bash→可逆 FS」是请求面语义，仍有效，但不得再用来指代三段论第三段。
+> ADR 是事后决定记录，正文保持原样。
+
 状态：accepted
 
 ## 背景

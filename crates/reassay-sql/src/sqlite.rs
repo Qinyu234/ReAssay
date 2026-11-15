@@ -1,6 +1,6 @@
 use crate::schema::migrate_statements_sqlite;
 use crate::{body_instruction_sql, EventStore};
-use reassay::record::Record;
+use reassay::record::{entry_hash, escape_field, Record, GENESIS_HASH};
 use reassay::sql_subset::{render, SafeSql};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::io;
@@ -231,16 +231,28 @@ impl EventStore for SqliteStore {
             .map_err(sqlite_err)?;
         let rows = stmt
             .query_map([], |r| {
-                Ok(Record {
-                    seq: r.get::<_, i64>(0)? as u64,
-                    kind: r.get(1)?,
-                    payload: r.get(2)?,
-                })
+                Ok((
+                    r.get::<_, i64>(0)? as u64,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
             })
             .map_err(sqlite_err)?;
         let mut out = Vec::new();
+        let mut prev = GENESIS_HASH.to_string();
         for row in rows {
-            out.push(row.map_err(sqlite_err)?);
+            let (seq, kind, payload) = row.map_err(sqlite_err)?;
+            let kind_e = escape_field(&kind);
+            let payload_e = escape_field(&payload);
+            let hash = entry_hash(seq, &prev, &kind_e, &payload_e);
+            out.push(Record {
+                seq,
+                prev_hash: prev.clone(),
+                hash: hash.clone(),
+                kind,
+                payload,
+            });
+            prev = hash;
         }
         Ok(out)
     }
