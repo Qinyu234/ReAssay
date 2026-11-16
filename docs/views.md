@@ -8,7 +8,7 @@
 
 舍弃的根由不是风格，是架构：旧层的真相在 CSS 与设计稿里（独立状态、可与应用不符）；新三视图的真相只在链里。
 
-**外部设计资产**：用户 2026-11-15 说明「现代 UI 设计原则与个人偏好」的成稿**不在本工作区**，本仓未检索到。需要时作为外部 fact 按版本注入（可换版本、可直接当 A/B 臂），不恢复 git `40ea10b`、不沿用 0035/0036/0037 视觉口径；原则只能是人拍板的一条 fact，不得做成自动 scorer（破 [`0017`](adr/0017-ab-target.md) 三禁、引入选优器）。见 [`contract.md`](contract.md) §8。
+**设计开发文档（2026-11-16 已入库）**：用户偏好 → [`ui-user-preferences.md`](ui-user-preferences.md)；现代前端（Modern Web Guidance）→ [`ui-modern-web.md`](ui-modern-web.md)。仍是人拍板的 fact（可换版本、可当 A/B 臂），**不得**做成自动 scorer（[`0017`](adr/0017-ab-target.md)）。不恢复 `40ea10b`、不沿用 0035/0036/0037。见 [`contract.md`](contract.md) §8。
 
 ## 2. 三个视图＝三个 fold_id
 

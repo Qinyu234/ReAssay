@@ -1,6 +1,10 @@
 # ReAssay Desktop
 
-Edit / Assay / Brief shell per [`../docs/views.md`](../docs/views.md). Brief = central node canvas + left params / right ops rails. UI holds no local truth — panes call the `reassay` kernel through Tauri commands.
+Edit / Assay / Brief shell per [`../docs/views.md`](../docs/views.md).
+
+Brief = central node canvas + left params / right ops rails. **Build mode** = module / architecture canvas (n8n-style dotted grid). **Runtime mode** = blockage highlights. UI holds no local truth — panes call the `reassay` kernel through Tauri commands.
+
+Frontend prefs: [`../docs/ui-user-preferences.md`](../docs/ui-user-preferences.md). Platform how-to: [`../docs/ui-modern-web.md`](../docs/ui-modern-web.md).
 
 ## Run
 
