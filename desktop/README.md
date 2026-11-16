@@ -1,6 +1,6 @@
 # ReAssay Desktop
 
-Edit / Assay / Brief shell per [`../docs/views.md`](../docs/views.md). UI holds no local truth — panes call the `reassay` kernel through Tauri commands.
+Edit / Assay / Brief shell per [`../docs/views.md`](../docs/views.md). Brief = central node canvas + left params / right ops rails. UI holds no local truth — panes call the `reassay` kernel through Tauri commands.
 
 ## Run
 

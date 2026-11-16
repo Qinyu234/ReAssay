@@ -246,8 +246,7 @@ pub enum Step {
         stmt: crate::sql_subset::SafeSql,
     },
     /// 该行无法成为指令（未知动词、自由 shell 构造、参数非法）。
-    /// 不在解析期否决整份脚本：按 bash 逐行语义，前序步已入链，
-    /// 执行到此才停并写 denial（ADR-0016）。
+    /// F08：[`admit_compiled`] 在跑之前整段编译失败（不写 denial）；解析仍可产出本变体。
     Unsupported {
         /// 源码 1 起算的行号（只用于报错定位）。
         line: usize,
@@ -1606,7 +1605,7 @@ fn parse_find(args: &[&str]) -> io::Result<Step> {
 }
 
 /// 外部工具的唯一解析口：**准入在编译期**。不在表里的，这一行就变成
-/// `Unsupported`（运行到此停并写 denial），不会等到跑起来才发现。
+/// `Unsupported`（F08：[`admit_compiled`] 整段编译失败，不写 denial）。
 ///
 /// `argv` 的形状由 [`Tool::argv_has_program`] 决定：一门工具一个程序时只装子命令，
 /// 一门工具跨多个程序时装「程序名 + 参数」。
@@ -2018,6 +2017,56 @@ pub fn run(engine: &mut Engine, caps: &Caps, steps: &[Step]) -> io::Result<RunRe
     run_planned(engine, caps, steps, "").map(|(report, _)| report)
 }
 
+/// F08：语法／不可表达形状＝**编译失败**。整段不跑、不写 denial；回去重写脚本。
+/// 运行期失败（缺文件、缺能力）不在此列。
+pub fn admit_compiled(steps: &[Step]) -> io::Result<()> {
+    if let Some((line, command, reason)) = first_unsupported(steps) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("compile failed at line {line} ({command}): {reason}; rewrite the script"),
+        ));
+    }
+    Ok(())
+}
+
+fn first_unsupported(steps: &[Step]) -> Option<(usize, String, String)> {
+    for step in steps {
+        match step {
+            Step::Unsupported {
+                line,
+                command,
+                reason,
+            } => {
+                return Some((*line, command.clone(), reason.clone()));
+            }
+            Step::If {
+                then_body,
+                else_body,
+                ..
+            } => {
+                if let Some(hit) = first_unsupported(then_body) {
+                    return Some(hit);
+                }
+                if let Some(hit) = first_unsupported(else_body) {
+                    return Some(hit);
+                }
+            }
+            Step::Pipe { source, .. } => {
+                if let Some(hit) = first_unsupported(std::slice::from_ref(source.as_ref())) {
+                    return Some(hit);
+                }
+            }
+            Step::Redirect { inner, .. } => {
+                if let Some(hit) = first_unsupported(std::slice::from_ref(inner.as_ref())) {
+                    return Some(hit);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// 同 [`run`]，并返回本次执行配发的**原子调用 id**（`{plan_id}:{ordinal}`），
 /// 供 [`crate::plan::PlanMap`] 归属；执行 seq 只留在链里，不进映射。
 pub fn run_planned(
@@ -2026,6 +2075,17 @@ pub fn run_planned(
     steps: &[Step],
     plan_id: &str,
 ) -> io::Result<(RunReport, Vec<String>)> {
+    // 编译不过＝整段失败：不执行前缀、不产 denial（F08）。
+    if let Err(error) = admit_compiled(steps) {
+        return Ok((
+            RunReport {
+                ok: false,
+                stopped_at: Some(0),
+                log: vec![format!("error\t{error}")],
+            },
+            Vec::new(),
+        ));
+    }
     let mut log = Vec::new();
     let mut calls = Vec::new();
     let mut ordinal = 0u64;
@@ -2562,12 +2622,12 @@ fn run_steps(
                 command,
                 reason,
             } => {
-                let seq = engine
-                    .record_denial(command, reason)
-                    .map_err(|e| (index, e))?;
+                // 正常路径应在 [`admit_compiled`] 拦下；此处不写 denial（F08）。
                 return Err((
                     index,
-                    invalid(&format!("line {line}: denied at {seq}: {reason}")),
+                    invalid(&format!(
+                        "line {line}: compile failed ({command}): {reason}; rewrite the script"
+                    )),
                 ));
             }
             Step::If {
@@ -4581,8 +4641,7 @@ mod tests {
         Ok(())
     }
 
-    /// 自由 shell 不再在解析期否决整份脚本，但绝不成为可执行步：
-    /// 整行降级为 `Unsupported`（`Err` 仅在结构错误如 `if` 不闭合时出现）。
+    /// 自由 shell 在解析期变成 `Unsupported`；F08 在 [`admit_compiled`]／[`run`] 整段拒跑。
     fn only_unsupported(script: &str) -> bool {
         match parse(script) {
             Err(_) => true,
@@ -4593,6 +4652,21 @@ mod tests {
                         .all(|step| matches!(step, Step::Unsupported { .. }))
             }
         }
+    }
+
+    #[test]
+    fn red_admit_compiled_rejects_unsupported_without_running() -> io::Result<()> {
+        let steps = parse("echo one > a.txt\necho hi; rm -rf .\n")?;
+        let err = admit_compiled(&steps).unwrap_err();
+        assert!(err.to_string().contains("compile failed"));
+        let (dir, state, mut engine) = temp_engine()?;
+        let report = run(&mut engine, &Caps::default_open(), &steps)?;
+        assert!(!report.ok);
+        assert_eq!(report.stopped_at, Some(0));
+        assert!(engine.workspace().snapshot()?.is_empty());
+        assert_eq!(engine.denial_count()?, 0);
+        cleanup(&[&dir, &state]);
+        Ok(())
     }
 
     #[test]

@@ -11,7 +11,7 @@
 
 1. **真相只在 event store**；UI / 投影 / 边车缓存可丢。  
 2. **叙事用标准词**：stored event / observation / denial / projection；仓内类型名 `StoredEvent` ≠ 标准 Command。  
-3. **不偷决**：F08↔0016、F09 延后、F15 wire、Brief 端口图 vs 线性 `plan`、B1 tip 断言 —— 见 [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)。  
+3. **不偷决**：F15 wire（G1–G5）、Brief D1（advance 是否写世界）仍开；已裁：F08 编译门、F09 path×op、tip＝信任 OS、plan＝端口图、F15 **组装松** —— 见 [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)。  
 4. **不借**：CloudEvents 信封、第二运行时、评分选优、把边车 HTTP 当链真相。  
 5. **PI**：只可借「少到还能工作的契约形状」作参照；禁止把 PI/Cordis 包层次拼成本仓结构（[`research/goal-industry-alignment.md`](research/goal-industry-alignment.md)）。
 

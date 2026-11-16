@@ -8,7 +8,9 @@
 
 **三段论接缝形状表（设计）已交付（2026-11-16）**：[`docs/seam-three-blocks.md`](docs/seam-three-blocks.md)——四段 `emits/records` + 可证伪「连续不破」判据；A/B **仍冻结**（设计≠实现验收）。
 
-**排期中三项已交付（2026-11-16）**：内容寻址 `objects/` + `objects-grep`；`tool_map`（git↔fs 归属）；影子 `cache/` 增量。验收 [`tests/roadmap_scheduled.rs`](tests/roadmap_scheduled.rs)。跳过项仍只在 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)。
+**排期中三项已交付（2026-11-16）**：内容寻址 `objects/` + `objects-grep`；`tool_map`（git↔fs 归属）；影子 `cache/` 增量。验收 [`tests/roadmap_scheduled.rs`](tests/roadmap_scheduled.rs)。
+
+**决策拍板（2026-11-16）**：见 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)——F08 `admit_compiled`；F09 `acl`；磁盘信任 OS；F15 组装松；F16–F18；plan＝端口图；废止「fact 崩塌」。Brief 构建／运行双态已落桌面壳。
 
 F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产物仍有效：Goal 确认 · [`docs/research/goal-industry-alignment.md`](docs/research/goal-industry-alignment.md) · [`docs/02-priority.md`](docs/02-priority.md) · [`docs/features.md`](docs/features.md) §2.5。
 

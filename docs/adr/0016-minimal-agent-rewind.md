@@ -1,6 +1,8 @@
 # ADR-0016 最小 agent 与够用回溯
 
 > **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+>
+> **被 F08 修正（2026-11-16）**：决定第 1 条「非法行 fail-closed 停在该步、已成功步留在 monitor」**不再覆盖语法／不可表达形状**。语法层＝编译失败整段不跑、不写 denial（[`../features.md`](../features.md) F08；[`../decision-plan-build-reuse.md`](../decision-plan-build-reuse.md)）。运行期失败（缺文件等）仍可停在该步并保留前缀。
 
 状态：accepted
 

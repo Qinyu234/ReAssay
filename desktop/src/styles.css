@@ -427,29 +427,160 @@ button.action.danger {
   font-size: 0.78rem;
 }
 
-/* —— Brief: n8n-like node canvas —— */
+/* —— Brief: central canvas + peripheral rails —— */
 #brief {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto 1fr;
   height: 100%;
   background: #0f1115;
-  padding: 0.85rem 1rem 0.75rem;
+  padding: 0;
   overflow: hidden;
 }
 
-#brief > h2,
-#brief > .lede,
-#brief > .actions {
+.brief-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-end;
+  padding: 0.75rem 1rem 0.55rem;
+  border-bottom: 1px solid var(--line);
   flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.brief-mode {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.brief-mode button {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 0.35rem 0.75rem;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.brief-mode button[aria-selected="true"] {
+  background: #1e2636;
+  color: var(--ink);
+}
+
+.brief-top h2 {
+  margin: 0;
+}
+
+.brief-top .lede {
+  margin: 0.25rem 0 0;
+  max-width: 42rem;
+}
+
+.brief-top .status {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-align: right;
+  max-width: 18rem;
+}
+
+.brief-shell {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 240px;
+  min-height: 0;
+  height: 100%;
+}
+
+.brief-rail {
+  padding: 0.85rem 0.85rem 1rem;
+  border-right: 1px solid var(--line);
+  background: #12151c;
+  overflow: auto;
+}
+
+.brief-rail-right {
+  border-right: 0;
+  border-left: 1px solid var(--line);
+}
+
+.brief-rail h3 {
+  margin: 0 0 0.75rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.brief-rail label {
+  display: block;
+  margin: 0.65rem 0 0.3rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.brief-rail input,
+.brief-rail select {
+  width: 100%;
+  background: #1a2030;
+  border: 1px solid #3a4250;
+  color: var(--ink);
+  padding: 0.4rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  border-radius: 4px;
+}
+
+.rail-note {
+  margin: 0.85rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.brief-ops {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+}
+
+.brief-inspect {
+  margin: 0.9rem 0 0;
+  padding: 0.55rem 0.6rem;
+  background: #0c0f14;
+  border: 1px solid #2a3140;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: #9aa3b2;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.brief-center {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  min-height: 0;
+}
+
+.brief-toolbar {
+  display: flex;
+  gap: 0.45rem;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  background: #10141c;
 }
 
 .n8n-canvas {
   position: relative;
-  flex: 1;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 4px;
   background-color: #141820;
   background-image: radial-gradient(var(--n8n-dot) 1px, transparent 1px);
   background-size: 18px 18px;
@@ -485,10 +616,30 @@ button.action.danger {
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   color: var(--ink);
+  cursor: pointer;
 }
 
 .n8n-node.tip {
   border-color: var(--teal);
+}
+
+.n8n-node.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.n8n-node.blocked {
+  border-color: #d08770;
+  box-shadow: 0 0 0 1px #d08770, 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.n8n-node.blocked .head .dot {
+  background: #d08770;
+}
+
+.brief-shell[data-mode="build"] .n8n-canvas {
+  /* denser n8n-like dotted grid for design */
+  background-size: 14px 14px;
 }
 
 .n8n-node .head {
@@ -544,6 +695,21 @@ button.action.danger {
   background: var(--teal);
 }
 
-#brief-status {
-  margin-top: 0.55rem;
+@media (max-width: 960px) {
+  .brief-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(280px, 1fr) auto;
+  }
+
+  .brief-rail {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    max-height: 11rem;
+  }
+
+  .brief-rail-right {
+    border-left: 0;
+    border-bottom: 0;
+    border-top: 1px solid var(--line);
+  }
 }

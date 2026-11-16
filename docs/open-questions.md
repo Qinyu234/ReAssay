@@ -26,7 +26,7 @@ A5 此前只记为观点，不是方案：`specs/append.tla`，`chain/tip/pendin
 | # | 未决或前置 | 来源 |
 |---|---|---|
 | B1 | **另一条臂的 stored-event 序列如何被引用为链上对象**（换配置＝换 stored-event 序列本身，分叉起点须可复现）。比较对象仍是 (path, bytes) 字节首差，不扩到「定义图＋执行记录＋受保护内容」三层 | [`0046 未决②`](adr/0046-three-views.md)、[`0047 未决④`](adr/0047-equivalence-and-observation.md)、[`0048 §1`](adr/0048-command-level-replay.md) |
-| B2 | **本仓口径下唯一实质前置**：`inverse` 生成时前像须取 `fold(tip)` 派生快照而非当下真实盘（现为 `inverse(&self, workspace)` 从盘上现算）；链上已落盘的逆元值自足，风险只在生成时刻。修法＝append 时断言 `workspace.snapshot() == reconstruct_world_through(tip)` | [`0047 未决③`](adr/0047-equivalence-and-observation.md)、[`0048 §2`](adr/0048-command-level-replay.md) |
+| B2 | tip／盘一致断言：**STOP**——用户裁「磁盘修改信任 OS 内核拦截」，本仓不做断言 | [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) |
 | B3 | `trial::first_difference` 二值与 `incomparable` 的缺口 | [`0047 §8`](adr/0047-equivalence-and-observation.md) |
 
 已退出本仓范围、不再作为未决：「可记录读接口形状」「外部返回值绑定粒度」随程序级回测退出；[`0047`](adr/0047-equivalence-and-observation.md) §2–§6 保留为程序级回测分析。
@@ -42,7 +42,7 @@ A5 此前只记为观点，不是方案：`specs/append.tla`，`chain/tip/pendin
 
 | # | 未决 | 来源 |
 |---|---|---|
-| D1 | Brief 的「推进」是否写受保护内容、逆元是什么 | [`0046 未决①`](adr/0046-three-views.md) |
+| D1 | Brief「推进」是否写受保护内容、逆元是什么（构建／运行双态与端口图画布**已裁**；推进写盘仍待裁） | [`0046 未决①`](adr/0046-three-views.md)；[`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) |
 | D2 | 行级指令 `Edit` 与视图 `Edit` 同名消歧（`04-implementation-notes.md:27`） | [`0046 未决③`](adr/0046-three-views.md) |
 | D3 | `Incomparable(Missing[])` 与 `reassay model` 四字段投影的合并方式 | [`0046 未决④`](adr/0046-three-views.md) |
 
@@ -84,7 +84,7 @@ A5 此前只记为观点，不是方案：`specs/append.tla`，`chain/tip/pendin
 | # | 未决 | 来源 |
 |---|---|---|
 | G1 | 检查点**声明的载体与格式**：是链上对象、task 定义的字段、还是独立记录 kind | 用户 2026-11-15 口径；[`features.md`](features.md) F15 |
-| G2 | 检查点的**粒度**：每条指令 / 每段 pipeline / 每个塌缩 fact / 每个端口条件 | 同上；与 [`contract.md`](contract.md) §5–§6 相邻 |
+| G2 | 检查点的**粒度**：每条指令 / 每段 pipeline / 每个**监测点** / 每个端口条件（不作「fact 崩塌」口径） | 同上；与 [`contract.md`](contract.md) §5–§6 相邻；F11 已改监测点选择 |
 | G3 | 「**全脚本**」的枚举口径：路径集合如何界定；编译产物、外部工具脚本算不算（与 H 组交界） | 同上 |
 | G4 | task 作为链上对象与**上文 B1**「另一条臂的 stored-event 序列如何引用为链上对象」的最终关系。**本条不消解 B1**：F15 提供的是注册与校验，不是臂序列形状的判决 | 本文 B1、[`0046 未决②`](adr/0046-three-views.md) |
 | G5 | 注册失败时是拒 append 并记 `denial`，还是编译期 / 入口期失败 | 与 A4 同形，但作用域是 task 注册；[`contract.md`](contract.md) §7 |

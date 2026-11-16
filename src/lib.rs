@@ -14,6 +14,7 @@
 //! REUSE 契约旁侧：见 [`REUSE.md`](REUSE.md) 与各 `*.reuse/`（0015）。
 
 pub mod account;
+pub mod acl;
 pub mod capability;
 pub mod checkpoint;
 pub mod complete;

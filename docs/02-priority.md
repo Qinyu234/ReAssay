@@ -58,7 +58,7 @@ F07 于 2026-11-16 **交付**：`projection::compare` / `reassay compare`；缺�
 
 ## 当前第一顺位
 
-ROADMAP「排期中」原三项（CAS/objects-grep、tool_map、影子增量）**已交付**。未跳过且已裁定的实现缺口清零；余下只在 [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) 跳过/待裁，或「冻结」表。排序权威句与 A/B 闸门不变。
+ROADMAP「排期中」原三项已交付。拍板见 [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)：F08／F09 已对齐代码；磁盘信任 OS；F15 **组装松**；F16–F18；plan＝端口图。F15 wire／A/B 仍冻结。排序权威句与 A/B 策略冻结不变。
 
 ## T1 两臂：策略性冻结
 

@@ -126,7 +126,8 @@ fn red_absolute_paths_are_refused() {
 }
 
 #[test]
-fn red_free_shell_forms_are_denied() {
+fn red_free_shell_forms_are_compile_failures() {
+    // F08：自由 shell 形＝编译不过；整段不跑、不写 denial。
     for (index, script) in [
         "echo hi; rm -rf .",
         "echo $(id)",
@@ -146,8 +147,17 @@ fn red_free_shell_forms_are_denied() {
         let report = run_script(&mut engine, &caps, script).unwrap();
         assert!(!report.ok, "{script:?} must not succeed: {:?}", report.log);
         assert!(
-            denials(&engine) >= 1,
-            "{script:?} must leave a denial record: {:?}",
+            report
+                .log
+                .iter()
+                .any(|line| line.contains("compile failed")),
+            "{script:?} must fail at compile: {:?}",
+            report.log
+        );
+        assert_eq!(
+            denials(&engine),
+            0,
+            "{script:?} must not leave a denial (F08): {:?}",
             report.log
         );
         assert!(engine.workspace().snapshot().unwrap().is_empty());
@@ -158,28 +168,34 @@ fn red_free_shell_forms_are_denied() {
 
 #[test]
 fn red_unpaid_tools_are_denied_and_recorded() {
-    for (index, script) in [
-        // `git push` 改写远端历史：没有逆元，就算给了 Net 也拒。
-        "git push --force origin main\n",
-        // `curl` 是出站：没有 Net 不执行。
-        "curl https://example.com/\n",
-        // 未登记的程序不是「没实现」，是拒绝。
-        "make all\n",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let caps = open_caps_from_list(&["fs"]).unwrap();
-        let (dir, mut engine) = temp_engine(&format!("tool-{index}"));
-        let report = run_script(&mut engine, &caps, script).unwrap();
-        assert!(!report.ok, "{script:?} must not run: {:?}", report.log);
-        assert!(
-            denials(&engine) >= 1,
-            "{script:?} must leave a denial record: {:?}",
-            report.log
-        );
-        cleanup(&dir);
-    }
+    // 能力／策略拒（有逆元边界）仍记 denial；未登记动词＝F08 编译失败不记 denial。
+    let caps = open_caps_from_list(&["fs"]).unwrap();
+
+    let (dir, mut engine) = temp_engine("tool-git");
+    let report = run_script(&mut engine, &caps, "git push --force origin main\n").unwrap();
+    assert!(!report.ok);
+    assert!(denials(&engine) >= 1, "{:?}", report.log);
+    cleanup(&dir);
+
+    let (dir, mut engine) = temp_engine("tool-curl");
+    let report = run_script(&mut engine, &caps, "curl https://example.com/\n").unwrap();
+    assert!(!report.ok);
+    assert!(denials(&engine) >= 1, "{:?}", report.log);
+    cleanup(&dir);
+
+    let (dir, mut engine) = temp_engine("tool-make");
+    let report = run_script(&mut engine, &caps, "make all\n").unwrap();
+    assert!(!report.ok);
+    assert!(
+        report
+            .log
+            .iter()
+            .any(|line| line.contains("compile failed")),
+        "{:?}",
+        report.log
+    );
+    assert_eq!(denials(&engine), 0, "unknown verb is F08, not F03");
+    cleanup(&dir);
 }
 
 /// `tee a b` 里 b 越界：a 已经写了（bash 也是先写到的算数），b 与外面都不留。
@@ -211,7 +227,8 @@ fn red_deep_and_long_paths_are_refused() {
 }
 
 #[test]
-fn red_a_denied_line_does_not_roll_back_the_good_lines_before_it() {
+fn red_compile_failure_runs_nothing_before_bad_syntax() {
+    // F08：含自由 shell 的脚本编译失败 → 前面合法行也不执行。
     let caps = open_caps_from_list(&["fs"]).unwrap();
     let (dir, mut engine) = temp_engine("after-denial");
     let report = run_script(
@@ -221,14 +238,20 @@ fn red_a_denied_line_does_not_roll_back_the_good_lines_before_it() {
     )
     .unwrap();
     assert!(!report.ok);
-    assert_eq!(report.stopped_at, Some(1));
-    let world = engine.workspace().snapshot().unwrap();
-    assert_eq!(world.len(), 1, "{world:?}");
-    assert_eq!(
-        String::from_utf8(world.get("a.txt").unwrap().clone()).unwrap(),
-        "one\n"
+    assert_eq!(report.stopped_at, Some(0));
+    assert!(
+        report
+            .log
+            .iter()
+            .any(|line| line.contains("compile failed")),
+        "{:?}",
+        report.log
     );
-    assert_eq!(denials(&engine), 1);
+    assert!(
+        engine.workspace().snapshot().unwrap().is_empty(),
+        "compile failure must not apply a prefix"
+    );
+    assert_eq!(denials(&engine), 0);
     assert!(engine.verify().unwrap().matched);
     cleanup(&dir);
 }

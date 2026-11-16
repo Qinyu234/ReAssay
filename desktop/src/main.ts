@@ -116,13 +116,46 @@ app.innerHTML = `
   </section>
 
   <section id="brief" class="pane" role="tabpanel" hidden>
-    <h2>Brief</h2>
-    <p class="lede">n8n-shaped canvas: modules with trigger/end ports; edges = condition handoff. Graph is fold(chain) only — never persisted as UI state.</p>
-    <div class="actions">
-      <button type="button" class="action primary" id="btn-brief-refresh">Refresh fold</button>
+    <header class="brief-top">
+      <div>
+        <h2>Brief</h2>
+        <p class="lede" id="brief-lede">构建态：在点状网格上做模块／架构设计。运行态：看阻塞落在哪。</p>
+      </div>
+      <div class="brief-mode" role="tablist" aria-label="Brief 态">
+        <button type="button" data-brief-mode="build" aria-selected="true">构建</button>
+        <button type="button" data-brief-mode="runtime" aria-selected="false">运行</button>
+      </div>
+      <div class="status" id="brief-status"></div>
+    </header>
+    <div class="brief-shell" data-mode="build">
+      <aside class="brief-rail brief-rail-left" aria-label="Brief 调参">
+        <h3>调参</h3>
+        <label for="brief-filter">节点过滤</label>
+        <input id="brief-filter" placeholder="kind / seq / 关键字" />
+        <label for="brief-layout">布局</label>
+        <select id="brief-layout">
+          <option value="linear" selected>链序（过渡）</option>
+          <option value="compact">紧凑</option>
+        </select>
+        <p class="rail-note" id="brief-rail-note">构建：网格上摆模块与端口。调参不写链。</p>
+      </aside>
+      <div class="brief-center">
+        <div class="brief-toolbar">
+          <button type="button" class="action primary" id="btn-brief-refresh">刷新 fold</button>
+          <button type="button" class="action" id="btn-brief-fit" disabled title="占位：适应画布">适应画布</button>
+        </div>
+        <div class="n8n-canvas" id="brief-canvas"></div>
+      </div>
+      <aside class="brief-rail brief-rail-right" aria-label="Brief 操作">
+        <h3 id="brief-ops-title">设计</h3>
+        <p class="rail-note" id="brief-selection">未选中模块。点画布节点查看端口与说明。</p>
+        <div id="brief-ops" class="brief-ops" hidden>
+          <button type="button" class="action" id="btn-brief-retry" disabled title="运行态：重试写链未裁">重试（待裁）</button>
+          <button type="button" class="action" id="btn-brief-advance" disabled title="推进写盘未裁（D1）">推进（待裁）</button>
+        </div>
+        <pre class="brief-inspect" id="brief-inspect"></pre>
+      </aside>
     </div>
-    <div class="n8n-canvas" id="brief-canvas"></div>
-    <div class="status" id="brief-status"></div>
   </section>
 `;
 
@@ -137,7 +170,57 @@ const marginNotes = $("#margin-notes");
 const evidenceStream = $("#evidence-stream");
 const briefCanvas = $("#brief-canvas");
 const briefStatus = $("#brief-status");
+const briefFilter = $("#brief-filter") as HTMLInputElement;
+const briefLayout = $("#brief-layout") as HTMLSelectElement;
+const briefSelection = $("#brief-selection");
+const briefOps = $("#brief-ops");
+const briefInspect = $("#brief-inspect");
 const compareRight = $("#compare-right") as HTMLInputElement;
+
+type BriefItem = {
+  seq: number;
+  kind: string;
+  payload: string;
+  tip: boolean;
+};
+
+let briefItems: BriefItem[] = [];
+let briefSelectedSeq: number | null = null;
+let briefMode: "build" | "runtime" = "build";
+
+const briefLede = $("#brief-lede");
+const briefRailNote = $("#brief-rail-note");
+const briefOpsTitle = $("#brief-ops-title");
+const briefShell = $(".brief-shell");
+
+function setBriefMode(mode: "build" | "runtime") {
+  briefMode = mode;
+  briefShell.dataset.mode = mode;
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-brief-mode]")) {
+    btn.setAttribute("aria-selected", String(btn.dataset.briefMode === mode));
+  }
+  if (mode === "build") {
+    briefLede.textContent =
+      "构建态：点状网格上做模块／架构／瓶装式设计（参照 n8n）。图是 fold，不是本地工程文件。";
+    briefRailNote.textContent = "构建：摆模块与端口。调参只影响投影，不写链。";
+    briefOpsTitle.textContent = "设计";
+  } else {
+    briefLede.textContent =
+      "运行态：同一画布上看阻塞落在哪一模块／边上。不另存第二真相。";
+    briefRailNote.textContent = "运行：过滤阻塞与证据。调参不写链。";
+    briefOpsTitle.textContent = "阻塞／操作";
+  }
+  renderBriefCanvas();
+}
+
+for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-brief-mode]")) {
+  btn.addEventListener("click", () => {
+    const mode = btn.dataset.briefMode;
+    if (mode === "build" || mode === "runtime") {
+      setBriefMode(mode);
+    }
+  });
+}
 
 function $(selector: string): HTMLElement {
   const el = document.querySelector(selector);
@@ -538,6 +621,111 @@ $("#btn-pick-right").addEventListener("click", async () => {
   }
 });
 
+function filteredBriefItems(): BriefItem[] {
+  const q = briefFilter.value.trim().toLowerCase();
+  if (!q) {
+    return briefItems;
+  }
+  return briefItems.filter(
+    (item) =>
+      item.kind.toLowerCase().includes(q) ||
+      String(item.seq).includes(q) ||
+      item.payload.toLowerCase().includes(q),
+  );
+}
+
+function selectBriefNode(seq: number | null) {
+  briefSelectedSeq = seq;
+  const item = briefItems.find((n) => n.seq === seq) ?? null;
+  for (const node of briefCanvas.querySelectorAll(".n8n-node")) {
+    const el = node as HTMLElement;
+    el.classList.toggle("selected", Number(el.dataset.seq) === seq);
+  }
+  if (!item) {
+    briefSelection.textContent =
+      "未选中节点。点画布上的模块查看详情与可执行操作。";
+    briefOps.hidden = true;
+    briefInspect.textContent = "";
+    return;
+  }
+  briefSelection.textContent = item.tip
+    ? `已选 tip · seq ${item.seq}`
+    : `已选 ${item.kind} · seq ${item.seq}`;
+  briefOps.hidden = false;
+  briefInspect.textContent = item.payload;
+}
+
+function renderBriefCanvas() {
+  const items = filteredBriefItems();
+  const compact = briefLayout.value === "compact";
+  const dx = compact ? 168 : 220;
+  const nodeW = compact ? 140 : 180;
+  const stageW = Math.max(640, 120 + Math.max(items.length, 1) * dx);
+  const stageH = Math.max(briefCanvas.clientHeight || 0, 420);
+  const y = Math.max(96, Math.floor(stageH / 2) - 52);
+  const x0 = 48;
+
+  briefCanvas.innerHTML = "";
+  const stage = document.createElement("div");
+  stage.className = "n8n-stage";
+  stage.style.width = `${stageW}px`;
+  stage.style.height = `${stageH}px`;
+
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "n8n-wires");
+  svg.setAttribute("viewBox", `0 0 ${stageW} ${stageH}`);
+  svg.setAttribute("width", String(stageW));
+  svg.setAttribute("height", String(stageH));
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const x = x0 + i * dx;
+    const node = document.createElement("div");
+      node.className = item.tip ? "n8n-node tip" : "n8n-node";
+    if (briefMode === "runtime" && !item.tip && i === items.length - 1) {
+      node.classList.add("blocked");
+    }
+    if (item.seq === briefSelectedSeq) {
+      node.classList.add("selected");
+    }
+    node.dataset.seq = String(item.seq);
+    node.style.left = `${x}px`;
+    node.style.top = `${y}px`;
+    node.style.width = `${nodeW}px`;
+    const title = item.tip ? "tip" : `${item.kind} · ${item.seq}`;
+    node.innerHTML = `
+      <span class="port in" aria-hidden="true"></span>
+      <div class="head"><span class="dot"></span>${escapeHtml(title)}</div>
+      <div class="body">${escapeHtml(item.payload)}</div>
+      <span class="port out" aria-hidden="true"></span>
+    `;
+    node.addEventListener("click", () => selectBriefNode(item.seq));
+    stage.appendChild(node);
+
+    if (i > 0) {
+      const x1 = x0 + (i - 1) * dx + nodeW;
+      const x2 = x;
+      const mid = (x1 + x2) / 2;
+      const cy = y + 52;
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute(
+        "d",
+        `M ${x1} ${cy} C ${mid} ${cy}, ${mid} ${cy}, ${x2} ${cy}`,
+      );
+      svg.appendChild(path);
+    }
+  }
+
+  stage.appendChild(svg);
+  briefCanvas.appendChild(stage);
+  if (
+    briefSelectedSeq !== null &&
+    !items.some((item) => item.seq === briefSelectedSeq)
+  ) {
+    selectBriefNode(null);
+  }
+}
+
 async function refreshBrief() {
   try {
     const root = requireRoot();
@@ -547,66 +735,16 @@ async function refreshBrief() {
       note: string;
     }>("brief_snapshot", { root });
 
-    const items = [
+    briefItems = [
       {
         seq: snap.tip.seq,
         kind: "tip",
         payload: `seq ${snap.tip.seq}\n${snap.tip.hash}`,
         tip: true,
       },
-      ...snap.nodes.slice(0, 8).map((n) => ({ ...n, tip: false })),
+      ...snap.nodes.slice(0, 12).map((n) => ({ ...n, tip: false })),
     ];
-
-    const stageW = Math.max(960, 120 + items.length * 220);
-    const stageH = 420;
-    const y = 150;
-    const x0 = 48;
-    const dx = 220;
-
-    briefCanvas.innerHTML = "";
-    const stage = document.createElement("div");
-    stage.className = "n8n-stage";
-    stage.style.width = `${stageW}px`;
-    stage.style.height = `${stageH}px`;
-
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("class", "n8n-wires");
-    svg.setAttribute("viewBox", `0 0 ${stageW} ${stageH}`);
-    svg.setAttribute("width", String(stageW));
-    svg.setAttribute("height", String(stageH));
-
-    for (let i = 0; i < items.length; i += 1) {
-      const item = items[i];
-      const x = x0 + i * dx;
-      const node = document.createElement("div");
-      node.className = item.tip ? "n8n-node tip" : "n8n-node";
-      node.style.left = `${x}px`;
-      node.style.top = `${y}px`;
-      const title = item.tip ? "tip" : `${item.kind} · ${item.seq}`;
-      node.innerHTML = `
-        <span class="port in" aria-hidden="true"></span>
-        <div class="head"><span class="dot"></span>${escapeHtml(title)}</div>
-        <div class="body">${escapeHtml(item.payload)}</div>
-        <span class="port out" aria-hidden="true"></span>
-      `;
-      stage.appendChild(node);
-
-      if (i > 0) {
-        const x1 = x0 + (i - 1) * dx + 180;
-        const x2 = x;
-        const mid = (x1 + x2) / 2;
-        const cy = y + 52;
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        path.setAttribute(
-          "d",
-          `M ${x1} ${cy} C ${mid} ${cy}, ${mid} ${cy}, ${x2} ${cy}`,
-        );
-        svg.appendChild(path);
-      }
-    }
-
-    stage.appendChild(svg);
-    briefCanvas.appendChild(stage);
+    renderBriefCanvas();
     briefStatus.textContent = snap.note;
   } catch (err) {
     briefStatus.textContent = String(err);
@@ -616,6 +754,8 @@ async function refreshBrief() {
 $("#btn-brief-refresh").addEventListener("click", () => {
   void refreshBrief();
 });
+briefFilter.addEventListener("input", () => renderBriefCanvas());
+briefLayout.addEventListener("change", () => renderBriefCanvas());
 
 document.addEventListener("keydown", (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
