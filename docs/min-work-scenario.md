@@ -24,6 +24,10 @@
 | Context／Model／Command | 既有三块；streaming／截断延后 |
 | 主机密文名 | `acl::is_secret_path`（non-root 拒读写） |
 
+## 验证工具（比夹具更重要）
+
+每语开发重心＝**验证工具构建**（共性 + 分语适配）。mut／fuzz／CRAP、形式化、bit、staging、lint 纪律、注册脚本预编译、**基础检查点≈性能（与机制同形）**——判决见 [`lang-verify-toolkit.md`](lang-verify-toolkit.md)。本情景**只定形**：主机门 REUSE；分语执行器／F15 wire／五语预编译补全 **不开工**。
+
 ## 验收
 
 - `tests/min_work_scenario.rs`：记忆／ABI 符号／command 路由（ABI＝已有薄面，**不做混合调用**）。

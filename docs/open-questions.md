@@ -84,7 +84,7 @@ A5 此前只记为观点，不是方案：`specs/append.tla`，`chain/tip/pendin
 | # | 未决 | 来源 |
 |---|---|---|
 | G1 | 检查点**声明的载体与格式**：是链上对象、task 定义的字段、还是独立记录 kind | 用户 2026-11-15 口径；[`features.md`](features.md) F15 |
-| G2 | 检查点的**粒度**：每条指令 / 每段 pipeline / 每个**监测点** / 每个端口条件（不作「fact 崩塌」口径） | 同上；与 [`contract.md`](contract.md) §5–§6 相邻；F11 已改监测点选择 |
+| G2 | 检查点的**粒度**：每条指令 / 每段 pipeline / 每个**监测点** / 每个端口条件（不作「fact 崩塌」口径）。用户 2026-11-16：**最基础检查点≈性能测试**（与机制同形）——是否作为**默认种类**仍属本条，不偷决 | 同上；与 [`contract.md`](contract.md) §5–§6 相邻；F11；[`lang-verify-toolkit.md`](lang-verify-toolkit.md) |
 | G3 | 「**全脚本**」的枚举口径：路径集合如何界定；编译产物、外部工具脚本算不算（与 H 组交界） | 同上 |
 | G4 | task 作为链上对象与**上文 B1**「另一条臂的 stored-event 序列如何引用为链上对象」的最终关系。**本条不消解 B1**：F15 提供的是注册与校验，不是臂序列形状的判决 | 本文 B1、[`0046 未决②`](adr/0046-three-views.md) |
 | G5 | 注册失败时是拒 append 并记 `denial`，还是编译期 / 入口期失败 | 与 A4 同形，但作用域是 task 注册；[`contract.md`](contract.md) §7 |
@@ -123,6 +123,18 @@ H 组与 [`features.md`](features.md) §2.4 STOP「程序级回测」不冲突�
 | I11 | **SBVR 类型 CNL 的借用边界与可判定性**：机制真实（事实类型＝名词概念+动词概念；结构规则＝真势 `necessary/possible`、操作规则＝道义 `obligatory/permitted`；声明式 + semantic formulations → 逻辑形式），但 SBVR 自称 *greatest expressivity of any OMG modeling language* 与本仓 [`contract.md`](contract.md) §7「故意限制表达力换可判定性」**方向相反**。只借语义骨架，**不借最大表达力**；借哪些模态子集、如何保可判定性、解析器归属（与 I2 交界）未定。**不消解 I2 / I3 / I5**，不改 §1 判据、不建 `specs/` | 归档 §3.3、§2；本文 I2 / I3 / I5；[`contract.md`](contract.md) §7 |
 
 **边界**：I 组是方向登记，不是方案。A/B 策略性冻结、`0017` 三禁、`0038` STOP 未解除；**A6**（形式化正确性证明）仍不排期，**A5** 的 TLA+/Lean 最小切口仍是观点、不升格为方案；[`features.md`](features.md) §1 的 15 项 feature、§2.3 的 B1–B11、§4 的 S1–S12 与 §5 盘点快照的计数与结论均不因本组改动。
+
+## V. 分语验证工具（设计已裁手段，执行器未裁）
+
+用户 2026-11-16：验证工具＝分语开发重心；mut＋fuzz＋CRAP、形式化、bit、staging、lint、注册预编译、检查点≈性能。判决见 [`lang-verify-toolkit.md`](lang-verify-toolkit.md)／decision-plan。下列**不替裁**：
+
+| # | 未决 |
+|---|---|
+| V1 | Lint 是否进 CI；分语解析器选型；与 I 组 CNL 是否合流 |
+| V2 | 五语 compiler 预替换适配器相对现行 T0b 的完整边界（0033 vs 影子合并） |
+| V3 | 分语 mut／fuzz 是否做、做到哪一语先 |
+
+**边界**：主机 `mutate`／`crap`／仓内 fuzz **继续 REUSE**；本组不开工执行器。
 
 ## 边界
 

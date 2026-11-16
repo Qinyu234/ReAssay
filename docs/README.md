@@ -25,6 +25,8 @@
 | 仓内词消歧（速查） | [`01-prd.md`](01-prd.md) §术语 | `reference-es.md`（权威） |
 | **未决 / 缺口 / 候选需求** | [`open-questions.md`](open-questions.md) | ADR、`contract.md`、`02` |
 | BUILD/REUSE 冲突与跳过（决策计划） | [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) | 偷决机制、排期抢刀 |
+| **分语验证工具箱**（mut／fuzz／CRAP、lint、预编译、检查点≈性能） | [`lang-verify-toolkit.md`](lang-verify-toolkit.md) · [`min-work-scenario.md`](min-work-scenario.md) | 偷实现 F15／分语执行器 |
+| **5×2 语言夹具** | [`../fixtures/lang-tasks/`](../fixtures/lang-tasks/) | 混合 C ABI |
 | 三段论接缝 `emits/records`（设计） | [`seam-three-blocks.md`](seam-three-blocks.md) | ADR、偷解冻 A/B |
 | 三视图设计 + 桌面交付依据 | [`views.md`](views.md) · [`../desktop/README.md`](../desktop/README.md) | `contract.md`（UI 非链真相） |
 | **Desktop 使用差距盘点** | [`desktop-gap.md`](desktop-gap.md) | 排期（只盘点） |

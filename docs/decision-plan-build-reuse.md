@@ -125,13 +125,29 @@
 4. acl 密文名回归保留。  
 **不做**：混合跨语、C ABI 互调、D1、F15 wire、A/B、streaming 产品化、C 源码。
 
+### 分语验证工具（2026-11-16 用户口径）
+
+**课题**：每语开发最重要的是**验证工具构建**——个性化，但有共性与单独适配价值。
+
+| 项 | 判定 | 摘要 |
+|---|---|---|
+| mut＋fuzz＋CRAP／覆盖 | **主机 REUSE**；分语适配 **延后 BUILD** | 已有 `scripts/mutate*.ps1`／`crap.ps1`／仓内 fuzz；见 [`04b`](04b-evidence-and-gates.md) |
+| 形式化／bit／staging | **形式化未排期**；bit＝`(path,bytes)` **REUSE**；staging＝影子叙事 **REUSE** | 不进第二真相；不引 YoloFS 内核 |
+| Lint 纪律 | **设计 BUILD**；执行器 **延后** | 注释可删、一文件一 feature、验证侧可禁继承；**不**误伤 Java sweet OOP |
+| 注册脚本预编译（FS／SQL 影响进保护） | **方向 REUSE 0033／F08／T0b**；五语补全 **STOP 本刀** | 影响须可写成已注册原语；保护域外＝失败 |
+| 检查点最基础＝性能 | **与机制同形 REUSE**；F15 wire **STOP** | 性能观察≠墙钟真相；G1–G5 未闭合不开工 |
+
+详表与张力说明：[`lang-verify-toolkit.md`](lang-verify-toolkit.md)。
+
 ---
 
 ## 仍未替你编的（只有形状，不是「你没表态」）
 
 这些**你已定原则**，但**具体字段／文件格式**还没写死——写死前仍不偷造 wire：
 
-- F15 检查点声明长什么样（G1–G5）
+- F15 检查点声明长什么样（G1–G5）；**性能是否为默认检查点种类**（靠 G2）
+- Lint 是否进 CI、分语解析器、与 CNL／I 组是否合流
+- 五语 compiler 预替换适配器的完整形状（0033 叙事 vs 现行 T0b）
 - 监测点在链上的精确记录形状（服务新 F11／A/B）
 - Brief「推进」写不写受保护内容（D1）——构建态画图 vs 运行态看阻塞已定；推进写盘与否另裁
 - Model **真 streaming** 与 command stream 截断的 wire（本情景只定「要做／延后」，不编协议）
