@@ -69,17 +69,19 @@ pub fn sync_from_url(url: &str, db_path: impl AsRef<Path>) -> io::Result<SyncRep
 }
 
 pub fn sync_from_json(json: &str, db_path: impl AsRef<Path>) -> io::Result<SyncReport> {
+    // 先写临时库再 rename，避免并行测试读到半成品 / readonly 互踩。
     let feed: Feed = serde_json::from_str(json)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
     let db_path = db_path.as_ref();
     if let Some(parent) = db_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    if db_path.exists() {
-        fs::remove_file(db_path)?;
+    let tmp_path = db_path.with_extension("sqlite.tmp");
+    if tmp_path.exists() {
+        let _ = fs::remove_file(&tmp_path);
     }
     let schema = fs::read_to_string(schema_path())?;
-    let conn = Connection::open(db_path).map_err(io_err)?;
+    let conn = Connection::open(&tmp_path).map_err(io_err)?;
     conn.execute_batch(&schema).map_err(io_err)?;
 
     let mut providers_seen = std::collections::HashSet::new();
@@ -201,6 +203,11 @@ pub fn sync_from_json(json: &str, db_path: impl AsRef<Path>) -> io::Result<SyncR
         [],
     )
     .map_err(io_err)?;
+    drop(conn);
+    if db_path.exists() {
+        fs::remove_file(db_path)?;
+    }
+    fs::rename(&tmp_path, db_path)?;
 
     Ok(SyncReport {
         db_path: db_path.to_path_buf(),
@@ -211,6 +218,12 @@ pub fn sync_from_json(json: &str, db_path: impl AsRef<Path>) -> io::Result<SyncR
 }
 
 pub fn sync_default() -> io::Result<SyncReport> {
+    use std::sync::{Mutex, OnceLock};
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .map_err(|_| io::Error::new(io::ErrorKind::Other, "pricing sync lock poisoned"))?;
     sync_from_url(FEED_URL, default_db_path())
 }
 

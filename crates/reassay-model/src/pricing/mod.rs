@@ -127,16 +127,32 @@ pub fn estimate_tokens(bytes: usize) -> u32 {
     ((bytes + 3) / 4) as u32
 }
 
+/// 测试用：进程内串行保证 `pricing.sqlite` 就绪（避免并行 sync 互踩）。
+#[cfg(test)]
+pub fn ensure_pricing_db_for_tests() {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .expect("pricing ensure");
+    let path = default_db_path();
+    let needs_sync = !path.is_file()
+        || open_db(&path)
+            .and_then(|c| store::load_catalog(&c))
+            .map(|rows| rows.is_empty())
+            .unwrap_or(true);
+    if needs_sync {
+        sync_default().expect("pricing-sync");
+    }
+    reload_catalog().expect("pricing reload");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn ensure_db() {
-        let db = default_db_path();
-        if !db.exists() {
-            sync_default().expect("pricing-sync network");
-        }
-        reload_catalog().expect("reload");
+        ensure_pricing_db_for_tests();
     }
 
     #[test]

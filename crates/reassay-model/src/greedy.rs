@@ -448,14 +448,11 @@ fn tokens_of(blocks: &[Block]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pricing::{default_db_path, find, reload_catalog, sync_default};
+    use crate::pricing::{ensure_pricing_db_for_tests, find};
     use reassay::message::Role;
 
     fn ensure_pricing() {
-        if !default_db_path().exists() {
-            sync_default().expect("pricing-sync");
-        }
-        let _ = reload_catalog();
+        ensure_pricing_db_for_tests();
     }
 
     fn block(dialogue: &str, seq: u64, role: Role, body: &str) -> Block {
