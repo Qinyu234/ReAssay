@@ -1,22 +1,27 @@
 # ROADMAP
 
-更新 2026-11-15。**功能排序见 [`docs/02-priority.md`](docs/02-priority.md)**；本文只记进度。
+更新 2026-11-16。**功能排序见 [`docs/02-priority.md`](docs/02-priority.md)**；本文只记进度。
 
 ## 当前
 
-**T0b 机制已实现**（[`docs/02b-t0b-external-tools.md`](docs/02b-t0b-external-tools.md)、[`docs/06-tools.md`](docs/06-tools.md)）：八门工具（`git`/`cargo`/`go`/`node`/`python`/`java`/`curl`/`start`）全走「准入表 → 影子 → 差异合并」，网络出站一次授予 + 每次一条事件，界面落 `ui/open`。
+**已解冻并开工 F06**（2026-11-16 授权 BUILD）：`reassay model` / `reassay model --json`（[`src/projection.rs`](src/projection.rs)）——只读 `V = fold(chain)`，四字段 `tip`/`world`（path + 全量 sha256 + bytes）/`verbs`/`denials` + 无逆元动词静态清单；权限不接 Engine。验收：[`tests/projection_cold_start.rs`](tests/projection_cold_start.rs) 冷启动续跑（只用投影 JSON 装回世界再续跑，终态与单进程逐字节相同）。
 
-下一步是 `reassay model` 投影切片（[`0045`](docs/adr/0045-projection-first.md)）：只读、纯函数派生 `V = fold(chain)`、不落新状态，四字段 `tip`/`world`/`verbs`/`denials` + 无逆元动词静态清单（砍 `plans`、降级 `irreversible`）；验收＝冷启动续跑——只用投影信息续跑，最终世界与单进程跑到底逐字节相同。**权限本轮不接 Engine**，只输出「可判 / 不可判」。
+设计期产物仍有效：Goal 确认 · [`docs/research/goal-industry-alignment.md`](docs/research/goal-industry-alignment.md) · [`docs/02-priority.md`](docs/02-priority.md) §设计闭合 · [`docs/features.md`](docs/features.md) §2.5。
 
-口径补齐（2026-11-15）：回测单位＝`Command`、记录形状与塌缩原子化见 [`0048`](docs/adr/0048-command-level-replay.md)；语法层 / 形式化验证 / 组件边界与已知缺口见 [`0049`](docs/adr/0049-grammar-and-proof.md)。以上均为设计约束，不改变「当前」与「排期中」的排序。
+**T0b 机制已实现**（[`docs/02b-t0b-external-tools.md`](docs/02b-t0b-external-tools.md)、[`docs/06-tools.md`](docs/06-tools.md)）：八门工具全走「准入表 → 影子 → 差异合并」。
+
+口径补齐（2026-11-15）：回测单位＝`Command`、记录形状与塌缩原子化见 [`0048`](docs/adr/0048-command-level-replay.md)；语法层见 [`0049`](docs/adr/0049-grammar-and-proof.md)。
 
 ## 排期中（未开工，按序）
 
-1. **投影 `reassay model`**——见「当前」；先投影，再分叉。
-2. **三段论接缝形状表**——model server / context worker / MCP（用户新义）＝ `CommandCompiler`；请求/工具面另称 MCP 请求面，含 `emits/records` 形状；PI 可能参考。投影验收后定，并发判定才有依据。
-3. **`ripgrep over 内容寻址库`**——前置未满足：`objects/` 仍按路径命名。
-4. **git↔fs 映射表**——机制是影子差异，表只做归属与解释，落在 SQL 侧（[`02b`](docs/02b-t0b-external-tools.md)）。
-5. **影子成本**——每次外部命令 O(世界) 复制；要增量复制或写时复制。
+1. **三段论接缝形状表**——model server / context worker / MCP（用户新义）＝ `CommandCompiler`；请求/工具面另称 MCP 请求面，含 `emits/records` 形状；PI 可能参考。投影冷启动续跑验收通过后定。
+2. **`ripgrep over 内容寻址库`**——前置未满足：`objects/` 仍按路径命名。
+3. **git↔fs 映射表**——机制是影子差异，表只做归属与解释，落在 SQL 侧（[`02b`](docs/02b-t0b-external-tools.md)）。
+4. **影子成本**——每次外部命令 O(世界) 复制；要增量复制或写时复制。
+
+## 已完成（本轮）
+
+- **F06 / S5 投影切片**——`model` CLI + 冷启动续跑测试（2026-11-16）。
 
 ## 只做设计，不写实现
 

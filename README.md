@@ -1,6 +1,6 @@
 # Reassay
 
-更新 2026-11-14。工作系统实验环境（G1–G4）：[`docs/00-goal.md`](docs/00-goal.md)。**现在在做什么：[`docs/02-priority.md`](docs/02-priority.md)。**
+更新 2026-11-16。工作系统实验环境（G1–G4）：[`docs/00-goal.md`](docs/00-goal.md)。**现在在做什么：F06 投影已解冻开工——[`ROADMAP.md`](ROADMAP.md)；排序仍只在 [`docs/02-priority.md`](docs/02-priority.md)。**
 
 ## 唯一的尺子
 

@@ -6,6 +6,7 @@ use reassay::instruction::{self, Command};
 use reassay::mcp::{self, MessageRequest};
 use reassay::message;
 use reassay::monitor::EventKind;
+use reassay::projection::Projection;
 use reassay::trial;
 use std::env;
 use std::fs;
@@ -62,6 +63,16 @@ fn run() -> io::Result<()> {
             if !state.matched {
                 process::exit(1);
             }
+            Ok(())
+        }
+        [_, command, root] if command == "model" => {
+            let engine = Engine::open(root)?;
+            print!("{}", Projection::fold(&engine)?.render_text());
+            Ok(())
+        }
+        [_, command, root, flag] if command == "model" && flag == "--json" => {
+            let engine = Engine::open(root)?;
+            print!("{}", Projection::fold(&engine)?.render_json());
             Ok(())
         }
         [_, command, root, relative] if command == "read" => {
@@ -216,7 +227,7 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay init|list|records|verify|tools <root>\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script> [net,rust,sql,model]\n       plan <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>"
+                "usage: reassay init|list|records|verify|model|tools <root>\n       model <root> --json\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script> [net,rust,sql,model]\n       plan <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>"
             );
             process::exit(2);
         }

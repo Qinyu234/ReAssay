@@ -87,6 +87,10 @@ Step 'test (differential)' {
     # 重放 == 执行过；撤销 == 重放到前一步。验的是「日志是真相」，不是另一种撤销测试。
     if (Test-Path 'tests\replay_undo_equiv.rs') { cargo test --test replay_undo_equiv --quiet }
 }
+Step 'test (projection cold-start)' {
+    # F06：只用投影续跑，终态与单进程逐字节相同。
+    if (Test-Path 'tests\projection_cold_start.rs') { cargo test --test projection_cold_start --quiet }
+}
 
 if ($Full) {
     Step 'coverage' {

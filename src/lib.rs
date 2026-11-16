@@ -30,6 +30,7 @@ pub mod message;
 pub mod monitor;
 pub mod order;
 pub mod plan;
+pub mod projection;
 pub mod record;
 pub mod search;
 pub mod sedscript;

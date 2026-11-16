@@ -1,6 +1,6 @@
 # 标准 ES + CQRS 对照与术语映射
 
-更新 2026-11-15。**参考材料，不是决定，也不排期。** 从 [`0045`](adr/0045-projection-first.md) §8/§9 与 [`01-prd.md`](01-prd.md) 术语表分化合并而来；去重后只保留一份映射。现行机制见 [`contract.md`](contract.md)，决定见 [`adr/README.md`](adr/README.md)。
+更新 2026-11-16。**参考材料，不是决定，也不排期。** 从 [`0045`](adr/0045-projection-first.md) §8/§9 与 [`01-prd.md`](01-prd.md) 术语表分化合并而来；去重后只保留一份映射。现行机制见 [`contract.md`](contract.md)，决定见 [`adr/README.md`](adr/README.md)。Goal↔业界参考总表（设计期）见 [`research/goal-industry-alignment.md`](research/goal-industry-alignment.md)。
 
 口径：按 Event Sourcing / CQRS 成熟实现命名（Fowler 2005 / [Microsoft Learn, CQRS pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs) / [Event Sourcing pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/event-sourcing) / EventStoreDB / Axon / Greg Young）。**ADR 不是唯一真相**：命名冲突与错误对应就地修正；宁可留空，不硬凑。
 

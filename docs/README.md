@@ -1,6 +1,6 @@
 # 文档
 
-更新 2026-11-15。**按职责分化，一件事只写一处。**
+更新 2026-11-16。**按职责分化，一件事只写一处。** 设计期 / 代码冻结进度见 [`../ROADMAP.md`](../ROADMAP.md)。
 
 ## 读工作只需三份
 
@@ -31,7 +31,7 @@
 | 工具面 / 指令集 | [`06-tools.md`](06-tools.md) · [`03-fs-command-map.md`](03-fs-command-map.md) | — |
 | 逐条指令清单（唯一数据源） | [`data/commands.json`](data/commands.json) | 任何 Markdown |
 | 实现与门禁 | [`04-implementation-notes.md`](04-implementation-notes.md) · [`04b-evidence-and-gates.md`](04b-evidence-and-gates.md) | — |
-| 调研归档（外部核实，非决定） | [`research/penguin-harness.md`](research/penguin-harness.md) · [`research/warp-factories.md`](research/warp-factories.md) · [`research/cnl-and-formal-methods.md`](research/cnl-and-formal-methods.md) · [`04c-memory-survey.md`](04c-memory-survey.md) · [`../research/README.md`](../research/README.md) | `contract.md`（外部事实不写成机制）、`02-priority.md`（不排期） |
+| 调研归档（外部核实，非决定） | [`research/penguin-harness.md`](research/penguin-harness.md) · [`research/warp-factories.md`](research/warp-factories.md) · [`research/cnl-and-formal-methods.md`](research/cnl-and-formal-methods.md) · [`research/goal-industry-alignment.md`](research/goal-industry-alignment.md)（Goal↔参考对位，设计期） · [`04c-memory-survey.md`](04c-memory-survey.md) · [`../research/README.md`](../research/README.md) | `contract.md`（外部事实不写成机制）、`02-priority.md`（不排期） |
 
 **规则**：
 

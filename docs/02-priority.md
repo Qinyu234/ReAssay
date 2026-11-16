@@ -1,6 +1,6 @@
 # 功能优先级
 
-更新 2026-11-15。**本文是功能排序的唯一权威**。目标见 [`00-goal.md`](00-goal.md)，判据见 [`12-evaluation-criteria.md`](12-evaluation-criteria.md)，决定见 [`adr/`](adr/README.md)。
+更新 2026-11-16。**本文是功能排序的唯一权威**。目标见 [`00-goal.md`](00-goal.md)，判据见 [`12-evaluation-criteria.md`](12-evaluation-criteria.md)，决定见 [`adr/`](adr/README.md)。进度（设计期冻结）见 [`../ROADMAP.md`](../ROADMAP.md)。
 
 ## 定位（口径，不排期）
 
@@ -87,6 +87,50 @@ T0 / T0b 已达成。**先投影，再分叉**：它是 A/B / backtest / 分叉�
 | **SQL 子集 + `reassay-sql`** | 约 1,400 行 | 与 T0 无关；解析部分是轮子 |
 | **Euler6 / account / user_layout / session_ops** | — | 确定性负载与账户面，非 T0 |
 | **多设备 / 携带云端开发**（第 4 类） | 不排期、**不预留接口** | 用户 2026-11-15「没有场景也没有设备」；见 [0049](adr/0049-grammar-and-proof.md) |
+
+## 设计闭合（2026-11-16）
+
+Goal 压力测试已确认（[`00-goal.md`](00-goal.md) §设计期确认）；业界借/不借已对位（[`research/goal-industry-alignment.md`](research/goal-industry-alignment.md)）。**本轮不改排序权威句**——闭合结论如下。
+
+### 产品叙事（一句话）
+
+轻量单机工作系统实验环境：append-only 链为唯一真相，视图 `V = fold(chain)` 纯派生，操作权限＝`can(op, V)`；用来自由构建与比较工作方式，而不是又一个 Agent Framework。
+
+### 三层结构
+
+记录 → 视图 → 操作仍成立（结构不是 Goal；机制在 [`contract.md`](contract.md)）。回测单位＝`Command`；唯一自造＝`denial` + `can(op,V)`。
+
+### 下一刀（唯一）
+
+| 项 | 闭合裁定 |
+|---|---|
+| **能力** | F06 只读投影（`reassay model`）；子任务 S5；承接 B4 |
+| **验收** | **冷启动续跑**仍为唯一可证伪尺子（见上文「当前第一顺位」） |
+| **字段** | `tip` / `world`（内容可寻址）/ `verbs` / `denials`；砍 `plans`；`irreversible` 降级为无逆元动词静态清单 |
+| **边界** | 只读、不落新状态、本轮不接 Engine；人读与 `--json` 同源 |
+| **闸门** | `S5 → S10` 不变；投影验收前不解封分叉 / A/B |
+
+### STOP 面（设计期继续「不排期不预留」）
+
+与上文 T3 表一致，再钉四条免回潮：
+
+1. **渲染层 / 新三视图**——0038 STOP 未解除；[`views.md`](views.md) 仍是未排期设计稿，不登记为 feature。
+2. **A/B · 分叉 / backtest · Warp 接入**——解封前置＝投影冷启动续跑验收（A/B 另需接缝形状）。
+3. **CNL / 形式化证明 / task 检查点 wire**——留在 [`open-questions.md`](open-questions.md) A/G/I 组；不进机制、不偷建。
+4. **多设备 / 携带云端**——不排期、不预留接口（Non-goal 11）。
+
+### 面边界（本轮不扩不收）
+
+FS 原语 + 外部工具重表达（T0/T0b）保持；语法 / 准入 / 事后三层口径见 [`contract.md`](contract.md) §7——设计闭合不改机制句。塌缩 fact、臂序列引用等未决仍只登记。
+
+### 闭合判据自检
+
+- [x] Goal / Non-goals 无悬空矛盾（已确认、无改写）
+- [x] 下一顺位有唯一可证伪验收（冷启动续跑）
+- [x] 参考借/不借表已写清
+- [x] 触及的未决显式仍登记（不偷决）
+
+**F06 已于 2026-11-16 解冻交付。** BUILD/REUSE 举证见 [`features.md`](features.md) §2.5；进度见 [`../ROADMAP.md`](../ROADMAP.md)。分叉 / A/B 仍冻结至投影验收（本刀冷启动续跑已过）。
 
 ## 文档
 
