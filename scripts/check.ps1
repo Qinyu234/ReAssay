@@ -91,6 +91,10 @@ Step 'test (projection cold-start)' {
     # F06：只用投影续跑，终态与单进程逐字节相同。
     if (Test-Path 'tests\projection_cold_start.rs') { cargo test --test projection_cold_start --quiet }
 }
+Step 'test (projection compare)' {
+    # F07：可复原 / 不可比；缺字段列清单，不近似。
+    if (Test-Path 'tests\projection_compare.rs') { cargo test --test projection_compare --quiet }
+}
 
 if ($Full) {
     Step 'coverage' {

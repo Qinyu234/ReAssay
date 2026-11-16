@@ -44,24 +44,17 @@ Warp：不拉代码、暂不接；方向只留「回 `(chain, first-difference, 
 
 **现状**：八门已接（`git`/`cargo`/`go`/`node`/`python`/`java`/`curl`/`start`），全部走「准入表 → 影子 → 差异合并」，往返有测试。网络出站一次授予 + 每次一条事件；界面按目标分：回环地址只要 `Exec`，外部主机要 `Exec` + `Net`。仍缺：`vacuum`（**搁置**：2026-11-14 明确不需要现在做，要对象库引用计数）、docker 承载影子（只是设计，[`06`](06-tools.md)）。
 
-## 当前第一顺位：投影先行（`reassay model`）
+## 已完成顺位：投影先行（`reassay model` / F06）
 
-T0 / T0b 已达成。**先投影，再分叉**：它是 A/B / backtest / 分叉的共同前置，也是「无头苍蝇」的解法——需求信号来自投影里缺哪一格，而非想象。
+T0 / T0b 已达成。F06 于 2026-11-16 **交付并验收**（冷启动续跑）：只读 `V = fold(chain)`，四字段 `tip`/`world`/`verbs`/`denials`，砍 `plans`，`irreversible` 降级为无逆元动词静态清单；不接 Engine。进度见 [`../ROADMAP.md`](../ROADMAP.md)。
 
-只读、纯函数派生 `V = fold(chain)`，**不落新状态、不接 Engine**；权限本轮只输出「当前 `V` 下每个 op 可判 / 不可判」，不替换入口的 `emit_instruction` 门。人读文本树与 `--json` 同源。
+## 已完成顺位：可复原 / 不可比（F07）
 
-| 字段 | 裁定 |
-|---|---|
-| `tip` | 保留；起点 seal 是 `tip`（seq + hash），不是 world 哈希（两条不同链可有同一 world） |
-| `world` | 保留；须给 path + 内容可寻址，不能只给 sha 前 16 位，否则冷启动续跑挑不出那个文件 |
-| `verbs` | 保留；`inverse` 依赖 `V.world` 求值 |
-| `denials` | 保留；负空间是模型的一部分 |
-| `plans` | **砍**：`decision` 已停写（[`04b`](04b-evidence-and-gates.md):11-16）、分解器未落地、τ/ordinal 无数据源 |
-| `irreversible` | **降级**为「无逆元动词静态清单」，不宣称「已发生哪些不可撤销」 |
+F07 于 2026-11-16 **交付**：`projection::compare` / `reassay compare`；缺字段 → `Incomparable(Missing[])`；完整投影 → Restorable（不论 world 是否相等）。字节首差仍走 F13。
 
-**验收（唯一，可证伪）＝冷启动续跑**：跑一段脚本 → 杀进程 → 只留链 → 新进程渲染 `model` → 只用投影信息继续下一步 → 最终世界与单进程跑到底逐字节相同。复用既有 `tests/replay_undo_equiv.rs` / `copy_workspace_at` / `verify`，不是从零造。
+## 当前第一顺位：三段论接缝形状表
 
-在此之前，[`warp-factories.md（v3 归档结论版）`](research/warp-factories.md) 的 B 与 A/B 解封一并冻结；三段论接缝形状表、多 model / 多人扩展排在投影之后。
+投影与可比性判定已齐。下一步是 **model server / context worker / CommandCompiler** 的 `emits/records` 接缝形状（设计为主）；A/B 解封另需它连续不破。进度见 [`../ROADMAP.md`](../ROADMAP.md)。分叉 / backtest 投影前置已满足，**本轮仍不排期**。
 
 ## T1 两臂：策略性冻结
 
@@ -75,15 +68,15 @@ T0 / T0b 已达成。**先投影，再分叉**：它是 A/B / backtest / 分叉�
 
 `undo`、`records`/`verify`、篡改检测、`copy_workspace_at` 是 T0 的副产品，不单独投入；每个新动词必须自带逆元与 `undo` 测试。可逆性是约束不是目标，不作系统定位。
 
-## T3 冻结：投影验收前不得推进
+## T3 冻结 / 未排期
 
 | 项 | 现况 | 理由 / 解封前置 |
 |---|---|---|
-| **分叉 / backtest · [`warp-factories.md（v3 归档结论版）`](research/warp-factories.md) 的 B**（改写 [`0014`](adr/0014-two-arm-trial-slice.md)/[`0015`](adr/0015-build-or-reuse.md)） | 冻结 | 投影落地前冻结；解封前置＝投影通过冷启动续跑验收 |
-| **A/B 两臂**（T1） | 策略性冻结，非能力缺口 | 解封前置＝T1 判据 + 投影验收 |
+| **分叉 / backtest · [`warp-factories.md（v3 归档结论版）`](research/warp-factories.md) 的 B** | 投影验收**已过**；**本轮不排期不做** | 投影前置满足；等 F07 与接缝节奏（见 ROADMAP） |
+| **A/B 两臂**（T1） | 策略性冻结，非能力缺口 | 解封前置＝T1 判据（接缝 `emits/records`）+ 投影验收（已过其一） |
 | **渲染层**（UI/桌面壳/设计稿） | 旧层已按 [0038](adr/0038-delete-render-layer.md) 删除且舍弃；新三视图见 [0046](adr/0046-three-views.md)（设计记录，未排期） | 0038 的 STOP 条件（两臂举证）未解除；不排期 |
 | **Warp 兼容接入** | 不拉代码、暂不接 | 投影验收后议；只留「回 `(chain, first-difference, verify matched)`，不回分数」 |
-| **model 边车** | `client`/`pricing`/`greedy` 约 1,600 行 | 未接 A/B，不在 T0 路径 |
+| **model 边车** | `client`/`pricing`/`greedy` 约 1,600 行 | 未接 A/B，不在本刀路径 |
 | **SQL 子集 + `reassay-sql`** | 约 1,400 行 | 与 T0 无关；解析部分是轮子 |
 | **Euler6 / account / user_layout / session_ops** | — | 确定性负载与账户面，非 T0 |
 | **多设备 / 携带云端开发**（第 4 类） | 不排期、**不预留接口** | 用户 2026-11-15「没有场景也没有设备」；见 [0049](adr/0049-grammar-and-proof.md) |
@@ -100,37 +93,32 @@ Goal 压力测试已确认（[`00-goal.md`](00-goal.md) §设计期确认）；�
 
 记录 → 视图 → 操作仍成立（结构不是 Goal；机制在 [`contract.md`](contract.md)）。回测单位＝`Command`；唯一自造＝`denial` + `can(op,V)`。
 
-### 下一刀（唯一）
+### 下一刀（演进）
 
-| 项 | 闭合裁定 |
-|---|---|
-| **能力** | F06 只读投影（`reassay model`）；子任务 S5；承接 B4 |
-| **验收** | **冷启动续跑**仍为唯一可证伪尺子（见上文「当前第一顺位」） |
-| **字段** | `tip` / `world`（内容可寻址）/ `verbs` / `denials`；砍 `plans`；`irreversible` 降级为无逆元动词静态清单 |
-| **边界** | 只读、不落新状态、本轮不接 Engine；人读与 `--json` 同源 |
-| **闸门** | `S5 → S10` 不变；投影验收前不解封分叉 / A/B |
+| 时点 | 能力 | 状态 |
+|---|---|---|
+| 设计闭合时 | F06 只读投影；冷启动续跑 | **已交付** 2026-11-16 |
+| 随后 | F07 可复原 / 不可比 | **已交付** 2026-11-16 |
+| **现在** | **三段论接缝形状表**（设计） | **进行中** |
 
-### STOP 面（设计期继续「不排期不预留」）
+闸门：`S5 → S10` 不变——投影验收已过，分叉**可**排期但本轮不做；A/B 另需接缝。
 
-与上文 T3 表一致，再钉四条免回潮：
+### STOP 面（继续「不排期不预留」）
 
-1. **渲染层 / 新三视图**——0038 STOP 未解除；[`views.md`](views.md) 仍是未排期设计稿，不登记为 feature。
-2. **A/B · 分叉 / backtest · Warp 接入**——解封前置＝投影冷启动续跑验收（A/B 另需接缝形状）。
-3. **CNL / 形式化证明 / task 检查点 wire**——留在 [`open-questions.md`](open-questions.md) A/G/I 组；不进机制、不偷建。
-4. **多设备 / 携带云端**——不排期、不预留接口（Non-goal 11）。
+与上文 T3 表一致：渲染 / A/B（接缝未过）/ CNL·形式化·task wire / 多设备。
 
 ### 面边界（本轮不扩不收）
 
-FS 原语 + 外部工具重表达（T0/T0b）保持；语法 / 准入 / 事后三层口径见 [`contract.md`](contract.md) §7——设计闭合不改机制句。塌缩 fact、臂序列引用等未决仍只登记。
+FS 原语 + 外部工具重表达（T0/T0b）保持；语法 / 准入 / 事后三层口径见 [`contract.md`](contract.md) §7。塌缩 fact、臂序列引用等未决仍只登记。
 
 ### 闭合判据自检
 
 - [x] Goal / Non-goals 无悬空矛盾（已确认、无改写）
-- [x] 下一顺位有唯一可证伪验收（冷启动续跑）
+- [x] 下一顺位有唯一可证伪验收（现为 F07 缺失清单）
 - [x] 参考借/不借表已写清
 - [x] 触及的未决显式仍登记（不偷决）
 
-**F06 已于 2026-11-16 解冻交付。** BUILD/REUSE 举证见 [`features.md`](features.md) §2.5；进度见 [`../ROADMAP.md`](../ROADMAP.md)。分叉 / A/B 仍冻结至投影验收（本刀冷启动续跑已过）。
+进度见 [`../ROADMAP.md`](../ROADMAP.md)；BUILD/REUSE 见 [`features.md`](features.md) §2.5。
 
 ## 文档
 

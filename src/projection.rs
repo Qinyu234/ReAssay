@@ -1,4 +1,7 @@
 //! F06 / B4：只读投影 `V = fold(chain)`（ADR-0045）。
+//! F07 / B10：可复原 / 不可比——对两份投影做必要字段完备性检查，
+//! 输出 `Restorable` 或 `Incomparable { missing }`；不补全、不近似、
+//! **不**替代 `trial::first_difference`（字节首差仍是 F13）。
 //!
 //! 字段按「能否支撑一次 `can(op,V)` 判定」裁剪：`tip` / `world` / `verbs` / `denials`，
 //! 外加降级后的无逆元动词静态清单。不落新状态、不接 Engine 权限门。
@@ -56,6 +59,93 @@ pub struct Projection {
     pub verbs: Vec<VerbEntry>,
     pub denials: Vec<DenialEntry>,
     pub irreversible_verbs: Vec<&'static str>,
+}
+
+/// F07：两条投影能不能拿来比（字段齐不齐），不是世界相不相等。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Comparability {
+    Restorable,
+    Incomparable { missing: Vec<String> },
+}
+
+impl Comparability {
+    pub fn render_text(&self) -> String {
+        match self {
+            Self::Restorable => "comparability=restorable\n".to_string(),
+            Self::Incomparable { missing } => {
+                let mut out = String::from("comparability=incomparable\nmissing\n");
+                for item in missing {
+                    out.push_str(&format!("  {item}\n"));
+                }
+                out
+            }
+        }
+    }
+
+    pub fn render_json(&self) -> String {
+        match self {
+            Self::Restorable => {
+                "{\n  \"comparability\": \"restorable\",\n  \"missing\": []\n}\n".to_string()
+            }
+            Self::Incomparable { missing } => {
+                let mut out =
+                    String::from("{\n  \"comparability\": \"incomparable\",\n  \"missing\": [");
+                for (index, item) in missing.iter().enumerate() {
+                    if index > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&json_str(item));
+                }
+                out.push_str("]\n}\n");
+                out
+            }
+        }
+    }
+}
+
+/// 单侧投影缺哪些必要字段（侧前缀 `left.` / `right.`）。
+pub fn missing_fields(projection: &Projection, side: &str) -> Vec<String> {
+    let mut missing = Vec::new();
+    if projection.tip.hash.len() != 64 || !is_hex(&projection.tip.hash) {
+        missing.push(format!("{side}.tip.hash"));
+    }
+    if projection.verbs.is_empty() {
+        missing.push(format!("{side}.verbs"));
+    }
+    // denials 允许空表；形状是 Vec，始终存在。逐条只要求 seq 可用（u64 恒有）。
+    for (index, entry) in projection.world.iter().enumerate() {
+        let label = if entry.path.is_empty() {
+            format!("{side}.world[{index}]")
+        } else {
+            format!("{side}.world.{}", entry.path)
+        };
+        if entry.path.is_empty() {
+            missing.push(format!("{label}.path"));
+        }
+        if entry.sha256.len() != 64 || !is_hex(&entry.sha256) {
+            missing.push(format!("{label}.sha256"));
+        } else if sha256::hex(&entry.bytes) != entry.sha256 {
+            missing.push(format!("{label}.bytes"));
+        }
+    }
+    missing
+}
+
+/// 给两条投影：齐套 ⇒ Restorable；否则 Incomparable + 缺失清单（不补全、不近似）。
+pub fn compare(left: &Projection, right: &Projection) -> Comparability {
+    let mut missing = missing_fields(left, "left");
+    missing.extend(missing_fields(right, "right"));
+    if missing.is_empty() {
+        Comparability::Restorable
+    } else {
+        Comparability::Incomparable { missing }
+    }
+}
+
+fn is_hex(value: &str) -> bool {
+    value
+        .bytes()
+        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'))
 }
 
 impl Projection {
@@ -534,6 +624,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         if let Ok(state) = crate::engine::state_root(&dir) {
             let _ = std::fs::remove_dir_all(state);
+        }
+    }
+
+    fn complete_pair() -> (Projection, Projection) {
+        let (left_dir, mut left) = temp_engine();
+        let (right_dir, mut right) = temp_engine();
+        left.execute(Command::redirect("a.txt", b"one".to_vec()))
+            .unwrap();
+        right
+            .execute(Command::redirect("a.txt", b"two".to_vec()))
+            .unwrap();
+        let left_p = Projection::fold(&left).unwrap();
+        let right_p = Projection::fold(&right).unwrap();
+        let _ = std::fs::remove_dir_all(&left_dir);
+        let _ = std::fs::remove_dir_all(&right_dir);
+        if let Ok(state) = crate::engine::state_root(&left_dir) {
+            let _ = std::fs::remove_dir_all(state);
+        }
+        if let Ok(state) = crate::engine::state_root(&right_dir) {
+            let _ = std::fs::remove_dir_all(state);
+        }
+        (left_p, right_p)
+    }
+
+    #[test]
+    fn green_complete_projections_are_restorable_even_if_worlds_differ() {
+        let (left, right) = complete_pair();
+        assert_ne!(left.world_map(), right.world_map());
+        assert_eq!(compare(&left, &right), Comparability::Restorable);
+        let text = Comparability::Restorable.render_text();
+        assert!(text.contains("restorable"));
+        assert!(!text.contains("大致"));
+    }
+
+    #[test]
+    fn red_missing_tip_hash_is_incomparable() {
+        let (mut left, right) = complete_pair();
+        left.tip.hash.clear();
+        match compare(&left, &right) {
+            Comparability::Incomparable { missing } => {
+                assert!(missing.iter().any(|m| m == "left.tip.hash"));
+                assert!(!missing.is_empty());
+            }
+            Comparability::Restorable => panic!("must not claim restorable or roughly equal"),
+        }
+    }
+
+    #[test]
+    fn red_missing_world_bytes_is_incomparable() {
+        let (mut left, right) = complete_pair();
+        left.world[0].bytes.clear();
+        match compare(&left, &right) {
+            Comparability::Incomparable { missing } => {
+                assert!(missing.iter().any(|m| m.contains("left.world.a.txt.bytes")));
+            }
+            Comparability::Restorable => panic!("must not approximate away a byte mismatch"),
+        }
+    }
+
+    #[test]
+    fn red_empty_verbs_is_incomparable() {
+        let (mut left, right) = complete_pair();
+        left.verbs.clear();
+        match compare(&left, &right) {
+            Comparability::Incomparable { missing } => {
+                assert!(missing.iter().any(|m| m == "left.verbs"));
+            }
+            Comparability::Restorable => panic!("empty verbs must not be treated as comparable"),
         }
     }
 }

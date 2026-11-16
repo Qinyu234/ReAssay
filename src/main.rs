@@ -6,7 +6,7 @@ use reassay::instruction::{self, Command};
 use reassay::mcp::{self, MessageRequest};
 use reassay::message;
 use reassay::monitor::EventKind;
-use reassay::projection::Projection;
+use reassay::projection::{self, Projection};
 use reassay::trial;
 use std::env;
 use std::fs;
@@ -73,6 +73,18 @@ fn run() -> io::Result<()> {
         [_, command, root, flag] if command == "model" && flag == "--json" => {
             let engine = Engine::open(root)?;
             print!("{}", Projection::fold(&engine)?.render_json());
+            Ok(())
+        }
+        [_, command, left, right] if command == "compare" => {
+            let left = Projection::fold(&Engine::open(left)?)?;
+            let right = Projection::fold(&Engine::open(right)?)?;
+            print!("{}", projection::compare(&left, &right).render_text());
+            Ok(())
+        }
+        [_, command, left, right, flag] if command == "compare" && flag == "--json" => {
+            let left = Projection::fold(&Engine::open(left)?)?;
+            let right = Projection::fold(&Engine::open(right)?)?;
+            print!("{}", projection::compare(&left, &right).render_json());
             Ok(())
         }
         [_, command, root, relative] if command == "read" => {
@@ -227,7 +239,7 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay init|list|records|verify|model|tools <root>\n       model <root> --json\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script> [net,rust,sql,model]\n       plan <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>"
+                "usage: reassay init|list|records|verify|model|tools <root>\n       model <root> --json\n       compare <left> <right> [--json]\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script> [net,rust,sql,model]\n       plan <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>"
             );
             process::exit(2);
         }
