@@ -3,6 +3,9 @@
 //! 这里只做**语法匹配**：不碰世界、不写链、不带决策点。plan → 原子调用的
 //! 归属由 [`PlanMap`] 承接（`call_id` 由分解器配发，执行 seq 只在链里，等
 //! 组装时再 join）；真正的分解器以后放到 SQL 侧，链上不存 plan 表。
+//!
+//! **权威形状＝端口图**（[`PortGraph`]）：触发／结束条件 + 控制流边。
+//! 线性 [`Plan`] 是过渡实现，不得反过来说了算（见 `docs/views.md` §4.2）。
 
 use crate::machine::{self, Step};
 use std::collections::{BTreeMap, BTreeSet};
@@ -129,6 +132,224 @@ pub fn render(plan: &Plan) -> String {
     out
 }
 
+// —— 端口图（权威形状；不写盘、不碰 Brief D1）——
+
+/// 端口角色：触发＝入口条件；结束＝出口条件（[`contract.md`](../docs/contract.md) §6）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PortRole {
+    Trigger,
+    End,
+}
+
+impl PortRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Trigger => "trigger",
+            Self::End => "end",
+        }
+    }
+}
+
+/// 节点上的一个命名端口。
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PortId {
+    pub node_id: String,
+    pub role: PortRole,
+    pub name: String,
+}
+
+impl PortId {
+    pub fn trigger(node_id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            node_id: node_id.into(),
+            role: PortRole::Trigger,
+            name: name.into(),
+        }
+    }
+
+    pub fn end(node_id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            node_id: node_id.into(),
+            role: PortRole::End,
+            name: name.into(),
+        }
+    }
+
+    pub fn wire(&self) -> String {
+        format!("{}/{}:{}", self.node_id, self.role.as_str(), self.name)
+    }
+}
+
+/// 图节点：黑盒；改哪些 path 与图无关。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortNode {
+    pub id: String,
+    /// 过渡：对应线性 [`StepPlan::ordinal`]；纯图节点为 `None`。
+    pub step_ordinal: Option<u64>,
+    pub label: String,
+}
+
+/// 控制流边：上游 **End** 满足 ⇒ 可触发下游 **Trigger**。不传数据。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortEdge {
+    pub from: PortId,
+    pub to: PortId,
+}
+
+/// 任务／plan 的权威形状：多入多出有向端口图。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortGraph {
+    pub id: String,
+    pub nodes: Vec<PortNode>,
+    pub edges: Vec<PortEdge>,
+    pub entries: Vec<PortId>,
+    pub exits: Vec<PortId>,
+}
+
+impl PortGraph {
+    /// 边必须 End→Trigger；entries 皆 Trigger；exits 皆 End。
+    pub fn validate(&self) -> io::Result<()> {
+        for edge in &self.edges {
+            if edge.from.role != PortRole::End {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("port edge from must be end: {}", edge.from.wire()),
+                ));
+            }
+            if edge.to.role != PortRole::Trigger {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("port edge to must be trigger: {}", edge.to.wire()),
+                ));
+            }
+        }
+        for p in &self.entries {
+            if p.role != PortRole::Trigger {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("entry must be trigger: {}", p.wire()),
+                ));
+            }
+        }
+        for p in &self.exits {
+            if p.role != PortRole::End {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("exit must be end: {}", p.wire()),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 从脚本得到端口图（经线性 [`compile`] 过渡投影；不写世界）。
+pub fn compile_port_graph(script: &str) -> io::Result<PortGraph> {
+    let plan = compile(script)?;
+    Ok(port_graph_from_plan(&plan))
+}
+
+/// 线性 plan → 端口图（过渡投影）。
+///
+/// - 每步一个节点；默认端口 `in`（Trigger）／`out`（End）。
+/// - `if` 节点额外声明 `then`／`else` 结束端口（Brief 构建态可画）；边仍按 ordinal
+///   串成控制流（线性 compile 尚未给两臂打标，完整 then／else 接线后置）。
+/// - **不写盘**；Brief D1（推进是否写受保护内容）不在此偷决。
+pub fn port_graph_from_plan(plan: &Plan) -> PortGraph {
+    let nodes: Vec<PortNode> = plan
+        .steps
+        .iter()
+        .map(|step| PortNode {
+            id: format!("n{}", step.ordinal),
+            step_ordinal: Some(step.ordinal),
+            label: if step.argv.is_empty() {
+                step.verb.clone()
+            } else {
+                format!("{} {}", step.verb, step.argv)
+            },
+        })
+        .collect();
+
+    let mut edges = Vec::new();
+    for pair in plan.steps.windows(2) {
+        let from = &pair[0];
+        let to = &pair[1];
+        let from_id = format!("n{}", from.ordinal);
+        let to_id = format!("n{}", to.ordinal);
+        let end_name = if from.verb == "if" && to.path.starts_with(&format!("{}.", from.path)) {
+            "then"
+        } else {
+            "out"
+        };
+        edges.push(PortEdge {
+            from: PortId::end(from_id, end_name),
+            to: PortId::trigger(to_id, "in"),
+        });
+    }
+
+    let entries = plan
+        .steps
+        .first()
+        .map(|s| vec![PortId::trigger(format!("n{}", s.ordinal), "in")])
+        .unwrap_or_default();
+    let exits = plan
+        .steps
+        .last()
+        .map(|s| vec![PortId::end(format!("n{}", s.ordinal), "out")])
+        .unwrap_or_default();
+
+    PortGraph {
+        id: plan.id.clone(),
+        nodes,
+        edges,
+        entries,
+        exits,
+    }
+}
+
+pub fn render_port_graph(graph: &PortGraph) -> String {
+    let mut out = format!(
+        "port-graph {}\tnodes={}\tedges={}\n",
+        graph.id,
+        graph.nodes.len(),
+        graph.edges.len()
+    );
+    out.push_str("entries\t");
+    out.push_str(
+        &graph
+            .entries
+            .iter()
+            .map(PortId::wire)
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    out.push('\n');
+    out.push_str("exits\t");
+    out.push_str(
+        &graph
+            .exits
+            .iter()
+            .map(PortId::wire)
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    out.push('\n');
+    for n in &graph.nodes {
+        out.push_str(&format!(
+            "node\t{}\tord={}\t{}\n",
+            n.id,
+            n.step_ordinal
+                .map(|o| o.to_string())
+                .unwrap_or_else(|| "-".into()),
+            n.label
+        ));
+    }
+    for e in &graph.edges {
+        out.push_str(&format!("edge\t{}\t→\t{}\n", e.from.wire(), e.to.wire()));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +385,65 @@ mod tests {
         let state = engine.state_dir().to_path_buf();
         let _ = fs::remove_dir_all(dir);
         let _ = fs::remove_dir_all(state);
+    }
+
+    /// 端口图：End→Trigger 边合法；线性脚本成链；不碰世界。
+    #[test]
+    fn green_port_graph_from_linear_script() -> io::Result<()> {
+        let (dir, engine) = temp_engine()?;
+        let script = "echo a > f.txt\necho b >> f.txt\n";
+        let records_before = engine.records()?.len();
+        let graph = compile_port_graph(script)?;
+        graph.validate()?;
+        assert_eq!(graph.id, plan_id(script));
+        assert_eq!(graph.nodes.len(), 2);
+        assert_eq!(graph.edges.len(), 1);
+        assert_eq!(graph.entries.len(), 1);
+        assert_eq!(graph.exits.len(), 1);
+        assert_eq!(graph.entries[0].wire(), "n1/trigger:in");
+        assert_eq!(graph.exits[0].wire(), "n2/end:out");
+        assert_eq!(graph.edges[0].from.wire(), "n1/end:out");
+        assert_eq!(graph.edges[0].to.wire(), "n2/trigger:in");
+        assert!(engine.workspace().snapshot()?.is_empty());
+        assert_eq!(engine.records()?.len(), records_before);
+        cleanup(&engine, &dir);
+        Ok(())
+    }
+
+    /// `if` 后接嵌套步时，过渡边从 if 的 `then` 结束端口出。
+    #[test]
+    fn green_port_graph_if_uses_then_end_port() -> io::Result<()> {
+        let script = "if [ -e f.txt ]; then\nls\nfi\n";
+        let graph = compile_port_graph(script)?;
+        graph.validate()?;
+        assert!(
+            graph
+                .edges
+                .iter()
+                .any(|e| e.from.wire() == "n1/end:then" && e.to.wire() == "n2/trigger:in"),
+            "edges={:?}",
+            graph
+                .edges
+                .iter()
+                .map(|e| format!("{}→{}", e.from.wire(), e.to.wire()))
+                .collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn red_port_edge_rejects_trigger_as_from() {
+        let graph = PortGraph {
+            id: "x".into(),
+            nodes: vec![],
+            edges: vec![PortEdge {
+                from: PortId::trigger("a", "in"),
+                to: PortId::trigger("b", "in"),
+            }],
+            entries: vec![],
+            exits: vec![],
+        };
+        assert!(graph.validate().is_err());
     }
 
     /// 编译是纯语法：给出 ordinal/path/verb/argv，不碰世界、不写链。

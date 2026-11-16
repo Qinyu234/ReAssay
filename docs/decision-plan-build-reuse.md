@@ -79,7 +79,7 @@
 | tip 断言 | **STOP** | 信任 OS |
 | F15 实现 | **STOP（暂）** | wire 未闭合；组装口径已改松 |
 | Brief 双态 UI | **BUILD（壳）** | 已有桌面；形态参照 n8n，不引 n8n 运行时 |
-| plan 端口图内核 | **延后 BUILD** | 口径已定；线性 plan 过渡保留 |
+| plan 端口图内核 | **BUILD（类型已交付）** | [`PortGraph`](../src/plan.rs)；线性 plan 仍过渡；执行层／D1 未开 |
 
 ---
 

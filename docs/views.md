@@ -55,7 +55,7 @@ pipeline 域内一切可观察状态变换都入链，不留 UI 本地状态：�
 
 任务＝**有 entry point(s) 与 endpoint(s) 的 pipeline**，类比 HDL。端口含义见 [`contract.md`](contract.md) §6（触发／结束条件，不拥有数据；连线＝控制流条件边）。
 
-**已裁（2026-11-16）**：**plan 本质就是端口图**。现有 `plan::compile` 线性 ordinal 只是过渡实现，**不得**再当作最终形状；新工作按端口图演进。线性表与端口图曾冲突——裁决是端口图赢。
+**已裁（2026-11-16）**：**plan 本质就是端口图**。现有 `plan::compile` 线性 ordinal 只是过渡实现，**不得**再当作最终形状；新工作按端口图演进。线性表与端口图曾冲突——裁决是端口图赢。类型落点：[`src/plan.rs`](../src/plan.rs) `PortGraph`／`compile_port_graph`（不写盘；Brief D1 仍开）。
 
 **现成零件**：`session_ops` 状态机（阻塞／重试候选）；`order()` 对条件图给的依赖边做交换性／保序判定——仍是端口图执行层的输入源。
 
