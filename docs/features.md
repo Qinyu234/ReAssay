@@ -143,9 +143,11 @@
 |---|---|---|---|---|
 | **F06 / B4 只读投影 + 冷启动续跑** | **BUILD（已交付 2026-11-16）** | Warp 起点绑专有 control plane；Kitaru 从顶重跑；Shadow 未产品化；Rewind 单变量调试；无一交付「只用四字段投影续跑且最终受保护内容 逐字节相同」 | 业界只借 ES+CQRS 的 read model / `fold` 形态与 revision＝seal 思路（见 §2.2）；仓内复用 `reconstruct_world_through` / `verify` 夹具 | 本刀不接 Engine 权限门；不做渲染；不做 A/B；投影**不是**比较器 |
 | **F07 / B10 可复原/不可比** | **BUILD（已交付 2026-11-16）** | 现成比较器给分数或相似度；Warp support 违例只是方法论 | 复用 F06 四字段投影；不借 scorer | 不替代 `first_difference`；不补全；不近似 |
+| F08 `admit_compiled` | **BUILD（已交付）** | 语法硬失败须入口拒且不写 denial；无现成编译门 | 不借第二解析器 | 不改 0016 运行期 denial |
+| F09 path×op 预设 | **BUILD（`src/acl.rs`）** | 无合适现成 ACL | 不借外部 IAM | 完整 `can(op,V)` 接 Engine 仍延后 |
 | F09 `can(op,V)` 接入口 | 延后 | 0045 §4：权限本轮不接运行时 | — | 投影只输出可判/不可判 |
 | F12–F14 / B6–B7 | **冻结** | — | — | `S5 → S10` 闸门；投影验收前不动 |
-| F15 / B11 | 已登记、机制未决 | — | — | wire 在 open-questions G 组；不解封 A/B |
+| F15 / B11 | 组装松已裁；实现 STOP | — | — | wire 在 open-questions G 组；不解封 A/B |
 
 #### 仓内复用候选（仅 BUILD 项；单向、不改设计）
 
