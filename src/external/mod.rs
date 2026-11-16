@@ -339,6 +339,10 @@ pub fn run_in_shadow(engine: &mut Engine, program: Program<'_>) -> io::Result<To
         Target::InShadow(name) => in_shadow_bin(&shadow, name),
         Target::OnPath(name) => PathBuf::from(name),
     };
+    // 世界只存 (path, bytes)，不存 mode；Linux 跑影子里的产物前补可执行位。
+    if matches!(program.target, Target::InShadow(_)) {
+        ensure_executable(&exe)?;
+    }
     let mut command = std::process::Command::new(&exe);
     command.args(&program.args);
     let work = shadow
@@ -475,4 +479,27 @@ fn in_shadow_bin(shadow: &Shadow, name: &str) -> PathBuf {
         }
     }
     direct
+}
+
+/// 补齐 Unix 执行位。不进链、不进世界模型——只服务影子里的 `Command::new`。
+fn ensure_executable(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if !path.is_file() {
+            return Ok(());
+        }
+        let meta = fs::metadata(path)?;
+        let mut perms = meta.permissions();
+        let mode = perms.mode();
+        if mode & 0o111 == 0 {
+            perms.set_mode(mode | 0o111);
+            fs::set_permissions(path, perms)?;
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+    Ok(())
 }
