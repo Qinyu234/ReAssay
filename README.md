@@ -2,7 +2,7 @@
 
 更新 2026-11-16。工作系统实验环境（G1–G4）：[`docs/00-goal.md`](docs/00-goal.md)。
 
-**当前主线（已落地）**：桌面 Edit / Assay / Brief（Brief＝构建／运行双态）；F06 投影 · F07 比较；CAS `objects/` + `objects-grep`；`tool_map`；影子增量；F08 `admit_compiled`（语法／不可表达＝编译失败、不写 denial）；F09 `acl`（path×操作预设，`root`＝全权）；磁盘改动**信任 OS**，不做 tip／盘一致断言。拍板 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)；进度 [`ROADMAP.md`](ROADMAP.md)；接缝设计 [`docs/seam-three-blocks.md`](docs/seam-three-blocks.md)。A/B 仍冻结；F15 组装松／注册可验，wire 未闭合不开工。
+**当前主线（已落地）**：桌面 Edit / Assay / Brief（Brief＝构建／运行双态）；F06 投影 · F07 比较；CAS `objects/` + `objects-grep`；`tool_map`；影子增量；F08 `admit_compiled`（语法／不可表达＝编译失败、不写 denial）；F09 `acl`（path×操作预设，`root`＝全权）；磁盘改动**信任 OS**，不做 tip／盘一致断言；**最小工作情景**（五语写／准入 + `memory` + Rust C ABI + command 薄路由，见 [`docs/min-work-scenario.md`](docs/min-work-scenario.md)）。拍板 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)；进度 [`ROADMAP.md`](ROADMAP.md)；接缝设计 [`docs/seam-three-blocks.md`](docs/seam-three-blocks.md)。A/B 仍冻结；F15 组装松／注册可验，wire 未闭合不开工；model streaming 延后。
 
 ## 唯一的尺子
 

@@ -18,6 +18,8 @@ F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产
 
 **BUILD/REUSE goal**：已裁定且可交付项见测试验收；不确定 / 冲突项只列 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)，不偷实现。
 
+**最小工作情景（2026-11-16）**：五语写／准入夹具 + Rust `extern "C"` ABI + 0040 `memory` + command 薄路由；见 [`docs/min-work-scenario.md`](docs/min-work-scenario.md)、[`tests/min_work_scenario.rs`](tests/min_work_scenario.rs)。Model 真 streaming／command stream 截断仍延后。
+
 **T0b 机制已实现**（[`docs/02b-t0b-external-tools.md`](docs/02b-t0b-external-tools.md)、[`docs/06-tools.md`](docs/06-tools.md)）：八门工具全走「准入表 → 影子 → 差异合并」。
 
 口径补齐（2026-11-15）：回测单位＝stored event（代码类型名过渡期可仍叫 `Command`）、记录形状与塌缩原子化见 [`0048`](docs/adr/0048-command-level-replay.md)；语法层见 [`0049`](docs/adr/0049-grammar-and-proof.md)。
@@ -28,6 +30,7 @@ F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产
 
 ## 已完成
 
+- **最小工作情景第一刀**（2026-11-16）——[`src/memory.rs`](src/memory.rs)、[`src/abi.rs`](src/abi.rs)、[`src/command_route.rs`](src/command_route.rs)；[`tests/min_work_scenario.rs`](tests/min_work_scenario.rs)；禁 `.cpp`／cmake 门；判决表见 decision-plan。
 - **plan 端口图类型**（2026-11-16）——[`src/plan.rs`](src/plan.rs) `PortGraph`／`compile_port_graph`；线性 `Plan` 过渡保留；不写盘、不裁 D1。
 - **F09 path×op 挂入写路径**（2026-11-16）——[`src/acl.rs`](src/acl.rs) + `Caps.permission_id`（默认 `root`）在 [`src/machine.rs`](src/machine.rs) 读写／执行入口调用 `allow_path_op`；缺权＝denial（F03）。完整 `can(op,V)` 仍延后。
 - **内容寻址 objects + objects-grep / tool_map / 影子增量 cache**（2026-11-16）——[`src/objects.rs`](src/objects.rs)、[`src/tool_map.rs`](src/tool_map.rs)、[`external::Shadow`](src/external/mod.rs)；[`tests/roadmap_scheduled.rs`](tests/roadmap_scheduled.rs)。
