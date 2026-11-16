@@ -4950,7 +4950,7 @@ mod tests {
         Ok(())
     }
 
-    /// `chmod`/`chown`/`ln` 拒绝的理由必须写死在 denial 里，而非「未知动词」。
+    /// `chmod`/`chown`/`ln`＝F08 不可表达：编译失败、理由写死、不写 denial（≠ 未知动词）。
     #[test]
     fn red_chmod_chown_ln_not_representable() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
@@ -4964,12 +4964,20 @@ mod tests {
             let report = run(&mut engine, &Caps::default_open(), &parse(script)?)?;
             assert!(!report.ok, "report={report:?}");
             assert!(
+                report
+                    .log
+                    .iter()
+                    .any(|line| line.contains("compile failed")),
+                "log={:?}",
+                report.log
+            );
+            assert!(
                 report.log.iter().any(|line| line.contains(reason)),
                 "log={:?}",
                 report.log
             );
         }
-        assert_eq!(engine.denial_count()?, 3);
+        assert_eq!(engine.denial_count()?, 0);
         cleanup(&[&dir, &state]);
         Ok(())
     }
