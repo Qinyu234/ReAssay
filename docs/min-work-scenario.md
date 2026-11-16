@@ -22,7 +22,7 @@
 |---|---|
 | Memory | `src/memory.rs`（0040） |
 | Context／Model／Command | 既有三块；streaming／截断延后 |
-| 主机密文名 | `acl::is_secret_path`（non-root 拒读写） |
+| 主机密文 | **过渡**：`is_secret_path` 粗门；**目标**：kernel 管理＋项目机密权＋过程替换（[`secrets-kernel.md`](secrets-kernel.md)，wire 未裁） |
 
 ## 验证工具（比夹具更重要）
 

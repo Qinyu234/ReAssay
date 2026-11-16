@@ -113,7 +113,7 @@
 |---|---|---|---|
 | 5×2 写／编译／跑 | **REUSE T0b** + **BUILD 夹具** | 八门已有；缺每语「甜点＋agent」双样例 | 不另起第二运行时；不引 cmake／clang |
 | 同契约 agent 四工具 | **BUILD（各语自实现）** | 无跨语统一样例 | 不经 Rust SDK；不借外部 agent 框架 |
-| 主机密文名 | **BUILD（acl `is_secret_path`）** | non-root 曾可读密文 | root 运维仍可种密文 |
+| 主机密文名（过渡） | **BUILD（acl `is_secret_path`）** | 粗门：non-root 拒读写 | **目标形态见下「密文／kernel」**；粗门不废除叙事 |
 | 混合／C ABI 跨语 | **延后** | `abi.rs` 已有薄符号，**不接五语调用** | 不入库 `.c`／`.cpp`；不做混合验收 |
 | Memory／Command 薄面 | **已交付** | `memory`／`command_route` | streaming／F15／A/B 仍延后 |
 
@@ -139,6 +139,17 @@
 
 详表与张力说明：[`lang-verify-toolkit.md`](lang-verify-toolkit.md)。
 
+### 密文／机密（2026-11-16 用户口径）
+
+**关键**＝**kernel 管理**，不是「agent 自己拒文件名」了事。
+
+| 项 | 判定 | 摘要 |
+|---|---|---|
+| 项目设「机密」权限类型（参考 NT 对象 ACL 叙事） | **原则已裁**；wire **STOP** | 不借整棵 Win32 安全描述符；不抬 `0044` Rights 为权限源 |
+| 过程中 kernel **直接替换**密文内容 | **原则已裁**；替换物形状 **STOP** | 中间步骤／日志／投影见替换物；明文不进 observation 全文 |
+| 披露：末端接收者发送（不能直通）或有权使用者 | **原则已裁**；直通判据 **STOP** | 见 [`secrets-kernel.md`](secrets-kernel.md) |
+| 现行 `is_secret_path` | **过渡粗门 REUSE** | 目标＝机密对象 + 替换通道；粗门可并存 |
+
 ---
 
 ## 仍未替你编的（只有形状，不是「你没表态」）
@@ -146,6 +157,7 @@
 这些**你已定原则**，但**具体字段／文件格式**还没写死——写死前仍不偷造 wire：
 
 - F15 检查点声明长什么样（G1–G5）；**性能是否为默认检查点种类**（靠 G2）
+- **机密权限类型**与 `permission_id`／F09／project 设置如何合一；替换物／句柄 wire；「不能直通」判据；root 逃生是否取消（S 组）
 - Lint 是否进 CI、分语解析器、与 CNL／I 组是否合流
 - 五语 compiler 预替换适配器的完整形状（0033 叙事 vs 现行 T0b）
 - 监测点在链上的精确记录形状（服务新 F11／A/B）

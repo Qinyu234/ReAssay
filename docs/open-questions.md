@@ -136,6 +136,20 @@ H 组与 [`features.md`](features.md) §2.4 STOP「程序级回测」不冲突�
 
 **边界**：主机 `mutate`／`crap`／仓内 fuzz **继续 REUSE**；本组不开工执行器。
 
+## S. 密文／机密（原则已裁，wire 未给）
+
+用户 2026-11-16：密文关键＝**kernel 管理**；project **机密权限类型**（建议参考 NT）；过程中 kernel **替换**；明文仅**末端接收者**（不能直通则由其发送）或**有权使用者**。原则与过渡门见 [`secrets-kernel.md`](secrets-kernel.md)。**不替编**：
+
+| # | 未决 |
+|---|---|
+| S1 | 「机密」权限类型的**载体**：project 设置字段 vs `permission_id` 扩展 vs 独立 ACE 表；与 F09 path×op 如何合一 |
+| S2 | **替换物**形状：占位符字符串／不透明句柄／内容 hash；落链是 fact 还是仅运行期 |
+| S3 | **不能直通**的判据：何种边（模型／外部工具／跨机）禁止携带明文 |
+| S4 | **有权使用者**枚举与授予／吊销；是否可重放进 `can(op,V)` |
+| S5 | 现行 root／`is_secret_path` 粗门是否在目标形态下**削弱或取消逃生** |
+
+**边界**：不实现替换引擎；不把 NT SID／SDDL 搬进仓；不抬 `0044` Rights 为权限源。
+
 ## 边界
 
 不排期、不改代码。A/B 策略性冻结、[`0017`](adr/0017-ab-target.md) 三禁、[`0038`](adr/0038-delete-render-layer.md) STOP 均未解除；[`0045`](adr/0045-projection-first.md) 投影冷启动续跑验收仍是解封前置。

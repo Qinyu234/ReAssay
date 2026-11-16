@@ -26,6 +26,7 @@
 | **未决 / 缺口 / 候选需求** | [`open-questions.md`](open-questions.md) | ADR、`contract.md`、`02` |
 | BUILD/REUSE 冲突与跳过（决策计划） | [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) | 偷决机制、排期抢刀 |
 | **分语验证工具箱**（mut／fuzz／CRAP、lint、预编译、检查点≈性能） | [`lang-verify-toolkit.md`](lang-verify-toolkit.md) · [`min-work-scenario.md`](min-work-scenario.md) | 偷实现 F15／分语执行器 |
+| **密文／机密（kernel 管理，NT 启发）** | [`secrets-kernel.md`](secrets-kernel.md) | 偷编替换物 wire；搬 Win32 SD |
 | **5×2 语言夹具** | [`../fixtures/lang-tasks/`](../fixtures/lang-tasks/) | 混合 C ABI |
 | 三段论接缝 `emits/records`（设计） | [`seam-three-blocks.md`](seam-three-blocks.md) | ADR、偷解冻 A/B |
 | 三视图设计 + 桌面交付依据 | [`views.md`](views.md) · [`../desktop/README.md`](../desktop/README.md) | `contract.md`（UI 非链真相） |

@@ -69,7 +69,9 @@ fn is_protected_name(path: &str) -> bool {
     path.split(['/', '\\']).any(|seg| seg.starts_with('.'))
 }
 
-/// 密文／凭证类路径：agent 与 non-root 不得经工具面读写。
+/// 密文／凭证类路径名（**过渡粗门**）。
+/// 目标形态＝kernel 管理机密对象＋过程替换＋末端／有权披露（见 `docs/secrets-kernel.md`）；
+/// 本函数只按路径名挡 non-root 误读误写，不是完整机密权。
 /// 含 `.env`／`.env.*`、常见 credentials／私钥后缀。
 pub fn is_secret_path(path: &str) -> bool {
     let name = path
