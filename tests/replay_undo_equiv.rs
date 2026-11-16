@@ -6,9 +6,9 @@
 //! 只用公开 API（`Engine::open` + `reconstruct_at`），不碰 `#[cfg(test)]` 的内部构造器。
 
 use reassay::engine::{state_root, Engine};
-use reassay::instruction::Command;
+use reassay::instruction::StoredEvent;
 use reassay::kernel::timetravel::reconstruct_at;
-use reassay::trial::World;
+use reassay::trial::PathBytes;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -44,12 +44,12 @@ fn cleanup(dir: &Path) {
 }
 
 /// 一条脚本：写、追加、复制、改名，四步各留下不同的世界形状。
-fn script() -> Vec<Command> {
+fn script() -> Vec<StoredEvent> {
     vec![
-        Command::redirect("a.txt", b"one".to_vec()),
-        Command::append_redirect("a.txt", b"two".to_vec()),
-        Command::cp("a.txt", "b.txt"),
-        Command::mv("b.txt", "c.txt"),
+        StoredEvent::redirect("a.txt", b"one".to_vec()),
+        StoredEvent::append_redirect("a.txt", b"two".to_vec()),
+        StoredEvent::cp("a.txt", "b.txt"),
+        StoredEvent::mv("b.txt", "c.txt"),
     ]
 }
 
@@ -68,9 +68,9 @@ fn prefix_replay_equals_the_live_world() {
         for command in script().into_iter().take(n) {
             live.execute(command).unwrap();
         }
-        let live_world: World = live.workspace().snapshot().unwrap();
+        let live_world: PathBytes = live.workspace().snapshot().unwrap();
         // 同一个前缀，按 seq 从链上重放出来。
-        let replayed: World = reconstruct_at(full.state_dir(), Some(seqs[n - 1])).unwrap();
+        let replayed: PathBytes = reconstruct_at(full.state_dir(), Some(seqs[n - 1])).unwrap();
         assert_eq!(replayed, live_world, "prefix n={n} (seq {})", seqs[n - 1]);
         cleanup(&live_dir);
     }
@@ -88,8 +88,8 @@ fn undo_equals_replay_of_the_previous_prefix() {
     // 从最后一步往前撤：每撤一步，世界应当等于「重放到前一步」。
     for n in (1..=seqs.len()).rev() {
         engine.undo(seqs[n - 1]).unwrap();
-        let expected: World = if n == 1 {
-            World::new()
+        let expected: PathBytes = if n == 1 {
+            PathBytes::new()
         } else {
             reconstruct_at(engine.state_dir(), Some(seqs[n - 2])).unwrap()
         };
@@ -110,7 +110,7 @@ fn undo_equals_replay_of_the_previous_prefix() {
 #[test]
 fn replay_of_an_empty_log_is_an_empty_world() {
     let (dir, _engine) = temp_engine("empty");
-    let replayed: World = reconstruct_at(state_root(&dir).unwrap(), None).unwrap();
+    let replayed: PathBytes = reconstruct_at(state_root(&dir).unwrap(), None).unwrap();
     assert!(
         replayed.is_empty(),
         "an empty log replays to an empty world"

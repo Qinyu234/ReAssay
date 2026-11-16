@@ -4,15 +4,15 @@
 
 ## 定位（口径，不排期）
 
-| 层 | 定义 | 性质 |
+| 层（标准名） | 定义 | 性质 |
 |---|---|---|
-| 记录 | append-only 链 | 唯一真相；不可变、不可丢 |
-| 视图 | `V = fold(chain)` | 纯函数、可丢、可重算 |
-| 操作 | 唯一能改世界的东西 | 权限＝`can(op, V)`，非组件静态属性；可重放 / diff / A/B / backtest |
+| Event store | append-only 链 | 唯一真相；不可变、不可丢 |
+| Projection | `V = fold(store)` | 纯函数、可丢、可重算 |
+| Command path | 写入受保护 FS+SQL 内容的意图路径 | 权限＝`can(op, V)`；可重放 / diff / A/B / backtest |
 
-三层即 **Event Sourcing + CQRS** 标准内核，不自造：借 `fold/apply`、projection 可丢、`tip`＝revision、expected-version 乐观并发、difference 形式事件，以及 CQRS 的读写职责分离（写侧 append、读侧纯派生投影、三视图＝多个 read model）；不借 CloudEvents / Aggregate / Saga / 读写库物理分离。唯一自造一格＝`denial` 入链 + `can(op,V)` 作一等投影；[`0044`](adr/0044-registration-is-a-role.md) 的 `Role`/`Rights` 退化为入口身份检查。分叉 / backtest 是 ES 原生能力（Fowler 2005 multiple time-lines、2017 hypothetical events），[`0014`](adr/0014-two-arm-trial-slice.md) 排除它＝放弃范式自带能力。原「不借 CQRS 双模型（单机不需要）」已撤回，依据见 [`reference-es.md`](reference-es.md) §0。
+即 **Event Sourcing + CQRS**：借 `fold/apply`、projection、revision、expected-version、difference 事件、CQRS 读写分离；不借 CloudEvents / Aggregate / Saga / 读写库分离。唯一自造＝`denial` + `can(op,V)`。用词与禁词（**不起 `world` 名**）见 [`reference-es.md`](reference-es.md) §0。
 
-术语只借结构不借名词：仓内 `event`＝**有界观察**（记录「读到了什么」，只作重放输入替身、不构成世界真相；`EventKind` 四类混装待拆，见 [`0047`](adr/0047-equivalence-and-observation.md)），≠标准 ES Event＝已发生事实；`instruction` 与 `Command` 是同一物两面，≈标准 Event + 显式逆元；MCP（用户新义：从模型返回后处理出 session、指令等）＝仓内既有词 `CommandCompiler`；请求 / 工具面另称「MCP 请求面」。三段论＝model server / context worker / MCP（用户新义）＝ `CommandCompiler`，PI 可能参考。评分＝可适配层，预设只有账单与时间；三禁只在 [`0017`](adr/0017-ab-target.md) 的 A/B 靶心层，不是系统定位。
+observation ≠ 标准 Event；stored event ≠ 标准 Command（同名冲突见 `reference-es` §3）。MCP（用户新义）＝ `CommandCompiler`。三禁只在 [`0017`](adr/0017-ab-target.md) 靶心层。
 
 Warp：不拉代码、暂不接；方向只留「回 `(chain, first-difference, verify matched)`，不回分数」。仍有效：A1（拒绝在入口、面单调、构造性、从零性、试错前置、跃迁可判定）、Feature Restraint、删除优先、单机、无渲染层、不继承既有 Agent Framework。可逆性是约束不是目标。
 
@@ -30,7 +30,7 @@ Warp：不拉代码、暂不接；方向只留「回 `(chain, first-difference, 
 
 **判据**：一段真实 FS 工作脚本（含重定向、管道、`cd`、`sed -i`、引号、`ls dir`）不改一个字符跑通，且每一步都有 `undo`。
 
-两个测试各自守一半：`green_t0_script_runs_unchanged` 跑整段脚本并要求 `verify` 严格成立；`green_t0_every_step_can_be_undone` 把每条指令的逆元都执行一遍，世界回到起点。
+两个测试各自守一半：`green_t0_script_runs_unchanged` 跑整段脚本并要求 `verify` 严格成立；`green_t0_every_step_can_be_undone` 把每条逆元执行一遍，受保护内容回到起点。
 
 **已知偏差**：`rmdir` 要求目录为空，而「删除＝不可见」把字节留在盘上，所以含 `mkdir` 的脚本无法整链撤销到底（撤销 `mkdir` 会因目录非空失败）。脚本级撤销因此只在无目录的脚本上验证。
 
@@ -40,17 +40,17 @@ Warp：不拉代码、暂不接；方向只留「回 `(chain, first-difference, 
 
 ## T0b 外部工具
 
-见 [`02b-t0b-external-tools.md`](02b-t0b-external-tools.md)：过审核、影子子树、差异合并成 `fs.*` 指令。未实现前不得让外部进程直接写世界。
+见 [`02b-t0b-external-tools.md`](02b-t0b-external-tools.md)：过审核、影子子树、差异合并成 `fs.*`。未实现前不得让外部进程直接写受保护内容。
 
 **现状**：八门已接（`git`/`cargo`/`go`/`node`/`python`/`java`/`curl`/`start`），全部走「准入表 → 影子 → 差异合并」，往返有测试。网络出站一次授予 + 每次一条事件；界面按目标分：回环地址只要 `Exec`，外部主机要 `Exec` + `Net`。仍缺：`vacuum`（**搁置**：2026-11-14 明确不需要现在做，要对象库引用计数）、docker 承载影子（只是设计，[`06`](06-tools.md)）。
 
 ## 已完成顺位：投影先行（`reassay model` / F06）
 
-T0 / T0b 已达成。F06 于 2026-11-16 **交付并验收**（冷启动续跑）：只读 `V = fold(chain)`，四字段 `tip`/`world`/`verbs`/`denials`，砍 `plans`，`irreversible` 降级为无逆元动词静态清单；不接 Engine。进度见 [`../ROADMAP.md`](../ROADMAP.md)。
+T0 / T0b 已达成。F06 于 2026-11-16 **交付并验收**（冷启动续跑）：只读 `V = fold(store)`，字段 revision / FS+SQL 内容快照 / verbs / denials（wire 过渡字段名见代码）；砍 `plans`；不接 Engine。进度见 [`../ROADMAP.md`](../ROADMAP.md)。
 
 ## 已完成顺位：可复原 / 不可比（F07）
 
-F07 于 2026-11-16 **交付**：`projection::compare` / `reassay compare`；缺字段 → `Incomparable(Missing[])`；完整投影 → Restorable（不论 world 是否相等）。字节首差仍走 F13。
+F07 于 2026-11-16 **交付**：`projection::compare` / `reassay compare`；缺字段 → `Incomparable(Missing[])`；完整投影 → Restorable（不论内容快照是否相等）。字节首差仍走 F13。
 
 ## 当前第一顺位：三段论接缝形状表
 
@@ -62,7 +62,7 @@ F07 于 2026-11-16 **交付**：`projection::compare` / `reassay compare`；缺�
 
 **解封判据**：三段接缝形状（model server / context worker / `MCP（用户新义）＝CommandCompiler`）能被投影的 `emits/records` 完整覆盖且连续不破；且须在投影通过冷启动续跑验收之后。
 
-能比：同一 seed 世界下两段脚本产生的世界差异 + 两侧 `verify`。不能比：prompt、工具集、模型、执行时机、成本。三禁只在 [`0017`](adr/0017-ab-target.md) 靶心层；评分＝可适配层，预设只有账单与时间，不是系统定位。
+能比：同一 seed 受保护内容下两段脚本的 `(path, bytes)` 差异 + 两侧 `verify`。不能比：prompt、工具集、模型、执行时机、成本。三禁只在 [`0017`](adr/0017-ab-target.md) 靶心层。
 
 ## T2 留痕 / 可逆的深化
 
@@ -74,7 +74,7 @@ F07 于 2026-11-16 **交付**：`projection::compare` / `reassay compare`；缺�
 |---|---|---|
 | **分叉 / backtest · [`warp-factories.md（v3 归档结论版）`](research/warp-factories.md) 的 B** | 投影验收**已过**；**本轮不排期不做** | 投影前置满足；等 F07 与接缝节奏（见 ROADMAP） |
 | **A/B 两臂**（T1） | 策略性冻结，非能力缺口 | 解封前置＝T1 判据（接缝 `emits/records`）+ 投影验收（已过其一） |
-| **渲染层**（UI/桌面壳/设计稿） | 旧层已按 [0038](adr/0038-delete-render-layer.md) 删除且舍弃；新三视图见 [0046](adr/0046-three-views.md)（设计记录，未排期） | 0038 的 STOP 条件（两臂举证）未解除；不排期 |
+| **渲染层**（UI/桌面壳/设计稿） | 旧层已删不恢复；**2026-11-16 goal 解封**按 [views.md](views.md) 交付 `desktop/` | 0038 STOP 已对本目标解除；A/B 仍冻结 |
 | **Warp 兼容接入** | 不拉代码、暂不接 | 投影验收后议；只留「回 `(chain, first-difference, verify matched)`，不回分数」 |
 | **model 边车** | `client`/`pricing`/`greedy` 约 1,600 行 | 未接 A/B，不在本刀路径 |
 | **SQL 子集 + `reassay-sql`** | 约 1,400 行 | 与 T0 无关；解析部分是轮子 |
@@ -91,7 +91,7 @@ Goal 压力测试已确认（[`00-goal.md`](00-goal.md) §设计期确认）；�
 
 ### 三层结构
 
-记录 → 视图 → 操作仍成立（结构不是 Goal；机制在 [`contract.md`](contract.md)）。回测单位＝`Command`；唯一自造＝`denial` + `can(op,V)`。
+Event store → Projection → Command path 仍成立（机制在 [`contract.md`](contract.md)）。回测单位＝stored event；唯一自造＝`denial` + `can(op,V)`；**不起 `world` 名**。
 
 ### 下一刀（演进）
 

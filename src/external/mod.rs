@@ -32,7 +32,7 @@ pub use python::{classify_python, needs_network_python, run_python};
 
 use crate::engine::Engine;
 use crate::fs_workspace::FsWorkspace;
-use crate::instruction::Command;
+use crate::instruction::StoredEvent;
 use crate::surface::Surface;
 use std::collections::BTreeMap;
 use std::fs;
@@ -116,7 +116,7 @@ impl Shadow {
     /// 新增或改字节 → `fs.redirect`（逆元＝真世界前像）；
     /// 影子删掉而世界还在 → `fs.rm`（只写不可见标记，可复原）。
     /// 目录不在世界模型里，所以空目录的变化自然不出现。
-    pub fn merge(&self, workspace: &FsWorkspace, surface: &Surface) -> io::Result<Vec<Command>> {
+    pub fn merge(&self, workspace: &FsWorkspace, surface: &Surface) -> io::Result<Vec<StoredEvent>> {
         let world = workspace.snapshot()?;
         let shadow = snapshot_dir(&self.work())?;
         let mut out = Vec::new();
@@ -126,19 +126,19 @@ impl Shadow {
             }
             match world.get(path) {
                 Some(old) if old == bytes => {}
-                Some(_) => out.push(Command::redirect(path.clone(), bytes.clone())),
+                Some(_) => out.push(StoredEvent::redirect(path.clone(), bytes.clone())),
                 None => {
                     // 世界里有这个路径但被 `rm` 藏过：先复原，否则写进去仍然不可见。
                     if workspace.is_hidden(path) {
-                        out.push(Command::rm_undo(path.clone()));
+                        out.push(StoredEvent::rm_undo(path.clone()));
                     }
-                    out.push(Command::redirect(path.clone(), bytes.clone()));
+                    out.push(StoredEvent::redirect(path.clone(), bytes.clone()));
                 }
             }
         }
         for path in world.keys() {
             if !shadow.contains_key(path) && !workspace.is_hidden(path) && surface.protects(path) {
-                out.push(Command::rm(path.clone()));
+                out.push(StoredEvent::rm(path.clone()));
             }
         }
         Ok(out)

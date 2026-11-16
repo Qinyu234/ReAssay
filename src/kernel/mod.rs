@@ -358,8 +358,8 @@ mod tests {
 
         // 一条指令落进同一个日志：重构、复制、自检都看得见它。
         let mut monitor = crate::monitor::Monitor::open(&log_root).unwrap();
-        let command = crate::instruction::Command::redirect("a.txt", b"one".to_vec());
-        let inverse = crate::instruction::Command::rm("a.txt");
+        let command = crate::instruction::StoredEvent::redirect("a.txt", b"one".to_vec());
+        let inverse = crate::instruction::StoredEvent::rm("a.txt");
         monitor.instruction(&command, &inverse).unwrap();
 
         let world = k.reconstruct_at(None).unwrap();
@@ -423,8 +423,8 @@ mod tests {
         let mut monitor = crate::monitor::Monitor::open(&log_root).unwrap();
         monitor
             .instruction(
-                &crate::instruction::Command::redirect("b.txt", b"2".to_vec()),
-                &crate::instruction::Command::rm("b.txt"),
+                &crate::instruction::StoredEvent::redirect("b.txt", b"2".to_vec()),
+                &crate::instruction::StoredEvent::rm("b.txt"),
             )
             .unwrap();
         let report = k.validate().unwrap();

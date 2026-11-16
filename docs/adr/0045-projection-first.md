@@ -1,5 +1,7 @@
 # 0045 记录 → 视图 → 操作：投影先行
 
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+
 - 状态：接受
 - 日期：2026-11-15
 - 相关：[`0025`](0025-append-only-log-epov.md)（EPOV）· [`0044`](0044-registration-is-a-role.md)（注册＝声明角色）· [`0017`](0017-ab-target.md)（A/B 靶心）· [`0014`](0014-two-arm-trial-slice.md) · [`0043`](0043-reversibility-model-boundary.md) · [`12`](../12-evaluation-criteria.md)（A1）· [`research/warp-factories.md（v3 归档结论版）`](../research/warp-factories.md)

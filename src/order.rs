@@ -7,7 +7,7 @@
 //! 目标路径不相交＝按构造可交换；相交就跑 swap 测试，结果存在本次调用的记忆里。
 
 use crate::fs_workspace::FsWorkspace;
-use crate::instruction::Command;
+use crate::instruction::StoredEvent;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -25,9 +25,9 @@ pub struct AtomCall {
     pub id: CallId,
     /// 声明的瞬时：发出时刻 / guard 启用时刻 / 解除阻塞时刻（0041）。
     pub tau: u64,
-    pub forward: Command,
+    pub forward: StoredEvent,
     /// 必须对着与 swap 测试同一份前像物化（0042）；`None`＝不可逆。
-    pub inverse: Option<Command>,
+    pub inverse: Option<StoredEvent>,
 }
 
 #[derive(Debug)]
@@ -40,7 +40,7 @@ pub enum OrderError {
     /// 同一瞬时、不可交换＝真竞态，没有正确的线性化点。
     Conflict { left: CallId, right: CallId },
     /// swap 测试自身跑不起来（不是「不可交换」，那是测试结果）。
-    World(io::Error),
+    PathBytes(io::Error),
 }
 
 impl std::fmt::Display for OrderError {
@@ -53,7 +53,7 @@ impl std::fmt::Display for OrderError {
                 formatter,
                 "conflict: {left} and {right} cannot both settle at the same instant"
             ),
-            Self::World(error) => write!(formatter, "order needs a world: {error}"),
+            Self::PathBytes(error) => write!(formatter, "order needs path bytes: {error}"),
         }
     }
 }
@@ -77,7 +77,7 @@ fn schedule(workspace: &FsWorkspace, calls: &[AtomCall]) -> Result<(Schedule, us
     let mut sorted: Vec<usize> = (0..calls.len()).collect();
     sorted.sort_by_key(|&index| (calls[index].tau, index));
 
-    let mut memo: Vec<(Command, Command, bool)> = Vec::new();
+    let mut memo: Vec<(StoredEvent, StoredEvent, bool)> = Vec::new();
     let mut probes = 0usize;
     let mut level = vec![0usize; calls.len()];
 
@@ -92,7 +92,7 @@ fn schedule(workspace: &FsWorkspace, calls: &[AtomCall]) -> Result<(Schedule, us
                 None => {
                     probes += 1;
                     let verdict =
-                        probe(workspace, &calls[left], &calls[right]).map_err(OrderError::World)?;
+                        probe(workspace, &calls[left], &calls[right]).map_err(OrderError::PathBytes)?;
                     memo.push((
                         calls[left].forward.clone(),
                         calls[right].forward.clone(),
@@ -124,12 +124,12 @@ fn schedule(workspace: &FsWorkspace, calls: &[AtomCall]) -> Result<(Schedule, us
     Ok((waves, probes))
 }
 
-fn overlaps(left: &Command, right: &Command) -> bool {
+fn overlaps(left: &StoredEvent, right: &StoredEvent) -> bool {
     let touched = left.targets();
     right.targets().iter().any(|path| touched.contains(path))
 }
 
-fn lookup(memo: &[(Command, Command, bool)], left: &Command, right: &Command) -> Option<bool> {
+fn lookup(memo: &[(StoredEvent, StoredEvent, bool)], left: &StoredEvent, right: &StoredEvent) -> Option<bool> {
     memo.iter()
         .find(|(x, y, _)| (x == left && y == right) || (x == right && y == left))
         .map(|(_, _, verdict)| *verdict)
@@ -188,7 +188,7 @@ fn seed(
     Ok((scratch, world, pre))
 }
 
-fn apply_all(world: &FsWorkspace, commands: &[&Command]) -> bool {
+fn apply_all(world: &FsWorkspace, commands: &[&StoredEvent]) -> bool {
     commands
         .iter()
         .all(|command| apply_in_world(world, command).is_ok())
@@ -215,10 +215,10 @@ fn touched_paths<'a>(left: &'a AtomCall, right: &'a AtomCall) -> Vec<&'a str> {
 }
 
 /// 与 `Engine::apply_command` 同义：有隐藏集时 `rm`＝标记、逆元＝撤标记。
-fn apply_in_world(workspace: &FsWorkspace, command: &Command) -> io::Result<()> {
+fn apply_in_world(workspace: &FsWorkspace, command: &StoredEvent) -> io::Result<()> {
     match command {
-        Command::Rm { path } => workspace.hide(path),
-        Command::RmUndo { path } => workspace.unhide(path),
+        StoredEvent::Rm { path } => workspace.hide(path),
+        StoredEvent::RmUndo { path } => workspace.unhide(path),
         other => other.apply(workspace),
     }
 }
@@ -248,7 +248,7 @@ impl Scratch {
     }
 
     fn workspace(&self) -> io::Result<FsWorkspace> {
-        let mut workspace = FsWorkspace::open(self.base.join("world"))?;
+        let mut workspace = FsWorkspace::open(self.base.join("contents"))?;
         workspace.set_hidden_root(self.base.join("hidden"))?;
         Ok(workspace)
     }
@@ -280,7 +280,7 @@ mod tests {
         path
     }
 
-    fn call(id: &str, tau: u64, workspace: &FsWorkspace, forward: Command) -> AtomCall {
+    fn call(id: &str, tau: u64, workspace: &FsWorkspace, forward: StoredEvent) -> AtomCall {
         let inverse = forward.inverse(workspace).unwrap();
         AtomCall {
             id: id.to_string(),
@@ -299,13 +299,13 @@ mod tests {
                 "a",
                 1,
                 &workspace,
-                Command::redirect("a.txt", b"a".to_vec()),
+                StoredEvent::redirect("a.txt", b"a".to_vec()),
             ),
             call(
                 "b",
                 2,
                 &workspace,
-                Command::redirect("b.txt", b"b".to_vec()),
+                StoredEvent::redirect("b.txt", b"b".to_vec()),
             ),
         ];
         let (waves, probes) = schedule(&workspace, &calls).unwrap();
@@ -322,13 +322,13 @@ mod tests {
                 "a",
                 1,
                 &workspace,
-                Command::redirect("x.txt", b"one".to_vec()),
+                StoredEvent::redirect("x.txt", b"one".to_vec()),
             ),
             call(
                 "b",
                 2,
                 &workspace,
-                Command::redirect("x.txt", b"two".to_vec()),
+                StoredEvent::redirect("x.txt", b"two".to_vec()),
             ),
         ];
         let (waves, probes) = schedule(&workspace, &calls).unwrap();
@@ -345,13 +345,13 @@ mod tests {
                 "a",
                 1,
                 &workspace,
-                Command::redirect("x.txt", b"one".to_vec()),
+                StoredEvent::redirect("x.txt", b"one".to_vec()),
             ),
             call(
                 "b",
                 1,
                 &workspace,
-                Command::redirect("x.txt", b"two".to_vec()),
+                StoredEvent::redirect("x.txt", b"two".to_vec()),
             ),
         ];
         match schedule(&workspace, &calls) {
@@ -369,7 +369,7 @@ mod tests {
         let calls = vec![AtomCall {
             id: "vacuum".to_string(),
             tau: 1,
-            forward: Command::rm("x.txt"),
+            forward: StoredEvent::rm("x.txt"),
             inverse: None,
         }];
         match schedule(&workspace, &calls) {
@@ -391,13 +391,13 @@ mod tests {
                 "first",
                 1,
                 &workspace,
-                Command::sed_subst("doc.txt", 1, 1, b"x\n".to_vec()),
+                StoredEvent::sed_subst("doc.txt", 1, 1, b"x\n".to_vec()),
             ),
             call(
                 "last",
                 2,
                 &workspace,
-                Command::sed_subst("doc.txt", 3, 3, b"z\n".to_vec()),
+                StoredEvent::sed_subst("doc.txt", 3, 3, b"z\n".to_vec()),
             ),
         ];
         let (waves, probes) = schedule(&workspace, &calls).unwrap();
@@ -415,13 +415,13 @@ mod tests {
                 "first",
                 1,
                 &workspace,
-                Command::sed_subst("doc.txt", 2, 2, b"x\n".to_vec()),
+                StoredEvent::sed_subst("doc.txt", 2, 2, b"x\n".to_vec()),
             ),
             call(
                 "second",
                 2,
                 &workspace,
-                Command::sed_subst("doc.txt", 2, 2, b"y\n".to_vec()),
+                StoredEvent::sed_subst("doc.txt", 2, 2, b"y\n".to_vec()),
             ),
         ];
         let (waves, _) = schedule(&workspace, &calls).unwrap();
@@ -437,12 +437,12 @@ mod tests {
         let workspace = FsWorkspace::open(&dir).unwrap();
         workspace.write_bytes("src.txt", b"body").unwrap();
         let calls = vec![
-            call("move", 1, &workspace, Command::mv("src.txt", "dst.txt")),
+            call("move", 1, &workspace, StoredEvent::mv("src.txt", "dst.txt")),
             call(
                 "write",
                 2,
                 &workspace,
-                Command::redirect("dst.txt", b"new".to_vec()),
+                StoredEvent::redirect("dst.txt", b"new".to_vec()),
             ),
         ];
         let (waves, _) = schedule(&workspace, &calls).unwrap();
@@ -477,7 +477,7 @@ mod tests {
                     &format!("r{round}-{index}"),
                     tau as u64,
                     &workspace,
-                    Command::redirect(path, vec![b'x' + index as u8]),
+                    StoredEvent::redirect(path, vec![b'x' + index as u8]),
                 ));
             }
             let (waves, _) = match schedule(&workspace, &calls) {
@@ -524,13 +524,13 @@ mod tests {
                 "a",
                 1,
                 &workspace,
-                Command::redirect("a.txt", b"a".to_vec()),
+                StoredEvent::redirect("a.txt", b"a".to_vec()),
             ),
             call(
                 "b",
                 2,
                 &workspace,
-                Command::redirect("b.txt", b"b".to_vec()),
+                StoredEvent::redirect("b.txt", b"b".to_vec()),
             ),
         ];
         assert_eq!(
@@ -550,7 +550,7 @@ mod tests {
                     &format!("c{index}"),
                     index as u64 + 1,
                     &workspace,
-                    Command::redirect("p.txt", b"a".to_vec()),
+                    StoredEvent::redirect("p.txt", b"a".to_vec()),
                 )
             })
             .collect();
@@ -569,19 +569,19 @@ mod tests {
                 "a",
                 1,
                 &workspace,
-                Command::redirect("p.txt", b"a".to_vec()),
+                StoredEvent::redirect("p.txt", b"a".to_vec()),
             ),
             call(
                 "b",
                 2,
                 &workspace,
-                Command::redirect("p.txt", b"a".to_vec()),
+                StoredEvent::redirect("p.txt", b"a".to_vec()),
             ),
             call(
                 "c",
                 3,
                 &workspace,
-                Command::redirect("p.txt", b"b".to_vec()),
+                StoredEvent::redirect("p.txt", b"b".to_vec()),
             ),
         ];
         let (waves, probes) = schedule(&workspace, &calls).unwrap();
@@ -616,8 +616,8 @@ mod tests {
             conflict.to_string(),
             "conflict: a and b cannot both settle at the same instant"
         );
-        let world = OrderError::World(io::Error::new(io::ErrorKind::NotFound, "no root"));
-        assert_eq!(world.to_string(), "order needs a world: no root");
+        let world = OrderError::PathBytes(io::Error::new(io::ErrorKind::NotFound, "no root"));
+        assert_eq!(world.to_string(), "order needs path bytes: no root");
     }
 
     /// swap 测试的临时世界要自己清掉：泄漏的目录会一直堆在 %TEMP%。

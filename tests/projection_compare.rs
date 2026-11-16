@@ -1,7 +1,7 @@
 //! F07：可复原 / 不可比。只回答「字段齐不齐能不能比」，不回答「世界相不相等」。
 
 use reassay::engine::{state_root, Engine};
-use reassay::instruction::Command;
+use reassay::instruction::StoredEvent;
 use reassay::projection::{compare, Comparability, Projection};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,10 +39,10 @@ fn cleanup(dir: &Path) {
 fn two_complete_chains_are_restorable() {
     let (left_dir, mut left) = temp_engine("left");
     let (right_dir, mut right) = temp_engine("right");
-    left.execute(Command::redirect("x.txt", b"L".to_vec()))
+    left.execute(StoredEvent::redirect("x.txt", b"L".to_vec()))
         .unwrap();
     right
-        .execute(Command::redirect("x.txt", b"R".to_vec()))
+        .execute(StoredEvent::redirect("x.txt", b"R".to_vec()))
         .unwrap();
     let verdict = compare(
         &Projection::fold(&left).unwrap(),
@@ -60,18 +60,18 @@ fn two_complete_chains_are_restorable() {
 fn broken_sha_on_one_side_lists_missing_bytes() {
     let (left_dir, mut left) = temp_engine("sha-left");
     let (right_dir, mut right) = temp_engine("sha-right");
-    left.execute(Command::redirect("a.txt", b"ok".to_vec()))
+    left.execute(StoredEvent::redirect("a.txt", b"ok".to_vec()))
         .unwrap();
     right
-        .execute(Command::redirect("a.txt", b"ok".to_vec()))
+        .execute(StoredEvent::redirect("a.txt", b"ok".to_vec()))
         .unwrap();
     let mut left_p = Projection::fold(&left).unwrap();
     let right_p = Projection::fold(&right).unwrap();
-    left_p.world[0].sha256 = "0".repeat(64);
+    left_p.contents[0].sha256 = "0".repeat(64);
     match compare(&left_p, &right_p) {
         Comparability::Incomparable { missing } => {
             assert!(
-                missing.iter().any(|m| m == "left.world.a.txt.bytes"),
+                missing.iter().any(|m| m == "left.contents.a.txt.bytes"),
                 "missing={missing:?}"
             );
         }

@@ -2,7 +2,7 @@
 //! 主路径：`execute` / `exec_safe_sql` 经 Kernel `gate_instruction` + Bus（HLC）再入世界（ROADMAP P4）。
 
 use crate::fs_workspace::FsWorkspace;
-use crate::instruction::{decode_pair, Command, KindSet};
+use crate::instruction::{decode_pair, StoredEvent, KindSet};
 use crate::kernel::{Endpoint, Kernel};
 #[cfg(test)]
 use crate::monitor::DENIAL;
@@ -98,7 +98,7 @@ impl Engine {
     }
 
     /// FS 指令：KindSet 文法门 + Kernel Protected 门 + Bus/HLC，再写世界与 log。
-    pub fn execute(&mut self, command: Command) -> io::Result<u64> {
+    pub fn execute(&mut self, command: StoredEvent) -> io::Result<u64> {
         self.admit_protected("fs", Endpoint::Fs, "instruction/execute", command.path())?;
         if let Err(error) = self.kinds.admits(&command) {
             return Err(self.deny(command.path(), error));
@@ -135,10 +135,10 @@ impl Engine {
         Ok(())
     }
 
-    fn apply_command(&self, command: &Command) -> io::Result<()> {
+    fn apply_command(&self, command: &StoredEvent) -> io::Result<()> {
         match command {
             // `rm`：只写不可见标记，字节原地不动（O(1)）。
-            Command::Rm { path } => {
+            StoredEvent::Rm { path } => {
                 if self.workspace.has_hidden_root() {
                     return self.workspace.hide(path);
                 }
@@ -146,7 +146,7 @@ impl Engine {
                 self.retain_object(path, &prior)?;
                 self.workspace.remove(path)
             }
-            Command::RmUndo { path } => {
+            StoredEvent::RmUndo { path } => {
                 if self.workspace.has_hidden_root() {
                     if !self.workspace.is_hidden(path) {
                         return Err(io::Error::new(
@@ -313,10 +313,10 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, KindSet::standard());
         engine
-            .execute(Command::redirect("src.txt", b"code".to_vec()))
+            .execute(StoredEvent::redirect("src.txt", b"code".to_vec()))
             .unwrap();
         let seq = engine
-            .execute(Command::redirect("target/app.exe", b"bin".to_vec()))
+            .execute(StoredEvent::redirect("target/app.exe", b"bin".to_vec()))
             .unwrap();
         assert_eq!(engine.workspace().read("target/app.exe").unwrap(), "bin");
         assert_eq!(engine.denial_count().unwrap(), 0);
@@ -335,7 +335,7 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, KindSet::standard());
         engine
-            .execute(Command::redirect("f.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("f.txt", b"one".to_vec()))
             .unwrap();
         engine
             .event(EventKind::Outbound, "model/2026-07-28", "request")
@@ -344,7 +344,7 @@ mod tests {
             .event(EventKind::External, "model/2026-07-28", "reply")
             .unwrap();
         let second = engine
-            .execute(Command::redirect("f.txt", b"two".to_vec()))
+            .execute(StoredEvent::redirect("f.txt", b"two".to_vec()))
             .unwrap();
         let undone = engine.undo(second).unwrap();
         assert!(undone > second);
@@ -365,7 +365,7 @@ mod tests {
         let mut engine = engine(&dir, &state, KindSet::standard());
         assert_eq!(engine.kernel().bus.len(), 0);
         engine
-            .execute(Command::redirect("k.txt", b"gated".to_vec()))
+            .execute(StoredEvent::redirect("k.txt", b"gated".to_vec()))
             .unwrap();
         assert!(engine.kernel().bus.len() >= 1);
         let peek = engine.kernel().hlc.peek();
@@ -379,9 +379,9 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, KindSet::standard());
         engine
-            .execute(Command::redirect("a.bin", vec![0, 255, 9]))
+            .execute(StoredEvent::redirect("a.bin", vec![0, 255, 9]))
             .unwrap();
-        let removed = engine.execute(Command::rm("a.bin")).unwrap();
+        let removed = engine.execute(StoredEvent::rm("a.bin")).unwrap();
         assert!(!engine.workspace().exists_file("a.bin").unwrap());
         engine.undo(removed).unwrap();
         assert_eq!(
@@ -398,11 +398,11 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, KindSet::standard());
         engine
-            .execute(Command::redirect("note.txt", b"keep me".to_vec()))
+            .execute(StoredEvent::redirect("note.txt", b"keep me".to_vec()))
             .unwrap();
-        engine.execute(Command::rm("note.txt")).unwrap();
+        engine.execute(StoredEvent::rm("note.txt")).unwrap();
         assert!(!engine.workspace().exists_file("note.txt").unwrap());
-        engine.execute(Command::rm_undo("note.txt")).unwrap();
+        engine.execute(StoredEvent::rm_undo("note.txt")).unwrap();
         assert_eq!(engine.workspace().read("note.txt").unwrap(), "keep me");
         assert!(engine.verify().unwrap().matched);
         fs::remove_dir_all(dir).unwrap();
@@ -414,21 +414,21 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, KindSet::standard());
         engine
-            .execute(Command::redirect("f.txt", b"a\nb\nc\n".to_vec()))
+            .execute(StoredEvent::redirect("f.txt", b"a\nb\nc\n".to_vec()))
             .unwrap();
         let edit = engine
-            .execute(Command::sed_subst("f.txt", 2, 2, b"BB\n"))
+            .execute(StoredEvent::sed_subst("f.txt", 2, 2, b"BB\n"))
             .unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "a\nBB\nc\n");
         engine.undo(edit).unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "a\nb\nc\n");
         let append = engine
-            .execute(Command::append_redirect("f.txt", b"d\n"))
+            .execute(StoredEvent::append_redirect("f.txt", b"d\n"))
             .unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "a\nb\nc\nd\n");
         engine.undo(append).unwrap();
         let insert = engine
-            .execute(Command::sed_insert("f.txt", 0, b"TOP\n"))
+            .execute(StoredEvent::sed_insert("f.txt", 0, b"TOP\n"))
             .unwrap();
         assert_eq!(engine.workspace().read("f.txt").unwrap(), "TOP\na\nb\nc\n");
         engine.undo(insert).unwrap();
@@ -443,16 +443,16 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, KindSet::standard());
         engine
-            .execute(Command::redirect("src.bin", vec![1, 2, 3]))
+            .execute(StoredEvent::redirect("src.bin", vec![1, 2, 3]))
             .unwrap();
-        let copy = engine.execute(Command::cp("src.bin", "dst.bin")).unwrap();
+        let copy = engine.execute(StoredEvent::cp("src.bin", "dst.bin")).unwrap();
         assert_eq!(
             engine.workspace().read_bytes("dst.bin").unwrap(),
             vec![1, 2, 3]
         );
         engine.undo(copy).unwrap();
         assert!(!engine.workspace().exists_file("dst.bin").unwrap());
-        let mv = engine.execute(Command::mv("src.bin", "moved.bin")).unwrap();
+        let mv = engine.execute(StoredEvent::mv("src.bin", "moved.bin")).unwrap();
         assert!(!engine.workspace().exists_file("src.bin").unwrap());
         assert_eq!(
             engine.workspace().read_bytes("moved.bin").unwrap(),
@@ -473,7 +473,7 @@ mod tests {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, KindSet::empty());
         assert!(engine
-            .execute(Command::redirect("f.txt", b"x".to_vec()))
+            .execute(StoredEvent::redirect("f.txt", b"x".to_vec()))
             .is_err());
         assert_eq!(engine.denial_count().unwrap(), 1);
         assert!(!engine.workspace().exists_file("f.txt").unwrap());
@@ -500,7 +500,7 @@ mod tests {
     fn missing_delete_target_is_denied_not_guessed() {
         let (dir, state) = temp_dirs();
         let mut engine = engine(&dir, &state, KindSet::standard());
-        assert!(engine.execute(Command::rm("absent.txt")).is_err());
+        assert!(engine.execute(StoredEvent::rm("absent.txt")).is_err());
         assert_eq!(engine.denial_count().unwrap(), 1);
         assert!(engine.verify().unwrap().matched);
         fs::remove_dir_all(dir).unwrap();

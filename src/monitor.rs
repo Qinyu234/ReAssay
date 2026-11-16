@@ -1,5 +1,5 @@
 use crate::fs_workspace::FsWorkspace;
-use crate::instruction::{decode_pair, encode_pair, Command};
+use crate::instruction::{decode_pair, encode_pair, StoredEvent};
 use crate::record::{escape_field, unescape_field, Record, RecordStore};
 use std::collections::BTreeMap;
 use std::io;
@@ -51,7 +51,7 @@ impl Monitor {
         })
     }
 
-    pub fn instruction(&mut self, forward: &Command, inverse: &Command) -> io::Result<u64> {
+    pub fn instruction(&mut self, forward: &StoredEvent, inverse: &StoredEvent) -> io::Result<u64> {
         self.store
             .append(INSTRUCTION, &encode_pair(forward, inverse))
     }
@@ -102,23 +102,23 @@ pub fn replay_internal_state(
     monitor: &Monitor,
     workspace: &FsWorkspace,
 ) -> io::Result<ReplayState> {
-    let (state, world) = replay_world(monitor, None)?;
+    let (state, world) = replay_path_bytes(monitor, None)?;
     let mut state = state;
     state.matched = world == workspace.snapshot()?;
     Ok(state)
 }
 
 /// 仅按 instruction forward 重建世界（可选截断到 `through_seq`，含该 seq）。
-pub fn reconstruct_world_through(
+pub fn reconstruct_path_bytes_through(
     monitor: &Monitor,
     through_seq: Option<u64>,
 ) -> io::Result<BTreeMap<String, Vec<u8>>> {
-    let (_, world) = replay_world(monitor, through_seq)?;
+    let (_, world) = replay_path_bytes(monitor, through_seq)?;
     Ok(world)
 }
 
 /// 回放并校验每条 inverse∘forward；不与工作区比对。
-fn replay_world(
+fn replay_path_bytes(
     monitor: &Monitor,
     through_seq: Option<u64>,
 ) -> io::Result<(ReplayState, BTreeMap<String, Vec<u8>>)> {
@@ -169,7 +169,7 @@ fn replay_world(
 }
 
 /// `forward`/`inverse` 会碰到的全部路径（去重、保序）。
-fn touched_paths(forward: &Command, inverse: &Command) -> Vec<String> {
+fn touched_paths(forward: &StoredEvent, inverse: &StoredEvent) -> Vec<String> {
     let mut paths: Vec<String> = Vec::new();
     for command in [forward, inverse] {
         for path in command.targets() {
@@ -188,7 +188,7 @@ fn snapshot_of(world: &BTreeMap<String, Vec<u8>>, paths: &[String]) -> Vec<Optio
 }
 
 /// 指令可见世界 ⊆ 工作区快照（允许 rustc 产物等 log 外文件）。
-pub fn instruction_world_subset_of(
+pub fn instruction_path_bytes_subset_of(
     world: &BTreeMap<String, Vec<u8>>,
     workspace: &FsWorkspace,
 ) -> io::Result<bool> {
@@ -218,7 +218,7 @@ pub fn parse_event(value: &str) -> io::Result<(EventKind, String, String)> {
 pub fn apply_forward_only(
     world: &mut BTreeMap<String, Vec<u8>>,
     tombstones: &mut BTreeMap<String, Vec<u8>>,
-    command: &Command,
+    command: &StoredEvent,
 ) -> io::Result<()> {
     apply_in_memory(world, tombstones, command)
 }
@@ -226,14 +226,14 @@ pub fn apply_forward_only(
 fn apply_in_memory(
     world: &mut BTreeMap<String, Vec<u8>>,
     tombstones: &mut BTreeMap<String, Vec<u8>>,
-    command: &Command,
+    command: &StoredEvent,
 ) -> io::Result<()> {
     match command {
-        Command::Redirect { path, content } => {
+        StoredEvent::Redirect { path, content } => {
             world.insert(path.clone(), content.clone());
             Ok(())
         }
-        Command::RedirectAppend { path, content } => {
+        StoredEvent::RedirectAppend { path, content } => {
             let prior = world
                 .get(path)
                 .ok_or_else(|| invalid("append target absent in replay"))?;
@@ -242,7 +242,7 @@ fn apply_in_memory(
             world.insert(path.clone(), next);
             Ok(())
         }
-        Command::SedSubst {
+        StoredEvent::SedSubst {
             path,
             from,
             to,
@@ -255,7 +255,7 @@ fn apply_in_memory(
             world.insert(path.clone(), next);
             Ok(())
         }
-        Command::SedInsert {
+        StoredEvent::SedInsert {
             path,
             after,
             content,
@@ -267,21 +267,21 @@ fn apply_in_memory(
             world.insert(path.clone(), next);
             Ok(())
         }
-        Command::Rm { path } => {
+        StoredEvent::Rm { path } => {
             let bytes = world
                 .remove(path)
                 .ok_or_else(|| invalid("delete target absent in replay"))?;
             tombstones.insert(path.clone(), bytes);
             Ok(())
         }
-        Command::RmUndo { path } => {
+        StoredEvent::RmUndo { path } => {
             let bytes = tombstones
                 .remove(path)
                 .ok_or_else(|| invalid("restore target not tombstoned in replay"))?;
             world.insert(path.clone(), bytes);
             Ok(())
         }
-        Command::Cp { src, dst } => {
+        StoredEvent::Cp { src, dst } => {
             let bytes = world
                 .get(src)
                 .ok_or_else(|| invalid("copy source absent in replay"))?
@@ -289,7 +289,7 @@ fn apply_in_memory(
             world.insert(dst.clone(), bytes);
             Ok(())
         }
-        Command::Mv { src, dst } => {
+        StoredEvent::Mv { src, dst } => {
             let bytes = world
                 .remove(src)
                 .ok_or_else(|| invalid("move source absent in replay"))?;
@@ -298,8 +298,8 @@ fn apply_in_memory(
         }
         // 目录不属世界（世界＝(相对路径, 字节) 的文件集合）；`rmdir` 只删空目录，
         // 故两者在重放中是空操作，forward∘inverse 仍为恒等。
-        Command::Mkdir { .. } | Command::Rmdir { .. } => Ok(()),
-        Command::SedDelete { path, from, to } => {
+        StoredEvent::Mkdir { .. } | StoredEvent::Rmdir { .. } => Ok(()),
+        StoredEvent::SedDelete { path, from, to } => {
             let doc =
                 crate::instruction::Doc::parse(&world.get(path).cloned().unwrap_or_default())?;
             let next = doc.splice(*from, *to, &[])?.render();
@@ -348,7 +348,7 @@ mod tests {
         let (dir, state) = temp_dirs();
         let workspace = FsWorkspace::open(&dir).unwrap();
         let mut monitor = Monitor::open(&state).unwrap();
-        let command = Command::redirect("a.txt", b"one".to_vec());
+        let command = StoredEvent::redirect("a.txt", b"one".to_vec());
         let inverse = command.inverse(&workspace).unwrap();
         command.apply(&workspace).unwrap();
         monitor.instruction(&command, &inverse).unwrap();

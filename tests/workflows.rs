@@ -10,7 +10,7 @@
 use reassay::engine::Engine;
 use reassay::kernel::timetravel::reconstruct_at;
 use reassay::mcp::{open_caps_from_list, run_script};
-use reassay::trial::World;
+use reassay::trial::PathBytes;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -60,7 +60,7 @@ rm docs/notes.bak
 "
 }
 
-fn text(world: &World, path: &str) -> String {
+fn text(world: &PathBytes, path: &str) -> String {
     String::from_utf8(
         world
             .get(path)
@@ -132,7 +132,7 @@ fn green_undo_restores_the_deleted_backup() {
     assert!(report.ok);
 
     let seq = last_instruction_seq(&report.log);
-    let before: World = reconstruct_at(engine.state_dir(), Some(seq - 1)).unwrap();
+    let before: PathBytes = reconstruct_at(engine.state_dir(), Some(seq - 1)).unwrap();
     assert_eq!(
         String::from_utf8(before.get("docs/notes.bak").unwrap().clone()).unwrap(),
         "# Release 1.2\n- fixed a\n"

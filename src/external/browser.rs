@@ -14,7 +14,6 @@
 //! 本地开发，只要 `Exec`；指向外部主机就是一次出站，和 `curl` 同一类，要 `Net`。
 
 use std::io;
-use std::process::Command;
 
 /// URL 里不许出现的字符：`cmd` 的元字符、引号、空白、控制字符。
 /// 这条限制是给 Windows 的 `start` 用的；换到别的平台也同样收紧，别为平台差异开口子。
@@ -100,22 +99,22 @@ pub fn run_start(url: &str) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-fn launcher() -> Command {
+fn launcher() -> std::process::Command {
     // `start` 是 cmd 的内建，不是可执行文件；第一个带引号的参数会被当成窗口标题，
     // 所以先给一个空标题，URL 才是它要打开的东西。
-    let mut command = Command::new("cmd");
+    let mut command = std::process::Command::new("cmd");
     command.args(["/c", "start"]);
     command
 }
 
 #[cfg(target_os = "macos")]
-fn launcher() -> Command {
-    Command::new("open")
+fn launcher() -> std::process::Command {
+    std::process::Command::new("open")
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn launcher() -> Command {
-    Command::new("xdg-open")
+fn launcher() -> std::process::Command {
+    std::process::Command::new("xdg-open")
 }
 
 fn reject(message: &str) -> io::Error {

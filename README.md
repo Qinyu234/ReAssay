@@ -6,17 +6,17 @@
 
 **可逆性优先；在这个前提下，bash 能力尽量还原。** 任一操作答不出正逆配对就拒在入口，不为"像 bash"让步。
 
-可逆性的定义只有一句：**日志等价保留了全部信息**，FS 实体只是它的 cache。所以「不可逆」只有三种：日志丢了（`vacuum`）、效应在世界之外（出站、界面）、内容本来就不进链（缓存与派生物）。
+可逆性的定义只有一句：**日志等价保留了全部信息**，FS 实体只是它的 cache。所以「不可逆」只有三种：日志丢了（`vacuum`）、效应在受保护内容之外（出站、界面）、内容本来就不进链（缓存与派生物）。
 
 ## 指令分三处
 
 | 面 | 归谁 | 里面有什么 |
 |---|---|---|
-| **FS** | 内核原语，受保护 | `cat`/`ls`/`rm`/`cp`/`mv`/`grep`/`sed`/`sort`/`tee`/`mkdir`/`du`/… 世界 = `(path, bytes)`。**只有 fs 相关的词** |
+| **FS** | 内核原语，受保护 | `cat`/`ls`/`rm`/`cp`/`mv`/`grep`/`sed`/`sort`/`tee`/`mkdir`/`du`/… 受保护内容 = `(path, bytes)`。**只有 fs 相关的词** |
 | **SQL** | 内核原语，受保护 | `sql` 子语法 |
 | **可注册指令集** | `ServiceTable` 里的**适配器** | 语言工具链、包管理、`curl`、`start`；**第一轮预先构建**，model server 与 human server 共用一张表 |
 
-工具链不在 FS 面里：它们不是 fs 指令，是登记项（`Role::Adapter`——能产指令、不写世界）。这批工具自己的文件也是 FS+SQL 的形式，于是有个元构建的循环，所以第一轮先在场；把它自己建出来是后面的事（[`docs/06-tools.md`](docs/06-tools.md)）。
+工具链不在 FS 面里：它们不是 fs 指令，是登记项（`Role::Adapter`——能产指令、不写受保护内容）。这批工具自己的文件也是 FS+SQL 的形式，于是有个元构建的循环，所以第一轮先在场；把它自己建出来是后面的事（[`docs/06-tools.md`](docs/06-tools.md)）。
 
 ```
 Kernel — Registry/Auth/HLC · Event/Reversibility · Validation/TimeTravel
@@ -44,11 +44,11 @@ reassay mcp-run <root> script.sh net,rust # 再加 Net、Rust
 
 - **FS 面**：读写、`mkdir -p`、`cp`/`mv`、`grep -rn`/`-v`、`cat a b`、管道（`sort`/`uniq`/`cut`/`head`/`tail`/`wc`/`grep`/`tee`，`tee` 可多目标）、`sed -n p`、`sed -i`（`s`/`d`/`c`/`a`/`i`，`-e` 或多条 `;`）、`find [DIR] -name`、`truncate`、`du`、`diff`、`glob`、`sql`。
 - **外部工具**（准入表 → 影子 → 差分合并）：`git`、`cargo`、`go`、`node`/`npm`、`python`/`uv`、`java`/`javac`/`jar`、`curl`、`start`。
-- **依赖树是工具链缓存**，不是世界内容：`npm install` 在 `<state>/deps` 里跑，回世界的只有 `package.json` 与 lockfile；跑脚本时用 junction 把它接进影子。
-- **`npm run X` 是查表替换**：`scripts.X` 从世界里的 `package.json` 取，展开成一条 argv 再跑；带 shell 语法、环境赋值、或展开后常驻（`dev`/`serve`/`watch`/`preview`）的拒。
+- **依赖树是工具链缓存**，不是受保护内容：`npm install` 在 `<state>/deps` 里跑，回受保护树的只有 `package.json` 与 lockfile；跑脚本时用 junction 把它接进影子。
+- **`npm run X` 是查表替换**：`scripts.X` 从受保护内容里的 `package.json` 取，展开成一条 argv 再跑；带 shell 语法、环境赋值、或展开后常驻（`dev`/`serve`/`watch`/`preview`）的拒。
 - **浏览器按目标分门**：回环地址（`localhost`、`127/8`、`[::1]`）只要 `Exec`；外部主机还要 `Net`，并落一条 `ui/open` 事件。
 
-拒的形状也写清了：`vacuum`、`chmod`/`chown`/`ln`（世界没有 mode/owner/链接）、`stat`（同上：只给字节数与在不在，`wc -c` 和 `ls` 已经给了）、`bash`/`sh`/`sudo`/`wget`、`npx`/`pnpm`/`mvn`/`gradle`/`make`、`go generate`、`node --test`（让 node 自己发现文件，指认不出要扫的那个）。
+拒的形状也写清了：`vacuum`、`chmod`/`chown`/`ln`（受保护内容没有 mode/owner/链接）、`stat`（同上：只给字节数与在不在，`wc -c` 和 `ls` 已经给了）、`bash`/`sh`/`sudo`/`wget`、`npx`/`pnpm`/`mvn`/`gradle`/`make`、`go generate`、`node --test`（让 node 自己发现文件，指认不出要扫的那个）。
 
 ## 布局
 

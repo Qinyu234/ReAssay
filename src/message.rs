@@ -1,5 +1,5 @@
 use crate::engine::Engine;
-use crate::instruction::Command;
+use crate::instruction::StoredEvent;
 use std::io;
 
 pub const CTX_ROOT: &str = "ctx";
@@ -136,12 +136,12 @@ pub fn append_block(
         role,
         body: body.to_string(),
     };
-    engine.execute(Command::redirect(block.path(), body.as_bytes().to_vec()))?;
+    engine.execute(StoredEvent::redirect(block.path(), body.as_bytes().to_vec()))?;
     Ok(block)
 }
 
 pub fn delete_block(engine: &mut Engine, block: &Block) -> io::Result<u64> {
-    engine.execute(Command::rm(block.path()))
+    engine.execute(StoredEvent::rm(block.path()))
 }
 
 fn invalid(message: &str) -> io::Error {

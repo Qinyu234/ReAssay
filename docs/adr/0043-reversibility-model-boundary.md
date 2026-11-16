@@ -1,5 +1,7 @@
 # 0043 可逆性的模型边界
 
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+
 - 状态：接受
 - 日期：2026-11-14
 - 相关：[`0009`](0009-subtree.md)（世界模型）· [`0034`](0034-dangerous-operation-auth.md)（五步）· [`02b`](../02b-t0b-external-tools.md)（T0b 准入）

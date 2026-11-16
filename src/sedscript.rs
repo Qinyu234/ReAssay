@@ -6,7 +6,7 @@
 //! `X`）；地址越过末行**静默不做**（`sed` 的地址不命中就是不命中，不是错误）。
 
 use crate::fs_workspace::FsWorkspace;
-use crate::instruction::{Command, Doc};
+use crate::instruction::{StoredEvent, Doc};
 use std::io;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,7 +91,7 @@ fn sed_text(text: &str) -> String {
 }
 
 /// 求值：返回要执行的指令序列（已按行号排序，删除按从后往前以免错位）。
-pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result<Vec<Command>> {
+pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result<Vec<StoredEvent>> {
     let op = parse(script)?;
     let doc = Doc::parse(&workspace.read_bytes(path)?)?;
     match op {
@@ -109,7 +109,7 @@ pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result
                 };
                 if next != *line {
                     let number = index as u64 + 1;
-                    out.push(Command::sed_subst(path, number, number, next.as_bytes()));
+                    out.push(StoredEvent::sed_subst(path, number, number, next.as_bytes()));
                 }
             }
             Ok(out)
@@ -118,26 +118,26 @@ pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result
             if line > doc.count() {
                 return Ok(Vec::new());
             }
-            Ok(vec![Command::sed_subst(path, line, line, text.as_bytes())])
+            Ok(vec![StoredEvent::sed_subst(path, line, line, text.as_bytes())])
         }
         Op::Delete { line } => {
             if line > doc.count() {
                 return Ok(Vec::new());
             }
-            Ok(vec![Command::sed_delete(path, line, line)])
+            Ok(vec![StoredEvent::sed_delete(path, line, line)])
         }
         Op::Append { line, text } => {
             if line > doc.count() {
                 return Ok(Vec::new());
             }
-            Ok(vec![Command::sed_insert(path, line, text.as_bytes())])
+            Ok(vec![StoredEvent::sed_insert(path, line, text.as_bytes())])
         }
         Op::Insert { line, text } => {
             if line > doc.count() {
                 return Ok(Vec::new());
             }
             // 插在 N 行之前＝插在 N-1 行之后；`1i` 就是 `after = 0`。
-            Ok(vec![Command::sed_insert(path, line - 1, text.as_bytes())])
+            Ok(vec![StoredEvent::sed_insert(path, line - 1, text.as_bytes())])
         }
     }
 }

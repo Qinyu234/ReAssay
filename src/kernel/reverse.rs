@@ -67,7 +67,7 @@ pub fn check_instruction_pairs(records: &[Record]) -> ReverseReport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instruction::Command;
+    use crate::instruction::StoredEvent;
 
     #[test]
     fn green_empty_records_ok() {
@@ -89,8 +89,8 @@ mod tests {
     /// 只数 instruction：event/denial 不算「成对的指令」。
     #[test]
     fn green_pairs_skip_records_that_are_not_instructions() {
-        let forward = Command::redirect("a.txt", b"x");
-        let inverse = Command::rm("a.txt");
+        let forward = StoredEvent::redirect("a.txt", b"x");
+        let inverse = StoredEvent::rm("a.txt");
         let payload = crate::instruction::encode_pair(&forward, &inverse);
         let records = vec![
             record(1, "event", "model/reply"),
@@ -129,7 +129,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut engine = crate::engine::Engine::open(&dir).unwrap();
         engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         let report =
             check_log_reversibility(engine.monitor(), engine.workspace()).expect("replay runs");
@@ -164,7 +164,7 @@ mod tests {
         let workspace = FsWorkspace::open(&dir).unwrap();
         let mut monitor = Monitor::open(dir.join("log")).unwrap();
         monitor
-            .instruction(&Command::redirect("a.txt", b"x"), &Command::rm("a.txt"))
+            .instruction(&StoredEvent::redirect("a.txt", b"x"), &StoredEvent::rm("a.txt"))
             .unwrap();
         // 把 payload 换成解不开的东西：直接改文件（链哈希会坏，但这里只看 decode）。
         let log = dir.join("log").join("events.jsonl");

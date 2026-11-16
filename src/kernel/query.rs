@@ -68,23 +68,23 @@ fn record_matches(kind: &str, payload: &str, needle: &str) -> bool {
     false
 }
 
-fn command_text_matches(cmd: &crate::instruction::Command, needle: &str) -> bool {
+fn command_text_matches(cmd: &crate::instruction::StoredEvent, needle: &str) -> bool {
     if cmd.path().contains(needle) {
         return true;
     }
     match cmd {
-        crate::instruction::Command::Redirect { content, .. }
-        | crate::instruction::Command::RedirectAppend { content, .. }
-        | crate::instruction::Command::SedSubst { content, .. }
-        | crate::instruction::Command::SedInsert { content, .. } => {
+        crate::instruction::StoredEvent::Redirect { content, .. }
+        | crate::instruction::StoredEvent::RedirectAppend { content, .. }
+        | crate::instruction::StoredEvent::SedSubst { content, .. }
+        | crate::instruction::StoredEvent::SedInsert { content, .. } => {
             String::from_utf8_lossy(content).contains(needle)
         }
         // `cp`/`mv` 的两条路径在 payload 里也是明文（`encode_command` 直接写
         // src、dst 两个字段），所以这两条分支对「路径」类关键词是冗余的；
         // 留着是为将来 payload 形状变了时不至于漏命中。变异测试在这一臂上
         // 留两个活着的变异体，是等价变异，不是缺测试。
-        crate::instruction::Command::Cp { src, dst }
-        | crate::instruction::Command::Mv { src, dst } => {
+        crate::instruction::StoredEvent::Cp { src, dst }
+        | crate::instruction::StoredEvent::Mv { src, dst } => {
             src.contains(needle) || dst.contains(needle)
         }
         _ => false,
@@ -103,7 +103,7 @@ fn truncate(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use crate::engine::Engine;
-    use crate::instruction::Command;
+    use crate::instruction::StoredEvent;
     use std::fs;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -122,7 +122,7 @@ mod tests {
         let mut engine = Engine::open(&dir).unwrap();
         let state = engine.state_dir().to_path_buf();
         engine
-            .execute(Command::redirect("n.txt", b"keyword-xyz\n".to_vec()))
+            .execute(StoredEvent::redirect("n.txt", b"keyword-xyz\n".to_vec()))
             .unwrap();
         let by_body = query_log(&state, "keyword-xyz", None, None).unwrap();
         assert!(!by_body.is_empty());
@@ -203,15 +203,15 @@ mod tests {
         let mut engine = Engine::open(&dir).unwrap();
         let state = engine.state_dir().to_path_buf();
         engine
-            .execute(Command::redirect("alpha.txt", b"body-needle"))
+            .execute(StoredEvent::redirect("alpha.txt", b"body-needle"))
             .unwrap();
         engine
-            .execute(Command::cp("alpha.txt", "beta.txt"))
+            .execute(StoredEvent::cp("alpha.txt", "beta.txt"))
             .unwrap();
         engine
-            .execute(Command::sed_subst("alpha.txt", 1, 1, b"sed-needle\n"))
+            .execute(StoredEvent::sed_subst("alpha.txt", 1, 1, b"sed-needle\n"))
             .unwrap();
-        engine.execute(Command::rm("beta.txt")).unwrap();
+        engine.execute(StoredEvent::rm("beta.txt")).unwrap();
 
         assert!(!query_log(&state, "alpha.txt", None, None)
             .unwrap()

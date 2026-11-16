@@ -33,9 +33,9 @@ Warp 自认边界（A 级）：[WarpBench](https://www.warp.dev/factories/benchm
 
 ## 精确空白
 
-归档结论：外部真正无人占据的是**五条合取**——① 历史事件流作数据源 ② 同起点两臂 ③ 仅首差、零分数、零自动动作 ④ 事件/指令文法可从零替换 ⑤ 用世界模型（非 response 查表）承接 divergence。
+归档结论：外部真正无人占据的是**五条合取**——① 历史事件流作数据源 ② 同起点两臂 ③ 仅首差、零分数、零自动动作 ④ 事件/指令文法可从零替换 ⑤ 用(path, bytes) 内容模型（非 response 查表）承接 divergence。
 
-单点均已被占：① Warp/Kitaru、② Warp/Kitaru、③ Kitaru/Shadow、中间点分叉 Rewind/Temporal、A/A 忠实基线 Kitaru。**防御点在「文法可替换 × 中间分叉 × 两臂 × 世界模型」的合取，不在「禁选优」**——后者易被 Warp 加一个 no-score diff mode 侵蚀。（此为历史归档结论；当前优先级为投影先行，见 [`adr/0045-projection-first.md`](../adr/0045-projection-first.md)。）
+单点均已被占：① Warp/Kitaru、② Warp/Kitaru、③ Kitaru/Shadow、中间点分叉 Rewind/Temporal、A/A 忠实基线 Kitaru。**防御点在「文法可替换 × 中间分叉 × 两臂 × (path, bytes) 内容模型」的合取，不在「禁选优」**——后者易被 Warp 加一个 no-score diff mode 侵蚀。（此为历史归档结论；当前优先级为投影先行，见 [`adr/0045-projection-first.md`](../adr/0045-projection-first.md)。）
 
 ---
 

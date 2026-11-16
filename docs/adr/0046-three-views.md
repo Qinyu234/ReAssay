@@ -1,6 +1,8 @@
 # ADR-0046 三视图：Edit / Assay / Brief 与全部记录
 
-状态：设计记录（未排期；不解除 [`0038`](0038-delete-render-layer.md) 的 STOP）
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+
+状态：设计记录 → **交付中**（2026-11-16 用户 goal：桌面 GUI 按 [`../views.md`](../views.md)；[`0038`](0038-delete-render-layer.md) STOP 已对本目标解除）
 
 **分化（2026-11-15）**：本文只保留决定摘要与边界；三视图的形状、契约、任务定义、形状冲突与现成零件全文见 [`../views.md`](../views.md)，未决见 [`../open-questions.md`](../open-questions.md)。原节号保留为指针，历史引用仍然有效。
 
@@ -22,7 +24,7 @@
 ## 5. 边界不变
 
 - [`0017`](0017-ab-target.md) 三禁仍守：不评分、不判胜负、不自动选优。Assay 的中置单列证据流（图标＋文本）自动满足；`incomparable` 是流中一等状态行，不是错误弹窗。
-- [`0038`](0038-delete-render-layer.md) 第 2 条的 STOP **未解除**：任何渲染层在出现符合 0017 的两臂记录之前不得进入主干；其后果段允许「以两臂举证为前提」重开。解封前置仍是 [`0045`](0045-projection-first.md) 的投影冷启动续跑验收。
+- [`0038`](0038-delete-render-layer.md) 第 2 条 STOP：**已对本目标解除**（2026-11-16 goal）。投影冷启动验收（F06）已过；仍不恢复旧 UI；0017 三禁仍守。
 - [`0029`](0029-kernel-compilers-draft.md) 流水线三 compiler 仍在冻结组，本 ADR 不解冻。
 
 ## 未决（已分化）

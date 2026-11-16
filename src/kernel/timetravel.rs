@@ -2,9 +2,9 @@
 //! 拉取某 seq 时间点 → 用 forward 流物化/复制出工作区。
 
 use crate::fs_workspace::FsWorkspace;
-use crate::instruction::{decode_pair, encode_pair, Command};
+use crate::instruction::{decode_pair, encode_pair, StoredEvent};
 use crate::monitor::{
-    instruction_world_subset_of, reconstruct_world_through, Monitor, INSTRUCTION,
+    instruction_path_bytes_subset_of, reconstruct_path_bytes_through, Monitor, INSTRUCTION,
 };
 use crate::record::{entry_hash, escape_field, Record, GENESIS_HASH};
 use std::collections::BTreeMap;
@@ -36,7 +36,7 @@ pub fn reconstruct_at(
     through_seq: Option<u64>,
 ) -> io::Result<BTreeMap<String, Vec<u8>>> {
     let monitor = Monitor::open(log_root)?;
-    reconstruct_world_through(&monitor, through_seq)
+    reconstruct_path_bytes_through(&monitor, through_seq)
 }
 
 /// 拉取某个时间（instruction seq）并**复制出**工作区目录。
@@ -81,8 +81,8 @@ pub fn assert_instruction_rebuild(
         ));
     }
     // 触发 inverse∘forward 检测
-    let world = reconstruct_world_through(&monitor, None)?;
-    if !instruction_world_subset_of(&world, workspace)? {
+    let world = reconstruct_path_bytes_through(&monitor, None)?;
+    if !instruction_path_bytes_subset_of(&world, workspace)? {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "reconstructed instruction world not subset of workspace",
@@ -141,22 +141,22 @@ pub fn assert_restore_fails_after_tamper(
     }
 }
 
-fn poison_command(cmd: &mut Command) {
+fn poison_command(cmd: &mut StoredEvent) {
     match cmd {
-        Command::Redirect { content, .. }
-        | Command::RedirectAppend { content, .. }
-        | Command::SedSubst { content, .. }
-        | Command::SedInsert { content, .. } => {
+        StoredEvent::Redirect { content, .. }
+        | StoredEvent::RedirectAppend { content, .. }
+        | StoredEvent::SedSubst { content, .. }
+        | StoredEvent::SedInsert { content, .. } => {
             content.extend_from_slice(b"\n#TAMPER");
         }
-        Command::Rm { path } | Command::RmUndo { path } => {
+        StoredEvent::Rm { path } | StoredEvent::RmUndo { path } => {
             path.push_str(".tamper");
         }
-        Command::SedDelete { path, .. } => path.push_str(".tamper"),
-        Command::Mkdir { path } | Command::Rmdir { path } => {
+        StoredEvent::SedDelete { path, .. } => path.push_str(".tamper"),
+        StoredEvent::Mkdir { path } | StoredEvent::Rmdir { path } => {
             path.push_str(".tamper");
         }
-        Command::Cp { dst, .. } | Command::Mv { dst, .. } => {
+        StoredEvent::Cp { dst, .. } | StoredEvent::Mv { dst, .. } => {
             dst.push_str(".tamper");
         }
     }
@@ -183,7 +183,7 @@ fn rewrite_events(log_root: &Path, records: &[Record]) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::engine::Engine;
-    use crate::instruction::Command;
+    use crate::instruction::StoredEvent;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -207,10 +207,10 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         let s1 = engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         engine
-            .execute(Command::redirect("b.txt", b"two".to_vec()))
+            .execute(StoredEvent::redirect("b.txt", b"two".to_vec()))
             .unwrap();
         assert_instruction_rebuild(&state, engine.workspace()).unwrap();
 
@@ -232,7 +232,7 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         let seq = engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         tamper_instruction(&state, seq, TamperSide::Forward).unwrap();
         assert_restore_fails_after_tamper(&state, engine.workspace()).unwrap();
@@ -245,7 +245,7 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         let seq = engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         tamper_instruction(&state, seq, TamperSide::Backward).unwrap();
         assert_restore_fails_after_tamper(&state, engine.workspace()).unwrap();
@@ -259,7 +259,7 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         let seq = engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         let undo_seq = ops::undo(&mut engine, seq).unwrap();
         assert!(undo_seq > seq, "undo appends its own instruction");
@@ -277,10 +277,10 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         engine
-            .execute(Command::redirect("b.txt", b"two".to_vec()))
+            .execute(StoredEvent::redirect("b.txt", b"two".to_vec()))
             .unwrap();
         let dest = dir.with_file_name(format!(
             "{}-copy2",
@@ -309,7 +309,7 @@ mod tests {
 
         // 有指令，但工作区被改过：重构世界不再是它的子集。
         engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         assert_instruction_rebuild(&state, engine.workspace()).unwrap();
         engine.workspace().write("a.txt", "tampered").unwrap();
@@ -326,7 +326,7 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         let event_seq = engine
             .event(crate::monitor::EventKind::External, "ext/x", "payload")
@@ -344,7 +344,7 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         let error = assert_restore_fails_after_tamper(&state, engine.workspace()).unwrap_err();
         assert!(error.to_string().contains("still matched"), "{error}");
@@ -358,7 +358,7 @@ mod tests {
         let (dir, mut engine) = temp_engine();
         let state = engine.state_dir().to_path_buf();
         let seq = engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         let before = Monitor::open(&state)
             .unwrap()

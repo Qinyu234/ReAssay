@@ -18,9 +18,9 @@ G2 已按裁定降级为约束（见下）；不新增 Goal，面单调。
 
 ## 结构（不是 Goal）
 
-三层抽象（记录 → 视图 → 操作）是**结构，不是目标**：定义、推论、回测单位、记录形状、语法层与组件边界的唯一真相在 [`contract.md`](contract.md)；标准 ES + CQRS 对照与术语映射在 [`reference-es.md`](reference-es.md)；决定记录在 [`0045`](adr/0045-projection-first.md) / [`0048`](adr/0048-command-level-replay.md) / [`0049`](adr/0049-grammar-and-proof.md)。
+三层抽象（**Event store → Projection → Command path**）是**结构，不是目标**：定义与机制在 [`contract.md`](contract.md)；标准用词与禁词在 [`reference-es.md`](reference-es.md)；决定在 [`0045`](adr/0045-projection-first.md) / [`0048`](adr/0048-command-level-replay.md) / [`0049`](adr/0049-grammar-and-proof.md)。
 
-一句话口径：**回测单位＝`Command`，不重新执行程序**；三层借 **Event Sourcing + CQRS** 标准内核（写侧 append 到链、读侧 `fold` 纯派生投影，见 [`reference-es.md`](reference-es.md) §0），唯一自造一格＝`denial` 入链 + `can(op,V)` 作一等投影。
+一句话口径：**回测单位＝stored event（≠ 标准 Command），不重新执行程序**；内核借 **Event Sourcing + CQRS**（写侧 append、读侧 `fold` 投影）；唯一自造＝`denial` + `can(op,V)`。受保护内容**不起 `world` 名**——即 gitignore 形面下的 FS+SQL 混合结构。
 
 ## 约束（不是目标）
 

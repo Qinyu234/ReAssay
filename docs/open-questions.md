@@ -1,6 +1,8 @@
 # 未决与缺口登记
 
-更新 2026-11-15。**只登记，不排期、不解决、不预设方案。** 从 [`0046`](adr/0046-three-views.md)／[`0047`](adr/0047-equivalence-and-observation.md)／[`0048`](adr/0048-command-level-replay.md)／[`0049`](adr/0049-grammar-and-proof.md) 的「未决」「缺口」「候选需求」段落分化合并而来；重复项（前像绑 tip、臂序列引用）已合并为一条。现行机制见 [`contract.md`](contract.md)，功能排序只在 [`02-priority.md`](02-priority.md)。
+更新 2026-11-16。**只登记，不排期、不解决、不预设方案。** 从 [`0046`](adr/0046-three-views.md)／[`0047`](adr/0047-equivalence-and-observation.md)／[`0048`](adr/0048-command-level-replay.md)／[`0049`](adr/0049-grammar-and-proof.md) 的「未决」「缺口」「候选需求」段落分化合并而来；重复项（前像绑 tip、臂序列引用）已合并为一条。现行机制见 [`contract.md`](contract.md)，功能排序只在 [`02-priority.md`](02-priority.md)。术语禁词见 [`reference-es.md`](reference-es.md) §0。
+
+**语义对齐（2026-11-16 波次 2 已落代码）**：`trial::PathBytes`、投影字段/`--json` 键 `contents`、落盘类型 `StoredEvent`（≠ 标准 Command，≠ `std::process::Command`）。
 
 ## A. 语法 × 形式化证明的互补机制
 
@@ -23,8 +25,8 @@ A5 此前只记为观点，不是方案：`specs/append.tla`，`chain/tip/pendin
 
 | # | 未决或前置 | 来源 |
 |---|---|---|
-| B1 | **另一条臂的指令序列如何被引用为链上对象**（换配置＝换指令序列本身，分叉起点须可复现）。比较对象仍是 world 字节首差，不扩到「定义图＋执行记录＋世界」三层 | [`0046 未决②`](adr/0046-three-views.md)、[`0047 未决④`](adr/0047-equivalence-and-observation.md)、[`0048 §1`](adr/0048-command-level-replay.md) |
-| B2 | **本仓口径下唯一实质前置**：`inverse` 生成时前像须取 `fold(tip)` 派生世界而非当下真实盘（现为 `inverse(&self, workspace)` 从盘上现算）；链上已落盘的逆元值自足，风险只在生成时刻。修法＝append 时断言 `workspace.snapshot() == reconstruct_world_through(tip)` | [`0047 未决③`](adr/0047-equivalence-and-observation.md)、[`0048 §2`](adr/0048-command-level-replay.md) |
+| B1 | **另一条臂的 stored-event 序列如何被引用为链上对象**（换配置＝换 stored-event 序列本身，分叉起点须可复现）。比较对象仍是 (path, bytes) 字节首差，不扩到「定义图＋执行记录＋受保护内容」三层 | [`0046 未决②`](adr/0046-three-views.md)、[`0047 未决④`](adr/0047-equivalence-and-observation.md)、[`0048 §1`](adr/0048-command-level-replay.md) |
+| B2 | **本仓口径下唯一实质前置**：`inverse` 生成时前像须取 `fold(tip)` 派生快照而非当下真实盘（现为 `inverse(&self, workspace)` 从盘上现算）；链上已落盘的逆元值自足，风险只在生成时刻。修法＝append 时断言 `workspace.snapshot() == reconstruct_world_through(tip)` | [`0047 未决③`](adr/0047-equivalence-and-observation.md)、[`0048 §2`](adr/0048-command-level-replay.md) |
 | B3 | `trial::first_difference` 二值与 `incomparable` 的缺口 | [`0047 §8`](adr/0047-equivalence-and-observation.md) |
 
 已退出本仓范围、不再作为未决：「可记录读接口形状」「外部返回值绑定粒度」随程序级回测退出；[`0047`](adr/0047-equivalence-and-observation.md) §2–§6 保留为程序级回测分析。
@@ -40,7 +42,7 @@ A5 此前只记为观点，不是方案：`specs/append.tla`，`chain/tip/pendin
 
 | # | 未决 | 来源 |
 |---|---|---|
-| D1 | Brief 的「推进」是否写世界、逆元是什么 | [`0046 未决①`](adr/0046-three-views.md) |
+| D1 | Brief 的「推进」是否写受保护内容、逆元是什么 | [`0046 未决①`](adr/0046-three-views.md) |
 | D2 | 行级指令 `Edit` 与视图 `Edit` 同名消歧（`04-implementation-notes.md:27`） | [`0046 未决③`](adr/0046-three-views.md) |
 | D3 | `Incomparable(Missing[])` 与 `reassay model` 四字段投影的合并方式 | [`0046 未决④`](adr/0046-three-views.md) |
 
@@ -51,7 +53,7 @@ A5 此前只记为观点，不是方案：`specs/append.tla`，`chain/tip/pendin
 | 缺口 | 实证 |
 |---|---|
 | 语法只封动词、不封参数 | `src/machine.rs:240 argv: Vec<String>` 自由字符串；`mcp_tools.rs:23 bash_template: Option<String>` 可从 JSON 加载 ⇒ agent「借过」的会是不透明单步本身；要真封须 argv 有类型、无自由模板。**这是严格注册目前唯一未落实处** |
-| 上下文非绝对控制 | `client.rs:93-96` 硬编码 system message（不在 world、不可 F/B、不可删）；`src/context.rs:152-161` `greedy_choice` 自动定 Reuse/Fresh、`drop_most_expensive_exchangeable` 按预算自动丢 block；`:97-103` / `:141-166` / `:109` 按 endpoint 改写 messages（Anthropic 把 Tool 改写成 `[tool]` user 消息、硬编码 `max_tokens:2048`；DeepSeek 注入 `thinking:disabled`） |
+| 上下文非绝对控制 | `client.rs:93-96` 硬编码 system message（不在受保护内容、不可 F/B、不可删）；`src/context.rs:152-161` `greedy_choice` 自动定 Reuse/Fresh、`drop_most_expensive_exchangeable` 按预算自动丢 block；`:97-103` / `:141-166` / `:109` 按 endpoint 改写 messages（Anthropic 把 Tool 改写成 `[tool]` user 消息、硬编码 `max_tokens:2048`；DeepSeek 注入 `thinking:disabled`） |
 | 本地推理只能伪装 | `pricing/endpoint.rs:53-76` `Endpoint` 23 项封闭枚举、无 `Local`/`Custom`；`client.rs:248-270` 仅 DeepSeek／DashScope 有 `*_BASE_URL` override；`:223-245` `resolve_api_key` 要求非空 key ⇒ 只能伪装成 DeepSeek，塌缩 fact 的 backend/model/template/tokenizer 绑定全错 ⇒ `incomparable`。真正要兼容的不是 URL，是把这些维度绑成 chain 内 fact |
 | 放宽的方向 | 语法限制「能做什么」，不限制「必须绑成 fact 的事实维度」；否则逼出伪装 |
 
@@ -67,13 +69,13 @@ A5 此前只记为观点，不是方案：`specs/append.tla`，`chain/tip/pendin
 
 两处硬约束：`:120 next_seq = max+1` ⇒ 删中间一条后直接 append 会排到末尾，**只删一条不成立**，必须连后续 block 一起删；`complete.rs:133` 先执行脚本、`:135-137` 才落对话 ⇒ 手术必须含 instruction 侧 F/B 回退。
 
-**「真删」的准确含义**：world 里是真删（模型再也读不到），链里不是（append-only，删除本身是带逆元的 `rm` 追加）。控制力与可审计同时成立。
+**「真删」的准确含义**：受保护内容里是真删（模型再也读不到），链里不是（append-only，删除本身是带逆元的 `rm` 追加）。控制力与可审计同时成立。
 
-**可证伪验收（六步）**：① 定位 `dialogue+seq` 读回 body → ② 对 seq≥k 的 instruction 逐个 `undo`，`workspace.snapshot()` 回到第 k 轮之前 → ③ `SedSubst` 改或 `delete_block` 真删，纠偏/道歉 block 全删 → ④ 从该点 forward 重跑，最终 world 与「一开始就给对信息、一次跑完」逐字节相同（`first_difference == None`）→ ⑤ 对照组继续追加「不要做」仍回潮 → ⑥ `verify_chain` 通过，旧错误轨迹在链上仍可查。
+**可证伪验收（六步）**：① 定位 `dialogue+seq` 读回 body → ② 对 seq≥k 的 instruction 逐个 `undo`，`workspace.snapshot()` 回到第 k 轮之前 → ③ `SedSubst` 改或 `delete_block` 真删，纠偏/道歉 block 全删 → ④ 从该点 forward 重跑，最终受保护内容 与「一开始就给对信息、一次跑完」逐字节相同（`first_difference == None`）→ ⑤ 对照组继续追加「不要做」仍回潮 → ⑥ `verify_chain` 通过，旧错误轨迹在链上仍可查。
 
 四条边界：术后不得重抽（否则新塌缩可能再犯）；错误源头若在上游 context，换 assistant message 只是换一次塌缩结果；「不要做」里混着错误事实（可删）与真约束（不可删、该进 schema/准入），手术前须分诊；从 k 全砍会误伤与错误无关的正确改动，回退范围须由依赖决定。
 
-**「流程可优化」的精确含义**：优化对象从 prompt 话术变成「历史轨迹上的手术点 + 手术方式」，删第 k 轮 / 改第 k 轮 / 删到第 m 轮各是一个可跑实验，度量＝最终 world 首差、步数、context 字节、账单与时间，比较＝两臂首差。
+**「流程可优化」的精确含义**：优化对象从 prompt 话术变成「历史轨迹上的手术点 + 手术方式」，删第 k 轮 / 改第 k 轮 / 删到第 m 轮各是一个可跑实验，度量＝最终受保护内容 首差、步数、context 字节、账单与时间，比较＝两臂首差。
 
 ## G. task 注册的机制未决（要开发，但形状未给）
 
@@ -84,18 +86,18 @@ A5 此前只记为观点，不是方案：`specs/append.tla`，`chain/tip/pendin
 | G1 | 检查点**声明的载体与格式**：是链上对象、task 定义的字段、还是独立记录 kind | 用户 2026-11-15 口径；[`features.md`](features.md) F15 |
 | G2 | 检查点的**粒度**：每条指令 / 每段 pipeline / 每个塌缩 fact / 每个端口条件 | 同上；与 [`contract.md`](contract.md) §5–§6 相邻 |
 | G3 | 「**全脚本**」的枚举口径：路径集合如何界定；编译产物、外部工具脚本算不算（与 H 组交界） | 同上 |
-| G4 | task 作为链上对象与**上文 B1**「另一条臂的指令序列如何引用为链上对象」的最终关系。**本条不消解 B1**：F15 提供的是注册与校验，不是臂序列形状的判决 | 本文 B1、[`0046 未决②`](adr/0046-three-views.md) |
+| G4 | task 作为链上对象与**上文 B1**「另一条臂的 stored-event 序列如何引用为链上对象」的最终关系。**本条不消解 B1**：F15 提供的是注册与校验，不是臂序列形状的判决 | 本文 B1、[`0046 未决②`](adr/0046-three-views.md) |
 | G5 | 注册失败时是拒 append 并记 `denial`，还是编译期 / 入口期失败 | 与 A4 同形，但作用域是 task 注册；[`contract.md`](contract.md) §7 |
 
 **边界**：F15 的「可 A/B」只指比较单元形状，**不解封** `02-priority.md` 的策略性冻结；`S5 → S10` 闸门不变。
 
 ## H. 编译型 / 性能代码产物的可复原性（未来，不排期）
 
-用户 2026-11-15：「C++ 等编译器语言，性能代码我建议是要明确考虑，**不然明确保留 IR 和二进制而不只是 cmake 版本和参数**，当然我现在不考虑这个复杂度」。这是 H 组**唯一的决定**：不排期、不预留接口、不改变 `(path, bytes)` 世界模型。
+用户 2026-11-15：「C++ 等编译器语言，性能代码我建议是要明确考虑，**不然明确保留 IR 和二进制而不只是 cmake 版本和参数**，当然我现在不考虑这个复杂度」。用户 2026-11-16 追加：**代码库不允许存在 cpp** → H 组升格为**禁止纳入**（不排期、不预留接口、不接工具链、不改变 `(path, bytes)` 模型）。
 
 | # | 登记 | 说明 |
 |---|---|---|
-| H1 | 只记录构建参数不足以复原 | 编译器版本 / flags / 环境差异会让同一份源码产出不同字节；记 `cmake` 版本与参数 ≠ 记 world 字节。若 world 由指令级正逆重放，产物字节必须自足 |
+| H1 | 只记录构建参数不足以复原 | 编译器版本 / flags / 环境差异会让同一份源码产出不同字节；记 `cmake` 版本与参数 ≠ 记 (path, bytes) 字节。若受保护内容由指令级正逆重放，产物字节必须自足 |
 | H2 | 两条可选边界（**未选**） | ① 把编译产物纳入 `(path, bytes)` 世界 / 统一记录协议；② 不纳入，则把 **IR 与二进制**作为显式 fact 保留。二者均不排期 |
 | H3 | 与 F15 的关系 | F15 ③「全脚本在保护域内」只覆盖脚本；编译产物是否算「脚本」未定，属 G3 与 H 的交界 |
 

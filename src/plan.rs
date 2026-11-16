@@ -134,7 +134,7 @@ mod tests {
     use super::*;
     use crate::capability::Caps;
     use crate::engine::Engine;
-    use crate::instruction::Command;
+    use crate::instruction::StoredEvent;
     use crate::monitor::{self, EventKind};
     use std::fs;
     use std::path::PathBuf;
@@ -239,7 +239,7 @@ mod tests {
         let mut map = MemoryPlanMap::new();
         map.record(&plan.id, &calls[0])?;
         // 无关指令：插在两次调用之间，不改变 plan A 的归属。
-        engine.execute(Command::redirect("noise.txt", b"noise\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("noise.txt", b"noise\n".to_vec()))?;
         map.record(&plan.id, &calls[1])?;
 
         assert_eq!(map.calls_of(&plan.id)?, calls);

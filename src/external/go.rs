@@ -88,7 +88,7 @@ pub fn run_go(engine: &mut Engine, argv: &[String], cwd: &str) -> io::Result<Too
 #[cfg(test)]
 mod go_tests {
     use super::*;
-    use crate::instruction::Command;
+    use crate::instruction::StoredEvent;
     use std::fs;
     use std::path::PathBuf;
 
@@ -111,7 +111,7 @@ mod go_tests {
         let mut engine = Engine::open(&root).unwrap();
         for (path, content) in files {
             engine
-                .execute(Command::redirect(*path, content.as_bytes().to_vec()))
+                .execute(StoredEvent::redirect(*path, content.as_bytes().to_vec()))
                 .unwrap();
         }
         (root, engine)

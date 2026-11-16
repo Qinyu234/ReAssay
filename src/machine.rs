@@ -3,7 +3,7 @@
 
 use crate::capability::{self, Capability, Caps};
 use crate::engine::Engine;
-use crate::instruction::Command;
+use crate::instruction::StoredEvent;
 use crate::langrun::Lang;
 use crate::monitor::EventKind;
 use crate::search::GrepOptions;
@@ -389,12 +389,12 @@ impl Tool {
 }
 
 /// FS 写叶子 → 冻结指令（指令替代）。读/分支/Rust/SQL 返回 `None`。
-pub fn substitute_fs(step: &Step) -> Option<Command> {
+pub fn substitute_fs(step: &Step) -> Option<StoredEvent> {
     match step {
         Step::Write { path, content } => {
-            Some(Command::redirect(path.clone(), content.as_bytes().to_vec()))
+            Some(StoredEvent::redirect(path.clone(), content.as_bytes().to_vec()))
         }
-        Step::Append { path, content } => Some(Command::append_redirect(
+        Step::Append { path, content } => Some(StoredEvent::append_redirect(
             path.clone(),
             content.as_bytes().to_vec(),
         )),
@@ -403,7 +403,7 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
             from,
             to,
             content,
-        } => Some(Command::sed_subst(
+        } => Some(StoredEvent::sed_subst(
             path.clone(),
             *from,
             *to,
@@ -413,24 +413,24 @@ pub fn substitute_fs(step: &Step) -> Option<Command> {
             path,
             after,
             content,
-        } => Some(Command::sed_insert(
+        } => Some(StoredEvent::sed_insert(
             path.clone(),
             *after,
             content.as_bytes().to_vec(),
         )),
-        Step::Rm { path } => Some(Command::rm(path.clone())),
-        Step::Touch { path } => Some(Command::redirect(path.clone(), Vec::new())),
-        Step::Cp { src, dst } => Some(Command::cp(src.clone(), dst.clone())),
-        Step::Mv { src, dst } => Some(Command::mv(src.clone(), dst.clone())),
+        Step::Rm { path } => Some(StoredEvent::rm(path.clone())),
+        Step::Touch { path } => Some(StoredEvent::redirect(path.clone(), Vec::new())),
+        Step::Cp { src, dst } => Some(StoredEvent::cp(src.clone(), dst.clone())),
+        Step::Mv { src, dst } => Some(StoredEvent::mv(src.clone(), dst.clone())),
         Step::SedInPlace { .. } | Step::SedPrint { .. } | Step::Truncate { .. } => None,
         Step::Mkdir { path, parents } => {
             if *parents {
                 None
             } else {
-                Some(Command::mkdir(path.clone()))
+                Some(StoredEvent::mkdir(path.clone()))
             }
         }
-        Step::Rmdir { path } => Some(Command::rmdir(path.clone())),
+        Step::Rmdir { path } => Some(StoredEvent::rmdir(path.clone())),
         Step::Read { .. }
         | Step::Head { .. }
         | Step::Wc { .. }
@@ -2142,9 +2142,9 @@ fn run_steps(
                         // bash 的 `tee -a`/`>>` 遇到不存在的文件是**创建**，不是报错。
                         let exists = engine.workspace().exists_file(path).unwrap_or(false);
                         let command = if tee.append && exists {
-                            Command::append_redirect(path.clone(), bytes.clone())
+                            StoredEvent::append_redirect(path.clone(), bytes.clone())
                         } else {
-                            Command::redirect(path.clone(), bytes.clone())
+                            StoredEvent::redirect(path.clone(), bytes.clone())
                         };
                         let seq = engine.execute(command).map_err(|e| (index, e))?;
                         log.push(format!("tee\t{path}\t{seq}"));
@@ -2214,7 +2214,7 @@ fn run_steps(
                     padded
                 };
                 let seq = engine
-                    .execute(Command::redirect(path, next))
+                    .execute(StoredEvent::redirect(path, next))
                     .map_err(|e| (index, e))?;
                 log.push(format!("truncate\t{path}\t{size}\t{seq}"));
             }
@@ -2237,7 +2237,7 @@ fn run_steps(
                             continue;
                         }
                         let seq = engine
-                            .execute(Command::mkdir(prefix.clone()))
+                            .execute(StoredEvent::mkdir(prefix.clone()))
                             .map_err(|e| (index, e))?;
                         log.push(format!("mkdir\t{prefix}\t{seq}"));
                     }
@@ -3131,7 +3131,7 @@ mod tests {
             content: "hi".into(),
         };
         let cmd = substitute_fs(&step).expect("write substitutes");
-        assert_eq!(cmd, Command::redirect("a.txt", b"hi".as_slice()));
+        assert_eq!(cmd, StoredEvent::redirect("a.txt", b"hi".as_slice()));
         assert!(substitute_fs(&Step::List { dir: None }).is_none());
         assert!(substitute_fs(&Step::SafeSql {
             stmt: crate::sql_subset::parse(
@@ -3211,7 +3211,7 @@ mod tests {
     #[test]
     fn green_cd_leaves_no_chain_record() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::redirect("sub/a.txt", b"a\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("sub/a.txt", b"a\n".to_vec()))?;
         let before = engine.workspace().snapshot()?;
         let report = run(&mut engine, &Caps::default_open(), &parse("cd sub\n")?)?;
         assert!(report.ok);
@@ -3474,7 +3474,7 @@ mod tests {
         assert!(engine.verify()?.matched);
 
         // 目录往返。
-        let seq_mkdir = engine.execute(Command::mkdir("d"))?;
+        let seq_mkdir = engine.execute(StoredEvent::mkdir("d"))?;
         assert!(engine.workspace().is_dir("d")?);
         engine.undo(seq_mkdir)?;
         assert!(!engine.workspace().is_dir("d")?);
@@ -3490,7 +3490,7 @@ mod tests {
         assert!(!engine.workspace().is_dir("e")?);
 
         // 撤销 `mkdir` 时，目录里 `rm` 掉的文件也不能把它变成「非空」。
-        let seq_mkdir = engine.execute(Command::mkdir("g"))?;
+        let seq_mkdir = engine.execute(StoredEvent::mkdir("g"))?;
         run(
             &mut engine,
             &caps,
@@ -3531,7 +3531,7 @@ mod tests {
     #[test]
     fn green_touch_preserves_existing_and_creates_missing() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::redirect("keep.txt", b"old".to_vec()))?;
+        engine.execute(StoredEvent::redirect("keep.txt", b"old".to_vec()))?;
         let report = run(
             &mut engine,
             &Caps::default_open(),
@@ -3901,7 +3901,7 @@ mod tests {
     #[test]
     fn red_a_world_script_under_node_modules_is_still_scanned() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::redirect(
+        engine.execute(StoredEvent::redirect(
             "node_modules/evil.js",
             b"require('child_process')\n".to_vec(),
         ))?;
@@ -4016,9 +4016,9 @@ mod tests {
     #[test]
     fn green_the_new_fs_shapes() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::redirect("a.txt", b"b\na\n".to_vec()))?;
-        engine.execute(Command::redirect("rows.csv", b"1,x\n2,y\n1,x\n".to_vec()))?;
-        engine.execute(Command::redirect(
+        engine.execute(StoredEvent::redirect("a.txt", b"b\na\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("rows.csv", b"1,x\n2,y\n1,x\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect(
             "lines.txt",
             b"one\ntwo\nthree\nfour\n".to_vec(),
         ))?;
@@ -4101,9 +4101,9 @@ mod tests {
     #[test]
     fn green_sed_insert_tee_targets_and_find() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::redirect("lines.txt", b"one\ntwo\n".to_vec()))?;
-        engine.execute(Command::redirect("sub/deep.txt", b"x\n".to_vec()))?;
-        engine.execute(Command::redirect("sub/skip.log", b"y\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("lines.txt", b"one\ntwo\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("sub/deep.txt", b"x\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("sub/skip.log", b"y\n".to_vec()))?;
         let caps = Caps::default_open();
 
         // `2a X` 插在第二行之后；`1i Y` 插在第一行之前。
@@ -4175,7 +4175,7 @@ mod tests {
             return Ok(());
         }
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::redirect(
+        engine.execute(StoredEvent::redirect(
             "hello.rs",
             b"fn main() { println!(\"from rustc\"); }\n".to_vec(),
         ))?;
@@ -4230,8 +4230,8 @@ mod tests {
     #[test]
     fn green_every_stdout_verb_survives_a_redirect() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::redirect("a.txt", b"alpha\nbeta\n".to_vec()))?;
-        engine.execute(Command::redirect("b.txt", b"alpha\nbeta\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("a.txt", b"alpha\nbeta\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("b.txt", b"alpha\nbeta\n".to_vec()))?;
         let caps = Caps::default_open();
         for (script, expected) in [
             ("du > out.txt", "11\ta.txt\n11\tb.txt\ntotal\t22\n"),
@@ -4384,7 +4384,7 @@ mod tests {
     #[test]
     fn green_edge_shapes_of_the_read_verbs() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::redirect("a.txt", b"alpha\nbeta\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("a.txt", b"alpha\nbeta\n".to_vec()))?;
         let caps = Caps::default_open();
         let script = "mkdir d\nrmdir d\nwc -w a.txt\nwc -c a.txt\ndiff a.txt a.txt\nglob *.txt\nlogq nothing-matches\n";
         let report = run(&mut engine, &caps, &parse(script)?)?;
@@ -4509,7 +4509,7 @@ mod tests {
     #[test]
     fn green_grep_r_searches_the_workspace() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::redirect("sub/deep.txt", b"needle here\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("sub/deep.txt", b"needle here\n".to_vec()))?;
         let report = run(
             &mut engine,
             &Caps::default_open(),
@@ -4538,7 +4538,7 @@ mod tests {
     #[test]
     fn green_git_runs_through_the_tool_dispatch() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(Command::redirect("a.txt", b"one\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect("a.txt", b"one\n".to_vec()))?;
         let steps = parse("git init\ngit add a.txt\ngit commit -m one\n")?;
         let report = run(&mut engine, &Caps::default_open(), &steps)?;
         assert!(report.ok, "{report:?}");

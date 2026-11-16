@@ -11,7 +11,7 @@
 //! 这里断言的都是**对外的不变量**，不复制实现：要么是 `parse`/`decode` 这类
 //! 不可信输入的「不崩」性质，要么是编解码往返，要么是文档里写死的行为。
 
-use reassay::instruction::{self, Command};
+use reassay::instruction::{self, StoredEvent};
 use reassay::machine;
 use reassay::shellwords::{self, Token};
 use reassay::sql_subset;
@@ -414,23 +414,23 @@ fn property_instruction_pair_roundtrip() {
     }
 }
 
-fn random_command(prng: &mut Prng) -> Command {
+fn random_command(prng: &mut Prng) -> StoredEvent {
     let path = random_path(prng);
     let other = random_path(prng);
     match prng.below(8) {
-        0 => Command::redirect(path, prng.bytes(8)),
-        1 => Command::append_redirect(path, prng.bytes(8)),
-        2 => Command::rm(path),
-        3 => Command::rm_undo(path),
-        4 => Command::cp(path, other),
-        5 => Command::mv(path, other),
-        6 => Command::sed_subst(
+        0 => StoredEvent::redirect(path, prng.bytes(8)),
+        1 => StoredEvent::append_redirect(path, prng.bytes(8)),
+        2 => StoredEvent::rm(path),
+        3 => StoredEvent::rm_undo(path),
+        4 => StoredEvent::cp(path, other),
+        5 => StoredEvent::mv(path, other),
+        6 => StoredEvent::sed_subst(
             path,
             prng.below(5) as u64,
             prng.below(5) as u64,
             prng.bytes(4),
         ),
-        _ => Command::sed_delete(path, prng.below(5) as u64, prng.below(5) as u64),
+        _ => StoredEvent::sed_delete(path, prng.below(5) as u64, prng.below(5) as u64),
     }
 }
 

@@ -26,7 +26,7 @@
 |---|---|---|
 | 缺的是功能还是视图？ | Warp/Kitaru 已工程化整段重放，但仍绑 schema/评估层；无人交付「只用派生投影续跑」 | **B4 / F06 必须 BUILD**（见 [`../features.md`](../features.md) §2.3） |
 | 分叉是否要现在做？ | Fowler 已写 multiple time-lines；属 ES 原生 | **能力不是缺口**；顺序上仍冻结到投影验收（G1 策略 + [`0045`](../adr/0045-projection-first.md)） |
-| 投影能否当比较器？ | 观察物 ≠ 判定器；比较域仍是 world 首差 | 借 read model 形态；**不借**「用投影代替 `first_difference`」 |
+| 投影能否当比较器？ | 观察物 ≠ 判定器；比较域仍是 (path, bytes) 首差 | 借 read model 形态；**不借**「用投影代替 `first_difference`」 |
 
 ## 3. 本轮不新增的参考切口
 

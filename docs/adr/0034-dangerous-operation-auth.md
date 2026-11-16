@@ -1,5 +1,7 @@
 # ADR-0034 危险操作授权（Dangerous Operation Authorization）
 
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+
 状态：accepted
 
 ## 背景

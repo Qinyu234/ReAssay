@@ -14,8 +14,10 @@ pub const FS_MKDIR: &str = "fs.mkdir";
 pub const FS_RMDIR: &str = "fs.rmdir";
 pub const FS_SED_DELETE: &str = "fs.sed_delete";
 
+/// 已落盘、带 forward/inverse 的 difference 事实（≈ ES Event）。
+/// **不是**标准 CQRS Command（意图、不存储）；同名冲突见 `docs/reference-es.md` §3。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Command {
+pub enum StoredEvent {
     Redirect {
         path: String,
         content: Vec<u8>,
@@ -66,7 +68,7 @@ pub enum Command {
 }
 
 #[allow(dead_code)]
-impl Command {
+impl StoredEvent {
     pub fn redirect(path: impl Into<String>, content: impl Into<Vec<u8>>) -> Self {
         Self::Redirect {
             path: path.into(),
@@ -267,15 +269,15 @@ impl Command {
     }
 }
 
-fn prior_or_delete(workspace: &FsWorkspace, path: &str) -> io::Result<Command> {
+fn prior_or_delete(workspace: &FsWorkspace, path: &str) -> io::Result<StoredEvent> {
     if workspace.exists_file(path)? {
         let prior = workspace.read_bytes(path)?;
-        Ok(Command::Redirect {
+        Ok(StoredEvent::Redirect {
             path: path.to_string(),
             content: prior,
         })
     } else {
-        Ok(Command::Rm {
+        Ok(StoredEvent::Rm {
             path: path.to_string(),
         })
     }
@@ -289,12 +291,12 @@ fn edit_inverse(
     from: u64,
     to: u64,
     content: &[u8],
-) -> io::Result<Command> {
+) -> io::Result<StoredEvent> {
     let prior = workspace.read_bytes(path)?;
     let doc = Doc::parse(&prior)?;
     let old = doc.range(from, to)?;
     let new_count = text_lines(content)?.len() as u64;
-    Ok(Command::SedSubst {
+    Ok(StoredEvent::SedSubst {
         path: path.to_string(),
         from,
         to: from + new_count - 1,
@@ -302,9 +304,9 @@ fn edit_inverse(
     })
 }
 
-fn prior_as_write(workspace: &FsWorkspace, path: &str) -> io::Result<Command> {
+fn prior_as_write(workspace: &FsWorkspace, path: &str) -> io::Result<StoredEvent> {
     let prior = workspace.read_bytes(path)?;
-    Ok(Command::Redirect {
+    Ok(StoredEvent::Redirect {
         path: path.to_string(),
         content: prior,
     })
@@ -465,7 +467,7 @@ impl KindSet {
         &self.kinds
     }
 
-    pub fn admits(&self, command: &Command) -> io::Result<()> {
+    pub fn admits(&self, command: &StoredEvent) -> io::Result<()> {
         if self.kinds.contains(&command.kind()) {
             return Ok(());
         }
@@ -476,7 +478,7 @@ impl KindSet {
     }
 }
 
-pub fn encode_pair(forward: &Command, inverse: &Command) -> String {
+pub fn encode_pair(forward: &StoredEvent, inverse: &StoredEvent) -> String {
     format!(
         "{}\u{1f}{}",
         encode_command(forward),
@@ -484,7 +486,7 @@ pub fn encode_pair(forward: &Command, inverse: &Command) -> String {
     )
 }
 
-pub fn decode_pair(value: &str) -> io::Result<(Command, Command)> {
+pub fn decode_pair(value: &str) -> io::Result<(StoredEvent, StoredEvent)> {
     let parts: Vec<&str> = value.split('\u{1f}').collect();
     if parts.len() != 2 {
         return Err(invalid("invalid instruction pair"));
@@ -492,15 +494,15 @@ pub fn decode_pair(value: &str) -> io::Result<(Command, Command)> {
     Ok((decode_command(parts[0])?, decode_command(parts[1])?))
 }
 
-fn encode_command(command: &Command) -> String {
+fn encode_command(command: &StoredEvent) -> String {
     let fields: Vec<String> = match command {
-        Command::Redirect { path, content } => {
+        StoredEvent::Redirect { path, content } => {
             vec![FS_REDIRECT.into(), path.clone(), to_hex(content)]
         }
-        Command::RedirectAppend { path, content } => {
+        StoredEvent::RedirectAppend { path, content } => {
             vec![FS_REDIRECT_APPEND.into(), path.clone(), to_hex(content)]
         }
-        Command::SedSubst {
+        StoredEvent::SedSubst {
             path,
             from,
             to,
@@ -512,7 +514,7 @@ fn encode_command(command: &Command) -> String {
             to.to_string(),
             to_hex(content),
         ],
-        Command::SedInsert {
+        StoredEvent::SedInsert {
             path,
             after,
             content,
@@ -522,17 +524,17 @@ fn encode_command(command: &Command) -> String {
             after.to_string(),
             to_hex(content),
         ],
-        Command::Rm { path } => vec![FS_RM.into(), path.clone()],
-        Command::RmUndo { path } => vec![FS_RM_UNDO.into(), path.clone()],
-        Command::Cp { src, dst } => {
+        StoredEvent::Rm { path } => vec![FS_RM.into(), path.clone()],
+        StoredEvent::RmUndo { path } => vec![FS_RM_UNDO.into(), path.clone()],
+        StoredEvent::Cp { src, dst } => {
             vec![FS_CP.into(), src.clone(), dst.clone()]
         }
-        Command::Mv { src, dst } => {
+        StoredEvent::Mv { src, dst } => {
             vec![FS_MV.into(), src.clone(), dst.clone()]
         }
-        Command::Mkdir { path } => vec![FS_MKDIR.into(), path.clone()],
-        Command::Rmdir { path } => vec![FS_RMDIR.into(), path.clone()],
-        Command::SedDelete { path, from, to } => vec![
+        StoredEvent::Mkdir { path } => vec![FS_MKDIR.into(), path.clone()],
+        StoredEvent::Rmdir { path } => vec![FS_RMDIR.into(), path.clone()],
+        StoredEvent::SedDelete { path, from, to } => vec![
             FS_SED_DELETE.into(),
             path.clone(),
             from.to_string(),
@@ -546,7 +548,7 @@ fn encode_command(command: &Command) -> String {
         .join("\t")
 }
 
-fn decode_command(value: &str) -> io::Result<Command> {
+fn decode_command(value: &str) -> io::Result<StoredEvent> {
     let raw: Vec<&str> = value.split('\t').collect();
     if raw.is_empty() {
         return Err(invalid("invalid instruction"));
@@ -556,46 +558,46 @@ fn decode_command(value: &str) -> io::Result<Command> {
         .map(|field| unescape_field(field))
         .collect::<io::Result<Vec<_>>>()?;
     match raw[0] {
-        FS_REDIRECT if fields.len() == 2 => Ok(Command::Redirect {
+        FS_REDIRECT if fields.len() == 2 => Ok(StoredEvent::Redirect {
             path: fields[0].clone(),
             content: from_hex(&fields[1])?,
         }),
-        FS_REDIRECT_APPEND if fields.len() == 2 => Ok(Command::RedirectAppend {
+        FS_REDIRECT_APPEND if fields.len() == 2 => Ok(StoredEvent::RedirectAppend {
             path: fields[0].clone(),
             content: from_hex(&fields[1])?,
         }),
-        FS_SED_SUBST if fields.len() == 4 => Ok(Command::SedSubst {
+        FS_SED_SUBST if fields.len() == 4 => Ok(StoredEvent::SedSubst {
             path: fields[0].clone(),
             from: fields[1].parse().map_err(|_| invalid("bad edit from"))?,
             to: fields[2].parse().map_err(|_| invalid("bad edit to"))?,
             content: from_hex(&fields[3])?,
         }),
-        FS_SED_INSERT if fields.len() == 3 => Ok(Command::SedInsert {
+        FS_SED_INSERT if fields.len() == 3 => Ok(StoredEvent::SedInsert {
             path: fields[0].clone(),
             after: fields[1].parse().map_err(|_| invalid("bad insert after"))?,
             content: from_hex(&fields[2])?,
         }),
-        FS_RM if fields.len() == 1 => Ok(Command::Rm {
+        FS_RM if fields.len() == 1 => Ok(StoredEvent::Rm {
             path: fields[0].clone(),
         }),
-        FS_RM_UNDO if fields.len() == 1 => Ok(Command::RmUndo {
+        FS_RM_UNDO if fields.len() == 1 => Ok(StoredEvent::RmUndo {
             path: fields[0].clone(),
         }),
-        FS_CP if fields.len() == 2 => Ok(Command::Cp {
+        FS_CP if fields.len() == 2 => Ok(StoredEvent::Cp {
             src: fields[0].clone(),
             dst: fields[1].clone(),
         }),
-        FS_MV if fields.len() == 2 => Ok(Command::Mv {
+        FS_MV if fields.len() == 2 => Ok(StoredEvent::Mv {
             src: fields[0].clone(),
             dst: fields[1].clone(),
         }),
-        FS_MKDIR if fields.len() == 1 => Ok(Command::Mkdir {
+        FS_MKDIR if fields.len() == 1 => Ok(StoredEvent::Mkdir {
             path: fields[0].clone(),
         }),
-        FS_RMDIR if fields.len() == 1 => Ok(Command::Rmdir {
+        FS_RMDIR if fields.len() == 1 => Ok(StoredEvent::Rmdir {
             path: fields[0].clone(),
         }),
-        FS_SED_DELETE if fields.len() == 3 => Ok(Command::SedDelete {
+        FS_SED_DELETE if fields.len() == 3 => Ok(StoredEvent::SedDelete {
             path: fields[0].clone(),
             from: fields[1]
                 .parse()
@@ -679,17 +681,17 @@ mod tests {
     fn every_command_kind_registered_exactly_once() {
         let kinds = KindSet::standard();
         let samples = vec![
-            Command::redirect("a", b"x".to_vec()),
-            Command::sed_subst("a", 1, 1, b"x".to_vec()),
-            Command::sed_insert("a", 0, b"x".to_vec()),
-            Command::append_redirect("a", b"x".to_vec()),
-            Command::rm("a"),
-            Command::rm_undo("a"),
-            Command::cp("a", "b"),
-            Command::mv("a", "b"),
-            Command::mkdir("a"),
-            Command::rmdir("a"),
-            Command::sed_delete("a", 1, 1),
+            StoredEvent::redirect("a", b"x".to_vec()),
+            StoredEvent::sed_subst("a", 1, 1, b"x".to_vec()),
+            StoredEvent::sed_insert("a", 0, b"x".to_vec()),
+            StoredEvent::append_redirect("a", b"x".to_vec()),
+            StoredEvent::rm("a"),
+            StoredEvent::rm_undo("a"),
+            StoredEvent::cp("a", "b"),
+            StoredEvent::mv("a", "b"),
+            StoredEvent::mkdir("a"),
+            StoredEvent::rmdir("a"),
+            StoredEvent::sed_delete("a", 1, 1),
         ];
         assert_eq!(samples.len(), kinds.kinds.len());
         for command in &samples {
@@ -710,8 +712,8 @@ mod tests {
     fn inverse_of_create_is_delete() {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
-        let command = Command::redirect("a/b.txt", b"new".to_vec());
-        assert_eq!(command.inverse(&workspace).unwrap(), Command::rm("a/b.txt"));
+        let command = StoredEvent::redirect("a/b.txt", b"new".to_vec());
+        assert_eq!(command.inverse(&workspace).unwrap(), StoredEvent::rm("a/b.txt"));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -720,10 +722,10 @@ mod tests {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
         workspace.write_bytes("a.bin", &[0, 255, 7]).unwrap();
-        let command = Command::redirect("a.bin", b"new".to_vec());
+        let command = StoredEvent::redirect("a.bin", b"new".to_vec());
         assert_eq!(
             command.inverse(&workspace).unwrap(),
-            Command::redirect("a.bin", vec![0, 255, 7])
+            StoredEvent::redirect("a.bin", vec![0, 255, 7])
         );
         fs::remove_dir_all(dir).unwrap();
     }
@@ -733,10 +735,10 @@ mod tests {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
         workspace.write("file.txt", "a\nb\nc\n").unwrap();
-        let command = Command::sed_subst("file.txt", 2, 2, b"BB\n");
+        let command = StoredEvent::sed_subst("file.txt", 2, 2, b"BB\n");
         let inverse = command.inverse(&workspace).unwrap();
         // 行级逆元：只回填被替换的那一行，不存整份文件。
-        assert_eq!(inverse, Command::sed_subst("file.txt", 2, 2, b"b"));
+        assert_eq!(inverse, StoredEvent::sed_subst("file.txt", 2, 2, b"b"));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -751,30 +753,30 @@ mod tests {
 
     #[test]
     fn pair_encoding_round_trip_all_variants() {
-        let samples: Vec<(Command, Command)> = vec![
+        let samples: Vec<(StoredEvent, StoredEvent)> = vec![
             (
-                Command::redirect("dir/a\tb.bin", vec![0, 10, 255]),
-                Command::rm("dir/a\tb.bin"),
+                StoredEvent::redirect("dir/a\tb.bin", vec![0, 10, 255]),
+                StoredEvent::rm("dir/a\tb.bin"),
             ),
             (
-                Command::append_redirect("x.txt", b"tail"),
-                Command::redirect("x.txt", b"base"),
+                StoredEvent::append_redirect("x.txt", b"tail"),
+                StoredEvent::redirect("x.txt", b"base"),
             ),
             (
-                Command::sed_subst("e.txt", 1, 2, b"r"),
-                Command::redirect("e.txt", b"old"),
+                StoredEvent::sed_subst("e.txt", 1, 2, b"r"),
+                StoredEvent::redirect("e.txt", b"old"),
             ),
             (
-                Command::sed_insert("i.txt", 3, b"ins"),
-                Command::redirect("i.txt", b"old"),
+                StoredEvent::sed_insert("i.txt", 3, b"ins"),
+                StoredEvent::redirect("i.txt", b"old"),
             ),
-            (Command::rm("d.txt"), Command::rm_undo("d.txt")),
-            (Command::rm_undo("r.txt"), Command::rm("r.txt")),
+            (StoredEvent::rm("d.txt"), StoredEvent::rm_undo("d.txt")),
+            (StoredEvent::rm_undo("r.txt"), StoredEvent::rm("r.txt")),
             (
-                Command::cp("s.txt", "t.txt"),
-                Command::redirect("t.txt", b"p"),
+                StoredEvent::cp("s.txt", "t.txt"),
+                StoredEvent::redirect("t.txt", b"p"),
             ),
-            (Command::mv("s.txt", "t.txt"), Command::mv("t.txt", "s.txt")),
+            (StoredEvent::mv("s.txt", "t.txt"), StoredEvent::mv("t.txt", "s.txt")),
         ];
         for (forward, inverse) in samples {
             let encoded = encode_pair(&forward, &inverse);
@@ -786,13 +788,13 @@ mod tests {
     fn empty_registry_denies_every_command() {
         let kinds = KindSet::empty();
         assert!(kinds
-            .admits(&Command::redirect("a.txt", b"x".to_vec()))
+            .admits(&StoredEvent::redirect("a.txt", b"x".to_vec()))
             .is_err());
         assert!(KindSet::standard()
-            .admits(&Command::redirect("a.txt", b"x".to_vec()))
+            .admits(&StoredEvent::redirect("a.txt", b"x".to_vec()))
             .is_ok());
         assert!(KindSet::standard()
-            .admits(&Command::sed_subst("a.txt", 1, 1, b"x"))
+            .admits(&StoredEvent::sed_subst("a.txt", 1, 1, b"x"))
             .is_ok());
     }
 }

@@ -264,7 +264,7 @@ pub fn run_git(engine: &mut Engine, argv: &[String], cwd: &str) -> io::Result<To
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instruction::Command;
+    use crate::instruction::StoredEvent;
     use crate::surface::Surface;
 
     fn argv(words: &[&str]) -> Vec<String> {
@@ -286,7 +286,7 @@ mod tests {
         let mut engine = Engine::open(&root).unwrap();
         for (path, content) in files {
             engine
-                .execute(Command::redirect(*path, content.as_bytes().to_vec()))
+                .execute(StoredEvent::redirect(*path, content.as_bytes().to_vec()))
                 .unwrap();
         }
         (root, engine)
@@ -419,9 +419,9 @@ mod tests {
         assert_eq!(
             commands,
             vec![
-                Command::redirect("edit.txt", b"new".to_vec()),
-                Command::redirect("new.txt", b"fresh".to_vec()),
-                Command::rm("gone.txt"),
+                StoredEvent::redirect("edit.txt", b"new".to_vec()),
+                StoredEvent::redirect("new.txt", b"fresh".to_vec()),
+                StoredEvent::rm("gone.txt"),
             ]
         );
         // 影子随 Drop 一起消失，不留临时目录
@@ -444,7 +444,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             commands,
-            vec![Command::redirect("src/main.rs", b"fn main() { }".to_vec())],
+            vec![StoredEvent::redirect("src/main.rs", b"fn main() { }".to_vec())],
             "target/ is declared derived, so its files never enter the chain"
         );
         // 不声明就照常合并：派生面是声明出来的，不是按名字猜出来的。
@@ -472,7 +472,7 @@ mod tests {
     #[test]
     fn green_hidden_path_is_restored_before_writing() {
         let (root, mut engine) = engine("hidden", &[("a.txt", "a")]);
-        engine.execute(Command::rm("a.txt")).unwrap();
+        engine.execute(StoredEvent::rm("a.txt")).unwrap();
         let shadow = shadow_of(&engine);
         // 隐藏的文件不在世界里，影子没有它；git 重新写出它时先复原再写。
         fs::write(shadow.work().join("a.txt"), b"back").unwrap();
@@ -482,8 +482,8 @@ mod tests {
         assert_eq!(
             commands,
             vec![
-                Command::rm_undo("a.txt"),
-                Command::redirect("a.txt", b"back".to_vec()),
+                StoredEvent::rm_undo("a.txt"),
+                StoredEvent::redirect("a.txt", b"back".to_vec()),
             ]
         );
         cleanup(root, &engine);
@@ -530,7 +530,7 @@ mod tests {
 
         // 世界被改脏，再用 git 从库里取回
         engine
-            .execute(Command::redirect("tracked.txt", b"dirty\n".to_vec()))
+            .execute(StoredEvent::redirect("tracked.txt", b"dirty\n".to_vec()))
             .unwrap();
         let outcome = run_git(&mut engine, &argv(&["checkout", "--", "tracked.txt"]), "").unwrap();
         assert!(outcome.ok, "{}", outcome.text);

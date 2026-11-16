@@ -2,7 +2,7 @@
 //! REUSE 旁侧：[`session_ops.reuse/`](../session_ops.reuse/)。
 
 use crate::engine::Engine;
-use crate::instruction::Command;
+use crate::instruction::StoredEvent;
 use crate::message::{self, Block, Role};
 use std::io;
 
@@ -92,7 +92,7 @@ fn truncate(s: &str, max: usize) -> String {
 fn clear_dialogue(engine: &mut Engine, dialogue: &str) -> io::Result<()> {
     let blocks = message::list_blocks(engine, dialogue)?;
     for b in blocks {
-        engine.execute(Command::rm(b.path()))?;
+        engine.execute(StoredEvent::rm(b.path()))?;
     }
     Ok(())
 }

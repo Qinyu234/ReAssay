@@ -1,5 +1,5 @@
 use crate::engine::Engine;
-use crate::instruction::Command;
+use crate::instruction::StoredEvent;
 use std::io;
 
 /// 第一版能力开放表。
@@ -135,11 +135,11 @@ pub fn api_user_id_decoupled(
 }
 
 pub fn fs_redirect(engine: &mut Engine, path: &str, content: &str) -> io::Result<u64> {
-    engine.execute(Command::redirect(path, content.as_bytes().to_vec()))
+    engine.execute(StoredEvent::redirect(path, content.as_bytes().to_vec()))
 }
 
 pub fn fs_redirect_append(engine: &mut Engine, path: &str, content: &str) -> io::Result<u64> {
-    engine.execute(Command::append_redirect(path, content.as_bytes().to_vec()))
+    engine.execute(StoredEvent::append_redirect(path, content.as_bytes().to_vec()))
 }
 
 pub fn fs_sed_subst(
@@ -149,7 +149,7 @@ pub fn fs_sed_subst(
     to: u64,
     content: &str,
 ) -> io::Result<u64> {
-    engine.execute(Command::sed_subst(
+    engine.execute(StoredEvent::sed_subst(
         path,
         from,
         to,
@@ -163,7 +163,7 @@ pub fn fs_sed_insert(
     after: u64,
     content: &str,
 ) -> io::Result<u64> {
-    engine.execute(Command::sed_insert(
+    engine.execute(StoredEvent::sed_insert(
         path,
         after,
         content.as_bytes().to_vec(),
@@ -171,19 +171,19 @@ pub fn fs_sed_insert(
 }
 
 pub fn fs_rm(engine: &mut Engine, path: &str) -> io::Result<u64> {
-    engine.execute(Command::rm(path))
+    engine.execute(StoredEvent::rm(path))
 }
 
 pub fn fs_rm_undo(engine: &mut Engine, path: &str) -> io::Result<u64> {
-    engine.execute(Command::rm_undo(path))
+    engine.execute(StoredEvent::rm_undo(path))
 }
 
 pub fn fs_cp(engine: &mut Engine, src: &str, dst: &str) -> io::Result<u64> {
-    engine.execute(Command::cp(src, dst))
+    engine.execute(StoredEvent::cp(src, dst))
 }
 
 pub fn fs_mv(engine: &mut Engine, src: &str, dst: &str) -> io::Result<u64> {
-    engine.execute(Command::mv(src, dst))
+    engine.execute(StoredEvent::mv(src, dst))
 }
 
 pub fn fs_read(engine: &Engine, path: &str) -> io::Result<String> {

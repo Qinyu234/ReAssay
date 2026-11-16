@@ -4,20 +4,26 @@
 
 ## 当前
 
+**桌面 GUI 已交付（2026-11-16 goal）**：`desktop/` Tauri 壳，Edit / Assay / Brief 按 [`docs/views.md`](docs/views.md)；产物 `desktop/dist-app/ReAssay.exe` 与 NSIS 安装包。0038 STOP 已对本目标解除。
+
 **下一刀＝三段论接缝形状表**（设计）：model server / context worker / MCP（用户新义）＝ `CommandCompiler`；请求/工具面另称 MCP 请求面，含 `emits/records` 形状；PI 可能参考。A/B 解封另需它连续不破。
 
 F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产物仍有效：Goal 确认 · [`docs/research/goal-industry-alignment.md`](docs/research/goal-industry-alignment.md) · [`docs/02-priority.md`](docs/02-priority.md) · [`docs/features.md`](docs/features.md) §2.5。
 
+**语义对齐（2026-11-16）**：文档 + 代码标识符已对齐——`PathBytes` / 投影 `contents` / `StoredEvent`；禁词见 [`docs/reference-es.md`](docs/reference-es.md) §0。C/C++ **禁止纳入**。
+
+**BUILD/REUSE goal**：已裁定且可交付项见测试验收；不确定 / 冲突项只列 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)，不偷实现。
+
 **T0b 机制已实现**（[`docs/02b-t0b-external-tools.md`](docs/02b-t0b-external-tools.md)、[`docs/06-tools.md`](docs/06-tools.md)）：八门工具全走「准入表 → 影子 → 差异合并」。
 
-口径补齐（2026-11-15）：回测单位＝`Command`、记录形状与塌缩原子化见 [`0048`](docs/adr/0048-command-level-replay.md)；语法层见 [`0049`](docs/adr/0049-grammar-and-proof.md)。
+口径补齐（2026-11-15）：回测单位＝stored event（代码类型名过渡期可仍叫 `Command`）、记录形状与塌缩原子化见 [`0048`](docs/adr/0048-command-level-replay.md)；语法层见 [`0049`](docs/adr/0049-grammar-and-proof.md)。
 
 ## 排期中（按序）
 
 1. **三段论接缝形状表**——进行中（见「当前」）。
 2. **`ripgrep over 内容寻址库`**——前置未满足：`objects/` 仍按路径命名。
 3. **git↔fs 映射表**——机制是影子差异，表只做归属与解释，落在 SQL 侧（[`02b`](docs/02b-t0b-external-tools.md)）。
-4. **影子成本**——每次外部命令 O(世界) 复制；要增量复制或写时复制。
+4. **影子成本**——每次外部命令 O(受保护树) 复制；要增量复制或写时复制。
 
 ## 已完成
 
@@ -34,7 +40,7 @@ F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产
 
 - **`vacuum`**——不需要现在做（2026-11-14 明确）。它是唯一的真删，没有逆元，要做时先过 [`0034`](docs/adr/0034-dangerous-operation-auth.md) 五步，且得先有对象库引用计数。
 - **换一门底层语言**——极端性能方向没有统一生态；比选语言更划算的是找开源编译器组件与硬件资料来学。不排期。
-- **C/C++**——`Surface` 通配已够用；本机 PATH 无 C 编译器，且无构建清单可声明派生面。等 Go/Python/Node/Java 跑通再回头看。
+- **C/C++**——**禁止纳入**（用户 2026-11-16：代码库不允许存在 cpp）。不接工具链、不预留接口、不改 `(path, bytes)` 模型；H 组见 [`docs/open-questions.md`](docs/open-questions.md)。
 
 ## 冻结
 
@@ -42,7 +48,7 @@ F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产
 |---|---|
 | **分叉 / backtest**（S10 / F12） | 投影冷启动验收**已过**（解封前置满足）；**本轮不排期不做**，等 F07 与接缝表节奏 |
 | **A/B 两臂**（T1） | 策略性冻结；另需接缝形状覆盖 `emits/records` 且连续不破 |
-| **渲染层**（UI/桌面壳/设计稿） | 旧层按 0038 已删；新三视图见 [`0046`](docs/adr/0046-three-views.md)（未排期）；0038 STOP 未解除 |
+| **渲染层**（UI/桌面壳/设计稿） | 旧层按 0038 已删且不恢复；**2026-11-16 goal 解封**：按 [`views.md`](docs/views.md) 交付 Edit/Assay/Brief 桌面 GUI |
 | **Warp 兼容接入** | 不拉代码、暂不接；方向只留「回 `(chain, first-difference, verify matched)`，不回分数」 |
 | **`model` 边车 · pricing/greedy · SQL 子集 · Euler6/account/session_ops** | 保持冻结，不在本刀路径 |
 | **多设备 / 携带云端开发**（第 4 类） | 不排期、不预留接口（见 [`0049`](docs/adr/0049-grammar-and-proof.md)） |

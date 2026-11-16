@@ -2,7 +2,7 @@ use reassay::capability::{Capability, Caps};
 use reassay::checkpoint;
 use reassay::complete;
 use reassay::engine::Engine;
-use reassay::instruction::{self, Command};
+use reassay::instruction::{self, StoredEvent};
 use reassay::mcp::{self, MessageRequest};
 use reassay::message;
 use reassay::monitor::EventKind;
@@ -94,7 +94,7 @@ fn run() -> io::Result<()> {
         }
         [_, command, root, relative] if command == "remove" => {
             let mut engine = Engine::open(root)?;
-            let seq = engine.execute(Command::rm(relative.clone()))?;
+            let seq = engine.execute(StoredEvent::rm(relative.clone()))?;
             println!("{seq}");
             Ok(())
         }
@@ -109,7 +109,7 @@ fn run() -> io::Result<()> {
         }
         [_, command, root, relative, content] if command == "write" => {
             let mut engine = Engine::open(root)?;
-            let seq = engine.execute(Command::redirect(
+            let seq = engine.execute(StoredEvent::redirect(
                 relative.clone(),
                 content.as_bytes().to_vec(),
             ))?;

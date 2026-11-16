@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 
-pub type World = BTreeMap<String, Vec<u8>>;
+pub type PathBytes = BTreeMap<String, Vec<u8>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Difference {
@@ -14,7 +14,7 @@ pub struct Difference {
     pub present_right: bool,
 }
 
-pub fn snapshot(root: &str) -> io::Result<World> {
+pub fn snapshot(root: &str) -> io::Result<PathBytes> {
     if !Path::new(root).is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -24,7 +24,7 @@ pub fn snapshot(root: &str) -> io::Result<World> {
     FsWorkspace::open(root)?.snapshot()
 }
 
-pub fn first_difference(left: &World, right: &World) -> Option<Difference> {
+pub fn first_difference(left: &PathBytes, right: &PathBytes) -> Option<Difference> {
     let mut paths = BTreeSet::new();
     paths.extend(left.keys().cloned());
     paths.extend(right.keys().cloned());
@@ -46,20 +46,20 @@ pub fn first_difference(left: &World, right: &World) -> Option<Difference> {
 mod tests {
     use super::*;
 
-    fn world(entries: &[(&str, &str)]) -> World {
+    fn path_bytes(entries: &[(&str, &str)]) -> PathBytes {
         entries
             .iter()
             .map(|(path, content)| (path.to_string(), content.as_bytes().to_vec()))
             .collect()
     }
 
-    fn small_worlds() -> Vec<World> {
+    fn small_path_bytes() -> Vec<PathBytes> {
         let paths = ["a", "b", "c"];
         let choices: [Option<&[u8]>; 3] = [None, Some(b"x"), Some(b"y")];
         let mut out = Vec::new();
         for code in 0..3usize.pow(paths.len() as u32) {
             let mut n = code;
-            let mut candidate = World::new();
+            let mut candidate = PathBytes::new();
             for path in &paths {
                 if let Some(bytes) = choices[n % 3] {
                     candidate.insert(path.to_string(), bytes.to_vec());
@@ -80,15 +80,15 @@ mod tests {
 
     #[test]
     fn green_identical_worlds_have_no_difference() {
-        let left = world(&[("a", "x"), ("b", "y")]);
-        let right = world(&[("a", "x"), ("b", "y")]);
+        let left = path_bytes(&[("a", "x"), ("b", "y")]);
+        let right = path_bytes(&[("a", "x"), ("b", "y")]);
         assert_eq!(first_difference(&left, &right), None);
     }
 
     #[test]
     fn green_first_difference_is_smallest_path() {
-        let left = world(&[("a", "x"), ("b", "x")]);
-        let right = world(&[("a", "y"), ("b", "y")]);
+        let left = path_bytes(&[("a", "x"), ("b", "x")]);
+        let right = path_bytes(&[("a", "y"), ("b", "y")]);
         let diff = first_difference(&left, &right).unwrap();
         assert_eq!(diff.path, "a");
         assert!(diff.present_left);
@@ -97,8 +97,8 @@ mod tests {
 
     #[test]
     fn green_missing_path_reports_presence() {
-        let left = world(&[("a", "x")]);
-        let right = world(&[("a", "x"), ("b", "y")]);
+        let left = path_bytes(&[("a", "x")]);
+        let right = path_bytes(&[("a", "x"), ("b", "y")]);
         let diff = first_difference(&left, &right).unwrap();
         assert_eq!(diff.path, "b");
         assert!(!diff.present_left);
@@ -107,8 +107,8 @@ mod tests {
 
     #[test]
     fn green_later_byte_change_not_masked() {
-        let left = world(&[("a", "x"), ("z", "old")]);
-        let right = world(&[("a", "x"), ("z", "new")]);
+        let left = path_bytes(&[("a", "x"), ("z", "old")]);
+        let right = path_bytes(&[("a", "x"), ("z", "new")]);
         assert_eq!(first_difference(&left, &right).unwrap().path, "z");
     }
 
@@ -124,8 +124,8 @@ mod tests {
 
     #[test]
     fn red_empty_vs_nonempty_is_detected() {
-        let left = World::new();
-        let right = world(&[("only", "x")]);
+        let left = PathBytes::new();
+        let right = path_bytes(&[("only", "x")]);
         let diff = first_difference(&left, &right).unwrap();
         assert_eq!(diff.path, "only");
         assert!(!diff.present_left);
@@ -134,8 +134,8 @@ mod tests {
 
     #[test]
     fn red_swapped_arms_keep_path_and_swap_presence() {
-        let left = world(&[("a", "x"), ("c", "z")]);
-        let right = world(&[("b", "y"), ("c", "w")]);
+        let left = path_bytes(&[("a", "x"), ("c", "z")]);
+        let right = path_bytes(&[("b", "y"), ("c", "w")]);
         let forward = first_difference(&left, &right).unwrap();
         let backward = first_difference(&right, &left).unwrap();
         assert_eq!(forward.path, backward.path);
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn exhaustive_small_worlds_satisfy_laws() {
-        let worlds = small_worlds();
+        let worlds = small_path_bytes();
         assert_eq!(worlds.len(), 27);
         for left in &worlds {
             for right in &worlds {
@@ -175,8 +175,8 @@ mod tests {
         let names = ["a", "b", "c", "d", "e", "z", "m/n"];
         let values = ["", "x", "y", "zz", "longer"];
         for _ in 0..2000 {
-            let mut left = World::new();
-            let mut right = World::new();
+            let mut left = PathBytes::new();
+            let mut right = PathBytes::new();
             for name in &names {
                 if lcg(&mut seed) % 4 != 0 {
                     let value = values[(lcg(&mut seed) as usize) % values.len()];
@@ -199,12 +199,12 @@ mod tests {
 
     #[test]
     fn multiple_candidate_arms_each_report_own_difference() {
-        let base = world(&[("a", "x"), ("b", "y")]);
+        let base = path_bytes(&[("a", "x"), ("b", "y")]);
         let arms = [
-            world(&[("a", "x"), ("b", "y")]),
-            world(&[("a", "X"), ("b", "y")]),
-            world(&[("a", "x"), ("b", "y"), ("c", "z")]),
-            world(&[("b", "y")]),
+            path_bytes(&[("a", "x"), ("b", "y")]),
+            path_bytes(&[("a", "X"), ("b", "y")]),
+            path_bytes(&[("a", "x"), ("b", "y"), ("c", "z")]),
+            path_bytes(&[("b", "y")]),
         ];
         let reported: Vec<Option<String>> = arms
             .iter()

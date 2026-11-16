@@ -3,20 +3,20 @@
 //! 输出 `Restorable` 或 `Incomparable { missing }`；不补全、不近似、
 //! **不**替代 `trial::first_difference`（字节首差仍是 F13）。
 //!
-//! 字段按「能否支撑一次 `can(op,V)` 判定」裁剪：`tip` / `world` / `verbs` / `denials`，
+//! 字段按「能否支撑一次 `can(op,V)` 判定」裁剪：`tip` / `contents` / `verbs` / `denials`，
 //! 外加降级后的无逆元动词静态清单。不落新状态、不接 Engine 权限门。
 //! 人读树与 `--json` 同源。
 
 use crate::engine::Engine;
 use crate::machine::surface_verbs;
-use crate::monitor::{reconstruct_world_through, DENIAL};
+use crate::monitor::{reconstruct_path_bytes_through, DENIAL};
 use crate::record::GENESIS_HASH;
 use crate::sha256;
 use std::collections::BTreeMap;
 use std::io;
 
-/// 表面动词里**不**自带 `Command` 正逆配对的静态清单（0045：`irreversible` 降级形态）。
-/// 观测 / 出站 / 适配器入口：世界效应若发生，已重表达成可逆 `fs.*` 原语。
+/// 表面动词里**不**自带 `StoredEvent` 正逆配对的静态清单（0045：`irreversible` 降级形态）。
+/// 观测 / 出站 / 适配器入口：对受保护内容的效应若发生，已重表达成可逆 `fs.*` 原语。
 pub const IRREVERSIBLE_VERBS: &[&str] = &[
     "pwd", "ls", "du", "find", "diff", "logq", "glob", "cat", "grep", "head", "tail", "wc", "cd",
     "cargo", "curl", "git", "go", "jar", "java", "javac", "node", "npm", "pip", "pip3", "py",
@@ -30,7 +30,7 @@ pub struct Tip {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorldEntry {
+pub struct ContentEntry {
     pub path: String,
     pub sha256: String,
     pub bytes: Vec<u8>,
@@ -55,7 +55,7 @@ pub struct DenialEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Projection {
     pub tip: Tip,
-    pub world: Vec<WorldEntry>,
+    pub contents: Vec<ContentEntry>,
     pub verbs: Vec<VerbEntry>,
     pub denials: Vec<DenialEntry>,
     pub irreversible_verbs: Vec<&'static str>,
@@ -113,11 +113,11 @@ pub fn missing_fields(projection: &Projection, side: &str) -> Vec<String> {
         missing.push(format!("{side}.verbs"));
     }
     // denials 允许空表；形状是 Vec，始终存在。逐条只要求 seq 可用（u64 恒有）。
-    for (index, entry) in projection.world.iter().enumerate() {
+    for (index, entry) in projection.contents.iter().enumerate() {
         let label = if entry.path.is_empty() {
-            format!("{side}.world[{index}]")
+            format!("{side}.contents[{index}]")
         } else {
-            format!("{side}.world.{}", entry.path)
+            format!("{side}.contents.{}", entry.path)
         };
         if entry.path.is_empty() {
             missing.push(format!("{label}.path"));
@@ -149,7 +149,7 @@ fn is_hex(value: &str) -> bool {
 }
 
 impl Projection {
-    /// 从链纯派生；不读盘上工作区当真相（世界来自 `reconstruct_world_through`）。
+    /// 从链纯派生；不读盘上工作区当真相（世界来自 `reconstruct_path_bytes_through`）。
     pub fn fold(engine: &Engine) -> io::Result<Self> {
         let records = engine.records()?;
         let tip = match records.last() {
@@ -163,24 +163,24 @@ impl Projection {
             },
         };
 
-        let world_map = reconstruct_world_through(engine.monitor(), None)?;
-        let mut world = Vec::with_capacity(world_map.len());
-        for (path, bytes) in world_map {
-            world.push(WorldEntry {
+        let path_bytes = reconstruct_path_bytes_through(engine.monitor(), None)?;
+        let mut contents = Vec::with_capacity(path_bytes.len());
+        for (path, bytes) in path_bytes {
+            contents.push(ContentEntry {
                 sha256: sha256::hex(&bytes),
                 path,
                 bytes,
             });
         }
 
-        let world_complete = true;
+        let contents_complete = true;
         let mut verbs = Vec::new();
         for name in surface_verbs() {
             let has_inverse = !IRREVERSIBLE_VERBS.contains(&name);
             verbs.push(VerbEntry {
                 name: name.to_string(),
                 has_inverse,
-                decidable: world_complete,
+                decidable: contents_complete,
             });
         }
 
@@ -199,16 +199,16 @@ impl Projection {
 
         Ok(Self {
             tip,
-            world,
+            contents,
             verbs,
             denials,
             irreversible_verbs: IRREVERSIBLE_VERBS.to_vec(),
         })
     }
 
-    /// 投影里的世界字节（冷启动续跑：只凭投影装回工作区）。
-    pub fn world_map(&self) -> BTreeMap<String, Vec<u8>> {
-        self.world
+    /// 投影里的 `(path, bytes)`（冷启动续跑：只凭投影装回工作区）。
+    pub fn contents_map(&self) -> BTreeMap<String, Vec<u8>> {
+        self.contents
             .iter()
             .map(|entry| (entry.path.clone(), entry.bytes.clone()))
             .collect()
@@ -220,7 +220,7 @@ impl Projection {
         for path in workspace.list()? {
             workspace.remove(&path)?;
         }
-        for entry in &self.world {
+        for entry in &self.contents {
             workspace.write_bytes(&entry.path, &entry.bytes)?;
         }
         Ok(())
@@ -232,11 +232,11 @@ impl Projection {
             "tip\n  seq {}\n  hash {}\n",
             self.tip.seq, self.tip.hash
         ));
-        out.push_str("world\n");
-        if self.world.is_empty() {
+        out.push_str("contents\n");
+        if self.contents.is_empty() {
             out.push_str("  (empty)\n");
         } else {
-            for entry in &self.world {
+            for entry in &self.contents {
                 out.push_str(&format!(
                     "  {}  sha256={}  bytes={}\n",
                     entry.path,
@@ -279,9 +279,9 @@ impl Projection {
             self.tip.seq,
             json_str(&self.tip.hash)
         ));
-        out.push_str("  \"world\": [\n");
-        for (index, entry) in self.world.iter().enumerate() {
-            let comma = if index + 1 == self.world.len() {
+        out.push_str("  \"contents\": [\n");
+        for (index, entry) in self.contents.iter().enumerate() {
+            let comma = if index + 1 == self.contents.len() {
                 ""
             } else {
                 ","
@@ -336,11 +336,11 @@ impl Projection {
     }
 }
 
-/// 从 `--json` 投影装回世界字节（冷启动续跑：只用投影，不回读盘）。
-pub fn world_from_json(json: &str) -> io::Result<BTreeMap<String, Vec<u8>>> {
-    let world_block = extract_array_block(json, "\"world\"")?;
-    let mut world = BTreeMap::new();
-    for object in split_top_objects(&world_block) {
+/// 从 `--json` 投影装回 `(path, bytes)`（冷启动续跑：只用投影，不回读盘）。
+pub fn contents_from_json(json: &str) -> io::Result<BTreeMap<String, Vec<u8>>> {
+    let block = extract_array_block(json, "\"contents\"")?;
+    let mut contents = BTreeMap::new();
+    for object in split_top_objects(&block) {
         let path = extract_string_field(&object, "path")?;
         let sha = extract_string_field(&object, "sha256")?;
         let hex = extract_string_field(&object, "bytes_hex")?;
@@ -349,12 +349,12 @@ pub fn world_from_json(json: &str) -> io::Result<BTreeMap<String, Vec<u8>>> {
         if digest != sha {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "world entry sha256 does not match bytes_hex",
+                "contents entry sha256 does not match bytes_hex",
             ));
         }
-        world.insert(path, bytes);
+        contents.insert(path, bytes);
     }
-    Ok(world)
+    Ok(contents)
 }
 
 fn split_denial_payload(payload: &str) -> io::Result<(String, String)> {
@@ -433,14 +433,14 @@ fn extract_array_block(json: &str, key: &str) -> io::Result<String> {
     let Some(start_key) = json.find(key) else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "missing world array",
+            "missing contents array",
         ));
     };
     let after = &json[start_key + key.len()..];
     let Some(bracket) = after.find('[') else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "missing world array bracket",
+            "missing contents array bracket",
         ));
     };
     let body = &after[bracket + 1..];
@@ -459,7 +459,7 @@ fn extract_array_block(json: &str, key: &str) -> io::Result<String> {
     }
     Err(io::Error::new(
         io::ErrorKind::InvalidData,
-        "unclosed world array",
+        "unclosed contents array",
     ))
 }
 
@@ -560,7 +560,7 @@ fn parse_json_string(value: &str) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instruction::Command;
+    use crate::instruction::StoredEvent;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -584,16 +584,16 @@ mod tests {
     fn green_fold_carries_path_and_full_content() {
         let (dir, mut engine) = temp_engine();
         engine
-            .execute(Command::redirect("a.txt", b"hello".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"hello".to_vec()))
             .unwrap();
         let projection = Projection::fold(&engine).unwrap();
         assert_eq!(projection.tip.seq, 1);
-        assert_eq!(projection.world.len(), 1);
-        assert_eq!(projection.world[0].path, "a.txt");
-        assert_eq!(projection.world[0].bytes, b"hello");
-        assert_eq!(projection.world[0].sha256, sha256::hex(b"hello"));
+        assert_eq!(projection.contents.len(), 1);
+        assert_eq!(projection.contents[0].path, "a.txt");
+        assert_eq!(projection.contents[0].bytes, b"hello");
+        assert_eq!(projection.contents[0].sha256, sha256::hex(b"hello"));
         let json = projection.render_json();
-        let round = world_from_json(&json).unwrap();
+        let round = contents_from_json(&json).unwrap();
         assert_eq!(
             round.get("a.txt").map(Vec::as_slice),
             Some(b"hello".as_slice())
@@ -608,7 +608,7 @@ mod tests {
     fn green_text_and_json_share_tip_and_world() {
         let (dir, mut engine) = temp_engine();
         engine
-            .execute(Command::redirect("n.txt", b"x".to_vec()))
+            .execute(StoredEvent::redirect("n.txt", b"x".to_vec()))
             .unwrap();
         let projection = Projection::fold(&engine).unwrap();
         let text = projection.render_text();
@@ -630,10 +630,10 @@ mod tests {
     fn complete_pair() -> (Projection, Projection) {
         let (left_dir, mut left) = temp_engine();
         let (right_dir, mut right) = temp_engine();
-        left.execute(Command::redirect("a.txt", b"one".to_vec()))
+        left.execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         right
-            .execute(Command::redirect("a.txt", b"two".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"two".to_vec()))
             .unwrap();
         let left_p = Projection::fold(&left).unwrap();
         let right_p = Projection::fold(&right).unwrap();
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn green_complete_projections_are_restorable_even_if_worlds_differ() {
         let (left, right) = complete_pair();
-        assert_ne!(left.world_map(), right.world_map());
+        assert_ne!(left.contents_map(), right.contents_map());
         assert_eq!(compare(&left, &right), Comparability::Restorable);
         let text = Comparability::Restorable.render_text();
         assert!(text.contains("restorable"));
@@ -674,10 +674,10 @@ mod tests {
     #[test]
     fn red_missing_world_bytes_is_incomparable() {
         let (mut left, right) = complete_pair();
-        left.world[0].bytes.clear();
+        left.contents[0].bytes.clear();
         match compare(&left, &right) {
             Comparability::Incomparable { missing } => {
-                assert!(missing.iter().any(|m| m.contains("left.world.a.txt.bytes")));
+                assert!(missing.iter().any(|m| m.contains("left.contents.a.txt.bytes")));
             }
             Comparability::Restorable => panic!("must not approximate away a byte mismatch"),
         }

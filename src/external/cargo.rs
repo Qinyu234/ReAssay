@@ -1,7 +1,7 @@
 use super::{plain, reject, validate_cwd, Shadow, ToolOutcome, CARGO};
 use crate::engine::Engine;
 #[cfg(test)]
-use crate::instruction::Command;
+use crate::instruction::StoredEvent;
 use crate::surface::Surface;
 use std::io;
 use std::path::PathBuf;
@@ -175,13 +175,13 @@ mod cargo_tests {
         std::fs::create_dir_all(&root).unwrap();
         let mut engine = Engine::open(&root).unwrap();
         engine
-            .execute(Command::redirect(
+            .execute(StoredEvent::redirect(
                 "Cargo.toml",
                 b"[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n".to_vec(),
             ))
             .unwrap();
         engine
-            .execute(Command::redirect(
+            .execute(StoredEvent::redirect(
                 "src/main.rs",
                 b"fn main() { println!(\"hi\"); }\n".to_vec(),
             ))

@@ -4,9 +4,9 @@
 //! 装回世界并继续下一步 → 最终世界与单进程跑到底逐字节相同。
 
 use reassay::engine::{state_root, Engine};
-use reassay::instruction::Command;
-use reassay::projection::{world_from_json, Projection};
-use reassay::trial::World;
+use reassay::instruction::StoredEvent;
+use reassay::projection::{contents_from_json, Projection};
+use reassay::trial::PathBytes;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -39,12 +39,12 @@ fn cleanup(dir: &Path) {
     }
 }
 
-fn script() -> Vec<Command> {
+fn script() -> Vec<StoredEvent> {
     vec![
-        Command::redirect("a.txt", b"one".to_vec()),
-        Command::append_redirect("a.txt", b"-two".to_vec()),
-        Command::cp("a.txt", "b.txt"),
-        Command::redirect("c.txt", b"three".to_vec()),
+        StoredEvent::redirect("a.txt", b"one".to_vec()),
+        StoredEvent::append_redirect("a.txt", b"-two".to_vec()),
+        StoredEvent::cp("a.txt", "b.txt"),
+        StoredEvent::redirect("c.txt", b"three".to_vec()),
     ]
 }
 
@@ -62,7 +62,7 @@ fn cold_start_resume_matches_single_process() {
     for command in script() {
         full.execute(command).unwrap();
     }
-    let expected: World = full.workspace().snapshot().unwrap();
+    let expected: PathBytes = full.workspace().snapshot().unwrap();
     cleanup(&full_dir);
 
     // 冷路径：只跑前两步，再「杀死」、只留链。
@@ -80,7 +80,7 @@ fn cold_start_resume_matches_single_process() {
     // 新进程：重开同一根（链仍在），只用 JSON 投影装回世界，不调用 reconstruct。
     let mut resumed = Engine::open(&cold_dir).unwrap();
     wipe_workspace_keep_chain(&resumed);
-    let from_projection = world_from_json(&json).unwrap();
+    let from_projection = contents_from_json(&json).unwrap();
     assert_eq!(
         from_projection.get("a.txt").map(Vec::as_slice),
         Some(b"one-two".as_slice()),
@@ -93,7 +93,7 @@ fn cold_start_resume_matches_single_process() {
     // 只用投影恢复后的世界继续后半段。
     resumed.execute(prefix[2].clone()).unwrap();
     resumed.execute(prefix[3].clone()).unwrap();
-    let got: World = resumed.workspace().snapshot().unwrap();
+    let got: PathBytes = resumed.workspace().snapshot().unwrap();
     assert_eq!(got, expected);
     cleanup(&cold_dir);
 }
@@ -104,7 +104,7 @@ fn cold_start_materialize_api_matches_single_process() {
     for command in script() {
         full.execute(command).unwrap();
     }
-    let expected: World = full.workspace().snapshot().unwrap();
+    let expected: PathBytes = full.workspace().snapshot().unwrap();
     cleanup(&full_dir);
 
     let (cold_dir, mut cold) = temp_engine("cold-api");
@@ -118,7 +118,7 @@ fn cold_start_materialize_api_matches_single_process() {
     for command in prefix.iter().skip(2) {
         cold.execute(command.clone()).unwrap();
     }
-    let got: World = cold.workspace().snapshot().unwrap();
+    let got: PathBytes = cold.workspace().snapshot().unwrap();
     assert_eq!(got, expected);
     cleanup(&cold_dir);
 }

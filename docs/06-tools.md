@@ -12,11 +12,11 @@
 | **SQL** | 内核原语，受保护 | `sql` 子语法 |
 | **可注册指令集** | [`ServiceTable`](../src/kernel/registry.rs) | 语言工具链、包管理、浏览器、网络。一条条登记的**适配器** |
 
-工具链不在 FS 面里。它们不是 fs 指令，是登记项；`Role::Adapter`——能产指令、不写世界。
+工具链不在 FS 面里。它们不是 fs 指令，是登记项；`Role::Adapter`——能产指令、不写受保护内容。
 一张表，**model server 与 human server 共用，没有谁多一份、也没有谁少一份**。
 
 这批工具是**第一轮预先构建好**的：它们自己的文件也是 FS+SQL 的形式，于是有个元构建的
-循环——要写 FS 得先有工具，而工具又要靠写 FS 才建得出来。所以第一轮不进世界，作为已登记
+循环——要写 FS 得先有工具，而工具又要靠写 FS 才建得出来。所以第一轮不进受保护内容，作为已登记
 的适配器先在场；把工具自己建出来是后面的事。
 
 ## 保护的部分
@@ -25,20 +25,20 @@
 
 这条不是优化，是记录的边界。全记的代价马上就能看见：一次 `cargo build` 是几千条指令加前像，一次模型调用变成一次全量快照。append-only 是**事件 I/O**，不是全世界的时间机器。
 
-声明在 `<state>/surface`，一行一条，`#` 开头是注释，`!` 表示反向保留；**行序即优先级**，最后一条命中的胜。工具的派生面（`cargo`＝`target/`、`python`＝`__pycache__/`）排在文件规则之前，所以文件里的 `!` 能把它翻回来。空目录不在世界模型里，`!` 只能保住有字节的东西——要占位就得有个文件，和 `.gitkeep` 同理，不自造标记。
+声明在 `<state>/surface`，一行一条，`#` 开头是注释，`!` 表示反向保留；**行序即优先级**，最后一条命中的胜。工具的派生面（`cargo`＝`target/`、`python`＝`__pycache__/`）排在文件规则之前，所以文件里的 `!` 能把它翻回来。空目录不在(path, bytes) 内容模型里，`!` 只能保住有字节的东西——要占位就得有个文件，和 `.gitkeep` 同理，不自造标记。
 
 ## 三种处置
 
 | 处置 | 做法 | 代价 | 何时用 |
 |---|---|---|---|
 | **自己实现** | 用已有的 `fs.*` 原语与链直接做 | O(影响面) | 这条命令的效果已经有等价原语 |
-| **拦截+使用** | 在世界的副本里跑真工具，差异合并成 `fs.*` | 一次 O(世界) 复制 | 效果是「工作树里文件的新增/改动/删除」，但算法不该我们重写 |
+| **拦截+使用** | 在世界的副本里跑真工具，差异合并成 `fs.*` | 一次 O(受保护树) 复制 | 效果是「工作树里文件的新增/改动/删除」，但算法不该我们重写 |
 | **拒** | 入口拒，写 denial | — | 没有记账出口；效果不在世界；会起关不掉的进程 |
 
 判据按顺序问四句：
 
-1. **它的效应有记账出口吗？** 写世界 → 落成 `fs.*`；出站 → 落成 `external` 事件。两个出口都没有 → 拒。
-2. **世界影响是「工作树里文件的新增/改动/删除」吗？** 不是 → 只记事件，不保证。
+1. **它的效应有记账出口吗？** 写受保护内容 → 落成 `fs.*`；出站 → 落成 `external` 事件。两个出口都没有 → 拒。
+2. **对受保护内容的影响是「工作树里文件的新增/改动/删除」吗？** 不是 → 只记事件，不保证。
 3. **这条命令的效果我们已经有原语吗？** 有 → 自己实现，别为了像它而绕一圈。
 4. 都不是 → 拦截+使用。
 
@@ -84,17 +84,17 @@
 | `checkout -- <path>` `restore` `clean` | 工作树 | 拦截+使用 | 纯写入/纯删除，差分即逆元 |
 | `reset --hard` `checkout <branch>` `switch` `merge` `stash` `rebase` `cherry-pick` `revert` `apply` | 工作树＋索引/引用 | 拦截+使用 | 工作树那半可逆，其余是 git 自己的状态 |
 | `rm` `mv` | 工作树＋索引 | 拦截+使用 | 删/改名是 `fs.rm`/`fs.mv`，索引更新归 git |
-| `add` `commit` `branch` `tag` `hash-object` `update-index` `write-tree` `commit-tree` `update-ref` `symbolic-ref` | 索引/对象/引用 | 拦截+使用 | 世界不变，合并通常为空；`commit` 只推 git 自己的状态 |
+| `add` `commit` `branch` `tag` `hash-object` `update-index` `write-tree` `commit-tree` `update-ref` `symbolic-ref` | 索引/对象/引用 | 拦截+使用 | 受保护内容不变，合并通常为空；`commit` 只推 git 自己的状态 |
 | `format-patch` `checkout-index` `merge-file` | 工作树 | 拦截+使用 | 新增文件，或单文件三方合并 |
-| `init` | `.git` 骨架 | 拦截+使用 | 只建库，世界不变 |
+| `init` | `.git` 骨架 | 拦截+使用 | 只建库，受保护内容不变 |
 | `gc` `prune` `repack` `fsck` | 对象库 | 拒 | 只动 git 自己的库，没有世界收益；`prune` 且不可逆 |
 | `worktree` `submodule` | 第二个工作树 / 嵌套库 | 拒 | 世界只有一个工作树；子模块要嵌套库且带 gitlink |
 | `difftool` `mergetool` `gui` `help` `bisect run` `rebase --exec` | 起任意进程 | 拒 | 起什么由配置决定，我们关不掉 |
-| `clone` | 工作树整份 | 拦截+使用 | 需 `Net`；世界影响是整批 `fs.redirect` |
-| `fetch` `ls-remote` | 对象库 / 无 | 拦截+使用 | 需 `Net`；世界不变，只有出站 |
+| `clone` | 工作树整份 | 拦截+使用 | 需 `Net`；对受保护内容的影响是整批 `fs.redirect` |
+| `fetch` `ls-remote` | 对象库 / 无 | 拦截+使用 | 需 `Net`；受保护内容不变，只有出站 |
 | `pull` | 工作树＋对象库 | 拦截+使用 | 需 `Net`；出站记账 + merge 的差分 |
 | `push` | 远端 | 拦截+使用 | 需 `Net`，且过 0034 五步：后果在远端 |
-| `remote` `submodule` `lfs` `send-email` `imap-send` | 配置 / 嵌套库 | 拒 | 世界影响不在「工作树增删改」这一档里 |
+| `remote` `submodule` `lfs` `send-email` `imap-send` | 配置 / 嵌套库 | 拒 | 对受保护内容的影响不在「工作树增删改」这一档里 |
 
 ### 代码在哪
 
@@ -105,7 +105,7 @@
 已跑通的两条往返：
 
 - git：`init → add → commit → checkout -- <path>`，合并出来的每条指令都能 `undo` 回去。
-- cargo：`cargo build --offline` 只合并 `Cargo.lock` 一条，`target/` 不进世界。
+- cargo：`cargo build --offline` 只合并 `Cargo.lock` 一条，`target/` 不进受保护内容。
 
 ## 外部与批准
 
@@ -115,7 +115,7 @@
 
 | 层 | 形式 | 用于 |
 |---|---|---|
-| **一次授予** | `Caps` 开一项能力：`Fs`·`Exec`·`Rust`·`Sql`·`Model`·`Net` | 常规外部：写世界、跑脚本、编译、出站调用、界面 |
+| **一次授予** | `Caps` 开一项能力：`Fs`·`Exec`·`Rust`·`Sql`·`Model`·`Net` | 常规外部：写受保护内容、跑脚本、编译、出站调用、界面 |
 | **单次确认** | 0034 五步（风险清单 + 人类承诺） | 开了口子仍然危险：`push --force`、删远端引用、`vacuum`、截断历史 |
 | **拒** | 入口拒，写 denial | 没有出口的效应 |
 
@@ -143,13 +143,13 @@ reassay mcp-run <root> script.sh net,rust   # 再加 Rust
 | `--proxy` `--resolve` `--connect-to` `--unix-socket` | 换对端：目标就不是 URL 里写的那个了 |
 | `-K` `--config` | 读配置文件：命令行不再等于实际请求 |
 
-允许的形状都只影响输出（`-s` `-S` `-f` `-L` `-i` `-I` `--compressed`）或落点（`-o FILE`、`-O`）。`-o` 写的是影子，差异照样合并成 `fs.*`——下载回来的文件是可逆的世界内容。
+允许的形状都只影响输出（`-s` `-S` `-f` `-L` `-i` `-I` `--compressed`）或落点（`-o FILE`、`-O`）。`-o` 写的是影子，差异照样合并成 `fs.*`——下载回来的文件是可逆的受保护内容。
 
 ### 界面：`start URL`
 
 界面同样是外部，走同一层（`Caps` + 事件），不回到核心里。0038 删掉的是仓库里那套渲染层，不是「界面只能是内部的」。
 
-`start URL` 把 URL 交给默认浏览器：要 `Cap::Exec`（它起一个进程），落一条 `ui/open` 事件，不写世界。动词不造新词——Windows 的 shell 内建就是 `start`，Linux 是 `xdg-open`，macOS 是 `open`。
+`start URL` 把 URL 交给默认浏览器：要 `Cap::Exec`（它起一个进程），落一条 `ui/open` 事件，不写受保护内容。动词不造新词——Windows 的 shell 内建就是 `start`，Linux 是 `xdg-open`，macOS 是 `open`。
 
 批准按**目标**分，不按 URL 形式分：
 
@@ -179,7 +179,7 @@ reassay mcp-run <root> script.sh net,rust   # 再加 Rust
 
 ### 三条共同的规则
 
-1. **派生面不进保护面。** 每个工具先声明自己写哪儿：`cargo`＝`target/`、`python`＝`__pycache__/`、`javac -d`＝输出目录、`clang`＝`.o` 与可执行文件；`npm` 更彻底——依赖树整个不进世界，落在 `<state>/deps`（见下面「依赖树是工具链缓存」）。声明面里的差异不合并、不入链，只记一条 `external` 事件。**不搞名字黑名单**——那是在猜，声明才是确定的。
+1. **派生面不进保护面。** 每个工具先声明自己写哪儿：`cargo`＝`target/`、`python`＝`__pycache__/`、`javac -d`＝输出目录、`clang`＝`.o` 与可执行文件；`npm` 更彻底——依赖树整个不进受保护内容，落在 `<state>/deps`（见下面「依赖树是工具链缓存」）。声明面里的差异不合并、不入链，只记一条 `external` 事件。**不搞名字黑名单**——那是在猜，声明才是确定的。
 2. **字节一致靠开关。** 默认都不一致，实测：Rust 两次 release 构建差 20 字节（未定位）；`jar` 带条目时间戳（`--date` 可固定）；`clang` 链接带 PE 时间戳（`-Wl,--no-insert-timestamp` 可固定）；`.pyc` 默认嵌 mtime（`compileall --invalidation-mode checked-hash` 可固定）。`go build`、`javac`、`clang -c` 实测字节一致。
 3. **会起子进程的构建走单次确认。** `build.rs`、proc-macro、`go generate`、npm 的 install 钩子、`make`、注解处理器——跑什么由源码决定，我们看不见边界。判据第 1 句：没有出口 → 五步。
 
@@ -192,13 +192,13 @@ reassay mcp-run <root> script.sh net,rust   # 再加 Rust
 | Python | 没有构建步骤 | `python FILE`；本机走 `uv run python FILE` | `ruff` 未接 | `pip`/`uv` 入站：授予 + 锁；`uv python find`/`pin` 收，`install` 拒 |
 | JS/TS | `vite build`（`node node_modules/vite/bin/vite.js build`） | `node FILE` | `prettier` 未接 | `npm install`/`ci` 入站：只把清单写回世界，依赖树进工具链缓存（见下） |
 | Java | `javac` | `java -cp` | — | `mvn`/`gradle` 拒：插件是任意代码 |
-| C/C++ | 未接（[`ROADMAP`](../ROADMAP.md) 已搁置） | 产物直接跑 | 未接 | 无包管理器 |
+| C/C++ | **禁止纳入**（[`ROADMAP`](../ROADMAP.md)） | — | — | — |
 
 「未接」不是漏写：本机也没有那些程序（`tsc`、`ruff`、`prettier`、`clang` 都不在 PATH）。接了就是接一个跑不起来的命令。
 
 Python 那一行要说明白：本机 PATH 上的 `python`/`python3`/`py` 全是 0 字节的 Store 别名（退出码 9009），**能跑的是 uv 管的 3.12**。所以 `uv` 不是可选装饰：`uv python find` 是「解释器在哪」的唯一答案，`uv run python FILE` 是唯一真的能跑起来的形态。这两条都有真跑过的集成测试。
 
-### 依赖树是工具链缓存，不是世界内容
+### 依赖树是工具链缓存，不是受保护内容
 
 `npm install` 不在影子里跑，跑在 `<state>/deps`：
 
@@ -209,15 +209,15 @@ node_modules             →  <state>/deps（缓存，由清单唯一确定，�
 
 理由和 `cargo` 的 registry、`target/` 同一档：**一个 Dockerfile 里只有 `RUN npm ci`，镜像里没有清单的副本**——清单是声明，树是声明的产物。所以：
 
-- 进世界只有两份文件：`package.json`、`package-lock.json`（`install --save-dev` 改前者，`install` 写后者）。每份都是一条 `fs.*`，有前像，能 `undo`。
+- 进受保护内容只有两份文件：`package.json`、`package-lock.json`（`install --save-dev` 改前者，`install` 写后者）。每份都是一条 `fs.*`，有前像，能 `undo`。
 - 跑的时候才把树接进影子：`<shadow>/work/node_modules` 是指向缓存的 junction。`collect` 跳过链接，所以合并时它既不是新增也不是删除。
 - 不读宿主的 `~/.npmrc`（registry 与凭证），缓存也不落 `%LOCALAPPDATA%`——和 `curl` 拒收 `-u/-H` 同一条理由。
 
-这条也顺手解掉了原来那个死结：世界模型不收点开头的路径段，而 `node_modules/.bin`、`.package-lock.json` 正是点开头——以前 `npm install` 一定会合并失败。现在依赖树根本不进世界，那个冲突不存在了。
+这条也顺手解掉了原来那个死结：(path, bytes) 内容模型不收点开头的路径段，而 `node_modules/.bin`、`.package-lock.json` 正是点开头——以前 `npm install` 一定会合并失败。现在依赖树根本不进受保护内容，那个冲突不存在了。
 
-实测（2026-11-14）：`npm install --save-dev vite` 在缓存里跑 98s，世界只多出 `package-lock.json` 与改过的 `package.json`（`merged=2`）；随后 `node node_modules/vite/bin/vite.js build` 84ms 出 `dist/`，`dist/` 两条进世界，`node_modules` 一条没有。
+实测（2026-11-14）：`npm install --save-dev vite` 在缓存里跑 98s，世界只多出 `package-lock.json` 与改过的 `package.json`（`merged=2`）；随后 `node node_modules/vite/bin/vite.js build` 84ms 出 `dist/`，`dist/` 两条进受保护内容，`node_modules` 一条没有。
 
-进世界的脚本要扫逃逸 API；**缓存里的不扫**（几万个文件、每次安装都变，也没有前像可比）。世界自己写了 `node_modules/` 下的同名文件，照样扫——那不是缓存，那是世界内容。
+进受保护内容的脚本要扫逃逸 API；**缓存里的不扫**（几万个文件、每次安装都变，也没有前像可比）。世界自己写了 `node_modules/` 下的同名文件，照样扫——那不是缓存，那是受保护内容。
 
 拒的：`make`、`go generate`（起任意命令）、`node --test`（让 node 自己发现文件，指认不出要扫的那个）；`npx`、`pnpm`（下载并跑生命周期）；`mvn`、`gradle`（插件 + 网络）；`gofmt`（另一个程序，用 `go fmt`）。`npm run` 只在能查表展开成**一条** argv 时收：带 shell 语法、环境赋值、或展开后常驻（`dev`/`serve`/`watch`/`preview`）的拒。
 
@@ -234,7 +234,7 @@ node_modules             →  <state>/deps（缓存，由清单唯一确定，�
 | 前端 | `tsc`、`next build`、`npm run dev`（常驻进程）、headless 浏览器/截图 | `vite build`（走 `node node_modules/vite/bin/vite.js`）、`node`、`npm`（含查表展开的 `npm run`）、`curl` 取 HTML、`start URL` 开浏览器 |
 | 包管理 | `yarn`、`pnpm`、`npx`、`pip` 的远端索引开关 | `npm`（`ls`/`view`/`install`/`ci`/`add`/`publish`/`update`）、`uv`、`go get`、`cargo add` |
 | git | `remote`、`config`、`worktree`、`submodule`、`gc`、`bisect`、交互式 `rebase -i` | 其余约 40 个子命令，见上面的表 |
-| 环境 | `.venv`、`node_modules` 的**产物**不进世界（这是设计），但 `export PATH=` 之类完全不可用 | `uv venv`（`.venv` 是派生面）、`npm install` |
+| 环境 | `.venv`、`node_modules` 的**产物**不进受保护内容（这是设计），但 `export PATH=` 之类完全不可用 | `uv venv`（`.venv` 是派生面）、`npm install` |
 
 「变量不展开」不是漏做，是刻意的：展开 `$VAR` 等于让脚本读宿主环境，那条路径没有记账出口。要传值就写进文件。
 
@@ -242,14 +242,14 @@ node_modules             →  <state>/deps（缓存，由清单唯一确定，�
 
 docker 有两种身分，别混：
 
-1. **用户可以敲的命令**——和 git 同类，只能记账，写不进世界。
+1. **用户可以敲的命令**——和 git 同类，只能记账，写不进受保护内容。
 2. **我们自己的隔离垫**——影子如果跑在容器里，进程逃逸这个洞就真的关上了。
 
 ### 常见命令与影响
 
 | 命令 | 常见用法 | 写什么 | 网络 | 世界 |
 |---|---|---|---|---|
-| `build` | `docker build -t app .` | 镜像层进 daemon 存储；读取构建上下文 | 要（基础镜像） | 不写世界；入站锁 digest |
+| `build` | `docker build -t app .` | 镜像层进 daemon 存储；读取构建上下文 | 要（基础镜像） | 不写受保护内容；入站锁 digest |
 | `run` | `docker run --rm -v $PWD:/w -w /w app cmd` | 容器内文件系统是临时的；**挂载点的写入落在宿主上** | 按需 | 只有挂载点的写入能回来 |
 | `exec` | `docker exec -it c sh` | 同 `run`，交互 | 否 | 同上 |
 | `cp` | `docker cp c:/a ./b` | 容器 → 宿主的一个路径 | 否 | **可合并**：一次普通外部写入 |

@@ -1,8 +1,8 @@
 //! REUSE 旁侧：[`checkpoint.reuse/`](../checkpoint.reuse/)（WorldBackend 形状）。
 
 use crate::engine::Engine;
-use crate::instruction::Command;
-use crate::trial::{self, World};
+use crate::instruction::StoredEvent;
+use crate::trial::{self, PathBytes};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ pub fn save(engine: &Engine, name: &str) -> io::Result<PathBuf> {
     Ok(root)
 }
 
-pub fn load_world(engine: &Engine, name: &str) -> io::Result<World> {
+pub fn load_path_bytes(engine: &Engine, name: &str) -> io::Result<PathBytes> {
     let files = checkpoint_dir(engine, name)?.join("files");
     if !files.is_dir() {
         return Err(io::Error::new(
@@ -45,18 +45,18 @@ pub fn load_world(engine: &Engine, name: &str) -> io::Result<World> {
 }
 
 pub fn restore(engine: &mut Engine, name: &str) -> io::Result<()> {
-    let target = load_world(engine, name)?;
+    let target = load_path_bytes(engine, name)?;
     let current = engine.workspace().snapshot()?;
     for path in current.keys() {
         if !target.contains_key(path) {
-            engine.execute(Command::rm(path.clone()))?;
+            engine.execute(StoredEvent::rm(path.clone()))?;
         }
     }
     for (path, bytes) in &target {
         match current.get(path) {
             Some(existing) if existing == bytes => {}
             _ => {
-                engine.execute(Command::redirect(path.clone(), bytes.clone()))?;
+                engine.execute(StoredEvent::redirect(path.clone(), bytes.clone()))?;
             }
         }
     }
@@ -135,14 +135,14 @@ mod tests {
     fn green_save_mutate_restore_matches() {
         let (dir, state, mut engine) = temp_engine();
         engine
-            .execute(Command::redirect("a.txt", b"one".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
         save(&engine, "s0").unwrap();
         engine
-            .execute(Command::redirect("a.txt", b"two".to_vec()))
+            .execute(StoredEvent::redirect("a.txt", b"two".to_vec()))
             .unwrap();
         engine
-            .execute(Command::redirect("b.txt", b"x".to_vec()))
+            .execute(StoredEvent::redirect("b.txt", b"x".to_vec()))
             .unwrap();
         restore(&mut engine, "s0").unwrap();
         assert_eq!(engine.workspace().read("a.txt").unwrap(), "one");

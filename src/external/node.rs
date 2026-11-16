@@ -8,7 +8,7 @@
 
 use super::{reject, run_in_shadow, Program, Target, ToolOutcome};
 use crate::engine::Engine;
-use crate::instruction::Command;
+use crate::instruction::StoredEvent;
 use std::fs;
 use std::io;
 
@@ -296,7 +296,7 @@ fn merge_manifests(
         if world.get(&relative) == Some(&bytes) {
             continue;
         }
-        seqs.push(engine.execute(Command::redirect(relative, bytes))?);
+        seqs.push(engine.execute(StoredEvent::redirect(relative, bytes))?);
     }
     Ok(seqs)
 }
@@ -590,7 +590,7 @@ fn is_flag(arg: &str, names: &[&str]) -> bool {
 #[cfg(test)]
 mod node_tests {
     use super::*;
-    use crate::instruction::Command;
+    use crate::instruction::StoredEvent;
     use std::fs;
     use std::path::PathBuf;
 
@@ -613,7 +613,7 @@ mod node_tests {
         let mut engine = Engine::open(&root).unwrap();
         for (path, content) in files {
             engine
-                .execute(Command::redirect(*path, content.as_bytes().to_vec()))
+                .execute(StoredEvent::redirect(*path, content.as_bytes().to_vec()))
                 .unwrap();
         }
         (root, engine)

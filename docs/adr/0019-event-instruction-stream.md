@@ -1,5 +1,7 @@
 # ADR-0019 事件+指令流是唯一模式源
 
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+
 > **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：`denial`「拒入也入流」→ 这是 ReAssay 自造的那一格（标准 ES 不把拒绝当记录），`can(op,V)` 作一等投影。
 > 术语以 [0047](0047-equivalence-and-observation.md) 为准：仓内 `event` 收敛为「有界观察」（记录「读到了什么」，只作重放输入替身、不构成世界真相；`EventKind` 四类混装待拆），≠标准 ES Event（已发生事实）；`instruction` 与 `Command` 是同一物两面，≈标准 Event + 显式逆元。正文第 19 行「event＝不可逆外效应」为历史表述，按惯例不重写。
 > ADR 是事后决定记录，正文保持原样。

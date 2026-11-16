@@ -224,7 +224,7 @@ pub fn run_java(engine: &mut Engine, argv: &[String], cwd: &str) -> io::Result<T
 #[cfg(test)]
 mod java_tests {
     use super::*;
-    use crate::instruction::Command;
+    use crate::instruction::StoredEvent;
 
     fn argv(words: &[&str]) -> Vec<String> {
         words.iter().map(|word| word.to_string()).collect()
@@ -301,7 +301,7 @@ mod java_tests {
         std::fs::create_dir_all(&root).unwrap();
         let mut engine = Engine::open(&root).unwrap();
         engine
-            .execute(Command::redirect(
+            .execute(StoredEvent::redirect(
                 "src/demo/App.java",
                 b"package demo;\n\npublic class App {\n    public static void main(String[] a) {}\n}\n"
                     .to_vec(),

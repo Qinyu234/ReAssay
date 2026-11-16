@@ -251,7 +251,7 @@ pub fn run_python(engine: &mut Engine, argv: &[String], cwd: &str) -> io::Result
 #[cfg(test)]
 mod python_tests {
     use super::*;
-    use crate::instruction::Command;
+    use crate::instruction::StoredEvent;
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -542,13 +542,13 @@ mod python_tests {
         let mut engine = Engine::open(&root).unwrap();
         let state = engine.state_dir().to_path_buf();
         engine
-            .execute(Command::redirect(
+            .execute(StoredEvent::redirect(
                 "app.py",
                 b"import helper\nprint(helper.VALUE)\n".to_vec(),
             ))
             .unwrap();
         engine
-            .execute(Command::redirect(
+            .execute(StoredEvent::redirect(
                 "helper.py",
                 b"VALUE = \"py-ok\"\n".to_vec(),
             ))

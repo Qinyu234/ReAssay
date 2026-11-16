@@ -1,5 +1,7 @@
 # ADR-0022 轻量 MCP：message + 拦截式 bash 状态机
 
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+
 > **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：MCP 在仓内曾有五义，当前收敛为「MCP＝请求/工具面」；模型返回后处理出 session/指令的位置用既有词 `CommandCompiler`。本文的「拦截式 bash→可逆 FS」是请求面语义，仍有效，但不得再用来指代三段论第三段。
 > ADR 是事后决定记录，正文保持原样。
 
