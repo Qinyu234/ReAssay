@@ -14,7 +14,7 @@
 | R1 | 工作区读写跑脚本 | Open／Init → 编辑路径 → Save／Run／Verify | 已基本可用 |
 | R2 | Assay 投影与两臂比较 | Projection／Compare／Trial | 已基本可用 |
 | R3 | **看脚本的端口图** | Edit 写脚本 → Plan；Brief 刷新（带脚本） | **已接线**：`plan_script` 附 `render_port_graph`；`brief_snapshot(script)`／`port_graph_json`；Brief 画 PortGraph 边 |
-| R4 | （可选下一刀）CAS／tool-map／permission_id 暴露 | 接线即可 | 未做 |
+| R4 | （可选下一刀）CAS／tool-map／permission_id 暴露 | 接线即可 | permission_id＋confidential **已接线**；CAS／tool-map 仍缺 |
 
 **最近不包含**：拖拽改图写链、推进／重试、逻辑行批注、完整 `can(op,V)` UI。
 
@@ -87,7 +87,7 @@
 | `PortGraph` | `plan::compile_port_graph` | **已接** Plan 文本＋Brief 预览；无编辑写盘 |
 | `complete`／dialogue／context | 有 | **无**（无对话回合 UI） |
 | checkpoint／restore | 有 | **无** |
-| F09 `permission_id` | Caps 已支持 | **未暴露** |
+| F09 `permission_id` | Caps 已支持 | Edit 脚本栏已暴露（+ `confidential` 授予）；默认空＝root |
 | ACL／deny 可读解释 | machine 已记 denial | Margin 可显示一部分；无独立权限面板 |
 
 ## 5. 相对用户偏好（全仓）
@@ -113,7 +113,7 @@
 
 **量级（非排期）**：
 
-1. **接线刀**（小）：`PortGraph` 进 Brief／plan 预览；`objects-grep`／`tool-map`／permission_id 可选暴露。  
+1. **接线刀**（小）：`PortGraph` 进 Brief／plan 预览（**已做**）；permission_id／confidential（**已做**）；`objects-grep`／`tool-map` 仍可选。  
 2. **Edit 锚定刀**（中）：行级坐标＋批注入链（依赖「全部记录」契约，形状需对齐 views §3）。  
 3. **Brief 真画布刀**（大）：端口图编辑；阻塞模型；**卡在 D1／推进写盘未裁** 的部分不能偷做。  
 4. **偏好抛光**（中）：按 `ui-user-preferences`＋MWG 收敛视觉／焦点／动效。

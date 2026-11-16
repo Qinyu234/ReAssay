@@ -1,7 +1,7 @@
 //! Desktop shell: invoke surface over `reassay` kernel.
 //! UI holds no local truth — every pane is a fold / command result.
 
-use reassay::capability::{Capability, Caps};
+use reassay::capability::{Capability, Caps, PermissionId};
 use reassay::engine::Engine;
 use reassay::instruction::StoredEvent;
 use reassay::mcp;
@@ -61,6 +61,9 @@ struct RunScriptArgs {
     script: String,
     #[serde(default)]
     grants: Vec<String>,
+    /// F09／密文：非空则覆盖默认 root；空＝root（运维逃生）。
+    #[serde(default)]
+    permission_id: Option<String>,
 }
 
 #[tauri::command]
@@ -194,8 +197,17 @@ fn run_script(args: RunScriptArgs) -> Result<ScriptReport, String> {
             open.push(capability);
         }
     }
+    let mut caps = Caps::with(open);
+    if let Some(pid) = args
+        .permission_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        caps = caps.with_permission_id(PermissionId::new(pid).map_err(io_err)?);
+    }
     let mut engine = Engine::open(&args.root).map_err(io_err)?;
-    let report = mcp::run_script(&mut engine, &Caps::with(open), &args.script).map_err(io_err)?;
+    let report = mcp::run_script(&mut engine, &caps, &args.script).map_err(io_err)?;
     Ok(ScriptReport {
         ok: report.ok,
         stopped_at: report.stopped_at,

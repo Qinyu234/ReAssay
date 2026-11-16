@@ -83,6 +83,8 @@ app.innerHTML = `
           <label><input type="checkbox" id="grant-rust" /> rust</label>
           <label><input type="checkbox" id="grant-sql" /> sql</label>
           <label><input type="checkbox" id="grant-model" /> model</label>
+          <label><input type="checkbox" id="grant-confidential" /> confidential</label>
+          <label class="pid">permission_id <input type="text" id="permission-id" name="permission_id" placeholder="root" spellcheck="false" autocomplete="off" /></label>
         </div>
         <textarea id="script" spellcheck="false" placeholder="echo hello > note.txt"></textarea>
       </div>
@@ -291,13 +293,26 @@ function setRoot(root: string) {
 
 function selectedGrants(): string[] {
   const grants: string[] = [];
-  for (const id of ["grant-net", "grant-rust", "grant-sql", "grant-model"]) {
+  for (const id of [
+    "grant-net",
+    "grant-rust",
+    "grant-sql",
+    "grant-model",
+    "grant-confidential",
+  ]) {
     const el = document.querySelector(`#${id}`);
     if (el instanceof HTMLInputElement && el.checked) {
       grants.push(id.replace("grant-", ""));
     }
   }
   return grants;
+}
+
+function selectedPermissionId(): string | null {
+  const el = document.querySelector("#permission-id");
+  if (!(el instanceof HTMLInputElement)) return null;
+  const v = el.value.trim();
+  return v.length > 0 ? v : null;
 }
 
 async function refreshTip() {
@@ -528,7 +543,12 @@ $("#btn-run").addEventListener("click", async () => {
   try {
     const root = requireRoot();
     const report = await invoke<ScriptReport>("run_script", {
-      args: { root, script: scriptBox.value, grants: selectedGrants() },
+      args: {
+        root,
+        script: scriptBox.value,
+        grants: selectedGrants(),
+        permission_id: selectedPermissionId(),
+      },
     });
     setStatus(
       editStatus,

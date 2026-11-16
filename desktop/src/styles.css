@@ -284,6 +284,16 @@ button.action.danger {
   cursor: pointer;
 }
 
+.grants .pid input {
+  width: 5.5rem;
+  margin-left: 0.2rem;
+  padding: 0.15rem 0.35rem;
+  border: 1px solid var(--line);
+  background: #12161d;
+  color: inherit;
+  font: inherit;
+}
+
 #script {
   border-top: 1px solid var(--line);
   background: #12161d;
