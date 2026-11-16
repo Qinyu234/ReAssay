@@ -249,7 +249,7 @@ fn invalid(message: &str) -> io::Error {
 mod tests {
     use super::*;
     use crate::fs_workspace::FsWorkspace;
-    use crate::instruction::{StoredEvent, KindSet};
+    use crate::instruction::{KindSet, StoredEvent};
     use crate::monitor::Monitor;
     use std::fs;
     use std::path::PathBuf;

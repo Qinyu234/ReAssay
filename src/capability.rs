@@ -139,7 +139,10 @@ pub fn fs_redirect(engine: &mut Engine, path: &str, content: &str) -> io::Result
 }
 
 pub fn fs_redirect_append(engine: &mut Engine, path: &str, content: &str) -> io::Result<u64> {
-    engine.execute(StoredEvent::append_redirect(path, content.as_bytes().to_vec()))
+    engine.execute(StoredEvent::append_redirect(
+        path,
+        content.as_bytes().to_vec(),
+    ))
 }
 
 pub fn fs_sed_subst(

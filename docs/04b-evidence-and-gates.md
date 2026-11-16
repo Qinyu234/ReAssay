@@ -3,7 +3,7 @@
 更新 2026-11-14。接 [`04-implementation-notes.md`](04-implementation-notes.md)。
 
 **14. `grep` 的「全局」是当前可见世界，不是全量历史。**
-搜索只看当前可见快照，不摊平历史版本；不要为「全局」另建历史索引。没有内容寻址对象库；`objects/` 只是无隐藏根时删除的回退。
+搜索只看当前可见快照，不摊平历史版本；不要为「全局」另建历史索引。对象库检索走 `objects-grep`（内容寻址 blob），与世界 `grep` 分面。
 
 **15. 坏行＝`Step::Unsupported`，不是解析错误。**
 解析期只有结构错误才 `Err`（`if` 不闭合、多余 `fi`）；未知动词降级成 `Unsupported { line, command, reason }`，运行到此才停、写 denial，前序步留在链里。`parse(...)` 对未知动词返回 `Ok`，别断言 `is_err()`；判据看 `report.ok`/`stopped_at`。

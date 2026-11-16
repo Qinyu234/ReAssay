@@ -677,7 +677,9 @@ mod tests {
         left.contents[0].bytes.clear();
         match compare(&left, &right) {
             Comparability::Incomparable { missing } => {
-                assert!(missing.iter().any(|m| m.contains("left.contents.a.txt.bytes")));
+                assert!(missing
+                    .iter()
+                    .any(|m| m.contains("left.contents.a.txt.bytes")));
             }
             Comparability::Restorable => panic!("must not approximate away a byte mismatch"),
         }

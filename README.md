@@ -1,6 +1,6 @@
 # Reassay
 
-更新 2026-11-16。工作系统实验环境（G1–G4）：[`docs/00-goal.md`](docs/00-goal.md)。**现在在做什么：三段论接缝形状表（设计）——[`ROADMAP.md`](ROADMAP.md)；排序仍只在 [`docs/02-priority.md`](docs/02-priority.md)。**
+更新 2026-11-16。工作系统实验环境（G1–G4）：[`docs/00-goal.md`](docs/00-goal.md)。**未跳过排期项已交付（CAS / tool_map / 影子增量）；接缝设计见 [`docs/seam-three-blocks.md`](docs/seam-three-blocks.md)；跳过项 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)；进度 [`ROADMAP.md`](ROADMAP.md)。**
 
 ## 唯一的尺子
 

@@ -91,8 +91,8 @@ fn schedule(workspace: &FsWorkspace, calls: &[AtomCall]) -> Result<(Schedule, us
                 Some(verdict) => verdict,
                 None => {
                     probes += 1;
-                    let verdict =
-                        probe(workspace, &calls[left], &calls[right]).map_err(OrderError::PathBytes)?;
+                    let verdict = probe(workspace, &calls[left], &calls[right])
+                        .map_err(OrderError::PathBytes)?;
                     memo.push((
                         calls[left].forward.clone(),
                         calls[right].forward.clone(),
@@ -129,7 +129,11 @@ fn overlaps(left: &StoredEvent, right: &StoredEvent) -> bool {
     right.targets().iter().any(|path| touched.contains(path))
 }
 
-fn lookup(memo: &[(StoredEvent, StoredEvent, bool)], left: &StoredEvent, right: &StoredEvent) -> Option<bool> {
+fn lookup(
+    memo: &[(StoredEvent, StoredEvent, bool)],
+    left: &StoredEvent,
+    right: &StoredEvent,
+) -> Option<bool> {
     memo.iter()
         .find(|(x, y, _)| (x == left && y == right) || (x == right && y == left))
         .map(|(_, _, verdict)| *verdict)

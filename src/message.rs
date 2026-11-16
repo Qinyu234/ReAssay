@@ -136,7 +136,10 @@ pub fn append_block(
         role,
         body: body.to_string(),
     };
-    engine.execute(StoredEvent::redirect(block.path(), body.as_bytes().to_vec()))?;
+    engine.execute(StoredEvent::redirect(
+        block.path(),
+        body.as_bytes().to_vec(),
+    ))?;
     Ok(block)
 }
 

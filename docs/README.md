@@ -25,6 +25,7 @@
 | 仓内词消歧（速查） | [`01-prd.md`](01-prd.md) §术语 | `reference-es.md`（权威） |
 | **未决 / 缺口 / 候选需求** | [`open-questions.md`](open-questions.md) | ADR、`contract.md`、`02` |
 | BUILD/REUSE 冲突与跳过（决策计划） | [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) | 偷决机制、排期抢刀 |
+| 三段论接缝 `emits/records`（设计） | [`seam-three-blocks.md`](seam-three-blocks.md) | ADR、偷解冻 A/B |
 | 未排期设计稿 | [`views.md`](views.md) | `contract.md` |
 | 决定（事后） | [`adr/README.md`](adr/README.md) | 排期、机制细节 |
 | 评价判据 | [`12-evaluation-criteria.md`](12-evaluation-criteria.md) | — |

@@ -52,7 +52,7 @@
 | `MCP 请求面（旧义）` | 收敛为**请求 / 工具面**（[`0022`](adr/0022-light-mcp.md)） | 五义作废；不再指「模型返回后处理」 |
 | `MCP（用户新义）＝CommandCompiler` | 模型返回后处理的既有词 | 顶替上列旧义 |
 
-**三段论**（用户口径）：`model server` / `context worker` / MCP（用户新义）＝ `CommandCompiler`；请求/工具面另称 MCP 请求面；PI 可能参考。三段是 [`Bus`](adr/0030-kernel-meta-registry.md) 的 `Endpoint` 标签（`ModelServer` / `ContextCompiler` / `CommandCompiler`，不占服务表），**不是注册项**。
+**三段论**（用户口径）：`model server` / `context worker` / MCP（用户新义）＝ `CommandCompiler`；请求/工具面另称 MCP 请求面；PI 可能参考。三段是 [`Bus`](adr/0030-kernel-meta-registry.md) 的 `Endpoint` 标签（`ModelServer` / `ContextCompiler` / `CommandCompiler`，不占服务表），**不是注册项**。接缝 `emits/records` 形状表：[`seam-three-blocks.md`](seam-three-blocks.md)。
 
 ## 比较与回退
 
@@ -87,7 +87,7 @@ script
 
 外部命令的写入**不直接进受保护内容**：先在受保护内容副本里跑，再把副本与真受保护树的差异落成 `fs.*` 指令，逆元取真受保护树前像。所以「外部工具」对链而言与普通写命令没有区别——这是它值得绕一圈的唯一理由。
 
-`git`↔`fs` 映射表（SQL 侧）只做**归属与解释**，不是执行机制。
+`git`↔`fs` 映射表只做**归属与解释**，不是执行机制（`<state>/maps/tool_fs.tsv` + schema `tool_fs_map`）。
 
 ## 不变量
 

@@ -206,6 +206,76 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
+/// 对象库检索（内容寻址）：扫 blob，经 links 回挂路径。世界 `grep` 仍只看可见快照。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectHit {
+    pub digest: String,
+    pub path: String,
+    pub line: u32,
+    pub text: String,
+}
+
+impl ObjectHit {
+    pub fn render(&self, line_numbers: bool) -> String {
+        let body = GrepHit {
+            path: self.path.clone(),
+            line: self.line,
+            text: self.text.clone(),
+        }
+        .render(line_numbers);
+        format!(
+            "{body}\tdigest={}",
+            &self.digest[..12.min(self.digest.len())]
+        )
+    }
+}
+
+pub fn grep_objects(
+    store: &crate::objects::ObjectStore,
+    needle: &str,
+    options: GrepOptions,
+) -> io::Result<Vec<ObjectHit>> {
+    if needle.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "grep needle required",
+        ));
+    }
+    let links = store.list_links()?;
+    let mut by_digest: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for (path, digest) in links {
+        by_digest.entry(digest).or_default().push(path);
+    }
+    let mut hits = Vec::new();
+    for digest in store.list_digests()? {
+        let Some(bytes) = store.get(&digest)? else {
+            continue;
+        };
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        let paths = by_digest
+            .get(&digest)
+            .cloned()
+            .unwrap_or_else(|| vec![format!("sha256:{digest}")]);
+        for (line, body) in grep_text_with(needle, text, options.ignore_case, options.invert) {
+            for path in &paths {
+                hits.push(ObjectHit {
+                    digest: digest.clone(),
+                    path: path.clone(),
+                    line: line as u32,
+                    text: truncate(&body, 200),
+                });
+                if hits.len() >= MAX_HITS {
+                    return Ok(hits);
+                }
+            }
+        }
+    }
+    Ok(hits)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

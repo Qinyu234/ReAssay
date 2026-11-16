@@ -164,7 +164,10 @@ mod tests {
         let workspace = FsWorkspace::open(&dir).unwrap();
         let mut monitor = Monitor::open(dir.join("log")).unwrap();
         monitor
-            .instruction(&StoredEvent::redirect("a.txt", b"x"), &StoredEvent::rm("a.txt"))
+            .instruction(
+                &StoredEvent::redirect("a.txt", b"x"),
+                &StoredEvent::rm("a.txt"),
+            )
             .unwrap();
         // 把 payload 换成解不开的东西：直接改文件（链哈希会坏，但这里只看 decode）。
         let log = dir.join("log").join("events.jsonl");

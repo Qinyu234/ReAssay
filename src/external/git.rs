@@ -227,6 +227,7 @@ pub fn run_git(engine: &mut Engine, argv: &[String], cwd: &str) -> io::Result<To
     for command in commands {
         seqs.push(engine.execute(command)?);
     }
+    let _ = crate::tool_map::record(engine.state_dir(), "git", argv, &seqs);
 
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.stderr.is_empty() {
@@ -444,7 +445,10 @@ mod tests {
             .unwrap();
         assert_eq!(
             commands,
-            vec![StoredEvent::redirect("src/main.rs", b"fn main() { }".to_vec())],
+            vec![StoredEvent::redirect(
+                "src/main.rs",
+                b"fn main() { }".to_vec()
+            )],
             "target/ is declared derived, so its files never enter the chain"
         );
         // 不声明就照常合并：派生面是声明出来的，不是按名字猜出来的。

@@ -55,8 +55,8 @@
 
 1. **F08 vs 0016**：入口硬失败（无 denial、无前缀）还是保留逐行 denial？
 2. **F04**：外部观察的 wire 与重放契约写成可证伪验收行后再排期。
-3. **B1 / B2**：是否在接缝表之前排期「append 时 tip 断言」与「SQL 入主链协议」。
-4. **F09**：延后到何时（接缝 / Engine 门 / 投影字段齐全之后）？
+3. **B1 / B2**：接缝**设计表**已有（[`seam-three-blocks.md`](seam-three-blocks.md)）；是否仍在**实现级**接缝验收前排期「append 时 tip 断言」与「SQL 入主链协议」。
+4. **F09**：延后到何时（接缝实现验收 / Engine 门 / 投影字段齐全之后）？
 5. **F11**：是否允许无两臂的单链塌缩先行，还是必须等 A/B 解封？
 6. **Desktop / 三视图**：是否登记 feature ID；Brief 端口图 vs 线性 `plan` 冲突谁让步？
 7. **F15**：G 组五问闭合前不得开工。
@@ -79,4 +79,4 @@
 | 性质 / 首差夹具 | `cargo test --test property` | 15 ok |
 | 文档链 | `cargo test --test doc_code docs_links_resolve -- --exact` | ok |
 
-**实现结论**：无「已裁定且无冲突」的剩余 BUILD 缺口可在本轮偷决；F08 等一律停在 §2–§6 待裁。
+**实现结论（2026-11-16 续）**：§1 仍绿；ROADMAP「排期中」三项（CAS/objects-grep、tool_map、影子增量）已交付。无「已裁定且无冲突」的剩余 BUILD 缺口；F08 等一律停在 §2–§6 待裁。

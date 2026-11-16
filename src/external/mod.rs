@@ -64,6 +64,15 @@ pub struct Shadow {
     root: PathBuf,
 }
 
+/// `materialize` 观测：增量同步进 cache 时实际写入的文件数 / 字节。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MaterializeStats {
+    pub cache_files_written: u64,
+    pub cache_bytes_written: u64,
+    pub work_links: u64,
+    pub work_copies: u64,
+}
+
 impl Drop for Shadow {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
@@ -71,9 +80,19 @@ impl Drop for Shadow {
 }
 
 impl Shadow {
-    /// 把世界整份写进影子。代价 O(世界)，见 `docs/02b` 的「未解决」。
+    /// 把世界写进影子：先增量同步持久 `cache/`（按内容 hash 跳过未变文件），
+    /// 再 hardlink（失败则 copy）到本次 `work/`。见 `docs/02b`。
     pub fn materialize(workspace: &FsWorkspace, parent: &Path) -> io::Result<Self> {
+        Self::materialize_with_stats(workspace, parent).map(|(shadow, _)| shadow)
+    }
+
+    pub fn materialize_with_stats(
+        workspace: &FsWorkspace,
+        parent: &Path,
+    ) -> io::Result<(Self, MaterializeStats)> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
+        let cache = parent.join("cache");
+        let stats = sync_cache(workspace, &cache)?;
         let root = parent.join(format!(
             "{}-{}",
             std::process::id(),
@@ -86,14 +105,22 @@ impl Shadow {
         fs::create_dir_all(root.join("home"))?;
         fs::create_dir_all(root.join("empty"))?;
         let shadow = Self { root };
-        for (path, bytes) in workspace.snapshot()? {
+        let mut stats = stats;
+        for (path, _) in workspace.snapshot()? {
+            let source = cache.join(path.split('/').collect::<PathBuf>());
             let target = shadow.work().join(path.split('/').collect::<PathBuf>());
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::write(target, bytes)?;
+            match fs::hard_link(&source, &target) {
+                Ok(()) => stats.work_links = stats.work_links.saturating_add(1),
+                Err(_) => {
+                    fs::copy(&source, &target)?;
+                    stats.work_copies = stats.work_copies.saturating_add(1);
+                }
+            }
         }
-        Ok(shadow)
+        Ok((shadow, stats))
     }
 
     pub fn work(&self) -> PathBuf {
@@ -116,7 +143,11 @@ impl Shadow {
     /// 新增或改字节 → `fs.redirect`（逆元＝真世界前像）；
     /// 影子删掉而世界还在 → `fs.rm`（只写不可见标记，可复原）。
     /// 目录不在世界模型里，所以空目录的变化自然不出现。
-    pub fn merge(&self, workspace: &FsWorkspace, surface: &Surface) -> io::Result<Vec<StoredEvent>> {
+    pub fn merge(
+        &self,
+        workspace: &FsWorkspace,
+        surface: &Surface,
+    ) -> io::Result<Vec<StoredEvent>> {
         let world = workspace.snapshot()?;
         let shadow = snapshot_dir(&self.work())?;
         let mut out = Vec::new();
@@ -153,6 +184,64 @@ fn validate_cwd(cwd: &str) -> io::Result<()> {
     for segment in cwd.split('/') {
         if segment.is_empty() || segment == "." || segment == ".." || segment.starts_with('.') {
             return Err(reject("git must run inside the world"));
+        }
+    }
+    Ok(())
+}
+
+/// 将世界增量同步到持久 cache：同 sha256 则跳过写入。
+fn sync_cache(workspace: &FsWorkspace, cache: &Path) -> io::Result<MaterializeStats> {
+    fs::create_dir_all(cache)?;
+    let world = workspace.snapshot()?;
+    let mut stats = MaterializeStats::default();
+    let mut keep = std::collections::BTreeSet::new();
+    for (path, bytes) in &world {
+        keep.insert(path.clone());
+        let target = cache.join(path.split('/').collect::<PathBuf>());
+        let same = match fs::read(&target) {
+            Ok(existing) => existing == *bytes,
+            Err(_) => false,
+        };
+        if same {
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&target, bytes)?;
+        stats.cache_files_written = stats.cache_files_written.saturating_add(1);
+        stats.cache_bytes_written = stats.cache_bytes_written.saturating_add(bytes.len() as u64);
+    }
+    prune_cache(cache, cache, &keep)?;
+    Ok(stats)
+}
+
+fn prune_cache(
+    base: &Path,
+    dir: &Path,
+    keep: &std::collections::BTreeSet<String>,
+) -> io::Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = entry.metadata()?;
+        if meta.is_dir() {
+            prune_cache(base, &path, keep)?;
+            if fs::read_dir(&path)?.next().is_none() {
+                let _ = fs::remove_dir(&path);
+            }
+            continue;
+        }
+        let rel = path
+            .strip_prefix(base)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if !keep.contains(&rel) {
+            let _ = fs::remove_file(&path);
         }
     }
     Ok(())
@@ -287,6 +376,11 @@ pub fn run_in_shadow(engine: &mut Engine, program: Program<'_>) -> io::Result<To
     for command in commands {
         seqs.push(engine.execute(command)?);
     }
+    let tool_name = match &program.target {
+        Target::InShadow(name) => name.as_str(),
+        Target::OnPath(name) => name,
+    };
+    let _ = crate::tool_map::record(engine.state_dir(), tool_name, &program.args, &seqs);
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.stderr.is_empty() {
         if !text.is_empty() && !text.ends_with('\n') {

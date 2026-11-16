@@ -2,15 +2,15 @@
 //! 主路径：`execute` / `exec_safe_sql` 经 Kernel `gate_instruction` + Bus（HLC）再入世界（ROADMAP P4）。
 
 use crate::fs_workspace::FsWorkspace;
-use crate::instruction::{decode_pair, StoredEvent, KindSet};
+use crate::instruction::{decode_pair, KindSet, StoredEvent};
 use crate::kernel::{Endpoint, Kernel};
 #[cfg(test)]
 use crate::monitor::DENIAL;
 use crate::monitor::{replay_internal_state, EventKind, Monitor, ReplayState, INSTRUCTION};
+use crate::objects::ObjectStore;
 use crate::record::Record;
 use crate::sql_exec::ProfileSqlExec;
 use crate::sql_subset::SafeSql;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -140,6 +140,10 @@ impl Engine {
             // `rm`：只写不可见标记，字节原地不动（O(1)）。
             StoredEvent::Rm { path } => {
                 if self.workspace.has_hidden_root() {
+                    // 隐藏后仍保留 CAS 绑定，供对象库检索；不删 blob。
+                    if let Ok(bytes) = self.workspace.read_bytes(path) {
+                        let _ = self.objects().put_and_bind(path, &bytes);
+                    }
                     return self.workspace.hide(path);
                 }
                 let prior = self.workspace.read_bytes(path)?;
@@ -166,10 +170,50 @@ impl Engine {
                     io::Error::new(io::ErrorKind::NotFound, "no retained bytes for restore")
                 })?;
                 self.workspace.write_bytes(path, &bytes)?;
-                self.release_object(path)
+                // 复原后仍保留 CAS 绑定（refcount 已在 retain 时 +1）。
+                Ok(())
             }
-            other => other.apply(&self.workspace),
+            StoredEvent::Redirect { path, content } => {
+                self.workspace.write_bytes(path, content)?;
+                self.objects().put_and_bind(path, content)?;
+                Ok(())
+            }
+            other => {
+                other.apply(&self.workspace)?;
+                self.refresh_objects_after(other)?;
+                Ok(())
+            }
         }
+    }
+
+    fn refresh_objects_after(&self, command: &StoredEvent) -> io::Result<()> {
+        match command {
+            StoredEvent::Rm { .. } | StoredEvent::RmUndo { .. } | StoredEvent::Redirect { .. } => {
+                Ok(())
+            }
+            StoredEvent::Rmdir { .. } | StoredEvent::Mkdir { .. } => Ok(()),
+            StoredEvent::Mv { src, dst } => {
+                self.objects().unbind(src)?;
+                if let Ok(bytes) = self.workspace.read_bytes(dst) {
+                    self.objects().put_and_bind(dst, &bytes)?;
+                }
+                Ok(())
+            }
+            StoredEvent::Cp { dst, .. }
+            | StoredEvent::RedirectAppend { path: dst, .. }
+            | StoredEvent::SedSubst { path: dst, .. }
+            | StoredEvent::SedInsert { path: dst, .. }
+            | StoredEvent::SedDelete { path: dst, .. } => {
+                if let Ok(bytes) = self.workspace.read_bytes(dst) {
+                    self.objects().put_and_bind(dst, &bytes)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    pub fn objects(&self) -> ObjectStore {
+        ObjectStore::open(&self.state_root)
     }
 
     pub fn undo(&mut self, seq: u64) -> io::Result<u64> {
@@ -205,35 +249,12 @@ impl Engine {
             .count() as u64)
     }
 
-    fn object_directory(&self) -> PathBuf {
-        self.state_root.join("objects")
-    }
-
-    fn object_path(&self, relative: &str) -> PathBuf {
-        self.object_directory()
-            .join(relative.replace('/', "__").replace('\\', "__"))
-    }
-
     fn retain_object(&self, relative: &str, bytes: &[u8]) -> io::Result<()> {
-        let directory = self.object_directory();
-        fs::create_dir_all(&directory)?;
-        fs::write(self.object_path(relative), bytes)
+        self.objects().put_and_bind(relative, bytes).map(|_| ())
     }
 
     fn recall_object(&self, relative: &str) -> io::Result<Option<Vec<u8>>> {
-        match fs::read(self.object_path(relative)) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
-
-    fn release_object(&self, relative: &str) -> io::Result<()> {
-        match fs::remove_file(self.object_path(relative)) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
-        }
+        self.objects().recall_path(relative)
     }
 
     fn deny(&mut self, attempt: &str, error: io::Error) -> io::Error {
@@ -275,6 +296,7 @@ pub fn state_root(root: &Path) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -445,14 +467,18 @@ mod tests {
         engine
             .execute(StoredEvent::redirect("src.bin", vec![1, 2, 3]))
             .unwrap();
-        let copy = engine.execute(StoredEvent::cp("src.bin", "dst.bin")).unwrap();
+        let copy = engine
+            .execute(StoredEvent::cp("src.bin", "dst.bin"))
+            .unwrap();
         assert_eq!(
             engine.workspace().read_bytes("dst.bin").unwrap(),
             vec![1, 2, 3]
         );
         engine.undo(copy).unwrap();
         assert!(!engine.workspace().exists_file("dst.bin").unwrap());
-        let mv = engine.execute(StoredEvent::mv("src.bin", "moved.bin")).unwrap();
+        let mv = engine
+            .execute(StoredEvent::mv("src.bin", "moved.bin"))
+            .unwrap();
         assert!(!engine.workspace().exists_file("src.bin").unwrap());
         assert_eq!(
             engine.workspace().read_bytes("moved.bin").unwrap(),

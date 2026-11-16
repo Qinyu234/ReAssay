@@ -6,7 +6,7 @@
 //! `X`）；地址越过末行**静默不做**（`sed` 的地址不命中就是不命中，不是错误）。
 
 use crate::fs_workspace::FsWorkspace;
-use crate::instruction::{StoredEvent, Doc};
+use crate::instruction::{Doc, StoredEvent};
 use std::io;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,7 +109,12 @@ pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result
                 };
                 if next != *line {
                     let number = index as u64 + 1;
-                    out.push(StoredEvent::sed_subst(path, number, number, next.as_bytes()));
+                    out.push(StoredEvent::sed_subst(
+                        path,
+                        number,
+                        number,
+                        next.as_bytes(),
+                    ));
                 }
             }
             Ok(out)
@@ -118,7 +123,12 @@ pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result
             if line > doc.count() {
                 return Ok(Vec::new());
             }
-            Ok(vec![StoredEvent::sed_subst(path, line, line, text.as_bytes())])
+            Ok(vec![StoredEvent::sed_subst(
+                path,
+                line,
+                line,
+                text.as_bytes(),
+            )])
         }
         Op::Delete { line } => {
             if line > doc.count() {
@@ -137,7 +147,11 @@ pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result
                 return Ok(Vec::new());
             }
             // 插在 N 行之前＝插在 N-1 行之后；`1i` 就是 `after = 0`。
-            Ok(vec![StoredEvent::sed_insert(path, line - 1, text.as_bytes())])
+            Ok(vec![StoredEvent::sed_insert(
+                path,
+                line - 1,
+                text.as_bytes(),
+            )])
         }
     }
 }

@@ -713,7 +713,10 @@ mod tests {
         let dir = temp_dir();
         let workspace = FsWorkspace::open(&dir).unwrap();
         let command = StoredEvent::redirect("a/b.txt", b"new".to_vec());
-        assert_eq!(command.inverse(&workspace).unwrap(), StoredEvent::rm("a/b.txt"));
+        assert_eq!(
+            command.inverse(&workspace).unwrap(),
+            StoredEvent::rm("a/b.txt")
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -776,7 +779,10 @@ mod tests {
                 StoredEvent::cp("s.txt", "t.txt"),
                 StoredEvent::redirect("t.txt", b"p"),
             ),
-            (StoredEvent::mv("s.txt", "t.txt"), StoredEvent::mv("t.txt", "s.txt")),
+            (
+                StoredEvent::mv("s.txt", "t.txt"),
+                StoredEvent::mv("t.txt", "s.txt"),
+            ),
         ];
         for (forward, inverse) in samples {
             let encoded = encode_pair(&forward, &inverse);

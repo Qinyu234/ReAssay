@@ -51,11 +51,16 @@
 
 ## git↔fs 映射表
 
-映射表不是执行机制，是**归属与解释**。机制是影子差异；表回答「这条 `fs.redirect` 为什么存在」——`git checkout <sha> → {fs.redirect×n, fs.rm×m}`。表落 SQL 侧，链上只留 `external` 事件 + 合并后的 `fs.*`。
+映射表不是执行机制，是**归属与解释**。机制是影子差异；表回答「这条 `fs.redirect` 为什么存在」——`git checkout <sha> → {fs.redirect×n, fs.rm×m}`。链上只留 `external` 事件 + 合并后的 `fs.*`。
+
+**落点（2026-11-16）**：核心写 `<state>/maps/tool_fs.tsv`（`tool` / `argv_digest` / `seq`）；SQL schema 同行见 `data/sql/schema/*` 的 `tool_fs_map`；CLI `reassay tool-map`。
+
+## 影子成本
+
+**已交付（2026-11-16）**：持久 `shadow/cache/` 按内容增量同步；本次 `work/` hardlink（失败则 copy）。未变世界第二次 materialize 的 `cache_bytes_written=0`（见 `tests/roadmap_scheduled.rs`）。
 
 ## 未解决
 
-- **影子成本 O(受保护树)**：每次外部命令复制一份世界。世界大时不可接受，需增量复制（按 mtime/大小粗筛）或写时复制。
 - **网络之外的不可复现**：环境变量、时钟、本地工具链版本同样不在链里。
 - **`pre_substitute` 只对 Rust 做了调用形态替换**（`rustc` → 产物 → `./NAME`，[`0033`](adr/0033-kernel-zones-registry.md)）；Go/Python/TS 仍只落源文件，确定性参数注入（`--remap-path-prefix` 一类）还没做。
 - 影子子树需要盘空间与命令白名单；新增命令先回答「它写哪里、要不要网络」。

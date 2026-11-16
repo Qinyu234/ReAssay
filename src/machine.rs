@@ -391,9 +391,10 @@ impl Tool {
 /// FS 写叶子 → 冻结指令（指令替代）。读/分支/Rust/SQL 返回 `None`。
 pub fn substitute_fs(step: &Step) -> Option<StoredEvent> {
     match step {
-        Step::Write { path, content } => {
-            Some(StoredEvent::redirect(path.clone(), content.as_bytes().to_vec()))
-        }
+        Step::Write { path, content } => Some(StoredEvent::redirect(
+            path.clone(),
+            content.as_bytes().to_vec(),
+        )),
         Step::Append { path, content } => Some(StoredEvent::append_redirect(
             path.clone(),
             content.as_bytes().to_vec(),
@@ -4017,7 +4018,10 @@ mod tests {
     fn green_the_new_fs_shapes() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
         engine.execute(StoredEvent::redirect("a.txt", b"b\na\n".to_vec()))?;
-        engine.execute(StoredEvent::redirect("rows.csv", b"1,x\n2,y\n1,x\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect(
+            "rows.csv",
+            b"1,x\n2,y\n1,x\n".to_vec(),
+        ))?;
         engine.execute(StoredEvent::redirect(
             "lines.txt",
             b"one\ntwo\nthree\nfour\n".to_vec(),
@@ -4509,7 +4513,10 @@ mod tests {
     #[test]
     fn green_grep_r_searches_the_workspace() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
-        engine.execute(StoredEvent::redirect("sub/deep.txt", b"needle here\n".to_vec()))?;
+        engine.execute(StoredEvent::redirect(
+            "sub/deep.txt",
+            b"needle here\n".to_vec(),
+        ))?;
         let report = run(
             &mut engine,
             &Caps::default_open(),

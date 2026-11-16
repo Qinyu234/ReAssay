@@ -52,9 +52,13 @@ T0 / T0b 已达成。F06 于 2026-11-16 **交付并验收**（冷启动续跑）
 
 F07 于 2026-11-16 **交付**：`projection::compare` / `reassay compare`；缺字段 → `Incomparable(Missing[])`；完整投影 → Restorable（不论内容快照是否相等）。字节首差仍走 F13。
 
-## 当前第一顺位：三段论接缝形状表
+## 已完成顺位：三段论接缝形状表（设计）
 
-投影与可比性判定已齐。下一步是 **model server / context worker / CommandCompiler** 的 `emits/records` 接缝形状（设计为主）；A/B 解封另需它连续不破。进度见 [`../ROADMAP.md`](../ROADMAP.md)。分叉 / backtest 投影前置已满足，**本轮仍不排期**。
+[`seam-three-blocks.md`](seam-three-blocks.md)：model server / context worker / CommandCompiler + MCP 请求面的 `emits/records` 主表与「连续不破」可证伪判据。**设计闭合 ≠ A/B 解封**——实现级接缝验收另开刀。进度见 [`../ROADMAP.md`](../ROADMAP.md)。分叉 / backtest 投影前置已满足，**本轮仍不排期**。
+
+## 当前第一顺位
+
+ROADMAP「排期中」原三项（CAS/objects-grep、tool_map、影子增量）**已交付**。未跳过且已裁定的实现缺口清零；余下只在 [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) 跳过/待裁，或「冻结」表。排序权威句与 A/B 闸门不变。
 
 ## T1 两臂：策略性冻结
 
@@ -99,13 +103,15 @@ Event store → Projection → Command path 仍成立（机制在 [`contract.md`
 |---|---|---|
 | 设计闭合时 | F06 只读投影；冷启动续跑 | **已交付** 2026-11-16 |
 | 随后 | F07 可复原 / 不可比 | **已交付** 2026-11-16 |
-| **现在** | **三段论接缝形状表**（设计） | **进行中** |
+| 接缝形状表（设计） | [`seam-three-blocks.md`](seam-three-blocks.md) | **已交付** 2026-11-16 |
+| CAS / objects-grep / tool_map / 影子增量 | ROADMAP 原「排期中」 | **已交付** 2026-11-16 |
+| **现在** | （未跳过已裁定项清零；待裁见决策计划） | — |
 
-闸门：`S5 → S10` 不变——投影验收已过，分叉**可**排期但本轮不做；A/B 另需接缝。
+闸门：`S5 → S10` 不变——投影验收已过，分叉**可**排期但本轮不做；A/B 另需接缝 **实现级**「连续不破」（设计稿已给判据，未跑验收）。
 
 ### STOP 面（继续「不排期不预留」）
 
-与上文 T3 表一致：渲染 / A/B（接缝未过）/ CNL·形式化·task wire / 多设备。
+与上文 T3 表一致：渲染 / A/B（接缝实现验收未过）/ CNL·形式化·task wire / 多设备。
 
 ### 面边界（本轮不扩不收）
 

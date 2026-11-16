@@ -6,7 +6,9 @@
 
 **桌面 GUI 已交付（2026-11-16 goal）**：`desktop/` Tauri 壳，Edit / Assay / Brief 按 [`docs/views.md`](docs/views.md)；产物 `desktop/dist-app/ReAssay.exe` 与 NSIS 安装包。0038 STOP 已对本目标解除。
 
-**下一刀＝三段论接缝形状表**（设计）：model server / context worker / MCP（用户新义）＝ `CommandCompiler`；请求/工具面另称 MCP 请求面，含 `emits/records` 形状；PI 可能参考。A/B 解封另需它连续不破。
+**三段论接缝形状表（设计）已交付（2026-11-16）**：[`docs/seam-three-blocks.md`](docs/seam-three-blocks.md)——四段 `emits/records` + 可证伪「连续不破」判据；A/B **仍冻结**（设计≠实现验收）。
+
+**排期中三项已交付（2026-11-16）**：内容寻址 `objects/` + `objects-grep`；`tool_map`（git↔fs 归属）；影子 `cache/` 增量。验收 [`tests/roadmap_scheduled.rs`](tests/roadmap_scheduled.rs)。跳过项仍只在 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)。
 
 F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产物仍有效：Goal 确认 · [`docs/research/goal-industry-alignment.md`](docs/research/goal-industry-alignment.md) · [`docs/02-priority.md`](docs/02-priority.md) · [`docs/features.md`](docs/features.md) §2.5。
 
@@ -20,13 +22,12 @@ F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产
 
 ## 排期中（按序）
 
-1. **三段论接缝形状表**——进行中（见「当前」）。
-2. **`ripgrep over 内容寻址库`**——前置未满足：`objects/` 仍按路径命名。
-3. **git↔fs 映射表**——机制是影子差异，表只做归属与解释，落在 SQL 侧（[`02b`](docs/02b-t0b-external-tools.md)）。
-4. **影子成本**——每次外部命令 O(受保护树) 复制；要增量复制或写时复制。
+（空——原三项已交付；未跳过且已裁定的实现缺口清零。跳过/冻结见决策计划与下「冻结」。）
 
 ## 已完成
 
+- **内容寻址 objects + objects-grep / tool_map / 影子增量 cache**（2026-11-16）——[`src/objects.rs`](src/objects.rs)、[`src/tool_map.rs`](src/tool_map.rs)、[`external::Shadow`](src/external/mod.rs)；[`tests/roadmap_scheduled.rs`](tests/roadmap_scheduled.rs)。
+- **三段论接缝形状表（设计）**（2026-11-16）——[`docs/seam-three-blocks.md`](docs/seam-three-blocks.md)；A/B 不解封。
 - **F07 / S6 可复原 / 不可比**（2026-11-16）——`projection::compare` + `reassay compare [--json]`；缺字段 → `Incomparable(Missing[])`；验收 [`tests/projection_compare.rs`](tests/projection_compare.rs)。
 - **F06 / S5 投影切片**（2026-11-16）——`reassay model` / `--json`（[`src/projection.rs`](src/projection.rs)）；冷启动续跑 [`tests/projection_cold_start.rs`](tests/projection_cold_start.rs)。
 - **T0 / T0b**——FS 面体感对齐；外部工具八门：准入表 → 影子 → 差异合并。

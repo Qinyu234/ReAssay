@@ -19,7 +19,7 @@
 
 只读**不静默**：`cat/head/tail/wc/ls/grep/glob/diff/find` 写一条 `read/1` 证据行（摘要＋长度，不存字节），受保护内容不变；`diff` 的两个操作数各写一条。
 
-`grep` 的「全局」＝**当前可见世界**，不是全量历史；搜索只扫可见快照。没有内容寻址对象库，`objects/` 只是无隐藏根时删除的回退。
+`grep` 的「全局」＝**当前可见世界**，不是全量历史；搜索只扫可见快照。内容寻址对象库在 `<state>/objects/`（`blobs/` + `links/`）；`reassay objects-grep` 扫 blob（见 [`objects`](../src/objects.rs)）。
 
 当前缺口：`ls -l` 因世界没有 mode 位而明确拒绝。`chmod`/`chown`/`ln` 不实现——它们要的状态不在 `(path, bytes)` 里，拒绝理由是 `not representable: the world is (path, bytes)`。`stat` 同理：它的默认输出是 mode/owner/时间戳，能给的只有字节数（`wc -c`）与在不在（`ls`），编一份少两行的 `stat` 只会骗脚本。
 

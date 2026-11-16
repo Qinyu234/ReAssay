@@ -109,6 +109,7 @@ pub fn run_cargo(engine: &mut Engine, argv: &[String], cwd: &str) -> io::Result<
     for command in commands {
         seqs.push(engine.execute(command)?);
     }
+    let _ = crate::tool_map::record(engine.state_dir(), "cargo", argv, &seqs);
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.stderr.is_empty() {
         if !text.is_empty() && !text.ends_with('\n') {
