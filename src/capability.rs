@@ -73,12 +73,21 @@ impl PermissionId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Caps {
     open: Vec<Capability>,
+    /// F09：path×操作判定用；默认 `root`＝全开，不收紧现网 CLI／测试。
+    permission_id: PermissionId,
+}
+
+fn root_permission() -> PermissionId {
+    PermissionId {
+        value: "root".to_string(),
+    }
 }
 
 impl Caps {
     pub fn default_open() -> Self {
         Self {
             open: vec![Capability::Fs, Capability::Exec],
+            permission_id: root_permission(),
         }
     }
 
@@ -92,11 +101,24 @@ impl Caps {
                 Capability::Exec,
                 Capability::Net,
             ],
+            permission_id: root_permission(),
         }
     }
 
     pub fn with(open: Vec<Capability>) -> Self {
-        Self { open }
+        Self {
+            open,
+            permission_id: root_permission(),
+        }
+    }
+
+    pub fn with_permission_id(mut self, permission_id: PermissionId) -> Self {
+        self.permission_id = permission_id;
+        self
+    }
+
+    pub fn permission_id(&self) -> &PermissionId {
+        &self.permission_id
     }
 
     pub fn allows(&self, cap: Capability) -> bool {

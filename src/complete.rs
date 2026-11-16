@@ -168,7 +168,9 @@ fn apply_assistant(
         buf.clear();
         let steps = machine::parse(&script)?;
         let plan_id = crate::plan::plan_id(&script);
-        let (report, _calls) = machine::run_planned(engine, caps, &steps, &plan_id)?;
+        // F09：把对话里的 permission_id 带进 path×op 门（默认 root 不收紧）。
+        let run_caps = caps.clone().with_permission_id(permission_id.clone());
+        let (report, _calls) = machine::run_planned(engine, &run_caps, &steps, &plan_id)?;
         executed.extend(report.log);
         if !report.ok {
             return Err(io::Error::new(

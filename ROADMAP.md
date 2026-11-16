@@ -24,10 +24,11 @@ F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产
 
 ## 排期中（按序）
 
-（空——原三项已交付；未跳过且已裁定的实现缺口清零。跳过/冻结见决策计划与下「冻结」。）
+（空——F09 挂载已交付；未跳过且已裁定的实现缺口清零。跳过/冻结见决策计划与下「冻结」。）
 
 ## 已完成
 
+- **F09 path×op 挂入写路径**（2026-11-16）——[`src/acl.rs`](src/acl.rs) + `Caps.permission_id`（默认 `root`）在 [`src/machine.rs`](src/machine.rs) 读写／执行入口调用 `allow_path_op`；缺权＝denial（F03）。完整 `can(op,V)` 仍延后。
 - **内容寻址 objects + objects-grep / tool_map / 影子增量 cache**（2026-11-16）——[`src/objects.rs`](src/objects.rs)、[`src/tool_map.rs`](src/tool_map.rs)、[`external::Shadow`](src/external/mod.rs)；[`tests/roadmap_scheduled.rs`](tests/roadmap_scheduled.rs)。
 - **三段论接缝形状表（设计）**（2026-11-16）——[`docs/seam-three-blocks.md`](docs/seam-three-blocks.md)；A/B 不解封。
 - **F07 / S6 可复原 / 不可比**（2026-11-16）——`projection::compare` + `reassay compare [--json]`；缺字段 → `Incomparable(Missing[])`；验收 [`tests/projection_compare.rs`](tests/projection_compare.rs)。

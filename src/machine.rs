@@ -1,6 +1,7 @@
 //! FS **图类型状态机** + 受限叶子；写路径实现＝**指令替代**（ADR-0028）。
 //! SQL 为另一**子语法**入口（`SafeSql`），不经 `substitute_fs`。
 
+use crate::acl::{self, PathOp};
 use crate::capability::{self, Capability, Caps};
 use crate::engine::Engine;
 use crate::instruction::StoredEvent;
@@ -462,6 +463,7 @@ fn exec_substituted(
     step: &Step,
 ) -> Result<u64, (usize, io::Error)> {
     require_fs(caps, index)?;
+    require_step_acl(caps, index, step)?;
     let command = substitute_fs(step).ok_or_else(|| {
         (
             index,
@@ -472,6 +474,75 @@ fn exec_substituted(
         )
     })?;
     engine.execute(command).map_err(|e| (index, e))
+}
+
+/// F09：按 path×操作预设拦读写执行；缺权＝PermissionDenied（入 denial，≠ F08）。
+fn require_acl(
+    caps: &Caps,
+    index: usize,
+    path: &str,
+    op: PathOp,
+) -> Result<(), (usize, io::Error)> {
+    acl::allow_path_op(caps.permission_id(), path, op).map_err(|e| (index, e))
+}
+
+fn require_step_acl(caps: &Caps, index: usize, step: &Step) -> Result<(), (usize, io::Error)> {
+    match step {
+        Step::Write { path, .. }
+        | Step::Append { path, .. }
+        | Step::SedSubst { path, .. }
+        | Step::SedInsert { path, .. }
+        | Step::Rm { path }
+        | Step::Touch { path }
+        | Step::Mkdir { path, .. }
+        | Step::Rmdir { path }
+        | Step::Truncate { path, .. }
+        | Step::SedInPlace { path, .. }
+        | Step::Redirect { path, .. } => require_acl(caps, index, path, PathOp::Write),
+        Step::Cp { src, dst } | Step::Mv { src, dst } => {
+            require_acl(caps, index, src, PathOp::Read)?;
+            require_acl(caps, index, dst, PathOp::Write)
+        }
+        Step::Pipe { tee, .. } => {
+            if let Some(tee) = tee {
+                for path in &tee.paths {
+                    require_acl(caps, index, path, PathOp::Write)?;
+                }
+            }
+            Ok(())
+        }
+        Step::Read { paths } => {
+            for path in paths {
+                require_acl(caps, index, path, PathOp::Read)?;
+            }
+            Ok(())
+        }
+        Step::Head { path, .. } | Step::Wc { path, .. } | Step::SedPrint { path, .. } => {
+            require_acl(caps, index, path, PathOp::Read)
+        }
+        Step::Diff { left, right } => {
+            require_acl(caps, index, left, PathOp::Read)?;
+            require_acl(caps, index, right, PathOp::Read)
+        }
+        Step::List { dir } | Step::Du { dir } | Step::Find { dir, .. } => {
+            require_acl(caps, index, dir.as_deref().unwrap_or("."), PathOp::Read)
+        }
+        Step::Grep { path_glob, .. } => require_acl(
+            caps,
+            index,
+            path_glob.as_deref().unwrap_or("."),
+            PathOp::Read,
+        ),
+        Step::Run { name } => require_acl(caps, index, name, PathOp::Exec),
+        Step::Rustc { src } => require_acl(caps, index, src, PathOp::Read),
+        Step::Tool { tool, argv, .. } => {
+            if let Some((_, path)) = script_of(*tool, argv) {
+                require_acl(caps, index, path, PathOp::Exec)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// 步骤 → (bash 动词, 参数串)。plan 表与日志共用同一套词。
@@ -2157,6 +2228,7 @@ fn run_steps(
         *ordinal += 1;
         // 分解器配发的 id：失败也算一次 forward，故先记后执行。
         calls.push(format!("{plan_id}:{ordinal}"));
+        require_step_acl(caps, index, step)?;
         match step {
             Step::Write { path, .. } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
@@ -4947,6 +5019,54 @@ mod tests {
             ),
             _ => panic!("ls -l must be unsupported"),
         }
+        Ok(())
+    }
+
+    /// F09：non-root 写点文件在 acl 门拒且记 denial（工作区另有路径规则时仍先被 acl 拦住）。
+    #[test]
+    fn red_non_root_dotfile_write_denied_and_recorded() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps =
+            Caps::default_open().with_permission_id(crate::capability::PermissionId::new("alice")?);
+        let report = run(&mut engine, &caps, &parse("echo x > .secret\n")?)?;
+        assert!(!report.ok, "report={report:?}");
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line.contains("path op write denied")),
+            "log={:?}",
+            report.log
+        );
+        assert_eq!(engine.denial_count()?, 1);
+        assert!(crate::acl::path_op_allowed(
+            Caps::default_open().permission_id(),
+            ".secret",
+            crate::acl::PathOp::Write
+        ));
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// F09：non-root 对普通路径可读可写；Exec 非 bin 名拒。
+    #[test]
+    fn green_non_root_plain_write_ok_exec_source_denied() -> io::Result<()> {
+        let (dir, state, mut engine) = temp_engine()?;
+        let caps =
+            Caps::default_open().with_permission_id(crate::capability::PermissionId::new("alice")?);
+        let report = run(&mut engine, &caps, &parse("echo hi > a.txt\n")?)?;
+        assert!(report.ok, "report={report:?}");
+        let report = run(&mut engine, &caps, &parse("./hello.rs\n")?)?;
+        assert!(!report.ok, "report={report:?}");
+        assert!(
+            report
+                .log
+                .iter()
+                .any(|line| line.contains("path op exec denied")),
+            "log={:?}",
+            report.log
+        );
+        cleanup(&[&dir, &state]);
         Ok(())
     }
 

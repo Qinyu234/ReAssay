@@ -75,7 +75,7 @@
 | 项 | 判定 | 说明 |
 |---|---|---|
 | F08 `admit_compiled` | **BUILD** | 改入口语义；无现成「编译门」可借 |
-| F09 `acl` | **BUILD** | path×op 表自建；不借外部 IAM |
+| F09 `acl` + 写路径挂载 | **BUILD（已交付）** | path×op 表＋`machine` 门；完整 `can(op,V)` 仍延后 |
 | tip 断言 | **STOP** | 信任 OS |
 | F15 实现 | **STOP（暂）** | wire 未闭合；组装口径已改松 |
 | Brief 双态 UI | **BUILD（壳）** | 已有桌面；形态参照 n8n，不引 n8n 运行时 |
