@@ -37,7 +37,7 @@ project 设置 ──► 机密权限类型（NT 启发）
 
 | 现行 | 角色 |
 |---|---|
-| `acl::is_secret_path` + non-root 拒读写 | **粗门／过渡**：按路径名挡误读；**不是**目标形态 |
+| `acl::is_secret_path` + `secret::read_process` | **粗门／过渡**：读→替换物（无 Confidential）；写需权；**不是**目标形态 |
 | 五语 agent 夹具「拒 `.env`」 | 语言侧自觉；最终应改为「走 kernel 替换 API」，本刀不改夹具语义抢跑 |
 | root 可碰密文路径 | 运维逃生；目标形态下 root 也应经机密权／审计，**未裁是否取消逃生** |
 

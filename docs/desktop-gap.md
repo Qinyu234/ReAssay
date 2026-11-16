@@ -14,7 +14,7 @@
 | R1 | 工作区读写跑脚本 | Open／Init → 编辑路径 → Save／Run／Verify | 已基本可用 |
 | R2 | Assay 投影与两臂比较 | Projection／Compare／Trial | 已基本可用 |
 | R3 | **看脚本的端口图** | Edit 写脚本 → Plan；Brief 刷新（带脚本） | **已接线**：`plan_script` 附 `render_port_graph`；`brief_snapshot(script)`／`port_graph_json`；Brief 画 PortGraph 边 |
-| R4 | （可选下一刀）CAS／tool-map／permission_id 暴露 | 接线即可 | permission_id＋confidential **已接线**；CAS／tool-map 仍缺 |
+| R4 | CAS／tool-map／permission_id 暴露 | 接线即可 | **已接线**：permission_id／confidential；Assay `objects_grep`／`tool_map_list` |
 
 **最近不包含**：拖拽改图写链、推进／重试、逻辑行批注、完整 `can(op,V)` UI。
 
@@ -45,14 +45,14 @@
 |---|---|---|
 | 打开／初始化工作区 | **可用** | `workspace_open`／`workspace_init`；顶栏 Open／Init |
 | 列路径、读、写（入链）、删、undo tip | **可用** | `list_paths`／`read_path`／`write_path`／`remove_path`／`undo_seq` |
-| 跑脚本 + caps 勾选 | **可用** | `run_script` + net／rust／sql／model 勾选 |
+| 跑脚本 + caps 勾选 | **可用** | `run_script` + net／rust／sql／model／**confidential**；**permission_id** 输入（空＝root） |
 | 线性 plan 预览 | **可用** | `plan_script` → `plan::compile`＋`render`（**不是** PortGraph） |
 | verify | **可用** | `verify_workspace` |
 | Marginalia 双栏 | **半可用** | 左树／中编辑／右 `margin-rail` 有布局；右栏填的是 denial／记录摘要（`refreshMargin`），**不是**逻辑行锚定批注 |
 | 逻辑行锚定 | **缺失** | 无行级坐标、无链上批注 fact；textarea 整文件编辑 |
 | 主区无工具栏噪音 | **半可用** | 编辑区下方仍挂大块 script bar（跑脚本／plan） |
 | 展示 `can(op,V)`／逆元清单 | **缺失** | 投影 JSON 可在 Assay 看；Edit 面无判定／逆元 UI |
-| F09 non-root 权限 | **缺失** | 桌面 `Caps::with(open)` 默认 root；无 permission_id 控件 |
+| F09 non-root 权限 | **可用** | Edit 脚本栏 `permission_id`＋`confidential`；默认空＝root |
 
 ## 2. Assay（审计／比较）
 
@@ -113,7 +113,7 @@
 
 **量级（非排期）**：
 
-1. **接线刀**（小）：`PortGraph` 进 Brief／plan 预览（**已做**）；permission_id／confidential（**已做**）；`objects-grep`／`tool-map` 仍可选。  
+1. **接线刀**（小）：PortGraph／permission_id／confidential／objects-grep／tool-map（**已做**）。  
 2. **Edit 锚定刀**（中）：行级坐标＋批注入链（依赖「全部记录」契约，形状需对齐 views §3）。  
 3. **Brief 真画布刀**（大）：端口图编辑；阻塞模型；**卡在 D1／推进写盘未裁** 的部分不能偷做。  
 4. **偏好抛光**（中）：按 `ui-user-preferences`＋MWG 收敛视觉／焦点／动效。

@@ -255,6 +255,38 @@ fn port_graph_to_json(graph: &reassay::plan::PortGraph) -> serde_json::Value {
 }
 
 #[tauri::command]
+fn objects_grep(root: String, needle: String) -> Result<Vec<String>, String> {
+    let engine = Engine::open(&root).map_err(io_err)?;
+    let hits = reassay::search::grep_objects(
+        &engine.objects(),
+        &needle,
+        reassay::search::GrepOptions {
+            ignore_case: false,
+            line_numbers: true,
+            invert: false,
+        },
+    )
+    .map_err(io_err)?;
+    Ok(hits.into_iter().map(|h| h.render(true)).collect())
+}
+
+#[tauri::command]
+fn tool_map_list(root: String) -> Result<Vec<serde_json::Value>, String> {
+    let engine = Engine::open(&root).map_err(io_err)?;
+    let rows = reassay::tool_map::list(engine.state_dir()).map_err(io_err)?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            serde_json::json!({
+                "tool": r.tool,
+                "argv_digest": r.argv_digest,
+                "seq": r.seq,
+            })
+        })
+        .collect())
+}
+
+#[tauri::command]
 fn brief_snapshot(root: String, script: Option<String>) -> Result<serde_json::Value, String> {
     let engine = Engine::open(&root).map_err(io_err)?;
     let projection = Projection::fold(&engine).map_err(io_err)?;
@@ -327,6 +359,8 @@ pub fn run() {
             plan_script,
             port_graph_json,
             brief_snapshot,
+            objects_grep,
+            tool_map_list,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ReAssay desktop");

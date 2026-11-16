@@ -22,7 +22,7 @@
 |---|---|
 | Memory | `src/memory.rs`（0040） |
 | Context／Model／Command | 既有三块；streaming／截断延后 |
-| 主机密文 | **过渡**：`is_secret_path` 粗门；**目标**：kernel 管理＋项目机密权＋过程替换（[`secrets-kernel.md`](secrets-kernel.md)，wire 未裁） |
+| 主机密文 | **过渡已接线**：`Capability::Confidential`＋`secret::read_process`（`«secret:path»`）；**目标**仍见 [`secrets-kernel.md`](secrets-kernel.md)（S1–S5 wire 未裁） |
 
 ## 验证工具（比夹具更重要）
 
@@ -31,4 +31,5 @@
 ## 验收
 
 - `tests/min_work_scenario.rs`：记忆／ABI 符号／command 路由（ABI＝已有薄面，**不做混合调用**）。
-- `tests/polyglot_lang_tasks.rs`：5×2 写入＋准入；有工具链则各跑一步；agent 任务拒 `.env`。
+- `tests/polyglot_lang_tasks.rs`：5×2 写入＋准入；有工具链则各跑一步；各语 agent 夹具自拒 `.env`。
+- `tests/secret_kernel.rs`：主机过程替换／Confidential 明文。

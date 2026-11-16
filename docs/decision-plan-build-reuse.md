@@ -113,7 +113,7 @@
 |---|---|---|---|
 | 5×2 写／编译／跑 | **REUSE T0b** + **BUILD 夹具** | 八门已有；缺每语「甜点＋agent」双样例 | 不另起第二运行时；不引 cmake／clang |
 | 同契约 agent 四工具 | **BUILD（各语自实现）** | 无跨语统一样例 | 不经 Rust SDK；不借外部 agent 框架 |
-| 主机密文名（过渡） | **BUILD（acl `is_secret_path`）** | 粗门：non-root 拒读写 | **目标形态见下「密文／kernel」**；粗门不废除叙事 |
+| 主机密文名（过渡） | **BUILD（acl `is_secret_path` + `secret`）** | 粗门：读放行→过程替换；写需 Confidential／root | **目标形态见「密文／kernel」**；S1–S5 仍开 |
 | 混合／C ABI 跨语 | **延后** | `abi.rs` 已有薄符号，**不接五语调用** | 不入库 `.c`／`.cpp`；不做混合验收 |
 | Memory／Command 薄面 | **已交付** | `memory`／`command_route` | streaming／F15／A/B 仍延后 |
 

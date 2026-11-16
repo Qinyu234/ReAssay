@@ -2,7 +2,7 @@
 
 更新 2026-11-16。工作系统实验环境（G1–G4）：[`docs/00-goal.md`](docs/00-goal.md)。
 
-**当前主线（已落地）**：桌面 Edit / Assay / Brief（Brief＝构建／运行双态）；F06 投影 · F07 比较；CAS `objects/` + `objects-grep`；`tool_map`；影子增量；F08 `admit_compiled`（语法／不可表达＝编译失败、不写 denial）；F09 `acl`（path×操作预设，`root`＝全权）；磁盘改动**信任 OS**，不做 tip／盘一致断言；**最小工作情景**＝**5×2 单语言**（甜点项目 + agent 构建；混合／C ABI 延后），见 [`docs/min-work-scenario.md`](docs/min-work-scenario.md)。拍板 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)；进度 [`ROADMAP.md`](ROADMAP.md)。A/B 仍冻结；model streaming 延后。
+**当前主线（已落地）**：桌面 Edit / Assay / Brief（Brief＝构建／运行双态）；F06 投影 · F07 比较；CAS `objects/` + `objects-grep`；`tool_map`；影子增量；F08 `admit_compiled`（语法／不可表达＝编译失败、不写 denial）；F09 `acl`（path×操作预设，`root`＝全权）；磁盘改动**信任 OS**，不做 tip／盘一致断言；**最小工作情景**＝**5×2 单语言**（甜点＋agent；混合／C ABI 延后）；密文过渡＝`Confidential`＋过程替换（[`docs/secrets-kernel.md`](docs/secrets-kernel.md)）；桌面 Edit 已暴露 `permission_id`／confidential。见 [`docs/min-work-scenario.md`](docs/min-work-scenario.md)。拍板 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)；进度 [`ROADMAP.md`](ROADMAP.md)。A/B 仍冻结；model streaming 延后。
 
 ## 唯一的尺子
 

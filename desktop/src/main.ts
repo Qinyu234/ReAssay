@@ -106,6 +106,8 @@ app.innerHTML = `
         <button type="button" class="action" id="btn-compare">Compare roots</button>
         <button type="button" class="action" id="btn-trial">First difference</button>
         <button type="button" class="action" id="btn-pick-right">Pick other…</button>
+        <button type="button" class="action" id="btn-objects-grep" disabled>Objects grep</button>
+        <button type="button" class="action" id="btn-tool-map" disabled>Tool map</button>
       </div>
       <div class="stream" id="evidence-stream"></div>
     </div>
@@ -113,6 +115,8 @@ app.innerHTML = `
       <p>Compare another workspace (same machine paths).</p>
       <label for="compare-right">Other root</label>
       <input id="compare-right" placeholder="D:\\path\\to\\other" />
+      <label for="objects-needle" style="margin-top:1rem;display:block">CAS needle</label>
+      <input id="objects-needle" placeholder="search objects/" autocomplete="off" spellcheck="false" />
       <p style="margin-top:1rem">UI never stores truth. Every row is fold(chain) or a command result.</p>
     </aside>
   </section>
@@ -282,6 +286,8 @@ function setRoot(root: string) {
     "btn-compare",
     "btn-trial",
     "btn-pick-right",
+    "btn-objects-grep",
+    "btn-tool-map",
     "btn-brief-refresh",
   ]) {
     const btn = document.querySelector(`#${id}`);
@@ -643,6 +649,38 @@ $("#btn-pick-right").addEventListener("click", async () => {
     }
   } catch (err) {
     pushEvidence("pick error", String(err), "bad");
+  }
+});
+
+const objectsNeedle = $("#objects-needle") as HTMLInputElement;
+
+$("#btn-objects-grep").addEventListener("click", async () => {
+  try {
+    const root = requireRoot();
+    const needle = objectsNeedle.value.trim();
+    if (!needle) {
+      pushEvidence("objects-grep", "set a CAS needle first", "bad");
+      return;
+    }
+    const hits = await invoke<string[]>("objects_grep", { root, needle });
+    pushEvidence("objects-grep", hits.join("\n") || "(no hits)");
+  } catch (err) {
+    pushEvidence("objects-grep error", String(err), "bad");
+  }
+});
+
+$("#btn-tool-map").addEventListener("click", async () => {
+  try {
+    const root = requireRoot();
+    const rows = await invoke<
+      { tool: string; argv_digest: string; seq: number }[]
+    >("tool_map_list", { root });
+    const body = rows
+      .map((r) => `${r.tool}\t${r.argv_digest.slice(0, 12)}\t${r.seq}`)
+      .join("\n");
+    pushEvidence("tool-map", body || "(empty)");
+  } catch (err) {
+    pushEvidence("tool-map error", String(err), "bad");
   }
 });
 
