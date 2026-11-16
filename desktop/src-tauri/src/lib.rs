@@ -206,15 +206,69 @@ fn run_script(args: RunScriptArgs) -> Result<ScriptReport, String> {
 #[tauri::command]
 fn plan_script(script: String) -> Result<String, String> {
     let compiled = reassay::plan::compile(&script).map_err(io_err)?;
-    Ok(reassay::plan::render(&compiled))
+    let graph = reassay::plan::compile_port_graph(&script).map_err(io_err)?;
+    graph.validate().map_err(io_err)?;
+    Ok(format!(
+        "{}\n{}",
+        reassay::plan::render(&compiled),
+        reassay::plan::render_port_graph(&graph)
+    ))
+}
+
+/// R3：从脚本得到 PortGraph JSON（不写盘）。供 Brief 画布／Plan 预览。
+#[tauri::command]
+fn port_graph_json(script: String) -> Result<serde_json::Value, String> {
+    let graph = reassay::plan::compile_port_graph(&script).map_err(io_err)?;
+    graph.validate().map_err(io_err)?;
+    Ok(port_graph_to_json(&graph))
+}
+
+fn port_graph_to_json(graph: &reassay::plan::PortGraph) -> serde_json::Value {
+    serde_json::json!({
+        "id": graph.id,
+        "nodes": graph.nodes.iter().map(|n| serde_json::json!({
+            "id": n.id,
+            "ordinal": n.step_ordinal,
+            "label": n.label,
+        })).collect::<Vec<_>>(),
+        "edges": graph.edges.iter().map(|e| serde_json::json!({
+            "from": e.from.wire(),
+            "to": e.to.wire(),
+            "from_node": e.from.node_id,
+            "to_node": e.to.node_id,
+        })).collect::<Vec<_>>(),
+        "entries": graph.entries.iter().map(|p| p.wire()).collect::<Vec<_>>(),
+        "exits": graph.exits.iter().map(|p| p.wire()).collect::<Vec<_>>(),
+    })
 }
 
 #[tauri::command]
-fn brief_snapshot(root: String) -> Result<serde_json::Value, String> {
-    // Brief is a fold over chain: plan/decision lines + tip. Full n8n graph
-    // waits on open-questions (plan shape vs ports). This is the runnable floor.
+fn brief_snapshot(root: String, script: Option<String>) -> Result<serde_json::Value, String> {
     let engine = Engine::open(&root).map_err(io_err)?;
     let projection = Projection::fold(&engine).map_err(io_err)?;
+    let tip = serde_json::json!({ "seq": projection.tip.seq, "hash": projection.tip.hash });
+
+    // 最近场景 R3：有脚本 → PortGraph 预览（权威形状）；无脚本 → 链记录折纸兜底。
+    if let Some(script) = script.filter(|s| !s.trim().is_empty()) {
+        let graph = reassay::plan::compile_port_graph(&script).map_err(io_err)?;
+        graph.validate().map_err(io_err)?;
+        let mut value = port_graph_to_json(&graph);
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("tip".into(), tip);
+            obj.insert(
+                "source".into(),
+                serde_json::json!("port_graph"),
+            );
+            obj.insert(
+                "note".into(),
+                serde_json::json!(
+                    "Brief canvas = PortGraph preview from Edit script; graph never persists (D1 open)."
+                ),
+            );
+        }
+        return Ok(value);
+    }
+
     let records = engine.records().map_err(io_err)?;
     let nodes: Vec<_> = records
         .iter()
@@ -222,16 +276,20 @@ fn brief_snapshot(root: String) -> Result<serde_json::Value, String> {
         .take(64)
         .map(|r| {
             serde_json::json!({
+                "id": format!("seq{}", r.seq),
                 "seq": r.seq,
                 "kind": r.kind,
+                "label": format!("{} · {}", r.kind, r.seq),
                 "payload": r.payload,
             })
         })
         .collect();
     Ok(serde_json::json!({
-        "tip": { "seq": projection.tip.seq, "hash": projection.tip.hash },
+        "tip": tip,
+        "source": "chain_fold",
         "nodes": nodes,
-        "note": "Brief canvas is fold(chain); graph never persists. Port-graph shape still open (open-questions D1 / plan linear vs ports)."
+        "edges": [],
+        "note": "No script in Edit — showing chain fold. Paste a script and refresh for PortGraph."
     }))
 }
 
@@ -255,6 +313,7 @@ pub fn run() {
             trial_diff,
             run_script,
             plan_script,
+            port_graph_json,
             brief_snapshot,
         ])
         .run(tauri::generate_context!())

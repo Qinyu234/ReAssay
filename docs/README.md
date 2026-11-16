@@ -27,6 +27,7 @@
 | BUILD/REUSE 冲突与跳过（决策计划） | [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) | 偷决机制、排期抢刀 |
 | 三段论接缝 `emits/records`（设计） | [`seam-three-blocks.md`](seam-three-blocks.md) | ADR、偷解冻 A/B |
 | 三视图设计 + 桌面交付依据 | [`views.md`](views.md) · [`../desktop/README.md`](../desktop/README.md) | `contract.md`（UI 非链真相） |
+| **Desktop 使用差距盘点** | [`desktop-gap.md`](desktop-gap.md) | 排期（只盘点） |
 | **UI 用户偏好**（全仓通用：布局／色／焦点／动效） | [`ui-user-preferences.md`](ui-user-preferences.md) | `views.md`（只留视图机制）、MWG |
 | **现代前端**（全仓；Modern Web Guidance） | [`ui-modern-web.md`](ui-modern-web.md) · [`.agents/skills/modern-web-guidance/`](../.agents/skills/modern-web-guidance/) | 用户偏好文档（气质）、`contract.md` |
 | 决定（事后） | [`adr/README.md`](adr/README.md) | 排期、机制细节 |

@@ -178,15 +178,20 @@ const briefInspect = $("#brief-inspect");
 const compareRight = $("#compare-right") as HTMLInputElement;
 
 type BriefItem = {
+  id: string;
   seq: number;
   kind: string;
   payload: string;
   tip: boolean;
 };
 
+type BriefEdge = { from_node: string; to_node: string; from: string; to: string };
+
 let briefItems: BriefItem[] = [];
-let briefSelectedSeq: number | null = null;
+let briefEdges: BriefEdge[] = [];
+let briefSelectedId: string | null = null;
 let briefMode: "build" | "runtime" = "build";
+let briefSource: "port_graph" | "chain_fold" | "" = "";
 
 const briefLede = $("#brief-lede");
 const briefRailNote = $("#brief-rail-note");
@@ -539,7 +544,7 @@ $("#btn-run").addEventListener("click", async () => {
 $("#btn-plan").addEventListener("click", async () => {
   try {
     const rendered = await invoke<string>("plan_script", { script: scriptBox.value });
-    setStatus(editStatus, "plan compiled");
+    setStatus(editStatus, "plan + port-graph compiled");
     pushEvidence("plan", rendered);
   } catch (err) {
     setStatus(editStatus, String(err));
@@ -628,18 +633,19 @@ function filteredBriefItems(): BriefItem[] {
   }
   return briefItems.filter(
     (item) =>
+      item.id.toLowerCase().includes(q) ||
       item.kind.toLowerCase().includes(q) ||
       String(item.seq).includes(q) ||
       item.payload.toLowerCase().includes(q),
   );
 }
 
-function selectBriefNode(seq: number | null) {
-  briefSelectedSeq = seq;
-  const item = briefItems.find((n) => n.seq === seq) ?? null;
+function selectBriefNode(id: string | null) {
+  briefSelectedId = id;
+  const item = briefItems.find((n) => n.id === id) ?? null;
   for (const node of briefCanvas.querySelectorAll(".n8n-node")) {
     const el = node as HTMLElement;
-    el.classList.toggle("selected", Number(el.dataset.seq) === seq);
+    el.classList.toggle("selected", el.dataset.id === id);
   }
   if (!item) {
     briefSelection.textContent =
@@ -649,8 +655,8 @@ function selectBriefNode(seq: number | null) {
     return;
   }
   briefSelection.textContent = item.tip
-    ? `已选 tip · seq ${item.seq}`
-    : `已选 ${item.kind} · seq ${item.seq}`;
+    ? `已选 tip · ${item.id}`
+    : `已选 ${item.kind || "node"} · ${item.id}`;
   briefOps.hidden = false;
   briefInspect.textContent = item.payload;
 }
@@ -664,6 +670,7 @@ function renderBriefCanvas() {
   const stageH = Math.max(briefCanvas.clientHeight || 0, 420);
   const y = Math.max(96, Math.floor(stageH / 2) - 52);
   const x0 = 48;
+  const pos = new Map<string, { x: number; y: number }>();
 
   briefCanvas.innerHTML = "";
   const stage = document.createElement("div");
@@ -680,47 +687,64 @@ function renderBriefCanvas() {
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
     const x = x0 + i * dx;
+    pos.set(item.id, { x, y });
     const node = document.createElement("div");
-      node.className = item.tip ? "n8n-node tip" : "n8n-node";
-    if (briefMode === "runtime" && !item.tip && i === items.length - 1) {
+    node.className = item.tip ? "n8n-node tip" : "n8n-node";
+    if (
+      briefMode === "runtime" &&
+      briefSource === "port_graph" &&
+      !item.tip &&
+      i === items.length - 1
+    ) {
       node.classList.add("blocked");
     }
-    if (item.seq === briefSelectedSeq) {
+    if (item.id === briefSelectedId) {
       node.classList.add("selected");
     }
-    node.dataset.seq = String(item.seq);
+    node.dataset.id = item.id;
     node.style.left = `${x}px`;
     node.style.top = `${y}px`;
     node.style.width = `${nodeW}px`;
-    const title = item.tip ? "tip" : `${item.kind} · ${item.seq}`;
+    const title = item.tip ? "tip" : item.kind || item.id;
     node.innerHTML = `
       <span class="port in" aria-hidden="true"></span>
       <div class="head"><span class="dot"></span>${escapeHtml(title)}</div>
       <div class="body">${escapeHtml(item.payload)}</div>
       <span class="port out" aria-hidden="true"></span>
     `;
-    node.addEventListener("click", () => selectBriefNode(item.seq));
+    node.addEventListener("click", () => selectBriefNode(item.id));
     stage.appendChild(node);
+  }
 
-    if (i > 0) {
-      const x1 = x0 + (i - 1) * dx + nodeW;
-      const x2 = x;
-      const mid = (x1 + x2) / 2;
-      const cy = y + 52;
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute(
-        "d",
-        `M ${x1} ${cy} C ${mid} ${cy}, ${mid} ${cy}, ${x2} ${cy}`,
-      );
-      svg.appendChild(path);
+  const wires =
+    briefEdges.length > 0
+      ? briefEdges
+      : items.slice(1).map((item, i) => ({
+          from_node: items[i].id,
+          to_node: item.id,
+          from: "",
+          to: "",
+        }));
+  for (const edge of wires) {
+    const a = pos.get(edge.from_node);
+    const b = pos.get(edge.to_node);
+    if (!a || !b) {
+      continue;
     }
+    const x1 = a.x + nodeW;
+    const x2 = b.x;
+    const mid = (x1 + x2) / 2;
+    const cy = a.y + 52;
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", `M ${x1} ${cy} C ${mid} ${cy}, ${mid} ${cy}, ${x2} ${cy}`);
+    svg.appendChild(path);
   }
 
   stage.appendChild(svg);
   briefCanvas.appendChild(stage);
   if (
-    briefSelectedSeq !== null &&
-    !items.some((item) => item.seq === briefSelectedSeq)
+    briefSelectedId !== null &&
+    !items.some((item) => item.id === briefSelectedId)
   ) {
     selectBriefNode(null);
   }
@@ -729,20 +753,42 @@ function renderBriefCanvas() {
 async function refreshBrief() {
   try {
     const root = requireRoot();
+    const script = scriptBox.value.trim();
     const snap = await invoke<{
       tip: { seq: number; hash: string };
-      nodes: Array<{ seq: number; kind: string; payload: string }>;
+      source?: string;
+      nodes: Array<{
+        id?: string;
+        seq?: number;
+        ordinal?: number | null;
+        kind?: string;
+        label?: string;
+        payload?: string;
+      }>;
+      edges?: BriefEdge[];
       note: string;
-    }>("brief_snapshot", { root });
+    }>("brief_snapshot", { root, script: script || null });
 
+    briefSource =
+      snap.source === "port_graph" || snap.source === "chain_fold"
+        ? snap.source
+        : "";
+    briefEdges = snap.edges ?? [];
     briefItems = [
       {
+        id: "tip",
         seq: snap.tip.seq,
         kind: "tip",
         payload: `seq ${snap.tip.seq}\n${snap.tip.hash}`,
         tip: true,
       },
-      ...snap.nodes.slice(0, 12).map((n) => ({ ...n, tip: false })),
+      ...snap.nodes.slice(0, 24).map((n, i) => ({
+        id: n.id ?? `seq${n.seq ?? i}`,
+        seq: n.seq ?? n.ordinal ?? i,
+        kind: n.kind ?? n.label?.split(" ")[0] ?? "node",
+        payload: n.payload ?? n.label ?? "",
+        tip: false,
+      })),
     ];
     renderBriefCanvas();
     briefStatus.textContent = snap.note;
