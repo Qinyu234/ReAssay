@@ -38,6 +38,7 @@ pub mod plan;
 pub mod projection;
 pub mod record;
 pub mod search;
+pub mod secret;
 pub mod sedscript;
 pub mod session_ops;
 pub mod sha256;

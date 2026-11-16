@@ -35,7 +35,9 @@ pub fn path_op_allowed(permission_id: &PermissionId, path: &str, op: PathOp) -> 
     if path.is_empty() || path.contains("..") {
         return false;
     }
-    if is_secret_path(path) && matches!(op, PathOp::Read | PathOp::Write) {
+    // 密文读：过程面一律放行，明文／替换由 `secret` 模块按 Confidential 决定。
+    // 密文写：非 root 仍拒（持 `Capability::Confidential` 的放行在 machine 门另开）。
+    if is_secret_path(path) && op == PathOp::Write {
         return false;
     }
     match op {
@@ -139,16 +141,14 @@ mod tests {
     }
 
     #[test]
-    fn red_non_root_secret_read_and_write_denied() {
+    fn green_secret_read_allowed_write_denied_for_non_root() {
         let user = pid("agent");
         assert!(is_secret_path(".env"));
         assert!(is_secret_path("cfg/.env.local"));
         assert!(is_secret_path("credentials.json"));
-        assert!(!path_op_allowed(&user, ".env", PathOp::Read));
+        // 读放行→由 secret 模块替换；写仍拒（Confidential 在 machine 另开）。
+        assert!(path_op_allowed(&user, ".env", PathOp::Read));
         assert!(!path_op_allowed(&user, ".env", PathOp::Write));
-        assert!(!path_op_allowed(&user, "app/.env.production", PathOp::Read));
-        // root 机脚本仍可（运维逃生）；agent_tools 另有硬门。
-        assert!(path_op_allowed(&pid("root"), ".env", PathOp::Read));
         assert!(path_op_allowed(&pid("root"), ".env", PathOp::Write));
     }
 }

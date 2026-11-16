@@ -486,6 +486,19 @@ fn require_acl(
     acl::allow_path_op(caps.permission_id(), path, op).map_err(|e| (index, e))
 }
 
+fn require_write(caps: &Caps, index: usize, path: &str) -> Result<(), (usize, io::Error)> {
+    crate::secret::allow_secret_write(caps, path).map_err(|e| (index, e))
+}
+
+fn process_read(
+    engine: &Engine,
+    caps: &Caps,
+    index: usize,
+    path: &str,
+) -> Result<String, (usize, io::Error)> {
+    crate::secret::read_process(engine, caps, path).map_err(|e| (index, e))
+}
+
 fn require_step_acl(caps: &Caps, index: usize, step: &Step) -> Result<(), (usize, io::Error)> {
     match step {
         Step::Write { path, .. }
@@ -498,15 +511,15 @@ fn require_step_acl(caps: &Caps, index: usize, step: &Step) -> Result<(), (usize
         | Step::Rmdir { path }
         | Step::Truncate { path, .. }
         | Step::SedInPlace { path, .. }
-        | Step::Redirect { path, .. } => require_acl(caps, index, path, PathOp::Write),
+        | Step::Redirect { path, .. } => require_write(caps, index, path),
         Step::Cp { src, dst } | Step::Mv { src, dst } => {
             require_acl(caps, index, src, PathOp::Read)?;
-            require_acl(caps, index, dst, PathOp::Write)
+            require_write(caps, index, dst)
         }
         Step::Pipe { tee, .. } => {
             if let Some(tee) = tee {
                 for path in &tee.paths {
-                    require_acl(caps, index, path, PathOp::Write)?;
+                    require_write(caps, index, path)?;
                 }
             }
             Ok(())
@@ -2243,7 +2256,7 @@ fn run_steps(
                 append,
                 inner,
             } => {
-                let text = stdout_for_redirect(engine, index, inner)?;
+                let text = stdout_for_redirect(engine, caps, index, inner)?;
                 // stdout 只改去向：把命令文本包成 Write/Append，再照常入链。
                 let target = if *append {
                     Step::Append {
@@ -2268,7 +2281,7 @@ fn run_steps(
                 tee,
             } => {
                 require_fs(caps, index)?;
-                let text = pipe_text(engine, index, source, filters)?;
+                let text = pipe_text(engine, caps, index, source, filters)?;
                 if let Some(tee) = tee {
                     let bytes = text.clone().into_bytes();
                     for path in &tee.paths {
@@ -2320,7 +2333,7 @@ fn run_steps(
             }
             Step::SedPrint { path, from, to } => {
                 require_fs(caps, index)?;
-                let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+                let body = process_read(engine, caps, index, path)?;
                 let selected = select_lines(&body, *from, *to);
                 log_read(
                     engine,
@@ -2394,7 +2407,7 @@ fn run_steps(
             Step::Read { paths } => {
                 require_fs(caps, index)?;
                 for path in paths {
-                    let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+                    let body = process_read(engine, caps, index, path)?;
                     log.push(format!("cat\t{path}\t{}", body.replace('\n', "\\n")));
                     log_read(engine, path, &body).map_err(|e| (index, e))?;
                 }
@@ -2407,7 +2420,7 @@ fn run_steps(
             }
             Step::Head { path, lines, tail } => {
                 require_fs(caps, index)?;
-                let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+                let body = process_read(engine, caps, index, path)?;
                 let all: Vec<&str> = body.lines().collect();
                 let count = (*lines as usize).min(all.len());
                 let picked = if *tail {
@@ -2429,15 +2442,15 @@ fn run_steps(
             }
             Step::Wc { path, mode } => {
                 require_fs(caps, index)?;
-                let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+                let body = process_read(engine, caps, index, path)?;
                 let rendered = wc_counts(&body, *mode);
                 log.push(format!("wc\t{path}\t{rendered}"));
                 log_read(engine, &format!("wc:{path}"), &rendered).map_err(|e| (index, e))?;
             }
             Step::Diff { left, right } => {
                 require_fs(caps, index)?;
-                let a = capability::fs_read(engine, left).map_err(|e| (index, e))?;
-                let b = capability::fs_read(engine, right).map_err(|e| (index, e))?;
+                let a = process_read(engine, caps, index, left)?;
+                let b = process_read(engine, caps, index, right)?;
                 log_read(engine, &format!("diff:{left}"), &a).map_err(|e| (index, e))?;
                 log_read(engine, &format!("diff:{right}"), &b).map_err(|e| (index, e))?;
                 let mut differed = false;
@@ -2537,6 +2550,10 @@ fn run_steps(
                     *options,
                 )
                 .map_err(|e| (index, e))?;
+                let hits: Vec<_> = hits
+                    .into_iter()
+                    .filter(|h| crate::secret::include_path_in_scan(caps, &h.path))
+                    .collect();
                 log_read(
                     engine,
                     &format!("grep:{needle}"),
@@ -2558,6 +2575,10 @@ fn run_steps(
                 require_fs(caps, index)?;
                 let paths = crate::search::glob_workspace(engine.workspace(), pattern)
                     .map_err(|e| (index, e))?;
+                let paths: Vec<_> = paths
+                    .into_iter()
+                    .filter(|p| crate::secret::include_path_in_scan(caps, p))
+                    .collect();
                 log.push(format!("glob\t{pattern}\t{}", paths.join(",")));
                 log_read(engine, &format!("glob:{pattern}"), &paths.join(","))
                     .map_err(|e| (index, e))?;
@@ -2746,13 +2767,14 @@ fn du_render(engine: &Engine, dir: Option<&str>) -> io::Result<String> {
 /// 管道求值：首段产文本，过滤器逐级变换。
 fn pipe_text(
     engine: &mut Engine,
+    caps: &Caps,
     index: usize,
     source: &Step,
     filters: &[Filter],
 ) -> Result<String, (usize, io::Error)> {
-    let mut text = stdout_for_redirect(engine, index, source)?;
+    let mut text = stdout_for_redirect(engine, caps, index, source)?;
     for filter in filters {
-        text = apply_filter(engine, index, filter, &text)?;
+        text = apply_filter(engine, caps, index, filter, &text)?;
     }
     Ok(text)
 }
@@ -2760,6 +2782,7 @@ fn pipe_text(
 /// 重定向时命令的 stdout 文本：只读证据照样入链，只是不落 log。
 fn stdout_for_redirect(
     engine: &mut Engine,
+    caps: &Caps,
     index: usize,
     step: &Step,
 ) -> Result<String, (usize, io::Error)> {
@@ -2768,14 +2791,14 @@ fn stdout_for_redirect(
         Step::Read { paths } => {
             let mut out = String::new();
             for path in paths {
-                let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+                let body = process_read(engine, caps, index, path)?;
                 log_read(engine, path, &body).map_err(|e| (index, e))?;
                 out.push_str(&body);
             }
             Ok(out)
         }
         Step::Head { path, lines, tail } => {
-            let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+            let body = process_read(engine, caps, index, path)?;
             let all: Vec<&str> = body.lines().collect();
             let count = (*lines as usize).min(all.len());
             let picked = if *tail {
@@ -2789,7 +2812,7 @@ fn stdout_for_redirect(
             Ok(join_lines(picked))
         }
         Step::Wc { path, mode } => {
-            let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+            let body = process_read(engine, caps, index, path)?;
             let rendered = wc_counts(&body, *mode);
             log_read(engine, &format!("wc:{path}"), &rendered).map_err(|e| (index, e))?;
             // GNU 的形状：数字在前，文件名在后（单文件不补齐）。
@@ -2807,6 +2830,10 @@ fn stdout_for_redirect(
                 *options,
             )
             .map_err(|e| (index, e))?;
+            let hits: Vec<_> = hits
+                .into_iter()
+                .filter(|h| crate::secret::include_path_in_scan(caps, &h.path))
+                .collect();
             log_read(
                 engine,
                 &format!("grep:{needle}"),
@@ -2822,13 +2849,17 @@ fn stdout_for_redirect(
         Step::Glob { pattern } => {
             let paths = crate::search::glob_workspace(engine.workspace(), pattern)
                 .map_err(|e| (index, e))?;
+            let paths: Vec<_> = paths
+                .into_iter()
+                .filter(|p| crate::secret::include_path_in_scan(caps, p))
+                .collect();
             log_read(engine, &format!("glob:{pattern}"), &paths.join(","))
                 .map_err(|e| (index, e))?;
             Ok(join_lines(&paths))
         }
         Step::Diff { left, right } => {
-            let a = capability::fs_read(engine, left).map_err(|e| (index, e))?;
-            let b = capability::fs_read(engine, right).map_err(|e| (index, e))?;
+            let a = process_read(engine, caps, index, left)?;
+            let b = process_read(engine, caps, index, right)?;
             log_read(engine, &format!("diff:{left}"), &a).map_err(|e| (index, e))?;
             log_read(engine, &format!("diff:{right}"), &b).map_err(|e| (index, e))?;
             let al: Vec<&str> = a.lines().collect();
@@ -2848,10 +2879,10 @@ fn stdout_for_redirect(
         }
         Step::Pipe {
             source, filters, ..
-        } => pipe_text(engine, index, source, filters),
+        } => pipe_text(engine, caps, index, source, filters),
         // `sed -n 2,3p f > out.txt`：bash 里这就是把选中的行写到文件。
         Step::SedPrint { path, from, to } => {
-            let body = capability::fs_read(engine, path).map_err(|e| (index, e))?;
+            let body = process_read(engine, caps, index, path)?;
             let picked = select_lines(&body, *from, *to);
             log_read(
                 engine,
@@ -2878,6 +2909,7 @@ fn stdout_for_redirect(
 /// 管道一级：纯文本变换，读也照样写 `read/1` 证据行。
 fn apply_filter(
     engine: &mut Engine,
+    _caps: &Caps,
     index: usize,
     filter: &Filter,
     text: &str,

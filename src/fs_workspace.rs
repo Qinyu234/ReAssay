@@ -272,7 +272,9 @@ impl FsWorkspace {
             match component {
                 Component::Normal(part) => {
                     let text = part.to_string_lossy();
-                    if text.starts_with('.')
+                    // 点段默认拒；kernel 密文名（`.env` 等）例外——见 `acl::is_secret_path`。
+                    let secret_seg = crate::acl::is_secret_path(text.as_ref());
+                    if (text.starts_with('.') && !secret_seg)
                         || text.contains('\\')
                         || text.contains('/')
                         || text.contains(':')

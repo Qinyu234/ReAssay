@@ -149,6 +149,7 @@
 | 过程中 kernel **直接替换**密文内容 | **原则已裁**；替换物形状 **STOP** | 中间步骤／日志／投影见替换物；明文不进 observation 全文 |
 | 披露：末端接收者发送（不能直通）或有权使用者 | **原则已裁**；直通判据 **STOP** | 见 [`secrets-kernel.md`](secrets-kernel.md) |
 | 现行 `is_secret_path` | **过渡粗门 REUSE** | 目标＝机密对象 + 替换通道；粗门可并存 |
+| 过渡实现 | **BUILD 已落地** | `Capability::Confidential` + `src/secret.rs` 过程替换 `«secret:path»`；工作区允密文路径；S1／S2 最终／S3 仍 STOP |
 
 ---
 

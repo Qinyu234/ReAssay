@@ -33,7 +33,8 @@ F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产
 - **最小工作情景第一刀**（2026-11-16）——[`src/memory.rs`](src/memory.rs)、[`src/abi.rs`](src/abi.rs)、[`src/command_route.rs`](src/command_route.rs)；[`tests/min_work_scenario.rs`](tests/min_work_scenario.rs)；禁 `.cpp`／cmake 门。
 - **5×2 单语言任务夹具**（2026-11-16）——[`fixtures/lang-tasks/`](fixtures/lang-tasks/)（每语 sweet＋agent）；[`tests/polyglot_lang_tasks.rs`](tests/polyglot_lang_tasks.rs)；acl `is_secret_path`；**混合／C ABI 互调延后**。
 - **分语验证工具箱定形**（2026-11-16）——[`docs/lang-verify-toolkit.md`](docs/lang-verify-toolkit.md)：mut／fuzz／CRAP 主机 REUSE；lint／预编译／性能检查点原则已裁；执行器与 F15 wire **STOP**（open-questions V／G）。
-- **密文／kernel 原则**（2026-11-16）——[`docs/secrets-kernel.md`](docs/secrets-kernel.md)：项目机密权（NT 启发）、过程替换、末端／有权披露；`is_secret_path`＝过渡粗门；wire **S 组 STOP**。
+- **密文／kernel 原则**（2026-11-16）——[`docs/secrets-kernel.md`](docs/secrets-kernel.md)：项目机密权（NT 启发）、过程替换、末端／有权披露。
+- **密文过渡门**（2026-11-16）——`Capability::Confidential` + [`src/secret.rs`](src/secret.rs)；过程读替换／写需权；[`tests/secret_kernel.rs`](tests/secret_kernel.rs)；S1／S2 最终／S3 仍 STOP。
 - **plan 端口图类型**（2026-11-16）——[`src/plan.rs`](src/plan.rs) `PortGraph`／`compile_port_graph`；线性 `Plan` 过渡保留；不写盘、不裁 D1。
 - **F09 path×op 挂入写路径**（2026-11-16）——[`src/acl.rs`](src/acl.rs) + `Caps.permission_id`（默认 `root`）在 [`src/machine.rs`](src/machine.rs) 读写／执行入口调用 `allow_path_op`；缺权＝denial（F03）。完整 `can(op,V)` 仍延后。
 - **内容寻址 objects + objects-grep / tool_map / 影子增量 cache**（2026-11-16）——[`src/objects.rs`](src/objects.rs)、[`src/tool_map.rs`](src/tool_map.rs)、[`external::Shadow`](src/external/mod.rs)；[`tests/roadmap_scheduled.rs`](tests/roadmap_scheduled.rs)。

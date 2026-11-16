@@ -53,7 +53,20 @@ project 设置 ──► 机密权限类型（NT 启发）
 | 末端注入／直通判定 | **STOP 偷决** | 「不能直通」判据未给 |
 | 完整 `can(op,V)` 含机密权 | **延后**（与 F09 完整入口同闸） | path×op 粗门继续 |
 
+## 过渡落地（2026-11-16 续刀）
+
+| 项 | 状态 |
+|---|---|
+| `Capability::Confidential`（授予名 `confidential`／`secret`） | **已落地** |
+| 工作区允许密文点路径（`.env` 等） | **已落地**（其它点段仍拒） |
+| 过程读 `secret::read_process` → 无明文权见 `«secret:path»` | **过渡替换物**（S2 仍开） |
+| 过程写密文需 Confidential 或 root | **已落地** |
+| grep／glob 扫描跳过密文（无明文权） | **已落地** |
+| project 设置持久化机密权；末端直通；最终 wire | **仍 STOP（S1／S3／S2）** |
+
+验收：`tests/secret_kernel.rs`；单元 `secret::tests`。
+
 ## 本轮
 
-**交付**：本文 + decision-plan 行 + open-questions **S** 组。  
-**不做**：实现机密权限类型、替换引擎、改 observation 编码、推翻夹具拒 `.env`。
+**交付**：本文原则 + 上表过渡实现。  
+**不做**：S1 project 设置文件格式、S2 最终替换物、S3 末端直通、取消 root 逃生（S5）。

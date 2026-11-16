@@ -262,7 +262,7 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay init|list|records|verify|model|tools <root>\n       model <root> --json\n       compare <left> <right> [--json]\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script> [net,rust,sql,model]\n       plan <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>\n       objects-grep <root> <needle>\n       tool-map <root>"
+                "usage: reassay init|list|records|verify|model|tools <root>\n       model <root> --json\n       compare <left> <right> [--json]\n       read|remove <root> <path>\n       undo <root> <seq>\n       write <root> <path> <content>\n       event <root> external|outbound <contract> <payload>\n       trial <left> <right>\n       agent|mcp-run <root> <script> [net,rust,sql,model,confidential]\n       plan <script>\n       checkpoint|restore <root> <name>\n       messages <root> <dialogue>\n       context <root> <dialogue> <budget>\n       complete <root> <dialogue> <user.txt> <assistant.txt> <budget>\n       mcp-message <root> <dialogue> <text>\n       objects-grep <root> <needle>\n       tool-map <root>"
             );
             process::exit(2);
         }

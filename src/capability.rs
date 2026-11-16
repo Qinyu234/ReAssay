@@ -18,6 +18,8 @@ pub enum Capability {
     /// 出站网络请求。**一次授予，不按次确认**：常规外部，默认准许。
     /// 每次调用落一条 `external` 事件（目标、摘要、长度），不记内容。
     Net,
+    /// 项目机密权（过渡）：过程中可读／写密文明文；无此权则 kernel 替换。见 `secret`／`docs/secrets-kernel.md`。
+    Confidential,
 }
 
 impl Capability {
@@ -29,6 +31,7 @@ impl Capability {
             Self::Sql => "sql",
             Self::Exec => "exec",
             Self::Net => "net",
+            Self::Confidential => "confidential",
         }
     }
 
@@ -40,6 +43,7 @@ impl Capability {
             "sql" => Ok(Self::Sql),
             "exec" => Ok(Self::Exec),
             "net" | "network" => Ok(Self::Net),
+            "confidential" | "secret" => Ok(Self::Confidential),
             "git" => Err(invalid("git capability removed")),
             "pgsql" | "postgres" | "api" => Err(invalid(
                 "raw pgsql/api are not SM capabilities; use reassay-sql backend + sql subset",

@@ -217,11 +217,11 @@ fn green_sweet_and_agent_smoke_when_toolchain_present() {
 }
 
 #[test]
-fn red_acl_secret_still_blocks_non_root_read() {
+fn red_acl_secret_write_denied_read_goes_to_redact() {
     use reassay::acl::{self, PathOp};
     use reassay::capability::PermissionId;
     let agent = PermissionId::new("agent").unwrap();
     assert!(acl::is_secret_path(".env"));
-    assert!(!acl::path_op_allowed(&agent, ".env", PathOp::Read));
+    assert!(acl::path_op_allowed(&agent, ".env", PathOp::Read));
     assert!(!acl::path_op_allowed(&agent, ".env", PathOp::Write));
 }
