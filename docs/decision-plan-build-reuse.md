@@ -95,42 +95,35 @@
 
 ## 最小工作情景（2026-11-16 用户口径）＋严肃判决
 
-**情景**：基础多语言小项目——**写 → 编译／跑 →（可选）超薄 C ABI 协作**。语言角色：
+**情景（纠偏后）**：**5×2 单语言任务**——五门语言各自完成 ① **甜点区小项目** ② **最小 agent 构建**（`read`／`grep`／`glob`／`write` + 拒 `.env` 等）。**混合跨语任务／经 C ABI 协作＝超纲，本刀不实现**（`src/abi.rs` 薄面可保留，不扩调用链）。
 
-| 语言 | 用途 | 仓内现状 |
-|---|---|---|
-| Python | ML | T0b `python`／`uv` 已有 |
-| Go | web control／敏捷 | T0b `go` 已有 |
-| TypeScript | modern UI | T0b `node`（含 `.ts`）已有 |
-| Rust | 性能（次要） | T0b `cargo`／`rustc` 已有 |
-| Java | GC／OOP／旧系统 | T0b `java`／`javac`／`jar` 已有 |
-| 超薄 C ABI | 多语言协作边界 | **禁 .c/.cpp 入库**（H 组／contract）；见下 |
+| 语言 | 甜点区 | Agent 构建 | T0b |
+|---|---|---|---|
+| Python | ML 小步 | 四工具＋密文拒 | `python`／`uv` |
+| Go | web／敏捷小服务 | 同上 | `go` |
+| TypeScript | 现代界面模型 | 同上 | `node` |
+| Rust | 性能向小计算 | 同上 | `cargo`／`rustc` |
+| Java | GC／OOP／旧系小层次 | 同上 | `java`／`javac` |
 
-**Agent 基础架构**（用户）：claude-like memory；**context + model + command** 三块（可紧耦合）；model 按需 prefix maxing／batch／streaming；command：stream 截断、工具指令解析重试、解析后路由。
+仓内 agent 底盘（memory／context／model／command）另线；**不是**「给现有 Rust agent 加工具」。
 
 ### 判决表（本情景）
 
 | 项 | 判定 | 现成守不住什么／借到哪 | 不借／不做 |
 |---|---|---|---|
-| 多语言写／编译／跑 | **REUSE** | T0b 八门已覆盖 py／go／node／rust／java；守「影子→差分→fs.*」 | 不另起第二工具运行时；不引 cmake／clang 树 |
-| 最小夹具＋验收测 | **BUILD** | 无「五语同屏最小情景」可证伪用例 | 不假装 CI 必装全工具链——缺工具＝跳过跑、不跳过准入 |
-| 超薄 C ABI | **BUILD（Rust `extern "C"`）** | 禁 cpp 仍要协作边界 → **`src/abi.rs` 已落地**（version／fnv／ping） | **不入库 `.c`／`.cpp`／cmake**；不预留 C++ 工具链；不改 `(path,bytes)` |
-| Claude-like memory | **BUILD（按 0040）** | 0040 已裁「记忆＝L0 文件≤4KB＋source_seq」→ **`src/memory.rs` 已落地**；独立 memory API 已被否决 | 不建向量库；不造第二可逆世界 |
-| Context 块 | **REUSE** | `context`／`message`／`complete::compile_dialogue` | 不另起 conversation store |
-| Model：prefix／batch／stream | **分判** | prefix／batch **计价与前缀估计**已在 `reassay-model`（REUSE）；**真 streaming 入站／截断协作**＝**BUILD（延后本刀）**——边车曾冻结，本情景先定形不拆满 | 不把 HTTP 边车当链真相；不解冻评分 |
-| Command：截断／解析重试／路由 | **BUILD（薄）** | → **`src/command_route.rs` 已落地**（围栏剥离重试一次）；stream 截断仍延后 | 不引入第二 MCP 运行时；不解 F15 wire |
-| 三块紧耦合 | **允许、不升格框架** | 接缝表已允许；Non-goal 5 禁抽象先行 | 不借 PI／Cordis 包层次 |
+| 5×2 写／编译／跑 | **REUSE T0b** + **BUILD 夹具** | 八门已有；缺每语「甜点＋agent」双样例 | 不另起第二运行时；不引 cmake／clang |
+| 同契约 agent 四工具 | **BUILD（各语自实现）** | 无跨语统一样例 | 不经 Rust SDK；不借外部 agent 框架 |
+| 主机密文名 | **BUILD（acl `is_secret_path`）** | non-root 曾可读密文 | root 运维仍可种密文 |
+| 混合／C ABI 跨语 | **延后** | `abi.rs` 已有薄符号，**不接五语调用** | 不入库 `.c`／`.cpp`；不做混合验收 |
+| Memory／Command 薄面 | **已交付** | `memory`／`command_route` | streaming／F15／A/B 仍延后 |
 
 ### 本刀交付边界（可证伪）
 
-1. 判决表入库（本段）。  
-2. 多语言最小夹具：受保护内容内五语源文件经脚本写入；各工具 **classify 准入**可测；有工具则跑一步 smoke（无则跳过执行、不算红）。  
-3. `extern "C"` ABI 符号面（Rust）＋无 `.cpp` 门禁仍绿。  
-4. `memory/` 笔记写入（≤4KB、要 `source_seq`）经 `StoredEvent`。  
-5. Command：**解析失败→清理围栏／重试一次→再 `run_planned`** 的薄路由。  
-**不做**：D1、F15 wire、A/B、真 HTTP streaming 产品化、C 源码。
-
-场景说明见 [`min-work-scenario.md`](min-work-scenario.md)。
+1. 判决表＋[`min-work-scenario.md`](min-work-scenario.md) 按 5×2 重裁。  
+2. [`fixtures/lang-tasks/`](../fixtures/lang-tasks/)：每语 `sweet/` + `agent/`。  
+3. `tests/polyglot_lang_tasks.rs`：写入＋准入；有工具链则跑；agent 拒 `.env`。  
+4. acl 密文名回归保留。  
+**不做**：混合跨语、C ABI 互调、D1、F15 wire、A/B、streaming 产品化、C 源码。
 
 ---
 

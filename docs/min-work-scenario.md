@@ -4,19 +4,27 @@
 
 ## 一句话
 
-能在本仓受保护内容里，用 **Py（ML）+ Go（web／敏捷）+ TS（现代界面）+ Rust（性能次要）+ Java（GC／OOP／旧系统）** 写小项目、编译／跑；协作边界用 **Rust 出口的超薄 C ABI**（**无** `.c`／`.cpp`）。Agent 底盘＝0040 记忆 + context／model／command 三块。
+五门语言各做 **2** 个**单语言**任务（共 **5×2**）：① 该语甜点区小项目；② 能构建最小 agent 工具（`read`／`grep`／`glob`／`write` + 拒 `.env` 等）。**混合跨语／C ABI 调用延后**，本情景不实现。
 
-## 与 agent 三块
-
-| 块 | 本情景要求 | 落点 |
+| 语言 | 甜点任务 | Agent 构建任务 |
 |---|---|---|
-| Memory | claude-like：笔记在世界、≤4KB、有 `source_seq` | `src/memory.rs`（0040） |
-| Context | 信息等价 message | 既有 `context`／`message` |
-| Model | prefix maxing／batch／streaming **按需** | 计价／前缀 REUSE `reassay-model`；streaming **延后 BUILD** |
-| Command | 截断、解析重试、路由 | `src/command_route.rs`（薄） |
+| Python（ML） | 纯 Python 小拟合／数据步 | `py/agent/tools.py` |
+| Go（web／敏捷） | 最小 HTTP 应答 | `go/agent` |
+| TS（现代界面） | 页面模型／渲染串 | `ts/agent/tools.js` |
+| Rust（性能次要） | 小计算热路径 | `rs/agent/tools.rs` |
+| Java（GC／OOP／旧系） | 小类层次跑通 | `jvm/agent/Tools.java` |
 
-三块允许紧耦合；不另起框架。
+夹具根：[`fixtures/lang-tasks/`](../fixtures/lang-tasks/)。
+
+## 仓内 agent 底盘（另一条线，不混进 5×2）
+
+| 块 | 落点 |
+|---|---|
+| Memory | `src/memory.rs`（0040） |
+| Context／Model／Command | 既有三块；streaming／截断延后 |
+| 主机密文名 | `acl::is_secret_path`（non-root 拒读写） |
 
 ## 验收
 
-见 `tests/min_work_scenario.rs`：写入五语源、工具准入、可选执行；memory 正反；ABI 无 cpp；command 重试一次。
+- `tests/min_work_scenario.rs`：记忆／ABI 符号／command 路由（ABI＝已有薄面，**不做混合调用**）。
+- `tests/polyglot_lang_tasks.rs`：5×2 写入＋准入；有工具链则各跑一步；agent 任务拒 `.env`。

@@ -27,12 +27,15 @@ impl PathOp {
 }
 
 /// 非 root 的默认预设：普通路径可读可写；点文件／隐藏前缀默认拒写；
-/// 监测点与历史保护仅 root（或显式抬权后另开刀）。
+/// **密文路径**（`.env` 等）non-root 读／写都拒；监测点与历史保护仅 root。
 pub fn path_op_allowed(permission_id: &PermissionId, path: &str, op: PathOp) -> bool {
     if is_root(permission_id) {
         return true;
     }
     if path.is_empty() || path.contains("..") {
+        return false;
+    }
+    if is_secret_path(path) && matches!(op, PathOp::Read | PathOp::Write) {
         return false;
     }
     match op {
@@ -64,6 +67,33 @@ pub fn is_root(permission_id: &PermissionId) -> bool {
 
 fn is_protected_name(path: &str) -> bool {
     path.split(['/', '\\']).any(|seg| seg.starts_with('.'))
+}
+
+/// 密文／凭证类路径：agent 与 non-root 不得经工具面读写。
+/// 含 `.env`／`.env.*`、常见 credentials／私钥后缀。
+pub fn is_secret_path(path: &str) -> bool {
+    let name = path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+        .to_ascii_lowercase();
+    if name == ".env" || name.starts_with(".env.") || name == ".envrc" {
+        return true;
+    }
+    matches!(
+        name.as_str(),
+        "credentials.json"
+            | "secrets.json"
+            | ".secrets"
+            | "id_rsa"
+            | "id_ed25519"
+            | "id_ecdsa"
+            | ".netrc"
+            | ".npmrc"
+    ) || name.ends_with(".pem")
+        || name.ends_with(".p12")
+        || name.ends_with(".pfx")
+        || name.ends_with(".key")
 }
 
 fn looks_like_bin(path: &str) -> bool {
@@ -104,5 +134,19 @@ mod tests {
         assert!(!path_op_allowed(&user, "a.txt", PathOp::HistoryProtect));
         assert!(path_op_allowed(&user, "hello", PathOp::Exec));
         assert!(!path_op_allowed(&user, "hello.rs", PathOp::Exec));
+    }
+
+    #[test]
+    fn red_non_root_secret_read_and_write_denied() {
+        let user = pid("agent");
+        assert!(is_secret_path(".env"));
+        assert!(is_secret_path("cfg/.env.local"));
+        assert!(is_secret_path("credentials.json"));
+        assert!(!path_op_allowed(&user, ".env", PathOp::Read));
+        assert!(!path_op_allowed(&user, ".env", PathOp::Write));
+        assert!(!path_op_allowed(&user, "app/.env.production", PathOp::Read));
+        // root 机脚本仍可（运维逃生）；agent_tools 另有硬门。
+        assert!(path_op_allowed(&pid("root"), ".env", PathOp::Read));
+        assert!(path_op_allowed(&pid("root"), ".env", PathOp::Write));
     }
 }

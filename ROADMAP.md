@@ -18,7 +18,7 @@ F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产
 
 **BUILD/REUSE goal**：已裁定且可交付项见测试验收；不确定 / 冲突项只列 [`docs/decision-plan-build-reuse.md`](docs/decision-plan-build-reuse.md)，不偷实现。
 
-**最小工作情景（2026-11-16）**：五语写／准入夹具 + Rust `extern "C"` ABI + 0040 `memory` + command 薄路由；见 [`docs/min-work-scenario.md`](docs/min-work-scenario.md)、[`tests/min_work_scenario.rs`](tests/min_work_scenario.rs)。Model 真 streaming／command stream 截断仍延后。
+**最小工作情景（2026-11-16）**：**5×2 单语言**（每语甜点小项目 + agent 四工具构建）见 [`fixtures/lang-tasks/`](fixtures/lang-tasks/)、[`tests/polyglot_lang_tasks.rs`](tests/polyglot_lang_tasks.rs)；仓内 memory／command 薄面仍在；**混合跨语／C ABI 互调延后**。Model streaming／截断仍延后。
 
 **T0b 机制已实现**（[`docs/02b-t0b-external-tools.md`](docs/02b-t0b-external-tools.md)、[`docs/06-tools.md`](docs/06-tools.md)）：八门工具全走「准入表 → 影子 → 差异合并」。
 
@@ -30,7 +30,8 @@ F06 / F07 已于 2026-11-16 **交付**（见下「已完成」）。设计期产
 
 ## 已完成
 
-- **最小工作情景第一刀**（2026-11-16）——[`src/memory.rs`](src/memory.rs)、[`src/abi.rs`](src/abi.rs)、[`src/command_route.rs`](src/command_route.rs)；[`tests/min_work_scenario.rs`](tests/min_work_scenario.rs)；禁 `.cpp`／cmake 门；判决表见 decision-plan。
+- **最小工作情景第一刀**（2026-11-16）——[`src/memory.rs`](src/memory.rs)、[`src/abi.rs`](src/abi.rs)、[`src/command_route.rs`](src/command_route.rs)；[`tests/min_work_scenario.rs`](tests/min_work_scenario.rs)；禁 `.cpp`／cmake 门。
+- **5×2 单语言任务夹具**（2026-11-16）——[`fixtures/lang-tasks/`](fixtures/lang-tasks/)（每语 sweet＋agent）；[`tests/polyglot_lang_tasks.rs`](tests/polyglot_lang_tasks.rs)；acl `is_secret_path`；**混合／C ABI 互调延后**。
 - **plan 端口图类型**（2026-11-16）——[`src/plan.rs`](src/plan.rs) `PortGraph`／`compile_port_graph`；线性 `Plan` 过渡保留；不写盘、不裁 D1。
 - **F09 path×op 挂入写路径**（2026-11-16）——[`src/acl.rs`](src/acl.rs) + `Caps.permission_id`（默认 `root`）在 [`src/machine.rs`](src/machine.rs) 读写／执行入口调用 `allow_path_op`；缺权＝denial（F03）。完整 `can(op,V)` 仍延后。
 - **内容寻址 objects + objects-grep / tool_map / 影子增量 cache**（2026-11-16）——[`src/objects.rs`](src/objects.rs)、[`src/tool_map.rs`](src/tool_map.rs)、[`external::Shadow`](src/external/mod.rs)；[`tests/roadmap_scheduled.rs`](tests/roadmap_scheduled.rs)。
