@@ -46,7 +46,7 @@
 
 `undo` 是**追加补偿**，不是截断历史。
 
-**唯一实质前置**：`inverse(&self, workspace)` 从**当下真实盘**读前像，不是 `fold(tip)` 派生快照；盘被 out-of-band 改过或并发下盘上快照与链不一致，算出的前像是错的，且会被写进链、验链也过。修法＝ append 时刻断言 `workspace.snapshot() == reconstruct_world_through(tip)`（`verify matched` 已有同类零件）。未排期，登记于 [`open-questions.md`](open-questions.md)。
+**现状**：`inverse(&self, workspace)` 从**当下真实盘**读前像，不是 `fold(tip)` 派生快照；盘被 out-of-band 改过时前像可能与链不一致。曾设想的修法＝ append 时刻 tip／盘一致断言。**用户裁决（2026-11-16）**：磁盘修改信任 **OS 内核拦截**；本仓**不做** tip／盘一致断言，也不当架构缺口（[`open-questions.md`](open-questions.md) B2 **STOP**；[`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)）。
 
 ## 5. 塌缩原子化
 

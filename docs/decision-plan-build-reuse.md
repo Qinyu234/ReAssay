@@ -39,7 +39,7 @@
 
 - **裁**：过不了语法／编译＝**回去重写**；不要「坏行停、前缀入链、再记一条 denial」当过关。
 - **与 0016**：0016 的「逐行 denial」**不再覆盖语法层**；运行期能力拒（如缺 Net）仍可记 denial（F03）。语法层＝编译期，编译不过就不产生「半截合法前缀当成功」。
-- **实现债**：现网 `Unsupported`→`record_denial` 与本裁冲突 → 列为 F08 缺口，按本裁改，不按 0016 语法解释。
+- **已落地**：`admit_compiled`／`run_planned` 入口硬失败；`Unsupported` **不**写 denial（见 `src/machine.rs`、`tests/hostile.rs`）。
 
 ### F04 — 外部观察
 

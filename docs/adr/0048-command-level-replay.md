@@ -16,7 +16,7 @@
 
 ## 2–4. 记录形状、塌缩原子化、端口（已分化）
 
-- §2 每步 before/after 片段快照、字节自足的价款、唯一实质前置（前像绑 `fold(tip)`）：[`../contract.md`](../contract.md) §4。
+- §2 每步 before/after 片段快照、字节自足的价款；前像现从盘读——tip／盘一致断言已 **STOP**（信任 OS）：[`../contract.md`](../contract.md) §4、[`../open-questions.md`](../open-questions.md) B2。
 - §3 塌缩 fact 原子化、表面层事件、并发只保留 `seq` 全序、**分叉点必须在塌缩 fact 之后**：[`../contract.md`](../contract.md) §5。
 - §4 端口＝触发 / 结束条件、连线＝控制流条件边、不拥有数据：[`../contract.md`](../contract.md) §6。
 

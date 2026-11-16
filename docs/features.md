@@ -259,8 +259,8 @@
 ### 5.3 四条要点
 
 1. **F06 ＝ B4 已于 2026-11-16 建完**（`src/projection.rs` + `model` CLI + 冷启动续跑）。仍勿与 `crates/reassay-model` 边车（定价 / 补全 / 工具 CLI）混淆——那不是投影。
-2. **三处「部分」是同一类缺口，不是三个 bug**：B1 缺前像绑 `fold(tip)`（登记于 [`open-questions.md`](open-questions.md) B2）；B8 缺「语法层不可表达 ⇒ 不产生拒绝记录」（[`contract.md`](contract.md) §7）；B2 缺跨 FS/SQL 统一协议（[`0032`](adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md) 已判「不可替代、须自有协议」）。
-3. **F09 / F14 仍零命中**；F07 本刀推进（[`0046`](adr/0046-three-views.md) 未决④：与四字段投影合并方式＝对两侧投影做必要字段完备性检查，见实现）。F09 仍按 0045 §4 不接运行时。
+2. **三处「部分」是同一类缺口，不是三个 bug**（盘点当时口径）：B1 缺前像绑 `fold(tip)`；B8 缺「语法层不可表达 ⇒ 不产生拒绝记录」；B2 缺跨 FS/SQL 统一协议（[`0032`](adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md)）。**盘点后用户裁**：B1／B2 tip 断言 → **STOP**（信任 OS）；B8／F08 → `admit_compiled` 已 BUILD（不写 denial）。权威见 [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)；本快照表行不重盘。
+3. **F09**：盘点时零命中；之后 **path×op 预设**已 BUILD（`src/acl.rs`）；完整 `can(op,V)` 接 Engine 仍延后。F14 仍零命中。F07 本刀推进（[`0046`](adr/0046-three-views.md) 未决④）。
 4. **0015 判定的两块 BUILD 只完成一块**：首差（B5）已建且带性质测试；两臂框架（B6）只到「部分」，缺 A/A 忠实基线。
 
 ### 5.4 盘点结论的使用边界

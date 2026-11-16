@@ -74,7 +74,7 @@ MCP请求面 ──script/text──► Context worker ──messages──► M
 | | 形状 |
 |---|---|
 | **emits** | 确定性脚本 / `StoredEvent` 序列（可 `plan::compile` 预览） |
-| **records（必）** | 每条成功步骤：`kind=instruction` + forward/inverse；拒绝：`denial`（能力/运行期拒；**F08 语法硬失败争议见决策计划**）；外部工具：影子合并后的 `fs.*` stored event + 必要 observation |
+| **records（必）** | 每条成功步骤：`kind=instruction` + forward/inverse；拒绝：`denial`（能力/运行期拒；**F08 语法／编译硬失败＝整段不跑、不写 denial**）；外部工具：影子合并后的 `fs.*` stored event + 必要 observation |
 | **records（禁）** | 未注册原语直接写盘；把 `Unsupported` 当成功 emits |
 | **投影覆盖** | `tip` / `contents` / `verbs` / `denials` 四字段；冷启动续跑只依赖投影 |
 | **仓内实证** | `apply_assistant` → `machine::run_planned`；`mcp::run_script` |
@@ -95,7 +95,7 @@ MCP请求面 ──script/text──► Context worker ──messages──► M
 
 1. **全序**：任一 model 回合的 outbound → external →（塌缩 dialogue fact）→ 衍生 instruction，在 `records` 中 `seq` 可追溯且无环。  
 2. **摘要≠真相**：`assistant_bytes=N` 类 observation **不能**替代 dialogue 文件字节；缺 dialogue fact 时投影 `contents` 不得假装回合完成。  
-3. **编译边界**：CommandCompiler emits 的每条写效应，都能归因到已注册 `StoredEvent` 变体（与 F08 合法侧一致；非法侧争议不在此偷决）。  
+3. **编译边界**：CommandCompiler emits 的每条写效应，都能归因到已注册 `StoredEvent` 变体；非法形状在 `admit_compiled` 入口硬失败、不写 denial（F08 已裁）。  
 4. **投影闭合**：仅凭 F06 投影（+ 装回 contents）能续跑该回合之后的**确定性**后缀；不要求重放 model 抽样。  
 5. **三禁**：接缝 records **不**引入分数、胜负、自动选优字段（[`0017`](adr/0017-ab-target.md)）。
 
@@ -115,8 +115,8 @@ Observation（outbound/external/decision/read）**计入** verify 计数，**不
 ## 5. 明确不做（本设计）
 
 - 不解冻 A/B、分叉、F14 A/A。  
-- 不实现 F09 `can(op,V)` 接 Engine（延后）。  
-- 不发明 F15 task wire。  
+- F09：`src/acl.rs` path×op 预设已 BUILD；完整 `can(op,V)` 接 Engine 仍延后。  
+- 不发明 F15 task wire（组装松／注册可验；G 组未闭合）。  
 - 不修 complete 时序倒挂（只点名）。  
 - 不把 `reassay-model` 解冻为必选运行时。  
 - 不新增 CloudEvents / 独立消息总线产品。

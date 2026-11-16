@@ -88,4 +88,4 @@ denial      : 被拒的操作（负空间，一等 kind）
 
 ## 未决
 
-① observation 是 payload 字段还是独立 kind；② `EventKind` 四类如何拆分／废弃；③ **本仓口径下唯一实质前置**：`inverse` 生成时前像须取 `fold(tip)` 派生世界而非当下真实盘（现为 `inverse(&self, workspace)`，前像从盘上现算）；链上已落盘的逆元值自足，风险只在生成时刻，修法＝append 时断言 `workspace.snapshot() == reconstruct_world_through(tip)`；④ 另一条臂的指令序列如何被引用为链上对象（分叉起点可复现）。「可记录读接口形状」「外部返回值绑定粒度」已随程序级回测退出本仓范围。
+① observation 是 payload 字段还是独立 kind；② `EventKind` 四类如何拆分／废弃；③ tip／盘一致断言：**已 STOP**——用户裁磁盘修改信任 OS 内核拦截，本仓不做 tip 断言（见 [`../open-questions.md`](../open-questions.md) B2、[`../decision-plan-build-reuse.md`](../decision-plan-build-reuse.md)）；现网仍从盘读前像；④ 另一条臂的指令序列如何被引用为链上对象（分叉起点可复现）。「可记录读接口形状」「外部返回值绑定粒度」已随程序级回测退出本仓范围。
