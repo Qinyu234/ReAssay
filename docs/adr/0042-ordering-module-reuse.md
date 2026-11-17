@@ -1,6 +1,6 @@
 # 0042 并发排序模块的复用判定
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 [`0041`](0041-atomic-call-time-and-commutativity.md)/[`0041a`](0041a-grammar-vs-atoms.md) 定了 τ、可交换性与不可逆。按 [`0015`](0015-build-or-reuse.md) 先判 REUSE/BUILD/STOP，判定如下。
 

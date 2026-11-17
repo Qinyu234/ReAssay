@@ -14,7 +14,7 @@
 | Rust（性能次要） | 小计算热路径 | `rs/agent/tools.rs` |
 | Java（GC／OOP／旧系） | 小类层次跑通 | `jvm/agent/Tools.java` |
 
-夹具根：[`fixtures/lang-tasks/`](../fixtures/lang-tasks/)。
+夹具根：[`fixtures/lang-tasks/`](../../fixtures/lang-tasks/)。
 
 ## 仓内 agent 底盘（另一条线，不混进 5×2）
 

@@ -1,10 +1,10 @@
 # ADR-0048 指令级回测的记录形状与塌缩原子化
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 状态：接受（设计约束；未排期实现，不改代码）
 
-**分化（2026-11-15）**：本文只保留决定、六步验收所属关系与边界；现行机制全文见 [`../contract.md`](../contract.md) §3–§6，候选需求与验收六步见 [`../open-questions.md`](../open-questions.md) §F。原节号保留为指针，历史引用仍然有效。
+**分化（2026-11-15）**：本文只保留决定、六步验收所属关系与边界；现行机制全文见 [`../contract.md`](../contract.md) §3–§6，候选需求与验收六步见 [`../open-questions.md`](../detail/open-questions.md) §F。原节号保留为指针，历史引用仍然有效。
 
 ## 背景
 
@@ -16,13 +16,13 @@
 
 ## 2–4. 记录形状、塌缩原子化、端口（已分化）
 
-- §2 每步 before/after 片段快照、字节自足的价款；前像现从盘读——tip／盘一致断言已 **STOP**（信任 OS）：[`../contract.md`](../contract.md) §4、[`../open-questions.md`](../open-questions.md) B2。
+- §2 每步 before/after 片段快照、字节自足的价款；前像现从盘读——tip／盘一致断言已 **STOP**（信任 OS）：[`../contract.md`](../contract.md) §4、[`../open-questions.md`](../detail/open-questions.md) B2。
 - §3 塌缩 fact 原子化、表面层事件、并发只保留 `seq` 全序、**分叉点必须在塌缩 fact 之后**：[`../contract.md`](../contract.md) §5。
 - §4 端口＝触发 / 结束条件、连线＝控制流条件边、不拥有数据：[`../contract.md`](../contract.md) §6。
 
 ## 5. 候选真实需求：真删一条 message（已分化）
 
-未排期、未确认。痛点、仓内 80% 已有零件、两处硬约束、「真删」的准确含义、**六步可证伪验收**、四条边界与「流程可优化」的精确含义全文见 [`../open-questions.md`](../open-questions.md) §F。
+未排期、未确认。痛点、仓内 80% 已有零件、两处硬约束、「真删」的准确含义、**六步可证伪验收**、四条边界与「流程可优化」的精确含义全文见 [`../open-questions.md`](../detail/open-questions.md) §F。
 
 ## 6. 边界
 

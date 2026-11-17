@@ -1,10 +1,10 @@
 # ADR-0049 语法层限制、形式化验证与组件边界
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 状态：接受（设计约束）；**「语法 × 形式化证明」互补机制未决**（用户 2026-11-15 21:11 明确「具体机制没有写好」，本文不编造机制）
 
-**分化（2026-11-15）**：本文只保留决定与边界；现行机制见 [`../contract.md`](../contract.md) §7–§8，未决与缺口登记见 [`../open-questions.md`](../open-questions.md) §A、§E。原节号保留为指针，历史引用仍然有效。
+**分化（2026-11-15）**：本文只保留决定与边界；现行机制见 [`../contract.md`](../contract.md) §7–§8，未决与缺口登记见 [`../open-questions.md`](../detail/open-questions.md) §A、§E。原节号保留为指针，历史引用仍然有效。
 
 ## 背景
 
@@ -18,13 +18,13 @@
 
 语法层封可表达性、准入层缩小、事后层最差（含「最差」可证、`can(op,V)` 的位置）、「语法定义状态空间，组合定义可达路径」、事后层不能全删的一格：全文见 [`../contract.md`](../contract.md) §7。
 
-**直接后果（决定）**：`crates/reassay-model/src/client.rs:93-96` 硬编码 system message（"No pipes, no &&/||, no cargo/curl/python"）是自然语言禁令、靠模型服从、每请求重复注入，属事后层最坏形态（不是检查得晚，是根本没检查、只请求对方别做）。按本原则应**真删**而非改写或加强；拦截语法本身已是唯一可表达形状。未排期，登记于 [`../open-questions.md`](../open-questions.md) §E。
+**直接后果（决定）**：`crates/reassay-model/src/client.rs:93-96` 硬编码 system message（"No pipes, no &&/||, no cargo/curl/python"）是自然语言禁令、靠模型服从、每请求重复注入，属事后层最坏形态（不是检查得晚，是根本没检查、只请求对方别做）。按本原则应**真删**而非改写或加强；拦截语法本身已是唯一可表达形状。未排期，登记于 [`../open-questions.md`](../detail/open-questions.md) §E。
 
 ## 4. 语法 × 形式化证明：互补边界（已分化）
 
 **决定**：语法封**可表达性**（correct by construction），形式化验证封**可达性**（状态相关性质、代数律、协议）；对象只限本仓的核 `schema + append + fold`，不验被回放的程序；两者都须在编译期 / 准入前，**不得做成事后门禁**。表格、「证明 → 收紧语法 → 证明空间缩小」、不能验的对象与两个方向的反例见 [`../contract.md`](../contract.md) §7。
 
-**五条未决**（语法层如何产出可证命题、证明产物的链内外归属、语法变更后旧证明失效、失败时拒 append 还是编译期失败、TLA+ / Lean 引入顺序）：见 [`../open-questions.md`](../open-questions.md) §A。不排期、不建 `specs/`。
+**五条未决**（语法层如何产出可证命题、证明产物的链内外归属、语法变更后旧证明失效、失败时拒 append 还是编译期失败、TLA+ / Lean 引入顺序）：见 [`../open-questions.md`](../detail/open-questions.md) §A。不排期、不建 `specs/`。
 
 ## 5. 组件 / 工作流边界（已分化）
 
@@ -32,7 +32,7 @@
 
 ## 6. 已知缺口登记（已分化）
 
-「语法只封动词不封参数」「上下文非绝对控制」「本地推理只能伪装」「放宽的方向」与候选动作全文见 [`../open-questions.md`](../open-questions.md) §E。仅登记，不排期。
+「语法只封动词不封参数」「上下文非绝对控制」「本地推理只能伪装」「放宽的方向」与候选动作全文见 [`../open-questions.md`](../detail/open-questions.md) §E。仅登记，不排期。
 
 ## 7. 事后层不能全删的一格（已分化）
 

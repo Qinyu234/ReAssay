@@ -2,7 +2,7 @@
 
 更新 2026-11-15。只索引现行决定。过程稿见 git。
 
-**功能排序不在 ADR 里**——见 [`../02-priority.md`](../02-priority.md)。ADR 是**事后决定记录**，读工作不需要它们。**一篇一事**；机制 / 标准对照 / 未决 / 未排期设计稿不进 ADR，已分别分化到 [`../contract.md`](../contract.md) / [`../reference-es.md`](../reference-es.md) / [`../open-questions.md`](../open-questions.md) / [`../views.md`](../views.md)（职责表见 [`../README.md`](../README.md)）。背景只引用 00/01/02。原「≤4096B ＋ 结构权威例外」条款已随分化取消：长内容不再靠例外放行，而是**不允许写进 ADR**。
+**功能排序不在 ADR 里**——见 [`../02-priority.md`](../02-priority.md)。ADR 是**事后决定记录**，读工作不需要它们。**一篇一事**；机制 / 标准对照 / 未决 / 未排期设计稿不进 ADR，已分别分化到 [`../contract.md`](../contract.md) / [`../reference-es.md`](../detail/reference-es.md) / [`../open-questions.md`](../detail/open-questions.md) / [`../views.md`](../views.md)（职责表见 [`../README.md`](../README.md)）。背景只引用 00/01/02。原「≤4096B ＋ 结构权威例外」条款已随分化取消：长内容不再靠例外放行，而是**不允许写进 ADR**。
 
 | 组 | ADR |
 |---|---|
@@ -26,6 +26,6 @@
 
 历史 ADR 正文不重写，被 0045 修正处已在其顶部标注。0045–0049 于 2026-11-15 分化精简：只留决定与边界，**原节号一律保留为指针**，历史文档对 `0045 §8/§9`、`0048 §2`、`0049 §6` 等引用仍然有效。
 
-**2026-11-15 口径修正（用户）**：ES → **Event Sourcing + CQRS**，撤回「不借 CQRS 双模型（单机不需要）」。依据与接线见 [`../reference-es.md`](../reference-es.md)；`0045 §8` 结论句与 `0045 §10` 已同步加标注。**权威链与节号均不变**，历史 ADR 正文不重写。
+**2026-11-15 口径修正（用户）**：ES → **Event Sourcing + CQRS**，撤回「不借 CQRS 双模型（单机不需要）」。依据与接线见 [`../reference-es.md`](../detail/reference-es.md)；`0045 §8` 结论句与 `0045 §10` 已同步加标注。**权威链与节号均不变**，历史 ADR 正文不重写。
 
-**2026-11-16 语义对齐**：废止 `world` 等自造一等名；叙事改业界名词（见 [`../reference-es.md`](../reference-es.md) §0）。含冲突用词的历史 ADR **正文不重写**，仅顶部加术语标注。
+**2026-11-16 语义对齐**：废止 `world` 等自造一等名；叙事改业界名词（见 [`../reference-es.md`](../detail/reference-es.md) §0）。含冲突用词的历史 ADR **正文不重写**，仅顶部加术语标注。

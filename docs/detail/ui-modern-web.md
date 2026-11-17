@@ -8,7 +8,7 @@
 
 | 项 | 落点 |
 |---|---|
-| Agent skill | [`.agents/skills/modern-web-guidance/`](../.agents/skills/modern-web-guidance/) |
+| Agent skill | [`.agents/skills/modern-web-guidance/`](../../.agents/skills/modern-web-guidance/) |
 | 上游 | `GoogleChrome/modern-web-guidance` |
 | 安装／更新 | `npx modern-web-guidance@latest install`（或 `update`） |
 
@@ -31,7 +31,7 @@ npx -y modern-web-guidance@latest legacy-scan desktop
 
 | 问 | 答 |
 |---|---|
-| UI 状态存在哪？ | 链／投影；UI 零本地真相（[`views.md`](views.md)） |
+| UI 状态存在哪？ | 链／投影；UI 零本地真相（[`views.md`](../views.md)） |
 | 谁赢：偏好 vs MWG？ | 气质／构图／色／动效密度 → 偏好；API／无障碍／性能／Baseline → MWG |
 | 能否当 A/B scorer？ | **否**（0017） |
 | Assay 组件从哪借？ | shadcn.io **源码进仓**形态可借；不借第二运行时／付费块当依赖 |

@@ -1,7 +1,7 @@
 # Desktop 使用差距（相对 views／偏好／内核）
 
 更新 2026-11-16。**盘点，不排期、不偷决 D1／F15／A/B。**  
-对照：[`views.md`](views.md)、[`ui-user-preferences.md`](ui-user-preferences.md)、[`ui-modern-web.md`](ui-modern-web.md)；实现：[`../desktop/src/main.ts`](../desktop/src/main.ts)、[`../desktop/src-tauri/src/lib.rs`](../desktop/src-tauri/src/lib.rs)。
+对照：[`views.md`](../views.md)、[`ui-user-preferences.md`](../detail/ui-user-preferences.md)、[`ui-modern-web.md`](../detail/ui-modern-web.md)；实现：[`../desktop/src/main.ts`](../../desktop/src/main.ts)、[`../desktop/src-tauri/src/lib.rs`](../../src/lib.rs)。
 
 **一句话**：R1／R2 已可用；**R3（脚本→PortGraph 预览）已接线**。长期缺口仍是 Edit 行锚定、Brief 真编辑写盘（D1）、阻塞／重试与 A/B。
 

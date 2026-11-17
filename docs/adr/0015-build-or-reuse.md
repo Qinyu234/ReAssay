@@ -8,7 +8,7 @@
 
 ## 背景
 
-G1–G4、Non-goal 1/5/6；[`../12-evaluation-criteria.md`](../12-evaluation-criteria.md)（默认不建）。重叠证据原 docs/06–11，见 git。用户 2026-11-11 授权。
+G1–G4、Non-goal 1/5/6；[`../12-evaluation-criteria.md`](../detail/12-evaluation-criteria.md)（默认不建）。重叠证据原 docs/06–11，见 git。用户 2026-11-11 授权。
 
 ## 决定
 

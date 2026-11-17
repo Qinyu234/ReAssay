@@ -4,7 +4,7 @@
 
 ## 一、能力现状
 
-FS 表面清单唯一来源：[`data/commands.json`](data/commands.json)。读命令写 `read/1` 证据行（受保护内容不变）；写命令成对入链，`undo` 反演，`verify` 比对世界与链。
+FS 表面清单唯一来源：[`data/commands.json`](../data/commands.json)。读命令写 `read/1` 证据行（受保护内容不变）；写命令成对入链，`undo` 反演，`verify` 比对世界与链。
 
 ## 二、隐式知识
 

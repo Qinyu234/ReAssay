@@ -1,6 +1,6 @@
 # ADR-0029 Kernel 与流水线三 compiler（初稿）
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 状态：accepted
 
@@ -8,7 +8,7 @@
 
 G1–G4；[`0025`](0025-append-only-log-epov.md)、[`0026`](0026-v1-modules.md)、[`0027`](0027-sql-event-log-profile.md)、[`0028`](0028-fs-graph-sql-subsyntax.md)。用户裁定：① 仓库按 **`src/` + `data/`** 排列；② **entity 基元＝FS、SQL**；③ **Agent 框架＝预搭建 entity**；④ 交流由 **kernel 统一管理**，**timetravel 与鉴权同级**。
 
-**消歧**：本稿「三 compiler」＝**流水线** context · model · command（产品面 0018）。**≠** [`0033`](0033-kernel-zones-registry.md) 的 **语言** `compiler.{rust,go,py,ts}` 预替换。术语见 [`../01-prd.md`](../01-prd.md)。
+**消歧**：本稿「三 compiler」＝**流水线** context · model · command（产品面 0018）。**≠** [`0033`](0033-kernel-zones-registry.md) 的 **语言** `compiler.{rust,go,py,ts}` 预替换。术语见 [`../01-prd.md`](../detail/01-prd.md)。
 
 ## 决定（初稿流水线）
 

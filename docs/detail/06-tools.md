@@ -1,6 +1,6 @@
 # 工具：分类与指令集
 
-更新 2026-11-14。排序见 [`02-priority.md`](02-priority.md)；机制见 [`02b-t0b-external-tools.md`](02b-t0b-external-tools.md)。
+更新 2026-11-14。排序见 [`02-priority.md`](../02-priority.md)；机制见 [`02b-t0b-external-tools.md`](02b-t0b-external-tools.md)。
 
 ## 三层，不是一层
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | **FS** | 内核原语，受保护 | `cat`/`ls`/`rm`/`cp`/`mv`/`grep`/…，世界 = (path, bytes)。**只有 fs 相关的词** |
 | **SQL** | 内核原语，受保护 | `sql` 子语法 |
-| **可注册指令集** | [`ServiceTable`](../src/kernel/registry.rs) | 语言工具链、包管理、浏览器、网络。一条条登记的**适配器** |
+| **可注册指令集** | [`ServiceTable`](../../src/kernel/registry.rs) | 语言工具链、包管理、浏览器、网络。一条条登记的**适配器** |
 
 工具链不在 FS 面里。它们不是 fs 指令，是登记项；`Role::Adapter`——能产指令、不写受保护内容。
 一张表，**model server 与 human server 共用，没有谁多一份、也没有谁少一份**。
@@ -192,7 +192,7 @@ reassay mcp-run <root> script.sh net,rust   # 再加 Rust
 | Python | 没有构建步骤 | `python FILE`；本机走 `uv run python FILE` | `ruff` 未接 | `pip`/`uv` 入站：授予 + 锁；`uv python find`/`pin` 收，`install` 拒 |
 | JS/TS | `vite build`（`node node_modules/vite/bin/vite.js build`） | `node FILE` | `prettier` 未接 | `npm install`/`ci` 入站：只把清单写回世界，依赖树进工具链缓存（见下） |
 | Java | `javac` | `java -cp` | — | `mvn`/`gradle` 拒：插件是任意代码 |
-| C/C++ | **禁止纳入**（[`ROADMAP`](../ROADMAP.md)） | — | — | — |
+| C/C++ | **禁止纳入**（[`ROADMAP`](../../ROADMAP.md)） | — | — | — |
 
 「未接」不是漏写：本机也没有那些程序（`tsc`、`ruff`、`prettier`、`clang` 都不在 PATH）。接了就是接一个跑不起来的命令。
 
@@ -265,7 +265,7 @@ docker 有两种身分，别混：
 
 1. 容器运行时是 namespace/cgroup/联合文件系统，自己造等于造一个 OS——这正是本仓明确不做的那类轮子。
 2. 我们要的是它的**边界**，不是它的功能。
-3. 它的边界正好补上 [`0043`](adr/0043-reversibility-model-boundary.md) 里唯一关不掉的那个洞。
+3. 它的边界正好补上 [`0043`](../adr/0043-reversibility-model-boundary.md) 里唯一关不掉的那个洞。
 
 第 3 条是关键，值得说清楚：现在影子只是**观测**，进程照样能写影子外。如果影子跑在容器里、只挂载影子目录，那么容器对挂载点的所有写入都落在影子目录里，**差分照常可见**；容器内其他路径（`/tmp`、`/root`）看不见，但那些本来就不在模型里。于是「进程逃逸」从「无法关闭」变成「可关闭」——这是 docker 对本项目唯一真正重要的价值，比它本身的命令有用得多。
 

@@ -1,6 +1,6 @@
 # FS 指令：bash 对照与可逆改写
 
-更新 2026-11-14。本文只留规则；逐条清单（改不写入受保护内容、逆元、实现状态）唯一存放在 [`data/commands.json`](data/commands.json)。
+更新 2026-11-14。本文只留规则；逐条清单（改不写入受保护内容、逆元、实现状态）唯一存放在 [`data/commands.json`](../data/commands.json)。
 
 前提：**FS 本身没有历史。** 可逆性只来自 `events` 与 `commands` 上的 forward/backward 配对；执行前算不出 backward 就拒在入口。
 
@@ -19,7 +19,7 @@
 
 只读**不静默**：`cat/head/tail/wc/ls/grep/glob/diff/find` 写一条 `read/1` 证据行（摘要＋长度，不存字节），受保护内容不变；`diff` 的两个操作数各写一条。
 
-`grep` 的「全局」＝**当前可见世界**，不是全量历史；搜索只扫可见快照。内容寻址对象库在 `<state>/objects/`（`blobs/` + `links/`）；`reassay objects-grep` 扫 blob（见 [`objects`](../src/objects.rs)）。
+`grep` 的「全局」＝**当前可见世界**，不是全量历史；搜索只扫可见快照。内容寻址对象库在 `<state>/objects/`（`blobs/` + `links/`）；`reassay objects-grep` 扫 blob（见 [`objects`](../../src/objects.rs)）。
 
 当前缺口：`ls -l` 因世界没有 mode 位而明确拒绝。`chmod`/`chown`/`ln` 不实现——它们要的状态不在 `(path, bytes)` 里，拒绝理由是 `not representable: the world is (path, bytes)`。`stat` 同理：它的默认输出是 mode/owner/时间戳，能给的只有字节数（`wc -c`）与在不在（`ls`），编一份少两行的 `stat` 只会骗脚本。
 
@@ -46,6 +46,6 @@
 
 ## 4. 数据表
 
-清单只在 [`data/commands.json`](data/commands.json)：`bash` 是表面拼写，`writes` 记改不写入受保护内容，`inverse` 是 bash 层反向操作，`implemented`/`rejected`/`note` 记现状。
+清单只在 [`data/commands.json`](../data/commands.json)：`bash` 是表面拼写，`writes` 记改不写入受保护内容，`inverse` 是 bash 层反向操作，`implemented`/`rejected`/`note` 记现状。
 
 非 bash 的只读例外（如 `glob`）和内部指令（`restore` → `rm_undo`）在表中标 `not_bash`/`internal`；`restore` 没有表面动词，只供 `undo` 用。

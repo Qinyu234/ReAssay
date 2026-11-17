@@ -1,6 +1,6 @@
 # 证据、plan 与运行入口（04 续）
 
-更新 2026-11-14。接 [`04-implementation-notes.md`](04-implementation-notes.md)。
+更新 2026-11-14。接 [`04-implementation-notes.md`](../archive/04-implementation-notes.md)。
 
 **14. `grep` 的「全局」是当前可见世界，不是全量历史。**
 搜索只看当前可见快照，不摊平历史版本；不要为「全局」另建历史索引。对象库检索走 `objects-grep`（内容寻址 blob），与世界 `grep` 分面。
@@ -9,9 +9,9 @@
 解析期只有结构错误才 `Err`（`if` 不闭合、多余 `fi`）；未知动词降级成 `Unsupported { line, command, reason }`，运行到此才停、写 denial，前序步留在链里。`parse(...)` 对未知动词返回 `Ok`，别断言 `is_err()`；判据看 `report.ok`/`stopped_at`。
 
 **17. plan 只剩匹配与归属，决策事件已停写。**
-`decision` 事件曾经入链，现已不写（[`plan.rs`](../src/plan.rs) 只做语法匹配：`ordinal/path/verb/argv`）。`reassay verify` 仍打印 `decisions=`，那是解码旧链遗留的计数器，新链恒为 0。
+`decision` 事件曾经入链，现已不写（[`plan.rs`](../../src/plan.rs) 只做语法匹配：`ordinal/path/verb/argv`）。`reassay verify` 仍打印 `decisions=`，那是解码旧链遗留的计数器，新链恒为 0。
 
-`if` 分支、`sed` 命中、`grep` 命中都**不需要**记录：条件是对世界的纯函数，而世界在第 k 条指令处可从链重建（[`0039`](adr/0039-decision-points-in-chain.md) 的修正）。plan 现在的用途只有两条：`ordinal/path → 原子调用 id` 的归属，以及表格组装时与 seq 的 join。
+`if` 分支、`sed` 命中、`grep` 命中都**不需要**记录：条件是对世界的纯函数，而世界在第 k 条指令处可从链重建（[`0039`](../adr/0039-decision-points-in-chain.md) 的修正）。plan 现在的用途只有两条：`ordinal/path → 原子调用 id` 的归属，以及表格组装时与 seq 的 join。
 
 执行入口仍必须走 `run_planned`，别用裸 `machine::run`：`run_planned` 配发 `call_id` 并交给 `PlanMap`。
 
@@ -45,7 +45,7 @@ Euler6 那三个 4032 步的用例不再进默认门：它们覆盖的是冻结�
 覆盖率与 CRAP（`scripts/crap.ps1`，函数级，数据源 `cargo llvm-cov --json`）**只用来排序**，CI 不因它变红：低覆盖的 `match` 分支往往是有意拒绝的路径，补测试不如先把函数拆小。要挡的是**覆盖率下限**（行 85%）与下面这条不许出现的东西：**又复杂又几乎没测的函数**——`C >= 6` 且区域覆盖 `< 50%`，`crap.ps1 -Fail` 才把它当失败。
 
 **23. 理想执行时间＝每条指令的启动 HLC；只做事后纠错。**
-日志是真相、FS 是 cache（见 [`adr/0025`](adr/0025-append-only-log-epov.md) 与 [`0043`](adr/0043-reversibility-model-boundary.md)），但时间不在链里——同一份世界不能因为墙钟不同而两次不可比。所以给一条**规范时间轴**：每个原子调用的理想时刻默认取它的**启动 HLC**，规范顺序＝τ 升序、同 τ 按 seq 破平。
+日志是真相、FS 是 cache（见 [`adr/0025`](../adr/0025-append-only-log-epov.md) 与 [`0043`](../adr/0043-reversibility-model-boundary.md)），但时间不在链里——同一份世界不能因为墙钟不同而两次不可比。所以给一条**规范时间轴**：每个原子调用的理想时刻默认取它的**启动 HLC**，规范顺序＝τ 升序、同 τ 按 seq 破平。
 
 实际执行时间允许漂移，不要求与理想一致；**只期待事后纠错**——跑完之后按规范轴重算「这本该是什么顺序、哪几对本来可交换」，而不是在执行期强同步。
 

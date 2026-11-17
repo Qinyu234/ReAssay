@@ -1,8 +1,8 @@
 # UI 用户偏好（本仓）
 
-更新 2026-11-16。**全仓库通用**的视觉／交互 fact（凡触及 UI／WebView／文档里的界面示意，均适用；不限 `desktop/`）。机制真相仍只在链（[`contract.md`](contract.md)）；本稿**不是**自动 scorer，不得做成选优器（[`0017`](adr/0017-ab-target.md) 三禁）。
+更新 2026-11-16。**全仓库通用**的视觉／交互 fact（凡触及 UI／WebView／文档里的界面示意，均适用；不限 `desktop/`）。机制真相仍只在链（[`contract.md`](../contract.md)）；本稿**不是**自动 scorer，不得做成选优器（[`0017`](../adr/0017-ab-target.md) 三禁）。
 
-视图形状与 fold 消费见 [`views.md`](views.md)。平台怎么写见 [`ui-modern-web.md`](ui-modern-web.md)。冲突时：**本仓偏好 > 通用现代前端指南 > 模型默认审美**。
+视图形状与 fold 消费见 [`views.md`](../views.md)。平台怎么写见 [`ui-modern-web.md`](ui-modern-web.md)。冲突时：**本仓偏好 > 通用现代前端指南 > 模型默认审美**。
 
 ## 1. 前端基本原则（硬口径）
 
@@ -41,4 +41,4 @@
 
 ## 4. 修订
 
-偏好变更只改本文；[`views.md`](views.md) 只保留视图机制与参照源；[`contract.md`](contract.md) §8 指回本文。
+偏好变更只改本文；[`views.md`](../views.md) 只保留视图机制与参照源；[`contract.md`](../contract.md) §8 指回本文。

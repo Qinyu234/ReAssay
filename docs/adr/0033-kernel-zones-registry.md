@@ -1,6 +1,6 @@
 # ADR-0033 Kernel 分区与注册件
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 状态：accepted
 
@@ -35,7 +35,7 @@ Protected    External
 4. **External**：**Emitter、Listener**；契约 **Event Only**。  
 5. **注册件**：`register_protected` / `register_external`；`gate_instruction` / `emit_event`。  
 6. **Agent 框架**：预搭建 entity（基元之上组合）；默认完全权限、可改——不另起内核。≠ 两臂脚本面。  
-7. **≠ 流水线 compiler**：context/model/command（0029）是另一套词；见 [`../01-prd.md`](../01-prd.md) 术语表。
+7. **≠ 流水线 compiler**：context/model/command（0029）是另一套词；见 [`../01-prd.md`](../detail/01-prd.md) 术语表。
 
 ## 验收（Kernel 基础）
 

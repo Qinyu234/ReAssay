@@ -1,6 +1,6 @@
 # 评价标准：限制思考
 
-更新 2026-11-15。本文是评价标准唯一权威；**不改 [`00-goal.md`](00-goal.md) 与 [`../ROADMAP.md`](../ROADMAP.md) 的目标 / gate**。三层抽象与 `can(op,V)` 口径见 [`contract.md`](contract.md) §1。
+更新 2026-11-15。本文是评价标准唯一权威；**不改 [`00-goal.md`](../00-goal.md) 与 [`../ROADMAP.md`](../../ROADMAP.md) 的目标 / gate**。三层抽象与 `can(op,V)` 口径见 [`contract.md`](../contract.md) §1。
 
 ## 背景与定位
 
@@ -37,7 +37,7 @@ A1＝**关键约束本身**（以限制表述、可在入口判定）：
 | **试错前置** | 到可比结果的自建设施尽量少 | 违反 Fast |
 | **跃迁可判定** | 无链外不可回退跃迁 | 须封死 |
 
-**限定**：`can(op,V)` 必须是纯函数并由 `tip` 钉住 revision；否则「构造性」「拒绝在入口」对权限落空。权限＝`can(op,V)`，不是组件静态属性（[`adr/0045`](adr/0045-projection-first.md)）。
+**限定**：`can(op,V)` 必须是纯函数并由 `tip` 钉住 revision；否则「构造性」「拒绝在入口」对权限落空。权限＝`can(op,V)`，不是组件静态属性（[`adr/0045`](../adr/0045-projection-first.md)）。
 
 ## 生长法则
 
@@ -49,14 +49,14 @@ A1＝**关键约束本身**（以限制表述、可在入口判定）：
 | ② 新派生视图 | 不写受保护内容；必须能纯函数从链重算；不许自存状态 |
 | ③ 都不是 | 不做 |
 
-依据**不是** `Role` 权利表（[`0044`](adr/0044-registration-is-a-role.md) 的四角色 / `Rights` 已退化为**入口身份检查**，不再是权限来源），而是三层抽象（记录 → `V = fold(chain)` → 操作）与 `can(op,V)`；权限判定必须能在入口静态判定。「每个组件属于什么、注册条件是什么」不必回答。
+依据**不是** `Role` 权利表（[`0044`](../adr/0044-registration-is-a-role.md) 的四角色 / `Rights` 已退化为**入口身份检查**，不再是权限来源），而是三层抽象（记录 → `V = fold(chain)` → 操作）与 `can(op,V)`；权限判定必须能在入口静态判定。「每个组件属于什么、注册条件是什么」不必回答。
 
-三层即 **Event Sourcing + CQRS** 标准内核，不自造；唯一自造一格＝`denial` 入链 + `can(op,V)` 作链上一等投影。定义见 [`contract.md`](contract.md) §1；读写分离口径见 [`reference-es.md`](reference-es.md) §0；借 / 不借清单与「分叉 / backtest 是 ES 原生能力」的依据见同文 §2。
+三层即 **Event Sourcing + CQRS** 标准内核，不自造；唯一自造一格＝`denial` 入链 + `can(op,V)` 作链上一等投影。定义见 [`contract.md`](../contract.md) §1；读写分离口径见 [`reference-es.md`](reference-es.md) §0；借 / 不借清单与「分叉 / backtest 是 ES 原生能力」的依据见同文 §2。
 
 ## 三禁的范围
 
-三禁（禁评分 / 胜负 / 自动选优）只在 [`adr/0017`](adr/0017-ab-target.md) 的 A/B 靶心层，**不是系统定位**，不得外推。评分是可适配层，预设只有账单与时间。
+三禁（禁评分 / 胜负 / 自动选优）只在 [`adr/0017`](../adr/0017-ab-target.md) 的 A/B 靶心层，**不是系统定位**，不得外推。评分是可适配层，预设只有账单与时间。
 
 ## 检验
 
-G1 的 A/B 同时检验限制是否守住。build / reuse 见 [`adr/0015`](adr/0015-build-or-reuse.md)；A/B 靶心见 [`adr/0017`](adr/0017-ab-target.md)。**A/B 当前策略性冻结；投影先行见 [`adr/0045`](adr/0045-projection-first.md)**。
+G1 的 A/B 同时检验限制是否守住。build / reuse 见 [`adr/0015`](../adr/0015-build-or-reuse.md)；A/B 靶心见 [`adr/0017`](../adr/0017-ab-target.md)。**A/B 当前策略性冻结；投影先行见 [`adr/0045`](../adr/0045-projection-first.md)**。

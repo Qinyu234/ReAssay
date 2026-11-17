@@ -1,10 +1,10 @@
 # ADR-0046 三视图：Edit / Assay / Brief 与全部记录
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 状态：设计记录 → **交付中**（2026-11-16 用户 goal：桌面 GUI 按 [`../views.md`](../views.md)；[`0038`](0038-delete-render-layer.md) STOP 已对本目标解除）
 
-**分化（2026-11-15）**：本文只保留决定摘要与边界；三视图的形状、契约、任务定义、形状冲突与现成零件全文见 [`../views.md`](../views.md)，未决见 [`../open-questions.md`](../open-questions.md)。原节号保留为指针，历史引用仍然有效。
+**分化（2026-11-15）**：本文只保留决定摘要与边界；三视图的形状、契约、任务定义、形状冲突与现成零件全文见 [`../views.md`](../views.md)，未决见 [`../open-questions.md`](../detail/open-questions.md)。原节号保留为指针，历史引用仍然有效。
 
 ## 背景
 
@@ -29,6 +29,6 @@
 
 ## 未决（已分化）
 
-四条未决（Brief 推进是否写世界、另一条臂的指令序列如何被引用为链上对象、行级 `Edit` 与视图 `Edit` 同名消歧、`Incomparable(Missing[])` 与四字段投影合并）全文见 [`../open-questions.md`](../open-questions.md) §B、§D。
+四条未决（Brief 推进是否写世界、另一条臂的指令序列如何被引用为链上对象、行级 `Edit` 与视图 `Edit` 同名消歧、`Incomparable(Missing[])` 与四字段投影合并）全文见 [`../open-questions.md`](../detail/open-questions.md) §B、§D。
 
 本 ADR 不改代码、不排期；[`../02-priority.md`](../02-priority.md) T3 冻结表仍有效。

@@ -1,6 +1,6 @@
 # T0b 外部工具：预替换准入
 
-更新 2026-11-14。排序见 [`02-priority.md`](02-priority.md)；实体与交互见 [`05-entities.md`](05-entities.md)。
+更新 2026-11-14。排序见 [`02-priority.md`](../02-priority.md)；实体与交互见 [`05-entities.md`](05-entities.md)。
 
 ## 一句话
 
@@ -41,12 +41,12 @@
 | 界面（开浏览器） | 否 | 否 | — | 记 `ui/open` 事件，要 `Exec` |
 | 时钟 / 环境变量 | 否 | 否 | 否 | 记事件，**不保证** |
 
-**判据用结构，不用内容扫描**（[`0043`](adr/0043-reversibility-model-boundary.md)）。 「这个 crate 有没有 `build.rs`」「这个依赖是不是 proc-macro」在 vendored 源码里是确定的、离线可判的；而扫描 `build.rs` 的代码是 denylist，等价于 `langrun` 那条已知能被 `getattr` 绕过的规则——同一个错误不该犯第二次。
+**判据用结构，不用内容扫描**（[`0043`](../adr/0043-reversibility-model-boundary.md)）。 「这个 crate 有没有 `build.rs`」「这个依赖是不是 proc-macro」在 vendored 源码里是确定的、离线可判的；而扫描 `build.rs` 的代码是 denylist，等价于 `langrun` 那条已知能被 `getattr` 绕过的规则——同一个错误不该犯第二次。
 
 按机制分类：
 
 - **git**：强制 `-c core.hooksPath=`（指向空目录）、`-c protocol.ext.allow=never`、`GIT_CONFIG_NOSYSTEM=1`。hooks 是**可确定性关闭**的，所以 git 的大多数命令能降到「文件级」。
-- **cargo / rustc**：依赖树里出现 `build.rs` 或 proc-macro crate，就不是文件级。这一类**无法关闭**，只能判出来 → 走 [`0034`](adr/0034-dangerous-operation-auth.md) 五步（[`0043`](adr/0043-reversibility-model-boundary.md)）。
+- **cargo / rustc**：依赖树里出现 `build.rs` 或 proc-macro crate，就不是文件级。这一类**无法关闭**，只能判出来 → 走 [`0034`](../adr/0034-dangerous-operation-auth.md) 五步（[`0043`](../adr/0043-reversibility-model-boundary.md)）。
 - 代价要认：`serde` 这类常见依赖是 proc-macro，多数真实 Rust 项目会被判成「非文件级」。
 
 ## git↔fs 映射表
@@ -62,5 +62,5 @@
 ## 未解决
 
 - **网络之外的不可复现**：环境变量、时钟、本地工具链版本同样不在链里。
-- **`pre_substitute` 只对 Rust 做了调用形态替换**（`rustc` → 产物 → `./NAME`，[`0033`](adr/0033-kernel-zones-registry.md)）；Go/Python/TS 仍只落源文件，确定性参数注入（`--remap-path-prefix` 一类）还没做。
+- **`pre_substitute` 只对 Rust 做了调用形态替换**（`rustc` → 产物 → `./NAME`，[`0033`](../adr/0033-kernel-zones-registry.md)）；Go/Python/TS 仍只落源文件，确定性参数注入（`--remap-path-prefix` 一类）还没做。
 - 影子子树需要盘空间与命令白名单；新增命令先回答「它写哪里、要不要网络」。

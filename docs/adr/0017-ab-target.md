@@ -1,6 +1,6 @@
 # ADR-0017 A/B 测试目标
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 > **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：三禁（禁评分/胜负/自动选优）曾被外推为系统定位 → 只在本文 A/B 靶心层有效，不得外推；评分是可适配层（预设仅账单与时间）。
 > A/B 现为策略性冻结，解封前置＝投影。
@@ -10,7 +10,7 @@
 
 ## 背景
 
-依据：G1（A/B Testing First）、G2、Non-goal 1 / 4 / 5；[`../12-evaluation-criteria.md`](../12-evaluation-criteria.md)；运行物 ADR-0014 / 0015 / 0016。过程证据（原 docs/06–11、ADR-0005）已从工作树删除，结论吸收于此。需要把「比什么」钉死，避免 A/B 退化成选优或能力清单竞赛。
+依据：G1（A/B Testing First）、G2、Non-goal 1 / 4 / 5；[`../12-evaluation-criteria.md`](../detail/12-evaluation-criteria.md)；运行物 ADR-0014 / 0015 / 0016。过程证据（原 docs/06–11、ADR-0005）已从工作树删除，结论吸收于此。需要把「比什么」钉死，避免 A/B 退化成选优或能力清单竞赛。
 
 ## 决定
 

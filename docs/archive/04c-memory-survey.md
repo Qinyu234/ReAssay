@@ -2,7 +2,7 @@
 
 只记录**指定来源**：Anthropic《The components of agent memory》与 OpenAI Codex 的 Memories 实现。
 通用 memory 文档（Claude 的 memory tool、ChatGPT memory FAQ、DeepSeek 缓存）**不作为依据**——
-它们讲的是消费端功能，不是 agent 的长期记忆机制。决定见 [`adr/0040`](adr/0040-agent-memory.md)。
+它们讲的是消费端功能，不是 agent 的长期记忆机制。决定见 [`adr/0040`](../adr/0040-agent-memory.md)。
 
 ## Anthropic：components of agent memory
 

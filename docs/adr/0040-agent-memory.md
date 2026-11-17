@@ -1,6 +1,6 @@
 # ADR-0040 Agent 记忆：三层＋4KB 记录
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 - 状态：接受（**暂不实现**，只定形）
 - 日期：2026-11-14
@@ -17,7 +17,7 @@ agent 要「记住」三类不同东西，混在一起就会出现「总结覆�
 
 ## 三家公开形态
 
-证据与来源见 [`../04c-memory-survey.md`](../04c-memory-survey.md)，这里只留三条判断：
+证据与来源见 [`../04c-memory-survey.md`](../archive/04c-memory-survey.md)，这里只留三条判断：
 
 - 压缩只有「边界摘要」与「读时截断」两种；DeepSeek 不压缩、超长报错。
 - **没有一家在 API 层做事务性 undo**，唯一沾边的是 ChatGPT 消费端的 version history。

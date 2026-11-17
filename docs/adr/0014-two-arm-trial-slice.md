@@ -1,6 +1,6 @@
 # ADR-0014 两臂比较切片（可撤实验）
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 > **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：本文「代价：不覆盖…A/B backtest」一句把分叉/backtest 排除在外 → 分叉/backtest 是 ES 原生能力，该排除是历史决定；现以 0045 为准：先投影（`reassay model`）再分叉，A/B 属策略性冻结。
 > ADR 是事后决定记录，正文保持原样。
@@ -9,7 +9,7 @@
 
 ## 背景
 
-依据的需求决策：G1、G2、Non-goal 1 / 5 / 6。判定见 [`../12-evaluation-criteria.md`](../12-evaluation-criteria.md)，取舍见 [`0015-build-or-reuse.md`](0015-build-or-reuse.md)，靶心见 [`0017-ab-target.md`](0017-ab-target.md)。
+依据的需求决策：G1、G2、Non-goal 1 / 5 / 6。判定见 [`../12-evaluation-criteria.md`](../detail/12-evaluation-criteria.md)，取舍见 [`0015-build-or-reuse.md`](0015-build-or-reuse.md)，靶心见 [`0017-ab-target.md`](0017-ab-target.md)。
 
 按 12 的默认动作「不建」，BUILD 须举证：不做两臂比较，G1 没有可比结果；不指认首个差异，比较会退化成选优，而 G1 明确拒绝选优。这两条限制在无运行物时无法被判定。
 

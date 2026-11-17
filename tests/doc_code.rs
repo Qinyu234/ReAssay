@@ -407,10 +407,10 @@ fn commands_table_has_no_half_filled_rows() {
 
 #[test]
 fn git_table_matches_the_admitting_code() {
-    // docs/06-tools.md 的「命令集」表是唯一的 git 子命令清单，代码里的
+    // docs/detail/06-tools.md 的「命令集」表是唯一的 git 子命令清单，代码里的
     // LOCAL/NETWORK 两张表必须与它一致：文档说收的，classify_git 必须收；
     // 文档说拒的，classify_git 必须拒。
-    let text = read("docs/06-tools.md");
+    let text = read("docs/detail/06-tools.md");
     let rows = table_rows(&text, "### 命令集");
 
     let mut admitted = Vec::new();

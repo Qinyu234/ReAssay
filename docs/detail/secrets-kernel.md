@@ -2,7 +2,7 @@
 
 更新 2026-11-16。用户口径：`.env` 类密文的关键是 **kernel 管理**；项目可设**机密权限类型**（建议参考 **Windows NT** 权限／对象 ACL 叙事）；过程中内容由 kernel **直接替换**；明文只到**末端接收者**（不能直通时由其发送）或**有权使用者**。
 
-交叉：[`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)、F09／[`../src/acl.rs`](../src/acl.rs)、[`contract.md`](contract.md)（`can(op,V)`）、[`0044`](adr/0044-registration-is-a-role.md)（Rights≠权限来源）、[`open-questions.md`](open-questions.md) S 组。
+交叉：[`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)、F09／[`../src/acl.rs`](../../src/acl.rs)、[`contract.md`](../contract.md)（`can(op,V)`）、[`0044`](../adr/0044-registration-is-a-role.md)（Rights≠权限来源）、[`open-questions.md`](open-questions.md) S 组。
 
 ## 目标形态（已裁原则）
 

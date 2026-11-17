@@ -10,7 +10,7 @@
 
 对照调研（不克隆进本目录）：[PenguinHarness](../docs/research/penguin-harness.md) — Trace/三接口/审批；不搬 Electron/TS 运行时。
 竞品调研：[Warp Factories 与 A/B·backtest 路径（v3 归档结论版）](../docs/research/warp-factories.md) — 历史调研归档，含路径同构/四项相反结论、真正同定位一支、精确空白、方法论可借条目与一手源索引；不搬 scoring / 选优 / 控制平面。当前口径见 [`../docs/adr/0045-projection-first.md`](../docs/adr/0045-projection-first.md)。
-形式化工具链与业务语言核实：[CNL 与形式化方法](../docs/research/cnl-and-formal-methods.md) — 四层工具映射逐条核实（TLA+ / Kani·Verus / Cedar+Lean / APOLLO）、CNL 实践与对位边界；均为外部一手核实对象，**不是依赖、不进构建、不排期**。未决登记见 [`../docs/open-questions.md`](../docs/open-questions.md) I 组。
+形式化工具链与业务语言核实：[CNL 与形式化方法](../docs/research/cnl-and-formal-methods.md) — 四层工具映射逐条核实（TLA+ / Kani·Verus / Cedar+Lean / APOLLO）、CNL 实践与对位边界；均为外部一手核实对象，**不是依赖、不进构建、不排期**。未决登记见 [`../docs/open-questions.md`](../docs/detail/open-questions.md) I 组。
 设计期 Goal↔参考对位：[goal-industry-alignment.md](../docs/research/goal-industry-alignment.md) — 守住哪条 Goal、可借结构、明确不借；**不是模块树、不排期**。
 
 ---
@@ -34,7 +34,7 @@
 **`mini-swe-agent/src/minisweagent/`**：`agents` `models` `environments` `run` `utils`
 
 > **曾经犯过的错**：把这几个包的层次拼成"我们的结构"（Scion → `durable` → `chord` 三层）。**已作废。**
-> **我们的模块划分见** [`docs/features.md`](../docs/features.md) §3（按职责划分，不以参考库包结构为模板）。原 `docs/02-architecture.md` 未保留在本仓。
+> **我们的模块划分见** [`docs/features.md`](../docs/detail/features.md) §3（按职责划分，不以参考库包结构为模板）。原 `docs/02-architecture.md` 未保留在本仓。
 
 ---
 
@@ -46,7 +46,7 @@
 | Cordis | `core` 的 context/fiber/service/registry/reflect/events/utils、`include` 的 patch/journal | — |
 | mini-swe-agent | 已读 | — |
 
-**读到的结论**已并入 [`docs/research/warp-factories.md`](../docs/research/warp-factories.md) 与 [`docs/features.md`](../docs/features.md) §2.2（REUSE 判定）；原归档文件 `docs/research/external-practice.md` 未保留在本仓。
+**读到的结论**已并入 [`docs/research/warp-factories.md`](../docs/research/warp-factories.md) 与 [`docs/features.md`](../docs/detail/features.md) §2.2（REUSE 判定）；原归档文件 `docs/research/external-practice.md` 未保留在本仓。
 
 ---
 

@@ -1,6 +1,6 @@
 # 标准 ES + CQRS 对照与术语映射
 
-更新 2026-11-16。**参考材料，不是决定，也不排期。** 现行机制见 [`contract.md`](contract.md)，仓内消歧见 [`01-prd.md`](01-prd.md) §术语，决定见 [`adr/README.md`](adr/README.md)。
+更新 2026-11-16。**参考材料，不是决定，也不排期。** 现行机制见 [`contract.md`](../contract.md)，仓内消歧见 [`01-prd.md`](01-prd.md) §术语，决定见 [`adr/README.md`](../README.md)。
 
 口径：按 Event Sourcing / CQRS 成熟实现命名（Fowler 2005 / [Microsoft Learn, CQRS](https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs) / [Event Sourcing](https://learn.microsoft.com/en-us/azure/architecture/patterns/event-sourcing)）。**叙事优先借业界名词**；仅在同名冲突处加限定语。旧仓内词降为**废弃别名**（迁移用），权威叙述不用它们当一等名。
 
@@ -31,7 +31,7 @@
 |---|---|---|---|
 | **Event store / Event log** | append-only 链（`seq` / `prev_hash` / `hash`） | 「记录层」单独品牌化 | Fowler 2005；MS Learn CQRS+ES |
 | **Event**（已发生、difference 可反转） | 落链的正向/逆向配对事实 | `instruction`；仓内类型名 `Command` | Fowler：difference 才能反转 |
-| **Observation** | 有界观察（读到了什么）；不进比较域真相 | 仓内 `event` / `EventKind` 混装 | 见 [`0047`](adr/0047-equivalence-and-observation.md) |
+| **Observation** | 有界观察（读到了什么）；不进比较域真相 | 仓内 `event` / `EventKind` 混装 | 见 [`0047`](../adr/0047-equivalence-and-observation.md) |
 | **Command**（意图，可拒，**不存储**） | 写侧意图 + `can(op,V)` 判定路径 | 勿与仓内 `Command` 类型等同 | MS Learn / Greg Young |
 | **Projection / Read model** | `V = fold(store)`；`reassay model` 四字段 | — | MS Learn；Fowler derivable state |
 | **Revision / consistency token** | 末条 `seq`+`hash`（代码字段仍可叫 `tip`） | 把 revision 叫成「world 哈希」 | SpiceDB ZedToken 结构 |
@@ -65,4 +65,4 @@
 
 - **2026-11-16 语义对齐**：废止 `world` 一等名；叙事改业界名词；旧「只借结构不借名词」撤回。历史 ADR 正文不重写，冲突见顶部标注或本文。
 - 2026-11-15：ES → ES+CQRS；撤回「不借 CQRS」。
-- `0047` / `0048` / `0049`：机制细节见 [`contract.md`](contract.md)；未决见 [`open-questions.md`](open-questions.md)。
+- `0047` / `0048` / `0049`：机制细节见 [`contract.md`](../contract.md)；未决见 [`open-questions.md`](open-questions.md)。

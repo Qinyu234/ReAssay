@@ -1,12 +1,12 @@
 # 决策计划：BUILD / REUSE（已裁 + 白话）
 
-更新 2026-11-16。用户拍板后**写入本文**；未裁项才继续停工。权威交叉：[`features.md`](features.md)、[`views.md`](views.md)、[`open-questions.md`](open-questions.md)。
+更新 2026-11-16。用户拍板后**写入本文**；未裁项才继续停工。权威交叉：[`features.md`](features.md)、[`views.md`](../views.md)、[`open-questions.md`](open-questions.md)。
 
 ## 0. 你刚拍下的结论（对照原 1–8）
 
 | # | 你的话（压缩） | 落点 |
 |---|---|---|
-| 1 | Brief：**运行时**看阻塞；**构建时**像瓶装／模块／架构／硬件设计；参照 **n8n 点状网格画布** | [`views.md`](views.md)；桌面 Brief 双态；feature **F18** |
+| 1 | Brief：**运行时**看阻塞；**构建时**像瓶装／模块／架构／硬件设计；参照 **n8n 点状网格画布** | [`views.md`](../views.md)；桌面 Brief 双态；feature **F18** |
 | 2 | 脚本**语法／编译不过**→回去重写；别硬塞进链 | **F08 取「入口硬失败」**；语法错 ≠ 写 denial 混日子 |
 | 3 | 观察规格可同步做；**不重要**；工程同步不是架构问题 | F04 不挡主线，规格与补测可并行 |
 | 4 | SQL **受限语法**够了；tip 断言不当事；pgsql 下载失败是工具麻烦 | SQL 子集；**磁盘改动信任 OS 内核拦截**（见 §tip） |
@@ -79,7 +79,7 @@
 | tip 断言 | **STOP** | 信任 OS |
 | F15 实现 | **STOP（暂）** | wire 未闭合；组装口径已改松 |
 | Brief 双态 UI | **BUILD（壳）** | 已有桌面；形态参照 n8n，不引 n8n 运行时 |
-| plan 端口图内核 | **BUILD（类型已交付）** | [`PortGraph`](../src/plan.rs)；线性 plan 仍过渡；执行层／D1 未开 |
+| plan 端口图内核 | **BUILD（类型已交付）** | [`PortGraph`](../../src/plan.rs)；线性 plan 仍过渡；执行层／D1 未开 |
 
 ---
 
@@ -120,7 +120,7 @@
 ### 本刀交付边界（可证伪）
 
 1. 判决表＋[`min-work-scenario.md`](min-work-scenario.md) 按 5×2 重裁。  
-2. [`fixtures/lang-tasks/`](../fixtures/lang-tasks/)：每语 `sweet/` + `agent/`。  
+2. [`fixtures/lang-tasks/`](../../fixtures/lang-tasks/)：每语 `sweet/` + `agent/`。  
 3. `tests/polyglot_lang_tasks.rs`：写入＋准入；有工具链则跑；agent 拒 `.env`。  
 4. acl 密文名回归保留。  
 **不做**：混合跨语、C ABI 互调、D1、F15 wire、A/B、streaming 产品化、C 源码。

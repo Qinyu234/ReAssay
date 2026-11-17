@@ -1,6 +1,6 @@
 # 0044 注册＝声明角色
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 > **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：`Role`/`Rights` 从「权限来源」降级 → 仅为「入口身份检查」（防伪造来源）；真正的权限＝`can(op,V)`，「组件属于什么、注册条件是什么」不必回答。
 > `write_world` 运行时零消费、`source_id` 硬编码的现状不改（属实现层）。
@@ -9,7 +9,7 @@
 
 - 状态：接受
 - 日期：2026-11-14
-- 相关：[`0030`](0030-kernel-meta-registry.md) · [`0033`](0033-kernel-zones-registry.md) · [`05-entities`](../05-entities.md)
+- 相关：[`0030`](0030-kernel-meta-registry.md) · [`0033`](0033-kernel-zones-registry.md) · [`05-entities`](../detail/05-entities.md)
 
 ## 问题
 

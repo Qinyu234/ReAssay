@@ -1,6 +1,6 @@
 # ADR-0047 等价信息、观察与内部指令流（反例攻击后的 ES 边界）
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 状态：接受（设计约束；未排期实现，不改代码）
 
@@ -88,4 +88,4 @@ denial      : 被拒的操作（负空间，一等 kind）
 
 ## 未决
 
-① observation 是 payload 字段还是独立 kind；② `EventKind` 四类如何拆分／废弃；③ tip／盘一致断言：**已 STOP**——用户裁磁盘修改信任 OS 内核拦截，本仓不做 tip 断言（见 [`../open-questions.md`](../open-questions.md) B2、[`../decision-plan-build-reuse.md`](../decision-plan-build-reuse.md)）；现网仍从盘读前像；④ 另一条臂的指令序列如何被引用为链上对象（分叉起点可复现）。「可记录读接口形状」「外部返回值绑定粒度」已随程序级回测退出本仓范围。
+① observation 是 payload 字段还是独立 kind；② `EventKind` 四类如何拆分／废弃；③ tip／盘一致断言：**已 STOP**——用户裁磁盘修改信任 OS 内核拦截，本仓不做 tip 断言（见 [`../open-questions.md`](../detail/open-questions.md) B2、[`../decision-plan-build-reuse.md`](../detail/decision-plan-build-reuse.md)）；现网仍从盘读前像；④ 另一条臂的指令序列如何被引用为链上对象（分叉起点可复现）。「可记录读接口形状」「外部返回值绑定粒度」已随程序级回测退出本仓范围。

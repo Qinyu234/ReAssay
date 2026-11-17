@@ -1,9 +1,9 @@
 # 三段论接缝形状表（emits / records）
 
 更新 2026-11-16。**设计稿，不是 ADR、不排期实现、不解冻 A/B。**  
-权威进度见 [`../ROADMAP.md`](../ROADMAP.md)；排序见 [`02-priority.md`](02-priority.md)；机制见 [`contract.md`](contract.md)；术语见 [`reference-es.md`](reference-es.md) §0。
+权威进度见 [`../ROADMAP.md`](../../ROADMAP.md)；排序见 [`02-priority.md`](../02-priority.md)；机制见 [`contract.md`](../contract.md)；术语见 [`reference-es.md`](reference-es.md) §0。
 
-用户口径三段：`model server` / `context worker` / MCP（用户新义）＝ **`CommandCompiler`**。请求/工具面另称 **MCP 请求面**（≠ 第三段）。三段是 Bus `Endpoint` 标签（[`0030`](adr/0030-kernel-meta-registry.md)），**不是**注册项。流水线地图见 [`0029`](adr/0029-kernel-compilers-draft.md)。
+用户口径三段：`model server` / `context worker` / MCP（用户新义）＝ **`CommandCompiler`**。请求/工具面另称 **MCP 请求面**（≠ 第三段）。三段是 Bus `Endpoint` 标签（[`0030`](../adr/0030-kernel-meta-registry.md)），**不是**注册项。流水线地图见 [`0029`](../adr/0029-kernel-compilers-draft.md)。
 
 **本表回答**：每一段对外 **emits** 什么、必须 **records** 什么，才能被投影的 `emits/records` **完整覆盖且连续不破**（A/B 解封前置之一；投影冷启动已过）。
 
@@ -13,7 +13,7 @@
 2. **叙事用标准词**：stored event / observation / denial / projection；仓内类型名 `StoredEvent` ≠ 标准 Command。  
 3. **不偷决**：F15 wire（G1–G5）、Brief D1（advance 是否写世界）仍开；已裁：F08 编译门、F09 path×op、tip＝信任 OS、plan＝端口图、F15 **组装松** —— 见 [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)。  
 4. **不借**：CloudEvents 信封、第二运行时、评分选优、把边车 HTTP 当链真相。  
-5. **PI**：只可借「少到还能工作的契约形状」作参照；禁止把 PI/Cordis 包层次拼成本仓结构（[`research/goal-industry-alignment.md`](research/goal-industry-alignment.md)）。
+5. **PI**：只可借「少到还能工作的契约形状」作参照；禁止把 PI/Cordis 包层次拼成本仓结构（[`research/goal-industry-alignment.md`](../research/goal-industry-alignment.md)）。
 
 ## 1. 四条接缝（三段 + 请求面）
 
@@ -22,7 +22,7 @@
 | **Context worker** | `ContextCompiler` | `context` / `message` / `complete::compile_dialogue` | 把对话块编成**信息等价**的发送用 message；不推理、不写受保护内容原语 |
 | **Model server** | `ModelServer` | `crates/reassay-model`（冻结面可旁路）；`complete` 入站 | 组装全文 → 推理 → 返回文本/工具意图；**非** F06 投影 |
 | **CommandCompiler**（MCP 用户新义） | `CommandCompiler` | `complete::apply_assistant` / `machine` / `instruction` | 模型返回后 → 已注册原语序列（stored event）；可拒 |
-| **MCP 请求面**（旧义收敛） | （请求/工具面，非三段之一） | `mcp::message` / `mcp::run_script` / CLI `agent` | 人/工具触发的入口；拦截式脚本面（[`0022`](adr/0022-light-mcp.md)） |
+| **MCP 请求面**（旧义收敛） | （请求/工具面，非三段之一） | `mcp::message` / `mcp::run_script` / CLI `agent` | 人/工具触发的入口；拦截式脚本面（[`0022`](../adr/0022-light-mcp.md)） |
 
 数据流（结构，非新协议）：
 
@@ -64,7 +64,7 @@ MCP请求面 ──script/text──► Context worker ──messages──► M
 | | 形状 |
 |---|---|
 | **emits** | assistant 文本（或工具调用意图字符串）；长度与 `permission_id` 可观测 |
-| **records（必）** | ① observation：`outbound` contract=`model/complete` payload 含 `user_bytes` + permission；② observation：`external` 同 contract 含 `assistant_bytes` + permission（**摘要，不含全文**）；③ 塌缩 fact：assistant（及 user）全文入 dialogue 文件＝受保护内容字节（[`contract.md`](contract.md) §5） |
+| **records（必）** | ① observation：`outbound` contract=`model/complete` payload 含 `user_bytes` + permission；② observation：`external` 同 contract 含 `assistant_bytes` + permission（**摘要，不含全文**）；③ 塌缩 fact：assistant（及 user）全文入 dialogue 文件＝受保护内容字节（[`contract.md`](../contract.md) §5） |
 | **records（禁）** | 把模型 logits / 厂商 trace 当链真相；用边车 DB 替代 append-only |
 | **投影覆盖** | dialogue 路径进 `contents`；observation 进 verify 计数（`outbound_events` / `external_events`），**不进** `first_difference` 比较域 |
 | **仓内实证** | `complete.rs` 先 `engine.event`×2，再 `append_block`；已知时序倒挂见 contract §5（脚本先于全文）——**归因缺口，不在本表偷修** |
@@ -97,7 +97,7 @@ MCP请求面 ──script/text──► Context worker ──messages──► M
 2. **摘要≠真相**：`assistant_bytes=N` 类 observation **不能**替代 dialogue 文件字节；缺 dialogue fact 时投影 `contents` 不得假装回合完成。  
 3. **编译边界**：CommandCompiler emits 的每条写效应，都能归因到已注册 `StoredEvent` 变体；非法形状在 `admit_compiled` 入口硬失败、不写 denial（F08 已裁）。  
 4. **投影闭合**：仅凭 F06 投影（+ 装回 contents）能续跑该回合之后的**确定性**后缀；不要求重放 model 抽样。  
-5. **三禁**：接缝 records **不**引入分数、胜负、自动选优字段（[`0017`](adr/0017-ab-target.md)）。
+5. **三禁**：接缝 records **不**引入分数、胜负、自动选优字段（[`0017`](../adr/0017-ab-target.md)）。
 
 **设计闭合检查（本文交付）**：主表四段均有 emits/records（必/禁）/投影覆盖；与 `complete`/`mcp`/`projection` 实证对齐；开放冲突外置决策计划。
 

@@ -1,12 +1,12 @@
 # 0045 记录 → 视图 → 操作：投影先行
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
 
 - 状态：接受
 - 日期：2026-11-15
-- 相关：[`0025`](0025-append-only-log-epov.md)（EPOV）· [`0044`](0044-registration-is-a-role.md)（注册＝声明角色）· [`0017`](0017-ab-target.md)（A/B 靶心）· [`0014`](0014-two-arm-trial-slice.md) · [`0043`](0043-reversibility-model-boundary.md) · [`12`](../12-evaluation-criteria.md)（A1）· [`research/warp-factories.md（v3 归档结论版）`](../research/warp-factories.md)
+- 相关：[`0025`](0025-append-only-log-epov.md)（EPOV）· [`0044`](0044-registration-is-a-role.md)（注册＝声明角色）· [`0017`](0017-ab-target.md)（A/B 靶心）· [`0014`](0014-two-arm-trial-slice.md) · [`0043`](0043-reversibility-model-boundary.md) · [`12`](../detail/12-evaluation-criteria.md)（A1）· [`research/warp-factories.md（v3 归档结论版）`](../research/warp-factories.md)
 
-**分化（2026-11-15）**：本文只保留决定与验收。现行机制见 [`../contract.md`](../contract.md)，标准对照与部件接线见 [`../reference-es.md`](../reference-es.md)，未决见 [`../open-questions.md`](../open-questions.md)。原 §8 / §9 节号保留为指针，历史文档对它们的引用仍然有效。
+**分化（2026-11-15）**：本文只保留决定与验收。现行机制见 [`../contract.md`](../contract.md)，标准对照与部件接线见 [`../reference-es.md`](../detail/reference-es.md)，未决见 [`../open-questions.md`](../detail/open-questions.md)。原 §8 / §9 节号保留为指针，历史文档对它们的引用仍然有效。
 
 ## 问题
 
@@ -18,7 +18,7 @@
 
 **决定**：以 append-only 记录为唯一真相、视图 `V = fold(chain)` 纯派生、权限由 `can(op, V)` 判定；[`ADR-0044`](0044-registration-is-a-role.md) 的 `Role`/`Rights` 退化为**入口身份检查**，不再是权限来源；注册条件不必回答「组件属于什么」。三禁仍只在 [`0017`](0017-ab-target.md) 靶心层。
 
-定义表、推论、借 / 不借清单与术语警告见 [`../contract.md`](../contract.md) §1 与 [`../reference-es.md`](../reference-es.md)。**本 ADR 仍是当前结构权威**；历史 ADR 的相关条目以本文为准。
+定义表、推论、借 / 不借清单与术语警告见 [`../contract.md`](../contract.md) §1 与 [`../reference-es.md`](../detail/reference-es.md)。**本 ADR 仍是当前结构权威**；历史 ADR 的相关条目以本文为准。
 
 ### 2. 撤回前一轮骨架
 
@@ -67,14 +67,14 @@
 
 ## 8. 标准抽象对照（已分化）
 
-全文见 [`../reference-es.md`](../reference-es.md) §0–§3。**第 1 节三层不是自创，是 Event Sourcing + CQRS 的标准内核；不需要自己造。只有一格没有标准**——`denial` 入链 + `can(op,V)` 本身作一等投影。最严重的一处同名反义是仓内 `Command` ≈ 标准 Event，**只借结构，不借名词**。本节原写「不借 CQRS 双模型（单机不需要）」，已按 2026-11-15 用户口径修正撤回：CQRS 的单数据存储读写模型分离是 foundational level，本仓写侧 append / 读侧 `fold` 正是该形态；依据见 [`../reference-es.md`](../reference-es.md) §0。
+全文见 [`../reference-es.md`](../detail/reference-es.md) §0–§3。**第 1 节三层不是自创，是 Event Sourcing + CQRS 的标准内核；不需要自己造。只有一格没有标准**——`denial` 入链 + `can(op,V)` 本身作一等投影。最严重的一处同名反义是仓内 `Command` ≈ 标准 Event，**只借结构，不借名词**。本节原写「不借 CQRS 双模型（单机不需要）」，已按 2026-11-15 用户口径修正撤回：CQRS 的单数据存储读写模型分离是 foundational level，本仓写侧 append / 读侧 `fold` 正是该形态；依据见 [`../reference-es.md`](../detail/reference-es.md) §0。
 
 ## 9. 标准 ES 部件 ↔ 仓内组件（已分化）
 
-全文与接线状态表见 [`../reference-es.md`](../reference-es.md) §4。两处判定不变：① `stream` 边界由 compile + SQL 存关系承接，乐观并发零件（`prev_hash` 链、HLC、`order()`）已写好但**尚未接进 append / command 入口**——不是缺部件，是接线；`crates/reassay-sql/{pg,sqlite}.rs` 为用户尚在编写的代码。② 三元（events / views / commands）作**最小词汇表**够，作 ES 结构不够；差的是 stream 边界与 expected-version 两个部件，不是第四元。本节只钉命名与接线状态，不展开实现；`is_reversible`、`clock` 作 base event 等说法不作为定义保留。
+全文与接线状态表见 [`../reference-es.md`](../detail/reference-es.md) §4。两处判定不变：① `stream` 边界由 compile + SQL 存关系承接，乐观并发零件（`prev_hash` 链、HLC、`order()`）已写好但**尚未接进 append / command 入口**——不是缺部件，是接线；`crates/reassay-sql/{pg,sqlite}.rs` 为用户尚在编写的代码。② 三元（events / views / commands）作**最小词汇表**够，作 ES 结构不够；差的是 stream 边界与 expected-version 两个部件，不是第四元。本节只钉命名与接线状态，不展开实现；`is_reversible`、`clock` 作 base event 等说法不作为定义保留。
 
 ## 10. 修正标注
 
 - **0047 修正**：`event` 四类混装，不能统一定义为「不可逆外效应」；等价信息、fold/backtest 分野与时序绑定见 [`0047`](0047-equivalence-and-observation.md)。
-- **0048 / 0049 补充**：本仓当前回测口径、记录形状与塌缩原子化见 [`../contract.md`](../contract.md) §3–§6；语法层 / 准入层 / 事后层重排、形式化验证分工与已知缺口见 [`../contract.md`](../contract.md) §7 与 [`../open-questions.md`](../open-questions.md)。本节只钉命名与接线状态，不因补充而改写。
+- **0048 / 0049 补充**：本仓当前回测口径、记录形状与塌缩原子化见 [`../contract.md`](../contract.md) §3–§6；语法层 / 准入层 / 事后层重排、形式化验证分工与已知缺口见 [`../contract.md`](../contract.md) §7 与 [`../open-questions.md`](../detail/open-questions.md)。本节只钉命名与接线状态，不因补充而改写。
 - **2026-11-15 口径修正（用户）**：ES → **Event Sourcing + CQRS**；撤回「不借 CQRS 双模型（单机不需要）」。§8 结论句已同步，§1 决定与 §5 验收不变。历史 ADR 正文不重写。

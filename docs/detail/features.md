@@ -2,12 +2,12 @@
 
 更新 2026-11-16。本文是**实现设计基线**：feature 清单、BUILD / REUSE / STOP 判定、模块与子任务。
 
-- **排序不在这里**——只在 [`02-priority.md`](02-priority.md)；本文不排期、不解冻。
-- **机制真相不在这里**——只在 [`contract.md`](contract.md)；本文用**能力语言**描述可观测行为，不引用现有代码符号、类名或文件路径。
-- **决定不在这里**——只在 [`adr/`](adr/README.md)；本文不新增技术决定。
+- **排序不在这里**——只在 [`02-priority.md`](../02-priority.md)；本文不排期、不解冻。
+- **机制真相不在这里**——只在 [`contract.md`](../contract.md)；本文用**能力语言**描述可观测行为，不引用现有代码符号、类名或文件路径。
+- **决定不在这里**——只在 [`adr/`](../README.md)；本文不新增技术决定。
 - **设计顺序**：§1–§4 完全无视现有代码，只从目标与 `research/` 推导；**§5 是最后一步**才回头对照已有实现；**§2.5 仅在设计闭合后**对下一刀做 BUILD/REUSE 举证，并允许单向查看 §5 复用候选。
-- 参考库使用规则见 [`../research/README.md`](../research/README.md)：参考库只出现在「我们从中参照了什么」，不出现在「我们的结构是什么」。
-- 设计期进度见 [`../ROADMAP.md`](../ROADMAP.md)；Goal↔参考对位见 [`research/goal-industry-alignment.md`](research/goal-industry-alignment.md)。
+- 参考库使用规则见 [`../research/README.md`](../README.md)：参考库只出现在「我们从中参照了什么」，不出现在「我们的结构是什么」。
+- 设计期进度见 [`../ROADMAP.md`](../../ROADMAP.md)；Goal↔参考对位见 [`research/goal-industry-alignment.md`](../research/goal-industry-alignment.md)。
 
 ## 0. 使用规则（开发与测试共用这一套）
 
@@ -16,7 +16,7 @@
 3. **验收判据唯一且可证伪**：不用「看起来能跑」「大致一致」代替逐字节 / 严格相等的判据。
 4. **面单调**：feature 只增必要项；§2.4 STOP 清单里的能力不得借「框架」之名回潮。
 5. **开发与测试同粒度**：每条 feature 至少一条正向用例 + 一条反例用例（拒绝 / 篡改 / 不可比 / 撤销失败），判据取自同一行「可证伪验收」。
-6. 本文是设计基线，不是进度；进度只在 [`../ROADMAP.md`](../ROADMAP.md)。
+6. 本文是设计基线，不是进度；进度只在 [`../ROADMAP.md`](../../ROADMAP.md)。
 
 ## 1. Feature 清单（18 项，能力语言）
 
@@ -64,7 +64,7 @@
 
 **「可 A/B」的边界**：指 task 作为**比较单元的形状**，不是解封 A/B。`02-priority.md` 的策略性冻结与 `S5 → S10` 闸门不变。
 
-**机制未给全，本条不替用户编协议**：检查点声明的载体与格式、检查点的粒度、「全脚本」的枚举口径、task 与 [`open-questions.md`](open-questions.md) B1（另一条臂的 stored-event 序列如何引用为链上对象）的最终关系，均登记为 [`open-questions.md`](open-questions.md) G 组。F15 只固定**可观测行为与判据**，不固定 wire 形状。F15 也**不是** [`0015`](adr/0015-build-or-reuse.md) STOP 里的 *feature manifest*：后者是功能清单元数据，前者是被注册 task 的链上对象与其检查点存在性校验；§2.4 的 STOP 不因此松动。
+**机制未给全，本条不替用户编协议**：检查点声明的载体与格式、检查点的粒度、「全脚本」的枚举口径、task 与 [`open-questions.md`](open-questions.md) B1（另一条臂的 stored-event 序列如何引用为链上对象）的最终关系，均登记为 [`open-questions.md`](open-questions.md) G 组。F15 只固定**可观测行为与判据**，不固定 wire 形状。F15 也**不是** [`0015`](../adr/0015-build-or-reuse.md) STOP 里的 *feature manifest*：后者是功能清单元数据，前者是被注册 task 的链上对象与其检查点存在性校验；§2.4 的 STOP 不因此松动。
 
 ### 1.6 三视图（桌面 fold；0038 已对本目标解封）
 
@@ -84,21 +84,21 @@
 
 ### 2.1 判据
 
-沿用 [`0015`](adr/0015-build-or-reuse.md) 与 [`12-evaluation-criteria.md`](12-evaluation-criteria.md) 的 A1：**默认不建**；BUILD 须举证「现成能力守不住哪条限制」。REUSE＝只借格式 / 契约 / 单向导入，不引入第二运行时；STOP＝Non-goals、面单调、冻结。证据等级沿用 `research/README.md`：一手（官方规范 / 源码 / 项目内决定）优先。
+沿用 [`0015`](../adr/0015-build-or-reuse.md) 与 [`12-evaluation-criteria.md`](12-evaluation-criteria.md) 的 A1：**默认不建**；BUILD 须举证「现成能力守不住哪条限制」。REUSE＝只借格式 / 契约 / 单向导入，不引入第二运行时；STOP＝Non-goals、面单调、冻结。证据等级沿用 `research/README.md`：一手（官方规范 / 源码 / 项目内决定）优先。
 
 ### 2.2 REUSE（借什么、只借到哪、不借什么）
 
 | 借什么 | 一手来源 | 只借到哪 | 不借什么 |
 |---|---|---|---|
 | **Event Sourcing + CQRS 标准内核** | [Fowler 2005](https://martinfowler.com/eaaDev/EventSourcing.html)（`warp-factories.md` 一手源索引）；[Microsoft Learn, CQRS pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs)（*separate models in a single data store*＝foundational level；*event store is the write model and the single source of truth*） | `fold/apply`、视图可丢可重建、revision＝起点 seal、expected-version 乐观并发、difference 形式事件才能反转；**CQRS 读写职责分离**（写侧 append / 读侧纯派生投影 / 多个 read model） | Aggregate / Saga / Process Manager、读写库物理分离 + 消息中间件、CloudEvents 信封（只是信封，不定义 append-only/fold/revision）。**「不借 CQRS」已撤回**（2026-11-15 用户口径修正，见 [`reference-es.md`](reference-es.md) §0） |
-| append-only 日志即恢复源；逐步状态哈希链 | Penguin Trace JSONL（[`penguin-harness.md`](research/penguin-harness.md)）；TigerBeetle 逐步状态哈希链（`warp-factories.md` §方法论） | 日志形状、校验与评分彻底分离 | AMSP/SSE 第二协议、客户端、把校验做成打分 |
+| append-only 日志即恢复源；逐步状态哈希链 | Penguin Trace JSONL（[`penguin-harness.md`](../research/penguin-harness.md)）；TigerBeetle 逐步状态哈希链（`warp-factories.md` §方法论） | 日志形状、校验与评分彻底分离 | AMSP/SSE 第二协议、客户端、把校验做成打分 |
 | 面纯渲染、三界（人 / 模型 / 环境）、错误与拒绝入流、进化不动核 | Penguin（同上） | 契约形状 | Electron / TS / 整仓 SDK / RSI 全家桶 / 多用户 Server 核心交付 |
-| 小摘要注入 + 检索式记忆 | Anthropic 25 KB / 200 行、Codex 2 500 tokens（[`04c-memory-survey.md`](04c-memory-survey.md)） | 「注入层必须小到能量出遵守度」 | 后台整理时重置历史、无逐条版本（本仓记忆写入＝可逆 stored event、旧版本留链） |
-| 库内耐久 / 运维备份 / 执行围栏 / staging≠commit | [`0032`](adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md)：DB WAL、FS 快照、OS sandbox、YoloFS | 各自局部用途 | **不可**当真相层：WAL 无正逆语义、快照非 stored-event 级、sandbox 不替代鉴权、YoloFS 内核＝第二运行时 |
+| 小摘要注入 + 检索式记忆 | Anthropic 25 KB / 200 行、Codex 2 500 tokens（[`04c-memory-survey.md`](../archive/04c-memory-survey.md)） | 「注入层必须小到能量出遵守度」 | 后台整理时重置历史、无逐条版本（本仓记忆写入＝可逆 stored event、旧版本留链） |
+| 库内耐久 / 运维备份 / 执行围栏 / staging≠commit | [`0032`](../adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md)：DB WAL、FS 快照、OS sandbox、YoloFS | 各自局部用途 | **不可**当真相层：WAL 无正逆语义、快照非 stored-event 级、sandbox 不替代鉴权、YoloFS 内核＝第二运行时 |
 | 路径比较方法论 | `warp-factories.md` §方法论：A/A fidelity（[arXiv:2611.05650](https://arxiv.org/abs/2611.05650) 24/24）、OPE support + PDIS 前缀截断、mSPRT / confidence sequence、TOST、CTA（[arXiv:2605.11946](https://arxiv.org/abs/2605.11946)） | 冻结规则、段间不重叠、自定停时、「在预登记 Δ 下等效」的表述、结果维度无信息时看过程维度 | 优化环节 / 打分 / 选优 / leaderboard / 自动写回 |
 | 外部工具本身 | `git` / `cargo` / `go` / `node` / `python` / `java` / `curl` / `start`（[`02b`](02b-t0b-external-tools.md)） | 作为**被观察的外部效果**，差异重表达成受限原语 | 不让外部进程直接写受保护内容；不把其产物当真相 |
 
-**参考库使用纪律**（[`../research/README.md`](../research/README.md)）：曾经把参考库的包层次拼成「我们的结构」，**已作废**；本轮模块划分（§3）不以任何参考库的包结构为模板。
+**参考库使用纪律**（[`../research/README.md`](../README.md)）：曾经把参考库的包层次拼成「我们的结构」，**已作废**；本轮模块划分（§3）不以任何参考库的包结构为模板。
 
 ### 2.3 BUILD（必须自建，写清「现成为什么不够」）
 
@@ -124,18 +124,18 @@
 
 | 不做 | 依据 |
 |---|---|
-| 评分 / 胜负 / 自动选优 / router / self-improvement PR | [`0017`](adr/0017-ab-target.md) 三禁；`warp-factories.md` 四项相反 |
-| 第二运行时：YoloFS 内核模块、TS / Electron、AMSP / MMSP 第二协议、多语言端口 | [`0015`](adr/0015-build-or-reuse.md)、[`0032`](adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md)、[`0006`](adr/0006-rust.md) |
-| 以 DB WAL 当真相、以 FS 快照当 stored-event 级回退、以「进了 sandbox」代替鉴权 | [`0032`](adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md) 明确 STOP |
-| 旧渲染层恢复（`40ea10b`）、控制平面 / K8s / 多租户 | 0038：旧层不恢复；新三视图已解封为 F16–F18；[`00-goal.md`](00-goal.md) Non-goals 2/3 |
-| 多设备 / 携带云端（第 4 类）——**不排期且不预留接口** | [`00-goal.md`](00-goal.md) Non-goal 11；[`contract.md`](contract.md) §8 |
-| diff/trace 仪表盘、跨框架 schema、编排 / HITL、VM fork、第二对象库、feature manifest | [`0015`](adr/0015-build-or-reuse.md) STOP |
-| 程序级回测（重新执行程序、判程序等价性） | [`0047`](adr/0047-equivalence-and-observation.md)：程序等价性不可判定，本仓回测单位是 stored event |
+| 评分 / 胜负 / 自动选优 / router / self-improvement PR | [`0017`](../adr/0017-ab-target.md) 三禁；`warp-factories.md` 四项相反 |
+| 第二运行时：YoloFS 内核模块、TS / Electron、AMSP / MMSP 第二协议、多语言端口 | [`0015`](../adr/0015-build-or-reuse.md)、[`0032`](../adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md)、[`0006`](../adr/0006-rust.md) |
+| 以 DB WAL 当真相、以 FS 快照当 stored-event 级回退、以「进了 sandbox」代替鉴权 | [`0032`](../adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md) 明确 STOP |
+| 旧渲染层恢复（`40ea10b`）、控制平面 / K8s / 多租户 | 0038：旧层不恢复；新三视图已解封为 F16–F18；[`00-goal.md`](../00-goal.md) Non-goals 2/3 |
+| 多设备 / 携带云端（第 4 类）——**不排期且不预留接口** | [`00-goal.md`](../00-goal.md) Non-goal 11；[`contract.md`](../contract.md) §8 |
+| diff/trace 仪表盘、跨框架 schema、编排 / HITL、VM fork、第二对象库、feature manifest | [`0015`](../adr/0015-build-or-reuse.md) STOP |
+| 程序级回测（重新执行程序、判程序等价性） | [`0047`](../adr/0047-equivalence-and-observation.md)：程序等价性不可判定，本仓回测单位是 stored event |
 | 把 cost 归因写进记录链 | 本仓记录服务逻辑回放，不服务成本归因 |
 
 ### 2.5 设计闭合后：下一刀 BUILD / REUSE（2026-11-16）
 
-前置：[`02-priority.md`](02-priority.md) §设计闭合已确认下一刀＝**F06 / S5 / B4**（只读投影 + 冷启动续跑）。业界对位见 [`research/goal-industry-alignment.md`](research/goal-industry-alignment.md)。**本小节不得反向改写 §1–§4**；§5 盘点仅作复用候选输入。
+前置：[`02-priority.md`](../02-priority.md) §设计闭合已确认下一刀＝**F06 / S5 / B4**（只读投影 + 冷启动续跑）。业界对位见 [`research/goal-industry-alignment.md`](../research/goal-industry-alignment.md)。**本小节不得反向改写 §1–§4**；§5 盘点仅作复用候选输入。
 
 #### 判定
 
@@ -144,7 +144,7 @@
 | **F06 / B4 只读投影 + 冷启动续跑** | **BUILD（已交付 2026-11-16）** | Warp 起点绑专有 control plane；Kitaru 从顶重跑；Shadow 未产品化；Rewind 单变量调试；无一交付「只用四字段投影续跑且最终受保护内容 逐字节相同」 | 业界只借 ES+CQRS 的 read model / `fold` 形态与 revision＝seal 思路（见 §2.2）；仓内复用 `reconstruct_world_through` / `verify` 夹具 | 本刀不接 Engine 权限门；不做渲染；不做 A/B；投影**不是**比较器 |
 | **F07 / B10 可复原/不可比** | **BUILD（已交付 2026-11-16）** | 现成比较器给分数或相似度；Warp support 违例只是方法论 | 复用 F06 四字段投影；不借 scorer | 不替代 `first_difference`；不补全；不近似 |
 | F08 `admit_compiled` | **BUILD（已交付）** | 语法硬失败须入口拒且不写 denial；无现成编译门 | 不借第二解析器 | 不改 0016 运行期 denial |
-| F09 path×op 预设 + 写路径挂载 | **BUILD（已交付）** | 表在 [`src/acl.rs`](../src/acl.rs)；门在 `machine`／`Caps.permission_id`（默认 root） | 不借外部 IAM | 完整 `can(op,V)` 接 Engine／投影仍延后 |
+| F09 path×op 预设 + 写路径挂载 | **BUILD（已交付）** | 表在 [`src/acl.rs`](../../src/acl.rs)；门在 `machine`／`Caps.permission_id`（默认 root） | 不借外部 IAM | 完整 `can(op,V)` 接 Engine／投影仍延后 |
 | F09 `can(op,V)` 接入口 | 延后 | 0045 §4：权限本轮不接运行时 | — | 投影只输出可判/不可判 |
 | F12–F14 / B6–B7 | **冻结** | — | — | `S5 → S10` 闸门；投影验收前不动 |
 | F15 / B11 | 组装松已裁；实现 STOP | — | — | wire 在 open-questions G 组；不解封 A/B |
@@ -210,13 +210,13 @@
 | **S11** 框架门禁 | M6 | 全部 | — | 每条 feature 有 ID、验收判据、对应正反用例；**无 ID 的代码不算交付** |
 | **S12** task 注册与检查点校验（**待开发**） | M6（形状 M1） | F15 | S1 | 三条判据各有正反用例：声明/实际不一致必须失败并列出缺失项；appendonly 破坏被检出；保护域外脚本被列出；**无 ID 的代码不算交付** |
 
-**闸门**：`S5 → S10` 是硬依赖——**先投影，再分叉**。S10 在 S5 通过冷启动续跑验收前**冻结**；A/B 解封另需接缝形状覆盖 `emits/records` 且连续不破（设计表 [`seam-three-blocks.md`](seam-three-blocks.md)；见 [`02-priority.md`](02-priority.md)）。本文只给依赖关系，**不排期、不解冻**。
+**闸门**：`S5 → S10` 是硬依赖——**先投影，再分叉**。S10 在 S5 通过冷启动续跑验收前**冻结**；A/B 解封另需接缝形状覆盖 `emits/records` 且连续不破（设计表 [`seam-three-blocks.md`](seam-three-blocks.md)；见 [`02-priority.md`](../02-priority.md)）。本文只给依赖关系，**不排期、不解冻**。
 
 **开发与测试的接线**：子任务 ID 只用于派发；验收一律回到 feature ID。新增能力时先改 §1 加一行 feature（含可证伪验收），再在 §4 挂到子任务，最后补测试；顺序不可反。
 
 ## 5. 已建对照（阶段 4：最后才看代码）
 
-**一次性盘点快照**（2026-11-15；独立只读检索 `src/` `crates/` `tests/` `scripts/` `data/`，未运行构建 / 测试）。**不持续更新**，进度仍只在 [`../ROADMAP.md`](../ROADMAP.md)。状态口径：已实现＝有明确代码路径且有可执行测试；部分＝主体在、缺关键一格；未实现＝全域检索无命中；冻结＝设计已冻结，非能力缺口。
+**一次性盘点快照**（2026-11-15；独立只读检索 `src/` `crates/` `tests/` `scripts/` `data/`，未运行构建 / 测试）。**不持续更新**，进度仍只在 [`../ROADMAP.md`](../../ROADMAP.md)。状态口径：已实现＝有明确代码路径且有可执行测试；部分＝主体在、缺关键一格；未实现＝全域检索无命中；冻结＝设计已冻结，非能力缺口。
 
 ### 5.1 Feature 状态
 
@@ -227,8 +227,8 @@
 | F03 | 已实现 | 拒绝入链、受保护内容不变；有拒绝被记录的对抗测试 |
 | F04 | **部分** | 读入链、事件重放只计数已在；缺「外部观察只记摘要且不重跑副作用」的验收 |
 | F05 | 已实现 | 每次从链重建受保护内容、视图不落状态；有前缀重放等价测试 |
-| **F06** | **已实现**（2026-11-16） | `reassay model` / `--json`；四字段 + 无逆元静态清单；[`tests/projection_cold_start.rs`](../tests/projection_cold_start.rs) 冷启动续跑 |
-| F07 | **已实现**（2026-11-16） | `projection::compare` + `reassay compare`；[`tests/projection_compare.rs`](../tests/projection_compare.rs) |
+| **F06** | **已实现**（2026-11-16） | `reassay model` / `--json`；四字段 + 无逆元静态清单；[`tests/projection_cold_start.rs`](../../tests/projection_cold_start.rs) 冷启动续跑 |
+| F07 | **已实现**（2026-11-16） | `projection::compare` + `reassay compare`；[`tests/projection_compare.rs`](../../tests/projection_compare.rs) |
 | F08 | **部分** | 动词白名单与原语替换已在；但替换发生在**执行期**、非法形状仍落拒绝记录，与「不可表达且不产生拒绝记录」的验收不符 |
 | F09 | 未实现 | 全仓无对视图的纯函数判定；现有是静态能力表 + 运行时门禁 |
 | F10 | 已实现 | 影子差异合并、派生面排除；有「构建产物不进受保护内容」的测试 |
@@ -261,13 +261,13 @@
 ### 5.3 四条要点
 
 1. **F06 ＝ B4 已于 2026-11-16 建完**（`src/projection.rs` + `model` CLI + 冷启动续跑）。仍勿与 `crates/reassay-model` 边车（定价 / 补全 / 工具 CLI）混淆——那不是投影。
-2. **三处「部分」是同一类缺口，不是三个 bug**（盘点当时口径）：B1 缺前像绑 `fold(tip)`；B8 缺「语法层不可表达 ⇒ 不产生拒绝记录」；B2 缺跨 FS/SQL 统一协议（[`0032`](adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md)）。**盘点后用户裁**：B1／B2 tip 断言 → **STOP**（信任 OS）；B8／F08 → `admit_compiled` 已 BUILD（不写 denial）。权威见 [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)；本快照表行不重盘。
-3. **F09**：盘点时零命中；之后 **path×op 预设**已 BUILD（`src/acl.rs`）；完整 `can(op,V)` 接 Engine 仍延后。F14 仍零命中。F07 本刀推进（[`0046`](adr/0046-three-views.md) 未决④）。
+2. **三处「部分」是同一类缺口，不是三个 bug**（盘点当时口径）：B1 缺前像绑 `fold(tip)`；B8 缺「语法层不可表达 ⇒ 不产生拒绝记录」；B2 缺跨 FS/SQL 统一协议（[`0032`](../adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md)）。**盘点后用户裁**：B1／B2 tip 断言 → **STOP**（信任 OS）；B8／F08 → `admit_compiled` 已 BUILD（不写 denial）。权威见 [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)；本快照表行不重盘。
+3. **F09**：盘点时零命中；之后 **path×op 预设**已 BUILD（`src/acl.rs`）；完整 `can(op,V)` 接 Engine 仍延后。F14 仍零命中。F07 本刀推进（[`0046`](../adr/0046-three-views.md) 未决④）。
 4. **0015 判定的两块 BUILD 只完成一块**：首差（B5）已建且带性质测试；两臂框架（B6）只到「部分」，缺 A/A 忠实基线。
 
 ### 5.4 盘点结论的使用边界
 
 - **不回写 §1–§4**：设计在前、现状在后，看完现状也**不因已有代码改设计**——这正是「开放方面完全无视现有代码」的纪律，避免被现状锚定。**该约束只针对盘点结果**；用户新需求带来的设计变更（本轮 F15 / B11 / S12 与 ES+CQRS 口径修正）走「先登记 feature 再派生子任务」的正路，不属于被现状锚定，也不改动本快照的计数与结论。
-- **不重排、不解冻**：排序仍只在 [`02-priority.md`](02-priority.md)；`S5 → S10` 闸门不因盘点结果变动。
+- **不重排、不解冻**：排序仍只在 [`02-priority.md`](../02-priority.md)；`S5 → S10` 闸门不因盘点结果变动。
 - 盘点只用于两件事：① 识别**哪些不用再建**（F01/F02/F03/F05/F10/F13 与 B5）；② 定位子任务的真实工作量落在 **S5（F06/B4）、S6（F07/B10）、S7 的语法层缺口、S9（F11/B9）、S10（F12/F14/B6/B7）**。
 - 已建项**不是免测**：按 §0 第 5 条，每条 feature 的正反用例仍须按 ID 对齐；已有代码若无对应 feature ID 的测试，归入 M6 补齐项。
