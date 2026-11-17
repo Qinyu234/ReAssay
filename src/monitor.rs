@@ -359,6 +359,37 @@ mod tests {
         fs::remove_dir_all(state).unwrap();
     }
 
+    /// F04：外部观察只入链。回放消费同一条摘要，不得把它当指令重跑副作用。
+    #[test]
+    fn green_observation_replays_without_side_effects() {
+        let (dir, state) = temp_dirs();
+        let workspace = FsWorkspace::open(&dir).unwrap();
+        let mut monitor = Monitor::open(&state).unwrap();
+
+        let before = workspace.snapshot().unwrap();
+        monitor
+            .event(EventKind::External, "probe/1", "side-effect.txt")
+            .unwrap();
+        assert_eq!(workspace.snapshot().unwrap(), before);
+
+        let command = StoredEvent::redirect("a.txt", b"one".to_vec());
+        let inverse = command.inverse(&workspace).unwrap();
+        command.apply(&workspace).unwrap();
+        monitor.instruction(&command, &inverse).unwrap();
+
+        let replayed = replay_internal_state(&monitor, &workspace).unwrap();
+        assert!(replayed.matched);
+        assert_eq!(replayed.instructions, 1);
+        assert_eq!(replayed.external_events, 1);
+
+        let world = reconstruct_path_bytes_through(&monitor, None).unwrap();
+        assert_eq!(world.get("a.txt"), Some(&b"one".to_vec()));
+        assert!(!world.contains_key("side-effect.txt"));
+
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(state).unwrap();
+    }
+
     #[test]
     fn event_envelope_keeps_contract_version() {
         let (_dir, state) = temp_dirs();

@@ -24,6 +24,19 @@ $env:TEMP = Join-Path $root 'target\_tmp'
 $env:TMP = $env:TEMP
 New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
 
+# WorkBuddy 会话会往 NODE_OPTIONS 注入 --require="<路径>"；NODE_OPTIONS 不经过
+# shell 解析，引号会被 node 当成文件名的一部分，导致所有 node 测试伪红。
+# 这一项属于宿主沙箱钩子，不属于被测世界；质量门里剔除它，其余参数保留。
+if ($env:NODE_OPTIONS) {
+    $kept = @()
+    foreach ($part in ($env:NODE_OPTIONS -split '\s+')) {
+        if ($part -like '--require=*') { continue }
+        $kept += $part
+    }
+    if ($kept.Count -gt 0) { $env:NODE_OPTIONS = $kept -join ' ' }
+    else { Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue }
+}
+
 $failures = New-Object System.Collections.Generic.List[string]
 
 function Step {
@@ -94,6 +107,22 @@ Step 'test (projection cold-start)' {
 Step 'test (projection compare)' {
     # F07：可复原 / 不可比；缺字段列清单，不近似。
     if (Test-Path 'tests\projection_compare.rs') { cargo test --test projection_compare --quiet }
+}
+Step 'test (roadmap scheduled)' {
+    # 原排期中三项的验收：objects-grep / tool_map / 影子增量。
+    if (Test-Path 'tests\roadmap_scheduled.rs') { cargo test --test roadmap_scheduled --quiet }
+}
+Step 'test (min work scenario)' {
+    # 最小工作情景：memory / command 薄面与 C++ 禁令。
+    if (Test-Path 'tests\min_work_scenario.rs') { cargo test --test min_work_scenario --quiet }
+}
+Step 'test (polyglot lang tasks)' {
+    # 5×2 单语言夹具：每语 sweet + agent 四工具构建。
+    if (Test-Path 'tests\polyglot_lang_tasks.rs') { cargo test --test polyglot_lang_tasks --quiet }
+}
+Step 'test (secret kernel)' {
+    # 密文过渡门：Capability::Confidential 与过程替换。
+    if (Test-Path 'tests\secret_kernel.rs') { cargo test --test secret_kernel --quiet }
 }
 
 if ($Full) {

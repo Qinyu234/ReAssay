@@ -106,7 +106,13 @@ mod tests {
             for ent in rd.flatten() {
                 let p = ent.path();
                 let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                if name == "target" || name == ".git" || name == "node_modules" {
+                // research/* 是 gitignore 的外部参考，不是本项目源码；
+                // 其余点目录也是本机运行期状态，不纳入「仓库不得有 cpp」的判定。
+                if name.starts_with('.')
+                    || name == "target"
+                    || name == "research"
+                    || name == "node_modules"
+                {
                     continue;
                 }
                 if p.is_dir() {
