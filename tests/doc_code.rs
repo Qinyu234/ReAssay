@@ -105,6 +105,43 @@ fn links(text: &str) -> Vec<String> {
     out
 }
 
+// ------------------------------------------------------------ 活跃层大小
+
+/// 活跃层＝仓库根 `README.md` / `ROADMAP.md` + `docs/` 一层的 md。
+///
+/// 规则：活跃文档 ≤4096 字节。超限说明它已经装不下"index"的职责了——
+/// 信号被稀释（读者要先翻完半篇才发现入口在哪），此时应把正文下沉到
+/// `docs/detail/`，一层只留导航与核心判断。
+#[test]
+fn active_docs_stay_under_four_kilobytes() {
+    const LIMIT: u64 = 4096;
+    let mut active = vec![root().join("README.md"), root().join("ROADMAP.md")];
+    for entry in std::fs::read_dir(root().join("docs")).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_file() && path.extension().map(|ext| ext == "md").unwrap_or(false) {
+            active.push(path);
+        }
+    }
+    let mut over = Vec::new();
+    for path in active {
+        if !path.exists() {
+            continue;
+        }
+        let size = std::fs::metadata(&path).unwrap().len();
+        if size > LIMIT {
+            over.push(format!(
+                "{}: {size}B",
+                path.strip_prefix(root()).unwrap().display()
+            ));
+        }
+    }
+    assert!(
+        over.is_empty(),
+        "active docs over {LIMIT} bytes (demote content to docs/detail/):\n{}",
+        over.join("\n")
+    );
+}
+
 // ------------------------------------------------------------ ADR
 
 #[test]
