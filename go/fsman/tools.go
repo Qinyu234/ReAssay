@@ -32,11 +32,20 @@ func (m *Manager) Write(path, content string) Reply {
 
 	m.rw.Lock()
 	group := newGroup()
-	op := world.Op{Kind: world.KindRedirect, Path: path, Content: bytes}
-	pair, err := applyOp(m.world, op)
+	err := m.chain.Begin("write " + path)
 	var record world.Record
+	changed := false
 	if err == nil {
-		record, err = m.chain.AppendAtom("write "+path, group, 1, []world.Pair{pair})
+		op := world.Op{Kind: world.KindRedirect, Path: path, Content: bytes}
+		var pair world.Pair
+		pair, err = applyOp(m.world, op)
+		changed = err == nil
+		if err == nil {
+			record, err = m.chain.AppendAtom("write "+path, group, 1, []world.Pair{pair})
+		}
+	}
+	if err == nil || !changed {
+		m.chain.End()
 	}
 	m.rw.Unlock()
 	m.finishWrite()
@@ -77,12 +86,20 @@ func (m *Manager) Edit(path, old, new string) Reply {
 	}
 	group := newGroup()
 	var record world.Record
+	changed := false
+	if err == nil {
+		err = m.chain.Begin("edit " + path)
+	}
 	if err == nil {
 		op := world.Op{Kind: world.KindRedirect, Path: path, Content: []byte(strings.Replace(current, old, new, 1))}
 		var pair world.Pair
 		pair, err = applyOp(m.world, op)
+		changed = err == nil
 		if err == nil {
 			record, err = m.chain.AppendAtom("edit "+path, group, 1, []world.Pair{pair})
+		}
+		if err == nil || !changed {
+			m.chain.End()
 		}
 	}
 	m.rw.Unlock()

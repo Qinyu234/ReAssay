@@ -180,6 +180,12 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, group string, sta
 	m.waitWrite(ticket)
 
 	m.rw.Lock()
+	if beginErr := m.chain.Begin(atom.Text); beginErr != nil {
+		// 留不下记号就不动世界：宁可拒绝这次写，也不留一个查不出的改动。
+		m.rw.Unlock()
+		m.finishWrite()
+		return atomResult{err: beginErr, cwd: cwd}
+	}
 	text, exit, pairs, next, err := bash.Run(ctx, m.world, atom, cwd)
 	var seq int64
 	var changed []string
@@ -190,6 +196,11 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, group string, sta
 		} else {
 			seq, changed = record.Seq, record.Paths()
 		}
+	}
+	// 入链成功，或一个字节都没动 → 世界是干净的，撤掉记号。
+	// 改了却没入链 → 记号留着，下次开机报出来。
+	if err == nil || len(pairs) == 0 {
+		m.chain.End()
 	}
 	m.rw.Unlock()
 	m.finishWrite()

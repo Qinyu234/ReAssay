@@ -75,6 +75,64 @@ func OpenChain(stateRoot string) (*Chain, error) {
 // Path 是链文件的位置。
 func (c *Chain) Path() string { return c.path }
 
+// Interrupt 是「正在动世界」的记号。
+type Interrupt struct {
+	At  time.Time `json:"at"`
+	Cmd string    `json:"cmd"`
+}
+
+// pendingPath 是记号的位置，和链放一起。
+func (c *Chain) pendingPath() string {
+	return filepath.Join(filepath.Dir(c.path), "pending.json")
+}
+
+// Begin 在真正动世界之前留一个记号。
+//
+// 世界不是事务性的：改文件和入链是两步，中间被杀（断电、OOM、kill）就会
+// 留下一个「改过、但链上没有」的改动——那种改动撤不回来，因为逆元根本没写下来。
+// 这个记号不负责修，只负责让下次开机说得出上次断在哪条命令上。
+//
+// 留不下记号就不许动世界：拒绝一个写，比留下一个查不出的改动强。
+func (c *Chain) Begin(cmd string) error {
+	line, err := json.Marshal(Interrupt{At: time.Now(), Cmd: cmd})
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(c.pendingPath(), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+// End 撤掉记号：世界已经改完并且入链了，或者确认一个字节都没动。
+func (c *Chain) End() error {
+	if err := os.Remove(c.pendingPath()); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// Interrupted 读上次没走完的记号。没有记号时 ok 为 false。
+func (c *Chain) Interrupted() (Interrupt, bool, error) {
+	line, err := os.ReadFile(c.pendingPath())
+	if os.IsNotExist(err) {
+		return Interrupt{}, false, nil
+	}
+	if err != nil {
+		return Interrupt{}, false, err
+	}
+	var interrupt Interrupt
+	if err := json.Unmarshal(line, &interrupt); err != nil {
+		return Interrupt{}, false, fmt.Errorf("pending.json: %w", err)
+	}
+	return interrupt, true, nil
+}
+
 // Append 追加一条记录，返回带 seq 的那一行。一次写入 + fsync。
 func (c *Chain) Append(cmd string, pairs []Pair) (Record, error) {
 	return c.appendRecord(cmd, "", 0, "", pairs)
@@ -207,11 +265,15 @@ func (c *Chain) UndoN(w *World, count int) (Record, error) {
 		return Record{}, fmt.Errorf("只能撤销 1 到 %d 条，收到 %d", len(records), count)
 	}
 	undone := records[len(records)-count:]
+	if err := c.Begin(fmt.Sprintf("undo %d", count)); err != nil {
+		return Record{}, err
+	}
 	pairs := make([]Pair, 0, count)
 	for index := len(undone) - 1; index >= 0; index-- {
 		record := undone[index]
 		for pair := len(record.Pairs) - 1; pair >= 0; pair-- {
 			if err := record.Pairs[pair].Inverse.Apply(w); err != nil {
+				// 记号留着：世界现在停在一半。
 				return Record{}, fmt.Errorf("撤销 %s 失败：%w", record.Cmd, err)
 			}
 			pairs = append(pairs, Pair{
@@ -220,5 +282,9 @@ func (c *Chain) UndoN(w *World, count int) (Record, error) {
 			})
 		}
 	}
-	return c.appendRecord(fmt.Sprintf("undo %d", count), "", 0, KindUndo, pairs)
+	record, err := c.appendRecord(fmt.Sprintf("undo %d", count), "", 0, KindUndo, pairs)
+	if err != nil {
+		return Record{}, err
+	}
+	return record, c.End()
 }

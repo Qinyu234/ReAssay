@@ -105,7 +105,11 @@ func main() {
 		if tailErr != nil {
 			fail("读不了链尾：" + tailErr.Error())
 		}
-		notice = rollbackNotice(tail, ok, session.LastFsSeq())
+		interrupt, interrupted, interruptErr := chain.Interrupted()
+		if interruptErr != nil {
+			fail("读不了中断记号：" + interruptErr.Error())
+		}
+		notice = strings.Join(notices(tail, ok, session.LastFsSeq(), interrupt, interrupted), "\n")
 		if notice != "" {
 			if appendErr := session.Append(store.Event{Type: "notice", Dir: "out", Content: notice}); appendErr != nil {
 				fail("写不进会话：" + appendErr.Error())
@@ -298,6 +302,18 @@ func firstLine(s string) string {
 	return s
 }
 
+// notices 是这一轮要告诉模型的「环境变了」。
+func notices(tail world.Record, ok bool, lastFs int64, interrupt world.Interrupt, interrupted bool) []string {
+	var out []string
+	if text := rollbackNotice(tail, ok, lastFs); text != "" {
+		out = append(out, text)
+	}
+	if text := interruptNotice(interrupt, interrupted); text != "" {
+		out = append(out, text)
+	}
+	return out
+}
+
 // rollbackNotice 判断链尾是否是一次「比会话最后一次写入还新」的撤销。
 // 返回空串表示不用通知。
 func rollbackNotice(tail world.Record, ok bool, lastFs int64) string {
@@ -305,6 +321,19 @@ func rollbackNotice(tail world.Record, ok bool, lastFs int64) string {
 		return ""
 	}
 	return fmt.Sprintf("世界在会话之后被回退过（链尾 #%d 是一次撤销）；不要假定上次改动还在。", tail.Seq)
+}
+
+// interruptNotice 是留给「改了但没入链」那个洞的：世界不是事务性的，
+// 执行和入链之间被杀，就会有一条改动链上查不到，也就撤不回来。
+//
+// 记号在下一次成功写入时自己消失，所以这条提示只出现一次。
+func interruptNotice(interrupt world.Interrupt, interrupted bool) string {
+	if !interrupted {
+		return ""
+	}
+	return fmt.Sprintf(
+		"上一次执行没走完就被打断了（%s，命令：%s）。世界可能已被改动而链上没有记录，那种改动撤不回来；先核对文件再动手。",
+		interrupt.At.Format("01-02 15:04"), interrupt.Cmd)
 }
 
 // atomNote 把一次调用压成一行给人看：退出码、耗时、拆了几段、落在链的哪一条。
