@@ -1,39 +1,32 @@
 # ROADMAP
 
-Updated 2026-11-19. **Feature ordering in [`02-priority.md`](docs/02-priority.md)**; progress here, history in [`roadmap-history`](docs/detail/roadmap-history.md). Rules in [`requirements/`](docs/requirements/README.md) ([P01] [P15] [R20]).
+2026-11-20。**这里没有日期，也没有功能清单。** 顺序只由承诺与限制决定，见 [`docs/00-intent.md`](docs/00-intent.md)。
 
-## Current
+## 现在
 
-- **All docs FRETish** (2026-11-19): rules in the [P table](docs/requirements/project.md) (P01–P17); active docs hold descriptions + `[P##]` pointers only ([P13]); acceptance `tests/doc_code.rs`, `tests/scope.rs`.
-- **Desktop delivered, alpha channel packaged** (2026-11-16): `desktop/` Tauri shell, Edit / Assay / Brief per [`views.md`](docs/views.md); `pwsh -File scripts/dist.ps1` → `dist/<channel>/reassay.cmd` (GUI + kernel CLI + manifest, gitignored); NSIS bundle from `desktop/`.
-- **Three-block seam table (design)**: [`seam-three-blocks.md`](docs/detail/seam-three-blocks.md) — four-segment `emits/records` + falsifiable "no continuity break"; A/B **still frozen** (design ≠ acceptance).
-- **Minimal work scenario**: 5×2 single-language (one home cell per language + agent four tools) plus a dev session (break → no output → fix → output → `undo`); `fixtures/lang-tasks/`, `tests/cli_development.rs`. Mixed/C ABI, model streaming/truncation deferred.
-- **F06 / F07**: projection slices + recoverable/incomparable; design in [`features-build-reuse`](docs/detail/features-build-reuse.md) §2.5.
-- **F19 first cut** (2026-11-18): `user_id` → `u64`, one `acl/<u64>` per user, kernel-issued ids, revoke = `undo`, zeroing/elevation, actor and HLC into the chain; acceptance `tests/permission_table.rs`. **Not done**: SQL side `user_id`, interface auto-registration, `denial` carrying the actor.
-- **FRET pipeline into the agent** (2026-11-19): controlled vocabulary, semantic export, 10 monitors; `req formalize|record|status|check --record`, requirements and verdicts into the chain ([F20](docs/features/F20-requirement-ledger.md)), self-check [R20]; [`research/fret-pipeline`](docs/research/fret-pipeline.md).
-- **Features wiki** (2026-11-18): 31 entries one page each → [`docs/features/`](docs/features/README.md); BUILD/REUSE/STOP split in `features-build-reuse`, `doc_code` checks the graph.
+文档状态。实现已擦除，完整代码在 git tag `pre-erase`（commit `93312b1`），只作证据，不再维护。
 
-## Scheduled
+## 重写的唯一顺序
 
-Empty—F09 mount delivered; open items: [`open-questions`](docs/detail/open-questions.md).
+按承诺表的限制深度来，不按功能来：
 
-## Frozen
+| 步 | 做什么 | 完成的样子（判据） |
+|---|---|---|
+| 1 | 链 + 写入口 + `undo` | 写 → undo → fold 与写前逐字节等价（C1, L3） |
+| 2 | 拒绝出口 | 诱发拒绝后链 +1，`kind=denial`，含 actor / tip / 理由（C2, L2） |
+| 3 | `can(op,V)` 网关 | 越权请求被拒且世界不变；没有旁路构造函数（C3, L3） |
+| 4 | 模型循环（终端） | 一轮对话的写全部可撤销；工具只有内核入口（C6, L3） |
+| 5 | 密钥 | 无 `Confidential` 的读取只拿到占位符；日志无明文（C4, L3） |
+| 6 | 通道 | 从源码重建，逐文件 sha256 一致（C5, L2） |
 
-| Item | Status |
-|---|---|
-| Fork / backtest (S10/F12) | projection cold-start acceptance **passed**; unscheduled, waiting on seam rhythm |
-| A/B two arms (T1) | strategically frozen; needs seam covering `emits/records` with no continuity break |
-| Render layer | old layer deleted by 0038, not restored; 2026-11-16 goal unfroze, delivered three-view desktop |
-| Warp compatibility | not pulled, not connected; only "return `(chain, first-difference, verify matched)`, never a score" |
-| model sidecar · pricing/greedy · SQL subset · Euler6/account/session_ops | stay frozen |
-| Multi-device/carried cloud (class 4) | unscheduled, no reserved interface (ADR-0049) |
+**前一步的判据不成立，不进下一步。** 这就是"基于承诺开发"在排期上的意思。
 
-## Shelved / design only
+## 先不做
 
-- `vacuum`: not doing (sole true delete, no inverse).
-- Swapping the underlying language: unscheduled; better to learn compiler components and hardware.
-- Memory system: research + decide only (ADR-0040), no expansion.
+- 桌面 GUI：不是主线；有终端就不做窗口。
+- 多语言矩阵、需求账本的自举工具、A/B 双臂：等承诺 1–3 站住再说。
+- 多设备 / 随身云：不做，也不预留接口。
 
-## Quality
+## 质量
 
-`pwsh -File ./scripts/check.ps1` (`TEMP`/`TMP`→`target\_tmp`). Default: fmt → build → lib → 19 integration/fixture groups (incl. 5×2, FRET, CLI loop, scope); `-Full` adds coverage and CRAP; `-Mutants` mutation. **The gate is serial**: two cargo tests contend for the lock and hang.
+门禁只有一条：**判据必须能失败**（`skip` 不算通过）。同一把尺子本地与 CI 一致。

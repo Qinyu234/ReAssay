@@ -1,42 +1,37 @@
-# Docs index
+# Docs
 
-2026-11-19. Read three files: [`00-goal`](00-goal.md) (why) · [`02-priority`](02-priority.md) + [`ROADMAP`](../ROADMAP.md) (what/progress) · [`contract`](contract.md) (mechanism). Rules in [`requirements/`](requirements/README.md). Dev/test need [`features`](detail/features.md); desktop see [`views`](views.md).
+2026-11-20。**这里是 v1 的证据库，不是现行规范。** 现行规范只有一份：[`00-intent.md`](00-intent.md)。冲突以它为准。
 
-## Responsibility split
+## 为什么还留着这些
 
-| Content type | Home | Elsewhere |
-|---|---|---|
-| Goals/constraints/non-goals | [`00-goal`](00-goal.md) | others |
-| Spec sentences (what to do) | [`requirements/`](requirements/README.md) · [`P table`](requirements/project.md) · [`R table`](requirements/features.md) | any ordinary doc |
-| Feature ordering | [`02-priority`](02-priority.md) | ADR/contract/features |
-| Progress/gate | [`ROADMAP`](../ROADMAP.md) | others |
-| Mechanism and contract | [`contract`](contract.md) | ADR keeps decisions + pointers |
-| Implementation base: feature wiki + graph / BUILD·REUSE·STOP / modules | [`features/`](features/README.md) · [`features-build-reuse`](detail/features-build-reuse.md) · [`features-modules`](detail/features-modules.md) | ordering, ADR, progress |
-| ES+CQRS mapping / banned words / borrow·lend | [`reference-es.md`](detail/reference-es.md) | `contract.md`, ADR |
-| Term disambiguation | [`01-prd.md`](detail/01-prd.md) §Terms | above wins |
-| Open items/gaps | [`open-questions`](detail/open-questions.md) | ADR/contract/02 |
-| BUILD/REUSE decision plan | [`decision-plan-build-reuse`](detail/decision-plan-build-reuse.md) | sneaking decisions |
-| Per-language verification toolkit | [`lang-verify-toolkit.md`](detail/lang-verify-toolkit.md) · [`min-work-scenario.md`](detail/min-work-scenario.md) | sneaking F15/executor |
-| Ciphertext/secrets (NT-inspired) | [`secrets-kernel.md`](detail/secrets-kernel.md) | sneaking wire code |
-| 5×2 language fixtures | [`fixtures/lang-tasks/`](../fixtures/lang-tasks/) | mixed C ABI |
-| Three-block seam emits/records | [`seam-three-blocks.md`](detail/seam-three-blocks.md) | sneaking A/B unfreeze |
-| Three views + desktop basis | [`views.md`](views.md) · [`desktop`](../desktop/README.md) | UI is no chain truth |
-| UI reference features / audit | [`ui-reference-features`](research/ui-reference-features.md) · [`ui-feature-audit`](research/ui-feature-audit.md) | scheduling, sneaking conflicts |
-| Desktop gap inventory | [`desktop-gap.md`](archive/desktop-gap.md) | inventory only |
-| UI user preferences | [`ui-user-preferences.md`](detail/ui-user-preferences.md) | views keeps mechanism only |
-| Modern frontend (MWG) | [`ui-modern-web.md`](detail/ui-modern-web.md) · [`skill`](../.agents/skills/modern-web-guidance/) | user preference, `contract.md` |
-| Decisions (after the fact) | [`adr/README.md`](adr/README.md) | scheduling, mechanism |
-| Evaluation criteria | [`12-evaluation-criteria.md`](detail/12-evaluation-criteria.md) | — |
-| Entities and interaction | [`05-entities.md`](detail/05-entities.md) | — |
-| Tool surface/command set | [`06-tools.md`](detail/06-tools.md) · [`03-fs-command-map.md`](detail/03-fs-command-map.md) | — |
-| Per-command list (sole source) | [`data/commands.json`](data/commands.json) | any Markdown |
-| Implementation and gates | [`04-implementation-notes`](archive/04-implementation-notes.md) · [`04b-evidence-and-gates`](detail/04b-evidence-and-gates.md) | — |
-| Research archive (external, not decisions) | [`research/`](research/) · [`04c-memory-survey.md`](archive/04c-memory-survey.md) | `contract.md`, scheduling |
+2026-11-20 擦除了实现，只留文档。这些文档记录了 23 天里的决定、推翻、失败与口味——它们是重写时的证据，不是要维护的产品。**引用 `src/`、`desktop/`、`tests/` 的链接全部是死链，这是有意的**：代码在 git tag `pre-erase`。
 
-This page owns rules [P01][P02][P03][P04][P05][P06][P13]: active-doc size, links, ADR references, feature-page shape, verb/git-table agreement, and "active docs describe and point only". The §Responsibility split table anchors those rules; no separate rule prose—prose rules have no executor and `active_docs_cite_requirements` cannot read them.
+## 从哪读
 
-Quality gate: [`check.ps1`](../scripts/check.ps1).
+| 想知道 | 去哪 |
+|---|---|
+| 要什么、守什么承诺 | [`00-intent.md`](00-intent.md) |
+| 规则明细（31 R + 17 P） | [`requirements/`](requirements/README.md) |
+| 机制真相 | [`contract.md`](contract.md) |
+| 决定与推翻 | [`adr/`](adr/README.md) |
+| 未定的事 | [`detail/open-questions.md`](detail/open-questions.md) |
+| 三视图设计 | [`views.md`](views.md) |
+| 反馈 spec 表单 | [`detail/feedback-form.md`](detail/feedback-form.md) |
+| 被擦除前的实现说明 | [`archive/provenance/`](archive/provenance/) |
 
-## Authority chain
+## 四份索引（2026-11-20 生成）
 
-Decision order in [`adr/README.md`](adr/README.md); **the sole mechanism truth is [`contract.md`](contract.md)**; the ADR chain shows only sequence and corrections.
+对 78 篇文档做的只读提取，作为快速进入 v1 的入口：
+
+- [`archive/extract/01-normative.md`](archive/extract/01-normative.md) —— 31 R + 17 P 逐条压缩，含重复与冲突清单
+- [`archive/extract/02-adr.md`](archive/extract/02-adr.md) —— 37 个 ADR 的决定、状态、推翻链
+- [`archive/extract/03-mechanism-ui.md`](archive/extract/03-mechanism-ui.md) —— 机制与界面承诺，标注「已实现 / 仅设计 / 冻结 / 含糊」
+- [`archive/extract/04-positioning.md`](archive/extract/04-positioning.md) —— 定位、拒绝的路线、品味、特色候选
+
+## 已过时的部分（明确标出）
+
+- [`00-goal.md`](00-goal.md)：G1「A/B 优先」不再是目标。
+- `views.md` 的 "Allowed ops" 列：与后来的「视图不锁功能」相冲突。
+- 所有 `features/`、`detail/*` 里引用具体实现符号的地方：符号已不存在。
+
+其余照旧，包括写错的部分——**错误也是证据**。

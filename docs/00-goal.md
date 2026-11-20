@@ -1,5 +1,7 @@
 # Goal
 
+> **已被 [`00-intent.md`](00-intent.md) 取代（2026-11-20）**，保留作为证据。本文的 G1（A/B 优先）不再是目标；A/B 降为"承诺 1–3 站住之后再谈"。
+
 2026-11-19. **Sole authority for the execution goal; goals/constraints/non-goals only.** Rules in [`requirements/`](requirements/README.md): this page owns [P14] [P15], rest [R01] [R05] [R16]. Mechanism [`contract`](contract.md) · order [`02-priority`](02-priority.md) · decisions [`adr`](adr/README.md) · progress [`ROADMAP`](../ROADMAP.md).
 
 ## Sole goal
