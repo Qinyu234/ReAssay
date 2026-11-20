@@ -20,12 +20,18 @@ type Pair struct {
 	Inverse Op `json:"inverse"`
 }
 
-// Record 是一条被拦截的命令。
+// Record 是一条被拦截的原子指令。
 type Record struct {
 	Seq   int64     `json:"seq"`
 	At    time.Time `json:"at"`
 	Cmd   string    `json:"cmd"`
 	Pairs []Pair    `json:"pairs"`
+
+	// Group / Stage 是复合命令的**动态对应**：`a && b` 拆成两个原子，
+	// 两个原子共享一个 group，各自记自己第几段。撤销仍按 LIFO 逐条走，
+	// 但事后查得到「这一串原子是同一次工具调用」。
+	Group string `json:"group,omitempty"`
+	Stage int    `json:"stage,omitempty"`
 }
 
 // Paths 返回这条记录动过的世界路径（去重、保持顺序）。
@@ -65,11 +71,19 @@ func (c *Chain) Path() string { return c.path }
 
 // Append 追加一条记录，返回带 seq 的那一行。一次写入 + fsync。
 func (c *Chain) Append(cmd string, pairs []Pair) (Record, error) {
+	return c.AppendAtom(cmd, "", 0, pairs)
+}
+
+// AppendAtom 追加一条原子记录，并标注它属于哪个复合命令、第几段。
+func (c *Chain) AppendAtom(cmd, group string, stage int, pairs []Pair) (Record, error) {
 	records, err := c.Records()
 	if err != nil {
 		return Record{}, err
 	}
-	record := Record{Seq: int64(len(records)) + 1, At: time.Now(), Cmd: cmd, Pairs: pairs}
+	record := Record{
+		Seq: int64(len(records)) + 1, At: time.Now(), Cmd: cmd,
+		Pairs: pairs, Group: group, Stage: stage,
+	}
 	line, err := json.Marshal(record)
 	if err != nil {
 		return Record{}, err

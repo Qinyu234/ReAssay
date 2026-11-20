@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"reassay/fsman"
 	"reassay/llm"
 )
 
@@ -35,6 +36,12 @@ type Result struct {
 	Seq int64
 	// Changed 是这次调用动过的世界路径。
 	Changed []string
+	// Group 是这次调用的分组号。链里每个原子都带着它，会话日志也记它。
+	Group string
+	// Atoms 是按执行顺序拆出来的原子指令（含被 && / || 跳过的）。
+	Atoms []fsman.Atom
+	// Cwd 是执行完的视角（世界相对路径，空＝根）。
+	Cwd string
 }
 
 // Runner 跑一轮完整的交互，直到模型不再要求调用工具。
@@ -85,6 +92,9 @@ func (r *Runner) Run(ctx context.Context, req llm.Request) (*llm.Response, error
 		if len(resp.ToolCalls) == 0 {
 			resp.Usage = usage
 			resp.TTFT = ttft
+			// 最后这段文本也要进 transcript：它是这一轮的回答，日志和
+			// 下一轮的历史都要它。少了它，历史里只有「我要调工具」。
+			req.Messages = append(req.Messages, llm.Message{Role: "assistant", Text: resp.Text})
 			r.Transcript = req.Messages
 			return resp, nil
 		}
@@ -103,6 +113,9 @@ func (r *Runner) Run(ctx context.Context, req llm.Request) (*llm.Response, error
 			})
 		}
 	}
+	// 走到上限也是一次完整的往返：把消息序列留下，调用方至少能记下来
+	// 「它试过什么」，下次不会从零开始猜。
+	r.Transcript = req.Messages
 	return nil, fmt.Errorf("工具调用 %d 步还没结束，停下（防止无限循环）", steps)
 }
 
@@ -164,17 +177,21 @@ func formatForModel(res Result) string {
 
 // BashTool 是注册给模型的唯一工具，参数表照 PI 的 bash。
 //
-// 描述必须说清这是**被拦截的** bash：模型以为能跑 git/pytest 就会一直试。
+// 描述必须说清这是**被拦截的** bash：模型以为能跑任意程序就会一直试。
 func BashTool() llm.Tool {
 	return llm.Tool{
 		Name: "bash",
 		Description: "Run a command in the workspace. This is an intercepted bash subset, not a real shell: " +
 			"it reads and writes files reversibly and every write is recorded with its inverse. " +
-			"Supported: cat, ls, grep, head, tail, wc, find, diff, pwd, echo, touch, cp, mv, rm, mkdir [-p], rmdir, sed -i, " +
-			"and pipes over cat/grep/sort/uniq/cut/head/tail/wc. " +
-			"Not supported: other programs (git, go, npm, python…), shell operators (; && ||), command substitution, " +
-			"variable expansion, and paths starting with a dot. " +
-			"Returns stdout; output is truncated to the last 2000 lines or 50KB.",
+			"Supported: cat, ls, grep, head, tail, wc, find, diff, pwd, cd, echo, touch, cp, mv, rm, mkdir [-p], rmdir, sed -i, " +
+			"pipes over cat/grep/sort/uniq/cut/head/tail/wc, redirects > and >>, " +
+			"and the operators ; && || on one line. " +
+			"External programs are allowed and their file changes are recorded too: cargo, rustc, rustup, go, gofmt, " +
+			"node, npm, npx, pnpm, yarn, bun, deno, python, pip, uv, pytest, git, java, maven, gradle, dotnet, swift, " +
+			"gcc, g++, clang, make, cmake, curl, and ./executables. " +
+			"Not supported: other programs, background &, command substitution, variable expansion, " +
+			"and paths starting with a dot. " +
+			"Returns stdout plus the exit code; output is truncated to the last 2000 lines or 50KB.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {

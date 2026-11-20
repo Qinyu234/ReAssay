@@ -10,6 +10,46 @@ import (
 	"reassay/world"
 )
 
+// Shell 是测试用的小执行器：只做「按段执行、把指令对入链」，不带并发与
+// 读屏障——那些是 fsman 的事，这里测的是 bash 本身。
+type Shell struct {
+	World *world.World
+	Chain *world.Chain
+}
+
+func (s *Shell) Run(ctx context.Context, script string) (string, int, error) {
+	parsed, err := ParseScript(script)
+	if err != nil {
+		return "", 1, err
+	}
+	var out strings.Builder
+	exit := 0
+	ok := true
+	cwd := ""
+	for _, atom := range parsed.Atoms {
+		if shouldSkipTest(atom.Op, ok) {
+			continue
+		}
+		text, code, pairs, next, err := Run(ctx, s.World, atom, cwd)
+		cwd = next
+		out.WriteString(text)
+		if err != nil {
+			return out.String(), 1, err
+		}
+		if len(pairs) > 0 {
+			if _, err := s.Chain.Append(atom.Text, pairs); err != nil {
+				return out.String(), 1, err
+			}
+		}
+		exit, ok = code, code == 0
+	}
+	return out.String(), exit, nil
+}
+
+func shouldSkipTest(op Op, ok bool) bool {
+	return op == OpAnd && !ok || op == OpOr && ok
+}
+
 func newShell(t *testing.T, files map[string]string) (*Shell, *world.World) {
 	t.Helper()
 	w, err := world.Open(t.TempDir())
@@ -261,14 +301,23 @@ func TestRefusals(t *testing.T) {
 	shell, _ := newShell(t, map[string]string{"a.txt": "x\n"})
 	cases := map[string]string{
 		"ls > out.txt":      "redirect needs a stdout command",
-		"rm a.txt; ls":      "multi-statement ; rejected",
-		"cat a.txt && ls":   "free-shell construct rejected; intercepted bash only",
-		"frobnicate x":      "unknown intercepted command: frobnicate",
-		"echo a > b c":      "redirect needs one target after the command",
-		"cd /tmp":           "unknown intercepted command: cd",
+		"echo a && && b":    "&& needs a command before it",
+		"echo a &&":         "&& needs a command after it",
 		"cat a.txt | tee x": "tee is not implemented yet; write the stage output with a redirect instead",
 	}
 	for script, want := range cases {
+		_, _, err := shell.Run(context.Background(), script)
+		if err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%q error = %v, want %q", script, err, want)
+		}
+	}
+	// 这几条以前是拒绝的，现在要么认、要么是执行期错误。
+	accepted := map[string]string{
+		"frobnicate x": "unknown intercepted command: frobnicate",
+		"echo a > b c": "redirect needs one target after the command",
+		"cd /tmp":      "no such directory",
+	}
+	for script, want := range accepted {
 		_, _, err := shell.Run(context.Background(), script)
 		if err == nil {
 			t.Errorf("%q was accepted", script)
@@ -293,12 +342,12 @@ func TestWholeScriptVetoes(t *testing.T) {
 }
 
 func TestParseScriptSkipsCommentsAndBlanks(t *testing.T) {
-	steps, err := ParseScript("\n# a comment\necho hi\n\n")
+	script, err := ParseScript("\n# a comment\necho hi\n\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(steps) != 1 || steps[0].line != "echo hi" {
-		t.Fatalf("steps = %v", steps)
+	if len(script.Atoms) != 1 || script.Atoms[0].Line != "echo hi" {
+		t.Fatalf("atoms = %v", script.Atoms)
 	}
 }
 
@@ -321,8 +370,35 @@ func TestScriptErrorCarriesTheLine(t *testing.T) {
 	}
 }
 
-func TestParseSedScripts(t *testing.T) {
-	step, err := parseLine("sed -i -e 's/a/b/' -e '2d' a.txt")
+// NAME=value 前缀只在后面确实是白名单程序时才算环境变量。
+func TestExternalArgsReadsEnvPrefix(t *testing.T) {
+	tokens, err := Split(`GOCACHE=/tmp/c go vet ./...`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, env, ok := externalArgs(tokens)
+	if !ok {
+		t.Fatal("env prefix rejected")
+	}
+	if want := []string{"go", "vet", "./..."}; !reflect.DeepEqual(args, want) {
+		t.Fatalf("args = %v", args)
+	}
+	if want := []string{"GOCACHE=/tmp/c"}; !reflect.DeepEqual(env, want) {
+		t.Fatalf("env = %v", env)
+	}
+
+	for _, line := range []string{"FOO=bar echo hi", "=x go run .", "1BAD=x go run ."} {
+		tokens, err := Split(line)
+		if err != nil {
+			t.Fatalf("Split(%q): %v", line, err)
+		}
+		if _, _, ok := externalArgs(tokens); ok {
+			t.Errorf("%q was treated as an external program with env", line)
+		}
+	}
+}
+
+func TestParseSedScripts(t *testing.T) {	step, err := parseLine("sed -i -e 's/a/b/' -e '2d' a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}

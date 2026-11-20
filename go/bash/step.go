@@ -32,7 +32,17 @@ const (
 	stepRmdir
 	stepSed
 	stepPipe
+	stepCd
 )
+
+// write 报告这一步改不改世界。cd 只改视角，但也得和写排在同一个顺序里。
+func (s *step) write() bool {
+	switch s.kind {
+	case stepTouch, stepCp, stepMv, stepRm, stepMkdir, stepRmdir, stepSed, stepCd:
+		return true
+	}
+	return s.redirect != ""
+}
 
 type wcMode int
 
@@ -219,6 +229,8 @@ func parseAction(tokens []Token) (*step, error) {
 		return parseTwoPaths(verb, rest)
 	case "sed":
 		return parseSedStep(rest)
+	case "cd":
+		return parseCd(rest)
 	}
 	return nil, fmt.Errorf("unknown intercepted command: %s", verb)
 }
@@ -467,8 +479,19 @@ func parseOnePath(verb string, args []string) (*step, error) {
 	return &step{kind: kind, path: path}, nil
 }
 
-func parseMkdir(args []string) (*step, error) {
-	parents := false
+// parseCd 解析 cd。没有参数是回根；`/` 也是回根；只认一个词。
+func parseCd(args []string) (*step, error) {
+	if len(args) == 0 {
+		return &step{kind: stepCd}, nil
+	}
+	path, err := oneArg(args, "cd takes at most one directory")
+	if err != nil {
+		return nil, err
+	}
+	return &step{kind: stepCd, path: path}, nil
+}
+
+func parseMkdir(args []string) (*step, error) {	parents := false
 	if len(args) == 2 && args[0] == "-p" {
 		parents = true
 		args = args[1:]

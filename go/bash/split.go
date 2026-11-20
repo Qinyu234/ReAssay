@@ -21,24 +21,32 @@ const (
 	RedirectAppend
 	// Pipe 是未加引号的 `|`。
 	Pipe
+	// And 是 `&&`：前一段失败就停。
+	And
+	// Or 是 `||`：前一段成功就跳过。
+	Or
+	// Semi 是 `;`：无论成败都接着跑。
+	Semi
 )
 
-// Token 是一个词法单元。只有 Word 带 Text。
+// Token 是一个词法单元。只有 Word 带 Text；只有操作符带 Pos（在源行里的
+// rune 下标），用来把源行切回原文。
 type Token struct {
 	Kind Kind
 	Text string
+	Pos  int
 }
 
 var (
 	errSingle    = errors.New("unbalanced single quote")
 	errDouble    = errors.New("unbalanced double quote")
 	errBackslash = errors.New("trailing backslash")
-	errSemicolon = errors.New("multi-statement ; rejected")
 	errFreeShell = errors.New("free-shell construct rejected; intercepted bash only")
+	errBackground = errors.New("background & is not supported; write `a && b` or two lines")
 )
 
 // Split 切分一行。只切分，不展开：变量、通配、命令替换都不在范围内；
-// 未加引号的 `;`、`&&`、`&`、`$(...)`、反引号一律拒绝。
+// 未加引号的 `$(`、反引号、裸 `&` 一律拒绝。
 //
 // 规则（POSIX 子集）：
 //   - 未加引号的空白分词，连续空白折叠；空行＝空序列；
@@ -46,7 +54,7 @@ var (
 //   - 引号外的反斜杠转义下一个字符（含空格）；
 //   - "" 与 ” 产生空词（echo "" 打一行空行）；
 //   - 未加引号的 > 与 >> 是重定向 token，加引号的按字面进词；
-//   - 未加引号的 | 是管道 token，加引号的按字面进词；|| 仍是自由 shell；
+//   - 未加引号的 | 是管道 token；|| 是或，&& 与，; 是顺序；
 //   - 不配对的引号、结尾悬空的反斜杠一律报错。
 func Split(line string) ([]Token, error) {
 	var tokens []Token
@@ -130,17 +138,25 @@ func Split(line string) ([]Token, error) {
 			}
 			word.WriteRune(rs[i])
 		case c == '|':
-			if next, ok := peek(i); ok && next == '|' {
-				return nil, errFreeShell
-			}
 			flush()
-			tokens = append(tokens, Token{Kind: Pipe})
-		case c == ';':
-			return nil, errSemicolon
-		// bash 里裸 & 就是控制符（后台），不是文件名的一部分。只拒 && 会把
-		// `a & b` 读成一个叫 `a & b` 的词——那是在悄悄改语义。
+			if next, ok := peek(i); ok && next == '|' {
+				tokens = append(tokens, Token{Kind: Or, Pos: i})
+				i++
+			} else {
+				tokens = append(tokens, Token{Kind: Pipe})
+			}
 		case c == '&':
-			return nil, errFreeShell
+			flush()
+			if next, ok := peek(i); ok && next == '&' {
+				tokens = append(tokens, Token{Kind: And, Pos: i})
+				i++
+				continue
+			}
+			// 裸 & 是后台执行，不是文件名的一部分；当成词就是在悄悄改语义。
+			return nil, errBackground
+		case c == ';':
+			flush()
+			tokens = append(tokens, Token{Kind: Semi, Pos: i})
 		// $ 只有后面跟展开起始符时才是特殊字符（$(, ${, $NAME…）；
 		// $ 后面是 / 或空格时 bash 也当字面量，这里照做。
 		case c == '$' && i+1 < len(rs) && isExpansionStart(rs[i+1]):

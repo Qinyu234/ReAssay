@@ -72,10 +72,10 @@ func TestUnquotedRedirectsAreTokens(t *testing.T) {
 		line string
 		want []Token
 	}{
-		{"echo a > f", []Token{{Word, "echo"}, {Word, "a"}, {Redirect, ""}, {Word, "f"}}},
-		{"echo a >> f", []Token{{Word, "echo"}, {Word, "a"}, {RedirectAppend, ""}, {Word, "f"}}},
-		{"a>f", []Token{{Word, "a"}, {Redirect, ""}, {Word, "f"}}},
-		{"a>>f", []Token{{Word, "a"}, {RedirectAppend, ""}, {Word, "f"}}},
+		{"echo a > f", []Token{{Kind: Word, Text: "echo"}, {Kind: Word, Text: "a"}, {Kind: Redirect, Text: ""}, {Kind: Word, Text: "f"}}},
+		{"echo a >> f", []Token{{Kind: Word, Text: "echo"}, {Kind: Word, Text: "a"}, {Kind: RedirectAppend, Text: ""}, {Kind: Word, Text: "f"}}},
+		{"a>f", []Token{{Kind: Word, Text: "a"}, {Kind: Redirect, Text: ""}, {Kind: Word, Text: "f"}}},
+		{"a>>f", []Token{{Kind: Word, Text: "a"}, {Kind: RedirectAppend, Text: ""}, {Kind: Word, Text: "f"}}},
 	}
 	for _, c := range cases {
 		got, err := Split(c.line)
@@ -102,7 +102,7 @@ func TestUnquotedPipesAreTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Token{{Word, "echo"}, {Word, "a"}, {Pipe, ""}, {Word, "wc"}, {Word, "-l"}}
+	want := []Token{{Kind: Word, Text: "echo"}, {Kind: Word, Text: "a"}, {Kind: Pipe, Text: ""}, {Kind: Word, Text: "wc"}, {Kind: Word, Text: "-l"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
@@ -112,7 +112,7 @@ func TestUnquotedPipesAreTokens(t *testing.T) {
 }
 
 func TestFreeShellOutsideQuotesIsRejected(t *testing.T) {
-	for _, line := range []string{"a || b", "a; b", "a && b", "echo $(x)", "echo `x`", "a & b", "echo a&b", "echo a &"} {
+	for _, line := range []string{"echo $(x)", "echo `x`", "a & b", "echo a&b", "echo a &"} {
 		if _, err := Split(line); err == nil {
 			t.Errorf("accepted free shell: %q", line)
 		}
@@ -122,6 +122,33 @@ func TestFreeShellOutsideQuotesIsRejected(t *testing.T) {
 			t.Errorf("rejected literal: %q: %v", line, err)
 		}
 	}
+}
+
+func TestOperatorsAreTokens(t *testing.T) {
+	cases := map[string][]Token{
+		"a && b": {{Kind: Word, Text: "a"}, {Kind: And, Text: ""}, {Kind: Word, Text: "b"}},
+		"a || b": {{Kind: Word, Text: "a"}, {Kind: Or, Text: ""}, {Kind: Word, Text: "b"}},
+		"a; b":   {{Kind: Word, Text: "a"}, {Kind: Semi, Text: ""}, {Kind: Word, Text: "b"}},
+	}
+	for line, want := range cases {
+		got, err := Split(line)
+		if err != nil {
+			t.Fatalf("Split(%q): %v", line, err)
+		}
+		if !reflect.DeepEqual(withoutPos(got), want) {
+			t.Errorf("Split(%q) = %v, want %v", line, got, want)
+		}
+	}
+}
+
+// withoutPos 抹掉操作符的源位置：位置是给切段用的，不是词法的语义。
+func withoutPos(tokens []Token) []Token {
+	out := make([]Token, len(tokens))
+	for index, token := range tokens {
+		token.Pos = 0
+		out[index] = token
+	}
+	return out
 }
 
 func TestDollarIsSpecialOnlyBeforeAnExpansion(t *testing.T) {
@@ -147,7 +174,6 @@ func TestUnbalancedAndTrailingBackslashAreRejected(t *testing.T) {
 		`echo 'abc`:   "unbalanced single quote",
 		`cp a\`:       "trailing backslash",
 		`echo "abc\`:  "trailing backslash",
-		"echo hi; ls": "multi-statement ; rejected",
 	}
 	for line, want := range cases {
 		_, err := Split(line)

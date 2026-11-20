@@ -64,8 +64,8 @@ func list(sessions []*store.Session) {
 		totalOut += s.Output
 		turns += s.Turns
 	}
-	fmt.Printf("\n%d 段会话，%d 轮，输入 %d（命中 %d，%.0f%%），输出 %d\n",
-		len(sums), turns, totalIn, totalCached, pct(totalCached, totalIn), totalOut)
+	fmt.Printf("\n%d 段会话，%d 轮，输入 %d 未命中 + %d 命中（命中率 %.0f%%），输出 %d\n",
+		len(sums), turns, totalIn, totalCached, pct(totalCached, totalIn+totalCached), totalOut)
 }
 
 func show(session *store.Session) {
@@ -75,7 +75,8 @@ func show(session *store.Session) {
 	var in, cached, out int
 	var ttft, ms int
 	for _, ev := range evs {
-		if ev.Role == "assistant" {
+		// 一轮 = 一次给出回答；要调工具的中间步不算一轮。
+		if ev.Role == "assistant" && len(ev.ToolCalls) == 0 {
 			turns++
 			in += ev.Input
 			cached += ev.Cached
@@ -86,33 +87,34 @@ func show(session *store.Session) {
 	}
 	fmt.Printf("[%s] %s/%s\n", session.ID(), session.Header.Provider, session.Header.Model)
 	fmt.Printf("工程 %s\n", session.Header.Cwd)
-	fmt.Printf("%d 轮 | 输入 %d（命中 %d）输出 %d | %s → %s\n\n",
+	fmt.Printf("%d 轮 | 输入 %d 未命中 + %d 命中 | 输出 %d | %s → %s\n\n",
 		turns, in, cached, out,
 		time.UnixMilli(session.Header.CreatedAt).Local().Format("01-02 15:04"),
 		time.UnixMilli(evs[len(evs)-1].Time).Local().Format("15:04"))
 
 	for i, ev := range evs {
+		// 方向：→ 是我发出去的，← 是从厂商听来的。
+		arrow := "→"
+		if ev.Dir == "in" {
+			arrow = "←"
+		}
 		switch {
 		case ev.Role == "assistant" && len(ev.ToolCalls) > 0:
 			// 要调工具的那一轮：正文通常是空的，重点是它想调什么。
 			if ev.Content != "" {
-				fmt.Printf("assistant: %s\n", ev.Content)
+				fmt.Printf("%s assistant: %s\n", arrow, ev.Content)
 			}
 			for _, tc := range ev.ToolCalls {
 				fmt.Printf("   ⟩ %s %s\n", tc.Name, tc.Arguments)
 			}
 		case ev.Role == "tool":
-			fmt.Printf("tool(%s): %s\n", ev.ToolCallID, indentTail(ev.Content))
-			// 真正的改动在 FS 链里，这里只标出落在哪条、动了什么。
-			if ev.FsSeq > 0 {
-				fmt.Printf("   改世界：链 #%d", ev.FsSeq)
-				if len(ev.FsChanged) > 0 {
-					fmt.Printf(" · %s", strings.Join(ev.FsChanged, " "))
-				}
-				fmt.Println()
+			fmt.Printf("%s tool(%s): %s\n", arrow, ev.ToolCallID, indentTail(ev.Content))
+			// 真正的改动在 FS 链里，这里只标出拆成了哪几段、落在哪几条。
+			if note := fsNote(ev); note != "" {
+				fmt.Printf("   fs: %s\n", note)
 			}
 		default:
-			fmt.Printf("%s: %s\n", ev.Role, ev.Content)
+			fmt.Printf("%s %s: %s\n", arrow, ev.Role, ev.Content)
 		}
 		// 每轮回答后面跟一条该轮的测量值，不然只有汇总看不出哪一轮慢。
 		// 要调工具的那一条不是「一轮的结束」，没有独立用量，别印一行 0。
@@ -129,6 +131,46 @@ func show(session *store.Session) {
 			fmt.Println()
 		}
 	}
+}
+
+// fsNote 是一次工具调用在 FS 那边的对应关系：分组、每段落在链的哪一条、动过什么。
+func fsNote(ev store.Event) string {
+	var parts []string
+	if ev.FsGroup != "" {
+		parts = append(parts, "组 "+ev.FsGroup)
+	}
+	if len(ev.FsAtoms) > 0 {
+		atoms := make([]string, 0, len(ev.FsAtoms))
+		for _, atom := range ev.FsAtoms {
+			switch {
+			case atom.Skipped:
+				atoms = append(atoms, fmt.Sprintf("%d·跳过", atom.Stage))
+			case atom.Seq > 0:
+				atoms = append(atoms, fmt.Sprintf("%d→#%d", atom.Stage, atom.Seq))
+			default:
+				atoms = append(atoms, fmt.Sprintf("%d·只读", atom.Stage))
+			}
+		}
+		parts = append(parts, strings.Join(atoms, " "))
+	}
+	if len(ev.FsChanged) > 0 {
+		parts = append(parts, strings.Join(unique(ev.FsChanged), " "))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// unique 去重、保持顺序：同一条命令反复写同一个文件时会重复列出。
+func unique(items []string) []string {
+	seen := make(map[string]bool, len(items))
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if seen[item] {
+			continue
+		}
+		seen[item] = true
+		out = append(out, item)
+	}
+	return out
 }
 
 // indentTail 把工具输出折成一行：多行输出会让历史难读。

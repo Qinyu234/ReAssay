@@ -42,6 +42,10 @@ type Event struct {
 	Type string `json:"type"`
 	Time int64  `json:"time"` // epoch 毫秒，照 DSH
 
+	// Dir 是方向：out 是我组装好发出去的，in 是我从厂商那里听来的。
+	// 会话是流水账，不是状态——它不参与撤销，撤销的是 FS 的链。
+	Dir string `json:"dir,omitempty"`
+
 	// ID / Parent 是条目链（照 PI）：Parent 指向上一条。分叉就是复制出来改 Parent。
 	ID     string `json:"id,omitempty"`
 	Parent string `json:"parent,omitempty"`
@@ -60,6 +64,10 @@ type Event struct {
 	// 工具调用事件只放**指针**：真正改了什么是 FS 记的（.reassay/chain.jsonl）。
 	FsSeq     int64    `json:"fs_seq,omitempty"`
 	FsChanged []string `json:"fs_changed,omitempty"`
+	// FsGroup / FsAtoms 是复合命令的**动态对应**：一次调用拆成几段、
+	// 每段落在链的哪一条。链里每条记录也带着同一个 group 和段号。
+	FsGroup string    `json:"fs_group,omitempty"`
+	FsAtoms []AtomRef `json:"fs_atoms,omitempty"`
 
 	// ToolCalls 只有 assistant 事件才有；ToolCallID 只有 tool 事件才有。
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
@@ -83,6 +91,14 @@ type ToolCall struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
+}
+
+// AtomRef 是复合命令里的一段：第几段、链号、退出码。
+type AtomRef struct {
+	Stage   int   `json:"stage"`
+	Seq     int64 `json:"seq,omitempty"`
+	Exit    int   `json:"exit"`
+	Skipped bool  `json:"skipped,omitempty"`
 }
 
 // Session 是一段会话：一个文件，一个头，一串事件。
@@ -294,7 +310,9 @@ func Summarize(session *Session) Summary {
 	}
 	for _, ev := range session.Events {
 		summary.Last = time.UnixMilli(ev.Time)
-		if ev.Role != "assistant" {
+		// 一轮 = 一次给出回答：要调工具的那几条 assistant 是同一次往返里的
+		// 中间步，单独算会让「轮数」比实际多好几倍。
+		if ev.Role != "assistant" || len(ev.ToolCalls) > 0 {
 			continue
 		}
 		summary.Turns++

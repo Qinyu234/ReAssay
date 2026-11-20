@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"reassay/agent"
-	"reassay/bash"
+	"reassay/fsman"
 	"reassay/llm"
 	"reassay/store"
 	"reassay/world"
@@ -93,25 +93,29 @@ func main() {
 	var transcript []llm.Message
 	fsResults := make(map[string]agent.Result)
 	if *tools {
-		w, err := world.Open(".")
-		if err != nil {
-			fail("打不开世界：" + err.Error())
+		// 这几个 := 不能复用 err：复用会把外层的 err 遮住，失败就变成「resp 为空」。
+		fsWorld, worldErr := world.Open(".")
+		if worldErr != nil {
+			fail("打不开世界：" + worldErr.Error())
 		}
-		chain, err := world.OpenChain(w.State())
-		if err != nil {
-			fail("打不开指令链：" + err.Error())
+		chain, chainErr := world.OpenChain(fsWorld.State())
+		if chainErr != nil {
+			fail("打不开指令链：" + chainErr.Error())
+		}
+		manager, managerErr := fsman.New(fsWorld, chain)
+		if managerErr != nil {
+			fail("起不了 FS manager：" + managerErr.Error())
 		}
 		req.Tools = []llm.Tool{agent.BashTool()}
 		fsByCall := make(map[string]agent.Result)
 		runner := &agent.Runner{
 			Client: client,
-			Exec:   agent.Reversible{Shell: &bash.Shell{World: w, Chain: chain}},
+			Exec:   agent.FS{Manager: manager},
 			OnText: func(d string) { fmt.Print(d) },
 			OnTool: func(call llm.ToolCall, res agent.Result) {
 				fsByCall[call.ID] = res
-				fmt.Fprintf(os.Stderr, "\n  ⟩ %s %s\n    exit %d · %s · %s\n",
-					call.Name, firstLine(call.Arguments), res.ExitCode,
-					res.Wall.Round(10*time.Millisecond), truncationNote(res))
+				fmt.Fprintf(os.Stderr, "\n  ⟩ %s %s\n    %s\n",
+					call.Name, firstLine(call.Arguments), atomNote(res))
 			},
 		}
 		resp, err = runner.Run(context.Background(), req)
@@ -134,9 +138,21 @@ func main() {
 		}
 	}
 	elapsed := time.Since(start)
+	// transcript 是从历史接着长的，日志只记这一轮新产生的消息：
+	// 整段写进去，第二轮就会把第一轮再记一遍。
+	fresh := transcript
+	if len(fresh) > len(history) {
+		fresh = fresh[len(history):]
+	}
 	if err != nil {
-		// 流到一半失败时，前面已经打出去的片段收不回来了。
-		// 日志不写：半截回答比没有回答更坏。
+		// 流到一半失败时，前面已经打出去的片段收不回来了，日志不写：
+		// 半截回答比没有回答更坏。但工具循环走到上限是完整的往返，要留下。
+		if len(fresh) > 0 {
+			partial := toEvents(fresh, &llm.Response{}, elapsed, store.LastID(history), fsResults)
+			if appendErr := session.Append(partial...); appendErr != nil {
+				fail(err.Error() + "（日志也没写进去：" + appendErr.Error() + "）")
+			}
+		}
 		fail(err.Error())
 	}
 	if resp == nil {
@@ -146,14 +162,14 @@ func main() {
 		transcript = []llm.Message{{Role: "user", Text: text}, {Role: "assistant", Text: resp.Text}}
 	}
 
-	if err := session.Append(toEvents(transcript, resp, elapsed, store.LastID(history), fsResults)...); err != nil {
+	if err := session.Append(toEvents(fresh, resp, elapsed, store.LastID(history), fsResults)...); err != nil {
 		fail("回答拿到了，但写日志失败：" + err.Error())
 	}
 
 	if *raw && len(resp.Raw) > 0 {
 		fmt.Fprintf(os.Stderr, "%s\n", resp.Raw)
 	}
-	fmt.Fprintf(os.Stderr, "— %s [%s] | 输入 %d（命中 %d）输出 %d | TTFT %s | 总 %s | %.0f tok/s\n",
+	fmt.Fprintf(os.Stderr, "— %s [%s] | 输入 %d 未命中 + %d 命中 | 输出 %d | TTFT %s | 总 %s | %.0f tok/s\n",
 		resp.Model, session.ID(),
 		resp.Usage.Input, resp.Usage.CacheRead, resp.Usage.Output,
 		ms(resp.TTFT), ms(elapsed), tokPerSec(resp.Usage.Output, elapsed))
@@ -176,15 +192,21 @@ func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, pa
 	out := make([]store.Event, 0, len(msgs))
 	for _, m := range msgs {
 		ev := store.Event{
-			Type: "message", ID: store.NewID(), Parent: parent,
+			Type: "message", Dir: direction(m.Role), ID: store.NewID(), Parent: parent,
 			Role: m.Role, Content: m.Text,
 			ToolCallID: m.ToolCallID,
 		}
 		parent = ev.ID
-		// 工具结果只记指针：这次的改动在链的哪一条、动了哪些路径。
+		// 工具结果只记指针：这次的改动在链的哪一条、动了哪些路径、拆成了几段。
 		if res, ok := fsResults[m.ToolCallID]; ok && m.Role == "tool" {
 			ev.FsSeq = res.Seq
 			ev.FsChanged = res.Changed
+			ev.FsGroup = res.Group
+			for _, atom := range res.Atoms {
+				ev.FsAtoms = append(ev.FsAtoms, store.AtomRef{
+					Stage: atom.Stage, Seq: atom.Seq, Exit: atom.Exit, Skipped: atom.Skipped,
+				})
+			}
 		}
 		for _, tc := range m.ToolCalls {
 			ev.ToolCalls = append(ev.ToolCalls, store.ToolCall{ID: tc.ID, Name: tc.Name, Arguments: tc.Arguments})
@@ -202,6 +224,15 @@ func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, pa
 	return out
 }
 
+// direction 决定事件的朝向：我组装好发出去的是 out，从厂商听来的是 in。
+// 工具结果是**我**发出去的（tool 消息），所以也是 out。
+func direction(role string) string {
+	if role == "assistant" {
+		return "in"
+	}
+	return "out"
+}
+
 // firstLine 把工具参数压成一行给人看。
 func firstLine(s string) string {
 	s = strings.TrimSpace(s)
@@ -214,12 +245,19 @@ func firstLine(s string) string {
 	return s
 }
 
-// truncationNote 说明这次输出有没有被截断。
-func truncationNote(res agent.Result) string {
-	if !res.Truncated {
-		return fmt.Sprintf("%d 字节", len(res.Output))
+// atomNote 把一次调用压成一行给人看：退出码、耗时、拆了几段、落在链的哪一条。
+func atomNote(res agent.Result) string {
+	note := fmt.Sprintf("exit %d · %s · %d 段", res.ExitCode, res.Wall.Round(10*time.Millisecond), len(res.Atoms))
+	if res.Seq > 0 {
+		note += fmt.Sprintf(" · 链 #%d", res.Seq)
 	}
-	return fmt.Sprintf("截断，全文 %s", res.FullPath)
+	if res.Cwd != "" {
+		note += " · 在 " + res.Cwd
+	}
+	if res.Truncated {
+		note += " · 输出截断，全文 " + res.FullPath
+	}
+	return note
 }
 
 func tokPerSec(tokens int, d time.Duration) float64 {

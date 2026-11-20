@@ -6,6 +6,7 @@ package bash
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,13 +15,18 @@ import (
 )
 
 // exec 执行一个 step，返回给模型看的输出，以及要入链的指令对。
-func exec(w *world.World, s *step) (string, []world.Pair, error) {
+//
+// cwd 是这次调用的视角（世界相对路径，空＝根）。路径在这一层加前缀，
+// 指令里落下的永远是根相对路径：撤销时不知道 cd 过哪里，按视角算会打错地方。
+func exec(w *world.World, s *step, cwd string) (string, []world.Pair, error) {
+	s = s.inBase(cwd)
+
 	// 重定向：先把左边当 stdout 跑出来，再落成一条写指令。
 	if s.redirect != "" {
 		inner := *s
 		inner.redirect = ""
 		inner.appendTo = false
-		text, pairs, err := exec(w, &inner)
+		text, pairs, err := exec(w, &inner, cwd)
 		if err != nil {
 			return "", nil, err
 		}
@@ -52,9 +58,9 @@ func exec(w *world.World, s *step) (string, []world.Pair, error) {
 	case stepDiff:
 		return diffStep(w, s.src, s.dst)
 	case stepPwd:
-		return w.Root() + "\n", nil, nil
+		return filepath.Join(w.Root(), filepath.FromSlash(cwd)) + "\n", nil, nil
 	case stepPipe:
-		return pipeStep(w, s)
+		return pipeStep(w, s, cwd)
 	case stepTouch:
 		exists, err := w.ExistsFile(s.path)
 		if err != nil {
@@ -91,8 +97,70 @@ func exec(w *world.World, s *step) (string, []world.Pair, error) {
 	return "", nil, fmt.Errorf("unregistered step kind %d", s.kind)
 }
 
-func onePair(pair world.Pair) []world.Pair {
-	if pair.Forward.Kind == "" {
+// inBase 给这一步的每个路径加上视角前缀。
+//
+// 空路径不动：`ls`/`find` 不带路径看的是当前目录，这个默认值在下面补上。
+func (s *step) inBase(base string) *step {
+	if base == "" {
+		return s
+	}
+	prefixed := func(path string) string {
+		if path == "" {
+			return ""
+		}
+		return base + "/" + path
+	}
+	clone := *s
+	clone.path = prefixed(s.path)
+	clone.paths = make([]string, len(s.paths))
+	for index, path := range s.paths {
+		clone.paths[index] = prefixed(path)
+	}
+	clone.src = prefixed(s.src)
+	clone.dst = prefixed(s.dst)
+	clone.redirect = prefixed(s.redirect)
+	clone.glob = prefixed(s.glob)
+	if s.path == "" {
+		switch s.kind {
+		case stepLs, stepFind:
+			clone.path = base
+		}
+	}
+	return &clone
+}
+
+// cdStep 换视角。根永远不动：`cd ..` 到根就停在根，和 bash 在 / 上一样。
+//
+// 视角是**调用级**的：真 bash 工具每次调用都是新进程，cd 不带到下一次。
+func cdStep(cwd, path string) (string, error) {
+	base := cwd
+	if path == "" || path == "/" {
+		return "", nil
+	}
+	for _, part := range strings.Split(path, "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if index := strings.LastIndex(base, "/"); index >= 0 {
+				base = base[:index]
+			} else {
+				base = ""
+			}
+		default:
+			if !world.ValidSegment(part) {
+				return cwd, fmt.Errorf("cd: %s: no such directory", path)
+			}
+			if base == "" {
+				base = part
+			} else {
+				base += "/" + part
+			}
+		}
+	}
+	return base, nil
+}
+
+func onePair(pair world.Pair) []world.Pair {	if pair.Forward.Kind == "" {
 		return nil
 	}
 	return []world.Pair{pair}
@@ -357,9 +425,9 @@ func diffStep(w *world.World, left, right string) (string, []world.Pair, error) 
 	return strings.Join(out, "\n") + "\n", nil, nil
 }
 
-// pipeStep 先跑左端，再把每段过滤器接上。
-func pipeStep(w *world.World, s *step) (string, []world.Pair, error) {
-	text, pairs, err := exec(w, s.inner)
+// pipeStep 先跑左端，再把每段过滤器接上。左端自己加视角前缀。
+func pipeStep(w *world.World, s *step, cwd string) (string, []world.Pair, error) {
+	text, pairs, err := exec(w, s.inner, cwd)
 	if err != nil {
 		return "", nil, err
 	}

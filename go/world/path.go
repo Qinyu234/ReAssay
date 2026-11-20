@@ -75,6 +75,10 @@ func (w *World) resolve(relative string, createParents bool) (string, error) {
 	return filepath.Join(resolved, parts[len(parts)-1]), nil
 }
 
+// ValidSegment 报告一个路径段在不在世界的命名规则里。cd 用它，好让
+// 「什么算世界里的一层」只有一处定义。
+func ValidSegment(part string) bool { return validSegment(part) }
+
 // validSegment 是单个路径段的合法性。v1 允许 `.env` 这类密文名，这里不允
 // 许：世界是工程的可见树，点开头的路径（.git/.env/.reassay）一律在世界之外。
 // 这同时挡住了模型读 .env 里的 API key。
