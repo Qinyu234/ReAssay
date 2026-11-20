@@ -26,6 +26,8 @@ func (r Reversible) Run(ctx context.Context, command string) Result {
 	res := Truncate(out)
 	res.Wall = time.Since(start)
 	res.ExitCode = code
+	res.Seq = r.Shell.LastSeq
+	res.Changed = r.Shell.LastChanged
 	if err != nil {
 		res.ExitCode = 1
 		if res.Output != "" && !strings.HasSuffix(res.Output, "\n") {

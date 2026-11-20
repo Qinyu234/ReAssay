@@ -86,6 +86,7 @@ func main() {
 
 	var resp *llm.Response
 	var transcript []llm.Message
+	fsResults := make(map[string]agent.Result)
 	if *tools {
 		w, err := world.Open(".")
 		if err != nil {
@@ -96,11 +97,13 @@ func main() {
 			fail("打不开指令链：" + err.Error())
 		}
 		req.Tools = []llm.Tool{agent.BashTool()}
+		fsByCall := make(map[string]agent.Result)
 		runner := &agent.Runner{
 			Client: client,
 			Exec:   agent.Reversible{Shell: &bash.Shell{World: w, Chain: chain}},
 			OnText: func(d string) { fmt.Print(d) },
 			OnTool: func(call llm.ToolCall, res agent.Result) {
+				fsByCall[call.ID] = res
 				fmt.Fprintf(os.Stderr, "\n  ⟩ %s %s\n    exit %d · %s · %s\n",
 					call.Name, firstLine(call.Arguments), res.ExitCode,
 					res.Wall.Round(10*time.Millisecond), truncationNote(res))
@@ -108,6 +111,7 @@ func main() {
 		}
 		resp, err = runner.Run(context.Background(), req)
 		transcript = runner.Transcript
+		fsResults = fsByCall
 		if err == nil {
 			fmt.Println()
 		}
@@ -137,7 +141,7 @@ func main() {
 		transcript = []llm.Message{{Role: "user", Text: text}, {Role: "assistant", Text: resp.Text}}
 	}
 
-	if err := store.Append(path, toEvents(session, provider, model, transcript, resp, elapsed)...); err != nil {
+	if err := store.Append(path, toEvents(session, provider, model, transcript, resp, elapsed, store.LastID(events), fsResults)...); err != nil {
 		fail("回答拿到了，但写日志失败：" + err.Error())
 	}
 
@@ -163,14 +167,21 @@ func ms(d time.Duration) string {
 // 带工具的一轮会不止两条：assistant(要调工具) → tool(结果) → assistant(最终回答)。
 // 少记一条，下一轮就还原不出「它要调什么、结果是什么」，模型会重复调同一个命令。
 // 用量是**整轮合计**，挂在最后一条上。
-func toEvents(session, provider, model string, msgs []llm.Message, final *llm.Response, elapsed time.Duration) []store.Event {
+func toEvents(session, provider, model string, msgs []llm.Message, final *llm.Response, elapsed time.Duration, parent string, fsResults map[string]agent.Result) []store.Event {
 	now := time.Now()
 	out := make([]store.Event, 0, len(msgs))
 	for _, m := range msgs {
 		ev := store.Event{
+			Type: "message", ID: store.NewID(), Parent: parent,
 			Session: session, Provider: provider, Model: model,
 			Role: m.Role, Content: m.Text, At: now,
 			ToolCallID: m.ToolCallID,
+		}
+		parent = ev.ID
+		// 工具结果只记指针：这次的改动在链的哪一条、动了哪些路径。
+		if res, ok := fsResults[m.ToolCallID]; ok && m.Role == "tool" {
+			ev.FsSeq = res.Seq
+			ev.FsChanged = res.Changed
 		}
 		for _, tc := range m.ToolCalls {
 			ev.ToolCalls = append(ev.ToolCalls, store.ToolCall{ID: tc.ID, Name: tc.Name, Arguments: tc.Arguments})
@@ -288,3 +299,4 @@ func loadDotEnv() string {
 	}
 	return root
 }
+

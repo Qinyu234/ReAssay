@@ -100,6 +100,14 @@ func show(events []store.Event, session string) {
 			}
 		case ev.Role == "tool":
 			fmt.Printf("tool(%s): %s\n", ev.ToolCallID, indentTail(ev.Content))
+			// 真正的改动在 FS 链里，这里只标出落在哪条、动了什么。
+			if ev.FsSeq > 0 {
+				fmt.Printf("   改世界：链 #%d", ev.FsSeq)
+				if len(ev.FsChanged) > 0 {
+					fmt.Printf(" · %s", strings.Join(ev.FsChanged, " "))
+				}
+				fmt.Println()
+			}
 		default:
 			fmt.Printf("%s: %s\n", ev.Role, ev.Content)
 		}

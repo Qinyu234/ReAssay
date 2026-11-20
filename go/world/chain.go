@@ -28,6 +28,25 @@ type Record struct {
 	Pairs []Pair    `json:"pairs"`
 }
 
+// Paths 返回这条记录动过的世界路径（去重、保持顺序）。
+func (r Record) Paths() []string {
+	seen := make(map[string]bool)
+	var out []string
+	add := func(path string) {
+		if path == "" || seen[path] {
+			return
+		}
+		seen[path] = true
+		out = append(out, path)
+	}
+	for _, pair := range r.Pairs {
+		add(pair.Forward.Path)
+		add(pair.Forward.Src)
+		add(pair.Forward.Dst)
+	}
+	return out
+}
+
 // Chain 是指令链。
 type Chain struct {
 	path string

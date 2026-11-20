@@ -15,6 +15,8 @@ package store
 
 import (
 	"bufio"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -26,6 +28,13 @@ import (
 
 // Event 是日志的一行。
 type Event struct {
+	// Type 是事件种类，照 PI 的做法给每种事件一个显式的 kind。
+	// 空表示 message（旧日志里没有这个字段）。
+	Type string `json:"type,omitempty"`
+	// ID / Parent 是链：每行的 Parent 指向上一行。分叉就是复制出来改 Parent。
+	ID     string `json:"id,omitempty"`
+	Parent string `json:"parent,omitempty"`
+
 	Session  string    `json:"session"`
 	Provider string    `json:"provider"`
 	Model    string    `json:"model"`
@@ -44,6 +53,11 @@ type Event struct {
 	CacheWrite int `json:"cache_write,omitempty"`
 	Output     int `json:"output,omitempty"`
 
+	// 工具调用事件只放**指针**：真正改了什么是 FS 记的（.reassay/chain.jsonl）。
+	// 会话日志只记「这次调用落在链的哪几条上、动了哪些路径」，不复制字节。
+	FsSeq     int64    `json:"fs_seq,omitempty"`
+	FsChanged []string `json:"fs_changed,omitempty"`
+
 	// ToolCalls 只有 assistant 事件才有：这一轮它要求调什么。
 	// ToolCallID 只有 tool 事件才有：这条结果对应哪次调用。
 	// 成对存下来，下一轮才能还原成模型认识的消息序列。
@@ -56,6 +70,25 @@ type ToolCall struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
+}
+
+// NewID 生成一个 8 位 hex 的事件 id（照 PI 的 8 位短 id）。
+func NewID() string {
+	var bytes [4]byte
+	if _, err := rand.Read(bytes[:]); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 16)[:8]
+	}
+	return hex.EncodeToString(bytes[:])
+}
+
+// LastID 返回最后一条事件的 id（旧日志没有 id 就返回空）。
+func LastID(events []Event) string {
+	for index := len(events) - 1; index >= 0; index-- {
+		if events[index].ID != "" {
+			return events[index].ID
+		}
+	}
+	return ""
 }
 
 // Path 返回日志文件位置：项目根目录下的 logs/events.jsonl。
@@ -255,3 +288,4 @@ func Find(events []Event, session string) ([]Event, error) {
 	}
 	return out, nil
 }
+

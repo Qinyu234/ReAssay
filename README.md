@@ -56,10 +56,12 @@ go run ./cmd/msglog s3     # 某一段的全文，每轮后面跟该轮的测量
 ```
 logs/events.jsonl    一行一个事件，只追加
 
-{"session":"s1","provider":"deepseek","model":"deepseek-flash","role":"user",...}
-{"session":"s1","provider":"deepseek","model":"deepseek-flash","role":"assistant",...}
-{"session":"s2","provider":"deepseek","model":"deepseek-v4-pro","role":"user",...}
+{"type":"message","id":"9f3a1c2b","parent":"...","session":"s1","provider":"deepseek","model":"deepseek-flash","role":"user",...}
+{"type":"message","id":"...","parent":"9f3a1c2b","session":"s1",...,"role":"tool","fs_seq":7,"fs_changed":["notes.txt"],...}
 ```
+
+- 事件有 `type` / `id` / `parent`（照 PI 的会话条目）：`parent` 指向上一条，分叉就是把一段复制出来改 `parent`。
+- 工具事件只存**指针**：`fs_seq` 是这次调用落在 FS 指令链的哪一条，`fs_changed` 是动过的路径。真正的内容在 `.reassay/chain.jsonl`，不在这里复制。
 
 - 接着说 → 最后一条还是同一个 `provider*model`，就接在 `s1` 上
 - 换模型 → 断开了，下一段是 `s2`，历史从空开始

@@ -77,9 +77,11 @@ func (s *Shell) runExternal(ctx context.Context, line string, args []string) (st
 		return string(output), 1, err
 	}
 	if len(pairs) > 0 && s.Chain != nil {
-		if _, err := s.Chain.Append(line, pairs); err != nil {
+		record, err := s.Chain.Append(line, pairs)
+		if err != nil {
 			return string(output), 1, err
 		}
+		s.noteRecord(record)
 	}
 
 	if runErr != nil {
@@ -91,3 +93,4 @@ func (s *Shell) runExternal(ctx context.Context, line string, args []string) (st
 	}
 	return string(output), 0, nil
 }
+

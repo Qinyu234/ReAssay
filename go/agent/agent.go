@@ -29,6 +29,12 @@ type Result struct {
 	// FullPath 是截断时完整输出的位置。为空表示没截断。
 	FullPath string
 	Wall     time.Duration
+
+	// Seq 是这次调用写进 FS 指令链的最后一条记录；0 表示没改世界。
+	// 真正改了什么是链记的，这里只留指针。
+	Seq int64
+	// Changed 是这次调用动过的世界路径。
+	Changed []string
 }
 
 // Runner 跑一轮完整的交互，直到模型不再要求调用工具。

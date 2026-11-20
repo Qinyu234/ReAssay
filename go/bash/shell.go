@@ -17,6 +17,11 @@ import (
 type Shell struct {
 	World *world.World
 	Chain *world.Chain // 可以为 nil：不记录，只执行
+
+	// LastSeq / LastChanged 是最近一次 Run 写进链的最后一条记录的序号与路径。
+	// 会话日志只存这个指针：真正的内容在链里。
+	LastSeq     int64
+	LastChanged []string
 }
 
 type parsedStep struct {
@@ -65,6 +70,7 @@ func (e *ScriptError) Error() string {
 //
 // exitCode 只由外部程序给出；被拦截的命令要么成功（0），要么返回 error。
 func (s *Shell) Run(ctx context.Context, script string) (string, int, error) {
+	s.LastSeq, s.LastChanged = 0, nil
 	steps, err := ParseScript(script)
 	if err != nil {
 		return "", 1, err
@@ -88,10 +94,19 @@ func (s *Shell) Run(ctx context.Context, script string) (string, int, error) {
 		}
 		out.WriteString(text)
 		if len(pairs) > 0 && s.Chain != nil {
-			if _, err := s.Chain.Append(parsed.line, pairs); err != nil {
+			record, err := s.Chain.Append(parsed.line, pairs)
+			if err != nil {
 				return out.String(), 1, err
 			}
+			s.noteRecord(record)
 		}
 	}
 	return out.String(), 0, nil
 }
+
+// noteRecord 记下这条记录，好让会话日志引用它。
+func (s *Shell) noteRecord(record world.Record) {
+	s.LastSeq = record.Seq
+	s.LastChanged = append(s.LastChanged, record.Paths()...)
+}
+
