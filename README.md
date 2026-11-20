@@ -70,6 +70,17 @@ REASSAY_DB=/tmp/reassay.db go run ./cmd/msglog
 
 库只有两张表：`sessions` 存会话头（`updated_at` 给 `Resume` 排序），`events` 存事件；`events.payload` 是整条事件补齐 `seq`/`time` 之后的 JSON，`time`、`type`、`dir`、`role`、`fs_seq`、`fs_group` 这些列只是给查询用的冗余。两种列类型只用了 `INTEGER` / `TEXT`，时间一律是整数毫秒。轮数与用量不落库，`Summarize` 从事件现算，避免两套账。
 
+### 为什么只留这两个
+
+选型不是在挑最常见的两个，是**排除会偷偷改数据的那些**。这个库依赖引擎做四件事，每一件都有测试盯着（`go/store/sql_semantics_test.go`）：
+
+1. **文本比较逐字节**。会话名 `S1` 和 `s1` 是两段会话。MySQL 默认排序规则不区分大小写，两条会合成一条，还不报错。
+2. **主键是不限长的文本**。就是 `id text primary key`；有的引擎要求把 `text` 换成带长度前缀的写法，主键于是只比前几十个字节。
+3. **整数是整数**。毫秒时间戳和 `seq` 一旦被当浮点存就会丢位，丢一位就是另一条记录。
+4. **文本原样往返**。会话内容被截断、非法字符被换成 `?` 而只给 warning，记录就是假的——比报错糟得多。
+
+PostgreSQL 在这里的用处是它**更窄**：SQLite 为了让 SQL 好写，接受很多非标准写法；把 SQL 写成 PG 也认的样子，等于只走两家都认的那条路。`go/store/sql_pg_test.go` 用纯 Go 的 PG 解析器逐条解析 `store.Queries()`，不需要服务器，也不进二进制。
+
 事件形状不变：
 
 ```
