@@ -1,12 +1,12 @@
-# ADR-0033 Kernel 分区与注册件
+# ADR-0033 Kernel zones and registrations
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-0030–0031。用户图 + compiler 预替换：
+0030–0031. User diagram + compiler pre-substitution:
 
 ```
 Kernel
@@ -18,34 +18,34 @@ Kernel
   |             |
 Protected    External
  FS · SQL   Emitter · Listener
- + rust/go/py/ts compilers（文件/SQL 指令预替换→FS/SQL）
+ + rust/go/py/ts compilers (file/SQL instruction pre-substitution→FS/SQL)
  Full         Event Only
 ```
 
-与 0031 对齐：FS/SQL＝受保护**基元**；语言 compiler＝预替换**适配器**，不另起世界语义。
+Aligned with 0031: FS/SQL = protected **primitives**; language compiler = pre-substitution **adapter**, not a separate world semantics.
 
-## 决定
+## Decision
 
-1. **Kernel**：工作区状态变化的统一控制与验证。Log append-only，≠FS。  
-2. **Protected**：**FS、SQL**（entity **基元**）+ **`compiler.{rust,go,py,ts}`**（适配器）；契约 **Full**。  
-3. **Compiler 预替换**（`kernel/compilers.rs::pre_substitute`）：  
-   - 四语均：源文件 → `Write`（+可选 SQL 子语法）；不 exec 真 shell。  
-   - **仅 Rust**：另附 `rustc` / `./NAME`。  
-   - **Go / Py / Ts**：现状只落源；若需跑，由 External event 记账（调用方），不假装有宿主编译动词。  
-4. **External**：**Emitter、Listener**；契约 **Event Only**。  
-5. **注册件**：`register_protected` / `register_external`；`gate_instruction` / `emit_event`。  
-6. **Agent 框架**：预搭建 entity（基元之上组合）；默认完全权限、可改——不另起内核。≠ 两臂脚本面。  
-7. **≠ 流水线 compiler**：context/model/command（0029）是另一套词；见 [`../01-prd.md`](../detail/01-prd.md) 术语表。
+1. **Kernel**: unified control and validation of workspace state changes. Log append-only, ≠FS.  
+2. **Protected**: **FS, SQL** (entity **primitives**) + **`compiler.{rust,go,py,ts}`** (adapters); contract **Full**.  
+3. **Compiler pre-substitution** (`kernel/compilers.rs::pre_substitute`):  
+   - All four languages: source file → `Write` (+ optional SQL sub-syntax); no exec of a real shell.  
+   - **Rust only**: additionally `rustc` / `./NAME`.  
+   - **Go / Py / Ts**: currently only drop source; if they must run, the External event accounts for it (caller side); do not pretend there is a host compile verb.  
+4. **External**: **Emitter, Listener**; contract **Event Only**.  
+5. **Registrations**: `register_protected` / `register_external`; `gate_instruction` / `emit_event`.  
+6. **Agent framework**: pre-built entity (composition on top of primitives); full permissions by default, mutable — does not start a separate kernel. ≠ the two-arm script surface.  
+7. **≠ pipeline compiler**: context/model/command (0029) are a different vocabulary; see the glossary in [`../01-prd.md`](../detail/01-prd.md).
 
-## 验收（Kernel 基础）
+## Acceptance (Kernel basics)
 
-1. 任务后可用 **forward/backward** 做指令级重构（`assert_instruction_rebuild`）。  
-2. 篡改 forward 或 backward 后复原/回放必须失败（`tamper_instruction` + `assert_restore_fails_after_tamper`）。  
-3. 按 instruction **seq** 拉取并复制工作区（`copy_workspace_at`）。
+1. After a task, **forward/backward** can reconstruct at instruction level (`assert_instruction_rebuild`).  
+2. After tampering with forward or backward, restore/replay must fail (`tamper_instruction` + `assert_restore_fails_after_tamper`).  
+3. Pull by instruction **seq** and copy the workspace (`copy_workspace_at`).
 
-## 后果
+## Consequences
 
-- 落点：`src/kernel/{registry,compilers,timetravel,event,validation,…}` · `src/account`。  
-- Euler_6＝幂和猜想 k=6；limit＝4032 倍延拓 + 步内动态模筛；profile 落 `user/accounts/<id>/profile/`（非保护区）。  
-- 渲染层：整层删除（[`0038`](0038-delete-render-layer.md)）；排期 [`../../ROADMAP.md`](../../ROADMAP.md)。  
-- 流水线编译器草稿仍可仅占 Bus 端点。
+- Landing: `src/kernel/{registry,compilers,timetravel,event,validation,…}` · `src/account`.  
+- Euler_6 = sum-of-powers conjecture k=6; limit = 4032× extension + per-step dynamic modular sieve; profile lands in `user/accounts/<id>/profile/` (not a protected zone).  
+- Render layer: deleted wholesale ([`0038`](0038-delete-render-layer.md)); schedule [`../../ROADMAP.md`](../../ROADMAP.md).  
+- The pipeline compiler draft may still occupy only the Bus endpoint.

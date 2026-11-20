@@ -15,4 +15,4 @@ Writes `pricing.sqlite` next to this file (gitignored if large; regenerate in CI
 
 Schema: [`schema.sql`](schema.sql). Tracks `effective_from`/`effective_to`, `underlying_revision` (e.g. deepseek-flash → V4.1-Flash-1017), batch + output components.
 
-百炼 / DashScope: import feed 中的 `alibaba-qwen` 行即可。按 key 的 MaaS 可见性/配额**暂不考虑**，以后用到再补。
+Bailian / DashScope: just import the `alibaba-qwen` rows from the feed. Per-key MaaS visibility/quota is **not considered for now**; add it when it is actually needed.

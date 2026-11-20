@@ -21,7 +21,7 @@ fn temp_root(label: &str) -> std::path::PathBuf {
 #[test]
 fn green_cas_shared_blob_and_objects_grep() {
     let dir = temp_root("cas");
-    let mut engine = Engine::open(&dir).unwrap();
+    let mut engine = Engine::open_as(&dir, reassay::user::UserId::local()).unwrap();
     engine
         .execute(StoredEvent::redirect(
             "a.txt",
@@ -56,7 +56,7 @@ fn green_cas_shared_blob_and_objects_grep() {
 #[test]
 fn green_tool_map_records_merged_seqs() {
     let dir = temp_root("toolmap");
-    let engine = Engine::open(&dir).unwrap();
+    let engine = Engine::open_as(&dir, reassay::user::UserId::local()).unwrap();
     let state = engine.state_dir().to_path_buf();
     tool_map::record(&state, "git", &["status".into()], &[42]).unwrap();
     let row = tool_map::tool_for_seq(&state, 42).unwrap().unwrap();
@@ -68,7 +68,7 @@ fn green_tool_map_records_merged_seqs() {
 #[test]
 fn green_shadow_second_materialize_skips_unchanged_cache() {
     let dir = temp_root("shadow");
-    let mut engine = Engine::open(&dir).unwrap();
+    let mut engine = Engine::open_as(&dir, reassay::user::UserId::local()).unwrap();
     engine
         .execute(StoredEvent::redirect("big.txt", vec![b'x'; 4096]))
         .unwrap();

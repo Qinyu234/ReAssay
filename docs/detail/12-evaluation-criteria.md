@@ -1,62 +1,62 @@
-# 评价标准：限制思考
+# Evaluation criteria: constraint thinking
 
-更新 2026-11-15。本文是评价标准唯一权威；**不改 [`00-goal.md`](../00-goal.md) 与 [`../ROADMAP.md`](../../ROADMAP.md) 的目标 / gate**。三层抽象与 `can(op,V)` 口径见 [`contract.md`](../contract.md) §1。
+Updated 2026-11-15. This document is the sole authority for evaluation criteria; it **does not change the goals / gate of [`00-goal.md`](../00-goal.md) or [`../ROADMAP.md`](../../ROADMAP.md)**. The three-layer abstraction and `can(op,V)` reading are in [`contract.md`](../contract.md) §1.
 
-## 背景与定位
+## Background and positioning
 
-第一性原理见 [`01-prd.md`](01-prd.md)：**Fast · Trial and Error · From Zero**。
+First principles in [`01-prd.md`](01-prd.md): **Fast · Trial and Error · From Zero**.
 
-- **Fast**：决策面越小越快。
-- **Trial and Error**：试错须在有界、可比、可撤的空间。
-- **From Zero**：不继承既有 Agent Framework 的架构与运行时。
+- **Fast**: the smaller the decision surface, the faster.
+- **Trial and Error**: trial and error must happen in a bounded, comparable, undoable space.
+- **From Zero**: do not inherit the architecture and runtime of existing Agent Frameworks.
 
-**Feature Restraint**：类似反目标的抑制规则——不得以增加特性面、依赖面或抽象层为代价达成目标。G3 是结果不是定义。
+**Feature Restraint**: a suppression rule akin to an anti-goal—goals must not be achieved at the cost of expanding the feature surface, dependency surface, or abstraction layers. G3 is a result, not a definition.
 
-**删除优先**：默认删除而非改造；删除前须有可恢复快照。`trial::snapshot` 是比较与回退支点。
+**Deletion first**: delete by default rather than refactor; deletion requires a recoverable snapshot beforehand. `trial::snapshot` is the pivot for comparison and rollback.
 
 ## A1
 
-A1＝**关键约束本身**（以限制表述、可在入口判定）：
+A1 = **the key constraint itself** (stated as a restriction, decidable at the entry point):
 
-| | 能力思考（旧） | 限制思考（新） |
+| | Capability thinking (old) | Constraint thinking (new) |
 |---|---|---|
-| 问法 | 要拥有哪些能力 | 系统必须拒绝什么 |
-| 默认 | BUILD | **不建**；BUILD 须举证守住哪条限制 |
-| 评价 | 覆盖率、空档 | 拒绝面、面单调、构造性 |
+| Question | which capabilities to possess | what the system must refuse |
+| Default | BUILD | **do not build**; BUILD must show which constraint it upholds |
+| Evaluation | coverage, gaps | refusal surface, surface monotonicity, constructiveness |
 
-具体限制条目由各次 ADR 就地判定，不另立清单。
+Specific constraint items are decided in place by each ADR; no separate list is kept.
 
-## 六条标准
+## Six criteria
 
-| 标准 | 判据 | 失守时 |
+| Criterion | Test | When violated |
 |---|---|---|
-| **拒绝在入口** | 执行前 fail-closed，拒绝可审计 | 事后捕获＝没限制住 |
-| **面单调** | 特性 / 依赖 / 抽象 / 可见区不增 | 增了须 G1 两臂举证（见 ADR-0017） |
-| **构造性** | 静态／文法／类型级 | 启发式不可重放 |
-| **从零性** | 只借格式／契约／单向导入 | 违反 From Zero 与 ADR-0006 |
-| **试错前置** | 到可比结果的自建设施尽量少 | 违反 Fast |
-| **跃迁可判定** | 无链外不可回退跃迁 | 须封死 |
+| **Refuse at the entry point** | fail-closed before execution, refusals auditable | catching it afterwards = not constrained |
+| **Surface monotonicity** | features / dependencies / abstractions / visible area do not grow | growth requires G1 two-arm evidence (see ADR-0017) |
+| **Constructiveness** | static / grammar / type-level | heuristics are not replayable |
+| **From Zero** | borrow only format / contract / one-way import | violates From Zero and ADR-0006 |
+| **Trial-and-error first** | build as little self-made machinery as possible to reach a comparable result | violates Fast |
+| **Decidable transitions** | no irreversible transition outside the chain | must be sealed off |
 
-**限定**：`can(op,V)` 必须是纯函数并由 `tip` 钉住 revision；否则「构造性」「拒绝在入口」对权限落空。权限＝`can(op,V)`，不是组件静态属性（[`adr/0045`](../adr/0045-projection-first.md)）。
+**Qualification**: `can(op,V)` must be a pure function and its revision pinned by `tip`; otherwise "constructiveness" and "refuse at the entry point" fail for permissions. Permission = `can(op,V)`, not a static property of a component ([`adr/0045`](../adr/0045-projection-first.md)).
 
-## 生长法则
+## Growth law
 
-任何候选功能用一分钟归三类；**归不进即范围外，不是「以后做」**：
+Classify any candidate feature in one minute into three categories; **if it fits none, it is out of scope, not "do it later"**:
 
-| 类别 | 判据 |
+| Category | Test |
 |---|---|
-| ① 新记录形状 | 它写受保护内容吗？逆元是什么？没有逆元 → 只走危险门或只发事件 |
-| ② 新派生视图 | 不写受保护内容；必须能纯函数从链重算；不许自存状态 |
-| ③ 都不是 | 不做 |
+| ① New record shape | does it write protected content? what is the inverse? no inverse → only the dangerous gate, or emit an event only |
+| ② New derived view | writes no protected content; must be recomputable from the chain as a pure function; must not store state of its own |
+| ③ Neither | do not do it |
 
-依据**不是** `Role` 权利表（[`0044`](../adr/0044-registration-is-a-role.md) 的四角色 / `Rights` 已退化为**入口身份检查**，不再是权限来源），而是三层抽象（记录 → `V = fold(chain)` → 操作）与 `can(op,V)`；权限判定必须能在入口静态判定。「每个组件属于什么、注册条件是什么」不必回答。
+The basis is **not** the `Role` rights table (the four roles / `Rights` of [`0044`](../adr/0044-registration-is-a-role.md) have degraded to an **entry identity check** and are no longer a permission source), but the three-layer abstraction (record → `V = fold(chain)` → operation) and `can(op,V)`; permission decisions must be statically decidable at the entry point. "What each component belongs to, what the registration conditions are" need not be answered.
 
-三层即 **Event Sourcing + CQRS** 标准内核，不自造；唯一自造一格＝`denial` 入链 + `can(op,V)` 作链上一等投影。定义见 [`contract.md`](../contract.md) §1；读写分离口径见 [`reference-es.md`](reference-es.md) §0；借 / 不借清单与「分叉 / backtest 是 ES 原生能力」的依据见同文 §2。
+The three layers are the standard **Event Sourcing + CQRS** kernel, not self-invented; the only self-made cell = `denial` entering the chain + `can(op,V)` as a first-class projection on the chain. Definitions in [`contract.md`](../contract.md) §1; the read/write separation reading in [`reference-es.md`](reference-es.md) §0; the borrow / don't-borrow list and the basis for "forking / backtest are native ES capabilities" in §2 of the same document.
 
-## 三禁的范围
+## Scope of the three prohibitions
 
-三禁（禁评分 / 胜负 / 自动选优）只在 [`adr/0017`](../adr/0017-ab-target.md) 的 A/B 靶心层，**不是系统定位**，不得外推。评分是可适配层，预设只有账单与时间。
+The three prohibitions (no scoring / no win-loss / no automatic selection) apply only at the A/B target layer of [`adr/0017`](../adr/0017-ab-target.md), **not to system positioning**, and must not be extrapolated. Scoring is an adaptable layer; the only presets are billing and time.
 
-## 检验
+## Verification
 
-G1 的 A/B 同时检验限制是否守住。build / reuse 见 [`adr/0015`](../adr/0015-build-or-reuse.md)；A/B 靶心见 [`adr/0017`](../adr/0017-ab-target.md)。**A/B 当前策略性冻结；投影先行见 [`adr/0045`](../adr/0045-projection-first.md)**。
+G1's A/B simultaneously tests whether the constraints hold. For build / reuse see [`adr/0015`](../adr/0015-build-or-reuse.md); for the A/B target see [`adr/0017`](../adr/0017-ab-target.md). **A/B is currently strategically frozen; projection first see [`adr/0045`](../adr/0045-projection-first.md)**.

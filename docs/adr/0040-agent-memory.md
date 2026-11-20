@@ -1,88 +1,82 @@
-# ADR-0040 Agent 记忆：三层＋4KB 记录
+# ADR-0040 Agent memory: three layers + 4KB records
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-- 状态：接受（**暂不实现**，只定形）
-- 日期：2026-11-14
-- 相关：ADR-0019（event/instruction 流）、ADR-0009（世界模型）、ADR-0039（决策点入链）
+- Status: accepted (**not implemented yet**; shape only)
+- Date: 2026-11-14
+- Related: ADR-0019 (event/instruction stream), ADR-0009 (world model), ADR-0039 (decision points into the chain)
 
-## 问题
+## Problem
 
-agent 要「记住」三类不同东西，混在一起就会出现「总结覆盖事实」「撤记忆把世界也撤了」
-「旧记忆与当前世界矛盾」：
+An agent must "remember" three different kinds of things; mixing them produces "a summary overwrites facts", "retracting a memory retracts the world too", "old memory contradicts the current world":
 
-1. **世界**：文件、代码、产物。必须可逆、可 diff。
-2. **事件**：谁何时读了什么、改了什么、为何这么选。必须 append-only、可时间旅行。
-3. **工作记忆**：本次对话已定的偏好与结论。必须便宜、可压缩、可丢弃。
+1. **World**: files, code, products. Must be reversible and diffable.
+2. **Events**: who read what when, changed what, why they chose this. Must be append-only and time-travelable.
+3. **Working memory**: preferences and conclusions settled in this conversation. Must be cheap, compressible, discardable.
 
-## 三家公开形态
+## Three public shapes
 
-证据与来源见 [`../04c-memory-survey.md`](../archive/04c-memory-survey.md)，这里只留三条判断：
+Evidence and sources in [`../04c-memory-survey.md`](../archive/04c-memory-survey.md); only three judgments are kept here:
 
-- 压缩只有「边界摘要」与「读时截断」两种；DeepSeek 不压缩、超长报错。
-- **没有一家在 API 层做事务性 undo**，唯一沾边的是 ChatGPT 消费端的 version history。
-  所以「指令成对、可反演」不是复刻，是差异点。
-- 只有 Anthropic 把记忆放在调用方可控的底物上（客户端文件）。这支持「记忆住在世界」：
-  可逆性自己兑现，不向厂商讨。
+- Compression is only ever "boundary summary" or "truncate at read"; DeepSeek does not compress and errors when too long.
+- **No vendor does transactional undo at the API layer**; the only thing close is version history on the ChatGPT consumer side. So "instructions in pairs, invertible" is not replication, it is the differentiator.
+- Only Anthropic puts memory on a substrate the caller controls (client files). That supports "memory lives in the world": reversibility is honored by ourselves, not begged from a vendor.
 
-## 决定
+## Decision
 
-### 三层，各守一条不变量
+### Three layers, each holding one invariant
 
-| 层 | 载体 | 不变量 |
+| Layer | Carrier | Invariant |
 |---|---|---|
-| L0 世界 | 子树文件 | 可逆（指令成对入链） |
-| L1 链 | Monitor append-only | 可时间旅行（`plan` 决策点已入链） |
-| L2 工作集 | `context::compile` 的产物 | 可丢弃：随时能从 L0+L1 重建 |
+| L0 world | subtree files | reversible (instructions enter the chain in pairs) |
+| L1 chain | Monitor append-only | time-travelable (`plan` decision points already in the chain) |
+| L2 working set | product of `context::compile` | discardable: rebuildable from L0+L1 at any time |
 
-**记忆不是第四层，它就住在 L0**。理由：我们要的那套性质（可逆、可 diff、可 grep、可单条撤回）
-文件已经有了；再造一套记忆 API 就是在同一份数据上维护两套语义。
+**Memory is not a fourth layer; it lives in L0.** Reason: the properties we want (reversible, diffable, greppable, individually retractable) files already have; building another memory API would mean maintaining two semantics over the same data.
 
-### 记录格式：一条记忆＝一个文件，≤4KB
+### Record format: one memory = one file, ≤4KB
 
 ```
 memory/<topic>.md
 ---
 id: handoff-protocol
-source_seq: 1234      # 证据：链上的 seq，可跳到当时的世界
+source_seq: 1234      # evidence: the seq on the chain, can jump to the world at that time
 updated_seq: 1240
 tags: protocol,review
 ---
-正文，纯文本/Markdown，**单条不超过 4096 字节**。
+body, plain text/Markdown, **a single record must not exceed 4096 bytes**.
 ```
 
-4KB 不是 token 算术，是**可审阅性**：一条记忆能一次 `cat` 读完、一次 diff 看全、一条 `undo` 单独撤回。
-`source_seq` 是硬要求：没有出处的记忆是传闻。
+4KB is not token arithmetic, it is **reviewability**: one memory can be read in a single `cat`, seen whole in a single diff, retracted alone with a single `undo`.
+`source_seq` is a hard requirement: a memory without provenance is hearsay.
 
-### 写路径：只在压缩边界写，且写成指令
+### Write path: write only at compression boundaries, and write as instructions
 
 ```
-transcript ──compact──► 候选事实(≤4KB/条) ──► Write 指令 ──► 链 ＋ 世界
+transcript ──compact──► candidate facts(≤4KB/each) ──► Write instruction ──► chain + world
 ```
 
-- 压缩是**唯一**写入时机（`session_ops::compact` 已有），避免边聊边写把事实碎片化；
-- 事实落成普通 `Command::write`，天然有逆元：写错 `undo`，写重 `rm`（只是不可见）；
-- 落地前先给用户过一遍——**记忆是承诺，不是日志**。
+- Compression is the **only** write moment (`session_ops::compact` already exists), avoiding the fragmentation of facts by writing while chatting;
+- Facts land as ordinary `Command::write`, naturally invertible: write wrong → `undo`, write duplicate → `rm` (merely invisible);
+- Show it to the user once before landing — **memory is a commitment, not a log**.
 
-### 读路径：急切上限 ＋ 按需 grep
+### Read path: eager cap + on-demand grep
 
-- 急切注入：按 `tags`/`updated_seq` 排序，累计到注入预算（默认 8KB）；
-- 其余不预载，用现有 `grep`/`cat` 取；
-- 冲突判定：引用的世界路径在 `updated_seq` 之后被改过，就降级成「曾记录，可能已过期」。
+- Eager injection: sorted by `tags`/`updated_seq`, accumulated to the injection budget (default 8KB);
+- Everything else is not preloaded, fetched with the existing `grep`/`cat`;
+- Conflict detection: if a referenced world path was changed after `updated_seq`, downgrade it to "recorded once, may be stale".
 
-### 遗忘
+### Forgetting
 
-`rm` 只是不可见，所以「忘掉」天然可恢复；真正缩短可恢复范围的只有 `vacuum`，
-仍走五步危险授权（ADR-0009），不新增语义。
+`rm` only makes invisible, so "forgetting" is naturally recoverable; only `vacuum` truly shortens the recoverable range, and it still goes through five-step dangerous authorization (ADR-0009), adding no semantics.
 
-## 否决的替代方案
+## Rejected alternatives
 
-- **独立记忆 API / 工具**：会与 FS 指令形成两套可逆性语义，`verify` 要维护两个世界。
-- **向量库先行**：现阶段没有 embedding 依赖，检索靠 grep 已够；等真需要再加，且必须是 T0b 外部件。
-- **就地改写摘要**：压缩后在原地改，历史就被覆盖了，时间旅行到压缩前无法复原当时的工作集。
-  正确做法是「新摘要＝新指令」，旧摘要留在链里。
+- **A standalone memory API / tool**: would create two sets of reversibility semantics alongside FS instructions, and `verify` would have to maintain two worlds.
+- **Vector DB first**: no embedding dependency at this stage, grep retrieval suffices; add it when genuinely needed, and it must be a T0b external part.
+- **Rewrite the summary in place**: changing in place after compression overwrites history, and time travel to before compression cannot restore the working set of that time. The right way is "new summary = new instruction", with the old summary left in the chain.
 
-## 未决
+## Open
 
-- 4KB 是**单条**上限还是**整块注入**上限？本文按「单条上限 + 独立注入预算」设计，两参数可分开配。
-- 跨 session 共享：`memory/` 世界根全局可见，`sessions/<id>/` 私有；第二层权限等有冲突再谈。
+- Is 4KB a **single-record** cap or a **whole-injection-block** cap? This document designs a "single-record cap + separate injection budget"; the two parameters can be configured separately.
+- Cross-session sharing: the `memory/` world root is globally visible, `sessions/<id>/` is private; the second layer of permissions can wait until a conflict appears.

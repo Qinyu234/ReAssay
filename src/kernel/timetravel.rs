@@ -153,6 +153,13 @@ fn poison_command(cmd: &mut StoredEvent) {
             path.push_str(".tamper");
         }
         StoredEvent::SedDelete { path, .. } => path.push_str(".tamper"),
+        StoredEvent::Restore {
+            path, pre, post, ..
+        } => {
+            path.push_str(".tamper");
+            pre.extend_from_slice(b"\n#TAMPER");
+            post.extend_from_slice(b"\n#TAMPER");
+        }
         StoredEvent::Mkdir { path } | StoredEvent::Rmdir { path } => {
             path.push_str(".tamper");
         }
@@ -198,7 +205,7 @@ mod tests {
         let seq = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("reassay-tt-{nanos}-{seq}"));
         fs::create_dir_all(&dir).unwrap();
-        let engine = Engine::open(&dir).unwrap();
+        let engine = Engine::open_as(&dir, crate::user::UserId::local()).unwrap();
         (dir, engine)
     }
 

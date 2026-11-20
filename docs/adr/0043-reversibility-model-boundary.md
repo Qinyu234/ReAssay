@@ -1,43 +1,43 @@
-# 0043 可逆性的模型边界
+# 0043 Model boundary of reversibility
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-- 状态：接受
-- 日期：2026-11-14
-- 相关：[`0009`](0009-subtree.md)（世界模型）· [`0034`](0034-dangerous-operation-auth.md)（五步）· [`02b`](../detail/02b-t0b-external-tools.md)（T0b 准入）
+- Status: accepted
+- Date: 2026-11-14
+- Related: [`0009`](0009-subtree.md) (world model) · [`0034`](0034-dangerous-operation-auth.md) (five steps) · [`02b`](../detail/02b-t0b-external-tools.md) (T0b admission)
 
-## 问题
+## Problem
 
-系统说「可逆性优先」。但外部工具（`cargo`/`git`/`rustc`）会执行任意进程、联网、写子树外。影子工作区能给出文件差异，能不能兑现这句承诺？
+The system says "reversibility first". But external tools (`cargo`/`git`/`rustc`) execute arbitrary processes, access the network, and write outside the subtree. The shadow workspace can produce file diffs — can it honor that promise?
 
-## 决定
+## Decision
 
-**可逆性是模型内的性质，不是命令的性质。**
+**Reversibility is a property inside the model, not a property of the command.**
 
-世界只建模「子树里的 `(path, bytes)`」，所以可逆性只在这个范围内成立。三档：
+The world models only "(path, bytes) inside the subtree", so reversibility holds only within that scope. Three tiers:
 
-| 副作用 | 在模型里 | 处置 |
+| Side effect | In the model | Disposition |
 |---|---|---|
-| 子树内文件写入 | 是 | 合并成 `fs.*`，**可逆** |
-| 子树外写入 / 时钟 / 环境变量 | 否 | 记 `external` 事件，**声明不保证** |
-| 进程 / 网络 | 否 | 能关的确定性关闭，关不掉的先过 0034 五步 |
+| file writes inside the subtree | yes | merged into `fs.*`, **reversible** |
+| writes outside the subtree / clock / environment variables | no | record an `external` event, **declared not guaranteed** |
+| process / network | no | deterministically close what can be closed; what cannot goes through the 0034 five steps first |
 
-## 两条推论
+## Two corollaries
 
-**1. 影子是观测，不是隔离。**
-影子给一份副本、跑完 diff 出差异；它限制不了进程——进程照样写绝对路径、起子进程、联网。主张「影子保证可逆」是错的。隔离只有 OS 能给，而 Windows 沙箱已定简化，所以这一档不存在。
+**1. The shadow is observation, not isolation.**
+The shadow gives a copy, runs, and diffs out the differences; it cannot constrain the process — the process still writes absolute paths, spawns children, and accesses the network. Claiming "the shadow guarantees reversibility" is wrong. Only the OS can isolate, and the Windows sandbox has been settled as simplified, so that tier does not exist.
 
-**2. 判据用结构，不用内容扫描。**
-「这个 crate 有没有 `build.rs`」「这个依赖是不是 proc-macro」在 vendored 源码里是确定的、离线可判的。扫描 `build.rs` 的代码是 denylist——同一个错误在 [`langrun`](../../src/langrun.rs) 上已经犯过（`getattr` 可绕过），不再犯第二次。
+**2. The criterion uses structure, not content scanning.**
+"Does this crate have `build.rs`", "is this dependency a proc-macro" is definite in vendored source and decidable offline. Scanning the code of `build.rs` is a denylist — the same mistake was already made on [`langrun`](../../src/langrun.rs) (`getattr` can bypass it); do not make it a second time.
 
-## 按机制的分类
+## By mechanism
 
-- **git**：`-c core.hooksPath=`、`--no-verify`、`-c protocol.ext.allow=never`。外部代码的入口是声明式的，**可确定性关闭**，所以 git 多数命令是文件级。
-- **cargo / rustc**：依赖树里出现 `build.rs` 或 proc-macro，就**无法关闭**（关掉就没有 `openssl-sys`、没有 `serde`）。这类判出来即走 [`0034`](0034-dangerous-operation-auth.md) 五步。
-- **网络**：`--offline` 关闭；世界内必须存在 `Cargo.lock`。
+- **git**: `-c core.hooksPath=`, `--no-verify`, `-c protocol.ext.allow=never`. The entry point for external code is declarative and **can be deterministically closed**, so most git commands are file-level.
+- **cargo / rustc**: if `build.rs` or a proc-macro appears in the dependency tree, it **cannot be closed** (closing it means no `openssl-sys`, no `serde`). Anything judged this way goes through the [`0034`](0034-dangerous-operation-auth.md) five steps.
+- **Network**: closed with `--offline`; `Cargo.lock` must exist inside the world.
 
-## 代价
+## Cost
 
-`serde` 是 proc-macro，所以多数真实 Rust 项目会被判成非文件级，默认只能走五步授权。这不是设计失败，是「可逆性优先」在这个生态里的真实价格。
+`serde` is a proc-macro, so most real Rust projects will be judged non-file-level and can only go through five-step authorization by default. This is not a design failure; it is the real price of "reversibility first" in this ecosystem.
 
-**不许用「反正大多数人不介意」来偷偷降档。** 降档必须改这份 ADR。
+**Do not secretly downgrade on the grounds that "most people don't mind anyway".** Downgrading requires amending this ADR.

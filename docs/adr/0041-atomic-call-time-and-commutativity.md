@@ -1,66 +1,63 @@
-# ADR-0041 原子调用的时刻、交换性与 call id
+# ADR-0041 The instant of an atomic call, commutativity, and call id
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-- 状态：接受
-- 日期：2026-11-14
-- 相关：ADR-0030（Kernel 元注册）、ADR-0039（plan 只是匹配）、ADR-0019（事件指令同流）
+- Status: accepted
+- Date: 2026-11-14
+- Related: ADR-0030 (Kernel meta registry), ADR-0039 (plan is only a match), ADR-0019 (events and instructions in one stream)
 
-## 问题
+## Problem
 
-指令不是一个东西，是两层：**外层指令**被拆成**已注册原子能力**的若干 call，进一张待执行表。
-并发下「理想」与「实际」不匹配：
+An instruction is not one thing but two layers: an **outer instruction** is split into several calls of **registered atomic capabilities**, entering a pending-execution table.
+Under concurrency "ideal" and "actual" do not match:
 
-- 原子的理想时刻＝这条指令**发出**的时刻；
-- 有 `if`／hook 的，理想时刻＝**被启用**（guard 首次为真）的时刻；
-- 被阻塞后放行，理想时刻＝阻塞解除的时刻。
+- the ideal instant of an atom = the instant the instruction is **issued**;
+- with `if`/hook, the ideal instant = the instant it is **enabled** (the guard first becomes true);
+- after being blocked and released, the ideal instant = the instant the block is lifted.
 
-执行若晚于理想时刻，就有人把这段延迟「吸收」进正确性判据里——那正是要拒绝的。
+If execution is later than the ideal instant, someone "absorbs" that delay into the correctness criterion — which is exactly what must be rejected.
 
-## 决定
+## Decision
 
-**1. call id 在拆解时配发，不是链上的 seq。**
-`plan_id → {call_id}` 存集合，不存区间：乱序与插入是常态。
-seq 只在**拼表**时 join 进来；链记录不是 call 的身份，只是它被执行过的证据。
-待执行表按**执行序**存，因此逻辑序与执行序不一致是**可接受**的——我们有至少两个 HLC。
+**1. call id is assigned at decomposition time, not the seq on the chain.**
+`plan_id → {call_id}` is stored as a set, not a range: out-of-order and insertion are the norm.
+seq joins only at **table assembly**; a chain record is not the identity of a call, only evidence that it was executed.
+The pending table is stored by **execution order**, so logical order and execution order being inconsistent is **acceptable** — we have at least two HLCs.
 
-**2. forward 含失败。**
-一次 call 成功或失败都产生一个 forward（失败即「世界不变 + 一条 denial」），
-所以每个 call 恒有 forward/inverse 对，映射层不需要为失败开特例。**失败也算 forward。**
+**2. forward includes failure.**
+A call, success or failure, produces a forward (failure = "world unchanged + one denial"), so every call always has a forward/inverse pair, and the mapping layer needs no special case for failure. **Failure also counts as forward.**
 
-**3. 并发正确性用「交换是否改变结果」判。**
-最粗糙也最可靠的办法：对两个 call 计算两种顺序
+**3. Concurrency correctness is judged by "does swapping change the result".**
+The crudest and most reliable method: for two calls compute both orders
 
 ```
 forward(a) ∘ forward(b)   ==?   forward(b) ∘ forward(a)
 ```
 
-相等 ⇒ 顺序自由，不必约束；不等 ⇒ 必须按理想时刻（τ）排序。
-静态可判的部分做成**可交换表**（kind × 路径是否相交）：不同路径的写、读与任何东西、
-`mkdir` 与写文件……可交换；同路径的写/删/改必须动态校验（拿前像真算一次）。
+Equal ⇒ order is free, no constraint needed; unequal ⇒ must order by ideal instant (τ).
+The statically decidable part becomes a **commutativity table** (kind × whether paths intersect): writes to different paths, reads versus anything, `mkdir` versus writing a file… all commute; write/delete/modify on the same path must be checked dynamically (actually compute once with the preimage).
 
-**4. 表里存两个时钟。**
-执行序（append 序）与逻辑序（τ，HLC）。表按执行序拼，正确性校验按 τ 比：
-对每一对**不可交换**的 call，执行序必须与 τ 序一致，否则就是并发错误。
+**4. Two clocks in the table.**
+Execution order (append order) and logical order (τ, HLC). The table is assembled by execution order; correctness checks compare by τ: for every **non-commuting** pair, execution order must agree with τ order, otherwise it is a concurrency error.
 
-## 后果
+## Consequences
 
-- 每条 call 要有 `τ` 与 `call_id` 两个字段，二者都**不进世界**，只进待执行表/映射表。
-- `if` 的 τ 是「guard 首次为真的时刻」，而我们现在是惰性求值（执行到才判）。
-  正解是从链重放推出首次为真的 seq，而不是记录它——τ 可派生。
-- 可交换表需要维护：新增 kind 时要声明它能与谁交换。漏声明的默认是「不可交换」（保守）。
+- Every call needs the two fields `τ` and `call_id`; neither **enters the world**, both enter only the pending/mapping tables.
+- `if`'s τ is "the instant the guard first became true", while we are currently lazy (evaluate at execution time).
+  The correct answer is to derive the first-true seq from chain replay rather than record it — τ is derivable.
+- The commutativity table must be maintained: a new kind must declare what it commutes with. An omitted declaration defaults to "non-commuting" (conservative).
 
-## 否决
+## Rejected
 
-- **全局串行化**：正确性最好拿，代价是并发收益归零，且与「至少两个 HLC」的设计冲突。
-- **只靠执行序**：乱序本身是合法的，执行序无法区分「合法乱序」与「错误乱序」。
-- **把 τ 记进链**：链是可逆世界的记录，时钟不是世界的一部分；记进去就得为它定义逆元。
+- **Global serialization**: correctness is the easiest to obtain, at the cost of zero concurrency benefit, and it conflicts with the "at least two HLCs" design.
+- **Execution order only**: out-of-order is itself legal, and execution order cannot distinguish "legal out-of-order" from "wrong out-of-order".
+- **Record τ into the chain**: the chain is the record of the reversible world; a clock is not part of the world, and recording it would require defining its inverse.
 
-## 未决
+## Open
 
-- 可交换表的初始内容（哪些 kind 对、按路径相交还是不交）。
-- `τ` 对 `if` 的派生算法细节（哪些世界变更算「使谓词为真」）。
+- The initial content of the commutativity table (which kind pairs, by intersecting or disjoint paths).
+- The details of the derivation algorithm for `τ` on `if` (which world changes count as "making the predicate true").
 
-## 细化
+## Refinement
 
-语法层与原子层的分工、交换检验的具体做法、不可逆打回的判据，见 [`0041a`](0041a-grammar-vs-atoms.md)。
+Division of labor between the grammar layer and the atom layer, the concrete commutative check, and the criterion for bouncing the irreversible, see [`0041a`](0041a-grammar-vs-atoms.md).

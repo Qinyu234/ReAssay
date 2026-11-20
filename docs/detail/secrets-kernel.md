@@ -1,72 +1,72 @@
-# 密文／机密：Kernel 管理（设计判决）
+# Ciphertext / Secrets: Kernel Management (design ruling)
 
-更新 2026-11-16。用户口径：`.env` 类密文的关键是 **kernel 管理**；项目可设**机密权限类型**（建议参考 **Windows NT** 权限／对象 ACL 叙事）；过程中内容由 kernel **直接替换**；明文只到**末端接收者**（不能直通时由其发送）或**有权使用者**。
+Updated 2026-11-16. The user's framing: the key to `.env`-style ciphertext is **kernel management**; a project can set a **secret permission type** (suggested: follow the **Windows NT** permission / object ACL narrative); while processing, the content is **directly substituted** by the kernel; plaintext reaches only the **final recipient** (when a direct pass is impossible, sent by it) or an **authorised user**.
 
-交叉：[`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)、F09／[`../src/acl.rs`](../../src/acl.rs)、[`contract.md`](../contract.md)（`can(op,V)`）、[`0044`](../adr/0044-registration-is-a-role.md)（Rights≠权限来源）、[`open-questions.md`](open-questions.md) S 组。
+Cross-references: [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md), F09 / [`acl.rs`](../../src/acl.rs), [`contract.md`](../contract.md) (`can(op,V)`), [`0044`](../adr/0044-registration-is-a-role.md) (Rights ≠ permission source), [`open-questions.md`](open-questions.md) group S.
 
-## 目标形态（已裁原则）
+## Target shape (ruled principles)
 
 ```text
-project 设置 ──► 机密权限类型（NT 启发）
+project settings ──► secret permission type (NT-inspired)
                       │
-受保护内容中的密文对象 ──► Kernel 持有／门控
+ciphertext objects in protected contents ──► held / gated by the Kernel
                       │
-中间步骤（agent／工具／日志／投影）──► kernel **替换**（占位／句柄／摘要）
+intermediate steps (agent / tools / logs / projection) ──► kernel **substitutes** (placeholder / handle / digest)
                       │
          ┌────────────┴────────────┐
          ▼                         ▼
-  有权使用者（明文可用）     末端接收者（不能直通则仅此发送明文）
+  authorised user (plaintext usable)   final recipient (if no direct pass, plaintext sent only here)
 ```
 
-1. **真相仍在链／受保护内容**；密文不是第二世界，但是**带机密权的对象**。  
-2. **权限来源**仍走向 `can(op,V)`（0045）；NT 启发的是**对象 ACL／权限类型形状**与「谁能看明文」，**不是**把 `0044` Rights 抬回权限源。  
-3. **过程替换**：中间观测、脚本展开、模型上下文、投影字段默认见**替换后**的字节；禁止把明文写进 observation 全文。  
-4. **披露面**：  
-   - **有权使用者**：持项目机密权（或等价）→ 可读／可用明文；  
-   - **末端接收者**：管道不能直通密钥材料时，仅最后一跳由 kernel 注入发送；中间跳只见替换物。
+1. **Truth stays in the chain / protected contents**; ciphertext is not a second world, but it is an **object carrying a secret right**.  
+2. **The permission source** still runs through `can(op,V)` (0045); what NT inspires is the **object ACL / permission-type shape** and "who may see plaintext", **not** raising `0044` Rights back to a permission source.  
+3. **In-process substitution**: intermediate observations, script expansion, model context, and projection fields see the **post-substitution** bytes by default; writing plaintext into an observation body is forbidden.  
+4. **Disclosure surface**:  
+   - **authorised user**: holds the project secret right (or equivalent) → may read / use plaintext;  
+   - **final recipient**: when the pipeline cannot pass key material straight through, only the last hop is injected and sent by the kernel; intermediate hops see only the substitute.
 
-## 借 NT／不借
+## NT: borrowed / not borrowed
 
-| 借（叙事／形状） | 不借 |
+| Borrowed (narrative / shape) | Not borrowed |
 |---|---|
-| 对象级 DACL 思路：密文＝受保护对象 + 显式 ACE | 整棵 Windows 安全描述符／SID 实现 |
-| 「权限类型」可配置（项目设置） | LSASS／DPAPI／Credential Manager 当本仓真相 |
-| 模拟／委派直觉：中间过程不持明文 | 内核驱动、模拟令牌 API |
+| object-level DACL idea: ciphertext = protected object + explicit ACE | the whole Windows security descriptor / SID implementation |
+| "permission type" configurable (project settings) | LSASS / DPAPI / Credential Manager as this repo's truth |
+| impersonation / delegation intuition: intermediate processes hold no plaintext | kernel drivers, impersonation token APIs |
 
-## 与现行过渡门的关系
+## Relation to the current transitional gate
 
-| 现行 | 角色 |
+| Current | Role |
 |---|---|
-| `acl::is_secret_path` + `secret::read_process` | **粗门／过渡**：读→替换物（无 Confidential）；写需权；**不是**目标形态 |
-| 五语 agent 夹具「拒 `.env`」 | 语言侧自觉；最终应改为「走 kernel 替换 API」，本刀不改夹具语义抢跑 |
-| root 可碰密文路径 | 运维逃生；目标形态下 root 也应经机密权／审计，**未裁是否取消逃生** |
+| `acl::is_secret_path` + `secret::read_process` | **coarse gate / transitional**: read → substitute (no Confidential); write requires the right; **not** the target shape |
+| the five-language agent fixtures "reject `.env`" | language-side self-discipline; should eventually become "go through the kernel substitution API"; this cut does not change fixture semantics to run ahead |
+| root may touch ciphertext paths | operational escape hatch; under the target shape root should also go through the secret right / audit, **whether the escape hatch is cancelled is not ruled** |
 
-目标落地后：粗门可保留为「未登记为机密对象的点文件仍拒」，登记机密则走替换通道而非一味拒。
+Once the target lands: the coarse gate can be kept as "dotfiles not registered as secret objects are still rejected"; once registered as secret, the substitution channel is used instead of blanket rejection.
 
-## BUILD／REUSE／STOP
+## BUILD / REUSE / STOP
 
-| 项 | 判定 | 说明 |
+| Item | Ruling | Note |
 |---|---|---|
-| 原则：kernel 管密文 + 过程替换 + 末端／有权披露 | **已裁（设计）** | 本文 |
-| 项目「机密」权限类型（NT 启发） | **BUILD（形状未裁）** | 挂 project 设置；与 `permission_id`／F09 如何合一 → S 组 |
-| 替换物 wire（占位符／句柄／hash） | **STOP 偷决** | 未给字段 |
-| 末端注入／直通判定 | **STOP 偷决** | 「不能直通」判据未给 |
-| 完整 `can(op,V)` 含机密权 | **延后**（与 F09 完整入口同闸） | path×op 粗门继续 |
+| principle: kernel manages ciphertext + in-process substitution + final-hop / authorised disclosure | **ruled (design)** | this document |
+| project "secret" permission type (NT-inspired) | **BUILD (shape not ruled)** | attaches to project settings; how it merges with `permission_id` / F09 → group S |
+| substitute wire (placeholder / handle / hash) | **STOP, no secret decision** | fields not given |
+| final-hop injection / direct-pass criterion | **STOP, no secret decision** | the "cannot go straight through" criterion is not given |
+| complete `can(op,V)` including the secret right | **deferred** (same gate as the complete F09 entrance) | the path×op coarse gate continues |
 
-## 过渡落地（2026-11-16 续刀）
+## Transitional landing (2026-11-16 follow-up cut)
 
-| 项 | 状态 |
+| Item | Status |
 |---|---|
-| `Capability::Confidential`（授予名 `confidential`／`secret`） | **已落地** |
-| 工作区允许密文点路径（`.env` 等） | **已落地**（其它点段仍拒） |
-| 过程读 `secret::read_process` → 无明文权见 `«secret:path»` | **过渡替换物**（S2 仍开） |
-| 过程写密文需 Confidential 或 root | **已落地** |
-| grep／glob 扫描跳过密文（无明文权） | **已落地** |
-| project 设置持久化机密权；末端直通；最终 wire | **仍 STOP（S1／S3／S2）** |
+| `Capability::Confidential` (grant names `confidential` / `secret`) | **landed** |
+| workspace allows ciphertext dot paths (`.env` etc.) | **landed** (other dot segments still rejected) |
+| in-process read `secret::read_process` → without plaintext right, sees `«secret:path»` | **transitional substitute** (S2 still open) |
+| in-process write of ciphertext requires Confidential or root | **landed** |
+| grep / glob scans skip ciphertext (without plaintext right) | **landed** |
+| project settings persisting secret rights; final-hop direct pass; final wire | **still STOP (S1 / S3 / S2)** |
 
-验收：`tests/secret_kernel.rs`；单元 `secret::tests`。
+Acceptance: `tests/secret_kernel.rs`; unit `secret::tests`.
 
-## 本轮
+## This round
 
-**交付**：本文原则 + 上表过渡实现。  
-**不做**：S1 project 设置文件格式、S2 最终替换物、S3 末端直通、取消 root 逃生（S5）。
+**Delivery**: this document's principles + the transitional implementation in the table above.  
+**Not done**: S1 project settings file format, S2 final substitute, S3 final-hop direct pass, cancelling the root escape hatch (S5).

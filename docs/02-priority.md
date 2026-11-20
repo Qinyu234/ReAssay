@@ -1,56 +1,58 @@
-# 功能优先级
+# Feature priority
 
-2026-11-16。**功能排序的唯一权威。** 目标 [`00-goal`](00-goal.md) · 判据 [`12-evaluation`](detail/12-evaluation-criteria.md) · 决定 [`adr`](adr/README.md) · 进度 [`ROADMAP`](../ROADMAP.md)。T0/T0b/设计闭合的详细论证见 [`detail/priority-rationale.md`](detail/priority-rationale.md)。
+2026-11-16. **Sole authority for ordering.** Goal [`00-goal`](00-goal.md) · criteria [`12-evaluation`](detail/12-evaluation-criteria.md) · decisions [`adr`](adr/README.md) · progress [`ROADMAP`](../ROADMAP.md). Arguments for T0/T0b/design closure: [`priority-rationale`](detail/priority-rationale.md).
 
-## 定位
+Rules in [`requirements/`](requirements/README.md) ([R02] [R08] [R10]).
 
-| 层 | 定义 | 性质 |
+## Positioning
+
+| Layer | Definition | Nature |
 |---|---|---|
-| Event store | append-only 链 | 唯一真相；不可变不可丢 |
-| Projection | `V = fold(store)` | 纯函数、可丢、可重算 |
-| Command path | 写入受保护 FS+SQL 的意图路径 | 权限判定见 [`can-op-v`](detail/can-op-v.md)；可重放/diff/A/B |
+| Event store | append-only chain | sole truth; immutable, never lost |
+| Projection | `V = fold(store)` | pure, disposable, recomputable |
+| Command path | intent path writing protected FS+SQL | permission via [`can-op-v`](detail/can-op-v.md); replay/diff/A/B |
 
-即 **Event Sourcing + CQRS**：借 `fold/apply`、projection、revision、expected-version、difference 事件、读写分离；不借 CloudEvents/Aggregate/Saga/读写库分离。唯一自造＝`denial` + 权限判定。用词见 `reference-es` §0（不起 `world` 名）；observation ≠ 标准 Event，stored event ≠ 标准 Command；MCP（用户新义）＝ `CommandCompiler`；三禁只在 ADR-0017 靶心层。
+**Event Sourcing + CQRS**: borrow `fold/apply`, projection, revision, expected-version, difference events, read/write separation; no CloudEvents/Aggregate/Saga/read-write DB split. Sole invention: `denial` + permission judgment. Wording `reference-es` §0 (no `world` name); observation ≠ Event, stored event ≠ Command; MCP (new sense) = `CommandCompiler`; three bans only at ADR-0017 bullseye.
 
-Warp 不接，只留「回 `(chain, first-difference, verify matched)`，不回分数」。仍有效：A1、Feature Restraint、删除优先、单机、无渲染层、不继承 Agent Framework。可逆性是约束非目标。
+Warp: not connected; only "return `(chain, first-difference, verify matched)`, never a score". Still valid: A1, Feature Restraint, deletion first, single machine, no render layer, no inherited framework. Reversibility: constraint, not goal.
 
-## 唯一的尺子
+## The sole ruler
 
-> **可逆性优先；在此前提下 bash 能力尽量还原；目前只做 FS 相关命令。**
+> **Reversibility first; then bash capability as far as possible; now FS commands only.**
 
-任一操作答不出正逆配对就**拒在入口**，不得执行后补记。可逆性只来自 `events`/`commands` 的 forward/backward 配对——FS 本身没有历史。这是 T0 的约束判据，不是系统目标。
+No forward/inverse pairing ⇒ **refused at the entry** ([R08]); after-the-fact recording is not designed. Reversibility lives only in forward/backward pairs in `events`/`commands`—FS has no history. T0's constraint criterion, not a system goal.
 
-外部工具走 **T0b**（[`02b-t0b`](detail/02b-t0b-external-tools.md)），默认过审核；`python`/`node` 受控脚本例外（先扫逃逸 API）。
+External tools via **T0b** ([`02b-t0b`](detail/02b-t0b-external-tools.md)), screened by default; `python`/`node` scripts excepted (escape APIs scanned first).
 
-## T0 / T0b（已达成）
+## T0 / T0b (reached)
 
-FS 面体感对齐：真实工作脚本不改一字跑通、每步可 undo。T0b 八门工具（git/cargo/go/node/python/java/curl/start）全走准入表→影子→差异合并。F08 `admit_compiled`（不可表达＝编译失败、不写 denial）、F09 `acl` 写路径挂载已交付。详见 `detail/priority-rationale.md`。
+FS surface: real scripts run unchanged, every step undoable. T0b's eight-gate tools (git/cargo/go/node/python/java/curl/start): admission table → shadow → diff merge. F08 `admit_compiled` (inexpressible = compile fail, no denial), F09 `acl` write-path mount delivered. See `detail/priority-rationale.md`.
 
-## 当前第一顺位
+## Current first place
 
-排序权威句不变：**先投影，再分叉**。F06（只读投影 `reassay model`）/ F07（可复原不可比 `reassay compare`）/ 三段论接缝形状表（设计）均已交付。ROADMAP「排期中」为空——未跳过且已裁定的实现缺口清零。**完整 `can(op,V)` 接入口、plan 端口图执行层、D1 仍见决策计划**，均未开工。
+Ordering: **projection first, then fork**. F06 (read-only projection `reassay model`), F07 (recoverable, incomparable `reassay compare`), three-block seam shape table (design) done. ROADMAP "scheduled" empty—skipped/ruled gaps zero. **Full `can(op,V)` entry, plan port-graph execution, D1 still in the decision plan**, none started.
 
-## T1 两臂：策略性冻结
+## T1 two arms: strategically frozen
 
-非能力缺口，是策略选择（架构动态、厂商变更、比较对象不稳）。分叉/backtest 是 ES 原生能力，不是待补功能。**解封判据**：三段接缝（model server / context worker / CommandCompiler）能被投影 `emits/records` 完整覆盖且连续不破，且在投影冷启动验收之后。
+A strategy choice, not a capability gap. Fork/backtest is native ES, not a feature to fill. **Unfreeze criterion**: the three seams (model server / context worker / CommandCompiler) fully covered by projection `emits/records`, no continuity break, after projection cold-start acceptance.
 
-能比：同 seed 下两段脚本 `(path,bytes)` 差异 + 两侧 verify。不能比：prompt、工具集、模型、执行时机、成本。三禁只在 ADR-0017 靶心层。
+Comparable: one seed, two segments' `(path,bytes)` diff + verify on both sides. Not comparable: prompt, toolset, model, timing, cost. Three bans only at ADR-0017 bullseye layer.
 
-## T2 留痕 / 可逆深化
+## T2 trace / reversibility deepening
 
-`undo`、`records/verify`、篡改检测、`copy_workspace_at` 是 T0 副产品，不单独投入；每个新动词必须自带逆元与 undo 测试。
+`undo`, `records/verify`, tamper detection, `copy_workspace_at` are T0 by-products, not separately funded; every new verb carries its inverse and undo test ([R02]).
 
-## T3 冻结 / 未排期
+## T3 frozen / unscheduled
 
-| 项 | 现况 | 解封前置 |
+| Item | Status | Unfreeze precondition |
 |---|---|---|
-| 分叉/backtest（S10/F12） | 投影验收已过；本轮不排期 | 等 F07 与接缝节奏 |
-| A/B 两臂（T1） | 策略性冻结 | T1 判据 + 投影验收（已过其一） |
-| 渲染层 | 旧层删；2026-11-16 goal 解封交付三视图桌面 | 0038 STOP 已对本目标解除 |
-| Warp 兼容 | 不拉不接 | 投影验收后议 |
-| model 边车 / SQL 子集 / Euler6/account/session_ops | 冻结 | 不在本刀路径 |
-| 多设备/携带云端（第 4 类） | 不排期、不预留接口 | 无场景无设备（ADR-0049） |
+| Fork/backtest (S10/F12) | projection acceptance passed; unscheduled | wait on F07 and seam rhythm |
+| Two arms A/B (T1) | strategically frozen | T1 criterion + projection acceptance (one passed) |
+| Render layer | old layer deleted; 2026-11-16 goal unfreeze delivered three-view desktop | 0038 STOP lifted for this goal |
+| Warp compatibility | not pulled, not connected | discuss after projection acceptance |
+| model sidecar / SQL subset / Euler6/account/session_ops | frozen | not on this cut's path |
+| Multi-device/carried cloud (class 4) | unscheduled, no reserved interface | no scenario, no device (ADR-0049) |
 
-## 文档
+## Docs
 
-功能排序只在本文；ADR 是事后决定；机制真相 `contract.md`；实现基线 `features.md`。
+Ordering here only; ADR after-the-fact; mechanism `contract.md`; baseline `features.md`.

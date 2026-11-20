@@ -1,40 +1,40 @@
-# ADR-0034 危险操作授权（Dangerous Operation Authorization）
+# ADR-0034 Dangerous operation authorization
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-G2 Permission / 够用可逆；[`0025`](0025-append-only-log-epov.md)、[`0030`](0030-kernel-meta-registry.md)。销毁 Workspace、历史范围或数据对象会越过普通 Caps：不可恢复、可牵连关联世界。用户裁定须经 **Kernel 五步授权**，且审计**不得**再携带被销毁内容。
+G2 Permission / sufficient reversibility; [`0025`](0025-append-only-log-epov.md), [`0030`](0030-kernel-meta-registry.md). Destroying a Workspace, a history range, or a data object goes past ordinary Caps: unrecoverable, and may implicate related worlds. The user ruled that it must go through **Kernel five-step authorization**, and the audit **must not** carry the destroyed content.
 
-## 决定
+## Decision
 
-适用于：销毁指定 **Workspace**、**历史范围**（seq/时间窗）、或 **数据对象**（路径/表行等）。一律经 Kernel，禁止旁路。
+Applies to: destroying a specified **Workspace**, a **history range** (seq/time window), or a **data object** (path/table row etc.). Always through Kernel; bypass forbidden.
 
-1. **提出请求**  
-   调用方提交销毁意图：目标类型 + 标识（workspace id / seq 窗 / 对象键）+ 请求方 `permission_id`。
-2. **风险展示**  
-   Kernel 产出风险清单（只描述范围，不回灌待毁正文）：影响范围、不可恢复项、关联 Workspace、依赖关系。未展示风险不得进入承诺。
-3. **主动承诺**  
-   用户经 **语音 / 手写 / 打字** 作出明确授权（模态记入承诺记录）。沉默、默认勾选、代理代点不构成承诺。
-4. **验证授权**  
-   Kernel 校验：授权来源、目标范围与请求一致、有效期、与本操作绑定（不得复用他次授权）。失败＝拒入并记 denial。
-5. **执行并留痕**  
-   执行销毁；append **授权 + 执行审计**（目标标识、风险摘要哈希、承诺模态、验证结果、HLC/seq）。**审计正文不得包含被销毁内容**。
+1. **Raise the request**  
+   The caller submits a destruction intent: target type + identifier (workspace id / seq window / object key) + requester `permission_id`.
+2. **Risk disclosure**  
+   Kernel produces a risk list (describes scope only, does not feed back the body to be destroyed): affected scope, unrecoverable items, related Workspaces, dependencies. No commitment may be entered before risks are shown.
+3. **Active commitment**  
+   The user gives explicit authorization via **voice / handwriting / typing** (modality recorded in the commitment record). Silence, default checkboxes, proxy clicks do not constitute commitment.
+4. **Verify authorization**  
+   Kernel checks: authorization source, target scope matches the request, validity period, binding to this operation (no reuse of another authorization). Failure = refusal and a denial record.
+5. **Execute and leave a trace**  
+   Execute the destruction; append **authorization + execution audit** (target identifier, risk summary hash, commitment modality, verification result, HLC/seq). **The audit body must not contain the destroyed content.**
 
-## 钉死
+## Pinned
 
-- 普通 `AuthTemplate::admit`（Caps）**不足以**放行危险销毁；必须完成本五步。  
-- 审计在 Kernel Log / `log_record` 侧；属 event/denial 或专用 `danger_audit` kind——**不是**把残骸写回 FS 冒充证据。  
-- 承诺通道（语音/手写/打字）由宿主采集；Kernel 只验证已声明的承诺记录形，不内置 ASR/笔迹引擎。
+- Ordinary `AuthTemplate::admit` (Caps) is **insufficient** to allow dangerous destruction; the five steps must be completed.  
+- Audit lives on the Kernel Log / `log_record` side; it is an event/denial or a dedicated `danger_audit` kind — **not** writing the wreckage back to FS to pose as evidence.  
+- Commitment channels (voice/handwriting/typing) are captured by the host; Kernel only verifies the declared commitment record shape and does not embed an ASR/handwriting engine.
 
-## 现况（对齐代码）
+## Current state (aligned with code)
 
-`src/kernel/danger.rs` + `Kernel::danger_execute`：请求 · 风险 · 承诺校验 · **执行销毁** · 审计 event（无残骸）。  
-Workspace＝清空目录；DataObject(fs)＝删路径；HistoryRange＝截断 `events.jsonl`（保留 `seq < from`，丢弃范围内及之后行）。宿主仍须采集承诺模态。
+`src/kernel/danger.rs` + `Kernel::danger_execute`: request · risk · commitment verification · **execute destruction** · audit event (no wreckage).  
+Workspace = clear the directory; DataObject(fs) = delete the path; HistoryRange = truncate `events.jsonl` (keep `seq < from`, drop lines in the range and after). The host must still capture the commitment modality.
 
-## 后果
+## Consequences
 
-- 好处：不可逆销毁有主动承诺与可核验绑定；审计不二次泄漏残骸。  
-- 宿主仍须接承诺 UI；风险清单先于执行。落点：`danger.rs` / `Kernel::danger_execute`。
+- Benefit: irreversible destruction has an active commitment and a verifiable binding; the audit does not leak the wreckage a second time.  
+- The host must still wire the commitment UI; the risk list precedes execution. Landing: `danger.rs` / `Kernel::danger_execute`.

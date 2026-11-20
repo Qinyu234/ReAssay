@@ -1,281 +1,280 @@
-# 工具：分类与指令集
+# Tools: classification and instruction sets
 
-更新 2026-11-14。排序见 [`02-priority.md`](../02-priority.md)；机制见 [`02b-t0b-external-tools.md`](02b-t0b-external-tools.md)。
+Updated 2026-11-14. Ordering in [`02-priority.md`](../02-priority.md); mechanism in [`02b-t0b-external-tools.md`](02b-t0b-external-tools.md).
 
-## 三层，不是一层
+## Three layers, not one
 
-指令分三处，别混：
+Instructions live in three places; do not mix them:
 
-| 面 | 归谁 | 里面有什么 |
+| Surface | Owner | What is in it |
 |---|---|---|
-| **FS** | 内核原语，受保护 | `cat`/`ls`/`rm`/`cp`/`mv`/`grep`/…，世界 = (path, bytes)。**只有 fs 相关的词** |
-| **SQL** | 内核原语，受保护 | `sql` 子语法 |
-| **可注册指令集** | [`ServiceTable`](../../src/kernel/registry.rs) | 语言工具链、包管理、浏览器、网络。一条条登记的**适配器** |
+| **FS** | kernel primitive, protected | `cat`/`ls`/`rm`/`cp`/`mv`/`grep`/…, world = (path, bytes). **fs-related words only** |
+| **SQL** | kernel primitive, protected | `sql` subgrammar |
+| **Registrable instruction set** | [`ServiceTable`](../../src/kernel/registry.rs) | language toolchains, package managers, browsers, network. **Adapters** registered one by one |
 
-工具链不在 FS 面里。它们不是 fs 指令，是登记项；`Role::Adapter`——能产指令、不写受保护内容。
-一张表，**model server 与 human server 共用，没有谁多一份、也没有谁少一份**。
+Toolchains are not in the FS surface. They are not fs instructions but registration entries; `Role::Adapter`—can produce instructions, does not write protected content.
+One table, **shared by the model server and the human server, with no one getting an extra copy or a smaller one**.
 
-这批工具是**第一轮预先构建好**的：它们自己的文件也是 FS+SQL 的形式，于是有个元构建的
-循环——要写 FS 得先有工具，而工具又要靠写 FS 才建得出来。所以第一轮不进受保护内容，作为已登记
-的适配器先在场；把工具自己建出来是后面的事。
+These tools are **pre-built in the first round**: their own files are also FS+SQL, so there is a meta-build cycle—to write FS you first need the tools, and the tools can only be built by writing FS. So the first round does not enter protected content; they are present first as registered adapters; building the tools themselves is a later matter.
 
-## 保护的部分
+## The protected part
 
-只有**被保护的部分**值得逐条记录：它才是世界，才是 `verify` 与 `undo` 覆盖的范围。保护之外的东西——内存、缓存、构建产物、依赖树、工具链、网络、界面——不拍快照，只往 append-only 里写事件。
+Only the **protected part** deserves instruction-by-instruction recording: it is the world, the scope covered by `verify` and `undo`. Things outside protection—memory, caches, build outputs, dependency trees, toolchains, network, interface—are not snapshotted; only events are written to the append-only log.
 
-这条不是优化，是记录的边界。全记的代价马上就能看见：一次 `cargo build` 是几千条指令加前像，一次模型调用变成一次全量快照。append-only 是**事件 I/O**，不是全世界的时间机器。
+This is not an optimization, it is the recording boundary. The cost of recording everything is immediately visible: one `cargo build` is thousands of instructions plus pre-images, and one model call becomes a full snapshot. append-only is **event I/O**, not a time machine for the whole world.
 
-声明在 `<state>/surface`，一行一条，`#` 开头是注释，`!` 表示反向保留；**行序即优先级**，最后一条命中的胜。工具的派生面（`cargo`＝`target/`、`python`＝`__pycache__/`）排在文件规则之前，所以文件里的 `!` 能把它翻回来。空目录不在(path, bytes) 内容模型里，`!` 只能保住有字节的东西——要占位就得有个文件，和 `.gitkeep` 同理，不自造标记。
+The declaration is at `<state>/surface`, one per line, `#` starts a comment, `!` means reverse retention; **line order is priority**, the last match wins. A tool's derived surface (`cargo`＝`target/`, `python`＝`__pycache__/`) is ordered before file rules, so a `!` in a file can turn it back. Empty directories are not in the (path, bytes) content model; `!` can only keep things that have bytes—to hold a place you need a file, same as `.gitkeep`; do not invent markers.
 
-## 三种处置
+## Three dispositions
 
-| 处置 | 做法 | 代价 | 何时用 |
+| Disposition | Approach | Cost | When to use |
 |---|---|---|---|
-| **自己实现** | 用已有的 `fs.*` 原语与链直接做 | O(影响面) | 这条命令的效果已经有等价原语 |
-| **拦截+使用** | 在世界的副本里跑真工具，差异合并成 `fs.*` | 一次 O(受保护树) 复制 | 效果是「工作树里文件的新增/改动/删除」，但算法不该我们重写 |
-| **拒** | 入口拒，写 denial | — | 没有记账出口；效果不在世界；会起关不掉的进程 |
+| **Implement ourselves** | use existing `fs.*` primitives and the chain directly | O(affected surface) | the effect of this command already has an equivalent primitive |
+| **Intercept + use** | run the real tool in a copy of the world, merge differences into `fs.*` | one O(protected tree) copy | the effect is "add/change/delete files in the working tree", but we should not rewrite the algorithm |
+| **Refuse** | refuse at the entry point, write denial | — | no accounting exit; effect not in the world; would start processes that cannot be closed |
 
-判据按顺序问四句：
+**"Refuse" and "ran but failed" are not the same**: the former is an entry-point refusal (writes `denial`, stops the script); the latter was admitted and the process exited non-zero on its own (say an agent refusing ciphertext by path name), recording only the failed step and exit code, and **not** entering the `denial` stream. Otherwise the same thing would half-enter and half-not in five languages (`python` tolerates failure, `go`／`node`／`java` do not)—this is what the 5×2 real run exposed; `denial` should only record "refused at the door".
 
-1. **它的效应有记账出口吗？** 写受保护内容 → 落成 `fs.*`；出站 → 落成 `external` 事件。两个出口都没有 → 拒。
-2. **对受保护内容的影响是「工作树里文件的新增/改动/删除」吗？** 不是 → 只记事件，不保证。
-3. **这条命令的效果我们已经有原语吗？** 有 → 自己实现，别为了像它而绕一圈。
-4. 都不是 → 拦截+使用。
+The criterion asks four questions in order:
 
-第 1 句是唯一的硬门，而且它**不禁止网络**——网络有出口（事件），所以能过。它禁的是没有出口的效应：起一个我们看不见边界的进程、写一个我们不知道路径的地方、连一个我们说不出对端的环境。
+1. **Does its effect have an accounting exit?** Writes protected content → persist as `fs.*`; outbound → persist as an `external` event. Neither exit → refuse.
+2. **Is its influence on protected content "add/change/delete files in the working tree"?** No → record events only, not guaranteed.
+3. **Do we already have a primitive for this command's effect?** Yes → implement it ourselves; do not take a detour to mimic it.
+4. None of the above → intercept + use.
 
-第 3 句是最容易被跳过的一句：外部工具里有一部分功能，我们的链本来就承担着。
+Question 1 is the only hard gate, and it **does not prohibit network**—network has an exit (events), so it passes. What it prohibits is effects without an exit: starting a process whose boundary we cannot see, writing a place whose path we do not know, connecting to an environment whose peer we cannot name.
+
+Question 3 is the one most easily skipped: some functionality in external tools is something our chain already handles.
 
 ## git
 
-### 一个结构性事实
+### A structural fact
 
-`.git` 进不了世界（世界拒绝点开头的路径段），也拉不下来（网络被拒）。所以 git 的对象库里**只可能有我们自己写进去的东西**——它是链的一个派生视图，不是独立的历史来源。
+`.git` cannot enter the world (the world refuses dot-prefixed path segments) and cannot be pulled (network is refused). So git's object store **can only contain what we ourselves wrote**—it is a derived view of the chain, not an independent source of history.
 
-推论：
+Corollaries:
 
-- `git log` / `git show` 能看到的提交，全是我们自己的 `commit` 造出来的；
-- `git checkout <sha>` 取回的内容，链里本来就有前像；
-- 因此 git **不承担历史职责**。历史在链里，`records`/`undo`/`copy_workspace_at` 才是历史。
+- the commits visible in `git log` / `git show` are all made by our own `commit`;
+- the content retrieved by `git checkout <sha>` already has a pre-image in the chain;
+- therefore git **does not carry the history responsibility**. History is in the chain; `records`/`undo`/`copy_workspace_at` are history.
 
-所以 git 这一层没有「自己实现」的项：它的语义绑在索引和对象库上，自己实现等于重写 git；而唯一值得自己实现的那部分（历史）已经不在它身上。
+So git has no "implement ourselves" entry: its semantics are tied to the index and object store, and implementing it ourselves would mean rewriting git; and the one part worth implementing ourselves (history) is already not on it.
 
-### 拦截时必须关掉的面
+### Surfaces that must be closed when intercepting
 
-宿主机的 system config 常见 `core.autocrlf=true`，这样 git 存进去的字节和检出来的字节不是同一份，差分就会凭空多出改动，「精确还原前像」当场不成立。所以这些开关不是可选的：
+Host system configs commonly have `core.autocrlf=true`, so the bytes git stores and the bytes it checks out are not the same, diffs gain phantom changes, and "exactly restore the pre-image" fails on the spot. So these switches are not optional:
 
-| 面 | 关法 | 为什么 |
+| Surface | How to close | Why |
 |---|---|---|
-| 钩子 | `-c core.hooksPath=` 指向空目录 | 钩子是任意进程 |
-| 换行转换 | `-c core.autocrlf=false -c core.safecrlf=false -c core.eol=lf` | 存进去的字节 ≠ 检出来的字节 |
-| 过滤器 / LFS | `GIT_CONFIG_NOSYSTEM=1`，`GIT_CONFIG_GLOBAL` 指向空文件 | 过滤器是任意进程 |
-| 分页器 / 编辑器 | `--no-pager`、`GIT_PAGER=cat`、`EDITOR=true` | 会起进程 |
-| 凭证 / 协议 | `GIT_TERMINAL_PROMPT=0`、`GIT_ASKPASS=`、`GIT_ALLOW_PROTOCOL=https:git:file`、`-c protocol.ext.allow=never`、`-c credential.helper=` | 网络与交互 |
-| 提交身份 | `GIT_AUTHOR_*` / `GIT_COMMITTER_*` 固定 | 同样的世界产出同样的字节 |
-| 全局选项 | 调用方不得传 `-c`、`-C`、`--git-dir`、`--work-tree`、`--exec-path`、`--upload-pack`、`--receive-pack`、`--config-env` | 不能换掉库目录和执行体 |
+| Hooks | `-c core.hooksPath=` pointing to an empty directory | hooks are arbitrary processes |
+| Line-ending conversion | `-c core.autocrlf=false -c core.safecrlf=false -c core.eol=lf` | stored bytes ≠ checked-out bytes |
+| Filters / LFS | `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` pointing to an empty file | filters are arbitrary processes |
+| Pager / editor | `--no-pager`, `GIT_PAGER=cat`, `EDITOR=true` | would start processes |
+| Credentials / protocols | `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=`, `GIT_ALLOW_PROTOCOL=https:git:file`, `-c protocol.ext.allow=never`, `-c credential.helper=` | network and interaction |
+| Commit identity | `GIT_AUTHOR_*` / `GIT_COMMITTER_*` fixed | the same world produces the same bytes |
+| Global options | callers must not pass `-c`, `-C`, `--git-dir`, `--work-tree`, `--exec-path`, `--upload-pack`, `--receive-pack`, `--config-env` | must not swap the repository directory or the executable |
 
-库目录固定在 `<state>/vcs/`，工作树永远是影子；这两个位置由 wrapper 写死，调用方改不了。
+The repository directory is fixed at `<state>/vcs/`, and the working tree is always the shadow; the wrapper hardcodes these two locations, and callers cannot change them.
 
 ### 命令集
 
-| 命令 | 写什么 | 处置 | 备注 |
+| Command | What it writes | Disposition | Notes |
 |---|---|---|---|
-| `status` `diff` `log` `show` `grep` `blame` `describe` `rev-parse` `rev-list` `ls-files` `ls-tree` `cat-file` `show-ref` `merge-base` `reflog` | 无 | 拦截+使用 | 只读；不产指令，只产文本 |
-| `checkout -- <path>` `restore` `clean` | 工作树 | 拦截+使用 | 纯写入/纯删除，差分即逆元 |
-| `reset --hard` `checkout <branch>` `switch` `merge` `stash` `rebase` `cherry-pick` `revert` `apply` | 工作树＋索引/引用 | 拦截+使用 | 工作树那半可逆，其余是 git 自己的状态 |
-| `rm` `mv` | 工作树＋索引 | 拦截+使用 | 删/改名是 `fs.rm`/`fs.mv`，索引更新归 git |
-| `add` `commit` `branch` `tag` `hash-object` `update-index` `write-tree` `commit-tree` `update-ref` `symbolic-ref` | 索引/对象/引用 | 拦截+使用 | 受保护内容不变，合并通常为空；`commit` 只推 git 自己的状态 |
-| `format-patch` `checkout-index` `merge-file` | 工作树 | 拦截+使用 | 新增文件，或单文件三方合并 |
-| `init` | `.git` 骨架 | 拦截+使用 | 只建库，受保护内容不变 |
-| `gc` `prune` `repack` `fsck` | 对象库 | 拒 | 只动 git 自己的库，没有世界收益；`prune` 且不可逆 |
-| `worktree` `submodule` | 第二个工作树 / 嵌套库 | 拒 | 世界只有一个工作树；子模块要嵌套库且带 gitlink |
-| `difftool` `mergetool` `gui` `help` `bisect run` `rebase --exec` | 起任意进程 | 拒 | 起什么由配置决定，我们关不掉 |
-| `clone` | 工作树整份 | 拦截+使用 | 需 `Net`；对受保护内容的影响是整批 `fs.redirect` |
-| `fetch` `ls-remote` | 对象库 / 无 | 拦截+使用 | 需 `Net`；受保护内容不变，只有出站 |
-| `pull` | 工作树＋对象库 | 拦截+使用 | 需 `Net`；出站记账 + merge 的差分 |
-| `push` | 远端 | 拦截+使用 | 需 `Net`，且过 0034 五步：后果在远端 |
-| `remote` `submodule` `lfs` `send-email` `imap-send` | 配置 / 嵌套库 | 拒 | 对受保护内容的影响不在「工作树增删改」这一档里 |
+| `status` `diff` `log` `show` `grep` `blame` `describe` `rev-parse` `rev-list` `ls-files` `ls-tree` `cat-file` `show-ref` `merge-base` `reflog` | none | 拦截+使用 | read-only; produce no instructions, only text |
+| `checkout -- <path>` `restore` `clean` | working tree | 拦截+使用 | pure write/pure delete; the diff is the inverse |
+| `reset --hard` `checkout <branch>` `switch` `merge` `stash` `rebase` `cherry-pick` `revert` `apply` | working tree + index/refs | 拦截+使用 | the working-tree half is reversible; the rest is git's own state |
+| `rm` `mv` | working tree + index | 拦截+使用 | delete/rename is `fs.rm`/`fs.mv`; index updates belong to git |
+| `add` `commit` `branch` `tag` `hash-object` `update-index` `write-tree` `read-tree` `commit-tree` `update-ref` `symbolic-ref` | index/objects/refs | 拦截+使用 | protected content unchanged, merge is usually empty; `commit` only advances git's own state |
+| `format-patch` `checkout-index` `merge-file` | working tree | 拦截+使用 | new files, or single-file three-way merge |
+| `init` | `.git` skeleton | 拦截+使用 | creates the repo only, protected content unchanged |
+| `gc` `prune` `repack` `fsck` | object store | 拒 | only touches git's own store, no world benefit; `prune` is also irreversible |
+| `worktree` `submodule` | a second working tree / nested repo | 拒 | the world has only one working tree; submodules need a nested repo with a gitlink |
+| `difftool` `mergetool` `gui` `help` `bisect run` `rebase --exec` | starts arbitrary processes | 拒 | what starts is decided by config; we cannot close it |
+| `clone` | a whole working tree | 拦截+使用 | requires `Net`; the effect on protected content is a batch of `fs.redirect` |
+| `fetch` `ls-remote` | object store / none | 拦截+使用 | requires `Net`; protected content unchanged, outbound only |
+| `pull` | working tree + object store | 拦截+使用 | requires `Net`; outbound accounting + merge diff |
+| `push` | remote | 拦截+使用 | requires `Net`, and passes 0034 five steps: the consequence is on the remote |
+| `remote` `submodule` `lfs` `send-email` `imap-send` | config / nested repo | 拒 | the effect on protected content is not in the "working-tree add/delete/modify" tier |
 
-### 代码在哪
+### Where the code is
 
-`src/surface.rs`：保护面的解析与判定（`Surface::protects`）。
+`src/surface.rs`: parsing and deciding the protection surface (`Surface::protects`).
 
-`src/external/`：`mod.rs` 是共用机制——准入骨架（`classify_*`）、影子（`Shadow`）、差分（`merge`）、入口（`run_in_shadow`）；`git.rs`、`cargo.rs`、`go.rs`、`node.rs`、`python.rs`、`java.rs` 各管一门工具的动词表与开关；`curl.rs` 是网络的唯一出口；`browser.rs` 是 `start URL`。
+`src/external/`: `mod.rs` is the shared mechanism—admission skeleton (`classify_*`), shadow (`Shadow`), diff (`merge`), entry (`run_in_shadow`); `git.rs`, `cargo.rs`, `go.rs`, `node.rs`, `python.rs`, `java.rs` each manage one tool's verb table and switches; `curl.rs` is the sole network exit; `browser.rs` is `start URL`.
 
-已跑通的两条往返：
+Two round trips that already work:
 
-- git：`init → add → commit → checkout -- <path>`，合并出来的每条指令都能 `undo` 回去。
-- cargo：`cargo build --offline` 只合并 `Cargo.lock` 一条，`target/` 不进受保护内容。
+- git: `init → add → commit → checkout -- <path>`, every merged instruction can be `undo`ne back.
+- cargo: `cargo build --offline` merges only `Cargo.lock`, and `target/` does not enter protected content.
 
-## 外部与批准
+## External and approval
 
-网络和界面都是明显的外部，也都是要用的。默认信任，不需要每次证明。
+Network and interface are both obviously external, and both are needed. Trust by default; no need to prove every time.
 
-批准分三层，从宽到严：
+Approval has three layers, from loose to strict:
 
-| 层 | 形式 | 用于 |
+| Layer | Form | Used for |
 |---|---|---|
-| **一次授予** | `Caps` 开一项能力：`Fs`·`Exec`·`Rust`·`Sql`·`Model`·`Net` | 常规外部：写受保护内容、跑脚本、编译、出站调用、界面 |
-| **单次确认** | 0034 五步（风险清单 + 人类承诺） | 开了口子仍然危险：`push --force`、删远端引用、`vacuum`、截断历史 |
-| **拒** | 入口拒，写 denial | 没有出口的效应 |
+| **One-time grant** | `Caps` opens one capability: `Fs`·`Exec`·`Rust`·`Sql`·`Model`·`Net`·`Confidential` | normal external: writing protected content, running scripts, compiling, outbound calls, interface |
+| **Single confirmation** | 0034 five steps (risk list + human commitment) | still dangerous after opening a hole: `push --force`, deleting remote refs, `vacuum`, truncating history |
+| **Refuse** | refuse at the entry point, write denial | effects with no exit |
 
-网络落在第一层：一次授予 `Net`，之后每次调用落一条 `external` 事件（目标、摘要、长度），**不记内容**，和 `read/1` 同一个原则。`git push` 落在第二层，因为它的后果在远端，开关关不住。
+Network falls in the first layer: grant `Net` once, then each call records one `external` event (target, digest, length), **not recording content**, the same principle as `read/1`. `git push` falls in the second layer because its consequence is on the remote and cannot be closed by switches.
 
-授予得有个**能敲的地方**，否则「一次授予」只是张纸：
+A grant needs a **place where it can be typed**, otherwise "one-time grant" is just a piece of paper:
 
 ```bash
-reassay mcp-run <root> script.sh            # 只开 Fs + Exec（默认）
-reassay mcp-run <root> script.sh net        # 再加 Net
-reassay mcp-run <root> script.sh net,rust   # 再加 Rust
+reassay mcp-run <root> script.sh            # only Fs + Exec (default)
+reassay mcp-run <root> script.sh net        # plus Net
+reassay mcp-run <root> script.sh net,rust   # plus Rust
 ```
 
-**关键不是拦住网络，而是每次都能说出发生了什么。** 所以能力门拒了也会写 denial：静默拒绝会让人看日志时以为脚本什么都没做。
+**The point is not to block the network, but to be able to say what happened every time.** That is why a capability-gate refusal also writes a denial: a silent refusal would make people reading the log think the script did nothing.
 
-### 网络只有一个出口：`curl`
+### The network has only one exit: `curl`
 
-`curl` 收的是**只读子集**：GET/HEAD、恰好一个 http/https URL。拒的形状是「效应没有记账出口」的那些：
+`curl` accepts a **read-only subset**: GET/HEAD, exactly one http/https URL. The shapes refused are those where "the effect has no accounting exit":
 
-| 拒什么 | 为什么 |
+| What is refused | Why |
 |---|---|
-| `-d` `--data*` `-F` `-T` `-X` | 上传：远端收到了什么，我们这边没有记录 |
-| `-u` `-H` `-b` `-c` `--netrc` | 凭证与会话：把宿主的身份带出去，日志里还得记密文 |
-| `-k` `--cacert` `--cert` `--key` | 换 TLS 判定：连的是谁变得不可说 |
-| `--proxy` `--resolve` `--connect-to` `--unix-socket` | 换对端：目标就不是 URL 里写的那个了 |
-| `-K` `--config` | 读配置文件：命令行不再等于实际请求 |
+| `-d` `--data*` `-F` `-T` `-X` | upload: what the remote received has no record on our side |
+| `-u` `-H` `-b` `-c` `--netrc` | credentials and sessions: carry the host's identity out, and the log would have to record ciphertext |
+| `-k` `--cacert` `--cert` `--key` | changing TLS decisions: who we are connecting to becomes unspeakable |
+| `--proxy` `--resolve` `--connect-to` `--unix-socket` | changing the peer: the target is no longer the one written in the URL |
+| `-K` `--config` | reading a config file: the command line no longer equals the actual request |
 
-允许的形状都只影响输出（`-s` `-S` `-f` `-L` `-i` `-I` `--compressed`）或落点（`-o FILE`、`-O`）。`-o` 写的是影子，差异照样合并成 `fs.*`——下载回来的文件是可逆的受保护内容。
+Allowed shapes only affect output (`-s` `-S` `-f` `-L` `-i` `-I` `--compressed`) or destination (`-o FILE`, `-O`). `-o` writes the shadow, and differences are still merged into `fs.*`—the downloaded file is reversible protected content.
 
-### 界面：`start URL`
+### Interface: `start URL`
 
-界面同样是外部，走同一层（`Caps` + 事件），不回到核心里。0038 删掉的是仓库里那套渲染层，不是「界面只能是内部的」。
+The interface is equally external and goes through the same layer (`Caps` + events), not back into the core. What 0038 deleted was the in-repo render layer, not "the interface can only be internal".
 
-`start URL` 把 URL 交给默认浏览器：要 `Cap::Exec`（它起一个进程），落一条 `ui/open` 事件，不写受保护内容。动词不造新词——Windows 的 shell 内建就是 `start`，Linux 是 `xdg-open`，macOS 是 `open`。
+`start URL` hands the URL to the default browser: requires `Cap::Exec` (it starts a process), records one `ui/open` event, writes no protected content. The verb does not invent a new word—Windows' shell builtin is `start`, Linux's is `xdg-open`, macOS's is `open`.
 
-批准按**目标**分，不按 URL 形式分：
+Approval is divided by **target**, not by URL form:
 
-| 目标 | 要什么 | 为什么 |
+| Target | What it requires | Why |
 |---|---|---|
-| 回环（`localhost`、`127/8`、`[::1]`） | `Exec` | 本地开发：起个 dev server 再开自己的页面，不出网 |
-| 其他主机 | `Exec` + `Net` | 机器真的发了 DNS 与请求，和 `curl` 是同一件事 |
+| Loopback (`localhost`, `127/8`, `[::1]`) | `Exec` | local development: start a dev server and open your own page, no network exit |
+| Other hosts | `Exec` + `Net` | the machine really sends DNS and requests; the same act as `curl` |
 
-判不出来就当外部（`user@host` 形状一律算外部），宁可多要一次授权，也不让出站从边角漏过去。
+If it cannot be determined, treat it as external (any `user@host` shape counts as external); better to ask for one more authorization than let outbound leak through a corner.
 
-两条硬限制：只收 http/https（它不是文件打开器，也不是命令启动器），URL 里不许有 shell 元字符（`&` `|` `^` `%` `!` 引号空白）——`cmd /c start` 会把参数重新拼成一条命令行，拼进去的 `&` 就是第二条命令。
+Two hard limits: only http/https is accepted (it is not a file opener, nor a command launcher), and the URL must not contain shell metacharacters (`&` `|` `^` `%` `!` quotes whitespace)—`cmd /c start` reassembles arguments into one command line, and an `&` spliced in becomes a second command.
 
-一句必须说清的话：**浏览器交出去之后，页面里的子请求（CDN 字体、外部接口）我们看不见也拦不住**。所以「回环就不碰网」只是通常成立，不是保证——浏览器是我们承认的外部面，它内部不是我们的世界。日志记的是「谁在何时开了哪个地址」，页面内容属于 `read` 那一档：读不需要出站处理。
+One thing that must be said clearly: **after the browser takes over, subrequests inside the page (CDN fonts, external APIs) are invisible to us and cannot be blocked**. So "loopback does not touch the network" is only usually true, not guaranteed—the browser is an external surface we acknowledge, and its interior is not our world. The log records "who opened which address when"; page content belongs to the `read` tier: reading does not require outbound handling.
 
-## 语言
+## Languages
 
-六种语言问同一组问题：构建、运行、格式化、依赖。**分类不等于可用**，先记本机事实（2026-11-14 实测）：
+Six languages ask the same set of questions: build, run, format, dependencies. **Classification does not equal availability**; first record local facts (measured on 2026-11-14):
 
-| 语言 | 本机情况 |
+| Language | Local situation |
 |---|---|
-| Rust | `cargo`/`rustc`/`rustfmt` 在；`clippy` 组件没装 |
-| Go | `go`/`gofmt` 在 |
-| Python | PATH 上的 `python`/`py`/`pip` 全是坏的（Store 别名，退出码 9009）；只有 uv 管的 3.12 与仓内 `.venv` 可用 |
-| JS/TS | `node`/`npm`/`pnpm` 在；`tsc` 不在；`vite` 8.3.8 已装在宿主全局（2026-11-14） |
-| Java | `javac`/`jar`/`java` 在；`mvn`/`gradle` 不在 |
-| C/C++ | `clang`/`cmake`/`ninja` 只在 msys 里、不在 PATH；`make`/`gcc` 没有；`cl.exe` 要 vcvars |
+| Rust | `cargo`/`rustc`/`rustfmt` present; `clippy` component not installed |
+| Go | `go`/`gofmt` present |
+| Python | `python`/`py`/`pip` on PATH are all broken (Store aliases, exit code 9009); only uv-managed 3.12 and the repo's `.venv` work |
+| JS/TS | `node`/`npm`/`pnpm` present; `tsc` absent; `vite` 8.3.8 already installed in the host global (2026-11-14) |
+| Java | `javac`/`jar`/`java` present; `mvn`/`gradle` absent |
+| C/C++ | `clang`/`cmake`/`ninja` only inside msys, not on PATH; `make`/`gcc` absent; `cl.exe` needs vcvars |
 
-### 三条共同的规则
+### Three shared rules
 
-1. **派生面不进保护面。** 每个工具先声明自己写哪儿：`cargo`＝`target/`、`python`＝`__pycache__/`、`javac -d`＝输出目录、`clang`＝`.o` 与可执行文件；`npm` 更彻底——依赖树整个不进受保护内容，落在 `<state>/deps`（见下面「依赖树是工具链缓存」）。声明面里的差异不合并、不入链，只记一条 `external` 事件。**不搞名字黑名单**——那是在猜，声明才是确定的。
-2. **字节一致靠开关。** 默认都不一致，实测：Rust 两次 release 构建差 20 字节（未定位）；`jar` 带条目时间戳（`--date` 可固定）；`clang` 链接带 PE 时间戳（`-Wl,--no-insert-timestamp` 可固定）；`.pyc` 默认嵌 mtime（`compileall --invalidation-mode checked-hash` 可固定）。`go build`、`javac`、`clang -c` 实测字节一致。
-3. **会起子进程的构建走单次确认。** `build.rs`、proc-macro、`go generate`、npm 的 install 钩子、`make`、注解处理器——跑什么由源码决定，我们看不见边界。判据第 1 句：没有出口 → 五步。
+1. **The derived surface does not enter the protection surface.** Each tool first declares where it writes: `cargo`＝`target/`, `python`＝`__pycache__/`, `javac -d`＝output directory, `clang`＝`.o` and executables; `npm` goes further—the whole dependency tree does not enter protected content and lands in `<state>/deps` (see "The dependency tree is a toolchain cache" below). Differences inside the declared surface are not merged and do not enter the chain; only one `external` event is recorded. **No name blacklists**—that is guessing; a declaration is determinate.
+2. **Byte consistency relies on switches.** By default none are consistent; measured: two Rust release builds differ by 20 bytes (not localized); `jar` carries entry timestamps (`--date` can fix); `clang` linking carries a PE timestamp (`-Wl,--no-insert-timestamp` can fix); `.pyc` embeds mtime by default (`compileall --invalidation-mode checked-hash` can fix). `go build`, `javac`, `clang -c` are measured byte-identical.
+3. **Builds that start subprocesses go through single confirmation.** `build.rs`, proc-macros, `go generate`, npm install hooks, `make`, annotation processors—what runs is decided by the source, and we cannot see the boundary. Criterion question 1: no exit → five steps.
 
-### 逐语言
+### Per language
 
-| 语言 | 构建 | 运行 | 格式化 | 依赖 |
+| Language | Build | Run | Format | Dependencies |
 |---|---|---|---|---|
-| Rust | `cargo build` | `cargo run` | `cargo fmt`（`rustfmt` 不单独接） | `cargo add` 入站：授予 + 锁 |
-| Go | `go build` | `go run .` | `go fmt`（`gofmt` 是另一个程序，不接） | `go get`/`go mod tidy` 入站：`go.sum` |
-| Python | 没有构建步骤 | `python FILE`；本机走 `uv run python FILE` | `ruff` 未接 | `pip`/`uv` 入站：授予 + 锁；`uv python find`/`pin` 收，`install` 拒 |
-| JS/TS | `vite build`（`node node_modules/vite/bin/vite.js build`） | `node FILE` | `prettier` 未接 | `npm install`/`ci` 入站：只把清单写回世界，依赖树进工具链缓存（见下） |
-| Java | `javac` | `java -cp` | — | `mvn`/`gradle` 拒：插件是任意代码 |
-| C/C++ | **禁止纳入**（[`ROADMAP`](../../ROADMAP.md)） | — | — | — |
+| Rust | `cargo build` | `cargo run` | `cargo fmt` (`rustfmt` is not connected separately) | `cargo add` inbound: grant + lock |
+| Go | `go build` | `go run .` | `go fmt` (`gofmt` is another program, not connected) | `go get`/`go mod tidy` inbound: `go.sum` |
+| Python | no build step | `python FILE`; locally use `uv run python FILE` | `ruff` not connected | `pip`/`uv` inbound: grant + lock; `uv python find`/`pin` accepted, `install` refused |
+| JS/TS | `vite build` (`node node_modules/vite/bin/vite.js build`) | `node FILE` | `prettier` not connected | `npm install`/`ci` inbound: only the manifest is written back to the world, the dependency tree goes to the toolchain cache (see below) |
+| Java | `javac` | `java -cp` | — | `mvn`/`gradle` refused: plugins are arbitrary code |
+| C/C++ | **forbidden to include** ([`ROADMAP`](../../ROADMAP.md)) | — | — | — |
 
-「未接」不是漏写：本机也没有那些程序（`tsc`、`ruff`、`prettier`、`clang` 都不在 PATH）。接了就是接一个跑不起来的命令。
+"Not connected" is not an omission: those programs are not on this machine either (`tsc`, `ruff`, `prettier`, `clang` are all absent from PATH). Connecting one would mean connecting a command that cannot run.
 
-Python 那一行要说明白：本机 PATH 上的 `python`/`python3`/`py` 全是 0 字节的 Store 别名（退出码 9009），**能跑的是 uv 管的 3.12**。所以 `uv` 不是可选装饰：`uv python find` 是「解释器在哪」的唯一答案，`uv run python FILE` 是唯一真的能跑起来的形态。这两条都有真跑过的集成测试。
+The Python row needs spelling out: `python`/`python3`/`py` on this machine's PATH are all 0-byte Store aliases (exit code 9009); **what actually runs is uv-managed 3.12**. So `uv` is not optional decoration: `uv python find` is the only answer to "where is the interpreter", and `uv run python FILE` is the only form that actually runs. Both have integration tests that really run.
 
-### 依赖树是工具链缓存，不是受保护内容
+### The dependency tree is a toolchain cache, not protected content
 
-`npm install` 不在影子里跑，跑在 `<state>/deps`：
+`npm install` does not run in the shadow; it runs in `<state>/deps`:
 
 ```
-package.json + lockfile  →  世界（真相，进链、可逆）
-node_modules             →  <state>/deps（缓存，由清单唯一确定，不进链）
+package.json + lockfile  →  world (truth, enters chain, reversible)
+node_modules             →  <state>/deps (cache, uniquely determined by the manifest, does not enter chain)
 ```
 
-理由和 `cargo` 的 registry、`target/` 同一档：**一个 Dockerfile 里只有 `RUN npm ci`，镜像里没有清单的副本**——清单是声明，树是声明的产物。所以：
+The reasoning is the same tier as `cargo`'s registry and `target/`: **a Dockerfile with only `RUN npm ci` has no copy of the manifest in the image**—the manifest is the declaration, the tree is the declaration's product. So:
 
-- 进受保护内容只有两份文件：`package.json`、`package-lock.json`（`install --save-dev` 改前者，`install` 写后者）。每份都是一条 `fs.*`，有前像，能 `undo`。
-- 跑的时候才把树接进影子：`<shadow>/work/node_modules` 是指向缓存的 junction。`collect` 跳过链接，所以合并时它既不是新增也不是删除。
-- 不读宿主的 `~/.npmrc`（registry 与凭证），缓存也不落 `%LOCALAPPDATA%`——和 `curl` 拒收 `-u/-H` 同一条理由。
+- Only two files enter protected content: `package.json`, `package-lock.json` (`install --save-dev` changes the former, `install` writes the latter). Each is one `fs.*`, with a pre-image, and can be `undo`ne.
+- The tree is connected into the shadow only when running: `<shadow>/work/node_modules` is a junction pointing to the cache. `collect` skips links, so at merge time it is neither an addition nor a deletion.
+- The host's `~/.npmrc` is not read (registry and credentials), and the cache does not land in `%LOCALAPPDATA%`—the same reason `curl` refuses `-u/-H`.
 
-这条也顺手解掉了原来那个死结：(path, bytes) 内容模型不收点开头的路径段，而 `node_modules/.bin`、`.package-lock.json` 正是点开头——以前 `npm install` 一定会合并失败。现在依赖树根本不进受保护内容，那个冲突不存在了。
+This also incidentally unties the old dead knot: the (path, bytes) content model does not accept dot-prefixed path segments, and `node_modules/.bin` and `.package-lock.json` are exactly dot-prefixed—previously `npm install` would always fail to merge. Now the dependency tree does not enter protected content at all, so that conflict does not exist.
 
-实测（2026-11-14）：`npm install --save-dev vite` 在缓存里跑 98s，世界只多出 `package-lock.json` 与改过的 `package.json`（`merged=2`）；随后 `node node_modules/vite/bin/vite.js build` 84ms 出 `dist/`，`dist/` 两条进受保护内容，`node_modules` 一条没有。
+Measured (2026-11-14): `npm install --save-dev vite` runs 98s in the cache, and the world gains only `package-lock.json` and a modified `package.json` (`merged=2`); then `node node_modules/vite/bin/vite.js build` produces `dist/` in 84ms, two `dist/` entries enter protected content, and `node_modules` contributes none.
 
-进受保护内容的脚本要扫逃逸 API；**缓存里的不扫**（几万个文件、每次安装都变，也没有前像可比）。世界自己写了 `node_modules/` 下的同名文件，照样扫——那不是缓存，那是受保护内容。
+Scripts that enter protected content must be scanned for escape APIs; **those in the cache are not scanned** (tens of thousands of files, changing on every install, and no pre-image to compare). If the world itself wrote a same-named file under `node_modules/`, it is still scanned—that is not cache, that is protected content.
 
-拒的：`make`、`go generate`（起任意命令）、`node --test`（让 node 自己发现文件，指认不出要扫的那个）；`npx`、`pnpm`（下载并跑生命周期）；`mvn`、`gradle`（插件 + 网络）；`gofmt`（另一个程序，用 `go fmt`）。`npm run` 只在能查表展开成**一条** argv 时收：带 shell 语法、环境赋值、或展开后常驻（`dev`/`serve`/`watch`/`preview`）的拒。
+Refused: `make`, `go generate` (start arbitrary commands), `node --test` (lets node discover files itself; the one to scan cannot be named); `npx`, `pnpm` (download and run lifecycles); `mvn`, `gradle` (plugins + network); `gofmt` (another program; use `go fmt`). `npm run` is accepted only when it can be table-expanded into **one** argv: those with shell syntax, environment assignments, or that stay resident after expansion (`dev`/`serve`/`watch`/`preview`) are refused.
 
-## 缺口：真实工作里常用、这道面没有的
+## Gaps: common in real work, absent from this surface
 
-按「模型真的会敲」列的，不是按 bash 手册列的。**没有**＝解析期就拒（写 denial），不是静默失败。
+Listed by "what a model would really type", not by the bash manual. **Absent** = refused at parse time (writes denial), not a silent failure.
 
-| 面 | 缺什么 | 现在只能 |
+| Surface | What is missing | Currently only |
 |---|---|---|
-| FS 读 | `awk`、`xargs`、`printf`、`head -f`、`stat`（世界没有 mode/owner/时间戳） | `find [DIR] -name`、`grep -rn`/`-v`（工作区就是递归的）、`cat a b`、`cat f \| sort/uniq/cut`、`sed -n p`、`glob` |
-| FS 写 | `sed` 的正则地址与 `y`/`r`/`w`、`tee` 写在管道中间 | `mkdir -p`、`tee [-a] a b`（多目标）、`sed -i`（`s`/`d`/`c`/`a`/`i`，`-e` 或 `;` 多条）、`echo >>` |
-| 变量与配置 | `export`、`$VAR` 展开、`source`、`which`/`command -v`、`env` | 无（`echo $HOME` 会原样打印 `$HOME`） |
-| SQL | `sqlite3`、`psql`、`mysql` 这类**真 CLI** | 只有 `sql` 白名单动词，且要 `reassay-sql` 边车挂上 EventStore |
-| 前端 | `tsc`、`next build`、`npm run dev`（常驻进程）、headless 浏览器/截图 | `vite build`（走 `node node_modules/vite/bin/vite.js`）、`node`、`npm`（含查表展开的 `npm run`）、`curl` 取 HTML、`start URL` 开浏览器 |
-| 包管理 | `yarn`、`pnpm`、`npx`、`pip` 的远端索引开关 | `npm`（`ls`/`view`/`install`/`ci`/`add`/`publish`/`update`）、`uv`、`go get`、`cargo add` |
-| git | `remote`、`config`、`worktree`、`submodule`、`gc`、`bisect`、交互式 `rebase -i` | 其余约 40 个子命令，见上面的表 |
-| 环境 | `.venv`、`node_modules` 的**产物**不进受保护内容（这是设计），但 `export PATH=` 之类完全不可用 | `uv venv`（`.venv` 是派生面）、`npm install` |
+| FS read | `awk`, `xargs`, `printf`, `head -f`, `stat` (the world has no mode/owner/timestamps) | `find [DIR] -name`, `grep -rn`/`-v` (the workspace is recursive), `cat a b`, `cat f \| sort/uniq/cut`, `sed -n p`, `glob` |
+| FS write | `sed` regex addresses and `y`/`r`/`w`, `tee` in the middle of a pipeline | `mkdir -p`, `tee [-a] a b` (multiple targets), `sed -i` (`s`/`d`/`c`/`a`/`i`, addressed by `N` or the range `N,M`; `-e` chains commands, `;` only up to a text command), `echo >>` |
+| Variables and config | `export`, `$VAR` expansion, `source`, `which`/`command -v`, `env` | none (`echo $HOME` prints `$HOME` literally) |
+| SQL | **real CLIs** such as `sqlite3`, `psql`, `mysql` | only the `sql` allowlisted verbs, and `reassay-sql` sidecar must be attached to the EventStore |
+| Frontend | `tsc`, `next build`, `npm run dev` (resident process), headless browser/screenshots | `vite build` (via `node node_modules/vite/bin/vite.js`), `node`, `npm` (including table-expanded `npm run`), `curl` to fetch HTML, `start URL` to open a browser |
+| Package management | `yarn`, `pnpm`, `npx`, `pip`'s remote index switches | `npm` (`ls`/`view`/`install`/`ci`/`add`/`publish`/`update`), `uv`, `go get`, `cargo add` |
+| git | `remote`, `config`, `worktree`, `submodule`, `gc`, `bisect`, interactive `rebase -i` | the other ~40 subcommands, see the table above |
+| Environment | `.venv` and `node_modules` **products** do not enter protected content (by design), but `export PATH=` and the like are entirely unavailable | `uv venv` (`.venv` is a derived surface), `npm install` |
 
-「变量不展开」不是漏做，是刻意的：展开 `$VAR` 等于让脚本读宿主环境，那条路径没有记账出口。要传值就写进文件。
+"Variables are not expanded" is deliberate, not an omission: expanding `$VAR` means letting the script read the host environment, and that path has no accounting exit. To pass values, write them into a file.
 
 ## docker
 
-docker 有两种身分，别混：
+docker has two identities; do not mix them:
 
-1. **用户可以敲的命令**——和 git 同类，只能记账，写不进受保护内容。
-2. **我们自己的隔离垫**——影子如果跑在容器里，进程逃逸这个洞就真的关上了。
+1. **A command the user can type**—same class as git; it can only be accounted, not write protected content.
+2. **Our own isolation pad**—if the shadow runs in a container, the process-escape hole is really closed.
 
-### 常见命令与影响
+### Common commands and effects
 
-| 命令 | 常见用法 | 写什么 | 网络 | 世界 |
+| Command | Common use | What it writes | Network | World |
 |---|---|---|---|---|
-| `build` | `docker build -t app .` | 镜像层进 daemon 存储；读取构建上下文 | 要（基础镜像） | 不写受保护内容；入站锁 digest |
-| `run` | `docker run --rm -v $PWD:/w -w /w app cmd` | 容器内文件系统是临时的；**挂载点的写入落在宿主上** | 按需 | 只有挂载点的写入能回来 |
-| `exec` | `docker exec -it c sh` | 同 `run`，交互 | 否 | 同上 |
-| `cp` | `docker cp c:/a ./b` | 容器 → 宿主的一个路径 | 否 | **可合并**：一次普通外部写入 |
-| `pull` / `push` | | 镜像 | 要 | 入站 / 出站，记账 |
-| `ps` / `images` / `logs` / `inspect` | | 无 | 否 | 只读 |
-| `compose up` | `docker compose up -d` | 一组容器 + 卷 | 要 | 同 `run` 的集合 |
-| `volume` | | 卷在 daemon 存储里 | 否 | 世界外 |
-| `system prune` | | 删镜像/卷/网络 | 否 | 不可逆，且在世界外 |
+| `build` | `docker build -t app .` | image layers into daemon storage; reads the build context | yes (base images) | writes no protected content; inbound locks digests |
+| `run` | `docker run --rm -v $PWD:/w -w /w app cmd` | the container filesystem is ephemeral; **writes to the mount point land on the host** | as needed | only writes to the mount point can come back |
+| `exec` | `docker exec -it c sh` | same as `run`, interactive | no | same as above |
+| `cp` | `docker cp c:/a ./b` | container → one host path | no | **mergeable**: an ordinary external write |
+| `pull` / `push` | | images | yes | inbound / outbound, accounted |
+| `ps` / `images` / `logs` / `inspect` | | none | no | read-only |
+| `compose up` | `docker compose up -d` | a group of containers + volumes | yes | a set of `run`s |
+| `volume` | | volumes in daemon storage | no | outside the world |
+| `system prune` | | deletes images/volumes/networks | no | irreversible, and outside the world |
 
-### 造还是用
+### Build or use
 
-**用。不造。** 三条理由：
+**Use. Do not build.** Three reasons:
 
-1. 容器运行时是 namespace/cgroup/联合文件系统，自己造等于造一个 OS——这正是本仓明确不做的那类轮子。
-2. 我们要的是它的**边界**，不是它的功能。
-3. 它的边界正好补上 [`0043`](../adr/0043-reversibility-model-boundary.md) 里唯一关不掉的那个洞。
+1. A container runtime is namespaces/cgroups/union filesystems; building one yourself means building an OS—exactly the kind of wheel this repo explicitly does not build.
+2. What we want is its **boundary**, not its features.
+3. Its boundary exactly covers the one hole in [`0043`](../adr/0043-reversibility-model-boundary.md) that cannot be closed.
 
-第 3 条是关键，值得说清楚：现在影子只是**观测**，进程照样能写影子外。如果影子跑在容器里、只挂载影子目录，那么容器对挂载点的所有写入都落在影子目录里，**差分照常可见**；容器内其他路径（`/tmp`、`/root`）看不见，但那些本来就不在模型里。于是「进程逃逸」从「无法关闭」变成「可关闭」——这是 docker 对本项目唯一真正重要的价值，比它本身的命令有用得多。
+Item 3 is the key and deserves clarity: right now the shadow is only **observation**; a process can still write outside it. If the shadow runs in a container with only the shadow directory mounted, then all writes by the container to the mount point land inside the shadow directory, and **differences remain visible**; other paths inside the container (`/tmp`, `/root`) are invisible, but those were never in the model anyway. Thus "process escape" goes from "cannot be closed" to "can be closed"—this is docker's only truly important value to this project, far more useful than its own commands.
 
-代价与反例：
+Costs and counterexamples:
 
-- Windows 上的 docker 要走 WSL2 或 Hyper-V 后端，daemon 是特权面。挂 `docker.sock`、`--privileged`、`--pid=host`、`--network=host` 任何一个都把这层边界重新打穿。
-- 容器里跑构建，得把工具链也装进镜像；镜像本身就是一份要锁定的入站依赖（digest）。
-- 容器内的时钟、随机数、网络仍然不在模型里，仍然只记账。
+- docker on Windows must go through the WSL2 or Hyper-V backend, and the daemon is a privileged surface. Mounting `docker.sock`, `--privileged`, `--pid=host`, `--network=host`—any one of them punches through this boundary again.
+- Running builds in a container means installing the toolchain into the image too; the image itself is an inbound dependency to be locked (digest).
+- The clock, randomness, and network inside the container are still not in the model and are still only accounted.
 
-所以：`docker` 命令按判据只能「事件 + 批准」；而**用 docker 承载影子**是另一件事，属于运行时选型，等影子这条路真要走通时再动。
-
+So: `docker` commands, by the criterion, can only be "event + approval"; **using docker to host the shadow** is another matter, a runtime choice, to be touched only when the shadow path is really proven.
 
 

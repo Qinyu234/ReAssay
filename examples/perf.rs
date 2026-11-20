@@ -65,7 +65,7 @@ fn main() -> std::io::Result<()> {
     let mut instructions = 0;
     for _ in 0..repeats {
         let dir = temp_dir();
-        let mut engine = Engine::open(&dir)?;
+        let mut engine = Engine::open_as(&dir, reassay::user::UserId::local())?;
 
         let started = Instant::now();
         let report = run_script(&mut engine, &caps, &script)?;

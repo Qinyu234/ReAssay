@@ -1,25 +1,25 @@
-# ADR-0009 工作区是被指认的子树
+# ADR-0009 The workspace is a designated subtree
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical terms in the body (e.g. world / 「世界」 / 「指令」 / 「记录→视图→操作」) are preserved as-is. Current narration follows the §0 banned-term list and canonical-term column of [../reference-es.md](../detail/reference-es.md); for the actual mechanism see [../contract.md](../contract.md).
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-用户澄清：FS 工作区并非整棵 Windows 文件树，而是子树。旧 `00-goal.md` / 根 `README.md` 写「把真实目录接进来」，容易被读成对整个宿主文件系统的代理；`FsWorkspace` 虽已拒绝绝对路径与 `..`，但没有把「子树＝世界」写成显式契约，也未挡住硬链接、Windows 保留名与备用数据流。
+The user clarified: the FS workspace is not the whole Windows file tree, but a subtree. The old `00-goal.md` / root `README.md` said "wire the real directory in", which is easily read as proxying the entire host filesystem; although `FsWorkspace` already rejected absolute paths and `..`, it did not write "subtree = world" as an explicit contract, nor did it block hard links, Windows reserved names, and alternate data streams.
 
-MCP 的 Roots 是反例：规范原文说它是「informational guidance rather than an access-control mechanism」，协议不强制，且 `2026-07-28` 已 deprecated（审计细节见 git 历史）。
+MCP Roots is the counterexample: the spec text says it is "informational guidance rather than an access-control mechanism", the protocol does not enforce it, and it was deprecated on `2026-07-28` (audit details in git history).
 
-## 决定
+## Decision
 
-1. 世界＝子树根内可见普通文件的 `(相对路径, 字节)` 有序集合；子树外不存在，系统不提供盘符、绝对路径或子树外名字。
-2. 名字校验与链接拒绝是边界的强制部分，落在唯一读写路径，fail-closed，不是界面前置。
-3. 状态根必须在子树之外，记录链不进世界快照。
-4. 逆元从执行前的真实子树计算；重放只读消费记录链，零外发。
-5. 不追求与 Windows 文件树同构：符号链接、硬链接、junction、保留名、备用数据流、大小写碰撞一律按「不属于子树」处理；能拒绝就拒绝，不能拒绝的进风险清单。
+1. World = the ordered set of `(relative path, bytes)` of ordinary files visible within the subtree root; nothing exists outside the subtree, and the system offers no drive letters, absolute paths, or names outside the subtree.
+2. Name validation and link rejection are an enforcing part of the boundary, live on the single read/write path, and are fail-closed — not a front-end add-on.
+3. The state root must live outside the subtree; the record chain does not enter world snapshots.
+4. The inverse is computed from the real subtree before execution; replay only consumes the record chain, with zero outbound.
+5. Do not aim for isomorphism with the Windows file tree: symlinks, hard links, junctions, reserved names, alternate data streams, and case collisions are all treated as "not part of the subtree"; reject what can be rejected, and put what cannot be rejected on the risk list.
 
-## 后果
+## Consequences
 
-- 好处：世界边界可在类型与单一路径上验证，重放比对有确定对象；不会重演 Roots 那种信息性边界。
-- 代价：子树内无法表达链接、挂载点、跨目录别名；要扩到多个目录必须显式新增子树并另行设计。
-- 约束：任何「让路径指到子树外」或「把状态根放进子树」的改动视为绕过本决定。大小写碰撞、崩溃原子写、记录写失败与并发写仍是已知缺口。落地见 `src/fs_workspace.rs`。
+- Benefit: the world boundary is verifiable in types and on a single path; replay comparison has a definite object; the informational boundary of Roots is not repeated.
+- Cost: links, mount points, and cross-directory aliases cannot be expressed inside the subtree; extending to multiple directories requires explicitly adding subtrees and separate design.
+- Constraint: any change that "makes a path point outside the subtree" or "puts the state root inside the subtree" counts as bypassing this decision. Case collisions, crash-atomic writes, record write failures, and concurrent writes remain known gaps. Implementation see `src/fs_workspace.rs`.

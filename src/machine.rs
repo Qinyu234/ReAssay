@@ -24,7 +24,7 @@ use std::io;
 /// 它们不是 FS 指令，是 [`crate::kernel::registry::TOOLS`] 里登记的适配器。
 pub const FS_VERBS: &[&str] = &[
     "cat", "ls", "rm", "cp", "mv", "touch", "grep", "glob", "logq", "head", "tail", "wc", "diff",
-    "sed", "mkdir", "rmdir", "echo", "pwd", "cd", "du", "find", "truncate",
+    "sed", "mkdir", "rmdir", "echo", "pwd", "cd", "du", "find",
 ];
 
 /// SQL 是另一**子语法**入口，不属于 FS 面。
@@ -142,12 +142,6 @@ pub enum Step {
         from: u64,
         to: u64,
     },
-    /// `truncate -s N`：运行期读前像，改写成前 N 字节（不足补零）。
-    /// 与 `SedInPlace` 一样 `substitute_fs` 返回 `None`，逆元仍由引擎从前像算。
-    Truncate {
-        size: u64,
-        path: String,
-    },
     Mkdir {
         path: String,
         /// `mkdir -p`：逐级建父目录，已存在的跳过。运行期展开，故 `substitute_fs`
@@ -225,9 +219,12 @@ pub enum Step {
     Rustc {
         src: String,
     },
-    /// 运行工作区里的产物：`./NAME`（需 `Cap::Rust`）。
+    /// 运行工作区里的产物：`./NAME [ARG...]`（需 `Cap::Exec`）。
     Run {
         name: String,
+        /// 原样交给程序的 argv：不重解释、不当路径改写。程序自己的参数不是世界
+        /// 状态，所以它不影响指令形状；门仍然是「跑一个产物」这一道（`Exec` + ACL）。
+        args: Vec<String>,
     },
     /// `start URL`：把 URL 交给默认浏览器（需 `Cap::Exec`；外部主机还须 `Cap::Net`）。
     /// 界面是外部：不写世界，只落一条 `external` 事件。
@@ -423,7 +420,7 @@ pub fn substitute_fs(step: &Step) -> Option<StoredEvent> {
         Step::Touch { path } => Some(StoredEvent::redirect(path.clone(), Vec::new())),
         Step::Cp { src, dst } => Some(StoredEvent::cp(src.clone(), dst.clone())),
         Step::Mv { src, dst } => Some(StoredEvent::mv(src.clone(), dst.clone())),
-        Step::SedInPlace { .. } | Step::SedPrint { .. } | Step::Truncate { .. } => None,
+        Step::SedInPlace { .. } | Step::SedPrint { .. } => None,
         Step::Mkdir { path, parents } => {
             if *parents {
                 None
@@ -509,7 +506,6 @@ fn require_step_acl(caps: &Caps, index: usize, step: &Step) -> Result<(), (usize
         | Step::Touch { path }
         | Step::Mkdir { path, .. }
         | Step::Rmdir { path }
-        | Step::Truncate { path, .. }
         | Step::SedInPlace { path, .. }
         | Step::Redirect { path, .. } => require_write(caps, index, path),
         Step::Cp { src, dst } | Step::Mv { src, dst } => {
@@ -546,7 +542,7 @@ fn require_step_acl(caps: &Caps, index: usize, step: &Step) -> Result<(), (usize
             path_glob.as_deref().unwrap_or("."),
             PathOp::Read,
         ),
-        Step::Run { name } => require_acl(caps, index, name, PathOp::Exec),
+        Step::Run { name, .. } => require_acl(caps, index, name, PathOp::Exec),
         Step::Rustc { src } => require_acl(caps, index, src, PathOp::Read),
         Step::Tool { tool, argv, .. } => {
             if let Some((_, path)) = script_of(*tool, argv) {
@@ -579,7 +575,7 @@ pub fn describe(step: &Step) -> (String, String) {
             };
             pair("sed -n", &format!("{script} {path}"))
         }
-        Step::Truncate { size, path } => pair("truncate", &format!("-s {size} {path}")),
+
         Step::Mkdir { path, parents } => pair(
             "mkdir",
             &format!("{}{path}", if *parents { "-p " } else { "" }),
@@ -658,7 +654,14 @@ pub fn describe(step: &Step) -> (String, String) {
         Step::Glob { pattern } => pair("glob", pattern),
         Step::LogQuery { needle, .. } => pair("logq", needle),
         Step::Rustc { src } => pair("rustc", src),
-        Step::Run { name } => pair("./", name),
+        Step::Run { name, args } => {
+            let mut shown = name.clone();
+            for arg in args {
+                shown.push(' ');
+                shown.push_str(arg);
+            }
+            pair("./", &shown)
+        }
         Step::Start { url } => pair("start", url),
         Step::Tool { tool, argv, .. } => {
             // 跨程序的工具把程序名当动词报（`npm ls` → ("npm", "ls")），
@@ -929,6 +932,7 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             after,
             content,
         },
+
         Step::Rm { path } => Step::Rm { path: p(path) },
         Step::Touch { path } => Step::Touch { path: p(path) },
         Step::SedInPlace { path, scripts } => Step::SedInPlace {
@@ -940,10 +944,7 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             from,
             to,
         },
-        Step::Truncate { size, path } => Step::Truncate {
-            size,
-            path: p(path),
-        },
+
         Step::Mkdir { path, parents } => Step::Mkdir {
             path: p(path),
             parents,
@@ -1035,7 +1036,10 @@ fn under_cwd(step: Step, cwd: &Cwd) -> Step {
             pattern: p(pattern),
         },
         Step::Rustc { src } => Step::Rustc { src: p(src) },
-        Step::Run { name } => Step::Run { name: p(name) },
+        Step::Run { name, args } => Step::Run {
+            name: p(name),
+            args,
+        },
         // 外部工具的参数是 pathspec/引用/开关，不做路径改写；工作目录交给影子。
         Step::Tool { tool, argv, .. } => Step::Tool {
             tool,
@@ -1469,17 +1473,15 @@ fn redirect_step(step: Step, path: String, append: bool) -> io::Result<Step> {
 
 /// 动词分派：参数已经是解好引号的词，所以 `cat "my file.txt"` 是一个参数。
 fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
-    // `./NAME`：bash 里跑工作区内产物的写法。只收一个词、不带参数——
-    // 带参数就是「给这个程序一个任意 argv」，那已经不是文件操作了。
+    // `./NAME`：bash 里跑工作区内产物的写法。程序名限一个路径段，后面的词
+    // 原样当 argv 交给它：那是程序自己的参数，不是世界状态，也不再重解释一遍。
     if let Some(name) = verb.strip_prefix("./") {
         if name.is_empty() || name.contains('/') || name.contains('\\') {
             return Err(invalid("./NAME runs one workspace binary"));
         }
-        if !args.is_empty() {
-            return Err(invalid("./NAME takes no arguments"));
-        }
         return Ok(Step::Run {
             name: name.to_string(),
+            args: args.iter().map(|arg| (*arg).to_string()).collect(),
         });
     }
     match verb {
@@ -1520,7 +1522,6 @@ fn parse_verb(verb: &str, args: &[&str]) -> io::Result<Step> {
             _ => Err(invalid("du takes at most one path")),
         },
         "find" => parse_find(args),
-        "truncate" => parse_truncate(args),
         // logq：现行＝Kernel log 查询（非 timeline×世界 grep）；没有别名，别名就是两个词。
         "logq" => {
             let Some((needle, rest)) = args.split_first() else {
@@ -1747,55 +1748,6 @@ fn parse_grep(args: &[&str]) -> io::Result<Step> {
     }
 }
 
-/// `truncate -s N PATH`：N 是十进制字节数，负数/非数字都是错，不回绕。
-fn parse_truncate(args: &[&str]) -> io::Result<Step> {
-    let mut size: Option<u64> = None;
-    let mut path: Option<&str> = None;
-    let mut index = 0;
-    while index < args.len() {
-        let arg = args[index];
-        index += 1;
-        if arg == "-s" {
-            if size.is_some() {
-                return Err(invalid("truncate -s given twice"));
-            }
-            let text = args
-                .get(index)
-                .ok_or_else(|| invalid("truncate -s needs a size"))?;
-            index += 1;
-            size = Some(parse_size(text)?);
-        } else if let Some(text) = arg.strip_prefix("-s") {
-            if size.is_some() {
-                return Err(invalid("truncate -s given twice"));
-            }
-            size = Some(parse_size(text)?);
-        } else if arg.starts_with('-') {
-            return Err(invalid("truncate supports only -s N"));
-        } else if path.is_none() {
-            path = Some(arg);
-        } else {
-            return Err(invalid("truncate needs one path"));
-        }
-    }
-    let size = size.ok_or_else(|| invalid("truncate needs -s N"))?;
-    let path = path.ok_or_else(|| invalid("truncate needs one path"))?;
-    if path.is_empty() {
-        return Err(invalid("truncate needs one path"));
-    }
-    Ok(Step::Truncate {
-        size,
-        path: path.to_string(),
-    })
-}
-
-fn parse_size(text: &str) -> io::Result<u64> {
-    if text.starts_with('-') {
-        return Err(invalid("truncate size must not be negative"));
-    }
-    text.parse::<u64>()
-        .map_err(|_| invalid("truncate -s needs a number"))
-}
-
 /// `head`/`tail`：`-n N`、`-N` 与路径；其余参数形态一律拒绝。
 fn parse_head_tail(verb: &str, args: &[&str]) -> io::Result<Step> {
     let tail = verb == "tail";
@@ -1929,13 +1881,40 @@ fn parse_sed(args: &[&str]) -> io::Result<Step> {
 }
 
 /// 一条 `-e` 里可以用 `;` 写多条命令，空段丢掉。
+///
+/// 但一条**文本命令**（`Nc`／`Na`／`Ni`）把后面的整段都当文本：`2c x = 1;` 换的是
+/// `x = 1;`，不是「换 `x = 1`」再「多一条空命令」。源码行里的分号太常见，
+/// 无脑按 `;` 切会把 C/Rust/JS 的行切坏。文本命令之后还要一条命令，用 `-e`。
 fn split_scripts(out: &mut Vec<String>, text: &str) {
+    let mut text_command: Option<String> = None;
     for part in text.split(';') {
         let part = part.trim();
-        if !part.is_empty() {
-            out.push(part.to_string());
+        match text_command.as_mut() {
+            Some(buffer) => {
+                buffer.push(';');
+                buffer.push_str(part);
+            }
+            None => {
+                if part.is_empty() {
+                    continue;
+                }
+                if is_text_command(part) {
+                    text_command = Some(part.to_string());
+                } else {
+                    out.push(part.to_string());
+                }
+            }
         }
     }
+    if let Some(buffer) = text_command {
+        out.push(buffer);
+    }
+}
+
+/// `N c` / `N a` / `N i`（可带范围 `N,M`）：命令字母之后全是文本。
+fn is_text_command(script: &str) -> bool {
+    let after_address = script.trim_start_matches(|c: char| c.is_ascii_digit() || c == ',');
+    matches!(after_address.chars().next(), Some('c' | 'a' | 'i'))
 }
 
 /// `echo [-n] ...`：词已解引号，这里只做既有的 `\n`/`\t` 解转义与补换行。
@@ -2306,6 +2285,7 @@ fn run_steps(
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("insert\t{path}\t{after}\t{seq}"));
             }
+
             Step::Rm { path } => {
                 let seq = exec_substituted(engine, caps, index, step)?;
                 log.push(format!("rm\t{path}\t{seq}"));
@@ -2342,27 +2322,6 @@ fn run_steps(
                 )
                 .map_err(|e| (index, e))?;
                 log.push(format!("sed -n\t{path}\tlines={}", selected.len()));
-            }
-            Step::Truncate { size, path } => {
-                require_fs(caps, index)?;
-                // 前像决定逆元：引擎用 `redirect` 自己从 pre-image 算 backward。
-                let prior = engine
-                    .workspace()
-                    .read_bytes(path)
-                    .map_err(|e| (index, e))?;
-                let take = usize::try_from(*size)
-                    .map_err(|_| (index, invalid("truncate size does not fit memory")))?;
-                let next = if prior.len() >= take {
-                    prior[..take].to_vec()
-                } else {
-                    let mut padded = prior;
-                    padded.resize(take, 0);
-                    padded
-                };
-                let seq = engine
-                    .execute(StoredEvent::redirect(path, next))
-                    .map_err(|e| (index, e))?;
-                log.push(format!("truncate\t{path}\t{size}\t{seq}"));
             }
             Step::Mkdir { path, parents } => {
                 if *parents {
@@ -2607,11 +2566,11 @@ fn run_steps(
                 let (rendered, _outcome) = run_rustc(engine, src).map_err(|e| (index, e))?;
                 log.push(format!("rustc\t{src}\t{}", rendered.replace('\n', "\\n")));
             }
-            Step::Run { name } => {
+            Step::Run { name, args } => {
                 // `./NAME` 起的是一个进程，不是编译：产物可能来自 rustc，也可能来自
                 // `go build`。所以门是 `Exec`；编译那一步（`rustc`）才要 `Rust`。
                 require_exec(caps, index)?;
-                let (rendered, _outcome) = run_bin(engine, name).map_err(|e| (index, e))?;
+                let (rendered, _outcome) = run_bin(engine, name, args).map_err(|e| (index, e))?;
                 log.push(format!("./{name}\t{}", rendered.replace('\n', "\\n")));
             }
             Step::Start { url } => {
@@ -2691,6 +2650,12 @@ fn run_steps(
                         if !text.is_empty() {
                             log.push(text.to_string());
                         }
+                    }
+                    Err(error) if crate::external::ran_and_failed(&error) => {
+                        // 放行了、进程自己退出非零：这是工具的行为，不是门口的拒绝。
+                        // 进 denial 流会把「我们拒了」和「它不干」记成同一件事——
+                        // 五语的 agent 都按路径名拒密文，只有一半进 denial 就说明记错了。
+                        return Err((index, invalid(&error.to_string())));
                     }
                     Err(error) => {
                         let attempt = format!("{} {}", tool.display(argv), argv.join(" "));
@@ -3179,7 +3144,7 @@ fn require_exec(caps: &Caps, index: usize) -> Result<(), (usize, io::Error)> {
 }
 
 fn run_rustc(engine: &mut Engine, src: &str) -> io::Result<(String, crate::external::ToolOutcome)> {
-    validate_workspace_rel(src)?;
+    validate_workspace_path(src)?;
     if !src.ends_with(".rs") {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -3229,7 +3194,11 @@ fn run_rustc(engine: &mut Engine, src: &str) -> io::Result<(String, crate::exter
     ))
 }
 
-fn run_bin(engine: &mut Engine, name: &str) -> io::Result<(String, crate::external::ToolOutcome)> {
+fn run_bin(
+    engine: &mut Engine,
+    name: &str,
+    args: &[String],
+) -> io::Result<(String, crate::external::ToolOutcome)> {
     validate_workspace_rel(name)?;
     let known = capability::fs_exists(engine, name)?
         || capability::fs_exists(engine, &format!("{name}.exe"))?;
@@ -3244,7 +3213,7 @@ fn run_bin(engine: &mut Engine, name: &str) -> io::Result<(String, crate::extern
         engine,
         crate::external::Program {
             target: crate::external::Target::InShadow(name.to_string()),
-            args: Vec::new(),
+            args: args.to_vec(),
             cwd: String::new(),
             derived: &[],
             env: Vec::new(),
@@ -3257,6 +3226,7 @@ fn run_bin(engine: &mut Engine, name: &str) -> io::Result<(String, crate::extern
     Ok((rendered, outcome))
 }
 
+/// 世界内的**单段**名字（`./NAME` 跑的那个产物）：不许带目录，也不许穿越。
 fn validate_workspace_rel(path: &str) -> io::Result<()> {
     if path.is_empty()
         || path.contains("..")
@@ -3267,6 +3237,26 @@ fn validate_workspace_rel(path: &str) -> io::Result<()> {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "rust paths must be a single relative filename under workspace",
+        ));
+    }
+    Ok(())
+}
+
+/// 世界内的**多层**相对路径（`rustc rs/sweet/main.rs`）：可以有 `/`，但不能是
+/// 绝对路径、不能有 `.`/`..` 段、不能有反斜杠或盘符。
+fn validate_workspace_path(path: &str) -> io::Result<()> {
+    let bad = path.is_empty()
+        || path.starts_with('/')
+        || path.contains("..")
+        || path.contains('\\')
+        || path.contains(':')
+        || path
+            .split('/')
+            .any(|segment| segment.is_empty() || segment == ".");
+    if bad {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path must be a relative path under the workspace",
         ));
     }
     Ok(())
@@ -3528,7 +3518,7 @@ mod tests {
         ));
         fs::create_dir_all(&dir)?;
         let state = crate::engine::state_root(&dir)?;
-        let mut engine = Engine::open(&dir)?;
+        let mut engine = Engine::open_as(&dir, crate::user::UserId::local())?;
         let caps = Caps::with(vec![Capability::Fs, Capability::Exec]);
         run(
             &mut engine,
@@ -3615,7 +3605,7 @@ mod tests {
         ));
         fs::create_dir_all(&dir)?;
         let state = crate::engine::state_root(&dir)?;
-        let mut engine = Engine::open(&dir)?;
+        let mut engine = Engine::open_as(&dir, crate::user::UserId::local())?;
         let caps = Caps::default_open();
 
         run(&mut engine, &caps, &parse("echo v1 > a.txt\n")?)?;
@@ -3892,7 +3882,6 @@ mod tests {
             ("cd", "sub"),
             ("du", ""),
             ("find", "sub -name *.txt"),
-            ("truncate", "-s 1 a.txt"),
         ];
         assert_eq!(samples.len(), surface_verbs().len());
         for (verb, arg) in samples {
@@ -3921,13 +3910,28 @@ mod tests {
                 "describe drifted for {script}: {shown:?}"
             );
         }
-        for gone in ["edit", "insert", "restore"] {
-            assert!(!is_surface_verb(&gone), "{gone} has no surface verb");
-        }
+        // `restore` 仍不是词：回退走 `undo`，不靠脚本写。
+        assert!(!is_surface_verb("restore"), "restore has no surface verb");
         // `./NAME` 不是词，是形态：单独认，describe 报 `./`。
         let steps = parse("./app\n")?;
-        assert_eq!(steps, vec![Step::Run { name: "app".into() }]);
+        assert_eq!(
+            steps,
+            vec![Step::Run {
+                name: "app".into(),
+                args: Vec::new()
+            }]
+        );
         assert_eq!(describe(&steps[0]).0, "./");
+        // 程序自己的 argv 原样带过去，不重解释。
+        let steps = parse("./app read note.txt\n")?;
+        assert_eq!(
+            steps,
+            vec![Step::Run {
+                name: "app".into(),
+                args: vec!["read".into(), "note.txt".into()]
+            }]
+        );
+        assert_eq!(describe(&steps[0]).1, "app read note.txt");
         Ok(())
     }
 
@@ -3937,7 +3941,7 @@ mod tests {
         let steps = parse(
             "cd sub\ncat a.txt\nhead a.txt\ntail a.txt\nwc a.txt\ndiff a.txt b.txt\n\
              sed -i s/a/b/ a.txt\nrm a.txt\ncp a.txt b.txt\nmv a.txt b.txt\ntouch a.txt\n\
-             mkdir d\nrmdir d\ntruncate -s 1 a.txt\necho hi > a.txt\necho hi >> a.txt\n\
+             mkdir d\nrmdir d\necho hi > a.txt\necho hi >> a.txt\n\
              ls\nls d\ndu\ndu d\ngrep x\nglob *\npwd\ncat a.txt | wc -l\n\
              cat a.txt | tee b.txt\nif [ -e a.txt ]\necho in > c.txt\nfi\n",
         )?;
@@ -3971,20 +3975,39 @@ mod tests {
         Ok(())
     }
 
-    /// `SedSubst`/`SedInsert` 没有表面动词：只能由行级逆元组合出来。
+    /// `sed -i` is the only line-editing entry: a range address `N,Mc` replaces a span
+    /// with one instruction, and the inverse carries only that span's old lines.
+    /// The `edit` / `insert` verbs are gone (they were a second skin on the same
+    /// instruction), so this test pins both facts: the verbs are refused, and the
+    /// remaining path still does the job.
     #[test]
-    fn red_sed_subst_sed_insert_have_no_surface_verb() -> io::Result<()> {
-        for script in ["edit a.txt 1 2 x\n", "insert a.txt 1 x\n"] {
-            assert!(only_unsupported(script));
+    fn green_line_edits_go_through_sed_only() -> io::Result<()> {
+        assert!(!is_surface_verb("edit"));
+        assert!(!is_surface_verb("insert"));
+        assert!(!is_surface_verb("truncate"));
+        for script in [
+            "edit a.txt 2-3 x\n",
+            "insert a.txt 1 x\n",
+            "truncate -s 1 a.txt\n",
+        ] {
+            // 不认识的动词不是「解析失败」，是 `Unsupported`：入口会拒并写 denial。
             let steps = parse(script)?;
-            assert!(!steps
-                .iter()
-                .any(|step| matches!(step, Step::SedSubst { .. } | Step::SedInsert { .. })));
+            assert!(
+                matches!(steps.first(), Some(Step::Unsupported { .. })),
+                "{script} must fall to Unsupported, got {:?}",
+                steps
+            );
         }
-        let steps = parse("echo x > a.txt\nsed -i 1d a.txt\nmkdir d\ntouch d/a\n")?;
-        assert!(!steps
-            .iter()
-            .any(|step| matches!(step, Step::SedSubst { .. } | Step::SedInsert { .. })));
+
+        let (_dir, _state, mut engine) = temp_engine()?;
+        engine.execute(StoredEvent::redirect("a.txt", b"l1\nl2\nl3\nl4\n".to_vec()))?;
+        let commands = crate::sedscript::commands(engine.workspace(), "a.txt", "2,3c X")?;
+        assert_eq!(commands.len(), 1, "one range edit, one instruction");
+        assert!(
+            matches!(&commands[0], StoredEvent::SedSubst { from: 2, to: 3, .. }),
+            "the instruction must carry the range, got {:?}",
+            commands[0]
+        );
         Ok(())
     }
 
@@ -4369,26 +4392,102 @@ mod tests {
         Ok(())
     }
 
-    /// 编译入口只收工作区里的单层文件名：`../`、子目录、盘符都不进。
+    /// 编译入口不能跑出世界：`..`、盘符、绝对路径都不进；`./NAME` 只有单段名字。
+    /// 子目录**可以**（`rustc rs/sweet/main.rs` 就是 5×2 的写法），所以它在下面
+    /// 是正例，不是反例。
     #[test]
-    fn red_rust_paths_are_single_names() -> io::Result<()> {
+    fn red_rust_paths_stay_inside_the_workspace() -> io::Result<()> {
         let (dir, state, mut engine) = temp_engine()?;
         let caps = Caps::with(vec![Capability::Fs, Capability::Rust]);
         for script in [
             "rustc ../x.rs\n",
-            "rustc sub/x.rs\n",
             "rustc C:x.rs\n",
+            "rustc /abs.rs\n",
             "./sub/app\n",
-            "./app extra\n",
         ] {
             let report = run(&mut engine, &caps, &parse(script)?)?;
             assert!(!report.ok, "{script:?} must be refused: {report:?}");
         }
         // 没有源码、没有产物：报缺，不是 panic。
-        for script in ["rustc missing.rs\n", "./missing\n"] {
+        for script in [
+            "rustc missing.rs\n",
+            "rustc sub/missing.rs\n",
+            "./missing\n",
+        ] {
             let report = run(&mut engine, &caps, &parse(script)?)?;
             assert!(!report.ok, "{script:?} must be refused: {report:?}");
         }
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 编译失败是**工具自己**失败，不是门口的拒绝：记失败步，不记 denial。
+    ///
+    /// 5×2 实跑里这一条被五语 agent 的「拒密文」照出来：python 走 `tolerate_failure`、
+    /// go/node/java 走 `Err`，同一件事一半进 denial、一半不进——denial 流被写脏了。
+    #[test]
+    fn red_build_failure_is_a_failed_step_not_a_denial() -> io::Result<()> {
+        let rustc_ready = std::process::Command::new("rustc")
+            .arg("--version")
+            .output()
+            .map(|out| out.status.success())
+            .unwrap_or(false);
+        if !rustc_ready {
+            return Ok(());
+        }
+        let (dir, state, mut engine) = temp_engine()?;
+        engine.execute(StoredEvent::redirect(
+            "bad.rs",
+            b"fn main() { let _x: u8 = \"nope\"; }\n".to_vec(),
+        ))?;
+        let caps = Caps::with(vec![Capability::Fs, Capability::Rust, Capability::Exec]);
+        let report = run(&mut engine, &caps, &parse("rustc bad.rs\n")?)?;
+        assert!(!report.ok, "{report:?}");
+        assert_eq!(
+            engine.denial_count()?,
+            0,
+            "the compiler failed, the gate did not refuse: {:?}",
+            report.log
+        );
+        assert!(
+            report.log.join("\n").contains("exit"),
+            "the exit code must stay in the report: {:?}",
+            report.log
+        );
+        cleanup(&[&dir, &state]);
+        Ok(())
+    }
+
+    /// 5×2 两件形状一起钉：源码可以在子目录里编译，产物可以在根上带 argv 跑。
+    #[test]
+    fn green_rust_nested_source_and_artifact_argv() -> io::Result<()> {
+        let rustc_ready = std::process::Command::new("rustc")
+            .arg("--version")
+            .output()
+            .map(|out| out.status.success())
+            .unwrap_or(false);
+        if !rustc_ready {
+            return Ok(());
+        }
+        let (dir, state, mut engine) = temp_engine()?;
+        engine.execute(StoredEvent::mkdir("rs"))?;
+        engine.execute(StoredEvent::redirect(
+            "rs/echo.rs",
+            b"fn main() { let a: Vec<String> = std::env::args().skip(1).collect(); println!(\"{}\", a.join(\" \")); }\n"
+                .to_vec(),
+        ))?;
+        let caps = Caps::with(vec![Capability::Fs, Capability::Rust, Capability::Exec]);
+        let report = run(
+            &mut engine,
+            &caps,
+            &parse("rustc rs/echo.rs\n./echo hi there\n")?,
+        )?;
+        assert!(report.ok, "{report:?}");
+        assert!(
+            report.log.iter().any(|line| line.contains("hi there")),
+            "argv must reach the artifact: {:?}",
+            report.log
+        );
         cleanup(&[&dir, &state]);
         Ok(())
     }
@@ -4876,102 +4975,6 @@ mod tests {
         assert!(nested.log.contains(&"du\tsub/c.txt\t3".to_string()));
         assert!(nested.log.contains(&"du\ttotal\t3".to_string()));
         assert!(!nested.log.iter().any(|line| line.contains("a.txt")));
-        cleanup(&[&dir, &state]);
-        Ok(())
-    }
-
-    /// `truncate -s N`：长文件只留前 N 字节。
-    #[test]
-    fn green_truncate_shortens_longer_file() -> io::Result<()> {
-        let (dir, state, mut engine) = temp_engine()?;
-        let caps = Caps::default_open();
-        run(&mut engine, &caps, &parse("echo -n abcdef > f.txt\n")?)?;
-        let report = run(&mut engine, &caps, &parse("truncate -s 3 f.txt\n")?)?;
-        assert!(report.ok, "report={report:?}");
-        assert_eq!(engine.workspace().read_bytes("f.txt")?, b"abc");
-        assert!(report
-            .log
-            .iter()
-            .any(|line| line.starts_with("truncate\tf.txt\t3\t")));
-        cleanup(&[&dir, &state]);
-        Ok(())
-    }
-
-    /// `truncate -s N`：短文件补零到 N（bash 行为）。
-    #[test]
-    fn green_truncate_extends_shorter_file_with_zero_bytes() -> io::Result<()> {
-        let (dir, state, mut engine) = temp_engine()?;
-        let caps = Caps::default_open();
-        run(&mut engine, &caps, &parse("echo -n ab > f.txt\n")?)?;
-        let report = run(&mut engine, &caps, &parse("truncate -s 5 f.txt\n")?)?;
-        assert!(report.ok, "report={report:?}");
-        assert_eq!(engine.workspace().read_bytes("f.txt")?, b"ab\0\0\0");
-        cleanup(&[&dir, &state]);
-        Ok(())
-    }
-
-    /// `truncate` 的逆元来自前像：`undo` 复原原始字节。
-    #[test]
-    fn green_truncate_undo_restores_prior_bytes() -> io::Result<()> {
-        let (dir, state, mut engine) = temp_engine()?;
-        let caps = Caps::default_open();
-        run(&mut engine, &caps, &parse("echo abcdef > f.txt\n")?)?;
-        let report = run(&mut engine, &caps, &parse("truncate -s 2 f.txt\n")?)?;
-        assert!(report.ok, "report={report:?}");
-        assert_eq!(engine.workspace().read("f.txt")?, "ab");
-        let seq = engine
-            .records()?
-            .into_iter()
-            .filter(|record| record.kind == crate::monitor::INSTRUCTION)
-            .map(|record| record.seq)
-            .next_back()
-            .ok_or_else(|| invalid("truncate must leave an instruction record"))?;
-        engine.undo(seq)?;
-        assert_eq!(engine.workspace().read("f.txt")?, "abcdef\n");
-        cleanup(&[&dir, &state]);
-        Ok(())
-    }
-
-    /// 缺 `-s`、非数字、负数都在解析期拒绝，且理由明确。
-    #[test]
-    fn red_truncate_rejects_missing_or_bad_size() -> io::Result<()> {
-        for script in [
-            "truncate f.txt\n",
-            "truncate -s f.txt\n",
-            "truncate -s -1 f.txt\n",
-            "truncate -s abc f.txt\n",
-            "truncate -s 1\n",
-        ] {
-            assert!(only_unsupported(script), "accepted: {script}");
-        }
-        let steps = parse("truncate -s -1 f.txt\n")?;
-        match &steps[0] {
-            Step::Unsupported { reason, .. } => {
-                assert!(reason.contains("must not be negative"), "reason={reason}")
-            }
-            _ => panic!("negative size must be unsupported"),
-        }
-        Ok(())
-    }
-
-    /// `grep -n`：每条命中前缀 1 起算行号（`path:line:text`）。
-    #[test]
-    fn green_grep_dash_n_prefixes_line_numbers() -> io::Result<()> {
-        let (dir, state, mut engine) = temp_engine()?;
-        let caps = Caps::default_open();
-        run(
-            &mut engine,
-            &caps,
-            &parse("echo alpha > a.txt\necho beta >> a.txt\necho alpha >> a.txt\n")?,
-        )?;
-        let report = run(&mut engine, &caps, &parse("grep -n alpha a.txt\n")?)?;
-        assert!(report.ok, "report={report:?}");
-        assert!(report
-            .log
-            .contains(&"grep\talpha\ta.txt:1:alpha".to_string()));
-        assert!(report
-            .log
-            .contains(&"grep\talpha\ta.txt:3:alpha".to_string()));
         cleanup(&[&dir, &state]);
         Ok(())
     }

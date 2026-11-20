@@ -1,45 +1,45 @@
-# 0042 并发排序模块的复用判定
+# 0042 Reuse verdict for the concurrency ordering module
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-[`0041`](0041-atomic-call-time-and-commutativity.md)/[`0041a`](0041a-grammar-vs-atoms.md) 定了 τ、可交换性与不可逆。按 [`0015`](0015-build-or-reuse.md) 先判 REUSE/BUILD/STOP，判定如下。
+[`0041`](0041-atomic-call-time-and-commutativity.md)/[`0041a`](0041a-grammar-vs-atoms.md) fixed τ, commutativity and irreversibility. Per [`0015`](0015-build-or-reuse.md), first judge REUSE/BUILD/STOP; the verdict follows.
 
-## 结论
+## Conclusion
 
-**BUILD**：运行时依赖仍为 0；测试用仓内 LCG fuzz，**不引入** dev-dependency（原计划 `proptest`，实现时判定不必要——现有 `fuzz_*` 测法已够）。
+**BUILD**: runtime dependencies remain 0; tests use an in-repo LCG fuzz and **introduce no** dev-dependency (originally planned `proptest`, judged unnecessary at implementation — the existing `fuzz_*` approach suffices).
 
-## 分部件
+## By component
 
-| 部件 | 判定 | 依据 |
+| Component | Verdict | Basis |
 |---|---|---|
-| 逆元回滚 | **REUSE** | 本仓 `Command::inverse`、`encode_pair`、`kernel/reverse.rs` 的复验已够；`inverse=None` 即 `Unverifiable`，鉴权仍在 [`0034`](0034-dangerous-operation-auth.md) 五步门内 |
-| 可交换表 | **BUILD** | 检索无「文件系统操作可交换矩阵」的发布物或数据集；CRDT/OT 文献只给证明条件、不给表 |
-| swap 测试 | **BUILD** | 两个世界各跑一种顺序比终态，再各自逆序撤销回前像；任何 apply 错误即「不可交换」 |
-| 测试期验证 | **REUSE 仓内 LCG fuzz** | `proptest` 不引入；见下方拒绝清单 |
-| 排序 | **BUILD**（约 40 行 Kahn + 堆） | `petgraph`/`daggy` 只为 toposort 引运行期依赖，与空 `[dependencies]` 冲突 |
+| inverse rollback | **REUSE** | this repo's `Command::inverse`, `encode_pair`, and the re-verification in `kernel/reverse.rs` suffice; `inverse=None` means `Unverifiable`, and authorization stays inside the five-step gate of [`0034`](0034-dangerous-operation-auth.md) |
+| commutativity table | **BUILD** | no published artifact or dataset of a "filesystem operation commutativity matrix" can be found; CRDT/OT literature gives only proof conditions, not the table |
+| swap test | **BUILD** | run one order in each of two worlds and compare final states, then undo each in reverse back to the preimage; any apply error means "non-commuting" |
+| test-time verification | **REUSE in-repo LCG fuzz** | `proptest` is not introduced; see the rejection list below |
+| ordering | **BUILD** (~40 lines, Kahn + heap) | `petgraph`/`daggy` would pull a runtime dependency just for toposort, conflicting with an empty `[dependencies]` |
 
-## 硬约束
+## Hard constraints
 
-- 静态表**只能是** swap 测试结果的记忆（memo），**不得手写**。
-- 行级逆元（`sed -i` 的 `Nd`/`Nc` 类）在同路径上会让 swap 测试**假失败**：一律判「不可交换」，保守即正确（同 [`0041a`](0041a-grammar-vs-atoms.md)）。
-- `AtomCall.inverse` 必须在 plan 时对着 swap 测试所用的**同一前像**物化——`inverse` 依赖前像，不能延迟到执行。
-- `order()` 无法证明即退回串行：串行按 τ 执行永远正确，模块是优化，唯一失败模式是静默重排。
+- The static table **may only be** a memo of swap-test results; it **must not be hand-written**.
+- Row-level inverses (the `Nd`/`Nc` classes of `sed -i`) on the same path make the swap test **falsely fail**: always judge "non-commuting"; conservative is correct (same as [`0041a`](0041a-grammar-vs-atoms.md)).
+- `AtomCall.inverse` must be materialized at plan time against the **same preimage** the swap test uses — `inverse` depends on the preimage and cannot be deferred to execution.
+- `order()` falls back to serial when it cannot prove: serial execution by τ is always correct; the module is an optimization, and its only failure mode is silent reordering.
 
-## 实现后修正：只「撤销回前像」不够
+## Post-implementation amendment: "undo back to the preimage" alone is not enough
 
-[`0041a`](0041a-grammar-vs-atoms.md) 记的朴素检验是「把顺序调回去验证一遍」。实测这个**单独不够**：前像为空文件时，两次写同一路径再依次删掉，世界同样「回到前像」，丢失更新被漏判成可交换。
+The naive check recorded in [`0041a`](0041a-grammar-vs-atoms.md) is "run the order back and verify". Measured, this **alone is insufficient**: when the preimage is an empty file, writing the same path twice and then deleting both also leaves the world "back at the preimage", and the lost update is missed as commuting.
 
-现行 swap 测试因此是两条：
+The current swap test therefore has two conditions:
 
-1. `a;b` 的终态必须等于 `b;a` 的终态；
-2. 两种顺序各自按逆序撤销都要回到前像（可逆性不能因并发而丢）。
+1. the final state of `a;b` must equal the final state of `b;a`;
+2. undoing each order in reverse must return to the preimage (reversibility must not be lost to concurrency).
 
-两条都过才算可交换。首条直接就是可交换性的定义，第二条才是 0041a 的原式。
+Only when both pass do they commute. The first is exactly the definition of commutativity; the second is 0041a's original formula.
 
-## 测试期候选的拒绝理由
+## Rejection reasons for test-time candidates
 
-`loom`/`shuttle` 调度真实原子与线程，`order()` 是纯函数；`stateright` 需手写世界状态机（循环论证）；`kani` 需有界 harness，而世界是无界字节映射；`porcupine`/`knossos`/`elle`/`jepsen` 吃 invoke/response 历史，且是 Go/Clojure，违反 [`0015`](0015-build-or-reuse.md) 无双运行时；`porcupine-rs` 无仓库字段，未验证。`quickcheck` 与 proptest 重复。
+`loom`/`shuttle` schedule real atomics and threads while `order()` is a pure function; `stateright` needs a hand-written world state machine (circular argument); `kani` needs bounded harnesses while the world is an unbounded byte map; `porcupine`/`knossos`/`elle`/`jepsen` consume invoke/response histories and are Go/Clojure, violating the no-second-runtime rule of [`0015`](0015-build-or-reuse.md); `porcupine-rs` has no repository field and is unverified. `quickcheck` duplicates proptest.
 
-## 只借名、不借码
+## Borrow names, not code
 
-OCC 提交时验证（10.1145/319566.319567）；ARIES 逆元链 undo（10.1145/128765.128770）；Herlihy–Wing 线性化点，在此即 τ（10.1145/78969.78972）；Lipton reduction 调度（10.1145/361227.361234）；CRDT 可交换性条件（inria.hal.science/inria-00555588v1）；OT（10.1145/66926.66963）。
+OCC validation at commit (10.1145/319566.319567); ARIES inverse-chain undo (10.1145/128765.128770); Herlihy–Wing linearization point, here τ (10.1145/78969.78972); Lipton reduction scheduling (10.1145/361227.361234); CRDT commutativity conditions (inria.hal.science/inria-00555588v1); OT (10.1145/66926.66963).

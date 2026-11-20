@@ -1,59 +1,55 @@
-# ADR-0041a 语法层与原子层分家、交换检验、不可逆打回
+# ADR-0041a Separating grammar from atoms, the swap check, bouncing the irreversible
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-- 状态：接受
-- 日期：2026-11-14
-- 相关：ADR-0041（时刻与交换性）、ADR-0034（危险五步）、ADR-0033（分区）
+- Status: accepted
+- Date: 2026-11-14
+- Related: ADR-0041 (instants and commutativity), ADR-0034 (dangerous five steps), ADR-0033 (zones)
 
-## 补：语法层与原子层分家
+## Addendum: separating the grammar layer from the atom layer
 
-待执行表里只放**原子 call**。`if`、`for`、`|`、重定向是**语法**，逻辑上不同层：
+The pending table holds only **atomic calls**. `if`, `for`, `|`, redirection are **grammar**, logically a different layer:
 
-| 层 | 内容 | 例子 |
+| Layer | Content | Example |
 |---|---|---|
-| 语法（编译期） | 控制流、管道、重定向；不碰世界 | `if [ -e p ]; then … fi`、`a \| b`、`> f` |
-| 拆解 | 语法节点 → 注册原子 call 的集合与依赖边 | `if` ＝ 谓词 call ＋ 分支边；`\|` ＝ 生产者→消费者边 |
-| 执行（待执行表） | 原子 call，各有 `call_id`、`τ`、forward/inverse | `redirect`、`sed_subst`、`rm` |
+| grammar (compile time) | control flow, pipes, redirection; does not touch the world | `if [ -e p ]; then … fi`, `a \| b`, `> f` |
+| decomposition | grammar node → set of registered atomic calls and dependency edges | `if` = predicate call + branch edges; `\|` = producer→consumer edge |
+| execution (pending table) | atomic calls, each with `call_id`, `τ`, forward/inverse | `redirect`, `sed_subst`, `rm` |
 
-所以 `if` **不是**原子 call，它的 τ 来自谓词 call；管道不是 call，是两条边的约束。
-把控制流塞进原子表就会让「可交换」判断失去意义——`if` 与任何东西都不可交换，但它不该进那个矩阵。
+So `if` is **not** an atomic call; its τ comes from the predicate call; a pipe is not a call, it is a constraint between two edges.
+Stuffing control flow into the atom table would make the "commutes" judgment meaningless — `if` does not commute with anything, but it should not enter that matrix.
 
-## 补：最naive 的交换检验
+## Addendum: the most naive swap check
 
-既然全指令可逆，不用另造工具：对同一前像依次执行
+Since all instructions are reversible, no extra tool is needed: on the same preimage, execute in order
 
 ```
 forward(a), forward(b), inverse(a), inverse(b)
 ```
 
-**若世界回到前像，则 a、b 可交换**（因为 `inverse(a)` 在 `b` 之后仍有效，正是可交换的定义）。
-不回到前像＝不可交换，必须按 τ 排序。沿途每一步都能 `verify`，所以这个检验本身是可证伪的。
+**If the world returns to the preimage, a and b commute** (because `inverse(a)` is still valid after `b`, which is precisely the definition of commuting).
+Not returning to the preimage = non-commuting, and they must be ordered by τ. Every step along the way can be `verify`ed, so the check itself is falsifiable.
 
-**但投机执行下不能这么比**：执行序 ≠ 发送序，拿观测到的顺序去检验，验的是「已经乱了的结果」。
-检验必须落在**发送序**上（τ 序），再拿执行结果与之比对。
+**But under speculative execution you cannot compare this way**: execution order ≠ send order; checking against the observed order checks "a result that is already scrambled".
+The check must be performed on the **send order** (τ order), and the execution results then compared against it.
 
-## 补：不可逆指令一律打回
+## Addendum: irreversible instructions are all bounced
 
-`vacuum`、`history truncate` 这类没有逆元的操作，上面的检验对它们**不可用**：
+Operations without an inverse such as `vacuum`, `history truncate` cannot use the check above:
 
-- 不进待执行表，不参与调度，不参与投机；
-- 只能串行点执行，且走五步危险授权；
-- 判据一句话：**逻辑上无法验证正确性的指令，直接打回**，不给它「试试看」的机会。
+- they do not enter the pending table, do not take part in scheduling, do not take part in speculation;
+- they can only execute at a serial point, and go through five-step dangerous authorization;
+- the criterion in one sentence: **an instruction whose correctness cannot be logically verified is bounced outright**, with no chance to "give it a try".
 
-这条同时是投机执行的边界：能投机的只有「可逆且可交换表已声明」的 call。
+This is also the boundary of speculative execution: only calls that are "reversible and declared in the commutativity table" can be speculated.
 
-## 修正：不可逆不是「不存在」，是「验证不了」
+## Amendment: irreversible is not "nonexistent", it is "unverifiable"
 
-上一节写成「一律打回」是错的。系统**必须有**不可逆指令（`vacuum` 就是），
-正确规则是分两步：
+The previous section's "all bounced" is wrong. The system **must have** irreversible instructions (`vacuum` is one), and the correct rule has two steps:
 
-1. 不可逆指令正常存在、正常注册（`inverse = None`）。**存在性不是错误。**
-2. 只有当**调度需要验证**（并发/投机排序）而快速检验用不上时，才打回它，
-   报错必须说明原因：`unverifiable: irreversible`（例：`vacuum`）。
+1. Irreversible instructions exist normally and register normally (`inverse = None`). **Existence is not an error.**
+2. Only when **scheduling needs verification** (concurrency/speculative ordering) and the fast check is unavailable is such an instruction bounced, and the error must state the reason: `unverifiable: irreversible` (e.g. `vacuum`).
 
-所以判据不是「不可逆就打回」，而是：**可逆 ⇒ 用交换检验；不可逆 ⇒ 检验无从谈起 ⇒ 该次调度失败，
-并明确指出是因为不可逆**。串行点 + 五步授权仍可执行它，只是不走这条并发路径。
+So the criterion is not "irreversible ⇒ bounce" but: **reversible ⇒ use the swap check; irreversible ⇒ the check has no basis ⇒ that scheduling fails, and it says explicitly that this is because the operation is irreversible**. A serial point + five-step authorization can still execute it; it just does not take this concurrency path.
 
-这套判定要写成**可复用模块**（不是散在 machine 里）：输入是原子 call 集合（含 `τ`、路径、
-forward、`Option<inverse>`），输出是「可行的执行序」或 `unverifiable`/`conflict` 错误。
+This decision procedure must be written as a **reusable module** (not scattered through machine): the input is a set of atomic calls (with `τ`, path, forward, `Option<inverse>`), the output is a "feasible execution order" or an `unverifiable`/`conflict` error.

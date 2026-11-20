@@ -1,80 +1,80 @@
-# 0045 记录 → 视图 → 操作：投影先行
+# 0045 Record → view → operation: projection first
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-- 状态：接受
-- 日期：2026-11-15
-- 相关：[`0025`](0025-append-only-log-epov.md)（EPOV）· [`0044`](0044-registration-is-a-role.md)（注册＝声明角色）· [`0017`](0017-ab-target.md)（A/B 靶心）· [`0014`](0014-two-arm-trial-slice.md) · [`0043`](0043-reversibility-model-boundary.md) · [`12`](../detail/12-evaluation-criteria.md)（A1）· [`research/warp-factories.md（v3 归档结论版）`](../research/warp-factories.md)
+- Status: accepted
+- Date: 2026-11-15
+- Related: [`0025`](0025-append-only-log-epov.md) (EPOV) · [`0044`](0044-registration-is-a-role.md) (registration = declaring a role) · [`0017`](0017-ab-target.md) (A/B bullseye) · [`0014`](0014-two-arm-trial-slice.md) · [`0043`](0043-reversibility-model-boundary.md) · [`12`](../detail/12-evaluation-criteria.md) (A1) · [`research/warp-factories.md (v3 archived conclusion version)`](../research/warp-factories.md)
 
-**分化（2026-11-15）**：本文只保留决定与验收。现行机制见 [`../contract.md`](../contract.md)，标准对照与部件接线见 [`../reference-es.md`](../detail/reference-es.md)，未决见 [`../open-questions.md`](../detail/open-questions.md)。原 §8 / §9 节号保留为指针，历史文档对它们的引用仍然有效。
+**Split (2026-11-15)**: this document keeps only decisions and acceptance. The current mechanism is in [`../contract.md`](../contract.md), the standard comparison and component wiring in [`../reference-es.md`](../detail/reference-es.md), open items in [`../open-questions.md`](../detail/open-questions.md). The original §8 / §9 section numbers are kept as pointers, and historical references to them remain valid.
 
-## 问题
+## Problem
 
-从 backtest 与 A/B test 看，缺的不是功能，是**一个视图**：kernel 每天产出的东西是完整的（世界、指令与逆元、拒绝、读、事件、tip hash），但散在 `Engine` / `machine` / `plan` / `capability` / `monitor` 里，没有一处把它们摆在一起。每加一个功能都要先在脑中重建「现在有什么」，重建结果每次不同 → 没有需求信号，只有想象。同时，前一轮把「每个组件属于什么、注册条件是什么」当作待解问题，方向错了。
+Looking at backtest and A/B test, what is missing is not features but **a view**: what the kernel produces every day is complete (world, instructions and inverses, denials, reads, events, tip hash) but scattered across `Engine` / `machine` / `plan` / `capability` / `monitor`, with no single place putting them together. Every added feature first requires rebuilding "what exists now" in your head, and the rebuilt result differs each time → no demand signal, only imagination. At the same time, the previous round treated "what each component belongs to, what the registration conditions are" as an open problem — the wrong direction.
 
-## 决定
+## Decision
 
-### 1. 三层抽象（用户口径，本文权威）
+### 1. Three-layer abstraction (the user's basis; this document is authoritative)
 
-**决定**：以 append-only 记录为唯一真相、视图 `V = fold(chain)` 纯派生、权限由 `can(op, V)` 判定；[`ADR-0044`](0044-registration-is-a-role.md) 的 `Role`/`Rights` 退化为**入口身份检查**，不再是权限来源；注册条件不必回答「组件属于什么」。三禁仍只在 [`0017`](0017-ab-target.md) 靶心层。
+**Decision**: append-only records are the only truth; the view `V = fold(chain)` is purely derived; permission is decided by `can(op, V)`; `Role`/`Rights` from [`ADR-0044`](0044-registration-is-a-role.md) degrade to an **entry identity check**, no longer a permission source; registration conditions need not answer "what a component belongs to". The three prohibitions still hold only at the [`0017`](0017-ab-target.md) bullseye layer.
 
-定义表、推论、借 / 不借清单与术语警告见 [`../contract.md`](../contract.md) §1 与 [`../reference-es.md`](../detail/reference-es.md)。**本 ADR 仍是当前结构权威**；历史 ADR 的相关条目以本文为准。
+The definition table, corollaries, borrow / do-not-borrow list and terminology warning are in [`../contract.md`](../contract.md) §1 and [`../reference-es.md`](../detail/reference-es.md). **This ADR is still the current structural authority**; related entries in historical ADRs defer to this document.
 
-### 2. 撤回前一轮骨架
+### 2. Withdraw the previous round's skeleton
 
-撤回「把 `Service` 扩成 `(端点, 角色, 允许产出的封闭形状集合)` 三元组 + 六条拒绝项」——它把权限仍钉在**注册时的静态声明**上，与第 1 节冲突。本轮**不改 `Service`、不引入 trait、不新增枚举**（`0044` 第 5 条、Non-goal 5）。
+Withdraw "expand `Service` into a `(endpoint, role, closed set of permitted output shapes)` triple + six rejection items" — it still pins permission to a **static declaration at registration time**, conflicting with §1. This round **does not change `Service`, does not introduce a trait, does not add an enum** (`0044` item 5, Non-goal 5).
 
-### 3. `reassay model`：只读投影，字段按「能否支撑一次 `can(op,V)` 判定」裁剪
+### 3. `reassay model`: a read-only projection, fields trimmed by "can it support one `can(op,V)` decision"
 
-判据不是「看着直观」，是「这一字段能否让下一步操作被判定」。全部纯函数派生，不落新状态。
+The criterion is not "looks intuitive" but "can this field let the next operation be decided". All purely function-derived, no new state is written.
 
-| 字段 | 来源 | 裁定 |
+| Field | Source | Verdict |
 |---|---|---|
-| `tip` | 最后一条 `seq` + `hash` | **保留**。按「记录是主要抽象」，**起点 seal 是 `tip`，不是 world 哈希**——两条不同链可有同一 world |
-| `world` | `reconstruct_world_through` / `replay_internal_state` | **保留，但必须给 path + 内容可寻址**（或可从链重算），不能只给 `sha256` 前 16 位；否则冷启动续跑「挑第一段脚本建出的那个文件」做不到 |
-| `verbs` | `surface_verbs()` / `FS_VERBS` / `registry::TOOLS` + `Command::inverse` | **保留**。注意 `inverse(&self, &FsWorkspace) -> io::Result<Self>` 依赖当前世界、返回 `Result` 而非 `Option`，须带 `V.world` 求值 |
-| `denials` | `DENIAL` 行 + `query_log(from_seq,to_seq)` | **保留**。负空间是模型的一部分；也是 Warp support 违例「只报不可比、不许模拟器补全」的落点 |
-| `plans` | — | **砍**。`decision` 事件已停写（见 `04b`）、`EventKind::Decision` 只剩计数、`plan.rs` 分解器未落地、τ/ordinal 无数据源。补它等于先造想象 |
-| `irreversible` | `inverse` 形状 | **降级**为「无逆元动词的静态清单」，不得宣称「哪些已做过的事无法撤销」——那需要链级逐条判定，当前无此语义 |
+| `tip` | last `seq` + `hash` | **keep**. Under "records are the primary abstraction", **the starting seal is `tip`, not the world hash** — two different chains can have the same world |
+| `world` | `reconstruct_world_through` / `replay_internal_state` | **keep, but it must provide paths + content-addressability** (or be recomputable from the chain), not just the first 16 hex of `sha256`; otherwise cold-start resume cannot "pick the file built by the first script segment" |
+| `verbs` | `surface_verbs()` / `FS_VERBS` / `registry::TOOLS` + `Command::inverse` | **keep**. Note that `inverse(&self, &FsWorkspace) -> io::Result<Self>` depends on the current world and returns `Result` rather than `Option`, so it must be evaluated with `V.world` |
+| `denials` | `DENIAL` rows + `query_log(from_seq,to_seq)` | **keep**. Negative space is part of the model; it is also where the Warp support violation "report only incomparables, no simulator completion" lands |
+| `plans` | — | **cut**. `decision` events are no longer written (see `04b`), `EventKind::Decision` only counts, the `plan.rs` decomposer is not landed, τ/ordinal has no data source. Filling it in equals building imagination first |
+| `irreversible` | `inverse` shape | **downgrade** to "a static list of verbs without an inverse"; must not claim "which past actions cannot be undone" — that requires per-record judgment on the chain, and there is no such semantics now |
 
-输出两种：默认人读文本树、`--json` 给机器。两者同源，不各写一套。
+Two outputs: a human-readable text tree by default, `--json` for machines. Same source, not one implementation each.
 
-### 4. 权限本轮不接运行时
+### 4. Permissions do not wire into runtime this round
 
-`model --json` 只输出「当前 `V` 下每个 op 可判 / 不可判」，**不替换** `kernel/event.rs` 的 `emit_instruction` 门、不扩 `Engine`。等投影通过验收，再决定是否把 `can(op,V)` 接进入口。
+`model --json` only outputs "each op decidable / undecidable under the current `V`"; it **does not replace** the `emit_instruction` gate in `kernel/event.rs` and does not extend `Engine`. Decide whether to wire `can(op,V)` into the entry after the projection passes acceptance.
 
-### 5. 验收（唯一，可证伪）
+### 5. Acceptance (single, falsifiable)
 
-**冷启动续跑**：跑一段脚本 → 杀进程 → 只留链 → 新进程渲染 `model` → **只用投影里的信息**继续下一步 → 最终世界与单进程跑到底**逐字节相同**。
+**Cold-start resume**: run a script segment → kill the process → keep only the chain → a new process renders `model` → continue the next step **using only the information in the projection** → the final world is **byte-for-byte identical** to running to the end in a single process.
 
-仓内已有 `tests/replay_undo_equiv.rs`、`copy_workspace_at`、`verify` 严格相等，这是把已有验收提升为「投影闭环」，不是从零造。过不了，缺口是具体的（少一条读事件、逆元算错、内容不可寻址）；过了，「模型从 kernel 长出来」才不是一句感觉。
+The repo already has `tests/replay_undo_equiv.rs`, `copy_workspace_at`, and strict equality `verify`; this elevates existing acceptance to a "projection loop", not building from zero. If it fails, the gap is concrete (a missing read event, a wrong inverse, content not addressable); if it passes, "the model grows out of the kernel" is more than a feeling.
 
-### 6. 顺序与冻结
+### 6. Order and freezing
 
-**先投影，再分叉。** 在此之前：Warp 调研的 B（改 `0014`/`0015` 把 backtest 定为核心）**冻结**；A/B 维持战略性冻结（架构动态性过强、厂商极端变更）；三段论接缝形状、多 model/多人扩展排在投影之后——文法定不下来，并发判定（independence relation）无依据。
+**Projection first, then fork.** Before that: B of the Warp investigation (amend `0014`/`0015` to make backtest the core) is **frozen**; A/B stays strategically frozen (architecture too dynamic, vendor extreme changes); the syllogism seam shape and multi-model/multi-person expansion come after the projection — with the grammar undecided, concurrency judgment (independence relation) has no basis.
 
-### 7. Warp 兼容：不拉代码，暂不接
+### 7. Warp compatibility: no code pull, not wired for now
 
-不拉 Warp 代码：本仓 MIT（`LICENSE`），其 Terminal 为 AGPLv3、control plane 专有；且 control plane 绑 K8s/容器/真机，与单机内核结构性冲突。兼容方向只留一条——把 ReAssay 当 factory 的**验证抓手**，回 `(chain, first-difference, verify matched)`，不回分数，不碰 Scorer / router / self-improvement。**但待投影验收后再议**：当前 `mcp.rs` 是请求面，首差仍在 `trial::first_difference`（比较 `BTreeMap<String, Vec<u8>>` 的 `Option<&Vec<u8>>`），且 `verify matched` 要求严格相等——**投影是派生的观察物，不能当比较器**，否则把观察与判定混在一层。
+Do not pull Warp code: this repo is MIT (`LICENSE`), its Terminal is AGPLv3 and the control plane proprietary; and the control plane is tied to K8s/containers/real machines, structurally conflicting with a single-machine kernel. Only one compatibility direction remains — treat ReAssay as the factory's **verification handle**, returning `(chain, first-difference, verify matched)`, not scores, and not touching Scorer / router / self-improvement. **But revisit after projection acceptance**: current `mcp.rs` is the request surface, the first difference is still in `trial::first_difference` (comparing `Option<&Vec<u8>>` of `BTreeMap<String, Vec<u8>>`), and `verify matched` requires strict equality — **the projection is a derived observable and must not serve as a comparator**, otherwise observation and judgment blur into one layer.
 
-## 后果
+## Consequences
 
-- 好处：需求信号从「想象」变成「投影里缺哪一格」；权限、A/B、backtest 统一到 `fold → V → can` 三层；不新增运行时面。
-- 代价：`plans` 与「已发生不可逆」两格本期空着，是有意留白，不是遗漏。
-- 边界：本 ADR 只定形状与裁剪，**不含实现**；`reassay model` 开工另计。
-- 作废：前一轮「`Service` 三元组 + 六条拒绝项」骨架；Warp 三选一在投影落地前不适用。
-- 本 ADR 为当前结构权威；下列历史 ADR 的相关条目以本文为准。
+- Benefit: the demand signal changes from "imagination" to "which cell is missing in the projection"; permission, A/B and backtest unify into the three layers `fold → V → can`; no new runtime surface.
+- Cost: the `plans` and "irreversible already happened" cells stay empty this round — deliberate blank, not omission.
+- Boundary: this ADR fixes only shape and trimming, **it contains no implementation**; starting `reassay model` is counted separately.
+- Void: the previous round's "`Service` triple + six rejection items" skeleton; the Warp three-way choice does not apply before the projection lands.
+- This ADR is the current structural authority; related entries in the historical ADRs below defer to this document.
 
-## 8. 标准抽象对照（已分化）
+## 8. Standard abstraction comparison (split out)
 
-全文见 [`../reference-es.md`](../detail/reference-es.md) §0–§3。**第 1 节三层不是自创，是 Event Sourcing + CQRS 的标准内核；不需要自己造。只有一格没有标准**——`denial` 入链 + `can(op,V)` 本身作一等投影。最严重的一处同名反义是仓内 `Command` ≈ 标准 Event，**只借结构，不借名词**。本节原写「不借 CQRS 双模型（单机不需要）」，已按 2026-11-15 用户口径修正撤回：CQRS 的单数据存储读写模型分离是 foundational level，本仓写侧 append / 读侧 `fold` 正是该形态；依据见 [`../reference-es.md`](../detail/reference-es.md) §0。
+Full text in [`../reference-es.md`](../detail/reference-es.md) §0–§3. **The three layers of §1 are not invented; they are the standard core of Event Sourcing + CQRS; there is no need to build your own. Only one cell has no standard** — `denial` entering the chain + `can(op,V)` itself as a first-class projection. The most serious same-name-antonym in the repo is `Command` ≈ standard Event: **borrow the structure, not the noun**. This section originally said "do not borrow the CQRS dual model (unnecessary for a single machine)", now withdrawn per the 2026-11-15 user basis: CQRS's separation of read and write models over a single data store is foundational level, and this repo's write-side append / read-side `fold` is exactly that shape; basis in [`../reference-es.md`](../detail/reference-es.md) §0.
 
-## 9. 标准 ES 部件 ↔ 仓内组件（已分化）
+## 9. Standard ES parts ↔ in-repo components (split out)
 
-全文与接线状态表见 [`../reference-es.md`](../detail/reference-es.md) §4。两处判定不变：① `stream` 边界由 compile + SQL 存关系承接，乐观并发零件（`prev_hash` 链、HLC、`order()`）已写好但**尚未接进 append / command 入口**——不是缺部件，是接线；`crates/reassay-sql/{pg,sqlite}.rs` 为用户尚在编写的代码。② 三元（events / views / commands）作**最小词汇表**够，作 ES 结构不够；差的是 stream 边界与 expected-version 两个部件，不是第四元。本节只钉命名与接线状态，不展开实现；`is_reversible`、`clock` 作 base event 等说法不作为定义保留。
+Full text and the wiring status table are in [`../reference-es.md`](../detail/reference-es.md) §4. Two judgments unchanged: ① the `stream` boundary is carried by compile + SQL storage relations; the optimistic-concurrency parts (`prev_hash` chain, HLC, `order()`) are written but **not yet wired into the append / command entry** — not missing parts, but wiring; `crates/reassay-sql/{pg,sqlite}.rs` is code the user is still writing. ② The triad (events / views / commands) is enough as a **minimal vocabulary**, not enough as ES structure; what is missing is the stream boundary and expected-version, two parts, not a fourth element. This section pins naming and wiring status only and does not expand implementation; statements such as `is_reversible`, `clock` as base event are not kept as definitions.
 
-## 10. 修正标注
+## 10. Amendment notes
 
-- **0047 修正**：`event` 四类混装，不能统一定义为「不可逆外效应」；等价信息、fold/backtest 分野与时序绑定见 [`0047`](0047-equivalence-and-observation.md)。
-- **0048 / 0049 补充**：本仓当前回测口径、记录形状与塌缩原子化见 [`../contract.md`](../contract.md) §3–§6；语法层 / 准入层 / 事后层重排、形式化验证分工与已知缺口见 [`../contract.md`](../contract.md) §7 与 [`../open-questions.md`](../detail/open-questions.md)。本节只钉命名与接线状态，不因补充而改写。
-- **2026-11-15 口径修正（用户）**：ES → **Event Sourcing + CQRS**；撤回「不借 CQRS 双模型（单机不需要）」。§8 结论句已同步，§1 决定与 §5 验收不变。历史 ADR 正文不重写。
+- **0047 amendment**: the four `event` classes are mixed and cannot be uniformly defined as "irreversible external effects"; equivalent information, the fold/backtest divide and temporal binding see [`0047`](0047-equivalence-and-observation.md).
+- **0048 / 0049 supplement**: this repo's current backtest basis, record shape and collapsing atomization see [`../contract.md`](../contract.md) §3–§6; grammar layer / admission layer / after-the-fact layer reordering, formal verification division and known gaps see [`../contract.md`](../contract.md) §7 and [`../open-questions.md`](../detail/open-questions.md). This section pins naming and wiring status only and is not rewritten by the supplement.
+- **2026-11-15 basis amendment (user)**: ES → **Event Sourcing + CQRS**; withdraw "do not borrow the CQRS dual model (unnecessary for a single machine)". The §8 conclusion sentence is synced; the §1 decision and §5 acceptance are unchanged. Historical ADR bodies are not rewritten.

@@ -299,7 +299,7 @@ mod java_tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let mut engine = Engine::open(&root).unwrap();
+        let mut engine = Engine::open_as(&root, crate::user::UserId::local()).unwrap();
         engine
             .execute(StoredEvent::redirect(
                 "src/demo/App.java",

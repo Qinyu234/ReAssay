@@ -1,6 +1,11 @@
-//! `sed -i` 的最小面：`s///[g]`、`Nd`、`Nc`、`Na TEXT`、`Ni TEXT`。
+//! `sed -i` 的最小面：`s///[g]`、`Nd`、`Nc`、`Na TEXT`、`Ni TEXT`，地址可带范围 `N,M`。
 //! 行号 **1 起算**（与 `sed 2d` 一致；`sed` 的 `0` 是特殊地址，不支持）。
-//! 每个被改的行单独成为一条行级指令，逆元只含该行原文；`a`/`i` 是插入一条行级指令。
+//! 每个被改的行单独成为一条行级指令，逆元只含该行原文；`a`/`i` 是插入一条行级指令；
+//! `N,Mc` 是**一条**覆盖范围的行级指令（逆元只含该范围的原文）。
+//!
+//! 这一层是**唯一的行级编辑入口**：`insert`／`edit` 这两个动词曾经各写一遍，
+//! 落的却是同一种指令，只是把 `sed` 的子集缺口当成了理由。补上范围地址之后，
+//! 行级编辑只剩这一条路，动词表也就没有重复项了。
 //!
 //! 两条 GNU 语义照抄：命令字母后**前导空白与一个 `\` 都被吃掉**（`2a X` 插的是
 //! `X`）；地址越过末行**静默不做**（`sed` 的地址不命中就是不命中，不是错误）。
@@ -17,10 +22,12 @@ pub enum Op {
         global: bool,
     },
     Delete {
-        line: u64,
+        from: u64,
+        to: u64,
     },
     Change {
-        line: u64,
+        from: u64,
+        to: u64,
         text: String,
     },
     /// `Na TEXT`：在第 N 行**之后**插入一行。
@@ -60,23 +67,41 @@ pub fn parse(script: &str) -> io::Result<Op> {
     if digits.is_empty() {
         return Err(invalid("sed address must be a line number"));
     }
-    let line: u64 = digits.parse().map_err(|_| invalid("bad line number"))?;
-    if line == 0 {
+    let from: u64 = digits.parse().map_err(|_| invalid("bad line number"))?;
+    if from == 0 {
         return Err(invalid("line 0 is not a line (lines are 1-based)"));
     }
-    match script[digits.len()..].chars().next() {
-        Some('d') => Ok(Op::Delete { line }),
+    let mut rest = &script[digits.len()..];
+    let mut to = from;
+    // 范围地址 `N,M`：`M < N` 是错，不倒着替换。
+    if let Some(after_comma) = rest.strip_prefix(',') {
+        let more: String = after_comma
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        if more.is_empty() {
+            return Err(invalid("range needs a second line number, e.g. 2,4d"));
+        }
+        to = more.parse().map_err(|_| invalid("bad line number"))?;
+        if to < from {
+            return Err(invalid("range must not run backwards"));
+        }
+        rest = &after_comma[more.len()..];
+    }
+    match rest.chars().next() {
+        Some('d') => Ok(Op::Delete { from, to }),
         Some('c') => Ok(Op::Change {
-            line,
-            text: sed_text(&script[digits.len() + 1..]),
+            from,
+            to,
+            text: sed_text(&rest[1..]),
         }),
         Some('a') => Ok(Op::Append {
-            line,
-            text: sed_text(&script[digits.len() + 1..]),
+            line: from,
+            text: sed_text(&rest[1..]),
         }),
         Some('i') => Ok(Op::Insert {
-            line,
-            text: sed_text(&script[digits.len() + 1..]),
+            line: from,
+            text: sed_text(&rest[1..]),
         }),
         _ => Err(invalid("only d, c, a and i are supported after an address")),
     }
@@ -119,22 +144,26 @@ pub fn commands(workspace: &FsWorkspace, path: &str, script: &str) -> io::Result
             }
             Ok(out)
         }
-        Op::Change { line, text } => {
-            if line > doc.count() {
+        Op::Change { from, to, text } => {
+            let count = doc.count();
+            if from > count {
                 return Ok(Vec::new());
             }
+            // GNU 行为：地址越过末行就地截到末行，不是错误。
+            let to = to.min(count);
             Ok(vec![StoredEvent::sed_subst(
                 path,
-                line,
-                line,
+                from,
+                to,
                 text.as_bytes(),
             )])
         }
-        Op::Delete { line } => {
-            if line > doc.count() {
+        Op::Delete { from, to } => {
+            let count = doc.count();
+            if from > count {
                 return Ok(Vec::new());
             }
-            Ok(vec![StoredEvent::sed_delete(path, line, line)])
+            Ok(vec![StoredEvent::sed_delete(path, from, to.min(count))])
         }
         Op::Append { line, text } => {
             if line > doc.count() {
@@ -186,12 +215,23 @@ mod tests {
 
     #[test]
     fn green_parse_address_forms() {
-        assert_eq!(parse("2d").unwrap(), Op::Delete { line: 2 });
+        assert_eq!(parse("2d").unwrap(), Op::Delete { from: 2, to: 2 });
+        // 范围地址：一条指令覆盖一段行，`edit` 当年就是为了这个才另开动词。
+        assert_eq!(parse("2,4d").unwrap(), Op::Delete { from: 2, to: 4 });
         // GNU 吃掉命令字母后的前导空白：`3c hello` 换的是 `hello`，不是 ` hello`。
         assert_eq!(
             parse("3c hello").unwrap(),
             Op::Change {
-                line: 3,
+                from: 3,
+                to: 3,
+                text: "hello".into()
+            }
+        );
+        assert_eq!(
+            parse("2,3c hello").unwrap(),
+            Op::Change {
+                from: 2,
+                to: 3,
                 text: "hello".into()
             }
         );
@@ -216,5 +256,13 @@ mod tests {
         assert!(parse("0d").is_err());
         assert!(parse("s/a/b/x").is_err());
         assert!(parse("hello").is_err());
+    }
+
+    /// 反例：倒着的范围、缺后半段、`0` 起算都不收（不做「猜你想说什么」）。
+    #[test]
+    fn red_rejects_bad_ranges() {
+        assert!(parse("4,2d").is_err());
+        assert!(parse("2,d").is_err());
+        assert!(parse("0,2d").is_err());
     }
 }

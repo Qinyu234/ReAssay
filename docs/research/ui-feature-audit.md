@@ -1,65 +1,69 @@
-# UI feature 核对：以 views.md 为唯一设计基准
+# UI feature audit: views.md as the sole design baseline
 
-更新 2026-11-17。核对记录，不排期。
+Updated 2026-11-17. An audit record; not scheduled.
 
-**设计基准只有 [`../views.md`](../views.md)。** `ui-user-preferences`（气质）、`ui-modern-web`（平台）、`desktop-gap`（盘点）、`research/`（参照）都不是设计，不进核对。
+**The only design baseline is [`../views.md`](../views.md).** `ui-user-preferences` (character), `ui-modern-web` (platform), `desktop-gap` (inventory), `research/` (reference) are not designs and are not audited.
 
-信息源：`views.md` × 实现 × 参照。判定：✅达 ⚠️未达 ⬜缺失 🔥假实现 ❌设计错。
+Sources: `views.md` × implementation × reference. Verdicts: ✅ met ⚠️ not met ⬜ missing 🔥 fake implementation ❌ design error.
 
-## 0. 头号设计错误：「允许的操作」锁死功能
+## 0. The number-one design error: "allowed operations" locks down features
 
-用户 2026-11-17 指正：**被允许的操作跟随用户，不是视图——功能不能被限制。**
+User correction 2026-11-17: **allowed operations follow the user, not the view—features are not restricted by the view.** The mechanism owner is [`../contract.md`](../contract.md) §1: "**permission is not a static property of a component but the result of `can(op,V)`**" (detail in [`../detail/can-op-v.md`](../detail/can-op-v.md) §4).
 
-`views.md` §2 的「允许的操作」列写：Edit「唯一 command 入口」、Assay「只读不写」、Brief「调参不写链」。这与 [`../contract.md`](../contract.md) §1 冲突——contract 明定「**权限不是组件静态属性，是 `can(op,V)` 的判定结果**」。把操作绑成视图静态属性正是 contract 否定的；三视图差别应是**消费的信息子集**，不是「谁被允许做什么」。
+The "Allowed operations" column in `views.md` §2 says: Edit "the only command entry", Assay "read-only, no writes", Brief "tune parameters, no chain writes". Binding operations as static view properties is what the contract denies; per the contract the three views differ in **the information subset they consume**, not in "who is allowed to do what". The table below records that mismatch only; the shape column is the contract's.
 
-| ❌ 现设计 | 应有形状 |
+| ❌ Current design text | Contract's shape |
 |---|---|
-| Assay 只读 | 同一 `can(op,V)`；用户有权就能在 Assay 写，视图只消费不同信息子集 |
-| Brief 调参不写链 | 是否写链由 `can(op,V)` 裁决，不因「在 Brief」被禁 |
-| Edit 唯一入口 | 入口唯一性属机制不属视图；任何视图走同一 command path |
+| Assay read-only | The same `can(op,V)`; if the user has the right they can write in Assay; views only consume different information subsets |
+| Brief tunes parameters, does not write the chain | Whether the chain is written is decided by `can(op,V)`, not forbidden because "you are in Brief" |
+| Edit is the only entry | Entry uniqueness is a mechanism property, not a view property; any view goes through the same command path |
 
-**连带**：下文引用「允许的操作」的条目（E1"A唯一入口"、A 层"只读"、B 层"不写链"）**作废**——是错误下游，非核对基准。此处只登记，不改 `views.md`（修订需用户拍板）。
+**Knock-on**: the items below that cite "allowed operations" (E1 "A is the only entry", layer A "read-only", layer B "no chain writes") are **void**—they are the erroneous downstream, not an audit baseline. Recorded here only; `views.md` is not changed (revision needs the user's decision).
 
-## 1. 三视图核对
+**User ruling 2026-11-18 (already in code)**: there is exactly one permission subject, `user_id`, **passed in by the interface with each instruction** (CLI `--user`, the desktop's `user_id` per command); if the core does not receive it, execution is refused and no environment variable is read—**it now passes straight through**. Views carry no permission: the UI has removed the `permission_id` input, replaced by a `user_id` field sent with every command. The "Allowed operations" column in `views.md` §2 is still the old wording; revising it is pending (this page does not decide it). Mechanism: [`../contract.md`](../contract.md) §1 and [`../detail/can-op-v.md`](../detail/can-op-v.md) §4.
 
-| # | views.md | 实现 | 判定 |
+## 1. Three-view audit
+
+| # | views.md | Implementation | Verdict |
 |---|---|---|---|
-| E1 | ~~唯一写入口~~ **作废见 §0** | Save→stored event | — |
-| E2 | 主区无边框/无工具栏 | script bar 常驻编辑区下方 | ⚠️ |
-| E3 | 双栏 + **逻辑行锚定** | 双栏有；textarea 无行级坐标 | ⬜ |
-| E4 | margin rail 放批注；批注入链是 Edit→Assay 契约 | rail 在，内容是 denial/记录摘要，非批注 | ⚠️ |
-| A1 | Assay 中置单列证据流 | 单列 stream | ✅ |
-| A2 | Nord+SMUI 审计面板、图标+文本 | 手写 HTML，未进仓组件 | ⚠️ |
-| A3 | `incomparable` 一等状态行非弹窗 | 混在文本流 | ⚠️ |
-| A4 | 三禁：无分数／胜负／选优（0046 §5） | 输出 restorable/incomparable/path | ✅ |
-| A5 | 两臂比较、首差 | compare_roots / trial_diff | ✅ |
-| B1 | 中央 n8n 点阵网格 + 左右外围 | 布局有，节点线性铺开 | ⚠️ |
-| B2 | 构建/运行双态切换 | 双按钮 + data-mode | ✅ |
-| B3 | 运行态**看阻塞落点** | 假装标最后非 tip 节点 | 🔥 |
-| B4 | 构建态摆模块/定端口/条件边 | 无，卡 D1 | ⬜ |
-| B5 | plan＝端口图（权威形状） | R3 预览已接，不可编辑持久化 | ⚠️ |
-| B6 | 适应画布/重试/推进 | disabled 占位 | ⚠️ |
+| E1 | ~~Only write entry~~ **void, see §0** | Save→stored event | — |
+| E2 | No border/no toolbar in the main area | script bar permanently below the editing area | ⚠️ |
+| E3 | Two columns + **logical-line anchoring** | Two columns present; textarea has no line-level coordinates | ⬜ |
+| E4 | margin rail holds annotations; annotations entering the chain is the Edit→Assay contract | rail exists; its content is denial/record summaries, not annotations | ⚠️ |
+| A1 | Assay center single-column evidence stream | single-column stream | ✅ |
+| A2 | Nord+SMUI audit panel, icon+text | hand-written HTML, not repo components | ⚠️ |
+| A3 | `incomparable` as a first-class status line rather than a popup | mixed into the text stream | ⚠️ |
+| A4 | Three prohibitions: no score / no win-lose / no best-pick (0046 §5) | outputs restorable/incomparable/path | ✅ |
+| A5 | Two-arm comparison, first difference | compare_roots / trial_diff | ✅ |
+| B1 | central n8n dot-grid + left/right periphery | layout present, nodes laid out linearly | ⚠️ |
+| B2 | Build/run dual-state toggle | two buttons + data-mode | ✅ |
+| B3 | Run state **shows where blocking landed** | fake blocking removed (2026-11-18): the chain has no blocking records, so run state no longer marks nodes or adds `.blocked`; real wiring waits for retry/advance to enter the chain (D1) | ⬜ |
+| B4 | Build state places modules / sets ports / conditional edges | none, blocked on D1 | ⬜ |
+| B5 | plan = port graph (authoritative shape) | R3 preview connected; not editable or persistable | ⚠️ |
+| B6 | Fit canvas / retry / advance | disabled placeholders | ⚠️ |
 
-## 2. 全部记录契约（§3）
+## 2. Full recording contract (§3 of [`views-design.md`](../detail/views-design.md))
 
-| # | 规定 | 实现 | 判定 |
+| # | Rule | Implementation | Verdict |
 |---|---|---|---|
-| R1 | 可观察状态变换入链 | 部分（节点/边变更无） | ⚠️ |
-| R2 | 画布是 fold 投影，图不落盘 | 是 | ✅ |
-| R3 | 批注入链 | 无（同 E4） | ⬜ |
-| R4 | 重试是新记录带前次 id | 无，卡未裁 | ⬜ |
+| R1 | Observable state transitions enter the chain | partial (node/edge changes missing) | ⚠️ |
+| R2 | The canvas is a fold projection; the graph is not persisted | yes | ✅ |
+| R3 | Annotations enter the chain | none (same as E4) | ⬜ |
+| R4 | A retry is a new record carrying the previous id | none, blocked on an undecided ruling | ⬜ |
 
-## 3. 不一致检讨
+## 3. Inconsistency review
 
-| # | 不一致 | 检讨 |
+The review column records audit reasoning only; design fixes belong to [`../views.md`](../views.md) / [`../detail/views-design.md`](../detail/views-design.md), mechanism to [`../contract.md`](../contract.md).
+
+| # | Inconsistency | Review |
 |---|---|---|
-| E2 | 主区无工具栏 vs script bar 常驻 | 低频操作收进按需面板 |
-| E4 | rail 形状对语义错 | 放摘要不放批注，最易误判"已做" |
-| E3 | 逻辑行锚定 vs 无行级坐标 | 取逻辑行是偏离句子级的有意决定；锚点靠链上行级 fact（未定义），UI 不能单方造 |
-| B3 | 假阻塞 | 🔥 显示链上没有的状态，违反零本地真相；真接或不显示 |
-| A2 | 组件未进仓 | shadcn 积木"可借"非必须，"可借未借"不算违规 |
-| A3 | incomparable 非独立行 | 一等状态行不待未决 |
+| E2 | No toolbar in the main area vs. a permanently resident script bar | Fold low-frequency operations into an on-demand panel |
+| E4 | rail shape right, semantics wrong | Holds summaries instead of annotations, the easiest way to misjudge "done" |
+| E3 | Logical-line anchoring vs. no line-level coordinates | Taking logical lines is a deliberate deviation from the sentence level (owner: [`views-design.md`](../detail/views-design.md) §2.1); anchors rely on line-level facts on the chain (not defined) |
+| B3 | Fake blocking | 🔥 Shows a state that is not on the chain, violating zero local truth; the user ruling of 2026-11-18 chose "do not show", and run state no longer marks blocking or alters the canvas |
+| A2 | Components not in the repo | shadcn blocks are borrowable, not mandatory; "borrowable but not borrowed" is not a violation |
+| A3 | incomparable is not a separate line | A design detail of `views.md`; the open item (D3, `Incomparable` + four-field merge) is separate in [`../detail/open-questions.md`](../detail/open-questions.md) |
 
-## 4. 边界
+## 4. Boundaries
 
-只核对检讨，不改决定、不排期、不改权威文档。裁决落点：设计→`views.md`，机制→`contract.md`，排序→`02-priority.md`，气质→`ui-user-preferences.md`。
+Audit and review only; does not change decisions, schedule, or authoritative documents. Ruling venues: design→`views.md`, mechanism→`contract.md`, ordering→`02-priority.md`, character→`ui-user-preferences.md`.

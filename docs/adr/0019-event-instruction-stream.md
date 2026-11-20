@@ -1,35 +1,35 @@
-# ADR-0019 事件+指令流是唯一模式源
+# ADR-0019 The event+instruction stream is the only source of pattern
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical terms in the body (e.g. world / 「世界」 / 「指令」 / 「记录→视图→操作」) are preserved as-is. Current narration follows the §0 banned-term list and canonical-term column of [../reference-es.md](../detail/reference-es.md); for the actual mechanism see [../contract.md](../contract.md).
 
-> **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：`denial`「拒入也入流」→ 这是 ReAssay 自造的那一格（标准 ES 不把拒绝当记录），`can(op,V)` 作一等投影。
-> 术语以 [0047](0047-equivalence-and-observation.md) 为准：仓内 `event` 收敛为「有界观察」（记录「读到了什么」，只作重放输入替身、不构成世界真相；`EventKind` 四类混装待拆），≠标准 ES Event（已发生事实）；`instruction` 与 `Command` 是同一物两面，≈标准 Event + 显式逆元。正文第 19 行「event＝不可逆外效应」为历史表述，按惯例不重写。
-> ADR 是事后决定记录，正文保持原样。
+> **Amended by [0045](0045-projection-first.md) (2026-11-15)**: `denial` "a refusal also enters the stream" → this is the cell ReAssay invented (standard ES does not treat refusals as records), `can(op,V)` as a first-class projection.
+> Terminology follows [0047](0047-equivalence-and-observation.md): in-repo `event` converges to "bounded observation" (it records "what was read", serves only as a stand-in for replay input, and does not constitute world truth; the four `EventKind` kinds are still mixed together pending a split), ≠ standard ES Event (a fact that has happened); `instruction` and `Command` are two faces of the same thing, ≈ standard Event + explicit inverse. Line 19's "event = irreversible external effect" is a historical formulation and, per convention, is not rewritten.
+> ADRs are after-the-fact decision records; the body remains as written.
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-依据：G2、Non-goal 5；[`../01-prd.md`](../detail/01-prd.md) 术语「事件 / 指令」；核心已有 `monitor` 的 `instruction` | `event` | `denial` 同序 append（`events.jsonl`）。用户要求：三块 agent（ADR-0018）必须**保持「事件 + 指令流 → 模式」**，不得另起会话状态、隐藏 transcript 或把模型/MCP 记忆当成第二真相。
+Basis: G2, Non-goal 5; the [`../01-prd.md`](../detail/01-prd.md) terms "event / instruction"; the core already has `monitor`'s `instruction` | `event` | `denial` append in the same order (`events.jsonl`). The user requires: the three-block agent (ADR-0018) must **keep "event + instruction stream → pattern"**, and must not start a separate conversation state, hide a transcript, or treat model/MCP memory as a second truth.
 
-旧栈失败点（ADR-0007）：事件与指令混表、模型响应不入史、重放仍外发。本决定把对偶钉死。
+Old-stack failure points (ADR-0007): events and instructions mixed in one table, model responses not entering history, replay still going outbound. This decision pins the duality down.
 
-## 决定
+## Decision
 
-1. **唯一模式源**＝记录流上的 `instruction` | `event` | `denial`，与子树世界字节（含 **FS 内消息块**，见 0020）一起导出模式。  
-   - **instruction**：经 `Engine` 改子树（含写/换/删消息块）；可 undo / verify。  
-   - **event**：不可逆外效应；重放不得再执行副作用。  
-   - **denial**：拒入也入流。  
-   - **全局流 append-only**＝内部状态复原脊梁（四元组见 [`0025`](0025-append-only-log-epov.md)）。**Session 日志** append-only 仍可选；消息块可换可删，不是「文件不可删」。
-2. **流向约束（事件+指令流 → 模式）**
-   - Context compiler：读 FS 消息块（+ 可选 session 投影）→ 上下文；权威在树与入流的写，不在旁路缓存。
-   - Model server：补全打 event；完成双同步见 0020；禁止「聊过但未入流/未落块」。
-   - MCP server：成功工具＝`instruction`；禁止绕过 Engine 直写。
-3. **禁止**：第二套 conversation store、独立 span DB、把 event 假装成可逆 instruction。
-4. **A/B**：同一流文法 + 同一块约定；只换策略/公式/端点。
+1. **Single source of pattern** = `instruction` | `event` | `denial` on the record stream, which together with the subtree world bytes (including **in-FS message blocks**, see 0020) derives the pattern.  
+   - **instruction**: changes the subtree through `Engine` (including writing/replacing/deleting message blocks); undo / verify capable.  
+   - **event**: irreversible external effect; replay must not execute the side effect again.  
+   - **denial**: refusals also enter the stream.  
+   - **Global stream append-only** = the backbone of internal-state reconstruction (four-tuple see [`0025`](0025-append-only-log-epov.md)). **Session log** append-only remains optional; message blocks can be replaced and deleted — it is not "files can never be deleted".
+2. **Flow-direction constraints (event+instruction stream → pattern)**
+   - Context compiler: reads FS message blocks (+ optional session projection) → context; authority lies in the tree and in the writes that enter the stream, not in a bypass cache.
+   - Model server: a completion hits an event; completion double-sync see 0020; "chatted but not in the stream / not in a block" is forbidden.
+   - MCP server: a successful tool = `instruction`; direct writes bypassing the Engine are forbidden.
+3. **Forbidden**: a second conversation store, an independent span DB, passing an event off as a reversible instruction.
+4. **A/B**: the same stream grammar + the same block conventions; only strategy/formula/endpoint change.
 
-## 后果
+## Consequences
 
-- 好处：模式可重放、可 `verify`、可两臂对齐；三块不能偷藏状态。
-- 代价：模型/MCP 必须同步打点；上下文编译要能消化流，不能只看树。
-- 约束：扩展三块时若引入旁路真相，视为违反本 ADR、0018 与 0025。
+- Benefit: the pattern is replayable, `verify`-able, and alignable across two arms; the three blocks cannot stash state on the side.
+- Cost: model/MCP must instrument in sync; context compilation must digest the stream, not just look at the tree.
+- Constraint: when extending the three blocks, introducing a bypass truth counts as violating this ADR, 0018, and 0025.

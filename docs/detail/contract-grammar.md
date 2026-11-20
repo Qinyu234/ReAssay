@@ -1,45 +1,45 @@
-# 内核契约 · 端口、语法与组件
+# Kernel contract · Ports, grammar, and components
 
-更新 2026-11-16。从 [`../contract.md`](../contract.md) §6–§8 拆出，入口仍是 contract 索引。不是决定、不排期。未决见 `open-questions.md`。
+Updated 2026-11-16. Split out of [`../contract.md`](../contract.md) §6–§8; the entry remains the contract index. Not a decision, not scheduled. Open items in `open-questions.md`.
 
-## 1. 端口
+## 1. Ports
 
-来源：ADR-0048 §4、ADR-0046 §4。
+Source: ADR-0048 §4, ADR-0046 §4.
 
-端口＝**触发/结束条件**，不拥有数据；连线＝控制流条件边（上游结束⇒触发下游），不传数据；子模块＝条件嵌套，非逆元作用域（后者由指令 `path` 定）。图是控制流表面，真相在 (path, bytes)。模型发指令＝trigger；验收完成＝end。
+A port = a **trigger/end condition**; it owns no data. A connection = a control-flow condition edge (upstream ends ⇒ triggers downstream); it carries no data. A submodule = conditional nesting, not an inverse scope (the latter is defined by the instruction's `path`). The graph is the control-flow surface; truth is in (path, bytes). A model issuing an instruction = trigger; acceptance complete = end.
 
-撤回「端口所有权」「依赖边由端口绑定给出」；「全部记录」记条件与条件边。多入多出⇒有向图；节点是黑盒。
+Withdraw "port ownership" and "dependency edges given by port binding"; "record everything" records conditions and condition edges. Multiple inputs/outputs ⇒ directed graph; nodes are black boxes.
 
-## 2. 语法层 / 准入层 / 事后层
+## 2. Grammar layer / admission layer / after-the-fact layer
 
-来源：ADR-0049 §2、§7。
+Source: ADR-0049 §2, §7.
 
-| 层 | 判据 | 仓内 | 结论 |
+| Layer | Test | In-repo | Conclusion |
 |---|---|---|---|
-| **语法层** | 形状/状态维度 | `Command` 11 变体、`KindSet::admits`、`FS_VERBS` 21 词、编译期预替换 | **唯一应承担限制** |
-| **准入层** | 状态/历史相关 | `can(op,V)`、`registry` 三项校验、`expected_tip`（未接）、`0034` 五步 | 不能取消但**缩小**；`V` 纯函数可重放 |
-| **事后层** | 只能报错/补偿/重试 | `verify_chain`、`04b:22` 静态扫描、`client.rs` 自然语言 system prompt、`strip_comments --check` | **最差** |
+| **Grammar layer** | shape/state dimensions | `StoredEvent` 12 variants, `KindSet::admits`, `FS_VERBS` 21 words, compile-time pre-substitution | **the only one that should carry constraints** |
+| **Admission layer** | state/history-dependent | `can(op,V)`, `registry`'s three checks, `expected_tip` (not connected), `0034` five steps | cannot be eliminated but **shrinks**; `V` is a pure function and replayable |
+| **After-the-fact layer** | can only error/compensate/retry | `verify_chain`, `04b:22` static scan, `crates/reassay-model/src/client.rs` natural-language system prompt, `scripts/strip_comments.py --check` | **worst** |
 
-**「最差」可证**：append-only ⇒ 错落链删不掉，只能追加补偿 ⇒ 链变长、分叉点被污染。语法层让非法操作连 `denial` 都不产生 ⇒ ADR-0019 范围缩小。
+**"Worst" is provable**: append-only ⇒ a mistake that lands on the chain cannot be deleted, only compensated by appending ⇒ the chain grows and the fork point is polluted. The grammar layer makes illegal operations produce not even a `denial` ⇒ ADR-0019's scope shrinks.
 
-`can(op,V)`＝「语法层剩余部分的判定」，是 `00-goal.md` 结构段的正确读法，非把 ADR-0044 `Role/Rights` 抬回权限来源。**权限随用户、由 `can(op,V)` 判，不随视图静态绑定**（见 [`ui-feature-audit.md`](../research/ui-feature-audit.md) §0）。
+`can(op,V)` = "the decision for the remainder of the grammar layer"—the correct reading of the structure section of `00-goal.md`, not raising ADR-0044 `Role/Rights` back to a permission source. **Permissions follow the user and are decided by `can(op,V)`, not statically bound to a view** (see [`ui-feature-audit.md`](../research/ui-feature-audit.md) §0).
 
-**「agent 能借过」**（ADR-0049 §3）：语法限制**单步语义/状态维度**非终态集合——`chmod` 一万步造不出 mode 位，任意字节靠 `echo/redirect/sed` 可达。借过的是**路径长度**非新状态维度。
+**"An agent can borrow its way through"** (ADR-0049 §3): the grammar restricts **single-step semantics/state dimensions**, not the set of terminal states—`chmod` ten thousand steps cannot create a mode bit, and arbitrary bytes are reachable via `echo/redirect/sed`. What is borrowed through is **path length**, not a new state dimension.
 
-> **语法定义状态空间，组合定义可达路径。**
+> **Grammar defines the state space; composition defines reachable paths.**
 
-**事后层不全删**：`verify_chain` 检测链文件被外部篡改，非操作合法性；`strip_comments --check` 也面对外部输入。**对内部产物事后检查＝最差；对外部输入完整性校验＝必要**。
+**The after-the-fact layer is not fully deleted**: `verify_chain` detects external tampering with the chain file, not operation legality; `strip_comments --check` also faces external input. **After-the-fact checks on internal products = worst; integrity checks on external input = necessary**.
 
-**语法×形式化**（ADR-0049 §4）：语法封**可表达性**，形式化封**可达性**；都在编译期/准入前，**不做事后门禁**。对象只限核 `schema+append+fold`，不验回放程序（ADR-0047 判等价性不可判定）。counterexample 回推成新语法限制 ⇒ **证明→收紧语法→空间缩小**。① 证明不替代语法：自由 `argv` 注入未建模行为；② 语法不替代证明：`expected_tip` 冲突/并发交错是状态函数。未决。
+**Grammar × formalization** (ADR-0049 §4): grammar seals **expressibility**, formalization seals **reachability**; both happen at compile time/before admission, and **no after-the-fact gate is done**. The object is limited to the core `schema+append+fold`; the replay program is not verified (ADR-0047 judges equivalence undecidable). A counterexample is pushed back into a new grammar restriction ⇒ **proof → tighten grammar → smaller space**. ① Proof does not replace grammar: free `argv` injects unmodeled behavior; ② grammar does not replace proof: `expected_tip` conflicts/concurrent interleavings are state functions. Open.
 
-## 3. 组件 / 工作流边界
+## 3. Components / workflow boundaries
 
 
 
-- 组件注册＝**编译期/启动期静态准入**，非运行时一键；换定义须走带逆元指令并**绑版本**，否则两臂不可比。
-- `mcp_tools.rs` 从 JSON 加载、同名覆盖，丢 JSON 即加工具 ⇒ **不算 kernel 注册**（与 `registry.rs` 白名单相反）。
-- 严格注册 ≠ 把 ADR-0044 的 `Role/Rights` 抬回权限来源。`driver 契约`＝谁能加载/产哪些 kind/白名单/前像从哪来；`can(op,V)`＝这次操作能不能做。
-- 工作流按**塌缩源位置**分：纯后端 loop、带前端、agent graph（热拔插无新塌缩；RAG/Searching **每次调用即新塌缩** ⇒ 两臂检索判 `incomparable`，除非结果落成 fact 且分叉点在其后）。判据是「是否引入新塌缩源」。
-- **浏览器观察**（用户 2026-11-15）：computer use 或 HTTP **等价**——都是外部**有界观察**（只记摘要长度、不进真相、重放不重跑），不产生新抽象或 kind。
-- **第 4 类（多设备/云端）不排期、不预留接口**：无场景无设备。
-- UI 原则/平台指南落各自文档；可换、可当 A/B 臂，**不做自动 scorer**（破 0017）。不恢复 `40ea10b`。
+- Component registration = **compile-time/startup-time static admission**, not a runtime one-click; changing a definition must go through instructions with inverses and **bind versions**, otherwise the two arms are not comparable.
+- `mcp_tools.rs` loads from JSON and overwrites same-name entries; dropping a JSON adds a tool ⇒ **does not count as kernel registration** (the opposite of `registry.rs`'s allowlist).
+- Strict registration ≠ raising ADR-0044's `Role/Rights` back to a permission source. `driver contract` = who can load / which kinds are produced / allowlist / where the pre-image comes from; `can(op,V)` = whether this operation can be done.
+- Workflows are divided by **where the collapse source is**: pure backend loop, with frontend, agent graph (hot-swap adds no new collapse; RAG/Searching **collapses anew on every call** ⇒ the two arms' retrieval is judged `incomparable`, unless the result lands as a fact and the fork point is after it). The criterion is "whether a new collapse source is introduced".
+- **Browser observation** (user 2026-11-15): computer use or HTTP are **equivalent**—both are external **bounded observations** (record only digest and length, do not enter truth, do not rerun on replay), producing no new abstraction or kind.
+- **The 4th class (multi-device/cloud) is not scheduled and reserves no interfaces**: no scenario, no device.
+- UI principles/platform guidelines land in their own documents; they are swappable and can serve as A/B arms, **no automatic scorer** (breaks 0017). Do not restore `40ea10b`.

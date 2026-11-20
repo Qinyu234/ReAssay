@@ -1,41 +1,41 @@
-# 0044 注册＝声明角色
+# 0044 Registration = declaring a role
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-> **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：`Role`/`Rights` 从「权限来源」降级 → 仅为「入口身份检查」（防伪造来源）；真正的权限＝`can(op,V)`，「组件属于什么、注册条件是什么」不必回答。
-> `write_world` 运行时零消费、`source_id` 硬编码的现状不改（属实现层）。
-> ADR 是事后决定记录，正文保持原样。
-> **被 [0049](0049-grammar-and-proof.md) 补充（2026-11-15）**：严格注册的边界在 `driver 契约`（谁能被加载、能产哪些 kind、白名单、前像从哪来、是否引入塌缩源），`can(op,V)` 管「这一次操作能不能做」；两者都不把 `Role/Rights` 抬回权限来源。`crates/reassay-model/src/mcp_tools.rs` 的 JSON 加载 + 同名覆盖**不得算 kernel 注册**。
+> **Amended by [0045](0045-projection-first.md) (2026-11-15)**: `Role`/`Rights` are downgraded from "source of permissions" → only an "entry identity check" (prevent forged sources); the real permission = `can(op,V)`, and "what a component belongs to / what the registration conditions are" need not be answered.
+> The current state where `write_world` has zero runtime consumers and `source_id` is hard-coded is left unchanged (implementation layer).
+> An ADR is an after-the-fact decision record; the body stays as is.
+> **Supplemented by [0049](0049-grammar-and-proof.md) (2026-11-15)**: the boundary of strict registration is the `driver contract` (who can be loaded, which kinds it can produce, the whitelist, where the preimage comes from, whether it introduces a collapsing source); `can(op,V)` governs "can this operation be done this time"; neither lifts `Role/Rights` back to a permission source. JSON loading + same-name override in `crates/reassay-model/src/mcp_tools.rs` **must not count as kernel registration**.
 
-- 状态：接受
-- 日期：2026-11-14
-- 相关：[`0030`](0030-kernel-meta-registry.md) · [`0033`](0033-kernel-zones-registry.md) · [`05-entities`](../detail/05-entities.md)
+- Status: accepted
+- Date: 2026-11-14
+- Related: [`0030`](0030-kernel-meta-registry.md) · [`0033`](0033-kernel-zones-registry.md) · [`05-entities`](../detail/05-entities.md)
 
-## 问题
+## Problem
 
-「注册」在代码里指至少两件无关的事，而且两边都没有定义**被注册的是什么**：
+"Registration" in the code means at least two unrelated things, and neither defines **what is being registered**:
 
-- `instruction::Registry` 实质是 11 个 kind 字符串的白名单；
-- `kernel::MetaRegistry` 是 `ModuleReg` 数据行，唯一作用是 `allows_instruction(id)` 一个布尔。
+- `instruction::Registry` is essentially a whitelist of 11 kind strings;
+- `kernel::MetaRegistry` is a `ModuleReg` data row whose only use is one boolean, `allows_instruction(id)`.
 
-同时 `Zone` / `ModuleClass` / `ContractPolicy` 三套枚举都在描述「谁能做什么」，彼此蕴含却可以自由组合；`caps` 想填什么填什么。于是出现 `compiler.*` 标成 Protected + Full（意为可发指令、必须可逆），而没有任何代码路径用它们做准入——**注册进去的是名字，不是能力**。
+Meanwhile the three enum sets `Zone` / `ModuleClass` / `ContractPolicy` all describe "who can do what", mutually implying each other yet freely combinable; `caps` can be filled with anything. So `compiler.*` is marked Protected + Full (meaning it can issue instructions and must be reversible) while no code path uses them for admission — **what gets registered is a name, not a capability**.
 
-## 决定
+## Decision
 
-1. **能注册的只有四种角色**：`Kernel`（自身，唯一）、`Primitive`（能写世界）、`Adapter`（把外部动作换成原语操作）、`Endpoint`（只能发事件）。
-2. **角色唯一决定权利**：`Rights { write_world, emit_instruction, emit_event }` 由 `Role::rights()` 推导，**不允许自由搭配**。
-3. **注册产物是一条声明**（`Service`），入口只做三项校验：id 唯一、`caps` 必须属于该角色白名单、`Kernel` 只能有一个。校验失败即拒，不静默丢弃。
-4. **写 `instruction` 的门＝`role.rights().emit_instruction`**，不再是任何「契约」字符串。
-5. **暂不引入 trait**：内核现在没有需要「调用注册者」的地方——原语走 `Engine`，适配器走 `pre_substitute`，端点只发事件。等同一角色出现两种实现且行为不同（T0b 的 git / cargo 两个适配器）再引入。抽象先行被 [`00-goal`](../00-goal.md) 的 Non-goals 第 5 条禁止。
+1. **Only four roles can be registered**: `Kernel` (itself, unique), `Primitive` (can write the world), `Adapter` (turns external actions into primitive operations), `Endpoint` (can only emit events).
+2. **Role alone determines rights**: `Rights { write_world, emit_instruction, emit_event }` is derived from `Role::rights()`; **free combination is not allowed**.
+3. **The registration product is a declaration** (`Service`); the entry does three checks only: id is unique, `caps` must belong to that role's whitelist, `Kernel` can only be one. Failure rejects; nothing is silently dropped.
+4. **The gate for writing `instruction` = `role.rights().emit_instruction`**, no longer any "contract" string.
+5. **No trait for now**: the kernel has no place that needs to "call the registrant" — primitives go through `Engine`, adapters through `pre_substitute`, endpoints only emit events. Introduce one when the same role has two implementations with different behavior (T0b's git / cargo adapters). Abstraction first is forbidden by Non-goals item 5 of [`00-goal`](../00-goal.md).
 
-## 删掉的东西
+## Deleted
 
-- `instruction::REGISTERED` 那 14 行装饰表：**没有任何运行时作用**（`standard()` 自己硬编码 kind 列表），且含 `stat`/`ls`/`sed`/`rm_restore` 四个永远不可能被 admit 的死行；
-- `validate_registry()`：返回值被 `let _ = ... .expect(...)` 丢弃；
-- `Zone` / `ModuleClass` / `ContractPolicy` 三个枚举，由 `Role` 取代；
-- `instruction::Registry` 改名为 `KindSet`——它就是一个 kind 白名单，名字要说实话。
+- the 14-line decoration table `instruction::REGISTERED`: it has **no runtime effect** (`standard()` hard-codes the kind list itself) and contains four dead rows (`stat`/`ls`/`sed`/`rm_restore`) that can never be admitted;
+- `validate_registry()`: its return value is discarded by `let _ = ... .expect(...)`;
+- the three enums `Zone` / `ModuleClass` / `ContractPolicy`, replaced by `Role`;
+- `instruction::Registry` renamed to `KindSet` — it is a kind whitelist, and the name should tell the truth.
 
-## 推论
+## Corollaries
 
-- 新增角色必须同时给出**写权**与**能力白名单**；说不清就别注册。
-- T0b 的外部工具（git / cargo）注册为 `Adapter`：`write_world = false`。它们的效果经影子合并成 `fs.*` 指令，仍由 `Primitive`（fs）执行——**适配器永远拿不到写权**。
+- A new role must supply both **write rights** and a **capability whitelist**; if you cannot state them, do not register.
+- T0b external tools (git / cargo) register as `Adapter`: `write_world = false`. Their effects are merged through the shadow into `fs.*` instructions and still executed by `Primitive` (fs) — **an adapter never gets write rights**.

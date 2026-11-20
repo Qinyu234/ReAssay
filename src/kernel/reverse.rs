@@ -127,7 +127,8 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let mut engine = crate::engine::Engine::open(&dir).unwrap();
+        let mut engine =
+            crate::engine::Engine::open_as(&dir, crate::user::UserId::local()).unwrap();
         engine
             .execute(StoredEvent::redirect("a.txt", b"one".to_vec()))
             .unwrap();
@@ -165,6 +166,9 @@ mod tests {
         let mut monitor = Monitor::open(dir.join("log")).unwrap();
         monitor
             .instruction(
+                crate::user::UserId::KERNEL,
+                &crate::kernel::hlc::HlcHub::new("t").tick(),
+                None,
                 &StoredEvent::redirect("a.txt", b"x"),
                 &StoredEvent::rm("a.txt"),
             )

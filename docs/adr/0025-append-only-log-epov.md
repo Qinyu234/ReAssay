@@ -1,37 +1,37 @@
-# ADR-0025 Append-only Log：Equivalence / Permission / Ordering / Verification
+# ADR-0025 Append-only Log: Equivalence / Permission / Ordering / Verification
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical terms in the body (e.g. world / 「世界」 / 「指令」 / 「记录→视图→操作」) are preserved as-is. Current narration follows the §0 banned-term list and canonical-term column of [../reference-es.md](../detail/reference-es.md); for the actual mechanism see [../contract.md](../contract.md).
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-依据：G2 / G3、Non-goal 5；[`0019`](0019-event-instruction-stream.md)、[`0020`](0020-context-in-fs.md)。用户裁定本质：**凡可用 append-only log 复原的，尤其被当作系统内部状态的，都必须能从该 log 复原；外部效应被容忍（入流、重放不擅自再执行）**。因此内核轴心不是中间件/监听器/实体分类，而是这条 log 上的四件事：**Equivalence、Permission、Ordering、Verification**。挂接分类讨论见 [`0024`](0024-port-unification.md)（rejected）。
+Basis: G2 / G3, Non-goal 5; [`0019`](0019-event-instruction-stream.md), [`0020`](0020-context-in-fs.md). The user ruled the essence: **whatever can be reconstructed from an append-only log — especially whatever is treated as system internal state — must be reconstructable from that log; external effects are tolerated (they enter the stream, and replay does not re-execute them on its own initiative)**. So the kernel axis is not middleware/listeners/entity classification but four things on this log: **Equivalence, Permission, Ordering, Verification**. For the attachment-classification discussion see [`0024`](0024-port-unification.md) (rejected).
 
-与 0020 不冲突：消息块可换可删（世界可变）；**复原脊梁**是全局 `instruction`|`event`|`denial` 流。Session 日志 append-only 仍为可选投影。
+No conflict with 0020: message blocks can be replaced and deleted (the world is mutable); the **reconstruction backbone** is the global `instruction`|`event`|`denial` stream. The session log's append-only remains an optional projection.
 
-## 决定
+## Decision
 
-1. **复原脊梁**＝`Monitor` 同序 append-only 流（+ 由其 instruction 物化的子树）。内部状态不得另藏真相；外部只以 `event`（及 `denial`）被容忍。
-2. **Equivalence（等价）**  
-   - 同一 log 前缀（在相同 Permission 规则下）重放 → 同一内部世界（子树字节）。  
-   - 两臂 / 两实现等价＝可比前缀导出同一模式（世界一致；外部只核对已记录的 event/denial 标记，不要求外效应重演）。  
-   - A/B 换策略时，不得靠旁路状态制造假等价或假差异。
-3. **Permission（权限）**  
-   - 谁可 append 何种记录：指令须过 `Registry` + 鉴权；能力外效应须过 `Caps`；拒绝亦 `denial` 入流。  
-   - 注册 ≠ 授权；默认拒绝。无「compiler 豁免写」。  
-   - `permission_id` 走消息/事件；厂商 API 的 `user_id` 与之**无关**（不得互填）。  
-   - Context 构建完后，outbound 只过「是否允许本次调用」：`Caps::Model` + `permission_id`（与厂商 API `user_id` 解耦）。**`CallBinding{permission_id, api_id}`＝目标形，代码尚未落地类型**；现况用 `PermissionId` 走消息/事件。与 transcript `message::Role` 解耦。
-4. **Ordering（次序）**  
-   - 流上总序＝因果与模式源；instruction 与 event 同序同居，不拆第二时间线。  
-   - 完成双同步等固定顺序路径不得打乱相对序语义（见 0020）。
-5. **Verification（校验）**  
-   - `verify` / replay：按序应用 instruction（用 inverse 可 rewind）；**不得**重放时再执行外部副作用。  
-   - 世界与 log 不一致 → 校验失败；带外改写可检测。
-6. **禁止**：以实体四类/Port 注册表替代本四元组；内部状态只活在内存/提供商侧；把 event 当可逆 instruction。
+1. **Reconstruction backbone** = `Monitor`'s same-order append-only stream (+ the subtree materialized from its instructions). Internal state must not hide truth elsewhere; the external is tolerated only as `event` (and `denial`).
+2. **Equivalence**  
+   - Replaying the same log prefix (under the same Permission rules) → the same internal world (subtree bytes).  
+   - Two arms / two implementations being equivalent = comparable prefixes derive the same pattern (worlds agree; externally only the recorded event/denial markers are checked, external effects need not be re-enacted).  
+   - When A/B changes strategy, bypass state must not be used to manufacture false equivalence or false difference.
+3. **Permission**  
+   - Who may append which records: instructions must pass the `Registry` + authorization; capability external effects must pass `Caps`; refusals enter the stream as `denial` too.  
+   - Registration ≠ authorization; deny by default. There is no "compiler exemption from writing".  
+   - `permission_id` travels in messages/events; a vendor API's `user_id` is **unrelated** to it and neither may be filled with the other.  
+   - After context construction, outbound only checks "is this call allowed": `Caps::Model` + `permission_id` (decoupled from the vendor API `user_id`). **`CallBinding{permission_id, api_id}` = the target shape; the code has not yet landed the type**; for now `PermissionId` travels in messages/events. Decoupled from the transcript's `message::Role`.
+4. **Ordering**  
+   - Total order on the stream = causality and the source of pattern; instruction and event live in the same order in the same place, with no second timeline split off.  
+   - Fixed-order paths such as completion double-sync must not scramble relative-order semantics (see 0020).
+5. **Verification**  
+   - `verify` / replay: apply instructions in order (the inverse allows rewind); **must not** execute external side effects again during replay.  
+   - World and log inconsistent → verification fails; out-of-band rewrites are detectable.
+6. **Forbidden**: replacing this four-tuple with four entity kinds/a Port registry; internal state living only in memory or on the provider side; treating an event as a reversible instruction.
 
-## 后果
+## Consequences
 
-- 好处：G2 钉在可陈述的四元组；产品三块只是往同一 log 读写的消费者/生产者。  
-- 代价：凡新能力必须回答如何入流、如何鉴权、如何排序、如何校验。  
-- 覆盖：0019 的「流＝模式源」本 ADR 收成 EPOV；实现仍用现有 Engine/Monitor/指令 Registry/Caps。模块落点见 [`0026`](0026-v1-modules.md)。
+- Benefit: G2 is pinned to a statable four-tuple; the product's three blocks are merely consumers/producers reading and writing the same log.  
+- Cost: every new capability must answer how it enters the stream, how it is authorized, how it is ordered, and how it is verified.  
+- Coverage: 0019's "stream = source of pattern" is condensed by this ADR into EPOV; the implementation still uses the existing Engine/Monitor/instruction Registry/Caps. Module placement see [`0026`](0026-v1-modules.md).

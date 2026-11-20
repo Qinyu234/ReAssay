@@ -31,6 +31,8 @@ pub fn message(engine: &mut Engine, req: &MessageRequest) -> io::Result<MessageR
 }
 
 pub fn run_script(engine: &mut Engine, caps: &Caps, script: &str) -> io::Result<RunReport> {
+    // 脚本执行也是一个「执行」：先过 user_id（现在直通），再解析。
+    engine.authorize(crate::user::Action::Exec)?;
     let steps = machine::parse(script)?;
     let plan_id = crate::plan::plan_id(script);
     machine::run_planned(engine, caps, &steps, &plan_id).map(|(report, _calls)| report)

@@ -1,66 +1,66 @@
-# T0b 外部工具：预替换准入
+# T0b external tools: pre-substitution admission
 
-更新 2026-11-14。排序见 [`02-priority.md`](../02-priority.md)；实体与交互见 [`05-entities.md`](05-entities.md)。
+Updated 2026-11-14. Ordering in [`02-priority.md`](../02-priority.md); entities and interaction in [`05-entities.md`](05-entities.md).
 
-## 一句话
+## In one sentence
 
-**外部工具不进受保护内容。** 它们的效果要么被预替换成 `fs.*` 指令，要么整条命令被拒。
+**External tools do not enter protected content.** Their effects are either pre-substituted into `fs.*` instructions or the whole command is refused.
 
-## 四个决定
+## Four decisions
 
-1. **`.git` 在世界外。** `GIT_DIR` 指向 `<state>/vcs/`；世界只收工作树。原因：`resolve()` 拒绝一切点开头的路径段，且让 git 对象进链会把世界与前像撑爆。
-2. **`cargo` 本地命令强制离线，注册表命令要 `Net`。** 本地（`build`/`test`/`run`…）一律 `CARGO_NET_OFFLINE=true`；`add`/`update`/`install` 这类要出站的，先授予 `Capability::Net`，再落一条 `external` 事件。网络不是禁令，一次授予即可（[`06`](06-tools.md)）。
-3. **准入＝编译期预替换，不是交互式审批。** 脚本编译时把每条可能影响 FS 的操作替换成已注册原子：**替换不合法就拒该条，合法就绕路走我们的检测**，并经 forward/backward 与 plan 归属入链。没有「批准一次」的动作，因此也不存在记住或白名单化。
-4. **编译器两种替换都要。** 调用形态（`rustc` → 我们的 wrapper，产物落影子）与参数/源码（`--remap-path-prefix` 之类，让产物字节可复现）。两者分两阶段落地。
+1. **`.git` is outside the world.** `GIT_DIR` points to `<state>/vcs/`; the world receives only the working tree. Reason: `resolve()` refuses every dot-prefixed path segment, and letting git objects into the chain would blow up the world and the pre-image.
+2. **`cargo` local commands are forced offline; registry commands need `Net`.** Local ones (`build`/`test`/`run`…) always get `CARGO_NET_OFFLINE=true`; outbound ones like `add`/`update`/`install` are first granted `Capability::Net`, then an `external` event is recorded. Network is not a prohibition—one grant is enough ([`06`](06-tools.md)).
+3. **Admission = compile-time pre-substitution, not interactive approval.** At script compile time, every operation that could affect the FS is substituted with registered atoms: **if the substitution is invalid the line is refused; if valid it detours through our instrumentation**, and it enters the chain via forward/backward with plan attribution. There is no "approve once" action, so there is also no remembering or allowlisting.
+4. **The compiler needs both kinds of substitution.** Invocation shape (`rustc` → our wrapper, output lands in the shadow) and arguments/source (`--remap-path-prefix` and the like, so that output bytes are reproducible). The two land in two phases.
 
-第 3 条的含义：**审核被折叠进预替换**。合法的判据只有一条——这条命令的全部对受保护内容的影响能否写成已注册的 `Command`；写不出来就是非法，入口拒绝，与 FS 面「答不出正逆配对就拒」是同一条规则。
+Meaning of item 3: **review is folded into pre-substitution**. There is exactly one criterion for validity—whether the command's entire effect on protected content can be written as registered `Command`s; if it cannot be written, it is invalid and refused at the entry point, the same rule as the FS surface's "refuse when you cannot answer the forward/inverse pair".
 
-## 机制四步
+## The four mechanism steps
 
 ```
-拦截 → 预替换 → 影子 → 合并
+intercept → pre-substitute → shadow → merge
 ```
 
-1. **拦截**：`machine` 认出 `git`/`cargo`/`go`/`node`/`python`/`java`（落成 `Step::Tool`），并在这之前按各工具的准入表判定；表外的行变 `Step::Unsupported` + denial。
-2. **预替换**：为该命令登记「预期写入面」（git＝工作树、cargo＝`target/`）与替换形；不合法即 `Step::Unsupported` + denial。
-3. **影子**：把世界复制到 `<state>/shadow/<id>/`，命令在那里跑。**影子提供的是可观测差异，不是写入隔离**——进程没有牢笼，它照样能写绝对路径、写受保护内容本身、起子进程。隔离只有 OS 能给。
-4. **合并**：影子 vs 真受保护树逐文件比对，差异落成 `fs.*` 指令，逆元取**真受保护树**前像；合并后再跑 `verify`。工具声明的派生面（`target/`、`node_modules/`）不比对，只记一条事件。
+1. **Intercept**: `machine` recognizes `git`/`cargo`/`go`/`node`/`python`/`java` (becomes `Step::Tool`), and decides against each tool's admission table before that; lines outside the table become `Step::Unsupported` + denial.
+2. **Pre-substitute**: register for that command the "expected write surface" (git = working tree, cargo = `target/`) and the substitution form; if invalid, `Step::Unsupported` + denial.
+3. **Shadow**: copy the world to `<state>/shadow/<id>/` and run the command there. **The shadow provides observable differences, not write isolation**—the process is not caged; it can still write absolute paths, write protected content itself, and spawn subprocesses. Only the OS can give isolation.
+4. **Merge**: compare the shadow against the real protected tree file by file, persist differences as `fs.*` instructions, and take the inverse from the **real protected tree** pre-image; after merging, run `verify` again. The derived surfaces declared by the tool (`target/`, `node_modules/`) are not compared; only one event is recorded.
 
-构建产物**不进被保护的部分**（[`04b`](04b-evidence-and-gates.md) 第 18 条）：`target/` 在磁盘上，但不进受保护内容，一次 `cargo build` 只记一条事件，不是几千条指令。每个工具先声明自己的派生面，声明之外的差异才合并（[`06`](06-tools.md)）。
+Build outputs **do not enter the protected part** ([`04b`](04b-evidence-and-gates.md) item 18): `target/` is on disk but does not enter protected content; one `cargo build` records only one event, not thousands of instructions. Each tool first declares its own derived surface; only differences outside the declaration are merged ([`06`](06-tools.md)).
 
-## 副作用的三档：只有第一档在模型里
+## Three tiers of side effects: only the first is in the model
 
-可逆性是**模型内**的性质。世界只建模了「子树里的 `(path, bytes)`」，所以：
+Reversibility is a property **inside the model**. The world models only `(path, bytes)` inside the subtree, so:
 
-| 副作用 | 在模型里 | 影子能观测 | 能确定性关闭 | 处置 |
+| Side effect | In the model | Shadow can observe | Can be deterministically closed | Handling |
 |---|---|---|---|---|
-| 子树内文件写入 | 是 | 是 | — | 合并成 `fs.*`，可逆 |
-| 子树外文件写入 | 否 | 否 | 否 | 记 `external` 事件，**不保证** |
-| 进程启动（`build.rs`、git hooks、proc-macro） | 否 | 否 | hooks 可以，`build.rs`/proc-macro 不行 | 结构性判定 → 先过 0034 五步 |
-| 网络 | 否 | 否 | 入站可关（`--offline`）；出站关不掉 | 出站记事件；入站锁版本（[`06`](06-tools.md)） |
-| 界面（开浏览器） | 否 | 否 | — | 记 `ui/open` 事件，要 `Exec` |
-| 时钟 / 环境变量 | 否 | 否 | 否 | 记事件，**不保证** |
+| File writes inside the subtree | yes | yes | — | merged into `fs.*`, reversible |
+| File writes outside the subtree | no | no | no | record `external` event, **not guaranteed** |
+| Process launch (`build.rs`, git hooks, proc-macro) | no | no | hooks can, `build.rs`/proc-macro cannot | structural decision → pass 0034 five steps first |
+| Network | no | no | inbound can be closed (`--offline`); outbound cannot | outbound records an event; inbound locks versions ([`06`](06-tools.md)) |
+| Interface (opening a browser) | no | no | — | record `ui/open` event, requires `Exec` |
+| Clock / environment variables | no | no | no | record event, **not guaranteed** |
 
-**判据用结构，不用内容扫描**（[`0043`](../adr/0043-reversibility-model-boundary.md)）。 「这个 crate 有没有 `build.rs`」「这个依赖是不是 proc-macro」在 vendored 源码里是确定的、离线可判的；而扫描 `build.rs` 的代码是 denylist，等价于 `langrun` 那条已知能被 `getattr` 绕过的规则——同一个错误不该犯第二次。
+**The criterion is structural, not content scanning** ([`0043`](../adr/0043-reversibility-model-boundary.md)). "Does this crate have a `build.rs`" and "is this dependency a proc-macro" are determinate and decidable offline in vendored source; whereas scanning the code of `build.rs` is a denylist, equivalent to the known `langrun` rule that `getattr` can bypass—the same mistake should not be made twice.
 
-按机制分类：
+By mechanism:
 
-- **git**：强制 `-c core.hooksPath=`（指向空目录）、`-c protocol.ext.allow=never`、`GIT_CONFIG_NOSYSTEM=1`。hooks 是**可确定性关闭**的，所以 git 的大多数命令能降到「文件级」。
-- **cargo / rustc**：依赖树里出现 `build.rs` 或 proc-macro crate，就不是文件级。这一类**无法关闭**，只能判出来 → 走 [`0034`](../adr/0034-dangerous-operation-auth.md) 五步（[`0043`](../adr/0043-reversibility-model-boundary.md)）。
-- 代价要认：`serde` 这类常见依赖是 proc-macro，多数真实 Rust 项目会被判成「非文件级」。
+- **git**: force `-c core.hooksPath=` (pointing to an empty directory), `-c protocol.ext.allow=never`, `GIT_CONFIG_NOSYSTEM=1`. Hooks are **deterministically closable**, so most git commands can be reduced to "file level".
+- **cargo / rustc**: if the dependency tree contains `build.rs` or a proc-macro crate, it is not file-level. This class **cannot be closed**; it can only be detected → go through [`0034`](../adr/0034-dangerous-operation-auth.md) five steps ([`0043`](../adr/0043-reversibility-model-boundary.md)).
+- The cost must be accepted: common dependencies like `serde` are proc-macros, so most real Rust projects will be judged "non-file-level".
 
-## git↔fs 映射表
+## git↔fs mapping table
 
-映射表不是执行机制，是**归属与解释**。机制是影子差异；表回答「这条 `fs.redirect` 为什么存在」——`git checkout <sha> → {fs.redirect×n, fs.rm×m}`。链上只留 `external` 事件 + 合并后的 `fs.*`。
+The mapping table is not an execution mechanism; it is **attribution and explanation**. The mechanism is shadow differences; the table answers "why does this `fs.redirect` exist"—`git checkout <sha> → {fs.redirect×n, fs.rm×m}`. Only the `external` event + merged `fs.*` remain on the chain.
 
-**落点（2026-11-16）**：核心写 `<state>/maps/tool_fs.tsv`（`tool` / `argv_digest` / `seq`）；SQL schema 同行见 `data/sql/schema/*` 的 `tool_fs_map`；CLI `reassay tool-map`。
+**Placement (2026-11-16)**: the core writes `<state>/maps/tool_fs.tsv` (`tool` / `argv_digest` / `seq`); the SQL schema row is in `data/sql/schema/*` as `tool_fs_map`; CLI `reassay tool-map`.
 
-## 影子成本
+## Shadow cost
 
-**已交付（2026-11-16）**：持久 `shadow/cache/` 按内容增量同步；本次 `work/` hardlink（失败则 copy）。未变世界第二次 materialize 的 `cache_bytes_written=0`（见 `tests/roadmap_scheduled.rs`）。
+**Delivered (2026-11-16)**: persistent `shadow/cache/` synced incrementally by content; this run's `work/` is hardlinked (copy on failure). A second materialize of an unchanged world has `cache_bytes_written=0` (see `tests/roadmap_scheduled.rs`).
 
-## 未解决
+## Unresolved
 
-- **网络之外的不可复现**：环境变量、时钟、本地工具链版本同样不在链里。
-- **`pre_substitute` 只对 Rust 做了调用形态替换**（`rustc` → 产物 → `./NAME`，[`0033`](../adr/0033-kernel-zones-registry.md)）；Go/Python/TS 仍只落源文件，确定性参数注入（`--remap-path-prefix` 一类）还没做。
-- 影子子树需要盘空间与命令白名单；新增命令先回答「它写哪里、要不要网络」。
+- **Non-reproducibility beyond network**: environment variables, clock, local toolchain versions are likewise not in the chain.
+- **`pre_substitute` only performs invocation-shape substitution for Rust** (`rustc` → output → `./NAME`, [`0033`](../adr/0033-kernel-zones-registry.md)); Go/Python/TS still only persist the source file, and deterministic argument injection (`--remap-path-prefix` and the like) is not done yet.
+- The shadow subtree needs disk space and a command allowlist; a new command must first answer "where does it write, does it need network".

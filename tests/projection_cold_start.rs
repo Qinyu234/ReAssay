@@ -28,7 +28,7 @@ fn temp_engine(tag: &str) -> (PathBuf, Engine) {
         let _ = std::fs::remove_dir_all(state);
     }
     std::fs::create_dir_all(&dir).unwrap();
-    let engine = Engine::open(&dir).unwrap();
+    let engine = Engine::open_as(&dir, reassay::user::UserId::local()).unwrap();
     (dir, engine)
 }
 
@@ -78,7 +78,7 @@ fn cold_start_resume_matches_single_process() {
     drop(cold);
 
     // 新进程：重开同一根（链仍在），只用 JSON 投影装回世界，不调用 reconstruct。
-    let mut resumed = Engine::open(&cold_dir).unwrap();
+    let mut resumed = Engine::open_as(&cold_dir, reassay::user::UserId::local()).unwrap();
     wipe_workspace_keep_chain(&resumed);
     let from_projection = contents_from_json(&json).unwrap();
     assert_eq!(

@@ -1,155 +1,178 @@
-# 未决与缺口登记
+# Open Items and Gap Register
 
-更新 2026-11-16。**只登记，不排期、不解决、不预设方案。** 从 [`0046`](../adr/0046-three-views.md)／[`0047`](../adr/0047-equivalence-and-observation.md)／[`0048`](../adr/0048-command-level-replay.md)／[`0049`](../adr/0049-grammar-and-proof.md) 的「未决」「缺口」「候选需求」段落分化合并而来；重复项（前像绑 tip、臂序列引用）已合并为一条。现行机制见 [`contract.md`](../contract.md)，功能排序只在 [`02-priority.md`](../02-priority.md)。术语禁词见 [`reference-es.md`](reference-es.md) §0。
+Updated 2026-11-16. **Registered only: not scheduled, not resolved, no solution presumed.** Split out of, and merged from, the "open", "gap" and "candidate requirement" paragraphs of [`0046`](../adr/0046-three-views.md) / [`0047`](../adr/0047-equivalence-and-observation.md) / [`0048`](../adr/0048-command-level-replay.md) / [`0049`](../adr/0049-grammar-and-proof.md); duplicates (pre-image bound to tip, arm-sequence references) have been merged into one entry. Current mechanism see [`contract.md`](../contract.md); feature ordering only in [`02-priority.md`](../02-priority.md). Banned terminology see [`reference-es.md`](reference-es.md) §0.
 
-**语义对齐（2026-11-16 波次 2 已落代码）**：`trial::PathBytes`、投影字段/`--json` 键 `contents`、落盘类型 `StoredEvent`（≠ 标准 Command，≠ `std::process::Command`）。
+**Semantic alignment (2026-11-16 wave 2, already in code)**: `trial::PathBytes`, projection field / `--json` key `contents`, on-disk type `StoredEvent` (≠ the standard Command, ≠ `std::process::Command`).
 
-## A. 语法 × 形式化证明的互补机制
+## A. The complementary mechanism of grammar × formal proof
 
-用户 2026-11-15 21:11 明确「具体机制没有写好」，以下不替他编造机制；不排期、**不建 `specs/`**。
+The user stated explicitly on 2026-11-15 21:11 that "the concrete mechanism has not been written well"; the following does not invent a mechanism on their behalf; not scheduled, and **no `specs/` is created**.
 
-| # | 未决 | 来源 |
+| # | Open item | Source |
 |---|---|---|
-| A1 | 语法层如何产出可证命题、证明对象如何绑 schema 版本 | [`0049 §4`](../adr/0049-grammar-and-proof.md) |
-| A2 | 证明产物是链外编译期物还是链内 fact（若进准入且留在链外则破 P0） | 同上 |
-| A3 | 语法变更后旧证明失效如何处理 | 同上 |
-| A4 | 失败时是拒 append 并记 `denial`，还是编译期失败 | 同上 |
-| A5 | TLA+ / Lean 的引入顺序与最小切口 | 同上 |
-| A6 | **形式化「正确性证明」本身**（对核 `schema + append + fold` 的性质证明） | 用户 2026-11-15：「未来考虑形式化的正确性证明，这个复杂度有点高待会考虑」 |
+| A1 | How the grammar layer produces provable propositions, and how proof objects bind to the schema version | [`0049 §4`](../adr/0049-grammar-and-proof.md) |
+| A2 | Whether proof artifacts are compile-time objects outside the chain or facts inside it (if they pass admission and stay outside the chain, P0 is broken) | same |
+| A3 | How old proofs are invalidated after a grammar change | same |
+| A4 | On failure, reject the append and record a `denial`, or fail at compile time | same |
+| A5 | The introduction order and minimal cut for TLA+ / Lean | same |
+| A6 | **Formalising the "correctness proof" itself** (a property proof for the core `schema + append + fold`) | user 2026-11-15: "will consider a formal correctness proof in the future; this complexity is a bit high, will consider it later" |
 
-A5 此前只记为观点，不是方案：`specs/append.tla`，`chain/tip/pending` 三变量、`Append/Reject/Fork` 三动作、`NoFork` + `DenialReplayable` 两 invariant。Lean 的前置＝前像绑 tip（见 B2），否则第一个产出是暴露这个洞而不是定理；`tests/replay_undo_equiv.rs` 是逆元律的可执行版本，是把测试升格为定理而非新造。
+A5 was previously recorded only as a viewpoint, not a plan: `specs/append.tla`, three variables `chain/tip/pending`, three actions `Append/Reject/Fork`, two invariants `NoFork` + `DenialReplayable`. Lean's prerequisite = pre-image bound to tip (see B2), otherwise the first output exposes this hole rather than a theorem; `tests/replay_undo_equiv.rs` is the executable version of the inverse law — promoting that test to a theorem, not inventing something new.
 
-**A6 与 A1–A5 不是同一件事**：A1–A5 问「语法与证明如何互补、机制是什么」；A6 问「是否对核本身给出形式化正确性证明」。A5 的最小切口可作为 A6 的前置，但用户明确 A6 **复杂度高、待会考虑** ⇒ 不排期、不选工具、不建 `specs/`，也不把 A5 的观点升格为已定方案。
+**A6 is not the same thing as A1–A5**: A1–A5 ask "how grammar and proof complement each other, and what the mechanism is"; A6 asks "whether to give the core itself a formal correctness proof". A5's minimal cut can serve as A6's prerequisite, but the user explicitly said A6 is **high complexity and to be considered later** ⇒ not scheduled, no tool selection, no `specs/`, and no promotion of A5's viewpoint to a settled plan.
 
-## B. 重放 / A/B 相关
+## B. Replay / A/B related
 
-| # | 未决或前置 | 来源 |
+| # | Open item or prerequisite | Source |
 |---|---|---|
-| B1 | **另一条臂的 stored-event 序列如何被引用为链上对象**（换配置＝换 stored-event 序列本身，分叉起点须可复现）。比较对象仍是 (path, bytes) 字节首差，不扩到「定义图＋执行记录＋受保护内容」三层 | [`0046 未决②`](../adr/0046-three-views.md)、[`0047 未决④`](../adr/0047-equivalence-and-observation.md)、[`0048 §1`](../adr/0048-command-level-replay.md) |
-| B2 | tip／盘一致断言：**STOP**——用户裁「磁盘修改信任 OS 内核拦截」，本仓不做断言 | [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) |
-| B3 | `trial::first_difference` 二值与 `incomparable` 的缺口 | [`0047 §8`](../adr/0047-equivalence-and-observation.md) |
+| B1 | **How another arm's stored-event sequence is referenced as an on-chain object** (changing the configuration = changing the stored-event sequence itself; the fork point must be reproducible). The comparison object is still the first byte difference of (path, bytes), not extended to the three layers "definition graph + execution record + protected contents" | [`0046 open item ②`](../adr/0046-three-views.md), [`0047 open item ④`](../adr/0047-equivalence-and-observation.md), [`0048 §1`](../adr/0048-command-level-replay.md) |
+| B2 | tip / disk consistency assertion: **STOP** — the user ruled "disk modification trusts OS kernel interception"; this repo makes no assertion | [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) |
+| B3 | The gap between `trial::first_difference`'s two-valued outcome and `incomparable` | [`0047 §8`](../adr/0047-equivalence-and-observation.md) |
 
-已退出本仓范围、不再作为未决：「可记录读接口形状」「外部返回值绑定粒度」随程序级回测退出；[`0047`](../adr/0047-equivalence-and-observation.md) §2–§6 保留为程序级回测分析。
+No longer in this repo's scope, no longer open: "the recordable read-interface shape" and "external return-value binding granularity" exited with program-level backtesting; [`0047`](../adr/0047-equivalence-and-observation.md) §2–§6 are kept as program-level backtest analysis.
 
-## C. 事件与观察
+## C. Events and observations
 
-| # | 未决 | 来源 |
+| # | Open item | Source |
 |---|---|---|
-| C1 | observation 是 payload 字段还是独立 kind | [`0047 未决①`](../adr/0047-equivalence-and-observation.md) |
-| C2 | `EventKind` 四类如何拆分／废弃 | [`0047 未决②`](../adr/0047-equivalence-and-observation.md) |
+| C1 | Whether an observation is a payload field or an independent kind | [`0047 open item ①`](../adr/0047-equivalence-and-observation.md) |
+| C2 | How the four `EventKind` categories are split / deprecated | [`0047 open item ②`](../adr/0047-equivalence-and-observation.md) |
 
-## D. 视图
+## D. Views
 
-| # | 未决 | 来源 |
+| # | Open item | Source |
 |---|---|---|
-| D1 | Brief「推进」是否写受保护内容、逆元是什么（构建／运行双态与端口图画布**已裁**；推进写盘仍待裁） | [`0046 未决①`](../adr/0046-three-views.md)；[`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) |
-| D2 | 行级指令 `Edit` 与视图 `Edit` 同名消歧（`04-implementation-notes.md:27`） | [`0046 未决③`](../adr/0046-three-views.md) |
-| D3 | `Incomparable(Missing[])` 与 `reassay model` 四字段投影的合并方式 | [`0046 未决④`](../adr/0046-three-views.md) |
+| D1 | Whether Brief "advance" writes protected contents and what its inverse is (build / run dual state and the port-graph canvas are **already ruled**; whether advance writes to disk is still pending a ruling) | [`0046 open item ①`](../adr/0046-three-views.md); [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md) |
+| D2 | Disambiguating the line-level instruction `Edit` from the view `Edit` (`04-implementation-notes.md:27`) | [`0046 open item ③`](../adr/0046-three-views.md) |
+| D3 | How `Incomparable(Missing[])` merges with the `reassay model` four-field projection | [`0046 open item ④`](../adr/0046-three-views.md) |
 
-## E. 已知缺口登记（仅登记，不排期）
+## E. Known gap register (register only, not scheduled)
 
-来源：[`0049 §6`](../adr/0049-grammar-and-proof.md)。
+Source: [`0049 §6`](../adr/0049-grammar-and-proof.md).
 
-| 缺口 | 实证 |
+| Gap | Evidence |
 |---|---|
-| 语法只封动词、不封参数 | `src/machine.rs:240 argv: Vec<String>` 自由字符串；`mcp_tools.rs:23 bash_template: Option<String>` 可从 JSON 加载 ⇒ agent「借过」的会是不透明单步本身；要真封须 argv 有类型、无自由模板。**这是严格注册目前唯一未落实处** |
-| 上下文非绝对控制 | `client.rs:93-96` 硬编码 system message（不在受保护内容、不可 F/B、不可删）；`src/context.rs:152-161` `greedy_choice` 自动定 Reuse/Fresh、`drop_most_expensive_exchangeable` 按预算自动丢 block；`:97-103` / `:141-166` / `:109` 按 endpoint 改写 messages（Anthropic 把 Tool 改写成 `[tool]` user 消息、硬编码 `max_tokens:2048`；DeepSeek 注入 `thinking:disabled`） |
-| 本地推理只能伪装 | `pricing/endpoint.rs:53-76` `Endpoint` 23 项封闭枚举、无 `Local`/`Custom`；`client.rs:248-270` 仅 DeepSeek／DashScope 有 `*_BASE_URL` override；`:223-245` `resolve_api_key` 要求非空 key ⇒ 只能伪装成 DeepSeek，塌缩 fact 的 backend/model/template/tokenizer 绑定全错 ⇒ `incomparable`。真正要兼容的不是 URL，是把这些维度绑成 chain 内 fact |
-| 放宽的方向 | 语法限制「能做什么」，不限制「必须绑成 fact 的事实维度」；否则逼出伪装 |
+| The grammar seals verbs only, not arguments | `src/machine.rs:240 argv: Vec<String>` free strings; `mcp_tools.rs:23 bash_template: Option<String>` loadable from JSON ⇒ what the agent "borrows" would be the opaque single step itself; real sealing requires typed argv and no free templates. **This is the only place where strict registration is not yet implemented** |
+| Context is not under absolute control | `client.rs:93-96` hard-coded system message (not in protected contents, no F/B, undeletable); `src/context.rs:152-161` `greedy_choice` automatically decides Reuse/Fresh, `drop_most_expensive_exchangeable` drops blocks by budget; `:97-103` / `:141-166` / `:109` rewrite messages per endpoint (Anthropic rewrites Tool into a `[tool]` user message and hard-codes `max_tokens:2048`; DeepSeek injects `thinking:disabled`) |
+| Local inference can only be disguised | `pricing/endpoint.rs:53-76` `Endpoint` a 23-item closed enum with no `Local`/`Custom`; `client.rs:248-270` only DeepSeek / DashScope have `*_BASE_URL` overrides; `:223-245` `resolve_api_key` requires a non-empty key ⇒ it can only be disguised as DeepSeek, and the collapsed fact's backend/model/template/tokenizer binding is all wrong ⇒ `incomparable`. What really needs to be compatible is not the URL but binding these dimensions into an in-chain fact |
+| The direction to relax | Grammar limits "what can be done", not "the factual dimensions that must be bound into a fact"; otherwise disguise is forced |
+| The two acl tables are not unified | `acl/<u64>` (F19/R21/R28: write / delete / revoke / execute, by which `Engine::authorize` judges) and `acl::path_op_allowed` (F09: a **preset** that only special-cases `root` and otherwise judges by the `PermissionId` string, `src/acl.rs:31`; `Caps::default_open()` hands the machine `root_permission()`, `src/capability.rs:94`) are **two** key spaces. Measured 2026-11-19: this is **not** a bypass — every FS step goes through `engine.execute` (`src/machine.rs:473`), so `acl/<u64>` gates script writes too and revoking `write` in the permission card does block them; what the second table adds for the desktop is nothing, because its default is root. Judging in one place still requires ruling S1 (the permission carrier) and whether `permission_id` switches to a numeric id |
+| Requirement text names a deleted verb | R16's predicate defines `edit` as "`fs.sed_subst` / `sed -i Nc,TEXT`" — fixed 2026-11-19 in the vocabulary; the requirement sentence itself says "the edit path" and means the [F16](../features/F16-edit.md) view, not the verb |
 
-**候选动作（未排期）**：`crates/reassay-model/src/client.rs:93-96` 硬编码 system message（"No pipes, no &&/||, no cargo/curl/python"）是自然语言禁令、靠模型服从、每请求重复注入，属事后层最坏形态（不是检查得晚，是根本没检查、只请求对方别做）。按语法层原则应**真删**而非改写或加强；拦截语法本身已是唯一可表达形状。见 [`0049 §3`](../adr/0049-grammar-and-proof.md)。
+**Closed 2026-11-19**: "after `undo`, writing the same path again leaves the path invisible" is fixed as [R30](../requirements/features.md) / [F30](../features/F30-rewrite-after-revert.md) — the write clears the hidden marker, and `verify` agrees again. The reason it was registered rather than patched stands: the requirement and its witness came first, the code second.
 
-## F. 候选真实需求：真删一条 message（未排期、未确认）
+**Candidate action (not scheduled)**: the hard-coded system message in `crates/reassay-model/src/client.rs:93-96` ("No pipes, no &&/||, no cargo/curl/python") is a natural-language prohibition that relies on model obedience and is re-injected on every request — the worst form of the after-the-fact layer (not that the check happens late, but that no check happens at all, only a request that the other party not do it). Per the grammar-layer principle it should be **deleted outright** rather than rewritten or strengthened; the interception grammar itself is already the only expressible shape. See [`0049 §3`](../adr/0049-grammar-and-proof.md).
 
-来源：[`0048 §5`](../adr/0048-command-level-replay.md)。
+## F. Candidate real requirement: delete one message outright (not scheduled, not confirmed)
 
-痛点：错误假设污染后续轮次，靠反复「不要做」纠偏，context 预算被噪声吃掉。要求直接修改或删除某条 assistant message 并从该点重跑，而不是追加禁令。
+Source: [`0048 §5`](../adr/0048-command-level-replay.md).
 
-仓内 80% 已有：`src/message.rs:64-65` 每条 message 是独立文件 `{CTX_ROOT}/{dialogue}/{seq:06}.{role}`；`:143 delete_block` = `Command::rm`；`:139 append_block` = `Command::redirect`；`SedSubst/SedInsert/SedDelete` 行级编辑，全部带逆元。缺的是**编排**：按 `dialogue+seq` 定位手术、把 seq≥k 的指令批量 `undo` 回退到重跑起点、术后自动重跑与比较。
+Pain point: a wrong assumption pollutes the following rounds, and repeated "don't do that" corrections consume the context budget with noise. The requirement is to directly modify or delete a given assistant message and re-run from that point, rather than appending prohibitions.
 
-两处硬约束：`:120 next_seq = max+1` ⇒ 删中间一条后直接 append 会排到末尾，**只删一条不成立**，必须连后续 block 一起删；`complete.rs:133` 先执行脚本、`:135-137` 才落对话 ⇒ 手术必须含 instruction 侧 F/B 回退。
+80% already exists in the repo: `src/message.rs:64-65` each message is an independent file `{CTX_ROOT}/{dialogue}/{seq:06}.{role}`; `:143 delete_block` = `Command::rm`; `:139 append_block` = `Command::redirect`; `SedSubst/SedInsert/SedDelete` line-level edits, all with inverses. What is missing is **orchestration**: locate by `dialogue+seq`, batch-`undo` the instructions with seq≥k back to the re-run start, then automatically re-run and compare.
 
-**「真删」的准确含义**：受保护内容里是真删（模型再也读不到），链里不是（append-only，删除本身是带逆元的 `rm` 追加）。控制力与可审计同时成立。
+Two hard constraints: `:120 next_seq = max+1` ⇒ after deleting a middle message, a direct append lands at the end, so **deleting a single message does not work**; the following blocks must be deleted too; `complete.rs:133` executes the script first and only at `:135-137` writes the conversation ⇒ the operation must include an instruction-side F/B rollback.
 
-**可证伪验收（六步）**：① 定位 `dialogue+seq` 读回 body → ② 对 seq≥k 的 instruction 逐个 `undo`，`workspace.snapshot()` 回到第 k 轮之前 → ③ `SedSubst` 改或 `delete_block` 真删，纠偏/道歉 block 全删 → ④ 从该点 forward 重跑，最终受保护内容 与「一开始就给对信息、一次跑完」逐字节相同（`first_difference == None`）→ ⑤ 对照组继续追加「不要做」仍回潮 → ⑥ `verify_chain` 通过，旧错误轨迹在链上仍可查。
+**The precise meaning of "delete outright"**: a real deletion inside protected contents (the model can no longer read it), but not in the chain (append-only; the deletion itself is an `rm` append carrying an inverse). Control and auditability hold at the same time.
 
-四条边界：术后不得重抽（否则新塌缩可能再犯）；错误源头若在上游 context，换 assistant message 只是换一次塌缩结果；「不要做」里混着错误事实（可删）与真约束（不可删、该进 schema/准入），手术前须分诊；从 k 全砍会误伤与错误无关的正确改动，回退范围须由依赖决定。
+**Falsifiable acceptance (six steps)**: ① locate `dialogue+seq` and read the body back → ② `undo` each instruction with seq≥k so that `workspace.snapshot()` returns to before round k → ③ `SedSubst` the change or `delete_block` a real delete, removing every correction / apology block → ④ re-run forward from that point, and the final protected contents are byte-identical to "giving the right information from the start and running once" (`first_difference == None`) → ⑤ the control group keeps appending "don't do that" and still relapses → ⑥ `verify_chain` passes, and the old wrong trajectory is still queryable on the chain.
 
-**「流程可优化」的精确含义**：优化对象从 prompt 话术变成「历史轨迹上的手术点 + 手术方式」，删第 k 轮 / 改第 k 轮 / 删到第 m 轮各是一个可跑实验，度量＝最终受保护内容 首差、步数、context 字节、账单与时间，比较＝两臂首差。
+Four boundaries: no re-sampling after the operation (otherwise the new collapse may err again); if the source of the error is upstream in the context, swapping the assistant message only swaps one collapse result; "don't do that" mixes wrong facts (deletable) with real constraints (not deletable, they belong in schema/admission), so triage is required before the operation; cutting everything from k also hits correct changes unrelated to the error, so the rollback scope must be decided by dependencies.
 
-## G. task 注册的机制未决（要开发，但形状未给）
+**The precise meaning of "the flow can be optimised"**: the optimisation object changes from prompt wording to "the operation point on the historical trajectory + the way it is operated"; deleting round k / editing round k / deleting up to round m are each a runnable experiment, the metric = first difference of the final protected contents, step count, context bytes, bill and time, and the comparison = the two arms' first difference.
 
-用户 2026-11-15 给出 **task 注册（可 A/B，要开发）** 与三条检查要求：① 全链路检查点是否**如同声明一般存在**；② appendonly 保护；③ **全脚本**是否纳入 FS/SQL 保护。但**未给检查点的声明形状**。可观测行为与三条可证伪判据已登记为 [`features.md`](features.md) F15 / B11 / S12；以下机制**不替他编造**，F15 不固定 wire 形状。
+## G. The mechanism of task registration is undecided (to be developed, but the shape was not given)
 
-| # | 未决 | 来源 |
+The user gave **task registration (A/B-able, to be developed)** on 2026-11-15 together with three checking requirements: ① whether the whole-chain checkpoints exist **as declared**; ② appendonly protection; ③ whether **the whole script** is brought into FS/SQL protection. But **the declared shape of a checkpoint was not given**. The observable behaviour and the three falsifiable criteria are registered as [`features.md`](features.md) F15 / B11 / S12; the following mechanisms **are not invented on their behalf**, and F15 does not fix the wire shape.
+
+| # | Open item | Source |
 |---|---|---|
-| G1 | 检查点**声明的载体与格式**：是链上对象、task 定义的字段、还是独立记录 kind | 用户 2026-11-15 口径；[`features.md`](features.md) F15 |
-| G2 | 检查点的**粒度**：每条指令 / 每段 pipeline / 每个**监测点** / 每个端口条件（不作「fact 崩塌」口径）。用户 2026-11-16：**最基础检查点≈性能测试**（与机制同形）——是否作为**默认种类**仍属本条，不偷决 | 同上；与 [`contract.md`](../contract.md) §5–§6 相邻；F11；[`lang-verify-toolkit.md`](lang-verify-toolkit.md) |
-| G3 | 「**全脚本**」的枚举口径：路径集合如何界定；编译产物、外部工具脚本算不算（与 H 组交界） | 同上 |
-| G4 | task 作为链上对象与**上文 B1**「另一条臂的 stored-event 序列如何引用为链上对象」的最终关系。**本条不消解 B1**：F15 提供的是注册与校验，不是臂序列形状的判决 | 本文 B1、[`0046 未决②`](../adr/0046-three-views.md) |
-| G5 | 注册失败时是拒 append 并记 `denial`，还是编译期 / 入口期失败 | 与 A4 同形，但作用域是 task 注册；[`contract.md`](../contract.md) §7 |
+| G1 | The **carrier and format of the checkpoint declaration**: an on-chain object, a field of the task definition, or an independent record kind | user's framing 2026-11-15; [`features.md`](features.md) F15 |
+| G2 | The **granularity** of checkpoints: per instruction / per pipeline segment / per **monitoring point** / per port condition (not in the "fact collapse" framing). User 2026-11-16: **the most basic checkpoint ≈ a performance test** (isomorphic with the mechanism) — whether it becomes a **default kind** still belongs to this item, no secret decision | same; adjacent to [`contract-replay.md`](contract-replay.md) §3; F11; [`lang-verify-toolkit.md`](lang-verify-toolkit.md) |
+| G3 | The enumeration framing of "**the whole script**": how the path set is delimited; whether compile artifacts and external-tool scripts count (borders group H) | same |
+| G4 | The final relation between a task as an on-chain object and **B1 above**, "how another arm's stored-event sequence is referenced as an on-chain object". **This item does not dissolve B1**: F15 provides registration and validation, not a ruling on the arm-sequence shape | this document B1, [`0046 open item ②`](../adr/0046-three-views.md) |
+| G5 | On registration failure, reject the append and record a `denial`, or fail at compile time / entrance time | isomorphic with A4, but scoped to task registration; [`contract-grammar.md`](contract-grammar.md) §2 |
 
-**边界**：F15 的「可 A/B」只指比较单元形状，**不解封** `02-priority.md` 的策略性冻结；`S5 → S10` 闸门不变。
+**Boundary**: F15's "A/B-able" only means the shape of the comparison unit, and **does not unfreeze** the strategic freeze in `02-priority.md`; the `S5 → S10` gate is unchanged.
 
-## H. 编译型 / 性能代码产物的可复原性（未来，不排期）
+## H. Recoverability of compiled / performance code artifacts (future, not scheduled)
 
-用户 2026-11-15：「C++ 等编译器语言，性能代码我建议是要明确考虑，**不然明确保留 IR 和二进制而不只是 cmake 版本和参数**，当然我现在不考虑这个复杂度」。用户 2026-11-16 追加：**代码库不允许存在 cpp** → H 组升格为**禁止纳入**（不排期、不预留接口、不接工具链、不改变 `(path, bytes)` 模型）。
+User 2026-11-15: "for compiler languages like C++, I suggest performance code must be explicitly considered, **otherwise explicitly keep the IR and the binaries, not just the cmake version and parameters**, though of course I am not considering this complexity now". User 2026-11-16 added: **cpp is not allowed to exist in the codebase** → group H is upgraded to **forbidden to include** (not scheduled, no interface reserved, no toolchain wired, the `(path, bytes)` model unchanged).
 
-| # | 登记 | 说明 |
+| # | Register entry | Note |
 |---|---|---|
-| H1 | 只记录构建参数不足以复原 | 编译器版本 / flags / 环境差异会让同一份源码产出不同字节；记 `cmake` 版本与参数 ≠ 记 (path, bytes) 字节。若受保护内容由指令级正逆重放，产物字节必须自足 |
-| H2 | 两条可选边界（**未选**） | ① 把编译产物纳入 `(path, bytes)` 世界 / 统一记录协议；② 不纳入，则把 **IR 与二进制**作为显式 fact 保留。二者均不排期 |
-| H3 | 与 F15 的关系 | F15 ③「全脚本在保护域内」只覆盖脚本；编译产物是否算「脚本」未定，属 G3 与 H 的交界 |
+| H1 | Recording only build parameters is not enough to restore | compiler version / flags / environment differences make the same source produce different bytes; recording the `cmake` version and parameters ≠ recording (path, bytes) bytes. If protected contents are replayed at instruction level forward/inverse, the artifact bytes must be self-sufficient |
+| H2 | Two optional boundaries (**not chosen**) | ① bring compiled artifacts into the `(path, bytes)` world / a unified recording protocol; ② do not include them, and instead keep the **IR and the binaries** as explicit facts. Neither is scheduled |
+| H3 | Relation to F15 | F15 ③ "the whole script within the protection domain" covers scripts only; whether compiled artifacts count as "scripts" is undecided, on the border of G3 and H |
 
-H 组与 [`features.md`](features.md) §2.4 STOP「程序级回测」不冲突：这里说的是**产物的可复原性**，不是重新执行程序或判程序等价性（[`0047`](../adr/0047-equivalence-and-observation.md) 已判后者不可判定）。
+Group H does not conflict with [`features-build-reuse.md`](features-build-reuse.md) §2.4's STOP "program-level backtesting": this is about **artifact recoverability**, not re-executing a program or judging program equivalence ([`0047`](../adr/0047-equivalence-and-observation.md) already ruled the latter undecidable).
 
-## I. 形式化工具链与 agent 输出 CNL 化（方向，未排期）
+## I. Formal toolchain and CNL-ising agent output (direction, not scheduled)
 
-用户 2026-11-15 22:52 给出四层映射（TLA+／Kani·Verus／Cedar·Lean／LLM 辅助 + 人类审计）并提出「对我们的操作而言需要更明确的业务语言，CNL 的发展不容小觑，工程实践上开始思考 agent 输出的 CNL 化」。**外部核实与对位归档**见 [`research/cnl-and-formal-methods.md`](../research/cnl-and-formal-methods.md)（2026-11-16 补 §3.1 对象范围收口建议：取声明性输出，不取全部输出；补 §3.2 feature 工件落点与「CNL 率」形态修正建议；补 §3.3 spec 链中枢与 SBVR 表达/验证张力）；本组**只登记未决**：不排期、不选工具、不建 `specs/`、不新增 feature、不引入依赖、不改代码。
+User 2026-11-15 22:52 gave a four-layer mapping (TLA+ / Kani·Verus / Cedar·Lean / LLM assistance + human audit) and raised "for our operations a clearer business language is needed; the development of CNL must not be underestimated, and engineering practice should start thinking about CNL-ising agent output". **External verification and alignment archived** in [`research/cnl-and-formal-methods.md`](../research/cnl-and-formal-methods.md) (2026-11-16 added §3.1 narrowing suggestion for the object scope: take declarative output, not all output; §3.2 feature artifact landing and a correction suggestion for the "CNL rate" shape; §3.3 the spec-chain hub and the SBVR expression / verification tension); this group **only registers open items**: not scheduled, no tool selection, no `specs/`, no new feature, no new dependency, no code change.
 
-| # | 未决 | 来源 / 交界 |
+| # | Open item | Source / border |
 |---|---|---|
-| I1 | **CNL 是否作为 G1「检查点声明载体与格式」的候选**；对象范围（全部输出 / 声明性输出 / 工具调用结构化）已由归档 §3.1 收口为**建议取「声明性输出＝task 检查点声明 + A/B 准入规则」**，① 全部输出无一手支撑且与 intelligence 不歧视、F08 语法层冲突，③ 归语法层不归 CNL。2026-11-16 新增**最上游落点＝feature 设计工件本身**（I8）。**该收口是建议、待用户确认，不消解 G1**，F15 的 wire 形状不因此改变 | 用户口径；本文 G1 / I8；[`features.md`](features.md) F15；[`research/cnl-and-formal-methods.md`](../research/cnl-and-formal-methods.md) §3.1 / §3.2 |
-| I2 | CNL 的**文法与解析器**由谁定、是否自有：SBVR 只给业务词汇与规则语义，明确把语言分析排除在范围外；ACE／FRETISH 各有文法但都不是可直接采用的通用标准 | 归档 §2；[`contract.md`](../contract.md) §7 语法层 |
-| I3 | CNL 的**编译目标与绑定**：→ 检查点属性 / TLA+ 规约 / Cedar 策略 / Lean 模型，编译结果是链外编译期物还是链内 fact、绑什么版本 | 与 **A2**「证明产物链内外归属」、A3「语法变更后旧证明失效」同形 |
-| I4 | **「运行时守护」的口径未决**：TLA+ 主流是设计期规约 + TLC；trace checking 属插桩后的旁路 / 事后，与 §7「不得做成事后门禁」冲突。本仓 chain 已是完整 trace，不需插桩。设计期 / append 前准入期 / 旁路三者如何分工未定 | 归档 §1、§4；[`contract.md`](../contract.md) §7；A1 / A5 |
-| I5 | **业务语言不得成为链外第二真相**：SBVR 自述业务语言独立于信息系统设计，Cedar 把策略放静态策略集；照搬会破坏 `can(op,V)` 判定的可重放性。CNL 声明作为派生 / 编译中间物，其版本与编译结果如何绑链未定 | 归档 §4；**A2**、**B1**、[`0038`](../adr/0038-delete-render-layer.md)、[`0044`](../adr/0044-registration-is-a-role.md) |
-| I6 | **维护成本归属**：CNL 降低每条声明的审计成本，但新增文法 / 词典 / 检查工具的持续维护成本；APOLLO 式修复覆盖的是证明生成的采样成本，不覆盖规约与文法维护。谁维护词典与文法、agent 生成证明的人类审计清单（`assume` / `admit` / `external_body` / `axioms` / 被改过的 spec）如何落地，均未定 | 归档 §1、§3 |
-| I7 | **同名消歧**：Cedar Analysis 的 `Incomparable`（两策略集各允许一些对方不允许的请求）与本仓 `Incomparable(Missing[])`（缺失字段致不可比）**同名不同物**；只登记，不改本仓语义 | 归档 §1；本文 B3、[`0047`](../adr/0047-equivalence-and-observation.md) §8 |
-| I8 | **feature 设计工件用 CNL 写**（用户 2026-11-16 建议：方便测试 / 记录 / 长期维护，前提是「不是 fastfood / slop project」）。对位 §3.1 ② 的最上游落点、[`features.md`](features.md) §0 第 3 / 5 条。**grammar 未定**：Gherkin/BDD（二手）只给 Given/When/Then 形状、语义靠 step definitions 胶水，解析器与文法不自足；是否采用某种受控形状、是否生成可执行测试，均未定、**不消解 I2 / I3** | 归档 §3.2；本文 I1 / I2 / I3；[`features.md`](features.md) §0 |
-| I9 | **「CNL 率」作为健康度审查的形态**（用户同条）。归档 §3.2 收口建议＝保留健康度意图，取**二值判定 + 缺失清单**（哪些 feature 的验收判据尚非受控声明、逐条列缺口），**不计算连续率、不设阈值、不作准入门槛、不排名**：① Goodhart（measure 变 target 即失效，二手转述），② 与 F07 `Incomparable(Missing[])` 列缺失不打分 / F13 零分数同形。**该收口是建议、待用户确认**；不改 §1 任何判据、不新增 feature、不排期、不选工具 | 归档 §3.2；[`features.md`](features.md) F07 / F13；[`0017`](../adr/0017-ab-target.md)（三禁只在 A/B 靶心层，本处不直接违反） |
+| I1 | Whether CNL is a candidate for G1's "carrier and format of the checkpoint declaration"; the object scope (all output / declarative output / structured tool calls) has been narrowed by archived §3.1 to the **suggestion "declarative output = task checkpoint declarations + A/B admission rules"**, because ① all output has no primary support and conflicts both with not discriminating on intelligence and with F08's grammar layer, and ③ belongs to the grammar layer, not CNL. 2026-11-16 adds the **most upstream landing = the feature design artifacts themselves** (I8). **The narrowing is a suggestion awaiting user confirmation and does not dissolve G1**; F15's wire shape does not change because of it | user's framing; this document G1 / I8; [`F15`](../features/F15-task-registry.md); [`research/cnl-and-formal-methods.md`](../research/cnl-and-formal-methods.md) §3.1 / §3.2 |
+| I2 | Who defines CNL's **grammar and parser**, and whether it is in-house: SBVR gives only business vocabulary and rule semantics and explicitly excludes language analysis from its scope; ACE / FRETISH each have a grammar but neither is a general standard that can be adopted directly. **The first question was ruled on 2026-11-19**: the requirement layer ([`requirements/`](../requirements/README.md)) uses a FRETish subset + an in-house parser [`src/requirement.rs`](../../src/requirement.rs) (scope word one of four, component word one of two, only `shall`, controlled vocabulary), **no external tools**; the same day FRET's upstream pipeline was verified, borrowing the flow but not the runtime ([`research/fret-pipeline.md`](../research/fret-pipeline.md) §5). Still **not ruled**: which grammar the feature-layer artifacts (I8) and the SBVR modal subset (I11) use, and whether to wire Kind2-class model checking (currently syntactic-level contradictions only) | archive §2; [`contract-grammar.md`](contract-grammar.md) §2 grammar layer; [`requirements/README.md`](../requirements/README.md) §9 |
+| I3 | CNL's **compilation target and binding**: → checkpoint properties / TLA+ specs / Cedar policies / Lean models; whether the compilation result is a compile-time object outside the chain or an in-chain fact, and what version it binds | isomorphic with **A2** "whether proof artifacts belong inside or outside the chain" and A3 "old proofs invalidated after a grammar change" |
+| I4 | **The framing of "run-time guarding" is undecided**: mainstream TLA+ is design-time specs + TLC; trace checking is an instrumented side channel / after-the-fact, conflicting with `contract-grammar` §2 "must not be made into an after-the-fact gate". This repo's chain is already a complete trace and needs no instrumentation. How design time / pre-append admission time / side channel divide the work is undetermined | archive §1, §4; [`contract-grammar.md`](contract-grammar.md) §2; A1 / A5 |
+| I5 | **Business language must not become a second truth outside the chain**: SBVR describes itself as a business language independent of information-system design, and Cedar puts policies in a static policy set; copying that would break the replayability of the `can(op,V)` decision. For CNL declarations as derived / compilation intermediates, how their version and compilation result bind to the chain is undetermined | archive §4; **A2**, **B1**, [`0038`](../adr/0038-delete-render-layer.md), [`0044`](../adr/0044-registration-is-a-role.md) |
+| I6 | **Who bears the maintenance cost**: CNL lowers the audit cost per declaration but adds the ongoing maintenance cost of grammar / dictionary / checking tools; APOLLO-style repair covers the sampling cost of proof generation, not spec and grammar maintenance. Who maintains the dictionary and grammar, and how the human audit checklist for agent-generated proofs (`assume` / `admit` / `external_body` / `axioms` / modified specs) lands, are both undetermined | archive §1, §3 |
+| I7 | **Same-name disambiguation**: Cedar Analysis's `Incomparable` (two policy sets each allowing some requests the other does not) and this repo's `Incomparable(Missing[])` (incomparable because fields are missing) are **the same name for different things**; registered only, this repo's semantics unchanged | archive §1; this document B3, [`0047`](../adr/0047-equivalence-and-observation.md) §8 |
+| I8 | **Write feature design artifacts in CNL** (user suggestion 2026-11-16: convenient for testing / recording / long-term maintenance, provided it is "not a fastfood / slop project"). Aligns with the most upstream landing of §3.1 ② and [`features/README.md`](../features/README.md) §0 items 3 / 5. **Grammar undecided**: Gherkin/BDD (secondary source) gives only the Given/When/Then shape, with semantics carried by step-definition glue, so parser and grammar are not self-sufficient; whether to adopt some controlled shape, and whether to generate executable tests, are both undecided and **do not dissolve I2 / I3** | archive §3.2; this document I1 / I2 / I3; [`features/README.md`](../features/README.md) §0 |
+| I9 | **The "CNL rate" as a form of health review** (same user note). The archived §3.2 narrowing suggestion = keep the health intent, take a **two-valued judgement + missing list** (which features' acceptance criteria are not yet controlled declarations, listing the gaps one by one), **no continuous rate computed, no thresholds, no admission gate, no ranking**: ① Goodhart (a measure ceases to be valid once it becomes a target, secondary source), ② isomorphic with F07's `Incomparable(Missing[])` listing gaps without scoring / F13's zero score. **The narrowing is a suggestion awaiting user confirmation**; it changes no criterion in §1, adds no feature, is not scheduled, selects no tool | archive §3.2; [`features.md`](features.md) F07 / F13; [`0017`](../adr/0017-ab-target.md) (the three prohibitions apply only at the A/B target layer; not directly violated here) |
 
-| I10 | **spec 链边界**（用户 2026-11-16：feature 承载 PRD 提案 / ADR 设计，是开发验证测试的共同 roadmap 索引）。feature 作**中枢索引**成立，但两处不越：① **ADR 不前置**——SDD 把 design decision 放进前置 spec，本仓 [`adr/README.md`](../README.md) 明定 ADR 是**事后决定记录**、「ADR 不是唯一真相」；② 「roadmap」不是进度——[`features.md`](features.md) §0 第 6 条明定进度只在 `ROADMAP.md`。PRD / feature / 测试三者如何绑定（ID 互引 / 单一源）未定 | 归档 §3.3；[`features.md`](features.md) §0；[`adr/README.md`](../README.md) |
-| I11 | **SBVR 类型 CNL 的借用边界与可判定性**：机制真实（事实类型＝名词概念+动词概念；结构规则＝真势 `necessary/possible`、操作规则＝道义 `obligatory/permitted`；声明式 + semantic formulations → 逻辑形式），但 SBVR 自称 *greatest expressivity of any OMG modeling language* 与本仓 [`contract.md`](../contract.md) §7「故意限制表达力换可判定性」**方向相反**。只借语义骨架，**不借最大表达力**；借哪些模态子集、如何保可判定性、解析器归属（与 I2 交界）未定。**不消解 I2 / I3 / I5**，不改 §1 判据、不建 `specs/` | 归档 §3.3、§2；本文 I2 / I3 / I5；[`contract.md`](../contract.md) §7 |
+| I10 | **spec-chain boundary** (user 2026-11-16: features carry PRD proposals / ADR design and are the shared roadmap index for development and verification tests). the feature serving as a **hub index** holds, but two things are not crossed over: ① **ADRs are not moved upstream** — SDD puts design decisions into an upstream spec, whereas this repo's [`adr/README.md`](../README.md) states that an ADR is an **after-the-fact decision record** and "an ADR is not the only truth"; ② "roadmap" is not progress — [`features/README.md`](../features/README.md) §0 item 6 states that progress lives only in `ROADMAP.md`. How PRD / feature / test bind to each other (mutual ID references / single source) is undetermined | archive §3.3; [`features/README.md`](../features/README.md) §0; [`adr/README.md`](../README.md) |
+| I11 | **The borrowing boundary and decidability of SBVR-type CNL**: the mechanism is real (fact types = noun concepts + verb concepts; structural rules = alethic `necessary/possible`, operative rules = deontic `obligatory/permitted`; declarative + semantic formulations → logical form), but SBVR calls itself *greatest expressivity of any OMG modeling language*, which is **the opposite direction** to this repo's [`contract-grammar.md`](contract-grammar.md) §2 "deliberately limiting expressiveness in exchange for decidability". Borrow only the semantic skeleton, **not maximal expressiveness**; which modal subset to borrow, how to preserve decidability, and who owns the parser (bordering I2) are undecided. **Does not dissolve I2 / I3 / I5**, changes no criterion in §1, creates no `specs/` | archive §3.3, §2; this document I2 / I3 / I5; [`contract-grammar.md`](contract-grammar.md) §2 |
 
-**边界**：I 组是方向登记，不是方案。A/B 策略性冻结、`0017` 三禁、`0038` STOP 未解除；**A6**（形式化正确性证明）仍不排期，**A5** 的 TLA+/Lean 最小切口仍是观点、不升格为方案；[`features.md`](features.md) §1 的 15 项 feature、§2.3 的 B1–B11、§4 的 S1–S12 与 §5 盘点快照的计数与结论均不因本组改动。
+**Boundary**: group I is a direction register, not a plan. The strategic A/B freeze, `0017`'s three prohibitions and `0038`'s STOP are not lifted; **A6** (formal correctness proof) is still not scheduled, and **A5**'s TLA+/Lean minimal cut is still a viewpoint, not promoted to a plan; the feature pages under [`features/`](../features/README.md), the B1–B11 of [`features-build-reuse.md`](features-build-reuse.md) §2.3, and the counts and conclusions of §4's S1–S12 and §5's inventory snapshot in [`features-modules.md`](features-modules.md) are all unchanged by this group.
 
-## V. 分语验证工具（设计已裁手段，执行器未裁）
+## V. Per-language verification tools (means ruled by design, executor not ruled)
 
-用户 2026-11-16：验证工具＝分语开发重心；mut＋fuzz＋CRAP、形式化、bit、staging、lint、注册预编译、检查点≈性能。判决见 [`lang-verify-toolkit.md`](lang-verify-toolkit.md)／decision-plan。下列**不替裁**：
+User 2026-11-16: verification tools = the centre of gravity of per-language development; mut + fuzz + CRAP, formal methods, bit, staging, lint, registration precompilation, checkpoint ≈ performance. Rulings see [`lang-verify-toolkit.md`](lang-verify-toolkit.md) / decision-plan. The following **does not rule on their behalf**:
 
-| # | 未决 |
+| # | Open item |
 |---|---|
-| V1 | Lint 是否进 CI；分语解析器选型；与 I 组 CNL 是否合流 |
-| V2 | 五语 compiler 预替换适配器相对现行 T0b 的完整边界（0033 vs 影子合并） |
-| V3 | 分语 mut／fuzz 是否做、做到哪一语先 |
+| V1 | Whether lint goes into CI; per-language parser choice; whether it merges with group I's CNL |
+| V2 | The full boundary of the five-language compiler pre-substitution adapter relative to the current T0b (0033 vs shadow merge) |
+| V3 | Whether per-language mut / fuzz is done at all, and in which language first |
 
-**边界**：主机 `mutate`／`crap`／仓内 fuzz **继续 REUSE**；本组不开工执行器。
+**Boundary**: host `mutate` / `crap` / in-repo fuzz **continue REUSE**; this group starts no executor.
 
-## S. 密文／机密（原则已裁，wire 未给）
+## W. Problems the actual 5×2 run surfaced (2026-11-18; unruled items registered only)
 
-用户 2026-11-16：密文关键＝**kernel 管理**；project **机密权限类型**（建议参考 NT）；过程中 kernel **替换**；明文仅**末端接收者**（不能直通则由其发送）或**有权使用者**。原则与过渡门见 [`secrets-kernel.md`](secrets-kernel.md)。**不替编**：
+The actual run see `cargo run --example lang5x2`; the four fixed items are recorded in [`ROADMAP.md`](../../ROADMAP.md). The following **does not rule on their behalf**:
 
-| # | 未决 |
+| # | Open item |
 |---|---|
-| S1 | 「机密」权限类型的**载体**：project 设置字段 vs `permission_id` 扩展 vs 独立 ACE 表；与 F09 path×op 如何合一 |
-| S2 | **替换物**形状：占位符字符串／不透明句柄／内容 hash；落链是 fact 还是仅运行期 |
-| S3 | **不能直通**的判据：何种边（模型／外部工具／跨机）禁止携带明文 |
-| S4 | **有权使用者**枚举与授予／吊销；是否可重放进 `can(op,V)` |
-| S5 | 现行 root／`is_secret_path` 粗门是否在目标形态下**削弱或取消逃生** |
+| W1 | **Whether a failing script-running tool aborts the script**: `python x.py` tolerates a non-zero exit (the script continues), while `go run` / `java` / `node` do not (the script stops). bash always continues, whereas this repo's "stop on a bad line" leans fail-fast; both framings are defensible, not ruled |
+| W2 | **Interpreter resolution**: on this machine `python` on PATH is a WindowsApps stub (exit 9009), and the kernel cannot tell "there is a python that can install things" from "there is a python that can run". `scripts/check.ps1` already has a `Resolve-Python` workaround, but "who resolves the interpreter and whether the result enters the chain" is not ruled; the two py cells of 5×2 currently rely on the real interpreter being put on PATH externally |
+| W3 | **Whether `./NAME`'s argv counts as protected contents**: for now it is only "run an artifact" (`Exec` + ACL); arguments are not reinterpreted and do not enter the chain. If A/B or checkpoints are later to be done by argv, the arguments would have to be bound into facts |
+| W4 | **Where the toolchain cache lives**: the `go` cache is already pinned to `<state>/deps/go` (outside the world, content-addressed). `javac` / `rustc` have no equivalent cache, and `rustc` recompiles everything every time. Whether cache directories should be unified, and whether they count as evidence of "what has been installed", is not ruled |
+| W5 | **The five languages leave different things in the world**: in the same agent build, `rustc` puts `tools.exe` into the world, `javac` puts `Tools.class` into the world, `go run` leaves nothing, and `python` / `node` leave nothing either (`__pycache__` is the derived surface). This is not a bug (artifacts counting as world contents is already ruled in §2.5), but if 5×2 is to compare across languages (F07 / F13), "different world contents" and "the same task" are two different things — whether to declare artifacts as the derived surface is not ruled |
+| W6 | **Tool self-rejection of ciphertext leaves no trace on the chain**: the agent rejecting `.env` by path name appears only in `RunReport.log`, not in the `denial` stream (`denial` records only entrance rejections). Also: the world rejects path segments starting with a dot, so a `.env` **cannot exist** in the world, and the contract "grep / glob results skip ciphertext" cannot be tested in 5×2 — either create a ciphertext file (pushing the world model) or admit that it holds only on a real disk |
+| W7 | **The ten cells share one world, so cells are order-coupled**: the `out/*.txt` written by a language that ran earlier is seen by the `glob` of a language that runs later (measured: node's `glob *.txt` has two extra lines). Currently worked around by narrowing the pattern to `note*.txt`. Whether each cell should get an independent world (or be undone after each run) is not ruled; an independent world would degrade "undo" into single-cell self-certification |
+| W8 | **The shape and cost of `go run`**: `go run .` relinks inside the shadow on every call (6 calls, about 77 seconds this time, eighty percent of the ten-cell total). Switching to `go build -o bin .` and then `./bin` would be faster, but that is **another shape under test** (`./NAME` rather than `go run`); which one 5×2 should test is not ruled |
+| W9 | **Failing steps record exit codes in two ways**: tools that tolerate failure (`python` / `curl`) put it in the log line, where an `exit=` field could be added; tools that do not tolerate failure turn the whole step into an `error` line, and the exit code appears only in the error text `exit 2: …`. The same thing in two shapes, whose root cause is W1's split on tolerance — rule W1 first and then unify; do not patch half of it |
+| W11 | **Every line edit parses, splices and rewrites the whole file** — measured 2026-11-19 on the release binary, 200 `sed -i` edits, `verify` replaying forward-inverse-forward three times per record: 17 ms on a 20-line file, 153 ms on a 2 000-line file (same record count, 100× the data). The content-anchored scan added by [`0051`](../adr/0051-content-anchored-inverse.md) is inside the noise; the rewrite is the cost, and it predates that ADR. The named fix is a document model with a rope or a line index instead of "parse → splice → render" per edit. **Not scheduled**: correctness came first (that was the ruling), and 150 ms for 200 edits is not yet paid for. Optimise only after measuring again on a real workload |
 
-**边界**：不实现替换引擎；不把 NT SID／SDDL 搬进仓；不抬 `0044` Rights 为权限源。
+**Closed 2026-11-19**: W10 (line-number-addressed inverses) is ruled and landed — the inverse of a line edit is `fs.sed_restore`, anchored by content, with the line number kept only as a tie-break hint ([`0051`](../adr/0051-content-anchored-inverse.md), [R31](../requirements/features.md), [F31](../features/F31-edit-revert-anchored.md)). The inverse grew, as [R31]'s ruling allows; a block that no longer exists is refused through the denial path. Recoverable reverts after a *conflicting* edit would need per-line identity in the document model — not scheduled.
 
-## 边界
+## S. Ciphertext / secrets (principles ruled, wire not given)
 
-不排期、不改代码。A/B 策略性冻结、[`0017`](../adr/0017-ab-target.md) 三禁、[`0038`](../adr/0038-delete-render-layer.md) STOP 均未解除；[`0045`](../adr/0045-projection-first.md) 投影冷启动续跑验收仍是解封前置。
+User 2026-11-16: the key to ciphertext = **kernel management**; the project **secret permission type** (suggested: reference NT); during processing the kernel **substitutes**; plaintext only reaches the **final recipient** (sent by it when a direct pass is impossible) or an **authorised user**. Principles and the transitional gate see [`secrets-kernel.md`](secrets-kernel.md). **Not invented on their behalf**:
+
+| # | Open item |
+|---|---|
+| S1 | The **carrier** of the "secret" permission type: a project settings field vs an extension of `permission_id` vs a separate ACE table; how it unifies with F09 path×op |
+| S2 | The **substitute**'s shape: a placeholder string / an opaque handle / a content hash; whether it enters the chain as a fact or is run-time only |
+| S3 | The criterion for **cannot go straight through**: which edges (model / external tool / cross-machine) are forbidden to carry plaintext |
+| S4 | The **authorised user** enumeration and grant / revocation; whether it can be replayed into `can(op,V)` |
+| S5 | Whether the current root / `is_secret_path` coarse gate **weakens or removes the escape hatch** under the target shape |
+
+**Boundary**: no substitution engine implemented; no NT SID / SDDL brought into the repo; no raising `0044` Rights to a permission source.
+
+## Boundary
+
+Not scheduled, no code changes. The strategic A/B freeze, [`0017`](../adr/0017-ab-target.md)'s three prohibitions and [`0038`](../adr/0038-delete-render-layer.md)'s STOP are not lifted; [`0045`](../adr/0045-projection-first.md)'s projection cold-start acceptance is still the prerequisite for unfreezing.

@@ -92,7 +92,7 @@ impl HttpCompleter {
         // 系统约定：可执行行＝拦截 bash（与 MCP 同形）
         messages.push(json!({
             "role": "system",
-            "content": "Workspace ops use intercepted lines only: echo TEXT > file (TEXT may use \\n for newlines; ; inside echo content OK), echo TEXT >> file, cat/rm/cp/mv/ls/touch, edit/insert/restore, session create id, rustc file.rs, runbin name. No pipes, no &&/||, no cargo/curl/python. Prefer: write one .rs via echo with \\n, then rustc, then runbin."
+            "content": "Workspace ops use intercepted lines only: echo TEXT > file (TEXT may use \\n for newlines; ; inside echo content OK), echo TEXT >> file, cat/rm/cp/mv/ls/touch, sed -i (Nc TEXT, Nd, Na TEXT, Ni TEXT, Ns/A/B/; ranges are N,M), session create id, rustc file.rs, runbin name. No pipes, no &&/||, no cargo/curl/python. Prefer: write one .rs via echo with \\n, then rustc, then runbin."
         }));
         for block in blocks {
             messages.push(json!({

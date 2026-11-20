@@ -1,41 +1,45 @@
-# 三视图设计细节（从 views 下沉）
+# Three-View Design Details (split out from views)
 
-从 [`../views.md`](../views.md) §2.1–§4 拆出。三视图表与边界仍在 views 主文档；本文存参考源、全部记录契约、任务/端口图形状。
+Split out from [`../views.md`](../views.md) §2.1 (the old §2.1–§4 material). The three-view table and the boundaries are still in the views main document; this document holds the reference sources, the full "record everything" contract, and the task / port-graph shape.
 
-### 2.1 UI 参考源（2026-11-15 用户给出，已核实页面内容）
+### 2.1 UI reference sources (given by the user on 2026-11-15, page contents verified)
 
-用户给出两个网址作为设计参照。以下按**页面自述**登记，不含推测；本稿仍是未排期设计稿，两站都只是**形态参照**，不是依赖、不是真相来源、不进 feature（[`features.md`](features.md) §1）。
+The user gave two URLs as design references. The following is registered per **each page's own account**, with no speculation; this draft is still an unscheduled design draft, both sites are only **shape references**, not dependencies, not sources of truth, and do not enter features ([`features/`](../features/README.md)).
 
-| 来源 | 页面实际是什么 | 对应 | 借 | 不借 |
+| Source | What the page actually is | Corresponds to | Borrowed | Not borrowed |
 |---|---|---|---|---|
-| [shadcn.io](https://www.shadcn.io/) | **独立**项目，自述 *built on shadcn/ui*，**不是 shadcn/ui 官方站**；6,231 blocks / 14 templates / 175 组件，覆盖 React / Vue / Svelte / Solid，Tailwind CSS v4；React 可跑 Base UI / Radix / React Aria / Ark UI，其余跑 Ark UI；500 份品牌 `DESIGN.md`；自述 *code lives in your repo*（组件源码复制进仓库归自己所有，非 npm 依赖）；带 MCP server 让 AI agent 安装组件；组件免费、blocks/templates 属 Pro | **Assay** 的证据面板积木（表格 / 对话框 / 命令菜单 / 设置页），以及 §1「外部设计资产」的落地形态 | 组件**源码进仓库**这一形态（渲染资产 ≠ 状态真相，与「UI 零本地真相」不冲突）；`DESIGN.md` 作为**可换版本的外部 fact**（版本可换、可直接当 A/B 臂，仍不得做成自动 scorer） | Pro 付费 blocks/templates；MCP server 与 agent 自动安装链（外部运行时，不是本仓机制）；同时引入四套框架（破「第二运行时 / 多语言端口」STOP）；把它当 UI 真相来源或决定性审美 |
-| [automatio.ai / Marginalia](https://automatio.ai/templates/marginalia) | 长文写作 App 模板：双层布局（正文手稿 ＋ 独立 margin rail）；**sentence-level anchoring**（句子级锚定：动态滚动重定位、活动行高亮、上下文注记可见性、句子感知标记）；隐藏批注开关、focus mode、cream paper 美学；smart export engine（带批注 PDF / Markdown / 纯文本 / **metadata exclusion toggle**）；页面明写**默认本地设备保存**、跨设备同步是付费功能；«When to skip» 明写不适合实时多人协作、短内容、**data-heavy dashboarding 与 kanban 式项目管理** | **Edit** 的双栏与锚定形状 | 双栏＋锚定、隐藏批注开关、导出时元数据可排除（**导出的是派生面，不是真相**） | **默认本地保存**（与「全部记录 / UI 零本地真相」正面冲突）；付费跨设备同步（第 4 类不排期、不预留接口）；把导出当真相出口；套用到 Assay / Brief（源自己排除了 dashboard 与项目管理画布） |
+| [shadcn.io](https://www.shadcn.io/) | An **independent** project, self-described as *built on shadcn/ui*, **not the official shadcn/ui site**; 6,231 blocks / 14 templates / 175 components, covering React / Vue / Svelte / Solid, Tailwind CSS v4; React can run Base UI / Radix / React Aria / Ark UI, the rest run Ark UI; 500 brand `DESIGN.md` files; self-described *code lives in your repo* (component source is copied into the repo and is yours, not an npm dependency); ships an MCP server so AI agents can install components; components are free, blocks/templates are Pro | **Assay**'s evidence-panel blocks (tables / dialogs / command menus / settings pages), and the landing form of an external design asset | the form of **component source going into the repo** (rendered assets ≠ state truth, no conflict with "UI zero local truth"); `DESIGN.md` as an **external fact with a swappable version** (the version can be swapped and can serve directly as an A/B arm, but must still not become an automatic scorer) | Pro paid blocks/templates; the MCP server and agent auto-install chain (an external runtime, not this repo's mechanism); introducing four frameworks at once (breaks the "second runtime / multi-language ports" STOP); treating it as a UI source of truth or as decisive aesthetics |
+| [automatio.ai / Marginalia](https://automatio.ai/templates/marginalia) | A long-form writing app template: two-layer layout (body manuscript + a separate margin rail); **sentence-level anchoring** (sentence-level anchoring: dynamic scroll repositioning, active-line highlighting, context-note visibility, sentence-aware markup); a hidden-annotations toggle, focus mode, cream-paper aesthetic; a smart export engine (PDF / Markdown / plain text with annotations / **metadata exclusion toggle**); the page explicitly states **local-device save by default**, cross-device sync is a paid feature; «When to skip» explicitly says it is unsuitable for real-time multi-person collaboration, short content, **data-heavy dashboarding and kanban-style project management** | **Edit**'s body/margin split and anchoring shape | the body + margin rail pair and its anchoring, a hidden-annotations toggle, metadata excludable on export (**what is exported is the derived surface, not the truth**); the third column (the path tree) is this repo's own addition, not from this source | **local save by default** (a head-on conflict with "record everything / UI zero local truth"); paid cross-device sync (category 4, not scheduled, no interface reserved); treating export as a truth outlet; applying it to Assay / Brief (the source itself rules out dashboards and project-management canvases) |
 
-**一处粒度差异须记住**：§2 表写 Edit 为「Marginalia 式双栏＋**逻辑行锚定**」，而源模板是 **sentence-level anchoring（句子级）**。两者粒度不同；本仓取「逻辑行」属**有意偏离**，不是对源模板的忠实复述，引用时不得混为一谈。锚定坐标最终由链上的行级记录给出（§3「全部记录」），不由模板的 DOM 结构给出。
+**One granularity difference must be remembered**: the views §2 table describes Edit as three columns with **logical line anchoring**, whereas the source template uses **sentence-level anchoring**. The two granularities differ; this repo taking "logical line" is a **deliberate deviation**, not a faithful restatement of the source template, and the two must not be conflated when citing. The anchoring coordinate is ultimately given by line-level records on the chain (§3 "record everything"), not by the template's DOM structure.
 
-## 3. 「全部记录」的契约
+## 3. The "record everything" contract
 
-pipeline 域内一切可观察状态变换都入链，不留 UI 本地状态：节点、触发条件与结束条件的增删改、条件边（上游结束 ⇒ 触发下游）的增删改、任务定义版本、阻塞起止、每次重试（带前次尝试 id 与原因）、执行证据、Marginalia 批注。
+Every observable state transition inside the pipeline domain enters the chain, leaving no UI-local state: adding, removing and changing nodes, trigger conditions and end conditions, condition edges (upstream ends ⇒ triggers downstream), task definition versions, block start and end, every retry (with the previous attempt's id and reason), execution evidence, Marginalia annotations.
 
-- 画布不是编辑器状态，是 `fold(chain)` 的投影；**图从不落盘，只有产生图的记录落盘**。
-- 批注入链是 Edit→Assay 的数据契约；否则「为什么改这几行」属 C 类不可复现信息（`ADR-0039`「`sed -i` 命中了哪几行」的决策点例子），Assay 审不到。
-- 重试是**新记录**不是覆盖；不带前次 id 会让 Assay 无法区分「同一任务跑两次」与「两个任务」。
-- 与 `ADR-0045` 生长法则一致：新记录形状须先回答「写受保护内容吗？逆元是什么？」
+- The canvas is not editor state but a projection of `fold(chain)`; **the graph is never written to disk, only the records that produce the graph are**.
+- Annotations entering the chain is the Edit→Assay data contract; otherwise "why these lines were changed" is Category C irreproducible information (the decision-point example in `ADR-0039`, "which lines `sed -i` hit"), and Assay cannot review it.
+- A retry is a **new record**, not an overwrite; without the previous id, Assay cannot distinguish "the same task run twice" from "two tasks".
+- Consistent with the `ADR-0045` growth law: a new record shape must first answer "does it write protected contents? what is the inverse?"
 
-## 4. Brief 的双态与任务定义形状
+## 4. Brief's two states and the task definition shape
 
-### 4.1 构建态 vs 运行态（用户 2026-11-16）
+### 4.1 Build state vs run state (user, 2026-11-16)
 
-| 态 | 做什么 | UI |
+| State | What you do | UI |
 |---|---|---|
-| **构建** | 像瓶装／模块／架构／硬件设计：摆模块、定端口与条件边 | n8n **点状网格**上绘制；左右栏调参与检查 |
-| **运行** | 看**阻塞位置**（卡在哪一模块／哪条边上） | 同一画布高亮阻塞；不靠第二真相 |
+| **Build** | like bottling / module / architecture / hardware design: place modules, define ports and condition edges | draw on n8n's **dot grid**; left and right columns for tuning parameters and inspection |
+| **Run** | see the **blocking position** (which module / which edge it is stuck on) | the same canvas highlights the blocker; no second truth relied on |
 
-### 4.2 任务／plan＝端口图
+### 4.2 Task / plan = port graph
 
-任务＝**有 entry point(s) 与 endpoint(s) 的 pipeline**，类比 HDL。端口含义见 [`contract.md`](../contract.md) §6（触发／结束条件，不拥有数据；连线＝控制流条件边）。
+A task = **a pipeline with entry point(s) and endpoint(s)**, analogous to HDL. Port meaning see [`contract-grammar.md`](contract-grammar.md) §1 (trigger / end conditions, owns no data; a connection = a control-flow condition edge).
 
-**已裁（2026-11-16）**：**plan 本质就是端口图**。现有 `plan::compile` 线性 ordinal 只是过渡实现，**不得**再当作最终形状；新工作按端口图演进。线性表与端口图曾冲突——裁决是端口图赢。类型落点：[`src/plan.rs`](../../src/plan.rs) `PortGraph`／`compile_port_graph`（不写盘；Brief D1 仍开）。
+**Ruled (2026-11-16)**: **a plan is essentially a port graph**. The existing `plan::compile` linear ordinal is only a transitional implementation and **must not** be treated as the final shape any more; new work evolves toward the port graph. The linear table and the port graph once conflicted — the ruling is that the port graph wins. Type landing: [`src/plan.rs`](../../src/plan.rs) `PortGraph` / `compile_port_graph` (no disk writes; Brief D1 still open).
 
-**现成零件**：`session_ops` 状态机（阻塞／重试候选）；`order()` 对条件图给的依赖边做交换性／保序判定——仍是端口图执行层的输入源。
+**Ready-made parts**: the `session_ops` state machine (blocking / retry candidates); `order()` performs the commutativity / order-preservation decision on the dependency edges the condition graph provides — still the input source for the port-graph execution layer.
 
+
+## 5. UI canon (English, finished draft)
+
+The three views' **design reasoning** is kept in a separate finished English draft, to carry over to the next project: [`shared/UI/`](../../shared/UI/README.md) (principles / layout / interaction / visual and motion / review checklist). It is only reasoning, **not a requirement source**: behaviour is governed by [`requirements/`](../requirements/README.md) and the chain, and on conflict those win. The hard rules for colour and motion (guarding against photosensitive epilepsy: colour-change fade, no auto-playing animation, keep the fade when reducing motion) land in [R29](../requirements/features.md) and [`F29`](../features/F29-colour-fades.md), watched by `tests/ui_motion.rs`.

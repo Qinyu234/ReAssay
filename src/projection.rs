@@ -576,7 +576,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(state);
         }
         std::fs::create_dir_all(&dir).unwrap();
-        let engine = Engine::open(&dir).unwrap();
+        let engine = Engine::open_as(&dir, crate::user::UserId::local()).unwrap();
         (dir, engine)
     }
 

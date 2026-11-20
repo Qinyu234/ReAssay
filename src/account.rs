@@ -92,7 +92,7 @@ pub fn open_workspace(
     node_id: &str,
 ) -> io::Result<(Engine, Kernel)> {
     let ws = account.ensure_workspace(workspace)?;
-    let engine = Engine::open(&ws)?;
+    let engine = Engine::open_as(&ws, crate::user::UserId::local())?;
     let kernel = Kernel::open(engine.state_dir(), node_id);
     Ok((engine, kernel))
 }

@@ -8,6 +8,7 @@
 //! 只用公开 API：`Engine::open` + `mcp::run_script` + `reconstruct_at`。
 
 use reassay::engine::Engine;
+use reassay::instruction::StoredEvent;
 use reassay::kernel::timetravel::reconstruct_at;
 use reassay::mcp::{open_caps_from_list, run_script};
 use reassay::trial::PathBytes;
@@ -29,7 +30,7 @@ fn temp_engine(tag: &str) -> (PathBuf, Engine) {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let engine = Engine::open(&dir).unwrap();
+    let engine = Engine::open_as(&dir, reassay::user::UserId::local()).unwrap();
     (dir, engine)
 }
 
@@ -206,5 +207,64 @@ fn green_cd_moves_the_path_prefix_and_nothing_else() {
     assert_eq!(text(&world, "top.txt"), "top\n");
     // `pwd` 只是打印，`cd` 不写世界。
     assert!(report.log.iter().any(|line| line.contains("src")));
+    cleanup(&dir);
+}
+
+/// [R30] 撤销一次写之后，同一个路径再写一次必须重新**可见**。
+///
+/// 删除＝把字节搬进隐藏集；搬回来的标记如果没人清，世界与链就此分家：
+/// 文件在盘上、`contents` 里也有，`read`／`list` 却说不存在，`verify` 报 `matched=false`。
+#[test]
+fn green_write_after_undo_makes_the_path_visible_again() {
+    let (dir, mut engine) = temp_engine("rewrite-after-undo");
+    let seq = engine
+        .execute(StoredEvent::redirect("a.txt", b"v1".to_vec()))
+        .unwrap();
+    engine.undo(seq).unwrap();
+    assert!(!engine.workspace().exists_file("a.txt").unwrap());
+
+    engine
+        .execute(StoredEvent::redirect("a.txt", b"v2".to_vec()))
+        .unwrap();
+    assert!(
+        engine.workspace().exists_file("a.txt").unwrap(),
+        "writing a path again after an undo left it invisible"
+    );
+    assert_eq!(engine.workspace().read_bytes("a.txt").unwrap(), b"v2");
+    assert!(
+        engine.verify().unwrap().matched,
+        "the chain and the world disagree after the rewrite"
+    );
+    cleanup(&dir);
+}
+
+/// [R31] 撤销**较早**的一次行编辑，必须改到它自己那几行。
+///
+/// 逆元按行号寻址时，中间插入过行，撤销就会落到别人的行上（W10 实测的那种）。
+/// 逆元改为内容锚定之后，锚点找到哪里就改哪里；找不到就拒，绝不落错行。
+#[test]
+fn green_undo_of_an_earlier_line_edit_lands_on_its_own_lines() {
+    let (dir, mut engine) = temp_engine("undo-nonlifo");
+    engine
+        .execute(StoredEvent::redirect("a.txt", b"a\nb\nc\n".to_vec()))
+        .unwrap();
+    let edit = engine
+        .execute(StoredEvent::sed_subst("a.txt", 2, 2, b"X".to_vec()))
+        .unwrap();
+    engine
+        .execute(StoredEvent::sed_insert("a.txt", 1, b"N".to_vec()))
+        .unwrap();
+    assert_eq!(
+        engine.workspace().read_bytes("a.txt").unwrap(),
+        b"a\nN\nX\nc\n"
+    );
+
+    engine.undo(edit).unwrap();
+    assert_eq!(
+        engine.workspace().read_bytes("a.txt").unwrap(),
+        b"a\nN\nb\nc\n",
+        "undoing an earlier edit overwrote the line a later insert added"
+    );
+    assert!(engine.verify().unwrap().matched);
     cleanup(&dir);
 }

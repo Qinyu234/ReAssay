@@ -503,7 +503,7 @@ mod python_tests {
         let root = temp_root("uvfind");
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        let mut engine = Engine::open(&root).unwrap();
+        let mut engine = Engine::open_as(&root, crate::user::UserId::local()).unwrap();
         let state = engine.state_dir().to_path_buf();
 
         let outcome = run_python(&mut engine, &argv(&["uv", "python", "find"]), "").unwrap();
@@ -539,7 +539,7 @@ mod python_tests {
         let root = temp_root("python");
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        let mut engine = Engine::open(&root).unwrap();
+        let mut engine = Engine::open_as(&root, crate::user::UserId::local()).unwrap();
         let state = engine.state_dir().to_path_buf();
         engine
             .execute(StoredEvent::redirect(

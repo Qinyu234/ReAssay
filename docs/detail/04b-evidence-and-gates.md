@@ -1,55 +1,55 @@
-# 证据、plan 与运行入口（04 续）
+# Evidence, plans, and the run entry point (04 continued)
 
-更新 2026-11-14。接 [`04-implementation-notes.md`](../archive/04-implementation-notes.md)。
+Updated 2026-11-14. Continues [`04-implementation-notes.md`](../archive/04-implementation-notes.md).
 
-**14. `grep` 的「全局」是当前可见世界，不是全量历史。**
-搜索只看当前可见快照，不摊平历史版本；不要为「全局」另建历史索引。对象库检索走 `objects-grep`（内容寻址 blob），与世界 `grep` 分面。
+**14. `grep`'s "global" is the currently visible world, not the full history.**
+Search looks only at the currently visible snapshot and does not flatten historical versions; do not build a separate history index for "global". Object-store search goes through `objects-grep` (content-addressed blobs), a separate facet from world `grep`.
 
-**15. 坏行＝`Step::Unsupported`，不是解析错误。**
-解析期只有结构错误才 `Err`（`if` 不闭合、多余 `fi`）；未知动词降级成 `Unsupported { line, command, reason }`，运行到此才停、写 denial，前序步留在链里。`parse(...)` 对未知动词返回 `Ok`，别断言 `is_err()`；判据看 `report.ok`/`stopped_at`。
+**15. A bad line = `Step::Unsupported`, not a parse error.**
+During parsing, only structural errors `Err` (unclosed `if`, stray `fi`); unknown verbs degrade to `Unsupported { line, command, reason }`, execution stops only when it reaches them and writes a denial, and prior steps stay in the chain. `parse(...)` returns `Ok` for unknown verbs; do not assert `is_err()`; judge by `report.ok`/`stopped_at`.
 
-**17. plan 只剩匹配与归属，决策事件已停写。**
-`decision` 事件曾经入链，现已不写（[`plan.rs`](../../src/plan.rs) 只做语法匹配：`ordinal/path/verb/argv`）。`reassay verify` 仍打印 `decisions=`，那是解码旧链遗留的计数器，新链恒为 0。
+**17. plan retains only matching and attribution; decision events are no longer written.**
+`decision` events once entered the chain and are no longer written ([`plan.rs`](../../src/plan.rs) does syntax matching only: `ordinal/path/verb/argv`). `reassay verify` still prints `decisions=`, but that is a counter left over from decoding old chains; new chains always show 0.
 
-`if` 分支、`sed` 命中、`grep` 命中都**不需要**记录：条件是对世界的纯函数，而世界在第 k 条指令处可从链重建（[`0039`](../adr/0039-decision-points-in-chain.md) 的修正）。plan 现在的用途只有两条：`ordinal/path → 原子调用 id` 的归属，以及表格组装时与 seq 的 join。
+`if` branches, `sed` hits, and `grep` hits all **do not** need recording: the condition is a pure function of the world, and the world at instruction k can be rebuilt from the chain (the correction in [`0039`](../adr/0039-decision-points-in-chain.md)). plan now serves only two purposes: attribution of `ordinal/path → atom call id`, and the join with seq when assembling tables.
 
-执行入口仍必须走 `run_planned`，别用裸 `machine::run`：`run_planned` 配发 `call_id` 并交给 `PlanMap`。
+The execution entry point must still go through `run_planned`; do not use bare `machine::run`: `run_planned` allocates the `call_id` and hands it to `PlanMap`.
 
-**18. 读也入链（`read/1`）；被保护的部分之外只记事件。**
-`cat/head/tail/wc/ls/grep/glob/find` 写 `read/1`：`{what}\t{摘要16}\t{长度}`；只记摘要不存字节。`diff` 的两个操作数各写一条。构建产物、缓存、依赖树在磁盘上但不进受保护内容——它们不是被保护的部分，`verify` 也不看它们；给一条 `external` 事件就够了（[`06`](06-tools.md)）。
+**18. Reads also enter the chain (`read/1`); outside the protected part only events are recorded.**
+`cat/head/tail/wc/ls/grep/glob/find` write `read/1`: `{what}\t{digest16}\t{length}`; only the digest is recorded, not bytes. `diff` writes one row for each of its two operands. Build outputs, caches, and dependency trees are on disk but do not enter protected content—they are not the protected part, and `verify` does not look at them; one `external` event is enough ([`06`](06-tools.md)).
 
-**19. 跑脚本是逃逸口：先扫文件，再决定是否 spawn。**
-`python FILE`/`node FILE`/`uv run … python FILE` 是 gated surface，但脚本能起任意进程；运行前静态扫描进程逃逸 API，命中即拒并写 denial。扫描是 denylist，不是沙箱：`getattr`/字符串拼接能绕过，真正边界仍是进程沙箱。
+**19. Running a script is an escape hatch: scan the file first, then decide whether to spawn.**
+`python FILE`/`node FILE`/`uv run … python FILE` are a gated surface, but scripts can start arbitrary processes; before running, statically scan for process-escape APIs, and on a hit refuse and write a denial. The scan is a denylist, not a sandbox: `getattr`/string concatenation can bypass it; the real boundary is still the process sandbox.
 
-已知缺口：只扫**能指认出那个文件**的形态。`node --test`、`uv run pytest` 由工具自己去发现文件，扫不到；这些形态目前靠准入表挡（只收脚本路径），不靠扫描。
+Known gap: only forms that **can name that file** are scanned. `node --test` and `uv run pytest` discover files themselves, so they cannot be scanned; these forms are currently blocked by the admission table (script paths only), not by scanning.
 
-**20. 快照与指令流可以并存；缺口是显式的。**
-链上某段没有指令记录、但有快照，这不是错误，也不补写猜测。`verify` 只对**有记录**的区间做严格相等；缺口处在输出里明确标一句「此段无指令记录，只有快照」，提醒，而不是假装连续。快照是补偿，不是逆指令——它不参与逐条配对。
+**20. Snapshots and instruction streams can coexist; gaps are explicit.**
+A segment of the chain with no instruction records but with a snapshot is not an error, and no guessed records are backfilled. `verify` performs strict equality only over **recorded** intervals; at a gap the output explicitly says "this segment has no instruction records, only a snapshot"—a reminder, not pretending continuity. A snapshot is compensation, not an inverse instruction—it does not participate in per-instruction pairing.
 
-**21. 逆不总是预设的：完全逆、补偿、快照，三档。**
-- **完全逆**：从前像算出的那一条指令（`rm` → 撤隐藏标记；`echo >` → 写回原字节）。只在副作用简单时成立。
-- **补偿**：撤销时才计算，代价可能比预设一条逆指令更小或更可靠。**字符串替换是典型**：`s/a/b/` 的逆**不是** `s/b/a/`——原来就有的 `b` 会被一起改掉。只回填受影响区间的前像字节，不做反向替换。`sed -i` 已经是这个做法。
-- **快照**：整段回滚到某个快照点，用于补偿也算不清的场合。
+**21. The inverse is not always preset: complete inverse, compensation, snapshot, three tiers.**
+- **Complete inverse**: the one instruction computed from the pre-image (`rm` → remove the hidden marker; `echo >` → write the original bytes back). Holds only when the side effect is simple.
+- **Compensation**: computed at undo time; the cost may be lower or more reliable than presetting an inverse instruction. **String replacement is the typical case**: the inverse of `s/a/b/` is **not** `s/b/a/`—pre-existing `b`s would be changed too. Only backfill the pre-image bytes of the affected interval; do not perform reverse substitution. `sed -i` already works this way.
+- **Snapshot**: roll the whole segment back to a snapshot point, for cases where even compensation cannot be computed.
 
-补偿不等于快照：**多数指令能定出影响区间**（哪个文件、哪几行），逆元就在那个区间里找、在那个区间里回填。行级的找行，文件级的找文件；只有连区间都定不出来的时候才退到快照。
+Compensation is not the same as a snapshot: **most instructions can determine an affected interval** (which file, which lines), and the inverse is found in that interval and backfilled in that interval. Line-level finds lines, file-level finds files; only when even the interval cannot be determined does it fall back to a snapshot.
 
-判据：副作用越复杂，越不该指望一条预设逆指令覆盖它。宁可记前像，或者退到快照。反过来，只有「完全没有复杂副作用」的操作才有资格要求逐条完全逆——这也是 `sed -i` 落成行级 `sed_subst` 而不是整份写入的原因。
+Criterion: the more complex the side effect, the less one should expect a single preset inverse instruction to cover it. Rather record the pre-image, or fall back to a snapshot. Conversely, only operations with "no complex side effects at all" qualify for per-instruction complete inverse—which is also why `sed -i` lands as line-level `sed_subst` instead of a whole-file write.
 
-**22. 测试五层，各有各的活。**
-单元测试给例子（读得懂，能当文档）；`tests/workflows.rs` 跑一段真的会被写出来的多步脚本（建树、条件、`tee`、撤销、整链重放）——这是默认门里的「复杂业务逻辑」；`tests/hostile.rs` 用敌意输入打同一个面（`..`、绝对路径、符号链接、`;`/`$(`/反引号/裸 `&`、无授权工具、超长路径），每一行只要求**拒绝且受保护内容不变**；`tests/property.rs` 给不变量（固定种子的 PRNG，失败打印种子与输入，可复现；生成器还要自检「不全收也不全拒」，否则样本退化等于没测）；`tests/doc_code.rs` 把文档承诺变成断言（指令表 ↔ `SURFACE_VERBS` ↔ `parse`、git 表 ↔ `classify_git`、链接与 ADR 编号）；变异测试查「断言是不是真的在断言」——活下来的变异体才暴露缺口。两套：`scripts/mutants.ps1` 用 cargo-mutants 扫八个纯函数模块（慢，`check.ps1 -Mutants`），`scripts/mutate.ps1` 是 CI 里的定向几条（锚点都是单行原文，因为源码是 CRLF；每个变异体有 240 秒墙钟上限，挂住也算被发现）。
+**22. Tests in five layers, each with its own job.**
+Unit tests give examples (readable, usable as documentation); `tests/workflows.rs` runs a multi-step script that would really be written (build a tree, conditionals, `tee`, undo, whole-chain replay)—this is the "complex business logic" in the default gate; `tests/hostile.rs` attacks the same surface with hostile input (`..`, absolute paths, symlinks, `;`/`$(`/backtick/bare `&`, unauthorized tools, overlong paths), each line only requiring **refusal with protected content unchanged**; `tests/property.rs` gives invariants (fixed-seed PRNG, failures print seed and input, reproducible; the generator must also self-check "neither accepts everything nor refuses everything", otherwise a degenerate sample means no test); `tests/doc_code.rs` turns documentation promises into assertions (instruction table ↔ `surface_verbs()` ↔ `parse`, git table ↔ `classify_git`, links and ADR numbers); mutation testing checks "whether the assertions really assert"—only surviving mutants expose gaps. Two sets: `scripts/mutants.ps1` uses cargo-mutants over eight targets (seven pure-function modules + `src/kernel/*.rs`; slow, `check.ps1 -Mutants`), and `scripts/mutate.ps1` is the handful of targeted ones in CI (anchors are single-line source text because the source is CRLF; each mutant has a 240-second wall-clock cap, and hanging counts as caught).
 
-Euler6 那三个 4032 步的用例不再进默认门：它们覆盖的是冻结的 `account.rs`，一次一百秒，改动的面（FS 动词、词法、链）一点也照不到。它们留在 `check.ps1 -Slow` 里，当作「确定性负载」的手动档。
+The three 4032-step Euler6 cases no longer enter the default gate: they cover the frozen `account.rs`, take a hundred seconds each, and do not touch the changed surface (FS verbs, lexing, chain) at all. They stay in `check.ps1 -Slow` as the manual setting for "deterministic load".
 
-变异体的存活要**判一次**：多数是缺测试，少数是等价变异（改了代码、行为没变）。`src/sha256.rs` 里三条「`^` 换成 `|`」就是后者——不重叠的项按位或与异或同值，源码注释里已写明，别去补一条永远不可能红的测试。
+Mutant survival must be **judged once**: most are missing tests, a few are equivalent mutants (code changed, behavior unchanged). The three "replace `^` with `|`" cases in `src/sha256.rs` are the latter—bitwise OR and XOR agree on non-overlapping items, as noted in the source comment; do not add a test that can never go red.
 
-覆盖率与 CRAP（`scripts/crap.ps1`，函数级，数据源 `cargo llvm-cov --json`）**只用来排序**，CI 不因它变红：低覆盖的 `match` 分支往往是有意拒绝的路径，补测试不如先把函数拆小。要挡的是**覆盖率下限**（行 85%）与下面这条不许出现的东西：**又复杂又几乎没测的函数**——`C >= 6` 且区域覆盖 `< 50%`，`crap.ps1 -Fail` 才把它当失败。
+Coverage and CRAP (`scripts/crap.ps1`, function-level, data source `cargo llvm-cov --json`) are **used only for ordering**; CI does not go red because of them: low-coverage `match` branches are often intentionally refused paths, and splitting functions is better than adding tests. What must be blocked is the **coverage floor** (85% lines) and the thing that must not appear below: **functions that are both complex and almost untested**—`C >= 6` and region coverage `< 50%`; only `crap.ps1 -Fail` treats that as a failure.
 
-**23. 理想执行时间＝每条指令的启动 HLC；只做事后纠错。**
-日志是真相、FS 是 cache（见 [`adr/0025`](../adr/0025-append-only-log-epov.md) 与 [`0043`](../adr/0043-reversibility-model-boundary.md)），但时间不在链里——同一份世界不能因为墙钟不同而两次不可比。所以给一条**规范时间轴**：每个原子调用的理想时刻默认取它的**启动 HLC**，规范顺序＝τ 升序、同 τ 按 seq 破平。
+**23. Ideal execution time = each instruction's start HLC; only after-the-fact correction.**
+The log is truth and the FS is a cache (see [`adr/0025`](../adr/0025-append-only-log-epov.md) and [`0043`](../adr/0043-reversibility-model-boundary.md)), but time is not in the chain—the same world must not be incomparable twice because of different wall clocks. So define a **canonical timeline**: each atom call's ideal instant defaults to its **start HLC**, and the canonical order = ascending τ, with ties on the same τ broken by seq.
 
-实际执行时间允许漂移，不要求与理想一致；**只期待事后纠错**——跑完之后按规范轴重算「这本该是什么顺序、哪几对本来可交换」，而不是在执行期强同步。
+Actual execution time may drift and need not match the ideal; **only after-the-fact correction is expected**—after the run, recompute on the canonical axis "what order this should have been, which pairs were originally commutative", rather than forcing synchronization during execution.
 
-预留：有一类并发正确性只能按时**区间**定义（调用在 `[start, end]` 内有效，两条区间重叠才谈冲突）。区间端点同样取 HLC，`end` 可缺（长时/未结束的调用）。现在只留位置，不实现判定：先把「理想时刻＝启动 HLC」定下来，区间判定以后加在同一条轴上，别另立时间系统。
+Reserved: there is a class of concurrency correctness that can only be defined by time **intervals** (a call is valid within `[start, end]`; conflict is only discussed when two intervals overlap). Interval endpoints also take HLC, and `end` may be missing (long-running/unfinished calls). Only the place is reserved now, not the decision implemented: first fix "ideal instant = start HLC", and add interval decisions on the same axis later; do not set up another time system.
 
-**24. 网络与界面：一次授予 + 每次一条事件；拒绝也要留痕。**
-`curl` 是网络的唯一出口，只收只读子集（GET/HEAD、一个 http/https URL），要 `Capability::Net`；每次调用落一条 `external` 事件（目标、摘要 16 位、长度），不记内容。`start URL` 把 URL 交给默认浏览器：要 `Exec`，落一条 `ui/open` 事件，不写受保护内容；**目标是外部主机时还要 `Net`**（那是同一次出站，和 `curl` 同一道门），回环（本地开发）不算出站。能力门拒了同样写 denial——静默拒绝会让人看日志时以为脚本什么都没做。
+**24. Network and interface: one grant + one event per call; refusals also leave a trace.**
+`curl` is the sole exit for network and accepts only a read-only subset (GET/HEAD, exactly one http/https URL); it requires `Capability::Net`; each call records one `external` event (target, 16-digit digest, length) and does not record content. `start URL` hands the URL to the default browser: requires `Exec`, records one `ui/open` event, writes no protected content; **when the target is an external host it also needs `Net`** (that is the same outbound act, the same gate as `curl`); loopback (local development) does not count as outbound. A capability gate refusal likewise writes a denial—a silent refusal would make people reading the log think the script did nothing.

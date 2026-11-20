@@ -1,42 +1,42 @@
-# ADR-0029 Kernel 与流水线三 compiler（初稿）
+# ADR-0029 Kernel and the pipeline's three compilers (draft)
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical terms in the body (e.g. world / 「世界」 / 「指令」 / 「记录→视图→操作」) are preserved as-is. Current narration follows the §0 banned-term list and canonical-term column of [../reference-es.md](../detail/reference-es.md); for the actual mechanism see [../contract.md](../contract.md).
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-G1–G4；[`0025`](0025-append-only-log-epov.md)、[`0026`](0026-v1-modules.md)、[`0027`](0027-sql-event-log-profile.md)、[`0028`](0028-fs-graph-sql-subsyntax.md)。用户裁定：① 仓库按 **`src/` + `data/`** 排列；② **entity 基元＝FS、SQL**；③ **Agent 框架＝预搭建 entity**；④ 交流由 **kernel 统一管理**，**timetravel 与鉴权同级**。
+G1–G4; [`0025`](0025-append-only-log-epov.md), [`0026`](0026-v1-modules.md), [`0027`](0027-sql-event-log-profile.md), [`0028`](0028-fs-graph-sql-subsyntax.md). User rulings: ① the repo is laid out as **`src/` + `data/`**; ② **entity primitives = FS, SQL**; ③ **Agent framework = pre-built entity**; ④ communication is **managed uniformly by the kernel**, with **timetravel and authorization at the same level**.
 
-**消歧**：本稿「三 compiler」＝**流水线** context · model · command（产品面 0018）。**≠** [`0033`](0033-kernel-zones-registry.md) 的 **语言** `compiler.{rust,go,py,ts}` 预替换。术语见 [`../01-prd.md`](../detail/01-prd.md)。
+**Disambiguation**: the "three compilers" in this draft = the **pipeline** context · model · command (product surface 0018). **≠** the **language** `compiler.{rust,go,py,ts}` pre-substitution of [`0033`](0033-kernel-zones-registry.md). Terminology see [`../01-prd.md`](../detail/01-prd.md).
 
-## 决定（初稿流水线）
+## Decision (draft pipeline)
 
 ```
-context compiler ──(信息等价的 message 块)──► model server
-                                                 │ 组装全文 → 推理 → 结果
-                     ┌───────────────────────────┴──────────────────────────┐
-                     ▼                                                      ▼
-              录入 log（DB/jsonl）                                command compiler
-                     │                                      解析 → 各实体允许形
-                     └──────────────► kernel 交流 ◄─────────────────────────┘
-                                      鉴权 · timetravel · 入世界
+context compiler ──(information-equivalent message blocks)──► model server
+                                                                    │ assemble full text → inference → result
+                      ┌─────────────────────────────────────────────┴─────────────────┐
+                      ▼                                                               ▼
+                write log (DB/jsonl)                                    command compiler
+                      │                                      parse → shapes allowed per entity
+                      └───────────► kernel communication ◄────────────────────────────┘
+                                    authorization · timetravel · into world
 ```
 
-1. **Context compiler**：发送用 message，信息等价。草稿：`context` / `message` / `complete`。  
-2. **Model server**：组装全文、推理。草稿：`crates/reassay-model`。  
-3. **结果双分叉**：① 录入 log；② → command compiler。  
-4. **Command compiler**：编成已注册实体允许形——FS / SQL。草稿：`machine` / `sql_subset` / `instruction`。  
-5. **Kernel**：升格见 [`0030`](0030-kernel-meta-registry.md)。落点：`src/kernel/` + `engine`/`monitor`。  
-6. **Entity**：基元＝FS+SQL；Agent 框架＝预搭建（0018）；≠ 两臂脚本面。  
-7. **布局**：`src/`+`crates/`＝代码；`data/`＝世界资产；`docs/`＝决策；`user/` ignore。
+1. **Context compiler**: uses message for sending, information-equivalent. Draft: `context` / `message` / `complete`.  
+2. **Model server**: assembles the full text, infers. Draft: `crates/reassay-model`.  
+3. **Result double fork**: ① write into the log; ② → command compiler.  
+4. **Command compiler**: compiles into shapes allowed by registered entities — FS / SQL. Draft: `machine` / `sql_subset` / `instruction`.  
+5. **Kernel**: promotion see [`0030`](0030-kernel-meta-registry.md). Placement: `src/kernel/` + `engine`/`monitor`.  
+6. **Entity**: primitives = FS+SQL; Agent framework = pre-built (0018); ≠ the two-arm script surface.  
+7. **Layout**: `src/`+`crates/` = code; `data/` = world assets; `docs/` = decisions; `user/` ignored.
 
-## 非目标（本稿）
+## Non-goals (this draft)
 
-第二内核；多实体插件市场；DDL/DCL 默认可 rewind。
+A second kernel; a multi-entity plugin marketplace; DDL/DCL rewound by default.
 
-## 后果
+## Consequences
 
-- 好处：流水线可讲；与 0033 语言 compiler 词面分离。  
-- 代价：Bus 全强制仍是目标（0030 现况）；模块名未全部改名。  
-- 2026-11-12 评审：接受为**流水线地图**（非实现完成证明）；语言预替换以 0033 为准。
+- Benefit: the pipeline is explainable; terminology is separated from 0033's language compiler.  
+- Cost: a fully mandatory Bus is still a goal (0030 current state); not all module names have been renamed.  
+- 2026-11-12 review: accepted as a **pipeline map** (not proof of implementation completion); language pre-substitution is governed by 0033.

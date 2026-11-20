@@ -1,33 +1,33 @@
-# ADR-0031 三层：Kernel · 受保护服务 · 外部扩展
+# ADR-0031 Three layers: Kernel · protected services · external extensions
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-[`0025`](0025-append-only-log-epov.md)、[`0027`](0027-sql-event-log-profile.md)、[`0028`](0028-fs-graph-sql-subsyntax.md)、[`0030`](0030-kernel-meta-registry.md)。用户钉死分层用语：
+[`0025`](0025-append-only-log-epov.md), [`0027`](0027-sql-event-log-profile.md), [`0028`](0028-fs-graph-sql-subsyntax.md), [`0030`](0030-kernel-meta-registry.md). The user pinned the layering vocabulary:
 
-| 层 | 定义 |
+| Layer | Definition |
 |---|---|
-| **Kernel** | **工作区状态变化的统一控制与验证层** |
-| **FS / SQL** | 两种具有**独立操作语义**、但遵守**统一事件与恢复协议**的**受保护服务** |
-| **外部系统** | **按需接入**的扩展服务 |
+| **Kernel** | **the unified control and validation layer for workspace state changes** |
+| **FS / SQL** | two **protected services** with **independent operation semantics** that nevertheless obey a **unified event and recovery protocol** |
+| **External systems** | extension services **wired in on demand** |
 
-FS 与受限 SQL 能靠 append-only 复现时间状态；表面差在可见性与 bash/SQL 习惯。保护面＝两套安全指令集。外部：**event 必记**；内部 log **按需**。分区注册见 [`0033`](0033-kernel-zones-registry.md)。
+FS and restricted SQL can reproduce temporal state through append-only; the surface difference is visibility and bash/SQL habits. The protection surface = two sets of safe instructions. External: **events must be recorded**; internal log **on demand**. Zone registry see [`0033`](0033-kernel-zones-registry.md).
 
-## 决定
+## Decision
 
-1. **Kernel**：凡工作区状态变化，一律经其**控制**（鉴权模板·HLC·Bus·入流）与**验证**（可逆检测·timetravel/verify）。Log＝append-only，**≠FS**。  
-2. **受保护服务基元＝仅 FS、SQL**（不扩第三*基元*服务，除非另开 ADR）。  
-   - **独立操作语义**：FS＝图 SM+指令替代；SQL＝族门+子语法。  
-   - **统一协议**：状态变更 → instruction（forward/backward）；对外可观察副作用 → event；拒入 → denial；恢复＝按 log 回放/undo。  
-   - **语言 compiler**（`compiler.{rust,go,py,ts}`，0033）＝Protected **适配器**：调用时**预替换**为 FS/SQL 叶子后入同一协议；**不是**第三套世界语义。仅 rust 另挂 `rustc`/`./NAME`；go/py/ts 现状＝落源文件（+可选 SQL）。  
-3. **外部系统**（模型 HTTP、未登记适配器等）：按需接入；**必须**打 `event`（及必要 `denial`）；不强制镜像完整内部 instruction log。  
-4. **覆盖**：FS/SQL 不是「异质保护区」，是同协议下的两服务；异质仅操作语义。
+1. **Kernel**: every workspace state change, without exception, goes through its **control** (auth template · HLC · Bus · into-stream) and **validation** (reversibility check · timetravel/verify). Log = append-only, **≠FS**.  
+2. **Protected service primitives = FS, SQL only** (no third *primitive* service unless a separate ADR is opened).  
+   - **Independent operation semantics**: FS = graph SM + instruction substitution; SQL = family gates + sub-syntax.  
+   - **Unified protocol**: state change → instruction (forward/backward); externally observable side effect → event; refused entry → denial; recovery = replay/undo by log.  
+   - **Language compiler** (`compiler.{rust,go,py,ts}`, 0033) = Protected **adapter**: at call time it **pre-substitutes** into FS/SQL leaves and enters the same protocol; it is **not** a third world semantics. Only rust additionally attaches `rustc`/`./NAME`; go/py/ts currently = drop source files (+ optional SQL).  
+3. **External systems** (model HTTP, unregistered adapters, etc.): wired on demand; **must** emit `event` (and necessary `denial`); not required to mirror the full internal instruction log.  
+4. **Coverage**: FS/SQL are not a "heterogeneous protected zone"; they are two services under the same protocol; heterogeneity is only in operation semantics.
 
-## 后果
+## Consequences
 
-- 好处：三层用语可对外陈述；Kernel 职责清晰；外部按需、成本低；与 0033 无「仅 FS/SQL vs 四 compiler」歧义。  
-- 代价：外部默认无全量内部 log；Bus/HLC 全入流仍是目标态（见 0030 现况注）。  
-- 落点：`src/kernel/` · `machine`/`sql_subset` · `compilers` · model 边车。
+- Benefit: the three-layer vocabulary can be stated externally; Kernel responsibilities are clear; external is on demand and cheap; no "only FS/SQL vs four compilers" ambiguity with 0033.  
+- Cost: external has no full internal log by default; Bus/HLC fully into-stream is still the target state (see state note in 0030).  
+- Landing: `src/kernel/` · `machine`/`sql_subset` · `compilers` · model sidecar.

@@ -72,7 +72,10 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
-        Ok((dir.clone(), Engine::open(&dir)?))
+        Ok((
+            dir.clone(),
+            Engine::open_as(&dir, crate::user::UserId::local())?,
+        ))
     }
 
     fn cleanup(engine: &Engine, dir: &std::path::Path) {

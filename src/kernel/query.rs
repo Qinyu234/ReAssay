@@ -119,7 +119,7 @@ mod tests {
         let seq = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("reassay-kquery-{nanos}-{seq}"));
         fs::create_dir_all(&dir).unwrap();
-        let mut engine = Engine::open(&dir).unwrap();
+        let mut engine = Engine::open_as(&dir, crate::user::UserId::local()).unwrap();
         let state = engine.state_dir().to_path_buf();
         engine
             .execute(StoredEvent::redirect("n.txt", b"keyword-xyz\n".to_vec()))
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn green_every_match_shape_is_found() {
         let dir = temp_log("shapes");
-        let mut engine = Engine::open(&dir).unwrap();
+        let mut engine = Engine::open_as(&dir, crate::user::UserId::local()).unwrap();
         let state = engine.state_dir().to_path_buf();
         engine
             .execute(StoredEvent::redirect("alpha.txt", b"body-needle"))

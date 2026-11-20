@@ -8,9 +8,11 @@ use crate::kernel::{Endpoint, Kernel};
 use crate::monitor::DENIAL;
 use crate::monitor::{replay_internal_state, EventKind, Monitor, ReplayState, INSTRUCTION};
 use crate::objects::ObjectStore;
+use crate::permission;
 use crate::record::Record;
 use crate::sql_exec::ProfileSqlExec;
 use crate::sql_subset::SafeSql;
+use crate::user::{self, UserId};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -21,10 +23,14 @@ pub struct Engine {
     state_root: PathBuf,
     sql: Option<Box<dyn ProfileSqlExec>>,
     kernel: Kernel,
+    /// 唯一权限主体。**由 interface 在每条指令／每次调用时给**；`None` ＝ 没给，
+    /// 此时任何执行都拒（不拿环境变量或全局状态补）。
+    user: Option<UserId>,
 }
 
 impl Engine {
-    pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
+    /// 唯一构造入口：`user_id` 由 interface 在每条指令上给（没有无用户构造）。
+    pub fn open_as(root: impl AsRef<Path>, user: UserId) -> io::Result<Self> {
         let workspace = open_workspace(root)?;
         let state = state_root(workspace.root())?;
         ensure_state_outside(workspace.root(), &state)?;
@@ -37,6 +43,7 @@ impl Engine {
             state_root: state,
             sql: None,
             kernel,
+            user: Some(user),
         })
     }
 
@@ -46,6 +53,7 @@ impl Engine {
     }
 
     pub fn exec_safe_sql(&mut self, stmt: &SafeSql, project_id: Option<&str>) -> io::Result<u64> {
+        self.authorize(user::Action::Write)?;
         self.admit_protected("sql", Endpoint::Sql, "sql/exec", project_id.unwrap_or(""))?;
         match self.sql.as_mut() {
             Some(sql) => sql.exec_safe_sql(stmt, project_id),
@@ -71,7 +79,138 @@ impl Engine {
             state_root,
             sql: None,
             kernel,
+            // 测试里显式给一个用户，走与 interface 相同的路径。
+            user: Some(UserId::local()),
         }
+    }
+
+    /// 换权限主体（同一次进程内演练多个用户；生产入口用 [`Self::open_as`]）。
+    pub fn with_user(mut self, user: UserId) -> Self {
+        self.user = Some(user);
+        self
+    }
+
+    /// 模拟「接口没给 user_id」：只给测试用，生产侧没有这条路径。
+    #[cfg(test)]
+    pub fn without_user(mut self) -> Self {
+        self.user = None;
+        self
+    }
+
+    /// 当前权限主体；没给过就是 `None`。
+    pub fn user(&self) -> Option<&UserId> {
+        self.user.as_ref()
+    }
+
+    /// 唯一权限点。
+    ///
+    /// `user_id` 由 interface 传入（`open_as`／`with_user`）；没传＝拒绝执行，
+    /// 不拿环境变量或进程全局补。判定读 `acl/<user_id>`（权限表＝受保护内容）。
+    pub fn authorize(&self, action: user::Action) -> io::Result<()> {
+        let Some(user) = self.user.as_ref() else {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!(
+                    "user_id required before {}: the interface must pass one per instruction",
+                    action.as_str()
+                ),
+            ));
+        };
+        if permission::allows(&self.workspace, user, action)? {
+            return Ok(());
+        }
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "user {} has no {} right: no acl/{} entry (permission table is protected content)",
+                user.value(),
+                action.as_str(),
+                user.value()
+            ),
+        ))
+    }
+
+    /// `acl/` 是保留路径：只有 kernel 能写。
+    ///
+    /// 否则任何人拿到写权就能给自己加权限（「不可申请」）；这一条先于写权限判定。
+    fn refuse_self_grant(&self, path: &str) -> io::Result<()> {
+        if !permission::is_reserved(path) {
+            return Ok(());
+        }
+        let kernel = self.user.map(|user| user.is_kernel()).unwrap_or(false);
+        if kernel {
+            return Ok(());
+        }
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("acl/ is reserved: {path} can only be written by kernel"),
+        ))
+    }
+
+    /// kernel 发号：`acl/` 里最大 id ＋ 1，从 `1` 起（`0` 保留给 kernel）。
+    ///
+    /// 不发号表：号从**现有权限表**推出来，所以「发到哪」永远是 `fold(chain)` 的结果，
+    /// 链外没有计数器可漂移。跨进程同时发号要靠授权窗口互斥（见 F19 的 ④）。
+    pub fn next_user_id(&self) -> io::Result<u64> {
+        let mut max = 0u64;
+        for path in self.workspace.list()? {
+            let Some(rest) = path.strip_prefix(permission::DIR) else {
+                continue;
+            };
+            let Some(id) = rest
+                .trim_start_matches(['/', '\\'])
+                .split(['/', '\\'])
+                .next()
+            else {
+                continue;
+            };
+            if let Ok(id) = id.parse::<u64>() {
+                max = max.max(id);
+            }
+        }
+        Ok(max.saturating_add(1))
+    }
+
+    /// kernel 发放一个身份：一次普通的受保护写（`acl/<next>`）。
+    ///
+    /// 分配即授权：写进去的权利立刻生效；撤销＝`undo` 这条写，或 [`Self::revoke`]。
+    pub fn grant(&mut self, rights: &[user::Action]) -> io::Result<u64> {
+        let Some(user) = self.user else {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "user_id required before grant",
+            ));
+        };
+        if !user.is_kernel() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("only kernel can grant; user {} cannot apply", user.value()),
+            ));
+        }
+        let id = self.next_user_id()?;
+        let path = permission::path_of(&UserId::new(id));
+        let body: String = rights
+            .iter()
+            .map(|action| format!("{}\n", action.as_str()))
+            .collect();
+        self.execute(StoredEvent::redirect(path, body.into_bytes()))?;
+        Ok(id)
+    }
+
+    /// 把某个身份的权利归零（旧 id 提权后归零＝一次普通的受保护写）。
+    pub fn revoke(&mut self, id: u64) -> io::Result<u64> {
+        let path = permission::path_of(&UserId::new(id));
+        self.execute(StoredEvent::redirect(path, Vec::new()))
+    }
+
+    /// 提权：发新号并给权，然后把旧号归零。
+    ///
+    /// 两条写都是普通 stored event（先发新、后归零），所以「旧 id 立刻归零」在链上
+    /// 是一段可重放、可撤销的序列，不是原地改权限。
+    pub fn promote(&mut self, from: u64, rights: &[user::Action]) -> io::Result<u64> {
+        let id = self.grant(rights)?;
+        self.revoke(from)?;
+        Ok(id)
     }
 
     pub fn workspace(&self) -> &FsWorkspace {
@@ -99,6 +238,13 @@ impl Engine {
 
     /// FS 指令：KindSet 文法门 + Kernel Protected 门 + Bus/HLC，再写世界与 log。
     pub fn execute(&mut self, command: StoredEvent) -> io::Result<u64> {
+        // 权限先于一切：user_id 由 interface 在每条指令上给；`acl/` 只许 kernel 写。
+        self.authorize(user::Action::Write)?;
+        // 权限表的写：先记「开始修改」的时刻，落链时再记「修改完成」——两者之间是授权窗口。
+        let begin = permission::is_reserved(command.path()).then(|| self.kernel.hlc.tick());
+        if let Err(error) = self.refuse_self_grant(command.path()) {
+            return Err(self.deny(command.path(), error));
+        }
         self.admit_protected("fs", Endpoint::Fs, "instruction/execute", command.path())?;
         if let Err(error) = self.kinds.admits(&command) {
             return Err(self.deny(command.path(), error));
@@ -111,7 +257,15 @@ impl Engine {
         if let Err(error) = self.apply_command(&command) {
             return Err(self.deny(command.path(), error));
         }
-        match self.monitor.instruction(&command, &inverse) {
+        let executor = self
+            .user
+            .expect("authorize() above guarantees a user_id")
+            .value();
+        let finish = self.kernel.hlc.tick();
+        match self
+            .monitor
+            .instruction(executor, &finish, begin.as_ref(), &command, &inverse)
+        {
             Ok(seq) => Ok(seq),
             Err(error) => {
                 let _ = self.apply_command(&inverse);
@@ -203,7 +357,8 @@ impl Engine {
             | StoredEvent::RedirectAppend { path: dst, .. }
             | StoredEvent::SedSubst { path: dst, .. }
             | StoredEvent::SedInsert { path: dst, .. }
-            | StoredEvent::SedDelete { path: dst, .. } => {
+            | StoredEvent::SedDelete { path: dst, .. }
+            | StoredEvent::Restore { path: dst, .. } => {
                 if let Ok(bytes) = self.workspace.read_bytes(dst) {
                     self.objects().put_and_bind(dst, &bytes)?;
                 }
@@ -217,6 +372,7 @@ impl Engine {
     }
 
     pub fn undo(&mut self, seq: u64) -> io::Result<u64> {
+        self.authorize(user::Action::Undo)?;
         let record = self
             .monitor
             .record(seq)?
@@ -227,12 +383,15 @@ impl Engine {
     }
 
     pub fn event(&mut self, kind: EventKind, contract: &str, payload: &str) -> io::Result<u64> {
-        self.monitor.event(kind, contract, payload)
+        let stamp = self.kernel.hlc.tick();
+        self.monitor
+            .event(kind, contract, &format!("{}\t{}", stamp.wire(), payload))
     }
 
     /// 拒绝对外调用等写入 denial 流（ADR-0025）；不静默丢弃。
     pub fn record_denial(&mut self, attempt: &str, reason: &str) -> io::Result<u64> {
-        self.monitor.denial(attempt, reason)
+        let stamp = self.kernel.hlc.tick();
+        self.monitor.denial(&stamp, attempt, reason)
     }
 
     pub fn verify(&self) -> io::Result<ReplayState> {
@@ -258,7 +417,8 @@ impl Engine {
     }
 
     fn deny(&mut self, attempt: &str, error: io::Error) -> io::Error {
-        match self.monitor.denial(attempt, &error.to_string()) {
+        let stamp = self.kernel.hlc.tick();
+        match self.monitor.denial(&stamp, attempt, &error.to_string()) {
             Ok(seq) => io::Error::new(error.kind(), format!("denied at {seq}: {error}")),
             Err(record_error) => record_error,
         }
@@ -326,6 +486,20 @@ mod tests {
         let workspace = FsWorkspace::open(dir).unwrap();
         let monitor = Monitor::open(state).unwrap();
         Engine::with_kinds(workspace, kinds, monitor, state.to_path_buf())
+    }
+
+    /// 接口没给 `user_id` 就不执行：内核不拿环境变量或全局状态补。
+    #[test]
+    fn red_execute_without_interface_user_is_refused() {
+        let (dir, state) = temp_dirs();
+        let mut bare = engine(&dir, &state, KindSet::standard()).without_user();
+        let refused = bare
+            .execute(StoredEvent::redirect("a.txt", b"x".to_vec()))
+            .expect_err("no user_id means no execution");
+        assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+        assert!(refused.to_string().contains("user_id required"));
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&state).unwrap();
     }
 
     /// 构建产物**不豁免**：`target/` 也是世界的一部分，写入照常入链，
@@ -515,7 +689,7 @@ mod tests {
         let state = state_root(workspace.root()).unwrap();
         assert!(!state.starts_with(workspace.root()));
         assert!(ensure_state_outside(workspace.root(), &workspace.root().join("state")).is_err());
-        let engine = Engine::open(&dir).unwrap();
+        let engine = Engine::open_as(&dir, crate::user::UserId::local()).unwrap();
         assert!(engine.records().unwrap().is_empty());
         assert!(engine.verify().unwrap().matched);
         fs::remove_dir_all(dir).unwrap();

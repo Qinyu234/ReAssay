@@ -1,9 +1,9 @@
-# data/fs/tools — MCP 工具描述（FS 树内）
+# data/fs/tools — MCP tool descriptions (inside the FS tree)
 
-- `base/`：预置工具（入库）
-- `append/`：本地/实验追加或同名覆盖（可 gitignore 部分文件）
+- `base/`: preset tools (committed)
+- `append/`: local/experimental additions or same-name overrides (some files may be gitignored)
 
-加载顺序：`base` → `append`（同名后者覆盖）。`x-reassay.bash` 代入后走 FS 图 SM 或 `sql` 子语法。
+Load order: `base` → `append` (the later one overrides on the same name). After substitution, `x-reassay.bash` goes through the FS graph SM or the `sql` sub-grammar.
 
 ```bash
 cargo run -p reassay-model -- tools-list

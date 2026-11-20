@@ -21,7 +21,9 @@ fn main() {
 
 fn run() -> io::Result<()> {
     reassay_model::envfile::load_dotenv()?;
-    let args: Vec<String> = env::args().collect();
+    let mut args: Vec<String> = env::args().collect();
+    // user_id 是接口参数（与主 CLI 同一口径）：调用方给，缺省由接口取 local。
+    let user = take_user(&mut args)?;
     match args.as_slice() {
         [_, cmd] if cmd == "pricing-sync" => {
             let report = pricing::sync_default()?;
@@ -95,14 +97,14 @@ fn run() -> io::Result<()> {
             let budget = budget_text
                 .parse()
                 .map_err(|_| invalid("budget micro-usd"))?;
-            let user = fs::read_to_string(user_path)?;
+            let user_body = fs::read_to_string(user_path)?;
             let model = if model_text == "auto" {
                 ModelSelect::Auto
             } else {
                 ModelSelect::Id(model_text.clone())
             };
-            let mut engine = Engine::open(root)?;
-            let mut req = RoundRequest::new(dialogue.clone(), user, budget);
+            let mut engine = Engine::open_as(root, user.clone())?;
+            let mut req = RoundRequest::new(dialogue.clone(), user_body, budget);
             req.model = model;
             req.endpoint = env_endpoint();
             req.source = env_source();
@@ -146,6 +148,54 @@ fn run() -> io::Result<()> {
             );
             Ok(())
         }
+        [_, cmd, root, dialogue, prompt_path, budget_text, model_text, rounds_text]
+            if cmd == "agent" =>
+        {
+            let budget = budget_text
+                .parse()
+                .map_err(|_| invalid("budget micro-usd"))?;
+            let max_rounds: u32 = rounds_text.parse().map_err(|_| invalid("max_rounds"))?;
+            let prompt = fs::read_to_string(prompt_path)?;
+            let model = if model_text == "auto" {
+                ModelSelect::Auto
+            } else {
+                ModelSelect::Id(model_text.clone())
+            };
+            let mut engine = Engine::open_as(root, user.clone())?;
+            let mut req = RoundRequest::new(dialogue.clone(), String::new(), budget);
+            req.model = model;
+            req.endpoint = env_endpoint();
+            req.source = env_source();
+            req.region = env_region();
+            req.order = env_order();
+            req.score_limit = env_score_limit();
+            let mut agent_req = reassay_model::agent::AgentRequest::new(req, prompt);
+            agent_req.max_rounds = max_rounds;
+            let dry = env::var("REASSAY_DRY").is_ok();
+            let outcome = if dry {
+                reassay_model::agent::run_agent(&mut engine, &DryRun, &agent_req)?
+            } else {
+                reassay_model::agent::run_agent(&mut engine, &HttpCompleter::default(), &agent_req)?
+            };
+            for (index, round) in outcome.rounds.iter().enumerate() {
+                println!(
+                    "round={}\tmodel={}\tdialogue_choice={:?}\tprefix={:?}\tcost_micro_usd={}",
+                    index + 1,
+                    round.model_id,
+                    round.dialogue_choice,
+                    round.prefix,
+                    round.estimated_cost_micro_usd
+                );
+                for item in &round.round.executed {
+                    println!("executed={item}");
+                }
+            }
+            for item in &outcome.todo {
+                println!("todo={item}");
+            }
+            println!("rounds={}\tstop={:?}", outcome.rounds.len(), outcome.stop);
+            Ok(())
+        }
         [_, cmd] if cmd == "tools-list" => {
             let tools = mcp_tools::load_layered(mcp_tools::default_tools_root())?;
             println!(
@@ -161,7 +211,7 @@ fn run() -> io::Result<()> {
             })?;
             let arguments: serde_json::Value = serde_json::from_str(args_json)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
-            let mut engine = Engine::open(root)?;
+            let mut engine = Engine::open_as(root, user.clone())?;
             let result = mcp_tools::call(&mut engine, &Caps::default_open(), tool, &arguments)?;
             println!(
                 "{}",
@@ -174,7 +224,8 @@ fn run() -> io::Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: reassay-model pricing-sync\n       reassay-model catalog\n       reassay-model match <input_tokens> <output_tokens> <budget_micro_usd>\n       reassay-model complete-dry <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model complete <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model tools-list\n       reassay-model tools-call <root> <tool> '<json-args>'\nenv: REASSAY_SOURCE=lab|platform  REASSAY_REGION=us|cn|global  REASSAY_ENDPOINT=<id>  REASSAY_REPLAY=1\npricing: data/model/pricing (AICostBudget CC BY 4.0 feed → sqlite; inference only)"
+                "usage: reassay-model pricing-sync\n       reassay-model catalog\n       reassay-model match <input_tokens> <output_tokens> <budget_micro_usd>\n       reassay-model complete-dry <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>\n       reassay-model complete <root> <dialogue> <user.txt> <budget_micro_usd> <auto|model-id>
+       reassay-model agent <root> <dialogue> <prompt.txt> <budget_micro_usd> <auto|model-id> <max_rounds>\n       reassay-model tools-list\n       reassay-model tools-call <root> <tool> '<json-args>'\nenv: REASSAY_SOURCE=lab|platform  REASSAY_REGION=us|cn|global  REASSAY_ENDPOINT=<id>  REASSAY_REPLAY=1\npricing: data/model/pricing (AICostBudget CC BY 4.0 feed → sqlite; inference only)"
             );
             process::exit(2);
         }
@@ -220,4 +271,33 @@ fn invalid(message: &'static str) -> io::Error {
 
 fn invalid_dyn(error: io::Error) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
+}
+/// 取出 `--user <id>`／`--user=<id>`；缺省＝接口给 `local`。
+fn take_user(args: &mut Vec<String>) -> io::Result<reassay::user::UserId> {
+    let mut value: Option<String> = None;
+    let mut kept: Vec<String> = Vec::with_capacity(args.len());
+    let mut at = 0;
+    while at < args.len() {
+        let arg = &args[at];
+        if arg == "--user" {
+            let next = args.get(at + 1).cloned().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "--user needs a value")
+            })?;
+            value = Some(next);
+            at += 2;
+            continue;
+        }
+        if let Some(rest) = arg.strip_prefix("--user=") {
+            value = Some(rest.to_string());
+            at += 1;
+            continue;
+        }
+        kept.push(arg.clone());
+        at += 1;
+    }
+    *args = kept;
+    match value {
+        Some(value) => reassay::user::UserId::parse(&value),
+        None => Ok(reassay::user::UserId::local()),
+    }
 }

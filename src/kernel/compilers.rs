@@ -135,7 +135,10 @@ pub fn pre_substitute(
             bash.push_str(&format!("rustc {filename}\n"));
             if run {
                 let stem = filename.strip_suffix(".rs").unwrap_or(filename).to_string();
-                steps.push(Step::Run { name: stem.clone() });
+                steps.push(Step::Run {
+                    name: stem.clone(),
+                    args: Vec::new(),
+                });
                 bash.push_str(&format!("./{stem}\n"));
             }
         }
@@ -156,7 +159,10 @@ pub fn pre_substitute(
             });
             bash.push_str(&format!("go build -o {out} .\n"));
             if run {
-                steps.push(Step::Run { name: stem.clone() });
+                steps.push(Step::Run {
+                    name: stem.clone(),
+                    args: Vec::new(),
+                });
                 bash.push_str(&format!("./{stem}\n"));
             }
         }
@@ -278,7 +284,7 @@ mod tests {
             }
             other => panic!("expected a go build step, got {other:?}"),
         }
-        assert!(matches!(&p.steps[2], Step::Run { name } if name == "m"));
+        assert!(matches!(&p.steps[2], Step::Run { name, .. } if name == "m"));
         assert!(p.bash_surface.contains("go build -o m"));
         assert!(p.external_run.is_none());
     }

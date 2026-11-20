@@ -1,31 +1,30 @@
-# 调研：PenguinHarness（参考，不入库）
+# Research: PenguinHarness (reference, not committed)
 
-更新 2026-11-12。一手：[penguin-harness](https://github.com/Prism-Shadow/penguin-harness)（Apache-2.0）、[架构](https://penguin.ooo/docs/architecture/)。  
-按 0015：只借契约形状；不搬 TS / Electron。
+Updated 2026-11-12. Primary: [penguin-harness](https://github.com/Prism-Shadow/penguin-harness) (Apache-2.0), [architecture](https://penguin.ooo/docs/architecture/).  
+Borrow scope for this reference is [`0015`](../adr/0015-build-or-reuse.md)'s (contract shapes only, no TS / Electron port); this page records what was observed.
 
-## 要点
+## Key points
 
-本地 agent harness：模型固定，演进 prompts/Skills/tools。面＝CLI+Web+Electron+SDK。叙事＝RSI（多 toolkit 同跑记分）。
+Local agent harness: fixed model, evolving prompts/Skills/tools. Surfaces = CLI+Web+Electron+SDK. Narrative = RSI (multiple toolkits run side by side and scored).
 
-| 层 | 职责 |
+| Layer | Responsibility |
 |---|---|
-| CLI/Web | 纯渲染；HTTP + AMSP/SSE |
-| Server | Human 边界；**非** Trace 真相 |
-| core | ReAct 编排三接口 |
-| `~/.penguin/data` | 状态 + **append-only Trace JSONL** |
+| CLI/Web | Pure rendering; HTTP + AMSP/SSE |
+| Server | Human boundary; **not** the Trace source of truth |
+| core | ReAct orchestration, three interfaces |
+| `~/.penguin/data` | State + **append-only Trace JSONL** |
 
-三界：Human · LLM · Environment。错误变入流消息。工具逐步审批。进化只动可编辑文件态。
+Three realms: Human · LLM · Environment. Errors become in-stream messages. Tools are approved step by step. Evolution only touches editable file state.
 
-## 对照 ReAssay
+## Against ReAssay
 
-| | Penguin | ReAssay | 0015 |
+| | Penguin | ReAssay | ADR |
 |---|---|---|---|
-| 真相链 | Trace JSONL | Monitor jsonl/SQL + hash 链 | REUSE 形状；不搬 AMSP |
-| 可逆 | 快照 tar | 正逆指令 + checkpoint | BUILD＝两臂首差 |
-| 桌面 | Electron | **Tauri**（STOP Electron） | 借「面纯渲染」 |
-| 栈 | TS | Rust（0006） | 单向字段/流程 |
+| Chain of truth | Trace JSONL | Monitor jsonl/SQL + hash chain | [`0015`](../adr/0015-build-or-reuse.md) (REUSE) |
+| Reversible | Snapshot tar | Forward and inverse instructions + checkpoint | [`0015`](../adr/0015-build-or-reuse.md) (BUILD) · [`0014`](../adr/0014-two-arm-trial-slice.md) |
+| Desktop | Electron | **Tauri** (Electron STOP) | [`0015`](../adr/0015-build-or-reuse.md) STOP list |
+| Stack | TS | Rust | [`0006`](../adr/0006-rust.md) |
 
-**可借**：Trace＝恢复源；逐步审批；错误入流；三分界；进化不动 harness 核。  
-**STOP**：Electron、整仓 SDK、AMSP/MMSP 第二协议、RSI 全家桶、多用户 Server 核心交付。
+Observed shapes relevant to that ADR: Trace = recovery source; step-by-step approval; errors enter the stream; the three realms; evolution leaves the harness core alone. The borrow / STOP verdict for each is [`0015`](../adr/0015-build-or-reuse.md)'s Decision section, not this page's.
 
-一手文档级；未克隆入库。
+Primary-document level; not cloned into the repo.

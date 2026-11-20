@@ -1,5 +1,6 @@
 use crate::fs_workspace::FsWorkspace;
 use crate::instruction::{decode_pair, encode_pair, StoredEvent};
+use crate::kernel::hlc::HlcStamp;
 use crate::record::{escape_field, unescape_field, Record, RecordStore};
 use std::collections::BTreeMap;
 use std::io;
@@ -51,9 +52,31 @@ impl Monitor {
         })
     }
 
-    pub fn instruction(&mut self, forward: &StoredEvent, inverse: &StoredEvent) -> io::Result<u64> {
-        self.store
-            .append(INSTRUCTION, &encode_pair(forward, inverse))
+    /// 落一条指令记录：HLC 戳、执行者 `user_id`、正逆对一起入链。
+    ///
+    /// `finish` 是落链时刻；`begin` 只有权限表（`acl/*`）的写才给——它是「开始修改」
+    /// 的时刻，两者之间就是授权窗口。
+    pub fn instruction(
+        &mut self,
+        user_id: u64,
+        finish: &HlcStamp,
+        begin: Option<&HlcStamp>,
+        forward: &StoredEvent,
+        inverse: &StoredEvent,
+    ) -> io::Result<u64> {
+        let begin = begin
+            .map(|stamp| format!("\tt0={}", stamp.wire()))
+            .unwrap_or_default();
+        self.store.append(
+            INSTRUCTION,
+            &format!(
+                "{}{}\tu{}\u{1f}{}",
+                finish.wire(),
+                begin,
+                user_id,
+                encode_pair(forward, inverse)
+            ),
+        )
     }
 
     pub fn event(&mut self, kind: EventKind, contract: &str, payload: &str) -> io::Result<u64> {
@@ -68,10 +91,15 @@ impl Monitor {
         )
     }
 
-    pub fn denial(&mut self, attempt: &str, reason: &str) -> io::Result<u64> {
+    pub fn denial(&mut self, stamp: &HlcStamp, attempt: &str, reason: &str) -> io::Result<u64> {
         self.store.append(
             DENIAL,
-            &format!("{}\t{}", escape_field(attempt), escape_field(reason)),
+            &format!(
+                "{}\t{}\t{}",
+                stamp.wire(),
+                escape_field(attempt),
+                escape_field(reason)
+            ),
         )
     }
 
@@ -207,10 +235,16 @@ pub fn parse_event(value: &str) -> io::Result<(EventKind, String, String)> {
     if fields.len() != 3 {
         return Err(invalid("invalid event record"));
     }
+    let payload = unescape_field(fields[2])?;
+    // Payload 的形状是 `<hlc>\t<body>`；HLC 是记录元信息，不混进 body。
+    let payload = match payload.split_once('\t') {
+        Some((stamp, body)) if stamp.starts_with("hlc=") => body.to_string(),
+        _ => payload,
+    };
     Ok((
         EventKind::parse(fields[0])?,
         unescape_field(fields[1])?,
-        unescape_field(fields[2])?,
+        payload,
     ))
 }
 
@@ -306,6 +340,18 @@ fn apply_in_memory(
             world.insert(path.clone(), next);
             Ok(())
         }
+        StoredEvent::Restore {
+            path,
+            pre,
+            post,
+            anchor,
+            hint,
+        } => {
+            let prior = world.get(path).cloned().unwrap_or_default();
+            let next = crate::instruction::restore_bytes(&prior, pre, post, anchor, *hint)?;
+            world.insert(path.clone(), next);
+            Ok(())
+        }
     }
 }
 
@@ -351,7 +397,15 @@ mod tests {
         let command = StoredEvent::redirect("a.txt", b"one".to_vec());
         let inverse = command.inverse(&workspace).unwrap();
         command.apply(&workspace).unwrap();
-        monitor.instruction(&command, &inverse).unwrap();
+        monitor
+            .instruction(
+                crate::user::UserId::KERNEL,
+                &crate::kernel::hlc::HlcHub::new("t").tick(),
+                None,
+                &command,
+                &inverse,
+            )
+            .unwrap();
         assert!(replay_internal_state(&monitor, &workspace).unwrap().matched);
         workspace.write("a.txt", "tampered").unwrap();
         assert!(!replay_internal_state(&monitor, &workspace).unwrap().matched);
@@ -375,7 +429,15 @@ mod tests {
         let command = StoredEvent::redirect("a.txt", b"one".to_vec());
         let inverse = command.inverse(&workspace).unwrap();
         command.apply(&workspace).unwrap();
-        monitor.instruction(&command, &inverse).unwrap();
+        monitor
+            .instruction(
+                crate::user::UserId::KERNEL,
+                &crate::kernel::hlc::HlcHub::new("t").tick(),
+                None,
+                &command,
+                &inverse,
+            )
+            .unwrap();
 
         let replayed = replay_internal_state(&monitor, &workspace).unwrap();
         assert!(replayed.matched);

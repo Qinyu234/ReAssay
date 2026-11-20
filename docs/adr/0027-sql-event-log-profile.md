@@ -1,39 +1,39 @@
-# ADR-0027 SQL 事件库 + profile + 可回退 SQL 子集
+# ADR-0027 SQL event store + profile + revertible SQL subset
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-G2/G3、[`0019`](0019-event-instruction-stream.md)、[`0025`](0025-append-only-log-epov.md)。用户空间须像常见 agent：`user/projects/<名>`、`user/profile/`。事件 / 指令 / forward·backward 强关联，落**一条**可 JSON 的长日志。**SQLite 与 PostgreSQL 是预先注册的数据库后端**——地位同已采用的 Filesystem：不是“必须处处上 SQL”，而是系统已登记、可挂接的实现，与 FS 并列可选。指令侧若任意 DDL/无键删除，则任意事件回退不可证。
+G2/G3, [`0019`](0019-event-instruction-stream.md), [`0025`](0025-append-only-log-epov.md). The user space must look like a common agent: `user/projects/<名>`, `user/profile/`. Events / instructions / forward·backward are strongly associated and land in **one** JSON-capable long log. **SQLite and PostgreSQL are pre-registered database backends** — the same standing as the already-adopted Filesystem: not "SQL must be used everywhere", but implementations the system has already registered and can attach, selectable alongside FS. If the instruction side allowed arbitrary DDL/keyless deletes, arbitrary event rollback could not be proven.
 
-## 决定
+## Decision
 
-1. **用户树（运行期，不入库）**  
-   - **账户布局（现码主路径）**：`user/accounts/<id>/profile/` · `user/accounts/<id>/projects/<名>/`（Euler6 / UI / `account.rs`）。  
-   - **扁平投影（`user_layout`）**：亦可直接开 `user/profile/` + `user/projects/<id>/`（无账户前缀的便利根）。  
-   - 权威 profile 行在已挂接的 SQL 库；目录可有导出文件。
-2. **复原脊梁**＝同一 append-only 表 `log_record(seq, kind, project_id, body_json)`；`kind∈{instruction,event,denial}`。instruction 的 `body_json` 含 `forward`+`inverse`（FS 命令或 **安全 SQL 对**）。禁止用户 SQL **改** `log_*`。**读 log**＝DQL 现场组装（`SELECT … FROM log_record WHERE …`），不设预设查询场景。jsonl 仍可作未挂库时的兼容落盘。
-3. **预注册后端**：Filesystem（已采用）· **SQLite** · **PostgreSQL**。后两者同构 schema（JSON＝TEXT/JSONB）。部署择一挂接，不强制双开。核心零依赖只定子集；执行在 `reassay-sql`。
-4. **先按族分类，再谈回退**（`SqlFamily`）：  
+1. **User tree (runtime, not in the database)**  
+   - **Account layout (current code main path)**: `user/accounts/<id>/profile/` · `user/accounts/<id>/projects/<名>/` (Euler6 / UI / `account.rs`).  
+   - **Flat projection (`user_layout`)**: `user/profile/` + `user/projects/<id>/` may also be opened directly (a convenience root without the account prefix).  
+   - The authoritative profile row is in the attached SQL database; the directory may hold an export file.
+2. **Reconstruction backbone** = the same append-only table `log_record(seq, kind, project_id, body_json)`; `kind∈{instruction,event,denial}`. An instruction's `body_json` holds `forward`+`inverse` (FS commands or a **safe SQL pair**). User SQL is forbidden to **modify** `log_*`. **Reading the log** = assemble DQL on the spot (`SELECT … FROM log_record WHERE …`); no preset query scenarios. jsonl can still serve as compatible on-disk storage when no database is attached.
+3. **Pre-registered backends**: Filesystem (adopted) · **SQLite** · **PostgreSQL**. The latter two share an isomorphic schema (JSON = TEXT/JSONB). Deployment picks one to attach; dual-open is not mandatory. The zero-dependency core only defines the subset; execution is in `reassay-sql`.
+4. **Classify by family first, then talk about rollback** (`SqlFamily`):  
 
-   | 族 | 例 | agent 回退门 |
+   | Family | Example | Agent rollback gate |
    |---|---|---|
-   | **DML** | INSERT/UPDATE/DELETE | 可 instruction；须 inverse（现行唯一放开） |
-   | **DQL** | SELECT… | 只读；不进 instruction |
-   | **DDL** | CREATE/ALTER/DROP… | agent 拒；仅迁移通道（不假装可任意 rewind） |
-   | **DCL** | GRANT/REVOKE | agent 拒；权限＝Gate2 预设角色（pgsql 等），zero-trust 仍过 Gate1 |
+   | **DML** | INSERT/UPDATE/DELETE | may be an instruction; an inverse is required (currently the only opened one) |
+   | **DQL** | SELECT… | read-only; does not enter instructions |
+   | **DDL** | CREATE/ALTER/DROP… | rejected by the agent; migration channel only (no pretending arbitrary rewind) |
+   | **DCL** | GRANT/REVOKE | rejected by the agent; permissions = Gate2 preset roles (pgsql etc.), zero-trust still passes Gate1 |
 
-5. **DML 子语法**（与 FS 图 SM 分派，见 [`0028`](0028-fs-graph-sql-subsyntax.md)）  
-   - 表白名单：`profile_meta`、`profile_trait`。  
-   - `INSERT … VALUES`；`UPDATE/DELETE … WHERE <pk>=<字面量>`。  
-   - 禁：多语句、JOIN、子查询、`OR`/`IN`、改 `log_*`。  
-   - 执行前合成 inverse；回退＝inverse，不重放外效应。  
-   - 可追溯性：以官方审计承诺 + 实测矩阵为准（如 PG 核心 GRANT≠审计日志；pgAudit 需另开），不默认「DELETE 不可追溯」。
-6. **双关 zero-trust**：Gate1＝族分类+子语法；Gate2＝预注册库角色/authorizer。缺一不可。
-7. **Capability**：`sql`＝上表；不是任意 SQL / 未注册引擎。
+5. **DML sub-syntax** (dispatched separately from the FS graph SM, see [`0028`](0028-fs-graph-sql-subsyntax.md))  
+   - Table allowlist: `profile_meta`, `profile_trait`.  
+   - `INSERT … VALUES`; `UPDATE/DELETE … WHERE <pk>=<字面量>`.  
+   - Forbidden: multiple statements, JOIN, subqueries, `OR`/`IN`, modifying `log_*`.  
+   - Synthesize the inverse before execution; rollback = inverse, with no re-enacting of external effects.  
+   - Traceability: governed by official audit commitments + a measured matrix (e.g. PG core GRANT ≠ audit log; pgAudit must be enabled separately); do not default to "DELETE is untraceable".
+6. **Double zero-trust**: Gate1 = family classification + sub-syntax; Gate2 = pre-registered database roles/authorizer. Neither may be missing.
+7. **Capability**: `sql` = the table above; not arbitrary SQL / unregistered engines.
 
-## 后果
+## Consequences
 
-- 好处：族一门；DML 可回溯路径清晰；DDL/DCL 不混进 rewind。  
-- 代价：DDL 迁移另通道；表达力窄。  
-- 覆盖：废止「sql 永拒」；未挂库时 jsonl/FS 仍可用。
+- Benefit: one gate per family; DML's traceable path is clear; DDL/DCL do not mix into rewind.  
+- Cost: DDL migration is a separate channel; expressiveness is narrow.  
+- Coverage: abolishes "sql always rejected"; without an attached database, jsonl/FS remain usable.

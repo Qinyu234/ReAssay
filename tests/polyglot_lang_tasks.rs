@@ -24,7 +24,10 @@ fn temp_engine(tag: &str) -> (PathBuf, Engine) {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    (dir.clone(), Engine::open(&dir).unwrap())
+    (
+        dir.clone(),
+        Engine::open_as(&dir, reassay::user::UserId::local()).unwrap(),
+    )
 }
 
 fn cleanup(dir: &Path, engine: &Engine) {
@@ -59,12 +62,25 @@ fn load_fixtures(engine: &mut Engine) {
     }
 }
 
-fn has(cmd: &str) -> bool {
-    std::process::Command::new(cmd)
-        .arg("--version")
+/// 工具链探针：**每个工具问它自己的版本动词**。
+///
+/// 旧探针一律发 `--version`，可 `go --version` 不是 go 的写法（退出 2），
+/// 于是在装了 go 的机器上也判成「缺工具链」——测试绿着，Go 那两格从没跑过。
+fn has(program: &str, version_args: &[&str]) -> bool {
+    std::process::Command::new(program)
+        .args(version_args)
+        .stdin(std::process::Stdio::null())
         .output()
-        .map(|o| o.status.success())
+        .map(|out| out.status.success())
         .unwrap_or(false)
+}
+
+/// 真解释器才算：Windows 的 `python.exe` 应用商店存根会「成功」返回吗？不会——
+/// 它退 9009，所以这里问一句真代码能否执行。
+fn python() -> Option<&'static str> {
+    ["python", "python3", "py"]
+        .into_iter()
+        .find(|program| has(program, &["-c", "import sys"]))
 }
 
 fn refused(log: &[String]) -> bool {
@@ -77,11 +93,11 @@ fn green_fixtures_loaded_and_tools_admitted() {
     load_fixtures(&mut engine);
 
     for path in [
-        "py/sweet/train.py",
+        "py/sweet/risk.py",
         "py/agent/tools.py",
         "go/sweet/main.go",
         "go/agent/main.go",
-        "ts/sweet/ui.js",
+        "ts/sweet/view.js",
         "ts/agent/tools.js",
         "rs/sweet/main.rs",
         "rs/agent/tools.rs",
@@ -94,10 +110,10 @@ fn green_fixtures_loaded_and_tools_admitted() {
         );
     }
 
-    classify_python(&["python".into(), "py/sweet/train.py".into()]).unwrap();
+    classify_python(&["python".into(), "py/sweet/risk.py".into()]).unwrap();
     classify_python(&["python".into(), "py/agent/tools.py".into()]).unwrap();
     classify_go(&["run".into(), ".".into()]).unwrap();
-    classify_node(&["node".into(), "ts/sweet/ui.js".into()]).unwrap();
+    classify_node(&["node".into(), "ts/sweet/view.js".into()]).unwrap();
     classify_node(&["node".into(), "ts/agent/tools.js".into()]).unwrap();
     Tool::Cargo.admit(&["build".into()]).unwrap();
     classify_java(&["javac".into(), "jvm/sweet/Main.java".into()]).unwrap();
@@ -116,11 +132,10 @@ fn green_sweet_and_agent_smoke_when_toolchain_present() {
     let caps = Caps::with(vec![Capability::Fs, Capability::Exec, Capability::Rust]);
 
     // —— Python —— //
-    if has("python") || has("python3") {
-        let py = if has("python") { "python" } else { "python3" };
-        let sweet = run_script(&mut engine, &caps, &format!("{py} py/sweet/train.py\n")).unwrap();
+    if let Some(py) = python() {
+        let sweet = run_script(&mut engine, &caps, &format!("{py} py/sweet/risk.py\n")).unwrap();
         assert!(
-            sweet.log.iter().any(|l| l.contains("w=")),
+            sweet.log.iter().any(|l| l.contains("acc=0.90")),
             "{:?}",
             sweet.log
         );
@@ -147,10 +162,10 @@ fn green_sweet_and_agent_smoke_when_toolchain_present() {
     }
 
     // —— Node / TS 甜点（js）—— //
-    if has("node") {
-        let sweet = run_script(&mut engine, &caps, "node ts/sweet/ui.js\n").unwrap();
+    if has("node", &["--version"]) {
+        let sweet = run_script(&mut engine, &caps, "node ts/sweet/view.js\n").unwrap();
         assert!(
-            sweet.log.iter().any(|l| l.contains("<main>")),
+            sweet.log.iter().any(|l| l.contains("patch=insert")),
             "{:?}",
             sweet.log
         );
@@ -168,10 +183,10 @@ fn green_sweet_and_agent_smoke_when_toolchain_present() {
     }
 
     // —— Go —— //
-    if has("go") {
+    if has("go", &["version"]) {
         let sweet = run_script(&mut engine, &caps, "cd go/sweet\ngo run .\ncd ../..\n").unwrap();
         assert!(
-            sweet.ok || sweet.log.iter().any(|l| l.contains("status=200")),
+            sweet.ok || sweet.log.iter().any(|l| l.contains("deadline=504")),
             "{:?}",
             sweet.log
         );
@@ -189,17 +204,17 @@ fn green_sweet_and_agent_smoke_when_toolchain_present() {
     }
 
     // —— Rustc —— //
-    if has("rustc") {
-        let sweet = run_script(&mut engine, &caps, "rustc rs/sweet/main.rs\n").unwrap();
+    if has("rustc", &["--version"]) {
+        let sweet = run_script(&mut engine, &caps, "rustc rs/sweet/main.rs\n./main\n").unwrap();
         assert!(
-            !sweet.log.iter().any(|l| l.contains("Unsupported")),
+            sweet.log.iter().any(|l| l.contains("frames=8")),
             "{:?}",
             sweet.log
         );
     }
 
     // —— Java —— //
-    if has("javac") && has("java") {
+    if has("javac", &["-version"]) && has("java", &["-version"]) {
         let sweet = run_script(
             &mut engine,
             &caps,
@@ -207,7 +222,7 @@ fn green_sweet_and_agent_smoke_when_toolchain_present() {
         )
         .unwrap();
         assert!(
-            sweet.ok || sweet.log.iter().any(|l| l.contains("Hello")),
+            sweet.ok || sweet.log.iter().any(|l| l.contains("paths_equal=true")),
             "{:?}",
             sweet.log
         );

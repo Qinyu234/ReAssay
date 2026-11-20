@@ -1,15 +1,15 @@
-# ADR-0024 挂接物分类（四类 / Port）
+# ADR-0024 Attachment classification (four kinds / Port)
 
-状态：rejected
+Status: rejected
 
-## 背景
+## Context
 
-依据：G2 / G3、Non-goal 5。曾直觉提出四类注册实体（中间件 / 监听器 / 发信器 / 双流动实体），或压成 Port；备选照抄现有 `Monitor`+`Registry`+`Caps`+三块。
+Basis: G2 / G3, Non-goal 5. An intuition once proposed four registered entity kinds (middleware / listener / sender / two-stream entity), or compressing them into Port; the alternative was to copy the existing `Monitor`+`Registry`+`Caps`+three blocks.
 
-## 决定
+## Decision
 
-**不采用**四类或 Port 作为内核注册轴心。本质已裁定为 append-only log 的 **Equivalence / Permission / Ordering / Verification**（[`0025-append-only-log-epov.md`](0025-append-only-log-epov.md)）。继续沿用现有流与能力门；产品三块仍是模块/边车，不是新实体种类。
+**Do not adopt** the four kinds or Port as the kernel registration axis. The essence has been ruled to be the **Equivalence / Permission / Ordering / Verification** of the append-only log ([`0025-append-only-log-epov.md`](0025-append-only-log-epov.md)). Continue using the existing stream and capability gates; the product's three blocks remain modules/sidecars, not a new entity kind.
 
-## 后果
+## Consequences
 
-- 避免叠床架屋；讨论素材保留在本篇历史中。
+- Avoids redundant layering; the discussion material is preserved in this document's history.

@@ -1,32 +1,32 @@
-# ADR-0032 复用边界：YoloFS · DB WAL · FS 快照 · OS sandbox
+# ADR-0032 Reuse boundaries: YoloFS · DB WAL · FS snapshots · OS sandbox
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-0015（REUSE/BUILD）、0030–0031。调查四类既有机制与 ReAssay 三层（Kernel 控制验证 · FS/SQL 受保护服务 · 外部按需）的**复用边界**——能借什么、不能替什么。依据：YoloFS 公开材料（[站点](https://yolofs.github.io/)、[论文](https://arxiv.org/html/2604.13536)）；PostgreSQL WAL / 事件源实践；ZFS·Btrfs·APFS 快照文档；bubblewrap 等 sandbox 说明。
+0015 (REUSE/BUILD), 0030–0031. Investigating the **reuse boundaries** of four kinds of existing mechanism against ReAssay's three layers (Kernel control and validation · FS/SQL protected services · external on demand) — what can be borrowed, what cannot be replaced. Sources: YoloFS public material ([site](https://yolofs.github.io/), [paper](https://arxiv.org/html/2604.13536)); PostgreSQL WAL / event sourcing practice; ZFS·Btrfs·APFS snapshot docs; bubblewrap and other sandbox descriptions.
 
-## 决定（边界表）
+## Decision (boundary table)
 
-| 机制 | 官方/实测承诺（摘要） | **可 REUSE** | **不可替代（须自有协议）** | 落点建议 |
+| Mechanism | Official/measured promise (summary) | **Can REUSE** | **Cannot replace (needs own protocol)** | Suggested landing |
 |---|---|---|---|---|
-| **YoloFS** | Linux 可堆叠 FS：staging、每命令 snapshot/travel、path allow/deny/ask；完整中介 agent 的真实 syscall | 设计灵感：staging≠commit、journal 与当前态分离、按路径门控；**不**引入其内核模块作第二运行时（违 0006/0015 STOP 精神） | Kernel 的 instruction 正逆、跨服务 HLC、SQL 同协议、Windows 主开发面 | 借概念；实现仍 `fs_workspace`+图 SM |
-| **DB WAL**（PG/SQLite） | 崩溃恢复、复制、PITR/CDC 的**存储引擎**日志；非稳定业务事件契约 | 耐久与库内恢复；可选 CDC→外部 event；表级 event store 可建在 PG 上 | **不能**当 Kernel 真相：无 forward/inverse 语义、无跨 FS+SQL 统一协议、格式/保留策略属引擎私有 | SQL 服务用库 WAL 保命；Kernel Log / `event` 仍自管 |
-| **FS 快照**（ZFS/Btrfs/APFS） | 块级时间点；ZFS rollback 常需卸载且可毁新快照；APFS revert 权限极严；**非**应用一致（库/缓冲另说） | 运维备份、trial 粗粒度对照、灾备 | **不能**当 instruction 级 timetravel；无 bash/SQL 安全指令集；跨平台能力不齐 | `checkpoint`/`trial::snapshot` 可丢物化；真相在 append-only |
-| **OS sandbox**（bwrap/seccomp/Landlock/Seatbelt…） | 隔离可见面与 syscall；bubblewrap **是否安全边界取决于参数**；防逃逸≠可逆 | 外部/危险执行的**围栏**（rustc/./NAME、按需外部） | **不**产生 event/instruction；不验证正逆；不替代路径级受保护语义 | Execution Boundary 可选加固；协议仍在 Kernel |
+| **YoloFS** | Linux stackable FS: staging, per-command snapshot/travel, path allow/deny/ask; mediates the real syscalls of an agent | Design inspiration: staging≠commit, journal separate from current state, per-path gating; **do not** bring in its kernel module as a second runtime (violates the STOP spirit of 0006/0015) | Kernel's instruction forward/inverse, cross-service HLC, SQL same protocol, Windows main development surface | Borrow concepts; implementation stays `fs_workspace`+graph SM |
+| **DB WAL** (PG/SQLite) | **Storage engine** log for crash recovery, replication, PITR/CDC; not a stable business event contract | Durability and in-database recovery; optional CDC→external event; table-level event store can be built on PG | **Cannot** be the Kernel truth: no forward/inverse semantics, no unified cross-FS+SQL protocol, format/retention policy is engine-private | SQL service uses DB WAL to stay alive; Kernel Log / `event` still self-managed |
+| **FS snapshots** (ZFS/Btrfs/APFS) | Block-level point in time; ZFS rollback usually needs unmount and can destroy newer snapshots; APFS revert permissions extremely strict; **not** application-consistent (DBs/buffers separate) | Ops backup, coarse-grained trial comparison, disaster recovery | **Cannot** be instruction-level timetravel; no safe bash/SQL instruction set; cross-platform capability uneven | `checkpoint`/`trial::snapshot` may drop materialization; truth is in append-only |
+| **OS sandbox** (bwrap/seccomp/Landlock/Seatbelt…) | Isolates the visible surface and syscalls; whether bubblewrap **is a security boundary depends on its parameters**; escape prevention ≠ reversibility | **Fence** for external/dangerous execution (rustc/./NAME, on-demand external) | Does **not** produce event/instruction; does not verify forward/inverse; does not replace path-level protected semantics | Optional hardening of the Execution Boundary; protocol still in Kernel |
 
-### 对齐 0031
+### Aligned with 0031
 
-1. **Kernel**：统一控制与验证 → 自有 append-only + HLC + 可逆检测；可**借鉴** YoloFS journal/staging 叙事，不复用其内核。  
-2. **FS / SQL**：独立操作语义 + **统一事件/恢复协议** → 协议自建；WAL/OS 快照只作服务内部耐久或围栏。  
-3. **外部**：按需；**event 必**；sandbox/WAL/快照皆不能免除 event。
+1. **Kernel**: unified control and validation → own append-only + HLC + reversibility check; may **borrow** the YoloFS journal/staging narrative, not its kernel.  
+2. **FS / SQL**: independent operation semantics + **unified event/recovery protocol** → build the protocol ourselves; WAL/OS snapshots are only in-service durability or fencing.  
+3. **External**: on demand; **events mandatory**; sandbox/WAL/snapshot all cannot exempt events.
 
-### 明确 STOP（相对四机制）
+### Explicit STOP (against the four mechanisms)
 
-嵌入 YoloFS 内核模块、以 PG WAL 当产品 event store、以 ZFS/APFS rollback 当 agent undo、以「进了 sandbox」代替鉴权模板。
+Embedding the YoloFS kernel module, using PG WAL as the product event store, using ZFS/APFS rollback as agent undo, using "it is in a sandbox" in place of the auth template.
 
-## 后果
+## Consequences
 
-- 好处：0015 举证有落点；避免把运维原语误当成受保护服务协议。  
-- 代价：跨平台仍靠自有 FS/SQL 指令集，不能「装一个 YoloFS 就结束」。  
-- 升级：若某平台强制依赖一种快照/sandbox，单开 ADR 写适配，不抬升为真相层。
+- Benefit: 0015's justification has landing points; avoids mistaking ops primitives for a protected service protocol.  
+- Cost: cross-platform still relies on our own FS/SQL instruction set; cannot "install a YoloFS and be done".  
+- Escalation: if some platform forces reliance on one snapshot/sandbox, open a separate ADR for the adaptation; do not promote it to the truth layer.

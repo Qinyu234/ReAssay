@@ -1,25 +1,25 @@
-# ADR-0001 三个评审 gate 是硬门槛
+# ADR-0001 The three review gates are hard gates
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-持续变更、provider API 不可逆漂移、agent 信息熵增和能力增长缺少验证，都会让「直接继续做」比停下来评审更危险。需要把判断点固定在流程里，而不是靠临场感觉。
+Continuous change, irreversible drift in provider APIs, growing information entropy in the agent, and capability growth without validation all make "just keep going" more dangerous than stopping to review. The decision points must be fixed in the process, not left to in-the-moment judgement.
 
-## 决定
+## Decision
 
-采用三个 gate：
+Adopt three gates:
 
-| 节点 | 时机 | 核心问题 | 输出物 |
+| Node | Timing | Core question | Output |
 |---|---|---|---|
-| 需求评审 | 进入排期前 | 需求是否清楚到可以开发 | 验收标准、优先级、排期结论 |
-| 设计评审 | 开发启动前 | 方案与接口是否可行且对齐 | 方案文档、风险清单、工期评估、ADR |
-| 交付评审 | 发布上线前 | 成果是否达标且可回退 | 测试验收结论、Bug 清单、回滚方案 |
+| Requirements review | Before entering scheduling | Is the requirement clear enough to build | Acceptance criteria, priority, scheduling decision |
+| Design review | Before development starts | Are the design and interfaces feasible and aligned | Design document, risk list, effort estimate, ADR |
+| Delivery review | Before release | Does the result meet the bar and can it be rolled back | Test acceptance conclusion, bug list, rollback plan |
 
-未通过不得进入下一阶段。设计评审必须留下 ADR。
+Failing a gate means the next stage is not entered. Design review must leave an ADR.
 
-## 后果
+## Consequences
 
-- 好处：每次变更都有清楚的准入、对齐和回退判断；架构决定可追溯。
-- 代价：增加三次停顿和相关文档。
-- 约束：gate 不能只留口头结论；输出物缺失即视为未通过。
+- Benefit: every change has a clear admission, alignment, and rollback judgement; architecture decisions are traceable.
+- Cost: three extra pauses and the associated documents.
+- Constraint: a gate cannot leave only an oral conclusion; missing outputs count as not passed.

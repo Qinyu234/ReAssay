@@ -1,44 +1,44 @@
-# UI 用户偏好（本仓）
+# UI User Preferences (this repo)
 
-更新 2026-11-16。**全仓库通用**的视觉／交互 fact（凡触及 UI／WebView／文档里的界面示意，均适用；不限 `desktop/`）。机制真相仍只在链（[`contract.md`](../contract.md)）；本稿**不是**自动 scorer，不得做成选优器（[`0017`](../adr/0017-ab-target.md) 三禁）。
+Updated 2026-11-16. **Repo-wide** visual / interaction facts (they apply to any UI / WebView / interface sketch in the docs; not limited to `desktop/`). Mechanism truth still lives only in the chain ([`contract.md`](../contract.md)); this draft is **not** an automatic scorer and must not be turned into an optimizer ([`0017`](../adr/0017-ab-target.md) three prohibitions).
 
-视图形状与 fold 消费见 [`views.md`](../views.md)。平台怎么写见 [`ui-modern-web.md`](ui-modern-web.md)。冲突时：**本仓偏好 > 通用现代前端指南 > 模型默认审美**。
+View shapes and fold consumption see [`views.md`](../views.md). How to write the platform see [`ui-modern-web.md`](ui-modern-web.md). On conflict: **this repo's preferences > general modern front-end guidance > model default aesthetics**.
 
-## 1. 前端基本原则（硬口径）
+## 1. Front-end basic principles (hard rules)
 
-| 原则 | 含义 |
+| Principle | Meaning |
 |---|---|
-| **布局克制** | 少分区、少栏、少装饰框；一屏一事；不堆仪表盘式碎片 |
-| **页面柔和** | 整体气质温和：过渡自然、对比不过曝、表面不刺眼 |
-| **颜色按需、克制增加** | 默认近中性；色只在需要区分／强调时加，加一处就要能说出为什么 |
-| **层级突出重点极少** | 同一视口里「主焦点」通常只有一个；次级信息退后，禁止处处加粗／处处高亮 |
-| **光标强调选中** | 焦点与选中态要清楚可感知（键盘／指针）；选中是主要反馈通道之一 |
-| **动态吸引注意** | 动效用在**需要被看见的变化**上（进入焦点、阻塞、选中切换）；不为装饰循环动 |
+| **Restrained layout** | Fewer sections, fewer columns, fewer decorative frames; one thing per screen; no dashboard-style fragments piled up |
+| **Soft pages** | Gentle overall temperament: natural transitions, contrast not blown out, surfaces not harsh |
+| **Colour on demand, added sparingly** | Near-neutral by default; add colour only when something needs distinguishing / emphasising, and for each addition you must be able to say why |
+| **Hierarchy highlights very few things** | Within one viewport there is usually one single "primary focus"; secondary information recedes; no bolding everywhere / highlighting everywhere |
+| **Cursor emphasises selection** | Focus and selection state must be clearly perceptible (keyboard / pointer); selection is one of the main feedback channels |
+| **Motion draws attention** | Motion is used on **changes that need to be seen** (entering focus, blocking, selection switching); do not animate in decorative loops |
 
-### 1.1 落地检查（写 UI 前自问）
+### 1.1 Landing check (ask yourself before writing UI)
 
-1. 这一屏的**唯一主焦点**是什么？其它是否都降权了？  
-2. 新加的颜色／动效／边框，去掉后理解是否变差？变差才留。  
-3. 选中／焦点是否比「旁边的装饰」更醒目？  
-4. 动效是在指路，还是在抢戏？
+1. What is the **single primary focus** of this screen? Is everything else de-emphasised?  
+2. For any new colour / motion / border: does removing it make understanding worse? Keep it only if it does.  
+3. Is selection / focus more prominent than "the decoration next to it"?  
+4. Is the motion pointing the way, or stealing the show?
 
-## 2. 与三视图的对齐（摘自 views，不另造风格）
+## 2. Alignment with the three views (excerpted from views, no separate style invented)
 
-| 视图 | 偏好落点 |
+| View | Preference landing |
 |---|---|
-| **Edit** | Marginalia 式双栏＋**逻辑行**锚定；主区干净（无边框堆砌、无工具栏噪音）；批注在边缘 rail |
-| **Assay** | 证据流中置、图标＋文本；可借 shadcn.io **源码进仓**积木，不当 UI 真相；`incomparable` 是流中一行，不是弹窗惊吓 |
-| **Brief** | 中央画布＋左右外围；**构建态**＝点阵网格上摆模块；**运行态**＝同一画布标阻塞。构建／运行可切换 |
+| **Edit** | Three columns (path tree / body / margin) + **logical line** anchoring; the main area is clean (no stacked borders, no toolbar noise); annotations in the edge rail |
+| **Assay** | Evidence stream centred, icon + text; `incomparable` is one line in the stream, not a pop-up scare; which blocks are borrowed is owned by [`views-design.md`](views-design.md) §2.1 |
+| **Brief** | Central canvas + left and right periphery; the two states stay one canvas with a toggle (states defined in [`views.md`](../views.md) §2, details in [`views-design.md`](views-design.md) §4.1) |
 
-共通：**UI 零本地真相**——图与面板都是 `fold(chain)`；不恢复 `40ea10b`，不沿用 0035/0036/0037 视觉口径。
+Common: **UI zero local truth** — diagrams and panels are all `fold(chain)`; do not restore `40ea10b`, do not reuse the 0035/0036/0037 visual language.
 
-## 3. 明确不要
+## 3. Explicitly not wanted
 
-- 默认紫／靛蓝渐变、奶油底＋赤陶强调、报纸密排、处处 glow／多层阴影／圆角胶囊堆——除非产品某视图明确需要且仍服从 §1。  
-- 首屏塞统计条、日程、地址块、促销芯片、飘浮 badge。  
-- 卡片化一切：能去掉边框／阴影／底而不损理解，就去掉。  
-- 把本文件或任何「设计原则」做成自动打分／自动选臂。
+- Purple / indigo gradients by default, cream background + terracotta accent, newspaper-dense setting, glow everywhere / multiple shadow layers / stacks of rounded pills — unless a product view explicitly needs it and still obeys §1.  
+- Statistics bars, schedules, address blocks, promo chips, floating badges crammed into the first screen.  
+- Card-ifying everything: if a border / shadow / background can be removed without harming understanding, remove it.  
+- Turning this file, or any "design principle", into automatic scoring / automatic arm selection.
 
-## 4. 修订
+## 4. Revision
 
-偏好变更只改本文；[`views.md`](../views.md) 只保留视图机制与参照源；[`contract.md`](../contract.md) §8 指回本文。
+Preference changes modify only this document; [`views.md`](../views.md) keeps only view mechanisms and reference sources; [`contract-grammar.md`](contract-grammar.md) §3 points back here.

@@ -121,6 +121,46 @@ pub fn next_seq(blocks: &[Block]) -> u64 {
     blocks.iter().map(|block| block.seq).max().unwrap_or(0) + 1
 }
 
+/// Fork a dialogue: copy its blocks into a new dialogue name and return how many were copied.
+///
+/// The copy is the same world, not a shadow: blocks are ordinary `ctx/<dialogue>/*` writes, so a
+/// fork is exactly as reversible as any other write (undo the fork, the copy disappears, the source
+/// never changed). The target must be new — copying onto a live dialogue would merge two histories
+/// into one name and make `verify` ambiguous.
+pub fn fork(engine: &mut Engine, from: &str, to: &str) -> io::Result<u64> {
+    validate_dialogue(from)?;
+    validate_dialogue(to)?;
+    if from == to {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "fork needs two different dialogue names",
+        ));
+    }
+    if !list_blocks(engine, to)?.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("dialogue {to} already exists"),
+        ));
+    }
+    let source = list_blocks(engine, from)?;
+    if source.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("dialogue {from} has no blocks"),
+        ));
+    }
+    let mut copied = 0;
+    for block in &source {
+        engine.execute(StoredEvent::redirect(
+            block_path(to, block.seq, block.role),
+            block.body.as_bytes().to_vec(),
+        ))?;
+        copied += 1;
+    }
+    Ok(copied)
+}
+
+
 pub fn append_block(
     engine: &mut Engine,
     dialogue: &str,
@@ -201,6 +241,43 @@ mod tests {
         assert_eq!(blocks[1].body, "yo");
         assert_eq!(list_dialogues(&engine).unwrap(), vec!["main".to_string()]);
         assert!(engine.verify().unwrap().matched);
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn green_fork_copies_blocks_into_a_new_dialogue() {
+        let (dir, state, mut engine) = temp_engine();
+        append_block(&mut engine, "main", Role::User, "hi").unwrap();
+        append_block(&mut engine, "main", Role::Assistant, "yo").unwrap();
+        let copied = fork(&mut engine, "main", "branch").unwrap();
+        assert_eq!(copied, 2);
+        let branch = list_blocks(&engine, "branch").unwrap();
+        assert_eq!(branch.len(), 2);
+        assert_eq!(branch[1].body, "yo");
+        assert_eq!(list_dialogues(&engine).unwrap(), vec!["branch", "main"]);
+        assert!(engine.verify().unwrap().matched);
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn red_fork_refuses_a_live_target_and_the_same_name() {
+        let (dir, state, mut engine) = temp_engine();
+        append_block(&mut engine, "main", Role::User, "hi").unwrap();
+        append_block(&mut engine, "other", Role::User, "x").unwrap();
+        assert_eq!(
+            fork(&mut engine, "main", "other").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(
+            fork(&mut engine, "main", "main").unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            fork(&mut engine, "missing", "copy").unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
         fs::remove_dir_all(dir).unwrap();
         fs::remove_dir_all(state).unwrap();
     }

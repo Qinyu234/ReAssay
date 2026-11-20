@@ -1,10 +1,10 @@
-# `session_ops.reuse` — 旁侧于 `session_ops.rs`
+# `session_ops.reuse` — alongside `session_ops.rs`
 
-**REUSE**：OpenCode 单 session 操作信封（new/reset · compact · 从上下文拉出新会话）。  
-**不 REUSE**：OpenCode TUI/服务端、其 Git undo、整仓。
+**REUSE**: the OpenCode single-session operation envelope (new/reset · compact · branch a new session out of context).  
+**NOT REUSE**: the OpenCode TUI/server, its Git undo, the repository as a whole.
 
-| 文件 | 一手 | 我们落点 |
+| File | Source | Our landing point |
 |---|---|---|
-| `opencode-session-ops.md` | https://opencode.ai/docs/tui/ | `reset` / `compact` / `branch`；UI：`web/faces/session.*` |
+| `opencode-session-ops.md` | https://opencode.ai/docs/tui/ | `reset` / `compact` / `branch`; UI: `web/faces/session.*` |
 
-UI 旁侧另见 [`../../web/faces/session.reuse/`](../../web/faces/session.reuse/)。
+For the UI side see also [`../../web/faces/session.reuse/`](../../web/faces/session.reuse/).

@@ -284,7 +284,7 @@ mod tests {
         ));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        let mut engine = Engine::open(&root).unwrap();
+        let mut engine = Engine::open_as(&root, crate::user::UserId::local()).unwrap();
         for (path, content) in files {
             engine
                 .execute(StoredEvent::redirect(*path, content.as_bytes().to_vec()))

@@ -1,51 +1,53 @@
-# UI 参照站点 feature 清单与核对
+# Feature list and audit of UI reference sites
 
-更新 2026-11-17。**外部调研归档，不是决定、不排期、不引入依赖。** 用户要求把 [`../views.md`](../views.md) §2.1 登记的两个参照站点 feature 逐条展开并与偏好核对。截图（无头 Chrome 1440×900）：`.tmp/shadcn.png`、`.tmp/marginalia.png`（本机，不入库）。**具体设计基准只有 `views.md`**；本文只是参照素材。
+Updated 2026-11-17. **External research archive; not a decision, not scheduled, introduces no dependency.** The user asked to expand the two reference-site features registered in [`../detail/views-design.md`](../detail/views-design.md) §2.1 item by item and check them against the preferences. Screenshots (headless Chrome 1440×900): `.tmp/shadcn.png`, `.tmp/marginalia.png` (local, not committed). **The only concrete design baseline is `views.md`**; this document is reference material only.
 
-## 1. shadcn.io（页面自述，一手自述页）
+## 1. shadcn.io (page self-description, a primary self-report page)
 
-| 项 | 数字 / 自述 |
+| Item | Number / self-report |
 |---|---|
-| 独立性 | built on shadcn/ui，**非官方站** |
-| blocks | 6,231，56 类；hero 150 / features 170 / pricing 108 / testimonials 100 / login 100 / settings 100 / command menu 100 / tables 100 |
-| templates | 14（Next.js 整站） |
-| components | 175 React（Base UI / Radix / React Aria / Ark UI）；Vue / Svelte / Solid 各 169 |
-| examples / charts / hooks / icons | 1,033 / 331（bklit charts on TanStack Charts）/ 35 / 294k+（222 库） |
-| DESIGN.md | 500 品牌（Stripe / Linear / Apple…），含 colors/typography/components |
+| Independence | built on shadcn/ui, **not an official site** |
+| blocks | 6,231, 56 categories; hero 150 / features 170 / pricing 108 / testimonials 100 / login 100 / settings 100 / command menu 100 / tables 100 |
+| templates | 14 (full Next.js sites) |
+| components | 175 React (Base UI / Radix / React Aria / Ark UI); 169 each for Vue / Svelte / Solid |
+| examples / charts / hooks / icons | 1,033 / 331 (bklit charts on TanStack Charts) / 35 / 294k+ (222 libraries) |
+| DESIGN.md | 500 brands (Stripe / Linear / Apple…), with colors/typography/components |
 | theme builder | 8 styles × 7 grays × 18 colors × 5 radii |
-| 交付 | *code lives in your repo*，源码进仓非 npm 依赖 |
-| MCP | 38 AI client、22 tools（Pro） |
-| 视觉（截图实看） | 近黑背景 + 白字、巨型无衬线标题、灰阶副文、克制胶囊按钮、大留白、细网格线；sticky 促销条 + 分节「大标题+一句+CTA」节奏 |
+| Delivery | *code lives in your repo*, source enters the repo rather than an npm dependency |
+| MCP | 38 AI clients, 22 tools (Pro) |
+| Visual (from the screenshots) | near-black background + white type, giant sans-serif headlines, grayscale subtext, restrained pill buttons, generous whitespace, fine grid lines; sticky promo bar + a sectioning cadence of "big heading + one sentence + CTA" |
 
-动态效果（Pro，本仓不引入）：35 动画按钮 / 97 文字效果 / 100 背景 / 100 WebGPU shader。
+Motion effects (Pro, not introduced here): 35 animated buttons / 97 text effects / 100 backgrounds / 100 WebGPU shaders.
 
-**本仓边界**（`views.md` §2.1 已裁）：只借「源码进仓」形态与表格/命令菜单/对话框积木；不借四套框架（破第二运行时 STOP）、不借 Pro/MCP 自动安装链、不借促销条。charts 的**数据类型**可借，但只能展示一条臂的世界差异，不可评分/排名（0017）。
+**Boundaries**: which parts were taken is [`views-design.md`](../detail/views-design.md) §2.1's table, not this page's; the observed reasons are the four mutually exclusive frameworks (a second-runtime conflict), the Pro/MCP auto-install chain and the promo bar. The charts' **data types** are the one item with no design entry yet: they can carry the world difference of one arm, never scoring/ranking ([`0017`](../adr/0017-ab-target.md)).
 
-## 2. Marginalia（页面自述 + 截图实看）
+## 2. Marginalia (page self-description + screenshots)
 
-一句话：*distraction-free editor with a dual-layer layout for prose and margin notes*；*cloning puts the source in your workspace*。
+In one line: *distraction-free editor with a dual-layer layout for prose and margin notes*; *cloning puts the source in your workspace*.
 
-| 组 | 四个 feature |
+| Group | Four features |
 |---|---|
-| Sentence-level anchoring | 动态滚动重定位 / 活动行高亮 / 上下文批注显隐 / 句子感知标记 |
-| Dual-layer workspace | 隐藏批注开关 / 独立 margin rail / 专注模式编辑器 / cream paper 美学 |
-| Smart export engine | 带批注 PDF / Markdown / 纯文本手稿 / 元数据排除开关 |
+| Sentence-level anchoring | Dynamic scroll repositioning / active line highlight / context-aware annotation show-hide / sentence-aware marks |
+| Dual-layer workspace | annotation hide toggle / separate margin rail / focus-mode editor / cream paper aesthetic |
+| Smart export engine | PDF with annotations / Markdown / plain-text manuscript / metadata exclusion toggle |
 
-**关键边界**：默认 **local device saving**、跨设备同步是付费功能——与「UI 零本地真相 / 全部记录」正面冲突，**不借**。*When to skip* 明写不适合实时多人协作、短内容、**data-heavy dashboarding**、**kanban 式项目管理**——**不套到 Assay / Brief**。视觉：奶油纸 + 衬线大字 + 右墨水瓶摄影 + 双层稿纸/margin rail——**只借双栏+锚定形状，不借配色**（与 `ui-user-preferences` §3「不要奶油底」一致）。
+**Key boundary**: **local device saving** by default, cross-device sync as a paid feature—a head-on conflict with "UI zero local truth / record everything" (owner: [`../views.md`](../views.md) §2 and [`views-design.md`](../detail/views-design.md) §3), so it was not taken; the borrow decision is [`views-design.md`](../detail/views-design.md) §2.1's. *When to skip* explicitly says it is unsuitable for real-time multi-person collaboration, short content, **data-heavy dashboarding**, **kanban-style project management**—the same exclusion for Assay / Brief is in that §2.1 table. Visuals: cream paper + large serif type + inkwell photography on the right + double-layer manuscript/margin rail—the taken part is the two-column + anchoring shape, not the palette (preference owner: [`ui-user-preferences`](../detail/ui-user-preferences.md) §3).
 
-**粒度差异**：`views.md` §2.1 取「逻辑行锚定」是对源句子级的**有意偏离**；锚点由链上行级记录给出，不由 DOM 给出。引用不得混谈。
+**Granularity difference**: the deliberate deviation ("logical line" here vs the source's sentence level, anchors from line-level records on the chain rather than the DOM) is stated once in [`views-design.md`](../detail/views-design.md) §2.1; this page does not restate it.
 
-## 3. 与 ui-user-preferences 核对（仅参照，不进设计核对）
+## 3. Check against ui-user-preferences (reference only, not part of the design audit)
 
-| 偏好 | shadcn.io | Marginalia |
+Clause text is owned by [`ui-user-preferences`](../detail/ui-user-preferences.md) §1; this table records only whether each reference site happens to match.
+
+| Clause | shadcn.io | Marginalia |
 |---|---|---|
-| 布局克制 | 大留白单焦点 ✅ | 双层 ✅ |
-| 页面柔和 / 色克制 | 灰阶不过曝 ✅ | cream 温和 ✅ |
-| 焦点极少 | 一 headline + 一 CTA ✅ | 一主张 + 一主按钮 ✅ |
-| 光标选中 / 动效指路 | 营销页不展示 | 未展示 |
+| Restrained layout | generous whitespace, single focus ✅ | dual layer ✅ |
+| Soft page / restrained color | grayscale, no blowout ✅ | gentle cream ✅ |
+| Very few focal points | one headline + one CTA ✅ | one claim + one primary button ✅ |
+| Cursor selection / motion guidance | not shown on the marketing page | not shown |
 
-两站都不提供光标/动效的可核对实现——那由 MWG `focus-visible` 等指南落地，不从这两站借。
+Neither site offers a checkable cursor/motion implementation—that is delivered by guidelines such as MWG `focus-visible`, outside these two sources.
 
-## 4. 边界
+## 4. Boundaries
 
-只列外部 feature 与核对，不新增决定、不排期、不改 `views.md`/`ui-user-preferences.md`/`contract.md`、不引入依赖或组件、不把截图入库。逐 feature 与**具体设计**（`views.md`）的核对见 [`ui-feature-audit.md`](ui-feature-audit.md)。
+Lists external features and audits only; adds no decisions, does not schedule, does not change `views.md`/`ui-user-preferences.md`/`contract.md`, introduces no dependencies or components, and does not commit screenshots. The per-feature audit against the **concrete design** (`views.md`) is in [`ui-feature-audit.md`](ui-feature-audit.md).

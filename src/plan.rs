@@ -377,7 +377,7 @@ mod tests {
             seq
         ));
         fs::create_dir_all(&dir)?;
-        let engine = Engine::open(&dir)?;
+        let engine = Engine::open_as(&dir, crate::user::UserId::local())?;
         Ok((dir, engine))
     }
 

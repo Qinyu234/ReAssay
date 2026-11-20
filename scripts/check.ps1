@@ -66,6 +66,12 @@ function Resolve-Python {
         $version = & $cmd.Source --version 2>&1
         if ($LASTEXITCODE -eq 0 -and "$version" -match 'Python') { return $cmd.Source }
     }
+    # uv 是本仓的 Python 主入口：它自己知道解释器装在哪，比猜目录稳。
+    $uv = Get-Command uv -ErrorAction SilentlyContinue
+    if ($uv) {
+        $found = & $uv.Source python find 2>$null
+        if ($LASTEXITCODE -eq 0 -and $found -and (Test-Path $found)) { return $found }
+    }
     foreach ($pattern in @(
         (Join-Path $env:USERPROFILE '.workbuddy\binaries\python\versions\*\python.exe'),
         (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python*\python.exe')
@@ -76,6 +82,13 @@ function Resolve-Python {
         }
     }
     return $null
+}
+
+# 5×2 的 py 两格要真解释器才跑得起来：探针不认 WindowsApps 存根，这里把找到的那个
+# 放到 PATH 最前，kernel 里 `python xxx.py` 才起得来（不改世界，只改这一条门的宿主环境）。
+$realPython = Resolve-Python
+if ($realPython) {
+    $env:PATH = "$(Split-Path -Parent $realPython);$env:PATH"
 }
 
 # 只查主包：两个边车 crate 是冻结的（`reassay-sql` 还有未提交的 WIP），
@@ -120,9 +133,46 @@ Step 'test (polyglot lang tasks)' {
     # 5×2 单语言夹具：每语 sweet + agent 四工具构建。
     if (Test-Path 'tests\polyglot_lang_tasks.rs') { cargo test --test polyglot_lang_tasks --quiet }
 }
+Step 'test (5x2 matrix)' {
+    # 十格实跑（五语 × sweet／agent）＋ verify／undo／reopen 三条机制判据。
+    # 缺工具链的格报 skip、退出码 3：门红，因为「没跑到的格子」不算过。
+    if (Test-Path 'examples\lang5x2.rs') { cargo run --quiet --example lang5x2 }
+}
 Step 'test (secret kernel)' {
     # 密文过渡门：Capability::Confidential 与过程替换。
     if (Test-Path 'tests\secret_kernel.rs') { cargo test --test secret_kernel --quiet }
+}
+Step 'test (permission table)' {
+    # F19：user_id、acl/<u64>、提权归零、执行者与 HLC 入链。
+    if (Test-Path 'tests\permission_table.rs') { cargo test --test permission_table --quiet }
+}
+Step 'test (users project)' {
+    # F21／F22：root 注册（发号 1、全权、入链）与项目（工作区＋名字＋所有者）。
+    if (Test-Path 'tests\users_project.rs') { cargo test --test users_project --quiet }
+}
+Step 'test (references)' {
+    # F23：引用树的正反两个方向，纯函数、无幻影节点。
+    if (Test-Path 'tests\references.rs') { cargo test --test references --quiet }
+}
+Step 'test (brief spec)' {
+    # F24–F27：设计规格、三选／二选的门、预设执行与干净验收。
+    if (Test-Path 'tests\brief_spec.rs') { cargo test --test brief_spec --quiet }
+}
+Step 'test (ui motion)' {
+    # R29：换色是渐隐不是闪（无 @keyframes、时长 >= 120ms、reduce 分支保留渐隐）。
+    if (Test-Path 'tests\ui_motion.rs') { cargo test --test ui_motion --quiet }
+}
+Step 'test (requirements fret)' {
+    # FRET 六步：句式／词汇表／语义导出／监视器／一致性／可追踪。
+    if (Test-Path 'tests\requirements_fret.rs') { cargo test --test requirements_fret --quiet }
+}
+Step 'test (scope)' {
+    # P14／P15：内核不引外部 crate；不含 C/C++ 翻译单元。
+    if (Test-Path 'tests\scope.rs') { cargo test --test scope --quiet }
+}
+Step 'test (cli development)' {
+    # 只走 CLI 的开发回路：init → 改坏 → 跑 → 改好 → 跑 → undo → verify。
+    if (Test-Path 'tests\cli_development.rs') { cargo test --test cli_development --quiet }
 }
 
 if ($Full) {

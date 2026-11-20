@@ -323,6 +323,30 @@ pub struct Program<'a> {
     pub deps: bool,
 }
 
+/// 程序跑了、但自己退出非零。和「门口拒了」不是一回事：这里放行了，是它自己
+/// 决定不干（比如 agent 按路径名拒密文）。denial 流只记后者。
+#[derive(Debug)]
+pub struct ToolFailed {
+    pub exit: String,
+    pub text: String,
+}
+
+impl std::fmt::Display for ToolFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "exit {}: {}", self.exit, self.text.trim())
+    }
+}
+
+impl std::error::Error for ToolFailed {}
+
+/// 这条错误是不是「进程跑了但退出非零」（而不是没起来、或合并失败）。
+pub fn ran_and_failed(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .map(|inner| inner.downcast_ref::<ToolFailed>().is_some())
+        .unwrap_or(false)
+}
+
 pub fn run_in_shadow(engine: &mut Engine, program: Program<'_>) -> io::Result<ToolOutcome> {
     validate_cwd(&program.cwd)?;
     let state = engine.state_dir().to_path_buf();
@@ -400,9 +424,14 @@ pub fn run_in_shadow(engine: &mut Engine, program: Program<'_>) -> io::Result<To
         .unwrap_or_else(|| output.status.to_string());
     let ok = output.status.success();
     if !ok && !program.tolerate_failure {
+        // 进程**跑了**、自己退出非零：这是工具的行为，不是门口的拒绝。
+        // 调用方要把这两件事分开记账——只有门口拒的才进 `denial` 流。
         return Err(io::Error::new(
             io::ErrorKind::Other,
-            format!("exit {exit}: {}", text.trim()),
+            ToolFailed {
+                exit,
+                text: text.clone(),
+            },
         ));
     }
     Ok(ToolOutcome {

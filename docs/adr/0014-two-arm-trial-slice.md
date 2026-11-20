@@ -1,27 +1,27 @@
-# ADR-0014 两臂比较切片（可撤实验）
+# ADR-0014 Two-arm comparison slice (a retractable experiment)
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical terms in the body (e.g. world / 「世界」 / 「指令」 / 「记录→视图→操作」) are preserved as-is. Current narration follows the §0 banned-term list and canonical-term column of [../reference-es.md](../detail/reference-es.md); for the actual mechanism see [../contract.md](../contract.md).
 
-> **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：本文「代价：不覆盖…A/B backtest」一句把分叉/backtest 排除在外 → 分叉/backtest 是 ES 原生能力，该排除是历史决定；现以 0045 为准：先投影（`reassay model`）再分叉，A/B 属策略性冻结。
-> ADR 是事后决定记录，正文保持原样。
+> **Amended by [0045](0045-projection-first.md) (2026-11-15)**: the "Cost: does not cover … A/B backtest" sentence in this document excludes fork/backtest → fork/backtest are native ES capabilities; that exclusion was a historical decision; 0045 now governs: project first (`reassay model`), then fork; A/B is a strategic freeze.
+> ADRs are after-the-fact decision records; the body remains as written.
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-依据的需求决策：G1、G2、Non-goal 1 / 5 / 6。判定见 [`../12-evaluation-criteria.md`](../detail/12-evaluation-criteria.md)，取舍见 [`0015-build-or-reuse.md`](0015-build-or-reuse.md)，靶心见 [`0017-ab-target.md`](0017-ab-target.md)。
+Requirement decisions this rests on: G1, G2, Non-goal 1 / 5 / 6. The judgement is in [`../12-evaluation-criteria.md`](../detail/12-evaluation-criteria.md), the trade-off in [`0015-build-or-reuse.md`](0015-build-or-reuse.md), and the target in [`0017-ab-target.md`](0017-ab-target.md).
 
-按 12 的默认动作「不建」，BUILD 须举证：不做两臂比较，G1 没有可比结果；不指认首个差异，比较会退化成选优，而 G1 明确拒绝选优。这两条限制在无运行物时无法被判定。
+Per 12's default action "don't build", BUILD must discharge: without a two-arm comparison, G1 has no comparable result; without designating the first difference, the comparison degrades into ranking, which G1 explicitly rejects. These two constraints cannot be judged without a running artifact.
 
-## 决定
+## Decision
 
-1. 新增 `src/trial.rs` 与 CLI 子命令 `trial <left> <right>`：只读取两棵子树的世界，按路径序指认首个差异，只报告路径与两侧是否存在，不产生优劣、评分或推荐。
-2. 只读、零副作用、零新依赖；世界读取复用 `FsWorkspace::snapshot()`，不写第二套遍历。
-3. 本切片只读比较，不接模型、不做 UI、不建抽象层；不改指令语义与记录链（历史曾写「12 指令 / ADR-0010–0013」，那些过程 ADR 已删，以现行 `instruction`/`Engine` 为准）。
-4. 本切片是 Trial and Error 的一次实验，用来检验 12 的「拒绝在入口」「构造性」是否可判定，**不构成对 `src/` 处置或执行层归属的裁定**。删除 `trial.rs` 与 CLI 对应分支即可回退。
+1. Add `src/trial.rs` and a CLI subcommand `trial <left> <right>`: read only the worlds of the two subtrees, designate the first difference in path order, report only the path and whether it exists on either side, and produce no better/worse, score, or recommendation.
+2. Read-only, zero side effects, zero new dependencies; world reading reuses `FsWorkspace::snapshot()`, with no second traversal.
+3. This slice compares read-only: it connects no model, does no UI, and builds no abstraction layer; it changes neither instruction semantics nor the record chain (history once said "12 instructions / ADR-0010–0013"; those process ADRs have been deleted, so the current `instruction`/`Engine` governs).
+4. This slice is one Trial and Error experiment to test whether 12's "reject at the entrance" and "constructive" are judgeable, and it **does not constitute a ruling on the disposal of `src/` or on where the execution layer belongs**. Deleting `trial.rs` and the corresponding CLI branch reverts it.
 
-## 后果
+## Consequences
 
-- 好处：G1 第一次有可运行物；实验可撤；不增加依赖面与抽象层；为后续「面单调」「跃迁可判定」提供可复用的比较原语。
-- 代价：只覆盖比较，不覆盖实验过程留痕、可控条件、A/B backtest 与契约钉住；12 的六条标准中仅两条被间接检验。
-- 已落地；后续 A/B 战役按 ADR-0017 执行。
+- Benefit: G1 has a runnable artifact for the first time; the experiment is retractable; no added dependency surface or abstraction layer; provides a reusable comparison primitive for later "surface monotonicity" and "transition judgeability".
+- Cost: covers comparison only, not experiment-process traces, controlled conditions, A/B backtest, or contract pinning; of 12's six criteria, only two are indirectly tested.
+- Landed; subsequent A/B campaigns follow ADR-0017.

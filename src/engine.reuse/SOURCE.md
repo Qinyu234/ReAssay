@@ -1,12 +1,12 @@
-# `engine.reuse` — 旁侧于 `engine.rs`
+# `engine.reuse` — alongside `engine.rs`
 
-**REUSE**：可逆引擎形态 + 外部效应屏障（admit-once / refuse-and-record）。  
-**不 REUSE**：`@agent-rewind/core` 的 Node 运行时、git WorldBackend 实现、整仓产品。
+**REUSE**: the reversible-engine shape + the external-effect barrier (admit-once / refuse-and-record).  
+**NOT REUSE**: the Node runtime of `@agent-rewind/core`, the git WorldBackend implementation, the product as a whole repository.
 
-| 文件 | 一手 | 我们落点 |
+| File | Source | Our landing point |
 |---|---|---|
-| `effect-ledger.ts` | DarkStar616/rewind `@agent-rewind/core` `9adad7b` · FSL-1.1-ALv2 | `Engine` 外发 event 后拒重放；`Monitor::denial` 记拒绝 |
-| `agent-rewind-core-README.md` | 同上 | 形态参照；实现仍本仓 `Engine`+`Monitor`+`Registry` |
+| `effect-ledger.ts` | DarkStar616/rewind `@agent-rewind/core` `9adad7b` · FSL-1.1-ALv2 | `Engine` refuses replay after an outbound event; `Monitor::denial` records the refusal |
+| `agent-rewind-core-README.md` | same as above | shape reference only; the implementation stays this repo's `Engine`+`Monitor`+`Registry` |
 
-借字段/语义：`EFFECT_EMITTED` / `EFFECT_REPLAY_REFUSED`、`(scope, effectKey)`、`REPLAY_REFUSED_REASON`。  
-单向：从此目录读契约 → 写进 Rust；不反向依赖对方包。
+Borrowed fields/semantics: `EFFECT_EMITTED` / `EFFECT_REPLAY_REFUSED`, `(scope, effectKey)`, `REPLAY_REFUSED_REASON`.  
+One-way: read the contract from this directory → write it into Rust; never depend back on the other package.

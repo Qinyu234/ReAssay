@@ -360,7 +360,15 @@ mod tests {
         let mut monitor = crate::monitor::Monitor::open(&log_root).unwrap();
         let command = crate::instruction::StoredEvent::redirect("a.txt", b"one".to_vec());
         let inverse = crate::instruction::StoredEvent::rm("a.txt");
-        monitor.instruction(&command, &inverse).unwrap();
+        monitor
+            .instruction(
+                crate::user::UserId::KERNEL,
+                &crate::kernel::hlc::HlcHub::new("t").tick(),
+                None,
+                &command,
+                &inverse,
+            )
+            .unwrap();
 
         let world = k.reconstruct_at(None).unwrap();
         assert_eq!(world.get("a.txt"), Some(&b"one".to_vec()));
@@ -423,6 +431,9 @@ mod tests {
         let mut monitor = crate::monitor::Monitor::open(&log_root).unwrap();
         monitor
             .instruction(
+                crate::user::UserId::KERNEL,
+                &crate::kernel::hlc::HlcHub::new("t").tick(),
+                None,
                 &crate::instruction::StoredEvent::redirect("b.txt", b"2".to_vec()),
                 &crate::instruction::StoredEvent::rm("b.txt"),
             )

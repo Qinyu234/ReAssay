@@ -13,6 +13,7 @@ pub const FS_MV: &str = "fs.mv";
 pub const FS_MKDIR: &str = "fs.mkdir";
 pub const FS_RMDIR: &str = "fs.rmdir";
 pub const FS_SED_DELETE: &str = "fs.sed_delete";
+pub const FS_SED_RESTORE: &str = "fs.sed_restore";
 
 /// 已落盘、带 forward/inverse 的 difference 事实（≈ ES Event）。
 /// **不是**标准 CQRS Command（意图、不存储）；同名冲突见 `docs/reference-es.md` §3。
@@ -64,6 +65,19 @@ pub enum StoredEvent {
         path: String,
         from: u64,
         to: u64,
+    },
+    /// **内容锚定**的行块还原——行级编辑的逆元（[R31]）。
+    ///
+    /// `post` 是「现在应当长成什么样」的锚，`pre` 是「要还原成什么样」；
+    /// `post` 为空表示纯插入，此时 `anchor` 给出「插在这一行之后」（空＝文件最前）。
+    /// `hint` 只是生成时那块所在的行号（1 起算），**只用于在多个相同块之间挑**
+    /// 一个，永远不单独当作地址——所以它落不到别人的行上。
+    Restore {
+        path: String,
+        pre: Vec<u8>,
+        post: Vec<u8>,
+        anchor: Vec<u8>,
+        hint: u64,
     },
 }
 
@@ -156,6 +170,7 @@ impl StoredEvent {
             Self::Mkdir { .. } => FS_MKDIR,
             Self::Rmdir { .. } => FS_RMDIR,
             Self::SedDelete { .. } => FS_SED_DELETE,
+            Self::Restore { .. } => FS_SED_RESTORE,
         }
     }
 
@@ -169,7 +184,8 @@ impl StoredEvent {
             | Self::RmUndo { path }
             | Self::Mkdir { path }
             | Self::Rmdir { path }
-            | Self::SedDelete { path, .. } => path,
+            | Self::SedDelete { path, .. }
+            | Self::Restore { path, .. } => path,
             Self::Cp { src, .. } | Self::Mv { src, .. } => src,
         }
     }
@@ -190,8 +206,12 @@ impl StoredEvent {
                 from,
                 to,
                 content,
-            } => edit_inverse(workspace, path, *from, *to, content),
-            Self::SedInsert { path, .. } => prior_as_write(workspace, path),
+            } => restore_after_edit(workspace, path, *from, *to, content),
+            Self::SedInsert {
+                path,
+                after,
+                content,
+            } => restore_after_insert(workspace, path, *after, content),
             Self::RedirectAppend { path, .. } => prior_as_write(workspace, path),
             Self::Rm { path } => {
                 workspace.read_bytes(path)?;
@@ -205,11 +225,14 @@ impl StoredEvent {
             }),
             Self::Mkdir { path } => Ok(Self::Rmdir { path: path.clone() }),
             Self::Rmdir { path } => Ok(Self::Mkdir { path: path.clone() }),
-            Self::SedDelete { path, from, to } => Ok(Self::SedInsert {
-                path: path.clone(),
-                after: from.saturating_sub(1),
-                content: Doc::parse(&workspace.read_bytes(path)?)?.range(*from, *to)?,
-            }),
+            Self::SedDelete { path, from, to } => restore_after_delete(workspace, path, *from, *to),
+            Self::Restore {
+                path,
+                pre,
+                post,
+                anchor,
+                hint,
+            } => restore_of_restore(workspace, path, pre, post, anchor, *hint),
         }
     }
 
@@ -265,6 +288,18 @@ impl StoredEvent {
                 let doc = Doc::parse(&workspace.read_bytes(path)?)?;
                 workspace.write_bytes(path, &doc.splice(*from, *to, &[])?.render())
             }
+            Self::Restore {
+                path,
+                pre,
+                post,
+                anchor,
+                hint,
+            } => {
+                let prior = workspace.read_bytes(path)?;
+                let doc = Doc::parse(&prior)?;
+                let next = restore_block(&doc, pre, post, anchor, *hint)?;
+                workspace.write_bytes(path, &next.render())
+            }
         }
     }
 }
@@ -283,9 +318,12 @@ fn prior_or_delete(workspace: &FsWorkspace, path: &str) -> io::Result<StoredEven
     }
 }
 
-/// 行级逆元：只把被替换的那几行换回去。新内容占 `n` 行，
-/// 故逆元目标是 `from ..= from+n-1`，内容＝原行区间文本。
-fn edit_inverse(
+/// 行级逆元：被替换的那几行，加上「替换后长什么样」的锚。
+///
+/// 旧写法把逆元写成 `SedSubst { from, to: from + n - 1 }`——**按行号**寻址。
+/// 中间插入或删除过行之后，这个行号指向的就是别人的行，撤销会静默改错地方（W10）。
+/// 现在逆元按内容寻址，行号只当多个相同块之间的提示。
+fn restore_after_edit(
     workspace: &FsWorkspace,
     path: &str,
     from: u64,
@@ -295,13 +333,251 @@ fn edit_inverse(
     let prior = workspace.read_bytes(path)?;
     let doc = Doc::parse(&prior)?;
     let old = doc.range(from, to)?;
-    let new_count = text_lines(content)?.len() as u64;
-    Ok(StoredEvent::SedSubst {
+    Ok(StoredEvent::Restore {
         path: path.to_string(),
-        from,
-        to: from + new_count - 1,
-        content: old,
+        pre: encode_block(&text_lines(&old)?),
+        post: encode_block(&text_lines(content)?),
+        anchor: Vec::new(),
+        hint: from,
     })
+}
+
+/// `sed Nd` 的逆元：删掉的那几行 + 「它的前一行」当插入锚。
+fn restore_after_delete(
+    workspace: &FsWorkspace,
+    path: &str,
+    from: u64,
+    to: u64,
+) -> io::Result<StoredEvent> {
+    let prior = workspace.read_bytes(path)?;
+    let doc = Doc::parse(&prior)?;
+    let removed = doc.range(from, to)?;
+    let anchor = encode_anchor(if from <= 1 {
+        None
+    } else {
+        Some(doc.lines[from as usize - 2].as_str())
+    });
+    Ok(StoredEvent::Restore {
+        path: path.to_string(),
+        pre: encode_block(&text_lines(&removed)?),
+        post: Vec::new(),
+        anchor,
+        hint: from,
+    })
+}
+
+/// `sed Na` / `Ni` 的逆元：把插进去的那几行**删掉**——`post` 就是它们。
+///
+/// 旧写法直接退回整份前像（`Redirect`），撤销一次插入会把之后的所有改动一起抹掉。
+fn restore_after_insert(
+    workspace: &FsWorkspace,
+    path: &str,
+    after: u64,
+    content: &[u8],
+) -> io::Result<StoredEvent> {
+    // 读一次，确保这条指令确实作用在一个存在且是文本的文件上。
+    let prior = workspace.read_bytes(path)?;
+    Doc::parse(&prior)?;
+    Ok(StoredEvent::Restore {
+        path: path.to_string(),
+        pre: Vec::new(),
+        post: encode_block(&text_lines(content)?),
+        anchor: Vec::new(),
+        hint: after + 1,
+    })
+}
+
+/// 撤销一条 `Restore`：把 `pre` 与 `post` 对调，锚点按**现在**的位置重算。
+fn restore_of_restore(
+    workspace: &FsWorkspace,
+    path: &str,
+    pre: &[u8],
+    post: &[u8],
+    anchor: &[u8],
+    hint: u64,
+) -> io::Result<StoredEvent> {
+    let prior = workspace.read_bytes(path)?;
+    let doc = Doc::parse(&prior)?;
+    let at = locate_block(&doc, post, anchor, hint)?;
+    let hint = at as u64 + 1;
+    Ok(if post.is_empty() {
+        // 这条 Restore 是「插入」：撤销它就是删掉插进去的块。
+        StoredEvent::Restore {
+            path: path.to_string(),
+            pre: Vec::new(),
+            post: pre.to_vec(),
+            anchor: Vec::new(),
+            hint,
+        }
+    } else if pre.is_empty() {
+        // 这条 Restore 是「删除」：撤销它要把块插回去，锚＝现在的前一行。
+        StoredEvent::Restore {
+            path: path.to_string(),
+            pre: post.to_vec(),
+            post: Vec::new(),
+            anchor: encode_anchor(if at == 0 {
+                None
+            } else {
+                Some(doc.lines[at - 1].as_str())
+            }),
+            hint,
+        }
+    } else {
+        // 这条 Restore 是「替换」：撤销它就是把两块再对调。
+        StoredEvent::Restore {
+            path: path.to_string(),
+            pre: post.to_vec(),
+            post: pre.to_vec(),
+            anchor: Vec::new(),
+            hint,
+        }
+    })
+}
+
+/// 行块编码：每行后跟一个 `\n`；**空字节＝零行**（所以「一个空行」＝`"\n"`，
+/// 和「没有行」分得开——`text_lines` 做不到这一点）。
+pub fn encode_block(lines: &[String]) -> Vec<u8> {
+    let mut out = String::new();
+    for line in lines {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.into_bytes()
+}
+
+pub fn decode_block(bytes: &[u8]) -> io::Result<Vec<String>> {
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "edit needs utf-8 content"))?;
+    let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+    if lines.pop().map(|tail| !tail.is_empty()).unwrap_or(true) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "line block must end with a newline",
+        ));
+    }
+    Ok(lines)
+}
+
+/// 锚只在纯插入时有意义：一行内容，`None`＝文件最前。
+///
+/// 空字节表示「没有锚」，所以**一个空行**必须和它分得开——前缀 `\x01` 表示
+/// 「有锚，后面是这一行」。否则「前一行是空行」的删除会被当成「插到文件最前」。
+fn encode_anchor(line: Option<&str>) -> Vec<u8> {
+    match line {
+        None => Vec::new(),
+        Some(text) => {
+            let mut out = Vec::with_capacity(text.len() + 1);
+            out.push(1);
+            out.extend_from_slice(text.as_bytes());
+            out
+        }
+    }
+}
+
+fn decode_anchor(bytes: &[u8]) -> io::Result<Option<String>> {
+    let Some((&flag, rest)) = bytes.split_first() else {
+        return Ok(None);
+    };
+    if flag != 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "bad anchor marker",
+        ));
+    }
+    let text = std::str::from_utf8(rest)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "edit needs utf-8 content"))?;
+    if text.contains('\n') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "an anchor is one line",
+        ));
+    }
+    Ok(Some(text.to_string()))
+}
+
+/// 这块现在在哪（0 起的行索引）。找到唯一一处才用；多处相同块交给 `hint`
+/// 挑，`hint` 也对不上就拒——**不猜**。
+fn locate_block(doc: &Doc, post: &[u8], anchor: &[u8], hint: u64) -> io::Result<usize> {
+    let post_lines = decode_block(post)?;
+    if !post_lines.is_empty() {
+        let mut starts: Vec<usize> = Vec::new();
+        if doc.lines.len() >= post_lines.len() {
+            for start in 0..=doc.lines.len() - post_lines.len() {
+                if doc.lines[start..start + post_lines.len()] == post_lines[..] {
+                    starts.push(start);
+                }
+            }
+        }
+        return pick_unique(
+            starts,
+            hint,
+            "the lines this instruction replaced are gone from the file",
+        );
+    }
+    match decode_anchor(anchor)? {
+        None => Ok(0),
+        Some(line) => {
+            let mut starts: Vec<usize> = doc
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(_, text)| **text == line)
+                .map(|(index, _)| index + 1)
+                .collect();
+            starts.retain(|start| *start <= doc.lines.len());
+            pick_unique(
+                starts,
+                hint,
+                "the line this instruction hung on is gone from the file",
+            )
+        }
+    }
+}
+
+fn pick_unique(mut starts: Vec<usize>, hint: u64, missing: &str) -> io::Result<usize> {
+    starts.dedup();
+    match starts.len() {
+        0 => Err(io::Error::new(io::ErrorKind::NotFound, missing)),
+        1 => Ok(starts[0]),
+        _ => {
+            let hinted = hint.saturating_sub(1) as usize;
+            if starts.contains(&hinted) {
+                Ok(hinted)
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "ambiguous anchor: the same lines occur more than once",
+                ))
+            }
+        }
+    }
+}
+
+/// 把 `post` 那几行换成 `pre`（`post` 为空＝在锚点后插入 `pre`）。
+fn restore_block(doc: &Doc, pre: &[u8], post: &[u8], anchor: &[u8], hint: u64) -> io::Result<Doc> {
+    let at = locate_block(doc, post, anchor, hint)?;
+    let pre_lines = decode_block(pre)?;
+    let post_len = decode_block(post)?.len();
+    if post_len == 0 {
+        doc.insert(at as u64, &pre_lines)
+    } else {
+        doc.splice(at as u64 + 1, (at + post_len) as u64, &pre_lines)
+    }
+}
+
+/// `Restore` 在字节层面的一次应用；重放（`monitor`）也用这一份，免得两处语义分家。
+pub fn restore_bytes(
+    prior: &[u8],
+    pre: &[u8],
+    post: &[u8],
+    anchor: &[u8],
+    hint: u64,
+) -> io::Result<Vec<u8>> {
+    let doc = Doc::parse(prior)?;
+    Ok(restore_block(&doc, pre, post, anchor, hint)?.render())
 }
 
 fn prior_as_write(workspace: &FsWorkspace, path: &str) -> io::Result<StoredEvent> {
@@ -454,6 +730,7 @@ impl KindSet {
                 FS_MKDIR,
                 FS_RMDIR,
                 FS_SED_DELETE,
+                FS_SED_RESTORE,
             ],
         }
     }
@@ -486,12 +763,48 @@ pub fn encode_pair(forward: &StoredEvent, inverse: &StoredEvent) -> String {
     )
 }
 
-pub fn decode_pair(value: &str) -> io::Result<(StoredEvent, StoredEvent)> {
-    let parts: Vec<&str> = value.split('\u{1f}').collect();
-    if parts.len() != 2 {
-        return Err(invalid("invalid instruction pair"));
+/// 带执行者的指令记录：`u<user_id>` ＋ 正逆对（无 HLC 时的形状；引擎会再加戳）。
+///
+/// `user_id` 由 interface 逐条传入，**入链**——所以「谁执行的」是事实，不是判定时的临时量。
+pub fn encode_instruction(user_id: u64, forward: &StoredEvent, inverse: &StoredEvent) -> String {
+    format!("u{user_id}\u{1f}{}", encode_pair(forward, inverse))
+}
+
+/// 正逆对在记录里用 `\x1f` 分隔；前面可能还有 HLC 戳、`t0=`、`u<id>` 一段。
+///
+/// 新记录是 `…\tu<id>\x1f forward \x1f inverse`（两个分隔符），老记录只有
+/// `forward \x1f inverse`（一个分隔符）。按分隔符个数区分，不猜。
+fn pair_body(value: &str) -> &str {
+    match value.matches('\u{1f}').count() {
+        1 => value,
+        2 => value
+            .split_once('\u{1f}')
+            .map(|(_, rest)| rest)
+            .unwrap_or(value),
+        _ => value,
     }
-    Ok((decode_command(parts[0])?, decode_command(parts[1])?))
+}
+
+/// 记录里的执行者；没有 `u<id>` 字段（老记录）返回 `None`。
+pub fn decode_user(value: &str) -> Option<u64> {
+    for field in value.split('\t') {
+        let first = field.split('\u{1f}').next().unwrap_or(field);
+        if let Some(rest) = first.strip_prefix('u') {
+            if let Ok(id) = rest.parse::<u64>() {
+                return Some(id);
+            }
+        }
+    }
+    None
+}
+
+/// 解码正逆对：`[hlc] [t0=…] u<id> \x1f forward \x1f inverse`；老格式兼容。
+pub fn decode_pair(value: &str) -> io::Result<(StoredEvent, StoredEvent)> {
+    let body = pair_body(value);
+    let (forward, inverse) = body
+        .split_once('\u{1f}')
+        .ok_or_else(|| invalid("invalid instruction pair"))?;
+    Ok((decode_command(forward)?, decode_command(inverse)?))
 }
 
 fn encode_command(command: &StoredEvent) -> String {
@@ -539,6 +852,20 @@ fn encode_command(command: &StoredEvent) -> String {
             path.clone(),
             from.to_string(),
             to.to_string(),
+        ],
+        StoredEvent::Restore {
+            path,
+            pre,
+            post,
+            anchor,
+            hint,
+        } => vec![
+            FS_SED_RESTORE.into(),
+            path.clone(),
+            to_hex(pre),
+            to_hex(post),
+            to_hex(anchor),
+            hint.to_string(),
         ],
     };
     fields
@@ -605,6 +932,15 @@ fn decode_command(value: &str) -> io::Result<StoredEvent> {
             to: fields[2]
                 .parse()
                 .map_err(|_| invalid("bad sed_delete to"))?,
+        }),
+        FS_SED_RESTORE if fields.len() == 5 => Ok(StoredEvent::Restore {
+            path: fields[0].clone(),
+            pre: from_hex(&fields[1])?,
+            post: from_hex(&fields[2])?,
+            anchor: from_hex(&fields[3])?,
+            hint: fields[4]
+                .parse()
+                .map_err(|_| invalid("bad sed_restore hint"))?,
         }),
         _ => Err(invalid("unknown instruction kind or arity")),
     }
@@ -673,7 +1009,7 @@ mod tests {
 
     #[test]
     fn canonical_kind_set_is_valid() {
-        assert_eq!(KindSet::standard().kinds.len(), 11);
+        assert_eq!(KindSet::standard().kinds.len(), 12);
     }
 
     /// 每个 `Command` 变体的 kind 必须恰好登记一次；漏登记会被拒，重复则是死条目。
@@ -692,6 +1028,13 @@ mod tests {
             StoredEvent::mkdir("a"),
             StoredEvent::rmdir("a"),
             StoredEvent::sed_delete("a", 1, 1),
+            StoredEvent::Restore {
+                path: "a".into(),
+                pre: b"x\n".to_vec(),
+                post: b"y\n".to_vec(),
+                anchor: Vec::new(),
+                hint: 1,
+            },
         ];
         assert_eq!(samples.len(), kinds.kinds.len());
         for command in &samples {
@@ -740,9 +1083,56 @@ mod tests {
         workspace.write("file.txt", "a\nb\nc\n").unwrap();
         let command = StoredEvent::sed_subst("file.txt", 2, 2, b"BB\n");
         let inverse = command.inverse(&workspace).unwrap();
-        // 行级逆元：只回填被替换的那一行，不存整份文件。
-        assert_eq!(inverse, StoredEvent::sed_subst("file.txt", 2, 2, b"b"));
+        // 逆元是**内容锚定**的块：把 "BB" 换回 "b"，行号只当提示（[R31]）。
+        assert_eq!(
+            inverse,
+            StoredEvent::Restore {
+                path: "file.txt".into(),
+                pre: b"b\n".to_vec(),
+                post: b"BB\n".to_vec(),
+                anchor: Vec::new(),
+                hint: 2,
+            }
+        );
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 逆元的逆元必须回到原状，而且**不按行号落**：中间插过行也照样对得上。
+    #[test]
+    fn green_restore_finds_its_block_after_lines_moved() {
+        let prior = b"a\nb\nc\n";
+        let doc = Doc::parse(prior).unwrap();
+        let edited = doc.splice(2, 2, &["X".to_string()]).unwrap();
+        // 中间插入一行，块的位置从 2 挪到 3。
+        let shifted = edited.insert(1, &["N".to_string()]).unwrap();
+        let next = restore_bytes(
+            &shifted.render(),
+            b"b\n",
+            b"X\n",
+            &[],
+            2, // 旧行号：如果按它落，会改掉 "N"
+        )
+        .unwrap();
+        assert_eq!(next, b"a\nN\nb\nc\n");
+    }
+
+    /// 锚点找不到就拒——绝不落到相近的行上。
+    #[test]
+    fn red_restore_refuses_when_the_block_is_gone() {
+        let prior = b"a\nb\nc\n";
+        let refused = restore_bytes(prior, b"b\n", b"ZZZ\n", &[], 2);
+        assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+
+    /// 前一行是空行时，插入点必须落在它**之后**，不能当成「文件最前」。
+    #[test]
+    fn green_anchor_after_an_empty_line_is_not_the_file_start() {
+        let prior = b"\nb\nc\n";
+        let deleted = Doc::parse(prior).unwrap().splice(2, 2, &[]).unwrap();
+        assert_eq!(deleted.render(), b"\nc\n");
+        let restored =
+            restore_bytes(&deleted.render(), b"b\n", b"", &encode_anchor(Some("")), 2).unwrap();
+        assert_eq!(restored, b"\nb\nc\n");
     }
 
     #[test]

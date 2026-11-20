@@ -1,74 +1,74 @@
-# 分语验证工具箱（设计判决）
+# Per-Language Verification Toolkit (design ruling)
 
-更新 2026-11-16。权威交叉：[`decision-plan-build-reuse.md`](decision-plan-build-reuse.md)、[`04b-evidence-and-gates.md`](04b-evidence-and-gates.md)、[`adr/0033-kernel-zones-registry.md`](../adr/0033-kernel-zones-registry.md)、[`features.md`](features.md) F08／F15、[`open-questions.md`](open-questions.md) G／I 组。
+Updated 2026-11-16. Authoritative cross-references: [`decision-plan-build-reuse.md`](decision-plan-build-reuse.md), [`04b-evidence-and-gates.md`](04b-evidence-and-gates.md), [`adr/0033-kernel-zones-registry.md`](../adr/0033-kernel-zones-registry.md), [`features.md`](features.md) F08 / F15, [`open-questions.md`](open-questions.md) groups G / I.
 
-## 一句话
+## In one sentence
 
-五语开发里**最重要的是验证工具的构建**：有**共性手段**，也必须**分语个性化适配**。夹具见 [`../../fixtures/lang-tasks/`](../../fixtures/lang-tasks/)（5×2）；本文件定验证层，**不**偷实现 F15 wire，**不**做混合 C ABI。
+In five-language development **what matters most is building the verification tools**: there are **common means**, and there must also be **per-language, individually adapted** means. Fixtures see [`../../fixtures/lang-tasks/`](../../fixtures/lang-tasks/) (5×2); this document defines the verification layer, and **does not** pre-emptively implement the F15 wire, **does not** do mixed C ABI.
 
-## 两层
+## Two layers
 
-| 层 | 是什么 | 不是什么 |
+| Layer | What it is | What it is not |
 |---|---|---|
-| **共性** | mut＋fuzz＋CRAP／覆盖排序；形式化方向；bit-level；staging 情景化；lint 纪律；注册脚本预编译把影响收进 FS／SQL；**最基础检查点＝性能**（与链／投影机制同形） | 第二测试运行时；统一跨语 SDK |
-| **分语适配** | 每语自己的 runner／断言壳／禁令表（Py／Go／TS／Rust／Java 各一份） | 把 Java 甜点 OOP 示范强行改成「禁继承」样板 |
+| **Common** | mut + fuzz + CRAP / coverage ordering; formal-methods direction; bit-level; staging contextualisation; lint discipline; registration-script precompilation that pulls effects into FS / SQL; **the most basic checkpoint = performance** (isomorphic with the chain / projection mechanism) | a second test runtime; a unified cross-language SDK |
+| **Per-language adaptation** | each language's own runner / assertion shell / prohibition table (one each for Py / Go / TS / Rust / Java) | forcing Java's sweet-spot OOP demonstration into a "no inheritance" boilerplate |
 
-**张力（已写明）**：Java **甜点**＝OOP／旧系层次（允许示范继承）；**验证／注册脚本／agent 工具**侧可另套更严 lint（含禁继承）。两套对象，不混罚。
+**Tension (already stated)**: Java **sweet spot** = OOP / old-style hierarchy (demonstrating inheritance is allowed); the **verification / registration-script / agent-tool** side may apply a stricter lint (including a ban on inheritance). Two sets of objects, no cross-penalty.
 
-## 共性手段 → BUILD／REUSE
+## Common means → BUILD / REUSE
 
-| 手段 | 判定 | 仓内落点／借什么 | 不做 |
+| Means | Ruling | In-repo landing / what is borrowed | Not done |
 |---|---|---|---|
-| **Mutation** | **REUSE（主机）**；分语 **BUILD 适配（延后）** | `scripts/mutate.ps1`、`scripts/mutants.ps1`（cargo-mutants）；[`04b`](04b-evidence-and-gates.md) §22 | 不另引跨语变异框架当真相 |
-| **Fuzz** | **REUSE（主机）**；分语 **延后** | 仓内 LCG／`fuzz_*`（[`0042`](../adr/0042-ordering-module-reuse.md) 拒 proptest）；`tests/property.rs` | 不引入无界外部 fuzzer 产品 |
-| **Coverage／CRAP** | **REUSE（主机排序门）** | `scripts/crap.ps1`＋`cargo llvm-cov`；行阈／CRAP 失败条件见 04b | CI 不因「低覆盖有意拒支」误杀；不把覆盖当分语进度表 |
-| **形式化** | **方向／未排期** | [`research/cnl-and-formal-methods.md`](../research/cnl-and-formal-methods.md)；open-questions **I／A／G** | 不进机制层第二真相；不偷消解 G1 |
-| **Bit-level** | **REUSE 比较域** | `(path, bytes)` 逐字节；`trial`／`verify`／投影 `contents` | 不另造「近似相等」 |
-| **Staging 情景化** | **REUSE 概念**；实现已有影子 | YoloFS **叙事**（[`0032`](../adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md)）；T0b 影子→差分→`fs.*` | 不引 YoloFS 内核；staging≠第二世界 |
-| **Lint 纪律** | **BUILD 规则表（设计）**；执行器 **分语适配延后** | 见下节；先约束**注册脚本／agent／验证夹具** | 不在未裁前对甜点 OOP 示范一律禁继承 |
-| **注册脚本预编译** | **REUSE 方向 + 补齐 STOP／部分** | [`0033`](../adr/0033-kernel-zones-registry.md) compiler 预替换；F08 `admit_compiled`；T0b 影响重表达进保护 | 任意 shell；保护外副作用当成功；**不假装**预替换已覆盖全部登记脚本 |
-| **检查点（最基础＝性能）** | **REUSE 机制同形**；F15 **wire STOP** | 性能／可复现负载 ↔ `verify`／指令级重放／理想 τ（04b §23）；检查点**存在性**仍 F15，G 组未闭合不开工 | 不偷编 G1–G5；不用墙钟当分叉真相 |
+| **Mutation** | **REUSE (host)**; per-language **BUILD adaptation (deferred)** | `scripts/mutate.ps1`, `scripts/mutants.ps1` (cargo-mutants); [`04b`](04b-evidence-and-gates.md) §22 | no separate cross-language mutation framework as truth |
+| **Fuzz** | **REUSE (host)**; per-language **deferred** | in-repo LCG / `fuzz_*` ([`0042`](../adr/0042-ordering-module-reuse.md) rejects proptest); `tests/property.rs` | no unbounded external fuzzer product |
+| **Coverage / CRAP** | **REUSE (host ordering gate)** | `scripts/crap.ps1` + `cargo llvm-cov`; line threshold / CRAP failure conditions see 04b | CI does not wrongly kill "deliberately uncovered branches"; coverage is not treated as a per-language progress chart |
+| **Formal methods** | **direction / not scheduled** | [`research/cnl-and-formal-methods.md`](../research/cnl-and-formal-methods.md); open-questions **I / A / G** | do not enter the mechanism layer as a second truth; do not quietly dissolve G1 |
+| **Bit-level** | **REUSE comparison domain** | `(path, bytes)` byte by byte; `trial` / `verify` / projection `contents` | no separate "approximately equal" |
+| **Staging contextualisation** | **REUSE concept**; the implementation already has a shadow | YoloFS **narrative** ([`0032`](../adr/0032-reuse-boundaries-yolofs-wal-snapshot-sandbox.md)); T0b shadow → diff → `fs.*` | no YoloFS kernel; staging ≠ a second world |
+| **Lint discipline** | **BUILD rule table (design)**; executor **per-language adaptation deferred** | see the next section; constrain **registration scripts / agent / verification fixtures** first | no blanket ban on inheritance for the sweet-spot OOP demonstration before a ruling |
+| **Registration-script precompilation** | **REUSE direction + fill in STOP / gaps** | [`0033`](../adr/0033-kernel-zones-registry.md) compiler pre-substitution; F08 `admit_compiled`; T0b effects re-expressed into protection | arbitrary shell; side effects outside protection counted as success; **does not pretend** pre-substitution already covers every registered script |
+| **Checkpoint (most basic = performance)** | **REUSE, same mechanism**; F15 **wire STOP** | performance / reproducible load ↔ `verify` / instruction-level replay / ideal τ (04b §23); checkpoint **existence** is still F15, and group G is not closed so no work starts | do not secretly encode G1–G5; do not use wall clock as fork truth |
 
-## Lint 通用规则（设计，注册／验证／agent 侧）
+## General lint rules (design, registration / verification / agent side)
 
-实用优先；**先当纪律，后当自动门**（门未裁前只文档＋夹具自觉）。
+Practicality first; **discipline first, automatic gate later** (before the gate is ruled, documentation + fixture self-discipline only).
 
-| 规则 | 意图 |
+| Rule | Intent |
 |---|---|
-| 注释可删尽 | 行为以代码与链为准；注释不作契约 |
-| 一文件一 feature（可更严到一函数一责） | 对齐 feature 索引粒度；降低 CRAP |
-| 禁深层次／继承（验证脚本侧） | 降耦合、利变异与形式化；**不**覆盖 Java sweet 示范 |
-| （候选，未裁）禁隐式全局、禁裸 `eval` | 与 F08「影响须可写成已注册原语」同向 |
+| Comments can be deleted entirely | behaviour is defined by code and the chain; comments are not a contract |
+| One feature per file (may be stricter: one responsibility per function) | aligns with feature index granularity; lowers CRAP |
+| No deep hierarchies / inheritance (verification-script side) | lowers coupling, helps mutation and formalisation; **does not** cover the Java sweet demo |
+| (candidate, not ruled) no implicit globals, no bare `eval` | same direction as F08 "effects must be expressible as registered primitives" |
 
-未裁项（不实现、不罚）：规则是否进 CI、分语解析器选型、与 I 组 CNL 是否合流。
+Unruled items (not implemented, not penalised): whether the rules go into CI, per-language parser choice, whether they merge with group I CNL.
 
-## 注册脚本：预编译与保护域
+## Registration scripts: precompilation and the protection domain
 
-必须盯住：
+Must watch:
 
-1. **预编译／预替换**：把语言侧「像 FS／SQL 的操作」收成受保护原语（或显式 External 事件）；影响范围**全部**进 `(path,bytes)`／SQL 子集或 denial／observation——与 F08／T0b 同判据。  
-2. **登记表外的能力**：入口拒（编译失败或能力门），不静默。  
-3. **全脚本在保护域**：与 F15 第三条同形；**git ignore 规则 ≠ F15 注册门**（[`contract.md`](../contract.md)）。  
-4. **现状**：主机 Rust 面＋T0b 影子合并已部分兑现；**五语各自「源→预替换」完整 compiler 适配器**仍按 0033 叙事，**本刀不扩实现**。
+1. **Precompilation / pre-substitution**: fold language-side "operations that look like FS / SQL" into protected primitives (or explicit External events); the effect scope **all** enters `(path,bytes)` / the SQL subset, or denial / observation — same criterion as F08 / T0b.  
+2. **Capabilities outside the registry**: reject at the entrance (compile failure or capability gate), not silently.  
+3. **The whole script inside the protection domain**: isomorphic with F15's third clause; **git ignore rules ≠ the F15 registration gate** ([`contract-protection.md`](contract-protection.md) §2).  
+4. **Current state**: the host Rust surface + T0b shadow merge is partly delivered; the **complete "source → pre-substitution" compiler adapter for each of the five languages** still follows the 0033 narrative, and **this cut does not expand the implementation**.
 
-## 检查点与性能
+## Checkpoints and performance
 
-用户口径：**最基础的检查点其实是性能测试，且与本仓机制几乎一致。**
+The user's framing: **the most basic checkpoint is actually a performance test, and it is almost identical to this repo's mechanism.**
 
-读法：
+Reading:
 
-- 比较／重放／投影已经是「同一输入 → 同一受保护内容／同一 verify」——性能负载是其上的**时间与资源观察**，观察入链须有界（F04），**不得**用墙钟制造第二真相。  
-- 「检查点集合是否如同声明一般存在」仍是 **F15**；性能可否作为**默认检查点种类**＝**开放**（靠近 G2 粒度），**不**在 G 组闭合前开工。
+- Comparison / replay / projection are already "same input → same protected contents / same verify" — performance load is a **time and resource observation** on top of that, and observations entering the chain must be bounded (F04); **must not** use wall clock to manufacture a second truth.  
+- "Whether the checkpoint set exists as declared" is still **F15**; whether performance can be the **default checkpoint kind** = **open** (close to G2 granularity), and **no** work starts before group G closes.
 
-## 与 5×2 的关系
+## Relation to 5×2
 
-| 任务 | 验证工具箱角色 |
+| Task | Role of the verification toolkit |
 |---|---|
-| sweet | 甜点可跑即可；验证手段可选挂载 |
-| agent | **必须**能被共性手段盯（至少：密文拒、影响进保护、可重放） |
-| 混合／C ABI | **延后** |
+| sweet | the sweet spot just needs to run; verification means are optionally mountable |
+| agent | **must** be watchable by the common means (at minimum: ciphertext rejected, effects into protection, replayable) |
+| mixed / C ABI | **deferred** |
 
-## 本轮交付／停工
+## This round's delivery / stand-down
 
-**交付**：本文 + decision-plan 判决表行；主机 mut／fuzz／CRAP **继续 REUSE**；acl 密文名已有。  
-**停工**：分语 lint 执行器、分语 mut／fuzz 产品化、预编译五语补全、F15／性能检查点 wire、形式化工具链选型。
+**Delivery**: this document + the decision-plan ruling-table rows; host mut / fuzz / CRAP **continue as REUSE**; acl ciphertext names already exist.  
+**Stand-down**: per-language lint executors, productising per-language mut / fuzz, completing precompilation for the five languages, the F15 / performance checkpoint wire, formal-methods toolchain selection.

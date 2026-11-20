@@ -103,6 +103,23 @@ impl FsWorkspace {
         }
     }
 
+    /// 世界**重新获得**某个路径时，旧的隐藏标记必须消失（[R30]）。
+    ///
+    /// 删除＝搬进隐藏集；搬进去的字节属于「上一个文件」。同一个路径再被写出来
+    /// 就是新文件，标记若留着，`read`／`list` 会继续把它当已删除，世界与链分家。
+    /// 代价是：这条路径再也撤不回被删的那份旧字节——`fs.rm_undo` 会明确报
+    /// "no hidden marker for restore"，而不是悄悄还原一份对不上的内容。
+    fn clear_hidden_marker(&self, relative: &str) -> io::Result<()> {
+        let Some(marker) = self.hidden_marker(relative) else {
+            return Ok(());
+        };
+        match fs::remove_file(&marker) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn read(&self, relative: &str) -> io::Result<String> {
         String::from_utf8(self.read_bytes(relative)?).map_err(|_| invalid_data("file is not utf-8"))
     }
@@ -128,6 +145,8 @@ impl FsWorkspace {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
+        // 先清标记再写：写出去的是新文件，不再属于隐藏集里的旧字节。
+        self.clear_hidden_marker(relative)?;
         fs::write(path, content)
     }
 
@@ -148,6 +167,7 @@ impl FsWorkspace {
                 "move destination already present",
             ));
         }
+        self.clear_hidden_marker(dst)?;
         fs::rename(from, to)
     }
 

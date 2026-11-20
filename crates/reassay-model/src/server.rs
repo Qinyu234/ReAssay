@@ -69,6 +69,8 @@ pub enum ModelSelect {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerRound {
+    /// The assistant text exactly as the provider returned it; the agent loop reads it for tools.
+    pub assistant: String,
     pub model_id: String,
     pub endpoint: String,
     pub source: String,
@@ -159,6 +161,7 @@ pub fn run_round(
     round.context_price = pick.cost_micro_usd;
 
     Ok(ServerRound {
+        assistant,
         model_id: rate.id.to_string(),
         endpoint: rate.endpoint.as_str().to_string(),
         source: rate.source().as_str().to_string(),

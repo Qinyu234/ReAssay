@@ -1,25 +1,25 @@
-# ADR-0028 FS 图 SM（指令替代）与 SQL 子语法
+# ADR-0028 FS graph SM (instruction substitution) and SQL sub-syntax
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical terms in the body (e.g. world / 「世界」 / 「指令」 / 「记录→视图→操作」) are preserved as-is. Current narration follows the §0 banned-term list and canonical-term column of [../reference-es.md](../detail/reference-es.md); for the actual mechanism see [../contract.md](../contract.md).
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-G3、[`0019`](0019-event-instruction-stream.md)、[`0022`](0022-light-mcp.md)、[`0027`](0027-sql-event-log-profile.md)。用户裁定**语法分工**：① SQL 指令＝**子语法**（白名单语句形）；② FS 指令＝**图类型状态机** + **受限指令执行**，后者的实现＝**指令替代**（表面步 → 冻结 `Command` 正逆对），不是真 shell、也不是另套运行时。
+G3, [`0019`](0019-event-instruction-stream.md), [`0022`](0022-light-mcp.md), [`0027`](0027-sql-event-log-profile.md). The user ruled the **division of syntax**: ① SQL instructions = a **sub-syntax** (allowlisted statement shapes); ② FS instructions = a **graph-type state machine** + **restricted instruction execution**, the latter implemented as **instruction substitution** (surface step → frozen `Command` forward/inverse pair), not a real shell and not another runtime.
 
-## 决定
+## Decision
 
-1. **两套入模方言（可同脚本分派，语义不混）**  
-   - **SQL 子语法**：`sql_subset`；只生成/校验可回退 SQL；挂预注册库（sqlite/pgsql）执行。  
-   - **FS 图 SM**：节点＝受限叶子 + `if/else/fi` 分支；边＝顺序与条件。解析后得到图（现实现为嵌套 `Step` 树，等价于可展开图）。
-2. **FS 受限叶子**：写/读/列表及可逆扩展（`echo>`/`>>`/`cat`/`rm`/`cp`/`mv`/`ls`/`touch`/`edit`/`insert`/`restore`）；**只读** `grep` / `glob`。拒管道、替换、`&&`/`||`、真 shell。  
-   **历史 / log**：本质＝对 `log_record` **现场拼 SQL**（DQL；见 [`0027`](0027-sql-event-log-profile.md)），不预设查询场景。未挂 SQL 时 jsonl 可有薄 `logq` 兜底；`for timeline { grep/glob }` 等业务场景明确后再写。
-3. **指令替代（FS 写路径唯一实现）**：每个**改世界**的 FS 叶子 `substitute` → 一条 `Command`；再 `Engine::execute` 登记 `forward`+`inverse`。读/搜索叶子不替代为指令。禁止绕过替代直接改子树。
-4. **非 FS**：`rustc`/`./NAME` 仍 Cap::Rust 旁路；`sql` 走 SQL 子语法，**不**经 FS 指令替代。
-5. **覆盖 0022**：表面仍可像 bash；语义钉死为本条「图 SM + 指令替代」。0022 中「sql 永拒作 SM 动词」由 0027/本条改为「sql＝另一子语法入口」。
+1. **Two dialects entering the model (dispatchable within the same script, semantics not mixed)**  
+   - **SQL sub-syntax**: `sql_subset`; only generates/validates revertible SQL; attaches to a pre-registered database (sqlite/pgsql) for execution.  
+   - **FS graph SM**: nodes = restricted leaves + `if/else/fi` branches; edges = sequential and conditional. Parsing yields a graph (the current implementation is a nested `Step` tree, equivalent to an expandable graph).
+2. **FS restricted leaves**: write/read/list and reversible extensions (`echo>`/`>>`/`cat`/`rm`/`cp`/`mv`/`ls`/`touch`/`edit`/`insert`/`restore`); **read-only** `grep` / `glob`. Rejects pipes, substitution, `&&`/`||`, real shell.  
+   **History / log**: essentially **assembling SQL on the spot** against `log_record` (DQL; see [`0027`](0027-sql-event-log-profile.md)), with no preset query scenarios. When SQL is not attached, jsonl may have a thin `logq` fallback; business scenarios such as `for timeline { grep/glob }` are written once they become explicit.
+3. **Instruction substitution (the only implementation of the FS write path)**: every FS leaf that **changes the world** `substitute` → one `Command`; then `Engine::execute` registers `forward`+`inverse`. Read/search leaves are not substituted into instructions. Modifying the subtree directly, bypassing substitution, is forbidden.
+4. **Non-FS**: `rustc`/`./NAME` still bypass through Cap::Rust; `sql` goes through the SQL sub-syntax and **does not** go via FS instruction substitution.
+5. **Supersedes 0022**: the surface can still look like bash; semantics are pinned to this item's "graph SM + instruction substitution". 0022's "sql is always rejected as an SM verb" is changed by 0027/this item to "sql = another sub-syntax entrance".
 
-## 后果
+## Consequences
 
-- 好处：语法边界清楚；FS 回退＝指令流；SQL 回退＝子语法 inverse。  
-- 代价：FS 永不承诺通用 bash；SQL 永不进 FS 图当普通叶子语义。
+- Benefit: the syntax boundary is clear; FS rollback = instruction stream; SQL rollback = sub-syntax inverse.  
+- Cost: FS never promises general bash; SQL never enters the FS graph as ordinary leaf semantics.

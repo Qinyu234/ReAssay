@@ -1,30 +1,28 @@
-# ADR-0039 决策点入链：脚本 → plan 表
+# ADR-0039 Decision points into the chain: script → plan table
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical wording in the body (e.g. world / 「世界」/「指令」/「记录→视图→操作」) is kept unchanged. Current narration follows the banned-word list and standard-word main column in [../reference-es.md](../detail/reference-es.md) §0; for mechanism truth see [../contract.md](../contract.md).
 
-- 状态：接受
-- 日期：2026-11-13
-- 相关：ADR-0016（逐行执行）、ADR-0028（指令替代）、ADR-0009（世界模型）
+- Status: accepted
+- Date: 2026-11-13
+- Related: ADR-0016 (line-by-line execution), ADR-0028 (instruction substitution), ADR-0009 (world model)
 
-## 问题
+## Problem
 
-写指令在 `Engine::execute` 时就冻结成 `Command` 并成对（forward/inverse）入链，所以
-**回放链是确定的**。但脚本里的**决策**没有落盘：
+Write instructions are frozen into a `Command` at `Engine::execute` and enter the chain in pairs (forward/inverse), so **the replay chain is deterministic**. But **decisions** in a script are not persisted:
 
-- `if` 走了 `then` 还是 `else`；
-- `sed -i` 命中了哪几行（命中结果虽以 `Edit` 入链，但「为什么是这几行」没有记录）；
-- `grep` 命中多少、`cat` 读到什么。
+- whether `if` took `then` or `else`;
+- which lines `sed -i` matched (the matches enter the chain as `Edit`, but "why these lines" is unrecorded);
+- how many `grep` matched, what `cat` read.
 
-这些原先只写进 `RunReport.log`——返回给调用方、打印完即丢。于是**回放脚本**不确定：
-同一份脚本换个时刻跑，`if` 可能走另一边，`grep` 可能命中另一个集合。
+These previously only went into `RunReport.log` — returned to the caller, printed and dropped. So **replaying a script** is nondeterministic: run the same script at another moment, and `if` may take the other branch, `grep` may hit a different set.
 
-时间旅行的正确性依赖「重放不重新求值」，而不是「重放尽量得到同样结果」。
+Time-travel correctness depends on "replay does not re-evaluate", not on "replay produces the same result as far as possible".
 
-## 决定
+## Decision
 
-脚本先编译成 **plan**，决策在首次执行时钉死，作为 `decision` 类事件进同一条链。
+A script is first compiled into a **plan**; decisions are pinned at first execution and enter the same chain as `decision`-class events.
 
-一条 plan 记录：
+One plan record:
 
 ```
 kind = event, contract = plan/1
@@ -32,56 +30,46 @@ payload = header\t{plan_id}\t{step_count}\t{world_sha}
         | step\t{ordinal}\t{path}\t{verb}\t{argv}\t{world_before}\t{decision}\t{effects}
 ```
 
-- `plan_id`＝脚本 sha256 前 16 位。
-- `path`＝嵌套定位（`1.0`＝第 1 步的 then 体第 0 步），不是源码行号——源码行号在解析后不保留。
-- `world_before`＝执行**前**世界的内容 hash（只对只读/分支/`sed` 记；写入步不需要）。
-- `decision`＝`if=then` / `if=else` / `sed=lines:1,3` / `grep=hits:2` / `denied@{seq}` / `-`。
-- `effects`＝这一步产生的**全部**链 seq（`sed Nc` 一步会展开成多条）。
-- `world_sha`＝执行前世界 hash；`applicable()` 用它判断 plan 是否还适合当前世界。
+- `plan_id` = first 16 chars of the script sha256.
+- `path` = nested location (`1.0` = step 0 of the then body of step 1), not a source line number — source line numbers are not kept after parsing.
+- `world_before` = content hash of the world **before** execution (recorded only for read-only/branch/`sed`; write steps do not need it).
+- `decision` = `if=then` / `if=else` / `sed=lines:1,3` / `grep=hits:2` / `denied@{seq}` / `-`.
+- `effects` = **all** chain seqs produced by this step (`sed Nc` expands into several in one step).
+- `world_sha` = world hash before execution; `applicable()` uses it to decide whether the plan still fits the current world.
 
-两阶段：
+Two phases:
 
-1. `plan::compile(script)`：纯语法，不碰世界、不写链。`plan <script>` 即可看到表。
-2. 执行时 `machine::run_planned` 收集决策，`plan::record_step` 逐条入链。
+1. `plan::compile(script)`: pure syntax, does not touch the world, does not write the chain. `plan <script>` shows the table.
+2. At execution `machine::run_planned` collects decisions, `plan::record_step` enters them one by one.
 
-时间旅行：`plan::world_at(plan, k)` 取第 k 步 `effects` 的最后一个 seq，
-用 `monitor::reconstruct_world_through` 重建世界——**查表，不重跑脚本**。
+Time travel: `plan::world_at(plan, k)` takes the last seq of step k's `effects` and rebuilds the world with `monitor::reconstruct_world_through` — **look up the table, do not re-run the script**.
 
-## 代价
+## Cost
 
-- 每个决策步执行前要做一次世界快照来算 hash，代价 O(世界)。这是为可证性付的钱；
-  只对只读/分支/`sed` 收，写入步不收。
-- `world_before` **只记不校**；`applicable()` 用 header 的 `world_sha` 比对起点世界，
-  `plan-of` 会打印 `applicable`。还缺的是：重放入口在过期时拒绝 plan，而不是默默用新世界继续。
-- plan 是「一次执行」的记录，不是可复用的程序：世界变了它就过期。
+- Each decision step takes a world snapshot before executing to compute the hash, cost O(world). This is the price paid for provability; charged only for read-only/branch/`sed`, not for write steps.
+- `world_before` is **recorded only, not checked**; `applicable()` compares the starting world against the header's `world_sha`, and `plan-of` prints `applicable`. Still missing: the replay entry refusing an expired plan instead of silently continuing with the new world.
+- A plan is the record of "one execution", not a reusable program: when the world changes it expires.
 
-## 否决的替代方案
+## Rejected alternatives
 
-- **给每条指令加 `decision` 字段**：指令是 (forward, inverse) 的语义单元，
-  混进「为什么这么选」会让 admit/inverse 校验承担不相干信息。
-- **单独的 plan 文件（json）**：与链分离就会出现「链在、plan 丢」或反之的不一致；
-  同一条 append-only 链是唯一能保证两者同步的地方。
-- **重放时重新求值再做一致性检查**：那等于要求求值可复现，而这正是要避免的假设。
+- **Add a `decision` field to every instruction**: an instruction is a (forward, inverse) semantic unit; mixing in "why this was chosen" would make admit/inverse validation carry irrelevant information.
+- **A separate plan file (json)**: separating it from the chain produces inconsistency — "chain present, plan lost" or the reverse; the single append-only chain is the only place that guarantees the two stay in sync.
+- **Re-evaluate at replay and then check consistency**: that amounts to requiring reproducible evaluation, which is exactly the assumption to avoid.
 
-## 修正（2026-11-14）：它不是「保证重放确定性」
+## Amendment (2026-11-14): it does not "guarantee deterministic replay"
 
-初稿说「不记录决策就无法确定地回放脚本」。**这句是错的**，撤回。
+The first draft said "without recording decisions you cannot replay a script deterministically". **That sentence is wrong**, withdrawn.
 
-我们的条件只有 `[ -e ]`/`[ -f ]`，是对世界的纯函数；而世界在第 k 条指令处可从链重建。
-所以**分支本来就可复现**，`if=then` 对时间旅行不是必需品。`sed` 命中、`grep` 命中同理。
+Our conditionals are only `[ -e ]`/`[ -f ]`, pure functions of the world; and the world at instruction k can be rebuilt from the chain. So **branches were reproducible all along**; `if=then` is not necessary for time travel. Same for `sed` matches and `grep` hits.
 
-它原本有两处理由，现在只剩一处：
+It originally had two reasons; now only one remains:
 
-1. ~~产物不进链~~：**已不成立**。`rustc` 与外部工具的产物经影子合并成 `fs.*` 进链，
-   重放时 `if [ -e m ]` 看到的世界是对的。
-2. 语义漂移。日志要六个月后还读得懂，而 `sed Nd` 的逆元一周内改过两次。
-   靠「用今天的代码重算昨天的脚本」会把旧日志的可解释性绑死在当前实现上。
+1. ~~products do not enter the chain~~: **no longer holds**. Products of `rustc` and external tools are merged through the shadow into `fs.*` and enter the chain, so at replay `if [ -e m ]` sees the right world.
+2. Semantic drift. Logs must still be readable six months later, and the inverse of `sed Nd` changed twice within a week. Relying on "recompute yesterday's script with today's code" ties the interpretability of old logs to the current implementation.
 
-所以本 ADR 的定位收窄为两条：
+So this ADR narrows to two things:
 
-- **索引**（硬需求）：`ordinal/path → effects`。时间旅行定位的是原子指令 seq，而 `if` 不占 seq，
-  「回到第 3 步」没有这层映射就是歧义。
-- **取证**（可选）：`world_before`/`decision` 是「世界不可重建时仍能解释为什么」的备份。
+- **Index** (hard requirement): `ordinal/path → effects`. Time travel locates atomic instruction seqs, and `if` occupies no seq, so "go back to step 3" is ambiguous without this mapping.
+- **Forensics** (optional): `world_before`/`decision` are the backup for "still explain why when the world cannot be rebuilt".
 
-**已知缺陷**：`world_before` 用 `workspace.snapshot()`（磁盘口径），`world_at` 返回链重建的世界；
-存在 log 外文件时两者不同域，不能直接比较。修法二选一：hash 改按链算，或在文档里写死口径。
+**Known defect**: `world_before` uses `workspace.snapshot()` (disk basis) while `world_at` returns the chain-rebuilt world; when files exist outside the log the two are different domains and cannot be compared directly. Fix one of two ways: hash by the chain, or pin the basis in the docs.

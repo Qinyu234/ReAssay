@@ -27,7 +27,7 @@ fn temp_engine(tag: &str) -> (PathBuf, Engine) {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let engine = Engine::open(&dir).unwrap();
+    let engine = Engine::open_as(&dir, reassay::user::UserId::local()).unwrap();
     (dir, engine)
 }
 
@@ -88,7 +88,7 @@ fn red_parent_traversal_never_leaves_the_world() {
         "rm ../outside.txt",
         "sed -i 1d ../outside.txt",
         "echo pwned >> ../escape-append.txt",
-        "truncate ../outside.txt",
+        "mv a.txt ../moved.txt",
     ]
     .iter()
     .enumerate()

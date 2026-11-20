@@ -146,7 +146,10 @@ mod tests {
         ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir)?;
-        Ok((dir.clone(), Engine::open(&dir)?))
+        Ok((
+            dir.clone(),
+            Engine::open_as(&dir, crate::user::UserId::local())?,
+        ))
     }
 
     fn cleanup(engine: &Engine, dir: &PathBuf) {

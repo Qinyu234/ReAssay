@@ -13,10 +13,10 @@
     "windows": [
       {
         "title": "ReAssay",
-        "width": 1280,
-        "height": 800,
-        "minWidth": 960,
-        "minHeight": 640
+        "width": 1000,
+        "height": 700,
+        "minWidth": 900,
+        "minHeight": 600
       }
     ],
     "security": {
@@ -35,3 +35,4 @@
     ]
   }
 }
+

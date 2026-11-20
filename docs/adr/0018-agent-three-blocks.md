@@ -1,26 +1,26 @@
-# ADR-0018 Agent 三块：compiler / model / mcp
+# ADR-0018 Agent three blocks: compiler / model / mcp
 
-> **被 [0045](0045-projection-first.md) 修正（2026-11-15）**：三块（Compiler/Model/MCP）的名词口径 → 以 0045 为准：对应用户三段论（model server / context worker / `CommandCompiler`），MCP 五义收敛为「请求面」；模型返回后处理用既有词 `CommandCompiler`，不另起名。
-> 三块是流水线位置，不是注册项。
-> ADR 是事后决定记录，正文保持原样。
+> **Amended by [0045](0045-projection-first.md) (2026-11-15)**: the terminology for the three blocks (Compiler/Model/MCP) → 0045 governs: it corresponds to the user's triad (model server / context worker / `CommandCompiler`), and MCP's five meanings converge to "request surface"; post-processing of model returns uses the existing word `CommandCompiler`, with no new name.
+> The three blocks are pipeline positions, not registration items.
+> ADRs are after-the-fact decision records; the body remains as written.
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-G1–G4、Non-goal 1/2/5/6；0015–0017。产品 agent≠scripted 面；须 compiler + model + MCP，挂 [`0019`](0019-event-instruction-stream.md) 流。两臂＝同一 `machine` 脚本面（0016）。用户钉死：FS/SQL＝entity **基元**；本三块＝**预搭建的 agent 框架 entity**，默认完全权限、可改。
+G1–G4, Non-goal 1/2/5/6; 0015–0017. The product agent ≠ the scripted surface; it needs compiler + model + MCP, attached to the [`0019`](0019-event-instruction-stream.md) stream. Two arms = the same `machine` script surface (0016). The user pinned down: FS/SQL = entity **primitives**; these three blocks = a **pre-built agent framework entity**, fully privileged by default and modifiable.
 
-## 决定
+## Decision
 
-1. **定位**：Agent 框架＝用 FS·SQL 基元预先搭建的 entity（非第二内核）；Caps 默认真全开，运行期可收紧/改写。≠ 两臂脚本面（0016）。  
-2. **三块**（流水线；≠ 0033 语言预替换）  
-   - **Compiler**：FS 消息块→有界上下文（0020）；greedy 单对话截断；无网络。  
-   - **Model**：块进出；外发＝event；完成双同步（0020）；重放拒外发。边车 `reassay-model`。  
-   - **MCP**：message + **拦截式 bash→可逆 FS**（0022）；无重型 `rmcp`。  
-3. **抄代码**：准抄协议/信封/HTTP JSON；契约旁侧 `src/*.reuse/`；不准搬第二运行时。  
-4. **仓**：核心零依赖；model 依赖不回流。  
-5. **非目标**：通用框架产品、插件市场、选优、diff 仪表盘；把框架冻成不可改黑盒。渲染层已删（[`0038`](0038-delete-render-layer.md)）。
+1. **Positioning**: the Agent framework = an entity pre-built from FS·SQL primitives (not a second kernel); Caps are fully open by default and can be tightened/rewritten at runtime. ≠ the two-arm script surface (0016).  
+2. **Three blocks** (pipeline; ≠ 0033 language pre-substitution)  
+   - **Compiler**: FS message blocks→bounded context (0020); greedy single-conversation truncation; no network.  
+   - **Model**: blocks in and out; outbound = event; completion double-sync (0020); replay refuses outbound. Sidecar `reassay-model`.  
+   - **MCP**: message + **intercepting bash→reversible FS** (0022); no heavy `rmcp`.  
+3. **Copying code**: copying protocols/envelopes/HTTP JSON is allowed; contracts alongside in `src/*.reuse/`; porting a second runtime is not allowed.  
+4. **Repo**: core has zero dependencies; model dependencies do not flow back.  
+5. **Non-goals**: a general framework product, plugin marketplace, ranking, diff dashboard; freezing the framework into an unmodifiable black box. The render layer has been deleted ([`0038`](0038-delete-render-layer.md)).
 
-## 后果
+## Consequences
 
-三块可换以便 G1；须防绕过 `Engine`。0016 降为夹具。与 [`0030`](0030-kernel-meta-registry.md) entity 口径一致。
+The three blocks are replaceable for G1's sake; bypassing `Engine` must be prevented. 0016 is downgraded to a fixture. Consistent with the [`0030`](0030-kernel-meta-registry.md) entity terminology.

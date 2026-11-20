@@ -1,37 +1,39 @@
 # ROADMAP
 
-更新 2026-11-16。**功能排序见 [`docs/02-priority.md`](docs/02-priority.md)**；本文只记进度，历史明细见 [`docs/detail/roadmap-history.md`](docs/detail/roadmap-history.md)。
+Updated 2026-11-19. **Feature ordering in [`02-priority.md`](docs/02-priority.md)**; progress here, history in [`roadmap-history`](docs/detail/roadmap-history.md). Rules in [`requirements/`](docs/requirements/README.md) ([P01] [P15] [R20]).
 
-## 当前
+## Current
 
-- **桌面 GUI 已交付**（2026-11-16 goal）：`desktop/` Tauri 壳，Edit / Assay / Brief 按 [`docs/views.md`](docs/views.md)；产物 `desktop/dist-app/ReAssay.exe` 与 NSIS 包。0038 STOP 已对本目标解除。
-- **三段论接缝形状表（设计）已交付**：[`seam-three-blocks.md`](docs/detail/seam-three-blocks.md)——四段 `emits/records` + 可证伪「连续不破」判据；A/B **仍冻结**（设计≠验收）。
-- **排期中三项已交付**：CAS `objects/`+`objects-grep`、`tool_map`、影子 `cache/` 增量；验收 `tests/roadmap_scheduled.rs`。
-- **最小工作情景**：5×2 单语言（每语甜点 + agent 四工具），`fixtures/lang-tasks/`；混合/C ABI、model streaming／截断延后。
-- **F06 / F07 已交付**：投影切片 + 可复原/不可比。设计期产物仍有效（Goal 确认、行业对位、优先级、features §2.5）。
-- **语义对齐**：`PathBytes` / 投影 `contents` / `StoredEvent`；禁词见 [`reference-es.md`](docs/detail/reference-es.md) §0。C/C++ **禁止纳入**。
+- **All docs FRETish** (2026-11-19): rules in the [P table](docs/requirements/project.md) (P01–P17); active docs hold descriptions + `[P##]` pointers only ([P13]); acceptance `tests/doc_code.rs`, `tests/scope.rs`.
+- **Desktop delivered, alpha channel packaged** (2026-11-16): `desktop/` Tauri shell, Edit / Assay / Brief per [`views.md`](docs/views.md); `pwsh -File scripts/dist.ps1` → `dist/<channel>/reassay.cmd` (GUI + kernel CLI + manifest, gitignored); NSIS bundle from `desktop/`.
+- **Three-block seam table (design)**: [`seam-three-blocks.md`](docs/detail/seam-three-blocks.md) — four-segment `emits/records` + falsifiable "no continuity break"; A/B **still frozen** (design ≠ acceptance).
+- **Minimal work scenario**: 5×2 single-language (one home cell per language + agent four tools) plus a dev session (break → no output → fix → output → `undo`); `fixtures/lang-tasks/`, `tests/cli_development.rs`. Mixed/C ABI, model streaming/truncation deferred.
+- **F06 / F07**: projection slices + recoverable/incomparable; design in [`features-build-reuse`](docs/detail/features-build-reuse.md) §2.5.
+- **F19 first cut** (2026-11-18): `user_id` → `u64`, one `acl/<u64>` per user, kernel-issued ids, revoke = `undo`, zeroing/elevation, actor and HLC into the chain; acceptance `tests/permission_table.rs`. **Not done**: SQL side `user_id`, interface auto-registration, `denial` carrying the actor.
+- **FRET pipeline into the agent** (2026-11-19): controlled vocabulary, semantic export, 10 monitors; `req formalize|record|status|check --record`, requirements and verdicts into the chain ([F20](docs/features/F20-requirement-ledger.md)), self-check [R20]; [`research/fret-pipeline`](docs/research/fret-pipeline.md).
+- **Features wiki** (2026-11-18): 31 entries one page each → [`docs/features/`](docs/features/README.md); BUILD/REUSE/STOP split in `features-build-reuse`, `doc_code` checks the graph.
 
-## 排期中
+## Scheduled
 
-空——F09 挂载已交付；未跳过且已裁定的实现缺口清零（跳过/冻结见下）。
+Empty—F09 mount delivered; open items: [`open-questions`](docs/detail/open-questions.md).
 
-## 冻结
+## Frozen
 
-| 项 | 现况 |
+| Item | Status |
 |---|---|
-| 分叉 / backtest（S10/F12） | 投影冷启动验收**已过**（前置满足）；本轮不排期，等 F07 与接缝节奏 |
-| A/B 两臂（T1） | 策略性冻结；另需接缝覆盖 `emits/records` 且连续不破 |
-| 渲染层 | 旧层按 0038 已删不恢复；2026-11-16 goal 解封交付三视图桌面 GUI |
-| Warp 兼容 | 不拉代码不接；只留「回 `(chain, first-difference, verify matched)`，不回分数」 |
-| model 边车 · pricing/greedy · SQL 子集 · Euler6/account/session_ops | 保持冻结 |
-| 多设备/携带云端（第 4 类） | 不排期、不预留接口（ADR-0049） |
+| Fork / backtest (S10/F12) | projection cold-start acceptance **passed**; unscheduled, waiting on seam rhythm |
+| A/B two arms (T1) | strategically frozen; needs seam covering `emits/records` with no continuity break |
+| Render layer | old layer deleted by 0038, not restored; 2026-11-16 goal unfroze, delivered three-view desktop |
+| Warp compatibility | not pulled, not connected; only "return `(chain, first-difference, verify matched)`, never a score" |
+| model sidecar · pricing/greedy · SQL subset · Euler6/account/session_ops | stay frozen |
+| Multi-device/carried cloud (class 4) | unscheduled, no reserved interface (ADR-0049) |
 
-## 搁置 / 只做设计
+## Shelved / design only
 
-- `vacuum`：不做（唯一真删、无逆元；要做先过 ADR-0034 五步 + 对象库引用计数）。
-- 换底层语言：不排期；比选语言更划算的是找编译器组件与硬件资料学。
-- 记忆系统：只调研+决定（ADR-0040），不展开。
+- `vacuum`: not doing (sole true delete, no inverse).
+- Swapping the underlying language: unscheduled; better to learn compiler components and hardware.
+- Memory system: research + decide only (ADR-0040), no expansion.
 
-## 质量
+## Quality
 
-`pwsh -File ./scripts/check.ps1`（`TEMP`/`TMP`→`target\_tmp`）。默认门：fmt → build → lib（跳 Euler6）→ workflows / hostile / property / doc_code / replay_undo_equiv / projection_cold_start / projection_compare；`-Full` 加覆盖率与 CRAP；`-Mutants` 加变异。**同一时刻只跑一套测试**（两个 cargo test 争 `target/` 锁会挂死）。
+`pwsh -File ./scripts/check.ps1` (`TEMP`/`TMP`→`target\_tmp`). Default: fmt → build → lib → 19 integration/fixture groups (incl. 5×2, FRET, CLI loop, scope); `-Full` adds coverage and CRAP; `-Mutants` mutation. **The gate is serial**: two cargo tests contend for the lock and hang.

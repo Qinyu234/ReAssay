@@ -10,7 +10,7 @@
 
 use reassay::external;
 use reassay::machine;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
@@ -140,6 +140,204 @@ fn active_docs_stay_under_four_kilobytes() {
         "active docs over {LIMIT} bytes (demote content to docs/detail/):\n{}",
         over.join("\n")
     );
+}
+
+// ------------------------------------------------------------ feature wiki
+
+/// feature wiki 是一张**可校验的图**：一页一条，索引页是这张图的视图。
+///
+/// 校验的是「图没烂」而不是文字：ID 唯一、每条依赖都能落到页面、无环、
+/// 索引不漏页且依赖与页面一致、层数＝最长依赖路径、每页有判据小节。
+/// 拆成 wiki 的动机见 `docs/detail/features.md`：19 条挤一张表，判据被压成一格。
+#[test]
+fn feature_wiki_is_a_checked_graph() {
+    let dir = root().join("docs").join("features");
+    let mut pages: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
+    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let path = entry.path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.ends_with(".md") || name == "README.md" {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let id = text
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("# "))
+            .and_then(|line| line.split_whitespace().next())
+            .unwrap_or("")
+            .to_string();
+        assert!(
+            id.len() == 3 && id.starts_with('F') && id[1..].chars().all(|ch| ch.is_ascii_digit()),
+            "{name}: 第一行必须是 `# F<两位数字> 标题`，实际 {id:?}"
+        );
+        assert!(name.starts_with(&id), "{name}: 文件名要以 {id} 开头");
+        let deps =
+            feature_deps(&text).unwrap_or_else(|| panic!("{name}: 需要一张 `| 依赖 | 相关 |` 表"));
+        assert!(
+            text.contains("## 能力") && text.contains("## 可证伪验收"),
+            "{name}: 每页都要有「能力」与「可证伪验收」"
+        );
+        assert!(
+            pages.insert(id.clone(), (name.clone(), deps)).is_none(),
+            "{name}: ID {id} 重复"
+        );
+    }
+    assert!(!pages.is_empty(), "docs/features/ 下没有 feature 页");
+
+    for (id, (name, deps)) in &pages {
+        for dep in deps {
+            assert!(pages.contains_key(dep), "{name}: 依赖 {dep} 没有对应页面");
+            assert_ne!(dep, id, "{name}: 依赖自己");
+        }
+    }
+
+    // 无环 + 层数＝最长依赖路径。
+    let mut level: BTreeMap<String, u64> = BTreeMap::new();
+    for id in pages.keys() {
+        feature_level(id, &pages, &mut level, &mut Vec::new());
+    }
+
+    let readme = std::fs::read_to_string(dir.join("README.md")).unwrap();
+    let mut indexed: BTreeMap<String, (Vec<String>, String)> = BTreeMap::new();
+    for line in readme.lines() {
+        let cells = table_cells(line);
+        if cells.len() != 4 || !cells[0].starts_with('F') {
+            continue;
+        }
+        let id = cells[0].clone();
+        let deps = parse_deps(&cells[2]);
+        let file = cells[3]
+            .find("](")
+            .and_then(|at| {
+                cells[3][at + 2..]
+                    .find(')')
+                    .map(|end| cells[3][at + 2..][..end].to_string())
+            })
+            .unwrap_or_default();
+        assert!(
+            indexed.insert(id.clone(), (deps, file)).is_none(),
+            "索引里 {id} 出现了两次"
+        );
+    }
+    let missing: Vec<&String> = pages
+        .keys()
+        .filter(|id| !indexed.contains_key(*id))
+        .collect();
+    assert!(missing.is_empty(), "索引漏页：{missing:?}");
+    let extra: Vec<&String> = indexed
+        .keys()
+        .filter(|id| !pages.contains_key(*id))
+        .collect();
+    assert!(extra.is_empty(), "索引里的页不存在：{extra:?}");
+    for (id, (deps, file)) in &indexed {
+        let (name, page_deps) = &pages[id];
+        assert_eq!(file, name, "索引里 {id} 指向 {file}，实际页是 {name}");
+        assert_eq!(
+            sorted(deps),
+            sorted(page_deps),
+            "索引与页面 {name} 的依赖不一致"
+        );
+    }
+
+    let mut drawn: BTreeMap<String, u64> = BTreeMap::new();
+    for line in readme.lines() {
+        let Some(rest) = line.trim().strip_prefix("层 ") else {
+            continue;
+        };
+        let mut words = rest.split_whitespace();
+        let Some(number) = words.next().and_then(|word| word.parse::<u64>().ok()) else {
+            continue;
+        };
+        for word in words {
+            if word.starts_with('F') && word[1..].chars().all(|ch| ch.is_ascii_digit()) {
+                assert!(
+                    drawn.insert(word.to_string(), number).is_none(),
+                    "图里 {word} 出现了两次"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        drawn.len(),
+        pages.len(),
+        "图里画了 {} 个节点，页面有 {} 个",
+        drawn.len(),
+        pages.len()
+    );
+    for (id, want) in &level {
+        assert_eq!(
+            drawn.get(id),
+            Some(want),
+            "{id} 的层数应是 {want}（最长依赖路径）"
+        );
+    }
+}
+
+/// 页面头部 `| 依赖 | 相关 |` 表的第一格：`—`＝无依赖，否则 `F01、F02`。
+fn feature_deps(text: &str) -> Option<Vec<String>> {
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if line.trim_start().starts_with("| 依赖 |") {
+            lines.next(); // |---|---|
+            let row = lines.next().unwrap_or_default();
+            let cell = row.split('|').nth(1).unwrap_or_default().trim();
+            return Some(parse_deps(cell));
+        }
+    }
+    None
+}
+
+fn parse_deps(cell: &str) -> Vec<String> {
+    let cell = cell.trim();
+    if cell.is_empty() || cell == "—" {
+        return Vec::new();
+    }
+    cell.split('、').map(|dep| dep.trim().to_string()).collect()
+}
+
+fn sorted(deps: &[String]) -> Vec<String> {
+    let mut out = deps.to_vec();
+    out.sort();
+    out
+}
+
+/// 层数＝最长依赖路径；顺带当环检测（路上撞见自己就是环）。
+fn feature_level(
+    id: &str,
+    pages: &BTreeMap<String, (String, Vec<String>)>,
+    level: &mut BTreeMap<String, u64>,
+    path: &mut Vec<String>,
+) -> u64 {
+    if let Some(done) = level.get(id) {
+        return *done;
+    }
+    assert!(
+        !path.iter().any(|seen| seen == id),
+        "依赖成环：{path:?} → {id}"
+    );
+    path.push(id.to_string());
+    let mut deepest = 0;
+    if let Some((_, deps)) = pages.get(id) {
+        for dep in deps {
+            deepest = deepest.max(feature_level(dep, pages, level, path) + 1);
+        }
+    }
+    path.pop();
+    level.insert(id.to_string(), deepest);
+    deepest
+}
+
+/// 表格行 → 单元格；不是表格行返回空。
+fn table_cells(line: &str) -> Vec<String> {
+    let line = line.trim();
+    if !line.starts_with('|') {
+        return Vec::new();
+    }
+    line.trim_matches('|')
+        .split('|')
+        .map(|cell| cell.trim().to_string())
+        .collect()
 }
 
 // ------------------------------------------------------------ ADR
@@ -552,4 +750,432 @@ fn backticked_words(cell: &str) -> Vec<String> {
         rest = &after[end + 1..];
     }
     out
+}
+
+// ------------------------------------------------------------ 需求指针
+
+/// 一条表行：ID、九列、所在行号。
+struct RequirementRow {
+    id: String,
+    cells: Vec<String>,
+    line: usize,
+}
+
+/// 从一张九列需求表里读出所有 `<prefix><两位数字>` 行。
+///
+/// 列数不对就当场红：表形状变了必须被看见，不能靠「过滤掉看不懂的行」静默通过。
+fn requirement_rows(relative: &str, prefix: char) -> Vec<RequirementRow> {
+    let text = read(relative);
+    let mut rows = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let cells = table_cells(line);
+        if cells.is_empty() {
+            continue;
+        }
+        let id = cells[0].clone();
+        // 只要第一格以 `P`／`R` 开头、后面全是数字，就当需求行；
+        // ID 形状不对要当场红，不能因为「看不懂」而静默漏掉一行。
+        if !id.starts_with(prefix) || id.len() < 2 || !id[1..].chars().all(|ch| ch.is_ascii_digit())
+        {
+            continue;
+        }
+        assert!(
+            id.len() == 3,
+            "{relative}:{}: 需求 ID {id:?} 不是 {prefix}<两位数字>（表形状变了）",
+            index + 1
+        );
+        assert!(
+            cells.len() == 9,
+            "{relative}:{}: {id} 应有 9 个数据列，实际 {}（表形状变了）",
+            index + 1,
+            cells.len()
+        );
+        rows.push(RequirementRow {
+            id,
+            cells,
+            line: index + 1,
+        });
+    }
+    rows
+}
+
+fn project_rows() -> Vec<RequirementRow> {
+    requirement_rows("docs/requirements/project.md", 'P')
+}
+
+/// 文本里所有 `[Rdd]`／`[Pdd]` 标签（返回 `R01` 这种，不含方括号）。
+fn requirement_tags(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index + 4 < chars.len() {
+        if chars[index] == '['
+            && matches!(chars[index + 1], 'R' | 'P')
+            && chars[index + 2].is_ascii_digit()
+            && chars[index + 3].is_ascii_digit()
+            && chars[index + 4] == ']'
+        {
+            out.push(chars[index + 1..index + 4].iter().collect());
+            index += 5;
+        } else {
+            index += 1;
+        }
+    }
+    out
+}
+
+/// 删掉一行里的行内代码（`` `…` ``）：把词放进反引号是引用，不是立规。
+fn strip_inline_code(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line.to_string();
+    loop {
+        let Some(start) = rest.find('`') else {
+            out.push_str(&rest);
+            return out;
+        };
+        out.push_str(&rest[..start]);
+        let after = rest[start + 1..].to_string();
+        let Some(end) = after.find('`') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        rest = after[end + 1..].to_string();
+    }
+}
+
+/// 活跃层＝根 `README.md` / `ROADMAP.md` + `docs/` 一层的 md（不递归）。
+fn active_docs() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for name in ["README.md", "ROADMAP.md"] {
+        let path = root().join(name);
+        if path.is_file() {
+            out.push(path);
+        }
+    }
+    let docs = root().join("docs");
+    let entries =
+        std::fs::read_dir(&docs).unwrap_or_else(|error| panic!("read {}: {error}", docs.display()));
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() && path.extension().map(|ext| ext == "md").unwrap_or(false) {
+            out.push(path);
+        }
+    }
+    out.sort();
+    out
+}
+
+const FORBIDDEN_MODALS: [&str; 9] = [
+    "必须",
+    "不得",
+    "禁止",
+    "只能",
+    "一律",
+    "不许",
+    "不允许",
+    "shall",
+    "should",
+];
+
+/// P13：规则只活在两张需求表里，活跃文档只描述和指路。
+///
+/// 这里同时查四端：情态词为零、每份至少一条指针、每条指针都落到表行、
+/// 每条 P 行的第 7 列（Feature）指回拥有它的文档且那份文档里有这个 `[P##]`。
+/// 任一端断掉即红——否则「文档说了算」和「表说了算」会各说各话。
+#[test]
+fn active_docs_cite_requirements() {
+    let docs = active_docs();
+    assert!(
+        docs.len() >= 5,
+        "活跃文档只找到 {} 份（README/ROADMAP/docs 一层），测试不能空跑",
+        docs.len()
+    );
+    let texts: Vec<(String, String)> = docs
+        .iter()
+        .map(|path| {
+            let relative = path
+                .strip_prefix(root())
+                .unwrap_or(path)
+                .display()
+                .to_string();
+            let text = std::fs::read_to_string(path)
+                .unwrap_or_else(|error| panic!("read {relative}: {error}"));
+            (relative, text)
+        })
+        .collect();
+
+    let project = project_rows();
+    let features = requirement_rows("docs/requirements/features.md", 'R');
+    assert!(
+        project.len() >= 15,
+        "docs/requirements/project.md 只解析出 {} 行（应 ≥ 15），表形状变了",
+        project.len()
+    );
+    for (index, row) in project.iter().enumerate() {
+        let expected = format!("P{:02}", index + 1);
+        assert_eq!(
+            row.id, expected,
+            "docs/requirements/project.md:{}: ID 不连续，应为 {expected}，实际 {}（表形状变了）",
+            row.line, row.id
+        );
+    }
+    let project_ids: BTreeSet<String> = project.iter().map(|row| row.id.clone()).collect();
+    let feature_ids: BTreeSet<String> = features.iter().map(|row| row.id.clone()).collect();
+
+    // a. 活跃文档不出现情态词（引号与代码块里的不算）。
+    let mut restated = Vec::new();
+    for (relative, text) in &texts {
+        let mut in_fence = false;
+        for (index, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with("```") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence {
+                continue;
+            }
+            let stripped = strip_inline_code(line).to_lowercase();
+            for token in FORBIDDEN_MODALS {
+                if stripped.contains(&token.to_lowercase()) {
+                    restated.push(format!("{relative}:{}: 出现情态词 {token:?}", index + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        restated.is_empty(),
+        "活跃文档立了表外的规则（P13：情态词只能出现在需求表里）：\n{}",
+        restated.join("\n")
+    );
+
+    // b. 每份活跃文档至少指向一条需求。
+    let mut silent = Vec::new();
+    for (relative, text) in &texts {
+        if requirement_tags(text).is_empty() {
+            silent.push(relative.clone());
+        }
+    }
+    assert!(
+        silent.is_empty(),
+        "这些活跃文档没有指向任何需求（P13：每份至少含一个 `[Rdd]`／`[Pdd]`）：\n{}",
+        silent.join("\n")
+    );
+
+    // c. 每个标签都能落到对应的表行。
+    let mut dangling = Vec::new();
+    for (relative, text) in &texts {
+        for tag in requirement_tags(text) {
+            let known = if tag.starts_with('R') {
+                &feature_ids
+            } else {
+                &project_ids
+            };
+            if !known.contains(&tag) {
+                let table = if tag.starts_with('R') {
+                    "docs/requirements/features.md"
+                } else {
+                    "docs/requirements/project.md"
+                };
+                dangling.push(format!("{relative}: [{tag}] 在 {table} 里没有对应行"));
+            }
+        }
+    }
+    assert!(
+        dangling.is_empty(),
+        "需求指针悬空（P13）：\n{}",
+        dangling.join("\n")
+    );
+
+    // d. 每条 P 行的第 7 列指回拥有它的文档，且那份文档里有这个 `[P##]`。
+    let mut broken = Vec::new();
+    for row in &project {
+        let feature = &row.cells[6];
+        let relative = Path::new(feature);
+        if relative.is_absolute() {
+            broken.push(format!(
+                "docs/requirements/project.md:{}: {} 的 Feature 列 {feature:?} 不是仓内相对路径",
+                row.line, row.id
+            ));
+            continue;
+        }
+        let file = root().join(relative);
+        match std::fs::read_to_string(&file) {
+            Ok(text) => {
+                let tag = format!("[{}]", row.id);
+                if !text.contains(&tag) {
+                    broken.push(format!(
+                        "docs/requirements/project.md:{}: {} 的 Feature 指向 {feature}，但该文件里没有 {tag}",
+                        row.line, row.id
+                    ));
+                }
+            }
+            Err(error) => broken.push(format!(
+                "docs/requirements/project.md:{}: {} 的 Feature 指向 {feature}，文件读不到：{error}",
+                row.line, row.id
+            )),
+        }
+    }
+    assert!(
+        broken.is_empty(),
+        "P 行的反向指针断了（P13／P11）：\n{}",
+        broken.join("\n")
+    );
+}
+
+/// P16：feature 页是 R 行的反向指针，两端都要能走通。
+///
+/// R 表说「这条需求由哪页承载」，页说「我承载的是哪条需求」；只查一端时，
+/// 改 ID、换页名、把页删掉都能悄悄通过。
+#[test]
+fn every_feature_page_cites_its_requirement() {
+    let features = requirement_rows("docs/requirements/features.md", 'R');
+    let mut owner: BTreeMap<String, String> = BTreeMap::new();
+    for row in &features {
+        owner.insert(row.id.clone(), row.cells[6].clone());
+    }
+
+    let dir = root().join("docs").join("features");
+    let mut pages = 0;
+    let mut problems = Vec::new();
+    let entries =
+        std::fs::read_dir(&dir).unwrap_or_else(|error| panic!("read {}: {error}", dir.display()));
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !path.is_file() || !name.ends_with(".md") {
+            continue;
+        }
+        if !name.starts_with('F')
+            || name.len() < 4
+            || !name[1..3].chars().all(|ch| ch.is_ascii_digit())
+            || !name[3..].starts_with('-')
+        {
+            continue;
+        }
+        pages += 1;
+        let text =
+            std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{name}: read {error}"));
+        let tags: Vec<String> = requirement_tags(&text)
+            .into_iter()
+            .filter(|tag| tag.starts_with('R'))
+            .collect();
+        if tags.is_empty() {
+            problems.push(format!("{name}: 没有指向任何 [`Rdd`] 需求"));
+            continue;
+        }
+        let page = &name[..3];
+        for tag in tags {
+            match owner.get(&tag) {
+                Some(feature) if feature == page => {}
+                Some(feature) => problems.push(format!(
+                    "{name}: 引用了 [{tag}]，但该 R 行的 Feature 是 {feature}，不是 {page}"
+                )),
+                None => problems.push(format!(
+                    "{name}: 引用了 [{tag}]，但 features.md 里没有这个 ID"
+                )),
+            }
+        }
+    }
+    assert!(
+        pages >= 10,
+        "docs/features/ 只扫到 {pages} 页（应 ≥ 10），测试不能空跑"
+    );
+    assert!(
+        problems.is_empty(),
+        "feature 页与 R 表的指针断了（P16）：\n{}",
+        problems.join("\n")
+    );
+}
+
+/// P17：P 行的「执行体」也要真的存在，否则表里的 `代码` 列只是自述。
+///
+/// 每行的第 8 列必须是 `tests/<file>.rs::<fn>` 且那个文件里有 `#[test]` 和
+/// `fn <fn>(`；第 9 列（见证）同样要落到一个含 `#[test]` 的 `tests/…rs`。
+#[test]
+fn project_rows_name_existing_tests() {
+    let rows = project_rows();
+    assert!(
+        rows.len() >= 15,
+        "docs/requirements/project.md 只解析出 {} 行（应 ≥ 15），测试不能空跑",
+        rows.len()
+    );
+
+    let mut problems = Vec::new();
+    for row in &rows {
+        let code = &row.cells[7];
+        // 严格只收 `tests/…rs::fn`。`scripts/…` 只是「替换执行体」的退路，
+        // 今天没有一行这么写，所以出现即失败，而不是默默放行。
+        let Some(rest) = code.strip_prefix("tests/") else {
+            problems.push(format!(
+                "docs/requirements/project.md:{}: {} 的代码列 {code:?} 不是 tests/<file>.rs::<fn>",
+                row.line, row.id
+            ));
+            continue;
+        };
+        let Some((file, function)) = rest.split_once("::") else {
+            problems.push(format!(
+                "docs/requirements/project.md:{}: {} 的代码列 {code:?} 缺少 `::<fn>`",
+                row.line, row.id
+            ));
+            continue;
+        };
+        if file.is_empty() || !file.ends_with(".rs") || function.is_empty() {
+            problems.push(format!(
+                "docs/requirements/project.md:{}: {} 的代码列 {code:?} 不是 tests/<file>.rs::<fn>",
+                row.line, row.id
+            ));
+            continue;
+        }
+        let path = root().join("tests").join(file);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                if !text.contains("#[test]") {
+                    problems.push(format!(
+                        "docs/requirements/project.md:{}: {} 指向 {code}，但 tests/{file} 里没有 #[test]",
+                        row.line, row.id
+                    ));
+                }
+                let signature = format!("fn {function}(");
+                if !text.contains(&signature) {
+                    problems.push(format!(
+                        "docs/requirements/project.md:{}: {} 指向 {code}，但 tests/{file} 里没有 {signature}",
+                        row.line, row.id
+                    ));
+                }
+            }
+            Err(error) => problems.push(format!(
+                "docs/requirements/project.md:{}: {} 指向 {code}，但 tests/{file} 读不到：{error}",
+                row.line, row.id
+            )),
+        }
+
+        let witness = &row.cells[8];
+        if !witness.starts_with("tests/") || !witness.ends_with(".rs") {
+            problems.push(format!(
+                "docs/requirements/project.md:{}: {} 的见证列 {witness:?} 不是 tests/<file>.rs",
+                row.line, row.id
+            ));
+            continue;
+        }
+        let path = root().join(witness);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                if !text.contains("#[test]") {
+                    problems.push(format!(
+                        "docs/requirements/project.md:{}: {} 的见证 {witness} 里没有 #[test]",
+                        row.line, row.id
+                    ));
+                }
+            }
+            Err(error) => problems.push(format!(
+                "docs/requirements/project.md:{}: {} 的见证 {witness} 读不到：{error}",
+                row.line, row.id
+            )),
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "P 行的执行体指向了不存在的东西（P17）：\n{}",
+        problems.join("\n")
+    );
 }

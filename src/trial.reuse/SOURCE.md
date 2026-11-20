@@ -1,8 +1,8 @@
-# `trial.reuse` — 旁侧于 `trial.rs`
+# `trial.reuse` — alongside `trial.rs`
 
-**REUSE**：conformance 套件**形状**（共享契约测多家 checkpointer）。  
-**BUILD（本仓独有）**：两臂 trial + `first_difference`（0014 / 0015 / 0017）。
+**REUSE**: the conformance suite **shape** (shared contracts testing multiple checkpointers).  
+**BUILD (unique to this repo)**: the two-arm trial + `first_difference` (0014 / 0015 / 0017).
 
-| 文件 | 一手 | 我们落点 |
+| File | Source | Our landing point |
 |---|---|---|
-| `checkpoint-conformance-README.md` | LangGraph `libs/checkpoint-conformance` | 测形状参照；A/B 靶心仍 0017，不搬 LangGraph 运行时 |
+| `checkpoint-conformance-README.md` | LangGraph `libs/checkpoint-conformance` | test-shape reference; the A/B bullseye is still 0017, the LangGraph runtime is not being ported |

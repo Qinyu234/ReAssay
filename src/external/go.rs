@@ -25,6 +25,26 @@ pub fn needs_network_go(argv: &[String]) -> bool {
     }
 }
 
+/// `go` 的构建缓存与模块缓存：钉在 `<state>/deps/go`，**不**跟着影子的 home 走。
+///
+/// 影子的 `LOCALAPPDATA` 每次都是新目录，缓存放在那里就等于每次冷启动：5×2 实测
+/// 同一份 `main.go` 被 `go run` 编译六遍，82 秒里 80 秒花在这上面。缓存是工具链
+/// 的、内容寻址的（输入一样才命中），放在世界外面既不进链，也不改产物字节。
+fn cache_env(engine: &Engine) -> io::Result<Vec<(String, String)>> {
+    let root = crate::external::deps_dir(engine.state_dir()).join("go");
+    let build = root.join("build");
+    let module = root.join("module");
+    std::fs::create_dir_all(&build)?;
+    std::fs::create_dir_all(&module)?;
+    Ok(vec![
+        ("GOCACHE".to_string(), build.to_string_lossy().into_owned()),
+        (
+            "GOMODCACHE".to_string(),
+            module.to_string_lossy().into_owned(),
+        ),
+    ])
+}
+
 /// `go` 的准入：本地子命令直接收，模块代理命令要 `Net`。
 ///
 /// `generate` 会执行源码里写的任意命令，世界影响不在「文件的增删改」这一档里，
@@ -66,6 +86,7 @@ pub fn run_go(engine: &mut Engine, argv: &[String], cwd: &str) -> io::Result<Too
         ("GOFLAGS".to_string(), String::new()),
         ("GOTELEMETRY".to_string(), "off".to_string()),
     ];
+    env.extend(cache_env(engine)?);
     if !needs_network_go(argv) {
         env.push(("GOPROXY".to_string(), "off".to_string()));
         env.push(("GOTOOLCHAIN".to_string(), "local".to_string()));
@@ -108,7 +129,7 @@ mod go_tests {
         ));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        let mut engine = Engine::open(&root).unwrap();
+        let mut engine = Engine::open_as(&root, crate::user::UserId::local()).unwrap();
         for (path, content) in files {
             engine
                 .execute(StoredEvent::redirect(*path, content.as_bytes().to_vec()))

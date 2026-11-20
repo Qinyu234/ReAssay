@@ -1,20 +1,20 @@
-# ADR-0020 上下文在 FS：消息块与完成双同步
+# ADR-0020 Context in the FS: message blocks and completion double-sync
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-G2/G3、Non-goal 5；0018/0019。Context 住 FS；块可交换；完成时指令执行与写块双同步。Session 日志可选 append-only；全局复原脊梁仍是 Monitor 流（0025）。
+G2/G3, Non-goal 5; 0018/0019. Context lives in the FS; blocks are exchangeable; at completion, instruction execution and block writing are double-synced. The session log is optionally append-only; the global reconstruction backbone is still the Monitor stream (0025).
 
-## 决定
+## Decision
 
-1. Context＝子树消息块（经 Engine）；无旁路 DB。  
-2. 块：显式角色（user/assistant/system/tool）；交换最小单位。  
-3. **Compiler 回传策略＝context 文件**：`OrderKind::Fixed` → `Sequential`（顺着）；`OrderKind::Free` → `Bundle`（按 path 结构化抱起）。单对话字节裁剪仍在核心；多 session/prefix 比价见 `crates/reassay-model`（[`0021`](../02-priority.md) 已冻结）。  
-4. **双同步**：A 解析`/reassay`→鉴权→Engine；B 写块；皆成功才算 round。  
-5. Session 可选；`session create` 时建议删母侧紧邻尾部用户块。  
-6. 块＝instruction 物化，非第二真相。
+1. Context = subtree message blocks (through the Engine); no bypass DB.  
+2. Blocks: explicit roles (user/assistant/system/tool); the minimal exchange unit.  
+3. **Compiler return strategy = context file**: `OrderKind::Fixed` → `Sequential` (follow along); `OrderKind::Free` → `Bundle` (structured pickup by path). Single-conversation byte truncation stays in the core; multi-session/prefix pricing see `crates/reassay-model` ([`0021`](../02-priority.md) is already frozen).  
+4. **Double sync**: A parses `/reassay`→authorization→Engine; B writes the block; a round counts only when both succeed.  
+5. Session is optional; on `session create` it is recommended to delete the user block immediately adjacent to the tail on the parent side.  
+6. A block = a materialized instruction, not a second truth.
 
-## 后果
+## Consequences
 
-可 diff/分支/AB。禁只把 transcript 留在提供商侧；禁只执行不写块或只写块不鉴权。
+Can diff/branch/AB. Forbidden: leaving the transcript only on the provider side; executing without writing the block, or writing the block without authorization.

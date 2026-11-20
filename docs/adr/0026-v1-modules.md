@@ -1,32 +1,32 @@
-# ADR-0026 第一版模块图（七块）
+# ADR-0026 First-version module map (seven blocks)
 
-> **术语标注（2026-11-16）**：正文历史用词（如 world / 「世界」/「指令」/「记录→视图→操作」）保留不改。现行叙述以 [../reference-es.md](../detail/reference-es.md) §0 禁词表与标准词主栏为准；机制真相见 [../contract.md](../contract.md)。
+> **Terminology note (2026-11-16)**: historical terms in the body (e.g. world / 「世界」 / 「指令」 / 「记录→视图→操作」) are preserved as-is. Current narration follows the §0 banned-term list and canonical-term column of [../reference-es.md](../detail/reference-es.md); for the actual mechanism see [../contract.md](../contract.md).
 
-状态：accepted
+Status: accepted
 
-## 背景
+## Context
 
-G2/G3、Non-goal 5；[`0025`](0025-append-only-log-epov.md)、[`0015`](0015-build-or-reuse.md)。用户七块：Filesystem / Event Log / Snapshot / Reconstruction / External Adapter / Registry / Execution Boundary。对齐现码，不拆七 crate。
+G2/G3, Non-goal 5; [`0025`](0025-append-only-log-epov.md), [`0015`](0015-build-or-reuse.md). The user's seven blocks: Filesystem / Event Log / Snapshot / Reconstruction / External Adapter / Registry / Execution Boundary. Aligned with the current code; not split into seven crates.
 
-## 决定
+## Decision
 
-| 模块 | 职责 | 落点 | EPOV |
+| Module | Responsibility | Placement | EPOV |
 |---|---|---|---|
-| Filesystem | 唯一受控状态域 | `fs_workspace`；消息块（0020） | Equivalence 世界 |
-| Event Log | append-only `instruction`\|`event`\|`denial`（jsonl 或 SQL `log_record`） | `monitor`/`record`；`reassay-sql` | Ordering |
-| Snapshot | 世界物化（非第二真相） | `checkpoint`/`trial::snapshot` | 可丢 |
-| Reconstruction | 由 log±快照恢复/校验 | verify/undo/replay/restore | Verification |
-| External Adapter | model HTTP；任意 api；**无 git**；profile SQL≠任意 SQL | `reassay-model`；`reassay-sql` | event |
-| Registry | 外部能力开放（`fs`/`model`/`rust`/`sql`子集） | `Caps`；permission_id≠API user_id | Permission |
-| Execution Boundary | 本地/外访总门；拒入流 | `Engine`+Caps+denial；context 后 `allow_model_call` | Permission |
+| Filesystem | the only controlled state domain | `fs_workspace`; message blocks (0020) | Equivalence world |
+| Event Log | append-only `instruction`\|`event`\|`denial` (jsonl or SQL `log_record`) | `monitor`/`record`; `reassay-sql` | Ordering |
+| Snapshot | world materialization (not a second truth) | `checkpoint`/`trial::snapshot` | discardable |
+| Reconstruction | recover/verify from log ± snapshot | verify/undo/replay/restore | Verification |
+| External Adapter | model HTTP; arbitrary api; **no git**; profile SQL ≠ arbitrary SQL | `reassay-model`; `reassay-sql` | event |
+| Registry | external capability exposure (`fs`/`model`/`rust`/`sql` subset) | `Caps`; permission_id≠API user_id | Permission |
+| Execution Boundary | the single gate for local/outbound access; refusals enter the stream | `Engine`+Caps+denial; `allow_model_call` after context | Permission |
 
-钉死：① 本表 Registry≠冻结指令 Registry；② Snapshot 从属 Log。产品三块（0018）＝Boundary 边消费者。禁止七服务、Adapter 第二状态域、用快照代 Log。  
-布局与流水线初稿见 [`0029`](0029-kernel-compilers-draft.md)：注册世界≈FS+SQL；kernel 一门含鉴权与 timetravel。
+Pinned: ① Registry in this table ≠ the frozen instruction Registry; ② Snapshot is subordinate to Log. The product's three blocks (0018) = consumers beside the Boundary. Forbidden: seven services, the Adapter as a second state domain, snapshots replacing Log.  
+Layout and pipeline draft see [`0029`](0029-kernel-compilers-draft.md): registered world ≈ FS+SQL; the kernel is one gate containing authorization and timetravel.
 
-### 与 0030–0033 的关系
+### Relationship to 0030–0033
 
-本表＝**EPOV 能力图**（心智块），不是运行时分区。运行时＝Kernel · Protected(FS/SQL + 语言预替换) · External（0030/0031/0033）。两套并存：谈「缺哪块能力」看本表；谈「进哪扇门」看分区。
+This table = the **EPOV capability map** (mental blocks), not a runtime partition. Runtime = Kernel · Protected (FS/SQL + language pre-substitution) · External (0030/0031/0033). The two coexist: to ask "which capability is missing" look at this table; to ask "which door does it enter" look at the partitions.
 
-## 后果
+## Consequences
 
-心智一层；缺口补在对应块，不换底座。
+One mental layer; gaps are filled in the corresponding block, not by swapping the base.
