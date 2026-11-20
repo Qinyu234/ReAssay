@@ -12,6 +12,7 @@
 
 - [notes/01-dissatisfaction.md](notes/01-dissatisfaction.md) — `research/` 审查：不满意现有开源架构的什么，日常卡在哪。附证据。
 - [notes/02-promises.md](notes/02-promises.md) — 要守住的承诺（草稿，待裁决）。
+- [notes/03-formal.md](notes/03-formal.md) — 形式化证明与 CNL：现代栈有什么、缺什么、什么时候才做。
 
 在承诺定下来之前：不写代码，不建目录树，不排期。
 
