@@ -1,47 +1,36 @@
 package cache
 
-// 缓存座位分配。
+// 这个包**不调度缓存**。
 //
-// 模型：每个 provider/model 有 N 个座位（厂商上限）。一个座位放的是一段前缀。
-// 每轮新的消息追加在末尾，要决定这段前缀放进哪个座位。
+// 前缀缓存是厂商自动做的：服务端按前缀哈希把请求路由到某台推理机，
+// 那台机器上恰好有这段 KV 就命中，没有就重新算。全程没有我们的决策点——
+// 「现在哪些前缀是热的」查不到，「保留哪个、淘汰哪个」也没有接口。
 //
-// 分配规则只有三条，按顺序：
-//   1. 有座位能命中 → 写它（扩展前缀，原有缓存仍然有效，命中是白得的）。
-//      多个座位命中一样长时，选**最老的**（上次写入时间最早的）；一样老选编号最小的。
-//      「最老」优先不是保守，是因为最老的座位离过期最近：让它再被写一次，
-//      等于免费给它续命；而最新的座位反正还没到危险期。
-//   2. 没命中、还有空位 → 开新座位。开座位不破坏任何东西，所以优先开。
-//   3. 没命中、座位满了 → 淘汰一个。
-//      优先淘汰**不在飞行中**的座位；其中优先最老的；一样老选编号最小的。
+// 于是座位表那套东西被删掉了。它不是错，是没有因果作用：同一批请求
+// 无论按什么顺序发，总冷启动次数一样；所谓「淘汰」也删不掉服务端的任何东西，
+// 只是我们自己不再发那个前缀而已。留着它只会让一个观察不到的量持续影响决策。
+// 证据与厂商差异见 core/WIRE-SPEC.md Q17。
 //
-// batch 走的是另一条路（PlaceBatch）：座位不够时**先扩到厂商上限**，
-// 还装不下的排队等下一批，而不是抢座。理由见 PlaceBatch。
+// 剩下的只有两件事，都不是调度：
 //
-// 第 3 条里「不在飞行中」是保护：一个座位若被尚未返回的请求占着，
-// 覆盖它等于让那次请求的缓存白写。发出记录/返回记录成对存在，
-// 就是为了能算出哪些座位此刻在飞行中。
-//
-// 座位本身是否收费不在这里考虑（目前不建模）。
+//   1. 照实记录（发出前一条、返回后一条，成对）。
+//   2. 量出**唯一由我们造成**的那个损失：把上一轮已经发过的前缀改掉了。
+//      命中率高低多半是厂商的事；前缀被改写不是。这个数一旦上涨，
+//      说明是我们在自己踩自己。
 
 import (
 	"fmt"
-	"sort"
-	"strings"
+	"time"
 )
 
-// Identity 是路由的作用域。座位**只属于一个 Identity**。
+// Identity 是记录与统计的作用域。
 //
-// 这不是优化开关，是正确性前提：不同 provider 的座位互不相干，
-// 同 provider 下不同 model 的座位也互不相干。拿 A 的前缀匹配 B 的座位，
-// 得到的命中数看起来正常，但服务端根本不会命中。
+// 三者缺一不可：换 provider、换 model、换推理档位，服务端缓存的对象都变了。
+// 尤其 Effort——它改变 messages 层的实际内容，于是前缀不再互通。
 type Identity struct {
 	Provider string
 	Model    string
-	// Effort 是推理档位（thinking effort）。空表示这一档不适用。
-	//
-	// 它属于 Identity，不是调优参数：换档位换的是模型实际读到的东西，
-	// 也是服务端缓存的对象。同一句话在 low 和 high 下不是同一个前缀，
-	// 拿来互相匹配只会得到一个「看起来命中、其实没命中」的数字。
+	// Effort 是推理档位。空表示这一档不适用。
 	Effort string
 }
 
@@ -53,57 +42,13 @@ func (i Identity) String() string {
 	return s
 }
 
-// Seat 是一个缓存座位。
-type Seat struct {
-	// Key 是座位标识，只用于观测与报告。它在座位的整个生命周期内不变，
-	// 所以「飞行中的是哪个座位」用 Key 表达，而不是下标。
-	Key string
-	// Prefix 是这个座位里当前记住的内容，按消息边界切好的片段。
-	Prefix []string
-	// UsedAt 是最后一次被写入的轮次序号，用于判断新旧。
-	UsedAt int64
-}
-
-// History 是**某一个** Identity 的历史观测。
-type History struct {
-	Identity  Identity
-	SeatLimit int
-	Seats     []Seat
-	Round     int64
-}
-
-// ErrForeignHistory 表示拿了别的 provider/model 的座位表。
-var ErrForeignHistory = fmt.Errorf("座位表属于别的 provider/model")
-
-// BusySet 是在飞行中的座位 Key 集合。
-type BusySet map[string]bool
-
-// Placement 是一次分配的结果。
-type Placement struct {
-	// Seat 是要写入的座位下标。-1 表示新开一个。
-	Seat int
-	// Reuse 是新前缀能在该座位里命中的片段数（新开时为 0）。
-	Reuse int
-	// EvictedKey 是本次被淘汰的座位标识；没淘汰时为空。
-	EvictedKey string
-	// EvictedBusy 表示被淘汰的座位当时正在飞行中。
-	//
-	// 这是真实的代价：那次请求的缓存白写了。它不该被静默吞掉。
-	EvictedBusy bool
-	// Deferred 表示这一批里这条**先不发**。
-	//
-	// 只在 PlaceBatch 里出现：座位到了厂商上限，又没有可命中的位置。
-	// 硬抢会覆盖同批刚写热的座位（也可能覆盖别人的），排队等下一批更划算。
-	// 它是「没做到」，不是「没发生」，所以必须被计数。
-	Deferred bool
-	// Reason 是给人看的一句话。
-	Reason string
-}
-
-// MatchLen 返回 a 是 b 的前缀时，a 有多长（按片段计）。
+// CommonPrefix 返回 a 与 b 从头开始一致的片段数。
 //
-// 缓存只认**从头开始**一致的部分：中间断开，后面再一样也不算命中。
-func MatchLen(a, b []string) int {
+// 它是命中的**上界**，不是命中数：厂商按 token 块取整
+// （OpenAI 128、DeepSeek 以 unit 为单位、Anthropic/Qwen 块 ≥1024），
+// 真实命中只会比它少。所以它只能用来判断「我们有没有改前缀」，
+// 不能拿来算钱。
+func CommonPrefix(a, b []string) int {
 	n := 0
 	for n < len(a) && n < len(b) && a[n] == b[n] {
 		n++
@@ -111,237 +56,218 @@ func MatchLen(a, b []string) int {
 	return n
 }
 
-// Place 决定新的前缀放哪。busy 是此刻在飞行中的座位 Key。
-func Place(h History, who Identity, prefix []string, busy BusySet) (Placement, error) {
-	if h.Identity != who {
-		return Placement{}, fmt.Errorf("%w：座位表是 %s，调用方是 %s", ErrForeignHistory, h.Identity, who)
-	}
+// Kind 是记录的种类。
+type Kind string
 
-	// 1. 能命中的座位里挑命中最多的；命中一样多时选最老的，再一样选编号最小的。
-	bestSeat, bestReuse := -1, 0
-	for i, seat := range h.Seats {
-		reuse := MatchLen(seat.Prefix, prefix)
-		if reuse == 0 {
+const (
+	// Sent 是发出前的记录。
+	Sent Kind = "sent"
+	// Returned 是返回后的记录。
+	Returned Kind = "returned"
+)
+
+// Attempt 是「发出前」的那条记录。
+//
+// 它必须**先落盘再发**：这条记录存在，才证明了这次请求真的发出去过；
+// 请求失败时它是唯一能说明「我们发过什么」的东西。
+type Attempt struct {
+	// ID 在全链唯一；返回记录靠它配对。
+	ID string
+	// Identity 是这次调用的 provider/model/effort。
+	Identity Identity
+	// At 是发出时刻。
+	At time.Time
+	// Prefix 是这次发出去的前缀片段。
+	//
+	// 存原文而不是哈希：要能回放「上一轮到底改了什么」。
+	// 代价是它需要被当成数据对待（体积、敏感内容），
+	// 这个取舍在别处处理，不在这里偷偷丢信息。
+	Prefix []string
+}
+
+// Outcome 是「返回后」的那条记录。
+type Outcome struct {
+	// AttemptID 指向对应的发出记录。
+	AttemptID string
+	// At 是返回时刻。
+	At time.Time
+	// Input / Hit / Output 是厂商回报的 token 数。Hit = 0 表示没回报或没命中。
+	Input  int64
+	Hit    int64
+	Output int64
+	// Err 非空表示这次调用失败（超时、4xx/5xx 等）。
+	Err string
+}
+
+// Record 是链上一条。Kind 决定哪个字段有效。
+type Record struct {
+	Kind    Kind
+	Attempt *Attempt
+	Outcome *Outcome
+}
+
+// Journal 是只追加的记录序列。顺序即时间顺序。
+type Journal []Record
+
+// AppendAttempt 追加一条发出记录。同一 ID 不能出现两次。
+func (j Journal) AppendAttempt(a Attempt) (Journal, error) {
+	if a.ID == "" {
+		return j, fmt.Errorf("发出记录必须有 ID")
+	}
+	for _, r := range j {
+		if r.Attempt != nil && r.Attempt.ID == a.ID {
+			return j, fmt.Errorf("发出记录 %s 重复", a.ID)
+		}
+	}
+	copied := a
+	copied.Prefix = append([]string(nil), a.Prefix...)
+	return append(j, Record{Kind: Sent, Attempt: &copied}), nil
+}
+
+// AppendOutcome 追加一条返回记录：必须指向一次发出，且只能配一次。
+func (j Journal) AppendOutcome(o Outcome) (Journal, error) {
+	if o.AttemptID == "" {
+		return j, fmt.Errorf("返回记录必须指向一次发出")
+	}
+	found := false
+	for _, r := range j {
+		if r.Attempt != nil && r.Attempt.ID == o.AttemptID {
+			found = true
+		}
+		if r.Outcome != nil && r.Outcome.AttemptID == o.AttemptID {
+			return j, fmt.Errorf("发出记录 %s 已经有返回记录了", o.AttemptID)
+		}
+	}
+	if !found {
+		return j, fmt.Errorf("没有对应的发出记录 %s", o.AttemptID)
+	}
+	return append(j, Record{Kind: Returned, Outcome: &o}), nil
+}
+
+// Outstanding 返回还没有返回记录的尝试，按发出顺序。
+func Outstanding(j Journal, who Identity) []Attempt {
+	answered := map[string]bool{}
+	for _, r := range j {
+		if r.Outcome != nil {
+			answered[r.Outcome.AttemptID] = true
+		}
+	}
+	var out []Attempt
+	for _, r := range j {
+		if r.Attempt == nil || r.Attempt.Identity != who {
 			continue
 		}
-		if bestSeat >= 0 && !preferHit(seat, reuse, h.Seats[bestSeat], bestReuse) {
-			continue
+		if !answered[r.Attempt.ID] {
+			out = append(out, *r.Attempt)
 		}
-		bestSeat, bestReuse = i, reuse
 	}
-	if bestSeat >= 0 {
-		return Placement{
-			Seat:   bestSeat,
-			Reuse:  bestReuse,
-			Reason: fmt.Sprintf("命中 %s 的前 %d 段", h.Seats[bestSeat].Key, bestReuse),
-		}, nil
-	}
-
-	// 2. 没命中，还有空位：开新座位，不动任何已有缓存。
-	if h.SeatLimit <= 0 || len(h.Seats) < h.SeatLimit {
-		return Placement{
-			Seat:   -1,
-			Reason: fmt.Sprintf("没命中，开新座位（%d/%d）", len(h.Seats)+1, h.SeatLimit),
-		}, nil
-	}
-
-	// 3. 座位满了，必须淘汰一个。
-	victim := pickVictim(h.Seats, busy)
-	seat := h.Seats[victim]
-	return Placement{
-		Seat:        -1,
-		EvictedKey:  seat.Key,
-		EvictedBusy: busy[seat.Key],
-		Reason:      evictionReason(seat.Key, busy[seat.Key]),
-	}, nil
+	return out
 }
 
-// preferHit 判断候选座位是否比当前最佳更该被写入。
+// Break 是一次「把上一轮发过的前缀改掉了」。
 //
-// 序：命中最长 → 最老（上次写入最早）→ 编号最小。
-func preferHit(cand Seat, candReuse int, cur Seat, curReuse int) bool {
-	if candReuse != curReuse {
-		return candReuse > curReuse
-	}
-	if cand.UsedAt != cur.UsedAt {
-		return cand.UsedAt < cur.UsedAt
-	}
-	return cand.Key < cur.Key
+// 它记账的对象是**上一轮**：上一轮发出去的 Kept 之后的那些片段，
+// 这一轮没有了，服务端里对应的那一段也就不可能命中。
+type Break struct {
+	AttemptID string
+	At        time.Time
+	// Kept 是这一轮还留住的片段数。
+	Kept int
+	// Was 是上一轮发了多少片段。
+	Was int
 }
 
-// pickVictim 选一个要淘汰的座位。
-//
-// 排序：不在飞行中的优先 → 最老的优先 → 编号最小的优先。
-// 编号比较用字符串序，因为 Key 是 s0/s1/…/s10，字典序在这里正好等价于创建顺序。
-func pickVictim(seats []Seat, busy BusySet) int {
-	order := make([]int, len(seats))
-	for i := range seats {
-		order[i] = i
-	}
-	sort.SliceStable(order, func(a, b int) bool {
-		x, y := order[a], order[b]
-		sx, sy := seats[x], seats[y]
-		if busy[sx.Key] != busy[sy.Key] {
-			return !busy[sx.Key]
-		}
-		if sx.UsedAt != sy.UsedAt {
-			return sx.UsedAt < sy.UsedAt
-		}
-		return sx.Key < sy.Key
-	})
-	return order[0]
+func (b Break) String() string {
+	return fmt.Sprintf("%s：上一轮发了 %d 段，这一轮只留下 %d 段", b.AttemptID, b.Was, b.Kept)
 }
 
-func evictionReason(key string, busy bool) string {
-	if busy {
-		return "座位已满且全部在飞行中，淘汰 " + key + "（代价：那次请求的缓存白写）"
-	}
-	return "座位已满，淘汰 " + key
+// Report 是给人看的汇总。它不参与任何决策（也没有决策可参与）。
+type Report struct {
+	Identity Identity
+
+	Sent        int
+	Returned    int
+	Outstanding int
+	// MaxOutstanding 是历史上同时未返回的最大值。
+	//
+	// 它有意义：同一前缀的并发超过服务端单机的处理能力时，
+	// 多出来的请求会被分到别的机器上各自冷启动。这个数涨了，
+	// 命中率会掉——但掉多少由厂商决定，我们只能看见它涨了。
+	MaxOutstanding int
+
+	// Appends 是「这一轮只在末尾追加」的次数：前缀没被改动。
+	Appends int
+	// PrefixBreaks 是「这一轮改掉了上一轮已经发过的内容」的次数。
+	//
+	// 这是本包里**唯一由我们造成**的损失。命中率是结果，这个是原因里
+	// 我们唯一能动手的那一半。
+	PrefixBreaks int
+	// Breaks 是每次的明细，按发生顺序。
+	Breaks []Break
+
+	Input  int64
+	Hit    int64
+	Output int64
+	// HitRate 是 hit / input。input 为 0 时记 0。
+	HitRate float64
 }
 
-// Apply 把一次分配落到座位表上，返回新表与写入的座位 Key。
-func Apply(h History, who Identity, placement Placement, prefix []string, busy BusySet) (History, string, error) {
-	if h.Identity != who {
-		return h, "", fmt.Errorf("%w：座位表是 %s，调用方是 %s", ErrForeignHistory, h.Identity, who)
-	}
-	if placement.Deferred {
-		return h, "", fmt.Errorf("排队的请求不该落盘（%s）", placement.Reason)
-	}
-	h.Round++
-	next := Seat{Prefix: append([]string(nil), prefix...), UsedAt: h.Round}
+// Summarize 从记录算出报告。产出的每条数字都来自记录，没有估算。
+func Summarize(j Journal, who Identity) Report {
+	rep := Report{Identity: who}
 
-	switch {
-	case placement.Seat >= 0:
-		if placement.Seat >= len(h.Seats) {
-			return h, "", fmt.Errorf("座位下标 %d 越界（共 %d 个）", placement.Seat, len(h.Seats))
-		}
-		next.Key = h.Seats[placement.Seat].Key
-		h.Seats[placement.Seat] = next
-		return h, next.Key, nil
+	var last []string
+	hasPrev := false
 
-	case placement.EvictedKey != "":
-		// 按 Key 找被淘汰的座位，而不是按下标：
-		// 下标是重建时的局部状态，Key 才是记录里稳定的标识。
-		idx := indexOf(h.Seats, placement.EvictedKey)
-		if idx < 0 {
-			return h, "", fmt.Errorf("要淘汰的座位 %s 不在表里", placement.EvictedKey)
-		}
-		next.Key = h.Seats[idx].Key
-		h.Seats[idx] = next
-		return h, next.Key, nil
+	open := map[string]bool{}
+	for _, r := range j {
+		switch {
+		case r.Outcome != nil:
+			if !belongsTo(r.Outcome.AttemptID, j, who) {
+				continue
+			}
+			rep.Returned++
+			rep.Input += r.Outcome.Input
+			rep.Hit += r.Outcome.Hit
+			rep.Output += r.Outcome.Output
+			delete(open, r.Outcome.AttemptID)
 
-	default:
-		if h.SeatLimit > 0 && len(h.Seats) >= h.SeatLimit {
-			return h, "", fmt.Errorf("座位已满（%d），但没有指定淘汰对象", h.SeatLimit)
-		}
-		next.Key = newSeatKey(h.Seats)
-		h.Seats = append(h.Seats, next)
-		return h, next.Key, nil
-	}
-}
+		case r.Attempt != nil && r.Attempt.Identity == who:
+			a := r.Attempt
+			rep.Sent++
 
-func indexOf(seats []Seat, key string) int {
-	for i := range seats {
-		if seats[i].Key == key {
-			return i
-		}
-	}
-	return -1
-}
+			if hasPrev {
+				if kept := CommonPrefix(last, a.Prefix); kept < len(last) {
+					rep.PrefixBreaks++
+					rep.Breaks = append(rep.Breaks, Break{
+						AttemptID: a.ID,
+						At:        a.At,
+						Kept:      kept,
+						Was:       len(last),
+					})
+				} else {
+					rep.Appends++
+				}
+			}
+			last, hasPrev = a.Prefix, true
 
-// BatchPlan 是一批请求的分配结果。
-type BatchPlan struct {
-	// Placements 与传入的 prefixes 一一对应。
-	Placements []Placement
-	// WroteKeys 与 Placements 一一对应，排队的那条为空。
-	// 记录层要靠它写下「这次写进了哪个座位」。
-	WroteKeys []string
-	// History 是这一批落完之后的历史。
-	History History
-	// Deferred 是这一批里被排到下一批的条数。
-	Deferred int
-}
-
-// PlaceBatch 给一批请求同时分配座位。
-//
-// 为什么 batch 内可以「全部命中」：一条 batch 里的请求共用同一个 Identity、
-// 也共用发出时的同一份座位表。它们几乎总是同一条对话的若干分支或同一条
-// 消息列表的若干切分，因此先落的那条写进去的前缀，后面的天然就命中。
-// 这不是缓存友好，是它们本来就在同一段前缀上排队。
-//
-// 座位不够时先扩容，扩不动就排队：
-//   1. 上限只有一个来源——厂商。本地不另设更小的上限，所以这里直接把
-//      SeatLimit 归一到 vendorLimit（seats 仍然按需才开，不会预占）。
-//   2. 座位还装得下 → 正常开。
-//   3. 已经到厂商上限 → 这条排到下一批，**不淘汰**。
-//      淘汰在这里是纯亏：被淘汰的多半是同批刚刚写热的座位，
-//      覆盖它等于把自己刚花的写入费扔掉。排队只是晚一轮。
-//
-// 代价是这条延迟不确定。它被计入 Deferred，不由调用方猜。
-func PlaceBatch(h History, who Identity, prefixes [][]string, busy BusySet, vendorLimit int) (BatchPlan, error) {
-	if h.Identity != who {
-		return BatchPlan{}, fmt.Errorf("%w：座位表是 %s，调用方是 %s", ErrForeignHistory, h.Identity, who)
-	}
-	if vendorLimit > 0 {
-		h.SeatLimit = vendorLimit
-	}
-
-	plan := BatchPlan{
-		Placements: make([]Placement, 0, len(prefixes)),
-		WroteKeys:  make([]string, 0, len(prefixes)),
-	}
-	for _, prefix := range prefixes {
-		p, err := Place(h, who, prefix, busy)
-		if err != nil {
-			return plan, err
-		}
-		if p.EvictedKey != "" {
-			p = Placement{
-				Seat:     -1,
-				Deferred: true,
-				Reason:   fmt.Sprintf("座位已到厂商上限（%d），这条排到下一批", h.SeatLimit),
+			open[a.ID] = true
+			if len(open) > rep.MaxOutstanding {
+				rep.MaxOutstanding = len(open)
 			}
 		}
-		if p.Deferred {
-			plan.Deferred++
-			plan.Placements = append(plan.Placements, p)
-			plan.WroteKeys = append(plan.WroteKeys, "")
-			continue
-		}
-
-		next, wrote, err := Apply(h, who, p, prefix, busy)
-		if err != nil {
-			return plan, err
-		}
-		h = next
-		plan.Placements = append(plan.Placements, p)
-		plan.WroteKeys = append(plan.WroteKeys, wrote)
 	}
-	plan.History = h
-	return plan, nil
-}
-// newSeatKey 给新座位编号。编号只增不减，便于人对照记录。
-func newSeatKey(seats []Seat) string {
-	used := map[string]bool{}
-	for _, s := range seats {
-		used[s.Key] = true
+	rep.Outstanding = len(open)
+	if rep.Input > 0 {
+		rep.HitRate = float64(rep.Hit) / float64(rep.Input)
 	}
-	for i := 0; ; i++ {
-		key := fmt.Sprintf("s%d", i)
-		if !used[key] {
-			return key
-		}
-	}
+	return rep
 }
 
-// Cacheable 判断一段前缀是否值得作为座位内容。
-func Cacheable(prefix []string) bool {
-	if len(prefix) == 0 {
-		return false
-	}
-	for _, part := range prefix {
-		if strings.TrimSpace(part) != "" {
-			return true
+func belongsTo(attemptID string, j Journal, who Identity) bool {
+	for _, r := range j {
+		if r.Attempt != nil && r.Attempt.ID == attemptID {
+			return r.Attempt.Identity == who
 		}
 	}
 	return false

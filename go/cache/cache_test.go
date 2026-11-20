@@ -1,222 +1,298 @@
 package cache
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
-// placeDirect 直接按分配结果落盘，不走记录（用于只测分配规则的用例）。
-func placeDirect(t *testing.T, h History, prefix []string) History {
+var (
+	t0       = time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
+	deepseek = Identity{Provider: "deepseek", Model: "deepseek-flash"}
+)
+
+func msg(parts ...string) []string { return parts }
+
+// send 记一次成功的调用。
+func send(t *testing.T, j Journal, id string, prefix []string) Journal {
 	t.Helper()
-	p, err := Place(h, h.Identity, prefix, nil)
-	if err != nil {
-		t.Fatalf("分配失败：%v", err)
-	}
-	next, _, err := Apply(h, h.Identity, p, prefix, nil)
-	if err != nil {
-		t.Fatalf("落盘失败：%v", err)
-	}
-	return next
-}
-
-// —— 分配规则 ——
-
-// 空历史：开第一个座位。
-func TestFirstPlacementOpensSeat(t *testing.T) {
-	h := baseHistory()
-	p, err := Place(h, deepseek, msg("系统", "你好"), nil)
+	var err error
+	j, err = j.AppendAttempt(Attempt{ID: id, Identity: deepseek, At: t0, Prefix: prefix})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Seat != -1 || p.EvictedKey != "" {
-		t.Fatalf("应当新开座位，得到 %+v", p)
-	}
-
-	next, wrote, err := Apply(h, deepseek, p, msg("系统", "你好"), nil)
+	j, err = j.AppendOutcome(Outcome{AttemptID: id, At: t0, Input: 100, Hit: 80, Output: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wrote != "s0" {
-		t.Fatalf("第一个座位应当编号 s0，得到 %q", wrote)
-	}
-	if len(next.Seats) != 1 {
-		t.Fatalf("应当有 1 个座位，得到 %d", len(next.Seats))
-	}
+	return j
 }
 
-// 追加一轮：命中已有座位，写它。
-func TestAppendReusesMatchingSeat(t *testing.T) {
+// —— 记录 ——
+
+// 返回记录必须指向一次发出。
+func TestOutcomeNeedsAttempt(t *testing.T) {
 	var j Journal
-	h := baseHistory()
-	j, h = send(t, j, h, "a1", msg("系统提示", "第一问"), t0)
-
-	p, err := Place(h, deepseek, msg("系统提示", "第一问", "我答", "第二问"), BusySeats(j, deepseek))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Seat != 0 || p.Reuse != 2 {
-		t.Fatalf("应当命中座位 0 的前 2 段，得到 %+v", p)
+	if _, err := j.AppendOutcome(Outcome{AttemptID: "nope"}); err == nil {
+		t.Fatal("没有发出记录却接受了返回记录")
 	}
 }
 
-// 中间断开：只命中到断开处。
-func TestMatchStopsAtFirstDivergence(t *testing.T) {
-	h := placeDirect(t, baseHistory(), msg("系统提示", "第一问"))
-
-	p, err := Place(h, deepseek, msg("系统提示", "别的", "第一问"), nil)
+// 同一次调用不能返回两次。
+func TestOutcomePairsOnlyOnce(t *testing.T) {
+	var j Journal
+	j, err := j.AppendAttempt(Attempt{ID: "a1", Identity: deepseek, At: t0, Prefix: msg("甲")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Reuse != 1 {
-		t.Fatalf("应当只命中 1 段，得到 %d", p.Reuse)
+	j, err = j.AppendOutcome(Outcome{AttemptID: "a1", At: t0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.AppendOutcome(Outcome{AttemptID: "a1", At: t0}); err == nil {
+		t.Fatal("同一次调用被配对两次")
 	}
 }
 
-// 命中最多的座位优先。
-func TestPicksLongestMatch(t *testing.T) {
-	h := baseHistory()
-	h = placeDirect(t, h, msg("A", "A2", "A3"))
-	h = placeDirect(t, h, msg("B", "B2"))
-
-	p, err := Place(h, deepseek, msg("A", "A2", "A3", "新"), nil)
+// 重复的发出 ID 会让配对变得不确定。
+func TestDuplicateAttemptIDIsRefused(t *testing.T) {
+	var j Journal
+	j, err := j.AppendAttempt(Attempt{ID: "a1", Identity: deepseek, At: t0, Prefix: msg("甲")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Seat != 0 || p.Reuse != 3 {
-		t.Fatalf("应当命中座位 0 的 3 段，得到 %+v", p)
+	if _, err := j.AppendAttempt(Attempt{ID: "a1", Identity: deepseek, At: t0, Prefix: msg("乙")}); err == nil {
+		t.Fatal("重复的发出 ID 被接受了")
 	}
 }
 
-// 没命中但有空位：开新座位，绝不覆盖已有缓存。
-func TestNoMatchOpensNewSeatWhenRoom(t *testing.T) {
-	h := placeDirect(t, baseHistory(), msg("完全不同的开头"))
-
-	p, err := Place(h, deepseek, msg("新对话"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Seat != -1 || p.EvictedKey != "" {
-		t.Fatalf("有空位时不该淘汰，应当开新座位，得到 %+v", p)
-	}
-	if len(h.Seats) != 1 {
-		t.Fatal("分配不该改动座位表")
+// 没有 ID 的发出记录无法配对。
+func TestAttemptNeedsID(t *testing.T) {
+	var j Journal
+	if _, err := j.AppendAttempt(Attempt{Identity: deepseek}); err == nil {
+		t.Fatal("没有 ID 的发出记录被接受了")
 	}
 }
 
-// 座位满了、没命中：淘汰最老的。
-func TestEvictsOldestWhenFull(t *testing.T) {
-	h := History{Identity: deepseek, SeatLimit: 2}
-	h = placeDirect(t, h, msg("甲"))
-	h = placeDirect(t, h, msg("乙"))
-
-	p, err := Place(h, deepseek, msg("丙"), nil)
+// 发出记录必须复制前缀，不能和调用方共享底层数组。
+func TestAttemptCopiesPrefix(t *testing.T) {
+	prefix := msg("甲", "乙")
+	var j Journal
+	j, err := j.AppendAttempt(Attempt{ID: "a1", Identity: deepseek, Prefix: prefix})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.EvictedKey != "s0" {
-		t.Fatalf("应当淘汰最老的 s0，得到 %+v", p)
+	prefix[0] = "改了"
+	if j[0].Attempt.Prefix[0] != "甲" {
+		t.Fatal("记录里的前缀被外部改动了")
 	}
 }
 
-// 一样老时淘汰编号最小的。
-func TestEvictsLowestKeyOnTie(t *testing.T) {
-	h := History{Identity: deepseek, SeatLimit: 2}
-	h.Seats = []Seat{
-		{Key: "s1", Prefix: msg("甲"), UsedAt: 7},
-		{Key: "s2", Prefix: msg("乙"), UsedAt: 7},
-	}
+// —— 前缀比对 ——
 
-	p, err := Place(h, deepseek, msg("丙"), nil)
-	if err != nil {
-		t.Fatal(err)
+// 前缀只认从头开始一致的部分。
+func TestCommonPrefixStopsAtFirstDifference(t *testing.T) {
+	if got := CommonPrefix(msg("a", "b", "c"), msg("a", "b", "d")); got != 2 {
+		t.Fatalf("应当一致 2 段，得到 %d", got)
 	}
-	if p.EvictedKey != "s1" {
-		t.Fatalf("一样老应当淘汰编号最小的 s1，得到 %+v", p)
+	if got := CommonPrefix(msg("a"), msg("a", "b")); got != 1 {
+		t.Fatalf("短的一边是全序，应当 1 段，得到 %d", got)
+	}
+	if got := CommonPrefix(nil, msg("a")); got != 0 {
+		t.Fatalf("空前缀应当 0 段，得到 %d", got)
 	}
 }
 
-// 飞行中的座位不该被淘汰：优先淘汰空闲的，即使它更新。
-func TestBusySeatIsProtected(t *testing.T) {
-	h := History{Identity: deepseek, SeatLimit: 2}
-	h = placeDirect(t, h, msg("甲")) // s0，最老
-	h = placeDirect(t, h, msg("乙")) // s1，较新
+// —— 唯一由我们造成的损失 ——
 
-	busy := BusySet{"s0": true}
+// 第一轮没有「上一轮」，不算改动。
+func TestFirstAttemptIsNotABreak(t *testing.T) {
+	var j Journal
+	j = send(t, j, "a1", msg("系统", "第一问"))
 
-	p, err := Place(h, deepseek, msg("丙"), busy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.EvictedKey != "s1" {
-		t.Fatalf("应当淘汰空闲的 s1，得到 %+v", p)
-	}
-	if p.EvictedBusy {
-		t.Fatal("s1 不在飞行中，不该标记为 busy")
+	rep := Summarize(j, deepseek)
+	if rep.PrefixBreaks != 0 || rep.Appends != 0 {
+		t.Fatalf("第一轮不该被算作改动或追加，得到 %+v", rep)
 	}
 }
 
-// 全部在飞行中：只能淘汰，但必须把代价说出来。
-func TestAllBusyEvictionIsFlagged(t *testing.T) {
-	h := History{Identity: deepseek, SeatLimit: 2}
-	h = placeDirect(t, h, msg("甲"))
-	h = placeDirect(t, h, msg("乙"))
+// 只在末尾追加：前缀没被改动。
+func TestAppendIsNotABreak(t *testing.T) {
+	var j Journal
+	j = send(t, j, "a1", msg("系统", "第一问"))
+	j = send(t, j, "a2", msg("系统", "第一问", "答一", "第二问"))
 
-	busy := BusySet{"s0": true, "s1": true}
-	p, err := Place(h, deepseek, msg("丙"), busy)
+	rep := Summarize(j, deepseek)
+	if rep.PrefixBreaks != 0 {
+		t.Fatalf("追加不该算改动，得到 %+v", rep.Breaks)
+	}
+	if rep.Appends != 1 {
+		t.Fatalf("应当有 1 次追加，得到 %d", rep.Appends)
+	}
+}
+
+// 改掉早前的一轮：那就是自己踩自己，必须被数出来。
+func TestRewritingEarlierMessageIsABreak(t *testing.T) {
+	var j Journal
+	j = send(t, j, "a1", msg("系统", "第一问", "答一", "第二问"))
+	j = send(t, j, "a2", msg("系统", "第一问", "答一改过了", "第二问"))
+
+	rep := Summarize(j, deepseek)
+	if rep.PrefixBreaks != 1 {
+		t.Fatalf("应当记 1 次改动，得到 %d", rep.PrefixBreaks)
+	}
+	b := rep.Breaks[0]
+	if b.AttemptID != "a2" || b.Kept != 2 || b.Was != 4 {
+		t.Fatalf("明细不对：%+v", b)
+	}
+	if b.String() == "" {
+		t.Fatal("改动必须能说清发生在哪")
+	}
+}
+
+// 删掉中间一段也算改动，即使后面内容没变。
+func TestRemovingMiddleBlockIsABreak(t *testing.T) {
+	var j Journal
+	j = send(t, j, "a1", msg("系统", "甲", "乙", "丙"))
+	j = send(t, j, "a2", msg("系统", "甲", "丙"))
+
+	if rep := Summarize(j, deepseek); rep.PrefixBreaks != 1 {
+		t.Fatalf("删掉中间一段应当算改动，得到 %+v", rep)
+	}
+}
+
+// 每轮都改 = 每轮都记账；改动次数不会因为重复发送被隐藏。
+func TestEveryRoundIsCounted(t *testing.T) {
+	var j Journal
+	j = send(t, j, "a1", msg("第一版", "问题"))
+	j = send(t, j, "a2", msg("第二版", "问题"))
+	j = send(t, j, "a3", msg("第三版", "问题"))
+
+	if rep := Summarize(j, deepseek); rep.PrefixBreaks != 2 {
+		t.Fatalf("应当记 2 次改动，得到 %d", rep.PrefixBreaks)
+	}
+}
+
+// 完全相同地再发一次不算改动。
+func TestIdenticalResendIsNotABreak(t *testing.T) {
+	var j Journal
+	j = send(t, j, "a1", msg("系统", "问题"))
+	j = send(t, j, "a2", msg("系统", "问题"))
+
+	if rep := Summarize(j, deepseek); rep.PrefixBreaks != 0 || rep.Appends != 1 {
+		t.Fatalf("原样重发应当算追加，得到 %+v", rep)
+	}
+}
+
+// 改动只在同一个 Identity 内比较：别人的前缀与自己无关。
+func TestBreakScopeIsPerIdentity(t *testing.T) {
+	other := Identity{Provider: "moonshot", Model: "kimi-k3"}
+
+	var j Journal
+	var err error
+	j, err = j.AppendAttempt(Attempt{ID: "o1", Identity: other, At: t0, Prefix: msg("完全不同的东西")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.EvictedBusy {
-		t.Fatalf("全部在飞行中时淘汰应当标记代价，得到 %+v", p)
+	j = send(t, j, "a1", msg("系统", "问题"))
+
+	if rep := Summarize(j, deepseek); rep.PrefixBreaks != 0 {
+		t.Fatalf("别的 Identity 的前缀不该触发改动，得到 %+v", rep)
 	}
-	if p.EvictedKey != "s0" {
-		t.Fatalf("仍然应当淘汰最老的 s0，得到 %+v", p)
+	if rep := Summarize(j, other); rep.PrefixBreaks != 0 {
+		t.Fatalf("自己第一条不该算改动，得到 %+v", rep)
+	}
+}
+
+// —— 汇总 ——
+
+// 命中、输入、输出照实累加；命中率只用于看。
+func TestReportSumsUsage(t *testing.T) {
+	var j Journal
+	j = send(t, j, "a1", msg("一"))
+	j = send(t, j, "a2", msg("一", "二"))
+
+	rep := Summarize(j, deepseek)
+	if rep.Sent != 2 || rep.Returned != 2 {
+		t.Fatalf("次数不对：%+v", rep)
+	}
+	if rep.Input != 200 || rep.Hit != 160 || rep.Output != 20 {
+		t.Fatalf("用量不对：%+v", rep)
+	}
+	if rep.HitRate != 0.8 {
+		t.Fatalf("命中率应当 0.8，得到 %v", rep.HitRate)
+	}
+}
+
+// 没有返回记录的尝试仍然在飞：这是并发正在发生的证据。
+func TestOutstandingAndMaxConcurrency(t *testing.T) {
+	var j Journal
+	var err error
+	for _, id := range []string{"a1", "a2", "a3"} {
+		j, err = j.AppendAttempt(Attempt{ID: id, Identity: deepseek, At: t0, Prefix: msg("同一段")})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rep := Summarize(j, deepseek)
+	if rep.Outstanding != 3 || rep.MaxOutstanding != 3 {
+		t.Fatalf("并发数不对：%+v", rep)
+	}
+	if got := len(Outstanding(j, deepseek)); got != 3 {
+		t.Fatalf("应当有 3 条没回来，得到 %d", got)
+	}
+
+	j, err = j.AppendOutcome(Outcome{AttemptID: "a2", At: t0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(Outstanding(j, deepseek)); got != 2 {
+		t.Fatalf("返回一条后应当剩 2 条，得到 %d", got)
+	}
+}
+
+// 失败也要留痕：错误是记录的一部分。
+func TestFailureIsRecorded(t *testing.T) {
+	var j Journal
+	j, err := j.AppendAttempt(Attempt{ID: "a1", Identity: deepseek, At: t0, Prefix: msg("甲")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err = j.AppendOutcome(Outcome{AttemptID: "a1", At: t0, Err: "timeout"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rep := Summarize(j, deepseek)
+	if rep.Returned != 1 {
+		t.Fatalf("失败的调用也应当计入返回，得到 %+v", rep)
+	}
+	if rep.Input != 0 || rep.HitRate != 0 {
+		t.Fatalf("失败不该凭空产生用量，得到 %+v", rep)
 	}
 }
 
 // —— 作用域 ——
 
-// 跨 provider/model 复用座位是错的，必须拒绝。
-func TestForeignHistoryIsRefused(t *testing.T) {
-	h := placeDirect(t, baseHistory(), msg("系统提示"))
-
-	other := Identity{Provider: "moonshot", Model: "kimi-k3"}
-	if _, err := Place(h, other, msg("系统提示", "新"), nil); err == nil {
-		t.Fatal("换 provider 应当被拒绝")
+// 换档位是另一个作用域：前缀不再互通，也不该互相比较。
+func TestEffortIsPartOfIdentity(t *testing.T) {
+	high := Identity{Provider: "deepseek", Model: "deepseek-flash", Effort: "high"}
+	if got, want := high.String(), "deepseek/deepseek-flash@high"; got != want {
+		t.Fatalf("String() = %q，想要 %q", got, want)
 	}
-	if _, _, err := Apply(h, other, Placement{Seat: 0}, msg("x"), nil); err == nil {
-		t.Fatal("换 provider 不能写进座位表")
+
+	var j Journal
+	var err error
+	j, err = j.AppendAttempt(Attempt{ID: "a1", Identity: high, At: t0, Prefix: msg("系统", "问题")})
+	if err != nil {
+		t.Fatal(err)
 	}
-}
+	j = send(t, j, "a2", msg("系统", "问题改过"))
 
-// 同 provider 下换 model 也是另一个作用域。
-func TestModelSwitchIsAlsoForeign(t *testing.T) {
-	h := placeDirect(t, baseHistory(), msg("系统提示"))
-
-	sibling := Identity{Provider: "deepseek", Model: "deepseek-v4-pro"}
-	if _, err := Place(h, sibling, msg("系统提示", "新"), nil); err == nil {
-		t.Fatal("同 provider 换 model 也应当被拒绝")
+	if rep := Summarize(j, deepseek); rep.PrefixBreaks != 0 {
+		t.Fatalf("high 档的前缀不该和默认档比较，得到 %+v", rep)
 	}
-}
-
-// 空前缀不构成座位内容。
-func TestCacheableRejectsBlank(t *testing.T) {
-	if Cacheable(nil) || Cacheable(msg("", "   ", "\n")) {
-		t.Fatal("空/空白不该缓存")
-	}
-	if !Cacheable(msg("有内容")) {
-		t.Fatal("有内容应当可缓存")
-	}
-}
-
-// 每个决定都要能回答「为什么」。
-func TestEveryPlacementExplainsItself(t *testing.T) {
-	h := placeDirect(t, baseHistory(), msg("a"))
-
-	for _, prefix := range [][]string{msg("a", "b"), msg("完全不同")} {
-		p, err := Place(h, deepseek, prefix, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if p.Reason == "" {
-			t.Fatalf("前缀 %v 没有理由", prefix)
-		}
+	if rep := Summarize(j, high); rep.Sent != 1 {
+		t.Fatalf("high 档应当只算自己那一条，得到 %+v", rep)
 	}
 }
