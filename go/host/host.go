@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"reassay/store"
+	"reassay/web"
 	"reassay/world"
 )
 
@@ -109,6 +110,7 @@ func (s *Server) buildRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/workspace", onlyGet(s.handleWorkspace))
 	mux.Handle("/api/sessions", onlyGet(s.handleSessions))
+	mux.Handle("/api/sessions/{id}", onlyGet(s.handleSession))
 	mux.Handle("/api/chain", onlyGet(s.handleChain))
 	mux.Handle("/api/chain/{seq}", onlyGet(s.handleChainRecord))
 	mux.Handle("/api/files", onlyGet(s.handleFiles))
@@ -120,17 +122,18 @@ func (s *Server) buildRoutes() http.Handler {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 
+	// 界面挂在 /：StaticDir 为空用编进二进制的 go/web，非空仍指向磁盘目录
+	// （开发时改完刷新即可，不用重编）。
+	var files http.Handler
 	if s.static != "" {
-		files := http.FileServer(http.Dir(s.static))
-		mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			files.ServeHTTP(w, r)
-		}))
+		files = http.FileServer(http.Dir(s.static))
 	} else {
-		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			writeError(w, http.StatusNotFound, "not found")
-		})
+		files = http.FileServer(http.FS(web.FS))
 	}
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		files.ServeHTTP(w, r)
+	}))
 	return mux
 }
 
@@ -230,6 +233,37 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return out[i].ID < out[j].ID
 	})
 	writeJSON(w, http.StatusOK, out)
+}
+
+// sessionDetail 是一个会话的全部事件。brief 的消息流就靠它。
+//
+// 事件是流水账，原样给出：界面要自己决定哪些算「用户说的」、哪些算「模型说
+// 的」、哪些带着 tool_call_id 可以去链里找对应的记录。
+type sessionDetail struct {
+	ID     string        `json:"id"`
+	Title  string        `json:"title"`
+	Time   int64         `json:"time"`
+	Events []store.Event `json:"events"`
+}
+
+// handleSession 返回单个会话的事件列表；不存在 404。
+func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "bad id")
+		return
+	}
+	session, err := s.store.Load(id)
+	if err != nil {
+		// 不区分「库出错」和「没有这个会话」之外的东西：两者都不是客户端的错，
+		// 但只有后者该是 404。Load 对不存在的 id 返回错误，这里不拆它的文本。
+		writeError(w, http.StatusNotFound, "no such session")
+		return
+	}
+	writeJSON(w, http.StatusOK, sessionDetail{
+		ID: session.ID(), Title: sessionTitle(session),
+		Time: sessionTime(session), Events: session.Events,
+	})
 }
 
 // handleChain 返回 seq 降序的一页记录。before 是排他上界，limit 夹到 500。

@@ -1,0 +1,269 @@
+/* edit 视图：文件树 / 源码阅读 / 检查器。颜色只用 token。 */
+
+.editor-head {
+  flex: 0 0 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.crumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 10px var(--mono);
+  color: var(--text-weak);
+}
+.crumbs .cur {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-strong);
+}
+.crumbs .sep { color: var(--text-weak); }
+
+.seg.mini button {
+  height: 20px;
+  padding: 0 7px;
+  font: 9px var(--mono);
+}
+
+/* 左：文件树。缩进 8px/层；Active = 灰 + 2px 竖条 + 字重 500。 */
+.tree-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+.tree-row {
+  width: 100%;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 8px;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+  font: 11px var(--mono);
+  white-space: nowrap;
+}
+.tree-row:hover { color: var(--text-strong); }
+.tree-row.selected {
+  color: var(--text-strong);
+  border-left-color: var(--line-strong);
+  font-weight: 500;
+}
+.tree-caret {
+  width: 10px;
+  flex: 0 0 10px;
+  text-align: center;
+  color: var(--text-weak);
+  font: 9px var(--mono);
+}
+.tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-note { font: 9px var(--mono); color: var(--text-weak); }
+
+/* 中：源码。行号 + 行，长行折行，不产生横向滚动。 */
+.code-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 0 18px;
+  background: var(--bg);
+}
+.code-lines { min-width: 0; }
+
+.code-line {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  border: 0;
+  border-left: 2px solid transparent;
+  background: transparent;
+  text-align: left;
+  color: var(--text-strong);
+  font: var(--mono-size) var(--mono);
+  line-height: var(--line-height);
+  tab-size: 4;
+}
+.code-line .ln {
+  padding-right: 12px;
+  text-align: right;
+  color: var(--text-weak);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.code-line .src {
+  min-width: 0;
+  padding-right: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* 选中槽：全屏唯一的蓝在这里。 */
+.code-line.selected { border-left-color: var(--focus); }
+
+/* 阅读：更宽行距、更窄正文、仍然是等宽。 */
+.code-scroll.reading .code-lines {
+  max-width: 68ch;
+  margin: 0 auto;
+}
+.code-scroll.reading .code-line {
+  line-height: calc(var(--line-height) + 6px);
+}
+
+.editor-status {
+  flex: 0 0 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  font: 9px var(--mono);
+  color: var(--text-weak);
+  white-space: nowrap;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.editor-status .spacer { flex: 1; }
+.editor-status .warn { color: var(--text); }
+
+/* 右：检查器。 */
+.inspector-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.card {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  min-width: 0;
+  /* Active 强调只加一条 2px 内阴影：不改背景、不动布局，6 秒后淡回透明。 */
+  box-shadow: inset 2px 0 0 transparent;
+  transition: box-shadow var(--motion-decay) linear;
+}
+.card[data-emphasis="active"] { box-shadow: inset 2px 0 0 var(--line-strong); }
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  font: 9px var(--mono);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--text-weak);
+}
+.card-meta {
+  margin-left: auto;
+  color: var(--text);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.line-text {
+  margin: 0;
+  padding: 8px;
+  font: var(--mono-size)/var(--line-height) var(--mono);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-list { padding: 3px 0; }
+.diff-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  padding: 0 8px;
+  font: var(--mono-size)/var(--line-height) var(--mono);
+}
+.d-sign {
+  color: var(--text-weak);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.d-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.d-add .d-text { color: var(--text-strong); }
+.d-del .d-text { color: var(--text); }
+
+/* Critical：红点 + 短标签，只占小面积。 */
+.error-block {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--critical);
+  background: var(--surface);
+  padding: 7px 8px;
+  font: 10px/16px var(--mono);
+  overflow-wrap: anywhere;
+}
+.error-block .dot {
+  margin-top: 5px;
+  background: var(--critical);
+}
+.error-code {
+  color: var(--critical);
+  font-variant-numeric: tabular-nums;
+}
+.error-msg {
+  flex: 1;
+  min-width: 120px;
+  color: var(--text);
+}
+.retry-btn {
+  flex: 0 0 auto;
+  align-self: center;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text);
+  font: 9px var(--mono);
+  white-space: nowrap;
+}
+.retry-btn:hover { color: var(--text-strong); }
+
+.save-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+}
+.save-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text-disabled);
+  font: 10px var(--mono);
+  cursor: not-allowed;
+}

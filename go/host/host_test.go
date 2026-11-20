@@ -54,6 +54,46 @@ func decodeJSON(t *testing.T, rec *httptest.ResponseRecorder, into any) {
 	}
 }
 
+// TestSessionDetail 覆盖 /api/sessions/{id}：事件原样给出、不存在 404。
+func TestSessionDetail(t *testing.T) {
+	server, root := newTestServer(t)
+	session, err := server.store.Resume(root, "prov", "model-a")
+	if err != nil {
+		t.Fatalf("建会话: %v", err)
+	}
+	if err := server.store.Append(session,
+		store.Event{Type: "message", Role: "user", Content: "看一下目录", Time: 1000},
+		store.Event{
+			Type: "message", Role: "tool", ToolCallID: "call_1",
+			Content: "a.txt", Time: 2000, FsSeq: 7,
+		},
+	); err != nil {
+		t.Fatalf("写会话: %v", err)
+	}
+
+	rec := get(t, server.Handler(), "/api/sessions/"+session.ID())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("状态 = %d，想要 200", rec.Code)
+	}
+	var detail sessionDetail
+	decodeJSON(t, rec, &detail)
+	if detail.ID != session.ID() || detail.Title != "看一下目录" {
+		t.Errorf("detail = %+v", detail)
+	}
+	if len(detail.Events) != 2 {
+		t.Fatalf("事件数 = %d，想要 2", len(detail.Events))
+	}
+	// 工具事件必须原样带出 tool_call_id 与 fs_seq：界面靠它们去链里找记录。
+	if got := detail.Events[1]; got.ToolCallID != "call_1" || got.FsSeq != 7 {
+		t.Errorf("工具事件 = %+v", got)
+	}
+
+	rec = get(t, server.Handler(), "/api/sessions/nope")
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("不存在的会话状态 = %d，想要 404", rec.Code)
+	}
+}
+
 // TestWorkspace 覆盖 /api/workspace 的空链、追加后链头、崩溃记号。
 func TestWorkspace(t *testing.T) {
 	server, _ := newTestServer(t)
@@ -538,4 +578,35 @@ func TestHubSlowSubscriberDropped(t *testing.T) {
 	// 已被摘掉的订阅者不应再让 publish panic。
 	h.publish(world.Record{Seq: 999, At: time.UnixMilli(1000)})
 	h.close()
+}
+
+// TestEmbeddedIndexAndAPIFallback 覆盖默认静态接线：/ 由 go/web 的内嵌
+// 界面服务，未知的 /api/* 仍然是 JSON 404，不会落进静态目录。
+func TestEmbeddedIndexAndAPIFallback(t *testing.T) {
+	server, _ := newTestServer(t)
+	handler := server.Handler()
+
+	rec := get(t, handler, "/")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / 状态 = %d，想要 200", rec.Code)
+	}
+	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "text/html") {
+		t.Fatalf("GET / Content-Type = %q，想要 text/html", contentType)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "<title>") {
+		t.Fatalf("GET / 响应里没有 <title>：%q", body)
+	}
+
+	rec = get(t, handler, "/api/nope")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET /api/nope 状态 = %d，想要 404", rec.Code)
+	}
+	if contentType := rec.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
+		t.Fatalf("GET /api/nope Content-Type = %q，想要 application/json", contentType)
+	}
+	var body map[string]string
+	decodeJSON(t, rec, &body)
+	if body["error"] != "not found" {
+		t.Fatalf("GET /api/nope body = %v，想要 not found", body)
+	}
 }

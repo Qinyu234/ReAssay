@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReAssay</title>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./views/edit.css">
+<link rel="stylesheet" href="./views/brief.css">
+<link rel="stylesheet" href="./views/assay.css">
+</head>
+<body data-density="default">
+<div class="shell">
+  <header class="shell-top">
+    <span class="brand" title="ReAssay">RA</span>
+
+    <div class="top-item workspace" title="工作区根">
+      <span class="top-label">工作区</span>
+      <span class="top-value" id="ws-root">—</span>
+    </div>
+
+    <div class="top-item project" title="项目名接口尚未提供">
+      <span class="top-label">项目</span>
+      <span class="top-value" id="project">—</span>
+    </div>
+
+    <div class="top-item chain" title="链头：seq 与记录摘要的前 8 位">
+      <span class="top-label">链头</span>
+      <span class="top-value" id="chain-head">—</span>
+      <span class="top-value" id="chain-hash">—</span>
+    </div>
+
+    <span class="stream" id="stream" title="事件流：/api/events">
+      <span class="dot"></span><span class="stream-word">SSE</span>
+    </span>
+
+    <span class="pending" id="pending" hidden>
+      <span class="dot"></span><span class="pending-word">未对账</span>
+    </span>
+
+    <span class="top-spacer"></span>
+
+    <button class="top-btn" id="search" type="button" aria-disabled="true" tabindex="0"
+            data-unwired="需要搜索接口" data-text-disabled
+            title="需要搜索接口">
+      <span>搜索</span><kbd>Ctrl K</kbd><span class="unwired">未接线</span>
+    </button>
+    <button class="top-btn" id="palette" type="button" aria-disabled="true" tabindex="0"
+            data-unwired="需要命令接口" data-text-disabled
+            title="需要命令接口">
+      <span>命令</span><kbd>Ctrl ⇧ P</kbd><span class="unwired">未接线</span>
+    </button>
+
+    <div class="seg density" role="group" aria-label="密度">
+      <button type="button" data-density="comfortable" aria-pressed="false" title="正文 15 / 等宽 12 / 行高 26 / 间距 16">舒适</button>
+      <button type="button" data-density="default" aria-pressed="true" title="正文 14 / 等宽 11 / 行高 24 / 间距 12">默认</button>
+      <button type="button" data-density="compact" aria-pressed="false" title="正文 13 / 等宽 11 / 行高 20 / 间距 6">紧凑</button>
+    </div>
+
+    <nav class="seg modes" role="tablist" aria-label="模式">
+      <button type="button" data-mode="edit" role="tab" aria-selected="true">edit</button>
+      <button type="button" data-mode="brief" role="tab" aria-selected="false">brief</button>
+      <button type="button" data-mode="assay" role="tab" aria-selected="false">assay</button>
+    </nav>
+  </header>
+
+  <main class="views" id="views">
+    <section class="app" id="view-edit" data-mode="edit" aria-label="edit"></section>
+    <section class="app" id="view-brief" data-mode="brief" aria-label="brief" hidden></section>
+    <section class="app" id="view-assay" data-mode="assay" aria-label="assay" hidden></section>
+  </main>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

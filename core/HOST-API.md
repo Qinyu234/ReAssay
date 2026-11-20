@@ -76,6 +76,7 @@
 |---|---|
 | `GET /api/workspace` | `{root, chain:{head, hash, pending}, running, time}` |
 | `GET /api/sessions` | `[{id, title, time, events}]`，按 `time` 降序 |
+| `GET /api/sessions/{id}` | `{id, title, time, events:[store.Event]}`；不存在 404 |
 | `GET /api/chain?before=&limit=` | `{head, records:[Record]}`，`seq` 降序，默认 100、上限 500 |
 | `GET /api/chain/{seq}` | `Record`；不存在 404 |
 | `GET /api/files?path=` | `{path, entries:[{name, dir}]}`；`path` 缺省为世界根 |
