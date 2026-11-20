@@ -7,9 +7,15 @@ package cache
 //
 // 分配规则只有三条，按顺序：
 //   1. 有座位能命中 → 写它（扩展前缀，原有缓存仍然有效，命中是白得的）。
+//      多个座位命中一样长时，选**最老的**（上次写入时间最早的）；一样老选编号最小的。
+//      「最老」优先不是保守，是因为最老的座位离过期最近：让它再被写一次，
+//      等于免费给它续命；而最新的座位反正还没到危险期。
 //   2. 没命中、还有空位 → 开新座位。开座位不破坏任何东西，所以优先开。
 //   3. 没命中、座位满了 → 淘汰一个。
 //      优先淘汰**不在飞行中**的座位；其中优先最老的；一样老选编号最小的。
+//
+// batch 走的是另一条路（PlaceBatch）：座位不够时**先扩到厂商上限**，
+// 还装不下的排队等下一批，而不是抢座。理由见 PlaceBatch。
 //
 // 第 3 条里「不在飞行中」是保护：一个座位若被尚未返回的请求占着，
 // 覆盖它等于让那次请求的缓存白写。发出记录/返回记录成对存在，
@@ -31,9 +37,21 @@ import (
 type Identity struct {
 	Provider string
 	Model    string
+	// Effort 是推理档位（thinking effort）。空表示这一档不适用。
+	//
+	// 它属于 Identity，不是调优参数：换档位换的是模型实际读到的东西，
+	// 也是服务端缓存的对象。同一句话在 low 和 high 下不是同一个前缀，
+	// 拿来互相匹配只会得到一个「看起来命中、其实没命中」的数字。
+	Effort string
 }
 
-func (i Identity) String() string { return i.Provider + "/" + i.Model }
+func (i Identity) String() string {
+	s := i.Provider + "/" + i.Model
+	if i.Effort != "" {
+		s += "@" + i.Effort
+	}
+	return s
+}
 
 // Seat 是一个缓存座位。
 type Seat struct {
@@ -72,6 +90,12 @@ type Placement struct {
 	//
 	// 这是真实的代价：那次请求的缓存白写了。它不该被静默吞掉。
 	EvictedBusy bool
+	// Deferred 表示这一批里这条**先不发**。
+	//
+	// 只在 PlaceBatch 里出现：座位到了厂商上限，又没有可命中的位置。
+	// 硬抢会覆盖同批刚写热的座位（也可能覆盖别人的），排队等下一批更划算。
+	// 它是「没做到」，不是「没发生」，所以必须被计数。
+	Deferred bool
 	// Reason 是给人看的一句话。
 	Reason string
 }
@@ -93,13 +117,17 @@ func Place(h History, who Identity, prefix []string, busy BusySet) (Placement, e
 		return Placement{}, fmt.Errorf("%w：座位表是 %s，调用方是 %s", ErrForeignHistory, h.Identity, who)
 	}
 
-	// 1. 能命中的座位里挑命中最多的；命中一样多时选编号最小的。
+	// 1. 能命中的座位里挑命中最多的；命中一样多时选最老的，再一样选编号最小的。
 	bestSeat, bestReuse := -1, 0
 	for i, seat := range h.Seats {
 		reuse := MatchLen(seat.Prefix, prefix)
-		if reuse > bestReuse {
-			bestSeat, bestReuse = i, reuse
+		if reuse == 0 {
+			continue
 		}
+		if bestSeat >= 0 && !preferHit(seat, reuse, h.Seats[bestSeat], bestReuse) {
+			continue
+		}
+		bestSeat, bestReuse = i, reuse
 	}
 	if bestSeat >= 0 {
 		return Placement{
@@ -126,6 +154,19 @@ func Place(h History, who Identity, prefix []string, busy BusySet) (Placement, e
 		EvictedBusy: busy[seat.Key],
 		Reason:      evictionReason(seat.Key, busy[seat.Key]),
 	}, nil
+}
+
+// preferHit 判断候选座位是否比当前最佳更该被写入。
+//
+// 序：命中最长 → 最老（上次写入最早）→ 编号最小。
+func preferHit(cand Seat, candReuse int, cur Seat, curReuse int) bool {
+	if candReuse != curReuse {
+		return candReuse > curReuse
+	}
+	if cand.UsedAt != cur.UsedAt {
+		return cand.UsedAt < cur.UsedAt
+	}
+	return cand.Key < cur.Key
 }
 
 // pickVictim 选一个要淘汰的座位。
@@ -162,6 +203,9 @@ func evictionReason(key string, busy bool) string {
 func Apply(h History, who Identity, placement Placement, prefix []string, busy BusySet) (History, string, error) {
 	if h.Identity != who {
 		return h, "", fmt.Errorf("%w：座位表是 %s，调用方是 %s", ErrForeignHistory, h.Identity, who)
+	}
+	if placement.Deferred {
+		return h, "", fmt.Errorf("排队的请求不该落盘（%s）", placement.Reason)
 	}
 	h.Round++
 	next := Seat{Prefix: append([]string(nil), prefix...), UsedAt: h.Round}
@@ -205,6 +249,77 @@ func indexOf(seats []Seat, key string) int {
 	return -1
 }
 
+// BatchPlan 是一批请求的分配结果。
+type BatchPlan struct {
+	// Placements 与传入的 prefixes 一一对应。
+	Placements []Placement
+	// WroteKeys 与 Placements 一一对应，排队的那条为空。
+	// 记录层要靠它写下「这次写进了哪个座位」。
+	WroteKeys []string
+	// History 是这一批落完之后的历史。
+	History History
+	// Deferred 是这一批里被排到下一批的条数。
+	Deferred int
+}
+
+// PlaceBatch 给一批请求同时分配座位。
+//
+// 为什么 batch 内可以「全部命中」：一条 batch 里的请求共用同一个 Identity、
+// 也共用发出时的同一份座位表。它们几乎总是同一条对话的若干分支或同一条
+// 消息列表的若干切分，因此先落的那条写进去的前缀，后面的天然就命中。
+// 这不是缓存友好，是它们本来就在同一段前缀上排队。
+//
+// 座位不够时先扩容，扩不动就排队：
+//   1. 上限只有一个来源——厂商。本地不另设更小的上限，所以这里直接把
+//      SeatLimit 归一到 vendorLimit（seats 仍然按需才开，不会预占）。
+//   2. 座位还装得下 → 正常开。
+//   3. 已经到厂商上限 → 这条排到下一批，**不淘汰**。
+//      淘汰在这里是纯亏：被淘汰的多半是同批刚刚写热的座位，
+//      覆盖它等于把自己刚花的写入费扔掉。排队只是晚一轮。
+//
+// 代价是这条延迟不确定。它被计入 Deferred，不由调用方猜。
+func PlaceBatch(h History, who Identity, prefixes [][]string, busy BusySet, vendorLimit int) (BatchPlan, error) {
+	if h.Identity != who {
+		return BatchPlan{}, fmt.Errorf("%w：座位表是 %s，调用方是 %s", ErrForeignHistory, h.Identity, who)
+	}
+	if vendorLimit > 0 {
+		h.SeatLimit = vendorLimit
+	}
+
+	plan := BatchPlan{
+		Placements: make([]Placement, 0, len(prefixes)),
+		WroteKeys:  make([]string, 0, len(prefixes)),
+	}
+	for _, prefix := range prefixes {
+		p, err := Place(h, who, prefix, busy)
+		if err != nil {
+			return plan, err
+		}
+		if p.EvictedKey != "" {
+			p = Placement{
+				Seat:     -1,
+				Deferred: true,
+				Reason:   fmt.Sprintf("座位已到厂商上限（%d），这条排到下一批", h.SeatLimit),
+			}
+		}
+		if p.Deferred {
+			plan.Deferred++
+			plan.Placements = append(plan.Placements, p)
+			plan.WroteKeys = append(plan.WroteKeys, "")
+			continue
+		}
+
+		next, wrote, err := Apply(h, who, p, prefix, busy)
+		if err != nil {
+			return plan, err
+		}
+		h = next
+		plan.Placements = append(plan.Placements, p)
+		plan.WroteKeys = append(plan.WroteKeys, wrote)
+	}
+	plan.History = h
+	return plan, nil
+}
 // newSeatKey 给新座位编号。编号只增不减，便于人对照记录。
 func newSeatKey(seats []Seat) string {
 	used := map[string]bool{}

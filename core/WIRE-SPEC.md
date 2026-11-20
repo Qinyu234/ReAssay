@@ -162,6 +162,49 @@ DeepSeek 的 Anthropic 形状还可能在超时时发一个**无名 `data` 帧**
 Q3（max_tokens 必填）、Q8（停止原因）、Q9（拒绝）、Q10（鉴权头）、Q11（token 含义）。
 **所以 shim 不是「以后做多轮再说」的部分——它从第一条消息起就在生效。**
 
+### Q17 前缀缓存：匹配是厂商做的，命中是厂商不保证的 **[质]**
+
+**匹配规则统一，粒度不统一。** 全部厂商都是「从 token 0 起的精确前缀」，
+中间断一处，后面全废；没有一家支持任意位置相同块复用。
+但计费粒度是 token 块，不是消息：
+
+| | 最小/粒度 | 谁标边界 | 缓存写入费 | TTL |
+| - | - | - | - | - |
+| OpenAI | ≥1024，命中按 128 递增（1024,1152,1280…） | 不用标 | 无 | 5–10 分钟空闲；off-peak 可到 1h |
+| Anthropic | 块 ≥1024（Opus 4.x / Haiku 4.5 为 4096） | **必须标**，≤4 个 breakpoint | 5m 1.25×，1h 2× | 5m / 1h |
+| DeepSeek | 以「cache prefix unit」为单位 | 不用标 | 无 | 不公布，几小时到几天 |
+| Kimi | 按块，不足一块按未命中 | 不用标（implicit） | 单独计费，5m / 1h | 首次写入锁死，命中免费续期 |
+| Qwen | 显式块 ≥1024；隐式 ≥1024（GLM 512） | 隐式不用标，显式必须标 | 显式 125% | 显式 5 分钟，命中重置；隐式不定期 |
+| Gemini | 显式 CachedContent / 隐式 | 显式必须建 | 按存储小时计 | — |
+
+**DeepSeek 的单位不是「最长公共前缀」。** 它在**请求输入末端**和**模型输出末端**
+固化 cache prefix unit，长内容再按固定间隔切；命中要求完整匹配某个 unit。
+所以 `A+B` → `A+C` 不命中，第三次 `A+D` 才可能命中 `A`——系统是那时才把 `A` 固化成 unit。
+
+**推论**：按消息边界算出来的 `MatchLen` 是**上界**，真实命中被向下取整到块边界。
+拿它做决策可以，拿它算钱不行。
+
+**「全部命中」的来源是路由亲和，不是缓存。** OpenAI 说得最直白：请求按前 ~256 token
+的哈希路由到某台推理机，两台机器不共享 KV；每台机器每个「prefix + `prompt_cache_key`」
+大约 **15 RPM**，超了就分散到别的机器，**每台一次冷启动**。他们把这个参数叫 shard key。
+→ 「座位」在厂商那边的真身不是配额，是**路由亲和性**。抓不到它，命中率就是掷骰子。
+
+**可观测性只有事后。** 事前无法查询「哪些前缀是热的」，也无法手动清除
+（Kimi 明确不支持；OpenAI 只能等过期）。唯一例外：Anthropic 的 cache-diagnostics beta
+会回报 `cache_miss_reason`（`system_changed` / `tools_changed` …），告诉你从哪一层断的。
+
+**失效层级：tools → system → messages**，改上层则下游全废。
+改 reasoning effort / thinking 参数会废掉 messages 层——所以 effort 属于 Identity，不是调优参数。
+
+**注意**：这里的 batch 指**并发批次**，不是厂商的 Batch API。
+厂商的 Batch API 明确**不享受**缓存折扣（OpenAI、Qwen 都写了）；OpenAI 建议用 Flex 代替。
+
+**不处理**：把「命中率」当成可以承诺的指标。
+**处理**：只承诺三件能兑现的事——
+1. 决策可重建（哪个座位、为什么，见 `go/cache`）；
+2. 实际命中数照实记录，**只用于看，不回馈路由**（否则用一个观察不到的量去修正决策）；
+3. 座位上限只来自厂商；装不下就排队，并把排队数报出来，不假装装得下。
+
 ---
 
 ## 3. 厂商矩阵
@@ -239,7 +282,12 @@ Reply    { text: 文本, thinking?: 文本,
 - Kimi API 概览与 Messages API（三种形状并存）：https://platform.kimi.com/docs/api/overview
 - Anthropic 提示缓存与 thinking（Q3/Q7/Q11）：https://platform.claude.com/docs/en/build-with-claude/prompt-caching
 - Gemini thinking（Q6）：https://ai.google.dev/gemini-api/docs/thinking
+- 前缀缓存（Q17）：OpenAI https://developers.openai.com/cookbook/examples/prompt_caching_201 ；
+  Anthropic 同上；DeepSeek https://api-docs.deepseek.com/guides/kv_cache/ ；
+  Kimi https://platform.kimi.com/docs/guide/context-caching ；Qwen https://www.alibabacloud.com/help/en/model-studio/context-cache
 
 **未取证的部分明确标注**：Q2 的厂商清单、"Gemini 是否另有服务端会话通道"、
 Q9 里各兼容厂商的拒绝形状，来自实现经验而非本次逐条取证。
+Q17 里 Anthropic 的各模型最小缓存长度（4096 / 1024 / 2048）取自二手汇总，
+官方页在本次抓取时跨域跳转失败，**下次验收要人工核对一遍**。
 规格里凡是未取证的，都在实现里留一条「按实测修正」的开口，而不是写成既成事实。
