@@ -1,31 +1,32 @@
 # ReAssay
 
-从零开始。2026-11-20。
+2026-11-20。基于 PI 开发。
 
 ## 当前状态
 
-- **代码**：无。v1 全部代码在 git tag `pre-erase`（commit `93312b1`）。
-- **文档**：v1 全部文档已归档在 `archive/`。其中 `archive/docs-v1/00-intent.md` 是 v1 最后一版自我描述，`archive/docs-v1/archive/extract/` 是提取索引。
-- **参考代码**：`research/`，不入版本库，不参与构建。
+- **核心**：`packages/core/` —— PI 的一个包（`@reassay/core`），用 PI 自己的 `@earendil-works/pi-schema` 写。合同、记录、承诺表是 schema；注册门槛是编译后的检查。核心唯一做的事是**拒绝**。
+- **参考代码**：`research/` 不入版本库。PI 源码在 `research/pi-src/`（16.7 MB，tarball 展开）。
+- **历史**：v1 全部代码在 git tag `pre-erase`；v1 全部文档在 `archive/`。
 
-## 正在形成
+## 目录
 
-- [notes/01-dissatisfaction.md](notes/01-dissatisfaction.md) — `research/` 审查：不满意现有开源架构的什么，日常卡在哪。附证据。
-- [notes/02-promises.md](notes/02-promises.md) — 要守住的承诺（草稿，待裁决）。
-- [notes/03-formal.md](notes/03-formal.md) — 形式化证明与 CNL：现代栈有什么、缺什么、什么时候才做。
-- [notes/04-promise-encapsulation.md](notes/04-promise-encapsulation.md) — 承诺与封装：信任账、退让协议、四个域。
-- [notes/05-status.md](notes/05-status.md) — 这些事到底做过没有：业界成熟件、v1 做到哪、剩什么。
-- [notes/06-others.md](notes/06-others.md) — Temporal / DSH / LangGraph / opencode 的承诺单与对照。
-- [notes/07-architecture-pi.md](notes/07-architecture-pi.md) — 架构：PI 为骨架，注册门槛为腰。
+| 路径 | 是什么 |
+|---|---|
+| `packages/core/src/` | 核心五个文件（承诺的 SSOT） |
+| `packages/core/test/` | 10 个测试：门槛会拒什么、记录必须带哪些字段 |
+| `core/PROCEDURE.md` | 改核心的三样交付物与驳回条件 |
+| `core/versions.sha256` | 核心摘要账，只追加 |
+| `notes/` | 从零开始的思考记录（01–07） |
+| `archive/` | v1 文档 |
+| `research/` | 外部参考代码，不入库 |
 
-## 核心（SSOT）
+## 跑
 
-- [core/v1.toml](core/v1.toml) — 承诺核心 v1，已冻结。记录/合同/注册表/宿主/承诺/门槛/信任/退让全在这里。
-- [core/PROCEDURE.md](core/PROCEDURE.md) — 改核心的三样交付物与驳回条件。
-- [core/versions.sha256](core/versions.sha256) — 版本摘要账。
+```sh
+npm install
+npm test
+```
 
-在承诺定下来之前：不写代码，不建目录树，不排期。
+## 下一步
 
-## 许可
-
-MIT，见 LICENSE。
+把门槛接到真实注册路径：PI 的 `chord` 合同 + `durable` 的 jsonl 存储。

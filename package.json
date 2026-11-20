@@ -1,0 +1,14 @@
+{
+	"name": "reassay",
+	"private": true,
+	"type": "module",
+	"workspaces": ["packages/*"],
+	"engines": { "node": ">=22.19.0" },
+	"scripts": {
+		"test": "node --test packages/core/test/*.test.ts"
+	},
+	"devDependencies": {
+		"@types/node": "22.19.19",
+		"typescript": "7.0.2"
+	}
+}

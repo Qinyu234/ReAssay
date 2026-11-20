@@ -109,3 +109,6 @@ extensions/
 !data/commands.json
 !data/fs/tools/
 !data/fs/tools/**
+
+# node
+node_modules/
