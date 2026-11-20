@@ -8,23 +8,42 @@
 
 ```sh
 cd go
-go run ./cmd/ask -model gpt-5.2 msg.txt
+go run ./cmd/ask -model gpt-5.2 "你好"
 ```
 
-密钥从环境变量读（`OPENAI_API_KEY` 等，见 [.env.example](.env.example)）。
+密钥和默认厂商/模型从环境变量读（`OPENAI_API_KEY`、`LLM_PROVIDER`、`LLM_MODEL`，见 [.env.example](.env.example)）。
 
 ```sh
 # 换厂商
-go run ./cmd/ask -provider anthropic -model claude-x msg.txt
+go run ./cmd/ask -provider anthropic -model claude-x "你好"
 
 # 自建网关：直接给地址，按 OpenAI 形状发
-go run ./cmd/ask -provider http://127.0.0.1:8000/v1 -model local msg.txt
+go run ./cmd/ask -provider http://127.0.0.1:8000/v1 -model local "你好"
 
-# 从标准输入
-echo "在吗" | go run ./cmd/ask -model gpt-5.2 -
+# 消息文件（或 - 表示 stdin）
+go run ./cmd/ask -model gpt-5.2 msg.txt
+go run ./cmd/ask -model gpt-5.2 - < msg.txt
+
+# 会话：接着上次聊
+go run ./cmd/ask -model gpt-5.2 -s work "第一句"
+go run ./cmd/ask -model gpt-5.2 -s work "接着说"
 ```
 
-消息文件就是分段的文本，续行自动接上：
+## 会话
+
+`sessions/work.jsonl`，一行一条消息，只追加：
+
+```
+{"role":"user","content":"记住一个数字：47。只回一个字：好"}
+{"role":"assistant","content":"好"}
+{"role":"user","content":"刚才那个数字是几？只回数字"}
+{"role":"assistant","content":"47"}
+```
+
+没有状态机。回退就是删掉最后几行；分叉就是复制文件；看完就是 `cat`。
+第一行可以是 `system`，作为这一段的系统提示，之后不再变。
+
+消息文件是另一回事：分段的文本，续行自动接上。
 
 ```
 system: 你是助手

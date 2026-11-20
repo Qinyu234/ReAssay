@@ -1,0 +1,4 @@
+{"role":"user","content":"记住一个数字：47。只回一个字：好"}
+{"role":"assistant","content":"好"}
+{"role":"user","content":"刚才那个数字是几？只回数字"}
+{"role":"assistant","content":"47"}
