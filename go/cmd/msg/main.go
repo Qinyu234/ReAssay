@@ -36,7 +36,7 @@ func main() {
 	temperature := flag.Float64("temp", -1, "采样温度，负数 = 不传")
 	stream := flag.Bool("stream", true, "流式接收（只有 openai 形状支持；关掉就等整段）")
 	raw := flag.Bool("raw", false, "把厂商原始回应打到 stderr（仅非流式）")
-	tools := flag.Bool("tools", false, "注册可逆 bash 工具（执行器是 FS manager）")
+	tools := flag.Bool("tools", false, "注册工具：可逆 bash + read/write/edit/todo（执行器是 FS manager）")
 	flag.Parse()
 
 	loadDotEnv()
@@ -67,17 +67,56 @@ func main() {
 		fail(err.Error())
 	}
 	history := session.History()
+	messages := session.Messages()
+
+	// 工具只注册在 -tools 时；世界和链也只在此时打开。
+	var manager *fsman.Manager
+	var chain *world.Chain
+	if *tools {
+		// 这几个 := 不能复用 err：复用会把外层的 err 遮住，失败就变成「resp 为空」。
+		fsWorld, worldErr := world.Open(".")
+		if worldErr != nil {
+			fail("打不开世界：" + worldErr.Error())
+		}
+		chain, err = world.OpenChain(fsWorld.State())
+		if err != nil {
+			fail("打不开指令链：" + err.Error())
+		}
+		manager, err = fsman.New(fsWorld, chain)
+		if err != nil {
+			fail("起不了 FS manager：" + err.Error())
+		}
+	}
+
+	systemText := *system
+	// 世界被撤过：会话里的链指针比链尾还新，模型不能再假定上次改动还在。
+	if *tools {
+		head, headErr := chain.Head()
+		if headErr != nil {
+			fail("读不了链尾：" + headErr.Error())
+		}
+		lastFs := session.LastFsSeq()
+		if lastFs > head {
+			line := fmt.Sprintf("世界已回退到 #%d（会话里记到的是 #%d）；不要假定上次改动还在。", head, lastFs)
+			systemText = appendSystem(systemText, line)
+			if appendErr := session.Append(store.Event{Type: "notice", Dir: "out", Content: line}); appendErr != nil {
+				fail("写不进会话：" + appendErr.Error())
+			}
+		}
+	}
+	// todo 是跨轮记忆：新的一轮把最后一张清单重新放到 System 里。
+	systemText = withTodo(systemText, session)
 
 	req := llm.Request{
 		Provider:  provider,
 		Model:     model,
-		System:    *system,
+		System:    systemText,
 		MaxTokens: *maxTokens,
 	}
 	if *temperature >= 0 {
 		req.Temperature = temperature
 	}
-	for _, ev := range history {
+	for _, ev := range messages {
 		m := llm.Message{Role: ev.Role, Text: ev.Content, ToolCallID: ev.ToolCallID}
 		for _, tc := range ev.ToolCalls {
 			m.ToolCalls = append(m.ToolCalls, llm.ToolCall{ID: tc.ID, Name: tc.Name, Arguments: tc.Arguments})
@@ -88,51 +127,46 @@ func main() {
 
 	client := llm.NewClient()
 	start := time.Now()
+	// 单轮墙钟上限：卡住的一轮不该把整段会话拖死。
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+	defer cancel()
 
 	var resp *llm.Response
 	var transcript []llm.Message
 	fsResults := make(map[string]agent.Result)
 	if *tools {
-		// 这几个 := 不能复用 err：复用会把外层的 err 遮住，失败就变成「resp 为空」。
-		fsWorld, worldErr := world.Open(".")
-		if worldErr != nil {
-			fail("打不开世界：" + worldErr.Error())
-		}
-		chain, chainErr := world.OpenChain(fsWorld.State())
-		if chainErr != nil {
-			fail("打不开指令链：" + chainErr.Error())
-		}
-		manager, managerErr := fsman.New(fsWorld, chain)
-		if managerErr != nil {
-			fail("起不了 FS manager：" + managerErr.Error())
-		}
-		req.Tools = []llm.Tool{agent.BashTool()}
+		req.Tools = agent.Tools()
 		fsByCall := make(map[string]agent.Result)
 		runner := &agent.Runner{
 			Client: client,
 			Exec:   agent.FS{Manager: manager},
+			Tools:  agent.Files{Manager: manager, Session: session},
 			OnText: func(d string) { fmt.Print(d) },
 			OnTool: func(call llm.ToolCall, res agent.Result) {
 				fsByCall[call.ID] = res
+				if call.Name == "todo" {
+					fmt.Fprintf(os.Stderr, "\n  ⟩ todo\n%s\n", strings.TrimRight(res.Output, "\n"))
+					return
+				}
 				fmt.Fprintf(os.Stderr, "\n  ⟩ %s %s\n    %s\n",
 					call.Name, firstLine(call.Arguments), atomNote(res))
 			},
 		}
-		resp, err = runner.Run(context.Background(), req)
+		resp, err = runner.Run(ctx, req)
 		transcript = runner.Transcript
 		fsResults = fsByCall
 		if err == nil {
 			fmt.Println()
 		}
 	} else if *stream {
-		resp, err = llm.Stream(context.Background(), client, req, func(d string) {
+		resp, err = llm.Stream(ctx, client, req, func(d string) {
 			fmt.Print(d)
 		})
 		if err == nil {
 			fmt.Println()
 		}
 	} else {
-		resp, err = llm.Call(context.Background(), client, req)
+		resp, err = llm.Call(ctx, client, req)
 		if err == nil {
 			fmt.Println(resp.Text)
 		}
@@ -141,8 +175,8 @@ func main() {
 	// transcript 是从历史接着长的，日志只记这一轮新产生的消息：
 	// 整段写进去，第二轮就会把第一轮再记一遍。
 	fresh := transcript
-	if len(fresh) > len(history) {
-		fresh = fresh[len(history):]
+	if len(fresh) > len(messages) {
+		fresh = fresh[len(messages):]
 	}
 	if err != nil {
 		// 流到一半失败时，前面已经打出去的片段收不回来了，日志不写：
@@ -279,6 +313,26 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// appendSystem 往 System 末尾接一段；本来为空就不留空行。
+func appendSystem(system, block string) string {
+	if block == "" {
+		return system
+	}
+	if system == "" {
+		return block
+	}
+	return system + "\n\n" + block
+}
+
+// withTodo 把会话里最后一张清单接进 System。没有清单就原样返回。
+func withTodo(system string, session *store.Session) string {
+	items, ok := session.LastTodo()
+	if !ok {
+		return system
+	}
+	return appendSystem(system, "当前清单：\n"+store.RenderTodo(items))
 }
 
 // gatherInput 决定这次要发什么。

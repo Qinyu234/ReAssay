@@ -134,6 +134,43 @@ func (c *Chain) Undo(w *World) (Record, error) {
 	return c.UndoN(w, 1)
 }
 
+// Head 是链尾的 seq；链不存在或为空时是 0。
+func (c *Chain) Head() (int64, error) {
+	records, err := c.Records()
+	if err != nil {
+		return 0, err
+	}
+	if len(records) == 0 {
+		return 0, nil
+	}
+	return records[len(records)-1].Seq, nil
+}
+
+// UndoGroup 只撤销链尾那一组：从尾部往前数，group 相同的连续记录。
+//
+// 组是「一次工具调用」的边界，所以按组撤只能从尾巴开始；中间那一组
+// 的后面还压着别的改动，只撤它会留下一个不连续的世界。
+func (c *Chain) UndoGroup(w *World, group string) (int, error) {
+	records, err := c.Records()
+	if err != nil {
+		return 0, err
+	}
+	if len(records) == 0 {
+		return 0, fmt.Errorf("链是空的")
+	}
+	if tail := records[len(records)-1].Group; tail != group {
+		return 0, fmt.Errorf("组 %s 不在链尾，不能只撤它", group)
+	}
+	count := 0
+	for index := len(records) - 1; index >= 0 && records[index].Group == group; index-- {
+		count++
+	}
+	if _, err := c.UndoN(w, count); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 // UndoN 撤销最后 count 条记录：从后往前把逆元做一遍，再把「撤销」自己记成一笔。
 //
 // 记录里存的逆元就是当时算出来的那个，所以撤销不依赖现在的世界还记不记得；

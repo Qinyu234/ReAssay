@@ -77,8 +77,12 @@ type Result struct {
 type Runner struct {
 	Client *llm.Client
 	Exec   Executor
-	// MaxSteps 是一次提问最多几个来回。0 用默认 8。
+	// Tools 是 bash 之外的基础工具。为 nil 时调它们会报「没有这个工具」。
+	Tools Toolbox
+	// MaxSteps 是一次提问最多几个来回。0 用默认 24。
 	MaxSteps int
+	// MaxOutputTokens 是这一轮累计输出 token 的上限。0 用默认 32000。
+	MaxOutputTokens int
 	// OnText 收到模型文本片段时调用（可选）。
 	OnText func(string)
 	// OnTool 每次工具执行完调用（可选），用来打印给人看。
@@ -100,7 +104,11 @@ func (r *Runner) Run(ctx context.Context, req llm.Request) (*llm.Response, error
 	}
 	steps := r.MaxSteps
 	if steps <= 0 {
-		steps = 8
+		steps = 24
+	}
+	budget := r.MaxOutputTokens
+	if budget <= 0 {
+		budget = 32000
 	}
 
 	var usage llm.Usage
@@ -114,6 +122,10 @@ func (r *Runner) Run(ctx context.Context, req llm.Request) (*llm.Response, error
 		usage.CacheRead += resp.Usage.CacheRead
 		usage.CacheWrite += resp.Usage.CacheWrite
 		usage.Output += resp.Usage.Output
+		if usage.Output > budget {
+			r.Transcript = req.Messages
+			return nil, fmt.Errorf("token 预算用完了")
+		}
 		if ttft == 0 {
 			ttft = resp.TTFT
 		}
@@ -152,15 +164,16 @@ func (r *Runner) Run(ctx context.Context, req llm.Request) (*llm.Response, error
 func (r *Runner) runOne(ctx context.Context, call llm.ToolCall) Result {
 	start := time.Now()
 	var res Result
-	if call.Name != "bash" {
-		res = Result{Output: fmt.Sprintf("没有这个工具：%s", call.Name), ExitCode: -1}
-	} else {
+	switch call.Name {
+	case "bash":
 		command, err := parseCommand(call.Arguments)
 		if err != nil {
-			res = Result{Output: "参数读不出来：" + err.Error() + "\n原始参数：" + call.Arguments, ExitCode: -1}
+			res = badArguments(call, err)
 		} else {
 			res = r.Exec.Run(ctx, command)
 		}
+	default:
+		res = r.runTool(ctx, call)
 	}
 	if res.Wall == 0 {
 		res.Wall = time.Since(start)
@@ -169,6 +182,49 @@ func (r *Runner) runOne(ctx context.Context, call llm.ToolCall) Result {
 		r.OnTool(call, res)
 	}
 	return res
+}
+
+// runTool 按名字分发 bash 之外的四个工具。
+func (r *Runner) runTool(ctx context.Context, call llm.ToolCall) Result {
+	if r.Tools == nil {
+		return Result{Output: fmt.Sprintf("没有这个工具：%s", call.Name), ExitCode: -1}
+	}
+	switch call.Name {
+	case "read":
+		path, offset, limit, err := parseRead(call.Arguments)
+		if err != nil {
+			return badArguments(call, err)
+		}
+		return r.Tools.Read(ctx, path, offset, limit)
+	case "write":
+		path, content, err := parseWrite(call.Arguments)
+		if err != nil {
+			return badArguments(call, err)
+		}
+		return r.Tools.Write(ctx, path, content)
+	case "edit":
+		path, old, new, err := parseEdit(call.Arguments)
+		if err != nil {
+			return badArguments(call, err)
+		}
+		return r.Tools.Edit(ctx, path, old, new)
+	case "todo":
+		items, err := parseTodo(call.Arguments)
+		if err != nil {
+			return badArguments(call, err)
+		}
+		return r.Tools.Todo(ctx, items)
+	default:
+		return Result{Output: fmt.Sprintf("没有这个工具：%s", call.Name), ExitCode: -1}
+	}
+}
+
+// badArguments 是「参数读不出来」的统一形状：原文也给模型看。
+func badArguments(call llm.ToolCall, err error) Result {
+	return Result{
+		Output:   "参数读不出来：" + err.Error() + "\n原始参数：" + call.Arguments,
+		ExitCode: -1,
+	}
 }
 
 // parseCommand 从工具参数里取出 command。

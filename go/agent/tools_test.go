@@ -1,0 +1,132 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"reassay/llm"
+)
+
+// fakeToolbox 记录收到的调用，回一个可辨认的结果。
+type fakeToolbox struct {
+	calls []string
+}
+
+func (f *fakeToolbox) Read(_ context.Context, path string, _, _ int) Result {
+	f.calls = append(f.calls, "read:"+path)
+	return Result{Output: "read " + path}
+}
+
+func (f *fakeToolbox) Write(_ context.Context, path, content string) Result {
+	f.calls = append(f.calls, "write:"+path)
+	return Result{Output: "wrote " + path + " " + content}
+}
+
+func (f *fakeToolbox) Edit(_ context.Context, path, old, new string) Result {
+	f.calls = append(f.calls, "edit:"+path)
+	return Result{Output: "edited " + path}
+}
+
+func (f *fakeToolbox) Todo(_ context.Context, items []TodoItem) Result {
+	f.calls = append(f.calls, "todo")
+	return Result{Output: "清单"}
+}
+
+// 五个工具都注册了。
+func TestToolsIncludesAllFive(t *testing.T) {
+	got := map[string]bool{}
+	for _, tool := range Tools() {
+		got[tool.Name] = true
+	}
+	for _, name := range []string{"bash", "read", "write", "edit", "todo"} {
+		if !got[name] {
+			t.Errorf("缺少工具 %s：%v", name, got)
+		}
+	}
+	if len(Tools()) != 5 {
+		t.Fatalf("应当注册 5 个工具，得到 %d", len(Tools()))
+	}
+}
+
+// schema 必须是合法的 JSON object。
+func TestToolSchemasAreJSONObjects(t *testing.T) {
+	for _, tool := range Tools() {
+		var schema map[string]any
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Errorf("%s 的 schema 不是合法 JSON：%v", tool.Name, err)
+			continue
+		}
+		if schema["type"] != "object" {
+			t.Errorf("%s 的 schema type = %v，应当是 object", tool.Name, schema["type"])
+		}
+	}
+}
+
+// 按名字分发：bash 走 Executor，另外四个走 Toolbox。
+func TestRunOneDispatchesEveryTool(t *testing.T) {
+	exec := &fakeExec{}
+	toolbox := &fakeToolbox{}
+	r := &Runner{Exec: exec, Tools: toolbox}
+
+	run := func(name, args string) Result {
+		return r.runOne(context.Background(), llm.ToolCall{Name: name, Arguments: args})
+	}
+	if res := run("bash", `{"command":"echo hi"}`); res.Output != "" && res.ExitCode != 0 {
+		t.Fatalf("bash: %+v", res)
+	}
+	if len(exec.commands) != 1 || exec.commands[0] != "echo hi" {
+		t.Fatalf("bash 没走 Executor：%v", exec.commands)
+	}
+	run("read", `{"path":"a.txt"}`)
+	run("write", `{"path":"a.txt","content":"hi"}`)
+	run("edit", `{"path":"a.txt","old":"a","new":"b"}`)
+	run("todo", `{"items":[{"content":"x","status":"pending"}]}`)
+
+	want := []string{
+		"read:a.txt",
+		"write:a.txt",
+		"edit:a.txt",
+		"todo",
+	}
+	if strings.Join(toolbox.calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("分发错了：%v", toolbox.calls)
+	}
+}
+
+// 参数坏了不当崩溃，也不真的执行。
+func TestRunOneBadArgumentsDoNotPanic(t *testing.T) {
+	exec := &fakeExec{}
+	toolbox := &fakeToolbox{}
+	r := &Runner{Exec: exec, Tools: toolbox}
+	for _, name := range []string{"bash", "read", "write", "edit", "todo"} {
+		res := r.runOne(context.Background(), llm.ToolCall{Name: name, Arguments: `{`})
+		if !strings.Contains(res.Output, "参数读不出来") {
+			t.Errorf("%s 的坏参数没有交回给模型：%q", name, res.Output)
+		}
+	}
+	if len(exec.commands) != 0 || len(toolbox.calls) != 0 {
+		t.Fatalf("坏参数却执行了：%v %v", exec.commands, toolbox.calls)
+	}
+}
+
+// 不认识的工具照旧报错。
+func TestRunOneUnknownTool(t *testing.T) {
+	r := &Runner{Exec: &fakeExec{}, Tools: &fakeToolbox{}}
+	res := r.runOne(context.Background(), llm.ToolCall{Name: "wat", Arguments: `{}`})
+	if !strings.Contains(res.Output, "没有这个工具：wat") {
+		t.Fatalf("output = %q", res.Output)
+	}
+}
+
+// 没有 Toolbox 时，四个工具都报「没有这个工具」。
+func TestRunOneWithoutToolbox(t *testing.T) {
+	r := &Runner{Exec: &fakeExec{}}
+	for _, name := range []string{"read", "write", "edit", "todo"} {
+		res := r.runOne(context.Background(), llm.ToolCall{Name: name, Arguments: `{}`})
+		if !strings.Contains(res.Output, "没有这个工具："+name) {
+			t.Errorf("%s: %q", name, res.Output)
+		}
+	}
+}

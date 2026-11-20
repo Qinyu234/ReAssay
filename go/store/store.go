@@ -72,6 +72,32 @@ type Event struct {
 	// ToolCalls 只有 assistant 事件才有；ToolCallID 只有 tool 事件才有。
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
+
+	// Items 只有 todo 事件才有：模型自己的清单，整张表全量替换。
+	// 它属于会话，不属于文件系统。
+	Items []TodoItem `json:"items,omitempty"`
+}
+
+// TodoItem 是清单的一项。
+type TodoItem struct {
+	Content string `json:"content"`
+	Status  string `json:"status"` // pending / in_progress / done
+}
+
+// RenderTodo 把清单渲染成给模型看的文本。每行两个空格缩进。
+func RenderTodo(items []TodoItem) string {
+	var b strings.Builder
+	for _, item := range items {
+		mark := "☐"
+		switch item.Status {
+		case "in_progress":
+			mark = "▸"
+		case "done":
+			mark = "☑"
+		}
+		fmt.Fprintf(&b, "  %s %s\n", mark, item.Content)
+	}
+	return b.String()
 }
 
 // Header 是每个会话文件的第一行。
@@ -275,6 +301,39 @@ func (s *Session) Append(events ...Event) error {
 
 // History 是这段会话已有的全部事件。
 func (s *Session) History() []Event { return s.Events }
+
+// Messages 是能重建成 prompt 的事件：只有 message（或没写 type 的旧事件）。
+// todo / notice 是会话的旁注，不参与重建。
+func (s *Session) Messages() []Event {
+	out := make([]Event, 0, len(s.Events))
+	for _, ev := range s.Events {
+		if ev.Type == "" || ev.Type == "message" {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
+// LastFsSeq 是事件里最大的 fs_seq；没记过就是 0。
+func (s *Session) LastFsSeq() int64 {
+	var max int64
+	for _, ev := range s.Events {
+		if ev.FsSeq > max {
+			max = ev.FsSeq
+		}
+	}
+	return max
+}
+
+// LastTodo 是最后一条 todo 事件里的清单。还没有就返回 false。
+func (s *Session) LastTodo() ([]TodoItem, bool) {
+	for index := len(s.Events) - 1; index >= 0; index-- {
+		if s.Events[index].Type == "todo" {
+			return s.Events[index].Items, true
+		}
+	}
+	return nil, false
+}
 
 // Summary 是一段会话的汇总。全部来自记录，没有估算。
 type Summary struct {

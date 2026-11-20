@@ -20,13 +20,18 @@ go run ./cmd/msg -provider anthropic -model claude-x "你好"
 # 自建网关：直接给地址，按 OpenAI 形状发
 go run ./cmd/msg -provider http://127.0.0.1:8000/v1 -model local "你好"
 
-# 带 bash 工具（可逆 bash：每条写指令都能反做）
+# 带工具：可逆 bash + read/write/edit/todo
 go run ./cmd/msg -model gpt-5.2 -tools "看一下当前目录"
 
+# 写文件用 write 一次写完，不用八条 echo
+#   模型会调 write(path="main.go", content="package main\n...")
+
 # 撤销刚才那几步
-go run ./cmd/undo        # 撤最后一条
-go run ./cmd/undo -n 2   # 撤两条
-go run ./cmd/undo -list  # 只列出指令链
+go run ./cmd/undo            # 撤最后一条
+go run ./cmd/undo -n 2       # 撤两条
+go run ./cmd/undo -last      # 撤链尾那一组（一次工具调用的全部原子）
+go run ./cmd/undo -g g1a2b3c4  # 撤指定的链尾组
+go run ./cmd/undo -list      # 只列出指令链
 
 # 从文件或 stdin
 go run ./cmd/msg -model gpt-5.2 msg.txt
@@ -62,6 +67,8 @@ go run ./cmd/msglog s3     # 某一段的全文，每轮后面跟该轮的测量
 {"type":"session","version":1,"id":"s1","cwd":"...","provider":"deepseek","model":"deepseek-chat","created_at":1795198916231}
 {"seq":0,"type":"message","dir":"out","time":...,"id":"9f3a1c2b","role":"user","content":"..."}
 {"seq":3,"type":"message","dir":"out","time":...,"role":"tool","tool_call_id":"...","fs_seq":9,"fs_group":"g63c70db8","fs_atoms":[{"stage":1,"seq":7},{"stage":2,"seq":8},{"stage":9,"exit":0}]}
+{"seq":4,"type":"todo","dir":"in","time":...,"items":[{"content":"写 main.go","status":"pending"},{"content":"跑测试","status":"in_progress"}]}
+{"seq":5,"type":"notice","dir":"out","time":...,"content":"世界已回退到 #3（会话里记到的是 #7）；不要假定上次改动还在。"}
 ```
 
 一段会话一个文件，第一行是头，后面一行一个事件（`seq` 从 0 密集编号，`time` 是毫秒）。布局照 DSH 的 `~/.dsh/sessions/<projectKey>/` 和 PI 的 `~/.pi/agent/sessions/<cwd>/`。
@@ -71,6 +78,8 @@ go run ./cmd/msglog s3     # 某一段的全文，每轮后面跟该轮的测量
 - 换工程 → 另一个 `projectKey` 目录
 - 分叉 → 把文件复制出来改 `id`
 - 工具事件只存**指针**：`fs_seq` 是这次调用最后落在链的哪一条，`fs_group` 是这次调用的分组号，`fs_atoms` 是拆出来的每段各自落在哪一条、退出码是多少。真正的内容在 `<cwd>/.reassay/chain.jsonl`，不在这里复制。`fs_atoms` 就是复合命令的**动态对应**：`a && b` 拆成两段，链里两条记录同时带着同一个 group 和段号。
+- `todo` 是模型自己的清单（全量替换、按顺序保留）；`notice` 是世界版本对不上的提醒。两者都是旁注：`Session.Messages()` 只把 `message`（或没写 type 的旧事件）拿去重建 prompt。
+- 世界版本同步：`-tools` 时若会话里最大的 `fs_seq` 比链尾还新，说明世界被撤过。这时往 `System` 追加「世界已回退到 #<head>（会话里记到的是 #<lastfs>）；不要假定上次改动还在。」，并往会话写一条 `notice`。
 
 按 `provider*model` 分组是因为**缓存的前缀只在同一个 provider*model 内才有意义**，
 别的组合之间连比较都不成立。
@@ -91,6 +100,20 @@ user: 第二问
 ## 可逆 bash
 
 工具叫 `bash`，但**没有 shell**：命令由 `go/bash/` 解析，拆成原子指令，交给 `go/fsman/`（FS manager）执行；写之前先算逆元，然后连同逆元一起进链。
+
+`-tools` 一共注册五个工具。除了 `todo`，路径都是**世界根相对**的，和 bash 里的 `cd` 无关；点开头的路径（`.git`、`.env`、`.reassay`）、绝对路径、盘符、`..` 一律拒绝。
+
+| 工具 | 参数 | 做什么 | 撤销 |
+|---|---|---|---|
+| `bash` | `command` | 被拦截的 bash；`cd` 只活在这一条命令里 | 写进链，可撤销 |
+| `read` | `path`, `offset?`, `limit?` | 带行号的正文；默认 2000 行，单次最多 100KB | 只读，不进链 |
+| `write` | `path`, `content` | 整文件写入；内容原样落盘，父目录按需建 | 进链：撤销恢复旧内容，新建的则消失 |
+| `edit` | `path`, `old`, `new` | 把唯一一处 `old` 换成 `new`；不唯一就一个字节都不写 | 进链，规则同 `write` |
+| `todo` | `items` | 全量替换模型自己的清单 | **不可撤销**，只属于会话 |
+
+`write` 一次写完一个文件，不用 `echo a >> f` 八次；每次调用只留一条链记录（`stage` 是 1）。
+
+`todo` 是模型**跨轮的记忆**，不是一次性回显：`items` 是整张表，每次调用全量替换；它落成会话里的 `{"type":"todo","dir":"in","items":[...]}`，不碰世界、不进链。每轮组装请求时 `cmd/msg` 把最后一条 todo 渲染成「当前清单：…」追加进 `System`，所以进程重启后模型也不会重新列一遍。
 
 - 世界就是工程目录本身（真实文件），状态在 `.reassay/`：`chain.jsonl` 是指令链，`hidden/` 存放被 `rm` 搬出去的字节。
 - 逆元是**执行前**从旧内容算出来的：新文件 → 逆元是 `rm`；旧文件 → 逆元是把旧字节写回；行编辑 → 逆元是内容锚定的行块还原（不是行号，行号在别人插过行之后会指错）。
@@ -124,6 +147,8 @@ undo
 撤销 1  go build -o app.exe      → app.exe 消失
 ```
 
+复合命令拆成的每个原子共享一个 `group`，链里还带着段号。`undo -last` 撤链尾那一组，`undo -g <group>` 撤指定的组；两者都只认**链尾那一组**，别的位置会报 `组 <g> 不在链尾，不能只撤它`。撤销本身会记成一条新记录，所以再撤一次是重做。
+
 外部程序的临时目录换到 `.reassay/tmp/`（`TMP`/`TEMP`/`TMPDIR`）：点开头，所以不进世界、不进快照，也不会在系统临时目录被沙箱挡住时让编译器失败。
 
 代价是每条外部命令都要把世界读一遍，所以有上限：超过 5000 个文件就拒绝执行，而不是跑完悄悄不记账。
@@ -138,6 +163,16 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 - 读原子之间并行（读锁）。只读原子可交换：它不产生指令对、不改世界，两个读同时跑和先后跑输出一样。
 - 读与写不可交换，所以一次调用开始先过一道屏障：它之前提交的写必须全部落地。读只保证看得见自己的写和更早的写。
 - 拒绝优先：解析不出、路径非法、前置条件不满足，就在那一段停下报错，不猜也不降级。已经落地的原子留在链里，撤销照常。
+
+### 预算
+
+替代「步数」的三道闸：
+
+| 闸 | 值 | 超了怎样 |
+|---|---|---|
+| 工具来回 | 24 步（`Runner.MaxSteps`） | 停下，报「工具调用 24 步还没结束」 |
+| 单轮墙钟 | 300s（`cmd/msg` 的 `context.WithTimeout`） | 这一轮失败，日志照常留下完整往返 |
+| 输出 token | 32000（`Runner.MaxOutputTokens`，0 用默认） | 停下，报「token 预算用完了」 |
 
 ## 四种形状
 
@@ -169,8 +204,8 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 | 路径 | 是什么 |
 |---|---|
 | `go/llm/` | 调用本身：四种 wire 的编解码、厂商表、鉴权 |
-| `go/agent/` | 工具循环：注册 bash、执行、把结果接回消息 |
-| `go/fsman/` | FS manager：拆原子、定顺序、记账，唯一能改世界的地方 |
+| `go/agent/` | 工具循环：注册五个工具（bash + read/write/edit/todo）、执行、把结果接回消息 |
+| `go/fsman/` | FS manager：拆原子、定顺序、记账，唯一能改世界的地方；bash 与读写工具都走它 |
 | `go/bash/` | 被拦截的 bash：切词、拆段、解析、管道、sed 脚本 |
 | `go/world/` | 世界：路径规则、隐藏集、前像对象库、指令链与撤销 |
 | `go/store/` | 事件日志：追加、读取、会话推导、汇总 |
@@ -189,7 +224,6 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 - 外部程序的记账是整棵树 diff：世界超过 5000 个文件就拒绝，读一遍的成本随世界大小线性涨。
 - 没有权限层：v1 的 ACL / 密文改写 / 证据行都没移植，所以是「能读就能写」，靠点开头的路径挡住密钥文件。
 - 外部程序只能按**世界的 diff** 记账：它改世界之外的东西（缓存、`go env -w` 写进用户配置、全局包目录）既拦不住也撤不回。演示时就踩到一次——模型把 `go env -w` 指向一个不存在的目录，把整台机器的 `go` 弄坏了。
-- 会话历史和世界可能不同步：日志接着上一轮，但世界可能已经被撤销过——模型会坚信它上次改过的东西还在。
 - 重试和退避。失败就是失败。
 - 密钥加密存储。现在读环境变量——它是保护密钥的，和调通无关，等需要再包。
 - 缓存优化。前缀缓存是厂商自动做的，我们既看不到也影响不了，见 [WIRE-SPEC Q17](core/WIRE-SPEC.md)。

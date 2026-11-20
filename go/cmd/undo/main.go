@@ -16,15 +16,20 @@ func main() {
 	dir := flag.String("dir", ".", "世界根目录")
 	count := flag.Int("n", 1, "撤销最后几条命令")
 	list := flag.Bool("list", false, "只列出指令链，不撤销")
+	group := flag.String("g", "", "只撤链尾的这一组（group 号）")
+	last := flag.Bool("last", false, "只撤链尾那一组")
 	flag.Parse()
 
-	if err := run(*dir, *count, *list); err != nil {
+	if err := run(*dir, *count, *list, *group, *last); err != nil {
 		fmt.Fprintln(os.Stderr, "undo:", err)
 		os.Exit(1)
 	}
 }
 
-func run(dir string, count int, list bool) error {
+func run(dir string, count int, list bool, group string, last bool) error {
+	if group != "" && last {
+		return fmt.Errorf("-g 和 -last 只能给一个")
+	}
 	w, err := world.Open(dir)
 	if err != nil {
 		return err
@@ -45,6 +50,33 @@ func run(dir string, count int, list bool) error {
 		for _, record := range records {
 			fmt.Printf("%d\t%s\t%d 条指令\n", record.Seq, record.Cmd, len(record.Pairs))
 		}
+		return nil
+	}
+
+	byGroup := group != "" || last
+	if byGroup {
+		if last {
+			group = records[len(records)-1].Group
+		}
+		if tail := records[len(records)-1].Group; group != tail {
+			return fmt.Errorf("组 %s 不在链尾，不能只撤它", group)
+		}
+		var selected []world.Record
+		for index := len(records) - 1; index >= 0 && records[index].Group == group; index-- {
+			selected = append(selected, records[index])
+		}
+		for index := len(selected) - 1; index >= 0; index-- {
+			fmt.Printf("撤销 %d\t%s\n", selected[index].Seq, selected[index].Cmd)
+		}
+		undone, err := chain.UndoGroup(w, group)
+		if err != nil {
+			return err
+		}
+		head, err := chain.Head()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("已撤销 %d 条，记为一笔新的指令（seq %d）；再撤一次会重做。\n", undone, head)
 		return nil
 	}
 

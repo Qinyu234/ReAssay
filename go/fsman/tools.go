@@ -1,0 +1,186 @@
+package fsman
+
+// bash 之外的基础工具：整文件写、唯一替换、带行号读。
+//
+// 写走和 bash 完全相同的路径：票号 → 写锁 → 逆元先算 → 应用 → 入链。
+// 读只走读路径：不产生链记录，也不占写锁。
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"reassay/world"
+)
+
+const (
+	// readDefaultLimit 是默认返回的行数。
+	readDefaultLimit = 2000
+	// readMaxLines 是单次能返回的最大行数。
+	readMaxLines = 2000
+	// readMaxBytes 是单次能返回的最大字节数。
+	readMaxBytes = 100 * 1024
+)
+
+// Write 整文件写入：覆盖或新建，内容原样落盘，父目录按需建。
+func (m *Manager) Write(path, content string) Reply {
+	start := time.Now()
+	bytes := []byte(content)
+
+	ticket := m.submitWrite()
+	m.waitWrite(ticket)
+
+	m.rw.Lock()
+	group := newGroup()
+	op := world.Op{Kind: world.KindRedirect, Path: path, Content: bytes}
+	pair, err := applyOp(m.world, op)
+	var record world.Record
+	if err == nil {
+		record, err = m.chain.AppendAtom("write "+path, group, 1, []world.Pair{pair})
+	}
+	m.rw.Unlock()
+	m.finishWrite()
+
+	if err != nil {
+		return Reply{Err: fmt.Errorf("write: %s: %w", path, err), Exit: 1, Wall: time.Since(start)}
+	}
+	return Reply{
+		Group:   group,
+		Output:  fmt.Sprintf("wrote %d bytes to %s", len(bytes), path),
+		Atoms:   []Atom{{Stage: 1, Cmd: record.Cmd, Seq: record.Seq, Changed: record.Paths(), Exit: 0}},
+		Seq:     record.Seq,
+		Changed: record.Paths(),
+		Wall:    time.Since(start),
+	}
+}
+
+// Edit 把文件里唯一一处 old 换成 new。old 不唯一就一个字节都不写。
+func (m *Manager) Edit(path, old, new string) Reply {
+	start := time.Now()
+	if old == "" {
+		return Reply{Err: fmt.Errorf("edit: old is empty"), Exit: 1, Wall: time.Since(start)}
+	}
+
+	ticket := m.submitWrite()
+	m.waitWrite(ticket)
+
+	m.rw.Lock()
+	current, err := m.world.Read(path)
+	if err == nil {
+		count := strings.Count(current, old)
+		switch {
+		case count == 0:
+			err = fmt.Errorf("edit: old text not found in %s", path)
+		case count > 1:
+			err = fmt.Errorf("edit: old text occurs %d times in %s; make it unique", count, path)
+		}
+	}
+	group := newGroup()
+	var record world.Record
+	if err == nil {
+		op := world.Op{Kind: world.KindRedirect, Path: path, Content: []byte(strings.Replace(current, old, new, 1))}
+		var pair world.Pair
+		pair, err = applyOp(m.world, op)
+		if err == nil {
+			record, err = m.chain.AppendAtom("edit "+path, group, 1, []world.Pair{pair})
+		}
+	}
+	m.rw.Unlock()
+	m.finishWrite()
+
+	if err != nil {
+		// 独占替换的三种拒绝已经有完整措辞，不再套一层路径。
+		if strings.HasPrefix(err.Error(), "edit: ") {
+			return Reply{Err: err, Exit: 1, Wall: time.Since(start)}
+		}
+		return Reply{Err: fmt.Errorf("edit: %s: %w", path, err), Exit: 1, Wall: time.Since(start)}
+	}
+	return Reply{
+		Group:   group,
+		Output:  fmt.Sprintf("edited %s", path),
+		Atoms:   []Atom{{Stage: 1, Cmd: record.Cmd, Seq: record.Seq, Changed: record.Paths(), Exit: 0}},
+		Seq:     record.Seq,
+		Changed: record.Paths(),
+		Wall:    time.Since(start),
+	}
+}
+
+// Read 读文本文件，返回带行号的正文。只读：不产生链记录，也不占写锁。
+func (m *Manager) Read(path string, offset, limit int) Reply {
+	start := time.Now()
+	if offset <= 0 {
+		offset = 1
+	}
+	if limit <= 0 {
+		limit = readDefaultLimit
+	}
+	if limit > readMaxLines {
+		limit = readMaxLines
+	}
+
+	// 先过读屏障：看得见提交在它之前的全部写。
+	m.barrier()
+	m.rw.RLock()
+	content, err := m.world.Read(path)
+	m.rw.RUnlock()
+	if err != nil {
+		return Reply{Err: fmt.Errorf("read: %s: %w", path, err), Exit: 1, Wall: time.Since(start)}
+	}
+	return Reply{Output: numberLines(content, offset, limit), Wall: time.Since(start)}
+}
+
+// numberLines 给正文加行号。超过行数、字节上限时在末尾说明截掉了多少。
+func numberLines(content string, offset, limit int) string {
+	lines := splitLines(content)
+	start := offset - 1
+	if start > len(lines) {
+		start = len(lines)
+	}
+	end := start + limit
+	if end > len(lines) {
+		end = len(lines)
+	}
+
+	var b strings.Builder
+	given := 0
+	for index := start; index < end; index++ {
+		line := fmt.Sprintf("%d\t%s\n", index+1, lines[index])
+		// 单次最多 100KB：给末尾那行说明留出位置。
+		if b.Len()+len(line)+100 > readMaxBytes {
+			break
+		}
+		b.WriteString(line)
+		given++
+	}
+	if start+given < len(lines) {
+		fmt.Fprintf(&b, "…（共 %d 行，从第 %d 行起只给了 %d 行）\n", len(lines), offset, given)
+	}
+	return b.String()
+}
+
+// splitLines 按行切开，去掉末尾换行带来的空行；CRLF 的 \r 不进正文。
+func splitLines(content string) []string {
+	if content == "" {
+		return nil
+	}
+	lines := strings.Split(content, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	for index := range lines {
+		lines[index] = strings.TrimSuffix(lines[index], "\r")
+	}
+	return lines
+}
+
+// applyOp 先算逆元再应用。逆元算不出来就不写。
+func applyOp(w *world.World, op world.Op) (world.Pair, error) {
+	inverse, err := op.Inverse(w)
+	if err != nil {
+		return world.Pair{}, err
+	}
+	if err := op.Apply(w); err != nil {
+		return world.Pair{}, err
+	}
+	return world.Pair{Forward: op, Inverse: inverse}, nil
+}
