@@ -16,6 +16,7 @@
 - [notes/04-promise-encapsulation.md](notes/04-promise-encapsulation.md) — 承诺与封装：信任账、退让协议、四个域。
 - [notes/05-status.md](notes/05-status.md) — 这些事到底做过没有：业界成熟件、v1 做到哪、剩什么。
 - [notes/06-others.md](notes/06-others.md) — Temporal / DSH / LangGraph / opencode 的承诺单与对照。
+- [notes/07-architecture-pi.md](notes/07-architecture-pi.md) — 架构：PI 为骨架，注册门槛为腰。
 
 在承诺定下来之前：不写代码，不建目录树，不排期。
 
