@@ -2,13 +2,22 @@
 	"name": "reassay",
 	"private": true,
 	"type": "module",
-	"workspaces": ["packages/*"],
-	"engines": { "node": ">=22.19.0" },
+	"workspaces": [
+		"packages/*"
+	],
+	"engines": {
+		"node": ">=22.19.0"
+	},
 	"scripts": {
-		"test": "node --test packages/core/test/*.test.ts"
+		"test": "node --test packages/core/test/*.test.ts",
+		"check": "tsc -p tsconfig.json",
+		"model": "node packages/core/src/bin/call.ts"
 	},
 	"devDependencies": {
 		"@types/node": "22.19.19",
 		"typescript": "7.0.2"
+	},
+	"dependencies": {
+		"@earendil-works/pi-ai": "1.6.0"
 	}
 }

@@ -112,3 +112,6 @@ extensions/
 
 # node
 node_modules/
+
+# 私钥与 api_keys 信封：只在本机，永不入库
+secrets/
