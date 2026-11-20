@@ -72,6 +72,11 @@ func run(dir string, count int, list bool, group string, last bool) error {
 		}
 		var selected []world.Record
 		for index := len(records) - 1; index >= 0 && records[index].Group == group; index-- {
+			// 和 UndoGroup 保持同一条规则：旧链里可能残留空组的撤销记录，
+			// 它不能被并进空组一起撤，否则就是一次重做多步。
+			if group == "" && records[index].Kind == world.KindUndo {
+				break
+			}
 			selected = append(selected, records[index])
 		}
 		for index := len(selected) - 1; index >= 0; index-- {

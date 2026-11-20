@@ -215,6 +215,15 @@ func (c *Chain) appendRecord(cmd, group string, stage int, kind string, pairs []
 		Seq: int64(len(records)) + 1, At: time.Now(), Cmd: cmd,
 		Pairs: pairs, Group: group, Stage: stage, Kind: kind, Prev: prev,
 	}
+	// 撤销记录必须落在自己的组里：UndoGroup 按「尾部连续的相同 group」计数，
+	// 若撤销记录共用空 group（普通写未分组时的值），连续两次 undo 就会被
+	// 当成一组，一次撤掉两步——那是重做，不是撤销。
+	//
+	// 唯一性在这里保证而不是在 UndoN：appendRecord 是唯一落盘入口，Seq 严格
+	// 递增（verifyRecords 保证），用 Seq 拼出的组名不会重复。
+	if kind == KindUndo && record.Group == "" {
+		record.Group = fmt.Sprintf("undo@%d", record.Seq)
+	}
 	hash, err := record.digest()
 	if err != nil {
 		return Record{}, err
@@ -378,7 +387,16 @@ func (c *Chain) UndoGroup(w *World, group string) (int, error) {
 	}
 	count := 0
 	for index := len(records) - 1; index >= 0 && records[index].Group == group; index-- {
+		// 空 group 是普通写入的「未分组」。撤销记录从 appendRecord 起一律有
+		// 自己的组，但旧链里可能残留空组的撤销记录——一旦把它并进空组，
+		// 一次 undo 就会把好几笔撤销当成一组重做。宁可在它前面停下。
+		if group == "" && records[index].Kind == KindUndo {
+			break
+		}
 		count++
+	}
+	if count == 0 {
+		return 0, fmt.Errorf("组 %q 里没有可撤的普通记录（撤销记录有自己的组，请整组撤它）", group)
 	}
 	if _, err := c.UndoN(w, count); err != nil {
 		return 0, err
@@ -386,10 +404,35 @@ func (c *Chain) UndoGroup(w *World, group string) (int, error) {
 	return count, nil
 }
 
+// undoStep 是一条待应用的逆元：连带它来自哪条命令，以及用来抵消它的正元。
+type undoStep struct {
+	cmd     string
+	inverse Op
+	forward Op
+}
+
+// rollbackUndo 把已经应用的逆元按相反顺序用它们的正元抵消。
+//
+// 只在 Apply 意外失败（TOCTOU）时调用。回滚本身也可能失败（字节在检查与
+// 执行之间被外部删掉），那时世界停在一半，调用方要把两个错误一起报出来。
+func rollbackUndo(w *World, applied []undoStep) error {
+	var errs []error
+	for index := len(applied) - 1; index >= 0; index-- {
+		if err := applied[index].forward.Apply(w); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", applied[index].cmd, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // UndoN 撤销最后 count 条记录：从后往前把逆元做一遍，再把「撤销」自己记成一笔。
 //
 // 记录里存的逆元就是当时算出来的那个，所以撤销不依赖现在的世界还记不记得；
 // 但世界必须还在撤销前的那一态（链是线性的，只能从尾巴开始）。
+//
+// 只保留一条路径：按顺序直接 Apply，失败就把已经成功的那几步反向抵消
+// （rollbackUndo）。不另做预检——预检等于把 Apply 的前置条件再抄一份，
+// 两套逻辑迟早会分叉；回滚同样只怕 TOCTOU，却只有一份真相。
 func (c *Chain) UndoN(w *World, count int) (Record, error) {
 	records, err := c.Records()
 	if err != nil {
@@ -404,22 +447,40 @@ func (c *Chain) UndoN(w *World, count int) (Record, error) {
 		return Record{}, fmt.Errorf("指令链校验失败，拒绝撤销：%w", err)
 	}
 	undone := records[len(records)-count:]
-	if err := c.Begin(fmt.Sprintf("undo %d", count)); err != nil {
-		return Record{}, err
-	}
-	pairs := make([]Pair, 0, count)
+
+	// 先摊平成应用顺序，再按这个顺序应用。失败时 applied 里就是已经
+	// 生效的那几步，按相反顺序用它们的正元抵消。
+	steps := make([]undoStep, 0, count)
 	for index := len(undone) - 1; index >= 0; index-- {
 		record := undone[index]
 		for pair := len(record.Pairs) - 1; pair >= 0; pair-- {
-			if err := record.Pairs[pair].Inverse.Apply(w); err != nil {
-				// 记号留着：世界现在停在一半。
-				return Record{}, fmt.Errorf("撤销 %s 失败：%w", record.Cmd, err)
-			}
-			pairs = append(pairs, Pair{
-				Forward: record.Pairs[pair].Inverse,
-				Inverse: record.Pairs[pair].Forward,
+			steps = append(steps, undoStep{
+				cmd:     record.Cmd,
+				inverse: record.Pairs[pair].Inverse,
+				forward: record.Pairs[pair].Forward,
 			})
 		}
+	}
+
+	if err := c.Begin(fmt.Sprintf("undo %d", count)); err != nil {
+		return Record{}, err
+	}
+	pairs := make([]Pair, 0, len(steps))
+	applied := make([]undoStep, 0, len(steps))
+	for _, step := range steps {
+		if err := step.inverse.Apply(w); err != nil {
+			original := fmt.Errorf("撤销 %s 失败：%w", step.cmd, err)
+			if rollbackErr := rollbackUndo(w, applied); rollbackErr != nil {
+				// 世界可能停在一半：记号故意留着，下次开机说得出断在哪。
+				return Record{}, fmt.Errorf("%w；回滚也失败（世界可能停在半途，pending.json 保留）：%v", original, rollbackErr)
+			}
+			if endErr := c.End(); endErr != nil {
+				return Record{}, fmt.Errorf("%w；回滚成功但清不掉撤销记号：%v", original, endErr)
+			}
+			return Record{}, original
+		}
+		applied = append(applied, step)
+		pairs = append(pairs, Pair{Forward: step.inverse, Inverse: step.forward})
 	}
 	record, err := c.appendRecord(fmt.Sprintf("undo %d", count), "", 0, KindUndo, pairs)
 	if err != nil {
