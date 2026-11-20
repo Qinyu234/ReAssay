@@ -134,9 +134,17 @@ func (s *Session) ID() string { return s.Header.ID }
 // Store 是一个会话库。
 type Store struct {
 	db *sql.DB
+	// rebind 是唯一的方言差异：SQLite 原样用 ?，PostgreSQL 要 $1..$n。
+	rebind func(string) string
 }
 
-// 表结构。列类型只用 INTEGER / TEXT，两种库都认。
+// q 把一条 SQL 换成这个库认的占位符。
+func (s *Store) q(query string) string { return s.rebind(query) }
+
+// 表结构。列类型只用 BIGINT / TEXT，两种库都认。
+//
+// 时间一律是 64 位整数毫秒：SQLite 的 INTEGER 本来就是 64 位，PostgreSQL 的
+// INTEGER 只有 32 位——毫秒时间戳一进去就溢出，所以这里必须写 BIGINT。
 const schema = `
 create table if not exists sessions(
   id text primary key,
@@ -144,19 +152,19 @@ create table if not exists sessions(
   model text not null,
   project text not null default '',
   cwd text not null default '',
-  created_at integer not null,
-  updated_at integer not null default 0
+  created_at bigint not null,
+  updated_at bigint not null default 0
 );
 create index if not exists sessions_combo on sessions(provider, model, project, updated_at desc);
 
 create table if not exists events(
   session_id text not null,
-  seq integer not null,
-  time integer not null default 0,
+  seq bigint not null,
+  time bigint not null default 0,
   type text not null default 'message',
   dir text not null default '',
   role text not null default '',
-  fs_seq integer not null default 0,
+  fs_seq bigint not null default 0,
   fs_group text not null default '',
   payload text not null default '{}',
   primary key (session_id, seq)
@@ -164,7 +172,7 @@ create table if not exists events(
 create index if not exists events_by_fs on events(fs_group);
 `
 
-// SQL 文本集中在这里，占位符一律写 ?；换方言只改 translateSQL。
+// SQL 文本集中在这里，占位符一律写 ?：SQLite 原样用，PostgreSQL 靠 rebind 换成 $n。
 const (
 	sqlSelectCombo = `select id, provider, model, project, cwd, created_at from sessions
 where provider = ? and model = ? and project = ? order by updated_at desc, created_at desc limit 1`
@@ -183,30 +191,40 @@ values(?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	sqlTouch = `update sessions set updated_at = ? where id = ?`
 )
 
-// translateSQL 是唯一处理占位符的地方：现在只有 SQLite，? 原样用；
-// 将来接 PG 时在这里把 ? 依次换成 $1..$n。
-func translateSQL(query string) string { return query }
+// schemaStatements 把建表脚本拆成一条一条：
+// PostgreSQL 的扩展协议不接受一次多条语句，两种库就都按条执行。
+func schemaStatements() []string {
+	var statements []string
+	for _, statement := range strings.Split(schema, ";") {
+		if statement = strings.TrimSpace(statement); statement != "" {
+			statements = append(statements, statement)
+		}
+	}
+	return statements
+}
 
 // Queries 把所有会发给库的 SQL 摊开，只给测试用。
 //
-// sql_pg_test 拿它逐条喂给 PostgreSQL 的语法解析器，证明这里没有 SQLite
-// 专有的写法。生产代码里新增一条 SQL 却没加进这里，就等于逃过检查——
-// 所以 SQL 只准写成上面那组常量，不准在函数里就地拼。
+// 一个测试拿它逐条喂给 PostgreSQL 的语法解析器，证明这里没有 SQLite 专有的
+// 写法；生产代码里新增一条 SQL 却没加进这里，就等于逃过检查——所以 SQL
+// 只准写成上面那组常量，不准在函数里就地拼。
 func Queries() []string {
 	queries := []string{
 		sqlSelectCombo, sqlInsertSession, sqlSelectByID, sqlSelectAll, sqlSelectIDs,
 		sqlSelectPayloads, sqlSelectNextSeq, sqlInsertEvent, sqlTouch,
 	}
-	for _, statement := range strings.Split(schema, ";") {
-		if statement = strings.TrimSpace(statement); statement != "" {
-			queries = append(queries, statement)
-		}
-	}
-	return queries
+	return append(queries, schemaStatements()...)
 }
 
-// Open 打开库并建表。地址为空就用默认库。
+// Open 打开库并建表。地址为空就用默认的 SQLite 文件。
+//
+//	""                                     <Home>/reassay.db
+//	<文件路径>                              SQLite
+//	postgres://user:pass@host/db?sslmode=  PostgreSQL
 func Open(url string) (*Store, error) {
+	if isPostgresURL(url) {
+		return openPostgres(url)
+	}
 	path, err := databasePath(url)
 	if err != nil {
 		return nil, err
@@ -225,11 +243,19 @@ func Open(url string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(schema); err != nil {
-		db.Close()
-		return nil, err
+	// 占位符原样用：SQLite 认 ?。
+	return prepareStore(db, func(query string) string { return query })
+}
+
+// prepareStore 是两种库共用的收尾：建表，交给调用方用。
+func prepareStore(db *sql.DB, rebind func(string) string) (*Store, error) {
+	for _, statement := range schemaStatements() {
+		if _, err := db.Exec(statement); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, rebind: rebind}, nil
 }
 
 // Close 关掉底层连接池。
@@ -241,9 +267,6 @@ func databasePath(url string) (string, error) {
 		return filepath.Join(Home(), "reassay.db"), nil
 	}
 	lower := strings.ToLower(url)
-	if strings.HasPrefix(lower, "postgres://") || strings.HasPrefix(lower, "postgresql://") {
-		return "", fmt.Errorf("本版本未编译 PG 驱动，只支持 SQLite 文件：%s", url)
-	}
 	if strings.HasPrefix(lower, "sqlite:") || strings.Contains(url, "://") {
 		return "", fmt.Errorf("不认识的库地址：%s（只接受文件路径）", url)
 	}
@@ -253,7 +276,7 @@ func databasePath(url string) (string, error) {
 // Resume 找该 (provider, model, project) 里最后写过的会话；没有就新建一段。
 func (s *Store) Resume(cwd, provider, model string) (*Session, error) {
 	project := ProjectKey(cwd)
-	row := s.db.QueryRow(translateSQL(sqlSelectCombo), provider, model, project)
+	row := s.db.QueryRow(s.q(sqlSelectCombo), provider, model, project)
 	session, err := scanSession(s, row)
 	if err == nil {
 		if err := s.loadEvents(session); err != nil {
@@ -278,7 +301,7 @@ func (s *Store) Resume(cwd, provider, model string) (*Session, error) {
 			},
 			store: s,
 		}
-		_, err = s.db.Exec(translateSQL(sqlInsertSession),
+		_, err = s.db.Exec(s.q(sqlInsertSession),
 			id, provider, model, project, cwd, now, now)
 		if err == nil {
 			return session, nil
@@ -295,7 +318,7 @@ func (s *Store) Resume(cwd, provider, model string) (*Session, error) {
 
 // Load 按 id 找一段会话（在所有工程里找）。
 func (s *Store) Load(id string) (*Session, error) {
-	row := s.db.QueryRow(translateSQL(sqlSelectByID), id)
+	row := s.db.QueryRow(s.q(sqlSelectByID), id)
 	session, err := scanSession(s, row)
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("没有名为 %s 的会话", id)
@@ -311,7 +334,7 @@ func (s *Store) Load(id string) (*Session, error) {
 
 // List 列出全部会话，按开始时间排序。
 func (s *Store) List() ([]*Session, error) {
-	rows, err := s.db.Query(translateSQL(sqlSelectAll))
+	rows, err := s.db.Query(s.q(sqlSelectAll))
 	if err != nil {
 		return nil, err
 	}
@@ -369,7 +392,7 @@ func (s *Store) Append(session *Session, events ...Event) error {
 	}()
 
 	var next int64
-	if err := tx.QueryRowContext(ctx, translateSQL(sqlSelectNextSeq), session.ID()).Scan(&next); err != nil {
+	if err := tx.QueryRowContext(ctx, s.q(sqlSelectNextSeq), session.ID()).Scan(&next); err != nil {
 		return err
 	}
 	for i := range prepared {
@@ -378,14 +401,14 @@ func (s *Store) Append(session *Session, events ...Event) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, translateSQL(sqlInsertEvent),
+		if _, err := tx.ExecContext(ctx, s.q(sqlInsertEvent),
 			session.ID(), prepared[i].Seq, prepared[i].Time, prepared[i].Type,
 			prepared[i].Dir, prepared[i].Role, prepared[i].FsSeq, prepared[i].FsGroup,
 			string(payload)); err != nil {
 			return err
 		}
 	}
-	result, err := tx.ExecContext(ctx, translateSQL(sqlTouch), now, session.ID())
+	result, err := tx.ExecContext(ctx, s.q(sqlTouch), now, session.ID())
 	if err != nil {
 		return err
 	}
@@ -414,7 +437,7 @@ func scanSession(store *Store, row interface{ Scan(dest ...any) error }) (*Sessi
 
 // loadEvents 按 seq 顺序把 payload 还原成事件。
 func (s *Store) loadEvents(session *Session) error {
-	rows, err := s.db.Query(translateSQL(sqlSelectPayloads), session.ID())
+	rows, err := s.db.Query(s.q(sqlSelectPayloads), session.ID())
 	if err != nil {
 		return err
 	}
@@ -436,7 +459,7 @@ func (s *Store) loadEvents(session *Session) error {
 
 // nextID 给新会话编号：全部会话里最大的 s<N> 再加一。
 func (s *Store) nextID() (string, error) {
-	rows, err := s.db.Query(translateSQL(sqlSelectIDs))
+	rows, err := s.db.Query(s.q(sqlSelectIDs))
 	if err != nil {
 		return "", err
 	}

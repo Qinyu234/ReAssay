@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -9,6 +10,16 @@ import (
 	"testing"
 	"time"
 )
+
+// openTest 是这一组测试的入口：设了 REASSAY_TEST_PG 就在 PostgreSQL 上跑，
+// 否则开一个临时 SQLite 文件。两种库跑同一组断言，差异才藏不住。
+func openTest(t *testing.T) *Store {
+	t.Helper()
+	if base := os.Getenv("REASSAY_TEST_PG"); base != "" {
+		return openPostgresForTest(t, base)
+	}
+	return openSQLite(t)
+}
 
 // openSQLite 在 t.TempDir() 下开一个库。
 func openSQLite(t *testing.T) *Store {
@@ -30,7 +41,7 @@ func openAt(t *testing.T, path string) *Store {
 
 // 1. 同一个 (cwd, provider, model) 两次 Resume → 同一个会话 id。
 func TestResumeSameCombo(t *testing.T) {
-	st := openSQLite(t)
+	st := openTest(t)
 	defer st.Close()
 	first, err := st.Resume(`/work/a`, "deepseek", "flash")
 	if err != nil {
@@ -47,7 +58,7 @@ func TestResumeSameCombo(t *testing.T) {
 
 // 2. 换 model → 新会话，历史从空开始；换回来还能接上原来那段。
 func TestResumeModelSwitch(t *testing.T) {
-	st := openSQLite(t)
+	st := openTest(t)
 	defer st.Close()
 	first, err := st.Resume(`/work/a`, "deepseek", "flash")
 	if err != nil {
@@ -78,7 +89,7 @@ func TestResumeModelSwitch(t *testing.T) {
 
 // 3. Append 两条后 Load：seq 是 0、1，time 非零，payload 能还原。
 func TestAppendAndLoad(t *testing.T) {
-	st := openSQLite(t)
+	st := openTest(t)
 	defer st.Close()
 	session, err := st.Resume(`/work/a`, "deepseek", "flash")
 	if err != nil {
@@ -111,7 +122,7 @@ func TestAppendAndLoad(t *testing.T) {
 	var ev Event
 	var payload string
 	if err := st.db.QueryRow(
-		"select payload from events where session_id = ? and seq = 0", session.ID()).Scan(&payload); err != nil {
+		st.q("select payload from events where session_id = ? and seq = 0"), session.ID()).Scan(&payload); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal([]byte(payload), &ev); err != nil {
@@ -124,7 +135,7 @@ func TestAppendAndLoad(t *testing.T) {
 
 // 4. List 两段会话 + Summarize：轮数/输入/输出与写入一致。
 func TestListAndSummarize(t *testing.T) {
-	st := openSQLite(t)
+	st := openTest(t)
 	defer st.Close()
 	first, err := st.Resume(`/work/a`, "deepseek", "flash")
 	if err != nil {
@@ -174,7 +185,7 @@ func TestListAndSummarize(t *testing.T) {
 
 // 5. LastFsSeq / LastTodo / Messages：todo 与 notice 不进 Messages。
 func TestAsidesAndLastValues(t *testing.T) {
-	st := openSQLite(t)
+	st := openTest(t)
 	defer st.Close()
 	session, err := st.Resume(`/work/a`, "deepseek", "flash")
 	if err != nil {
@@ -358,11 +369,11 @@ func TestIsUniqueRecognizesPrimaryKeyConflict(t *testing.T) {
 	st := openSQLite(t)
 	defer st.Close()
 	now := time.Now().UnixMilli()
-	if _, err := st.db.Exec(translateSQL(sqlInsertSession),
+	if _, err := st.db.Exec(st.q(sqlInsertSession),
 		"s1", "deepseek", "flash", "--a--", "/a", now, now); err != nil {
 		t.Fatal(err)
 	}
-	_, err := st.db.Exec(translateSQL(sqlInsertSession),
+	_, err := st.db.Exec(st.q(sqlInsertSession),
 		"s1", "deepseek", "flash", "--a--", "/a", now, now)
 	if err == nil {
 		t.Fatal("重复主键没有报错")
@@ -401,15 +412,21 @@ func TestDatabasePath(t *testing.T) {
 		url  string
 		says string
 	}{
-		{"postgres://u:p@localhost/db", "未编译 PG 驱动"},
-		{"postgresql://u:p@localhost/db", "未编译 PG 驱动"},
 		{"sqlite:/tmp/a.db", "不认识的库地址"},
 		{"mysql://u:p@localhost/db", "不认识的库地址"},
+		{"http://127.0.0.1/db", "不认识的库地址"},
 	}
 	for _, c := range bad {
 		got, err := databasePath(c.url)
 		if err == nil || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("databasePath(%q) = %q, %v；应当报 %q", c.url, got, err, c.says)
+		}
+	}
+
+	// 连接串归 PostgreSQL，不走文件路径这条路。
+	for _, url := range []string{"postgres://u:p@localhost/db", "postgresql://u:p@localhost/db"} {
+		if !isPostgresURL(url) {
+			t.Errorf("%q 应当被认成 PostgreSQL", url)
 		}
 	}
 }

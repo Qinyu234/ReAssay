@@ -61,25 +61,66 @@ go run ./cmd/msglog -export s3   # 把 s3 按 JSONL 打到 stdout
 
 会话是**流水账，不是状态**：它只记两个方向的事件——`out` 是我组装好发出去的（提问、工具结果），`in` 是我从厂商那里听来的（回答、工具调用）。它不参与撤销，撤销的是 FS 的指令链；会话里只留指针。
 
-会话存在 SQL 里，默认是 `<Home>/reassay.db`（`~/.reassay/reassay.db`；家目录不可写时退到 `<cwd>/.reassay/`）。换库给 `-db <文件路径>`，或设 `REASSAY_DB`：
+会话存在 SQL 里，默认是 `<Home>/reassay.db`（`~/.reassay/reassay.db`；家目录不可写时退到 `<cwd>/.reassay/`）。换库给 `-db`，或设 `REASSAY_DB`：
 
 ```sh
-go run ./cmd/msg -db /tmp/reassay.db -model gpt-5.2 "你好"
-REASSAY_DB=/tmp/reassay.db go run ./cmd/msglog
+go run ./cmd/msg -db /tmp/reassay.db -model gpt-5.2 "你好"      # SQLite，一个文件
+go run ./cmd/msg -db 'postgres://me:pass@127.0.0.1:5432/reassay?sslmode=disable' "你好"   # PostgreSQL
 ```
 
-库只有两张表：`sessions` 存会话头（`updated_at` 给 `Resume` 排序），`events` 存事件；`events.payload` 是整条事件补齐 `seq`/`time` 之后的 JSON，`time`、`type`、`dir`、`role`、`fs_seq`、`fs_group` 这些列只是给查询用的冗余。两种列类型只用了 `INTEGER` / `TEXT`，时间一律是整数毫秒。轮数与用量不落库，`Summarize` 从事件现算，避免两套账。
+地址是 `postgres://` / `postgresql://` 开头就走 PG，否则当文件路径。两种库跑**同一套 SQL**：文本里占位符一律写 `?`，只有一处 `rebind` 把它换成 PG 的 `$1..$n`。
+
+库只有两张表：`sessions` 存会话头（`updated_at` 给 `Resume` 排序），`events` 存事件；`events.payload` 是整条事件补齐 `seq`/`time` 之后的 JSON，`time`、`type`、`dir`、`role`、`fs_seq`、`fs_group` 这些列只是给查询用的冗余。列类型只用 `BIGINT` / `TEXT`，时间一律是 64 位整数毫秒。轮数与用量不落库，`Summarize` 从事件现算，避免两套账。
+
+`BIGINT` 不是随手写的：SQLite 的 `INTEGER` 本来就是 64 位，PostgreSQL 的 `INTEGER` **只有 32 位**，毫秒时间戳（约 1.8×10¹²）一进去就溢出。这个错在 SQLite 上永远看不见，一上 PG 就报 `is greater than maximum value for int4`。
+
+### 本地跑一个 PostgreSQL
+
+PostgreSQL 装在 `C:\Program Files\PostgreSQL\17`（16/17/18 都在）。不用下载、不用装服务，用它的 `initdb` 自己起一个集群就够：
+
+```powershell
+$pg = 'C:\Program Files\PostgreSQL\17\bin'
+$data = 'C:\tmp\pgdata'
+
+& "$pg\initdb.exe" -D $data -U postgres -A trust -E UTF8 --locale=C
+& "$pg\pg_ctl.exe" -D $data -o '"-p 55432"' -l "$data\server.log" start
+
+# 建一个**不用超级用户**的角色和库
+& "$pg\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -c "create role reassay login password 'reassay'"
+& "$pg\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -c "create database reassay owner reassay"
+
+# 查
+& "$pg\psql.exe" -h 127.0.0.1 -p 55432 -U reassay -d reassay -c "select * from sessions"
+& "$pg\psql.exe" -h 127.0.0.1 -p 55432 -U reassay -d reassay -c "select session_id, seq, role from events order by seq"
+```
+
+`pg_ctl ... start` 会一直占着终端（它在前台等），另开一个窗口即可；停：
+
+```powershell
+& "$pg\pg_ctl.exe" -D $data stop
+```
+
+跑测试时把地址给它，整套 `store` 断言就在 PG 上跑一遍（每个用例自己建一个 schema，跑完删掉）：
+
+```powershell
+$env:REASSAY_TEST_PG = 'postgres://reassay:reassay@127.0.0.1:55432/reassay?sslmode=disable'
+go test ./store/ -count=1 -v
+```
+
+不设这个变量就还是跑 SQLite。两个绿色才算数。
 
 ### 为什么只留这两个
 
-选型不是在挑最常见的两个，是**排除会偷偷改数据的那些**。这个库依赖引擎做四件事，每一件都有测试盯着（`go/store/sql_semantics_test.go`）：
+选型不是在挑最常见的两个，是**排除会偷偷改数据的那些**。这个库依赖引擎做四件事，每一件都有测试盯着（`go/store/sql_semantics_test.go`），而且 SQLite 和 PostgreSQL 上都要过：
 
 1. **文本比较逐字节**。会话名 `S1` 和 `s1` 是两段会话。MySQL 默认排序规则不区分大小写，两条会合成一条，还不报错。
 2. **主键是不限长的文本**。就是 `id text primary key`；有的引擎要求把 `text` 换成带长度前缀的写法，主键于是只比前几十个字节。
 3. **整数是整数**。毫秒时间戳和 `seq` 一旦被当浮点存就会丢位，丢一位就是另一条记录。
 4. **文本原样往返**。会话内容被截断、非法字符被换成 `?` 而只给 warning，记录就是假的——比报错糟得多。
 
-PostgreSQL 在这里的用处是它**更窄**：SQLite 为了让 SQL 好写，接受很多非标准写法；把 SQL 写成 PG 也认的样子，等于只走两家都认的那条路。`go/store/sql_pg_test.go` 用纯 Go 的 PG 解析器逐条解析 `store.Queries()`，不需要服务器，也不进二进制。
+PostgreSQL 还额外提供两层：**更窄的方言**（SQLite 为了让 SQL 好写接受很多非标准写法，写成 PG 也认的样子就只走两家都认的路），以及**真正的权限模型**。这个应用连上来**不是**超级用户，也不当 owner，只要求对那个库有 `CREATE`——`TestPostgresNeedsNoSuperuser` 就是拿这个前提跑的。往上加权限是运维的事，代码不该要求它。
+
+`go/store/sql_pg_test.go` 是离线的那一层：纯 Go 的 PG 解析器逐条解析 `store.Queries()`，不需要服务器；`go/store/sql_pg_live_test.go` 是真连的，设了 `REASSAY_TEST_PG` 才跑。
 
 事件形状不变：
 
@@ -248,7 +289,7 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 | `go/fsman/` | FS manager：拆原子、定顺序、记账，唯一能改世界的地方；bash 与读写工具都走它 |
 | `go/bash/` | 被拦截的 bash：切词、拆段、解析、管道、sed 脚本 |
 | `go/world/` | 世界：路径规则、隐藏集、前像对象库、指令链与撤销 |
-| `go/store/` | 会话库：SQLite 建表、事务化追加、会话推导、汇总；JSONL 只用于导出 |
+| `go/store/` | 会话库：建表、事务化追加、会话推导、汇总；SQLite 与 PostgreSQL 同一套 SQL；JSONL 只用于导出 |
 | `go/cmd/msg/` | 发一条消息，追加一轮 |
 | `go/cmd/msglog/` | 看历史：列会话、看某段全文、导出 JSONL |
 | `go/cmd/undo/` | 按指令链撤销世界改动 |
@@ -259,7 +300,8 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 - 流式四种形状都实现了（照 PI 的实现核对），但只有 openai 形状对着真厂商跑过；Anthropic/Gemini/responses 只有假服务器验过。
 - 工具调用只有 openai 形状（Anthropic/Gemini 的工具格式还没写）；多模态、思考块回传也没有。
 - `tee`、`du`、`sed -n`、`printf`、`2>` 这类 fd 重定向还没接；管道只能落在文件里，不能落回世界之外。
-- SQL 只接了 SQLite（`modernc.org/sqlite`，纯 Go）。SQL 文本按 PostgreSQL 也认的形状写（`?` 占位符、只用 `INTEGER`/`TEXT`、没有 SQLite 专属 upsert 子句），测试里用纯 Go 的 PostgreSQL 解析器逐条校验 `store.Queries()`；本版本没有编 PG 驱动，本机也没有 PG 服务，所以没有 PG 集成测试。要加回 PG，补一个驱动和一处占位符翻译即可。
+- 两种库都在**本机**跑过了（SQLite 每次 `go test`；PostgreSQL 17.11 本地集群，`REASSAY_TEST_PG` 一设就整组跑）。没跑过的是别的 PG 大版本、别的排序规则（`--locale` 不是 C 时）、以及 PG 的高可用/复制场景。PG 驱动让二进制从 15MB 长到 21MB，这是它的价格。
+- 连接池、超时、重连都没调过：`sql.DB` 用默认值。长跑的进程遇到 PG 重启会靠驱动自己重试，这块没验证。
 - 并发测过（多写全序、多读一致），但 `-race` 没跑成：本机没 cgo。
 - 「执行」和「入链」之间那个窗口只是**标出来**（`.reassay/pending.json`），没有对账把它修回来。真修需要 intent 表 + 启动对账，见「中断」。
 - 外部程序的记账是整棵树 diff：世界超过 5000 个文件就拒绝，读一遍的成本随世界大小线性涨。

@@ -14,7 +14,7 @@ import (
 // insertSession 直接写一行会话头，用来造公开 API 造不出的 id。
 func insertSession(t *testing.T, st *Store, id, provider, model string) {
 	t.Helper()
-	if _, err := st.db.Exec(translateSQL(sqlInsertSession),
+	if _, err := st.db.Exec(st.q(sqlInsertSession),
 		id, provider, model, "p", "/w", 1, 1); err != nil {
 		t.Fatalf("插 %q：%v", id, err)
 	}
@@ -25,7 +25,7 @@ func insertSession(t *testing.T, st *Store, id, provider, model string) {
 // MySQL 的默认排序规则（utf8mb4_*_ai_ci）不区分大小写，'S1' 和 's1' 是同一个
 // 主键——会话名会互相顶掉，而且不报错，只是少一行。SQLite 和 PG 都是逐字节比。
 func TestIDComparisonIsCaseSensitive(t *testing.T) {
-	st := openSQLite(t)
+	st := openTest(t)
 	defer st.Close()
 
 	insertSession(t, st, "S1", "deepseek", "a")
@@ -49,7 +49,7 @@ func TestIDComparisonIsCaseSensitive(t *testing.T) {
 // MySQL 的 TEXT 列进索引必须给前缀长度（`id text(20) primary key`），
 // 也就是主键只比前 20 个字节——长 id 会静默撞车。
 func TestTextKeyHasNoPrefixLength(t *testing.T) {
-	st := openSQLite(t)
+	st := openTest(t)
 	defer st.Close()
 
 	long := strings.Repeat("会话-", 60) // 远超任何前缀长度
@@ -70,7 +70,7 @@ func TestTextKeyHasNoPrefixLength(t *testing.T) {
 // 毫秒时间戳过了 2^53 就会在浮点里丢位；有的引擎把整数列当 double 存。
 // 时间戳差 1 毫秒看起来没事，但 seq 差 1 就是另一条记录。
 func TestIntegersAreExact(t *testing.T) {
-	st := openSQLite(t)
+	st := openTest(t)
 	defer st.Close()
 
 	want := int64(1)<<53 + 1 // 浮点存不下的那个数
@@ -100,7 +100,7 @@ func TestIntegersAreExact(t *testing.T) {
 // 非严格模式的 MySQL 会截断超长字符串、把非法字符换成 '?'，只给一条 warning。
 // 会话内容被截断等于记录失真，这比报错糟得多。
 func TestTextSurvivesExactly(t *testing.T) {
-	st := openSQLite(t)
+	st := openTest(t)
 	defer st.Close()
 
 	// 中文、emoji、换行、反斜杠、引号、NUL，再补长到超过 64KB。
