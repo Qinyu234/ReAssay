@@ -19,12 +19,13 @@ type Reversible struct {
 // Run 执行一段脚本。
 //
 // 出错时把错误接在已有输出后面、退出码置 1：模型要看到「哪一行不认」，
-// 而不是一条空输出。
+// 而不是一条空输出。外部程序（cargo/go/git…）自己给退出码，照它的。
 func (r Reversible) Run(ctx context.Context, command string) Result {
 	start := time.Now()
-	out, err := r.Shell.Run(ctx, command)
+	out, code, err := r.Shell.Run(ctx, command)
 	res := Truncate(out)
 	res.Wall = time.Since(start)
+	res.ExitCode = code
 	if err != nil {
 		res.ExitCode = 1
 		if res.Output != "" && !strings.HasSuffix(res.Output, "\n") {

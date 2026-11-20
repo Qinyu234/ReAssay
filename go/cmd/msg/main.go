@@ -130,6 +130,9 @@ func main() {
 		// 日志不写：半截回答比没有回答更坏。
 		fail(err.Error())
 	}
+	if resp == nil {
+		fail("这一轮没有拿到回答（resp 为空）")
+	}
 	if transcript == nil {
 		transcript = []llm.Message{{Role: "user", Text: text}, {Role: "assistant", Text: resp.Text}}
 	}

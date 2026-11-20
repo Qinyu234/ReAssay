@@ -22,6 +22,8 @@ type Shell struct {
 type parsedStep struct {
 	line string
 	step *step
+	// external 非空表示这一行交给外部程序（白名单里的 cargo/go/git…）。
+	external []string
 }
 
 // ParseScript 解析整段脚本。空行与 # 开头的行跳过。
@@ -32,7 +34,15 @@ func ParseScript(script string) ([]parsedStep, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		parsed, err := parseLine(line)
+		tokens, err := Split(line)
+		if err != nil {
+			return nil, &ScriptError{Line: line, Reason: err.Error()}
+		}
+		if args, ok := externalArgs(tokens); ok {
+			out = append(out, parsedStep{line: line, external: args})
+			continue
+		}
+		parsed, err := parseTokens(tokens)
 		if err != nil {
 			return nil, &ScriptError{Line: line, Reason: err.Error()}
 		}
@@ -51,27 +61,37 @@ func (e *ScriptError) Error() string {
 	return e.Line + ": " + e.Reason
 }
 
-// Run 执行整段脚本，返回给模型的输出。写过的步骤已经入链。
-func (s *Shell) Run(ctx context.Context, script string) (string, error) {
+// Run 执行整段脚本，返回给模型的输出与退出码。写过的步骤已经入链。
+//
+// exitCode 只由外部程序给出；被拦截的命令要么成功（0），要么返回 error。
+func (s *Shell) Run(ctx context.Context, script string) (string, int, error) {
 	steps, err := ParseScript(script)
 	if err != nil {
-		return "", err
+		return "", 1, err
 	}
 	var out strings.Builder
 	for _, parsed := range steps {
 		if err := ctx.Err(); err != nil {
-			return out.String(), err
+			return out.String(), 1, err
+		}
+		if parsed.external != nil {
+			text, code, err := s.runExternal(ctx, parsed.line, parsed.external)
+			out.WriteString(text)
+			if err != nil || code != 0 {
+				return out.String(), code, err
+			}
+			continue
 		}
 		text, pairs, err := exec(s.World, parsed.step)
 		if err != nil {
-			return out.String(), err
+			return out.String(), 1, err
 		}
 		out.WriteString(text)
 		if len(pairs) > 0 && s.Chain != nil {
 			if _, err := s.Chain.Append(parsed.line, pairs); err != nil {
-				return out.String(), err
+				return out.String(), 1, err
 			}
 		}
 	}
-	return out.String(), nil
+	return out.String(), 0, nil
 }

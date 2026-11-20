@@ -95,6 +95,11 @@ func parseLine(line string) (*step, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseTokens(tokens)
+}
+
+// parseTokens 解析已经切好词的一行。
+func parseTokens(tokens []Token) (*step, error) {
 	head, target, appendTo, redirected, err := splitRedirect(tokens)
 	if err != nil {
 		return nil, err

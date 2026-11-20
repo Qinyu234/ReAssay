@@ -30,7 +30,7 @@ func newShell(t *testing.T, files map[string]string) (*Shell, *world.World) {
 
 func run(t *testing.T, shell *Shell, script string) string {
 	t.Helper()
-	out, err := shell.Run(context.Background(), script)
+	out, _, err := shell.Run(context.Background(), script)
 	if err != nil {
 		t.Fatalf("run %q: %v", script, err)
 	}
@@ -68,7 +68,7 @@ func TestEchoNoNewline(t *testing.T) {
 
 func TestAppendToMissingFileFails(t *testing.T) {
 	shell, _ := newShell(t, nil)
-	_, err := shell.Run(context.Background(), "echo hi >> a.txt")
+	_, _, err := shell.Run(context.Background(), "echo hi >> a.txt")
 	if err == nil {
 		t.Fatal("append to a missing file succeeded")
 	}
@@ -107,7 +107,7 @@ func TestCpOverwritesAndUndoRestores(t *testing.T) {
 
 func TestMvRefusesExistingTarget(t *testing.T) {
 	shell, _ := newShell(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
-	if _, err := shell.Run(context.Background(), "mv a.txt b.txt"); err == nil {
+	if _, _, err := shell.Run(context.Background(), "mv a.txt b.txt"); err == nil {
 		t.Fatal("mv onto an existing target succeeded")
 	}
 }
@@ -263,13 +263,13 @@ func TestRefusals(t *testing.T) {
 		"ls > out.txt":      "redirect needs a stdout command",
 		"rm a.txt; ls":      "multi-statement ; rejected",
 		"cat a.txt && ls":   "free-shell construct rejected; intercepted bash only",
-		"git status":        "unknown intercepted command: git",
+		"frobnicate x":      "unknown intercepted command: frobnicate",
 		"echo a > b c":      "redirect needs one target after the command",
 		"cd /tmp":           "unknown intercepted command: cd",
 		"cat a.txt | tee x": "tee is not implemented yet; write the stage output with a redirect instead",
 	}
 	for script, want := range cases {
-		_, err := shell.Run(context.Background(), script)
+		_, _, err := shell.Run(context.Background(), script)
 		if err == nil {
 			t.Errorf("%q was accepted", script)
 			continue
@@ -283,7 +283,7 @@ func TestRefusals(t *testing.T) {
 // 一段脚本里有一行认不出，就一条都不执行。
 func TestWholeScriptVetoes(t *testing.T) {
 	shell, w := newShell(t, nil)
-	_, err := shell.Run(context.Background(), "echo a > a.txt\nls > b.txt")
+	_, _, err := shell.Run(context.Background(), "echo a > a.txt\nls > b.txt")
 	if err == nil {
 		t.Fatal("script with an unsupported line ran")
 	}
@@ -330,3 +330,4 @@ func TestParseSedScripts(t *testing.T) {
 		t.Fatalf("scripts = %v, want %v", step.scripts, want)
 	}
 }
+
