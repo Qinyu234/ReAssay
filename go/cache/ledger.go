@@ -6,15 +6,16 @@ package cache
 //   sent      发出前。记下我赌了哪个座位、以为能命中多少。
 //   returned  返回后。记下实际拿到多少 token（input / hit / output）。
 //
-// 两条成对，缺一条就是「还没回来」。这个缺陷不是噪音：它本身就是并发正在发生的证据。
+// 两条成对，缺一条就是「还没回来」。这个缺陷不是噪音：
+// 它本身就是并发正在发生的证据，也是「哪些座位在飞行中」的唯一来源。
 //
 // 返回记录里的 hit **不做校验，也不回馈路由**。
-// 理由：实际命中率取决于服务端的实现细节，把它当成事实去修正座位表，
-// 等于让一个我们观察不到的量去影响我们的决策——那会累积错觉。
+// 理由：实际命中率取决于服务端实现细节，把它当成事实去修正座位表，
+// 等于让一个我们观察不到的量去影响决策——那会累积错觉。
 // 它只用于给人看：命中多少、输入多少、输出多少，够了。
 //
-// 座位上限只来自厂商。batch 并发不会提高它，所以并发会上限内互相淘汰。
-// 这个代价无法通过路由消除，只能在报告里让它可见（MaxOutstanding > SeatLimit）。
+// 座位上限只来自厂商。batch 并发不会提高它，所以并发会在上限内互抢。
+// 这个代价无法通过路由消除：它体现为「淘汰了仍在飞行中的座位」（EvictedBusy）。
 
 import (
 	"fmt"
@@ -43,12 +44,12 @@ type Attempt struct {
 	Prefix []string
 	// Placement 是当时做出的决定。重建时必须复现出同一个决定。
 	Placement Placement
-	// Wrote 是这次实际写入的座位下标（写入后的座位表里）。
+	// WroteKey 是这次实际写入的座位 Key。
 	//
 	// 为什么不只记 Placement.Seat：新开座位时它恒为 -1，
-	// 而「新开了第 3 个」和「淘汰了最旧的再新开」是两件不同的事。
+	// 而「新开了 s3」和「淘汰了 s0 再写 s0」是两件不同的事。
 	// 只记 -1 的话，座位上限变了、淘汰顺序变了，都看不出来。
-	Wrote int
+	WroteKey string
 }
 
 // Outcome 是「返回后」记下的结果。
@@ -76,15 +77,18 @@ type Record struct {
 
 // Journal 是只追加的记录序列。
 //
-// 顺序即时间顺序：记录层负责给出确定的顺序（HLC），这里不再排序。
+// 顺序即时间顺序：记录层负责给出确定的顺序，这里不再排序。
 type Journal []Record
 
-// Append 追加一条发出记录。
+// AppendAttempt 追加一条发出记录。
 //
 // 同一 ID 不能出现两次：重复的尝试 ID 会让配对变得不确定。
 func (j Journal) AppendAttempt(a Attempt) (Journal, error) {
 	if a.ID == "" {
 		return j, fmt.Errorf("发出记录必须有 ID")
+	}
+	if a.WroteKey == "" {
+		return j, fmt.Errorf("发出记录必须知道写进了哪个座位")
 	}
 	for _, r := range j {
 		if r.Attempt != nil && r.Attempt.ID == a.ID {
@@ -97,8 +101,6 @@ func (j Journal) AppendAttempt(a Attempt) (Journal, error) {
 }
 
 // AppendOutcome 追加一条返回记录。
-//
-// 必须能找到对应的发出记录，且不能重复回报。
 func (j Journal) AppendOutcome(o Outcome) (Journal, error) {
 	if o.AttemptID == "" {
 		return j, fmt.Errorf("返回记录必须指向一次发出")
@@ -137,63 +139,87 @@ func (d Divergence) String() string {
 //
 // seatLimit 由厂商决定，是**输入**而不是从记录推出来的：
 // 记录里只有「当时做了什么」，没有「当时允许做多少」。
-//
-// 重建失败（座位下标越界等）会返回错误；决定不一致则记入 divergences 而不中断——
-// 一次不一致不该让整张表不可用，但它必须被报出来。
 func Replay(j Journal, who Identity, seatLimit int) (History, []Divergence, error) {
 	h := History{Identity: who, SeatLimit: seatLimit}
 	var divergences []Divergence
 
+	// 在飞行中的座位，按记录顺序增量维护——
+	// 「此刻谁在飞」是当时的局部状态，不能用整条链的总账去算。
+	busy := BusySet{}
+	inFlight := map[string]string{} // attemptID → 座位 Key
+
 	for _, rec := range j {
-		if rec.Attempt == nil {
-			continue
-		}
-		a := rec.Attempt
-		if a.Identity != who {
-			continue
-		}
+		switch {
+		case rec.Outcome != nil:
+			o := rec.Outcome
+			if key, ok := inFlight[o.AttemptID]; ok {
+				delete(inFlight, o.AttemptID)
+				if !stillInFlight(inFlight, key) {
+					delete(busy, key)
+				}
+			}
 
-		recomputed, err := Place(h, who, a.Prefix)
-		if err != nil {
-			return h, divergences, fmt.Errorf("重建 %s 时无法决定座位：%w", a.ID, err)
-		}
+		case rec.Attempt != nil:
+			a := rec.Attempt
+			if a.Identity != who {
+				continue
+			}
 
-		// 先在一份影子座位上重算「如果按重算的决定走，会写到哪里」。
-		shadow, recomputedWrote, err := applyAndLocate(h, who, recomputed, a.Prefix)
-		if err != nil {
-			return h, divergences, fmt.Errorf("重建 %s 时影子座位越界：%w", a.ID, err)
-		}
-		_ = shadow
-		divergences = append(divergences, compare(a, recomputed, recomputedWrote)...)
+			recomputed, err := Place(h, who, a.Prefix, busy)
+			if err != nil {
+				return h, divergences, fmt.Errorf("重建 %s 时无法决定座位：%w", a.ID, err)
+			}
+			divergences = append(divergences, compare(a, recomputed)...)
 
-		// 再用**记录里的**决定推进真实座位表。
-		//
-		// 这样重建结果忠实于当时的真实行为；如果改用重算的决定，
-		// 一旦算法有变，整条历史都会被悄悄改写。
-		h, err = Apply(h, who, a.Placement, a.Prefix)
-		if err != nil {
-			return h, divergences, fmt.Errorf("重建 %s 时无法落盘：%w", a.ID, err)
+			// 用**记录里的**决定推进，而不是重算的决定。
+			//
+			// 这样重建结果忠实于当时的真实行为；如果改用重算的决定，
+			// 一旦算法有变，整条历史都会被悄悄改写。
+			next, wroteKey, applyErr := Apply(h, who, a.Placement, a.Prefix, busy)
+			if applyErr != nil {
+				// 记录里的决定在当前上限下已经落不下去（例如厂商把座位数调小了）。
+				// 这是一次「配置变了」的不一致，不是记录坏了——必须区分开。
+				// 为了不让整条历史不可用，改用重算的决定继续，但要把这件事报出来。
+				divergences = append(divergences, Divergence{
+					AttemptID: a.ID,
+					Field:     "inapplicable",
+					Recorded:  fmt.Sprintf("seat=%d evict=%q", a.Placement.Seat, a.Placement.EvictedKey),
+					Replayed:  fmt.Sprintf("%s（%v）", recomputed.Reason, applyErr),
+				})
+				next, wroteKey, applyErr = Apply(h, who, recomputed, a.Prefix, busy)
+				if applyErr != nil {
+					return h, divergences, fmt.Errorf("重建 %s 时无法落盘：%w", a.ID, applyErr)
+				}
+			}
+			h = next
+
+			if wroteKey != a.WroteKey {
+				divergences = append(divergences, Divergence{
+					AttemptID: a.ID,
+					Field:     "wrote",
+					Recorded:  a.WroteKey,
+					Replayed:  wroteKey,
+				})
+			}
+
+			// 这条记录让该座位进入飞行状态。
+			inFlight[a.ID] = a.WroteKey
+			busy[a.WroteKey] = true
 		}
 	}
 	return h, divergences, nil
 }
 
-// applyAndLocate 落一次分配，并给出它实际落在了哪个座位下标的座位上。
-func applyAndLocate(h History, who Identity, p Placement, prefix []string) (History, int, error) {
-	next, err := Apply(h, who, p, prefix)
-	if err != nil {
-		return h, -1, err
-	}
-	// 刚写入的座位 UsedAt 等于新的 Round，是唯一的。
-	for i := range next.Seats {
-		if next.Seats[i].UsedAt == next.Round {
-			return next, i, nil
+func stillInFlight(inFlight map[string]string, key string) bool {
+	for _, k := range inFlight {
+		if k == key {
+			return true
 		}
 	}
-	return next, -1, fmt.Errorf("写入后找不到对应座位（Round=%d）", next.Round)
+	return false
 }
 
-func compare(recorded *Attempt, recomputed Placement, recomputedWrote int) []Divergence {
+func compare(recorded *Attempt, recomputed Placement) []Divergence {
 	var out []Divergence
 	if recorded.Placement.Seat != recomputed.Seat {
 		out = append(out, Divergence{
@@ -211,16 +237,38 @@ func compare(recorded *Attempt, recomputed Placement, recomputedWrote int) []Div
 			Replayed:  fmt.Sprint(recomputed.Reuse),
 		})
 	}
-	// 这一条才是关键：它同时覆盖「淘汰了谁」和「上限变了」。
-	if recorded.Wrote != recomputedWrote {
+	if recorded.Placement.EvictedKey != recomputed.EvictedKey {
 		out = append(out, Divergence{
 			AttemptID: recorded.ID,
-			Field:     "wrote",
-			Recorded:  fmt.Sprint(recorded.Wrote),
-			Replayed:  fmt.Sprint(recomputedWrote),
+			Field:     "evicted",
+			Recorded:  recorded.Placement.EvictedKey,
+			Replayed:  recomputed.EvictedKey,
 		})
 	}
 	return out
+}
+
+// BusySeats 返回此刻在飞行中的座位 Key 集合。
+//
+// 只用于「现在要发一个新请求」这一时刻：它看的是链尾的未配对记录。
+func BusySeats(j Journal, who Identity) BusySet {
+	busy := BusySet{}
+	open := map[string]string{}
+	for _, rec := range j {
+		switch {
+		case rec.Outcome != nil:
+			if key, ok := open[rec.Outcome.AttemptID]; ok {
+				delete(open, rec.Outcome.AttemptID)
+				if !stillInFlight(open, key) {
+					delete(busy, key)
+				}
+			}
+		case rec.Attempt != nil && rec.Attempt.Identity == who:
+			open[rec.Attempt.ID] = rec.Attempt.WroteKey
+			busy[rec.Attempt.WroteKey] = true
+		}
+	}
+	return busy
 }
 
 // Outstanding 返回还没有返回记录的尝试，按发出顺序。
@@ -255,9 +303,12 @@ type Report struct {
 	// MaxOutstanding 是历史上同时未返回的最大值。
 	//
 	// 它和 SeatLimit 的关系才是重点：
-	//   MaxOutstanding <= SeatLimit  并发没有超过座位数，淘汰是算法自己选的
-	//   MaxOutstanding >  SeatLimit  并发超过了座位数，座位被抢，这是 batch 的真实代价
+	//   MaxOutstanding <= SeatLimit  并发没有超过座位数
+	//   MaxOutstanding >  SeatLimit  并发超过了座位数，必然有座位被抢
 	MaxOutstanding int
+	// EvictedBusy 是被覆盖时仍处于飞行中的座位次数。
+	// 这是 batch 的真实代价：那几次的缓存白写了。
+	EvictedBusy int
 
 	Input  int64
 	Hit    int64
@@ -282,30 +333,39 @@ func Summarize(j Journal, who Identity, seatLimit int) (Report, error) {
 		Divergences: divergences,
 	}
 
-	open := 0
+	// 按记录顺序走一遍，维护在飞行的数量与集合。
+	open := map[string]string{} // attemptID → 座位 Key
+	inFlightSeats := map[string]int{}
 	for _, r := range j {
 		switch {
-		case r.Attempt != nil && r.Attempt.Identity == who:
-			rep.Sent++
-			open++
-			if open > rep.MaxOutstanding {
-				rep.MaxOutstanding = open
-			}
 		case r.Outcome != nil:
-			// 只有配得上本次作用域的返回才算数。
 			if !belongsTo(r.Outcome.AttemptID, j, who) {
 				continue
 			}
 			rep.Returned++
-			if open > 0 {
-				open--
-			}
 			rep.Input += r.Outcome.Input
 			rep.Hit += r.Outcome.Hit
 			rep.Output += r.Outcome.Output
+			if key, ok := open[r.Outcome.AttemptID]; ok {
+				delete(open, r.Outcome.AttemptID)
+				inFlightSeats[key]--
+			}
+
+		case r.Attempt != nil && r.Attempt.Identity == who:
+			a := r.Attempt
+			rep.Sent++
+			// 这次写入的座位若还有别的请求在飞，就是抢了一个在用的座位。
+			if inFlightSeats[a.WroteKey] > 0 && a.Placement.EvictedKey != "" {
+				rep.EvictedBusy++
+			}
+			open[a.ID] = a.WroteKey
+			inFlightSeats[a.WroteKey]++
+			if len(open) > rep.MaxOutstanding {
+				rep.MaxOutstanding = len(open)
+			}
 		}
 	}
-	rep.Outstanding = open
+	rep.Outstanding = len(open)
 	if rep.Input > 0 {
 		rep.HitRate = float64(rep.Hit) / float64(rep.Input)
 	}

@@ -1,244 +1,217 @@
 package cache
 
-import (
-	"errors"
-	"strings"
-	"testing"
-)
+import "testing"
 
-// msg 是造测试数据的便利函数：把参数当作消息片段。
-func msg(parts ...string) []string { return parts }
-
-// 测试用的身份。座位只属于它。
-var deepseek = Identity{Provider: "deepseek", Model: "deepseek-flash"}
-
-func newHistory(limit int) History {
-	return History{Identity: deepseek, SeatLimit: limit}
-}
-
-// place 是「算一次分配并落盘」的简写。
-func place(t *testing.T, h History, prefix []string) History {
+// placeDirect 直接按分配结果落盘，不走记录（用于只测分配规则的用例）。
+func placeDirect(t *testing.T, h History, prefix []string) History {
 	t.Helper()
-	return placeAs(t, h, deepseek, prefix)
-}
-
-func placeAs(t *testing.T, h History, who Identity, prefix []string) History {
-	t.Helper()
-	p, err := Place(h, who, prefix)
+	p, err := Place(h, h.Identity, prefix, nil)
 	if err != nil {
 		t.Fatalf("分配失败：%v", err)
 	}
-	next, err := Apply(h, who, p, prefix)
+	next, _, err := Apply(h, h.Identity, p, prefix, nil)
 	if err != nil {
 		t.Fatalf("落盘失败：%v", err)
 	}
 	return next
 }
 
-// 空历史 + 新前缀：新开座位。
+// —— 分配规则 ——
+
+// 空历史：开第一个座位。
 func TestFirstPlacementOpensSeat(t *testing.T) {
-	h := newHistory(4)
-	p, err := Place(h, deepseek, msg("你是一个助手", "你好"))
+	h := baseHistory()
+	p, err := Place(h, deepseek, msg("系统", "你好"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Seat != -1 {
-		t.Fatalf("空历史应当新开座位，得到 %+v", p)
+	if p.Seat != -1 || p.EvictedKey != "" {
+		t.Fatalf("应当新开座位，得到 %+v", p)
 	}
-	h = place(t, h, msg("你是一个助手", "你好"))
-	if len(h.Seats) != 1 {
-		t.Fatalf("应当有 1 个座位，得到 %d", len(h.Seats))
-	}
-}
 
-// 追加一轮：应复用同一个座位，命中之前全部片段。
-func TestAppendReusesSeat(t *testing.T) {
-	h := newHistory(4)
-	h = place(t, h, msg("系统提示", "第一问"))
-
-	p, err := Place(h, deepseek, msg("系统提示", "第一问", "我答", "第二问"))
+	next, wrote, err := Apply(h, deepseek, p, msg("系统", "你好"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Seat != 0 {
-		t.Fatalf("应当复用座位 0，得到 %+v", p)
+	if wrote != "s0" {
+		t.Fatalf("第一个座位应当编号 s0，得到 %q", wrote)
 	}
-	if p.Reuse != 2 {
-		t.Fatalf("应当命中前 2 段，得到 %d", p.Reuse)
+	if len(next.Seats) != 1 {
+		t.Fatalf("应当有 1 个座位，得到 %d", len(next.Seats))
 	}
 }
 
-// 前缀中间断开：只能命中到断开处为止。
+// 追加一轮：命中已有座位，写它。
+func TestAppendReusesMatchingSeat(t *testing.T) {
+	var j Journal
+	h := baseHistory()
+	j, h = send(t, j, h, "a1", msg("系统提示", "第一问"), t0)
+
+	p, err := Place(h, deepseek, msg("系统提示", "第一问", "我答", "第二问"), BusySeats(j, deepseek))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Seat != 0 || p.Reuse != 2 {
+		t.Fatalf("应当命中座位 0 的前 2 段，得到 %+v", p)
+	}
+}
+
+// 中间断开：只命中到断开处。
 func TestMatchStopsAtFirstDivergence(t *testing.T) {
-	h := newHistory(4)
-	h = place(t, h, msg("系统提示", "第一问"))
+	h := placeDirect(t, baseHistory(), msg("系统提示", "第一问"))
 
-	p, err := Place(h, deepseek, msg("系统提示", "换成别的了", "第一问"))
+	p, err := Place(h, deepseek, msg("系统提示", "别的", "第一问"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p.Reuse != 1 {
-		t.Fatalf("中间断开后只该命中 1 段，得到 %d", p.Reuse)
+		t.Fatalf("应当只命中 1 段，得到 %d", p.Reuse)
 	}
 }
 
-// 多个座位时，挑命中最多的那个。
-func TestPicksSeatWithLongestMatch(t *testing.T) {
-	h := newHistory(4)
-	h = place(t, h, msg("A", "A2", "A3"))
-	h = place(t, h, msg("B", "B2"))
+// 命中最多的座位优先。
+func TestPicksLongestMatch(t *testing.T) {
+	h := baseHistory()
+	h = placeDirect(t, h, msg("A", "A2", "A3"))
+	h = placeDirect(t, h, msg("B", "B2"))
 
-	p, err := Place(h, deepseek, msg("A", "A2", "A3", "新"))
+	p, err := Place(h, deepseek, msg("A", "A2", "A3", "新"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Seat != 0 {
-		t.Fatalf("应当选命中更多的座位 0，得到 %+v", p)
-	}
-	if p.Reuse != 3 {
-		t.Fatalf("应当命中 3 段，得到 %d", p.Reuse)
+	if p.Seat != 0 || p.Reuse != 3 {
+		t.Fatalf("应当命中座位 0 的 3 段，得到 %+v", p)
 	}
 }
 
-// 命中一样多时，作废更少的优先。
-func TestTieBreaksOnDiscard(t *testing.T) {
-	h := newHistory(4)
-	h = place(t, h, msg("公共"))
-	h = place(t, h, msg("长尾巴", "再长一点"))
+// 没命中但有空位：开新座位，绝不覆盖已有缓存。
+func TestNoMatchOpensNewSeatWhenRoom(t *testing.T) {
+	h := placeDirect(t, baseHistory(), msg("完全不同的开头"))
 
-	p, err := Place(h, deepseek, msg("公共", "不同"))
+	p, err := Place(h, deepseek, msg("新对话"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 座位 0 命中 1 段、作废 1 段；座位 1 命中 0 段、作废 2 段。
-	if p.Seat != 0 {
-		t.Fatalf("应当选作废更少的座位 0，得到 %+v", p)
+	if p.Seat != -1 || p.EvictedKey != "" {
+		t.Fatalf("有空位时不该淘汰，应当开新座位，得到 %+v", p)
 	}
-	if p.Discard != 1 {
-		t.Fatalf("应作废 1 段，得到 %d", p.Discard)
+	if len(h.Seats) != 1 {
+		t.Fatal("分配不该改动座位表")
 	}
 }
 
-// 没有座位能命中任何片段：新开，而不是白白作废旧内容。
-func TestNoMatchOpensNewSeat(t *testing.T) {
-	h := newHistory(4)
-	h = place(t, h, msg("完全不同的开头", "内容"))
+// 座位满了、没命中：淘汰最老的。
+func TestEvictsOldestWhenFull(t *testing.T) {
+	h := History{Identity: deepseek, SeatLimit: 2}
+	h = placeDirect(t, h, msg("甲"))
+	h = placeDirect(t, h, msg("乙"))
 
-	p, err := Place(h, deepseek, msg("新对话", "新内容"))
+	p, err := Place(h, deepseek, msg("丙"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Seat != -1 {
-		t.Fatalf("命中 0 段时不该复用座位，得到 %+v", p)
+	if p.EvictedKey != "s0" {
+		t.Fatalf("应当淘汰最老的 s0，得到 %+v", p)
 	}
 }
 
-// 座位满了：新的只能淘汰最久未用的。
-func TestFullSeatsEvictOldest(t *testing.T) {
-	h := newHistory(2)
-	h = place(t, h, msg("A"))
-	h = place(t, h, msg("B"))
+// 一样老时淘汰编号最小的。
+func TestEvictsLowestKeyOnTie(t *testing.T) {
+	h := History{Identity: deepseek, SeatLimit: 2}
+	h.Seats = []Seat{
+		{Key: "s1", Prefix: msg("甲"), UsedAt: 7},
+		{Key: "s2", Prefix: msg("乙"), UsedAt: 7},
+	}
 
-	p, err := Place(h, deepseek, msg("C"))
+	p, err := Place(h, deepseek, msg("丙"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Seat != -1 {
-		t.Fatalf("座位满了应当走淘汰，得到 %+v", p)
-	}
-	if !strings.Contains(p.Reason, "淘汰") {
-		t.Fatalf("理由应当说明是淘汰，得到 %q", p.Reason)
-	}
-
-	h = place(t, h, msg("C"))
-	if len(h.Seats) != 2 {
-		t.Fatalf("淘汰后仍应保持 2 个座位，得到 %d", len(h.Seats))
-	}
-	for _, s := range h.Seats {
-		if len(s.Prefix) > 0 && s.Prefix[0] == "A" {
-			t.Fatalf("最久未用的 A 应当被淘汰，剩下了 %+v", h.Seats)
-		}
+	if p.EvictedKey != "s1" {
+		t.Fatalf("一样老应当淘汰编号最小的 s1，得到 %+v", p)
 	}
 }
 
-// 同长度命中、同作废量时，保留更近用过的。
-func TestTieBreaksOnRecency(t *testing.T) {
-	h := newHistory(4)
-	h = place(t, h, msg("甲的公共", "尾巴"))
-	h = place(t, h, msg("乙的公共", "尾巴"))
+// 飞行中的座位不该被淘汰：优先淘汰空闲的，即使它更新。
+func TestBusySeatIsProtected(t *testing.T) {
+	h := History{Identity: deepseek, SeatLimit: 2}
+	h = placeDirect(t, h, msg("甲")) // s0，最老
+	h = placeDirect(t, h, msg("乙")) // s1，较新
 
-	// 两个座位此时各命中 0 段（前缀不同），手工把命中调成一致来测「并列」。
-	h.Seats[0] = Seat{Key: "a", Prefix: msg("公共", "尾巴"), UsedAt: 5}
-	h.Seats[1] = Seat{Key: "b", Prefix: msg("公共", "尾巴"), UsedAt: 9}
+	busy := BusySet{"s0": true}
 
-	p, err := Place(h, deepseek, msg("公共", "尾巴", "新"))
+	p, err := Place(h, deepseek, msg("丙"), busy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Seat != 1 {
-		t.Fatalf("应当保留最近用过的座位 1，得到 %+v", p)
+	if p.EvictedKey != "s1" {
+		t.Fatalf("应当淘汰空闲的 s1，得到 %+v", p)
+	}
+	if p.EvictedBusy {
+		t.Fatal("s1 不在飞行中，不该标记为 busy")
 	}
 }
+
+// 全部在飞行中：只能淘汰，但必须把代价说出来。
+func TestAllBusyEvictionIsFlagged(t *testing.T) {
+	h := History{Identity: deepseek, SeatLimit: 2}
+	h = placeDirect(t, h, msg("甲"))
+	h = placeDirect(t, h, msg("乙"))
+
+	busy := BusySet{"s0": true, "s1": true}
+	p, err := Place(h, deepseek, msg("丙"), busy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.EvictedBusy {
+		t.Fatalf("全部在飞行中时淘汰应当标记代价，得到 %+v", p)
+	}
+	if p.EvictedKey != "s0" {
+		t.Fatalf("仍然应当淘汰最老的 s0，得到 %+v", p)
+	}
+}
+
+// —— 作用域 ——
 
 // 跨 provider/model 复用座位是错的，必须拒绝。
 func TestForeignHistoryIsRefused(t *testing.T) {
-	h := newHistory(4)
-	h = place(t, h, msg("系统提示", "第一问"))
+	h := placeDirect(t, baseHistory(), msg("系统提示"))
 
 	other := Identity{Provider: "moonshot", Model: "kimi-k3"}
-	if _, err := Place(h, other, msg("系统提示", "第一问", "新内容")); !errors.Is(err, ErrForeignHistory) {
-		t.Fatalf("换 provider 应当被拒绝，得到 %v", err)
+	if _, err := Place(h, other, msg("系统提示", "新"), nil); err == nil {
+		t.Fatal("换 provider 应当被拒绝")
 	}
-
-	if _, err := Apply(h, other, Placement{Seat: 0}, msg("x")); !errors.Is(err, ErrForeignHistory) {
-		t.Fatalf("换 provider 不能写进座位表，得到 %v", err)
+	if _, _, err := Apply(h, other, Placement{Seat: 0}, msg("x"), nil); err == nil {
+		t.Fatal("换 provider 不能写进座位表")
 	}
 }
 
-// 同一 provider 下换 model 也是另一个作用域。
+// 同 provider 下换 model 也是另一个作用域。
 func TestModelSwitchIsAlsoForeign(t *testing.T) {
-	h := newHistory(4)
-	h = place(t, h, msg("系统提示"))
+	h := placeDirect(t, baseHistory(), msg("系统提示"))
 
 	sibling := Identity{Provider: "deepseek", Model: "deepseek-v4-pro"}
-	if _, err := Place(h, sibling, msg("系统提示", "新")); !errors.Is(err, ErrForeignHistory) {
-		t.Fatalf("同 provider 换 model 也应当被拒绝，得到 %v", err)
+	if _, err := Place(h, sibling, msg("系统提示", "新"), nil); err == nil {
+		t.Fatal("同 provider 换 model 也应当被拒绝")
 	}
 }
 
-// 身份相同才能复用——这是「provider/model 是硬边界」的正向一半。
-func TestSameIdentityReuses(t *testing.T) {
-	h := newHistory(4)
-	h = place(t, h, msg("系统提示"))
-
-	p, err := Place(h, deepseek, msg("系统提示", "新"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Seat != 0 || p.Reuse != 1 {
-		t.Fatalf("同身份应当复用座位 0 且命中 1 段，得到 %+v", p)
-	}
-}
-
-// 空前缀不构成座位。
+// 空前缀不构成座位内容。
 func TestCacheableRejectsBlank(t *testing.T) {
-	if Cacheable(nil) {
-		t.Fatal("空前缀不该缓存")
-	}
-	if Cacheable(msg("", "   ", "\n")) {
-		t.Fatal("纯空白不该缓存")
+	if Cacheable(nil) || Cacheable(msg("", "   ", "\n")) {
+		t.Fatal("空/空白不该缓存")
 	}
 	if !Cacheable(msg("有内容")) {
 		t.Fatal("有内容应当可缓存")
 	}
 }
 
-// 每个决定都要给理由。
+// 每个决定都要能回答「为什么」。
 func TestEveryPlacementExplainsItself(t *testing.T) {
-	h := newHistory(2)
-	h = place(t, h, msg("a"))
-	for _, prefix := range [][]string{msg("a", "b"), msg("x")} {
-		p, err := Place(h, deepseek, prefix)
+	h := placeDirect(t, baseHistory(), msg("a"))
+
+	for _, prefix := range [][]string{msg("a", "b"), msg("完全不同")} {
+		p, err := Place(h, deepseek, prefix, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

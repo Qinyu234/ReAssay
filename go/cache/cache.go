@@ -2,28 +2,32 @@ package cache
 
 // 缓存座位分配。
 //
-// 模型：每个 provider/model 有 N 个缓存"座位"（各家的叫法不同，本质是：
-// 服务端能同时记住多少段前缀）。一个座位里放的是一段前缀的 token 序列。
+// 模型：每个 provider/model 有 N 个座位（厂商上限）。一个座位放的是一段前缀。
+// 每轮新的消息追加在末尾，要决定这段前缀放进哪个座位。
 //
-// 每一轮，新的消息追加在对话末尾。要决定的是：新的这段前缀，
-// 放进哪一个座位，或者新开一个。
+// 分配规则只有三条，按顺序：
+//   1. 有座位能命中 → 写它（扩展前缀，原有缓存仍然有效，命中是白得的）。
+//   2. 没命中、还有空位 → 开新座位。开座位不破坏任何东西，所以优先开。
+//   3. 没命中、座位满了 → 淘汰一个。
+//      优先淘汰**不在飞行中**的座位；其中优先最老的；一样老选编号最小的。
 //
-// 关键：**新开座位也是候选**。有时候新开比复用更划算——
-// 比如旧座位里的前缀和新前缀只有很短一段重叠，复用它等于把整个座位作废。
+// 第 3 条里「不在飞行中」是保护：一个座位若被尚未返回的请求占着，
+// 覆盖它等于让那次请求的缓存白写。发出记录/返回记录成对存在，
+// 就是为了能算出哪些座位此刻在飞行中。
 //
-// 本文件不涉及钱：只按"能命中多少 token"排序。座位本身要不要付租金是另一个问题，
-// 目前不考虑（DeepSeek 这类只看 token 命中，没有座位概念）。
+// 座位本身是否收费不在这里考虑（目前不建模）。
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
 // Identity 是路由的作用域。座位**只属于一个 Identity**。
 //
-// 这不是一个优化开关，是正确性前提：不同 provider 的座位互不相干，
-// 同一个 provider 下不同 model 的缓存也互不相干。把 A 的前缀拿去匹配 B 的座位，
-// 得到的命中数是假的——它既不会真的命中，还会让路由做出错误的选择。
+// 这不是优化开关，是正确性前提：不同 provider 的座位互不相干，
+// 同 provider 下不同 model 的座位也互不相干。拿 A 的前缀匹配 B 的座位，
+// 得到的命中数看起来正常，但服务端根本不会命中。
 type Identity struct {
 	Provider string
 	Model    string
@@ -33,33 +37,28 @@ func (i Identity) String() string { return i.Provider + "/" + i.Model }
 
 // Seat 是一个缓存座位。
 type Seat struct {
-	// Key 是座位标识，由 provider 分配或我们自拟，只用于观测。
+	// Key 是座位标识，只用于观测与报告。它在座位的整个生命周期内不变，
+	// 所以「飞行中的是哪个座位」用 Key 表达，而不是下标。
 	Key string
-	// Prefix 是这个座位里当前记住的内容。
-	//
-	// 用语言无关的表示：按消息边界切好的片段。
-	// 座位的命中只取决于它的内容是不是新前缀的**前缀**。
+	// Prefix 是这个座位里当前记住的内容，按消息边界切好的片段。
 	Prefix []string
-	// UsedAt 是最后一次被使用的时间序号，用于淘汰。
+	// UsedAt 是最后一次被写入的轮次序号，用于判断新旧。
 	UsedAt int64
 }
 
 // History 是**某一个** Identity 的历史观测。
-//
-// 它带着身份，而且是唯一入口：拿不到 History 就做不了 Place，
-// 拿错了 History（别人的）会在 Place 里被拒绝。
 type History struct {
-	// Identity 是这份座位表属于谁。
-	Identity Identity
-	// SeatLimit 是这个模型允许的座位数。
+	Identity  Identity
 	SeatLimit int
 	Seats     []Seat
-	// Round 是当前的轮次序号，每轮加一。
-	Round int64
+	Round     int64
 }
 
-// ErrForeignHistory 表示拿别的 provider/model 的历史来做路由。
+// ErrForeignHistory 表示拿了别的 provider/model 的座位表。
 var ErrForeignHistory = fmt.Errorf("座位表属于别的 provider/model")
+
+// BusySet 是在飞行中的座位 Key 集合。
+type BusySet map[string]bool
 
 // Placement 是一次分配的结果。
 type Placement struct {
@@ -67,8 +66,12 @@ type Placement struct {
 	Seat int
 	// Reuse 是新前缀能在该座位里命中的片段数（新开时为 0）。
 	Reuse int
-	// Discard 是写入该座位时会作废的旧片段数。
-	Discard int
+	// EvictedKey 是本次被淘汰的座位标识；没淘汰时为空。
+	EvictedKey string
+	// EvictedBusy 表示被淘汰的座位当时正在飞行中。
+	//
+	// 这是真实的代价：那次请求的缓存白写了。它不该被静默吞掉。
+	EvictedBusy bool
 	// Reason 是给人看的一句话。
 	Reason string
 }
@@ -84,130 +87,132 @@ func MatchLen(a, b []string) int {
 	return n
 }
 
-// Place 决定新的前缀放哪。**只能**用同一个 Identity 的历史。
-//
-// 身份不匹配时返回 ErrForeignHistory：跨 provider/model 复用座位是错的，
-// 而且错得很安静——命中数看起来很正常，但服务端根本不会命中。
-//
-// 排序规则，逐级比较：
-//  1. 命中长度最多的优先——命中的 token 是直接省下来的钱。
-//  2. 同样命中长度下，作废更少的优先——座位的空位也是资源。
-//  3. 还是并列，选最近用过的——保留热的，淘汰冷的。
-//  4. 新开座位同样是候选：它的 Reuse=0、Discard=0。
-//     如果没有座位能命中任何片段，新开就自动胜出（并列时 Discard 更小）。
-//
-// 座位已满时，新开意味着淘汰最久未使用的那个。
-func Place(h History, who Identity, prefix []string) (Placement, error) {
+// Place 决定新的前缀放哪。busy 是此刻在飞行中的座位 Key。
+func Place(h History, who Identity, prefix []string, busy BusySet) (Placement, error) {
 	if h.Identity != who {
-		return Placement{}, fmt.Errorf("%w：座位表是 %s，调用方是 %s",
-			ErrForeignHistory, h.Identity, who)
+		return Placement{}, fmt.Errorf("%w：座位表是 %s，调用方是 %s", ErrForeignHistory, h.Identity, who)
 	}
 
-	best := Placement{Seat: -1, Reason: "新开座位：没有座位能命中任何片段"}
-	haveBest := false
-
+	// 1. 能命中的座位里挑命中最多的；命中一样多时选编号最小的。
+	bestSeat, bestReuse := -1, 0
 	for i, seat := range h.Seats {
 		reuse := MatchLen(seat.Prefix, prefix)
-		// 写入这个座位会覆盖掉它原有的内容，作废的片段数就是它当前的长度。
-		discard := len(seat.Prefix)
-
-		candidate := Placement{
-			Seat:    i,
-			Reuse:   reuse,
-			Discard: discard,
-			Reason:  "复用已有座位",
-		}
-
-		if !haveBest || better(candidate, best, h.Seats) {
-			best = candidate
-			haveBest = true
+		if reuse > bestReuse {
+			bestSeat, bestReuse = i, reuse
 		}
 	}
-
-	// 新开座位作为候选一起比：它有 0 命中，但也不用作废任何东西。
-	fresh := Placement{Seat: -1, Reuse: 0, Discard: 0, Reason: "新开座位：比复用更划算"}
-	if !haveBest || better(fresh, best, h.Seats) {
-		best = fresh
+	if bestSeat >= 0 {
+		return Placement{
+			Seat:   bestSeat,
+			Reuse:  bestReuse,
+			Reason: fmt.Sprintf("命中 %s 的前 %d 段", h.Seats[bestSeat].Key, bestReuse),
+		}, nil
 	}
 
-	if best.Seat >= 0 && best.Reuse == 0 && best.Discard > 0 {
-		// 复用却不能命中，还要作废旧内容：纯亏。
-		best = Placement{Seat: -1, Reuse: 0, Discard: 0, Reason: "复用命中不了，不如新开"}
-	}
-	if best.Seat < 0 {
-		if len(h.Seats) >= h.SeatLimit {
-			oldest := oldestSeat(h.Seats)
-			best.Reason = "座位已满，淘汰最久未使用的座位 " + h.Seats[oldest].Key
-		} else {
-			best.Reason = "新开座位"
-		}
+	// 2. 没命中，还有空位：开新座位，不动任何已有缓存。
+	if h.SeatLimit <= 0 || len(h.Seats) < h.SeatLimit {
+		return Placement{
+			Seat:   -1,
+			Reason: fmt.Sprintf("没命中，开新座位（%d/%d）", len(h.Seats)+1, h.SeatLimit),
+		}, nil
 	}
 
-	return best, nil
+	// 3. 座位满了，必须淘汰一个。
+	victim := pickVictim(h.Seats, busy)
+	seat := h.Seats[victim]
+	return Placement{
+		Seat:        -1,
+		EvictedKey:  seat.Key,
+		EvictedBusy: busy[seat.Key],
+		Reason:      evictionReason(seat.Key, busy[seat.Key]),
+	}, nil
 }
 
-// better 判断 a 是否优于 b。
-func better(a, b Placement, seats []Seat) bool {
-	if a.Reuse != b.Reuse {
-		return a.Reuse > b.Reuse
-	}
-	if a.Discard != b.Discard {
-		return a.Discard < b.Discard
-	}
-	// 并列时保留更近用过的座位。
-	if a.Seat < 0 || b.Seat < 0 {
-		// 新开与复用并列：优先复用，避免无谓地消耗座位额度。
-		return a.Seat >= 0 && b.Seat < 0
-	}
-	return seats[a.Seat].UsedAt > seats[b.Seat].UsedAt
-}
-
-func oldestSeat(seats []Seat) int {
-	oldest := 0
-	for i := range seats {
-		if seats[i].UsedAt < seats[oldest].UsedAt {
-			oldest = i
-		}
-	}
-	return oldest
-}
-
-// Apply 把一次分配落到历史上，返回新的座位表。
+// pickVictim 选一个要淘汰的座位。
 //
-// 同样校验身份：不能把 A 的分配结果写进 B 的座位表。
-func Apply(h History, who Identity, placement Placement, prefix []string) (History, error) {
+// 排序：不在飞行中的优先 → 最老的优先 → 编号最小的优先。
+// 编号比较用字符串序，因为 Key 是 s0/s1/…/s10，字典序在这里正好等价于创建顺序。
+func pickVictim(seats []Seat, busy BusySet) int {
+	order := make([]int, len(seats))
+	for i := range seats {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		x, y := order[a], order[b]
+		sx, sy := seats[x], seats[y]
+		if busy[sx.Key] != busy[sy.Key] {
+			return !busy[sx.Key]
+		}
+		if sx.UsedAt != sy.UsedAt {
+			return sx.UsedAt < sy.UsedAt
+		}
+		return sx.Key < sy.Key
+	})
+	return order[0]
+}
+
+func evictionReason(key string, busy bool) string {
+	if busy {
+		return "座位已满且全部在飞行中，淘汰 " + key + "（代价：那次请求的缓存白写）"
+	}
+	return "座位已满，淘汰 " + key
+}
+
+// Apply 把一次分配落到座位表上，返回新表与写入的座位 Key。
+func Apply(h History, who Identity, placement Placement, prefix []string, busy BusySet) (History, string, error) {
 	if h.Identity != who {
-		return h, fmt.Errorf("%w：座位表是 %s，调用方是 %s",
-			ErrForeignHistory, h.Identity, who)
+		return h, "", fmt.Errorf("%w：座位表是 %s，调用方是 %s", ErrForeignHistory, h.Identity, who)
 	}
 	h.Round++
-	next := Seat{Key: "", Prefix: append([]string(nil), prefix...), UsedAt: h.Round}
+	next := Seat{Prefix: append([]string(nil), prefix...), UsedAt: h.Round}
 
 	switch {
 	case placement.Seat >= 0:
 		if placement.Seat >= len(h.Seats) {
-			return h, fmt.Errorf("座位下标 %d 越界（共 %d 个）", placement.Seat, len(h.Seats))
+			return h, "", fmt.Errorf("座位下标 %d 越界（共 %d 个）", placement.Seat, len(h.Seats))
 		}
 		next.Key = h.Seats[placement.Seat].Key
 		h.Seats[placement.Seat] = next
-	case h.SeatLimit > 0 && len(h.Seats) >= h.SeatLimit:
-		oldest := oldestSeat(h.Seats)
-		next.Key = h.Seats[oldest].Key
-		h.Seats[oldest] = next
+		return h, next.Key, nil
+
+	case placement.EvictedKey != "":
+		// 按 Key 找被淘汰的座位，而不是按下标：
+		// 下标是重建时的局部状态，Key 才是记录里稳定的标识。
+		idx := indexOf(h.Seats, placement.EvictedKey)
+		if idx < 0 {
+			return h, "", fmt.Errorf("要淘汰的座位 %s 不在表里", placement.EvictedKey)
+		}
+		next.Key = h.Seats[idx].Key
+		h.Seats[idx] = next
+		return h, next.Key, nil
+
 	default:
+		if h.SeatLimit > 0 && len(h.Seats) >= h.SeatLimit {
+			return h, "", fmt.Errorf("座位已满（%d），但没有指定淘汰对象", h.SeatLimit)
+		}
 		next.Key = newSeatKey(h.Seats)
 		h.Seats = append(h.Seats, next)
+		return h, next.Key, nil
 	}
-	return h, nil
 }
 
+func indexOf(seats []Seat, key string) int {
+	for i := range seats {
+		if seats[i].Key == key {
+			return i
+		}
+	}
+	return -1
+}
+
+// newSeatKey 给新座位编号。编号只增不减，便于人对照记录。
 func newSeatKey(seats []Seat) string {
 	used := map[string]bool{}
 	for _, s := range seats {
 		used[s.Key] = true
 	}
 	for i := 0; ; i++ {
-		key := string(rune('a'+i%26)) + strings.Repeat("'", i/26)
+		key := fmt.Sprintf("s%d", i)
 		if !used[key] {
 			return key
 		}
@@ -215,9 +220,6 @@ func newSeatKey(seats []Seat) string {
 }
 
 // Cacheable 判断一段前缀是否值得作为座位内容。
-//
-// 空片段、纯空白不算——它们不构成可命中的 token 序列，
-// 占着座位却命中不了任何东西。
 func Cacheable(prefix []string) bool {
 	if len(prefix) == 0 {
 		return false
