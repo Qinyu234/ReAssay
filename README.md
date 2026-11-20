@@ -18,6 +18,12 @@
 - [notes/06-others.md](notes/06-others.md) — Temporal / DSH / LangGraph / opencode 的承诺单与对照。
 - [notes/07-architecture-pi.md](notes/07-architecture-pi.md) — 架构：PI 为骨架，注册门槛为腰。
 
+## 核心（SSOT）
+
+- [core/v1.toml](core/v1.toml) — 承诺核心 v1，已冻结。记录/合同/注册表/宿主/承诺/门槛/信任/退让全在这里。
+- [core/PROCEDURE.md](core/PROCEDURE.md) — 改核心的三样交付物与驳回条件。
+- [core/versions.sha256](core/versions.sha256) — 版本摘要账。
+
 在承诺定下来之前：不写代码，不建目录树，不排期。
 
 ## 许可
