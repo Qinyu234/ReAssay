@@ -48,7 +48,11 @@ func run(dir string, count int, list bool, group string, last bool) error {
 
 	if list {
 		for _, record := range records {
-			fmt.Printf("%d\t%s\t%d 条指令\n", record.Seq, record.Cmd, len(record.Pairs))
+			group := record.Group
+			if group == "" {
+				group = "—"
+			}
+			fmt.Printf("%d\t%s\t组 %s\t%d 条指令\n", record.Seq, record.Cmd, group, len(record.Pairs))
 		}
 		return nil
 	}
@@ -89,11 +93,4 @@ func run(dir string, count int, list bool, group string, last bool) error {
 	}
 	fmt.Printf("已撤销 %d 条，记为一笔新的指令（seq %d）；再撤一次会重做。\n", count, undone.Seq)
 	return nil
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
