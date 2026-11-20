@@ -2,48 +2,57 @@
 
 2026-11-21。基于 PI 开发。
 
-给一份消息文件，调一次模型，拿回文本。
+发一条消息，拿回回答，再把这一轮追加进日志。
 
 ## 跑
 
 ```sh
 cd go
-go run ./cmd/ask -model gpt-5.2 "你好"
+go run ./cmd/msg -model gpt-5.2 "你好"
 ```
 
 密钥和默认厂商/模型从环境变量读（`OPENAI_API_KEY`、`LLM_PROVIDER`、`LLM_MODEL`，见 [.env.example](.env.example)）。
 
 ```sh
 # 换厂商
-go run ./cmd/ask -provider anthropic -model claude-x "你好"
+go run ./cmd/msg -provider anthropic -model claude-x "你好"
 
 # 自建网关：直接给地址，按 OpenAI 形状发
-go run ./cmd/ask -provider http://127.0.0.1:8000/v1 -model local "你好"
+go run ./cmd/msg -provider http://127.0.0.1:8000/v1 -model local "你好"
 
-# 消息文件（或 - 表示 stdin）
-go run ./cmd/ask -model gpt-5.2 msg.txt
-go run ./cmd/ask -model gpt-5.2 - < msg.txt
+# 从文件或 stdin
+go run ./cmd/msg -model gpt-5.2 msg.txt
+go run ./cmd/msg -model gpt-5.2 - < msg.txt
+```
 
-# 会话：接着上次聊
-go run ./cmd/ask -model gpt-5.2 -s work "第一句"
-go run ./cmd/ask -model gpt-5.2 -s work "接着说"
+输出：
+
+```
+47
+— deepseek-flash [s1] | 输入 53（命中 0）输出 33 | 0.58s | 56 tok/s
 ```
 
 ## 会话
 
-`sessions/work.jsonl`，一行一条消息，只追加：
+会话**不是参数，是算出来的**：日志里同一个 `provider*model` 连续出现的那一段。
 
 ```
-{"role":"user","content":"记住一个数字：47。只回一个字：好"}
-{"role":"assistant","content":"好"}
-{"role":"user","content":"刚才那个数字是几？只回数字"}
-{"role":"assistant","content":"47"}
+logs/events.jsonl    一行一个事件，只追加
+
+{"session":"s1","provider":"deepseek","model":"deepseek-flash","role":"user",...}
+{"session":"s1","provider":"deepseek","model":"deepseek-flash","role":"assistant",...}
+{"session":"s2","provider":"deepseek","model":"deepseek-v4-pro","role":"user",...}
 ```
 
-没有状态机。回退就是删掉最后几行；分叉就是复制文件；看完就是 `cat`。
-第一行可以是 `system`，作为这一段的系统提示，之后不再变。
+- 接着说 → 最后一条还是同一个 `provider*model`，就接在 `s1` 上
+- 换模型 → 断开了，下一段是 `s2`，历史从空开始
+- 切回去 → 也是新的一段（不连续就不续）
+- 回看 / 分叉 → 直接看文件，或者复制出来改 `session` 字段
 
-消息文件是另一回事：分段的文本，续行自动接上。
+按 `provider*model` 分组是因为**缓存的前缀只在同一个 provider*model 内才有意义**，
+别的组合之间连比较都不成立。
+
+消息文件是另一回事：分段的文本，续行自动接上。`-system` 只作用于这一次调用，不写进日志。
 
 ```
 system: 你是助手
@@ -72,7 +81,7 @@ user: 第二问
 | 路径 | 是什么 |
 |---|---|
 | `go/llm/` | 调用本身：四种 wire 的编解码、厂商表、鉴权 |
-| `go/cmd/ask/` | 命令行：消息文件 → 回答 |
+| `go/cmd/msg/` | 命令行：发消息、追加日志 |
 | `go/watch/` | 另一个工具：盯价格页有没有变 |
 | `core/WIRE-SPEC.md` | 四种 wire 的差异、厂商矩阵、出处 |
 | `notes/` | 思考记录 |

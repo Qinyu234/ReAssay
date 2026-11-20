@@ -115,3 +115,6 @@ node_modules/
 
 # 私钥与 api_keys 信封：只在本机，永不入库
 secrets/
+
+# 模型调用日志：私人对话，不入库
+logs/
