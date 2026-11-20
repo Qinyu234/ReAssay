@@ -38,10 +38,10 @@ type Token struct {
 }
 
 var (
-	errSingle    = errors.New("unbalanced single quote")
-	errDouble    = errors.New("unbalanced double quote")
-	errBackslash = errors.New("trailing backslash")
-	errFreeShell = errors.New("free-shell construct rejected; intercepted bash only")
+	errSingle     = errors.New("unbalanced single quote")
+	errDouble     = errors.New("unbalanced double quote")
+	errBackslash  = errors.New("trailing backslash")
+	errFreeShell  = errors.New("free-shell construct rejected; intercepted bash only")
 	errBackground = errors.New("background & is not supported; write `a && b` or two lines")
 )
 
@@ -179,16 +179,4 @@ func isExpansionStart(ch rune) bool {
 		return true
 	}
 	return strings.ContainsRune("(_{#?@*!$-)", ch)
-}
-
-// Words 返回全部词（供只关心词的调用方使用；遇到重定向/管道返回 false）。
-func Words(tokens []Token) ([]string, bool) {
-	words := make([]string, 0, len(tokens))
-	for _, t := range tokens {
-		if t.Kind != Word {
-			return nil, false
-		}
-		words = append(words, t.Text)
-	}
-	return words, true
 }

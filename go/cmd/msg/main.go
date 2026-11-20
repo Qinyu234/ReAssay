@@ -36,7 +36,7 @@ func main() {
 	temperature := flag.Float64("temp", -1, "采样温度，负数 = 不传")
 	stream := flag.Bool("stream", true, "流式接收（只有 openai 形状支持；关掉就等整段）")
 	raw := flag.Bool("raw", false, "把厂商原始回应打到 stderr（仅非流式）")
-	tools := flag.Bool("tools", false, "注册 bash 工具（执行器是系统 bash，临时脚手架）")
+	tools := flag.Bool("tools", false, "注册可逆 bash 工具（执行器是 FS manager）")
 	flag.Parse()
 
 	loadDotEnv()

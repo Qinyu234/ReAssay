@@ -14,7 +14,7 @@ func roundTrip(t *testing.T, op Op, setup map[string]string) {
 			t.Fatalf("setup %s: %v", name, err)
 		}
 	}
-	before, err := w.Snapshot()
+	before, err := w.snapshot()
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -28,7 +28,7 @@ func roundTrip(t *testing.T, op Op, setup map[string]string) {
 	if err := inverse.Apply(w); err != nil {
 		t.Fatalf("apply inverse: %v", err)
 	}
-	after, err := w.Snapshot()
+	after, err := w.snapshot()
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

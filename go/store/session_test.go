@@ -34,7 +34,7 @@ func TestFirstSessionIsS1(t *testing.T) {
 	if session.ID() != "s1" {
 		t.Fatalf("第一段应当是 s1，得到 %q", session.ID())
 	}
-	if _, err := os.Stat(session.Path()); err != nil {
+	if _, err := os.Stat(session.path); err != nil {
 		t.Fatalf("会话文件没建出来：%v", err)
 	}
 }

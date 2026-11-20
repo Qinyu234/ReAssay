@@ -27,7 +27,7 @@ type World struct {
 	root    string // 世界根（绝对路径、已解符号链接）
 	state   string // <root>/.reassay
 	hidden  string // <root>/.reassay/hidden
-	objects *ObjectStore
+	objects *objectStore
 }
 
 // Open 打开世界。根不存在就建。
@@ -47,7 +47,7 @@ func Open(root string) (*World, error) {
 		root:    canonical,
 		state:   filepath.Join(canonical, StateDir),
 		hidden:  filepath.Join(canonical, StateDir, "hidden"),
-		objects: OpenObjects(filepath.Join(canonical, StateDir)),
+		objects: openObjects(filepath.Join(canonical, StateDir)),
 	}
 	if err := os.MkdirAll(w.hidden, 0o755); err != nil {
 		return nil, err
@@ -60,9 +60,6 @@ func (w *World) Root() string { return w.root }
 
 // State 是状态目录。
 func (w *World) State() string { return w.state }
-
-// Objects 是前像库。
-func (w *World) Objects() *ObjectStore { return w.objects }
 
 // IsHidden 判断路径是否被删除（在隐藏集里）。
 func (w *World) IsHidden(relative string) bool {
@@ -363,8 +360,8 @@ func (w *World) collect(dir string, out *[]string) error {
 	return nil
 }
 
-// Snapshot 是当前可见世界的全部内容。
-func (w *World) Snapshot() (map[string][]byte, error) {
+// snapshot 是当前可见世界的全部内容。
+func (w *World) snapshot() (map[string][]byte, error) {
 	files, err := w.List()
 	if err != nil {
 		return nil, err

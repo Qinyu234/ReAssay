@@ -170,10 +170,10 @@ func TestDollarIsSpecialOnlyBeforeAnExpansion(t *testing.T) {
 
 func TestUnbalancedAndTrailingBackslashAreRejected(t *testing.T) {
 	cases := map[string]string{
-		`echo "abc`:   "unbalanced double quote",
-		`echo 'abc`:   "unbalanced single quote",
-		`cp a\`:       "trailing backslash",
-		`echo "abc\`:  "trailing backslash",
+		`echo "abc`:  "unbalanced double quote",
+		`echo 'abc`:  "unbalanced single quote",
+		`cp a\`:      "trailing backslash",
+		`echo "abc\`: "trailing backslash",
 	}
 	for line, want := range cases {
 		_, err := Split(line)

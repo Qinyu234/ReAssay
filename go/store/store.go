@@ -33,8 +33,8 @@ import (
 	"time"
 )
 
-// Version 是日志格式版本。形状变了就加一。
-const Version = 1
+// version 是日志格式版本。形状变了就加一。
+const version = 1
 
 // Event 是一行事件。头两行是 {seq,type,time}，其余字段按 type 取用。
 type Event struct {
@@ -110,9 +110,6 @@ type Session struct {
 
 // ID 是会话名。
 func (s *Session) ID() string { return s.Header.ID }
-
-// Path 是会话文件位置。
-func (s *Session) Path() string { return s.path }
 
 // Home 是会话日志的根。
 //
@@ -195,7 +192,7 @@ func Open(cwd, provider, model string) (*Session, error) {
 	}
 	session := &Session{
 		Header: Header{
-			Type: "session", Version: Version, ID: id, Project: project,
+			Type: "session", Version: version, ID: id, Project: project,
 			Cwd: cwd, Provider: provider, Model: model, CreatedAt: time.Now().UnixMilli(),
 		},
 		path: filepath.Join(dir, id+".jsonl"),
@@ -284,7 +281,6 @@ type Summary struct {
 	Session  string
 	Provider string
 	Model    string
-	Project  string
 	Cwd      string
 	// Turns 是轮数（一问一答算一轮）。
 	Turns  int
@@ -294,7 +290,6 @@ type Summary struct {
 	// TTFTMs 是各轮首 token 耗时之和；Ms 是各轮总耗时之和。
 	TTFTMs int
 	Ms     int
-	First  time.Time
 	Last   time.Time
 }
 
@@ -304,9 +299,7 @@ func Summarize(session *Session) Summary {
 		Session:  session.Header.ID,
 		Provider: session.Header.Provider,
 		Model:    session.Header.Model,
-		Project:  session.Header.Project,
 		Cwd:      session.Header.Cwd,
-		First:    time.UnixMilli(session.Header.CreatedAt),
 	}
 	for _, ev := range session.Events {
 		summary.Last = time.UnixMilli(ev.Time)
@@ -476,4 +469,3 @@ func Root(dir string) string {
 		dir = parent
 	}
 }
-

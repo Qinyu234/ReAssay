@@ -70,27 +70,13 @@ func list(sessions []*store.Session) {
 
 func show(session *store.Session) {
 	evs := session.Events
-
-	var turns int
-	var in, cached, out int
-	var ttft, ms int
-	for _, ev := range evs {
-		// 一轮 = 一次给出回答；要调工具的中间步不算一轮。
-		if ev.Role == "assistant" && len(ev.ToolCalls) == 0 {
-			turns++
-			in += ev.Input
-			cached += ev.Cached
-			out += ev.Output
-			ttft += ev.TTFTMs
-			ms += ev.Ms
-		}
-	}
+	summary := store.Summarize(session)
 	fmt.Printf("[%s] %s/%s\n", session.ID(), session.Header.Provider, session.Header.Model)
 	fmt.Printf("工程 %s\n", session.Header.Cwd)
 	fmt.Printf("%d 轮 | 输入 %d 未命中 + %d 命中 | 输出 %d | %s → %s\n\n",
-		turns, in, cached, out,
+		summary.Turns, summary.Input, summary.Cached, summary.Output,
 		time.UnixMilli(session.Header.CreatedAt).Local().Format("01-02 15:04"),
-		time.UnixMilli(evs[len(evs)-1].Time).Local().Format("15:04"))
+		summary.Last.Local().Format("15:04"))
 
 	for i, ev := range evs {
 		// 方向：→ 是我发出去的，← 是从厂商听来的。
@@ -217,5 +203,3 @@ func fail(msg string) {
 	fmt.Fprintln(os.Stderr, "msglog: "+msg)
 	os.Exit(1)
 }
-
-var _ = strings.TrimSpace

@@ -160,7 +160,8 @@ func cdStep(cwd, path string) (string, error) {
 	return base, nil
 }
 
-func onePair(pair world.Pair) []world.Pair {	if pair.Forward.Kind == "" {
+func onePair(pair world.Pair) []world.Pair {
+	if pair.Forward.Kind == "" {
 		return nil
 	}
 	return []world.Pair{pair}

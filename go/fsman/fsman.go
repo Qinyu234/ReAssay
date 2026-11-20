@@ -33,8 +33,8 @@ import (
 	"reassay/world"
 )
 
-// MaxAtoms 是一次调用最多拆出多少段。防止一串命令把链刷满。
-const MaxAtoms = 64
+// maxAtoms 是一次调用最多拆出多少段。防止一串命令把链刷满。
+const maxAtoms = 64
 
 // Atom 是一条原子指令执行完的样子。它进会话日志：模型看得见这一段做了什么。
 type Atom struct {
@@ -50,17 +50,16 @@ type Atom struct {
 // Reply 是一次工具调用的事件结果。
 type Reply struct {
 	// Group 是这次调用的分组号：链里每个原子都带着它。
-	Group   string
-	Output  string
-	Exit    int
-	Err     error
-	Atoms   []Atom
+	Group  string
+	Output string
+	Exit   int
+	Err    error
+	Atoms  []Atom
 	// Cwd 是执行完的视角（世界相对路径，空＝根）。视角属于这一次调用：
 	// 每次 Run 都从根开始，cd 不带到下一次（真 bash 工具也是这样）。
 	Cwd     string
 	Seq     int64    // 最后一个写进链的序号
 	Changed []string // 这次调用动过的路径
-	Queue   time.Duration
 	Wall    time.Duration
 }
 
@@ -90,14 +89,6 @@ func New(w *world.World, chain *world.Chain) (*Manager, error) {
 	return manager, nil
 }
 
-// World / Chain 给调用方做只读的事（报告位置、列会话）。
-func (m *Manager) World() *world.World { return m.world }
-func (m *Manager) Chain() *world.Chain { return m.chain }
-
-// Cwd 是当前视角。视角是调用级的，所以这里返回的永远是根。
-// 留着这个方法是给「看板 / 报告」用的占位：世界只有根一个视角。
-func (m *Manager) Cwd() string { return "" }
-
 // Run 执行一段脚本：解析 → 拆成原子 → 按票号/读锁执行 → 记账。
 func (m *Manager) Run(ctx context.Context, script string) Reply {
 	start := time.Now()
@@ -117,8 +108,8 @@ func (m *Manager) Run(ctx context.Context, script string) Reply {
 		reply.Wall = time.Since(start)
 		return reply
 	}
-	if len(parsed.Atoms) > MaxAtoms {
-		return fail(fmt.Errorf("这段脚本拆出 %d 段，超过上限 %d；拆成几次调用", len(parsed.Atoms), MaxAtoms), 1)
+	if len(parsed.Atoms) > maxAtoms {
+		return fail(fmt.Errorf("这段脚本拆出 %d 段，超过上限 %d；拆成几次调用", len(parsed.Atoms), maxAtoms), 1)
 	}
 
 	// 读屏障：先让我之前提交的写全部落地，再谈执行顺序。
@@ -144,9 +135,6 @@ func (m *Manager) Run(ctx context.Context, script string) Reply {
 		cwd = result.cwd
 		out.WriteString(result.text)
 		info.Exit, info.Seq, info.Changed = result.exit, result.seq, result.changed
-		if result.queue > reply.Queue {
-			reply.Queue = result.queue
-		}
 		if result.err != nil {
 			info.Err = result.err.Error()
 			if reply.Err == nil {
@@ -175,14 +163,12 @@ type atomResult struct {
 	exit    int
 	seq     int64
 	changed []string
-	queue   time.Duration
 	cwd     string
 	err     error
 }
 
 // runAtom 执行一个原子。写走票号 + 写锁，读只拿读锁。
 func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, group string, stage int, cwd string) atomResult {
-	start := time.Now()
 	if !atom.Write() {
 		m.rw.RLock()
 		text, exit, pairs, next, err := bash.Run(ctx, m.world, atom, cwd)
@@ -192,7 +178,6 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, group string, sta
 
 	ticket := m.submitWrite()
 	m.waitWrite(ticket)
-	queue := time.Since(start)
 
 	m.rw.Lock()
 	text, exit, pairs, next, err := bash.Run(ctx, m.world, atom, cwd)
@@ -208,7 +193,7 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, group string, sta
 	}
 	m.rw.Unlock()
 	m.finishWrite()
-	return atomResult{text: text, exit: exit, seq: seq, changed: changed, queue: queue, cwd: next, err: err}
+	return atomResult{text: text, exit: exit, seq: seq, changed: changed, cwd: next, err: err}
 }
 
 func (m *Manager) submitWrite() uint64 {

@@ -91,7 +91,7 @@ func TestMergeExternalRoundTrip(t *testing.T) {
 			t.Fatalf("undo %s: %v", pairs[index].Forward.Path, err)
 		}
 	}
-	state, err := w.Snapshot()
+	state, err := w.snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}

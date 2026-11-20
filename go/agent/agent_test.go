@@ -196,7 +196,7 @@ func TestFormatForModelShowsExitCode(t *testing.T) {
 // 行数超了就截断，并且完整内容能找回来。
 func TestTruncateManyLines(t *testing.T) {
 	long := strings.Repeat("x\n", maxLines+100)
-	res := Truncate(long)
+	res := truncate(long)
 	if !res.Truncated || res.FullPath == "" {
 		t.Fatalf("应当截断并保存全文：%+v", res.Truncated)
 	}
@@ -216,7 +216,7 @@ func TestTruncateManyLines(t *testing.T) {
 // 字节超了也要截，哪怕行数不多。
 func TestTruncateManyBytes(t *testing.T) {
 	long := strings.Repeat("a", maxBytes*2)
-	res := Truncate(long)
+	res := truncate(long)
 	if !res.Truncated {
 		t.Fatal("应当按字节截断")
 	}
@@ -228,7 +228,7 @@ func TestTruncateManyBytes(t *testing.T) {
 
 // 没超就原样返回，不要多此一举。
 func TestTruncateKeepsShortOutput(t *testing.T) {
-	res := Truncate("短的")
+	res := truncate("短的")
 	if res.Truncated || res.Output != "短的" || res.FullPath != "" {
 		t.Fatalf("不该动：%+v", res)
 	}

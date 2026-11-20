@@ -146,7 +146,7 @@ func TestSnapshotIsTheWholeVisibleWorld(t *testing.T) {
 	if err := w.WriteBytes("a/b.txt", []byte("hello")); err != nil {
 		t.Fatal(err)
 	}
-	files, err := w.Snapshot()
+	files, err := w.snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,18 +202,18 @@ func TestStateDirIsNotInTheWorld(t *testing.T) {
 
 func TestObjectsDedupe(t *testing.T) {
 	w := tempWorld(t)
-	a, err := w.Objects().Put([]byte("same"))
+	a, err := w.objects.put([]byte("same"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := w.Objects().Put([]byte("same"))
+	b, err := w.objects.put([]byte("same"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a != b {
 		t.Fatalf("digests differ: %s %s", a, b)
 	}
-	got, ok, err := w.Objects().Get(a)
+	got, ok, err := w.objects.get(a)
 	if err != nil || !ok || string(got) != "same" {
 		t.Fatalf("get = %q %v %v", got, ok, err)
 	}

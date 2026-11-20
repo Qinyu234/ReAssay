@@ -118,8 +118,8 @@ func TestCdMakesPathsRelativeAndUndoUsesRoot(t *testing.T) {
 	if got := runScript(t, manager, "cd sub && pwd").Output; !strings.HasSuffix(strings.TrimSpace(got), "sub") {
 		t.Fatalf("pwd = %q", got)
 	}
-	if got := strings.TrimSpace(runScript(t, manager, "pwd").Output); got != manager.World().Root() {
-		t.Fatalf("pwd without cd = %q, want %q", got, manager.World().Root())
+	if got := strings.TrimSpace(runScript(t, manager, "pwd").Output); got != manager.world.Root() {
+		t.Fatalf("pwd without cd = %q, want %q", got, manager.world.Root())
 	}
 	// 撤销不关心 cd 过哪里：链里的路径是根相对的。
 	if _, err := chain.Undo(w); err != nil {
@@ -221,6 +221,281 @@ func TestChainRecordsTheSegmentNotTheWholeLine(t *testing.T) {
 		if record.Cmd != want[index] {
 			t.Errorf("record %d cmd = %q, want %q", record.Seq, record.Cmd, want[index])
 		}
+	}
+}
+
+// —— 以下是从 bash 挪过来的脚本级测试：执行顺序与记账归 FS manager ——
+
+func readFile(t *testing.T, w *world.World, path string) string {
+	t.Helper()
+	content, err := w.Read(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return content
+}
+
+func TestEchoRedirect(t *testing.T) {
+	manager, w, _ := newManager(t, nil)
+	runScript(t, manager, "echo hi > a.txt")
+	if got := readFile(t, w, "a.txt"); got != "hi\n" {
+		t.Fatalf("content = %q", got)
+	}
+	runScript(t, manager, "echo hi >> a.txt")
+	if got := readFile(t, w, "a.txt"); got != "hi\nhi\n" {
+		t.Fatalf("content = %q", got)
+	}
+}
+
+func TestEchoNoNewline(t *testing.T) {
+	manager, w, _ := newManager(t, nil)
+	runScript(t, manager, "echo -n hi > a.txt")
+	if got := readFile(t, w, "a.txt"); got != "hi" {
+		t.Fatalf("content = %q", got)
+	}
+}
+
+func TestAppendToMissingFileFails(t *testing.T) {
+	manager, _, _ := newManager(t, nil)
+	if reply := manager.Run(context.Background(), "echo hi >> a.txt"); reply.Err == nil {
+		t.Fatal("append to a missing file succeeded")
+	}
+}
+
+func TestTouchExistingFileIsNoop(t *testing.T) {
+	manager, _, chain := newManager(t, map[string]string{"a.txt": "x\n"})
+	runScript(t, manager, "touch a.txt")
+	records, err := chain.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("touch on an existing file recorded %d rows", len(records))
+	}
+	runScript(t, manager, "touch b.txt")
+	records, _ = chain.Records()
+	if len(records) != 1 {
+		t.Fatalf("touch on a missing file recorded %d rows", len(records))
+	}
+}
+
+func TestCpOverwritesAndUndoRestores(t *testing.T) {
+	manager, w, chain := newManager(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
+	runScript(t, manager, "cp a.txt b.txt")
+	if got := readFile(t, w, "b.txt"); got != "a\n" {
+		t.Fatalf("content = %q", got)
+	}
+	if _, err := chain.Undo(w); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	if got := readFile(t, w, "b.txt"); got != "b\n" {
+		t.Fatalf("after undo: %q", got)
+	}
+}
+
+func TestMvRefusesExistingTarget(t *testing.T) {
+	manager, _, _ := newManager(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
+	if reply := manager.Run(context.Background(), "mv a.txt b.txt"); reply.Err == nil {
+		t.Fatal("mv onto an existing target succeeded")
+	}
+}
+
+func TestRmMakesFileInvisible(t *testing.T) {
+	manager, w, chain := newManager(t, map[string]string{"a.txt": "a\n"})
+	runScript(t, manager, "rm a.txt")
+	if _, err := w.Read("a.txt"); err == nil {
+		t.Fatal("rm left the file readable")
+	}
+	runScript(t, manager, "ls")
+	if _, err := chain.Undo(w); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	if got := readFile(t, w, "a.txt"); got != "a\n" {
+		t.Fatalf("after undo: %q", got)
+	}
+}
+
+func TestMkdirParents(t *testing.T) {
+	manager, w, chain := newManager(t, nil)
+	runScript(t, manager, "mkdir -p a/b/c")
+	for _, dir := range []string{"a", "a/b", "a/b/c"} {
+		ok, err := w.IsDir(dir)
+		if err != nil || !ok {
+			t.Fatalf("%s is not a directory: %v %v", dir, ok, err)
+		}
+	}
+	records, err := chain.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 || len(records[0].Pairs) != 3 {
+		t.Fatalf("mkdir -p recorded %d rows / %d pairs", len(records), len(records[0].Pairs))
+	}
+}
+
+func TestSedSubstituteAndUndo(t *testing.T) {
+	manager, w, chain := newManager(t, map[string]string{"a.txt": "one\ntwo\nthree\n"})
+	runScript(t, manager, "sed -i s/two/TWO/ a.txt")
+	if got := readFile(t, w, "a.txt"); got != "one\nTWO\nthree\n" {
+		t.Fatalf("content = %q", got)
+	}
+	if _, err := chain.Undo(w); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	if got := readFile(t, w, "a.txt"); got != "one\ntwo\nthree\n" {
+		t.Fatalf("after undo: %q", got)
+	}
+}
+
+func TestSedAddresses(t *testing.T) {
+	cases := []struct {
+		script string
+		want   string
+	}{
+		{"sed -i 2d a.txt", "a\nc\n"},
+		{"sed -i 2c X a.txt", "a\nX\nc\n"},
+		{"sed -i 2a N a.txt", "a\nb\nN\nc\n"},
+		{"sed -i 1i N a.txt", "N\na\nb\nc\n"},
+		{"sed -i 2,3c X a.txt", "a\nX\n"},
+		{"sed -i 9d a.txt", "a\nb\nc\n"},
+		{"sed -i 2s/b/B/ a.txt", "a\nB\nc\n"},
+		{"sed -i 2,3s/b/B/g a.txt", "a\nB\nc\n"},
+	}
+	for _, c := range cases {
+		manager, w, _ := newManager(t, map[string]string{"a.txt": "a\nb\nc\n"})
+		runScript(t, manager, c.script)
+		if got := readFile(t, w, "a.txt"); got != c.want {
+			t.Errorf("%s = %q, want %q", c.script, got, c.want)
+		}
+	}
+}
+
+func TestSedKeepsMissingTrailingNewline(t *testing.T) {
+	manager, w, _ := newManager(t, map[string]string{"a.txt": "a\nb"})
+	runScript(t, manager, "sed -i s/a/A/ a.txt")
+	if got := readFile(t, w, "a.txt"); got != "A\nb" {
+		t.Fatalf("content = %q", got)
+	}
+}
+
+func TestCatLsGrepHeadTailWc(t *testing.T) {
+	manager, _, _ := newManager(t, map[string]string{
+		"a.txt":   "one\ntwo\nthree\n",
+		"d/b.txt": "two\n",
+		"d/c.txt": "other\n",
+	})
+	if got := runScript(t, manager, "cat a.txt").Output; got != "one\ntwo\nthree\n" {
+		t.Fatalf("cat = %q", got)
+	}
+	if got := runScript(t, manager, "ls").Output; got != "a.txt\nd/\n" {
+		t.Fatalf("ls = %q", got)
+	}
+	if got := runScript(t, manager, "ls d").Output; got != "b.txt\nc.txt\n" {
+		t.Fatalf("ls d = %q", got)
+	}
+	if got := runScript(t, manager, "grep -n two *.txt").Output; got != "a.txt:2:two\n" {
+		t.Fatalf("grep = %q", got)
+	}
+	if got := runScript(t, manager, "head -n 1 a.txt").Output; got != "one\n" {
+		t.Fatalf("head = %q", got)
+	}
+	if got := runScript(t, manager, "tail -n 1 a.txt").Output; got != "three\n" {
+		t.Fatalf("tail = %q", got)
+	}
+	if got := runScript(t, manager, "wc -l a.txt").Output; got != "3\n" {
+		t.Fatalf("wc -l = %q", got)
+	}
+	if got := runScript(t, manager, "wc a.txt").Output; got != "3 3 14\n" {
+		t.Fatalf("wc = %q", got)
+	}
+}
+
+func TestFindAndDiff(t *testing.T) {
+	manager, _, _ := newManager(t, map[string]string{
+		"a.txt":   "x\n",
+		"d/b.txt": "y\n",
+		"d/c.go":  "z\n",
+	})
+	if got := runScript(t, manager, "find d -name *.txt").Output; got != "d/b.txt\n" {
+		t.Fatalf("find = %q", got)
+	}
+	if got := runScript(t, manager, "diff a.txt d/b.txt").Output; got != "1\t<x\t>y\n" {
+		t.Fatalf("diff = %q", got)
+	}
+}
+
+func TestPipes(t *testing.T) {
+	manager, _, _ := newManager(t, map[string]string{"a.txt": "b\na\nc\na\n"})
+	if got := runScript(t, manager, "cat a.txt | sort").Output; got != "a\na\nb\nc\n" {
+		t.Fatalf("sort = %q", got)
+	}
+	if got := runScript(t, manager, "cat a.txt | sort | uniq -c").Output; got != "2 a\n1 b\n1 c\n" {
+		t.Fatalf("uniq -c = %q", got)
+	}
+	if got := runScript(t, manager, "cat a.txt | grep a | wc -l").Output; got != "2\n" {
+		t.Fatalf("grep|wc = %q", got)
+	}
+}
+
+func TestPipeIntoRedirect(t *testing.T) {
+	manager, w, _ := newManager(t, map[string]string{"a.txt": "b\na\n"})
+	runScript(t, manager, "cat a.txt | sort > sorted.txt")
+	if got := readFile(t, w, "sorted.txt"); got != "a\nb\n" {
+		t.Fatalf("content = %q", got)
+	}
+}
+
+func TestRefusals(t *testing.T) {
+	manager, _, _ := newManager(t, map[string]string{"a.txt": "x\n"})
+	cases := map[string]string{
+		"ls > out.txt":      "redirect needs a stdout command",
+		"echo a && && b":    "&& needs a command before it",
+		"echo a &&":         "&& needs a command after it",
+		"cat a.txt | tee x": "tee is not implemented yet; write the stage output with a redirect instead",
+	}
+	for script, want := range cases {
+		reply := manager.Run(context.Background(), script)
+		if reply.Err == nil {
+			t.Errorf("%q was accepted", script)
+			continue
+		}
+		if !strings.Contains(reply.Err.Error(), want) {
+			t.Errorf("%q error = %v, want %q", script, reply.Err, want)
+		}
+	}
+	// 这几条以前是拒绝的，现在要么认、要么是执行期错误。
+	accepted := map[string]string{
+		"frobnicate x": "unknown intercepted command: frobnicate",
+		"echo a > b c": "redirect needs one target after the command",
+		"cd /tmp":      "no such directory",
+	}
+	for script, want := range accepted {
+		reply := manager.Run(context.Background(), script)
+		if reply.Err == nil {
+			t.Errorf("%q was accepted", script)
+			continue
+		}
+		if !strings.Contains(reply.Err.Error(), want) {
+			t.Errorf("%q error = %v, want %q", script, reply.Err, want)
+		}
+	}
+}
+
+// 一段脚本里有一行认不出，就一条都不执行。
+func TestWholeScriptVetoes(t *testing.T) {
+	manager, w, _ := newManager(t, nil)
+	if reply := manager.Run(context.Background(), "echo a > a.txt\nls > b.txt"); reply.Err == nil {
+		t.Fatal("script with an unsupported line ran")
+	}
+	if exists, _ := w.ExistsFile("a.txt"); exists {
+		t.Fatal("earlier line was applied despite the veto")
+	}
+}
+
+func TestMultilineScript(t *testing.T) {
+	manager, _, _ := newManager(t, nil)
+	if got := runScript(t, manager, "echo a > a.txt\necho b > b.txt\ncat a.txt b.txt").Output; got != "a\nb\n" {
+		t.Fatalf("output = %q", got)
 	}
 }
 

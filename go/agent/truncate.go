@@ -6,7 +6,6 @@ package agent
 // 数字照 PI 的 bash 工具：DEFAULT_MAX_LINES = 2000，DEFAULT_MAX_BYTES = 50KB。
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,8 +16,8 @@ const (
 	maxBytes = 50 * 1024
 )
 
-// Truncate 把输出压到上限以内。没超就原样返回。
-func Truncate(out string) Result {
+// truncate 把输出压到上限以内。没超就原样返回。
+func truncate(out string) Result {
 	if len(out) <= maxBytes && strings.Count(out, "\n") <= maxLines {
 		return Result{Output: out}
 	}
@@ -58,12 +57,4 @@ func spillFile(content string) (string, error) {
 		return "", err
 	}
 	return f.Name(), nil
-}
-
-// truncationNote 是给人看的一句话（模型看到的是 formatForModel 里的那句）。
-func truncationNote(r Result) string {
-	if !r.Truncated {
-		return ""
-	}
-	return fmt.Sprintf("截断到 %d 行 / %dKB", maxLines, maxBytes/1024)
 }

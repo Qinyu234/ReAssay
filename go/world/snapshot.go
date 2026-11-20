@@ -25,7 +25,7 @@ func (w *World) Capture() (*Snapshot, error) {
 		if err != nil {
 			continue // 读不到就当它不在快照里：diff 会把它当新增
 		}
-		digest, err := w.objects.Put(bytes)
+		digest, err := w.objects.put(bytes)
 		if err != nil {
 			return nil, err
 		}
@@ -39,21 +39,6 @@ type Diff struct {
 	Added   []string
 	Changed []string
 	Removed []string
-}
-
-// Changed 是否为空。
-func (d Diff) Empty() bool {
-	return len(d.Added) == 0 && len(d.Changed) == 0 && len(d.Removed) == 0
-}
-
-// Paths 返回全部变动的路径（排序后），留着做日志。
-func (d Diff) Paths() []string {
-	all := make([]string, 0, len(d.Added)+len(d.Changed)+len(d.Removed))
-	all = append(all, d.Added...)
-	all = append(all, d.Changed...)
-	all = append(all, d.Removed...)
-	sort.Strings(all)
-	return all
 }
 
 // Compare 比较两张快照。
@@ -85,7 +70,7 @@ func (w *World) PriorBytes(snapshot *Snapshot, path string) ([]byte, bool, error
 	if !ok {
 		return nil, false, nil
 	}
-	bytes, found, err := w.objects.Get(digest)
+	bytes, found, err := w.objects.get(digest)
 	if err != nil {
 		return nil, false, err
 	}

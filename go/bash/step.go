@@ -491,7 +491,8 @@ func parseCd(args []string) (*step, error) {
 	return &step{kind: stepCd, path: path}, nil
 }
 
-func parseMkdir(args []string) (*step, error) {	parents := false
+func parseMkdir(args []string) (*step, error) {
+	parents := false
 	if len(args) == 2 && args[0] == "-p" {
 		parents = true
 		args = args[1:]
