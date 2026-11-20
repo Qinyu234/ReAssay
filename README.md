@@ -54,22 +54,26 @@ go run ./cmd/msglog s3     # 某一段的全文，每轮后面跟该轮的测量
 会话**不是参数，是算出来的**：日志里同一个 `provider*model` 连续出现的那一段。
 
 ```
-logs/events.jsonl    一行一个事件，只追加
+~/.reassay/sessions/--C-Users-Public-WorkPlace-ReAssay--/s1.jsonl
+<cwd>/.reassay/sessions/...            家目录不可写时退到这里
 
-{"type":"message","id":"9f3a1c2b","parent":"...","session":"s1","provider":"deepseek","model":"deepseek-flash","role":"user",...}
-{"type":"message","id":"...","parent":"9f3a1c2b","session":"s1",...,"role":"tool","fs_seq":7,"fs_changed":["notes.txt"],...}
+{"type":"session","version":1,"id":"s1","cwd":"...","provider":"deepseek","model":"deepseek-chat","created_at":1795198916231}
+{"seq":0,"type":"message","time":1795198917000,"id":"9f3a1c2b","role":"user","content":"..."}
+{"seq":3,"type":"message","time":...,"id":"...","role":"tool","tool_call_id":"...","fs_seq":7,"fs_changed":["notes.txt"]}
 ```
 
-- 事件有 `type` / `id` / `parent`（照 PI 的会话条目）：`parent` 指向上一条，分叉就是把一段复制出来改 `parent`。
-- 工具事件只存**指针**：`fs_seq` 是这次调用落在 FS 指令链的哪一条，`fs_changed` 是动过的路径。真正的内容在 `.reassay/chain.jsonl`，不在这里复制。
+一段会话一个文件，第一行是头，后面一行一个事件（`seq` 从 0 密集编号，`time` 是毫秒）。布局照 DSH 的 `~/.dsh/sessions/<projectKey>/` 和 PI 的 `~/.pi/agent/sessions/<cwd>/`。
 
-- 接着说 → 最后一条还是同一个 `provider*model`，就接在 `s1` 上
-- 换模型 → 断开了，下一段是 `s2`，历史从空开始
-- 切回去 → 也是新的一段（不连续就不续）
-- 回看 / 分叉 → 直接看文件，或者复制出来改 `session` 字段
+- 接着说 → 同一个 `provider*model`，接着往同一个文件写
+- 换模型 → 新文件（`s2`），历史从空开始
+- 换工程 → 另一个 `projectKey` 目录
+- 分叉 → 把文件复制出来改 `id`
+- 工具事件只存**指针**：`fs_seq` 是这次调用落在 FS 指令链的哪一条，`fs_changed` 是动过的路径。真正的内容在 `<cwd>/.reassay/chain.jsonl`，不在这里复制。
 
 按 `provider*model` 分组是因为**缓存的前缀只在同一个 provider*model 内才有意义**，
 别的组合之间连比较都不成立。
+
+`REASSAY_HOME` 可以改根目录（默认 `~/.reassay`）。
 
 消息文件是另一回事：分段的文本，续行自动接上。`-system` 只作用于这一次调用，不写进日志。
 

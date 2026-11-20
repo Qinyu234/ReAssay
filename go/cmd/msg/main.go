@@ -39,7 +39,7 @@ func main() {
 	tools := flag.Bool("tools", false, "注册 bash 工具（执行器是系统 bash，临时脚手架）")
 	flag.Parse()
 
-	root := loadDotEnv()
+	loadDotEnv()
 
 	provider := firstNonEmpty(*providerFlag, os.Getenv("LLM_PROVIDER"), "openai")
 	model := firstNonEmpty(*modelFlag, os.Getenv("LLM_MODEL"))
@@ -56,19 +56,18 @@ func main() {
 		fail("没有消息内容")
 	}
 
-	path := store.Path(root)
-	events, err := store.Load(path)
-	if err != nil {
-		fail(err.Error())
-	}
-
-	// 工程目录就是当前目录。它会进事件，也是世界根（只有 -tools 时才开世界）。
+	// 工程目录就是当前目录：它进会话头，也是世界根（只有 -tools 时才开世界）。
 	workspace, err := os.Getwd()
 	if err != nil {
 		fail(err.Error())
 	}
 
-	session, history := store.Current(events, provider, model, workspace)
+	session, err := store.Open(workspace, provider, model)
+	if err != nil {
+		fail(err.Error())
+	}
+	history := session.History()
+
 	req := llm.Request{
 		Provider:  provider,
 		Model:     model,
@@ -147,7 +146,7 @@ func main() {
 		transcript = []llm.Message{{Role: "user", Text: text}, {Role: "assistant", Text: resp.Text}}
 	}
 
-	if err := store.Append(path, toEvents(session, workspace, provider, model, transcript, resp, elapsed, store.LastID(events), fsResults)...); err != nil {
+	if err := session.Append(toEvents(transcript, resp, elapsed, store.LastID(history), fsResults)...); err != nil {
 		fail("回答拿到了，但写日志失败：" + err.Error())
 	}
 
@@ -155,7 +154,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "%s\n", resp.Raw)
 	}
 	fmt.Fprintf(os.Stderr, "— %s [%s] | 输入 %d（命中 %d）输出 %d | TTFT %s | 总 %s | %.0f tok/s\n",
-		resp.Model, session,
+		resp.Model, session.ID(),
 		resp.Usage.Input, resp.Usage.CacheRead, resp.Usage.Output,
 		ms(resp.TTFT), ms(elapsed), tokPerSec(resp.Usage.Output, elapsed))
 }
@@ -173,14 +172,12 @@ func ms(d time.Duration) string {
 // 带工具的一轮会不止两条：assistant(要调工具) → tool(结果) → assistant(最终回答)。
 // 少记一条，下一轮就还原不出「它要调什么、结果是什么」，模型会重复调同一个命令。
 // 用量是**整轮合计**，挂在最后一条上。
-func toEvents(session, workspace, provider, model string, msgs []llm.Message, final *llm.Response, elapsed time.Duration, parent string, fsResults map[string]agent.Result) []store.Event {
-	now := time.Now()
+func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, parent string, fsResults map[string]agent.Result) []store.Event {
 	out := make([]store.Event, 0, len(msgs))
 	for _, m := range msgs {
 		ev := store.Event{
 			Type: "message", ID: store.NewID(), Parent: parent,
-			Session: session, Workspace: workspace, Provider: provider, Model: model,
-			Role: m.Role, Content: m.Text, At: now,
+			Role: m.Role, Content: m.Text,
 			ToolCallID: m.ToolCallID,
 		}
 		parent = ev.ID
@@ -297,7 +294,7 @@ func loadDotEnv() string {
 			continue
 		}
 		k = strings.TrimSpace(k)
-		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		v = strings.Trim(strings.TrimSpace(v), "\"'")
 		if k == "" || os.Getenv(k) != "" {
 			continue
 		}

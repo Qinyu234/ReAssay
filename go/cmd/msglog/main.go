@@ -23,35 +23,40 @@ func main() {
 	}
 	flag.Parse()
 
-	root := store.Root("")
-	path := store.Path(root)
-	events, err := store.Load(path)
+	sessions, err := store.List()
 	if err != nil {
 		fail(err.Error())
 	}
-	if len(events) == 0 {
-		fmt.Fprintln(os.Stderr, "还没有任何记录："+path)
+	if len(sessions) == 0 {
+		fmt.Fprintln(os.Stderr, "还没有任何记录："+store.Home()+"/sessions")
 		return
 	}
 
 	if flag.NArg() == 1 {
-		show(events, flag.Arg(0))
+		session, err := store.Load(flag.Arg(0))
+		if err != nil {
+			fail(err.Error())
+		}
+		show(session)
 		return
 	}
 	if flag.NArg() > 1 {
 		fail("最多给一个会话名")
 	}
-	list(events)
+	list(sessions)
 }
 
-func list(events []store.Event) {
-	sums := store.Summaries(events)
+func list(sessions []*store.Session) {
+	sums := make([]store.Summary, 0, len(sessions))
+	for _, session := range sessions {
+		sums = append(sums, store.Summarize(session))
+	}
 	fmt.Printf("%-8s %-34s %-22s %5s %8s %8s %7s %8s %8s\n",
 		"会话", "provider/model", "工程", "轮数", "输入", "命中", "输出", "TTFT", "总耗时")
 	var totalIn, totalCached, totalOut, turns int
 	for _, s := range sums {
 		fmt.Printf("%-8s %-34s %-22s %5d %8d %8d %7d %8s %8s\n",
-			s.Session, s.Provider+"/"+s.Model, workspaceLabel(s.Workspace), s.Turns,
+			s.Session, s.Provider+"/"+s.Model, workspaceLabel(s.Cwd), s.Turns,
 			s.Input, s.Cached, s.Output,
 			dur(s.AvgTTFT()), dur(s.AvgMs()))
 		totalIn += s.Input
@@ -63,11 +68,8 @@ func list(events []store.Event) {
 		len(sums), turns, totalIn, totalCached, pct(totalCached, totalIn), totalOut)
 }
 
-func show(events []store.Event, session string) {
-	evs, err := store.Find(events, session)
-	if err != nil {
-		fail(err.Error())
-	}
+func show(session *store.Session) {
+	evs := session.Events
 
 	var turns int
 	var in, cached, out int
@@ -82,11 +84,12 @@ func show(events []store.Event, session string) {
 			ms += ev.Ms
 		}
 	}
-	first := evs[0]
-	fmt.Printf("[%s] %s/%s\n", session, first.Provider, first.Model)
+	fmt.Printf("[%s] %s/%s\n", session.ID(), session.Header.Provider, session.Header.Model)
+	fmt.Printf("工程 %s\n", session.Header.Cwd)
 	fmt.Printf("%d 轮 | 输入 %d（命中 %d）输出 %d | %s → %s\n\n",
 		turns, in, cached, out,
-		first.At.Local().Format("01-02 15:04"), evs[len(evs)-1].At.Local().Format("15:04"))
+		time.UnixMilli(session.Header.CreatedAt).Local().Format("01-02 15:04"),
+		time.UnixMilli(evs[len(evs)-1].Time).Local().Format("15:04"))
 
 	for i, ev := range evs {
 		switch {
