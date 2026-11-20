@@ -90,20 +90,25 @@ func main() {
 
 	systemText := *system
 	// 链尾是撤销：会话里最后一次写入已被回退，模型不能再假定上次改动还在。
+	//
+	// 这条提示拼在**用户消息前面**，不放 System：System 在最上面，中间隔着
+	// 整段历史，模型经常当没看见；而且它每轮都变，会把前缀缓存整段打断。
+	notice := ""
 	if *tools {
 		tail, ok, tailErr := chain.Tail()
 		if tailErr != nil {
 			fail("读不了链尾：" + tailErr.Error())
 		}
-		line := rollbackNotice(tail, ok, session.LastFsSeq())
-		if line != "" {
-			systemText = appendSystem(systemText, line)
-			if appendErr := session.Append(store.Event{Type: "notice", Dir: "out", Content: line}); appendErr != nil {
+		notice = rollbackNotice(tail, ok, session.LastFsSeq())
+		if notice != "" {
+			if appendErr := session.Append(store.Event{Type: "notice", Dir: "out", Content: notice}); appendErr != nil {
 				fail("写不进会话：" + appendErr.Error())
 			}
+			text = "[环境] " + notice + "\n\n" + text
 		}
 	}
 	// todo 是跨轮记忆：新的一轮把最后一张清单重新放到 System 里。
+	// 清单不变时 System 逐字节相同，前缀缓存不会被打断。
 	systemText = withTodo(systemText, session)
 
 	req := llm.Request{
