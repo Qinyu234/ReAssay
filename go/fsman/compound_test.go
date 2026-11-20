@@ -5,7 +5,6 @@ package fsman
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -73,13 +72,13 @@ func TestSubshellDoesNotLeakCwd(t *testing.T) {
 	manager, w, _ := newManager(t, map[string]string{"sub/x.txt": "hi\n"})
 
 	reply := runScript(t, manager, "mkdir -p sub && echo hi > sub/x.txt && ( cd sub && cat x.txt ) && pwd")
-	if reply.Cwd != "" {
+	if reply.Cwd != "/alice/proj" {
 		t.Fatalf("cwd leaked out of the subshell: %q", reply.Cwd)
 	}
 	if !strings.Contains(reply.Output, "hi\n") {
 		t.Fatalf("output = %q", reply.Output)
 	}
-	if !strings.HasSuffix(strings.TrimSpace(reply.Output), manager.world.Root()) {
+	if !strings.HasSuffix(strings.TrimSpace(reply.Output), "/alice/proj") {
 		t.Fatalf("pwd after the subshell = %q", reply.Output)
 	}
 
@@ -91,10 +90,10 @@ func TestSubshellDoesNotLeakCwd(t *testing.T) {
 
 	// 组里最后一条失败，视角也不能漏出去。
 	reply = manager.Run(context.Background(), "( cd sub && cat missing.txt ) ; pwd")
-	if reply.Cwd != "" {
+	if reply.Cwd != "/alice/proj" {
 		t.Fatalf("cwd after a failing subshell = %q", reply.Cwd)
 	}
-	if !strings.HasSuffix(strings.TrimSpace(reply.Output), manager.world.Root()) {
+	if !strings.HasSuffix(strings.TrimSpace(reply.Output), "/alice/proj") {
 		t.Fatalf("pwd = %q", reply.Output)
 	}
 }
@@ -104,20 +103,20 @@ func TestBraceGroupLeaksCwd(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
 
 	reply := runScript(t, manager, "mkdir -p sub && { cd sub; echo hi > f.txt; } && pwd")
-	if reply.Cwd != "sub" {
-		t.Fatalf("cwd = %q, want sub", reply.Cwd)
+	if reply.Cwd != "/alice/proj/sub" {
+		t.Fatalf("cwd = %q, want /alice/proj/sub", reply.Cwd)
 	}
 	if content, err := w.Read("sub/f.txt"); err != nil || content != "hi\n" {
 		t.Fatalf("sub/f.txt = %q, %v", content, err)
 	}
-	if !strings.HasSuffix(strings.TrimSpace(reply.Output), "sub") {
+	if !strings.HasSuffix(strings.TrimSpace(reply.Output), "/alice/proj/sub") {
 		t.Fatalf("pwd = %q", reply.Output)
 	}
 
 	// 花括号组里最后一条失败，cd 照样泄漏。
 	reply = manager.Run(context.Background(), "mkdir -p d && { cd d; cat missing.txt; } ; pwd")
-	if reply.Cwd != "d" {
-		t.Fatalf("cwd = %q, want d", reply.Cwd)
+	if reply.Cwd != "/alice/proj/d" {
+		t.Fatalf("cwd = %q, want /alice/proj/d", reply.Cwd)
 	}
 }
 
@@ -126,8 +125,8 @@ func TestNestedSubshellAndBrace(t *testing.T) {
 
 	reply := runScript(t, manager,
 		"mkdir -p a/b && ( cd a && { cd b; echo deep > z.txt; } && pwd ) && pwd")
-	if reply.Cwd != "" {
-		t.Fatalf("cwd = %q, want root", reply.Cwd)
+	if reply.Cwd != "/alice/proj" {
+		t.Fatalf("cwd = %q, want /alice/proj", reply.Cwd)
 	}
 	if content, err := w.Read("a/b/z.txt"); err != nil || content != "deep\n" {
 		t.Fatalf("a/b/z.txt = %q, %v", content, err)
@@ -136,17 +135,17 @@ func TestNestedSubshellAndBrace(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("output = %q", reply.Output)
 	}
-	if want := filepath.Join(manager.world.Root(), "a", "b"); lines[0] != want {
+	if want := "/alice/proj/a/b"; lines[0] != want {
 		t.Fatalf("inner pwd = %q, want %q", lines[0], want)
 	}
-	if lines[1] != manager.world.Root() {
-		t.Fatalf("outer pwd = %q, want %q", lines[1], manager.world.Root())
+	if lines[1] != "/alice/proj" {
+		t.Fatalf("outer pwd = %q, want %q", lines[1], "/alice/proj")
 	}
 
-	// { ( a ); }：子 shell 的视角回退后，花括号组看到的仍是根。
+	// { ( a ); }：子 shell 的视角回退后，花括号组看到的仍是挂载点。
 	reply = runScript(t, manager, "mkdir -p a && { ( cd a ); } ; pwd")
-	if reply.Cwd != "" {
-		t.Fatalf("cwd = %q, want root", reply.Cwd)
+	if reply.Cwd != "/alice/proj" {
+		t.Fatalf("cwd = %q, want /alice/proj", reply.Cwd)
 	}
 }
 

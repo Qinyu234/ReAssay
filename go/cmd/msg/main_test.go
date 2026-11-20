@@ -1,7 +1,9 @@
 package main
 
 import (
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +13,73 @@ import (
 	"reassay/store"
 	"reassay/world"
 )
+
+// 挂载点的来源：显式 flag 优先，缺省是用户名与工程目录名；非法就报错，
+// 错误里必须说清是哪一项、为什么。
+func TestResolveMount(t *testing.T) {
+	workspace := filepath.Join("work", "ReAssay")
+	mount, err := resolveMount("alice", "proj", workspace)
+	if err != nil {
+		t.Fatalf("resolveMount: %v", err)
+	}
+	if mount.Owner != "alice" || mount.Project != "proj" {
+		t.Fatalf("mount = %+v", mount)
+	}
+
+	// project 缺省取工程根目录的 base name。
+	mount, err = resolveMount("alice", "", workspace)
+	if err != nil {
+		t.Fatalf("resolveMount defaults: %v", err)
+	}
+	if mount.Project != "ReAssay" {
+		t.Fatalf("default project = %q, want ReAssay", mount.Project)
+	}
+	// owner 缺省（空串）取操作系统用户名，且必须是能挂载的名字。
+	owner := defaultOwner()
+	if !validMountName(owner) {
+		t.Fatalf("default owner = %q", owner)
+	}
+
+	cases := []struct {
+		owner, project string
+		want           string
+	}{
+		{"alice", "..", "-project"},
+		{"alice", "a/b", "-project"},
+		{"alice", "中文", "-project"},
+		{"../alice", "proj", "-owner"},
+		{"", "proj", ""}, // owner 空 = 取默认，不算非法输入
+	}
+	for _, c := range cases {
+		_, err := resolveMount(c.owner, c.project, workspace)
+		if c.want == "" {
+			if err != nil {
+				t.Errorf("resolveMount(%q, %q) = %v, want the default owner", c.owner, c.project, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("resolveMount(%q, %q) was accepted", c.owner, c.project)
+			continue
+		}
+		if !strings.Contains(err.Error(), c.want) {
+			t.Errorf("resolveMount(%q, %q) error = %v, want it to mention %q", c.owner, c.project, err, c.want)
+		}
+	}
+}
+
+func TestValidMountName(t *testing.T) {
+	for _, name := range []string{"alice", "Alice-1", "a_b", "0"} {
+		if !validMountName(name) {
+			t.Errorf("%q should be valid", name)
+		}
+	}
+	for _, name := range []string{"", ".", "..", "a/b", `a\b`, "a b", "中文", "a.b"} {
+		if validMountName(name) {
+			t.Errorf("%q should be invalid", name)
+		}
+	}
+}
 
 // 每轮组装请求时，最后一条 todo 要重新注入 System。
 func TestWithTodoInjectsLatestList(t *testing.T) {

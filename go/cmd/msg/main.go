@@ -17,11 +17,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"reassay/agent"
+	"reassay/bash"
 	"reassay/fsman"
 	"reassay/llm"
 	"reassay/store"
@@ -37,6 +39,8 @@ func main() {
 	stream := flag.Bool("stream", true, "流式接收（只有 openai 形状支持；关掉就等整段）")
 	raw := flag.Bool("raw", false, "把厂商原始回应打到 stderr（仅非流式）")
 	tools := flag.Bool("tools", false, "注册工具：可逆 bash + read/write/edit/todo（执行器是 FS manager）")
+	owner := flag.String("owner", "", "虚拟根下的注册名；默认当前操作系统用户名")
+	project := flag.String("project", "", "挂载点的项目名；默认工程根目录的 base name")
 	db := flag.String("db", "", "库文件路径；默认读 REASSAY_DB，再没有就用 ~/.reassay/reassay.db")
 	flag.Parse()
 
@@ -88,10 +92,15 @@ func main() {
 		if err != nil {
 			fail("打不开指令链：" + err.Error())
 		}
-		manager, err = fsman.New(fsWorld, chain)
+		mount, mountErr := resolveMount(*owner, *project, workspace)
+		if mountErr != nil {
+			fail(mountErr.Error())
+		}
+		manager, err = fsman.New(fsWorld, chain, mount)
 		if err != nil {
 			fail("起不了 FS manager：" + err.Error())
 		}
+		fmt.Fprintf(os.Stderr, "命名空间 %s\n", mount.Path())
 	}
 
 	systemText := *system
@@ -364,6 +373,61 @@ func tokPerSec(tokens int, d time.Duration) float64 {
 func fail(msg string) {
 	fmt.Fprintln(os.Stderr, "msg: "+msg)
 	os.Exit(1)
+}
+
+// resolveMount 决定这次会话挂在哪。
+//
+// owner 缺省取当前操作系统用户名（去掉 DOMAIN\ 前缀）；取不到合法名字就退回
+// "me"。project 缺省是工程根目录的 base name。显式给的名字不做兜底：不合法
+// 就启动失败并说清楚，免得运行中变成一个 ENOENT 之谜。
+func resolveMount(owner, project, workspace string) (bash.Mount, error) {
+	if owner == "" {
+		owner = defaultOwner()
+	}
+	if project == "" {
+		project = filepath.Base(filepath.Clean(workspace))
+	}
+	if !validMountName(owner) {
+		return bash.Mount{}, fmt.Errorf("-owner %q 不合法：只允许字母数字、- 和 _，不能为空，也不能是 . 或 ..", owner)
+	}
+	if !validMountName(project) {
+		return bash.Mount{}, fmt.Errorf("-project %q 不合法：只允许字母数字、- 和 _，不能为空，也不能是 . 或 ..", project)
+	}
+	return bash.Mount{Owner: owner, Project: project}, nil
+}
+
+// defaultOwner 是注册名的缺省值：当前操作系统用户名。
+//
+// Windows 上 user.Current().Username 常带 DOMAIN\ 前缀，那不是合法的路径
+// 段，去掉前缀再校验。仍然不合法（空格、非 ASCII…）就退回 "me"：缺省值不
+// 该让程序起不来，用户仍然可以在启动行里看见自己挂在哪。
+func defaultOwner() string {
+	if current, err := user.Current(); err == nil {
+		name := current.Username
+		if index := strings.LastIndexAny(name, `\/`); index >= 0 {
+			name = name[index+1:]
+		}
+		if validMountName(name) {
+			return name
+		}
+	}
+	return "me"
+}
+
+// validMountName 是命名空间里一段名字的规则：只允许 ASCII 字母数字、- 和 _，
+// 非空，不能是 . 或 ..。
+func validMountName(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func firstNonEmpty(vals ...string) string {

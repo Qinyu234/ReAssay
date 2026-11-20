@@ -8,8 +8,9 @@
 //
 // 实际顺序照现代并发模型里最常用的一条：
 //
-//   - 写原子（改世界的、外部程序、cd）按**票号**全序执行：先提交的先落盘。
-//     链的顺序因此等于提交顺序，撤销才有一个确定的尾巴。
+//   - 写原子（改世界的、外部程序）按**票号**全序执行：先提交的先落盘。
+//     链的顺序因此等于提交顺序，撤销才有一个确定的尾巴。cd 只改会话视角
+//     （δ(cd)=∅），走读锁，不占票号、也不留 pending。
 //   - 读原子之间并行（读锁）。只读原子可交换：它不产生指令对、不改世界，
 //     两个读同时执行与先后执行输出相同。
 //   - 读与写**不**可交换，所以一次调用开始先过一道屏障：等它之前提交的写
@@ -55,8 +56,9 @@ type Reply struct {
 	Exit   int
 	Err    error
 	Atoms  []Atom
-	// Cwd 是执行完的视角（世界相对路径，空＝根）。视角属于这一次调用：
-	// 每次 Run 都从根开始，cd 不带到下一次（真 bash 工具也是这样）。
+	// Cwd 是执行完的视角，永远是虚拟绝对路径（/<注册名>/<项目名>/…）。
+	// 视角属于这一次调用：每次 Run 都从挂载点开始，cd 不带到下一次
+	// （真 bash 工具也是这样）。
 	Cwd     string
 	Seq     int64    // 最后一个写进链的序号
 	Changed []string // 这次调用动过的路径
@@ -67,6 +69,9 @@ type Reply struct {
 type Manager struct {
 	world *world.World
 	chain *world.Chain
+	// mount 是这次会话的虚拟挂载点：初始 cwd 是 /<注册名>/<项目名>。
+	// 它是必需的，没有零值退路：New 拒绝无效挂载点。
+	mount bash.Mount
 
 	rw sync.RWMutex // 世界：读共享，写独占
 
@@ -79,19 +84,29 @@ type Manager struct {
 	applied   uint64
 }
 
-// New 把世界和链交给管理器。两者都必须给出：不记账的执行没有意义。
+// New 把世界、链和挂载点交给管理器。三者都必须给出：不记账的执行没有
+// 意义，不挂载的坐标系则会泄漏宿主路径。
+//
+// mount 必需且必须能在虚拟空间里表达（owner/project 都是合法路径段）。
+// 不合格就拒绝启动：静默退回「cwd 空串＝世界根」的旧语义，等于把宿主绝对
+// 路径重新暴露给 agent，这比启动失败糟得多。
 //
 // 打开时先把整条链验一遍：哈希不连续、被改写、或者是不带哈希的老记录，
 // 都在这里拒绝。宁可打不开，也不要在一个来路不明的链上继续记账——
 // 往上追加只会把假的变成"看起来更真的"。
-func New(w *world.World, chain *world.Chain) (*Manager, error) {
+func New(w *world.World, chain *world.Chain, mount bash.Mount) (*Manager, error) {
 	if w == nil || chain == nil {
 		return nil, errors.New("fsman: 世界和链都必须给出")
+	}
+	if !mount.Valid() {
+		return nil, fmt.Errorf(
+			"fsman: 挂载点不合法（owner=%q project=%q）：两个名字都必须非空，且是合法路径段（只允许字母数字、-、_；不能是 . 或 ..）",
+			mount.Owner, mount.Project)
 	}
 	if err := chain.Verify(); err != nil {
 		return nil, fmt.Errorf("fsman: 指令链校验失败，拒绝记账：%w", err)
 	}
-	manager := &Manager{world: w, chain: chain}
+	manager := &Manager{world: w, chain: chain, mount: mount}
 	manager.cond = sync.NewCond(&manager.mu)
 	return manager, nil
 }
@@ -101,7 +116,8 @@ func (m *Manager) Run(ctx context.Context, script string) Reply {
 	start := time.Now()
 	reply := Reply{}
 	fail := func(err error, code int) Reply {
-		reply.Err = err
+		// 链/世界错误可能带宿主绝对路径；Reply 是给 agent 看的。
+		reply.Err = bash.HideHostRootWorld(m.world, err)
 		reply.Exit = code
 		reply.Wall = time.Since(start)
 		return reply
@@ -123,8 +139,8 @@ func (m *Manager) Run(ctx context.Context, script string) Reply {
 	m.barrier()
 	reply.Group = newGroup()
 
-	// 视角是调用级的：每次从世界根开始，cd 只活在这条脚本里。
-	cwd := ""
+	// 视角是调用级的：每次从挂载点开始，cd 只活在这条脚本里。
+	cwd := m.mount.Start()
 	var out strings.Builder
 	ok := true
 	for index, atom := range parsed.Atoms {
@@ -141,6 +157,8 @@ func (m *Manager) Run(ctx context.Context, script string) Reply {
 		result := m.runAtom(ctx, atom, reply.Group, info.Stage, cwd)
 		cwd = result.cwd
 		out.WriteString(result.text)
+		// 错误进 Reply/Atom 之前先去掉宿主路径：模型的可见面只有虚拟坐标。
+		result.err = bash.HideHostRootWorld(m.world, result.err)
 		info.Exit, info.Seq, info.Changed = result.exit, result.seq, result.changed
 		if result.err != nil {
 			info.Err = result.err.Error()
@@ -177,7 +195,7 @@ type atomResult struct {
 func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, group string, stage int, cwd string) atomResult {
 	if !atom.Write() {
 		m.rw.RLock()
-		text, exit, pairs, next, err := bash.Run(ctx, m.world, atom, cwd)
+		text, exit, pairs, next, err := bash.Run(ctx, m.world, atom, cwd, m.mount)
 		m.rw.RUnlock()
 		return atomResult{text: text, exit: exit, err: err, changed: changedPaths(pairs), cwd: next}
 	}
@@ -192,7 +210,7 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, group string, sta
 		m.finishWrite()
 		return atomResult{err: beginErr, cwd: cwd}
 	}
-	text, exit, pairs, next, err := bash.Run(ctx, m.world, atom, cwd)
+	text, exit, pairs, next, err := bash.Run(ctx, m.world, atom, cwd, m.mount)
 	var seq int64
 	var changed []string
 	if err == nil && len(pairs) > 0 {

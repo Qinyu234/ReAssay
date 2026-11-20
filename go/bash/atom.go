@@ -2,8 +2,9 @@ package bash
 
 // 原子执行：一个 Atom 要么是被拦截的指令，要么是白名单里的外部程序。
 //
-// cwd 是这次调用的视角（世界相对路径，空＝根）。它是**调用级**的：真 bash
-// 工具每次调用都是新进程，cd 不带到下一次。cd 自己会返回新的视角。
+// cwd 是这次调用的视角，永远是虚拟绝对路径（见 namespace.go）。它是
+// **调用级**的：真 bash 工具每次调用都是新进程，cd 不带到下一次。cd 自己
+// 会返回新的视角。
 //
 // 入链不在这里做。同一次工具调用拆出来的几个原子要共用一个 group，所以
 // 记账（顺序、分组、段号）归 FS manager。
@@ -11,7 +12,6 @@ package bash
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"reassay/world"
@@ -21,7 +21,10 @@ import (
 //
 // `!` 只动退出码；`( )` 的结束标记可能把视角退回进入时的位置。两者都不动
 // 逆元：要撤销的仍然是这一步实际写下的东西。
-func Run(ctx context.Context, w *world.World, atom Atom, cwd string) (string, int, []world.Pair, string, error) {
+//
+// mount 是必需的：没有「不挂载」的模式，路径一律按虚拟命名空间解析。
+// 调用方（fsman.New）负责保证它是合法挂载点。
+func Run(ctx context.Context, w *world.World, atom Atom, cwd string, mount Mount) (string, int, []world.Pair, string, error) {
 	if atom.leave != nil {
 		return leaveScope(atom, cwd)
 	}
@@ -30,7 +33,8 @@ func Run(ctx context.Context, w *world.World, atom Atom, cwd string) (string, in
 		entered.entered = true
 	}
 
-	text, exit, pairs, next, err := execute(ctx, w, atom, cwd)
+	text, exit, pairs, next, err := execute(ctx, w, atom, cwd, mount)
+	err = HideHostRootWorld(w, err)
 	if atom.negate && !errors.Is(err, ErrWorldMayBeDirty) {
 		ok := err == nil && exit == 0
 		if err != nil {
@@ -49,16 +53,22 @@ func Run(ctx context.Context, w *world.World, atom Atom, cwd string) (string, in
 }
 
 // execute 是 Run 的本体：分派到指令、外部程序或 cd。
-func execute(ctx context.Context, w *world.World, atom Atom, cwd string) (string, int, []world.Pair, string, error) {
+func execute(ctx context.Context, w *world.World, atom Atom, cwd string, mount Mount) (string, int, []world.Pair, string, error) {
 	if atom.Step != nil && atom.Step.kind == stepCd {
-		next, err := changeDir(w, atom.Step.path, cwd)
+		next, err := changeDir(w, mount, atom.Step.path, cwd)
 		return "", 0, nil, next, err
 	}
 	if atom.External != nil {
-		text, exit, pairs, err := runExternal(ctx, w, cwd, atom.External, atom.Env)
+		// 外部程序要有真实的运行目录。挂在根/账户层时那里没有字节，按 N1
+		// 报不存在；挂载点之下则把视角换回世界相对路径再跑。
+		layer, relative, ok := mount.Locate(cwd)
+		if !ok || layer != LayerTree {
+			return "", 1, nil, cwd, noSuch(cwd)
+		}
+		text, exit, pairs, err := runExternal(ctx, w, relative, atom.External, atom.Env)
 		return text, exit, pairs, cwd, err
 	}
-	out, pairs, err := exec(w, atom.Step, cwd)
+	out, pairs, err := exec(w, atom.Step, cwd, mount)
 	if err != nil {
 		return out, 1, pairs, cwd, err
 	}
@@ -118,17 +128,62 @@ func appendLine(text, extra string) string {
 }
 
 // changeDir 算出新视角。cd 到不存在的地方按 bash 的规矩报错，视角不动。
-func changeDir(w *world.World, path, cwd string) (string, error) {
-	next, err := cdStep(cwd, path)
-	if err != nil {
-		return cwd, err
+//
+// 视角是虚拟绝对路径：
+//   - 根与账户层是合成的，`cd` 进去总是成功；
+//   - 挂载点本身不读盘（世界打开时就存在）；
+//   - 挂载点之下问世界 IsDir；兄弟项目/宿主路径一律 ENOENT（N1）；
+//   - `..` 的夹取在虚拟根处完成，越过挂载点继续向上到账户层/根（N2）。
+//
+// 逐段走，而不是先折叠再检查：`cd nope/..` 在真 bash 里是失败（它先 chdir
+// 进 nope），先折叠会把它变成「成功的原地不动」。假装的 bash 也要在这一步
+// 上像 bash——否则 `cd x/..` 就成了探测目录是否存在的手法，而我们要的是
+// 「不存在」看起来就是不存在。
+func changeDir(w *world.World, mount Mount, path, cwd string) (string, error) {
+	// `cd` 不带参数回**项目根**，不是虚拟根：回到工作区才是这个动作在使用
+	// 里的意思；回 `/` 是一次无用的跳转，还会让人误以为根就是工作目录。
+	if path == "" {
+		return mount.Start(), nil
 	}
-	if next == "" {
-		return "", nil
+
+	current := cwd
+	if strings.HasPrefix(path, "/") {
+		current = "/"
 	}
-	isDir, err := w.IsDir(next)
-	if err != nil || !isDir {
-		return cwd, fmt.Errorf("cd: %s: no such directory", path)
+	for _, part := range strings.Split(path, "/") {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			current = parentOf(current)
+		default:
+			next := "/" + part
+			if current != "/" {
+				next = current + "/" + part
+			}
+			layer, relative, ok := mount.Locate(next)
+			if !ok {
+				return cwd, cdNoSuch(path)
+			}
+			if layer == LayerTree && relative != "" {
+				isDir, err := w.IsDir(relative)
+				if err != nil || !isDir {
+					return cwd, cdNoSuch(path)
+				}
+			}
+			current = next
+		}
 	}
-	return next, nil
+	return current, nil
+}
+
+// parentOf 是虚拟路径的上一级；`/` 的上一级还是 `/`（N2 的夹取）。
+func parentOf(virtual string) string {
+	if virtual == "/" || virtual == "" {
+		return "/"
+	}
+	if index := strings.LastIndex(virtual, "/"); index > 0 {
+		return virtual[:index]
+	}
+	return "/"
 }

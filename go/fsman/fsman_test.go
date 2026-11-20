@@ -7,8 +7,15 @@ import (
 	"sync"
 	"testing"
 
+	"reassay/bash"
 	"reassay/world"
 )
+
+// testMount 是测试里统一的挂载点。每个 manager 都必须挂载：没有「未挂载」
+// 兼容模式。
+func testMount() bash.Mount {
+	return bash.Mount{Owner: "alice", Project: "proj"}
+}
 
 func newManager(t *testing.T, files map[string]string) (*Manager, *world.World, *world.Chain) {
 	t.Helper()
@@ -25,7 +32,7 @@ func newManager(t *testing.T, files map[string]string) (*Manager, *world.World, 
 	if err != nil {
 		t.Fatalf("open chain: %v", err)
 	}
-	manager, err := New(w, chain)
+	manager, err := New(w, chain, testMount())
 	if err != nil {
 		t.Fatalf("new manager: %v", err)
 	}
@@ -39,6 +46,72 @@ func runScript(t *testing.T, m *Manager, script string) Reply {
 		t.Fatalf("run %q: %v", script, reply.Err)
 	}
 	return reply
+}
+
+func TestNewRejectsMissingOrInvalidMount(t *testing.T) {
+	w, err := world.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain, err := world.OpenChain(w.State())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []bash.Mount{
+		{},                              // 零值：没有人「不挂载」
+		{Owner: "alice"},                // 缺 project
+		{Project: "proj"},               // 缺 owner
+		{Owner: "alice", Project: ".."}, // ..
+		{Owner: "a/b", Project: "proj"}, // 路径分隔符
+	}
+	for _, mount := range cases {
+		manager, err := New(w, chain, mount)
+		if err == nil {
+			t.Errorf("mount %+v was accepted", mount)
+			continue
+		}
+		if manager != nil {
+			t.Errorf("mount %+v returned a manager alongside the error", mount)
+		}
+		for _, word := range []string{"owner", "project"} {
+			if !strings.Contains(err.Error(), word) {
+				t.Errorf("mount %+v error = %v, want it to mention %q", mount, err, word)
+			}
+		}
+	}
+}
+
+// pwd 是虚拟坐标，输出里不能出现宿主绝对路径的任何片段。
+func TestPwdIsVirtualAndDoesNotLeakHostRoot(t *testing.T) {
+	manager, w, _ := newManager(t, nil)
+	reply := runScript(t, manager, "pwd")
+	if want := testMount().Path() + "\n"; reply.Output != want {
+		t.Fatalf("pwd = %q, want %q", reply.Output, want)
+	}
+	if reply.Cwd != testMount().Path() {
+		t.Fatalf("cwd = %q, want %q", reply.Cwd, testMount().Path())
+	}
+	if strings.Contains(reply.Output, w.Root()) {
+		t.Fatalf("pwd leaked the host root %q: %q", w.Root(), reply.Output)
+	}
+	// 错误消息同样不能带宿主路径。
+	if failed := manager.Run(context.Background(), "cat nope.txt"); failed.Err == nil {
+		t.Fatal("cat of a missing file succeeded")
+	} else if strings.Contains(failed.Err.Error(), w.Root()) {
+		t.Fatalf("error leaked the host root: %v", failed.Err)
+	}
+}
+
+// 从挂载点 cd .. 到账户层，ls 只出项目名——兄弟项目和宿主目录都不该出现。
+func TestAccountLayerListsOnlyTheProject(t *testing.T) {
+	manager, _, _ := newManager(t, nil)
+	reply := runScript(t, manager, "cd .. && ls")
+	if reply.Cwd != "/alice" {
+		t.Fatalf("cwd = %q, want /alice", reply.Cwd)
+	}
+	if reply.Output != "proj/\n" {
+		t.Fatalf("ls at the account layer = %q, want %q", reply.Output, "proj/\n")
+	}
 }
 
 func TestAndStopsOnFailure(t *testing.T) {
@@ -111,15 +184,15 @@ func TestCdMakesPathsRelativeAndUndoUsesRoot(t *testing.T) {
 	if content, err := w.Read("sub/f.txt"); err != nil || content != "x\n" {
 		t.Fatalf("sub/f.txt = %q, %v", content, err)
 	}
-	if reply.Cwd != "sub" {
-		t.Fatalf("cwd = %q", reply.Cwd)
+	if reply.Cwd != "/alice/proj/sub" {
+		t.Fatalf("cwd = %q, want /alice/proj/sub", reply.Cwd)
 	}
-	// 视角是调用级的：下一次调用又从根开始，所以要再 cd 一次。
-	if got := runScript(t, manager, "cd sub && pwd").Output; !strings.HasSuffix(strings.TrimSpace(got), "sub") {
+	// 视角是调用级的：下一次调用又从挂载点开始，所以要再 cd 一次。
+	if got := runScript(t, manager, "cd sub && pwd").Output; got != "/alice/proj/sub\n" {
 		t.Fatalf("pwd = %q", got)
 	}
-	if got := strings.TrimSpace(runScript(t, manager, "pwd").Output); got != manager.world.Root() {
-		t.Fatalf("pwd without cd = %q, want %q", got, manager.world.Root())
+	if got := runScript(t, manager, "pwd").Output; got != "/alice/proj\n" {
+		t.Fatalf("pwd without cd = %q, want /alice/proj", got)
 	}
 	// 撤销不关心 cd 过哪里：链里的路径是根相对的。
 	if _, err := chain.Undo(w); err != nil {
@@ -130,11 +203,21 @@ func TestCdMakesPathsRelativeAndUndoUsesRoot(t *testing.T) {
 	}
 }
 
-func TestCdOutsideWorldIsRefused(t *testing.T) {
+func TestCdClampsAtVirtualRootAndRefusesOutside(t *testing.T) {
 	manager, _, _ := newManager(t, nil)
+	// 挂载点的 .. 是账户层，不是宿主目录。
 	reply := runScript(t, manager, "cd ..")
-	if reply.Cwd != "" {
-		t.Fatalf("cd .. at root should stay at root, cwd = %q", reply.Cwd)
+	if reply.Cwd != "/alice" {
+		t.Fatalf("cd .. at the mount point should reach /alice, cwd = %q", reply.Cwd)
+	}
+	// 到虚拟根后再 .. 夹在 /。
+	reply = runScript(t, manager, "cd / ; cd ..")
+	if reply.Cwd != "/" {
+		t.Fatalf("cd .. at the virtual root should stay at /, cwd = %q", reply.Cwd)
+	}
+	// 挂载点之外一律不存在。
+	if reply = manager.Run(context.Background(), "cd /etc"); reply.Err == nil {
+		t.Fatal("cd outside the mount was accepted")
 	}
 	if reply = manager.Run(context.Background(), "cd nope"); reply.Err == nil {
 		t.Fatal("cd to a missing directory was accepted")

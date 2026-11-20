@@ -79,7 +79,8 @@ func TestRedirectNeedsExistingParent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, exit, _, _, err := Run(context.Background(), w, script.Atoms[0], "")
+		mount := testMount()
+		_, exit, _, _, err := Run(context.Background(), w, script.Atoms[0], mount.Path(), mount)
 		if err == nil || err.Error() != "bash: a/b: No such file or directory" {
 			t.Fatalf("%s: err = %v", op, err)
 		}
@@ -95,6 +96,127 @@ func TestRedirectNeedsExistingParent(t *testing.T) {
 	}
 }
 
+// runOne 跑一条单命令脚本，返回退出码和入链的指令对。
+func runOne(t *testing.T, w *world.World, line string) (int, []world.Pair, error) {
+	t.Helper()
+	script, err := ParseScript(line)
+	if err != nil {
+		t.Fatalf("ParseScript(%q): %v", line, err)
+	}
+	if len(script.Atoms) != 1 {
+		t.Fatalf("%q parsed into %d atoms", line, len(script.Atoms))
+	}
+	_, exit, pairs, _, err := Run(context.Background(), w, script.Atoms[0], testMount().Path(), testMount())
+	return exit, pairs, err
+}
+
+// touch 和真 bash 一样：父目录不在就报错，不能悄悄建出 a/（目录不入链）。
+func TestTouchNeedsExistingParent(t *testing.T) {
+	w, err := world.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exit, pairs, err := runOne(t, w, "touch a/b")
+	if err == nil {
+		t.Fatal("touch 在父目录缺失时成功了")
+	}
+	if exit != 1 {
+		t.Fatalf("exit = %d, want 1", exit)
+	}
+	if len(pairs) != 0 {
+		t.Fatalf("失败的命令不该产生指令：%v", pairs)
+	}
+	if isDir, _ := w.IsDir("a"); isDir {
+		t.Fatal("touch 建出了父目录 a/")
+	}
+	if files, _ := w.List(); len(files) != 0 {
+		t.Fatalf("世界多出了东西：%v", files)
+	}
+}
+
+// cp 的目标父目录不在时同样报错，不能靠 WriteBytes 悄悄建目录。
+func TestCpNeedsExistingParent(t *testing.T) {
+	w, err := world.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.WriteBytes("src", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	exit, pairs, err := runOne(t, w, "cp src a/dst")
+	if err == nil {
+		t.Fatal("cp 在目标父目录缺失时成功了")
+	}
+	if exit != 1 {
+		t.Fatalf("exit = %d, want 1", exit)
+	}
+	if len(pairs) != 0 {
+		t.Fatalf("失败的命令不该产生指令：%v", pairs)
+	}
+	if isDir, _ := w.IsDir("a"); isDir {
+		t.Fatal("cp 建出了父目录 a/")
+	}
+	if files, _ := w.List(); len(files) != 1 || files[0] != "src" {
+		t.Fatalf("世界被动过：%v", files)
+	}
+}
+
+// mv 由 world.Rename 拦：目标父目录缺失时报错且不建目录。
+func TestMvNeedsExistingParent(t *testing.T) {
+	w, err := world.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.WriteBytes("src", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	exit, pairs, err := runOne(t, w, "mv src a/dst")
+	if err == nil {
+		t.Fatal("mv 在目标父目录缺失时成功了")
+	}
+	if exit != 1 {
+		t.Fatalf("exit = %d, want 1", exit)
+	}
+	if len(pairs) != 0 {
+		t.Fatalf("失败的命令不该产生指令：%v", pairs)
+	}
+	if isDir, _ := w.IsDir("a"); isDir {
+		t.Fatal("mv 建出了父目录 a/")
+	}
+	if files, _ := w.List(); len(files) != 1 || files[0] != "src" {
+		t.Fatalf("世界被动过：%v", files)
+	}
+}
+
+// 父目录存在时，touch/cp/mv 三例仍然成功，别把功能一起改没了。
+func TestWriteVerbsSucceedWithExistingParent(t *testing.T) {
+	w, err := world.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.CreateDir("a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.WriteBytes("src", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"touch a/b", "cp src a/dst", "mv src a/moved"} {
+		exit, pairs, err := runOne(t, w, line)
+		if err != nil || exit != 0 {
+			t.Fatalf("%s: exit = %d, err = %v", line, exit, err)
+		}
+		if len(pairs) != 1 {
+			t.Fatalf("%s: pairs = %v", line, pairs)
+		}
+	}
+	if files, _ := w.List(); !reflect.DeepEqual(files, []string{"a/b", "a/dst", "a/moved"}) {
+		t.Fatalf("list = %v", files)
+	}
+	if content, err := w.Read("a/dst"); err != nil || content != "x" {
+		t.Fatalf("a/dst = %q, %v", content, err)
+	}
+}
+
 // 先 mkdir -p，再往子目录写就成功。
 func TestRedirectAfterMkdirP(t *testing.T) {
 	w, err := world.Open(t.TempDir())
@@ -105,9 +227,10 @@ func TestRedirectAfterMkdirP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cwd := ""
+	mount := testMount()
+	cwd := mount.Path()
 	for _, atom := range script.Atoms {
-		_, exit, _, next, err := Run(context.Background(), w, atom, cwd)
+		_, exit, _, next, err := Run(context.Background(), w, atom, cwd, mount)
 		if err != nil {
 			t.Fatalf("%s: %v", atom.Text, err)
 		}

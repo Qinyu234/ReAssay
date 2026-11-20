@@ -6,7 +6,6 @@ package bash
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,19 +15,30 @@ import (
 
 // exec 执行一个 step，返回给模型看的输出，以及要入链的指令对。
 //
-// cwd 是这次调用的视角（世界相对路径，空＝根）。路径在这一层加前缀，
-// 指令里落下的永远是根相对路径：撤销时不知道 cd 过哪里，按视角算会打错地方。
-func exec(w *world.World, s *step, cwd string) (string, []world.Pair, error) {
+// cwd 是这次调用的视角，永远是**虚拟绝对路径**（`/`、`/<注册名>`、
+// `/<注册名>/<项目名>/…`）。
+//
+// 路径在这一层从虚拟坐标翻成世界相对坐标；指令里落下的永远是世界相对
+// 路径：撤销时不知道 cd 过哪里，按视角算会打错地方（N4）。
+func exec(w *world.World, s *step, cwd string, mount Mount) (string, []world.Pair, error) {
 	// 报错要用用户写的路径，不是加了视角前缀的。
 	shownRedirect := s.redirect
-	s = s.inBase(cwd)
+	shownPath := s.path
+	shownDst := s.dst
 
 	// 重定向：先把左边当 stdout 跑出来，再落成一条写指令。
+	//
+	// 目标路径只在这里转换一次，左边命令按**未转换**的 step 递归——它自己
+	// 会在入口转换。先给整条 step 加前缀再递归会把前缀加两遍。
 	if s.redirect != "" {
+		target, err := mount.Relative(cwd, s.redirect, shownRedirect)
+		if err != nil {
+			return "", nil, err
+		}
 		inner := *s
 		inner.redirect = ""
 		inner.appendTo = false
-		text, pairs, err := exec(w, &inner, cwd)
+		text, pairs, err := exec(w, &inner, cwd, mount)
 		if err != nil {
 			return "", nil, err
 		}
@@ -36,15 +46,26 @@ func exec(w *world.World, s *step, cwd string) (string, []world.Pair, error) {
 			return "", nil, errors.New("redirect needs a stdout command")
 		}
 		// 父目录不在就失败：真 bash 不会替 `>` 建目录（write 工具才会）。
-		if err := checkRedirectParent(w, s.redirect, shownRedirect); err != nil {
+		if err := checkRedirectParent(w, target, shownRedirect); err != nil {
 			return "", nil, err
 		}
-		pair, err := writePair(w, s.redirect, []byte(text), s.appendTo)
+		pair, err := writePair(w, target, []byte(text), s.appendTo)
 		if err != nil {
 			return "", nil, err
 		}
 		return "", []world.Pair{pair}, nil
 	}
+
+	// 根与账户层只支持 cd / ls / pwd：这里把 ls 单独接住，其余命令的
+	// 路径在 mountStep 里转换；落到合成层就是 ENOENT。
+	if s.kind == stepLs {
+		return lsStepMounted(w, s, cwd, mount, shownPath)
+	}
+	converted, err := mountStep(mount, s, cwd, shownPath, shownDst)
+	if err != nil {
+		return "", nil, err
+	}
+	s = converted
 
 	switch s.kind {
 	case stepEcho:
@@ -64,9 +85,11 @@ func exec(w *world.World, s *step, cwd string) (string, []world.Pair, error) {
 	case stepDiff:
 		return diffStep(w, s.src, s.dst)
 	case stepPwd:
-		return filepath.Join(w.Root(), filepath.FromSlash(cwd)) + "\n", nil, nil
+		// pwd 给 agent 的是虚拟坐标（N5）。没有退回宿主绝对路径的分支：
+		// 那是兼容模式，也是硬泄漏。
+		return cwd + "\n", nil, nil
 	case stepPipe:
-		return pipeStep(w, s, cwd)
+		return pipeStep(w, s, cwd, mount)
 	case stepTouch:
 		exists, err := w.ExistsFile(s.path)
 		if err != nil {
@@ -75,15 +98,25 @@ func exec(w *world.World, s *step, cwd string) (string, []world.Pair, error) {
 		if exists {
 			return "", nil, nil
 		}
+		// touch 和真 bash 一样要求父目录已存在；writePair 底下是 WriteBytes，
+		// 它按需建父目录（工具面有意保留），不拦就会悄悄多出目录且不入链。
+		if err := checkRedirectParent(w, s.path, shownPath); err != nil {
+			return "", nil, err
+		}
 		pair, err := writePair(w, s.path, nil, false)
 		return "", onePair(pair), err
 	case stepRm:
 		pair, err := applyPair(w, world.Op{Kind: world.KindRm, Path: s.path})
 		return "", onePair(pair), err
 	case stepCp:
+		// cp 的目标也是走 WriteBytes 落盘的，同样得先要求父目录存在。
+		if err := checkRedirectParent(w, s.dst, shownDst); err != nil {
+			return "", nil, err
+		}
 		pair, err := applyPair(w, world.Op{Kind: world.KindCp, Src: s.src, Dst: s.dst})
 		return "", onePair(pair), err
 	case stepMv:
+		// mv 的父目录检查由 world.Rename 负责，不在这里重复。
 		pair, err := applyPair(w, world.Op{Kind: world.KindMv, Src: s.src, Dst: s.dst})
 		return "", onePair(pair), err
 	case stepRmdir:
@@ -103,67 +136,108 @@ func exec(w *world.World, s *step, cwd string) (string, []world.Pair, error) {
 	return "", nil, fmt.Errorf("unregistered step kind %d", s.kind)
 }
 
-// inBase 给这一步的每个路径加上视角前缀。
+// mountStep 把一步里的每个路径从虚拟坐标翻成世界相对坐标。
 //
-// 空路径不动：`ls`/`find` 不带路径看的是当前目录，这个默认值在下面补上。
-func (s *step) inBase(base string) *step {
-	if base == "" {
-		return s
-	}
-	prefixed := func(path string) string {
-		if path == "" {
-			return ""
-		}
-		return base + "/" + path
-	}
+// 只有挂载点之下有字节；落在根层、账户层或挂载点之外的路径一律 ENOENT。
+// 重定向目标不在这里处理：exec 在递归之前单独转换它，避免给左边的命令
+// 加两遍前缀。
+func mountStep(m Mount, s *step, cwd, shownPath, shownDst string) (*step, error) {
 	clone := *s
-	clone.path = prefixed(s.path)
-	clone.paths = make([]string, len(s.paths))
-	for index, path := range s.paths {
-		clone.paths[index] = prefixed(path)
+	convert := func(path string) (string, error) {
+		return m.Relative(cwd, path, path)
 	}
-	clone.src = prefixed(s.src)
-	clone.dst = prefixed(s.dst)
-	clone.redirect = prefixed(s.redirect)
-	clone.glob = prefixed(s.glob)
-	if s.path == "" {
-		switch s.kind {
-		case stepLs, stepFind:
-			clone.path = base
+
+	switch s.kind {
+	case stepEcho, stepPwd:
+		// 没有路径参数。echo 的写目标由 exec 的重定向分支处理。
+		return &clone, nil
+	case stepCat:
+		clone.paths = make([]string, len(s.paths))
+		for index, path := range s.paths {
+			relative, err := convert(path)
+			if err != nil {
+				return nil, err
+			}
+			clone.paths[index] = relative
 		}
+	case stepGrep:
+		// grep 没有路径参数，只有一个 glob。空 glob 表示扫全世界：从合成层
+		// 发这种读命令没有可读的目录，按 N1 报不存在。
+		layer, _, ok := m.Locate(cwd)
+		if !ok {
+			return nil, noSuch(cwd)
+		}
+		if s.glob == "" {
+			if layer != LayerTree {
+				return nil, noSuch(cwd)
+			}
+		} else {
+			glob, err := m.Glob(cwd, s.glob)
+			if err != nil {
+				return nil, err
+			}
+			clone.glob = glob
+		}
+	case stepHead, stepWc, stepTouch, stepRm, stepRmdir, stepMkdir, stepSed:
+		relative, err := m.Relative(cwd, s.path, shownPath)
+		if err != nil {
+			return nil, err
+		}
+		clone.path = relative
+	case stepFind:
+		// find 的 glob 是 -name 的模式（不是路径），不能当路径加前缀。
+		relative, err := m.Relative(cwd, s.path, shownPath)
+		if err != nil {
+			return nil, err
+		}
+		clone.path = relative
+	case stepDiff:
+		left, err := m.Relative(cwd, s.src, s.src)
+		if err != nil {
+			return nil, err
+		}
+		right, err := m.Relative(cwd, s.dst, shownDst)
+		if err != nil {
+			return nil, err
+		}
+		clone.src, clone.dst = left, right
+	case stepCp, stepMv:
+		src, err := m.Relative(cwd, s.src, s.src)
+		if err != nil {
+			return nil, err
+		}
+		dst, err := m.Relative(cwd, s.dst, shownDst)
+		if err != nil {
+			return nil, err
+		}
+		clone.src, clone.dst = src, dst
+	case stepPipe:
+		// 管道的左端与各段过滤器由 pipeStep 递归转换，这里不碰。
+		return &clone, nil
 	}
-	return &clone
+	return &clone, nil
 }
 
-// cdStep 换视角。根永远不动：`cd ..` 到根就停在根，和 bash 在 / 上一样。
-//
-// 视角是**调用级**的：真 bash 工具每次调用都是新进程，cd 不带到下一次。
-func cdStep(cwd, path string) (string, error) {
-	base := cwd
-	if path == "" || path == "/" {
-		return "", nil
-	}
-	for _, part := range strings.Split(path, "/") {
-		switch part {
-		case "", ".":
-		case "..":
-			if index := strings.LastIndex(base, "/"); index >= 0 {
-				base = base[:index]
-			} else {
-				base = ""
-			}
-		default:
-			if !world.ValidSegment(part) {
-				return cwd, fmt.Errorf("cd: %s: no such directory", path)
-			}
-			if base == "" {
-				base = part
-			} else {
-				base += "/" + part
-			}
+// lsStepMounted 列目录。根与账户层是合成的：只回一个名字。
+func lsStepMounted(w *world.World, s *step, cwd string, mount Mount, shown string) (string, []world.Pair, error) {
+	arg := s.path
+	if arg == "" {
+		arg = cwd
+		if shown == "" {
+			shown = cwd
 		}
 	}
-	return base, nil
+	layer, relative, ok := mount.Locate(mount.Resolve(cwd, arg))
+	if !ok {
+		return "", nil, noSuch(shown)
+	}
+	switch layer {
+	case LayerRoot:
+		return mount.Owner + "/\n", nil, nil
+	case LayerAccount:
+		return mount.Project + "/\n", nil, nil
+	}
+	return lsStep(w, relative)
 }
 
 func onePair(pair world.Pair) []world.Pair {
@@ -445,9 +519,9 @@ func diffStep(w *world.World, left, right string) (string, []world.Pair, error) 
 	return strings.Join(out, "\n") + "\n", nil, nil
 }
 
-// pipeStep 先跑左端，再把每段过滤器接上。左端自己加视角前缀。
-func pipeStep(w *world.World, s *step, cwd string) (string, []world.Pair, error) {
-	text, pairs, err := exec(w, s.inner, cwd)
+// pipeStep 先跑左端，再把每段过滤器接上。左端自己转换视角。
+func pipeStep(w *world.World, s *step, cwd string, mount Mount) (string, []world.Pair, error) {
+	text, pairs, err := exec(w, s.inner, cwd, mount)
 	if err != nil {
 		return "", nil, err
 	}
