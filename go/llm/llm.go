@@ -56,6 +56,10 @@ type Response struct {
 	// Model 是厂商回报的模型名。它可能和请求里的不同（例如 Anthropic 兼容端点会改写），
 	// 所以以回应为准，不以请求为准。
 	Model string
+	// TTFT 是首 token 到达的耗时。0 表示没测到（非流式，或这个 wire 没实现流式）。
+	//
+	// 它必须由流算出来：不读第一个 token，就不知道它是什么时候到的。
+	TTFT time.Duration
 	// Raw 是原始回应体。解码只挑自己认识的字段，剩下的信息在 Raw 里，
 	// 需要时（字段对不上、想加新字段）用它，而不是再猜一遍文档。
 	Raw []byte
@@ -137,40 +141,62 @@ func (c *Client) key(provider string, v Vendor) (string, error) {
 	return k, nil
 }
 
-// Call 打一次请求。
+// Call 打一次请求，等完整回应。
 //
 // Provider 可以是 Vendors 里的名字，也可以直接是一个 http(s) 地址
 // （此时 wire 用 openai-chat，鉴权用 bearer）——自建 vLLM、one-api 之类的网关常见。
 func Call(ctx context.Context, c *Client, req Request) (*Response, error) {
+	v, httpReq, err := prepare(ctx, c, req, false)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := exchange(httpReq, httpClient(c), req.Provider)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := decode(v.Wire, raw)
+	if err != nil {
+		return nil, err
+	}
+	reply.Raw = raw
+	return reply, nil
+}
+
+// prepare 把一次调用变成可以发出去的 http 请求。Call 和 Stream 共用它，
+// 差别只有一个：要不要在 body 里要流。
+func prepare(ctx context.Context, c *Client, req Request, stream bool) (Vendor, *http.Request, error) {
 	if c == nil {
 		c = NewClient()
 	}
 	if req.Model == "" {
-		return nil, fmt.Errorf("没有 model")
+		return Vendor{}, nil, fmt.Errorf("没有 model")
 	}
 	if len(req.Messages) == 0 && req.System == "" {
-		return nil, fmt.Errorf("没有消息可发")
+		return Vendor{}, nil, fmt.Errorf("没有消息可发")
 	}
 
 	v, err := resolve(req.Provider)
 	if err != nil {
-		return nil, err
+		return Vendor{}, nil, err
 	}
-	body, path, err := encode(v.Wire, req)
+	body, path, err := encode(v.Wire, req, stream)
 	if err != nil {
-		return nil, err
+		return Vendor{}, nil, err
 	}
 
 	url := strings.TrimRight(v.BaseURL, "/") + path
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return Vendor{}, nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	if stream {
+		httpReq.Header.Set("Accept", "text/event-stream")
+	}
 
 	key, err := c.key(req.Provider, v)
 	if err != nil {
-		return nil, err
+		return Vendor{}, nil, err
 	}
 	switch v.Auth {
 	case authBearer:
@@ -181,10 +207,21 @@ func Call(ctx context.Context, c *Client, req Request) (*Response, error) {
 	case authGoogle:
 		httpReq.Header.Set("x-goog-api-key", key)
 	default:
-		return nil, fmt.Errorf("未知的鉴权方式 %q", v.Auth)
+		return Vendor{}, nil, fmt.Errorf("未知的鉴权方式 %q", v.Auth)
 	}
+	return v, httpReq, nil
+}
 
-	resp, err := c.httpClient().Do(httpReq)
+func httpClient(c *Client) *http.Client {
+	if c == nil {
+		return http.DefaultClient
+	}
+	return c.httpClient()
+}
+
+// exchange 发出去，把整个 body 读回来。非 2xx 一律当错误，并把厂商原话带上。
+func exchange(httpReq *http.Request, hc *http.Client, provider string) ([]byte, error) {
+	resp, err := hc.Do(httpReq)
 	if err != nil {
 		return nil, err
 	}
@@ -195,14 +232,9 @@ func Call(ctx context.Context, c *Client, req Request) (*Response, error) {
 		return nil, err
 	}
 	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("%s %s: %s", req.Provider, resp.Status, snippet(raw))
+		return nil, fmt.Errorf("%s %s: %s", provider, resp.Status, snippet(raw))
 	}
-	reply, err := decode(v.Wire, raw)
-	if err != nil {
-		return nil, err
-	}
-	reply.Raw = raw
-	return reply, nil
+	return raw, nil
 }
 
 func resolve(provider string) (Vendor, error) {

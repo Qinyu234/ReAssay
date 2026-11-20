@@ -22,10 +22,8 @@ import (
 	"time"
 
 	"reassay/llm"
+	"reassay/store"
 )
-
-// projectRoot 是 .env 所在目录；日志也放这儿。
-var projectRoot string
 
 func main() {
 	providerFlag := flag.String("provider", "", "厂商名，或 http(s) 地址（按 OpenAI 形状发）；默认 openai")
@@ -33,11 +31,11 @@ func main() {
 	system := flag.String("system", "", "system 提示，只作用于这一次调用，不写进日志")
 	maxTokens := flag.Int("max", 0, "最大输出 token，0 = 交给厂商默认")
 	temperature := flag.Float64("temp", -1, "采样温度，负数 = 不传")
-	raw := flag.Bool("raw", false, "把厂商原始回应打到 stderr")
+	stream := flag.Bool("stream", true, "流式接收（只有 openai 形状支持；关掉就等整段）")
+	raw := flag.Bool("raw", false, "把厂商原始回应打到 stderr（仅非流式）")
 	flag.Parse()
 
-	// .env 从当前目录往上找第一个；已经在环境变量里的值优先。
-	loadDotEnv()
+	root := loadDotEnv()
 
 	provider := firstNonEmpty(*providerFlag, os.Getenv("LLM_PROVIDER"), "openai")
 	model := firstNonEmpty(*modelFlag, os.Getenv("LLM_MODEL"))
@@ -54,50 +52,79 @@ func main() {
 		fail("没有消息内容")
 	}
 
-	path, err := eventsPath()
-	if err != nil {
-		fail(err.Error())
-	}
-	events, err := loadEvents(path)
+	path := store.Path(root)
+	events, err := store.Load(path)
 	if err != nil {
 		fail(err.Error())
 	}
 
-	session, history := currentSession(events, provider, model)
+	session, history := store.Current(events, provider, model)
 	req := llm.Request{
 		Provider:  provider,
 		Model:     model,
 		System:    *system,
-		Messages:  append(history, llm.Message{Role: "user", Text: text}),
 		MaxTokens: *maxTokens,
 	}
 	if *temperature >= 0 {
 		req.Temperature = temperature
 	}
+	for _, ev := range history {
+		req.Messages = append(req.Messages, llm.Message{Role: ev.Role, Text: ev.Content})
+	}
+	req.Messages = append(req.Messages, llm.Message{Role: "user", Text: text})
 
+	client := llm.NewClient()
 	start := time.Now()
-	resp, err := llm.Call(context.Background(), llm.NewClient(), req)
+
+	var resp *llm.Response
+	if *stream {
+		resp, err = llm.Stream(context.Background(), client, req, func(d string) {
+			fmt.Print(d)
+		})
+		if err == nil {
+			fmt.Println()
+		}
+	} else {
+		resp, err = llm.Call(context.Background(), client, req)
+		if err == nil {
+			fmt.Println(resp.Text)
+		}
+	}
 	elapsed := time.Since(start)
 	if err != nil {
+		// 流到一半失败时，前面已经打出去的片段收不回来了。
+		// 日志不写：半截回答比没有回答更坏。
 		fail(err.Error())
 	}
 
 	now := time.Now()
-	if err := appendEvents(path,
-		Event{Session: session, Provider: provider, Model: model, Role: "user", Content: text, At: now},
-		Event{Session: session, Provider: provider, Model: model, Role: "assistant", Content: resp.Text, At: now},
-	); err != nil {
+	if err := store.Append(path,
+		store.Event{Session: session, Provider: provider, Model: model, Role: "user", Content: text, At: now},
+		store.Event{Session: session, Provider: provider, Model: model, Role: "assistant", Content: resp.Text, At: now,
+			Ms:     int(elapsed.Milliseconds()),
+			TTFTMs: int(resp.TTFT.Milliseconds()),
+			Input:  int(resp.Usage.Input),
+			Cached: int(resp.Usage.CacheRead),
+			Output: int(resp.Usage.Output),
+		}); err != nil {
 		fail("回答拿到了，但写日志失败：" + err.Error())
 	}
 
-	fmt.Println(resp.Text)
-	if *raw {
+	if *raw && len(resp.Raw) > 0 {
 		fmt.Fprintf(os.Stderr, "%s\n", resp.Raw)
 	}
-	fmt.Fprintf(os.Stderr, "— %s [%s] | 输入 %d（命中 %d）输出 %d | %.2fs | %.0f tok/s\n",
+	fmt.Fprintf(os.Stderr, "— %s [%s] | 输入 %d（命中 %d）输出 %d | TTFT %s | 总 %s | %.0f tok/s\n",
 		resp.Model, session,
 		resp.Usage.Input, resp.Usage.CacheRead, resp.Usage.Output,
-		elapsed.Seconds(), tokPerSec(resp.Usage.Output, elapsed))
+		ms(resp.TTFT), ms(elapsed), tokPerSec(resp.Usage.Output, elapsed))
+}
+
+// ms 打印耗时；0 表示没测到，不打印成 0s 骗人。
+func ms(d time.Duration) string {
+	if d <= 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%dms", d.Milliseconds())
 }
 
 func tokPerSec(tokens int, d time.Duration) float64 {
@@ -147,31 +174,21 @@ func isFile(p string) bool {
 	return err == nil && !st.IsDir()
 }
 
-// loadDotEnv 从当前目录往上找第一个 .env，把里面的变量塞进环境。
+// loadDotEnv 把项目根 .env 里的变量塞进环境，返回项目根。
 //
 // 只做最基本的 KEY=VALUE：不展开变量、不处理 export 前缀。
 // 已经在环境里的值不覆盖——临时覆盖只能从命令行来。
-func loadDotEnv() {
+func loadDotEnv() string {
 	dir, err := os.Getwd()
 	if err != nil {
-		return
+		return ""
 	}
-	for {
-		if b, err := os.ReadFile(filepath.Join(dir, ".env")); err == nil {
-			projectRoot = dir
-			applyDotEnv(string(b))
-			return
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return
-		}
-		dir = parent
+	root := store.Root(dir)
+	b, err := os.ReadFile(filepath.Join(root, ".env"))
+	if err != nil {
+		return root
 	}
-}
-
-func applyDotEnv(text string) {
-	sc := bufio.NewScanner(strings.NewReader(text))
+	sc := bufio.NewScanner(strings.NewReader(string(b)))
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -188,4 +205,5 @@ func applyDotEnv(text string) {
 		}
 		os.Setenv(k, v)
 	}
+	return root
 }

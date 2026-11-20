@@ -1,0 +1,128 @@
+// Command msglog 看历史：列出各段会话，或者看某一段的全文。
+//
+//	msglog            列出所有会话
+//	msglog s3         看 s3 的全文
+//
+// msg 只负责追加，看是另一个命令——两件事不该共用一个入口。
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"reassay/store"
+)
+
+func main() {
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "用法: msglog [会话名]")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+
+	root := store.Root("")
+	path := store.Path(root)
+	events, err := store.Load(path)
+	if err != nil {
+		fail(err.Error())
+	}
+	if len(events) == 0 {
+		fmt.Fprintln(os.Stderr, "还没有任何记录："+path)
+		return
+	}
+
+	if flag.NArg() == 1 {
+		show(events, flag.Arg(0))
+		return
+	}
+	if flag.NArg() > 1 {
+		fail("最多给一个会话名")
+	}
+	list(events)
+}
+
+func list(events []store.Event) {
+	sums := store.Summaries(events)
+	fmt.Printf("%-8s %-34s %5s %8s %8s %7s %8s %8s\n",
+		"会话", "provider/model", "轮数", "输入", "命中", "输出", "TTFT", "总耗时")
+	var totalIn, totalCached, totalOut, turns int
+	for _, s := range sums {
+		fmt.Printf("%-8s %-34s %5d %8d %8d %7d %8s %8s\n",
+			s.Session, s.Provider+"/"+s.Model, s.Turns,
+			s.Input, s.Cached, s.Output,
+			dur(s.AvgTTFT()), dur(s.AvgMs()))
+		totalIn += s.Input
+		totalCached += s.Cached
+		totalOut += s.Output
+		turns += s.Turns
+	}
+	fmt.Printf("\n%d 段会话，%d 轮，输入 %d（命中 %d，%.0f%%），输出 %d\n",
+		len(sums), turns, totalIn, totalCached, pct(totalCached, totalIn), totalOut)
+}
+
+func show(events []store.Event, session string) {
+	evs, err := store.Find(events, session)
+	if err != nil {
+		fail(err.Error())
+	}
+
+	var turns int
+	var in, cached, out int
+	var ttft, ms int
+	for _, ev := range evs {
+		if ev.Role == "assistant" {
+			turns++
+			in += ev.Input
+			cached += ev.Cached
+			out += ev.Output
+			ttft += ev.TTFTMs
+			ms += ev.Ms
+		}
+	}
+	first := evs[0]
+	fmt.Printf("[%s] %s/%s\n", session, first.Provider, first.Model)
+	fmt.Printf("%d 轮 | 输入 %d（命中 %d）输出 %d | %s → %s\n\n",
+		turns, in, cached, out,
+		first.At.Local().Format("01-02 15:04"), evs[len(evs)-1].At.Local().Format("15:04"))
+
+	for i, ev := range evs {
+		fmt.Printf("%s: %s\n", ev.Role, ev.Content)
+		// 每轮回答后面跟一条该轮的测量值，不然只有汇总看不出哪一轮慢。
+		if ev.Role == "assistant" {
+			fmt.Printf("   ↳ TTFT %s | 总 %s | 输入 %d（命中 %d）输出 %d\n",
+				dur(time.Duration(ev.TTFTMs)*time.Millisecond), dur(time.Duration(ev.Ms)*time.Millisecond),
+				ev.Input, ev.Cached, ev.Output)
+		}
+		if i < len(evs)-1 {
+			fmt.Println()
+		}
+	}
+}
+
+// dur 把时长印成人看的。0 表示没测到，印成 — 而不是 0s。
+func dur(d time.Duration) string {
+	if d <= 0 {
+		return "—"
+	}
+	if d < time.Second {
+		return fmt.Sprintf("%dms", d.Milliseconds())
+	}
+	return fmt.Sprintf("%.2fs", d.Seconds())
+}
+
+func pct(part, whole int) float64 {
+	if whole == 0 {
+		return 0
+	}
+	return float64(part) / float64(whole) * 100
+}
+
+func fail(msg string) {
+	fmt.Fprintln(os.Stderr, "msglog: "+msg)
+	os.Exit(1)
+}
+
+var _ = strings.TrimSpace

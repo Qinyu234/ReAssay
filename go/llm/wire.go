@@ -8,11 +8,11 @@ import (
 
 // 四种 wire 的编解码。这是整个包里唯一必须逐字段对着文档写的地方。
 
-// encode 返回请求体和路径。
-func encode(w Wire, req Request) (body []byte, path string, err error) {
+// encode 返回请求体和路径。stream 只有 openai-chat 认，其余忽略。
+func encode(w Wire, req Request, stream bool) (body []byte, path string, err error) {
 	switch w {
 	case OpenAIChat:
-		return encodeOpenAIChat(req)
+		return encodeOpenAIChat(req, stream)
 	case OpenAIResponses:
 		return encodeOpenAIResponses(req)
 	case Anthropic:
@@ -45,6 +45,15 @@ type openAIChatBody struct {
 	Messages    []chatMessage `json:"messages"`
 	MaxTokens   int           `json:"max_tokens,omitempty"`
 	Temperature *float64      `json:"temperature,omitempty"`
+	// 流式只在 openai-chat 上实现：这是唯一一把 key 就能实测的形状，
+	// 另外三种写完没法验，就不写。
+	Stream        bool           `json:"stream,omitempty"`
+	StreamOptions *streamOptions `json:"stream_options,omitempty"`
+}
+
+type streamOptions struct {
+	// 不加这个，最后一帧里没有 usage，token 数就只能靠估算。
+	IncludeUsage bool `json:"include_usage"`
 }
 
 type chatMessage struct {
@@ -52,7 +61,7 @@ type chatMessage struct {
 	Content string `json:"content"`
 }
 
-func encodeOpenAIChat(req Request) ([]byte, string, error) {
+func encodeOpenAIChat(req Request, stream bool) ([]byte, string, error) {
 	msgs := make([]chatMessage, 0, len(req.Messages)+1)
 	if req.System != "" {
 		msgs = append(msgs, chatMessage{Role: "system", Content: req.System})
@@ -60,13 +69,46 @@ func encodeOpenAIChat(req Request) ([]byte, string, error) {
 	for _, m := range req.Messages {
 		msgs = append(msgs, chatMessage{Role: m.Role, Content: m.Text})
 	}
-	body, err := marshal(openAIChatBody{
+	b := openAIChatBody{
 		Model:       req.Model,
 		Messages:    msgs,
 		MaxTokens:   req.MaxTokens,
 		Temperature: req.Temperature,
-	})
+	}
+	if stream {
+		b.Stream = true
+		b.StreamOptions = &streamOptions{IncludeUsage: true}
+	}
+	body, err := marshal(b)
 	return body, "/chat/completions", err
+}
+
+// openAIChatUsage 是三家「OpenAI 兼容」的用量字段并集。
+//
+// DeepSeek 不用 prompt_tokens_details：它在 usage 顶层另给两个字段。
+// 只认前者的话，DeepSeek 的命中会永远显示 0——「看着没命中」和「真没命中」
+// 分不开，这是最坏的一种错。
+type openAIChatUsage struct {
+	PromptTokens        int `json:"prompt_tokens"`
+	CompletionTokens    int `json:"completion_tokens"`
+	PromptTokensDetails struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens"`
+	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens"`
+}
+
+func (u openAIChatUsage) cached() int {
+	if u.PromptCacheHitTokens > u.PromptTokensDetails.CachedTokens {
+		return u.PromptCacheHitTokens
+	}
+	return u.PromptTokensDetails.CachedTokens
+}
+
+// usage 把「input 含缓存」换算成「input 不含缓存」。
+func (u openAIChatUsage) usage() Usage {
+	cached := u.cached()
+	return Usage{Input: u.PromptTokens - cached, CacheRead: cached, Output: u.CompletionTokens}
 }
 
 type openAIChatReply struct {
@@ -76,18 +118,7 @@ type openAIChatReply struct {
 			Content string `json:"content"`
 		} `json:"message"`
 	} `json:"choices"`
-	Usage struct {
-		PromptTokens        int `json:"prompt_tokens"`
-		CompletionTokens    int `json:"completion_tokens"`
-		PromptTokensDetails struct {
-			CachedTokens int `json:"cached_tokens"`
-		} `json:"prompt_tokens_details"`
-		// DeepSeek 不用 prompt_tokens_details：它在 usage 顶层另给两个字段。
-		// 只认前者的话，DeepSeek 的命中会永远显示 0——「看着没命中」和
-		// 「真没命中」分不开，这是最坏的一种错。
-		PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens"`
-		PromptCacheMissTokens int `json:"prompt_cache_miss_tokens"`
-	} `json:"usage"`
+	Usage openAIChatUsage `json:"usage"`
 }
 
 func decodeOpenAIChat(raw []byte) (*Response, error) {
@@ -98,19 +129,11 @@ func decodeOpenAIChat(raw []byte) (*Response, error) {
 	if len(r.Choices) == 0 {
 		return nil, fmt.Errorf("回应里没有 choices：%s", snippet(raw))
 	}
-	cached := r.Usage.PromptTokensDetails.CachedTokens
-	if r.Usage.PromptCacheHitTokens > cached {
-		cached = r.Usage.PromptCacheHitTokens
-	}
 	return &Response{
 		Text:  r.Choices[0].Message.Content,
 		Model: r.Model,
 		// OpenAI 的 prompt_tokens 含缓存命中，减掉才是「新读的输入」。
-		Usage: Usage{
-			Input:     r.Usage.PromptTokens - cached,
-			CacheRead: cached,
-			Output:    r.Usage.CompletionTokens,
-		},
+		Usage: r.Usage.usage(),
 	}, nil
 }
 

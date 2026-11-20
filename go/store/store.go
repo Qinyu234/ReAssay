@@ -1,0 +1,241 @@
+// Package store 是模型调用的事件日志：一行一个事件，只追加。
+//
+// 没有会话表。会话是**读的时候算出来的**：日志末尾同一个 provider*model
+// 连续出现的那一段，就是当前这一段；中间插进别的组合或换了模型，就断开了。
+//
+// 所以没有 -s、没有 fork、没有回退命令：
+//
+//	接着聊   最后一条还是同一个 provider*model，就接上
+//	回看     读文件
+//	分叉     复制出来改 session 字段
+//
+// 按 provider*model 分组不是随手分的：缓存前缀只在这一个组合内才有意义，
+// 跨组合连比较都不成立。
+package store
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Event 是日志的一行。
+type Event struct {
+	Session  string    `json:"session"`
+	Provider string    `json:"provider"`
+	Model    string    `json:"model"`
+	Role     string    `json:"role"`
+	Content  string    `json:"content"`
+	At       time.Time `json:"at"`
+
+	// 下面这些只有 assistant 事件才有。
+	// 都是实测值，没有估算：0 表示「没测到」，不表示「是零」。
+	Ms     int `json:"ms,omitempty"`
+	TTFTMs int `json:"ttft_ms,omitempty"`
+	Input  int `json:"input,omitempty"`
+	Cached int `json:"cached,omitempty"`
+	Output int `json:"output,omitempty"`
+}
+
+// Path 返回日志文件位置：项目根目录下的 logs/events.jsonl。
+func Path(root string) string {
+	return filepath.Join(root, "logs", "events.jsonl")
+}
+
+// Root 从 dir 往上找第一个带 .env 的目录，当作项目根。
+// 找不到就返回 dir 本身。
+func Root(dir string) string {
+	if dir == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return ""
+		}
+		dir = wd
+	}
+	start := dir
+	for {
+		if _, err := os.Stat(filepath.Join(dir, ".env")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return start
+		}
+		dir = parent
+	}
+}
+
+// Load 读出全部事件。文件不存在就是空的，不算错误。
+func Load(path string) ([]Event, error) {
+	f, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	var out []Event
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	lineNo := 0
+	for sc.Scan() {
+		lineNo++
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var ev Event
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			return nil, fmt.Errorf("%s 第 %d 行不是合法 JSON：%w", path, lineNo, err)
+		}
+		out = append(out, ev)
+	}
+	return out, sc.Err()
+}
+
+// Append 一次写完一整轮，不留半条。
+//
+// 两行一起写是刻意的：日志里永远不该出现「有提问没有回答」的状态。
+// 调用失败时什么都不写——失败的痕迹留在终端上，不要留在历史里。
+func Append(path string, evs ...Event) error {
+	if len(evs) == 0 {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	var buf strings.Builder
+	for _, ev := range evs {
+		b, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.WriteString(buf.String()); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+// Current 算出这一轮接在哪一段后面。
+//
+// history 是那一段已有的消息（空表示这是新的一段）。
+// 判断只依赖一件事：日志的最后一条是不是同一个 provider*model。
+func Current(events []Event, provider, model string) (id string, history []Event) {
+	if len(events) == 0 {
+		return "s1", nil
+	}
+	last := events[len(events)-1]
+	if last.Provider != provider || last.Model != model {
+		return NextSessionID(events), nil
+	}
+	for _, ev := range events {
+		if ev.Session == last.Session {
+			history = append(history, ev)
+		}
+	}
+	return last.Session, history
+}
+
+// NextSessionID 给新的一段编号。只增不减，方便人对照。
+func NextSessionID(events []Event) string {
+	max := 0
+	for _, ev := range events {
+		if n, err := strconv.Atoi(strings.TrimPrefix(ev.Session, "s")); err == nil && n > max {
+			max = n
+		}
+	}
+	return "s" + strconv.Itoa(max+1)
+}
+
+// Summary 是一段会话的汇总。全部来自记录，没有估算。
+type Summary struct {
+	Session  string
+	Provider string
+	Model    string
+	// Turns 是这一段的轮数（一问一答算一轮）。
+	Turns  int
+	Input  int
+	Cached int
+	Output int
+	// TTFTMs 是各轮首 token 耗时之和；Ms 是各轮总耗时之和。
+	// 没测到的轮次不计入，所以要看 Turns 才知道覆盖率。
+	TTFTMs int
+	Ms     int
+	First  time.Time
+	Last   time.Time
+}
+
+// AvgTTFT / AvgMs 只在测到的轮次上平均。
+func (s Summary) AvgTTFT() time.Duration {
+	if s.Turns == 0 {
+		return 0
+	}
+	return time.Duration(s.TTFTMs/s.Turns) * time.Millisecond
+}
+
+func (s Summary) AvgMs() time.Duration {
+	if s.Turns == 0 {
+		return 0
+	}
+	return time.Duration(s.Ms/s.Turns) * time.Millisecond
+}
+
+// Summaries 按出现顺序汇总各段。
+func Summaries(events []Event) []Summary {
+	var out []Summary
+	index := map[string]int{}
+	for _, ev := range events {
+		i, ok := index[ev.Session]
+		if !ok {
+			index[ev.Session] = len(out)
+			out = append(out, Summary{
+				Session:  ev.Session,
+				Provider: ev.Provider,
+				Model:    ev.Model,
+				First:    ev.At,
+			})
+			i = index[ev.Session]
+		}
+		s := &out[i]
+		s.Last = ev.At
+		if ev.Role != "assistant" {
+			continue
+		}
+		s.Turns++
+		s.Input += ev.Input
+		s.Cached += ev.Cached
+		s.Output += ev.Output
+		s.TTFTMs += ev.TTFTMs
+		s.Ms += ev.Ms
+	}
+	return out
+}
+
+// Find 取一段会话的全部事件。
+func Find(events []Event, session string) ([]Event, error) {
+	var out []Event
+	for _, ev := range events {
+		if ev.Session == session {
+			out = append(out, ev)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("没有名为 %s 的会话", session)
+	}
+	return out, nil
+}
