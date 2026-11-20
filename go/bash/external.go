@@ -265,7 +265,11 @@ func childEnv(w *world.World, extra []string) []string {
 //
 // 它在视角目录里跑（和 bash 一样），但改动是按世界根记的：快照从头到尾都是
 // 整个世界的。入链由调用方做：同一次工具调用的几个原子要共用一个 group。
-func runExternal(ctx context.Context, w *world.World, cwd string, args, env []string) (string, int, []world.Pair, error) {
+//
+// 输出在这里就过一遍 HideHostRootText：编译器、解释器、`cd` 都会把真实
+// cwd 写进 stdout/stderr，那是模型可见面里唯一还会漏宿主根的入口。所有
+// return 共用一个 text，所以每条分支都已经被换过。
+func runExternal(ctx context.Context, w *world.World, cwd string, mount Mount, args, env []string) (string, int, []world.Pair, error) {
 	before, err := w.Capture()
 	if err != nil {
 		return "", 1, nil, err
@@ -293,42 +297,44 @@ func runExternal(ctx context.Context, w *world.World, cwd string, args, env []st
 	cmd.Dir = filepath.Join(w.Root(), filepath.FromSlash(cwd))
 	cmd.Env = childEnv(w, env)
 	output, runErr := cmd.CombinedOutput()
+	// 从这里开始只碰 text：宿主根在进入任何返回路径之前就已经换成虚拟坐标。
+	text := HideHostRootText(w, mount, string(output))
 
 	// 指纹对不上就立刻停：不再 Capture、不再 MergeExternal，绝不往一条可能
 	// 已被篡改的链里追加记录。
 	if err := resetScratch(w); err != nil {
-		return string(output), 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("外部程序返回后无法归零 .reassay/tmp：%w；这次改动没有记入指令链", err))
+		return text, 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("外部程序返回后无法归零 .reassay/tmp：%w；这次改动没有记入指令链", err))
 	}
 	afterFingerprint, err := takeFingerprint(w)
 	if err != nil {
-		return string(output), 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("外部程序返回后无法给 .reassay/ 算指纹：%w；这次改动没有记入指令链（无法确认可逆性的根没被碰过）", err))
+		return text, 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("外部程序返回后无法给 .reassay/ 算指纹：%w；这次改动没有记入指令链（无法确认可逆性的根没被碰过）", err))
 	}
 	if beforeFingerprint.Digest != afterFingerprint.Digest {
-		return string(output), 1, nil, stateTamperedError(beforeFingerprint, afterFingerprint)
+		return text, 1, nil, stateTamperedError(beforeFingerprint, afterFingerprint)
 	}
 	linksAfter, err := scanLinks(w)
 	if err != nil {
-		return string(output), 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("外部程序返回后无法扫描世界里的链接：%w；不能确认它没把路径带出世界，这次改动没有记入指令链", err))
+		return text, 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("外部程序返回后无法扫描世界里的链接：%w；不能确认它没把路径带出世界，这次改动没有记入指令链", err))
 	}
 	if added := linksAdded(linksBefore, linksAfter); len(added) > 0 {
-		return string(output), 1, nil, linkTamperedError(added)
+		return text, 1, nil, linkTamperedError(added)
 	}
 
 	after, err := w.Capture()
 	if err != nil {
-		return string(output), 1, nil, err
+		return text, 1, nil, err
 	}
 	pairs, err := w.MergeExternal(before, after)
 	if err != nil {
-		return string(output), 1, nil, err
+		return text, 1, nil, err
 	}
 
 	if runErr != nil {
 		var exitErr *osexec.ExitError
 		if errors.As(runErr, &exitErr) {
-			return string(output), exitErr.ExitCode(), pairs, nil
+			return text, exitErr.ExitCode(), pairs, nil
 		}
-		return string(output), 1, pairs, runErr
+		return text, 1, pairs, runErr
 	}
-	return string(output), 0, pairs, nil
+	return text, 0, pairs, nil
 }

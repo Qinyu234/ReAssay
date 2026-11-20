@@ -49,7 +49,7 @@ func TestGuardRejectsWhenStateFingerprintChanges(t *testing.T) {
 
 	calls := stubFingerprints(t, "AAAAAAAA", "BBBBBBBB")
 
-	_, exit, pairs, err := runExternal(context.Background(), w, "", []string{"go", "version"}, nil)
+	_, exit, pairs, err := runExternal(context.Background(), w, "", testMount(), []string{"go", "version"}, nil)
 	if err == nil {
 		t.Fatal("状态指纹变了，外部程序却没有被拒绝")
 	}
@@ -84,7 +84,7 @@ func TestGuardAllowsExternalWhenStateIsStable(t *testing.T) {
 	}
 	stubFingerprints(t, "SAME")
 
-	_, exit, pairs, err := runExternal(context.Background(), w, "", []string{"go", "version"}, nil)
+	_, exit, pairs, err := runExternal(context.Background(), w, "", testMount(), []string{"go", "version"}, nil)
 	if err != nil {
 		t.Fatalf("状态没变却拒绝了：%v", err)
 	}
@@ -155,7 +155,7 @@ func TestGuardRejectsNewLinks(t *testing.T) {
 	stubFingerprints(t, "SAME")
 
 	args := linkCommand(filepath.Join(w.Root(), "evil-link"), target)
-	output, _, pairs, err := runExternal(context.Background(), w, "", args, nil)
+	output, _, pairs, err := runExternal(context.Background(), w, "", testMount(), args, nil)
 	if err == nil {
 		if _, statErr := os.Lstat(filepath.Join(w.Root(), "evil-link")); statErr != nil {
 			t.Skipf("这个环境创建不了链接：%s", output)

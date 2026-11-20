@@ -65,7 +65,9 @@ func execute(ctx context.Context, w *world.World, atom Atom, cwd string, mount M
 		if !ok || layer != LayerTree {
 			return "", 1, nil, cwd, noSuch(cwd)
 		}
-		text, exit, pairs, err := runExternal(ctx, w, relative, atom.External, atom.Env)
+		// mount 一路传进去：外部程序打印的宿主 cwd 在那里就换成虚拟坐标，
+		// 不管是 stdout、stderr，还是被 `!` 取反后当 stderr 拼回来的那一段。
+		text, exit, pairs, err := runExternal(ctx, w, relative, mount, atom.External, atom.Env)
 		return text, exit, pairs, cwd, err
 	}
 	out, pairs, err := exec(w, atom.Step, cwd, mount)
