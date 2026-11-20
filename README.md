@@ -36,6 +36,12 @@ go run ./cmd/undo -list      # 只列出指令链
 # 从文件或 stdin
 go run ./cmd/msg -model gpt-5.2 msg.txt
 go run ./cmd/msg -model gpt-5.2 - < msg.txt
+
+# 界面用的只读 API：链、文件树、会话、事件流（SSE）
+go run ./cmd/hostd -root . -static .scratch/gui-mock
+#   GET /api/workspace | /api/chain?before=&limit= | /api/chain/{seq}
+#       /api/files?path= | /api/file?path= | /api/sessions | /api/events?after=
+#   只监听回环；没有认证，所以不接受 0.0.0.0
 ```
 
 输出：
@@ -296,6 +302,8 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 | `go/cmd/msglog/` | 看历史：列会话、看某段全文、导出 JSONL |
 | `go/cmd/undo/` | 按指令链撤销世界改动 |
 | `core/WIRE-SPEC.md` | 四种 wire 的差异、厂商矩阵、出处 |
+| `core/GUI.md` | 三个界面模式（edit / brief / assay）的规格：骨架、六条原则、未接线控件怎么标 |
+| `core/HOST-API.md` | 界面与运行时之间的唯一一层：事件封套、对账、接口形状、实现顺序 |
 
 ## 已知偏差
 
@@ -317,7 +325,8 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 - **读到过时版本只有粗粒度提示。** `core/SEMANTICS.md` §10.2 写了精确判定（每次读记 `(paths, stamp)`，与之后触及这些路径的记录比对），实现里只有「世界可能脏了」这个笼统信号。
 - **HLC 有包没接线。** `go/hlc` 单调、可持久化、有远端上界，但链和会话都没带戳。所以 §10 的 I6/I7 只有单体保证，没有系统级保证。
 - **并发下 `group` 可能不连续。** 票号是**每原子**的，两次并发 `Run` 会交错入链，而 `undo -last` 按「尾部连续同组」计数，只能撤到其中一段。修法要么把票号升到整次调用，要么撤销改成按组的集合。
-- **没有界面。** TUI 与 web 都没做，现在只有 CLI 和工具卡片。
+- **界面本身没有。** `go/host` 提供了只读 API + SSE（链、文件树、文件、会话、事件），`core/GUI.md` 写了三个模式的规格，但 web 前端一行没写；`.scratch/gui-mock` 只是静态图。
+- **对账服务没有。** 链记录已经带 `call`（模型那次工具调用的 id，空值不改变旧记录的字节），但没有 `/api/claims`：声称与实际还没有人比对，界面上的 `NO CHAIN RECORD` 也就还是个概念。
 - 外部程序只能按**世界的 diff** 记账：它改世界之外的东西（缓存、`go env -w` 写进用户配置、全局包目录）既拦不住也撤不回。演示时就踩到一次——模型把 `go env -w` 指向一个不存在的目录，把整台机器的 `go` 弄坏了。
 - 重试和退避。失败就是失败。
 - 密钥加密存储。现在读环境变量——它是保护密钥的，和调通无关，等需要再包。
