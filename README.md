@@ -1,39 +1,24 @@
 # ReAssay
 
-一个面向个人的开发环境：**把承诺当第一等公民**。模型在里面干活，每一笔写到文件或 SQL 的动作都进同一份可撤销的历史；被拒绝的请求不是异常，而是记录下来的一条事实。
+从零开始。2026-11-20。
 
-先自己用，再开源。严肃开发和 vibe 都用得上。
+这个仓库现在只有一个归档目录，和一份正在形成的问题清单。
 
-**读这一篇就够：[`docs/00-intent.md`](docs/00-intent.md)。** 它是承诺的唯一入口；其余是证据。
+## 当前状态
 
-## 要什么
+- **代码**：无。v1 的全部代码在 git tag `pre-erase`（commit `93312b1`）。
+- **文档**：v1 的全部文档（143 篇 + 入口文档 + UI 原则 + 需求 skill）已归档在 `archive/`。
+  其中 `archive/docs-v1/00-intent.md` 是 v1 最后一版自我描述，
+  `archive/docs-v1/archive/extract/` 是 v1 的提取索引。
+- **参考代码**：`research/`，不入版本库，不参与构建。
 
-- **更底层的控制**：撤销、重放、拒绝，落在 FS 与 SQL 的写这一层，而不是编辑器里的一个 undo 栈。
-- **基于承诺开发**：先说守得住什么，再写代码；每条承诺都有判据，判据必须会失败。
-- **模型是作者，不是旁路**：模型的工具集就是内核的写入口，所以它做的每一步都能撤回。
-- **先个人，后开源**：单人单机是起点；能不能被别人用，由承诺决定，不由路线图决定。
+## 正在进行
 
-## 不要什么
+1. `research/` 审查：现有开源架构到底哪里不行，日常用起来被卡在哪里。
+2. 在此基础上决定要守住哪些承诺。
 
-不做 IDE 竞品，不做 Agent 框架，不做插件生态，不做协作平台，不做多设备。具体见 [意图 §6](docs/00-intent.md)。
+在 2 有结论之前，不写代码，不建目录树，不排期。
 
-## 现在是什么状态
+## 许可
 
-**文档，没有实现。** 2026-11-20 擦除了全部代码，完整实现保留在 git tag **`pre-erase`**（commit `93312b1`），可随时取回，但不打算维护。
-
-重写从终端开始，用 Claude Code / Cursor，按承诺表（C1–C6）重来。
-
-## 文档怎么读
-
-| 想知道 | 去哪 |
-|---|---|
-| 这东西要什么、守什么承诺 | [`docs/00-intent.md`](docs/00-intent.md) |
-| 规则明细（31 R + 17 P） | [`docs/requirements/`](docs/requirements/README.md) |
-| 为什么这么决定 | [`docs/adr/`](docs/adr/README.md) |
-| 机制真相 | [`docs/contract.md`](docs/contract.md) |
-| 未定的事 | [`docs/detail/open-questions.md`](docs/detail/open-questions.md) |
-| 被擦除前的实现说明 | [`docs/archive/provenance/`](docs/archive/provenance/) |
-
-冲突时以 [`docs/00-intent.md`](docs/00-intent.md) 为准。
-
-MIT.
+MIT，见 LICENSE。
