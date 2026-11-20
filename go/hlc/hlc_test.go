@@ -1,6 +1,7 @@
 package hlc
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -83,13 +84,18 @@ func TestNowPhysicalClockBackward(t *testing.T) {
 	}
 }
 
-// 性质 3：收到远在未来（Wall 远大于本地）的戳，本地 Wall 跳过去，返回值 > remote。
+// 性质 3：收到未来（但在上界内）的戳，本地 Wall 跳过去，返回值 > remote。
 func TestObserveFuture(t *testing.T) {
-	c := newClockAt(t, "node-local", 1000)
+	const wall = int64(1_700_000_000_000)
+	c := newClockAt(t, "node-local", wall)
 	before := c.Now()
 
-	remote := Stamp{Wall: 1_800_000_000_000, Counter: 7, Node: "node-remote"}
-	got := c.Observe(remote)
+	// 领先本地物理时间 1 分钟，仍在默认的 5 分钟上界内。
+	remote := Stamp{Wall: wall + 60_000, Counter: 7, Node: "node-remote"}
+	got, err := c.Observe(remote)
+	if err != nil {
+		t.Fatalf("Observe 上界内的未来戳不应失败: %v", err)
+	}
 
 	if got.Wall != remote.Wall {
 		t.Fatalf("Observe 未来戳后 Wall = %d，期望跳到 %d", got.Wall, remote.Wall)
@@ -113,7 +119,10 @@ func TestObservePast(t *testing.T) {
 	before := c.Now()
 
 	remote := Stamp{Wall: 1000, Counter: 99, Node: "node-remote"}
-	got := c.Observe(remote)
+	got, err := c.Observe(remote)
+	if err != nil {
+		t.Fatalf("Observe 过去戳不应失败: %v", err)
+	}
 
 	if got.Wall != 5000 {
 		t.Fatalf("Observe 过去戳后 Wall = %d，不应从 5000 回退", got.Wall)
@@ -123,6 +132,83 @@ func TestObservePast(t *testing.T) {
 	}
 	mustGreater(t, got, before, "Observe 过去戳的返回值")
 	mustGreater(t, got, remote, "Observe 过去戳相对 remote")
+}
+
+// 性质 4.1：远端 Wall 刚好等于默认上界时接受；超过一毫秒就拒绝，且拒绝后
+// 本地状态（Wall/Counter/Last）保持原样。
+func TestObserveRemoteAheadBound(t *testing.T) {
+	const wall = int64(1_700_000_000_000)
+	limit := int64(DefaultMaxRemoteAhead / time.Millisecond)
+
+	t.Run("刚好在上界内接受", func(t *testing.T) {
+		c := newClockAt(t, "node-local", wall)
+		remote := Stamp{Wall: wall + limit, Counter: 3, Node: "node-remote"}
+		got, err := c.Observe(remote)
+		if err != nil {
+			t.Fatalf("刚好在上界上的戳不应失败: %v", err)
+		}
+		if got.Wall != remote.Wall || got.Counter != remote.Counter+1 {
+			t.Fatalf("Observe = %v，期望 Wall=%d Counter=%d", got, remote.Wall, remote.Counter+1)
+		}
+	})
+
+	t.Run("明显超前拒绝且不污染状态", func(t *testing.T) {
+		c := newClockAt(t, "node-local", wall)
+		before := c.Now()
+		remote := Stamp{Wall: wall + limit + 60_000, Counter: 3, Node: "node-remote"}
+
+		got, err := c.Observe(remote)
+		if !errors.Is(err, ErrRemoteAhead) {
+			t.Fatalf("Observe 超前戳的错误 = %v，期望 ErrRemoteAhead", err)
+		}
+		if got != (Stamp{}) {
+			t.Fatalf("拒绝时应返回零值戳，实际 %v", got)
+		}
+		if c.Last() != before {
+			t.Fatalf("拒绝后 Last() = %v，期望保持 %v", c.Last(), before)
+		}
+
+		// 下一次本地事件仍从原来的 Wall/Counter 前进，没有被 remote 拖走。
+		after := c.Now()
+		if after.Wall != before.Wall || after.Counter != before.Counter+1 {
+			t.Fatalf("拒绝后的 Now = %v，期望 Wall=%d Counter=%d", after, before.Wall, before.Counter+1)
+		}
+		if Compare(after, remote) >= 0 {
+			t.Fatalf("拒绝后本地戳 %v 不应追上被拒的 remote %v", after, remote)
+		}
+	})
+}
+
+// 性质 4.2：上界可配置，不是写死的 5 分钟。
+func TestObserveRemoteAheadConfigurable(t *testing.T) {
+	const wall = int64(1_700_000_000_000)
+
+	newClock := func(t *testing.T) *Clock {
+		t.Helper()
+		c, err := NewWithOptions("node-local", "", Options{MaxRemoteAhead: time.Second})
+		if err != nil {
+			t.Fatalf("NewWithOptions 失败: %v", err)
+		}
+		c.now = func() time.Time { return time.UnixMilli(wall) }
+		return c
+	}
+
+	if _, err := newClock(t).Observe(Stamp{Wall: wall + 1000, Counter: 1, Node: "r"}); err != nil {
+		t.Fatalf("配置上界内（1000ms）的戳不应失败: %v", err)
+	}
+	if _, err := newClock(t).Observe(Stamp{Wall: wall + 1001, Counter: 1, Node: "r"}); !errors.Is(err, ErrRemoteAhead) {
+		t.Fatalf("超过配置上界（1001ms）的错误 = %v，期望 ErrRemoteAhead", err)
+	}
+
+	// 负数关闭上界：刻意的逃生口，行为要和文档一致。
+	c, err := NewWithOptions("node-local", "", Options{MaxRemoteAhead: -1})
+	if err != nil {
+		t.Fatalf("NewWithOptions 失败: %v", err)
+	}
+	c.now = func() time.Time { return time.UnixMilli(wall) }
+	if _, err := c.Observe(Stamp{Wall: wall + 24*60*60*1000, Counter: 1, Node: "r"}); err != nil {
+		t.Fatalf("负数上界应关闭检查: %v", err)
+	}
 }
 
 // 性质 5：Save 后新建 Clock 指向同一文件，Now 必须大于重启前最后一戳（即使
@@ -381,7 +467,7 @@ func TestStringOrderMatchesCompare(t *testing.T) {
 	}
 }
 
-// 计数器到 8 位上限时借位到 Wall，保证编码宽度不变且顺序仍然正确。
+// 计数器到 uint32 上限时借位到 Wall，保证编码宽度不变且顺序仍然正确。
 func TestCounterOverflowRollsIntoWall(t *testing.T) {
 	c := newClockAt(t, "node-overflow", 1000)
 	c.mu.Lock()

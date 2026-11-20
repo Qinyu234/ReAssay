@@ -22,14 +22,17 @@ import (
 	"time"
 )
 
-// 编码宽度。Wall 用 13 位十进制，到 2286 年都够；Counter 用 8 位十进制，
-// 即单毫秒最多 1e8 个事件。注意 uint32 的上限是 4294967295（10 位），8 位装
-// 不下，所以 Clock 在计数器涨到 1e8 时会把它进位到 Wall，保证本包产生的戳
-// 始终能按定长编码，且编码后的顺序仍然正确。
+// 编码宽度。Wall 用 13 位十进制，到 2286 年都够；Counter 用 10 位十进制，
+// 正好装下 uint32 的上限 4294967295。Counter 涨到上限时 Clock 会把它进位到
+// Wall，保证本包产生的戳始终能按定长编码，且编码后的顺序仍然正确。
 const (
 	wallDigits    = 13
 	counterDigits = 10
 	maxCounter    = 4_294_967_295
+
+	// DefaultMaxRemoteAhead 是 Observe 允许远端 Wall 领先本地物理时间的默认
+	// 上界。它只是默认值；具体上界由 Options.MaxRemoteAhead 配置。
+	DefaultMaxRemoteAhead = 5 * time.Minute
 )
 
 // Stamp 是一个混合逻辑戳。零值可用，表示「还没发生过任何事件」。
@@ -62,8 +65,10 @@ func Compare(a, b Stamp) int {
 	}
 }
 
-// String 返回定长编码。只有 Wall 非负、Counter 不超过 8 位十进制时，字典序
-// 才与 Compare 一致；本包的 Clock 保证产生这样的戳。
+// String 返回定长编码。只有 Wall 在 [0, 10^13)、Counter 不超过 10 位十进制时，
+// 字典序才与 Compare 一致。本包的 Clock 产生的 Counter 不超过 uint32；Wall 默认
+// 来自物理毫秒或上界内的远端戳，所以在 2286 年之前成立。把 MaxRemoteAhead 设为
+// 负数时，调用方要自己保证 Wall 不超过 13 位。
 func (s Stamp) String() string {
 	return fmt.Sprintf("%013d-%010d-%s", s.Wall, s.Counter, s.Node)
 }
@@ -96,6 +101,16 @@ func ParseStamp(s string) (Stamp, error) {
 	return Stamp{Wall: wall, Counter: uint32(counter), Node: s[counterEnd+1:]}, nil
 }
 
+// Options 配置 Clock 的策略。零值使用默认值。
+type Options struct {
+	// MaxRemoteAhead 是 Observe 允许远端 Wall 领先本地物理时间的上界。
+	// 零值用 DefaultMaxRemoteAhead（5 分钟）；负数表示不设上界。
+	MaxRemoteAhead time.Duration
+}
+
+// ErrRemoteAhead 表示被观察的远端戳超前本地物理时间太多，已拒绝。
+var ErrRemoteAhead = errors.New("hlc: remote wall is too far ahead of local physical time")
+
 // Clock 是本地时钟状态。零值不可用，必须经 New 构造。
 type Clock struct {
 	mu      sync.Mutex
@@ -105,6 +120,9 @@ type Clock struct {
 	counter uint32
 	started bool // 是否已经产生过事件；没产生过时 Last 返回零值 Stamp
 	now     func() time.Time
+
+	// maxRemoteAhead 是 Observe 的上界，单位毫秒；负数表示不设上界。
+	maxRemoteAhead int64
 }
 
 // diskState 是落盘格式。字段少而稳定，便于以后跨语言读取。
@@ -114,16 +132,28 @@ type diskState struct {
 	Node    string `json:"node"`
 }
 
-// New 造一个时钟。node 是节点标识（非空），path 是持久化文件路径。
+// New 造一个使用默认 Options 的时钟。等价于 NewWithOptions(node, path, Options{})。
 //
 // path 为空表示纯内存时钟，此时 Save 会返回错误。文件不存在或为空都按空
 // 状态处理——首次启动不该因为还没有状态文件而失败。文件存在但内容损坏则
 // 报错，不能悄悄把时钟重置到零，那会破坏重启后的单调性。
 func New(node, path string) (*Clock, error) {
+	return NewWithOptions(node, path, Options{})
+}
+
+// NewWithOptions 造一个时钟，并按 opts 配置策略。
+func NewWithOptions(node, path string, opts Options) (*Clock, error) {
 	if node == "" {
 		return nil, errors.New("hlc: node 不能为空")
 	}
-	c := &Clock{node: node, path: path, now: time.Now}
+	maxRemoteAhead := int64(DefaultMaxRemoteAhead / time.Millisecond)
+	switch {
+	case opts.MaxRemoteAhead > 0:
+		maxRemoteAhead = opts.MaxRemoteAhead.Milliseconds()
+	case opts.MaxRemoteAhead < 0:
+		maxRemoteAhead = -1
+	}
+	c := &Clock{node: node, path: path, now: time.Now, maxRemoteAhead: maxRemoteAhead}
 	if path == "" {
 		return c, nil
 	}
@@ -181,11 +211,22 @@ func (c *Clock) Now() Stamp {
 // 必须把本地物理时间也放进 max：否则本地刚发生过、但还没打戳的物理事件
 // 会拿到一个比真实时间更旧的 Wall，之后 SameWall 的分支还会错误地复用旧
 // Counter。把物理时间算进来，Observe 返回的戳就一定不落后于本机现在。
-func (c *Clock) Observe(remote Stamp) Stamp {
+//
+// 如果 remote.Wall 比本地物理时间超前超过 maxRemoteAhead（默认 5 分钟），
+// 返回 ErrRemoteAhead 且不推进本地状态：HLC 不会自己回来，接受一个坏节点
+// 等于把整条时间线拖到未来。
+func (c *Clock) Observe(remote Stamp) (Stamp, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	pt := c.now().UnixMilli()
+	if c.maxRemoteAhead >= 0 && remote.Wall > pt {
+		if ahead := remote.Wall - pt; ahead > c.maxRemoteAhead {
+			return Stamp{}, fmt.Errorf("%w: remote wall %d is %dms ahead of local physical time %d, limit %dms",
+				ErrRemoteAhead, remote.Wall, ahead, pt, c.maxRemoteAhead)
+		}
+	}
+
 	newWall := c.wall
 	if remote.Wall > newWall {
 		newWall = remote.Wall
@@ -209,7 +250,7 @@ func (c *Clock) Observe(remote Stamp) Stamp {
 		// 本地物理时间比双方都新：Wall 跳到物理时间，Counter 从零开始。
 		next = 0
 	}
-	return c.advanceLocked(newWall, next)
+	return c.advanceLocked(newWall, next), nil
 }
 
 // Save 把当前状态写盘（原子替换）。Load 状态在 New 里完成。
@@ -252,8 +293,8 @@ func (c *Clock) Last() Stamp {
 // 而不是让 uint32 静默回绕。
 func (c *Clock) advanceLocked(wall int64, counter uint64) Stamp {
 	if counter > maxCounter {
-		// 8 位十进制装不下：借一位到 Wall。新 Wall 一定严格大于旧 Wall，
-		// 也严格大于被观察的 remote.Wall，所以单调性和全序都保住了。
+		// 10 位十进制装不下（uint32 到顶）：借一位到 Wall。新 Wall 一定严格
+		// 大于旧 Wall，也严格大于被观察的 remote.Wall，所以单调性和全序都保住了。
 		wall++
 		counter = 0
 	}
