@@ -1,32 +1,26 @@
-// Package store 是会话日志：**一段会话一个文件**，只追加。
+// Package store 是会话日志，存在 SQL 里（当前只编 SQLite）。
 //
-// 布局照 DSH（~/.dsh/sessions/<projectKey>/<session>/session.v4.jsonl）和
-// PI（~/.pi/agent/sessions/<cwd>/<id>.jsonl）：
+// 会话是**流水账，不是状态**：它只记两个方向的事件。没有会话表以外的
+// 抽象，也没有 fork 命令。会话靠 (provider, model, project) 三元组找回来。
 //
-//	~/.reassay/sessions/--C-Users-Public-WorkPlace-ReAssay--/s3.jsonl
-//	第一行是头（type=session），后面一行一个事件
-//
-// 没有会话表，也没有 fork 命令。会话是**算出来的**：日志目录里最后写过的
-// 那个文件，如果 provider*model 和这次一样，就接着往下写；不一样就开新文件。
-//
-//	接着聊   同一个 provider*model → 同一个文件
-//	换模型   开新文件
-//	换工程   别的 projectKey 目录
-//	分叉     把文件复制出来改 id
+//	接着聊   同一个 provider*model → 同一段会话
+//	换模型   新会话
+//	换工程   别的 projectKey
+//	带走      msglog -export 导出 JSONL（JSONL 不再是存储）
 //
 // 按 provider*model 分不是随手分的：缓存前缀只在这一个组合内才有意义，
 // 跨组合连比较都不成立。
 package store
 
 import (
-	"bufio"
+	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -100,7 +94,7 @@ func RenderTodo(items []TodoItem) string {
 	return b.String()
 }
 
-// Header 是每个会话文件的第一行。
+// Header 是会话头。导出 JSONL 时它是第一行。
 type Header struct {
 	Type      string `json:"type"` // 恒为 session
 	Version   int    `json:"version"`
@@ -127,187 +121,360 @@ type AtomRef struct {
 	Skipped bool  `json:"skipped,omitempty"`
 }
 
-// Session 是一段会话：一个文件，一个头，一串事件。
+// Session 是一段会话：一个头，一串事件，加一个能接着写的库。
 type Session struct {
 	Header Header
 	Events []Event
-	path   string
+	store  *Store
 }
 
 // ID 是会话名。
 func (s *Session) ID() string { return s.Header.ID }
 
-// Home 是会话日志的根。
-//
-//	$REASSAY_HOME           显式指定
-//	~/.reassay              默认（照 DSH 的 ~/.dsh、PI 的 ~/.pi）
-//	<cwd>/.reassay          家目录不可写时退到这里
-//
-// 退让是实打实需要的：本机对家目录的写权限可能被沙箱拒掉，工程目录却永远可写。
-func Home() string {
-	if dir := os.Getenv("REASSAY_HOME"); dir != "" {
-		return dir
-	}
-	homeOnce.Do(func() {
-		if home, err := os.UserHomeDir(); err == nil {
-			dir := filepath.Join(home, ".reassay")
-			if err := os.MkdirAll(dir, 0o755); err == nil {
-				homeDir = dir
-				return
-			}
-		}
-		wd, err := os.Getwd()
-		if err != nil {
-			wd = "."
-		}
-		homeDir = filepath.Join(wd, ".reassay")
-	})
-	return homeDir
+// Store 是一个会话库。
+type Store struct {
+	db *sql.DB
 }
 
-var (
-	homeOnce sync.Once
-	homeDir  string
+// 表结构。列类型只用 INTEGER / TEXT，两种库都认。
+const schema = `
+create table if not exists sessions(
+  id text primary key,
+  provider text not null,
+  model text not null,
+  project text not null default '',
+  cwd text not null default '',
+  created_at integer not null,
+  updated_at integer not null default 0
+);
+create index if not exists sessions_combo on sessions(provider, model, project, updated_at desc);
+
+create table if not exists events(
+  session_id text not null,
+  seq integer not null,
+  time integer not null default 0,
+  type text not null default 'message',
+  dir text not null default '',
+  role text not null default '',
+  fs_seq integer not null default 0,
+  fs_group text not null default '',
+  payload text not null default '{}',
+  primary key (session_id, seq)
+);
+create index if not exists events_by_fs on events(fs_group);
+`
+
+// SQL 文本集中在这里，占位符一律写 ?；换方言只改 translateSQL。
+const (
+	sqlSelectCombo = `select id, provider, model, project, cwd, created_at from sessions
+where provider = ? and model = ? and project = ? order by updated_at desc, created_at desc limit 1`
+	sqlInsertSession = `insert into sessions(id, provider, model, project, cwd, created_at, updated_at)
+values(?, ?, ?, ?, ?, ?, ?)`
+	sqlSelectByID = `select id, provider, model, project, cwd, created_at from sessions where id = ?`
+	sqlSelectAll  = `select id, provider, model, project, cwd, created_at from sessions order by created_at`
+	sqlSelectIDs  = `select id from sessions`
+
+	sqlSelectPayloads = `select payload from events where session_id = ? order by seq`
+	sqlSelectNextSeq  = `select coalesce(max(seq), -1) + 1 from events where session_id = ?`
+	sqlInsertEvent    = `insert into events(session_id, seq, time, type, dir, role, fs_seq, fs_group, payload)
+values(?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	// sqlTouch 只把「最后写过」往后推：Resume 靠它认哪段会话是最近的那段。
+	// 汇总数字不落库——Summarize 从事件现算，两个来源就会有两套账。
+	sqlTouch = `update sessions set updated_at = ? where id = ?`
 )
 
-// ProjectKey 把工程目录编成一个目录名（照 DSH 的 projectKey）：
-// 分隔符变成 -，两侧包 --，其余不安全字符变成 ~XXXX。
-func ProjectKey(cwd string) string {
-	// 首尾的分隔符不参与编码：/home/me/proj 与 home/me/proj 是同一个工程。
-	cwd = strings.Trim(cwd, `/\`)
-	var b strings.Builder
-	b.WriteString("--")
-	previousSep := false
-	for _, r := range cwd {
-		switch r {
-		case '/', '\\', ':':
-			if !previousSep {
-				b.WriteByte('-')
-			}
-			previousSep = true
-			continue
-		}
-		previousSep = false
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' {
-			b.WriteRune(r)
-			continue
-		}
-		fmt.Fprintf(&b, "~%04X", r)
+// translateSQL 是唯一处理占位符的地方：现在只有 SQLite，? 原样用；
+// 将来接 PG 时在这里把 ? 依次换成 $1..$n。
+func translateSQL(query string) string { return query }
+
+// Queries 把所有会发给库的 SQL 摊开，只给测试用。
+//
+// sql_pg_test 拿它逐条喂给 PostgreSQL 的语法解析器，证明这里没有 SQLite
+// 专有的写法。生产代码里新增一条 SQL 却没加进这里，就等于逃过检查——
+// 所以 SQL 只准写成上面那组常量，不准在函数里就地拼。
+func Queries() []string {
+	queries := []string{
+		sqlSelectCombo, sqlInsertSession, sqlSelectByID, sqlSelectAll, sqlSelectIDs,
+		sqlSelectPayloads, sqlSelectNextSeq, sqlInsertEvent, sqlTouch,
 	}
-	b.WriteString("--")
-	return b.String()
+	for _, statement := range strings.Split(schema, ";") {
+		if statement = strings.TrimSpace(statement); statement != "" {
+			queries = append(queries, statement)
+		}
+	}
+	return queries
 }
 
-// Open 找出这一轮该接在哪段会话后面。没有就新建一段。
-func Open(cwd, provider, model string) (*Session, error) {
-	project := ProjectKey(cwd)
-	dir := filepath.Join(Home(), "sessions", project)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-
-	if last, err := latestSession(dir); err != nil {
-		return nil, err
-	} else if last != nil && last.Header.Provider == provider && last.Header.Model == model {
-		return last, nil
-	}
-
-	id, err := nextID()
+// Open 打开库并建表。地址为空就用默认库。
+func Open(url string) (*Store, error) {
+	path, err := databasePath(url)
 	if err != nil {
 		return nil, err
 	}
-	session := &Session{
-		Header: Header{
-			Type: "session", Version: version, ID: id, Project: project,
-			Cwd: cwd, Provider: provider, Model: model, CreatedAt: time.Now().UnixMilli(),
-		},
-		path: filepath.Join(dir, id+".jsonl"),
+	if url == "" {
+		// 默认库的目录可能还不存在（比如 REASSAY_HOME 指到一个新目录）。
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return nil, err
+		}
 	}
-	if err := session.writeHeader(); err != nil {
+	db, err := sql.Open(sqliteDriver, sqliteDSN(path))
+	if err != nil {
+		return nil, err
+	}
+	if err := configure(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db}, nil
+}
+
+// Close 关掉底层连接池。
+func (s *Store) Close() error { return s.db.Close() }
+
+// databasePath 把库地址翻成文件路径。只收文件路径，不收连接串。
+func databasePath(url string) (string, error) {
+	if url == "" {
+		return filepath.Join(Home(), "reassay.db"), nil
+	}
+	lower := strings.ToLower(url)
+	if strings.HasPrefix(lower, "postgres://") || strings.HasPrefix(lower, "postgresql://") {
+		return "", fmt.Errorf("本版本未编译 PG 驱动，只支持 SQLite 文件：%s", url)
+	}
+	if strings.HasPrefix(lower, "sqlite:") || strings.Contains(url, "://") {
+		return "", fmt.Errorf("不认识的库地址：%s（只接受文件路径）", url)
+	}
+	return url, nil
+}
+
+// Resume 找该 (provider, model, project) 里最后写过的会话；没有就新建一段。
+func (s *Store) Resume(cwd, provider, model string) (*Session, error) {
+	project := ProjectKey(cwd)
+	row := s.db.QueryRow(translateSQL(sqlSelectCombo), provider, model, project)
+	session, err := scanSession(s, row)
+	if err == nil {
+		if err := s.loadEvents(session); err != nil {
+			return nil, err
+		}
+		return session, nil
+	}
+	if err != sql.ErrNoRows {
+		return nil, err
+	}
+
+	id, err := s.nextID()
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UnixMilli()
+	for attempt := 0; ; attempt++ {
+		session = &Session{
+			Header: Header{
+				Type: "session", Version: version, ID: id, Project: project,
+				Cwd: cwd, Provider: provider, Model: model, CreatedAt: now,
+			},
+			store: s,
+		}
+		_, err = s.db.Exec(translateSQL(sqlInsertSession),
+			id, provider, model, project, cwd, now, now)
+		if err == nil {
+			return session, nil
+		}
+		// 两个进程同时新建会话时会撞 id；重取一次编号就够了。
+		if attempt == 0 && isUnique(err) {
+			if id, err = s.nextID(); err == nil {
+				continue
+			}
+		}
+		return nil, err
+	}
+}
+
+// Load 按 id 找一段会话（在所有工程里找）。
+func (s *Store) Load(id string) (*Session, error) {
+	row := s.db.QueryRow(translateSQL(sqlSelectByID), id)
+	session, err := scanSession(s, row)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("没有名为 %s 的会话", id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := s.loadEvents(session); err != nil {
 		return nil, err
 	}
 	return session, nil
 }
 
-// Load 按 id 找一段会话（在所有工程里找）。
-func Load(id string) (*Session, error) {
-	paths, err := filepath.Glob(filepath.Join(Home(), "sessions", "*", id+".jsonl"))
-	if err != nil {
-		return nil, err
-	}
-	if len(paths) == 0 {
-		return nil, fmt.Errorf("没有名为 %s 的会话", id)
-	}
-	sort.Strings(paths)
-	return readSession(paths[len(paths)-1])
-}
-
 // List 列出全部会话，按开始时间排序。
-func List() ([]*Session, error) {
-	paths, err := filepath.Glob(filepath.Join(Home(), "sessions", "*", "*.jsonl"))
+func (s *Store) List() ([]*Session, error) {
+	rows, err := s.db.Query(translateSQL(sqlSelectAll))
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
+
 	var out []*Session
-	for _, path := range paths {
-		session, err := readSession(path)
+	for rows.Next() {
+		session, err := scanSession(s, rows)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, session)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Header.CreatedAt < out[j].Header.CreatedAt })
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, session := range out {
+		if err := s.loadEvents(session); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
-// Append 追加一批事件：先补齐 seq/time，再一次性写进去、fsync。
+// Append 追加一批事件：一个事务里补齐 seq、插事件、更新 updated_at。
 //
-// 一轮写完才返回，所以文件里不会出现「有提问没有回答」。
-func (s *Session) Append(events ...Event) error {
+// SQLite 的写事务一开始就拿写锁（连接串里的 _txlock=immediate），
+// 第二个写者会在 busy_timeout 里等，不会拿到同一个 seq。
+func (s *Store) Append(session *Session, events ...Event) error {
 	if len(events) == 0 {
 		return nil
 	}
-	f, err := os.OpenFile(s.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	next := int64(len(s.Events))
 	now := time.Now().UnixMilli()
-	var buf strings.Builder
-	for _, ev := range events {
+	prepared := make([]Event, len(events))
+	for i, ev := range events {
 		if ev.Type == "" {
 			ev.Type = "message"
 		}
-		ev.Seq = next
 		if ev.Time == 0 {
 			ev.Time = now
 		}
-		next++
-		line, err := json.Marshal(ev)
+		prepared[i] = ev
+	}
+
+	ctx := context.Background()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			tx.Rollback()
+		}
+	}()
+
+	var next int64
+	if err := tx.QueryRowContext(ctx, translateSQL(sqlSelectNextSeq), session.ID()).Scan(&next); err != nil {
+		return err
+	}
+	for i := range prepared {
+		prepared[i].Seq = next + int64(i)
+		payload, err := json.Marshal(prepared[i])
 		if err != nil {
 			return err
 		}
-		buf.Write(line)
-		buf.WriteByte('\n')
-		s.Events = append(s.Events, ev)
+		if _, err := tx.ExecContext(ctx, translateSQL(sqlInsertEvent),
+			session.ID(), prepared[i].Seq, prepared[i].Time, prepared[i].Type,
+			prepared[i].Dir, prepared[i].Role, prepared[i].FsSeq, prepared[i].FsGroup,
+			string(payload)); err != nil {
+			return err
+		}
 	}
-	if _, err := f.WriteString(buf.String()); err != nil {
+	result, err := tx.ExecContext(ctx, translateSQL(sqlTouch), now, session.ID())
+	if err != nil {
 		return err
 	}
-	return f.Sync()
+	if n, err := result.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("没有名为 %s 的会话", session.ID())
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	committed = true
+	session.Events = append(session.Events, prepared...)
+	return nil
+}
+
+// scanSession 从一行头里拼出 Session。*sql.Row 与 *sql.Rows 都能用。
+func scanSession(store *Store, row interface{ Scan(dest ...any) error }) (*Session, error) {
+	var header Header
+	if err := row.Scan(&header.ID, &header.Provider, &header.Model, &header.Project,
+		&header.Cwd, &header.CreatedAt); err != nil {
+		return nil, err
+	}
+	header.Type = "session"
+	header.Version = version
+	return &Session{Header: header, store: store}, nil
+}
+
+// loadEvents 按 seq 顺序把 payload 还原成事件。
+func (s *Store) loadEvents(session *Session) error {
+	rows, err := s.db.Query(translateSQL(sqlSelectPayloads), session.ID())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return err
+		}
+		var ev Event
+		if err := json.Unmarshal([]byte(payload), &ev); err != nil {
+			return fmt.Errorf("会话 %s 的事件不是合法 JSON：%w", session.ID(), err)
+		}
+		session.Events = append(session.Events, ev)
+	}
+	return rows.Err()
+}
+
+// nextID 给新会话编号：全部会话里最大的 s<N> 再加一。
+func (s *Store) nextID() (string, error) {
+	rows, err := s.db.Query(translateSQL(sqlSelectIDs))
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+
+	max := 0
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return "", err
+		}
+		if n, err := strconv.Atoi(strings.TrimPrefix(id, "s")); err == nil && n > max {
+			max = n
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return "s" + strconv.Itoa(max+1), nil
+}
+
+// Append 追加一批事件，走的是 Store 那个事务。
+func (s *Session) Append(events ...Event) error {
+	if s.store == nil {
+		return fmt.Errorf("会话没有库")
+	}
+	return s.store.Append(s, events...)
 }
 
 // History 是这段会话已有的全部事件。
 func (s *Session) History() []Event { return s.Events }
 
-// Messages 是能重建成 prompt 的事件：只有 message（或没写 type 的旧事件）。
+// Messages 是能重建成 prompt 的事件：只有 message。
 // todo / notice 是会话的旁注，不参与重建。
 func (s *Session) Messages() []Event {
 	out := make([]Event, 0, len(s.Events))
 	for _, ev := range s.Events {
-		if ev.Type == "" || ev.Type == "message" {
+		if ev.Type == "message" {
 			out = append(out, ev)
 		}
 	}
@@ -352,7 +519,7 @@ type Summary struct {
 	Last   time.Time
 }
 
-// Summarize 汇总一段会话。
+// Summarize 汇总一段会话。按加载出来的事件算，不查库聚合。
 func Summarize(session *Session) Summary {
 	summary := Summary{
 		Session:  session.Header.ID,
@@ -412,104 +579,69 @@ func LastID(events []Event) string {
 	return ""
 }
 
-func (s *Session) writeHeader() error {
-	line, err := json.Marshal(s.Header)
-	if err != nil {
-		return err
+// Home 是默认库路径与 .env 查找的根。
+//
+//	$REASSAY_HOME           显式指定
+//	~/.reassay              默认（照 DSH 的 ~/.dsh、PI 的 ~/.pi）
+//	<cwd>/.reassay          家目录不可写时退到这里
+//
+// 退让是实打实需要的：本机对家目录的写权限可能被沙箱拒掉，工程目录却永远可写。
+func Home() string {
+	if dir := os.Getenv("REASSAY_HOME"); dir != "" {
+		return dir
 	}
-	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if _, err := f.Write(append(line, '\n')); err != nil {
-		return err
-	}
-	return f.Sync()
-}
-
-// latestSession 找目录里最后写过的那个会话。
-func latestSession(dir string) (*Session, error) {
-	entries, err := os.ReadDir(dir)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var newest string
-	var newestAt time.Time
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
-			continue
+	homeOnce.Do(func() {
+		if home, err := os.UserHomeDir(); err == nil {
+			dir := filepath.Join(home, ".reassay")
+			if err := os.MkdirAll(dir, 0o755); err == nil {
+				homeDir = dir
+				return
+			}
 		}
-		info, err := entry.Info()
+		wd, err := os.Getwd()
 		if err != nil {
-			return nil, err
+			wd = "."
 		}
-		if newest == "" || info.ModTime().After(newestAt) {
-			newest, newestAt = filepath.Join(dir, entry.Name()), info.ModTime()
-		}
-	}
-	if newest == "" {
-		return nil, nil
-	}
-	return readSession(newest)
+		homeDir = filepath.Join(wd, ".reassay")
+	})
+	return homeDir
 }
 
-func readSession(path string) (*Session, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
+var (
+	homeOnce sync.Once
+	homeDir  string
+)
 
-	session := &Session{path: path}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	lineNo := 0
-	for sc.Scan() {
-		lineNo++
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
+// ProjectKey 把工程目录编成一个标识（照 DSH 的 projectKey）：
+// 分隔符变成 -，两侧包 --，其余不安全字符变成 ~XXXX。
+func ProjectKey(cwd string) string {
+	// 首尾的分隔符不参与编码：/home/me/proj 与 home/me/proj 是同一个工程。
+	cwd = strings.Trim(cwd, `/\`)
+	var b strings.Builder
+	b.WriteString("--")
+	previousSep := false
+	for _, r := range cwd {
+		switch r {
+		case '/', '\\', ':':
+			if !previousSep {
+				b.WriteByte('-')
+			}
+			previousSep = true
 			continue
 		}
-		if lineNo == 1 {
-			if err := json.Unmarshal([]byte(line), &session.Header); err != nil {
-				return nil, fmt.Errorf("%s 第 1 行不是会话头：%w", path, err)
-			}
-			if session.Header.Type != "session" {
-				return nil, fmt.Errorf("%s 第 1 行不是会话头", path)
-			}
+		previousSep = false
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' {
+			b.WriteRune(r)
 			continue
 		}
-		var ev Event
-		if err := json.Unmarshal([]byte(line), &ev); err != nil {
-			return nil, fmt.Errorf("%s 第 %d 行不是合法 JSON：%w", path, lineNo, err)
-		}
-		session.Events = append(session.Events, ev)
+		fmt.Fprintf(&b, "~%04X", r)
 	}
-	return session, sc.Err()
-}
-
-// nextID 给新会话编号：全部工程里最大的 s<N> 再加一。
-func nextID() (string, error) {
-	paths, err := filepath.Glob(filepath.Join(Home(), "sessions", "*", "*.jsonl"))
-	if err != nil {
-		return "", err
-	}
-	max := 0
-	for _, path := range paths {
-		name := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-		if n, err := strconv.Atoi(strings.TrimPrefix(name, "s")); err == nil && n > max {
-			max = n
-		}
-	}
-	return "s" + strconv.Itoa(max+1), nil
+	b.WriteString("--")
+	return b.String()
 }
 
 // Root 从 dir 往上找第一个带 .env 的目录，当作工程根；找不到就返回 dir 本身。
-// 只用来找 .env，会话日志的位置与它无关。
+// 只用来找 .env，库的位置与它无关。
 func Root(dir string) string {
 	if dir == "" {
 		if wd, err := os.Getwd(); err == nil {

@@ -50,20 +50,29 @@ go run ./cmd/msg -model gpt-5.2 - < msg.txt
 看历史：
 
 ```sh
-go run ./cmd/msglog        # 各段会话：轮数、输入、命中、输出、平均 TTFT、平均耗时
-go run ./cmd/msglog s3     # 某一段的全文，每轮后面跟该轮的测量值
+go run ./cmd/msglog              # 各段会话：轮数、输入、命中、输出、平均 TTFT、平均耗时
+go run ./cmd/msglog s3           # 某一段的全文，每轮后面跟该轮的测量值
+go run ./cmd/msglog -export s3   # 把 s3 按 JSONL 打到 stdout
 ```
 
 ## 会话
 
-会话**不是参数，是算出来的**：日志里同一个 `provider*model` 连续出现的那一段。
+会话**不是参数，是算出来的**：库里同一个 `(provider, model, project)` 组合最后写过的哪一段，就接着哪一段。
 
 会话是**流水账，不是状态**：它只记两个方向的事件——`out` 是我组装好发出去的（提问、工具结果），`in` 是我从厂商那里听来的（回答、工具调用）。它不参与撤销，撤销的是 FS 的指令链；会话里只留指针。
 
-```
-~/.reassay/sessions/--C-Users-Public-WorkPlace-ReAssay--/s1.jsonl
-<cwd>/.reassay/sessions/...            家目录不可写时退到这里
+会话存在 SQL 里，默认是 `<Home>/reassay.db`（`~/.reassay/reassay.db`；家目录不可写时退到 `<cwd>/.reassay/`）。换库给 `-db <文件路径>`，或设 `REASSAY_DB`：
 
+```sh
+go run ./cmd/msg -db /tmp/reassay.db -model gpt-5.2 "你好"
+REASSAY_DB=/tmp/reassay.db go run ./cmd/msglog
+```
+
+库只有两张表：`sessions` 存会话头（`updated_at` 给 `Resume` 排序），`events` 存事件；`events.payload` 是整条事件补齐 `seq`/`time` 之后的 JSON，`time`、`type`、`dir`、`role`、`fs_seq`、`fs_group` 这些列只是给查询用的冗余。两种列类型只用了 `INTEGER` / `TEXT`，时间一律是整数毫秒。轮数与用量不落库，`Summarize` 从事件现算，避免两套账。
+
+事件形状不变：
+
+```
 {"type":"session","version":1,"id":"s1","cwd":"...","provider":"deepseek","model":"deepseek-chat","created_at":1795198916231}
 {"seq":0,"type":"message","dir":"out","time":...,"id":"9f3a1c2b","role":"user","content":"..."}
 {"seq":3,"type":"message","dir":"out","time":...,"role":"tool","tool_call_id":"...","fs_seq":9,"fs_group":"g63c70db8","fs_atoms":[{"stage":1,"seq":7},{"stage":2,"seq":8},{"stage":9,"exit":0}]}
@@ -71,20 +80,22 @@ go run ./cmd/msglog s3     # 某一段的全文，每轮后面跟该轮的测量
 {"seq":5,"type":"notice","dir":"out","time":...,"content":"世界在会话之后被回退过（链尾 #5 是一次撤销）；不要假定上次改动还在。"}
 ```
 
-一段会话一个文件，第一行是头，后面一行一个事件（`seq` 从 0 密集编号，`time` 是毫秒）。布局照 DSH 的 `~/.dsh/sessions/<projectKey>/` 和 PI 的 `~/.pi/agent/sessions/<cwd>/`。
+`seq` 从 0 密集编号，`time` 是毫秒。`Append` 在一个事务里取 `max(seq)+1`、插事件、更新 `updated_at`；SQLite 用 WAL + `busy_timeout`，两个进程同时写会在超时内排队，而不是立刻报 locked。
 
-- 接着说 → 同一个 `provider*model`，接着往同一个文件写
-- 换模型 → 新文件（`s2`），历史从空开始
-- 换工程 → 另一个 `projectKey` 目录
-- 分叉 → 把文件复制出来改 `id`
+- 接着说 → 同一个 `provider*model` 组合，接着写同一段
+- 换模型 → 新会话（`s2`），历史从空开始
+- 换工程 → 另一个 `project`，天然分开
+- 导出 → `msglog -export s1`：第一行是会话头，后面一行一个事件。JSONL 不再是存储，只是**出口**
 - 工具事件只存**指针**：`fs_seq` 是这次调用最后落在链的哪一条，`fs_group` 是这次调用的分组号，`fs_atoms` 是拆出来的每段各自落在哪一条、退出码是多少。真正的内容在 `<cwd>/.reassay/chain.jsonl`，不在这里复制。`fs_atoms` 就是复合命令的**动态对应**：`a && b` 拆成两段，链里两条记录同时带着同一个 group 和段号。
-- `todo` 是模型自己的清单（全量替换、按顺序保留）；`notice` 是世界版本对不上的提醒。两者都是旁注：`Session.Messages()` 只把 `message`（或没写 type 的旧事件）拿去重建 prompt。
+- `todo` 是模型自己的清单（全量替换、按顺序保留）；`notice` 是世界版本对不上的提醒。两者都是旁注：`Session.Messages()` 只把 `message` 拿去重建 prompt。
 - 世界版本同步：判据是「链尾是撤销记录（`kind` 为 `undo`）且它的 `seq` 大于会话最后一次写入（最大的 `fs_seq`）」。成立说明世界在会话之后被回退过，这时往 `System` 追加「世界在会话之后被回退过（链尾 #<seq> 是一次撤销）；不要假定上次改动还在。」，并往会话写一条 `notice`。
+
+链仍在 `<cwd>/.reassay/chain.jsonl`，由 `go/world` 管；撤销、组、`fs_seq` 都只与那条链有关，和 SQL 无关。
 
 按 `provider*model` 分组是因为**缓存的前缀只在同一个 provider*model 内才有意义**，
 别的组合之间连比较都不成立。
 
-`REASSAY_HOME` 可以改根目录（默认 `~/.reassay`）。
+`REASSAY_HOME` 可以改根目录（默认 `~/.reassay`），默认库也跟着挪。
 
 消息文件是另一回事：分段的文本，续行自动接上。`-system` 只作用于这一次调用，不写进日志。
 
@@ -208,9 +219,9 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 | `go/fsman/` | FS manager：拆原子、定顺序、记账，唯一能改世界的地方；bash 与读写工具都走它 |
 | `go/bash/` | 被拦截的 bash：切词、拆段、解析、管道、sed 脚本 |
 | `go/world/` | 世界：路径规则、隐藏集、前像对象库、指令链与撤销 |
-| `go/store/` | 事件日志：追加、读取、会话推导、汇总 |
+| `go/store/` | 会话库：SQLite 建表、事务化追加、会话推导、汇总；JSONL 只用于导出 |
 | `go/cmd/msg/` | 发一条消息，追加一轮 |
-| `go/cmd/msglog/` | 看历史：列会话、看某段全文 |
+| `go/cmd/msglog/` | 看历史：列会话、看某段全文、导出 JSONL |
 | `go/cmd/undo/` | 按指令链撤销世界改动 |
 | `core/WIRE-SPEC.md` | 四种 wire 的差异、厂商矩阵、出处 |
 
@@ -219,7 +230,7 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 - 流式四种形状都实现了（照 PI 的实现核对），但只有 openai 形状对着真厂商跑过；Anthropic/Gemini/responses 只有假服务器验过。
 - 工具调用只有 openai 形状（Anthropic/Gemini 的工具格式还没写）；多模态、思考块回传也没有。
 - `tee`、`du`、`sed -n`、`printf`、`2>` 这类 fd 重定向还没接；管道只能落在文件里，不能落回世界之外。
-- 索引只有 JSONL 和指令链，没有 SQL：本机取不到 sqlite 驱动（模块代理不通），先靠 `msglog` 现读现算。接上驱动之后，`fs_group`/`fs_atoms` 就是现成的表。
+- SQL 只接了 SQLite（`modernc.org/sqlite`，纯 Go）。SQL 文本按 PostgreSQL 也认的形状写（`?` 占位符、只用 `INTEGER`/`TEXT`、没有 SQLite 专属 upsert 子句），测试里用纯 Go 的 PostgreSQL 解析器逐条校验 `store.Queries()`；本版本没有编 PG 驱动，本机也没有 PG 服务，所以没有 PG 集成测试。要加回 PG，补一个驱动和一处占位符翻译即可。
 - 并发测过（多写全序、多读一致），但 `-race` 没跑成：本机没 cgo。
 - 外部程序的记账是整棵树 diff：世界超过 5000 个文件就拒绝，读一遍的成本随世界大小线性涨。
 - 没有权限层：v1 的 ACL / 密文改写 / 证据行都没移植，所以是「能读就能写」，靠点开头的路径挡住密钥文件。

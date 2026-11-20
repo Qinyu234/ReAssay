@@ -7,8 +7,10 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -17,23 +19,46 @@ import (
 )
 
 func main() {
+	db := flag.String("db", "", "库文件路径；默认读 REASSAY_DB，再没有就用 ~/.reassay/reassay.db")
+	export := flag.String("export", "", "把这个会话按 JSONL 打到 stdout")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "用法: msglog [会话名]")
+		fmt.Fprintln(os.Stderr, "用法: msglog [-db 文件路径] [会话名]")
+		fmt.Fprintln(os.Stderr, "      msglog [-db 文件路径] -export 会话名")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 
-	sessions, err := store.List()
+	dbStore, err := store.Open(firstNonEmpty(*db, os.Getenv("REASSAY_DB")))
+	if err != nil {
+		fail(err.Error())
+	}
+	defer dbStore.Close()
+
+	if *export != "" {
+		if flag.NArg() > 0 {
+			fail("-export 用会话名作参数，不要再给位置参数")
+		}
+		session, err := dbStore.Load(*export)
+		if err != nil {
+			fail(err.Error())
+		}
+		if err := writeJSONL(os.Stdout, session); err != nil {
+			fail(err.Error())
+		}
+		return
+	}
+
+	sessions, err := dbStore.List()
 	if err != nil {
 		fail(err.Error())
 	}
 	if len(sessions) == 0 {
-		fmt.Fprintln(os.Stderr, "还没有任何记录："+store.Home()+"/sessions")
+		fmt.Fprintln(os.Stderr, "还没有任何记录")
 		return
 	}
 
 	if flag.NArg() == 1 {
-		session, err := store.Load(flag.Arg(0))
+		session, err := dbStore.Load(flag.Arg(0))
 		if err != nil {
 			fail(err.Error())
 		}
@@ -44,6 +69,20 @@ func main() {
 		fail("最多给一个会话名")
 	}
 	list(sessions)
+}
+
+// writeJSONL 把会话导出成 JSONL：第一行头，后面一行一个事件。
+func writeJSONL(w io.Writer, session *store.Session) error {
+	enc := json.NewEncoder(w)
+	if err := enc.Encode(session.Header); err != nil {
+		return err
+	}
+	for _, ev := range session.Events {
+		if err := enc.Encode(ev); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func list(sessions []*store.Session) {
@@ -226,4 +265,13 @@ func pct(part, whole int) float64 {
 func fail(msg string) {
 	fmt.Fprintln(os.Stderr, "msglog: "+msg)
 	os.Exit(1)
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

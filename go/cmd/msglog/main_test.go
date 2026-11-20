@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"reassay/store"
@@ -35,6 +38,42 @@ func TestAsideNotice(t *testing.T) {
 	}
 	if _, ok := aside(store.Event{Type: "message", Role: "user", Content: "问"}, "→"); ok {
 		t.Fatal("普通消息不该被当成旁注")
+	}
+}
+
+// 导出：第一行是会话头，后面一行一个事件。
+func TestWriteJSONL(t *testing.T) {
+	session := &store.Session{
+		Header: store.Header{
+			Type: "session", Version: 1, ID: "s1", Project: "--a--", Cwd: "/a",
+			Provider: "p", Model: "m", CreatedAt: 1,
+		},
+		Events: []store.Event{
+			{Seq: 0, Type: "message", Time: 2, Dir: "out", Role: "user", Content: "问"},
+			{Seq: 1, Type: "todo", Time: 3, Dir: "in", Items: []store.TodoItem{{Content: "写", Status: "pending"}}},
+		},
+	}
+	var buf bytes.Buffer
+	if err := writeJSONL(&buf, session); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("导出 %d 行，want 3：%q", len(lines), buf.String())
+	}
+	var header store.Header
+	if err := json.Unmarshal([]byte(lines[0]), &header); err != nil {
+		t.Fatal(err)
+	}
+	if header.Type != "session" || header.ID != "s1" {
+		t.Fatalf("第一行不是会话头：%+v", header)
+	}
+	var ev store.Event
+	if err := json.Unmarshal([]byte(lines[1]), &ev); err != nil {
+		t.Fatal(err)
+	}
+	if ev.Seq != 0 || ev.Content != "问" {
+		t.Fatalf("事件行不对：%+v", ev)
 	}
 }
 

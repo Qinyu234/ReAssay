@@ -37,6 +37,7 @@ func main() {
 	stream := flag.Bool("stream", true, "流式接收（只有 openai 形状支持；关掉就等整段）")
 	raw := flag.Bool("raw", false, "把厂商原始回应打到 stderr（仅非流式）")
 	tools := flag.Bool("tools", false, "注册工具：可逆 bash + read/write/edit/todo（执行器是 FS manager）")
+	db := flag.String("db", "", "库文件路径；默认读 REASSAY_DB，再没有就用 ~/.reassay/reassay.db")
 	flag.Parse()
 
 	loadDotEnv()
@@ -62,7 +63,12 @@ func main() {
 		fail(err.Error())
 	}
 
-	session, err := store.Open(workspace, provider, model)
+	dbStore, err := store.Open(firstNonEmpty(*db, os.Getenv("REASSAY_DB")))
+	if err != nil {
+		fail(err.Error())
+	}
+	defer dbStore.Close()
+	session, err := dbStore.Resume(workspace, provider, model)
 	if err != nil {
 		fail(err.Error())
 	}
