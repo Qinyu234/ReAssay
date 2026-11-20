@@ -43,6 +43,19 @@ type Event struct {
 	// Kimi 单独计价，DeepSeek 恒为 0。
 	CacheWrite int `json:"cache_write,omitempty"`
 	Output     int `json:"output,omitempty"`
+
+	// ToolCalls 只有 assistant 事件才有：这一轮它要求调什么。
+	// ToolCallID 只有 tool 事件才有：这条结果对应哪次调用。
+	// 成对存下来，下一轮才能还原成模型认识的消息序列。
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+}
+
+// ToolCall 是存下来的一次工具调用。
+type ToolCall struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
 }
 
 // Path 返回日志文件位置：项目根目录下的 logs/events.jsonl。

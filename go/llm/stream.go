@@ -65,14 +65,15 @@ func Stream(ctx context.Context, c *Client, req Request, onDelta func(string)) (
 	if err != nil {
 		return nil, err
 	}
-	if d.text.Len() == 0 {
+	if d.text.Len() == 0 && len(d.parts) == 0 {
 		return nil, fmt.Errorf("流结束了但没有收到任何文本")
 	}
 	return &Response{
-		Text:  d.text.String(),
-		Model: d.model,
-		Usage: d.usage,
-		TTFT:  d.ttft,
+		Text:      d.text.String(),
+		Model:     d.model,
+		Usage:     d.usage,
+		TTFT:      d.ttft,
+		ToolCalls: d.toolCalls(),
 	}, nil
 }
 
@@ -84,6 +85,44 @@ type decoder struct {
 	start   time.Time
 	ttft    time.Duration
 	onDelta func(string)
+	// 工具调用是**分片**来的：id 和 name 只出现一次，arguments 是逐段追加。
+	// 按 index 攒起来，最后一次性交出去。
+	parts map[int]*partialCall
+}
+
+// partialCall 是一次工具调用在流里的半成品。
+type partialCall struct {
+	id   string
+	name string
+	args strings.Builder
+}
+
+func (d *decoder) part(index int) *partialCall {
+	if d.parts == nil {
+		d.parts = map[int]*partialCall{}
+	}
+	p, ok := d.parts[index]
+	if !ok {
+		p = &partialCall{}
+		d.parts[index] = p
+	}
+	return p
+}
+
+// toolCalls 按 index 顺序把半成品拼成完整的调用。
+func (d *decoder) toolCalls() []ToolCall {
+	if len(d.parts) == 0 {
+		return nil
+	}
+	out := make([]ToolCall, 0, len(d.parts))
+	for i := 0; i < len(d.parts); i++ {
+		p, ok := d.parts[i]
+		if !ok {
+			continue
+		}
+		out = append(out, ToolCall{ID: p.id, Name: p.name, Arguments: p.args.String()})
+	}
+	return out
 }
 
 func (d *decoder) delta(s string) {
@@ -113,9 +152,8 @@ func (d *decoder) openAIChat(body io.Reader) error {
 		var chunk struct {
 			Model   string `json:"model"`
 			Choices []struct {
-				Delta struct {
-					Content string `json:"content"`
-				} `json:"delta"`
+				Delta        chatMessage `json:"delta"`
+				FinishReason string      `json:"finish_reason"`
 			} `json:"choices"`
 			Usage *openAIChatUsage `json:"usage"`
 			Error *struct {
@@ -136,6 +174,16 @@ func (d *decoder) openAIChat(body io.Reader) error {
 		}
 		for _, ch := range chunk.Choices {
 			d.delta(ch.Delta.Content)
+			for _, tc := range ch.Delta.ToolCalls {
+				p := d.part(tc.Index)
+				if tc.ID != "" {
+					p.id = tc.ID
+				}
+				if tc.Function.Name != "" {
+					p.name = tc.Function.Name
+				}
+				p.args.WriteString(tc.Function.Arguments)
+			}
 		}
 		return nil
 	})

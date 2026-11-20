@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -9,6 +10,12 @@ import (
 
 // encode 返回请求体和路径。stream 影响 body 里的字段和 gemini 的 URL。
 func encode(w Wire, req Request, stream bool) (body []byte, path string, err error) {
+	if len(req.Tools) > 0 && w != OpenAIChat {
+		// 三种 wire 的工具格式完全不同（tools/tool_calls、tool_use/tool_result、
+		// functionDeclarations/functionCall）。没写就不假装能发——
+		// 悄悄把 tools 丢掉，模型会以为自己没有工具，而你以为它看过。
+		return nil, "", fmt.Errorf("工具调用目前只支持 openai 形状（%s 还没实现）", w)
+	}
 	switch w {
 	case OpenAIChat:
 		return encodeOpenAIChat(req, stream)
@@ -46,6 +53,7 @@ type openAIChatBody struct {
 	Messages    []chatMessage `json:"messages"`
 	MaxTokens   int           `json:"max_tokens,omitempty"`
 	Temperature *float64      `json:"temperature,omitempty"`
+	Tools       []chatTool    `json:"tools,omitempty"`
 	Stream      bool          `json:"stream,omitempty"`
 	// 不加 stream_options，最后一帧里没有 usage，token 数就只能靠估算。
 	StreamOptions *streamOptions `json:"stream_options,omitempty"`
@@ -58,6 +66,43 @@ type streamOptions struct {
 type chatMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
+	// assistant 要调工具时带这个；openai 要求 content 同时存在（可以是空串）。
+	ToolCalls []chatToolCall `json:"tool_calls,omitempty"`
+	// tool 消息必须指回是哪一次调用。
+	ToolCallID string `json:"tool_call_id,omitempty"`
+}
+
+type chatToolCall struct {
+	// Index 只在流式里出现：一帧一个片段，靠它把片段拼回一次调用。
+	Index    int    `json:"index,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Type     string `json:"type,omitempty"`
+	Function struct {
+		Name      string `json:"name,omitempty"`
+		Arguments string `json:"arguments,omitempty"`
+	} `json:"function"`
+}
+
+type chatTool struct {
+	Type     string `json:"type"`
+	Function struct {
+		Name        string          `json:"name"`
+		Description string          `json:"description"`
+		Parameters  json.RawMessage `json:"parameters"`
+	} `json:"function"`
+}
+
+func toChatMessage(m Message) chatMessage {
+	cm := chatMessage{Role: m.Role, Content: m.Text, ToolCallID: m.ToolCallID}
+	for _, tc := range m.ToolCalls {
+		var c chatToolCall
+		c.ID = tc.ID
+		c.Type = "function"
+		c.Function.Name = tc.Name
+		c.Function.Arguments = tc.Arguments
+		cm.ToolCalls = append(cm.ToolCalls, c)
+	}
+	return cm
 }
 
 func encodeOpenAIChat(req Request, stream bool) ([]byte, string, error) {
@@ -66,13 +111,21 @@ func encodeOpenAIChat(req Request, stream bool) ([]byte, string, error) {
 		msgs = append(msgs, chatMessage{Role: "system", Content: req.System})
 	}
 	for _, m := range req.Messages {
-		msgs = append(msgs, chatMessage{Role: m.Role, Content: m.Text})
+		msgs = append(msgs, toChatMessage(m))
 	}
 	b := openAIChatBody{
 		Model:       req.Model,
 		Messages:    msgs,
 		MaxTokens:   req.MaxTokens,
 		Temperature: req.Temperature,
+	}
+	for _, t := range req.Tools {
+		var ct chatTool
+		ct.Type = "function"
+		ct.Function.Name = t.Name
+		ct.Function.Description = t.Description
+		ct.Function.Parameters = t.Parameters
+		b.Tools = append(b.Tools, ct)
 	}
 	if stream {
 		b.Stream = true
@@ -135,9 +188,8 @@ func nonneg(n int) int {
 type openAIChatReply struct {
 	Model   string `json:"model"`
 	Choices []struct {
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
+		Message      chatMessage `json:"message"`
+		FinishReason string      `json:"finish_reason"`
 	} `json:"choices"`
 	Usage openAIChatUsage `json:"usage"`
 }
@@ -151,10 +203,19 @@ func decodeOpenAIChat(raw []byte) (*Response, error) {
 		return nil, fmt.Errorf("回应里没有 choices：%s", snippet(raw))
 	}
 	return &Response{
-		Text:  r.Choices[0].Message.Content,
-		Model: r.Model,
-		Usage: r.Usage.usage(),
+		Text:      r.Choices[0].Message.Content,
+		Model:     r.Model,
+		Usage:     r.Usage.usage(),
+		ToolCalls: fromChatToolCalls(r.Choices[0].Message.ToolCalls),
 	}, nil
+}
+
+func fromChatToolCalls(calls []chatToolCall) []ToolCall {
+	var out []ToolCall
+	for _, c := range calls {
+		out = append(out, ToolCall{ID: c.ID, Name: c.Function.Name, Arguments: c.Function.Arguments})
+	}
+	return out
 }
 
 // —— OpenAI Responses ——

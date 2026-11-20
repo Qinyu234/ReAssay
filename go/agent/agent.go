@@ -1,0 +1,176 @@
+// Package agent 是「模型 → 工具 → 模型」的那个循环。
+//
+// 它只做三件事：把工具定义放进请求、执行模型要求的调用、把结果接回消息。
+// 具体怎么执行不在这个包里——执行器是接口，因为真正要接的是**可逆 bash**，
+// 不是系统 bash。循环不关心命令怎么跑，只关心「要调什么」和「拿回什么」。
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"reassay/llm"
+)
+
+// Executor 是唯一执行工具的地方。
+type Executor interface {
+	// Run 执行一条命令。它自己决定怎么截断输出、怎么保证可逆。
+	Run(ctx context.Context, command string) Result
+}
+
+// Result 是一次执行的结果。字段照 PI 的 bash 工具：output 是 stdout+stderr 合并。
+type Result struct {
+	Output    string
+	ExitCode  int
+	Truncated bool
+	// FullPath 是截断时完整输出的位置。为空表示没截断。
+	FullPath string
+	Wall     time.Duration
+}
+
+// Runner 跑一轮完整的交互，直到模型不再要求调用工具。
+type Runner struct {
+	Client *llm.Client
+	Exec   Executor
+	// MaxSteps 是一次提问最多几个来回。0 用默认 8。
+	MaxSteps int
+	// OnText 收到模型文本片段时调用（可选）。
+	OnText func(string)
+	// OnTool 每次工具执行完调用（可选），用来打印给人看。
+	OnTool func(call llm.ToolCall, res Result)
+
+	// Transcript 是 Run 之后完整的消息序列（含开头的 user、中间的
+	// assistant/tool 对、最后的 assistant）。要落盘就用它，别自己拼——
+	// 工具调用必须是成对的，拼漏一条下一轮就还原不出历史。
+	Transcript []llm.Message
+}
+
+// Run 从 req 开始，跑到模型给出一段不带工具调用的回答为止。
+//
+// 每轮的工具调用都追加成 assistant + tool 两条消息，所以下一轮模型看到的是
+// 「我说过要调什么、结果是什么」。这不是可选的做法：协议要求成对出现。
+func (r *Runner) Run(ctx context.Context, req llm.Request) (*llm.Response, error) {
+	if r.Exec == nil {
+		return nil, fmt.Errorf("没有执行器：工具调用接不进去")
+	}
+	steps := r.MaxSteps
+	if steps <= 0 {
+		steps = 8
+	}
+
+	var usage llm.Usage
+	var ttft time.Duration
+	for step := 0; step < steps; step++ {
+		resp, err := llm.Stream(ctx, r.Client, req, r.OnText)
+		if err != nil {
+			return nil, err
+		}
+		usage.Input += resp.Usage.Input
+		usage.CacheRead += resp.Usage.CacheRead
+		usage.CacheWrite += resp.Usage.CacheWrite
+		usage.Output += resp.Usage.Output
+		if ttft == 0 {
+			ttft = resp.TTFT
+		}
+
+		if len(resp.ToolCalls) == 0 {
+			resp.Usage = usage
+			resp.TTFT = ttft
+			r.Transcript = req.Messages
+			return resp, nil
+		}
+
+		req.Messages = append(req.Messages, llm.Message{
+			Role:      "assistant",
+			Text:      resp.Text,
+			ToolCalls: resp.ToolCalls,
+		})
+		for _, call := range resp.ToolCalls {
+			res := r.runOne(ctx, call)
+			req.Messages = append(req.Messages, llm.Message{
+				Role:       "tool",
+				ToolCallID: call.ID,
+				Text:       formatForModel(res),
+			})
+		}
+	}
+	return nil, fmt.Errorf("工具调用 %d 步还没结束，停下（防止无限循环）", steps)
+}
+
+// runOne 执行一次调用。参数坏了不当成崩溃：把错误交给模型，让它自己改。
+func (r *Runner) runOne(ctx context.Context, call llm.ToolCall) Result {
+	start := time.Now()
+	var res Result
+	if call.Name != "bash" {
+		res = Result{Output: fmt.Sprintf("没有这个工具：%s", call.Name), ExitCode: -1}
+	} else {
+		command, err := parseCommand(call.Arguments)
+		if err != nil {
+			res = Result{Output: "参数读不出来：" + err.Error() + "\n原始参数：" + call.Arguments, ExitCode: -1}
+		} else {
+			res = r.Exec.Run(ctx, command)
+		}
+	}
+	if res.Wall == 0 {
+		res.Wall = time.Since(start)
+	}
+	if r.OnTool != nil {
+		r.OnTool(call, res)
+	}
+	return res
+}
+
+// parseCommand 从工具参数里取出 command。
+//
+// 只取这一个字段：多出来的字段（比如 timeout）现在不解释，
+// 但也不拒绝——PI 的 bash 就这两个参数，多给的最多是噪音。
+func parseCommand(raw string) (string, error) {
+	var args struct {
+		Command string `json:"command"`
+	}
+	if err := json.Unmarshal([]byte(raw), &args); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(args.Command) == "" {
+		return "", fmt.Errorf("command 是空的")
+	}
+	return args.Command, nil
+}
+
+// formatForModel 把结果串成模型看到的一段文字。
+//
+// 退出码非零要说出来：PI 把它当成「这次调用失败」的信号，
+// 藏起来模型会以为自己成功了。
+func formatForModel(res Result) string {
+	var b strings.Builder
+	b.WriteString(res.Output)
+	if res.Truncated && res.FullPath != "" {
+		fmt.Fprintf(&b, "\n\n[输出被截断，完整内容：%s]", res.FullPath)
+	}
+	if res.ExitCode != 0 {
+		fmt.Fprintf(&b, "\n\n[退出码 %d]", res.ExitCode)
+	}
+	return b.String()
+}
+
+// BashTool 是注册给模型的唯一工具，参数表和描述照 PI 的 bash。
+func BashTool() llm.Tool {
+	return llm.Tool{
+		Name: "bash",
+		Description: "Execute a bash command in the current working directory. " +
+			"Returns stdout and stderr. Output is truncated to last " +
+			"2000 lines or 50KB (whichever is hit first). " +
+			"Optionally provide a timeout in seconds.",
+		Parameters: json.RawMessage(`{
+			"type": "object",
+			"properties": {
+				"command": {"type": "string", "description": "Shell command to execute"},
+				"timeout": {"type": "number", "description": "Timeout in seconds (optional, no default timeout)"}
+			},
+			"required": ["command"]
+		}`),
+	}
+}

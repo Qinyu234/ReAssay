@@ -89,9 +89,23 @@ func show(events []store.Event, session string) {
 		first.At.Local().Format("01-02 15:04"), evs[len(evs)-1].At.Local().Format("15:04"))
 
 	for i, ev := range evs {
-		fmt.Printf("%s: %s\n", ev.Role, ev.Content)
+		switch {
+		case ev.Role == "assistant" && len(ev.ToolCalls) > 0:
+			// 要调工具的那一轮：正文通常是空的，重点是它想调什么。
+			if ev.Content != "" {
+				fmt.Printf("assistant: %s\n", ev.Content)
+			}
+			for _, tc := range ev.ToolCalls {
+				fmt.Printf("   ⟩ %s %s\n", tc.Name, tc.Arguments)
+			}
+		case ev.Role == "tool":
+			fmt.Printf("tool(%s): %s\n", ev.ToolCallID, indentTail(ev.Content))
+		default:
+			fmt.Printf("%s: %s\n", ev.Role, ev.Content)
+		}
 		// 每轮回答后面跟一条该轮的测量值，不然只有汇总看不出哪一轮慢。
-		if ev.Role == "assistant" {
+		// 要调工具的那一条不是「一轮的结束」，没有独立用量，别印一行 0。
+		if ev.Role == "assistant" && len(ev.ToolCalls) == 0 {
 			write := ""
 			if ev.CacheWrite > 0 {
 				write = fmt.Sprintf("，写缓存 %d", ev.CacheWrite)
@@ -104,6 +118,16 @@ func show(events []store.Event, session string) {
 			fmt.Println()
 		}
 	}
+}
+
+// indentTail 把工具输出折成一行：多行输出会让历史难读。
+func indentTail(s string) string {
+	s = strings.TrimRight(s, "\n")
+	lines := strings.Split(s, "\n")
+	if len(lines) <= 3 {
+		return s
+	}
+	return strings.Join(lines[:3], "\n    ") + fmt.Sprintf("\n    …（共 %d 行）", len(lines))
 }
 
 // dur 把时长印成人看的。0 表示没测到，印成 — 而不是 0s。

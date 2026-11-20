@@ -20,6 +20,9 @@ go run ./cmd/msg -provider anthropic -model claude-x "你好"
 # 自建网关：直接给地址，按 OpenAI 形状发
 go run ./cmd/msg -provider http://127.0.0.1:8000/v1 -model local "你好"
 
+# 带 bash 工具（执行器是系统 bash，临时脚手架）
+go run ./cmd/msg -model gpt-5.2 -tools "看一下当前目录"
+
 # 从文件或 stdin
 go run ./cmd/msg -model gpt-5.2 msg.txt
 go run ./cmd/msg -model gpt-5.2 - < msg.txt
@@ -90,6 +93,7 @@ user: 第二问
 | 路径 | 是什么 |
 |---|---|
 | `go/llm/` | 调用本身：四种 wire 的编解码、厂商表、鉴权 |
+| `go/agent/` | 工具循环：注册 bash、执行、把结果接回消息 |
 | `go/store/` | 事件日志：追加、读取、会话推导、汇总 |
 | `go/cmd/msg/` | 发一条消息，追加一轮 |
 | `go/cmd/msglog/` | 看历史：列会话、看某段全文 |
@@ -101,7 +105,7 @@ user: 第二问
 ## 没做的
 
 - 流式四种形状都实现了（照 PI 的实现核对），但只有 openai 形状对着真厂商跑过；Anthropic/Gemini/responses 只有假服务器验过。
-- 工具调用、多模态、思考块回传。
+- 工具调用只有 openai 形状（Anthropic/Gemini 的工具格式还没写）；多模态、思考块回传也没有。
 - 重试和退避。失败就是失败。
 - 密钥加密存储。现在读环境变量——它是保护密钥的，和调通无关，等需要再包。
 - 缓存优化。前缀缓存是厂商自动做的，我们既看不到也影响不了，见 [WIRE-SPEC Q17](core/WIRE-SPEC.md)。

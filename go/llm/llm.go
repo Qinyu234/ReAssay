@@ -18,10 +18,32 @@ import (
 
 // Message 是一条对话消息。
 type Message struct {
-	// Role 只有 user / assistant。system 单独放在 Request.System：
+	// Role 是 user / assistant / tool。system 单独放在 Request.System：
 	// 三家 wire 都把它放在消息数组外面，混进去反而要到处特殊判断。
 	Role string
 	Text string
+	// ToolCalls 只有 assistant 有：这一轮它想调什么。
+	ToolCalls []ToolCall
+	// ToolCallID 只有 tool 有：这条结果对应哪一次调用。
+	ToolCallID string
+}
+
+// ToolCall 是模型要求的一次工具调用。
+type ToolCall struct {
+	ID string
+	// Name 是工具名，目前只有一个：bash。
+	Name string
+	// Arguments 是**原样**的 JSON 字符串。不要在这里解成 map：
+	// 各家对同一个 schema 的序列化不同，解了再拼回去就会变，模型看到的就是另一个调用。
+	Arguments string
+}
+
+// Tool 是注册给模型的工具定义（参数表是 JSON Schema）。
+type Tool struct {
+	Name        string
+	Description string
+	// Parameters 是 JSON Schema 原文。
+	Parameters json.RawMessage
 }
 
 // Request 是一次调用。
@@ -33,6 +55,8 @@ type Request struct {
 	System string
 	// Messages 依次排列，最后一条通常是 user。
 	Messages []Message
+	// Tools 是这一轮注册给模型的工具。目前只有一个 bash。
+	Tools []Tool
 	// MaxTokens 为 0 时不传，由厂商用默认值。
 	MaxTokens int
 	// Temperature 为 nil 时不传。
@@ -56,6 +80,8 @@ type Usage struct {
 type Response struct {
 	Text  string
 	Usage Usage
+	// ToolCalls 是这一轮模型要求调用的工具。非空时 Text 可能为空。
+	ToolCalls []ToolCall
 	// Model 是厂商回报的模型名。它可能和请求里的不同（例如 Anthropic 兼容端点会改写），
 	// 所以以回应为准，不以请求为准。
 	Model string

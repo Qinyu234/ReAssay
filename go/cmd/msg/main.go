@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"reassay/agent"
 	"reassay/llm"
 	"reassay/store"
 )
@@ -33,6 +34,7 @@ func main() {
 	temperature := flag.Float64("temp", -1, "采样温度，负数 = 不传")
 	stream := flag.Bool("stream", true, "流式接收（只有 openai 形状支持；关掉就等整段）")
 	raw := flag.Bool("raw", false, "把厂商原始回应打到 stderr（仅非流式）")
+	tools := flag.Bool("tools", false, "注册 bash 工具（执行器是系统 bash，临时脚手架）")
 	flag.Parse()
 
 	root := loadDotEnv()
@@ -69,7 +71,11 @@ func main() {
 		req.Temperature = temperature
 	}
 	for _, ev := range history {
-		req.Messages = append(req.Messages, llm.Message{Role: ev.Role, Text: ev.Content})
+		m := llm.Message{Role: ev.Role, Text: ev.Content, ToolCallID: ev.ToolCallID}
+		for _, tc := range ev.ToolCalls {
+			m.ToolCalls = append(m.ToolCalls, llm.ToolCall{ID: tc.ID, Name: tc.Name, Arguments: tc.Arguments})
+		}
+		req.Messages = append(req.Messages, m)
 	}
 	req.Messages = append(req.Messages, llm.Message{Role: "user", Text: text})
 
@@ -77,7 +83,25 @@ func main() {
 	start := time.Now()
 
 	var resp *llm.Response
-	if *stream {
+	var transcript []llm.Message
+	if *tools {
+		req.Tools = []llm.Tool{agent.BashTool()}
+		runner := &agent.Runner{
+			Client: client,
+			Exec:   agent.SystemBash{},
+			OnText: func(d string) { fmt.Print(d) },
+			OnTool: func(call llm.ToolCall, res agent.Result) {
+				fmt.Fprintf(os.Stderr, "\n  ⟩ %s %s\n    exit %d · %s · %s\n",
+					call.Name, firstLine(call.Arguments), res.ExitCode,
+					res.Wall.Round(10*time.Millisecond), truncationNote(res))
+			},
+		}
+		resp, err = runner.Run(context.Background(), req)
+		transcript = runner.Transcript
+		if err == nil {
+			fmt.Println()
+		}
+	} else if *stream {
 		resp, err = llm.Stream(context.Background(), client, req, func(d string) {
 			fmt.Print(d)
 		})
@@ -96,18 +120,11 @@ func main() {
 		// 日志不写：半截回答比没有回答更坏。
 		fail(err.Error())
 	}
+	if transcript == nil {
+		transcript = []llm.Message{{Role: "user", Text: text}, {Role: "assistant", Text: resp.Text}}
+	}
 
-	now := time.Now()
-	if err := store.Append(path,
-		store.Event{Session: session, Provider: provider, Model: model, Role: "user", Content: text, At: now},
-		store.Event{Session: session, Provider: provider, Model: model, Role: "assistant", Content: resp.Text, At: now,
-			Ms:         int(elapsed.Milliseconds()),
-			TTFTMs:     int(resp.TTFT.Milliseconds()),
-			Input:      resp.Usage.Input,
-			Cached:     resp.Usage.CacheRead,
-			CacheWrite: resp.Usage.CacheWrite,
-			Output:     resp.Usage.Output,
-		}); err != nil {
+	if err := store.Append(path, toEvents(session, provider, model, transcript, resp, elapsed)...); err != nil {
 		fail("回答拿到了，但写日志失败：" + err.Error())
 	}
 
@@ -126,6 +143,56 @@ func ms(d time.Duration) string {
 		return "—"
 	}
 	return fmt.Sprintf("%dms", d.Milliseconds())
+}
+
+// toEvents 把这一轮的全部消息变成日志事件。
+//
+// 带工具的一轮会不止两条：assistant(要调工具) → tool(结果) → assistant(最终回答)。
+// 少记一条，下一轮就还原不出「它要调什么、结果是什么」，模型会重复调同一个命令。
+// 用量是**整轮合计**，挂在最后一条上。
+func toEvents(session, provider, model string, msgs []llm.Message, final *llm.Response, elapsed time.Duration) []store.Event {
+	now := time.Now()
+	out := make([]store.Event, 0, len(msgs))
+	for _, m := range msgs {
+		ev := store.Event{
+			Session: session, Provider: provider, Model: model,
+			Role: m.Role, Content: m.Text, At: now,
+			ToolCallID: m.ToolCallID,
+		}
+		for _, tc := range m.ToolCalls {
+			ev.ToolCalls = append(ev.ToolCalls, store.ToolCall{ID: tc.ID, Name: tc.Name, Arguments: tc.Arguments})
+		}
+		out = append(out, ev)
+	}
+	if n := len(out); n > 0 {
+		out[n-1].Ms = int(elapsed.Milliseconds())
+		out[n-1].TTFTMs = int(final.TTFT.Milliseconds())
+		out[n-1].Input = final.Usage.Input
+		out[n-1].Cached = final.Usage.CacheRead
+		out[n-1].CacheWrite = final.Usage.CacheWrite
+		out[n-1].Output = final.Usage.Output
+	}
+	return out
+}
+
+// firstLine 把工具参数压成一行给人看。
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > 100 {
+		s = s[:100] + "…"
+	}
+	return s
+}
+
+// truncationNote 说明这次输出有没有被截断。
+func truncationNote(res agent.Result) string {
+	if !res.Truncated {
+		return fmt.Sprintf("%d 字节", len(res.Output))
+	}
+	return fmt.Sprintf("截断，全文 %s", res.FullPath)
 }
 
 func tokPerSec(tokens int, d time.Duration) float64 {
