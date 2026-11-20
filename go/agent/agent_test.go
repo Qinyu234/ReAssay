@@ -191,6 +191,57 @@ func TestFormatForModelShowsExitCode(t *testing.T) {
 	}
 }
 
+// 截断提示要让模型知道留了多少、下一步怎么做，且一个宿主路径都不许有。
+func TestFormatForModelTruncationHidesHostPath(t *testing.T) {
+	long := strings.Repeat("一行输出\n", maxLines+10)
+	res := truncate(long)
+	if !res.Truncated || res.FullPath == "" {
+		t.Fatalf("应当截断并留存全文：%+v", res)
+	}
+	t.Cleanup(func() { os.Remove(res.FullPath) })
+
+	got := formatForModel(res)
+	if strings.Contains(got, res.FullPath) {
+		t.Fatalf("提示里出现了 FullPath：%q", got)
+	}
+	// 临时根目录的任何片段都不该出现在模型可见文本里（C:\、Users、Temp…）。
+	for _, part := range strings.FieldsFunc(os.TempDir(), func(r rune) bool {
+		return r == '\\' || r == '/'
+	}) {
+		if len(part) < 4 {
+			continue // 跳过盘符这类太短、容易误伤的片段
+		}
+		if strings.Contains(got, part) {
+			t.Fatalf("提示里泄漏了宿主临时目录片段 %q：%q", part, got)
+		}
+	}
+	// 不泄漏还不够，得告诉模型留下了什么、接下来能做什么。
+	for _, want := range []string{"截断", "2000", "50KB", "head", "tail", "sed"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("提示缺少 %q：%q", want, got)
+		}
+	}
+}
+
+// 溢写文件没写成时也照常给提示：提示不依赖 FullPath。
+func TestFormatForModelTruncatedWithoutFile(t *testing.T) {
+	got := formatForModel(Result{Output: "尾巴", Truncated: true})
+	if !strings.Contains(got, "截断") || !strings.Contains(got, "tail") {
+		t.Fatalf("没有路径时也该说明截断和下一步：%q", got)
+	}
+	if strings.Contains(got, "out-") || strings.Contains(got, ".log") {
+		t.Fatalf("提示里不该出现溢写文件名：%q", got)
+	}
+}
+
+// 没截断就一个字都不多写。
+func TestFormatForModelNoNoteWhenNotTruncated(t *testing.T) {
+	got := formatForModel(Result{Output: "短输出"})
+	if got != "短输出" {
+		t.Fatalf("不该多加提示：%q", got)
+	}
+}
+
 // —— 截断 ——
 
 // 行数超了就截断，并且完整内容能找回来。

@@ -56,7 +56,12 @@ type Result struct {
 	Output    string
 	ExitCode  int
 	Truncated bool
-	// FullPath 是截断时完整输出的位置。为空表示没截断。
+	// FullPath 是截断时完整输出的宿主路径，只给人和调试用。
+	// 为空表示没截断，或者溢写文件没写成。
+	//
+	// 它**不进模型可见文本**：那条路径在世界坐标里不存在，read 也解析
+	// 不到，给模型只会既泄漏宿主目录又骗它反复去试。工具卡片、日志可以
+	// 用它；formatForModel 不许用它。
 	FullPath string
 	Wall     time.Duration
 
@@ -251,11 +256,15 @@ func parseCommand(raw string) (string, error) {
 //
 // 退出码非零要说出来：PI 把它当成「这次调用失败」的信号，
 // 藏起来模型会以为自己成功了。
+//
+// 这里只写模型能用的信息：截断时只说清留了多少、下一步怎么做，不写
+// FullPath——那是宿主路径，模型的世界里没有它（见 Result.FullPath）。
 func formatForModel(res Result) string {
 	var b strings.Builder
 	b.WriteString(res.Output)
-	if res.Truncated && res.FullPath != "" {
-		fmt.Fprintf(&b, "\n\n[输出被截断，完整内容：%s]", res.FullPath)
+	if res.Truncated {
+		b.WriteString("\n\n")
+		b.WriteString(truncateNote)
 	}
 	if res.ExitCode != 0 {
 		fmt.Fprintf(&b, "\n\n[退出码 %d]", res.ExitCode)
