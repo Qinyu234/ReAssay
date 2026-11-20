@@ -101,11 +101,12 @@ func main() {
 	if err := store.Append(path,
 		store.Event{Session: session, Provider: provider, Model: model, Role: "user", Content: text, At: now},
 		store.Event{Session: session, Provider: provider, Model: model, Role: "assistant", Content: resp.Text, At: now,
-			Ms:     int(elapsed.Milliseconds()),
-			TTFTMs: int(resp.TTFT.Milliseconds()),
-			Input:  int(resp.Usage.Input),
-			Cached: int(resp.Usage.CacheRead),
-			Output: int(resp.Usage.Output),
+			Ms:         int(elapsed.Milliseconds()),
+			TTFTMs:     int(resp.TTFT.Milliseconds()),
+			Input:      resp.Usage.Input,
+			Cached:     resp.Usage.CacheRead,
+			CacheWrite: resp.Usage.CacheWrite,
+			Output:     resp.Usage.Output,
 		}); err != nil {
 		fail("回答拿到了，但写日志失败：" + err.Error())
 	}

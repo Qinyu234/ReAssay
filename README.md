@@ -100,7 +100,7 @@ user: 第二问
 
 ## 没做的
 
-- 流式只有 openai 形状：只有 DeepSeek 这一把 key 能实测，Anthropic/Gemini 的 SSE 写完没法验，等有 key 再加。
+- 流式四种形状都实现了（照 PI 的实现核对），但只有 openai 形状对着真厂商跑过；Anthropic/Gemini/responses 只有假服务器验过。
 - 工具调用、多模态、思考块回传。
 - 重试和退避。失败就是失败。
 - 密钥加密存储。现在读环境变量——它是保护密钥的，和调通无关，等需要再包。

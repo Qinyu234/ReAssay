@@ -39,7 +39,10 @@ type Event struct {
 	TTFTMs int `json:"ttft_ms,omitempty"`
 	Input  int `json:"input,omitempty"`
 	Cached int `json:"cached,omitempty"`
-	Output int `json:"output,omitempty"`
+	// CacheWrite 是写入缓存的 token。Anthropic / Qwen 显式缓存按它收费，
+	// Kimi 单独计价，DeepSeek 恒为 0。
+	CacheWrite int `json:"cache_write,omitempty"`
+	Output     int `json:"output,omitempty"`
 }
 
 // Path 返回日志文件位置：项目根目录下的 logs/events.jsonl。

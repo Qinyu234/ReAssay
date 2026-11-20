@@ -46,7 +46,10 @@ type Request struct {
 type Usage struct {
 	Input     int
 	CacheRead int
-	Output    int
+	// CacheWrite 是写入缓存的 token 数。Anthropic / Qwen 显式缓存按它收费，
+	// Kimi 单独计价，DeepSeek 恒为 0。
+	CacheWrite int
+	Output     int
 }
 
 // Response 是拿回来的东西。

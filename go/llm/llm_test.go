@@ -13,6 +13,7 @@ import (
 // capture 起一个假厂商，记下收到的请求，回一段固定 JSON。
 type capture struct {
 	path   string
+	query  string
 	header http.Header
 	body   []byte
 }

@@ -92,9 +92,13 @@ func show(events []store.Event, session string) {
 		fmt.Printf("%s: %s\n", ev.Role, ev.Content)
 		// 每轮回答后面跟一条该轮的测量值，不然只有汇总看不出哪一轮慢。
 		if ev.Role == "assistant" {
-			fmt.Printf("   ↳ TTFT %s | 总 %s | 输入 %d（命中 %d）输出 %d\n",
+			write := ""
+			if ev.CacheWrite > 0 {
+				write = fmt.Sprintf("，写缓存 %d", ev.CacheWrite)
+			}
+			fmt.Printf("   ↳ TTFT %s | 总 %s | 输入 %d（命中 %d%s）输出 %d\n",
 				dur(time.Duration(ev.TTFTMs)*time.Millisecond), dur(time.Duration(ev.Ms)*time.Millisecond),
-				ev.Input, ev.Cached, ev.Output)
+				ev.Input, ev.Cached, write, ev.Output)
 		}
 		if i < len(evs)-1 {
 			fmt.Println()

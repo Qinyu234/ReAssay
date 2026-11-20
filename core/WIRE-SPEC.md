@@ -95,6 +95,7 @@ OpenAI 新模型要 `max_completion_tokens`；DeepSeek/Kimi/Qwen/xAI/Mistral 等
 且思考内容与回答在同一个 `parts` 数组里，只靠 `thought` 字段区分。
 **不处理**：会把思考当回答混进正文。
 **处理**：解析时先按 `thought` 分流；`thoughtsTokenCount` 计入输出 token（Gemini 报的 `candidatesTokenCount` 不含它）。
+PI 的映射是 `output = candidatesTokenCount + thoughtsTokenCount`——思考按输出计费，漏掉就少算一大截。
 
 ### Q7 Anthropic 思考与 `max_tokens`、`temperature` 冲突 **[硬]**
 开思考时 `temperature` 被固定，`budget_tokens` 必须小于 `max_tokens`；
@@ -130,8 +131,14 @@ OpenRouter 的 Anthropic 形状要 `Authorization: Bearer`；DeepSeek 的 Anthro
 Anthropic 的 `input_tokens` **不含**缓存命中部分，总量 = `input + cache_read + cache_creation`；
 DeepSeek 的 `cache_creation` 恒为 0；OpenAI 的 `prompt_tokens` **含**缓存命中。
 **不处理**：算钱会差一个数量级。
-**处理**：Canonical 用 `{ input, cache_read, output }` 三分量并明确
-「input 不含 cache_read」；各 wire 在边界上做加减法。
+**处理**：Canonical 用 `{ input, cache_read, cache_write, output }` 四分量并明确
+「input 只是新读的，不含 read 也不含 write」；各 wire 在边界上做加减法。
+
+**命中数有三个落点，必须都认**（照 `@earendil-works/pi-ai` 的 `parseChunkUsage`）：
+`prompt_tokens_details.cached_tokens`（OpenAI / OpenRouter）、
+`prompt_cache_hit_tokens`（DeepSeek，在 usage 顶层）、
+`cached_tokens`（Kimi，在 usage 顶层）。只认第一个，另外两家的命中永远是 0。
+写法是 `input = max(0, prompt − read − write)`：厂商字段不自洽时不要算出负数。
 
 **2026-11-21 实测（deepseek-flash）**：同一个 `usage` 里**两套字段同时存在**——
 `prompt_tokens_details.cached_tokens` 和顶层 `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`。
@@ -155,12 +162,29 @@ DeepSeek 的 Anthropic 端点：`claude-opus*` → `deepseek-v4-pro`，其他 `c
 **处理**：响应里回报的 `model` MUST 记进记录。它和请求里的 model 不同时，**这就是事实**，
 不要用请求值覆盖响应值。
 
-### Q14 流式形状三套，且不完整性判定靠「没收到终止事件」 **[硬]**
+### Q14 流式形状四种，且不完整性判定靠「没收到终止事件」 **[硬]**
 openai-chat 以 `data: [DONE]` 结束；anthropic 以 `message_stop` 结束且**没有** `[DONE]`；
-gemini 的 SSE 两者都没有，靠 `finishReason`。
+gemini 的 SSE 两者都没有，靠 `finishReason`；responses 靠 `response.completed`。
 DeepSeek 的 Anthropic 形状还可能在超时时发一个**无名 `data` 帧**装着 `{"error":{...}}` 然后断流。
 **不处理**：把截断的流当完整回答——这是「假装成功」，比报错更糟。
 **处理**：没收到该 wire 的终止事件 = **响应不完整**，必须落一条失败记录，不得当成正常回答。
+
+**流里的字段差异（照 `@earendil-works/pi-ai` 1.6.0 的实现核对）**：
+
+| | 正文在哪 | 用量在哪 |
+| - | - | - |
+| openai-chat | `choices[].delta.content` | 最后一帧 `usage`（要 `stream_options.include_usage`） |
+| anthropic | `content_block_delta` + `delta.type=text_delta` | **分两帧**：`message_start` 给输入、`message_delta` 给输出 |
+| gemini | 每帧 `candidates[].content.parts[].text`，`thought=true` 要跳过 | 每帧 `usageMetadata`，最后一帧是全量 |
+| responses | 事件 `response.output_text.delta` | `response.completed` 里 `response.usage` |
+
+anthropic 的用量必须**合并**而不是覆盖：`message_delta` 常常只带 `output_tokens`，
+直接赋值会把 `input_tokens` 清成 0；但有的代理反过来只带输入。
+按字段逐个覆盖，缺的不动。
+
+gemini 走流式是**换了个动作**：`/models/{m}:generateContent` → `:streamGenerateContent?alt=sse`，
+不是加一个 body 字段。
+
 （这条与承诺 G「提交即持久」同源：记录里不能有「不知道完不完整」的状态。）
 
 ### Q15 每种 wire 有 10–15 个可选参数，各家支持子集不同 **[硬]**
