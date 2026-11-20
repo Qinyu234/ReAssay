@@ -46,12 +46,12 @@ func main() {
 
 func list(events []store.Event) {
 	sums := store.Summaries(events)
-	fmt.Printf("%-8s %-34s %5s %8s %8s %7s %8s %8s\n",
-		"会话", "provider/model", "轮数", "输入", "命中", "输出", "TTFT", "总耗时")
+	fmt.Printf("%-8s %-34s %-22s %5s %8s %8s %7s %8s %8s\n",
+		"会话", "provider/model", "工程", "轮数", "输入", "命中", "输出", "TTFT", "总耗时")
 	var totalIn, totalCached, totalOut, turns int
 	for _, s := range sums {
-		fmt.Printf("%-8s %-34s %5d %8d %8d %7d %8s %8s\n",
-			s.Session, s.Provider+"/"+s.Model, s.Turns,
+		fmt.Printf("%-8s %-34s %-22s %5d %8d %8d %7d %8s %8s\n",
+			s.Session, s.Provider+"/"+s.Model, workspaceLabel(s.Workspace), s.Turns,
 			s.Input, s.Cached, s.Output,
 			dur(s.AvgTTFT()), dur(s.AvgMs()))
 		totalIn += s.Input
@@ -136,6 +136,18 @@ func indentTail(s string) string {
 		return s
 	}
 	return strings.Join(lines[:3], "\n    ") + fmt.Sprintf("\n    …（共 %d 行）", len(lines))
+}
+
+// workspaceLabel 只显示工程目录的最后一段：表格放不下完整路径。
+func workspaceLabel(path string) string {
+	if path == "" {
+		return "—"
+	}
+	path = strings.TrimRight(path, `\/`)
+	if i := strings.LastIndexAny(path, `\/`); i >= 0 {
+		return path[i+1:]
+	}
+	return path
 }
 
 // dur 把时长印成人看的。0 表示没测到，印成 — 而不是 0s。

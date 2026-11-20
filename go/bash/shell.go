@@ -109,4 +109,3 @@ func (s *Shell) noteRecord(record world.Record) {
 	s.LastSeq = record.Seq
 	s.LastChanged = append(s.LastChanged, record.Paths()...)
 }
-

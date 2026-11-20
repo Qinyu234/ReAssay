@@ -13,7 +13,7 @@ func ev(session, provider, model, role, content string) Event {
 
 // 空日志：第一段是 s1。
 func TestFirstSessionIsS1(t *testing.T) {
-	id, history := Current(nil, "deepseek", "deepseek-flash")
+	id, history := Current(nil, "deepseek", "deepseek-flash", "")
 	if id != "s1" || len(history) != 0 {
 		t.Fatalf("得到 %q / %d 条历史", id, len(history))
 	}
@@ -25,7 +25,7 @@ func TestContiguousMessagesShareSession(t *testing.T) {
 		ev("s1", "deepseek", "flash", "user", "第一问"),
 		ev("s1", "deepseek", "flash", "assistant", "第一答"),
 	}
-	id, history := Current(events, "deepseek", "flash")
+	id, history := Current(events, "deepseek", "flash", "")
 	if id != "s1" {
 		t.Fatalf("应当接在 s1，得到 %q", id)
 	}
@@ -35,12 +35,30 @@ func TestContiguousMessagesShareSession(t *testing.T) {
 }
 
 // 换模型 = 断开了 = 新的一段，历史从空开始。
+// 换工程目录也是新的一段：5×2 的十个工程共用一个日志文件，但对话不能串。
+func TestWorkspaceSwitchStartsNewSession(t *testing.T) {
+	events := []Event{
+		{Session: "s1", Workspace: "/a", Provider: "deepseek", Model: "flash", Role: "user", Content: "问"},
+		{Session: "s1", Workspace: "/a", Provider: "deepseek", Model: "flash", Role: "assistant", Content: "答"},
+	}
+	id, history := Current(events, "deepseek", "flash", "/b")
+	if id != "s2" {
+		t.Fatalf("换工程应当开新的一段 s2，得到 %q", id)
+	}
+	if len(history) != 0 {
+		t.Fatalf("新的一段不该带旧历史：%+v", history)
+	}
+	if id, _ := Current(events, "deepseek", "flash", "/a"); id != "s1" {
+		t.Fatalf("同一个工程应当接上 s1，得到 %q", id)
+	}
+}
+
 func TestModelSwitchStartsNewSession(t *testing.T) {
 	events := []Event{
 		ev("s1", "deepseek", "flash", "user", "问"),
 		ev("s1", "deepseek", "flash", "assistant", "答"),
 	}
-	id, history := Current(events, "deepseek", "pro")
+	id, history := Current(events, "deepseek", "pro", "")
 	if id != "s2" {
 		t.Fatalf("应当开新的一段 s2，得到 %q", id)
 	}
@@ -57,7 +75,7 @@ func TestSwitchingBackStartsNewSession(t *testing.T) {
 		ev("s2", "openai", "gpt", "user", "另一个"),
 		ev("s2", "openai", "gpt", "assistant", "答"),
 	}
-	id, history := Current(events, "deepseek", "flash")
+	id, history := Current(events, "deepseek", "flash", "")
 	if id != "s3" {
 		t.Fatalf("切回来应当是新的一段 s3，得到 %q", id)
 	}
@@ -72,7 +90,7 @@ func TestSessionIDsKeepIncreasing(t *testing.T) {
 		ev("s9", "a", "m", "user", "x"),
 		ev("s9", "a", "m", "assistant", "y"),
 	}
-	if id, _ := Current(events, "b", "m"); id != "s10" {
+	if id, _ := Current(events, "b", "m", ""); id != "s10" {
 		t.Fatalf("应当给 s10，得到 %q", id)
 	}
 }
@@ -134,7 +152,7 @@ func TestHistoryKeepsOrder(t *testing.T) {
 		ev("s1", "p", "m", "user", "三"),
 		ev("s1", "p", "m", "assistant", "四"),
 	}
-	_, history := Current(events, "p", "m")
+	_, history := Current(events, "p", "m", "")
 	if len(history) != 4 {
 		t.Fatalf("长度不对：%d", len(history))
 	}

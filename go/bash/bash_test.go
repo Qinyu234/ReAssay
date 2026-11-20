@@ -330,4 +330,3 @@ func TestParseSedScripts(t *testing.T) {
 		t.Fatalf("scripts = %v, want %v", step.scripts, want)
 	}
 }
-

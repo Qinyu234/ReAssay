@@ -35,12 +35,15 @@ type Event struct {
 	ID     string `json:"id,omitempty"`
 	Parent string `json:"parent,omitempty"`
 
-	Session  string    `json:"session"`
-	Provider string    `json:"provider"`
-	Model    string    `json:"model"`
-	Role     string    `json:"role"`
-	Content  string    `json:"content"`
-	At       time.Time `json:"at"`
+	Session string `json:"session"`
+	// Workspace 是这条事件发生在哪个工程目录（绝对路径）。会话的连续性
+	// 也要看它：换工程就是新的一段。
+	Workspace string    `json:"workspace,omitempty"`
+	Provider  string    `json:"provider"`
+	Model     string    `json:"model"`
+	Role      string    `json:"role"`
+	Content   string    `json:"content"`
+	At        time.Time `json:"at"`
 
 	// 下面这些只有 assistant 事件才有。
 	// 都是实测值，没有估算：0 表示「没测到」，不表示「是零」。
@@ -184,12 +187,14 @@ func Append(path string, evs ...Event) error {
 //
 // history 是那一段已有的消息（空表示这是新的一段）。
 // 判断只依赖一件事：日志的最后一条是不是同一个 provider*model。
-func Current(events []Event, provider, model string) (id string, history []Event) {
+func Current(events []Event, provider, model, workspace string) (id string, history []Event) {
 	if len(events) == 0 {
 		return "s1", nil
 	}
 	last := events[len(events)-1]
-	if last.Provider != provider || last.Model != model {
+	// 换模型会断，换工程也会断：缓存前缀只在一个 provider*model 内成立，
+	// 而不同工程的对话本来就不该接到一起。
+	if last.Provider != provider || last.Model != model || last.Workspace != workspace {
 		return NextSessionID(events), nil
 	}
 	for _, ev := range events {
@@ -216,6 +221,8 @@ type Summary struct {
 	Session  string
 	Provider string
 	Model    string
+	// Workspace 是这段会话在哪个工程目录里跑的。
+	Workspace string
 	// Turns 是这一段的轮数（一问一答算一轮）。
 	Turns  int
 	Input  int
@@ -253,10 +260,11 @@ func Summaries(events []Event) []Summary {
 		if !ok {
 			index[ev.Session] = len(out)
 			out = append(out, Summary{
-				Session:  ev.Session,
-				Provider: ev.Provider,
-				Model:    ev.Model,
-				First:    ev.At,
+				Session:   ev.Session,
+				Provider:  ev.Provider,
+				Model:     ev.Model,
+				Workspace: ev.Workspace,
+				First:     ev.At,
 			})
 			i = index[ev.Session]
 		}
@@ -288,4 +296,3 @@ func Find(events []Event, session string) ([]Event, error) {
 	}
 	return out, nil
 }
-

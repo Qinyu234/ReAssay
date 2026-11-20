@@ -93,4 +93,3 @@ func (s *Shell) runExternal(ctx context.Context, line string, args []string) (st
 	}
 	return string(output), 0, nil
 }
-
