@@ -1,108 +1,231 @@
 package cache
 
-// 缓存命中路由。只有一件事：这一轮该不该写缓存。
+// 缓存座位分配。
 //
-// 为什么只做这一件事：
-//   - Anthropic 的 cache_control 断点由调用方指定，我们直接通过，不碰。
-//   - DeepSeek / Kimi 这类只看 token 前缀命中，判断很干净，适合做。
+// 模型：每个 provider/model 有 N 个缓存"座位"（各家的叫法不同，本质是：
+// 服务端能同时记住多少段前缀）。一个座位里放的是一段前缀的 token 序列。
 //
-// 判据是一个两数比较：
+// 每一轮，新的消息追加在对话末尾。要决定的是：新的这段前缀，
+// 放进哪一个座位，或者新开一个。
 //
-//   写入成本   = 写价 × 前缀token
-//   省下的钱   = (输入价 − 命中价) × 前缀token × 后续命中次数
-//   写 ⟺ 省下的钱 > 写入成本
+// 关键：**新开座位也是候选**。有时候新开比复用更划算——
+// 比如旧座位里的前缀和新前缀只有很短一段重叠，复用它等于把整个座位作废。
 //
-// 唯一的未知数是「后续命中次数」。它必须由调用方给，因为我们不会预测未来。
-// 不给就默认 1 —— 按「只读一次」算，也就是最保守的估计。
+// 本文件不涉及钱：只按"能命中多少 token"排序。座位本身要不要付租金是另一个问题，
+// 目前不考虑（DeepSeek 这类只看 token 命中，没有座位概念）。
 
-// Price 是一次路由需要的最少价格信息。它不是计价器，只是比较用的几个数。
+import (
+	"fmt"
+	"strings"
+)
+
+// Identity 是路由的作用域。座位**只属于一个 Identity**。
 //
-// 单位任意，只要是同一币种、同一量纲（例如都是「每百万 token」）。
-// 本包不做货币换算，也不做分段。
-type Price struct {
-	// InputMiss 是未命中缓存的输入单价。
-	InputMiss float64
-	// InputHit 是命中缓存的输入单价。
-	InputHit float64
-	// CacheWrite 是写缓存的单价。DeepSeek 这类没有单独写价的填 0。
-	CacheWrite float64
+// 这不是一个优化开关，是正确性前提：不同 provider 的座位互不相干，
+// 同一个 provider 下不同 model 的缓存也互不相干。把 A 的前缀拿去匹配 B 的座位，
+// 得到的命中数是假的——它既不会真的命中，还会让路由做出错误的选择。
+type Identity struct {
+	Provider string
+	Model    string
 }
 
-// Request 是路由要看的输入。
-type Request struct {
-	// PrefixTokens 是可能被缓存的前缀长度。
+func (i Identity) String() string { return i.Provider + "/" + i.Model }
+
+// Seat 是一个缓存座位。
+type Seat struct {
+	// Key 是座位标识，由 provider 分配或我们自拟，只用于观测。
+	Key string
+	// Prefix 是这个座位里当前记住的内容。
 	//
-	// 注意这是「前缀」不是「全部输入」：只有从头开始那段一模一样的内容才会命中。
-	// 算错了这个数，判断就错了。
-	PrefixTokens int64
-	// FutureReads 是预计之后还会用这段前缀的次数。0 或 1 表示不会再复用。
-	FutureReads int64
-	// AlreadyCached 表示这段前缀已经在缓存里了，不需要再写。
-	AlreadyCached bool
-	// CacheTTLMinutes 是缓存的存活时间。DeepSeek 这类没有 TTL 概念的留 0。
-	CacheTTLMinutes int
+	// 用语言无关的表示：按消息边界切好的片段。
+	// 座位的命中只取决于它的内容是不是新前缀的**前缀**。
+	Prefix []string
+	// UsedAt 是最后一次被使用的时间序号，用于淘汰。
+	UsedAt int64
 }
 
-// Decision 是路由的结论。
-type Decision struct {
-	// Write 表示这一轮应当把前缀写进缓存。
-	Write bool
-	// Reason 是给人看的一句话，要能直接回答「为什么」。
-	Reason string
-	// WriteCost 和 Savings 是判断依据的两个数，附在上面方便核对。
-	WriteCost float64
-	Savings   float64
-}
-
-// Route 决定这一轮要不要写缓存。
+// History 是**某一个** Identity 的历史观测。
 //
-// 它不预测未来：FutureReads 由调用方给。给不出来就传 0，
-// 结果会是「不写」——这是对的，因为不知道会不会再用就不该预先付费。
-func Route(p Price, r Request) Decision {
-	if r.PrefixTokens <= 0 {
-		return Decision{Write: false, Reason: "没有可缓存的前缀"}
+// 它带着身份，而且是唯一入口：拿不到 History 就做不了 Place，
+// 拿错了 History（别人的）会在 Place 里被拒绝。
+type History struct {
+	// Identity 是这份座位表属于谁。
+	Identity Identity
+	// SeatLimit 是这个模型允许的座位数。
+	SeatLimit int
+	Seats     []Seat
+	// Round 是当前的轮次序号，每轮加一。
+	Round int64
+}
+
+// ErrForeignHistory 表示拿别的 provider/model 的历史来做路由。
+var ErrForeignHistory = fmt.Errorf("座位表属于别的 provider/model")
+
+// Placement 是一次分配的结果。
+type Placement struct {
+	// Seat 是要写入的座位下标。-1 表示新开一个。
+	Seat int
+	// Reuse 是新前缀能在该座位里命中的片段数（新开时为 0）。
+	Reuse int
+	// Discard 是写入该座位时会作废的旧片段数。
+	Discard int
+	// Reason 是给人看的一句话。
+	Reason string
+}
+
+// MatchLen 返回 a 是 b 的前缀时，a 有多长（按片段计）。
+//
+// 缓存只认**从头开始**一致的部分：中间断开，后面再一样也不算命中。
+func MatchLen(a, b []string) int {
+	n := 0
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	return n
+}
+
+// Place 决定新的前缀放哪。**只能**用同一个 Identity 的历史。
+//
+// 身份不匹配时返回 ErrForeignHistory：跨 provider/model 复用座位是错的，
+// 而且错得很安静——命中数看起来很正常，但服务端根本不会命中。
+//
+// 排序规则，逐级比较：
+//  1. 命中长度最多的优先——命中的 token 是直接省下来的钱。
+//  2. 同样命中长度下，作废更少的优先——座位的空位也是资源。
+//  3. 还是并列，选最近用过的——保留热的，淘汰冷的。
+//  4. 新开座位同样是候选：它的 Reuse=0、Discard=0。
+//     如果没有座位能命中任何片段，新开就自动胜出（并列时 Discard 更小）。
+//
+// 座位已满时，新开意味着淘汰最久未使用的那个。
+func Place(h History, who Identity, prefix []string) (Placement, error) {
+	if h.Identity != who {
+		return Placement{}, fmt.Errorf("%w：座位表是 %s，调用方是 %s",
+			ErrForeignHistory, h.Identity, who)
 	}
 
-	// 命中价不低于未命中价：缓存没有任何优惠，写它纯亏。
-	if p.InputHit >= p.InputMiss {
-		return Decision{
-			Write:  false,
-			Reason: "命中价不低于未命中价，缓存没有收益",
+	best := Placement{Seat: -1, Reason: "新开座位：没有座位能命中任何片段"}
+	haveBest := false
+
+	for i, seat := range h.Seats {
+		reuse := MatchLen(seat.Prefix, prefix)
+		// 写入这个座位会覆盖掉它原有的内容，作废的片段数就是它当前的长度。
+		discard := len(seat.Prefix)
+
+		candidate := Placement{
+			Seat:    i,
+			Reuse:   reuse,
+			Discard: discard,
+			Reason:  "复用已有座位",
+		}
+
+		if !haveBest || better(candidate, best, h.Seats) {
+			best = candidate
+			haveBest = true
 		}
 	}
 
-	if r.AlreadyCached {
-		return Decision{Write: false, Reason: "这段前缀已经在缓存里，不需要重写"}
+	// 新开座位作为候选一起比：它有 0 命中，但也不用作废任何东西。
+	fresh := Placement{Seat: -1, Reuse: 0, Discard: 0, Reason: "新开座位：比复用更划算"}
+	if !haveBest || better(fresh, best, h.Seats) {
+		best = fresh
 	}
 
-	reads := r.FutureReads
-	if reads < 2 {
-		// 只读一次：省下的钱只够一次折扣，还要付写入费，不划算。
-		// 这条不是保守估计，是算术结论。
-		return Decision{
-			Write:  false,
-			Reason: "预计不会再复用（后续读取 < 2 次），写缓存付了写入费却用不上折扣",
+	if best.Seat >= 0 && best.Reuse == 0 && best.Discard > 0 {
+		// 复用却不能命中，还要作废旧内容：纯亏。
+		best = Placement{Seat: -1, Reuse: 0, Discard: 0, Reason: "复用命中不了，不如新开"}
+	}
+	if best.Seat < 0 {
+		if len(h.Seats) >= h.SeatLimit {
+			oldest := oldestSeat(h.Seats)
+			best.Reason = "座位已满，淘汰最久未使用的座位 " + h.Seats[oldest].Key
+		} else {
+			best.Reason = "新开座位"
 		}
 	}
 
-	unit := float64(r.PrefixTokens) / 1_000_000
-	writeCost := unit * p.CacheWrite
-	// 第一次读本来就要按未命中付费；从第二次起才产生差额。
-	savings := unit * (p.InputMiss - p.InputHit) * float64(reads-1)
+	return best, nil
+}
 
-	if savings <= writeCost {
-		return Decision{
-			Write:     false,
-			Reason:    "省下的钱不足以覆盖写入成本",
-			WriteCost: writeCost,
-			Savings:   savings,
+// better 判断 a 是否优于 b。
+func better(a, b Placement, seats []Seat) bool {
+	if a.Reuse != b.Reuse {
+		return a.Reuse > b.Reuse
+	}
+	if a.Discard != b.Discard {
+		return a.Discard < b.Discard
+	}
+	// 并列时保留更近用过的座位。
+	if a.Seat < 0 || b.Seat < 0 {
+		// 新开与复用并列：优先复用，避免无谓地消耗座位额度。
+		return a.Seat >= 0 && b.Seat < 0
+	}
+	return seats[a.Seat].UsedAt > seats[b.Seat].UsedAt
+}
+
+func oldestSeat(seats []Seat) int {
+	oldest := 0
+	for i := range seats {
+		if seats[i].UsedAt < seats[oldest].UsedAt {
+			oldest = i
 		}
 	}
+	return oldest
+}
 
-	return Decision{
-		Write:     true,
-		Reason:    "复用次数足够，省的比写的多",
-		WriteCost: writeCost,
-		Savings:   savings,
+// Apply 把一次分配落到历史上，返回新的座位表。
+//
+// 同样校验身份：不能把 A 的分配结果写进 B 的座位表。
+func Apply(h History, who Identity, placement Placement, prefix []string) (History, error) {
+	if h.Identity != who {
+		return h, fmt.Errorf("%w：座位表是 %s，调用方是 %s",
+			ErrForeignHistory, h.Identity, who)
 	}
+	h.Round++
+	next := Seat{Key: "", Prefix: append([]string(nil), prefix...), UsedAt: h.Round}
+
+	switch {
+	case placement.Seat >= 0:
+		if placement.Seat >= len(h.Seats) {
+			return h, fmt.Errorf("座位下标 %d 越界（共 %d 个）", placement.Seat, len(h.Seats))
+		}
+		next.Key = h.Seats[placement.Seat].Key
+		h.Seats[placement.Seat] = next
+	case h.SeatLimit > 0 && len(h.Seats) >= h.SeatLimit:
+		oldest := oldestSeat(h.Seats)
+		next.Key = h.Seats[oldest].Key
+		h.Seats[oldest] = next
+	default:
+		next.Key = newSeatKey(h.Seats)
+		h.Seats = append(h.Seats, next)
+	}
+	return h, nil
+}
+
+func newSeatKey(seats []Seat) string {
+	used := map[string]bool{}
+	for _, s := range seats {
+		used[s.Key] = true
+	}
+	for i := 0; ; i++ {
+		key := string(rune('a'+i%26)) + strings.Repeat("'", i/26)
+		if !used[key] {
+			return key
+		}
+	}
+}
+
+// Cacheable 判断一段前缀是否值得作为座位内容。
+//
+// 空片段、纯空白不算——它们不构成可命中的 token 序列，
+// 占着座位却命中不了任何东西。
+func Cacheable(prefix []string) bool {
+	if len(prefix) == 0 {
+		return false
+	}
+	for _, part := range prefix {
+		if strings.TrimSpace(part) != "" {
+			return true
+		}
+	}
+	return false
 }
