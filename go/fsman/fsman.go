@@ -80,9 +80,16 @@ type Manager struct {
 }
 
 // New 把世界和链交给管理器。两者都必须给出：不记账的执行没有意义。
+//
+// 打开时先把整条链验一遍：哈希不连续、被改写、或者是不带哈希的老记录，
+// 都在这里拒绝。宁可打不开，也不要在一个来路不明的链上继续记账——
+// 往上追加只会把假的变成"看起来更真的"。
 func New(w *world.World, chain *world.Chain) (*Manager, error) {
 	if w == nil || chain == nil {
 		return nil, errors.New("fsman: 世界和链都必须给出")
+	}
+	if err := chain.Verify(); err != nil {
+		return nil, fmt.Errorf("fsman: 指令链校验失败，拒绝记账：%w", err)
 	}
 	manager := &Manager{world: w, chain: chain}
 	manager.cond = sync.NewCond(&manager.mu)
@@ -137,15 +144,14 @@ func (m *Manager) Run(ctx context.Context, script string) Reply {
 		info.Exit, info.Seq, info.Changed = result.exit, result.seq, result.changed
 		if result.err != nil {
 			info.Err = result.err.Error()
-			if reply.Err == nil {
-				reply.Err = result.err
-			}
 		}
 		reply.Atoms = append(reply.Atoms, info)
 		reply.Seq = info.Seq
 		reply.Changed = append(reply.Changed, info.Changed...)
 		// bash 的退出码是**最后执行的那一段**的；`a ; b` 里 a 失败但 b 成功，就是 0。
+		// 错误也照这条：`! ( cat missing )` 最终成功，就不该把失败粘在回复上。
 		reply.Exit = result.exit
+		reply.Err = result.err
 		if result.err != nil && result.exit == 0 {
 			reply.Exit = 1
 		}
@@ -199,7 +205,10 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, group string, sta
 	}
 	// 入链成功，或一个字节都没动 → 世界是干净的，撤掉记号。
 	// 改了却没入链 → 记号留着，下次开机报出来。
-	if err == nil || len(pairs) == 0 {
+	//
+	// 外部程序的护栏判「状态被碰过」时尤其要留：那种情况下世界已经脏了、
+	// 链上却没有记录，正是记号存在的意义。撤掉它等于替攻击者善后。
+	if err == nil || (len(pairs) == 0 && !errors.Is(err, bash.ErrWorldMayBeDirty)) {
 		m.chain.End()
 	}
 	m.rw.Unlock()

@@ -12,11 +12,13 @@ package world
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // StateDir 是状态目录名：世界根之下、世界之外。
@@ -28,6 +30,11 @@ type World struct {
 	state   string // <root>/.reassay
 	hidden  string // <root>/.reassay/hidden
 	objects *objectStore
+
+	// 目录名缓存：路径解析要逐字节核对名字，不能让每个文件都重读一遍
+	// 父目录。条目只在目录 mtime 未变时复用（见 path.go directoryNames）。
+	nameMu sync.Mutex
+	names  map[string]*cachedNames
 }
 
 // Open 打开世界。根不存在就建。
@@ -43,16 +50,38 @@ func Open(root string) (*World, error) {
 	if err != nil {
 		return nil, err
 	}
+	state := filepath.Join(canonical, StateDir)
+	// 状态目录是撤销的根：它若被预置成符号链接/目录联接，MkdirAll 会
+	// 跟着走到世界外，之后 hidden/ 的字节读写就都不在世界里了。
+	if err := requireRealDir(state); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
 	w := &World{
 		root:    canonical,
-		state:   filepath.Join(canonical, StateDir),
+		state:   state,
 		hidden:  filepath.Join(canonical, StateDir, "hidden"),
 		objects: openObjects(filepath.Join(canonical, StateDir)),
+		names:   make(map[string]*cachedNames),
 	}
 	if err := os.MkdirAll(w.hidden, 0o755); err != nil {
 		return nil, err
 	}
+	if err := requireRealDir(w.hidden); err != nil {
+		return nil, err
+	}
 	return w, nil
+}
+
+// requireRealDir 要求 path 是真实目录，不是符号链接/目录联接。
+func requireRealDir(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if isLinkInfo(info) || !info.IsDir() {
+		return fmt.Errorf("%w: %s must be a real directory, not a link", ErrEscapes, path)
+	}
+	return nil
 }
 
 // Root 是世界根。
@@ -69,6 +98,7 @@ func (w *World) IsHidden(relative string) bool {
 
 // Hide 是 `rm`：把字节搬进隐藏集（世界之外），文件名在世界里消失。
 func (w *World) Hide(relative string) error {
+	defer w.invalidateNames()
 	source, err := w.resolve(relative, false)
 	if err != nil {
 		return err
@@ -96,6 +126,7 @@ func (w *World) Hide(relative string) error {
 
 // Unhide 撤销不可见：把字节搬回世界。
 func (w *World) Unhide(relative string) error {
+	defer w.invalidateNames()
 	target, err := w.resolve(relative, true)
 	if err != nil {
 		return err
@@ -152,6 +183,7 @@ func (w *World) ReadBytes(relative string) ([]byte, error) {
 
 // WriteBytes 写一个文件。父目录按需建。
 func (w *World) WriteBytes(relative string, content []byte) error {
+	defer w.invalidateNames()
 	path, err := w.resolve(relative, true)
 	if err != nil {
 		return err
@@ -168,6 +200,7 @@ func (w *World) WriteBytes(relative string, content []byte) error {
 
 // Remove 真删一个文件（只在没有逆元的路径上用，如撤销「本来不存在」的写）。
 func (w *World) Remove(relative string) error {
+	defer w.invalidateNames()
 	path, err := w.resolve(relative, false)
 	if err != nil {
 		return err
@@ -180,6 +213,7 @@ func (w *World) Remove(relative string) error {
 
 // Rename 是 `mv`：改名，O(1)，不读不写字节。
 func (w *World) Rename(src, dst string) error {
+	defer w.invalidateNames()
 	from, err := w.resolve(src, false)
 	if err != nil {
 		return err
@@ -202,8 +236,14 @@ func (w *World) Rename(src, dst string) error {
 
 // CreateDir 是 `mkdir`。已存在同名为错；父目录不存在也报错（无 -p）。
 func (w *World) CreateDir(relative string) error {
+	defer w.invalidateNames()
 	path, err := w.resolve(relative, false)
 	if err != nil {
+		// 仅大小写不同的同名目录不能被当成“父目录不存在”再建一次：
+		// 那样会造出两个 key，I3 就假了。
+		if errors.Is(err, ErrCaseCollision) {
+			return err
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			return mkdirParentError(relative)
 		}
@@ -220,6 +260,7 @@ func (w *World) CreateDir(relative string) error {
 
 // RemoveDir 是 `rmdir`：只删空目录。
 func (w *World) RemoveDir(relative string) error {
+	defer w.invalidateNames()
 	path, err := w.resolve(relative, false)
 	if err != nil {
 		return err
@@ -274,6 +315,8 @@ func (w *World) ExistsFile(relative string) (bool, error) {
 // ListDir 列出一个目录的直接子项：文件按名、目录带尾斜杠、已排序。
 // 点开头的名字不在世界里，所以看不到；目录缺席返回空。
 func (w *World) ListDir(relative string) ([]string, error) {
+	// 目录枚举本身是重新观察磁盘，旧名字缓存到此为止。
+	w.invalidateNames()
 	dir := w.root
 	if relative != "" {
 		path, err := w.resolve(relative, false)
@@ -298,6 +341,11 @@ func (w *World) ListDir(relative string) ([]string, error) {
 		if strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
+		// 符号链接/目录联接不是世界的成员：它们既不能列出来，也不能在
+		// resolve 时被跟随。这里跳过，保证名字表与真实条目一一对应。
+		if isLinkMode(entry.Type()) {
+			continue
+		}
 		name := entry.Name()
 		if entry.IsDir() {
 			name += "/"
@@ -313,6 +361,9 @@ func (w *World) ListDir(relative string) ([]string, error) {
 
 // List 列出世界里全部可见文件（世界相对路径、`/` 分隔、已排序）。
 func (w *World) List() ([]string, error) {
+	// 外部程序可能刚改过目录；一次完整遍历是“重新相信磁盘”的时刻，
+	// 顺手丢掉旧的名字缓存，别让缓存跨过一次外部观察。
+	w.invalidateNames()
 	var out []string
 	err := w.collect(w.root, &out)
 	if err != nil {
@@ -338,7 +389,10 @@ func (w *World) collect(dir string, out *[]string) error {
 		if err != nil {
 			return err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		// 符号链接与目录联接（Windows junction，Lstat 报 ModeIrregular）
+		// 不进 List/Obs：Path 与文件必须一一对应，不能有一条通往世界外
+		// 或同一字节的别名路径。
+		if isLinkInfo(info) {
 			continue
 		}
 		relative, err := filepath.Rel(w.root, path)

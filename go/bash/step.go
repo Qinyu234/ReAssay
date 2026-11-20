@@ -38,9 +38,10 @@ const (
 // write 报告这一步改不改世界。cd 只改视角，但也得和写排在同一个顺序里。
 func (s *step) write() bool {
 	switch s.kind {
-	case stepTouch, stepCp, stepMv, stepRm, stepMkdir, stepRmdir, stepSed, stepCd:
+	case stepTouch, stepCp, stepMv, stepRm, stepMkdir, stepRmdir, stepSed:
 		return true
 	}
+	// cd 不在这里：δ(cd)=∅，它只改视角，不该占写锁、也不该留 pending 记号。
 	return s.redirect != ""
 }
 

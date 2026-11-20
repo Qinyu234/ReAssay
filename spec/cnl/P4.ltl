@@ -1,0 +1,7 @@
+# 由 spec/cnl/P4.fretish 生成 —— 不要手改（重跑 spec/cnl/generate.ps1）
+# FRETish : while linear, reassay shall always satisfy (undoTarget = tail)
+# 命令    : node ./app/cli/fretCLI.main.js formalize -l ft-fin "while linear, reassay shall always satisfy (undoTarget = tail)"
+# FRET    : NASA-SW-VnV/fret @ cf0f913cc15c41705e803593297e89cd6056b839 （CLI v3.0，formalize 子命令）
+# 说明    : 公式正文在 --- 行之后，逐字节来自 FRET stdout。
+---
+(LAST V (linear -> (undoTarget = tail)))

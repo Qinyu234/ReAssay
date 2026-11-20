@@ -7,7 +7,10 @@ package world
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +19,12 @@ import (
 
 // KindUndo 标记「这条记录本身是一次撤销」。
 const KindUndo = "undo"
+
+// ErrLegacyChain 表示链里出现了没有 Hash 的旧格式记录。
+//
+// 迁移方案选了 (A) 拒绝：没有哈希前缀的记录无法与「攻击者删掉 hash 字段」
+// 区分，一旦接受就等于给整条链留了降级开关。
+var ErrLegacyChain = errors.New("chain contains a legacy record without a hash")
 
 // Pair 是一条指令和它的逆元。
 type Pair struct {
@@ -38,6 +47,50 @@ type Record struct {
 
 	// Kind 标出这条记录的特殊身份：普通写入留空，撤销写 "undo"。
 	Kind string `json:"kind,omitempty"`
+
+	// Prev 是前一条记录的 Hash；第一条为空串。
+	Prev string `json:"prev,omitempty"`
+	// Hash 是本记录的摘要。它不参与自己的摘要计算（见 digest）。
+	Hash string `json:"hash,omitempty"`
+}
+
+// recordDigestInput 是 Hash 的**精确输入**：除 Hash 外的全部字段，顺序与
+// Record 的声明顺序一致（seq, at, cmd, pairs, group, stage, kind, prev）。
+//
+// 用显式影子结构而不是「把 Hash 清空再 Marshal」：后者只是碰巧依赖
+// `omitempty` 把空 Hash 省掉，改一下 tag 摘要就变了。这里字段根本不存在。
+// Record 里没有 map，所以 json.Marshal 的输出是确定的。
+type recordDigestInput struct {
+	Seq   int64     `json:"seq"`
+	At    time.Time `json:"at"`
+	Cmd   string    `json:"cmd"`
+	Pairs []Pair    `json:"pairs"`
+	Group string    `json:"group,omitempty"`
+	Stage int       `json:"stage,omitempty"`
+	Kind  string    `json:"kind,omitempty"`
+	Prev  string    `json:"prev,omitempty"`
+}
+
+// digest 把记录序列化成规范 JSON（不含 Hash 字段），sha256 后 hex 编码。
+//
+// 输入里没有分隔符，只有 JSON 自身的标点；嵌套的 Op 也是结构体（字段顺序
+// 固定），没有 map。输出不含换行，也不使用 map 的键排序。
+func (r Record) digest() (string, error) {
+	input, err := json.Marshal(recordDigestInput{
+		Seq:   r.Seq,
+		At:    r.At,
+		Cmd:   r.Cmd,
+		Pairs: r.Pairs,
+		Group: r.Group,
+		Stage: r.Stage,
+		Kind:  r.Kind,
+		Prev:  r.Prev,
+	})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(input)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // Paths 返回这条记录动过的世界路径（去重、保持顺序）。
@@ -144,15 +197,29 @@ func (c *Chain) AppendAtom(cmd, group string, stage int, pairs []Pair) (Record, 
 }
 
 // appendRecord 是唯一的落盘入口：普通写入 kind 留空，撤销带 KindUndo。
+//
+// 写之前先验证整条旧链：不把新记录锚在一条已经被改过的链上。
 func (c *Chain) appendRecord(cmd, group string, stage int, kind string, pairs []Pair) (Record, error) {
 	records, err := c.Records()
 	if err != nil {
 		return Record{}, err
 	}
+	if err := verifyRecords(records); err != nil {
+		return Record{}, fmt.Errorf("拒绝向校验失败的链追加：%w", err)
+	}
+	prev := ""
+	if len(records) > 0 {
+		prev = records[len(records)-1].Hash
+	}
 	record := Record{
 		Seq: int64(len(records)) + 1, At: time.Now(), Cmd: cmd,
-		Pairs: pairs, Group: group, Stage: stage, Kind: kind,
+		Pairs: pairs, Group: group, Stage: stage, Kind: kind, Prev: prev,
 	}
+	hash, err := record.digest()
+	if err != nil {
+		return Record{}, err
+	}
+	record.Hash = hash
 	line, err := json.Marshal(record)
 	if err != nil {
 		return Record{}, err
@@ -172,6 +239,10 @@ func (c *Chain) appendRecord(cmd, group string, stage int, kind string, pairs []
 }
 
 // Records 读整条链。
+//
+// 旧格式（记录没有 Hash）在这里直接拒绝，不返回「未验证前缀」：见
+// ErrLegacyChain。这样所有调用方——撤销、追加、列链——都不可能悄悄
+// 消费一条无法验证的链。
 func (c *Chain) Records() ([]Record, error) {
 	f, err := os.Open(c.path)
 	if os.IsNotExist(err) {
@@ -193,9 +264,56 @@ func (c *Chain) Records() ([]Record, error) {
 		if err := json.Unmarshal(line, &record); err != nil {
 			return nil, fmt.Errorf("chain line %d: %w", len(records)+1, err)
 		}
+		if record.Hash == "" {
+			return nil, fmt.Errorf("%w: line %d (seq %d)", ErrLegacyChain, len(records)+1, record.Seq)
+		}
 		records = append(records, record)
 	}
 	return records, scanner.Err()
+}
+
+// Verify 从头走一遍链，检查：
+//
+//	(a) 每条 Hash 与重算的摘要一致；
+//	(b) 每条 Prev 等于前一条的 Hash（第一条为空）；
+//	(c) Seq 从 1 开始严格递增。
+//
+// 注意防护边界：Verify 只保证「现存的前缀自洽」。截断尾部会得到另一条
+// 同样自洽、更短的链，它**发现不了**——截断和合法撤销在链文件里是同一个
+// 形状。要发现截断，需要把 HeadHash 记在链文件之外再比对。
+func (c *Chain) Verify() error {
+	records, err := c.Records()
+	if err != nil {
+		return err
+	}
+	return verifyRecords(records)
+}
+
+// verifyRecords 是 Verify 的核心；Records 已经保证了每条都有 Hash。
+func verifyRecords(records []Record) error {
+	prev := ""
+	for index, record := range records {
+		line := index + 1
+		wantSeq := int64(line)
+		if record.Seq != wantSeq {
+			return fmt.Errorf("chain line %d: seq = %d, want %d", line, record.Seq, wantSeq)
+		}
+		if record.Hash == "" {
+			return fmt.Errorf("%w: line %d (seq %d)", ErrLegacyChain, line, record.Seq)
+		}
+		if record.Prev != prev {
+			return fmt.Errorf("chain line %d (seq %d): prev = %q, want %q", line, record.Seq, record.Prev, prev)
+		}
+		hash, err := record.digest()
+		if err != nil {
+			return fmt.Errorf("chain line %d (seq %d): %w", line, record.Seq, err)
+		}
+		if hash != record.Hash {
+			return fmt.Errorf("chain line %d (seq %d): hash = %s, recomputed %s", line, record.Seq, record.Hash, hash)
+		}
+		prev = record.Hash
+	}
+	return nil
 }
 
 // Undo 撤销最后一条记录。
@@ -213,6 +331,22 @@ func (c *Chain) Head() (int64, error) {
 		return 0, nil
 	}
 	return records[len(records)-1].Seq, nil
+}
+
+// HeadHash 是链尾记录的 Hash；链为空时 ok 为 false。
+//
+// 它只是链文件里的值。要发现「截断尾部」这种攻击，调用方必须把
+// (seq, hash) 记在链文件之外，下次拿 HeadHash 和它比对；只调 Verify
+// 无法区分截断与合法撤销。
+func (c *Chain) HeadHash() (string, bool, error) {
+	records, err := c.Records()
+	if err != nil {
+		return "", false, err
+	}
+	if len(records) == 0 {
+		return "", false, nil
+	}
+	return records[len(records)-1].Hash, true, nil
 }
 
 // Tail 是链尾那条记录；链为空时 ok 为 false。
@@ -263,6 +397,11 @@ func (c *Chain) UndoN(w *World, count int) (Record, error) {
 	}
 	if count <= 0 || count > len(records) {
 		return Record{}, fmt.Errorf("只能撤销 1 到 %d 条，收到 %d", len(records), count)
+	}
+	// 撤销会按链里的逆元改世界。链被改过就一条都不许撤：宁可拒绝，
+	// 也不要撤到错误的状态。
+	if err := verifyRecords(records); err != nil {
+		return Record{}, fmt.Errorf("指令链校验失败，拒绝撤销：%w", err)
 	}
 	undone := records[len(records)-count:]
 	if err := c.Begin(fmt.Sprintf("undo %d", count)); err != nil {

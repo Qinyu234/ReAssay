@@ -54,6 +54,11 @@ func run(dir string, count int, list bool, group string, last bool) error {
 			}
 			fmt.Printf("%d\t%s\t组 %s\t%d 条指令\n", record.Seq, record.Cmd, group, len(record.Pairs))
 		}
+		if head, ok, err := chain.HeadHash(); err != nil {
+			return err
+		} else if ok {
+			fmt.Printf("链头 %d 的摘要 %s\n", records[len(records)-1].Seq, head[:16])
+		}
 		return nil
 	}
 

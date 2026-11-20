@@ -1,0 +1,38 @@
+# ================================================================
+# P2  When an atom A with inverse A⁻¹ is committed from world W,
+#     undoing A yields a world equal to W under observation.
+#                                     （即 SEMANTICS.md 的 T2 精确性）
+#
+# 判定：【写不出】—— 没有忠实的 FRETish 句子。
+# 本文件故意不含 `REQ:` 行，因此不会产出 P2.ltl。
+# ================================================================
+#
+# 为什么写不出：
+#
+# 这条性质的本质是**两个时刻的世界相等**：
+#   W（commit 之前） 与  undo 之后的世界，在 ≈ 下相同。
+# 也就是一个等式的两边分别取自两个不同的时间点。
+#
+# FRETish 支持「把整条谓词挪到另一个时间点求值」——
+# bool_expr 里有 `AT THE (PREVIOUS|NEXT) OCCURRENCE OF <e1>, <e2>`：
+#
+#   实测：when undo, reassay shall always satisfy (at the next occurrence of commit, restored)
+#   输出：... (X ((((! commit) & (! LAST)) U commit) -> (((! commit) & (! LAST)) U (commit & restored))))
+#
+# 注意它做的是：在「下一次 commit」那一刻，检查 restored 是否成立。
+# 它挪动的是**整条谓词**，不会把某一点的值「取回来」放到当前点参与比较。
+# 而 P2 需要的恰恰是 `content_p@commit = content_p@undo` —— 一个等式，
+# 左右两侧在不同时间点求值。这在 FRETish 里无法构造：
+#   - 谓词内没有时序算子（无法写 X content_p）；
+#   - 没有「值绑定 / 快照」构造，无法把旧值命名下来。
+#
+# 退一步，唯一能过编译的是把 `W ≈ 现状` 降成一个原子命题：
+#
+#       when undo, reassay shall always satisfy (undoWorld = committedWorld)
+#       -> []（undo -> undoWorld = committedWorld）
+#
+# 这只是把 A⁻¹ 的精确性换名成两个未解释变量之间的等式，
+# 未解释变量可以任意取值，因此该 LTL 对 T2 既不证明也不反驳。
+# 属于「意思已经变了」。
+#
+# 结论：T2 与 P1 同属关系/等式层，应留给 Dafny（spec/Inverse.dfy）。

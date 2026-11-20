@@ -1,0 +1,87 @@
+# spec/ —— 指令逆元的第一组 Dafny 证明
+
+这一轮只做 **S 型指令**（逆元自足、不碰 `H`）的代数层：状态只建模
+`S : Path ⇀ Bytes`，因为 `Σ ≈ Σ' iff S = S'`（`core/SEMANTICS.md` 2.）。
+
+## 这一轮证了什么
+
+| 义务 | lemma | 文件 | 状态 |
+|---|---|---|---|
+| T1 逆元只读 δ(op) | `T1_InverseIgnoresOutsideFootprint` | `Inverse.dfy` | proved |
+| T2 `echo X > p` | `T2_Redirect` | `Inverse.dfy` | proved（无前置） |
+| T2 `echo X >> p` | `T2_RedirectAppend` | `Inverse.dfy` | proved |
+| T2 `cp s d` | `T2_Cp` | `Inverse.dfy` | proved |
+| T2 `mv s d` | `T2_Mv` | `Inverse.dfy` | proved（前提 `d ∉ S`） |
+| T2 `mkdir` / `rmdir` | `T2_Mkdir` / `T2_Rmdir` | `Inverse.dfy` | proved，但在 S 上恒等（见下） |
+| T2 `rm` | `T2_Rm` | `Inverse.dfy` | proved，**条件是 H 完整** |
+| 逆元自身的前置自动成立 | `T2_InversePre` | `Inverse.dfy` | proved（4.2 ① 的一般形式） |
+| T3 帧（含存在性） | `T3_*` + `T3_AllOps` | `Frame.dfy` | proved |
+| L2 δ 有限 | `FootprintBounded` | `World.dfy` | proved（`\|δ\| ≤ 2`） |
+| T4 的两条指令情形 | `T4_UndoTwo` | `Composition.dfy` | proved |
+| 为什么 `d ∉ S` 是语义前提 | `MvNeedsDstAbsent` | `Counterexamples.dfy` | refuted 反例（形式化） |
+| 为什么 cp 逆元要分支 | `CpNeedsPriorImage` | `Counterexamples.dfy` | refuted 反例 |
+| 为什么 δ(mv) 是两条路径 | `FrameNeedsBothPaths` | `Counterexamples.dfy` | refuted 反例 |
+
+总计 37 个验证单元（`dafny verify` 的 “verified”），0 errors，0 warnings，
+无 `assume`、无 `{:axiom}`。
+
+## 没证什么
+
+- **`sed_subst` / `sed_delete` / `sed_insert` / `sed_restore`**：依赖行块结构与内容锚，另开一轮。
+- **`rm_undo` 与 `H` 完整**：模型里 `Rm` 的逆元把前像放进 `Op` 自己，等价于假设 H 完整。
+  所以 `T2_Rm` 证的是“H 还在时 rm 可逆”，不是“rm 一定可逆”。
+- **T4 的归纳本身**：只证了两条指令的一步（`Composition.dfy`），序列归纳未写。
+- **T5 的标签机制**、**L1**、**L4**、**L5**、**L6**、并发：未做。
+- **目录**：`mkdir`/`rmdir` 在 S 上恒等，所以它们的 T2/T3 成立但**什么也没说**；
+  “父目录存在”“p 是空目录”在 S 模型里不可表达。`probe/` ④ 是这一点的实证。
+- **失败路径**：模型把失败实现成 no-op（全函数），Go 的 `Apply` 返回 error 且不入链。
+  模型证不了“失败时世界不变”，只证了“成功时逆元成立”。
+- **摘要校验**（`rm_undo` 的 `Pre` 摘要、链的 `Hash`）：实现里新加，属于运行时检查，
+  不在这一轮的代数模型里。
+
+## 模型与 Go 实现的对应
+
+| 模型 | Go | 位置（写作时的树，行号会漂） |
+|---|---|---|
+| `S`、`Op` | `Op` 结构体 | `go/world/instruction.go:60` |
+| `apply` | `Op.Apply` | `go/world/instruction.go:76`（redirect 78 / append 80 / rm 130 / cp 150 / mv 156 / mkdir 158 / rmdir 160） |
+| `inverse` | `Op.Inverse` | `go/world/instruction.go:168`（append 176 / rm 190 / mv 201 / mkdir 203 / rmdir 205） |
+| `inverse` 的 Redirect/Cp 分支 | `priorOrDelete` | `go/world/instruction.go:213` |
+| `Redirect` 的字节语义 | `World.WriteBytes` | `go/world/world.go:154` |
+| `Rm`（S 投影） | `World.Hide` / `Unhide` | `go/world/world.go:71` / `:98` |
+| `Mv` 的 `d ∉ S` 检查 | `World.Rename` 的 `Lstat(to)` | `go/world/world.go:182` |
+| `Mkdir` / `Rmdir` | `World.CreateDir` / `RemoveDir` | `go/world/world.go:204` / `:227` |
+
+## 怎么跑
+
+```powershell
+pwsh -File spec/verify.ps1        # 全部 .dfy，退出码 0 = 全绿
+```
+
+装 Dafny（本机已装好，重装用）：
+
+```powershell
+dotnet tool install --global dafny                # 4.11.0
+# dotnet tool 不带 z3，从 release zip 里取：
+#   https://github.com/dafny-lang/dafny/releases/download/v4.11.0/dafny-4.11.0-x64-windows-2022.zip
+#   解压到 %LOCALAPPDATA%\ReAssay\dafny-4.11.0\ ，verify.ps1 会自动找 z3/bin/z3-4.12.1.exe
+#   也可以用环境变量 DAFNY_Z3 指路。
+```
+
+## 规格缺口（实证在 `spec/probe/`）
+
+`cd spec/probe && go run .` 会打印五组「期望 / 实际」。它不改 `go/`，只用 `world`
+包做合法操作。要点：
+
+1. **创建型写的逆元用了带 H 的 `fs.rm`。** `echo > p` 在 p 原不存在时，逆元是一条
+   `fs.rm`（= `Hide`），会把 p 搬进隐藏集，而 `Hide` 不检查标记是否已存在，直接覆盖。
+   于是 `rm p; echo NEW > p; undo` 要么静默还原成 NEW，要么（加了摘要校验后）报
+   digest mismatch —— 两条都不满足 L4。逆元这里应该是**真 unlink**（`World.Remove`），
+   不是 `Hide`。
+2. **`mv` 会清掉目标路径的隐藏标记**（`clearHiddenMarker`），`rm d; mv s d; undo` 因此
+   报 `ErrNoHidden`。`T2_Mv` 只在 S 上成立，对 H 不成立。
+3. **`echo > p` 的“父目录存在”前提与实现相反**：`WriteBytes` 会自动建父目录
+   （`path.go` 的 `resolve(..., true)`），且不入链 —— 撤销后这些目录永久留下。
+   因为目录不进 S，`≈` 看不见，但世界确实漂了。
+4. **`mkdir` 的逆元依赖“空目录”。** 链外有文件落进那个目录时，`rmdir` 失败；
+   S 模型对此一无所知（所以 `T2_Mkdir` 是真空的）。

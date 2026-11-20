@@ -1,0 +1,37 @@
+# ================================================================
+# P1  When an atom with footprint F is committed, the world changes
+#     only at paths in F.                （即 SEMANTICS.md 的 T3 帧条件）
+#
+# 判定：【写不出】—— 没有忠实的 FRETish 句子。
+# 本文件故意不含 `REQ:` 行，因此 spec/cnl/generate.ps1 不会为它产出 P1.ltl。
+# ================================================================
+#
+# 为什么写不出（两条硬缺口，都有实测复现）：
+#
+# 1) 需要「对任意路径 p∉F」的全称量化，FRETish 没有量词。
+#    实测：node ./app/cli/fretCLI.main.js formalize -l ft-fin \
+#            'when commit, world shall always satisfy (forall p)'
+#    输出：Error: no viable alternative at input '(forall p'
+#    （Requirement.g4 的 bool_expr 里没有 quantifier 产生式）
+#
+# 2) 需要比较「下一时刻的路径内容」与「当前时刻的路径内容」，即状态转移。
+#    FRETish 的 bool_expr 里没有任何时序算子（X/F/G/U 一个都没有），
+#    时序只能由 scope / timing 两个字段提供，而那只能作用于整条谓词，
+#    不能作用于谓词内部的某一个项。
+#    实测：... satisfy '(content_a = next content_a)'
+#    输出：Error: extraneous input 'next' expecting {'(', '-', ID, NUMBER}
+#
+# 3) 唯一「能过编译」的写法是浅层嵌入（把整个帧条件降成一个原子命题），
+#    它通过编译但零信息量，属于「意思已经变了」：
+#
+#       when commit, world shall always satisfy changesOnlyInF
+#       -> ((LAST V (((! commit) & ((! LAST) & (X commit))) -> (X (LAST V changesOnlyInF))))
+#            & (commit -> (LAST V changesOnlyInF)))
+#
+#    化简后就是 []（commit -> changesOnlyInF）。即把「只在 F 内变」
+#    原样换名成原子 changesOnlyInF —— 这句 LTL 不约束任何东西，
+#    不能用来证明 T3，也不能用来反驳 T3。
+#
+# 结论：T3 是**关系/等式**性质（两状态之间的逐路径相等），不是
+#       「某组件在一段时间内维持某谓词」的时序性质。FRET 的入口不对。
+#       T3 应继续留给 Dafny（spec/Frame.dfy 已经在做这件事）。

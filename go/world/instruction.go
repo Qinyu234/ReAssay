@@ -6,8 +6,13 @@ package world
 // 逆元在**执行前**算出：算不出来的指令在入口就拒，不会先改了再想办法。
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 )
 
 // Kind 是指令种类。
@@ -22,10 +27,17 @@ const (
 	KindSedRestore     Kind = "fs.sed_restore"
 	KindRm             Kind = "fs.rm"
 	KindRmUndo         Kind = "fs.rm_undo"
-	KindCp             Kind = "fs.cp"
-	KindMv             Kind = "fs.mv"
-	KindMkdir          Kind = "fs.mkdir"
-	KindRmdir          Kind = "fs.rmdir"
+	// KindUnlink 是真删除：不搬进隐藏集，字节就此消失。
+	//
+	// 它只当「创建型写的逆元」用（`echo > p` 而 p 原本不存在时）。用
+	// `fs.rm` 顶替它是类型混淆：`fs.rm` 是「搬进 hidden」，会覆盖同名的
+	// 前像。踩过的坑：`rm p; echo NEW > p; undo 2`，撤 echo 时把 hidden/p
+	// 覆盖成 NEW，再撤 rm 就还原成 NEW —— 静默的错误内容。
+	KindUnlink Kind = "fs.unlink"
+	KindCp     Kind = "fs.cp"
+	KindMv     Kind = "fs.mv"
+	KindMkdir  Kind = "fs.mkdir"
+	KindRmdir  Kind = "fs.rmdir"
 )
 
 // Kinds 是全部指令种类。词表封闭：新增一种必须同时改 core/SEMANTICS.md
@@ -34,12 +46,22 @@ func Kinds() []Kind {
 	return []Kind{
 		KindRedirect, KindRedirectAppend,
 		KindSedSubst, KindSedInsert, KindSedDelete, KindSedRestore,
-		KindRm, KindRmUndo, KindCp, KindMv, KindMkdir, KindRmdir,
+		KindRm, KindRmUndo, KindUnlink, KindCp, KindMv, KindMkdir, KindRmdir,
 	}
 }
 
 // ErrNoHidden 表示撤销 rm 时那份被删的字节已经不在了。
 var ErrNoHidden = errors.New("no hidden pre-image to restore")
+
+// ErrHiddenDigestMismatch 表示隐藏集里的字节与链上记的摘要不符。
+var ErrHiddenDigestMismatch = errors.New("hidden pre-image does not match the recorded digest")
+
+// ErrUnverifiedRmUndo 表示 rm_undo 没有携带摘要。
+//
+// 迁移方案选了 (A)：链里所有记录都必须带 hash，因此不存在合法的
+// 「无 Pre 的 rm_undo」。空 Pre 只可能来自哈希格式之前的记录；接受它
+// 就等于给攻击者留一条去掉摘要就能绕过校验的路，所以拒绝。
+var ErrUnverifiedRmUndo = errors.New("rm_undo has no recorded pre-image digest")
 
 // Op 是一条指令。字段按 Kind 取用；Content/Pre/Post/Anchor 在 JSON 里是 base64。
 type Op struct {
@@ -114,9 +136,25 @@ func (o Op) Apply(w *World) error {
 		return w.WriteBytes(o.Path, next)
 	case KindRm:
 		return w.Hide(o.Path)
+	case KindUnlink:
+		// 真删除：字节不进隐藏集，所以不会踩到同名的旧前像。
+		return w.Remove(o.Path)
 	case KindRmUndo:
 		if !w.IsHidden(o.Path) {
 			return ErrNoHidden
+		}
+		if len(o.Pre) == 0 {
+			return ErrUnverifiedRmUndo
+		}
+		// 先验字节再搬回来：hidden 里那份被换掉时，宁可拒绝，也不把
+		// 错误的字节写进世界。
+		hidden, err := readHiddenBytes(w, o.Path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(hidden)
+		if !bytes.Equal(sum[:], o.Pre) {
+			return fmt.Errorf("%w: %s", ErrHiddenDigestMismatch, o.Path)
 		}
 		return w.Unhide(o.Path)
 	case KindCp:
@@ -160,12 +198,20 @@ func (o Op) Inverse(w *World) (Op, error) {
 	case KindSedRestore:
 		return restoreOfRestore(w, o)
 	case KindRm:
-		if _, err := w.ReadBytes(o.Path); err != nil {
+		content, err := w.ReadBytes(o.Path)
+		if err != nil {
 			return Op{}, err
 		}
-		return Op{Kind: KindRmUndo, Path: o.Path}, nil
+		// 逆元要拿回的就是这份字节：把它的摘要记进 Pre，撤销时先比对。
+		// 摘要必须在这份字节被搬进隐藏集之前算，且就是这里的同一份。
+		sum := sha256.Sum256(content)
+		return Op{Kind: KindRmUndo, Path: o.Path, Pre: sum[:]}, nil
 	case KindRmUndo:
 		return Op{Kind: KindRm, Path: o.Path}, nil
+	case KindUnlink:
+		// 真删除的逆元就是「把删之前的字节写回去」；本来就不存在时
+		// priorOrDelete 会再给一条 unlink，等于空操作。
+		return priorOrDelete(w, o.Path)
 	case KindMv:
 		return Op{Kind: KindMv, Src: o.Dst, Dst: o.Src}, nil
 	case KindMkdir:
@@ -177,14 +223,16 @@ func (o Op) Inverse(w *World) (Op, error) {
 	}
 }
 
-// priorOrDelete 是「写之前那个文件长什么样」；本来不存在就是一条 rm。
+// priorOrDelete 是「写之前那个文件长什么样」；本来不存在就是一条真删除。
+//
+// 注意是 unlink 不是 rm：rm 会把字节搬进隐藏集，覆盖同名的旧前像。
 func priorOrDelete(w *World, path string) (Op, error) {
 	exists, err := w.ExistsFile(path)
 	if err != nil {
 		return Op{}, err
 	}
 	if !exists {
-		return Op{Kind: KindRm, Path: path}, nil
+		return Op{Kind: KindUnlink, Path: path}, nil
 	}
 	prior, err := w.ReadBytes(path)
 	if err != nil {
@@ -309,4 +357,29 @@ func restoreOfRestore(w *World, o Op) (Op, error) {
 		// 这条 Restore 是替换：撤销它就是把两块再对调。
 		return Op{Kind: KindSedRestore, Path: o.Path, Pre: o.Post, Post: o.Pre, Hint: hint}, nil
 	}
+}
+
+// readHiddenBytes 读隐藏集里的那份字节。
+//
+// 链里的路径是外部输入，这里按世界路径规则重新验一遍再拼到 hidden 下，
+// 防止 `..`、绝对路径之类逃出状态目录。不能复用 w.ReadBytes：隐藏集在
+// 世界之外，正是 ReadBytes 拒绝读的地方。
+func readHiddenBytes(w *World, relative string) ([]byte, error) {
+	parts := strings.FieldsFunc(relative, func(r rune) bool { return r == '/' })
+	if len(parts) == 0 {
+		return nil, ErrInvalidPath
+	}
+	for _, part := range parts {
+		if !validSegment(part) {
+			return nil, ErrInvalidPath
+		}
+	}
+	path := filepath.Join(w.State(), "hidden")
+	for _, part := range parts {
+		path = filepath.Join(path, part)
+	}
+	if err := checkRegular(path); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
 }

@@ -1,0 +1,23 @@
+# ================================================================
+# P4  While the chain is linear, undo applies only to the tail.
+#
+# 判定：【写得出】—— 这条不属于关系/等式层，属于「某组件在一段时间内
+#       维持某不变式」，正好落在 FRETish 的表达范围内。
+# ================================================================
+#
+# 编码说明（浅层嵌入约定：这些名字都是组件的变量/模式）：
+#   linear      —— 链处于线性形态（布尔原子，只在 while scope 里出现）
+#   undoTarget  —— 本次 undo 实际作用的指令（值）
+#   tail        —— 链尾指令（值）
+#   `while` 划定区间，`always` 要求在该区间内处处成立 =>
+#   FRET 生成 (LAST V (linear -> (undoTarget = tail)))，即 []（linear -> undoTarget = tail）。
+#
+# 这条为什么算「写得出」而不是像 P1/P2 那样只是换名：
+#   它要断言的正是「在 linear 期间，undoTarget 这个**值**等于 tail 这个**值**」，
+#   而等式两边取自**同一时间点** —— FRETish 的 bool_expr 支持
+#   `numeric_expr RELATIONAL_OP numeric_expr`，两边都可以是 ID，所以这是
+#   该逻辑内的真等式，不是把整条性质替换成一个原子。
+#   代价是 linear / undoTarget / tail 的语义要在别处定义（它们对应
+#   core/SEMANTICS.md 6. 的链结构与选择撤销规则）。
+#
+REQ: while linear, reassay shall always satisfy (undoTarget = tail)

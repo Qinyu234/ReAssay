@@ -83,7 +83,7 @@ func (w *World) PriorBytes(snapshot *Snapshot, path string) ([]byte, bool, error
 // MergeExternal 把一次外部程序造成的改动补成指令对。
 //
 // 世界此刻已经是「跑完之后」的样子，所以这里只补记录、不重放：
-//   - 新增/修改：前向是一条写指令，逆元是前像（新增则逆元是 rm）
+//   - 新增/修改：前向是一条写指令，逆元是前像（新增则逆元是 unlink）
 //   - 删除：先把前像写回去，再走正常的 rm（字节搬进隐藏集），逆元自然成立
 func (w *World) MergeExternal(before *Snapshot, after *Snapshot) ([]Pair, error) {
 	diff := Compare(before, after)
@@ -94,7 +94,7 @@ func (w *World) MergeExternal(before *Snapshot, after *Snapshot) ([]Pair, error)
 		if err != nil {
 			continue
 		}
-		inverse := Op{Kind: KindRm, Path: path}
+		inverse := Op{Kind: KindUnlink, Path: path}
 		if prior, ok, err := w.PriorBytes(before, path); err != nil {
 			return pairs, err
 		} else if ok {
