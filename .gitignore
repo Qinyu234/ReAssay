@@ -15,6 +15,10 @@
 .reassay/
 *.jsonl
 
+# 本机工具链与缓存（不是源码）
+.tools/
+.tmp/
+
 # 编辑器目录
 .vscode/
 .idea/

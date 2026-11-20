@@ -1,25 +1,6 @@
-# Working tree text is UTF-8 without BOM. Editors: see .editorconfig charset=utf-8.
+# 工作区是 UTF-8 无 BOM 的文本，统一 LF。编辑器见 .editorconfig。
 * text=auto eol=lf
 
-# --- ReAssay FS/SQL 默认保护（2026-11-15）---
-# 记录链是逐字节真相：seq / prev_hash / hash 按落盘字节计算。git 的 CRLF/LF
-# 规范化、文本 diff 与三方合并都会改写字节 —— 一旦发生，verify_chain 必失败，
-# 且 append-only 历史无法修复。binary == -text -diff -merge：不改写、不文本合并。
-**/events.jsonl   binary -eol
-events.jsonl      binary -eol
-
-# 脚本 / 工具定义 / 指令清单是「受保护面」的一部分：必须入库、可逐字节审计，
-# 不得被上面的 binary 规则或 .gitignore 吞掉。显式声明为文本，避免 auto 探测漂移。
-*.ps1   text eol=lf
-*.py    text eol=lf
-*.rs    text eol=lf
-*.go    text eol=lf
-*.ts    text eol=lf
-*.sql   text eol=lf
-*.toml  text eol=lf
-*.json  text eol=lf
-*.md    text eol=lf
-
-# 说明：world 是任意 (path, bytes)，无法用扩展名枚举；它落在 .gitignore 排除的
-# 运行期状态根（user/、.reassay/、*.reassay/…），根本不交给 git 管理 —— 这本身就是
-# 保护，不是遗漏。git 只负责「不改写链」与「不吞掉脚本」。
+# 显式声明，避免 auto 探测漂移。
+*.go  text eol=lf
+*.md  text eol=lf
