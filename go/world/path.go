@@ -89,9 +89,13 @@ func (w *World) resolve(relative string, createParents bool) (string, error) {
 			current = next
 
 		case errors.Is(err, fs.ErrNotExist):
-			names, err := w.directoryNames(current)
-			if err != nil {
-				return "", err
+			// 这里的 err 是外层 Lstat 的那个（fs.ErrNotExist），下面
+			// createParents=false 时要原样返回它。别用 := 把它遮掉：
+			// 遮掉之后 `return "", err` 返回的是 directoryNames 的 nil，
+			// 调用方拿到空路径而不是"父目录不存在"。
+			names, nameErr := w.directoryNames(current)
+			if nameErr != nil {
+				return "", nameErr
 			}
 			exact, folded := names.lookup(part)
 			if exact {

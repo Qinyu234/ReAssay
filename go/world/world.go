@@ -11,6 +11,7 @@ package world
 // 里」保证：隐藏集既列不出来，也解析不到。
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -111,6 +112,16 @@ func (w *World) Hide(relative string) error {
 		}
 		return err
 	}
+	// 隐藏集按路径存，一个路径只有一份。同一个路径之后被重新写出来时，标记
+	// 必须清掉（否则世界与链分家），被清的字节就只有对象库还记着了。所以删
+	// 之前先把字节存一份内容寻址的：撤销时按摘要取，不依赖标记还在。
+	content, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	if _, err := w.objects.put(content); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
 		return err
 	}
@@ -124,10 +135,28 @@ func (w *World) Hide(relative string) error {
 	return nil
 }
 
+// Blob 按摘要取回对象库里的字节；摘要不合格或不存在时 ok 为 false。
+func (w *World) Blob(digest []byte) ([]byte, bool, error) {
+	return w.objects.get(hex.EncodeToString(digest))
+}
+
+// resolveUnderExistingParent 解析一个「最后一段可以不存在」的路径，并要求它
+// 之前的每一层父目录都已存在。
+//
+// 就是 resolve(relative, false)：父目录缺失时它返回 fs.ErrNotExist（path.go
+// 里那个把外层 err 遮蔽成 nil 的 bug 已修）。留这层名字是因为调用点要表达的
+// 是"父目录必须已经在"这条前置，而不是"别建目录"这个实现细节。
+func (w *World) resolveUnderExistingParent(relative string) (string, error) {
+	return w.resolve(relative, false)
+}
+
 // Unhide 撤销不可见：把字节搬回世界。
+//
+// 父目录必须已经存在：撤销一条 `rm` 不该顺手建目录，否则建出来的目录不入链，
+// 撤销后仍留在世界上。父目录确实缺了，说明链上的 mkdir 逆元没先跑，这里不能补。
 func (w *World) Unhide(relative string) error {
 	defer w.invalidateNames()
-	target, err := w.resolve(relative, true)
+	target, err := w.resolveUnderExistingParent(relative)
 	if err != nil {
 		return err
 	}
@@ -147,8 +176,10 @@ func (w *World) Unhide(relative string) error {
 // clearHiddenMarker 在世界重新获得某个路径时清掉旧标记。
 //
 // 删除＝搬进隐藏集；搬进去的字节属于上一个文件。同一个路径再被写出来就是
-// 新文件，标记若留着，read/list 会继续把它当已删除，世界与链分家。代价是这
-// 条路径再也撤不回被删的旧字节——撤销会明确报「没有可还原的隐藏前像」。
+// 新文件，标记若留着，read/list 会继续把它当已删除，世界与链分家。
+//
+// 清标记并不丢字节：Hide 已经把那份字节放进对象库了，撤销 rm 时按 Op.Pre
+// 里的摘要取回来（见 KindRmUndo）。
 func (w *World) clearHiddenMarker(relative string) error {
 	err := os.Remove(filepath.Join(w.hidden, filepath.FromSlash(relative)))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -218,7 +249,9 @@ func (w *World) Rename(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	to, err := w.resolve(dst, true)
+	// 目标父目录必须已存在：bash 的 `mv` 不替目标建目录。若在这里逐层建出来，
+	// 那些目录不在指令链里，撤销只搬回文件，目录却留在世界上。
+	to, err := w.resolveUnderExistingParent(dst)
 	if err != nil {
 		return err
 	}
@@ -259,11 +292,22 @@ func (w *World) CreateDir(relative string) error {
 }
 
 // RemoveDir 是 `rmdir`：只删空目录。
+//
+// 必须先确认它是目录。os.Remove 对普通文件一样成功，而逆元是按「目录」算的
+// （fs.mkdir），于是 `rmdir f.txt` 会静默删掉文件、撤销时在原地建出一个空
+// 目录——错误内容，不是错误报告。
 func (w *World) RemoveDir(relative string) error {
 	defer w.invalidateNames()
 	path, err := w.resolve(relative, false)
 	if err != nil {
 		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("rmdir %s: Not a directory", relative)
 	}
 	return os.Remove(path)
 }

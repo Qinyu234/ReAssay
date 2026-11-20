@@ -140,23 +140,33 @@ func (o Op) Apply(w *World) error {
 		// 真删除：字节不进隐藏集，所以不会踩到同名的旧前像。
 		return w.Remove(o.Path)
 	case KindRmUndo:
-		if !w.IsHidden(o.Path) {
-			return ErrNoHidden
-		}
 		if len(o.Pre) == 0 {
 			return ErrUnverifiedRmUndo
 		}
-		// 先验字节再搬回来：hidden 里那份被换掉时，宁可拒绝，也不把
-		// 错误的字节写进世界。
-		hidden, err := readHiddenBytes(w, o.Path)
+		// 标记还在：字节就在 hidden/<path>，验完摘要直接搬回去。
+		if w.IsHidden(o.Path) {
+			hidden, err := readHiddenBytes(w, o.Path)
+			if err != nil {
+				return err
+			}
+			if err := verifyPreImage(hidden, o); err != nil {
+				return err
+			}
+			return w.Unhide(o.Path)
+		}
+		// 标记被后来的写踩掉了（同一路径又长出东西来）：字节还在对象库里。
+		// 按摘要取回再写——「重建过同名文件」不等于「前像没了」。
+		bytes, ok, err := w.Blob(o.Pre)
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256(hidden)
-		if !bytes.Equal(sum[:], o.Pre) {
-			return fmt.Errorf("%w: %s", ErrHiddenDigestMismatch, o.Path)
+		if !ok {
+			return ErrNoHidden
 		}
-		return w.Unhide(o.Path)
+		if err := verifyPreImage(bytes, o); err != nil {
+			return err
+		}
+		return w.WriteBytes(o.Path, bytes)
 	case KindCp:
 		bytes, err := w.ReadBytes(o.Src)
 		if err != nil {
@@ -357,6 +367,15 @@ func restoreOfRestore(w *World, o Op) (Op, error) {
 		// 这条 Restore 是替换：撤销它就是把两块再对调。
 		return Op{Kind: KindSedRestore, Path: o.Path, Pre: o.Post, Post: o.Pre, Hint: hint}, nil
 	}
+}
+
+// verifyPreImage 核对取到的字节是不是链上记的那一份。
+func verifyPreImage(content []byte, o Op) error {
+	sum := sha256.Sum256(content)
+	if !bytes.Equal(sum[:], o.Pre) {
+		return fmt.Errorf("%w: %s", ErrHiddenDigestMismatch, o.Path)
+	}
+	return nil
 }
 
 // readHiddenBytes 读隐藏集里的那份字节。

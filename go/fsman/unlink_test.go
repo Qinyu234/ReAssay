@@ -10,12 +10,12 @@ package fsman
 //
 // 结果是「撤销成功」但内容错了。这条测试钉住它。
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestUndoCreatedFileKeepsHiddenPreImage(t *testing.T) {
-	t.Skip("已知缺陷：WriteBytes 会清掉同名的隐藏标记，而隐藏集是按路径存的，" +
-		"所以「重建同名文件」会踩掉前像。修法是把隐藏集改成内容寻址" +
-		"（.reassay/objects + Op.Pre 里的摘要），见 core/SEMANTICS.md 4.2 ⑤。")
 	manager, w, chain := newManager(t, map[string]string{"p": "original\n"})
 
 	runScript(t, manager, "rm p")
@@ -35,7 +35,6 @@ func TestUndoCreatedFileKeepsHiddenPreImage(t *testing.T) {
 
 // 同一个坑的 cp 版本：cp 到一个不存在的目标，逆元也必须是 unlink。
 func TestUndoCreatedByCpKeepsHiddenPreImage(t *testing.T) {
-	t.Skip("同上：隐藏集要改成内容寻址才能修。")
 	manager, w, chain := newManager(t, map[string]string{"src": "S\n", "d": "old\n"})
 
 	runScript(t, manager, "rm d")
@@ -53,13 +52,35 @@ func TestUndoCreatedByCpKeepsHiddenPreImage(t *testing.T) {
 	}
 }
 
+// rmdir 一个普通文件必须是错误：os.Remove 对它一样成功，逆元却是 mkdir，
+// 撤销会在原地造出一个空目录——「撤销成功但内容/类型全错」。
+func TestRmdirOnRegularFileFails(t *testing.T) {
+	manager, w, chain := newManager(t, map[string]string{"f.txt": "keep me\n"})
+
+	reply := manager.Run(context.Background(), "rmdir f.txt")
+	if reply.Err == nil && reply.Exit == 0 {
+		t.Fatal("rmdir 对普通文件成功了")
+	}
+	got, err := w.ReadBytes("f.txt")
+	if err != nil {
+		t.Fatalf("文件被删掉了：%v", err)
+	}
+	if string(got) != "keep me\n" {
+		t.Fatalf("文件被改了：%q", got)
+	}
+	// 失败的原子不该留下可撤销的记录：世界与链都不动。
+	if records, err := chain.Records(); err != nil || len(records) != 0 {
+		t.Fatalf("链上多出了记录：%d, %v", len(records), err)
+	}
+}
+
 // 真删除不该在隐藏集里留下东西：unlink 之后 hidden 里不该有这条路径。
 func TestUnlinkLeavesNoHiddenCopy(t *testing.T) {
 	manager, w, chain := newManager(t, nil)
 
 	runScript(t, manager, "echo hi > fresh.txt")
-	if !w.IsHidden("fresh.txt") {
-		// 正常情况下还没删，隐藏集里本来就没有。
+	if w.IsHidden("fresh.txt") {
+		t.Fatal("还没删，隐藏集里不该有 fresh.txt")
 	}
 	if _, err := chain.UndoN(w, 1); err != nil {
 		t.Fatalf("撤销：%v", err)

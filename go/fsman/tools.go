@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"reassay/bash"
 	"reassay/world"
 )
 
@@ -33,6 +34,7 @@ func (m *Manager) Write(path, content string) Reply {
 	m.rw.Lock()
 	group := newGroup()
 	err := m.chain.Begin("write " + path)
+	began := err == nil
 	var record world.Record
 	changed := false
 	if err == nil {
@@ -44,14 +46,18 @@ func (m *Manager) Write(path, content string) Reply {
 			record, err = m.chain.AppendAtom("write "+path, group, 1, []world.Pair{pair})
 		}
 	}
-	if err == nil || !changed {
+	// 只有真的 Begin 过才 End：Begin 失败时 End 会把上一次崩溃留下的 pending
+	// 标记一并抹掉，那一笔就再也没人记得了。
+	if began && (err == nil || !changed) {
 		m.chain.End()
 	}
 	m.rw.Unlock()
 	m.finishWrite()
 
 	if err != nil {
-		return Reply{Err: fmt.Errorf("write: %s: %w", path, err), Exit: 1, Wall: time.Since(start)}
+		// 世界错误来自 os，带宿主绝对路径；在交给模型之前换成虚拟坐标。
+		err = bash.HideHostRootWorld(m.world, fmt.Errorf("write: %s: %w", path, err))
+		return Reply{Err: err, Exit: 1, Wall: time.Since(start)}
 	}
 	return Reply{
 		Group:   group,
@@ -87,8 +93,10 @@ func (m *Manager) Edit(path, old, new string) Reply {
 	group := newGroup()
 	var record world.Record
 	changed := false
+	began := false
 	if err == nil {
 		err = m.chain.Begin("edit " + path)
+		began = err == nil
 	}
 	if err == nil {
 		op := world.Op{Kind: world.KindRedirect, Path: path, Content: []byte(strings.Replace(current, old, new, 1))}
@@ -98,9 +106,9 @@ func (m *Manager) Edit(path, old, new string) Reply {
 		if err == nil {
 			record, err = m.chain.AppendAtom("edit "+path, group, 1, []world.Pair{pair})
 		}
-		if err == nil || !changed {
-			m.chain.End()
-		}
+	}
+	if began && (err == nil || !changed) {
+		m.chain.End()
 	}
 	m.rw.Unlock()
 	m.finishWrite()
@@ -110,7 +118,8 @@ func (m *Manager) Edit(path, old, new string) Reply {
 		if strings.HasPrefix(err.Error(), "edit: ") {
 			return Reply{Err: err, Exit: 1, Wall: time.Since(start)}
 		}
-		return Reply{Err: fmt.Errorf("edit: %s: %w", path, err), Exit: 1, Wall: time.Since(start)}
+		err = bash.HideHostRootWorld(m.world, fmt.Errorf("edit: %s: %w", path, err))
+		return Reply{Err: err, Exit: 1, Wall: time.Since(start)}
 	}
 	return Reply{
 		Group:   group,
@@ -141,7 +150,8 @@ func (m *Manager) Read(path string, offset, limit int) Reply {
 	content, err := m.world.Read(path)
 	m.rw.RUnlock()
 	if err != nil {
-		return Reply{Err: fmt.Errorf("read: %s: %w", path, err), Exit: 1, Wall: time.Since(start)}
+		err = bash.HideHostRootWorld(m.world, fmt.Errorf("read: %s: %w", path, err))
+		return Reply{Err: err, Exit: 1, Wall: time.Since(start)}
 	}
 	return Reply{Output: numberLines(content, offset, limit), Wall: time.Since(start)}
 }

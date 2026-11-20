@@ -1,6 +1,7 @@
 package world
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -123,12 +124,46 @@ func TestRmRoundTrip(t *testing.T) {
 
 func TestRmUndoWithoutHiddenPreImage(t *testing.T) {
 	w := tempWorld(t)
+	// 没有摘要的 rm_undo 连「要还哪份字节」都不知道，任何情况下都不该执行。
 	err := Op{Kind: KindRmUndo, Path: "a.txt"}.Apply(w)
 	if err == nil {
 		t.Fatal("rm_undo on a visible file succeeded")
 	}
-	if err != ErrNoHidden {
-		t.Fatalf("rm_undo error = %v", err)
+	if !errors.Is(err, ErrUnverifiedRmUndo) {
+		t.Fatalf("rm_undo error = %v, want ErrUnverifiedRmUndo", err)
+	}
+}
+
+// 前像在标记被踩掉之后仍然撤销得回来：字节在对象库里，按摘要取回。
+func TestRmUndoAfterPathRecreated(t *testing.T) {
+	w := tempWorld(t)
+	if err := w.WriteBytes("p", []byte("original\n")); err != nil {
+		t.Fatal(err)
+	}
+	rm := Op{Kind: KindRm, Path: "p"}
+	inverse, err := rm.Inverse(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rm.Apply(w); err != nil {
+		t.Fatal(err)
+	}
+	// 同一路径又被写出来：隐藏标记被清掉。
+	if err := w.WriteBytes("p", []byte("NEW\n")); err != nil {
+		t.Fatal(err)
+	}
+	if w.IsHidden("p") {
+		t.Fatal("重建同名文件之后标记还留着")
+	}
+	if err := inverse.Apply(w); err != nil {
+		t.Fatalf("撤销 rm：%v", err)
+	}
+	got, err := w.ReadBytes("p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "original\n" {
+		t.Fatalf("撤销后 = %q，应当 = %q", got, "original\n")
 	}
 }
 

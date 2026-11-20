@@ -45,7 +45,10 @@ func (s *objectStore) put(bytes []byte) (string, error) {
 	return digest, os.Rename(tmp, path)
 }
 
-// get 读回字节。digest 不存在时返回 (nil, false, nil)。
+// get 读回字节，并**重算摘要**：内容寻址只有在读的时候校验过才算数。
+//
+// 对象库是普通文件，能写这个世界的人也能改它。若不比对，置换 blob 之后撤销
+// 会把伪造的字节静默写回世界——错误内容，不是错误报告。
 func (s *objectStore) get(digest string) ([]byte, bool, error) {
 	if !isDigest(digest) {
 		return nil, false, nil
@@ -56,6 +59,10 @@ func (s *objectStore) get(digest string) ([]byte, bool, error) {
 	}
 	if err != nil {
 		return nil, false, err
+	}
+	sum := sha256.Sum256(bytes)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), digest) {
+		return nil, false, ErrBlobCorrupt{Digest: digest}
 	}
 	return bytes, true, nil
 }
@@ -84,4 +91,16 @@ type ErrNoBlob struct {
 
 func (e ErrNoBlob) Error() string {
 	return fmt.Sprintf("前像丢失：对象库里没有 %s", e.Digest)
+}
+
+// ErrBlobCorrupt 是"前像被改过"的错误：读回来的字节与摘要不符。
+//
+// 与 ErrNoBlob 分开：一个是没有，一个是有但不是它。后者意味着有人动过对象
+// 库，或者磁盘坏了——两种情况都不能继续用这份字节。
+type ErrBlobCorrupt struct {
+	Digest string
+}
+
+func (e ErrBlobCorrupt) Error() string {
+	return fmt.Sprintf("前像被篡改：%s 的内容与摘要不符", e.Digest)
 }
