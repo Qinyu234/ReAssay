@@ -18,8 +18,9 @@ import (
 
 // Executor 是唯一执行工具的地方。
 type Executor interface {
-	// Run 执行一条命令。它自己决定怎么截断输出、怎么保证可逆。
-	Run(ctx context.Context, command string) Result
+	// Run 执行一条命令。call 是模型这次工具调用的 id，执行器原样落到链上。
+	// 它自己决定怎么截断输出、怎么保证可逆。
+	Run(ctx context.Context, command, call string) Result
 }
 
 // FS 是接 FS manager 的执行器：只把事件递过去、把回复接回来，
@@ -32,8 +33,8 @@ type FS struct {
 //
 // 出错时把错误接在已有输出后面：模型要看到「哪一段不认」，而不是一条空输出。
 // 退出码照最后一段执行的结果。
-func (f FS) Run(ctx context.Context, command string) Result {
-	reply := f.Manager.Run(ctx, command)
+func (f FS) Run(ctx context.Context, command, call string) Result {
+	reply := f.Manager.Run(ctx, command, call)
 	res := truncate(reply.Output)
 	res.Wall = reply.Wall
 	res.ExitCode = reply.Exit
@@ -178,7 +179,7 @@ func (r *Runner) runOne(ctx context.Context, call llm.ToolCall) Result {
 		if err != nil {
 			res = badArguments(call, err)
 		} else {
-			res = r.Exec.Run(ctx, command)
+			res = r.Exec.Run(ctx, command, call.ID)
 		}
 	default:
 		res = r.runTool(ctx, call)
@@ -209,13 +210,13 @@ func (r *Runner) runTool(ctx context.Context, call llm.ToolCall) Result {
 		if err != nil {
 			return badArguments(call, err)
 		}
-		return r.Tools.Write(ctx, path, content)
+		return r.Tools.Write(ctx, call.ID, path, content)
 	case "edit":
 		path, old, new, err := parseEdit(call.Arguments)
 		if err != nil {
 			return badArguments(call, err)
 		}
-		return r.Tools.Edit(ctx, path, old, new)
+		return r.Tools.Edit(ctx, call.ID, path, old, new)
 	case "todo":
 		items, err := parseTodo(call.Arguments)
 		if err != nil {

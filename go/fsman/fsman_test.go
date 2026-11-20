@@ -41,7 +41,7 @@ func newManager(t *testing.T, files map[string]string) (*Manager, *world.World, 
 
 func runScript(t *testing.T, m *Manager, script string) Reply {
 	t.Helper()
-	reply := m.Run(context.Background(), script)
+	reply := m.Run(context.Background(), script, "")
 	if reply.Err != nil {
 		t.Fatalf("run %q: %v", script, reply.Err)
 	}
@@ -95,7 +95,7 @@ func TestPwdIsVirtualAndDoesNotLeakHostRoot(t *testing.T) {
 		t.Fatalf("pwd leaked the host root %q: %q", w.Root(), reply.Output)
 	}
 	// 错误消息同样不能带宿主路径。
-	if failed := manager.Run(context.Background(), "cat nope.txt"); failed.Err == nil {
+	if failed := manager.Run(context.Background(), "cat nope.txt", ""); failed.Err == nil {
 		t.Fatal("cat of a missing file succeeded")
 	} else if strings.Contains(failed.Err.Error(), w.Root()) {
 		t.Fatalf("error leaked the host root: %v", failed.Err)
@@ -116,7 +116,7 @@ func TestAccountLayerListsOnlyTheProject(t *testing.T) {
 
 func TestAndStopsOnFailure(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
-	reply := manager.Run(context.Background(), "cat missing.txt && echo reached > out.txt")
+	reply := manager.Run(context.Background(), "cat missing.txt && echo reached > out.txt", "")
 	if reply.Exit == 0 {
 		t.Fatal("&& continued past a failure")
 	}
@@ -130,7 +130,7 @@ func TestAndStopsOnFailure(t *testing.T) {
 
 func TestOrRunsOnFailureAndSkipsOnSuccess(t *testing.T) {
 	manager, w, _ := newManager(t, map[string]string{"a.txt": "x\n"})
-	reply := manager.Run(context.Background(), "cat missing.txt || echo fallback > out.txt")
+	reply := manager.Run(context.Background(), "cat missing.txt || echo fallback > out.txt", "")
 	if reply.Exit != 0 {
 		t.Fatalf("exit = %d, err = %v", reply.Exit, reply.Err)
 	}
@@ -149,7 +149,7 @@ func TestOrRunsOnFailureAndSkipsOnSuccess(t *testing.T) {
 
 func TestSemicolonAlwaysContinues(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
-	manager.Run(context.Background(), "cat missing.txt ; echo reached > out.txt")
+	manager.Run(context.Background(), "cat missing.txt ; echo reached > out.txt", "")
 	if exists, _ := w.ExistsFile("out.txt"); !exists {
 		t.Fatal("; stopped after a failure")
 	}
@@ -216,10 +216,10 @@ func TestCdClampsAtVirtualRootAndRefusesOutside(t *testing.T) {
 		t.Fatalf("cd .. at the virtual root should stay at /, cwd = %q", reply.Cwd)
 	}
 	// 挂载点之外一律不存在。
-	if reply = manager.Run(context.Background(), "cd /etc"); reply.Err == nil {
+	if reply = manager.Run(context.Background(), "cd /etc", ""); reply.Err == nil {
 		t.Fatal("cd outside the mount was accepted")
 	}
-	if reply = manager.Run(context.Background(), "cd nope"); reply.Err == nil {
+	if reply = manager.Run(context.Background(), "cd nope", ""); reply.Err == nil {
 		t.Fatal("cd to a missing directory was accepted")
 	}
 }
@@ -237,7 +237,7 @@ func TestReadsSeeEarlierWritesInTheSameCall(t *testing.T) {
 
 func TestParseErrorLeavesWorldUntouched(t *testing.T) {
 	manager, w, chain := newManager(t, nil)
-	reply := manager.Run(context.Background(), "echo a > a.txt\nfrobnicate x")
+	reply := manager.Run(context.Background(), "echo a > a.txt\nfrobnicate x", "")
 	if reply.Err == nil {
 		t.Fatal("bad script accepted")
 	}
@@ -259,7 +259,7 @@ func TestConcurrentWritesAreTotallyOrdered(t *testing.T) {
 	for index := 0; index < writers; index++ {
 		go func(index int) {
 			defer group.Done()
-			reply := manager.Run(context.Background(), fmt.Sprintf("echo %d > f%d.txt", index, index))
+			reply := manager.Run(context.Background(), fmt.Sprintf("echo %d > f%d.txt", index, index), "")
 			if reply.Err != nil {
 				t.Errorf("writer %d: %v", index, reply.Err)
 			}
@@ -340,7 +340,7 @@ func TestEchoNoNewline(t *testing.T) {
 
 func TestAppendToMissingFileFails(t *testing.T) {
 	manager, _, _ := newManager(t, nil)
-	if reply := manager.Run(context.Background(), "echo hi >> a.txt"); reply.Err == nil {
+	if reply := manager.Run(context.Background(), "echo hi >> a.txt", ""); reply.Err == nil {
 		t.Fatal("append to a missing file succeeded")
 	}
 }
@@ -378,7 +378,7 @@ func TestCpOverwritesAndUndoRestores(t *testing.T) {
 
 func TestMvRefusesExistingTarget(t *testing.T) {
 	manager, _, _ := newManager(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
-	if reply := manager.Run(context.Background(), "mv a.txt b.txt"); reply.Err == nil {
+	if reply := manager.Run(context.Background(), "mv a.txt b.txt", ""); reply.Err == nil {
 		t.Fatal("mv onto an existing target succeeded")
 	}
 }
@@ -537,7 +537,7 @@ func TestRefusals(t *testing.T) {
 		"cat a.txt | tee x": "tee is not implemented yet; write the stage output with a redirect instead",
 	}
 	for script, want := range cases {
-		reply := manager.Run(context.Background(), script)
+		reply := manager.Run(context.Background(), script, "")
 		if reply.Err == nil {
 			t.Errorf("%q was accepted", script)
 			continue
@@ -553,7 +553,7 @@ func TestRefusals(t *testing.T) {
 		"cd /tmp":      "no such directory",
 	}
 	for script, want := range accepted {
-		reply := manager.Run(context.Background(), script)
+		reply := manager.Run(context.Background(), script, "")
 		if reply.Err == nil {
 			t.Errorf("%q was accepted", script)
 			continue
@@ -567,7 +567,7 @@ func TestRefusals(t *testing.T) {
 // 一段脚本里有一行认不出，就一条都不执行。
 func TestWholeScriptVetoes(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
-	if reply := manager.Run(context.Background(), "echo a > a.txt\nls > b.txt"); reply.Err == nil {
+	if reply := manager.Run(context.Background(), "echo a > a.txt\nls > b.txt", ""); reply.Err == nil {
 		t.Fatal("script with an unsupported line ran")
 	}
 	if exists, _ := w.ExistsFile("a.txt"); exists {
@@ -593,7 +593,7 @@ func TestConcurrentReadsSeeAllPriorWrites(t *testing.T) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			reply := manager.Run(context.Background(), "ls")
+			reply := manager.Run(context.Background(), "ls", "")
 			if reply.Err != nil {
 				t.Errorf("ls: %v", reply.Err)
 			}

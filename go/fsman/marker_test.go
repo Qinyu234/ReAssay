@@ -21,18 +21,18 @@ func noInterrupt(t *testing.T, chain *world.Chain, what string) {
 func TestWriteLeavesNoMarker(t *testing.T) {
 	manager, _, chain := newManager(t, nil)
 
-	if reply := manager.Write("a.txt", "hello"); reply.Err != nil {
+	if reply := manager.Write("a.txt", "hello", ""); reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
 	noInterrupt(t, chain, "write 成功")
 
 	// Edit 的三种拒绝都在动文件之前，不该留记号。
-	if reply := manager.Edit("a.txt", "没有这段", "x"); reply.Err == nil {
+	if reply := manager.Edit("a.txt", "没有这段", "x", ""); reply.Err == nil {
 		t.Fatal("edit 应当因找不到 old 而拒绝")
 	}
 	noInterrupt(t, chain, "edit 拒绝")
 
-	if reply := manager.Edit("a.txt", "hello", "world"); reply.Err != nil {
+	if reply := manager.Edit("a.txt", "hello", "world", ""); reply.Err != nil {
 		t.Fatalf("edit: %v", reply.Err)
 	}
 	noInterrupt(t, chain, "edit 成功")
@@ -45,7 +45,7 @@ func TestBashLeavesNoMarker(t *testing.T) {
 	noInterrupt(t, chain, "bash 成功")
 
 	// 重定向到不存在的父目录：拒绝，而且世界没动。
-	if reply := manager.Run(t.Context(), "echo hi > nope/b.txt"); reply.Err == nil && reply.Exit == 0 {
+	if reply := manager.Run(t.Context(), "echo hi > nope/b.txt", ""); reply.Err == nil && reply.Exit == 0 {
 		t.Fatal("父目录不存在时应当失败")
 	}
 	noInterrupt(t, chain, "bash 失败但没改动")

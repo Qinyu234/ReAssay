@@ -9,9 +9,10 @@ import (
 	"reassay/llm"
 )
 
-// fakeToolbox 记录收到的调用，回一个可辨认的结果。
+// fakeToolbox 记录收到的调用与 call id，回一个可辨认的结果。
 type fakeToolbox struct {
-	calls []string
+	calls   []string
+	callIDs []string
 }
 
 func (f *fakeToolbox) Read(_ context.Context, path string, _, _ int) Result {
@@ -19,13 +20,15 @@ func (f *fakeToolbox) Read(_ context.Context, path string, _, _ int) Result {
 	return Result{Output: "read " + path}
 }
 
-func (f *fakeToolbox) Write(_ context.Context, path, content string) Result {
+func (f *fakeToolbox) Write(_ context.Context, call, path, content string) Result {
 	f.calls = append(f.calls, "write:"+path)
+	f.callIDs = append(f.callIDs, call)
 	return Result{Output: "wrote " + path + " " + content}
 }
 
-func (f *fakeToolbox) Edit(_ context.Context, path, old, new string) Result {
+func (f *fakeToolbox) Edit(_ context.Context, call, path, old, new string) Result {
 	f.calls = append(f.calls, "edit:"+path)
+	f.callIDs = append(f.callIDs, call)
 	return Result{Output: "edited " + path}
 }
 
@@ -115,6 +118,25 @@ func TestRunOneDispatchesEveryTool(t *testing.T) {
 	}
 	if strings.Join(toolbox.calls, ",") != strings.Join(want, ",") {
 		t.Fatalf("分发错了：%v", toolbox.calls)
+	}
+}
+
+// 模型给的 tool call id 必须原样到达 Executor 和 Toolbox。
+func TestRunOnePassesToolCallID(t *testing.T) {
+	exec := &fakeExec{}
+	toolbox := &fakeToolbox{}
+	r := &Runner{Exec: exec, Tools: toolbox}
+
+	r.runOne(context.Background(), llm.ToolCall{ID: "call_bash", Name: "bash", Arguments: `{"command":"echo hi"}`})
+	r.runOne(context.Background(), llm.ToolCall{ID: "call_write", Name: "write", Arguments: `{"path":"a.txt","content":"hi"}`})
+	r.runOne(context.Background(), llm.ToolCall{ID: "call_edit", Name: "edit", Arguments: `{"path":"a.txt","old":"a","new":"b"}`})
+
+	if len(exec.calls) != 1 || exec.calls[0] != "call_bash" {
+		t.Fatalf("Executor 收到的 call = %v, want [call_bash]", exec.calls)
+	}
+	want := []string{"call_write", "call_edit"}
+	if strings.Join(toolbox.callIDs, ",") != strings.Join(want, ",") {
+		t.Fatalf("Toolbox 收到的 call = %v, want %v", toolbox.callIDs, want)
 	}
 }
 

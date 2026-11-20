@@ -50,7 +50,7 @@ func TestNegationFlipsAndOrConditions(t *testing.T) {
 func TestNegatedCompoundInvertsTheWholeGroup(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
 
-	reply := manager.Run(context.Background(), "! ( cat missing.txt ) && echo yes > yes.txt")
+	reply := manager.Run(context.Background(), "! ( cat missing.txt ) && echo yes > yes.txt", "")
 	if reply.Exit != 0 {
 		t.Fatalf("exit = %d, err = %v", reply.Exit, reply.Err)
 	}
@@ -58,7 +58,7 @@ func TestNegatedCompoundInvertsTheWholeGroup(t *testing.T) {
 		t.Fatalf("yes.txt = %q, %v", content, err)
 	}
 
-	reply = manager.Run(context.Background(), "! ( mkdir d ) && echo no > no.txt")
+	reply = manager.Run(context.Background(), "! ( mkdir d ) && echo no > no.txt", "")
 	if reply.Exit == 0 {
 		t.Fatalf("negated succeed should fail the call, exit = %d", reply.Exit)
 	}
@@ -89,7 +89,7 @@ func TestSubshellDoesNotLeakCwd(t *testing.T) {
 	}
 
 	// 组里最后一条失败，视角也不能漏出去。
-	reply = manager.Run(context.Background(), "( cd sub && cat missing.txt ) ; pwd")
+	reply = manager.Run(context.Background(), "( cd sub && cat missing.txt ) ; pwd", "")
 	if reply.Cwd != "/alice/proj" {
 		t.Fatalf("cwd after a failing subshell = %q", reply.Cwd)
 	}
@@ -114,7 +114,7 @@ func TestBraceGroupLeaksCwd(t *testing.T) {
 	}
 
 	// 花括号组里最后一条失败，cd 照样泄漏。
-	reply = manager.Run(context.Background(), "mkdir -p d && { cd d; cat missing.txt; } ; pwd")
+	reply = manager.Run(context.Background(), "mkdir -p d && { cd d; cat missing.txt; } ; pwd", "")
 	if reply.Cwd != "/alice/proj/d" {
 		t.Fatalf("cwd = %q, want /alice/proj/d", reply.Cwd)
 	}
@@ -153,7 +153,7 @@ func TestNestedSubshellAndBrace(t *testing.T) {
 func TestSkippedGroupMarkerIsTransparent(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
 	reply := manager.Run(context.Background(),
-		"cat missing.txt && ( echo x > a.txt ) || echo fallback > b.txt")
+		"cat missing.txt && ( echo x > a.txt ) || echo fallback > b.txt", "")
 	if reply.Exit != 0 {
 		t.Fatalf("exit = %d, err = %v", reply.Exit, reply.Err)
 	}
@@ -205,7 +205,7 @@ func TestUndoGroupRevertsEveryAtomInSubshell(t *testing.T) {
 
 func TestAmpersandStillRejectedByManager(t *testing.T) {
 	manager, _, _ := newManager(t, nil)
-	reply := manager.Run(context.Background(), "echo a & echo b")
+	reply := manager.Run(context.Background(), "echo a & echo b", "")
 	if reply.Err == nil || !strings.Contains(reply.Err.Error(), "background") {
 		t.Fatalf("a & b error = %v", reply.Err)
 	}

@@ -11,7 +11,7 @@ func appendWrite(t *testing.T, w *World, chain *Chain, path, content, group stri
 	if err != nil {
 		t.Fatalf("apply %s: %v", path, err)
 	}
-	record, err := chain.AppendAtom("write "+path, group, 1, []Pair{pair})
+	record, err := chain.AppendAtom("write "+path, "", group, 1, []Pair{pair})
 	if err != nil {
 		t.Fatalf("append %s: %v", path, err)
 	}

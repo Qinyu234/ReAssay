@@ -25,8 +25,8 @@ const maxTodoItems = 50
 // Toolbox 是 bash 之外的基础工具：读写文件、维护清单。
 type Toolbox interface {
 	Read(ctx context.Context, path string, offset, limit int) Result
-	Write(ctx context.Context, path, content string) Result
-	Edit(ctx context.Context, path, old, new string) Result
+	Write(ctx context.Context, call, path, content string) Result
+	Edit(ctx context.Context, call, path, old, new string) Result
 	Todo(ctx context.Context, items []TodoItem) Result
 }
 
@@ -42,13 +42,13 @@ func (f Files) Read(_ context.Context, path string, offset, limit int) Result {
 }
 
 // Write 整文件写入。
-func (f Files) Write(_ context.Context, path, content string) Result {
-	return fromReply(f.Manager.Write(path, content))
+func (f Files) Write(_ context.Context, call, path, content string) Result {
+	return fromReply(f.Manager.Write(path, content, call))
 }
 
 // Edit 唯一替换。
-func (f Files) Edit(_ context.Context, path, old, new string) Result {
-	return fromReply(f.Manager.Edit(path, old, new))
+func (f Files) Edit(_ context.Context, call, path, old, new string) Result {
+	return fromReply(f.Manager.Edit(path, old, new, call))
 }
 
 // Todo 全量替换清单。

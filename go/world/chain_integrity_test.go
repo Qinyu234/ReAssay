@@ -393,6 +393,7 @@ func TestDigestInputCoversEveryRecordField(t *testing.T) {
 		Pairs: []Pair{{Forward: Op{Kind: KindRedirect, Path: "a.txt", Content: []byte("hi\n")}}},
 		Group: "g1",
 		Stage: 2,
+		Call:  "call_1",
 		Kind:  KindUndo,
 		Prev:  strings.Repeat("a", 64),
 		Hash:  strings.Repeat("b", 64),
@@ -403,7 +404,7 @@ func TestDigestInputCoversEveryRecordField(t *testing.T) {
 	}
 	inputJSON, err := json.Marshal(recordDigestInput{
 		Seq: record.Seq, At: record.At, Cmd: record.Cmd, Pairs: record.Pairs,
-		Group: record.Group, Stage: record.Stage, Kind: record.Kind, Prev: record.Prev,
+		Group: record.Group, Stage: record.Stage, Call: record.Call, Kind: record.Kind, Prev: record.Prev,
 	})
 	if err != nil {
 		t.Fatal(err)

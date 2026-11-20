@@ -8,7 +8,7 @@ import (
 // 新建文件写成一条链记录；撤销后文件消失。
 func TestWriteCreatesAndUndoRemoves(t *testing.T) {
 	manager, w, chain := newManager(t, nil)
-	reply := manager.Write("a.txt", "hello")
+	reply := manager.Write("a.txt", "hello", "")
 	if reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
@@ -40,7 +40,7 @@ func TestWriteCreatesAndUndoRemoves(t *testing.T) {
 // 覆盖已有文件；撤销后回到旧内容。
 func TestWriteOverwritesAndUndoRestores(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "old"})
-	reply := manager.Write("a.txt", "new")
+	reply := manager.Write("a.txt", "new", "")
 	if reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
@@ -58,7 +58,7 @@ func TestWriteOverwritesAndUndoRestores(t *testing.T) {
 // 父目录按 mkdir -p 建出来。
 func TestWriteCreatesParents(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
-	if reply := manager.Write("a/b/c.txt", "x"); reply.Err != nil {
+	if reply := manager.Write("a/b/c.txt", "x", ""); reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
 	if content, err := w.Read("a/b/c.txt"); err != nil || content != "x" {
@@ -69,7 +69,7 @@ func TestWriteCreatesParents(t *testing.T) {
 // edit 唯一替换成功，撤销回到旧内容。
 func TestEditReplacesUniqueTextAndUndoRestores(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "one two one"})
-	reply := manager.Edit("a.txt", "two", "TWO")
+	reply := manager.Edit("a.txt", "two", "TWO", "")
 	if reply.Err != nil {
 		t.Fatalf("edit: %v", reply.Err)
 	}
@@ -90,7 +90,7 @@ func TestEditReplacesUniqueTextAndUndoRestores(t *testing.T) {
 // 旧文本不存在：报错，不写盘，不进链。
 func TestEditRefusesMissingText(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "abc"})
-	reply := manager.Edit("a.txt", "zzz", "x")
+	reply := manager.Edit("a.txt", "zzz", "x", "")
 	if reply.Err == nil || reply.Err.Error() != "edit: old text not found in a.txt" {
 		t.Fatalf("err = %v", reply.Err)
 	}
@@ -108,7 +108,7 @@ func TestEditRefusesMissingText(t *testing.T) {
 // 旧文本出现两次：报错，不写盘，不进链。
 func TestEditRefusesDuplicateText(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "x x"})
-	reply := manager.Edit("a.txt", "x", "y")
+	reply := manager.Edit("a.txt", "x", "y", "")
 	if reply.Err == nil || reply.Err.Error() != "edit: old text occurs 2 times in a.txt; make it unique" {
 		t.Fatalf("err = %v", reply.Err)
 	}
@@ -123,7 +123,7 @@ func TestEditRefusesDuplicateText(t *testing.T) {
 // edit 的 old 为空：直接拒绝。
 func TestEditRefusesEmptyOld(t *testing.T) {
 	manager, _, _ := newManager(t, map[string]string{"a.txt": "abc"})
-	reply := manager.Edit("a.txt", "", "x")
+	reply := manager.Edit("a.txt", "", "x", "")
 	if reply.Err == nil || reply.Err.Error() != "edit: old is empty" {
 		t.Fatalf("err = %v", reply.Err)
 	}

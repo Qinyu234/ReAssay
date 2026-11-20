@@ -14,14 +14,16 @@ import (
 	"reassay/llm"
 )
 
-// fakeExec 记录收到的命令，回固定结果。
+// fakeExec 记录收到的命令与 call id，回固定结果。
 type fakeExec struct {
 	commands []string
+	calls    []string
 	result   Result
 }
 
-func (f *fakeExec) Run(_ context.Context, command string) Result {
+func (f *fakeExec) Run(_ context.Context, command, call string) Result {
 	f.commands = append(f.commands, command)
+	f.calls = append(f.calls, call)
 	return f.result
 }
 

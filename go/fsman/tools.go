@@ -24,7 +24,8 @@ const (
 )
 
 // Write 整文件写入：覆盖或新建，内容原样落盘，父目录按需建。
-func (m *Manager) Write(path, content string) Reply {
+// call 是模型这次工具调用的 id，原样写进链记录。
+func (m *Manager) Write(path, content, call string) Reply {
 	start := time.Now()
 	bytes := []byte(content)
 
@@ -43,7 +44,7 @@ func (m *Manager) Write(path, content string) Reply {
 		pair, err = applyOp(m.world, op)
 		changed = err == nil
 		if err == nil {
-			record, err = m.chain.AppendAtom("write "+path, group, 1, []world.Pair{pair})
+			record, err = m.chain.AppendAtom("write "+path, call, group, 1, []world.Pair{pair})
 		}
 	}
 	// 只有真的 Begin 过才 End：Begin 失败时 End 会把上一次崩溃留下的 pending
@@ -70,7 +71,8 @@ func (m *Manager) Write(path, content string) Reply {
 }
 
 // Edit 把文件里唯一一处 old 换成 new。old 不唯一就一个字节都不写。
-func (m *Manager) Edit(path, old, new string) Reply {
+// call 是模型这次工具调用的 id，原样写进链记录。
+func (m *Manager) Edit(path, old, new, call string) Reply {
 	start := time.Now()
 	if old == "" {
 		return Reply{Err: fmt.Errorf("edit: old is empty"), Exit: 1, Wall: time.Since(start)}
@@ -104,7 +106,7 @@ func (m *Manager) Edit(path, old, new string) Reply {
 		pair, err = applyOp(m.world, op)
 		changed = err == nil
 		if err == nil {
-			record, err = m.chain.AppendAtom("edit "+path, group, 1, []world.Pair{pair})
+			record, err = m.chain.AppendAtom("edit "+path, call, group, 1, []world.Pair{pair})
 		}
 	}
 	if began && (err == nil || !changed) {

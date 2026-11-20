@@ -112,7 +112,8 @@ func New(w *world.World, chain *world.Chain, mount bash.Mount) (*Manager, error)
 }
 
 // Run 执行一段脚本：解析 → 拆成原子 → 按票号/读锁执行 → 记账。
-func (m *Manager) Run(ctx context.Context, script string) Reply {
+// call 是模型这次工具调用的 id，原样写进链记录。
+func (m *Manager) Run(ctx context.Context, script, call string) Reply {
 	start := time.Now()
 	reply := Reply{}
 	fail := func(err error, code int) Reply {
@@ -154,7 +155,7 @@ func (m *Manager) Run(ctx context.Context, script string) Reply {
 			continue
 		}
 
-		result := m.runAtom(ctx, atom, reply.Group, info.Stage, cwd)
+		result := m.runAtom(ctx, atom, call, reply.Group, info.Stage, cwd)
 		cwd = result.cwd
 		out.WriteString(result.text)
 		// 错误进 Reply/Atom 之前先去掉宿主路径：模型的可见面只有虚拟坐标。
@@ -192,7 +193,7 @@ type atomResult struct {
 }
 
 // runAtom 执行一个原子。写走票号 + 写锁，读只拿读锁。
-func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, group string, stage int, cwd string) atomResult {
+func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, call, group string, stage int, cwd string) atomResult {
 	if !atom.Write() {
 		m.rw.RLock()
 		text, exit, pairs, next, err := bash.Run(ctx, m.world, atom, cwd, m.mount)
@@ -214,7 +215,7 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, group string, sta
 	var seq int64
 	var changed []string
 	if err == nil && len(pairs) > 0 {
-		record, appendErr := m.chain.AppendAtom(atom.Text, group, stage, pairs)
+		record, appendErr := m.chain.AppendAtom(atom.Text, call, group, stage, pairs)
 		if appendErr != nil {
 			err = appendErr
 		} else {

@@ -127,7 +127,7 @@ func TestUndoNHandlesInverseDependingOnEarlierInverse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := chain.AppendAtom("rm p", "g1", 2, []Pair{rmPair}); err != nil {
+	if _, err := chain.AppendAtom("rm p", "", "g1", 2, []Pair{rmPair}); err != nil {
 		t.Fatal(err)
 	}
 	if !w.IsHidden("p") {
@@ -158,14 +158,14 @@ func TestUndoNHandlesInverseDependingOnEarlierDirectoryInverse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := chain.AppendAtom("mkdir d", "g1", 1, []Pair{mkdirPair}); err != nil {
+	if _, err := chain.AppendAtom("mkdir d", "", "g1", 1, []Pair{mkdirPair}); err != nil {
 		t.Fatal(err)
 	}
 	rmdirPair, err := applyOpPair(w, Op{Kind: KindRmdir, Path: "d"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := chain.AppendAtom("rmdir d", "g1", 2, []Pair{rmdirPair}); err != nil {
+	if _, err := chain.AppendAtom("rmdir d", "", "g1", 2, []Pair{rmdirPair}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -197,7 +197,7 @@ func TestUndoNRollbackRestoresHiddenMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := chain.AppendAtom("rm p", "g1", 2, []Pair{rmPair}); err != nil {
+	if _, err := chain.AppendAtom("rm p", "", "g1", 2, []Pair{rmPair}); err != nil {
 		t.Fatal(err)
 	}
 	// 让 record1 的逆元在 record2 的逆元之后失败。
@@ -264,7 +264,7 @@ func TestUndoNRollbackKeepsClearedHiddenMarkerCleared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := chain.AppendAtom("rm p", "g1", 2, []Pair{rmPair}); err != nil {
+	if _, err := chain.AppendAtom("rm p", "", "g1", 2, []Pair{rmPair}); err != nil {
 		t.Fatal(err)
 	}
 	// record3 重写 p：隐藏标记被清掉，撤销时 rm_undo 只能走对象库。
@@ -272,7 +272,7 @@ func TestUndoNRollbackKeepsClearedHiddenMarkerCleared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := chain.AppendAtom("write p", "g1", 3, []Pair{writePair}); err != nil {
+	if _, err := chain.AppendAtom("write p", "", "g1", 3, []Pair{writePair}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(w.Root(), "r")); err != nil {

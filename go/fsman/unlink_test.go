@@ -57,7 +57,7 @@ func TestUndoCreatedByCpKeepsHiddenPreImage(t *testing.T) {
 func TestRmdirOnRegularFileFails(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"f.txt": "keep me\n"})
 
-	reply := manager.Run(context.Background(), "rmdir f.txt")
+	reply := manager.Run(context.Background(), "rmdir f.txt", "")
 	if reply.Err == nil && reply.Exit == 0 {
 		t.Fatal("rmdir 对普通文件成功了")
 	}

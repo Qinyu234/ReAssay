@@ -20,7 +20,7 @@ func appendWrite(t *testing.T, w *world.World, chain *world.Chain, path, content
 	if err := op.Apply(w); err != nil {
 		t.Fatalf("apply %s: %v", path, err)
 	}
-	if _, err := chain.AppendAtom("write "+path, group, 1, []world.Pair{{Forward: op, Inverse: inverse}}); err != nil {
+	if _, err := chain.AppendAtom("write "+path, "", group, 1, []world.Pair{{Forward: op, Inverse: inverse}}); err != nil {
 		t.Fatalf("append %s: %v", path, err)
 	}
 }
