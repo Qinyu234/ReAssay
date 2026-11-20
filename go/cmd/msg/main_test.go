@@ -1,11 +1,13 @@
 package main
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
 	"reassay/agent"
 	"reassay/fsman"
+	"reassay/llm"
 	"reassay/store"
 	"reassay/world"
 )
@@ -34,6 +36,32 @@ func TestWithTodoLeavesSystemAlone(t *testing.T) {
 	}
 	if got := withTodo("", session); got != "" {
 		t.Fatalf("System = %q", got)
+	}
+}
+
+// 清单事件必须落在「要调 todo」之后、「工具结果」之前，不能跑到本轮提问前面。
+func TestToEventsPlacesTodoInsideTheTurn(t *testing.T) {
+	msgs := []llm.Message{
+		{Role: "user", Text: "做事"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1", Name: "todo"}}},
+		{Role: "tool", ToolCallID: "c1", Text: "☐ 写文件"},
+		{Role: "assistant", Text: "好了"},
+	}
+	fs := map[string]agent.Result{
+		"c1": {Todo: []agent.TodoItem{{Content: "写文件", Status: "pending"}}},
+	}
+	events := toEvents(msgs, &llm.Response{}, 0, "", fs)
+	got := make([]string, 0, len(events))
+	for _, ev := range events {
+		kind := ev.Type
+		if ev.Type == "message" {
+			kind = ev.Role
+		}
+		got = append(got, kind)
+	}
+	want := []string{"user", "assistant", "todo", "tool", "assistant"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("事件顺序 = %v, want %v", got, want)
 	}
 }
 

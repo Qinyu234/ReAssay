@@ -34,6 +34,29 @@ func (f *fakeToolbox) Todo(_ context.Context, items []TodoItem) Result {
 	return Result{Output: "清单"}
 }
 
+// 模型写 completed 是习惯：认下来，存成规范值。
+func TestTodoNormalizesStatusAliases(t *testing.T) {
+	files := Files{}
+	res := files.Todo(context.Background(), []TodoItem{
+		{Content: "a", Status: "completed"},
+		{Content: "b", Status: "in-progress"},
+		{Content: "c", Status: "TODO"},
+		{Content: "d", Status: "finished"},
+	})
+	if res.ExitCode != 0 {
+		t.Fatalf("rejected aliases: %s", res.Output)
+	}
+	want := []string{"done", "in_progress", "pending", "done"}
+	for index, status := range want {
+		if res.Todo[index].Status != status {
+			t.Errorf("item %d status = %q, want %q", index, res.Todo[index].Status, status)
+		}
+	}
+	if res := files.Todo(context.Background(), []TodoItem{{Content: "x", Status: "完成"}}); res.ExitCode == 0 {
+		t.Fatal("unknown status accepted")
+	}
+}
+
 // 五个工具都注册了。
 func TestToolsIncludesAllFive(t *testing.T) {
 	got := map[string]bool{}

@@ -71,6 +71,9 @@ type Result struct {
 	Atoms []fsman.Atom
 	// Cwd 是执行完的视角（世界相对路径，空＝根）。
 	Cwd string
+	// Todo 只有 todo 调用才有：模型刚交上来的整张清单。
+	// 它不落世界，由调用方跟着这一轮一起写进会话。
+	Todo []TodoItem
 }
 
 // Runner 跑一轮完整的交互，直到模型不再要求调用工具。

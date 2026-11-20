@@ -144,7 +144,7 @@ func main() {
 		runner := &agent.Runner{
 			Client: client,
 			Exec:   agent.FS{Manager: manager},
-			Tools:  agent.Files{Manager: manager, Session: session},
+			Tools:  agent.Files{Manager: manager},
 			OnText: func(d string) { fmt.Print(d) },
 			OnTool: func(call llm.ToolCall, res agent.Result) {
 				fsByCall[call.ID] = res
@@ -229,6 +229,15 @@ func ms(d time.Duration) string {
 func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, parent string, fsResults map[string]agent.Result) []store.Event {
 	out := make([]store.Event, 0, len(msgs))
 	for _, m := range msgs {
+		// 清单是模型这一刻说的话，紧挨着它的工具结果写：写早了会跑到本轮
+		// 提问前面去（事件是整批追加的）。
+		if m.Role == "tool" {
+			if res, ok := fsResults[m.ToolCallID]; ok && len(res.Todo) > 0 {
+				todo := store.Event{Type: "todo", Dir: "in", ID: store.NewID(), Parent: parent, Items: res.Todo}
+				parent = todo.ID
+				out = append(out, todo)
+			}
+		}
 		ev := store.Event{
 			Type: "message", Dir: direction(m.Role), ID: store.NewID(), Parent: parent,
 			Role: m.Role, Content: m.Text,

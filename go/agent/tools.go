@@ -31,10 +31,9 @@ type Toolbox interface {
 }
 
 // Files 是接 FS manager 的工具箱。写操作只把事件递过去；
-// todo 写进会话日志，不经过世界。
+// todo 连世界都不经过，它随着这一轮一起写进会话。
 type Files struct {
 	Manager *fsman.Manager
-	Session *store.Session
 }
 
 // Read 读文本文件，不产生链记录。
@@ -52,28 +51,42 @@ func (f Files) Edit(_ context.Context, path, old, new string) Result {
 	return fromReply(f.Manager.Edit(path, old, new))
 }
 
-// Todo 全量替换清单，并把它记成一条会话事件。
+// Todo 全量替换清单。
+//
+// 它不落世界，也**不立刻写会话**：一轮的事件是整批追加的，这里写会让时序
+// 错位（清单跑到本轮提问前面）。调用方拿 Result.Todo 跟着这一轮一起写。
 func (f Files) Todo(_ context.Context, items []TodoItem) Result {
 	if len(items) > maxTodoItems {
 		return Result{Output: fmt.Sprintf("todo: 最多 %d 项", maxTodoItems), ExitCode: 1}
 	}
-	for _, item := range items {
+	fixed := make([]TodoItem, len(items))
+	for index, item := range items {
 		if strings.TrimSpace(item.Content) == "" {
 			return Result{Output: "todo: content 不能为空", ExitCode: 1}
 		}
-		switch item.Status {
-		case "pending", "in_progress", "done":
-		default:
+		status, ok := normalizeStatus(item.Status)
+		if !ok {
 			return Result{Output: "todo: status 只能是 pending / in_progress / done", ExitCode: 1}
 		}
+		fixed[index] = TodoItem{Content: item.Content, Status: status}
 	}
-	if f.Session == nil {
-		return Result{Output: "todo: 会话日志没有接上", ExitCode: 1}
+	return Result{Output: store.RenderTodo(fixed), Todo: fixed}
+}
+
+// normalizeStatus 把模型常用的同义写法折成三档。
+//
+// 模型写 `completed` 是习惯（PI 和 Claude 的清单都这么写）；为一个词让它
+// 白跑一轮不值得，认下来、存成规范值就行。
+func normalizeStatus(status string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "pending", "todo", "open":
+		return "pending", true
+	case "in_progress", "in-progress", "doing", "active":
+		return "in_progress", true
+	case "done", "completed", "complete", "finished":
+		return "done", true
 	}
-	if err := f.Session.Append(store.Event{Type: "todo", Dir: "in", Items: items}); err != nil {
-		return Result{Output: "todo: 写不进会话：" + err.Error(), ExitCode: 1}
-	}
-	return Result{Output: store.RenderTodo(items)}
+	return "", false
 }
 
 // fromReply 把 FS manager 的回复接成工具结果。错误接在已有输出后面。
