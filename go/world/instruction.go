@@ -28,6 +28,16 @@ const (
 	KindRmdir          Kind = "fs.rmdir"
 )
 
+// Kinds 是全部指令种类。词表封闭：新增一种必须同时改 core/SEMANTICS.md
+// 和它的逆元，否则 TestVocabularyIsDocumented 会红。
+func Kinds() []Kind {
+	return []Kind{
+		KindRedirect, KindRedirectAppend,
+		KindSedSubst, KindSedInsert, KindSedDelete, KindSedRestore,
+		KindRm, KindRmUndo, KindCp, KindMv, KindMkdir, KindRmdir,
+	}
+}
+
 // ErrNoHidden 表示撤销 rm 时那份被删的字节已经不在了。
 var ErrNoHidden = errors.New("no hidden pre-image to restore")
 

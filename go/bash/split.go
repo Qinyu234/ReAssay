@@ -6,8 +6,44 @@ package bash
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 )
+
+// rejectFD 拒绝 `2>` 这种紧贴着重定向的数字。
+//
+// 不拒绝的话它会被读成「数字 2 是 echo 的参数」，于是 `echo hi 2> a.txt`
+// 往文件里写 "hi 2\n"，而真 bash 写的是 "hi\n"、把 stderr 丢掉。
+// 悄悄改语义比报错糟得多：模型会以为自己拿到了 stderr。
+func rejectFD(tokens []Token) error {
+	for index, token := range tokens {
+		if token.Kind != Redirect && token.Kind != RedirectAppend {
+			continue
+		}
+		if index == 0 {
+			continue
+		}
+		prev := tokens[index-1]
+		// 贴着（End 正好接上重定向的位置）才是 fd；空开的 `2 > f` 是普通参数。
+		if prev.Kind == Word && prev.End == token.Pos && isAllDigits(prev.Text) {
+			return fmt.Errorf("fd redirect %s> is not supported; only stdout redirection is intercepted", prev.Text)
+		}
+	}
+	return nil
+}
+
+// isAllDigits 判断这个词是不是纯数字的描述符。
+func isAllDigits(text string) bool {
+	if text == "" {
+		return false
+	}
+	for _, ch := range text {
+		if ch < '0' || ch > '9' {
+			return false
+		}
+	}
+	return true
+}
 
 // Kind 是词法单元的种类。
 type Kind int
@@ -35,6 +71,9 @@ type Token struct {
 	Kind Kind
 	Text string
 	Pos  int
+	// End 是这个词在源行里的结束位置（不含）。用来判断 `2>` 这种
+	// 紧贴着重定向的数字：贴着的数字是 fd，空开的数字是普通参数。
+	End int
 }
 
 var (
@@ -60,13 +99,14 @@ func Split(line string) ([]Token, error) {
 	var tokens []Token
 	var word strings.Builder
 	inWord := false
+	wordStart := 0
 
 	rs := []rune(line)
-	flush := func() {
+	flush := func(end int) {
 		if !inWord {
 			return
 		}
-		tokens = append(tokens, Token{Kind: Word, Text: word.String()})
+		tokens = append(tokens, Token{Kind: Word, Text: word.String(), Pos: wordStart, End: end})
 		word.Reset()
 		inWord = false
 	}
@@ -81,14 +121,14 @@ func Split(line string) ([]Token, error) {
 		c := rs[i]
 		switch {
 		case c == ' ' || c == '\t':
-			flush()
+			flush(i)
 		case c == '>':
-			flush()
+			flush(i)
 			if next, ok := peek(i); ok && next == '>' {
 				i++
-				tokens = append(tokens, Token{Kind: RedirectAppend})
+				tokens = append(tokens, Token{Kind: RedirectAppend, Pos: i})
 			} else {
-				tokens = append(tokens, Token{Kind: Redirect})
+				tokens = append(tokens, Token{Kind: Redirect, Pos: i})
 			}
 		case c == '\'':
 			inWord = true
@@ -138,15 +178,15 @@ func Split(line string) ([]Token, error) {
 			}
 			word.WriteRune(rs[i])
 		case c == '|':
-			flush()
+			flush(i)
 			if next, ok := peek(i); ok && next == '|' {
 				tokens = append(tokens, Token{Kind: Or, Pos: i})
 				i++
 			} else {
-				tokens = append(tokens, Token{Kind: Pipe})
+				tokens = append(tokens, Token{Kind: Pipe, Pos: i})
 			}
 		case c == '&':
-			flush()
+			flush(i)
 			if next, ok := peek(i); ok && next == '&' {
 				tokens = append(tokens, Token{Kind: And, Pos: i})
 				i++
@@ -155,7 +195,7 @@ func Split(line string) ([]Token, error) {
 			// 裸 & 是后台执行，不是文件名的一部分；当成词就是在悄悄改语义。
 			return nil, errBackground
 		case c == ';':
-			flush()
+			flush(i)
 			tokens = append(tokens, Token{Kind: Semi, Pos: i})
 		// $ 只有后面跟展开起始符时才是特殊字符（$(, ${, $NAME…）；
 		// $ 后面是 / 或空格时 bash 也当字面量，这里照做。
@@ -168,7 +208,7 @@ func Split(line string) ([]Token, error) {
 			word.WriteRune(c)
 		}
 	}
-	flush()
+	flush(len(rs))
 	return tokens, nil
 }
 

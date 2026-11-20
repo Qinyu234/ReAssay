@@ -83,6 +83,9 @@ func ParseScript(text string) (*Script, error) {
 		if err != nil {
 			return nil, &ScriptError{Line: line, Reason: err.Error()}
 		}
+		if err := rejectFD(tokens); err != nil {
+			return nil, &ScriptError{Line: line, Reason: err.Error()}
+		}
 		atoms, err := cutSegments(line, tokens)
 		if err != nil {
 			return nil, &ScriptError{Line: line, Reason: err.Error()}

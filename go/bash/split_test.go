@@ -67,6 +67,15 @@ func TestEmptyQuotesProduceAnEmptyWord(t *testing.T) {
 	}
 }
 
+// bare 去掉位置字段：切词的主要契约是 Kind + Text，偏移只给 fd 判定用。
+func withoutPos(tokens []Token) []Token {
+	out := make([]Token, len(tokens))
+	for index, token := range tokens {
+		out[index] = Token{Kind: token.Kind, Text: token.Text}
+	}
+	return out
+}
+
 func TestUnquotedRedirectsAreTokens(t *testing.T) {
 	cases := []struct {
 		line string
@@ -82,7 +91,7 @@ func TestUnquotedRedirectsAreTokens(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Split(%q): %v", c.line, err)
 		}
-		if !reflect.DeepEqual(got, c.want) {
+		if !reflect.DeepEqual(withoutPos(got), withoutPos(c.want)) {
 			t.Fatalf("Split(%q) = %v, want %v", c.line, got, c.want)
 		}
 	}
@@ -103,7 +112,7 @@ func TestUnquotedPipesAreTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Token{{Kind: Word, Text: "echo"}, {Kind: Word, Text: "a"}, {Kind: Pipe, Text: ""}, {Kind: Word, Text: "wc"}, {Kind: Word, Text: "-l"}}
-	if !reflect.DeepEqual(got, want) {
+	if !reflect.DeepEqual(withoutPos(got), withoutPos(want)) {
 		t.Fatalf("got %v want %v", got, want)
 	}
 	if got, want := wordList(t, `echo "a | b"`), []string{"echo", "a | b"}; !reflect.DeepEqual(got, want) {
@@ -139,16 +148,6 @@ func TestOperatorsAreTokens(t *testing.T) {
 			t.Errorf("Split(%q) = %v, want %v", line, got, want)
 		}
 	}
-}
-
-// withoutPos 抹掉操作符的源位置：位置是给切段用的，不是词法的语义。
-func withoutPos(tokens []Token) []Token {
-	out := make([]Token, len(tokens))
-	for index, token := range tokens {
-		token.Pos = 0
-		out[index] = token
-	}
-	return out
 }
 
 func TestDollarIsSpecialOnlyBeforeAnExpansion(t *testing.T) {
