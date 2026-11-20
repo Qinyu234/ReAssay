@@ -156,19 +156,23 @@ func formatForModel(res Result) string {
 	return b.String()
 }
 
-// BashTool 是注册给模型的唯一工具，参数表和描述照 PI 的 bash。
+// BashTool 是注册给模型的唯一工具，参数表照 PI 的 bash。
+//
+// 描述必须说清这是**被拦截的** bash：模型以为能跑 git/pytest 就会一直试。
 func BashTool() llm.Tool {
 	return llm.Tool{
 		Name: "bash",
-		Description: "Execute a bash command in the current working directory. " +
-			"Returns stdout and stderr. Output is truncated to last " +
-			"2000 lines or 50KB (whichever is hit first). " +
-			"Optionally provide a timeout in seconds.",
+		Description: "Run a command in the workspace. This is an intercepted bash subset, not a real shell: " +
+			"it reads and writes files reversibly and every write is recorded with its inverse. " +
+			"Supported: cat, ls, grep, head, tail, wc, find, diff, pwd, echo, touch, cp, mv, rm, mkdir [-p], rmdir, sed -i, " +
+			"and pipes over cat/grep/sort/uniq/cut/head/tail/wc. " +
+			"Not supported: other programs (git, go, npm, python…), shell operators (; && ||), command substitution, " +
+			"variable expansion, and paths starting with a dot. " +
+			"Returns stdout; output is truncated to the last 2000 lines or 50KB.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
-				"command": {"type": "string", "description": "Shell command to execute"},
-				"timeout": {"type": "number", "description": "Timeout in seconds (optional, no default timeout)"}
+				"command": {"type": "string", "description": "Command to execute"}
 			},
 			"required": ["command"]
 		}`),

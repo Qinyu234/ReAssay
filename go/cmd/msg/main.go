@@ -22,8 +22,10 @@ import (
 	"time"
 
 	"reassay/agent"
+	"reassay/bash"
 	"reassay/llm"
 	"reassay/store"
+	"reassay/world"
 )
 
 func main() {
@@ -85,10 +87,18 @@ func main() {
 	var resp *llm.Response
 	var transcript []llm.Message
 	if *tools {
+		w, err := world.Open(".")
+		if err != nil {
+			fail("打不开世界：" + err.Error())
+		}
+		chain, err := world.OpenChain(w.State())
+		if err != nil {
+			fail("打不开指令链：" + err.Error())
+		}
 		req.Tools = []llm.Tool{agent.BashTool()}
 		runner := &agent.Runner{
 			Client: client,
-			Exec:   agent.SystemBash{},
+			Exec:   agent.Reversible{Shell: &bash.Shell{World: w, Chain: chain}},
 			OnText: func(d string) { fmt.Print(d) },
 			OnTool: func(call llm.ToolCall, res agent.Result) {
 				fmt.Fprintf(os.Stderr, "\n  ⟩ %s %s\n    exit %d · %s · %s\n",

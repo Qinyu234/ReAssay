@@ -20,8 +20,13 @@ go run ./cmd/msg -provider anthropic -model claude-x "你好"
 # 自建网关：直接给地址，按 OpenAI 形状发
 go run ./cmd/msg -provider http://127.0.0.1:8000/v1 -model local "你好"
 
-# 带 bash 工具（执行器是系统 bash，临时脚手架）
+# 带 bash 工具（可逆 bash：每条写指令都能反做）
 go run ./cmd/msg -model gpt-5.2 -tools "看一下当前目录"
+
+# 撤销刚才那几步
+go run ./cmd/undo        # 撤最后一条
+go run ./cmd/undo -n 2   # 撤两条
+go run ./cmd/undo -list  # 只列出指令链
 
 # 从文件或 stdin
 go run ./cmd/msg -model gpt-5.2 msg.txt
@@ -75,6 +80,25 @@ user: 第二问
 
 没有角色前缀时，整份文件当成一条 user 消息。
 
+## 可逆 bash
+
+工具叫 `bash`，但**没有 shell**：命令由 `go/bash/` 解析，降级成一条条世界指令，写之前先算逆元，然后连同逆元一起进链。
+
+- 世界就是工程目录本身（真实文件），状态在 `.reassay/`：`chain.jsonl` 是指令链，`hidden/` 存放被 `rm` 搬出去的字节。
+- 逆元是**执行前**从旧内容算出来的：新文件 → 逆元是 `rm`；旧文件 → 逆元是把旧字节写回；行编辑 → 逆元是内容锚定的行块还原（不是行号，行号在别人插过行之后会指错）。
+- 认不出的东西一律拒绝，不降级到真 shell：`;` `&&` `||` `$()` 反引号、`cd`、`git`/`go`/`npm`、点开头的路径（`.env`、`.git`）都进不来。
+
+支持的动词：
+
+```
+读   cat ls grep head tail wc find diff pwd
+写   echo > echo >> touch cp mv rm mkdir [-p] rmdir sed -i
+管道 cat/grep/sort/uniq/cut/head/tail/wc，右边可以接 > 落盘
+sed  s///（可带 N[,M] 地址）、N[,M]d、N[,M]c、N[,M]a、N[,M]i
+```
+
+`sed` 的替换是**纯子串**，不是正则：`s/./X/` 只换字面的点。
+
 ## 四种形状
 
 `openai-chat` 是基准，另外三种是偏离。加厂商是加数据，加形状才要写代码。
@@ -94,9 +118,12 @@ user: 第二问
 |---|---|
 | `go/llm/` | 调用本身：四种 wire 的编解码、厂商表、鉴权 |
 | `go/agent/` | 工具循环：注册 bash、执行、把结果接回消息 |
+| `go/bash/` | 被拦截的 bash：切词、解析、管道、sed 脚本 |
+| `go/world/` | 世界：路径规则、隐藏集、前像对象库、指令链与撤销 |
 | `go/store/` | 事件日志：追加、读取、会话推导、汇总 |
 | `go/cmd/msg/` | 发一条消息，追加一轮 |
 | `go/cmd/msglog/` | 看历史：列会话、看某段全文 |
+| `go/cmd/undo/` | 按指令链撤销世界改动 |
 | `go/watch/` | 另一个工具：盯价格页有没有变 |
 | `core/WIRE-SPEC.md` | 四种 wire 的差异、厂商矩阵、出处 |
 | `notes/` | 思考记录 |
@@ -106,6 +133,9 @@ user: 第二问
 
 - 流式四种形状都实现了（照 PI 的实现核对），但只有 openai 形状对着真厂商跑过；Anthropic/Gemini/responses 只有假服务器验过。
 - 工具调用只有 openai 形状（Anthropic/Gemini 的工具格式还没写）；多模态、思考块回传也没有。
+- `tee`、`du`、`sed -n`、`glob` 还没接；管道只能落在文件里，不能落回世界之外。
+- 没有权限层：v1 的 ACL / 密文改写 / 证据行都没移植，所以是「能读就能写」，靠点开头的路径挡住密钥文件。
+- 会话历史和世界可能不同步：日志接着上一轮，但世界可能已经被撤销过——模型会坚信它上次改过的东西还在。
 - 重试和退避。失败就是失败。
 - 密钥加密存储。现在读环境变量——它是保护密钥的，和调通无关，等需要再包。
 - 缓存优化。前缀缓存是厂商自动做的，我们既看不到也影响不了，见 [WIRE-SPEC Q17](core/WIRE-SPEC.md)。

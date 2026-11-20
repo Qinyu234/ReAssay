@@ -1,0 +1,389 @@
+package world
+
+// 世界：真实目录 + 隐藏集 + 前像对象库。
+//
+// 照 v1 的 FsWorkspace。`rm` 不是打标记，而是把字节**搬出**世界（改名到
+// 隐藏集）；留着字节的目录不是空目录，`rm f; rmdir d` 会失败——那是 bash
+// 里再普通不过的两步。
+//
+// 与 v1 的差别：隐藏集放在世界根之下的 .reassay/hidden。v1 要求它在子树
+// 之外；这里世界是真实工程目录，放不到外面。等价性由「点前缀路径不在世界
+// 里」保证：隐藏集既列不出来，也解析不到。
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// StateDir 是状态目录名：世界根之下、世界之外。
+const StateDir = ".reassay"
+
+// World 是一个可逆世界。
+type World struct {
+	root    string // 世界根（绝对路径、已解符号链接）
+	state   string // <root>/.reassay
+	hidden  string // <root>/.reassay/hidden
+	objects *ObjectStore
+}
+
+// Open 打开世界。根不存在就建。
+func Open(root string) (*World, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(abs, 0o755); err != nil {
+		return nil, err
+	}
+	canonical, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, err
+	}
+	w := &World{
+		root:    canonical,
+		state:   filepath.Join(canonical, StateDir),
+		hidden:  filepath.Join(canonical, StateDir, "hidden"),
+		objects: OpenObjects(filepath.Join(canonical, StateDir)),
+	}
+	if err := os.MkdirAll(w.hidden, 0o755); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+// Root 是世界根。
+func (w *World) Root() string { return w.root }
+
+// State 是状态目录。
+func (w *World) State() string { return w.state }
+
+// Objects 是前像库。
+func (w *World) Objects() *ObjectStore { return w.objects }
+
+// IsHidden 判断路径是否被删除（在隐藏集里）。
+func (w *World) IsHidden(relative string) bool {
+	_, err := os.Lstat(filepath.Join(w.hidden, filepath.FromSlash(relative)))
+	return err == nil
+}
+
+// Hide 是 `rm`：把字节搬进隐藏集（世界之外），文件名在世界里消失。
+func (w *World) Hide(relative string) error {
+	source, err := w.resolve(relative, false)
+	if err != nil {
+		return err
+	}
+	marker := filepath.Join(w.hidden, filepath.FromSlash(relative))
+	if err := checkRegular(source); err != nil {
+		// 已经不在世界里：再撤一次是恒等。
+		if errors.Is(err, fs.ErrNotExist) && w.IsHidden(relative) {
+			return nil
+		}
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(source, marker); err != nil {
+		// 跨卷/被占用：复制过去再把原文件删掉，语义不变。
+		if err := copyFile(source, marker); err != nil {
+			return err
+		}
+		return os.Remove(source)
+	}
+	return nil
+}
+
+// Unhide 撤销不可见：把字节搬回世界。
+func (w *World) Unhide(relative string) error {
+	target, err := w.resolve(relative, true)
+	if err != nil {
+		return err
+	}
+	marker := filepath.Join(w.hidden, filepath.FromSlash(relative))
+	if err := os.Rename(marker, target); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // 没有标记＝本来就在世界里。
+		}
+		if err := copyFile(marker, target); err != nil {
+			return err
+		}
+		return os.Remove(marker)
+	}
+	return nil
+}
+
+// clearHiddenMarker 在世界重新获得某个路径时清掉旧标记。
+//
+// 删除＝搬进隐藏集；搬进去的字节属于上一个文件。同一个路径再被写出来就是
+// 新文件，标记若留着，read/list 会继续把它当已删除，世界与链分家。代价是这
+// 条路径再也撤不回被删的旧字节——撤销会明确报「没有可还原的隐藏前像」。
+func (w *World) clearHiddenMarker(relative string) error {
+	err := os.Remove(filepath.Join(w.hidden, filepath.FromSlash(relative)))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Read 读一个文件（必须是 utf-8）。
+func (w *World) Read(relative string) (string, error) {
+	bytes, err := w.ReadBytes(relative)
+	if err != nil {
+		return "", err
+	}
+	return string(bytes), nil
+}
+
+// ReadBytes 读一个文件的字节。
+func (w *World) ReadBytes(relative string) ([]byte, error) {
+	if w.IsHidden(relative) {
+		return nil, ErrNotVisible
+	}
+	path, err := w.resolve(relative, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRegular(path); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+}
+
+// WriteBytes 写一个文件。父目录按需建。
+func (w *World) WriteBytes(relative string, content []byte) error {
+	path, err := w.resolve(relative, true)
+	if err != nil {
+		return err
+	}
+	if err := checkRegular(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	// 先清标记再写：写出去的是新文件，不再属于隐藏集里的旧字节。
+	if err := w.clearHiddenMarker(relative); err != nil {
+		return err
+	}
+	return os.WriteFile(path, content, 0o644)
+}
+
+// Remove 真删一个文件（只在没有逆元的路径上用，如撤销「本来不存在」的写）。
+func (w *World) Remove(relative string) error {
+	path, err := w.resolve(relative, false)
+	if err != nil {
+		return err
+	}
+	if err := checkRegular(path); err != nil {
+		return err
+	}
+	return os.Remove(path)
+}
+
+// Rename 是 `mv`：改名，O(1)，不读不写字节。
+func (w *World) Rename(src, dst string) error {
+	from, err := w.resolve(src, false)
+	if err != nil {
+		return err
+	}
+	to, err := w.resolve(dst, true)
+	if err != nil {
+		return err
+	}
+	if err := checkRegular(from); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(to); err == nil {
+		return errors.New("move destination already present")
+	}
+	if err := w.clearHiddenMarker(dst); err != nil {
+		return err
+	}
+	return os.Rename(from, to)
+}
+
+// CreateDir 是 `mkdir`。已存在同名为错；父目录不存在也报错（无 -p）。
+func (w *World) CreateDir(relative string) error {
+	path, err := w.resolve(relative, false)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return mkdirParentError(relative)
+		}
+		return err
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return mkdirParentError(relative)
+		}
+		return err
+	}
+	return nil
+}
+
+// RemoveDir 是 `rmdir`：只删空目录。
+func (w *World) RemoveDir(relative string) error {
+	path, err := w.resolve(relative, false)
+	if err != nil {
+		return err
+	}
+	return os.Remove(path)
+}
+
+// IsDir 判断路径是不是目录。
+func (w *World) IsDir(relative string) (bool, error) {
+	path, err := w.resolve(relative, false)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.IsDir(), nil
+}
+
+// ExistsFile 判断路径是不是世界内可见的普通文件。
+func (w *World) ExistsFile(relative string) (bool, error) {
+	if w.IsHidden(relative) {
+		return false, nil
+	}
+	path, err := w.resolve(relative, false)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	_, err = os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := checkRegular(path); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ListDir 列出一个目录的直接子项：文件按名、目录带尾斜杠、已排序。
+// 点开头的名字不在世界里，所以看不到；目录缺席返回空。
+func (w *World) ListDir(relative string) ([]string, error) {
+	dir := w.root
+	if relative != "" {
+		path, err := w.resolve(relative, false)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		info, err := os.Lstat(path)
+		if err != nil || !info.IsDir() {
+			return nil, nil
+		}
+		dir = path
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			name += "/"
+		}
+		if !entry.IsDir() && !entry.Type().IsRegular() {
+			continue
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// List 列出世界里全部可见文件（世界相对路径、`/` 分隔、已排序）。
+func (w *World) List() ([]string, error) {
+	var out []string
+	err := w.collect(w.root, &out)
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (w *World) collect(dir string, out *[]string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		// 点开头的路径不在世界里（.git/.env/.reassay）。这条规则同时保证
+		// 隐藏集和状态目录看不见。
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		relative, err := filepath.Rel(w.root, path)
+		if err != nil {
+			return err
+		}
+		relative = filepath.ToSlash(relative)
+		if info.IsDir() {
+			if err := w.collect(path, out); err != nil {
+				return err
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() || w.IsHidden(relative) {
+			continue
+		}
+		*out = append(*out, relative)
+	}
+	return nil
+}
+
+// Snapshot 是当前可见世界的全部内容。
+func (w *World) Snapshot() (map[string][]byte, error) {
+	files, err := w.List()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]byte, len(files))
+	for _, relative := range files {
+		bytes, err := w.ReadBytes(relative)
+		if err != nil {
+			return nil, err
+		}
+		out[relative] = bytes
+	}
+	return out, nil
+}
+
+func copyFile(from, to string) error {
+	bytes, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(to, bytes, 0o644)
+}

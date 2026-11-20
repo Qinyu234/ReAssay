@@ -1,0 +1,67 @@
+// Command undo 把世界退回若干步之前。
+//
+// 指令链里存着每条写指令的逆元，所以撤销不需要世界记性好，只要链在。
+// 链是线性的：只能从尾巴开始撤。
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+
+	"reassay/world"
+)
+
+func main() {
+	dir := flag.String("dir", ".", "世界根目录")
+	count := flag.Int("n", 1, "撤销最后几条命令")
+	list := flag.Bool("list", false, "只列出指令链，不撤销")
+	flag.Parse()
+
+	if err := run(*dir, *count, *list); err != nil {
+		fmt.Fprintln(os.Stderr, "undo:", err)
+		os.Exit(1)
+	}
+}
+
+func run(dir string, count int, list bool) error {
+	w, err := world.Open(dir)
+	if err != nil {
+		return err
+	}
+	chain, err := world.OpenChain(w.State())
+	if err != nil {
+		return err
+	}
+	records, err := chain.Records()
+	if err != nil {
+		return err
+	}
+	if len(records) == 0 {
+		return fmt.Errorf("链是空的：%s", chain.Path())
+	}
+
+	if list {
+		for _, record := range records {
+			fmt.Printf("%d\t%s\t%d 条指令\n", record.Seq, record.Cmd, len(record.Pairs))
+		}
+		return nil
+	}
+
+	for _, record := range records[len(records)-min(count, len(records)):] {
+		fmt.Printf("撤销 %d\t%s\n", record.Seq, record.Cmd)
+	}
+	undone, err := chain.UndoN(w, count)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("已撤销 %d 条，记为一笔新的指令（seq %d）；再撤一次会重做。\n", count, undone.Seq)
+	return nil
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

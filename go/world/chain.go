@@ -1,0 +1,131 @@
+package world
+
+// 指令链：只追加的 JSONL，每条命令一行，每行带它以「正逆对」形式落下的全部指令。
+//
+// 逆元不是事后算的，是入链那一刻就写下来的——所以「可重建」不依赖现在的世界
+// 还记得什么。
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Pair 是一条指令和它的逆元。
+type Pair struct {
+	Forward Op `json:"forward"`
+	Inverse Op `json:"inverse"`
+}
+
+// Record 是一条被拦截的命令。
+type Record struct {
+	Seq   int64     `json:"seq"`
+	At    time.Time `json:"at"`
+	Cmd   string    `json:"cmd"`
+	Pairs []Pair    `json:"pairs"`
+}
+
+// Chain 是指令链。
+type Chain struct {
+	path string
+}
+
+// OpenChain 打开（必要时创建）状态根下的指令链。
+func OpenChain(stateRoot string) (*Chain, error) {
+	if err := os.MkdirAll(stateRoot, 0o755); err != nil {
+		return nil, err
+	}
+	return &Chain{path: filepath.Join(stateRoot, "chain.jsonl")}, nil
+}
+
+// Path 是链文件的位置。
+func (c *Chain) Path() string { return c.path }
+
+// Append 追加一条记录，返回带 seq 的那一行。一次写入 + fsync。
+func (c *Chain) Append(cmd string, pairs []Pair) (Record, error) {
+	records, err := c.Records()
+	if err != nil {
+		return Record{}, err
+	}
+	record := Record{Seq: int64(len(records)) + 1, At: time.Now(), Cmd: cmd, Pairs: pairs}
+	line, err := json.Marshal(record)
+	if err != nil {
+		return Record{}, err
+	}
+	f, err := os.OpenFile(c.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return Record{}, err
+	}
+	defer f.Close()
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		return Record{}, err
+	}
+	if err := f.Sync(); err != nil {
+		return Record{}, err
+	}
+	return record, nil
+}
+
+// Records 读整条链。
+func (c *Chain) Records() ([]Record, error) {
+	f, err := os.Open(c.path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var records []Record
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var record Record
+		if err := json.Unmarshal(line, &record); err != nil {
+			return nil, fmt.Errorf("chain line %d: %w", len(records)+1, err)
+		}
+		records = append(records, record)
+	}
+	return records, scanner.Err()
+}
+
+// Undo 撤销最后一条记录。
+func (c *Chain) Undo(w *World) (Record, error) {
+	return c.UndoN(w, 1)
+}
+
+// UndoN 撤销最后 count 条记录：从后往前把逆元做一遍，再把「撤销」自己记成一笔。
+//
+// 记录里存的逆元就是当时算出来的那个，所以撤销不依赖现在的世界还记不记得；
+// 但世界必须还在撤销前的那一态（链是线性的，只能从尾巴开始）。
+func (c *Chain) UndoN(w *World, count int) (Record, error) {
+	records, err := c.Records()
+	if err != nil {
+		return Record{}, err
+	}
+	if count <= 0 || count > len(records) {
+		return Record{}, fmt.Errorf("只能撤销 1 到 %d 条，收到 %d", len(records), count)
+	}
+	undone := records[len(records)-count:]
+	pairs := make([]Pair, 0, count)
+	for index := len(undone) - 1; index >= 0; index-- {
+		record := undone[index]
+		for pair := len(record.Pairs) - 1; pair >= 0; pair-- {
+			if err := record.Pairs[pair].Inverse.Apply(w); err != nil {
+				return Record{}, fmt.Errorf("撤销 %s 失败：%w", record.Cmd, err)
+			}
+			pairs = append(pairs, Pair{
+				Forward: record.Pairs[pair].Inverse,
+				Inverse: record.Pairs[pair].Forward,
+			})
+		}
+	}
+	return c.Append(fmt.Sprintf("undo %d", count), pairs)
+}
