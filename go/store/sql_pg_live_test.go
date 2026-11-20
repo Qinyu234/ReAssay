@@ -18,8 +18,9 @@ import (
 	"time"
 )
 
-// openPostgresForTest 给每个用例开一个独立 schema，互不相踩。
-func openPostgresForTest(t *testing.T, base string) *Store {
+// postgresTestURL 给一个用例开独立 schema，返回带 search_path 的连接串。
+// 同一个 URL 可以开多个连接池——并发用例要的就是这个。
+func postgresTestURL(t *testing.T, base string) string {
 	t.Helper()
 
 	schema := "t" + strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -42,9 +43,15 @@ func openPostgresForTest(t *testing.T, base string) *Store {
 	if strings.Contains(base, "?") {
 		sep = "&"
 	}
-	st, err := Open(base + sep + "search_path=" + schema)
+	return base + sep + "search_path=" + schema
+}
+
+// openPostgresForTest 在独立 schema 上开一个库。
+func openPostgresForTest(t *testing.T, base string) *Store {
+	t.Helper()
+	st, err := Open(postgresTestURL(t, base))
 	if err != nil {
-		t.Fatalf("在 schema %s 上开库：%v", schema, err)
+		t.Fatalf("开库：%v", err)
 	}
 	t.Cleanup(func() { st.Close() })
 	return st

@@ -136,6 +136,8 @@ type Store struct {
 	db *sql.DB
 	// rebind 是唯一的方言差异：SQLite 原样用 ?，PostgreSQL 要 $1..$n。
 	rebind func(string) string
+	// lock 是写之前要先跑的加锁语句；空串表示这个库不需要。
+	lock string
 }
 
 // q 把一条 SQL 换成这个库认的占位符。
@@ -189,6 +191,11 @@ values(?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	// sqlTouch 只把「最后写过」往后推：Resume 靠它认哪段会话是最近的那段。
 	// 汇总数字不落库——Summarize 从事件现算，两个来源就会有两套账。
 	sqlTouch = `update sessions set updated_at = ? where id = ?`
+
+	// sqlLockSession 是 PostgreSQL 用的：分配 seq 之前先锁住这条会话，
+	// 同一段会话的两次追加就只能一个接一个。SQLite 不用它——那边
+	// `_txlock=immediate` 在事务开头就拿写锁了。
+	sqlLockSession = `select id from sessions where id = ? for update`
 )
 
 // schemaStatements 把建表脚本拆成一条一条：
@@ -211,7 +218,7 @@ func schemaStatements() []string {
 func Queries() []string {
 	queries := []string{
 		sqlSelectCombo, sqlInsertSession, sqlSelectByID, sqlSelectAll, sqlSelectIDs,
-		sqlSelectPayloads, sqlSelectNextSeq, sqlInsertEvent, sqlTouch,
+		sqlSelectPayloads, sqlSelectNextSeq, sqlInsertEvent, sqlTouch, sqlLockSession,
 	}
 	return append(queries, schemaStatements()...)
 }
@@ -243,19 +250,19 @@ func Open(url string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	// 占位符原样用：SQLite 认 ?。
-	return prepareStore(db, func(query string) string { return query })
+	// 占位符原样用：SQLite 认 ?。写锁靠 DSN 的 _txlock=immediate，不用另加锁。
+	return prepareStore(db, func(query string) string { return query }, "")
 }
 
 // prepareStore 是两种库共用的收尾：建表，交给调用方用。
-func prepareStore(db *sql.DB, rebind func(string) string) (*Store, error) {
+func prepareStore(db *sql.DB, rebind func(string) string, lock string) (*Store, error) {
 	for _, statement := range schemaStatements() {
 		if _, err := db.Exec(statement); err != nil {
 			db.Close()
 			return nil, err
 		}
 	}
-	return &Store{db: db, rebind: rebind}, nil
+	return &Store{db: db, rebind: rebind, lock: lock}, nil
 }
 
 // Close 关掉底层连接池。
@@ -390,6 +397,16 @@ func (s *Store) Append(session *Session, events ...Event) error {
 			tx.Rollback()
 		}
 	}()
+
+	// 分配 seq 之前先把这个会话锁住：两个事务同时读到同一个 max(seq)
+	// 就会同时插同一个 seq，第二个撞主键。SQLite 靠 _txlock=immediate
+	// 在事务开头就拿了写锁，这一句是给 PostgreSQL 的。
+	if s.lock != "" {
+		var locked string
+		if err := tx.QueryRowContext(ctx, s.q(s.lock), session.ID()).Scan(&locked); err != nil {
+			return err
+		}
+	}
 
 	var next int64
 	if err := tx.QueryRowContext(ctx, s.q(sqlSelectNextSeq), session.ID()).Scan(&next); err != nil {

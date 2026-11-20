@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"strconv"
 	"strings"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -24,11 +25,16 @@ func openPostgres(url string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 池子上限：这是个 CLI，不会有几十个并发，但长跑的进程不该把连接攒到
+	// 服务端的 max_connections 上。默认值是「无上限」，那是库的默认，不是我们的。
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(2)
+	db.SetConnMaxLifetime(30 * time.Minute)
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return prepareStore(db, rebindDollar)
+	return prepareStore(db, rebindDollar, sqlLockSession)
 }
 
 // rebindDollar 把 ? 依次换成 $1..$n。
