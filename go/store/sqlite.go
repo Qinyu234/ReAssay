@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"modernc.org/sqlite"
 )
 
@@ -48,12 +49,17 @@ func sqliteDSN(path string) string {
 	return path + sep + "_txlock=immediate"
 }
 
-// isUnique 认主键/唯一键冲突：1555 是 PRIMARY KEY，2067 是 UNIQUE。
-// 只用来触发一次重取编号，别的约束错误照原样返回。
+// isUnique 认主键/唯一键冲突：SQLite 的 1555（PRIMARY KEY）与 2067（UNIQUE），
+// PostgreSQL 的 SQLSTATE 23505（unique_violation）。只用来触发一次重取编号，
+// 别的约束错误照原样返回。
 func isUnique(err error) bool {
 	var sqliteErr *sqlite.Error
-	if !errors.As(err, &sqliteErr) {
-		return false
+	if errors.As(err, &sqliteErr) {
+		return sqliteErr.Code() == 1555 || sqliteErr.Code() == 2067
 	}
-	return sqliteErr.Code() == 1555 || sqliteErr.Code() == 2067
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505"
+	}
+	return false
 }
