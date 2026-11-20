@@ -2,8 +2,12 @@ package main
 
 import (
 	"testing"
+	"time"
 
+	"reassay/agent"
+	"reassay/fsman"
 	"reassay/store"
+	"reassay/world"
 )
 
 // 每轮组装请求时，最后一条 todo 要重新注入 System。
@@ -30,5 +34,64 @@ func TestWithTodoLeavesSystemAlone(t *testing.T) {
 	}
 	if got := withTodo("", session); got != "" {
 		t.Fatalf("System = %q", got)
+	}
+}
+
+// 判据是「链尾是撤销记录，且它的 seq 大于会话最后一次写入」。
+func TestRollbackNotice(t *testing.T) {
+	cases := []struct {
+		name   string
+		tail   world.Record
+		ok     bool
+		lastFs int64
+		want   string
+	}{
+		{
+			name: "撤销在会话之后",
+			tail: world.Record{Seq: 5, Kind: world.KindUndo}, ok: true, lastFs: 3,
+			want: "世界在会话之后被回退过（链尾 #5 是一次撤销）；不要假定上次改动还在。",
+		},
+		{
+			name: "撤销在会话之前",
+			tail: world.Record{Seq: 3, Kind: world.KindUndo}, ok: true, lastFs: 5,
+			want: "",
+		},
+		{
+			name: "链尾是普通写",
+			tail: world.Record{Seq: 9}, ok: true, lastFs: 3,
+			want: "",
+		},
+		{
+			name: "空链",
+			ok:   false, lastFs: 0,
+			want: "",
+		},
+	}
+	for _, c := range cases {
+		if got := rollbackNotice(c.tail, c.ok, c.lastFs); got != c.want {
+			t.Errorf("%s: rollbackNotice = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// 工具回显：exit/耗时永远有；段数只在多段时出现。
+func TestAtomNote(t *testing.T) {
+	if got, want := atomNote(agent.Result{ExitCode: 0}), "exit 0 · 0s"; got != want {
+		t.Fatalf("只读调用 atomNote = %q, want %q", got, want)
+	}
+
+	single := atomNote(agent.Result{ExitCode: 0, Wall: time.Second, Atoms: []fsman.Atom{{Stage: 1}}})
+	if want := "exit 0 · 1s"; single != want {
+		t.Fatalf("单段 atomNote = %q, want %q", single, want)
+	}
+
+	multi := atomNote(agent.Result{
+		ExitCode: 1, Wall: 1500 * time.Millisecond,
+		Atoms: []fsman.Atom{{Stage: 1}, {Stage: 2}, {Stage: 3}},
+		Seq:   7, Cwd: "app", Truncated: true, FullPath: "/tmp/full.txt",
+	})
+	want := "exit 1 · 1.5s · 3 段 · 链 #7 · 在 app · 输出截断，全文 /tmp/full.txt"
+	if multi != want {
+		t.Fatalf("多段 atomNote = %q, want %q", multi, want)
 	}
 }

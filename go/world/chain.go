@@ -14,6 +14,9 @@ import (
 	"time"
 )
 
+// KindUndo 标记「这条记录本身是一次撤销」。
+const KindUndo = "undo"
+
 // Pair 是一条指令和它的逆元。
 type Pair struct {
 	Forward Op `json:"forward"`
@@ -32,6 +35,9 @@ type Record struct {
 	// 但事后查得到「这一串原子是同一次工具调用」。
 	Group string `json:"group,omitempty"`
 	Stage int    `json:"stage,omitempty"`
+
+	// Kind 标出这条记录的特殊身份：普通写入留空，撤销写 "undo"。
+	Kind string `json:"kind,omitempty"`
 }
 
 // Paths 返回这条记录动过的世界路径（去重、保持顺序）。
@@ -71,18 +77,23 @@ func (c *Chain) Path() string { return c.path }
 
 // Append 追加一条记录，返回带 seq 的那一行。一次写入 + fsync。
 func (c *Chain) Append(cmd string, pairs []Pair) (Record, error) {
-	return c.AppendAtom(cmd, "", 0, pairs)
+	return c.appendRecord(cmd, "", 0, "", pairs)
 }
 
 // AppendAtom 追加一条原子记录，并标注它属于哪个复合命令、第几段。
 func (c *Chain) AppendAtom(cmd, group string, stage int, pairs []Pair) (Record, error) {
+	return c.appendRecord(cmd, group, stage, "", pairs)
+}
+
+// appendRecord 是唯一的落盘入口：普通写入 kind 留空，撤销带 KindUndo。
+func (c *Chain) appendRecord(cmd, group string, stage int, kind string, pairs []Pair) (Record, error) {
 	records, err := c.Records()
 	if err != nil {
 		return Record{}, err
 	}
 	record := Record{
 		Seq: int64(len(records)) + 1, At: time.Now(), Cmd: cmd,
-		Pairs: pairs, Group: group, Stage: stage,
+		Pairs: pairs, Group: group, Stage: stage, Kind: kind,
 	}
 	line, err := json.Marshal(record)
 	if err != nil {
@@ -146,6 +157,18 @@ func (c *Chain) Head() (int64, error) {
 	return records[len(records)-1].Seq, nil
 }
 
+// Tail 是链尾那条记录；链为空时 ok 为 false。
+func (c *Chain) Tail() (Record, bool, error) {
+	records, err := c.Records()
+	if err != nil {
+		return Record{}, false, err
+	}
+	if len(records) == 0 {
+		return Record{}, false, nil
+	}
+	return records[len(records)-1], true, nil
+}
+
 // UndoGroup 只撤销链尾那一组：从尾部往前数，group 相同的连续记录。
 //
 // 组是「一次工具调用」的边界，所以按组撤只能从尾巴开始；中间那一组
@@ -197,5 +220,5 @@ func (c *Chain) UndoN(w *World, count int) (Record, error) {
 			})
 		}
 	}
-	return c.Append(fmt.Sprintf("undo %d", count), pairs)
+	return c.appendRecord(fmt.Sprintf("undo %d", count), "", 0, KindUndo, pairs)
 }

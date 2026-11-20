@@ -84,7 +84,9 @@ func show(session *store.Session) {
 		if ev.Dir == "in" {
 			arrow = "←"
 		}
-		switch {
+		switch text, ok := aside(ev, arrow); {
+		case ok:
+			fmt.Print(text)
 		case ev.Role == "assistant" && len(ev.ToolCalls) > 0:
 			// 要调工具的那一轮：正文通常是空的，重点是它想调什么。
 			if ev.Content != "" {
@@ -117,6 +119,28 @@ func show(session *store.Session) {
 			fmt.Println()
 		}
 	}
+}
+
+// aside 渲染会话旁注：todo 与 notice。不是旁注就返回 false。
+func aside(ev store.Event, arrow string) (string, bool) {
+	switch ev.Type {
+	case "todo":
+		return arrow + " todo:\n" + indent(store.RenderTodo(ev.Items), "  "), true
+	case "notice":
+		return arrow + " notice: " + ev.Content + "\n", true
+	}
+	return "", false
+}
+
+// indent 给整块文本的每一行加前缀，空行不动。
+func indent(text, prefix string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	for index, line := range lines {
+		if line != "" {
+			lines[index] = prefix + line
+		}
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // fsNote 是一次工具调用在 FS 那边的对应关系：分组、每段落在链的哪一条、动过什么。

@@ -68,7 +68,7 @@ go run ./cmd/msglog s3     # 某一段的全文，每轮后面跟该轮的测量
 {"seq":0,"type":"message","dir":"out","time":...,"id":"9f3a1c2b","role":"user","content":"..."}
 {"seq":3,"type":"message","dir":"out","time":...,"role":"tool","tool_call_id":"...","fs_seq":9,"fs_group":"g63c70db8","fs_atoms":[{"stage":1,"seq":7},{"stage":2,"seq":8},{"stage":9,"exit":0}]}
 {"seq":4,"type":"todo","dir":"in","time":...,"items":[{"content":"写 main.go","status":"pending"},{"content":"跑测试","status":"in_progress"}]}
-{"seq":5,"type":"notice","dir":"out","time":...,"content":"世界已回退到 #3（会话里记到的是 #7）；不要假定上次改动还在。"}
+{"seq":5,"type":"notice","dir":"out","time":...,"content":"世界在会话之后被回退过（链尾 #5 是一次撤销）；不要假定上次改动还在。"}
 ```
 
 一段会话一个文件，第一行是头，后面一行一个事件（`seq` 从 0 密集编号，`time` 是毫秒）。布局照 DSH 的 `~/.dsh/sessions/<projectKey>/` 和 PI 的 `~/.pi/agent/sessions/<cwd>/`。
@@ -79,7 +79,7 @@ go run ./cmd/msglog s3     # 某一段的全文，每轮后面跟该轮的测量
 - 分叉 → 把文件复制出来改 `id`
 - 工具事件只存**指针**：`fs_seq` 是这次调用最后落在链的哪一条，`fs_group` 是这次调用的分组号，`fs_atoms` 是拆出来的每段各自落在哪一条、退出码是多少。真正的内容在 `<cwd>/.reassay/chain.jsonl`，不在这里复制。`fs_atoms` 就是复合命令的**动态对应**：`a && b` 拆成两段，链里两条记录同时带着同一个 group 和段号。
 - `todo` 是模型自己的清单（全量替换、按顺序保留）；`notice` 是世界版本对不上的提醒。两者都是旁注：`Session.Messages()` 只把 `message`（或没写 type 的旧事件）拿去重建 prompt。
-- 世界版本同步：`-tools` 时若会话里最大的 `fs_seq` 比链尾还新，说明世界被撤过。这时往 `System` 追加「世界已回退到 #<head>（会话里记到的是 #<lastfs>）；不要假定上次改动还在。」，并往会话写一条 `notice`。
+- 世界版本同步：判据是「链尾是撤销记录（`kind` 为 `undo`）且它的 `seq` 大于会话最后一次写入（最大的 `fs_seq`）」。成立说明世界在会话之后被回退过，这时往 `System` 追加「世界在会话之后被回退过（链尾 #<seq> 是一次撤销）；不要假定上次改动还在。」，并往会话写一条 `notice`。
 
 按 `provider*model` 分组是因为**缓存的前缀只在同一个 provider*model 内才有意义**，
 别的组合之间连比较都不成立。

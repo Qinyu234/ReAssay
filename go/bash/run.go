@@ -19,6 +19,8 @@ import (
 // cwd 是这次调用的视角（世界相对路径，空＝根）。路径在这一层加前缀，
 // 指令里落下的永远是根相对路径：撤销时不知道 cd 过哪里，按视角算会打错地方。
 func exec(w *world.World, s *step, cwd string) (string, []world.Pair, error) {
+	// 报错要用用户写的路径，不是加了视角前缀的。
+	shownRedirect := s.redirect
 	s = s.inBase(cwd)
 
 	// 重定向：先把左边当 stdout 跑出来，再落成一条写指令。
@@ -32,6 +34,10 @@ func exec(w *world.World, s *step, cwd string) (string, []world.Pair, error) {
 		}
 		if len(pairs) != 0 {
 			return "", nil, errors.New("redirect needs a stdout command")
+		}
+		// 父目录不在就失败：真 bash 不会替 `>` 建目录（write 工具才会）。
+		if err := checkRedirectParent(w, s.redirect, shownRedirect); err != nil {
+			return "", nil, err
 		}
 		pair, err := writePair(w, s.redirect, []byte(text), s.appendTo)
 		if err != nil {
@@ -174,6 +180,19 @@ func writePair(w *world.World, path string, content []byte, appendTo bool) (worl
 		kind = world.KindRedirectAppend
 	}
 	return applyPair(w, world.Op{Kind: kind, Path: path, Content: content})
+}
+
+// checkRedirectParent 让 `>`/`>>` 和真 bash 一样：父目录不在就报错，不悄悄建。
+func checkRedirectParent(w *world.World, path, shown string) error {
+	index := strings.LastIndex(path, "/")
+	if index < 0 {
+		return nil
+	}
+	isDir, err := w.IsDir(path[:index])
+	if err != nil || !isDir {
+		return fmt.Errorf("bash: %s: No such file or directory", shown)
+	}
+	return nil
 }
 
 // applyPair 先算逆元再应用——顺序不能反。

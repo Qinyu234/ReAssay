@@ -35,6 +35,30 @@ func TestHead(t *testing.T) {
 	}
 }
 
+// 空链没有 Tail；普通写 kind 留空；撤销那条 kind 是 undo。
+func TestTailSeesUndoKind(t *testing.T) {
+	w := tempWorld(t)
+	chain, err := OpenChain(w.State())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := chain.Tail(); err != nil || ok {
+		t.Fatalf("空链 Tail ok = %v, %v", ok, err)
+	}
+	appendWrite(t, w, chain, "a.txt", "a", "g1")
+	tail, ok, err := chain.Tail()
+	if err != nil || !ok || tail.Seq != 1 || tail.Kind != "" {
+		t.Fatalf("普通写 Tail = %+v, %v, %v", tail, ok, err)
+	}
+	if _, err := chain.Undo(w); err != nil {
+		t.Fatal(err)
+	}
+	tail, ok, err = chain.Tail()
+	if err != nil || !ok || tail.Seq != 2 || tail.Kind != KindUndo {
+		t.Fatalf("撤销后 Tail = %+v, %v, %v", tail, ok, err)
+	}
+}
+
 // 尾部那一组能整组撤；撤完链尾又成了前一组。
 func TestUndoGroupAtTail(t *testing.T) {
 	w := tempWorld(t)

@@ -89,15 +89,14 @@ func main() {
 	}
 
 	systemText := *system
-	// 世界被撤过：会话里的链指针比链尾还新，模型不能再假定上次改动还在。
+	// 链尾是撤销：会话里最后一次写入已被回退，模型不能再假定上次改动还在。
 	if *tools {
-		head, headErr := chain.Head()
-		if headErr != nil {
-			fail("读不了链尾：" + headErr.Error())
+		tail, ok, tailErr := chain.Tail()
+		if tailErr != nil {
+			fail("读不了链尾：" + tailErr.Error())
 		}
-		lastFs := session.LastFsSeq()
-		if lastFs > head {
-			line := fmt.Sprintf("世界已回退到 #%d（会话里记到的是 #%d）；不要假定上次改动还在。", head, lastFs)
+		line := rollbackNotice(tail, ok, session.LastFsSeq())
+		if line != "" {
 			systemText = appendSystem(systemText, line)
 			if appendErr := session.Append(store.Event{Type: "notice", Dir: "out", Content: line}); appendErr != nil {
 				fail("写不进会话：" + appendErr.Error())
@@ -145,7 +144,7 @@ func main() {
 			OnTool: func(call llm.ToolCall, res agent.Result) {
 				fsByCall[call.ID] = res
 				if call.Name == "todo" {
-					fmt.Fprintf(os.Stderr, "\n  ⟩ todo\n%s\n", strings.TrimRight(res.Output, "\n"))
+					fmt.Fprintf(os.Stderr, "\n  ⟩ todo\n    %s\n%s\n", atomNote(res), strings.TrimRight(res.Output, "\n"))
 					return
 				}
 				fmt.Fprintf(os.Stderr, "\n  ⟩ %s %s\n    %s\n",
@@ -279,9 +278,21 @@ func firstLine(s string) string {
 	return s
 }
 
+// rollbackNotice 判断链尾是否是一次「比会话最后一次写入还新」的撤销。
+// 返回空串表示不用通知。
+func rollbackNotice(tail world.Record, ok bool, lastFs int64) string {
+	if !ok || tail.Kind != world.KindUndo || tail.Seq <= lastFs {
+		return ""
+	}
+	return fmt.Sprintf("世界在会话之后被回退过（链尾 #%d 是一次撤销）；不要假定上次改动还在。", tail.Seq)
+}
+
 // atomNote 把一次调用压成一行给人看：退出码、耗时、拆了几段、落在链的哪一条。
 func atomNote(res agent.Result) string {
-	note := fmt.Sprintf("exit %d · %s · %d 段", res.ExitCode, res.Wall.Round(10*time.Millisecond), len(res.Atoms))
+	note := fmt.Sprintf("exit %d · %s", res.ExitCode, res.Wall.Round(10*time.Millisecond))
+	if len(res.Atoms) > 1 {
+		note += fmt.Sprintf(" · %d 段", len(res.Atoms))
+	}
 	if res.Seq > 0 {
 		note += fmt.Sprintf(" · 链 #%d", res.Seq)
 	}

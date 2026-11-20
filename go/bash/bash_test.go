@@ -1,9 +1,12 @@
 package bash
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"testing"
+
+	"reassay/world"
 )
 
 func TestParseScriptSkipsCommentsAndBlanks(t *testing.T) {
@@ -62,5 +65,59 @@ func TestParseSedScripts(t *testing.T) {
 	}
 	if want := []string{"s/a/b/", "2d"}; !reflect.DeepEqual(step.scripts, want) {
 		t.Fatalf("scripts = %v, want %v", step.scripts, want)
+	}
+}
+
+// `>` / `>>` 不建父目录：和真 bash 一样在父目录缺失时报错。
+func TestRedirectNeedsExistingParent(t *testing.T) {
+	for _, op := range []string{">", ">>"} {
+		w, err := world.Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		script, err := ParseScript("echo x " + op + " a/b")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, exit, _, _, err := Run(context.Background(), w, script.Atoms[0], "")
+		if err == nil || err.Error() != "bash: a/b: No such file or directory" {
+			t.Fatalf("%s: err = %v", op, err)
+		}
+		if exit != 1 {
+			t.Fatalf("%s: exit = %d", op, exit)
+		}
+		if exists, _ := w.ExistsFile("a/b"); exists {
+			t.Fatalf("%s: a/b 不该被建出来", op)
+		}
+		if isDir, _ := w.IsDir("a"); isDir {
+			t.Fatalf("%s: 父目录 a 不该被建出来", op)
+		}
+	}
+}
+
+// 先 mkdir -p，再往子目录写就成功。
+func TestRedirectAfterMkdirP(t *testing.T) {
+	w, err := world.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := ParseScript("mkdir -p a && echo x > a/b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := ""
+	for _, atom := range script.Atoms {
+		_, exit, _, next, err := Run(context.Background(), w, atom, cwd)
+		if err != nil {
+			t.Fatalf("%s: %v", atom.Text, err)
+		}
+		if exit != 0 {
+			t.Fatalf("%s: exit = %d", atom.Text, exit)
+		}
+		cwd = next
+	}
+	content, err := w.Read("a/b")
+	if err != nil || content != "x\n" {
+		t.Fatalf("a/b = %q, %v", content, err)
 	}
 }
