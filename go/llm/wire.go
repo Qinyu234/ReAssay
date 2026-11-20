@@ -82,6 +82,11 @@ type openAIChatReply struct {
 		PromptTokensDetails struct {
 			CachedTokens int `json:"cached_tokens"`
 		} `json:"prompt_tokens_details"`
+		// DeepSeek 不用 prompt_tokens_details：它在 usage 顶层另给两个字段。
+		// 只认前者的话，DeepSeek 的命中会永远显示 0——「看着没命中」和
+		// 「真没命中」分不开，这是最坏的一种错。
+		PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens"`
+		PromptCacheMissTokens int `json:"prompt_cache_miss_tokens"`
 	} `json:"usage"`
 }
 
@@ -94,6 +99,9 @@ func decodeOpenAIChat(raw []byte) (*Response, error) {
 		return nil, fmt.Errorf("回应里没有 choices：%s", snippet(raw))
 	}
 	cached := r.Usage.PromptTokensDetails.CachedTokens
+	if r.Usage.PromptCacheHitTokens > cached {
+		cached = r.Usage.PromptCacheHitTokens
+	}
 	return &Response{
 		Text:  r.Choices[0].Message.Content,
 		Model: r.Model,

@@ -49,13 +49,16 @@ type Usage struct {
 	Output    int
 }
 
-// Response 是拿回来的东西。只保留调用方真正要用的部分。
+// Response 是拿回来的东西。
 type Response struct {
 	Text  string
 	Usage Usage
 	// Model 是厂商回报的模型名。它可能和请求里的不同（例如 Anthropic 兼容端点会改写），
 	// 所以以回应为准，不以请求为准。
 	Model string
+	// Raw 是原始回应体。解码只挑自己认识的字段，剩下的信息在 Raw 里，
+	// 需要时（字段对不上、想加新字段）用它，而不是再猜一遍文档。
+	Raw []byte
 }
 
 // Wire 是请求/响应的字节形状。
@@ -194,7 +197,12 @@ func Call(ctx context.Context, c *Client, req Request) (*Response, error) {
 	if resp.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("%s %s: %s", req.Provider, resp.Status, snippet(raw))
 	}
-	return decode(v.Wire, raw)
+	reply, err := decode(v.Wire, raw)
+	if err != nil {
+		return nil, err
+	}
+	reply.Raw = raw
+	return reply, nil
 }
 
 func resolve(provider string) (Vendor, error) {

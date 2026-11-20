@@ -79,12 +79,16 @@ OpenAI 新模型要 `max_completion_tokens`；DeepSeek/Kimi/Qwen/xAI/Mistral 等
 **处理**：Canonical 只有 `thinking: off | low | high | max` 四级；
 每个 wire 各自映射，映射表写进 shim 并**随记录落盘**——重放时必须知道当时真实发出去的是什么。
 
-### Q5 DeepSeek 思考内容必须回传，否则 400 **[硬]**
+### Q5 DeepSeek 思考内容必须回传，否则 400 **[硬，有条件]**
 带 `tools` 的请求，后续所有轮次 MUST 完整回传上一轮的 `reasoning_content`；
 不带 `tools` 时传了也会被忽略。Anthropic 同理（建议回传完整 `content` 数组，含 `thinking` 块）。
 **不处理**：第二轮起 400。
 **处理**：Canonical 的思考段落**不是装饰**，是必须随记录持久化的一等字段。
 只要该厂商声明 `requiresReasoningOnToolTurns`，wire 就在下一轮自动拼回。
+
+**2026-11-21 实测（deepseek-flash，不带 tools）**：把上一轮的 `reasoning_content` 整个丢掉，
+只回传 `content`，多轮请求**不会** 400，正常返回。所以这条是「思考 + 工具调用」时的约束，
+不是所有多轮请求的约束。带 tools 的情况本次没验——未取证，别当成既成事实。
 
 ### Q6 Gemini 的思考是 `parts[].thought=true` **[质]**
 思考内容的开关是 `includeThoughts`；**不给开关就不返回思考**。
@@ -128,6 +132,15 @@ DeepSeek 的 `cache_creation` 恒为 0；OpenAI 的 `prompt_tokens` **含**缓�
 **不处理**：算钱会差一个数量级。
 **处理**：Canonical 用 `{ input, cache_read, output }` 三分量并明确
 「input 不含 cache_read」；各 wire 在边界上做加减法。
+
+**2026-11-21 实测（deepseek-flash）**：同一个 `usage` 里**两套字段同时存在**——
+`prompt_tokens_details.cached_tokens` 和顶层 `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`。
+只认前者的话，DeepSeek 的命中会一直显示 0（「看着没命中」和「真没命中」分不开）。
+现在取两者较大值。
+
+同一轮实测了前缀缓存：1242 token 的固定前缀，第一次 `hit=0`，第二次 `hit=1024`、`input=218`。
+两个结论：`input = prompt_tokens - cached` 的减法是对的；命中数落在 **1024 的整数块**上，
+按消息边界算出来的匹配长度确实只是上界。
 
 ### Q12 模型目录是硬校验还是通道 **[质]**
 PI 硬校验（`找不到 deepseek/deepseek-chat，可用：deepseek-flash, deepseek-v4-pro`）；

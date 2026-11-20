@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"reassay/llm"
@@ -26,7 +27,12 @@ func main() {
 	system := flag.String("system", "", "system 提示；给了就覆盖文件里的 system")
 	maxTokens := flag.Int("max", 0, "最大输出 token，0 = 交给厂商默认")
 	temperature := flag.Float64("temp", -1, "采样温度，负数 = 不传")
+	raw := flag.Bool("raw", false, "把厂商原始回应打到 stderr")
 	flag.Parse()
+
+	// .env 从当前目录往上找第一个；已经在环境变量里的值优先，
+	// 所以临时 $env:X=... 能盖住文件里的。
+	loadDotEnv()
 
 	if *model == "" {
 		fail("必须给 -model")
@@ -60,6 +66,9 @@ func main() {
 		fail(err.Error())
 	}
 	fmt.Println(resp.Text)
+	if *raw {
+		fmt.Fprintf(os.Stderr, "%s\n", resp.Raw)
+	}
 	fmt.Fprintf(os.Stderr, "— %s | 输入 %d（命中 %d）输出 %d\n",
 		resp.Model, resp.Usage.Input, resp.Usage.CacheRead, resp.Usage.Output)
 }
@@ -67,6 +76,50 @@ func main() {
 func fail(msg string) {
 	fmt.Fprintln(os.Stderr, "ask: "+msg)
 	os.Exit(1)
+}
+
+// loadDotEnv 从当前目录往上找第一个 .env，把里面的变量塞进环境。
+//
+// 只做最基本的 KEY=VALUE：不展开变量、不处理 export 前缀。
+// 已经在环境里的值不覆盖——临时覆盖只能从命令行来。
+// 找不到文件就静默跳过：密钥也可以在环境里。
+func loadDotEnv() {
+	dir, err := os.Getwd()
+	if err != nil {
+		return
+	}
+	for {
+		path := filepath.Join(dir, ".env")
+		if b, err := os.ReadFile(path); err == nil {
+			applyDotEnv(string(b))
+			return
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return
+		}
+		dir = parent
+	}
+}
+
+func applyDotEnv(text string) {
+	sc := bufio.NewScanner(strings.NewReader(text))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		if k == "" || os.Getenv(k) != "" {
+			continue
+		}
+		os.Setenv(k, v)
+	}
 }
 
 func readAll(path string) (string, error) {
