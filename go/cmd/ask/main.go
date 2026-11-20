@@ -1,7 +1,8 @@
 // Command ask 把一份消息文件发给模型，把回答打到标准输出。
 //
-//	ask -provider deepseek -model deepseek-flash msg.txt
-//	ask -provider anthropic -model claude-x -system "你是助手" -
+//	ask -model gpt-5.2 msg.txt                      # 默认 openai
+//	ask -provider anthropic -model claude-x msg.txt
+//	ask -provider http://127.0.0.1:8000/v1 -model local msg.txt
 //
 // 消息文件：每段以 system: / user: / assistant: 开头，续行接在后面。
 // 没有这些前缀时，整个文件当成一条 user 消息。
@@ -20,15 +21,15 @@ import (
 )
 
 func main() {
-	provider := flag.String("provider", "", "厂商名（deepseek/moonshot/qwen/openai/anthropic/gemini/openrouter）或 http(s) 地址")
+	provider := flag.String("provider", "openai", "厂商名，或 http(s) 地址（按 OpenAI 形状发）")
 	model := flag.String("model", "", "模型名，原样传给厂商")
 	system := flag.String("system", "", "system 提示；给了就覆盖文件里的 system")
 	maxTokens := flag.Int("max", 0, "最大输出 token，0 = 交给厂商默认")
 	temperature := flag.Float64("temp", -1, "采样温度，负数 = 不传")
 	flag.Parse()
 
-	if *provider == "" || *model == "" {
-		fail("必须给 -provider 和 -model")
+	if *model == "" {
+		fail("必须给 -model")
 	}
 	if flag.NArg() != 1 {
 		fail("需要恰好一个消息文件（- 表示标准输入）")

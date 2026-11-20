@@ -88,16 +88,17 @@ type Vendor struct {
 
 // Vendors 是已知厂商。BaseURL 已经包含版本段（/v1 之类）。
 //
-// 不在表里的厂商也能用：直接调 Call，Provider 字段填 base URL。
+// openai-chat 是基准：绝大多数厂商和所有自建网关都长这样，另外三种是偏离。
+// 不在表里的也能用——Provider 直接填 http(s) 地址，就按基准形状发。
 var Vendors = map[string]Vendor{
-	"deepseek":   {"https://api.deepseek.com/v1", OpenAIChat, authBearer, "DEEPSEEK_API_KEY"},
-	"moonshot":   {"https://api.moonshot.cn/v1", OpenAIChat, authBearer, "MOONSHOT_API_KEY"},
-	"kimi":       {"https://api.moonshot.cn/v1", OpenAIChat, authBearer, "MOONSHOT_API_KEY"},
-	"qwen":       {"https://dashscope.aliyuncs.com/compatible-mode/v1", OpenAIChat, authBearer, "DASHSCOPE_API_KEY"},
 	"openai":     {"https://api.openai.com/v1", OpenAIChat, authBearer, "OPENAI_API_KEY"},
 	"anthropic":  {"https://api.anthropic.com/v1", Anthropic, authAnthropic, "ANTHROPIC_API_KEY"},
 	"gemini":     {"https://generativelanguage.googleapis.com/v1beta", Gemini, authGoogle, "GEMINI_API_KEY"},
 	"openrouter": {"https://openrouter.ai/api/v1", OpenAIChat, authBearer, "OPENROUTER_API_KEY"},
+	"deepseek":   {"https://api.deepseek.com/v1", OpenAIChat, authBearer, "DEEPSEEK_API_KEY"},
+	"moonshot":   {"https://api.moonshot.cn/v1", OpenAIChat, authBearer, "MOONSHOT_API_KEY"},
+	"kimi":       {"https://api.moonshot.cn/v1", OpenAIChat, authBearer, "MOONSHOT_API_KEY"},
+	"qwen":       {"https://dashscope.aliyuncs.com/compatible-mode/v1", OpenAIChat, authBearer, "DASHSCOPE_API_KEY"},
 }
 
 // Client 只做两件事：发请求、拿密钥。

@@ -11,7 +11,7 @@ var t0 = time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 func newCloset(t *testing.T) Closet {
 	t.Helper()
 	return Closet{
-		"deepseek/pricing": {ID: "deepseek/pricing", URL: "https://api-docs.deepseek.com/zh-cn/quick_start/pricing"},
+		"deepseek/pricing":  {ID: "deepseek/pricing", URL: "https://api-docs.deepseek.com/zh-cn/quick_start/pricing"},
 		"anthropic/pricing": {ID: "anthropic/pricing", URL: "https://www.anthropic.com/pricing"},
 	}
 }
