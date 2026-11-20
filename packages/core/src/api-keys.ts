@@ -1,12 +1,13 @@
-// api_keys 块 = PI 的 CredentialStore，只不过磁盘上只有 ECC 密文。
+// api_keys 块：磁盘上只有 ECC 密文，内存里才有一瞬间的明文。
 //
-// 这一层只做一件事：把「文件里的密文」翻成「PI 能直接用的 credential」。
-// 解析 provider、拼请求、重试、算钱——全是 pi-ai 的活。我们不重写那些。
+// 接口照抄 PI 的 CredentialStore（read / list / modify / delete），因为那四个方法
+// 是这类存储的好契约：缺条目返回 undefined 而不是抛、枚举不解密、只有一个写路径、
+// 写入按 provider 串行。抄契约，不抄实现。
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { KeyObject } from "node:crypto";
-import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
+import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "./credential-store.ts";
 import { compile, map, obj, opt, str, type Static } from "@earendil-works/pi-schema";
 import { open, seal, Sealed, identityFromPem } from "./secrets.ts";
 
@@ -89,7 +90,7 @@ export interface SealedStore extends CredentialStore {
 }
 
 /**
- * PI 的 CredentialStore 有四个方法，我们照抄契约：
+ * 四个方法：
  *   read   缺条目返回 undefined，不抛
  *   list   只给元数据，绝不触发解密（枚举不该等于解封）
  *   modify 唯一写路径，按 provider 串行（OAuth 刷新靠这个避免双刷）

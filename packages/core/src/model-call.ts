@@ -1,23 +1,22 @@
-// 第一个模型调用：读 message 文件 → PI 从 api_keys 块取 key → 发出去 → 拿回文本。
+// 第一个模型调用：读 message 文件 → 从 api_keys 块取 key → 按厂商形状发出去 → 拿回文本。
 //
-// 这里的代码之所以这么短，是因为请求、鉴权、重试、计费都在 pi-ai 里：
-// models.complete() 自己去 CredentialStore 要 key（await store.read(provider)），
-// 自己拼 wire 协议，自己算 usage。我们只提供存储，不提供协议。
+// 请求形状由厂商 shim 决定（catalog.ts 里的一行数据），因此这里没有 if (vendor === ...)。
+// 加一家厂商不需要改这个文件；这是本项目要守住的分界。
 //
 // 仍然是 core 里注册过的能力：副作用写死 irreversible（发出去收不回），
 // 预算写死 calls: 1（一次调用一次账）。假装可逆比承认不可逆危险得多。
 
-import { contentText, type Api, type CredentialStore, type Model } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { readFileSync } from "node:fs";
+import { findVendor, type Vendor } from "./catalog.ts";
 import type { ContractSpec } from "./contract.ts";
+import { wireOf, type WireReply } from "./wire/index.ts";
 
 export const MODEL_CALL_CONTRACT: ContractSpec = {
 	name: "model.call",
 	version: "1",
 	effect: "irreversible",
 	intent: { act: "send-message-to-provider", exits: ["message", "api-key"] },
-	assert: { record: ["provider", "model", "status", "usage"] },
+	assert: { record: ["vendor", "wire", "model", "usage"] },
 	budget: { calls: 1 },
 	permission: { action: "model:call" },
 };
@@ -29,35 +28,27 @@ export class MessageUnreadable extends Error {
 	}
 }
 
-export class ModelUnavailable extends Error {
-	readonly provider: string;
-	readonly known: readonly string[];
+export class VendorUnknown extends Error {
+	readonly vendor: string;
 
-	constructor(provider: string, modelId: string, known: readonly string[]) {
-		const hint = known.length === 0 ? "这个 provider 没有可用模型" : `可用：${known.slice(0, 8).join(", ")}`;
-		super(`找不到模型 ${provider}/${modelId}（${hint}）`);
-		this.name = "ModelUnavailable";
-		this.provider = provider;
-		this.known = known;
+	constructor(vendor: string, known: readonly string[]) {
+		super(`没有这个厂商：${vendor}。已注册：${known.join(", ")}`);
+		this.name = "VendorUnknown";
+		this.vendor = vendor;
 	}
 }
 
-export class ProviderFailed extends Error {
-	readonly stopReason: string;
-
-	constructor(message: string, stopReason: string) {
-		super(message);
-		this.name = "ProviderFailed";
-		this.stopReason = stopReason;
+export class ModelRequired extends Error {
+	constructor(vendor: string, hints: readonly string[]) {
+		const hint = hints.length === 0 ? "该厂商没有默认模型提示" : `常见的：${hints.join(", ")}`;
+		super(`${vendor} 没指定模型（${hint}）。用 --model 指定，或在 seal 时记下。`);
+		this.name = "ModelRequired";
 	}
 }
 
-export interface ModelReply {
-	readonly provider: string;
-	readonly model: string;
-	readonly text: string;
-	readonly usage: unknown;
-	readonly stopReason: string;
+export interface ModelReply extends WireReply {
+	readonly vendor: string;
+	readonly wire: string;
 }
 
 export function readMessage(path: string): string {
@@ -71,40 +62,38 @@ export function readMessage(path: string): string {
 	return text;
 }
 
+export function resolveVendor(id: string, known: readonly string[]): Vendor {
+	const vendor = findVendor(id);
+	if (vendor === undefined) throw new VendorUnknown(id, known);
+	return vendor;
+}
+
 export interface CallModelInput {
-	readonly provider: string;
-	readonly modelId: string;
+	readonly vendor: Vendor;
+	readonly apiKey: string;
+	readonly modelId?: string;
 	readonly message: string;
-	/** 覆盖模型自带的端点：本地服务、代理、或 api_keys 块里记的 base_url。 */
+	readonly system?: string;
+	readonly maxTokens?: number;
 	readonly baseUrl?: string;
 	readonly timeoutMs?: number;
 }
 
-export async function callModel(credentials: CredentialStore, input: CallModelInput): Promise<ModelReply> {
-	const models = builtinModels({ credentials });
-	const found: Model<Api> | undefined = models.getModel(input.provider, input.modelId);
-	if (found === undefined) {
-		throw new ModelUnavailable(
-			input.provider,
-			input.modelId,
-			models.getModels(input.provider).map((model) => model.id),
-		);
-	}
+export async function callModel(input: CallModelInput): Promise<ModelReply> {
+	const modelId = input.modelId ?? input.vendor.defaultModel;
+	if (modelId === undefined) throw new ModelRequired(input.vendor.id, input.vendor.hints ?? []);
 
-	const model: Model<Api> = input.baseUrl === undefined ? found : { ...found, baseUrl: input.baseUrl };
-	const reply = await models.complete(model, {
-		messages: [{ role: "user", content: input.message, timestamp: Date.now() }],
+	const wire = wireOf(input.vendor.wire);
+	const reply = await wire.send({
+		baseUrl: input.baseUrl ?? input.vendor.baseUrl,
+		apiKey: input.apiKey,
+		model: modelId,
+		prompt: input.message,
+		system: input.system,
+		maxTokens: input.maxTokens,
+		timeoutMs: input.timeoutMs,
+		quirks: input.vendor.quirks,
 	});
 
-	if (reply.stopReason === "error") {
-		throw new ProviderFailed(reply.errorMessage ?? "provider 报错，没有给出原因", reply.stopReason);
-	}
-
-	return {
-		provider: reply.provider,
-		model: reply.model,
-		text: contentText(reply.content),
-		usage: reply.usage,
-		stopReason: reply.stopReason,
-	};
+	return { ...reply, vendor: input.vendor.id, wire: wire.id };
 }

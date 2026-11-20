@@ -1,20 +1,18 @@
 #!/usr/bin/env node
-// 原型入口。四个动作，没有第五个：
-//   identity  造一把私钥（只造一次）
-//   seal      把某个 provider 的 key 封进 api_keys 块（明文从 stdin 进）
-//   list      看封了哪些 provider（不解密）
-//   call      读 message 文件，交给 PI 发出去，拿回文本
+// 原型入口。五个动作，没有第六个：
+//   identity    造一把私钥（只造一次）
+//   seal        把某个厂商的 key 封进 api_keys 块（明文从 stdin 进）
+//   list        看封了哪些厂商（不解密）
+//   vendors     看注册了哪些厂商、各用哪种请求形状
+//   call        读 message 文件，发出去，拿回文本
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createSealedStore, redact } from "../api-keys.ts";
+import { findVendor, VENDORS } from "../catalog.ts";
 import { createRegistry } from "../gate.ts";
-import {
-	callModel,
-	MODEL_CALL_CONTRACT,
-	readMessage,
-} from "../model-call.ts";
+import { callModel, MODEL_CALL_CONTRACT, readMessage } from "../model-call.ts";
 import { fingerprint, identityFromPem, newIdentity } from "../secrets.ts";
 
 const DEFAULT_IDENTITY = "secrets/identity.pem";
@@ -22,19 +20,15 @@ const DEFAULT_KEYS = "secrets/api_keys.json";
 
 const USAGE = `用法:
   node packages/core/src/bin/call.ts identity [--identity ${DEFAULT_IDENTITY}]
-  node packages/core/src/bin/call.ts seal --provider <名> [--model <模型>] [--base-url <url>] [--key-env 变量名]
+  node packages/core/src/bin/call.ts seal --provider <厂商> [--model <模型>] [--base-url <url>] [--key-env 变量名]
   node packages/core/src/bin/call.ts list
-  node packages/core/src/bin/call.ts call --message <文件> [--provider <名>] [--model <模型>] [--base-url <url>] [--json]
+  node packages/core/src/bin/call.ts vendors
+  node packages/core/src/bin/call.ts call --message <文件> [--provider <厂商>] [--model <模型>] [--system <文本>] [--max-tokens N] [--json]
 
 key 默认从 stdin 读：echo $KEY | node packages/core/src/bin/call.ts seal --provider deepseek
 不放在命令行参数里：命令行会进进程表和 shell 历史。`;
 
-interface Paths {
-	identityPath: string;
-	keysPath: string;
-}
-
-function pathsFrom(values: { identity?: string; keys?: string }): Paths {
+function pathsFrom(values: { identity?: string; keys?: string }): { identityPath: string; keysPath: string } {
 	return {
 		identityPath: resolve(values.identity ?? DEFAULT_IDENTITY),
 		keysPath: resolve(values.keys ?? DEFAULT_KEYS),
@@ -55,6 +49,8 @@ async function main(argv: readonly string[]): Promise<number> {
 			return cmdSeal(rest);
 		case "list":
 			return cmdList(rest);
+		case "vendors":
+			return cmdVendors();
 		case "call":
 			return cmdCall(rest);
 		default:
@@ -121,12 +117,18 @@ async function cmdSeal(argv: readonly string[]): Promise<number> {
 		return 1;
 	}
 
+	const vendor = findVendor(provider);
 	await store.sealCredential(
 		provider,
 		{ type: "api_key", key: secret },
-		{ model: values.model, baseUrl: values["base-url"] },
+		{ model: values.model ?? vendor?.defaultModel, baseUrl: values["base-url"] },
 	);
-	console.log(`${paths.keysPath} 已写入 ${provider}（${redact(secret)}）`);
+
+	const shape = vendor === undefined ? "未知厂商（仍需 --base-url + --model）" : `${vendor.wire} @ ${values["base-url"] ?? vendor.baseUrl}`;
+	console.log(`${paths.keysPath} 已写入 ${provider}（${redact(secret)}，${shape}）`);
+	if (vendor?.env[0] !== undefined) {
+		console.error(`提示：${vendor.name} 通常用环境变量 ${vendor.env.join(" / ")}。`);
+	}
 	return 0;
 }
 
@@ -148,13 +150,22 @@ function cmdList(argv: readonly string[]): number {
 	} else {
 		for (const provider of providers) {
 			const entry = store.entry(provider)!;
-			console.log(`${provider}\t${entry.model ?? "(未指定模型)"}\t${entry.base_url ?? "(内置端点)"}`);
+			const wire = findVendor(provider)?.wire ?? "?";
+			console.log(`${provider}\t${wire}\t${entry.model ?? "(未指定模型)"}\t${entry.base_url ?? "(内置端点)"}`);
 		}
 	}
 
 	if (existsSync(paths.identityPath)) {
 		const identity = identityFromPem(readFileSync(paths.identityPath, "utf8"));
 		console.log(`\n私钥 ${paths.identityPath} 指纹 ${fingerprint(identity)}`);
+	}
+	return 0;
+}
+
+function cmdVendors(): number {
+	for (const vendor of VENDORS) {
+		const hints = vendor.hints === undefined ? "" : `\t${vendor.hints.join(", ")}`;
+		console.log(`${vendor.id}\t${vendor.wire}\t${vendor.baseUrl}${hints}`);
 	}
 	return 0;
 }
@@ -166,6 +177,8 @@ async function cmdCall(argv: readonly string[]): Promise<number> {
 			message: { type: "string" },
 			provider: { type: "string" },
 			model: { type: "string" },
+			system: { type: "string" },
+			"max-tokens": { type: "string" },
 			"base-url": { type: "string" },
 			identity: { type: "string" },
 			keys: { type: "string" },
@@ -201,36 +214,47 @@ async function cmdCall(argv: readonly string[]): Promise<number> {
 	const providers = store.providers();
 	const provider = values.provider ?? (providers.length === 1 ? providers[0]! : undefined);
 	if (provider === undefined) {
-		console.error(`有多个 provider，要用 --provider 选一个：${providers.join(", ")}`);
+		console.error(`有多个厂商，要用 --provider 选一个：${providers.join(", ")}`);
 		return 2;
 	}
 
 	const entry = store.entry(provider);
-	const modelId = values.model ?? entry?.model;
-	if (modelId === undefined) {
-		console.error(`${provider} 在 api_keys 块里没有记录模型，用 --model 指定。`);
-		return 2;
-	}
+	const vendor = findVendor(provider) ?? {
+		// 未注册的厂商也放行，但必须自己带 base-url 和 model：我们猜不出它说什么形状。
+		id: provider,
+		name: provider,
+		wire: "openai-chat" as const,
+		baseUrl: values["base-url"] ?? "",
+		env: [],
+	};
 
-	const reply = await callModel(store, {
-		provider,
-		modelId,
+	const reply = await callModel({
+		vendor,
+		apiKey: await readKey(store, provider),
+		modelId: values.model ?? entry?.model,
 		message: readMessage(resolve(values.message)),
+		system: values.system,
+		maxTokens: values["max-tokens"] === undefined ? undefined : Number(values["max-tokens"]),
 		baseUrl: values["base-url"] ?? entry?.base_url,
 	});
 
 	if (values.json) {
-		console.log(JSON.stringify(reply, null, "\t"));
+		console.log(JSON.stringify({ ...reply, raw: undefined }, null, "\t"));
 	} else {
 		process.stdout.write(`${reply.text}\n`);
-		const usage = reply.usage as { input?: number; output?: number; totalTokens?: number } | null;
-		const tokens =
-			usage === null
-				? ""
-				: ` ${usage.input ?? "?"}→${usage.output ?? "?"} tok`;
-		console.error(`\n[${reply.provider}/${reply.model} ${reply.stopReason}${tokens}]`);
+		console.error(
+			`\n[${reply.vendor}/${reply.wire}/${reply.model} ${reply.stopReason} ${reply.usage.input}→${reply.usage.output} tok]`,
+		);
 	}
 	return 0;
+}
+
+async function readKey(store: ReturnType<typeof createSealedStore>, provider: string): Promise<string> {
+	const credential = await store.read(provider);
+	if (credential?.type !== "api_key" || credential.key === undefined) {
+		throw new Error(`${provider} 的信封里没有 api_key`);
+	}
+	return credential.key;
 }
 
 async function readStdin(): Promise<string> {
