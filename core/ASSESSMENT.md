@@ -6,26 +6,26 @@
 
 ## 1. 手上有什么
 
-15 个 Go 包，生产 11,838 行，测试 9,762 行，343 个测试，12 个包有测试。
-前端 8 个 JS（4,264 行）+ 4 个 CSS（1,146 行），无框架、无构建、无 npm。
+15 个 Go 包，生产 12,783 行，测试 10,654 行，343 个测试，12 个包有测试。
+前端 8 个 JS（4,724 行）+ 4 个 CSS（1,232 行），无框架、无构建、无 npm。
 
 | 包 | 生产 | 测试 | 是什么 |
 |---|---:|---:|---|
-| `world` | 2,615 | 2,906 | 路径、对象库、Op 与逆元、链、快照、指纹 |
-| `bash` | 3,272 | 1,449 | 解析 → 原子 → 执行；含 read 动词 |
-| `llm` | 1,107 | 521 | 四家协议的编解码与流式 |
-| `host` | 855 | 865 | HTTP 读 API + `/api/sync` + SSE |
-| `store` | 753 | 845 | 会话/消息（SQLite 或 Postgres） |
-| `agent` | 617 | 419 | 模型 → 工具 → 模型的循环 |
-| `auth` | 563 | 908 | 权限衰减代数（**零消费者**） |
-| `cmd/msg` | 486 | 181 | 模型进程入口 |
-| `fsman` | 459 | 1,074 | 写票号 + 读写锁 + 调 bash 执行 |
-| `cmd/seed` | 343 | 0 | 造数据 |
-| `hlc` | 317 | 438 | 混合逻辑时钟（**零消费者**） |
-| `cmd/msglog` | 256 | 92 | 日志查询 |
-| `cmd/undo` | 98 | 64 | 撤销（第三个门） |
-| `cmd/hostd` | 88 | 0 | 服务入口 |
-| `web` | 9 | 0 | `//go:embed` |
+| `world` | 2,803 | 3,097 | 路径、对象库、Op 与逆元、链、快照、指纹 |
+| `bash` | 3,503 | 1,573 | 解析 → 原子 → 执行；含 read 动词 |
+| `llm` | 1,204 | 579 | 四家协议的编解码与流式 |
+| `host` | 940 | 950 | HTTP 读 API + `/api/sync` + SSE |
+| `store` | 826 | 975 | 会话/消息（SQLite 或 Postgres） |
+| `agent` | 674 | 465 | 模型 → 工具 → 模型的循环 |
+| `auth` | 594 | 984 | 权限衰减代数（**零消费者**） |
+| `cmd/msg` | 520 | 194 | 模型进程入口 |
+| `fsman` | 502 | 1,180 | 写票号 + 读写锁 + 调 bash 执行 |
+| `cmd/seed` | 377 | 0 | 造数据 |
+| `hlc` | 347 | 486 | 混合逻辑时钟（**零消费者**） |
+| `cmd/msglog` | 277 | 99 | 日志查询 |
+| `cmd/undo` | 106 | 72 | 撤销（第三个门） |
+| `cmd/hostd` | 99 | 0 | 服务入口 |
+| `web` | 11 | 0 | `//go:embed` |
 
 **直接依赖只有两个**：`jackc/pgx/v5`（`store/postgres.go`）、`modernc.org/sqlite`
 （`store/sqlite.go`）。其余全是这两家的传递依赖。
@@ -34,7 +34,7 @@
 按 D5 已删除，`go.sum` 少了 334 行。）
 
 **没有消费者的代码**：`auth`（A1–A6 的目标是权限只能减，但生产代码零 import）、
-`hlc`（零 import）。两者共 880 行生产代码、1,346 行测试。它们不是错的，是没有门。
+`hlc`（零 import）。两者共 941 行生产代码、1,470 行测试。它们不是错的，是没有门。
 
 **每个新文件要有头注释**这条规矩现在基本成立：15 个包都有 package doc；46 个生产
 文件里 27 个把文件注释写在 `package` 之后（`world/doc.go`、`bash/run.go` 都是这个
@@ -77,9 +77,9 @@
 
 | 面 | 起点抽象 | 代码 | 数据源 | 缺什么 |
 |---|---|---|---|---|
-| Edit | File | `views/edit.js` 721 + `edit.css` 264 | `GET /api/files`、`/api/file`、`/api/chain` | 不能保存（按钮 `aria-disabled` + `data-unwired`，`edit.js:263-267`）；diff 在前端算 |
-| Brief | Session | `views/brief.js` 1,174 + `brief.css` 395 | `GET /api/sessions`、`/api/sessions/{id}`、`/api/events` | 不能发起（`brief.js:269`）；没有审批；没有子代理；`running` 恒为 `false`（`host.go:253`，`host_test.go:117` 还断言了这一点） |
-| Assay | Context | `views/assay.js` 566 + `assay-model.js` 360 + `assay.css` 180 | `GET /api/chain`、`/api/sessions/{id}` | **做的是执行图/时间线**：按新定义那是 Brief 的活动历史。Context 本身没有载体 |
+| Edit | File | `views/edit.js` 797 + `edit.css` 279 | `GET /api/files`、`/api/file`、`/api/chain` | 不能保存（按钮 `aria-disabled` + `data-unwired`，`edit.js:263-267`）；diff 在前端算 |
+| Brief | Session | `views/brief.js` 1,298 + `brief.css` 422 | `GET /api/sessions`、`/api/sessions/{id}`、`/api/events` | 不能发起（`brief.js:269`）；没有审批；没有子代理；`running` 恒为 `false`（`host.go:253`，`host_test.go:117` 还断言了这一点） |
+| Assay | Context | `views/assay.js` 625 + `assay-model.js` 392 + `assay.css` 192 | `GET /api/chain`、`/api/sessions/{id}` | **做的是执行图/时间线**：按 D1 那是 Brief 的。Context 本身没有载体 |
 | Experiment | 历史场景 | 无 | 无 | 没有记录每次调用的完整请求，无法回放 |
 
 Assay 缺载体这件事是硬的：`system` 是命令行 flag（`cmd/msg/main.go:36`），
