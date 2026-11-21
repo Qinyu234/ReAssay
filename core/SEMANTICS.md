@@ -136,6 +136,8 @@ P = ⊥  ⇒  undo(s, Σ) ≈ Σ₀
 | `sed -i s/A/B/ p` | `fs.sed_subst` | {p} | `S`: `fs.sed_restore{pre,post,anchor,hint}` | p 可读；行地址有效 |
 | `sed -i Nd p` | `fs.sed_delete` | {p} | `S`: 行块还原 | 同上 |
 | `sed -i Na/i/c` | `fs.sed_insert` / `sed_subst` | {p} | `S`: 行块还原 | 同上 |
+| —（内部：外部改动） | `fs.splice` | {p} | `S`: `fs.splice_restore` | p 可读；`Off+Drop ≤ len`；插入段非空 |
+| —（内部：外部改动） | `fs.splice_restore` | {p} | `S`: `fs.splice` | `post` 在文件里可定位 |
 
 七条要单独说的：
 
@@ -278,7 +280,7 @@ shell 的局部改动。
 ```
 ⟦ext⟧ : 黑盒
 δ(ext) = diff(快照(Σ前), 快照(Σ后))
-ι = 逐文件：新增 → rm；修改 → redirect 旧内容；删除 → 从 H 取回
+ι = 逐文件，见 4.7
 ```
 
 **这一条不是定理，是公理：**
@@ -288,6 +290,37 @@ shell 的局部改动。
 它的前提是「快照覆盖整个世界」：世界文件数 ≤ 5000，且程序只写世界内的路径。两条前提任一被打破，`F` 就不成立，而**我们无法发现**——除了那道 5000 的硬闸。
 
 想把它变成定理，只有一条路：把程序关进沙箱，然后证沙箱的帧。那是另一门学问，这里明确记为 `assumed`。
+
+### 4.7 外部改动的下限化
+
+外部程序跑完之后，`MergeExternal` 拿「改动前快照」「改动后快照」两张图，产出
+**有序的指令对**。它不重放：世界此刻已经是后像。一次外部改动整体是一条链记录、
+一个 `group`，所以撤销一次 formatter / IDE 重构天然就是一个撤销单元。
+
+顺序是固定的：
+
+1. **改名**：前快照里被删的 R 与后快照里新增的 A digest 相同 → `fs.mv R A`，
+   逆元 `fs.mv A R`。按 R 排序、一对一路径贪心。
+2. **修改**：两边都有、digest 不同。公共前缀/后缀裁出最小差异窗口
+   `[off, off+drop)` 与插入段 `insert`；正元是 `fs.splice{path,off,drop,content}`，
+   逆元是 `fs.splice_restore{pre,post,off,hint}`。整文件都变了就是一条覆盖全文件的
+   切片——没有「差异太大就退回重写」这个分支。
+3. **新增**：`fs.redirect`，逆元 `fs.unlink`。
+4. **删除**：先把前像写回去，再走 `fs.rm`（字节搬进 H），逆元 `fs.rm_undo`；
+   同一类内部按路径深度倒序，深的先删。
+
+**插入段必须非空。** `fs.splice_restore` 靠 `post` 的内容定位，空插入没有可定位的
+东西。纯删除本来 `insert` 为空，于是借一个邻居字节：`off > 0` 时左扩一字节
+（`off--, drop++, insert = 前像的那一字节`）；`off == 0` 时右扩一字节
+（`drop++, insert = 后像的第一字节`）；文件被删空、右边也借不到时退回整文件
+`fs.redirect`。
+
+**歧义即拒。** 还原时 `post` 恰在 `off`、或按 `hint` 唯一命中才用它；同一段字节
+出现多处且 hint 对不上 → 报错；一处都没有 → 「这段字节已经不在文件里」。这条和
+`fs.sed_restore` 是同一条原则（4.2 ②），区别只是锚从「行块」下沉到「字节窗口」。
+
+**不处理的东西**：目录改名（目录不进 `S`）、权限位与时间戳（不在状态里）、
+符号链接（世界本来就有护栏，跑完发现新链接即拒绝记账）。
 
 ---
 
@@ -338,7 +371,7 @@ a ; b  ~  b' ; a'
 | 层 | 载体 | 谁保证 |
 |---|---|---|
 | 词表 | `go/bash/vocab.go` | `TestVocabularyIsDocumented` 核对本文件 |
-| 12 个 `Op` | `go/world/instruction.go` 的 `Kind` 常量 | 同上 |
+| 15 个 `Op` | `go/world/instruction.go` 的 `Kind` 常量 | 同上 |
 | `T2`/`T3` 的代数证明 | Dafny（`spec/*.dfy`） | 待建 |
 | `T3` 的运行时检查 | Go 测试：应用前后 diff 世界 | 待建 |
 | 并发顺序 | TLA+ / Porcupine | 待建 |

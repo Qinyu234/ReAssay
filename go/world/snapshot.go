@@ -9,6 +9,7 @@ package world
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // Snapshot 是一次世界快照。
@@ -87,31 +88,92 @@ func (w *World) PriorBytes(snapshot *Snapshot, path string) ([]byte, bool, error
 
 // MergeExternal 把一次外部程序造成的改动补成指令对。
 //
-// 世界此刻已经是「跑完之后」的样子，所以这里只补记录、不重放：
-//   - 新增/修改：前向是一条写指令，逆元是前像（新增则逆元是 unlink）
-//   - 删除：先把前像写回去，再走正常的 rm（字节搬进隐藏集），逆元自然成立
+// 世界此刻已经是「跑完之后」的样子，所以这里只补记录、不重放。记录顺序
+// 固定：改名 → 修改 → 新增 → 删除；同类内部按路径排序（删除深的先走），
+// 同样的输入永远得到同样的序列。
 func (w *World) MergeExternal(before *Snapshot, after *Snapshot) ([]Pair, error) {
 	diff := Compare(before, after)
 	pairs := make([]Pair, 0, len(diff.Added)+len(diff.Changed)+len(diff.Removed))
 
-	for _, path := range append(append([]string{}, diff.Added...), diff.Changed...) {
+	// 1. 改名：前快照里被删的、后快照里新增的，摘要相同就是同一份字节换了名字。
+	renamed := make(map[string]bool, len(diff.Removed))
+	usedAdded := make(map[string]bool, len(diff.Added))
+	for _, removed := range diff.Removed {
+		for _, added := range diff.Added {
+			if usedAdded[added] || before.Files[removed] != after.Files[added] {
+				continue
+			}
+			usedAdded[added] = true
+			renamed[removed] = true
+			pairs = append(pairs, Pair{
+				Forward: Op{Kind: KindMv, Src: removed, Dst: added},
+				Inverse: Op{Kind: KindMv, Src: added, Dst: removed},
+			})
+			break
+		}
+	}
+
+	// 2. 修改：裁出最小差异窗口。逆元必须按前像算：世界此刻是后像。
+	for _, path := range diff.Changed {
+		prior, ok, err := w.PriorBytes(before, path)
+		if err != nil {
+			return pairs, err
+		}
+		if !ok {
+			return pairs, fmt.Errorf("外部程序改过 %s，但跑之前的快照里没有它的字节，拒绝记账", path)
+		}
 		content, err := w.ReadBytes(path)
 		if err != nil {
 			return pairs, fmt.Errorf("外部程序改过 %s，但读不到它，拒绝记账：%w", path, err)
 		}
-		inverse := Op{Kind: KindUnlink, Path: path}
-		if prior, ok, err := w.PriorBytes(before, path); err != nil {
-			return pairs, err
-		} else if ok {
-			inverse = Op{Kind: KindRedirect, Path: path, Content: prior}
+		off, drop, insert, ok := minimalSplice(prior, content)
+		if !ok {
+			// 文件被删空：纯删除连一个邻居字节都借不到，只剩整文件重写。
+			pairs = append(pairs, Pair{
+				Forward: Op{Kind: KindRedirect, Path: path, Content: content},
+				Inverse: Op{Kind: KindRedirect, Path: path, Content: prior},
+			})
+			continue
+		}
+		forward := Op{Kind: KindSplice, Path: path, Off: off, Drop: drop, Content: insert}
+		inverse, err := forward.inverseSplice(prior)
+		if err != nil {
+			return pairs, fmt.Errorf("外部程序改过 %s，但算不出可定位的逆元，拒绝记账：%w", path, err)
+		}
+		pairs = append(pairs, Pair{Forward: forward, Inverse: inverse})
+	}
+
+	// 3. 新增：整文件写，逆元是 unlink（前像本来不存在）。
+	for _, path := range diff.Added {
+		if usedAdded[path] {
+			continue
+		}
+		content, err := w.ReadBytes(path)
+		if err != nil {
+			return pairs, fmt.Errorf("外部程序新建了 %s，但读不到它，拒绝记账：%w", path, err)
 		}
 		pairs = append(pairs, Pair{
 			Forward: Op{Kind: KindRedirect, Path: path, Content: content},
-			Inverse: inverse,
+			Inverse: Op{Kind: KindUnlink, Path: path},
 		})
 	}
 
+	// 4. 删除：先把前像写回去，再走正常的 rm（字节搬进隐藏集）。
+	removed := make([]string, 0, len(diff.Removed))
 	for _, path := range diff.Removed {
+		if !renamed[path] {
+			removed = append(removed, path)
+		}
+	}
+	// 删除按路径深度倒序（深的先删），同深度按路径排序：顺序固定、可复现。
+	sort.Slice(removed, func(i, j int) bool {
+		di, dj := strings.Count(removed[i], "/"), strings.Count(removed[j], "/")
+		if di != dj {
+			return di > dj
+		}
+		return removed[i] < removed[j]
+	})
+	for _, path := range removed {
 		prior, ok, err := w.PriorBytes(before, path)
 		if err != nil {
 			return pairs, err
@@ -130,6 +192,37 @@ func (w *World) MergeExternal(before *Snapshot, after *Snapshot) ([]Pair, error)
 		pairs = append(pairs, pair)
 	}
 	return pairs, nil
+}
+
+// minimalSplice 用公共前缀/后缀裁出 prior→content 的最小差异窗口，并保证
+// 插入段非空。
+//
+// 空插入没有可定位的逆元，所以纯删除要借一个邻居字节：优先往左扩
+// （off--, drop++，插入前像的那一字节）；off 已经在 0 就往右扩
+// （drop++，插入后像的第一字节）。文件被删空时两边都借不到，ok=false，
+// 调用方退回整文件写。
+func minimalSplice(prior, content []byte) (off, drop uint64, insert []byte, ok bool) {
+	prefix := 0
+	for prefix < len(prior) && prefix < len(content) && prior[prefix] == content[prefix] {
+		prefix++
+	}
+	suffix := 0
+	for suffix < len(prior)-prefix && suffix < len(content)-prefix &&
+		prior[len(prior)-1-suffix] == content[len(content)-1-suffix] {
+		suffix++
+	}
+	drop = uint64(len(prior) - prefix - suffix)
+	insert = content[prefix : len(content)-suffix]
+	if len(insert) > 0 {
+		return uint64(prefix), drop, insert, true
+	}
+	if prefix > 0 {
+		return uint64(prefix - 1), drop + 1, prior[prefix-1 : prefix], true
+	}
+	if len(prior) > int(drop) {
+		return 0, drop + 1, content[:1], true
+	}
+	return 0, 0, nil, false
 }
 
 // applyOpPair 先算逆元再应用。

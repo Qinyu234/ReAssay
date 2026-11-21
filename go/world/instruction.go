@@ -25,8 +25,12 @@ const (
 	KindSedInsert      Kind = "fs.sed_insert"
 	KindSedDelete      Kind = "fs.sed_delete"
 	KindSedRestore     Kind = "fs.sed_restore"
-	KindRm             Kind = "fs.rm"
-	KindRmUndo         Kind = "fs.rm_undo"
+	// KindSplice 是字节级的定点替换：把 [Off, Off+Drop) 换成 Content。
+	// sed 那一族依赖 UTF-8 与行结构，二进制文件、无末尾换行都表达不了。
+	KindSplice        Kind = "fs.splice"
+	KindSpliceRestore Kind = "fs.splice_restore"
+	KindRm            Kind = "fs.rm"
+	KindRmUndo        Kind = "fs.rm_undo"
 	// KindUnlink 是真删除：不搬进隐藏集，字节就此消失。
 	//
 	// 它只当「创建型写的逆元」用（`echo > p` 而 p 原本不存在时）。用
@@ -46,6 +50,7 @@ func Kinds() []Kind {
 	return []Kind{
 		KindRedirect, KindRedirectAppend,
 		KindSedSubst, KindSedInsert, KindSedDelete, KindSedRestore,
+		KindSplice, KindSpliceRestore,
 		KindRm, KindRmUndo, KindUnlink, KindCp, KindMv, KindMkdir, KindRmdir,
 	}
 }
@@ -65,14 +70,17 @@ var ErrUnverifiedRmUndo = errors.New("rm_undo has no recorded pre-image digest")
 
 // Op 是一条指令。字段按 Kind 取用；Content/Pre/Post/Anchor 在 JSON 里是 base64。
 type Op struct {
-	Kind    Kind   `json:"kind"`
-	Path    string `json:"path,omitempty"`
-	Src     string `json:"src,omitempty"`
-	Dst     string `json:"dst,omitempty"`
-	From    uint64 `json:"from,omitempty"`
-	To      uint64 `json:"to,omitempty"`
-	After   uint64 `json:"after,omitempty"`
-	Hint    uint64 `json:"hint,omitempty"`
+	Kind  Kind   `json:"kind"`
+	Path  string `json:"path,omitempty"`
+	Src   string `json:"src,omitempty"`
+	Dst   string `json:"dst,omitempty"`
+	From  uint64 `json:"from,omitempty"`
+	To    uint64 `json:"to,omitempty"`
+	After uint64 `json:"after,omitempty"`
+	Hint  uint64 `json:"hint,omitempty"`
+	// Off / Drop 是 splice 的字节窗口：0 起偏移、要删掉的字节数。
+	Off     uint64 `json:"off,omitempty"`
+	Drop    uint64 `json:"drop,omitempty"`
 	Content []byte `json:"content,omitempty"`
 	Pre     []byte `json:"pre,omitempty"`
 	Post    []byte `json:"post,omitempty"`
@@ -132,6 +140,26 @@ func (o Op) Apply(w *World) error {
 		next, err := RestoreBytes(prior, o.Pre, o.Post, o.Anchor, o.Hint)
 		if err != nil {
 			return err
+		}
+		return w.WriteBytes(o.Path, next)
+	case KindSplice:
+		prior, err := w.ReadBytes(o.Path)
+		if err != nil {
+			return err
+		}
+		next, err := spliceBytes(prior, o.Off, o.Drop, o.Content)
+		if err != nil {
+			return fmt.Errorf("splice %s：%w", o.Path, err)
+		}
+		return w.WriteBytes(o.Path, next)
+	case KindSpliceRestore:
+		prior, err := w.ReadBytes(o.Path)
+		if err != nil {
+			return err
+		}
+		next, err := restoreSplice(prior, o.Pre, o.Post, o.Off, o.Hint)
+		if err != nil {
+			return fmt.Errorf("splice_restore %s：%w", o.Path, err)
 		}
 		return w.WriteBytes(o.Path, next)
 	case KindRm:
@@ -207,6 +235,18 @@ func (o Op) Inverse(w *World) (Op, error) {
 		return restoreAfterDelete(w, o.Path, o.From, o.To)
 	case KindSedRestore:
 		return restoreOfRestore(w, o)
+	case KindSplice:
+		prior, err := w.ReadBytes(o.Path)
+		if err != nil {
+			return Op{}, err
+		}
+		return o.inverseSplice(prior)
+	case KindSpliceRestore:
+		prior, err := w.ReadBytes(o.Path)
+		if err != nil {
+			return Op{}, err
+		}
+		return o.inverseSpliceRestore(prior)
 	case KindRm:
 		content, err := w.ReadBytes(o.Path)
 		if err != nil {
@@ -367,6 +407,111 @@ func restoreOfRestore(w *World, o Op) (Op, error) {
 		// 这条 Restore 是替换：撤销它就是把两块再对调。
 		return Op{Kind: KindSedRestore, Path: o.Path, Pre: o.Post, Post: o.Pre, Hint: hint}, nil
 	}
+}
+
+// spliceBytes 把 prior 的 [off, off+drop) 换成 content。
+//
+// off/drop 来自链，可能是外部输入：越界一律拒绝，不截断到文件末尾。
+func spliceBytes(prior []byte, off, drop uint64, content []byte) ([]byte, error) {
+	size := uint64(len(prior))
+	if off > size || drop > size-off {
+		return nil, fmt.Errorf("切片 [%d,%d) 越界：前像只有 %d 字节", off, off+drop, size)
+	}
+	next := make([]byte, 0, len(prior)-int(drop)+len(content))
+	next = append(next, prior[:off]...)
+	next = append(next, content...)
+	next = append(next, prior[off+drop:]...)
+	return next, nil
+}
+
+// locateSplice 定位 Post 这段字节现在在哪（0 起）。
+//
+// 和 locateBlock 同一条原则：只认唯一的一处；多处相同只有 hint 能挑，
+// 挑不了就拒。Off 是记下来的位置，Post 恰好在 Off 时直接用它。
+func locateSplice(prior, post []byte, off, hint uint64) (int, error) {
+	if len(post) == 0 {
+		return 0, errors.New("这个还原没有可定位的字节")
+	}
+	if off <= uint64(len(prior)) && len(post) <= len(prior)-int(off) &&
+		bytes.Equal(prior[int(off):int(off)+len(post)], post) {
+		return int(off), nil
+	}
+	var starts []int
+	for start := 0; start+len(post) <= len(prior); start++ {
+		if bytes.Equal(prior[start:start+len(post)], post) {
+			starts = append(starts, start)
+		}
+	}
+	switch len(starts) {
+	case 0:
+		return 0, errors.New("这段字节已经不在文件里了")
+	case 1:
+		return starts[0], nil
+	default:
+		for _, at := range starts {
+			if uint64(at) == hint {
+				return at, nil
+			}
+		}
+		for _, at := range starts {
+			if uint64(at) == off {
+				return at, nil
+			}
+		}
+		return 0, fmt.Errorf("这段字节在文件里有 %d 处，hint=%d 也对不上，拒绝猜", len(starts), hint)
+	}
+}
+
+// restoreSplice 把还在原处的 post 换回 pre。
+func restoreSplice(prior, pre, post []byte, off, hint uint64) ([]byte, error) {
+	at, err := locateSplice(prior, post, off, hint)
+	if err != nil {
+		return nil, err
+	}
+	next := make([]byte, 0, len(prior)-len(post)+len(pre))
+	next = append(next, prior[:at]...)
+	next = append(next, pre...)
+	next = append(next, prior[at+len(post):]...)
+	return next, nil
+}
+
+// inverseSplice 以 prior 为前像算 splice 的逆元。
+//
+// MergeExternal 里世界已经是后像，不能直接走 Inverse（它读的是世界现状，
+// 会在同一位置取到后像的字节）；两条路共用这一份算法，免得语义分家。
+func (o Op) inverseSplice(prior []byte) (Op, error) {
+	size := uint64(len(prior))
+	if o.Off > size || o.Drop > size-o.Off {
+		return Op{}, fmt.Errorf("切片 [%d,%d) 越界：前像只有 %d 字节", o.Off, o.Off+o.Drop, size)
+	}
+	removed := append([]byte(nil), prior[o.Off:o.Off+o.Drop]...)
+	if len(o.Content) == 0 {
+		// 空插入没有内容可锚定，撤销时不知道该把 removed 放回哪。
+		return Op{}, errors.New("插入段为空，无法用内容定位逆元；调用方必须把左右邻居字节一起算进切片")
+	}
+	return Op{
+		Kind: KindSpliceRestore,
+		Path: o.Path,
+		Pre:  removed,
+		Post: append([]byte(nil), o.Content...),
+		Off:  o.Off,
+		Hint: o.Off,
+	}, nil
+}
+
+// inverseSpliceRestore 撤销一次字节还原：把 pre 与 post 对调，位置按内容重算。
+func (o Op) inverseSpliceRestore(prior []byte) (Op, error) {
+	at, err := locateSplice(prior, o.Post, o.Off, o.Hint)
+	if err != nil {
+		return Op{}, err
+	}
+	return Op{
+		Kind:    KindSplice,
+		Path:    o.Path,
+		Off:     uint64(at),
+		Drop:    uint64(len(o.Post)),
+		Content: append([]byte(nil), o.Pre...),
+	}, nil
 }
 
 // verifyPreImage 核对取到的字节是不是链上记的那一份。
