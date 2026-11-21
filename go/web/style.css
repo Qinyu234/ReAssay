@@ -5,8 +5,12 @@
 
   --bg: #14161a;
   --surface: #1a1d22;
+  /* --line 只做「比 surface 高一层」的填充（选中底、未接线控件），不画框。 */
   --line: #2a2e35;
+  /* --line-strong 只剩两个用途：Active 的 2px 灰条、滚动条。 */
   --line-strong: #6a6f76;
+  /* 唯一允许的分隔：1px 手影，不是边框。框一律不要。 */
+  --hairline: rgba(255, 255, 255, 0.045);
 
   --text-weak: #808690;
   --text: #9aa0a6;
@@ -123,15 +127,15 @@ button, input, textarea, .tree-row, .code-line {
   align-items: center;
   gap: 10px;
   padding: 0 10px;
-  border-bottom: 1px solid var(--line);
+  box-shadow: inset 0 -1px 0 var(--hairline);
   background: var(--bg);
   min-width: 0;
 }
 
+/* 标记只是标记：没有方块、没有描边。 */
 .brand {
   width: 21px; height: 21px; flex: 0 0 21px;
   display: grid; place-items: center;
-  border: 1px solid var(--line);
   color: var(--text-strong);
   font: 9px var(--mono);
   letter-spacing: .04em;
@@ -203,8 +207,7 @@ button, input, textarea, .tree-row, .code-line {
   align-items: center;
   gap: 6px;
   padding: 0 8px;
-  border: 1px solid var(--line-strong);
-  background: transparent;
+  background: var(--surface);
   color: var(--text-weak);
   font: 10px var(--mono);
   white-space: nowrap;
@@ -213,7 +216,7 @@ button, input, textarea, .tree-row, .code-line {
 .top-btn:disabled { cursor: not-allowed; color: var(--text-disabled); }
 .top-btn[aria-disabled="true"] kbd,
 .top-btn:disabled kbd { color: var(--text-disabled); }
-.top-btn:hover { border-color: var(--text); }
+.top-btn:hover { background: var(--line); color: var(--text); }
 
 .unwired { font: 9px var(--mono); color: var(--text-weak); }
 
@@ -221,25 +224,23 @@ button, input, textarea, .tree-row, .code-line {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  border: 1px solid var(--line-strong);
-  background: transparent;
+  background: var(--surface);
 }
 .seg button {
   height: 24px;
   padding: 0 8px;
   border: 0;
-  border-bottom: 1px solid transparent;
   background: transparent;
   color: var(--text-weak);
   font: 9px var(--mono);
   white-space: nowrap;
 }
 .seg button:hover { color: var(--text); }
-/* Active：灰 + 竖条 + 字重 500，不着色。 */
+/* Active：填一层灰 + 字重 500，不着色，也不加下划线。 */
 .seg button[aria-selected="true"],
 .seg button[aria-pressed="true"] {
+  background: var(--line);
   color: var(--text-strong);
-  border-bottom-color: var(--line-strong);
   font-weight: 500;
 }
 .density button { padding: 0 7px; }
@@ -272,9 +273,11 @@ button, input, textarea, .tree-row, .code-line {
   flex-direction: column;
   overflow: hidden;
 }
-.left { background: var(--surface); border-right: 1px solid var(--line); }
+/* 三栏只靠明度分层：两侧是 chrome（surface），中间是画布（bg）。
+   没有竖线——竖线也是线。 */
+.left { background: var(--surface); }
 .center { background: var(--bg); }
-.right { background: var(--bg); border-left: 1px solid var(--line); }
+.right { background: var(--surface); }
 
 .pane-head {
   flex: 0 0 36px;
@@ -283,7 +286,7 @@ button, input, textarea, .tree-row, .code-line {
   align-items: center;
   gap: 6px;
   padding: 0 10px;
-  border-bottom: 1px solid var(--line);
+  box-shadow: inset 0 -1px 0 var(--hairline);
 }
 .pane-title {
   flex: 0 0 auto;

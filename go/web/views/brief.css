@@ -104,7 +104,6 @@
 
 .msg-user {
   padding: 8px 10px;
-  border: 1px solid var(--line);
   background: var(--surface);
 }
 
@@ -181,7 +180,6 @@
 
 /* TODO 停靠块：计数常驻，列表默认折叠。 */
 .todo-block {
-  border: 1px solid var(--line);
   background: var(--surface);
 }
 .todo-summary {
@@ -217,7 +215,7 @@
   margin: 0;
   padding: 2px 8px 8px 26px;
   list-style: none;
-  border-top: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 var(--hairline);
 }
 .todo-item {
   display: flex;
@@ -250,7 +248,7 @@
 .notice-label {
   flex: 0 0 auto;
   padding: 0 4px;
-  border: 1px solid var(--line);
+  background: var(--line);
   color: var(--text-weak);
   font: 9px var(--mono);
   letter-spacing: .04em;
@@ -266,15 +264,17 @@
 .brief-askbar {
   flex: 0 0 auto;
   padding: 8px 12px;
-  border-top: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 var(--hairline);
   background: var(--surface);
 }
 .brief-ask {
   width: 100%;
   height: 32px;
   padding: 0 9px;
-  border: 1px solid var(--line-strong);
+  border: 0;
   background: transparent;
+  /* 未接线而已，不是版面主角：只用 1px 手影框个位置，不拿实色糊一大块。 */
+  box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-disabled);
   font: 11px var(--mono);
   cursor: not-allowed;
@@ -293,10 +293,10 @@
   justify-content: space-between;
   gap: 10px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
+  box-shadow: inset 0 -1px 0 var(--hairline);
   font: 10px/17px var(--mono);
 }
-.metric-row:last-child { border-bottom: 0; }
+.metric-row:last-child { box-shadow: none; }
 .metric-label { color: var(--text-weak); }
 .metric-value {
   color: var(--text-strong);
@@ -343,13 +343,12 @@
   height: 22px;
   margin: 0 8px 8px;
   padding: 0 7px;
-  border: 1px solid var(--line-strong);
-  background: transparent;
+  background: var(--line);
   color: var(--text);
   font: 9px var(--mono);
   white-space: nowrap;
 }
-.fold-btn:hover { color: var(--text-strong); }
+.fold-btn:hover { background: var(--surface); color: var(--text-strong); }
 
 .result-preview {
   margin: 0;
@@ -380,7 +379,7 @@
   gap: 6px;
   margin: 8px;
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 0;
   border-left: 2px solid var(--critical);
   color: var(--critical);
   font: 10px var(--mono);

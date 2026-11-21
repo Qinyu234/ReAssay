@@ -710,88 +710,152 @@ async function checkV12() {
   );
 }
 
-// --- 自检：故意违规的四个节点 --------------------------------------------
+// --- V13 无框：不许用线把东西框起来 ---------------------------------------
 
-const SELFTEST_RULES = [
-  ["V6", "对比度 1.2 的文字"],
-  ["V12", "有 data-num 但没有 data-source"],
-  ["V5", "没有 title 的 data-unwired"],
-  ["V2", "第二个 problem 槽"],
+// 边框只允许两种形态：
+//   1. 2px 的单边条（Active 灰条 / Critical 红条——它们是强调形状，不是框）；
+//   2. 宽 1px、透明度 ≤ 0.15 的柔和分隔。
+// 三条边以上可见 ＝ 把内容装进盒子；1px 却用实色 ＝ 硬线。两者都红。
+// 分隔优先用 box-shadow 手影（var(--hairline)），那不是边框，不在这里管。
+const BORDER_SIDES = ["Top", "Right", "Bottom", "Left"];
+
+function visibleBorders(el) {
+  const style = getComputedStyle(el);
+  const found = [];
+  for (const side of BORDER_SIDES) {
+    const width = parseFloatPx(style[`border${side}Width`]);
+    if (width <= 0) continue;
+    const line = style[`border${side}Style`];
+    if (line === "none" || line === "hidden") continue;
+    const color = parseColor(style[`border${side}Color`]);
+    if (!color || color.a <= 0) continue;
+    found.push({ side, width, alpha: color.a });
+  }
+  return found;
+}
+
+async function checkV13() {
+  const frames = [];
+  const hard = [];
+  for (const el of scopedQuery("*")) {
+    if (!isVisible(el)) continue;
+    const sides = visibleBorders(el);
+    if (sides.length >= 3) {
+      frames.push(describe(el));
+      continue;
+    }
+    for (const side of sides) {
+      if (side.width < 2 && side.alpha > 0.15) {
+        hard.push(`${describe(el)} ${side.side} 边框 alpha=${side.alpha.toFixed(2)}`);
+        break;
+      }
+    }
+  }
+  const problems = [];
+  if (frames.length) {
+    problems.push(`${frames.length} 个元素被框住：${frames.slice(0, 3).join("、")}`);
+  }
+  if (hard.length) {
+    problems.push(`${hard.length} 条硬线：${hard.slice(0, 3).join("、")}`);
+  }
+  if (problems.length) throw new CheckFailure(problems.join("；"));
+}
+
+// --- 自检：故意违规的节点 ------------------------------------------------
+
+// 每个违规节点单独活在一个 fixture 里：own scope，互不干扰，加一条就多验一条。
+// expect 是必须出现在失败理由里的词——「抓到了但理由不对」也算自检不过，
+// 否则改坏了判据仍然显示 PASS。
+const SELFTEST_CASES = [
+  {
+    rule: "V6",
+    label: "对比度 1.2 的文字",
+    runner: checkV6,
+    html: '<div class="st-lowcontrast">自检：低对比度文字</div>',
+  },
+  {
+    rule: "V12",
+    label: "有 data-num 但没有 data-source",
+    runner: checkV12,
+    html: '<span data-num="42">42</span>',
+  },
+  {
+    rule: "V5",
+    label: "没有 title 的 data-unwired",
+    runner: checkV5,
+    html: '<button type="button" data-unwired="selftest">未接线</button>',
+  },
+  {
+    rule: "V2",
+    label: "第二个 problem 槽",
+    runner: checkV2,
+    html:
+      '<span data-focus-slot="problem" data-emphasis="critical">问题一</span>' +
+      '<span data-focus-slot="problem" data-emphasis="attention">问题二</span>',
+    expect: "problem 槽有 2 个",
+  },
+  {
+    rule: "V2·缺槽",
+    label: "只有 data-emphasis 漏写 data-focus-slot",
+    runner: checkV2,
+    html: '<span data-emphasis="critical">没有槽</span>',
+    expect: "缺 data-focus-slot",
+  },
+  {
+    rule: "V13",
+    label: "1px 实线把内容框住",
+    runner: checkV13,
+    html: '<div style="border:1px solid #6a6f76;padding:2px">框</div>',
+    expect: "被框住",
+  },
+  {
+    rule: "V13·硬线",
+    label: "单边 1px 实色分隔",
+    runner: checkV13,
+    html: '<div style="border-bottom:1px solid #6a6f76">线</div>',
+    expect: "硬线",
+  },
 ];
 
 async function runSelftest() {
-  const fixture = document.createElement("div");
-  fixture.id = "selftest-fixture";
-  fixture.setAttribute("data-selftest", "1");
-  // 绝对定位，脱离布局；自带不透明背景，给 V6 一个确定的底色。
-  fixture.style.cssText =
-    "position:absolute;left:0;top:0;width:260px;padding:4px;z-index:99999;" +
-    "background:#303030;color:#3a3a3a;font:13px/1.4 sans-serif;";
-  fixture.innerHTML = [
-    '<div class="st-lowcontrast">自检：低对比度文字</div>',
-    '<span data-num="42">42</span>',
-    '<button type="button" data-unwired="selftest">未接线</button>',
-    '<span data-focus-slot="problem" data-emphasis="critical">问题一</span>',
-    '<span data-focus-slot="problem" data-emphasis="attention">问题二</span>',
-  ].join("");
-
-  document.body.append(fixture);
-  await nextFrame();
-
   const outcomes = [];
-  const runners = { V2: checkV2, V5: checkV5, V6: checkV6, V12: checkV12 };
-  try {
-    for (const [rule, label] of SELFTEST_RULES) {
-      activeScope = fixture;
-      try {
-        await runners[rule]();
-        outcomes.push({ rule, label, caught: false, reason: "没有报 FAIL" });
-      } catch (err) {
-        if (err instanceof CheckFailure) {
-          outcomes.push({ rule, label, caught: true, reason: err.message });
-        } else {
-          outcomes.push({ rule, label, caught: false, reason: `检查器异常 ${err.message}` });
-        }
-      } finally {
-        activeScope = null;
-      }
-    }
-  } finally {
-    activeScope = null;
-    fixture.remove();
+  for (const selftestCase of SELFTEST_CASES) {
+    const fixture = document.createElement("div");
+    fixture.id = "selftest-fixture";
+    fixture.setAttribute("data-selftest", "1");
+    // 绝对定位，脱离布局；自带不透明背景，给对比度一个确定的底色。
+    fixture.style.cssText =
+      "position:absolute;left:0;top:0;width:260px;padding:4px;z-index:99999;" +
+      "background:#303030;color:#3a3a3a;font:13px/1.4 sans-serif;";
+    fixture.innerHTML = selftestCase.html;
+    document.body.append(fixture);
     await nextFrame();
-  }
 
-  // V2 的新洞单独反证一次：只打 data-emphasis、漏写 data-focus-slot。
-  const loose = document.createElement("div");
-  loose.setAttribute("data-selftest", "1");
-  loose.style.cssText =
-    "position:absolute;left:0;top:0;padding:4px;z-index:99999;background:#303030;color:#d4d8dd;";
-  loose.innerHTML = '<span data-emphasis="critical">没有槽</span>';
-  document.body.append(loose);
-  await nextFrame();
-  try {
-    activeScope = loose;
+    let caught = false;
+    let reason = "没有报 FAIL";
     try {
-      await checkV2();
-      outcomes.push({
-        rule: "V2·缺槽",
-        label: "只有 data-emphasis 漏写 data-focus-slot",
-        caught: false,
-        reason: "没有报 FAIL",
-      });
+      activeScope = fixture;
+      await selftestCase.runner();
     } catch (err) {
-      outcomes.push({
-        rule: "V2·缺槽",
-        label: "只有 data-emphasis 漏写 data-focus-slot",
-        caught: err instanceof CheckFailure,
-        reason: err.message,
-      });
+      if (!(err instanceof CheckFailure)) {
+        reason = `检查器异常 ${err.message}`;
+      } else if (selftestCase.expect && !err.message.includes(selftestCase.expect)) {
+        reason = `抓到了但理由不对（要含「${selftestCase.expect}」）：${err.message}`;
+      } else {
+        caught = true;
+        reason = err.message;
+      }
+    } finally {
+      activeScope = null;
+      fixture.remove();
+      await nextFrame();
     }
-  } finally {
-    activeScope = null;
-    loose.remove();
-    await nextFrame();
+    outcomes.push({
+      rule: selftestCase.rule,
+      label: selftestCase.label,
+      caught,
+      reason,
+    });
   }
 
   const missed = outcomes.filter((outcome) => !outcome.caught);
@@ -864,6 +928,7 @@ const CHECKS = [
   ["V10", "焦点可见", checkV10],
   ["V11", "切模式不丢状态", checkV11],
   ["V12", "数字都有出处", checkV12],
+  ["V13", "没有框、没有硬线", checkV13],
 ];
 
 async function runAll(options = {}) {
