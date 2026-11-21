@@ -373,6 +373,8 @@ export function mount(root, ctx) {
 
 `#edit` / `#brief` / `#assay` 三个模式，`?density=`、`?path=`、`?session=`、`?seq=` 其余。刷新之后位置不变，截图脚本因此可复现。
 
+`?tool=` 是 brief 的深链选区，**必须配 `?session=`**：工具调用的 id 本身不说明它属于哪个会话，所以缺 `session` 时按「当前会话里找」处理，找不到就不选。
+
 ### 7.7 验证
 
 每个模式用 `tools/shot.ps1` 在 1600×1000 与 1280×800 各截一张，肉眼检查三件事：不横向滚动、右栏宽度按模式生效、切换不闪。

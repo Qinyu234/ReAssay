@@ -193,6 +193,13 @@ function renderChain() {
 }
 
 function renderStream(connected) {
+  // 检查模式不连事件流，就别显示「断线」——那会让截图看起来像出了故障。
+  if (checking) {
+    streamMark.classList.remove("is-down");
+    streamWord.textContent = "检查";
+    streamMark.title = "检查模式（?check=1）不连事件流";
+    return;
+  }
   streamMark.classList.toggle("is-down", !connected);
   streamWord.textContent = connected ? "SSE" : "断线";
   streamMark.title = connected

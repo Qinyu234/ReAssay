@@ -1,16 +1,20 @@
-﻿# 跑界面不变量检查（core/GUI.md §8）：构建 hostd → 起服务 → 无头 Edge --dump-dom →
-# 从 #check-report 里抠 PASS/FAIL → 退出码。
+# 跑界面不变量检查（core/GUI.md §8）：造种子数据 → 构建 hostd → 起服务 →
+# 无头 Edge --dump-dom → 从 #check-report 里抠 PASS/FAIL → 退出码。
 #
-#   .\ui-check.ps1 [-Root .tmp\demo] [-Db .tmp\demo.db] [-Port 8802] [-Selftest]
+#   .\ui-check.ps1 [-Root .tmp\demo] [-Db .tmp\demo.db] [-Port 8802] [-Selftest] [-NoSeed]
+#
+# 检查必须有真数据：空世界里的「通过」只证明空状态不丑。默认每次重建种子，
+# 要对着已有世界抽查就用 -NoSeed。
 #
 # 退出码：全 PASS 为 0；任一 FAIL、SELFTEST FAIL、报告缺失或 V1–V12 不全为 1。
-# 检查器只读渲染结果，不改界面；本脚本只负责起停服务与转发结果。
+# 检查器只读渲染结果，不改界面；本脚本只负责造数据、起停服务与转发结果。
 
 param(
     [string]$Root = '.tmp\demo',
     [string]$Db = '.tmp\demo.db',
     [int]$Port = 8802,
-    [switch]$Selftest
+    [switch]$Selftest,
+    [switch]$NoSeed
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,12 +44,31 @@ $errLog = Join-Path $shots 'hostd.err.log'
 
 New-Item -ItemType Directory -Force -Path (Join-Path $repo '.tools') | Out-Null
 New-Item -ItemType Directory -Force -Path $shots | Out-Null
-# 空世界也能跑检查（空状态本身也是界面）；这里只保证 hostd 能打开根。
-if (-not (Test-Path $rootAbs)) { New-Item -ItemType Directory -Force -Path $rootAbs | Out-Null }
 $dbDir = Split-Path -Parent $dbAbs
 if ($dbDir -and -not (Test-Path $dbDir)) { New-Item -ItemType Directory -Force -Path $dbDir | Out-Null }
 
-# --- 1. 构建 --------------------------------------------------------------
+# --- 1. 种子数据 ----------------------------------------------------------
+
+# 空世界跑出来的 PASS 没有意义：不变量要在有文件、有会话、有链记录、也有
+# 「声称了但链里没有」的真实快照上成立。
+if (-not $NoSeed) {
+    Write-Output "== seed: go run ./cmd/seed -root $rootAbs -db $dbAbs"
+    $ErrorActionPreference = 'Continue'
+    Push-Location (Join-Path $repo 'go')
+    try {
+        $seedOutput = & go run '.\cmd\seed' -root $rootAbs -db $dbAbs 2>&1
+        $seedCode = $LASTEXITCODE
+    } finally {
+        Pop-Location
+        $ErrorActionPreference = 'Stop'
+    }
+    if ($seedCode -ne 0) {
+        $seedOutput | ForEach-Object { Write-Output $_ }
+        throw "种子数据失败（exit $seedCode）"
+    }
+}
+
+# --- 2. 构建 --------------------------------------------------------------
 
 Write-Output "== build: go build -o $hostd .\cmd\hostd"
 $buildOutput = $null
@@ -63,7 +86,7 @@ if ($buildCode -ne 0) {
     throw "go build 失败（exit $buildCode）"
 }
 
-# --- 2. 起 hostd ----------------------------------------------------------
+# --- 3. 起 hostd ----------------------------------------------------------
 
 Write-Output "== hostd: root=$rootAbs db=$dbAbs addr=127.0.0.1:$Port"
 $proc = $null
@@ -92,7 +115,7 @@ try {
     }
     if (-not $ready) { throw "hostd 未在 20s 内让 /api/workspace 可用（端口 $Port）" }
 
-    # --- 3. 无头 Edge 抓 DOM ----------------------------------------------
+    # --- 4. 无头 Edge 抓 DOM ----------------------------------------------
 
     $url = "$base/?check=1"
     if ($Selftest) { $url += '&selftest=1' }
@@ -131,7 +154,7 @@ try {
     }
     Write-Output "== dom: $domPath ($($dom.Length) chars)"
 
-    # --- 4. 抠 #check-report ----------------------------------------------
+    # --- 5. 抠 #check-report ----------------------------------------------
 
     $match = [regex]::Match($dom, '(?s)<div id="check-report"[^>]*>(.*?)</div>')
     if (-not $match.Success) {
