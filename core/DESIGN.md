@@ -1,349 +1,307 @@
-# 设计：用户态与内核态要实现的全部
+# 设计：内核与用户态
 
-> 这是**设计**，不是代码。§1 把分界线定死，后面按它枚举要实现的项。
-> 原语只有三个：**File、Session、Context**；其余都是支撑物，不是原语。
+> 上一版的错误：把 **File** 和 **Session** 划进了用户态。它们不是视图，是内核要建立的东西。
+> 这一版按「谁建立、谁持有、谁能绕过」重排，Assay 按给定的术语表重写。
 >
-> 术语按 [`DECISIONS.md`](DECISIONS.md)：Session 的定义是 **append-only context**，
-> 不接受第二种定义。
+> Session 的定义不变：**append-only context**。
 
-## 0 判据
+## 0 三个原语分属两层
 
-一句话：**绕过它，这件事还能不能完成。**
+判据还是那一句：**绕过它，这件事还能不能完成。**
 
-- 不能 → 内核。它必须独立于 UI、独立于模型、独立于任何视图而成立。
-- 能，只是不好用 → 用户态。
-
-第二条判据用来分"原语"和"支撑物"：原语是**你用来说话的名词**（文件、会话、上下文），
-支撑物是**为了让原语能用而存在的东西**（模型服务、HTTP、视图）。支撑物可以换，原语不能。
-
-## 1 边界：Op 进，Receipt 出
-
-```
-        用户态                               内核
-  ┌──────────────────┐            ┌────────────────────────┐
-  │ 视图 / 模型 / CLI │            │  World   Op    Chain   │
-  │ 会话 / 上下文     │── Op[] ───▶│  Objects Snapshot      │
-  │ 模型服务          │◀─ Receipt ─│  Grant   Lock          │
-  └──────────────────┘            └────────────────────────┘
-```
-
-三条规矩，缺一条边界就不成立：
-
-1. **内核不认识 session、模型、座位、HTTP、prompt。** 它的词汇只有路径、Op、链、Grant、Actor。
-2. **用户态拿不到 `*world.World`、链文件句柄、锁。** 想改世界只有一个函数。
-3. **模型和 GUI 走同一扇门。** 不是"同一套约定"，是同一个函数、同一把锁、同一种记录。
-
-现在这三条一条都不成立：`fsman` 持有 `*world.World` 自己加锁，`host` 又持有一个，
-`cmd/undo` 直接调 `chain.UndoN`。这就是 M1 要收掉的东西。
-
-## 2 内核：八项
-
-| # | 名称 | 一句话 | 现状 |
+| 原语 | 建立什么 | 层 | 能绕过吗 |
 |---|---|---|---|
-| K1 | 世界 | 路径、字节、对象库、隐藏集 | ✅ 有 |
-| K2 | 指令 | 15 种 Op，应用前先算逆元 | ✅ 有 |
-| K3 | 链 | 只追加、可校验、改不了 | ✅ 有 |
-| K4 | 门 | 唯一写入口：原子、跨进程、可归因 | ❌ 缺（三条路各自为政） |
-| K5 | 差异 | 外部改动 → 最小 Op 集 | ⚠️ 有，但**边转换边执行** |
-| K6 | 权限 | 衰减代数 + 执行点 | ❌ 库在，零调用点 |
-| K7 | 归因 | 每条记录说清谁改的 | ❌ 缺 `actor`/`owner` |
-| K8 | 证据 | 链是唯一的写入账本 | ⚠️ 有两本（SQL 会话 + 链） |
+| File | file system（含**操作注册表**） | 内核 | 不能。没有文件就没有工作 |
+| Session | append-only 日志 + 四类命令 | 内核（由 model server 服侍） | 不能。没有日志就没有历史 |
+| Context | 组件、版本、认证、部署 | 用户态 | **能**。可以裸跑，只是没有任何保证 |
 
-### K1 世界
+所以三层关系是：**File 和 Session 是内核的红线，Context 是用户态的选择。**
+Assay 之所以是用户态，不是因为它不重要，是因为"不认证也能跑"——认证是给你**证据**，
+不是给系统**能力**。
 
-**必须保证**：路径不出挂载点（越界是 ENOENT，不是"拒绝"）；记录里一律世界相对路径；
-字节精确（不做换行归一）；`.reassay/` 既列不出也解析不到。
+## 1 内核：微服务 + 严格注册
 
-**接口**：`world.Open(root)`、`Read/Write/Rename/Remove/Mkdir/Stat/List`、`Capture()`。
+两条基调，后面所有细节都是它们的推论：
 
-**怎么验**：已有 `path_hostile_test.go`、`namespace_test.go`。不新增。
+1. **每个部件是一个微服务**：只认命令，不共享内存、不共享句柄、不共享锁。
+2. **一切能被使用的东西必须先注册**：op 进 op 注册表才能执行，组件进组件库才能部署。
+   两种注册表，同一条规矩——**没登记的东西不能被使用**。
 
-### K2 指令
+| 服务 | 拥有 | 命令 | 绝不做什么 |
+|---|---|---|---|
+| `fsd` | 世界、对象库、链、**op 注册表**、外部程序 spawn | `apply` `run` `spawn` `capture` `undo` | 不认识会话、模型、key |
+| `modeld` | 会话日志、key、厂商调用、座位、artifact 解析 | `config` `run` `query` `append` | 不碰文件、不执行命令 |
+| `hostd` | 无状态；界面的 BFF 与静态资源 | 转发 + CSRF | 不做决策 |
 
-**必须保证**：每个 Op 有逆元，且逆元在**应用之前**算出来；逆元不能猜——`Post` 为空、
-内容不唯一时拒绝，而不是挑一个近似。
+三个推论：
 
-**接口**：`Op`、`inverse(op, prior)`、`Op.Apply(w)`。
+- **只有 `fsd` 碰世界**，模型要改文件只能发 `run`/`apply`。**只有 `modeld` 出网**，
+  要调厂商只能走它。这条把"模型没有特权旁路"变成拓扑性质，而不是纪律。
+- **外部程序由 `fsd` spawn**，因为 grant 与沙箱在那边。`modeld` 不 exec 任何东西。
+- **一命令一批 op，不是一 op 一次 RPC**。`run` 收整段脚本（现有上限 64 段原子），
+  在 `fsd` 内部拆开执行——否则 `sed` 循环就是 64 次往返。
 
-**怎么验**：每种 Op 一条往返测试（已有 `instruction_test.go`）。新增 Op 必须同时
-加往返测试，否则测试会数不上。
+进程边界带来三件必须写清的事，不能赖掉：**鉴权**（回环 + 每次启动生成的 token 文件，
+0600）、**超时**、**幂等**（命令带 request id，重试不重复入链）。
 
-### K3 链
+**拆分时机**：命令面和注册表先在**一个进程里**做对，再拆进程。拆进程不改变语义，
+只改变部署与失败模式——所以它排在 M5，不挡 M1–M4。但如果命令面一开始就按"跨进程"
+设计（不可变参数、无共享句柄、显式错误码），拆分就是机械的。
 
-**必须保证**：摘要覆盖除 `Hash` 外的每个字段；改一个字节、换两条顺序、删中间一条都能
-被 `Verify` 抓出来；尾部截断**不**算篡改（那是崩溃，不是攻击）。
-
-**接口**：`Begin/AppendAtom/End`、`Records/Head/Tail`、`Verify`。
-
-**怎么验**：已有 `chain_integrity_test.go`。新增字段必须进 `digestInput`，否则
-`TestDigestInputCoversEveryRecordField` 会红。
-
-### K4 门（新）
+### K1 门
 
 **必须保证**：
 
-1. 同一时刻只有一个写者，进程内用互斥、进程间用 `.reassay/lock`（`LockFileEx`/`Flock`，
-   两个 build tag 文件，照 `world/link_*.go` 的写法，无 cgo、无新依赖）。
-2. **组内原子**：一组 Op 中途失败 → 世界回到组前，链上不留记录。现在是"失败可能已经改了一半"。
-3. **先记账后改世界**：`Begin` 落不下就不动世界；改完入链成功才 `End` 撤记号。
-4. 每条记录带 `Actor` 与 `Owner`，值由门给，不由调用方猜。
-
-**接口**（草案）：
+1. 同一时刻只有一个写者：进程内互斥 + 进程间 `.reassay/lock`（`LockFileEx`/`Flock`，
+   两个 build tag 文件，照 `world/link_*.go` 的写法，无 cgo、无依赖）。
+2. **组内原子**：一组 Op 中途失败 → 世界回到组前，链上不留记录。现在是"可能已经改了一半"。
+3. **先记账后改世界**：`Begin` 落不下就不动世界；入链成功才撤记号。
+4. 每条记录带 `actor`、`owner`，值由门给，不由调用方猜。
 
 ```go
-type Actor string // "human" | "model" | "external"
+type Meta struct { Actor, Owner, Call, Group, Cmd string }
+type Receipt struct { Seq int64; Hash string; Changed []string }
 
-type Meta struct {
-    Actor Actor
-    Owner string // spawn 时分配的不可变 id；补账是 "external"
-    Call  string // 模型的一次工具调用；人工/补账为空
-    Group string // 一次执行；撤销的单位
-    Cmd   string
-}
-
-type Receipt struct {
-    Seq     int64
-    Hash    string
-    Changed []string
-}
-
-func Open(root string) (*K, error)                  // world + chain + lock
+func Open(root string) (*K, error)
 func (k *K) Apply(m Meta, g Grant, ops []Op) (Receipt, error)
 func (k *K) WriteFile(m Meta, g Grant, path string, text []byte, base Digest) (Receipt, error)
 func (k *K) Undo(m Meta, g Grant, n int) (Receipt, error)
-func (k *K) Capture() (Snapshot, error)             // 读，不过门
+func (k *K) Capture() (Snapshot, error) // 读，不过门
 ```
 
-`WriteFile` 的 `base` 是保存者读到的摘要：和磁盘不一致就 409，世界不动、链不增。
-这是"受控保存"的全部内容——**不覆盖别人没给你看的版本**。
+**怎么验**：两个子进程各持一个 `K` 交替写，`seq` 连续、`Verify` 过；`base` 过期 → 409
+且链不增；组内第 2 个 Op 失败 → 世界与组前逐字节相同；杀在 `Begin`/`Append` 之间 →
+下次 `Open` 报中断，先对账再允许写。
 
-**怎么验**：
+### K2 file system：一切可执行的 fs 操作都必须先注册
 
-- 两个子进程各持一个 `K` 交替写同一文件，`seq` 连续、`Verify` 过（跨进程互斥）。
-- `base` 过期 → 409，且链长度不变。
-- 组内第 2 个 Op 失败 → 世界与组前逐字节相同，链无记录。
-- 杀在 `Begin` 与 `Append` 之间 → 下次 `Open` 报中断，先对账再允许写。
+这是上一版缺的那一层。**不是"实现了 15 种 Op"，是"有一张注册表，表里没有的操作不能执行"。**
 
-### K5 差异（改）
+注册项：
 
-**必须保证**：`Diff(before, after)` 是**纯函数**，只吐 Op，不碰世界；执行是门的事。
-这一条现在不成立：删文件时 `MergeExternal` 会先把前像写回磁盘，转换器因此只能拿真世界测。
-
-**接口**：`world.Diff(before, after Snapshot) []Op`（现在是 `MergeExternal` 内部逻辑）。
-
-**怎么验**：同一个 `before/after` 反复调用结果逐字节相同；`Diff` 产生的 Op 集喂给门，
-结果等于 `after`（已有 `TestMergeExternalRoundTrip`，改用纯函数后同样成立且更快）。
-
-### K6 权限
-
-**必须保证**：衰减代数（`auth` 的 A1–A6）在**门里**被调用，不是被引用；模型路径不经过
-任何可以跳过的层。两道关：
-
-1. **Op 关**：写路径必须落在 grant 的写集内；越界拒绝，且拒绝也入链（"谁在什么时候被拒"）。
-2. **Spawn 关**：外部程序的 `argv[0]` 必须在执行白名单里，且**沙箱从 grant 构造**，不从
-   模型给的参数构造。
-
-**为什么必须两道**：研究结论（[`research/README.md`](research/README.md)）——只看调用参数
-是劝告，子进程会用自己的环境权限把事情做完。`gofmt`、`git`、`npm` 都在我们的白名单里，
-它们能写任何当前用户能写的地方。Op 关管不了它们；Spawn 关管（Windows 上是 restricted
-token + 目录 ACL + job object，Linux 上是 Landlock）。
-
-**接口**：`auth.Grant`（已有）、`kernel.Apply(..., g Grant, ...)`、`kernel.Spawn(ctx, g, argv)`。
-
-**怎么验**：A1–A6 单元测试（已有）+ 五条集成测试（子进程写 grant 外 → 拒绝；shell 转一手
-→ 拒绝；写脚本再执行 → 拒绝；grant 内复制到 grant 外 → 拒绝；孙进程 → 仍然拒绝）。
-后两条今天**按构造必然失败**，正好是"接线前/接线后"的判据。
-
-### K7 归因
-
-**必须保证**：每条链记录有 `Actor` 和 `Owner`，在 spawn 时定，之后不可变；不接受
-"从文件名推断""从时间推断"。`Owner` 是谁的子执行由上层决定，内核只负责记下来。
-
-**接口**：`Record` 加 `Actor string` 与 `Owner string`，都带 `omitempty`（老记录字节不变，
-与 `call` 同款）。
-
-**怎么验**：`TestDigestInputCoversEveryRecordField` 自动覆盖新字段；再加一条：
-人工改、模型改、补账各写一条，`Actor` 分别为 `human`/`model`/`external`。
-
-### K8 证据
-
-**不是代码，是规矩**：链是唯一的**写入**账本；会话是唯一的**语境**账本；两者只通过
-`call` 连接；任何第二本账（"补账基线""运行状态表"）都必须能由前两本推出来，否则就是
-重复记账的温床（C6 那个 bug 就是这么来的）。
-
-**怎么验**：UI 里任何"改了什么"的断言必须带 `data-source="chain:seq"`；检查器扫一遍，
-没有出处的不许显示（已有 V 系列的一部分）。
-
-## 3 用户态：三个原语
-
-### F File
-
-**是**：挂载点里的一个路径和它的字节。
-**不是**：文档模型；不是带"未保存缓冲区"的对象（草稿是 UI 本地的，不进世界）。
+```go
+type OpSpec struct {
+    Name    string      // "fs.splice"
+    Version int         // 语义版本；改了逆元含义必须 +1
+    Args    Schema      // 参数形状（用于校验，不用于执行）
+    Inverse func(op Op, prior Snapshot) (Op, error)
+    Check   func(op Op, w World) error   // 前置条件
+    Proof   []string    // 证明义务的 id，对应 spec/*.dfy 里的引理
+}
+```
 
 **必须保证**：
 
-1. 写是**差异**（`fs.splice`），不是整文件重写——否则每次保存都毁掉"最小改动"这条证据。
-2. 保存要带 `base`：读到什么版本就基于什么版本改，别人改过就 409。
-3. 任何一次改动都能回答"谁改的、什么时候、属于哪次执行"——`Actor` + `Group` + `Call`。
-4. 历史的单位是 Op，不是文件版本；"这个文件现在这样，是哪些 Op 叠出来的"要能查。
+1. 未注册的 op 名 → 拒绝执行，而且**拒绝入链**（它不是一次世界改动，是一次非法请求）。
+2. 注册表是内核的一部分，**模型和视图都不能注册 op**。否则注册一个 `fs.anything`
+   就把整套不变量绕过去了。
+3. 链记录带 `op` 名与 `version`；撤销时校验版本——版本变了，旧逆元可能已经不成立，
+   这时必须拒绝而不是猜。
+4. 每个 op 的**逆元定律**是一条证明义务，证据在 `spec/*.dfy` + `spec/verify.ps1`。
+   注册一个没有证明义务的 op 是允许的（比如 `fs.unlink` 的逆元依赖前像），但
+   注册表里要写明它靠什么保证。
 
-**接口**：`GET /api/file?path=`、`POST /api/file {path,text,base}`、`GET /api/chain?path=`。
+**为什么注册表值得单独做**：它把"词表"和"执行"绑在一处。现在 `SEMANTICS.md` 的 15 行
+Op 表、`instruction.go` 的 `switch`、前端 `shortKind` 的映射是**三份各自维护的副本**。
+注册表是唯一来源，其余从它派生。
 
-**缺**：保存端点、路径→记录的反查索引、搜索。
+**怎么验**：注册表里每个 op 必须有一条往返测试，缺一条测试就 fail（不是靠人记）；
+拿一个未注册的名字调 `Apply` → 拒绝且链不增。
 
-### S Session
+### K3 链
 
-**是**：**append-only context**。一条只增的事件序列，`id` 是它的身份。
-**不是**：执行环境、权限域、进程、状态机。座位不是会话的状态（见 §4）。
+**必须保证**：摘要覆盖除 `Hash` 外每个字段（含 `actor`/`owner`/`op_version`）；改字节、
+换顺序、删中间都能被 `Verify` 抓出；尾部截断不算篡改（那是崩溃）。
 
-**从定义直接推出来的约束**：
+**接口**：`Begin/AppendAtom/End`、`Records/Head/Tail`、`Verify`。
 
-1. 没有 `UPDATE`，没有 `DELETE`。不是"约定不删"，是**SQL 里根本没有那两条语句**；
-   加一条测试扫 `store.Queries()`，出现 `update`/`delete` 就红。
-2. 事件不可变；`seq` 每个会话内稠密递增。
-3. "被击杀"是**一条事件**，不是删掉会话。杀掉的是执行，不是历史。
-4. "运行中"必须**从事件推出来**（最后一个事件是工具调用且没有结果），不是响应里一个
-   `bool`。现在 `Running: false` 是硬编码，还有测试断言它恒假——那是在测试一个谎。
-5. 分支（fork）只能是**新 id**，老会话一个字节都不变。
+**怎么验**：已有 `chain_integrity_test.go`；新增字段必须进 `digestInput`，否则
+`TestDigestInputCoversEveryRecordField` 会红。
 
-**接口**：`Append(events...)`、`Read(id, from, limit)`、`List()`。
+### K4 会话日志：四类命令
 
-**缺**：`context` 事件（见下）、kill 事件、由事件推导的运行态。
+日志本身是 append-only 的表；**对外是一个服务**（model server），只接四类命令：
 
-### C Context
+| 命令 | 做什么 | 硬约束 |
+|---|---|---|
+| `config` | 模型更新、厂商 API 变化、加 key | key 进得去出不来；变更记**配置日志**，不记进会话 |
+| `run` | 跑一个会话的一轮，处理响应 | 必须先有 artifact 与 grant；内部会产生 `append` |
+| `query` | 对整体历史库检索 | 只读；不改；不做隐式写 |
+| `append` | 追加事件（工具结果、用户输入、kill） | 只增；`seq` 稠密；没有 update/delete |
 
-**是**：一次模型调用实际看到的东西——指令（system）、工具表、skills、MCP、模型参数、
-资源引用——以及它们**声明**的样子。
+**从"append-only"直接推出来的**：
 
-两个面：
+1. SQL 里不能有 `UPDATE`/`DELETE`。加一条测试扫 `store.Queries()`，出现就红。
+2. "被击杀"是一条事件，杀的是执行不是历史。
+3. "运行中"从事件推（最后一个事件是工具调用且没有结果），不能写死 `Running: false`。
+4. fork 只能是新 id，老会话一个字节不动。
 
-- **声明的**：工程里的文件（谁写的、哪一版）。它像普通文件一样被编辑、被链记录、被审阅。
-- **实际的**：每次调用前解析出来的那份，连同摘要，作为 `context` 事件**追加进 session**。
+**座位**：模型服务内部的位置，表达厂商并发与上下文上限；**不出现在任何接口、链、
+会话事件里**。分配是纯函数：空位优先 → 已被击杀的优先（历史都在库里，不会丢）→
+上次激活最远的。座位数可配（D9）。
 
-**为什么必须记实际的那份**：第一人称回放、影响分析、实验回放、成本统计，四件事要的是
-同一份数据。现在没有任何地方记它（`-system` 明说不写日志，工具表在 `agent/tools.go`
-里硬编码），所以 Assay 只能显示假数据。
+**怎么验**：`query` 在只读连接上跑（拿一个只读句柄，写就报错）；座位分配器单测；
+一个会话被 kill 后再 `run` → 拒绝，但 `query` 仍然看得到全部历史。
 
-**接口**：`context.Resolve(declared, session) (Request, digest)`；session 事件 `type=context`。
+### K5 模型网关
 
-**缺**：全部。这是三个原语里唯一从零开始的一个。
+**必须保证**：唯一出网的地方；唯一持 key 的地方；请求编码只在这里（四家 wire 的差异
+不泄漏给上层）；每次调用记 `artifact_hash` 与用量。
 
-**待裁决**：声明的那份放哪（工程里的约定目录 / `.reassay/` 下的配置）。区别在于前者是
-普通文件、模型也能改（改不改得动由 grant 说），后者是状态、只能通过配置 API 改。我倾向
-前者：能被 git 审阅、能被链归因，比"藏起来"更符合"可观察"。
+**边界**：key 从 `config` 命令进来，存在内核侧，**没有任何读回接口**——只有"是否已配置"。
+模型看不到 key，视图也看不到。
 
-## 4 支撑物（不是原语）
+### K6 权限与归因
 
-### 模型服务
+**必须保证**：衰减代数（`auth` 的 A1–A6）在门里被调用，不是被引用；两道关：
 
-**负责**：唯一和厂商说话的地方；并发上限；座位分配。
-**不负责**：会话语义、世界、权限（它调门的时候带 grant）。
+1. **Op 关**：op 名必须在注册表里，**且**在 grant 允许的集合里；写路径必须落在写集内。
+   拒绝也入链（谁在什么时候被拒）。
+2. **Spawn 关**：外部程序 `argv[0]` 在白名单里，且**沙箱从 grant 构造**，不从模型给的
+   参数构造（Windows：restricted token + 目录 ACL + job object；Linux：Landlock）。
 
-**座位**（按你的定义）：纯粹的内部位置，用来表达厂商并发与上下文上限；**不出现在任何
-对外接口、链记录、会话事件里**。
+**为什么必须两道**：只看调用参数是劝告——子进程会用自己的环境权限把事情做完。
+`gofmt`、`git`、`npm` 都在白名单里。
 
-策略：
+**归因**：`Record` 加 `actor`（human/model/external）、`owner`（spawn 时分配、不可变），
+都 `omitempty`，老记录字节不变。
+
+## 2 用户态：Assay
+
+Assay 的第一概念是**组件的认证与部署**，不是执行审查。术语按给定的表定下来：
+
+| 对象 / 操作 | 术语 | 是什么 |
+|---|---|---|
+| 尚未认证的组合 | **Configuration / Composition** | 一组组件版本的引用，还没被认证 |
+| 组件版本 | **Component Version** | 不可变的组件快照（指令、工具、skill、MCP、模型预设） |
+| 组件正式注册 | **Release / Publish** | 把一个版本登记进组件库，之后不可改 |
+| 认证 | **Certification** | 对某个组合给出的判定（通过 / 拒绝），绑定证据 |
+| 形式化证明 | **Verification / Proof** | 机器检查过的义务，比如逆元定律（`spec/*.dfy`） |
+| 编译 | **Compilation / Build** | 把组合解析成可执行产物：请求模板 + 可用 op 集 |
+| 认证证据 | **Attestation** | 产物哈希 ↔ 证据哈希 ↔ 认证者的绑定记录 |
+| 应用到 Project | **Deployment / Apply** | 让一个产物成为某工程的生效上下文 |
+| 组件增量修改 | **Configuration Change** | 基于已部署组合派生新组合，旧认证不继承 |
+| 回测 | **Regression Testing / Benchmark** | 在历史会话上跑候选产物，比较行为与成本 |
+
+流水线：
 
 ```
-空位 → 取第一个空位
-满   → 优先复用已被击杀的会话的位置（历史都在库里，不会丢）
-       否则换出上次激活最远的一个
+Component Version ──publish──▶ Release
+        │
+        └──compose──▶ Composition ──certify──▶ Certification
+                                                   │ evidence:
+                                                   │   Proof（形式化）
+                                                   │   Test / Benchmark（经验）
+                                                   │   Sign-off（人）
+                                                   ▼
+                                              Attestation
+                                                   │
+                                            build ─┴─▶ Artifact(hash)
+                                                            │
+                                                    apply ──▶ Deployment(project)
+                                                            │
+                                          config change ──▶ 新 Composition（旧认证不继承）
+                                                            │
+                                          regression ──────▶ Benchmark vs 历史会话
 ```
 
-**怎么验**：分配器写成纯函数 `seatFor(timeline, seats) int`，不碰网络、不碰数据库；
-测"击杀优先于 LRU""同分按下标""空位优先于驱逐"。
+四条不变式：
 
-### 宿主 API
+1. **Release 之后版本不可变。** 改就是新版本；老版本永远可复现。
+2. **没有 attestation 的 artifact 不能 apply。** 这是"Deterministic Floor"用在上下文上。
+3. **Configuration Change 产生新组合，旧认证不继承**，必须重新认证。
+4. **Artifact 是会话的锚点**：`run` 记录 `artifact_hash`，第一人称回放拿它还原"模型当时
+   看到了什么"——不需要重放整段历史去猜。
 
-**负责**：给视图和 CLI 传话；CSRF；单写者。
-**必须**：每个写端点都调门，没有第二条写路径；读端点不碰锁。
-**写端点清单**：`POST /api/file`、`POST /api/undo`、`POST /api/ask`、`POST /api/sync`。
+**编译产出什么**（提案）：`Artifact{ system, tools[], params, op_set[], refs[] }` + 哈希。
+确定性、可比较、可存。这也是"上下文上限"能被度量的前提：长度和 token 数在编译时就知道。
 
-### 三个视图
+**Assay 视图显示什么**：组件库（版本、状态）、组合（哪些还没认证）、认证详情（证据、
+证明、谁签的）、部署（哪个工程在用哪个 artifact）、变更（与上一个部署的差）、
+回测结果。全部来自存储的记录，没有一条是现算的。
 
-Edit = File，Brief = Session，Assay = Context。三者的数据源分别是"文件+链"、"会话事件"、
-"声明上下文+实际上下文"。执行图与时间线归 Brief（D1），Assay 不做执行审查。
+## 3 三个视图只是客户端
 
-### 实验
+- Edit = file system 的客户端（读、写、diff、历史）。
+- Brief = 会话日志的客户端（选会话、时序、第一人称回放）。
+- Assay = 认证流水线的客户端（组件、认证、部署、回测）。
 
-**依赖**：`context` 事件 + 完整请求。没有它，实验只能重放"我说了什么"，不能重放"模型
-当时看到了什么"。所以实验排在 M3 之后，不进 M1–M5。
+三者都不持有状态，都不加锁，都通过命令面说话。
+
+## 4 边界上的两条禁令
+
+1. **模型不能注册 op。** 注册表只能由内核的构建过程扩充。
+2. **模型不能读 key，也不能跳过 artifact。** `run` 必须带一个已部署的 artifact；
+   "裸跑"是用户在 Assay 里显式选择的产物，不是模型的自由。
 
 ## 5 数据形状
 
-**链记录**（`Record`）加两个字段：`actor`、`owner`，都 `omitempty`。
+**链记录**：`+ actor`、`+ owner`、`+ op_version`（都 `omitempty`）。
 
-**会话事件**（现在有四种：`session` 头 / `message` / `todo` / `notice`；工具结果走
-`message` 且 `role=tool`）：
+**会话事件**：现有四种（`session`/`message`/`todo`/`notice`）之外加 `context`（记
+`artifact_hash`）、`kill`。
 
-| type | 内容 | 谁写 |
-|---|---|---|
-| `message` | role + text（+ tool_calls） | 模型循环 |
-| `tool` | 调用结果（截断后） | 模型循环 |
-| `notice` | 环境提示（撤销、脏世界、中断） | 运行时 |
-| `todo` | 清单 | 模型 |
-| `context` | 本次调用的请求形状 + 摘要（**新**） | 模型服务 |
-| `kill` | 被击杀（**新**） | 门/服务 |
+**认证面**：`components`（name, kind, version, payload_hash）、`releases`、
+`compositions`、`certifications`（verdict + evidence refs）、`artifacts`（hash, payload）、
+`deployments`（project, artifact_hash, at）、`benchmarks`（artifact_hash, session refs,
+results）。
 
-**谁存什么**：世界 → 磁盘；链 → `.reassay/chain.jsonl`；会话 → SQL；上下文声明 → 工程
-文件。四份东西，两个账本（链、会话），一个连接键（`call`）。
+**四份存储，两本账**：世界在磁盘；链在 `.reassay/chain.jsonl`；会话在 SQL；组件与认证
+在 SQL（另一组表）。链和会话只通过 `call` 连接；认证面和会话只通过 `artifact_hash` 连接。
 
 ## 6 删除清单
 
-死代码迅速清理，不等"以后可能有用"：
-
 | 删什么 | 为什么 | 什么时候 |
 |---|---|---|
-| `cmd/undo`（106 + 72） | 第三个门；功能进 `POST /api/undo` | M1 |
-| `fsman` 的 `rw`/`cond`/票号锁 | 锁归门；票号是公平性，可以留但必须与锁分开 | M1 |
+| `cmd/undo` | 第三个门；功能进 `POST /api/undo` | M1 |
+| `fsman` 的 `rw`/`cond` | 锁归门 | M1 |
 | `host` 的 `syncMu` | 同上 | M1 |
-| `bash.applyPair` 与 `Run` 里改世界的部分 | bash 只产 Op；执行归门 | M2 |
+| `bash.applyPair` 与 `Run` 里改世界的部分 | bash 只产 Op | M2 |
 | `MergeExternal` 的"写回前像"分支 | `Diff` 纯化后不需要 | M2 |
 | `host` 的 `Running: false` | 改成事件推导 | M3 |
+| `cmd/msg` | 并进模型服务，自己变成客户端 | M4 |
+| `SEMANTICS.md` 的 Op 表 / 前端 `shortKind` | 从注册表派生，不再手抄 | M2 |
 
-注意 `auth` **不在**删除清单：D6 定了权限归内核，它缺的是调用点，M5 补上。
+`auth` 不在清单：D6 定了权限归内核，它缺的是调用点。
 
-### 6.1 `hlc` 不能就这么删
-
-它 347 行生产代码、486 行测试、零消费者，看起来是标准的死代码。但它不是孤儿：
-`SEMANTICS.md` 的 **I6/I7** 两条不变量和 **§10 整节**（"为什么是 HLC，不是链头"）
-都是围绕它写的。删它等于同时退役两条不变量和一节论证。
-
-两条路，只能选一条：
-
-- **接线**：门的 `Apply` 每次推进一次时钟，把戳写进记录。成本很低（M1 顺手），
-  收益是"跨进程、跨重启的总序"——但 D2 选了单写者之后，这个收益大部分是多余的。
-- **退役**：把 I6/I7 标成"不做"，§10 改写成"为什么不需要"。理由是总序已经由门的锁
-  给出，时间戳不增加正确性，只增加一个必须维护的持久化文件。
-
-我倾向退役。但那是一次**语义变更**，不是清理，所以放在 D12 等裁决。
+**`hlc` 不能直接删**：`SEMANTICS.md` 的 I6/I7 与 §10 整节围绕它写。要么接进 `Apply`，
+要么连那两条不变量一起退役——是语义变更，不是清理。见 D12。
 
 ## 7 里程碑
 
-按"能被独立观察到"切，每个都能单独回滚：
-
 | | 做什么 | 验收 | 依赖 |
 |---|---|---|---|
-| M0 | 裁 `hlc`：退役（改 SEMANTICS I6/I7）或接进 `Apply` | 二选一之后 `go build ./...` + 全测试绿 | D12 |
-| M1 | 门：`kernel` 包、跨进程锁、`POST /api/file`、`POST /api/undo`、删 `cmd/undo` | 四条 K4 验收 | M0 |
-| M2 | bash 只产 Op；`Diff` 纯化；补账走同一函数 | 往返测试 + 补账不重复记账 | M1 |
-| M3 | `context` 事件 + 由事件推导运行态 | 一次调用在 Assay 里看得见真数据 | M2 |
-| M4 | 模型服务 + 座位；`cmd/msg` 改成客户端（D2 = b） | 座位纯函数测试 + 并发上限 | M3 |
-| M5 | 权限接线：Op 关 + Spawn 关 | A1–A6 + 五条集成测试 | M4 |
-| M6 | 子代理 | 未设计（D3/D7 定形状后） | M5 |
+| M0 | 裁 `hlc` | 二选一后全绿 | D12 |
+| M1 | 门 + 跨进程锁 + `POST /api/file` + `POST /api/undo`，删 `cmd/undo` | K1 四条验收 | M0 |
+| M2 | **操作注册表**：15 个 op 注册进去，链带版本，词表从注册表派生 | 未注册名被拒、缺测试就 fail | M1 |
+| M3 | `Diff` 纯化；bash 只产 Op；补账走同一个函数 | 往返测试 + 不重复记账 | M2 |
+| M4 | 会话四命令（进程内）；`run` 记 `artifact_hash`；运行态由事件推导 | 只读 `query`、kill 后仍可回看 | M3 |
+| M5 | **拆进程**：`fsd` / `modeld` + token 文件 + request id；`hostd` 变纯网关 | 杀掉 `modeld` 不影响文件读写；重放同一 request id 不重复入链 | M4 |
+| M6 | 组件/版本/Release + 只读 Assay 数据面 | 组件库显示真实版本与状态 | M5 |
+| M7 | 认证与回测（证明跑 `spec/`，回测跑历史会话） | 一次认证产出可审阅的 attestation | M6 |
+| M8 | 权限接线：Op 关 + Spawn 关 | A1–A6 + 五条集成测试 | M7 |
+| M9 | 子代理 | 未设计（D3/D7 定形状后） | M8 |
 
-顺序的理由：M1 修的是 bug（三个写者），M2 把"转换"和"执行"分开，M3 才有真数据，
-M4 才有多会话，M5 才谈得上"子代理不能越权"。
+顺序理由：M1 修 bug（三个写者），M2 把词表收成一处，M3 分开转换与执行，M4 才有真数据。
+**拆进程放 M5**：命令面和注册表先在一个进程里做对，拆进程不改变语义，只改变部署与
+失败模式——但命令面必须从 M1 起就按跨进程设计（不可变参数、无共享句柄、显式错误码）。
+M6/M7 才谈得上"认证"：认证的对象必须是不可变的东西，前五步都还没做到不可变。
 
 ## 8 待裁决
 
-- **D8** 声明的 Context 放哪：工程里的约定目录（可审阅、模型也可改，权限归 grant），
-  还是 `.reassay/` 下的配置（只有配置 API 能改）？我倾向前者。
-- **D9** 座位数从哪来：写死的常数、按厂商配置、还是按"同时能持有的上下文数"算？
-  你说是"方便统计并发"，那它应该是个可配的上限，不是推导出来的。
-- **D10** Brief 的时序图形态：泳道（人/模型/工具/子代理）＋ 时间轴，还是执行树？
-  这条决定 D1 的搬迁目标。
-- **D11** 允许 fork 吗？append-only 下 fork 只能是新 id 复制事件；如果允许，"哪条是主干"
-  就成了新问题。
-- **D12** `hlc` 退役还是接线（见 §6.1）。退役要改 `SEMANTICS.md` 的 I6/I7 与 §10。
+- **D12** `hlc` 退役还是接线。
+- **D13** 组件的粒度与种类：指令 / 工具 / skill / MCP / 模型预设，够不够？还要别的吗？
+- **D14** fs op 要不要走同一套认证？我倾向要——逆元定律本来就有证明义务，注册表里
+  带 `Proof` 字段就是为这个。
+- **D15** 认证的三种证据（形式化证明 / 测试 / 人签署）哪些算数、谁签？还是分级？
+- **D16** `Artifact` 里包不包括"可用 op 集"和 grant？如果包，部署一个 artifact 就等于
+  同时部署了一套权限——这是我倾向的，但要你确认。
+- **D17** Deploy 的粒度：工程 / 会话 / 全局？一个工程能同时有多个部署吗（按会话覆盖）？
+- **D18** 回测的判定：行为一致、成本、还是都要人看？自动判定意味着要定义"等价"，
+  这在有模型的系统里很难。
+- **D19** 两种注册表（op / 组件）用同一套存储与 schema，还是各一套？同构的部分是
+  "名字+版本+不可变+证据"；我倾向同一套，省一份实现。
+- **D20** `modeld` 与 `fsd` 之间的传输：回环 HTTP，还是 Windows 命名管道？HTTP 能复用
+  现有 `host`，管道省一层但只在 Windows 上好写。我倾向 HTTP + token。
+- **D9** 座位数从哪来（可配常数 / 按厂商）。
+- **D11** 允许 fork 吗。
