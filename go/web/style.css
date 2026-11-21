@@ -315,17 +315,6 @@ button, input, textarea, .tree-row, .code-line {
   font-variant-numeric: tabular-nums;
 }
 
-/* 未接线视图的中栏面板（左右栏留空，骨架与 edit 一致）。 */
-.stub-center {
-  display: grid;
-  place-items: center;
-  background: var(--bg);
-}
-.stub-word {
-  font: 11px var(--mono);
-  color: var(--text-weak);
-}
-
 @media (max-width: 1400px) {
   .top-btn kbd { display: none; }
 }
