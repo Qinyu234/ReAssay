@@ -34,6 +34,38 @@ async function get(path, params) {
   return body;
 }
 
+// post 走同一个错误形状。目前唯一的写端点是 /api/sync：它只把已经发生的
+// 改动补进链，不接收要写的内容，所以没有 body。
+//
+// X-Reassay: 1 不是装饰：它是 CSRF 防线。回环上的写端点对任何网页都可达，
+// 自定义头会让浏览器先发一次预检，而服务端不回应预检——跨源页面就发不出来。
+async function post(path) {
+  let response;
+  try {
+    response = await fetch(new URL(path, window.location.origin), {
+      method: "POST",
+      headers: { Accept: "application/json", "X-Reassay": "1" },
+    });
+  } catch (err) {
+    throw httpError(0, err && err.message ? err.message : String(err));
+  }
+
+  const text = await response.text();
+  let body = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+  }
+  if (!response.ok) {
+    const message = body && typeof body.error === "string" ? body.error : text || response.statusText;
+    throw httpError(response.status, message);
+  }
+  return body;
+}
+
 export const api = {
   workspace: () => get("/api/workspace"),
   sessions: () => get("/api/sessions"),
@@ -42,6 +74,8 @@ export const api = {
   record: (seq) => get(`/api/chain/${encodeURIComponent(seq)}`),
   files: (path) => get("/api/files", { path }),
   file: (path) => get("/api/file", { path }),
+  syncStatus: () => get("/api/sync"),
+  sync: () => post("/api/sync"),
 };
 
 // connectEvents 自己管重连：浏览器默认重连不会带 after，断线会丢一段历史。

@@ -7,6 +7,7 @@ package world
 
 import (
 	"bufio"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -330,6 +332,18 @@ func verifyRecords(records []Record) error {
 		prev = record.Hash
 	}
 	return nil
+}
+
+// NewGroup 生成一个跨进程唯一的分组号。
+//
+// 会话日志可能横跨好几次运行，所以不能只用进程内计数器；随机 4 字节
+// 也够用：分组号只用来事后把同一次工具调用的原子串起来，不承担安全职责。
+func NewGroup() string {
+	var bytes [4]byte
+	if _, err := rand.Read(bytes[:]); err != nil {
+		return "g" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	return "g" + hex.EncodeToString(bytes[:])
 }
 
 // Undo 撤销最后一条记录。

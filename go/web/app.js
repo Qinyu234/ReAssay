@@ -166,14 +166,14 @@ function renderProblemSlot() {
     pendingMark.dataset.emphasis = "passive";
     pendingWord.textContent = "+1";
     markNumber(pendingWord, "workspace");
-    pendingMark.title = "问题槽已被错误占用；另有 1 条未对账记录";
+    pendingMark.title = "问题槽已被错误占用；另有 1 条未入链的记录";
   } else {
     pendingMark.classList.remove("overflow");
-    pendingWord.textContent = "未对账";
+    pendingWord.textContent = "未入链";
     clearNumber(pendingWord);
     pendingMark.dataset.emphasis = "attention";
     pendingMark.hidden = critical || !pending;
-    pendingMark.title = "链上存在未对账记录（pending.json）";
+    pendingMark.title = "上一次写没有入链（pending.json）：世界可能已被改动而链上没有记录";
   }
 }
 
@@ -246,6 +246,85 @@ function noteChainRecord(record) {
   }
 }
 
+// --- 补账（POST /api/sync） ------------------------------------------------
+//
+// 人工/IDE 的改动，若中间没有外部程序跑过，链是看不见的。补账把它补进去：
+// 服务端拿「上次补账时的基准」与现在比对，有差别就写一条链记录。
+// 界面只负责说清发生了什么，不编数字：没有在按钮上写「有 3 处未记录」这种东西，
+// 因为那要么靠 mtime 猜、要么每次加载读全盘，两个都不该放在首页。
+const backfillBtn = document.getElementById("backfill");
+const backfillWord = document.getElementById("backfill-word");
+const BACKFILL_IDLE = "补账";
+let backfillBusy = false;
+let backfillTimer = 0;
+
+function summarizeSync(result) {
+  const parts = [];
+  if (result.changed) parts.push(`${result.changed} 改`);
+  if (result.added) parts.push(`${result.added} 增`);
+  if (result.removed) parts.push(`${result.removed} 删`);
+  const detail = parts.length ? parts.join(" ") : `${result.pairs} 个路径`;
+  return `已写入链 #${result.seq}：${detail}（人工/IDE）。撤销会回到补账之前。`;
+}
+
+// 没有基线时，第一次补账只是「从此刻开始记账」，之前发生过的改动不会被记下来。
+// 这句话必须提前说，不能等点完才说。
+async function loadSyncStatus() {
+  try {
+    const status = await api.syncStatus();
+    if (!status || status.baseline) return;
+    if (backfillWord.textContent !== BACKFILL_IDLE) return;
+    backfillBtn.title = "还没有基线：第一次补账只建立基准，之前发生过的改动不记入链。";
+  } catch {
+    // 查不到状态不影响补账本身：按钮仍然可用，服务端会自己判断。
+  }
+}
+
+backfillBtn.addEventListener("click", async () => {
+  if (backfillBusy) return;
+  backfillBusy = true;
+  backfillBtn.disabled = true;
+  clearTimeout(backfillTimer);
+  backfillWord.textContent = "补账中";
+  try {
+    const result = await api.sync();
+    if (result.created) {
+      backfillWord.textContent = "已建基线";
+      backfillBtn.title = "从此刻开始记账。之前发生过的改动无从知道，所以这一次不写链记录。";
+    } else if (!result.pairs) {
+      backfillWord.textContent = "无变化";
+      backfillBtn.title = "世界与上次补账的基准一致，没有写链记录。";
+    } else {
+      backfillWord.textContent = "已补账";
+      backfillBtn.title = summarizeSync(result);
+      // SSE 也会送这条记录；这里主动取一次，是为了断线时界面也立刻对。
+      if (result.seq) {
+        try {
+          const record = await api.record(result.seq);
+          noteChainRecord(record);
+          const payload = { type: "chain/record", data: record };
+          for (const fn of listeners.event) fn(payload);
+          for (const view of views) view.update(payload);
+        } catch (err) {
+          console.error("补账后取记录失败", err);
+        }
+      }
+    }
+  } catch (err) {
+    backfillWord.textContent = "补账失败";
+    backfillBtn.title = (err && err.message) || "补账失败";
+  } finally {
+    backfillBusy = false;
+    backfillBtn.disabled = false;
+    await loadWorkspace();
+    backfillTimer = setTimeout(() => {
+      backfillWord.textContent = BACKFILL_IDLE;
+      backfillBtn.title =
+        "把人工/IDE 的改动补进指令链：与上次补账的基准比较，有差别就写一条链记录。";
+    }, 6000);
+  }
+});
+
 // --- 模式与密度 -----------------------------------------------------------
 
 const appRoots = new Map();
@@ -307,6 +386,7 @@ views.push(mountBrief(appRoots.get("brief"), makeCtx()));
 views.push(mountAssay(appRoots.get("assay"), makeCtx()));
 
 loadWorkspace();
+loadSyncStatus();
 writeURL();
 renderStream(false);
 

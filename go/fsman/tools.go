@@ -33,7 +33,7 @@ func (m *Manager) Write(path, content, call string) Reply {
 	m.waitWrite(ticket)
 
 	m.rw.Lock()
-	group := newGroup()
+	group := world.NewGroup()
 	err := m.chain.Begin("write " + path)
 	began := err == nil
 	var record world.Record
@@ -92,7 +92,7 @@ func (m *Manager) Edit(path, old, new, call string) Reply {
 			err = fmt.Errorf("edit: old text occurs %d times in %s; make it unique", count, path)
 		}
 	}
-	group := newGroup()
+	group := world.NewGroup()
 	var record world.Record
 	changed := false
 	began := false

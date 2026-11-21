@@ -1,8 +1,11 @@
-// Package host 是界面与运行时之间的只读 HTTP 层（core/HOST-API.md §4 切片 1）。
+// Package host 是界面与运行时之间的 HTTP 层（core/HOST-API.md §4 切片 1）。
 //
 // 它把 world 的文件视图、chain 的指令链、store 的会话列表摊成 JSON，把链的
-// 追加摊成 SSE。它自己不解析路径、不碰 fsman、不写磁盘：路径参数原样交给
-// world，world 说不行就是不行。
+// 追加摊成 SSE。界面 API 只读；唯一的写端点是 POST /api/sync，它只把已经
+// 发生在磁盘上的改动补进链、更新 baseline，从不主动改文件内容（MergeExternal
+// 记录删除时会把前像写回去再 rm，那是记录本身的动作，不是新的改动）。
+//
+// 它自己不解析路径、不碰 fsman：路径参数原样交给 world，world 说不行就是不行。
 package host
 
 import (
@@ -11,6 +14,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +53,11 @@ type Server struct {
 	handler http.Handler
 	done    chan struct{}
 	wg      sync.WaitGroup
+
+	// syncMu 串行化整个对账：两个 POST 同时跑会各拍一张快照、各写一条链，
+	// 第二张快照的 before 可能还是上一张的旧基准。等，比返回 409 简单，
+	// 也不会把「点了两下」变成用户要处理的错误。
+	syncMu sync.Mutex
 
 	closeOnce sync.Once
 	closeErr  error
@@ -101,7 +110,7 @@ func (s *Server) Close() error {
 	return s.closeErr
 }
 
-// buildRoutes 只注册切片 1 的只读路由。
+// buildRoutes 注册界面路由：除 POST /api/sync 外全部只读。
 //
 // 方法检查放在 onlyGet 里而不是写成 `GET /api/...` 模式：ServeMux 只在
 // 「没有任何模式匹配这条路径」时才回 405，而下面的 /api/ 兜底会接住所有
@@ -116,6 +125,23 @@ func (s *Server) buildRoutes() http.Handler {
 	mux.Handle("/api/files", onlyGet(s.handleFiles))
 	mux.Handle("/api/file", onlyGet(s.handleFile))
 	mux.Handle("/api/events", onlyGet(s.handleEvents))
+
+	// /api/sync 同时有读（有没有基准）和写（补账）：方法和路径都由这里分派。
+	// 不用 `GET /api/sync` 模式，因为 /api/ 兜底会接住所有方法，方法不匹配
+	// 会变成 404 而不是 405——与其余端点同样的理由，见 buildRoutes 上方注释。
+	getSync := onlyGet(s.handleSyncStatus)
+	postSync := onlyPost(s.handleSync)
+	mux.Handle("/api/sync", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead:
+			getSync.ServeHTTP(w, r)
+		case http.MethodPost:
+			postSync.ServeHTTP(w, r)
+		default:
+			w.Header().Set("Allow", "GET, HEAD, POST")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	}))
 
 	// 未知的 /api/* 不落进静态目录：那是界面，不是 API。
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +205,25 @@ type fileResponse struct {
 	Content   string `json:"content"`
 	Bytes     int    `json:"bytes"`
 	Truncated bool   `json:"truncated"`
+}
+
+// syncStatusResponse 只说「有没有基准、什么时候建的」。不扫描世界：首页
+// 不该为了一行状态把全盘读一遍，也不该给一个算不准的「待对账数」。
+type syncStatusResponse struct {
+	Baseline bool  `json:"baseline"`
+	Time     int64 `json:"time,omitempty"`
+}
+
+type syncResponse struct {
+	Baseline bool   `json:"baseline"`
+	Time     int64  `json:"time"`
+	Created  bool   `json:"created"`
+	Pairs    int    `json:"pairs"`
+	Changed  int    `json:"changed"`
+	Added    int    `json:"added"`
+	Removed  int    `json:"removed"`
+	Seq      int64  `json:"seq"`
+	Hash     string `json:"hash,omitempty"`
 }
 
 // --- handlers -------------------------------------------------------------
@@ -370,6 +415,115 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleSyncStatus 只读 baseline 的元信息，不碰世界。
+func (s *Server) handleSyncStatus(w http.ResponseWriter, r *http.Request) {
+	_, at, ok, err := s.world.LoadBaseline()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "baseline unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, syncStatusResponse{Baseline: ok, Time: at})
+}
+
+// handleSync 把「上次对账之后、人直接在磁盘上做的改动」补进链。
+//
+// 它不重放、不主动改文件内容：世界已经是改完之后的样子，这里只生成指令对
+// 让撤销有据可查。唯一的例外是 MergeExternal 记录删除时会把前像写回去再
+// rm——那是在为「已经不在磁盘上的文件」补一条可撤销的记录。
+//
+// 顺序很重要：没有基准时只建立基准，不写链；有基准时先入链再保存新基准。
+// 反过来的话，链写失败会把这次改动从基准里抹掉，下一次对账就再也看不见它。
+func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+
+	before, _, hasBaseline, err := s.world.LoadBaseline()
+	if err != nil {
+		// 基准坏了不能假装没有：那会把上次之后的所有改动当成新增重记一遍。
+		writeError(w, http.StatusInternalServerError, "sync failed")
+		return
+	}
+
+	if !hasBaseline {
+		after, err := s.world.Capture()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "sync failed")
+			return
+		}
+		at, err := s.world.SaveBaseline(after)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "sync failed")
+			return
+		}
+		// 从此刻开始记账。之前发生过什么无从知道，不写链、不假装知道。
+		writeJSON(w, http.StatusOK, syncResponse{
+			Baseline: true, Time: at, Created: true,
+		})
+		return
+	}
+
+	after, err := s.world.Capture()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "sync failed")
+		return
+	}
+	diff := world.Compare(before, after)
+
+	// 先留记号，再让 MergeExternal 去补删除：那一步会把前像写回去再 rm，
+	// 确实在动世界。此时还不知道 pairs 的条数，记号先用不带数字的说法；
+	// 算完之后再 Begin 一次，把同一份记号改成最终条数。
+	if err := s.chain.Begin("对账（人工/IDE）"); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "sync unavailable")
+		return
+	}
+	pairs, err := s.world.MergeExternal(before, after)
+	if err != nil {
+		// 改了却没入链：不 End，pending.json 留给下次开机说明断在哪。
+		writeError(w, http.StatusInternalServerError, "sync failed")
+		return
+	}
+
+	if len(pairs) == 0 {
+		s.chain.End()
+		at, err := s.world.SaveBaseline(after)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "sync failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, syncResponse{
+			Baseline: true, Time: at,
+			Changed: len(diff.Changed), Added: len(diff.Added), Removed: len(diff.Removed),
+		})
+		return
+	}
+
+	cmd := fmt.Sprintf("对账：%d 个路径（人工/IDE）", len(pairs))
+	if err := s.chain.Begin(cmd); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "sync unavailable")
+		return
+	}
+	// call 留空：这不是任何一次模型调用；group 仍要给，链里同一次对账是一条链。
+	record, err := s.chain.AppendAtom(cmd, "", world.NewGroup(), 1, pairs)
+	if err != nil {
+		// 改了却没入链：不 End，pending.json 留给下次开机说明断在哪。
+		writeError(w, http.StatusInternalServerError, "sync failed")
+		return
+	}
+	s.chain.End()
+
+	at, err := s.world.SaveBaseline(after)
+	if err != nil {
+		// 链已经记下，基准却没跟上；没有回滚点（链只追加），只能如实报失败。
+		writeError(w, http.StatusInternalServerError, "sync failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, syncResponse{
+		Baseline: true, Time: at,
+		Changed: len(diff.Changed), Added: len(diff.Added), Removed: len(diff.Removed),
+		Pairs: len(pairs), Seq: record.Seq, Hash: record.Hash,
+	})
+}
+
 // --- 工具 -----------------------------------------------------------------
 
 // clampLimit 把用户给的条数夹在 (0, chainMaxLimit]。
@@ -446,6 +600,35 @@ func onlyGet(next http.HandlerFunc) http.Handler {
 			w.Header().Set("Allow", "GET, HEAD")
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
+		}
+		next(w, r)
+	})
+}
+
+// onlyPost 把写端点钉死在 POST，并挡掉浏览器跨站构造的请求。
+//
+// 只监听回环不够：任意网页都能向 127.0.0.1:<port> 发一个不带 body 的 POST，
+// 不需要读到响应就已经生效。自定义头 X-Reassay 会让浏览器先发 CORS 预检，
+// 而我们对 OPTIONS 回 405，预检过不去；再补一道 Origin 同源检查，挡住
+// 不带预检的旧式跨源表单。没有 Origin 的请求（同源 fetch、curl）由自定义
+// 头兜底，不额外强制。
+func onlyPost(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if r.Header.Get("X-Reassay") != "1" {
+			writeError(w, http.StatusForbidden, "forbidden")
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			parsed, err := url.Parse(origin)
+			if err != nil || !strings.EqualFold(parsed.Host, r.Host) {
+				writeError(w, http.StatusForbidden, "forbidden")
+				return
+			}
 		}
 		next(w, r)
 	})

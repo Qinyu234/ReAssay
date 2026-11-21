@@ -14,7 +14,7 @@ import (
 
 // Snapshot 是一次世界快照。
 type Snapshot struct {
-	Files map[string]string // 世界相对路径 → 内容 digest
+	Files map[string]string `json:"files"` // 世界相对路径 → 内容 digest
 }
 
 // Capture 拍一张快照，并把每个文件的字节存进对象库（已存在则复用）。

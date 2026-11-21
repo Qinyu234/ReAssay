@@ -21,11 +21,8 @@ package fsman
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -138,7 +135,7 @@ func (m *Manager) Run(ctx context.Context, script, call string) Reply {
 
 	// 读屏障：先让我之前提交的写全部落地，再谈执行顺序。
 	m.barrier()
-	reply.Group = newGroup()
+	reply.Group = world.NewGroup()
 
 	// 视角是调用级的：每次从挂载点开始，cd 只活在这条脚本里。
 	cwd := m.mount.Start()
@@ -287,13 +284,4 @@ func changedPaths(pairs []world.Pair) []string {
 		return nil
 	}
 	return world.Record{Pairs: pairs}.Paths()
-}
-
-// newGroup 给一次工具调用起个分组号。跨进程唯一：会话日志可能横跨好几次运行。
-func newGroup() string {
-	var bytes [4]byte
-	if _, err := rand.Read(bytes[:]); err != nil {
-		return "g" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	}
-	return "g" + hex.EncodeToString(bytes[:])
 }
