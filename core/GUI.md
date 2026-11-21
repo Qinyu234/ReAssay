@@ -375,9 +375,9 @@ export function mount(root, ctx) {
 
 ### 7.7 验证
 
-每个模式用 `.scratch/shot.ps1` 在 1600×1000 与 1280×800 各截一张，肉眼检查三件事：不横向滚动、右栏宽度按模式生效、切换不闪。
+每个模式用 `tools/shot.ps1` 在 1600×1000 与 1280×800 各截一张，肉眼检查三件事：不横向滚动、右栏宽度按模式生效、切换不闪。
 
-开发数据用一个 gitignore 掉的种子程序生成（真实走 fsman，链和会话都是真的），不要在前端里塞假数据。
+开发数据用一个种子程序生成（真实走 fsman，链和会话都是真的），不要在前端里塞假数据。
 
 ### 7.8 这一版不做
 
@@ -422,12 +422,26 @@ export function mount(root, ctx) {
 | V11 | 切模式不丢状态 | 切走再切回，中栏 `scrollTop` 与选中路径不变 | 0 |
 | V12 | 数字都有出处 | `[data-num]` 元素必有 `data-source`，且值不是占位符 | — |
 
+V4 的前提是视口 ≥ 960px（`style.css` 的窄屏规则会接管栏宽）。检查器固定用 1600×1000 跑，所以这条不构成例外；但别拿手机宽度去跑 V4 然后说它坏了。
+
 ### 8.3 怎么跑
 
 `?check=1` 时 `app.js` 动态载入 `checks.js`，跑完把结果写进 `#check-report`（每行 `V<n> PASS` 或 `V<n> FAIL <原因>`），并给 `html` 加 `data-check="pass|fail"`。
 
-`.scratch/ui-check.ps1` 做三件事：起 `hostd`（指向种子世界）→ 用无头 Edge `--dump-dom` 抓 `?check=1` 的 DOM → 从 `#check-report` 里抠出 PASS/FAIL，任一 FAIL 退出码 1。
+`tools/ui-check.ps1` 做三件事：起 `hostd`（指向种子世界）→ 用无头 Edge `--dump-dom` 抓 `?check=1` 的 DOM → 从 `#check-report` 里抠出 PASS/FAIL，任一 FAIL 退出码 1。
 
 设计能不能过检查，不该靠人眼看截图。截图仍然要，但它验的是「好不好用」，不是「对不对」。
+
+跑法（从仓库根）：
+
+```
+.\tools\ui-check.ps1            # V1–V12，全 PASS 才算过
+.\tools\ui-check.ps1 -Selftest  # 先注入四个故意违规的节点，抓不到就 FAIL
+```
+
+两条实现约束，改脚本时别破坏：
+
+- 无头 Edge 必须用 `--headless=old`：`--headless=new` 不输出 `--dump-dom`，而且页面若开着 SSE 会永远等不到「网络空闲」。所以 `?check=1` 时 `app.js` **不连事件流**——不变量是对当前快照的断言，实时流只会让它不确定。
+- 视口固定 1600×1000（V4 的前提是 ≥960px）。
 
 

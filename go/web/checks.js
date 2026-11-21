@@ -264,20 +264,42 @@ async function checkV1() {
 
 // --- V2 彩色对象 ≤ 2，每槽 ≤ 1 ------------------------------------------
 
+function hasColoredAncestor(el) {
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    const emphasis = node.getAttribute("data-emphasis");
+    if (emphasis === "attention" || emphasis === "critical") return true;
+  }
+  return false;
+}
+
 async function checkV2() {
-  const slots = scopedQuery("[data-focus-slot]").filter(isSlotVisible);
-  const colored = slots.filter((el) => {
+  // 先抓所有可见的彩色强调对象，不先按 data-focus-slot 过滤：
+  // 「忘了写槽」恰恰是最容易犯的错，漏打标记不能变成检查不到的豁免。
+  // 只留最外层（祖先已是 attention/critical 的不再重复计数）。
+  const colored = scopedQuery("[data-emphasis]").filter((el) => {
     const emphasis = el.getAttribute("data-emphasis");
-    return emphasis === "attention" || emphasis === "critical";
+    if (emphasis !== "attention" && emphasis !== "critical") return false;
+    if (!isSlotVisible(el)) return false;
+    return !hasColoredAncestor(el);
   });
 
+  const problems = [];
   const bySlot = new Map();
+  const missingSlot = [];
   for (const el of colored) {
-    const slot = el.getAttribute("data-focus-slot") || "(空)";
+    const slot = (el.getAttribute("data-focus-slot") || "").trim();
+    if (!slot) {
+      missingSlot.push(
+        `${describe(el)} 是 ${el.getAttribute("data-emphasis")} 但没有 data-focus-slot`,
+      );
+      continue;
+    }
     bySlot.set(slot, (bySlot.get(slot) || 0) + 1);
   }
 
-  const problems = [];
+  if (missingSlot.length) {
+    problems.push(`${missingSlot.length} 个彩色对象缺 data-focus-slot：${missingSlot.slice(0, 3).join("、")}`);
+  }
   for (const [slot, count] of bySlot) {
     if (count > 1) problems.push(`${slot} 槽有 ${count} 个彩色对象（上限 1）`);
   }
@@ -288,11 +310,27 @@ async function checkV2() {
 // --- V3 无横向滚动 --------------------------------------------------------
 
 async function checkV3() {
+  const problems = [];
   const html = document.documentElement;
-  if (html.scrollWidth <= html.clientWidth + 1) return;
-  throw new CheckFailure(
-    `documentElement.scrollWidth=${html.scrollWidth} > clientWidth=${html.clientWidth}（+1px 容差）`,
-  );
+  if (html.scrollWidth > html.clientWidth + 1) {
+    problems.push(
+      `documentElement.scrollWidth=${html.scrollWidth} > clientWidth=${html.clientWidth}`,
+    );
+  }
+  // 中栏允许横向滚动（代码行会超宽）；左右栏内部溢出不算「不滚动」。
+  for (const side of ["left", "right"]) {
+    for (const panel of scopedQuery(`[data-panel="${side}"]`)) {
+      if (panel.scrollWidth <= panel.clientWidth + 1) continue;
+      const modeRoot = panel.closest("[data-mode]");
+      const mode = modeRoot ? modeRoot.getAttribute("data-mode") : "?";
+      problems.push(
+        `${mode} ${side} 栏内部横向溢出：scrollWidth=${panel.scrollWidth} > clientWidth=${panel.clientWidth}`,
+      );
+    }
+  }
+  if (problems.length) {
+    throw new CheckFailure(`${problems.slice(0, 3).join("；")}（+1px 容差，中栏跳过）`);
+  }
 }
 
 // --- V4 栏宽符合模式 ------------------------------------------------------
@@ -724,6 +762,38 @@ async function runSelftest() {
     await nextFrame();
   }
 
+  // V2 的新洞单独反证一次：只打 data-emphasis、漏写 data-focus-slot。
+  const loose = document.createElement("div");
+  loose.setAttribute("data-selftest", "1");
+  loose.style.cssText =
+    "position:absolute;left:0;top:0;padding:4px;z-index:99999;background:#303030;color:#d4d8dd;";
+  loose.innerHTML = '<span data-emphasis="critical">没有槽</span>';
+  document.body.append(loose);
+  await nextFrame();
+  try {
+    activeScope = loose;
+    try {
+      await checkV2();
+      outcomes.push({
+        rule: "V2·缺槽",
+        label: "只有 data-emphasis 漏写 data-focus-slot",
+        caught: false,
+        reason: "没有报 FAIL",
+      });
+    } catch (err) {
+      outcomes.push({
+        rule: "V2·缺槽",
+        label: "只有 data-emphasis 漏写 data-focus-slot",
+        caught: err instanceof CheckFailure,
+        reason: err.message,
+      });
+    }
+  } finally {
+    activeScope = null;
+    loose.remove();
+    await nextFrame();
+  }
+
   const missed = outcomes.filter((outcome) => !outcome.caught);
   if (missed.length) {
     return {
@@ -735,7 +805,9 @@ async function runSelftest() {
   }
   return {
     ok: true,
-    line: `SELFTEST PASS（${outcomes.map((outcome) => outcome.rule).join("/")} 四个违规节点均被抓到）`,
+    line: `SELFTEST PASS（${outcomes.map((outcome) => outcome.rule).join("/")} 共 ${
+      outcomes.length
+    } 个违规节点均被抓到）`,
   };
 }
 

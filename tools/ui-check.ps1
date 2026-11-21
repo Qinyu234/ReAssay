@@ -1,0 +1,179 @@
+﻿# 跑界面不变量检查（core/GUI.md §8）：构建 hostd → 起服务 → 无头 Edge --dump-dom →
+# 从 #check-report 里抠 PASS/FAIL → 退出码。
+#
+#   .\ui-check.ps1 [-Root .tmp\demo] [-Db .tmp\demo.db] [-Port 8802] [-Selftest]
+#
+# 退出码：全 PASS 为 0；任一 FAIL、SELFTEST FAIL、报告缺失或 V1–V12 不全为 1。
+# 检查器只读渲染结果，不改界面；本脚本只负责起停服务与转发结果。
+
+param(
+    [string]$Root = '.tmp\demo',
+    [string]$Db = '.tmp\demo.db',
+    [int]$Port = 8802,
+    [switch]$Selftest
+)
+
+$ErrorActionPreference = 'Stop'
+
+# 任何终止性错误都收敛成一行 RESULT: FAIL 与退出码 1（finally 仍会杀 hostd）。
+trap {
+    Write-Output "RESULT: FAIL $($_.Exception.Message)"
+    exit 1
+}
+
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+if (-not (Test-Path $edge)) { throw "找不到 Edge: $edge" }
+
+function Resolve-FromRepo([string]$path) {
+    if ([System.IO.Path]::IsPathRooted($path)) { return [System.IO.Path]::GetFullPath($path) }
+    return [System.IO.Path]::GetFullPath((Join-Path $repo $path))
+}
+
+$rootAbs = Resolve-FromRepo $Root
+$dbAbs = Resolve-FromRepo $Db
+$hostd = Join-Path $repo '.tools\hostd.exe'
+$shots = Join-Path $repo '.tmp\shots'
+$domPath = Join-Path $shots 'check-dom.html'
+$outLog = Join-Path $shots 'hostd.out.log'
+$errLog = Join-Path $shots 'hostd.err.log'
+
+New-Item -ItemType Directory -Force -Path (Join-Path $repo '.tools') | Out-Null
+New-Item -ItemType Directory -Force -Path $shots | Out-Null
+# 空世界也能跑检查（空状态本身也是界面）；这里只保证 hostd 能打开根。
+if (-not (Test-Path $rootAbs)) { New-Item -ItemType Directory -Force -Path $rootAbs | Out-Null }
+$dbDir = Split-Path -Parent $dbAbs
+if ($dbDir -and -not (Test-Path $dbDir)) { New-Item -ItemType Directory -Force -Path $dbDir | Out-Null }
+
+# --- 1. 构建 --------------------------------------------------------------
+
+Write-Output "== build: go build -o $hostd .\cmd\hostd"
+$buildOutput = $null
+$ErrorActionPreference = 'Continue'
+Push-Location (Join-Path $repo 'go')
+try {
+    $buildOutput = & go build -o $hostd '.\cmd\hostd' 2>&1
+    $buildCode = $LASTEXITCODE
+} finally {
+    Pop-Location
+    $ErrorActionPreference = 'Stop'
+}
+if ($buildCode -ne 0) {
+    $buildOutput | ForEach-Object { Write-Output $_ }
+    throw "go build 失败（exit $buildCode）"
+}
+
+# --- 2. 起 hostd ----------------------------------------------------------
+
+Write-Output "== hostd: root=$rootAbs db=$dbAbs addr=127.0.0.1:$Port"
+$proc = $null
+$profile = $null
+try {
+    $proc = Start-Process -FilePath $hostd `
+        -ArgumentList @('-root', $rootAbs, '-db', $dbAbs, '-addr', "127.0.0.1:$Port") `
+        -PassThru -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+
+    $base = "http://127.0.0.1:$Port"
+    $ready = $false
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline) {
+        $proc.Refresh()
+        if ($proc.HasExited) {
+            $proc.WaitForExit()
+            $tail = (Get-Content $errLog -Raw -ErrorAction SilentlyContinue)
+            throw "hostd 提前退出（exit $($proc.ExitCode)）：`n$tail"
+        }
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri "$base/api/workspace" -TimeoutSec 1
+            if ($response.StatusCode -eq 200) { $ready = $true; break }
+        } catch {
+            Start-Sleep -Milliseconds 200
+        }
+    }
+    if (-not $ready) { throw "hostd 未在 20s 内让 /api/workspace 可用（端口 $Port）" }
+
+    # --- 3. 无头 Edge 抓 DOM ----------------------------------------------
+
+    $url = "$base/?check=1"
+    if ($Selftest) { $url += '&selftest=1' }
+    Write-Output "== edge: --headless=old --dump-dom $url"
+
+    # --headless=new 实测不产出 --dump-dom（LEN=0）；old 模式正常。
+    # 超时保护：SSE 或别的长连接会让 dump-dom 永远不返回，不能无声挂住。
+    $profile = Join-Path $env:TEMP ('edge-ui-check-' + [guid]::NewGuid().ToString('N'))
+    $edgeErr = Join-Path $shots 'edge.err.log'
+    $ep = $null
+    try {
+        $ep = Start-Process -FilePath $edge `
+            -ArgumentList @(
+                '--headless=old', '--disable-gpu', '--no-sandbox', '--hide-scrollbars',
+                "--user-data-dir=$profile", '--window-size=1600,1000',
+                '--virtual-time-budget=8000', '--dump-dom', $url
+            ) -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput $domPath -RedirectStandardError $edgeErr
+        if (-not $ep.WaitForExit(60000)) {
+            Stop-Process -Id $ep.Id -Force -ErrorAction SilentlyContinue
+            throw "edge 超时（60s）：--dump-dom 没有返回，半成品 DOM 可能在 $domPath"
+        }
+    } finally {
+        # 只清掉本 profile 的 Edge 子进程，不碰用户自己的浏览器。
+        Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" |
+            Where-Object { $_.CommandLine -match [regex]::Escape($profile) } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Remove-Item -Recurse -Force $profile -ErrorAction SilentlyContinue
+        $profile = $null
+    }
+    if (-not (Test-Path $domPath)) { throw '--dump-dom 没有产出 DOM 文件' }
+    $dom = Get-Content -Path $domPath -Raw -Encoding UTF8
+    if (-not $dom -or $dom.Trim().Length -eq 0) {
+        $tail = Get-Content $edgeErr -Raw -ErrorAction SilentlyContinue
+        throw "--dump-dom 没有输出（exit $($ep.ExitCode)）：`n$tail"
+    }
+    Write-Output "== dom: $domPath ($($dom.Length) chars)"
+
+    # --- 4. 抠 #check-report ----------------------------------------------
+
+    $match = [regex]::Match($dom, '(?s)<div id="check-report"[^>]*>(.*?)</div>')
+    if (-not $match.Success) {
+        Write-Output 'NO #check-report：app.js 没有在 ?check=1 时载入 checks.js，或检查器没跑完。'
+        exit 1
+    }
+    $inner = $match.Groups[1].Value -replace '<[^>]+>', ''
+    $text = [System.Net.WebUtility]::HtmlDecode($inner)
+    $lines = @($text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
+    Write-Output '--- check report ---'
+    foreach ($line in $lines) { Write-Output $line }
+
+    $attr = [regex]::Match($dom, '<html[^>]*data-check="([^"]+)"')
+    $dataCheck = if ($attr.Success) { $attr.Groups[1].Value } else { '(missing)' }
+    Write-Output "data-check: $dataCheck"
+
+    $failed = @($lines | Where-Object { $_ -match 'FAIL' })
+    $missing = @(1..12 | Where-Object {
+            $id = "V$_"
+            -not ($lines | Where-Object { $_ -match "^$id\s+(PASS|FAIL)" })
+        })
+
+    if ($failed.Count -gt 0 -or $missing.Count -gt 0 -or $dataCheck -ne 'pass') {
+        if ($failed.Count -gt 0) { Write-Output "RESULT: FAIL（$($failed.Count) 条失败）" }
+        if ($missing.Count -gt 0) {
+            Write-Output ("RESULT: FAIL（报告缺少 {0}）" -f (($missing | ForEach-Object { "V$_" }) -join ', '))
+        }
+        if ($dataCheck -ne 'pass') { Write-Output "RESULT: FAIL（html data-check=$dataCheck）" }
+        exit 1
+    }
+
+    Write-Output 'RESULT: PASS'
+    exit 0
+}
+finally {
+    if ($proc) {
+        $proc.Refresh()
+        if (-not $proc.HasExited) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            try { $proc.WaitForExit(3000) | Out-Null } catch { }
+        }
+    }
+    if ($profile) { Remove-Item -Recurse -Force $profile -ErrorAction SilentlyContinue }
+}
