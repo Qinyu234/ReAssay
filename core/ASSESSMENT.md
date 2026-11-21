@@ -165,6 +165,10 @@ max_tokens, temperature, usage, ttft}`。Assay 第一版只读它：显示"实�
 
 ## 6. 待裁决
 
+> **这一节是发布当时（`72ba8e8d`）的清单，已经过时。** D1/D2/D4/D5/D6 已裁，
+> 见 [`DECISIONS.md`](DECISIONS.md)；新的未决项（D8–D12）在 [`DESIGN.md`](DESIGN.md) §8。
+> 保留原文作为裁决时的上下文。
+
 - **D1** Assay 换成 Context 之后，现有执行图/时间线是**搬进 Brief**（我建议），
   还是删掉重做？搬的话是一个机械提交，1,100 行不浪费。
 - **D2** 门要不要真的跨进程？两条路：(a) 保留文件锁，`cmd/msg` 直接写；

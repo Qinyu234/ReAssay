@@ -321,6 +321,10 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 | `tools/ui-check.ps1` | 界面不变量 V1–V13 的检查器（无头 Edge 抓 DOM，FAIL 退出码 1） |
 | `tools/shot.ps1` | 无头 Edge 截图，调研与回归用 |
 | `core/WIRE-SPEC.md` | 四种 wire 的差异、厂商矩阵、出处 |
+| `core/DESIGN.md` | 用户态与内核态的分界，以及两边各自要实现的全部：内核 8 项、三个原语（File / Session / Context）、里程碑 |
+| `core/DECISIONS.md` | 决议记录：定了什么、为什么；未决的指向 DESIGN §8 |
+| `core/ASSESSMENT.md` | 2026-11-22 的现状评估快照：代码规模、归属、冲突 C1–C7、M1 提案 |
+| `core/research/` | 子代理考察：产品怎么分 session 与 subagent、OS 进程先例、权限执行点 |
 | `core/GUI.md` | 三个界面模式（edit / brief / assay）的规格：原则、强调与颜色、界面不变量 V1–V13 |
 | `core/GAPS.md` | 缺口清单：必须但没做、做了但耦合、哪些好测、哪些能静态验 |
 | `core/HOST-API.md` | 界面与运行时之间的唯一一层：事件封套、对账、接口形状、实现顺序 |
