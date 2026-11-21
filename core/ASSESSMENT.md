@@ -27,9 +27,11 @@
 | `cmd/hostd` | 88 | 0 | 服务入口 |
 | `web` | 9 | 0 | `//go:embed` |
 
-**直接依赖只有三个**：`jackc/pgx/v5`（`store/postgres.go`）、`modernc.org/sqlite`
-（`store/sqlite.go`）、`auxten/postgresql-parser`（只出现在 `store/sql_pg_test.go`，
-用来断言 SQL 方言）。其余 60 多个全是这三家的传递依赖。
+**直接依赖只有两个**：`jackc/pgx/v5`（`store/postgres.go`）、`modernc.org/sqlite`
+（`store/sqlite.go`）。其余全是这两家的传递依赖。
+
+（评估发布时是三个，第三个 `auxten/postgresql-parser` 只用在 `store/sql_pg_test.go`；
+按 D5 已删除，`go.sum` 少了 334 行。）
 
 **没有消费者的代码**：`auth`（A1–A6 的目标是权限只能减，但生产代码零 import）、
 `hlc`（零 import）。两者共 880 行生产代码、1,346 行测试。它们不是错的，是没有门。
