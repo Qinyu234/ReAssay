@@ -258,6 +258,18 @@
   padding: 8px 10px;
   border-top: 1px solid var(--line);
 }
+
+/* 未接线占位：一行灰字，不占版面，也不装成能用的控件。 */
+.pane-foot {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-top: 1px solid var(--line);
+  font: 9px var(--mono);
+  color: var(--text-weak);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .save-btn {
   height: 26px;
   padding: 0 10px;

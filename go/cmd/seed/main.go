@@ -102,7 +102,7 @@ func main() {
 `
 	readme := `# ReAssay demo
 
-由 go/.tmp/gen 生成的演示世界。链、会话、文件都是真的。
+由 ` + "`go run ./cmd/seed`" + ` 生成的演示世界。链、会话、文件都是真的。
 
 ## 目录
 

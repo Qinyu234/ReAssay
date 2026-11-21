@@ -215,6 +215,21 @@ export function mount(root, ctx) {
       treeCountNode,
     ),
     treeScroll,
+    // 规格里左栏还有「反向引用树」（Obsidian 那种）。没有 backlinks 接口，
+    // 就不画一棵假树：留一行灰色的「未接线」，让人知道缺的是哪一块。
+    el(
+      "div",
+      { class: "pane-foot" },
+      el(
+        "span",
+        {
+          class: "unwired",
+          "data-unwired": "需要 backlinks API",
+          title: "需要 backlinks API：谁引用了当前文件",
+        },
+        "反向引用 未接线",
+      ),
+    ),
   );
 
   // --- 中：源码 / 阅读 ----------------------------------------------------
@@ -263,6 +278,20 @@ export function mount(root, ctx) {
       inspectorSub,
     ),
     inspectorScroll,
+    // 规格里右栏还有评论卡与引用面板。没有接口就不画假卡。
+    el(
+      "div",
+      { class: "pane-foot" },
+      el(
+        "span",
+        {
+          class: "unwired",
+          "data-unwired": "需要 comments / references API",
+          title: "需要 comments / references API：行级评论与引用关系",
+        },
+        "评论 / 引用 未接线",
+      ),
+    ),
     el("div", { class: "save-bar" }, saveButton, el("span", { class: "unwired" }, "未接线")),
   );
 
