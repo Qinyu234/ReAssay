@@ -33,7 +33,10 @@ type Report struct {
 	Steps   int
 	Records int
 	// Ops 是这次会话在链上用到的指令种类（按首次出现排序）。词表覆盖不靠猜。
-	Ops     []world.Kind
+	Ops []world.Kind
+	// Reads 是会话里读事件的条数。读不进链，所以它是唯一能证明「读被记下来了」
+	// 的数：链长不变、会话多几条。
+	Reads   int
 	Elapsed time.Duration
 }
 
@@ -179,6 +182,13 @@ func Run(ctx context.Context, dir string, out io.Writer) (Report, error) {
 	if err := checkSession(session, records, calls); err != nil {
 		return report, err
 	}
+	// 5b. C6：读只在读取方记录。会话里读事件的数量必须与执行层报上来的
+	// 凭据一一对应，链上一条都不许多。
+	reads, err := checkReads(session, calls)
+	if err != nil {
+		return report, err
+	}
+	report.Reads = reads
 
 	// 6. 验收：改完必须是绿的。
 	after, afterOut, err := runGate(ctx, work, spill, plan.Gate.Command)
@@ -288,6 +298,22 @@ func writeSession(work string, plan Plan, transcript []llm.Message, calls []tool
 		if msg.Role == "assistant" {
 			dir = "in"
 		}
+		// 读事件排在 assistant 的工具调用之后、工具结果之前：读是那次调用造的，
+		// 它属于会话，不属于链，所以没有 fs_seq、也不占一个链号。
+		if res, ok := byCall[msg.ToolCallID]; ok && msg.Role == "tool" {
+			for _, read := range res.Reads {
+				readEvent := store.Event{
+					Type: "read", Dir: "out", ID: store.NewID(), Parent: parent,
+					Read: &store.ReadRef{
+						Path: read.Path, Digest: read.Digest, Bytes: read.Bytes,
+						Lines: read.Lines, Offset: read.Offset, Limit: read.Limit,
+						Via: read.Via, Call: msg.ToolCallID, Dir: read.Dir,
+					},
+				}
+				parent = readEvent.ID
+				events = append(events, readEvent)
+			}
+		}
 		event := store.Event{
 			Type: "message", Dir: dir, ID: store.NewID(), Parent: parent,
 			Role: msg.Role, Content: msg.Text, ToolCallID: msg.ToolCallID,
@@ -343,6 +369,49 @@ func checkSession(session *store.Session, records []world.Record, calls []toolCa
 		return errors.New("这一轮没有一条工具事件指到链记录上，会话断言等于没验")
 	}
 	return nil
+}
+
+// checkReads 是 C6：读只在读取方记录。
+//
+// 三件事一起查：执行层报上来的每个读凭据都在会话里、每条凭据都有它读的那一版
+// （整文件摘要）、以及读事件**没有**指到链上任何一条记录。最后一条是这条断言
+// 的全部意义——读要是能进链，撤销就会去撤一次「什么也没改」的读。
+func checkReads(session *store.Session, calls []toolCall) (int, error) {
+	expected := 0
+	paths := make(map[string]bool)
+	for _, call := range calls {
+		for _, read := range call.Result.Reads {
+			expected++
+			if read.Path != "" {
+				paths[read.Path] = true
+			}
+		}
+	}
+	got := session.Reads()
+	if len(got) != expected {
+		return 0, fmt.Errorf("会话里有 %d 条读事件，执行层报了 %d 条", len(got), expected)
+	}
+	for _, read := range got {
+		if read.Path == "" && !read.Dir {
+			return 0, errors.New("有一条读事件没有路径")
+		}
+		if !read.Dir && len(read.Digest) != 64 {
+			return 0, fmt.Errorf("%s 的读凭据摘要不是 64 位 hex：%q", read.Path, read.Digest)
+		}
+		if read.Via == "" {
+			return 0, fmt.Errorf("%s 的读凭据没写通过什么读的", read.Path)
+		}
+		if _, ok := paths[read.Path]; !ok {
+			return 0, fmt.Errorf("会话里的读事件指向 %q，但执行层没报过这个路径", read.Path)
+		}
+	}
+	// 读事件不许带链号：带了就说明有一条「读」被记成了一次写。
+	for _, event := range session.Events {
+		if event.Type == "read" && event.FsSeq != 0 {
+			return 0, fmt.Errorf("读事件 %s 带了链号 %d：读不该进链", event.Read.Path, event.FsSeq)
+		}
+	}
+	return len(got), nil
 }
 
 // sameSnapshot 比较两张快照：路径集合与 digest 都要一致。

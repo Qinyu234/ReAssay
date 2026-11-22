@@ -44,6 +44,7 @@ func TestCases(t *testing.T) {
 	}
 	used := make(map[world.Kind]bool)
 	langs := make(map[string]bool)
+	reads := 0
 	ran := 0
 	for _, dir := range dirs {
 		plan, err := Load(dir)
@@ -66,6 +67,7 @@ func TestCases(t *testing.T) {
 		if report.ID != "" {
 			ran++
 		}
+		reads += report.Reads
 		for _, kind := range report.Ops {
 			used[kind] = true
 		}
@@ -82,6 +84,10 @@ func TestCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("指令覆盖：已证 %v ；未证（靠单测/实测兜底）%v", proven, unproven)
+	t.Logf("读事件 %d 条（只进会话，不进链）", reads)
+	if reads == 0 {
+		t.Fatal("十二格里一条读事件都没有：C6 等于没验")
+	}
 
 	// 六种语言一种都不能少：这不是覆盖率，是「支持」的定义。
 	for _, lang := range []string{"c", "go", "java", "py", "rust", "ts"} {
