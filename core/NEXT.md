@@ -19,6 +19,8 @@
 | **端口契约与文档对齐**：README / GAPS / SEMANTICS / GUI / HOST-API / DESIGN 按现状改 | 本次提交 | 读 `core/HOST-API.md` 路由表 |
 | **项目完成用例**：六门语言 × 修复/重构十二格，假厂商驱动真 agent 循环 | `65a63aff` | `cd go && go run ./cmd/cases`（12/12，约 45 s） |
 | **fsman 归因与逻辑戳**：bash 与 write/edit 都带 `actor` / `record.stamp` | `cc2e99ea` | `go test ./fsman ./kernel ./cases` |
+| **write/edit 落成最小差异**：已存在的文件走 `fs.splice`，不再整文件重写 | `a56b17c0` | `go test ./fsman`；十二格里 edit 的指令变成 `fs.splice` |
+| **用例 C5：指令有依据**：15 种 op 逐条登记，已证的必须能在 `spec/` 找到 lemma | `9f032801` | `go test ./cases -run TestOpRegistry` |
 
 全套 Go 测试 360 个顶层测试通过（另有 cases 的 12 个子测试），`gofmt`/`go vet` 干净。
 
@@ -39,7 +41,12 @@
 | 权限 | `go/auth` 零生产引用 | 审批往返（P0-4）；没有它 `/api/approve` 只能是摆设 |
 
 一句话：界面现在是**仪表盘**，还不是**控制台**。差的是 M1.2（undo 端点）+ M3（ask/审批/diff/claims）+ M4（会话四命令）+ M5 + M6/M7 + M8，其中 M3 决定它能不能「发起」而不只是「回看」。
-## 1.6 记录与逆元的边界（实测，不是设计意图）
+
+**C5 暴露的形式化缺口**：`spec/Inverse.dfy` 的 `T2_AllOps` 覆盖 10 个构造子
+（Redirect/RedirectAppend/Cp/Mv/Mkdir/Rmdir/Rm/Unlink/Splice/SpliceRestore），
+`fs.sed_subst`、`sed_insert`、`sed_delete`、`sed_restore` 与 `fs.rm_undo` 没有模型，
+登记表里标成「未证，靠单测兜底」。十二格实际用到 `sed_subst`（跨文件改名），
+所以它每天都在跑、但没有形式化保证。## 1.6 记录与逆元的边界（实测，不是设计意图）
 
 | 问题 | 结论 | 证据 |
 |---|---|---|
