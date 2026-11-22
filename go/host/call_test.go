@@ -13,7 +13,7 @@ import (
 // 带 call 的记录经 HTTP 往返之后，call 还在。
 func TestChainCarriesCallID(t *testing.T) {
 	server, _ := newTestServer(t)
-	if _, err := server.chain.AppendAtom("echo hi > a.txt", "call_seam", "g1", 1, nil); err != nil {
+	if _, err := server.k.Chain().AppendAtom("echo hi > a.txt", "call_seam", "g1", 1, nil); err != nil {
 		t.Fatalf("追加链记录: %v", err)
 	}
 

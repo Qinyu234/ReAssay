@@ -186,6 +186,138 @@ func (k *K) WriteFile(m Meta, path string, text []byte, base string) (Receipt, e
 	return out, err
 }
 
+// SyncReceipt 是一次对账的结果。
+//
+// Seq 为 0 表示这次没有产生记录：要么刚建立基准，要么磁盘上一个字节都没变。
+type SyncReceipt struct {
+	Created bool  // 本次刚建立基准
+	Time    int64 // 基准时间
+	Changed int
+	Added   int
+	Removed int
+	Pairs   int
+	Seq     int64
+	Hash    string
+	Stamp   string
+}
+
+// Reconcile 把外部程序（IDE、gofmt、git）改在磁盘上的东西补进链。
+//
+// 它和 Apply 是同一扇门的两面：Apply 收指令、自己改世界；Reconcile 收的是
+// 「世界已经改完了」这个事实，只补记录、不重放。两件事都必须在这里做，因为
+// 两者都要在同一个临界区里读基准、拍快照、写链、存基准——放到 host 里做，
+// 两个并发请求就会各自拍一张快照，后一张的前像还是前一张的旧基准。
+//
+// 唯一的例外是删除：已经不在磁盘上的文件要先写回前像再走 rm（字节进隐藏集），
+// 那是 world.MergeExternal 的动作，也在这个临界区里。所以「只有 kernel 改世界」
+// 是一条不靠自觉的规则：host 拿到的 *world.World 只能读。
+func (k *K) Reconcile(m Meta) (SyncReceipt, error) {
+	if m.Actor == "" {
+		return SyncReceipt{}, ErrNoActor
+	}
+	var out SyncReceipt
+	err := k.withLock(func() error {
+		var err error
+		out, err = k.reconcileLocked(m)
+		return err
+	})
+	return out, err
+}
+
+func (k *K) reconcileLocked(m Meta) (SyncReceipt, error) {
+	before, _, hasBaseline, err := k.world.LoadBaseline()
+	if err != nil {
+		// 基准坏了不能假装没有：那会把上次之后的所有改动当成新增重记一遍。
+		return SyncReceipt{}, fmt.Errorf("读基准：%w", err)
+	}
+	if !hasBaseline {
+		after, err := k.world.Capture()
+		if err != nil {
+			return SyncReceipt{}, err
+		}
+		at, err := k.world.SaveBaseline(after)
+		if err != nil {
+			return SyncReceipt{}, err
+		}
+		return SyncReceipt{Created: true, Time: at}, nil
+	}
+
+	after, err := k.world.Capture()
+	if err != nil {
+		return SyncReceipt{}, err
+	}
+	diff := world.Compare(before, after)
+	out := SyncReceipt{
+		Changed: len(diff.Changed),
+		Added:   len(diff.Added),
+		Removed: len(diff.Removed),
+	}
+
+	// 先留记号再动世界：MergeExternal 记录删除时会写文件。留不下记号就
+	// 一个字节都不动——那正是「改了却没入链」最该避免的顺序。
+	marker := m.Cmd
+	if marker == "" {
+		marker = "对账（人工/IDE）"
+	}
+	if err := k.chain.Begin(marker); err != nil {
+		return out, fmt.Errorf("留不下记号，不动世界：%w", err)
+	}
+
+	group := m.Group
+	if group == "" {
+		group = world.NewGroup()
+	}
+	pairs, err := k.world.MergeExternal(before, after)
+	if err != nil {
+		// 世界可能已经改了一半：记号留着，下次开机据它要求对账。
+		return out, err
+	}
+	out.Pairs = len(pairs)
+	if len(pairs) == 0 {
+		at, err := k.world.SaveBaseline(after)
+		if err != nil {
+			return out, err
+		}
+		out.Time = at
+		return out, k.chain.End()
+	}
+
+	cmd := m.Cmd
+	if cmd == "" {
+		cmd = fmt.Sprintf("对账：%d 个路径（人工/IDE）", len(pairs))
+	}
+	// 记号先写成带条数的说法：中途被杀时，那个数字本身就是线索。
+	if err := k.chain.Begin(cmd); err != nil {
+		return out, err
+	}
+	stamp := k.clock.Now()
+	record, err := k.chain.AppendAtomMeta(cmd, m.Call, group, 1, pairs, world.RecordMeta{
+		Actor: string(m.Actor),
+		Owner: m.Owner,
+		Stamp: stamp.String(),
+	})
+	if err != nil {
+		// 世界是后像、链上没记录：不撤记号，留给下次开机。
+		return out, fmt.Errorf("补账补不进链：%w", err)
+	}
+	if err := k.clock.Save(); err != nil {
+		return out, fmt.Errorf("记录已入链，但时钟存不下来：%w", err)
+	}
+	if err := k.chain.End(); err != nil {
+		return out, fmt.Errorf("记录已入链，但记号删不掉：%w", err)
+	}
+	at, err := k.world.SaveBaseline(after)
+	if err != nil {
+		// 链已经记下，基准却没跟上；链只追加，没有回滚点，只能如实报错。
+		return out, fmt.Errorf("记录已入链，但基准存不下来：%w", err)
+	}
+	out.Time = at
+	out.Seq = record.Seq
+	out.Hash = record.Hash
+	out.Stamp = record.Stamp
+	return out, nil
+}
+
 // Digest 是文件内容的摘要，用作保存时的 base。
 func Digest(content []byte) string {
 	sum := sha256.Sum256(content)

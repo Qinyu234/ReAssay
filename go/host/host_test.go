@@ -107,8 +107,8 @@ func TestWorkspace(t *testing.T) {
 	}
 	var empty workspaceResponse
 	decodeJSON(t, rec, &empty)
-	if empty.Root != server.world.Root() {
-		t.Errorf("root = %q，想要 %q", empty.Root, server.world.Root())
+	if empty.Root != server.k.World().Root() {
+		t.Errorf("root = %q，想要 %q", empty.Root, server.k.World().Root())
 	}
 	if empty.Chain.Head != 0 || empty.Chain.Hash != "" || empty.Chain.Pending {
 		t.Errorf("空链的 chain = %+v", empty.Chain)
@@ -120,11 +120,11 @@ func TestWorkspace(t *testing.T) {
 		t.Error("time 不能是 0")
 	}
 
-	record, err := server.chain.Append("echo hi", nil)
+	record, err := server.k.Chain().Append("echo hi", nil)
 	if err != nil {
 		t.Fatalf("追加链记录: %v", err)
 	}
-	if err := server.chain.Begin("正在写"); err != nil {
+	if err := server.k.Chain().Begin("正在写"); err != nil {
 		t.Fatalf("留崩溃记号: %v", err)
 	}
 	rec = get(t, server.Handler(), "/api/workspace")
@@ -136,7 +136,7 @@ func TestWorkspace(t *testing.T) {
 	if !live.Chain.Pending {
 		t.Error("pending 应为 true")
 	}
-	if err := server.chain.End(); err != nil {
+	if err := server.k.Chain().End(); err != nil {
 		t.Fatalf("清崩溃记号: %v", err)
 	}
 }
@@ -189,7 +189,7 @@ func TestSessions(t *testing.T) {
 func TestChainEndpoints(t *testing.T) {
 	server, _ := newTestServer(t)
 	for i := 1; i <= 3; i++ {
-		if _, err := server.chain.Append(fmt.Sprintf("cmd %d", i), nil); err != nil {
+		if _, err := server.k.Chain().Append(fmt.Sprintf("cmd %d", i), nil); err != nil {
 			t.Fatalf("追加第 %d 条: %v", i, err)
 		}
 	}
@@ -249,7 +249,7 @@ func TestChainLimitClamped(t *testing.T) {
 	server, _ := newTestServer(t)
 	const total = 505
 	for i := 1; i <= total; i++ {
-		if _, err := server.chain.Append(fmt.Sprintf("cmd %d", i), nil); err != nil {
+		if _, err := server.k.Chain().Append(fmt.Sprintf("cmd %d", i), nil); err != nil {
 			t.Fatalf("追加第 %d 条: %v", i, err)
 		}
 	}
@@ -408,7 +408,7 @@ func TestMethodNotAllowed(t *testing.T) {
 	server, _ := newTestServer(t)
 	cases := []struct{ method, target string }{
 		{http.MethodPost, "/api/workspace"},
-		{http.MethodPost, "/api/file"},
+		{http.MethodPut, "/api/file"},
 		{http.MethodDelete, "/api/chain/1"},
 		{http.MethodPut, "/api/events"},
 	}
@@ -480,7 +480,7 @@ func TestSSE(t *testing.T) {
 	}
 
 	for i := 1; i <= 2; i++ {
-		if _, err := server.chain.Append(fmt.Sprintf("echo %d", i), nil); err != nil {
+		if _, err := server.k.Chain().Append(fmt.Sprintf("echo %d", i), nil); err != nil {
 			t.Fatalf("追加第 %d 条: %v", i, err)
 		}
 	}

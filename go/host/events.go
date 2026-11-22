@@ -170,7 +170,7 @@ func (s *Server) poll() {
 // 写了一半的行，那一行留到下次再读（offset 不前进），不能当坏行丢掉。
 // 文件比 offset 短说明被截断或重写，从头再来。
 func (s *Server) readNew(offset int64) int64 {
-	f, err := os.Open(s.chain.Path())
+	f, err := os.Open(s.k.Chain().Path())
 	if err != nil {
 		if os.IsNotExist(err) {
 			return 0

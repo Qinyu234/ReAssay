@@ -34,18 +34,21 @@ async function get(path, params) {
   return body;
 }
 
-// post 走同一个错误形状。目前唯一的写端点是 /api/sync：它只把已经发生的
-// 改动补进链，不接收要写的内容，所以没有 body。
+// post 走同一个错误形状。两个写端点：/api/sync 只把已经发生的改动补进链，
+// 没有 body；/api/file 接收 {path, text, base}，text 是 base64。
 //
 // X-Reassay: 1 不是装饰：它是 CSRF 防线。回环上的写端点对任何网页都可达，
 // 自定义头会让浏览器先发一次预检，而服务端不回应预检——跨源页面就发不出来。
-async function post(path) {
+async function post(path, body) {
+  const headers = { Accept: "application/json", "X-Reassay": "1" };
+  const init = { method: "POST", headers };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
   let response;
   try {
-    response = await fetch(new URL(path, window.location.origin), {
-      method: "POST",
-      headers: { Accept: "application/json", "X-Reassay": "1" },
-    });
+    response = await fetch(new URL(path, window.location.origin), init);
   } catch (err) {
     throw httpError(0, err && err.message ? err.message : String(err));
   }
@@ -66,6 +69,17 @@ async function post(path) {
   return body;
 }
 
+// encodeBase64 把文本按 UTF-8 编码后转 base64：世界是字节精确的，
+// 保存端点要的是 bytes，不是 JSON 字符串里的码点。
+function encodeBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
 export const api = {
   workspace: () => get("/api/workspace"),
   sessions: () => get("/api/sessions"),
@@ -74,6 +88,9 @@ export const api = {
   record: (seq) => get(`/api/chain/${encodeURIComponent(seq)}`),
   files: (path) => get("/api/files", { path }),
   file: (path) => get("/api/file", { path }),
+  // base 是 GET /api/file 返回的 digest；空串表示「新建，文件必须不存在」。
+  saveFile: (path, text, base) =>
+    post("/api/file", { path, text: encodeBase64(text), base }),
   syncStatus: () => get("/api/sync"),
   sync: () => post("/api/sync"),
 };

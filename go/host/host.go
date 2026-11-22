@@ -1,14 +1,15 @@
 // Package host 是界面与运行时之间的 HTTP 层（core/HOST-API.md §4 切片 1）。
 //
 // 它把 world 的文件视图、chain 的指令链、store 的会话列表摊成 JSON，把链的
-// 追加摊成 SSE。界面 API 只读；唯一的写端点是 POST /api/sync，它只把已经
-// 发生在磁盘上的改动补进链、更新 baseline，从不主动改文件内容（MergeExternal
-// 记录删除时会把前像写回去再 rm，那是记录本身的动作，不是新的改动）。
+// 追加摊成 SSE。界面 API 只读；写端点只有两个：POST /api/sync 把已经发生在
+// 磁盘上的改动补进链、更新 baseline，POST /api/file 做受控保存。两者都经
+// kernel 过门，host 不再自己拿链写世界。
 //
 // 它自己不解析路径、不碰 fsman：路径参数原样交给 world，world 说不行就是不行。
 package host
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"reassay/kernel"
 	"reassay/store"
 	"reassay/web"
 	"reassay/world"
@@ -42,10 +44,9 @@ type Config struct {
 	StaticDir string // 可选：静态界面目录，挂在 /
 }
 
-// Server 是一个只读 host。Open 之后必须 Close 才能结束轮询 goroutine。
+// Server 是一个 host。Open 之后必须 Close 才能结束轮询 goroutine。
 type Server struct {
-	world  *world.World
-	chain  *world.Chain
+	k      *kernel.K
 	store  *store.Store
 	static string
 	hub    *hub
@@ -54,32 +55,20 @@ type Server struct {
 	done    chan struct{}
 	wg      sync.WaitGroup
 
-	// syncMu 串行化整个对账：两个 POST 同时跑会各拍一张快照、各写一条链，
-	// 第二张快照的 before 可能还是上一张的旧基准。等，比返回 409 简单，
-	// 也不会把「点了两下」变成用户要处理的错误。
-	syncMu sync.Mutex
-
 	closeOnce sync.Once
 	closeErr  error
 }
 
-// Open 打开世界、指令链、会话库，然后起后台轮询。
+// Open 打开内核（世界、指令链、时钟、写锁）和会话库，然后起后台轮询。
 //
 // 链校验失败一律拒绝启动：不给一个来路不明的链做前端。
 func Open(cfg Config) (*Server, error) {
 	if cfg.Root == "" {
 		return nil, errors.New("host: 必须给出工作区根")
 	}
-	w, err := world.Open(cfg.Root)
+	k, err := kernel.Open(cfg.Root)
 	if err != nil {
-		return nil, fmt.Errorf("host: 打开世界: %w", err)
-	}
-	chain, err := world.OpenChain(w.State())
-	if err != nil {
-		return nil, fmt.Errorf("host: 打开指令链: %w", err)
-	}
-	if err := chain.Verify(); err != nil {
-		return nil, fmt.Errorf("host: 指令链校验失败，拒绝启动: %w", err)
+		return nil, fmt.Errorf("host: 打开内核: %w", err)
 	}
 	st, err := store.Open(cfg.DB)
 	if err != nil {
@@ -87,7 +76,7 @@ func Open(cfg Config) (*Server, error) {
 	}
 
 	s := &Server{
-		world: w, chain: chain, store: st, static: cfg.StaticDir,
+		k: k, store: st, static: cfg.StaticDir,
 		hub: newHub(), done: make(chan struct{}),
 	}
 	s.handler = s.buildRoutes()
@@ -110,11 +99,11 @@ func (s *Server) Close() error {
 	return s.closeErr
 }
 
-// buildRoutes 注册界面路由：除 POST /api/sync 外全部只读。
+// buildRoutes 注册界面路由：只有 /api/sync 与 /api/file 有写方法。
 //
-// 方法检查放在 onlyGet 里而不是写成 `GET /api/...` 模式：ServeMux 只在
-// 「没有任何模式匹配这条路径」时才回 405，而下面的 /api/ 兜底会接住所有
-// 方法，POST 就变成 404 了。这里让兜底只管「未知路径」。
+// 方法检查放在 onlyGet / onlyPost 里而不是写成 `GET /api/...` 模式：
+// ServeMux 只在「没有任何模式匹配这条路径」时才回 405，而下面的 /api/ 兜底
+// 会接住所有方法，POST 就变成 404 了。这里让兜底只管「未知路径」。
 func (s *Server) buildRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/workspace", onlyGet(s.handleWorkspace))
@@ -123,7 +112,6 @@ func (s *Server) buildRoutes() http.Handler {
 	mux.Handle("/api/chain", onlyGet(s.handleChain))
 	mux.Handle("/api/chain/{seq}", onlyGet(s.handleChainRecord))
 	mux.Handle("/api/files", onlyGet(s.handleFiles))
-	mux.Handle("/api/file", onlyGet(s.handleFile))
 	mux.Handle("/api/events", onlyGet(s.handleEvents))
 
 	// /api/sync 同时有读（有没有基准）和写（补账）：方法和路径都由这里分派。
@@ -137,6 +125,21 @@ func (s *Server) buildRoutes() http.Handler {
 			getSync.ServeHTTP(w, r)
 		case http.MethodPost:
 			postSync.ServeHTTP(w, r)
+		default:
+			w.Header().Set("Allow", "GET, HEAD, POST")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	}))
+
+	// /api/file 的读写也一样按方法分派：GET 读字节，POST 受控保存。
+	getFile := onlyGet(s.handleFile)
+	postFile := onlyPost(s.handleFileSave)
+	mux.Handle("/api/file", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead:
+			getFile.ServeHTTP(w, r)
+		case http.MethodPost:
+			postFile.ServeHTTP(w, r)
 		default:
 			w.Header().Set("Allow", "GET, HEAD, POST")
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -205,6 +208,24 @@ type fileResponse struct {
 	Content   string `json:"content"`
 	Bytes     int    `json:"bytes"`
 	Truncated bool   `json:"truncated"`
+	// Digest 是整份内容的摘要（不是截断后的），保存时原样作为 base 传回。
+	Digest string `json:"digest"`
+}
+
+// fileSaveRequest 是一次受控保存。text 用 base64：世界是字节精确的，JSON
+// 字符串会弄坏非 UTF-8 文件。base 是读到的内容摘要，空串表示「文件必须还不存在」。
+type fileSaveRequest struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+	Base string `json:"base"`
+}
+
+// fileSaveResponse 是保存的回执。内容没变时没有记录，只回 seq=0。
+type fileSaveResponse struct {
+	Seq     int64    `json:"seq"`
+	Hash    string   `json:"hash,omitempty"`
+	Stamp   string   `json:"stamp,omitempty"`
+	Changed []string `json:"changed,omitempty"`
 }
 
 // syncStatusResponse 只说「有没有基准、什么时候建的」。不扫描世界：首页
@@ -230,7 +251,7 @@ type syncResponse struct {
 
 // handleWorkspace 返回根、链头、崩溃记号与「没有运行状态可查」的 running。
 func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
-	records, err := s.chain.Records()
+	records, err := s.k.Chain().Records()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "chain unavailable")
 		return
@@ -241,13 +262,13 @@ func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
 		head = records[n-1].Seq
 		hash = records[n-1].Hash
 	}
-	_, pending, err := s.chain.Interrupted()
+	_, pending, err := s.k.Chain().Interrupted()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "pending marker unavailable")
 		return
 	}
 	writeJSON(w, http.StatusOK, workspaceResponse{
-		Root:  s.world.Root(),
+		Root:  s.k.World().Root(),
 		Chain: chainInfo{Head: head, Hash: hash, Pending: pending},
 		// 切片 1 没有运行状态可查：不编造 true。
 		Running: false,
@@ -336,7 +357,7 @@ func (s *Server) handleChain(w http.ResponseWriter, r *http.Request) {
 		limit = clampLimit(parsed)
 	}
 
-	records, err := s.chain.Records()
+	records, err := s.k.Chain().Records()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "chain unavailable")
 		return
@@ -362,7 +383,7 @@ func (s *Server) handleChainRecord(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad seq")
 		return
 	}
-	records, err := s.chain.Records()
+	records, err := s.k.Chain().Records()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "chain unavailable")
 		return
@@ -379,7 +400,7 @@ func (s *Server) handleChainRecord(w http.ResponseWriter, r *http.Request) {
 // handleFiles 列一个目录的直接子项。path 缺省为世界根。
 func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Query().Get("path")
-	names, err := s.world.ListDir(path)
+	names, err := s.k.World().ListDir(path)
 	if err != nil {
 		writeWorldError(w, err)
 		return
@@ -387,7 +408,7 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	entries := make([]fileEntry, 0, len(names))
 	for _, raw := range names {
 		name := strings.TrimSuffix(raw, "/")
-		dir, err := s.world.IsDir(childPath(path, name))
+		dir, err := s.k.World().IsDir(childPath(path, name))
 		if err != nil {
 			writeWorldError(w, err)
 			return
@@ -397,14 +418,15 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, filesResponse{Path: path, Entries: entries})
 }
 
-// handleFile 读一个文件，超过 512 KiB 截断。
+// handleFile 读一个文件，超过 512 KiB 截断。digest 算整份内容，供保存时作 base。
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Query().Get("path")
-	content, err := s.world.ReadBytes(path)
+	content, err := s.k.World().ReadBytes(path)
 	if err != nil {
 		writeWorldError(w, err)
 		return
 	}
+	digest := kernel.Digest(content)
 	truncated := false
 	if len(content) > maxFileBytes {
 		content = content[:maxFileBytes]
@@ -412,12 +434,45 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, fileResponse{
 		Path: path, Content: string(content), Bytes: len(content), Truncated: truncated,
+		Digest: digest,
+	})
+}
+
+// handleFileSave 是受控保存：只有调用方读到的版本仍是现在的版本才写。
+//
+// base 空串表示「这个文件必须还不存在」；不一致回 409，世界不动、链不增。
+// 内容与磁盘完全相同不产生记录，回 seq=0。
+func (s *Server) handleFileSave(w http.ResponseWriter, r *http.Request) {
+	var req fileSaveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	raw, err := base64.StdEncoding.DecodeString(req.Text)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	receipt, err := s.k.WriteFile(
+		kernel.Meta{Actor: kernel.ActorHuman, Cmd: "保存 " + req.Path},
+		req.Path, raw, req.Base,
+	)
+	if err != nil {
+		if errors.Is(err, kernel.ErrConflict) {
+			writeError(w, http.StatusConflict, "版本冲突")
+			return
+		}
+		writeWorldErrorAs(w, err, "save failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, fileSaveResponse{
+		Seq: receipt.Seq, Hash: receipt.Hash, Stamp: receipt.Stamp, Changed: receipt.Changed,
 	})
 }
 
 // handleSyncStatus 只读 baseline 的元信息，不碰世界。
 func (s *Server) handleSyncStatus(w http.ResponseWriter, r *http.Request) {
-	_, at, ok, err := s.world.LoadBaseline()
+	_, at, ok, err := s.k.World().LoadBaseline()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "baseline unavailable")
 		return
@@ -427,100 +482,19 @@ func (s *Server) handleSyncStatus(w http.ResponseWriter, r *http.Request) {
 
 // handleSync 把「上次对账之后、人直接在磁盘上做的改动」补进链。
 //
-// 它不重放、不主动改文件内容：世界已经是改完之后的样子，这里只生成指令对
-// 让撤销有据可查。唯一的例外是 MergeExternal 记录删除时会把前像写回去再
-// rm——那是在为「已经不在磁盘上的文件」补一条可撤销的记录。
-//
-// 顺序很重要：没有基准时只建立基准，不写链；有基准时先入链再保存新基准。
-// 反过来的话，链写失败会把这次改动从基准里抹掉，下一次对账就再也看不见它。
+// 整个读基准 → 拍快照 → 补指令对 → 写链 → 存基准都在 kernel 的临界区里
+// （kernel.Reconcile）。放在这里做的话，两个并发请求会各拍一张快照，
+// 后一张的前像还是前一张的旧基准；而且补删除时要写文件，那不该由 HTTP 层动手。
 func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-
-	before, _, hasBaseline, err := s.world.LoadBaseline()
+	res, err := s.k.Reconcile(kernel.Meta{Actor: kernel.ActorExternal})
 	if err != nil {
-		// 基准坏了不能假装没有：那会把上次之后的所有改动当成新增重记一遍。
-		writeError(w, http.StatusInternalServerError, "sync failed")
-		return
-	}
-
-	if !hasBaseline {
-		after, err := s.world.Capture()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "sync failed")
-			return
-		}
-		at, err := s.world.SaveBaseline(after)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "sync failed")
-			return
-		}
-		// 从此刻开始记账。之前发生过什么无从知道，不写链、不假装知道。
-		writeJSON(w, http.StatusOK, syncResponse{
-			Baseline: true, Time: at, Created: true,
-		})
-		return
-	}
-
-	after, err := s.world.Capture()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "sync failed")
-		return
-	}
-	diff := world.Compare(before, after)
-
-	// 先留记号，再让 MergeExternal 去补删除：那一步会把前像写回去再 rm，
-	// 确实在动世界。此时还不知道 pairs 的条数，记号先用不带数字的说法；
-	// 算完之后再 Begin 一次，把同一份记号改成最终条数。
-	if err := s.chain.Begin("对账（人工/IDE）"); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "sync unavailable")
-		return
-	}
-	pairs, err := s.world.MergeExternal(before, after)
-	if err != nil {
-		// 改了却没入链：不 End，pending.json 留给下次开机说明断在哪。
-		writeError(w, http.StatusInternalServerError, "sync failed")
-		return
-	}
-
-	if len(pairs) == 0 {
-		s.chain.End()
-		at, err := s.world.SaveBaseline(after)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "sync failed")
-			return
-		}
-		writeJSON(w, http.StatusOK, syncResponse{
-			Baseline: true, Time: at,
-			Changed: len(diff.Changed), Added: len(diff.Added), Removed: len(diff.Removed),
-		})
-		return
-	}
-
-	cmd := fmt.Sprintf("对账：%d 个路径（人工/IDE）", len(pairs))
-	if err := s.chain.Begin(cmd); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "sync unavailable")
-		return
-	}
-	// call 留空：这不是任何一次模型调用；group 仍要给，链里同一次对账是一条链。
-	record, err := s.chain.AppendAtom(cmd, "", world.NewGroup(), 1, pairs)
-	if err != nil {
-		// 改了却没入链：不 End，pending.json 留给下次开机说明断在哪。
-		writeError(w, http.StatusInternalServerError, "sync failed")
-		return
-	}
-	s.chain.End()
-
-	at, err := s.world.SaveBaseline(after)
-	if err != nil {
-		// 链已经记下，基准却没跟上；没有回滚点（链只追加），只能如实报失败。
 		writeError(w, http.StatusInternalServerError, "sync failed")
 		return
 	}
 	writeJSON(w, http.StatusOK, syncResponse{
-		Baseline: true, Time: at,
-		Changed: len(diff.Changed), Added: len(diff.Added), Removed: len(diff.Removed),
-		Pairs: len(pairs), Seq: record.Seq, Hash: record.Hash,
+		Baseline: true, Time: res.Time, Created: res.Created,
+		Changed: res.Changed, Added: res.Added, Removed: res.Removed,
+		Pairs: res.Pairs, Seq: res.Seq, Hash: res.Hash,
 	})
 }
 
@@ -580,6 +554,12 @@ func oneLine(text string, limit int) string {
 // 绝不把 err 原文写回响应：world 的错误可能带宿主绝对路径，而 HTTP 层只该
 // 说「这个路径不行」或「没有这个东西」。细节留在服务端，不进客户端。
 func writeWorldError(w http.ResponseWriter, err error) {
+	writeWorldErrorAs(w, err, "read failed")
+}
+
+// writeWorldErrorAs 同 writeWorldError，只是兜底短句由调用方给（读用 read，
+// 写用 save）。仍然不回显 err 原文。
+func writeWorldErrorAs(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, world.ErrInvalidPath),
 		errors.Is(err, world.ErrEscapes),
@@ -589,7 +569,7 @@ func writeWorldError(w http.ResponseWriter, err error) {
 	case errors.Is(err, world.ErrNotVisible), errors.Is(err, fs.ErrNotExist):
 		writeError(w, http.StatusNotFound, "not found")
 	default:
-		writeError(w, http.StatusInternalServerError, "read failed")
+		writeError(w, http.StatusInternalServerError, fallback)
 	}
 }
 

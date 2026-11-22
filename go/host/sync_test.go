@@ -39,7 +39,7 @@ func doSync(t *testing.T, server *Server) syncResponse {
 
 // baselinePath 是测试里直接检查的文件位置；它由 world 决定，host 不另拼。
 func baselinePath(server *Server) string {
-	return filepath.Join(server.world.State(), "baseline.json")
+	return filepath.Join(server.k.World().State(), "baseline.json")
 }
 
 // TestSyncCreatesBaseline 首次对账只建立基准：链长度不变、不假装记了改动。
@@ -63,7 +63,7 @@ func TestSyncCreatesBaseline(t *testing.T) {
 	if _, err := os.Stat(baselinePath(server)); err != nil {
 		t.Fatalf("基线文件应存在：%v", err)
 	}
-	head, err := server.chain.Head()
+	head, err := server.k.Chain().Head()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestSyncRecordsSpliceWithoutReplaying(t *testing.T) {
 		t.Fatalf("changed/added/removed = %d/%d/%d，想要 1/0/0", got.Changed, got.Added, got.Removed)
 	}
 
-	tail, ok, err := server.chain.Tail()
+	tail, ok, err := server.k.Chain().Tail()
 	if err != nil || !ok {
 		t.Fatalf("链尾: ok=%v err=%v", ok, err)
 	}
@@ -137,7 +137,7 @@ func TestSyncIsIdempotent(t *testing.T) {
 	if second.Time < first.Time {
 		t.Errorf("基准时间倒退了：%d → %d", first.Time, second.Time)
 	}
-	if _, pending, err := server.chain.Interrupted(); err != nil || pending {
+	if _, pending, err := server.k.Chain().Interrupted(); err != nil || pending {
 		t.Errorf("对账成功后不该留下 pending 记号：pending=%v err=%v", pending, err)
 	}
 }
@@ -161,7 +161,7 @@ func TestSyncRecordsRemovalAndUndo(t *testing.T) {
 	if got.Removed != 1 || got.Added != 0 || got.Changed != 0 {
 		t.Fatalf("changed/added/removed = %d/%d/%d，想要 0/0/1", got.Changed, got.Added, got.Removed)
 	}
-	tail, ok, err := server.chain.Tail()
+	tail, ok, err := server.k.Chain().Tail()
 	if err != nil || !ok {
 		t.Fatalf("链尾: ok=%v err=%v", ok, err)
 	}
@@ -169,7 +169,7 @@ func TestSyncRecordsRemovalAndUndo(t *testing.T) {
 		t.Fatalf("链尾指令 = %+v，想要一条 fs.rm", tail.Pairs)
 	}
 
-	if _, err := server.chain.Undo(server.world); err != nil {
+	if _, err := server.k.Chain().Undo(server.k.World()); err != nil {
 		t.Fatalf("撤销: %v", err)
 	}
 	content, err := os.ReadFile(path)
@@ -199,7 +199,7 @@ func TestSyncRecordsRename(t *testing.T) {
 	if got.Pairs != 1 {
 		t.Fatalf("pairs = %d，想要 1", got.Pairs)
 	}
-	tail, ok, err := server.chain.Tail()
+	tail, ok, err := server.k.Chain().Tail()
 	if err != nil || !ok {
 		t.Fatalf("链尾: ok=%v err=%v", ok, err)
 	}
