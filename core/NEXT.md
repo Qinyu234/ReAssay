@@ -14,8 +14,11 @@
 | **写入口 `go/kernel`**：跨进程锁、组内原子回滚、actor/owner/stamp | `5dc22f32` | `go test ./kernel/...`（9 条，含真起子进程验互斥） |
 | **HLC 接线**：每条链记录带逻辑戳，节点标识在 `.reassay/node` | `5dc22f32` | `go test ./kernel/... -run TestStamps` |
 | **形式化补新原语**：splice / splice_restore / unlink 进模型，T2+T3 证完 | `3c9b036a` | `pwsh -File spec/verify.ps1` → 63 units, 0 errors |
+| **host 走 kernel 门**：对账搬进 kernel.Reconcile，删 syncMu 与临时回卷 | `5429e99b` | `go test ./host/... ./kernel/...`（kernel 5 条对账、host 5 条保存） |
+| **受控保存端点**：GET /api/file 带 digest，POST /api/file base64+base，冲突 409 | `5429e99b` | `go test ./host/... -run TestFileSave` |
+| **端口契约与文档对齐**：README / GAPS / SEMANTICS / GUI / HOST-API / DESIGN 按现状改 | 本次提交 | 读 `core/HOST-API.md` 路由表 |
 
-全套 Go 测试 353 条通过，`gofmt`/`go vet` 干净。
+全套 Go 测试 359 条通过（go test -v ./... 的 PASS 行），`gofmt`/`go vet` 干净。
 
 **没验的**：界面 V1–V13 这一轮一次都没跑（按你的要求没开浏览器/hostd）。
 所以界面的状态还是上次的结论，不要当成刚刚验过。

@@ -29,7 +29,7 @@
 
 | source | 含义 | 谁产生 |
 |---|---|---|
-| `actual` | 真的落盘了 | fsman 写入后 |
+| `actual` | 真的落盘了 | `fsman` / `kernel` 写入后 |
 | `claim` | 模型说自己做了 | 解析模型输出得到的工具调用 |
 | `user` | 人做的 | 审批、评论、保存、撤销 |
 | `derived` | 系统算出来的 | 对账结果、撤销预览、过期读判定 |
@@ -39,7 +39,7 @@
 这是整个产品与普通 agent UI 的分界，必须是一个真服务，不是界面标记。
 
 - 模型发出一轮工具调用 → 产生 `claim` 事件，带 `call_id`。
-- fsman 执行完 → 产生 `actual` 事件，带同一个 `call_id`。
+- fsman / kernel 执行完 → 产生 `actual` 事件，带同一个 `call_id`。
 - 对账 = 对每个 `claim`，检查是否存在同 `call_id` 的 `actual`。
 
 三种结果：
@@ -80,12 +80,13 @@
 | `GET /api/chain?before=&limit=` | `{head, records:[Record]}`，`seq` 降序，默认 100、上限 500 |
 | `GET /api/chain/{seq}` | `Record`；不存在 404 |
 | `GET /api/files?path=` | `{path, entries:[{name, dir}]}`；`path` 缺省为世界根 |
-| `GET /api/file?path=` | `{path, content, bytes, truncated}`；超 512 KiB 截断 |
+| `GET /api/file?path=` | `{path, content, bytes, truncated, digest}`；超 512 KiB 截断，`digest` 按整份内容算 |
+| `POST /api/file` | 请求 `{path, text(base64), base}` → `{seq, hash?, stamp?, changed?}`；`base` 是 GET 返回的 `digest`，空串表示新建；不一致 409，无改动 `seq:0`；需 `X-Reassay: 1` |
 | `GET /api/events?after=` | `text/event-stream`，见下 |
 | `GET /api/sync` | `{baseline:false}` 或 `{baseline:true, time}`；不扫描世界 |
 | `POST /api/sync` | `{baseline, time, created, pairs, changed, added, removed, seq, hash?}`；补账入链 |
 
-`POST /api/sync` 是对人工/IDE 改动的对账，无 body，需要 `X-Reassay: 1`。第一次调用只建立 baseline（`created:true, pairs:0, seq:0`），不追认之前发生过的改动；之后每次把与 baseline 的差补成一条链记录，`pairs` 为空时只更新 baseline（`seq:0`）。`changed/added/removed` 来自 `world.Compare`，改名会同时算进 added 与 removed 各 1。`chain.Begin` 失败回 503 `sync unavailable`，捕获、合并或入链失败回 500 `sync failed`；入链成功之后才更新 baseline。
+`POST /api/sync` 是对人工/IDE 改动的对账，无 body，需要 `X-Reassay: 1`。第一次调用只建立 baseline（`created:true, pairs:0, seq:0`），不追认之前发生过的改动；之后每次把与 baseline 的差补成一条链记录，`pairs` 为空时只更新 baseline（`seq:0`）。`changed/added/removed` 来自 `world.Compare`，改名会同时算进 added 与 removed 各 1。捕获、合并或入链失败一律回 500 `sync failed`；入链成功之后才更新 baseline。
 
 `Record` 直接序列化 `world.Record`，**不复制一份结构体**，否则加字段那天两边会不一致。
 
@@ -95,7 +96,6 @@
 POST /api/ask                       {text} → 新建一轮
 POST /api/approve                   {call_id, decision: allow|allow_session|reject, reason?}
 POST /api/undo                      {count} 或 {group}
-POST /api/file                      {path, content}  受控保存
 GET  /api/diff?path=&seq=           某个改动的前后差异
 GET  /api/claims?turn=              对账结果
 GET  /api/runtime/nodes             assay 的节点与边
@@ -117,7 +117,7 @@ GET /api/events?after=<seq>        SSE，补发历史 + 实时
 
 - 只监听回环地址。默认 `127.0.0.1:8787`，不接受 `0.0.0.0` 当默认值。
 - 打开时先 `Chain.Verify()`，失败就拒绝启动：不给一个来路不明的链做前端。
-- 界面 API 只读；**唯一**的写端点是 `POST /api/sync`，它只做「把已经发生的改动补进链 + 更新 baseline」，不动文件内容（`MergeExternal` 记录删除时会把前像写回去再 rm，那是记录的一部分）。
+- 界面 API 默认只读；写端点两个：`POST /api/sync` 把已经发生的改动补进链 + 更新 baseline，`POST /api/file` 做受控保存（走 `go/kernel.WriteFile`）。
 - 写端点要求 `X-Reassay: 1`，带 `Origin` 时还必须与 `r.Host` 同源：回环上的写端点不能被任意网页用裸 POST 打到。`OPTIONS` 不回应，预检因此失败。
 - 事件由**轮询链头**产生（200 ms），不是由 `fsman` 回调：切片 1 不动 `fsman`，两件事的改动面保持不相交。轮询会多读一遍 `chain.jsonl`，等 `fsman` 有了回调再换掉——这是记录在案的临时手段，不是终点。
 - 路径参数一律交给 `world` 解析，`../` 之类由它拒绝；HTTP 层不自己拼路径。
@@ -141,7 +141,7 @@ GET /api/events?after=<seq>        SSE，补发历史 + 实时
 | 1 | `go/host`：只读接口 + SSE（workspace / sessions / chain / files / file / events） | 0（`call` 要出现在 JSON 里） | 本轮做 |
 | 2 | 对账服务 `GET /api/claims`：claim 与 actual 按 `call` 对齐 | 1，且 ask 能产出 claim | 未做 |
 | 3 | 审批往返：`POST /api/approve` + agent 侧阻塞等待 | 2，`go/auth` 接进执行路径 | 未做 |
-| 4 | 受控保存 `POST /api/file`（走 fsman，入链，带 `call`） | 1 | 未做 |
+| 4 | 受控保存 `POST /api/file`（走 `go/kernel.WriteFile`，入链） | 1 | 已接（界面保存按钮未接） |
 | 5 | diff 生成（从 forward/inverse 反算 unified diff） | 1 | 未做 |
 | 6 | runtime 观测与可调配置 | 1 | 未做 |
 | 6a | 人工改动对账：`GET/POST /api/sync`，补链 + baseline | 1 | 本轮做 |

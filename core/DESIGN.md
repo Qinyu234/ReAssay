@@ -95,6 +95,12 @@ func (k *K) Undo(m Meta, g Grant, n int) (Receipt, error)
 func (k *K) Capture() (Snapshot, error) // 读，不过门
 ```
 
+**已落地（2026-11-22）**：`Apply`、`WriteFile`、`Reconcile` 三个写动作已实现并接进
+`host`（`POST /api/sync` 与 `POST /api/file`）。`Reconcile` 是对账那一面：世界已经
+被外部程序改完，只补记录不重放，但读基准、拍快照、写链、存基准必须在同一个临界区
+里——放到 `host` 里做，两个并发对账会各拍一张快照，后一张的前像还是旧基准。`Undo`
+与 `Grant` 还没接。
+
 **怎么验**：两个子进程各持一个 `K` 交替写，`seq` 连续、`Verify` 过；`base` 过期 → 409
 且链不增；组内第 2 个 Op 失败 → 世界与组前逐字节相同；杀在 `Begin`/`Append` 之间 →
 下次 `Open` 报中断，先对账再允许写。
@@ -298,7 +304,7 @@ results）。
 | | 做什么 | 验收 | 依赖 |
 |---|---|---|---|
 | M0 | **接线 `hlc`**：门每次写入推进时钟并落戳（D12） | 两次写入戳严格递增；重启不倒退 | ✅ 已做 |
-| M1 | 门 + 跨进程锁 + `POST /api/file` + `POST /api/undo`，删 `cmd/undo` | K1 四条验收 | 🚧 内核已完成，端点待接 |
+| M1 | 门 + 跨进程锁 + `POST /api/file` + `POST /api/undo`，删 `cmd/undo` | K1 四条验收 | 🚧 门、锁、`POST /api/file` 已做；`POST /api/undo` 与删 `cmd/undo` 待接 |
 | M2 | **操作注册表**：15 个 op 注册进去，链带版本，词表从注册表派生 | 未注册名被拒、缺测试就 fail | M1 |
 | M3 | `Diff` 纯化；bash 只产 Op；补账走同一个函数 | 往返测试 + 不重复记账 | M2 |
 | M4 | 会话四命令（进程内）；`run` 记 `artifact_hash`；运行态由事件推导 | 只读 `query`、kill 后仍可回看 | M3 |

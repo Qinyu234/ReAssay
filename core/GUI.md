@@ -304,6 +304,10 @@ TUI 是真在回潮，但**不是这个产品的形态**。先看量级（2026-1
 
 ### assay
 
+> **定义已改（D1）：Assay = 组件认证与部署（Context），不是只读执行审查。**
+> 执行图 / 时间线归 Brief；下面这套「只读历史检查」是待搬走的旧稿。
+> 本节待重写，布局与数据源暂按旧稿保留。
+
 **System inspection**：审查规则、架构、历史、回放、系统级回归。这一版只做**只读的历史检查与影响分析**（Historical Inspection & Impact Analysis）。参考形态：OpenTelemetry 的 span 详情、Temporal 的 Event History / Workflow 详情。
 
 布局（三栏，左 240 / 右 40%）：

@@ -37,12 +37,13 @@ go run ./cmd/undo -list      # 只列出指令链
 go run ./cmd/msg -model gpt-5.2 msg.txt
 go run ./cmd/msg -model gpt-5.2 - < msg.txt
 
-# 界面：只读 API + 一个写端点 + 内嵌界面（点击后打开 http://127.0.0.1:8787）
+# 界面：只读 API + 写端点（补账、受控保存 API 已接）+ 内嵌界面（点击后打开 http://127.0.0.1:8787）
 go run ./cmd/hostd -root .
 #   GET /api/workspace | /api/chain?before=&limit= | /api/chain/{seq}
 #       /api/sessions | /api/sessions/{id} | /api/files?path= | /api/file?path=
 #       /api/sync（有没有基准）
 #   POST /api/sync  写：把人工/IDE 的改动补进指令链（顶栏「补账」按钮调它）
+#   POST /api/file  写：受控保存（走 go/kernel；base 用 GET 的 digest）
 #       /api/events?after=     ← SSE
 #   只监听回环；没有认证，所以不接受 0.0.0.0
 
@@ -256,7 +257,7 @@ undo
 
 ### 并发
 
-FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：命令在触发时立即生效，顺序就是提交顺序。
+写世界的门是 `go/kernel`（跨进程锁、组内原子、actor/owner/stamp，见 [core/DESIGN.md](core/DESIGN.md) K1）；`fsman` 仍走自己的路径，尚未迁入（M1 待接）。**理想顺序**是：命令在触发时立即生效，顺序就是提交顺序。
 
 实际实现照最常用的那条并发模型：
 
@@ -292,7 +293,7 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 
 - 记录只追加；提交即持久。
 - 状态能重放，世界不能重放：撤销靠记录，不靠进程内回调。
-- 没有第二条写入口：模型只能经过 FS manager 改世界。
+- 没有第二条写入口：写世界走 `go/kernel` 门；`fsman` 的旧路径尚未迁入（M1 待接）。
 - 正向、逆向、撤销后要恢复的样子同时存在；没有逆元的指令构造不出来。
 - 逆元在应用之前算，按内容锚定，不绑行号。
 - 拒绝优先：解析不出、路径非法、前置条件不满足，就停下，不猜也不降级。
@@ -307,7 +308,8 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 |---|---|
 | `go/llm/` | 调用本身：四种 wire 的编解码、厂商表、鉴权 |
 | `go/agent/` | 工具循环：注册五个工具（bash + read/write/edit/todo）、执行、把结果接回消息 |
-| `go/fsman/` | FS manager：拆原子、定顺序、记账，唯一能改世界的地方；bash 与读写工具都走它 |
+| `go/fsman/` | FS manager：拆原子、定顺序、记账；bash 与读写工具现在走它，写路径尚未并入 `go/kernel` 门 |
+| `go/kernel/` | 写门：跨进程锁、组内原子、actor/owner/stamp；`host` 已走门，`fsman` 尚未迁入 |
 | `go/bash/` | 被拦截的 bash：切词、拆段、解析、管道、sed 脚本 |
 | `go/world/` | 世界：路径规则、隐藏集、前像对象库、指令链与撤销 |
 | `go/store/` | 会话库：建表、事务化追加、会话推导、汇总；SQLite 与 PostgreSQL 同一套 SQL；JSONL 只用于导出 |
@@ -316,7 +318,7 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 | `go/cmd/undo/` | 按指令链撤销世界改动 |
 | `go/cmd/hostd/` | Host API + 内嵌界面的入口 |
 | `go/cmd/seed/` | 造演示世界与会话（真走 fsman/store），给界面和检查器用 |
-| `go/host/` | HTTP 层：只读端点 + SSE + 1 个写端点（补账）；只有补账会写链，从不主动改文件内容 |
+| `go/host/` | HTTP 层：只读端点 + SSE + 两个写端点（补账、受控保存 `POST /api/file`）；写链经 `go/kernel` |
 | `go/web/` | 界面本体：原生 ES modules，无框架无构建，`//go:embed` 进二进制 |
 | `tools/ui-check.ps1` | 界面不变量 V1–V13 的检查器（无头 Edge 抓 DOM，FAIL 退出码 1） |
 | `tools/shot.ps1` | 无头 Edge 截图，调研与回归用 |
@@ -350,9 +352,9 @@ FS manager 是唯一能改世界的东西。它定义的是**理想顺序**：�
 - **没有权限闸门，只有权限格子。** `go/auth` 实现了能力衰减（`Attenuate` 只能派生更小的权限、`Within` 判断包含、预算三态）并有测试，但执行路径一次都没调用它，所以现在实质上还是「能读就能写」，靠点开头的路径挡住密钥文件。v1 的 ACL / 密文改写 / 证据行都没有移植。
 - **链没有带外锚点。** 哈希链不带密钥，能写 `.reassay/chain.jsonl` 的人可以把整条链重算成任意内容而不被发现。唯一的修法是把 `HeadHash` 写进会话（会话在 SQL 库里，与链不同介质），启动时对一眼——没做。
 - **读到过时版本只有粗粒度提示。** `core/SEMANTICS.md` §10.2 写了精确判定（每次读记 `(paths, stamp)`，与之后触及这些路径的记录比对），实现里只有「世界可能脏了」这个笼统信号。
-- **HLC 有包没接线。** `go/hlc` 单调、可持久化、有远端上界，但链和会话都没带戳。所以 §10 的 I6/I7 只有单体保证，没有系统级保证。
+- **HLC 已接链、会话未接。** `go/kernel` 每次 `Apply` 推进时钟并写 `record.stamp`（[core/DESIGN.md](core/DESIGN.md) §6、D12）；会话事件还没带戳。所以 §10 的 I6 只对链成立，I7 仍缺「链尾/会话最大」这一级。
 - **并发下 `group` 可能不连续。** 票号是**每原子**的，两次并发 `Run` 会交错入链，而 `undo -last` 按「尾部连续同组」计数，只能撤到其中一段。修法要么把票号升到整次调用，要么撤销改成按组的集合。
-- **界面三个模式都有内容，但都还没接写。** `go/web` 是真界面（原生 ES modules、无框架、`//go:embed`）：edit 浏览文件树/读文件/看链上反算的 diff，brief 读会话与工具调用，assay 是只读的「执行图 + 时间线 + 节点检查器」。写操作（保存、发送、审批）全是灰的 `未接线`；assay 不做 undo / fork / 规则面板。
+- **界面三个模式都有内容，但都还没接写。** `go/web` 是真界面（原生 ES modules、无框架、`//go:embed`）：edit 浏览文件树/读文件/看链上反算的 diff，brief 读会话与工具调用，assay 现在还是只读的「执行图 + 时间线 + 节点检查器」（按 D1 归 Brief；Assay 改为 Context 认证，待重写）。写操作（保存、发送、审批）全是灰的 `未接线`；assay 不做 undo / fork / 规则面板。
 - **对账只在浏览器里。** brief 拿会话事件的 `tool_call_id` 去对链记录的 `call`，对不上就红框 `NO CHAIN RECORD`——比较是真的，但它发生在客户端，服务端没有 `/api/claims` 这个权威判定。
 - **界面的不变量是自动查的。** `tools/ui-check.ps1` 用无头 Edge 抓 `?check=1` 的 DOM，跑 V1–V13（底色不变、彩色对象 ≤2、没有框与硬线、无横向滚动、栏宽、对比度、焦点可见、数字有出处…）；`-Selftest` 会先注入故意违规的节点，抓不到就算检查器失效。截图仍在，但截图验的是好不好用，不是对不对。
 - 外部程序只能按**世界的 diff** 记账：它改世界之外的东西（缓存、`go env -w` 写进用户配置、全局包目录）既拦不住也撤不回。演示时就踩到一次——模型把 `go env -w` 指向一个不存在的目录，把整台机器的 `go` 弄坏了。

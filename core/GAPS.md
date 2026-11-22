@@ -27,8 +27,8 @@
 
 | # | 缺什么 | 哪个视角因此不成立 | 现状证据 | 需要什么 | 验证方式 |
 |---|---|---|---|---|---|
-| P0-1 | **受控保存**：编辑器写回世界 | Edit | `views/edit.js` 的保存按钮是 `cursor:not-allowed` + `未接线`；`go/host` 没有任何写文件的端点 | `POST /api/file`（走 fsman，入链，带 `call`），前端一次提交一条记录 | 行为：写后可读、链上有记录、undo 还原；静态：路由表里有它 |
-| P0-2 | **撤销入口** | Edit / Assay | 只有 `cmd/undo` 这个进程；界面上没有任何按钮 | `POST /api/undo`（按 seq 或 group），UI 给「撤销这一组」并显示 preflight（影响哪几个路径） | 行为：撤一组 → 世界回到之前；重复撤 → 重做 |
+| P0-1 | **受控保存**：编辑器写回世界 | Edit | `views/edit.js` 的保存按钮仍是 `cursor:not-allowed` + `未接线`；`POST /api/file` 已接（`host` 走 `go/kernel.WriteFile`）；写门 `go/kernel.WriteFile` 已就绪（DESIGN K1/M1） | 前端把保存按钮接到 `POST /api/file`（端点已接，走 `go/kernel.WriteFile`，入链） | 行为：写后可读、链上有记录、undo 还原；静态：路由表里有它 |
+| P0-2 | **撤销入口** | Edit / Assay | 只有 `cmd/undo` 这个进程；界面上没有任何按钮；`go/kernel` 门已落地，但 `Undo` 与端点均未接（DESIGN K1/M1） | `POST /api/undo`（按 seq 或 group），UI 给「撤销这一组」并显示 preflight（影响哪几个路径） | 行为：撤一组 → 世界回到之前；重复撤 → 重做 |
 | P0-3 | **发起**（ask） | Brief | 输入框 `disabled`；`cmd/msg` 是唯一的入口进程，且是人机二分的 CLI | `POST /api/ask`：把一条用户消息变成一次回合，回合的每个 tool call 带 `call_id` 回来 | 行为：问一句 → 会话多两条事件、链上 call 对得上 |
 | P0-4 | **审批往返** | Brief | `go/auth` 有 Rights/Grant/Attenuate，**生产代码零 import**（只有 `external_test.go` 引它） | `POST /api/approve` + agent 侧阻塞等待 + `approval` 事件类型；权限实际参与执行判定 | 行为：需确认的写被挡住，直到批准；静态：`auth` 在非测试代码里被 import |
 | P0-5 | **运行状态** | Brief / Assay | `host.handleWorkspace` 里 `Running: false` 是硬编码，注释写着「切片 1 没有运行状态可查」 | 运行表（run/turn/tool 三层）+ 心跳；谁的进程、哪一步、卡在哪 | 行为：跑一条长命令，界面能看到它的阶段 |
@@ -37,7 +37,7 @@
 | P1-8 | diff 下沉到服务端 | Edit | `views/edit.js` 自己算行级 LCS；世界那边有另一套行模型 | `GET /api/diff?seq=`（HOST-API 切片 5） | 静态：前端不再有 LCS 实现 |
 | P1-9 | 链头锚定会话 | — | `HeadHash` 没写进会话，链可以被整条重算 | 每次工具调用把链头写进会话；启动时比对 | 行为：改一行链 → 启动即报 |
 | P1-10 | 并发 group 连续 | — | 票号是**每原子**的，两次并发 Run 会交错，`undo -last` 只撤到一段 | 票号升到整次调用，或撤销按 group 集合 | 行为：两个 goroutine 同时写，撤销能整组还原 |
-| P1-11 | HLC 接入执行路径 | — | `go/hlc` 无任何非测试引用 | 链与事件带戳，跨进程顺序可判 | 行为：两个进程写，seq 单调且因果一致 |
+| P1-11 | HLC 接入执行路径（部分完成） | — | 链已完成：`go/kernel.Apply` 推进时钟并写 `record.stamp`（DESIGN M0/D12）；会话事件仍未带戳（SEMANTICS I6） | 链已接；会话事件带戳待做 | 行为：两个进程写，seq 单调且因果一致 |
 | P1-12 | Assay 只读版 | Assay | 已做：执行图 + 时间线 + 检查器 | undo / 规则 / fork 明确不做 | 模型层 10 个单测；界面待浏览器验 |
 
 **判据**：P0 里没有一条能靠改前端补上，全是后端/GUI 契约的洞。
@@ -47,6 +47,8 @@
 ## 2 实现了但很差：耦合、内聚、重复
 
 ### A. 写路径有两个主人，跨进程没有互斥（最严重）
+
+**2026-11-22 更新（部分已修）**：写门 `go/kernel` 已落地——进程内互斥 + 进程间 `.reassay/lock`、组内原子回滚、`actor`/`owner`/`stamp`（见 DESIGN K1/M1、代码 `go/kernel/`）。`host` 的补账与保存已改走门；`fsman` 尚未迁入，只要旧路径还在，下面记录的窗口就仍在。原文保留。
 
 `fsman` 是理想中的唯一写者：票号 + 读写锁 + `pending.json` 记号。
 但 `POST /api/sync` 在 `host` 里直接 `world.Capture()` / `world.MergeExternal()` / `chain.Begin()`，
@@ -88,7 +90,7 @@
 
 **修法**：拆成
 - `convert.Lower(before, after, blobs) []world.Op`：纯函数，输入两张 digest 表 + 字节取用，输出有序指令；
-- 执行仍归 `fsman`（唯一写者）。
+- 执行归写门 `go/kernel`；`fsman` 尚未迁入（M1 待接）。
 这样「最小窗口 / 改名识别 / 非空 post」全部可以在内存里表驱动测试。
 
 ### D. `world` 包是一个垃圾桶
