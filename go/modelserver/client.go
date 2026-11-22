@@ -51,7 +51,7 @@ func NewRequestID() string {
 // 增量文本对驱动没有用。
 func (c *Client) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
 	if c == nil || strings.TrimSpace(c.BaseURL) == "" {
-		return nil, errors.New("modelserver: 没有配置模型服务地址")
+		return nil, errors.New("modelserver: 没有配置服务地址")
 	}
 	if strings.TrimSpace(req.ID) == "" {
 		return nil, errors.New("modelserver: 请求必须带 id（它是幂等键，没有它重发可能被计两次费）")

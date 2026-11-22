@@ -191,7 +191,7 @@ func TestExecWritesThroughTheDoor(t *testing.T) {
 		t.Fatalf("用量没记：%+v", reply.Usage)
 	}
 
-	// 文件真的变了：执行过了写门。
+	// 文件真的变了：执行经 filesystem 落了盘。
 	content, err := os.ReadFile(filepath.Join(f.root, "a.txt"))
 	if err != nil {
 		t.Fatalf("读文件：%v", err)

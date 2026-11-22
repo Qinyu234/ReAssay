@@ -58,7 +58,7 @@ var toolchainPrograms = map[string]bool{
 // curl 的远端）。它们的世界内产物照样 diff 记账，世界外的效果由 ext.effect 记。
 //
 // 它们能跑，不代表它们可逆：能记的只是「发生了什么、怎么补」，见
-// core/EFFECTS.md。docker-compose 与 kubectl 都走 docker daemon 的观察点，
+// core/TOOLS.md。docker-compose 与 kubectl 都走 docker daemon 的观察点，
 // helm/kind/k3s 也一样——它们把东西写进 daemon 或集群，不写进世界。
 //
 // `kiri` 没有收：用户提过这个名字，但本机与公开工具链里都没有一个能确认的
@@ -244,7 +244,7 @@ func isProgram(name string) bool {
 //
 // 它和 isProgram 的区别：isProgram 还认世界里的 ./可执行文件，回答的是
 // 「能不能跑」；Supported 回答「是不是我们声明支持的程序」——工具链与
-// 效果程序都算，但两类记账方式不同（见 core/EFFECTS.md）。
+// 效果程序都算，但两类记账方式不同（见 core/TOOLS.md）。
 func Supported(name string) bool {
 	return toolchainPrograms[name] || effectPrograms[name]
 }

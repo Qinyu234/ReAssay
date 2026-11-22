@@ -5,7 +5,7 @@
 // 下半 Event Timeline：真实发生的事实，按时间排。
 // 右：节点检查器——输入、依据、决策、调用、返回、影响。
 //
-// 只读：不做 undo、不做 fork、不做规则面板（core/GUI.md §5 assay）。
+// 只读：不做 undo、不做 fork、不做规则面板（core/UI.md §0.1）。
 
 import { el, middleEllipsis, fmtTime } from "../dom.js";
 import {

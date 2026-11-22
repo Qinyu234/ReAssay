@@ -26,7 +26,7 @@ pwsh -File tools/ui-check.ps1 -NoSeed -Root .tmp\demo -Db .tmp\demo.db
 pwsh -File tools/shot.ps1 -Url 'http://127.0.0.1:8787/?check=1#brief' -Out .tmp/shots/brief.png
 
 # 纯模型单测
-node --test tools/js/
+node --test tools/js/assay-model.test.mjs
 
 # 文档/代码一致性
 pwsh -File tools/consistency.ps1
@@ -52,14 +52,14 @@ pwsh -File tools/mutate.ps1 -Package world -MaxSurvivors 2
 它只查**能机械判定的不一致**，不评价文风：
 
 1. 分层 README 全部存在（根 / core / go / go/cmd / go/web / spec / tools）。
-2. 依赖方向：`host` 不 import `fsman`/`bash`；`world` 不 import `store`/`kernel`；
+2. 依赖方向：`host` 不 import `filesystem`/`bash`；`world` 不 import `store`/`kernel`；
    `kernel` 只 import `world`/`hlc`；`modelserver` 不 import `world`/`store`。
-3. 指令词表：`world.Kinds()` 的条数与 `core/OVERVIEW.md` 的「17 / 15+2」一致；
+3. 指令词表：`world.Kinds()` 的条数与 `core/FILESYSTEM.md` §3.3 的「17 / 15+2」一致；
    `cases.opLaws` 与词表双向一致。
-4. 界面不变量：`go/web/checks.js` 的 `V*` 与 `core/GUI.md`、README、`ui-check.ps1`
+4. 界面不变量：`go/web/checks.js` 的 `V*` 与 `core/UI.md`、README、`ui-check.ps1`
    的「V1–V15」一致。
-5. 路由：`host.buildRoutes` 注册的 `/api/*` 与 `core/HOST-API.md` 的接口表一致。
-6. 过时名字：全仓不再出现 `modeld` / `contextd` / `hostd`（历史文档里的引用需改写）。
+5. 路由：`host.buildRoutes` 注册的 `/api/*` 与 `core/API.md` §1.2 的接口表一致。
+6. 过时名字：全仓不再出现三个已废弃的 *d 服务名（model/context/host 加 d 的那种）；历史文档里的引用需改写。
 7. 文档内链：所有相对 Markdown 链接指向真实文件。
 8. 命令存在：README 里的 `go run ./cmd/X` 都能在 `go/cmd/X` 找到。
 

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="./views/edit.css">
 <link rel="stylesheet" href="./views/brief.css">
 <link rel="stylesheet" href="./views/assay.css">
+<link rel="stylesheet" href="./views/setup.css">
 </head>
 <body data-density="default">
 <div class="shell">
@@ -56,6 +57,10 @@
       <span>命令</span><kbd>Ctrl ⇧ P</kbd><span class="unwired">未接线</span>
     </button>
 
+    <button class="top-btn" id="setup-open" type="button" title="本地注册、BYOK 与接口清单">
+      <span>设置</span>
+    </button>
+
     <div class="seg density" role="group" aria-label="密度">
       <button type="button" data-density="comfortable" aria-pressed="false" title="正文 15 / 等宽 12 / 行高 26 / 间距 16">舒适</button>
       <button type="button" data-density="default" aria-pressed="true" title="正文 14 / 等宽 11 / 行高 24 / 间距 12">默认</button>
@@ -74,6 +79,15 @@
     <section class="app" id="view-brief" data-mode="brief" aria-label="brief" hidden></section>
     <section class="app" id="view-assay" data-mode="assay" aria-label="assay" hidden></section>
   </main>
+  <div class="setup-scrim" id="setup-panel" hidden>
+    <section class="setup-card" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+      <header class="setup-head">
+        <h2 id="setup-title">开始：本地注册与 BYOK</h2>
+        <button class="setup-close" id="setup-close" type="button" title="关闭">关闭</button>
+      </header>
+      <div class="setup-body" id="setup-body"></div>
+    </section>
+  </div>
 </div>
 <script type="module" src="./app.js"></script>
 </body>

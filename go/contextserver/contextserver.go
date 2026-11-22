@@ -7,7 +7,7 @@
 // 它的本职是把上下文变成执行，不是把上下文变成一段文字：
 //
 //	GET  /v1/context?session=&budget=   推导一次上下文（目标、改过什么、读过什么）
-//	POST /v1/exec                       API 返回的「接下来该执行什么」：读上下文 → 问模型 → 过写门执行 → 记进会话
+//	POST /v1/exec                       API 返回的「接下来该执行什么」：读上下文 → 问模型 → 经 filesystem 执行 → 记进会话
 //	POST /v1/read                       记一次读：谁、读了哪个路径、那一刻是哪一版
 //	GET  /v1/reads?session=             这个会话的读取账
 //
@@ -38,7 +38,7 @@ import (
 	"time"
 
 	"reassay/bash"
-	"reassay/fsman"
+	"reassay/filesystem"
 	"reassay/hlc"
 	"reassay/kernel"
 	"reassay/localtoken"
@@ -76,7 +76,7 @@ type Server struct {
 	k     *kernel.K
 	world *world.World
 	chain *world.Chain
-	fs    *fsman.Manager
+	fs    *filesystem.Manager
 	store *store.Store
 	token string
 	now   func() time.Time
@@ -88,13 +88,14 @@ type Server struct {
 	mux *http.ServeMux
 }
 
-// New 打开写门（内核）、世界、链、FS manager 和会话库。
+// New 打开内核（世界、链、跨进程锁）、FS manager 和会话库。
 //
 // 链校验失败一律拒绝启动：不给一条来路不明的链推导上下文——那会让模型
 // 看见一个「改过什么」的假答案；也不在它上面追加新的执行记录。
 //
 // 世界只经 kernel 打开：contextserver 自己不再调 world.Open/world.OpenChain。
-// FS manager 拿的是 k.World()/k.Chain()，执行仍然只有一条写路径。
+// FS manager 拿的是 k.World()/k.Chain()，执行走 filesystem；kernel 写门尚未接入
+// （M1 待迁入）。
 func New(cfg Config) (*Server, error) {
 	if cfg.Root == "" {
 		return nil, errors.New("contextserver: 必须给出世界根")
@@ -130,7 +131,7 @@ func New(cfg Config) (*Server, error) {
 		st.Close()
 		return nil, fmt.Errorf("contextserver: %w", err)
 	}
-	manager, err := fsman.New(k.World(), k.Chain(), mount)
+	manager, err := filesystem.New(k.World(), k.Chain(), mount)
 	if err != nil {
 		st.Close()
 		return nil, fmt.Errorf("contextserver: 起不了 FS manager：%w", err)

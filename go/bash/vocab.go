@@ -2,7 +2,7 @@ package bash
 
 // 词表是**封闭**的：这份文件列出「被拦截的 bash」认识的全部动词。
 //
-// 语义写在 core/SEMANTICS.md（状态、足迹、逆元、义务）。两边必须一一对应：
+// 语义写在 core/FILESYSTEM.md（状态、足迹、逆元、义务）。两边必须一一对应：
 // TestVocabularyIsDocumented 拿本文件的清单去核对文档，TestEveryVerbParses
 // 拿样例脚本去核对解析器。新增一个动词而没写进这三处，测试会红。
 

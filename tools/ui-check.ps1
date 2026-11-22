@@ -1,4 +1,4 @@
-# 跑界面不变量检查（core/GUI.md §8）：造种子数据 → 构建 hostserver → 起服务 →
+# 跑界面不变量检查（core/UI.md §5）：造种子数据 → 构建 hostserver → 起服务 →
 # 无头 Edge --dump-dom → 从 #check-report 里抠 PASS/FAIL → 退出码。
 #
 #   .\ui-check.ps1 [-Root .tmp\demo] [-Db .tmp\demo.db] [-Port 8802] [-Selftest] [-NoSeed]

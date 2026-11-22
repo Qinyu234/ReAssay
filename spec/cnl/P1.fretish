@@ -1,6 +1,6 @@
 # ================================================================
 # P1  When an atom with footprint F is committed, the world changes
-#     only at paths in F.                （即 SEMANTICS.md 的 T3 帧条件）
+#     only at paths in F.                （即 FILESYSTEM.md 的 T3 帧条件）
 #
 # 判定：【写不出】—— 没有忠实的 FRETish 句子。
 # 本文件故意不含 `REQ:` 行，因此 spec/cnl/generate.ps1 不会为它产出 P1.ltl。

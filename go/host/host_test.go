@@ -27,7 +27,7 @@ func newTestServer(t *testing.T) (*Server, string) {
 	t.Helper()
 	root := t.TempDir()
 	dbDir := t.TempDir()
-	server, err := Open(Config{Root: root, DB: filepath.Join(dbDir, "test.db")})
+	server, err := Open(Config{Root: root, DB: filepath.Join(dbDir, "test.db"), SetupDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"reassay/fsman"
+	"reassay/filesystem"
 	"reassay/llm"
 )
 
@@ -26,7 +26,7 @@ type Executor interface {
 // FS 是接 FS manager 的执行器：只把事件递过去、把回复接回来，
 // 不解析、不记账、不碰世界。
 type FS struct {
-	Manager *fsman.Manager
+	Manager *filesystem.Manager
 }
 
 // Run 把命令交给 FS manager。
@@ -75,11 +75,11 @@ type Result struct {
 	// Group 是这次调用的分组号。链里每个原子都带着它，会话日志也记它。
 	Group string
 	// Atoms 是按执行顺序拆出来的原子指令（含被 && / || 跳过的）。
-	Atoms []fsman.Atom
+	Atoms []filesystem.Atom
 	// Cwd 是执行完的视角（世界相对路径，空＝根）。
 	Cwd string
 	// Reads 是这次调用读到的路径凭据。它属于会话，不进链，也不可撤销。
-	Reads []fsman.Read
+	Reads []filesystem.Read
 	// Todo 只有 todo 调用才有：模型刚交上来的整张清单。
 	// 它不落世界，由调用方跟着这一轮一起写进会话。
 	Todo []TodoItem

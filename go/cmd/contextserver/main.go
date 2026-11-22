@@ -84,9 +84,9 @@ func main() {
 	fmt.Printf("令牌文件 %s\n", filepath.Join(*root, world.StateDir, "token"))
 	fmt.Printf("世界 %s\n", *root)
 	if *modelURL == "" {
-		fmt.Println("模型服务 未配置：/v1/exec 会回 503")
+		fmt.Println("modelserver 未配置：/v1/exec 会回 503")
 	} else {
-		fmt.Printf("模型服务 %s\n", *modelURL)
+		fmt.Printf("modelserver %s\n", *modelURL)
 	}
 
 	stop := make(chan os.Signal, 1)

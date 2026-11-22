@@ -50,7 +50,7 @@ const (
 	KindExtEffectUndo Kind = "ext.effect_undo"
 )
 
-// Kinds 是全部指令种类。词表封闭：新增一种必须同时改 core/SEMANTICS.md
+// Kinds 是全部指令种类。词表封闭：新增一种必须同时改 core/FILESYSTEM.md
 // 和它的逆元，否则 TestVocabularyIsDocumented 会红。
 func Kinds() []Kind {
 	return []Kind{

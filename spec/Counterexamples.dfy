@@ -2,7 +2,7 @@
 //
 // 这批 lemma 的作用不是给主定理加分，而是把规格里那些看起来像洁癖的
 // 条件变成**可检验的必然性**：删掉它们，对偶的定理立刻变假。
-// 这是与 core/SEMANTICS.md 4.2 的 ①② 两段对照着写的。
+// 这是与 core/FILESYSTEM.md 4.2 的 ①② 两段对照着写的。
 
 include "World.dfy"
 
@@ -18,7 +18,7 @@ module ReassayCounterexamples {
     (s - {src})[dst := s[src]]
   }
 
-  // SEMANTICS.md 4.2 ①：`mv` 的「d 必须不存在」是语义的一部分，不是优化。
+  // FILESYSTEM.md 4.2 ①：`mv` 的「d 必须不存在」是语义的一部分，不是优化。
   //
   // 说人话：如果 mv 允许覆盖，先 mv a b 再 mv b a，b 原来的内容就永久丢了，
   // 逆元再也没有地方能把它拿回来。要让 mv 覆盖也可逆，只能先把 b 的旧字节

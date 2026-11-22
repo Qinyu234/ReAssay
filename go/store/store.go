@@ -76,7 +76,7 @@ type Event struct {
 	Read *ReadRef `json:"read,omitempty"`
 }
 
-// ReadRef 是一次读的凭据。字段与 fsman.Read 刻意同形；映射只在
+// ReadRef 是一次读的凭据。字段与 filesystem.Read 刻意同形；映射只在
 // cmd/msg 里做一处，会话日志不 import FS manager。
 type ReadRef struct {
 	Path   string `json:"path"`

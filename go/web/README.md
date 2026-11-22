@@ -3,6 +3,10 @@
 界面是**三个视图 + 一层共享壳**：原生 ES modules，无框架、无构建、无 npm。
 `//go:embed` 把整个目录编进二进制，`host` 直接提供静态文件。
 
+视图规格在 [`../../core/UI.md`](../../core/UI.md)：Assay 是 Context / Configuration 的
+**控制面**，不是执行审查台。当前 `views/assay.js` 还是只读的执行图，与这个目标不一致，
+属于已知偏差。
+
 ## 文件
 
 | 文件 | 行数（约） | 是什么 |
@@ -15,7 +19,7 @@
 | `style.css` | 310 | 壳：栏宽、密度变量、顶栏、焦点槽、无框规则 |
 | `views/edit.js` + `edit.css` | 886 + 283 | Edit：文件树、正文、链上 diff、保存（按钮待接） |
 | `views/brief.js` + `brief.css` | 1174 + 397 | Brief：会话、消息流、工具调用、对账红框 |
-| `views/assay.js` + `assay.css` | 622 + 199 | Assay：执行图 + 时间线 + 节点检查器 |
+| `views/assay.js` + `assay.css` | 622 + 199 | Assay：当前是只读执行图 + 时间线 + 节点检查器；目标是控制面（[core/UI.md](../../core/UI.md)），属已知偏差 |
 | `views/assay-model.js` | 385 | 纯模型：图、布局、时间线、影响面、`shortKind`；可在 Node 里测 |
 | `embed.go` | 9 | `//go:embed` 入口 |
 
@@ -63,7 +67,7 @@ index.html → app.js ── api.js ── GET /api/workspace|sessions|chain|fil
 | V15 | 图节点不重叠、边端点贴节点 | `checks.js` |
 
 **V1–V15 是界面契约，不是审美建议**；新增视图必须同时加断言或明确豁免，
-并在 `core/GUI.md` §8 里写清为什么。
+并在 [core/UI.md](../../core/UI.md) §5 里写清为什么。
 
 ## 跑
 
@@ -79,14 +83,15 @@ pwsh -File tools/ui-check.ps1
 pwsh -File tools/ui-check.ps1 -Selftest    # 先注入故意违规，验证检查器会红
 
 # 纯模型单测（不需要浏览器）
-node --test tools/js/
+node --test tools/js/assay-model.test.mjs
 ```
 
 ## 改一个视图的步骤
 
-1. 先定它的**起点抽象**：Edit = File，Brief = Session，Assay = Context。
-   放错视图比写得丑更贵（见 `core/DECISIONS.md` D1）。
-2. 数据只从 `api.js` 拿；需要新端点先改 `core/HOST-API.md` 的接口表。
+1. 先定它的**起点抽象**：Edit = File，Brief = Session，Assay = Context / Configuration
+   （见 [`../../core/DESIGN.md`](../../core/DESIGN.md) §0.1–§0.2）。放错视图比写得丑更贵。
+2. 数据只从 `api.js` 拿；需要新端点先改 [`../../core/API.md`](../../core/API.md) §1.2
+   的接口表。
 3. 纯逻辑（排序、对账、图、diff）放 `*-model.js` 或独立模块，用 `node --test` 测；
    视图只负责摆 DOM。
 4. 新控件三态：能用 / 未接线（灰 + `title` + `data-unwired`）/ 不可用。

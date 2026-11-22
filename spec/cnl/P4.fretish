@@ -18,6 +18,6 @@
 #   `numeric_expr RELATIONAL_OP numeric_expr`，两边都可以是 ID，所以这是
 #   该逻辑内的真等式，不是把整条性质替换成一个原子。
 #   代价是 linear / undoTarget / tail 的语义要在别处定义（它们对应
-#   core/SEMANTICS.md 6. 的链结构与选择撤销规则）。
+#   core/FILESYSTEM.md 6. 的链结构与选择撤销规则）。
 #
 REQ: while linear, reassay shall always satisfy (undoTarget = tail)

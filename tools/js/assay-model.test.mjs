@@ -3,7 +3,7 @@
 //   node --test tools/js/
 //
 // 这些是 assay 里真正会错的地方：图的边有没有出处、时间线排序、影响面的方向。
-// 渲染对不对仍然是浏览器的事（V1–V13），这里不假装能验。
+// 渲染对不对仍然是浏览器的事（V1–V15），这里不假装能验。
 
 import test from "node:test";
 import assert from "node:assert/strict";

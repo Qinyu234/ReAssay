@@ -41,7 +41,7 @@ const (
 // Mount 是一次会话的挂载点：注册名 + 项目名。
 //
 // 两个名字都必须过世界的命名规则。零值或任一段非法**不是**「未挂载」：
-// 没有「不挂载」这种模式。唯一的去处是拒绝启动（fsman.New 负责），因为
+// 没有「不挂载」这种模式。唯一的去处是拒绝启动（filesystem.New 负责），因为
 // 退回宿主坐标系就等于把根以上的路径全部泄漏给 agent。
 type Mount struct {
 	Owner   string
@@ -110,7 +110,7 @@ func (m Mount) Resolve(cwd, arg string) string {
 // 挂载点本身的世界相对路径是空串——exec 与 world 都拿空串表示世界根。
 // 第三个返回值 false 表示这条路径不在世界里；调用方一律报 ENOENT。
 //
-// 调用方必须先确认 Mount 有效（fsman.New 拒绝无效挂载）。这里不再检查：
+// 调用方必须先确认 Mount 有效（filesystem.New 拒绝无效挂载）。这里不再检查：
 // 没有「无效挂载 = 未挂载」这种退路，也就没有需要兼容的分支。
 func (m Mount) Locate(virtual string) (Layer, string, bool) {
 	if !strings.HasPrefix(virtual, "/") {

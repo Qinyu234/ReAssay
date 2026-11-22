@@ -2,7 +2,7 @@ package bash
 
 // 组合语法的解析测试：`!`、`( )`、`{ }`、嵌套与错误。
 //
-// 这里只检查「拆成了什么」；执行语义（cd 作用域、逆元）在 fsman 的
+// 这里只检查「拆成了什么」；执行语义（cd 作用域、逆元）在 filesystem 的
 // compound_test.go 里，因为记账与视角归 FS manager。
 
 import (

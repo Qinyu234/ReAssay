@@ -321,8 +321,8 @@ func minimalSplice(prior, content []byte) (off, drop uint64, insert []byte, ok b
 // SpliceOp 返回把 prior 改成 content 的最小指令；ok=false 表示借不到邻居字节
 // （比如文件被改空），调用方应退回整文件写。
 //
-// 它只算不改：逆元与应用都归写入口（go/kernel），所以这个函数可以在没有世界的
-// 地方被测试。
+// 它只算不改：调用方（go/kernel，或尚未迁入的 go/filesystem）负责算逆元与应用；
+// 所以这个函数可以在没有世界的地方被测试。
 func SpliceOp(path string, prior, content []byte) (Op, bool) {
 	off, drop, insert, ok := minimalSplice(prior, content)
 	if !ok {

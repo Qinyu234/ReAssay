@@ -24,7 +24,7 @@ import (
 
 	"reassay/agent"
 	"reassay/bash"
-	"reassay/fsman"
+	"reassay/filesystem"
 	"reassay/hlc"
 	"reassay/llm"
 	"reassay/store"
@@ -81,7 +81,7 @@ func main() {
 	messages := session.Messages()
 
 	// 工具只注册在 -tools 时；世界和链也只在此时打开。
-	var manager *fsman.Manager
+	var manager *filesystem.Manager
 	var chain *world.Chain
 	if *tools {
 		// 这几个 := 不能复用 err：复用会把外层的 err 遮住，失败就变成「resp 为空」。
@@ -97,7 +97,7 @@ func main() {
 		if mountErr != nil {
 			fail(mountErr.Error())
 		}
-		manager, err = fsman.New(fsWorld, chain, mount)
+		manager, err = filesystem.New(fsWorld, chain, mount)
 		if err != nil {
 			fail("起不了 FS manager：" + err.Error())
 		}
@@ -311,8 +311,8 @@ func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, pa
 }
 
 // readRef 把 FS manager 的读凭据映射成会话事件。两个类型刻意同形，
-// 映射只在这里做一次——store 不 import fsman。
-func readRef(read fsman.Read) *store.ReadRef {
+// 映射只在这里做一次——store 不 import filesystem。
+func readRef(read filesystem.Read) *store.ReadRef {
 	return &store.ReadRef{
 		Path: read.Path, Digest: read.Digest, Bytes: read.Bytes, Lines: read.Lines,
 		Offset: read.Offset, Limit: read.Limit, Via: read.Via, Call: read.Call, Dir: read.Dir,

@@ -296,7 +296,7 @@ func (p *parser) parseList(depth int, close Kind, current *scope, segStart int) 
 }
 
 // parseGroup 解析一个复合命令：吃掉开符，解析内部命令表，吃掉闭符，
-// 再补一条只读的结束标记。标记是「整组结果」唯一能传给 fsman 的地方：
+// 再补一条只读的结束标记。标记是「整组结果」唯一能传给 filesystem 的地方：
 // `&&` / `||` 只看它。
 func (p *parser) parseGroup(depth int, op Op, negate bool, current *scope, close Kind) ([]Atom, error) {
 	if depth >= maxNesting {

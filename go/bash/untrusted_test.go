@@ -2,7 +2,7 @@ package bash
 
 // 护栏判「状态被动过」时，错误必须能被调用方认出来。
 //
-// fsman 靠 errors.Is(err, ErrWorldMayBeDirty) 决定**保留** pending 记号：
+// filesystem 靠 errors.Is(err, ErrWorldMayBeDirty) 决定**保留** pending 记号：
 // 那种情况下世界已经脏了、链上却没记录，撤掉记号等于替攻击者善后。
 
 import (

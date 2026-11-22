@@ -2,7 +2,7 @@ package bash
 
 // 虚拟命名空间的执行语义（core/NAMESPACE.md N1–N5）。
 //
-// 这里构造一个真实的 Mount，把每一步连同视角按顺序跑完——fsman 也是这么
+// 这里构造一个真实的 Mount，把每一步连同视角按顺序跑完——filesystem 也是这么
 // 做的。路径在 exec 入口一次性从虚拟坐标翻成世界相对坐标，链里落下的仍然
 // 是相对路径。
 
@@ -22,7 +22,7 @@ func testMount() Mount {
 }
 
 // runNamespace 跑一段脚本，返回输出、结束时的视角、最后一小段的退出码。
-// 出错即停：与 fsman 一样，错误优先于后面的 && / || 判断。
+// 出错即停：与 filesystem 一样，错误优先于后面的 && / || 判断。
 func runNamespace(t *testing.T, w *world.World, mount Mount, cwd, script string) (string, string, int, error) {
 	t.Helper()
 	parsed, err := ParseScript(script)

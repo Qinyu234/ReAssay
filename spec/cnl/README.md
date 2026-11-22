@@ -1,6 +1,6 @@
 # spec/cnl/ —— 需求写成 FRETish 的可行性实测
 
-拿 `core/SEMANTICS.md` 的性质去试「受控自然语言 → 形式逻辑」的入口。
+拿 `core/FILESYSTEM.md` 的性质去试「受控自然语言 → 形式逻辑」的入口。
 结论：**FRETish 只吃得下时序/顺序类性质，关系与等式类吃不下。**
 
 ## 怎么跑

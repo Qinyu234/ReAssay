@@ -93,6 +93,12 @@ export const api = {
     post("/api/file", { path, text: encodeBase64(text), base }),
   syncStatus: () => get("/api/sync"),
   sync: () => post("/api/sync"),
+  // 本地注册与 BYOK。密钥只出去、不回来：setup() 只有 key_set 与 key_hint。
+  setup: () => get("/api/setup"),
+  setupProviders: () => get("/api/setup/providers"),
+  setupProfile: (profile) => post("/api/setup/profile", profile),
+  setupProvider: (provider) => post("/api/setup/provider", provider),
+  setupCheck: () => post("/api/setup/check", {}),
 };
 
 // connectEvents 自己管重连：浏览器默认重连不会带 after，断线会丢一段历史。

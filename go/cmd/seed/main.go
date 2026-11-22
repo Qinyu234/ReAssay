@@ -1,4 +1,4 @@
-// seed 造一个演示世界与会话库，全部走 fsman / world / store 的真路径。
+// seed 造一个演示世界与会话库，全部走 filesystem / world / store 的真路径。
 //
 // 它不是产品功能：界面和界面检查器要真数据，而真数据得由真代码产生——所以
 // 这里跑真命令、记真链、写真会话，前端里一行业务假数据都不许有。可重复执行：
@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"reassay/bash"
-	"reassay/fsman"
+	"reassay/filesystem"
 	"reassay/hlc"
 	"reassay/store"
 	"reassay/world"
@@ -64,7 +64,7 @@ func run(rootFlag, dbFlag string) error {
 	if err != nil {
 		return err
 	}
-	manager, err := fsman.New(w, chain, bash.Mount{Owner: "demo", Project: "app"})
+	manager, err := filesystem.New(w, chain, bash.Mount{Owner: "demo", Project: "app"})
 	if err != nil {
 		return err
 	}
@@ -128,14 +128,14 @@ func greeting(name string) string {
 `
 	draft := "这份草稿会被 rm 掉，逆元在链上。\n"
 
-	write := func(path, content, call string) (fsman.Reply, error) {
+	write := func(path, content, call string) (filesystem.Reply, error) {
 		reply := manager.Write(path, content, call)
 		if reply.Err != nil {
 			return reply, fmt.Errorf("write %s: %w", path, reply.Err)
 		}
 		return reply, nil
 	}
-	runCmd := func(script, call string) (fsman.Reply, error) {
+	runCmd := func(script, call string) (filesystem.Reply, error) {
 		reply := manager.Run(context.Background(), script, call)
 		if reply.Err != nil {
 			return reply, fmt.Errorf("run %q: %w", script, reply.Err)
@@ -309,8 +309,8 @@ func greeting(name string) string {
 	return summarize(w, chain, st, root, db)
 }
 
-// atomRefs 把 fsman 的原子回执折成会话里存的那份引用。
-func atomRefs(atoms []fsman.Atom) []store.AtomRef {
+// atomRefs 把 filesystem 的原子回执折成会话里存的那份引用。
+func atomRefs(atoms []filesystem.Atom) []store.AtomRef {
 	out := make([]store.AtomRef, 0, len(atoms))
 	for _, atom := range atoms {
 		out = append(out, store.AtomRef{

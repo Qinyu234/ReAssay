@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"strings"
 
-	"reassay/fsman"
+	"reassay/filesystem"
 	"reassay/llm"
 	"reassay/store"
 )
@@ -33,7 +33,7 @@ type Toolbox interface {
 // Files 是接 FS manager 的工具箱。写操作只把事件递过去；
 // todo 连世界都不经过，它随着这一轮一起写进会话。
 type Files struct {
-	Manager *fsman.Manager
+	Manager *filesystem.Manager
 }
 
 // Read 读文本文件，不产生链记录。
@@ -90,7 +90,7 @@ func normalizeStatus(status string) (string, bool) {
 }
 
 // fromReply 把 FS manager 的回复接成工具结果。错误接在已有输出后面。
-func fromReply(reply fsman.Reply) Result {
+func fromReply(reply filesystem.Reply) Result {
 	res := Result{
 		Output:   reply.Output,
 		ExitCode: reply.Exit,

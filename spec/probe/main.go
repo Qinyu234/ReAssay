@@ -6,7 +6,7 @@
 //   cd spec/probe && go run .
 //
 // 期望的输出在 spec/README.md 的「已知缺口」里有摘要；每一段都以
-// 「期望 / 实际」成对打印，方便对照 core/SEMANTICS.md 的义务。
+// 「期望 / 实际」成对打印，方便对照 core/FILESYSTEM.md 的义务。
 
 package main
 

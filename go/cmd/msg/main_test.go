@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"reassay/agent"
-	"reassay/fsman"
+	"reassay/filesystem"
 	"reassay/llm"
 	"reassay/store"
 	"reassay/world"
@@ -144,9 +144,9 @@ func TestToEventsPlacesReadsBetweenCallAndResult(t *testing.T) {
 		{Role: "assistant", Text: "看完了"},
 	}
 	fs := map[string]agent.Result{
-		"c1": {Reads: []fsman.Read{
+		"c1": {Reads: []filesystem.Read{
 			{Path: "a.txt", Digest: "d", Lines: 1, Via: "read", Call: "c1"},
-			// read 工具那条路 fsman 拿不到 call，由调用方补齐。
+			// read 工具那条路 filesystem 拿不到 call，由调用方补齐。
 			{Path: "a.txt", Digest: "d", Lines: 1, Via: "read"},
 		}},
 	}
@@ -216,14 +216,14 @@ func TestAtomNote(t *testing.T) {
 		t.Fatalf("只读调用 atomNote = %q, want %q", got, want)
 	}
 
-	single := atomNote(agent.Result{ExitCode: 0, Wall: time.Second, Atoms: []fsman.Atom{{Stage: 1}}})
+	single := atomNote(agent.Result{ExitCode: 0, Wall: time.Second, Atoms: []filesystem.Atom{{Stage: 1}}})
 	if want := "exit 0 · 1s"; single != want {
 		t.Fatalf("单段 atomNote = %q, want %q", single, want)
 	}
 
 	multi := atomNote(agent.Result{
 		ExitCode: 1, Wall: 1500 * time.Millisecond,
-		Atoms: []fsman.Atom{{Stage: 1}, {Stage: 2}, {Stage: 3}},
+		Atoms: []filesystem.Atom{{Stage: 1}, {Stage: 2}, {Stage: 3}},
 		Seq:   7, Cwd: "app", Truncated: true, FullPath: "/tmp/full.txt",
 	})
 	want := "exit 1 · 1.5s · 3 段 · 链 #7 · 在 app · 输出截断，全文 /tmp/full.txt"

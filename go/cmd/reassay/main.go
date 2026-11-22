@@ -15,6 +15,7 @@ import (
 	"os/signal"
 
 	"reassay/host"
+	"reassay/setup"
 	"reassay/shell"
 )
 
@@ -34,11 +35,12 @@ func run(args []string, out io.Writer) error {
 func runContext(parent context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("reassay", flag.ContinueOnError)
 	flags.SetOutput(out)
-	root := flags.String("root", ".", "工作区根")
+	root := flags.String("root", ".", "世界根")
 	addr := flags.String("addr", "127.0.0.1:0", "监听地址（只允许回环；端口 0 表示系统分配）")
 	db := flags.String("db", "", "会话库地址，空串表示默认 SQLite")
 	static := flags.String("static", "", "静态界面目录（可选，开发时用）")
 	noBrowser := flags.Bool("no-browser", false, "只起服务并打印 URL，不打开浏览器")
+	setupDir := flags.String("setup", "", "本地注册/BYOK 配置目录（可选；空 = <Home>/reassay）")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -52,7 +54,7 @@ func runContext(parent context.Context, args []string, out io.Writer) error {
 	if err := host.RequireLoopback(*addr); err != nil {
 		return err
 	}
-	server, err := host.Open(host.Config{Root: *root, DB: *db, StaticDir: *static})
+	server, err := host.Open(host.Config{Root: *root, DB: *db, StaticDir: *static, SetupDir: *setupDir})
 	if err != nil {
 		return err
 	}
@@ -63,17 +65,25 @@ func runContext(parent context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	url := "http://" + listener.Addr().String()
-	fmt.Fprintf(out, "reassay listening on %s (root %s)\n", url, *root)
+	baseURL := "http://" + listener.Addr().String()
+	openURL := baseURL
+	// 未注册时直接把浏览器送到 onboarding；已注册则开正常界面。打印的 base URL
+	// 不带 query：它是服务地址，不是某一次打开的目标。
+	if setupStore, setupErr := setup.Open(*setupDir); setupErr == nil {
+		if state, stateErr := setupStore.State(); stateErr == nil && !state.Registered {
+			openURL = baseURL + "/?setup=1"
+		}
+	}
+	fmt.Fprintf(out, "reassay listening on %s (root %s)\n", baseURL, *root)
 
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt)
 	defer stop()
 
 	if *noBrowser || os.Getenv("REASSAY_NO_BROWSER") != "" {
-		fmt.Fprintf(out, "未打开浏览器（-no-browser 或 REASSAY_NO_BROWSER），请手动打开 %s\n", url)
-	} else if how, err := shell.Open(ctx, url); err != nil {
+		fmt.Fprintf(out, "未打开浏览器（-no-browser 或 REASSAY_NO_BROWSER），请手动打开 %s\n", openURL)
+	} else if how, err := shell.Open(ctx, openURL); err != nil {
 		// 壳打不开不是服务的失败：URL 已经打印，用户仍可手动打开。
-		fmt.Fprintf(out, "没打开浏览器：%v\n请手动打开 %s\n", err, url)
+		fmt.Fprintf(out, "没打开浏览器：%v\n请手动打开 %s\n", err, openURL)
 	} else {
 		fmt.Fprintf(out, "已用 %s 打开\n", how)
 	}

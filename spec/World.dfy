@@ -1,10 +1,10 @@
 // ReAssay / 指令逆元：S 型指令的最小代数模型。
 //
-// 对应 core/SEMANTICS.md 第 1 节的状态投影：这里只建模 S : Path ⇀ Bytes，
+// 对应 core/FILESYSTEM.md 第 1 节的状态投影：这里只建模 S : Path ⇀ Bytes，
 // H（被搬走的旧字节）、C（链）、E（视角）全部抽象掉。所有定理都是关于
 // 可观察等价 ≈ 的，而 Σ ≈ Σ' iff S = S'，所以只留 S 是**精确**而不是简化。
 //
-// 文件路径一律是根相对路径（SEMANTICS.md 4.3：链里的路径在解析期已加前缀），
+// 文件路径一律是根相对路径（FILESYSTEM.md 4.3：链里的路径在解析期已加前缀），
 // 因此模型里不需要 cwd。
 //
 // 与 Go 实现的对应（行号会漂，以符号为准）：
@@ -51,7 +51,7 @@ module ReassayWorld {
 
   // 前置条件 pre(s, op)。
   //
-  // 目录不进 S（SEMANTICS.md 2.），所以“父目录存在”“p 是空目录”这类前提
+  // 目录不进 S（FILESYSTEM.md 2.），所以“父目录存在”“p 是空目录”这类前提
   // 在本模型里**无法表达**，只能留空 —— 这是模型已知的缺口，见 README。
   //
   //   Mv: d 必须不存在。这条不是礼貌性检查，而是逆元的语义前提：
@@ -141,7 +141,7 @@ module ReassayWorld {
       Splice(p, off, |pre|, post)
   }
 
-  // δ(a)：足迹。SEMANTICS.md 4.2 的表格逐行对应。
+  // δ(a)：足迹。FILESYSTEM.md 4.2 的表格逐行对应。
   // 注意 Cp 的 δ 只有 {dst}：cp 只写 d，src 是读。
   ghost function footprint(op: Op): set<Path>
   {

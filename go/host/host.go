@@ -1,11 +1,11 @@
-// Package host 是界面与运行时之间的 HTTP 层（core/HOST-API.md §4 切片 1）。
+// Package host 是界面与运行时之间的 HTTP 层（core/API.md §4 切片 1）。
 //
 // 它把 world 的文件视图、chain 的指令链、store 的会话列表摊成 JSON，把链的
 // 追加摊成 SSE。界面 API 只读；写端点只有两个：POST /api/sync 把已经发生在
 // 磁盘上的改动补进链、更新 baseline，POST /api/file 做受控保存。两者都经
 // kernel 过门，host 不再自己拿链写世界。
 //
-// 它自己不解析路径、不碰 fsman：路径参数原样交给 world，world 说不行就是不行。
+// 它自己不解析路径、不碰 filesystem：路径参数原样交给 world，world 说不行就是不行。
 package host
 
 import (
@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"reassay/kernel"
+	"reassay/setup"
 	"reassay/store"
 	"reassay/web"
 	"reassay/world"
@@ -39,15 +40,18 @@ const (
 
 // Config 是 Open 的参数。
 type Config struct {
-	Root      string // 工作区根，必需
+	Root      string // 世界根，必需
 	DB        string // 会话库 URL，空串表示默认 SQLite
 	StaticDir string // 可选：静态界面目录，挂在 /
+	SetupDir  string // 可选：本地注册与 BYOK 的配置目录；空表示 <Home>/reassay
 }
 
 // Server 是一个 host。Open 之后必须 Close 才能结束轮询 goroutine。
 type Server struct {
 	k      *kernel.K
 	store  *store.Store
+	setup  *setup.Store
+	root   string
 	static string
 	hub    *hub
 
@@ -64,7 +68,7 @@ type Server struct {
 // 链校验失败一律拒绝启动：不给一个来路不明的链做前端。
 func Open(cfg Config) (*Server, error) {
 	if cfg.Root == "" {
-		return nil, errors.New("host: 必须给出工作区根")
+		return nil, errors.New("host: 必须给出世界根")
 	}
 	k, err := kernel.Open(cfg.Root)
 	if err != nil {
@@ -75,8 +79,14 @@ func Open(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("host: 打开会话库: %w", err)
 	}
 
+	setupStore, err := setup.Open(cfg.SetupDir)
+	if err != nil {
+		st.Close()
+		return nil, fmt.Errorf("host: 打不开注册配置: %w", err)
+	}
+
 	s := &Server{
-		k: k, store: st, static: cfg.StaticDir,
+		k: k, store: st, setup: setupStore, root: cfg.Root, static: cfg.StaticDir,
 		hub: newHub(), done: make(chan struct{}),
 	}
 	s.handler = s.buildRoutes()
@@ -113,6 +123,11 @@ func (s *Server) buildRoutes() http.Handler {
 	mux.Handle("/api/chain/{seq}", onlyGet(s.handleChainRecord))
 	mux.Handle("/api/files", onlyGet(s.handleFiles))
 	mux.Handle("/api/events", onlyGet(s.handleEvents))
+	mux.Handle("/api/setup", onlyGet(s.handleSetup))
+	mux.Handle("/api/setup/providers", onlyGet(s.handleSetupProviders))
+	mux.Handle("/api/setup/profile", onlyPost(s.handleSetupProfile))
+	mux.Handle("/api/setup/provider", onlyPost(s.handleSetupProvider))
+	mux.Handle("/api/setup/check", onlyPost(s.handleSetupCheck))
 
 	// /api/sync 同时有读（有没有基准）和写（补账）：方法和路径都由这里分派。
 	// 不用 `GET /api/sync` 模式，因为 /api/ 兜底会接住所有方法，方法不匹配

@@ -15,23 +15,24 @@ import (
 )
 
 func main() {
-	root := flag.String("root", ".", "工作区根")
+	root := flag.String("root", ".", "世界根")
 	addr := flag.String("addr", "127.0.0.1:8787", "监听地址（只允许回环）")
 	db := flag.String("db", "", "会话库地址，空串表示默认 SQLite")
 	static := flag.String("static", "", "静态界面目录（可选）")
+	setupDir := flag.String("setup", "", "本地注册/BYOK 配置目录（可选；空 = <Home>/reassay）")
 	flag.Parse()
 
-	if err := run(*root, *addr, *db, *static); err != nil {
+	if err := run(*root, *addr, *db, *static, *setupDir); err != nil {
 		fmt.Fprintln(os.Stderr, "hostserver:", err)
 		os.Exit(1)
 	}
 }
 
-func run(root, addr, db, static string) error {
+func run(root, addr, db, static, setupDir string) error {
 	if err := host.RequireLoopback(addr); err != nil {
 		return err
 	}
-	server, err := host.Open(host.Config{Root: root, DB: db, StaticDir: static})
+	server, err := host.Open(host.Config{Root: root, DB: db, StaticDir: static, SetupDir: setupDir})
 	if err != nil {
 		return err
 	}

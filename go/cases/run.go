@@ -1,6 +1,6 @@
 package cases
 
-// 跑一个用例：真世界、真链、真 fsman、真 agent 循环、真会话库，模型那一端
+// 跑一个用例：真世界、真链、真 filesystem、真 agent 循环、真会话库，模型那一端
 // 换成剧本。跑完把四条断言过一遍，再把整轮会话撤回种子。
 
 import (
@@ -18,7 +18,7 @@ import (
 
 	"reassay/agent"
 	"reassay/bash"
-	"reassay/fsman"
+	"reassay/filesystem"
 	"reassay/hlc"
 	"reassay/llm"
 	"reassay/store"
@@ -97,7 +97,7 @@ func Run(ctx context.Context, dir string, out io.Writer) (Report, error) {
 	if err != nil {
 		return report, fmt.Errorf("%s: 打开链：%w", plan.ID, err)
 	}
-	manager, err := fsman.New(w, chain, bash.Mount{Owner: "cases", Project: plan.Lang})
+	manager, err := filesystem.New(w, chain, bash.Mount{Owner: "cases", Project: plan.Lang})
 	if err != nil {
 		return report, fmt.Errorf("%s: 打开 FS manager：%w", plan.ID, err)
 	}
@@ -432,7 +432,7 @@ func sameSnapshot(want, got *world.Snapshot) error {
 	return nil
 }
 
-// runGate 在用例工作区里直接跑验收命令，不经过 fsman。
+// runGate 在用例工作区里直接跑验收命令，不经过 filesystem。
 //
 // 环境里给两个逃生口：CASE_OUT（编译产物写这里，别落进世界）、
 // PYTHONDONTWRITEBYTECODE（别在项目里留 __pycache__）。

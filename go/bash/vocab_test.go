@@ -3,7 +3,7 @@ package bash
 // 词表与文档、与解析器的三方核对。
 //
 // 这三份东西会漂：有人加了个动词、改了语义、忘了写文档。漂了之后
-// core/SEMANTICS.md 就成了一份骗人的账本，比没有更糟。
+// core/FILESYSTEM.md 就成了一份骗人的账本，比没有更糟。
 
 import (
 	"os"
@@ -14,10 +14,10 @@ import (
 	"reassay/world"
 )
 
-// semanticsDoc 读回 core/SEMANTICS.md。
+// semanticsDoc 读回 core/FILESYSTEM.md。
 func semanticsDoc(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join("..", "..", "core", "SEMANTICS.md")
+	path := filepath.Join("..", "..", "core", "FILESYSTEM.md")
 	bytes, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("读不到语义文档：%v", err)
@@ -53,22 +53,22 @@ func TestVocabularyIsDocumented(t *testing.T) {
 
 	for _, verb := range Verbs() {
 		if !documented(doc, verb) {
-			t.Errorf("动词 %s 不在 core/SEMANTICS.md 里", verb)
+			t.Errorf("动词 %s 不在 core/FILESYSTEM.md 里", verb)
 		}
 	}
 	for _, verb := range PipeVerbs() {
 		if !documented(doc, verb) {
-			t.Errorf("管道动词 %s 不在 core/SEMANTICS.md 里", verb)
+			t.Errorf("管道动词 %s 不在 core/FILESYSTEM.md 里", verb)
 		}
 	}
 	for _, operator := range Operators() {
 		if !documented(doc, operator) {
-			t.Errorf("算子 %s 不在 core/SEMANTICS.md 里", operator)
+			t.Errorf("算子 %s 不在 core/FILESYSTEM.md 里", operator)
 		}
 	}
 	for _, kind := range world.Kinds() {
 		if !documented(doc, string(kind)) {
-			t.Errorf("指令种类 %s 不在 core/SEMANTICS.md 里", kind)
+			t.Errorf("指令种类 %s 不在 core/FILESYSTEM.md 里", kind)
 		}
 	}
 }

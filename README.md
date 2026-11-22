@@ -11,13 +11,24 @@
 | 层 | 导航 | 回答什么 |
 |---|---|---|
 | 根 | 本文件 | 怎么跑、有哪些命令、已知偏差 |
-| 设计 | [core/README.md](core/README.md) | 应该是什么样：边界、语义、服务、界面 |
-| 总览 | [core/OVERVIEW.md](core/OVERVIEW.md) | 整体怎么切、四条承诺、现在到哪了 |
+| 规约导航 | [core/README.md](core/README.md) | 每篇设计文档回答什么问题、先读哪篇 |
+| 产品设计 | [core/DESIGN.md](core/DESIGN.md) | 三视图 Edit/Brief/Assay、内核起点 File/Session/Configuration、原则、Trace/Bench |
+| 文件系统 | [core/FILESYSTEM.md](core/FILESYSTEM.md) | 世界、Context Server 解析→原子、17 条注册指令、可逆性、链、并发 |
+| 外部程序 | [core/TOOLS.md](core/TOOLS.md) | 工具链与效果程序；git/cargo/docker/curl 怎么跑、怎么记 |
+| 模型服务 | [core/MODELSERVER.md](core/MODELSERVER.md) | 模型网关、会话 append-only 与四个操作、座位、用量、provider/wire 差异 |
+| HTTP API | [core/API.md](core/API.md) | host 路由、本地注册/BYOK、contextserver 端点 |
+| 界面 | [core/UI.md](core/UI.md) | 三视图、Assay 作为控制面、视觉规则、V1–V15 |
+| 命名空间 | [core/NAMESPACE.md](core/NAMESPACE.md) | 伪装根与路径规则 |
 | 实现 | [go/README.md](go/README.md) | 代码长什么样、东西放哪、怎么测 |
 | 入口 | [go/cmd/README.md](go/cmd/README.md) | 每个进程的职责与参数 |
-| 界面 | [go/web/README.md](go/web/README.md) | 三视图、数据流、V1–V15 |
+| 界面实现 | [go/web/README.md](go/web/README.md) | 三视图的实现、数据流、V1–V15 |
 | 证明 | [spec/README.md](spec/README.md) | Dafny 证了什么、没证什么 |
 | 工具 | [tools/README.md](tools/README.md) | 检查器、截图、fuzz、mutation |
+
+第一次读：本文件 → [core/DESIGN.md](core/DESIGN.md)（产品与内核边界）→ 按改动面选一篇：
+改世界读 [core/FILESYSTEM.md](core/FILESYSTEM.md)，改外部程序读 [core/TOOLS.md](core/TOOLS.md)，
+改模型服务读 [core/MODELSERVER.md](core/MODELSERVER.md)，改接口读 [core/API.md](core/API.md)，
+改界面读 [core/UI.md](core/UI.md)。
 
 ## 跑
 
@@ -63,7 +74,7 @@ go run ./cmd/reassay -root .             # 分发给用户：随机回环端口�
 #       /api/events?after=     ← SSE
 #   只监听回环；没有认证，所以不接受 0.0.0.0
 
-# 两个微服务（独立进程；hostserver 尚未接线，见 core/SERVICES.md §3）
+# 两个微服务（独立进程；hostserver 尚未接线，见 core/API.md §2）
 go run ./cmd/modelserver -addr 127.0.0.1:8790 -seats 4
 go run ./cmd/contextserver -root . -addr 127.0.0.1:8791 \
     -model http://127.0.0.1:8790
@@ -75,6 +86,12 @@ go run ./cmd/contextserver -root . -addr 127.0.0.1:8791 \
 # 想看点真数据：造一个演示世界/会话，再指过去
 go run ./cmd/seed                    # 落在 ../.tmp/demo 与 ../.tmp/demo.db
 go run ./cmd/hostserver -root ../.tmp/demo -db ../.tmp/demo.db
+
+# 本地注册与 BYOK（后端接口已接；界面是 stub，见 core/API.md §3–§4）
+go run ./cmd/hostserver -root . -setup ../.tmp/setup      # 起服务
+#   GET  /api/setup | /api/setup/providers
+#   POST /api/setup/profile | /api/setup/provider | /api/setup/check
+#   首次用 cmd/reassay 启动会直接打开 ?setup=1；密钥只落盘、不回读
 
 # 界面不变量：V1–V15，任一 FAIL 退出码 1（从仓库根跑）
 .\tools\ui-check.ps1
@@ -205,7 +222,7 @@ user: 第二问
 
 ## 可逆 bash
 
-工具叫 `bash`，但**没有 shell**：命令由 `go/bash/` 解析，拆成原子指令，交给 `go/fsman/`（FS manager）执行；写之前先算逆元，然后连同逆元一起进链。
+工具叫 `bash`，但**没有 shell**：命令由 `go/bash/` 解析，拆成原子指令，交给 `go/filesystem/`（FS manager）执行；写之前先算逆元，然后连同逆元一起进链。
 
 `-tools` 一共注册五个工具。除了 `todo`，路径都是**世界根相对**的，和 bash 里的 `cd` 无关；点开头的路径（`.git`、`.env`、`.reassay`）、绝对路径、盘符、`..` 一律拒绝。
 
@@ -282,7 +299,7 @@ undo
 
 ### 并发
 
-写世界的门是 `go/kernel`（跨进程锁、组内原子、actor/owner/stamp，见 [core/DESIGN.md](core/DESIGN.md) K1）；`fsman` 仍走自己的路径，尚未迁入（M1 待接）。**理想顺序**是：命令在触发时立即生效，顺序就是提交顺序。
+写世界的门是 `go/kernel`（跨进程锁、组内原子、actor/owner/stamp，见 [core/FILESYSTEM.md](core/FILESYSTEM.md) §6）；`filesystem` 仍走自己的路径，尚未迁入。**理想顺序**是：命令在触发时立即生效，顺序就是提交顺序。
 
 实际实现照最常用的那条并发模型：
 
@@ -312,13 +329,13 @@ undo
 | `gemini` | `POST /models/{m}:generateContent` | `x-goog-api-key` | Google |
 | `openai-responses` | `POST /responses` | `Authorization: Bearer` | 代码里有，默认不走 |
 
-差异清单和厂商细节在 [core/WIRE-SPEC.md](core/WIRE-SPEC.md)。
+差异清单和厂商细节在 [core/MODELSERVER.md](core/MODELSERVER.md) §6。
 
 ## 设计规则
 
 - 记录只追加；提交即持久。
 - 状态能重放，世界不能重放：撤销靠记录，不靠进程内回调。
-- 目标是只有一个写入口：写世界走 `go/kernel` 门；`fsman` 的旧路径尚未迁入（M1 待接），当前系统里有两条写路径，见 [core/OVERVIEW.md](core/OVERVIEW.md) §1.3。
+- 目标是只有一个写入口：写世界走 `go/kernel` 门；`filesystem` 的旧路径尚未迁入，当前系统里有两条写路径，见 [core/FILESYSTEM.md](core/FILESYSTEM.md) §6。
 - 正向、逆向、撤销后要恢复的样子同时存在；没有逆元的指令构造不出来。
 - 逆元在应用之前算，按内容锚定，不绑行号。
 - 拒绝优先：解析不出、路径非法、前置条件不满足，就停下，不猜也不降级。
@@ -333,8 +350,8 @@ undo
 |---|---|
 | `go/llm/` | 调用本身：四种 wire 的编解码、厂商表、鉴权 |
 | `go/agent/` | 工具循环：注册五个工具（bash + read/write/edit/todo）、执行、把结果接回消息 |
-| `go/fsman/` | FS manager：拆原子、定顺序、记账；bash 与读写工具现在走它，写路径尚未并入 `go/kernel` 门 |
-| `go/kernel/` | 写门：跨进程锁、组内原子、actor/owner/stamp；`host` 已走门，`fsman` 尚未迁入 |
+| `go/filesystem/` | FS manager：拆原子、定顺序、记账；bash 与读写工具现在走它，写路径尚未并入 `go/kernel` 门 |
+| `go/kernel/` | 写门：跨进程锁、组内原子、actor/owner/stamp；`host` 已走门，`filesystem` 尚未迁入 |
 | `go/bash/` | 被拦截的 bash：切词、拆段、解析、管道、sed 脚本 |
 | `go/world/` | 世界：路径规则、隐藏集、前像对象库、指令链与撤销 |
 | `go/store/` | 会话库：建表、事务化追加、会话推导、汇总；SQLite 与 PostgreSQL 同一套 SQL；JSONL 只用于导出 |
@@ -345,7 +362,7 @@ undo
 | `go/cmd/reassay/` | 分发给用户的入口：起 Host，用系统浏览器开应用窗口 |
 | `go/cmd/modelserver/` | 模型微服务入口：密钥、座位、用量、幂等回执 |
 | `go/cmd/contextserver/` | 上下文微服务入口：推导上下文、驱动执行、记读 |
-| `go/cmd/seed/` | 造演示世界与会话（真走 fsman/store），给界面和检查器用 |
+| `go/cmd/seed/` | 造演示世界与会话（真走 filesystem/store），给界面和检查器用 |
 | `go/host/` | HTTP 层：只读端点 + SSE + 两个写端点（补账、受控保存 `POST /api/file`）；写链经 `go/kernel` |
 | `go/modelserver/` | 模型侧微服务：唯一出网、持 key、管座位、记用量 |
 | `go/contextserver/` | 上下文侧微服务：`/v1/context` 推导、`/v1/exec` 执行、`/v1/read` 读账 |
@@ -357,45 +374,43 @@ undo
 | `tools/ui-check.ps1` | 界面不变量 V1–V15 的检查器（无头 Edge 抓 DOM，FAIL 退出码 1） |
 | `tools/shot.ps1` | 无头 Edge 截图，调研与回归用 |
 | `tools/README.md` | 检查器、截图、fuzz、mutation 的用法 |
-| `core/OVERVIEW.md` | 设计总览：微服务、指令注册、可逆性、并发、现状矩阵 |
-| `core/README.md` | 规约层导航：每篇文档回答什么问题、权威性 |
-| `core/WIRE-SPEC.md` | 四种 wire 的差异、厂商矩阵、出处 |
-| `core/DESIGN.md` | 用户态与内核态的分界，以及两边各自要实现的全部：内核 8 项、三个原语（File / Session / Context）、里程碑 |
-| `core/DECISIONS.md` | 决议记录：定了什么、为什么；未决的指向 DESIGN §8 |
-| `core/ASSESSMENT.md` | 2026-11-22 的现状评估快照：代码规模、归属、冲突 C1–C7、M1 提案 |
-| `core/research/` | 子代理考察：产品怎么分 session 与 subagent、OS 进程先例、权限执行点 |
-| `core/GUI.md` | 三个界面模式（edit / brief / assay）的规格：原则、强调与颜色、界面不变量 V1–V15 |
-| `core/GAPS.md` | 缺口清单：必须但没做、做了但耦合、哪些好测、哪些能静态验 |
-| `core/HOST-API.md` | 界面与运行时之间的唯一一层：事件封套、对账、接口形状、实现顺序 |
+| `core/README.md` | 规约层导航：每篇文档回答什么问题、先读哪篇 |
+| `core/DESIGN.md` | 规范产品设计：三视图、三个内核起点、设计原则、Trace/Bench |
+| `core/FILESYSTEM.md` | 世界、Context Server 解析→原子、17 条注册指令、可逆性、链、并发 |
+| `core/TOOLS.md` | 外部程序与工具链：git/cargo/docker/curl 怎么跑、怎么记 |
+| `core/MODELSERVER.md` | 模型网关：会话 append-only 与四个操作、座位、用量、provider/wire 差异 |
+| `core/API.md` | HTTP API：host 路由、本地注册/BYOK、contextserver 端点 |
+| `core/UI.md` | 三视图与视觉规则；Assay 是控制面，界面不变量 V1–V15 |
+| `core/NAMESPACE.md` | 伪装根、存在性、夹取、链与日志里的路径 |
 | `go/README.md` | 实现层导航：分层、包一览、二进制、状态落在哪、结构债务 |
 
 ## 已知偏差
 
-- `mv` / `cp` / `touch` / `>` 的目标父目录不存在时已与 bash 对齐：报错，不替它建目录。实现上 `Rename` / `Unhide` 用 `resolve(目标路径, false)`，bash 侧的 `touch` / `cp` 也做前置检查。只有工具面的 `write` / `edit` 是**有意保留的例外**：`go/world/world.go` 的 `WriteBytes` 仍按需建父目录（模型说「写到 a/b/c.go」时替它建目录是合理的），那些新建的目录**不进指令链**（目录不在 `S` 里），所以撤销之后目录仍然留在世界上。规范见 [core/SEMANTICS.md](core/SEMANTICS.md) §4.2。
+- `mv` / `cp` / `touch` / `>` 的目标父目录不存在时已与 bash 对齐：报错，不替它建目录。实现上 `Rename` / `Unhide` 用 `resolve(目标路径, false)`，bash 侧的 `touch` / `cp` 也做前置检查。只有工具面的 `write` / `edit` 是**有意保留的例外**：`go/world/world.go` 的 `WriteBytes` 仍按需建父目录（模型说「写到 a/b/c.go」时替它建目录是合理的），那些新建的目录**不进指令链**（目录不在 `S` 里），所以撤销之后目录仍然留在世界上。规范见 [core/FILESYSTEM.md](core/FILESYSTEM.md) §3–§4。
 
 ## 没做的
 
 - 流式四种形状都实现了（照 PI 的实现核对），但只有 openai 形状对着真厂商跑过；Anthropic/Gemini/responses 只有假服务器验过。
 - 工具调用只有 openai 形状（Anthropic/Gemini 的工具格式还没写）；多模态、思考块回传也没有。
 - `tee`、`du`、`sed -n`、`printf` 还没接；管道只能落在文件里，不能落回世界之外。
-- `2>` 这类 fd 重定向是**显式拒绝**，不是「没接」：以前它会被读成「数字 2 是 echo 的参数」，悄悄把 `hi 2` 写进文件。写词表测试时抓到的，见 `core/SEMANTICS.md`。
+- `2>` 这类 fd 重定向是**显式拒绝**，不是「没接」：以前它会被读成「数字 2 是 echo 的参数」，悄悄把 `hi 2` 写进文件。写词表测试时抓到的，见 [core/FILESYSTEM.md](core/FILESYSTEM.md) §2.3。
 - 两种库都在**本机**跑过了（SQLite 每次 `go test`；PostgreSQL 17.11 本地集群，`REASSAY_TEST_PG` 一设就整组跑）。没跑过的是别的 PG 大版本、别的排序规则（`--locale` 不是 C 时）、以及 PG 的高可用/复制场景。PG 驱动让二进制从 15MB 长到 21MB，这是它的价格。
 - 连接池、超时、重连都没调过：`sql.DB` 用默认值。长跑的进程遇到 PG 重启会靠驱动自己重试，这块没验证。
 - 并发测过（多写全序、多读一致），但 `-race` 没跑成：本机没 cgo。
 - 「执行」和「入链」之间那个窗口只是**标出来**（`.reassay/pending.json`），没有对账把它修回来。真修需要 intent 表 + 启动对账，见「中断」。
-- 外部程序的记账是整棵树 diff：每条命令前后各拍一张快照，成本随文件数线性涨（约 2.3 ms/文件）。上限可配（`REASSAY_MAX_FILES`，默认 20 万），但没有排除名单，`node_modules` 这类目录也会被逐个记账——见 `core/NEXT.md` 的 D22。
+- 外部程序的记账是整棵树 diff：每条命令前后各拍一张快照，成本随文件数线性涨（约 2.3 ms/文件）。上限可配（`REASSAY_MAX_FILES`，默认 20 万），但没有排除名单，`node_modules` 这类目录也会被逐个记账。
 - **人类直接在 IDE 里改的那部分，要人点一下「补账」。** 转换器接了两条路：跑外部程序时自动补，以及顶栏 `补账` 按钮（`POST /api/sync`）——它拿 `.reassay/baseline.json` 与现在比，有差别就写一条链记录。不是文件监听，也不是守护进程：改完不点，链就不知道。另外第一次补账只建基准，之前发生过的改动无从知道，界面在点之前就说清楚。
 - **补账和链之间有一个窗口。** 顺序是「入链 → 写基准」：反过来（先写基准再入链）在崩溃时会让改动**静默**没记录，这个方向的错不可接受，所以选了「可能重复记一次」。真在两步之间被杀，下次补账会为同一批改动再写一条记录：撤销第一次能回退，撤销第二次会**大声**拒绝（找不到那段字节），不会静默改错。
 - **补账基准与「最后一次外部程序」的基线互不知道。** 外部程序自己存快照补账，人工改动走 baseline，两者都只与自己上次的基准比。中间若有人既改了文件又跑了程序，同一次改动可能被其中一方记到、也可能两次都记到（同上，会有重复记录，不会丢改动）。
 - **没有权限闸门，只有权限格子。** `go/auth` 实现了能力衰减（`Attenuate` 只能派生更小的权限、`Within` 判断包含、预算三态）并有测试，但执行路径一次都没调用它，所以现在实质上还是「能读就能写」，靠点开头的路径挡住密钥文件。v1 的 ACL / 密文改写 / 证据行都没有移植。
 - **链没有带外锚点。** 哈希链不带密钥，能写 `.reassay/chain.jsonl` 的人可以把整条链重算成任意内容而不被发现。唯一的修法是把 `HeadHash` 写进会话（会话在 SQL 库里，与链不同介质），启动时对一眼——没做。
-- **读到过时版本只有粗粒度提示。** `core/SEMANTICS.md` §10.2 写了精确判定（每次读记 `(paths, stamp)`，与之后触及这些路径的记录比对），实现里只有「世界可能脏了」这个笼统信号。
-- **HLC 已接链、会话未接。** `go/kernel` 每次 `Apply` 推进时钟并写 `record.stamp`（[core/DESIGN.md](core/DESIGN.md) §6、D12）；会话事件还没带戳。所以 §10 的 I6 只对链成立，I7 仍缺「链尾/会话最大」这一级。
+- **读到过时版本只有粗粒度提示。** 精确判定（每次读记 `(paths, stamp)`，与之后触及这些路径的记录比对）没有实现，现在只有「世界可能脏了」这个笼统信号。
+- **HLC 已接链、会话未接。** `go/kernel` 每次 `Apply` 推进时钟并写 `record.stamp`（[core/FILESYSTEM.md](core/FILESYSTEM.md) §5）；会话事件还没带戳。所以链上有时刻，会话侧仍缺「链尾/会话最大」这一级。
 - **并发下 `group` 可能不连续。** 票号是**每原子**的，两次并发 `Run` 会交错入链，而 `undo -last` 按「尾部连续同组」计数，只能撤到其中一段。修法要么把票号升到整次调用，要么撤销改成按组的集合。
-- **界面三个模式都有内容，但都还没接写。** `go/web` 是真界面（原生 ES modules、无框架、`//go:embed`）：edit 浏览文件树/读文件/看链上反算的 diff，brief 读会话与工具调用，assay 现在还是只读的「执行图 + 时间线 + 节点检查器」（按 D1 归 Brief；Assay 改为 Context 认证，待重写）。写操作（保存、发送、审批）全是灰的 `未接线`；assay 不做 undo / fork / 规则面板。
+- **界面三个模式都有内容，但都还没接写。** `go/web` 是真界面（原生 ES modules、无框架、`//go:embed`）：edit 浏览文件树/读文件/看链上反算的 diff，brief 读会话与工具调用，assay 现在还是只读的「执行图 + 时间线 + 节点检查器」。按 [core/UI.md](core/UI.md)，Assay 应是 Context / Configuration 的**控制面**，不是执行审查台；当前 `views/assay.js` 与这一目标不一致，属于已知偏差，待重写。写操作（保存、发送、审批）全是灰的 `未接线`；assay 不做 undo / fork / 规则面板。
 - **对账只在浏览器里。** brief 拿会话事件的 `tool_call_id` 去对链记录的 `call`，对不上就红框 `NO CHAIN RECORD`——比较是真的，但它发生在客户端，服务端没有 `/api/claims` 这个权威判定。
 - **界面的不变量是自动查的。** `tools/ui-check.ps1` 用无头 Edge 抓 `?check=1` 的 DOM，跑 V1–V15（底色不变、彩色对象 ≤2、没有框与硬线、无横向滚动、栏宽、对比度、焦点可见、数字有出处、密度三档、图节点不重叠…）；`-Selftest` 会先注入故意违规的节点，抓不到就算检查器失效。截图仍在，但截图验的是好不好用，不是对不对。
 - 外部程序只能按**世界的 diff** 记账：它改世界之外的东西（缓存、`go env -w` 写进用户配置、全局包目录）既拦不住也撤不回。演示时就踩到一次——模型把 `go env -w` 指向一个不存在的目录，把整台机器的 `go` 弄坏了。
 - 重试和退避。失败就是失败。
 - 密钥加密存储。现在读环境变量——它是保护密钥的，和调通无关，等需要再包。
-- 缓存优化。前缀缓存是厂商自动做的，我们既看不到也影响不了，见 [WIRE-SPEC Q17](core/WIRE-SPEC.md)。
+- 缓存优化。前缀缓存是厂商自动做的，我们既看不到也影响不了，见 [core/MODELSERVER.md](core/MODELSERVER.md) §6 的缓存字段差异。

@@ -5,6 +5,7 @@ import { middleEllipsis } from "./dom.js";
 import { mount as mountEdit } from "./views/edit.js";
 import { mount as mountBrief } from "./views/brief.js";
 import { mount as mountAssay } from "./views/assay.js";
+import { mount as mountSetup } from "./views/setup.js";
 
 const MODES = ["edit", "brief", "assay"];
 // 检查模式（?check=1）下不连 SSE：长连接会让无头浏览器永远等不到「网络空闲」，
@@ -384,6 +385,9 @@ writeURL();
 views.push(mountEdit(appRoots.get("edit"), makeCtx()));
 views.push(mountBrief(appRoots.get("brief"), makeCtx()));
 views.push(mountAssay(appRoots.get("assay"), makeCtx()));
+
+const setup = mountSetup(document.getElementById("setup-panel"), makeCtx());
+document.getElementById("setup-open")?.addEventListener("click", () => setup.open());
 
 loadWorkspace();
 loadSyncStatus();

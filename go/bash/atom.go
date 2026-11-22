@@ -23,7 +23,7 @@ import (
 // 逆元：要撤销的仍然是这一步实际写下的东西。
 //
 // mount 是必需的：没有「不挂载」的模式，路径一律按虚拟命名空间解析。
-// 调用方（fsman.New）负责保证它是合法挂载点。
+// 调用方（filesystem.New）负责保证它是合法挂载点。
 func Run(ctx context.Context, w *world.World, atom Atom, cwd string, mount Mount) (string, int, []world.Pair, string, error) {
 	if atom.leave != nil {
 		return leaveScope(atom, cwd)

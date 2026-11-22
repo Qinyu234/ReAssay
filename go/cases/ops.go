@@ -1,12 +1,12 @@
 package cases
 
-// 指令词表的登记表：每种 op 都必须在这里出现，并说明它的逆元由什么保证。
+// 指令词表的注册表：每种 op 都必须在这里出现，并说明它的逆元由什么保证。
 //
 // 这不是 M2 的正式注册表（那张表还要带版本的 schema、前置条件、认证证据）；
 // 它是一条**卡口**：有人往 world 里加了新 op，却没有同时给出「逆元靠什么成立」，
 // 这个包就会红。十二格用例实际用到的 op 也按这张表对账。
 //
-// 逆元不要求和正向同构。登记表用 Law/Granularity/Residual 表达补偿定律：
+// 逆元不要求和正向同构。注册表用 Law/Granularity/Residual 表达补偿定律：
 //
 //	pre(s, op) ⟹ apply(apply(s, op), comp) ≈_g s
 //
@@ -208,16 +208,16 @@ var opLaws = map[world.Kind]opLaw{
 	},
 }
 
-// checkOpRegistry 要求登记表与 world 的词表一一对应。
+// checkOpRegistry 要求注册表与 world 的词表一一对应。
 //
 // 两个方向都要查：表里多出来的条目是死条目，词表里漏登记的条目等于没人认领。
 func checkOpRegistry(kinds []world.Kind) error {
 	if len(opLaws) != len(kinds) {
-		return fmt.Errorf("登记表有 %d 条，world 的词表有 %d 条", len(opLaws), len(kinds))
+		return fmt.Errorf("注册表有 %d 条，world 的词表有 %d 条", len(opLaws), len(kinds))
 	}
 	for _, kind := range kinds {
 		if _, ok := opLaws[kind]; !ok {
-			return fmt.Errorf("%s 在词表里，但登记表没有它：它的逆元靠什么成立？", kind)
+			return fmt.Errorf("%s 在词表里，但注册表没有它：它的逆元靠什么成立？", kind)
 		}
 	}
 	for kind := range opLaws {
@@ -229,7 +229,7 @@ func checkOpRegistry(kinds []world.Kind) error {
 			}
 		}
 		if !found {
-			return fmt.Errorf("登记表里的 %s 不在 world 的词表里（死条目）", kind)
+			return fmt.Errorf("注册表里的 %s 不在 world 的词表里（死条目）", kind)
 		}
 	}
 	return nil
@@ -296,7 +296,7 @@ func checkOpCoverage(used map[world.Kind]bool) (proven, unproven []string, err e
 	return proven, unproven, nil
 }
 
-// checkSpecReferences 要求登记表里「已证」的每一条，都能在某个 Dafny 文件里
+// checkSpecReferences 要求注册表里「已证」的每一条，都能在某个 Dafny 文件里
 // 找到对应的 lemma 名字；未证的条目必须写明兜底理由。
 //
 // 加这一条是因为：注册表写「靠 T2_Splice」而 spec 里那个 lemma 被改名/删掉时，
@@ -328,7 +328,7 @@ func checkSpecReferences(specDir string) error {
 	return nil
 }
 
-// checkTestReferences 是「登记表 → 单测」的连接点：Test 写了名字，就必须真的
+// checkTestReferences 是「注册表 → 单测」的连接点：Test 写了名字，就必须真的
 // 存在一个 func <name>(。否则改个测试名，兜底就从「有」变成「无」而没人发现。
 func checkTestReferences(root string) error {
 	found := make(map[string]bool)

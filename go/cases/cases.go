@@ -2,7 +2,7 @@
 // 从头到尾走一遍，然后检查 ReAssay 的内部机制有没有把账记对、能不能撤回。
 //
 // 它和别的测试不一样的地方：被测的不是某个函数，而是**一条链路**——
-// 假厂商 → llm 编解码 → agent 循环 → 工具 → fsman → 世界/链 → store 会话。
+// 假厂商 → llm 编解码 → agent 循环 → 工具 → filesystem → 世界/链 → store 会话。
 // 断言只有四条（见 README.md）：链可验、调用对得上、撤回精确、会话只追加。
 package cases
 
@@ -44,9 +44,9 @@ type TodoItem struct {
 	Status  string `json:"status"`
 }
 
-// Gate 是验收命令：在用例工作区里直接跑，不经过 fsman。
+// Gate 是验收命令：在用例工作区里直接跑，不经过 filesystem。
 //
-// 不经过 fsman 是有意的：验收器不能自己改世界、也不能自己往链里加记录，
+// 不经过 filesystem 是有意的：验收器不能自己改世界、也不能自己往链里加记录，
 // 否则「撤销之后和种子逐字节相同」这一条就永远成立不了。
 type Gate struct {
 	Command string `json:"command"`

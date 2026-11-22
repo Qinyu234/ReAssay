@@ -3,12 +3,12 @@ package bash
 // 工具链白名单的卡口：这两张表就是「支持哪些程序」的唯一出处。
 //
 // 为什么要一条测试钉死它：白名单同时是**声明**和**行为**。声明在
-// core/SEMANTICS.md 与 BashTool 的描述里，行为在 toolchainPrograms /
+// core/TOOLS.md 与 BashTool 的描述里，行为在 toolchainPrograms /
 // effectPrograms 里；三处漂开的时候，模型会照描述去试一个已经不放行的程序，
 // 或者反过来——工程里悄悄多了一种没人验过产物形状的编译器。
 //
 // 现在分成两档：工具链的产物落在世界里，由快照 diff 记账；效果程序的效果
-// 落在世界之外，由 ext.effect 记（见 core/EFFECTS.md）。两档都要能跑，
+// 落在世界之外，由 ext.effect 记（见 core/TOOLS.md）。两档都要能跑，
 // 但「可逆」的承诺完全不同。
 
 import (
@@ -18,7 +18,7 @@ import (
 
 // TestSupportedToolchains 钉死工具链表本身。
 //
-// 改这张表必须同时改这里和 core/SEMANTICS.md：不是防手滑，是防「顺手加一个」
+// 改这张表必须同时改这里和 core/TOOLS.md：不是防手滑，是防「顺手加一个」
 // 绕过「先给这种语言写两格用例」的约定。
 func TestSupportedToolchains(t *testing.T) {
 	want := []string{
@@ -40,8 +40,8 @@ func TestSupportedToolchains(t *testing.T) {
 
 // TestEffectPrograms 钉死效果程序表。
 //
-// 和工具链表同一条规矩：改这里必须同时改测试、core/SEMANTICS.md 与
-// core/EFFECTS.md。git 从工具链挪到这里，不是因为能跑，而是因为它的状态
+// 和工具链表同一条规矩：改这里必须同时改测试与 core/TOOLS.md。
+// git 从工具链挪到这里，不是因为能跑，而是因为它的状态
 // 在 .git/——世界的点前缀之外，快照看不见。
 func TestEffectPrograms(t *testing.T) {
 	want := []string{

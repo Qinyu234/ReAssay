@@ -1,0 +1,53 @@
+{
+  "description": "人工复核后的存活变异体说明；键格式：file|line|operator|original>mutated",
+  "mutants": {
+    "hlc/hlc.go|278|return_value|nil>err": {
+      "reason": "等价变异：Save 中 `data, err := json.Marshal(...)` 的 err 在上面的 `if err != nil` 后必然为 nil；后面 `if err := writeFileAtomic(...)` 是块内新变量，不影响外层的 err。因此 `return err` 与 `return nil` 同义。"
+    },
+    "world/instruction.go|124|return_value|err>nil": {
+      "reason": "不是等价：sed_insert 读前像失败时吞错；测试没有覆盖 p 不可读的路径。"
+    },
+    "world/instruction.go|108|return_value|err>nil": {
+      "reason": "不是等价：append 读前像失败时把错误吞成 nil，调用方会以为追加成功。定向测试没有覆盖“p 不存在/不可读”的错误路径。"
+    },
+    "kernel/kernel.go|87|integer_constant|5>4": {
+      "reason": "测试不可见 / 非等价：同 S12，锁等待上限没有被测试观察。"
+    },
+    "hlc/hlc.go|31|integer_constant|4_294_967_295>4294967294": {
+      "reason": "不是等价：maxCounter 改成 2^32-2 后，计数器恰好到 2^32-1 时会提前把 Wall 加一。测试没有把 Clock 的 counter 推到 uint32 边界，所以没区分。"
+    },
+    "world/instruction.go|107|comparison|!=>==": {
+      "reason": "不是等价：比较取反后，`if err == nil { return err }` 让“读失败”路径继续写；与 S01 同一个未测试前置条件（append 要求 p 可读）。"
+    },
+    "world/path.go|298|integer_constant|4>5": {
+      "reason": "不是等价：`len(stem) == 4` 改 5 后，`reservedName(\"COM10\")` 会返回 true，而 Windows 只保留 COM1..COM9/LPT1..LPT9；定向测试只覆盖 CON/con 等短名，没有测 5 字符边界。",
+      "suggestion": "在 world 包增加保留名边界测试（同时杀死 S07/S08）：断言 `validSegment(\"abc\")` 为 true、`validSegment(\"lpt\")` 为 true（M021 下会 panic）、`reservedName(\"COM1\")` 为 true、`reservedName(\"COM10\")` 为 false（M020 下会变 true）、`reservedName(\"LPT9.txt\")` 为 true。"
+    },
+    "kernel/kernel.go|87|integer_constant|5>6": {
+      "reason": "测试不可见 / 非等价：lockTimeout 只影响跨进程锁竞争时的等待上限；定向测试没有制造锁竞争，也不该等 4-6 秒，所以数值变化不被观察。生产语义上它仍有影响。"
+    },
+    "world/path.go|298|integer_constant|4>3": {
+      "reason": "不是等价：`len(stem) == 4` 改 3 后，stem 为 \"LPT\" 时 prefix==\"LPT\" 成立，随后 `stem[3]` 越界 panic；现有测试没有调用 `reservedName(\"LPT\")` 或 `validSegment(\"lpt\")`，所以没暴露。"
+    },
+    "world/path.go|328|return_value|nil>err": {
+      "reason": "等价变异：函数末尾的 `err` 来自 `links, err := linkCount(...)`，它在上面 `if err != nil { return err }` 之后必然为 nil，所以 `return err` 与 `return nil` 完全同义，无法被任何测试杀死。"
+    },
+    "world/instruction.go|107|boolean_negation|err != nil>!(err != nil)": {
+      "reason": "不是等价：把 append 的读前像错误路径取反后，文件不可读/不存在时不再返回错误，而是继续 WriteBytes。SEMANTICS 4.2 规定 `echo X >> p` 要求 p 可读（不存在则拒绝），但定向测试只做了已存在文件的 round-trip，没有断言这个前置条件。",
+      "suggestion": "在 go/world/instruction_test.go 增加 append 前置条件测试（同时杀死 S01/S02/S03）：`w := tempWorld(t); op := Op{Kind: KindRedirectAppend, Path: \"missing.txt\", Content: []byte(\"x\\n\")}; if err := op.Apply(w); err == nil { t.Fatal(\"append to missing file must fail\") }; if _, err := op.Inverse(w); err == nil { t.Fatal(\"inverse must reject missing file\") }`。"
+    },
+    "world/path.go|323|return_value|err>nil": {
+      "reason": "近似等价 / 错误路径未测：linkCount 只在 Lstat 或平台 API 失败时返回错误，普通 NTFS 上很难注入；测试没有制造这种失败。若失败，变异体会把“无法确认硬链接数”当成“没有额外硬链接”。"
+    },
+    "world/instruction.go|118|return_value|err>nil": {
+      "reason": "不是等价：sed_subst 的 From/To 越界时 SpliceLines 返回错误，这里把错误吞成 nil；定向测试只测了合法行号（splice 的越界测试不经过 sed_subst）。"
+    },
+    "world/path.go|316|return_value|err>nil": {
+      "reason": "不是等价：checkRegular 的 Lstat 失败被吞成 nil，调用方会把不存在/不可访问的路径当成普通文件。定向测试都从有效路径调用 checkRegular，没有直接测缺失路径。",
+      "suggestion": "在 world 包增加 `checkRegular` 缺失路径测试：`dir := t.TempDir(); if err := checkRegular(filepath.Join(dir, \"missing\")); err == nil { t.Fatal(\"missing path must not be regular\") }`；这能直接杀死 S09。"
+    },
+    "world/instruction.go|114|return_value|err>nil": {
+      "reason": "不是等价：sed_subst 读前像失败时吞错返回 nil；测试只覆盖正常读-改-写，没有让 ReadBytes 失败。"
+    }
+  }
+}

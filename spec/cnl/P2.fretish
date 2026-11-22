@@ -1,7 +1,7 @@
 # ================================================================
 # P2  When an atom A with inverse A⁻¹ is committed from world W,
 #     undoing A yields a world equal to W under observation.
-#                                     （即 SEMANTICS.md 的 T2 精确性）
+#                                     （即 FILESYSTEM.md 的 T2 精确性）
 #
 # 判定：【写不出】—— 没有忠实的 FRETish 句子。
 # 本文件故意不含 `REQ:` 行，因此不会产出 P2.ltl。

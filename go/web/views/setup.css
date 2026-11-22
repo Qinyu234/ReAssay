@@ -1,0 +1,155 @@
+/* setup：本地注册与 BYOK 的 stub 面板。没有框、没有硬线；层靠底色与间距。 */
+
+.setup-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 4vh 4vw;
+  background: rgba(10, 11, 13, 0.72);
+}
+
+.setup-card {
+  width: min(760px, 92vw);
+  max-height: 88vh;
+  overflow: auto;
+  padding: calc(var(--gap) * 1.5) calc(var(--gap) * 2);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--content);
+  line-height: var(--line-height);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+}
+
+.setup-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+
+.setup-head h2 {
+  margin: 0;
+  font-size: calc(var(--content) + 2px);
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.setup-close,
+.setup-btn {
+  padding: 4px 10px;
+  border: 0;
+  background: var(--line);
+  color: var(--text-strong);
+  font: inherit;
+  cursor: pointer;
+}
+
+.setup-close:hover,
+.setup-btn:hover {
+  background: var(--line-strong);
+  color: var(--bg);
+}
+
+.setup-close:focus-visible,
+.setup-btn:focus-visible,
+.setup-input:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.setup-btn[disabled] {
+  cursor: not-allowed;
+  color: var(--text-disabled);
+  background: var(--line);
+}
+
+.setup-note,
+.setup-warn,
+.setup-msg,
+.setup-hint {
+  margin: 0 0 var(--gap);
+  color: var(--text-weak);
+}
+
+.setup-warn {
+  color: var(--attention);
+}
+
+.setup-msg {
+  color: var(--text-strong);
+}
+
+.setup-form {
+  display: grid;
+  gap: calc(var(--gap) / 2);
+  margin: 0 0 calc(var(--gap) * 1.5);
+}
+
+.setup-form h3,
+.setup-card h3 {
+  margin: calc(var(--gap) / 2) 0 0;
+  font-size: var(--content);
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.setup-field {
+  display: grid;
+  gap: 2px;
+}
+
+.setup-label {
+  color: var(--text-weak);
+  font-size: var(--mono-size);
+}
+
+.setup-input {
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  background: var(--line);
+  color: var(--text-strong);
+  font: inherit;
+}
+
+.setup-input[type="password"] {
+  font-family: var(--mono);
+}
+
+.setup-input[hidden],
+.setup-scrim[hidden] {
+  display: none;
+}
+
+.setup-actions {
+  display: flex;
+  gap: var(--gap);
+  margin: 0 0 var(--gap);
+}
+
+.setup-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 var(--gap);
+  font-size: var(--mono-size);
+}
+
+.setup-table td {
+  padding: 3px 8px 3px 0;
+  vertical-align: top;
+  color: var(--text);
+}
+
+.setup-method {
+  width: 4.5em;
+  color: var(--text-weak);
+}
+
+.setup-path {
+  width: 15em;
+  font-family: var(--mono);
+  color: var(--text-strong);
+}

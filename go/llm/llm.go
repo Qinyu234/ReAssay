@@ -1,6 +1,6 @@
 // Package llm 是模型调用本身：给定消息，打一个 HTTP 请求，拿回文本。
 //
-// 全部复杂度都在一个地方——四种 wire 的字段不一样（见 core/WIRE-SPEC.md）。
+// 全部复杂度都在一个地方——四种 wire 的字段不一样（见 core/MODELSERVER.md §6）。
 // 除此之外没有别的东西：没有服务注册、没有承诺、没有需要重建的记录。
 package llm
 

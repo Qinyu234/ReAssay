@@ -1,4 +1,4 @@
-// 界面不变量检查器（core/GUI.md §8）。
+// 界面不变量检查器（core/UI.md §5）。
 //
 // 只读两样东西：DOM 标记（data-*）与 computed style。不读源码、不改界面。
 // ?check=1 时由 app.js 动态 import；?check=1&selftest=1 额外做自我反证。

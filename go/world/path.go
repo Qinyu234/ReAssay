@@ -2,7 +2,7 @@ package world
 
 // 路径解析：世界里的每条路径都要过这一关。规则照 v1 的 FsWorkspace::resolve
 // （.scratch/kernel-v1/src/fs_workspace.rs:285），并补上 Windows 上的三条缺口：
-// 名字空间必须扁平、大小写敏感、无符号链接/联接（core/SEMANTICS.md 第 9 节）。
+// 名字空间必须扁平、大小写敏感、无符号链接/联接（core/FILESYSTEM.md 第 9 节）。
 
 import (
 	"errors"

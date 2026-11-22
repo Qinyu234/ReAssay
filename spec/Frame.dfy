@@ -3,7 +3,7 @@
 // T3：forall p :: p !in footprint(op) ==> apply(s, op)[p] == s[p]
 // 直译：不在足迹里的路径，内容一个字都不许动（存在性也不许变）。
 //
-// 这条看起来最无聊，但 SEMANTICS.md 3. 说得对：T3 是 T4 的全部关键。
+// 这条看起来最无聊，但 FILESYSTEM.md 3. 说得对：T3 是 T4 的全部关键。
 // 撤销后缀时如果动了前缀的地方，链就没法按逆序倒回去。所以这里把它写成
 // 「存在性 + 内容」两半，比只写内容强：只写内容的话，多创建一个文件也能过。
 
@@ -32,7 +32,7 @@ module ReassayFrame {
 
   // cp s d 的帧：δ = {d}。源文件是读，不算足迹 —— 这一条如果写成 {s,d}，
   // T3 会变弱（少一条不变量），但不会更假；写成 {d} 更强，也才对得上
-  // SEMANTICS.md 4.2 的表。
+  // FILESYSTEM.md 4.2 的表。
   lemma T3_Cp(s: S, src: Path, dst: Path, q: Path)
     requires src in s
     requires q != dst

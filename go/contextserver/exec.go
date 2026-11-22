@@ -3,8 +3,9 @@ package contextserver
 // /v1/exec：API 返回的「接下来该执行什么」，由会话推导而来。
 //
 // 一次请求不是「建议下一步」，而是把这一步真的做完：推导上下文、问 modelserver
-// 要动作、用 agent.Execute 过写门执行、把工具结果和读凭据记回会话、再拿新
-// 的上下文问下一步。直到模型给出一段不带工具调用的回答，或者步数用完。
+// 要动作、用 agent.Execute 经 filesystem 执行（kernel 写门尚未接入，M1 待迁入）、把
+// 工具结果和读凭据记回会话、再拿新的上下文问下一步。直到模型给出一段不带工具
+// 调用的回答，或者步数用完。
 //
 // 两件事要诚实：
 //
@@ -23,7 +24,7 @@ import (
 	"time"
 
 	"reassay/agent"
-	"reassay/fsman"
+	"reassay/filesystem"
 	"reassay/llm"
 	"reassay/localtoken"
 	"reassay/modelserver"
@@ -105,7 +106,7 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.model == nil {
 		writeError(w, http.StatusServiceUnavailable,
-			"没有配置模型服务：先启动 modelserver，再用 -model http://127.0.0.1:8790 指过来（令牌走 -model-token-file 或 $REASSAY_MODEL_TOKEN）。不配置就只能推导上下文，不能执行。")
+			"没有配置 modelserver：先启动 modelserver，再用 -model http://127.0.0.1:8790 指过来（令牌走 -model-token-file 或 $REASSAY_MODEL_TOKEN）。不配置就只能推导上下文，不能执行。")
 		return
 	}
 
@@ -356,8 +357,8 @@ func storeToolCalls(calls []modelserver.ToolCall) []store.ToolCall {
 }
 
 // execReadRef 把 FS manager 的读凭据映射成会话事件。两个类型刻意同形，
-// 映射只在这一处做——store 不 import fsman。
-func execReadRef(read fsman.Read) store.ReadRef {
+// 映射只在这一处做——store 不 import filesystem。
+func execReadRef(read filesystem.Read) store.ReadRef {
 	return store.ReadRef{
 		Path: read.Path, Digest: read.Digest, Bytes: read.Bytes, Lines: read.Lines,
 		Offset: read.Offset, Limit: read.Limit, Via: read.Via, Call: read.Call, Dir: read.Dir,

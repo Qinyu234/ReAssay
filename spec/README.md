@@ -1,9 +1,9 @@
 # spec/ —— 指令逆元的第一组 Dafny 证明
 
 这一轮只做 **S 型指令**（逆元自足、不碰 `H`）的代数层：状态只建模
-`S : Path ⇀ Bytes`，因为 `Σ ≈ Σ' iff S = S'`（`core/SEMANTICS.md` 2.）。
+`S : Path ⇀ Bytes`，因为 `Σ ≈ Σ' iff S = S'`（`core/FILESYSTEM.md` 2.）。
 `Compensation.dfy` 另开一层：在**行序列**粒度上说明 sed 四类与 `rm_undo` 的
-补偿定律；粒度外的 mode/mtime 是登记表里显式声明的残留，不算已恢复。
+补偿定律；粒度外的 mode/mtime 是注册表里显式声明的残留，不算已恢复。
 
 ## 这一轮证了什么
 
@@ -27,11 +27,14 @@
 | T3 帧（含存在性） | `T3_*` + `T3_AllOps` | `Frame.dfy` | proved，10 种指令全覆盖 |
 | L2 δ 有限 | `FootprintBounded` | `World.dfy` | proved（`\|δ\| ≤ 2`） |
 | T4 的两条指令情形 | `T4_UndoTwo` | `Composition.dfy` | proved |
+| T4 任意有限序列 | `T4_UndoSeq` | `Composition.dfy` | proved，对序列长度归纳（前提：每步在当时的世界上都成功） |
+| T4 序列版落到两条 | `T4_UndoSeqTwo` | `Composition.dfy` | proved（与 `T4_UndoTwo` 的嵌套表达式重合） |
+| 序列辅助：拼接 / 单条展开 / 逆元计划 | `ApplySeq_Append` / `ApplySeq_Singleton` / `InversePlan_Singleton` | `Composition.dfy` | proved（引理，不引入新语义） |
 | 为什么 `d ∉ S` 是语义前提 | `MvNeedsDstAbsent` | `Counterexamples.dfy` | refuted 反例（形式化） |
 | 为什么 cp 逆元要分支 | `CpNeedsPriorImage` | `Counterexamples.dfy` | refuted 反例 |
 | 为什么 δ(mv) 是两条路径 | `FrameNeedsBothPaths` | `Counterexamples.dfy` | refuted 反例 |
 
-总计 91 个验证单元，0 errors，0 warnings，无 `assume`、无 `{:axiom}`。这个数把
+总计 99 个验证单元，0 errors，0 warnings，无 `assume`、无 `{:axiom}`。这个数把
 `include` 的重复计算在内，是"工作量"不是"不重复的定理数"。
 
 ## 没证什么
@@ -41,32 +44,40 @@
   mode/mtime 不在 `≈_lines` 里，是 `ops.go` 的 `Residual`，不是已恢复。
 - **`rm_undo` 与 `H` 完整**：模型里 `Rm` 的逆元把前像放进 `Op` 自己，等价于假设 H 完整。
   所以 `T2_Rm` / `T2_RmUndo` 证的是“H 还在时 rm 可逆”，不是“rm 一定可逆”。
-- **T4 的归纳本身**：只证了两条指令的一步（`Composition.dfy`），序列归纳未写。
-- **T5 的标签机制**、**L1**、**L4**、**L5**、**L6**、并发：未做。
+- **T4 的序列版覆盖到哪**：`T4_UndoSeq` 对任意有限序列成立，但前提 `preSeq`
+  是「每一步在当时的世界上都成功」，它本身是**假设**而不是定理。逆元在模型里
+  是沿正向轨迹逐条算好并记下的（`inversePlan`），这正是链 C 的角色；没有证明
+  「只凭最终状态就能重算出逆元」——对内容锚定的逆元（如 append/splice）那是
+  假的。失败、拒绝与重试不在覆盖范围内（见下一条）。
+- **失败路径**：模型把失败实现成 no-op（全函数），Go 的 `Apply` 返回 error 且不入链。
+  模型证不了“失败时世界不变”，只证了“成功时逆元成立”。`T4_UndoSeq` 继承同一
+  边界：它不覆盖链中途失败后继续撤销的情形，也不覆盖并发（外部改动不在 S 里）。
 - **目录**：`mkdir`/`rmdir` 在 S 上恒等，所以它们的 T2/T3 成立但**什么也没说**；
   “父目录存在”“p 是空目录”在 S 模型里不可表达。`probe/` ④ 是这一点的实证。
-- **失败路径**：模型把失败实现成 no-op（全函数），Go 的 `Apply` 返回 error 且不入链。
-  模型证不了“失败时世界不变”，只证了“成功时逆元成立”。
+- **T5 的标签机制**、**L1**、**L5**、**L6**：未做；**L4 的整句**也仍未证。
+  序列部分由 `T4_UndoSeq` 覆盖，但 `preSeq`（每步成功）是**假设**：失败、崩溃、
+  并发这些 L4 要管的路径不在模型里（见上两条）。`T4_UndoSeqTwo` 只是序列版与
+  两条版的一致性，不是 T5。
 - **摘要校验**（`rm_undo` 的 `Pre` 摘要、链的 `Hash`）：实现里新加，属于运行时检查，
   不在这一轮的代数模型里。
 - **世界之外的效果（`ext.effect`）**：模型的状态 `S` 是世界的字节，而 `git` 的 `.git/`、
   docker daemon、集群与远端都不在 `S` 里。为它们写任何字节级定理都会是假话——门外面
   发生了什么，`S` 一无所知。所以这一对 op 不进 Dafny：正元 `Apply` 是空操作，逆元
-  `Apply` 只返回拒绝（`ErrIrreversible`），能核对的只有登记表里的补偿定律与单测。
+  `Apply` 只返回拒绝（`ErrIrreversible`），能核对的只有注册表里的补偿定律与单测。
   想让它们可证，先得把 daemon / 远端也建模成状态，那是另一个模型。
 
 ## 模型与 Go 实现的对应
 
-| 模型 | Go | 位置（写作时的树，行号会漂） |
+| 模型 | Go | 位置（以符号为准；行号会漂，故不写） |
 |---|---|---|
-| `S`、`Op` | `Op` 结构体 | `go/world/instruction.go:60` |
-| `apply` | `Op.Apply` | `go/world/instruction.go:76`（redirect 78 / append 80 / rm 130 / cp 150 / mv 156 / mkdir 158 / rmdir 160） |
-| `inverse` | `Op.Inverse` | `go/world/instruction.go:168`（append 176 / rm 190 / mv 201 / mkdir 203 / rmdir 205） |
-| `inverse` 的 Redirect/Cp 分支 | `priorOrDelete` | `go/world/instruction.go:213` |
-| `Redirect` 的字节语义 | `World.WriteBytes` | `go/world/world.go:154` |
-| `Rm`（S 投影） | `World.Hide` / `Unhide` | `go/world/world.go:71` / `:98` |
-| `Mv` 的 `d ∉ S` 检查 | `World.Rename` 的 `Lstat(to)` | `go/world/world.go:182` |
-| `Mkdir` / `Rmdir` | `World.CreateDir` / `RemoveDir` | `go/world/world.go:204` / `:227` |
+| `S`、`Op` | `Op` 结构体 | `go/world/instruction.go` 的 `type Op` |
+| `apply` | `Op.Apply` | `go/world/instruction.go` 的 `func (o Op) Apply` |
+| `inverse` | `Op.Inverse` | `go/world/instruction.go` 的 `func (o Op) Inverse` |
+| `inverse` 的 Redirect/Cp 分支 | `priorOrDelete` | `go/world/instruction.go` 的 `func priorOrDelete` |
+| `Redirect` 的字节语义 | `World.WriteBytes` | `go/world/world.go` 的 `func (w *World) WriteBytes` |
+| `Rm`（S 投影） | `World.Hide` / `Unhide` | `go/world/world.go` 的 `func (w *World) Hide` / `Unhide` |
+| `Mv` 的 `d ∉ S` 检查 | `World.Rename` 的 `Lstat(to)` | `go/world/world.go` 的 `func (w *World) Rename` |
+| `Mkdir` / `Rmdir` | `World.CreateDir` / `RemoveDir` | `go/world/world.go` 的 `func (w *World) CreateDir` / `RemoveDir` |
 
 ## 怎么跑
 
