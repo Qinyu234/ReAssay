@@ -148,7 +148,7 @@ M1.1 已执行：`Record` 多了 `stamp`，`chain.AppendAtomMeta` 写它，
 | E2 | 逆元是**补偿**，不是一对一：只要求在声明的粒度（字节/行/路径/子树）上恢复，粒度外的差别写成显式残留 | `spec/Compensation.dfy`、`go/cases/ops.go` 的 Law/Granularity/Residual |
 | E3 | 世界规模不设硬上限：对象库实时 zstd 压缩、快照并行流式、上限由 `REASSAY_MAX_FILES` 配（默认 20 万） | `go/world/objects.go`、`snapshot.go`、`limits.go` |
 | E4 | modeld 与 contextd 要实现，并且是**两个**服务：钱/座位/幂等归 modeld，这个工程的读取面归 contextd | `go/modeld`、`go/contextd`、`core/SERVICES.md` |
-| E5 | 工具链只支持六种：python3 / TypeScript / Go / Rust / Java / clang，外加 git；白名单之外不放行 | `go/bash/toolchains_test.go`、`SEMANTICS.md` §4.6 |
+| E5 | 工具链只支持六种：python3 / TypeScript / Go / Rust / Java / clang；`git`、容器与网络程序是「效果程序」，能跑，但世界外的效果只记欠条 | `go/bash/toolchains_test.go`、`SEMANTICS.md` §4.6、`EFFECTS.md` |
 
 E2 是这几条里唯一**推翻既有措辞**的一条：以前 `T2` 的写法暗示逆元必须与正向
 同构（`inverse(s, op)` 一条条对下去）。现在允许补偿，但「补偿」不许当「近似」

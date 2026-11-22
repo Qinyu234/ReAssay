@@ -42,6 +42,12 @@ const (
 	KindMv     Kind = "fs.mv"
 	KindMkdir  Kind = "fs.mkdir"
 	KindRmdir  Kind = "fs.rmdir"
+	// KindExtEffect 是一次「世界之外的效果」。它不改世界字节：效果已经发生了，
+	// 这条记录只负责把「发生过什么、能不能补、怎么补」写进链。
+	KindExtEffect Kind = "ext.effect"
+	// KindExtEffectUndo 是 ext.effect 的逆元：它**不执行**，只在大声拒绝时
+	// 把补偿动作的原话交出来。
+	KindExtEffectUndo Kind = "ext.effect_undo"
 )
 
 // Kinds 是全部指令种类。词表封闭：新增一种必须同时改 core/SEMANTICS.md
@@ -52,6 +58,7 @@ func Kinds() []Kind {
 		KindSedSubst, KindSedInsert, KindSedDelete, KindSedRestore,
 		KindSplice, KindSpliceRestore,
 		KindRm, KindRmUndo, KindUnlink, KindCp, KindMv, KindMkdir, KindRmdir,
+		KindExtEffect, KindExtEffectUndo,
 	}
 }
 
@@ -85,6 +92,9 @@ type Op struct {
 	Pre     []byte `json:"pre,omitempty"`
 	Post    []byte `json:"post,omitempty"`
 	Anchor  []byte `json:"anchor,omitempty"`
+	// Note 只有 ext.* 用：一段人可读的 JSON，说明这是哪一类效果、补偿动作是什么。
+	// omitempty 保证旧记录的字节与 Hash 不变。
+	Note string `json:"note,omitempty"`
 }
 
 // Apply 在世界里执行这条指令。
@@ -207,6 +217,20 @@ func (o Op) Apply(w *World) error {
 		return w.CreateDir(o.Path)
 	case KindRmdir:
 		return w.RemoveDir(o.Path)
+	case KindExtEffect:
+		// 唯一一个 Apply 什么都不做的 op。效果在门外面已经发生了：
+		// git 的提交、docker 的镜像、远端的写。这里再「应用」一次就是
+		// 把同一件事做两遍，所以正元只能是空操作，记录本身才是它的内容。
+		return nil
+	case KindExtEffectUndo:
+		// 逆元也不执行：没有字节可还原，补偿是一个动作（可能丢数据），
+		// 要人或有执行器的撤销流程自己决定。这里能做的是大声拒绝，
+		// 而不是悄悄跳过这一步——悄悄跳过会让 undo 看起来成功了。
+		effect, err := ParseEffect(o)
+		if err != nil {
+			return fmt.Errorf("ext.effect_undo 没有可读的 Note，拒绝猜补偿动作：%w", err)
+		}
+		return irreversibleError(effect)
 	default:
 		return fmt.Errorf("unregistered command kind: %s", o.Kind)
 	}
@@ -268,6 +292,12 @@ func (o Op) Inverse(w *World) (Op, error) {
 		return Op{Kind: KindRmdir, Path: o.Path}, nil
 	case KindRmdir:
 		return Op{Kind: KindMkdir, Path: o.Path}, nil
+	case KindExtEffect:
+		// 逆元与正元带同一份 Note：撤销时才有原话可念。Path 留空——它不碰
+		// 世界的任何路径（footprint 为空），记一个假路径会污染 Paths()。
+		return Op{Kind: KindExtEffectUndo, Path: o.Path, Note: o.Note}, nil
+	case KindExtEffectUndo:
+		return Op{Kind: KindExtEffect, Path: o.Path, Note: o.Note}, nil
 	default:
 		return Op{}, fmt.Errorf("unregistered command kind: %s", o.Kind)
 	}

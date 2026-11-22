@@ -23,10 +23,9 @@ import (
 	"reassay/world"
 )
 
-// defaultPrograms 是默认白名单。它是「能跑」的名单，不是「安全」的名单：
-// 白名单里的程序可以读写世界里的任何文件，改动会被记成指令。
+// toolchainPrograms：产出落在世界里的工具链。它们的产物由快照 diff 记账。
 //
-// 只收六种工具链，外加它们自己的包管理器与 git：
+// 只收六种工具链：
 //
 //	python3 / typescript(node) / go / rust / java / clang
 //
@@ -40,7 +39,7 @@ import (
 //
 // `python`/`py` 也不收：Windows 上它们常常是应用商店的占位程序，跑起来只
 // 得到 9009。要跑 Python 就写 python3，或者用 uv 管解释器。
-var defaultPrograms = map[string]bool{
+var toolchainPrograms = map[string]bool{
 	// python3（uv 管解释器与依赖）
 	"python3": true, "uv": true, "pytest": true,
 	// typescript / javascript
@@ -53,8 +52,24 @@ var defaultPrograms = map[string]bool{
 	"java": true, "javac": true, "jar": true,
 	// clang（C / C++）
 	"clang": true, "clang++": true,
-	// 不是工具链，但每个工程都要用
+}
+
+// effectPrograms：效果落在世界之外的程序（git 的 .git、docker 的 daemon、
+// curl 的远端）。它们的世界内产物照样 diff 记账，世界外的效果由 ext.effect 记。
+//
+// 它们能跑，不代表它们可逆：能记的只是「发生了什么、怎么补」，见
+// core/EFFECTS.md。docker-compose 与 kubectl 都走 docker daemon 的观察点，
+// helm/kind/k3s 也一样——它们把东西写进 daemon 或集群，不写进世界。
+//
+// `kiri` 没有收：用户提过这个名字，但本机与公开工具链里都没有一个能确认的
+// 「kiri」，不能凭一个名字放行一个程序。
+var effectPrograms = map[string]bool{
 	"git": true,
+	// 容器 / 编排：镜像、容器、卷、网络都在 daemon 里
+	"docker": true, "docker-compose": true, "kubectl": true, "helm": true,
+	"kind": true, "k3s": true,
+	// 网络：效果在远端
+	"curl": true,
 }
 
 // takeFingerprint 是护栏的接缝：默认是 world.ScanFingerprint，也就是
@@ -219,7 +234,7 @@ func externalArgs(tokens []Token) ([]string, []string, bool) {
 
 // isProgram 是白名单本身：能跑的程序名，或者世界里的可执行文件。
 func isProgram(name string) bool {
-	if defaultPrograms[name] {
+	if Supported(name) {
 		return true
 	}
 	return strings.HasPrefix(name, "./") && len(name) > 2
@@ -228,8 +243,15 @@ func isProgram(name string) bool {
 // Supported 报告一个程序在不在白名单里（只读，给用例与文档做断言用）。
 //
 // 它和 isProgram 的区别：isProgram 还认世界里的 ./可执行文件，回答的是
-// 「能不能跑」；Supported 只回答「是不是我们声明支持的六种工具链之一」。
-func Supported(name string) bool { return defaultPrograms[name] }
+// 「能不能跑」；Supported 回答「是不是我们声明支持的程序」——工具链与
+// 效果程序都算，但两类记账方式不同（见 core/EFFECTS.md）。
+func Supported(name string) bool {
+	return toolchainPrograms[name] || effectPrograms[name]
+}
+
+// Toolchain 回答「它是不是产出落在世界里的工具链」，即快照 diff 能完整
+// 记账的那一类。git 不是：它的产出在 .git/，在世界的点前缀之外。
+func Toolchain(name string) bool { return toolchainPrograms[name] }
 
 // isAssignment 认 `NAME=value`（value 可以为空）。
 func isAssignment(word string) bool {
@@ -326,6 +348,16 @@ func runExternal(ctx context.Context, w *world.World, cwd string, mount Mount, a
 	cmd := osexec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = filepath.Join(w.Root(), filepath.FromSlash(cwd))
 	cmd.Env = childEnv(w, env)
+
+	// 世界之外的效果：跑前先取一次资源标识。观察失败只是「这次看不见」，
+	// 不拦命令——真正权威的是下面的快照 diff。
+	effectResource, observesEffect := effectKind(args[0])
+	effectDir := cmd.Dir
+	var effectBefore resourceState
+	if observesEffect {
+		effectBefore = observeResources(ctx, effectResource, effectDir)
+	}
+
 	output, runErr := cmd.CombinedOutput()
 	// 从这里开始只碰 text：宿主根在进入任何返回路径之前就已经换成虚拟坐标。
 	text := HideHostRootText(w, mount, string(output))
@@ -357,6 +389,18 @@ func runExternal(ctx context.Context, w *world.World, cwd string, mount Mount, a
 	pairs, err := w.MergeExternal(before, after)
 	if err != nil {
 		return text, 1, nil, err
+	}
+
+	// 效果记录排在 diff 之后：同一个原子、同一个 group，撤销时先撤字节再碰上
+	// 这条欠条。EffectPair 失败只丢这条效果记录，绝不失败用户的命令（观察是
+	// 尽力而为，diff 才是权威）。
+	if observesEffect {
+		effectAfter := observeResources(ctx, effectResource, effectDir)
+		for _, effect := range effectFor(args[0], args, cwd, effectBefore, effectAfter) {
+			if pair, pairErr := world.EffectPair(effect); pairErr == nil {
+				pairs = append(pairs, pair)
+			}
+		}
 	}
 
 	if runErr != nil {

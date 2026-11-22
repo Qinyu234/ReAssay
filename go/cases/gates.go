@@ -85,7 +85,7 @@ func checkOneCommand(id, where, text string, strict bool) error {
 			return fmt.Errorf("%s 的%s用了 %s：%s（白名单见 go/bash/toolchains_test.go）", id, where, name, reason)
 		}
 		if strict && !bash.Supported(name) {
-			return fmt.Errorf("%s 的%s用了 %s：它不在六种工具链（+git）里", id, where, name)
+			return fmt.Errorf("%s 的%s用了 %s：它不在白名单（六种工具链 + 效果程序）里", id, where, name)
 		}
 	}
 	return nil

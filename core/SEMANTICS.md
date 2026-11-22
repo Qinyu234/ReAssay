@@ -275,10 +275,15 @@ shell 的局部改动。
 
 ### 4.6 外部程序
 
-白名单只有六种工具链：`python3`（`uv` `pytest`）、TypeScript/JavaScript（`node` `npm` `npx`
+白名单分两档。工具链六种：`python3`（`uv` `pytest`）、TypeScript/JavaScript（`node` `npm` `npx`
 `pnpm` `yarn` `tsc`）、Go（`go` `gofmt`）、Rust（`cargo` `rustc` `rustup`）、Java（`java` `javac`
-`jar`）、clang（`clang` `clang++`），外加 `git`。要加一种，先给它补十二格用例里的两格——
-「支持」的意思是有人验过它的产物会被记成什么，不是「能跑就行」。
+`jar`）、clang（`clang` `clang++`）。它们的产物落在世界里，由快照 diff 记账。要加一种，先给它
+补十二格用例里的两格——「支持」的意思是有人验过它的产物会被记成什么，不是「能跑就行」。
+
+第二档是效果程序：`git`、`docker`、`docker-compose`、`kubectl`、`helm`、`kind`、`k3s`、`curl`。
+它们的世界内产物照样 diff 记账；世界外的效果（`.git/`、daemon、集群、远端）由 `ext.effect` 记。
+`git` 从工具链挪到了这一档：它的状态在 `.git/`，点前缀之外，diff 看不见。两档之外的程序仍然
+不放行。
 
 ```
 ⟦ext⟧ : 黑盒
@@ -293,6 +298,11 @@ shell 的局部改动。
 它的前提是「快照覆盖整个世界」：世界文件数不超过 `REASSAY_MAX_FILES`（默认 20 万），且程序只写世界内的路径。第一条有闸（超了拒绝执行，不记账），第二条**没有任何东西能发现**：程序写到世界之外（用户目录、系统缓存、注册表）时，`F` 照样被当成成立。
 
 想把它变成定理，只有一条路：把程序关进沙箱，然后证沙箱的帧。那是另一门学问，这里明确记为 `assumed`。
+
+世界之外的效果不是逆元，是欠条：`ext.effect` 的正元 `Apply` 是空操作，逆元 `ext.effect_undo`
+不执行补偿，只返回 `ErrIrreversible`（资源标识 + 补偿命令）。`tier=1` 是本机有状态资源（git
+仓库、镜像、容器），补偿是动作；`tier=2` 是真不可逆（`push`、远端写），只记录、不假装。撤销撞上
+它时**停住并报错**，不退回「这一步跳过」。每类效果的观察点与诚实的边界见 `core/EFFECTS.md`。
 
 ### 4.7 外部改动的下限化
 

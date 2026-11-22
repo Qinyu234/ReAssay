@@ -188,6 +188,24 @@ var opLaws = map[world.Kind]opLaw{
 		Test: "TestRmdirRoundTrip",
 		Why:  "删空目录；逆元是重建目录",
 	},
+	// 世界之外的效果：S 是世界的字节，而这三种东西不在 S 里。为它们写字节级
+	// 定理只会是假话，所以只登记补偿定律，不登记证明。
+	world.KindExtEffect: {
+		Law: LawCompensate, Granularity: GranPaths,
+		Anchor:   "资源标识（HEAD / 镜像 id / 请求行）",
+		Residual: "只记标识不记内容；补偿是动作，需要人或有执行器的撤销流程",
+		Proven:   false,
+		Test:     "TestEffectIsRecorded",
+		Why:      "效果发生在世界之外（.git / docker daemon / 远端），S 是世界的字节；字节级定理在这里只能靠假设「门外面什么都没发生」，而那是假的",
+	},
+	world.KindExtEffectUndo: {
+		Law: LawCompensate, Granularity: GranPaths,
+		Anchor:   "同上：资源标识（HEAD / 镜像 id / 请求行）",
+		Residual: "不执行任何动作；撤销到这里会大声拒绝并打印补偿命令",
+		Proven:   false,
+		Test:     "TestUndoRefusesAtEffect",
+		Why:      "没有可执行的逆元：逆元是给人看的补偿命令，执行它要人判断（reset --hard 会吃掉未提交的改动），所以只能拒绝",
+	},
 }
 
 // checkOpRegistry 要求登记表与 world 的词表一一对应。
