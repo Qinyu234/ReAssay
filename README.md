@@ -319,6 +319,8 @@ undo
 | `go/cmd/hostd/` | Host API + 内嵌界面的入口 |
 | `go/cmd/seed/` | 造演示世界与会话（真走 fsman/store），给界面和检查器用 |
 | `go/host/` | HTTP 层：只读端点 + SSE + 两个写端点（补账、受控保存 `POST /api/file`）；写链经 `go/kernel` |
+| `go/cases/` | 项目完成用例：假厂商 + 真 agent 循环，六门语言 × 修复/重构十二格，验完项目再撤回种子 |
+| `go/cmd/cases/` | 跑这十二格：`-only <前缀>` 挑一格，`-json` 出机器可读结论 |
 | `go/web/` | 界面本体：原生 ES modules，无框架无构建，`//go:embed` 进二进制 |
 | `tools/ui-check.ps1` | 界面不变量 V1–V13 的检查器（无头 Edge 抓 DOM，FAIL 退出码 1） |
 | `tools/shot.ps1` | 无头 Edge 截图，调研与回归用 |

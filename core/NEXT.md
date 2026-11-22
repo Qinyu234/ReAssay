@@ -17,12 +17,28 @@
 | **host 走 kernel 门**：对账搬进 kernel.Reconcile，删 syncMu 与临时回卷 | `5429e99b` | `go test ./host/... ./kernel/...`（kernel 5 条对账、host 5 条保存） |
 | **受控保存端点**：GET /api/file 带 digest，POST /api/file base64+base，冲突 409 | `5429e99b` | `go test ./host/... -run TestFileSave` |
 | **端口契约与文档对齐**：README / GAPS / SEMANTICS / GUI / HOST-API / DESIGN 按现状改 | 本次提交 | 读 `core/HOST-API.md` 路由表 |
+| **项目完成用例**：六门语言 × 修复/重构十二格，假厂商驱动真 agent 循环 | `65a63aff` | `cd go && go run ./cmd/cases`（12/12，约 45 s） |
+| **fsman 归因与逻辑戳**：bash 与 write/edit 都带 `actor` / `record.stamp` | `cc2e99ea` | `go test ./fsman ./kernel ./cases` |
 
-全套 Go 测试 359 条通过（go test -v ./... 的 PASS 行），`gofmt`/`go vet` 干净。
+全套 Go 测试 360 个顶层测试通过（另有 cases 的 12 个子测试），`gofmt`/`go vet` 干净。
 
 **没验的**：界面 V1–V13 这一轮一次都没跑（按你的要求没开浏览器/hostd）。
 所以界面的状态还是上次的结论，不要当成刚刚验过。
 
+## 1.5 界面离「软件目标」还差什么
+
+读的那一层基本齐了；缺的是「让界面能做事」的几层。
+
+| 层 | 现状 | 缺什么 |
+|---|---|---|
+| 读（数据面） | 7 个 GET + SSE；三视图都渲染真数据；`checks.js` 有 V1–V13 检查器 | 基本不缺。diff 仍由前端自己算（P1-8 可下沉到服务端） |
+| 写（动作面） | 端点 2 个：`POST /api/sync`、`POST /api/file` | `POST /api/undo`、`/api/ask`、`/api/approve`；界面上 0 个真按钮（保存/发送/审批全是灰的 `未接线`） |
+| 驱动（执行面） | `hostd` 不 import `agent`/`llm`/`fsman`，只轮询链头 | 让 hostd 能跑一轮：会话 + 工具循环 + 流式回传。这是最大的一格（M3） |
+| 语义（Assay） | 旧的「只读执行图」 | D1 改成组件认证后视图要重写；数据源在 M6/M7，现在没有 |
+| 架构（A0） | 单进程 `hostd` 自己开 world/chain/store | M5 拆 `fsd`/`modeld`/`hostd`；M2 注册表还没起，「严格注册」两条现在都是空的 |
+| 权限 | `go/auth` 零生产引用 | 审批往返（P0-4）；没有它 `/api/approve` 只能是摆设 |
+
+一句话：界面现在是**仪表盘**，还不是**控制台**。差的是 M1.2（undo 端点）+ M3（ask/审批/diff/claims）+ M4（会话四命令）+ M5 + M6/M7 + M8，其中 M3 决定它能不能「发起」而不只是「回看」。
 ## 2 要你裁的
 
 按"不定就卡住"排序。每条给了建议——同意的话回一句"都按建议"就行。
