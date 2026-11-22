@@ -23,6 +23,20 @@ const (
 	readMaxBytes = 100 * 1024
 )
 
+// writeOp 选一条最小的写指令。
+//
+// 文件已经存在时用 fs.splice：链上只留差异窗口，「谁改了这一行」才查得出来，
+// 撤销也按 pre/post 内容锚定回滚。借不到邻居字节（文件被改空）或者本来就是
+// 新文件，才退回整文件 fs.redirect。
+func writeOp(path string, prior, next []byte) world.Op {
+	if prior != nil {
+		if splice, ok := world.SpliceOp(path, prior, next); ok {
+			return splice
+		}
+	}
+	return world.Op{Kind: world.KindRedirect, Path: path, Content: next}
+}
+
 // Write 整文件写入：覆盖或新建，内容原样落盘，父目录按需建。
 // call 是模型这次工具调用的 id，原样写进链记录。
 func (m *Manager) Write(path, content, call string) Reply {
@@ -39,7 +53,11 @@ func (m *Manager) Write(path, content, call string) Reply {
 	var record world.Record
 	changed := false
 	if err == nil {
-		op := world.Op{Kind: world.KindRedirect, Path: path, Content: bytes}
+		prior, readErr := m.world.ReadBytes(path)
+		if readErr != nil {
+			prior = nil
+		}
+		op := writeOp(path, prior, bytes)
 		var pair world.Pair
 		pair, err = applyOp(m.world, op)
 		changed = err == nil
@@ -101,7 +119,8 @@ func (m *Manager) Edit(path, old, new, call string) Reply {
 		began = err == nil
 	}
 	if err == nil {
-		op := world.Op{Kind: world.KindRedirect, Path: path, Content: []byte(strings.Replace(current, old, new, 1))}
+		next := []byte(strings.Replace(current, old, new, 1))
+		op := writeOp(path, []byte(current), next)
 		var pair world.Pair
 		pair, err = applyOp(m.world, op)
 		changed = err == nil
