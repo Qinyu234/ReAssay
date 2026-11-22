@@ -2,6 +2,8 @@
 
 这一轮只做 **S 型指令**（逆元自足、不碰 `H`）的代数层：状态只建模
 `S : Path ⇀ Bytes`，因为 `Σ ≈ Σ' iff S = S'`（`core/SEMANTICS.md` 2.）。
+`Compensation.dfy` 另开一层：在**行序列**粒度上说明 sed 四类与 `rm_undo` 的
+补偿定律；粒度外的 mode/mtime 是登记表里显式声明的残留，不算已恢复。
 
 ## 这一轮证了什么
 
@@ -17,6 +19,9 @@
 | T2 `unlink` | `T2_Unlink` | `Inverse.dfy` | proved（真删除，不占隐藏集） |
 | T2 `splice` | `T2_Splice` | `Inverse.dfy` | proved（前提 `\|ins\| > 0`） |
 | T2 `splice_restore` | `T2_SpliceRestore` | `Inverse.dfy` | proved |
+| T2 sed 替换/插入/删除/还原（行粒度补偿） | `T2_SedSubst` / `T2_SedInsert` / `T2_SedDelete` / `T2_SedRestore` | `Compensation.dfy` | proved（`≈_lines`，mode/mtime 是显式残留） |
+| T2 sed 批次（左到右做、右到左补偿） | `T2_SedBatch` | `Compensation.dfy` | proved，对任意长度归纳 |
+| T2 `rm_undo`（行粒度） | `T2_RmUndo` | `Compensation.dfy` | proved，**条件是 H 完整** |
 | 字节窗口的三条恒等式 | `SplitAt` / `WindowOfConcat` / `SpliceRoundTrip` / `RestoreThenSplice` | `World.dfy` | proved |
 | 逆元自身的前置自动成立 | `T2_InversePre` | `Inverse.dfy` | proved（4.2 ① 的一般形式） |
 | T3 帧（含存在性） | `T3_*` + `T3_AllOps` | `Frame.dfy` | proved，10 种指令全覆盖 |
@@ -26,14 +31,16 @@
 | 为什么 cp 逆元要分支 | `CpNeedsPriorImage` | `Counterexamples.dfy` | refuted 反例 |
 | 为什么 δ(mv) 是两条路径 | `FrameNeedsBothPaths` | `Counterexamples.dfy` | refuted 反例 |
 
-总计 63 个验证单元，0 errors，0 warnings，无 `assume`、无 `{:axiom}`。这个数把
+总计 91 个验证单元，0 errors，0 warnings，无 `assume`、无 `{:axiom}`。这个数把
 `include` 的重复计算在内，是"工作量"不是"不重复的定理数"。
 
 ## 没证什么
 
-- **`sed_subst` / `sed_delete` / `sed_insert` / `sed_restore`**：依赖行块结构与内容锚，另开一轮。
+- **sed 的块级/字节级细节**：`Compensation.dfy` 只在**行粒度**上建模单行的替换、
+  插入、删除与还原；实现里的多行块、UTF-8 解码与完整的内容锚规则没有逐条建模。
+  mode/mtime 不在 `≈_lines` 里，是 `ops.go` 的 `Residual`，不是已恢复。
 - **`rm_undo` 与 `H` 完整**：模型里 `Rm` 的逆元把前像放进 `Op` 自己，等价于假设 H 完整。
-  所以 `T2_Rm` 证的是“H 还在时 rm 可逆”，不是“rm 一定可逆”。
+  所以 `T2_Rm` / `T2_RmUndo` 证的是“H 还在时 rm 可逆”，不是“rm 一定可逆”。
 - **T4 的归纳本身**：只证了两条指令的一步（`Composition.dfy`），序列归纳未写。
 - **T5 的标签机制**、**L1**、**L4**、**L5**、**L6**、并发：未做。
 - **目录**：`mkdir`/`rmdir` 在 S 上恒等，所以它们的 T2/T3 成立但**什么也没说**；

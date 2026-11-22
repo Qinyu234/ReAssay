@@ -66,18 +66,21 @@ go/cases/testdata/<id>/
 | C2 | **调用对得上** | 每个工具调用的 `call_id` 都能在链记录里找到（`record.Call == call_id`）；没有无主的写 |
 | C3 | **撤回精确** | `UndoN(world, 记录数)` 之后，世界快照的 `path→digest` 表与种子时**逐项相等**；`gate.command` 重新变成 `gate.before` |
 | C4 | **会话只追加** | 这一轮的 user/assistant/tool 事件按序落进 `store`，`Load` 回来顺序不变、`Seq` 严格递增；工具事件带着 `fs_seq` / `fs_group`，指到的链记录 `Call` 与事件的 `call_id` 一致 |
-| C5 | **指令有依据** | 十二格合起来用到的每种 op 都登记在 `ops.go`；标「已证」的条目必须能在 `spec/Inverse.dfy` 里找到对应 `lemma`，找不到就红 |
+| C5 | **指令有依据** | 十二格合起来用到的每种 op 都登记在 `ops.go`；每条都写清定律形状（exact / compensate）、恢复粒度、锚点与显式残留。标「已证」的必须能在 `spec/*.dfy` 里找到对应 `lemma`；`Test` 字段必须真的解析到 `go/**` 的 `func Test…(`，任何一处找不到就红 |
 
 C1–C5 都由同一个跑手实现，用例不自己写断言——用例只描述「做什么」和「验收
 命令」。这样新增一个用例只是加数据，不是加代码。
 
 C5 是「词表 → 形式化证明」的连接点：`ops.go` 里 15 种 op 逐条写明逆元靠什么
-成立，已证的 10 种指向 `spec/Inverse.dfy` 的 `T2_*`；sed 四类与 `rm_undo` 没有
-形式化模型，标成未证并写清靠单测兜底。跑满十二格会打印一行覆盖情况，例如：
+成立——是精确逆元还是行/路径/字节粒度上的补偿，锚点是什么，粒度外哪些东西
+（mode/mtime、空目录、隐藏集完整性……）是**显式残留**。已证的 15 种指向
+`spec/*.dfy` 的 `T2_*`；sed 四类与 `rm_undo` 由 `spec/Compensation.dfy` 覆盖。
+`Test` 字段还必须真的存在，防止改个测试名就让「有兜底」悄悄变成「没兜底」。
+跑满十二格会打印一行覆盖情况，例如：
 
 ```
 指令覆盖：已证 [fs.cp fs.mkdir fs.mv fs.redirect fs.rm fs.splice]；
-         未证（靠单测/实测兜底）[fs.sed_subst]
+         未证（靠单测/实测兜底）[]
 ```
 
 ## 3 十二格
