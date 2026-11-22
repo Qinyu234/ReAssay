@@ -1,10 +1,5 @@
 package bash
 
-// 组合语法的解析测试：`!`、`( )`、`{ }`、嵌套与错误。
-//
-// 这里只检查「拆成了什么」；执行语义（cd 作用域、逆元）在 filesystem 的
-// compound_test.go 里，因为记账与视角归 FS manager。
-
 import (
 	"strings"
 	"testing"
@@ -19,7 +14,6 @@ func parseAtoms(t *testing.T, script string) []Atom {
 	return parsed.Atoms
 }
 
-// 子 shell 拆成「内部原子 + 一条只读结束标记」，共用同一个 scope。
 func TestSubshellParsesIntoAtomsPlusMarker(t *testing.T) {
 	atoms := parseAtoms(t, "( echo a; echo b )")
 	if len(atoms) != 3 {
@@ -79,13 +73,11 @@ func TestBangParsesOnlyAtCommandHead(t *testing.T) {
 		t.Fatalf("text = %q", atoms[0].Text)
 	}
 
-	// 词中间的 ! 是普通字符。
 	atoms = parseAtoms(t, "echo hi!")
 	if atoms[0].negate || atoms[0].Text != "echo hi!" {
 		t.Fatalf("mid-word ! was treated as an operator: %+v", atoms[0])
 	}
 
-	// 复合命令前的 ! 挂在结束标记上：取反的是整组。
 	atoms = parseAtoms(t, "! ( echo a )")
 	if atoms[0].negate {
 		t.Fatal("! before ( ) must not negate the first inner atom")

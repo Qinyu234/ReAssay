@@ -2,7 +2,6 @@ package store
 
 import "testing"
 
-// 渲染：pending / in_progress / done 三种记号，两个空格缩进。
 func TestRenderTodo(t *testing.T) {
 	got := RenderTodo([]TodoItem{
 		{Content: "写 main.go", Status: "pending"},

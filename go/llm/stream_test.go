@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// sse 起一个假厂商，按帧吐 SSE，帧之间隔一点时间好让 TTFT 有区别。
 func sse(t *testing.T, frames []string) (*httptest.Server, *capture) {
 	t.Helper()
 	c := &capture{}
@@ -43,8 +42,6 @@ func streamInto(t *testing.T, provider string, onDelta func(string)) (*Response,
 		Messages: []Message{{Role: "user", Text: "在吗"}},
 	}, onDelta)
 }
-
-// —— openai-chat ——
 
 func TestStreamOpenAIChat(t *testing.T) {
 	srv, c := sse(t, []string{
@@ -84,8 +81,6 @@ func TestStreamOpenAIChat(t *testing.T) {
 	}
 }
 
-// —— anthropic ——
-
 func TestStreamAnthropic(t *testing.T) {
 	srv, c := sse(t, []string{
 		"event: message_start\n" + `data: {"type":"message_start","message":{"model":"claude-x","usage":{"input_tokens":12,"cache_read_input_tokens":900}}}` + "\n\n",
@@ -107,7 +102,6 @@ func TestStreamAnthropic(t *testing.T) {
 	if resp.Model != "claude-x" {
 		t.Fatalf("模型 = %q", resp.Model)
 	}
-	// 输入在 message_start，输出在 message_delta，两帧各讲一半。
 	if resp.Usage.Input != 12 || resp.Usage.CacheRead != 900 || resp.Usage.Output != 3 {
 		t.Fatalf("用量没对齐：%+v", resp.Usage)
 	}
@@ -121,7 +115,6 @@ func TestStreamAnthropic(t *testing.T) {
 	}
 }
 
-// 有的代理在 message_delta 里不带 input_tokens，不能把输入清零。
 func TestAnthropicDeltaWithoutInputKeepsIt(t *testing.T) {
 	srv, _ := sse(t, []string{
 		"event: message_start\n" + `data: {"type":"message_start","message":{"usage":{"input_tokens":12,"cache_read_input_tokens":900}}}` + "\n\n",
@@ -139,8 +132,6 @@ func TestAnthropicDeltaWithoutInputKeepsIt(t *testing.T) {
 	}
 }
 
-// —— gemini ——
-
 func TestStreamGemini(t *testing.T) {
 	srv, c := sse(t, []string{
 		`data: {"modelVersion":"gemini-x","candidates":[{"content":{"parts":[{"text":"想一下","thought":true}]}}]}` + "\n\n",
@@ -153,7 +144,6 @@ func TestStreamGemini(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// thought 的片段不该混进正文。
 	if resp.Text != "在的" {
 		t.Fatalf("文本 = %q", resp.Text)
 	}
@@ -163,7 +153,6 @@ func TestStreamGemini(t *testing.T) {
 	if c.query != "alt=sse" {
 		t.Fatalf("query = %q", c.query)
 	}
-	// 思考按输出计费，但 candidatesTokenCount 不含它。
 	if resp.Usage.Output != 45 {
 		t.Fatalf("输出应当含思考：%+v", resp.Usage)
 	}
@@ -171,8 +160,6 @@ func TestStreamGemini(t *testing.T) {
 		t.Fatalf("输入没对齐：%+v", resp.Usage)
 	}
 }
-
-// —— openai-responses ——
 
 func TestStreamOpenAIResponses(t *testing.T) {
 	srv, c := sse(t, []string{
@@ -200,8 +187,6 @@ func TestStreamOpenAIResponses(t *testing.T) {
 	}
 }
 
-// —— 失败路径 ——
-
 func TestStreamErrorFrame(t *testing.T) {
 	srv, _ := sse(t, []string{`data: {"error":{"message":"限流了"}}` + "\n\n"})
 	register(t, "t-err", srv.URL, OpenAIChat, authBearer)
@@ -221,9 +206,6 @@ func TestStreamWithoutTextIsAnError(t *testing.T) {
 	}
 }
 
-// —— SSE 解析本身 ——
-
-// CRLF、注释行、多行 data、没有空格的分隔符，都要能吃。
 func TestReadSSEHandlesRealWorldFraming(t *testing.T) {
 	raw := ": keep-alive\r\n" +
 		"event: ping\r\n" +
@@ -252,7 +234,6 @@ func TestReadSSEHandlesRealWorldFraming(t *testing.T) {
 	}
 }
 
-// 只有 \r 的换行也要能切（有些老代理就这样）。
 func TestReadSSEWithLoneCarriageReturns(t *testing.T) {
 	var got []sseEvent
 	err := readSSE(strings.NewReader("data: a\r\rdata: b\r\r"), func(ev sseEvent) error {

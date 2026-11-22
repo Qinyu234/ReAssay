@@ -1,9 +1,3 @@
-// Command msglog 看历史：列出各段会话，或者看某一段的全文。
-//
-//	msglog            列出所有会话
-//	msglog s3         看 s3 的全文
-//
-// msg 只负责追加，看是另一个命令——两件事不该共用一个入口。
 package main
 
 import (
@@ -71,7 +65,6 @@ func main() {
 	list(sessions)
 }
 
-// writeJSONL 把会话导出成 JSONL：第一行头，后面一行一个事件。
 func writeJSONL(w io.Writer, session *store.Session) error {
 	enc := json.NewEncoder(w)
 	if err := enc.Encode(session.Header); err != nil {
@@ -118,7 +111,6 @@ func show(session *store.Session) {
 		summary.Last.Local().Format("15:04"))
 
 	for i, ev := range evs {
-		// 方向：→ 是我发出去的，← 是从厂商听来的。
 		arrow := "→"
 		if ev.Dir == "in" {
 			arrow = "←"
@@ -127,7 +119,6 @@ func show(session *store.Session) {
 		case ok:
 			fmt.Print(text)
 		case ev.Role == "assistant" && len(ev.ToolCalls) > 0:
-			// 要调工具的那一轮：正文通常是空的，重点是它想调什么。
 			if ev.Content != "" {
 				fmt.Printf("%s assistant: %s\n", arrow, ev.Content)
 			}
@@ -136,15 +127,12 @@ func show(session *store.Session) {
 			}
 		case ev.Role == "tool":
 			fmt.Printf("%s tool(%s): %s\n", arrow, ev.ToolCallID, indentTail(ev.Content))
-			// 真正的改动在 FS 链里，这里只标出拆成了哪几段、落在哪几条。
 			if note := fsNote(ev); note != "" {
 				fmt.Printf("   fs: %s\n", note)
 			}
 		default:
 			fmt.Printf("%s %s: %s\n", arrow, ev.Role, ev.Content)
 		}
-		// 每轮回答后面跟一条该轮的测量值，不然只有汇总看不出哪一轮慢。
-		// 要调工具的那一条不是「一轮的结束」，没有独立用量，别印一行 0。
 		if ev.Role == "assistant" && len(ev.ToolCalls) == 0 {
 			write := ""
 			if ev.CacheWrite > 0 {
@@ -160,7 +148,6 @@ func show(session *store.Session) {
 	}
 }
 
-// aside 渲染会话旁注：todo 与 notice。不是旁注就返回 false。
 func aside(ev store.Event, arrow string) (string, bool) {
 	switch ev.Type {
 	case "todo":
@@ -171,7 +158,6 @@ func aside(ev store.Event, arrow string) (string, bool) {
 	return "", false
 }
 
-// indent 给整块文本的每一行加前缀，空行不动。
 func indent(text, prefix string) string {
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	for index, line := range lines {
@@ -182,7 +168,6 @@ func indent(text, prefix string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// fsNote 是一次工具调用在 FS 那边的对应关系：分组、每段落在链的哪一条、动过什么。
 func fsNote(ev store.Event) string {
 	var parts []string
 	if ev.FsGroup != "" {
@@ -208,7 +193,6 @@ func fsNote(ev store.Event) string {
 	return strings.Join(parts, " · ")
 }
 
-// unique 去重、保持顺序：同一条命令反复写同一个文件时会重复列出。
 func unique(items []string) []string {
 	seen := make(map[string]bool, len(items))
 	out := make([]string, 0, len(items))
@@ -222,7 +206,6 @@ func unique(items []string) []string {
 	return out
 }
 
-// indentTail 把工具输出折成一行：多行输出会让历史难读。
 func indentTail(s string) string {
 	s = strings.TrimRight(s, "\n")
 	lines := strings.Split(s, "\n")
@@ -232,7 +215,6 @@ func indentTail(s string) string {
 	return strings.Join(lines[:3], "\n    ") + fmt.Sprintf("\n    …（共 %d 行）", len(lines))
 }
 
-// workspaceLabel 只显示工程目录的最后一段：表格放不下完整路径。
 func workspaceLabel(path string) string {
 	if path == "" {
 		return "—"
@@ -244,7 +226,6 @@ func workspaceLabel(path string) string {
 	return path
 }
 
-// dur 把时长印成人看的。0 表示没测到，印成 — 而不是 0s。
 func dur(d time.Duration) string {
 	if d <= 0 {
 		return "—"

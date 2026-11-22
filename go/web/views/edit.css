@@ -1,4 +1,4 @@
-/* edit 视图：文件树 / 源码阅读 / 检查器。颜色只用 token。 */
+
 
 .editor-head {
   flex: 0 0 34px;
@@ -36,7 +36,7 @@
   font: 9px var(--mono);
 }
 
-/* 左：文件树。缩进 8px/层；Active = 灰 + 2px 竖条 + 字重 500。 */
+
 .tree-scroll {
   flex: 1;
   min-height: 0;
@@ -80,7 +80,7 @@
 }
 .tree-note { font: 9px var(--mono); color: var(--text-weak); }
 
-/* 中：源码。行号 + 行，长行折行，不产生横向滚动。 */
+
 .code-scroll {
   flex: 1;
   min-height: 0;
@@ -117,10 +117,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* 选中槽：全屏唯一的蓝在这里。 */
+
 .code-line.selected { border-left-color: var(--focus); }
 
-/* 阅读：更宽行距、更窄正文、仍然是等宽。 */
+
 .code-scroll.reading .code-lines {
   max-width: 68ch;
   margin: 0 auto;
@@ -147,7 +147,7 @@
 .editor-status .spacer { flex: 1; }
 .editor-status .warn { color: var(--text); }
 
-/* 右：检查器。 */
+
 .inspector-scroll {
   flex: 1;
   min-height: 0;
@@ -158,11 +158,11 @@
   gap: var(--gap);
 }
 
-/* 卡片是「凹进去的一块」：右栏是 surface，卡片回到 bg。没有描边。 */
+
 .card {
   background: var(--bg);
   min-width: 0;
-  /* Active 强调只加一条 2px 内阴影：不改背景、不动布局，6 秒后淡回透明。 */
+  
   box-shadow: inset 2px 0 0 transparent;
   transition: box-shadow var(--motion-decay) linear;
 }
@@ -211,7 +211,7 @@
 .d-add .d-text { color: var(--text-strong); }
 .d-del .d-text { color: var(--text); }
 
-/* 「改动」卡的来源行：可逆性 + 恢复点 + 字节窗口，全部带出处。 */
+
 .diff-status {
   display: flex;
   align-items: baseline;
@@ -231,7 +231,7 @@
 }
 .diff-state.is-irreversible { color: var(--critical); }
 
-/* Critical：红点 + 短标签，只占小面积。 */
+
 .error-block {
   display: flex;
   align-items: flex-start;
@@ -278,7 +278,7 @@
   box-shadow: inset 0 1px 0 var(--hairline);
 }
 
-/* 未接线占位：一行灰字，不占版面，也不装成能用的控件。 */
+
 .pane-foot {
   flex: 0 0 auto;
   padding: 5px 10px;

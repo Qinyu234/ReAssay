@@ -1,12 +1,5 @@
 package cases
 
-// 假厂商：一个本地 HTTP 服务，说 openai-chat 的流式协议，按剧本一句一句
-// 吐工具调用。它只替换「模型决定下一步」。别的都是真的：请求编码、SSE 解帧、
-// agent 循环、工具执行、记账、会话。
-//
-// 为什么不用真模型：这一套要回答的是「内部机制撑不撑得住」，不是「模型写得
-// 好不好」；而且用例必须可复现、不花钱、不联网。
-
 import (
 	"encoding/json"
 	"fmt"
@@ -15,17 +8,15 @@ import (
 	"sync"
 )
 
-// fakeVendor 按顺序吐出剧本里的工具调用，最后给一句收尾文本。
 type fakeVendor struct {
 	steps []Step
 	srv   *httptest.Server
 
 	mu    sync.Mutex
-	turn  int      // 已经回过几次
-	calls []string // 发出去的 call id，按顺序
+	turn  int
+	calls []string
 }
 
-// newFakeVendor 起一个假厂商。调用方负责 Close。
 func newFakeVendor(steps []Step) *fakeVendor {
 	f := &fakeVendor{steps: steps}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
@@ -34,10 +25,8 @@ func newFakeVendor(steps []Step) *fakeVendor {
 
 func (f *fakeVendor) Close() { f.srv.Close() }
 
-// URL 直接当 Provider 用：llm 认 http(s) 地址，wire 按 openai-chat。
 func (f *fakeVendor) URL() string { return f.srv.URL }
 
-// Calls 是已经发出去的工具调用 id。
 func (f *fakeVendor) Calls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -79,7 +68,6 @@ func (f *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if step == nil {
-		// 收尾：一段不带工具调用的文本，agent 循环看到它就停。
 		send(map[string]any{
 			"model":   "fake",
 			"choices": []any{map[string]any{"delta": map[string]any{"content": "这一轮做完了。"}}},
@@ -90,7 +78,6 @@ func (f *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
 
 	args, err := stepArguments(*step)
 	if err != nil {
-		// 剧本写坏了：把这个错当成模型的一次失败调用，让用例在断言里炸出来。
 		send(map[string]any{"error": map[string]any{"message": err.Error()}})
 		fmt.Fprint(w, "data: [DONE]\n\n")
 		return
@@ -112,7 +99,6 @@ func (f *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
 
-// stepArguments 把剧本里的一步翻成工具参数 JSON。
 func stepArguments(step Step) (string, error) {
 	var payload any
 	switch step.Tool {

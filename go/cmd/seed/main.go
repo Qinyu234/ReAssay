@@ -1,13 +1,3 @@
-// seed 造一个演示世界与会话库，全部走 filesystem / world / store 的真路径。
-//
-// 它不是产品功能：界面和界面检查器要真数据，而真数据得由真代码产生——所以
-// 这里跑真命令、记真链、写真会话，前端里一行业务假数据都不许有。可重复执行：
-// 先清空 -root 目录，再删 -db。
-//
-// 从 go/ 目录跑，默认落在仓库的 .tmp/（已被 .gitignore 忽略）：
-//
-//	go run ./cmd/seed
-//	go run ./cmd/seed -root ../.tmp/demo -db ../.tmp/demo.db
 package main
 
 import (
@@ -159,13 +149,11 @@ func greeting(name string) string {
 		return err
 	}
 
-	// rm：正元是 fs.rm，逆元是带摘要的 fs.rm_undo。
 	rmReply, err := runCmd("rm notes/draft.md", callRm)
 	if err != nil {
 		return err
 	}
 
-	// 多原子复合命令：&& 拆成三个原子，共享一个 group。
 	if _, err := runCmd(
 		"mkdir -p assets && echo 'demo' > assets/mode.txt && echo '- [ ] 补 README 的第二段' >> notes/todo.md",
 		callCompound,
@@ -173,13 +161,11 @@ func greeting(name string) string {
 		return err
 	}
 
-	// 覆盖改写：forward 与 inverse 都带完整 content，edit 的 diff 靠它。
 	rewrite, err := write("src/main.go", mainV2, callRewrite)
 	if err != nil {
 		return err
 	}
 
-	// 撤销记录：先写一份可撤的东西，再从链尾撤掉它。
 	if _, err := write("scratch/undo-me.txt", "temporary\n", ""); err != nil {
 		return err
 	}
@@ -187,7 +173,6 @@ func greeting(name string) string {
 		return fmt.Errorf("undo: %w", err)
 	}
 
-	// 会话库：三段不同 (cwd, provider, model) 的会话，最新一段是多轮工具链。
 	st, err := store.Open(db)
 	if err != nil {
 		return err
@@ -196,7 +181,6 @@ func greeting(name string) string {
 
 	now := time.Now().UnixMilli()
 
-	// 旧会话一：只聊天，没有工具调用。
 	legacy, err := st.Resume(root, "deepseek", "demo-legacy")
 	if err != nil {
 		return err
@@ -216,7 +200,6 @@ func greeting(name string) string {
 		return err
 	}
 
-	// 旧会话二：模型声称删除了草稿，链里也有同 call 的记录。
 	review, err := st.Resume(root, "deepseek", "demo-review")
 	if err != nil {
 		return err
@@ -249,9 +232,6 @@ func greeting(name string) string {
 		return err
 	}
 
-	// 最新会话：user → assistant(两个 tool_calls) → tool(成功) → tool(失败)
-	// → assistant(正文) → todo。其中一个 call 故意不在链里，用来展示
-	// NO CHAIN RECORD；失败结果也让消息流有 Critical 红点。
 	const missingCall = "call_claimed_missing"
 	latest, err := st.Resume(root, "deepseek", "demo-model")
 	if err != nil {
@@ -309,7 +289,6 @@ func greeting(name string) string {
 	return summarize(w, chain, st, root, db)
 }
 
-// atomRefs 把 filesystem 的原子回执折成会话里存的那份引用。
 func atomRefs(atoms []filesystem.Atom) []store.AtomRef {
 	out := make([]store.AtomRef, 0, len(atoms))
 	for _, atom := range atoms {
@@ -368,7 +347,6 @@ func sessionFirstUser(events []store.Event) string {
 	return ""
 }
 
-// resetDir 清空演示目录。拒绝文件系统根与当前工作目录：这是不可逆操作。
 func resetDir(path string) error {
 	cleaned := filepath.Clean(path)
 	if cleaned == filepath.Dir(cleaned) {

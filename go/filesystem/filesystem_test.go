@@ -11,8 +11,6 @@ import (
 	"reassay/world"
 )
 
-// testMount 是测试里统一的挂载点。每个 manager 都必须挂载：没有「未挂载」
-// 兼容模式。
 func testMount() bash.Mount {
 	return bash.Mount{Owner: "alice", Project: "proj"}
 }
@@ -58,11 +56,11 @@ func TestNewRejectsMissingOrInvalidMount(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []bash.Mount{
-		{},                              // 零值：没有人「不挂载」
-		{Owner: "alice"},                // 缺 project
-		{Project: "proj"},               // 缺 owner
-		{Owner: "alice", Project: ".."}, // ..
-		{Owner: "a/b", Project: "proj"}, // 路径分隔符
+		{},
+		{Owner: "alice"},
+		{Project: "proj"},
+		{Owner: "alice", Project: ".."},
+		{Owner: "a/b", Project: "proj"},
 	}
 	for _, mount := range cases {
 		manager, err := New(w, chain, mount)
@@ -81,7 +79,6 @@ func TestNewRejectsMissingOrInvalidMount(t *testing.T) {
 	}
 }
 
-// pwd 是虚拟坐标，输出里不能出现宿主绝对路径的任何片段。
 func TestPwdIsVirtualAndDoesNotLeakHostRoot(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
 	reply := runScript(t, manager, "pwd")
@@ -94,7 +91,6 @@ func TestPwdIsVirtualAndDoesNotLeakHostRoot(t *testing.T) {
 	if strings.Contains(reply.Output, w.Root()) {
 		t.Fatalf("pwd leaked the host root %q: %q", w.Root(), reply.Output)
 	}
-	// 错误消息同样不能带宿主路径。
 	if failed := manager.Run(context.Background(), "cat nope.txt", ""); failed.Err == nil {
 		t.Fatal("cat of a missing file succeeded")
 	} else if strings.Contains(failed.Err.Error(), w.Root()) {
@@ -102,7 +98,6 @@ func TestPwdIsVirtualAndDoesNotLeakHostRoot(t *testing.T) {
 	}
 }
 
-// 从挂载点 cd .. 到账户层，ls 只出项目名——兄弟项目和宿主目录都不该出现。
 func TestAccountLayerListsOnlyTheProject(t *testing.T) {
 	manager, _, _ := newManager(t, nil)
 	reply := runScript(t, manager, "cd .. && ls")
@@ -187,14 +182,12 @@ func TestCdMakesPathsRelativeAndUndoUsesRoot(t *testing.T) {
 	if reply.Cwd != "/alice/proj/sub" {
 		t.Fatalf("cwd = %q, want /alice/proj/sub", reply.Cwd)
 	}
-	// 视角是调用级的：下一次调用又从挂载点开始，所以要再 cd 一次。
 	if got := runScript(t, manager, "cd sub && pwd").Output; got != "/alice/proj/sub\n" {
 		t.Fatalf("pwd = %q", got)
 	}
 	if got := runScript(t, manager, "pwd").Output; got != "/alice/proj\n" {
 		t.Fatalf("pwd without cd = %q, want /alice/proj", got)
 	}
-	// 撤销不关心 cd 过哪里：链里的路径是根相对的。
 	if _, err := chain.Undo(w); err != nil {
 		t.Fatalf("undo redirect: %v", err)
 	}
@@ -205,17 +198,14 @@ func TestCdMakesPathsRelativeAndUndoUsesRoot(t *testing.T) {
 
 func TestCdClampsAtVirtualRootAndRefusesOutside(t *testing.T) {
 	manager, _, _ := newManager(t, nil)
-	// 挂载点的 .. 是账户层，不是宿主目录。
 	reply := runScript(t, manager, "cd ..")
 	if reply.Cwd != "/alice" {
 		t.Fatalf("cd .. at the mount point should reach /alice, cwd = %q", reply.Cwd)
 	}
-	// 到虚拟根后再 .. 夹在 /。
 	reply = runScript(t, manager, "cd / ; cd ..")
 	if reply.Cwd != "/" {
 		t.Fatalf("cd .. at the virtual root should stay at /, cwd = %q", reply.Cwd)
 	}
-	// 挂载点之外一律不存在。
 	if reply = manager.Run(context.Background(), "cd /etc", ""); reply.Err == nil {
 		t.Fatal("cd outside the mount was accepted")
 	}
@@ -250,7 +240,6 @@ func TestParseErrorLeavesWorldUntouched(t *testing.T) {
 	}
 }
 
-// 写按提交顺序落地：链的顺序就是提交顺序，没有两条记录抢同一个号。
 func TestConcurrentWritesAreTotallyOrdered(t *testing.T) {
 	manager, w, chain := newManager(t, nil)
 	const writers = 8
@@ -306,8 +295,6 @@ func TestChainRecordsTheSegmentNotTheWholeLine(t *testing.T) {
 		}
 	}
 }
-
-// —— 以下是从 bash 挪过来的脚本级测试：执行顺序与记账归 FS manager ——
 
 func readFile(t *testing.T, w *world.World, path string) string {
 	t.Helper()
@@ -546,7 +533,6 @@ func TestRefusals(t *testing.T) {
 			t.Errorf("%q error = %v, want %q", script, reply.Err, want)
 		}
 	}
-	// 这几条以前是拒绝的，现在要么认、要么是执行期错误。
 	accepted := map[string]string{
 		"frobnicate x": "unknown intercepted command: frobnicate",
 		"echo a > b c": "redirect needs one target after the command",
@@ -564,7 +550,6 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
-// 一段脚本里有一行认不出，就一条都不执行。
 func TestWholeScriptVetoes(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
 	if reply := manager.Run(context.Background(), "echo a > a.txt\nls > b.txt", ""); reply.Err == nil {
@@ -582,7 +567,6 @@ func TestMultilineScript(t *testing.T) {
 	}
 }
 
-// 读可以并行，而且读到的不是半张世界：每个读者都看得见提交在它之前的全部写。
 func TestConcurrentReadsSeeAllPriorWrites(t *testing.T) {
 	manager, _, _ := newManager(t, nil)
 	for index := 0; index < 4; index++ {

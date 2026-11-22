@@ -1,7 +1,3 @@
-// Command undo 把世界退回若干步之前。
-//
-// 指令链里存着每条写指令的逆元，所以撤销不需要世界记性好，只要链在。
-// 链是线性的：只能从尾巴开始撤。
 package main
 
 import (
@@ -72,8 +68,6 @@ func run(dir string, count int, list bool, group string, last bool) error {
 		}
 		var selected []world.Record
 		for index := len(records) - 1; index >= 0 && records[index].Group == group; index-- {
-			// 和 UndoGroup 保持同一条规则：旧链里可能残留空组的撤销记录，
-			// 它不能被并进空组一起撤，否则就是一次重做多步。
 			if group == "" && records[index].Kind == world.KindUndo {
 				break
 			}

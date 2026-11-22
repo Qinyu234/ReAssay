@@ -1,10 +1,5 @@
 package agent
 
-// bash 之外的基础工具：读写文件、维护清单。
-//
-// 参数都是 JSON object，path 一律是世界根相对的路径，和 bash 里的 cd 无关。
-// 写操作交给 FS manager，读走它的读路径；todo 属于会话，不碰世界。
-
 import (
 	"context"
 	"encoding/json"
@@ -16,13 +11,10 @@ import (
 	"reassay/store"
 )
 
-// TodoItem 是清单的一项。和会话日志里的是同一个类型。
 type TodoItem = store.TodoItem
 
-// maxTodoItems 是一张清单最多几项。
 const maxTodoItems = 50
 
-// Toolbox 是 bash 之外的基础工具：读写文件、维护清单。
 type Toolbox interface {
 	Read(ctx context.Context, path string, offset, limit int) Result
 	Write(ctx context.Context, call, path, content string) Result
@@ -30,31 +22,22 @@ type Toolbox interface {
 	Todo(ctx context.Context, items []TodoItem) Result
 }
 
-// Files 是接 FS manager 的工具箱。写操作只把事件递过去；
-// todo 连世界都不经过，它随着这一轮一起写进会话。
 type Files struct {
 	Manager *filesystem.Manager
 }
 
-// Read 读文本文件，不产生链记录。
 func (f Files) Read(_ context.Context, path string, offset, limit int) Result {
 	return fromReply(f.Manager.Read(path, offset, limit))
 }
 
-// Write 整文件写入。
 func (f Files) Write(_ context.Context, call, path, content string) Result {
 	return fromReply(f.Manager.Write(path, content, call))
 }
 
-// Edit 唯一替换。
 func (f Files) Edit(_ context.Context, call, path, old, new string) Result {
 	return fromReply(f.Manager.Edit(path, old, new, call))
 }
 
-// Todo 全量替换清单。
-//
-// 它不落世界，也**不立刻写会话**：一轮的事件是整批追加的，这里写会让时序
-// 错位（清单跑到本轮提问前面）。调用方拿 Result.Todo 跟着这一轮一起写。
 func (f Files) Todo(_ context.Context, items []TodoItem) Result {
 	if len(items) > maxTodoItems {
 		return Result{Output: fmt.Sprintf("todo: 最多 %d 项", maxTodoItems), ExitCode: 1}
@@ -73,10 +56,6 @@ func (f Files) Todo(_ context.Context, items []TodoItem) Result {
 	return Result{Output: store.RenderTodo(fixed), Todo: fixed}
 }
 
-// normalizeStatus 把模型常用的同义写法折成三档。
-//
-// 模型写 `completed` 是习惯（PI 和 Claude 的清单都这么写）；为一个词让它
-// 白跑一轮不值得，认下来、存成规范值就行。
 func normalizeStatus(status string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "pending", "todo", "open":
@@ -89,7 +68,6 @@ func normalizeStatus(status string) (string, bool) {
 	return "", false
 }
 
-// fromReply 把 FS manager 的回复接成工具结果。错误接在已有输出后面。
 func fromReply(reply filesystem.Reply) Result {
 	res := Result{
 		Output:   reply.Output,
@@ -110,8 +88,6 @@ func fromReply(reply filesystem.Reply) Result {
 	}
 	return res
 }
-
-// —— 参数解析：每个工具一个小结构体，坏了就交回给模型 ——
 
 type readArgs struct {
 	Path   string `json:"path"`
@@ -175,9 +151,6 @@ func parseTodo(raw string) ([]TodoItem, error) {
 	return args.Items, nil
 }
 
-// —— 工具定义 ——
-
-// ReadTool 是 read：带行号的正文，只读。
 func ReadTool() llm.Tool {
 	return llm.Tool{
 		Name: "read",
@@ -199,7 +172,6 @@ func ReadTool() llm.Tool {
 	}
 }
 
-// WriteTool 是 write：整文件写入，一次调用就是一条可撤销的链记录。
 func WriteTool() llm.Tool {
 	return llm.Tool{
 		Name: "write",
@@ -221,7 +193,6 @@ func WriteTool() llm.Tool {
 	}
 }
 
-// EditTool 是 edit：唯一一处替换。
 func EditTool() llm.Tool {
 	return llm.Tool{
 		Name: "edit",
@@ -242,7 +213,6 @@ func EditTool() llm.Tool {
 	}
 }
 
-// TodoTool 是 todo：整张清单全量替换，只属于会话。
 func TodoTool() llm.Tool {
 	return llm.Tool{
 		Name: "todo",
@@ -272,7 +242,6 @@ func TodoTool() llm.Tool {
 	}
 }
 
-// Tools 是注册给模型的全部工具。
 func Tools() []llm.Tool {
 	return []llm.Tool{BashTool(), ReadTool(), WriteTool(), EditTool(), TodoTool()}
 }

@@ -1,10 +1,5 @@
 package bash
 
-// 管道：左边必须是有 stdout 的读动词，中间几段是内存里的过滤器，右边可以是
-// 过滤器，也可以是 tee（还没实现）。
-//
-// 过滤器只认 stdin 形式：`grep PAT f` 是普通 step，不是过滤器。
-
 import (
 	"errors"
 	"fmt"
@@ -12,7 +7,6 @@ import (
 	"strings"
 )
 
-// parsePipeline 解析一条管道。
 func parsePipeline(tokens []Token) (*step, error) {
 	var segments [][]Token
 	start := 0
@@ -60,7 +54,6 @@ func parsePipeline(tokens []Token) (*step, error) {
 	return parsed, nil
 }
 
-// isStdoutStep 是「能当管道左端」的白名单。
 func isStdoutStep(kind stepKind) bool {
 	switch kind {
 	case stepEcho, stepCat, stepHead, stepWc, stepGrep, stepDiff, stepFind:
@@ -69,7 +62,6 @@ func isStdoutStep(kind stepKind) bool {
 	return false
 }
 
-// parseFilter 解析一段只读 stdin 的过滤器。
 func parseFilter(args []string) (stage, error) {
 	if len(args) == 0 {
 		return stage{}, errors.New("empty pipe stage")

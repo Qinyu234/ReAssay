@@ -1,24 +1,5 @@
 package modelserver
 
-// /v1/chat：一次模型调用。
-//
-// 两件在这里做完的事，别的层做不了：
-//
-//   - **幂等**：请求带 id，同一个 id 再发一次不会重新调厂商、不会重复计费，
-//     而是回放上次的结果。回执落在 <root>/requests/<sha256(id)>.json。同一个
-//     id 带不同的内容再发一次是调用方的 bug，回 409，不猜。
-//   - **座位**：同一厂商同时在飞的调用有上限。等不到座位就等，等到 context
-//     结束为止；不静默排队到天荒地老，也不直接 429 让调用方自己退避。
-//
-// 流式的形状（自己定的，只有本仓库的调用方要看）：
-//
-//	data: {"delta":"…"}\n\n      一次文本片段
-//	data: {"done":true,"response":{…}}\n\n   收尾，带完整回执
-//	data: {"error":"…"}\n\n      出错（此时也结束，不再有 done）
-//
-// 回放一段流式请求时，如果回执里存了片段就原样重放；没存（旧回执或非流式
-// 请求）就整段当一片发出去。这说明白：回放保证的是**内容**，不是当时的分片节奏。
-
 import (
 	"context"
 	"crypto/sha256"
@@ -36,11 +17,8 @@ import (
 	"reassay/localtoken"
 )
 
-// maxBody 是一次请求体的上限。消息可以很长，但 16MB 之后一定是搞错了。
 const maxBody = 16 << 20
 
-// Message 是对外的消息形状。字段与 llm.Message 平行，json 名固定下来，
-// 因为它是跨进程契约。
 type Message struct {
 	Role       string     `json:"role"`
 	Text       string     `json:"text,omitempty"`
@@ -48,23 +26,19 @@ type Message struct {
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 }
 
-// ToolCall 是模型要求的一次工具调用。Arguments 是**原样**的 JSON 字符串。
 type ToolCall struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
 }
 
-// Tool 是注册给模型的工具定义。
 type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Parameters  json.RawMessage `json:"parameters"`
 }
 
-// ChatRequest 是一次调用。
 type ChatRequest struct {
-	// ID 是幂等键。必填：没有它就不知道「再发一次」是同一次还是新的一次。
 	ID          string    `json:"id"`
 	Provider    string    `json:"provider"`
 	Model       string    `json:"model"`
@@ -73,14 +47,10 @@ type ChatRequest struct {
 	Tools       []Tool    `json:"tools,omitempty"`
 	MaxTokens   int       `json:"max_tokens,omitempty"`
 	Temperature *float64  `json:"temperature,omitempty"`
-	// Stream 只要流式回传，不进幂等摘要：同一次调用重发时换个传输方式
-	// 不该算改内容。
-	Stream bool `json:"stream,omitempty"`
-	// TimeoutMs 是这次调用的超时。0 表示不额外设，用连接本身的超时。
-	TimeoutMs int `json:"timeout_ms,omitempty"`
+	Stream      bool      `json:"stream,omitempty"`
+	TimeoutMs   int       `json:"timeout_ms,omitempty"`
 }
 
-// Usage 是统一后的用量，与 llm.Usage 同构。
 type Usage struct {
 	Input      int `json:"input"`
 	CacheRead  int `json:"cache_read,omitempty"`
@@ -88,7 +58,6 @@ type Usage struct {
 	Output     int `json:"output"`
 }
 
-// ChatResponse 是一次调用的结果，也是回执里存的东西。
 type ChatResponse struct {
 	ID        string     `json:"id"`
 	Text      string     `json:"text,omitempty"`
@@ -97,13 +66,10 @@ type ChatResponse struct {
 	Model     string     `json:"model,omitempty"`
 	TTFTMs    int        `json:"ttft_ms,omitempty"`
 	Ms        int        `json:"ms"`
-	// Replayed 表示这次没有真的调厂商：结果是以前同一个 id 的回执。
-	Replayed bool `json:"replayed,omitempty"`
-	// Warning 是「回答是好的，但有一件记账的事没做成」。它不改变状态码。
-	Warning string `json:"warning,omitempty"`
+	Replayed  bool       `json:"replayed,omitempty"`
+	Warning   string     `json:"warning,omitempty"`
 }
 
-// Receipt 是一条持久化的回执。
 type Receipt struct {
 	ID       string       `json:"id"`
 	Digest   string       `json:"digest"`
@@ -112,7 +78,6 @@ type Receipt struct {
 	At       int64        `json:"at"`
 }
 
-// errConflict 是「同一个 id，不同的内容」。
 var errConflict = errors.New("这个请求 id 已经用于另一份不同的内容")
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +137,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !leader {
-		// 同一个 id 已经有人在跑：等它的结果，不重复发一次。
 		<-flight.done
 		if flight.err != nil {
 			writeError(w, http.StatusBadGateway, flight.err.Error())
@@ -194,7 +158,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	var response *ChatResponse
 	var deltas []string
 	if req.Stream {
-		// 流式要把头先写出去，片段才能真的边收边发。
 		header := w.Header()
 		header.Set("Content-Type", "text/event-stream; charset=utf-8")
 		header.Set("Cache-Control", "no-store")
@@ -233,8 +196,6 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
-// publish 把回执落盘、叫醒等待者。落盘失败不打断回答：回答已经花过钱了，
-// 丢掉的只能是「下次能回放」，这件事必须在响应里说出来。
 func (s *Server) publish(req ChatRequest, digest string, response *ChatResponse, deltas []string, flight *flight) {
 	receipt := &Receipt{ID: req.ID, Digest: digest, Response: *response, Deltas: deltas, At: s.now().UnixMilli()}
 	if err := s.saveReceipt(receipt); err != nil {
@@ -243,7 +204,6 @@ func (s *Server) publish(req ChatRequest, digest string, response *ChatResponse,
 	s.finish(req.ID, flight, receipt, nil)
 }
 
-// call 真正调一次厂商。座位在这里占，用量在这里记。
 func (s *Server) call(ctx context.Context, req ChatRequest, onDelta func(string)) (*ChatResponse, []string, error) {
 	release, err := s.takeSeat(ctx, req.Provider)
 	if err != nil {
@@ -276,7 +236,6 @@ func (s *Server) call(ctx context.Context, req ChatRequest, onDelta func(string)
 	took := int(s.now().Sub(start).Milliseconds())
 
 	if err != nil {
-		// 失败的调用也记：超时和半截流都可能已经产生费用。
 		_ = s.usage.append(UsageLine{
 			At: s.now().UnixMilli(), ID: req.ID, Provider: req.Provider, Model: req.Model,
 			Ms: took, Error: err.Error(),
@@ -309,7 +268,6 @@ func (s *Server) call(ctx context.Context, req ChatRequest, onDelta func(string)
 	return response, deltas, nil
 }
 
-// emit 回放一条回执：JSON 或 SSE，取决于调用方这次要不要流。
 func (s *Server) emit(w http.ResponseWriter, req ChatRequest, response ChatResponse, deltas []string) {
 	if !req.Stream {
 		writeJSON(w, http.StatusOK, response)
@@ -335,7 +293,6 @@ func (s *Server) emit(w http.ResponseWriter, req ChatRequest, response ChatRespo
 	}
 }
 
-// writeEvent 写一帧 SSE。
 func writeEvent(w http.ResponseWriter, payload any) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -344,29 +301,23 @@ func writeEvent(w http.ResponseWriter, payload any) {
 	fmt.Fprintf(w, "data: %s\n\n", raw)
 }
 
-// requestDigest 是幂等比较用的摘要。Stream/TimeoutMs 不进摘要：换个传输
-// 方式或换个超时不改变「这是不是同一次调用」。
 func requestDigest(req ChatRequest) string {
 	probe := req
 	probe.Stream = false
 	probe.TimeoutMs = 0
 	raw, err := json.Marshal(probe)
 	if err != nil {
-		// 结构体全是可序列化字段，走不到这里；真走到了就退化成「每次都是
-		// 新内容」，宁可多调一次也不要把两次不同的调用混成一次。
 		raw = []byte(fmt.Sprintf("%#v", probe))
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
 
-// receiptPath 用 id 的摘要做文件名：id 来自调用方，不能直接拼进路径。
 func (s *Server) receiptPath(id string) string {
 	sum := sha256.Sum256([]byte(id))
 	return filepath.Join(s.root, "requests", hex.EncodeToString(sum[:])+".json")
 }
 
-// loadReceipt 读回执。返回 ok=false 表示没有。
 func (s *Server) loadReceipt(id string) (*Receipt, bool, error) {
 	raw, err := os.ReadFile(s.receiptPath(id))
 	if os.IsNotExist(err) {
@@ -382,7 +333,6 @@ func (s *Server) loadReceipt(id string) (*Receipt, bool, error) {
 	return &receipt, true, nil
 }
 
-// saveReceipt 原子地写一条回执：先写临时文件再改名，崩在中间不会留下半条。
 func (s *Server) saveReceipt(receipt *Receipt) error {
 	raw, err := json.Marshal(receipt)
 	if err != nil {
@@ -414,7 +364,6 @@ func (s *Server) saveReceipt(receipt *Receipt) error {
 	return nil
 }
 
-// begin 决定这次请求是「自己跑」还是「等别人跑完」还是「直接回放」。
 func (s *Server) begin(id, digest string) (replay *Receipt, leader bool, pending *flight, err error) {
 	s.mu.Lock()
 	running, ok := s.flight[id]
@@ -436,7 +385,6 @@ func (s *Server) begin(id, digest string) (replay *Receipt, leader bool, pending
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// 上面释放过锁：有可能刚好有人抢在前面建了 flight。
 	if running, ok := s.flight[id]; ok {
 		return nil, false, running, nil
 	}
@@ -445,8 +393,6 @@ func (s *Server) begin(id, digest string) (replay *Receipt, leader bool, pending
 	return nil, true, pending, nil
 }
 
-// finish 公布结果并叫醒等待者。回执为 nil 表示这次失败，不缓存失败：
-// 故障可能是暂时的，缓存一个错误会让重试永远失败。
 func (s *Server) finish(id string, flight *flight, receipt *Receipt, err error) {
 	flight.receipt, flight.err = receipt, err
 	s.mu.Lock()
@@ -455,8 +401,6 @@ func (s *Server) finish(id string, flight *flight, receipt *Receipt, err error) 
 	close(flight.done)
 }
 
-// toLLM / fromLLM 是边界上的两个转换。跨进程契约的 json 名和 llm 的内部
-// 结构分开演进，转换只此一处。
 func toLLM(messages []Message) []llm.Message {
 	out := make([]llm.Message, 0, len(messages))
 	for _, message := range messages {
@@ -469,8 +413,6 @@ func toLLM(messages []Message) []llm.Message {
 	return out
 }
 
-// fromLLMTools 把厂商回报的调用转成对外形状。id 可能为空（有些厂商不报），
-// 空就空着：编一个假的会让会话日志里的对应关系变成谎话。
 func fromLLMTools(calls []llm.ToolCall) []ToolCall {
 	out := make([]ToolCall, 0, len(calls))
 	for _, call := range calls {

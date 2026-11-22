@@ -1,12 +1,5 @@
 package world
 
-// 状态目录的指纹：.reassay/ 是可逆性的根，外部程序跑一趟之后必须能回答
-// 「它有没有碰过这里」。答案不能靠信任，只能靠跑前跑后各算一次哈希。
-//
-// 覆盖 .reassay/ 下的全部内容：chain.jsonl、hidden/、objects/、pending.json、
-// 子目录，以及空目录。读不到的文件直接报错，绝不跳过——跳过就等于给攻击者
-// 留一个「改完让它读不到」的洞。
-
 import (
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,24 +10,16 @@ import (
 	"sort"
 )
 
-// emptyDigest 是空内容的摘要。空目录也喂这个摘要，但路径带尾斜杠，
-// 所以「空目录」和「空文件」不会撞成同一个条目。
 var emptyDigest = func() string {
 	sum := sha256.Sum256(nil)
 	return hex.EncodeToString(sum[:])
 }()
 
-// StateFingerprint 是一次状态目录扫描的结果。
-//
-// Digest 是汇总值；Paths 是逐条目的摘要，只在需要说清「哪个文件变了」时用。
-// 目录以 `/` 结尾，摘要恒为 emptyDigest。
 type StateFingerprint struct {
 	Digest string
 	Paths  map[string]string
 }
 
-// Fingerprint 是状态目录的指纹：路径 + 内容的 sha256，按路径排序后汇总。
-// 外部程序跑之前和跑之后各算一次，变了就说明它碰了可逆性的根。
 func (w *World) Fingerprint() (string, error) {
 	fingerprint, err := w.ScanFingerprint()
 	if err != nil {
@@ -43,10 +28,6 @@ func (w *World) Fingerprint() (string, error) {
 	return fingerprint.Digest, nil
 }
 
-// ScanFingerprint 扫描状态目录，返回汇总指纹和逐路径摘要。
-//
-// 状态目录本身必须是真实目录：如果它被换成一个符号链接或目录联接，遍历会
-// 悄悄走到别处，所以这里直接报错，不跟随。
 func (w *World) ScanFingerprint() (StateFingerprint, error) {
 	info, err := os.Lstat(w.state)
 	if err != nil {
@@ -62,7 +43,7 @@ func (w *World) ScanFingerprint() (StateFingerprint, error) {
 			return walkErr
 		}
 		if path == w.state {
-			return nil // 根目录本身由上面的 Lstat 保证。
+			return nil
 		}
 		relative, err := filepath.Rel(w.state, path)
 		if err != nil {
@@ -76,12 +57,8 @@ func (w *World) ScanFingerprint() (StateFingerprint, error) {
 		}
 		switch {
 		case info.IsDir():
-			// 目录条目也进指纹（尾斜杠区分文件和目录），这样删掉一个空目录、
-			// 或把目录换成文件，都看得见。
 			paths[relative+"/"] = emptyDigest
 		case info.Mode().IsRegular():
-			// 状态文件出现多个硬链接就说明字节同时挂在别处，外部程序可以在
-			// 校验之后通过另一条链接改内容。状态目录里不该有这种东西。
 			links, err := linkCount(path, info)
 			if err != nil {
 				return fmt.Errorf("读 %s 的链接数: %w", relative, err)
@@ -96,8 +73,6 @@ func (w *World) ScanFingerprint() (StateFingerprint, error) {
 			sum := sha256.Sum256(bytes)
 			paths[relative] = hex.EncodeToString(sum[:])
 		default:
-			// 符号链接、Windows 目录联接（ModeIrregular）都不能出现在状态
-			// 目录里：跟随它等于把指纹算到世界外。
 			return fmt.Errorf("状态目录里出现链接或非常规文件 %s（%s）：拒绝跟随", relative, info.Mode())
 		}
 		return nil
@@ -108,7 +83,6 @@ func (w *World) ScanFingerprint() (StateFingerprint, error) {
 	return StateFingerprint{Digest: foldFingerprint(paths), Paths: paths}, nil
 }
 
-// Changed 返回和上一次扫描不同的路径（按路径排序）。只给错误报告用。
 func (f StateFingerprint) Changed(before StateFingerprint) []string {
 	seen := make(map[string]bool)
 	for path, digest := range f.Paths {
@@ -129,7 +103,6 @@ func (f StateFingerprint) Changed(before StateFingerprint) []string {
 	return changed
 }
 
-// foldFingerprint 按路径排序，把 relpath\0sha256\0 依次喂进 sha256。
 func foldFingerprint(paths map[string]string) string {
 	keys := make([]string, 0, len(paths))
 	for path := range paths {

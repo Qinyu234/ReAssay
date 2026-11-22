@@ -1,10 +1,5 @@
 package world
 
-// 规模测试：真实工程本来就能有两万个文件，快照不能靠"世界小"这个假设。
-//
-// 默认档 2000 个文件，跑全套测试时不会把包级 10 分钟超时吃光；两万文件那档
-// 要显式开：REASSAY_SCALE=1。
-
 import (
 	"bytes"
 	"fmt"
@@ -21,10 +16,8 @@ const (
 	largeScaleFiles   = 20000
 )
 
-// scaleBody 让每个文件都像一小段源码：可压缩，但彼此不同。
 var scaleBody = bytes.Repeat([]byte("func scale() int { return 1 } // 前像\n"), 32)
 
-// scalePath/scaleContent 让「造文件」和「核摘要」用同一份定义。
 func scalePath(index int) string {
 	return fmt.Sprintf("dir-%02d/file-%05d.txt", index%100, index)
 }
@@ -34,8 +27,6 @@ func scaleContent(index int) []byte {
 	return append(content, scaleBody...)
 }
 
-// buildScaleWorld 直接落盘，绕开 WriteBytes 的逐次解析：这里要测的是
-// Capture，不是写入口。shared 非 nil 时再在根上放一个共享文件。
 func buildScaleWorld(t *testing.T, w *World, count int, shared []byte) {
 	t.Helper()
 	root := w.Root()
@@ -57,8 +48,6 @@ func buildScaleWorld(t *testing.T, w *World, count int, shared []byte) {
 	}
 }
 
-// 默认规模：每个文件都要在快照里，摘要要对；同一个共享文件在 1 文件世界
-// 与多文件世界里必须同摘要（串行/并行只改吞吐，不改结果）。
 func TestCaptureScale(t *testing.T) {
 	if testing.Short() {
 		t.Skip("规模测试在 -short 下跳过")
@@ -66,7 +55,6 @@ func TestCaptureScale(t *testing.T) {
 	captureAtScale(t, defaultScaleFiles)
 }
 
-// 大世界档：两万个文件，默认跳过，避免慢机器上的 go test ./... 撞 10 分钟超时。
 func TestCaptureLargeWorld(t *testing.T) {
 	if testing.Short() {
 		t.Skip("规模测试在 -short 下跳过")
@@ -77,7 +65,6 @@ func TestCaptureLargeWorld(t *testing.T) {
 	captureAtScale(t, largeScaleFiles)
 }
 
-// 耗时只记录不设阈值——阈值会在慢机器/杀毒软件扫描时变成假红。
 func captureAtScale(t *testing.T, count int) {
 	t.Helper()
 	shared := []byte("和单文件世界共享的字节\n")
@@ -93,8 +80,6 @@ func captureAtScale(t *testing.T, count int) {
 
 	w := tempWorld(t)
 	buildScaleWorld(t, w, count, shared)
-	// testing.TempDir 的清理是串行的；多文件世界删除时能比整个 Capture 还久，
-	// 自己并行删，排在 TempDir 的清理之前跑。
 	t.Cleanup(func() {
 		if err := removeParallel(w.Root()); err != nil {
 			t.Logf("并行清理规模世界失败（留给 TempDir 再删）：%v", err)
@@ -138,7 +123,6 @@ func captureAtScale(t *testing.T, count int) {
 	t.Logf("原始字节 %d，对象库落盘 %d，压缩比 %.3f", rawTotal, storedTotal, float64(storedTotal)/float64(rawTotal))
 }
 
-// blobBytes 统计对象库里所有 blob 文件的磁盘大小。
 func blobBytes(t *testing.T, w *World) int64 {
 	t.Helper()
 	var total int64
@@ -162,8 +146,6 @@ func blobBytes(t *testing.T, w *World) int64 {
 	return total
 }
 
-// removeParallel 按目录并行删树。规模测试的清理也是测试成本的一部分：
-// 串行删上万个文件会让包级超时在「测试已经绿了之后」炸掉。
 func removeParallel(root string) error {
 	entries, err := os.ReadDir(root)
 	if err != nil {

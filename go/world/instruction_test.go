@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// roundTrip 在一条指令上验证 inverse∘forward ＝ 恒等（世界快照相同）。
 func roundTrip(t *testing.T, op Op, setup map[string]string) {
 	t.Helper()
 	w := tempWorld(t)
@@ -124,7 +123,6 @@ func TestRmRoundTrip(t *testing.T) {
 
 func TestRmUndoWithoutHiddenPreImage(t *testing.T) {
 	w := tempWorld(t)
-	// 没有摘要的 rm_undo 连「要还哪份字节」都不知道，任何情况下都不该执行。
 	err := Op{Kind: KindRmUndo, Path: "a.txt"}.Apply(w)
 	if err == nil {
 		t.Fatal("rm_undo on a visible file succeeded")
@@ -134,7 +132,6 @@ func TestRmUndoWithoutHiddenPreImage(t *testing.T) {
 	}
 }
 
-// 前像在标记被踩掉之后仍然撤销得回来：字节在对象库里，按摘要取回。
 func TestRmUndoAfterPathRecreated(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("p", []byte("original\n")); err != nil {
@@ -148,7 +145,6 @@ func TestRmUndoAfterPathRecreated(t *testing.T) {
 	if err := rm.Apply(w); err != nil {
 		t.Fatal(err)
 	}
-	// 同一路径又被写出来：隐藏标记被清掉。
 	if err := w.WriteBytes("p", []byte("NEW\n")); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +163,6 @@ func TestRmUndoAfterPathRecreated(t *testing.T) {
 	}
 }
 
-// 内容锚定的关键性质：别的行插到前面之后，撤销仍然改对的那些行。
 func TestSedRestoreIsContentAnchored(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("a.txt", []byte("a\nb\nc\n")); err != nil {
@@ -181,7 +176,6 @@ func TestSedRestoreIsContentAnchored(t *testing.T) {
 	if err := edit.Apply(w); err != nil {
 		t.Fatal(err)
 	}
-	// 在执行与撤销之间插一行：按行号寻址的逆元会改错，按内容锚定的不会。
 	if err := w.WriteBytes("a.txt", []byte("a\nN\nX\nc\n")); err != nil {
 		t.Fatal(err)
 	}

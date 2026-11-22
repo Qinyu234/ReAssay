@@ -14,9 +14,6 @@ import (
 	"time"
 )
 
-// 这个测试始终带 -no-browser：runContext 不会调用 shell.Open，因此不会启动
-// 任何浏览器。浏览器参数的断言在 shell 包里用注入的 launch 做。
-
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer

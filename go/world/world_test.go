@@ -97,7 +97,6 @@ func TestHideUnhideRoundTrip(t *testing.T) {
 	}
 }
 
-// rm f; rmdir d 必须是可行的两步：隐藏的字节不能继续占着目录。
 func TestHideLeavesDirectoryEmpty(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("d/f.txt", []byte("x")); err != nil {
@@ -111,7 +110,6 @@ func TestHideLeavesDirectoryEmpty(t *testing.T) {
 	}
 }
 
-// 路径重新被写出来之后，旧标记必须消失：否则 read/list 继续当它已删除。
 func TestWriteClearsHiddenMarker(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("a.txt", []byte("old")); err != nil {
@@ -139,24 +137,16 @@ func TestWriteClearsHiddenMarker(t *testing.T) {
 	}
 }
 
-// 父目录缺失时 resolve(..., false) 必须给出 fs.ErrNotExist，而不是空路径。
-//
-// 踩过的坑：case 分支里用 := 重新声明了 err，把它遮蔽成 directoryNames 的
-// nil，于是返回 ("", nil)。调用方拿到空路径，后续 os 调用要么报一个无关的
-// 错，要么（Unhide）落进「没有标记」的分支静默成功。
 func TestResolveMissingParentReportsNotExist(t *testing.T) {
 	w := tempWorld(t)
 	if _, err := w.resolve("a/b.txt", false); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("resolve = %v，应当是 fs.ErrNotExist", err)
 	}
-	// 最后一段本来就可以不存在。
 	if _, err := w.resolve("a", false); err != nil {
 		t.Fatalf("最后一段不该报错：%v", err)
 	}
 }
 
-// rmdir 一个普通文件必须是错误：os.Remove 对文件一样成功，逆元却是 mkdir，
-// 会造出「撤销成功但类型全错」。
 func TestRmdirRefusesRegularFile(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("f.txt", []byte("x")); err != nil {
@@ -171,8 +161,6 @@ func TestRmdirRefusesRegularFile(t *testing.T) {
 	}
 }
 
-// mv 的目标父目录必须已存在：bash 不建目录，代建出来的目录不进链，
-// 撤销后仍留在世界上。
 func TestRenameNeedsExistingParent(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("src", []byte("x")); err != nil {
@@ -187,7 +175,6 @@ func TestRenameNeedsExistingParent(t *testing.T) {
 	if got, err := w.Read("src"); err != nil || got != "x" {
 		t.Fatalf("源文件被动过：%q, %v", got, err)
 	}
-	// 父目录在时仍然能改名。
 	if err := w.CreateDir("a"); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +186,6 @@ func TestRenameNeedsExistingParent(t *testing.T) {
 	}
 }
 
-// 撤销 rm 也要父目录已存在：Unhide 不能替它建目录，否则目录不入链。
 func TestUnhideNeedsExistingParent(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.CreateDir("a"); err != nil {
@@ -220,7 +206,6 @@ func TestUnhideNeedsExistingParent(t *testing.T) {
 	if isDir, _ := w.IsDir("a"); isDir {
 		t.Fatal("Unhide 建出了父目录 a/")
 	}
-	// 父目录由链上的 mkdir 逆元恢复之后再 Unhide，功能不能丢。
 	if err := w.CreateDir("a"); err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// 默认值就是「两万也放得下，二十万是护栏」。
 func TestMaxFilesDefault(t *testing.T) {
 	t.Setenv("REASSAY_MAX_FILES", "")
 	got, err := MaxFiles()
@@ -17,7 +16,6 @@ func TestMaxFilesDefault(t *testing.T) {
 	}
 }
 
-// 环境变量的正整数原样生效。
 func TestMaxFilesFromEnv(t *testing.T) {
 	t.Setenv("REASSAY_MAX_FILES", "7")
 	got, err := MaxFiles()
@@ -29,7 +27,6 @@ func TestMaxFilesFromEnv(t *testing.T) {
 	}
 }
 
-// 零、负数、乱写都要报错，而且错误里必须点名环境变量。
 func TestMaxFilesRejectsBadValues(t *testing.T) {
 	for _, value := range []string{"0", "-1", "abc", "1.5"} {
 		t.Run(value, func(t *testing.T) {

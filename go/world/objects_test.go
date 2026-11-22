@@ -11,14 +11,12 @@ import (
 	"testing"
 )
 
-// 对象库读的时候必须重算摘要：内容寻址不是"文件名信任"。
 func TestObjectStoreRejectsTamperedBlob(t *testing.T) {
 	w := tempWorld(t)
 	digest, err := w.objects.put([]byte("original\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 直接改 blob：名字没变，内容变了。
 	if err := os.WriteFile(w.objects.blobPath(digest), []byte("forged\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +29,6 @@ func TestObjectStoreRejectsTamperedBlob(t *testing.T) {
 	}
 }
 
-// 压缩只是存储细节：读回来的字节必须和 put 进去的逐字节相同。
 func TestObjectStoreZstdRoundTrip(t *testing.T) {
 	w := tempWorld(t)
 	raw := bytes.Repeat([]byte("前像对象库 reversible bash 0123456789\n"), 512)
@@ -60,7 +57,6 @@ func TestObjectStoreZstdRoundTrip(t *testing.T) {
 	}
 }
 
-// tiny 文件与压不动的载荷原样存储；digest 永远是原始字节的摘要。
 func TestObjectStoreKeepsIncompressibleRaw(t *testing.T) {
 	w := tempWorld(t)
 	random := make([]byte, 4096)
@@ -93,7 +89,6 @@ func TestObjectStoreKeepsIncompressibleRaw(t *testing.T) {
 	}
 }
 
-// 改一个压缩帧里的字节：解压失败或摘要不符，都必须是 ErrBlobCorrupt。
 func TestObjectStoreRejectsTamperedZstdFrame(t *testing.T) {
 	w := tempWorld(t)
 	raw := bytes.Repeat([]byte("tamper me\n"), 1024)
@@ -122,7 +117,6 @@ func TestObjectStoreRejectsTamperedZstdFrame(t *testing.T) {
 	}
 }
 
-// 旧版本直接写原始字节；没有 magic，照旧可读。
 func TestObjectStoreReadsLegacyRawBlob(t *testing.T) {
 	w := tempWorld(t)
 	raw := []byte("legacy pre-image\n")
@@ -141,8 +135,6 @@ func TestObjectStoreReadsLegacyRawBlob(t *testing.T) {
 	}
 }
 
-// 旧版本的原始字节恰好以 zstd magic 开头（例如世界里的 .zst 文件）时，
-// 不能因为解压不出来就丢掉；只要文件本身和摘要相符，就是合法的旧格式。
 func TestObjectStoreReadsLegacyRawBlobWithMagicPrefix(t *testing.T) {
 	w := tempWorld(t)
 	raw := append(append([]byte{}, zstdMagic[:]...), []byte("this is not a zstd frame")...)
@@ -161,7 +153,6 @@ func TestObjectStoreReadsLegacyRawBlobWithMagicPrefix(t *testing.T) {
 	}
 }
 
-// 丢失与篡改要分开：没有文件是 ErrNoBlob，不是 ErrBlobCorrupt。
 func TestObjectStoreMissingBlob(t *testing.T) {
 	w := tempWorld(t)
 	digest := digestOf([]byte("never stored"))
@@ -175,8 +166,6 @@ func TestObjectStoreMissingBlob(t *testing.T) {
 	}
 }
 
-// 同一份内容被多个 Capture worker 并发 put：只能留下一个有效 blob，且没有
-// 半写文件。
 func TestObjectStoreConcurrentPutSameContent(t *testing.T) {
 	w := tempWorld(t)
 	raw := bytes.Repeat([]byte("并发写入同一份前像\n"), 1024)
@@ -209,7 +198,6 @@ func TestObjectStoreConcurrentPutSameContent(t *testing.T) {
 		}
 	}
 
-	// 目录里只该有一个 blob；临时文件都清掉了。
 	entries, err := os.ReadDir(filepath.Dir(w.objects.blobPath(want)))
 	if err != nil {
 		t.Fatal(err)
@@ -228,7 +216,6 @@ func TestObjectStoreConcurrentPutSameContent(t *testing.T) {
 	}
 }
 
-// 撤销走对象库时同样校验：改过 blob 的撤销必须是错误，而不是写回伪造字节。
 func TestUndoRefusesTamperedPreImage(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("p", []byte("original\n")); err != nil {
@@ -242,7 +229,6 @@ func TestUndoRefusesTamperedPreImage(t *testing.T) {
 	if err := rm.Apply(w); err != nil {
 		t.Fatal(err)
 	}
-	// 踩掉隐藏标记，逼撤销走对象库。
 	if err := w.WriteBytes("p", []byte("NEW\n")); err != nil {
 		t.Fatal(err)
 	}

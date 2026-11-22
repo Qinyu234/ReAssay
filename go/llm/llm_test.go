@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// capture 起一个假厂商，记下收到的请求，回一段固定 JSON。
 type capture struct {
 	path   string
 	query  string
@@ -32,7 +31,6 @@ func fake(t *testing.T, reply string) (*httptest.Server, *capture) {
 	return srv, c
 }
 
-// register 临时把一个厂商指到假服务器上。
 func register(t *testing.T, name, base string, w Wire, a authKind) {
 	t.Helper()
 	Vendors[name] = Vendor{BaseURL: base, Wire: w, Auth: a, Env: "TEST_KEY"}
@@ -51,8 +49,6 @@ func decodeBody(t *testing.T, b []byte) map[string]any {
 	}
 	return m
 }
-
-// —— openai-chat ——
 
 func TestOpenAIChatCall(t *testing.T) {
 	srv, c := fake(t, `{
@@ -89,13 +85,10 @@ func TestOpenAIChatCall(t *testing.T) {
 	if resp.Text != "你好" || resp.Model != "deepseek-flash" {
 		t.Fatalf("回应解析不对：%+v", resp)
 	}
-	// prompt_tokens 含缓存，input 必须减掉。
 	if resp.Usage.Input != 20 || resp.Usage.CacheRead != 80 || resp.Usage.Output != 7 {
 		t.Fatalf("用量没对齐：%+v", resp.Usage)
 	}
 }
-
-// —— anthropic ——
 
 func TestAnthropicCall(t *testing.T) {
 	srv, c := fake(t, `{
@@ -127,20 +120,16 @@ func TestAnthropicCall(t *testing.T) {
 	if body["system"] != "你是助手" {
 		t.Fatalf("system 应当独立成字段：%v", body["system"])
 	}
-	// max_tokens 必填：没给也要有值。
 	if body["max_tokens"].(float64) != 1024 {
 		t.Fatalf("max_tokens = %v", body["max_tokens"])
 	}
 	if resp.Text != "好的" {
 		t.Fatalf("多块文本应当拼接，得到 %q", resp.Text)
 	}
-	// input_tokens 本来就不含缓存，不能再减。
 	if resp.Usage.Input != 12 || resp.Usage.CacheRead != 900 {
 		t.Fatalf("用量没对齐：%+v", resp.Usage)
 	}
 }
-
-// —— gemini ——
 
 func TestGeminiCall(t *testing.T) {
 	srv, c := fake(t, `{
@@ -188,8 +177,6 @@ func TestGeminiCall(t *testing.T) {
 	}
 }
 
-// —— openai-responses ——
-
 func TestOpenAIResponsesCall(t *testing.T) {
 	srv, c := fake(t, `{
 		"model":"gpt-x",
@@ -225,8 +212,6 @@ func TestOpenAIResponsesCall(t *testing.T) {
 		t.Fatalf("用量没对齐：%+v", resp.Usage)
 	}
 }
-
-// —— 失败路径 ——
 
 func TestErrorStatusCarriesBody(t *testing.T) {
 	srv, _ := fake(t, `{"error":{"message":"余额不足"}}`)
@@ -268,7 +253,6 @@ func TestUnknownProviderIsRefused(t *testing.T) {
 	}
 }
 
-// 直接给 http 地址 = 走 openai-chat，这是自建网关最常用的一条。
 func TestHTTPProviderUsesOpenAIChat(t *testing.T) {
 	srv, c := fake(t, `{"model":"local","choices":[{"message":{"content":"ok"}}],"usage":{}}`)
 
@@ -294,7 +278,6 @@ func TestEmptyRequestIsRefused(t *testing.T) {
 	}
 }
 
-// 回应里没有正文时要报错，不能返回空字符串当成功。
 func TestEmptyReplyIsAnError(t *testing.T) {
 	srv, _ := fake(t, `{"model":"m","choices":[{"message":{"content":""}}]}`)
 	register(t, "test-empty", srv.URL, OpenAIChat, authBearer)

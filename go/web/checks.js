@@ -1,12 +1,12 @@
-// 界面不变量检查器（core/UI.md §5）。
-//
-// 只读两样东西：DOM 标记（data-*）与 computed style。不读源码、不改界面。
-// ?check=1 时由 app.js 动态 import；?check=1&selftest=1 额外做自我反证。
-//
-// 结果写进 body 末尾的 #check-report（hidden，不参与布局，不影响任何断言），
-// 并给 <html> 设 data-check="pass|fail"。
-//
-// 约定：任何一条抛出异常都按 FAIL 报，不吞。
+
+
+
+
+
+
+
+
+
 
 const MODES = ["edit", "brief", "assay"];
 const PANEL_ORDER = { left: 1, center: 2, right: 3 };
@@ -21,11 +21,11 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tab
 
 class CheckFailure extends Error {}
 
-// --- 小工具 ---------------------------------------------------------------
 
-// 不用 requestAnimationFrame：headless Edge 的 --dump-dom 不驱动渲染帧，
-// rAF 回调可能永远不执行，检查器会静默卡住。布局读取本身是同步的，
-// 切完 hidden 后让出一个任务再读即可；虚拟时间会推进 setTimeout。
+
+
+
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const nextFrame = () => sleep(30);
 
@@ -45,7 +45,7 @@ function describe(el) {
   return out;
 }
 
-// WCAG 相对亮度与对比度。输入 {r,g,b} 0..255。
+
 function srgbChannel(value) {
   const v = value / 255;
   return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
@@ -63,7 +63,7 @@ function contrastRatio(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// 支持 rgb()/rgba()/color(srgb …) 与 transparent；认不出的返回 null。
+
 function parseColor(value) {
   if (!value) return null;
   const text = String(value).trim();
@@ -94,7 +94,7 @@ function parseColor(value) {
   return null;
 }
 
-// top 半透明叠在 bottom 上。
+
 function blend(top, bottom) {
   const a = top.a + bottom.a * (1 - top.a);
   if (a <= 0) return { r: 0, g: 0, b: 0, a: 0 };
@@ -106,7 +106,7 @@ function blend(top, bottom) {
   };
 }
 
-// 元素背后的第一个不透明背景（含元素自身），半透明层按顺序合成。
+
 function resolveBackground(el) {
   const layers = [];
   for (let node = el; node; node = node.parentElement) {
@@ -122,7 +122,7 @@ function resolveBackground(el) {
   return null;
 }
 
-// --- 可见性 ---------------------------------------------------------------
+
 
 function hasBox(el) {
   if (!el || !el.isConnected) return false;
@@ -130,8 +130,8 @@ function hasBox(el) {
   return rect.width > 0 && rect.height > 0;
 }
 
-// 渲染可见：display/visibility/opacity 非隐藏且尺寸 > 0。
-// offsetParent 为 null 的固定定位元素仍然算可见。
+
+
 function isVisible(el) {
   if (!el || !el.isConnected) return false;
   const style = getComputedStyle(el);
@@ -143,14 +143,14 @@ function isVisible(el) {
   return true;
 }
 
-// V2 的可见判据按 §8.2 原文：offsetParent !== null 且尺寸 > 0。
+
 function isSlotVisible(el) {
   return Boolean(el) && el.offsetParent !== null && hasBox(el);
 }
 
-// --- 模式与栏 -------------------------------------------------------------
 
-// 模式根 = 带 data-mode 的块级元素；顶栏的 data-mode 是按钮，不算。
+
+
 function findModeRoots() {
   const roots = new Map();
   for (const el of document.querySelectorAll("[data-mode]")) {
@@ -234,13 +234,13 @@ function focusableElements() {
   return list;
 }
 
-// 在元素作用域内取元素；scope 省略时取整个文档。
+
 function elementsIn(scope, selector) {
   if (!scope) return [...document.querySelectorAll(selector)];
   return [...scope.querySelectorAll(selector)];
 }
 
-// --- 自检用的作用域 -------------------------------------------------------
+
 
 let activeScope = null;
 
@@ -248,7 +248,7 @@ function scopedQuery(selector) {
   return elementsIn(activeScope, selector);
 }
 
-// --- V1 三模式底色相同 ----------------------------------------------------
+
 
 async function checkV1() {
   const samples = {};
@@ -262,7 +262,7 @@ async function checkV1() {
   );
 }
 
-// --- V2 彩色对象 ≤ 2，每槽 ≤ 1 ------------------------------------------
+
 
 function hasColoredAncestor(el) {
   for (let node = el.parentElement; node; node = node.parentElement) {
@@ -273,9 +273,9 @@ function hasColoredAncestor(el) {
 }
 
 async function checkV2() {
-  // 先抓所有可见的彩色强调对象，不先按 data-focus-slot 过滤：
-  // 「忘了写槽」恰恰是最容易犯的错，漏打标记不能变成检查不到的豁免。
-  // 只留最外层（祖先已是 attention/critical 的不再重复计数）。
+  
+  
+  
   const colored = scopedQuery("[data-emphasis]").filter((el) => {
     const emphasis = el.getAttribute("data-emphasis");
     if (emphasis !== "attention" && emphasis !== "critical") return false;
@@ -307,7 +307,7 @@ async function checkV2() {
   if (problems.length) throw new CheckFailure(problems.join("；"));
 }
 
-// --- V3 无横向滚动 --------------------------------------------------------
+
 
 async function checkV3() {
   const problems = [];
@@ -317,7 +317,7 @@ async function checkV3() {
       `documentElement.scrollWidth=${html.scrollWidth} > clientWidth=${html.clientWidth}`,
     );
   }
-  // 中栏允许横向滚动（代码行会超宽）；左右栏内部溢出不算「不滚动」。
+  
   for (const side of ["left", "right"]) {
     for (const panel of scopedQuery(`[data-panel="${side}"]`)) {
       if (panel.scrollWidth <= panel.clientWidth + 1) continue;
@@ -333,7 +333,7 @@ async function checkV3() {
   }
 }
 
-// --- V4 栏宽符合模式 ------------------------------------------------------
+
 
 async function checkV4() {
   const problems = [];
@@ -367,7 +367,7 @@ async function checkV4() {
   if (problems.length) throw new CheckFailure(problems.join("；"));
 }
 
-// --- V5 未接线可解释 ------------------------------------------------------
+
 
 async function checkV5() {
   const missing = scopedQuery("[data-unwired]").filter(
@@ -382,7 +382,7 @@ async function checkV5() {
   );
 }
 
-// --- V6 文字对比度 --------------------------------------------------------
+
 
 const SKIP_TEXT_TAGS = new Set([
   "SCRIPT",
@@ -453,7 +453,7 @@ async function checkV6() {
   );
 }
 
-// --- V7 无整屏过渡 --------------------------------------------------------
+
 
 function splitTopLevel(value, separator) {
   const parts = [];
@@ -508,7 +508,7 @@ async function checkV7() {
   if (problems.size) throw new CheckFailure([...problems].slice(0, 3).join("；"));
 }
 
-// --- V8 数字不抖 ----------------------------------------------------------
+
 
 async function checkV8() {
   const bad = scopedQuery("[data-num]").filter((el) => {
@@ -521,7 +521,7 @@ async function checkV8() {
   );
 }
 
-// --- V9 Tab 顺序 = 视觉顺序 ----------------------------------------------
+
 
 async function checkV9() {
   const list = focusableElements();
@@ -553,7 +553,7 @@ async function checkV9() {
   }
 }
 
-// --- V10 焦点可见 ---------------------------------------------------------
+
 
 function shadowRingWidth(value) {
   if (!value || value === "none") return 0;
@@ -571,7 +571,7 @@ async function checkV10() {
   const previous = document.activeElement;
 
   try {
-    // focusVisible 让 :focus-visible 生效，等价于键盘 Tab 到的焦点。
+    
     try {
       target.focus({ preventScroll: true, focusVisible: true });
     } catch {
@@ -619,7 +619,7 @@ async function checkV10() {
   }
 }
 
-// --- V11 切模式不丢状态 ---------------------------------------------------
+
 
 function hashPath() {
   const hash = window.location.hash || "";
@@ -694,7 +694,7 @@ async function checkV11() {
   }
 }
 
-// --- V12 数字都有出处 -----------------------------------------------------
+
 
 async function checkV12() {
   const bad = scopedQuery("[data-num]").filter((el) => {
@@ -710,13 +710,13 @@ async function checkV12() {
   );
 }
 
-// --- V13 无框：不许用线把东西框起来 ---------------------------------------
 
-// 边框只允许两种形态：
-//   1. 2px 的单边条（Active 灰条 / Critical 红条——它们是强调形状，不是框）；
-//   2. 宽 1px、透明度 ≤ 0.15 的柔和分隔。
-// 三条边以上可见 ＝ 把内容装进盒子；1px 却用实色 ＝ 硬线。两者都红。
-// 分隔优先用 box-shadow 手影（var(--hairline)），那不是边框，不在这里管。
+
+
+
+
+
+
 const BORDER_SIDES = ["Top", "Right", "Bottom", "Left"];
 
 function visibleBorders(el) {
@@ -761,7 +761,7 @@ async function checkV13() {
   if (problems.length) throw new CheckFailure(problems.join("；"));
 }
 
-// --- V14 密度三档只改间距与字号 -------------------------------------------
+
 
 const DENSITY_SPEC = [
   { name: "comfortable", content: 15 },
@@ -858,7 +858,7 @@ async function checkV14() {
   }
 }
 
-// --- V15 图节点不重叠，边端点贴在节点盒子上 -------------------------------
+
 
 function intersects(a, b) {
   const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
@@ -921,11 +921,11 @@ async function checkV15() {
   await withAssay(async () => run());
 }
 
-// --- 自检：故意违规的节点 ------------------------------------------------
 
-// 每个违规节点单独活在一个 fixture 里：own scope，互不干扰，加一条就多验一条。
-// expect 是必须出现在失败理由里的词——「抓到了但理由不对」也算自检不过，
-// 否则改坏了判据仍然显示 PASS。
+
+
+
+
 const SELFTEST_CASES = [
   {
     rule: "V6",
@@ -1001,7 +1001,7 @@ async function runSelftest() {
     const fixture = document.createElement("div");
     fixture.id = "selftest-fixture";
     fixture.setAttribute("data-selftest", "1");
-    // 绝对定位，脱离布局；自带不透明背景，给对比度一个确定的底色。
+    
     fixture.style.cssText =
       "position:absolute;left:0;top:0;width:260px;padding:4px;z-index:99999;" +
       "background:#303030;color:#3a3a3a;font:13px/1.4 sans-serif;";
@@ -1053,14 +1053,14 @@ async function runSelftest() {
   };
 }
 
-// --- 报告 -----------------------------------------------------------------
+
 
 function ensureReport() {
   let report = document.getElementById(REPORT_ID);
   if (!report) {
     report = document.createElement("div");
     report.id = REPORT_ID;
-    // hidden：DOM 里可读，但不参与布局、不进入可见文本，避免污染 V2/V6/V3。
+    
     report.hidden = true;
     report.setAttribute("aria-hidden", "true");
     document.body.append(report);
@@ -1076,7 +1076,7 @@ function publish(lines, ok) {
   return report;
 }
 
-// 等页面稳定：load + 两帧 + 给异步取数一点虚拟时间。
+
 async function settle() {
   if (document.readyState !== "complete") {
     await new Promise((resolve) => {
@@ -1147,7 +1147,7 @@ async function runAll(options = {}) {
   return { ok: allOk, lines };
 }
 
-// 同一个页面只跑一次；app.js 无论 import 后是否显式调用 runChecks 都成立。
+
 let running = null;
 
 export function runChecks(options = {}) {
@@ -1155,7 +1155,7 @@ export function runChecks(options = {}) {
   return running;
 }
 
-// 动态 import 本身即触发：app.js 只在 ?check 存在时 import；这里再排除 check=0。
+
 const params = new URLSearchParams(window.location.search);
 if (params.has("check") && params.get("check") !== "0") {
   const start = () => {

@@ -1,10 +1,5 @@
 package bash
 
-// 解析：一行 bash → 一个 step。解析不碰世界：路径、行号、参数形状都在这一步
-// 定死；执行阶段只负责按 step 改世界或读世界。
-//
-// 认不出的东西一律报错（v1 的说法是 Unsupported），**不**降级到真 shell。
-
 import (
 	"errors"
 	"fmt"
@@ -35,13 +30,11 @@ const (
 	stepCd
 )
 
-// write 报告这一步改不改世界。cd 只改视角，不属于写。
 func (s *step) write() bool {
 	switch s.kind {
 	case stepTouch, stepCp, stepMv, stepRm, stepMkdir, stepRmdir, stepSed:
 		return true
 	}
-	// cd 不在这里：δ(cd)=∅，它只改视角，不该占写锁、也不该留 pending 记号。
 	return s.redirect != ""
 }
 
@@ -85,7 +78,6 @@ type step struct {
 	inner    *step
 }
 
-// stage 是管道里的一段。第一段必须有 stdout，后面的只读 stdin。
 type stage struct {
 	verb    string
 	grep    grepOpts
@@ -100,7 +92,6 @@ type stage struct {
 	counted bool
 }
 
-// parseLine 解析一行。
 func parseLine(line string) (*step, error) {
 	tokens, err := Split(line)
 	if err != nil {
@@ -109,7 +100,6 @@ func parseLine(line string) (*step, error) {
 	return parseTokens(tokens)
 }
 
-// parseTokens 解析已经切好词的一行。
 func parseTokens(tokens []Token) (*step, error) {
 	head, target, appendTo, redirected, err := splitRedirect(tokens)
 	if err != nil {
@@ -136,7 +126,6 @@ func parseTokens(tokens []Token) (*step, error) {
 	return parsed, nil
 }
 
-// splitRedirect 找出 `>`/`>>` 和它后面那个唯一的目标。
 func splitRedirect(tokens []Token) (head []Token, target string, appendTo, found bool, err error) {
 	at := -1
 	for index, token := range tokens {
@@ -171,7 +160,6 @@ func hasPipe(tokens []Token) bool {
 	return false
 }
 
-// redirectable 是白名单：pwd/ls/find 与所有写动词都不能重定向。
 func redirectable(kind stepKind) bool {
 	switch kind {
 	case stepEcho, stepCat, stepHead, stepWc, stepGrep, stepDiff, stepPipe:
@@ -180,7 +168,6 @@ func redirectable(kind stepKind) bool {
 	return false
 }
 
-// words 把 tokens 变成词；出现非 Word 就是错误。
 func words(tokens []Token) ([]string, error) {
 	out := make([]string, 0, len(tokens))
 	for _, token := range tokens {
@@ -263,7 +250,6 @@ func parseEcho(args []string) (*step, error) {
 	return &step{kind: stepEcho, text: []byte(text)}, nil
 }
 
-// unescapeEcho 只认 \n \t \\，其余反斜杠原样保留（与 v1 一致）。
 func unescapeEcho(text string) string {
 	var b strings.Builder
 	for index := 0; index < len(text); index++ {
@@ -300,7 +286,7 @@ func parseLs(args []string) (*step, error) {
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-") && len(arg) > 1 {
 			if arg == "-a" {
-				continue // 点开头的路径本来就不在世界里，-a 是空操作。
+				continue
 			}
 			if strings.Contains(arg, "l") {
 				return nil, errors.New("ls -l is not representable: the world is (path, bytes)")
@@ -480,7 +466,6 @@ func parseOnePath(verb string, args []string) (*step, error) {
 	return &step{kind: kind, path: path}, nil
 }
 
-// parseCd 解析 cd。没有参数是回根；`/` 也是回根；只认一个词。
 func parseCd(args []string) (*step, error) {
 	if len(args) == 0 {
 		return &step{kind: stepCd}, nil

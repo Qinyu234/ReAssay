@@ -24,13 +24,10 @@ func TestEnsureCreatesAndReuses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("看令牌文件：%v", err)
 	}
-	// 0600 只在 Unix 上是真的：Windows 的权限位是摆设（Mode 报 0666，实际由
-	// ACL 决定），所以断言要按平台分开，而不是假装它跨平台成立。
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("令牌权限 %o，期望只有属主可读写", info.Mode().Perm())
 	}
 
-	// 重启复用：已经配好的调用方不该因为重启而失效。
 	second, err := localtoken.Ensure(root)
 	if err != nil {
 		t.Fatalf("再取令牌：%v", err)
@@ -61,11 +58,11 @@ func TestCheck(t *testing.T) {
 		want   bool
 	}{
 		{"Bearer abc123", true},
-		{"Bearer  abc123 ", true}, // 前后空白容忍
+		{"Bearer  abc123 ", true},
 		{"Bearer abc124", false},
 		{"Bearer ", false},
 		{"abc123", false},
-		{"bearer abc123", false}, // 大小写是协议的一部分
+		{"bearer abc123", false},
 		{"", false},
 	}
 	for _, c := range cases {

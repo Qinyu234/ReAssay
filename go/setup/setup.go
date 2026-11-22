@@ -1,13 +1,3 @@
-// Package setup 是本地账户与 BYOK 的落点：注册（本地 profile）和厂商密钥。
-//
-// 它不是云账户：没有服务器、没有密码、没有找回。注册只回答三件事——
-// 显示名、挂载到虚拟根的 owner/project、以及默认世界根。BYOK 只回答
-// 「用哪个厂商/模型、密钥是什么」。
-//
-// 两条硬规矩：
-//  1. 密钥只落盘、不回读：State() 只返回 KeySet 与 KeyHint，任何接口都拿不到明文。
-//  2. 注册与密钥都写在 <Home>/reassay/ 下，文件 0600；目录 0700。写入用
-//     temp + rename，半截文件不会变成「注册成功」。
 package setup
 
 import (
@@ -29,13 +19,10 @@ import (
 )
 
 const (
-	// configName 是不含密钥的注册信息。
-	configName = "setup.json"
-	// credentialName 是密钥文件；单独放，避免把整个 config 当密钥传。
+	configName     = "setup.json"
 	credentialName = "credential.json"
 )
 
-// Profile 是本地注册信息。
 type Profile struct {
 	Name      string `json:"name"`
 	Owner     string `json:"owner"`
@@ -44,7 +31,6 @@ type Profile struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
-// Provider 是 BYOK 的选择；KeyHint 只是展示，绝不是密钥。
 type Provider struct {
 	Vendor    string `json:"vendor"`
 	Model     string `json:"model"`
@@ -52,7 +38,6 @@ type Provider struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
-// State 是 GET /api/setup 的形状：可以公开给界面，不含密钥。
 type State struct {
 	Registered bool      `json:"registered"`
 	Profile    *Profile  `json:"profile,omitempty"`
@@ -73,7 +58,6 @@ type credentialFile struct {
 	Key     string `json:"key"`
 }
 
-// Store 是一次打开。并发写由 mu 串行化；读不取锁，读到的是整份 rename 后的文件。
 type Store struct {
 	dir  string
 	mu   sync.Mutex
@@ -81,7 +65,6 @@ type Store struct {
 	cred string
 }
 
-// Open 打开配置目录；dir 为空时用 <Home>/reassay（家目录不可写就退到 ./.reassay）。
 func Open(dir string) (*Store, error) {
 	if dir == "" {
 		dir = defaultDir()
@@ -100,10 +83,8 @@ func Open(dir string) (*Store, error) {
 	}, nil
 }
 
-// Dir 是这次打开的目录，给界面/日志用。
 func (s *Store) Dir() string { return s.dir }
 
-// State 读当前注册状态；文件不存在是「没注册」，不是错误。
 func (s *Store) State() (State, error) {
 	cfg, err := s.load()
 	if err != nil {
@@ -124,7 +105,6 @@ func (s *Store) State() (State, error) {
 	return out, nil
 }
 
-// Register 保存本地注册。空 owner/project 会取缺省值；workspace 必须存在。
 func (s *Store) Register(p Profile) (State, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -181,8 +161,6 @@ func (s *Store) Register(p Profile) (State, error) {
 	return s.stateLocked(cfg)
 }
 
-// SetProvider 保存 BYOK。apiKey 为空表示沿用已保存的密钥（必须同 vendor）。
-// 密钥不写进 setup.json，只写 credential.json。
 func (s *Store) SetProvider(p Provider, apiKey string) (State, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -233,8 +211,6 @@ func (s *Store) SetProvider(p Provider, apiKey string) (State, error) {
 	return s.stateLocked(cfg)
 }
 
-// Key 是给 llm.Client.Key 用的：只返回已保存厂商的密钥。
-// 没有配置时返回 error，调用方可以退回环境变量。
 func (s *Store) Key(vendor string) (string, error) {
 	cfg, err := s.load()
 	if err != nil {
@@ -253,7 +229,6 @@ func (s *Store) Key(vendor string) (string, error) {
 	return cred.Key, nil
 }
 
-// ProviderCatalogue 是界面可选项：已知厂商 + 自建网关。
 func ProviderCatalogue() []map[string]string {
 	names := make([]string, 0, len(llm.Vendors))
 	for name := range llm.Vendors {

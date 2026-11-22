@@ -47,7 +47,6 @@ func TestSetupStatusBeforeRegister(t *testing.T) {
 func TestSetupProfileThenProvider(t *testing.T) {
 	server, root := newTestServer(t)
 
-	// 写端点没有 X-Reassay 必须被挡掉。
 	req := httptest.NewRequest(http.MethodPost, "/api/setup/profile",
 		strings.NewReader(jsonBody(t, map[string]any{"name": "me", "workspace": root})))
 	rec := httptest.NewRecorder()
@@ -97,7 +96,6 @@ func TestSetupProfileThenProvider(t *testing.T) {
 		t.Fatalf("KeyHint = %q", byok.Provider.KeyHint)
 	}
 
-	// check 只做格式检查，不应声称连过厂商。
 	rec = postSetup(t, server.Handler(), "/api/setup/check", `{}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("check 失败：%d %s", rec.Code, rec.Body)
@@ -119,7 +117,6 @@ func TestSetupProfileThenProvider(t *testing.T) {
 		t.Fatalf("checks = %d", len(check.Checks))
 	}
 
-	// 重新 GET 仍能看到 key_set，但看不到密钥。
 	rec = get(t, server.Handler(), "/api/setup")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET setup：%d", rec.Code)
@@ -146,7 +143,6 @@ func TestSetupRejectsBadProfileAndProvider(t *testing.T) {
 		t.Fatalf("坏 JSON 应 400，得到 %d", rec.Code)
 	}
 
-	// 未注册就配 key：400。
 	rec = postSetup(t, server.Handler(), "/api/setup/provider", `{"vendor":"openai","model":"m","api_key":"k"}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("未注册配 key 应 400，得到 %d %s", rec.Code, rec.Body)

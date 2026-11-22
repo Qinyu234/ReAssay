@@ -9,7 +9,6 @@ import (
 	"reassay/store"
 )
 
-// todo 旁注：标题一行，整块清单缩进两格。
 func TestAsideTodo(t *testing.T) {
 	ev := store.Event{Type: "todo", Dir: "in", Items: []store.TodoItem{
 		{Content: "写 main.go", Status: "pending"},
@@ -25,7 +24,6 @@ func TestAsideTodo(t *testing.T) {
 	}
 }
 
-// notice 旁注：一行抬起。
 func TestAsideNotice(t *testing.T) {
 	ev := store.Event{Type: "notice", Dir: "out", Content: "世界在会话之后被回退过（链尾 #5 是一次撤销）；不要假定上次改动还在。"}
 	got, ok := aside(ev, "→")
@@ -41,7 +39,6 @@ func TestAsideNotice(t *testing.T) {
 	}
 }
 
-// 导出：第一行是会话头，后面一行一个事件。
 func TestWriteJSONL(t *testing.T) {
 	session := &store.Session{
 		Header: store.Header{
@@ -77,7 +74,6 @@ func TestWriteJSONL(t *testing.T) {
 	}
 }
 
-// todo / notice 不参与轮数与用量统计：Summarize 只认 assistant。
 func TestSummarizeIgnoresAsides(t *testing.T) {
 	session := &store.Session{Events: []store.Event{
 		{Type: "todo", Items: []store.TodoItem{{Content: "写", Status: "pending"}}},

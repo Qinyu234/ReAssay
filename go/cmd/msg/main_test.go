@@ -14,8 +14,6 @@ import (
 	"reassay/world"
 )
 
-// 挂载点的来源：显式 flag 优先，缺省是用户名与工程目录名；非法就报错，
-// 错误里必须说清是哪一项、为什么。
 func TestResolveMount(t *testing.T) {
 	workspace := filepath.Join("work", "ReAssay")
 	mount, err := resolveMount("alice", "proj", workspace)
@@ -26,7 +24,6 @@ func TestResolveMount(t *testing.T) {
 		t.Fatalf("mount = %+v", mount)
 	}
 
-	// project 缺省取工程根目录的 base name。
 	mount, err = resolveMount("alice", "", workspace)
 	if err != nil {
 		t.Fatalf("resolveMount defaults: %v", err)
@@ -34,7 +31,6 @@ func TestResolveMount(t *testing.T) {
 	if mount.Project != "ReAssay" {
 		t.Fatalf("default project = %q, want ReAssay", mount.Project)
 	}
-	// owner 缺省（空串）取操作系统用户名，且必须是能挂载的名字。
 	owner := defaultOwner()
 	if !validMountName(owner) {
 		t.Fatalf("default owner = %q", owner)
@@ -48,7 +44,7 @@ func TestResolveMount(t *testing.T) {
 		{"alice", "a/b", "-project"},
 		{"alice", "中文", "-project"},
 		{"../alice", "proj", "-owner"},
-		{"", "proj", ""}, // owner 空 = 取默认，不算非法输入
+		{"", "proj", ""},
 	}
 	for _, c := range cases {
 		_, err := resolveMount(c.owner, c.project, workspace)
@@ -81,7 +77,6 @@ func TestValidMountName(t *testing.T) {
 	}
 }
 
-// 每轮组装请求时，最后一条 todo 要重新注入 System。
 func TestWithTodoInjectsLatestList(t *testing.T) {
 	session := &store.Session{Events: []store.Event{
 		{Type: "todo", Items: []store.TodoItem{{Content: "旧的", Status: "done"}}},
@@ -97,7 +92,6 @@ func TestWithTodoInjectsLatestList(t *testing.T) {
 	}
 }
 
-// 没有 todo 就不动 System。
 func TestWithTodoLeavesSystemAlone(t *testing.T) {
 	session := &store.Session{Events: []store.Event{{Type: "message", Role: "user", Content: "问"}}}
 	if got := withTodo("你是助手", session); got != "你是助手" {
@@ -108,7 +102,6 @@ func TestWithTodoLeavesSystemAlone(t *testing.T) {
 	}
 }
 
-// 清单事件必须落在「要调 todo」之后、「工具结果」之前，不能跑到本轮提问前面。
 func TestToEventsPlacesTodoInsideTheTurn(t *testing.T) {
 	msgs := []llm.Message{
 		{Role: "user", Text: "做事"},
@@ -134,8 +127,6 @@ func TestToEventsPlacesTodoInsideTheTurn(t *testing.T) {
 	}
 }
 
-// 读事件必须落在「要调什么」之后、「结果是什么」之前；同一次调用读两次
-// 就留两条，读是事件不是状态。
 func TestToEventsPlacesReadsBetweenCallAndResult(t *testing.T) {
 	msgs := []llm.Message{
 		{Role: "user", Text: "看看"},
@@ -146,7 +137,6 @@ func TestToEventsPlacesReadsBetweenCallAndResult(t *testing.T) {
 	fs := map[string]agent.Result{
 		"c1": {Reads: []filesystem.Read{
 			{Path: "a.txt", Digest: "d", Lines: 1, Via: "read", Call: "c1"},
-			// read 工具那条路 filesystem 拿不到 call，由调用方补齐。
 			{Path: "a.txt", Digest: "d", Lines: 1, Via: "read"},
 		}},
 	}
@@ -173,7 +163,6 @@ func TestToEventsPlacesReadsBetweenCallAndResult(t *testing.T) {
 	}
 }
 
-// 判据是「链尾是撤销记录，且它的 seq 大于会话最后一次写入」。
 func TestRollbackNotice(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -210,7 +199,6 @@ func TestRollbackNotice(t *testing.T) {
 	}
 }
 
-// 工具回显：exit/耗时永远有；段数只在多段时出现。
 func TestAtomNote(t *testing.T) {
 	if got, want := atomNote(agent.Result{ExitCode: 0}), "exit 0 · 0s"; got != want {
 		t.Fatalf("只读调用 atomNote = %q, want %q", got, want)

@@ -1,7 +1,3 @@
-// reassay 是分发给用户的入口：起 Host，再用系统浏览器以应用窗口打开界面。
-//
-// 壳里没有 GUI 代码：界面仍然由 host 从 //go:embed 的 go/web 提供。开发时
-// 用 cmd/hostserver（固定端口、不弹浏览器）；这里默认 127.0.0.1:0，避免端口冲突。
 package main
 
 import (
@@ -26,12 +22,10 @@ func main() {
 	}
 }
 
-// run 是 main 的全部逻辑，测试直接调它；浏览器开关由 -no-browser 控制。
 func run(args []string, out io.Writer) error {
 	return runContext(context.Background(), args, out)
 }
 
-// runContext 让测试用取消 context 代替 Ctrl-C 来停服务。
 func runContext(parent context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("reassay", flag.ContinueOnError)
 	flags.SetOutput(out)
@@ -60,15 +54,12 @@ func runContext(parent context.Context, args []string, out io.Writer) error {
 	}
 	defer server.Close()
 
-	// 先监听再拼 URL：-addr 带端口 0 时，只有 listener 知道实际端口。
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
 	}
 	baseURL := "http://" + listener.Addr().String()
 	openURL := baseURL
-	// 未注册时直接把浏览器送到 onboarding；已注册则开正常界面。打印的 base URL
-	// 不带 query：它是服务地址，不是某一次打开的目标。
 	if setupStore, setupErr := setup.Open(*setupDir); setupErr == nil {
 		if state, stateErr := setupStore.State(); stateErr == nil && !state.Registered {
 			openURL = baseURL + "/?setup=1"
@@ -82,7 +73,6 @@ func runContext(parent context.Context, args []string, out io.Writer) error {
 	if *noBrowser || os.Getenv("REASSAY_NO_BROWSER") != "" {
 		fmt.Fprintf(out, "未打开浏览器（-no-browser 或 REASSAY_NO_BROWSER），请手动打开 %s\n", openURL)
 	} else if how, err := shell.Open(ctx, openURL); err != nil {
-		// 壳打不开不是服务的失败：URL 已经打印，用户仍可手动打开。
 		fmt.Fprintf(out, "没打开浏览器：%v\n请手动打开 %s\n", err, openURL)
 	} else {
 		fmt.Fprintf(out, "已用 %s 打开\n", how)

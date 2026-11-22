@@ -1,11 +1,5 @@
 package bash
 
-// sed 脚本：解析一条脚本，再把它变成行级指令。
-//
-// 照 v1 的 sedscript（.scratch/kernel-v1/src/sedscript.rs），只有 s/// 与
-// 带地址的 d/c/a/i 四个动作。**替换是纯子串，不是正则**——这是 v1 的决定，
-// 也是这里最有争议的一个：GNU sed 的 s/a.b/x/ 是正则，这里不是。
-
 import (
 	"errors"
 	"fmt"
@@ -48,7 +42,6 @@ var (
 	errSedFlag        = errors.New("only the g flag is supported")
 )
 
-// parseSed 解析一条脚本。
 func parseSed(script string) (sedOp, error) {
 	script = strings.TrimSpace(script)
 	if strings.HasPrefix(script, "s") {
@@ -103,8 +96,6 @@ func parseSed(script string) (sedOp, error) {
 	case 'i':
 		return sedOp{kind: sedInsert, from: from, to: to, text: sedText(text)}, nil
 	case 's':
-		// 带地址的 s：只在 from..to 这几行里换。v1 没有这条（它的 s 只能是整条
-		// 脚本），但 `2s/a/b/` 是最常见的一步编辑，缺了模型只能退到 2c。
 		op, err := parseSubstitution(text)
 		if err != nil {
 			return sedOp{}, err
@@ -116,7 +107,6 @@ func parseSed(script string) (sedOp, error) {
 	}
 }
 
-// parseSubstitution 解析 s 后面的部分（分隔符、模式、替换、flag）。
 func parseSubstitution(rest string) (sedOp, error) {
 	if rest == "" {
 		return sedOp{}, errSedSep
@@ -141,7 +131,6 @@ func parseSubstitution(rest string) (sedOp, error) {
 	}, nil
 }
 
-// sedText 去掉一个前导反斜杠和行首空白（GNU 兼容：`3c hello` 的文本是 hello）。
 func sedText(text string) string {
 	text = strings.TrimPrefix(text, `\`)
 	return strings.TrimLeft(text, " \t")
@@ -154,8 +143,6 @@ func firstRune(text string) (string, int) {
 	return "", 0
 }
 
-// sedCommands 把一条脚本变成要执行的指令。地址越过末行是**静默无操作**，
-// 只有区间末尾会被夹到末行。
 func sedCommands(doc world.Doc, path string, op sedOp) []world.Op {
 	count := doc.Count()
 	switch op.kind {
@@ -227,7 +214,6 @@ func sedCommands(doc world.Doc, path string, op sedOp) []world.Op {
 	}
 }
 
-// splitScripts 按 ; 切脚本，但文本命令（c/a/i）后面的 ; 是正文。
 func splitScripts(text string) []string {
 	var scripts []string
 	var buffer strings.Builder
@@ -255,7 +241,6 @@ func splitScripts(text string) []string {
 	return scripts
 }
 
-// isTextCommand 剥掉前导的行号/区间，看下一个字符是不是 c/a/i。
 func isTextCommand(script string) bool {
 	index := 0
 	for index < len(script) && (script[index] >= '0' && script[index] <= '9' || script[index] == ',') {

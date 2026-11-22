@@ -1,8 +1,5 @@
 package kernel
 
-// 对账是「世界已经改完了」这一面：只补记录、不重放。这一组测试盯三件事：
-// 首次对账只建基准不写链、外部改动落成可撤销的指令对、没有改动就不写记录。
-
 import (
 	"errors"
 	"os"
@@ -12,7 +9,6 @@ import (
 	"reassay/world"
 )
 
-// hostPath 是测试里直接改磁盘用的宿主路径；世界内的路径用 `/` 分隔。
 func hostPath(k *K, inner string) string {
 	return filepath.Join(k.World().Root(), filepath.FromSlash(inner))
 }
@@ -44,7 +40,6 @@ func TestReconcileCreatesBaselineOnly(t *testing.T) {
 	}
 }
 
-// 外部程序改了一行：记录必须是最小差异，逆元必须能把内容改回去。
 func TestReconcileRecordsExternalSplice(t *testing.T) {
 	k := openK(t)
 	prior := []byte("hello world\n")
@@ -85,7 +80,6 @@ func TestReconcileRecordsExternalSplice(t *testing.T) {
 		t.Fatalf("正向指令 = %s，想要 %s", got, world.KindSplice)
 	}
 
-	// 逆元按改动前的字节算：撤销之后必须回到 v1，而不是回到空。
 	if _, err := k.Chain().Undo(k.World()); err != nil {
 		t.Fatalf("撤销：%v", err)
 	}
@@ -94,7 +88,6 @@ func TestReconcileRecordsExternalSplice(t *testing.T) {
 	}
 }
 
-// 外部程序删了文件：补账写成 fs.rm，撤销要把字节还回来。
 func TestReconcileRecordsRemoval(t *testing.T) {
 	k := openK(t)
 	prior := []byte("keep me\n")
@@ -135,7 +128,6 @@ func TestReconcileRecordsRemoval(t *testing.T) {
 	}
 }
 
-// 磁盘一个字节都没变：不写记录，只推进基准时间。
 func TestReconcileNoChangeWritesNoRecord(t *testing.T) {
 	k := openK(t)
 	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("same"), ""); err != nil {

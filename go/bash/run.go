@@ -1,8 +1,5 @@
 package bash
 
-// 执行：按 step 读写世界。写动词在**应用之前**算出逆元，成对返回，由调用方
-// 入链。读动词只读。
-
 import (
 	"errors"
 	"fmt"
@@ -13,23 +10,11 @@ import (
 	"reassay/world"
 )
 
-// exec 执行一个 step，返回给模型看的输出，以及要入链的指令对。
-//
-// cwd 是这次调用的视角，永远是**虚拟绝对路径**（`/`、`/<注册名>`、
-// `/<注册名>/<项目名>/…`）。
-//
-// 路径在这一层从虚拟坐标翻成世界相对坐标；指令里落下的永远是世界相对
-// 路径：撤销时不知道 cd 过哪里，按视角算会打错地方（N4）。
 func exec(w *world.World, s *step, cwd string, mount Mount) (string, []world.Pair, error) {
-	// 报错要用用户写的路径，不是加了视角前缀的。
 	shownRedirect := s.redirect
 	shownPath := s.path
 	shownDst := s.dst
 
-	// 重定向：先把左边当 stdout 跑出来，再落成一条写指令。
-	//
-	// 目标路径只在这里转换一次，左边命令按**未转换**的 step 递归——它自己
-	// 会在入口转换。先给整条 step 加前缀再递归会把前缀加两遍。
 	if s.redirect != "" {
 		target, err := mount.Relative(cwd, s.redirect, shownRedirect)
 		if err != nil {
@@ -45,7 +30,6 @@ func exec(w *world.World, s *step, cwd string, mount Mount) (string, []world.Pai
 		if len(pairs) != 0 {
 			return "", nil, errors.New("redirect needs a stdout command")
 		}
-		// 父目录不在就失败：真 bash 不会替 `>` 建目录（write 工具才会）。
 		if err := checkRedirectParent(w, target, shownRedirect); err != nil {
 			return "", nil, err
 		}
@@ -56,8 +40,6 @@ func exec(w *world.World, s *step, cwd string, mount Mount) (string, []world.Pai
 		return "", []world.Pair{pair}, nil
 	}
 
-	// 根与账户层只支持 cd / ls / pwd：这里把 ls 单独接住，其余命令的
-	// 路径在 mountStep 里转换；落到合成层就是 ENOENT。
 	if s.kind == stepLs {
 		return lsStepMounted(w, s, cwd, mount, shownPath)
 	}
@@ -85,8 +67,6 @@ func exec(w *world.World, s *step, cwd string, mount Mount) (string, []world.Pai
 	case stepDiff:
 		return diffStep(w, s.src, s.dst)
 	case stepPwd:
-		// pwd 给 agent 的是虚拟坐标（N5）。没有退回宿主绝对路径的分支：
-		// 那是兼容模式，也是硬泄漏。
 		return cwd + "\n", nil, nil
 	case stepPipe:
 		return pipeStep(w, s, cwd, mount)
@@ -98,8 +78,6 @@ func exec(w *world.World, s *step, cwd string, mount Mount) (string, []world.Pai
 		if exists {
 			return "", nil, nil
 		}
-		// touch 和真 bash 一样要求父目录已存在；writePair 底下是 WriteBytes，
-		// 它按需建父目录（工具面有意保留），不拦就会悄悄多出目录且不入链。
 		if err := checkRedirectParent(w, s.path, shownPath); err != nil {
 			return "", nil, err
 		}
@@ -109,14 +87,12 @@ func exec(w *world.World, s *step, cwd string, mount Mount) (string, []world.Pai
 		pair, err := applyPair(w, world.Op{Kind: world.KindRm, Path: s.path})
 		return "", onePair(pair), err
 	case stepCp:
-		// cp 的目标也是走 WriteBytes 落盘的，同样得先要求父目录存在。
 		if err := checkRedirectParent(w, s.dst, shownDst); err != nil {
 			return "", nil, err
 		}
 		pair, err := applyPair(w, world.Op{Kind: world.KindCp, Src: s.src, Dst: s.dst})
 		return "", onePair(pair), err
 	case stepMv:
-		// mv 的父目录检查由 world.Rename 负责，不在这里重复。
 		pair, err := applyPair(w, world.Op{Kind: world.KindMv, Src: s.src, Dst: s.dst})
 		return "", onePair(pair), err
 	case stepRmdir:
@@ -136,11 +112,6 @@ func exec(w *world.World, s *step, cwd string, mount Mount) (string, []world.Pai
 	return "", nil, fmt.Errorf("unregistered step kind %d", s.kind)
 }
 
-// mountStep 把一步里的每个路径从虚拟坐标翻成世界相对坐标。
-//
-// 只有挂载点之下有字节；落在根层、账户层或挂载点之外的路径一律 ENOENT。
-// 重定向目标不在这里处理：exec 在递归之前单独转换它，避免给左边的命令
-// 加两遍前缀。
 func mountStep(m Mount, s *step, cwd, shownPath, shownDst string) (*step, error) {
 	clone := *s
 	convert := func(path string) (string, error) {
@@ -149,7 +120,6 @@ func mountStep(m Mount, s *step, cwd, shownPath, shownDst string) (*step, error)
 
 	switch s.kind {
 	case stepEcho, stepPwd:
-		// 没有路径参数。echo 的写目标由 exec 的重定向分支处理。
 		return &clone, nil
 	case stepCat:
 		clone.paths = make([]string, len(s.paths))
@@ -161,8 +131,6 @@ func mountStep(m Mount, s *step, cwd, shownPath, shownDst string) (*step, error)
 			clone.paths[index] = relative
 		}
 	case stepGrep:
-		// grep 没有路径参数，只有一个 glob。空 glob 表示扫全世界：从合成层
-		// 发这种读命令没有可读的目录，按 N1 报不存在。
 		layer, _, ok := m.Locate(cwd)
 		if !ok {
 			return nil, noSuch(cwd)
@@ -185,7 +153,6 @@ func mountStep(m Mount, s *step, cwd, shownPath, shownDst string) (*step, error)
 		}
 		clone.path = relative
 	case stepFind:
-		// find 的 glob 是 -name 的模式（不是路径），不能当路径加前缀。
 		relative, err := m.Relative(cwd, s.path, shownPath)
 		if err != nil {
 			return nil, err
@@ -212,13 +179,11 @@ func mountStep(m Mount, s *step, cwd, shownPath, shownDst string) (*step, error)
 		}
 		clone.src, clone.dst = src, dst
 	case stepPipe:
-		// 管道的左端与各段过滤器由 pipeStep 递归转换，这里不碰。
 		return &clone, nil
 	}
 	return &clone, nil
 }
 
-// lsStepMounted 列目录。根与账户层是合成的：只回一个名字。
 func lsStepMounted(w *world.World, s *step, cwd string, mount Mount, shown string) (string, []world.Pair, error) {
 	arg := s.path
 	if arg == "" {
@@ -247,7 +212,6 @@ func onePair(pair world.Pair) []world.Pair {
 	return []world.Pair{pair}
 }
 
-// writePair 落一条写指令。
 func writePair(w *world.World, path string, content []byte, appendTo bool) (world.Pair, error) {
 	kind := world.KindRedirect
 	if appendTo {
@@ -256,7 +220,6 @@ func writePair(w *world.World, path string, content []byte, appendTo bool) (worl
 	return applyPair(w, world.Op{Kind: kind, Path: path, Content: content})
 }
 
-// checkRedirectParent 让 `>`/`>>` 和真 bash 一样：父目录不在就报错，不悄悄建。
 func checkRedirectParent(w *world.World, path, shown string) error {
 	index := strings.LastIndex(path, "/")
 	if index < 0 {
@@ -269,7 +232,6 @@ func checkRedirectParent(w *world.World, path, shown string) error {
 	return nil
 }
 
-// applyPair 先算逆元再应用——顺序不能反。
 func applyPair(w *world.World, op world.Op) (world.Pair, error) {
 	inverse, err := op.Inverse(w)
 	if err != nil {
@@ -281,7 +243,6 @@ func applyPair(w *world.World, op world.Op) (world.Pair, error) {
 	return world.Pair{Forward: op, Inverse: inverse}, nil
 }
 
-// mkdirParents 一层一层建，每层一条指令、一个逆元。
 func mkdirPairs(w *world.World, path string) ([]world.Pair, error) {
 	var pairs []world.Pair
 	prefix := ""
@@ -310,7 +271,6 @@ func mkdirPairs(w *world.World, path string) ([]world.Pair, error) {
 	return pairs, nil
 }
 
-// sedStep 一条脚本一条脚本地做：后面的脚本看得见前面的结果。
 func sedPairs(w *world.World, path string, scripts []string) ([]world.Pair, error) {
 	var pairs []world.Pair
 	for _, script := range scripts {
@@ -519,7 +479,6 @@ func diffStep(w *world.World, left, right string) (string, []world.Pair, error) 
 	return strings.Join(out, "\n") + "\n", nil, nil
 }
 
-// pipeStep 先跑左端，再把每段过滤器接上。左端自己转换视角。
 func pipeStep(w *world.World, s *step, cwd string, mount Mount) (string, []world.Pair, error) {
 	text, pairs, err := exec(w, s.inner, cwd, mount)
 	if err != nil {
@@ -628,7 +587,6 @@ func numericPrefix(line string) string {
 	return fields[0]
 }
 
-// splitTextLines 按行切；末尾的换行不额外出一个空行。
 func splitTextLines(text string) []string {
 	if text == "" {
 		return nil

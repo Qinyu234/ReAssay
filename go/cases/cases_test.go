@@ -1,7 +1,5 @@
 package cases
 
-// 用例是数据，断言在 run.go 里。这里只负责发现和跑。
-
 import (
 	"context"
 	"os"
@@ -11,20 +9,16 @@ import (
 	"reassay/world"
 )
 
-// TestOpRegistry 是词表卡口：world 加了 op 却没人写「它的逆元靠什么成立」，这里红。
 func TestOpRegistry(t *testing.T) {
 	if err := checkOpRegistry(world.Kinds()); err != nil {
 		t.Fatal(err)
 	}
-	// 每条都要写清补偿定律的形状；字节粒度补偿不能没有残留。
 	if err := checkOpLaws(); err != nil {
 		t.Fatal(err)
 	}
-	// 词表→证明的连接点：已证的条目必须在 spec/*.dfy 里找得到那个 lemma。
 	if err := checkSpecReferences(filepath.Join("..", "..", "spec")); err != nil {
 		t.Fatal(err)
 	}
-	// 词表→测试的连接点：Test 字段里的函数名必须真的存在。
 	if err := checkTestReferences(".."); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +32,6 @@ func TestCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 工具链是声明过的六种；用例里出现别的程序先在这里红，而不是在运行时。
 	if err := checkGateToolchains(dirs); err != nil {
 		t.Fatal(err)
 	}
@@ -72,13 +65,11 @@ func TestCases(t *testing.T) {
 			used[kind] = true
 		}
 	}
-	// -run 过滤时只跑了其中几格，覆盖率门槛不成立；但词表卡口照查。
 	if ran != len(dirs) {
 		t.Logf("只跑了 %d/%d 格，跳过覆盖率门槛", ran, len(dirs))
 		return
 	}
 
-	// 十二格合起来必须真的覆盖到几种关键 op，否则「逆元对不对」只测了一种写法。
 	proven, unproven, err := checkOpCoverage(used)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +80,6 @@ func TestCases(t *testing.T) {
 		t.Fatal("十二格里一条读事件都没有：C6 等于没验")
 	}
 
-	// 六种语言一种都不能少：这不是覆盖率，是「支持」的定义。
 	for _, lang := range []string{"c", "go", "java", "py", "rust", "ts"} {
 		if !langs[lang] {
 			t.Fatalf("十二格里没有 %s 的用例；工具链声明了六种，用例就得有六种", lang)
@@ -97,7 +87,6 @@ func TestCases(t *testing.T) {
 	}
 }
 
-// TestGateToolchains 单独跑也能定位：哪一格、哪一步用了不支持的程序的。
 func TestGateToolchains(t *testing.T) {
 	dirs, err := Discover("testdata")
 	if err != nil {
@@ -106,7 +95,6 @@ func TestGateToolchains(t *testing.T) {
 	if err := checkGateToolchains(dirs); err != nil {
 		t.Fatal(err)
 	}
-	// 六种语言各自至少有一个受支持的程序作为代表。
 	representatives := map[string]string{
 		"c": "clang", "go": "go", "java": "javac", "py": "python3", "rust": "cargo", "ts": "node",
 	}

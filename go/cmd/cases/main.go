@@ -1,7 +1,3 @@
-// cmd/cases 跑「项目完成」用例，给人和 agent 看同一份结论。
-//
-// 和 `go test ./cases` 的区别：这里能按 id 前缀挑一格、能出机器可读的 JSON。
-// 用例本身住在 go/cases（数据在 testdata），断言在那边，这里只管跑和报。
 package main
 
 import (
@@ -93,7 +89,6 @@ func main() {
 	}
 }
 
-// output 决定用例日志往哪写：出 JSON 时全部压到 stderr，别把 stdout 弄脏。
 func output(asJSON bool) *os.File {
 	if asJSON {
 		return os.Stderr

@@ -1,16 +1,16 @@
-# 跑界面不变量检查（core/UI.md §5）：造种子数据 → 构建 hostserver → 起服务 →
-# 无头 Edge --dump-dom → 从 #check-report 里抠 PASS/FAIL → 退出码。
-#
-#   .\ui-check.ps1 [-Root .tmp\demo] [-Db .tmp\demo.db] [-Port 8802] [-Selftest] [-NoSeed]
-#
-# 检查必须有真数据：空世界里的「通过」只证明空状态不丑。默认每次重建种子，
-# 要对着已有世界抽查就用 -NoSeed。
-#
-# V14 在同一页里临时切 body[data-density] 三次，量正文/时间线行/图节点三档；
-# V15 量可见 .gnode 盒子是否相交、每条 .gedge 的端点是否贴在节点盒子边上。
-#
-# 退出码：全 PASS 为 0；任一 FAIL、SELFTEST FAIL、报告缺失或 V1–V15 不全为 1。
-# 检查器只读渲染结果，不改界面；本脚本只负责造数据、起停服务与转发结果。
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 param(
     [string]$Root = '.tmp\demo',
@@ -22,7 +22,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# 任何终止性错误都收敛成一行 RESULT: FAIL 与退出码 1（finally 仍会杀 hostserver）。
+
 trap {
     Write-Output "RESULT: FAIL $($_.Exception.Message)"
     exit 1
@@ -50,10 +50,10 @@ New-Item -ItemType Directory -Force -Path $shots | Out-Null
 $dbDir = Split-Path -Parent $dbAbs
 if ($dbDir -and -not (Test-Path $dbDir)) { New-Item -ItemType Directory -Force -Path $dbDir | Out-Null }
 
-# --- 1. 种子数据 ----------------------------------------------------------
 
-# 空世界跑出来的 PASS 没有意义：不变量要在有文件、有会话、有链记录、也有
-# 「声称了但链里没有」的真实快照上成立。
+
+
+
 if (-not $NoSeed) {
     Write-Output "== seed: go run ./cmd/seed -root $rootAbs -db $dbAbs"
     $ErrorActionPreference = 'Continue'
@@ -71,7 +71,7 @@ if (-not $NoSeed) {
     }
 }
 
-# --- 2. 构建 --------------------------------------------------------------
+
 
 Write-Output "== build: go build -o $hostserver .\cmd\hostserver"
 $buildOutput = $null
@@ -89,7 +89,7 @@ if ($buildCode -ne 0) {
     throw "go build 失败（exit $buildCode）"
 }
 
-# --- 3. 起 hostserver ----------------------------------------------------------
+
 
 Write-Output "== hostserver: root=$rootAbs db=$dbAbs addr=127.0.0.1:$Port"
 $proc = $null
@@ -118,14 +118,14 @@ try {
     }
     if (-not $ready) { throw "hostserver 未在 20s 内让 /api/workspace 可用（端口 $Port）" }
 
-    # --- 4. 无头 Edge 抓 DOM ----------------------------------------------
+    
 
     $url = "$base/?check=1"
     if ($Selftest) { $url += '&selftest=1' }
     Write-Output "== edge: --headless=old --dump-dom $url"
 
-    # --headless=new 实测不产出 --dump-dom（LEN=0）；old 模式正常。
-    # 超时保护：SSE 或别的长连接会让 dump-dom 永远不返回，不能无声挂住。
+    
+    
     $profile = Join-Path $env:TEMP ('edge-ui-check-' + [guid]::NewGuid().ToString('N'))
     $edgeErr = Join-Path $shots 'edge.err.log'
     $ep = $null
@@ -142,7 +142,7 @@ try {
             throw "edge 超时（60s）：--dump-dom 没有返回，半成品 DOM 可能在 $domPath"
         }
     } finally {
-        # 只清掉本 profile 的 Edge 子进程，不碰用户自己的浏览器。
+        
         Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" |
             Where-Object { $_.CommandLine -match [regex]::Escape($profile) } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -157,7 +157,7 @@ try {
     }
     Write-Output "== dom: $domPath ($($dom.Length) chars)"
 
-    # --- 5. 抠 #check-report ----------------------------------------------
+    
 
     $match = [regex]::Match($dom, '(?s)<div id="check-report"[^>]*>(.*?)</div>')
     if (-not $match.Success) {

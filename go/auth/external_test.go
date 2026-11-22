@@ -1,10 +1,5 @@
 package auth_test
 
-// 这个文件故意用外层包视角（package auth_test）写：它只能看到 auth 包导出的
-// 东西。Rights 的字段不导出，所以这里既不能字面量拼权限，也不能事后改字段；
-// 想拿到权限只有 Grant，想收窄只有 Attenuate。下面这些测试就是“包外到底能
-// 干什么、不能干什么”的可执行说明。
-
 import (
 	"reflect"
 	"strings"
@@ -53,12 +48,10 @@ func TestExternalOnlyGrantAndAttenuate(t *testing.T) {
 	if err := narrowed.AllowsRead("src/b.go"); err == nil {
 		t.Fatal("session 之外的路径不应被允许")
 	}
-	// 收窄时没带写模式和预算，写权限必须消失，而不是从 user 继承。
 	if err := narrowed.AllowsWrite("out/a.txt"); err == nil {
 		t.Fatal("narrowed 没有写权限，不应允许写")
 	}
 
-	// 反向派生：从窄权限里再拿到宽权限，必须失败。
 	if _, err := auth.Attenuate(narrowed, user); err == nil {
 		t.Fatal("Attenuate 不应允许把权限变宽")
 	}
@@ -82,7 +75,6 @@ func TestExternalZeroValueAndBudgetSemantics(t *testing.T) {
 		t.Fatalf("零值预算应为 0，得到 %d/%d", zero.MaxBytes(), zero.MaxAtoms())
 	}
 
-	// 0 = 不许，-1 = 不设上限。忘了设预算时拿到的是拒绝，而不是无限。
 	noWrite := grant(t, auth.Options{Write: []string{"**"}, MaxBytes: 0})
 	if err := noWrite.AllowsWrite("a.txt"); err == nil {
 		t.Fatal("MaxBytes=0 时不应允许写")
@@ -123,7 +115,6 @@ func TestExternalRightsHasNoExportedFields(t *testing.T) {
 		}
 	}
 
-	// Options 是用户层输入，字段反而是导出的；两者不能混为一谈。
 	options := reflect.TypeOf(auth.Options{})
 	if options.NumField() == 0 {
 		t.Fatal("Options 不应为空")

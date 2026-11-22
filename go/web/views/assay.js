@@ -1,11 +1,11 @@
-// assay 视图：Direct manipulation 的反面——System Inspection。
-//
-// 上半 Execution Graph：谁派发、谁写下、谁触及哪个路径。每条边都有出处
-// （会话事件 / 链记录），点得开。
-// 下半 Event Timeline：真实发生的事实，按时间排。
-// 右：节点检查器——输入、依据、决策、调用、返回、影响。
-//
-// 只读：不做 undo、不做 fork、不做规则面板（core/UI.md §0.1）。
+
+
+
+
+
+
+
+
 
 import { el, middleEllipsis, fmtTime } from "../dom.js";
 import {
@@ -37,7 +37,7 @@ function markNumber(node, source) {
   return node;
 }
 
-// 数字只在有出处时才加 data-num；没有出处就不写数字。
+
 function count(text, source) {
   return markNumber(el("span", { class: "num" }, String(text)), source);
 }
@@ -103,7 +103,7 @@ export function mount(root, ctx) {
     token: 0,
   };
 
-  // ---- 数据 -------------------------------------------------------------
+  
 
   async function load() {
     const token = ++state.token;
@@ -155,7 +155,7 @@ export function mount(root, ctx) {
     render();
   }
 
-  // ---- 选择 -------------------------------------------------------------
+  
 
   function select(next) {
     state.selection = next;
@@ -172,7 +172,7 @@ export function mount(root, ctx) {
     return false;
   }
 
-  // ---- 左：结构树 -------------------------------------------------------
+  
 
   function treeRow({ label, sub, selected, onClick, tone }) {
     const row = el(
@@ -242,7 +242,7 @@ export function mount(root, ctx) {
     }
   }
 
-  // ---- 中上：执行图 -----------------------------------------------------
+  
 
   function rowHeight() {
     const value = getComputedStyle(graphCanvas).getPropertyValue("--row-h");
@@ -259,7 +259,7 @@ export function mount(root, ctx) {
     graphCanvas.textContent = "";
     const width = graphScroll.clientWidth || graphScroll.getBoundingClientRect().width;
     if (!width) {
-      // 面板还没显示（hidden）。先不排；MutationObserver 会在它出现时重排。
+      
       graphCanvas.dataset.pending = "1";
       return;
     }
@@ -279,7 +279,7 @@ export function mount(root, ctx) {
     });
     graphCanvas.append(layer);
 
-    // 节点按 (行, 列) 追加：DOM 顺序 = 视觉顺序，V9 与读屏都不会被四列打乱。
+    
     const ordered = [...placed.nodes].sort((a, b) => a.y - b.y || a.x - b.x);
     const unmatched = graph.stats.unmatched || [];
     let redUsed = false;
@@ -294,7 +294,7 @@ export function mount(root, ctx) {
       box.append(el("span", { class: "gnode-kind" }, node.kind));
       box.append(el("span", { class: "gnode-label" }, middleEllipsis(node.label, 26)));
       if (node.sub) box.append(el("span", { class: "gnode-sub" }, middleEllipsis(node.sub, 30)));
-      // 声称了、链上没有：红色只有这一个点（问题槽），其余收成灰字。
+      
       if (node.kind === "tool" && allowRed && unmatched.includes(node.id.slice("tool:".length))) {
         if (!redUsed) {
           redUsed = true;
@@ -315,7 +315,7 @@ export function mount(root, ctx) {
       graphCanvas.append(box);
     }
 
-    // 边必须落在节点的实际渲染盒子上：量 getBoundingClientRect，不用模型猜。
+    
     const canvasRect = graphCanvas.getBoundingClientRect();
     const boxes = new Map();
     for (const dom of graphCanvas.querySelectorAll(".gnode")) {
@@ -331,7 +331,7 @@ export function mount(root, ctx) {
     for (const edge of placed.edges) {
       const from = boxes.get(edge.from);
       const to = boxes.get(edge.to);
-      // 删掉端点不在可见节点里的边：说不出来处的边不画。
+      
       if (!from || !to || !(to.left > from.right)) continue;
       const x1 = from.right;
       const y1 = (from.top + from.bottom) / 2;
@@ -358,7 +358,7 @@ export function mount(root, ctx) {
       layer.append(text);
     }
 
-    // 每列截断时在列底放真实的 +N；不把 overflow 重复挂到每个节点上。
+    
     let canvasHeight = placed.height;
     for (const column of placed.columns) {
       if (!column.overflow) continue;
@@ -379,7 +379,7 @@ export function mount(root, ctx) {
     }
   }
 
-  // ---- 中下：时间线 -----------------------------------------------------
+  
 
   function renderTimeline(rows) {
     timeline.textContent = "";
@@ -412,7 +412,7 @@ export function mount(root, ctx) {
     }
   }
 
-  // ---- 右：检查器 -------------------------------------------------------
+  
 
   function card(title, meta, ...children) {
     const head = el("div", { class: "card-head" }, el("span", {}, title));
@@ -598,7 +598,7 @@ export function mount(root, ctx) {
     inspector.append(card("节点", null, el("p", { class: "empty" }, "没有这个节点的检查器")));
   }
 
-  // ---- 组装 -------------------------------------------------------------
+  
 
   function render() {
     const graph = buildGraph({
@@ -638,10 +638,10 @@ export function mount(root, ctx) {
     return found ? found.title : id;
   }
 
-  // ---- 生命周期 ---------------------------------------------------------
+  
 
-  // 面板 hidden 时 clientWidth 是 0，排不了版；等它出现再排。
-  // 用 MutationObserver 而不是 rAF：无头 --dump-dom 不驱动渲染帧。
+  
+  
   const observer = new MutationObserver(() => {
     if (!root.hidden && graphCanvas.dataset.pending === "1") {
       delete graphCanvas.dataset.pending;
@@ -656,7 +656,7 @@ export function mount(root, ctx) {
   };
   window.addEventListener("resize", onResize);
 
-  // 密度只改间距与字号，但图的节点高度用 --row-h 算，必须按新 token 重排。
+  
   let lastDensity = ctx.state.density;
   const offState = ctx.on("state", (snap) => {
     if (snap.density === lastDensity) return;

@@ -1,11 +1,5 @@
 package bash
 
-// 宿主根的最后一个出口：外部程序自己打印的文本。
-//
-// 错误走 HideHostRoot（剥根，留世界相对路径）；外部程序的 stdout/stderr
-// 走 HideHostRootText（把根换成虚拟挂载点）。后者必须是纯子串替换：编译器
-// 的路径会藏在引号、括号、file:// URL、argv 里，猜结构就会漏。
-
 import (
 	"context"
 	osexec "os/exec"
@@ -16,7 +10,6 @@ import (
 	"reassay/world"
 )
 
-// 单元层：不依赖真实磁盘，用题目里的那段 Windows 编译错误。
 func TestReplaceHostRootBackslash(t *testing.T) {
 	const (
 		root    = `C:\Users\x\proj`
@@ -26,7 +19,7 @@ func TestReplaceHostRootBackslash(t *testing.T) {
 		name  string
 		text  string
 		want  string
-		noRaw bool // 断言结果里不含宿主根的任何字符
+		noRaw bool
 	}{
 		{
 			name:  "编译错误",
@@ -96,7 +89,6 @@ func TestReplaceHostRootBackslash(t *testing.T) {
 	}
 }
 
-// 正斜杠变体：同一段文本，根写成 `C:/Users/x/proj`。
 func TestReplaceHostRootSlash(t *testing.T) {
 	const (
 		root    = `C:/Users/x/proj`
@@ -113,11 +105,9 @@ func TestReplaceHostRootSlash(t *testing.T) {
 	}
 }
 
-// 根写法里的反斜杠是 Windows 特有的；同时给出两种写法时也不能重复替换。
 func TestReplaceHostRootBothSeparators(t *testing.T) {
 	const virtual = "/alice/proj"
 	root := `C:\Users\x\proj`
-	// 同一段文本里混着两种写法。
 	text := root + `\a.go 与 C:/Users/x/proj/b.go`
 	want := "/alice/proj/a.go 与 /alice/proj/b.go"
 	out := replaceHostRoot(text, root, virtual)
@@ -126,7 +116,6 @@ func TestReplaceHostRootBothSeparators(t *testing.T) {
 	}
 }
 
-// 不含世界根的文本必须逐字不变：多一个字节都不行。
 func TestReplaceHostRootLeavesOtherTextAlone(t *testing.T) {
 	const root = `C:\Users\x\proj`
 	texts := []string{
@@ -140,8 +129,6 @@ func TestReplaceHostRootLeavesOtherTextAlone(t *testing.T) {
 	for _, text := range texts {
 		out := replaceHostRoot(text, root, "/alice/proj")
 		if text == `C:\Users\x\project-other\a.go` {
-			// 纯子串替换的已知代价：前缀相同的兄弟目录也会被当成根。这里
-			// 只要求不崩、不留下宿主根，不要求原样。
 			if strings.Contains(out, root) {
 				t.Fatalf("前缀命中的文本仍留着宿主根：%q", out)
 			}
@@ -153,7 +140,6 @@ func TestReplaceHostRootLeavesOtherTextAlone(t *testing.T) {
 	}
 }
 
-// 世界层：从真实 World 取根，换成 mount.Path()。
 func TestHideHostRootTextUsesWorldRootAndMount(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -171,7 +157,6 @@ func TestHideHostRootTextUsesWorldRootAndMount(t *testing.T) {
 		}
 	}
 
-	// 大小写变体：Windows 的路径大小写不敏感。
 	upper := strings.ToUpper(w.Root())
 	out := HideHostRootText(w, mount, upper+`\a.go`)
 	if strings.Contains(out, upper) {
@@ -193,7 +178,6 @@ func TestHideHostRootTextUsesWorldRootAndMount(t *testing.T) {
 	}
 }
 
-// 端到端：跑一个只会打印 cwd 的外部程序，断言模型可见文本里没有世界根。
 func TestExternalOutputHidesHostRoot(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -219,13 +203,10 @@ func TestExternalOutputHidesHostRoot(t *testing.T) {
 		t.Fatalf("外部程序输出泄漏了宿主根 %q：%q", w.Root(), text)
 	}
 	if !strings.Contains(text, testMount().Path()) {
-		// 环境的 cwd 写法可能被规范化成别的形式（短路径、不同盘符大小写），
-		// 那样这次运行就验证不了替换；不当成失败，但要说清楚。
 		t.Skipf("环境打印的 cwd 不是世界根的同一写法，无法验证替换：%q", text)
 	}
 }
 
-// cwdCommand 返回一个打印当前目录的程序；没有就返回 nil。
 func cwdCommand() []string {
 	if runtime.GOOS == "windows" {
 		if _, err := osexec.LookPath("cmd"); err == nil {

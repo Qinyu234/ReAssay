@@ -1,6 +1,3 @@
-// hostserver 是只读 Host API 的可执行入口，开发时用：固定端口、不弹浏览器。
-//
-// 分发给用户的是 cmd/reassay；两者共用 host.Serve 与 host.RequireLoopback。
 package main
 
 import (

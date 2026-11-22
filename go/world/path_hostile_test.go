@@ -1,9 +1,5 @@
 package world
 
-// Windows 名字空间的攻击面测试：ADS、8.3 短名、尾随空格/句点、控制字符、
-// 符号链接/目录联接、大小写碰撞。每条恶意输入都必须被拒绝；同时要有
-// “看起来可疑但合法”的名字通过，防止误杀。
-
 import (
 	"errors"
 	"io/fs"
@@ -69,22 +65,21 @@ func TestHostilePathsAreRejected(t *testing.T) {
 	}
 }
 
-// 合法但看起来可疑：`~` 在名字中间、空格不在结尾、中文、8.3 形状但不匹配。
 func TestSuspiciousButLegalPathsAreAccepted(t *testing.T) {
 	w := tempWorld(t)
 	legal := []string{
-		`notes~draft.txt`,  // ~ 后面不是数字
-		`a~1b.txt`,         // ~ 数字后面还有字母，不是 8.3 形状
-		`dir~/file.txt`,    // 段里只有 ~，没有 ~数字
-		`my file.txt`,      // 空格在中间，不在结尾
-		`space .txt`,       // 空格在扩展名前
-		`中文文件.txt`,         // 非 ASCII 合法 UTF-8
-		`文件~报告.md`,         // 中文 + 中间的 ~
-		`foo..bar`,         // 连续句点不在结尾
-		`100%~done.txt`,    // ~ 后不是数字
-		`~leading-tilde`,   // 开头的 ~ 不是 8.3 短名
-		`version~2-final`,  // 数字后面还有内容
-		`dir with space/f`, // 目录段含空格，不在结尾
+		`notes~draft.txt`,
+		`a~1b.txt`,
+		`dir~/file.txt`,
+		`my file.txt`,
+		`space .txt`,
+		`中文文件.txt`,
+		`文件~报告.md`,
+		`foo..bar`,
+		`100%~done.txt`,
+		`~leading-tilde`,
+		`version~2-final`,
+		`dir with space/f`,
 	}
 	for _, name := range legal {
 		if err := w.WriteBytes(name, []byte("ok:"+name)); err != nil {
@@ -118,7 +113,6 @@ func TestCaseMismatchIsRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 已存在路径：大小写不同必须表现为 ENOENT，而不是静默命中。
 	if _, err := w.Read("case/A.txt"); !errors.Is(err, fs.ErrNotExist) || !errors.Is(err, ErrCaseCollision) {
 		t.Fatalf("Read(case/A.txt) = %v, want ErrNotExist + ErrCaseCollision", err)
 	}
@@ -129,7 +123,6 @@ func TestCaseMismatchIsRejected(t *testing.T) {
 		t.Fatalf("ExistsFile(case/A.txt) = %v, %v; want false, nil", ok, err)
 	}
 
-	// 写/建新名字：父目录仅大小写不同必须拒绝，且不能真的造出第二个目录。
 	if err := w.WriteBytes("case/A.txt", []byte("pwn")); !errors.Is(err, ErrCaseCollision) {
 		t.Fatalf("WriteBytes(case/A.txt) = %v, want ErrCaseCollision", err)
 	}
@@ -142,7 +135,6 @@ func TestCaseMismatchIsRejected(t *testing.T) {
 	if exactEntry(t, w.Root(), "case") {
 		t.Fatal("a second directory differing only by case was created")
 	}
-	// exact 路径仍然正常。
 	if got, err := w.Read("Case/A.txt"); err != nil || got != "original" {
 		t.Fatalf("Read(Case/A.txt) = %q, %v", got, err)
 	}
@@ -157,7 +149,6 @@ func TestCaseMismatchIsRejected(t *testing.T) {
 	}
 }
 
-// caseInsensitiveFS 探测目录所在文件系统是否折叠大小写（Windows NTFS 默认是）。
 func caseInsensitiveFS(t *testing.T, root string) bool {
 	t.Helper()
 	const probe = "ReAssayCaseProbe"
@@ -206,8 +197,6 @@ func TestJunctionAndSymlinkAreRejectedEverywhere(t *testing.T) {
 	if !isLinkInfo(info) {
 		t.Fatalf("junction mode %v not recognized as a link", info.Mode())
 	}
-	// 记录实际行为：Go 1.25/Windows 上 junction 是 ModeIrregular，
-	// 不是任务描述里说的 ModeSymlink。两者都必须被拒绝。
 	if info.Mode()&os.ModeSymlink == 0 {
 		t.Logf("verified: os.Lstat(junction).Mode() = %v (ModeIrregular, not ModeSymlink)", info.Mode())
 	}
@@ -228,7 +217,6 @@ func TestJunctionAndSymlinkAreRejectedEverywhere(t *testing.T) {
 		t.Fatalf("ExistsFile through junction = %v, %v", ok, err)
 	}
 
-	// List 必须跳过链接，且不能进入它。
 	files, err := w.List()
 	if err != nil {
 		t.Fatal(err)
@@ -248,7 +236,6 @@ func TestJunctionAndSymlinkAreRejectedEverywhere(t *testing.T) {
 		}
 	}
 
-	// 状态目录本身被预置成联接：撤销的根不能在世界外。
 	stateRoot := t.TempDir()
 	stateLink := filepath.Join(stateRoot, StateDir)
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", stateLink, outside).CombinedOutput(); err != nil {
@@ -258,7 +245,6 @@ func TestJunctionAndSymlinkAreRejectedEverywhere(t *testing.T) {
 	if _, err := Open(stateRoot); !errors.Is(err, ErrEscapes) {
 		t.Fatalf("Open with junction %s = %v, want ErrEscapes", StateDir, err)
 	}
-	// hidden 子目录被预置成联接：同样拒绝。
 	hiddenRoot := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(hiddenRoot, StateDir), 0o755); err != nil {
 		t.Fatal(err)
@@ -272,7 +258,6 @@ func TestJunctionAndSymlinkAreRejectedEverywhere(t *testing.T) {
 		t.Fatalf("Open with junction %s/hidden = %v, want ErrEscapes", StateDir, err)
 	}
 
-	// 文件符号链接（若当前权限允许）走 ModeSymlink 分支：同样拒绝并跳过。
 	target := filepath.Join(outside, "secret.txt")
 	fileLink := filepath.Join(w.Root(), "file-link.txt")
 	if out, err := exec.Command("cmd", "/c", "mklink", fileLink, target).CombinedOutput(); err == nil {
@@ -294,8 +279,6 @@ func TestJunctionAndSymlinkAreRejectedEverywhere(t *testing.T) {
 	}
 }
 
-// legacyResolve 是加固前的解析算法，只用于基准对照：Lstat 逐层 + 末尾
-// EvalSymlinks，没有逐字节名字核对。
 func legacyResolve(w *World, relative string) (string, error) {
 	if relative == "" || filepath.IsAbs(relative) || hasVolume(relative) ||
 		strings.HasPrefix(relative, "/") || strings.HasPrefix(relative, `\`) {
@@ -358,8 +341,6 @@ func BenchmarkResolveCaseCheck(b *testing.B) {
 	}
 }
 
-// BenchmarkResolveColdCaseCheck 每次清掉目录名缓存，量最坏情况：
-// 每个父目录都要重新 ReadDir + 大小写核对。
 func BenchmarkResolveColdCaseCheck(b *testing.B) {
 	w := benchmarkWorld(b)
 	b.ResetTimer()
@@ -381,7 +362,6 @@ func BenchmarkResolveLegacy(b *testing.B) {
 	}
 }
 
-// BenchmarkReadDirParent 单独量出大小写核对所需的额外目录读取成本。
 func BenchmarkReadDirParent(b *testing.B) {
 	w := benchmarkWorld(b)
 	dir := filepath.Join(w.Root(), "dir", "sub")

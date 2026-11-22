@@ -30,7 +30,6 @@ func TestScriptErrorCarriesTheLine(t *testing.T) {
 	}
 }
 
-// NAME=value 前缀只在后面确实是白名单程序时才算环境变量。
 func TestExternalArgsReadsEnvPrefix(t *testing.T) {
 	tokens, err := Split(`GOCACHE=/tmp/c go vet ./...`)
 	if err != nil {
@@ -68,7 +67,6 @@ func TestParseSedScripts(t *testing.T) {
 	}
 }
 
-// `>` / `>>` 不建父目录：和真 bash 一样在父目录缺失时报错。
 func TestRedirectNeedsExistingParent(t *testing.T) {
 	for _, op := range []string{">", ">>"} {
 		w, err := world.Open(t.TempDir())
@@ -96,7 +94,6 @@ func TestRedirectNeedsExistingParent(t *testing.T) {
 	}
 }
 
-// runOne 跑一条单命令脚本，返回退出码和入链的指令对。
 func runOne(t *testing.T, w *world.World, line string) (int, []world.Pair, error) {
 	t.Helper()
 	script, err := ParseScript(line)
@@ -110,7 +107,6 @@ func runOne(t *testing.T, w *world.World, line string) (int, []world.Pair, error
 	return exit, pairs, err
 }
 
-// touch 和真 bash 一样：父目录不在就报错，不能悄悄建出 a/（目录不入链）。
 func TestTouchNeedsExistingParent(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -134,7 +130,6 @@ func TestTouchNeedsExistingParent(t *testing.T) {
 	}
 }
 
-// cp 的目标父目录不在时同样报错，不能靠 WriteBytes 悄悄建目录。
 func TestCpNeedsExistingParent(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -161,7 +156,6 @@ func TestCpNeedsExistingParent(t *testing.T) {
 	}
 }
 
-// mv 由 world.Rename 拦：目标父目录缺失时报错且不建目录。
 func TestMvNeedsExistingParent(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -188,7 +182,6 @@ func TestMvNeedsExistingParent(t *testing.T) {
 	}
 }
 
-// 父目录存在时，touch/cp/mv 三例仍然成功，别把功能一起改没了。
 func TestWriteVerbsSucceedWithExistingParent(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -217,7 +210,6 @@ func TestWriteVerbsSucceedWithExistingParent(t *testing.T) {
 	}
 }
 
-// 先 mkdir -p，再往子目录写就成功。
 func TestRedirectAfterMkdirP(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {

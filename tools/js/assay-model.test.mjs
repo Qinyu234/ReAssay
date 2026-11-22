@@ -1,9 +1,9 @@
-// assay 模型的单元测试：不碰 DOM、不碰网络，只用 node --test。
-//
-//   node --test tools/js/
-//
-// 这些是 assay 里真正会错的地方：图的边有没有出处、时间线排序、影响面的方向。
-// 渲染对不对仍然是浏览器的事（V1–V15），这里不假装能验。
+
+
+
+
+
+
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -57,10 +57,10 @@ test("buildGraph：会话→工具→记录→路径，边全都有出处", () =
   assert.ok(ids.includes("tool:call_b"));
   assert.ok(ids.includes("seq:7"));
   assert.ok(ids.includes("path:src/a.go"));
-  // 没有 call 的记录才需要 external 节点；这里所有记录都对上了。
+  
   assert.ok(!ids.includes("external"));
 
-  // tool_a → seq:7 一条；call_b 没有记录，所以 unmatched 里只有它。
+  
   assert.deepEqual(graph.stats.unmatched, ["call_b"]);
   assert.equal(graph.stats.records, 1);
   assert.equal(graph.stats.paths, 1);
@@ -107,7 +107,7 @@ test("layout 是纯函数，且四列从左到右", () => {
   assert.ok(once.height > 0);
   assert.ok(once.edges.every((edge) => edge.d.startsWith("M")));
 
-  // 每条边从源节点右边缘到目标节点左边缘；端点不能悬空。
+  
   const byId = new Map(once.nodes.map((node) => [node.id, node]));
   for (const edge of once.edges) {
     const from = byId.get(edge.from);

@@ -1,15 +1,5 @@
 package world
 
-// 哈希链与 rm 前像校验和的测试。
-//
-// 防护边界（先写在前面，免得把「通过」误读成「安全」）：
-//   - 哈希链是**无密钥**的。能改 chain.jsonl 的人也能把整条链的 Hash/Prev
-//     重算一遍，Verify 会通过。它挡的是「随手改一个字节」和传输/磁盘损坏，
-//     不是有意的整链伪造。要挡伪造，哈希必须在进程外被签名或钉住。
-//   - 截断尾部得到的是另一条同样自洽的链。Verify 通过是**预期行为**，
-//     因为截断和「合法撤销后的链」在文件形状上无法区分。要发现截断，
-//     必须把 HeadHash 存在链文件之外再比对。
-
 import (
 	"bytes"
 	"crypto/sha256"
@@ -22,7 +12,6 @@ import (
 	"time"
 )
 
-// rewriteChain 把 records 原样写回链文件（测试里模拟外部篡改）。
 func rewriteChain(t *testing.T, chain *Chain, records []Record) {
 	t.Helper()
 	var buffer strings.Builder
@@ -39,7 +28,6 @@ func rewriteChain(t *testing.T, chain *Chain, records []Record) {
 	}
 }
 
-// chainRawLines 读原始行，用来做截断/交换/删行。
 func chainRawLines(t *testing.T, chain *Chain) []string {
 	t.Helper()
 	raw, err := os.ReadFile(chain.Path())
@@ -64,7 +52,6 @@ func writeChainRaw(t *testing.T, chain *Chain, lines []string) {
 	}
 }
 
-// 正常追加 3 条：Hash/Prev 串成一条链，Verify 通过，链头拿得到。
 func TestVerifyAcceptsThreeAppends(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -111,12 +98,6 @@ func TestVerifyAcceptsThreeAppends(t *testing.T) {
 	}
 }
 
-// 截断尾部 → Verify **通过**。这是接受的，不是漏测：
-//
-// 撤销本来就是从尾巴开始，撤 2 条会追加一条 KindUndo 记录；而「直接截掉
-// 后 2 行」得到的是一条更短但每一条都自洽的链。两者在 chain.jsonl 里无法
-// 区分——除非链头被记在文件之外。所以当前实现明确接受截断，防护交给
-// HeadHash + 外部钉子（例如会话日志里的 head）。
 func TestVerifyAcceptsTailTruncation(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -136,8 +117,6 @@ func TestVerifyAcceptsTailTruncation(t *testing.T) {
 	writeChainRaw(t, chain, lines[:2])
 
 	if err := chain.Verify(); err != nil {
-		// 这里失败说明实现把「更短的自洽前缀」误判成了损坏；
-		// 但注意：这并不代表截断被防住了，只代表实现更严格。
 		t.Fatalf("truncated prefix should still be a valid chain: %v", err)
 	}
 	newHead, ok, err := chain.HeadHash()
@@ -148,7 +127,6 @@ func TestVerifyAcceptsTailTruncation(t *testing.T) {
 		t.Fatal("truncation did not change the head hash; test setup is wrong")
 	}
 
-	// 全部截光也是一条合法（空）链。
 	writeChainRaw(t, chain, nil)
 	if err := chain.Verify(); err != nil {
 		t.Fatalf("empty chain: %v", err)
@@ -158,7 +136,6 @@ func TestVerifyAcceptsTailTruncation(t *testing.T) {
 	}
 }
 
-// 改写某条记录的 Inverse.Content → Verify 失败（摘要对不上）。
 func TestVerifyRejectsInverseRewrite(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -200,7 +177,6 @@ func TestVerifyRejectsInverseRewrite(t *testing.T) {
 	}
 }
 
-// 交换两条记录 → Verify 失败（Seq 与 Prev 都会对不上）。
 func TestVerifyRejectsSwappedRecords(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -220,7 +196,6 @@ func TestVerifyRejectsSwappedRecords(t *testing.T) {
 	}
 }
 
-// 删掉中间一条 → Verify 失败（Seq 出现空洞、后续 Prev 也断）。
 func TestVerifyRejectsDeletedMiddleRecord(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -239,8 +214,6 @@ func TestVerifyRejectsDeletedMiddleRecord(t *testing.T) {
 	}
 }
 
-// 只改 Hash 字段（不重算）→ Verify 失败：Hash 不参与自己的摘要，
-// 改了它只会让「记录值」与「重算值」分家。
 func TestVerifyRejectsEditedHashField(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -261,8 +234,6 @@ func TestVerifyRejectsEditedHashField(t *testing.T) {
 	}
 }
 
-// rm 的逆元带着隐藏前像的摘要；hidden 里的字节被换掉时，撤销必须拒绝，
-// 且一个字节都不许写进世界。
 func TestRmUndoRejectsTamperedHiddenPreImage(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -294,8 +265,6 @@ func TestRmUndoRejectsTamperedHiddenPreImage(t *testing.T) {
 		t.Fatalf("undo error = %v, want ErrHiddenDigestMismatch", err)
 	}
 
-	// 不许写入：文件仍然不可见，hidden 里仍是攻击者的字节，链上也没有
-	// 多出一条 undo 记录。
 	if exists, _ := w.ExistsFile("a.txt"); exists {
 		t.Fatal("rm_undo wrote the discarded bytes back into the world")
 	}
@@ -311,7 +280,6 @@ func TestRmUndoRejectsTamperedHiddenPreImage(t *testing.T) {
 	}
 }
 
-// 摘要对得上时撤销照常工作。
 func TestRmUndoRestoresMatchingPreImage(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -343,7 +311,6 @@ func TestRmUndoRestoresMatchingPreImage(t *testing.T) {
 	}
 }
 
-// 迁移方案 (A)：旧格式（没有 Hash）的链整体拒绝，且 Append 不会改写它。
 func TestLegacyChainWithoutHashesIsRejected(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -383,8 +350,6 @@ func TestLegacyChainWithoutHashesIsRejected(t *testing.T) {
 	}
 }
 
-// 摘要输入必须覆盖 Record 的每一个字段（Hash 自己除外）。以后给 Record
-// 加字段却忘了加进 recordDigestInput，这个测试会红。
 func TestDigestInputCoversEveryRecordField(t *testing.T) {
 	record := Record{
 		Seq:   7,
@@ -442,9 +407,6 @@ func TestDigestInputCoversEveryRecordField(t *testing.T) {
 	}
 }
 
-// 这个测试不是在要求「伪造应当通过」，而是把已知边界钉在测试里：
-// 哈希链没有密钥，能改文件的人可以把所有 Hash/Prev 重算一遍，Verify
-// 看不出区别。防护必须来自链外的签名或钉子，不能指望 Verify。
 func TestUnkeyedChainCanBeRecomputedByAttacker(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())

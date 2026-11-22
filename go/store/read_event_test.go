@@ -1,8 +1,5 @@
 package store
 
-// 读事件是会话的观察：要能原样回读，只被 Reads() 收，和消息事件的 seq
-// 交错时仍然严格递增。
-
 import (
 	"reflect"
 	"testing"
@@ -27,7 +24,6 @@ func TestReadEventsRoundTrip(t *testing.T) {
 		Event{Type: "message", Dir: "in", Role: "assistant", ToolCalls: []ToolCall{{ID: "c1", Name: "bash"}}},
 		Event{Type: "read", Dir: "out", Read: &first},
 		Event{Type: "message", Dir: "out", Role: "tool", ToolCallID: "c1", Content: "ok"},
-		// 同一路径、同一摘要在一次调用里读两次：读是事件，不是状态，两条都留。
 		Event{Type: "read", Dir: "out", Read: &second},
 		Event{Type: "message", Dir: "in", Role: "assistant", Content: "完"},
 	); err != nil {

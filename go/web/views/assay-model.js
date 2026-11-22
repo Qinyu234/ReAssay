@@ -1,11 +1,11 @@
-// assay 的纯模型：把 /api/chain 与 /api/sessions/{id} 摊成图、时间线、
-// 影响面。这里不碰 DOM、不碰 fetch —— 可以脱离浏览器用 node --test 验。
-//
-// 一条硬规矩：图上的每条边都必须能说出「它来自链上的哪几条记录 / 会话里的
-// 哪几条事件」。说不出来的边不画（见 core/UI.md §0.1）。
 
-const COLUMNS = 4; // session → tool → chain → path
-// 列间留出 12% 的空隙，边才画得开；列宽仍是图内部的，不改三栏布局。
+
+
+
+
+
+const COLUMNS = 4; 
+
 const EDGE_FRACTIONS = [0.0, 0.28, 0.56, 0.84];
 const EDGE_WIDTH_FRACTION = 0.16;
 const ROW_GAP = 16;
@@ -14,7 +14,7 @@ const MAX_PER_COLUMN = 12;
 const DEFAULT_ROW_HEIGHT = 24;
 const NODE_HEIGHT_EXTRA = 16;
 
-// pathsOf 取一条记录触及的所有世界路径（forward 与 inverse 都算：撤销也动它）。
+
 export function pathsOf(record) {
   const out = [];
   for (const pair of record.pairs || []) {
@@ -28,7 +28,7 @@ export function pathsOf(record) {
   return out;
 }
 
-// opsOf 是一条记录对某个路径做的动作（按种类去重，用于展示）。
+
 export function opsOf(record, path) {
   const out = [];
   for (const pair of record.pairs || []) {
@@ -40,8 +40,8 @@ export function opsOf(record, path) {
   return out;
 }
 
-// opCountOf 是「这条记录在这个路径上做了几次动作」。
-// 与 opsOf 不同：不去重——两次 splice 是两条边，图上的 ×N 必须是真的。
+
+
 export function opCountOf(record, path) {
   let count = 0;
   for (const pair of record.pairs || []) {
@@ -51,12 +51,12 @@ export function opCountOf(record, path) {
   return count || 1;
 }
 
-// callIDOf 从一个 tool 结果事件里取 call id（会话事件用的是 tool_call_id）。
+
 function callIDOf(event) {
   return event.tool_call_id || (event.data && event.data.tool_call_id) || "";
 }
 
-// eventTime 把会话事件与链记录的时间统一成毫秒。链记录的 at 是 RFC3339。
+
 export function eventTime(value) {
   if (typeof value === "number") return value;
   if (!value) return 0;
@@ -64,20 +64,20 @@ export function eventTime(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-// matchesCall 判断一条链记录是不是某次工具调用写下的。
-// 会话侧给的是 tool_call_id，链侧是 call；两者相等才算对上。
+
+
 export function matchesCall(record, callId) {
   return Boolean(record && callId) && record.call === callId;
 }
 
-// buildGraph 造「执行图」：session → tool → chain → path。
-//
-// 节点与边全部有出处：
-//   session→tool   会话里 assistant 消息带的 tool_calls
-//   tool→chain     记录.call === tool_call_id
-//   chain→path     记录的 forward/inverse 里的路径
-// external→chain   没有 call 的记录（补账、裸外部程序）挂到一个 external 节点，
-//                  否则它们会凭空消失，图就在撒谎
+
+
+
+
+
+
+
+
 export function buildGraph({ session, events = [], records = [] }) {
   const nodes = [];
   const edges = [];
@@ -106,7 +106,7 @@ export function buildGraph({ session, events = [], records = [] }) {
     sub: `${events.length} 事件`,
   });
 
-  // 1. 会话里的每个 tool call 是一个节点；同一 call 的多次出现合并。
+  
   const callOrder = [];
   for (const event of events) {
     for (const call of event.tool_calls || []) {
@@ -125,7 +125,7 @@ export function buildGraph({ session, events = [], records = [] }) {
     }
   }
 
-  // 2. 结果事件挂回对应的 tool 节点（参数在 call 上，结果在 result 上）。
+  
   const results = new Map();
   for (const event of events) {
     const id = callIDOf(event);
@@ -134,7 +134,7 @@ export function buildGraph({ session, events = [], records = [] }) {
     results.get(id).push(event);
   }
 
-  // 3. 记录分两类：能对上 call 的，与对不上的（补账 / 外部程序 / 手工撤销）。
+  
   const external = add({
     id: "external",
     kind: "external",
@@ -160,7 +160,7 @@ export function buildGraph({ session, events = [], records = [] }) {
     link(owner, node.id, callId ? "写下" : "补记");
   }
 
-  // 4. 路径节点；边上的数字是这条记录在这个路径上做了几个动作。
+  
   for (const record of recordNodes) {
     for (const path of pathsOf(record)) {
       const node = add({
@@ -176,7 +176,7 @@ export function buildGraph({ session, events = [], records = [] }) {
     }
   }
 
-  // 对不上链的 tool：图上要能看出来（声称了、没有记录）。
+  
   const unmatchedCalls = callOrder.filter(
     (id) => !records.some((record) => matchesCall(record, id)),
   );
@@ -204,10 +204,10 @@ export function buildGraph({ session, events = [], records = [] }) {
   };
 }
 
-// layout 把节点摆成四列。纯函数：给同样的输入永远得到同样的坐标。
-//
-// rowHeight 来自密度 token（--row-h），节点高度 = rowHeight + 16；行距也是
-// 节点高度 + 16，所以三档密度只改间距与字号，不改列。
+
+
+
+
 export function layout(graph, width, options = {}) {
   const safeWidth = Math.max(360, Number(width) || 0);
   const rowHeight = Number.isFinite(Number(options.rowHeight))
@@ -248,7 +248,7 @@ export function layout(graph, width, options = {}) {
   for (const edge of graph.edges) {
     const from = byId.get(edge.from);
     const to = byId.get(edge.to);
-    // 端点不在已放置节点里就不画：说不出来处的边不画。
+    
     if (!from || !to) continue;
     const x1 = from.x + from.w;
     const y1 = from.y + from.h / 2;
@@ -267,10 +267,10 @@ export function layout(graph, width, options = {}) {
   return { nodes: placed, edges: paths, columns, width: safeWidth, height };
 }
 
-// mergeTimeline 把会话事件与链记录并成一条按时间排的线。
-//
-// 两类东西的「时间」不同源（会话是写入时刻，链是 append 时刻），但都在同一
-// 台机器上；这里不假装它们能精确排序，只按数值排，并在行上标出来源。
+
+
+
+
 export function mergeTimeline({ events = [], records = [] }, limit = 160) {
   const rows = [];
   for (const event of events) {
@@ -299,7 +299,7 @@ export function mergeTimeline({ events = [], records = [] }, limit = 160) {
   return rows.slice(-limit);
 }
 
-// eventSource 是四来源里的三个（链记录那边固定是「实际」）。
+
 export function eventSource(event) {
   if (event.role === "user") return "user";
   if (event.type === "tool" || event.role === "tool") return "actual";
@@ -324,10 +324,10 @@ function eventDetail(event) {
   return text.slice(0, 120);
 }
 
-// impactOf 回答「这个节点影响什么、被什么影响」。
-//
-// 只沿真实数据走：记录 → 路径 → 之后/之前触及这些路径的记录。
-// 不猜「语义影响」，那是另一码事（需要引用图，现在没有）。
+
+
+
+
 export function impactOf(selection, { records = [], events = [] } = {}) {
   const empty = { paths: [], earlier: [], later: [], calls: [], events: [] };
   if (!selection) return empty;
@@ -394,7 +394,7 @@ export function impactOf(selection, { records = [], events = [] } = {}) {
   return empty;
 }
 
-// shortKind 把记录压成一个词。撤销记录优先（它才是「这条记录干了什么」）。
+
 export function shortKind(record) {
   if (record.kind === "undo") {
     return (record.pairs || []).length ? "撤销" : "撤销";

@@ -18,7 +18,6 @@ func appendWrite(t *testing.T, w *World, chain *Chain, path, content, group stri
 	return record
 }
 
-// 空链 Head 是 0；有记录返回尾号。
 func TestHead(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -35,7 +34,6 @@ func TestHead(t *testing.T) {
 	}
 }
 
-// 空链没有 Tail；普通写 kind 留空；撤销那条 kind 是 undo。
 func TestTailSeesUndoKind(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -59,7 +57,6 @@ func TestTailSeesUndoKind(t *testing.T) {
 	}
 }
 
-// 尾部那一组能整组撤；撤完链尾又成了前一组。
 func TestUndoGroupAtTail(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -84,7 +81,6 @@ func TestUndoGroupAtTail(t *testing.T) {
 		t.Fatal("g1 的文件不该被动")
 	}
 
-	// 撤销自己也是一条新记录，所以下一组重新成为链尾。
 	appendWrite(t, w, chain, "c.txt", "c2", "g3")
 	appendWrite(t, w, chain, "d.txt", "d", "g3")
 	count, err = chain.UndoGroup(w, "g3")
@@ -104,7 +100,6 @@ func TestUndoGroupAtTail(t *testing.T) {
 	}
 }
 
-// 不是链尾的组不能只撤它。
 func TestUndoGroupRefusesNonTail(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())

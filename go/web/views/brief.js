@@ -1,7 +1,7 @@
-// brief 视图：左会话列表、中消息流、右工具事件检查器。
-//
-// 所有数字都来自 /api/sessions 或 /api/chain；没有接口的东西只留灰色
-// 「未接线」。切换会话只切 hidden，不重建列表，也不动中栏滚动位置。
+
+
+
+
 
 import { el, middleEllipsis } from "../dom.js";
 
@@ -56,7 +56,7 @@ function absoluteTime(ms) {
   )}:${pad2(date.getMinutes())}`;
 }
 
-// 相对时间：刚刚 / N 分钟 / N 小时 / N 天；超过 7 天给 MM-DD HH:mm。
+
 function relativeTime(ms) {
   if (!Number.isFinite(ms) || ms <= 0) return "—";
   const delta = Math.max(0, Date.now() - ms);
@@ -196,9 +196,9 @@ function indexCalls(events) {
   return calls;
 }
 
-// 查询串里可选 tool=<call_id>，让截图脚本能直接落在某个工具事件上。
-// 应用骨架会重写 hash 里的状态，所以这个键只放在 search 里；它只作为本视图的
-// 初始选区，不参与 URL 状态同步。
+
+
+
 function initialToolSelection() {
   const query = new URLSearchParams(window.location.search).get("tool");
   if (query) return query;
@@ -230,7 +230,7 @@ export function mount(root, ctx) {
 
   const cache = new Map();
 
-  // --- 左：会话列表 -------------------------------------------------------
+  
 
   const sessionCount = el("span", { class: "pane-sub" }, "…");
   const sessionList = el("div", {
@@ -250,7 +250,7 @@ export function mount(root, ctx) {
     sessionList,
   );
 
-  // --- 中：消息流 + 输入框 -------------------------------------------------
+  
 
   const streamTitle = el("span", { class: "brief-stream-title" }, "—");
   const streamCount = el("span", { class: "pane-sub" }, "");
@@ -284,7 +284,7 @@ export function mount(root, ctx) {
     el("div", { class: "brief-askbar" }, ask),
   );
 
-  // --- 右：检查器 ---------------------------------------------------------
+  
 
   const inspectorSub = el("span", { class: "pane-sub" }, "—");
   const inspectorScroll = el("div", { class: "inspector-scroll" });
@@ -302,7 +302,7 @@ export function mount(root, ctx) {
 
   root.append(left, center, right);
 
-  // --- 会话列表 -----------------------------------------------------------
+  
 
   function sessionEntry(id) {
     if (!cache.has(id)) {
@@ -422,7 +422,7 @@ export function mount(root, ctx) {
     }
   }
 
-  // --- 中：消息流 ---------------------------------------------------------
+  
 
   function ensureSessionLoaded(id) {
     const entry = sessionEntry(id);
@@ -723,7 +723,7 @@ export function mount(root, ctx) {
     clearNumber(streamCount);
   }
 
-  // --- 链与对账 -----------------------------------------------------------
+  
 
   function setChain(records) {
     chain = Array.isArray(records) ? records.filter((record) => record && record.call) : [];
@@ -779,7 +779,7 @@ export function mount(root, ctx) {
     chainTimer = setTimeout(() => loadChain(), 80);
   }
 
-  // --- 右：检查器 ---------------------------------------------------------
+  
 
   function findSelectedCall(entry) {
     if (!entry || !entry.calls || !selectedTool) return null;
@@ -935,7 +935,7 @@ export function mount(root, ctx) {
     const result = info.result || null;
     const record = findChainRecord(call.id, result);
 
-    // 1. 工具名 + call_id。
+    
     inspectorScroll.append(
       el(
         "section",
@@ -959,7 +959,7 @@ export function mount(root, ctx) {
       ),
     );
 
-    // 2. 参数：合法 JSON 格式化；默认只展开前 6 行。
+    
     const args = prettyJSON(call.arguments);
     const argLines = splitLines(args.text);
     const argCard = el(
@@ -1000,16 +1000,16 @@ export function mount(root, ctx) {
     }
     inspectorScroll.append(argCard);
 
-    // 3. 结果：默认折叠；首行作为摘要。
+    
     inspectorScroll.append(renderResultCard(result));
 
-    // 4. 对账：这是 §⑤ 的核心。
+    
     inspectorScroll.append(renderReconcileCard(call, result));
 
-    // 5. 可逆性五项。
+    
     inspectorScroll.append(renderReversibility(record));
 
-    // 6. 多路径时列出全部路径。
+    
     if (record) {
       const paths = recordPaths(record);
       if (paths.length > 1) {
@@ -1201,7 +1201,7 @@ export function mount(root, ctx) {
     );
   }
 
-  // --- 订阅与生命周期 -----------------------------------------------------
+  
 
   const offState = ctx.on("state", () => {
     const state = ctx.state;
@@ -1234,7 +1234,7 @@ export function mount(root, ctx) {
       renderInspector();
       return;
     }
-    // 模式切换只切 hidden，不重建中栏，也不动滚动位置。
+    
   });
 
   function updateToolSelection() {
@@ -1246,7 +1246,7 @@ export function mount(root, ctx) {
     }
   }
 
-  // 列表内 ↑↓ 移动焦点；Enter 由 button 自己触发；Esc 清选区。
+  
   sessionList.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const rows = [...sessionList.querySelectorAll(".session-row")];
@@ -1283,7 +1283,7 @@ export function mount(root, ctx) {
       }
       if (event.type === "chain/record" && event.data) {
         mergeRecord(event.data);
-        // SSE 只更新右栏对账结果：不碰中栏的滚动位置与焦点，也不重建列表。
+        
         renderInspector();
       }
     },

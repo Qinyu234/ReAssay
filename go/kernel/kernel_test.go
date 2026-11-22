@@ -1,8 +1,5 @@
 package kernel
 
-// 这一组测试盯四件事：记录带归因和逻辑戳、组内失败要整组回滚、
-// 受控保存的 409 语义、以及跨进程互斥真的成立。
-
 import (
 	"errors"
 	"fmt"
@@ -62,7 +59,6 @@ func TestApplyWritesAttributedRecord(t *testing.T) {
 	}
 }
 
-// 第二条指令越界 → 整组回滚，世界一个字节都不变，链上不留记录，也不留记号。
 func TestApplyRollsBackWholeGroup(t *testing.T) {
 	k := openK(t)
 	ops := []world.Op{
@@ -102,18 +98,15 @@ func TestWriteFileConflict(t *testing.T) {
 	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("v1"), ""); err != nil {
 		t.Fatalf("首次保存：%v", err)
 	}
-	// 再用空 base 保存：文件已经存在，必须冲突。
 	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("v2"), ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("已存在的文件配空 base 应当冲突，得到 %v", err)
 	}
-	// 用过期的 base：必须冲突。
 	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("v2"), Digest([]byte("stale"))); !errors.Is(err, ErrConflict) {
 		t.Fatalf("过期 base 应当冲突，得到 %v", err)
 	}
 	if got := mustRead(t, k, "a.txt"); got != "v1" {
 		t.Fatalf("冲突之后内容被改了：%q", got)
 	}
-	// 用正确的 base：成功。
 	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("v2"), Digest([]byte("v1"))); err != nil {
 		t.Fatalf("正确 base 应当成功：%v", err)
 	}
@@ -126,7 +119,6 @@ func TestWriteFileConflict(t *testing.T) {
 	}
 }
 
-// 保存要落成最小差异，不是整文件重写——否则「谁改了这一行」就查不出来了。
 func TestWriteFileUsesMinimalSplice(t *testing.T) {
 	k := openK(t)
 	base := []byte("hello world\n")
@@ -150,7 +142,6 @@ func TestWriteFileUsesMinimalSplice(t *testing.T) {
 	}
 }
 
-// 内容没变就不该产生记录：链是证据，不是日志流水。
 func TestWriteFileNoOpProducesNoRecord(t *testing.T) {
 	k := openK(t)
 	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("same"), ""); err != nil {
@@ -168,7 +159,6 @@ func TestWriteFileNoOpProducesNoRecord(t *testing.T) {
 	}
 }
 
-// 两次写入的戳必须严格递增：跨设备比较靠它。
 func TestStampsIncrease(t *testing.T) {
 	k := openK(t)
 	first, err := k.Apply(Meta{Actor: ActorModel}, []world.Op{{Kind: world.KindRedirect, Path: "a.txt", Content: []byte("1")}})
@@ -192,7 +182,6 @@ func TestStampsIncrease(t *testing.T) {
 	}
 }
 
-// 节点标识必须跨打开稳定（换进程不能换身份），否则跨设备比较会乱。
 func TestNodeIDIsStable(t *testing.T) {
 	root := t.TempDir()
 	first, err := Open(root)
@@ -227,7 +216,6 @@ func mustStamp(t *testing.T, k *K) string {
 	return k.clock.Last().String()
 }
 
-// 跨进程互斥：父进程持锁时，子进程必须拿不到。
 func TestLockIsHeldAcrossProcesses(t *testing.T) {
 	if os.Getenv("KERNEL_LOCK_HELPER") != "" {
 		t.Skip("这是子进程里的辅助测试")
@@ -250,7 +238,6 @@ func TestLockIsHeldAcrossProcesses(t *testing.T) {
 	}
 }
 
-// TestLockHelper 是子进程里的那一半：拿不到锁就打 LOCKED 退出。
 func TestLockHelper(t *testing.T) {
 	if os.Getenv("KERNEL_LOCK_HELPER") == "" {
 		t.Skip("只在 TestLockIsHeldAcrossProcesses 起的子进程里跑")

@@ -1,8 +1,5 @@
 package host
 
-// 这里测的是 HTTP 层的契约，不是 world/chain 自己的语义：状态码、JSON 形状、
-// 路径参数原样交给 world、SSE 真能流出 chain/record。全部用 httptest，不占端口。
-
 import (
 	"bufio"
 	"bytes"
@@ -21,8 +18,6 @@ import (
 	"reassay/world"
 )
 
-// newTestServer 起一个临时世界 + 临时会话库。会话库放在世界之外，
-// 免得测试自己造出来的库文件混进 /api/files 的结果。
 func newTestServer(t *testing.T) (*Server, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -39,7 +34,6 @@ func newTestServer(t *testing.T) (*Server, string) {
 	return server, root
 }
 
-// get 发一个 GET 并返回 recorder。不走网络，够测普通 JSON 端点。
 func get(t *testing.T, handler http.Handler, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -54,7 +48,6 @@ func decodeJSON(t *testing.T, rec *httptest.ResponseRecorder, into any) {
 	}
 }
 
-// TestSessionDetail 覆盖 /api/sessions/{id}：事件原样给出、不存在 404。
 func TestSessionDetail(t *testing.T) {
 	server, root := newTestServer(t)
 	session, err := server.store.Resume(root, "prov", "model-a")
@@ -83,7 +76,6 @@ func TestSessionDetail(t *testing.T) {
 	if len(detail.Events) != 2 {
 		t.Fatalf("事件数 = %d，想要 2", len(detail.Events))
 	}
-	// 工具事件必须原样带出 tool_call_id 与 fs_seq：界面靠它们去链里找记录。
 	if got := detail.Events[1]; got.ToolCallID != "call_1" || got.FsSeq != 7 {
 		t.Errorf("工具事件 = %+v", got)
 	}
@@ -94,7 +86,6 @@ func TestSessionDetail(t *testing.T) {
 	}
 }
 
-// TestWorkspace 覆盖 /api/workspace 的空链、追加后链头、崩溃记号。
 func TestWorkspace(t *testing.T) {
 	server, _ := newTestServer(t)
 
@@ -141,7 +132,6 @@ func TestWorkspace(t *testing.T) {
 	}
 }
 
-// TestSessions 覆盖 /api/sessions 的形状与按 time 降序。
 func TestSessions(t *testing.T) {
 	server, root := newTestServer(t)
 
@@ -185,7 +175,6 @@ func TestSessions(t *testing.T) {
 	}
 }
 
-// TestChainEndpoints 覆盖分页、before 排他上界、单条记录与不存在的 seq。
 func TestChainEndpoints(t *testing.T) {
 	server, _ := newTestServer(t)
 	for i := 1; i <= 3; i++ {
@@ -206,7 +195,6 @@ func TestChainEndpoints(t *testing.T) {
 		}
 	}
 
-	// limit 是截尾：先给最近的。
 	rec = get(t, server.Handler(), "/api/chain?limit=2")
 	var limited chainResponse
 	decodeJSON(t, rec, &limited)
@@ -214,7 +202,6 @@ func TestChainEndpoints(t *testing.T) {
 		t.Errorf("limit=2 = %+v", limited.Records)
 	}
 
-	// before 是排他的：before=2 只给 seq 1。
 	rec = get(t, server.Handler(), "/api/chain?before=2")
 	var older chainResponse
 	decodeJSON(t, rec, &older)
@@ -243,8 +230,6 @@ func TestChainEndpoints(t *testing.T) {
 	}
 }
 
-// TestChainLimitClamped 覆盖 limit=9999 被夹到 500。
-// 直接塞 505 条：链的追加本来就要重读整条链，这里顺带证明分页是按尾取。
 func TestChainLimitClamped(t *testing.T) {
 	server, _ := newTestServer(t)
 	const total = 505
@@ -271,7 +256,6 @@ func TestChainLimitClamped(t *testing.T) {
 	}
 }
 
-// TestFiles 覆盖 /api/files 的排序、目录标记、点文件不可见与缺省路径。
 func TestFiles(t *testing.T) {
 	server, root := newTestServer(t)
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a"), 0o644); err != nil {
@@ -283,7 +267,6 @@ func TestFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "dir", "b.txt"), []byte("b"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// 点开头的不属于世界。
 	if err := os.WriteFile(filepath.Join(root, ".hidden"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +295,6 @@ func TestFiles(t *testing.T) {
 	}
 }
 
-// TestFile 覆盖 /api/file 的正常读取、404、以及读目录被拒。
 func TestFile(t *testing.T) {
 	server, root := newTestServer(t)
 	const text = "hello 世界\n"
@@ -347,7 +329,6 @@ func TestFile(t *testing.T) {
 	}
 }
 
-// TestFileTruncated 覆盖超过 512 KiB 的截断。
 func TestFileTruncated(t *testing.T) {
 	server, root := newTestServer(t)
 	body := strings.Repeat("a", maxFileBytes+7)
@@ -369,8 +350,6 @@ func TestFileTruncated(t *testing.T) {
 	}
 }
 
-// TestTraversalRejected 覆盖路径穿越：world 拒绝，HTTP 层只回 400，
-// 且响应里不能出现宿主路径（根目录或穿越目标目录都不行）。
 func TestTraversalRejected(t *testing.T) {
 	server, root := newTestServer(t)
 	outside := t.TempDir()
@@ -403,7 +382,6 @@ func TestTraversalRejected(t *testing.T) {
 	}
 }
 
-// TestMethodNotAllowed 覆盖方法不对一律 405。
 func TestMethodNotAllowed(t *testing.T) {
 	server, _ := newTestServer(t)
 	cases := []struct{ method, target string }{
@@ -421,7 +399,6 @@ func TestMethodNotAllowed(t *testing.T) {
 	}
 }
 
-// TestOpenRejectsTamperedChain 覆盖 Open 的链校验：链被改过就拒绝启动。
 func TestOpenRejectsTamperedChain(t *testing.T) {
 	root := t.TempDir()
 	w, err := world.Open(root)
@@ -453,8 +430,6 @@ func TestOpenRejectsTamperedChain(t *testing.T) {
 	}
 }
 
-// TestSSE 用带超时的 context 读至少两条 chain/record：
-// 先连上 SSE，再写两条链记录，事件应由轮询 tailer 推过来。
 func TestSSE(t *testing.T) {
 	server, _ := newTestServer(t)
 	httpServer := httptest.NewServer(server.Handler())
@@ -530,7 +505,6 @@ func TestSSE(t *testing.T) {
 	}
 }
 
-// TestHubWindowAndGap 覆盖事件窗口：只留最近 512 条，after 太旧先算缺口。
 func TestHubWindowAndGap(t *testing.T) {
 	h := newHub()
 	for i := 0; i < eventWindow+1; i++ {
@@ -549,7 +523,6 @@ func TestHubWindowAndGap(t *testing.T) {
 		t.Errorf("backlog 首条事件 seq = %d，想要 2", sub.backlog[0].Seq)
 	}
 
-	// after 正好落在窗口最老的那条上：没有缺口，只补它之后的。
 	fresh := h.subscribe(2)
 	defer h.unsubscribe(fresh.ch)
 	if fresh.gap != 0 {
@@ -560,7 +533,6 @@ func TestHubWindowAndGap(t *testing.T) {
 	}
 }
 
-// TestHubSlowSubscriberDropped 覆盖慢客户端：channel 满就断开，不阻塞发布者。
 func TestHubSlowSubscriberDropped(t *testing.T) {
 	h := newHub()
 	sub := h.subscribe(0)
@@ -575,13 +547,10 @@ func TestHubSlowSubscriberDropped(t *testing.T) {
 	if count != subscriberBuffer {
 		t.Errorf("断开前收到 %d 条，想要 %d", count, subscriberBuffer)
 	}
-	// 已被摘掉的订阅者不应再让 publish panic。
 	h.publish(world.Record{Seq: 999, At: time.UnixMilli(1000)})
 	h.close()
 }
 
-// TestEmbeddedIndexAndAPIFallback 覆盖默认静态接线：/ 由 go/web 的内嵌
-// 界面服务，未知的 /api/* 仍然是 JSON 404，不会落进静态目录。
 func TestEmbeddedIndexAndAPIFallback(t *testing.T) {
 	server, _ := newTestServer(t)
 	handler := server.Handler()

@@ -1,9 +1,5 @@
 package bash
 
-// 世界之外的效果：观察点、描述构造、以及「观察失败不许拖垮用户的命令」。
-//
-// 这些测试不联网：curl 只测描述构造（effectFor），不真的发请求。
-
 import (
 	"context"
 	osexec "os/exec"
@@ -13,7 +9,6 @@ import (
 	"reassay/world"
 )
 
-// requireGit 在没有 git 的机器上跳过：效果观察依赖它，但这不该让别的测试红。
 func requireGit(t *testing.T) {
 	t.Helper()
 	if _, err := osexec.LookPath("git"); err != nil {
@@ -21,8 +16,6 @@ func requireGit(t *testing.T) {
 	}
 }
 
-// runGit 在测试里直接跑 git（建仓库、提交），不走 runExternal：这些是布置，
-// 不是被测的记账路径。
 func runGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := osexec.Command("git", append([]string{"-C", dir}, args...)...)
@@ -34,7 +27,6 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(output))
 }
 
-// initRepo 建一个有第一个提交的仓库，返回第一个提交的 HEAD。
 func initRepo(t *testing.T, w *world.World) string {
 	t.Helper()
 	dir := w.Root()
@@ -48,8 +40,6 @@ func initRepo(t *testing.T, w *world.World) string {
 	return runGit(t, dir, "rev-parse", "HEAD")
 }
 
-// TestEffectIsRecorded 一次真的 git 提交 → 恰好一条 tier 1 效果记录，
-// Before 是旧 HEAD，补偿里写着 reset --hard。
 func TestEffectIsRecorded(t *testing.T) {
 	requireGit(t)
 	w, err := world.Open(t.TempDir())
@@ -58,7 +48,6 @@ func TestEffectIsRecorded(t *testing.T) {
 	}
 	oldHead := initRepo(t, w)
 
-	// 第二个改动先在工作区里、并已 stage：这次只测 commit，不测 add。
 	if err := w.WriteBytes("b.txt", []byte("two\n")); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +92,6 @@ func TestEffectIsRecorded(t *testing.T) {
 	}
 }
 
-// TestGitStatusRecordsNoEffect 只读的 git status 不产生任何效果记录。
 func TestGitStatusRecordsNoEffect(t *testing.T) {
 	requireGit(t)
 	w, err := world.Open(t.TempDir())
@@ -125,7 +113,6 @@ func TestGitStatusRecordsNoEffect(t *testing.T) {
 	}
 }
 
-// TestEffectForCurlIsTier2 描述构造：curl 一律 tier 2，补偿是空串。
 func TestEffectForCurlIsTier2(t *testing.T) {
 	args := []string{"curl", "-X", "POST", "https://example.test/x"}
 	effects := effectFor("curl", args, ".", resourceState{valid: true}, resourceState{valid: true})
@@ -147,7 +134,6 @@ func TestEffectForCurlIsTier2(t *testing.T) {
 	}
 }
 
-// TestEffectForGitPushIsTier2 push 的第二重效果：即使 HEAD 没变也要记 tier 2。
 func TestEffectForGitPushIsTier2(t *testing.T) {
 	state := resourceState{valid: true, head: "head", dirty: ""}
 	effects := effectFor("git", []string{"git", "push", "origin", "main"}, ".", state, state)
@@ -162,8 +148,6 @@ func TestEffectForGitPushIsTier2(t *testing.T) {
 	}
 }
 
-// TestObservationsSwallowErrors 观察失败不能拖垮用户的命令：
-// 在没有仓库的目录里跑 git，仍然返回 git 自己的退出码，err 为 nil。
 func TestObservationsSwallowErrors(t *testing.T) {
 	requireGit(t)
 	w, err := world.Open(t.TempDir())
@@ -184,7 +168,6 @@ func TestObservationsSwallowErrors(t *testing.T) {
 	}
 }
 
-// TestEffectForGitDirtyWarns 跑之前工作区是脏的：补偿必须说 reset --hard 会吃掉它。
 func TestEffectForGitDirtyWarns(t *testing.T) {
 	before := resourceState{valid: true, head: "old", dirty: " M a.txt\n"}
 	after := resourceState{valid: true, head: "new", dirty: " M a.txt\n"}

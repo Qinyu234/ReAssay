@@ -1,11 +1,3 @@
-// Command contextserver 起上下文微服务：从会话推导「模型这次该看见什么」，并把它变成执行。
-//
-//	contextserver -root .                                           # 只推导上下文，不执行（/v1/exec 回 503）
-//	contextserver -root . -model http://127.0.0.1:8790               # 也驱动执行
-//	contextserver -root . -addr 127.0.0.1:0                          # 随机端口（脚本里跑）
-//
-// 它只允许回环地址。它读写的是**这个工程**：世界、链、会话库都在 root 下面。
-// 执行走 agent 与 FS manager；模型调用走 modelserver，令牌不落在 contextserver 的启动行里。
 package main
 
 import (
@@ -97,14 +89,6 @@ func main() {
 	_ = httpServer.Shutdown(ctx)
 }
 
-// readModelToken 决定用哪个 modelserver 令牌。
-//
-//	显式 -model-token-file   → 读那个文件
-//	$REASSAY_MODEL_TOKEN     → 用它（部署时把令牌放进环境，不落盘）
-//	以上都没有               → <modelserver 默认根>/token（modelserver 启动时生成的）
-//
-// 读不到就启动失败：一个带空令牌的 contextserver 只会在第一次 /v1/exec 时收到
-// 401，把「没配好」拖到运行中更难查。
 func readModelToken(explicit string) (string, error) {
 	if explicit != "" {
 		raw, err := os.ReadFile(explicit)

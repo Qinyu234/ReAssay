@@ -1,11 +1,5 @@
 package store
 
-// PostgreSQL 下的并发追加。
-//
-// 分配 seq 用的是事务里 `select max(seq)+1`。SQLite 靠 `_txlock=immediate`
-// 在事务开头就拿写锁；PostgreSQL 没有这个开关，两个事务会同时读到同一个
-// max(seq)，同时插同一个 seq——第二个撞主键。这条测试就是逼出那一刻。
-
 import (
 	"os"
 	"sync"
@@ -22,7 +16,6 @@ func TestPostgresConcurrentAppendOnSameSession(t *testing.T) {
 	const writers = 8
 	const rounds = 5
 
-	// 每个写者一个独立连接池，跟多个进程各写各的差不多。
 	stores := make([]*Store, writers)
 	for i := range stores {
 		st, err := Open(url)
@@ -67,7 +60,6 @@ func TestPostgresConcurrentAppendOnSameSession(t *testing.T) {
 		t.Fatalf("并发追加失败：%v", err)
 	}
 
-	// 落地的事件必须是一条不漏、seq 从 0 密集排到 n-1。
 	again, err := stores[0].Load(sessionID)
 	if err != nil {
 		t.Fatal(err)

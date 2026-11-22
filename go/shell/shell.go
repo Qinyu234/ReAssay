@@ -1,8 +1,3 @@
-// Package shell 用系统浏览器把回环 URL 打开成「应用窗口」。
-//
-// 这是分发的壳：不编 GUI，不随包带运行时。Windows 用 Edge / Chrome 的
-// --app=，macOS / Linux 同样走 Chromium 系的 --app=；找不到就退回系统默认
-// 浏览器（普通标签页），再不行把 URL 交回给调用方打印。
 package shell
 
 import (
@@ -16,11 +11,6 @@ import (
 	"strings"
 )
 
-// launch 是唯一的进程启动接缝。测试把它换成记录 argv 的假函数，断言
-// 「会启动什么」而绝不真的开浏览器。
-//
-// 它只 Start 不 Wait：浏览器是用户的进程，reassay 退出后它该继续活着；
-// 后台 Wait 只是回收子进程，避免 Unix 上留下僵尸。
 var launch = func(ctx context.Context, name string, args []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -33,30 +23,21 @@ var launch = func(ctx context.Context, name string, args []string) error {
 	return nil
 }
 
-// 这两个接缝让测试能假设「机器上没有任何浏览器」，与 launch 分开：
-// 发现候选和真正启动是两件事，测试各自替换。
 var (
 	browserCandidates = platformBrowsers
 	fallbackOpener    = platformOpener
 )
 
 type candidate struct {
-	name  string // 可执行文件路径或命令名
-	label string // 打印给人看的名字
+	name  string
+	label string
 }
 
-// Open 用系统浏览器以「应用窗口」方式打开 url：Edge/Chrome 的 --app= 没有地址栏和
-// 标签页，看起来就是一个应用的窗口。找不到就退回默认浏览器（普通标签页），
-// 再不行就把 URL 交回给调用方打印。
-//
-// 返回的 how 描述实际用了哪条路；遇到错误时也尽量填好，方便调用方连着 URL
-// 一起打印。Open 不阻塞等待浏览器退出。
 func Open(ctx context.Context, url string) (how string, err error) {
 	if strings.TrimSpace(url) == "" {
 		return "", errors.New("shell: URL 为空")
 	}
 
-	// 显式覆盖优先，哪怕路径不存在也照用：用户既然点名了，就由用户承担。
 	if name := strings.TrimSpace(os.Getenv("REASSAY_BROWSER")); name != "" {
 		name = resolveCommand(name)
 		how = "REASSAY_BROWSER=" + name
@@ -91,12 +72,6 @@ func Open(ctx context.Context, url string) (how string, err error) {
 	return how, errors.New(msg)
 }
 
-// appArgs 是 Chromium 系「应用窗口」的启动参数。
-//
-// --user-data-dir 不是可选项：浏览器已经在用默认 profile 时，新起的进程会把
-// 命令行交给已有进程，--app / --window-size 可能被忽略，最后得到一个普通标签页。
-// 独立 profile 保证每次都是新进程、真应用窗口，也把 cookie / 缓存关在
-// <state>/browser-profile 里，不污染用户日常浏览器。
 func appArgs(url string) []string {
 	return []string{
 		"--app=" + url,
@@ -106,8 +81,6 @@ func appArgs(url string) []string {
 	}
 }
 
-// profileDir 是独立浏览器 profile 的目录，与 store.Home 同一套规则：
-// $REASSAY_HOME，否则 ~/.reassay，家目录不可用时退到 <cwd>/.reassay。
 func profileDir() string {
 	base := os.Getenv("REASSAY_HOME")
 	if base == "" {
@@ -122,7 +95,6 @@ func profileDir() string {
 		}
 	}
 	dir := filepath.Join(base, "browser-profile")
-	// 建目录是尽力而为；浏览器自己也会建，失败时让它的报错说话。
 	_ = os.MkdirAll(dir, 0o755)
 	return dir
 }
@@ -137,8 +109,6 @@ func resolveCommand(name string) string {
 	return name
 }
 
-// platformBrowsers 按「Windows 上大概率装了谁」排序：Edge 是系统自带，
-// Chrome 是常见补充；macOS / Linux 同理。
 func platformBrowsers() []candidate {
 	switch runtime.GOOS {
 	case "windows":
@@ -223,19 +193,16 @@ func lookPathBrowsers(groups ...[]string) []candidate {
 				label = "Chromium"
 			}
 			out = append(out, candidate{name: path, label: label})
-			break // 同一族只取第一个找到的
+			break
 		}
 	}
 	return out
 }
 
-// platformOpener 是「没有 Chromium 系浏览器」时的最后一条路：用系统默认
-// 浏览器打开普通标签页。ok=false 表示连这个都没有，只能打印 URL。
 func platformOpener(url string) (name, label string, args []string, ok bool) {
 	switch runtime.GOOS {
 	case "windows":
 		if path, err := exec.LookPath("cmd"); err == nil {
-			// start 的第一个带引号参数会被当成窗口标题，所以先给一个空标题。
 			return path, "cmd start", []string{"/c", "start", "", url}, true
 		}
 	case "darwin":

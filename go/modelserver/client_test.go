@@ -1,10 +1,5 @@
 package modelserver_test
 
-// Client 的测试：真 modelserver + 假厂商（本地 httptest，说 openai-chat 协议）。
-//
-// 不碰真模型、不联网：这里验的是「请求怎么发、回执怎么接、错误怎么出来」，
-// 与模型答得好不好无关。
-
 import (
 	"context"
 	"encoding/json"
@@ -18,8 +13,6 @@ import (
 	"reassay/modelserver"
 )
 
-// clientVendor 是最小可编程的 openai-chat 厂商。Client 只发非流式请求，
-// 所以这里只实现 JSON 回应。
 type clientVendor struct {
 	srv  *httptest.Server
 	mu   sync.Mutex
@@ -57,7 +50,6 @@ func (v *clientVendor) handle(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// newModelServer 起一个 in-process modelserver，返回它的 HTTP 前端、令牌和假厂商。
 func newModelServer(t *testing.T) (*httptest.Server, string, *clientVendor) {
 	t.Helper()
 	vendor := newClientVendor(t)
@@ -110,7 +102,6 @@ func TestClientChatAgainstModelServer(t *testing.T) {
 	}
 }
 
-// 工具调用要原样接回来：id / name / arguments 一个都不能改。
 func TestClientChatReturnsToolCalls(t *testing.T) {
 	front, token, vendor := newModelServer(t)
 	vendor.mu.Lock()
@@ -136,7 +127,6 @@ func TestClientChatReturnsToolCalls(t *testing.T) {
 	}
 }
 
-// 没有 id 在本地就拒绝：不能把一次身份不明的调用发出去。
 func TestClientRequiresID(t *testing.T) {
 	client := &modelserver.Client{BaseURL: "http://127.0.0.1:1", HTTP: http.DefaultClient}
 	if _, err := client.Chat(context.Background(), modelserver.ChatRequest{Provider: "x", Model: "y"}); err == nil {
@@ -146,7 +136,6 @@ func TestClientRequiresID(t *testing.T) {
 	}
 }
 
-// 非 2xx 要带状态和正文里的 error 字段，且不能返回半份回执。
 func TestClientErrorCarriesStatusAndErrorField(t *testing.T) {
 	long := strings.Repeat("坏", 500)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +168,6 @@ func TestClientErrorCarriesStatusAndErrorField(t *testing.T) {
 	}
 }
 
-// NewRequestID 是幂等键：长度固定，连续生成不撞。
 func TestNewRequestIDIsUnique(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {

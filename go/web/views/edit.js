@@ -1,4 +1,4 @@
-// edit 视图：左文件树、中源码/阅读、右检查器（选中行 + 链上 diff）。
+
 
 import { el, middleEllipsis } from "../dom.js";
 
@@ -69,8 +69,8 @@ function errorBlock(err, options = {}) {
   return block;
 }
 
-// 行级 LCS：先削掉公共前后缀，再对中间段做 DP。中间段过大时退化成
-// 「整段删 + 整段加」，仍然是正确的最小改动上界，只是不追求最少。
+
+
 function lineDiff(before, after) {
   const a = splitText(before);
   const b = splitText(after);
@@ -156,11 +156,11 @@ function effectOf(op) {
   }
 }
 
-// 从一对 forward/inverse 反算改动前后。拿不到就返回 null，不猜。
-//
-// 世界里有多种可逆写法：整文件 redirect、行级 sed_restore、字节级 splice /
-// splice_restore、真删除 unlink。链上带了 pre/post 的，就必须读出来；只有确实
-// 不带前像的（rm 的摘要、ext.effect tier 2、纯路径操作）才写「没有字节」。
+
+
+
+
+
 function beforeAfter(pair, path) {
   const forward = pair.forward || {};
   const inverse = pair.inverse || {};
@@ -178,7 +178,7 @@ function beforeAfter(pair, path) {
     byteWindow: false,
   };
 
-  // 字节级 splice：正元带 off/drop/content，逆元带 pre/post。两者都是真字节。
+  
   if (
     forward.kind === "fs.splice" &&
     inversePath &&
@@ -193,7 +193,7 @@ function beforeAfter(pair, path) {
     return result;
   }
 
-  // 撤销 splice 时正向反过来：pre 在 forward 上，post 是撤销前的后像。
+  
   if (forward.kind === "fs.splice_restore" && forwardPath) {
     result.before = decodeContent(forward.pre);
     result.after = decodeContent(forward.post);
@@ -204,7 +204,7 @@ function beforeAfter(pair, path) {
     return result;
   }
 
-  // 整文件写：forward 是新内容；inverse 是旧内容，或 unlink（表示原本不存在）。
+  
   if (forward.kind === "fs.redirect" && forwardPath) {
     result.after = decodeContent(forward.content);
     if (inverse.kind === "fs.redirect" && inversePath) {
@@ -215,7 +215,7 @@ function beforeAfter(pair, path) {
     return result;
   }
 
-  // 追加：逆元是追加前的整份文件，after 由 before + 追加段算出来。
+  
   if (forward.kind === "fs.redirect_append" && forwardPath) {
     if (inverse.kind === "fs.redirect" && inversePath) {
       result.before = decodeContent(inverse.content);
@@ -226,7 +226,7 @@ function beforeAfter(pair, path) {
     return result;
   }
 
-  // sed 那一族：替换/插入/删除的逆元都用 sed_restore 的 pre/post 带内容。
+  
   if (
     (forward.kind === "fs.sed_subst" ||
       forward.kind === "fs.sed_insert" ||
@@ -242,14 +242,14 @@ function beforeAfter(pair, path) {
     return result;
   }
 
-  // sed_restore 作为正元（撤销一条行级编辑）：pre 是要放回的块，post 是现在的块。
+  
   if (forward.kind === "fs.sed_restore" && forwardPath) {
     result.before = decodeContent(forward.pre);
     result.after = decodeContent(forward.post);
     return result;
   }
 
-  // 真删除：inverse 是 priorOrDelete 算出的整文件前像；没有前像就是原本不存在。
+  
   if (forward.kind === "fs.unlink" && forwardPath) {
     result.after = "";
     if (inverse.kind === "fs.redirect" && inversePath) {
@@ -330,7 +330,7 @@ export function mount(root, ctx) {
   let chainTimer = 0;
   let chainToken = 0;
   let fileToken = 0;
-  // 「改动」卡片的 Active 强调：数据变了亮一下，6 秒后回落（§4.2 Focus Decay）。
+  
   let diffCard = null;
   let diffEmphasis = "passive";
   let diffDecayTimer = 0;
@@ -353,7 +353,7 @@ export function mount(root, ctx) {
 
   root.textContent = "";
 
-  // --- 左：文件树 ---------------------------------------------------------
+  
 
   const treeCountNode = el("span", { class: "pane-sub" }, "—");
   const treeScroll = el("div", { class: "tree-scroll" });
@@ -367,8 +367,8 @@ export function mount(root, ctx) {
       treeCountNode,
     ),
     treeScroll,
-    // 规格里左栏还有「反向引用树」（Obsidian 那种）。没有 backlinks 接口，
-    // 就不画一棵假树：留一行灰色的「未接线」，让人知道缺的是哪一块。
+    
+    
     el(
       "div",
       { class: "pane-foot" },
@@ -384,7 +384,7 @@ export function mount(root, ctx) {
     ),
   );
 
-  // --- 中：源码 / 阅读 ----------------------------------------------------
+  
 
   const crumbs = el("nav", { class: "crumbs" });
   const sourceButton = el("button", { type: "button", "aria-pressed": "true" }, "源码");
@@ -403,7 +403,7 @@ export function mount(root, ctx) {
   sourceButton.addEventListener("click", () => setReading(false));
   readingButton.addEventListener("click", () => setReading(true));
 
-  // --- 右：检查器 ---------------------------------------------------------
+  
 
   const inspectorSub = el("span", { class: "pane-sub" }, "—");
   const inspectorScroll = el("div", { class: "inspector-scroll" });
@@ -430,7 +430,7 @@ export function mount(root, ctx) {
       inspectorSub,
     ),
     inspectorScroll,
-    // 规格里右栏还有评论卡与引用面板。没有接口就不画假卡。
+    
     el(
       "div",
       { class: "pane-foot" },
@@ -449,7 +449,7 @@ export function mount(root, ctx) {
 
   root.append(left, center, right);
 
-  // --- 状态渲染 -----------------------------------------------------------
+  
 
   function setReading(next) {
     reading = next;
@@ -607,7 +607,7 @@ export function mount(root, ctx) {
 
     inspectorScroll.append(renderDiff());
 
-    // 问题槽：错误是 Critical，红色只出现在错误块本身。
+    
     const critical = Boolean(loadError || chainError);
     const focus = critical ? "error" : "normal";
     if (root.dataset.focus !== focus) {
@@ -728,7 +728,7 @@ export function mount(root, ctx) {
     renderInspector();
   }
 
-  // --- 数据 ---------------------------------------------------------------
+  
 
   async function loadFile(target) {
     const token = ++fileToken;
@@ -781,7 +781,7 @@ export function mount(root, ctx) {
     }
   }
 
-  // SSE 推来新记录：只换右栏内容，不重载中栏，不动滚动位置与选区。
+  
   function scheduleChainReload() {
     clearTimeout(chainTimer);
     chainTimer = setTimeout(async () => {
@@ -791,8 +791,8 @@ export function mount(root, ctx) {
     }, 80);
   }
 
-  // Active 强调 + Focus Decay：链上换了一条触及当前路径的记录，右栏的「改动」
-  // 先亮起左侧竖条，6 秒后自己回落。只动那一条 2px 线，不改背景、不闪、不滚。
+  
+  
   function emphasizeDiff() {
     diffEmphasis = "active";
     applyDiffEmphasis();
@@ -808,7 +808,7 @@ export function mount(root, ctx) {
     diffCard.setAttribute("data-emphasis", diffEmphasis);
   }
 
-  // --- 文件树 -------------------------------------------------------------
+  
 
   function compareEntries(a, b) {
     if (a.dir !== b.dir) return a.dir ? -1 : 1;
@@ -910,7 +910,7 @@ export function mount(root, ctx) {
     walk(treeRoot);
   }
 
-  // --- 订阅与生命周期 -----------------------------------------------------
+  
 
   const offState = ctx.on("state", () => {
     const next = ctx.state.path || "";
@@ -926,7 +926,7 @@ export function mount(root, ctx) {
     renderInspector();
   });
 
-  // 树内 ↑↓ 移动焦点；Enter 由 button 自己触发 click；Esc 清选区。
+  
   treeScroll.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const rows = [...treeScroll.querySelectorAll(".tree-row")];
@@ -954,7 +954,7 @@ export function mount(root, ctx) {
     update(event) {
       if (!event) return;
       if (event.type === "gap") {
-        // 补不上的旧事件只影响右栏 diff；不动中栏的滚动与选区。
+        
         loadChain();
         return;
       }

@@ -1,13 +1,3 @@
-// Command msg 发一条消息，把回答打出来，再把这一轮追加到日志。
-//
-//	msg "你好"
-//	msg -system "你是助手" "接着聊"
-//	msg -provider anthropic -model claude-x "你好"
-//	msg -provider http://127.0.0.1:8000/v1 -model local "你好"
-//	msg - < msg.txt
-//
-// 会话不是参数，是算出来的：同一个 provider*model 连续的那一段。
-// 换厂商、换模型、或者中间插了别的，就是新的一段。
 package main
 
 import (
@@ -62,7 +52,6 @@ func main() {
 		fail("没有消息内容")
 	}
 
-	// 工程目录就是当前目录：它进会话头，也是世界根（只有 -tools 时才开世界）。
 	workspace, err := os.Getwd()
 	if err != nil {
 		fail(err.Error())
@@ -80,11 +69,9 @@ func main() {
 	history := session.History()
 	messages := session.Messages()
 
-	// 工具只注册在 -tools 时；世界和链也只在此时打开。
 	var manager *filesystem.Manager
 	var chain *world.Chain
 	if *tools {
-		// 这几个 := 不能复用 err：复用会把外层的 err 遮住，失败就变成「resp 为空」。
 		fsWorld, worldErr := world.Open(".")
 		if worldErr != nil {
 			fail("打不开世界：" + worldErr.Error())
@@ -101,7 +88,6 @@ func main() {
 		if err != nil {
 			fail("起不了 FS manager：" + err.Error())
 		}
-		// 链记录要带逻辑戳：跨设备排序靠它，会话也要靠它判断因果。
 		clock, err := hlc.Open(fsWorld.State())
 		if err != nil {
 			fail("打不开逻辑时钟：" + err.Error())
@@ -111,10 +97,6 @@ func main() {
 	}
 
 	systemText := *system
-	// 链尾是撤销：会话里最后一次写入已被回退，模型不能再假定上次改动还在。
-	//
-	// 这条提示拼在**用户消息前面**，不放 System：System 在最上面，中间隔着
-	// 整段历史，模型经常当没看见；而且它每轮都变，会把前缀缓存整段打断。
 	notice := ""
 	if *tools {
 		tail, ok, tailErr := chain.Tail()
@@ -133,8 +115,6 @@ func main() {
 			text = "[环境] " + notice + "\n\n" + text
 		}
 	}
-	// todo 是跨轮记忆：新的一轮把最后一张清单重新放到 System 里。
-	// 清单不变时 System 逐字节相同，前缀缓存不会被打断。
 	systemText = withTodo(systemText, session)
 
 	req := llm.Request{
@@ -157,7 +137,6 @@ func main() {
 
 	client := llm.NewClient()
 	start := time.Now()
-	// 单轮墙钟上限：卡住的一轮不该把整段会话拖死。
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 
@@ -202,15 +181,11 @@ func main() {
 		}
 	}
 	elapsed := time.Since(start)
-	// transcript 是从历史接着长的，日志只记这一轮新产生的消息：
-	// 整段写进去，第二轮就会把第一轮再记一遍。
 	fresh := transcript
 	if len(fresh) > len(messages) {
 		fresh = fresh[len(messages):]
 	}
 	if err != nil {
-		// 流到一半失败时，前面已经打出去的片段收不回来了，日志不写：
-		// 半截回答比没有回答更坏。但工具循环走到上限是完整的往返，要留下。
 		if len(fresh) > 0 {
 			partial := toEvents(fresh, &llm.Response{}, elapsed, store.LastID(history), fsResults)
 			if appendErr := session.Append(partial...); appendErr != nil {
@@ -239,7 +214,6 @@ func main() {
 		ms(resp.TTFT), ms(elapsed), tokPerSec(resp.Usage.Output, elapsed))
 }
 
-// ms 打印耗时；0 表示没测到，不打印成 0s 骗人。
 func ms(d time.Duration) string {
 	if d <= 0 {
 		return "—"
@@ -247,17 +221,9 @@ func ms(d time.Duration) string {
 	return fmt.Sprintf("%dms", d.Milliseconds())
 }
 
-// toEvents 把这一轮的全部消息变成日志事件。
-//
-// 带工具的一轮会不止两条：assistant(要调工具) → tool(结果) → assistant(最终回答)。
-// 少记一条，下一轮就还原不出「它要调什么、结果是什么」，模型会重复调同一个命令。
-// 用量是**整轮合计**，挂在最后一条上。
 func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, parent string, fsResults map[string]agent.Result) []store.Event {
 	out := make([]store.Event, 0, len(msgs))
 	for _, m := range msgs {
-		// 清单是模型这一刻说的话，紧挨着它的工具结果写：写早了会跑到本轮
-		// 提问前面去（事件是整批追加的）。读事件同理：落在「要调什么」之后、
-		// 「结果是什么」之前，日志的顺序就是模型造成事情的顺序。
 		if m.Role == "tool" {
 			if res, ok := fsResults[m.ToolCallID]; ok {
 				if len(res.Todo) > 0 {
@@ -267,7 +233,6 @@ func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, pa
 				}
 				for _, read := range res.Reads {
 					ref := readRef(read)
-					// read 工具那条路没有 call 参数；调用方在这里知道 id，补上。
 					if ref.Call == "" {
 						ref.Call = m.ToolCallID
 					}
@@ -283,7 +248,6 @@ func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, pa
 			ToolCallID: m.ToolCallID,
 		}
 		parent = ev.ID
-		// 工具结果只记指针：这次的改动在链的哪一条、动了哪些路径、拆成了几段。
 		if res, ok := fsResults[m.ToolCallID]; ok && m.Role == "tool" {
 			ev.FsSeq = res.Seq
 			ev.FsChanged = res.Changed
@@ -310,8 +274,6 @@ func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, pa
 	return out
 }
 
-// readRef 把 FS manager 的读凭据映射成会话事件。两个类型刻意同形，
-// 映射只在这里做一次——store 不 import filesystem。
 func readRef(read filesystem.Read) *store.ReadRef {
 	return &store.ReadRef{
 		Path: read.Path, Digest: read.Digest, Bytes: read.Bytes, Lines: read.Lines,
@@ -319,8 +281,6 @@ func readRef(read filesystem.Read) *store.ReadRef {
 	}
 }
 
-// direction 决定事件的朝向：我组装好发出去的是 out，从厂商听来的是 in。
-// 工具结果是**我**发出去的（tool 消息），所以也是 out。
 func direction(role string) string {
 	if role == "assistant" {
 		return "in"
@@ -328,7 +288,6 @@ func direction(role string) string {
 	return "out"
 }
 
-// firstLine 把工具参数压成一行给人看。
 func firstLine(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
@@ -340,7 +299,6 @@ func firstLine(s string) string {
 	return s
 }
 
-// notices 是这一轮要告诉模型的「环境变了」。
 func notices(tail world.Record, ok bool, lastFs int64, interrupt world.Interrupt, interrupted bool) []string {
 	var out []string
 	if text := rollbackNotice(tail, ok, lastFs); text != "" {
@@ -352,8 +310,6 @@ func notices(tail world.Record, ok bool, lastFs int64, interrupt world.Interrupt
 	return out
 }
 
-// rollbackNotice 判断链尾是否是一次「比会话最后一次写入还新」的撤销。
-// 返回空串表示不用通知。
 func rollbackNotice(tail world.Record, ok bool, lastFs int64) string {
 	if !ok || tail.Kind != world.KindUndo || tail.Seq <= lastFs {
 		return ""
@@ -361,10 +317,6 @@ func rollbackNotice(tail world.Record, ok bool, lastFs int64) string {
 	return fmt.Sprintf("世界在会话之后被回退过（链尾 #%d 是一次撤销）；不要假定上次改动还在。", tail.Seq)
 }
 
-// interruptNotice 是留给「改了但没入链」那个洞的：世界不是事务性的，
-// 执行和入链之间被杀，就会有一条改动链上查不到，也就撤不回来。
-//
-// 记号在下一次成功写入时自己消失，所以这条提示只出现一次。
 func interruptNotice(interrupt world.Interrupt, interrupted bool) string {
 	if !interrupted {
 		return ""
@@ -374,7 +326,6 @@ func interruptNotice(interrupt world.Interrupt, interrupted bool) string {
 		interrupt.At.Format("01-02 15:04"), interrupt.Cmd)
 }
 
-// atomNote 把一次调用压成一行给人看：退出码、耗时、拆了几段、落在链的哪一条。
 func atomNote(res agent.Result) string {
 	note := fmt.Sprintf("exit %d · %s", res.ExitCode, res.Wall.Round(10*time.Millisecond))
 	if len(res.Atoms) > 1 {
@@ -404,11 +355,6 @@ func fail(msg string) {
 	os.Exit(1)
 }
 
-// resolveMount 决定这次会话挂在哪。
-//
-// owner 缺省取当前操作系统用户名（去掉 DOMAIN\ 前缀）；取不到合法名字就退回
-// "me"。project 缺省是工程根目录的 base name。显式给的名字不做兜底：不合法
-// 就启动失败并说清楚，免得运行中变成一个 ENOENT 之谜。
 func resolveMount(owner, project, workspace string) (bash.Mount, error) {
 	if owner == "" {
 		owner = defaultOwner()
@@ -425,11 +371,6 @@ func resolveMount(owner, project, workspace string) (bash.Mount, error) {
 	return bash.Mount{Owner: owner, Project: project}, nil
 }
 
-// defaultOwner 是注册名的缺省值：当前操作系统用户名。
-//
-// Windows 上 user.Current().Username 常带 DOMAIN\ 前缀，那不是合法的路径
-// 段，去掉前缀再校验。仍然不合法（空格、非 ASCII…）就退回 "me"：缺省值不
-// 该让程序起不来，用户仍然可以在启动行里看见自己挂在哪。
 func defaultOwner() string {
 	if current, err := user.Current(); err == nil {
 		name := current.Username
@@ -443,8 +384,6 @@ func defaultOwner() string {
 	return "me"
 }
 
-// validMountName 是命名空间里一段名字的规则：只允许 ASCII 字母数字、- 和 _，
-// 非空，不能是 . 或 ..。
 func validMountName(name string) bool {
 	if name == "" || name == "." || name == ".." {
 		return false
@@ -468,7 +407,6 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// appendSystem 往 System 末尾接一段；本来为空就不留空行。
 func appendSystem(system, block string) string {
 	if block == "" {
 		return system
@@ -479,7 +417,6 @@ func appendSystem(system, block string) string {
 	return system + "\n\n" + block
 }
 
-// withTodo 把会话里最后一张清单接进 System。没有清单就原样返回。
 func withTodo(system string, session *store.Session) string {
 	items, ok := session.LastTodo()
 	if !ok {
@@ -488,11 +425,6 @@ func withTodo(system string, session *store.Session) string {
 	return appendSystem(system, "当前清单：\n"+store.RenderTodo(items))
 }
 
-// gatherInput 决定这次要发什么。
-//
-//	没参数 / 只有一个 "-"   → 读 stdin
-//	一个参数且是存在的文件   → 读那个文件
-//	其余                    → 参数拼成一句话
 func gatherInput(args []string) (string, error) {
 	switch {
 	case len(args) == 0:
@@ -514,10 +446,6 @@ func isFile(p string) bool {
 	return err == nil && !st.IsDir()
 }
 
-// loadDotEnv 把项目根 .env 里的变量塞进环境，返回项目根。
-//
-// 只做最基本的 KEY=VALUE：不展开变量、不处理 export 前缀。
-// 已经在环境里的值不覆盖——临时覆盖只能从命令行来。
 func loadDotEnv() string {
 	dir, err := os.Getwd()
 	if err != nil {

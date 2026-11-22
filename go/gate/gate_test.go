@@ -1,8 +1,3 @@
-// Package gate 是「代码—文档—证明」一致性的静态检查。
-//
-// 这里只有测试，没有生产代码：`go test ./gate` 与 tools/consistency.ps1
-// 跑的是同一套断言。失败信息统一写成「文件 / 期望 / 实际 / 怎么修」，
-// 让下一次修的人不用先读测试源码。
 package gate
 
 import (
@@ -22,19 +17,15 @@ import (
 	"reassay/world"
 )
 
-// skipDirs 是扫描时要整棵跳过的目录。必须在进入前跳过：.tools/.tmp
-// 里是工具链与临时产物，递归进去既慢又会把第三方文档算进本仓库。
 var skipDirs = map[string]bool{
 	".git":         true,
 	".tools":       true,
 	".tmp":         true,
 	".scratch":     true,
 	"node_modules": true,
-	// archive 是历史文档，不是当前规范：里面的旧链接与旧术语不应让 gate 红。
-	"archive": true,
+	"archive":      true,
 }
 
-// textExts 是第 2 组「过时名字」扫描的扩展名，严格照任务约定。
 var textExts = map[string]bool{
 	".md":   true,
 	".go":   true,
@@ -44,9 +35,6 @@ var textExts = map[string]bool{
 	".html": true,
 }
 
-// staleRangeExts 是第 4 组「旧 V 范围」的扫描范围。任务说的是「全仓文档」；
-// 这里沿用第 2 组的扩展名并加上 .mjs（tools/js 下的注释同样是文档的一部分）。
-// 旧范围出现在任何一处都算不一致，避免「文档改了、工具注释没改」。
 var staleRangeExts = map[string]bool{
 	".md":   true,
 	".go":   true,
@@ -57,8 +45,6 @@ var staleRangeExts = map[string]bool{
 	".html": true,
 }
 
-// repoRoot 从当前测试的工作目录向上找「包含 go/go.mod 的目录」。
-// go test ./gate 的 cwd 是 go/gate，所以会先经过 go/，再落到仓库根。
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -77,7 +63,6 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// relPath 把绝对路径变成稳定的仓库相对路径（用 /，Windows 上也可读）。
 func relPath(t *testing.T, root, path string) string {
 	t.Helper()
 	rel, err := filepath.Rel(root, path)
@@ -87,7 +72,6 @@ func relPath(t *testing.T, root, path string) string {
 	return filepath.ToSlash(rel)
 }
 
-// gateFail 是统一的失败格式：文件 / 期望 / 实际 / 怎么修。
 func gateFail(t *testing.T, file string, line int, expected, actual, fix string) {
 	t.Helper()
 	loc := file
@@ -106,7 +90,6 @@ func readText(t *testing.T, path string) string {
 	return string(data)
 }
 
-// walkRepo 遍历仓库，但整棵跳过 skipDirs。fn 只收到普通文件。
 func walkRepo(t *testing.T, root string, fn func(path string)) {
 	t.Helper()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -127,14 +110,11 @@ func walkRepo(t *testing.T, root string, fn func(path string)) {
 	}
 }
 
-// eachLine 按 1 起始的行号回调，去掉 Windows 的 \r。
 func eachLine(text string, fn func(lineNo int, line string)) {
 	for i, line := range strings.Split(text, "\n") {
 		fn(i+1, strings.TrimSuffix(line, "\r"))
 	}
 }
-
-// --- 1. 分层 README 存在 ---------------------------------------------------
 
 func Test01LayeredREADMEsExist(t *testing.T) {
 	root := repoRoot(t)
@@ -161,16 +141,12 @@ func Test01LayeredREADMEsExist(t *testing.T) {
 	}
 }
 
-// --- 2. 过时名字 -----------------------------------------------------------
-
 var staleNameRE = regexp.MustCompile(`\b(?:modeld|contextd|hostd)\b`)
 
 func Test02NoStaleServiceNames(t *testing.T) {
 	root := repoRoot(t)
 	gateDir := filepath.Join(root, "go", "gate") + string(os.PathSeparator)
 	walkRepo(t, root, func(path string) {
-		// gate 自己的测试文件必须写出被禁词才能定义检查；扫它只会自匹配。
-		// 这是唯一的自指豁免，其余文件（包括 tools/README.md）一律照扫。
 		if strings.HasPrefix(path, gateDir) {
 			return
 		}
@@ -194,8 +170,6 @@ func Test02NoStaleServiceNames(t *testing.T) {
 		})
 	})
 }
-
-// --- 3. 指令数量 -----------------------------------------------------------
 
 func Test03InstructionVocabularyCount(t *testing.T) {
 	kinds := world.Kinds()
@@ -238,8 +212,6 @@ func Test03InstructionVocabularyCount(t *testing.T) {
 		}
 	}
 }
-
-// --- 4. 界面不变量 V1–V15 --------------------------------------------------
 
 func Test04UILabelsConsistent(t *testing.T) {
 	root := repoRoot(t)
@@ -298,7 +270,6 @@ func Test04UILabelsConsistent(t *testing.T) {
 	oldRangeRE := regexp.MustCompile(`V1[–-]V13`)
 	gateDir := filepath.Join(root, "go", "gate") + string(os.PathSeparator)
 	walkRepo(t, root, func(path string) {
-		// 同第 2 组：gate 源码要写出旧范围才能扫它，跳过自匹配。
 		if strings.HasPrefix(path, gateDir) {
 			return
 		}
@@ -320,13 +291,11 @@ func Test04UILabelsConsistent(t *testing.T) {
 	})
 }
 
-// --- 5. 依赖方向（go/parser，不跑 go list） --------------------------------
-
 type depRule struct {
 	pkg            string
-	denyReassay    bool            // 任何 reassay/* 都不许
-	allowedReassay map[string]bool // 非 nil：reassay/* 只许这些
-	forbidden      map[string]bool // 精确禁止的 import
+	denyReassay    bool
+	allowedReassay map[string]bool
+	forbidden      map[string]bool
 	desc           string
 }
 
@@ -335,8 +304,6 @@ func Test05DependencyDirections(t *testing.T) {
 	rules := []depRule{
 		{
 			pkg: "host",
-			// fsman 是历史包名，filesystem 是当前包名；两个都挡住，
-			// 避免改名后旧断言变成空转。
 			forbidden: map[string]bool{
 				"reassay/fsman":      true,
 				"reassay/filesystem": true,
@@ -361,7 +328,6 @@ func Test05DependencyDirections(t *testing.T) {
 		},
 		{
 			pkg: "modelserver",
-			// 同上：fsman 与 filesystem 都禁止，改名不影响这条边界。
 			forbidden: map[string]bool{
 				"reassay/world":      true,
 				"reassay/store":      true,
@@ -410,9 +376,6 @@ func Test05DependencyDirections(t *testing.T) {
 	}
 }
 
-// collectImports 用 go/parser 只读 import，不执行 go list。
-// 只扫非 _test.go：外部测试包（如 world_test）import 自己的包是正常写法，
-// 把它算进依赖方向会制造假阳性。生产文件的 import 才是分层约束的对象。
 func collectImports(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -446,8 +409,6 @@ func collectImports(t *testing.T, dir string) []string {
 	return imports
 }
 
-// --- 6. 路由与 HOST-API 接口表 ---------------------------------------------
-
 func Test06HostRoutesDocumented(t *testing.T) {
 	root := repoRoot(t)
 	hostPath := filepath.Join(root, "go", "host", "host.go")
@@ -460,7 +421,6 @@ func Test06HostRoutesDocumented(t *testing.T) {
 	doc := readText(t, filepath.Join(root, "core", "API.md"))
 	for _, route := range routes {
 		if route == "/api/" {
-			// 这是「未知 /api/* 返回 404」的兜底，不是接口。
 			continue
 		}
 		if !documentedInTable(doc, route) {
@@ -473,7 +433,6 @@ func Test06HostRoutesDocumented(t *testing.T) {
 	t.Logf("已注册 /api 路径：%v", routes)
 }
 
-// hostRoutes 解析 host.go 里 mux.Handle / mux.HandleFunc 的字符串字面量。
 func hostRoutes(t *testing.T, path string) []string {
 	t.Helper()
 	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
@@ -521,10 +480,6 @@ func hostRoutes(t *testing.T, path string) []string {
 	return routes
 }
 
-// documentedInTable 要求路径出现在 Markdown 表格行里，而不是只在正文提过。
-// 匹配到路径后还要看下一个字符：`/api/file` 不能被 `/api/files` 顶替，
-// `/api/chain` 也不能被 `/api/chain/{seq}` 顶替。`?`、反引号、空格、`|`
-// 都算路径结束。
 func documentedInTable(doc, route string) bool {
 	found := false
 	isContinuation := func(b byte) bool {
@@ -550,8 +505,6 @@ func documentedInTable(doc, route string) bool {
 	})
 	return found
 }
-
-// --- 7. 命令存在 -----------------------------------------------------------
 
 var goRunCmdRE = regexp.MustCompile(`go run \./cmd/([A-Za-z0-9_-]+)`)
 
@@ -613,7 +566,6 @@ func Test07CommandsExistAndDocumented(t *testing.T) {
 	}
 }
 
-// cmdTableNames 解析 go/cmd/README.md「入口一览」表的第一列。
 func cmdTableNames(t *testing.T, path string) map[string]bool {
 	t.Helper()
 	data := readText(t, path)
@@ -655,8 +607,6 @@ func cmdTableNames(t *testing.T, path string) map[string]bool {
 	return names
 }
 
-// --- 8. 相对 Markdown 链接 -------------------------------------------------
-
 var markdownLinkRE = regexp.MustCompile(`\]\(([^)]+)\)`)
 
 func Test08MarkdownLinksResolve(t *testing.T) {
@@ -678,7 +628,6 @@ func Test08MarkdownLinksResolve(t *testing.T) {
 				if strings.HasPrefix(raw, "<") && strings.HasSuffix(raw, ">") {
 					raw = strings.TrimSpace(raw[1 : len(raw)-1])
 				}
-				// 去掉可选的链接标题：](path "title")
 				if i := strings.IndexAny(raw, " \t"); i >= 0 {
 					raw = raw[:i]
 				}
@@ -701,7 +650,6 @@ func Test08MarkdownLinksResolve(t *testing.T) {
 				}
 				target = strings.ReplaceAll(target, "%20", " ")
 				if strings.HasPrefix(target, "/") {
-					// 站内绝对路径不是本仓库相对链接，不在这里判。
 					continue
 				}
 				dest := filepath.Join(filepath.Dir(path), filepath.FromSlash(target))
@@ -715,8 +663,6 @@ func Test08MarkdownLinksResolve(t *testing.T) {
 		})
 	})
 }
-
-// --- 9. fuzz 目标 ----------------------------------------------------------
 
 var fuzzFuncRE = regexp.MustCompile(`(?m)^func\s+(Fuzz[A-Za-z0-9_]*)\s*\(`)
 
@@ -756,8 +702,6 @@ func Test09FuzzTargetsAndDocs(t *testing.T) {
 			"在工具表与「跑」小节补 tools/fuzz.ps1；脚本不存在时先让文档一致，再补脚本")
 	}
 }
-
-// --- 10. 文档计数一致 ------------------------------------------------------
 
 var (
 	overviewUnitsRE = regexp.MustCompile(`(\d+)\s*个验证单元`)

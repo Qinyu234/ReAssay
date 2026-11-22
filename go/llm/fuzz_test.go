@@ -1,11 +1,5 @@
 package llm_test
 
-// FuzzWireDecode 用假的 http.RoundTripper 把任意字节当作响应体交给
-// llm.Call；Call 负责按 provider 选 wire 并解码。没有网络、没有 sleep。
-//
-// 断言：解码（含错误路径）不 panic；错误信息长度有界；成功时 Raw 原样
-// 保留输入。OpenAI Responses 没有对应的导出 Vendor 入口，不在本目标覆盖内。
-
 import (
 	"bytes"
 	"context"

@@ -1,41 +1,41 @@
-#requires -Version 7.0
-<#
-.SYNOPSIS
-    确定性变异测试器（只改 .tmp/mutation/work 下的 go/ 副本）。
 
-.DESCRIPTION
-    从仓库根运行：
 
-        pwsh -File tools/mutate.ps1 -MaxMutants 40
 
-    流程：
-      1. 把 go/ 复制到 .tmp/mutation/work/go（排除 .reassay / .tmp）；
-      2. 在副本里 go build ./... 与基线测试；
-      3. 对四个语义关键文件生成确定性变异体（比较、布尔取反、整数常量、return）；
-      4. 按文件/算子分层抽样，逐个还原式改副本、跑对应包的定向测试；
-      5. 写 .tmp/mutation/report.md 与 report.json，清理副本（保留报告与缓存）。
 
-    绝不修改主工作树的 go/，也不执行任何 git 命令。
-#>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 [CmdletBinding()]
 param(
-    # 目标变异体数量。为满足“30-50 个、四类算子齐全”，会夹在 [30,50]。
+    
     [ValidateRange(1, 500)]
     [int]$MaxMutants = 40,
 
-    # 保留副本与日志，便于排查（默认结束后删除 work/）。
+    
     [switch]$KeepWork,
 
-    # 只生成候选并打印统计，不复制、不跑测试。
+    
     [switch]$ListOnly
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
-# ---------------------------------------------------------------------------
-# 路径与常量
-# ---------------------------------------------------------------------------
+
+
+
 
 function Write-Utf8File {
     param([string]$Path, [string]$Text)
@@ -87,7 +87,7 @@ $script:GoExe = (Get-Command go -ErrorAction Stop).Source
 $script:Candidates = [Collections.Generic.List[object]]::new()
 $script:FileInfo = @{}
 
-# 可选的人工等价性说明：tools/mutate/equivalence-notes.json
+
 $script:Notes = @{}
 $notesPath = Join-Path $PSScriptRoot 'mutate\equivalence-notes.json'
 if (Test-Path -LiteralPath $notesPath) {
@@ -111,9 +111,9 @@ function Get-MutationNoteKey {
         $Mutant.Original, $Mutant.Mutated)
 }
 
-# ---------------------------------------------------------------------------
-# Go 词法遮罩：把字符串、rune、注释替换成等长空格，保留列号
-# ---------------------------------------------------------------------------
+
+
+
 
 function Get-MaskedLines {
     param([string[]]$Lines)
@@ -191,9 +191,9 @@ function Get-MaskedLines {
     return , $result.ToArray()
 }
 
-# ---------------------------------------------------------------------------
-# 变异体生成
-# ---------------------------------------------------------------------------
+
+
+
 
 function Add-MutantCandidate {
     param(
@@ -258,7 +258,7 @@ function Get-ComparisonCandidates {
                     $i++
                     continue
                 }
-                # 跳过 <<、<-、chan<- 等非比较用法
+                
                 if ($next -eq '<' -or $next -eq '-' -or $next -eq '=') { continue }
                 if ($i -gt 0 -and $mk[$i - 1] -eq '-') { continue }
                 Add-MutantCandidate -File $Rel -Line ($li + 1) -Col ($i + 1) -Operator 'comparison' `
@@ -288,8 +288,8 @@ function Get-ComparisonCandidates {
 function Get-BooleanNegationCandidates {
     param([string]$Rel, [string[]]$Lines, [string[]]$Masked)
 
-    # 只认单行、以 { 结尾的 if；支持 `} else if`。条件整体包进 !(...)，
-    # 避免 &&/|| 优先级把 ! 吃掉；带 ; 的 init 语句直接跳过。
+    
+    
     $rx = [regex]::new('^(\s*(?:\}\s*else\s+)?if)\s+(.+?)\s*\{\s*$')
     for ($li = 0; $li -lt $Lines.Count; $li++) {
         $mk = $Masked[$li]
@@ -322,7 +322,7 @@ function Get-IntegerCandidates {
     for ($li = 0; $li -lt $Lines.Count; $li++) {
         $mk = $Masked[$li]
         if ($mk.Length -eq 0) { continue }
-        # 高风险位置：数组长度/下标/切片、make 的容量参数。
+        
         if ($mk.Contains('[') -or $mk.Contains(']')) { continue }
         if ($mk -match '\bmake\s*\(') { continue }
         if ($mk -match '^\s*$') { continue }
@@ -333,7 +333,7 @@ function Get-IntegerCandidates {
             $digits = $tok.Replace('_', '')
             $val = [long]0
             if (-not [long]::TryParse($digits, [ref]$val)) { continue }
-            # 0 / 1 是初始化、布尔式边界，改动风险高且多为等价，跳过。
+            
             if ($val -le 1) { continue }
             if ($val -ge [long]::MaxValue - 1) { continue }
 
@@ -407,9 +407,9 @@ function Get-ReturnCandidates {
     }
 }
 
-# ---------------------------------------------------------------------------
-# 采样：保证四类算子都有、每个文件都有，再按文件轮转填满
-# ---------------------------------------------------------------------------
+
+
+
 
 function Select-Mutants {
     param([object[]]$Candidates, [int]$Target)
@@ -429,7 +429,7 @@ function Select-Mutants {
         @{ Expression = { $OpOrder.IndexOf($_.Operator) } },
         @{ Expression = { $_.DeltaOrder } }
 
-    # 1) 每个算子至少 2 个。
+    
     foreach ($op in $OpOrder) {
         $take = @($ordered | Where-Object { $_.Operator -eq $op } | Select-Object -First 2)
         foreach ($c in $take) {
@@ -437,7 +437,7 @@ function Select-Mutants {
             Add-Selected $c
         }
     }
-    # 2) 每个文件至少 2 个。
+    
     foreach ($file in $FileOrder) {
         $take = @($ordered | Where-Object { $_.File -eq $file } | Select-Object -First 2)
         foreach ($c in $take) {
@@ -445,8 +445,8 @@ function Select-Mutants {
             Add-Selected $c
         }
     }
-    # 3) 按文件轮转填满；每个文件内优先选当前全局最少的算子，
-    #    避免前几行大量 if/return 把比较算子挤出样本。
+    
+    
     $selectedCountByOp = @{}
     foreach ($op in $OpOrder) {
         $selectedCountByOp[$op] = @($selected | Where-Object { $_.Operator -eq $op }).Count
@@ -481,9 +481,9 @@ function Select-Mutants {
             @{ Expression = { $_.DeltaOrder } })
 }
 
-# ---------------------------------------------------------------------------
-# 跑命令 / 跑测试
-# ---------------------------------------------------------------------------
+
+
+
 
 function Get-OutputExcerpt {
     param([string]$Text, [int]$Max = 1800)
@@ -547,11 +547,11 @@ function Invoke-GoTest {
         $status = 'survived'
     }
     elseif ($res.Output -match '\[build failed\]' -or $res.Output -match '(?m)^#\s+\S+') {
-        # 编译/加载失败：单独统计，不计入有效杀死。
+        
         $status = 'compile_killed'
     }
     else {
-        # 非零退出（测试失败、panic、go test 自身失败）都按“杀死”计。
+        
         $status = 'killed'
     }
 
@@ -589,13 +589,13 @@ function Get-TestSpec {
     throw "没有为 $File 定义测试命令"
 }
 
-# ---------------------------------------------------------------------------
-# 主流程（ListOnly 时提前返回）
-# ---------------------------------------------------------------------------
+
+
+
 
 Write-Host "仓库根：$RepoRoot"
 
-# 候选一律从副本生成；只有 -ListOnly 才读主树。保证运行期绝不写主树。
+
 function Build-Candidates {
     param([string]$SourceGoRoot)
 
@@ -657,7 +657,7 @@ if ($ListOnly) {
     return
 }
 
-# 准备副本。
+
 if (Test-Path -LiteralPath $WorkRoot) {
     $resolvedWork = [IO.Path]::GetFullPath($WorkRoot)
     $resolvedOut = [IO.Path]::GetFullPath($OutputRoot)
@@ -679,7 +679,7 @@ $robocopyArgs = @(
 $rc = $LASTEXITCODE
 if ($rc -ge 8) { throw "robocopy 失败，exit=$rc" }
 
-# 在副本里生成候选；后续所有写入都只指向 $GoDir。
+
 Build-Candidates -SourceGoRoot $GoDir
 Show-CandidateStats
 $selected = Select-Mutants -Candidates $script:Candidates -Target $TargetMutants
@@ -691,18 +691,18 @@ foreach ($op in $OpOrder) {
     Write-Host ("  {0,-18} {1,4}" -f $op, @($selected | Where-Object { $_.Operator -eq $op }).Count)
 }
 
-# 独立缓存，避免与其他代理争用主 GOCACHE。
+
 $env:GOCACHE = $Gocache
 $env:GOFLAGS = ''
 $env:GOPROXY = 'off'
 $env:GOTOOLCHAIN = 'local'
-# 注意：不要设置 GOTMPDIR。本机这个环境里它会连带影响测试进程的临时目录，
-# 导致 t.TempDir() 报 "Access is denied"。测试沿用系统 TEMP 即可。
+
+
 
 $goVersion = (& $script:GoExe version) -join ' '
 Write-Host "go version：$goVersion"
 
-# 副本基线：先 build，再跑三组定向测试。
+
 $buildLog = Join-Path $LogRoot 'baseline-build'
 $buildRes = Invoke-CapturedProcess -ArgumentList @('build', './...') -WorkingDirectory $GoDir `
     -TimeoutSec $TimeoutSeconds -StdoutPath "$buildLog.out.log" -StderrPath "$buildLog.err.log"
@@ -723,7 +723,7 @@ foreach ($rel in @('world/instruction.go', 'kernel/kernel.go', 'hlc/hlc.go')) {
     Write-Host ("基线 {0,-18} ok  {1}ms" -f $rel, $res.Duration)
 }
 
-# 逐个体运行。
+
 $results = [Collections.Generic.List[object]]::new()
 $index = 0
 try {
@@ -786,7 +786,7 @@ try {
     }
 }
 finally {
-    # 确保所有副本文件恢复（逐个体已经恢复；这里再校验一次哈希）。
+    
     foreach ($rel in $FileOrder) {
         $info = $script:FileInfo[$rel]
         $now = (Get-FileHash -LiteralPath $info.Abs -Algorithm SHA256).Hash
@@ -796,9 +796,9 @@ finally {
     }
 }
 
-# ---------------------------------------------------------------------------
-# 统计与报告
-# ---------------------------------------------------------------------------
+
+
+
 
 function Get-OpStats {
     param([object[]]$Items, [string]$Operator)
@@ -875,7 +875,7 @@ foreach ($f in $FileOrder) {
     }
 }
 
-# 仍存活的关键变异体补测试建议（来自 notes，最多 3 条）。
+
 $suggestions = [Collections.Generic.List[object]]::new()
 foreach ($s in $survivors) {
     $note = Get-SurvivorNote -Mutant $s
@@ -921,7 +921,7 @@ $summary = [pscustomobject]@{
     KillRatePct   = $killRate
 }
 
-# ---- report.json ----
+
 $jsonObj = [ordered]@{
     schemaVersion = 1
     generatedAt   = (Get-Date).ToString('o')
@@ -998,7 +998,7 @@ $jsonObj = [ordered]@{
 }
 Write-Utf8File -Path $ReportJson -Text ($jsonObj | ConvertTo-Json -Depth 10)
 
-# ---- report.md ----
+
 $md = [Text.StringBuilder]::new()
 function Add-Line { param([string]$Text = '') [void]$md.AppendLine($Text) }
 
@@ -1162,7 +1162,7 @@ Add-Line '- 局限：这是“定向测试是否区分变异体”的度量，�
 
 Write-Utf8File -Path $ReportMd -Text $md.ToString()
 
-# 清理副本；报告与缓存保留。
+
 if (-not $KeepWork) {
     $resolvedWork = [IO.Path]::GetFullPath($WorkRoot)
     $resolvedOut = [IO.Path]::GetFullPath($OutputRoot)

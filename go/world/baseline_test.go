@@ -1,8 +1,5 @@
 package world
 
-// baseline 是对账的起点：它必须能原子写、能区分「没有」和「坏了」，并且
-// 错误文案里不能漏出宿主绝对路径——读它的可能是 HTTP 层。
-
 import (
 	"os"
 	"path/filepath"
@@ -46,7 +43,6 @@ func TestSaveBaselineRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("baseline.json 不存在：%v", err)
 	}
-	// 形状必须是 {"time":...,"files":{...}}：文件名与字段都小写。
 	if !strings.Contains(string(raw), `"files"`) || strings.Contains(string(raw), `"Files"`) {
 		t.Fatalf("baseline.json 字段名不对：%s", raw)
 	}
@@ -83,7 +79,6 @@ func TestLoadBaselineBadJSON(t *testing.T) {
 	if !strings.Contains(err.Error(), "baseline.json 解析失败") {
 		t.Fatalf("错误文案 = %q，缺少「baseline.json 解析失败」", err)
 	}
-	// 宿主路径不进错误：HTTP 层只该说文件坏了，不该说盘在哪。
 	for _, leak := range []string{w.Root(), filepath.ToSlash(w.Root()), w.State()} {
 		if leak != "" && strings.Contains(err.Error(), leak) {
 			t.Fatalf("错误文案泄露了宿主路径 %q：%v", leak, err)

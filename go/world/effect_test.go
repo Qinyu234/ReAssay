@@ -1,17 +1,11 @@
 package world
 
-// ext.effect 的两种 op 与「撤销到这里必须停住」。
-//
-// 这些测试要能红在真正重要的地方：正元改了世界、逆元悄悄成功、或者撤销把
-// 已经撤掉的步骤留在半路上。
-
 import (
 	"errors"
 	"strings"
 	"testing"
 )
 
-// TestEffectPairRoundTrip 正逆对共用一份 Note，正元 Apply 什么都不做。
 func TestEffectPairRoundTrip(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("a.txt", []byte("before\n")); err != nil {
@@ -49,7 +43,6 @@ func TestEffectPairRoundTrip(t *testing.T) {
 		t.Fatalf("ParseEffect = %+v, want %+v", got, want)
 	}
 
-	// Apply 不改世界：效果已经在门外发生过了。
 	if err := pair.Forward.Apply(w); err != nil {
 		t.Fatalf("ext.effect Apply: %v", err)
 	}
@@ -60,13 +53,11 @@ func TestEffectPairRoundTrip(t *testing.T) {
 	if len(filesAfter) != len(filesBefore) || filesAfter[0] != filesBefore[0] {
 		t.Fatalf("ext.effect Apply 改了世界：%v -> %v", filesBefore, filesAfter)
 	}
-	// 也不该在世界里留下任何东西（没有路径可写）。
 	if len(Record{Pairs: []Pair{pair}}.Paths()) != 0 {
 		t.Fatal("ext.effect 的 footprint 必须是空的")
 	}
 }
 
-// TestEffectUndoRefuses 逆元不执行，只交出一条带资源标识与补偿命令的拒绝。
 func TestEffectUndoRefuses(t *testing.T) {
 	w := tempWorld(t)
 	pair, err := EffectPair(Effect{
@@ -92,7 +83,6 @@ func TestEffectUndoRefuses(t *testing.T) {
 	}
 }
 
-// TestEffectTier2NeverPretends tier 2 不许写补偿动作，也不许省略 Why。
 func TestEffectTier2NeverPretends(t *testing.T) {
 	if _, err := EffectPair(Effect{
 		Tier: 2, Resource: "net", Identity: "curl https://example.test",
@@ -119,9 +109,6 @@ func TestEffectTier2NeverPretends(t *testing.T) {
 	}
 }
 
-// TestUndoRefusesAtEffect 先撤掉一条真能撤的写记录，再把效果记录放到链尾，
-// 撤销必须大声拒绝：世界不动、链不增长。效果记录不能悄悄跳过——那样
-// undo 会看起来成功了，而门外的效果还留在那里。
 func TestUndoRefusesAtEffect(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -136,7 +123,6 @@ func TestUndoRefusesAtEffect(t *testing.T) {
 	if _, err := chain.Append("write a.txt", []Pair{writePair}); err != nil {
 		t.Fatal(err)
 	}
-	// 这一条真能撤：世界回到没有 a.txt。
 	if _, err := chain.UndoN(w, 1); err != nil {
 		t.Fatalf("撤写记录：%v", err)
 	}
@@ -179,17 +165,11 @@ func TestUndoRefusesAtEffect(t *testing.T) {
 	if headAfter != headBefore {
 		t.Fatalf("撤销失败却往链里写了记录：%d -> %d", headBefore, headAfter)
 	}
-	// 效果的正元是 no-op，逆元不执行：世界停在撤销写记录之后的那一态。
 	if exists, _ := w.ExistsFile("a.txt"); exists {
 		t.Fatal("效果记录的撤销改了世界：a.txt 又出现了")
 	}
 }
 
-// TestUndoBatchRollsBackBeforeEffect 一次撤两条：先撤写（真的撤了），再撞上
-// 效果（拒绝），然后把已经撤掉的那一步抵消回去。
-//
-// 为什么回滚：世界与链必须一起走。留下「写了、但链上没有」的撤销，下一次
-// undo 会再撤一次同一条写记录，等于重做——比拒绝更糟。
 func TestUndoBatchRollsBackBeforeEffect(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -225,7 +205,6 @@ func TestUndoBatchRollsBackBeforeEffect(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "git -C . reset --hard head-old") {
 		t.Fatalf("拒绝文案没有给出补偿命令：\n%s", err)
 	}
-	// 写的那一步撤了又被抵消回去：世界必须与链一致。
 	after, err := w.Read("a.txt")
 	if err != nil {
 		t.Fatalf("回滚后读不到 a.txt：%v", err)

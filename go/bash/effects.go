@@ -1,15 +1,5 @@
 package bash
 
-// 世界之外的效果：git 的 .git/、docker daemon 里的镜像与容器、curl 打中的远端。
-//
-// 这一层只做**观察**，不做拦截：用户要跑的命令照跑，我们在跑前跑后各取一次
-// 资源标识，变了就补一条 ext.effect。观察是尽力而为——二进制不在、daemon 没
-// 起来、仓库还不存在，都只是「这次看不见」，绝不能让用户的命令失败：世界
-// 字节的 diff 才是权威，效果记录只是欠条。
-//
-// 看不见的时候宁可不记，也不记一条猜的：resourceState.valid=false 表示这次
-// 观察根本不成立，此时不能把「空」当成「全没了」去比。
-
 import (
 	"context"
 	"fmt"
@@ -21,10 +11,7 @@ import (
 	"reassay/world"
 )
 
-// resourceState 是一次资源观察的结果。四个字段按资源类别取用，不用的留空。
 type resourceState struct {
-	// valid 表示这次观察成立。git 用 status 是否成功判断（仓库可能还没有
-	// 提交，rev-parse 失败但状态仍可观察）；docker 用两条命令是否有一条成功。
 	valid      bool
 	head       string
 	dirty      string
@@ -32,10 +19,6 @@ type resourceState struct {
 	containers string
 }
 
-// effectKind 把程序名归到资源类：git / docker / net。第二项表示「要不要观察」。
-//
-// docker-compose、kubectl、helm、kind、k3s 都归 docker：它们不写世界，写的是
-// daemon 或集群。观察点只有本机 daemon，所以只有它留下痕迹的那部分可见。
 func effectKind(program string) (string, bool) {
 	name := strings.ToLower(filepath.Base(program))
 	name = strings.TrimSuffix(name, ".exe")
@@ -50,8 +33,6 @@ func effectKind(program string) (string, bool) {
 	return "", false
 }
 
-// runObserve 跑一条只读观察命令。失败就返回 ok=false，错误本身不往上抛：
-// 观察失败不是用户命令的失败。
 func runObserve(ctx context.Context, dir, program string, args ...string) (string, bool) {
 	cmd := osexec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
@@ -62,13 +43,10 @@ func runObserve(ctx context.Context, dir, program string, args ...string) (strin
 	return string(output), true
 }
 
-// observeResources 在 dir 里取一次资源标识。dir 是真实的宿主目录（世界根 +
-// 视角），只用于观察，不会写进链。
 func observeResources(ctx context.Context, resource, dir string) resourceState {
 	switch resource {
 	case "git":
 		state := resourceState{}
-		// git status 成功就说明「这里是个能观察的仓库」，即使还没有提交。
 		if output, ok := runObserve(ctx, dir, "git", "-C", dir, "status", "--porcelain"); ok {
 			state.valid = true
 			state.dirty = output
@@ -91,15 +69,11 @@ func observeResources(ctx context.Context, resource, dir string) resourceState {
 		}
 		return state
 	case "net":
-		// 远端没有可观察的本地标识：curl 的效果永远是 tier 2，身份就是命令行。
 		return resourceState{valid: true}
 	}
 	return resourceState{}
 }
 
-// effectFor 把「跑前/跑后的资源标识」翻成效果记录。没有变化就返回 nil。
-//
-// 它是纯函数：不跑命令、不碰世界，测试可以直接喂两个 resourceState。
 func effectFor(program string, args []string, cwd string, before, after resourceState) []world.Effect {
 	resource, ok := effectKind(program)
 	if !ok {
@@ -116,7 +90,6 @@ func effectFor(program string, args []string, cwd string, before, after resource
 			effects = append(effects, gitEffect(shown, before, after))
 		}
 		if hasWord(args, "push") {
-			// push 是第二重效果：工作区与 HEAD 都可以没变，远端却已经收到了。
 			effects = append(effects, world.Effect{
 				Tier: 2, Resource: "git",
 				Identity: strings.Join(args, " "),
@@ -128,7 +101,6 @@ func effectFor(program string, args []string, cwd string, before, after resource
 			effects = append(effects, dockerEffect(before, after))
 		}
 	case "net":
-		// curl 一律 tier 2：请求已经发出去，远端做了什么我们不知道。
 		effects = append(effects, world.Effect{
 			Tier: 2, Resource: "net",
 			Identity: strings.Join(args, " "),
@@ -138,18 +110,14 @@ func effectFor(program string, args []string, cwd string, before, after resource
 	return effects
 }
 
-// gitEffect 描述一次仓库状态变化。补偿是「把 HEAD 掰回去」这个动作，不是字节。
 func gitEffect(shownCwd string, before, after resourceState) world.Effect {
 	compensation := ""
 	switch {
 	case before.head != "":
 		compensation = fmt.Sprintf("git -C %s reset --hard %s", shownCwd, before.head)
 	case after.head != "":
-		// 第一个提交没有可 reset 的目标：删掉 HEAD 引用才是「回到没有提交」。
 		compensation = fmt.Sprintf("git -C %s update-ref -d HEAD", shownCwd)
 	default:
-		// 只是索引/工作区脏了，没有提交可退：reset --hard 会连内容一起冲掉，
-		// 所以这里只给出「看清再动」的提示，不假装一条命令能补。
 		compensation = fmt.Sprintf("git -C %s checkout -- .（会丢掉工作区改动，先确认）", shownCwd)
 	}
 	why := ""
@@ -170,8 +138,6 @@ func gitEffect(shownCwd string, before, after resourceState) world.Effect {
 	}
 }
 
-// dockerEffect 描述 daemon 里的资源变化。补偿只列「新增的那部分怎么删」：
-// 删除是补不回来的，被删掉的镜像/容器只能重新 pull/build。
 func dockerEffect(before, after resourceState) world.Effect {
 	addedImages := addedIDs(before.images, after.images)
 	addedContainers := addedIDs(before.containers, after.containers)
@@ -200,8 +166,6 @@ func dockerEffect(before, after resourceState) world.Effect {
 	}
 }
 
-// addedIDs 取「后像里有、前像里没有」的第一列（ID）。ID 是 daemon 分配的，
-// 稳定且短，比名字更适合当补偿命令的参数。
 func addedIDs(before, after string) []string {
 	seen := make(map[string]bool)
 	for _, line := range strings.Split(before, "\n") {
@@ -222,7 +186,6 @@ func addedIDs(before, after string) []string {
 	return added
 }
 
-// summarizeDocker 把一次观察压成「几个镜像、几个容器」；只进 Note，给人看。
 func summarizeDocker(state resourceState) string {
 	return fmt.Sprintf("images=%d containers=%d",
 		countLines(state.images), countLines(state.containers))
@@ -238,8 +201,6 @@ func countLines(text string) int {
 	return count
 }
 
-// hasWord 判断 argv 里有没有这个独立的词。`git push` 认，分支名叫
-// `push-notifications` 不认。
 func hasWord(args []string, word string) bool {
 	for _, arg := range args {
 		if arg == word {

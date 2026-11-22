@@ -1,10 +1,5 @@
 package modelserver_test
 
-// modelserver 的测试用**假厂商**（本地 httptest，说 openai-chat 协议）。
-//
-// 为什么不打真模型：这里要验的是「座位、幂等、记账」这些机制，不是模型答得
-// 好不好；而且用例必须可复现、不花钱、不联网。
-
 import (
 	"encoding/json"
 	"fmt"
@@ -22,7 +17,6 @@ import (
 	"reassay/modelserver"
 )
 
-// fakeVendor 是一个可编程的 openai-chat 厂商。
 type fakeVendor struct {
 	srv *httptest.Server
 
@@ -30,8 +24,8 @@ type fakeVendor struct {
 	hits          int
 	concurrent    int
 	maxConcurrent int
-	block         chan struct{} // 非 nil 时，回应之前先等它关闭
-	failFirst     int           // 前 N 次直接 500
+	block         chan struct{}
+	failFirst     int
 	text          string
 	tool          *modelserver.ToolCall
 }
@@ -119,8 +113,6 @@ func (v *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
 				}}},
 			})
 		}
-		// 分两片发：回放能证明「内容对」，但分片节奏不必一样。
-		// 按 rune 切，不按字节切——JSON 里的字符串必须是合法 UTF-8。
 		runes := []rune(text)
 		half := len(runes) / 2
 		send(map[string]any{"model": "fake-1", "choices": []any{map[string]any{"delta": map[string]any{"content": string(runes[:half])}}}})
@@ -149,7 +141,6 @@ func (v *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// newServer 起一个 modelserver，返回它、假厂商和面向测试的 HTTP 前端。
 func newServer(t *testing.T, seats int) (*modelserver.Server, *fakeVendor, *httptest.Server) {
 	t.Helper()
 	vendor := newFakeVendor(t)
@@ -169,7 +160,6 @@ func newServer(t *testing.T, seats int) (*modelserver.Server, *fakeVendor, *http
 	return server, vendor, front
 }
 
-// chatBody 拼一个请求：假厂商的 URL 直接当 provider 用（llm 认 http(s) 地址）。
 func chatBody(id, provider, text string, stream bool) string {
 	payload := map[string]any{
 		"id":       id,
@@ -184,7 +174,6 @@ func chatBody(id, provider, text string, stream bool) string {
 	return string(raw)
 }
 
-// send 发一次请求，不用 testing.T：座位测试要能从别的 goroutine 调它。
 func send(front *httptest.Server, token, body string) (*http.Response, []byte, error) {
 	request, err := http.NewRequest(http.MethodPost, front.URL+"/v1/chat", strings.NewReader(body))
 	if err != nil {
@@ -203,7 +192,6 @@ func send(front *httptest.Server, token, body string) (*http.Response, []byte, e
 	return response, raw, err
 }
 
-// post 是 send 在测试 goroutine 里的用法：出错就停。
 func post(t *testing.T, front *httptest.Server, token, body string) (*http.Response, []byte) {
 	t.Helper()
 	response, raw, err := send(front, token, body)
@@ -275,7 +263,6 @@ func TestChatStreamsDeltas(t *testing.T) {
 	}
 }
 
-// sseFrame 是解析出来的一帧。
 type sseFrame struct {
 	Done     bool                     `json:"done"`
 	Response modelserver.ChatResponse `json:"response"`
@@ -424,7 +411,6 @@ func TestAuthAndValidation(t *testing.T) {
 		t.Fatalf("缺 id：状态码 %d，期望 400：%s", response.StatusCode, raw)
 	}
 
-	// 不认识的厂商要报出来，而不是悄悄 500。
 	badProvider := chatBody("req-6", "ftp://nothing", "你好", false)
 	if response, raw := post(t, front, server.Token(), badProvider); response.StatusCode != http.StatusBadGateway {
 		t.Fatalf("坏厂商：状态码 %d，期望 502：%s", response.StatusCode, raw)

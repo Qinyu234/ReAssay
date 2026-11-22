@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// openTest 是这一组测试的入口：设了 REASSAY_TEST_PG 就在 PostgreSQL 上跑，
-// 否则开一个临时 SQLite 文件。两种库跑同一组断言，差异才藏不住。
 func openTest(t *testing.T) *Store {
 	t.Helper()
 	if base := os.Getenv("REASSAY_TEST_PG"); base != "" {
@@ -21,7 +19,6 @@ func openTest(t *testing.T) *Store {
 	return openSQLite(t)
 }
 
-// openSQLite 在 t.TempDir() 下开一个库。
 func openSQLite(t *testing.T) *Store {
 	t.Helper()
 	return openAt(t, filepath.Join(t.TempDir(), "test.db"))
@@ -39,7 +36,6 @@ func openAt(t *testing.T, path string) *Store {
 	return st
 }
 
-// 1. 同一个 (cwd, provider, model) 两次 Resume → 同一个会话 id。
 func TestResumeSameCombo(t *testing.T) {
 	st := openTest(t)
 	defer st.Close()
@@ -56,7 +52,6 @@ func TestResumeSameCombo(t *testing.T) {
 	}
 }
 
-// 2. 换 model → 新会话，历史从空开始；换回来还能接上原来那段。
 func TestResumeModelSwitch(t *testing.T) {
 	st := openTest(t)
 	defer st.Close()
@@ -87,7 +82,6 @@ func TestResumeModelSwitch(t *testing.T) {
 	}
 }
 
-// 3. Append 两条后 Load：seq 是 0、1，time 非零，payload 能还原。
 func TestAppendAndLoad(t *testing.T) {
 	st := openTest(t)
 	defer st.Close()
@@ -133,7 +127,6 @@ func TestAppendAndLoad(t *testing.T) {
 	}
 }
 
-// 4. List 两段会话 + Summarize：轮数/输入/输出与写入一致。
 func TestListAndSummarize(t *testing.T) {
 	st := openTest(t)
 	defer st.Close()
@@ -183,7 +176,6 @@ func TestListAndSummarize(t *testing.T) {
 	}
 }
 
-// 5. LastFsSeq / LastTodo / Messages：todo 与 notice 不进 Messages。
 func TestAsidesAndLastValues(t *testing.T) {
 	st := openTest(t)
 	defer st.Close()
@@ -230,7 +222,6 @@ func TestAsidesAndLastValues(t *testing.T) {
 	}
 }
 
-// 6. 两个连接同时 Append：WAL + busy_timeout 生效，不报 locked，seq 不重复。
 func TestConcurrentAppendAcrossConnections(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.db")
 	firstStore := openAt(t, path)
@@ -240,7 +231,6 @@ func TestConcurrentAppendAcrossConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 第二个 *sql.DB，也就是第二个连接池。
 	secondStore := openAt(t, path)
 	defer secondStore.Close()
 	first, err := firstStore.Load(session.ID())
@@ -291,7 +281,6 @@ func TestConcurrentAppendAcrossConnections(t *testing.T) {
 	}
 }
 
-// 7. 写一轮 → 关库 → 重开 → 读回：事件形状里的字段一个都不丢。
 func TestReopenKeepsAllFields(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "roundtrip.db")
 	st := openAt(t, path)
@@ -364,7 +353,6 @@ func TestReopenKeepsAllFields(t *testing.T) {
 	}
 }
 
-// nextID 撞主键时靠 isUnique 重试，这里确认 modernc 的扩展错误码认得出。
 func TestIsUniqueRecognizesPrimaryKeyConflict(t *testing.T) {
 	st := openSQLite(t)
 	defer st.Close()
@@ -383,7 +371,6 @@ func TestIsUniqueRecognizesPrimaryKeyConflict(t *testing.T) {
 	}
 }
 
-// 地址规则：空 → 默认库；只收文件路径；postgres:// 明确报「没编 PG 驱动」。
 func TestDatabasePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASSAY_HOME", home)
@@ -423,7 +410,6 @@ func TestDatabasePath(t *testing.T) {
 		}
 	}
 
-	// 连接串归 PostgreSQL，不走文件路径这条路。
 	for _, url := range []string{"postgres://u:p@localhost/db", "postgresql://u:p@localhost/db"} {
 		if !isPostgresURL(url) {
 			t.Errorf("%q 应当被认成 PostgreSQL", url)

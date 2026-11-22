@@ -1,8 +1,5 @@
 package world
 
-// Call 是模型那一次工具调用的身份。它必须进摘要（改了就 Verify 不过），
-// 但空 call 必须和改动前逐字节相同，旧记录的 Hash 才不会变。
-
 import (
 	"bytes"
 	"encoding/json"
@@ -11,7 +8,6 @@ import (
 	"time"
 )
 
-// 带 call 追加后重新打开链：Call 还在，Verify 通过。
 func TestChainKeepsCallAcrossReopen(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -42,7 +38,6 @@ func TestChainKeepsCallAcrossReopen(t *testing.T) {
 	}
 }
 
-// 手改 JSONL 里的 call 值：摘要对不上，Verify 失败。
 func TestVerifyRejectsEditedCall(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -72,7 +67,6 @@ func TestVerifyRejectsEditedCall(t *testing.T) {
 	}
 }
 
-// 空 call 的记录 marshal 后不含 "call" 键：旧格式逐字节兼容。
 func TestEmptyCallKeepsLegacyBytes(t *testing.T) {
 	record := Record{
 		Seq:   1,
@@ -95,7 +89,6 @@ func TestEmptyCallKeepsLegacyBytes(t *testing.T) {
 		t.Fatalf("空 call 的记录不该含 call 键：%s", line)
 	}
 
-	// 摘要输入同样不能凭空多出 call：否则空 call 的 Hash 也会变。
 	input, err := json.Marshal(recordDigestInput{
 		Seq: record.Seq, At: record.At, Cmd: record.Cmd, Pairs: record.Pairs,
 		Group: record.Group, Stage: record.Stage,
@@ -108,7 +101,6 @@ func TestEmptyCallKeepsLegacyBytes(t *testing.T) {
 		t.Fatalf("空 call 的摘要输入变了：\n got %s\nwant %s", input, wantInput)
 	}
 
-	// 真实的 Append 路径（空 call）也不能写出 call 键。
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
 	if err != nil {

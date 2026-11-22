@@ -67,7 +67,6 @@ func TestEmptyQuotesProduceAnEmptyWord(t *testing.T) {
 	}
 }
 
-// bare 去掉位置字段：切词的主要契约是 Kind + Text，偏移只给 fd 判定用。
 func withoutPos(tokens []Token) []Token {
 	out := make([]Token, len(tokens))
 	for index, token := range tokens {

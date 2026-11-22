@@ -1,9 +1,5 @@
 package host
 
-// 对账端点测的是「已经发生的改动」如何补进链，以及这条路径不重放、不吞改动：
-// 首次只建基准、第二次只记一次、再点一次是幂等、删除/改名各自成对、撤销
-// 真的能把世界还原。
-
 import (
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +10,6 @@ import (
 	"reassay/world"
 )
 
-// post 发一个带写端点约定的空 POST：X-Reassay 是跨站防护要求的自定义头，
-// /api/sync 不要 body。
 func post(t *testing.T, handler http.Handler, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, target, nil)
@@ -25,7 +19,6 @@ func post(t *testing.T, handler http.Handler, target string) *httptest.ResponseR
 	return rec
 }
 
-// doSync 是一次成功的对账，顺便把响应解出来。
 func doSync(t *testing.T, server *Server) syncResponse {
 	t.Helper()
 	rec := post(t, server.Handler(), "/api/sync")
@@ -37,12 +30,10 @@ func doSync(t *testing.T, server *Server) syncResponse {
 	return got
 }
 
-// baselinePath 是测试里直接检查的文件位置；它由 world 决定，host 不另拼。
 func baselinePath(server *Server) string {
 	return filepath.Join(server.k.World().State(), "baseline.json")
 }
 
-// TestSyncCreatesBaseline 首次对账只建立基准：链长度不变、不假装记了改动。
 func TestSyncCreatesBaseline(t *testing.T) {
 	server, _ := newTestServer(t)
 
@@ -72,8 +63,6 @@ func TestSyncCreatesBaseline(t *testing.T) {
 	}
 }
 
-// TestSyncRecordsSpliceWithoutReplaying 改动一个已有文件：链上是一条 splice，
-// 但世界内容仍是调用之前的样子——对账只记录，不重放。
 func TestSyncRecordsSpliceWithoutReplaying(t *testing.T) {
 	server, root := newTestServer(t)
 	path := filepath.Join(root, "a.txt")
@@ -113,7 +102,6 @@ func TestSyncRecordsSpliceWithoutReplaying(t *testing.T) {
 	}
 }
 
-// TestSyncIsIdempotent 没有新改动时只更新基准，不追加链记录。
 func TestSyncIsIdempotent(t *testing.T) {
 	server, root := newTestServer(t)
 	path := filepath.Join(root, "a.txt")
@@ -142,7 +130,6 @@ func TestSyncIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestSyncRecordsRemovalAndUndo 删除一个文件：链尾是 fs.rm，撤销后文件回来。
 func TestSyncRecordsRemovalAndUndo(t *testing.T) {
 	server, root := newTestServer(t)
 	path := filepath.Join(root, "gone.txt")
@@ -181,7 +168,6 @@ func TestSyncRecordsRemovalAndUndo(t *testing.T) {
 	}
 }
 
-// TestSyncRecordsRename 同字节改名：链尾是一条 fs.mv，而不是一删一增。
 func TestSyncRecordsRename(t *testing.T) {
 	server, root := newTestServer(t)
 	oldPath := filepath.Join(root, "old.txt")
@@ -212,7 +198,6 @@ func TestSyncRecordsRename(t *testing.T) {
 	}
 }
 
-// TestSyncStatusReportsBaseline 有基准之后 GET 给出时间。
 func TestSyncStatusReportsBaseline(t *testing.T) {
 	server, _ := newTestServer(t)
 	created := doSync(t, server)
@@ -231,12 +216,10 @@ func TestSyncStatusReportsBaseline(t *testing.T) {
 	}
 }
 
-// TestSyncMethods 方法不对各自 405；GET /api/sync 仍然正常。
 func TestSyncMethods(t *testing.T) {
 	server, _ := newTestServer(t)
 	handler := server.Handler()
 
-	// 只读端点也必须继续给出 Allow。
 	rec := post(t, handler, "/api/workspace")
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST /api/workspace 状态 = %d，想要 405", rec.Code)
@@ -259,8 +242,6 @@ func TestSyncMethods(t *testing.T) {
 	}
 }
 
-// TestSyncRejectsCrossSitePost 写端点不能被任意网页用裸 POST 打到：
-// 自定义头挡住跨站预检，Origin 同源检查挡住不带预检的旧式请求。
 func TestSyncRejectsCrossSitePost(t *testing.T) {
 	server, _ := newTestServer(t)
 	handler := server.Handler()

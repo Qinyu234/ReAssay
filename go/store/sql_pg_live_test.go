@@ -1,13 +1,5 @@
 package store
 
-// 在真的 PostgreSQL 上跑同一组断言。默认跳过，设了才知道该连哪：
-//
-//	REASSAY_TEST_PG='postgres://user:pass@127.0.0.1:55432/reassay_test?sslmode=disable'
-//	go test ./store/ -count=1
-//
-// 这个角色**不需要**超级用户：只要对那个数据库有 CREATE 权限就够，
-// 因为每个用例都在自己新建的 schema 里建表。
-
 import (
 	"database/sql"
 	"fmt"
@@ -18,8 +10,6 @@ import (
 	"time"
 )
 
-// postgresTestURL 给一个用例开独立 schema，返回带 search_path 的连接串。
-// 同一个 URL 可以开多个连接池——并发用例要的就是这个。
 func postgresTestURL(t *testing.T, base string) string {
 	t.Helper()
 
@@ -46,7 +36,6 @@ func postgresTestURL(t *testing.T, base string) string {
 	return base + sep + "search_path=" + schema
 }
 
-// openPostgresForTest 在独立 schema 上开一个库。
 func openPostgresForTest(t *testing.T, base string) *Store {
 	t.Helper()
 	st, err := Open(postgresTestURL(t, base))
@@ -57,8 +46,6 @@ func openPostgresForTest(t *testing.T, base string) *Store {
 	return st
 }
 
-// TestPostgresPlaceholders 确认 rebind 真的把每条 SQL 都换了：
-// 换漏一条，PostgreSQL 会报 "there is no parameter $0" 之类。
 func TestPostgresPlaceholders(t *testing.T) {
 	base := os.Getenv("REASSAY_TEST_PG")
 	if base == "" {
@@ -76,8 +63,6 @@ func TestPostgresPlaceholders(t *testing.T) {
 	}
 }
 
-// TestPostgresNeedsNoSuperuser 把「除了我都不是最高权限」落成断言：
-// 连上来的角色不是超级用户，也不用 owner 身份，照样能把活干完。
 func TestPostgresNeedsNoSuperuser(t *testing.T) {
 	base := os.Getenv("REASSAY_TEST_PG")
 	if base == "" {

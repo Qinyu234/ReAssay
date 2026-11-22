@@ -12,7 +12,6 @@ import (
 	"reassay/world"
 )
 
-// stubFingerprints 把指纹接缝换成「第 n 次返回第 n 个摘要」。
 func stubFingerprints(t *testing.T, digests ...string) *int {
 	t.Helper()
 	original := takeFingerprint
@@ -29,7 +28,6 @@ func stubFingerprints(t *testing.T, digests ...string) *int {
 	return &calls
 }
 
-// 指纹前后不一致 → 外部程序的改动不许入链：没有 pairs，链尾不动。
 func TestGuardRejectsWhenStateFingerprintChanges(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -76,7 +74,6 @@ func TestGuardRejectsWhenStateFingerprintChanges(t *testing.T) {
 	}
 }
 
-// 指纹没变 → 照旧记账（go version 不动世界，所以 pairs 为空、退出码为 0）。
 func TestGuardAllowsExternalWhenStateIsStable(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -96,7 +93,6 @@ func TestGuardAllowsExternalWhenStateIsStable(t *testing.T) {
 	}
 }
 
-// linkCommand 是各平台创建一个链接/目录联接的命令。
 func linkCommand(link, target string) []string {
 	if runtime.GOOS == "windows" {
 		return []string{"cmd", "/c", "mklink", "/J", link, target}
@@ -118,7 +114,6 @@ func makeLink(t *testing.T, w *world.World, name string) {
 	}
 }
 
-// scanLinks 是独立函数，测试可以直接调：普通目录里出现链接就报出来。
 func TestScanLinksFindsLinks(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -142,7 +137,6 @@ func TestScanLinksFindsLinks(t *testing.T) {
 	}
 }
 
-// 外部程序里创建链接 → 即使状态指纹没变，也必须拒绝记账。
 func TestGuardRejectsNewLinks(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -170,8 +164,6 @@ func TestGuardRejectsNewLinks(t *testing.T) {
 	}
 }
 
-// markerCommand 返回一个会写文件的命令：runExternal 若没在运行前拦住，它就
-// 会落盘。
 func markerCommand(marker string) []string {
 	if runtime.GOOS == "windows" {
 		return []string{"cmd", "/c", "echo marker>" + marker}
@@ -179,7 +171,6 @@ func markerCommand(marker string) []string {
 	return []string{"sh", "-c", "echo marker > " + marker}
 }
 
-// 文件数超过 REASSAY_MAX_FILES 时，程序必须还没跑就被拒绝。
 func TestExternalRefusesOverFileLimitBeforeRun(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {

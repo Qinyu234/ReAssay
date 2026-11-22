@@ -1,4 +1,4 @@
-// 入口：URL/localStorage 状态、顶栏、SSE、切换模式、挂载三个视图。
+
 
 import { api, connectEvents } from "./api.js";
 import { middleEllipsis } from "./dom.js";
@@ -8,8 +8,8 @@ import { mount as mountAssay } from "./views/assay.js";
 import { mount as mountSetup } from "./views/setup.js";
 
 const MODES = ["edit", "brief", "assay"];
-// 检查模式（?check=1）下不连 SSE：长连接会让无头浏览器永远等不到「网络空闲」，
-// 而不变量（§8）是对**当前快照**的断言，实时流只会让它变得不确定。
+
+
 const checking = new URLSearchParams(window.location.search).has("check");
 const DENSITIES = ["comfortable", "default", "compact"];
 const MODE_KEY = "reassay.mode";
@@ -27,7 +27,7 @@ function writeStored(key, value) {
   try {
     window.localStorage.setItem(key, value);
   } catch {
-    /* 存不下就算了：URL 才是当前状态的来源。 */
+    
   }
 }
 
@@ -131,7 +131,7 @@ function makeCtx() {
   };
 }
 
-// --- 顶栏 -----------------------------------------------------------------
+
 
 const wsRoot = document.getElementById("ws-root");
 const chainHead = document.getElementById("chain-head");
@@ -156,8 +156,8 @@ function clearNumber(node) {
   node.removeAttribute("data-source");
 }
 
-// 两个焦点槽：问题槽只放一个（Critical 优先于 Attention），选中槽由视图自己
-// 用蓝竖条表达。问题槽被错误占用时，未对账的 Attention 收成灰色计数。
+
+
 function renderProblemSlot() {
   const critical = criticalModes.size > 0;
   pendingMark.setAttribute("data-focus-slot", "problem");
@@ -194,7 +194,7 @@ function renderChain() {
 }
 
 function renderStream(connected) {
-  // 检查模式不连事件流，就别显示「断线」——那会让截图看起来像出了故障。
+  
   if (checking) {
     streamMark.classList.remove("is-down");
     streamWord.textContent = "检查";
@@ -247,12 +247,12 @@ function noteChainRecord(record) {
   }
 }
 
-// --- 补账（POST /api/sync） ------------------------------------------------
-//
-// 人工/IDE 的改动，若中间没有外部程序跑过，链是看不见的。补账把它补进去：
-// 服务端拿「上次补账时的基准」与现在比对，有差别就写一条链记录。
-// 界面只负责说清发生了什么，不编数字：没有在按钮上写「有 3 处未记录」这种东西，
-// 因为那要么靠 mtime 猜、要么每次加载读全盘，两个都不该放在首页。
+
+
+
+
+
+
 const backfillBtn = document.getElementById("backfill");
 const backfillWord = document.getElementById("backfill-word");
 const BACKFILL_IDLE = "补账";
@@ -268,8 +268,8 @@ function summarizeSync(result) {
   return `已写入链 #${result.seq}：${detail}（人工/IDE）。撤销会回到补账之前。`;
 }
 
-// 没有基线时，第一次补账只是「从此刻开始记账」，之前发生过的改动不会被记下来。
-// 这句话必须提前说，不能等点完才说。
+
+
 async function loadSyncStatus() {
   try {
     const status = await api.syncStatus();
@@ -277,7 +277,7 @@ async function loadSyncStatus() {
     if (backfillWord.textContent !== BACKFILL_IDLE) return;
     backfillBtn.title = "还没有基线：第一次补账只建立基准，之前发生过的改动不记入链。";
   } catch {
-    // 查不到状态不影响补账本身：按钮仍然可用，服务端会自己判断。
+    
   }
 }
 
@@ -298,7 +298,7 @@ backfillBtn.addEventListener("click", async () => {
     } else {
       backfillWord.textContent = "已补账";
       backfillBtn.title = summarizeSync(result);
-      // SSE 也会送这条记录；这里主动取一次，是为了断线时界面也立刻对。
+      
       if (result.seq) {
         try {
           const record = await api.record(result.seq);
@@ -326,7 +326,7 @@ backfillBtn.addEventListener("click", async () => {
   }
 });
 
-// --- 模式与密度 -----------------------------------------------------------
+
 
 const appRoots = new Map();
 for (const mode of MODES) {
@@ -376,7 +376,7 @@ for (const button of densityButtons) {
   });
 }
 
-// --- 启动 -----------------------------------------------------------------
+
 
 applyMode();
 applyDensity();
@@ -426,7 +426,7 @@ const events = checking ? { close() {} } : connectEvents({
 
 window.addEventListener("pagehide", () => events.close());
 
-// ?check=1 时加载检查器；checks.js 由另一个 agent 提供，缺席时不能白屏。
+
 if (checking) {
   import("./checks.js").catch((err) => console.error("checks.js 未就绪", err));
 }

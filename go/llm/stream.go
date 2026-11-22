@@ -1,17 +1,5 @@
 package llm
 
-// 流式：四种 wire 都实现。
-//
-// 形状各不相同，而且流里的差异比整包更大：
-//
-//	openai-chat       data: {"choices":[{"delta":{"content":"…"}}]}，最后 data: [DONE]
-//	anthropic         event: content_block_delta，data: {"delta":{"type":"text_delta","text":"…"}}
-//	                  用量分两次给：message_start 给输入，message_delta 给输出
-//	gemini            ?alt=sse，每帧是一整个候选对象，用量在 usageMetadata
-//	openai-responses  事件名 response.output_text.delta，最后 response.completed
-//
-// 这几条是照 PI 的实现核对的（@earendil-works/pi-ai 的 api/*.js），不是照文档猜的。
-
 import (
 	"context"
 	"encoding/json"
@@ -21,17 +9,10 @@ import (
 	"time"
 )
 
-// errStop 表示流正常结束（openai 的 [DONE]）。
 var errStop = fmt.Errorf("stream done")
 
-// streamError 是流里厂商报的错。
 func streamError(msg string) error { return fmt.Errorf("流里报错：%s", msg) }
 
-// Stream 发一条消息，边收边把文本片段交给 onDelta。
-//
-// 返回的 TTFT 是第一个非空片段的到达时间。
-// 中途失败就返回错误，不返回半截结果：已经交出去的片段收不回来，
-// 但调用方至少不会把半截回答当成一轮记进日志。
 func Stream(ctx context.Context, c *Client, req Request, onDelta func(string)) (*Response, error) {
 	v, httpReq, err := prepare(ctx, c, req, true)
 	if err != nil {
@@ -77,7 +58,6 @@ func Stream(ctx context.Context, c *Client, req Request, onDelta func(string)) (
 	}, nil
 }
 
-// decoder 累积流里读出来的东西。四种 wire 共用同一个出口。
 type decoder struct {
 	text    strings.Builder
 	model   string
@@ -85,12 +65,9 @@ type decoder struct {
 	start   time.Time
 	ttft    time.Duration
 	onDelta func(string)
-	// 工具调用是**分片**来的：id 和 name 只出现一次，arguments 是逐段追加。
-	// 按 index 攒起来，最后一次性交出去。
-	parts map[int]*partialCall
+	parts   map[int]*partialCall
 }
 
-// partialCall 是一次工具调用在流里的半成品。
 type partialCall struct {
 	id   string
 	name string
@@ -109,7 +86,6 @@ func (d *decoder) part(index int) *partialCall {
 	return p
 }
 
-// toolCalls 按 index 顺序把半成品拼成完整的调用。
 func (d *decoder) toolCalls() []ToolCall {
 	if len(d.parts) == 0 {
 		return nil
@@ -137,8 +113,6 @@ func (d *decoder) delta(s string) {
 		d.onDelta(s)
 	}
 }
-
-// —— openai-chat ——
 
 func (d *decoder) openAIChat(body io.Reader) error {
 	err := readSSE(body, func(ev sseEvent) error {
@@ -193,8 +167,6 @@ func (d *decoder) openAIChat(body io.Reader) error {
 	return err
 }
 
-// —— anthropic ——
-
 func (d *decoder) anthropic(body io.Reader) error {
 	return readSSE(body, func(ev sseEvent) error {
 		if strings.TrimSpace(ev.Data) == "" {
@@ -232,8 +204,6 @@ func (d *decoder) anthropic(body io.Reader) error {
 				d.delta(e.Delta.Text)
 			}
 		case "message_delta":
-			// 输出在这一帧补上；输入沿用 message_start 的——
-			// 有些代理在 message_delta 里不带 input_tokens。
 			if e.Usage != nil {
 				d.usage = mergeAnthropic(d.usage, *e.Usage)
 			}
@@ -242,7 +212,6 @@ func (d *decoder) anthropic(body io.Reader) error {
 	})
 }
 
-// mergeAnthropic 只覆盖给了的字段：两帧各自只讲一半。
 func mergeAnthropic(cur Usage, u anthropicUsage) Usage {
 	if u.InputTokens != nil {
 		cur.Input = *u.InputTokens
@@ -259,8 +228,6 @@ func mergeAnthropic(cur Usage, u anthropicUsage) Usage {
 	return cur
 }
 
-// —— gemini ——
-
 func (d *decoder) gemini(body io.Reader) error {
 	return readSSE(body, func(ev sseEvent) error {
 		if strings.TrimSpace(ev.Data) == "" {
@@ -276,7 +243,7 @@ func (d *decoder) gemini(body io.Reader) error {
 		for _, c := range chunk.Candidates {
 			for _, p := range c.Content.Parts {
 				if p.Thought {
-					continue // 思考内容不收
+					continue
 				}
 				d.delta(p.Text)
 			}
@@ -287,8 +254,6 @@ func (d *decoder) gemini(body io.Reader) error {
 		return nil
 	})
 }
-
-// —— openai-responses ——
 
 func (d *decoder) openAIResponses(body io.Reader) error {
 	return readSSE(body, func(ev sseEvent) error {

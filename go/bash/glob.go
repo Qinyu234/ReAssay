@@ -1,10 +1,7 @@
 package bash
 
-// 世界里的 glob：* 不跨 /，? 一个字符，** 跨目录。照 v1 的 glob_match。
-
 import "strings"
 
-// globMatch 判断路径是否匹配模式。
 func globMatch(pattern, path string) bool {
 	return matchFrom(strings.Split(pattern, "/"), strings.Split(path, "/"))
 }
@@ -13,7 +10,6 @@ func matchFrom(pattern, path []string) bool {
 	for len(pattern) > 0 {
 		head := pattern[0]
 		if head == "**" {
-			// ** 吃掉零到多段。
 			if len(pattern) == 1 {
 				return true
 			}
@@ -33,7 +29,6 @@ func matchFrom(pattern, path []string) bool {
 }
 
 func segmentMatch(pattern, segment string) bool {
-	// 逐字符回溯，只支持 * 与 ?。
 	var backPattern, backSegment int
 	backPattern = -1
 	p, s := 0, 0

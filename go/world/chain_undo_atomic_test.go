@@ -1,13 +1,5 @@
 package world
 
-// 撤销回滚与分组的回归测试。
-//
-// 两个旧缺陷都在这里钉住：
-//  1. UndoN 先 Begin 再逐条 Apply，中途失败就 return：已经应用的逆元不回滚，
-//     世界停在「撤了一半」，链上一条没少，之后每次 undo 都卡在同一处。
-//  2. 撤销记录的 Group 写成空串：连续两次 undo 之后，UndoGroup("") 会把两笔
-//     撤销当成一组，一次撤两步。
-
 import (
 	"os"
 	"path/filepath"
@@ -15,19 +7,15 @@ import (
 	"testing"
 )
 
-// 第二条逆元不可应用时，第一条虽然会先被应用，但必须被回滚掉；
-// 世界、链、pending 最终都回到调用前。
 func TestUndoNLeavesEverythingUntouchedWhenLaterInverseIsNotApplicable(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 两条「创建型写」的逆元都是 unlink；先应用的是 d，后应用的是 c。
 	appendWrite(t, w, chain, "c.txt", "c", "g1")
 	appendWrite(t, w, chain, "d.txt", "d", "g1")
 
-	// 从世界外删掉 c：第二条逆元（unlink c）不可应用，第一条仍然可以。
 	if err := os.Remove(filepath.Join(w.Root(), "c.txt")); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +53,6 @@ func TestUndoNLeavesEverythingUntouchedWhenLaterInverseIsNotApplicable(t *testin
 	}
 }
 
-// 每一笔撤销记录都有自己的组；UndoGroup("") 不能把它们当成一组。
 func TestUndoRecordsGetDistinctGroupsAndEmptyGroupIsRefused(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -100,7 +87,6 @@ func TestUndoRecordsGetDistinctGroupsAndEmptyGroupIsRefused(t *testing.T) {
 		t.Fatalf("两笔撤销共用组 %q", first.Group)
 	}
 
-	// 旧实现里 tail.Group 是空串，这里会一次选中 2 条撤销记录并成功重做两步。
 	if count, err := chain.UndoGroup(w, ""); err == nil {
 		t.Fatalf("UndoGroup(\"\") 撤掉了 %d 条，把撤销记录当成了一组", count)
 	}
@@ -113,9 +99,6 @@ func TestUndoRecordsGetDistinctGroupsAndEmptyGroupIsRefused(t *testing.T) {
 	}
 }
 
-// 批量撤销里后一条逆元依赖前一条刚写出的路径：按顺序直接应用本来就能
-// 处理（`echo > p` 的逆元是 unlink p，`rm p` 的逆元是 rm_undo p；撤销顺序
-// 是「先恢复 p，再真删 p」）。这条测试防止将来又用静态预检把合法序列拒掉。
 func TestUndoNHandlesInverseDependingOnEarlierInverse(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -147,7 +130,6 @@ func TestUndoNHandlesInverseDependingOnEarlierInverse(t *testing.T) {
 	}
 }
 
-// 目录版本：mkdir d 的逆元是 rmdir d，后者依赖前一步重新建出目录。
 func TestUndoNHandlesInverseDependingOnEarlierDirectoryInverse(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -179,8 +161,6 @@ func TestUndoNHandlesInverseDependingOnEarlierDirectoryInverse(t *testing.T) {
 	}
 }
 
-// 回滚用正向的 fs.rm 抵消已应用的 fs.rm_undo：hidden 标记与 hidden 里的
-// 字节都必须回到撤销前的状态，否则「字节还在、却看不见」会和链分家。
 func TestUndoNRollbackRestoresHiddenMarker(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -190,9 +170,7 @@ func TestUndoNRollbackRestoresHiddenMarker(t *testing.T) {
 	if err := w.WriteBytes("p", []byte("P\n")); err != nil {
 		t.Fatal(err)
 	}
-	// record1 是创建型写 r，逆元 unlink r（稍后让它失败）。
 	appendWrite(t, w, chain, "r", "R", "g1")
-	// record2 是 rm p，逆元 rm_undo p（会先被成功应用）。
 	rmPair, err := applyOpPair(w, Op{Kind: KindRm, Path: "p"})
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +178,6 @@ func TestUndoNRollbackRestoresHiddenMarker(t *testing.T) {
 	if _, err := chain.AppendAtom("rm p", "", "g1", 2, []Pair{rmPair}); err != nil {
 		t.Fatal(err)
 	}
-	// 让 record1 的逆元在 record2 的逆元之后失败。
 	if err := os.Remove(filepath.Join(w.Root(), "r")); err != nil {
 		t.Fatal(err)
 	}
@@ -246,8 +223,6 @@ func TestUndoNRollbackRestoresHiddenMarker(t *testing.T) {
 	}
 }
 
-// 同一件事的另一个方向：撤销前 hidden 标记已经被后来的写清掉了（rm_undo
-// 走对象库分支）。回滚必须让标记继续缺席，不能凭空长出一个 hidden 来。
 func TestUndoNRollbackKeepsClearedHiddenMarkerCleared(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())
@@ -257,9 +232,7 @@ func TestUndoNRollbackKeepsClearedHiddenMarkerCleared(t *testing.T) {
 	if err := w.WriteBytes("p", []byte("P\n")); err != nil {
 		t.Fatal(err)
 	}
-	// record1 是创建型写 r，逆元 unlink r（稍后让它失败）。
 	appendWrite(t, w, chain, "r", "R", "g1")
-	// record2 是 rm p，把 P 搬进 hidden。
 	rmPair, err := applyOpPair(w, Op{Kind: KindRm, Path: "p"})
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +240,6 @@ func TestUndoNRollbackKeepsClearedHiddenMarkerCleared(t *testing.T) {
 	if _, err := chain.AppendAtom("rm p", "", "g1", 2, []Pair{rmPair}); err != nil {
 		t.Fatal(err)
 	}
-	// record3 重写 p：隐藏标记被清掉，撤销时 rm_undo 只能走对象库。
 	writePair, err := applyOpPair(w, Op{Kind: KindRedirect, Path: "p", Content: []byte("NEW\n")})
 	if err != nil {
 		t.Fatal(err)

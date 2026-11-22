@@ -1,8 +1,5 @@
 package host
 
-// 受控保存端点的契约：base64 字节进、带 actor 的记录出；base 过期回 409 且
-// 链不增；内容没变不落链；跨站防护与 GET 读取都还在。全部走 httptest。
-
 import (
 	"bytes"
 	"encoding/base64"
@@ -15,7 +12,6 @@ import (
 	"reassay/world"
 )
 
-// saveFile 按 POST /api/file 的约定发一次保存：text 转 base64，带自定义头。
 func saveFile(t *testing.T, handler http.Handler, path, text, base string) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(fileSaveRequest{
@@ -34,7 +30,6 @@ func saveFile(t *testing.T, handler http.Handler, path, text, base string) *http
 	return rec
 }
 
-// 保存到一个新路径（base 空串）：200、seq 1，链上记录带 actor "human"。
 func TestFileSaveCreatesRecord(t *testing.T) {
 	server, _ := newTestServer(t)
 	rec := saveFile(t, server.Handler(), "new.txt", "hello\n", "")
@@ -65,7 +60,6 @@ func TestFileSaveCreatesRecord(t *testing.T) {
 	}
 }
 
-// 读回 digest 再保存：成功，且链尾前向指令是最小差异 fs.splice，不是整文件重写。
 func TestFileSaveUsesSplice(t *testing.T) {
 	server, _ := newTestServer(t)
 	handler := server.Handler()
@@ -106,7 +100,6 @@ func TestFileSaveUsesSplice(t *testing.T) {
 	}
 }
 
-// 过期的 base：409「版本冲突」，链长度不变，世界内容不变。
 func TestFileSaveConflictKeepsChain(t *testing.T) {
 	server, _ := newTestServer(t)
 	handler := server.Handler()
@@ -144,7 +137,6 @@ func TestFileSaveConflictKeepsChain(t *testing.T) {
 	}
 }
 
-// 内容与磁盘完全一致：kernel 不产生记录，端点回 seq=0，链不增。
 func TestFileSaveNoOp(t *testing.T) {
 	server, _ := newTestServer(t)
 	handler := server.Handler()
@@ -170,8 +162,6 @@ func TestFileSaveNoOp(t *testing.T) {
 	}
 }
 
-// 写端点的守卫：没有 X-Reassay 头 403；GET /api/file 仍然可用且带 digest；
-// OPTIONS 不被接受（预检过不去）。
 func TestFileSaveGuards(t *testing.T) {
 	server, _ := newTestServer(t)
 	handler := server.Handler()

@@ -1,18 +1,5 @@
 package cases
 
-// 指令词表的注册表：每种 op 都必须在这里出现，并说明它的逆元由什么保证。
-//
-// 这不是 M2 的正式注册表（那张表还要带版本的 schema、前置条件、认证证据）；
-// 它是一条**卡口**：有人往 world 里加了新 op，却没有同时给出「逆元靠什么成立」，
-// 这个包就会红。十二格用例实际用到的 op 也按这张表对账。
-//
-// 逆元不要求和正向同构。注册表用 Law/Granularity/Residual 表达补偿定律：
-//
-//	pre(s, op) ⟹ apply(apply(s, op), comp) ≈_g s
-//
-// g 是 Granularity；g 之外没恢复的东西必须在 Residual 里明说。已证的条目还要
-// 指到 spec/*.dfy 里真实存在的 lemma，不会因为改名而悄悄失联。
-
 import (
 	"fmt"
 	"io/fs"
@@ -25,18 +12,13 @@ import (
 	"reassay/world"
 )
 
-// Law 是逆元的定律形状。
 type Law string
 
 const (
-	// LawExact：逆元与正向在原子的状态上严格互逆（字节精确）。
-	LawExact Law = "exact"
-	// LawCompensate：逆元是补偿——只保证在 Granularity 上恢复，粒度外的差别
-	// 是 Residual 里显式声明的残留。
+	LawExact      Law = "exact"
 	LawCompensate Law = "compensate"
 )
 
-// Granularity 是补偿定律承诺恢复的粒度。
 type Granularity string
 
 const (
@@ -46,25 +28,17 @@ const (
 	GranTree  Granularity = "tree"
 )
 
-// opLaw 是一种 op 的逆元依据。
 type opLaw struct {
 	Law         Law
 	Granularity Granularity
-	// Anchor 说明逆元靠什么定位：内容、行号、路径、前像摘要……
-	Anchor string
-	// Residual 是不被恢复、但被显式承认的东西（"none" 表示没有）。
-	Residual string
-	// Spec 指到证明它的 Dafny 定理；空表示还没有形式化模型。
-	Spec string
-	// Proven 表示 spec/ 里已经证过。false 不一定是错，但必须在 Why 里写清
-	// 靠什么（测试/构造方式）兜底，否则就是「没人知道它对不对」。
-	Proven bool
-	// Test 是兜底测试的函数名（Proven=false 时必填）。非空就必须真的存在。
-	Test string
-	Why  string
+	Anchor      string
+	Residual    string
+	Spec        string
+	Proven      bool
+	Test        string
+	Why         string
 }
 
-// opLaws 覆盖 world.Kinds() 的全部条目。新增 op 必须在这里加一行。
 var opLaws = map[world.Kind]opLaw{
 	world.KindRedirect: {
 		Law: LawExact, Granularity: GranBytes,
@@ -82,8 +56,6 @@ var opLaws = map[world.Kind]opLaw{
 		Test: "TestRedirectAppendRoundTrip",
 		Why:  "追加；逆元写回追加前的整段字节",
 	},
-	// sed 四类是**行粒度补偿**：字节层的 mode/mtime 不在定律里，但必须在这里
-	// 被点名；不写就等于假装恢复了。
 	world.KindSedSubst: {
 		Law: LawCompensate, Granularity: GranLines,
 		Anchor:   "行号 + 记录的行内容",
@@ -188,8 +160,6 @@ var opLaws = map[world.Kind]opLaw{
 		Test: "TestRmdirRoundTrip",
 		Why:  "删空目录；逆元是重建目录",
 	},
-	// 世界之外的效果：S 是世界的字节，而这三种东西不在 S 里。为它们写字节级
-	// 定理只会是假话，所以只登记补偿定律，不登记证明。
 	world.KindExtEffect: {
 		Law: LawCompensate, Granularity: GranPaths,
 		Anchor:   "资源标识（HEAD / 镜像 id / 请求行）",
@@ -208,9 +178,6 @@ var opLaws = map[world.Kind]opLaw{
 	},
 }
 
-// checkOpRegistry 要求注册表与 world 的词表一一对应。
-//
-// 两个方向都要查：表里多出来的条目是死条目，词表里漏登记的条目等于没人认领。
 func checkOpRegistry(kinds []world.Kind) error {
 	if len(opLaws) != len(kinds) {
 		return fmt.Errorf("注册表有 %d 条，world 的词表有 %d 条", len(opLaws), len(kinds))
@@ -235,7 +202,6 @@ func checkOpRegistry(kinds []world.Kind) error {
 	return nil
 }
 
-// checkOpLaws 要求每条都写清补偿定律的五个要素，并拦住自相矛盾的标注。
 func checkOpLaws() error {
 	for _, kind := range sortedKinds() {
 		law := opLaws[world.Kind(kind)]
@@ -258,7 +224,6 @@ func checkOpLaws() error {
 		default:
 			return fmt.Errorf("%s 的 Granularity=%q 不在词表里", kind, law.Granularity)
 		}
-		// 字节粒度的「补偿」若没有残差，就等于精确逆元；标成补偿是在含糊其辞。
 		if law.Law == LawCompensate && law.Granularity == GranBytes &&
 			strings.EqualFold(law.Residual, "none") {
 			return fmt.Errorf(
@@ -269,10 +234,6 @@ func checkOpLaws() error {
 	return nil
 }
 
-// checkOpCoverage 检查用例实际用到的 op：必须都登记过；没形式化模型的要能报出来。
-//
-// minimum 是这套用例必须覆盖到的 op：只要这几条还在，撤销路径就不是只测了
-// 一种「整文件重写」。
 func checkOpCoverage(used map[world.Kind]bool) (proven, unproven []string, err error) {
 	minimum := []world.Kind{world.KindSplice, world.KindRedirect, world.KindRm}
 	for _, kind := range minimum {
@@ -296,11 +257,6 @@ func checkOpCoverage(used map[world.Kind]bool) (proven, unproven []string, err e
 	return proven, unproven, nil
 }
 
-// checkSpecReferences 要求注册表里「已证」的每一条，都能在某个 Dafny 文件里
-// 找到对应的 lemma 名字；未证的条目必须写明兜底理由。
-//
-// 加这一条是因为：注册表写「靠 T2_Splice」而 spec 里那个 lemma 被改名/删掉时，
-// 光看 Go 代码永远是绿的。证明和代码之间必须有一个会红的连接点。
 func checkSpecReferences(specDir string) error {
 	text, err := readDafnyText(specDir)
 	if err != nil {
@@ -328,8 +284,6 @@ func checkSpecReferences(specDir string) error {
 	return nil
 }
 
-// checkTestReferences 是「注册表 → 单测」的连接点：Test 写了名字，就必须真的
-// 存在一个 func <name>(。否则改个测试名，兜底就从「有」变成「无」而没人发现。
 func checkTestReferences(root string) error {
 	found := make(map[string]bool)
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -337,7 +291,6 @@ func checkTestReferences(root string) error {
 			return err
 		}
 		if d.IsDir() {
-			// testdata 里是被测项目的测试，不是本仓库的 Test；不能拿来充数。
 			if d.Name() == "testdata" || d.Name() == ".git" {
 				return filepath.SkipDir
 			}
@@ -372,7 +325,6 @@ func checkTestReferences(root string) error {
 
 var testFuncRE = regexp.MustCompile(`(?m)^func\s+([A-Za-z_]\w*)\s*\(`)
 
-// sortedKinds 让错误按 op 名稳定排序，测试输出可读。
 func sortedKinds() []string {
 	kinds := make([]string, 0, len(opLaws))
 	for kind := range opLaws {
@@ -382,7 +334,6 @@ func sortedKinds() []string {
 	return kinds
 }
 
-// readDafnyText 把所有 .dfy 拼起来：lemma 可能定义在任何文件，不限于 Inverse.dfy。
 func readDafnyText(specDir string) (string, error) {
 	entries, err := os.ReadDir(specDir)
 	if err != nil {

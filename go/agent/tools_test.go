@@ -9,7 +9,6 @@ import (
 	"reassay/llm"
 )
 
-// fakeToolbox 记录收到的调用与 call id，回一个可辨认的结果。
 type fakeToolbox struct {
 	calls   []string
 	callIDs []string
@@ -37,7 +36,6 @@ func (f *fakeToolbox) Todo(_ context.Context, items []TodoItem) Result {
 	return Result{Output: "清单"}
 }
 
-// 模型写 completed 是习惯：认下来，存成规范值。
 func TestTodoNormalizesStatusAliases(t *testing.T) {
 	files := Files{}
 	res := files.Todo(context.Background(), []TodoItem{
@@ -60,7 +58,6 @@ func TestTodoNormalizesStatusAliases(t *testing.T) {
 	}
 }
 
-// 五个工具都注册了。
 func TestToolsIncludesAllFive(t *testing.T) {
 	got := map[string]bool{}
 	for _, tool := range Tools() {
@@ -76,7 +73,6 @@ func TestToolsIncludesAllFive(t *testing.T) {
 	}
 }
 
-// schema 必须是合法的 JSON object。
 func TestToolSchemasAreJSONObjects(t *testing.T) {
 	for _, tool := range Tools() {
 		var schema map[string]any
@@ -90,7 +86,6 @@ func TestToolSchemasAreJSONObjects(t *testing.T) {
 	}
 }
 
-// 按名字分发：bash 走 Executor，另外四个走 Toolbox。
 func TestRunOneDispatchesEveryTool(t *testing.T) {
 	exec := &fakeExec{}
 	toolbox := &fakeToolbox{}
@@ -121,7 +116,6 @@ func TestRunOneDispatchesEveryTool(t *testing.T) {
 	}
 }
 
-// 模型给的 tool call id 必须原样到达 Executor 和 Toolbox。
 func TestRunOnePassesToolCallID(t *testing.T) {
 	exec := &fakeExec{}
 	toolbox := &fakeToolbox{}
@@ -140,7 +134,6 @@ func TestRunOnePassesToolCallID(t *testing.T) {
 	}
 }
 
-// 参数坏了不当崩溃，也不真的执行。
 func TestRunOneBadArgumentsDoNotPanic(t *testing.T) {
 	exec := &fakeExec{}
 	toolbox := &fakeToolbox{}
@@ -156,7 +149,6 @@ func TestRunOneBadArgumentsDoNotPanic(t *testing.T) {
 	}
 }
 
-// 不认识的工具照旧报错。
 func TestRunOneUnknownTool(t *testing.T) {
 	r := &Runner{Exec: &fakeExec{}, Tools: &fakeToolbox{}}
 	res := r.runOne(context.Background(), llm.ToolCall{Name: "wat", Arguments: `{}`})
@@ -165,7 +157,6 @@ func TestRunOneUnknownTool(t *testing.T) {
 	}
 }
 
-// 没有 Toolbox 时，四个工具都报「没有这个工具」。
 func TestRunOneWithoutToolbox(t *testing.T) {
 	r := &Runner{Exec: &fakeExec{}}
 	for _, name := range []string{"read", "write", "edit", "todo"} {

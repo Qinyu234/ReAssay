@@ -1,8 +1,5 @@
 package filesystem
 
-// 组合语法的执行语义：`!` 只改 exit，`( )` 回退视角，`{ }` 泄漏视角，
-// 逆元仍然只覆盖「实际执行过的原子」。
-
 import (
 	"context"
 	"strings"
@@ -12,7 +9,6 @@ import (
 func TestNegationFlipsAndOrConditions(t *testing.T) {
 	manager, w, _ := newManager(t, map[string]string{"a.txt": "x\n"})
 
-	// ! 把失败变成成功：&& 继续，|| 跳过。
 	reply := runScript(t, manager, "! cat missing.txt && echo reached > out.txt")
 	if reply.Exit != 0 {
 		t.Fatalf("exit = %d", reply.Exit)
@@ -29,7 +25,6 @@ func TestNegationFlipsAndOrConditions(t *testing.T) {
 		t.Fatal("|| ran after a negated failure became success")
 	}
 
-	// ! 把成功变成失败：|| 继续，&& 跳过。
 	reply = runScript(t, manager, "! cat a.txt || echo fallback > fallback.txt")
 	if reply.Exit != 0 {
 		t.Fatalf("exit = %d", reply.Exit)
@@ -67,7 +62,6 @@ func TestNegatedCompoundInvertsTheWholeGroup(t *testing.T) {
 	}
 }
 
-// ( cd sub ... ) 里的 cd 只活在这一组里。
 func TestSubshellDoesNotLeakCwd(t *testing.T) {
 	manager, w, _ := newManager(t, map[string]string{"sub/x.txt": "hi\n"})
 
@@ -82,13 +76,11 @@ func TestSubshellDoesNotLeakCwd(t *testing.T) {
 		t.Fatalf("pwd after the subshell = %q", reply.Output)
 	}
 
-	// 子 shell 里的写落在子目录，撤销仍然按根相对路径。
 	runScript(t, manager, "( cd sub && echo done > y.txt )")
 	if content, err := w.Read("sub/y.txt"); err != nil || content != "done\n" {
 		t.Fatalf("sub/y.txt = %q, %v", content, err)
 	}
 
-	// 组里最后一条失败，视角也不能漏出去。
 	reply = manager.Run(context.Background(), "( cd sub && cat missing.txt ) ; pwd", "")
 	if reply.Cwd != "/alice/proj" {
 		t.Fatalf("cwd after a failing subshell = %q", reply.Cwd)
@@ -98,7 +90,6 @@ func TestSubshellDoesNotLeakCwd(t *testing.T) {
 	}
 }
 
-// { cd sub; ...; } 的 cd 泄漏到组外。
 func TestBraceGroupLeaksCwd(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
 
@@ -113,7 +104,6 @@ func TestBraceGroupLeaksCwd(t *testing.T) {
 		t.Fatalf("pwd = %q", reply.Output)
 	}
 
-	// 花括号组里最后一条失败，cd 照样泄漏。
 	reply = manager.Run(context.Background(), "mkdir -p d && { cd d; cat missing.txt; } ; pwd", "")
 	if reply.Cwd != "/alice/proj/d" {
 		t.Fatalf("cwd = %q, want /alice/proj/d", reply.Cwd)
@@ -142,14 +132,12 @@ func TestNestedSubshellAndBrace(t *testing.T) {
 		t.Fatalf("outer pwd = %q, want %q", lines[1], "/alice/proj")
 	}
 
-	// { ( a ); }：子 shell 的视角回退后，花括号组看到的仍是挂载点。
 	reply = runScript(t, manager, "mkdir -p a && { ( cd a ); } ; pwd")
 	if reply.Cwd != "/alice/proj" {
 		t.Fatalf("cwd = %q, want /alice/proj", reply.Cwd)
 	}
 }
 
-// 整组被 && 跳过时，结束标记必须透明：不能把失败翻成成功。
 func TestSkippedGroupMarkerIsTransparent(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
 	reply := manager.Run(context.Background(),
@@ -165,7 +153,6 @@ func TestSkippedGroupMarkerIsTransparent(t *testing.T) {
 	}
 }
 
-// 子 shell 里的两次写各自入链，共享 group；undo -g 两条一起撤。
 func TestUndoGroupRevertsEveryAtomInSubshell(t *testing.T) {
 	manager, w, chain := newManager(t, nil)
 	reply := runScript(t, manager, "( echo a > x.txt; echo b > y.txt )")

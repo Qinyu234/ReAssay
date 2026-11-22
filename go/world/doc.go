@@ -1,9 +1,5 @@
 package world
 
-// 行模型：显式携带「末行有无换行」。行号一律 1 起算（与 sed 2d / 1,3p 一致）。
-//
-// 照 v1 的 Doc（.scratch/kernel-v1/src/instruction.rs:593）。
-
 import (
 	"errors"
 	"strings"
@@ -22,13 +18,11 @@ var (
 	errGoneAnchor    = errors.New("the line this instruction hung on is gone from the file")
 )
 
-// Doc 是一份按行切开的文本。
 type Doc struct {
 	Lines           []string
 	TrailingNewline bool
 }
 
-// ParseDoc 解析前像。
 func ParseDoc(prior []byte) (Doc, error) {
 	text := string(prior)
 	if !utf8Valid(text) {
@@ -45,7 +39,6 @@ func ParseDoc(prior []byte) (Doc, error) {
 	return Doc{Lines: lines, TrailingNewline: trailing}, nil
 }
 
-// Render 还原成字节。没有行就是空文件。
 func (d Doc) Render() []byte {
 	if len(d.Lines) == 0 {
 		return nil
@@ -57,10 +50,8 @@ func (d Doc) Render() []byte {
 	return []byte(out)
 }
 
-// Count 是行数。
 func (d Doc) Count() uint64 { return uint64(len(d.Lines)) }
 
-// Range 取原行区间文本（行间 \n，不带末尾换行）——逆元只存这一段。
 func (d Doc) Range(from, to uint64) ([]byte, error) {
 	if err := d.check(from, to); err != nil {
 		return nil, err
@@ -75,7 +66,6 @@ func (d Doc) check(from, to uint64) error {
 	return nil
 }
 
-// Splice 用 replacement 行替换 from..=to 行。
 func (d Doc) Splice(from, to uint64, replacement []string) (Doc, error) {
 	if err := d.check(from, to); err != nil {
 		return Doc{}, err
@@ -87,7 +77,6 @@ func (d Doc) Splice(from, to uint64, replacement []string) (Doc, error) {
 	return Doc{Lines: lines, TrailingNewline: d.TrailingNewline}, nil
 }
 
-// Insert 在第 after 行之后插入（after == 0 即插到最前）。
 func (d Doc) Insert(after uint64, insertion []string) (Doc, error) {
 	if after > d.Count() {
 		return Doc{}, errInsertAnchor
@@ -99,7 +88,6 @@ func (d Doc) Insert(after uint64, insertion []string) (Doc, error) {
 	return Doc{Lines: lines, TrailingNewline: d.TrailingNewline}, nil
 }
 
-// TextLines 把一段字节当作文本行（"" ＝ 一个空行）。
 func TextLines(text []byte) ([]string, error) {
 	s := string(text)
 	if !utf8Valid(s) {
@@ -112,7 +100,6 @@ func TextLines(text []byte) ([]string, error) {
 	return lines, nil
 }
 
-// SpliceLines 是「按行替换」的一步到位版本。
 func SpliceLines(prior []byte, from, to uint64, replacement []byte) ([]byte, error) {
 	doc, err := ParseDoc(prior)
 	if err != nil {
@@ -129,7 +116,6 @@ func SpliceLines(prior []byte, from, to uint64, replacement []byte) ([]byte, err
 	return next.Render(), nil
 }
 
-// InsertLines 是「按行插入」的一步到位版本。
 func InsertLines(prior []byte, after uint64, insertion []byte) ([]byte, error) {
 	doc, err := ParseDoc(prior)
 	if err != nil {
@@ -146,8 +132,6 @@ func InsertLines(prior []byte, after uint64, insertion []byte) ([]byte, error) {
 	return next.Render(), nil
 }
 
-// EncodeBlock 行块编码：每行后跟一个 \n；空字节＝零行。
-// 这样「一个空行」＝"\n"，与「没有行」分得开。
 func EncodeBlock(lines []string) []byte {
 	var b strings.Builder
 	for _, line := range lines {
@@ -157,7 +141,6 @@ func EncodeBlock(lines []string) []byte {
 	return []byte(b.String())
 }
 
-// DecodeBlock 是 EncodeBlock 的逆。
 func DecodeBlock(bytes []byte) ([]string, error) {
 	if len(bytes) == 0 {
 		return nil, nil
@@ -175,8 +158,6 @@ func DecodeBlock(bytes []byte) ([]string, error) {
 	return lines, nil
 }
 
-// EncodeAnchor 只对纯插入有意义：一行内容，None＝文件最前。
-// 前缀 \x01 表示「有锚」——否则「前一行是空行」会被当成「插到文件最前」。
 func EncodeAnchor(line string, present bool) []byte {
 	if !present {
 		return nil
@@ -184,7 +165,6 @@ func EncodeAnchor(line string, present bool) []byte {
 	return append([]byte{1}, line...)
 }
 
-// DecodeAnchor 是 EncodeAnchor 的逆。
 func DecodeAnchor(bytes []byte) (string, bool, error) {
 	if len(bytes) == 0 {
 		return "", false, nil
@@ -202,8 +182,6 @@ func DecodeAnchor(bytes []byte) (string, bool, error) {
 	return text, true, nil
 }
 
-// locateBlock 判断这块现在在哪（0 起的行索引）。找到唯一一处才用；多处相同块
-// 交给 hint 挑，hint 也对不上就拒——不猜。
 func locateBlock(doc Doc, post, anchor []byte, hint uint64) (int, error) {
 	postLines, err := DecodeBlock(post)
 	if err != nil {
@@ -256,7 +234,6 @@ func pickUnique(starts []int, hint uint64, missing error) (int, error) {
 	}
 }
 
-// restoreBlock 把 post 那几行换成 pre（post 为空＝在锚点后插入 pre）。
 func restoreBlock(doc Doc, pre, post, anchor []byte, hint uint64) (Doc, error) {
 	at, err := locateBlock(doc, post, anchor, hint)
 	if err != nil {
@@ -276,8 +253,6 @@ func restoreBlock(doc Doc, pre, post, anchor []byte, hint uint64) (Doc, error) {
 	return doc.Splice(uint64(at)+1, uint64(at)+uint64(len(postLines)), preLines)
 }
 
-// RestoreBytes 是在字节层面应用一次内容锚定还原；重放也用这一份，
-// 免得两处语义分家。
 func RestoreBytes(prior, pre, post, anchor []byte, hint uint64) ([]byte, error) {
 	doc, err := ParseDoc(prior)
 	if err != nil {
@@ -311,7 +286,6 @@ func containsInt(values []int, want int) bool {
 	return false
 }
 
-// utf8Valid 判断字节串是不是合法 UTF-8。
 func utf8Valid(text string) bool {
 	return utf8.ValidString(text)
 }

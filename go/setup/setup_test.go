@@ -48,7 +48,6 @@ func TestRegisterDefaultsAndPersists(t *testing.T) {
 		t.Fatal("CreatedAt 没写")
 	}
 
-	// 重新打开仍读得到——注册必须落盘，不是进程内状态。
 	again, err := Open(filepath.Join(dir, "cfg"))
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +113,6 @@ func TestProviderNeedsProfileThenStoresKeySeparately(t *testing.T) {
 		t.Fatalf("KeyHint 泄漏了密钥：%q", state.Provider.KeyHint)
 	}
 
-	// setup.json 不含密钥；credential.json 才含。
 	raw, _ := os.ReadFile(state.ConfigPath)
 	if strings.Contains(string(raw), "sk-secret-1234") {
 		t.Fatalf("setup.json 含密钥：%s", raw)

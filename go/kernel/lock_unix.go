@@ -1,9 +1,5 @@
 //go:build !windows
 
-// Unix 的跨进程写锁：flock(LOCK_EX) + 非阻塞重试。
-//
-// flock 跟着文件描述符走，进程死掉时内核释放它，所以崩溃不会留下死锁
-// （不需要租约文件，也不需要判断 PID 还在不在）。
 package kernel
 
 import (

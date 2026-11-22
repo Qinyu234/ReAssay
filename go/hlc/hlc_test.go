@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// newClockAt 造一个纯内存时钟，并把物理时间钉死在 ms。注入点就是 Clock.now
-// 字段：测试可以在运行中替换它来模拟物理时钟倒退。
 func newClockAt(t *testing.T, node string, ms int64) *Clock {
 	t.Helper()
 	c, err := New(node, "")
@@ -23,7 +21,6 @@ func newClockAt(t *testing.T, node string, ms int64) *Clock {
 	return c
 }
 
-// mustGreater 断言 a > b（按 HLC 全序），失败时打印具体戳。
 func mustGreater(t *testing.T, a, b Stamp, what string) {
 	t.Helper()
 	if Compare(a, b) <= 0 {
@@ -31,7 +28,6 @@ func mustGreater(t *testing.T, a, b Stamp, what string) {
 	}
 }
 
-// 性质 1：同一进程连续 Now 严格递增（物理时钟完全不动）。
 func TestNowMonotonic(t *testing.T) {
 	const wall = int64(1_700_000_000_123)
 	c := newClockAt(t, "node-a", wall)
@@ -61,7 +57,6 @@ func TestNowMonotonic(t *testing.T) {
 	}
 }
 
-// 性质 2：物理时钟倒退时 Now 仍然严格递增，Wall 不回退。
 func TestNowPhysicalClockBackward(t *testing.T) {
 	c := newClockAt(t, "node-b", 5000)
 	a := c.Now()
@@ -84,13 +79,11 @@ func TestNowPhysicalClockBackward(t *testing.T) {
 	}
 }
 
-// 性质 3：收到未来（但在上界内）的戳，本地 Wall 跳过去，返回值 > remote。
 func TestObserveFuture(t *testing.T) {
 	const wall = int64(1_700_000_000_000)
 	c := newClockAt(t, "node-local", wall)
 	before := c.Now()
 
-	// 领先本地物理时间 1 分钟，仍在默认的 5 分钟上界内。
 	remote := Stamp{Wall: wall + 60_000, Counter: 7, Node: "node-remote"}
 	got, err := c.Observe(remote)
 	if err != nil {
@@ -113,7 +106,6 @@ func TestObserveFuture(t *testing.T) {
 	}
 }
 
-// 性质 4：收到远在过去（Wall 远小于本地）的戳，本地不回退，返回值 > 本地上一戳。
 func TestObservePast(t *testing.T) {
 	c := newClockAt(t, "node-local", 5000)
 	before := c.Now()
@@ -134,8 +126,6 @@ func TestObservePast(t *testing.T) {
 	mustGreater(t, got, remote, "Observe 过去戳相对 remote")
 }
 
-// 性质 4.1：远端 Wall 刚好等于默认上界时接受；超过一毫秒就拒绝，且拒绝后
-// 本地状态（Wall/Counter/Last）保持原样。
 func TestObserveRemoteAheadBound(t *testing.T) {
 	const wall = int64(1_700_000_000_000)
 	limit := int64(DefaultMaxRemoteAhead / time.Millisecond)
@@ -168,7 +158,6 @@ func TestObserveRemoteAheadBound(t *testing.T) {
 			t.Fatalf("拒绝后 Last() = %v，期望保持 %v", c.Last(), before)
 		}
 
-		// 下一次本地事件仍从原来的 Wall/Counter 前进，没有被 remote 拖走。
 		after := c.Now()
 		if after.Wall != before.Wall || after.Counter != before.Counter+1 {
 			t.Fatalf("拒绝后的 Now = %v，期望 Wall=%d Counter=%d", after, before.Wall, before.Counter+1)
@@ -179,7 +168,6 @@ func TestObserveRemoteAheadBound(t *testing.T) {
 	})
 }
 
-// 性质 4.2：上界可配置，不是写死的 5 分钟。
 func TestObserveRemoteAheadConfigurable(t *testing.T) {
 	const wall = int64(1_700_000_000_000)
 
@@ -200,7 +188,6 @@ func TestObserveRemoteAheadConfigurable(t *testing.T) {
 		t.Fatalf("超过配置上界（1001ms）的错误 = %v，期望 ErrRemoteAhead", err)
 	}
 
-	// 负数关闭上界：刻意的逃生口，行为要和文档一致。
 	c, err := NewWithOptions("node-local", "", Options{MaxRemoteAhead: -1})
 	if err != nil {
 		t.Fatalf("NewWithOptions 失败: %v", err)
@@ -211,8 +198,6 @@ func TestObserveRemoteAheadConfigurable(t *testing.T) {
 	}
 }
 
-// 性质 5：Save 后新建 Clock 指向同一文件，Now 必须大于重启前最后一戳（即使
-// 物理时钟倒退）。
 func TestRestartFromDisk(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "hlc.json")
@@ -234,7 +219,6 @@ func TestRestartFromDisk(t *testing.T) {
 	if got := c2.Last(); got != before {
 		t.Fatalf("重启后 Last() = %v，期望 %v", got, before)
 	}
-	// 模拟重启后物理时钟反而倒退。
 	c2.now = func() time.Time { return time.UnixMilli(1) }
 	after := c2.Now()
 	mustGreater(t, after, before, "重启后的第一个 Now")
@@ -242,7 +226,6 @@ func TestRestartFromDisk(t *testing.T) {
 		t.Fatalf("重启后第一个戳 = %v，期望 Wall=%d Counter=%d", after, before.Wall, before.Counter+1)
 	}
 
-	// 原子写不应留下临时文件。
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("读目录失败: %v", err)
@@ -256,7 +239,6 @@ func TestRestartFromDisk(t *testing.T) {
 	}
 }
 
-// New 遇到不存在的文件应得到空状态，而不是报错，也不应创建文件。
 func TestNewMissingFileIsEmpty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "absent.json")
 	c, err := New("node-x", path)
@@ -271,7 +253,6 @@ func TestNewMissingFileIsEmpty(t *testing.T) {
 	}
 }
 
-// 性质 6：Compare 全序——反对称、传递，且同 (Wall, Counter) 不同 Node 有确定顺序。
 func TestCompareTotalOrder(t *testing.T) {
 	stamps := []Stamp{
 		{Wall: 0, Counter: 0, Node: ""},
@@ -285,7 +266,6 @@ func TestCompareTotalOrder(t *testing.T) {
 		{Wall: -1, Counter: 99, Node: "z"},
 	}
 
-	// 反对称 + 自反。
 	for i := range stamps {
 		for j := range stamps {
 			a, b := stamps[i], stamps[j]
@@ -298,7 +278,6 @@ func TestCompareTotalOrder(t *testing.T) {
 		}
 	}
 
-	// 传递性：a < b 且 b < c 必须推出 a < c。
 	for i := range stamps {
 		for j := range stamps {
 			for k := range stamps {
@@ -310,7 +289,6 @@ func TestCompareTotalOrder(t *testing.T) {
 		}
 	}
 
-	// 同 (Wall, Counter) 时 Node 决定顺序，且与字符串比较一致。
 	a := Stamp{Wall: 1, Counter: 1, Node: "alpha"}
 	b := Stamp{Wall: 1, Counter: 1, Node: "beta"}
 	if Compare(a, b) >= 0 || Compare(b, a) <= 0 {
@@ -320,7 +298,6 @@ func TestCompareTotalOrder(t *testing.T) {
 		t.Fatalf("Node 的字符串顺序也应一致: %q >= %q", a.String(), b.String())
 	}
 
-	// 排序后严格递增（列表本身无重复）。
 	sorted := append([]Stamp(nil), stamps...)
 	sort.Slice(sorted, func(i, j int) bool { return Compare(sorted[i], sorted[j]) < 0 })
 	for i := 1; i < len(sorted); i++ {
@@ -330,7 +307,6 @@ func TestCompareTotalOrder(t *testing.T) {
 	}
 }
 
-// 性质 7：16 个 goroutine 各取 500 个戳，全部互不相同，排序后严格递增。
 func TestConcurrentNowUnique(t *testing.T) {
 	const (
 		goroutines   = 16
@@ -341,7 +317,6 @@ func TestConcurrentNowUnique(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New 失败: %v", err)
 	}
-	// 钉死物理时间，逼所有并发都走 Counter 递增路径，最容易暴露竞态。
 	c.now = func() time.Time { return time.UnixMilli(1_700_000_000_000) }
 
 	stamps := make(chan Stamp, total)
@@ -385,7 +360,6 @@ func TestConcurrentNowUnique(t *testing.T) {
 	}
 }
 
-// 解码：String -> ParseStamp 必须回到原值（含零值、空节点、带连字符/非 ASCII 的节点）。
 func TestParseStampRoundTrip(t *testing.T) {
 	cases := []Stamp{
 		{},
@@ -409,12 +383,12 @@ func TestParseStampRoundTrip(t *testing.T) {
 		"",
 		"abc",
 		"0000000000000_00000000-n",
-		"0000000000000-0000000-n",    // 计数器少一位
-		"0000000000000-000000000-n",  // 计数器多一位
-		"00000000000000-00000000-n",  // Wall 多一位
-		"-000000000001-00000000-n",   // 负 Wall：定长编码不保序
-		"0000000000000-0000000a-n",   // 非十进制计数器
-		"0000000000000-9999999999-n", // 10 位但超出 uint32
+		"0000000000000-0000000-n",
+		"0000000000000-000000000-n",
+		"00000000000000-00000000-n",
+		"-000000000001-00000000-n",
+		"0000000000000-0000000a-n",
+		"0000000000000-9999999999-n",
 	}
 	for _, s := range bad {
 		if got, err := ParseStamp(s); err == nil {
@@ -423,7 +397,6 @@ func TestParseStampRoundTrip(t *testing.T) {
 	}
 }
 
-// 性质 8：1000 个戳按字符串排序与按 Compare 排序结果一致。
 func TestStringOrderMatchesCompare(t *testing.T) {
 	const n = 1000
 	stamps := make([]Stamp, 0, n)
@@ -447,7 +420,6 @@ func TestStringOrderMatchesCompare(t *testing.T) {
 		}
 	}
 
-	// 再单独验证「字符串排序 + ParseStamp」得到的逻辑序不下降。
 	encoded := make([]string, 0, n)
 	for _, s := range stamps {
 		encoded = append(encoded, s.String())
@@ -467,7 +439,6 @@ func TestStringOrderMatchesCompare(t *testing.T) {
 	}
 }
 
-// 计数器到 uint32 上限时借位到 Wall，保证编码宽度不变且顺序仍然正确。
 func TestCounterOverflowRollsIntoWall(t *testing.T) {
 	c := newClockAt(t, "node-overflow", 1000)
 	c.mu.Lock()

@@ -7,14 +7,12 @@ import (
 	"testing"
 )
 
-// 非 UTF-8 字节也照样能切：splice 不做字符集假设。
 func TestSpliceNonUTF8Bytes(t *testing.T) {
 	prior := []byte{0x00, 0xFF, 'a', 0xFE, 0x80, '\n'}
 	op := Op{Kind: KindSplice, Path: "p", Off: 2, Drop: 2, Content: []byte{0x81, 0x00}}
 	spliceRoundTrip(t, prior, op)
 }
 
-// CRLF、无末尾换行、空文件、切到末尾、切开头：字节原样进、原样出。
 func TestSplicePreservesBytes(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -91,7 +89,6 @@ func spliceRoundTrip(t *testing.T, prior []byte, op Op) {
 	}
 }
 
-// 越界是错误，不是截断到文件末尾。
 func TestSpliceRejectsOutOfBounds(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("p", []byte("abc")); err != nil {
@@ -114,7 +111,6 @@ func TestSpliceRejectsOutOfBounds(t *testing.T) {
 	}
 }
 
-// 纯删除算不出逆元：空插入没有内容可定位。
 func TestSpliceInverseRejectsEmptyInsert(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("p", []byte("abc")); err != nil {
@@ -126,7 +122,6 @@ func TestSpliceInverseRejectsEmptyInsert(t *testing.T) {
 	}
 }
 
-// 同一个 Post 两处相同、Hint 对不上：拒绝猜。
 func TestSpliceRestoreRejectsAmbiguousContent(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("p", []byte("ab--ab")); err != nil {
@@ -144,7 +139,6 @@ func TestSpliceRestoreRejectsAmbiguousContent(t *testing.T) {
 		t.Fatalf("拒绝后文件变了：%q", got)
 	}
 
-	// Hint 指到第二处才动手。
 	op.Hint = 4
 	if err := op.Apply(w); err != nil {
 		t.Fatalf("hint 定位失败：%v", err)
@@ -157,7 +151,6 @@ func TestSpliceRestoreRejectsAmbiguousContent(t *testing.T) {
 		t.Fatalf("hint 定位结果 = %q", got)
 	}
 
-	// Post 恰在 Off 时用 Off，即使文件里还有第二处。
 	if err := w.WriteBytes("p", []byte("ab--ab")); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +167,6 @@ func TestSpliceRestoreRejectsAmbiguousContent(t *testing.T) {
 	}
 }
 
-// Post 不见了、或者根本没有 Post：都拒绝，不允许退回用 Off 硬写。
 func TestSpliceRestoreRejectsMissingAndEmptyPost(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("p", []byte("abc")); err != nil {
@@ -197,7 +189,6 @@ func TestSpliceRestoreRejectsMissingAndEmptyPost(t *testing.T) {
 	}
 }
 
-// 逆元按内容锚定：前面插了别的东西，仍然改对地方。
 func TestSpliceRestoreIsContentAnchored(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("p", []byte("abc")); err != nil {
@@ -226,7 +217,6 @@ func TestSpliceRestoreIsContentAnchored(t *testing.T) {
 	}
 }
 
-// 补账本身不重放：除了删除那条既有行为，磁盘上的可见状态原样不动。
 func TestMergeExternalDoesNotRewriteFiles(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("a.txt", []byte("aaa")); err != nil {
@@ -268,7 +258,6 @@ func TestMergeExternalDoesNotRewriteFiles(t *testing.T) {
 	}
 }
 
-// 改名记成一对 mv，撤销后文件名与内容都回来。
 func TestMergeExternalRenameIsOneMvPair(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("old.txt", []byte("content\n")); err != nil {
@@ -314,7 +303,6 @@ func TestMergeExternalRenameIsOneMvPair(t *testing.T) {
 	}
 }
 
-// 改一个字符只记一两个字节，不退回整文件重写。
 func TestMergeExternalSpliceIsMinimal(t *testing.T) {
 	w := tempWorld(t)
 	body := []byte(strings.Repeat("0123456789", 200) + "\n")
@@ -360,7 +348,6 @@ func TestMergeExternalSpliceIsMinimal(t *testing.T) {
 	}
 }
 
-// 文件被删空时借不到邻居字节，退回整文件写；逆元照样还原。
 func TestMergeExternalEmptiedFileFallsBackToRedirect(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("p.txt", []byte("abc")); err != nil {
@@ -396,7 +383,6 @@ func TestMergeExternalEmptiedFileFallsBackToRedirect(t *testing.T) {
 	}
 }
 
-// 同一组快照两次补账，指令序列必须完全相同。
 func TestMergeExternalIsDeterministic(t *testing.T) {
 	w := tempWorld(t)
 	for path, content := range map[string]string{
@@ -445,7 +431,6 @@ func TestMergeExternalIsDeterministic(t *testing.T) {
 	}
 }
 
-// 删除按路径深度倒序：深的先删，同深度按路径排序。
 func TestMergeExternalDeletesDeepPathsFirst(t *testing.T) {
 	w := tempWorld(t)
 	for path, content := range map[string]string{
@@ -484,7 +469,6 @@ func TestMergeExternalDeletesDeepPathsFirst(t *testing.T) {
 	}
 }
 
-// 纯删除的正元要把邻居字节一起算进切片，逆元才锚得回来。
 func TestMergeExternalPureDeletionBorrowsNeighborBytes(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -518,7 +502,6 @@ func TestMergeExternalPureDeletionBorrowsNeighborBytes(t *testing.T) {
 			if len(pairs) != 1 || pairs[0].Forward.Kind != KindSplice || len(pairs[0].Forward.Content) == 0 {
 				t.Fatalf("pairs = %+v，应当是一条插入段非空的 splice", pairs)
 			}
-			// 正元按前像重放一遍应当得到后像；逆元再撤回来。
 			forward, inverse := pairs[0].Forward, pairs[0].Inverse
 			if err := w.WriteBytes("p", []byte(tc.prior)); err != nil {
 				t.Fatal(err)
@@ -547,7 +530,6 @@ func TestMergeExternalPureDeletionBorrowsNeighborBytes(t *testing.T) {
 	}
 }
 
-// 走真实的链：一条含 splice 的记录，Undo 之后字节完全回到 before。
 func TestMergeExternalSpliceUndoThroughChain(t *testing.T) {
 	w := tempWorld(t)
 	chain, err := OpenChain(w.State())

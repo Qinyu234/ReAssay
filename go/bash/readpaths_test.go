@@ -1,7 +1,5 @@
 package bash
 
-// ReadPaths 是近似：这里钉住它认什么、不认什么。宁可少记，不能把写记成读。
-
 import (
 	"reflect"
 	"testing"

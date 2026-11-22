@@ -19,13 +19,13 @@ func TestCaptureAndCompare(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := w.WriteBytes("a.txt", []byte("A")); err != nil { // changed
+	if err := w.WriteBytes("a.txt", []byte("A")); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.WriteBytes("c.txt", []byte("c")); err != nil { // added
+	if err := w.WriteBytes("c.txt", []byte("c")); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Hide("b.txt"); err != nil { // removed
+	if err := w.Hide("b.txt"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -45,7 +45,6 @@ func TestCaptureAndCompare(t *testing.T) {
 	}
 }
 
-// MergeExternal 把外部程序的改动补成指令对；撤销之后世界回到跑之前。
 func TestMergeExternalRoundTrip(t *testing.T) {
 	w := tempWorld(t)
 	if err := w.WriteBytes("keep.txt", []byte("keep")); err != nil {
@@ -62,7 +61,6 @@ func TestMergeExternalRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 模拟一个外部程序：新建 new.txt、改 edit.txt、删 gone.txt。
 	if err := w.WriteBytes("new.txt", []byte("new")); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +83,6 @@ func TestMergeExternalRoundTrip(t *testing.T) {
 		t.Fatalf("pairs = %d, want 3", len(pairs))
 	}
 
-	// 逆元按相反顺序做一遍。
 	for index := len(pairs) - 1; index >= 0; index-- {
 		if err := pairs[index].Inverse.Apply(w); err != nil {
 			t.Fatalf("undo %s: %v", pairs[index].Forward.Path, err)

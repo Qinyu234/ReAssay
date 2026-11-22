@@ -11,11 +11,6 @@ import (
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// 测试用的小工具：合法权限都从 Grant 来，派生都走 Attenuate，顺便让测试本身
-// 示范「只能衰减」该怎么用。
-// ---------------------------------------------------------------------------
-
 func mustGrant(t *testing.T, opts Options) Rights {
 	t.Helper()
 	got, err := Grant(opts)
@@ -34,8 +29,6 @@ func mustAttenuate(t *testing.T, parent, child Rights) Rights {
 	return got
 }
 
-// writeSet 构造一组只带写模式的权限。MaxBytes 必须显式给出：0 表示不许写，
-// 所以路径匹配测试必须真的授予一个预算，否则测到的是预算闸门而不是匹配。
 func writeSet(t *testing.T, patterns ...string) Rights {
 	t.Helper()
 	return mustAttenuate(t,
@@ -66,10 +59,6 @@ func assertAllowed(t *testing.T, err error, what string, args ...any) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// A1 自反
-// ---------------------------------------------------------------------------
-
 func TestA1SelfWithin(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -89,9 +78,6 @@ func TestA1SelfWithin(t *testing.T) {
 			MaxBytes: 100,
 			MaxAtoms: 5,
 		})},
-		// 畸形字面量也应该满足自反：相等的两份权限当然互相包含。这是 A1
-		// 对“任意 Rights”成立的必要条件，也说明合不合法由 Within 的其它
-		// 分支负责，不该靠自反来兜底。
 		{"畸形模式字面量", Rights{read: []string{"../etc"}}},
 	}
 	for _, tc := range cases {
@@ -102,10 +88,6 @@ func TestA1SelfWithin(t *testing.T) {
 		})
 	}
 }
-
-// ---------------------------------------------------------------------------
-// A2 传递
-// ---------------------------------------------------------------------------
 
 func TestA2Transitive(t *testing.T) {
 	user := mustGrant(t, Options{
@@ -139,12 +121,10 @@ func TestA2Transitive(t *testing.T) {
 	if err := atom.Within(session); err != nil {
 		t.Fatalf("atom ⊆ session：%v", err)
 	}
-	// 传递：atom ⊆ user 必须直接成立，而不是靠两次判定“碰巧”。
 	if err := atom.Within(user); err != nil {
 		t.Fatalf("传递性失败：atom ⊆ user 应成立，得到：%v", err)
 	}
 
-	// 纯模式链，覆盖 ** 至少吃一段的边界。
 	a := Rights{read: []string{"a/b/c"}}
 	b := Rights{read: []string{"a/**"}}
 	c := Rights{read: []string{"**"}}
@@ -158,7 +138,6 @@ func TestA2Transitive(t *testing.T) {
 		t.Fatalf("传递性失败：a ⊆ c，得到：%v", err)
 	}
 
-	// 预算链：无上限 → 有限 → 更小，必须逐层可衰减且可传递。
 	unlimited := mustGrant(t, Options{Read: []string{"**"}, MaxBytes: -1, MaxAtoms: -1})
 	finite := mustAttenuate(t, unlimited, mustGrant(t, Options{Read: []string{"**"}, MaxBytes: 100, MaxAtoms: 10}))
 	tiny := mustAttenuate(t, finite, mustGrant(t, Options{Read: []string{"**"}, MaxBytes: 1, MaxAtoms: 1}))
@@ -166,7 +145,6 @@ func TestA2Transitive(t *testing.T) {
 		t.Fatalf("传递性失败：tiny ⊆ unlimited，得到：%v", err)
 	}
 
-	// 反向不成立，避免把“链”测成永远真。
 	wide := Rights{read: []string{"**"}, maxBytes: 1}
 	narrow := Rights{read: []string{"src/**"}}
 	if err := narrow.Within(wide); err != nil {
@@ -176,10 +154,6 @@ func TestA2Transitive(t *testing.T) {
 		t.Fatal("wide ⊆ narrow 不应成立")
 	}
 }
-
-// ---------------------------------------------------------------------------
-// A3 空集
-// ---------------------------------------------------------------------------
 
 func TestA3EmptySet(t *testing.T) {
 	empty := Rights{}
@@ -222,10 +196,6 @@ func TestA3EmptySet(t *testing.T) {
 		})
 	}
 }
-
-// ---------------------------------------------------------------------------
-// A4 不能变宽：逐项各一条
-// ---------------------------------------------------------------------------
 
 func TestA4CannotWiden(t *testing.T) {
 	parent := Rights{
@@ -285,7 +255,6 @@ func TestA4CannotWiden(t *testing.T) {
 		assertWidening(t, child, "原子数")
 	})
 
-	// 无上限是预算维度上的“更大”：有限父权限不能派生出一个无上限的子权限。
 	t.Run("MaxBytes从有限到无上限", func(t *testing.T) {
 		child := parent
 		child.maxBytes = unlimitedBudget
@@ -298,17 +267,12 @@ func TestA4CannotWiden(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// A5 没有其他构造器；零值拒绝一切
-// ---------------------------------------------------------------------------
-
 func TestA5ZeroValueDeniesEverything(t *testing.T) {
 	var zero Rights
 	assertDenied(t, zero.AllowsRead("a.txt"), "零值读 a.txt")
 	assertDenied(t, zero.AllowsWrite("a.txt"), "零值写 a.txt")
 	assertDenied(t, zero.AllowsExec("git"), "零值执行 git")
 
-	// 只配置预算或只打开 Net，都不能凭空产生读/写/执行权限。
 	partial := []Rights{
 		{net: true},
 		{maxBytes: 100, maxAtoms: 100},
@@ -322,9 +286,6 @@ func TestA5ZeroValueDeniesEverything(t *testing.T) {
 	}
 }
 
-// TestA5ExportedSurfaceMinimal 直接读本包的源码，确保：
-//   - 没有规格之外的导出函数/方法/类型；
-//   - Rights 的字段一个都不导出（包外字面量构造不可编译，A5 才是结构性的）。
 func TestA5ExportedSurfaceMinimal(t *testing.T) {
 	found := map[string]bool{}
 	rightsFields := map[string]bool{}
@@ -449,7 +410,6 @@ func TestA5ExportedSurfaceMinimal(t *testing.T) {
 		}
 	}
 
-	// 方法集合也钉一下：多一个导出方法就是多一个构造/放宽入口。
 	if got := reflect.TypeOf(Rights{}).NumMethod(); got != 6 {
 		t.Errorf("Rights 的导出方法数应为 6，得到 %d", got)
 	}
@@ -477,10 +437,6 @@ func receiverTypeName(expr *ast.FieldList) string {
 	}
 	return ""
 }
-
-// ---------------------------------------------------------------------------
-// A6 保守匹配
-// ---------------------------------------------------------------------------
 
 func TestA6ConservativeMatching(t *testing.T) {
 	t.Run("src星号星号不允许父目录穿越", func(t *testing.T) {
@@ -526,10 +482,6 @@ func TestA6ConservativeMatching(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// 预算语义：0 不许，-1 不设上限，其余负数构造即报错
-// ---------------------------------------------------------------------------
-
 func TestUnlimitedBudgetWithinFiniteParent(t *testing.T) {
 	parent := mustGrant(t, Options{Read: []string{"**"}, MaxBytes: 100, MaxAtoms: 10})
 
@@ -561,7 +513,7 @@ func TestFiniteBudgetWithinUnlimitedParent(t *testing.T) {
 	parent := mustGrant(t, Options{Read: []string{"**"}, MaxBytes: -1, MaxAtoms: -1})
 	for _, opts := range []Options{
 		{Read: []string{"**"}, MaxBytes: 100, MaxAtoms: 10},
-		{Read: []string{"**"}}, // 0/0：降为不许写/不许执行
+		{Read: []string{"**"}},
 		{Read: []string{"**"}, MaxBytes: -1, MaxAtoms: -1},
 	} {
 		child := mustGrant(t, opts)
@@ -587,7 +539,6 @@ func TestNegativeBudgetRejected(t *testing.T) {
 			t.Fatalf("Grant(%+v) 应拒绝 -1 以外的负数", opts)
 		}
 	}
-	// -1 是唯一合法的“不设上限”写法，必须能构造出来。
 	if _, err := Grant(Options{MaxBytes: -1, MaxAtoms: -1}); err != nil {
 		t.Fatalf("Grant 应接受 -1（不设上限）：%v", err)
 	}
@@ -607,10 +558,6 @@ func TestUnlimitedBudgetGrantsWriteAndExec(t *testing.T) {
 		t.Fatalf("getter 应返回 -1，得到 %d/%d", r.MaxBytes(), r.MaxAtoms())
 	}
 }
-
-// ---------------------------------------------------------------------------
-// 正向衰减：粒度更细的权限必须能派生出来
-// ---------------------------------------------------------------------------
 
 func TestAttenuateNarrows(t *testing.T) {
 	user := mustGrant(t, Options{
@@ -653,10 +600,6 @@ func TestAttenuateNarrows(t *testing.T) {
 	assertAllowed(t, func() error { return mustAttenuate(t, parent3, Rights{read: []string{"a/b/**"}}).Within(parent3) }(), "a/b/** ⊆ a/**")
 }
 
-// ---------------------------------------------------------------------------
-// 执行与预算：零预算就是没有权限，程序名必须精确
-// ---------------------------------------------------------------------------
-
 func TestExecExactNameAndBudget(t *testing.T) {
 	r := mustGrant(t, Options{Exec: []string{"git", "go"}, MaxAtoms: 5})
 	assertAllowed(t, r.AllowsExec("git"), "执行 git")
@@ -684,10 +627,6 @@ func TestWriteBudgetZeroDenies(t *testing.T) {
 	assertAllowed(t, positive.AllowsWrite("a.txt"), "MaxBytes=1 时写 a.txt")
 }
 
-// ---------------------------------------------------------------------------
-// 非法输入在构造入口就被拒绝
-// ---------------------------------------------------------------------------
-
 func TestInvalidPatternRejected(t *testing.T) {
 	for _, pattern := range []string{"", "/a", "a/", "a//b", "a/../b", `a\b`, "a:b"} {
 		t.Run(pattern, func(t *testing.T) {
@@ -710,10 +649,6 @@ func TestInvalidExecNameRejected(t *testing.T) {
 		})
 	}
 }
-
-// ---------------------------------------------------------------------------
-// 非法路径一律拒绝，即使模式本身是 **
-// ---------------------------------------------------------------------------
 
 func TestInvalidPathsAlwaysDenied(t *testing.T) {
 	write := writeSet(t, "**")
@@ -738,10 +673,6 @@ func TestInvalidPathsAlwaysDenied(t *testing.T) {
 		assertDenied(t, read.AllowsRead(path), "读非法路径 %q", path)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// 派生结果与参数不共享切片
-// ---------------------------------------------------------------------------
 
 func TestAttenuateCopiesSlices(t *testing.T) {
 	child := Rights{read: []string{"src/**"}, maxBytes: 1}

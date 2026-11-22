@@ -1,13 +1,5 @@
 package contextserver_test
 
-// /v1/exec 的测试：真世界 + 真链 + 真 SQLite，只有 modelserver 是假的。
-//
-// 假货说 modelserver 的 JSON 协议（/v1/chat 一次一整个回执），按轮次回放：
-// 先给工具调用，再给最终文本。不碰真模型、不联网。
-//
-// 链与会话的断言一律重新打开再读，不拿 HTTP 回应当证据：回应是调用方
-// 看到的，账要能从落盘状态里重新算出来。
-
 import (
 	"encoding/json"
 	"net/http"
@@ -24,14 +16,11 @@ import (
 	"reassay/world"
 )
 
-// fakeModel 是一个按轮次回放的 modelserver。
 type fakeModel struct {
-	srv  *httptest.Server
-	mu   sync.Mutex
-	hits int
-	got  []modelserver.ChatRequest
-	// rounds 按请求次数取；用完之后重复最后一轮（max_steps 测试需要
-	// 「一直要工具」）。
+	srv    *httptest.Server
+	mu     sync.Mutex
+	hits   int
+	got    []modelserver.ChatRequest
 	rounds []modelserver.ChatResponse
 }
 
@@ -60,7 +49,6 @@ func (f *fakeModel) handle(w http.ResponseWriter, r *http.Request) {
 	reply := f.rounds[index]
 	f.mu.Unlock()
 	reply.ID = req.ID
-	// 像真 modelserver 一样每次调用都有用量：exec 要把它加起来记进会话。
 	if reply.Usage.Input == 0 && reply.Usage.Output == 0 {
 		reply.Usage = modelserver.Usage{Input: 10, Output: 5}
 	}
@@ -77,7 +65,6 @@ func (f *fakeModel) requests() []modelserver.ChatRequest {
 	return append([]modelserver.ChatRequest(nil), f.got...)
 }
 
-// execReply 是测试关心的回应字段。
 type execReply struct {
 	Session    string `json:"session"`
 	Text       string `json:"text"`
@@ -99,7 +86,6 @@ type execReply struct {
 	Ms int `json:"ms"`
 }
 
-// withModel 把假 modelserver 接进 fixture。
 func withModel(fake *fakeModel) func(*contextserver.Config) {
 	return func(cfg *contextserver.Config) {
 		cfg.ModelURL = fake.url()
@@ -109,13 +95,11 @@ func withModel(fake *fakeModel) func(*contextserver.Config) {
 	}
 }
 
-// exec 走一次 POST /v1/exec。
 func (f *fixture) exec(t *testing.T, body string) (*http.Response, []byte) {
 	t.Helper()
 	return f.do(t, http.MethodPost, "/v1/exec", f.server.Token(), strings.NewReader(body))
 }
 
-// execBody 拼请求。provider/model 留空，验证默认值。
 func execBody(session, prompt string, maxSteps int) string {
 	payload := map[string]any{
 		"session": session,
@@ -137,7 +121,6 @@ func decodeExec(t *testing.T, raw []byte) execReply {
 	return reply
 }
 
-// files 重开会话库，拿落盘的事件。
 func (f *fixture) files(t *testing.T) *store.Session {
 	t.Helper()
 	session, err := f.store.Load(f.session.ID())
@@ -147,7 +130,6 @@ func (f *fixture) files(t *testing.T) *store.Session {
 	return session
 }
 
-// records 重开链，拿落盘的记录。
 func (f *fixture) records(t *testing.T) []world.Record {
 	t.Helper()
 	chain, err := world.OpenChain(filepath.Join(f.root, world.StateDir))
@@ -191,7 +173,6 @@ func TestExecWritesThroughTheDoor(t *testing.T) {
 		t.Fatalf("用量没记：%+v", reply.Usage)
 	}
 
-	// 文件真的变了：执行经 filesystem 落了盘。
 	content, err := os.ReadFile(filepath.Join(f.root, "a.txt"))
 	if err != nil {
 		t.Fatalf("读文件：%v", err)
@@ -200,7 +181,6 @@ func TestExecWritesThroughTheDoor(t *testing.T) {
 		t.Fatalf("a.txt = %q，期望 two\\n", content)
 	}
 
-	// 链上恰好一条记录，带 actor。
 	records := f.records(t)
 	if len(records) != 1 {
 		t.Fatalf("链上有 %d 条记录，期望 1 条", len(records))
@@ -209,7 +189,6 @@ func TestExecWritesThroughTheDoor(t *testing.T) {
 		t.Fatalf("链记录的 actor = %q，期望 model", records[0].Actor)
 	}
 
-	// 会话里的工具事件带着链指针。
 	session := f.files(t)
 	var tool *store.Event
 	for index := range session.Events {
@@ -225,7 +204,6 @@ func TestExecWritesThroughTheDoor(t *testing.T) {
 		t.Fatalf("tool.FsSeq = %d，链记录是 %d", tool.FsSeq, records[0].Seq)
 	}
 
-	// 下一次推导要看得见它改过 a.txt。
 	context := f.context(t, "")
 	found := false
 	for _, change := range context.Changed {
@@ -237,7 +215,6 @@ func TestExecWritesThroughTheDoor(t *testing.T) {
 		t.Fatalf("上下文里没有 a.txt：%+v", context.Changed)
 	}
 
-	// 第一次请求的 system 就是从会话推导出的上下文，历史里有 prompt。
 	requests := fake.requests()
 	if len(requests) != 2 {
 		t.Fatalf("模型被调了 %d 次，期望 2 次", len(requests))
@@ -274,12 +251,10 @@ func TestExecReadIsRecordedOnReaderSide(t *testing.T) {
 		t.Fatalf("读不该写链：records = %d", reply.Records)
 	}
 
-	// 链是空的：读不改世界。
 	if records := f.records(t); len(records) != 0 {
 		t.Fatalf("链上有 %d 条记录，期望 0 条：%+v", len(records), records)
 	}
 
-	// 会话里恰好一条读，摘要由世界现算。
 	session := f.files(t)
 	var reads []store.ReadRef
 	for _, event := range session.Events {
@@ -357,13 +332,11 @@ func TestExecRequiresAuth(t *testing.T) {
 	if response, _ := f.do(t, http.MethodPost, "/v1/exec", "wrong", strings.NewReader(body)); response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("错令牌：状态码 %d，期望 401", response.StatusCode)
 	}
-	// 鉴权过了才谈执行：模型一次都不该被调。
 	if requests := fake.requests(); len(requests) != 0 {
 		t.Fatalf("未授权请求打到了模型 %d 次", len(requests))
 	}
 }
 
-// 不存在的会话是 404，不是 500，也不是拿空会话跑一轮。
 func TestExecMissingSessionIs404(t *testing.T) {
 	fake := newFakeModel(t)
 	f := newFixtureWith(t, withModel(fake))
@@ -374,7 +347,6 @@ func TestExecMissingSessionIs404(t *testing.T) {
 	}
 }
 
-// 保证测试里的 fakeModel 确实按模型名字段收到请求（默认值生效）。
 func TestExecUsesConfiguredProviderAndModel(t *testing.T) {
 	fake := newFakeModel(t, modelserver.ChatResponse{Text: "不用做。"})
 	f := newFixtureWith(t, withModel(fake))

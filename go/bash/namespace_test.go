@@ -1,11 +1,5 @@
 package bash
 
-// 虚拟命名空间的执行语义（core/NAMESPACE.md N1–N5）。
-//
-// 这里构造一个真实的 Mount，把每一步连同视角按顺序跑完——filesystem 也是这么
-// 做的。路径在 exec 入口一次性从虚拟坐标翻成世界相对坐标，链里落下的仍然
-// 是相对路径。
-
 import (
 	"context"
 	"errors"
@@ -21,8 +15,6 @@ func testMount() Mount {
 	return Mount{Owner: "alice", Project: "proj"}
 }
 
-// runNamespace 跑一段脚本，返回输出、结束时的视角、最后一小段的退出码。
-// 出错即停：与 filesystem 一样，错误优先于后面的 && / || 判断。
 func runNamespace(t *testing.T, w *world.World, mount Mount, cwd, script string) (string, string, int, error) {
 	t.Helper()
 	parsed, err := ParseScript(script)
@@ -67,7 +59,6 @@ func wantNotExist(t *testing.T, err error) {
 	}
 }
 
-// N1/N2：虚拟根与账户层是合成的。cd 进去成功，ls 只有一个名字，pwd 是虚拟路径。
 func TestSyntheticRootAndAccountLayers(t *testing.T) {
 	w := newNamespaceWorld(t, map[string]string{"a.txt": "x\n"})
 	mount := testMount()
@@ -95,7 +86,6 @@ func TestSyntheticRootAndAccountLayers(t *testing.T) {
 	}
 }
 
-// 挂载点等于工程根：pwd 是虚拟路径，ls 看到的是真实文件。
 func TestMountPointShowsRealFiles(t *testing.T) {
 	w := newNamespaceWorld(t, map[string]string{"a.txt": "one\n", "d/b.txt": "two\n"})
 	mount := testMount()
@@ -115,7 +105,6 @@ func TestMountPointShowsRealFiles(t *testing.T) {
 	}
 }
 
-// 不 cd 时 pwd 就是挂载点；输出里不能出现宿主路径的任何片段。
 func TestPwdAtMountIsVirtual(t *testing.T) {
 	w := newNamespaceWorld(t, nil)
 	mount := testMount()
@@ -135,7 +124,6 @@ func TestPwdAtMountIsVirtual(t *testing.T) {
 	}
 }
 
-// N1：挂载点之外是 ENOENT，不是「拒绝访问」。
 func TestOutsideMountIsMissing(t *testing.T) {
 	w := newNamespaceWorld(t, nil)
 	mount := testMount()
@@ -149,15 +137,12 @@ func TestOutsideMountIsMissing(t *testing.T) {
 	}
 }
 
-// N1：同一注册名下的兄弟项目不出现——即使磁盘上真实存在，也列不出、进不去。
 func TestSiblingProjectIsInvisibleEvenWhenOnDisk(t *testing.T) {
 	w := newNamespaceWorld(t, nil)
 	mount := testMount()
-	// 真实存在的同名目录：如果实现偷懒去问世界，就会误判它可达。
 	if err := w.CreateDir("other"); err != nil {
 		t.Fatal(err)
 	}
-	// 宿主上的兄弟目录也一样：命名空间不按宿主路径拼接。
 	sibling := filepath.Join(filepath.Dir(w.Root()), "other")
 	if err := os.MkdirAll(sibling, 0o755); err != nil {
 		t.Fatal(err)
@@ -169,7 +154,6 @@ func TestSiblingProjectIsInvisibleEvenWhenOnDisk(t *testing.T) {
 	}
 }
 
-// N2：`..` 从挂载点向上到账户层、虚拟根；到根后夹住，exit 0。
 func TestDotDotWalksUpAndClampsAtRoot(t *testing.T) {
 	w := newNamespaceWorld(t, nil)
 	mount := testMount()
@@ -193,7 +177,6 @@ func TestDotDotWalksUpAndClampsAtRoot(t *testing.T) {
 	}
 }
 
-// N2：挂载点之下连续 `..` 先回到挂载点；越过虚拟根则夹在 `/`，不会掉到宿主目录。
 func TestDotDotBelowMountStaysInVirtualSpace(t *testing.T) {
 	w := newNamespaceWorld(t, nil)
 	mount := testMount()
@@ -215,7 +198,6 @@ func TestDotDotBelowMountStaysInVirtualSpace(t *testing.T) {
 		t.Fatalf("cwd = %q, want mount point %q", cwd, mount.Path())
 	}
 
-	// 再往上：账户层 -> 根；多余的一次夹在根。
 	_, cwd, _, err = runNamespace(t, w, mount, cwd, "cd ../../.. ; pwd")
 	if err != nil {
 		t.Fatal(err)
@@ -225,7 +207,6 @@ func TestDotDotBelowMountStaysInVirtualSpace(t *testing.T) {
 	}
 }
 
-// N1：根与账户层只支持 cd / ls / pwd。读写和执行一律 ENOENT。
 func TestSyntheticLayersRefuseReadsWritesAndMoves(t *testing.T) {
 	w := newNamespaceWorld(t, map[string]string{"a.txt": "x\n"})
 	mount := testMount()
@@ -240,13 +221,11 @@ func TestSyntheticLayersRefuseReadsWritesAndMoves(t *testing.T) {
 		}
 	}
 
-	// 世界没有被这些失败的命令碰过。
 	if files, err := w.List(); err != nil || len(files) != 1 || files[0] != "a.txt" {
 		t.Fatalf("world changed: %v, %v", files, err)
 	}
 }
 
-// 挂载点之下仍然走真实世界：cd 进子目录后读写都正常，链里记相对路径。
 func TestBelowMountUsesTheWorld(t *testing.T) {
 	w := newNamespaceWorld(t, map[string]string{"d/a.txt": "one\n"})
 	mount := testMount()
@@ -266,7 +245,6 @@ func TestBelowMountUsesTheWorld(t *testing.T) {
 	}
 }
 
-// 重定向目标在挂载点之外是 ENOENT；父目录检查用的是转换后的相对路径。
 func TestRedirectOutsideMountIsMissing(t *testing.T) {
 	w := newNamespaceWorld(t, nil)
 	mount := testMount()
@@ -280,7 +258,6 @@ func TestRedirectOutsideMountIsMissing(t *testing.T) {
 	}
 }
 
-// N4：pwd 用虚拟坐标，链里落下的仍是世界相对路径。
 func TestChainPathsStayWorldRelative(t *testing.T) {
 	w := newNamespaceWorld(t, nil)
 	if err := w.CreateDir("d"); err != nil {
@@ -310,7 +287,6 @@ func TestChainPathsStayWorldRelative(t *testing.T) {
 	}
 }
 
-// N3：cp/mv 的目标也按当前虚拟 cwd 解析；落到挂载点之外是 ENOENT。
 func TestCopiesAndMovesCannotLeaveTheMount(t *testing.T) {
 	w := newNamespaceWorld(t, map[string]string{"a.txt": "x\n"})
 	mount := testMount()
@@ -324,8 +300,6 @@ func TestCopiesAndMovesCannotLeaveTheMount(t *testing.T) {
 	}
 }
 
-// grep 的 glob 是相对于当前 cwd 的路径模式；find 的 -name 是名字模式，
-// 不能被当成路径加前缀。
 func TestGrepAndFindResolveFromCurrentDirectory(t *testing.T) {
 	w := newNamespaceWorld(t, map[string]string{
 		"d/a.txt": "one\n",
@@ -351,7 +325,6 @@ func TestGrepAndFindResolveFromCurrentDirectory(t *testing.T) {
 	}
 }
 
-// `cd` 不带参数回项目根：回到工作区是这个动作在使用里的意思，不是回 `/`。
 func TestCdWithoutArgumentReturnsToProjectRoot(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {
@@ -371,8 +344,6 @@ func TestCdWithoutArgumentReturnsToProjectRoot(t *testing.T) {
 	}
 }
 
-// `cd nope/..` 必须失败：真 bash 逐段 chdir，先撞上不存在的 nope。
-// 先折叠再检查会把它变成「成功的原地不动」，那等于给出一条探测存在性的路。
 func TestCdRejectsMissingComponentBeforeDotDot(t *testing.T) {
 	w, err := world.Open(t.TempDir())
 	if err != nil {

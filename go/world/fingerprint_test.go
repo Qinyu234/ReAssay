@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// writeState 直接往状态目录里写文件：测试要能绕开世界，模拟外部程序的手。
 func writeState(t *testing.T, w *World, relative, content string) {
 	t.Helper()
 	path := filepath.Join(w.State(), filepath.FromSlash(relative))
@@ -27,8 +26,6 @@ func fingerprintNow(t *testing.T, w *World) string {
 	return fingerprint
 }
 
-// baselineState 让状态目录里有链、hidden、objects、pending 和嵌套目录，
-// 后面每个用例只改其中一处。
 func baselineState(t *testing.T, w *World) {
 	t.Helper()
 	writeState(t, w, "chain.jsonl", "{\"seq\":1,\"cmd\":\"echo hi\"}\n")
@@ -38,8 +35,6 @@ func baselineState(t *testing.T, w *World) {
 	writeState(t, w, "nested/deep/file.txt", "x")
 }
 
-// 什么都不做 → 指纹不变。两次扫描之间还夹一次目录列举，确认没有把
-// mtime/枚举顺序之类的噪声算进去。
 func TestFingerprintIsStable(t *testing.T) {
 	w := tempWorld(t)
 	baselineState(t, w)
@@ -54,7 +49,6 @@ func TestFingerprintIsStable(t *testing.T) {
 	}
 }
 
-// 读不到的状态目录必须报错，不能当成空指纹。
 func TestFingerprintFailsWhenStateIsGone(t *testing.T) {
 	w := tempWorld(t)
 	if err := os.RemoveAll(w.State()); err != nil {
@@ -65,7 +59,6 @@ func TestFingerprintFailsWhenStateIsGone(t *testing.T) {
 	}
 }
 
-// 空目录也进指纹：删掉一个空目录必须能发现。
 func TestFingerprintSeesEmptyDirectory(t *testing.T) {
 	w := tempWorld(t)
 	baselineState(t, w)
@@ -82,7 +75,6 @@ func TestFingerprintSeesEmptyDirectory(t *testing.T) {
 	}
 }
 
-// 空目录和空文件不能撞成同一个条目。
 func TestFingerprintDistinguishesEmptyDirFromEmptyFile(t *testing.T) {
 	w := tempWorld(t)
 	path := filepath.Join(w.State(), "slot")
@@ -167,7 +159,6 @@ func TestFingerprintChanges(t *testing.T) {
 	}
 }
 
-// 逐路径摘要用 `/` 归一化，路径本身大小写敏感。
 func TestScanFingerprintPathsAreSlashNormalized(t *testing.T) {
 	w := tempWorld(t)
 	writeState(t, w, "hidden/deep/a.txt", "x")

@@ -1,4 +1,4 @@
-// 最小 DOM helper：建节点、拼文本、格式化。不做虚拟 DOM。
+
 
 export function el(tag, props, ...children) {
   const node = document.createElement(tag);
@@ -40,7 +40,7 @@ export function fmtTime(ms) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-// 中间省略：保留头尾，路径过长时优先保住文件名。
+
 export function middleEllipsis(text, limit = 54) {
   if (!text || text.length <= limit) return text || "";
   const keep = limit - 1;

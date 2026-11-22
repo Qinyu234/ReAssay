@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// 新建文件写成一条链记录；撤销后文件消失。
 func TestWriteCreatesAndUndoRemoves(t *testing.T) {
 	manager, w, chain := newManager(t, nil)
 	reply := manager.Write("a.txt", "hello", "")
@@ -37,7 +36,6 @@ func TestWriteCreatesAndUndoRemoves(t *testing.T) {
 	}
 }
 
-// 覆盖已有文件；撤销后回到旧内容。
 func TestWriteOverwritesAndUndoRestores(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "old"})
 	reply := manager.Write("a.txt", "new", "")
@@ -55,7 +53,6 @@ func TestWriteOverwritesAndUndoRestores(t *testing.T) {
 	}
 }
 
-// 父目录按 mkdir -p 建出来。
 func TestWriteCreatesParents(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
 	if reply := manager.Write("a/b/c.txt", "x", ""); reply.Err != nil {
@@ -66,7 +63,6 @@ func TestWriteCreatesParents(t *testing.T) {
 	}
 }
 
-// edit 唯一替换成功，撤销回到旧内容。
 func TestEditReplacesUniqueTextAndUndoRestores(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "one two one"})
 	reply := manager.Edit("a.txt", "two", "TWO", "")
@@ -87,7 +83,6 @@ func TestEditReplacesUniqueTextAndUndoRestores(t *testing.T) {
 	}
 }
 
-// 旧文本不存在：报错，不写盘，不进链。
 func TestEditRefusesMissingText(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "abc"})
 	reply := manager.Edit("a.txt", "zzz", "x", "")
@@ -105,7 +100,6 @@ func TestEditRefusesMissingText(t *testing.T) {
 	}
 }
 
-// 旧文本出现两次：报错，不写盘，不进链。
 func TestEditRefusesDuplicateText(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "x x"})
 	reply := manager.Edit("a.txt", "x", "y", "")
@@ -120,7 +114,6 @@ func TestEditRefusesDuplicateText(t *testing.T) {
 	}
 }
 
-// edit 的 old 为空：直接拒绝。
 func TestEditRefusesEmptyOld(t *testing.T) {
 	manager, _, _ := newManager(t, map[string]string{"a.txt": "abc"})
 	reply := manager.Edit("a.txt", "", "x", "")
@@ -129,7 +122,6 @@ func TestEditRefusesEmptyOld(t *testing.T) {
 	}
 }
 
-// read 给行号；只读，不产生链记录。
 func TestReadNumbersLinesAndDoesNotRecord(t *testing.T) {
 	manager, _, chain := newManager(t, map[string]string{"a.txt": "one\ntwo\n"})
 	reply := manager.Read("a.txt", 0, 0)
@@ -147,7 +139,6 @@ func TestReadNumbersLinesAndDoesNotRecord(t *testing.T) {
 	}
 }
 
-// offset / limit 与截断说明。
 func TestReadOffsetLimitAndTruncationNote(t *testing.T) {
 	manager, _, _ := newManager(t, map[string]string{"a.txt": "a\nb\nc\nd\ne\n"})
 	if got := manager.Read("a.txt", 3, 2).Output; got != "3\tc\n4\td\n…（共 5 行，从第 3 行起只给了 2 行）\n" {
@@ -158,7 +149,6 @@ func TestReadOffsetLimitAndTruncationNote(t *testing.T) {
 	}
 }
 
-// read 的错误带路径和原因，退出码 1。
 func TestReadReportsError(t *testing.T) {
 	manager, _, _ := newManager(t, nil)
 	reply := manager.Read("missing.txt", 1, 2000)

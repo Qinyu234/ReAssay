@@ -1,9 +1,3 @@
-// Command modelserver 起模型微服务：唯一一个拿着密钥、管着座位、记着用量的进程。
-//
-//	modelserver                    # 监听 127.0.0.1:8790，状态在 ~/.reassay/modelserver
-//	modelserver -addr 127.0.0.1:0  # 用随机端口（脚本里跑、测试里跑）
-//
-// 它只允许回环地址：这不是给网络上的调用方用的服务，是同机进程之间的一扇门。
 package main
 
 import (

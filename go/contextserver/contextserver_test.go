@@ -1,9 +1,5 @@
 package contextserver_test
 
-// contextserver 的测试：真实世界 + 真实链 + 真实 SQLite 会话库，没有假货。
-// 这里要验的是「读到的是哪一版」「世界变了知不知道」「预算裁掉了什么」，
-// 全都是本地状态，没有理由用假货。
-
 import (
 	"encoding/json"
 	"fmt"
@@ -34,8 +30,6 @@ func newFixture(t *testing.T) *fixture {
 	return newFixtureWith(t, nil)
 }
 
-// newFixtureWith 让 exec 的测试在起服务前改 Config：世界还是真世界，
-// 只是把 modelserver 地址指到本地假货。
 func newFixtureWith(t *testing.T, configure func(*contextserver.Config)) *fixture {
 	t.Helper()
 	root := t.TempDir()
@@ -54,7 +48,6 @@ func newFixtureWith(t *testing.T, configure func(*contextserver.Config)) *fixtur
 	}
 	t.Cleanup(func() { server.Close() })
 
-	// 第二个句柄连同一个库：测试要直接看事件有没有落下去。
 	own, err := store.Open(db)
 	if err != nil {
 		t.Fatalf("开测试库：%v", err)
@@ -94,7 +87,6 @@ func (f *fixture) do(t *testing.T, method, path, token string, body io.Reader) (
 	return response, raw
 }
 
-// recordRead 走一次 POST /v1/read。
 func (f *fixture) recordRead(t *testing.T, path string) map[string]any {
 	t.Helper()
 	payload := fmt.Sprintf(`{"session":%q,"path":%q,"via":"read"}`, f.session.ID(), path)
@@ -139,7 +131,6 @@ func TestReadRecordsTheVersionSeen(t *testing.T) {
 	if got["first_time"] != true {
 		t.Fatalf("第一次读该是 first_time=true：%v", got)
 	}
-	// 同一版再读一次：仍然记一条事件，但不算新内容。
 	if got := f.recordRead(t, "a.txt"); got["first_time"] != false {
 		t.Fatalf("同一版再读该是 first_time=false：%v", got)
 	}
@@ -172,7 +163,6 @@ func TestContextMarksStaleAfterWorldChanges(t *testing.T) {
 		t.Fatalf("读条目 = %+v", context.Reads)
 	}
 
-	// 直接改盘，模拟「另一条路径改了它」。
 	if err := os.WriteFile(filepath.Join(f.root, "a.txt"), []byte("two\n"), 0o644); err != nil {
 		t.Fatalf("改文件：%v", err)
 	}
@@ -184,7 +174,6 @@ func TestContextMarksStaleAfterWorldChanges(t *testing.T) {
 		t.Fatalf("文字里没有 [已变]：\n%s", context.Text)
 	}
 
-	// 重读之后就不再是旧的。
 	f.recordRead(t, "a.txt")
 	if context = f.context(t, ""); context.Reads[0].Stale {
 		t.Fatalf("重读之后还标已变：%+v", context.Reads)
@@ -223,7 +212,6 @@ func TestReadNeedsAuthAndExistingSession(t *testing.T) {
 		t.Fatalf("不带令牌读账：状态码 %d，期望 401", response.StatusCode)
 	}
 
-	// 探活不要令牌：界面拿它判服务在不在。
 	if response, _ := f.do(t, http.MethodGet, "/v1/health", "", nil); response.StatusCode != http.StatusOK {
 		t.Fatalf("探活：状态码 %d", response.StatusCode)
 	}
@@ -239,7 +227,6 @@ func TestReadNeedsAuthAndExistingSession(t *testing.T) {
 	}
 }
 
-// TestChainAppearsInContext 证「改过什么」来自链，而不是来自谁的记忆。
 func TestChainAppearsInContext(t *testing.T) {
 	f := newFixture(t)
 	chain, err := world.OpenChain(filepath.Join(f.root, world.StateDir))

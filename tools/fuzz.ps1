@@ -1,15 +1,15 @@
-#requires -Version 7.0
-<#
-.SYNOPSIS
-    跑 Go 原生 fuzz（回归用短跑，不是证明）。
-.DESCRIPTION
-    从仓库根运行：
-        pwsh -File tools/fuzz.ps1
-        pwsh -File tools/fuzz.ps1 -Fuzztime 30s
-        pwsh -File tools/fuzz.ps1 -Target FuzzParseScript -Fuzztime 60s
-    每个目标单独跑 `go test ./<pkg> -run '^$' -fuzz '^<name>$' -fuzztime ...`；
-    任一失败立即退出 1。成功的短跑不写语料；失败语料由 Go 自己落到 testdata/fuzz。
-#>
+
+
+
+
+
+
+
+
+
+
+
+
 param(
     [string[]]$Target = @(),
     [string]$Fuzztime = "20s"

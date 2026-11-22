@@ -6,14 +6,8 @@ import (
 	"strings"
 )
 
-// 四种 wire 的编解码。这是整个包里唯一必须逐字段对着文档和 PI 的实现写的地方。
-
-// encode 返回请求体和路径。stream 影响 body 里的字段和 gemini 的 URL。
 func encode(w Wire, req Request, stream bool) (body []byte, path string, err error) {
 	if len(req.Tools) > 0 && w != OpenAIChat {
-		// 三种 wire 的工具格式完全不同（tools/tool_calls、tool_use/tool_result、
-		// functionDeclarations/functionCall）。没写就不假装能发——
-		// 悄悄把 tools 丢掉，模型会以为自己没有工具，而你以为它看过。
 		return nil, "", fmt.Errorf("工具调用目前只支持 openai 形状（%s 还没实现）", w)
 	}
 	switch w {
@@ -45,17 +39,13 @@ func decode(w Wire, raw []byte) (*Response, error) {
 	}
 }
 
-// —— openai-chat（基准形状）——
-
-// openAIChatBody 也用于所有「OpenAI 兼容」的厂商（DeepSeek、Kimi、Qwen、聚合商）。
 type openAIChatBody struct {
-	Model       string        `json:"model"`
-	Messages    []chatMessage `json:"messages"`
-	MaxTokens   int           `json:"max_tokens,omitempty"`
-	Temperature *float64      `json:"temperature,omitempty"`
-	Tools       []chatTool    `json:"tools,omitempty"`
-	Stream      bool          `json:"stream,omitempty"`
-	// 不加 stream_options，最后一帧里没有 usage，token 数就只能靠估算。
+	Model         string         `json:"model"`
+	Messages      []chatMessage  `json:"messages"`
+	MaxTokens     int            `json:"max_tokens,omitempty"`
+	Temperature   *float64       `json:"temperature,omitempty"`
+	Tools         []chatTool     `json:"tools,omitempty"`
+	Stream        bool           `json:"stream,omitempty"`
 	StreamOptions *streamOptions `json:"stream_options,omitempty"`
 }
 
@@ -64,16 +54,13 @@ type streamOptions struct {
 }
 
 type chatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-	// assistant 要调工具时带这个；openai 要求 content 同时存在（可以是空串）。
-	ToolCalls []chatToolCall `json:"tool_calls,omitempty"`
-	// tool 消息必须指回是哪一次调用。
-	ToolCallID string `json:"tool_call_id,omitempty"`
+	Role       string         `json:"role"`
+	Content    string         `json:"content"`
+	ToolCalls  []chatToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string         `json:"tool_call_id,omitempty"`
 }
 
 type chatToolCall struct {
-	// Index 只在流式里出现：一帧一个片段，靠它把片段拼回一次调用。
 	Index    int    `json:"index,omitempty"`
 	ID       string `json:"id,omitempty"`
 	Type     string `json:"type,omitempty"`
@@ -135,15 +122,6 @@ func encodeOpenAIChat(req Request, stream bool) ([]byte, string, error) {
 	return body, "/chat/completions", err
 }
 
-// openAIChatUsage 是「OpenAI 兼容」各家用量字段的并集。
-//
-// 命中数有三个可能的落点，必须都认（照 PI 的 parseChunkUsage）：
-//   - prompt_tokens_details.cached_tokens —— OpenAI / OpenRouter
-//   - prompt_cache_hit_tokens            —— DeepSeek（在 usage 顶层）
-//   - cached_tokens                      —— Kimi（在 usage 顶层）
-//
-// 只认第一个的话，DeepSeek 的命中会永远显示 0——「看着没命中」和「真没命中」
-// 分不开，这是最坏的一种错。
 type openAIChatUsage struct {
 	PromptTokens        int `json:"prompt_tokens"`
 	CompletionTokens    int `json:"completion_tokens"`
@@ -165,7 +143,6 @@ func (u openAIChatUsage) cacheRead() int {
 	return 0
 }
 
-// usage 把「input 含缓存读、可能含缓存写」换算成「input 只是新读的」。
 func (u openAIChatUsage) usage() Usage {
 	read := u.cacheRead()
 	write := u.PromptTokensDetails.CacheWriteTokens
@@ -177,7 +154,6 @@ func (u openAIChatUsage) usage() Usage {
 	}
 }
 
-// nonneg 防止厂商的字段不自洽时算出负数（有些代理商就是会）。
 func nonneg(n int) int {
 	if n < 0 {
 		return 0
@@ -218,8 +194,6 @@ func fromChatToolCalls(calls []chatToolCall) []ToolCall {
 	return out
 }
 
-// —— OpenAI Responses ——
-
 type openAIResponsesBody struct {
 	Model        string `json:"model"`
 	Input        string `json:"input"`
@@ -229,8 +203,6 @@ type openAIResponsesBody struct {
 }
 
 func encodeOpenAIResponses(req Request, stream bool) ([]byte, string, error) {
-	// 把多轮压成一段文本：Responses 的 input 也接受消息数组，
-	// 但那样要处理 input_text / input_image 等块类型，先不做。
 	var b strings.Builder
 	for i, m := range req.Messages {
 		if i > 0 {
@@ -299,11 +271,9 @@ func decodeOpenAIResponses(raw []byte) (*Response, error) {
 	}, nil
 }
 
-// —— Anthropic Messages ——
-
 type anthropicBody struct {
 	Model       string        `json:"model"`
-	MaxTokens   int           `json:"max_tokens"` // 必填
+	MaxTokens   int           `json:"max_tokens"`
 	System      string        `json:"system,omitempty"`
 	Messages    []chatMessage `json:"messages"`
 	Temperature *float64      `json:"temperature,omitempty"`
@@ -313,7 +283,6 @@ type anthropicBody struct {
 func encodeAnthropic(req Request, stream bool) ([]byte, string, error) {
 	max := req.MaxTokens
 	if max == 0 {
-		// 不传会被拒，所以必须给一个；给小的比给大的安全。
 		max = 1024
 	}
 	msgs := make([]chatMessage, 0, len(req.Messages))
@@ -331,7 +300,6 @@ func encodeAnthropic(req Request, stream bool) ([]byte, string, error) {
 	return body, "/messages", err
 }
 
-// anthropicUsage 用指针：流里两帧各只给一半，零值不能当成「清零了」。
 type anthropicUsage struct {
 	InputTokens              *int `json:"input_tokens"`
 	OutputTokens             *int `json:"output_tokens"`
@@ -339,7 +307,6 @@ type anthropicUsage struct {
 	CacheCreationInputTokens *int `json:"cache_creation_input_tokens"`
 }
 
-// usage：Anthropic 的 input_tokens 本来就不含缓存，直接搬。
 type anthropicReply struct {
 	Model   string `json:"model"`
 	Content []struct {
@@ -370,8 +337,6 @@ func decodeAnthropic(raw []byte) (*Response, error) {
 	}, nil
 }
 
-// —— Gemini ——
-
 type geminiBody struct {
 	Contents          []geminiContent `json:"contents"`
 	SystemInstruction *geminiContent  `json:"systemInstruction,omitempty"`
@@ -384,9 +349,8 @@ type geminiContent struct {
 }
 
 type geminiPart struct {
-	Text string `json:"text"`
-	// Thought=true 是思考内容：和回答在同一个 parts 数组里，只靠这个字段区分。
-	Thought bool `json:"thought,omitempty"`
+	Text    string `json:"text"`
+	Thought bool   `json:"thought,omitempty"`
 }
 
 type geminiConfig struct {
@@ -402,7 +366,7 @@ func encodeGemini(req Request, stream bool) ([]byte, string, error) {
 	for _, m := range req.Messages {
 		role := m.Role
 		if role == "assistant" {
-			role = "model" // Gemini 把助手叫 model
+			role = "model"
 		}
 		b.Contents = append(b.Contents, geminiContent{
 			Role:  role,
@@ -413,10 +377,8 @@ func encodeGemini(req Request, stream bool) ([]byte, string, error) {
 		b.GenerationConfig = &geminiConfig{MaxOutputTokens: req.MaxTokens, Temperature: req.Temperature}
 	}
 	body, err := marshal(b)
-	// 模型名在路径里，不在 body 里。
 	path := "/models/" + req.Model + ":generateContent"
 	if stream {
-		// 流式是另一个动作，而且是 query 参数，不是 body 字段。
 		path = "/models/" + req.Model + ":streamGenerateContent?alt=sse"
 	}
 	return body, path, err
@@ -433,8 +395,7 @@ func (u geminiUsage) usage() Usage {
 	return Usage{
 		Input:     nonneg(u.PromptTokenCount - u.CachedContentTokenCount),
 		CacheRead: u.CachedContentTokenCount,
-		// 思考按输出计费，但 candidatesTokenCount 不含它（照 PI 的映射）。
-		Output: u.CandidatesTokenCount + u.ThoughtsTokenCount,
+		Output:    u.CandidatesTokenCount + u.ThoughtsTokenCount,
 	}
 }
 

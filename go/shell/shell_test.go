@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// 这组测试只断言 argv。launch 与候选发现都被替换，任何浏览器都不会被启动。
-
 type launched struct {
 	name string
 	args []string
@@ -55,7 +53,6 @@ func TestOpenPrefersEnvBrowser(t *testing.T) {
 	want := filepath.Join(t.TempDir(), "custom-edge.exe")
 	t.Setenv("REASSAY_BROWSER", want)
 	got := stubLaunch(t)
-	// 就算机器上真装了 Edge/Chrome，REASSAY_BROWSER 也必须先赢。
 	stubDiscovery(t, []candidate{{name: "ignored-edge", label: "Ignored Edge"}}, nil)
 
 	url := "http://127.0.0.1:43210/"
@@ -140,8 +137,6 @@ func TestOpenRejectsEmptyURL(t *testing.T) {
 	}
 }
 
-// 确认 Windows 的候选路径来自真实安装位置（本机有 Edge/Chrome）。
-// 只读文件系统，不启动进程。
 func TestPlatformBrowsersFindsInstalled(t *testing.T) {
 	if os.Getenv("REASSAY_SKIP_BROWSER_DISCOVERY") != "" {
 		t.Skip("按环境变量跳过")

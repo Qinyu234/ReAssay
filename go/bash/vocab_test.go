@@ -1,10 +1,5 @@
 package bash
 
-// 词表与文档、与解析器的三方核对。
-//
-// 这三份东西会漂：有人加了个动词、改了语义、忘了写文档。漂了之后
-// core/FILESYSTEM.md 就成了一份骗人的账本，比没有更糟。
-
 import (
 	"os"
 	"path/filepath"
@@ -14,7 +9,6 @@ import (
 	"reassay/world"
 )
 
-// semanticsDoc 读回 core/FILESYSTEM.md。
 func semanticsDoc(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join("..", "..", "core", "FILESYSTEM.md")
@@ -25,12 +19,10 @@ func semanticsDoc(t *testing.T) string {
 	return string(bytes)
 }
 
-// documented 判断文档里是否用反引号列过这个名字（`name` 或 `name ` 也算）。
 func documented(doc, name string) bool {
 	if strings.Contains(doc, "`"+name+"`") {
 		return true
 	}
-	// 表格里常写成 `echo X > p` 这种形式，名字得在反引号里出现一次。
 	for _, line := range strings.Split(doc, "\n") {
 		if !strings.Contains(line, "`") {
 			continue
@@ -47,7 +39,6 @@ func documented(doc, name string) bool {
 	return false
 }
 
-// TestVocabularyIsDocumented 词表里每个动词、每种指令，文档都写过。
 func TestVocabularyIsDocumented(t *testing.T) {
 	doc := semanticsDoc(t)
 
@@ -73,7 +64,6 @@ func TestVocabularyIsDocumented(t *testing.T) {
 	}
 }
 
-// samples 是每个动词的一段最小可用脚本。动词被删掉了，这里就红。
 func samples() map[string]string {
 	return map[string]string{
 		"echo":  "echo hi > a.txt",
@@ -97,7 +87,6 @@ func samples() map[string]string {
 	}
 }
 
-// TestEveryVerbParses 词表里每个动词都真的被解析器认识。
 func TestEveryVerbParses(t *testing.T) {
 	for _, verb := range Verbs() {
 		script, ok := samples()[verb]
@@ -111,7 +100,6 @@ func TestEveryVerbParses(t *testing.T) {
 	}
 }
 
-// TestPipeVerbsParse 管道动词在管道右端可用。
 func TestPipeVerbsParse(t *testing.T) {
 	args := map[string]string{"grep": " x", "cut": " -f 1"}
 	for _, verb := range PipeVerbs() {
@@ -122,7 +110,6 @@ func TestPipeVerbsParse(t *testing.T) {
 	}
 }
 
-// TestDeniedStaysDenied 明确不接的语法必须继续被拒。这些是「拒绝优先」的证据。
 func TestDeniedStaysDenied(t *testing.T) {
 	denied := []string{
 		"a & b",

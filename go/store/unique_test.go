@@ -8,8 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// isUnique 要认出两家的唯一约束冲突，且不能把别的错误当成可重试。
-// 这里直接构造错误值，不连数据库。
 func TestIsUniqueRecognizesBothDrivers(t *testing.T) {
 	pgUnique := &pgconn.PgError{
 		Code:     "23505",

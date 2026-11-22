@@ -1,7 +1,5 @@
 package filesystem
 
-// 读记录：读要留凭据，但凭据只在读方，链上一条都不能多。
-
 import (
 	"context"
 	"testing"
@@ -9,7 +7,6 @@ import (
 	"reassay/world"
 )
 
-// chainLen 是当前链上的记录数。
 func chainLen(t *testing.T, chain *world.Chain) int {
 	t.Helper()
 	records, err := chain.Records()
@@ -19,7 +16,6 @@ func chainLen(t *testing.T, chain *world.Chain) int {
 	return len(records)
 }
 
-// read 工具：一条凭据，整文件摘要、实际返回行数，链长度不变。
 func TestReadToolRecordsOneRead(t *testing.T) {
 	manager, _, chain := newManager(t, map[string]string{"a.txt": "one\ntwo\n"})
 	before := chainLen(t, chain)
@@ -46,7 +42,6 @@ func TestReadToolRecordsOneRead(t *testing.T) {
 	}
 }
 
-// bash cat：每个现存参数一条，来源是 bash:cat，链不变。
 func TestBashCatRecordsRead(t *testing.T) {
 	manager, _, chain := newManager(t, map[string]string{"a.txt": "hello\n"})
 	before := chainLen(t, chain)
@@ -70,7 +65,6 @@ func TestBashCatRecordsRead(t *testing.T) {
 	}
 }
 
-// grep 的模式不是路径：只记真正被扫到的文件。
 func TestBashGrepRecordsFileNotPattern(t *testing.T) {
 	manager, _, _ := newManager(t, map[string]string{"a.txt": "foo\nbar\n"})
 	reply := manager.Run(context.Background(), "grep -n foo a.txt", "call-grep")
@@ -85,7 +79,6 @@ func TestBashGrepRecordsFileNotPattern(t *testing.T) {
 	}
 }
 
-// 不存在的路径不是读：没有凭据，命令照样失败。
 func TestBashCatMissingRecordsNothing(t *testing.T) {
 	manager, _, chain := newManager(t, nil)
 	before := chainLen(t, chain)
@@ -101,7 +94,6 @@ func TestBashCatMissingRecordsNothing(t *testing.T) {
 	}
 }
 
-// 同一路径改写之后再读，摘要必须变：凭据记的是那一刻的版本。
 func TestReadDigestChangesAfterWrite(t *testing.T) {
 	manager, _, _ := newManager(t, map[string]string{"a.txt": "old\n"})
 	first := manager.Read("a.txt", 0, 0)
@@ -123,7 +115,6 @@ func TestReadDigestChangesAfterWrite(t *testing.T) {
 	}
 }
 
-// 目录读一条 Dir 凭据，摘要为空，链不变。
 func TestBashLsRecordsDirRead(t *testing.T) {
 	manager, _, chain := newManager(t, map[string]string{"d/a.txt": "x\n"})
 	before := chainLen(t, chain)

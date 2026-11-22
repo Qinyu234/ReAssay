@@ -1,12 +1,5 @@
 package filesystem
 
-// 这一组盯的是「改了就必须有记录、有记录就必须撤得回去」：
-//
-//  1. 每一种写（工具、bash 内建、外部程序）都在链上留一条，且条数不是零；
-//  2. 撤销之后世界与改动前逐字节相同（目录另查，快照里只有文件）；
-//  3. 没改世界的东西（读、go version）不留记录；
-//  4. 外部程序写了一半就失败，改动仍要记账——失败不等于没发生。
-
 import (
 	"context"
 	"os"
@@ -16,7 +9,6 @@ import (
 	"reassay/world"
 )
 
-// undoAll 撤销全部记录，并断言世界回到种子。
 func undoAll(t *testing.T, w *world.World, chain *world.Chain, seed *world.Snapshot) {
 	t.Helper()
 	records, err := chain.Records()
@@ -43,7 +35,6 @@ func undoAll(t *testing.T, w *world.World, chain *world.Chain, seed *world.Snaps
 	}
 }
 
-// TestWritesAreRecordedAndReversible 是这张表：写一条，撤一条。
 func TestWritesAreRecordedAndReversible(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -135,7 +126,6 @@ func TestWritesAreRecordedAndReversible(t *testing.T) {
 			}
 
 			undoAll(t, w, chain, before)
-			// 目录不在快照里：撤销后要单独查它真的没了。
 			if tc.name == "mkdir -p 建目录" {
 				if _, err := os.Stat(filepath.Join(w.Root(), "d")); err == nil {
 					t.Fatal("撤销后 d 还在：目录没有被逆元删掉")
@@ -145,7 +135,6 @@ func TestWritesAreRecordedAndReversible(t *testing.T) {
 	}
 }
 
-// TestReadsLeaveNoRecord：没改世界就不该有记录。否则链会变成流水账。
 func TestReadsLeaveNoRecord(t *testing.T) {
 	m, w, chain := newManager(t, map[string]string{"a.txt": "hello\n"})
 	for _, script := range []string{"cat a.txt", "grep -n hello a.txt", "ls", "go version"} {
@@ -164,8 +153,6 @@ func TestReadsLeaveNoRecord(t *testing.T) {
 	_ = w
 }
 
-// TestExternalProgramWritesAreRecorded 盯开发环境：gofmt 真的改了文件，
-// 那就必须有记录，而且撤销要回到改之前的字节。
 func TestExternalProgramWritesAreRecorded(t *testing.T) {
 	unformatted := "package p\nfunc F( ){\nreturn\n}\n"
 	m, w, chain := newManager(t, map[string]string{"p.go": unformatted})
@@ -199,11 +186,7 @@ func TestExternalProgramWritesAreRecorded(t *testing.T) {
 	}
 }
 
-// TestExternalProgramFailureStillRecords：程序写了一半就退出 3，改动仍在链上。
-// 「失败」不是「没发生」；不记的话这些字节就撤不回来。
 func TestExternalProgramFailureStillRecords(t *testing.T) {
-	// 用 go run 而不是 python：本机的 python 是商店占位符，直接执行会 9009。
-	// 要验的是「程序写了文件又退出非零，改动仍要记账」，程序用谁都一样。
 	script := `package main
 
 import (
@@ -227,7 +210,6 @@ func main() {
 	if reply.Err != nil {
 		t.Fatalf("跑 go run：%v", reply.Err)
 	}
-	// go run 会把子进程的 3 折成它自己的 1；这里只要求「非零」。
 	if reply.Exit == 0 {
 		t.Fatalf("应当以非零退出：%s", reply.Output)
 	}
@@ -248,7 +230,6 @@ func main() {
 	}
 }
 
-// TestRefusedWriteLeavesNoRecord：写被拒（路径以点开头）时，世界不动、链不增。
 func TestRefusedWriteLeavesNoRecord(t *testing.T) {
 	m, _, chain := newManager(t, nil)
 	reply := m.Run(context.Background(), "echo secret > .hidden", "call-dot")

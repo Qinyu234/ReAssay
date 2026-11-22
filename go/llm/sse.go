@@ -7,20 +7,11 @@ import (
 	"strings"
 )
 
-// sseEvent 是一帧。data 可能是多行拼起来的（规范允许）。
 type sseEvent struct {
 	Event string
 	Data  string
 }
 
-// readSSE 按 SSE 规范逐帧解析。
-//
-// 三件事容易写错，这里按规范来（参考 PI 的实现）：
-//   - 行尾可能是 \r\n、\n，也可能只有 \r
-//   - `data:` 后面的**一个**空格是分隔符，不属于内容
-//   - 多行 `data:` 拼成一帧；`:` 开头是注释
-//
-// 各家的网关、代理、SDK 在换行上并不一致，照规范做反而最短。
 func readSSE(r io.Reader, fn func(sseEvent) error) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
@@ -48,7 +39,7 @@ func readSSE(r io.Reader, fn func(sseEvent) error) error {
 			continue
 		}
 		if strings.HasPrefix(line, ":") {
-			continue // 注释/心跳
+			continue
 		}
 		name, value, _ := strings.Cut(line, ":")
 		value = strings.TrimPrefix(value, " ")
@@ -65,10 +56,8 @@ func readSSE(r io.Reader, fn func(sseEvent) error) error {
 	return flush()
 }
 
-// scanSSELines 按 \r\n、\n、\r 切行。
 func scanSSELines(data []byte, atEOF bool) (advance int, token []byte, err error) {
 	if i := bytes.IndexAny(data, "\r\n"); i >= 0 {
-		// 结尾孤立的一个 \r 可能和下一块的 \n 组成 \r\n，先等等。
 		if data[i] == '\r' && i+1 == len(data) && !atEOF {
 			return 0, nil, nil
 		}

@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// 记号是给「改了却没入链」那个洞留的：能留下、能读回、能撤掉。
 func TestInterruptMarker(t *testing.T) {
 	w, err := Open(t.TempDir())
 	if err != nil {
@@ -41,13 +40,11 @@ func TestInterruptMarker(t *testing.T) {
 	if _, ok, err := chain.Interrupted(); err != nil || ok {
 		t.Fatalf("撤了记号却还在：ok=%v err=%v", ok, err)
 	}
-	// 撤两次不该报错。
 	if err := chain.End(); err != nil {
 		t.Fatalf("重复撤记号报错了：%v", err)
 	}
 }
 
-// 记号坏了要能说清是哪个文件坏了，而不是当成没有。
 func TestInterruptMarkerCorrupt(t *testing.T) {
 	w, err := Open(t.TempDir())
 	if err != nil {
