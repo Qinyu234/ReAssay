@@ -21,6 +21,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$suite = 'V1–V15'
+Write-Output "== $suite =="
 
 
 trap {

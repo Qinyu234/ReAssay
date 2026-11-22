@@ -124,6 +124,11 @@ pwsh -File ../tools/consistency.ps1         # 文档/代码一致性（go/gate�
 6. **新的进程** → 先看 [`../core/DESIGN.md`](../core/DESIGN.md) §0.2–§0.3 的内核起点与矩阵；
    只有状态主人不同才值得切进程。
 
+## 注释
+
+生产代码与测试里的注释已全部删除；只保留 `//go:build`、`//go:embed` 这类
+编译指令。行为说明在 [`../core/`](../core/README.md)，可执行契约在测试里。
+
 ## 结构债务（改之前先看）
 
 | 债务 | 证据 | 影响 |

@@ -48,7 +48,8 @@ func runContext(parent context.Context, args []string, out io.Writer) error {
 	if err := host.RequireLoopback(*addr); err != nil {
 		return err
 	}
-	server, err := host.Open(host.Config{Root: *root, DB: *db, StaticDir: *static, SetupDir: *setupDir})
+	rootValue := resolveRoot(*root, *setupDir)
+	server, err := host.Open(host.Config{Root: rootValue, DB: *db, StaticDir: *static, SetupDir: *setupDir})
 	if err != nil {
 		return err
 	}
@@ -65,7 +66,7 @@ func runContext(parent context.Context, args []string, out io.Writer) error {
 			openURL = baseURL + "/?setup=1"
 		}
 	}
-	fmt.Fprintf(out, "reassay listening on %s (root %s)\n", baseURL, *root)
+	fmt.Fprintf(out, "reassay listening on %s (root %s)\n", baseURL, rootValue)
 
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt)
 	defer stop()
@@ -79,4 +80,23 @@ func runContext(parent context.Context, args []string, out io.Writer) error {
 	}
 
 	return host.Serve(ctx, server, listener)
+}
+
+func resolveRoot(root, setupDir string) string {
+	if root != "." {
+		return root
+	}
+	store, err := setup.Open(setupDir)
+	if err != nil {
+		return root
+	}
+	state, err := store.State()
+	if err != nil || state.Profile == nil || state.Profile.Workspace == "" {
+		return root
+	}
+	info, err := os.Stat(state.Profile.Workspace)
+	if err != nil || !info.IsDir() {
+		return root
+	}
+	return state.Profile.Workspace
 }
