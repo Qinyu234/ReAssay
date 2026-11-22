@@ -4,6 +4,7 @@ go 1.25.0
 
 require (
 	github.com/jackc/pgx/v5 v5.7.1
+	github.com/klauspost/compress v1.20.5
 	modernc.org/sqlite v1.34.5
 )
 

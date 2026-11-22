@@ -4,7 +4,10 @@ package bash
 // 包管理器、版本库）。做法是「前后两张快照 + diff 补账」：跑之前把世界拍一张
 // 快照（字节进对象库），跑完再拍一张，变动的每个文件补成一条带逆元的指令。
 //
-// 代价：一次命令要把世界读一遍。世界大就慢，所以有上限，不会悄悄不记账。
+// 代价不是一句「世界大就慢」：每条外部命令都要在程序前后各读一遍整个世界，
+// 每个文件都要读字节、算摘要、查对象库，所以启动成本是 O(世界文件数)，再快
+// 的实现也躲不掉。上限仍然要有（快照读不完就不该假装记了账），但它可配：
+// REASSAY_MAX_FILES，默认 200000，见 world.MaxFiles。
 
 import (
 	"context"
@@ -20,22 +23,38 @@ import (
 	"reassay/world"
 )
 
-// maxExternalFiles 是外部命令能记账的世界规模上限。超过就拒绝，而不是
-// 跑完之后悄悄丢掉逆元。
-const maxExternalFiles = 5000
-
 // defaultPrograms 是默认白名单。它是「能跑」的名单，不是「安全」的名单：
 // 白名单里的程序可以读写世界里的任何文件，改动会被记成指令。
+//
+// 只收六种工具链，外加它们自己的包管理器与 git：
+//
+//	python3 / typescript(node) / go / rust / java / clang
+//
+// 为什么不再多收：白名单不是「能跑就行」，而是「有人验过它的产物会被记成
+// 什么」。dotnet、swift、kotlinc、make、cmake 各自会往工程里写一类没被这套
+// 用例看过的东西（中间目录、清单文件、隐式生成物），放进来的直接后果是链上
+// 多出一种没人检查过的产物形状。要加一种，先给它补十二格里的两格。
+//
+// gcc/g++ 故意不在表里：C 只用 clang（本机 msys64/clang64 那套），两条
+// 编译器路径只会让「同一个 C 工程为什么产物不同」多一个变量。
+//
+// `python`/`py` 也不收：Windows 上它们常常是应用商店的占位程序，跑起来只
+// 得到 9009。要跑 Python 就写 python3，或者用 uv 管解释器。
 var defaultPrograms = map[string]bool{
-	"cargo": true, "rustc": true, "rustup": true,
+	// python3（uv 管解释器与依赖）
+	"python3": true, "uv": true, "pytest": true,
+	// typescript / javascript
+	"node": true, "npm": true, "npx": true, "pnpm": true, "yarn": true, "tsc": true,
+	// go
 	"go": true, "gofmt": true,
-	"node": true, "npm": true, "npx": true, "pnpm": true, "yarn": true, "bun": true, "deno": true,
-	"python": true, "python3": true, "py": true, "pip": true, "pip3": true, "uv": true, "pytest": true,
-	"git":  true,
-	"java": true, "javac": true, "jar": true, "mvn": true, "gradle": true,
-	"dotnet": true, "swift": true, "kotlinc": true,
-	"gcc": true, "g++": true, "clang": true, "make": true, "cmake": true,
-	"curl": true,
+	// rust
+	"cargo": true, "rustc": true, "rustup": true,
+	// java
+	"java": true, "javac": true, "jar": true,
+	// clang（C / C++）
+	"clang": true, "clang++": true,
+	// 不是工具链，但每个工程都要用
+	"git": true,
 }
 
 // takeFingerprint 是护栏的接缝：默认是 world.ScanFingerprint，也就是
@@ -206,6 +225,12 @@ func isProgram(name string) bool {
 	return strings.HasPrefix(name, "./") && len(name) > 2
 }
 
+// Supported 报告一个程序在不在白名单里（只读，给用例与文档做断言用）。
+//
+// 它和 isProgram 的区别：isProgram 还认世界里的 ./可执行文件，回答的是
+// 「能不能跑」；Supported 只回答「是不是我们声明支持的六种工具链之一」。
+func Supported(name string) bool { return defaultPrograms[name] }
+
 // isAssignment 认 `NAME=value`（value 可以为空）。
 func isAssignment(word string) bool {
 	name, _, ok := strings.Cut(word, "=")
@@ -270,12 +295,17 @@ func childEnv(w *world.World, extra []string) []string {
 // cwd 写进 stdout/stderr，那是模型可见面里唯一还会漏宿主根的入口。所有
 // return 共用一个 text，所以每条分支都已经被换过。
 func runExternal(ctx context.Context, w *world.World, cwd string, mount Mount, args, env []string) (string, int, []world.Pair, error) {
+	// 先拿到上限再拍快照：配置写错时一条字节都不读，也不碰世界。
+	limit, err := world.MaxFiles()
+	if err != nil {
+		return "", 1, nil, fmt.Errorf("无法确定外部命令的文件记账上限，拒绝运行：%w", err)
+	}
 	before, err := w.Capture()
 	if err != nil {
 		return "", 1, nil, err
 	}
-	if len(before.Files) > maxExternalFiles {
-		return "", 1, nil, fmt.Errorf("世界里有 %d 个文件，超过外部命令的记账上限 %d；先缩小工程，否则这次改动不会进链", len(before.Files), maxExternalFiles)
+	if len(before.Files) > limit {
+		return "", 1, nil, fmt.Errorf("世界里有 %d 个文件，超过外部命令一次记账的上限 %d（环境变量 REASSAY_MAX_FILES）。外部命令每次要在前后各读一遍世界，文件越多启动越慢；把 REASSAY_MAX_FILES 调大（正整数，如 500000）或缩小工程范围后再试。程序没有运行，世界没有被改动", len(before.Files), limit)
 	}
 
 	// 护栏的时序：快照之后、程序之前取一次指纹；程序一返回、diff 之前再取

@@ -169,3 +169,46 @@ func TestGuardRejectsNewLinks(t *testing.T) {
 		t.Fatalf("拒绝文案没有指出链接：\n%s", err)
 	}
 }
+
+// markerCommand 返回一个会写文件的命令：runExternal 若没在运行前拦住，它就
+// 会落盘。
+func markerCommand(marker string) []string {
+	if runtime.GOOS == "windows" {
+		return []string{"cmd", "/c", "echo marker>" + marker}
+	}
+	return []string{"sh", "-c", "echo marker > " + marker}
+}
+
+// 文件数超过 REASSAY_MAX_FILES 时，程序必须还没跑就被拒绝。
+func TestExternalRefusesOverFileLimitBeforeRun(t *testing.T) {
+	w, err := world.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if err := w.WriteBytes(name, []byte(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("REASSAY_MAX_FILES", "1")
+
+	marker := "program-ran.txt"
+	_, exit, pairs, err := runExternal(context.Background(), w, "", testMount(), markerCommand(marker), nil)
+	if err == nil {
+		t.Fatal("文件数超过上限，外部程序却没有被拒绝")
+	}
+	if exit != 1 {
+		t.Fatalf("exit = %d, want 1", exit)
+	}
+	if len(pairs) != 0 {
+		t.Fatalf("被拒绝的外部程序仍然产出了 %d 条指令对", len(pairs))
+	}
+	if _, statErr := os.Stat(filepath.Join(w.Root(), marker)); !os.IsNotExist(statErr) {
+		t.Fatalf("拒绝发生之前程序已经运行了，marker 存在（stat err = %v）", statErr)
+	}
+	for _, want := range []string{"REASSAY_MAX_FILES", "2", "1", "程序没有运行"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("拒绝文案缺少 %q：\n%s", want, err)
+		}
+	}
+}

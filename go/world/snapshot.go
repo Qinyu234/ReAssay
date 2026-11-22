@@ -7,9 +7,12 @@ package world
 // 前像必须在程序跑之前就存进对象库：跑完之后旧字节已经没了。
 
 import (
+	"context"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Snapshot 是一次世界快照。
@@ -17,25 +20,115 @@ type Snapshot struct {
 	Files map[string]string `json:"files"` // 世界相对路径 → 内容 digest
 }
 
+// maxCaptureWorkers 是快照的并发上限。16 已经够把 IO 和压缩的流水线喂满；
+// 再多的 goroutine 只会让「同时读进来的大文件」把内存顶上去。
+const maxCaptureWorkers = 16
+
 // Capture 拍一张快照，并把每个文件的字节存进对象库（已存在则复用）。
+//
+// 并行只改吞吐，不改语义：读不到任何一个文件仍然整张作废、不返回半张快照
+// （半张会被 diff 记成新增，逆元是 unlink，前像永久丢）。每个 worker 一次
+// 只持有一个文件的字节，不在内存里攒整个世界的副本。
 func (w *World) Capture() (*Snapshot, error) {
 	paths, err := w.List()
 	if err != nil {
 		return nil, err
 	}
 	snapshot := &Snapshot{Files: make(map[string]string, len(paths))}
-	for _, path := range paths {
-		bytes, err := w.ReadBytes(path)
-		if err != nil {
-			// 读不到就停下，别把它当「不在快照里」：那样 diff 会把它记成
-			// 新增、逆元是 unlink，前像永久丢——账实分家且没有任何告警。
-			return nil, fmt.Errorf("快照读不到 %s，拒绝记账：%w", path, err)
+	if len(paths) == 0 {
+		return snapshot, nil
+	}
+
+	workers := runtime.GOMAXPROCS(0)
+	if workers > maxCaptureWorkers {
+		workers = maxCaptureWorkers
+	}
+	if workers > len(paths) {
+		workers = len(paths)
+	}
+
+	// 第一个错误取消其余工作；ctx 同时管住「发任务」和「收结果」两头。
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	type result struct {
+		path   string
+		digest string
+		err    error
+	}
+	jobs := make(chan string)
+	results := make(chan result, workers)
+
+	var group sync.WaitGroup
+	for worker := 0; worker < workers; worker++ {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case path, ok := <-jobs:
+					if !ok {
+						return
+					}
+					content, err := w.ReadBytes(path)
+					if err != nil {
+						// 读不到就停下，别把它当「不在快照里」：那样 diff 会
+						// 把它记成新增、逆元是 unlink，前像永久丢——账实分家
+						// 且没有任何告警。
+						select {
+						case results <- result{err: fmt.Errorf("快照读不到 %s，拒绝记账：%w", path, err)}:
+						case <-ctx.Done():
+						}
+						return
+					}
+					digest, err := w.objects.put(content)
+					if err != nil {
+						select {
+						case results <- result{err: err}:
+						case <-ctx.Done():
+						}
+						return
+					}
+					select {
+					case results <- result{path: path, digest: digest}:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}
+		}()
+	}
+
+	go func() {
+		defer close(jobs)
+		for _, path := range paths {
+			select {
+			case jobs <- path:
+			case <-ctx.Done():
+				return
+			}
 		}
-		digest, err := w.objects.put(bytes)
-		if err != nil {
-			return nil, err
+	}()
+	go func() {
+		group.Wait()
+		close(results)
+	}()
+
+	var firstErr error
+	for item := range results {
+		if item.err != nil {
+			if firstErr == nil {
+				firstErr = item.err
+				cancel()
+			}
+			continue
 		}
-		snapshot.Files[path] = digest
+		snapshot.Files[item.path] = item.digest
+	}
+	if firstErr != nil {
+		return nil, firstErr
 	}
 	return snapshot, nil
 }
