@@ -1,0 +1,12 @@
+{
+  "id": "go-1-fix",
+  "lang": "go",
+  "title": "加法写成了减法：先看到红，再改一处，回到绿",
+  "task": "calc 包的测试挂了：Add 应该是加法。先跑 go test 看失败原因，改掉它，再跑一遍确认全绿。",
+  "steps": [
+    { "tool": "bash", "command": "go test ./...", "want_exit": 1 },
+    { "tool": "edit", "path": "calc.go", "old": "return a - b", "new": "return a + b" },
+    { "tool": "bash", "command": "go test ./...", "want_exit": 0 }
+  ],
+  "gate": { "command": "go test ./...", "before": 1, "after": 0 }
+}

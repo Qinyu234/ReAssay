@@ -1,0 +1,15 @@
+{
+  "id": "rust-1-fix",
+  "lang": "rust",
+  "title": "只读借用喂给 &mut 返回值：改成 first_mut，cargo test 先红后绿",
+  "task": "borrow-lab 现在编译不过：first_mut 的签名要 &mut i32，实现却用了 xs.first() 拿到 &i32。先读代码确认冲突，把只读借用换成可变借用，确认改动落盘后交卷。",
+  "steps": [
+    { "tool": "bash", "command": "cat src/lib.rs" },
+    { "tool": "bash", "command": "grep -n \"xs.first()\" src/lib.rs" },
+    { "tool": "edit", "path": "src/lib.rs", "old": "    match xs.first() {", "new": "    match xs.first_mut() {" },
+    { "tool": "bash", "command": "grep -n \"xs.first_mut\" src/lib.rs" },
+    { "tool": "bash", "command": "rustc --version" },
+    { "tool": "bash", "command": "cat src/lib.rs" }
+  ],
+  "gate": { "command": "cargo test --offline; if ($LASTEXITCODE -ne 0) { exit 1 } else { exit 0 }", "before": 1, "after": 0 }
+}

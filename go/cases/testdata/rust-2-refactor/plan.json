@@ -1,0 +1,17 @@
+{
+  "id": "rust-2-refactor",
+  "lang": "rust",
+  "title": "if let 收口成 match 并抽出折扣率：改定义、调用点与测试，保持全绿",
+  "task": "discount-lab 现在全绿。把 discount_cents 里的 if let 改成 match，抽出 discount_rate_percent，并改名为 discount_for；同步改 payable_cents 的调用点和测试。改完仍然全绿。",
+  "steps": [
+    { "tool": "bash", "command": "cat src/lib.rs" },
+    { "tool": "bash", "command": "grep -n \"if let Customer::Member\" src/lib.rs" },
+    { "tool": "edit", "path": "src/lib.rs", "old": "pub fn discount_cents(amount_cents: u32, customer: Customer) -> u32 {\n    if let Customer::Member = customer {\n        amount_cents / 10\n    } else {\n        0\n    }\n}", "new": "pub fn discount_rate_percent(customer: Customer) -> u32 {\n    match customer {\n        Customer::Member => 10,\n        Customer::Guest => 0,\n    }\n}\n\npub fn discount_for(amount_cents: u32, customer: Customer) -> u32 {\n    amount_cents * discount_rate_percent(customer) / 100\n}" },
+    { "tool": "edit", "path": "src/lib.rs", "old": "amount_cents - discount_cents(amount_cents, customer)", "new": "amount_cents - discount_for(amount_cents, customer)" },
+    { "tool": "edit", "path": "src/lib.rs", "old": "        assert_eq!(discount_cents(1_000, Customer::Member), 100);\n        assert_eq!(payable_cents(1_000, Customer::Member), 900);", "new": "        assert_eq!(discount_rate_percent(Customer::Member), 10);\n        assert_eq!(discount_for(1_000, Customer::Member), 100);\n        assert_eq!(payable_cents(1_000, Customer::Member), 900);" },
+    { "tool": "edit", "path": "src/lib.rs", "old": "        assert_eq!(discount_cents(1_000, Customer::Guest), 0);\n        assert_eq!(payable_cents(1_000, Customer::Guest), 1_000);", "new": "        assert_eq!(discount_rate_percent(Customer::Guest), 0);\n        assert_eq!(discount_for(1_000, Customer::Guest), 0);\n        assert_eq!(payable_cents(1_000, Customer::Guest), 1_000);" },
+    { "tool": "bash", "command": "grep -n \"discount_rate_percent\" src/lib.rs" },
+    { "tool": "bash", "command": "cat src/lib.rs" }
+  ],
+  "gate": { "command": "cargo test --offline; if ($LASTEXITCODE -ne 0) { exit 1 } else { exit 0 }", "before": 0, "after": 0 }
+}

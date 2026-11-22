@@ -1,0 +1,16 @@
+{
+  "id": "py-2-refactor",
+  "lang": "py",
+  "title": "把换算拆进 units 模块：改导入、删旧文件，unittest 保持绿",
+  "task": "项目是绿的。把 convert.py 里的长度换算拆到新模块 units.py，让 report.py 改从 units 导入，然后删掉旧的 convert.py；每做一步都跑一遍 unittest 确认仍然全绿。",
+  "steps": [
+    { "tool": "bash", "command": "uv run --no-project --python 3.12 python -B -m unittest discover -s tests -v", "want_exit": 0 },
+    { "tool": "write", "path": "units.py", "content": "\"\"\"长度换算与显示：从 convert.py 拆出来的独立模块。\"\"\"\n\n\ndef to_cm(meters):\n    return round(meters * 100, 2)\n\n\ndef format_length(meters):\n    return f\"{to_cm(meters):g} cm\"\n" },
+    { "tool": "bash", "command": "uv run --no-project --python 3.12 python -B -m unittest discover -s tests -v", "want_exit": 0 },
+    { "tool": "edit", "path": "report.py", "old": "from convert import format_length", "new": "from units import format_length" },
+    { "tool": "bash", "command": "uv run --no-project --python 3.12 python -B -m unittest discover -s tests -v", "want_exit": 0 },
+    { "tool": "bash", "command": "rm convert.py", "want_exit": 0 },
+    { "tool": "bash", "command": "uv run --no-project --python 3.12 python -B -m unittest discover -s tests -v", "want_exit": 0 }
+  ],
+  "gate": { "command": "uv run --no-project --python 3.12 python -m unittest discover -s tests -v", "before": 0, "after": 0 }
+}

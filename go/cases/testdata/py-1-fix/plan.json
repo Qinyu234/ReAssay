@@ -1,0 +1,13 @@
+{
+  "id": "py-1-fix",
+  "lang": "py",
+  "title": "切块少算了最后一块：改 range 的边界，unittest 转绿",
+  "task": "chunk 的测试挂了：切块循环的 range 上界少算了一段，最后一块永远留不下来。先跑 uv run ... unittest 看失败，改掉 lib.py 里的循环边界，再跑一遍确认全绿。",
+  "steps": [
+    { "tool": "bash", "command": "uv run --no-project --python 3.12 python -B -m unittest discover -s tests -v", "want_exit": 1 },
+    { "tool": "bash", "command": "tail -n 20 lib.py", "want_exit": 0 },
+    { "tool": "edit", "path": "lib.py", "old": "for start in range(0, len(items) - size, size):", "new": "for start in range(0, len(items), size):" },
+    { "tool": "bash", "command": "uv run --no-project --python 3.12 python -B -m unittest discover -s tests -v", "want_exit": 0 }
+  ],
+  "gate": { "command": "uv run --no-project --python 3.12 python -m unittest discover -s tests -v", "before": 1, "after": 0 }
+}
