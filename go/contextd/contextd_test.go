@@ -31,13 +31,24 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	return newFixtureWith(t, nil)
+}
+
+// newFixtureWith 让 step 的测试在起服务前改 Config：世界还是真世界，
+// 只是把 modeld 地址指到本地假货。
+func newFixtureWith(t *testing.T, configure func(*contextd.Config)) *fixture {
+	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\n"), 0o644); err != nil {
 		t.Fatalf("造文件：%v", err)
 	}
 	db := filepath.Join(t.TempDir(), "sessions.db")
 
-	server, err := contextd.New(contextd.Config{Root: root, DB: db})
+	cfg := contextd.Config{Root: root, DB: db}
+	if configure != nil {
+		configure(&cfg)
+	}
+	server, err := contextd.New(cfg)
 	if err != nil {
 		t.Fatalf("起 contextd：%v", err)
 	}

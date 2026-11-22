@@ -172,33 +172,47 @@ func (r *Runner) Run(ctx context.Context, req llm.Request) (*llm.Response, error
 	return nil, fmt.Errorf("工具调用 %d 步还没结束，停下（防止无限循环）", steps)
 }
 
-// runOne 执行一次调用。参数坏了不当成崩溃：把错误交给模型，让它自己改。
+// runOne 执行一次调用，再把它交给 OnTool。参数坏了不当成崩溃：把错误交给
+// 模型，让它自己改。
 func (r *Runner) runOne(ctx context.Context, call llm.ToolCall) Result {
-	start := time.Now()
-	var res Result
-	switch call.Name {
-	case "bash":
-		command, err := parseCommand(call.Arguments)
-		if err != nil {
-			res = badArguments(call, err)
-		} else {
-			res = r.Exec.Run(ctx, command, call.ID)
-		}
-	default:
-		res = r.runTool(ctx, call)
-	}
-	if res.Wall == 0 {
-		res.Wall = time.Since(start)
-	}
+	res := Execute(ctx, r.Exec, r.Tools, call)
 	if r.OnTool != nil {
 		r.OnTool(call, res)
 	}
 	return res
 }
 
-// runTool 按名字分发 bash 之外的四个工具。
-func (r *Runner) runTool(ctx context.Context, call llm.ToolCall) Result {
-	if r.Tools == nil {
+// Execute 执行一次工具调用。bash 走 Executor，其余四个走 Toolbox。
+// 它不认识会话、不记账：那些都在调用方。
+//
+// 第二个调用方是 contextd 的 /v1/step：它自己驱动「模型要什么 → 执行 → 把
+// 结果接回上下文」的循环，不能把 Runner 的整段逻辑抄一遍。
+func Execute(ctx context.Context, exec Executor, tools Toolbox, call llm.ToolCall) Result {
+	start := time.Now()
+	var res Result
+	switch call.Name {
+	case "bash":
+		command, err := parseCommand(call.Arguments)
+		switch {
+		case err != nil:
+			res = badArguments(call, err)
+		case exec == nil:
+			res = Result{Output: "没有执行器：bash 接不进去", ExitCode: -1}
+		default:
+			res = exec.Run(ctx, command, call.ID)
+		}
+	default:
+		res = executeTool(ctx, tools, call)
+	}
+	if res.Wall == 0 {
+		res.Wall = time.Since(start)
+	}
+	return res
+}
+
+// executeTool 按名字分发 bash 之外的四个工具。
+func executeTool(ctx context.Context, tools Toolbox, call llm.ToolCall) Result {
+	if tools == nil {
 		return Result{Output: fmt.Sprintf("没有这个工具：%s", call.Name), ExitCode: -1}
 	}
 	switch call.Name {
@@ -207,25 +221,25 @@ func (r *Runner) runTool(ctx context.Context, call llm.ToolCall) Result {
 		if err != nil {
 			return badArguments(call, err)
 		}
-		return r.Tools.Read(ctx, path, offset, limit)
+		return tools.Read(ctx, path, offset, limit)
 	case "write":
 		path, content, err := parseWrite(call.Arguments)
 		if err != nil {
 			return badArguments(call, err)
 		}
-		return r.Tools.Write(ctx, call.ID, path, content)
+		return tools.Write(ctx, call.ID, path, content)
 	case "edit":
 		path, old, new, err := parseEdit(call.Arguments)
 		if err != nil {
 			return badArguments(call, err)
 		}
-		return r.Tools.Edit(ctx, call.ID, path, old, new)
+		return tools.Edit(ctx, call.ID, path, old, new)
 	case "todo":
 		items, err := parseTodo(call.Arguments)
 		if err != nil {
 			return badArguments(call, err)
 		}
-		return r.Tools.Todo(ctx, items)
+		return tools.Todo(ctx, items)
 	default:
 		return Result{Output: fmt.Sprintf("没有这个工具：%s", call.Name), ExitCode: -1}
 	}
@@ -255,6 +269,12 @@ func parseCommand(raw string) (string, error) {
 	}
 	return args.Command, nil
 }
+
+// FormatForModel 把结果串成模型看到的一段文字。
+//
+// 它导出给第二个调用方（contextd 的 step）：它在会话事件里记的是同一段
+// 文字，模型下一轮看到的也必须是它，不能两边各拼一套。
+func FormatForModel(res Result) string { return formatForModel(res) }
 
 // formatForModel 把结果串成模型看到的一段文字。
 //

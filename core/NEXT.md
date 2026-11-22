@@ -36,7 +36,7 @@
 | 读（数据面） | 7 个 GET + SSE；三视图渲真数据 | 基本不缺。diff 仍由前端算 |
 | 写（动作面） | 端点 2 个：`POST /api/sync`、`POST /api/file` | `POST /api/undo`、`/api/ask`、`/api/approve`；界面上 0 个真按钮 |
 | 驱动（执行面） | `hostd` 不 import `agent`/`llm`/`fsman` | 让 hostd 能跑一轮：会话 + 工具循环 + 流式回传（M3） |
-| 服务（本轮新增） | `modeld`、`contextd` 是**独立二进制**，有测试 | `hostd` 还没接它们；界面看不到 `/v1/context` |
+| 服务（本轮新增） | `modeld`、`contextd` 是**独立二进制**，有测试；contextd 的 `/v1/step` 已能驱动执行 | `hostd` 还没接它们；界面看不到 `/v1/context`，也没有按钮调 `/v1/step` |
 | 语义（Assay） | 旧的「只读执行图」 | D1 改成组件认证后视图要重写；数据源在 M6/M7 |
 | 架构（A0） | 单进程 `hostd` 自己开 world/chain/store | M5 拆 `fsd`/`modeld`/`hostd`；现在 modeld/contextd 已就位，差 fsd 与接线 |
 | 权限 | `go/auth` 零生产引用 | 审批往返（P0-4） |

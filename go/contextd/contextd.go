@@ -4,15 +4,19 @@
 // 跨工程），contextd 的状态是这个工程的读取面（每个世界一份）。混在一个进程里，
 // 「最近读了哪些文件」会变成跨工程的串味。
 //
-// 它只做三件事：
+// 它的本职是把上下文变成执行，不是把上下文变成一段文字：
 //
 //	GET  /v1/context?session=&budget=   装配一次上下文（目标、改过什么、读过什么）
+//	POST /v1/step                       读上下文 → 问模型下一步 → 过写门执行 → 记进会话
 //	POST /v1/read                       记一次读：谁、读了哪个路径、那一刻是哪一版
 //	GET  /v1/reads?session=             这个会话的读取账
 //
-// 它**不**执行读、不返回文件正文：读字节是 FS manager 的事（那里有视角、有
-// 读屏障）。这里只回答「读到的是哪一版」——摘要由世界现算，不采信调用方报上
-// 来的值。
+// 文字是中间产物：/v1/context 的 Text 是给模型的 system，/v1/step 才把模型
+// 要求的工具调用真正落到世界与链上。
+//
+// 它**不**自己解析命令、不拼 bash：执行走 agent 与 FS manager（那里有视角、
+// 读屏障、可逆记账）。这里只负责驱动与记账——链上的改动由 FS manager 写，
+// 会话里的工具结果、读凭据由这里写。
 //
 // 读记录只落会话，不落链：读不改世界，不能撤销，也不该占一个链号。这是
 // 「读操作只有读取方记录」的落点。
@@ -25,11 +29,17 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"reassay/bash"
+	"reassay/fsman"
+	"reassay/hlc"
+	"reassay/kernel"
 	"reassay/localtoken"
+	"reassay/modeld"
 	"reassay/store"
 	"reassay/world"
 )
@@ -42,38 +52,53 @@ type Config struct {
 	DB string
 	// Token 为测试指定令牌；空表示从 <root>/.reassay/contextd-token 读或生成。
 	Token string
+	// ModelURL 是 modeld 的地址（例如 http://127.0.0.1:8790）。空表示没配：
+	// /v1/step 会明确回 503，而不是拿一个空地址去调。
+	ModelURL string
+	// ModelToken 是 modeld 的 Bearer 令牌。
+	ModelToken string
+	// Provider / Model 是 /v1/step 请求里没写时的默认值。
+	Provider string
+	Model    string
+	// Owner / Project 是 FS manager 的虚拟挂载点。空表示用缺省值：
+	// owner = 当前操作系统用户名，project = 世界根的 base name。
+	Owner   string
+	Project string
 	// Now 只用来让测试控制时间戳。
 	Now func() time.Time
 }
 
 // Server 是一个 contextd。
 type Server struct {
+	k     *kernel.K
 	world *world.World
 	chain *world.Chain
+	fs    *fsman.Manager
 	store *store.Store
 	token string
 	now   func() time.Time
-	mux   *http.ServeMux
+
+	model         *modeld.Client
+	modelProvider string
+	modelModel    string
+
+	mux *http.ServeMux
 }
 
-// New 打开世界、链和会话库。
+// New 打开写门（内核）、世界、链、FS manager 和会话库。
 //
 // 链校验失败一律拒绝启动：不给一条来路不明的链装配上下文——那会让模型
-// 看见一个「改过什么」的假答案。
+// 看见一个「改过什么」的假答案；也不在它上面追加新的执行记录。
+//
+// 世界只经 kernel 打开：contextd 自己不再调 world.Open/world.OpenChain。
+// FS manager 拿的是 k.World()/k.Chain()，执行仍然只有一条写路径。
 func New(cfg Config) (*Server, error) {
 	if cfg.Root == "" {
 		return nil, errors.New("contextd: 必须给出世界根")
 	}
-	w, err := world.Open(cfg.Root)
+	k, err := kernel.Open(cfg.Root)
 	if err != nil {
-		return nil, fmt.Errorf("contextd: 打开世界：%w", err)
-	}
-	chain, err := world.OpenChain(filepath.Join(cfg.Root, world.StateDir))
-	if err != nil {
-		return nil, fmt.Errorf("contextd: 打开指令链：%w", err)
-	}
-	if err := chain.Verify(); err != nil {
-		return nil, fmt.Errorf("contextd: 指令链校验失败，拒绝装配上下文：%w", err)
+		return nil, fmt.Errorf("contextd: 打开内核：%w", err)
 	}
 	st, err := store.Open(cfg.DB)
 	if err != nil {
@@ -96,10 +121,38 @@ func New(cfg Config) (*Server, error) {
 			return nil, fmt.Errorf("contextd: %w", err)
 		}
 	}
-	s := &Server{world: w, chain: chain, store: st, token: token, now: now}
+
+	mount, err := resolveMount(cfg.Owner, cfg.Project, cfg.Root)
+	if err != nil {
+		st.Close()
+		return nil, fmt.Errorf("contextd: %w", err)
+	}
+	manager, err := fsman.New(k.World(), k.Chain(), mount)
+	if err != nil {
+		st.Close()
+		return nil, fmt.Errorf("contextd: 起不了 FS manager：%w", err)
+	}
+	// 链记录要带逻辑戳：跨设备排序靠它，会话也要靠它判断因果。
+	clock, err := hlc.Open(k.World().State())
+	if err != nil {
+		st.Close()
+		return nil, fmt.Errorf("contextd: 打不开逻辑时钟：%w", err)
+	}
+	manager.Clock = clock
+
+	var model *modeld.Client
+	if strings.TrimSpace(cfg.ModelURL) != "" {
+		model = &modeld.Client{BaseURL: cfg.ModelURL, Token: cfg.ModelToken}
+	}
+	s := &Server{
+		k: k, world: k.World(), chain: k.Chain(), fs: manager,
+		store: st, token: token, now: now,
+		model: model, modelProvider: cfg.Provider, modelModel: cfg.Model,
+	}
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("/v1/health", s.handleHealth)
 	s.mux.HandleFunc("/v1/context", s.handleContext)
+	s.mux.HandleFunc("/v1/step", s.handleStep)
 	s.mux.HandleFunc("/v1/read", s.handleRead)
 	s.mux.HandleFunc("/v1/reads", s.handleReads)
 	return s, nil
@@ -311,6 +364,67 @@ func parsePositive(raw string) (int, error) {
 		return 0, errors.New("要大于 0")
 	}
 	return value, nil
+}
+
+// resolveMount 决定这次服务的执行挂在哪。
+//
+// owner 缺省取当前操作系统用户名（去掉 DOMAIN\ 前缀）；取不到合法名字就退回
+// "me"。project 缺省是工程根目录的 base name。显式给的名字不做兜底：不合法
+// 就启动失败并说清楚，免得运行中变成一个 ENOENT 之谜。
+//
+// 规则与 cmd/msg 一致：虚拟命名空间里的名字只允许 ASCII 字母数字、- 和 _。
+func resolveMount(owner, project, root string) (bash.Mount, error) {
+	if owner == "" {
+		owner = defaultOwner()
+	}
+	if project == "" {
+		absolute, err := filepath.Abs(root)
+		if err != nil {
+			absolute = filepath.Clean(root)
+		}
+		project = filepath.Base(absolute)
+	}
+	if !validMountName(owner) {
+		return bash.Mount{}, fmt.Errorf("-owner %q 不合法：只允许字母数字、- 和 _，不能为空，也不能是 . 或 ..", owner)
+	}
+	if !validMountName(project) {
+		return bash.Mount{}, fmt.Errorf("-project %q 不合法：只允许字母数字、- 和 _，不能为空，也不能是 . 或 ..", project)
+	}
+	return bash.Mount{Owner: owner, Project: project}, nil
+}
+
+// defaultOwner 是注册名的缺省值：当前操作系统用户名。
+//
+// Windows 上 user.Current().Username 常带 DOMAIN\ 前缀，那不是合法的路径
+// 段，去掉前缀再校验。仍然不合法（空格、非 ASCII…）就退回 "me"：缺省值不
+// 该让程序起不来，用户仍然可以在启动行里看见自己挂在哪。
+func defaultOwner() string {
+	if current, err := user.Current(); err == nil {
+		name := current.Username
+		if index := strings.LastIndexAny(name, `\/`); index >= 0 {
+			name = name[index+1:]
+		}
+		if validMountName(name) {
+			return name
+		}
+	}
+	return "me"
+}
+
+// validMountName 是命名空间里一段名字的规则：只允许 ASCII 字母数字、- 和 _，
+// 非空，不能是 . 或 ..。
+func validMountName(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // writeJSON / writeError 是统一的回应形状。
