@@ -44,7 +44,7 @@ func (m *Manager) Write(path, content, call string) Reply {
 		pair, err = applyOp(m.world, op)
 		changed = err == nil
 		if err == nil {
-			record, err = m.chain.AppendAtom("write "+path, call, group, 1, []world.Pair{pair})
+			record, err = m.appendRecord("write "+path, call, group, 1, []world.Pair{pair})
 		}
 	}
 	// 只有真的 Begin 过才 End：Begin 失败时 End 会把上一次崩溃留下的 pending
@@ -106,7 +106,7 @@ func (m *Manager) Edit(path, old, new, call string) Reply {
 		pair, err = applyOp(m.world, op)
 		changed = err == nil
 		if err == nil {
-			record, err = m.chain.AppendAtom("edit "+path, call, group, 1, []world.Pair{pair})
+			record, err = m.appendRecord("edit "+path, call, group, 1, []world.Pair{pair})
 		}
 	}
 	if began && (err == nil || !changed) {

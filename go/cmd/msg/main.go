@@ -25,6 +25,7 @@ import (
 	"reassay/agent"
 	"reassay/bash"
 	"reassay/fsman"
+	"reassay/hlc"
 	"reassay/llm"
 	"reassay/store"
 	"reassay/world"
@@ -100,6 +101,12 @@ func main() {
 		if err != nil {
 			fail("起不了 FS manager：" + err.Error())
 		}
+		// 链记录要带逻辑戳：跨设备排序靠它，会话也要靠它判断因果。
+		clock, err := hlc.Open(fsWorld.State())
+		if err != nil {
+			fail("打不开逻辑时钟：" + err.Error())
+		}
+		manager.Clock = clock
 		fmt.Fprintf(os.Stderr, "命名空间 %s\n", mount.Path())
 	}
 

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"reassay/bash"
+	"reassay/hlc"
 	"reassay/world"
 )
 
@@ -71,6 +72,10 @@ type Manager struct {
 	mount bash.Mount
 
 	rw sync.RWMutex // 世界：读共享，写独占
+
+	// Clock 给链记录带逻辑戳与 actor。为 nil 时记录不带归因——只有测试会这
+	// 样构造；生产路径（cmd/msg、cases）必须给它，否则 I6 在这条路上不成立。
+	Clock *hlc.Clock
 
 	mu   sync.Mutex
 	cond *sync.Cond
@@ -212,7 +217,7 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, call, group strin
 	var seq int64
 	var changed []string
 	if err == nil && len(pairs) > 0 {
-		record, appendErr := m.chain.AppendAtom(atom.Text, call, group, stage, pairs)
+		record, appendErr := m.appendRecord(atom.Text, call, group, stage, pairs)
 		if appendErr != nil {
 			err = appendErr
 		} else {
@@ -230,6 +235,29 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, call, group strin
 	m.rw.Unlock()
 	m.finishWrite()
 	return atomResult{text: text, exit: exit, seq: seq, changed: changed, cwd: next, err: err}
+}
+
+// appendRecord 把一组指令对写进链。
+//
+// 有时钟就带 actor 与逻辑戳：模型通过 bash 改的东西也要能回答「谁改的、什么
+// 时候改的」。归因不能只存在于 kernel 那条路上——那条路现在只接了 host。
+func (m *Manager) appendRecord(cmd, call, group string, stage int, pairs []world.Pair) (world.Record, error) {
+	if m.Clock == nil {
+		return m.chain.AppendAtom(cmd, call, group, stage, pairs)
+	}
+	stamp := m.Clock.Now()
+	record, err := m.chain.AppendAtomMeta(cmd, call, group, stage, pairs, world.RecordMeta{
+		Actor: "model",
+		Stamp: stamp.String(),
+	})
+	if err != nil {
+		return world.Record{}, err
+	}
+	// 时钟要持久化，否则重启后可能倒退（跨设备比较会因此出错）。
+	if err := m.Clock.Save(); err != nil {
+		return world.Record{}, fmt.Errorf("记录已入链，但时钟存不下来：%w", err)
+	}
+	return record, nil
 }
 
 func (m *Manager) submitWrite() uint64 {

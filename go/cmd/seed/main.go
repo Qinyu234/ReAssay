@@ -20,6 +20,7 @@ import (
 
 	"reassay/bash"
 	"reassay/fsman"
+	"reassay/hlc"
 	"reassay/store"
 	"reassay/world"
 )
@@ -66,6 +67,9 @@ func run(rootFlag, dbFlag string) error {
 	manager, err := fsman.New(w, chain, bash.Mount{Owner: "demo", Project: "app"})
 	if err != nil {
 		return err
+	}
+	if clock, clockErr := hlc.Open(w.State()); clockErr == nil {
+		manager.Clock = clock
 	}
 
 	const (

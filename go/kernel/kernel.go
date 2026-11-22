@@ -16,15 +16,12 @@ package kernel
 
 import (
 	"bytes"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -102,14 +99,11 @@ func Open(root string) (*K, error) {
 	if err := chain.Verify(); err != nil {
 		return nil, fmt.Errorf("kernel: 链校验失败，拒绝记账：%w", err)
 	}
-	node, err := nodeID(state)
-	if err != nil {
-		return nil, fmt.Errorf("kernel: 节点标识：%w", err)
-	}
-	clock, err := hlc.New(node, filepath.Join(state, "hlc.json"))
+	clock, err := hlc.Open(state)
 	if err != nil {
 		return nil, fmt.Errorf("kernel: 时钟：%w", err)
 	}
+
 	return &K{
 		world: w,
 		chain: chain,
@@ -444,39 +438,4 @@ func describe(ops []world.Op) string {
 		return string(op.Kind)
 	}
 	return fmt.Sprintf("%d 条指令", len(ops))
-}
-
-// nodeID 读（或第一次生成）这个工程的节点标识。
-//
-// 它必须稳定：跨设备比较逻辑时钟时，节点名是打破并列的最后一级。
-// 用随机数而不是主机名：同一台机器上两个工程、或换了主机名都不该变。
-func nodeID(state string) (string, error) {
-	path := filepath.Join(state, "node")
-	data, err := os.ReadFile(path)
-	if err == nil {
-		if id := strings.TrimSpace(string(data)); id != "" {
-			return id, nil
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return "", err
-	}
-	if err := os.MkdirAll(state, 0o755); err != nil {
-		return "", err
-	}
-	id, err := randomID()
-	if err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(path, []byte(id+"\n"), 0o600); err != nil {
-		return "", err
-	}
-	return id, nil
-}
-
-func randomID() (string, error) {
-	var raw [6]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(raw[:]), nil
 }
