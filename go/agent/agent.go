@@ -185,7 +185,7 @@ func (r *Runner) runOne(ctx context.Context, call llm.ToolCall) Result {
 // Execute 执行一次工具调用。bash 走 Executor，其余四个走 Toolbox。
 // 它不认识会话、不记账：那些都在调用方。
 //
-// 第二个调用方是 contextd 的 /v1/step：它自己驱动「模型要什么 → 执行 → 把
+// 第二个调用方是 contextserver 的 /v1/exec：它自己驱动「模型要什么 → 执行 → 把
 // 结果接回上下文」的循环，不能把 Runner 的整段逻辑抄一遍。
 func Execute(ctx context.Context, exec Executor, tools Toolbox, call llm.ToolCall) Result {
 	start := time.Now()
@@ -272,7 +272,7 @@ func parseCommand(raw string) (string, error) {
 
 // FormatForModel 把结果串成模型看到的一段文字。
 //
-// 它导出给第二个调用方（contextd 的 step）：它在会话事件里记的是同一段
+// 它导出给第二个调用方（contextserver 的 exec）：它在会话事件里记的是同一段
 // 文字，模型下一轮看到的也必须是它，不能两边各拼一套。
 func FormatForModel(res Result) string { return formatForModel(res) }
 

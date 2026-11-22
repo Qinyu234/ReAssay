@@ -1,6 +1,9 @@
 /* brief 视图：会话列表 / 消息流 / 工具检查器。颜色只用 token。 */
 
-.app[data-mode="brief"] [data-num] {
+/* span.num 是跨视图共用的数字标记（brief 命中数、assay 的检查器计数）。
+   不靠父选择器，否则换一个容器就漏掉 §4.3 的 tabular-nums。 */
+.app[data-mode="brief"] [data-num],
+.num {
   font-variant-numeric: tabular-nums;
 }
 
@@ -14,12 +17,13 @@
 
 .session-row {
   width: 100%;
-  min-height: 40px;
+  height: var(--row-h);
+  min-height: var(--row-h);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  padding: 5px 10px 5px 8px;
+  gap: calc(var(--gap) / 2);
+  padding: 0 10px 0 8px;
   border: 0;
   border-left: 2px solid transparent;
   background: transparent;
@@ -35,7 +39,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font: 12px/18px var(--sans);
+  font: var(--content)/1.35 var(--sans);
 }
 .session-row.current .session-title { color: var(--text-strong); }
 
@@ -112,10 +116,10 @@
   padding: 2px 0;
 }
 
-/* 工具行：固定 24px，是会话事件对账的锚点。 */
+/* 工具行：高度跟 --row-h 走，是会话事件对账的锚点。 */
 .tool-row {
   width: 100%;
-  height: 24px;
+  height: var(--row-h);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -124,7 +128,7 @@
   border-left: 2px solid transparent;
   background: transparent;
   color: var(--text);
-  font: 10px var(--mono);
+  font: var(--mono-size) var(--mono);
   text-align: left;
 }
 .tool-row:hover { color: var(--text-strong); }
@@ -151,14 +155,14 @@
 
 /* 工具结果：单行摘要；失败时红点 + 短标签。 */
 .tool-result {
-  height: 24px;
+  height: var(--row-h);
   display: grid;
   grid-template-columns: 7px auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px;
   padding: 0 4px 0 8px;
   color: var(--text);
-  font: 10px var(--mono);
+  font: var(--mono-size) var(--mono);
 }
 .tool-result .dot { background: var(--text-weak); }
 .tool-result.is-failed .dot { background: var(--critical); }
@@ -222,7 +226,7 @@
   gap: 7px;
   padding: 2px 0;
   color: var(--text);
-  font: 10px/17px var(--mono);
+  font: var(--mono-size)/var(--line-height) var(--mono);
 }
 .todo-mark {
   flex: 0 0 auto;
@@ -243,7 +247,7 @@
   min-width: 0;
   padding: 2px 0;
   color: var(--text);
-  font: 10px/17px var(--mono);
+  font: var(--mono-size)/var(--line-height) var(--mono);
 }
 .notice-label {
   flex: 0 0 auto;
@@ -291,10 +295,10 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 8px;
+  gap: calc(var(--gap) * 0.8);
+  padding: calc(var(--gap) * 0.5) 8px;
   box-shadow: inset 0 -1px 0 var(--hairline);
-  font: 10px/17px var(--mono);
+  font: var(--mono-size)/var(--line-height) var(--mono);
 }
 .metric-row:last-child { box-shadow: none; }
 .metric-label { color: var(--text-weak); }
@@ -321,7 +325,7 @@
 }
 .tool-name-strong {
   color: var(--text-strong);
-  font: 12px var(--mono);
+  font: var(--content) var(--mono);
   overflow-wrap: anywhere;
 }
 .call-id {
@@ -332,9 +336,9 @@
 
 .fold-pre {
   margin: 0;
-  padding: 8px;
+  padding: max(4px, calc(var(--gap) * 0.5));
   color: var(--text);
-  font: 10px/16px var(--mono);
+  font: var(--mono-size)/var(--line-height) var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   overflow: auto;
@@ -396,10 +400,10 @@
 .rev-list {
   display: grid;
   grid-template-columns: 74px minmax(0, 1fr);
-  gap: 3px 8px;
+  gap: calc(var(--gap) * 0.25) 8px;
   margin: 0;
-  padding: 8px;
-  font: 10px/16px var(--mono);
+  padding: max(4px, calc(var(--gap) * 0.5));
+  font: var(--mono-size)/var(--line-height) var(--mono);
 }
 .rev-list dt { color: var(--text-weak); }
 .rev-list dd {
@@ -410,12 +414,12 @@
 
 .path-list {
   margin: 0;
-  padding: 5px 8px 8px;
+  padding: max(4px, calc(var(--gap) * 0.5)) 8px max(4px, calc(var(--gap) * 0.5));
   list-style: none;
 }
 .path-item {
   color: var(--text);
-  font: 10px/17px var(--mono);
+  font: var(--mono-size)/var(--line-height) var(--mono);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

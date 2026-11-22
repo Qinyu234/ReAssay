@@ -56,14 +56,14 @@ Assay 之所以是用户态，不是因为它不重要，是因为"不认证也�
 | 服务 | 拥有 | 命令 | 绝不做什么 |
 |---|---|---|---|
 | `fsd` | 世界、对象库、链、**op 注册表**、外部程序 spawn | `apply` `run` `spawn` `capture` `undo` | 不认识会话、模型、key |
-| `modeld` | 会话日志、key、厂商调用、座位、artifact 解析 | `config` `run` `query` `append` | 不碰文件、不执行命令 |
-| `hostd` | 无状态；界面的 BFF 与静态资源 | 转发 + CSRF | 不做决策 |
+| `modelserver` | 会话日志、key、厂商调用、座位、artifact 解析 | `config` `run` `query` `append` | 不碰文件、不执行命令 |
+| `hostserver` | 无状态；界面的 BFF 与静态资源 | 转发 + CSRF | 不做决策 |
 
 三个推论：
 
-- **只有 `fsd` 碰世界**，模型要改文件只能发 `run`/`apply`。**只有 `modeld` 出网**，
+- **只有 `fsd` 碰世界**，模型要改文件只能发 `run`/`apply`。**只有 `modelserver` 出网**，
   要调厂商只能走它。这条把"模型没有特权旁路"变成拓扑性质，而不是纪律。
-- **外部程序由 `fsd` spawn**，因为 grant 与沙箱在那边。`modeld` 不 exec 任何东西。
+- **外部程序由 `fsd` spawn**，因为 grant 与沙箱在那边。`modelserver` 不 exec 任何东西。
 - **一命令一批 op，不是一 op 一次 RPC**。`run` 收整段脚本（现有上限 64 段原子），
   在 `fsd` 内部拆开执行——否则 `sed` 循环就是 64 次往返。
 
@@ -160,6 +160,11 @@ Op 表、`instruction.go` 的 `switch`、前端 `shortKind` 的映射是**三份
 | `run` | 跑一个会话的一轮，处理响应 | 必须先有 artifact 与 grant；内部会产生 `append` |
 | `query` | 对整体历史库检索 | 只读；不改；不做隐式写 |
 | `append` | 追加事件（工具结果、用户输入、kill） | 只增；`seq` 稠密；没有 update/delete |
+
+现在已经落地的是 `store.Session.Append`：它是会话**唯一**的写入口。
+`session append` 是会话唯一支持的语法——没有 session update、没有 session rewrite、
+没有 session delete；任何看起来像「改会话」的动作都是一次新的 append。
+`Store` 也只有 `Resume` / `Load` / `List` / `Append` / `Close`。
 
 **从"append-only"直接推出来的**：
 
@@ -308,7 +313,7 @@ results）。
 | M2 | **操作注册表**：15 个 op 注册进去，链带版本，词表从注册表派生 | 未注册名被拒、缺测试就 fail | M1 |
 | M3 | `Diff` 纯化；bash 只产 Op；补账走同一个函数 | 往返测试 + 不重复记账 | M2 |
 | M4 | 会话四命令（进程内）；`run` 记 `artifact_hash`；运行态由事件推导 | 只读 `query`、kill 后仍可回看 | M3 |
-| M5 | **拆进程**：`fsd` / `modeld` + token 文件 + request id；`hostd` 变纯网关 | 杀掉 `modeld` 不影响文件读写；重放同一 request id 不重复入链 | M4 |
+| M5 | **拆进程**：`fsd` / `modelserver` + token 文件 + request id；`hostserver` 变纯网关 | 杀掉 `modelserver` 不影响文件读写；重放同一 request id 不重复入链 | M4 |
 | M6 | 组件/版本/Release + 只读 Assay 数据面 | 组件库显示真实版本与状态 | M5 |
 | M7 | 认证与回测（证明跑 `spec/`，回测跑历史会话） | 一次认证产出可审阅的 attestation | M6 |
 | M8 | 权限接线：Op 关 + Spawn 关 | A1–A6 + 五条集成测试 | M7 |
@@ -333,7 +338,7 @@ M6/M7 才谈得上"认证"：认证的对象必须是不可变的东西，前五
   这在有模型的系统里很难。
 - **D19** 两种注册表（op / 组件）用同一套存储与 schema，还是各一套？同构的部分是
   "名字+版本+不可变+证据"；我倾向同一套，省一份实现。
-- **D20** `modeld` 与 `fsd` 之间的传输：回环 HTTP，还是 Windows 命名管道？HTTP 能复用
+- **D20** `modelserver` 与 `fsd` 之间的传输：回环 HTTP，还是 Windows 命名管道？HTTP 能复用
   现有 `host`，管道省一层但只在 Windows 上好写。我倾向 HTTP + token。
 - **D9** 座位数从哪来（可配常数 / 按厂商）。
 - **D11** 允许 fork 吗。

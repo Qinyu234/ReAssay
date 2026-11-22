@@ -28,6 +28,8 @@
   --mono-size: 11px;
   --line-height: 24px;
   --gap: 12px;
+  /* 重复行盒子的高度：是密度的一部分，不是布局列宽。 */
+  --row-h: 24px;
 
   /* 动画预算：只允许状态变化的短过渡，时长可被 reduced-motion 归零。 */
   --motion-fast: 150ms;
@@ -35,9 +37,9 @@
   --motion-decay: 300ms;
 }
 
-body[data-density="comfortable"] { --content: 15px; --mono-size: 12px; --line-height: 26px; --gap: 16px; }
-body[data-density="default"]     { --content: 14px; --mono-size: 11px; --line-height: 24px; --gap: 12px; }
-body[data-density="compact"]     { --content: 13px; --mono-size: 11px; --line-height: 20px; --gap: 6px; }
+body[data-density="comfortable"] { --content: 15px; --mono-size: 12px; --line-height: 26px; --gap: 16px; --row-h: 26px; }
+body[data-density="default"]     { --content: 14px; --mono-size: 11px; --line-height: 24px; --gap: 12px; --row-h: 24px; }
+body[data-density="compact"]     { --content: 13px; --mono-size: 11px; --line-height: 20px; --gap: 6px; --row-h: 20px; }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
@@ -75,7 +77,7 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text-strong);
-  font: 13px/1.45 var(--sans);
+  font: var(--content)/1.45 var(--sans);
   -webkit-font-smoothing: antialiased;
 }
 

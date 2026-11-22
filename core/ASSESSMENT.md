@@ -24,7 +24,7 @@
 | `hlc` | 347 | 486 | 混合逻辑时钟（**零消费者**） |
 | `cmd/msglog` | 277 | 99 | 日志查询 |
 | `cmd/undo` | 106 | 72 | 撤销（第三个门） |
-| `cmd/hostd` | 99 | 0 | 服务入口 |
+| `cmd/hostserver` | 99 | 0 | 服务入口 |
 | `web` | 11 | 0 | `//go:embed` |
 
 **直接依赖只有两个**：`jackc/pgx/v5`（`store/postgres.go`）、`modernc.org/sqlite`
@@ -172,7 +172,7 @@ max_tokens, temperature, usage, ttft}`。Assay 第一版只读它：显示"实�
 - **D1** Assay 换成 Context 之后，现有执行图/时间线是**搬进 Brief**（我建议），
   还是删掉重做？搬的话是一个机械提交，1,100 行不浪费。
 - **D2** 门要不要真的跨进程？两条路：(a) 保留文件锁，`cmd/msg` 直接写；
-  (b) 只允许 `hostd` 写，`cmd/msg` 改成客户端。我建议 (a) 的锁 + (b) 的常驻写者，
+  (b) 只允许 `hostserver` 写，`cmd/msg` 改成客户端。我建议 (a) 的锁 + (b) 的常驻写者，
   锁作为兜底。
 - **D3** 子代理的进程语义现在设计，还是等 M3？建议推迟，但 `Record` 先留 `Owner`。
 - **D4** Context 第一版：只记录事实（M1'），还是先做 persona 文件格式？建议只记事实。
@@ -183,4 +183,4 @@ max_tokens, temperature, usage, ttft}`。Assay 第一版只读它：显示"实�
 ## 7. 这份评估没有做的事
 
 没改一行代码；没把新的三视图写进 `core/GUI.md`；没动 README；没启动任何进程
-（`hostd`、浏览器、seed 都没跑）。所以界面的 V1–V13 仍然是上一次的结论，不是这一次的。
+（`hostserver`、浏览器、seed 都没跑）。所以界面的 V1–V13 仍然是上一次的结论，不是这一次的。

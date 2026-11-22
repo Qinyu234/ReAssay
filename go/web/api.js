@@ -39,12 +39,12 @@ async function get(path, params) {
 //
 // X-Reassay: 1 不是装饰：它是 CSRF 防线。回环上的写端点对任何网页都可达，
 // 自定义头会让浏览器先发一次预检，而服务端不回应预检——跨源页面就发不出来。
-async function post(path, body) {
+async function post(path, payload) {
   const headers = { Accept: "application/json", "X-Reassay": "1" };
   const init = { method: "POST", headers };
-  if (body !== undefined) {
+  if (payload !== undefined) {
     headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(body);
+    init.body = JSON.stringify(payload);
   }
   let response;
   try {

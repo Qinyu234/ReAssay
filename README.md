@@ -1,8 +1,23 @@
 # ReAssay
 
-2026-11-21。基于 PI 开发。
+2026-11-22。基于 PI 开发。
 
 发一条消息，拿回回答，再把这一轮追加进日志。
+
+## 导航
+
+每一层目录都有 README，作为该层的导航文件：
+
+| 层 | 导航 | 回答什么 |
+|---|---|---|
+| 根 | 本文件 | 怎么跑、有哪些命令、已知偏差 |
+| 设计 | [core/README.md](core/README.md) | 应该是什么样：边界、语义、服务、界面 |
+| 总览 | [core/OVERVIEW.md](core/OVERVIEW.md) | 整体怎么切、四条承诺、现在到哪了 |
+| 实现 | [go/README.md](go/README.md) | 代码长什么样、东西放哪、怎么测 |
+| 入口 | [go/cmd/README.md](go/cmd/README.md) | 每个进程的职责与参数 |
+| 界面 | [go/web/README.md](go/web/README.md) | 三视图、数据流、V1–V15 |
+| 证明 | [spec/README.md](spec/README.md) | Dafny 证了什么、没证什么 |
+| 工具 | [tools/README.md](tools/README.md) | 检查器、截图、fuzz、mutation |
 
 ## 跑
 
@@ -37,8 +52,9 @@ go run ./cmd/undo -list      # 只列出指令链
 go run ./cmd/msg -model gpt-5.2 msg.txt
 go run ./cmd/msg -model gpt-5.2 - < msg.txt
 
-# 界面：只读 API + 写端点（补账、受控保存 API 已接）+ 内嵌界面（点击后打开 http://127.0.0.1:8787）
-go run ./cmd/hostd -root .
+# 界面：只读 API + 写端点（补账、受控保存 API 已接）+ 内嵌界面
+go run ./cmd/hostserver -root .          # 开发用：固定 127.0.0.1:8787，不弹浏览器
+go run ./cmd/reassay -root .             # 分发给用户：随机回环端口，系统浏览器开应用窗口
 #   GET /api/workspace | /api/chain?before=&limit= | /api/chain/{seq}
 #       /api/sessions | /api/sessions/{id} | /api/files?path= | /api/file?path=
 #       /api/sync（有没有基准）
@@ -47,11 +63,20 @@ go run ./cmd/hostd -root .
 #       /api/events?after=     ← SSE
 #   只监听回环；没有认证，所以不接受 0.0.0.0
 
+# 两个微服务（独立进程；hostserver 尚未接线，见 core/SERVICES.md §3）
+go run ./cmd/modelserver -addr 127.0.0.1:8790 -seats 4
+go run ./cmd/contextserver -root . -addr 127.0.0.1:8791 \
+    -model http://127.0.0.1:8790
+#   GET  /v1/health | /v1/usage | /v1/context?session=&budget= | /v1/reads?session=
+#   POST /v1/chat（id 必填，同 id 回放不重复计费）
+#   POST /v1/exec（推导上下文 → 问模型 → 过写门执行 → 记回会话）
+#   POST /v1/read（只记账，不执行读）
+
 # 想看点真数据：造一个演示世界/会话，再指过去
 go run ./cmd/seed                    # 落在 ../.tmp/demo 与 ../.tmp/demo.db
-go run ./cmd/hostd -root ../.tmp/demo -db ../.tmp/demo.db
+go run ./cmd/hostserver -root ../.tmp/demo -db ../.tmp/demo.db
 
-# 界面不变量：V1–V13，任一 FAIL 退出码 1（从仓库根跑）
+# 界面不变量：V1–V15，任一 FAIL 退出码 1（从仓库根跑）
 .\tools\ui-check.ps1
 .\tools\ui-check.ps1 -Selftest       # 先注入故意违规的节点，验证检查器不是摆设
 ```
@@ -293,7 +318,7 @@ undo
 
 - 记录只追加；提交即持久。
 - 状态能重放，世界不能重放：撤销靠记录，不靠进程内回调。
-- 没有第二条写入口：写世界走 `go/kernel` 门；`fsman` 的旧路径尚未迁入（M1 待接）。
+- 目标是只有一个写入口：写世界走 `go/kernel` 门；`fsman` 的旧路径尚未迁入（M1 待接），当前系统里有两条写路径，见 [core/OVERVIEW.md](core/OVERVIEW.md) §1.3。
 - 正向、逆向、撤销后要恢复的样子同时存在；没有逆元的指令构造不出来。
 - 逆元在应用之前算，按内容锚定，不绑行号。
 - 拒绝优先：解析不出、路径非法、前置条件不满足，就停下，不猜也不降级。
@@ -316,22 +341,33 @@ undo
 | `go/cmd/msg/` | 发一条消息，追加一轮 |
 | `go/cmd/msglog/` | 看历史：列会话、看某段全文、导出 JSONL |
 | `go/cmd/undo/` | 按指令链撤销世界改动 |
-| `go/cmd/hostd/` | Host API + 内嵌界面的入口 |
+| `go/cmd/hostserver/` | Host API + 内嵌界面的入口（开发用，固定端口） |
+| `go/cmd/reassay/` | 分发给用户的入口：起 Host，用系统浏览器开应用窗口 |
+| `go/cmd/modelserver/` | 模型微服务入口：密钥、座位、用量、幂等回执 |
+| `go/cmd/contextserver/` | 上下文微服务入口：推导上下文、驱动执行、记读 |
 | `go/cmd/seed/` | 造演示世界与会话（真走 fsman/store），给界面和检查器用 |
 | `go/host/` | HTTP 层：只读端点 + SSE + 两个写端点（补账、受控保存 `POST /api/file`）；写链经 `go/kernel` |
+| `go/modelserver/` | 模型侧微服务：唯一出网、持 key、管座位、记用量 |
+| `go/contextserver/` | 上下文侧微服务：`/v1/context` 推导、`/v1/exec` 执行、`/v1/read` 读账 |
+| `go/kernel/` | 写门：跨进程锁、组内原子、actor/owner/stamp |
+| `go/shell/` | 用系统浏览器把回环 URL 开成应用窗口（无 GUI 代码） |
 | `go/cases/` | 项目完成用例：假厂商 + 真 agent 循环，六门语言 × 修复/重构十二格，验完项目再撤回种子 |
 | `go/cmd/cases/` | 跑这十二格：`-only <前缀>` 挑一格，`-json` 出机器可读结论 |
 | `go/web/` | 界面本体：原生 ES modules，无框架无构建，`//go:embed` 进二进制 |
-| `tools/ui-check.ps1` | 界面不变量 V1–V13 的检查器（无头 Edge 抓 DOM，FAIL 退出码 1） |
+| `tools/ui-check.ps1` | 界面不变量 V1–V15 的检查器（无头 Edge 抓 DOM，FAIL 退出码 1） |
 | `tools/shot.ps1` | 无头 Edge 截图，调研与回归用 |
+| `tools/README.md` | 检查器、截图、fuzz、mutation 的用法 |
+| `core/OVERVIEW.md` | 设计总览：微服务、指令注册、可逆性、并发、现状矩阵 |
+| `core/README.md` | 规约层导航：每篇文档回答什么问题、权威性 |
 | `core/WIRE-SPEC.md` | 四种 wire 的差异、厂商矩阵、出处 |
 | `core/DESIGN.md` | 用户态与内核态的分界，以及两边各自要实现的全部：内核 8 项、三个原语（File / Session / Context）、里程碑 |
 | `core/DECISIONS.md` | 决议记录：定了什么、为什么；未决的指向 DESIGN §8 |
 | `core/ASSESSMENT.md` | 2026-11-22 的现状评估快照：代码规模、归属、冲突 C1–C7、M1 提案 |
 | `core/research/` | 子代理考察：产品怎么分 session 与 subagent、OS 进程先例、权限执行点 |
-| `core/GUI.md` | 三个界面模式（edit / brief / assay）的规格：原则、强调与颜色、界面不变量 V1–V13 |
+| `core/GUI.md` | 三个界面模式（edit / brief / assay）的规格：原则、强调与颜色、界面不变量 V1–V15 |
 | `core/GAPS.md` | 缺口清单：必须但没做、做了但耦合、哪些好测、哪些能静态验 |
 | `core/HOST-API.md` | 界面与运行时之间的唯一一层：事件封套、对账、接口形状、实现顺序 |
+| `go/README.md` | 实现层导航：分层、包一览、二进制、状态落在哪、结构债务 |
 
 ## 已知偏差
 
@@ -358,7 +394,7 @@ undo
 - **并发下 `group` 可能不连续。** 票号是**每原子**的，两次并发 `Run` 会交错入链，而 `undo -last` 按「尾部连续同组」计数，只能撤到其中一段。修法要么把票号升到整次调用，要么撤销改成按组的集合。
 - **界面三个模式都有内容，但都还没接写。** `go/web` 是真界面（原生 ES modules、无框架、`//go:embed`）：edit 浏览文件树/读文件/看链上反算的 diff，brief 读会话与工具调用，assay 现在还是只读的「执行图 + 时间线 + 节点检查器」（按 D1 归 Brief；Assay 改为 Context 认证，待重写）。写操作（保存、发送、审批）全是灰的 `未接线`；assay 不做 undo / fork / 规则面板。
 - **对账只在浏览器里。** brief 拿会话事件的 `tool_call_id` 去对链记录的 `call`，对不上就红框 `NO CHAIN RECORD`——比较是真的，但它发生在客户端，服务端没有 `/api/claims` 这个权威判定。
-- **界面的不变量是自动查的。** `tools/ui-check.ps1` 用无头 Edge 抓 `?check=1` 的 DOM，跑 V1–V13（底色不变、彩色对象 ≤2、没有框与硬线、无横向滚动、栏宽、对比度、焦点可见、数字有出处…）；`-Selftest` 会先注入故意违规的节点，抓不到就算检查器失效。截图仍在，但截图验的是好不好用，不是对不对。
+- **界面的不变量是自动查的。** `tools/ui-check.ps1` 用无头 Edge 抓 `?check=1` 的 DOM，跑 V1–V15（底色不变、彩色对象 ≤2、没有框与硬线、无横向滚动、栏宽、对比度、焦点可见、数字有出处、密度三档、图节点不重叠…）；`-Selftest` 会先注入故意违规的节点，抓不到就算检查器失效。截图仍在，但截图验的是好不好用，不是对不对。
 - 外部程序只能按**世界的 diff** 记账：它改世界之外的东西（缓存、`go env -w` 写进用户配置、全局包目录）既拦不住也撤不回。演示时就踩到一次——模型把 `go env -w` 指向一个不存在的目录，把整台机器的 `go` 弄坏了。
 - 重试和退避。失败就是失败。
 - 密钥加密存储。现在读环境变量——它是保护密钥的，和调通无关，等需要再包。

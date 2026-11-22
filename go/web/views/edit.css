@@ -46,7 +46,7 @@
 
 .tree-row {
   width: 100%;
-  height: 24px;
+  height: var(--row-h);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -56,7 +56,7 @@
   background: transparent;
   text-align: left;
   color: var(--text);
-  font: 11px var(--mono);
+  font: var(--mono-size) var(--mono);
   white-space: nowrap;
 }
 .tree-row:hover { color: var(--text-strong); }
@@ -171,7 +171,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  padding: max(4px, calc(var(--gap) * 0.5)) 8px;
   box-shadow: inset 0 -1px 0 var(--hairline);
   font: 9px var(--mono);
   letter-spacing: .05em;
@@ -188,7 +188,7 @@
 }
 .line-text {
   margin: 0;
-  padding: 8px;
+  padding: max(4px, calc(var(--gap) * 0.5));
   font: var(--mono-size)/var(--line-height) var(--mono);
   color: var(--text);
   white-space: pre-wrap;
@@ -210,6 +210,26 @@
 .d-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .d-add .d-text { color: var(--text-strong); }
 .d-del .d-text { color: var(--text); }
+
+/* 「改动」卡的来源行：可逆性 + 恢复点 + 字节窗口，全部带出处。 */
+.diff-status {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: calc(var(--gap) * 0.4) 8px 0;
+  color: var(--text-weak);
+  font: var(--mono-size)/var(--line-height) var(--mono);
+}
+.diff-status .num {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.diff-state {
+  color: var(--text);
+  font-weight: 500;
+}
+.diff-state.is-irreversible { color: var(--critical); }
 
 /* Critical：红点 + 短标签，只占小面积。 */
 .error-block {

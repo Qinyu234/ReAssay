@@ -10,14 +10,14 @@
 | 服务 | 拥有 | 绝不做什么 |
 |---|---|---|
 | `fsd` | 世界、对象库、链、**op 注册表**、外部程序 spawn | 不认识会话、模型、key |
-| `modeld` | 会话日志、key、厂商调用、座位、artifact 解析 | 不碰文件、不执行命令 |
-| `hostd` | 无状态网关（界面与 CLI 的入口） | 不做决策 |
+| `modelserver` | 会话日志、key、厂商调用、座位、artifact 解析 | 不碰文件、不执行命令 |
+| `hostserver` | 无状态网关（界面与 CLI 的入口） | 不做决策 |
 
 **两种注册表，同一条规矩：没登记的东西不能被使用。** op 不进注册表不能执行；
 组件不进组件库不能部署。注册项都是「名字 + 版本 + 不可变 + 证据」。
 
 这三条是**拓扑性质，不是纪律**：只有 `fsd` 碰世界，所以模型改文件必须发命令，没有旁路；
-只有 `modeld` 出网，所以 key 与厂商调用不散落；外部程序由 `fsd` spawn，所以 grant 与
+只有 `modelserver` 出网，所以 key 与厂商调用不散落；外部程序由 `fsd` spawn，所以 grant 与
 沙箱在一处。
 
 拆进程排在 M5：命令面先在单进程里做对（不可变参数、无共享句柄、显式错误码），
@@ -82,7 +82,9 @@ Brief 是 session based：
 
 由此确定的：
 
-- 座位不是会话的身份或状态。会话的定义只有 append-only context，座位属于模型服务。
+- 座位不是会话的身份或状态。会话的定义只有 append-only 的事件日志：
+  `store.Session.Append` 是唯一写入口，没有 update / rewrite / delete，
+  任何「改会话」都是新的 append；座位属于模型服务。
 - 分配：空位优先；满了优先复用已被击杀的会话的位置（历史都在库里，不会丢），
   否则换出上次激活最远的一个。
 - 因为只是位置，换出**无损**：不涉及上下文重建，也没有"半途请求怎么办"的问题——
@@ -147,7 +149,7 @@ M1.1 已执行：`Record` 多了 `stamp`，`chain.AppendAtomMeta` 写它，
 | E1 | 读操作只在读取方记录：读不改世界、不进链、不能撤销，但要落会话（谁、读了哪个路径、那一刻是哪一版） | `go/fsman/reads.go`、`store.Event.Read`、`fsman.Read`、`Session.Reads()` |
 | E2 | 逆元是**补偿**，不是一对一：只要求在声明的粒度（字节/行/路径/子树）上恢复，粒度外的差别写成显式残留 | `spec/Compensation.dfy`、`go/cases/ops.go` 的 Law/Granularity/Residual |
 | E3 | 世界规模不设硬上限：对象库实时 zstd 压缩、快照并行流式、上限由 `REASSAY_MAX_FILES` 配（默认 20 万） | `go/world/objects.go`、`snapshot.go`、`limits.go` |
-| E4 | modeld 与 contextd 要实现，并且是**两个**服务：钱/座位/幂等归 modeld，这个工程的读取面归 contextd | `go/modeld`、`go/contextd`、`core/SERVICES.md` |
+| E4 | modelserver 与 contextserver 要实现，并且是**两个**服务：钱/座位/幂等归 modelserver，这个工程的读取面归 contextserver | `go/modelserver`、`go/contextserver`、`core/SERVICES.md` |
 | E5 | 工具链只支持六种：python3 / TypeScript / Go / Rust / Java / clang；`git`、容器与网络程序是「效果程序」，能跑，但世界外的效果只记欠条 | `go/bash/toolchains_test.go`、`SEMANTICS.md` §4.6、`EFFECTS.md` |
 
 E2 是这几条里唯一**推翻既有措辞**的一条：以前 `T2` 的写法暗示逆元必须与正向

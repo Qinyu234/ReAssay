@@ -1,8 +1,8 @@
-package contextd_test
+package contextserver_test
 
-// /v1/step 的测试：真世界 + 真链 + 真 SQLite，只有 modeld 是假的。
+// /v1/exec 的测试：真世界 + 真链 + 真 SQLite，只有 modelserver 是假的。
 //
-// 假货说 modeld 的 JSON 协议（/v1/chat 一次一整个回执），按轮次回放：
+// 假货说 modelserver 的 JSON 协议（/v1/chat 一次一整个回执），按轮次回放：
 // 先给工具调用，再给最终文本。不碰真模型、不联网。
 //
 // 链与会话的断言一律重新打开再读，不拿 HTTP 回应当证据：回应是调用方
@@ -18,27 +18,27 @@ import (
 	"sync"
 	"testing"
 
-	"reassay/contextd"
-	"reassay/modeld"
+	"reassay/contextserver"
+	"reassay/modelserver"
 	"reassay/store"
 	"reassay/world"
 )
 
-// fakeModel 是一个按轮次回放的 modeld。
+// fakeModel 是一个按轮次回放的 modelserver。
 type fakeModel struct {
 	srv  *httptest.Server
 	mu   sync.Mutex
 	hits int
-	got  []modeld.ChatRequest
+	got  []modelserver.ChatRequest
 	// rounds 按请求次数取；用完之后重复最后一轮（max_steps 测试需要
 	// 「一直要工具」）。
-	rounds []modeld.ChatResponse
+	rounds []modelserver.ChatResponse
 }
 
-func newFakeModel(t *testing.T, rounds ...modeld.ChatResponse) *fakeModel {
+func newFakeModel(t *testing.T, rounds ...modelserver.ChatResponse) *fakeModel {
 	t.Helper()
 	if len(rounds) == 0 {
-		rounds = []modeld.ChatResponse{{Text: "做完了。"}}
+		rounds = []modelserver.ChatResponse{{Text: "做完了。"}}
 	}
 	f := &fakeModel{rounds: rounds}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
@@ -47,7 +47,7 @@ func newFakeModel(t *testing.T, rounds ...modeld.ChatResponse) *fakeModel {
 }
 
 func (f *fakeModel) handle(w http.ResponseWriter, r *http.Request) {
-	var req modeld.ChatRequest
+	var req modelserver.ChatRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
 	f.mu.Lock()
@@ -60,9 +60,9 @@ func (f *fakeModel) handle(w http.ResponseWriter, r *http.Request) {
 	reply := f.rounds[index]
 	f.mu.Unlock()
 	reply.ID = req.ID
-	// 像真 modeld 一样每次调用都有用量：step 要把它加起来记进会话。
+	// 像真 modelserver 一样每次调用都有用量：exec 要把它加起来记进会话。
 	if reply.Usage.Input == 0 && reply.Usage.Output == 0 {
-		reply.Usage = modeld.Usage{Input: 10, Output: 5}
+		reply.Usage = modelserver.Usage{Input: 10, Output: 5}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -71,27 +71,27 @@ func (f *fakeModel) handle(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeModel) url() string { return f.srv.URL }
 
-func (f *fakeModel) requests() []modeld.ChatRequest {
+func (f *fakeModel) requests() []modelserver.ChatRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]modeld.ChatRequest(nil), f.got...)
+	return append([]modelserver.ChatRequest(nil), f.got...)
 }
 
-// stepReply 是测试关心的回应字段。
-type stepReply struct {
-	Session  string `json:"session"`
-	Text     string `json:"text"`
-	Steps    int    `json:"steps"`
-	Stopped  string `json:"stopped"`
-	Records  int    `json:"records"`
-	Reads    int    `json:"reads"`
-	Executed []struct {
+// execReply 是测试关心的回应字段。
+type execReply struct {
+	Session    string `json:"session"`
+	Text       string `json:"text"`
+	Steps      int    `json:"steps"`
+	Stopped    string `json:"stopped"`
+	Records    int    `json:"records"`
+	Reads      int    `json:"reads"`
+	Executions []struct {
 		Call   string `json:"call"`
 		Tool   string `json:"tool"`
 		Exit   int    `json:"exit"`
 		FsSeq  int64  `json:"fs_seq"`
 		Output string `json:"output"`
-	} `json:"executed"`
+	} `json:"executions"`
 	Usage struct {
 		Input  int `json:"input"`
 		Output int `json:"output"`
@@ -99,9 +99,9 @@ type stepReply struct {
 	Ms int `json:"ms"`
 }
 
-// withModel 把假 modeld 接进 fixture。
-func withModel(fake *fakeModel) func(*contextd.Config) {
-	return func(cfg *contextd.Config) {
+// withModel 把假 modelserver 接进 fixture。
+func withModel(fake *fakeModel) func(*contextserver.Config) {
+	return func(cfg *contextserver.Config) {
 		cfg.ModelURL = fake.url()
 		cfg.ModelToken = "model-token"
 		cfg.Provider = "fake"
@@ -109,14 +109,14 @@ func withModel(fake *fakeModel) func(*contextd.Config) {
 	}
 }
 
-// step 走一次 POST /v1/step。
-func (f *fixture) step(t *testing.T, body string) (*http.Response, []byte) {
+// exec 走一次 POST /v1/exec。
+func (f *fixture) exec(t *testing.T, body string) (*http.Response, []byte) {
 	t.Helper()
-	return f.do(t, http.MethodPost, "/v1/step", f.server.Token(), strings.NewReader(body))
+	return f.do(t, http.MethodPost, "/v1/exec", f.server.Token(), strings.NewReader(body))
 }
 
-// stepBody 拼请求。provider/model 留空，验证默认值。
-func stepBody(session, prompt string, maxSteps int) string {
+// execBody 拼请求。provider/model 留空，验证默认值。
+func execBody(session, prompt string, maxSteps int) string {
 	payload := map[string]any{
 		"session": session,
 		"prompt":  prompt,
@@ -128,11 +128,11 @@ func stepBody(session, prompt string, maxSteps int) string {
 	return string(raw)
 }
 
-func decodeStep(t *testing.T, raw []byte) stepReply {
+func decodeExec(t *testing.T, raw []byte) execReply {
 	t.Helper()
-	var reply stepReply
+	var reply execReply
 	if err := json.Unmarshal(raw, &reply); err != nil {
-		t.Fatalf("step 回应读不出来：%v（%s）", err, raw)
+		t.Fatalf("exec 回应读不出来：%v（%s）", err, raw)
 	}
 	return reply
 }
@@ -161,20 +161,20 @@ func (f *fixture) records(t *testing.T) []world.Record {
 	return records
 }
 
-func TestStepWritesThroughTheDoor(t *testing.T) {
+func TestExecWritesThroughTheDoor(t *testing.T) {
 	fake := newFakeModel(t,
-		modeld.ChatResponse{ToolCalls: []modeld.ToolCall{{
+		modelserver.ChatResponse{ToolCalls: []modelserver.ToolCall{{
 			ID: "call-01", Name: "bash", Arguments: `{"command":"echo two > a.txt"}`,
 		}}},
-		modeld.ChatResponse{Text: "改好了。"},
+		modelserver.ChatResponse{Text: "改好了。"},
 	)
 	f := newFixtureWith(t, withModel(fake))
 
-	response, raw := f.step(t, stepBody(f.session.ID(), "用 bash 把 a.txt 改成 two", 0))
+	response, raw := f.exec(t, execBody(f.session.ID(), "用 bash 把 a.txt 改成 two", 0))
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
 	}
-	reply := decodeStep(t, raw)
+	reply := decodeExec(t, raw)
 	if reply.Stopped != "done" || reply.Steps != 2 {
 		t.Fatalf("stopped=%q steps=%d", reply.Stopped, reply.Steps)
 	}
@@ -184,8 +184,8 @@ func TestStepWritesThroughTheDoor(t *testing.T) {
 	if reply.Records != 1 {
 		t.Fatalf("records = %d，期望 1", reply.Records)
 	}
-	if len(reply.Executed) != 1 || reply.Executed[0].Tool != "bash" || reply.Executed[0].Exit != 0 {
-		t.Fatalf("executed = %+v", reply.Executed)
+	if len(reply.Executions) != 1 || reply.Executions[0].Tool != "bash" || reply.Executions[0].Exit != 0 {
+		t.Fatalf("executed = %+v", reply.Executions)
 	}
 	if reply.Usage.Input == 0 || reply.Usage.Output == 0 {
 		t.Fatalf("用量没记：%+v", reply.Usage)
@@ -225,7 +225,7 @@ func TestStepWritesThroughTheDoor(t *testing.T) {
 		t.Fatalf("tool.FsSeq = %d，链记录是 %d", tool.FsSeq, records[0].Seq)
 	}
 
-	// 下一次装配要看得见它改过 a.txt。
+	// 下一次推导要看得见它改过 a.txt。
 	context := f.context(t, "")
 	found := false
 	for _, change := range context.Changed {
@@ -237,7 +237,7 @@ func TestStepWritesThroughTheDoor(t *testing.T) {
 		t.Fatalf("上下文里没有 a.txt：%+v", context.Changed)
 	}
 
-	// 第一次请求的 system 就是装配出来的上下文，历史里有 prompt。
+	// 第一次请求的 system 就是从会话推导出的上下文，历史里有 prompt。
 	requests := fake.requests()
 	if len(requests) != 2 {
 		t.Fatalf("模型被调了 %d 次，期望 2 次", len(requests))
@@ -253,20 +253,20 @@ func TestStepWritesThroughTheDoor(t *testing.T) {
 	}
 }
 
-func TestStepReadIsRecordedOnReaderSide(t *testing.T) {
+func TestExecReadIsRecordedOnReaderSide(t *testing.T) {
 	fake := newFakeModel(t,
-		modeld.ChatResponse{ToolCalls: []modeld.ToolCall{{
+		modelserver.ChatResponse{ToolCalls: []modelserver.ToolCall{{
 			ID: "call-read", Name: "read", Arguments: `{"path":"a.txt"}`,
 		}}},
-		modeld.ChatResponse{Text: "看过了。"},
+		modelserver.ChatResponse{Text: "看过了。"},
 	)
 	f := newFixtureWith(t, withModel(fake))
 
-	response, raw := f.step(t, stepBody(f.session.ID(), "先读 a.txt", 0))
+	response, raw := f.exec(t, execBody(f.session.ID(), "先读 a.txt", 0))
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
 	}
-	reply := decodeStep(t, raw)
+	reply := decodeExec(t, raw)
 	if reply.Reads != 1 {
 		t.Fatalf("reads = %d，期望 1", reply.Reads)
 	}
@@ -303,17 +303,17 @@ func TestStepReadIsRecordedOnReaderSide(t *testing.T) {
 	}
 }
 
-func TestStepStopsAtMaxSteps(t *testing.T) {
-	fake := newFakeModel(t, modeld.ChatResponse{ToolCalls: []modeld.ToolCall{{
+func TestExecStopsAtMaxSteps(t *testing.T) {
+	fake := newFakeModel(t, modelserver.ChatResponse{ToolCalls: []modelserver.ToolCall{{
 		ID: "call-again", Name: "read", Arguments: `{"path":"a.txt"}`,
 	}}})
 	f := newFixtureWith(t, withModel(fake))
 
-	response, raw := f.step(t, stepBody(f.session.ID(), "一直读", 2))
+	response, raw := f.exec(t, execBody(f.session.ID(), "一直读", 2))
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
 	}
-	reply := decodeStep(t, raw)
+	reply := decodeExec(t, raw)
 	if reply.Stopped != "max_steps" {
 		t.Fatalf("stopped = %q，期望 max_steps", reply.Stopped)
 	}
@@ -333,28 +333,28 @@ func TestStepStopsAtMaxSteps(t *testing.T) {
 	}
 }
 
-func TestStepWithoutModelIs503(t *testing.T) {
+func TestExecWithoutModelIs503(t *testing.T) {
 	f := newFixture(t)
 
-	response, raw := f.step(t, stepBody(f.session.ID(), "改吧", 0))
+	response, raw := f.exec(t, execBody(f.session.ID(), "改吧", 0))
 	if response.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("状态码 %d，期望 503：%s", response.StatusCode, raw)
 	}
 	message := string(raw)
-	if !strings.Contains(message, "modeld") || !strings.Contains(message, "-model") {
+	if !strings.Contains(message, "modelserver") || !strings.Contains(message, "-model") {
 		t.Fatalf("拒绝理由没告诉运维怎么配：%s", message)
 	}
 }
 
-func TestStepRequiresAuth(t *testing.T) {
-	fake := newFakeModel(t, modeld.ChatResponse{Text: "不用做。"})
+func TestExecRequiresAuth(t *testing.T) {
+	fake := newFakeModel(t, modelserver.ChatResponse{Text: "不用做。"})
 	f := newFixtureWith(t, withModel(fake))
-	body := stepBody(f.session.ID(), "改吧", 0)
+	body := execBody(f.session.ID(), "改吧", 0)
 
-	if response, _ := f.do(t, http.MethodPost, "/v1/step", "", strings.NewReader(body)); response.StatusCode != http.StatusUnauthorized {
+	if response, _ := f.do(t, http.MethodPost, "/v1/exec", "", strings.NewReader(body)); response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("不带令牌：状态码 %d，期望 401", response.StatusCode)
 	}
-	if response, _ := f.do(t, http.MethodPost, "/v1/step", "wrong", strings.NewReader(body)); response.StatusCode != http.StatusUnauthorized {
+	if response, _ := f.do(t, http.MethodPost, "/v1/exec", "wrong", strings.NewReader(body)); response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("错令牌：状态码 %d，期望 401", response.StatusCode)
 	}
 	// 鉴权过了才谈执行：模型一次都不该被调。
@@ -364,22 +364,22 @@ func TestStepRequiresAuth(t *testing.T) {
 }
 
 // 不存在的会话是 404，不是 500，也不是拿空会话跑一轮。
-func TestStepMissingSessionIs404(t *testing.T) {
+func TestExecMissingSessionIs404(t *testing.T) {
 	fake := newFakeModel(t)
 	f := newFixtureWith(t, withModel(fake))
 
-	response, raw := f.step(t, stepBody("no-such-session", "改吧", 0))
+	response, raw := f.exec(t, execBody("no-such-session", "改吧", 0))
 	if response.StatusCode != http.StatusNotFound {
 		t.Fatalf("状态码 %d，期望 404：%s", response.StatusCode, raw)
 	}
 }
 
 // 保证测试里的 fakeModel 确实按模型名字段收到请求（默认值生效）。
-func TestStepUsesConfiguredProviderAndModel(t *testing.T) {
-	fake := newFakeModel(t, modeld.ChatResponse{Text: "不用做。"})
+func TestExecUsesConfiguredProviderAndModel(t *testing.T) {
+	fake := newFakeModel(t, modelserver.ChatResponse{Text: "不用做。"})
 	f := newFixtureWith(t, withModel(fake))
 
-	response, raw := f.step(t, stepBody(f.session.ID(), "看看", 0))
+	response, raw := f.exec(t, execBody(f.session.ID(), "看看", 0))
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
 	}

@@ -761,6 +761,166 @@ async function checkV13() {
   if (problems.length) throw new CheckFailure(problems.join("；"));
 }
 
+// --- V14 密度三档只改间距与字号 -------------------------------------------
+
+const DENSITY_SPEC = [
+  { name: "comfortable", content: 15 },
+  { name: "default", content: 14 },
+  { name: "compact", content: 13 },
+];
+
+async function waitFor(predicate, timeout = 2000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await sleep(30);
+  }
+  return false;
+}
+
+async function withAssay(fn) {
+  const roots = requireModeRoots();
+  const saved = saveHidden(roots);
+  try {
+    activateMode(roots, "assay");
+    const ready = await waitFor(
+      () => document.querySelector(".timeline-scroll .tl-row") && document.querySelector(".graph-canvas .gnode"),
+    );
+    if (!ready) throw new CheckFailure("assay 的执行图/时间线没有渲染出来，无法测密度");
+    await nextFrame();
+    return await fn();
+  } finally {
+    restoreHidden(roots, saved);
+    await nextFrame();
+  }
+}
+
+function triple(values) {
+  return values.map((value) => (Number.isFinite(value) ? String(Math.round(value * 10) / 10) : "—")).join("/");
+}
+
+async function checkV14() {
+  const savedDensity = document.body.dataset.density || "default";
+  const run = async () => {
+    const readings = [];
+    for (const tier of DENSITY_SPEC) {
+      document.body.dataset.density = tier.name;
+      await nextFrame();
+      let content;
+      let rowHeight;
+      let nodeHeight;
+      if (activeScope) {
+        const sample = activeScope.querySelector("[data-density-sample]");
+        if (!sample) throw new CheckFailure("V14 自检夹具缺少 [data-density-sample]");
+        content = parseFloatPx(getComputedStyle(sample).fontSize);
+        rowHeight = sample.getBoundingClientRect().height;
+        nodeHeight = rowHeight;
+      } else {
+        const row = document.querySelector(".timeline-scroll .tl-row");
+        const node = document.querySelector(".graph-canvas .gnode");
+        content = parseFloatPx(getComputedStyle(document.body).fontSize);
+        rowHeight = row ? row.getBoundingClientRect().height : 0;
+        nodeHeight = node ? node.getBoundingClientRect().height : 0;
+      }
+      readings.push({ tier: tier.name, content, rowHeight, nodeHeight });
+    }
+
+    const expected = DENSITY_SPEC.map((tier) => tier.content);
+    const fontTriple = readings.map((item) => item.content);
+    const rowTriple = readings.map((item) => item.rowHeight);
+    const nodeTriple = readings.map((item) => item.nodeHeight);
+    const decreasing = (values) => values.length === 3 && values[0] > values[1] && values[1] > values[2];
+
+    const problems = [];
+    if (fontTriple.some((value, index) => value !== expected[index])) {
+      problems.push(`正文 ${triple(fontTriple)}px，应为 ${expected.join("/")}px`);
+    }
+    if (!decreasing(rowTriple)) {
+      problems.push(`时间线行高 ${triple(rowTriple)}px 不严格递减`);
+    }
+    if (!decreasing(nodeTriple)) {
+      problems.push(`图节点高 ${triple(nodeTriple)}px 不严格递减`);
+    }
+    if (problems.length) {
+      throw new CheckFailure(`密度三档没有各自动起来：${problems.join("；")}`);
+    }
+  };
+
+  try {
+    if (activeScope) {
+      await run();
+    } else {
+      await withAssay(run);
+    }
+  } finally {
+    document.body.dataset.density = savedDensity;
+    await nextFrame();
+  }
+}
+
+// --- V15 图节点不重叠，边端点贴在节点盒子上 -------------------------------
+
+function intersects(a, b) {
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return width > 0.5 && height > 0.5;
+}
+
+function nearBoxEdge(point, rect, tolerance = 2) {
+  const withinY = point.y >= rect.top - tolerance && point.y <= rect.bottom + tolerance;
+  const withinX = point.x >= rect.left - tolerance && point.x <= rect.right + tolerance;
+  if (!withinX || !withinY) return false;
+  return (
+    (withinY &&
+      (Math.abs(point.x - rect.left) <= tolerance ||
+        Math.abs(point.x - rect.right) <= tolerance)) ||
+    (withinX &&
+      (Math.abs(point.y - rect.top) <= tolerance ||
+        Math.abs(point.y - rect.bottom) <= tolerance))
+  );
+}
+
+async function checkV15() {
+  const run = () => {
+    const nodes = elementsIn(activeScope, ".gnode").filter(isVisible);
+    if (nodes.length < 2) {
+      throw new CheckFailure("可见的 .gnode 少于 2 个，无法证明不重叠、也无法验证边");
+    }
+    const boxes = nodes.map((node) => ({ node, rect: node.getBoundingClientRect() }));
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        if (intersects(boxes[i].rect, boxes[j].rect)) {
+          throw new CheckFailure(
+            `节点重叠：${describe(boxes[i].node)} 与 ${describe(boxes[j].node)} 的盒子相交`,
+          );
+        }
+      }
+    }
+
+    const edges = elementsIn(activeScope, "path.gedge");
+    for (const edge of edges) {
+      const svg = edge.ownerSVGElement;
+      if (!svg) throw new CheckFailure(`边 ${describe(edge)} 不在 SVG 里，端点无法量`);
+      const origin = svg.getBoundingClientRect();
+      const length = edge.getTotalLength();
+      for (const point of [edge.getPointAtLength(0), edge.getPointAtLength(length)]) {
+        const page = { x: origin.left + point.x, y: origin.top + point.y };
+        if (!boxes.some(({ rect }) => nearBoxEdge(page, rect))) {
+          throw new CheckFailure(
+            `边端点不在任何节点盒子的边上：${describe(edge)} @(${page.x.toFixed(1)},${page.y.toFixed(1)})`,
+          );
+        }
+      }
+    }
+  };
+
+  if (activeScope) {
+    run();
+    return;
+  }
+  await withAssay(async () => run());
+}
+
 // --- 自检：故意违规的节点 ------------------------------------------------
 
 // 每个违规节点单独活在一个 fixture 里：own scope，互不干扰，加一条就多验一条。
@@ -814,6 +974,24 @@ const SELFTEST_CASES = [
     runner: checkV13,
     html: '<div style="border-bottom:1px solid #6a6f76">线</div>',
     expect: "硬线",
+  },
+  {
+    rule: "V14",
+    label: "三档密度下都不动的样本",
+    runner: checkV14,
+    html:
+      '<div data-density-sample="1" style="height:24px;font-size:13px;line-height:24px">密度样本</div>',
+    expect: "密度",
+  },
+  {
+    rule: "V15",
+    label: "两个重叠节点与一条断开的边",
+    runner: checkV15,
+    html:
+      '<div class="gnode" data-node-id="a" style="left:0;top:0;width:60px;height:40px"></div>' +
+      '<div class="gnode" data-node-id="b" style="left:20px;top:10px;width:60px;height:40px"></div>' +
+      '<svg width="300" height="120"><path class="gedge" d="M220,100 L240,110"></path></svg>',
+    expect: "重叠",
   },
 ];
 
@@ -929,6 +1107,8 @@ const CHECKS = [
   ["V11", "切模式不丢状态", checkV11],
   ["V12", "数字都有出处", checkV12],
   ["V13", "没有框、没有硬线", checkV13],
+  ["V14", "密度三档真的改间距与字号", checkV14],
+  ["V15", "图节点不重叠、边端点贴盒子", checkV15],
 ];
 
 async function runAll(options = {}) {

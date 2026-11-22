@@ -378,7 +378,7 @@ TUI 是真在回潮，但**不是这个产品的形态**。先看量级（2026-1
 
 ### 7.1 选型
 
-**无框架、无构建、无 npm。** 原生 ES modules + CSS 变量，用 `//go:embed` 打进 `hostd`，一个二进制就有一个界面。
+**无框架、无构建、无 npm。** 原生 ES modules + CSS 变量，用 `//go:embed` 打进 `hostserver`，一个二进制就有一个界面。
 
 理由不是「轻量」这种形容词，是三条具体的：
 
@@ -386,7 +386,7 @@ TUI 是真在回潮，但**不是这个产品的形态**。先看量级（2026-1
 - 三个视图的状态是「选了什么 + 数据变了」，没有需要框架接管的复杂更新；虚拟 DOM 在这里买到的东西，不值它的依赖。
 - 打包器的主要价值是模块与压缩。ES modules 已经有模块；本地回环不差那几十 KB。
 
-`hostd -static <dir>` 仍然可以指向磁盘目录，开发时改完刷新即可，不用重编。
+`hostserver -static <dir>` 仍然可以指向磁盘目录，开发时改完刷新即可，不用重编。
 
 ### 7.2 文件
 
@@ -522,7 +522,7 @@ V4 的前提是视口 ≥ 960px（`style.css` 的窄屏规则会接管栏宽）�
 
 `?check=1` 时 `app.js` 动态载入 `checks.js`，跑完把结果写进 `#check-report`（每行 `V<n> PASS` 或 `V<n> FAIL <原因>`），并给 `html` 加 `data-check="pass|fail"`。
 
-`tools/ui-check.ps1` 做三件事：起 `hostd`（指向种子世界）→ 用无头 Edge `--dump-dom` 抓 `?check=1` 的 DOM → 从 `#check-report` 里抠出 PASS/FAIL，任一 FAIL 退出码 1。
+`tools/ui-check.ps1` 做三件事：起 `hostserver`（指向种子世界）→ 用无头 Edge `--dump-dom` 抓 `?check=1` 的 DOM → 从 `#check-report` 里抠出 PASS/FAIL，任一 FAIL 退出码 1。
 
 设计能不能过检查，不该靠人眼看截图。截图仍然要，但它验的是「好不好用」，不是「对不对」。
 

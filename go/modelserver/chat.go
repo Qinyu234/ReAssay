@@ -1,4 +1,4 @@
-package modeld
+package modelserver
 
 // /v1/chat：一次模型调用。
 //
@@ -373,11 +373,11 @@ func (s *Server) loadReceipt(id string) (*Receipt, bool, error) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("modeld: 读回执失败：%w", err)
+		return nil, false, fmt.Errorf("modelserver: 读回执失败：%w", err)
 	}
 	var receipt Receipt
 	if err := json.Unmarshal(raw, &receipt); err != nil {
-		return nil, false, fmt.Errorf("modeld: 回执坏了（%s）：%w", id, err)
+		return nil, false, fmt.Errorf("modelserver: 回执坏了（%s）：%w", id, err)
 	}
 	return &receipt, true, nil
 }

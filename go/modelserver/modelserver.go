@@ -1,12 +1,12 @@
-// Package modeld 是模型侧的微服务：唯一一个知道密钥、知道座位、知道用量的进程。
+// Package modelserver 是模型侧的微服务：唯一一个知道密钥、知道座位、知道用量的进程。
 //
 // 为什么是一个服务而不是一个库：密钥只能有一处，座位是进程级的（并发上限不能
 // 靠调用方自觉），而「同一请求重发一次不该被计两次费」只有在有身份（请求 id）
-// 的地方才能做到。调用方（hostd、msg）只发 id 和消息，不碰密钥。
+// 的地方才能做到。调用方（hostserver、msg）只发 id 和消息，不碰密钥。
 //
-// 它只做转发与记账：不拼提示、不裁剪历史、不决定模型看到什么。那是 contextd
-// 的事。两个服务分开，是因为它们的状态完全不同——modeld 的状态是钱和并发，
-// contextd 的状态是这个工程的读取面。
+// 它只做转发与记账：不拼提示、不裁剪历史、不决定模型看到什么。那是 contextserver
+// 的事。两个服务分开，是因为它们的状态完全不同——modelserver 的状态是钱和并发，
+// contextserver 的状态是这个工程的读取面。
 //
 // 三个端点：
 //
@@ -17,7 +17,7 @@
 // 令牌：<root>/token，0600，启动时没有就生成。除 /v1/health 外都要带
 // `Authorization: Bearer <token>`。为什么 health 不要：界面拿它探活，探活
 // 不该需要口令；它不返回任何内容。
-package modeld
+package modelserver
 
 import (
 	"context"
@@ -54,16 +54,16 @@ type Config struct {
 // DefaultRoot 是状态目录的默认位置，尊重 REASSAY_HOME。
 func DefaultRoot() string {
 	if home := os.Getenv("REASSAY_HOME"); home != "" {
-		return filepath.Join(home, "modeld")
+		return filepath.Join(home, "modelserver")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return filepath.Join(os.TempDir(), "reassay", "modeld")
+		return filepath.Join(os.TempDir(), "reassay", "modelserver")
 	}
-	return filepath.Join(home, ".reassay", "modeld")
+	return filepath.Join(home, ".reassay", "modelserver")
 }
 
-// Server 是 modeld 的实例。它不监听端口：调用方拿 Handler 自己起。
+// Server 是 modelserver 的实例。它不监听端口：调用方拿 Handler 自己起。
 type Server struct {
 	root   string
 	client *llm.Client
@@ -92,7 +92,7 @@ func New(cfg Config) (*Server, error) {
 		root = DefaultRoot()
 	}
 	if err := os.MkdirAll(filepath.Join(root, "requests"), 0o700); err != nil {
-		return nil, fmt.Errorf("modeld: 建状态目录 %s 失败：%w", root, err)
+		return nil, fmt.Errorf("modelserver: 建状态目录 %s 失败：%w", root, err)
 	}
 	client := cfg.Client
 	if client == nil {
@@ -235,11 +235,11 @@ func (l *ledger) append(line UsageLine) error {
 	defer l.mu.Unlock()
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return fmt.Errorf("modeld: 打不开账本 %s：%w", l.path, err)
+		return fmt.Errorf("modelserver: 打不开账本 %s：%w", l.path, err)
 	}
 	defer f.Close()
 	if _, err := f.Write(append(raw, '\n')); err != nil {
-		return fmt.Errorf("modeld: 写账本失败：%w", err)
+		return fmt.Errorf("modelserver: 写账本失败：%w", err)
 	}
 	return nil
 }
@@ -251,7 +251,7 @@ func (l *ledger) count() (int, error) {
 		return 0, nil
 	}
 	if err != nil {
-		return 0, fmt.Errorf("modeld: 读账本失败：%w", err)
+		return 0, fmt.Errorf("modelserver: 读账本失败：%w", err)
 	}
 	count := 0
 	for _, line := range strings.Split(string(raw), "\n") {
@@ -269,7 +269,7 @@ func (l *ledger) tail(n int) ([]UsageLine, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("modeld: 读账本失败：%w", err)
+		return nil, fmt.Errorf("modelserver: 读账本失败：%w", err)
 	}
 	var all []UsageLine
 	for _, line := range strings.Split(string(raw), "\n") {
@@ -279,7 +279,7 @@ func (l *ledger) tail(n int) ([]UsageLine, error) {
 		}
 		var entry UsageLine
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
-			return nil, fmt.Errorf("modeld: 账本有一行读不出来：%w", err)
+			return nil, fmt.Errorf("modelserver: 账本有一行读不出来：%w", err)
 		}
 		all = append(all, entry)
 	}

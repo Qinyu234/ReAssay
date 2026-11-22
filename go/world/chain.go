@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -290,6 +291,11 @@ func (c *Chain) appendRecord(cmd, call, group string, stage int, kind string, me
 // 旧格式（记录没有 Hash）在这里直接拒绝，不返回「未验证前缀」：见
 // ErrLegacyChain。这样所有调用方——撤销、追加、列链——都不可能悄悄
 // 消费一条无法验证的链。
+//
+// 用 json.Decoder 顺序读，不用 bufio.Scanner：一条记录没有行长上限。这不是
+// 洁癖——一次 `npm install` 新增一万个文件就是一条 17 MB 的记录，Scanner 的
+// 16 MiB 上限会让整条链从此读不出来（Append/Undo/Verify/上下文推导全先调这里），
+// 也就是「装个依赖把工程锁死」。上限只能改成流式解析，不能改成更大的常数。
 func (c *Chain) Records() ([]Record, error) {
 	f, err := os.Open(c.path)
 	if os.IsNotExist(err) {
@@ -299,24 +305,22 @@ func (c *Chain) Records() ([]Record, error) {
 		return nil, err
 	}
 	defer f.Close()
+
+	decoder := json.NewDecoder(bufio.NewReaderSize(f, 64*1024))
 	var records []Record
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(line) == 0 {
-			continue
-		}
+	for {
 		var record Record
-		if err := json.Unmarshal(line, &record); err != nil {
-			return nil, fmt.Errorf("chain line %d: %w", len(records)+1, err)
+		if err := decoder.Decode(&record); err != nil {
+			if errors.Is(err, io.EOF) {
+				return records, nil
+			}
+			return nil, fmt.Errorf("chain 第 %d 条读不出来（记录必须是 JSONL，且每条都完整）：%w", len(records)+1, err)
 		}
 		if record.Hash == "" {
-			return nil, fmt.Errorf("%w: line %d (seq %d)", ErrLegacyChain, len(records)+1, record.Seq)
+			return nil, fmt.Errorf("%w: 第 %d 条 (seq %d)", ErrLegacyChain, len(records)+1, record.Seq)
 		}
 		records = append(records, record)
 	}
-	return records, scanner.Err()
 }
 
 // Verify 从头走一遍链，检查：

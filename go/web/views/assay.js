@@ -244,6 +244,17 @@ export function mount(root, ctx) {
 
   // ---- 中上：执行图 -----------------------------------------------------
 
+  function rowHeight() {
+    const value = getComputedStyle(graphCanvas).getPropertyValue("--row-h");
+    const parsed = Number.parseFloat(value);
+    return Number.isFinite(parsed) ? parsed : 24;
+  }
+
+  function curvyPath(x1, y1, x2, y2) {
+    const mid = (x1 + x2) / 2;
+    return `M${x1.toFixed(1)},${y1.toFixed(1)} C${mid.toFixed(1)},${y1.toFixed(1)} ${mid.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+  }
+
   function renderGraph(graph) {
     graphCanvas.textContent = "";
     const width = graphScroll.clientWidth || graphScroll.getBoundingClientRect().width;
@@ -256,7 +267,7 @@ export function mount(root, ctx) {
       graphCanvas.append(el("p", { class: "empty" }, "没有可画的东西"));
       return;
     }
-    const placed = layout(graph, width);
+    const placed = layout(graph, width, { rowHeight: rowHeight() });
     graphCanvas.style.height = `${placed.height}px`;
     const allowRed = !state.error;
 
@@ -266,23 +277,6 @@ export function mount(root, ctx) {
       height: placed.height,
       "aria-hidden": "true",
     });
-    for (const edge of placed.edges) {
-      layer.append(svg("path", { d: edge.d, class: "gedge", "data-kind": edge.label }));
-      if (edge.count > 1) {
-        const from = placed.nodes.find((node) => node.id === edge.from);
-        const to = placed.nodes.find((node) => node.id === edge.to);
-        if (from && to) {
-          const text = svg("text", {
-            x: (from.x + from.w + to.x) / 2,
-            y: (from.y + to.y) / 2 - 2,
-            class: "gedge-count",
-            "text-anchor": "middle",
-          });
-          text.textContent = `×${edge.count}`;
-          layer.append(text);
-        }
-      }
-    }
     graphCanvas.append(layer);
 
     // 节点按 (行, 列) 追加：DOM 顺序 = 视觉顺序，V9 与读屏都不会被四列打乱。
@@ -294,14 +288,12 @@ export function mount(root, ctx) {
       const box = el("div", {
         class: `gnode is-${node.kind}${selected ? " selected" : ""}`,
         "data-node-id": node.id,
-        style: `left:${node.x}px;top:${node.y}px;width:${node.w}px;height:${node.h}px`,
+        "data-column": String(node.column),
+        style: `left:${node.x}px;top:${node.y}px;width:${node.w}px`,
       });
       box.append(el("span", { class: "gnode-kind" }, node.kind));
       box.append(el("span", { class: "gnode-label" }, middleEllipsis(node.label, 26)));
       if (node.sub) box.append(el("span", { class: "gnode-sub" }, middleEllipsis(node.sub, 30)));
-      if (node.overflow > 0) {
-        box.append(el("span", { class: "gnode-more" }, `+${node.overflow}`));
-      }
       // 声称了、链上没有：红色只有这一个点（问题槽），其余收成灰字。
       if (node.kind === "tool" && allowRed && unmatched.includes(node.id.slice("tool:".length))) {
         if (!redUsed) {
@@ -321,6 +313,69 @@ export function mount(root, ctx) {
         else select({ kind: node.kind });
       });
       graphCanvas.append(box);
+    }
+
+    // 边必须落在节点的实际渲染盒子上：量 getBoundingClientRect，不用模型猜。
+    const canvasRect = graphCanvas.getBoundingClientRect();
+    const boxes = new Map();
+    for (const dom of graphCanvas.querySelectorAll(".gnode")) {
+      const rect = dom.getBoundingClientRect();
+      boxes.set(dom.dataset.nodeId, {
+        left: rect.left - canvasRect.left,
+        right: rect.right - canvasRect.left,
+        top: rect.top - canvasRect.top,
+        bottom: rect.bottom - canvasRect.top,
+      });
+    }
+
+    for (const edge of placed.edges) {
+      const from = boxes.get(edge.from);
+      const to = boxes.get(edge.to);
+      // 删掉端点不在可见节点里的边：说不出来处的边不画。
+      if (!from || !to || !(to.left > from.right)) continue;
+      const x1 = from.right;
+      const y1 = (from.top + from.bottom) / 2;
+      const x2 = to.left;
+      const y2 = (to.top + to.bottom) / 2;
+      const path = svg("path", {
+        d: curvyPath(x1, y1, x2, y2),
+        class: "gedge",
+        "data-kind": edge.label,
+        "data-from": edge.from,
+        "data-to": edge.to,
+        "data-count": edge.count,
+      });
+      layer.append(path);
+      const text = svg("text", {
+        x: (x1 + x2) / 2,
+        y: (y1 + y2) / 2 - 2,
+        class: "gedge-count",
+        "text-anchor": "middle",
+        "data-num": "",
+        "data-source": "chain",
+      });
+      text.textContent = `×${edge.count}`;
+      layer.append(text);
+    }
+
+    // 每列截断时在列底放真实的 +N；不把 overflow 重复挂到每个节点上。
+    let canvasHeight = placed.height;
+    for (const column of placed.columns) {
+      if (!column.overflow) continue;
+      const inColumn = placed.nodes.filter((node) => node.column === column.column);
+      const bottom = inColumn.reduce((max, node) => Math.max(max, node.y + node.h), 0);
+      const badge = el("div", {
+        class: "graph-more",
+        style: `left:${column.x}px;top:${bottom + 4}px;width:${column.w}px`,
+      });
+      const value = markNumber(el("span", { class: "num" }, `+${column.overflow}`), "chain");
+      badge.append(value);
+      graphCanvas.append(badge);
+      canvasHeight = Math.max(canvasHeight, bottom + 4 + 16);
+    }
+    if (canvasHeight !== placed.height) {
+      graphCanvas.style.height = `${canvasHeight}px`;
+      layer.setAttribute("height", String(canvasHeight));
     }
   }
 
@@ -601,6 +656,14 @@ export function mount(root, ctx) {
   };
   window.addEventListener("resize", onResize);
 
+  // 密度只改间距与字号，但图的节点高度用 --row-h 算，必须按新 token 重排。
+  let lastDensity = ctx.state.density;
+  const offState = ctx.on("state", (snap) => {
+    if (snap.density === lastDensity) return;
+    lastDensity = snap.density;
+    if (!root.hidden) render();
+  });
+
   state.selection = state.sessionId ? { kind: "session", id: state.sessionId } : null;
   if (!root.hidden) load();
   else render();
@@ -619,6 +682,7 @@ export function mount(root, ctx) {
     },
     destroy() {
       observer.disconnect();
+      offState();
       window.removeEventListener("resize", onResize);
     },
   };

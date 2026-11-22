@@ -1,6 +1,6 @@
-package modeld_test
+package modelserver_test
 
-// modeld 的测试用**假厂商**（本地 httptest，说 openai-chat 协议）。
+// modelserver 的测试用**假厂商**（本地 httptest，说 openai-chat 协议）。
 //
 // 为什么不打真模型：这里要验的是「座位、幂等、记账」这些机制，不是模型答得
 // 好不好；而且用例必须可复现、不花钱、不联网。
@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"reassay/llm"
-	"reassay/modeld"
+	"reassay/modelserver"
 )
 
 // fakeVendor 是一个可编程的 openai-chat 厂商。
@@ -33,7 +33,7 @@ type fakeVendor struct {
 	block         chan struct{} // 非 nil 时，回应之前先等它关闭
 	failFirst     int           // 前 N 次直接 500
 	text          string
-	tool          *modeld.ToolCall
+	tool          *modelserver.ToolCall
 }
 
 func newFakeVendor(t *testing.T) *fakeVendor {
@@ -149,11 +149,11 @@ func (v *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// newServer 起一个 modeld，返回它、假厂商和面向测试的 HTTP 前端。
-func newServer(t *testing.T, seats int) (*modeld.Server, *fakeVendor, *httptest.Server) {
+// newServer 起一个 modelserver，返回它、假厂商和面向测试的 HTTP 前端。
+func newServer(t *testing.T, seats int) (*modelserver.Server, *fakeVendor, *httptest.Server) {
 	t.Helper()
 	vendor := newFakeVendor(t)
-	server, err := modeld.New(modeld.Config{
+	server, err := modelserver.New(modelserver.Config{
 		Root: t.TempDir(),
 		Client: &llm.Client{
 			HTTP: vendor.srv.Client(),
@@ -162,7 +162,7 @@ func newServer(t *testing.T, seats int) (*modeld.Server, *fakeVendor, *httptest.
 		Seats: seats,
 	})
 	if err != nil {
-		t.Fatalf("起 modeld：%v", err)
+		t.Fatalf("起 modelserver：%v", err)
 	}
 	front := httptest.NewServer(server.Handler())
 	t.Cleanup(front.Close)
@@ -220,7 +220,7 @@ func TestChatNonStream(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
 	}
-	var got modeld.ChatResponse
+	var got modelserver.ChatResponse
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("回应读不出来：%v（%s）", err, raw)
 	}
@@ -245,7 +245,7 @@ func TestChatNonStream(t *testing.T) {
 	if len(lines) != 1 {
 		t.Fatalf("账本有 %d 行，期望 1 行：%s", len(lines), raw)
 	}
-	var entry modeld.UsageLine
+	var entry modelserver.UsageLine
 	if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
 		t.Fatalf("账本行读不出来：%v", err)
 	}
@@ -277,10 +277,10 @@ func TestChatStreamsDeltas(t *testing.T) {
 
 // sseFrame 是解析出来的一帧。
 type sseFrame struct {
-	Done     bool                `json:"done"`
-	Response modeld.ChatResponse `json:"response"`
-	Error    string              `json:"error"`
-	Delta    string              `json:"delta"`
+	Done     bool                     `json:"done"`
+	Response modelserver.ChatResponse `json:"response"`
+	Error    string                   `json:"error"`
+	Delta    string                   `json:"delta"`
 }
 
 func parseSSE(t *testing.T, body string) ([]string, *sseFrame) {
@@ -318,7 +318,7 @@ func TestSameIDReplaysWithoutCallingVendor(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("第二次：%d %s", response.StatusCode, raw)
 	}
-	var got modeld.ChatResponse
+	var got modelserver.ChatResponse
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("回应读不出来：%v", err)
 	}

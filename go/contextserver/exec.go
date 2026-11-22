@@ -1,8 +1,8 @@
-package contextd
+package contextserver
 
-// /v1/step：context → exec。
+// /v1/exec：API 返回的「接下来该执行什么」，由会话推导而来。
 //
-// 一次请求不是「建议下一步」，而是把这一步真的做完：装配上下文、问 modeld
+// 一次请求不是「建议下一步」，而是把这一步真的做完：推导上下文、问 modelserver
 // 要动作、用 agent.Execute 过写门执行、把工具结果和读凭据记回会话、再拿新
 // 的上下文问下一步。直到模型给出一段不带工具调用的回答，或者步数用完。
 //
@@ -26,21 +26,21 @@ import (
 	"reassay/fsman"
 	"reassay/llm"
 	"reassay/localtoken"
-	"reassay/modeld"
+	"reassay/modelserver"
 	"reassay/store"
 )
 
 const (
-	// defaultStepMax 是一次 /v1/step 的默认来回数。照 agent.Runner 的量级：
+	// defaultExecMax 是一次 /v1/exec 的默认来回数。照 agent.Runner 的量级：
 	// 超过这个数，通常说明模型在原地打转。
-	defaultStepMax = 8
-	// hardStepMax 是硬上限。请求里写再大也夹到这里：一次 HTTP 调用不该
+	defaultExecMax = 8
+	// hardExecMax 是硬上限。请求里写再大也夹到这里：一次 HTTP 调用不该
 	// 变成一条停不下来的循环。
-	hardStepMax = 32
+	hardExecMax = 32
 )
 
-// stepRequest 是 POST /v1/step 的请求体。
-type stepRequest struct {
+// execRequest 是 POST /v1/exec 的请求体。
+type execRequest struct {
 	Session  string `json:"session"`
 	Prompt   string `json:"prompt,omitempty"`
 	Provider string `json:"provider,omitempty"`
@@ -48,9 +48,9 @@ type stepRequest struct {
 	MaxSteps int    `json:"max_steps,omitempty"`
 }
 
-// stepExecution 是一次工具调用在回应里的样子。output 是模型看到的那一段
+// execution 是一次工具调用在回应里的样子。output 是模型看到的那一段
 // （已经过截断）；fs_seq 是它写进链的最后一条，0 表示没改世界。
-type stepExecution struct {
+type execution struct {
 	Call   string `json:"call"`
 	Tool   string `json:"tool"`
 	Exit   int    `json:"exit"`
@@ -58,31 +58,31 @@ type stepExecution struct {
 	Output string `json:"output,omitempty"`
 }
 
-// stepUsage 是这次请求里所有模型调用的合计。
-type stepUsage struct {
+// execUsage 是这次请求里所有模型调用的合计。
+type execUsage struct {
 	Input      int `json:"input"`
 	Cached     int `json:"cached,omitempty"`
 	CacheWrite int `json:"cache_write,omitempty"`
 	Output     int `json:"output"`
 }
 
-// stepResponse 是 /v1/step 的回应。
-type stepResponse struct {
-	Session  string          `json:"session"`
-	Text     string          `json:"text"`
-	Steps    int             `json:"steps"`
-	Stopped  string          `json:"stopped"` // done / max_steps
-	Records  int             `json:"records"`
-	Reads    int             `json:"reads"`
-	Executed []stepExecution `json:"executed"`
-	Usage    stepUsage       `json:"usage"`
-	Ms       int             `json:"ms"`
+// execResponse 是 /v1/exec 的回应。
+type execResponse struct {
+	Session    string      `json:"session"`
+	Text       string      `json:"text"`
+	Steps      int         `json:"steps"`
+	Stopped    string      `json:"stopped"` // done / max_steps
+	Records    int         `json:"records"`
+	Reads      int         `json:"reads"`
+	Executions []execution `json:"executions"`
+	Usage      execUsage   `json:"usage"`
+	Ms         int         `json:"ms"`
 }
 
-// handleStep 驱动一次「上下文 → 执行 → 上下文」的循环。
-func (s *Server) handleStep(w http.ResponseWriter, r *http.Request) {
+// handleExec 驱动一次「推导上下文 → 执行 → 推导上下文」的循环，回应是模型要求执行的东西。
+func (s *Server) handleExec(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "/v1/step 只接受 POST")
+		writeError(w, http.StatusMethodNotAllowed, "/v1/exec 只接受 POST")
 		return
 	}
 	if !localtoken.Check(r, s.token) {
@@ -94,7 +94,7 @@ func (s *Server) handleStep(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "读请求体失败："+err.Error())
 		return
 	}
-	var req stepRequest
+	var req execRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "请求体不是合法 JSON："+err.Error())
 		return
@@ -105,22 +105,22 @@ func (s *Server) handleStep(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.model == nil {
 		writeError(w, http.StatusServiceUnavailable,
-			"没有配置模型服务：先启动 modeld，再用 -model http://127.0.0.1:8790 指过来（令牌走 -model-token-file 或 $REASSAY_MODEL_TOKEN）。不配置就只能装配上下文，不能执行。")
+			"没有配置模型服务：先启动 modelserver，再用 -model http://127.0.0.1:8790 指过来（令牌走 -model-token-file 或 $REASSAY_MODEL_TOKEN）。不配置就只能推导上下文，不能执行。")
 		return
 	}
 
 	provider := firstNonEmpty(strings.TrimSpace(req.Provider), s.modelProvider)
 	model := firstNonEmpty(strings.TrimSpace(req.Model), s.modelModel)
 	if provider == "" || model == "" {
-		writeError(w, http.StatusBadRequest, "缺 provider/model：请求里给，或启动 contextd 时用 -provider / -model-name 给默认值")
+		writeError(w, http.StatusBadRequest, "缺 provider/model：请求里给，或启动 contextserver 时用 -provider / -model-name 给默认值")
 		return
 	}
 	steps := req.MaxSteps
 	if steps <= 0 {
-		steps = defaultStepMax
+		steps = defaultExecMax
 	}
-	if steps > hardStepMax {
-		steps = hardStepMax
+	if steps > hardExecMax {
+		steps = hardExecMax
 	}
 
 	session, err := s.store.Load(req.Session)
@@ -145,7 +145,7 @@ func (s *Server) handleStep(w http.ResponseWriter, r *http.Request) {
 		return event
 	}
 
-	// 提问先落会话，再装配：目标（最近一条用户消息）必须包含这一次的 prompt。
+	// 提问先 append 进会话，再推导：目标（最近一条用户消息）必须包含这一次的 prompt。
 	if strings.TrimSpace(req.Prompt) != "" {
 		event := newEvent(store.Event{Type: "message", Dir: "out", Role: "user", Content: req.Prompt})
 		if err := session.Append(event); err != nil {
@@ -155,28 +155,28 @@ func (s *Server) handleStep(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 历史只取文本：原因见文件头。
-	messages := stepHistory(session)
-	tools := stepTools()
+	messages := execHistory(session)
+	tools := execTools()
 
 	var (
-		executed   = make([]stepExecution, 0)
+		executions = make([]execution, 0)
 		readsCount int
-		usage      stepUsage
+		usage      execUsage
 		ttft       int
 		text       string
 		stopped    string
 		taken      int
 	)
 
-	for step := 0; step < steps; step++ {
-		context, err := s.Assemble(session, 0)
+	for round := 0; round < steps; round++ {
+		context, err := s.Derive(session, 0)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 
-		reply, err := s.model.Chat(r.Context(), modeld.ChatRequest{
-			ID:       modeld.NewRequestID(),
+		reply, err := s.model.Chat(r.Context(), modelserver.ChatRequest{
+			ID:       modelserver.NewRequestID(),
 			Provider: provider,
 			Model:    model,
 			System:   context.Text,
@@ -217,7 +217,7 @@ func (s *Server) handleStep(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 
-		messages = append(messages, modeld.Message{
+		messages = append(messages, modelserver.Message{
 			Role: "assistant", Text: reply.Text, ToolCalls: reply.ToolCalls,
 		})
 		batch := make([]store.Event, 0, 1+len(reply.ToolCalls)*3)
@@ -241,7 +241,7 @@ func (s *Server) handleStep(w http.ResponseWriter, r *http.Request) {
 			}
 			// 读凭据写在工具结果之前：顺序就是模型造成事情的顺序（同 cmd/msg）。
 			for _, read := range res.Reads {
-				ref := stepReadRef(read)
+				ref := execReadRef(read)
 				if ref.Call == "" {
 					// read 工具那条路没有 call 参数；调用方在这里知道 id，补上。
 					ref.Call = call.ID
@@ -265,18 +265,18 @@ func (s *Server) handleStep(w http.ResponseWriter, r *http.Request) {
 			}
 			batch = append(batch, newEvent(toolEvent))
 
-			executed = append(executed, stepExecution{
+			executions = append(executions, execution{
 				Call: call.ID, Tool: call.Name, Exit: res.ExitCode,
 				FsSeq: res.Seq, Output: res.Output,
 			})
-			messages = append(messages, modeld.Message{
+			messages = append(messages, modelserver.Message{
 				Role: "tool", ToolCallID: call.ID, Text: modelText,
 			})
 		}
 
 		// 步数用完时把整轮用量挂在最后一条事件上：和 cmd/msg 一样，一轮的
 		// 账集中在一处，Summarize 不会把一个中间步误算成一轮。
-		if step == steps-1 {
+		if round == steps-1 {
 			elapsed := time.Since(start).Milliseconds()
 			last := &batch[len(batch)-1]
 			last.Ms = int(elapsed)
@@ -299,20 +299,20 @@ func (s *Server) handleStep(w http.ResponseWriter, r *http.Request) {
 	if afterHead, err := s.chain.Head(); err == nil && afterHead > beforeHead {
 		records = int(afterHead - beforeHead)
 	}
-	writeJSON(w, http.StatusOK, stepResponse{
+	writeJSON(w, http.StatusOK, execResponse{
 		Session: session.ID(), Text: text, Steps: taken, Stopped: stopped,
-		Records: records, Reads: readsCount, Executed: executed,
+		Records: records, Reads: readsCount, Executions: executions,
 		Usage: usage, Ms: int(time.Since(start).Milliseconds()),
 	})
 }
 
-// stepHistory 只回放 user/assistant 的文本消息。
+// execHistory 只回放 user/assistant 的文本消息。
 //
 // 不把会话里已经落下的 tool 事件拼回协议消息：那需要同一轮的 assistant
 // tool_calls，而会话保存的是结果、不是完整协议形状。把 tool_call_id 配错
 // 比不配更坏——模型会把结果当成另一次调用的输出。
-func stepHistory(session *store.Session) []modeld.Message {
-	out := make([]modeld.Message, 0, len(session.Events))
+func execHistory(session *store.Session) []modelserver.Message {
+	out := make([]modelserver.Message, 0, len(session.Events))
 	for _, event := range session.Events {
 		if event.Type != "message" {
 			continue
@@ -320,7 +320,7 @@ func stepHistory(session *store.Session) []modeld.Message {
 		switch event.Role {
 		case "user":
 			if strings.TrimSpace(event.Content) != "" {
-				out = append(out, modeld.Message{Role: "user", Text: event.Content})
+				out = append(out, modelserver.Message{Role: "user", Text: event.Content})
 			}
 		case "assistant":
 			// 带工具调用的 assistant 不是「一段文本回答」，单独重放会变成
@@ -328,18 +328,18 @@ func stepHistory(session *store.Session) []modeld.Message {
 			if len(event.ToolCalls) > 0 || strings.TrimSpace(event.Content) == "" {
 				continue
 			}
-			out = append(out, modeld.Message{Role: "assistant", Text: event.Content})
+			out = append(out, modelserver.Message{Role: "assistant", Text: event.Content})
 		}
 	}
 	return out
 }
 
-// stepTools 把 agent 的工具定义转成 modeld 的跨进程形状。
-func stepTools() []modeld.Tool {
+// execTools 把 agent 的工具定义转成 modelserver 的跨进程形状。
+func execTools() []modelserver.Tool {
 	tools := agent.Tools()
-	out := make([]modeld.Tool, 0, len(tools))
+	out := make([]modelserver.Tool, 0, len(tools))
 	for _, tool := range tools {
-		out = append(out, modeld.Tool{
+		out = append(out, modelserver.Tool{
 			Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters,
 		})
 	}
@@ -347,7 +347,7 @@ func stepTools() []modeld.Tool {
 }
 
 // storeToolCalls 把一次回应里的工具调用落进会话事件。
-func storeToolCalls(calls []modeld.ToolCall) []store.ToolCall {
+func storeToolCalls(calls []modelserver.ToolCall) []store.ToolCall {
 	out := make([]store.ToolCall, 0, len(calls))
 	for _, call := range calls {
 		out = append(out, store.ToolCall{ID: call.ID, Name: call.Name, Arguments: call.Arguments})
@@ -355,9 +355,9 @@ func storeToolCalls(calls []modeld.ToolCall) []store.ToolCall {
 	return out
 }
 
-// stepReadRef 把 FS manager 的读凭据映射成会话事件。两个类型刻意同形，
+// execReadRef 把 FS manager 的读凭据映射成会话事件。两个类型刻意同形，
 // 映射只在这一处做——store 不 import fsman。
-func stepReadRef(read fsman.Read) store.ReadRef {
+func execReadRef(read fsman.Read) store.ReadRef {
 	return store.ReadRef{
 		Path: read.Path, Digest: read.Digest, Bytes: read.Bytes, Lines: read.Lines,
 		Offset: read.Offset, Limit: read.Limit, Via: read.Via, Call: read.Call, Dir: read.Dir,

@@ -1,4 +1,4 @@
-# 跑界面不变量检查（core/GUI.md §8）：造种子数据 → 构建 hostd → 起服务 →
+# 跑界面不变量检查（core/GUI.md §8）：造种子数据 → 构建 hostserver → 起服务 →
 # 无头 Edge --dump-dom → 从 #check-report 里抠 PASS/FAIL → 退出码。
 #
 #   .\ui-check.ps1 [-Root .tmp\demo] [-Db .tmp\demo.db] [-Port 8802] [-Selftest] [-NoSeed]
@@ -6,7 +6,10 @@
 # 检查必须有真数据：空世界里的「通过」只证明空状态不丑。默认每次重建种子，
 # 要对着已有世界抽查就用 -NoSeed。
 #
-# 退出码：全 PASS 为 0；任一 FAIL、SELFTEST FAIL、报告缺失或 V1–V12 不全为 1。
+# V14 在同一页里临时切 body[data-density] 三次，量正文/时间线行/图节点三档；
+# V15 量可见 .gnode 盒子是否相交、每条 .gedge 的端点是否贴在节点盒子边上。
+#
+# 退出码：全 PASS 为 0；任一 FAIL、SELFTEST FAIL、报告缺失或 V1–V15 不全为 1。
 # 检查器只读渲染结果，不改界面；本脚本只负责造数据、起停服务与转发结果。
 
 param(
@@ -19,7 +22,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# 任何终止性错误都收敛成一行 RESULT: FAIL 与退出码 1（finally 仍会杀 hostd）。
+# 任何终止性错误都收敛成一行 RESULT: FAIL 与退出码 1（finally 仍会杀 hostserver）。
 trap {
     Write-Output "RESULT: FAIL $($_.Exception.Message)"
     exit 1
@@ -36,11 +39,11 @@ function Resolve-FromRepo([string]$path) {
 
 $rootAbs = Resolve-FromRepo $Root
 $dbAbs = Resolve-FromRepo $Db
-$hostd = Join-Path $repo '.tools\hostd.exe'
+$hostserver = Join-Path $repo '.tools\hostserver.exe'
 $shots = Join-Path $repo '.tmp\shots'
 $domPath = Join-Path $shots 'check-dom.html'
-$outLog = Join-Path $shots 'hostd.out.log'
-$errLog = Join-Path $shots 'hostd.err.log'
+$outLog = Join-Path $shots 'hostserver.out.log'
+$errLog = Join-Path $shots 'hostserver.err.log'
 
 New-Item -ItemType Directory -Force -Path (Join-Path $repo '.tools') | Out-Null
 New-Item -ItemType Directory -Force -Path $shots | Out-Null
@@ -70,12 +73,12 @@ if (-not $NoSeed) {
 
 # --- 2. 构建 --------------------------------------------------------------
 
-Write-Output "== build: go build -o $hostd .\cmd\hostd"
+Write-Output "== build: go build -o $hostserver .\cmd\hostserver"
 $buildOutput = $null
 $ErrorActionPreference = 'Continue'
 Push-Location (Join-Path $repo 'go')
 try {
-    $buildOutput = & go build -o $hostd '.\cmd\hostd' 2>&1
+    $buildOutput = & go build -o $hostserver '.\cmd\hostserver' 2>&1
     $buildCode = $LASTEXITCODE
 } finally {
     Pop-Location
@@ -86,13 +89,13 @@ if ($buildCode -ne 0) {
     throw "go build 失败（exit $buildCode）"
 }
 
-# --- 3. 起 hostd ----------------------------------------------------------
+# --- 3. 起 hostserver ----------------------------------------------------------
 
-Write-Output "== hostd: root=$rootAbs db=$dbAbs addr=127.0.0.1:$Port"
+Write-Output "== hostserver: root=$rootAbs db=$dbAbs addr=127.0.0.1:$Port"
 $proc = $null
 $profile = $null
 try {
-    $proc = Start-Process -FilePath $hostd `
+    $proc = Start-Process -FilePath $hostserver `
         -ArgumentList @('-root', $rootAbs, '-db', $dbAbs, '-addr', "127.0.0.1:$Port") `
         -PassThru -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog
 
@@ -104,7 +107,7 @@ try {
         if ($proc.HasExited) {
             $proc.WaitForExit()
             $tail = (Get-Content $errLog -Raw -ErrorAction SilentlyContinue)
-            throw "hostd 提前退出（exit $($proc.ExitCode)）：`n$tail"
+            throw "hostserver 提前退出（exit $($proc.ExitCode)）：`n$tail"
         }
         try {
             $response = Invoke-WebRequest -UseBasicParsing -Uri "$base/api/workspace" -TimeoutSec 1
@@ -113,7 +116,7 @@ try {
             Start-Sleep -Milliseconds 200
         }
     }
-    if (-not $ready) { throw "hostd 未在 20s 内让 /api/workspace 可用（端口 $Port）" }
+    if (-not $ready) { throw "hostserver 未在 20s 内让 /api/workspace 可用（端口 $Port）" }
 
     # --- 4. 无头 Edge 抓 DOM ----------------------------------------------
 
@@ -173,7 +176,7 @@ try {
     Write-Output "data-check: $dataCheck"
 
     $failed = @($lines | Where-Object { $_ -match 'FAIL' })
-    $missing = @(1..12 | Where-Object {
+    $missing = @(1..15 | Where-Object {
             $id = "V$_"
             -not ($lines | Where-Object { $_ -match "^$id\s+(PASS|FAIL)" })
         })

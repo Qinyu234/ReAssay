@@ -126,33 +126,185 @@ function lineDiff(before, after) {
   return ops;
 }
 
+function onPath(op, path) {
+  return Boolean(op) && (op.path === path || op.src === path || op.dst === path);
+}
+
+function byteLength(raw) {
+  if (!raw) return 0;
+  try {
+    return atob(raw).length;
+  } catch {
+    return 0;
+  }
+}
+
+function firstNumber(...values) {
+  for (const value of values) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function effectOf(op) {
+  if (!op || !op.note) return null;
+  try {
+    return JSON.parse(op.note);
+  } catch {
+    return null;
+  }
+}
+
 // 从一对 forward/inverse 反算改动前后。拿不到就返回 null，不猜。
+//
+// 世界里有多种可逆写法：整文件 redirect、行级 sed_restore、字节级 splice /
+// splice_restore、真删除 unlink。链上带了 pre/post 的，就必须读出来；只有确实
+// 不带前像的（rm 的摘要、ext.effect tier 2、纯路径操作）才写「没有字节」。
 function beforeAfter(pair, path) {
   const forward = pair.forward || {};
   const inverse = pair.inverse || {};
-  let before = null;
-  let after = null;
-  let note = "";
+  const forwardPath = onPath(forward, path);
+  const inversePath = onPath(inverse, path);
+  const result = {
+    before: null,
+    after: null,
+    note: "",
+    state: inverse.kind ? "可逆" : "不可逆",
+    reversible: Boolean(inverse.kind),
+    off: null,
+    removed: null,
+    added: null,
+    byteWindow: false,
+  };
 
-  if (inverse.kind === "fs.redirect" && inverse.path === path) {
-    before = decodeContent(inverse.content);
-  } else if (inverse.kind === "fs.unlink" && inverse.path === path) {
-    before = "";
+  // 字节级 splice：正元带 off/drop/content，逆元带 pre/post。两者都是真字节。
+  if (
+    forward.kind === "fs.splice" &&
+    inversePath &&
+    (inverse.pre != null || inverse.post != null)
+  ) {
+    result.before = decodeContent(inverse.pre);
+    result.after = decodeContent(inverse.post);
+    result.off = firstNumber(forward.off, inverse.off, inverse.hint);
+    result.removed = byteLength(inverse.pre);
+    result.added = byteLength(inverse.post);
+    result.byteWindow = true;
+    return result;
   }
 
-  if (forward.kind === "fs.redirect" && forward.path === path) {
-    after = decodeContent(forward.content);
-  } else if (forward.kind === "fs.unlink" && forward.path === path) {
-    after = "";
-  } else if (forward.kind === "fs.redirect_append" && forward.path === path) {
-    if (before != null) after = before + decodeContent(forward.content);
-    else note = "追加记录不含前像。";
-  } else if (forward.kind === "fs.rm" && forward.path === path) {
-    after = "";
-    if (before == null) note = "删除记录不含前像：逆元只存摘要。";
+  // 撤销 splice 时正向反过来：pre 在 forward 上，post 是撤销前的后像。
+  if (forward.kind === "fs.splice_restore" && forwardPath) {
+    result.before = decodeContent(forward.pre);
+    result.after = decodeContent(forward.post);
+    result.off = firstNumber(forward.off, forward.hint);
+    result.removed = byteLength(forward.pre);
+    result.added = byteLength(forward.post);
+    result.byteWindow = true;
+    return result;
   }
 
-  return { before, after, note };
+  // 整文件写：forward 是新内容；inverse 是旧内容，或 unlink（表示原本不存在）。
+  if (forward.kind === "fs.redirect" && forwardPath) {
+    result.after = decodeContent(forward.content);
+    if (inverse.kind === "fs.redirect" && inversePath) {
+      result.before = decodeContent(inverse.content);
+    } else if (inverse.kind === "fs.unlink" && inversePath) {
+      result.before = "";
+    }
+    return result;
+  }
+
+  // 追加：逆元是追加前的整份文件，after 由 before + 追加段算出来。
+  if (forward.kind === "fs.redirect_append" && forwardPath) {
+    if (inverse.kind === "fs.redirect" && inversePath) {
+      result.before = decodeContent(inverse.content);
+      result.after = result.before + decodeContent(forward.content);
+    } else {
+      result.note = "缺少追加前像。";
+    }
+    return result;
+  }
+
+  // sed 那一族：替换/插入/删除的逆元都用 sed_restore 的 pre/post 带内容。
+  if (
+    (forward.kind === "fs.sed_subst" ||
+      forward.kind === "fs.sed_insert" ||
+      forward.kind === "fs.sed_delete") &&
+    forwardPath
+  ) {
+    if (inverse.kind === "fs.sed_restore" && inversePath) {
+      result.before = decodeContent(inverse.pre);
+      result.after = decodeContent(inverse.post);
+    } else {
+      result.note = "sed 记录没有可显示的 pre/post 字节。";
+    }
+    return result;
+  }
+
+  // sed_restore 作为正元（撤销一条行级编辑）：pre 是要放回的块，post 是现在的块。
+  if (forward.kind === "fs.sed_restore" && forwardPath) {
+    result.before = decodeContent(forward.pre);
+    result.after = decodeContent(forward.post);
+    return result;
+  }
+
+  // 真删除：inverse 是 priorOrDelete 算出的整文件前像；没有前像就是原本不存在。
+  if (forward.kind === "fs.unlink" && forwardPath) {
+    result.after = "";
+    if (inverse.kind === "fs.redirect" && inversePath) {
+      result.before = decodeContent(inverse.content);
+    } else if (inverse.kind === "fs.unlink") {
+      result.before = "";
+      result.after = "";
+    }
+    return result;
+  }
+
+  if (forward.kind === "fs.rm" && forwardPath) {
+    result.after = "";
+    result.note = "逆元只存摘要，没有可显示的字节。";
+    return result;
+  }
+
+  if (forward.kind === "fs.rm_undo" && forwardPath) {
+    result.before = "";
+    result.note = "逆元只存摘要，没有可显示的字节。";
+    return result;
+  }
+
+  if (
+    forward.kind === "fs.cp" ||
+    forward.kind === "fs.mv" ||
+    forward.kind === "fs.mkdir" ||
+    forward.kind === "fs.rmdir"
+  ) {
+    result.note = "只涉及路径，没有字节内容。";
+    return result;
+  }
+
+  if (forward.kind === "ext.effect" || inverse.kind === "ext.effect_undo") {
+    const effect = effectOf(forward);
+    if (effect && effect.tier === 2) {
+      result.state = "不可逆";
+      result.reversible = false;
+      result.note = effect.why ? `不可逆：${effect.why}` : "不可逆：世界之外的效果，只记录。";
+    } else if (effect && effect.tier === 1) {
+      result.state = "需补偿";
+      result.reversible = false;
+      result.note = effect.compensation
+        ? `需补偿：${effect.compensation}`
+        : "需补偿：世界之外的效果，逆元只给补偿动作。";
+    } else {
+      result.state = "不可逆";
+      result.reversible = false;
+      result.note = "效果记录没有可读的补偿说明。";
+    }
+    return result;
+  }
+
+  result.note = "没有可反算的前后像。";
+  return result;
 }
 
 function lastPairFor(record, path) {
@@ -506,16 +658,43 @@ export function mount(root, ctx) {
       return section;
     }
 
-    const { before, after, note } = beforeAfter(pair, path);
-    if (note || before == null || after == null) {
-      section.append(el("p", { class: "empty" }, note || "该记录不含可反算的前后像。"));
-      return section;
+    const result = beforeAfter(pair, path);
+    const status = el("p", { class: "diff-status" });
+    status.append(
+      el(
+        "span",
+        {
+          class: `diff-state${result.reversible ? "" : " is-irreversible"}`,
+        },
+        result.state,
+      ),
+    );
+    if (result.reversible) {
+      status.append(el("span", {}, "恢复点 "));
+      const seq = el("span", { class: "num" }, `#${record.seq}`);
+      markNumber(seq, "chain");
+      status.append(seq);
     }
+    if (result.byteWindow) {
+      const number = (value) => {
+        const node = el("span", { class: "num" }, String(value));
+        markNumber(node, "chain");
+        return node;
+      };
+      status.append(
+        el("span", { class: "diff-window" }, "字节 @", number(result.off), " −", number(result.removed), "B +", number(result.added), "B"),
+      );
+    }
+    if (result.note) status.append(el("span", {}, result.note));
+    section.append(status);
 
+    if (result.before == null || result.after == null) return section;
+
+    const { before, after } = result;
     const ops = lineDiff(before, after);
-    const removed = ops.filter((op) => op.kind === "-").length;
-    const added = ops.filter((op) => op.kind === "+").length;
-    meta.textContent = `#${record.seq}  −${removed} +${added}`;
+    const removedLines = ops.filter((op) => op.kind === "-").length;
+    const addedLines = ops.filter((op) => op.kind === "+").length;
+    meta.textContent = `#${record.seq}  −${removedLines} +${addedLines}`;
 
     if (!ops.length) {
       section.append(el("p", { class: "empty" }, "内容没有变化。"));

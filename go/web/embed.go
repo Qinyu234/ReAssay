@@ -1,4 +1,4 @@
-// Package web 是打进 hostd 的只读界面：骨架 + edit 视图，brief / assay 是桩。
+// Package web 是打进 hostserver 的只读界面：骨架 + edit 视图，brief / assay 是桩。
 //
 // 它不 import 任何 reassay 包：这里只有静态字节，数据一律走 Host API。
 package web

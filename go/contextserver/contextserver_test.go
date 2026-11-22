@@ -1,6 +1,6 @@
-package contextd_test
+package contextserver_test
 
-// contextd 的测试：真实世界 + 真实链 + 真实 SQLite 会话库，没有假货。
+// contextserver 的测试：真实世界 + 真实链 + 真实 SQLite 会话库，没有假货。
 // 这里要验的是「读到的是哪一版」「世界变了知不知道」「预算裁掉了什么」，
 // 全都是本地状态，没有理由用假货。
 
@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"reassay/contextd"
+	"reassay/contextserver"
 	"reassay/store"
 	"reassay/world"
 )
@@ -23,7 +23,7 @@ import (
 type fixture struct {
 	root    string
 	db      string
-	server  *contextd.Server
+	server  *contextserver.Server
 	front   *httptest.Server
 	store   *store.Store
 	session *store.Session
@@ -34,9 +34,9 @@ func newFixture(t *testing.T) *fixture {
 	return newFixtureWith(t, nil)
 }
 
-// newFixtureWith 让 step 的测试在起服务前改 Config：世界还是真世界，
-// 只是把 modeld 地址指到本地假货。
-func newFixtureWith(t *testing.T, configure func(*contextd.Config)) *fixture {
+// newFixtureWith 让 exec 的测试在起服务前改 Config：世界还是真世界，
+// 只是把 modelserver 地址指到本地假货。
+func newFixtureWith(t *testing.T, configure func(*contextserver.Config)) *fixture {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\n"), 0o644); err != nil {
@@ -44,13 +44,13 @@ func newFixtureWith(t *testing.T, configure func(*contextd.Config)) *fixture {
 	}
 	db := filepath.Join(t.TempDir(), "sessions.db")
 
-	cfg := contextd.Config{Root: root, DB: db}
+	cfg := contextserver.Config{Root: root, DB: db}
 	if configure != nil {
 		configure(&cfg)
 	}
-	server, err := contextd.New(cfg)
+	server, err := contextserver.New(cfg)
 	if err != nil {
-		t.Fatalf("起 contextd：%v", err)
+		t.Fatalf("起 contextserver：%v", err)
 	}
 	t.Cleanup(func() { server.Close() })
 
@@ -109,14 +109,14 @@ func (f *fixture) recordRead(t *testing.T, path string) map[string]any {
 	return got
 }
 
-func (f *fixture) context(t *testing.T, query string) contextd.Context {
+func (f *fixture) context(t *testing.T, query string) contextserver.Context {
 	t.Helper()
 	path := "/v1/context?session=" + f.session.ID() + query
 	response, raw := f.do(t, http.MethodGet, path, f.server.Token(), nil)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("装配失败：%d %s", response.StatusCode, raw)
+		t.Fatalf("推导失败：%d %s", response.StatusCode, raw)
 	}
-	var got contextd.Context
+	var got contextserver.Context
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("上下文读不出来：%v", err)
 	}

@@ -106,6 +106,59 @@ test("layout 是纯函数，且四列从左到右", () => {
   assert.ok(session.x < path.x);
   assert.ok(once.height > 0);
   assert.ok(once.edges.every((edge) => edge.d.startsWith("M")));
+
+  // 每条边从源节点右边缘到目标节点左边缘；端点不能悬空。
+  const byId = new Map(once.nodes.map((node) => [node.id, node]));
+  for (const edge of once.edges) {
+    const from = byId.get(edge.from);
+    const to = byId.get(edge.to);
+    assert.ok(from && to, `边 ${edge.from}→${edge.to} 的端点必须是已放置节点`);
+    assert.equal(edge.x1, from.x + from.w);
+    assert.equal(edge.y1, from.y + from.h / 2);
+    assert.equal(edge.x2, to.x);
+    assert.equal(edge.y2, to.y + to.h / 2);
+  }
+});
+
+test("layout：密度只改行高，列宽与列位不变", () => {
+  const graph = buildGraph({
+    session: { id: "s1", title: "t" },
+    events: [{ seq: 1, role: "assistant", tool_calls: [{ id: "c1", name: "write" }] }],
+    records: [record(1, "c1", [pair("fs.splice", "a.txt")])],
+  });
+  const comfortable = layout(graph, 900, { rowHeight: 26 });
+  const compact = layout(graph, 900, { rowHeight: 20 });
+  const c = comfortable.nodes.find((node) => node.id === "session:s1");
+  const k = compact.nodes.find((node) => node.id === "session:s1");
+  assert.equal(c.x, k.x);
+  assert.equal(c.w, k.w);
+  assert.equal(c.h, 42);
+  assert.equal(k.h, 36);
+  assert.ok(comfortable.height > compact.height);
+});
+
+test("layout：截断的列给出列级 overflow，节点上不再重复挂", () => {
+  const records = Array.from({ length: 14 }, (_, index) =>
+    record(index + 1, "", [pair("fs.splice", `file-${index + 1}.txt`)]),
+  );
+  const graph = buildGraph({ session: { id: "s1", title: "t" }, events: [], records });
+  const placed = layout(graph, 900);
+  const keptRecords = placed.nodes.filter((node) => node.kind === "record");
+  assert.equal(keptRecords.length, 12);
+  const recordColumn = placed.columns.find((column) => column.column === 2);
+  assert.equal(recordColumn.count, 14);
+  assert.equal(recordColumn.kept, 12);
+  assert.equal(recordColumn.overflow, 2);
+  assert.ok(placed.edges.every((edge) => edge.from && edge.to));
+});
+
+test("layout：源或目标未放置的边不画", () => {
+  const graph = {
+    nodes: [{ id: "a", kind: "session", column: 0, label: "a" }],
+    edges: [{ from: "a", to: "missing", label: "派发", count: 1 }],
+  };
+  const placed = layout(graph, 900);
+  assert.deepEqual(placed.edges, []);
 });
 
 test("mergeTimeline 按时间排，并保留两类来源", () => {

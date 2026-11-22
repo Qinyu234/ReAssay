@@ -117,7 +117,7 @@ func main() {
 	todo := `# TODO
 
 - [x] 建演示世界
-- [ ] 接 hostd 截图
+- [ ] 接 hostserver 截图
 `
 	util := `package main
 

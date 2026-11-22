@@ -5,11 +5,14 @@
 // 哪几条事件」。说不出来的边不画（见 core/GUI.md §5 assay）。
 
 const COLUMNS = 4; // session → tool → chain → path
-const EDGE_FRACTIONS = [0.0, 0.26, 0.52, 0.78];
-const EDGE_WIDTH_FRACTION = 0.22;
-const ROW_GAP = 56;
+// 列间留出 12% 的空隙，边才画得开；列宽仍是图内部的，不改三栏布局。
+const EDGE_FRACTIONS = [0.0, 0.28, 0.56, 0.84];
+const EDGE_WIDTH_FRACTION = 0.16;
+const ROW_GAP = 16;
 const ROW_TOP = 18;
 const MAX_PER_COLUMN = 12;
+const DEFAULT_ROW_HEIGHT = 24;
+const NODE_HEIGHT_EXTRA = 16;
 
 // pathsOf 取一条记录触及的所有世界路径（forward 与 inverse 都算：撤销也动它）。
 export function pathsOf(record) {
@@ -202,10 +205,20 @@ export function buildGraph({ session, events = [], records = [] }) {
 }
 
 // layout 把节点摆成四列。纯函数：给同样的输入永远得到同样的坐标。
-export function layout(graph, width) {
+//
+// rowHeight 来自密度 token（--row-h），节点高度 = rowHeight + 16；行距也是
+// 节点高度 + 16，所以三档密度只改间距与字号，不改列。
+export function layout(graph, width, options = {}) {
   const safeWidth = Math.max(360, Number(width) || 0);
+  const rowHeight = Number.isFinite(Number(options.rowHeight))
+    ? Math.max(20, Math.min(40, Number(options.rowHeight)))
+    : DEFAULT_ROW_HEIGHT;
   const nodeWidth = Math.max(110, safeWidth * EDGE_WIDTH_FRACTION);
+  const nodeHeight = rowHeight + NODE_HEIGHT_EXTRA;
+  const rowPitch = nodeHeight + ROW_GAP;
   const placed = [];
+  const columns = [];
+
   for (const column of Array.from({ length: COLUMNS }, (_, i) => i)) {
     const inColumn = graph.nodes.filter((node) => node.column === column);
     const kept = inColumn.slice(0, MAX_PER_COLUMN);
@@ -213,11 +226,19 @@ export function layout(graph, width) {
       placed.push({
         ...node,
         x: safeWidth * EDGE_FRACTIONS[column],
-        y: ROW_TOP + row * ROW_GAP,
+        y: ROW_TOP + row * rowPitch,
         w: nodeWidth,
-        h: 40,
+        h: nodeHeight,
         overflow: inColumn.length - kept.length,
       });
+    });
+    columns.push({
+      column,
+      x: safeWidth * EDGE_FRACTIONS[column],
+      w: nodeWidth,
+      count: inColumn.length,
+      kept: kept.length,
+      overflow: inColumn.length - kept.length,
     });
   }
   const byId = new Map(placed.map((node) => [node.id, node]));
@@ -227,6 +248,7 @@ export function layout(graph, width) {
   for (const edge of graph.edges) {
     const from = byId.get(edge.from);
     const to = byId.get(edge.to);
+    // 端点不在已放置节点里就不画：说不出来处的边不画。
     if (!from || !to) continue;
     const x1 = from.x + from.w;
     const y1 = from.y + from.h / 2;
@@ -235,10 +257,14 @@ export function layout(graph, width) {
     const mid = (x1 + x2) / 2;
     paths.push({
       ...edge,
+      x1,
+      y1,
+      x2,
+      y2,
       d: `M${x1.toFixed(1)},${y1.toFixed(1)} C${mid.toFixed(1)},${y1.toFixed(1)} ${mid.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`,
     });
   }
-  return { nodes: placed, edges: paths, width: safeWidth, height };
+  return { nodes: placed, edges: paths, columns, width: safeWidth, height };
 }
 
 // mergeTimeline 把会话事件与链记录并成一条按时间排的线。

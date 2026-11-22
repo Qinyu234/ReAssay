@@ -1,17 +1,20 @@
-// Package contextd 是上下文侧的微服务：决定模型这次看见什么，并替它记下读过什么。
+// Package contextserver 是上下文侧的微服务：决定模型这次看见什么，并替它记下读过什么。
 //
-// 和 modeld 分开的理由：两边的状态完全不同。modeld 的状态是钱和座位（全局、
-// 跨工程），contextd 的状态是这个工程的读取面（每个世界一份）。混在一个进程里，
+// 和 modelserver 分开的理由：两边的状态完全不同。modelserver 的状态是钱和座位（全局、
+// 跨工程），contextserver 的状态是这个工程的读取面（每个世界一份）。混在一个进程里，
 // 「最近读了哪些文件」会变成跨工程的串味。
 //
 // 它的本职是把上下文变成执行，不是把上下文变成一段文字：
 //
-//	GET  /v1/context?session=&budget=   装配一次上下文（目标、改过什么、读过什么）
-//	POST /v1/step                       读上下文 → 问模型下一步 → 过写门执行 → 记进会话
+//	GET  /v1/context?session=&budget=   推导一次上下文（目标、改过什么、读过什么）
+//	POST /v1/exec                       API 返回的「接下来该执行什么」：读上下文 → 问模型 → 过写门执行 → 记进会话
 //	POST /v1/read                       记一次读：谁、读了哪个路径、那一刻是哪一版
 //	GET  /v1/reads?session=             这个会话的读取账
 //
-// 文字是中间产物：/v1/context 的 Text 是给模型的 system，/v1/step 才把模型
+// 会话只有 append 一种变更：没有 update、没有 rewrite、没有 delete。凡是看起来
+// 像「改会话」的动作，都是一次新的 append（store.Session.Append）。
+//
+// 文字是中间产物：/v1/context 的 Text 是给模型的 system，/v1/exec 才把模型
 // 要求的工具调用真正落到世界与链上。
 //
 // 它**不**自己解析命令、不拼 bash：执行走 agent 与 FS manager（那里有视角、
@@ -20,7 +23,7 @@
 //
 // 读记录只落会话，不落链：读不改世界，不能撤销，也不该占一个链号。这是
 // 「读操作只有读取方记录」的落点。
-package contextd
+package contextserver
 
 import (
 	"encoding/json"
@@ -39,7 +42,7 @@ import (
 	"reassay/hlc"
 	"reassay/kernel"
 	"reassay/localtoken"
-	"reassay/modeld"
+	"reassay/modelserver"
 	"reassay/store"
 	"reassay/world"
 )
@@ -50,14 +53,14 @@ type Config struct {
 	Root string
 	// DB 是会话库 URL，空串表示默认 SQLite。
 	DB string
-	// Token 为测试指定令牌；空表示从 <root>/.reassay/contextd-token 读或生成。
+	// Token 为测试指定令牌；空表示从 <root>/.reassay/token 读或生成。
 	Token string
-	// ModelURL 是 modeld 的地址（例如 http://127.0.0.1:8790）。空表示没配：
-	// /v1/step 会明确回 503，而不是拿一个空地址去调。
+	// ModelURL 是 modelserver 的地址（例如 http://127.0.0.1:8790）。空表示没配：
+	// /v1/exec 会明确回 503，而不是拿一个空地址去调。
 	ModelURL string
-	// ModelToken 是 modeld 的 Bearer 令牌。
+	// ModelToken 是 modelserver 的 Bearer 令牌。
 	ModelToken string
-	// Provider / Model 是 /v1/step 请求里没写时的默认值。
+	// Provider / Model 是 /v1/exec 请求里没写时的默认值。
 	Provider string
 	Model    string
 	// Owner / Project 是 FS manager 的虚拟挂载点。空表示用缺省值：
@@ -68,7 +71,7 @@ type Config struct {
 	Now func() time.Time
 }
 
-// Server 是一个 contextd。
+// Server 是一个 contextserver。
 type Server struct {
 	k     *kernel.K
 	world *world.World
@@ -78,7 +81,7 @@ type Server struct {
 	token string
 	now   func() time.Time
 
-	model         *modeld.Client
+	model         *modelserver.Client
 	modelProvider string
 	modelModel    string
 
@@ -87,22 +90,22 @@ type Server struct {
 
 // New 打开写门（内核）、世界、链、FS manager 和会话库。
 //
-// 链校验失败一律拒绝启动：不给一条来路不明的链装配上下文——那会让模型
+// 链校验失败一律拒绝启动：不给一条来路不明的链推导上下文——那会让模型
 // 看见一个「改过什么」的假答案；也不在它上面追加新的执行记录。
 //
-// 世界只经 kernel 打开：contextd 自己不再调 world.Open/world.OpenChain。
+// 世界只经 kernel 打开：contextserver 自己不再调 world.Open/world.OpenChain。
 // FS manager 拿的是 k.World()/k.Chain()，执行仍然只有一条写路径。
 func New(cfg Config) (*Server, error) {
 	if cfg.Root == "" {
-		return nil, errors.New("contextd: 必须给出世界根")
+		return nil, errors.New("contextserver: 必须给出世界根")
 	}
 	k, err := kernel.Open(cfg.Root)
 	if err != nil {
-		return nil, fmt.Errorf("contextd: 打开内核：%w", err)
+		return nil, fmt.Errorf("contextserver: 打开内核：%w", err)
 	}
 	st, err := store.Open(cfg.DB)
 	if err != nil {
-		return nil, fmt.Errorf("contextd: 打开会话库：%w", err)
+		return nil, fmt.Errorf("contextserver: 打开会话库：%w", err)
 	}
 	now := cfg.Now
 	if now == nil {
@@ -113,36 +116,36 @@ func New(cfg Config) (*Server, error) {
 		dir := filepath.Join(cfg.Root, world.StateDir)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			st.Close()
-			return nil, fmt.Errorf("contextd: 建状态目录失败：%w", err)
+			return nil, fmt.Errorf("contextserver: 建状态目录失败：%w", err)
 		}
 		token, err = localtoken.Ensure(dir)
 		if err != nil {
 			st.Close()
-			return nil, fmt.Errorf("contextd: %w", err)
+			return nil, fmt.Errorf("contextserver: %w", err)
 		}
 	}
 
 	mount, err := resolveMount(cfg.Owner, cfg.Project, cfg.Root)
 	if err != nil {
 		st.Close()
-		return nil, fmt.Errorf("contextd: %w", err)
+		return nil, fmt.Errorf("contextserver: %w", err)
 	}
 	manager, err := fsman.New(k.World(), k.Chain(), mount)
 	if err != nil {
 		st.Close()
-		return nil, fmt.Errorf("contextd: 起不了 FS manager：%w", err)
+		return nil, fmt.Errorf("contextserver: 起不了 FS manager：%w", err)
 	}
 	// 链记录要带逻辑戳：跨设备排序靠它，会话也要靠它判断因果。
 	clock, err := hlc.Open(k.World().State())
 	if err != nil {
 		st.Close()
-		return nil, fmt.Errorf("contextd: 打不开逻辑时钟：%w", err)
+		return nil, fmt.Errorf("contextserver: 打不开逻辑时钟：%w", err)
 	}
 	manager.Clock = clock
 
-	var model *modeld.Client
+	var model *modelserver.Client
 	if strings.TrimSpace(cfg.ModelURL) != "" {
-		model = &modeld.Client{BaseURL: cfg.ModelURL, Token: cfg.ModelToken}
+		model = &modelserver.Client{BaseURL: cfg.ModelURL, Token: cfg.ModelToken}
 	}
 	s := &Server{
 		k: k, world: k.World(), chain: k.Chain(), fs: manager,
@@ -152,7 +155,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("/v1/health", s.handleHealth)
 	s.mux.HandleFunc("/v1/context", s.handleContext)
-	s.mux.HandleFunc("/v1/step", s.handleStep)
+	s.mux.HandleFunc("/v1/exec", s.handleExec)
 	s.mux.HandleFunc("/v1/read", s.handleRead)
 	s.mux.HandleFunc("/v1/reads", s.handleReads)
 	return s, nil
@@ -239,7 +242,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ref := store.ReadRef{
-		Path: req.Path, Via: orDefault(req.Via, "contextd"), Call: req.Call,
+		Path: req.Path, Via: orDefault(req.Via, "contextserver"), Call: req.Call,
 		Lines: req.Lines, Bytes: req.Bytes, Offset: req.Offset, Limit: req.Limit, Dir: req.Dir,
 	}
 	if !req.Dir {
@@ -296,7 +299,7 @@ func (s *Server) handleReads(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"session": id, "reads": session.Reads()})
 }
 
-// handleContext 装配一次上下文。
+// handleContext 从会话、链和世界推导一次上下文。
 func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 	if !s.authorize(w, r) {
 		return
@@ -321,7 +324,7 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "没有这个会话："+id)
 		return
 	}
-	context, err := s.Assemble(session, budget)
+	context, err := s.Derive(session, budget)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

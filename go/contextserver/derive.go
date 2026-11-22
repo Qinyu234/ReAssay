@@ -1,9 +1,9 @@
-package contextd
+package contextserver
 
-// 装配：把「模型到这一刻该看见什么」拼成一段文字。
+// 推导：从会话、链和世界推出「模型到这一刻该看见什么」，写成一段文字。
 //
 // 三样东西，按可信程度排：链（真实发生过什么写）、会话（模型读过什么）、
-// 世界（现在是什么样）。装配只读它们，不推断、不总结、不让模型看见它没读过的
+// 世界（现在是什么样）。推导只读它们，不推断、不总结、不让模型看见它没读过的
 // 文件内容——上下文里出现它没读过的东西，等于替它做了一个它不知道自己做了的
 // 观察。
 
@@ -17,7 +17,7 @@ import (
 	"reassay/world"
 )
 
-// Context 是一次装配的结果。Text 是给模型的，其余字段给界面和测试。
+// Context 是一次推导的结果。Text 是给模型的，其余字段给界面和测试。
 type Context struct {
 	Session string           `json:"session"`
 	Task    string           `json:"task"`
@@ -62,17 +62,19 @@ type ReadView struct {
 }
 
 const (
-	// defaultBudget 是一次装配的默认字节预算。8000 字节大约是 2k token：
+	// defaultBudget 是一次推导的默认字节预算。8000 字节大约是 2k token：
 	// 上下文不是越多越好，塞满会把「目标」挤到看不见的地方。
 	defaultBudget = 8000
-	// maxReads / maxChanges 是装配里最多列几条。超出的部分不是丢掉，
+	// maxReads / maxChanges 是推导里最多列几条。超出的部分不是丢掉，
 	// 是「更早的」——按时间倒序取前面的。
 	maxReads   = 40
 	maxChanges = 20
 )
 
-// Assemble 装配一次上下文。budget <= 0 用默认值。
-func (s *Server) Assemble(session *store.Session, budget int) (*Context, error) {
+// Derive 从会话、链和世界推导一次上下文。budget <= 0 用默认值。
+//
+// 它只读，不写会话、不写链：上下文不是一次变更，也没有自己的文档。
+func (s *Server) Derive(session *store.Session, budget int) (*Context, error) {
 	if budget <= 0 {
 		budget = defaultBudget
 	}
@@ -114,11 +116,11 @@ func (s *Server) Assemble(session *store.Session, budget int) (*Context, error) 
 func (s *Server) chainHead() (int64, string, error) {
 	head, err := s.chain.Head()
 	if err != nil {
-		return 0, "", fmt.Errorf("contextd: 读链头失败：%w", err)
+		return 0, "", fmt.Errorf("contextserver: 读链头失败：%w", err)
 	}
 	hash, ok, err := s.chain.HeadHash()
 	if err != nil {
-		return 0, "", fmt.Errorf("contextd: 读链头哈希失败：%w", err)
+		return 0, "", fmt.Errorf("contextserver: 读链头哈希失败：%w", err)
 	}
 	if !ok {
 		return head, "", nil
@@ -139,11 +141,11 @@ func task(session *store.Session) string {
 
 // changes 是链尾之后每个被改过的路径（最新的在前）。
 //
-// 只取尾巴：装配不是审计，模型要知道「刚发生了什么」，不需要三个月前的。
+// 只取尾巴：推导不是审计，模型要知道「刚发生了什么」，不需要三个月前的。
 func (s *Server) changes() ([]Change, error) {
 	records, err := s.chain.Records()
 	if err != nil {
-		return nil, fmt.Errorf("contextd: 读链失败：%w", err)
+		return nil, fmt.Errorf("contextserver: 读链失败：%w", err)
 	}
 	const tail = 200
 	if len(records) > tail {
@@ -309,7 +311,7 @@ func short(hash string) string {
 	return hash[:8]
 }
 
-// oneLine 把一条命令压成一行：装配是给人读的，换行会把列表结构弄乱。
+// oneLine 把一条命令压成一行：推导出的文字是给人读的，换行会把列表结构弄乱。
 func oneLine(cmd string) string {
 	cmd = strings.ReplaceAll(cmd, "\n", " ")
 	cmd = strings.ReplaceAll(cmd, "\t", " ")

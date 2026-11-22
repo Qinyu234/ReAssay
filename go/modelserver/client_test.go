@@ -1,6 +1,6 @@
-package modeld_test
+package modelserver_test
 
-// Client 的测试：真 modeld + 假厂商（本地 httptest，说 openai-chat 协议）。
+// Client 的测试：真 modelserver + 假厂商（本地 httptest，说 openai-chat 协议）。
 //
 // 不碰真模型、不联网：这里验的是「请求怎么发、回执怎么接、错误怎么出来」，
 // 与模型答得好不好无关。
@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"reassay/llm"
-	"reassay/modeld"
+	"reassay/modelserver"
 )
 
 // clientVendor 是最小可编程的 openai-chat 厂商。Client 只发非流式请求，
@@ -25,7 +25,7 @@ type clientVendor struct {
 	mu   sync.Mutex
 	hits int
 	text string
-	tool *modeld.ToolCall
+	tool *modelserver.ToolCall
 }
 
 func newClientVendor(t *testing.T) *clientVendor {
@@ -57,11 +57,11 @@ func (v *clientVendor) handle(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// newModeld 起一个 in-process modeld，返回它的 HTTP 前端、令牌和假厂商。
-func newModeld(t *testing.T) (*httptest.Server, string, *clientVendor) {
+// newModelServer 起一个 in-process modelserver，返回它的 HTTP 前端、令牌和假厂商。
+func newModelServer(t *testing.T) (*httptest.Server, string, *clientVendor) {
 	t.Helper()
 	vendor := newClientVendor(t)
-	server, err := modeld.New(modeld.Config{
+	server, err := modelserver.New(modelserver.Config{
 		Root: t.TempDir(),
 		Client: &llm.Client{
 			HTTP: vendor.srv.Client(),
@@ -69,24 +69,24 @@ func newModeld(t *testing.T) (*httptest.Server, string, *clientVendor) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("起 modeld：%v", err)
+		t.Fatalf("起 modelserver：%v", err)
 	}
 	front := httptest.NewServer(server.Handler())
 	t.Cleanup(front.Close)
 	return front, server.Token(), vendor
 }
 
-func TestClientChatAgainstModeld(t *testing.T) {
-	front, token, vendor := newModeld(t)
-	client := &modeld.Client{BaseURL: front.URL, Token: token, HTTP: front.Client()}
+func TestClientChatAgainstModelServer(t *testing.T) {
+	front, token, vendor := newModelServer(t)
+	client := &modelserver.Client{BaseURL: front.URL, Token: token, HTTP: front.Client()}
 
-	reply, err := client.Chat(context.Background(), modeld.ChatRequest{
-		ID:       modeld.NewRequestID(),
+	reply, err := client.Chat(context.Background(), modelserver.ChatRequest{
+		ID:       modelserver.NewRequestID(),
 		Provider: vendor.srv.URL,
 		Model:    "fake-1",
 		System:   "你在一个可逆的世界里工作。",
-		Messages: []modeld.Message{{Role: "user", Text: "把 a.txt 改对"}},
-		Tools: []modeld.Tool{{
+		Messages: []modelserver.Message{{Role: "user", Text: "把 a.txt 改对"}},
+		Tools: []modelserver.Tool{{
 			Name: "bash", Description: "run", Parameters: json.RawMessage(`{"type":"object"}`),
 		}},
 	})
@@ -112,17 +112,17 @@ func TestClientChatAgainstModeld(t *testing.T) {
 
 // 工具调用要原样接回来：id / name / arguments 一个都不能改。
 func TestClientChatReturnsToolCalls(t *testing.T) {
-	front, token, vendor := newModeld(t)
+	front, token, vendor := newModelServer(t)
 	vendor.mu.Lock()
-	vendor.tool = &modeld.ToolCall{
+	vendor.tool = &modelserver.ToolCall{
 		ID: "call-01", Name: "bash", Arguments: `{"command":"echo two > a.txt"}`,
 	}
 	vendor.mu.Unlock()
 
-	client := &modeld.Client{BaseURL: front.URL, Token: token, HTTP: front.Client()}
-	reply, err := client.Chat(context.Background(), modeld.ChatRequest{
-		ID: modeld.NewRequestID(), Provider: vendor.srv.URL, Model: "fake-1",
-		Messages: []modeld.Message{{Role: "user", Text: "改吧"}},
+	client := &modelserver.Client{BaseURL: front.URL, Token: token, HTTP: front.Client()}
+	reply, err := client.Chat(context.Background(), modelserver.ChatRequest{
+		ID: modelserver.NewRequestID(), Provider: vendor.srv.URL, Model: "fake-1",
+		Messages: []modelserver.Message{{Role: "user", Text: "改吧"}},
 	})
 	if err != nil {
 		t.Fatalf("调用失败：%v", err)
@@ -138,8 +138,8 @@ func TestClientChatReturnsToolCalls(t *testing.T) {
 
 // 没有 id 在本地就拒绝：不能把一次身份不明的调用发出去。
 func TestClientRequiresID(t *testing.T) {
-	client := &modeld.Client{BaseURL: "http://127.0.0.1:1", HTTP: http.DefaultClient}
-	if _, err := client.Chat(context.Background(), modeld.ChatRequest{Provider: "x", Model: "y"}); err == nil {
+	client := &modelserver.Client{BaseURL: "http://127.0.0.1:1", HTTP: http.DefaultClient}
+	if _, err := client.Chat(context.Background(), modelserver.ChatRequest{Provider: "x", Model: "y"}); err == nil {
 		t.Fatal("缺 id 应该报错")
 	} else if !strings.Contains(err.Error(), "id") {
 		t.Fatalf("错误没说清缺 id：%v", err)
@@ -156,10 +156,10 @@ func TestClientErrorCarriesStatusAndErrorField(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	client := &modeld.Client{BaseURL: server.URL, HTTP: server.Client()}
-	reply, err := client.Chat(context.Background(), modeld.ChatRequest{
-		ID: modeld.NewRequestID(), Provider: "x", Model: "y",
-		Messages: []modeld.Message{{Role: "user", Text: "hi"}},
+	client := &modelserver.Client{BaseURL: server.URL, HTTP: server.Client()}
+	reply, err := client.Chat(context.Background(), modelserver.ChatRequest{
+		ID: modelserver.NewRequestID(), Provider: "x", Model: "y",
+		Messages: []modelserver.Message{{Role: "user", Text: "hi"}},
 	})
 	if err == nil {
 		t.Fatal("502 应该报错")
@@ -183,7 +183,7 @@ func TestClientErrorCarriesStatusAndErrorField(t *testing.T) {
 func TestNewRequestIDIsUnique(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {
-		id := modeld.NewRequestID()
+		id := modelserver.NewRequestID()
 		if len(id) != 32 {
 			t.Fatalf("id 长度 = %d，期望 32：%q", len(id), id)
 		}
