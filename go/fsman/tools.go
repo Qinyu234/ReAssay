@@ -152,7 +152,8 @@ func (m *Manager) Edit(path, old, new, call string) Reply {
 	}
 }
 
-// Read 读文本文件，返回带行号的正文。只读：不产生链记录，也不占写锁。
+// Read 读文本文件，返回带行号的正文。只读：不产生链记录，也不占写锁；
+// 读的凭据随 Reply.Reads 交给会话。
 func (m *Manager) Read(path string, offset, limit int) Reply {
 	start := time.Now()
 	if offset <= 0 {
@@ -169,16 +170,26 @@ func (m *Manager) Read(path string, offset, limit int) Reply {
 	m.barrier()
 	m.rw.RLock()
 	content, err := m.world.Read(path)
+	var digest string
+	if err == nil {
+		digest = world.DigestOf([]byte(content))
+	}
 	m.rw.RUnlock()
 	if err != nil {
 		err = bash.HideHostRootWorld(m.world, fmt.Errorf("read: %s: %w", path, err))
 		return Reply{Err: err, Exit: 1, Wall: time.Since(start)}
 	}
-	return Reply{Output: numberLines(content, offset, limit), Wall: time.Since(start)}
+	output, lines := numberLines(content, offset, limit)
+	read := Read{
+		Path: path, Digest: digest, Bytes: len(content), Lines: lines,
+		Offset: offset, Limit: limit, Via: "read",
+	}
+	return Reply{Output: output, Reads: []Read{read}, Wall: time.Since(start)}
 }
 
-// numberLines 给正文加行号。超过行数、字节上限时在末尾说明截掉了多少。
-func numberLines(content string, offset, limit int) string {
+// numberLines 给正文加行号，返回实际给出的行数（受行数与字节上限约束）。
+// 超过时在末尾说明截掉了多少。
+func numberLines(content string, offset, limit int) (string, int) {
 	lines := splitLines(content)
 	start := offset - 1
 	if start > len(lines) {
@@ -203,7 +214,7 @@ func numberLines(content string, offset, limit int) string {
 	if start+given < len(lines) {
 		fmt.Fprintf(&b, "…（共 %d 行，从第 %d 行起只给了 %d 行）\n", len(lines), offset, given)
 	}
-	return b.String()
+	return b.String(), given
 }
 
 // splitLines 按行切开，去掉末尾换行带来的空行；CRLF 的 \r 不进正文。

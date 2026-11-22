@@ -17,6 +17,11 @@
 //     全部落地。读只保证看得见自己的写和更早的写，不保证看得见之后的写。
 //   - 拒绝优先：解析不出、路径非法、前置条件不满足，就在那一段停下并报错，
 //     不猜、也不降级成真 shell。已经落地的原子留在链里，撤销照常。
+//
+// 读不改世界，所以不进链、也不能撤销；但它对读方是可见的。读的凭据
+// （路径、当时的整文件摘要、返回的行数）只记在会话侧（Reply.Reads），
+// 供上下文服务回答「模型看过哪一版」。读记录是观察，不是前置条件：
+// 推断或摘要失败就丢掉那一条，命令结果不受影响。
 package fsman
 
 import (
@@ -60,7 +65,10 @@ type Reply struct {
 	Cwd     string
 	Seq     int64    // 最后一个写进链的序号
 	Changed []string // 这次调用动过的路径
-	Wall    time.Duration
+	// Reads 是这次调用真的读到的路径凭据，按执行顺序。它不进链：
+	// 读不改世界，也就不占链号、不可撤销。
+	Reads []Read
+	Wall  time.Duration
 }
 
 // Manager 是 FS manager。
@@ -169,6 +177,7 @@ func (m *Manager) Run(ctx context.Context, script, call string) Reply {
 		reply.Atoms = append(reply.Atoms, info)
 		reply.Seq = info.Seq
 		reply.Changed = append(reply.Changed, info.Changed...)
+		reply.Reads = append(reply.Reads, result.reads...)
 		// bash 的退出码是**最后执行的那一段**的；`a ; b` 里 a 失败但 b 成功，就是 0。
 		// 错误也照这条：`! ( cat missing )` 最终成功，就不该把失败粘在回复上。
 		reply.Exit = result.exit
@@ -190,6 +199,7 @@ type atomResult struct {
 	exit    int
 	seq     int64
 	changed []string
+	reads   []Read
 	cwd     string
 	err     error
 }
@@ -199,8 +209,15 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, call, group strin
 	if !atom.Write() {
 		m.rw.RLock()
 		text, exit, pairs, next, err := bash.Run(ctx, m.world, atom, cwd, m.mount)
+		// 读记录和这次执行看的是同一份世界：锁没放，摘要就是读的那一刻。
+		// 失败的命令不记：它没把字节交回给模型（部分读到也会被整段丢弃），
+		// 记了反而会把「没看到」说成「看到了」。
+		var reads []Read
+		if err == nil {
+			reads = m.readRecords(atom, cwd, call)
+		}
 		m.rw.RUnlock()
-		return atomResult{text: text, exit: exit, err: err, changed: changedPaths(pairs), cwd: next}
+		return atomResult{text: text, exit: exit, err: err, changed: changedPaths(pairs), reads: reads, cwd: next}
 	}
 
 	ticket := m.submitWrite()

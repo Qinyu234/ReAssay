@@ -43,6 +43,7 @@ func (f FS) Run(ctx context.Context, command, call string) Result {
 	res.Group = reply.Group
 	res.Atoms = reply.Atoms
 	res.Cwd = reply.Cwd
+	res.Reads = reply.Reads
 	if reply.Err != nil {
 		if res.Output != "" && !strings.HasSuffix(res.Output, "\n") {
 			res.Output += "\n"
@@ -77,6 +78,8 @@ type Result struct {
 	Atoms []fsman.Atom
 	// Cwd 是执行完的视角（世界相对路径，空＝根）。
 	Cwd string
+	// Reads 是这次调用读到的路径凭据。它属于会话，不进链，也不可撤销。
+	Reads []fsman.Read
 	// Todo 只有 todo 调用才有：模型刚交上来的整张清单。
 	// 它不落世界，由调用方跟着这一轮一起写进会话。
 	Todo []TodoItem
@@ -284,9 +287,11 @@ func BashTool() llm.Tool {
 			"Supported: cat, ls, grep, head, tail, wc, find, diff, pwd, cd, echo, touch, cp, mv, rm, mkdir [-p], rmdir, sed -i, " +
 			"pipes over cat/grep/sort/uniq/cut/head/tail/wc, redirects > and >>, " +
 			"and the operators ; && || on one line. " +
-			"External programs are allowed and their file changes are recorded too: cargo, rustc, rustup, go, gofmt, " +
-			"node, npm, npx, pnpm, yarn, bun, deno, python, pip, uv, pytest, git, java, maven, gradle, dotnet, swift, " +
-			"gcc, g++, clang, make, cmake, curl, and ./executables. " +
+			"External programs are allowed and their file changes are recorded too, but only six toolchains: " +
+			"python3 (uv, pytest), TypeScript/JavaScript (node, npm, npx, pnpm, yarn, tsc), Go (go, gofmt), " +
+			"Rust (cargo, rustc, rustup), Java (java, javac, jar), C/C++ (clang, clang++), plus git. " +
+			"Anything else — dotnet, swift, kotlinc, make, cmake, gcc, curl, plain `python` — is refused; " +
+			"./executables in the workspace are allowed. " +
 			"Not supported: other programs, background &, command substitution, variable expansion, " +
 			"and paths starting with a dot. " +
 			"Returns stdout plus the exit code; output is truncated to the last 2000 lines or 50KB.",

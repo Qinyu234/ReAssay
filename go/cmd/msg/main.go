@@ -256,12 +256,25 @@ func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, pa
 	out := make([]store.Event, 0, len(msgs))
 	for _, m := range msgs {
 		// 清单是模型这一刻说的话，紧挨着它的工具结果写：写早了会跑到本轮
-		// 提问前面去（事件是整批追加的）。
+		// 提问前面去（事件是整批追加的）。读事件同理：落在「要调什么」之后、
+		// 「结果是什么」之前，日志的顺序就是模型造成事情的顺序。
 		if m.Role == "tool" {
-			if res, ok := fsResults[m.ToolCallID]; ok && len(res.Todo) > 0 {
-				todo := store.Event{Type: "todo", Dir: "in", ID: store.NewID(), Parent: parent, Items: res.Todo}
-				parent = todo.ID
-				out = append(out, todo)
+			if res, ok := fsResults[m.ToolCallID]; ok {
+				if len(res.Todo) > 0 {
+					todo := store.Event{Type: "todo", Dir: "in", ID: store.NewID(), Parent: parent, Items: res.Todo}
+					parent = todo.ID
+					out = append(out, todo)
+				}
+				for _, read := range res.Reads {
+					ref := readRef(read)
+					// read 工具那条路没有 call 参数；调用方在这里知道 id，补上。
+					if ref.Call == "" {
+						ref.Call = m.ToolCallID
+					}
+					ev := store.Event{Type: "read", Dir: "out", ID: store.NewID(), Parent: parent, Read: ref}
+					parent = ev.ID
+					out = append(out, ev)
+				}
 			}
 		}
 		ev := store.Event{
@@ -295,6 +308,15 @@ func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, pa
 		out[n-1].Output = final.Usage.Output
 	}
 	return out
+}
+
+// readRef 把 FS manager 的读凭据映射成会话事件。两个类型刻意同形，
+// 映射只在这里做一次——store 不 import fsman。
+func readRef(read fsman.Read) *store.ReadRef {
+	return &store.ReadRef{
+		Path: read.Path, Digest: read.Digest, Bytes: read.Bytes, Lines: read.Lines,
+		Offset: read.Offset, Limit: read.Limit, Via: read.Via, Call: read.Call, Dir: read.Dir,
+	}
 }
 
 // direction 决定事件的朝向：我组装好发出去的是 out，从厂商听来的是 in。

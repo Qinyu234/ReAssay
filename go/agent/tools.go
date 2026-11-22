@@ -100,6 +100,7 @@ func fromReply(reply fsman.Reply) Result {
 		Group:    reply.Group,
 		Atoms:    reply.Atoms,
 		Cwd:      reply.Cwd,
+		Reads:    reply.Reads,
 	}
 	if reply.Err != nil {
 		if res.Output != "" && !strings.HasSuffix(res.Output, "\n") {

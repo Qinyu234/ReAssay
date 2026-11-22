@@ -70,6 +70,24 @@ type Event struct {
 	// Items 只有 todo 事件才有：模型自己的清单，整张表全量替换。
 	// 它属于会话，不属于文件系统。
 	Items []TodoItem `json:"items,omitempty"`
+
+	// Read 只有读事件才有：读的世界路径、读的那一刻的摘要。
+	// 它属于会话，不属于链——读不改世界，不能撤销，也不该占一个链号。
+	Read *ReadRef `json:"read,omitempty"`
+}
+
+// ReadRef 是一次读的凭据。字段与 fsman.Read 刻意同形；映射只在
+// cmd/msg 里做一处，会话日志不 import FS manager。
+type ReadRef struct {
+	Path   string `json:"path"`
+	Digest string `json:"digest"`
+	Bytes  int    `json:"bytes,omitempty"`
+	Lines  int    `json:"lines,omitempty"`
+	Offset int    `json:"offset,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+	Via    string `json:"via"`
+	Call   string `json:"call,omitempty"`
+	Dir    bool   `json:"dir,omitempty"`
 }
 
 // TodoItem 是清单的一项。
@@ -516,6 +534,18 @@ func (s *Session) Messages() []Event {
 	for _, ev := range s.Events {
 		if ev.Type == "message" {
 			out = append(out, ev)
+		}
+	}
+	return out
+}
+
+// Reads 是这段会话里所有读事件。读是会话的观察，不是世界状态，
+// 所以它不参与重建、也不参与撤销。
+func (s *Session) Reads() []ReadRef {
+	out := make([]ReadRef, 0, len(s.Events))
+	for _, ev := range s.Events {
+		if ev.Type == "read" && ev.Read != nil {
+			out = append(out, *ev.Read)
 		}
 	}
 	return out

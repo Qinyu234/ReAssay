@@ -134,6 +134,45 @@ func TestToEventsPlacesTodoInsideTheTurn(t *testing.T) {
 	}
 }
 
+// 读事件必须落在「要调什么」之后、「结果是什么」之前；同一次调用读两次
+// 就留两条，读是事件不是状态。
+func TestToEventsPlacesReadsBetweenCallAndResult(t *testing.T) {
+	msgs := []llm.Message{
+		{Role: "user", Text: "看看"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1", Name: "read"}}},
+		{Role: "tool", ToolCallID: "c1", Text: "1\tfoo"},
+		{Role: "assistant", Text: "看完了"},
+	}
+	fs := map[string]agent.Result{
+		"c1": {Reads: []fsman.Read{
+			{Path: "a.txt", Digest: "d", Lines: 1, Via: "read", Call: "c1"},
+			// read 工具那条路 fsman 拿不到 call，由调用方补齐。
+			{Path: "a.txt", Digest: "d", Lines: 1, Via: "read"},
+		}},
+	}
+	events := toEvents(msgs, &llm.Response{}, 0, "", fs)
+	got := make([]string, 0, len(events))
+	for _, ev := range events {
+		kind := ev.Type
+		if ev.Type == "message" {
+			kind = ev.Role
+		}
+		got = append(got, kind)
+	}
+	want := []string{"user", "assistant", "read", "read", "tool", "assistant"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("事件顺序 = %v, want %v", got, want)
+	}
+	for _, ev := range events {
+		if ev.Type != "read" {
+			continue
+		}
+		if ev.Read == nil || ev.Read.Path != "a.txt" || ev.Read.Via != "read" || ev.Read.Call != "c1" {
+			t.Fatalf("读事件映射不对：%+v", ev.Read)
+		}
+	}
+}
+
 // 判据是「链尾是撤销记录，且它的 seq 大于会话最后一次写入」。
 func TestRollbackNotice(t *testing.T) {
 	cases := []struct {
