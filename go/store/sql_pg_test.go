@@ -83,7 +83,9 @@ type lintError struct {
 	why    string
 }
 
-func (e *lintError) Error() string { return "SQLite 专有写法：" + e.needle + "（" + e.why + "）" }
+func (e *lintError) Error() string {
+	return "SQLite 专有写法：" + e.needle + "（" + e.why + "）"
+}
 
 // TestSQLIsPostgres 逐条检查库里所有 SQL。
 func TestSQLIsPostgres(t *testing.T) {

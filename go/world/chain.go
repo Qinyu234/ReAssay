@@ -54,10 +54,27 @@ type Record struct {
 	// Kind 标出这条记录的特殊身份：普通写入留空，撤销写 "undo"。
 	Kind string `json:"kind,omitempty"`
 
+	// Actor 是「谁改的」：human / model / external。由写入口给，不由调用方猜。
+	Actor string `json:"actor,omitempty"`
+	// Owner 是发起这次改动的执行体的不可变 id（spawn 时分配）。人工与补账为空。
+	Owner string `json:"owner,omitempty"`
+	// Stamp 是混合逻辑时钟戳（见 hlc）：跨设备追加时用它排因果顺序。
+	Stamp string `json:"stamp,omitempty"`
+
 	// Prev 是前一条记录的 Hash；第一条为空串。
 	Prev string `json:"prev,omitempty"`
 	// Hash 是本记录的摘要。它不参与自己的摘要计算（见 digest）。
 	Hash string `json:"hash,omitempty"`
+}
+
+// RecordMeta 是记录里「谁、哪次执行、什么逻辑时刻」三个字段。
+//
+// 零值表示「没有这层信息」：老记录、以及还没接归因的写入都长这样。
+// 三个字段都 omitempty，所以零值记录序列化后与引入它们之前逐字节相同。
+type RecordMeta struct {
+	Actor string
+	Owner string
+	Stamp string
 }
 
 // recordDigestInput 是 Hash 的**精确输入**：除 Hash 外的全部字段，顺序与
@@ -75,6 +92,9 @@ type recordDigestInput struct {
 	Stage int       `json:"stage,omitempty"`
 	Call  string    `json:"call,omitempty"`
 	Kind  string    `json:"kind,omitempty"`
+	Actor string    `json:"actor,omitempty"`
+	Owner string    `json:"owner,omitempty"`
+	Stamp string    `json:"stamp,omitempty"`
 	Prev  string    `json:"prev,omitempty"`
 }
 
@@ -92,6 +112,9 @@ func (r Record) digest() (string, error) {
 		Stage: r.Stage,
 		Call:  r.Call,
 		Kind:  r.Kind,
+		Actor: r.Actor,
+		Owner: r.Owner,
+		Stamp: r.Stamp,
 		Prev:  r.Prev,
 	})
 	if err != nil {
@@ -196,19 +219,24 @@ func (c *Chain) Interrupted() (Interrupt, bool, error) {
 
 // Append 追加一条记录，返回带 seq 的那一行。一次写入 + fsync。
 func (c *Chain) Append(cmd string, pairs []Pair) (Record, error) {
-	return c.appendRecord(cmd, "", "", 0, "", pairs)
+	return c.appendRecord(cmd, "", "", 0, "", RecordMeta{}, pairs)
 }
 
 // AppendAtom 追加一条原子记录，并标注它属于哪个复合命令、第几段，
 // 以及模型那一次工具调用的 id（call 为空表示不是工具调用）。
 func (c *Chain) AppendAtom(cmd, call, group string, stage int, pairs []Pair) (Record, error) {
-	return c.appendRecord(cmd, call, group, stage, "", pairs)
+	return c.appendRecord(cmd, call, group, stage, "", RecordMeta{}, pairs)
+}
+
+// AppendAtomMeta 同 AppendAtom，另外写下「谁改的、哪次执行、什么逻辑时刻」。
+func (c *Chain) AppendAtomMeta(cmd, call, group string, stage int, pairs []Pair, meta RecordMeta) (Record, error) {
+	return c.appendRecord(cmd, call, group, stage, "", meta, pairs)
 }
 
 // appendRecord 是唯一的落盘入口：普通写入 kind 留空，撤销带 KindUndo。
 //
 // 写之前先验证整条旧链：不把新记录锚在一条已经被改过的链上。
-func (c *Chain) appendRecord(cmd, call, group string, stage int, kind string, pairs []Pair) (Record, error) {
+func (c *Chain) appendRecord(cmd, call, group string, stage int, kind string, meta RecordMeta, pairs []Pair) (Record, error) {
 	records, err := c.Records()
 	if err != nil {
 		return Record{}, err
@@ -222,7 +250,8 @@ func (c *Chain) appendRecord(cmd, call, group string, stage int, kind string, pa
 	}
 	record := Record{
 		Seq: int64(len(records)) + 1, At: time.Now(), Cmd: cmd,
-		Pairs: pairs, Group: group, Stage: stage, Call: call, Kind: kind, Prev: prev,
+		Pairs: pairs, Group: group, Stage: stage, Call: call, Kind: kind,
+		Actor: meta.Actor, Owner: meta.Owner, Stamp: meta.Stamp, Prev: prev,
 	}
 	// 撤销记录必须落在自己的组里：UndoGroup 按「尾部连续的相同 group」计数，
 	// 若撤销记录共用空 group（普通写未分组时的值），连续两次 undo 就会被
@@ -504,7 +533,7 @@ func (c *Chain) UndoN(w *World, count int) (Record, error) {
 		pairs = append(pairs, Pair{Forward: step.inverse, Inverse: step.forward})
 	}
 	// 撤销不是模型声称的那次调用：call 留空。
-	record, err := c.appendRecord(fmt.Sprintf("undo %d", count), "", "", 0, KindUndo, pairs)
+	record, err := c.appendRecord(fmt.Sprintf("undo %d", count), "", "", 0, KindUndo, RecordMeta{}, pairs)
 	if err != nil {
 		return Record{}, err
 	}

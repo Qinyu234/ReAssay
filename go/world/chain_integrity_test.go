@@ -395,6 +395,9 @@ func TestDigestInputCoversEveryRecordField(t *testing.T) {
 		Stage: 2,
 		Call:  "call_1",
 		Kind:  KindUndo,
+		Actor: "model",
+		Owner: "run_7",
+		Stamp: "0000019000000000-0000000001-node",
 		Prev:  strings.Repeat("a", 64),
 		Hash:  strings.Repeat("b", 64),
 	}
@@ -404,7 +407,8 @@ func TestDigestInputCoversEveryRecordField(t *testing.T) {
 	}
 	inputJSON, err := json.Marshal(recordDigestInput{
 		Seq: record.Seq, At: record.At, Cmd: record.Cmd, Pairs: record.Pairs,
-		Group: record.Group, Stage: record.Stage, Call: record.Call, Kind: record.Kind, Prev: record.Prev,
+		Group: record.Group, Stage: record.Stage, Call: record.Call, Kind: record.Kind,
+		Actor: record.Actor, Owner: record.Owner, Stamp: record.Stamp, Prev: record.Prev,
 	})
 	if err != nil {
 		t.Fatal(err)
