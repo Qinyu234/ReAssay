@@ -78,6 +78,33 @@ module ReassayFrame {
   {
   }
 
+  // unlink 的帧：只动 p（和 rm 在 S 上一样，区别在 H）。
+  lemma T3_Unlink(s: S, p: Path, q: Path)
+    requires p in s
+    requires q != p
+    ensures q in apply(s, Unlink(p)) <==> q in s
+    ensures q in s ==> apply(s, Unlink(p))[q] == s[q]
+  {
+  }
+
+  // splice 的帧：只动 p。off/drop/ins 再大，也只换 p 的内容。
+  lemma T3_Splice(s: S, p: Path, off: nat, drop: nat, ins: Bytes, q: Path)
+    requires p in s && off + drop <= |s[p]| && |ins| > 0
+    requires q != p
+    ensures q in apply(s, Splice(p, off, drop, ins)) <==> q in s
+    ensures q in s ==> apply(s, Splice(p, off, drop, ins))[q] == s[q]
+  {
+  }
+
+  // splice_restore 的帧：同上。内容锚定只影响「能不能定位」，不影响足迹大小。
+  lemma T3_SpliceRestore(s: S, p: Path, pre: Bytes, post: Bytes, off: nat, q: Path)
+    requires p in s && |post| > 0 && off + |post| <= |s[p]| && s[p][off..off + |post|] == post
+    requires q != p
+    ensures q in apply(s, SpliceRestore(p, pre, post, off)) <==> q in s
+    ensures q in s ==> apply(s, SpliceRestore(p, pre, post, off))[q] == s[q]
+  {
+  }
+
   // 合并版：一条 lemma 覆盖所有 op（T3 的 forall 形式）。
   lemma T3_AllOps(s: S, op: Op, q: Path)
     requires pre(s, op)
@@ -93,6 +120,9 @@ module ReassayFrame {
       case Mkdir(p)             => T3_Mkdir(s, p, q);
       case Rmdir(p)             => T3_Rmdir(s, p, q);
       case Rm(p)                => T3_Rm(s, p, q);
+      case Unlink(p)            => T3_Unlink(s, p, q);
+      case Splice(p, off, drop, ins) => T3_Splice(s, p, off, drop, ins, q);
+      case SpliceRestore(p, pre, post, off) => T3_SpliceRestore(s, p, pre, post, off, q);
     }
   }
 

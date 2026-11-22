@@ -83,12 +83,44 @@ module ReassayInverse {
   //
   // 模型里 Rm 的逆元把前像写进 Op 自己，等价于假设「H 完整」。这条 lemma
   // 因此是**有条件**的：它证的是「若那份字节还在，rm 可逆」，不是「rm 一定
-  // 可逆」。go/world/instruction.go:117 的 ErrNoHidden 就是这个前提被打破时
-  // 的拒绝；而世界之外的 .reassay/hidden/ 被清掉时没有任何东西能发现。
+  // 可逆」。go/world/instruction.go 的 ErrNoHidden 就是这个前提被打破时的
+  // 拒绝；而世界之外的 .reassay/hidden/ 被清掉时没有任何东西能发现。
   lemma T2_Rm(s: S, p: Path)
     requires p in s
     ensures apply(apply(s, Rm(p)), inverse(s, Rm(p))) == s
   {
+  }
+
+  // unlink p 的 T2：真删除（不搬进 H），逆元把前像写回。
+  // 和 Rm 在 S 上长得一样，区别在 H：unlink 不占隐藏集，所以不会踩到旧前像。
+  lemma T2_Unlink(s: S, p: Path)
+    requires p in s
+    ensures apply(apply(s, Unlink(p)), inverse(s, Unlink(p))) == s
+  {
+  }
+
+  // splice 的 T2：这是一条**内容锚定**的逆元。
+  //
+  // 正着走：在 off 处删 drop 个字节、插入 ins；逆元记下「被删掉的那段字节」
+  // 和「插进去的那段字节」，撤销时靠后者在 off 处定位、换成前者。
+  //
+  // |ins| > 0 是前提：空插入没有可定位的锚，逆元就退化成「随便找一处」。
+  // 实现不是放宽这条，而是在生成 splice 时借一个邻居字节（minimalSplice）。
+  lemma T2_Splice(s: S, p: Path, off: nat, drop: nat, ins: Bytes)
+    requires p in s && off + drop <= |s[p]| && |ins| > 0
+    ensures apply(apply(s, Splice(p, off, drop, ins)), inverse(s, Splice(p, off, drop, ins))) == s
+  {
+    SpliceRoundTrip(s[p], off, drop, ins);
+    assert s[p := s[p]] == s;
+  }
+
+  // splice_restore 自己作为正向指令时的 T2：撤销之后再撤销，等于重做。
+  lemma T2_SpliceRestore(s: S, p: Path, pre: Bytes, post: Bytes, off: nat)
+    requires p in s && |post| > 0 && off + |post| <= |s[p]| && s[p][off..off + |post|] == post
+    ensures apply(apply(s, SpliceRestore(p, pre, post, off)), inverse(s, SpliceRestore(p, pre, post, off))) == s
+  {
+    RestoreThenSplice(s[p], pre, post, off);
+    assert s[p := s[p]] == s;
   }
 
   // mkdir p 的 T2。目录不进 S，所以正逆两步在 S 上都是恒等 —— 这条定理成立，
@@ -123,6 +155,9 @@ module ReassayInverse {
       case Mkdir(p)             => T2_Mkdir(s, p);
       case Rmdir(p)             => T2_Rmdir(s, p);
       case Rm(p)                => T2_Rm(s, p);
+      case Unlink(p)            => T2_Unlink(s, p);
+      case Splice(p, off, drop, ins) => T2_Splice(s, p, off, drop, ins);
+      case SpliceRestore(p, pre, post, off) => T2_SpliceRestore(s, p, pre, post, off);
     }
   }
 

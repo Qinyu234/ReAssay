@@ -14,16 +14,20 @@
 | T2 `mv s d` | `T2_Mv` | `Inverse.dfy` | proved（前提 `d ∉ S`） |
 | T2 `mkdir` / `rmdir` | `T2_Mkdir` / `T2_Rmdir` | `Inverse.dfy` | proved，但在 S 上恒等（见下） |
 | T2 `rm` | `T2_Rm` | `Inverse.dfy` | proved，**条件是 H 完整** |
+| T2 `unlink` | `T2_Unlink` | `Inverse.dfy` | proved（真删除，不占隐藏集） |
+| T2 `splice` | `T2_Splice` | `Inverse.dfy` | proved（前提 `\|ins\| > 0`） |
+| T2 `splice_restore` | `T2_SpliceRestore` | `Inverse.dfy` | proved |
+| 字节窗口的三条恒等式 | `SplitAt` / `WindowOfConcat` / `SpliceRoundTrip` / `RestoreThenSplice` | `World.dfy` | proved |
 | 逆元自身的前置自动成立 | `T2_InversePre` | `Inverse.dfy` | proved（4.2 ① 的一般形式） |
-| T3 帧（含存在性） | `T3_*` + `T3_AllOps` | `Frame.dfy` | proved |
+| T3 帧（含存在性） | `T3_*` + `T3_AllOps` | `Frame.dfy` | proved，10 种指令全覆盖 |
 | L2 δ 有限 | `FootprintBounded` | `World.dfy` | proved（`\|δ\| ≤ 2`） |
 | T4 的两条指令情形 | `T4_UndoTwo` | `Composition.dfy` | proved |
 | 为什么 `d ∉ S` 是语义前提 | `MvNeedsDstAbsent` | `Counterexamples.dfy` | refuted 反例（形式化） |
 | 为什么 cp 逆元要分支 | `CpNeedsPriorImage` | `Counterexamples.dfy` | refuted 反例 |
 | 为什么 δ(mv) 是两条路径 | `FrameNeedsBothPaths` | `Counterexamples.dfy` | refuted 反例 |
 
-总计 37 个验证单元（`dafny verify` 的 “verified”），0 errors，0 warnings，
-无 `assume`、无 `{:axiom}`。
+总计 63 个验证单元，0 errors，0 warnings，无 `assume`、无 `{:axiom}`。这个数把
+`include` 的重复计算在内，是"工作量"不是"不重复的定理数"。
 
 ## 没证什么
 
