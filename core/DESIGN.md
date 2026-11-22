@@ -104,9 +104,10 @@ File 是 Edit 的基本对象。文件系统以 **Path、File、Line** 组织内
 - 关系表与链通过 `atom_id` / `record.seq` 关联；链本身仍是只追加的哈希链，不承担
   关系查询。
 
-当前代码里承担 Context Server 角色的是 `go/kernel` + `go/filesystem`；代码里另有
-一个名为 `contextserver` 的进程，做的是**上下文推导**，不是文件指令解析。两者
-不是同一个东西。本文把前者写作 **Context Server（文件操作）**，后者写作
+当前代码里，`go/filesystem` 是文件操作的解析/执行器；`go/kernel` 是 `host` 保存
+与补账的写门。两者还没有合并成唯一的 Context Server。代码里另有一个名为
+`contextserver` 的进程，做的是**上下文推导**，不是文件指令解析。两者不是同一个
+东西。本文把前者写作 **Context Server（文件操作）**，后者写作
 **上下文推导服务**。是否重命名代码服务，见 §7 Q2。
 
 ### 1.3 指令与可逆
@@ -160,7 +161,8 @@ Session 表示一次模型交互及其上下文历史。它只有追加，没有
 Session 必须支持并发操作，并遵守 Provider 的 API 限制。系统用有限个**可复用的
 位置（seat）**管理活动状态：
 
-- 位置是内部并发位置，不是 Session 的身份，不出现在链、会话事件或公开接口里。
+- 位置是内部并发位置，不是 Session 的身份，不出现在链或会话事件里；`/v1/health`
+  只暴露 `seats` / `in_use` 计数，不暴露哪个会话占哪个位置。
 - 位置被释放后可以重新分配；历史记录不删除。
 - 位置不足时，优先复用**已终止的空闲位置**。
 - 需要回收仍在用的位置时，优先回收**上次启用时间最早**的位置。
@@ -173,6 +175,11 @@ Session 必须支持并发操作，并遵守 Provider 的 API 限制。系统用
 ## 3 Assay — Context / Configuration
 
 ### 3.1 Assay 是控制面
+
+Assay 的对象是 **Context**：持久 **Configuration**（Provider、Persona、
+Instructions、MCP、Skill、组件版本）经过选择与编译后，在某一轮实际生效的环境。
+Configuration 是存储与版本；Context 是生效快照。Assay 调整 Configuration，看
+Context 的结果。
 
 Assay 不是执行审查台，也不是历史浏览器。它本质上是**开关、滑块、选择、参数调整**
 的界面：让人决定模型在什么配置下工作。进阶形态才是实验（Bench）。
@@ -199,15 +206,15 @@ Persona 的版本必须可指认；改了提示词或工具组合就是新版本
 
 ### 3.3 Instructions
 
-Instructions 是指令及其注册：
+Instructions 是 Assay 的**配置对象**，不是可执行指令的词表：
 
-- 每条 Instruction 有名字、版本、作用域、内容、适用 Persona/工程。
-- 能执行的指令必须先在注册表里；没登记的名字不能执行，也不能入链。
-- 指令注册表与组件注册表是两张表，但遵守同一条规矩：**没登记的东西不能被使用**。
+- 一条 Instruction 有名字、版本、作用域、内容、适用 Persona/工程。
+- 它回答「让模型遵循哪些规则、启用哪些工具/能力」，可以包含自然语言规则。
+- 自然语言规则不能被伪装成可执行指令，也不能直接进链。
 
-指令注册表的当前形态（17 种 `fs.*` / `ext.*`）见 [`FILESYSTEM.md`](FILESYSTEM.md) §3。
-Instructions 这一层还可以包含给模型的自然语言规则；它们不是可执行指令，不能
-伪装成注册项。
+可执行指令是另一层：`fs.*` / `ext.*` 的 17 种原子，注册在
+[`FILESYSTEM.md`](FILESYSTEM.md) §3。两层共用同一条规矩——**没登记的东西不能
+被使用**——但不是同一张表。当前 Instruction 对象的存储 schema 尚未实现。
 
 ### 3.4 Runtime 与 Tribal Knowledge
 
@@ -236,12 +243,14 @@ Persona 是预设；其他配置属于 **Runtime**，或者遵循具体项目的
 
 1. 未经认证的 Composition 不能作为 Certified Component 注册。
 2. 组件必须有明确版本；版本不可变。
-3. 认证结果不能无条件继承到修改后的版本；任何修改都产生新 Composition，重新认证。
+3. 认证结果不能无条件继承到修改后的版本；只有在声明的继承条件下才可复用证据，
+   否则必须重新认证。
 4. 认证绑定证据（形式化证明 / 测试 / 人签署，具体哪些算数见 §7 Q4）。
 5. 编译产物必须可指认（哈希），否则「模型当时看到了什么」无法回放。
 
-流水线只保留这五个词：**Component Version → Composition → Certification →
-Compiled Artifact → Deployment**。不引入额外的发布/署名/实验对象；需要时再裁决。
+流水线只保留四个词：**Component Version → Composition → Certification →
+Compiled Artifact**。部署/应用到工程是使用动作，不是新的认证对象；不引入额外的
+发布/署名/实验对象，需要时再裁决。
 
 ### 3.7 Assay 显示什么
 

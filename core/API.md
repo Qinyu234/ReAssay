@@ -20,8 +20,8 @@
 
 ### 1.1 约定
 
-- 所有 `/api/*` 只接受同源请求；写端点（POST）额外要求 `X-Reassay: 1`，缺了
-  返回 403。`OPTIONS` 不回应，避免把 CORS 预检变成攻击面。
+- 写端点（POST）要求同源且带 `X-Reassay: 1`，缺了返回 403；`OPTIONS` 不回应，
+  避免把 CORS 预检变成攻击面。GET 没有同源检查，只靠回环监听。
 - 请求体是 JSON；错误统一 `{"error":"…"}`，HTTP 状态码表达类别。
 - 读接口不取写锁；可能看到一组写的中途状态。这是已知边界，不是原子读。
 - SSE 长连接由 `Server.Close` 收尾；`?check=1` 时前端不连事件流。
@@ -40,9 +40,9 @@
 | POST | `/api/file` | 受控保存 | `{path,text(base64),base}` → `{seq,hash,stamp,changed}` |
 | GET | `/api/sync` | 补账基线状态 | `{baseline,time}` |
 | POST | `/api/sync` | 人工/IDE 改动补账 | 一条 `group` 的链记录 |
-| GET | `/api/events` | SSE 事件流 | `?after=`；只有 `actual` |
-| GET | `/api/setup` | 注册状态，不含密钥 | `{registered,profile,provider,key_set,key_hint,config_path}` |
-| GET | `/api/setup/providers` | 厂商目录 | `[{vendor,wire,base,env}]` |
+| GET | `/api/events` | SSE 事件流 | `?after=`；`source` 目前只有 `actual` |
+| GET | `/api/setup` | 注册状态，不含密钥 | `{registered,profile,provider:{…,key_hint},key_set,config_path}` |
+| GET | `/api/setup/providers` | 厂商目录 | `{providers:[{vendor,wire,base,env}]}` |
 | POST | `/api/setup/profile` | 本地注册/更新 profile | 与 `GET /api/setup` 同形状 |
 | POST | `/api/setup/provider` | 保存 BYOK | 状态 + `key_hint` |
 | POST | `/api/setup/check` | **格式**检查，不出网 | `{ok,mode:"format",checks[],note}` |
@@ -80,12 +80,13 @@ POST /api/sync
 ### 1.5 SSE
 
 ```
-event: actual
-data: {"seq":12,"kind":"fs.splice","paths":["a.txt"],"at":…}
+event: chain/record
+data: {"seq":12,"type":"chain/record","time":…,"data":{…record…},"source":"actual"}
 ```
 
 事件只表示「链上多了一条实际发生的记录」；模型的声称、用户的审批、系统的推导
-不混进这条流。界面按来源分栏显示。
+不混进这条流。界面按来源分栏显示。断流补不齐时发 `event: gap` 与
+`{"skipped":n}`，不静默跳号。
 
 ## 2 上下文推导服务
 
@@ -98,16 +99,17 @@ contextserver -root . -addr 127.0.0.1:8791 [-db <会话库>]
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/v1/health` | `{ok, root, chain, sessions}` |
-| GET | `/v1/context?session=&budget=` | 从会话、链、世界推导一轮 Context |
+| GET | `/v1/context?session=&budget=` | 从会话、链、世界推导一轮文本（derived prompt） |
 | POST | `/v1/exec` | 推导 → 问模型 → 执行工具 → 记回会话；循环 |
 | POST | `/v1/read` | 记一次读：`{session,path,via,call,lines,bytes}` |
 | GET | `/v1/reads?session=` | 该会话的读账 |
 
 除 `/v1/health` 外都要求 Bearer token。
 
-### 2.1 Context 的四段
+### 2.1 推导文本的四段
 
-顺序就是可信度：
+这里的「Context」是历史 API 名，返回的是给模型这一轮用的 **derived prompt 文本**，
+不是 Assay 的 Context（生效配置）。顺序就是可信度：
 
 1. **目标**：最近一条用户消息。
 2. **世界**：链头。
@@ -117,7 +119,7 @@ contextserver -root . -addr 127.0.0.1:8791 [-db <会话库>]
 裁剪顺序：先丢最老的读，再动目标。目标被截断时 `truncated:true`，丢掉的读条目
 数在 `dropped_reads` 里报出——悄悄丢，模型会以为自己看过。
 
-上下文里不出现模型没读过的文件正文；出现就等于替它做了一个它不知道自己做了的
+推导文本里不出现模型没读过的文件正文；出现就等于替它做了一个它不知道自己做了的
 观察。
 
 ### 2.2 `/v1/exec`
@@ -129,7 +131,7 @@ contextserver -root . -addr 127.0.0.1:8791 [-db <会话库>]
 - `prompt` 非空时先 append 一条 user 事件。
 - `provider` / `model` 缺省用启动参数。
 - `max_steps` 缺省 8，硬上限 32。
-- 每一步：推导 Context → `POST /v1/chat` → 无工具调用则结束；有则逐个执行，
+- 每一步：推导文本 → `POST /v1/chat` → 无工具调用则结束；有则逐个执行，
   结果拼回下一轮消息。
 - 返回 `{session,text,steps,stopped,records,reads,executions,usage,ms}`。
 - `stopped` 只有 `done` 与 `max_steps`；`max_steps` 不是静默截断。

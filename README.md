@@ -30,6 +30,15 @@
 改模型服务读 [core/MODELSERVER.md](core/MODELSERVER.md)，改接口读 [core/API.md](core/API.md)，
 改界面读 [core/UI.md](core/UI.md)。
 
+## 直接打开
+
+双击仓库根的 **`ReAssay.exe`**。首次启动会打开 `?setup=1` 的本地注册/BYOK 面板；
+注册后再双击，直接进入工作台。注意：世界根仍是启动目录，注册里填的 workspace
+还没有自动接管启动参数（`-root` 仍由命令行决定）。
+
+当前工作台能浏览真世界、看真链/真会话、保存走 `POST /api/file`；发消息、撤销、
+审批还没接到界面，界面会标 `未接线`，不放假按钮。
+
 ## 跑
 
 ```sh

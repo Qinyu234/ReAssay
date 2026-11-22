@@ -36,7 +36,7 @@
 2. **设计不写现状。** 「已实现 / 未实现」只在必要处用一行标出，不铺成状态矩阵；
    完整差距在 `go/README.md` 的「结构债」。
 3. **术语只在这里定一次。** 见 §4；改术语先改这里，再改文档和代码。
-4. **不保留第二份副本。** 旧文档里仍然有效的细节已经并进这八篇；其余进
+4. **不保留第二份副本。** 旧文档里仍然有效的细节已经并进这七篇；其余进
    `archive/`，不再维护。
 5. **链接必须能点开。** `go test ./gate` 会扫所有 Markdown 相对链接。
 
@@ -101,15 +101,15 @@
 | 会话 | session | append-only 的事件日志；四个操作 new/send/append/kill | 对话、聊天记录 |
 | 事件 | event | 会话里的一行 | 记录 |
 | 读凭据 | read receipt | 会话里记的 `{path,digest,via,call,lines,bytes}` | 读日志 |
-| 上下文 | Context | 某次会话/某轮生效的配置快照与推导结果 | 提示词 |
+| 上下文 | Context | Configuration 经选择/编译后在某一轮生效的环境；Assay 的对象 | 提示词 |
 | 配置 | Configuration | 持久的 Provider/Persona/Instructions/组件版本 | 设置（界面口语可用） |
 | Persona | Persona | 针对特定 Provider/Model 的提示词 + 工具组合预设 | 角色卡 |
-| Instructions | Instructions | 指令及注册；可执行指令必须在注册表里 | 提示词 |
+| Instructions | Instructions | Assay 的配置对象：规则、启用集与作用域；不是 17 种可执行指令的词表 | 提示词、指令表 |
 | Composition | Composition | 尚未认证的组件组合 | 配置包 |
 | Certified Component | Certified Component | 通过认证、允许正式注册的组件 | 已发布组件 |
 | Trace | Trace | 横穿三视图的运行过程记录 | 日志 |
 | Bench | Bench | 在历史/指定场景上重跑并比较配置 | 测试 |
-| 位置 | seat | modelserver 内部的并发位置；不出现在接口/链/会话 | 座位（口语可用）、槽位 |
+| 位置 | seat | modelserver 内部的并发位置；health 只暴露计数，不暴露会话映射 | 座位（口语可用）、槽位 |
 | 效果 | effect / `ext.effect` | 世界之外发生的状态变化，只记欠条 | 副作用 |
 | 世界外效果 | external effect | 同上 | 外部影响 |
 | 微服务 | microservice | 按状态主人切的独立进程 | micro server |

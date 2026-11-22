@@ -9,7 +9,9 @@
 
 ## 0 职责
 
-`modelserver` 是唯一出网、唯一持模型密钥的地方。它拥有：
+`modelserver` 的目标是唯一出网、唯一持模型密钥的地方。当前还有两个缺口：
+`cmd/msg` 仍自己调 `llm`；BYOK 的凭据由 `host` 的 setup store 持有。迁移完成
+之前，这句话只能当作目标，不是现状。它拥有：
 
 | 状态 | 存在哪 | 作用域 |
 |---|---|---|
@@ -70,9 +72,12 @@ modelserver -addr 127.0.0.1:8790 -seats 4 [-root ~/.reassay/modelserver]
 - `id` **必填**；没有就 400。
 - `provider` 可以是 `Vendors` 里的名字，也可以是 `http(s)://` 网关地址；后者按
   `openai-chat` + Bearer 发。
-- `system` 单独放，不混进 `messages`；四家 wire 都把它放在消息数组外面。
+- `system` 是 Canonical 的独立字段；编码时按 wire 放：`openai-chat` 放
+  `messages[0]`（role=system），Responses 放 `instructions`，Anthropic / Gemini
+  放顶层 `system`。
 - `temperature` 是指针：`null`/缺省表示不发送，0 是有效值。
-- `max_tokens` 的名称在 wire 层按厂商改写（见 §6）。
+- `max_tokens` 的字段名由 wire 决定；当前不做兼容厂商的字段重写。Anthropic 缺省
+  补 1024，因为它的 `max_tokens` 必填。
 
 ### 1.2 响应
 
@@ -132,14 +137,15 @@ Session 是只追加的事件日志。基础操作只有四个：
 | `new` | 创建 Session | `store.Resume` 首次创建 |
 | `send` | 把当前 Context 发给 Provider/Model | `contextserver` 的 `/v1/exec`；`cmd/msg` 仍自己发 |
 | `append` | 追加内容 | `store.Session.Append`，唯一写入口 |
-| `kill` | 终止 Session | 作为一条事件追加；没有单独端点 |
+| `kill` | 终止 Session | **未实现**：没有 kill 事件类型或端点；设计目标 |
 
 模型响应通过 `receive` 自动追加，不是第五个操作。工具、MCP 和其他执行结果也
 通过 `append` 写入。
 
 推论：
 
-1. SQL 里不能有 `UPDATE` / `DELETE`；加一条测试扫 `store.Queries()`，出现就红。
+1. `events` 表只增；`sessions` 的 `updated_at` 等元数据可以更新，但事件本身
+   没有 update / rewrite / delete。
 2. 「被击杀」是一条事件，杀的是执行，不是历史。
 3. 「运行中」从事件推（最后一个工具调用没有结果），不写死 `Running:false`。
 4. fork 只能是新 id，老会话一个字节不动。
@@ -149,8 +155,7 @@ Session 是只追加的事件日志。基础操作只有四个：
 | 类型 | 记什么 |
 |---|---|
 | `session` | 会话元数据（标题、创建） |
-| `message` | user / assistant 文本、usage、tool_calls |
-| `tool` | 工具调用结果、`fs_seq` / `fs_group` / `fs_atoms` |
+| `message` | user / assistant 文本、usage、tool_calls；工具结果也是 `message`，`role=tool` |
 | `todo` | 计划项 |
 | `notice` | 系统提示（中断记号、预算裁剪等） |
 | `read` | 读凭据 `{path, digest, via, call, lines, bytes}` |
@@ -162,12 +167,14 @@ Session 是只追加的事件日志。基础操作只有四个：
 ### 3.3 Session 与 Trace 的关系
 
 Session 记「模型看见了什么、说了什么、要求做什么」；链记「世界实际变成了什么」。
-两者只通过 `call_id` 连接。不要拿会话去推断世界，也不要拿链去重建 prompt。
+两者主要靠 `call_id` 连接；会话事件还带 `fs_seq` / `fs_group`，可直接指到链记录。
+不要拿会话去推断世界，也不要拿链去重建 prompt。
 
 ## 4 位置（seat）
 
-位置是模型服务内部的并发位置，用来表达厂商并发与上下文上限。它不出现任何
-接口、链记录、会话事件里；它不是 Session 的身份。
+位置是模型服务内部的并发位置，用来表达厂商并发与上下文上限。分配策略不对接
+公开；`/v1/health` 只暴露 `seats` / `in_use` 计数，不暴露哪个会话占哪个位置。
+它不是 Session 的身份，也不出现在链或会话事件里。
 
 ### 4.1 设计策略
 
@@ -207,33 +214,32 @@ BYOK 的端点、存储文件与安全边界见 [`API.md`](API.md) §4。
 
 ## 6 Provider 与 wire
 
-四种 wire，其余厂商是映射：
+四种 wire；当前 `Vendors` 只映射其中三种：
 
-| wire | 厂商 | 鉴权 | 工具形状 |
+| wire | 厂商 | 鉴权 | 工具 |
 |---|---|---|---|
-| `openai-chat` | openai、openrouter、deepseek、moonshot、kimi、qwen、自建网关 | `Authorization: Bearer` | `tools[].function` / `tool_calls` |
-| `openai-responses` | openai（新接口） | Bearer | `input` / `output` |
-| `anthropic` | anthropic | `x-api-key` + `anthropic-version` | `tool_use` / `tool_result` |
-| `gemini` | gemini | `x-goog-api-key` | `functionCall` / `functionResponse` |
+| `openai-chat` | openai、openrouter、deepseek、moonshot、kimi、qwen、自建网关 | `Authorization: Bearer` | 已实现：`tools[].function` / `tool_calls` |
+| `anthropic` | anthropic | `x-api-key` + `anthropic-version` | **未实现**：带 tools 会直接拒绝 |
+| `gemini` | gemini | `x-goog-api-key` | **未实现**：带 tools 会直接拒绝 |
+| `openai-responses` | 无厂商映射（代码支持编解码） | Bearer | **未实现**：带 tools 会直接拒绝 |
 
-已知差异（完整研究在 `archive/core-2026-11-22/WIRE-SPEC.md`，只作史料）：
+已落地的差异处理：
 
-| 差异 | 处理 |
+| 差异 | 当前处理 |
 |---|---|
-| OpenAI 弃用 `max_tokens`，兼容厂商只认它 | wire 层按厂商改写字段名 |
-| Anthropic `max_tokens` 必填 | 缺省时补一个安全值，不把 0 发出去 |
-| 思考开关/强度三家三种写法 | 只在对应 wire 编码；不支持的厂商不发送 |
-| DeepSeek 思考内容必须回传 | 按该 wire 的要求保留 reasoning 字段 |
-| Anthropic 思考与 `temperature` / `max_tokens` 冲突 | 编码时按厂商规则裁剪，不静默发非法组合 |
-| 停止原因词表不一致 | 归一到 canonical 的 `stop` 值 |
-| 安全拒绝是回答还是错误 | 保留原文，归一到「模型拒绝」这一类，不冒充网络错误 |
-| 缓存命中字段不同 | 换算成 `cache_read` / `cache_write`；`input` 统一为「不含缓存」 |
-| 流式形状四种 | 统一成 `delta` / `done` / `error` 三型；不完整流靠「没收到终止事件」判定 |
-| 模型名可能被厂商改写 | 响应里的 `model` 原样返回，不拿请求值覆盖 |
+| system 的位置 | `openai-chat` 放 `messages[0]`；Responses 放 `instructions`；Anthropic / Gemini 放顶层 |
+| 输出上限字段 | `openai-chat` 用 `max_tokens`；Responses 用 `max_output_tokens`；Anthropic `max_tokens` 必填（缺省 1024）；Gemini 用 `generationConfig.maxOutputTokens` |
+| 鉴权头 | 三种：Bearer、`x-api-key` + 版本头、`x-goog-api-key` |
+| 用量字段 | 换算成 `input`（不含缓存）/ `cache_read` / `cache_write` / `output` |
+| 流式形状 | 统一成 `delta` / `done` / `error` 三型；不完整流靠「没收到终止事件」判定 |
+| 模型名被改写 | 响应里的 `model` 原样返回，不拿请求值覆盖 |
 
-**违反规格即拒绝**：不认识的 wire、缺必填字段、非法组合，在编码层报错，不降级
-成「大概能发」。差异必须进记录：响应里保留厂商返回的 `model`、usage 与停止
-原因，便于事后核对。
+**尚未实现**（不要照文档假设已有）：思考内容/强度的统一、停止原因归一、安全拒绝
+分类、`max_tokens` 的兼容厂商重写、非 OpenAI 形状的工具调用。这些差异仍留在
+`../archive/core-2026-11-22/WIRE-SPEC.md` 的研究里，实现前只能当待办。
+
+**违反规格即拒绝**：不认识的 wire、带 tools 的非 OpenAI wire、缺必填字段，在
+编码层报错，不降级成「大概能发」。
 
 ## 7 边界与未完成
 
@@ -250,3 +256,4 @@ BYOK 的端点、存储文件与安全边界见 [`API.md`](API.md) §4。
 
 这些是「设计 vs 实现」的差距，不是本文的规范。修的时候按
 [`FILESYSTEM.md`](FILESYSTEM.md) 的门的顺序来：先让写路径唯一，再拆进程。
+

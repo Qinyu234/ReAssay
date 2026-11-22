@@ -112,8 +112,8 @@ git push origin main
 | 字段 | 值 |
 |---|---|
 | `resource` | `git` |
-| `identity` | 变化后的 HEAD（没有 HEAD 时用命令） |
-| `before` / `after` | 旧/新 HEAD + 脏状态摘要 |
+| `identity` | 变化后的 HEAD；没有则用旧 HEAD；都没有则 `index/worktree` |
+| `before` / `after` | 旧/新 **HEAD**（只有 HEAD，不含脏状态） |
 | `compensation` | `git -C <cwd> reset --hard <旧 HEAD>`，或 `update-ref -d HEAD` |
 | `why` | 工作区原本是脏的时，明确警告 `reset --hard` 会冲掉未提交改动 |
 
@@ -131,8 +131,9 @@ git push origin main
 ### 3.4 观测的边界
 
 - 只观察 `HEAD` 与脏状态；reflog、stash、远端分支、submodule 的内部状态不观察。
-- 没有仓库时 `git status` 失败，观察记为 invalid；这时跑 `git init` 只会看到
-  「之前 invalid、之后 valid」，能记一条创建型效果，但 `before` 是空的。
+- 没有仓库时 `git status` 失败，观察记为 invalid；这时跑 `git init`，因为
+  `before`/`after` 都要 valid 才比较，**不会记效果**。这是已知边界，不是「创建型
+  效果」。
 - 观察命令失败不阻断用户命令；但「效果可能发生了却没记上」这件事不会被伪装成
   成功。
 
