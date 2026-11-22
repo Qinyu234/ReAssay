@@ -32,6 +32,8 @@ type Report struct {
 	Title   string
 	Steps   int
 	Records int
+	// Ops 是这次会话在链上用到的指令种类（按首次出现排序）。词表覆盖不靠猜。
+	Ops     []world.Kind
 	Elapsed time.Duration
 }
 
@@ -155,6 +157,16 @@ func Run(ctx context.Context, dir string, out io.Writer) (Report, error) {
 		return report, fmt.Errorf("%s: 读链：%w", plan.ID, err)
 	}
 	report.Records = len(records)
+	seen := make(map[world.Kind]bool)
+	for _, record := range records {
+		for _, pair := range record.Pairs {
+			kind := pair.Forward.Kind
+			if !seen[kind] {
+				seen[kind] = true
+				report.Ops = append(report.Ops, kind)
+			}
+		}
+	}
 	if err := checkChain(plan, records, calls); err != nil {
 		return report, err
 	}

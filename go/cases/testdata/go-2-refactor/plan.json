@@ -2,7 +2,7 @@
   "id": "go-2-refactor",
   "lang": "go",
   "title": "跨文件重命名导出类型：greet 包从绿到绿",
-  "task": "greet 包现在是绿的。把导出的类型 Greeter 改名为 Speaker，所有使用点（含测试）都要跟着改；改完再跑 go test ./... 确认仍然全绿。",
+  "task": "greet 包现在是绿的。把导出的类型 Greeter 改名为 Speaker，所有使用点（含测试）都要跟着改；改完把 NOTES.md 归到 docs/（再留一份副本），最后跑 go test ./... 确认仍然全绿。",
   "steps": [
     { "tool": "bash", "command": "go test ./...", "want_exit": 0 },
     { "tool": "bash", "command": "grep -n Greeter", "want_exit": 0 },
@@ -10,6 +10,9 @@
     { "tool": "bash", "command": "sed -i 's/Greeter/Speaker/g' welcome.go", "want_exit": 0 },
     { "tool": "bash", "command": "sed -i 's/Greeter/Speaker/g' greet_test.go", "want_exit": 0 },
     { "tool": "bash", "command": "grep -n Speaker", "want_exit": 0 },
+    { "tool": "bash", "command": "mkdir docs", "want_exit": 0 },
+    { "tool": "bash", "command": "mv NOTES.md docs/NOTES.md", "want_exit": 0 },
+    { "tool": "bash", "command": "cp docs/NOTES.md docs/COPY.md", "want_exit": 0 },
     { "tool": "bash", "command": "go test ./...", "want_exit": 0 }
   ],
   "gate": { "command": "go test ./...", "before": 0, "after": 0 }

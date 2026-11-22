@@ -17,13 +17,14 @@ import (
 )
 
 type outcome struct {
-	ID      string `json:"id"`
-	Lang    string `json:"lang"`
-	Title   string `json:"title"`
-	OK      bool   `json:"ok"`
-	Records int    `json:"records,omitempty"`
-	Elapsed int64  `json:"elapsed_ms"`
-	Error   string `json:"error,omitempty"`
+	ID      string   `json:"id"`
+	Lang    string   `json:"lang"`
+	Title   string   `json:"title"`
+	OK      bool     `json:"ok"`
+	Records int      `json:"records,omitempty"`
+	Ops     []string `json:"ops,omitempty"`
+	Elapsed int64    `json:"elapsed_ms"`
+	Error   string   `json:"error,omitempty"`
 }
 
 func main() {
@@ -53,6 +54,9 @@ func main() {
 			ID: plan.ID, Lang: plan.Lang, Title: plan.Title,
 			OK: runErr == nil, Records: report.Records,
 			Elapsed: time.Since(started).Milliseconds(),
+		}
+		for _, kind := range report.Ops {
+			item.Ops = append(item.Ops, string(kind))
 		}
 		if runErr != nil {
 			item.Error = runErr.Error()
