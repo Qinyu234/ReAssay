@@ -39,6 +39,18 @@
 | 权限 | `go/auth` 零生产引用 | 审批往返（P0-4）；没有它 `/api/approve` 只能是摆设 |
 
 一句话：界面现在是**仪表盘**，还不是**控制台**。差的是 M1.2（undo 端点）+ M3（ask/审批/diff/claims）+ M4（会话四命令）+ M5 + M6/M7 + M8，其中 M3 决定它能不能「发起」而不只是「回看」。
+## 1.6 记录与逆元的边界（实测，不是设计意图）
+
+| 问题 | 结论 | 证据 |
+|---|---|---|
+| 每次写都记吗 | 世界内、非点路径、经本运行时执行的写：都记。工具 `write`、`echo >`、`mkdir`、`mv`、`rm`、`sed -i`、`gofmt -w` 各一条；外部程序写了一半点再失败也记 | `go test ./fsman -run 'TestWritesAreRecorded|TestExternal|TestRefused'` |
+| 读会记吗 | 不记。`cat`/`grep`/`ls`/`go version` 一条都没有 | `TestReadsLeaveNoRecord` |
+| 点路径与世界外 | 不记，也拦不住（`go env -w`、缓存、用户目录） | README「外部程序」段已有 |
+| 权限位与 mtime | 不记、不还原：写回固定 `0644`，时间戳由文件系统重给 | `world.WriteBytes` |
+| 大工程 | 世界超过 **5000** 个文件时，外部程序**直接拒绝执行**（不跑、不记，说明原因） | `bash/external.go` `maxExternalFiles` |
+| 外部程序中途失败 | 已落盘的改动照样进链——失败不等于没发生 | `TestExternalProgramFailureStillRecords` |
+| 撤销 | 文件内容与路径逐字节回种子；目录也回（`mkdir` 的逆元会删目录）；12 格里每格都验过 | `go run ./cmd/cases` |
+| 链被改过 | 拒绝记账，并明说「这次改动没有记入指令链」，不往可疑的链上追加 | `stateTamperedError` / `linkTamperedError` |
 ## 2 要你裁的
 
 按"不定就卡住"排序。每条给了建议——同意的话回一句"都按建议"就行。
