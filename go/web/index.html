@@ -15,74 +15,77 @@
   <header class="shell-top">
     <span class="brand" title="ReAssay">RA</span>
 
-    <div class="top-item workspace" title="工作区根">
-      <span class="top-label">工作区</span>
-      <span class="top-value" id="ws-root">—</span>
+    <div class="slot" data-object-slot="workspace" title="Workspace：选中后 Edit 左栏显示文件树">
+      <span class="slot-label">Workspace</span>
+      <select class="slot-select" id="slot-workspace" aria-label="Workspace">
+        <option value="">未选择 Workspace</option>
+      </select>
+      <button class="slot-add" type="button" data-slot-add="workspace" aria-label="新建 Workspace" title="新建 Workspace">+</button>
     </div>
 
-    <div class="top-item project" title="项目名接口尚未提供">
-      <span class="top-label">项目</span>
-      <span class="top-value" id="project">—</span>
+    <div class="slot" data-object-slot="project" title="Project：选中后 Brief 左栏可标记 Project">
+      <span class="slot-label">Project</span>
+      <select class="slot-select" id="slot-project" aria-label="Project">
+        <option value="">未选择 Project</option>
+      </select>
+      <button class="slot-add" type="button" data-slot-add="project" aria-label="新建 Project" title="新建 Project">+</button>
     </div>
 
-    <div class="top-item chain" title="链头：seq 与记录摘要的前 8 位">
-      <span class="top-label">链头</span>
-      <span class="top-value" id="chain-head">—</span>
-      <span class="top-value" id="chain-hash">—</span>
+    <div class="slot" data-object-slot="experiment" title="Experiment：选中后 Assay 显示实验 chip">
+      <span class="slot-label">Experiment</span>
+      <select class="slot-select" id="slot-experiment" aria-label="Experiment">
+        <option value="">未选择 Experiment</option>
+      </select>
+      <button class="slot-add" type="button" data-slot-add="experiment" aria-label="新建 Experiment" title="新建 Experiment">+</button>
     </div>
-
-    <span class="stream" id="stream" title="事件流：/api/events">
-      <span class="dot"></span><span class="stream-word">SSE</span>
-    </span>
-
-    <span class="pending" id="pending" hidden>
-      <span class="dot"></span><span class="pending-word">未入链</span>
-    </span>
-
-    <button class="top-btn" id="backfill" type="button"
-            title="把人工/IDE 的改动补进指令链：与上次补账的基准比较，有差别就写一条链记录。">
-      <span id="backfill-word">补账</span>
-    </button>
 
     <span class="top-spacer"></span>
 
-    <button class="top-btn" id="search" type="button" aria-disabled="true" tabindex="0"
-            data-unwired="需要搜索接口" data-text-disabled
-            title="需要搜索接口">
-      <span>搜索</span><kbd>Ctrl K</kbd><span class="unwired">未接线</span>
-    </button>
-    <button class="top-btn" id="palette" type="button" aria-disabled="true" tabindex="0"
-            data-unwired="需要命令接口" data-text-disabled
-            title="需要命令接口">
-      <span>命令</span><kbd>Ctrl ⇧ P</kbd><span class="unwired">未接线</span>
-    </button>
-
-    <button class="top-btn" id="setup-open" type="button" title="本地注册、BYOK 与接口清单">
-      <span>设置</span>
-    </button>
-
-    <div class="seg density" role="group" aria-label="密度">
-      <button type="button" data-density="comfortable" aria-pressed="false" title="正文 15 / 等宽 12 / 行高 26 / 间距 16">舒适</button>
-      <button type="button" data-density="default" aria-pressed="true" title="正文 14 / 等宽 11 / 行高 24 / 间距 12">默认</button>
-      <button type="button" data-density="compact" aria-pressed="false" title="正文 13 / 等宽 11 / 行高 20 / 间距 6">紧凑</button>
-    </div>
-
-    <nav class="seg modes" role="tablist" aria-label="模式">
-      <button type="button" data-mode="edit" role="tab" aria-selected="true">edit</button>
-      <button type="button" data-mode="brief" role="tab" aria-selected="false">brief</button>
-      <button type="button" data-mode="assay" role="tab" aria-selected="false">assay</button>
+    <nav class="modes" role="tablist" aria-label="视图">
+      <button type="button" data-mode="edit" role="tab" aria-selected="true">Edit</button>
+      <button type="button" data-mode="brief" role="tab" aria-selected="false">Brief</button>
+      <button type="button" data-mode="assay" role="tab" aria-selected="false">Assay</button>
     </nav>
+
+    <button class="top-btn" id="setup-open" type="button" title="设置：本地注册、BYOK、界面密度">设置</button>
+
+    <details class="status-menu" id="status-menu">
+      <summary id="status-summary" title="状态">
+        <span class="dot" id="status-dot"></span>
+        <span class="status-word" id="status-word">离线</span>
+      </summary>
+      <div class="status-pop">
+        <div class="status-row">
+          <span class="status-label">链头</span>
+          <span class="status-value mono" id="chain-head" data-num data-source="workspace">#0</span>
+        </div>
+        <div class="status-row">
+          <span class="status-label">哈希</span>
+          <span class="status-value mono" id="chain-hash">—</span>
+        </div>
+        <div class="status-row">
+          <span class="status-label">事件流</span>
+          <span class="status-value" id="stream-word">离线</span>
+        </div>
+        <div class="status-row">
+          <span class="status-label">未入账</span>
+          <span class="status-value" id="pending-word">否</span>
+        </div>
+        <button class="status-action" id="backfill" type="button" title="把人工/IDE 的改动补进指令链：与上次补账的基准比较，有差别就写一条链记录。">补账</button>
+      </div>
+    </details>
   </header>
 
   <main class="views" id="views">
-    <section class="app" id="view-edit" data-mode="edit" aria-label="edit"></section>
-    <section class="app" id="view-brief" data-mode="brief" aria-label="brief" hidden></section>
-    <section class="app" id="view-assay" data-mode="assay" aria-label="assay" hidden></section>
+    <section class="app" id="view-edit" data-mode="edit" aria-label="Edit"></section>
+    <section class="app" id="view-brief" data-mode="brief" aria-label="Brief" hidden></section>
+    <section class="app" id="view-assay" data-mode="assay" aria-label="Assay" hidden></section>
   </main>
+
   <div class="setup-scrim" id="setup-panel" hidden>
     <section class="setup-card" role="dialog" aria-modal="true" aria-labelledby="setup-title">
       <header class="setup-head">
-        <h2 id="setup-title">开始：本地注册与 BYOK</h2>
+        <h2 id="setup-title">设置</h2>
         <button class="setup-close" id="setup-close" type="button" title="关闭">关闭</button>
       </header>
       <div class="setup-body" id="setup-body"></div>

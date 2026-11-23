@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -24,7 +25,7 @@ func writeOp(path string, prior, next []byte) world.Op {
 	return world.Op{Kind: world.KindRedirect, Path: path, Content: next}
 }
 
-func (m *Manager) Write(path, content, call string) Reply {
+func (m *Manager) Write(ctx context.Context, path, content, call string) Reply {
 	start := time.Now()
 	bytes := []byte(content)
 
@@ -33,26 +34,28 @@ func (m *Manager) Write(path, content, call string) Reply {
 
 	m.rw.Lock()
 	group := world.NewGroup()
-	err := m.chain.Begin("write " + path)
-	began := err == nil
 	var record world.Record
-	changed := false
-	if err == nil {
+	err := m.chain.WithWriteLock(func() error {
+		if beginErr := m.chain.Begin("write " + path); beginErr != nil {
+			return beginErr
+		}
 		prior, readErr := m.world.ReadBytes(path)
 		if readErr != nil {
 			prior = nil
 		}
 		op := writeOp(path, prior, bytes)
-		var pair world.Pair
-		pair, err = applyOp(m.world, op)
-		changed = err == nil
-		if err == nil {
-			record, err = m.appendRecord("write "+path, call, group, 1, []world.Pair{pair})
+		pair, applyErr := applyOp(m.world, op)
+		if applyErr != nil {
+			m.chain.End()
+			return applyErr
 		}
-	}
-	if began && (err == nil || !changed) {
-		m.chain.End()
-	}
+		var appendErr error
+		record, appendErr = m.appendRecord(ctx, "write "+path, call, group, 1, []world.Pair{pair})
+		if appendErr != nil {
+			return appendErr
+		}
+		return m.chain.End()
+	})
 	m.rw.Unlock()
 	m.finishWrite()
 
@@ -70,7 +73,7 @@ func (m *Manager) Write(path, content, call string) Reply {
 	}
 }
 
-func (m *Manager) Edit(path, old, new, call string) Reply {
+func (m *Manager) Edit(ctx context.Context, path, old, new, call string) Reply {
 	start := time.Now()
 	if old == "" {
 		return Reply{Err: fmt.Errorf("edit: old is empty"), Exit: 1, Wall: time.Since(start)}
@@ -80,37 +83,37 @@ func (m *Manager) Edit(path, old, new, call string) Reply {
 	m.waitWrite(ticket)
 
 	m.rw.Lock()
-	current, err := m.world.Read(path)
-	if err == nil {
+	group := world.NewGroup()
+	var record world.Record
+	err := m.chain.WithWriteLock(func() error {
+		current, readErr := m.world.Read(path)
+		if readErr != nil {
+			return readErr
+		}
 		count := strings.Count(current, old)
 		switch {
 		case count == 0:
-			err = fmt.Errorf("edit: old text not found in %s", path)
+			return fmt.Errorf("edit: old text not found in %s", path)
 		case count > 1:
-			err = fmt.Errorf("edit: old text occurs %d times in %s; make it unique", count, path)
+			return fmt.Errorf("edit: old text occurs %d times in %s; make it unique", count, path)
 		}
-	}
-	group := world.NewGroup()
-	var record world.Record
-	changed := false
-	began := false
-	if err == nil {
-		err = m.chain.Begin("edit " + path)
-		began = err == nil
-	}
-	if err == nil {
+		if beginErr := m.chain.Begin("edit " + path); beginErr != nil {
+			return beginErr
+		}
 		next := []byte(strings.Replace(current, old, new, 1))
 		op := writeOp(path, []byte(current), next)
-		var pair world.Pair
-		pair, err = applyOp(m.world, op)
-		changed = err == nil
-		if err == nil {
-			record, err = m.appendRecord("edit "+path, call, group, 1, []world.Pair{pair})
+		pair, applyErr := applyOp(m.world, op)
+		if applyErr != nil {
+			m.chain.End()
+			return applyErr
 		}
-	}
-	if began && (err == nil || !changed) {
-		m.chain.End()
-	}
+		var appendErr error
+		record, appendErr = m.appendRecord(ctx, "edit "+path, call, group, 1, []world.Pair{pair})
+		if appendErr != nil {
+			return appendErr
+		}
+		return m.chain.End()
+	})
 	m.rw.Unlock()
 	m.finishWrite()
 

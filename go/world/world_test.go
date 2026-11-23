@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 )
 
 func tempWorld(t *testing.T) *World {
@@ -36,6 +38,71 @@ func TestReadWriteRoundTrip(t *testing.T) {
 	}
 	if want := []string{"a/b.txt"}; !reflect.DeepEqual(files, want) {
 		t.Fatalf("list = %v, want %v", files, want)
+	}
+}
+
+func TestWriteBytesAtomicallyReplaces(t *testing.T) {
+	w := tempWorld(t)
+	first := strings.Repeat("A", 128*1024)
+	second := strings.Repeat("B", 128*1024)
+	if err := w.WriteBytes("big.txt", []byte(first)); err != nil {
+		t.Fatal(err)
+	}
+
+	errs := make(chan error, 1)
+	go func() {
+		for round := 0; round < 60; round++ {
+			content := first
+			if round%2 == 1 {
+				content = second
+			}
+			if err := w.WriteBytes("big.txt", []byte(content)); err != nil {
+				errs <- err
+				return
+			}
+		}
+		errs <- nil
+	}()
+
+	for {
+		select {
+		case err := <-errs:
+			if err != nil {
+				t.Fatal(err)
+			}
+			var final []byte
+			for attempt := 0; attempt < 20; attempt++ {
+				final, err = w.ReadBytes("big.txt")
+				if err == nil {
+					break
+				}
+				time.Sleep(2 * time.Millisecond)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(final) != second {
+				t.Fatalf("最后一次写入后内容长度 %d，期望完整的新内容", len(final))
+			}
+			leftovers, err := filepath.Glob(filepath.Join(w.Root(), ".reassay-write-*"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(leftovers) != 0 {
+				t.Fatalf("写完后留下临时文件：%v", leftovers)
+			}
+			return
+		default:
+		}
+		content, err := w.ReadBytes("big.txt")
+		if err != nil {
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		if string(content) != first && string(content) != second {
+			t.Fatalf("读到撕裂内容：长度 %d", len(content))
+		}
+		time.Sleep(200 * time.Microsecond)
 	}
 }
 
@@ -245,8 +312,50 @@ func TestMvRefusesExistingTarget(t *testing.T) {
 	if err := w.WriteBytes("b.txt", []byte("b")); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Rename("a.txt", "b.txt"); err == nil {
-		t.Fatal("mv onto existing target succeeded")
+	if err := w.Rename("a.txt", "b.txt"); !errors.Is(err, ErrRenameTargetExists) {
+		t.Fatalf("mv onto existing target = %v, want ErrRenameTargetExists", err)
+	}
+}
+
+func TestMvRefusesDirectoryTarget(t *testing.T) {
+	w := tempWorld(t)
+	if err := w.WriteBytes("a.txt", []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.CreateDir("d"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Rename("a.txt", "d"); !errors.Is(err, ErrRenameTargetExists) {
+		t.Fatalf("mv onto directory = %v, want ErrRenameTargetExists", err)
+	}
+	if got, err := w.Read("a.txt"); err != nil || got != "a" {
+		t.Fatalf("source after failed mv = %q, %v", got, err)
+	}
+}
+
+func TestRenameChangesOnlyCase(t *testing.T) {
+	w := tempWorld(t)
+	if err := w.WriteBytes("a.txt", []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Rename("a.txt", "A.TXT"); err != nil {
+		t.Fatalf("case-only rename: %v", err)
+	}
+	if got, err := w.Read("A.TXT"); err != nil || got != "hello" {
+		t.Fatalf("Read(A.TXT) = %q, %v", got, err)
+	}
+	entries, err := os.ReadDir(w.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), ".") {
+			names = append(names, entry.Name())
+		}
+	}
+	if !reflect.DeepEqual(names, []string{"A.TXT"}) {
+		t.Fatalf("root entries = %v, want [A.TXT]", names)
 	}
 }
 

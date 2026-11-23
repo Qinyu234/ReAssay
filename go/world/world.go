@@ -7,9 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 const StateDir = ".reassay"
@@ -116,6 +118,29 @@ func (w *World) resolveUnderExistingParent(relative string) (string, error) {
 	return w.resolve(relative, false)
 }
 
+func (w *World) resolveRenameTarget(relative string) (string, error) {
+	if relative == "" || filepath.IsAbs(relative) || hasVolume(relative) ||
+		strings.HasPrefix(relative, "/") || strings.HasPrefix(relative, `\`) {
+		return "", ErrInvalidPath
+	}
+	parent, name := "", relative
+	if at := strings.LastIndex(relative, "/"); at >= 0 {
+		parent, name = relative[:at], relative[at+1:]
+	}
+	if !validSegment(name) {
+		return "", ErrInvalidPath
+	}
+	dir := w.root
+	if parent != "" {
+		resolved, err := w.resolve(parent, false)
+		if err != nil {
+			return "", err
+		}
+		dir = resolved
+	}
+	return filepath.Join(dir, name), nil
+}
+
 func (w *World) Unhide(relative string) error {
 	defer w.invalidateNames()
 	target, err := w.resolveUnderExistingParent(relative)
@@ -177,7 +202,62 @@ func (w *World) WriteBytes(relative string, content []byte) error {
 	if err := w.clearHiddenMarker(relative); err != nil {
 		return err
 	}
-	return os.WriteFile(path, content, 0o644)
+	return writeAtomically(path, content)
+}
+
+func writeAtomically(path string, content []byte) (err error) {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".reassay-write-*")
+	if err != nil {
+		return err
+	}
+	name := temp.Name()
+	defer func() {
+		if err != nil {
+			temp.Close()
+			os.Remove(name)
+		}
+	}()
+	if _, err = temp.Write(content); err != nil {
+		return err
+	}
+	if err = temp.Sync(); err != nil {
+		return err
+	}
+	if err = temp.Close(); err != nil {
+		return err
+	}
+	if err = os.Chmod(name, 0o644); err != nil {
+		return err
+	}
+	if err = replaceFile(name, path); err != nil {
+		return err
+	}
+	if dir, dirErr := os.Open(filepath.Dir(path)); dirErr == nil {
+		dir.Sync()
+		dir.Close()
+	}
+	return nil
+}
+
+func replaceFile(source, target string) error {
+	err := os.Rename(source, target)
+	if err == nil || runtime.GOOS != "windows" || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	if info, statErr := os.Stat(target); statErr == nil && info.Mode().Perm()&0o200 == 0 {
+		return err
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		time.Sleep(2 * time.Millisecond)
+		if err = os.Rename(source, target); err == nil {
+			return nil
+		}
+		if !errors.Is(err, fs.ErrPermission) {
+			return err
+		}
+	}
+	return err
 }
 
 func (w *World) Remove(relative string) error {
@@ -198,18 +278,30 @@ func (w *World) Rename(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	to, err := w.resolveUnderExistingParent(dst)
-	if err != nil {
-		return err
-	}
 	if err := checkRegular(from); err != nil {
 		return err
 	}
-	if _, err := os.Lstat(to); err == nil {
-		return errors.New("move destination already present")
-	}
-	if err := w.clearHiddenMarker(dst); err != nil {
+	to, err := w.resolveRenameTarget(dst)
+	if err != nil {
 		return err
+	}
+	sameEntry := false
+	if toInfo, lstatErr := os.Lstat(to); lstatErr == nil {
+		fromInfo, statErr := os.Lstat(from)
+		if statErr != nil {
+			return statErr
+		}
+		if !os.SameFile(fromInfo, toInfo) {
+			return ErrRenameTargetExists
+		}
+		sameEntry = true
+	} else if !errors.Is(lstatErr, fs.ErrNotExist) {
+		return lstatErr
+	}
+	if !sameEntry {
+		if err := w.clearHiddenMarker(dst); err != nil {
+			return err
+		}
 	}
 	return os.Rename(from, to)
 }

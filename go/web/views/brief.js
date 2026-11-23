@@ -228,6 +228,24 @@ export function mount(root, ctx) {
   let chainToken = 0;
   let chainTimer = 0;
 
+  let actionBusy = "";
+  let actionError = null;
+  let actionNotice = null;
+  let actionNoticeTimer = 0;
+  let actionOfferNew = false;
+  let focusComposerAfterSelect = false;
+
+  let configurations = [];
+  let configurationsLoading = true;
+  let configurationsError = null;
+  let configurationsLoaded = false;
+  let composerSessionID = "";
+  let composerSelection = null;
+  let composerTouched = false;
+  let composerBusy = false;
+  let composerError = null;
+  let composerNotice = "";
+
   const cache = new Map();
 
   
@@ -260,33 +278,73 @@ export function mount(root, ctx) {
     el("p", { class: "empty" }, "选择会话"),
   );
   const streamViewport = el("div", { class: "brief-streams" }, emptyPane);
-  const ask = el("input", {
-    class: "brief-ask",
-    type: "text",
-    placeholder: "未接线",
-    disabled: true,
-    "aria-disabled": "true",
-    "data-unwired": "需要 POST /api/ask",
-    "data-text-disabled": "",
-    title: "需要 POST /api/ask",
+
+  const composerInput = el("textarea", {
+    class: "composer-input",
+    rows: "3",
+    placeholder: "输入消息，Ctrl+Enter 发送",
+    "aria-label": "消息内容",
+    spellcheck: "false",
   });
+  const composerConfig = el("select", {
+    class: "composer-config",
+    "aria-label": "配置",
+  });
+  const composerSend = el(
+    "button",
+    {
+      class: "text-btn composer-send",
+      type: "submit",
+      "data-primary": true,
+      "aria-label": "发送消息",
+    },
+    "发送",
+  );
+  const composerHint = el("div", { class: "composer-hint" }, "");
+  const composerStatus = el("div", {
+    class: "composer-status",
+    role: "status",
+    "aria-live": "polite",
+  });
+  const composerForm = el(
+    "form",
+    { class: "composer", "aria-label": "发送消息" },
+    composerInput,
+    el("div", { class: "composer-bar" }, composerConfig, composerSend),
+    el("div", { class: "composer-meta" }, composerHint, composerStatus),
+  );
+
+  composerForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    sendPrompt();
+  });
+  composerInput.addEventListener("input", () => syncComposer());
+  composerInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    sendPrompt();
+  });
+  composerConfig.addEventListener("change", () => selectComposerConfiguration());
+
   const center = el(
     "section",
     { class: "pane center brief-center", "data-panel": "center" },
     el(
       "div",
       { class: "pane-head brief-center-head" },
-      el("span", { class: "pane-title" }, "消息流"),
+      el("span", { class: "pane-title" }, "会话日志"),
       streamTitle,
       streamCount,
     ),
     streamViewport,
-    el("div", { class: "brief-askbar" }, ask),
+    composerForm,
   );
 
   
 
   const inspectorSub = el("span", { class: "pane-sub" }, "—");
+  const actionBar = el("div", { class: "brief-actions" });
+  const actionStatus = el("div", { class: "brief-action-status" });
   const inspectorScroll = el("div", { class: "inspector-scroll" });
   const right = el(
     "aside",
@@ -297,6 +355,8 @@ export function mount(root, ctx) {
       el("span", { class: "pane-title" }, "检查器"),
       inspectorSub,
     ),
+    actionBar,
+    actionStatus,
     inspectorScroll,
   );
 
@@ -335,6 +395,727 @@ export function mount(root, ctx) {
         row.removeAttribute("aria-current");
       }
     }
+  }
+
+  function numberValue(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+  }
+
+  function formatCount(value) {
+    return String(Math.max(0, Math.round(value)));
+  }
+
+  function sessionKilled(entry) {
+    return Boolean(
+      entry &&
+        entry.data &&
+        (entry.data.events || []).some((event) => event && event.type === "kill"),
+    );
+  }
+
+  function sessionKindLabel(kind) {
+    if (kind === "root") return "主会话";
+    if (kind === "subagent") return "子代理";
+    return kind || "—";
+  }
+
+  function aggregateUsage(events) {
+    const usage = {
+      input: 0,
+      cached: 0,
+      cacheWrite: 0,
+      output: 0,
+      reasoning: 0,
+      cost: 0,
+      ms: 0,
+      ttft: 0,
+      priceVersion: "",
+      priced: null,
+    };
+    for (const event of events || []) {
+      if (!event) continue;
+      const assistant = event.type === "message" && event.role === "assistant";
+      const compact = event.type === "compact";
+      if (!assistant && !compact) continue;
+      usage.input += numberValue(event.input);
+      usage.cached += numberValue(event.cached);
+      usage.cacheWrite += numberValue(event.cache_write);
+      usage.output += numberValue(event.output);
+      usage.reasoning += numberValue(event.reasoning);
+      usage.cost += numberValue(event.cost_usd);
+      usage.ms += numberValue(event.ms);
+      usage.ttft += numberValue(event.ttft_ms);
+      if (event.price_version) usage.priceVersion = String(event.price_version);
+      const tokens =
+        numberValue(event.input) +
+        numberValue(event.cached) +
+        numberValue(event.cache_write) +
+        numberValue(event.output);
+      if (tokens > 0) {
+        if (event.priced === false) usage.priced = false;
+        else if (event.priced === true && usage.priced !== false) usage.priced = true;
+      }
+    }
+    return usage;
+  }
+
+  function usageMetric(label, value, source) {
+    const valueNode = el("span", { class: "metric-value" }, value);
+    if (source) markNumber(valueNode, source);
+    return el(
+      "div",
+      { class: "metric-row" },
+      el("span", { class: "metric-label" }, label),
+      valueNode,
+    );
+  }
+
+  function renderUsageCard(events) {
+    const usage = aggregateUsage(events);
+    const total = usage.input + usage.cached + usage.cacheWrite + usage.output;
+    const priced =
+      usage.priced === null
+        ? usage.cost > 0 || Boolean(usage.priceVersion)
+        : usage.priced;
+    const generated =
+      usage.ms > usage.ttft && usage.ttft > 0
+        ? usage.output / ((usage.ms - usage.ttft) / 1000)
+        : null;
+    const overall = usage.ms > 0 ? usage.output / (usage.ms / 1000) : null;
+    const rate = (value) =>
+      value == null || !Number.isFinite(value) ? "—" : value.toFixed(1);
+
+    return el(
+      "section",
+      { class: "card overview-card usage-card" },
+      el(
+        "div",
+        { class: "card-head" },
+        el("span", {}, "Token / 成本"),
+        el(
+          "span",
+          { class: "card-meta" },
+          usage.priceVersion ? `价格表 ${usage.priceVersion}` : "价格表 —",
+        ),
+      ),
+      el(
+        "div",
+        { class: "metric-list" },
+        usageMetric("输入", formatCount(usage.input), "sessions"),
+        usageMetric("缓存读", formatCount(usage.cached), "sessions"),
+        usageMetric("缓存写", formatCount(usage.cacheWrite), "sessions"),
+        usageMetric("输出", formatCount(usage.output), "sessions"),
+        usageMetric("其中推理", formatCount(usage.reasoning), "sessions"),
+        usageMetric("总 token", formatCount(total), "sessions"),
+        usageMetric(
+          "成本",
+          priced ? `$${usage.cost.toFixed(6)}` : "未计价",
+          priced ? "sessions" : "",
+        ),
+        usageMetric("生成 TPS", rate(generated), generated == null ? "" : "sessions"),
+        usageMetric("总 TPS", rate(overall), overall == null ? "" : "sessions"),
+      ),
+    );
+  }
+
+  function renderSessionHeader(entry) {
+    const data = entry.data || {};
+    const killed = sessionKilled(entry);
+    const kind = data.kind || (data.parent ? "subagent" : "root");
+    const parent = data.parent || "";
+    const rows = el("div", { class: "metric-list" });
+    const row = (label, value) => {
+      rows.append(
+        el(
+          "div",
+          { class: "metric-row" },
+          el("span", { class: "metric-label" }, label),
+          el("span", { class: "metric-value" }, value),
+        ),
+      );
+    };
+    row("类型", sessionKindLabel(kind));
+    row("深度", data.depth == null ? "—" : String(data.depth));
+    const parentValue = parent
+      ? el("button", { class: "header-link", type: "button" }, parent)
+      : el("span", {}, "—");
+    if (parent) {
+      parentValue.addEventListener("click", () => ctx.select("session", parent));
+    }
+    rows.append(
+      el(
+        "div",
+        { class: "metric-row" },
+        el("span", { class: "metric-label" }, "父会话"),
+        parentValue,
+      ),
+    );
+    row("provider", data.provider || "—");
+    row("model", data.model || "—");
+
+    const head = el(
+      "div",
+      { class: "card-head" },
+      el("span", {}, "会话详情"),
+      killed
+        ? el("span", { class: "kill-marker" }, "已终止")
+        : el("span", { class: "card-meta" }, "运行中"),
+    );
+    return el(
+      "section",
+      { class: "card overview-card session-head", "data-emphasis": killed ? "critical" : "normal" },
+      head,
+      rows,
+    );
+  }
+
+  function renderCompactEvent(event) {
+    const info = event.compact || {};
+    const from = info.from_seq == null ? "—" : String(info.from_seq);
+    const to = info.to_seq == null ? "—" : String(info.to_seq);
+    const keep = info.keep_last == null ? "—" : String(info.keep_last);
+    const text = String(info.summary || event.content || "").trim();
+    const card = el(
+      "section",
+      { class: "compact-card", "data-emphasis": "warning" },
+      el(
+        "div",
+        { class: "compact-head" },
+        el("span", { class: "compact-title" }, "压缩摘要"),
+        el("span", { class: "card-meta" }, `seq ${from} → ${to} · 保留最近 ${keep} 条`),
+      ),
+    );
+    if (text) {
+      if (splitLines(text).length > 8) {
+        card.append(
+          el(
+            "details",
+            { class: "compact-summary" },
+            el("summary", {}, "摘要正文"),
+            el("pre", { class: "compact-text" }, text),
+          ),
+        );
+      } else {
+        card.append(el("pre", { class: "compact-text" }, text));
+      }
+    } else {
+      card.append(el("pre", { class: "compact-text" }, "—"));
+    }
+    if (event.warning) {
+      card.append(
+        el(
+          "div",
+          { class: "compact-warning", role: "alert" },
+          el("span", { class: "dot" }),
+          el("span", {}, `警告：${event.warning}`),
+        ),
+      );
+    }
+    return card;
+  }
+
+  function renderChildAgent(event) {
+    const spawn = event.type === "spawn";
+    const child = event.child || "";
+    const usage = event.usage && typeof event.usage === "object" ? event.usage : null;
+    const card = el(
+      "section",
+      { class: "child-card", "data-emphasis": "agent" },
+      el(
+        "div",
+        { class: "child-head" },
+        el("span", { class: "child-title" }, spawn ? "子代理" : "子代理结果"),
+        el("span", { class: "card-meta" }, event.seq == null ? "" : `#${event.seq}`),
+      ),
+    );
+    if (child) {
+      const open = el(
+        "button",
+        { class: "child-open", type: "button", title: child },
+        `子会话 ${child}`,
+      );
+      open.addEventListener("click", () => ctx.select("session", child));
+      card.append(open);
+    }
+    const rows = el("div", { class: "metric-list" });
+    const row = (label, value) => {
+      rows.append(
+        el(
+          "div",
+          { class: "metric-row" },
+          el("span", { class: "metric-label" }, label),
+          el("span", { class: "metric-value" }, value),
+        ),
+      );
+    };
+    if (event.persona) row("persona", event.persona);
+    if (event.depth != null) row("深度", String(event.depth));
+    if (event.capability) row("能力", event.capability);
+    if (usage) {
+      const fields = [
+        ["输入", usage.input],
+        ["缓存读", usage.cached],
+        ["缓存写", usage.cache_write],
+        ["输出", usage.output],
+        ["推理", usage.reasoning],
+      ];
+      for (const [label, value] of fields) {
+        if (value != null && numberValue(value) !== 0) row(label, formatCount(numberValue(value)));
+      }
+    } else {
+      const fields = [
+        ["输入", event.input],
+        ["缓存读", event.cached],
+        ["缓存写", event.cache_write],
+        ["输出", event.output],
+        ["推理", event.reasoning],
+      ];
+      for (const [label, value] of fields) {
+        if (value != null && numberValue(value) !== 0) row(label, formatCount(numberValue(value)));
+      }
+    }
+    if (rows.childNodes.length) card.append(rows);
+    if (event.content) card.append(el("pre", { class: "child-text" }, event.content));
+    if (event.warning) {
+      card.append(
+        el(
+          "div",
+          { class: "compact-warning", role: "alert" },
+          el("span", { class: "dot" }),
+          el("span", {}, `警告：${event.warning}`),
+        ),
+      );
+    }
+    return card;
+  }
+
+  function focusComposer() {
+    if (composerInput && !composerInput.disabled) composerInput.focus();
+  }
+
+  function configurationKey(id, revision) {
+    return `${id}|${revision}`;
+  }
+
+  function findConfiguration(id) {
+    return configurations.find((item) => item && item.id === id) || null;
+  }
+
+  function normalizeConfiguration(ref) {
+    if (!ref || !ref.id) return null;
+    const config = findConfiguration(ref.id);
+    let revision = config ? numberValue(config.latestRevision) : 0;
+    if (!revision) revision = numberValue(ref.revision);
+    return { id: ref.id, revision };
+  }
+
+  function configurationDisplay(ref) {
+    const config = findConfiguration(ref.id);
+    const name = config && config.name ? config.name : ref.id;
+    const revision = ref.revision || (config ? config.latestRevision : "");
+    return `${name} · rev ${revision || "—"}`;
+  }
+
+  function findBoundConfiguration(entry) {
+    const events = (entry && entry.data && entry.data.events) || [];
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index];
+      if (!event) continue;
+      if (event.configuration) {
+        return {
+          id: event.configuration,
+          revision: numberValue(event.configuration_revision),
+        };
+      }
+      if (event.type === "context") return null;
+    }
+    return null;
+  }
+
+  function renderConfigurationOptions() {
+    composerConfig.textContent = "";
+    if (configurationsLoading && !configurations.length) {
+      composerConfig.append(new Option("配置读取中…", ""));
+      composerConfig.disabled = true;
+      return;
+    }
+    composerConfig.disabled = Boolean(composerBusy);
+    composerConfig.append(new Option("不绑定配置", ""));
+    const seen = new Set();
+    for (const config of configurations) {
+      if (!config || !config.id) continue;
+      const revision = numberValue(config.latestRevision);
+      const key = configurationKey(config.id, revision);
+      seen.add(key);
+      composerConfig.append(
+        new Option(`${config.name || config.id} · rev ${revision}`, key),
+      );
+    }
+    if (composerSelection && !seen.has(configurationKey(composerSelection.id, composerSelection.revision))) {
+      composerConfig.append(
+        new Option(
+          `${composerSelection.id} · rev ${composerSelection.revision || "—"}（当前）`,
+          configurationKey(composerSelection.id, composerSelection.revision),
+        ),
+      );
+    }
+    composerConfig.value = composerSelection
+      ? configurationKey(composerSelection.id, composerSelection.revision)
+      : "";
+  }
+
+  function selectComposerConfiguration() {
+    const value = composerConfig.value;
+    if (!value) {
+      composerSelection = null;
+      composerTouched = true;
+      syncComposer();
+      return;
+    }
+    const mark = value.lastIndexOf("|");
+    if (mark < 0) {
+      composerSelection = null;
+      composerTouched = true;
+      syncComposer();
+      return;
+    }
+    composerSelection = {
+      id: value.slice(0, mark),
+      revision: numberValue(value.slice(mark + 1)),
+    };
+    composerTouched = true;
+    syncComposer();
+  }
+
+  function renderComposerStatus() {
+    composerStatus.textContent = "";
+    composerStatus.removeAttribute("data-emphasis");
+    if (composerError) {
+      composerStatus.setAttribute("data-emphasis", "critical");
+      composerStatus.append(errorBlock(composerError, { source: "sessions" }));
+      return;
+    }
+    if (composerBusy) {
+      composerStatus.append(el("span", { class: "composer-note" }, "发送中…"));
+      return;
+    }
+    if (composerNotice) {
+      composerStatus.append(el("span", { class: "composer-note" }, composerNotice));
+    }
+  }
+
+  function syncComposer() {
+    const entry = currentSession ? sessionEntry(currentSession) : null;
+    const bound = normalizeConfiguration(findBoundConfiguration(entry));
+    if (composerSessionID !== currentSession) {
+      composerSessionID = currentSession;
+      composerTouched = false;
+      composerSelection = bound;
+    } else if (!composerTouched && !composerSelection && bound) {
+      composerSelection = bound;
+    }
+    if (composerSelection) composerSelection = normalizeConfiguration(composerSelection);
+    if (composerNotice && composerInput.value.trim() !== "") composerNotice = "";
+    renderConfigurationOptions();
+
+    const killed = sessionKilled(entry);
+    const ready = Boolean(
+      currentSession && entry && entry.data && !entry.loading && !entry.error && !killed,
+    );
+    composerInput.disabled = !currentSession || killed || composerBusy;
+    composerSend.disabled =
+      !ready || composerBusy || Boolean(actionBusy) || composerInput.value.trim() === "";
+    composerSend.textContent = composerBusy ? "发送中…" : "发送";
+
+    let hint = "";
+    if (!currentSession) hint = "未选择会话";
+    else if (killed) hint = "会话已终止，请新建会话";
+    else if (composerSelection) hint = `配置 ${configurationDisplay(composerSelection)}`;
+    else hint = "未绑定配置，使用 mcpserver 默认模型";
+    composerHint.textContent = hint;
+    composerHint.setAttribute("data-tone", killed ? "critical" : "normal");
+    composerHint.title = configurationsError
+      ? configurationsError.message || "配置列表读取失败"
+      : "";
+    renderComposerStatus();
+  }
+
+  function sendPrompt() {
+    if (composerBusy || actionBusy) return;
+    if (!currentSession) return;
+    const prompt = composerInput.value.trim();
+    if (!prompt) {
+      focusComposer();
+      return;
+    }
+    const id = currentSession;
+    const entry = sessionEntry(id);
+    if (sessionKilled(entry)) {
+      composerError = { status: 409, message: "会话已终止，请新建会话" };
+      syncComposer();
+      return;
+    }
+    const payload = { prompt };
+    if (composerSelection) {
+      payload.configuration = {
+        id: composerSelection.id,
+        revision: composerSelection.revision,
+      };
+    }
+    composerBusy = true;
+    composerError = null;
+    composerNotice = "";
+    syncComposer();
+    renderActions();
+    (async () => {
+      try {
+        await ctx.api.sendSession(id, payload);
+        if (currentSession === id) {
+          composerNotice = "已发送";
+          composerInput.value = "";
+          retrySession(id, { scrollBottom: true });
+        }
+        loadSessions();
+      } catch (err) {
+        if (err && err.status === 409) {
+          if (currentSession === id) {
+            composerError = { status: 409, message: "会话已终止，请新建会话" };
+            retrySession(id);
+          }
+          loadSessions();
+        } else {
+          if (currentSession === id) {
+            composerError = err || { status: 0, message: "发送失败" };
+          }
+        }
+      } finally {
+        composerBusy = false;
+        syncComposer();
+        renderActions();
+        if (currentSession === id) focusComposer();
+      }
+    })();
+  }
+
+  function setActionNotice(text, tone, offerNew) {
+    if (actionNoticeTimer) window.clearTimeout(actionNoticeTimer);
+    actionNoticeTimer = 0;
+    actionNotice = { text, tone: tone || "normal" };
+    actionOfferNew = Boolean(offerNew);
+    if (!actionOfferNew) {
+      actionNoticeTimer = window.setTimeout(() => {
+        actionNotice = null;
+        actionNoticeTimer = 0;
+        renderActions();
+      }, 6000);
+    }
+    renderActions();
+  }
+
+  function createNewSession() {
+    if (actionBusy) return;
+    actionBusy = "create";
+    actionError = null;
+    actionNotice = null;
+    actionOfferNew = false;
+    renderActions();
+    syncComposer();
+    (async () => {
+      try {
+        const data = await ctx.api.createSession({});
+        const id = data && (data.id || (data.session && data.session.id));
+        if (!id) throw { status: 0, message: "服务未返回会话 id" };
+        await loadSessions();
+        focusComposerAfterSelect = true;
+        ctx.select("session", id);
+        focusComposer();
+        setActionNotice("已新建会话。", "normal", false);
+      } catch (err) {
+        actionError = err || { status: 0, message: "新建会话失败" };
+      } finally {
+        actionBusy = "";
+        renderActions();
+        syncComposer();
+      }
+    })();
+  }
+
+  function compactCurrentSession() {
+    if (actionBusy || composerBusy) return;
+    if (!currentSession) return;
+    const entry = sessionEntry(currentSession);
+    if (!entry.data || entry.loading || entry.error || sessionKilled(entry)) return;
+    if (!window.confirm("压缩会追加一条摘要事件，保留最近 6 条。继续？")) return;
+    const id = currentSession;
+    actionBusy = "compact";
+    actionError = null;
+    actionNotice = null;
+    actionOfferNew = false;
+    renderActions();
+    syncComposer();
+    (async () => {
+      try {
+        const result = await ctx.api.compactSession(id, {
+          keep_last: 6,
+          max_tokens: 1200,
+        });
+        if (currentSession === id) {
+          retrySession(id);
+          const warning = result && result.warning ? String(result.warning) : "";
+          actionNotice = warning
+            ? { text: `压缩完成，但返回警告：${warning}`, tone: "warning" }
+            : { text: "压缩完成，摘要事件已追加。", tone: "normal" };
+          actionOfferNew = false;
+        }
+        loadSessions();
+      } catch (err) {
+        if (currentSession === id) {
+          actionError = err || { status: 0, message: "压缩失败" };
+        }
+      } finally {
+        actionBusy = "";
+        renderActions();
+        syncComposer();
+      }
+    })();
+  }
+
+  function clearCurrentSession() {
+    if (actionBusy || composerBusy) return;
+    if (!currentSession) return;
+    const entry = sessionEntry(currentSession);
+    if (!entry.data || entry.loading || entry.error || sessionKilled(entry)) return;
+    if (
+      !window.confirm(
+        "终止会话（清空上下文）后不能再追加事件或发送消息；历史记录保留，不会被删除。继续？",
+      )
+    ) {
+      return;
+    }
+    const id = currentSession;
+    actionBusy = "clear";
+    actionError = null;
+    actionNotice = null;
+    actionOfferNew = false;
+    renderActions();
+    syncComposer();
+    (async () => {
+      try {
+        const result = await ctx.api.clearSession(id, { reason: "用户清空" });
+        const already = Boolean(result && result.already);
+        if (currentSession === id) {
+          retrySession(id);
+          actionNotice = {
+            text: already
+              ? "会话已经终止。"
+              : "会话已经终止；历史记录保留，未删除。",
+            tone: already ? "normal" : "warning",
+          };
+          actionOfferNew = true;
+        }
+        loadSessions();
+      } catch (err) {
+        if (currentSession === id) {
+          actionError = err || { status: 0, message: "终止会话失败" };
+        }
+      } finally {
+        actionBusy = "";
+        renderActions();
+        syncComposer();
+      }
+    })();
+  }
+
+  function renderActions() {
+    actionBar.textContent = "";
+    actionStatus.textContent = "";
+    const entry = currentSession ? sessionEntry(currentSession) : null;
+    const ready = Boolean(entry && entry.data && !entry.loading && !entry.error);
+    const killed = sessionKilled(entry);
+    const busy = Boolean(actionBusy);
+    const blocked = !ready || killed || busy || composerBusy;
+
+    const compact = el(
+      "button",
+      {
+        class: "text-btn",
+        type: "button",
+        title: "追加一条压缩摘要，保留最近 6 条",
+        disabled: blocked,
+      },
+      actionBusy === "compact" ? "压缩中" : "压缩",
+    );
+    compact.addEventListener("click", compactCurrentSession);
+
+    const clear = el(
+      "button",
+      {
+        class: "text-btn",
+        type: "button",
+        title: "终止会话（清空上下文），保留历史记录",
+        disabled: blocked,
+      },
+      actionBusy === "clear" ? "终止中…" : "终止会话",
+    );
+    clear.addEventListener("click", clearCurrentSession);
+
+    const create = el(
+      "button",
+      {
+        class: "text-btn",
+        type: "button",
+        "data-primary": true,
+        title: "新建空白会话",
+        disabled: busy,
+      },
+      actionBusy === "create" ? "新建中…" : "新建会话",
+    );
+    create.addEventListener("click", createNewSession);
+
+    actionBar.append(compact, clear, create);
+
+    if (actionError) {
+      actionStatus.append(errorBlock(actionError, { source: "sessions" }));
+      return;
+    }
+    if (!actionNotice) return;
+    const notice = el(
+      "div",
+      { class: "brief-action-notice", "data-tone": actionNotice.tone || "normal" },
+      el("span", { class: "dot" }),
+      el("span", { class: "brief-action-text" }, actionNotice.text),
+    );
+    if (actionOfferNew) {
+      const offer = el(
+        "button",
+        { class: "text-btn", type: "button" },
+        "新建会话",
+      );
+      offer.addEventListener("click", createNewSession);
+      notice.append(offer);
+    }
+    actionStatus.append(notice);
+  }
+
+  function loadConfigurations() {
+    if (configurationsLoaded) return;
+    configurationsLoading = true;
+    syncComposer();
+    (async () => {
+      try {
+        const data = await ctx.api.configurations();
+        configurations = Array.isArray(data && data.configurations) ? data.configurations : [];
+        configurationsError = null;
+        configurationsLoaded = true;
+      } catch (err) {
+        configurations = [];
+        configurationsError = err;
+      } finally {
+        configurationsLoading = false;
+        syncComposer();
+      }
+    })();
   }
 
   function renderSessions() {
@@ -457,9 +1238,10 @@ export function mount(root, ctx) {
     return entry;
   }
 
-  function retrySession(id) {
+  function retrySession(id, options = {}) {
     const entry = sessionEntry(id);
     const top = entry.dom ? entry.dom.scrollTop : 0;
+    const scrollBottom = Boolean(options.scrollBottom);
     entry.loading = true;
     entry.error = null;
     entry.data = null;
@@ -485,7 +1267,7 @@ export function mount(root, ctx) {
         entry.loading = false;
         if (id === currentSession) {
           buildSessionStream(entry);
-          entry.dom.scrollTop = top;
+          entry.dom.scrollTop = scrollBottom ? entry.dom.scrollHeight : top;
           showCurrentSession();
           renderInspector();
         }
@@ -571,6 +1353,16 @@ export function mount(root, ctx) {
 
       if (event.type === "todo") {
         inner.append(renderTodo(event));
+        continue;
+      }
+
+      if (event.type === "compact") {
+        inner.append(renderCompactEvent(event));
+        continue;
+      }
+
+      if (event.type === "spawn" || event.type === "result") {
+        inner.append(renderChildAgent(event));
         continue;
       }
 
@@ -832,6 +1624,8 @@ export function mount(root, ctx) {
       const again = inspectorScroll.querySelector(`[data-focus-id="${focusKey}"]`);
       if (again) again.focus({ preventScroll: true });
     }
+    renderActions();
+    syncComposer();
 
     const critical = Boolean(
       selectedTool &&
@@ -883,6 +1677,9 @@ export function mount(root, ctx) {
     const hits = chainLoaded && !chainError
       ? calls.filter((info) => findChainRecord(info.call.id, info.result)).length
       : null;
+
+    inspectorScroll.append(renderSessionHeader(entry));
+    inspectorScroll.append(renderUsageCard(events));
 
     const metric = (label, value, source, title) => {
       const row = el(
@@ -1157,7 +1954,7 @@ export function mount(root, ctx) {
         title: "模型声称了，链里没有",
       },
       el("span", { class: "dot" }),
-      el("span", {}, "NO CHAIN RECORD"),
+      el("span", {}, "链上没有记录"),
     );
     card.append(flag, el("p", { class: "no-chain-note" }, "模型声称了，链里没有"));
     return card;
@@ -1222,11 +2019,24 @@ export function mount(root, ctx) {
     selectedTool = nextTool;
 
     if (sessionChanged) {
+      if (actionNoticeTimer) {
+        window.clearTimeout(actionNoticeTimer);
+        actionNoticeTimer = 0;
+      }
+      actionError = null;
+      actionNotice = null;
+      actionOfferNew = false;
+      composerError = null;
+      composerNotice = "";
       updateSessionSelection();
       updateToolSelection();
       if (currentSession) showCurrentSession();
       else showEmptySession();
       renderInspector();
+      if (focusComposerAfterSelect) {
+        focusComposerAfterSelect = false;
+        focusComposer();
+      }
       return;
     }
     if (toolChanged) {
@@ -1271,8 +2081,10 @@ export function mount(root, ctx) {
 
   renderSessions();
   renderInspector();
+  syncComposer();
   loadSessions();
   loadChain();
+  loadConfigurations();
 
   return {
     update(event) {
@@ -1290,6 +2102,7 @@ export function mount(root, ctx) {
     destroy() {
       offState();
       clearTimeout(chainTimer);
+      if (actionNoticeTimer) clearTimeout(actionNoticeTimer);
       chainToken++;
       for (const entry of cache.values()) entry.loadToken++;
       root.textContent = "";

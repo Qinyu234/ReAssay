@@ -1,13 +1,14 @@
 package filesystem
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
 
 func TestWriteCreatesAndUndoRemoves(t *testing.T) {
 	manager, w, chain := newManager(t, nil)
-	reply := manager.Write("a.txt", "hello", "")
+	reply := manager.Write(context.Background(), "a.txt", "hello", "")
 	if reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
@@ -38,7 +39,7 @@ func TestWriteCreatesAndUndoRemoves(t *testing.T) {
 
 func TestWriteOverwritesAndUndoRestores(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "old"})
-	reply := manager.Write("a.txt", "new", "")
+	reply := manager.Write(context.Background(), "a.txt", "new", "")
 	if reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
@@ -55,7 +56,7 @@ func TestWriteOverwritesAndUndoRestores(t *testing.T) {
 
 func TestWriteCreatesParents(t *testing.T) {
 	manager, w, _ := newManager(t, nil)
-	if reply := manager.Write("a/b/c.txt", "x", ""); reply.Err != nil {
+	if reply := manager.Write(context.Background(), "a/b/c.txt", "x", ""); reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
 	if content, err := w.Read("a/b/c.txt"); err != nil || content != "x" {
@@ -65,7 +66,7 @@ func TestWriteCreatesParents(t *testing.T) {
 
 func TestEditReplacesUniqueTextAndUndoRestores(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "one two one"})
-	reply := manager.Edit("a.txt", "two", "TWO", "")
+	reply := manager.Edit(context.Background(), "a.txt", "two", "TWO", "")
 	if reply.Err != nil {
 		t.Fatalf("edit: %v", reply.Err)
 	}
@@ -85,7 +86,7 @@ func TestEditReplacesUniqueTextAndUndoRestores(t *testing.T) {
 
 func TestEditRefusesMissingText(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "abc"})
-	reply := manager.Edit("a.txt", "zzz", "x", "")
+	reply := manager.Edit(context.Background(), "a.txt", "zzz", "x", "")
 	if reply.Err == nil || reply.Err.Error() != "edit: old text not found in a.txt" {
 		t.Fatalf("err = %v", reply.Err)
 	}
@@ -102,7 +103,7 @@ func TestEditRefusesMissingText(t *testing.T) {
 
 func TestEditRefusesDuplicateText(t *testing.T) {
 	manager, w, chain := newManager(t, map[string]string{"a.txt": "x x"})
-	reply := manager.Edit("a.txt", "x", "y", "")
+	reply := manager.Edit(context.Background(), "a.txt", "x", "y", "")
 	if reply.Err == nil || reply.Err.Error() != "edit: old text occurs 2 times in a.txt; make it unique" {
 		t.Fatalf("err = %v", reply.Err)
 	}
@@ -116,7 +117,7 @@ func TestEditRefusesDuplicateText(t *testing.T) {
 
 func TestEditRefusesEmptyOld(t *testing.T) {
 	manager, _, _ := newManager(t, map[string]string{"a.txt": "abc"})
-	reply := manager.Edit("a.txt", "", "x", "")
+	reply := manager.Edit(context.Background(), "a.txt", "", "x", "")
 	if reply.Err == nil || reply.Err.Error() != "edit: old is empty" {
 		t.Fatalf("err = %v", reply.Err)
 	}

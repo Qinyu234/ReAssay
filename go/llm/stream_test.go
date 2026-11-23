@@ -48,7 +48,7 @@ func TestStreamOpenAIChat(t *testing.T) {
 		`data: {"model":"deepseek-flash","choices":[{"delta":{"role":"assistant"}}]}` + "\n\n",
 		`data: {"model":"deepseek-flash","choices":[{"delta":{"content":"你"}}]}` + "\n\n",
 		`data: {"model":"deepseek-flash","choices":[{"delta":{"content":"好"}}]}` + "\n\n",
-		`data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":64}}}` + "\n\n",
+		`data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":2,"completion_tokens_details":{"reasoning_tokens":1},"prompt_tokens_details":{"cached_tokens":64}}}` + "\n\n",
 		"data: [DONE]\n\n",
 	})
 	register(t, "t-oai", srv.URL, OpenAIChat, authBearer)
@@ -66,6 +66,9 @@ func TestStreamOpenAIChat(t *testing.T) {
 	}
 	if resp.Usage.Input != 36 || resp.Usage.CacheRead != 64 || resp.Usage.Output != 2 {
 		t.Fatalf("用量没对齐：%+v", resp.Usage)
+	}
+	if resp.Usage.Reasoning != 1 {
+		t.Fatalf("流式思考 token 没解析：%+v", resp.Usage)
 	}
 
 	body := decodeBody(t, c.body)
@@ -156,6 +159,9 @@ func TestStreamGemini(t *testing.T) {
 	if resp.Usage.Output != 45 {
 		t.Fatalf("输出应当含思考：%+v", resp.Usage)
 	}
+	if resp.Usage.Reasoning != 40 {
+		t.Fatalf("思考 token 没单列：%+v", resp.Usage)
+	}
 	if resp.Usage.Input != 36 || resp.Usage.CacheRead != 64 {
 		t.Fatalf("输入没对齐：%+v", resp.Usage)
 	}
@@ -166,7 +172,7 @@ func TestStreamOpenAIResponses(t *testing.T) {
 		"event: response.created\n" + `data: {"type":"response.created"}` + "\n\n",
 		"event: response.output_text.delta\n" + `data: {"type":"response.output_text.delta","delta":"答"}` + "\n\n",
 		"event: response.output_text.delta\n" + `data: {"type":"response.output_text.delta","delta":"案"}` + "\n\n",
-		"event: response.completed\n" + `data: {"type":"response.completed","response":{"model":"gpt-x","usage":{"input_tokens":50,"output_tokens":2,"input_tokens_details":{"cached_tokens":32}}}}` + "\n\n",
+		"event: response.completed\n" + `data: {"type":"response.completed","response":{"model":"gpt-x","usage":{"input_tokens":50,"output_tokens":2,"input_tokens_details":{"cached_tokens":32},"output_tokens_details":{"reasoning_tokens":1}}}}` + "\n\n",
 	})
 	register(t, "t-resp", srv.URL, OpenAIResponses, authBearer)
 
@@ -179,6 +185,9 @@ func TestStreamOpenAIResponses(t *testing.T) {
 	}
 	if resp.Usage.Input != 18 || resp.Usage.CacheRead != 32 || resp.Usage.Output != 2 {
 		t.Fatalf("用量没对齐：%+v", resp.Usage)
+	}
+	if resp.Usage.Reasoning != 1 {
+		t.Fatalf("流式 Responses 思考 token 没解析：%+v", resp.Usage)
 	}
 
 	body := decodeBody(t, c.body)

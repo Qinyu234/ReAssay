@@ -16,9 +16,3 @@ func PipeVerbs() []string {
 func Operators() []string {
 	return []string{";", "&&", "||", "|", "!", "(", ")", "{", "}"}
 }
-
-func Denied() []string {
-	return []string{
-		"&", "!!", "$()", "${}", "``", "2>", "<<", "printf", "tee", "*", "?", "[",
-	}
-}

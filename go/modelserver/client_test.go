@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -53,8 +54,10 @@ func (v *clientVendor) handle(w http.ResponseWriter, r *http.Request) {
 func newModelServer(t *testing.T) (*httptest.Server, string, *clientVendor) {
 	t.Helper()
 	vendor := newClientVendor(t)
+	root := t.TempDir()
 	server, err := modelserver.New(modelserver.Config{
-		Root: t.TempDir(),
+		Root:               root,
+		ConfigurationsPath: filepath.Join(root, "configurations.json"),
 		Client: &llm.Client{
 			HTTP: vendor.srv.Client(),
 			Key:  func(string) (string, error) { return "test-key", nil },
@@ -64,6 +67,7 @@ func newModelServer(t *testing.T) (*httptest.Server, string, *clientVendor) {
 		t.Fatalf("起 modelserver：%v", err)
 	}
 	front := httptest.NewServer(server.Handler())
+	t.Cleanup(func() { _ = server.Close() })
 	t.Cleanup(front.Close)
 	return front, server.Token(), vendor
 }

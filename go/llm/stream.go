@@ -271,6 +271,9 @@ func (d *decoder) openAIResponses(body io.Reader) error {
 					InputTokensDetails struct {
 						CachedTokens int `json:"cached_tokens"`
 					} `json:"input_tokens_details"`
+					OutputTokensDetails struct {
+						ReasoningTokens int `json:"reasoning_tokens"`
+					} `json:"output_tokens_details"`
 				} `json:"usage"`
 			} `json:"response"`
 			Error *struct {
@@ -291,9 +294,10 @@ func (d *decoder) openAIResponses(body io.Reader) error {
 				u := e.Response.Usage
 				cached := u.InputTokensDetails.CachedTokens
 				d.usage = Usage{
-					Input:     u.InputTokens - cached,
+					Input:     nonneg(u.InputTokens - cached),
 					CacheRead: cached,
 					Output:    u.OutputTokens,
+					Reasoning: u.OutputTokensDetails.ReasoningTokens,
 				}
 			}
 		case "response.failed", "error":

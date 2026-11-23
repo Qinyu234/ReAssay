@@ -12,9 +12,9 @@ const MODES = ["edit", "brief", "assay"];
 const PANEL_ORDER = { left: 1, center: 2, right: 3 };
 const REPORT_ID = "check-report";
 const MODE_SPEC = {
-  edit: { left: 280, rightPct: 38 },
-  brief: { left: 280, rightPct: 42 },
-  assay: { left: 240, rightPct: 40 },
+  edit: { left: 256, right: 320 },
+  brief: { left: 256, right: 320 },
+  assay: { left: 256, right: 320 },
 };
 const PLACEHOLDER_SOURCES = new Set(["", "none", "unknown", "-"]);
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -341,7 +341,8 @@ async function checkV4() {
     const spec = MODE_SPEC[mode];
     const left = panelIn(root, "left");
     const right = panelIn(root, "right");
-    const viewport = window.innerWidth;
+    const center = panelIn(root, "center");
+    const appWidth = root.getBoundingClientRect().width;
 
     if (!left) {
       problems.push(`${mode} 缺 [data-panel="left"]`);
@@ -356,10 +357,21 @@ async function checkV4() {
       problems.push(`${mode} 缺 [data-panel="right"]`);
     } else {
       const width = right.getBoundingClientRect().width;
-      const pct = (width / viewport) * 100;
-      if (Math.abs(pct - spec.rightPct) > 1) {
+      if (Math.abs(width - spec.right) > 1) {
+        problems.push(`${mode} 右栏 ${width.toFixed(1)}px ≠ ${spec.right}px`);
+      }
+    }
+
+    if (!center) {
+      problems.push(`${mode} 缺 [data-panel="center"]`);
+    } else {
+      const width = center.getBoundingClientRect().width;
+      const expected = appWidth - spec.left - spec.right;
+      if (Math.abs(width - expected) > 1) {
         problems.push(
-          `${mode} 右栏 ${pct.toFixed(2)}% ≠ ${spec.rightPct}%（${width.toFixed(1)}px / ${viewport}px）`,
+          `${mode} 中栏 ${width.toFixed(1)}px ≠ 余量 ${expected.toFixed(1)}px（${appWidth.toFixed(
+            1,
+          )}px − ${spec.left} − ${spec.right}）`,
         );
       }
     }
@@ -764,9 +776,9 @@ async function checkV13() {
 
 
 const DENSITY_SPEC = [
-  { name: "comfortable", content: 15 },
-  { name: "default", content: 14 },
-  { name: "compact", content: 13 },
+  { name: "comfortable", content: 14 },
+  { name: "default", content: 13 },
+  { name: "compact", content: 12 },
 ];
 
 async function waitFor(predicate, timeout = 2000) {
@@ -784,9 +796,11 @@ async function withAssay(fn) {
   try {
     activateMode(roots, "assay");
     const ready = await waitFor(
-      () => document.querySelector(".timeline-scroll .tl-row") && document.querySelector(".graph-canvas .gnode"),
+      () =>
+        document.querySelector(".cfg-center .ctl-row") &&
+        document.querySelector(".cfg-list .cfg-row"),
     );
-    if (!ready) throw new CheckFailure("assay 的执行图/时间线没有渲染出来，无法测密度");
+    if (!ready) throw new CheckFailure("assay 的 Configuration 列表/控件面没有渲染出来，无法测密度");
     await nextFrame();
     return await fn();
   } finally {
@@ -808,27 +822,27 @@ async function checkV14() {
       await nextFrame();
       let content;
       let rowHeight;
-      let nodeHeight;
+      let treeHeight;
       if (activeScope) {
         const sample = activeScope.querySelector("[data-density-sample]");
         if (!sample) throw new CheckFailure("V14 自检夹具缺少 [data-density-sample]");
         content = parseFloatPx(getComputedStyle(sample).fontSize);
         rowHeight = sample.getBoundingClientRect().height;
-        nodeHeight = rowHeight;
+        treeHeight = rowHeight;
       } else {
-        const row = document.querySelector(".timeline-scroll .tl-row");
-        const node = document.querySelector(".graph-canvas .gnode");
+        const row = document.querySelector(".cfg-center .ctl-row");
+        const treeRow = document.querySelector(".cfg-list .cfg-row");
         content = parseFloatPx(getComputedStyle(document.body).fontSize);
         rowHeight = row ? row.getBoundingClientRect().height : 0;
-        nodeHeight = node ? node.getBoundingClientRect().height : 0;
+        treeHeight = treeRow ? treeRow.getBoundingClientRect().height : 0;
       }
-      readings.push({ tier: tier.name, content, rowHeight, nodeHeight });
+      readings.push({ tier: tier.name, content, rowHeight, treeHeight });
     }
 
     const expected = DENSITY_SPEC.map((tier) => tier.content);
     const fontTriple = readings.map((item) => item.content);
     const rowTriple = readings.map((item) => item.rowHeight);
-    const nodeTriple = readings.map((item) => item.nodeHeight);
+    const treeTriple = readings.map((item) => item.treeHeight);
     const decreasing = (values) => values.length === 3 && values[0] > values[1] && values[1] > values[2];
 
     const problems = [];
@@ -836,10 +850,10 @@ async function checkV14() {
       problems.push(`正文 ${triple(fontTriple)}px，应为 ${expected.join("/")}px`);
     }
     if (!decreasing(rowTriple)) {
-      problems.push(`时间线行高 ${triple(rowTriple)}px 不严格递减`);
+      problems.push(`控件行高 ${triple(rowTriple)}px 不严格递减`);
     }
-    if (!decreasing(nodeTriple)) {
-      problems.push(`图节点高 ${triple(nodeTriple)}px 不严格递减`);
+    if (!decreasing(treeTriple)) {
+      problems.push(`配置树行高 ${triple(treeTriple)}px 不严格递减`);
     }
     if (problems.length) {
       throw new CheckFailure(`密度三档没有各自动起来：${problems.join("；")}`);
@@ -866,48 +880,46 @@ function intersects(a, b) {
   return width > 0.5 && height > 0.5;
 }
 
-function nearBoxEdge(point, rect, tolerance = 2) {
-  const withinY = point.y >= rect.top - tolerance && point.y <= rect.bottom + tolerance;
-  const withinX = point.x >= rect.left - tolerance && point.x <= rect.right + tolerance;
-  if (!withinX || !withinY) return false;
+function containsWithTolerance(rowRect, controlRect, tolerance = 2) {
   return (
-    (withinY &&
-      (Math.abs(point.x - rect.left) <= tolerance ||
-        Math.abs(point.x - rect.right) <= tolerance)) ||
-    (withinX &&
-      (Math.abs(point.y - rect.top) <= tolerance ||
-        Math.abs(point.y - rect.bottom) <= tolerance))
+    controlRect.left >= rowRect.left - tolerance &&
+    controlRect.right <= rowRect.right + tolerance &&
+    controlRect.top >= rowRect.top - tolerance &&
+    controlRect.bottom <= rowRect.bottom + tolerance
   );
 }
 
 async function checkV15() {
   const run = () => {
-    const nodes = elementsIn(activeScope, ".gnode").filter(isVisible);
-    if (nodes.length < 2) {
-      throw new CheckFailure("可见的 .gnode 少于 2 个，无法证明不重叠、也无法验证边");
+    const rows = elementsIn(activeScope, ".ctl-row, .cfg-row").filter(isVisible);
+    if (rows.length < 2) {
+      throw new CheckFailure("可见的 .ctl-row/.cfg-row 少于 2 个，无法证明不重叠");
     }
-    const boxes = nodes.map((node) => ({ node, rect: node.getBoundingClientRect() }));
+    const boxes = rows.map((row) => ({ row, rect: row.getBoundingClientRect() }));
     for (let i = 0; i < boxes.length; i += 1) {
       for (let j = i + 1; j < boxes.length; j += 1) {
         if (intersects(boxes[i].rect, boxes[j].rect)) {
           throw new CheckFailure(
-            `节点重叠：${describe(boxes[i].node)} 与 ${describe(boxes[j].node)} 的盒子相交`,
+            `控件行重叠：${describe(boxes[i].row)} 与 ${describe(boxes[j].row)} 的盒子相交`,
           );
         }
       }
     }
 
-    const edges = elementsIn(activeScope, "path.gedge");
-    for (const edge of edges) {
-      const svg = edge.ownerSVGElement;
-      if (!svg) throw new CheckFailure(`边 ${describe(edge)} 不在 SVG 里，端点无法量`);
-      const origin = svg.getBoundingClientRect();
-      const length = edge.getTotalLength();
-      for (const point of [edge.getPointAtLength(0), edge.getPointAtLength(length)]) {
-        const page = { x: origin.left + point.x, y: origin.top + point.y };
-        if (!boxes.some(({ rect }) => nearBoxEdge(page, rect))) {
+    for (const label of elementsIn(activeScope, ".ctl-label").filter(isVisible)) {
+      if (label.scrollWidth <= label.clientWidth + 1) continue;
+      if (!(label.getAttribute("title") || "").trim()) {
+        throw new CheckFailure(`标签截断：${describe(label)} 没有 title，看不全也读不到全名`);
+      }
+    }
+
+    for (const row of rows) {
+      const rowRect = row.getBoundingClientRect();
+      for (const control of elementsIn(row, ".ctl-select, .ctl-switch, .ctl-num")) {
+        if (!isVisible(control)) continue;
+        if (!containsWithTolerance(rowRect, control.getBoundingClientRect())) {
           throw new CheckFailure(
-            `边端点不在任何节点盒子的边上：${describe(edge)} @(${page.x.toFixed(1)},${page.y.toFixed(1)})`,
+            `控件越界：${describe(control)} 不在 ${describe(row)} 的盒子内（±2px）`,
           );
         }
       }
@@ -919,6 +931,17 @@ async function checkV15() {
     return;
   }
   await withAssay(async () => run());
+}
+
+async function checkV16() {
+  const primaries = elementsIn(activeScope, "[data-primary]").filter(isVisible);
+  if (primaries.length <= 1) return;
+  throw new CheckFailure(
+    `主操作有 ${primaries.length} 个（上限 1）：${primaries
+      .slice(0, 3)
+      .map(describe)
+      .join("、")}`,
+  );
 }
 
 
@@ -985,13 +1008,30 @@ const SELFTEST_CASES = [
   },
   {
     rule: "V15",
-    label: "两个重叠节点与一条断开的边",
+    label: "两个重叠的控件行",
     runner: checkV15,
     html:
-      '<div class="gnode" data-node-id="a" style="left:0;top:0;width:60px;height:40px"></div>' +
-      '<div class="gnode" data-node-id="b" style="left:20px;top:10px;width:60px;height:40px"></div>' +
-      '<svg width="300" height="120"><path class="gedge" d="M220,100 L240,110"></path></svg>',
+      '<div class="ctl-row" style="position:absolute;left:0;top:0;width:200px;height:24px"></div>' +
+      '<div class="ctl-row" style="position:absolute;left:20px;top:10px;width:200px;height:24px"></div>',
     expect: "重叠",
+  },
+  {
+    rule: "V15·截断",
+    label: "没有 title 的截断标签",
+    runner: checkV15,
+    html:
+      '<div class="ctl-row"><span class="ctl-label" style="display:block;width:60px;overflow:hidden;white-space:nowrap">一个很长很长而且没有 title 的控件标签</span></div>' +
+      '<div class="ctl-row"><span class="ctl-label">第二行</span></div>',
+    expect: "截断",
+  },
+  {
+    rule: "V16",
+    label: "同一视图里两个主操作",
+    runner: checkV16,
+    html:
+      '<button type="button" data-primary>发布</button>' +
+      '<button type="button" data-primary>另存</button>',
+    expect: "主操作",
   },
 ];
 
@@ -1108,7 +1148,8 @@ const CHECKS = [
   ["V12", "数字都有出处", checkV12],
   ["V13", "没有框、没有硬线", checkV13],
   ["V14", "密度三档真的改间距与字号", checkV14],
-  ["V15", "图节点不重叠、边端点贴盒子", checkV15],
+  ["V15", "控件不重叠、标签不截断", checkV15],
+  ["V16", "每个视图最多一个主操作", checkV16],
 ];
 
 async function runAll(options = {}) {

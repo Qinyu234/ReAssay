@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"context"
 	"testing"
 
 	"reassay/world"
@@ -18,17 +19,17 @@ func noInterrupt(t *testing.T, chain *world.Chain, what string) {
 func TestWriteLeavesNoMarker(t *testing.T) {
 	manager, _, chain := newManager(t, nil)
 
-	if reply := manager.Write("a.txt", "hello", ""); reply.Err != nil {
+	if reply := manager.Write(context.Background(), "a.txt", "hello", ""); reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
 	noInterrupt(t, chain, "write 成功")
 
-	if reply := manager.Edit("a.txt", "没有这段", "x", ""); reply.Err == nil {
+	if reply := manager.Edit(context.Background(), "a.txt", "没有这段", "x", ""); reply.Err == nil {
 		t.Fatal("edit 应当因找不到 old 而拒绝")
 	}
 	noInterrupt(t, chain, "edit 拒绝")
 
-	if reply := manager.Edit("a.txt", "hello", "world", ""); reply.Err != nil {
+	if reply := manager.Edit(context.Background(), "a.txt", "hello", "world", ""); reply.Err != nil {
 		t.Fatalf("edit: %v", reply.Err)
 	}
 	noInterrupt(t, chain, "edit 成功")

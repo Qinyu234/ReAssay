@@ -1,22 +1,27 @@
 //go:build !windows
 
-package kernel
+package world
 
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 	"time"
 )
 
-type unixLock struct {
+type fileLock struct {
 	path string
 	file *os.File
 }
 
-func newLocker(path string) locker { return &unixLock{path: path} }
+func newFileLock(path string) *fileLock { return &fileLock{path: path} }
 
-func (l *unixLock) acquire(timeout time.Duration) error {
+func lockKey(path string) string {
+	return filepath.Clean(path)
+}
+
+func (l *fileLock) acquire(timeout time.Duration) error {
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return fmt.Errorf("开锁文件 %s：%w", l.path, err)
@@ -36,7 +41,7 @@ func (l *unixLock) acquire(timeout time.Duration) error {
 	}
 }
 
-func (l *unixLock) release() {
+func (l *fileLock) release() {
 	if l.file == nil {
 		return
 	}

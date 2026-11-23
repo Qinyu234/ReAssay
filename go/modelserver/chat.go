@@ -11,10 +11,16 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"reassay/llm"
 	"reassay/localtoken"
+	"reassay/telemetry"
 )
 
 const maxBody = 16 << 20
@@ -39,16 +45,19 @@ type Tool struct {
 }
 
 type ChatRequest struct {
-	ID          string    `json:"id"`
-	Provider    string    `json:"provider"`
-	Model       string    `json:"model"`
-	System      string    `json:"system,omitempty"`
-	Messages    []Message `json:"messages,omitempty"`
-	Tools       []Tool    `json:"tools,omitempty"`
-	MaxTokens   int       `json:"max_tokens,omitempty"`
-	Temperature *float64  `json:"temperature,omitempty"`
-	Stream      bool      `json:"stream,omitempty"`
-	TimeoutMs   int       `json:"timeout_ms,omitempty"`
+	ID            string            `json:"id"`
+	Provider      string            `json:"provider"`
+	Model         string            `json:"model"`
+	System        string            `json:"system,omitempty"`
+	Messages      []Message         `json:"messages,omitempty"`
+	Tools         []Tool            `json:"tools,omitempty"`
+	MaxTokens     int               `json:"max_tokens,omitempty"`
+	Temperature   *float64          `json:"temperature,omitempty"`
+	Stream        bool              `json:"stream,omitempty"`
+	TimeoutMs     int               `json:"timeout_ms,omitempty"`
+	Configuration *ConfigurationRef `json:"configuration,omitempty"`
+	ContextDigest string            `json:"context_digest,omitempty"`
+	binding       *ConfigurationBinding
 }
 
 type Usage struct {
@@ -56,18 +65,21 @@ type Usage struct {
 	CacheRead  int `json:"cache_read,omitempty"`
 	CacheWrite int `json:"cache_write,omitempty"`
 	Output     int `json:"output"`
+	Reasoning  int `json:"reasoning,omitempty"`
 }
 
 type ChatResponse struct {
-	ID        string     `json:"id"`
-	Text      string     `json:"text,omitempty"`
-	ToolCalls []ToolCall `json:"tool_calls,omitempty"`
-	Usage     Usage      `json:"usage"`
-	Model     string     `json:"model,omitempty"`
-	TTFTMs    int        `json:"ttft_ms,omitempty"`
-	Ms        int        `json:"ms"`
-	Replayed  bool       `json:"replayed,omitempty"`
-	Warning   string     `json:"warning,omitempty"`
+	ID            string                `json:"id"`
+	Text          string                `json:"text,omitempty"`
+	ToolCalls     []ToolCall            `json:"tool_calls,omitempty"`
+	Usage         Usage                 `json:"usage"`
+	Model         string                `json:"model,omitempty"`
+	TTFTMs        int                   `json:"ttft_ms,omitempty"`
+	Ms            int                   `json:"ms"`
+	Replayed      bool                  `json:"replayed,omitempty"`
+	Warning       string                `json:"warning,omitempty"`
+	Configuration *ConfigurationBinding `json:"configuration,omitempty"`
+	ContextDigest string                `json:"context_digest,omitempty"`
 }
 
 type Receipt struct {
@@ -105,6 +117,14 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ID == "" {
 		writeError(w, http.StatusBadRequest, "缺 id：它是幂等键，没有它就没法保证「重发一次不会被计两次费」")
+		return
+	}
+	if req.ContextDigest != "" && !validContextDigest(req.ContextDigest) {
+		writeError(w, http.StatusBadRequest, "context_digest 必须是 64 位小写十六进制")
+		return
+	}
+	if err := s.bindChat(&req); err != nil {
+		writeBindingError(w, err)
 		return
 	}
 	if req.Provider == "" {
@@ -148,7 +168,17 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
+	attrs := []attribute.KeyValue{
+		attribute.String("gen_ai.provider.name", req.Provider),
+		attribute.String("gen_ai.request.model", req.Model),
+		attribute.String("gen_ai.request.stream", strconv.FormatBool(req.Stream)),
+	}
+	if req.Configuration != nil && req.Configuration.ID != "" {
+		attrs = append(attrs, attribute.String("reassay.configuration_id", req.Configuration.ID))
+	}
+	ctx, span := telemetry.From(r.Context()).Start(r.Context(), "model.chat", trace.SpanKindServer, attrs...)
+	defer span.End()
+
 	if req.TimeoutMs > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(req.TimeoutMs)*time.Millisecond)
@@ -171,6 +201,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			}
 		})
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			s.finish(req.ID, flight, nil, err)
 			writeEvent(w, map[string]any{"error": err.Error()})
 			if flusher != nil {
@@ -178,6 +210,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+		span.SetStatus(codes.Ok, "")
 		s.publish(req, digest, response, deltas, flight)
 		writeEvent(w, map[string]any{"done": true, "response": response})
 		if flusher != nil {
@@ -188,10 +221,13 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 
 	response, deltas, err = s.call(ctx, req, nil)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		s.finish(req.ID, flight, nil, err)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	span.SetStatus(codes.Ok, "")
 	s.publish(req, digest, response, deltas, flight)
 	writeJSON(w, http.StatusOK, response)
 }
@@ -236,10 +272,9 @@ func (s *Server) call(ctx context.Context, req ChatRequest, onDelta func(string)
 	took := int(s.now().Sub(start).Milliseconds())
 
 	if err != nil {
-		_ = s.usage.append(UsageLine{
-			At: s.now().UnixMilli(), ID: req.ID, Provider: req.Provider, Model: req.Model,
-			Ms: took, Error: err.Error(),
-		})
+		line := s.usageLine(req, req.Model, took)
+		line.Error = err.Error()
+		_ = s.usage.append(line)
 		return nil, deltas, err
 	}
 
@@ -252,20 +287,42 @@ func (s *Server) call(ctx context.Context, req ChatRequest, onDelta func(string)
 			CacheRead:  answer.Usage.CacheRead,
 			CacheWrite: answer.Usage.CacheWrite,
 			Output:     answer.Usage.Output,
+			Reasoning:  answer.Usage.Reasoning,
 		},
-		Model:  answer.Model,
-		TTFTMs: int(answer.TTFT.Milliseconds()),
-		Ms:     took,
+		Model:         answer.Model,
+		TTFTMs:        int(answer.TTFT.Milliseconds()),
+		Ms:            took,
+		Configuration: req.binding,
+		ContextDigest: req.ContextDigest,
 	}
-	if err := s.usage.append(UsageLine{
-		At: s.now().UnixMilli(), ID: req.ID, Provider: req.Provider, Model: response.Model,
-		Ms: took, TTFTMs: response.TTFTMs,
-		Input: response.Usage.Input, CacheRead: response.Usage.CacheRead,
-		CacheWrite: response.Usage.CacheWrite, Output: response.Usage.Output,
-	}); err != nil {
+	line := s.usageLine(req, response.Model, took)
+	line.TTFTMs = response.TTFTMs
+	line.Input = response.Usage.Input
+	line.CacheRead = response.Usage.CacheRead
+	line.CacheWrite = response.Usage.CacheWrite
+	line.Output = response.Usage.Output
+	line.Reasoning = response.Usage.Reasoning
+	if err := s.usage.append(line); err != nil {
 		response.Warning = err.Error()
 	}
 	return response, deltas, nil
+}
+
+func (s *Server) usageLine(req ChatRequest, model string, took int) UsageLine {
+	line := UsageLine{
+		At:       s.now().UnixMilli(),
+		ID:       req.ID,
+		Provider: req.Provider,
+		Model:    model,
+		Ms:       took,
+	}
+	if req.binding != nil {
+		line.Configuration = req.binding.ID
+		line.ConfigurationRevision = req.binding.Revision
+		line.ConfigurationDigest = req.binding.Digest
+	}
+	line.ContextDigest = req.ContextDigest
+	return line
 }
 
 func (s *Server) emit(w http.ResponseWriter, req ChatRequest, response ChatResponse, deltas []string) {

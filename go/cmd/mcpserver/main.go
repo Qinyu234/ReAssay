@@ -14,8 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"reassay/contextserver"
+	"reassay/executor"
+	"reassay/mcpserver"
 	"reassay/modelserver"
+	"reassay/store"
 	"reassay/world"
 )
 
@@ -23,12 +25,15 @@ func main() {
 	root := flag.String("root", ".", "世界根（这个工程）")
 	addr := flag.String("addr", "127.0.0.1:8791", "监听地址（只允许回环）")
 	db := flag.String("db", "", "会话库地址；空表示默认 SQLite")
-	modelURL := flag.String("model", "", "modelserver 地址（例如 http://127.0.0.1:8790）；空表示不接模型，/v1/exec 回 503")
+	modelURL := flag.String("model", "", "modelserver 地址（例如 http://127.0.0.1:8790）；空表示不接模型，send 回 503")
 	modelTokenFile := flag.String("model-token-file", "", "modelserver 令牌文件；空表示读 $REASSAY_MODEL_TOKEN，再没有就读 <HOME>/.reassay/modelserver/token")
 	owner := flag.String("owner", "", "虚拟根下的注册名；默认当前操作系统用户名")
 	project := flag.String("project", "", "挂载点的项目名；默认世界根的 base name")
-	provider := flag.String("provider", firstNonEmpty(os.Getenv("REASSAY_PROVIDER"), os.Getenv("LLM_PROVIDER")), "模型厂商名；/v1/exec 请求里没写时用它")
-	modelName := flag.String("model-name", firstNonEmpty(os.Getenv("REASSAY_MODEL"), os.Getenv("LLM_MODEL")), "模型名；/v1/exec 请求里没写时用它")
+	provider := flag.String("provider", firstNonEmpty(os.Getenv("REASSAY_PROVIDER"), os.Getenv("LLM_PROVIDER")), "模型厂商名；send 请求里没写时用它")
+	modelName := flag.String("model-name", firstNonEmpty(os.Getenv("REASSAY_MODEL"), os.Getenv("LLM_MODEL")), "模型名；send 请求里没写时用它")
+	configurations := flag.String("configurations", filepath.Join(store.Home(), "configurations.json"), "configuration 存储路径；默认 $REASSAY_HOME 或 ~/.reassay 下的 configurations.json；传空字符串表示禁用配置绑定")
+	personas := flag.String("personas", "", "人格与技能目录路径；空表示 <root>/.reassay/personas.json")
+	allowIrreversible := flag.Bool("allow-irreversible", false, "允许执行没有检查点的不可逆操作；默认 false，会拒绝这类操作")
 	flag.Parse()
 
 	host, _, err := net.SplitHostPort(*addr)
@@ -50,11 +55,21 @@ func main() {
 		}
 	}
 
-	server, err := contextserver.New(contextserver.Config{
+	worldExecutor, err := executor.Open(executor.Config{
+		Root: *root, Owner: *owner, Project: *project,
+		AllowIrreversible: *allowIrreversible,
+	})
+	if err != nil {
+		fail(err.Error())
+	}
+
+	server, err := mcpserver.New(mcpserver.Config{
 		Root: *root, DB: *db,
 		ModelURL: *modelURL, ModelToken: modelToken,
 		Provider: *provider, Model: *modelName,
-		Owner: *owner, Project: *project,
+		ConfigurationsPath: *configurations,
+		PersonasPath:       *personas,
+		Executor:           worldExecutor,
 	})
 	if err != nil {
 		fail(err.Error())
@@ -72,11 +87,11 @@ func main() {
 		}
 	}()
 
-	fmt.Printf("contextserver 监听 http://%s\n", listener.Addr())
+	fmt.Printf("mcpserver 监听 http://%s\n", listener.Addr())
 	fmt.Printf("令牌文件 %s\n", filepath.Join(*root, world.StateDir, "token"))
 	fmt.Printf("世界 %s\n", *root)
 	if *modelURL == "" {
-		fmt.Println("modelserver 未配置：/v1/exec 会回 503")
+		fmt.Println("modelserver 未配置：send 会回 503")
 	} else {
 		fmt.Printf("modelserver %s\n", *modelURL)
 	}
@@ -118,6 +133,6 @@ func firstNonEmpty(values ...string) string {
 }
 
 func fail(message string) {
-	fmt.Fprintln(os.Stderr, "contextserver: "+strings.TrimSpace(message))
+	fmt.Fprintln(os.Stderr, "mcpserver: "+strings.TrimSpace(message))
 	os.Exit(1)
 }

@@ -1,4 +1,4 @@
-package contextserver
+package mcpserver
 
 import (
 	"fmt"
@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"reassay/compaction"
 	"reassay/store"
 	"reassay/world"
 )
@@ -53,6 +54,10 @@ const (
 )
 
 func (s *Server) Derive(session *store.Session, budget int) (*Context, error) {
+	return s.DeriveWith(session, budget, "")
+}
+
+func (s *Server) DeriveWith(session *store.Session, budget int, prefix string) (*Context, error) {
 	if budget <= 0 {
 		budget = defaultBudget
 	}
@@ -60,9 +65,16 @@ func (s *Server) Derive(session *store.Session, budget int) (*Context, error) {
 	if err != nil {
 		return nil, err
 	}
+	boundary := compaction.Latest(session.Events)
+	view := session
+	if boundary.Seq > 0 {
+		trimmed := *session
+		trimmed.Events = compaction.Tail(session.Events, &boundary)
+		view = &trimmed
+	}
 	context := &Context{
 		Session: session.ID(),
-		Task:    task(session),
+		Task:    task(view),
 		Chain:   ChainView{Head: head, Hash: hash},
 		Budget:  budget,
 	}
@@ -76,14 +88,14 @@ func (s *Server) Derive(session *store.Session, budget int) (*Context, error) {
 	}
 	context.Changed = changes
 
-	if items, ok := session.LastTodo(); ok {
+	if items, ok := view.LastTodo(); ok {
 		context.Todo = items
 	}
 
-	reads := s.reads(session)
+	reads := s.reads(view)
 	context.Reads = reads
 
-	context.Text, context.DroppedReads, context.Truncated = render(context, reads, budget)
+	context.Text, context.DroppedReads, context.Truncated = render(context, reads, budget, prefix, boundary.Summary)
 	context.Bytes = len(context.Text)
 	return context, nil
 }
@@ -91,11 +103,11 @@ func (s *Server) Derive(session *store.Session, budget int) (*Context, error) {
 func (s *Server) chainHead() (int64, string, error) {
 	head, err := s.chain.Head()
 	if err != nil {
-		return 0, "", fmt.Errorf("contextserver: 读链头失败：%w", err)
+		return 0, "", fmt.Errorf("mcpserver: 读链头失败：%w", err)
 	}
 	hash, ok, err := s.chain.HeadHash()
 	if err != nil {
-		return 0, "", fmt.Errorf("contextserver: 读链头哈希失败：%w", err)
+		return 0, "", fmt.Errorf("mcpserver: 读链头哈希失败：%w", err)
 	}
 	if !ok {
 		return head, "", nil
@@ -116,7 +128,7 @@ func task(session *store.Session) string {
 func (s *Server) changes() ([]Change, error) {
 	records, err := s.chain.Records()
 	if err != nil {
-		return nil, fmt.Errorf("contextserver: 读链失败：%w", err)
+		return nil, fmt.Errorf("mcpserver: 读链失败：%w", err)
 	}
 	const tail = 200
 	if len(records) > tail {
@@ -197,10 +209,19 @@ func (s *Server) stale(view ReadView) bool {
 	return world.DigestOf(content) != view.Digest
 }
 
-func render(context *Context, reads []ReadView, budget int) (text string, dropped int, truncated bool) {
+func render(context *Context, reads []ReadView, budget int, prefix string, summary string) (text string, dropped int, truncated bool) {
 	keep := len(reads)
 	build := func() string {
 		var b strings.Builder
+		if strings.TrimSpace(summary) != "" {
+			b.WriteString("# 早前摘要\n")
+			b.WriteString(strings.TrimSpace(summary))
+			b.WriteString("\n\n")
+		}
+		if strings.TrimSpace(prefix) != "" {
+			b.WriteString(strings.TrimSpace(prefix))
+			b.WriteString("\n\n")
+		}
 		b.WriteString("你在一个可逆的世界里工作：每一次写都留下逆元、可以撤销；读不改变任何东西。\n")
 		b.WriteString("下面是到这一刻为止已经发生的事。\n\n")
 		b.WriteString("# 目标\n")

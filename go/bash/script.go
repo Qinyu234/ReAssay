@@ -60,7 +60,10 @@ type scriptState struct {
 
 func (a Atom) Write() bool {
 	if a.External != nil {
-		return true
+		if len(a.External) == 0 {
+			return true
+		}
+		return !externalReadOnly(a.External[0], a.External)
 	}
 	if a.Step == nil {
 		return false

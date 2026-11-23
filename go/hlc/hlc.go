@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -259,8 +260,11 @@ func writeFileAtomic(path string, data []byte) (err error) {
 	}
 
 	if d, derr := os.Open(dir); derr == nil {
-		_ = d.Sync()
+		serr := d.Sync()
 		_ = d.Close()
+		if serr != nil && runtime.GOOS != "windows" {
+			return serr
+		}
 	}
 	return nil
 }

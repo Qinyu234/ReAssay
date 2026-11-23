@@ -166,7 +166,7 @@ func Test02NoStaleServiceNames(t *testing.T) {
 			gateFail(t, relPath(t, root, path), lineNo,
 				"不再出现独立单词 modeld / contextd / hostd",
 				fmt.Sprintf("发现 %q：%s", hit, strings.TrimSpace(line)),
-				"改成现在服务名 modelserver / contextserver / hostserver；若这行是在列举被禁词，改写措辞，不要留下字面量")
+				"改成现在服务名 modelserver / mcpserver / hostserver；若这行是在列举被禁词，改写措辞，不要留下字面量")
 		})
 	})
 }
@@ -221,7 +221,7 @@ func Test04UILabelsConsistent(t *testing.T) {
 	re := regexp.MustCompile(`function\s+checkV(\d+)\s*\(`)
 	matches := re.FindAllStringSubmatch(checks, -1)
 	if len(matches) == 0 {
-		gateFail(t, "go/web/checks.js", 0, "至少定义 checkV1 … checkV15",
+		gateFail(t, "go/web/checks.js", 0, "至少定义 checkV1 … checkV16",
 			"一个 function checkV<数字> 都没找到",
 			"确认检查器还是 `function checkV<N>()` 的形状；改名后同步本测试")
 	}
@@ -238,11 +238,11 @@ func Test04UILabelsConsistent(t *testing.T) {
 		}
 	}
 	sort.Ints(numbers)
-	if maxNum != 15 || len(matches) != 15 {
+	if maxNum != 16 || len(matches) != 16 {
 		gateFail(t, "go/web/checks.js", 0,
-			"最大编号 15，且恰好 15 个 checkV*",
+			"最大编号 16，且恰好 16 个 checkV*",
 			fmt.Sprintf("最大 %d，共 %d 个：%v", maxNum, len(matches), numbers),
-			"V14/V15 已扩进检查器；多一个少一个都要同步 docs 与 tools/ui-check.ps1，不能只改一边")
+			"V15/V16 已扩进检查器；多一个少一个都要同步 docs 与 tools/ui-check.ps1，不能只改一边")
 	}
 
 	rangeFiles := []string{
@@ -254,17 +254,17 @@ func Test04UILabelsConsistent(t *testing.T) {
 	for _, name := range rangeFiles {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		data := readText(t, path)
-		if strings.Contains(data, "V1–V15") {
+		if strings.Contains(data, "V1–V16") {
 			continue
 		}
-		if strings.Contains(data, "V1-V15") {
-			t.Logf("建议统一：%s 用了 ASCII 连字符 `V1-V15`，最好改成 en dash `V1–V15`（本 gate 两种都接受）", name)
+		if strings.Contains(data, "V1-V16") {
+			t.Logf("建议统一：%s 用了 ASCII 连字符 `V1-V16`，最好改成 en dash `V1–V16`（本 gate 两种都接受）", name)
 			continue
 		}
 		gateFail(t, name, 0,
-			"出现 V1–V15（en dash；ASCII 连字符 V1-V15 也接受）",
-			"未找到 V1–V15 或 V1-V15",
-			"把界面不变量范围更新成 V1–V15；若这一层不列范围，明确引用 core/UI.md")
+			"出现 V1–V16（en dash；ASCII 连字符 V1-V16 也接受）",
+			"未找到 V1–V16 或 V1-V16",
+			"把界面不变量范围更新成 V1–V16；若这一层不列范围，明确引用 core/UI.md")
 	}
 
 	oldRangeRE := regexp.MustCompile(`V1[–-]V13`)
@@ -285,7 +285,7 @@ func Test04UILabelsConsistent(t *testing.T) {
 				gateFail(t, relPath(t, root, path), lineNo,
 					"不再出现旧范围 V1–V13 / V1-V13",
 					fmt.Sprintf("发现 %q：%s", loc, strings.TrimSpace(line)),
-					"改成 V1–V15；注释、工具说明、测试注释都算文档，不能只改 Markdown")
+					"改成 V1–V16；注释、工具说明、测试注释都算文档，不能只改 Markdown")
 			}
 		})
 	})
@@ -322,9 +322,9 @@ func Test05DependencyDirections(t *testing.T) {
 			desc:           "kernel 的 reassay/* import 只允许 world、hlc",
 		},
 		{
-			pkg:         "llm",
-			denyReassay: true,
-			desc:        "llm 不得 import 任何 reassay/*（厂商客户端不认识本工程）",
+			pkg:            "llm",
+			allowedReassay: map[string]bool{"reassay/telemetry": true},
+			desc:           "llm 只允许 import telemetry（注入 W3C traceparent），其余 reassay/* 一概不许（厂商客户端不认识本工程）",
 		},
 		{
 			pkg: "modelserver",
@@ -336,6 +336,36 @@ func Test05DependencyDirections(t *testing.T) {
 				"reassay/bash":       true,
 			},
 			desc: "modelserver 不得 import world/store/fsman（历史名）/filesystem（现名）/bash（不碰世界、不执行命令）",
+		},
+		{
+			pkg: "mcpserver",
+			forbidden: map[string]bool{
+				"reassay/fsman":         true,
+				"reassay/filesystem":    true,
+				"reassay/bash":          true,
+				"reassay/agent":         true,
+				"reassay/perm":          true,
+				"reassay/reversibility": true,
+				"reassay/kernel":        true,
+			},
+			desc: "mcpserver 不得 import fsman（历史名）/filesystem/bash/agent/perm/reversibility/kernel（执行只走 executor）",
+		},
+		{
+			pkg: "executor",
+			allowedReassay: map[string]bool{
+				"reassay/world":         true,
+				"reassay/kernel":        true,
+				"reassay/hlc":           true,
+				"reassay/filesystem":    true,
+				"reassay/bash":          true,
+				"reassay/agent":         true,
+				"reassay/perm":          true,
+				"reassay/reversibility": true,
+				"reassay/auth":          true,
+				"reassay/llm":           true,
+				"reassay/telemetry":     true,
+			},
+			desc: "executor 的 reassay/* import 只允许 world/kernel/hlc/filesystem/bash/agent/perm/reversibility/auth/llm/telemetry；不得 import store/modelserver/mcpserver/configuration",
 		},
 		{
 			pkg:         "store",

@@ -1,4 +1,4 @@
-package contextserver_test
+package mcpserver_test
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"reassay/contextserver"
+	"reassay/mcpserver"
 	"reassay/modelserver"
 	"reassay/store"
 	"reassay/world"
@@ -65,7 +65,7 @@ func (f *fakeModel) requests() []modelserver.ChatRequest {
 	return append([]modelserver.ChatRequest(nil), f.got...)
 }
 
-type execReply struct {
+type sendReply struct {
 	Session    string `json:"session"`
 	Text       string `json:"text"`
 	Steps      int    `json:"steps"`
@@ -73,21 +73,41 @@ type execReply struct {
 	Records    int    `json:"records"`
 	Reads      int    `json:"reads"`
 	Executions []struct {
-		Call   string `json:"call"`
-		Tool   string `json:"tool"`
-		Exit   int    `json:"exit"`
-		FsSeq  int64  `json:"fs_seq"`
-		Output string `json:"output"`
+		Call      string           `json:"call"`
+		Tool      string           `json:"tool"`
+		Exit      int              `json:"exit"`
+		FsSeq     int64            `json:"fs_seq"`
+		Output    string           `json:"output"`
+		Denied    bool             `json:"denied"`
+		Operation *store.Operation `json:"operation"`
 	} `json:"executions"`
 	Usage struct {
 		Input  int `json:"input"`
 		Output int `json:"output"`
 	} `json:"usage"`
-	Ms int `json:"ms"`
+	Price struct {
+		Priced       bool    `json:"priced"`
+		TableVersion string  `json:"table_version"`
+		TotalUSD     float64 `json:"total_usd"`
+	} `json:"price"`
+	Tps           float64 `json:"tps"`
+	TotalTps      float64 `json:"total_tps"`
+	Capability    string  `json:"capability"`
+	Configuration *struct {
+		ID              string   `json:"id"`
+		Revision        int64    `json:"revision"`
+		Digest          string   `json:"digest"`
+		PersonaID       string   `json:"persona_id"`
+		PersonaRevision int64    `json:"persona_revision"`
+		PersonaDigest   string   `json:"persona_digest"`
+		Tools           []string `json:"tools"`
+	} `json:"configuration"`
+	ContextDigest string `json:"context_digest"`
+	Ms            int    `json:"ms"`
 }
 
-func withModel(fake *fakeModel) func(*contextserver.Config) {
-	return func(cfg *contextserver.Config) {
+func withModel(fake *fakeModel) func(*mcpserver.Config) {
+	return func(cfg *mcpserver.Config) {
 		cfg.ModelURL = fake.url()
 		cfg.ModelToken = "model-token"
 		cfg.Provider = "fake"
@@ -95,16 +115,13 @@ func withModel(fake *fakeModel) func(*contextserver.Config) {
 	}
 }
 
-func (f *fixture) exec(t *testing.T, body string) (*http.Response, []byte) {
+func (f *fixture) send(t *testing.T, sessionID, body string) (*http.Response, []byte) {
 	t.Helper()
-	return f.do(t, http.MethodPost, "/v1/exec", f.server.Token(), strings.NewReader(body))
+	return f.do(t, http.MethodPost, "/v1/sessions/"+sessionID+"/send", f.server.Token(), strings.NewReader(body))
 }
 
-func execBody(session, prompt string, maxSteps int) string {
-	payload := map[string]any{
-		"session": session,
-		"prompt":  prompt,
-	}
+func sendBody(prompt string, maxSteps int) string {
+	payload := map[string]any{"prompt": prompt}
 	if maxSteps > 0 {
 		payload["max_steps"] = maxSteps
 	}
@@ -112,51 +129,32 @@ func execBody(session, prompt string, maxSteps int) string {
 	return string(raw)
 }
 
-func decodeExec(t *testing.T, raw []byte) execReply {
+func decodeSend(t *testing.T, raw []byte) sendReply {
 	t.Helper()
-	var reply execReply
+	var reply sendReply
 	if err := json.Unmarshal(raw, &reply); err != nil {
-		t.Fatalf("exec 回应读不出来：%v（%s）", err, raw)
+		t.Fatalf("send 回应读不出来：%v（%s）", err, raw)
 	}
 	return reply
 }
 
-func (f *fixture) files(t *testing.T) *store.Session {
-	t.Helper()
-	session, err := f.store.Load(f.session.ID())
-	if err != nil {
-		t.Fatalf("重载会话：%v", err)
-	}
-	return session
-}
-
-func (f *fixture) records(t *testing.T) []world.Record {
-	t.Helper()
-	chain, err := world.OpenChain(filepath.Join(f.root, world.StateDir))
-	if err != nil {
-		t.Fatalf("开链：%v", err)
-	}
-	records, err := chain.Records()
-	if err != nil {
-		t.Fatalf("读链：%v", err)
-	}
-	return records
-}
-
-func TestExecWritesThroughTheDoor(t *testing.T) {
+func TestSendWritesThroughExecutor(t *testing.T) {
 	fake := newFakeModel(t,
 		modelserver.ChatResponse{ToolCalls: []modelserver.ToolCall{{
 			ID: "call-01", Name: "bash", Arguments: `{"command":"echo two > a.txt"}`,
 		}}},
 		modelserver.ChatResponse{Text: "改好了。"},
 	)
-	f := newFixtureWith(t, withModel(fake))
+	f := newFixtureWith(t, withModel(fake), nil)
 
-	response, raw := f.exec(t, execBody(f.session.ID(), "用 bash 把 a.txt 改成 two", 0))
+	response, raw := f.send(t, f.session.ID(), sendBody("用 bash 把 a.txt 改成 two", 0))
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
 	}
-	reply := decodeExec(t, raw)
+	reply := decodeSend(t, raw)
+	if reply.Session != f.session.ID() {
+		t.Fatalf("session = %q", reply.Session)
+	}
 	if reply.Stopped != "done" || reply.Steps != 2 {
 		t.Fatalf("stopped=%q steps=%d", reply.Stopped, reply.Steps)
 	}
@@ -167,7 +165,7 @@ func TestExecWritesThroughTheDoor(t *testing.T) {
 		t.Fatalf("records = %d，期望 1", reply.Records)
 	}
 	if len(reply.Executions) != 1 || reply.Executions[0].Tool != "bash" || reply.Executions[0].Exit != 0 {
-		t.Fatalf("executed = %+v", reply.Executions)
+		t.Fatalf("executions = %+v", reply.Executions)
 	}
 	if reply.Usage.Input == 0 || reply.Usage.Output == 0 {
 		t.Fatalf("用量没记：%+v", reply.Usage)
@@ -203,8 +201,11 @@ func TestExecWritesThroughTheDoor(t *testing.T) {
 	if tool.FsSeq != records[0].Seq {
 		t.Fatalf("tool.FsSeq = %d，链记录是 %d", tool.FsSeq, records[0].Seq)
 	}
+	if tool.Operation == nil || tool.Operation.Kind != "execute" {
+		t.Fatalf("tool 事件没带 operation：%+v", tool.Operation)
+	}
 
-	context := f.context(t, "")
+	context := f.derive(t, 0)
 	found := false
 	for _, change := range context.Changed {
 		if change.Path == "a.txt" {
@@ -230,20 +231,20 @@ func TestExecWritesThroughTheDoor(t *testing.T) {
 	}
 }
 
-func TestExecReadIsRecordedOnReaderSide(t *testing.T) {
+func TestSendReadIsRecordedOnReaderSide(t *testing.T) {
 	fake := newFakeModel(t,
 		modelserver.ChatResponse{ToolCalls: []modelserver.ToolCall{{
 			ID: "call-read", Name: "read", Arguments: `{"path":"a.txt"}`,
 		}}},
 		modelserver.ChatResponse{Text: "看过了。"},
 	)
-	f := newFixtureWith(t, withModel(fake))
+	f := newFixtureWith(t, withModel(fake), nil)
 
-	response, raw := f.exec(t, execBody(f.session.ID(), "先读 a.txt", 0))
+	response, raw := f.send(t, f.session.ID(), sendBody("先读 a.txt", 0))
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
 	}
-	reply := decodeExec(t, raw)
+	reply := decodeSend(t, raw)
 	if reply.Reads != 1 {
 		t.Fatalf("reads = %d，期望 1", reply.Reads)
 	}
@@ -278,17 +279,17 @@ func TestExecReadIsRecordedOnReaderSide(t *testing.T) {
 	}
 }
 
-func TestExecStopsAtMaxSteps(t *testing.T) {
+func TestSendStopsAtMaxSteps(t *testing.T) {
 	fake := newFakeModel(t, modelserver.ChatResponse{ToolCalls: []modelserver.ToolCall{{
 		ID: "call-again", Name: "read", Arguments: `{"path":"a.txt"}`,
 	}}})
-	f := newFixtureWith(t, withModel(fake))
+	f := newFixtureWith(t, withModel(fake), nil)
 
-	response, raw := f.exec(t, execBody(f.session.ID(), "一直读", 2))
+	response, raw := f.send(t, f.session.ID(), sendBody("一直读", 2))
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
 	}
-	reply := decodeExec(t, raw)
+	reply := decodeSend(t, raw)
 	if reply.Stopped != "max_steps" {
 		t.Fatalf("stopped = %q，期望 max_steps", reply.Stopped)
 	}
@@ -308,10 +309,10 @@ func TestExecStopsAtMaxSteps(t *testing.T) {
 	}
 }
 
-func TestExecWithoutModelIs503(t *testing.T) {
+func TestSendWithoutModelIs503(t *testing.T) {
 	f := newFixture(t)
 
-	response, raw := f.exec(t, execBody(f.session.ID(), "改吧", 0))
+	response, raw := f.send(t, f.session.ID(), sendBody("改吧", 0))
 	if response.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("状态码 %d，期望 503：%s", response.StatusCode, raw)
 	}
@@ -321,15 +322,16 @@ func TestExecWithoutModelIs503(t *testing.T) {
 	}
 }
 
-func TestExecRequiresAuth(t *testing.T) {
+func TestSendRequiresAuth(t *testing.T) {
 	fake := newFakeModel(t, modelserver.ChatResponse{Text: "不用做。"})
-	f := newFixtureWith(t, withModel(fake))
-	body := execBody(f.session.ID(), "改吧", 0)
+	f := newFixtureWith(t, withModel(fake), nil)
+	body := sendBody("改吧", 0)
+	path := "/v1/sessions/" + f.session.ID() + "/send"
 
-	if response, _ := f.do(t, http.MethodPost, "/v1/exec", "", strings.NewReader(body)); response.StatusCode != http.StatusUnauthorized {
+	if response, _ := f.do(t, http.MethodPost, path, "", strings.NewReader(body)); response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("不带令牌：状态码 %d，期望 401", response.StatusCode)
 	}
-	if response, _ := f.do(t, http.MethodPost, "/v1/exec", "wrong", strings.NewReader(body)); response.StatusCode != http.StatusUnauthorized {
+	if response, _ := f.do(t, http.MethodPost, path, "wrong", strings.NewReader(body)); response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("错令牌：状态码 %d，期望 401", response.StatusCode)
 	}
 	if requests := fake.requests(); len(requests) != 0 {
@@ -337,21 +339,21 @@ func TestExecRequiresAuth(t *testing.T) {
 	}
 }
 
-func TestExecMissingSessionIs404(t *testing.T) {
+func TestSendMissingSessionIs404(t *testing.T) {
 	fake := newFakeModel(t)
-	f := newFixtureWith(t, withModel(fake))
+	f := newFixtureWith(t, withModel(fake), nil)
 
-	response, raw := f.exec(t, execBody("no-such-session", "改吧", 0))
+	response, raw := f.send(t, "no-such-session", sendBody("改吧", 0))
 	if response.StatusCode != http.StatusNotFound {
 		t.Fatalf("状态码 %d，期望 404：%s", response.StatusCode, raw)
 	}
 }
 
-func TestExecUsesConfiguredProviderAndModel(t *testing.T) {
+func TestSendUsesConfiguredProviderAndModel(t *testing.T) {
 	fake := newFakeModel(t, modelserver.ChatResponse{Text: "不用做。"})
-	f := newFixtureWith(t, withModel(fake))
+	f := newFixtureWith(t, withModel(fake), nil)
 
-	response, raw := f.exec(t, execBody(f.session.ID(), "看看", 0))
+	response, raw := f.send(t, f.session.ID(), sendBody("看看", 0))
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
 	}
@@ -364,5 +366,128 @@ func TestExecUsesConfiguredProviderAndModel(t *testing.T) {
 	}
 	if requests[0].ID == "" {
 		t.Fatal("请求没带幂等 id")
+	}
+}
+
+func withPricedModel(fake *fakeModel, provider, model string) func(*mcpserver.Config) {
+	return func(cfg *mcpserver.Config) {
+		withModel(fake)(cfg)
+		cfg.Provider = provider
+		cfg.Model = model
+	}
+}
+
+func finalAssistant(t *testing.T, f *fixture) store.Event {
+	t.Helper()
+	var last store.Event
+	for _, event := range f.files(t).Events {
+		if event.Type == "message" && event.Role == "assistant" {
+			last = event
+		}
+	}
+	return last
+}
+
+func TestSendUnpricedModelMarksFinalAssistantAndResponse(t *testing.T) {
+	fake := newFakeModel(t, modelserver.ChatResponse{Text: "做完了。"})
+	f := newFixtureWith(t, withModel(fake), nil)
+
+	response, raw := f.send(t, f.session.ID(), sendBody("看看", 0))
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("发送状态码 %d：%s", response.StatusCode, raw)
+	}
+	reply := decodeSend(t, raw)
+	if reply.Price.Priced || reply.Price.TotalUSD != 0 {
+		t.Fatalf("未计价模型报价 = %+v", reply.Price)
+	}
+	event := finalAssistant(t, f)
+	if event.Priced == nil || *event.Priced {
+		t.Fatalf("最终 assistant 的 priced = %v，期望 false", event.Priced)
+	}
+	if event.CostUSD != 0 || event.PriceVersion == "" {
+		t.Fatalf("最终 assistant 价格 = cost %v version %q", event.CostUSD, event.PriceVersion)
+	}
+}
+
+func TestSendPricedModelMarksFinalAssistantAndResponse(t *testing.T) {
+	fake := newFakeModel(t, modelserver.ChatResponse{Text: "做完了。"})
+	f := newFixtureWith(t, withPricedModel(fake, "openai", "gpt-4o"), nil)
+
+	response, raw := f.send(t, f.session.ID(), sendBody("看看", 0))
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("发送状态码 %d：%s", response.StatusCode, raw)
+	}
+	reply := decodeSend(t, raw)
+	if !reply.Price.Priced || reply.Price.TotalUSD <= 0 || reply.Price.TableVersion == "" {
+		t.Fatalf("计价模型报价 = %+v", reply.Price)
+	}
+	event := finalAssistant(t, f)
+	if event.Priced == nil || !*event.Priced || event.CostUSD <= 0 {
+		t.Fatalf("最终 assistant 价格 = %+v", event)
+	}
+}
+
+func TestSendOnlyFinalAssistantCarriesUsage(t *testing.T) {
+	fake := newFakeModel(t,
+		modelserver.ChatResponse{
+			ToolCalls: []modelserver.ToolCall{{ID: "call-read", Name: "read", Arguments: `{"path":"a.txt"}`}},
+			Usage:     modelserver.Usage{Input: 10, Output: 3, Reasoning: 2}, Ms: 100, TTFTMs: 20,
+		},
+		modelserver.ChatResponse{
+			Text: "看完了。", Usage: modelserver.Usage{Input: 20, Output: 7, Reasoning: 4},
+			Ms: 200, TTFTMs: 30,
+		},
+	)
+	f := newFixtureWith(t, withModel(fake), nil)
+
+	response, raw := f.send(t, f.session.ID(), sendBody("先读 a.txt", 0))
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("发送状态码 %d：%s", response.StatusCode, raw)
+	}
+	events := f.files(t).Events
+	final := store.Event{}
+	assistants := 0
+	for _, event := range events {
+		if event.Type == "message" && event.Role == "assistant" {
+			assistants++
+			final = event
+			if event.Output == 0 && (event.Input != 0 || event.CostUSD != 0 || event.Reasoning != 0) {
+				t.Fatalf("中间 assistant 事件带了用量：%+v", event)
+			}
+		}
+		if event.Type == "tool" && (event.Input != 0 || event.Output != 0 || event.CostUSD != 0 || event.Reasoning != 0) {
+			t.Fatalf("tool 事件带了用量：%+v", event)
+		}
+	}
+	if assistants != 2 {
+		t.Fatalf("assistant 事件数 = %d", assistants)
+	}
+	if final.Input != 30 || final.Output != 10 || final.Reasoning != 6 {
+		t.Fatalf("最终 assistant 用量 = %+v", final)
+	}
+	if final.Ms != 300 || final.TTFTMs != 50 {
+		t.Fatalf("最终 assistant 模型耗时 = ms %d ttft %d，期望 300/50", final.Ms, final.TTFTMs)
+	}
+}
+
+func TestSendTPSUsesModelCallTime(t *testing.T) {
+	fake := newFakeModel(t,
+		modelserver.ChatResponse{
+			ToolCalls: []modelserver.ToolCall{{ID: "call-read", Name: "read", Arguments: `{"path":"a.txt"}`}},
+			Usage:     modelserver.Usage{Input: 10, Output: 10}, Ms: 100, TTFTMs: 20,
+		},
+		modelserver.ChatResponse{
+			Text: "看完了。", Usage: modelserver.Usage{Input: 20, Output: 20}, Ms: 200, TTFTMs: 30,
+		},
+	)
+	f := newFixtureWith(t, withModel(fake), nil)
+
+	response, raw := f.send(t, f.session.ID(), sendBody("先读 a.txt", 0))
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("发送状态码 %d：%s", response.StatusCode, raw)
+	}
+	reply := decodeSend(t, raw)
+	if reply.TotalTps < 99.9 || reply.TotalTps > 100.1 || reply.Tps < 119.9 || reply.Tps > 120.1 {
+		t.Fatalf("TPS = %v / %v，期望 120 / 100", reply.Tps, reply.TotalTps)
 	}
 }

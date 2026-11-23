@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
-	"sync"
-	"time"
+	"strings"
 
 	"reassay/hlc"
 	"reassay/world"
@@ -25,14 +23,20 @@ const (
 
 var ErrConflict = errors.New("版本冲突")
 
+var ErrTargetExists = errors.New("目标已存在")
+
+var ErrNoParent = errors.New("目标目录不存在")
+
 var ErrNoActor = errors.New("没有 actor：写入口不接受匿名改动")
 
 type Meta struct {
-	Actor Actor
-	Owner string
-	Call  string
-	Group string
-	Cmd   string
+	Actor   Actor
+	Owner   string
+	Call    string
+	Group   string
+	Cmd     string
+	TraceID string
+	SpanID  string
 }
 
 type Receipt struct {
@@ -40,17 +44,15 @@ type Receipt struct {
 	Hash    string
 	Stamp   string
 	Changed []string
+	TraceID string
+	SpanID  string
 }
 
 type K struct {
-	mu    sync.Mutex
 	world *world.World
 	chain *world.Chain
 	clock *hlc.Clock
-	lock  locker
 }
-
-const lockTimeout = 5 * time.Second
 
 func Open(root string) (*K, error) {
 	w, err := world.Open(root)
@@ -74,15 +76,12 @@ func Open(root string) (*K, error) {
 		world: w,
 		chain: chain,
 		clock: clock,
-		lock:  newLocker(filepath.Join(state, "lock")),
 	}, nil
 }
 
 func (k *K) World() *world.World { return k.world }
 
 func (k *K) Chain() *world.Chain { return k.chain }
-
-func (k *K) Capture() (*world.Snapshot, error) { return k.world.Capture() }
 
 func (k *K) Interrupted() (world.Interrupt, bool, error) { return k.chain.Interrupted() }
 
@@ -132,6 +131,75 @@ func (k *K) WriteFile(m Meta, path string, text []byte, base string) (Receipt, e
 		return err2
 	})
 	return out, err
+}
+
+func (k *K) RenameFile(m Meta, from, to string) (Receipt, error) {
+	if m.Actor == "" {
+		return Receipt{}, ErrNoActor
+	}
+	var out Receipt
+	err := k.withLock(func() error {
+		exists, err := k.world.ExistsFile(from)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return fmt.Errorf("%w：%s", fs.ErrNotExist, from)
+		}
+		parent := parentOf(to)
+		if parent != "" {
+			dir, err := k.world.IsDir(parent)
+			if err != nil {
+				return fmt.Errorf("%w：%s", ErrNoParent, parent)
+			}
+			if !dir {
+				return fmt.Errorf("%w：%s", ErrNoParent, parent)
+			}
+		}
+		if m.Cmd == "" {
+			m.Cmd = "rename " + from + " -> " + to
+		}
+		var err2 error
+		out, err2 = k.applyLocked(m, []world.Op{{
+			Kind: world.KindMv, Src: from, Dst: to,
+		}})
+		if errors.Is(err2, world.ErrRenameTargetExists) {
+			return fmt.Errorf("%w：%s", ErrTargetExists, to)
+		}
+		return err2
+	})
+	return out, err
+}
+
+func (k *K) DeleteFile(m Meta, path string) (Receipt, error) {
+	if m.Actor == "" {
+		return Receipt{}, ErrNoActor
+	}
+	var out Receipt
+	err := k.withLock(func() error {
+		exists, err := k.world.ExistsFile(path)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return fmt.Errorf("%w：%s", fs.ErrNotExist, path)
+		}
+		if m.Cmd == "" {
+			m.Cmd = "delete " + path
+		}
+		var err2 error
+		out, err2 = k.applyLocked(m, []world.Op{{Kind: world.KindRm, Path: path}})
+		return err2
+	})
+	return out, err
+}
+
+func parentOf(path string) string {
+	at := strings.LastIndex(path, "/")
+	if at <= 0 {
+		return ""
+	}
+	return path[:at]
 }
 
 type SyncReceipt struct {
@@ -221,10 +289,12 @@ func (k *K) reconcileLocked(m Meta) (SyncReceipt, error) {
 		return out, err
 	}
 	stamp := k.clock.Now()
-	record, err := k.chain.AppendAtomMeta(cmd, m.Call, group, 1, pairs, world.RecordMeta{
-		Actor: string(m.Actor),
-		Owner: m.Owner,
-		Stamp: stamp.String(),
+	record, err := k.chain.AppendAtomMetaLocked(cmd, m.Call, group, 1, pairs, world.RecordMeta{
+		Actor:   string(m.Actor),
+		Owner:   m.Owner,
+		Stamp:   stamp.String(),
+		TraceID: m.TraceID,
+		SpanID:  m.SpanID,
 	})
 	if err != nil {
 		return out, fmt.Errorf("补账补不进链：%w", err)
@@ -256,7 +326,7 @@ func (k *K) readMaybe(path string) ([]byte, bool, error) {
 	if err == nil {
 		return content, true, nil
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, world.ErrNotVisible) {
 		return nil, false, nil
 	}
 	return nil, false, fmt.Errorf("读 %s：%w", path, err)
@@ -303,10 +373,12 @@ func (k *K) applyLocked(m Meta, ops []world.Op) (Receipt, error) {
 	}
 
 	stamp := k.clock.Now()
-	record, err := k.chain.AppendAtomMeta(cmd, m.Call, group, 1, pairs, world.RecordMeta{
-		Actor: string(m.Actor),
-		Owner: m.Owner,
-		Stamp: stamp.String(),
+	record, err := k.chain.AppendAtomMetaLocked(cmd, m.Call, group, 1, pairs, world.RecordMeta{
+		Actor:   string(m.Actor),
+		Owner:   m.Owner,
+		Stamp:   stamp.String(),
+		TraceID: m.TraceID,
+		SpanID:  m.SpanID,
 	})
 	if err != nil {
 		return Receipt{}, k.abort(pairs, fmt.Errorf("改完了但入不了链：%w", err))
@@ -322,6 +394,8 @@ func (k *K) applyLocked(m Meta, ops []world.Op) (Receipt, error) {
 		Hash:    record.Hash,
 		Stamp:   record.Stamp,
 		Changed: record.Paths(),
+		TraceID: record.TraceID,
+		SpanID:  record.SpanID,
 	}, nil
 }
 
@@ -337,19 +411,8 @@ func (k *K) abort(pairs []world.Pair, cause error) error {
 	return cause
 }
 
-type locker interface {
-	acquire(timeout time.Duration) error
-	release()
-}
-
 func (k *K) withLock(fn func() error) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if err := k.lock.acquire(lockTimeout); err != nil {
-		return fmt.Errorf("等写锁：%w", err)
-	}
-	defer k.lock.release()
-	return fn()
+	return k.chain.WithWriteLock(fn)
 }
 
 func describe(ops []world.Op) string {

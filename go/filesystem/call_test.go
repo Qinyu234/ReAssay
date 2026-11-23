@@ -21,7 +21,7 @@ func TestRunRecordsCallID(t *testing.T) {
 
 func TestWriteRecordsCallID(t *testing.T) {
 	manager, _, chain := newManager(t, nil)
-	if reply := manager.Write("a.txt", "hello", "c2"); reply.Err != nil {
+	if reply := manager.Write(context.Background(), "a.txt", "hello", "c2"); reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
 	tail, ok, err := chain.Tail()

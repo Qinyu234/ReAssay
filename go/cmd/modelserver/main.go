@@ -15,12 +15,15 @@ import (
 	"time"
 
 	"reassay/modelserver"
+	"reassay/store"
 )
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8790", "监听地址（只允许回环）")
 	root := flag.String("root", "", "状态目录；默认 ~/.reassay/modelserver（尊重 REASSAY_HOME）")
 	seats := flag.Int("seats", 4, "每个厂商同时在飞的调用上限")
+	setupDir := flag.String("setup", store.Home(), "注册与 BYOK 配置目录；默认 $REASSAY_HOME 或 ~/.reassay；传空字符串表示不用 BYOK")
+	configurations := flag.String("configurations", filepath.Join(store.Home(), "configurations.json"), "配置库文件；默认 $REASSAY_HOME 或 ~/.reassay 下的 configurations.json")
 	flag.Parse()
 
 	host, _, err := net.SplitHostPort(*addr)
@@ -34,10 +37,16 @@ func main() {
 		}
 	}
 
-	server, err := modelserver.New(modelserver.Config{Root: *root, Seats: *seats})
+	server, err := modelserver.New(modelserver.Config{
+		Root:               *root,
+		Seats:              *seats,
+		SetupDir:           *setupDir,
+		ConfigurationsPath: *configurations,
+	})
 	if err != nil {
 		fail(err.Error())
 	}
+	defer server.Close()
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		fail("监听失败：" + err.Error())

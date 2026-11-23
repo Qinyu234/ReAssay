@@ -100,7 +100,7 @@ func TestReadDigestChangesAfterWrite(t *testing.T) {
 	if first.Err != nil || len(first.Reads) != 1 {
 		t.Fatalf("first read: %+v", first)
 	}
-	if reply := manager.Write("a.txt", "new\n", "call-write"); reply.Err != nil {
+	if reply := manager.Write(context.Background(), "a.txt", "new\n", "call-write"); reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
 	second := manager.Read("a.txt", 0, 0)

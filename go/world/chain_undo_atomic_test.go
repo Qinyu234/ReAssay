@@ -1,11 +1,124 @@
 package world
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 )
+
+func TestUndoGroupNeverUndoesANewerGroup(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		w := tempWorld(t)
+		chain, err := OpenChain(w.State())
+		if err != nil {
+			t.Fatal(err)
+		}
+		appendWrite(t, w, chain, "a.txt", "a", "gA")
+		appendWrite(t, w, chain, "b.txt", "b", "gB")
+
+		newer := Pair{
+			Forward: Op{Kind: KindRedirect, Path: "c.txt", Content: []byte("c")},
+			Inverse: Op{Kind: KindUnlink, Path: "c.txt"},
+		}
+		start := make(chan struct{})
+		var wait sync.WaitGroup
+		wait.Add(2)
+		var count int
+		var undoErr error
+		go func() {
+			defer wait.Done()
+			<-start
+			count, undoErr = chain.UndoGroup(w, "gA")
+		}()
+		go func() {
+			defer wait.Done()
+			<-start
+			_, _ = chain.AppendAtom("newer", "", "gC", 1, []Pair{newer})
+		}()
+		close(start)
+		wait.Wait()
+
+		if undoErr != nil {
+			continue
+		}
+		if count != 1 {
+			t.Fatalf("第 %d 轮撤销了 %d 条，期望 1 条", round, count)
+		}
+		records, err := chain.Records()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for index := len(records) - 1; index >= 0; index-- {
+			if records[index].Kind != KindUndo {
+				continue
+			}
+			if len(records[index].Pairs) != 1 || records[index].Pairs[0].Forward.Path != "a.txt" {
+				t.Fatalf("第 %d 轮撤错了记录：%+v", round, records[index])
+			}
+			break
+		}
+	}
+}
+
+func TestUndoRollsBackWorldWhenAppendFails(t *testing.T) {
+	w := tempWorld(t)
+	chain, err := OpenChain(w.State())
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendWrite(t, w, chain, "a.txt", "old", "g1")
+	chain.appendFailure = errors.New("盘满了")
+
+	if _, err := chain.UndoN(w, 1); err == nil {
+		t.Fatal("入链失败却报告撤销成功")
+	}
+	content, err := w.Read("a.txt")
+	if err != nil {
+		t.Fatalf("回滚后 a.txt 不在了：%v", err)
+	}
+	if content != "old" {
+		t.Fatalf("回滚后 a.txt = %q，期望 old", content)
+	}
+	records, err := chain.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 {
+		t.Fatalf("链里 %d 条记录，期望只有原先 1 条", len(records))
+	}
+	if _, pending, err := chain.Interrupted(); err != nil {
+		t.Fatal(err)
+	} else if pending {
+		t.Fatal("回滚成功后还留着 pending.json")
+	}
+}
+
+func TestUndoRecordCarriesMeta(t *testing.T) {
+	w := tempWorld(t)
+	chain, err := OpenChain(w.State())
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendWrite(t, w, chain, "a.txt", "old", "g1")
+	meta := RecordMeta{Actor: "model", TraceID: "trace-1", SpanID: "span-1"}
+	if _, err := chain.UndoNMeta(w, 1, meta); err != nil {
+		t.Fatal(err)
+	}
+	records, err := chain.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail := records[len(records)-1]
+	if tail.Kind != KindUndo {
+		t.Fatalf("尾部记录 kind = %q，期望 %q", tail.Kind, KindUndo)
+	}
+	if tail.TraceID != "trace-1" || tail.SpanID != "span-1" {
+		t.Fatalf("撤销记录没带 trace：%+v", tail)
+	}
+}
 
 func TestUndoNLeavesEverythingUntouchedWhenLaterInverseIsNotApplicable(t *testing.T) {
 	w := tempWorld(t)

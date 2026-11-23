@@ -12,9 +12,25 @@ func TestSupportedToolchains(t *testing.T) {
 		"go", "gofmt",
 		"cargo", "rustc", "rustup",
 		"java", "javac", "jar",
-		"clang", "clang++",
+		"clang", "clang++", "cl",
 	}
 	pinMap(t, "toolchainPrograms", toolchainPrograms, want)
+}
+
+func TestCLIsACCompilerToolchain(t *testing.T) {
+	if !Toolchain("cl") || !Supported("cl") {
+		t.Fatal("cl 应当是工具链程序")
+	}
+	atoms := parseAtoms(t, "cl /nologo /c app.c")
+	if len(atoms) != 1 {
+		t.Fatalf("cl 解析出 %d 个 atom", len(atoms))
+	}
+	if !atoms[0].Write() {
+		t.Fatal("cl 编译不是只读命令，Write() 应当为真")
+	}
+	if effects := atoms[0].Effects(); len(effects) != 0 {
+		t.Fatalf("cl 是工具链，不该产生 ext.effect：%+v", effects)
+	}
 }
 
 func TestEffectPrograms(t *testing.T) {

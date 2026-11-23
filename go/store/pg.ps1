@@ -1,12 +1,3 @@
-# 本地 PostgreSQL 的起停与测试入口。
-#
-# 为什么需要它：`go/store` 里针对 PostgreSQL 的测试在没设 REASSAY_TEST_PG 时
-# 全部 skip，所以「go test ./... 全绿」并不包含 PG 路径。这个脚本把集群起起来、
-# 把环境变量设好，让那组测试真的跑一次。
-#
-#   .\pg.ps1 test   # 起集群（如未运行）并跑全部测试
-#   .\pg.ps1 up
-#   .\pg.ps1 down
 param([ValidateSet('up', 'down', 'test')][string]$Action = 'test')
 
 $ErrorActionPreference = 'Stop'

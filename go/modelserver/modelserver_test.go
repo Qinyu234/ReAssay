@@ -28,6 +28,22 @@ type fakeVendor struct {
 	failFirst     int
 	text          string
 	tool          *modelserver.ToolCall
+	auth          string
+	model         string
+	traceparent   string
+	maxTokens     int
+	temperature   *float64
+	tools         []string
+}
+
+type vendorCall struct {
+	hits        int
+	auth        string
+	model       string
+	maxTokens   int
+	temperature *float64
+	tools       []string
+	traceparent string
 }
 
 func newFakeVendor(t *testing.T) *fakeVendor {
@@ -52,11 +68,38 @@ func (v *fakeVendor) MaxConcurrent() int {
 	return v.maxConcurrent
 }
 
-func (v *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Stream bool `json:"stream"`
+func (v *fakeVendor) last() vendorCall {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	call := vendorCall{
+		hits:        v.hits,
+		auth:        v.auth,
+		model:       v.model,
+		traceparent: v.traceparent,
+		maxTokens:   v.maxTokens,
+		tools:       append([]string{}, v.tools...),
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if v.temperature != nil {
+		value := *v.temperature
+		call.temperature = &value
+	}
+	return call
+}
+
+func (v *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
+	var req struct {
+		Stream      bool     `json:"stream"`
+		Model       string   `json:"model"`
+		MaxTokens   int      `json:"max_tokens"`
+		Temperature *float64 `json:"temperature"`
+		Tools       []struct {
+			Function struct {
+				Name string `json:"name"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	_ = json.Unmarshal(raw, &req)
 
 	v.mu.Lock()
 	v.hits++
@@ -64,6 +107,19 @@ func (v *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
 	v.concurrent++
 	if v.concurrent > v.maxConcurrent {
 		v.maxConcurrent = v.concurrent
+	}
+	v.auth = r.Header.Get("Authorization")
+	v.traceparent = r.Header.Get("traceparent")
+	v.model = req.Model
+	v.maxTokens = req.MaxTokens
+	v.temperature = nil
+	if req.Temperature != nil {
+		value := *req.Temperature
+		v.temperature = &value
+	}
+	v.tools = make([]string, 0, len(req.Tools))
+	for _, tool := range req.Tools {
+		v.tools = append(v.tools, tool.Function.Name)
 	}
 	block := v.block
 	fail := hit <= v.failFirst
@@ -120,7 +176,10 @@ func (v *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{
 			"model":   "fake-1",
 			"choices": []any{},
-			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5},
+			"usage": map[string]any{
+				"prompt_tokens": 10, "completion_tokens": 5,
+				"completion_tokens_details": map[string]any{"reasoning_tokens": 2},
+			},
 		})
 		fmt.Fprint(w, "data: [DONE]\n\n")
 		return
@@ -137,15 +196,20 @@ func (v *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"model":   "fake-1",
 		"choices": []any{map[string]any{"message": message}},
-		"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5},
+		"usage": map[string]any{
+			"prompt_tokens": 10, "completion_tokens": 5,
+			"completion_tokens_details": map[string]any{"reasoning_tokens": 2},
+		},
 	})
 }
 
 func newServer(t *testing.T, seats int) (*modelserver.Server, *fakeVendor, *httptest.Server) {
 	t.Helper()
 	vendor := newFakeVendor(t)
+	root := t.TempDir()
 	server, err := modelserver.New(modelserver.Config{
-		Root: t.TempDir(),
+		Root:               root,
+		ConfigurationsPath: filepath.Join(root, "configurations.json"),
 		Client: &llm.Client{
 			HTTP: vendor.srv.Client(),
 			Key:  func(string) (string, error) { return "test-key", nil },
@@ -156,6 +220,7 @@ func newServer(t *testing.T, seats int) (*modelserver.Server, *fakeVendor, *http
 		t.Fatalf("起 modelserver：%v", err)
 	}
 	front := httptest.NewServer(server.Handler())
+	t.Cleanup(func() { _ = server.Close() })
 	t.Cleanup(front.Close)
 	return server, vendor, front
 }
@@ -218,6 +283,9 @@ func TestChatNonStream(t *testing.T) {
 	if got.Usage.Input != 10 || got.Usage.Output != 5 {
 		t.Fatalf("用量 = %+v，期望 input=10 output=5", got.Usage)
 	}
+	if got.Usage.Reasoning != 2 {
+		t.Fatalf("思考 token 没透传：%+v", got.Usage)
+	}
 	if got.Replayed {
 		t.Fatal("第一次调用不该标成回放")
 	}
@@ -240,6 +308,9 @@ func TestChatNonStream(t *testing.T) {
 	if entry.ID != "req-1" || entry.Input != 10 || entry.Output != 5 {
 		t.Fatalf("账本行 = %+v", entry)
 	}
+	if entry.Reasoning != 2 {
+		t.Fatalf("账本没记录思考 token：%+v", entry)
+	}
 }
 
 func TestChatStreamsDeltas(t *testing.T) {
@@ -260,6 +331,9 @@ func TestChatStreamsDeltas(t *testing.T) {
 	}
 	if done == nil || done.Response.Text != "这一轮做完了。" {
 		t.Fatalf("收尾帧 = %+v", done)
+	}
+	if done.Response.Usage.Output != 5 || done.Response.Usage.Reasoning != 2 {
+		t.Fatalf("流式收尾帧用量 = %+v", done.Response.Usage)
 	}
 }
 
@@ -436,5 +510,39 @@ func TestHealthNeedsNoToken(t *testing.T) {
 	}
 	if health["ok"] != true || health["seats"].(float64) != 3 {
 		t.Fatalf("探活 = %+v", health)
+	}
+}
+
+func TestUsageReportsRequestsAndRecent(t *testing.T) {
+	server, vendor, front := newServer(t, 2)
+	if response, raw := post(t, front, server.Token(), chatBody("req-usage", vendor.URL(), "你好", false)); response.StatusCode != http.StatusOK {
+		t.Fatalf("先发一次对话：状态码 %d：%s", response.StatusCode, raw)
+	}
+
+	request, err := http.NewRequest(http.MethodGet, front.URL+"/v1/usage", nil)
+	if err != nil {
+		t.Fatalf("构造用量请求：%v", err)
+	}
+	request.Header.Set("Authorization", "Bearer "+server.Token())
+	response, err := front.Client().Do(request)
+	if err != nil {
+		t.Fatalf("读用量：%v", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("状态码 %d", response.StatusCode)
+	}
+	var usage struct {
+		Requests *int              `json:"requests"`
+		Recent   []json.RawMessage `json:"recent"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&usage); err != nil {
+		t.Fatalf("用量回应读不出来：%v", err)
+	}
+	if usage.Requests == nil || *usage.Requests != 1 {
+		t.Fatalf("requests = %v，期望 1", usage.Requests)
+	}
+	if len(usage.Recent) != 1 {
+		t.Fatalf("recent 长度 %d，期望 1", len(usage.Recent))
 	}
 }

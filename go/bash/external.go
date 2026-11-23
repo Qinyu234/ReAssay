@@ -20,7 +20,7 @@ var toolchainPrograms = map[string]bool{
 	"go": true, "gofmt": true,
 	"cargo": true, "rustc": true, "rustup": true,
 	"java": true, "javac": true, "jar": true,
-	"clang": true, "clang++": true,
+	"clang": true, "clang++": true, "cl": true,
 }
 
 var effectPrograms = map[string]bool{

@@ -55,6 +55,7 @@ func TestOpenAIChatCall(t *testing.T) {
 		"model":"deepseek-flash",
 		"choices":[{"message":{"content":"你好"}}],
 		"usage":{"prompt_tokens":100,"completion_tokens":7,
+		         "completion_tokens_details":{"reasoning_tokens":3},
 		         "prompt_tokens_details":{"cached_tokens":80}}
 	}`)
 	register(t, "test-oai", srv.URL, OpenAIChat, authBearer)
@@ -87,6 +88,9 @@ func TestOpenAIChatCall(t *testing.T) {
 	}
 	if resp.Usage.Input != 20 || resp.Usage.CacheRead != 80 || resp.Usage.Output != 7 {
 		t.Fatalf("用量没对齐：%+v", resp.Usage)
+	}
+	if resp.Usage.Reasoning != 3 {
+		t.Fatalf("思考 token 没解析：%+v", resp.Usage)
 	}
 }
 
@@ -135,7 +139,7 @@ func TestGeminiCall(t *testing.T) {
 	srv, c := fake(t, `{
 		"modelVersion":"gemini-x",
 		"candidates":[{"content":{"parts":[{"text":"在"}]}}],
-		"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":5,"cachedContentTokenCount":64}
+		"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":5,"thoughtsTokenCount":2,"cachedContentTokenCount":64}
 	}`)
 	register(t, "test-gem", srv.URL, Gemini, authGoogle)
 
@@ -175,6 +179,9 @@ func TestGeminiCall(t *testing.T) {
 	if resp.Usage.Input != 36 || resp.Usage.CacheRead != 64 {
 		t.Fatalf("用量没对齐：%+v", resp.Usage)
 	}
+	if resp.Usage.Output != 7 || resp.Usage.Reasoning != 2 {
+		t.Fatalf("Gemini 输出应当含思考且思考单列：%+v", resp.Usage)
+	}
 }
 
 func TestOpenAIResponsesCall(t *testing.T) {
@@ -182,7 +189,8 @@ func TestOpenAIResponsesCall(t *testing.T) {
 		"model":"gpt-x",
 		"output":[{"type":"reasoning"},{"type":"message","content":[
 			{"type":"output_text","text":"答"},{"type":"output_text","text":"案"}]}],
-		"usage":{"input_tokens":50,"output_tokens":2,"input_tokens_details":{"cached_tokens":32}}
+		"usage":{"input_tokens":50,"output_tokens":2,"input_tokens_details":{"cached_tokens":32},
+		         "output_tokens_details":{"reasoning_tokens":1}}
 	}`)
 	register(t, "test-resp", srv.URL, OpenAIResponses, authBearer)
 
@@ -210,6 +218,9 @@ func TestOpenAIResponsesCall(t *testing.T) {
 	}
 	if resp.Usage.Input != 18 {
 		t.Fatalf("用量没对齐：%+v", resp.Usage)
+	}
+	if resp.Usage.Output != 2 || resp.Usage.Reasoning != 1 {
+		t.Fatalf("Responses 思考 token 没解析：%+v", resp.Usage)
 	}
 }
 

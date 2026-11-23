@@ -2,13 +2,10 @@ package kernel
 
 import (
 	"errors"
-	"fmt"
+	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 
 	"reassay/hlc"
 	"reassay/world"
@@ -159,6 +156,204 @@ func TestWriteFileNoOpProducesNoRecord(t *testing.T) {
 	}
 }
 
+func TestRenameFileAppendsReversibleRecord(t *testing.T) {
+	k := openK(t)
+	if _, err := k.Apply(Meta{Actor: ActorHuman}, []world.Op{{Kind: world.KindRedirect, Path: "a.txt", Content: []byte("hello")}}); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := k.RenameFile(Meta{Actor: ActorHuman}, "a.txt", "b.txt")
+	if err != nil {
+		t.Fatalf("RenameFile：%v", err)
+	}
+	if receipt.Seq != 2 || receipt.Hash == "" {
+		t.Fatalf("回执不完整：%+v", receipt)
+	}
+	if got := mustRead(t, k, "b.txt"); got != "hello" {
+		t.Fatalf("重命名后内容 = %q", got)
+	}
+	if exists, err := k.World().ExistsFile("a.txt"); err != nil || exists {
+		t.Fatalf("旧路径仍然存在：%v %v", exists, err)
+	}
+	records, err := k.Chain().Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := records[len(records)-1].Pairs[0]
+	if pair.Forward.Kind != world.KindMv || pair.Forward.Src != "a.txt" || pair.Forward.Dst != "b.txt" {
+		t.Fatalf("正向不是 a→b 的 mv：%+v", pair.Forward)
+	}
+	if pair.Inverse.Kind != world.KindMv || pair.Inverse.Src != "b.txt" || pair.Inverse.Dst != "a.txt" {
+		t.Fatalf("逆元没有换回原路径：%+v", pair.Inverse)
+	}
+	if _, err := k.Apply(Meta{Actor: ActorHuman}, []world.Op{pair.Inverse}); err != nil {
+		t.Fatalf("应用逆元：%v", err)
+	}
+	if got := mustRead(t, k, "a.txt"); got != "hello" {
+		t.Fatalf("逆元恢复后内容 = %q", got)
+	}
+}
+
+func TestRenameFileRejectsExistingTarget(t *testing.T) {
+	k := openK(t)
+	for path, text := range map[string]string{"a.txt": "one", "b.txt": "two"} {
+		if _, err := k.WriteFile(Meta{Actor: ActorHuman}, path, []byte(text), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := k.RenameFile(Meta{Actor: ActorHuman}, "a.txt", "b.txt"); !errors.Is(err, ErrTargetExists) {
+		t.Fatalf("已有目标应当被拒，得到 %v", err)
+	}
+	if got := mustRead(t, k, "a.txt"); got != "one" {
+		t.Fatalf("失败后源内容 = %q", got)
+	}
+	if got := mustRead(t, k, "b.txt"); got != "two" {
+		t.Fatalf("失败后目标内容 = %q", got)
+	}
+}
+
+func TestRenameFileChangesOnlyCase(t *testing.T) {
+	k := openK(t)
+	if err := os.WriteFile(filepath.Join(k.World().Root(), "a.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.RenameFile(Meta{Actor: ActorHuman}, "a.txt", "A.TXT"); err != nil {
+		t.Fatalf("case-only RenameFile：%v", err)
+	}
+	if got := mustRead(t, k, "A.TXT"); got != "hello" {
+		t.Fatalf("重命名后内容 = %q", got)
+	}
+	if exists, err := k.World().ExistsFile("A.TXT"); err != nil || !exists {
+		t.Fatalf("新名字不可见：%v, %v", exists, err)
+	}
+	records, err := k.Chain().Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 {
+		t.Fatalf("链上 %d 条记录，想要 1", len(records))
+	}
+	pair := records[0].Pairs[0]
+	if pair.Forward.Kind != world.KindMv || pair.Forward.Src != "a.txt" || pair.Forward.Dst != "A.TXT" {
+		t.Fatalf("正向不是大小写 mv：%+v", pair.Forward)
+	}
+}
+
+func TestRenameFileRejectsMissingSource(t *testing.T) {
+	k := openK(t)
+	if _, err := k.RenameFile(Meta{Actor: ActorHuman}, "missing.txt", "b.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("缺失源应当返回 ErrNotExist，得到 %v", err)
+	}
+}
+
+func TestRenameFileRejectsMissingParent(t *testing.T) {
+	k := openK(t)
+	if err := os.WriteFile(filepath.Join(k.World().Root(), "a.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.RenameFile(Meta{Actor: ActorHuman}, "a.txt", "dir/b.txt"); !errors.Is(err, ErrNoParent) {
+		t.Fatalf("缺失父目录应当返回 ErrNoParent，得到 %v", err)
+	}
+}
+
+func TestRenameFileRejectsFileAsParent(t *testing.T) {
+	k := openK(t)
+	root := k.World().Root()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "blocker.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.RenameFile(Meta{Actor: ActorHuman}, "a.txt", "blocker.txt/deep/b.txt"); !errors.Is(err, ErrNoParent) {
+		t.Fatalf("父路径不是目录应当返回 ErrNoParent，得到 %v", err)
+	}
+}
+
+func TestRenameFileRejectsDirectoryTarget(t *testing.T) {
+	k := openK(t)
+	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("hello"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Apply(Meta{Actor: ActorHuman}, []world.Op{{Kind: world.KindMkdir, Path: "dir"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.RenameFile(Meta{Actor: ActorHuman}, "a.txt", "dir"); !errors.Is(err, ErrTargetExists) {
+		t.Fatalf("目录目标应当被拒，得到 %v", err)
+	}
+	if got := mustRead(t, k, "a.txt"); got != "hello" {
+		t.Fatalf("失败后源内容 = %q", got)
+	}
+}
+
+func TestDeleteFileHidesAndRecovers(t *testing.T) {
+	k := openK(t)
+	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("hello"), ""); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := k.DeleteFile(Meta{Actor: ActorHuman}, "a.txt")
+	if err != nil {
+		t.Fatalf("DeleteFile：%v", err)
+	}
+	if receipt.Seq != 2 || receipt.Hash == "" {
+		t.Fatalf("回执不完整：%+v", receipt)
+	}
+	if exists, err := k.World().ExistsFile("a.txt"); err != nil || exists {
+		t.Fatalf("删除后仍可读：%v %v", exists, err)
+	}
+	if !k.World().IsHidden("a.txt") {
+		t.Fatal("删除后的文件不在隐藏区")
+	}
+	records, err := k.Chain().Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := records[len(records)-1].Pairs[0]
+	if pair.Forward.Kind != world.KindRm {
+		t.Fatalf("正向 = %s，想要 %s", pair.Forward.Kind, world.KindRm)
+	}
+	if pair.Inverse.Kind != world.KindRmUndo || pair.Inverse.Path != "a.txt" || len(pair.Inverse.Pre) == 0 {
+		t.Fatalf("逆元不是可恢复的 rm_undo：%+v", pair.Inverse)
+	}
+	if _, err := k.Apply(Meta{Actor: ActorHuman}, []world.Op{pair.Inverse}); err != nil {
+		t.Fatalf("应用逆元：%v", err)
+	}
+	if got := mustRead(t, k, "a.txt"); got != "hello" {
+		t.Fatalf("恢复后内容 = %q", got)
+	}
+}
+
+func TestSaveRecreatesDeletedPath(t *testing.T) {
+	k := openK(t)
+	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("old"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.DeleteFile(Meta{Actor: ActorHuman}, "a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("new"), ""); err != nil {
+		t.Fatalf("删除后重建：%v", err)
+	}
+	if got := mustRead(t, k, "a.txt"); got != "new" {
+		t.Fatalf("重建后内容 = %q", got)
+	}
+	if k.World().IsHidden("a.txt") {
+		t.Fatal("重建后仍留在隐藏区")
+	}
+}
+
+func TestDeleteFileRejectsMissingAndDirectory(t *testing.T) {
+	k := openK(t)
+	if _, err := k.DeleteFile(Meta{Actor: ActorHuman}, "missing.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("缺失文件应当报不存在，得到 %v", err)
+	}
+	if _, err := k.Apply(Meta{Actor: ActorHuman}, []world.Op{{Kind: world.KindMkdir, Path: "dir"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.DeleteFile(Meta{Actor: ActorHuman}, "dir"); !errors.Is(err, world.ErrNotRegular) {
+		t.Fatalf("目录应当被拒，得到 %v", err)
+	}
+}
+
 func TestStampsIncrease(t *testing.T) {
 	k := openK(t)
 	first, err := k.Apply(Meta{Actor: ActorModel}, []world.Op{{Kind: world.KindRedirect, Path: "a.txt", Content: []byte("1")}})
@@ -214,41 +409,6 @@ func TestNodeIDIsStable(t *testing.T) {
 func mustStamp(t *testing.T, k *K) string {
 	t.Helper()
 	return k.clock.Last().String()
-}
-
-func TestLockIsHeldAcrossProcesses(t *testing.T) {
-	if os.Getenv("KERNEL_LOCK_HELPER") != "" {
-		t.Skip("这是子进程里的辅助测试")
-	}
-	path := filepath.Join(t.TempDir(), "lock")
-	held := newLocker(path)
-	if err := held.acquire(time.Second); err != nil {
-		t.Fatalf("父进程拿锁：%v", err)
-	}
-	defer held.release()
-
-	cmd := exec.Command(os.Args[0], "-test.run=TestLockHelper", "-test.v")
-	cmd.Env = append(os.Environ(), "KERNEL_LOCK_HELPER=1", "KERNEL_LOCK_PATH="+path)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("子进程应当报告拿不到锁，却失败了：%v\n%s", err, out)
-	}
-	if !strings.Contains(string(out), "LOCKED") {
-		t.Fatalf("子进程输出里没有 LOCKED：\n%s", out)
-	}
-}
-
-func TestLockHelper(t *testing.T) {
-	if os.Getenv("KERNEL_LOCK_HELPER") == "" {
-		t.Skip("只在 TestLockIsHeldAcrossProcesses 起的子进程里跑")
-	}
-	other := newLocker(os.Getenv("KERNEL_LOCK_PATH"))
-	if err := other.acquire(300 * time.Millisecond); err != nil {
-		fmt.Println("LOCKED:", err)
-		return
-	}
-	other.release()
-	t.Fatal("父进程持锁时子进程不该拿到")
 }
 
 func mustRead(t *testing.T, k *K, path string) string {

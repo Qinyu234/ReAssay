@@ -4,8 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"reassay/hlc"
 	"reassay/world"
 )
 
@@ -32,6 +34,93 @@ func undoAll(t *testing.T, w *world.World, chain *world.Chain, seed *world.Snaps
 		if got.Files[path] != digest {
 			t.Fatalf("撤销后 %s 的 digest 变了", path)
 		}
+	}
+}
+
+func TestRunAtomDoesNotAppendWhenClockSaveFails(t *testing.T) {
+	m, w, chain := newManager(t, nil)
+	clockPath := filepath.Join(w.State(), "clock.json")
+	clock, err := hlc.New("test", clockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Clock = clock
+	if err := os.Remove(clockPath); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(clockPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	reply := m.Run(context.Background(), "echo hi > a.txt", "call-clock")
+	if reply.Err == nil || !strings.Contains(reply.Err.Error(), "时钟") {
+		t.Fatalf("时钟存不下来却继续了：%+v", reply)
+	}
+	records, err := chain.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("时钟失败后仍写了 %d 条记录", len(records))
+	}
+	if _, err := os.Stat(filepath.Join(w.Root(), "a.txt")); !os.IsNotExist(err) {
+		t.Fatalf("时钟失败后 a.txt 还在：%v", err)
+	}
+	if _, pending, err := chain.Interrupted(); err != nil {
+		t.Fatal(err)
+	} else if pending {
+		t.Fatal("时钟失败并回滚后还留着 pending.json")
+	}
+}
+
+func TestRunAtomRollsBackPartialFailure(t *testing.T) {
+	m, w, chain := newManager(t, map[string]string{"f.txt": "a\n"})
+
+	reply := m.Run(context.Background(), "sed -i -e 's/a/b/' -e 'bad' f.txt", "call-partial")
+	if reply.Err == nil {
+		t.Fatalf("第二个 sed 脚本非法，整段却报告成功：%+v", reply)
+	}
+	content, err := w.Read("f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if content != "a\n" {
+		t.Fatalf("部分执行后 f.txt = %q，期望回滚成 %q", content, "a\n")
+	}
+	records, err := chain.Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("部分执行失败后仍写了 %d 条记录", len(records))
+	}
+	if _, pending, err := chain.Interrupted(); err != nil {
+		t.Fatal(err)
+	} else if pending {
+		t.Fatal("部分执行回滚后还留着 pending.json")
+	}
+}
+
+func TestRunAtomRollsBackWhenAppendFails(t *testing.T) {
+	m, w, chain := newManager(t, nil)
+	if err := os.WriteFile(chain.Path(), []byte("not a record\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reply := m.Run(context.Background(), "echo hi > a.txt", "call-rollback")
+	if reply.Err == nil {
+		t.Fatalf("链坏了却报告成功：%+v", reply)
+	}
+	if !strings.Contains(reply.Err.Error(), "回滚") {
+		t.Fatalf("错误没说明回滚：%v", reply.Err)
+	}
+	if _, err := os.Stat(filepath.Join(w.Root(), "a.txt")); !os.IsNotExist(err) {
+		t.Fatalf("入链失败后 a.txt 还在（改了但没账）：%v", err)
+	}
+	if _, pending, err := chain.Interrupted(); err != nil {
+		t.Fatal(err)
+	} else if pending {
+		t.Fatal("回滚成功后还留着 pending.json")
 	}
 }
 
@@ -92,7 +181,7 @@ func TestWritesAreRecordedAndReversible(t *testing.T) {
 			var exit int
 			switch tc.name {
 			case "工具 write":
-				reply := m.Write("t.txt", "new\n", "call-1")
+				reply := m.Write(context.Background(), "t.txt", "new\n", "call-1")
 				if reply.Err != nil {
 					t.Fatalf("write：%v", reply.Err)
 				}

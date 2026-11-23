@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"reassay/telemetry"
 )
 
 type Client struct {
@@ -54,6 +56,7 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, erro
 	if c.Token != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+c.Token)
 	}
+	telemetry.From(ctx).Inject(ctx, httpReq.Header)
 
 	client := c.HTTP
 	if client == nil {

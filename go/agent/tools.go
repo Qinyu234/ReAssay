@@ -30,12 +30,12 @@ func (f Files) Read(_ context.Context, path string, offset, limit int) Result {
 	return fromReply(f.Manager.Read(path, offset, limit))
 }
 
-func (f Files) Write(_ context.Context, call, path, content string) Result {
-	return fromReply(f.Manager.Write(path, content, call))
+func (f Files) Write(ctx context.Context, call, path, content string) Result {
+	return fromReply(f.Manager.Write(ctx, path, content, call))
 }
 
-func (f Files) Edit(_ context.Context, call, path, old, new string) Result {
-	return fromReply(f.Manager.Edit(path, old, new, call))
+func (f Files) Edit(ctx context.Context, call, path, old, new string) Result {
+	return fromReply(f.Manager.Edit(ctx, path, old, new, call))
 }
 
 func (f Files) Todo(_ context.Context, items []TodoItem) Result {

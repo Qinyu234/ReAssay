@@ -20,9 +20,23 @@ import (
 
 func newTestServer(t *testing.T) (*Server, string) {
 	t.Helper()
-	root := t.TempDir()
-	dbDir := t.TempDir()
-	server, err := Open(Config{Root: root, DB: filepath.Join(dbDir, "test.db"), SetupDir: t.TempDir()})
+	return newTestServerConfig(t, Config{})
+}
+
+func newTestServerConfig(t *testing.T, cfg Config) (*Server, string) {
+	t.Helper()
+	root := cfg.Root
+	if root == "" {
+		root = t.TempDir()
+		cfg.Root = root
+	}
+	if cfg.DB == "" {
+		cfg.DB = filepath.Join(t.TempDir(), "test.db")
+	}
+	if cfg.SetupDir == "" {
+		cfg.SetupDir = t.TempDir()
+	}
+	server, err := Open(cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -73,6 +87,12 @@ func TestSessionDetail(t *testing.T) {
 	if detail.ID != session.ID() || detail.Title != "看一下目录" {
 		t.Errorf("detail = %+v", detail)
 	}
+	if detail.Parent != "" || detail.Root != session.ID() || detail.Depth != 0 || detail.Kind != "root" {
+		t.Errorf("lineage = parent %q root %q depth %d kind %q", detail.Parent, detail.Root, detail.Depth, detail.Kind)
+	}
+	if detail.Provider != "prov" || detail.Model != "model-a" {
+		t.Errorf("provider/model = %q/%q", detail.Provider, detail.Model)
+	}
 	if len(detail.Events) != 2 {
 		t.Fatalf("事件数 = %d，想要 2", len(detail.Events))
 	}
@@ -83,6 +103,31 @@ func TestSessionDetail(t *testing.T) {
 	rec = get(t, server.Handler(), "/api/sessions/nope")
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("不存在的会话状态 = %d，想要 404", rec.Code)
+	}
+}
+
+func TestSessionDetailLineage(t *testing.T) {
+	server, root := newTestServer(t)
+	parent, err := server.store.Create(root, "prov", "model-a")
+	if err != nil {
+		t.Fatalf("建父会话: %v", err)
+	}
+	child, err := server.store.CreateChild(root, "prov", "model-b", parent.ID(), 1)
+	if err != nil {
+		t.Fatalf("建子会话: %v", err)
+	}
+
+	rec := get(t, server.Handler(), "/api/sessions/"+child.ID())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("状态 = %d，想要 200", rec.Code)
+	}
+	var detail sessionDetail
+	decodeJSON(t, rec, &detail)
+	if detail.Parent != parent.ID() || detail.Root != parent.ID() || detail.Depth != 1 || detail.Kind != "subagent" {
+		t.Errorf("lineage = parent %q root %q depth %d kind %q", detail.Parent, detail.Root, detail.Depth, detail.Kind)
+	}
+	if detail.Provider != "prov" || detail.Model != "model-b" {
+		t.Errorf("provider/model = %q/%q", detail.Provider, detail.Model)
 	}
 }
 

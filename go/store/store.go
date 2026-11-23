@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 )
 
 const version = 1
+
+var ErrKilled = errors.New("会话已经终止")
 
 type Event struct {
 	Seq  int64  `json:"seq"`
@@ -48,6 +51,54 @@ type Event struct {
 	Items []TodoItem `json:"items,omitempty"`
 
 	Read *ReadRef `json:"read,omitempty"`
+
+	Configuration         string     `json:"configuration,omitempty"`
+	ConfigurationRevision int64      `json:"configuration_revision,omitempty"`
+	ConfigurationDigest   string     `json:"config_digest,omitempty"`
+	ContextDigest         string     `json:"context_digest,omitempty"`
+	Operation             *Operation `json:"operation,omitempty"`
+
+	TraceID      string   `json:"trace_id,omitempty"`
+	SpanID       string   `json:"span_id,omitempty"`
+	Reasoning    int      `json:"reasoning,omitempty"`
+	CostUSD      float64  `json:"cost_usd,omitempty"`
+	PriceVersion string   `json:"price_version,omitempty"`
+	Priced       *bool    `json:"priced,omitempty"`
+	Compact      *Compact `json:"compact,omitempty"`
+
+	Child   string `json:"child,omitempty"`
+	Depth   int    `json:"depth,omitempty"`
+	Persona string `json:"persona,omitempty"`
+
+	PersonaRevision int64    `json:"persona_revision,omitempty"`
+	PersonaDigest   string   `json:"persona_digest,omitempty"`
+	Tools           []string `json:"tools,omitempty"`
+
+	Capability string `json:"capability,omitempty"`
+	Warning    string `json:"warning,omitempty"`
+}
+
+type Compact struct {
+	FromSeq  int    `json:"from_seq"`
+	ToSeq    int    `json:"to_seq"`
+	KeepLast int    `json:"keep_last"`
+	Summary  string `json:"summary"`
+}
+
+type Operation struct {
+	ID              string   `json:"id"`
+	Kind            string   `json:"kind"`
+	Tool            string   `json:"tool"`
+	Path            string   `json:"path,omitempty"`
+	Command         string   `json:"command,omitempty"`
+	Reversibility   string   `json:"reversibility"`
+	Writes          bool     `json:"writes,omitempty"`
+	NeedsCheckpoint bool     `json:"needs_checkpoint,omitempty"`
+	Residuals       []string `json:"residuals,omitempty"`
+	Reason          string   `json:"reason,omitempty"`
+	Denied          bool     `json:"denied,omitempty"`
+	TraceID         string   `json:"trace_id,omitempty"`
+	SpanID          string   `json:"span_id,omitempty"`
 }
 
 type ReadRef struct {
@@ -91,6 +142,10 @@ type Header struct {
 	Provider  string `json:"provider"`
 	Model     string `json:"model"`
 	CreatedAt int64  `json:"created_at"`
+	Parent    string `json:"parent"`
+	Root      string `json:"root"`
+	Depth     int    `json:"depth"`
+	Kind      string `json:"kind"`
 }
 
 type ToolCall struct {
@@ -113,6 +168,22 @@ type Session struct {
 }
 
 func (s *Session) ID() string { return s.Header.ID }
+
+func (s *Session) Killed() bool {
+	for _, event := range s.Events {
+		if event.Type == "kill" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) Kill(reason string) error {
+	if s.Killed() {
+		return ErrKilled
+	}
+	return s.Append(Event{Type: "kill", Dir: "out", Content: reason})
+}
 
 type Store struct {
 	db     *sql.DB
@@ -147,19 +218,40 @@ create table if not exists events(
   primary key (session_id, seq)
 );
 create index if not exists events_by_fs on events(fs_group);
+
+create table if not exists session_meta(
+  session_id text primary key,
+  parent text not null default '',
+  root text not null default '',
+  depth int not null default 0,
+  kind text not null default 'root'
+);
+create index if not exists session_meta_parent on session_meta(parent);
 `
 
 const (
-	sqlSelectCombo = `select id, provider, model, project, cwd, created_at from sessions
-where provider = ? and model = ? and project = ? order by updated_at desc, created_at desc limit 1`
+	sqlSessionColumns = `s.id, s.provider, s.model, s.project, s.cwd, s.created_at,
+coalesce(m.parent, ''), coalesce(m.root, s.id), coalesce(m.depth, 0), coalesce(m.kind, 'root')`
+	sqlSessionFrom = `from sessions s left join session_meta m on m.session_id = s.id`
+
+	sqlSelectCombo = `select ` + sqlSessionColumns + ` ` + sqlSessionFrom + `
+where s.provider = ? and s.model = ? and s.project = ?
+order by s.updated_at desc, s.created_at desc limit 1`
 	sqlInsertSession = `insert into sessions(id, provider, model, project, cwd, created_at, updated_at)
 values(?, ?, ?, ?, ?, ?, ?)`
-	sqlSelectByID = `select id, provider, model, project, cwd, created_at from sessions where id = ?`
-	sqlSelectAll  = `select id, provider, model, project, cwd, created_at from sessions order by created_at`
+	sqlSelectByID = `select ` + sqlSessionColumns + ` ` + sqlSessionFrom + ` where s.id = ?`
+	sqlSelectAll  = `select ` + sqlSessionColumns + ` ` + sqlSessionFrom + ` order by s.created_at, s.id`
 	sqlSelectIDs  = `select id from sessions`
+
+	sqlInsertMeta = `insert into session_meta(session_id, parent, root, depth, kind)
+values(?, ?, ?, ?, ?)`
+	sqlSelectParentRoot = `select coalesce(m.root, s.id) ` + sqlSessionFrom + ` where s.id = ?`
+	sqlSelectChildren   = `select ` + sqlSessionColumns + ` ` + sqlSessionFrom + `
+where m.parent = ? order by s.created_at, s.id`
 
 	sqlSelectPayloads = `select payload from events where session_id = ? order by seq`
 	sqlSelectNextSeq  = `select coalesce(max(seq), -1) + 1 from events where session_id = ?`
+	sqlCountKill      = `select count(*) from events where session_id = ? and type = 'kill'`
 	sqlInsertEvent    = `insert into events(session_id, seq, time, type, dir, role, fs_seq, fs_group, payload)
 values(?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	sqlTouch = `update sessions set updated_at = ? where id = ?`
@@ -180,7 +272,8 @@ func schemaStatements() []string {
 func Queries() []string {
 	queries := []string{
 		sqlSelectCombo, sqlInsertSession, sqlSelectByID, sqlSelectAll, sqlSelectIDs,
-		sqlSelectPayloads, sqlSelectNextSeq, sqlInsertEvent, sqlTouch, sqlLockSession,
+		sqlInsertMeta, sqlSelectParentRoot, sqlSelectChildren,
+		sqlSelectPayloads, sqlSelectNextSeq, sqlCountKill, sqlInsertEvent, sqlTouch, sqlLockSession,
 	}
 	return append(queries, schemaStatements()...)
 }
@@ -232,6 +325,185 @@ func databasePath(url string) (string, error) {
 	return url, nil
 }
 
+func (s *Store) Create(cwd, provider, model string) (*Session, error) {
+	if err := validateSession(provider, model); err != nil {
+		return nil, err
+	}
+	return s.insertSession(cwd, provider, model)
+}
+
+type sessionMeta struct {
+	parent string
+	root   string
+	depth  int
+	kind   string
+}
+
+func (s *Store) insertSession(cwd, provider, model string) (*Session, error) {
+	meta := sessionMeta{kind: "root"}
+	return s.insertSessionWithMeta(cwd, provider, model, &meta, nil)
+}
+
+func (s *Store) insertSessionWithMeta(
+	cwd, provider, model string,
+	meta *sessionMeta,
+	prepare func(context.Context, *sql.Tx) error,
+) (*Session, error) {
+	project := ProjectKey(cwd)
+	now := time.Now().UnixMilli()
+	for attempt := 0; ; attempt++ {
+		id, err := s.nextID()
+		if err != nil {
+			return nil, err
+		}
+		session, err := s.tryInsertSession(project, cwd, provider, model, id, now, meta, prepare)
+		if err == nil {
+			return session, nil
+		}
+		if attempt == 0 && isUnique(err) {
+			continue
+		}
+		return nil, err
+	}
+}
+
+func (s *Store) tryInsertSession(
+	project, cwd, provider, model, id string,
+	now int64,
+	meta *sessionMeta,
+	prepare func(context.Context, *sql.Tx) error,
+) (*Session, error) {
+	ctx := context.Background()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			tx.Rollback()
+		}
+	}()
+
+	if prepare != nil {
+		if err := prepare(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+	current := *meta
+	if current.root == "" {
+		current.root = id
+	}
+	if current.kind == "" {
+		current.kind = "root"
+	}
+
+	session := &Session{
+		Header: Header{
+			Type: "session", Version: version, ID: id, Project: project,
+			Cwd: cwd, Provider: provider, Model: model, CreatedAt: now,
+			Parent: current.parent, Root: current.root, Depth: current.depth, Kind: current.kind,
+		},
+		store: s,
+	}
+	if _, err := tx.ExecContext(ctx, s.q(sqlInsertSession),
+		id, provider, model, project, cwd, now, now); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, s.q(sqlInsertMeta),
+		id, current.parent, current.root, current.depth, current.kind); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	committed = true
+	return session, nil
+}
+
+func validateSession(provider, model string) error {
+	if strings.TrimSpace(provider) == "" {
+		return errors.New("provider 不能为空")
+	}
+	if strings.TrimSpace(model) == "" {
+		return errors.New("model 不能为空")
+	}
+	return nil
+}
+
+func (s *Store) CreateChild(cwd, provider, model, parent string, depth int) (*Session, error) {
+	if err := validateSession(provider, model); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(parent) == "" {
+		return nil, errors.New("parent 不能为空")
+	}
+	if depth < 0 {
+		return nil, errors.New("depth 不能为负")
+	}
+	meta := sessionMeta{parent: parent, depth: depth, kind: "subagent"}
+	prepare := func(ctx context.Context, tx *sql.Tx) error {
+		if s.lock != "" {
+			var locked string
+			if err := tx.QueryRowContext(ctx, s.q(s.lock), parent).Scan(&locked); err != nil {
+				if err == sql.ErrNoRows {
+					return fmt.Errorf("没有名为 %s 的会话", parent)
+				}
+				return err
+			}
+		}
+		var root string
+		if err := tx.QueryRowContext(ctx, s.q(sqlSelectParentRoot), parent).Scan(&root); err != nil {
+			if err == sql.ErrNoRows {
+				return fmt.Errorf("没有名为 %s 的会话", parent)
+			}
+			return err
+		}
+		var kills int
+		if err := tx.QueryRowContext(ctx, s.q(sqlCountKill), parent).Scan(&kills); err != nil {
+			return err
+		}
+		if kills > 0 {
+			return ErrKilled
+		}
+		if root == "" {
+			root = parent
+		}
+		meta.root = root
+		return nil
+	}
+	return s.insertSessionWithMeta(cwd, provider, model, &meta, prepare)
+}
+
+func (s *Store) Children(parent string) ([]*Session, error) {
+	if strings.TrimSpace(parent) == "" {
+		return []*Session{}, nil
+	}
+	rows, err := s.db.Query(s.q(sqlSelectChildren), parent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	sessions := []*Session{}
+	for rows.Next() {
+		session, err := scanSession(s, rows)
+		if err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, session)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, session := range sessions {
+		if err := s.loadEvents(session); err != nil {
+			return nil, err
+		}
+	}
+	return sessions, nil
+}
+
 func (s *Store) Resume(cwd, provider, model string) (*Session, error) {
 	project := ProjectKey(cwd)
 	row := s.db.QueryRow(s.q(sqlSelectCombo), provider, model, project)
@@ -246,31 +518,7 @@ func (s *Store) Resume(cwd, provider, model string) (*Session, error) {
 		return nil, err
 	}
 
-	id, err := s.nextID()
-	if err != nil {
-		return nil, err
-	}
-	now := time.Now().UnixMilli()
-	for attempt := 0; ; attempt++ {
-		session = &Session{
-			Header: Header{
-				Type: "session", Version: version, ID: id, Project: project,
-				Cwd: cwd, Provider: provider, Model: model, CreatedAt: now,
-			},
-			store: s,
-		}
-		_, err = s.db.Exec(s.q(sqlInsertSession),
-			id, provider, model, project, cwd, now, now)
-		if err == nil {
-			return session, nil
-		}
-		if attempt == 0 && isUnique(err) {
-			if id, err = s.nextID(); err == nil {
-				continue
-			}
-		}
-		return nil, err
-	}
+	return s.insertSession(cwd, provider, model)
 }
 
 func (s *Store) Load(id string) (*Session, error) {
@@ -349,6 +597,14 @@ func (s *Store) Append(session *Session, events ...Event) error {
 		}
 	}
 
+	var kills int
+	if err := tx.QueryRowContext(ctx, s.q(sqlCountKill), session.ID()).Scan(&kills); err != nil {
+		return err
+	}
+	if kills > 0 {
+		return ErrKilled
+	}
+
 	var next int64
 	if err := tx.QueryRowContext(ctx, s.q(sqlSelectNextSeq), session.ID()).Scan(&next); err != nil {
 		return err
@@ -384,7 +640,8 @@ func (s *Store) Append(session *Session, events ...Event) error {
 func scanSession(store *Store, row interface{ Scan(dest ...any) error }) (*Session, error) {
 	var header Header
 	if err := row.Scan(&header.ID, &header.Provider, &header.Model, &header.Project,
-		&header.Cwd, &header.CreatedAt); err != nil {
+		&header.Cwd, &header.CreatedAt, &header.Parent, &header.Root, &header.Depth,
+		&header.Kind); err != nil {
 		return nil, err
 	}
 	header.Type = "session"

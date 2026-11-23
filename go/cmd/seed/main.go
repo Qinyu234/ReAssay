@@ -83,7 +83,6 @@ import (
 	"os"
 )
 
-// main 是演示入口：打印工作目录与一条提示。
 func main() {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -100,18 +99,18 @@ func main() {
 
 ## 目录
 
-- src/main.go
-- src/util.go
-- notes/todo.md
+- [src/main.go](src/main.go)
+- [src/util.go](src/util.go)
+- [notes/todo.md](notes/todo.md)
 `
 	todo := `# TODO
 
 - [x] 建演示世界
 - [ ] 接 hostserver 截图
+- [README](../README.md)
 `
 	util := `package main
 
-// greeting 是 util.go 里唯一的函数。
 func greeting(name string) string {
 	return "hello, " + name
 }
@@ -119,7 +118,7 @@ func greeting(name string) string {
 	draft := "这份草稿会被 rm 掉，逆元在链上。\n"
 
 	write := func(path, content, call string) (filesystem.Reply, error) {
-		reply := manager.Write(path, content, call)
+		reply := manager.Write(context.Background(), path, content, call)
 		if reply.Err != nil {
 			return reply, fmt.Errorf("write %s: %w", path, reply.Err)
 		}
@@ -155,7 +154,7 @@ func greeting(name string) string {
 	}
 
 	if _, err := runCmd(
-		"mkdir -p assets && echo 'demo' > assets/mode.txt && echo '- [ ] 补 README 的第二段' >> notes/todo.md",
+		"mkdir -p assets && echo 'demo' > assets/mode.txt && echo '- [ ] 补第二段' >> notes/todo.md",
 		callCompound,
 	); err != nil {
 		return err

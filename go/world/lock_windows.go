@@ -1,9 +1,11 @@
 //go:build windows
 
-package kernel
+package world
 
 import (
 	"fmt"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -11,20 +13,25 @@ import (
 const (
 	genericRead      = 0x80000000
 	genericWrite     = 0x40000000
+	fileShareRead    = 0x00000001
 	openAlways       = 4
 	fileAttrNormal   = 0x80
 	sharingViolation = syscall.Errno(32)
 )
 
-type winLock struct {
+type fileLock struct {
 	path string
 	h    syscall.Handle
 	held bool
 }
 
-func newLocker(path string) locker { return &winLock{path: path} }
+func newFileLock(path string) *fileLock { return &fileLock{path: path} }
 
-func (l *winLock) acquire(timeout time.Duration) error {
+func lockKey(path string) string {
+	return strings.ToLower(filepath.Clean(path))
+}
+
+func (l *fileLock) acquire(timeout time.Duration) error {
 	name, err := syscall.UTF16PtrFromString(l.path)
 	if err != nil {
 		return err
@@ -32,7 +39,7 @@ func (l *winLock) acquire(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
 		h, err := syscall.CreateFile(name, genericRead|genericWrite,
-			0,
+			fileShareRead,
 			nil, openAlways, fileAttrNormal, 0)
 		if err == nil {
 			l.h, l.held = h, true
@@ -48,7 +55,7 @@ func (l *winLock) acquire(timeout time.Duration) error {
 	}
 }
 
-func (l *winLock) release() {
+func (l *fileLock) release() {
 	if !l.held {
 		return
 	}

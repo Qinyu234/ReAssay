@@ -10,6 +10,7 @@ import (
 
 	"reassay/bash"
 	"reassay/hlc"
+	"reassay/telemetry"
 	"reassay/world"
 )
 
@@ -163,46 +164,66 @@ func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, call, group strin
 	m.waitWrite(ticket)
 
 	m.rw.Lock()
-	if beginErr := m.chain.Begin(atom.Text); beginErr != nil {
-		m.rw.Unlock()
-		m.finishWrite()
-		return atomResult{err: beginErr, cwd: cwd}
-	}
-	text, exit, pairs, next, err := bash.Run(ctx, m.world, atom, cwd, m.mount)
+	var text string
+	var exit int
+	var pairs []world.Pair
+	var next string
 	var seq int64
 	var changed []string
-	if err == nil && len(pairs) > 0 {
-		record, appendErr := m.appendRecord(atom.Text, call, group, stage, pairs)
-		if appendErr != nil {
-			err = appendErr
-		} else {
-			seq, changed = record.Seq, record.Paths()
+	err := m.chain.WithWriteLock(func() error {
+		if beginErr := m.chain.Begin(atom.Text); beginErr != nil {
+			return beginErr
 		}
-	}
-	if err == nil || (len(pairs) == 0 && !errors.Is(err, bash.ErrWorldMayBeDirty)) {
-		m.chain.End()
-	}
+		var runErr error
+		text, exit, pairs, next, runErr = bash.Run(ctx, m.world, atom, cwd, m.mount)
+		if runErr == nil && len(pairs) > 0 {
+			record, appendErr := m.appendRecord(ctx, atom.Text, call, group, stage, pairs)
+			if appendErr == nil {
+				seq, changed = record.Seq, record.Paths()
+			} else if rollbackErr := rollbackAtom(m.world, pairs); rollbackErr != nil {
+				runErr = fmt.Errorf("%w；回滚失败：%v（世界可能停在半途，留下中断记号）", appendErr, rollbackErr)
+			} else if endErr := m.chain.End(); endErr != nil {
+				runErr = fmt.Errorf("%w；回滚成功但清不掉中断记号：%v", appendErr, endErr)
+			} else {
+				runErr = fmt.Errorf("%w；已回滚本次改动", appendErr)
+			}
+		} else if runErr != nil && len(pairs) > 0 && !errors.Is(runErr, bash.ErrWorldMayBeDirty) {
+			if rollbackErr := rollbackAtom(m.world, pairs); rollbackErr != nil {
+				runErr = fmt.Errorf("%w；回滚失败：%v（世界可能停在半途，留下中断记号）", runErr, rollbackErr)
+			} else if endErr := m.chain.End(); endErr != nil {
+				runErr = fmt.Errorf("%w；回滚成功但清不掉中断记号：%v", runErr, endErr)
+			}
+		}
+		if runErr == nil || (len(pairs) == 0 && !errors.Is(runErr, bash.ErrWorldMayBeDirty)) {
+			m.chain.End()
+		}
+		return runErr
+	})
 	m.rw.Unlock()
 	m.finishWrite()
 	return atomResult{text: text, exit: exit, seq: seq, changed: changed, cwd: next, err: err}
 }
 
-func (m *Manager) appendRecord(cmd, call, group string, stage int, pairs []world.Pair) (world.Record, error) {
-	if m.Clock == nil {
-		return m.chain.AppendAtom(cmd, call, group, stage, pairs)
+func rollbackAtom(w *world.World, pairs []world.Pair) error {
+	var errs []error
+	for index := len(pairs) - 1; index >= 0; index-- {
+		if err := pairs[index].Inverse.Apply(w); err != nil {
+			errs = append(errs, fmt.Errorf("第 %d 条：%w", index+1, err))
+		}
 	}
-	stamp := m.Clock.Now()
-	record, err := m.chain.AppendAtomMeta(cmd, call, group, stage, pairs, world.RecordMeta{
-		Actor: "model",
-		Stamp: stamp.String(),
-	})
-	if err != nil {
-		return world.Record{}, err
+	return errors.Join(errs...)
+}
+
+func (m *Manager) appendRecord(ctx context.Context, cmd, call, group string, stage int, pairs []world.Pair) (world.Record, error) {
+	traceID, spanID := telemetry.TraceIDs(ctx)
+	meta := world.RecordMeta{Actor: "model", TraceID: traceID, SpanID: spanID}
+	if m.Clock != nil {
+		meta.Stamp = m.Clock.Now().String()
+		if err := m.Clock.Save(); err != nil {
+			return world.Record{}, fmt.Errorf("时钟存不下来，拒绝入链：%w", err)
+		}
 	}
-	if err := m.Clock.Save(); err != nil {
-		return world.Record{}, fmt.Errorf("记录已入链，但时钟存不下来：%w", err)
-	}
-	return record, nil
+	return m.chain.AppendAtomMetaLocked(cmd, call, group, stage, pairs, meta)
 }
 
 func (m *Manager) submitWrite() uint64 {

@@ -41,7 +41,11 @@ func Open(ctx context.Context, url string) (how string, err error) {
 	if name := strings.TrimSpace(os.Getenv("REASSAY_BROWSER")); name != "" {
 		name = resolveCommand(name)
 		how = "REASSAY_BROWSER=" + name
-		if err := launch(ctx, name, appArgs(url)); err != nil {
+		args, err := appArgs(url)
+		if err != nil {
+			return how, err
+		}
+		if err := launch(ctx, name, args); err != nil {
 			return how, fmt.Errorf("shell: 用 %s 打开失败：%w", name, err)
 		}
 		return how, nil
@@ -49,7 +53,11 @@ func Open(ctx context.Context, url string) (how string, err error) {
 
 	var tried []string
 	for _, browser := range browserCandidates() {
-		if err := launch(ctx, browser.name, appArgs(url)); err != nil {
+		args, err := appArgs(url)
+		if err != nil {
+			return "", err
+		}
+		if err := launch(ctx, browser.name, args); err != nil {
 			tried = append(tried, browser.label+"："+err.Error())
 			continue
 		}
@@ -72,16 +80,20 @@ func Open(ctx context.Context, url string) (how string, err error) {
 	return how, errors.New(msg)
 }
 
-func appArgs(url string) []string {
+func appArgs(url string) ([]string, error) {
+	dir, err := profileDir()
+	if err != nil {
+		return nil, err
+	}
 	return []string{
 		"--app=" + url,
 		"--window-size=1280,860",
-		"--user-data-dir=" + profileDir(),
+		"--user-data-dir=" + dir,
 		"--no-first-run",
-	}
+	}, nil
 }
 
-func profileDir() string {
+func profileDir() (string, error) {
 	base := os.Getenv("REASSAY_HOME")
 	if base == "" {
 		if home, err := os.UserHomeDir(); err == nil {
@@ -95,8 +107,10 @@ func profileDir() string {
 		}
 	}
 	dir := filepath.Join(base, "browser-profile")
-	_ = os.MkdirAll(dir, 0o755)
-	return dir
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("shell: 创建浏览器配置目录 %s：%w", dir, err)
+	}
+	return dir, nil
 }
 
 func resolveCommand(name string) string {

@@ -129,9 +129,12 @@ type openAIChatUsage struct {
 		CachedTokens     int `json:"cached_tokens"`
 		CacheWriteTokens int `json:"cache_write_tokens"`
 	} `json:"prompt_tokens_details"`
-	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens"`
-	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens"`
-	CachedTokens          int `json:"cached_tokens"`
+	PromptCacheHitTokens    int `json:"prompt_cache_hit_tokens"`
+	PromptCacheMissTokens   int `json:"prompt_cache_miss_tokens"`
+	CachedTokens            int `json:"cached_tokens"`
+	CompletionTokensDetails struct {
+		ReasoningTokens int `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details"`
 }
 
 func (u openAIChatUsage) cacheRead() int {
@@ -151,6 +154,7 @@ func (u openAIChatUsage) usage() Usage {
 		CacheRead:  read,
 		CacheWrite: write,
 		Output:     u.CompletionTokens,
+		Reasoning:  u.CompletionTokensDetails.ReasoningTokens,
 	}
 }
 
@@ -237,6 +241,9 @@ type openAIResponsesReply struct {
 		InputTokensDetails struct {
 			CachedTokens int `json:"cached_tokens"`
 		} `json:"input_tokens_details"`
+		OutputTokensDetails struct {
+			ReasoningTokens int `json:"reasoning_tokens"`
+		} `json:"output_tokens_details"`
 	} `json:"usage"`
 }
 
@@ -267,6 +274,7 @@ func decodeOpenAIResponses(raw []byte) (*Response, error) {
 			Input:     nonneg(r.Usage.InputTokens - cached),
 			CacheRead: cached,
 			Output:    r.Usage.OutputTokens,
+			Reasoning: r.Usage.OutputTokensDetails.ReasoningTokens,
 		},
 	}, nil
 }
@@ -396,6 +404,7 @@ func (u geminiUsage) usage() Usage {
 		Input:     nonneg(u.PromptTokenCount - u.CachedContentTokenCount),
 		CacheRead: u.CachedContentTokenCount,
 		Output:    u.CandidatesTokenCount + u.ThoughtsTokenCount,
+		Reasoning: u.ThoughtsTokenCount,
 	}
 }
 

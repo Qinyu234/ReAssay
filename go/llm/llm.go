@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"reassay/telemetry"
 )
 
 type Message struct {
@@ -46,6 +48,7 @@ type Usage struct {
 	CacheRead  int
 	CacheWrite int
 	Output     int
+	Reasoning  int
 }
 
 type Response struct {
@@ -184,6 +187,7 @@ func prepare(ctx context.Context, c *Client, req Request, stream bool) (Vendor, 
 	default:
 		return Vendor{}, nil, fmt.Errorf("未知的鉴权方式 %q", v.Auth)
 	}
+	telemetry.From(ctx).Inject(ctx, httpReq.Header)
 	return v, httpReq, nil
 }
 

@@ -12,10 +12,16 @@ import (
 
 var tripwireGrant = regexp.MustCompile(`\bGrant\b`)
 var tripwireWhitelist = map[string]string{
-	"auth/auth.go":          "Grant 自身的定义",
-	"auth/auth_test.go":     "包内测试要构造根权限",
-	"auth/external_test.go": "包外测试示范用户侧调用",
-	"auth/tripwire_test.go": "绊线自己必须写下匹配样例；测试文件不进生产构建",
+	"auth/auth.go":                 "Grant 自身的定义",
+	"auth/auth_test.go":            "包内测试要构造根权限",
+	"auth/external_test.go":        "包外测试示范用户侧调用",
+	"auth/tripwire_test.go":        "绊线自己必须写下匹配样例；测试文件不进生产构建",
+	"perm/perm.go":                 "perm 是 auth 的能力包装层，唯一生产调用点",
+	"perm/perm_test.go":            "perm 的测试要构造能力与越界样例",
+	"executor/operation.go":        "生产默认的每会话本地能力；唯一执行路径 Grant",
+	"executor/permission_test.go":  "测试要构造能力与拒绝样例",
+	"mcpserver/permission_test.go": "测试要构造能力与拒绝样例",
+	"subagent/subagent_test.go":    "子代理测试要构造父能力与衰减样例",
 }
 
 func tripwireFind(source string) []string {

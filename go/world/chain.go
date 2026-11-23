@@ -1,21 +1,26 @@
 package world
 
 import (
-	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 )
 
-const KindUndo = "undo"
+const (
+	KindUndo         = "undo"
+	writeLockTimeout = 5 * time.Second
+)
+
+var chainLocks sync.Map
 
 var ErrLegacyChain = errors.New("chain contains a legacy record without a hash")
 
@@ -41,45 +46,54 @@ type Record struct {
 	Owner string `json:"owner,omitempty"`
 	Stamp string `json:"stamp,omitempty"`
 
+	TraceID string `json:"trace_id,omitempty"`
+	SpanID  string `json:"span_id,omitempty"`
+
 	Prev string `json:"prev,omitempty"`
 	Hash string `json:"hash,omitempty"`
 }
 
 type RecordMeta struct {
-	Actor string
-	Owner string
-	Stamp string
+	Actor   string
+	Owner   string
+	Stamp   string
+	TraceID string
+	SpanID  string
 }
 
 type recordDigestInput struct {
-	Seq   int64     `json:"seq"`
-	At    time.Time `json:"at"`
-	Cmd   string    `json:"cmd"`
-	Pairs []Pair    `json:"pairs"`
-	Group string    `json:"group,omitempty"`
-	Stage int       `json:"stage,omitempty"`
-	Call  string    `json:"call,omitempty"`
-	Kind  string    `json:"kind,omitempty"`
-	Actor string    `json:"actor,omitempty"`
-	Owner string    `json:"owner,omitempty"`
-	Stamp string    `json:"stamp,omitempty"`
-	Prev  string    `json:"prev,omitempty"`
+	Seq     int64     `json:"seq"`
+	At      time.Time `json:"at"`
+	Cmd     string    `json:"cmd"`
+	Pairs   []Pair    `json:"pairs"`
+	Group   string    `json:"group,omitempty"`
+	Stage   int       `json:"stage,omitempty"`
+	Call    string    `json:"call,omitempty"`
+	Kind    string    `json:"kind,omitempty"`
+	Actor   string    `json:"actor,omitempty"`
+	Owner   string    `json:"owner,omitempty"`
+	Stamp   string    `json:"stamp,omitempty"`
+	TraceID string    `json:"trace_id,omitempty"`
+	SpanID  string    `json:"span_id,omitempty"`
+	Prev    string    `json:"prev,omitempty"`
 }
 
 func (r Record) digest() (string, error) {
 	input, err := json.Marshal(recordDigestInput{
-		Seq:   r.Seq,
-		At:    r.At,
-		Cmd:   r.Cmd,
-		Pairs: r.Pairs,
-		Group: r.Group,
-		Stage: r.Stage,
-		Call:  r.Call,
-		Kind:  r.Kind,
-		Actor: r.Actor,
-		Owner: r.Owner,
-		Stamp: r.Stamp,
-		Prev:  r.Prev,
+		Seq:     r.Seq,
+		At:      r.At,
+		Cmd:     r.Cmd,
+		Pairs:   r.Pairs,
+		Group:   r.Group,
+		Stage:   r.Stage,
+		Call:    r.Call,
+		Kind:    r.Kind,
+		Actor:   r.Actor,
+		Owner:   r.Owner,
+		Stamp:   r.Stamp,
+		TraceID: r.TraceID,
+		SpanID:  r.SpanID,
+		Prev:    r.Prev,
 	})
 	if err != nil {
 		return "", err
@@ -107,7 +121,8 @@ func (r Record) Paths() []string {
 }
 
 type Chain struct {
-	path string
+	path          string
+	appendFailure error
 }
 
 func OpenChain(stateRoot string) (*Chain, error) {
@@ -118,6 +133,25 @@ func OpenChain(stateRoot string) (*Chain, error) {
 }
 
 func (c *Chain) Path() string { return c.path }
+
+func (c *Chain) WithWriteLock(fn func() error) error {
+	absolute, err := filepath.Abs(c.path)
+	if err != nil {
+		return err
+	}
+	key := lockKey(absolute)
+	value, _ := chainLocks.LoadOrStore(key, &sync.Mutex{})
+	mutex := value.(*sync.Mutex)
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	lock := newFileLock(filepath.Join(filepath.Dir(absolute), "lock"))
+	if err := lock.acquire(writeLockTimeout); err != nil {
+		return fmt.Errorf("等写锁：%w", err)
+	}
+	defer lock.release()
+	return fn()
+}
 
 type Interrupt struct {
 	At  time.Time `json:"at"`
@@ -167,19 +201,54 @@ func (c *Chain) Interrupted() (Interrupt, bool, error) {
 }
 
 func (c *Chain) Append(cmd string, pairs []Pair) (Record, error) {
-	return c.appendRecord(cmd, "", "", 0, "", RecordMeta{}, pairs)
+	var record Record
+	err := c.WithWriteLock(func() error {
+		var err error
+		record, err = c.appendRecordLocked(cmd, "", "", 0, "", RecordMeta{}, pairs)
+		return err
+	})
+	return record, err
 }
 
 func (c *Chain) AppendAtom(cmd, call, group string, stage int, pairs []Pair) (Record, error) {
-	return c.appendRecord(cmd, call, group, stage, "", RecordMeta{}, pairs)
+	var record Record
+	err := c.WithWriteLock(func() error {
+		var err error
+		record, err = c.appendRecordLocked(cmd, call, group, stage, "", RecordMeta{}, pairs)
+		return err
+	})
+	return record, err
 }
 
 func (c *Chain) AppendAtomMeta(cmd, call, group string, stage int, pairs []Pair, meta RecordMeta) (Record, error) {
-	return c.appendRecord(cmd, call, group, stage, "", meta, pairs)
+	var record Record
+	err := c.WithWriteLock(func() error {
+		var err error
+		record, err = c.appendRecordLocked(cmd, call, group, stage, "", meta, pairs)
+		return err
+	})
+	return record, err
 }
 
-func (c *Chain) appendRecord(cmd, call, group string, stage int, kind string, meta RecordMeta, pairs []Pair) (Record, error) {
-	records, err := c.Records()
+func (c *Chain) AppendAtomMetaLocked(cmd, call, group string, stage int, pairs []Pair, meta RecordMeta) (Record, error) {
+	return c.appendRecordLocked(cmd, call, group, stage, "", meta, pairs)
+}
+
+func (c *Chain) appendRecordLocked(cmd, call, group string, stage int, kind string, meta RecordMeta, pairs []Pair) (Record, error) {
+	if c.appendFailure != nil {
+		return Record{}, c.appendFailure
+	}
+	checked := pairs
+	if kind == KindUndo {
+		checked = make([]Pair, len(pairs))
+		for index, pair := range pairs {
+			checked[index] = Pair{Forward: pair.Inverse, Inverse: pair.Forward}
+		}
+	}
+	if err := Checkpoint(checked); err != nil {
+		return Record{}, err
+	}
+	records, err := c.records(true)
 	if err != nil {
 		return Record{}, err
 	}
@@ -194,6 +263,7 @@ func (c *Chain) appendRecord(cmd, call, group string, stage int, kind string, me
 		Seq: int64(len(records)) + 1, At: time.Now(), Cmd: cmd,
 		Pairs: pairs, Group: group, Stage: stage, Call: call, Kind: kind,
 		Actor: meta.Actor, Owner: meta.Owner, Stamp: meta.Stamp, Prev: prev,
+		TraceID: meta.TraceID, SpanID: meta.SpanID,
 	}
 	if kind == KindUndo && record.Group == "" {
 		record.Group = fmt.Sprintf("undo@%d", record.Seq)
@@ -222,38 +292,55 @@ func (c *Chain) appendRecord(cmd, call, group string, stage int, kind string, me
 }
 
 func (c *Chain) Records() ([]Record, error) {
-	f, err := os.Open(c.path)
+	return c.records(false)
+}
+
+func (c *Chain) records(strict bool) ([]Record, error) {
+	data, err := os.ReadFile(c.path)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-
-	decoder := json.NewDecoder(bufio.NewReaderSize(f, 64*1024))
-	var records []Record
-	for {
+	text := string(data)
+	if text == "" {
+		return nil, nil
+	}
+	complete := text
+	if !strings.HasSuffix(text, "\n") {
+		if strict {
+			return nil, fmt.Errorf("chain 末尾有没写完的残行，拒绝读取")
+		}
+		cut := strings.LastIndexByte(text, '\n')
+		complete = text[:cut+1]
+	}
+	if complete == "" {
+		return nil, nil
+	}
+	lines := strings.Split(strings.TrimSuffix(complete, "\n"), "\n")
+	records := make([]Record, 0, len(lines))
+	for index, line := range lines {
 		var record Record
-		if err := decoder.Decode(&record); err != nil {
-			if errors.Is(err, io.EOF) {
-				return records, nil
-			}
-			return nil, fmt.Errorf("chain 第 %d 条读不出来（记录必须是 JSONL，且每条都完整）：%w", len(records)+1, err)
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			return nil, fmt.Errorf("chain 第 %d 条读不出来（记录必须是 JSONL，且每条都完整）：%w", index+1, err)
 		}
 		if record.Hash == "" {
-			return nil, fmt.Errorf("%w: 第 %d 条 (seq %d)", ErrLegacyChain, len(records)+1, record.Seq)
+			return nil, fmt.Errorf("%w: 第 %d 条 (seq %d)", ErrLegacyChain, index+1, record.Seq)
 		}
 		records = append(records, record)
 	}
+	return records, nil
 }
 
 func (c *Chain) Verify() error {
-	records, err := c.Records()
-	if err != nil {
-		return err
-	}
-	return verifyRecords(records)
+	return c.WithWriteLock(func() error {
+		records, err := c.records(true)
+		if err != nil {
+			return err
+		}
+		return verifyRecords(records)
+	})
 }
 
 func verifyRecords(records []Record) error {
@@ -328,27 +415,35 @@ func (c *Chain) Tail() (Record, bool, error) {
 }
 
 func (c *Chain) UndoGroup(w *World, group string) (int, error) {
-	records, err := c.Records()
-	if err != nil {
-		return 0, err
-	}
-	if len(records) == 0 {
-		return 0, fmt.Errorf("链是空的")
-	}
-	if tail := records[len(records)-1].Group; tail != group {
-		return 0, fmt.Errorf("组 %s 不在链尾，不能只撤它", group)
-	}
+	return c.UndoGroupMeta(w, group, RecordMeta{})
+}
+
+func (c *Chain) UndoGroupMeta(w *World, group string, meta RecordMeta) (int, error) {
 	count := 0
-	for index := len(records) - 1; index >= 0 && records[index].Group == group; index-- {
-		if group == "" && records[index].Kind == KindUndo {
-			break
+	err := c.WithWriteLock(func() error {
+		records, err := c.records(true)
+		if err != nil {
+			return err
 		}
-		count++
-	}
-	if count == 0 {
-		return 0, fmt.Errorf("组 %q 里没有可撤的普通记录（撤销记录有自己的组，请整组撤它）", group)
-	}
-	if _, err := c.UndoN(w, count); err != nil {
+		if len(records) == 0 {
+			return fmt.Errorf("链是空的")
+		}
+		if tail := records[len(records)-1].Group; tail != group {
+			return fmt.Errorf("组 %s 不在链尾，不能只撤它", group)
+		}
+		for index := len(records) - 1; index >= 0 && records[index].Group == group; index-- {
+			if group == "" && records[index].Kind == KindUndo {
+				break
+			}
+			count++
+		}
+		if count == 0 {
+			return fmt.Errorf("组 %q 里没有可撤的普通记录（撤销记录有自己的组，请整组撤它）", group)
+		}
+		_, err = c.undoNLocked(w, count, meta)
+		return err
+	})
+	if err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -371,7 +466,21 @@ func rollbackUndo(w *World, applied []undoStep) error {
 }
 
 func (c *Chain) UndoN(w *World, count int) (Record, error) {
-	records, err := c.Records()
+	return c.UndoNMeta(w, count, RecordMeta{})
+}
+
+func (c *Chain) UndoNMeta(w *World, count int, meta RecordMeta) (Record, error) {
+	var record Record
+	err := c.WithWriteLock(func() error {
+		var err error
+		record, err = c.undoNLocked(w, count, meta)
+		return err
+	})
+	return record, err
+}
+
+func (c *Chain) undoNLocked(w *World, count int, meta RecordMeta) (Record, error) {
+	records, err := c.records(true)
 	if err != nil {
 		return Record{}, err
 	}
@@ -414,8 +523,14 @@ func (c *Chain) UndoN(w *World, count int) (Record, error) {
 		applied = append(applied, step)
 		pairs = append(pairs, Pair{Forward: step.inverse, Inverse: step.forward})
 	}
-	record, err := c.appendRecord(fmt.Sprintf("undo %d", count), "", "", 0, KindUndo, RecordMeta{}, pairs)
+	record, err := c.appendRecordLocked(fmt.Sprintf("undo %d", count), "", "", 0, KindUndo, meta, pairs)
 	if err != nil {
+		if rollbackErr := rollbackUndo(w, applied); rollbackErr != nil {
+			return Record{}, fmt.Errorf("%w；回滚也失败（世界可能停在半途，pending.json 保留）：%v", err, rollbackErr)
+		}
+		if endErr := c.End(); endErr != nil {
+			return Record{}, fmt.Errorf("%w；回滚成功但清不掉撤销记号：%v", err, endErr)
+		}
 		return Record{}, err
 	}
 	return record, c.End()

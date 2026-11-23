@@ -11,15 +11,20 @@ import (
 	"sync"
 	"time"
 
+	"reassay/configuration"
 	"reassay/llm"
 	"reassay/localtoken"
+	"reassay/setup"
+	"reassay/telemetry"
 )
 
 type Config struct {
-	Root   string
-	Client *llm.Client
-	Seats  int
-	Now    func() time.Time
+	Root               string
+	Client             *llm.Client
+	Seats              int
+	Now                func() time.Time
+	ConfigurationsPath string
+	SetupDir           string
 }
 
 func DefaultRoot() string {
@@ -34,12 +39,15 @@ func DefaultRoot() string {
 }
 
 type Server struct {
-	root   string
-	client *llm.Client
-	seats  int
-	now    func() time.Time
-	token  string
-	mux    *http.ServeMux
+	root           string
+	client         *llm.Client
+	seats          int
+	now            func() time.Time
+	token          string
+	mux            *http.ServeMux
+	configurations *configuration.Store
+	setup          *setup.Store
+	recorder       *telemetry.Recorder
 
 	mu     sync.Mutex
 	gates  map[string]chan struct{}
@@ -61,9 +69,28 @@ func New(cfg Config) (*Server, error) {
 	if err := os.MkdirAll(filepath.Join(root, "requests"), 0o700); err != nil {
 		return nil, fmt.Errorf("modelserver: 建状态目录 %s 失败：%w", root, err)
 	}
+	configurationsPath := cfg.ConfigurationsPath
+	if configurationsPath == "" {
+		configurationsPath = filepath.Join(filepath.Dir(root), "configurations.json")
+	}
+	configurations, err := configuration.Open(configurationsPath)
+	if err != nil {
+		return nil, fmt.Errorf("modelserver: 打开配置库 %s 失败：%w", configurationsPath, err)
+	}
+	var setupStore *setup.Store
+	if cfg.SetupDir != "" {
+		setupStore, err = setup.Open(cfg.SetupDir)
+		if err != nil {
+			_ = configurations.Close()
+			return nil, fmt.Errorf("modelserver: 打不开注册配置 %s：%w", cfg.SetupDir, err)
+		}
+	}
 	client := cfg.Client
 	if client == nil {
 		client = llm.NewClient()
+		if setupStore != nil {
+			client.Key = setupKeySource(setupStore)
+		}
 	}
 	seats := cfg.Seats
 	if seats <= 0 {
@@ -75,26 +102,64 @@ func New(cfg Config) (*Server, error) {
 	}
 	token, err := localtoken.Ensure(root)
 	if err != nil {
+		_ = configurations.Close()
+		return nil, err
+	}
+	recorder, err := telemetry.Open(root)
+	if err != nil {
+		_ = configurations.Close()
 		return nil, err
 	}
 	s := &Server{
-		root:   root,
-		client: client,
-		seats:  seats,
-		now:    now,
-		token:  token,
-		gates:  map[string]chan struct{}{},
-		flight: map[string]*flight{},
+		root:           root,
+		client:         client,
+		seats:          seats,
+		now:            now,
+		token:          token,
+		configurations: configurations,
+		setup:          setupStore,
+		recorder:       recorder,
+		gates:          map[string]chan struct{}{},
+		flight:         map[string]*flight{},
 	}
 	s.usage = &ledger{path: filepath.Join(root, "usage.jsonl")}
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("/v1/health", s.handleHealth)
 	s.mux.HandleFunc("/v1/chat", s.handleChat)
+	s.mux.HandleFunc("/v1/catalog", s.handleCatalog)
 	s.mux.HandleFunc("/v1/usage", s.handleUsage)
 	return s, nil
 }
 
-func (s *Server) Handler() http.Handler { return s.mux }
+func setupKeySource(store *setup.Store) func(string) (string, error) {
+	return func(provider string) (string, error) {
+		key, err := store.Key(provider)
+		if err == nil {
+			return key, nil
+		}
+		vendor, known := llm.Vendors[provider]
+		if known && vendor.Env != "" {
+			if fromEnv := os.Getenv(vendor.Env); fromEnv != "" {
+				return fromEnv, nil
+			}
+			return "", fmt.Errorf("modelserver: 没有可用的密钥：BYOK 里没有 %s 的密钥（%v），环境变量 %s 也没设置", provider, err, vendor.Env)
+		}
+		return "", fmt.Errorf("modelserver: 没有可用的密钥：BYOK 里没有 %s 的密钥（%v），它也不是内置厂商、没有约定的密钥环境变量", provider, err)
+	}
+}
+
+func (s *Server) Close() error {
+	var closeErr error
+	if s.configurations != nil {
+		closeErr = s.configurations.Close()
+	}
+	if err := s.recorder.Close(); err != nil && closeErr == nil {
+		closeErr = err
+	}
+	return closeErr
+}
+
+func (s *Server) Handler() http.Handler { return s.recorder.Middleware("modelserver", s.mux) }
 
 func (s *Server) Token() string { return s.token }
 
@@ -245,17 +310,22 @@ func (l *ledger) tail(n int) ([]UsageLine, error) {
 }
 
 type UsageLine struct {
-	At         int64  `json:"at"`
-	ID         string `json:"id"`
-	Provider   string `json:"provider"`
-	Model      string `json:"model"`
-	Ms         int    `json:"ms"`
-	TTFTMs     int    `json:"ttft_ms,omitempty"`
-	Input      int    `json:"input"`
-	CacheRead  int    `json:"cache_read,omitempty"`
-	CacheWrite int    `json:"cache_write,omitempty"`
-	Output     int    `json:"output"`
-	Error      string `json:"error,omitempty"`
+	At                    int64  `json:"at"`
+	ID                    string `json:"id"`
+	Provider              string `json:"provider"`
+	Model                 string `json:"model"`
+	Configuration         string `json:"configuration,omitempty"`
+	ConfigurationRevision int64  `json:"configuration_revision,omitempty"`
+	ConfigurationDigest   string `json:"configuration_digest,omitempty"`
+	ContextDigest         string `json:"context_digest,omitempty"`
+	Ms                    int    `json:"ms"`
+	TTFTMs                int    `json:"ttft_ms,omitempty"`
+	Input                 int    `json:"input"`
+	CacheRead             int    `json:"cache_read,omitempty"`
+	CacheWrite            int    `json:"cache_write,omitempty"`
+	Output                int    `json:"output"`
+	Reasoning             int    `json:"reasoning,omitempty"`
+	Error                 string `json:"error,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

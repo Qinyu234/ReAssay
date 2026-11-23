@@ -18,7 +18,7 @@ export function el(tag, props, ...children) {
   return node;
 }
 
-export function append(node, children) {
+function append(node, children) {
   for (const child of children.flat(Infinity)) {
     if (child == null || child === false) continue;
     node.append(child instanceof Node ? child : document.createTextNode(String(child)));
@@ -32,14 +32,6 @@ export function fmtBytes(bytes) {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 102.4) / 10} KiB`;
   return `${Math.round(bytes / 104857.6) / 10} MiB`;
 }
-
-export function fmtTime(ms) {
-  if (!ms) return "—";
-  const date = new Date(ms);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-}
-
 
 export function middleEllipsis(text, limit = 54) {
   if (!text || text.length <= limit) return text || "";
