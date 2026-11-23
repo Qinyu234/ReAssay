@@ -9,6 +9,7 @@
 *.test
 *.out
 *.prof
+dist/
 
 # 探针脚本与运行期状态
 .scratch/

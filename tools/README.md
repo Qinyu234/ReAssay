@@ -5,9 +5,8 @@ PowerShell + 系统自带 Edge + Go 标准库。
 
 | 工具 | 验什么 | 会红的条件 | 典型耗时 |
 |---|---|---|---|
-| `ui-check.ps1` | 界面不变量 V1–V15（真 DOM + computed style） | 任一 FAIL / 报告缺失 / V 不全 / `-Selftest` 抓不到故意违规 | 20–40 s |
+| `ui-check.ps1` | 界面不变量 V1–V16（真 DOM + computed style） | 任一 FAIL / 报告缺失 / V 不全 / `-Selftest` 抓不到故意违规 | 20–40 s |
 | `shot.ps1` | 截图（人工看「好不好用」，不判对错） | 找不到 Edge / 超时 | 8–15 s |
-| `js/assay-model.test.mjs` | Assay 纯模型（图、时间线、影响面、`shortKind`） | `node --test` 失败 | <1 s |
 | `consistency.ps1` | 文档 ↔ 代码 ↔ 证明的一致性静态检查 | 任一条不一致 | 5–15 s |
 | `fuzz.ps1` | Go 原生 fuzz（解析、路径、指令、链记录） | 发现 panic / 不变量破坏 / 不可复现 | 每个目标 20–60 s |
 | `mutate.ps1` | 变异测试：改一处源码，看测试会不会红 | 存活变异（测试没抓住）超阈值 | 5–15 min |
@@ -24,9 +23,6 @@ pwsh -File tools/ui-check.ps1 -NoSeed -Root .tmp\demo -Db .tmp\demo.db
 
 # 截图
 pwsh -File tools/shot.ps1 -Url 'http://127.0.0.1:8787/?check=1#brief' -Out .tmp/shots/brief.png
-
-# 纯模型单测
-node --test tools/js/assay-model.test.mjs
 
 # 文档/代码一致性
 pwsh -File tools/consistency.ps1
@@ -45,7 +41,7 @@ pwsh -File tools/mutate.ps1 -Package world -MaxSurvivors 2
 - **只读渲染结果**：不改界面、不点按钮、不连 SSE（`?check=1` 本来就不连）。
 - **`-Selftest` 先注入违规**：如果检查器连故意坏的节点都抓不到，它已经失效，
   后面的 PASS 不算数。
-- 退出码：全 PASS 为 0；任一 FAIL / SELFTEST FAIL / 报告缺失 / V1–V15 不全为 1。
+- 退出码：全 PASS 为 0；任一 FAIL / SELFTEST FAIL / 报告缺失 / V1–V16 不全为 1。
 
 ## consistency 的约定
 
@@ -57,7 +53,7 @@ pwsh -File tools/mutate.ps1 -Package world -MaxSurvivors 2
 3. 指令词表：`world.Kinds()` 的条数与 `core/FILESYSTEM.md` §3.3 的「17 / 15+2」一致；
    `cases.opLaws` 与词表双向一致。
 4. 界面不变量：`go/web/checks.js` 的 `V*` 与 `core/UI.md`、README、`ui-check.ps1`
-   的「V1–V15」一致。
+   的「V1–V16」一致。
 5. 路由：`host.buildRoutes` 注册的 `/api/*` 与 `core/API.md` §1.2 的接口表一致。
 6. 过时名字：全仓不再出现三个已废弃的 *d 服务名（model/context/host 加 d 的那种）；历史文档里的引用需改写。
 7. 文档内链：所有相对 Markdown 链接指向真实文件。

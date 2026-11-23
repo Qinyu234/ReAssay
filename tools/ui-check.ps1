@@ -21,7 +21,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$suite = 'V1–V15'
+$suite = 'V1–V16'
 Write-Output "== $suite =="
 
 
@@ -41,6 +41,7 @@ function Resolve-FromRepo([string]$path) {
 
 $rootAbs = Resolve-FromRepo $Root
 $dbAbs = Resolve-FromRepo $Db
+$setupAbs = Resolve-FromRepo '.tmp\ui-setup'
 $hostserver = Join-Path $repo '.tools\hostserver.exe'
 $shots = Join-Path $repo '.tmp\shots'
 $domPath = Join-Path $shots 'check-dom.html'
@@ -98,7 +99,10 @@ $proc = $null
 $profile = $null
 try {
     $proc = Start-Process -FilePath $hostserver `
-        -ArgumentList @('-root', $rootAbs, '-db', $dbAbs, '-addr', "127.0.0.1:$Port") `
+        -ArgumentList @(
+            '-root', $rootAbs, '-db', $dbAbs, '-setup', $setupAbs,
+            '-addr', "127.0.0.1:$Port"
+        ) `
         -PassThru -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog
 
     $base = "http://127.0.0.1:$Port"
@@ -120,7 +124,46 @@ try {
     }
     if (-not $ready) { throw "hostserver 未在 20s 内让 /api/workspace 可用（端口 $Port）" }
 
-    
+    $mutationHeaders = @{ 'X-Reassay' = '1' }
+    $profileBody = @{
+        name = 'UI Check'; owner = 'ui'; project = 'check'; workspace = $rootAbs
+    } | ConvertTo-Json
+    try {
+        Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/api/setup/profile" `
+            -Headers $mutationHeaders -ContentType 'application/json; charset=utf-8' `
+            -Body $profileBody | Out-Null
+    } catch {
+        throw "本地注册失败：$($_.Exception.Message)"
+    }
+
+    try {
+        $list = Invoke-RestMethod -Uri "$base/api/configurations" -TimeoutSec 5
+        $configurations = @($list.configurations)
+    } catch {
+        throw "GET /api/configurations 不可用：$($_.Exception.Message)"
+    }
+    if ($configurations.Count -eq 0) {
+        $payload = @{
+            name = '默认配置'
+            provider = 'openai'
+            model = 'gpt-5.2'
+            persona = '严谨的评审者，先读再改。'
+            instructions = @('保持变更最小，只改被要求的文件。', '每次修改后说明可逆性。')
+            components = @(
+                @{ kind = 'mcp'; id = 'filesystem'; version = '1' },
+                @{ kind = 'skill'; id = 'review'; version = '2' }
+            )
+            budget = @{ contextTokens = 128000; maxSteps = 24; concurrency = 2 }
+            params = @{ temperature = 0.2; maxOutput = 4096; thinking = 'medium' }
+        } | ConvertTo-Json -Depth 8
+        try {
+            Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/api/configurations" `
+                -Headers $mutationHeaders -ContentType 'application/json; charset=utf-8' `
+                -Body $payload | Out-Null
+        } catch {
+            throw "创建检查用 Configuration 失败：$($_.Exception.Message)"
+        }
+    }
 
     $url = "$base/?check=1"
     if ($Selftest) { $url += '&selftest=1' }
@@ -178,7 +221,7 @@ try {
     Write-Output "data-check: $dataCheck"
 
     $failed = @($lines | Where-Object { $_ -match 'FAIL' })
-    $missing = @(1..15 | Where-Object {
+    $missing = @(1..16 | Where-Object {
             $id = "V$_"
             -not ($lines | Where-Object { $_ -match "^$id\s+(PASS|FAIL)" })
         })
