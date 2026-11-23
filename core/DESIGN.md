@@ -10,80 +10,142 @@
 
 ## 0 产品结构
 
-ReAssay 是一个由人和模型共同使用的工作环境。它有三个平行视图，和三个内核起点。
+ReAssay 是一个由人和模型共同使用的工作环境。它有两层概念：用户态的
+**Workspace / Project / Experiment**，内核态的 **File / Session / Configuration**。
 
-### 0.1 三个视图（用户态）
+完整定义、弱联系与机制推导见 [`OBJECTS.md`](OBJECTS.md)。本节只给读者一张地图。
 
-| 视图 | 以什么为中心 | 人在这里做什么 |
+### 0.1 三个视图与三个用户概念
+
+| 视图 | 用户概念 | 人在这里做什么 |
 |---|---|---|
-| **Edit** | File | 读、选、改、保存、比较、恢复文件 |
-| **Brief** | Session | 发起、追加、终止会话；看执行到哪、结果是什么 |
-| **Assay** | Context / Configuration | 开关、滑块、选择、调整参数；进阶做实验 |
+| **Edit** | **Workspace** | 打开一个世界根，读、选、改、保存、恢复文件 |
+| **Brief** | **Project** | 在项目里发起、追加、终止会话；看执行到哪、结果是什么 |
+| **Assay** | **Experiment** | 开关、滑块、选择、调整配置；用实验比较候选配置 |
 
-三个视图是同一个系统的三种视角，不是三个应用。切换视图不改变系统状态，不重载
-数据，不重建进程。视图不持有状态、不加锁、不直接碰磁盘；它们通过命令面说话。
+视图名仍是 Edit / Brief / Assay；Workspace / Project / Experiment 是它们常见的
+用户态对象。三个视图是同一个系统的三种视角，不是三个应用。切换视图不改变系统
+状态，不重载数据，不重建进程。视图不持有状态、不加锁、不直接碰磁盘；它们通过
+命令面说话。
 
-### 0.2 三个内核起点
+### 0.2 三个内核对象
 
 内核不是「更快的用户态」，是**绕不过去的那一层**。判断标准只有一句：
 
 > 绕过它，这件事还能不能完成？
 
-按这条，内核有三个起点：
-
-| 起点 | 建立什么 | 为什么绕不过去 |
+| 对象 | 建立什么 | 为什么绕不过去 |
 |---|---|---|
 | **File** | 世界、路径、指令、链、逆元 | 没有文件就没有工作；没有链就没有可核对的历史 |
 | **Session** | append-only 会话日志、位置、模型调用 | 没有日志就没有「发生过什么」，也没有可回放的第一人称 |
-| **Configuration** | 密钥、Persona、Instructions、组件与版本 | 没登记的指令/组件不能被使用；密钥不能交给模型 |
+| **Configuration** | 密钥、Persona、Instructions、组件与版本 | 没登记的组件不能被使用；密钥不能交给模型 |
 
-**Configuration 的内核边界尚未裁决。** 「configuration 是内核起点」是原始设计的
-原话；但哪些配置必须由门强制（密钥、指令注册表、组件版本），哪些只是 Assay 的
-界面状态（当前选中、折叠、密度），还没有定。见 §7 Q1。本文只把「不能绕过」的
-部分写成义务，不替未决部分做选择。
+`Configuration` 是内核对象；它某一版的持久内容也叫 Configuration。对象有稳定
+身份，版本有不可变内容。
 
-### 0.3 一张矩阵
+### 0.3 六个概念是弱联系的
+
+六个概念互相是**弱联系**：各自有身份和生命周期，可以显式引用，但引用是可选的、
+非包含的、非级联的，也不继承权限。常见的搭配是：
 
 ```
-            内核起点                 用户态视图
-            ────────                 ──────────
-            File        ◀────────▶   Edit
-            Session     ◀────────▶   Brief
-            Configuration ◀──────▶   Assay
-                 │
-                 └──── Trace（横穿三者）──── Bench（在 Trace 上做实验）
+Edit    ──常用──▶ Workspace ──常用──▶ File
+Brief   ──常用──▶ Project   ──常用──▶ Session
+Assay   ──常用──▶ Experiment ──常用──▶ Configuration
 ```
 
-矩阵的含义：每个视图只服务一个内核起点；每个内核起点只对一个视图负责。跨视图
-的能力（Trace、Bench）不归任何一个视图，也不因此变成第四个视图。
+这不是外键，不是生命周期绑定，也不是权限继承。可以只打开 Workspace 读文件而
+不创建 Project；可以直接对 Session 追加而不挂 Project；可以只比较 Configuration 而
+不创建 Experiment；一个 Project 也可以暂时不关联 Workspace。
 
-### 0.4 两条禁令
+**删除用户态对象不删除内核态对象。** 删 Workspace 不删 File，归档 Project 不删
+Session，放弃 Experiment 不删 Configuration 版本。目标被删除后，引用可以悬空，
+但必须标成「未解析」，不能静默改写或自动补建。
+
+### 0.4 机制是推导出来的
+
+功能不直接写进代码，先推导机制：
+
+| 功能 / 需求 | 机制 |
+|---|---|
+| 多用户、多人机协作 | 并发控制 |
+| 数据安全与隔离 | Permission System |
+| 历史保留与实验复现 | Event Sourcing |
+| 控制历史存储成本 | Checkpoints |
+| 用户脚本与模型操作等价 | 统一操作接口与执行语义 |
+| 文件及外部操作的恢复 | Reversibility Analysis |
+| 运行过程可追 | Trace |
+| 模型接口与上下文组织 | MCP Server |
+| 厂商出网、能力目录与用量 | Model Server |
+| 模型输出到受控操作 | Executor |
+
+机制细节、统一 `Operation` 信封与对象不变量 O1–O9 见 [`OBJECTS.md`](OBJECTS.md)
+§3、§6。
+
+### 0.5 两个必须特别处理的问题
+
+**A. 可逆性不是所有操作都能保证。** 操作分三类：
+
+| 类别 | 含义 | 恢复手段 |
+|---|---|---|
+| 可逆 | 能算出逆操作 | 逆元重放 |
+| 条件可逆 | 需要前像、隐藏集或前置条件 | 前像 / 锁内逆元校验 / 条件检查 |
+| 不可逆 | 信息损失或外部副作用 | 补偿、或明确接受不可恢复 |
+
+Event Sourcing 只保证「记录过」，不保证「能回滚」。`ext.*` 的外部效果尤其不能
+假装字节可逆。这里的「前置条件」由写门在锁内用 `world.Checkpoint` 校验逆元对是否
+可恢复，不是拍一张快照；细则见 [`OBJECTS.md`](OBJECTS.md) §4 与 [`TOOLS.md`](TOOLS.md)。
+
+**B. 模型接口不是 API 转发器，出网进程也不是执行器。** 模型要能拿到组织好的
+Context 和真实可用的工具目录，但模型输出只能变成受控操作；实际执行仍必须过权限
+与门。分工是：
+
+```
+MCP Server：Session 四操作与 compact/clear、Context 编译、模型调用编排、结果 append
+Model Server：Provider 适配、能力目录、用量；不编译 Context、不写世界
+Executor：工具调用解析 → 鉴权 → 可逆性分析 → Operation → 门
+门：只认权限与操作语义，不信任模型
+```
+
+细则见 [`OBJECTS.md`](OBJECTS.md) §5、[`MCP.md`](MCP.md) 与
+[`MODELSERVER.md`](MODELSERVER.md)。
+
+### 0.6 两条禁令
 
 1. **模型不能注册指令，也不能注册组件。** 注册表只能由内核的构建/认证过程扩充。
 2. **模型不能读密钥，也不能跳过已生效的 Context。** 密钥只在内核侧存在；模型只
    能看到 Context 编译后的结果，看不到 Provider 的凭据。
 
-## 1 Edit — File
+## 1 Edit — Workspace / File
 
 ### 1.1 基本对象
 
-File 是 Edit 的基本对象。文件系统以 **Path、File、Line** 组织内容：
+Edit 常见的用户态对象是 **Workspace**：一个被命名的世界根，以及围绕它的阅读与
+编辑位置。它的内核对象是 **File**。文件系统以 **Path、File、Line** 组织内容：
 
 - `Path` 是世界里的一条相对路径；世界根是用户选定的真实工程目录。
 - `File` 是 `Path` 上的字节；同一条 `Path` 在一个时刻只有一份可见字节。
-- `Line` 是 `File` 的行视图，供选择、diff、行级指令使用；行号不是身份，内容才是。
+- `Line` 是 `File` 的行视图，供选择、引用、行级指令使用；行号不是身份，内容才是。
 
 路径规则（伪装根、大小写、符号链接、保留名）见 [`NAMESPACE.md`](NAMESPACE.md)
 和 [`FILESYSTEM.md`](FILESYSTEM.md) §1。链、快照、错误消息里只记世界相对路径，
 不记宿主绝对路径。
 
-### 1.2 Context Server
+### 1.2 文件操作层
 
-设计原文把文件操作服务称为 **Context Server**：
+文件操作没有被合并成一个独立服务，而是分三层：
 
-> 系统提供 Context Server，将用户操作解析为受控的原子指令，并支持部分 Bash 能力。
+- `go/executor`：把模型工具调用解析成 Operation，鉴权、判可逆性、执行；
+- `go/filesystem`：解析受控脚本，每个 atom 在链锁内写世界并追加链；
+- `go/world`：持有唯一的写门 `Chain.WithWriteLock`（进程互斥 + 跨进程文件锁）；
+- `go/kernel`：`host` 保存、重命名、删除与补账，是同一个门的客户端。
 
-它的职责是两段，不是一段：
+Edit 的文件生命周期不绕过这条门：新建文件是 `POST /api/file` 配空 `base`；重命名
+由 `Kernel.RenameFile` 生成一对 `fs.mv`；删除由 `Kernel.DeleteFile` 生成一对
+`fs.rm` / `fs.rm_undo`。`host` 不直接调用 `os.Remove` / `os.Rename`，文件锁、逆元
+校验和链追加由 `go/world` 的链负责，`go/kernel` 只负责把操作翻译成指令。
+
+不管入口是界面、脚本还是模型工具调用，都走同一条管线：
 
 ```
 用户操作 / bash 脚本
@@ -93,9 +155,9 @@ File 是 Edit 的基本对象。文件系统以 **Path、File、Line** 组织内
         │  对应关系落关系数据库
         ▼
 原子指令（fs.* / ext.*）
-        │  过门
+        │  链锁内：验旧链 → 算逆元 → Checkpoint → 应用 → 入链 → fsync
         ▼
-世界 + 链
+世界 + 链（记录带 trace_id/span_id）
 ```
 
 **解析结果与原子指令必须有可查询的对应关系，并存进关系数据库。** 这不是日志：
@@ -104,11 +166,12 @@ File 是 Edit 的基本对象。文件系统以 **Path、File、Line** 组织内
 - 关系表与链通过 `atom_id` / `record.seq` 关联；链本身仍是只追加的哈希链，不承担
   关系查询。
 
-当前代码里，`go/filesystem` 是文件操作的解析/执行器；`go/kernel` 是 `host` 保存
-与补账的写门。两者还没有合并成唯一的 Context Server。代码里另有一个名为
-`contextserver` 的进程，做的是**上下文推导**，不是文件指令解析。两者不是同一个
-东西。本文把前者写作 **Context Server（文件操作）**，后者写作
-**上下文推导服务**。是否重命名代码服务，见 §7 Q2。
+当前代码里，`go/filesystem` 解析并执行受控脚本，`go/executor` 负责模型工具调用的
+鉴权与执行，`go/kernel` 是 `host` 保存与补账的客户端，写门本身在 `go/world`。模型
+接口是另一个进程，叫 `mcpserver`，只暴露 Session 的 `new` / `append` / `send` /
+`kill` 与维护操作 `compact` / `clear`，见 [`MCP.md`](MCP.md)。它不做文件指令解析，
+也不直接执行；执行由
+`go/executor` 承担。
 
 ### 1.3 指令与可逆
 
@@ -116,23 +179,30 @@ File 是 Edit 的基本对象。文件系统以 **Path、File、Line** 组织内
 
 1. 每个世界改动都表示成一条**原子指令**（`fs.*`），或者一条**世界外效果**
    （`ext.*`）。
-2. 指令在执行**之前**算出逆元；算不出逆元就不执行。
+2. 指令在执行**之前**算出逆元；算不出逆元就不执行。逆元对还要在锁内过
+   `world.Checkpoint`，恢复不了的整组拒绝入链。
 3. 正向与逆元成对入链；链是只追加的哈希链。
-4. 撤销是对链尾的逆元重放；撤销本身也是一条新记录。
+4. 撤销是对链尾的逆元重放；撤销本身也是一条新记录，且与写共用同一把链锁。
 5. 世界之外的效果（`git push`、`docker run`、`curl`）只记欠条，不假装字节可逆。
+6. `cmd/undo` 是这把锁的命令行客户端，不是第三个写入口；HTTP 没有 `/api/undo`。
+
+删除不是擦除：`fs.rm` 把文件移入世界根的 `.reassay` 隐藏区，内容进入对象库，逆元
+`fs.rm_undo` 带前像摘要；恢复仍走逆元重放。重命名是一条 `fs.mv`，逆元交换源与目标，
+不复制字节。
 
 指令词表是封闭的，当前 17 种；注册、语义、逆元、证据见
 [`FILESYSTEM.md`](FILESYSTEM.md) §3–§4。
 
-### 1.4 历史、比较、恢复
+### 1.4 历史、引用、恢复
 
 - **历史**：按路径查链记录，得到每次改动的正元、逆元、时刻、actor、group。
-- **比较**：用正逆元反算 diff；不依赖工作区里是否还留着旧文件。
+- **引用**：静态扫描世界内的文本，回答「这个文件引用了谁、谁引用了它」；只认
+  可解析到世界内真实文件的目标，不把标准库、外链或缺失路径算进来。
 - **恢复**：目标能力是「恢复到指定状态」。当前实现只支持**链尾撤销**（`undo -n`、
   `undo -last`、`undo -g`），不支持跳到任意历史点。任意点恢复需要前缀快照或从
   创世重放，属于未实现能力，见 §7 Q3。
 
-## 2 Brief — Session
+## 2 Brief — Project / Session
 
 ### 2.1 Session 是 append-only 的
 
@@ -156,6 +226,10 @@ Session 表示一次模型交互及其上下文历史。它只有追加，没有
 模型响应通过 `receive` **自动追加**到 Session，不作为独立基础操作。工具、MCP
 和其他执行结果也通过 `append` 写入。`receive` 不是用户可调用的第五个操作。
 
+`compact` 与 `clear` 不是第五、第六个会话操作，而是维护入口：`compact` 追加一条
+摘要边界事件、保留尾部；`clear` 就是 kill，名为清空上下文，实为终止。两者都不
+删除、不改写历史。区别与请求形状见 [`MCP.md`](MCP.md) §4 与 [`API.md`](API.md) §2。
+
 ### 2.3 并发与位置
 
 Session 必须支持并发操作，并遵守 Provider 的 API 限制。系统用有限个**可复用的
@@ -172,14 +246,15 @@ Session 必须支持并发操作，并遵守 Provider 的 API 限制。系统用
 做会话级复用；这是设计已定、实现未完成的部分，见 [`MODELSERVER.md`](MODELSERVER.md)
 §4。
 
-## 3 Assay — Context / Configuration
+## 3 Assay — Experiment / Configuration
 
 ### 3.1 Assay 是控制面
 
-Assay 的对象是 **Context**：持久 **Configuration**（Provider、Persona、
-Instructions、MCP、Skill、组件版本）经过选择与编译后，在某一轮实际生效的环境。
-Configuration 是存储与版本；Context 是生效快照。Assay 调整 Configuration，看
-Context 的结果。
+Assay 常见的用户态对象是 **Experiment**：一次配置比较，候选 Configuration 在指定
+场景上的运行与结果。它的内核对象是 **Configuration**：Provider、Persona、
+Instructions、MCP、Skill 与组件版本的持久配置。Configuration 有稳定身份和不可变
+版本；经选择与编译后，在某一轮生效为 **Context**。Configuration 是内核对象，
+Context 是生效快照。Assay 调整 Configuration，用 Experiment 比较结果。
 
 Assay 不是执行审查台，也不是历史浏览器。它本质上是**开关、滑块、选择、参数调整**
 的界面：让人决定模型在什么配置下工作。进阶形态才是实验（Bench）。
@@ -193,16 +268,16 @@ Assay 不是执行审查台，也不是历史浏览器。它本质上是**开关
 | 组合 | 把组件装成一个 Composition | 指令集 + 工具集 + Persona + MCP |
 | 实验（进阶） | 在历史场景上比较配置 | Bench |
 
-Assay 不显示执行图、时间线、因果边；那些属于 Brief 与 Trace。当前 `assay` 视图
-仍是只读历史图，是待纠正的实现偏差，不是设计。
+Assay 不显示执行图、时间线、因果边；那些属于 Brief 与 Trace。重写后只读执行图
+从 Assay 移除；如果实现里还留着，按偏差处理，不往图里继续加东西。
 
-### 3.2 Persona
+### 3.2 Persona 与 Skill
 
-Persona 是**预设（Preset）**：针对特定 Provider / Model 工作的一组提示词和工具
-组合。它不是运行时状态，不是会话，也不是权限。主要应用场景包括 subagent：
-subagent 用 Persona 决定「它以什么身份、带哪些工具」开始工作。
-
-Persona 的版本必须可指认；改了提示词或工具组合就是新版本，旧版本仍可复现。
+Persona 是**预设（Preset）**：带版本的前置提示词，加一组有序、按版本钉住的
+Skill。Skill 是带版本的指令加它授予的工具名；**工具只属于 Skill，Persona 不直接
+列工具**。Persona 不是运行时状态，不是会话，也不是权限；subagent 用它决定
+「以什么身份、带哪些 Skill」开始工作。版本必须可指认；改提示词、Skill 顺序或
+工具授予就是新版本。解析与绑定见 [`PERSONA.md`](PERSONA.md)。
 
 ### 3.3 Instructions
 
@@ -214,7 +289,8 @@ Instructions 是 Assay 的**配置对象**，不是可执行指令的词表：
 
 可执行指令是另一层：`fs.*` / `ext.*` 的 17 种原子，注册在
 [`FILESYSTEM.md`](FILESYSTEM.md) §3。两层共用同一条规矩——**没登记的东西不能
-被使用**——但不是同一张表。当前 Instruction 对象的存储 schema 尚未实现。
+被使用**——但不是同一张表。当前 Instruction 对象的存储 schema 尚未实现；
+Configuration 里的 `instructions` 只是标识列表，正文不进入 Context。
 
 ### 3.4 Runtime 与 Tribal Knowledge
 
@@ -254,11 +330,14 @@ Compiled Artifact**。部署/应用到工程是使用动作，不是新的认证
 
 ### 3.7 Assay 显示什么
 
-- 当前工程的配置：Provider、Model、Persona、Instructions、MCP、Skills。
+- 当前选中的 Configuration：Provider、Model、Persona、Instructions、MCP、Skills。
 - 每个配置项的状态：启用/禁用、版本、来源、是否已认证。
+- 运行成本线索：Provider/Model 对应的价格是否已知；未知模型明确标「未计价」，见
+  [`TOKENS.md`](TOKENS.md)。这里只给配置级线索，会话级用量在 Brief。
+- 版本历史：不可变 revision、发布时间与当前生效版本；历史只读，不提供假回滚。
 - 组合与认证：哪些是 Composition，哪些已认证，证据是什么。
 - 实验（进阶）：候选配置在历史场景上的结果对比。
-- 不显示：执行图、链记录详情、会话消息流——那些在 Edit / Brief / Trace。
+- 不显示：执行图、链记录详情、会话消息流——那些在 Edit / Brief，或按 Trace 筛。
 
 ## 4 Trace
 
@@ -267,10 +346,16 @@ Trace 是横穿三个视图的系统能力，不属于任何一个视图。它�
 
 | 来源 | 记什么 | 现状 |
 |---|---|---|
-| 链 | 世界改动：正逆对、路径、group、call、actor、HLC 戳、哈希 | 已实现 |
-| 会话 | 模型看见/说出的、工具调用与结果、读凭据、todo、notice | 已实现 |
+| 链 | 世界改动：正逆对、路径、group、call、actor、HLC 戳、哈希，以及 `trace_id`/`span_id` | 已实现；trace 字段进摘要 |
+| 会话 | 模型看见/说出的、工具调用与结果、读凭据、todo、notice | 已实现；事件带 `trace_id`/`span_id` |
+| 操作 | `executor.Operation`、`kernel.Receipt` 与 `store.Operation` 的 `trace_id`/`span_id` | 已实现；`storeOperation` 把 Executor 的标识写进库 |
+| 轨迹文件 | 每进程一个 `traces/*.jsonl`：Span 名、父子、属性、状态 | 已实现；`host` / `mcpserver` / `modelserver` 启动时 `telemetry.Open`，生产产出 |
 | 效果 | 世界外发生了什么、补偿命令、能补到什么程度 | 已实现（采样观察） |
 | 配置 | 哪一版 Context/Artifact 在某次调用里生效 | 未实现 |
+
+join 键是 `(trace_id, span_id)`：链记录指向产生它的 Span，Span 的父子由 context
+决定。Trace 不替代链的顺序——`seq`/`prev` 才决定谁先写；Trace 也不替代权限。
+细则见 [`TRACE.md`](TRACE.md)。
 
 Trace 的第一原则是**分源**：实际发生、模型声称、用户操作、系统推导必须能分开。
 一条「模型声称改了」没有对应的链记录时，Trace 必须标出来，而不是拼成一条漂亮的
@@ -305,23 +390,30 @@ Bench 依赖 Trace 和版本化的 Context；没有这两样，回测只是重�
 
 | # | 问题 | 现在的处理 |
 |---|---|---|
-| Q1 | Configuration 的内核边界：哪些配置必须由门强制，哪些只是 Assay 状态 | 只把密钥、指令注册、组件版本写成内核义务；其余留白 |
-| Q2 | `contextserver` 与设计里的 Context Server 重名 | 文档中区分「Context Server（文件操作）」与「上下文推导服务」；是否改代码名待定 |
+| Q1 | Configuration 的内核边界：哪些配置必须由门强制，哪些只是 Assay 状态 | 只把密钥、组件注册、版本与认证写成内核义务；其余留白 |
+| Q2 | 文件操作与模型接口的命名 | 已解决：文件操作不再作为服务命名，由 `executor` / `filesystem` / `kernel` 分担；模型接口是 `mcpserver`，Session 四操作，另有 `compact` / `clear` 维护入口；执行独立为 `executor` |
 | Q3 | 「恢复到任意历史状态」怎么实现 | 当前只支持链尾撤销；任意点恢复需要快照/重放，未设计 |
 | Q4 | 认证证据哪些算数、谁签 | 形式化证明、测试、人签署都列为候选；未定权重 |
 | Q5 | Bench 的判定标准 | 未定；不先造一个分数 |
 | Q6 | subagent 的文件写入形状 | 只读 / 独立 worktree / OS 沙箱，未定 |
-| Q7 | Persona 的粒度：工程级还是会话级 | 未定；当前按工程配置理解 |
+| Q7 | Persona 的粒度：工程级还是会话级 | 已按工程级 Configuration 落地：Persona 挂在 Configuration revision 上，不是每个 Session 单独切换；会话级临时人格仍未做 |
 
 ## 8 文档关系
 
 | 想知道 | 读 |
 |---|---|
+| 六个对象、弱联系、十种机制、可逆三类 | [`OBJECTS.md`](OBJECTS.md) |
 | 文件、指令、逆元、链、并发 | [`FILESYSTEM.md`](FILESYSTEM.md) |
+| Trace、Span、`traceparent`、轨迹文件 | [`TRACE.md`](TRACE.md) |
+| 六种语言的支持边界 | [`LANGUAGES.md`](LANGUAGES.md) |
 | git / cargo / docker / curl 怎么跑、怎么记 | [`TOOLS.md`](TOOLS.md) |
-| 模型服务、Provider、Session、位置、用量 | [`MODELSERVER.md`](MODELSERVER.md) |
-| 界面三视图、视觉规则、V1–V15 | [`UI.md`](UI.md) |
-| Host / Setup / 上下文推导服务的端点 | [`API.md`](API.md) |
+| 模型服务、Provider、座位、用量 | [`MODELSERVER.md`](MODELSERVER.md) |
+| Persona、Skill、版本与绑定 | [`PERSONA.md`](PERSONA.md) |
+| Token 分类、成本、TPS、价格表 | [`TOKENS.md`](TOKENS.md) |
+| MCP / 模型接口、Session 四操作、Executor 边界 | [`MCP.md`](MCP.md) |
+| 界面三视图、视觉规则、V1–V16 | [`UI.md`](UI.md) |
+| 扩展场景、session/文件第一视角、P0/P1 | [`UX.md`](UX.md) |
+| Host / Setup / MCP 的端点 | [`API.md`](API.md) |
 | 伪装根与路径规则 | [`NAMESPACE.md`](NAMESPACE.md) |
 | 代码结构 | [`../go/README.md`](../go/README.md) |
 | 形式化证明 | [`../spec/README.md`](../spec/README.md) |

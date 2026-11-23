@@ -11,7 +11,7 @@
 
 | 档 | 产物在哪 | 例子 | 记账 |
 |---|---|---|---|
-| **工具链** | 世界里（`target/`、`build/`、`dist/`） | `cargo`、`go`、`npm`、`clang`、`javac` | 跑前/跑后快照 diff → `fs.*` 正逆对 |
+| **工具链** | 世界里（`target/`、`build/`、`dist/`） | `cargo`、`go`、`npm`、`clang`、`cl`、`javac` | 跑前/跑后快照 diff → `fs.*` 正逆对 |
 | **效果程序** | 世界之外（`.git/`、daemon、远端） | `git`、`docker`、`kubectl`、`curl` | `ext.effect` 欠条；不假装字节可逆 |
 
 白名单是封闭的。放行一个程序不是「它能跑」，而是「有人验过它的产物会被记成
@@ -28,12 +28,16 @@
 | Go | `go`、`gofmt` |
 | Rust | `cargo`、`rustc`、`rustup` |
 | Java | `java`、`javac`、`jar` |
-| C / C++ | `clang`、`clang++` |
+| C / C++ | `clang`、`clang++`、`cl` |
+
+`cl` 在白名单里，测试是 `TestCLIsACCompilerToolchain`。但它依赖 `vcvars64.bat`
+提供的 `INCLUDE` / `LIB` / `PATH`；默认 PATH 里没有这些，所以缺口在环境准备，
+不是白名单。没有 `vcvars` 时 `cl` 会在编译阶段报错，链上仍按快照 diff 记录。
 
 明确不收：`python` / `py`（Windows 上常是商店占位程序）、`pip` / `pip3`
 （安装方式不归我们管）、`dotnet` / `swift` / `kotlinc`（产物形状没人验过）、
-`mvn` / `gradle` / `make` / `cmake`、`gcc` / `g++`（C 只用 clang）、`bun` /
-`deno`、`wget`（网络效果只留 `curl` 一条观察路径）。
+`mvn` / `gradle` / `make` / `cmake`、`gcc` / `g++`（C/C++ 只收 clang 与 `cl`）、
+`bun` / `deno`、`wget`（网络效果只留 `curl` 一条观察路径）。
 
 ### 1.2 效果程序
 

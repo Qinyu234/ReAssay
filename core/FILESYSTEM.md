@@ -1,7 +1,7 @@
 # 文件系统、指令与链
 
-> 本文是 File 起点的规范：世界怎么表示、Context Server 怎么把操作解析成原子
-> 指令、哪些指令已注册、逆元怎么算、链与并发怎么保证。
+> 本文是 File 起点的规范：世界怎么表示、操作怎么解析成原子指令、哪些指令已注册、
+> 逆元怎么算、链与并发怎么保证。
 >
 > 「外部程序怎么跑、git/cargo 的效果怎么记」在 [`TOOLS.md`](TOOLS.md)；
 > 模型与会话在 [`MODELSERVER.md`](MODELSERVER.md)。
@@ -24,6 +24,7 @@
     hlc.json                逻辑时钟
     node                    节点标识
     tmp/                    外部程序临时目录
+    traces/                 每进程一个 JSONL；0600；不参与快照、指纹、diff
 ```
 
 ## 1 世界模型
@@ -61,11 +62,11 @@ NUL/控制字符、非法 UTF-8、Windows 保留设备名（`CON`、`PRN`、`AUX
 [`NAMESPACE.md`](NAMESPACE.md)。链、快照、错误消息只记世界相对路径；`pwd` 是
 唯一显示虚拟路径的地方。
 
-## 2 Context Server：解析与原子指令
+## 2 解析与原子指令
 
 ### 2.1 两段职责
 
-Context Server 不是「一个执行 shell 的函数」，它有两段：
+文件操作不是「一个执行 shell 的函数」，它分两段：
 
 ```
 ① 解析（parse）
@@ -143,7 +144,7 @@ Context Server 不是「一个执行 shell 的函数」，它有两段：
 ### 2.4 一次工具调用经过什么
 
 1. 模型给出 `tool_call{id, name, args}`；
-2. Context Server 解析脚本，得到 raw 与原子；写原子抢票号；
+2. Executor 解析脚本，得到 raw 与原子；写原子逐个取链锁；
 3. 每个写原子：算逆元 → 应用 → 追加链记录（带 `call`/`group`/`stamp`）；
 4. 读原子只落会话读凭据（路径、摘要、行数），链一条不加；
 5. 结果回给模型，会话追加 `tool` 事件。
@@ -260,7 +261,30 @@ Inverse(w) 读旧字节
 行号会指错。`fs.splice` 的空插入无法定位，直接拒绝；`fs.sed_restore` 的锚点行
 对不上也拒绝，不猜。
 
-### 4.2 补偿定律
+### 4.2 可逆性三类
+
+| 类别 | 判据 | 本系统的手段 |
+|---|---|---|
+| 可逆 | 执行前能算出逆操作，且逆操作不依赖外部状态 | 正逆对入链，链尾撤销 |
+| 条件可逆 | 需要前像、旧字节或前置条件 | **锁内逆元前像校验**（`world.Checkpoint`）；不成立就不入链 |
+| 不可逆 | 信息损失或外部副作用 | 补偿命令，或执行前要求明确接受 |
+
+这里说的「检查点」不是拍一张树快照。`conditional` 的执行点在写门内部：`append`
+之前调用 `world.Checkpoint(pairs)`，逐对检查逆元**是否可恢复**——正逆 kind 必须配对、
+路径必须一致、`fs.rm` 的逆元必须带 32 字节前像摘要、`mv` 必须首尾互反。任一对不合格
+就返回 `ErrUnrecoverablePair`，整组拒绝入链。它**不重新读取当前字节**去比对前像：
+字节级的前置条件由逆元自己失败时报错，不由 `Checkpoint` 证明。
+
+Event Sourcing 只保证「记录过」，不保证「能回滚」。`ext.effect` 属于第三类：
+链上记录的是欠条与补偿命令，不是可重放的字节逆元。任何界面或文档都不许把
+「已入链」写成「可撤销」。
+
+删除的逆元还有一个已知边界：`fs.rm_undo` 只把隐藏集里的旧字节写回路径，不检查
+路径在这期间是否已被重建。如果同名路径在删除后又被写出来，撤销会覆盖新对象，
+而不是报冲突。这个行为由 `TestRmUndoAfterPathRecreated` 固定；在引入「路径仍缺席」
+前置检查之前，文档不能把删除撤销说成无条件安全。
+
+### 4.3 补偿定律
 
 ```
 pre(s, op)  ⟹  apply(apply(s, op), comp)  ≈_g  s
@@ -271,28 +295,38 @@ pre(s, op)  ⟹  apply(apply(s, op), comp)  ≈_g  s
 - `g` 之外没恢复的东西写进 `Residual`；
 - 空着 `Residual` 写「compensate」会被 `checkOpLaws` 拒绝。
 
-### 4.3 撤销
+### 4.4 撤销
 
 - `undo` 是一条**新记录**（`kind:"undo"`），内容是这次应用的逆元；再撤一次就是
   重做。
 - 只撤链尾：`undo -n` 撤最后 n 条；`undo -last` 撤链尾同一 `group` 的连续段；
   `undo -g <group>` 只认链尾那一组，别的位置拒绝。
 - 撤销记录落在自己的组里（`undo@<seq>`），避免连续两次 undo 被当成一组。
+- 撤销与写共用同一把链锁：`UndoN` / `UndoGroup` 在 `WithWriteLock` 内读链、应用逆元、
+  追加 `undo` 记录；`cmd/undo` 是同一个门的命令行客户端，不是第二个写入口。
 - 撤销前先 `Verify()` 整条链，失败就一条都不撤。
 - 撞上 `ext.effect` 时拒绝，并打印补偿命令；不自动执行（`git reset --hard`
   会吃掉未提交改动，不能由撤销偷偷跑）。
 
-### 4.4 崩溃窗口
+### 4.5 崩溃窗口
 
-改文件和入链是两步，中间没有事务。当前处理是「承认 + 标记」：
+改文件和入链在**同一把写锁**内完成（§6.1），所以别的写者不会插进中间；但锁不是事务，
+进程崩溃仍可能停在两步之间。当前处理是「承认 + 标记 + 尽力回滚」：
 
 1. 动世界之前 `chain.Begin(cmd)` 写 `pending.json`（命令 + 时刻，落盘）；
-2. 改完并入链之后 `chain.End()` 删掉；
-3. 下次 `Open` 发现记号还在 → 报「上一次执行没走完」，拼进下一轮 system，并写
-   一条 `notice`；
-4. 留不下记号就**不许动世界**；确认一个字节都没动的失败会撤掉记号。
+2. 改完 → `append`（锁内校验旧链、`Checkpoint`、写记录、`fsync`）；
+3. `append` 失败（坏链、`Checkpoint` 拒绝、`fsync` 失败）→ 用这组的逆元把已改的字节
+   滚回去；回滚成功就删掉记号并返回错误，世界回到执行前；
+4. 回滚也失败 → **保留** `pending.json`，错误写成「世界可能停在半途」，不假装干净；
+5. 成功入链之后 `chain.End()` 删掉记号；
+6. 下次 `Open` 发现记号还在 → 报「上一次执行没走完」，拼进下一轮 system，并写一条
+   `notice`；
+7. 留不下记号就**不许动世界**；确认一个字节都没动的失败会撤掉记号。
 
-真正的修复需要 intent 表 + 启动对账；现在不做，也不假装。
+撤销走同一条路径：`undo` 记录追加失败时，已应用的逆元同样回滚；回滚失败同样保留记号。
+
+真正的修复需要 intent 表 + 启动对账；现在不做，也不假装。启动时不会自动重放或修复
+半途状态，只报出记号。
 
 ## 5 链
 
@@ -308,58 +342,106 @@ pre(s, op)  ⟹  apply(apply(s, op), comp)  ≈_g  s
 | `group` | 一次复合执行的分组号，撤销单位 |
 | `call` | 模型那次工具调用的 id |
 | `actor` / `owner` | human / model / external；spawn 时分配 |
+| `trace_id` / `span_id` | 产生这次写入的 Span；没有 Trace 时省略 |
 | `hash` | 覆盖除 `hash` 外每个字段的摘要 |
 
 保证：
 
-1. 摘要覆盖除 `Hash` 外每个字段（含 `actor`/`owner`）；改字节、换顺序、删中间
-   都能被 `Verify` 抓出。
+1. 摘要覆盖除 `Hash` 外每个字段（含 `actor`/`owner`、`trace_id`/`span_id`）；改字节、
+   换顺序、删中间、伪造 trace 标识都能被 `Verify` 抓出。
 2. 尾部截断不算篡改（那是崩溃）；要发现它需要带外锚点。
 3. 追加前先验旧链；坏链不追加。
 4. 写入后 `fsync`；提交即持久。
 
 ## 6 并发
 
-### 6.1 两条执行路径
+### 6.1 一个门
 
-| 路径 | 机制 | 作用域 |
-|---|---|---|
-| 门（`kernel.Apply` / `WriteFile` / `Reconcile`） | 进程内互斥 + `.reassay/lock` + 组原子 + CAS | 保存、补账、受控写 |
-| 文件管理器（`filesystem.Run`） | 写原子抢票号 + 读写锁 + 屏障 | agent / 工具调用 |
+写世界只有一个门：`world.Chain.WithWriteLock`。它做两件事：
 
-票号保证**同一进程内**写原子全序；读原子之间并行；一次调用开始前过屏障，读得
-见更早的写。`cd` 不占写锁（`δ(cd)=∅`）。
+1. 取**进程内**的每链互斥（按链文件的绝对路径登记，`sync.Map` 里一个 `sync.Mutex`）；
+2. 取 `<stateDir>/lock` 的**跨进程**文件锁，等锁上限 5 秒，超时报「有别的进程正在写」。
+
+门内按固定顺序完成：
+
+```
+verify 旧链
+  → 算逆元
+  → world.Checkpoint（逆元对可恢复性检查）
+  → 应用字节
+  → append 记录（含 prev/hash 与 fsync）
+  → 返回
+```
+
+`filesystem.Run` 也是这个门的客户端：每个 atom 在 `WithWriteLock` 内执行、生成记录、
+`AppendAtomMetaLocked` 追加。`kernel.Apply` / `WriteFile` / `Reconcile`、
+`chain.UndoN` / `UndoGroup` 同样走它。`cmd/undo` 调 `chain.UndoN`，是同一个门的
+命令行客户端，不是第三个写入口。
+
+票号（`submitWrite` / `waitWrite`）与 `filesystem.Manager` 的读写锁仍然存在，但它们的
+作用域降到**进程内排队与读者互斥**，不再是跨进程正确性的依据。`cd` 不占写锁
+（`δ(cd)=∅`），只改挂载点。
+
+**一个 atom 一次锁、一条记录。** 一段脚本拆成多个 atom 时，它们共享 `group`，
+但各自取锁、各自追加：跨 atom 不是原子的。撤销按 `group` 撤时，撤的是已经入链的
+那些记录，不是「把整段脚本回滚」。
 
 ### 6.2 线性化点
 
 | 对象 | 线性化点 | 保护 |
 |---|---|---|
-| 一组世界改动 | `chain.AppendAtomMeta`（锁内、`fsync` 后返回） | 进程互斥 + 文件锁 |
-| 一条文件管理器原子 | 票号轮到的 `chain.AppendAtom` | 票号 + 读写锁 |
-| 一次保存 | `checkBase` → `applyLocked` | 文件锁 + CAS |
-| 一次撤销 | `appendRecord` | 目前没有文件锁 |
+| 一组世界改动 | 锁内 `appendRecordLocked` 的 `fsync` 完成 | 链锁（进程互斥 + 文件锁） |
+| 单文件可见字节 | `world.WriteBytes` 的 `replaceFile`（同目录临时文件 + 原子替换） | 文件系统 rename |
+| 一次保存 | 锁内 `base` 摘要比对 → 应用 → 入链 | 链锁 + `base` CAS |
+| 一次撤销 | 锁内 `undo` 记录 append | 链锁 |
+| 一次工具调用 | `filesystem.Run` 每个 atom 的记录 append | 链锁 |
 | 会话事件 | `store.Session.Append` 的 SQL 事务 | SQLite WAL / PG 事务 |
 | 模型请求 | `modelserver.begin(id,digest)` 的回执 | 进程内 single-flight + 回执 |
 
-### 6.3 当前边界
+两处 CAS 要分清：
 
-设计目标是「只有一个门」。现在实际存在多条写入口：
+- `base` 是**调用方给的期望**：保存时如果世界当前摘要不等于 `base`，返回 409，不写。
+- `prev` 是**链自己算的**：锁内读链尾、验证前一条记录，再写进新记录；调用方不能指定。
 
-| 路径 | 谁在用 | 过门锁吗 |
+### 6.3 边界
+
+单门不意味着一切都被解决。以下是真实的边界：
+
+1. **读者不取写锁。** `List` / `ReadFile` / `snapshot` 直接读磁盘；链的 `Records()`
+   会丢弃末尾尚未写完的半行（崩溃或并发 append 的尾巴），但**直接读
+   `chain.jsonl` 原始字节仍可能看到半行**。读者还可能看到一组多文件改动的中途。
+   组内一致只对「已经入链之后」成立，不对「正在写」成立。
+2. **单文件替换是原子的，整棵树不是快照。** 一次保存改三个文件，崩在第二个之后，
+   磁盘上就是两新一旧；`pending.json` 会报出来，但不会自动修复。
+3. **锁只在本机有意义。** `<stateDir>/lock` 是本地文件锁，依赖操作系统对同一文件的
+   互斥；放在 NFS/SMB 上语义不保证，跨主机写同一棵树不在保证范围内。
+4. **锁内可能跑外部程序。** `filesystem.Run` 在持锁期间执行 atom，包括编译、测试这类
+   长命令；期间其他写者会等到 5 秒超时。这是有意的取舍：先保证不交错，再谈吞吐。
+5. **没有启动对账。** 上次崩溃留下的 `pending.json` 只会被报出，不会被重放或修补。
+6. **没有 HTTP 撤销端点。** `/api/undo` 不存在；撤销只有 `cmd/undo`（以及未来的端点）。
+7. **跨进程账本不共用这把锁。** `modelserver` 的 usage 账本是 `usage.jsonl`，只有进程内
+   互斥 + `O_APPEND`，跨进程无锁；`host` 的配置库是进程内互斥 + revision CAS，跨进程
+   不协调；会话库是 SQLite 事务。它们与链锁是两套机制，不要把它们说成「同一把锁」。
+8. **`ext.effect` 在锁外生效。** 外部守护进程（docker、k8s）的状态不受链锁保护，
+   链上只有欠条与补偿命令。
+
+## 依据
+
+| 来源 | 借鉴什么 | 不声称什么 |
 |---|---|---|
-| `kernel.Apply` / `WriteFile` / `Reconcile` | host 保存、补账 | 有 |
-| `filesystem.Run` | agent、`cmd/msg`、上下文推导服务的工具执行 | **没有** |
-| `chain.UndoN` | `cmd/undo` | **没有** |
-
-这不是措辞问题：两个进程同时写同一棵树时，票号只在各自进程内有效，链可能交错。
-修法是 `filesystem` 全部改走 `kernel.Apply`，并把撤销收进端点。在完成之前，
-「单写者」「组内原子」只对门路径成立。
+| [PostgreSQL MVCC](https://www.postgresql.org/docs/current/mvcc-intro.html) | 读不阻塞写、写不阻塞读，读者不取写锁 | 本系统没有 MVCC、没有快照隔离；读者可能看到多文件改动的中途状态 |
+| [SQLite WAL](https://www.sqlite.org/wal.html) | 单写者 + 并发读的形态 | 本系统没有 WAL、没有共享内存索引；文件锁只在同一主机上有意义，跨主机不保证 |
+| [Azure Event Sourcing](https://learn.microsoft.com/en-us/azure/architecture/patterns/event-sourcing) | append-only 存储、按实体有序流、可重放的记录 | 本系统没有投影、没有重放器；世界状态由正逆对直接维护，逆元是撤销机制，不是重建 |
+| [OpenTelemetry Trace API](https://pkg.go.dev/go.opentelemetry.io/otel/trace) | Span / SpanContext / 父由 context 传播 | 本系统没有全局 provider、没有 OTLP、没有采样配置，只有写出 JSONL 的 `Recorder` |
+| [W3C Trace Context](https://www.w3.org/TR/trace-context/) | `traceparent` 的格式与跨进程传播 | 本系统没有实现完整的 `tracestate` 语义，也不做分布式采样协商 |
+| [Go Memory Model](https://go.dev/ref/mem) | happens-before 的定义 | 链锁只给写者之间的顺序；Trace 只提供因果证据，不提供内存可见性保证，也不替代锁 |
+| Marten `expectedVersion` / KurrentDB 追加时的期望版本 | 追加时带期望版本，冲突即拒绝 | 本系统没有 exactly-once，也没有全局版本号；`base` 是调用方期望摘要，`prev` 是锁内链头，两者不是同一个 CAS |
 
 ## 7 证据
 
 | 证据 | 覆盖 | 怎么跑 |
 |---|---|---|
-| Dafny 99 个验证单元 | 帧、逆元/补偿、帧条件、δ 有限、序列撤销、反例 | `pwsh -File spec/verify.ps1` |
+| Dafny 114 个验证单元 | 帧、逆元/补偿、帧条件、δ 有限、序列撤销、会话终止、反例 | `pwsh -File spec/verify.ps1` |
 | Go 往返测试 | 17 种 Kind 的 apply → inverse → 字节/行/路径比对 | `go test ./world ./filesystem` |
 | 十二格用例 | 六门语言 × 修复/重构，验完再撤回种子 | `cd go && go run ./cmd/cases` |
 | probe | 规格与实现的已知偏差 | `cd spec/probe && go run .` |

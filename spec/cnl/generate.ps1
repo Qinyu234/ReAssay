@@ -1,14 +1,3 @@
-<#
-  spec/cnl/generate.ps1 —— 从 P*.fretish 生成 P*.ltl
-
-  规则：
-    - 只读每个 P*.fretish 里第一条以 `REQ:` 开头的行作为 FRETish 句子。
-    - 没有 `REQ:` 行 = 该条判定为「写不出」，不生成 .ltl（这是有意的，不是漏了）。
-    - .ltl 的正文**逐字节来自 FRET 的 stdout**，脚本只负责加文件头，绝不改写公式。
-    - 头部不含时间戳，保证同一 commit 下重复运行产出字节相同。
-
-  前置：先跑 setup.ps1。
-#>
 [CmdletBinding()]
 param()
 
@@ -40,7 +29,6 @@ foreach ($f in $fretishFiles) {
     if (-not $reqLine) {
         $skipped += $base
         Write-Host "[SKIP] $base —— 无 REQ: 行（判定为写不出）" -ForegroundColor Yellow
-        # 若之前误生成过 .ltl，这里不删除，只提示，避免脚本悄悄删文件
         if (Test-Path (Join-Path $PSScriptRoot "$base.ltl")) {
             Write-Host "       注意：$base.ltl 已存在，但本文件现在没有 REQ: 行。" -ForegroundColor Yellow
         }

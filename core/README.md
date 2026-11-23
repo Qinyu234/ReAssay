@@ -10,22 +10,36 @@
 
 | 你想知道 | 读这个 |
 |---|---|
-| 产品是什么、三个视图、三个内核起点、五条原则 | [`DESIGN.md`](DESIGN.md) |
+| 六个概念、弱联系、十种机制、可逆三类 | [`OBJECTS.md`](OBJECTS.md) |
+| 产品是什么、三个视图、三个内核对象、五条原则 | [`DESIGN.md`](DESIGN.md) |
 | 文件、指令、解析、逆元、链、并发 | [`FILESYSTEM.md`](FILESYSTEM.md) |
 | git / cargo / docker / curl 怎么跑、怎么记 | [`TOOLS.md`](TOOLS.md) |
 | 模型服务、会话、位置、Provider、用量 | [`MODELSERVER.md`](MODELSERVER.md) |
-| 界面三视图、视觉规则、V1–V15 | [`UI.md`](UI.md) |
-| Host / Setup / 上下文推导服务的端点 | [`API.md`](API.md) |
+| Persona、Skill、工具归属与版本 | [`PERSONA.md`](PERSONA.md) |
+| Token 分类、成本、TPS、价格表 | [`TOKENS.md`](TOKENS.md) |
+| MCP / 模型接口、Session 四操作、Executor 边界 | [`MCP.md`](MCP.md) |
+| 一次运行怎么 join、Span、`traceparent` | [`TRACE.md`](TRACE.md) |
+| 六种语言的现状、缺口与最小接口 | [`LANGUAGES.md`](LANGUAGES.md) |
+| 界面三视图、视觉规则、V1–V16 | [`UI.md`](UI.md) |
+| 扩展场景、session/文件第一视角、P0/P1 路线 | [`UX.md`](UX.md)（路线图，非规范） |
+| 注册指令、实体与复合指令的扩展契约 | [`EXTENDING.md`](EXTENDING.md)（扩展指南，非规范） |
+| Host / Setup / MCP 的端点 | [`API.md`](API.md) |
 | 伪装根与路径规则 | [`NAMESPACE.md`](NAMESPACE.md) |
 
-**第一次读**：`DESIGN.md` §0–§3 → `FILESYSTEM.md` §2–§4 → `MODELSERVER.md` §3 →
-`UI.md` §0。大约 40 分钟。
+**第一次读**：`OBJECTS.md` §0–§5 → `DESIGN.md` §0–§3 → `FILESYSTEM.md` §2–§4 →
+`MODELSERVER.md` §3 → `PERSONA.md` §0–§3 → `UI.md` §0。大约 60 分钟。
 
 **要改代码**：按改动面读——
 
 - 改文件/指令/撤销：`FILESYSTEM.md` §2–§6
 - 改外部程序：`TOOLS.md` §1–§6
+- 改 Trace / 传播 / 存储：`TRACE.md` §1–§5
+- 改语言能力或工具链：`LANGUAGES.md` §2–§5
 - 改模型/会话/位置：`MODELSERVER.md` §2–§5
+- 改 Persona/Skill/工具归属：`PERSONA.md` §1–§4
+- 改用量/计费/TPS：`TOKENS.md` §1–§4
+- 改 Session 接口 / MCP：`MCP.md` §1–§5
+- 改执行/鉴权/可逆性门：`MCP.md` §3 + `FILESYSTEM.md` §2–§6
 - 改界面：`UI.md` §1–§5
 - 改接口：`API.md` §1–§5
 
@@ -36,30 +50,43 @@
 2. **设计不写现状。** 「已实现 / 未实现」只在必要处用一行标出，不铺成状态矩阵；
    完整差距在 `go/README.md` 的「结构债」。
 3. **术语只在这里定一次。** 见 §4；改术语先改这里，再改文档和代码。
-4. **不保留第二份副本。** 旧文档里仍然有效的细节已经并进这七篇；其余进
+4. **不保留第二份副本。** 旧文档里仍然有效的细节已经并进这十五篇；其余进
    `archive/`，不再维护。
 5. **链接必须能点开。** `go test ./gate` 会扫所有 Markdown 相对链接。
 
-## 3 这次整改删了什么
+界面参考产品的详细调研与截图留档在
+[`research/UI-REFERENCES.md`](research/UI-REFERENCES.md)，它是研究档案，不属于上面
+十五篇规范；规范冲突时仍以十五篇为准。
+
+## 3 文档收敛记录
 
 原来是 19 篇平铺的文档，互相重复「现状、里程碑、术语、决议」，读者无法判断
-哪一篇是权威。现在收敛为 7 篇：
+哪一篇是权威。第一轮收敛为 11 篇；后续加入 `PERSONA.md`、`TOKENS.md`、`UX.md`
+三篇，再加 `EXTENDING.md` 一篇，现在是 15 篇。`UX.md` 与 `EXTENDING.md` 是路线图/扩展指南，不是规范，不覆盖 `UI.md` / `API.md`：
 
 | 保留/重写 | 吸收了什么 |
 |---|---|
+| `OBJECTS.md` | 六个弱联系概念、机制推导、可逆三类、MCP Server / Model Server / Executor |
 | `DESIGN.md` | 根 `design.md` + 原 `DESIGN.md` 的 K1–K6 + 原 `OVERVIEW.md` 的边界 |
 | `FILESYSTEM.md` | 原 `SEMANTICS.md` + `OVERVIEW.md` §3–§5 + `NAMESPACE.md` 的引用 |
 | `TOOLS.md` | 原 `EFFECTS.md` + `bash` 的工具链/效果程序说明 |
 | `MODELSERVER.md` | 原 `SERVICES.md` + `SETUP-API.md` 的密钥部分 + `WIRE-SPEC.md` 摘要 |
-| `API.md` | 原 `HOST-API.md` + `SETUP-API.md` + `SERVICES.md` 的 contextserver 端点 |
+| `MCP.md` | 模型接口、Session 四操作、Executor 边界；吸收旧 `SERVICES.md` 的模型侧语义 |
+| `API.md` | 原 `HOST-API.md` + `SETUP-API.md` + `SERVICES.md` 的 mcpserver 端点 |
 | `UI.md` | 原 `GUI.md`，重写 Assay 为控制面 |
+| `TRACE.md` | 新增；运行过程的可 join 标识、Span、存储与债务 |
+| `LANGUAGES.md` | 新增；六种语言的能力矩阵、缺口与最小工具接口 |
 | `NAMESPACE.md` | 保留；只修链接 |
+| `PERSONA.md` | 新增；Persona/Skill 的版本、解析、绑定与衰减 |
+| `TOKENS.md` | 新增；Provider 归一化、成本、TPS 与价格表 |
+| `UX.md` | 新增；session/文件第一视角、时序图、多场景与 P0/P1 |
+| `EXTENDING.md` | 新增；注册指令、实体、复合指令的契约与缺口 |
 
 移出 `core/` 的：
 
 | 文档 | 为什么 |
 |---|---|
-| `OVERVIEW.md` | 与 `DESIGN.md`/`FILESYSTEM.md` 重复；现状部分进 `go/README.md` |
+| `OVERVIEW.md` | 旧总览与 `DESIGN.md`/`FILESYSTEM.md` 重复；新总览是 `OBJECTS.md` |
 | `LAYERS.md` | 分层判据并进 `DESIGN.md` §0；矩阵不再单独维护 |
 | `COUPLING.md` | 一次性分析；代码结构债在 `go/README.md` |
 | `GAPS.md`、`ASSESSMENT.md`、`NEXT.md` | 快照，过期即误导 |
@@ -79,13 +106,20 @@
 | 术语 | 英文 / 代码名 | 定义 | 不要写成 |
 |---|---|---|---|
 | 视图 | view | 用户态的三个界面：Edit / Brief / Assay | 模式（mode 是 URL 状态） |
+| Workspace | workspace | Edit 常见的用户态对象：一个被命名的世界根 | 工作区（仅界面口语） |
+| Project | project | Brief 常见的用户态对象：一组 Session 的协作容器 | 工程（那是世界根语境） |
+| Experiment | experiment | Assay 常见的用户态对象：一次配置比较 | 测试（Bench 是实验能力） |
+| File | file | 内核对象：世界根下的一条路径及其字节 | 文档（泛指时可用） |
+| Session | session | 内核对象：append-only 的事件日志 | 对话、聊天记录 |
+| Configuration | configuration | 内核对象：Provider/Persona/Instructions/组件的稳定身份与不可变版本 | 设置、配置界面 |
 | 世界 | world | 世界根下的普通文件；点开头路径不在世界里 | 工作区（仅界面语境） |
 | 世界根 | world root / `-root` | 挂载到虚拟根的真实工程目录 | 项目根（歧义） |
 | 指令 | instruction / `world.Op` | 一次可逆的世界改动，正逆对入链 | 操作（泛指时可用） |
 | 原子指令 | atom | 解析后、执行前的最小指令单位 | 微操作 |
 | 指令种类 | kind / `world.Kind` | `fs.*` / `ext.*` 的封闭词表 | op 类型 |
-| Context Server | Context Server | 把用户操作解析为原子指令、再执行的文件服务；当前由 `kernel` + `filesystem` 承担 | contextserver（那是上下文推导服务） |
-| 上下文推导服务 | `contextserver` | 从会话、链、世界推导 Context 的进程 | Context Server |
+| 文件操作 | kernel / filesystem / executor | 解析脚本与工具参数、算逆元、走写门、入链；不是独立服务 | 文件服务（会误认为独立进程） |
+| MCP Server | `mcpserver` / model interface | 暴露 Session 的 `new` / `append` / `send` / `kill`，编译 Context、调模型、把操作转发给 Executor | 模型服务（那是 modelserver） |
+| Executor | `executor` | 解析 Operation、鉴权、可逆性门、执行；不写 Session | 执行器（口语可用）、门 |
 | 逆元 | inverse / compensation | 执行前算出的补偿指令；在粒度 `g` 上恢复 | 反操作（口语可用） |
 | 补偿定律 | compensation law | `pre ⇒ apply(apply(s,op),comp) ≈_g s` | 近似、尽量还原 |
 | 粒度 | granularity | `bytes` / `lines` / `paths` / `tree` | 精度 |
@@ -101,10 +135,13 @@
 | 会话 | session | append-only 的事件日志；四个操作 new/send/append/kill | 对话、聊天记录 |
 | 事件 | event | 会话里的一行 | 记录 |
 | 读凭据 | read receipt | 会话里记的 `{path,digest,via,call,lines,bytes}` | 读日志 |
-| 上下文 | Context | Configuration 经选择/编译后在某一轮生效的环境；Assay 的对象 | 提示词 |
-| 配置 | Configuration | 持久的 Provider/Persona/Instructions/组件版本 | 设置（界面口语可用） |
-| Persona | Persona | 针对特定 Provider/Model 的提示词 + 工具组合预设 | 角色卡 |
+| 上下文 | Context | Configuration 经选择/编译后在某一轮生效的环境 | 提示词 |
+| 配置版本 | configuration revision | Configuration 某一版的持久内容 | 设置（界面口语可用） |
+| Persona | Persona | 带版本的前置提示词 + 一组有序、按版本钉住的 Skill | 角色卡、人格（口语可用） |
+| Skill | Skill | 带版本的指令 + 它授予的工具名；工具只属于 Skill | 插件、工具集 |
 | Instructions | Instructions | Assay 的配置对象：规则、启用集与作用域；不是 17 种可执行指令的词表 | 提示词、指令表 |
+| Compact | compact | 把较早事件压成一条带边界的摘要事件；不改写旧历史 | 删除历史、清空 |
+| Clear | clear | 等价 kill：终止会话并清空上下文 | 删除会话 |
 | Composition | Composition | 尚未认证的组件组合 | 配置包 |
 | Certified Component | Certified Component | 通过认证、允许正式注册的组件 | 已发布组件 |
 | Trace | Trace | 横穿三视图的运行过程记录 | 日志 |
@@ -120,7 +157,7 @@
 | 层 | 谁 | 冲突时 |
 |---|---|---|
 | 原始设计 | 根 [`../design.md`](../design.md) | 最高；改它要用户确认 |
-| 设计规范 | 本目录八篇 | 与根文件冲突时，先改这里 |
+| 设计规范 | 本目录十五篇 | 与根文件冲突时，先改这里 |
 | 实现结构 | [`../go/README.md`](../go/README.md) | 与设计冲突时，记进「结构债」，不反向改设计 |
 | 证明 | [`../spec/README.md`](../spec/README.md) | 只证明已建模的部分；没建模的必须明说 |
 

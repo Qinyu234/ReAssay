@@ -4,6 +4,7 @@
 `S : Path ⇀ Bytes`，因为 `Σ ≈ Σ' iff S = S'`（`core/FILESYSTEM.md` 2.）。
 `Compensation.dfy` 另开一层：在**行序列**粒度上说明 sed 四类与 `rm_undo` 的
 补偿定律；粒度外的 mode/mtime 是注册表里显式声明的残留，不算已恢复。
+`Session.dfy` 再另开一层：只建模 append-only 日志的终止语义，不碰世界字节。
 
 ## 这一轮证了什么
 
@@ -30,11 +31,16 @@
 | T4 任意有限序列 | `T4_UndoSeq` | `Composition.dfy` | proved，对序列长度归纳（前提：每步在当时的世界上都成功） |
 | T4 序列版落到两条 | `T4_UndoSeqTwo` | `Composition.dfy` | proved（与 `T4_UndoTwo` 的嵌套表达式重合） |
 | 序列辅助：拼接 / 单条展开 / 逆元计划 | `ApplySeq_Append` / `ApplySeq_Singleton` / `InversePlan_Singleton` | `Composition.dfy` | proved（引理，不引入新语义） |
+| S1 已终止后 append 是 no-op | `AppendAfterKillIsNoop` | `Session.dfy` | proved |
+| S2 append 与 kill 都保前缀 | `AppendPreservesPrefix` / `KillPreservesPrefix` | `Session.dfy` | proved |
+| S3 kill 终止且幂等 | `KillIsTerminal` / `KillIsIdempotent` | `Session.dfy` | proved |
+| S4 kill 只在末尾留痕、append 不改写 kill | `KillMarksOnlyAtEnd` / `KillLengthWhenLive` / `AppendDoesNotRewriteKill` | `Session.dfy` | proved |
+| 会话辅助：前缀自反 / 活日志无 kill | `PrefixReflexive` / `LiveHasNoKill` | `Session.dfy` | proved（引理，不引入新语义） |
 | 为什么 `d ∉ S` 是语义前提 | `MvNeedsDstAbsent` | `Counterexamples.dfy` | refuted 反例（形式化） |
 | 为什么 cp 逆元要分支 | `CpNeedsPriorImage` | `Counterexamples.dfy` | refuted 反例 |
 | 为什么 δ(mv) 是两条路径 | `FrameNeedsBothPaths` | `Counterexamples.dfy` | refuted 反例 |
 
-总计 99 个验证单元，0 errors，0 warnings，无 `assume`、无 `{:axiom}`。这个数把
+总计 114 个验证单元，0 errors，0 warnings，无 `assume`、无 `{:axiom}`。这个数把
 `include` 的重复计算在内，是"工作量"不是"不重复的定理数"。
 
 ## 没证什么
@@ -65,6 +71,10 @@
   发生了什么，`S` 一无所知。所以这一对 op 不进 Dafny：正元 `Apply` 是空操作，逆元
   `Apply` 只返回拒绝（`ErrIrreversible`），能核对的只有注册表里的补偿定律与单测。
   想让它们可证，先得把 daemon / 远端也建模成状态，那是另一个模型。
+- **会话生命周期（`Session.dfy`）**：只覆盖抽象的 append-only 日志与 kill 终止性
+  （no-op、前缀保持、幂等、末尾唯一 kill）。不覆盖 SQL 事务隔离、跨进程的
+  kill-vs-exec 竞争，也不覆盖实际 Go 代码；模型假设日志是唯一写入路径。
+  数据库层面的并发**没有**被证明。
 
 ## 模型与 Go 实现的对应
 
@@ -78,6 +88,7 @@
 | `Rm`（S 投影） | `World.Hide` / `Unhide` | `go/world/world.go` 的 `func (w *World) Hide` / `Unhide` |
 | `Mv` 的 `d ∉ S` 检查 | `World.Rename` 的 `Lstat(to)` | `go/world/world.go` 的 `func (w *World) Rename` |
 | `Mkdir` / `Rmdir` | `World.CreateDir` / `RemoveDir` | `go/world/world.go` 的 `func (w *World) CreateDir` / `RemoveDir` |
+| `Log` / `Append` / `Kill` | `store.Event`、`Session.Append`、`Session.Kill`、`Session.Killed` | `go/store/store.go` |
 
 ## 怎么跑
 
