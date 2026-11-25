@@ -148,38 +148,37 @@ When these goals conflict, reject or expire work rather than weaken permission c
 
 ### 6.3 Time limits
 
-Operations are expected to have time bounds, but the limits and their scope have not been selected. The design must decide which actions need a deadline, what happens when it expires, and whether cancellation means the underlying work has actually stopped.
+The main reason for a unified wait limit is to protect causal order around **irreversible operations**. Before such an operation runs, the system must wait for its known causal predecessors to finish or reach a recorded terminal state. An unbounded wait harms availability; proceeding without confirmation risks applying an irreversible effect in the wrong order.
 
-Candidate categories to decide include:
+Use one system-level `irreversible_wait_limit` for waiting on those predecessors. It bounds the wait; it does not make an unknown order safe. If the limit expires before the required predecessors are confirmed, the irreversible operation MUST NOT run. Return an explicit failure/expired result, record what is known, and leave the effect unapplied. Do not reinterpret timeout as permission to proceed.
 
-- **Operation deadline**: maximum time allowed for one request or operation.
-- **Run deadline**: maximum time allowed for a model/agent run, including external waits.
-- **Lock wait limit**: maximum time to wait for exclusive access to shared state.
+This unified causal wait limit is separate from an overall request/run deadline and from a resource-lock timeout. Their numeric values and configuration location remain open.
 
-An expired deadline MUST produce an explicit result. If an external provider or tool may still be running after the caller times out, the result MUST be reported as unresolved or still running, not as safely cancelled. Exact durations, retry rules, and state-recovery behavior remain open.
+An expired request deadline also does not prove that a provider or external tool stopped. If its outcome is unknown, report it as unresolved; do not retry an irreversible action as if it never happened.
 
 HLC source: [Logical Physical Clocks](https://cse.buffalo.edu/~demirbas/publications/hlc.pdf). Go concurrency references: [Go FAQ](https://go.dev/doc/faq#goroutines) and [Go memory model](https://go.dev/ref/mem).
 
 ### 6.4 Concurrency choices and recommendation
 
-Concurrency has several architecture choices:
+The concurrency constraint is driven mainly by irreversible actions, not by a requirement to serialize every operation. The architecture has these choices:
 
 | Choice | Behavior | Trade-off |
 |---|---|---|
-| Strict sequence boundary | `send` captures the last committed Session sequence; late dependent `append` is rejected as stale | Strong and simple causal guarantee; callers must retry or recreate stale input explicitly |
-| Per-Session queue | `send` waits for earlier appends in the same queue | Preserves order and accepts bursts, but queue delay needs a deadline and cancellation policy |
-| Snapshot with deferred append | `send` uses a fixed snapshot; late append is retained for a later turn | Preserves data but may surprise callers who thought it belonged to the current send |
+| Serialize all operations | One global or per-resource order for reads and writes | Easiest to reason about, but reduces concurrency unnecessarily |
+| Dependency order with bounded waits | Run independent reversible work concurrently; gate irreversible work on confirmed predecessors with the unified wait limit | Preserves useful concurrency; requires explicit dependency and completion records |
+| Timestamp-based optimistic order | Infer that an operation is safe from timestamps and proceed without waiting for predecessor confirmation | Higher apparent availability, but causal correctness can fail probabilistically; not recommended |
 
-**Recommended initial choice: strict sequence boundary.** It matches the stated rule that a late append does not get inserted ahead of an already-started send. The API should return a specific stale-input result so the caller can decide whether to append again for a later turn. Permission checks happen before an event is accepted and again before its content is sent to a provider if its authorization scope can change.
+**Recommended initial choice: dependency order with bounded waits.** Keep the strict Session sequence boundary: `send` uses only committed events before its boundary, and late input intended for that send is rejected as stale. Allow independent reversible operations to run concurrently when they do not conflict. Before an irreversible action, wait for its explicitly declared causal predecessors using the unified wait limit. Permission checks happen before data is accepted and again before it is sent to a provider if its authorization scope can change.
 
 Within those boundaries, a practical first concurrency model is:
 
 1. Run independent read-only work concurrently, after permission checks.
 2. Run work in different Workspaces concurrently only when their resources and permissions do not overlap.
-3. Serialize state-changing operations within one Workspace. Prepare the inverse, check preconditions and permissions, apply the change, and append its record as one protected commit.
-4. For a composite command, preserve the dependency order. Record which operations depend on which earlier results. Do not infer dependencies from timestamps alone.
-5. On failure, stop starting later dependent work. Undo completed reversible changes in reverse commit order. If an effect cannot be reversed, report it as a remaining effect rather than claiming full rollback.
+3. For conflicting reversible changes, use resource-level serialization or conflict detection; prepare inverses and record the actual commit order. Do not serialize unrelated reversible work without a demonstrated need.
+4. For irreversible operations, wait for declared causal predecessors up to `irreversible_wait_limit`. On timeout, fail closed and do not perform the action.
+5. For a composite command, preserve explicit dependencies. Do not infer causal dependencies from timestamps alone.
+6. On failure, stop starting later dependent work. Undo completed reversible changes in reverse commit order. If an effect may have happened but cannot be confirmed or reversed, report it as unresolved rather than claiming rollback.
 
 This gives a **partial order**: dependent operations have a required order; independent operations need not be ordered. A simple commit sequence can break ties for durable history, but that chosen sequence does not mean independent operations were causally dependent.
 
-HLC helps place related events on a timeline and preserve causal information carried between processes. It does not choose which conflicting operation wins or replace the Workspace write lock. Go goroutines, channels, and `context` deadlines can implement the first model, but they are implementation tools rather than the concurrency contract. The Go `context` package carries deadlines and cancellation across API boundaries: [package documentation](https://pkg.go.dev/context).
+HLC helps correlate events across processes; dependency records establish the required order, and the wait limit bounds how long the system waits for confirmation. HLC does not prove that a predecessor completed, choose which conflicting operation wins, or replace resource-level conflict control. Go goroutines, channels, and `context` deadlines can implement this model, but they are implementation tools rather than the concurrency contract. The Go `context` package carries deadlines and cancellation across API boundaries: [package documentation](https://pkg.go.dev/context).

@@ -9,6 +9,7 @@ This record separates decisions, working choices, and open questions. A working 
 | Event time | Hybrid Logical Clock (HLC) | Chosen | Already used to timestamp and relate events across processes. It does not replace dependency ordering or write serialization. |
 | Priority under concurrency | Permission and data security, then causal order correctness, then throughput | Chosen | Work is rejected or expires rather than weakening authorization or changing which Session events a send observes. |
 | Session send boundary | Fixed committed-event sequence; stale dependent append is rejected | Working choice | A send uses only authorized events committed before its boundary. Late input does not get silently moved into that request or another turn. |
+| Irreversible-action wait | One system-level causal wait limit; fail closed if predecessors are not confirmed | Working choice | The primary concurrency risk is applying an irreversible action before its causal inputs are known to be complete. |
 | Trace correlation | W3C Trace Context | Chosen | Standard propagation format for connecting work across process and service boundaries. |
 | Instrumentation API | OpenTelemetry traces | Chosen | Common instrumentation interface that avoids binding the application to one tracing product. |
 | Local evidence | Keep authoritative Session and Workspace records locally | Chosen principle | Exported traces are for observation and evaluation; they are not a substitute for the Session tape or Workspace operation history. |
@@ -46,7 +47,7 @@ The earlier trace design specified W3C Trace Context and the OpenTelemetry Trace
 ## Still Open
 
 - **Implementation language:** Go is the current implementation language. GC is acceptable. Whether Go remains the best choice is open and should be evaluated against memory use, startup, integrations, maintenance, and interface stability.
-- **Concurrency:** per-Workspace serialized writes and concurrent independent reads/workspaces are the initial proposal. Session append/send ordering follows the strict sequence boundary above. Conflict behavior and deadlines still need detailed rules.
+- **Concurrency:** dependency order with bounded waits is the initial proposal. Independent reversible work may run concurrently when it does not conflict. Irreversible operations wait for declared predecessors up to the unified limit and do not run after timeout. The duration and dependency-record format remain open.
 - **Session storage:** SQL is under consideration; the database and schema are not selected.
 - **Operation composition:** a restricted Bash-like surface is intended, but its grammar and semantics are not selected. Earlier shell operators were analogies only, not decisions or examples.
 - **OTLP deployment:** decide whether to export directly to Langfuse, through a collector, or to multiple destinations. Keep credentials, sampling, retries, and payload filtering configurable.
