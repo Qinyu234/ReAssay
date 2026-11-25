@@ -22,7 +22,7 @@ func (p *endpointPolicy) bind(provider string) (*llm.Client, string, error) {
 	raw := providerEndpoint(provider)
 	endpoint, err := canonicalEndpoint(raw)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fail(errUpstream, "invalid provider endpoint: %v", err)
 	}
 	if !p.allows(endpoint) {
 		return nil, "", fail(errInvalid, "provider endpoint %s is not allowlisted", endpoint)

@@ -6,24 +6,40 @@ import (
 )
 
 func spillFile(content string) (string, error) {
-	dir := spillDir()
+	var lastErr error
+	for _, dir := range spillDirs() {
+		path, err := writeSpill(dir, content)
+		if err == nil {
+			return path, nil
+		}
+		lastErr = err
+	}
+	return "", lastErr
+}
+
+func writeSpill(dir, content string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	f, err := os.CreateTemp(dir, "out-*.log")
+	file, err := os.CreateTemp(dir, "out-*.log")
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	if _, err := f.WriteString(content); err != nil {
+	defer file.Close()
+	if _, err := file.WriteString(content); err != nil {
 		return "", err
 	}
-	return f.Name(), nil
+	return file.Name(), nil
 }
 
-func spillDir() string {
+func spillDirs() []string {
+	var dirs []string
 	if base, err := os.UserCacheDir(); err == nil && base != "" {
-		return filepath.Join(base, "reassay", "spill")
+		dirs = append(dirs, filepath.Join(base, "reassay", "spill"))
 	}
-	return filepath.Join(os.TempDir(), "reassay-spill")
+	dirs = append(dirs, filepath.Join(os.TempDir(), "reassay-spill"))
+	if wd, err := os.Getwd(); err == nil {
+		dirs = append(dirs, filepath.Join(wd, ".reassay", "spill"))
+	}
+	return dirs
 }

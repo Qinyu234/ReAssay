@@ -4,10 +4,24 @@
   "title": "Concurrent DAG scheduler with cancellation",
   "description": "Execute a validated dependency graph with bounded concurrency, deterministic ready-node ordering, context cancellation, and race-safe result collection.",
   "timeout_seconds": 240,
-  "commands": [
+  "variants": [
     {
-      "name": "race-tests",
-      "argv": ["go", "test", "-race", "-count=1", "./..."]
+      "name": "race",
+      "commands": [
+        {
+          "name": "race-tests",
+          "argv": ["go", "test", "-race", "-count=1", "./..."]
+        }
+      ]
+    },
+    {
+      "name": "portable",
+      "commands": [
+        {
+          "name": "tests",
+          "argv": ["go", "test", "-count=1", "./..."]
+        }
+      ]
     }
   ],
   "acceptance": [

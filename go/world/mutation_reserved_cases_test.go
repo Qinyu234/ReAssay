@@ -1,7 +1,5 @@
 package world
 
-import "testing"
-
 var reservedNameCases = []struct {
 	name     string
 	reserved bool

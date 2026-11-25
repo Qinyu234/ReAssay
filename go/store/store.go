@@ -219,6 +219,7 @@ create table if not exists events(
   type text not null default 'message',
   dir text not null default '',
   role text not null default '',
+  id text not null default '',
   fs_seq bigint not null default 0,
   fs_group text not null default '',
   search_text text not null default '',
@@ -226,7 +227,6 @@ create table if not exists events(
   primary key (session_id, seq)
 );
 create index if not exists events_by_fs on events(fs_group);
-create unique index if not exists events_id on events(session_id, id) where id <> '';
 
 create table if not exists session_meta(
   session_id text primary key,
@@ -270,8 +270,8 @@ where m.parent = ? order by s.created_at, s.id`
 	sqlSelectPayloads = `select payload from events where session_id = ? order by seq`
 	sqlSelectNextSeq  = `select coalesce(max(seq), -1) + 1 from events where session_id = ?`
 	sqlCountKill      = `select count(*) from events where session_id = ? and type = 'kill'`
-	sqlInsertEvent    = `insert into events(session_id, seq, time, type, dir, role, fs_seq, fs_group, search_text, payload)
-values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	sqlInsertEvent    = `insert into events(session_id, seq, time, type, dir, role, id, fs_seq, fs_group, search_text, payload)
+values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	sqlTouch = `update sessions set updated_at = ? where id = ?`
 
 	sqlLockSession = `select id from sessions where id = ? for update`
@@ -326,6 +326,10 @@ func prepareStore(db *sql.DB, rebind func(string) string, lock string) (*Store, 
 		}
 	}
 	if err := ensureSearchText(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureEventIDs(db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -675,7 +679,7 @@ func (s *Store) Append(session *Session, events ...Event) error {
 		}
 		if _, err := tx.ExecContext(ctx, s.q(sqlInsertEvent),
 			session.ID(), prepared[i].Seq, prepared[i].Time, prepared[i].Type,
-			prepared[i].Dir, prepared[i].Role, prepared[i].FsSeq, prepared[i].FsGroup,
+			prepared[i].Dir, prepared[i].Role, prepared[i].ID, prepared[i].FsSeq, prepared[i].FsGroup,
 			searchText(payload), string(payload)); err != nil {
 			return err
 		}

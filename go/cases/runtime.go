@@ -28,7 +28,7 @@ func selectVariant(ctx context.Context, plan Plan) (Variant, string) {
 		if !ready {
 			continue
 		}
-		if reason := raceToolchainMissing(plan); reason != "" {
+		if reason := raceToolchainMissing(variant); reason != "" {
 			reasons = append(reasons, reason)
 			continue
 		}

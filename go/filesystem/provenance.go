@@ -1,9 +1,6 @@
 package filesystem
 
-import (
-	"reassay/bash"
-	"reassay/codemode"
-)
+import "reassay/codemode"
 
 func stageDetails(index int, stage codemode.Stage, userID string) (Atom, Provenance) {
 	info := Atom{Stage: index + 1, Cmd: stage.Source}

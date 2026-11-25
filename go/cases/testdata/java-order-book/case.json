@@ -7,7 +7,7 @@
   "commands": [
     {
       "name": "compile",
-      "argv": ["javac", "-encoding", "UTF-8", "-d", "build", "src/book/Side.java", "src/book/Order.java", "src/book/Trade.java", "src/book/SubmitResult.java", "src/book/RiskRules.java", "src/book/OrderBook.java", "src/book/OrderBookTest.java", "src/book/OrderBookDemo.java"]
+      "argv": ["javac", "-encoding", "UTF-8", "-d", "build", "src/book/Side.java", "src/book/Order.java", "src/book/Trade.java", "src/book/SubmitResult.java", "src/book/RiskRules.java", "src/book/BookSide.java", "src/book/OrderBook.java", "src/book/OrderBookTest.java", "src/book/OrderBookDemo.java"]
     },
     {
       "name": "unit-tests",
@@ -32,6 +32,7 @@
     "src/book/Trade.java",
     "src/book/SubmitResult.java",
     "src/book/RiskRules.java",
+    "src/book/BookSide.java",
     "src/book/OrderBook.java",
     "src/book/OrderBookTest.java",
     "src/book/OrderBookDemo.java"

@@ -38,7 +38,7 @@ func (s *Server) execTools(bound *boundConfiguration, capability *capabilityOps,
 	allowed := bound == nil || !bound.RestrictTools || bound.ToolIDs["subagent"]
 	if delegate && allowed {
 		out = append(out, modelserver.Tool{
-			Name: "subagent",
+			Name:        "subagent",
 			Description: "Spawn a child session for an independent task; a subagent cannot widen permissions, at most 4.",
 			Parameters: json.RawMessage(`{"type":"object","properties":{` +
 				`"prompt":{"type":"string","description":"task to hand to the subagent"},` +

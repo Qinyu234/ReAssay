@@ -1,10 +1,5 @@
 package hlc
 
-import (
-	"errors"
-	"fmt"
-)
-
 func (c *Clock) Now() Stamp {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -2,7 +2,6 @@ package world
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )

@@ -1,7 +1,7 @@
-use super::cursor::{Cursor, ENTRY_MIN_LEN, MAGIC};
+use crate::wal::cursor::{Cursor, ENTRY_MIN_LEN, MAGIC};
 use crate::wal::{Record, WalError};
 
-pub(super) fn decode(bytes: &[u8]) -> Result<Vec<Record<'_>>, WalError> {
+pub fn decode(bytes: &[u8]) -> Result<Vec<Record<'_>>, WalError> {
     let mut cursor = Cursor::new(bytes);
     if cursor.take(MAGIC.len())? != MAGIC {
         return Err(WalError::InvalidMagic);

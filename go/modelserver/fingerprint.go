@@ -9,8 +9,8 @@ import (
 )
 
 type requestFingerprint struct {
-	SessionID string    `json:"session_id,omitempty"`
-	Endpoint  string    `json:"endpoint,omitempty"`
+	SessionID string      `json:"session_id,omitempty"`
+	Endpoint  string      `json:"endpoint,omitempty"`
 	Request   ChatRequest `json:"request"`
 }
 

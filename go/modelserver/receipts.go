@@ -10,8 +10,8 @@ import (
 )
 
 type beginOutcome struct {
-	replay *Receipt
-	leader bool
+	replay  *Receipt
+	leader  bool
 	pending *flight
 }
 
@@ -110,9 +110,8 @@ func writeReceiptTemp(path string, raw []byte) (string, error) {
 	if err != nil {
 		return "", wrapFail(errInternal, err, "failed to create request receipt")
 	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
 	if err := prepareReceiptFile(tmp, raw); err != nil {
+		_ = os.Remove(tmp.Name())
 		return "", err
 	}
 	return tmp.Name(), nil
@@ -147,7 +146,8 @@ func closeAndChmod(tmp *os.File) error {
 
 func installReceipt(name, path string) error {
 	if err := os.Rename(name, path); err != nil {
-		return wrapFail(errInternal, err, "failed to install request receipt")
+		_ = os.Remove(name)
+		return wrapFail(errInternal, err, "failed to install request receipt: "+err.Error())
 	}
 	return nil
 }

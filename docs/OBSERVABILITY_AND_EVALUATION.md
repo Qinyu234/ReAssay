@@ -2,48 +2,45 @@
 
 ## Two Different Questions
 
-Observability answers: **what actually happened across the session, model calls, and reversible `filesystem` operations?** Evaluation answers: **did the system satisfy its stated behavioral and safety criteria?** A trace is not a score; a score without its input, locked Configuration digest, session log, and `filesystem` hash chain is weak evidence.
+Observability answers what happened across the Session, model calls, and reversible
+filesystem operations. Evaluation answers whether the system satisfied its
+behavioral and safety criteria. A trace is not a score; a score without its input,
+locked Configuration digest, Session log, and filesystem chain is weak evidence.
 
-## Trace, Session, and Chain Evidence
+## Target Evidence Alignment
 
-ReAssay correlates three complementary evidence sources without conflating them:
+ReAssay correlates three complementary evidence sources:
 
-1. **Reversible `filesystem` Hash Chain**:
-   - Authoritative record of every workspace mutation.
-   - Stores the monotonic sequence number (`Seq`), group ID (`Group`), immutable principal (`user_id` / actor), surface command, `PrevHash`, `Hash`, and the list of `Pair{Do, Undo}` atomic instructions.
-   - Proves exact byte and path transitions and enables deterministic undo/redo independent of Git.
+1. **Reversible `filesystem` Hash Chain**: monotonic sequence, group, principal,
+   surface command, `PrevHash`, `Hash`, and inverse pairs for every workspace
+   mutation.
+2. **Append-Only Session Log**: conversation prefix, dynamic tail, read receipts,
+   Configuration and Persona digests, token usage, and Source-to-Atom references.
+3. **OpenTelemetry Trace Context**: W3C `traceparent` across the project runtime,
+   compiler, filesystem execution, modelserver, and upstream vendors.
 
-2. **Append-Only Session Log**:
-   - Authoritative record of the conversation prefix and dynamic tail (**User Send**, **Skill Return**, **Tool Return**).
-   - Stores read receipts (`ReadRef` with SHA-256 content digests), locked Configuration and Persona digests, token usage (including prefix KV cache reads and writes), and Source-to-Atom provenance references (`FsSeq`, `FsGroup`, `FsAtoms`).
+If an assistant claims a file changed, the claim should be verifiable against exact
+Source-to-Atom references and the filesystem chain.
 
-3. **OpenTelemetry Trace Context**:
-   - Propagates W3C `traceparent` across `projectserver`, the Code Mode compiler, atomic `filesystem` execution, `modelserver`, and upstream model vendors.
-   - Correlates `session.send`, `tool.execute`, and `model.chat` spans with `session.id` and `reassay.configuration_id`.
+## Current Checkout
 
-If an assistant message claims a file was modified, the claim is verifiable directly against the Source-to-Atom provenance table and the `filesystem` hash chain.
+The chain and Session store provide durable local evidence. Telemetry recording
+exists, but cross-process and vendor trace propagation are not fully verified.
+Exact per-atom provenance is still incomplete.
 
-## Dataset and Experiment Model
+## Five-Language Benchmark Suite
 
-An experiment is a repeatable run of a locked Configuration (`id`, `revision`, `digest`) over a versioned evaluation dataset.
+`go/cases` requires one case each for Rust, TypeScript, Go, Python, and Java.
+C is not part of the current suite.
 
-Each dataset case defines a initial workspace fixture, a task prompt or deterministic step plan, and a verification gate (such as compiler and test suite execution before and after the run, plus full undo round-trip verification). Each experiment records:
+The current harness copies a fixture to a temporary workspace and runs its declared
+language toolchain commands. It does not yet execute mutations through Code Mode or
+verify an undo round-trip. Those remain target acceptance criteria.
 
-- Case identity, language/toolchain, and initial fixture digest.
-- Locked Configuration digest and Persona digest.
-- Number of `filesystem` chain records committed, atomic instruction kinds exercised, and read receipts recorded in the `Session`.
-- Verification gate exit codes before mutation, after forward execution, and after executing the `Undo` pairs on the chain.
-- Latency, TTFT, and token usage (uncached input, cached prefix reads, cache writes, output, and reasoning tokens).
-
-## Multi-Language Verification Cases
-
-The repository includes executable verification cases (`go/cases`) spanning C, Go, Java, Python, Rust, and TypeScript. Each case validates:
-
-1. Forward execution through the Code Mode compiler and pre-registered `filesystem` atomic operations transitions the project from its initial state to passing the language toolchain gate.
-2. Read operations record accurate content digests in the `Session` without polluting the `filesystem` mutation chain.
-3. Reversing the committed `Pair{Do, Undo}` records on the hash chain restores the workspace bytes to their exact pre-run state.
+Each case records its identity, language, commands, exit codes, output tail,
+elapsed time, acceptance statements, source files, and determinism note.
 
 ## Industry References
 
-- OpenTelemetry W3C Trace Context propagation and GenAI semantic attributes (`gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.*`).
-- Langfuse session correlation (`langfuse.session.id`) and dataset/experiment evaluation workflows.
+- OpenTelemetry W3C Trace Context propagation and GenAI semantic attributes.
+- Langfuse session correlation and dataset/experiment evaluation workflows.

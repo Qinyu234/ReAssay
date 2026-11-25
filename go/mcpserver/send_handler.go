@@ -12,7 +12,6 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"reassay/executor"
 	"reassay/localtoken"
 	"reassay/modelserver"
 	"reassay/store"

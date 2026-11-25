@@ -1,6 +1,10 @@
 package mcpserver
 
-import "strings"
+import (
+	"fmt"
+	"reassay/store"
+	"strings"
+)
 
 func render(context *Context, reads []ReadView, budget int, prefix, summary string) (text string, dropped int, truncated bool) {
 	keep := len(reads)

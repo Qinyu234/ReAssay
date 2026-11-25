@@ -20,6 +20,6 @@ func (m *Manager) editReply(start time.Time, path, group string, record world.Re
 	return Reply{
 		Group: group, Output: fmt.Sprintf("edited %s", path),
 		Atoms: []Atom{{Stage: 1, Cmd: record.Cmd, Seq: record.Seq, Changed: record.Paths(), Exit: 0}},
-		Seq: record.Seq, Changed: record.Paths(), Wall: time.Since(start),
+		Seq:   record.Seq, Changed: record.Paths(), Wall: time.Since(start),
 	}
 }

@@ -1,7 +1,6 @@
 package kernel
 
 import (
-	"errors"
 	"testing"
 
 	"reassay/world"

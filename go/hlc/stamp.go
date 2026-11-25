@@ -1,9 +1,6 @@
 package hlc
 
-import (
-	"fmt"
-	"strconv"
-)
+import "fmt"
 
 type Stamp struct {
 	Wall    int64

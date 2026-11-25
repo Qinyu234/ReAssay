@@ -21,15 +21,19 @@ final class BookSide {
         levels.computeIfAbsent(order.price(), ignored -> new ArrayDeque<>()).offerLast(order);
     }
 
-    Order bestOrder() {
-        return levels.isEmpty() ? null : levels.firstEntry().getValue().peekFirst();
+    Long bestPrice() {
+        return levels.isEmpty() ? null : levels.firstKey();
     }
 
-    void removeBest() {
-        long price = levels.firstKey();
+    Deque<Order> queue(long price) {
+        return levels.get(price);
+    }
+
+    void removeIfEmpty(long price) {
         Deque<Order> queue = levels.get(price);
-        queue.pollFirst();
-        removeEmptyLevel(price, queue);
+        if (queue != null && queue.isEmpty()) {
+            levels.remove(price);
+        }
     }
 
     void replaceBest(Order order) {
@@ -48,13 +52,25 @@ final class BookSide {
         removeEmptyLevel(order.price(), queue);
     }
 
-    private void removeEmptyLevel(long price, Deque<Order> queue) {
-        if (queue.isEmpty()) {
-            levels.remove(price);
+    long quantityAt(long price) {
+        Deque<Order> queue = levels.get(price);
+        if (queue == null) {
+            return 0;
         }
+        long total = 0;
+        for (Order order : queue) {
+            total += order.quantity();
+        }
+        return total;
     }
 
     Map<Long, Deque<Order>> asMap() {
         return levels;
+    }
+
+    private void removeEmptyLevel(long price, Deque<Order> queue) {
+        if (queue.isEmpty()) {
+            levels.remove(price);
+        }
     }
 }

@@ -9,7 +9,7 @@ import (
 
 func TestRunProgramBindsPrincipalAndProvenance(t *testing.T) {
 	manager, _, chain := newManager(t, nil)
-	program, err := codemode.Compile("user-42", "echo hi > a.txt && cat a.txt")
+	program, err := codemode.Compile("alice", "echo hi > a.txt && cat a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestRunProgramBindsPrincipalAndProvenance(t *testing.T) {
 		t.Fatalf("provenance = %d", len(reply.Provenance))
 	}
 	for _, proof := range reply.Provenance {
-		if proof.UserID != "user-42" {
+		if proof.UserID != "alice" {
 			t.Fatalf("proof user_id = %q", proof.UserID)
 		}
 	}
@@ -35,7 +35,7 @@ func TestRunProgramBindsPrincipalAndProvenance(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("tail: ok=%v err=%v", ok, err)
 	}
-	if tail.Owner != "user-42" || tail.Call != "call-1" {
+	if tail.Owner != "alice" || tail.Call != "call-1" {
 		t.Fatalf("tail identity = owner %q call %q", tail.Owner, tail.Call)
 	}
 	if err := chain.Verify(); err != nil {

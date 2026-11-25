@@ -1,18 +1,24 @@
-use super::Engine;
+use std::collections::BTreeMap;
 
-pub struct Snapshot<'a> {
-    pub(super) engine: &'a Engine,
+use super::version::Version;
+
+pub struct Snapshot {
+    versions: BTreeMap<Vec<u8>, Vec<Version>>,
     sequence: u64,
 }
 
-impl Snapshot<'_> {
+impl Snapshot {
+    pub(super) fn new(versions: BTreeMap<Vec<u8>, Vec<Version>>, sequence: u64) -> Self {
+        Self { versions, sequence }
+    }
+
     pub fn sequence(&self) -> u64 {
         self.sequence
     }
 
     pub fn read(&self, key: &[u8]) -> Option<&[u8]> {
-        let versions = self.engine.versions.get(key)?;
-        versions
+        self.versions
+            .get(key)?
             .iter()
             .rev()
             .find(|version| version.sequence <= self.sequence)

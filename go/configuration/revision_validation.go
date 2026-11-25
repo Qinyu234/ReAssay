@@ -1,6 +1,10 @@
 package configuration
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
 
 func validateRevision(content *Revision) error {
 	if err := validateOptionalText("provider", content.Provider); err != nil {

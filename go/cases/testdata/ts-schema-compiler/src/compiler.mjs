@@ -4,6 +4,8 @@ import { Parser } from "./parser.mjs";
 import { checkSchemas } from "./schema_checker.mjs";
 import { tokenize } from "./tokenizer.mjs";
 
+export { DslError } from "./errors.mjs";
+
 export function compileAll(source) {
   const schemas = compileProgram(source);
   const compiled = new Map();

@@ -1,7 +1,6 @@
 package world
 
 import (
-	"bytes"
 	"encoding/hex"
 	"errors"
 	"os"

@@ -1,4 +1,4 @@
-use crate::wal::{Record, WalError};
+use crate::wal::WalError;
 
 pub(super) const MAGIC: &[u8; 4] = b"RMW1";
 pub(super) const ENTRY_MIN_LEN: usize = 17;

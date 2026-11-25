@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"reassay/perm"
+	"reassay/reversibility"
+	"reassay/world"
 )
 
 func planToolCall(capability perm.Capability, sessionID string, call Call) Operation {

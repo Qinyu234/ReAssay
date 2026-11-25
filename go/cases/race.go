@@ -2,8 +2,8 @@ package cases
 
 import "os/exec"
 
-func raceToolchainMissing(plan Plan) string {
-	if plan.Lang != LanguageGo {
+func raceToolchainMissing(variant Variant) string {
+	if !usesRace(variant) {
 		return ""
 	}
 	for _, program := range []string{"gcc", "clang"} {
@@ -12,4 +12,15 @@ func raceToolchainMissing(plan Plan) string {
 		}
 	}
 	return "go -race requires gcc or clang"
+}
+
+func usesRace(variant Variant) bool {
+	for _, command := range variant.Commands {
+		for _, argument := range command.Argv {
+			if argument == "-race" {
+				return true
+			}
+		}
+	}
+	return false
 }

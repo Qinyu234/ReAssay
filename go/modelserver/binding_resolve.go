@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"net/http"
+
 	"reassay/configuration"
 )
 
@@ -52,6 +54,10 @@ func configurationReadError(ref *ConfigurationRef, err error) error {
 		return fail(errNotFound, "configuration %s not found", ref.ID)
 	}
 	return wrapFail(errInternal, err, fmt.Sprintf("failed to read configuration %s", ref.ID))
+}
+
+func writeBindingError(w http.ResponseWriter, err error) {
+	writeServiceError(w, err)
 }
 
 func bindConfigurationRevision(ref *ConfigurationRef, revision configuration.Revision) (configuration.Revision, *ConfigurationBinding, error) {

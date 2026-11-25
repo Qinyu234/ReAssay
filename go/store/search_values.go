@@ -3,7 +3,6 @@ package store
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
 )
 
 func collectValues(value any, out *[]string) {

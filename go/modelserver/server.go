@@ -18,13 +18,13 @@ import (
 )
 
 type Config struct {
-	Root               string
-	SessionDB          string
-	Client             *llm.Client
-	Seats              int
-	Now                func() time.Time
-	ConfigurationsPath string
-	ProviderEndpoints  []string
+	Root                string
+	SessionDB           string
+	Client              *llm.Client
+	Seats               int
+	Now                 func() time.Time
+	ConfigurationsPath  string
+	ProviderEndpoints   []string
 	ProviderCredentials map[string]string
 }
 
@@ -109,6 +109,9 @@ func configurationPath(cfg Config, root string) string {
 func sessionDBPath(cfg Config) string {
 	if cfg.SessionDB != "" {
 		return cfg.SessionDB
+	}
+	if cfg.Root != "" {
+		return filepath.Join(cfg.Root, "sessions.db")
 	}
 	return filepath.Join(store.Home(), "reassay.db")
 }

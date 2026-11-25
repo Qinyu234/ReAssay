@@ -3,13 +3,18 @@ import { numericConstraints, stringConstraints } from "./dsl_types.mjs";
 import { parseLiteral, parseType } from "./parser_values.mjs";
 
 export function parseField(parser, schema, fieldNames) {
+  const type = parseType(parser);
+  const optional = parser.peek().kind === "symbol" && parser.peek().value === "?";
+  if (optional) {
+    parser.index += 1;
+  }
   const name = parser.identifier();
   if (fieldNames.has(name)) {
     throw new DslError(`duplicate field ${schema}.${name}`, parser.peek());
   }
   fieldNames.add(name);
-  const type = parseType(parser);
   const modifiers = parseModifiers(parser);
+  modifiers.optional = modifiers.optional || optional;
   if (modifiers.optional && modifiers.required) {
     throw new DslError(`field ${schema}.${name} cannot be optional and required`, parser.peek());
   }
@@ -32,6 +37,7 @@ function parseModifiers(parser) {
       state.required = true;
     } else if (keyword === "default") {
       parser.index += 1;
+      parser.take("symbol", "=");
       state.defaultValue = parseLiteral(parser);
       state.hasDefault = true;
     } else if (numericConstraints.has(keyword) || stringConstraints.has(keyword)) {

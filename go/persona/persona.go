@@ -1,6 +1,9 @@
 package persona
 
-import "errors"
+import (
+	"errors"
+	"regexp"
+)
 
 const DefaultPath = ".reassay/personas.json"
 

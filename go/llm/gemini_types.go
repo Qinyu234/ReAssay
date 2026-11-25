@@ -30,9 +30,9 @@ type geminiUsage struct {
 
 func (u geminiUsage) usage() Usage {
 	return Usage{
-		Input: nonneg(u.PromptTokenCount - u.CachedContentTokenCount),
+		Input:     nonneg(u.PromptTokenCount - u.CachedContentTokenCount),
 		CacheRead: u.CachedContentTokenCount,
-		Output: u.CandidatesTokenCount + u.ThoughtsTokenCount,
+		Output:    u.CandidatesTokenCount + u.ThoughtsTokenCount,
 		Reasoning: u.ThoughtsTokenCount,
 	}
 }

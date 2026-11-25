@@ -24,7 +24,7 @@ func CheckFixtureFiles(dir string, plan Plan) error {
 			return fmt.Errorf("%s: source path %q is not a regular file", plan.ID, name)
 		}
 		base := strings.ToLower(filepath.Base(name))
-		if strings.Contains(base, "test") || strings.Contains(base, "spec") {
+		if isTestCase(name, base) {
 			hasTest = true
 		}
 	}
@@ -37,6 +37,26 @@ func CheckFixtureFiles(dir string, plan Plan) error {
 		}
 	}
 	return checkObsoletePlans(dir, plan.ID)
+}
+
+func isTestCase(name, base string) bool {
+	if strings.Contains(base, "test") || strings.Contains(base, "spec") {
+		return true
+	}
+	return hasTestDirectory(name)
+}
+
+func hasTestDirectory(name string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(name), "/") {
+		if isTestSegment(part) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTestSegment(part string) bool {
+	return part == "test" || part == "tests" || part == "spec" || part == "specs"
 }
 
 func checkObsoletePlans(dir, id string) error {

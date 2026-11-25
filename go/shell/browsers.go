@@ -2,8 +2,10 @@ package shell
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 func platformBrowsers() []candidate {

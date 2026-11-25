@@ -54,9 +54,9 @@ test("validates ranges, patterns, required fields, and unknown keys", () => {
   assert.equal(result.ok, false);
   assert.deepEqual(result.issues.map((issue) => issue.path), [
     "$.active",
-    "$.age",
     "$.addresses[0].extra",
     "$.addresses[0].zip",
+    "$.age",
     "$.name",
     "$.unexpected",
   ]);
@@ -66,7 +66,7 @@ test("checker rejects duplicate and cyclic definitions", () => {
   assert.throws(() => compile("schema A { string x } schema A { string y }"), DslError);
   assert.throws(() => compile("schema A { A child }"), /cyclic schema reference/);
   assert.throws(() => compile("schema A { Missing child }"), /unknown schema Missing/);
-  assert.throws(() => compile("schema A { string x }"), (error) => error instanceof DslError && error.name === "DslError");
+  assert.doesNotThrow(() => compile("schema A { string x }"));
 });
 
 test("checker rejects invalid constraints and defaults", () => {

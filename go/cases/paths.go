@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-func isAbsPath(path string) bool {
-	return filepath.IsAbs(path)
+func isAbsPath(value string) bool {
+	return filepath.IsAbs(value) || strings.HasPrefix(value, "/") || strings.HasPrefix(value, `\`)
 }
 
 func cleanPath(path string) string {

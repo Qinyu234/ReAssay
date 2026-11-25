@@ -1,5 +1,7 @@
 package mcpserver
 
+import "reassay/store"
+
 type sendRequest struct {
 	Prompt        string             `json:"prompt,omitempty"`
 	Provider      string             `json:"provider,omitempty"`

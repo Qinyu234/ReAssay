@@ -43,10 +43,10 @@ func buildOTLPSpan(span sdktrace.ReadOnlySpan) otlpSpan {
 	}
 	record := otlpSpan{
 		TraceID: sc.TraceID().String(), SpanID: sc.SpanID().String(), Name: span.Name(),
-		Kind: spanKindText(span.SpanKind()),
+		Kind:              spanKindText(span.SpanKind()),
 		StartTimeUnixNano: strconv.FormatInt(span.StartTime().UnixNano(), 10),
 		EndTimeUnixNano:   strconv.FormatInt(span.EndTime().UnixNano(), 10),
-		Attributes: attrs, Status: otlpStatus{Code: StatusCode(span.Status().Code)},
+		Attributes:        attrs, Status: otlpStatus{Code: StatusCode(span.Status().Code)},
 		Events: otlpEvents(span.Events()),
 	}
 	if parent := span.Parent(); parent.IsValid() {

@@ -1,8 +1,6 @@
 package kernel
 
 import (
-	"errors"
-	"io/fs"
 	"testing"
 
 	"reassay/world"

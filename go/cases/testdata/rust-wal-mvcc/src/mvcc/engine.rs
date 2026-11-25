@@ -37,8 +37,8 @@ impl Engine {
         Ok(())
     }
 
-    pub fn snapshot(&self) -> Snapshot<'_> {
-        Snapshot { engine: self, sequence: self.next_sequence.saturating_sub(1) }
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot::new(self.versions.clone(), self.next_sequence.saturating_sub(1))
     }
 
     pub fn latest_sequence(&self) -> u64 {

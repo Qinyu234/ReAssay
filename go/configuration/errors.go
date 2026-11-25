@@ -1,6 +1,9 @@
 package configuration
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var (
 	ErrNotFound = errors.New("configuration: not found")

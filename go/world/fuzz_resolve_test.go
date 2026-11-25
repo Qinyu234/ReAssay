@@ -2,8 +2,6 @@ package world_test
 
 import (
 	"testing"
-
-	"reassay/world"
 )
 
 const fuzzMaxInput = 256 << 10

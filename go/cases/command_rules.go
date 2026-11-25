@@ -8,7 +8,7 @@ func matchesTest(lang string, argv []string) bool {
 	case LanguageRust:
 		return argv[0] == "cargo" && argv[1] == "test" && hasArg(argv, "--offline")
 	case LanguageGo:
-		return argv[0] == "go" && argv[1] == "test" && hasArg(argv, "-race") && hasArg(argv, "./...")
+		return argv[0] == "go" && argv[1] == "test" && hasArg(argv, "./...")
 	case LanguagePy:
 		return len(argv) > 2 && argv[0] == "python3" && argv[1] == "-m" && argv[2] == "unittest"
 	case LanguageTS:

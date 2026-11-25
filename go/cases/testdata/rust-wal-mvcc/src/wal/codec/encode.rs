@@ -1,7 +1,7 @@
-use super::cursor::{ENTRY_MIN_LEN, MAGIC};
+use crate::wal::cursor::{ENTRY_MIN_LEN, MAGIC};
 use crate::wal::{Record, WalError};
 
-pub(super) fn encode(records: &[Record<'_>]) -> Result<Vec<u8>, WalError> {
+pub fn encode(records: &[Record<'_>]) -> Result<Vec<u8>, WalError> {
     let count = u32::try_from(records.len()).map_err(|_| WalError::CountOverflow)?;
     let mut output = Vec::with_capacity(MAGIC.len() + 4 + records.len() * ENTRY_MIN_LEN);
     output.extend_from_slice(MAGIC);

@@ -14,7 +14,7 @@ func encodeSpan(span sdktrace.ReadOnlySpan) ([]byte, error) {
 	sc := span.SpanContext()
 	record := spanRecord{
 		TraceID: sc.TraceID().String(), SpanID: sc.SpanID().String(), Name: span.Name(),
-		Kind: spanKindText(span.SpanKind()),
+		Kind:              spanKindText(span.SpanKind()),
 		StartTimeUnixNano: strconv.FormatInt(span.StartTime().UnixNano(), 10),
 		EndTimeUnixNano:   strconv.FormatInt(span.EndTime().UnixNano(), 10),
 		Attributes:        attributeMap(span.Attributes()),

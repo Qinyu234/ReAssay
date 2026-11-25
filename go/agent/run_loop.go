@@ -2,9 +2,7 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"reassay/llm"
@@ -48,12 +46,4 @@ func (r *Runner) run(ctx context.Context, req llm.Request, steps, budget int) (*
 	}
 	r.Transcript = req.Messages
 	return nil, fmt.Errorf("no finish after %d tool-call steps; stopping to avoid an infinite loop", steps)
-}
-
-func (r *Runner) runOne(ctx context.Context, call llm.ToolCall) Result {
-	res := Execute(ctx, r.Exec, r.Tools, call)
-	if r.OnTool != nil {
-		r.OnTool(call, res)
-	}
-	return res
 }

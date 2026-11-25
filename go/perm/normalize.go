@@ -3,6 +3,9 @@ package perm
 import (
 	"fmt"
 	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 func knownKind(kind Kind) bool {

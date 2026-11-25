@@ -3,7 +3,6 @@ package store
 import (
 	"bytes"
 	"encoding/json"
-	"sort"
 	"strings"
 
 	"golang.org/x/text/cases"

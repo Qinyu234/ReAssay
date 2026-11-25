@@ -3,6 +3,7 @@ package executor
 import (
 	"errors"
 
+	"reassay/auth"
 	"reassay/perm"
 )
 
@@ -31,6 +32,19 @@ type Call struct {
 	ID        string
 	Name      string
 	Arguments string
+}
+
+func localCapability(sessionID string) (perm.Capability, error) {
+	return perm.Grant(perm.Options{
+		Scope: perm.Scope{SessionID: sessionID},
+		Kinds: []perm.Kind{
+			perm.KindRead, perm.KindWrite, perm.KindExecute, perm.KindConfigure, perm.KindDelegate,
+		},
+		Delegate: true,
+		Options: auth.Options{
+			Read: []string{"**"}, Write: []string{"**"}, MaxBytes: -1, MaxAtoms: -1,
+		},
+	})
 }
 
 func (e *Executor) plan(capability perm.Capability, sessionID string, call Call) (Operation, error) {

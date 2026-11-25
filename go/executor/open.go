@@ -8,7 +8,6 @@ import (
 	"reassay/filesystem"
 	"reassay/hlc"
 	"reassay/kernel"
-	"reassay/perm"
 )
 
 func Open(cfg Config) (*Executor, error) {

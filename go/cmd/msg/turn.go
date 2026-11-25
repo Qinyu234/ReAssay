@@ -72,7 +72,7 @@ func printToolCall(results map[string]agent.Result) func(llm.ToolCall, agent.Res
 	}
 }
 
-func logTurn(session *store.Session, history []store.Event, messages []llm.Message, text string, resp *llm.Response, transcript []llm.Message, fsResults map[string]agent.Result, elapsed time.Duration, err error, raw bool) error {
+func logTurn(session *store.Session, history []store.Event, messages []store.Event, text string, resp *llm.Response, transcript []llm.Message, fsResults map[string]agent.Result, elapsed time.Duration, err error, raw bool) error {
 	fresh := transcript
 	if len(fresh) > len(messages) {
 		fresh = fresh[len(messages):]

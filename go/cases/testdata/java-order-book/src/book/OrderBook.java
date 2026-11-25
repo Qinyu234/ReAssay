@@ -1,19 +1,14 @@
 package book;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 public final class OrderBook {
-    private final TreeMap<Long, Deque<Order>> bids =
-            new TreeMap<>(Collections.reverseOrder());
-    private final TreeMap<Long, Deque<Order>> asks = new TreeMap<>();
+    private final BookSide bids = new BookSide(Side.BUY);
+    private final BookSide asks = new BookSide(Side.SELL);
     private final Map<String, Order> resting = new HashMap<>();
     private final RiskRules riskRules;
     private long nextSequence;
@@ -32,43 +27,45 @@ public final class OrderBook {
         if (incoming.sequence() < nextSequence) {
             return SubmitResult.rejected("order sequence is out of order");
         }
-        TreeMap<Long, Deque<Order>> opposite = incoming.side() == Side.BUY ? asks : bids;
-        String rejection = riskRules.check(incoming, opposite);
+        BookSide opposite = side(incoming.side().opposite());
+        String rejection = riskRules.check(incoming, opposite.asMap());
         if (rejection != null) {
             return SubmitResult.rejected(rejection);
         }
         nextSequence = incoming.sequence() + 1;
         List<Trade> trades = new ArrayList<>();
-        Order taker = incoming;
-        while (taker.quantity() > 0 && !opposite.isEmpty()) {
-            long bestPrice = opposite.firstKey();
-            if (!crosses(taker, bestPrice)) {
-                break;
+        long remaining = match(incoming, opposite, trades);
+        if (remaining > 0) {
+            Order remainder = incoming.withQuantity(remaining);
+            side(incoming.side()).add(remainder);
+            resting.put(remainder.id(), remainder);
+        }
+        return SubmitResult.accepted(trades, remaining);
+    }
+
+    private long match(Order incoming, BookSide opposite, List<Trade> trades) {
+        long remaining = incoming.quantity();
+        while (remaining > 0) {
+            Long bestPrice = opposite.bestPrice();
+            if (bestPrice == null || !crosses(incoming, bestPrice)) {
+                return remaining;
             }
-            Deque<Order> queue = opposite.get(bestPrice);
+            Deque<Order> queue = opposite.queue(bestPrice);
             Order maker = queue.peekFirst();
-            long matched = Math.min(taker.quantity(), maker.quantity());
-            trades.add(new Trade(maker.id(), taker.id(), taker.side(), bestPrice, matched));
-            taker = taker.withQuantity(taker.quantity() - matched);
+            long matched = Math.min(remaining, maker.quantity());
+            trades.add(new Trade(maker.id(), incoming.id(), incoming.side(), bestPrice, matched));
+            remaining -= matched;
             queue.pollFirst();
             if (maker.quantity() > matched) {
                 Order remainder = maker.withQuantity(maker.quantity() - matched);
-                queue.offerFirst(remainder);
+                opposite.replaceBest(remainder);
                 resting.put(remainder.id(), remainder);
             } else {
                 resting.remove(maker.id());
-            }
-            if (queue.isEmpty()) {
-                opposite.remove(bestPrice);
+                opposite.removeIfEmpty(bestPrice);
             }
         }
-        if (taker.quantity() > 0) {
-            TreeMap<Long, Deque<Order>> sameSide = incoming.side() == Side.BUY ? bids : asks;
-            Deque<Order> queue = sameSide.computeIfAbsent(taker.price(), ignored -> new ArrayDeque<>());
-            queue.offerLast(taker);
-            resting.put(taker.id(), taker);
-        }
-        return SubmitResult.accepted(trades, taker.quantity());
+        return remaining;
     }
 
     public boolean cancel(String orderId) {
@@ -76,27 +73,16 @@ public final class OrderBook {
         if (order == null) {
             return false;
         }
-        TreeMap<Long, Deque<Order>> sameSide = order.side() == Side.BUY ? bids : asks;
-        Deque<Order> queue = sameSide.get(order.price());
-        Iterator<Order> iterator = queue.iterator();
-        while (iterator.hasNext()) {
-            if (iterator.next().id().equals(orderId)) {
-                iterator.remove();
-                break;
-            }
-        }
-        if (queue.isEmpty()) {
-            sameSide.remove(order.price());
-        }
+        side(order.side()).cancel(order);
         return true;
     }
 
     public Long bestBid() {
-        return bids.isEmpty() ? null : bids.firstKey();
+        return bids.bestPrice();
     }
 
     public Long bestOffer() {
-        return asks.isEmpty() ? null : asks.firstKey();
+        return asks.bestPrice();
     }
 
     public int restingOrderCount() {
@@ -108,16 +94,11 @@ public final class OrderBook {
     }
 
     public long restingQuantityAt(Side side, long price) {
-        TreeMap<Long, Deque<Order>> book = side == Side.BUY ? bids : asks;
-        Deque<Order> queue = book.get(price);
-        if (queue == null) {
-            return 0;
-        }
-        long total = 0;
-        for (Order order : queue) {
-            total += order.quantity();
-        }
-        return total;
+        return side(side).quantityAt(price);
+    }
+
+    private BookSide side(Side side) {
+        return side == Side.BUY ? bids : asks;
     }
 
     private boolean crosses(Order taker, long makerPrice) {

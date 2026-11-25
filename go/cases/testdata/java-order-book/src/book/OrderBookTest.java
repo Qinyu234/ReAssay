@@ -19,17 +19,20 @@ public final class OrderBookTest {
     private static void priceTimePriority() {
         OrderBook book = new OrderBook(new RiskRules(1000, 1_000_000, false));
         Order first = order(book, "first", "maker-a", Side.SELL, 100, 2);
+        book.submit(first);
         Order second = order(book, "second", "maker-b", Side.SELL, 100, 3);
-        order(book, "better", "maker-c", Side.SELL, 99, 4);
-        SubmitResult result = book.submit(order(book, "taker", "buyer", Side.BUY, 101, 3));
+        book.submit(second);
+        Order better = order(book, "better", "maker-c", Side.SELL, 99, 4);
+        book.submit(better);
+        SubmitResult result = book.submit(order(book, "taker", "buyer", Side.BUY, 101, 6));
         equal(SubmitResult.Status.ACCEPTED, result.status(), "taker is accepted");
         equal(2, result.trades().size(), "two levels match");
-        equal("better:taker:BUY:99:2", result.trades().get(0).toString(), "best price matches first");
-        equal("first:taker:BUY:100:1", result.trades().get(1).toString(), "next price matches second");
+        equal("better:taker:BUY:99:4", result.trades().get(0).toString(), "best price matches first");
+        equal("first:taker:BUY:100:2", result.trades().get(1).toString(), "next price matches second");
         equal(0L, result.remainingQuantity(), "taker is filled");
-        equal(2L, book.restingQuantityAt(Side.SELL, 100), "first level remains");
-        equal(3L, book.restingQuantityAt(Side.SELL, 99), "better remainder remains");
-        equal(4, book.restingOrderCount(), "all resting orders are tracked");
+        equal(3L, book.restingQuantityAt(Side.SELL, 100), "second order remains");
+        equal(0L, book.restingQuantityAt(Side.SELL, 99), "best level is filled");
+        equal(1, book.restingOrderCount(), "only the unfilled maker remains");
         check(first.sequence() < second.sequence(), "arrival sequence is preserved");
     }
 
@@ -89,14 +92,14 @@ public final class OrderBookTest {
         OrderBook book = new OrderBook(new RiskRules(100, 10_000, true));
         book.submit(order(book, "s1", "seller", Side.SELL, 100, 5));
         book.submit(order(book, "s2", "seller", Side.SELL, 99, 4));
-        SubmitResult result = book.submit(order(book, "b1", "buyer", Side.BUY, 101, 7));
+        SubmitResult result = book.submit(order(book, "b1", "buyer", Side.BUY, 101, 10));
         List<String> actual = new ArrayList<>();
         for (Trade trade : result.trades()) {
             actual.add(trade.toString());
         }
-        equal("[s1:b1:BUY:100:5, s2:b1:BUY:99:2]", actual.toString(), "trade output is deterministic");
+        equal("[s2:b1:BUY:99:4, s1:b1:BUY:100:5]", actual.toString(), "trade output is deterministic");
         equal(Long.valueOf(101), book.bestBid(), "unfilled bid rests at taker price");
-        equal(2L, result.remainingQuantity(), "unfilled quantity is reported");
+        equal(1L, result.remainingQuantity(), "unfilled quantity is reported");
     }
 
     private static Order order(OrderBook book, String id, String owner, Side side, long price, long quantity) {

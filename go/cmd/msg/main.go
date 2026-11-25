@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"reassay/agent"
 	"reassay/filesystem"
 	"reassay/hlc"
 	"reassay/llm"
@@ -150,6 +149,4 @@ func environmentNotice(opts msgOptions, session *store.Session, chain *world.Cha
 		*text = "[environment] " + notice + "\n\n" + *text
 	}
 	return notice
-}
-
 }

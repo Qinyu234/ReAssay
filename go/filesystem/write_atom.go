@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"reassay/bash"
-	"reassay/world"
 )
 
 func (m *Manager) runWriteAtom(ctx context.Context, atom bash.Atom, call, group string, stage int, cwd, userID string) atomResult {

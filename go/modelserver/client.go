@@ -3,15 +3,12 @@ package modelserver
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"reassay/telemetry"
 )
@@ -25,14 +22,6 @@ type Client struct {
 const maxErrorBody = 8 << 10
 
 const maxErrorChars = 400
-
-func NewRequestID() string {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return fmt.Sprintf("%016x%08x", time.Now().UnixNano(), time.Now().Unix())
-	}
-	return hex.EncodeToString(raw[:])
-}
 
 func (c *Client) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
 	if c == nil || strings.TrimSpace(c.BaseURL) == "" {

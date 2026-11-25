@@ -50,6 +50,6 @@ func (m *Manager) writeReply(start time.Time, path string, size int, group strin
 	return Reply{
 		Group: group, Output: fmt.Sprintf("wrote %d bytes to %s", size, path),
 		Atoms: []Atom{{Stage: 1, Cmd: record.Cmd, Seq: record.Seq, Changed: record.Paths(), Exit: 0}},
-		Seq: record.Seq, Changed: record.Paths(), Wall: time.Since(start),
+		Seq:   record.Seq, Changed: record.Paths(), Wall: time.Since(start),
 	}
 }
