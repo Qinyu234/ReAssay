@@ -1,8 +1,6 @@
 package world
 
 import (
-	"encoding/json"
-	"fmt"
 	"os"
 	"strings"
 )
@@ -10,41 +8,92 @@ import (
 func (c *Chain) Records() ([]Record, error) {
 	return c.records(false)
 }
+func (c *Chain) records(strict bool) (result1 []Record, result2 error) {
+	__ractx := &_ra380c9aeCtx{v0: c, v1: strict}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t2
+		result2 = __ractx.t3
+		_ra380c9aeRecoverReturn(value)
+	}()
+	defer func() {
+		_ra380c9aeRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
+}
 
-func (c *Chain) records(strict bool) ([]Record, error) {
-	data, err := os.ReadFile(c.path)
-	if os.IsNotExist(err) {
-		return nil, nil
+type _ra380c9aeCtx struct {
+	v0     *Chain
+	v1     bool
+	t2     []Record
+	t3     error
+	v4     []byte
+	v5     error
+	v6     string
+	v7     string
+	v8     int
+	v9     []string
+	v10    []Record
+	v11    int
+	v12    string
+	v13    Record
+	v14    error
+	defers []func()
+	t16    []string
+}
+
+func (__ractx *_ra380c9aeCtx) _ra380c9aeStep1() {
+	__ractx.v4, __ractx.v5 = os.ReadFile(__ractx.v0.path)
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeCond3() bool {
+	return os.IsNotExist(__ractx.v5)
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeThen4() {
+	{
+		__ractx.t2, __ractx.t3 = nil, nil
+		panic(_ra380c9aeReturn)
 	}
-	if err != nil {
-		return nil, err
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeIf2() {
+	if __ractx._ra380c9aeCond3() {
+		__ractx._ra380c9aeThen4()
 	}
-	text := string(data)
-	if text == "" {
-		return nil, nil
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeCond6() bool {
+	return __ractx.v5 != nil
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeThen7() {
+	{
+		__ractx.t2, __ractx.t3 = nil, __ractx.v5
+		panic(_ra380c9aeReturn)
 	}
-	complete := text
-	if !strings.HasSuffix(text, "\n") {
-		if strict {
-			return nil, fmt.Errorf("chain ends with an incomplete trailing line; refusing to read")
-		}
-		cut := strings.LastIndexByte(text, '\n')
-		complete = text[:cut+1]
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeIf5() {
+	if __ractx._ra380c9aeCond6() {
+		__ractx._ra380c9aeThen7()
 	}
-	if complete == "" {
-		return nil, nil
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeStep8() {
+	__ractx.v6 = string(__ractx.v4)
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeCond10() bool {
+	return __ractx.v6 == ""
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeThen11() {
+	{
+		__ractx.t2, __ractx.t3 = nil, nil
+		panic(_ra380c9aeReturn)
 	}
-	lines := strings.Split(strings.TrimSuffix(complete, "\n"), "\n")
-	records := make([]Record, 0, len(lines))
-	for index, line := range lines {
-		var record Record
-		if err := json.Unmarshal([]byte(line), &record); err != nil {
-			return nil, fmt.Errorf("chain record %d could not be read (records must be JSONL and each must be complete): %w", index+1, err)
-		}
-		if record.Hash == "" {
-			return nil, fmt.Errorf("%w: record %d (seq %d)", ErrLegacyChain, index+1, record.Seq)
-		}
-		records = append(records, record)
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeIf9() {
+	if __ractx._ra380c9aeCond10() {
+		__ractx._ra380c9aeThen11()
 	}
-	return records, nil
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeStep12() {
+	__ractx.v7 = __ractx.v6
+}
+func (__ractx *_ra380c9aeCtx) _ra380c9aeCond14() bool {
+	return !strings.HasSuffix(__ractx.v6, "\n")
 }

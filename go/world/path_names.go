@@ -2,7 +2,6 @@ package world
 
 import (
 	"os"
-	"strings"
 	"time"
 )
 
@@ -12,48 +11,90 @@ type cachedNames struct {
 	folded  map[string]string
 }
 
-func (w *World) directoryNames(dir string) (*cachedNames, error) {
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return nil, err
-	}
-	if isLinkInfo(info) {
-		return nil, linkError(dir)
-	}
-	if !info.IsDir() {
-		return nil, ErrInvalidPath
-	}
-	modTime := info.ModTime()
+func (w *World) directoryNames(dir string) (result1 *cachedNames, result2 error) {
+	__ractx := &_ra37898e72Ctx{v0: w, v1: dir}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t2
+		result2 = __ractx.t3
+		_ra37898e72RecoverReturn(value)
+	}()
+	defer func() {
+		_ra37898e72RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
+}
 
-	w.nameMu.Lock()
-	cached := w.names[dir]
-	w.nameMu.Unlock()
-	if cached != nil && cached.modTime.Equal(modTime) {
-		return cached, nil
-	}
+type _ra37898e72Ctx struct {
+	v0     *World
+	v1     string
+	t2     *cachedNames
+	t3     error
+	v4     os.FileInfo
+	v5     error
+	v6     time.Time
+	v7     *cachedNames
+	v8     []os.DirEntry
+	v9     *cachedNames
+	v10    os.DirEntry
+	v11    string
+	v12    string
+	v13    bool
+	v14    os.FileInfo
+	defers []func()
+	t16    []os.DirEntry
+}
 
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
+func (__ractx *_ra37898e72Ctx) _ra37898e72Step1() {
+	__ractx.v4, __ractx.v5 = os.Lstat(__ractx.v1)
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72Cond3() bool {
+	return __ractx.v5 != nil
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72Then4() {
+	{
+		__ractx.t2, __ractx.t3 = nil, __ractx.v5
+		panic(_ra37898e72Return)
 	}
-	names := &cachedNames{
-		modTime: modTime,
-		exact:   make(map[string]struct{}, len(entries)),
-		folded:  make(map[string]string, len(entries)),
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72If2() {
+	if __ractx._ra37898e72Cond3() {
+		__ractx._ra37898e72Then4()
 	}
-	for _, entry := range entries {
-		name := entry.Name()
-		names.exact[name] = struct{}{}
-		key := strings.ToLower(name)
-		if _, ok := names.folded[key]; !ok {
-			names.folded[key] = name
-		}
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72Cond6() bool {
+	return isLinkInfo(__ractx.v4)
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72Then7() {
+	{
+		__ractx.t2, __ractx.t3 = nil, linkError(__ractx.v1)
+		panic(_ra37898e72Return)
 	}
-	after, err := os.Lstat(dir)
-	if err == nil && after.ModTime().Equal(modTime) {
-		w.nameMu.Lock()
-		w.names[dir] = names
-		w.nameMu.Unlock()
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72If5() {
+	if __ractx._ra37898e72Cond6() {
+		__ractx._ra37898e72Then7()
 	}
-	return names, nil
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72Cond9() bool {
+	return !__ractx.v4.IsDir()
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72Then10() {
+	{
+		__ractx.t2, __ractx.t3 = nil, ErrInvalidPath
+		panic(_ra37898e72Return)
+	}
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72If8() {
+	if __ractx._ra37898e72Cond9() {
+		__ractx._ra37898e72Then10()
+	}
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72Step11() {
+	__ractx.v6 = __ractx.v4.ModTime()
+	__ractx.v0.nameMu.Lock()
+}
+func (__ractx *_ra37898e72Ctx) _ra37898e72Step12() {
+	__ractx.v7 = __ractx.v0.names[__ractx.v1]
 }

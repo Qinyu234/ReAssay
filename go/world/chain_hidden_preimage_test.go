@@ -3,54 +3,95 @@ package world
 import (
 	"bytes"
 	"crypto/sha256"
-	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 )
 
 func TestRmUndoRejectsTamperedHiddenPreImage(t *testing.T) {
-	w := tempWorld(t)
-	chain, err := OpenChain(w.State())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.WriteBytes("a.txt", []byte("original\n")); err != nil {
-		t.Fatal(err)
-	}
-	pair, err := applyOpPair(w, Op{Kind: KindRm, Path: "a.txt"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(pair.Inverse.Pre, func() []byte { sum := sha256.Sum256([]byte("original\n")); return sum[:] }()) {
-		t.Fatalf("rm inverse pre = %x, want sha256(original)", pair.Inverse.Pre)
-	}
-	if _, err := chain.Append("rm a.txt", []Pair{pair}); err != nil {
-		t.Fatal(err)
-	}
+	__ractx := &_ra4edad71eCtx{v0: t}
+	defer func() {
+		value := recover()
+		_ra4edad71eRecoverReturn(value)
+	}()
+	defer func() {
+		_ra4edad71eRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	hidden := filepath.Join(w.State(), "hidden", "a.txt")
-	if err := os.WriteFile(hidden, []byte("attacker-bytes\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+type _ra4edad71eCtx struct {
+	v0     *testing.T
+	v1     *World
+	v2     *Chain
+	v3     error
+	v4     error
+	v5     Pair
+	v6     error
+	v7     string
+	v8     error
+	v9     error
+	v10    bool
+	v11    []byte
+	v12    []Record
+	v13    error
+	defers []func()
+}
 
-	if _, err := chain.Undo(w); err == nil {
-		t.Fatal("undo accepted a tampered hidden pre-image")
-	} else if !errors.Is(err, ErrHiddenDigestMismatch) {
-		t.Fatalf("undo error = %v, want ErrHiddenDigestMismatch", err)
+func (__ractx *_ra4edad71eCtx) _ra4edad71eStep1() {
+	__ractx.v1 = tempWorld(__ractx.v0)
+	__ractx.v2, __ractx.v3 = OpenChain(__ractx.v1.State())
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eCond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eStep5() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eThen4() {
+	__ractx._ra4edad71eStep5()
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eIf2() {
+	if __ractx._ra4edad71eCond3() {
+		__ractx._ra4edad71eThen4()
 	}
-
-	if exists, _ := w.ExistsFile("a.txt"); exists {
-		t.Fatal("rm_undo wrote the discarded bytes back into the world")
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eCond7() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eIfInit8() {
+	__ractx.v4 = __ractx.v1.WriteBytes("a.txt", []byte("original\n"))
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eStep10() {
+	__ractx.v0.Fatal(__ractx.v4)
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eThen9() {
+	__ractx._ra4edad71eStep10()
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eIf6() {
+	__ractx._ra4edad71eIfInit8()
+	if __ractx._ra4edad71eCond7() {
+		__ractx._ra4edad71eThen9()
 	}
-	got, err := os.ReadFile(hidden)
-	if err != nil {
-		t.Fatal(err)
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eStep11() {
+	__ractx.v5, __ractx.v3 = applyOpPair(__ractx.v1, Op{Kind: KindRm, Path: "a.txt"})
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eCond13() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eStep15() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eThen14() {
+	__ractx._ra4edad71eStep15()
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eIf12() {
+	if __ractx._ra4edad71eCond13() {
+		__ractx._ra4edad71eThen14()
 	}
-	if string(got) != "attacker-bytes\n" {
-		t.Fatalf("hidden bytes changed: %q", got)
-	}
-	if records, err := chain.Records(); err != nil || len(records) != 1 {
-		t.Fatalf("chain should still have 1 record: %d, %v", len(records), err)
-	}
+}
+func (__ractx *_ra4edad71eCtx) _ra4edad71eCond17() bool {
+	return !bytes.Equal(__ractx.v5.Inverse.Pre, func() []byte {
+		sum := sha256.Sum256([]byte("original\n"))
+		return sum[:]
+	}())
 }

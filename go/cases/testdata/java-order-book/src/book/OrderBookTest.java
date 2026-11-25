@@ -2,7 +2,6 @@ package book;
 
 import java.util.ArrayList;
 import java.util.List;
-
 public final class OrderBookTest {
     private static int checks;
 
@@ -82,9 +81,9 @@ public final class OrderBookTest {
         SubmitResult selfTrade = book.submit(order(book, "self", "same-owner", Side.BUY, 100, 1));
         equal("self-trade is not allowed", selfTrade.reason(), "self-trade risk rejects");
         equal(1, book.restingOrderCount(), "rejections do not change the book");
-
         OrderBook overflow = new OrderBook(new RiskRules(Long.MAX_VALUE, Long.MAX_VALUE, true));
-        SubmitResult overflowResult = overflow.submit(order(overflow, "overflow", "buyer", Side.BUY, Long.MAX_VALUE, 2));
+        SubmitResult overflowResult = overflow.submit(
+            order(overflow, "overflow", "buyer", Side.BUY, Long.MAX_VALUE, 2));
         equal("notional exceeds risk limit", overflowResult.reason(), "notional check avoids overflow");
     }
 
@@ -101,7 +100,6 @@ public final class OrderBookTest {
         equal(Long.valueOf(101), book.bestBid(), "unfilled bid rests at taker price");
         equal(1L, result.remainingQuantity(), "unfilled quantity is reported");
     }
-
     private static Order order(OrderBook book, String id, String owner, Side side, long price, long quantity) {
         return new Order(id, owner, side, price, quantity, book.nextSequence());
     }

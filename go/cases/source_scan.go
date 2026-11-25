@@ -1,9 +1,6 @@
 package cases
 
 import (
-	"fmt"
-	"go/parser"
-	"go/token"
 	"io/fs"
 	"path/filepath"
 )
@@ -27,42 +24,80 @@ func sourceFileCount(root string) (int, error) {
 	})
 	return count, err
 }
+func ensureNoGoComments(root string) (result1 error) {
+	__ractx := &_ra2485ecbbCtx{v0: root}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_ra2485ecbbRecoverReturn(value)
+	}()
+	defer func() {
+		_ra2485ecbbRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
+}
 
-func ensureNoGoComments(root string) error {
-	var files []string
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+type _ra2485ecbbCtx struct {
+	v0     string
+	t1     error
+	v2     []string
+	v3     error
+	v4     string
+	v5     error
+	defers []func()
+	t7     []string
+}
+
+func (__ractx *_ra2485ecbbCtx) _ra2485ecbbStep1() {
+	__ractx.v3 = filepath.WalkDir(__ractx.v0, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		if entry.IsDir() {
-			if path != root && excludedDirectory(entry.Name()) {
+			if path != __ractx.v0 && excludedDirectory(entry.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		if filepath.Ext(entry.Name()) == ".go" {
-			files = append(files, path)
+			__ractx.v2 = append(__ractx.v2, path)
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	for _, path := range files {
-		if err := checkGoComments(path); err != nil {
-			return err
-		}
-	}
-	return nil
 }
-
-func checkGoComments(path string) error {
-	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+func (__ractx *_ra2485ecbbCtx) _ra2485ecbbCond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra2485ecbbCtx) _ra2485ecbbThen4() {
+	{
+		__ractx.t1 = __ractx.v3
+		panic(_ra2485ecbbReturn)
 	}
-	if len(file.Comments) != 0 {
-		return fmt.Errorf("%s: Go comments are not allowed", path)
+}
+func (__ractx *_ra2485ecbbCtx) _ra2485ecbbIf2() {
+	if __ractx._ra2485ecbbCond3() {
+		__ractx._ra2485ecbbThen4()
 	}
-	return nil
+}
+func (__ractx *_ra2485ecbbCtx) _ra2485ecbbRangeValue6() {
+	__ractx.t7 = __ractx.v2
+}
+func (__ractx *_ra2485ecbbCtx) _ra2485ecbbCond9() bool {
+	return __ractx.v5 != nil
+}
+func (__ractx *_ra2485ecbbCtx) _ra2485ecbbIfInit10() {
+	__ractx.v5 = checkGoComments(__ractx.v4)
+}
+func (__ractx *_ra2485ecbbCtx) _ra2485ecbbThen11() {
+	{
+		__ractx.t1 = __ractx.v5
+		panic(_ra2485ecbbReturn)
+	}
+}
+func (__ractx *_ra2485ecbbCtx) _ra2485ecbbIf8() {
+	__ractx._ra2485ecbbIfInit10()
+	if __ractx._ra2485ecbbCond9() {
+		__ractx._ra2485ecbbThen11()
+	}
 }

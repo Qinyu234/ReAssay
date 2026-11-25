@@ -34,7 +34,13 @@ func TestMergeExternalPureDeletionBorrowsNeighborBytes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(pairs) != 1 || pairs[0].Forward.Kind != KindSplice || len(pairs[0].Forward.Content) == 0 {
+			if _raAny(func() bool {
+				return len(pairs) != 1
+			}, func() bool {
+				return pairs[0].Forward.Kind != KindSplice
+			}, func() bool {
+				return len(pairs[0].Forward.Content) == 0
+			}) {
 				t.Fatalf("pairs = %+v, want a splice with a non-empty inserted segment", pairs)
 			}
 			assertMergePairRoundTrip(t, w, pairs[0], []byte(tc.prior), []byte(tc.content))

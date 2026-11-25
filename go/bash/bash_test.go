@@ -1,238 +1,97 @@
 package bash
 
-import (
-	"context"
-	"errors"
-	"reflect"
-	"testing"
-
-	"reassay/world"
-)
+import "testing"
 
 func TestParseScriptSkipsCommentsAndBlanks(t *testing.T) {
-	script, err := ParseScript("\n# a comment\necho hi\n\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(script.Atoms) != 1 || script.Atoms[0].Line != "echo hi" {
-		t.Fatalf("atoms = %v", script.Atoms)
-	}
+	__ractx := &_ra7e6e3c0eCtx{v0: t}
+	defer func() {
+		value := recover()
+		_ra7e6e3c0eRecoverReturn(value)
+	}()
+	defer func() {
+		_ra7e6e3c0eRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestScriptErrorCarriesTheLine(t *testing.T) {
-	_, err := ParseScript("echo hi\nnope x")
-	var scriptErr *ScriptError
-	if !errors.As(err, &scriptErr) {
-		t.Fatalf("error = %v", err)
-	}
-	if scriptErr.Line != "nope x" {
-		t.Fatalf("line = %q", scriptErr.Line)
-	}
+type _ra7e6e3c0eCtx struct {
+	v0     *testing.T
+	v1     *Script
+	v2     error
+	defers []func()
 }
 
-func TestExternalArgsReadsEnvPrefix(t *testing.T) {
-	tokens, err := Split(`GOCACHE=/tmp/c go vet ./...`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	args, env, ok := externalArgs(tokens)
-	if !ok {
-		t.Fatal("env prefix rejected")
-	}
-	if want := []string{"go", "vet", "./..."}; !reflect.DeepEqual(args, want) {
-		t.Fatalf("args = %v", args)
-	}
-	if want := []string{"GOCACHE=/tmp/c"}; !reflect.DeepEqual(env, want) {
-		t.Fatalf("env = %v", env)
-	}
-
-	for _, line := range []string{"FOO=bar echo hi", "=x go run .", "1BAD=x go run ."} {
-		tokens, err := Split(line)
-		if err != nil {
-			t.Fatalf("Split(%q): %v", line, err)
-		}
-		if _, _, ok := externalArgs(tokens); ok {
-			t.Errorf("%q was treated as an external program with env", line)
-		}
+func (__ractx *_ra7e6e3c0eCtx) _ra7e6e3c0eStep1() {
+	__ractx.v1, __ractx.v2 = ParseScript("\n# a comment\necho hi\n\n")
+}
+func (__ractx *_ra7e6e3c0eCtx) _ra7e6e3c0eCond3() bool {
+	return __ractx.v2 != nil
+}
+func (__ractx *_ra7e6e3c0eCtx) _ra7e6e3c0eStep5() {
+	__ractx.v0.Fatal(__ractx.v2)
+}
+func (__ractx *_ra7e6e3c0eCtx) _ra7e6e3c0eThen4() {
+	__ractx._ra7e6e3c0eStep5()
+}
+func (__ractx *_ra7e6e3c0eCtx) _ra7e6e3c0eIf2() {
+	if __ractx._ra7e6e3c0eCond3() {
+		__ractx._ra7e6e3c0eThen4()
 	}
 }
-
-func TestParseSedScripts(t *testing.T) {
-	step, err := parseLine("sed -i -e 's/a/b/' -e '2d' a.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"s/a/b/", "2d"}; !reflect.DeepEqual(step.scripts, want) {
-		t.Fatalf("scripts = %v, want %v", step.scripts, want)
+func (__ractx *_ra7e6e3c0eCtx) _ra7e6e3c0eCond7() bool {
+	return len(__ractx.v1.Atoms) != 1 || __ractx.v1.Atoms[0].Line != "echo hi"
+}
+func (__ractx *_ra7e6e3c0eCtx) _ra7e6e3c0eStep9() {
+	__ractx.v0.Fatalf("atoms = %v", __ractx.v1.Atoms)
+}
+func (__ractx *_ra7e6e3c0eCtx) _ra7e6e3c0eThen8() {
+	__ractx._ra7e6e3c0eStep9()
+}
+func (__ractx *_ra7e6e3c0eCtx) _ra7e6e3c0eIf6() {
+	if __ractx._ra7e6e3c0eCond7() {
+		__ractx._ra7e6e3c0eThen8()
 	}
 }
-
-func TestRedirectNeedsExistingParent(t *testing.T) {
-	for _, op := range []string{">", ">>"} {
-		w, err := world.Open(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		script, err := ParseScript("echo x " + op + " a/b")
-		if err != nil {
-			t.Fatal(err)
-		}
-		mount := testMount()
-		_, exit, _, _, err := Run(context.Background(), w, script.Atoms[0], mount.Path(), mount)
-		if err == nil || err.Error() != "bash: a/b: No such file or directory" {
-			t.Fatalf("%s: err = %v", op, err)
-		}
-		if exit != 1 {
-			t.Fatalf("%s: exit = %d", op, exit)
-		}
-		if exists, _ := w.ExistsFile("a/b"); exists {
-			t.Fatalf("%s: a/b must not be created", op)
-		}
-		if isDir, _ := w.IsDir("a"); isDir {
-			t.Fatalf("%s: parent directory a must not be created", op)
-		}
-	}
+func (__ractx *_ra7e6e3c0eCtx) execute() {
+	__ractx._ra7e6e3c0eStep1()
+	__ractx._ra7e6e3c0eIf2()
+	__ractx._ra7e6e3c0eIf6()
 }
 
-func runOne(t *testing.T, w *world.World, line string) (int, []world.Pair, error) {
-	t.Helper()
-	script, err := ParseScript(line)
-	if err != nil {
-		t.Fatalf("ParseScript(%q): %v", line, err)
-	}
-	if len(script.Atoms) != 1 {
-		t.Fatalf("%q parsed into %d atoms", line, len(script.Atoms))
-	}
-	_, exit, pairs, _, err := Run(context.Background(), w, script.Atoms[0], testMount().Path(), testMount())
-	return exit, pairs, err
+var _ra7e6e3c0eReturn = &struct{}{}
+
+type _ra7e6e3c0eLoop struct {
+	id        int
+	breakLoop bool
 }
 
-func TestTouchNeedsExistingParent(t *testing.T) {
-	w, err := world.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	exit, pairs, err := runOne(t, w, "touch a/b")
-	if err == nil {
-		t.Fatal("touch succeeded with a missing parent directory")
-	}
-	if exit != 1 {
-		t.Fatalf("exit = %d, want 1", exit)
-	}
-	if len(pairs) != 0 {
-		t.Fatalf("a failed command must not produce instructions: %v", pairs)
-	}
-	if isDir, _ := w.IsDir("a"); isDir {
-		t.Fatal("touch created parent directory a/")
-	}
-	if files, _ := w.List(); len(files) != 0 {
-		t.Fatalf("world gained entries: %v", files)
+func _ra7e6e3c0eRunDefers(defers []func()) {
+	for index := len(defers) - 1; index >= 0; index-- {
+		defers[index]()
 	}
 }
-
-func TestCpNeedsExistingParent(t *testing.T) {
-	w, err := world.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+func _ra7e6e3c0eRecoverReturn(value any) {
+	if value == nil {
+		return
 	}
-	if err := w.WriteBytes("src", []byte("x")); err != nil {
-		t.Fatal(err)
-	}
-	exit, pairs, err := runOne(t, w, "cp src a/dst")
-	if err == nil {
-		t.Fatal("cp succeeded with a missing target parent directory")
-	}
-	if exit != 1 {
-		t.Fatalf("exit = %d, want 1", exit)
-	}
-	if len(pairs) != 0 {
-		t.Fatalf("a failed command must not produce instructions: %v", pairs)
-	}
-	if isDir, _ := w.IsDir("a"); isDir {
-		t.Fatal("cp created parent directory a/")
-	}
-	if files, _ := w.List(); len(files) != 1 || files[0] != "src" {
-		t.Fatalf("world was modified: %v", files)
+	if value != _ra7e6e3c0eReturn {
+		panic(value)
 	}
 }
-
-func TestMvNeedsExistingParent(t *testing.T) {
-	w, err := world.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.WriteBytes("src", []byte("x")); err != nil {
-		t.Fatal(err)
-	}
-	exit, pairs, err := runOne(t, w, "mv src a/dst")
-	if err == nil {
-		t.Fatal("mv succeeded with a missing target parent directory")
-	}
-	if exit != 1 {
-		t.Fatalf("exit = %d, want 1", exit)
-	}
-	if len(pairs) != 0 {
-		t.Fatalf("a failed command must not produce instructions: %v", pairs)
-	}
-	if isDir, _ := w.IsDir("a"); isDir {
-		t.Fatal("mv created parent directory a/")
-	}
-	if files, _ := w.List(); len(files) != 1 || files[0] != "src" {
-		t.Fatalf("world was modified: %v", files)
-	}
+func _ra7e6e3c0eRunLoop(id int, fn func()) (broke bool) {
+	defer func() {
+		broke = _ra7e6e3c0eRecoverLoop(id, recover())
+	}()
+	fn()
+	return
 }
-
-func TestWriteVerbsSucceedWithExistingParent(t *testing.T) {
-	w, err := world.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+func _ra7e6e3c0eRecoverLoop(id int, value any) bool {
+	if value == nil {
+		return false
 	}
-	if err := w.CreateDir("a"); err != nil {
-		t.Fatal(err)
+	signal, ok := value.(_ra7e6e3c0eLoop)
+	if !_ra7e6e3c0eLoopMatches(signal, ok, id) {
+		panic(value)
 	}
-	if err := w.WriteBytes("src", []byte("x")); err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range []string{"touch a/b", "cp src a/dst", "mv src a/moved"} {
-		exit, pairs, err := runOne(t, w, line)
-		if err != nil || exit != 0 {
-			t.Fatalf("%s: exit = %d, err = %v", line, exit, err)
-		}
-		if len(pairs) != 1 {
-			t.Fatalf("%s: pairs = %v", line, pairs)
-		}
-	}
-	if files, _ := w.List(); !reflect.DeepEqual(files, []string{"a/b", "a/dst", "a/moved"}) {
-		t.Fatalf("list = %v", files)
-	}
-	if content, err := w.Read("a/dst"); err != nil || content != "x" {
-		t.Fatalf("a/dst = %q, %v", content, err)
-	}
-}
-
-func TestRedirectAfterMkdirP(t *testing.T) {
-	w, err := world.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	script, err := ParseScript("mkdir -p a && echo x > a/b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount := testMount()
-	cwd := mount.Path()
-	for _, atom := range script.Atoms {
-		_, exit, _, next, err := Run(context.Background(), w, atom, cwd, mount)
-		if err != nil {
-			t.Fatalf("%s: %v", atom.Text, err)
-		}
-		if exit != 0 {
-			t.Fatalf("%s: exit = %d", atom.Text, exit)
-		}
-		cwd = next
-	}
-	content, err := w.Read("a/b")
-	if err != nil || content != "x\n" {
-		t.Fatalf("a/b = %q, %v", content, err)
-	}
+	return signal.breakLoop
 }

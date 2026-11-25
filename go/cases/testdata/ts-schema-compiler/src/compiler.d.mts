@@ -1,5 +1,8 @@
 export type PrimitiveType = "string" | "number" | "integer" | "boolean";
-export type FieldType = PrimitiveType | { schema: string } | { array: FieldType };
+export type FieldType =
+  | PrimitiveType
+  | { schema: string }
+  | { array: FieldType };
 export type Literal = string | number | boolean | null;
 export type Field = {
   name: string;

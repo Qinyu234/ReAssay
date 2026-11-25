@@ -6,114 +6,91 @@ import (
 
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
-
-	"reassay/llm"
 )
 
-func (s *Server) runStreamChat(w http.ResponseWriter, ctx context.Context, span trace.Span, req ChatRequest, digest string, pending *flight) {
-	writeStreamHeader(w)
-	flusher, _ := w.(http.Flusher)
-	response, deltas, err := s.call(ctx, req, func(delta string) {
-		writeEvent(w, map[string]any{"delta": delta})
-		if flusher != nil {
-			flusher.Flush()
+func (s *Server) runStreamChat(w http.ResponseWriter,
+	ctx context.Context, span trace.Span, req ChatRequest, digest string, pending *flight) {
+	__ractx := &_ra7bf073a2Ctx{v0: s, v1: w, v2: ctx, v3: span, v4: req, v5: digest, v6: pending}
+	defer func() {
+		value := recover()
+		_ra7bf073a2RecoverReturn(value)
+	}()
+	defer func() {
+		_ra7bf073a2RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
+
+type _ra7bf073a2Ctx struct {
+	v0     *Server
+	v1     http.ResponseWriter
+	v2     context.Context
+	v3     trace.Span
+	v4     ChatRequest
+	v5     string
+	v6     *flight
+	v7     http.Flusher
+	v8     *ChatResponse
+	v9     []string
+	v10    error
+	defers []func()
+}
+
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Step1() {
+	writeStreamHeader(__ractx.v1)
+	__ractx.v7, _ = __ractx.v1.(http.Flusher)
+	__ractx.v8, __ractx.v9, __ractx.v10 = __ractx.v0.call(__ractx.v2, __ractx.v4, func(delta string) {
+		writeEvent(__ractx.v1, map[string]any{"delta": delta})
+		if __ractx.v7 != nil {
+			__ractx.v7.Flush()
 		}
 	})
-	if err != nil {
-		s.failChat(span, pending, req.ID, err)
-		writeEvent(w, map[string]any{"error": err.Error()})
-		if flusher != nil {
-			flusher.Flush()
-		}
-		return
-	}
-	span.SetStatus(codes.Ok, "")
-	setChatResponseAttributes(span, response)
-	s.publish(req, digest, response, deltas, pending)
-	writeEvent(w, map[string]any{"done": true, "response": response})
-	if flusher != nil {
-		flusher.Flush()
+}
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Cond3() bool {
+	return __ractx.v10 != nil
+}
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Step5() {
+	__ractx.v0.failChat(__ractx.v3, __ractx.v6, __ractx.v4.ID, __ractx.v10)
+	writeEvent(__ractx.v1, map[string]any{"error": __ractx.v10.Error()})
+}
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Cond7() bool {
+	return __ractx.v7 != nil
+}
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Step9() {
+	__ractx.v7.Flush()
+}
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Then8() {
+	__ractx._ra7bf073a2Step9()
+}
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2If6() {
+	if __ractx._ra7bf073a2Cond7() {
+		__ractx._ra7bf073a2Then8()
 	}
 }
-
-func (s *Server) call(ctx context.Context, req ChatRequest, onDelta func(string)) (*ChatResponse, []string, error) {
-	release, err := s.takeSeat(ctx, req.Provider)
-	if err != nil {
-		return nil, nil, err
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Then4() {
+	__ractx._ra7bf073a2Step5()
+	__ractx._ra7bf073a2If6()
+	{
+		panic(_ra7bf073a2Return)
 	}
-	defer release()
-	client := req.client
-	if client == nil {
-		client = s.client
-	}
-	request := llm.Request{
-		Provider: req.Provider, Model: req.Model, System: req.System,
-		Messages: toLLM(req.Messages), Tools: toLLMTools(req.Tools),
-		MaxTokens: req.MaxTokens, Temperature: req.Temperature,
-	}
-	response, deltas, err := callLLM(ctx, client, request, req.Stream, onDelta)
-	if err != nil {
-		line := s.usageLine(req, req.Model, 0)
-		line.Error = err.Error()
-		_ = s.usage.append(line)
-		return nil, deltas, chatFailure(err)
-	}
-	response.ID = req.ID
-	response.Configuration = req.binding
-	response.ContextDigest = req.ContextDigest
-	line := s.usageLine(req, response.Model, response.Ms)
-	applyUsage(&line, response)
-	if err := s.usage.append(line); err != nil {
-		response.Warning = err.Error()
-	}
-	return response, deltas, nil
 }
-
-func callLLM(ctx context.Context, client *llm.Client, request llm.Request, stream bool, onDelta func(string)) (*ChatResponse, []string, error) {
-	start := sdkNow()
-	var answer *llm.Response
-	var err error
-	var deltas []string
-	if stream {
-		answer, err = llm.Stream(ctx, client, request, func(delta string) {
-			deltas = append(deltas, delta)
-			if onDelta != nil {
-				onDelta(delta)
-			}
-		})
-	} else {
-		answer, err = llm.Call(ctx, client, request)
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2If2() {
+	if __ractx._ra7bf073a2Cond3() {
+		__ractx._ra7bf073a2Then4()
 	}
-	if err != nil {
-		return nil, deltas, err
-	}
-	return &ChatResponse{
-		Text: answer.Text, ToolCalls: fromLLMTools(answer.ToolCalls), Model: answer.Model,
-		TTFTMs: int(answer.TTFT.Milliseconds()), Ms: int(sdkSince(start).Milliseconds()),
-		Usage: Usage{
-			Input: answer.Usage.Input, CacheRead: answer.Usage.CacheRead,
-			CacheWrite: answer.Usage.CacheWrite, Output: answer.Usage.Output,
-			Reasoning: answer.Usage.Reasoning,
-		},
-	}, deltas, nil
 }
-
-func (s *Server) usageLine(req ChatRequest, model string, took int) UsageLine {
-	line := UsageLine{At: s.now().UnixMilli(), ID: req.ID, Provider: req.Provider, Model: model, Ms: took}
-	if req.binding != nil {
-		line.Configuration = req.binding.ID
-		line.ConfigurationRevision = req.binding.Revision
-		line.ConfigurationDigest = req.binding.Digest
-	}
-	line.ContextDigest = req.ContextDigest
-	return line
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Step10() {
+	__ractx.v3.SetStatus(codes.Ok, "")
+	setChatResponseAttributes(__ractx.v3, __ractx.v8)
+	__ractx.v0.publish(__ractx.v4, __ractx.v5, __ractx.v8, __ractx.v9, __ractx.v6)
+	writeEvent(__ractx.v1, map[string]any{"done": true, "response": __ractx.v8})
 }
-
-func applyUsage(line *UsageLine, response *ChatResponse) {
-	line.TTFTMs = response.TTFTMs
-	line.Input = response.Usage.Input
-	line.CacheRead = response.Usage.CacheRead
-	line.CacheWrite = response.Usage.CacheWrite
-	line.Output = response.Usage.Output
-	line.Reasoning = response.Usage.Reasoning
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Cond12() bool {
+	return __ractx.v7 != nil
+}
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Step14() {
+	__ractx.v7.Flush()
+}
+func (__ractx *_ra7bf073a2Ctx) _ra7bf073a2Then13() {
+	__ractx._ra7bf073a2Step14()
 }

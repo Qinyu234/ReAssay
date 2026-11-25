@@ -1,13 +1,9 @@
 package modelserver
 
 import (
-	"fmt"
 	"net/url"
-	"os"
-	"strings"
-	"sync"
-
 	"reassay/llm"
+	"sync"
 )
 
 type endpointPolicy struct {
@@ -18,90 +14,81 @@ type endpointPolicy struct {
 	clients     map[string]*llm.Client
 }
 
-func (p *endpointPolicy) bind(provider string) (*llm.Client, string, error) {
-	raw := providerEndpoint(provider)
-	endpoint, err := canonicalEndpoint(raw)
-	if err != nil {
-		return nil, "", fail(errUpstream, "invalid provider endpoint: %v", err)
-	}
-	if !p.allows(endpoint) {
-		return nil, "", fail(errInvalid, "provider endpoint %s is not allowlisted", endpoint)
-	}
-	client, err := p.clientFor(provider, endpoint)
-	if err != nil {
-		return nil, "", err
-	}
-	return client, endpoint.String(), nil
+func (p *endpointPolicy) bind(provider string) (result1 *llm.Client, result2 string, result3 error) {
+	__ractx := &_ra4f66ae64Ctx{v0: p, v1: provider}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t2
+		result2 = __ractx.t3
+		result3 = __ractx.t4
+		_ra4f66ae64RecoverReturn(value)
+	}()
+	defer func() {
+		_ra4f66ae64RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func providerEndpoint(provider string) string {
-	vendor, ok := llm.Vendors[provider]
-	if ok {
-		return vendor.BaseURL
-	}
-	return provider
+type _ra4f66ae64Ctx struct {
+	v0     *endpointPolicy
+	v1     string
+	t2     *llm.Client
+	t3     string
+	t4     error
+	v5     string
+	v6     *url.URL
+	v7     error
+	v8     *llm.Client
+	defers []func()
 }
 
-func (p *endpointPolicy) allows(endpoint *url.URL) bool {
-	if isLoopbackURL(endpoint) {
-		return true
-	}
-	target := strings.TrimRight(endpoint.String(), "/") + "/"
-	for _, rule := range p.rules {
-		if strings.HasPrefix(target, rule.raw) {
-			return true
-		}
-	}
-	return false
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64Step1() {
+	__ractx.v5 = providerEndpoint(__ractx.v1)
+	__ractx.v6, __ractx.v7 = canonicalEndpoint(__ractx.v5)
 }
-
-func (p *endpointPolicy) clientFor(provider string, endpoint *url.URL) (*llm.Client, error) {
-	key := endpoint.String()
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if client, ok := p.clients[key]; ok {
-		return client, nil
-	}
-	secret, err := p.credentialFor(provider, key)
-	if err != nil {
-		return nil, err
-	}
-	client := &llm.Client{HTTP: p.httpClientFor(endpoint), Key: func(string) (string, error) { return secret, nil }}
-	p.clients[key] = client
-	return client, nil
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64Cond3() bool {
+	return __ractx.v7 != nil
 }
-
-func (p *endpointPolicy) credentialFor(provider, endpoint string) (string, error) {
-	if secret, ok := p.credentials[endpoint]; ok {
-		return secret, nil
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64Then4() {
+	{
+		__ractx.t2, __ractx.t3, __ractx.t4 = nil, "", fail(errUpstream, "invalid provider endpoint: %v", __ractx.v7)
+		panic(_ra4f66ae64Return)
 	}
-	if p.base.Key != nil {
-		return p.base.Key(provider)
-	}
-	env := credentialEnv(provider)
-	secret := os.Getenv(env)
-	if secret == "" {
-		return "", fail(errInvalid, "%s is not set for provider endpoint %s", env, endpoint)
-	}
-	return secret, nil
 }
-
-func credentialEnv(provider string) string {
-	vendor, ok := llm.Vendors[provider]
-	if ok {
-		return vendor.Env
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64If2() {
+	if __ractx._ra4f66ae64Cond3() {
+		__ractx._ra4f66ae64Then4()
 	}
-	return "LLM_API_KEY"
 }
-
-func sameEndpoint(target *url.URL, endpoint *url.URL) bool {
-	if target.Scheme != endpoint.Scheme || !strings.EqualFold(target.Host, endpoint.Host) {
-		return false
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64Cond6() bool {
+	return !__ractx.v0.allows(__ractx.v6)
+}
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64Then7() {
+	{
+		__ractx.t2, __ractx.t3, __ractx.t4 = nil, "", fail(errInvalid, "provider endpoint %s is not allowlisted", __ractx.v6)
+		panic(_ra4f66ae64Return)
 	}
-	prefix := strings.TrimRight(endpoint.Path, "/") + "/"
-	return target.Path == strings.TrimRight(endpoint.Path, "/") || strings.HasPrefix(target.Path, prefix)
 }
-
-func endpointError(target, endpoint *url.URL, err error) error {
-	return wrapFail(errUpstream, err, fmt.Sprintf("redirect to %s is not allowed for %s", target, endpoint.Host))
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64If5() {
+	if __ractx._ra4f66ae64Cond6() {
+		__ractx._ra4f66ae64Then7()
+	}
+}
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64Step8() {
+	__ractx.v8, __ractx.v7 = __ractx.v0.clientFor(__ractx.v1, __ractx.v6)
+}
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64Cond10() bool {
+	return __ractx.v7 != nil
+}
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64Then11() {
+	{
+		__ractx.t2, __ractx.t3, __ractx.t4 = nil, "", __ractx.v7
+		panic(_ra4f66ae64Return)
+	}
+}
+func (__ractx *_ra4f66ae64Ctx) _ra4f66ae64If9() {
+	if __ractx._ra4f66ae64Cond10() {
+		__ractx._ra4f66ae64Then11()
+	}
 }

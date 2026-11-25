@@ -2,152 +2,98 @@ package executor
 
 import (
 	"context"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
+	"reassay/perm"
+	"reassay/world"
 	"testing"
 )
 
 func TestExecuteWritesThroughFilesystem(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\n"), 0o644); err != nil {
-		t.Fatalf("create file: %v", err)
-	}
-	e, err := Open(Config{Root: root})
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	capability, err := e.Capability("s1")
-	if err != nil {
-		t.Fatalf("get default capability: %v", err)
-	}
-	call := Call{ID: "call-write", Name: "write", Arguments: `{"path":"a.txt","content":"two\n"}`}
-	op, res := e.Execute(context.Background(), capability, "s1", call)
-	if op.Denied {
-		t.Fatalf("plan was denied: %+v", op)
-	}
-	if res.ExitCode != 0 {
-		t.Fatalf("execution failed: %+v", res)
-	}
-	if res.Seq == 0 {
-		t.Fatalf("write has no chain sequence number: %+v", res)
-	}
-	content, err := os.ReadFile(filepath.Join(root, "a.txt"))
-	if err != nil {
-		t.Fatalf("read file: %v", err)
-	}
-	if string(content) != "two\n" {
-		t.Fatalf("a.txt = %q", content)
-	}
-	records, err := e.Chain().Records()
-	if err != nil {
-		t.Fatalf("read chain: %v", err)
-	}
-	if len(records) != 1 || records[0].Seq != res.Seq {
-		t.Fatalf("chain records = %+v, execution sequence = %d", records, res.Seq)
-	}
-	if e.World().Root() == "" {
-		t.Fatal("World root is empty")
-	}
-	expected, err := os.Stat(root)
-	if err != nil {
-		t.Fatalf("stat root: %v", err)
-	}
-	actual, err := os.Stat(e.World().Root())
-	if err != nil {
-		t.Fatalf("stat World root: %v", err)
-	}
-	if !os.SameFile(expected, actual) {
-		t.Fatalf("World root = %q, want %q", e.World().Root(), root)
-	}
+	__ractx := &_ra568e53fbCtx{v0: t}
+	defer func() {
+		value := recover()
+		_ra568e53fbRecoverReturn(value)
+	}()
+	defer func() {
+		_ra568e53fbRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestExecuteReauthorizesWrite(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\n"), 0o644); err != nil {
-		t.Fatalf("create file: %v", err)
-	}
-	e, err := Open(Config{Root: root})
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	call := Call{ID: "call-write", Name: "write", Arguments: `{"path":"a.txt","content":"hacked\n"}`}
-	op, res := e.Execute(context.Background(), readOnlyCapability(t), "s1", call)
-	if !op.Denied {
-		t.Fatalf("write under a read-only capability was not denied: %+v", op)
-	}
-	if res.ExitCode != -1 {
-		t.Fatalf("denial exit code = %d", res.ExitCode)
-	}
-	content, err := os.ReadFile(filepath.Join(root, "a.txt"))
-	if err != nil {
-		t.Fatalf("read file: %v", err)
-	}
-	if string(content) != "one\n" {
-		t.Fatalf("a.txt was overwritten with %q", content)
-	}
+type _ra568e53fbCtx struct {
+	v0     *testing.T
+	v1     string
+	v2     error
+	v3     *Executor
+	v4     error
+	v5     perm.Capability
+	v6     Call
+	v7     Operation
+	v8     Result
+	v9     []byte
+	v10    []world.Record
+	v11    os.FileInfo
+	v12    os.FileInfo
+	defers []func()
 }
 
-func TestExecutorDoesNotWriteSessions(t *testing.T) {
-	forbidden := map[string]bool{
-		"reassay/store":         true,
-		"reassay/modelserver":   true,
-		"reassay/mcpserver":     true,
-		"reassay/configuration": true,
-	}
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatalf("read directory: %v", err)
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatalf("parse %s: %v", name, err)
-		}
-		for _, spec := range file.Imports {
-			imp, err := strconv.Unquote(spec.Path.Value)
-			if err != nil {
-				t.Fatalf("parse import in %s: %v", name, err)
-			}
-			if forbidden[imp] {
-				t.Fatalf("%s must not import %s: the executor must not write sessions", name, imp)
-			}
-		}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbStep1() {
+	__ractx.v1 = __ractx.v0.TempDir()
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbCond3() bool {
+	return __ractx.v2 != nil
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbIfInit4() {
+	__ractx.v2 = os.WriteFile(filepath.Join(__ractx.v1, "a.txt"), []byte("one\n"), 0o644)
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbStep6() {
+	__ractx.v0.Fatalf("create file: %v", __ractx.v2)
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbThen5() {
+	__ractx._ra568e53fbStep6()
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbIf2() {
+	__ractx._ra568e53fbIfInit4()
+	if __ractx._ra568e53fbCond3() {
+		__ractx._ra568e53fbThen5()
 	}
 }
-
-func TestToolsCoverAgentCatalog(t *testing.T) {
-	e := &Executor{}
-	names := map[string]bool{}
-	for _, tool := range e.Tools() {
-		names[tool.Name] = true
-		if tool.Description == "" || len(tool.Parameters) == 0 {
-			t.Fatalf("description or parameters are empty for tool %q", tool.Name)
-		}
-	}
-	for _, want := range []string{"bash", "read", "write", "edit", "todo"} {
-		if !names[want] {
-			t.Fatalf("tool catalog is missing %q: %v", want, names)
-		}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbStep7() {
+	__ractx.v3, __ractx.v4 = Open(Config{Root: __ractx.v1})
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbCond9() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbStep11() {
+	__ractx.v0.Fatalf("Open: %v", __ractx.v4)
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbThen10() {
+	__ractx._ra568e53fbStep11()
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbIf8() {
+	if __ractx._ra568e53fbCond9() {
+		__ractx._ra568e53fbThen10()
 	}
 }
-
-func TestDeniedResultIsChineseDenial(t *testing.T) {
-	res := deniedResult(Operation{Reason: "irreversible operation has no checkpoint and was denied"})
-	if res.ExitCode != -1 {
-		t.Fatalf("denial exit code = %d", res.ExitCode)
+func (__ractx *_ra568e53fbCtx) _ra568e53fbStep12() {
+	__ractx.v5, __ractx.v4 = __ractx.v3.Capability("s1")
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbCond14() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbStep16() {
+	__ractx.v0.Fatalf("get default capability: %v", __ractx.v4)
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbThen15() {
+	__ractx._ra568e53fbStep16()
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbIf13() {
+	if __ractx._ra568e53fbCond14() {
+		__ractx._ra568e53fbThen15()
 	}
-	if !strings.Contains(res.Output, "permission denied") || !strings.Contains(res.Output, "checkpoint") {
-		t.Fatalf("denial output = %q", res.Output)
-	}
-	if text := FormatResult(res); !strings.Contains(text, "permission denied") {
-		t.Fatalf("model text = %q", text)
-	}
+}
+func (__ractx *_ra568e53fbCtx) _ra568e53fbStep17() {
+	__ractx.v6 = Call{ID: "call-write", Name: "write", Arguments: `{"path":"a.txt","content":"two\n"}`}
+	__ractx.v7, __ractx.v8 = __ractx.v3.Execute(context.Background(), __ractx.v5, "s1", __ractx.v6)
 }

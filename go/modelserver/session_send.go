@@ -2,142 +2,100 @@ package modelserver
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"strings"
-	"time"
-
 	"reassay/store"
+	"strings"
 )
 
-func (s *Server) sendSession(ctx context.Context, id string, req SendSessionRequest) (*ChatResponse, error) {
-	session, err := s.sessions.Load(id)
-	if err != nil {
-		return nil, storeError(err)
-	}
-	if session.Killed() {
-		return nil, storeError(store.ErrKilled)
-	}
-	if strings.TrimSpace(req.System) == "" {
-		return nil, fail(errInvalid, "system prefix must not be empty")
-	}
-	if req.ID == "" {
-		req.ID = NewRequestID()
-	}
-	if strings.TrimSpace(req.Prompt) != "" {
-		if err := appendEventOnce(s.sessions, session, store.Event{
-			ID: req.ID + ":prompt", Type: "message", Dir: "out", Role: "user", Content: req.Prompt,
-		}); err != nil {
-			return nil, storeError(err)
-		}
-		session, err = s.sessions.Load(id)
-		if err != nil {
-			return nil, storeError(err)
-		}
-	}
-	chat, digest, err := s.prepareSessionChat(id, session, req)
-	if err != nil {
-		return nil, err
-	}
-	return s.deliverSessionChat(ctx, id, chat, digest)
+func (s *Server) sendSession(ctx context.Context, id string,
+	req SendSessionRequest) (result1 *ChatResponse, result2 error) {
+	__ractx := &_ra2bc7cd68Ctx{v0: s, v1: ctx, v2: id, v3: req}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t4
+		result2 = __ractx.t5
+		_ra2bc7cd68RecoverReturn(value)
+	}()
+	defer func() {
+		_ra2bc7cd68RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func (s *Server) prepareSessionChat(id string, session *store.Session, req SendSessionRequest) (ChatRequest, string, error) {
-	chat := ChatRequest{
-		ID: req.ID, Provider: session.Header.Provider, Model: session.Header.Model,
-		System: req.System, Messages: sessionMessages(session), Tools: sortedTools(req.Tools),
-		MaxTokens: req.MaxTokens, Temperature: req.Temperature, Stream: req.Stream,
-		TimeoutMs: req.TimeoutMs, Configuration: req.Configuration, sessionID: id,
-	}
-	if err := s.bindChat(&chat); err != nil {
-		return ChatRequest{}, "", err
-	}
-	if err := s.bindEndpoint(&chat); err != nil {
-		return ChatRequest{}, "", err
-	}
-	digest, err := s.sessionContext(session, chat)
-	if err != nil {
-		return ChatRequest{}, "", err
-	}
-	chat.ContextDigest = digest
-	return chat, digest, nil
+type _ra2bc7cd68Ctx struct {
+	v0     *Server
+	v1     context.Context
+	v2     string
+	v3     SendSessionRequest
+	t4     *ChatResponse
+	t5     error
+	v6     *store.Session
+	v7     error
+	v8     error
+	v9     ChatRequest
+	v10    string
+	defers []func()
 }
 
-func (s *Server) sessionContext(session *store.Session, chat ChatRequest) (string, error) {
-	prefix, err := prefixDigest(chat.System, chat.Tools)
-	if err != nil {
-		return "", err
-	}
-	contextID := chat.ID + ":context"
-	for _, event := range session.Events {
-		if event.PrefixDigest != "" && event.PrefixDigest != prefix {
-			return "", fail(errConflict, "session prefix changed")
-		}
-		if event.ID == contextID {
-			if event.RequestDigest != "" {
-				return event.RequestDigest, nil
-			}
-			return event.ContextDigest, nil
-		}
-	}
-	digest := requestDigest(chat)
-	if err := appendEventOnce(s.sessions, session, store.Event{
-		ID: contextID, Type: "context", Dir: "out", ContextDigest: digest,
-		PrefixDigest: prefix, RequestDigest: digest,
-	}); err != nil {
-		return "", storeError(err)
-	}
-	return digest, nil
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Step1() {
+	__ractx.v6, __ractx.v7 = __ractx.v0.sessions.Load(__ractx.v2)
 }
-
-func (s *Server) deliverSessionChat(ctx context.Context, id string, chat ChatRequest, digest string) (*ChatResponse, error) {
-	outcome, err := s.begin(id, chat.ID, digest)
-	if err != nil {
-		return nil, err
-	}
-	if outcome.replay != nil {
-		return s.replaySession(id, chat.ID, outcome.replay)
-	}
-	if !outcome.leader {
-		receipt, err := waitFlight(ctx, outcome.pending)
-		if err != nil {
-			return nil, err
-		}
-		return s.replaySession(id, chat.ID, receipt)
-	}
-	return s.runSessionChat(ctx, id, chat, digest, outcome.pending)
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Cond3() bool {
+	return __ractx.v7 != nil
 }
-
-func (s *Server) replaySession(id, requestID string, receipt *Receipt) (*ChatResponse, error) {
-	if err := appendAssistantOnce(s.sessions, id, requestID, receipt.Response); err != nil {
-		return nil, storeError(err)
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Then4() {
+	{
+		__ractx.t4, __ractx.t5 = nil, storeError(__ractx.v7)
+		panic(_ra2bc7cd68Return)
 	}
-	response := receipt.Response
-	response.Replayed = true
-	return &response, nil
 }
-
-func (s *Server) runSessionChat(ctx context.Context, id string, chat ChatRequest, digest string, pending *flight) (*ChatResponse, error) {
-	if chat.TimeoutMs > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(chat.TimeoutMs)*time.Millisecond)
-		defer cancel()
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68If2() {
+	if __ractx._ra2bc7cd68Cond3() {
+		__ractx._ra2bc7cd68Then4()
 	}
-	response, deltas, err := s.call(ctx, chat, nil)
-	if err != nil {
-		s.flights.finish(receiptKey(id, chat.ID), pending, nil, err)
-		return nil, err
-	}
-	s.publish(chat, digest, response, deltas, pending)
-	if err := appendAssistantOnce(s.sessions, id, chat.ID, *response); err != nil {
-		return nil, storeError(err)
-	}
-	return response, nil
 }
-
-func sessionSendError(err error) error {
-	if errors.Is(err, store.ErrKilled) {
-		return fail(errConflict, "session has already been killed")
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Cond6() bool {
+	return __ractx.v6.Killed()
+}
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Then7() {
+	{
+		__ractx.t4, __ractx.t5 = nil, storeError(store.ErrKilled)
+		panic(_ra2bc7cd68Return)
 	}
-	return fmt.Errorf("session send: %w", err)
+}
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68If5() {
+	if __ractx._ra2bc7cd68Cond6() {
+		__ractx._ra2bc7cd68Then7()
+	}
+}
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Cond9() bool {
+	return strings.TrimSpace(__ractx.v3.System) == ""
+}
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Then10() {
+	{
+		__ractx.t4, __ractx.t5 = nil, fail(errInvalid, "system prefix must not be empty")
+		panic(_ra2bc7cd68Return)
+	}
+}
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68If8() {
+	if __ractx._ra2bc7cd68Cond9() {
+		__ractx._ra2bc7cd68Then10()
+	}
+}
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Cond12() bool {
+	return __ractx.v3.ID == ""
+}
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Step14() {
+	__ractx.v3.ID = NewRequestID()
+}
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Then13() {
+	__ractx._ra2bc7cd68Step14()
+}
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68If11() {
+	if __ractx._ra2bc7cd68Cond12() {
+		__ractx._ra2bc7cd68Then13()
+	}
+}
+func (__ractx *_ra2bc7cd68Ctx) _ra2bc7cd68Cond16() bool {
+	return strings.TrimSpace(__ractx.v3.Prompt) != ""
 }

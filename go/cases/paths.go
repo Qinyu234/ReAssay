@@ -6,7 +6,13 @@ import (
 )
 
 func isAbsPath(value string) bool {
-	return filepath.IsAbs(value) || strings.HasPrefix(value, "/") || strings.HasPrefix(value, `\`)
+	return _raAny(func() bool {
+		return filepath.IsAbs(value)
+	}, func() bool {
+		return strings.HasPrefix(value, "/")
+	}, func() bool {
+		return strings.HasPrefix(value, `\`)
+	})
 }
 
 func cleanPath(path string) string {

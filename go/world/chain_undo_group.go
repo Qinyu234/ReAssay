@@ -22,7 +22,8 @@ func (c *Chain) UndoGroupMeta(w *World, group string, meta RecordMeta) (int, err
 			count++
 		}
 		if count == 0 {
-			return fmt.Errorf("group %q has no ordinary records to undo (undo records have their own group; undo the whole group)", group)
+			return fmt.Errorf("group %q has no ordinary records to undo (undo records have "+
+				"their own group; undo the whole group)", group)
 		}
 		_, err = c.undoNLocked(w, count, meta)
 		return err

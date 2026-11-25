@@ -6,10 +6,18 @@ export function checkFieldConstraints(schema, field, byName) {
   const path = `${schema.name}.${field.name}`;
   const { constraints } = field;
   checkRange(constraints, path);
-  if (Object.keys(constraints).some((key) => numericConstraints.has(key)) && !isNumericType(field.type)) {
-    throw new DslError(`${path} uses a numeric constraint on a non-numeric type`);
+  if (
+    Object.keys(constraints).some((key) => numericConstraints.has(key)) &&
+    !isNumericType(field.type)
+  ) {
+    throw new DslError(
+      `${path} uses a numeric constraint on a non-numeric type`,
+    );
   }
-  if (Object.keys(constraints).some((key) => stringConstraints.has(key)) && field.type !== "string") {
+  if (
+    Object.keys(constraints).some((key) => stringConstraints.has(key)) &&
+    field.type !== "string"
+  ) {
     throw new DslError(`${path} uses a string constraint on a non-string type`);
   }
   if (constraints.pattern !== undefined) {
@@ -23,10 +31,18 @@ export function checkFieldConstraints(schema, field, byName) {
 }
 
 function checkRange(constraints, path) {
-  if (constraints.min !== undefined && constraints.max !== undefined && constraints.min > constraints.max) {
+  if (
+    constraints.min !== undefined &&
+    constraints.max !== undefined &&
+    constraints.min > constraints.max
+  ) {
     throw new DslError(`${path} has min greater than max`);
   }
-  if (constraints.minLength !== undefined && constraints.maxLength !== undefined && constraints.minLength > constraints.maxLength) {
+  if (
+    constraints.minLength !== undefined &&
+    constraints.maxLength !== undefined &&
+    constraints.minLength > constraints.maxLength
+  ) {
     throw new DslError(`${path} has minLength greater than maxLength`);
   }
 }

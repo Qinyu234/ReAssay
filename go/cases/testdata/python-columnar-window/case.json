@@ -2,12 +2,26 @@
   "id": "python-columnar-window",
   "lang": "python",
   "title": "Columnar engine with streaming windows",
-  "description": "Use standard-library typed columns, batch scans, projections, and one-pass partitioned rolling aggregations over an iterable of rows.",
+  "description": "Typed columns, batch scans, projections, and partitioned rolling aggregations.",
   "timeout_seconds": 120,
   "commands": [
     {
       "name": "unittest",
-      "argv": ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"]
+      "argv": [
+        "uv",
+        "run",
+        "--offline",
+        "--no-project",
+        "--python",
+        "3.12",
+        "python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-v"
+      ]
     }
   ],
   "acceptance": [
@@ -21,6 +35,7 @@
     "columnar/__init__.py",
     "columnar/column.py",
     "columnar/engine.py",
+    "columnar/operations.py",
     "columnar/window.py",
     "tests/test_column.py",
     "tests/test_engine.py",

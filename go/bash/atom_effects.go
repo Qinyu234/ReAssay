@@ -1,120 +1,86 @@
 package bash
 
-import (
-	"path/filepath"
-	"strings"
+import "reassay/world"
 
-	"reassay/world"
-)
+var effectReadOnlyVerbs = map[string]map[string]bool{"git": {"status": true,
+	"log": true, "diff": true, "rev-parse": true, "show": true,
+	"ls-files": true, "ls-tree": true}, "docker": {"ps": true,
+	"images": true, "inspect": true, "logs": true, "version": true,
+	"info": true, "top": true, "port": true, "ls": true,
+	"list": true, "status": true, "get": true, "describe": true,
+	"explain": true, "api-resources": true, "template": true}, "net": {}}
+var effectFlagsWithValue = map[string]bool{"-C": true,
+	"-c": true, "--git-dir": true, "--work-tree": true,
+	"--context": true, "-H": true, "--host": true, "--config": true, "--namespace": true, "-n": true, "--kubeconfig": true}
 
-var effectReadOnlyVerbs = map[string]map[string]bool{
-	"git": {
-		"status": true, "log": true, "diff": true, "rev-parse": true,
-		"show": true, "ls-files": true, "ls-tree": true,
-	},
-	"docker": {
-		"ps": true, "images": true, "inspect": true, "logs": true,
-		"version": true, "info": true, "top": true, "port": true,
-		"ls": true, "list": true, "status": true,
-		"get": true, "describe": true, "explain": true,
-		"api-resources": true, "template": true,
-	},
-	"net": {},
+func (a Atom) Effects() (result1 []world.Op) {
+	__ractx := &_raa820e406Ctx{v0: a}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_raa820e406RecoverReturn(value)
+	}()
+	defer func() {
+		_raa820e406RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-var effectFlagsWithValue = map[string]bool{
-	"-C": true, "-c": true, "--git-dir": true, "--work-tree": true,
-	"--context": true, "-H": true, "--host": true, "--config": true,
-	"--namespace": true, "-n": true, "--kubeconfig": true,
+type _raa820e406Ctx struct {
+	v0     Atom
+	t1     []world.Op
+	v2     world.Kind
+	defers []func()
+	t4     stepKind
 }
 
-func (a Atom) Effects() []world.Op {
-	if a.External != nil {
-		return externalEffects(a.Text, a.External)
-	}
-	if a.Step == nil {
-		return nil
-	}
-	switch a.Step.kind {
-	case stepTouch:
-		return []world.Op{{Kind: world.KindRedirect, Path: a.Step.path}}
-	case stepCp:
-		return []world.Op{{Kind: world.KindCp, Src: a.Step.src, Dst: a.Step.dst}}
-	case stepMv:
-		return []world.Op{{Kind: world.KindMv, Src: a.Step.src, Dst: a.Step.dst}}
-	case stepRm:
-		return []world.Op{{Kind: world.KindRm, Path: a.Step.path}}
-	case stepMkdir:
-		return []world.Op{{Kind: world.KindMkdir, Path: a.Step.path}}
-	case stepRmdir:
-		return []world.Op{{Kind: world.KindRmdir, Path: a.Step.path}}
-	case stepSed:
-		return []world.Op{{Kind: world.KindSedSubst, Path: a.Step.path}}
-	}
-	if a.Step.redirect == "" {
-		return nil
-	}
-	kind := world.KindRedirect
-	if a.Step.appendTo {
-		kind = world.KindRedirectAppend
-	}
-	return []world.Op{{Kind: kind, Path: a.Step.redirect}}
+func (__ractx *_raa820e406Ctx) _raa820e406Cond2() bool {
+	return __ractx.v0.External != nil
 }
-
-func externalReadOnly(program string, argv []string) bool {
-	if Toolchain(program) {
-		return false
+func (__ractx *_raa820e406Ctx) _raa820e406Then3() {
+	{
+		__ractx.t1 = externalEffects(__ractx.v0.Text, __ractx.v0.External)
+		panic(_raa820e406Return)
 	}
-	if _, ok := effectKind(program); !ok {
-		return false
-	}
-	return effectReadOnly(program, argv)
 }
-
-func externalEffects(text string, argv []string) []world.Op {
-	if len(argv) == 0 {
-		return nil
+func (__ractx *_raa820e406Ctx) _raa820e406If1() {
+	if __ractx._raa820e406Cond2() {
+		__ractx._raa820e406Then3()
 	}
-	program := argv[0]
-	if Toolchain(program) {
-		return nil
-	}
-	if _, ok := effectKind(program); !ok {
-		return nil
-	}
-	if effectReadOnly(program, argv) {
-		return nil
-	}
-	shown := strings.TrimSpace(text)
-	if shown == "" {
-		shown = strings.Join(argv, " ")
-	}
-	return []world.Op{{Kind: world.KindExtEffect, Path: shown}}
 }
-
-func effectReadOnly(program string, argv []string) bool {
-	resource, ok := effectKind(program)
-	if !ok {
-		return false
-	}
-	verbs := effectReadOnlyVerbs[resource]
-	if len(verbs) == 0 {
-		return false
-	}
-	word := effectSubcommand(argv)
-	return word != "" && verbs[word]
+func (__ractx *_raa820e406Ctx) _raa820e406Cond5() bool {
+	return __ractx.v0.Step == nil
 }
-
-func effectSubcommand(argv []string) string {
-	for index := 1; index < len(argv); index++ {
-		arg := argv[index]
-		if strings.HasPrefix(arg, "-") {
-			if effectFlagsWithValue[arg] {
-				index++
-			}
-			continue
-		}
-		return strings.ToLower(filepath.Base(arg))
+func (__ractx *_raa820e406Ctx) _raa820e406Then6() {
+	{
+		__ractx.t1 = nil
+		panic(_raa820e406Return)
 	}
-	return ""
+}
+func (__ractx *_raa820e406Ctx) _raa820e406If4() {
+	if __ractx._raa820e406Cond5() {
+		__ractx._raa820e406Then6()
+	}
+}
+func (__ractx *_raa820e406Ctx) _raa820e406Case8() bool {
+	return __ractx.t4 == stepTouch
+}
+func (__ractx *_raa820e406Ctx) _raa820e406CaseBody9() {
+	{
+		__ractx.t1 = []world.Op{{Kind: world.KindRedirect, Path: __ractx.v0.Step.path}}
+		panic(_raa820e406Return)
+	}
+}
+func (__ractx *_raa820e406Ctx) _raa820e406Case10() bool {
+	return __ractx.t4 == stepCp
+}
+func (__ractx *_raa820e406Ctx) _raa820e406CaseBody11() {
+	{
+		__ractx.t1 = []world.Op{{Kind: world.KindCp, Src: __ractx.v0.Step.src, Dst: __ractx.v0.Step.dst}}
+		panic(_raa820e406Return)
+	}
+}
+func (__ractx *_raa820e406Ctx) _raa820e406Case12() bool {
+	return __ractx.t4 == stepMv
 }

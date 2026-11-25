@@ -1,57 +1,90 @@
 package world
 
-import (
-	"os"
-	"path/filepath"
-	"testing"
-)
+import "testing"
 
 func TestUndoNRollbackRestoresHiddenMarker(t *testing.T) {
-	w := tempWorld(t)
-	chain, err := OpenChain(w.State())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.WriteBytes("p", []byte("P\n")); err != nil {
-		t.Fatal(err)
-	}
-	appendWrite(t, w, chain, "r", "R", "g1")
-	rmPair, err := applyOpPair(w, Op{Kind: KindRm, Path: "p"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := chain.AppendAtom("rm p", "", "g1", 2, []Pair{rmPair}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(w.Root(), "r")); err != nil {
-		t.Fatal(err)
-	}
+	__ractx := &_raadd23c61Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_raadd23c61RecoverReturn(value)
+	}()
+	defer func() {
+		_raadd23c61RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	before, err := w.snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	hiddenPath := filepath.Join(w.State(), "hidden", "p")
-	hiddenBefore, err := os.ReadFile(hiddenPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !w.IsHidden("p") {
-		t.Fatal("test setup failed: p should be in the hidden set")
-	}
+type _raadd23c61Ctx struct {
+	v0     *testing.T
+	v1     *World
+	v2     *Chain
+	v3     error
+	v4     error
+	v5     Pair
+	v6     error
+	v7     error
+	v8     map[string][]byte
+	v9     string
+	v10    []byte
+	v11    error
+	v12    map[string][]byte
+	defers []func()
+}
 
-	if _, err := chain.UndoN(w, 2); err == nil {
-		t.Fatal("the second inverse is not applicable but the undo succeeded")
+func (__ractx *_raadd23c61Ctx) _raadd23c61Step1() {
+	__ractx.v1 = tempWorld(__ractx.v0)
+	__ractx.v2, __ractx.v3 = OpenChain(__ractx.v1.State())
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Cond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Step5() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Then4() {
+	__ractx._raadd23c61Step5()
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61If2() {
+	if __ractx._raadd23c61Cond3() {
+		__ractx._raadd23c61Then4()
 	}
-
-	after, err := w.snapshot()
-	if err != nil {
-		t.Fatal(err)
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Cond7() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61IfInit8() {
+	__ractx.v4 = __ractx.v1.WriteBytes("p", []byte("P\n"))
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Step10() {
+	__ractx.v0.Fatal(__ractx.v4)
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Then9() {
+	__ractx._raadd23c61Step10()
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61If6() {
+	__ractx._raadd23c61IfInit8()
+	if __ractx._raadd23c61Cond7() {
+		__ractx._raadd23c61Then9()
 	}
-	assertSnapshotsEqual(t, w, before, after, "the world differs after rollback from before the undo")
-	if !w.IsHidden("p") {
-		t.Fatal("p lost its hidden marker after rollback")
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Step11() {
+	appendWrite(__ractx.v0, __ractx.v1, __ractx.v2, "r", "R", "g1")
+	__ractx.v5, __ractx.v3 = applyOpPair(__ractx.v1, Op{Kind: KindRm, Path: "p"})
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Cond13() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Step15() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Then14() {
+	__ractx._raadd23c61Step15()
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61If12() {
+	if __ractx._raadd23c61Cond13() {
+		__ractx._raadd23c61Then14()
 	}
-	assertHiddenBytes(t, hiddenPath, hiddenBefore)
-	assertNoPending(t, chain)
+}
+func (__ractx *_raadd23c61Ctx) _raadd23c61Cond17() bool {
+	return __ractx.v6 != nil
 }

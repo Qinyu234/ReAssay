@@ -9,10 +9,14 @@ export function checkType(type, owner, byName, visiting) {
     return;
   }
   if (!byName.has(type.schema)) {
-    throw new DslError(`${owner.name} references unknown schema ${type.schema}`);
+    throw new DslError(
+      `${owner.name} references unknown schema ${type.schema}`,
+    );
   }
   if (visiting.has(type.schema)) {
-    throw new DslError(`cyclic schema reference at ${owner.name}.${type.schema}`);
+    throw new DslError(
+      `cyclic schema reference at ${owner.name}.${type.schema}`,
+    );
   }
   visiting.add(type.schema);
   const schema = byName.get(type.schema);

@@ -1,9 +1,6 @@
 package scheduler
 
-import (
-	"context"
-	"fmt"
-)
+import "context"
 
 type runState struct {
 	tasks        []Task
@@ -19,94 +16,84 @@ type runState struct {
 	cancelSignal <-chan struct{}
 }
 
-func (e *Engine) Run(ctx context.Context, tasks []Task) []Outcome {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	outcomes := make([]Outcome, len(tasks))
-	for index := range outcomes {
-		outcomes[index].Index = index
-	}
-	limit := len(tasks)
-	if e.limits.MaxTasks > 0 && limit > e.limits.MaxTasks {
-		limit = e.limits.MaxTasks
-		for index := limit; index < len(tasks); index++ {
-			outcomes[index].Err = ErrMaxTasks
-		}
-	}
-	if limit == 0 {
-		return outcomes
-	}
-	if err := ctx.Err(); err != nil {
-		for index := 0; index < limit; index++ {
-			outcomes[index].Err = err
-		}
-		return outcomes
-	}
-	dependencies, dependents := graph(tasks[:limit])
-	ready := make([]int, 0, limit)
-	for index, count := range dependencies {
-		if count == 0 {
-			ready = append(ready, index)
-		}
-	}
-	state := &runState{
-		tasks: tasks, outcomes: outcomes, dependencies: dependencies, dependents: dependents,
-		ready: ready, done: make(chan taskResult, limit), limit: limit, cancelSignal: ctx.Done(),
-	}
-	e.runReady(ctx, state)
-	state.fillUnscheduled(ctx)
-	return outcomes
+func (e *Engine) Run(ctx context.Context, tasks []Task) (result1 []Outcome) {
+	__ractx := &_ra5a3d2a17Ctx{v0: e, v1: ctx, v2: tasks}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t3
+		_ra5a3d2a17RecoverReturn(value)
+	}()
+	defer func() {
+		_ra5a3d2a17RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func (e *Engine) runReady(ctx context.Context, state *runState) {
-	for state.finished < state.limit {
-		if ctx.Err() != nil {
-			state.cancelled = true
-		}
-		for !state.cancelled && state.running < e.limits.MaxParallel && len(state.ready) > 0 {
-			index := state.ready[0]
-			state.ready = state.ready[1:]
-			state.running++
-			go e.dispatch(ctx, state.tasks[index], index, state.done)
-		}
-		if state.running == 0 {
-			break
-		}
-		select {
-		case result := <-state.done:
-			state.running--
-			state.finished++
-			state.record(result)
-		case <-state.cancelSignal:
-			state.cancelled = true
-			state.cancelSignal = nil
-		}
-	}
+type _ra5a3d2a17Ctx struct {
+	v0     *Engine
+	v1     context.Context
+	v2     []Task
+	t3     []Outcome
+	v4     []Outcome
+	v5     int
+	v6     int
+	v7     int
+	v8     error
+	v9     int
+	v10    []int
+	v11    [][]int
+	v12    []int
+	v13    int
+	v14    int
+	v15    *runState
+	defers []func()
+	t17    []Outcome
+	t18    []int
 }
 
-func (s *runState) record(result taskResult) {
-	s.outcomes[result.index] = Outcome{
-		Index: result.index, Value: result.value, Err: result.err,
-		Started: result.started, Ended: result.ended,
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17Cond2() bool {
+	return __ractx.v1 == nil
+}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17Step4() {
+	__ractx.v1 = context.Background()
+}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17Then3() {
+	__ractx._ra5a3d2a17Step4()
+}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17If1() {
+	if __ractx._ra5a3d2a17Cond2() {
+		__ractx._ra5a3d2a17Then3()
 	}
-	for _, dependent := range s.dependents[result.index] {
-		s.dependencies[dependent]--
-		if s.dependencies[dependent] == 0 {
-			s.ready = append(s.ready, dependent)
+}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17Step5() {
+	__ractx.v4 = make([]Outcome, len(__ractx.v2))
+}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17RangeValue7() {
+	__ractx.t17 = __ractx.v4
+}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17Step9() {
+	__ractx.v4[__ractx.v5].Index = __ractx.v5
+}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17Loop8() {
+	__ractx._ra5a3d2a17Step9()
+}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17Range6() {
+	__ractx._ra5a3d2a17RangeValue7()
+	for __ractx.v5 = range __ractx.t17 {
+		if _ra5a3d2a17RunLoop(1, func() {
+			__ractx._ra5a3d2a17Loop8()
+		}) {
+			return
 		}
 	}
 }
-
-func (s *runState) fillUnscheduled(ctx context.Context) {
-	for index := 0; index < s.limit; index++ {
-		if !s.outcomes[index].Started.IsZero() || s.outcomes[index].Err != nil {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			s.outcomes[index].Err = err
-		} else {
-			s.outcomes[index].Err = fmt.Errorf("scheduler: task %q was not scheduled", s.tasks[index].ID)
-		}
-	}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17Step10() {
+	__ractx.v6 = len(__ractx.v2)
+}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17Cond12() bool {
+	return __ractx.v0.limits.MaxTasks > 0 && __ractx.v6 > __ractx.v0.limits.MaxTasks
+}
+func (__ractx *_ra5a3d2a17Ctx) _ra5a3d2a17Step14() {
+	__ractx.v6 = __ractx.v0.limits.MaxTasks
 }

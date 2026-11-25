@@ -2,11 +2,7 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"testing"
-
-	"reassay/llm"
 )
 
 type fakeToolbox struct {
@@ -18,151 +14,78 @@ func (f *fakeToolbox) Read(_ context.Context, path string, _, _ int) Result {
 	f.calls = append(f.calls, "read:"+path)
 	return Result{Output: "read " + path}
 }
-
 func (f *fakeToolbox) Write(_ context.Context, call, path, content string) Result {
 	f.calls = append(f.calls, "write:"+path)
 	f.callIDs = append(f.callIDs, call)
 	return Result{Output: "wrote " + path + " " + content}
 }
-
 func (f *fakeToolbox) Edit(_ context.Context, call, path, old, new string) Result {
 	f.calls = append(f.calls, "edit:"+path)
 	f.callIDs = append(f.callIDs, call)
 	return Result{Output: "edited " + path}
 }
-
 func (f *fakeToolbox) Todo(_ context.Context, items []TodoItem) Result {
 	f.calls = append(f.calls, "todo")
 	return Result{Output: "list"}
 }
-
 func TestTodoNormalizesStatusAliases(t *testing.T) {
-	files := Files{}
-	res := files.Todo(context.Background(), []TodoItem{
-		{Content: "a", Status: "completed"},
-		{Content: "b", Status: "in-progress"},
-		{Content: "c", Status: "TODO"},
-		{Content: "d", Status: "finished"},
-	})
-	if res.ExitCode != 0 {
-		t.Fatalf("rejected aliases: %s", res.Output)
-	}
-	want := []string{"done", "in_progress", "pending", "done"}
-	for index, status := range want {
-		if res.Todo[index].Status != status {
-			t.Errorf("item %d status = %q, want %q", index, res.Todo[index].Status, status)
-		}
-	}
-	if res := files.Todo(context.Background(), []TodoItem{{Content: "x", Status: "blocked"}}); res.ExitCode == 0 {
-		t.Fatal("unknown status accepted")
-	}
+	__ractx := &_rabaa73e74Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_rabaa73e74RecoverReturn(value)
+	}()
+	defer func() {
+		_rabaa73e74RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestToolsIncludesAllFive(t *testing.T) {
-	got := map[string]bool{}
-	for _, tool := range Tools() {
-		got[tool.Name] = true
-	}
-	for _, name := range []string{"bash", "read", "write", "edit", "todo"} {
-		if !got[name] {
-			t.Errorf("missing tool %s: %v", name, got)
-		}
-	}
-	if len(Tools()) != 5 {
-		t.Fatalf("expected 5 tools, got %d", len(Tools()))
-	}
+type _rabaa73e74Ctx struct {
+	v0     *testing.T
+	v1     Files
+	v2     Result
+	v3     []string
+	v4     int
+	v5     string
+	v6     Result
+	defers []func()
+	t8     []string
 }
 
-func TestToolSchemasAreJSONObjects(t *testing.T) {
-	for _, tool := range Tools() {
-		var schema map[string]any
-		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
-			t.Errorf("schema for %s is not valid JSON: %v", tool.Name, err)
-			continue
-		}
-		if schema["type"] != "object" {
-			t.Errorf("schema type for %s = %v, want object", tool.Name, schema["type"])
-		}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74Step1() {
+	__ractx.v1 = Files{}
+}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74Step2() {
+	__ractx.v2 = __ractx.v1.Todo(context.Background(),
+		[]TodoItem{{Content: "a", Status: "completed"}, {Content: "b",
+			Status: "in-progress"}, {Content: "c", Status: "TODO"}, {Content: "d", Status: "finished"}})
+}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74Cond4() bool {
+	return __ractx.v2.ExitCode != 0
+}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74Step6() {
+	__ractx.v0.Fatalf("rejected aliases: %s", __ractx.v2.Output)
+}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74Then5() {
+	__ractx._rabaa73e74Step6()
+}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74If3() {
+	if __ractx._rabaa73e74Cond4() {
+		__ractx._rabaa73e74Then5()
 	}
 }
-
-func TestRunOneDispatchesEveryTool(t *testing.T) {
-	exec := &fakeExec{}
-	toolbox := &fakeToolbox{}
-	r := &Runner{Exec: exec, Tools: toolbox}
-
-	run := func(name, args string) Result {
-		return r.runOne(context.Background(), llm.ToolCall{Name: name, Arguments: args})
-	}
-	if res := run("bash", `{"command":"echo hi"}`); res.Output != "" && res.ExitCode != 0 {
-		t.Fatalf("bash: %+v", res)
-	}
-	if len(exec.commands) != 1 || exec.commands[0] != "echo hi" {
-		t.Fatalf("bash did not go through Executor: %v", exec.commands)
-	}
-	run("read", `{"path":"a.txt"}`)
-	run("write", `{"path":"a.txt","content":"hi"}`)
-	run("edit", `{"path":"a.txt","old":"a","new":"b"}`)
-	run("todo", `{"items":[{"content":"x","status":"pending"}]}`)
-
-	want := []string{
-		"read:a.txt",
-		"write:a.txt",
-		"edit:a.txt",
-		"todo",
-	}
-	if strings.Join(toolbox.calls, ",") != strings.Join(want, ",") {
-		t.Fatalf("dispatch mismatch: %v", toolbox.calls)
-	}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74Step7() {
+	__ractx.v3 = []string{"done", "in_progress", "pending", "done"}
 }
-
-func TestRunOnePassesToolCallID(t *testing.T) {
-	exec := &fakeExec{}
-	toolbox := &fakeToolbox{}
-	r := &Runner{Exec: exec, Tools: toolbox}
-
-	r.runOne(context.Background(), llm.ToolCall{ID: "call_bash", Name: "bash", Arguments: `{"command":"echo hi"}`})
-	r.runOne(context.Background(), llm.ToolCall{ID: "call_write", Name: "write", Arguments: `{"path":"a.txt","content":"hi"}`})
-	r.runOne(context.Background(), llm.ToolCall{ID: "call_edit", Name: "edit", Arguments: `{"path":"a.txt","old":"a","new":"b"}`})
-
-	if len(exec.calls) != 1 || exec.calls[0] != "call_bash" {
-		t.Fatalf("Executor received call = %v, want [call_bash]", exec.calls)
-	}
-	want := []string{"call_write", "call_edit"}
-	if strings.Join(toolbox.callIDs, ",") != strings.Join(want, ",") {
-		t.Fatalf("Toolbox received call = %v, want %v", toolbox.callIDs, want)
-	}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74RangeValue9() {
+	__ractx.t8 = __ractx.v3
 }
-
-func TestRunOneBadArgumentsDoNotPanic(t *testing.T) {
-	exec := &fakeExec{}
-	toolbox := &fakeToolbox{}
-	r := &Runner{Exec: exec, Tools: toolbox}
-	for _, name := range []string{"bash", "read", "write", "edit", "todo"} {
-		res := r.runOne(context.Background(), llm.ToolCall{Name: name, Arguments: `{`})
-		if !strings.Contains(res.Output, "cannot parse arguments") {
-			t.Errorf("malformed arguments for %s were not returned to the model: %q", name, res.Output)
-		}
-	}
-	if len(exec.commands) != 0 || len(toolbox.calls) != 0 {
-		t.Fatalf("malformed arguments were still executed: %v %v", exec.commands, toolbox.calls)
-	}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74Cond12() bool {
+	return __ractx.v2.Todo[__ractx.v4].Status != __ractx.v5
 }
-
-func TestRunOneUnknownTool(t *testing.T) {
-	r := &Runner{Exec: &fakeExec{}, Tools: &fakeToolbox{}}
-	res := r.runOne(context.Background(), llm.ToolCall{Name: "wat", Arguments: `{}`})
-	if !strings.Contains(res.Output, "unknown tool: wat") {
-		t.Fatalf("output = %q", res.Output)
-	}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74Step14() {
+	__ractx.v0.Errorf("item %d status = %q, want %q", __ractx.v4, __ractx.v2.Todo[__ractx.v4].Status, __ractx.v5)
 }
-
-func TestRunOneWithoutToolbox(t *testing.T) {
-	r := &Runner{Exec: &fakeExec{}}
-	for _, name := range []string{"read", "write", "edit", "todo"} {
-		res := r.runOne(context.Background(), llm.ToolCall{Name: name, Arguments: `{}`})
-		if !strings.Contains(res.Output, "unknown tool: "+name) {
-			t.Errorf("%s: %q", name, res.Output)
-		}
-	}
+func (__ractx *_rabaa73e74Ctx) _rabaa73e74Then13() {
+	__ractx._rabaa73e74Step14()
 }

@@ -1,18 +1,10 @@
 package main
 
 import (
-	"context"
 	"flag"
-	"fmt"
 	"os"
-	"strings"
-	"time"
-
-	"reassay/filesystem"
-	"reassay/hlc"
-	"reassay/llm"
 	"reassay/store"
-	"reassay/world"
+	"strings"
 )
 
 type msgOptions struct {
@@ -30,123 +22,76 @@ type msgOptions struct {
 }
 
 func main() {
-	opts := parseOptions()
+	__ractx := &_ra88dd2ea2Ctx{}
+	defer func() {
+		value := recover()
+		_ra88dd2ea2RecoverReturn(value)
+	}()
+	defer func() {
+		_ra88dd2ea2RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
+
+type _ra88dd2ea2Ctx struct {
+	v0     msgOptions
+	v1     string
+	v2     error
+	v3     string
+	v4     *store.Store
+	v5     *store.Session
+	v6     error
+	defers []func()
+}
+
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Step1() {
+	__ractx.v0 = parseOptions()
 	loadDotEnv()
-	opts.provider = firstNonEmpty(opts.provider, os.Getenv("LLM_PROVIDER"), "openai")
-	opts.model = firstNonEmpty(opts.model, os.Getenv("LLM_MODEL"))
-	if opts.model == "" {
-		fail("must pass -model, or set LLM_MODEL in .env")
-	}
-	text, err := gatherInput(flag.Args())
-	if err != nil {
-		fail(err.Error())
-	}
-	text = strings.TrimSpace(text)
-	if text == "" {
-		fail("no message content")
-	}
-	workspace, err := os.Getwd()
-	if err != nil {
-		fail(err.Error())
-	}
-	dbStore, err := store.Open(firstNonEmpty(opts.db, os.Getenv("REASSAY_DB")))
-	if err != nil {
-		fail(err.Error())
-	}
-	defer dbStore.Close()
-	session, err := dbStore.Resume(workspace, opts.provider, opts.model)
-	if err != nil {
-		fail(err.Error())
-	}
-	if err := runTurn(context.Background(), opts, workspace, text, session); err != nil {
-		fail(err.Error())
+	__ractx.v0.provider = firstNonEmpty(__ractx.v0.provider, os.Getenv("LLM_PROVIDER"), "openai")
+}
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Step2() {
+	__ractx.v0.model = firstNonEmpty(__ractx.v0.model, os.Getenv("LLM_MODEL"))
+}
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Cond4() bool {
+	return __ractx.v0.model == ""
+}
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Step6() {
+	fail("must pass -model, or set LLM_MODEL in .env")
+}
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Then5() {
+	__ractx._ra88dd2ea2Step6()
+}
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2If3() {
+	if __ractx._ra88dd2ea2Cond4() {
+		__ractx._ra88dd2ea2Then5()
 	}
 }
-
-func parseOptions() msgOptions {
-	provider := flag.String("provider", "", "provider name, or an http(s) address (sent in OpenAI shape); defaults to openai")
-	model := flag.String("model", "", "model name, passed to the provider verbatim; LLM_MODEL in .env also works")
-	system := flag.String("system", "", "system prompt, applies to this call only and is not written to the log")
-	maxTokens := flag.Int("max", 0, "max output tokens; 0 = use the provider default")
-	temperature := flag.Float64("temp", -1, "sampling temperature; negative = do not send")
-	stream := flag.Bool("stream", true, "stream the response (only the OpenAI shape supports it; disable to wait for the whole reply)")
-	raw := flag.Bool("raw", false, "print the provider's raw response to stderr (non-streaming only)")
-	tools := flag.Bool("tools", false, "register tools: reversible bash + read/write/edit/todo (backed by the FS manager)")
-	owner := flag.String("owner", "", "registration name under the virtual root; defaults to the current OS user name")
-	project := flag.String("project", "", "project name of the mount point; defaults to the base name of the project root")
-	db := flag.String("db", "", "database file path; defaults to REASSAY_DB, then ~/.reassay/reassay.db")
-	flag.Parse()
-	return msgOptions{
-		provider: *provider, model: *model, system: *system, maxTokens: *maxTokens,
-		temperature: *temperature, stream: *stream, raw: *raw, tools: *tools,
-		owner: *owner, project: *project, db: *db,
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Step7() {
+	__ractx.v1, __ractx.v2 = gatherInput(flag.Args())
+}
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Cond9() bool {
+	return __ractx.v2 != nil
+}
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Step11() {
+	fail(__ractx.v2.Error())
+}
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Then10() {
+	__ractx._ra88dd2ea2Step11()
+}
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2If8() {
+	if __ractx._ra88dd2ea2Cond9() {
+		__ractx._ra88dd2ea2Then10()
 	}
 }
-
-func runTurn(ctx context.Context, opts msgOptions, workspace, text string, session *store.Session) error {
-	manager, chain, err := openToolWorld(opts, workspace)
-	if err != nil {
-		return err
-	}
-	history := session.History()
-	messages := session.Messages()
-	environmentNotice(opts, session, chain, &text)
-	req := buildRequest(opts, text, withTodo(opts.system, session), messages)
-	client := llm.NewClient()
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, 300*time.Second)
-	defer cancel()
-	resp, transcript, fsResults, elapsed, err := callModel(ctx, opts, req, client, manager, start)
-	return logTurn(session, history, messages, text, resp, transcript, fsResults, elapsed, err, opts.raw)
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Step12() {
+	__ractx.v1 = strings.TrimSpace(__ractx.v1)
 }
-
-func openToolWorld(opts msgOptions, workspace string) (*filesystem.Manager, *world.Chain, error) {
-	if !opts.tools {
-		return nil, nil, nil
-	}
-	fsWorld, err := world.Open(".")
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot open world: %w", err)
-	}
-	chain, err := world.OpenChain(fsWorld.State())
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot open command chain: %w", err)
-	}
-	mount, err := resolveMount(opts.owner, opts.project, workspace)
-	if err != nil {
-		return nil, nil, err
-	}
-	manager, err := filesystem.New(fsWorld, chain, mount)
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot start FS manager: %w", err)
-	}
-	clock, err := hlc.Open(fsWorld.State())
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot open logical clock: %w", err)
-	}
-	manager.Clock = clock
-	fmt.Fprintf(os.Stderr, "namespace %s\n", mount.Path())
-	return manager, chain, nil
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Cond14() bool {
+	return __ractx.v1 == ""
 }
-
-func environmentNotice(opts msgOptions, session *store.Session, chain *world.Chain, text *string) string {
-	if !opts.tools {
-		return ""
-	}
-	tail, ok, err := chain.Tail()
-	if err != nil {
-		fail("cannot read chain tail: " + err.Error())
-	}
-	interrupt, interrupted, err := chain.Interrupted()
-	if err != nil {
-		fail("cannot read interrupt marker: " + err.Error())
-	}
-	notice := strings.Join(notices(tail, ok, session.LastFsSeq(), interrupt, interrupted), "\n")
-	if notice != "" {
-		if err := session.Append(store.Event{Type: "notice", Dir: "out", Content: notice}); err != nil {
-			fail("cannot write to session: " + err.Error())
-		}
-		*text = "[environment] " + notice + "\n\n" + *text
-	}
-	return notice
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Step16() {
+	fail("no message content")
+}
+func (__ractx *_ra88dd2ea2Ctx) _ra88dd2ea2Then15() {
+	__ractx._ra88dd2ea2Step16()
 }

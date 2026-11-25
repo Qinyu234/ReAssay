@@ -8,12 +8,22 @@ import (
 	"reassay/world"
 )
 
-func (m *Manager) appendRecord(ctx context.Context, userID, cmd, call, group string, stage int, pairs []world.Pair) (world.Record, error) {
-	meta, err := m.recordMeta(ctx, userID)
+type appendRecordArgs struct {
+	ctx    context.Context
+	userID string
+	cmd    string
+	call   string
+	group  string
+	stage  int
+	pairs  []world.Pair
+}
+
+func (m *Manager) appendRecord(args appendRecordArgs) (world.Record, error) {
+	meta, err := m.recordMeta(args.ctx, args.userID)
 	if err != nil {
 		return world.Record{}, err
 	}
-	return m.chain.AppendAtomMetaLocked(cmd, call, group, stage, pairs, meta)
+	return m.chain.AppendAtomMetaLocked(args.cmd, args.call, args.group, args.stage, args.pairs, meta)
 }
 
 func (m *Manager) recordMeta(ctx context.Context, userID string) (world.RecordMeta, error) {

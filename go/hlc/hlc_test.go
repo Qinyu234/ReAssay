@@ -27,7 +27,13 @@ func TestNowMonotonic(t *testing.T) {
 	c := newClockAt(t, "node-a", wall)
 
 	prev := c.Now()
-	if prev.Wall != wall || prev.Counter != 0 || prev.Node != "node-a" {
+	if _raAny(func() bool {
+		return prev.Wall != wall
+	}, func() bool {
+		return prev.Counter != 0
+	}, func() bool {
+		return prev.Node != "node-a"
+	}) {
 		t.Fatalf("first stamp = %+v, want Wall=%d Counter=0 Node=node-a", prev, wall)
 	}
 	for i := 0; i < 1000; i++ {

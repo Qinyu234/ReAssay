@@ -1,0 +1,88 @@
+.tree summary::-webkit-details-marker {
+  display: none;
+}
+.tree summary::before {
+  content: "›";
+  width: 10px;
+  color: var(--faint);
+}
+.tree details[open] > summary::before {
+  transform: rotate(90deg);
+}
+.tree .children {
+  margin: 0 0 3px 10px;
+  padding-left: 9px;
+  border-left: 1px solid var(--line-soft);
+  list-style: none;
+}
+.tree-file {
+  display: block;
+  width: 100%;
+  padding: 6px 8px 6px 17px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tree-file::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 7px;
+  margin-right: 9px;
+  border: 1px solid var(--faint);
+  border-top: 0;
+}
+.tree-file:hover {
+  color: var(--ink);
+  background: #211d18;
+}
+.tree-file[aria-current="true"] {
+  color: var(--amber);
+  background: var(--amber-wash);
+}
+.sidebar-foot {
+  padding: 20px 24px 22px;
+  border-top: 1px solid var(--line);
+}
+.workspace-name {
+  overflow: hidden;
+  font-family: var(--display);
+  font-size: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-root {
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.connection-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.connection-dot.ready {
+  background: var(--sage);
+  box-shadow: 0 0 0 3px #243028;
+}
+.connection-dot.error {
+  background: var(--rose);
+}

@@ -1,47 +1,94 @@
 package world
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestVerifyRejectsInverseRewrite(t *testing.T) {
-	w := tempWorld(t)
-	chain, err := OpenChain(w.State())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
-		if err := w.WriteBytes(name, []byte("old-"+name+"\n")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
-		pair, err := applyOpPair(w, Op{Kind: KindRedirect, Path: name, Content: []byte("new-" + name + "\n")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := chain.Append("write "+name, []Pair{pair}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := chain.Verify(); err != nil {
-		t.Fatalf("setup chain should verify: %v", err)
-	}
+	__ractx := &_raa415542dCtx{v0: t}
+	defer func() {
+		value := recover()
+		_raa415542dRecoverReturn(value)
+	}()
+	defer func() {
+		_raa415542dRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	records, err := chain.Records()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(records[1].Pairs) == 0 || len(records[1].Pairs[0].Inverse.Content) == 0 {
-		t.Fatal("test setup needs an inverse with content")
-	}
-	records[1].Pairs[0].Inverse.Content = []byte("attacker-bytes\n")
-	rewriteChain(t, chain, records)
+type _raa415542dCtx struct {
+	v0     *testing.T
+	v1     *World
+	v2     *Chain
+	v3     error
+	v4     string
+	v5     error
+	v6     string
+	v7     Pair
+	v8     error
+	v9     error
+	v10    error
+	v11    []Record
+	v12    error
+	defers []func()
+	t14    []string
+	t15    []string
+}
 
-	if err := chain.Verify(); err == nil {
-		t.Fatal("verify accepted a rewritten inverse")
-	} else if !strings.Contains(err.Error(), "hash") {
-		t.Fatalf("unexpected error: %v", err)
+func (__ractx *_raa415542dCtx) _raa415542dStep1() {
+	__ractx.v1 = tempWorld(__ractx.v0)
+	__ractx.v2, __ractx.v3 = OpenChain(__ractx.v1.State())
+}
+func (__ractx *_raa415542dCtx) _raa415542dCond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_raa415542dCtx) _raa415542dStep5() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_raa415542dCtx) _raa415542dThen4() {
+	__ractx._raa415542dStep5()
+}
+func (__ractx *_raa415542dCtx) _raa415542dIf2() {
+	if __ractx._raa415542dCond3() {
+		__ractx._raa415542dThen4()
 	}
+}
+func (__ractx *_raa415542dCtx) _raa415542dRangeValue7() {
+	__ractx.t14 = []string{"a.txt", "b.txt", "c.txt"}
+}
+func (__ractx *_raa415542dCtx) _raa415542dCond10() bool {
+	return __ractx.v5 != nil
+}
+func (__ractx *_raa415542dCtx) _raa415542dIfInit11() {
+	__ractx.v5 = __ractx.v1.WriteBytes(__ractx.v4, []byte("old-"+__ractx.v4+"\n"))
+}
+func (__ractx *_raa415542dCtx) _raa415542dStep13() {
+	__ractx.v0.Fatal(__ractx.v5)
+}
+func (__ractx *_raa415542dCtx) _raa415542dThen12() {
+	__ractx._raa415542dStep13()
+}
+func (__ractx *_raa415542dCtx) _raa415542dIf9() {
+	__ractx._raa415542dIfInit11()
+	if __ractx._raa415542dCond10() {
+		__ractx._raa415542dThen12()
+	}
+}
+func (__ractx *_raa415542dCtx) _raa415542dLoop8() {
+	__ractx._raa415542dIf9()
+}
+func (__ractx *_raa415542dCtx) _raa415542dRange6() {
+	__ractx._raa415542dRangeValue7()
+	for _, __ractx.v4 = range __ractx.t14 {
+		if _raa415542dRunLoop(1, func() {
+			__ractx._raa415542dLoop8()
+		}) {
+			return
+		}
+	}
+}
+func (__ractx *_raa415542dCtx) _raa415542dRangeValue15() {
+	__ractx.t15 = []string{"a.txt", "b.txt", "c.txt"}
+}
+func (__ractx *_raa415542dCtx) _raa415542dStep17() {
+	__ractx.v7, __ractx.v8 = applyOpPair(__ractx.v1,
+		Op{Kind: KindRedirect, Path: __ractx.v6, Content: []byte("new-" + __ractx.v6 + "\n")})
 }

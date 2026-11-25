@@ -2,41 +2,101 @@ package localtoken
 
 import (
 	"crypto/rand"
-	"crypto/subtle"
-	"encoding/hex"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-func Ensure(root string) (string, error) {
-	path := filepath.Join(root, "token")
-	if raw, err := os.ReadFile(path); err == nil {
-		if token := strings.TrimSpace(string(raw)); token != "" {
-			return token, nil
-		}
-	} else if !os.IsNotExist(err) {
-		return "", fmt.Errorf("failed to read token %s: %w", path, err)
-	}
-	var buf [32]byte
-	if _, err := rand.Read(buf[:]); err != nil {
-		return "", fmt.Errorf("failed to generate token: %w", err)
-	}
-	token := hex.EncodeToString(buf[:])
-	if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
-		return "", fmt.Errorf("failed to write token %s: %w", path, err)
-	}
-	return token, nil
+func Ensure(root string) (result1 string, result2 error) {
+	__ractx := &_ra9f6e75c0Ctx{v0: root}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		result2 = __ractx.t2
+		_ra9f6e75c0RecoverReturn(value)
+	}()
+	defer func() {
+		_ra9f6e75c0RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func Check(r *http.Request, token string) bool {
-	const prefix = "Bearer "
-	header := r.Header.Get("Authorization")
-	if !strings.HasPrefix(header, prefix) {
-		return false
+type _ra9f6e75c0Ctx struct {
+	v0     string
+	t1     string
+	t2     error
+	v3     string
+	v4     []byte
+	v5     error
+	v6     string
+	v7     [32]byte
+	v8     error
+	v9     string
+	v10    error
+	defers []func()
+}
+
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0Step1() {
+	__ractx.v3 = filepath.Join(__ractx.v0, "token")
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0Cond3() bool {
+	return __ractx.v5 == nil
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0IfInit4() {
+	__ractx.v4, __ractx.v5 = os.ReadFile(__ractx.v3)
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0Cond7() bool {
+	return __ractx.v6 != ""
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0IfInit8() {
+	__ractx.v6 = strings.TrimSpace(string(__ractx.v4))
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0Then9() {
+	{
+		__ractx.t1, __ractx.t2 = __ractx.v6, nil
+		panic(_ra9f6e75c0Return)
 	}
-	got := strings.TrimSpace(strings.TrimPrefix(header, prefix))
-	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0If6() {
+	__ractx._ra9f6e75c0IfInit8()
+	if __ractx._ra9f6e75c0Cond7() {
+		__ractx._ra9f6e75c0Then9()
+	}
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0Then5() {
+	__ractx._ra9f6e75c0If6()
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0If2() {
+	__ractx._ra9f6e75c0IfInit4()
+	if __ractx._ra9f6e75c0Cond3() {
+		__ractx._ra9f6e75c0Then5()
+		return
+	} else {
+		__ractx._ra9f6e75c0Else10()
+	}
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0Cond12() bool {
+	return !os.IsNotExist(__ractx.v5)
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0Then13() {
+	{
+		__ractx.t1, __ractx.t2 = "", fmt.Errorf("failed to read token %s: %w", __ractx.v3, __ractx.v5)
+		panic(_ra9f6e75c0Return)
+	}
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0If11() {
+	if __ractx._ra9f6e75c0Cond12() {
+		__ractx._ra9f6e75c0Then13()
+	}
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0Else10() {
+	__ractx._ra9f6e75c0If11()
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0Cond15() bool {
+	return __ractx.v8 != nil
+}
+func (__ractx *_ra9f6e75c0Ctx) _ra9f6e75c0IfInit16() {
+	_, __ractx.v8 = rand.Read(__ractx.v7[:])
 }

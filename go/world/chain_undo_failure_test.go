@@ -7,41 +7,88 @@ import (
 )
 
 func TestUndoNLeavesEverythingUntouchedWhenLaterInverseIsNotApplicable(t *testing.T) {
-	w := tempWorld(t)
-	chain, err := OpenChain(w.State())
-	if err != nil {
-		t.Fatal(err)
-	}
-	appendWrite(t, w, chain, "c.txt", "c", "g1")
-	appendWrite(t, w, chain, "d.txt", "d", "g1")
+	__ractx := &_ra5395a9a0Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_ra5395a9a0RecoverReturn(value)
+	}()
+	defer func() {
+		_ra5395a9a0RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	if err := os.Remove(filepath.Join(w.Root(), "c.txt")); err != nil {
-		t.Fatal(err)
-	}
-	before, err := w.snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	recordsBefore, err := chain.Records()
-	if err != nil {
-		t.Fatal(err)
-	}
+type _ra5395a9a0Ctx struct {
+	v0     *testing.T
+	v1     *World
+	v2     *Chain
+	v3     error
+	v4     error
+	v5     map[string][]byte
+	v6     []Record
+	v7     error
+	v8     map[string][]byte
+	v9     []Record
+	defers []func()
+}
 
-	if _, err := chain.UndoN(w, 2); err == nil {
-		t.Fatal("the second inverse is not applicable but the undo succeeded")
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Step1() {
+	__ractx.v1 = tempWorld(__ractx.v0)
+	__ractx.v2, __ractx.v3 = OpenChain(__ractx.v1.State())
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Cond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Step5() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Then4() {
+	__ractx._ra5395a9a0Step5()
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0If2() {
+	if __ractx._ra5395a9a0Cond3() {
+		__ractx._ra5395a9a0Then4()
 	}
-
-	after, err := w.snapshot()
-	if err != nil {
-		t.Fatal(err)
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Step6() {
+	appendWrite(__ractx.v0, __ractx.v1, __ractx.v2, "c.txt", "c", "g1")
+	appendWrite(__ractx.v0, __ractx.v1, __ractx.v2, "d.txt", "d", "g1")
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Cond8() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0IfInit9() {
+	__ractx.v4 = os.Remove(filepath.Join(__ractx.v1.Root(), "c.txt"))
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Step11() {
+	__ractx.v0.Fatal(__ractx.v4)
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Then10() {
+	__ractx._ra5395a9a0Step11()
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0If7() {
+	__ractx._ra5395a9a0IfInit9()
+	if __ractx._ra5395a9a0Cond8() {
+		__ractx._ra5395a9a0Then10()
 	}
-	assertSnapshotsEqual(t, w, before, after, "a failed undo changed the world")
-	recordsAfter, err := chain.Records()
-	if err != nil {
-		t.Fatal(err)
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Step12() {
+	__ractx.v5, __ractx.v3 = __ractx.v1.snapshot()
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Cond14() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Step16() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Then15() {
+	__ractx._ra5395a9a0Step16()
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0If13() {
+	if __ractx._ra5395a9a0Cond14() {
+		__ractx._ra5395a9a0Then15()
 	}
-	if len(recordsAfter) != len(recordsBefore) {
-		t.Fatalf("a failed undo appended to the chain: %d records → %d records", len(recordsBefore), len(recordsAfter))
-	}
-	assertNoPending(t, chain)
+}
+func (__ractx *_ra5395a9a0Ctx) _ra5395a9a0Step17() {
+	__ractx.v6, __ractx.v3 = __ractx.v2.Records()
 }

@@ -3,53 +3,86 @@ package world
 import "testing"
 
 func TestEffectPairRoundTrip(t *testing.T) {
-	w := tempWorld(t)
-	if err := w.WriteBytes("a.txt", []byte("before\n")); err != nil {
-		t.Fatal(err)
-	}
-	filesBefore, err := w.List()
-	if err != nil {
-		t.Fatal(err)
-	}
+	__ractx := &_radf8ec899Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_radf8ec899RecoverReturn(value)
+	}()
+	defer func() {
+		_radf8ec899RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	want := Effect{
-		Tier: 1, Resource: "git", Identity: "head-old",
+type _radf8ec899Ctx struct {
+	v0     *testing.T
+	v1     *World
+	v2     error
+	v3     []string
+	v4     error
+	v5     Effect
+	v6     Pair
+	v7     Effect
+	v8     error
+	v9     []string
+	defers []func()
+}
+
+func (__ractx *_radf8ec899Ctx) _radf8ec899Step1() {
+	__ractx.v1 = tempWorld(__ractx.v0)
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Cond3() bool {
+	return __ractx.v2 != nil
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899IfInit4() {
+	__ractx.v2 = __ractx.v1.WriteBytes("a.txt", []byte("before\n"))
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Step6() {
+	__ractx.v0.Fatal(__ractx.v2)
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Then5() {
+	__ractx._radf8ec899Step6()
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899If2() {
+	__ractx._radf8ec899IfInit4()
+	if __ractx._radf8ec899Cond3() {
+		__ractx._radf8ec899Then5()
+	}
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Step7() {
+	__ractx.v3, __ractx.v4 = __ractx.v1.List()
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Cond9() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Step11() {
+	__ractx.v0.Fatal(__ractx.v4)
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Then10() {
+	__ractx._radf8ec899Step11()
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899If8() {
+	if __ractx._radf8ec899Cond9() {
+		__ractx._radf8ec899Then10()
+	}
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Step12() {
+	__ractx.v5 = Effect{Tier: 1, Resource: "git", Identity: "head-old",
 		Before: "head-old", After: "head-new",
-		Compensation: "git -C . reset --hard head-old",
-		Why:          "the workspace was dirty before the run",
-	}
-	pair, err := EffectPair(want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pair.Forward.Kind != KindExtEffect || pair.Inverse.Kind != KindExtEffectUndo {
-		t.Fatalf("kind = %s / %s", pair.Forward.Kind, pair.Inverse.Kind)
-	}
-	if pair.Forward.Path != "" || pair.Inverse.Path != "" {
-		t.Fatalf("ext.* paths should not include the world path: %q / %q", pair.Forward.Path, pair.Inverse.Path)
-	}
-	if pair.Forward.Note != pair.Inverse.Note {
-		t.Fatal("the Note of a forward/inverse pair must be byte-identical")
-	}
-	got, err := ParseEffect(pair.Forward)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Fatalf("ParseEffect = %+v, want %+v", got, want)
-	}
-
-	if err := pair.Forward.Apply(w); err != nil {
-		t.Fatalf("ext.effect Apply: %v", err)
-	}
-	filesAfter, err := w.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(filesAfter) != len(filesBefore) || filesAfter[0] != filesBefore[0] {
-		t.Fatalf("ext.effect Apply changed the world: %v -> %v", filesBefore, filesAfter)
-	}
-	if len(Record{Pairs: []Pair{pair}}.Paths()) != 0 {
-		t.Fatal("the ext.effect footprint must be empty")
+		Compensation: "git -C . reset --hard head-old", Why: "the workspace was dirty before the run"}
+	__ractx.v6, __ractx.v4 = EffectPair(__ractx.v5)
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Cond14() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Step16() {
+	__ractx.v0.Fatal(__ractx.v4)
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899Then15() {
+	__ractx._radf8ec899Step16()
+}
+func (__ractx *_radf8ec899Ctx) _radf8ec899If13() {
+	if __ractx._radf8ec899Cond14() {
+		__ractx._radf8ec899Then15()
 	}
 }

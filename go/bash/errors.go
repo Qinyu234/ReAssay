@@ -1,167 +1,109 @@
 package bash
 
-import (
-	"sort"
-	"strings"
+import "strings"
 
-	"reassay/world"
-)
-
-func HideHostRoot(err error, root string) error {
-	if err == nil || root == "" || !strings.Contains(err.Error(), root) {
-		return err
-	}
-	return hiddenPathError{err: err, root: root}
+func HideHostRoot(err error, root string) (result1 error) {
+	__ractx := &_rae8d65704Ctx{v0: err, v1: root}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t2
+		_rae8d65704RecoverReturn(value)
+	}()
+	defer func() {
+		_rae8d65704RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-type hiddenPathError struct {
-	err  error
-	root string
+type _rae8d65704Ctx struct {
+	v0     error
+	v1     string
+	t2     error
+	defers []func()
 }
 
-func (e hiddenPathError) Error() string {
-	text := e.err.Error()
-	text = strings.ReplaceAll(text, e.root+`\`, "")
-	text = strings.ReplaceAll(text, e.root+"/", "")
-	text = strings.ReplaceAll(text, e.root, "")
-	return strings.ReplaceAll(text, `\`, "/")
-}
-
-func (e hiddenPathError) Unwrap() error { return e.err }
-
-func HideHostRootWorld(w *world.World, err error) error {
-	if w == nil {
-		return err
-	}
-	return HideHostRoot(err, w.Root())
-}
-
-func HideHostRootText(w *world.World, mount Mount, text string) string {
-	if w == nil || text == "" || !mount.Valid() {
-		return text
-	}
-	return replaceHostRoot(text, w.Root(), mount.Path())
-}
-
-type hostRootPattern struct {
-	text    string
-	escaped bool
-}
-
-func replaceHostRoot(text, root, virtual string) string {
-	if root == "" || text == "" {
-		return text
-	}
-	patterns := hostRootPatterns(root)
-
-	var b strings.Builder
-	last := 0
-	for index := 0; index < len(text); {
-		pattern, matched := matchHostRoot(text[index:], patterns)
-		if !matched {
-			index++
-			continue
-		}
-		b.WriteString(text[last:index])
-		if index > 0 && text[index-1] == '/' && strings.HasPrefix(virtual, "/") {
-			b.WriteString(virtual[1:])
-		} else {
-			b.WriteString(virtual)
-		}
-		index += len(pattern.text)
-		if strings.HasSuffix(pattern.text, `\`) || strings.HasSuffix(pattern.text, "/") {
-			b.WriteString("/")
-		}
-		start := index
-		for index < len(text) && isHostPathByte(text[index]) {
-			index++
-		}
-		if index > start {
-			tail := text[start:index]
-			if pattern.escaped {
-				tail = strings.ReplaceAll(tail, `\\`, "/")
-			} else {
-				tail = strings.ReplaceAll(tail, `\`, "/")
-			}
-			b.WriteString(tail)
-		}
-		last = index
-	}
-	if last == 0 {
-		return text
-	}
-	b.WriteString(text[last:])
-	return b.String()
-}
-
-func hostRootPatterns(root string) []hostRootPattern {
-	forms := []string{root}
-	if slashed := strings.ReplaceAll(root, `\`, "/"); slashed != root {
-		forms = append(forms, slashed)
-	}
-
-	seen := make(map[string]bool)
-	var patterns []hostRootPattern
-	add := func(text string, escaped bool) {
-		if text == "" || seen[text] {
-			return
-		}
-		seen[text] = true
-		patterns = append(patterns, hostRootPattern{text: text, escaped: escaped})
-	}
-	for _, form := range forms {
-		add(form+`\`, false)
-		add(form+"/", false)
-		if escaped := strings.ReplaceAll(form, `\`, `\\`); escaped != form {
-			add(escaped+`\\`, true)
-			add(escaped, true)
-		}
-		add(form, false)
-	}
-	sort.SliceStable(patterns, func(i, j int) bool {
-		return len(patterns[i].text) > len(patterns[j].text)
+func (__ractx *_rae8d65704Ctx) _rae8d65704Cond2() bool {
+	return _raAny(func() bool {
+		return __ractx.v0 == nil
+	}, func() bool {
+		return __ractx.v1 == ""
+	}, func() bool {
+		return !strings.Contains(__ractx.v0.Error(), __ractx.v1)
 	})
-	return patterns
 }
-
-func matchHostRoot(text string, patterns []hostRootPattern) (hostRootPattern, bool) {
-	for _, pattern := range patterns {
-		if hasFoldPrefix(text, pattern.text) {
-			return pattern, true
-		}
+func (__ractx *_rae8d65704Ctx) _rae8d65704Then3() {
+	{
+		__ractx.t2 = __ractx.v0
+		panic(_rae8d65704Return)
 	}
-	return hostRootPattern{}, false
+}
+func (__ractx *_rae8d65704Ctx) _rae8d65704If1() {
+	if __ractx._rae8d65704Cond2() {
+		__ractx._rae8d65704Then3()
+	}
+}
+func (__ractx *_rae8d65704Ctx) execute() {
+	__ractx._rae8d65704If1()
+	{
+		__ractx.t2 = hiddenPathError{err: __ractx.v0, root: __ractx.v1}
+		panic(_rae8d65704Return)
+	}
 }
 
-func hasFoldPrefix(text, prefix string) bool {
-	if len(text) < len(prefix) {
+var _rae8d65704Return = &struct{}{}
+
+type _rae8d65704Loop struct {
+	id        int
+	breakLoop bool
+}
+
+func _rae8d65704RunDefers(defers []func()) {
+	for index := len(defers) - 1; index >= 0; index-- {
+		defers[index]()
+	}
+}
+func _rae8d65704RecoverReturn(value any) {
+	if value == nil {
+		return
+	}
+	if value != _rae8d65704Return {
+		panic(value)
+	}
+}
+func _rae8d65704RunLoop(id int, fn func()) (broke bool) {
+	defer func() {
+		broke = _rae8d65704RecoverLoop(id, recover())
+	}()
+	fn()
+	return
+}
+func _rae8d65704RecoverLoop(id int, value any) bool {
+	if value == nil {
 		return false
 	}
-	for index := 0; index < len(prefix); index++ {
-		if lowerASCII(text[index]) != lowerASCII(prefix[index]) {
+	signal, ok := value.(_rae8d65704Loop)
+	if !_rae8d65704LoopMatches(signal, ok, id) {
+		panic(value)
+	}
+	return signal.breakLoop
+}
+func _rae8d65704LoopMatches(signal _rae8d65704Loop, ok bool, id int) bool {
+	return ok && signal.id == id
+}
+func _rae8d65704All(fns ...func() bool) bool {
+	for _, fn := range fns {
+		if !fn() {
 			return false
 		}
 	}
 	return true
 }
-
-func lowerASCII(c byte) byte {
-	if c >= 'A' && c <= 'Z' {
-		return c + ('a' - 'A')
-	}
-	return c
-}
-
-func isHostPathByte(c byte) bool {
-	switch {
-	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		return true
-	case c >= 0x80:
-		return true
-	}
-	switch c {
-	case '_', '-', '.', '/', '\\':
-		return true
+func _rae8d65704Any(fns ...func() bool) bool {
+	for _, fn := range fns {
+		if fn() {
+			return true
+		}
 	}
 	return false
 }

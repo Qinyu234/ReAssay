@@ -4,7 +4,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-
 	"reassay/world"
 )
 
@@ -15,86 +14,90 @@ func main() {
 	group := flag.String("g", "", "only undo this group at the chain tail (group number)")
 	last := flag.Bool("last", false, "only undo the group at the chain tail")
 	flag.Parse()
-
 	if err := run(*dir, *count, *list, *group, *last); err != nil {
 		fmt.Fprintln(os.Stderr, "undo:", err)
 		os.Exit(1)
 	}
 }
+func run(dir string, count int, list bool, group string, last bool) (result1 error) {
+	__ractx := &_rafdb3cfb8Ctx{v0: dir, v1: count, v2: list, v3: group, v4: last}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t5
+		_rafdb3cfb8RecoverReturn(value)
+	}()
+	defer func() {
+		_rafdb3cfb8RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
+}
 
-func run(dir string, count int, list bool, group string, last bool) error {
-	if group != "" && last {
-		return fmt.Errorf("only one of -g and -last may be given")
-	}
-	w, err := world.Open(dir)
-	if err != nil {
-		return err
-	}
-	chain, err := world.OpenChain(w.State())
-	if err != nil {
-		return err
-	}
-	records, err := chain.Records()
-	if err != nil {
-		return err
-	}
-	if len(records) == 0 {
-		return fmt.Errorf("the chain is empty: %s", chain.Path())
-	}
+type _rafdb3cfb8Ctx struct {
+	v0     string
+	v1     int
+	v2     bool
+	v3     string
+	v4     bool
+	t5     error
+	v6     *world.World
+	v7     error
+	v8     *world.Chain
+	v9     []world.Record
+	v10    world.Record
+	v11    string
+	v12    string
+	v13    bool
+	v14    error
+	v15    bool
+	v16    string
+	v17    []world.Record
+	v18    int
+	v19    int
+	v20    int
+	v21    error
+	v22    int64
+	v23    world.Record
+	v24    world.Record
+	defers []func()
+	t26    []world.Record
+	t27    []world.Record
+}
 
-	if list {
-		for _, record := range records {
-			group := record.Group
-			if group == "" {
-				group = "—"
-			}
-			fmt.Printf("%d\t%s\tgroup %s\t%d operations\n", record.Seq, record.Cmd, group, len(record.Pairs))
-		}
-		if head, ok, err := chain.HeadHash(); err != nil {
-			return err
-		} else if ok {
-			fmt.Printf("chain head %d digest %s\n", records[len(records)-1].Seq, head[:16])
-		}
-		return nil
+func (__ractx *_rafdb3cfb8Ctx) _rafdb3cfb8Cond2() bool {
+	return __ractx.v3 != "" && __ractx.v4
+}
+func (__ractx *_rafdb3cfb8Ctx) _rafdb3cfb8Then3() {
+	{
+		__ractx.t5 = fmt.Errorf("only one of -g and -last may be given")
+		panic(_rafdb3cfb8Return)
 	}
-
-	byGroup := group != "" || last
-	if byGroup {
-		if last {
-			group = records[len(records)-1].Group
-		}
-		if tail := records[len(records)-1].Group; group != tail {
-			return fmt.Errorf("group %s is not at the chain tail, so it cannot be undone alone", group)
-		}
-		var selected []world.Record
-		for index := len(records) - 1; index >= 0 && records[index].Group == group; index-- {
-			if group == "" && records[index].Kind == world.KindUndo {
-				break
-			}
-			selected = append(selected, records[index])
-		}
-		for index := len(selected) - 1; index >= 0; index-- {
-			fmt.Printf("undo %d\t%s\n", selected[index].Seq, selected[index].Cmd)
-		}
-		undone, err := chain.UndoGroup(w, group)
-		if err != nil {
-			return err
-		}
-		head, err := chain.Head()
-		if err != nil {
-			return err
-		}
-		fmt.Printf("undid %d record(s), recorded as a new command (seq %d); undoing again redoes them.\n", undone, head)
-		return nil
+}
+func (__ractx *_rafdb3cfb8Ctx) _rafdb3cfb8If1() {
+	if __ractx._rafdb3cfb8Cond2() {
+		__ractx._rafdb3cfb8Then3()
 	}
-
-	for _, record := range records[len(records)-min(count, len(records)):] {
-		fmt.Printf("undo %d\t%s\n", record.Seq, record.Cmd)
+}
+func (__ractx *_rafdb3cfb8Ctx) _rafdb3cfb8Step4() {
+	__ractx.v6, __ractx.v7 = world.Open(__ractx.v0)
+}
+func (__ractx *_rafdb3cfb8Ctx) _rafdb3cfb8Cond6() bool {
+	return __ractx.v7 != nil
+}
+func (__ractx *_rafdb3cfb8Ctx) _rafdb3cfb8Then7() {
+	{
+		__ractx.t5 = __ractx.v7
+		panic(_rafdb3cfb8Return)
 	}
-	undone, err := chain.UndoN(w, count)
-	if err != nil {
-		return err
+}
+func (__ractx *_rafdb3cfb8Ctx) _rafdb3cfb8If5() {
+	if __ractx._rafdb3cfb8Cond6() {
+		__ractx._rafdb3cfb8Then7()
 	}
-	fmt.Printf("undid %d record(s), recorded as a new command (seq %d); undoing again redoes them.\n", count, undone.Seq)
-	return nil
+}
+func (__ractx *_rafdb3cfb8Ctx) _rafdb3cfb8Step8() {
+	__ractx.v8, __ractx.v7 = world.OpenChain(__ractx.v6.State())
+}
+func (__ractx *_rafdb3cfb8Ctx) _rafdb3cfb8Cond10() bool {
+	return __ractx.v7 != nil
 }

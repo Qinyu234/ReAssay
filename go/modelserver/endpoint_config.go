@@ -1,12 +1,6 @@
 package modelserver
 
-import (
-	"net"
-	"net/url"
-	"strings"
-
-	"reassay/llm"
-)
+import "reassay/llm"
 
 type endpointRule struct {
 	raw      string
@@ -22,12 +16,9 @@ func newEndpointPolicy(cfg Config) (*endpointPolicy, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &endpointPolicy{
-		base: defaultClient(cfg.Client), rules: rules, credentials: credentials,
-		clients: map[string]*llm.Client{},
-	}, nil
+	return &endpointPolicy{base: defaultClient(cfg.Client),
+		rules: rules, credentials: credentials, clients: map[string]*llm.Client{}}, nil
 }
-
 func parseEndpointRules(values []string) ([]endpointRule, error) {
 	rules := make([]endpointRule, 0, len(values))
 	for _, value := range values {
@@ -39,62 +30,68 @@ func parseEndpointRules(values []string) ([]endpointRule, error) {
 	}
 	return rules, nil
 }
-
-func parseEndpointCredentials(values map[string]string) (map[string]string, error) {
-	credentials := map[string]string{}
-	for endpoint, secret := range values {
-		rule, err := parseEndpointRule(endpoint)
-		if err != nil {
-			return nil, err
-		}
-		if secret == "" {
-			return nil, fail(errInvalid, "credential for %s must not be empty", rule.raw)
-		}
-		credentials[rule.raw] = secret
-	}
-	return credentials, nil
+func parseEndpointCredentials(values map[string]string) (result1 map[string]string, result2 error) {
+	__ractx := &_ra6de41792Ctx{v0: values}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		result2 = __ractx.t2
+		_ra6de41792RecoverReturn(value)
+	}()
+	defer func() {
+		_ra6de41792RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func parseEndpointRule(value string) (endpointRule, error) {
-	endpoint, err := canonicalEndpoint(value)
-	if err != nil {
-		return endpointRule{}, err
-	}
-	return endpointRule{raw: endpoint.String(), loopback: isLoopbackURL(endpoint)}, nil
+type _ra6de41792Ctx struct {
+	v0     map[string]string
+	t1     map[string]string
+	t2     error
+	v3     map[string]string
+	v4     string
+	v5     string
+	v6     endpointRule
+	v7     error
+	defers []func()
+	t9     map[string]string
 }
 
-func canonicalEndpoint(value string) (*url.URL, error) {
-	endpoint, err := url.Parse(strings.TrimSpace(value))
-	if err != nil {
-		return nil, fail(errInvalid, "invalid provider endpoint: %v", err)
-	}
-	if !validEndpointURL(endpoint) {
-		return nil, fail(errInvalid, "provider endpoint must be an absolute HTTP(S) URL")
-	}
-	endpoint.Host = strings.ToLower(endpoint.Host)
-	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/"
-	endpoint.RawPath = ""
-	return endpoint, nil
+func (__ractx *_ra6de41792Ctx) _ra6de41792Step1() {
+	__ractx.v3 = map[string]string{}
 }
-
-func validEndpointURL(endpoint *url.URL) bool {
-	checks := []bool{
-		endpoint.Scheme == "http" || endpoint.Scheme == "https",
-		endpoint.Hostname() != "", endpoint.User == nil,
-		endpoint.RawQuery == "", endpoint.Fragment == "",
-	}
-	for _, valid := range checks {
-		if !valid {
-			return false
-		}
-	}
-	return true
+func (__ractx *_ra6de41792Ctx) _ra6de41792RangeValue3() {
+	__ractx.t9 = __ractx.v0
 }
-
-func isLoopbackURL(endpoint *url.URL) bool {
-	ip := net.ParseIP(endpoint.Hostname())
-	if ip != nil {
-		return ip.IsLoopback()
+func (__ractx *_ra6de41792Ctx) _ra6de41792Step5() {
+	__ractx.v6, __ractx.v7 = parseEndpointRule(__ractx.v4)
+}
+func (__ractx *_ra6de41792Ctx) _ra6de41792Cond7() bool {
+	return __ractx.v7 != nil
+}
+func (__ractx *_ra6de41792Ctx) _ra6de41792Then8() {
+	{
+		__ractx.t1, __ractx.t2 = nil, __ractx.v7
+		panic(_ra6de41792Return)
 	}
-	return strings.EqualFold(endpoint.Hostname(), "localhost")
+}
+func (__ractx *_ra6de41792Ctx) _ra6de41792If6() {
+	if __ractx._ra6de41792Cond7() {
+		__ractx._ra6de41792Then8()
+	}
+}
+func (__ractx *_ra6de41792Ctx) _ra6de41792Cond10() bool {
+	return __ractx.v5 == ""
+}
+func (__ractx *_ra6de41792Ctx) _ra6de41792Then11() {
+	{
+		__ractx.t1, __ractx.t2 = nil, fail(errInvalid, "credential for %s must not be empty", __ractx.v6.raw)
+		panic(_ra6de41792Return)
+	}
+}
+func (__ractx *_ra6de41792Ctx) _ra6de41792If9() {
+	if __ractx._ra6de41792Cond10() {
+		__ractx._ra6de41792Then11()
+	}
 }

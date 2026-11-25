@@ -7,64 +7,89 @@ type ConfigurationRef struct {
 	Revision int64  `json:"revision"`
 	Digest   string `json:"digest,omitempty"`
 }
-
 type ConfigurationBinding struct {
 	ID       string `json:"id"`
 	Revision int64  `json:"revision"`
 	Digest   string `json:"digest"`
 }
 
-func (s *Server) bindChat(req *ChatRequest) error {
-	if req.Configuration == nil {
-		return nil
-	}
-	revision, binding, err := s.resolveConfiguration(req.Configuration)
-	if err != nil {
-		return err
-	}
-	if err := validateBindingIdentity(req, revision); err != nil {
-		return err
-	}
-	applyBindingIdentity(req, revision)
-	applyBindingParams(req, revision)
-	req.Tools = selectTools(req.Tools, revision)
-	req.binding = binding
-	return nil
+func (s *Server) bindChat(req *ChatRequest) (result1 error) {
+	__ractx := &_ra84777952Ctx{v0: s, v1: req}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t2
+		_ra84777952RecoverReturn(value)
+	}()
+	defer func() {
+		_ra84777952RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func validateBindingIdentity(req *ChatRequest, revision configuration.Revision) error {
-	if providerMismatch(req.Provider, revision.Provider) {
-		return fail(errConflict, "provider conflicts with configuration %s", revision.Provider)
-	}
-	if modelMismatch(req.Model, revision.Model) {
-		return fail(errConflict, "model conflicts with configuration %s", revision.Model)
-	}
-	return nil
+type _ra84777952Ctx struct {
+	v0     *Server
+	v1     *ChatRequest
+	t2     error
+	v3     configuration.Revision
+	v4     *ConfigurationBinding
+	v5     error
+	v6     error
+	defers []func()
 }
 
-func providerMismatch(requested, bound string) bool {
-	return requested != "" && bound != "" && requested != bound
+func (__ractx *_ra84777952Ctx) _ra84777952Cond2() bool {
+	return __ractx.v1.Configuration == nil
 }
-
-func modelMismatch(requested, bound string) bool {
-	return requested != "" && bound != "" && requested != bound
-}
-
-func applyBindingIdentity(req *ChatRequest, revision configuration.Revision) {
-	if req.Provider == "" {
-		req.Provider = revision.Provider
-	}
-	if req.Model == "" {
-		req.Model = revision.Model
+func (__ractx *_ra84777952Ctx) _ra84777952Then3() {
+	{
+		__ractx.t2 = nil
+		panic(_ra84777952Return)
 	}
 }
-
-func applyBindingParams(req *ChatRequest, revision configuration.Revision) {
-	if req.MaxTokens == 0 && revision.Params.MaxOutput > 0 {
-		req.MaxTokens = int(revision.Params.MaxOutput)
+func (__ractx *_ra84777952Ctx) _ra84777952If1() {
+	if __ractx._ra84777952Cond2() {
+		__ractx._ra84777952Then3()
 	}
-	if req.Temperature == nil && revision.Params.Temperature > 0 {
-		temperature := revision.Params.Temperature
-		req.Temperature = &temperature
+}
+func (__ractx *_ra84777952Ctx) _ra84777952Step4() {
+	__ractx.v3, __ractx.v4, __ractx.v5 = __ractx.v0.resolveConfiguration(__ractx.v1.Configuration)
+}
+func (__ractx *_ra84777952Ctx) _ra84777952Cond6() bool {
+	return __ractx.v5 != nil
+}
+func (__ractx *_ra84777952Ctx) _ra84777952Then7() {
+	{
+		__ractx.t2 = __ractx.v5
+		panic(_ra84777952Return)
 	}
+}
+func (__ractx *_ra84777952Ctx) _ra84777952If5() {
+	if __ractx._ra84777952Cond6() {
+		__ractx._ra84777952Then7()
+	}
+}
+func (__ractx *_ra84777952Ctx) _ra84777952Cond9() bool {
+	return __ractx.v6 != nil
+}
+func (__ractx *_ra84777952Ctx) _ra84777952IfInit10() {
+	__ractx.v6 = validateBindingIdentity(__ractx.v1, __ractx.v3)
+}
+func (__ractx *_ra84777952Ctx) _ra84777952Then11() {
+	{
+		__ractx.t2 = __ractx.v6
+		panic(_ra84777952Return)
+	}
+}
+func (__ractx *_ra84777952Ctx) _ra84777952If8() {
+	__ractx._ra84777952IfInit10()
+	if __ractx._ra84777952Cond9() {
+		__ractx._ra84777952Then11()
+	}
+}
+func (__ractx *_ra84777952Ctx) _ra84777952Step12() {
+	applyBindingIdentity(__ractx.v1, __ractx.v3)
+	applyBindingParams(__ractx.v1, __ractx.v3)
+	__ractx.v1.Tools = selectTools(__ractx.v1.Tools, __ractx.v3)
+	__ractx.v1.binding = __ractx.v4
 }

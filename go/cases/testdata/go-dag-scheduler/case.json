@@ -2,7 +2,7 @@
   "id": "go-dag-scheduler",
   "lang": "go",
   "title": "Concurrent DAG scheduler with cancellation",
-  "description": "Execute a validated dependency graph with bounded concurrency, deterministic ready-node ordering, context cancellation, and race-safe result collection.",
+  "description": "DAG execution with bounded concurrency, deterministic ordering, cancellation, and race-safe results.",
   "timeout_seconds": 240,
   "variants": [
     {
@@ -39,5 +39,5 @@
     "dag/scheduler_test.go",
     "cmd/dagbench/main.go"
   ],
-  "determinism_note": "Ready nodes are sorted by name, tests avoid timing assertions, and Go modules and checksum access are disabled."
+  "determinism_note": "Ready nodes sort by name; tests avoid timing assertions; module and checksum access are disabled."
 }

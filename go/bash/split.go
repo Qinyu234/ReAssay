@@ -1,232 +1,101 @@
 package bash
 
-import (
-	"errors"
-	"fmt"
-	"strings"
-)
+import "fmt"
 
-func rejectFD(tokens []Token) error {
-	for index, token := range tokens {
-		if token.Kind != Redirect && token.Kind != RedirectAppend {
-			continue
-		}
-		if index == 0 {
-			continue
-		}
-		prev := tokens[index-1]
-		if prev.Kind == Word && prev.End == token.Pos && isAllDigits(prev.Text) {
-			return fmt.Errorf("fd redirect %s> is not supported; only stdout redirection is intercepted", prev.Text)
-		}
-	}
-	return nil
+func rejectFD(tokens []Token) (result1 error) {
+	__ractx := &_rabcfd54f3Ctx{v0: tokens}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_rabcfd54f3RecoverReturn(value)
+	}()
+	defer func() {
+		_rabcfd54f3RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func isAllDigits(text string) bool {
-	if text == "" {
-		return false
-	}
-	for _, ch := range text {
-		if ch < '0' || ch > '9' {
-			return false
-		}
-	}
-	return true
+type _rabcfd54f3Ctx struct {
+	v0     []Token
+	t1     error
+	v2     int
+	v3     Token
+	v4     Token
+	defers []func()
+	t6     []Token
 }
 
-type Kind int
-
-const (
-	Word Kind = iota
-	Redirect
-	RedirectAppend
-	Pipe
-	And
-	Or
-	Semi
-	LParen
-	RParen
-	LBrace
-	RBrace
-	Bang
-)
-
-type Token struct {
-	Kind Kind
-	Text string
-	Pos  int
-	End  int
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3RangeValue2() {
+	__ractx.t6 = __ractx.v0
 }
-
-var (
-	errSingle     = errors.New("unbalanced single quote")
-	errDouble     = errors.New("unbalanced double quote")
-	errBackslash  = errors.New("trailing backslash")
-	errFreeShell  = errors.New("free-shell construct rejected; intercepted bash only")
-	errBackground = errors.New("background & is not supported; write `a && b` or two lines")
-)
-
-func Split(line string) ([]Token, error) {
-	var tokens []Token
-	var word strings.Builder
-	inWord := false
-	wordStart := 0
-	head := true
-
-	rs := []rune(line)
-	flush := func(end int) {
-		if !inWord {
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3Cond5() bool {
+	return __ractx.v3.Kind != Redirect && __ractx.v3.Kind != RedirectAppend
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3Then6() {
+	panic(_rabcfd54f3Loop{id: 1, breakLoop: false})
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3If4() {
+	if __ractx._rabcfd54f3Cond5() {
+		__ractx._rabcfd54f3Then6()
+	}
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3Cond8() bool {
+	return __ractx.v2 == 0
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3Then9() {
+	panic(_rabcfd54f3Loop{id: 1, breakLoop: false})
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3If7() {
+	if __ractx._rabcfd54f3Cond8() {
+		__ractx._rabcfd54f3Then9()
+	}
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3Step10() {
+	__ractx.v4 = __ractx.v0[__ractx.v2-1]
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3Cond12() bool {
+	return _raAll(func() bool {
+		return __ractx.v4.Kind == Word
+	}, func() bool {
+		return __ractx.v4.End == __ractx.v3.Pos
+	}, func() bool {
+		return isAllDigits(__ractx.v4.Text)
+	})
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3Then13() {
+	{
+		__ractx.t1 = fmt.Errorf("fd redirect %s> is not supported; only stdout redirection is intercepted", __ractx.v4.Text)
+		panic(_rabcfd54f3Return)
+	}
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3If11() {
+	if __ractx._rabcfd54f3Cond12() {
+		__ractx._rabcfd54f3Then13()
+	}
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3Loop3() {
+	__ractx._rabcfd54f3If4()
+	__ractx._rabcfd54f3If7()
+	__ractx._rabcfd54f3Step10()
+	__ractx._rabcfd54f3If11()
+}
+func (__ractx *_rabcfd54f3Ctx) _rabcfd54f3Range1() {
+	__ractx._rabcfd54f3RangeValue2()
+	for __ractx.v2, __ractx.v3 = range __ractx.t6 {
+		if _rabcfd54f3RunLoop(1, func() {
+			__ractx._rabcfd54f3Loop3()
+		}) {
 			return
 		}
-		tokens = append(tokens, Token{Kind: Word, Text: word.String(), Pos: wordStart, End: end})
-		word.Reset()
-		inWord = false
-		head = false
 	}
-	beginWord := func(at int) {
-		if !inWord {
-			inWord = true
-			wordStart = at
-		}
+}
+func (__ractx *_rabcfd54f3Ctx) execute() {
+	__ractx._rabcfd54f3Range1()
+	{
+		__ractx.t1 = nil
+		panic(_rabcfd54f3Return)
 	}
-	peek := func(i int) (rune, bool) {
-		if i+1 < len(rs) {
-			return rs[i+1], true
-		}
-		return 0, false
-	}
-	standalone := func(i int) bool {
-		if i > 0 && !boundary(rs[i-1]) {
-			return false
-		}
-		if i+1 < len(rs) && !boundary(rs[i+1]) {
-			return false
-		}
-		return true
-	}
-
-	for i := 0; i < len(rs); i++ {
-		c := rs[i]
-		switch {
-		case c == ' ' || c == '\t':
-			flush(i)
-		case c == '>':
-			flush(i)
-			if next, ok := peek(i); ok && next == '>' {
-				i++
-				tokens = append(tokens, Token{Kind: RedirectAppend, Pos: i})
-			} else {
-				tokens = append(tokens, Token{Kind: Redirect, Pos: i})
-			}
-			head = false
-		case c == '\'':
-			beginWord(i)
-			for {
-				i++
-				if i >= len(rs) {
-					return nil, errSingle
-				}
-				if rs[i] == '\'' {
-					break
-				}
-				word.WriteRune(rs[i])
-			}
-		case c == '"':
-			beginWord(i)
-			for {
-				i++
-				if i >= len(rs) {
-					return nil, errDouble
-				}
-				if rs[i] == '"' {
-					break
-				}
-				if rs[i] != '\\' {
-					word.WriteRune(rs[i])
-					continue
-				}
-				i++
-				if i >= len(rs) {
-					return nil, errBackslash
-				}
-				switch rs[i] {
-				case '"':
-					word.WriteRune('"')
-				case '\\':
-					word.WriteRune('\\')
-				default:
-					word.WriteRune('\\')
-					word.WriteRune(rs[i])
-				}
-			}
-		case c == '\\':
-			beginWord(i)
-			i++
-			if i >= len(rs) {
-				return nil, errBackslash
-			}
-			word.WriteRune(rs[i])
-		case c == '(':
-			flush(i)
-			tokens = append(tokens, Token{Kind: LParen, Pos: i})
-			head = true
-		case c == ')':
-			flush(i)
-			tokens = append(tokens, Token{Kind: RParen, Pos: i})
-			head = false
-		case c == '!' && head && standalone(i):
-			flush(i)
-			tokens = append(tokens, Token{Kind: Bang, Pos: i})
-		case c == '{' && head && standalone(i):
-			flush(i)
-			tokens = append(tokens, Token{Kind: LBrace, Pos: i})
-			head = true
-		case c == '}' && standalone(i):
-			flush(i)
-			tokens = append(tokens, Token{Kind: RBrace, Pos: i})
-			head = false
-		case c == '|':
-			flush(i)
-			if next, ok := peek(i); ok && next == '|' {
-				tokens = append(tokens, Token{Kind: Or, Pos: i})
-				i++
-			} else {
-				tokens = append(tokens, Token{Kind: Pipe, Pos: i})
-			}
-			head = true
-		case c == '&':
-			flush(i)
-			if next, ok := peek(i); ok && next == '&' {
-				tokens = append(tokens, Token{Kind: And, Pos: i})
-				i++
-				head = true
-				continue
-			}
-			return nil, errBackground
-		case c == ';':
-			flush(i)
-			tokens = append(tokens, Token{Kind: Semi, Pos: i})
-			head = true
-		case c == '$' && i+1 < len(rs) && isExpansionStart(rs[i+1]):
-			return nil, errFreeShell
-		case c == '`':
-			return nil, errFreeShell
-		default:
-			beginWord(i)
-			word.WriteRune(c)
-		}
-	}
-	flush(len(rs))
-	return tokens, nil
 }
 
-func boundary(ch rune) bool {
-	return strings.ContainsRune(" \t;|&(){}!", ch)
-}
-
-func isExpansionStart(ch rune) bool {
-	if ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' {
-		return true
-	}
-	return strings.ContainsRune("(_{#?@*!$-)", ch)
-}
+var _rabcfd54f3Return = &struct{}{}

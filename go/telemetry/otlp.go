@@ -1,101 +1,98 @@
 package telemetry
 
 import (
-	"encoding/base64"
-	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 )
 
-func resolveOTLPConfig(getenv func(string) string) otlpConfig {
-	if getenv == nil {
-		getenv = os.Getenv
-	}
-	headers := make(http.Header)
-	endpoint := resolveOTLPEndpoint(getenv, headers)
-	if endpoint == "" {
-		return otlpConfig{}
-	}
-	headerSpec := strings.TrimSpace(getenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS"))
-	if headerSpec == "" {
-		headerSpec = strings.TrimSpace(getenv("OTEL_EXPORTER_OTLP_HEADERS"))
-	}
-	applyHeaderSpec(headers, headerSpec)
-	protocol := strings.TrimSpace(getenv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"))
-	if protocol == "" {
-		protocol = strings.TrimSpace(getenv("OTEL_EXPORTER_OTLP_PROTOCOL"))
-	}
-	if protocol != "" {
-		switch strings.ToLower(protocol) {
-		case "http/json":
-		case "grpc":
-			return otlpConfig{disabled: "OTLP protocol grpc is not supported: only OTLP/HTTP JSON is implemented"}
-		default:
-			return otlpConfig{disabled: fmt.Sprintf("OTLP protocol %q is not supported: only OTLP/HTTP JSON is implemented", protocol)}
-		}
-	}
-	parsed, err := url.Parse(endpoint)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return otlpConfig{disabled: "OTLP endpoint is not a valid HTTP(S) URL"}
-	}
-	return otlpConfig{endpoint: endpoint, headers: headers}
+func resolveOTLPConfig(getenv func(string) string) (result1 otlpConfig) {
+	__ractx := &_ra83719a04Ctx{v0: getenv}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_ra83719a04RecoverReturn(value)
+	}()
+	defer func() {
+		_ra83719a04RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func resolveOTLPEndpoint(getenv func(string) string, headers http.Header) string {
-	publicKey := strings.TrimSpace(getenv("LANGFUSE_PUBLIC_KEY"))
-	secretKey := strings.TrimSpace(getenv("LANGFUSE_SECRET_KEY"))
-	if publicKey != "" && secretKey != "" {
-		host := strings.TrimSpace(getenv("LANGFUSE_HOST"))
-		if host == "" {
-			host = defaultLangfuseHost
-		}
-		auth := base64.StdEncoding.EncodeToString([]byte(publicKey + ":" + secretKey))
-		headers.Set("Authorization", "Basic "+auth)
-		headers.Set("x-langfuse-ingestion-version", langfuseVersion)
-		return langfuseEndpoint(host)
-	}
-	endpoint := strings.TrimSpace(getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
-	if endpoint == "" {
-		endpoint = strings.TrimSpace(getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
-	}
-	if endpoint != "" {
-		endpoint = otlpEndpoint(endpoint)
-	}
-	return endpoint
+type _ra83719a04Ctx struct {
+	v0     func(string) string
+	t1     otlpConfig
+	v2     http.Header
+	v3     string
+	v4     string
+	v5     string
+	v6     *url.URL
+	v7     error
+	defers []func()
+	t9     string
 }
 
-func langfuseEndpoint(host string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(host), "/")
-	if strings.HasSuffix(trimmed, langfuseTracesPath) {
-		return trimmed
-	}
-	return trimmed + langfuseTracesPath
+func (__ractx *_ra83719a04Ctx) _ra83719a04Cond2() bool {
+	return __ractx.v0 == nil
 }
-
-func otlpEndpoint(raw string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
-	if strings.HasSuffix(trimmed, otlpTracesPath) {
-		return trimmed
-	}
-	return trimmed + otlpTracesPath
+func (__ractx *_ra83719a04Ctx) _ra83719a04Step4() {
+	__ractx.v0 = os.Getenv
 }
-
-func applyHeaderSpec(headers http.Header, raw string) {
-	if headers == nil || strings.TrimSpace(raw) == "" {
-		return
+func (__ractx *_ra83719a04Ctx) _ra83719a04Then3() {
+	__ractx._ra83719a04Step4()
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04If1() {
+	if __ractx._ra83719a04Cond2() {
+		__ractx._ra83719a04Then3()
 	}
-	for _, pair := range strings.Split(raw, ",") {
-		key, value, ok := strings.Cut(pair, "=")
-		if !ok {
-			continue
-		}
-		key = strings.TrimSpace(key)
-		value = strings.TrimSpace(value)
-		if key == "" || value == "" {
-			continue
-		}
-		headers.Set(key, value)
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Step5() {
+	__ractx.v2 = make(http.Header)
+	__ractx.v3 = resolveOTLPEndpoint(__ractx.v0, __ractx.v2)
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Cond7() bool {
+	return __ractx.v3 == ""
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Then8() {
+	{
+		__ractx.t1 = otlpConfig{}
+		panic(_ra83719a04Return)
 	}
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04If6() {
+	if __ractx._ra83719a04Cond7() {
+		__ractx._ra83719a04Then8()
+	}
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Step9() {
+	__ractx.v4 = strings.TrimSpace(__ractx.v0("OTEL_EXPORTER_OTLP_TRACES_HEADERS"))
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Cond11() bool {
+	return __ractx.v4 == ""
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Step13() {
+	__ractx.v4 = strings.TrimSpace(__ractx.v0("OTEL_EXPORTER_OTLP_HEADERS"))
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Then12() {
+	__ractx._ra83719a04Step13()
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04If10() {
+	if __ractx._ra83719a04Cond11() {
+		__ractx._ra83719a04Then12()
+	}
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Step14() {
+	applyHeaderSpec(__ractx.v2, __ractx.v4)
+	__ractx.v5 = strings.TrimSpace(__ractx.v0("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"))
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Cond16() bool {
+	return __ractx.v5 == ""
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Step18() {
+	__ractx.v5 = strings.TrimSpace(__ractx.v0("OTEL_EXPORTER_OTLP_PROTOCOL"))
+}
+func (__ractx *_ra83719a04Ctx) _ra83719a04Then17() {
+	__ractx._ra83719a04Step18()
 }

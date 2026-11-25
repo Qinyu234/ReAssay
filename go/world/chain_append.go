@@ -30,6 +30,7 @@ func (c *Chain) AppendAtomMeta(cmd, call, group string, stage int, pairs []Pair,
 	return record, err
 }
 
-func (c *Chain) AppendAtomMetaLocked(cmd, call, group string, stage int, pairs []Pair, meta RecordMeta) (Record, error) {
+func (c *Chain) AppendAtomMetaLocked(cmd, call, group string,
+	stage int, pairs []Pair, meta RecordMeta) (Record, error) {
 	return c.appendRecordLocked(cmd, call, group, stage, "", meta, pairs)
 }

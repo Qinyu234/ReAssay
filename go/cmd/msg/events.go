@@ -1,108 +1,99 @@
 package main
 
 import (
-	"fmt"
-	"strings"
-	"time"
-
 	"reassay/agent"
 	"reassay/filesystem"
 	"reassay/llm"
 	"reassay/store"
+	"time"
 )
 
-func toEvents(msgs []llm.Message, final *llm.Response, elapsed time.Duration, parent string, fsResults map[string]agent.Result) []store.Event {
-	out := make([]store.Event, 0, len(msgs))
-	for _, m := range msgs {
-		if m.Role == "tool" {
-			if res, ok := fsResults[m.ToolCallID]; ok {
-				out = appendToolSideEvents(out, m.ToolCallID, res, &parent)
-			}
-		}
-		ev := store.Event{
-			Type: "message", Dir: direction(m.Role), ID: store.NewID(), Parent: parent,
-			Role: m.Role, Content: m.Text, ToolCallID: m.ToolCallID,
-		}
-		parent = ev.ID
-		if res, ok := fsResults[m.ToolCallID]; ok && m.Role == "tool" {
-			ev.FsSeq = res.Seq
-			ev.FsChanged = res.Changed
-			ev.FsGroup = res.Group
-			for _, atom := range res.Atoms {
-				ev.FsAtoms = append(ev.FsAtoms, store.AtomRef{
-					Stage: atom.Stage, Seq: atom.Seq, Exit: atom.Exit, Skipped: atom.Skipped,
-				})
-			}
-		}
-		for _, tc := range m.ToolCalls {
-			ev.ToolCalls = append(ev.ToolCalls, store.ToolCall{ID: tc.ID, Name: tc.Name, Arguments: tc.Arguments})
-		}
-		out = append(out, ev)
-	}
-	if n := len(out); n > 0 {
-		out[n-1].Ms = int(elapsed.Milliseconds())
-		out[n-1].TTFTMs = int(final.TTFT.Milliseconds())
-		out[n-1].Input = final.Usage.Input
-		out[n-1].Cached = final.Usage.CacheRead
-		out[n-1].CacheWrite = final.Usage.CacheWrite
-		out[n-1].Output = final.Usage.Output
-	}
-	return out
+func toEvents(msgs []llm.Message, final *llm.Response,
+	elapsed time.Duration, parent string, fsResults map[string]agent.Result) (result1 []store.Event) {
+	__ractx := &_ra85dc77daCtx{v0: msgs, v1: final, v2: elapsed, v3: parent, v4: fsResults}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t5
+		_ra85dc77daRecoverReturn(value)
+	}()
+	defer func() {
+		_ra85dc77daRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func appendToolSideEvents(out []store.Event, call string, res agent.Result, parent *string) []store.Event {
-	if len(res.Todo) > 0 {
-		todo := store.Event{Type: "todo", Dir: "in", ID: store.NewID(), Parent: *parent, Items: res.Todo}
-		*parent = todo.ID
-		out = append(out, todo)
-	}
-	for _, read := range res.Reads {
-		ref := readRef(read)
-		if ref.Call == "" {
-			ref.Call = call
-		}
-		ev := store.Event{Type: "read", Dir: "out", ID: store.NewID(), Parent: *parent, Read: ref}
-		*parent = ev.ID
-		out = append(out, ev)
-	}
-	return out
+type _ra85dc77daCtx struct {
+	v0     []llm.Message
+	v1     *llm.Response
+	v2     time.Duration
+	v3     string
+	v4     map[string]agent.Result
+	t5     []store.Event
+	v6     []store.Event
+	v7     llm.Message
+	v8     agent.Result
+	v9     bool
+	v10    store.Event
+	v11    agent.Result
+	v12    bool
+	v13    filesystem.Atom
+	v14    llm.ToolCall
+	v15    int
+	defers []func()
+	t17    []llm.Message
+	t18    []filesystem.Atom
+	t19    []llm.ToolCall
 }
 
-func readRef(read filesystem.Read) *store.ReadRef {
-	return &store.ReadRef{
-		Path: read.Path, Digest: read.Digest, Bytes: read.Bytes, Lines: read.Lines,
-		Offset: read.Offset, Limit: read.Limit, Via: read.Via, Call: read.Call, Dir: read.Dir,
+func (__ractx *_ra85dc77daCtx) _ra85dc77daStep1() {
+	__ractx.v6 = make([]store.Event, 0, len(__ractx.v0))
+}
+func (__ractx *_ra85dc77daCtx) _ra85dc77daRangeValue3() {
+	__ractx.t17 = __ractx.v0
+}
+func (__ractx *_ra85dc77daCtx) _ra85dc77daCond6() bool {
+	return __ractx.v7.Role == "tool"
+}
+func (__ractx *_ra85dc77daCtx) _ra85dc77daCond9() bool {
+	return __ractx.v9
+}
+func (__ractx *_ra85dc77daCtx) _ra85dc77daIfInit10() {
+	__ractx.v8, __ractx.v9 = __ractx.v4[__ractx.v7.ToolCallID]
+}
+func (__ractx *_ra85dc77daCtx) _ra85dc77daStep12() {
+	__ractx.v6 = appendToolSideEvents(__ractx.v6, __ractx.v7.ToolCallID, __ractx.v8, &__ractx.v3)
+}
+func (__ractx *_ra85dc77daCtx) _ra85dc77daThen11() {
+	__ractx._ra85dc77daStep12()
+}
+func (__ractx *_ra85dc77daCtx) _ra85dc77daIf8() {
+	__ractx._ra85dc77daIfInit10()
+	if __ractx._ra85dc77daCond9() {
+		__ractx._ra85dc77daThen11()
 	}
 }
-
-func direction(role string) string {
-	if role == "assistant" {
-		return "in"
-	}
-	return "out"
+func (__ractx *_ra85dc77daCtx) _ra85dc77daThen7() {
+	__ractx._ra85dc77daIf8()
 }
-
-func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
-		s = s[:i]
+func (__ractx *_ra85dc77daCtx) _ra85dc77daIf5() {
+	if __ractx._ra85dc77daCond6() {
+		__ractx._ra85dc77daThen7()
 	}
-	if len(s) > 100 {
-		s = s[:100] + "…"
-	}
-	return s
 }
-
-func ms(d time.Duration) string {
-	if d <= 0 {
-		return "—"
-	}
-	return fmt.Sprintf("%dms", d.Milliseconds())
+func (__ractx *_ra85dc77daCtx) _ra85dc77daStep13() {
+	__ractx.v10 = store.Event{Type: "message", Dir: direction(__ractx.v7.Role),
+		ID: store.NewID(), Parent: __ractx.v3, Role: __ractx.v7.Role,
+		Content: __ractx.v7.Text, ToolCallID: __ractx.v7.ToolCallID}
+	__ractx.v3 = __ractx.v10.ID
 }
-
-func tokPerSec(tokens int, d time.Duration) float64 {
-	if d <= 0 {
-		return 0
-	}
-	return float64(tokens) / d.Seconds()
+func (__ractx *_ra85dc77daCtx) _ra85dc77daCond15() bool {
+	return __ractx.v12 && __ractx.v7.Role == "tool"
+}
+func (__ractx *_ra85dc77daCtx) _ra85dc77daIfInit16() {
+	__ractx.v11, __ractx.v12 = __ractx.v4[__ractx.v7.ToolCallID]
+}
+func (__ractx *_ra85dc77daCtx) _ra85dc77daStep18() {
+	__ractx.v10.FsSeq = __ractx.v11.Seq
+	__ractx.v10.FsChanged = __ractx.v11.Changed
 }

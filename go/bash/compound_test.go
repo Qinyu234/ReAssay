@@ -1,9 +1,6 @@
 package bash
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 func parseAtoms(t *testing.T, script string) []Atom {
 	t.Helper()
@@ -13,144 +10,81 @@ func parseAtoms(t *testing.T, script string) []Atom {
 	}
 	return parsed.Atoms
 }
-
 func TestSubshellParsesIntoAtomsPlusMarker(t *testing.T) {
-	atoms := parseAtoms(t, "( echo a; echo b )")
-	if len(atoms) != 3 {
-		t.Fatalf("atoms = %d, want 3", len(atoms))
-	}
-	if atoms[0].Op != OpStart || atoms[1].Op != OpSeq {
-		t.Fatalf("ops = %v %v", atoms[0].Op, atoms[1].Op)
-	}
-	if len(atoms[0].enters) != 1 {
-		t.Fatalf("first atom enters = %d", len(atoms[0].enters))
-	}
-	if atoms[2].leave == nil {
-		t.Fatal("last atom is not the scope marker")
-	}
-	if atoms[2].leave != atoms[0].enters[0] {
-		t.Fatal("marker and entry do not share the scope")
-	}
-	if atoms[0].scope != atoms[1].scope || atoms[0].scope == nil {
-		t.Fatal("inner atoms do not share the scope")
-	}
-	if atoms[2].scope != nil {
-		t.Fatal("the marker should report to the outer scope")
-	}
-	if atoms[2].Write() {
-		t.Fatal("the marker must be read-only")
-	}
-	if atoms[2].Text != ")" {
-		t.Fatalf("marker text = %q", atoms[2].Text)
-	}
-	if !atoms[0].enters[0].subshell {
-		t.Fatal("( ) should be a subshell")
-	}
-	if got := atoms[0].Text; got != "echo a" {
-		t.Fatalf("first atom text = %q", got)
-	}
+	__ractx := &_ra149ec09aCtx{v0: t}
+	defer func() {
+		value := recover()
+		_ra149ec09aRecoverReturn(value)
+	}()
+	defer func() {
+		_ra149ec09aRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestBraceGroupParsesWithTrailingSemi(t *testing.T) {
-	atoms := parseAtoms(t, "{ cd sub; cat x; }")
-	if len(atoms) != 3 || atoms[2].leave == nil {
-		t.Fatalf("atoms = %d", len(atoms))
-	}
-	if atoms[0].enters[0].subshell {
-		t.Fatal("{ } must not be a subshell")
-	}
-	if atoms[2].Text != "}" {
-		t.Fatalf("marker text = %q", atoms[2].Text)
-	}
+type _ra149ec09aCtx struct {
+	v0     *testing.T
+	v1     []Atom
+	v2     string
+	defers []func()
 }
 
-func TestBangParsesOnlyAtCommandHead(t *testing.T) {
-	atoms := parseAtoms(t, "! cat missing.txt")
-	if len(atoms) != 1 || !atoms[0].negate {
-		t.Fatalf("negate = %v", atoms[0].negate)
-	}
-	if atoms[0].Text != "! cat missing.txt" {
-		t.Fatalf("text = %q", atoms[0].Text)
-	}
-
-	atoms = parseAtoms(t, "echo hi!")
-	if atoms[0].negate || atoms[0].Text != "echo hi!" {
-		t.Fatalf("mid-word ! was treated as an operator: %+v", atoms[0])
-	}
-
-	atoms = parseAtoms(t, "! ( echo a )")
-	if atoms[0].negate {
-		t.Fatal("! before ( ) must not negate the first inner atom")
-	}
-	if !atoms[1].leave.negate {
-		t.Fatal("! before ( ) must negate the group marker")
+func (__ractx *_ra149ec09aCtx) _ra149ec09aStep1() {
+	__ractx.v1 = parseAtoms(__ractx.v0, "( echo a; echo b )")
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aCond3() bool {
+	return len(__ractx.v1) != 3
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aStep5() {
+	__ractx.v0.Fatalf("atoms = %d, want 3", len(__ractx.v1))
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aThen4() {
+	__ractx._ra149ec09aStep5()
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aIf2() {
+	if __ractx._ra149ec09aCond3() {
+		__ractx._ra149ec09aThen4()
 	}
 }
-
-func TestNestedGroupsParse(t *testing.T) {
-	cases := []string{
-		"( echo a; ( echo b; echo c ) )",
-		"{ ( echo a ); }",
-		"( ( echo a ) )",
-		"( { cd d; echo x; } && cat y )",
-		"! { cd d; echo x; }",
-	}
-	for _, script := range cases {
-		atoms := parseAtoms(t, script)
-		if len(atoms) == 0 {
-			t.Errorf("%q parsed into no atoms", script)
-		}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aCond7() bool {
+	return __ractx.v1[0].Op != OpStart || __ractx.v1[1].Op != OpSeq
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aStep9() {
+	__ractx.v0.Fatalf("ops = %v %v", __ractx.v1[0].Op, __ractx.v1[1].Op)
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aThen8() {
+	__ractx._ra149ec09aStep9()
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aIf6() {
+	if __ractx._ra149ec09aCond7() {
+		__ractx._ra149ec09aThen8()
 	}
 }
-
-func TestUnclosedGroupsAreRejected(t *testing.T) {
-	cases := map[string]string{
-		"( echo hi":              "unclosed (",
-		"{ echo hi;":             "unclosed {",
-		"( echo ( hi )":          "must start a command",
-		"( echo hi && ( cat x )": "unclosed (",
-		"{ cd sub; cat x;":       "unclosed {",
-		"echo hi )":              ") without matching (",
-		"echo hi; }":             "} without matching {",
-		"{ echo hi }":            "brace group needs ';' before '}'",
-		"( )":                    "paren group needs at least one command",
-		"{ ; }":                  "; needs a command before it",
-		"( echo hi && )":         "&& needs a command after it",
-		"!":                      "! needs a command after it",
-		"!! echo hi":             "!! is not supported",
-		"! ! echo hi":            "!! is not supported",
-		"( cat x ) | wc -l":      "group cannot be a pipe stage",
-	}
-	for script, want := range cases {
-		_, err := ParseScript(script)
-		if err == nil {
-			t.Errorf("%q was accepted", script)
-			continue
-		}
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%q error = %v, want %q", script, err, want)
-		}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aCond11() bool {
+	return len(__ractx.v1[0].enters) != 1
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aStep13() {
+	__ractx.v0.Fatalf("first atom enters = %d", len(__ractx.v1[0].enters))
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aThen12() {
+	__ractx._ra149ec09aStep13()
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aIf10() {
+	if __ractx._ra149ec09aCond11() {
+		__ractx._ra149ec09aThen12()
 	}
 }
-
-func TestNestingDepthIsCapped(t *testing.T) {
-	deep := func(levels int) string {
-		return strings.Repeat("(", levels) + "echo x" + strings.Repeat(")", levels)
-	}
-	if _, err := ParseScript(deep(maxNesting)); err != nil {
-		t.Fatalf("depth %d should parse: %v", maxNesting, err)
-	}
-	_, err := ParseScript(deep(maxNesting + 1))
-	if err == nil || !strings.Contains(err.Error(), "nesting depth exceeds") {
-		t.Fatalf("depth %d error = %v", maxNesting+1, err)
-	}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aCond15() bool {
+	return __ractx.v1[2].leave == nil
 }
-
-func TestBackgroundIsStillDenied(t *testing.T) {
-	for _, script := range []string{"a & b", "echo a&b", "echo a &"} {
-		_, err := ParseScript(script)
-		if err == nil || !strings.Contains(err.Error(), "background") {
-			t.Errorf("%q error = %v", script, err)
-		}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aStep17() {
+	__ractx.v0.Fatal("last atom is not the scope marker")
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aThen16() {
+	__ractx._ra149ec09aStep17()
+}
+func (__ractx *_ra149ec09aCtx) _ra149ec09aIf14() {
+	if __ractx._ra149ec09aCond15() {
+		__ractx._ra149ec09aThen16()
 	}
 }

@@ -14,7 +14,6 @@ type decoder struct {
 	onDelta func(string)
 	parts   map[int]*partialCall
 }
-
 type partialCall struct {
 	id   string
 	name string
@@ -32,31 +31,73 @@ func (d *decoder) part(index int) *partialCall {
 	}
 	return p
 }
-
-func (d *decoder) toolCalls() []ToolCall {
-	if len(d.parts) == 0 {
-		return nil
-	}
-	out := make([]ToolCall, 0, len(d.parts))
-	for i := 0; i < len(d.parts); i++ {
-		p, ok := d.parts[i]
-		if !ok {
-			continue
-		}
-		out = append(out, ToolCall{ID: p.id, Name: p.name, Arguments: p.args.String()})
-	}
-	return out
+func (d *decoder) toolCalls() (result1 []ToolCall) {
+	__ractx := &_rafe5070a2Ctx{v0: d}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_rafe5070a2RecoverReturn(value)
+	}()
+	defer func() {
+		_rafe5070a2RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func (d *decoder) delta(s string) {
-	if s == "" {
-		return
+type _rafe5070a2Ctx struct {
+	v0     *decoder
+	t1     []ToolCall
+	v2     []ToolCall
+	v3     int
+	v4     *partialCall
+	v5     bool
+	defers []func()
+}
+
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2Cond2() bool {
+	return len(__ractx.v0.parts) == 0
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2Then3() {
+	{
+		__ractx.t1 = nil
+		panic(_rafe5070a2Return)
 	}
-	if d.ttft == 0 {
-		d.ttft = time.Since(d.start)
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2If1() {
+	if __ractx._rafe5070a2Cond2() {
+		__ractx._rafe5070a2Then3()
 	}
-	d.text.WriteString(s)
-	if d.onDelta != nil {
-		d.onDelta(s)
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2Step4() {
+	__ractx.v2 = make([]ToolCall, 0, len(__ractx.v0.parts))
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2Init6() {
+	__ractx.v3 = 0
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2Cond7() bool {
+	return __ractx.v3 < len(__ractx.v0.parts)
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2Step9() {
+	__ractx.v4, __ractx.v5 = __ractx.v0.parts[__ractx.v3]
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2Cond11() bool {
+	return !__ractx.v5
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2Then12() {
+	panic(_rafe5070a2Loop{id: 1, breakLoop: false})
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2If10() {
+	if __ractx._rafe5070a2Cond11() {
+		__ractx._rafe5070a2Then12()
 	}
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2Step13() {
+	__ractx.v2 = append(__ractx.v2, ToolCall{ID: __ractx.v4.id,
+		Name: __ractx.v4.name, Arguments: __ractx.v4.args.String()})
+}
+func (__ractx *_rafe5070a2Ctx) _rafe5070a2Loop8() {
+	__ractx._rafe5070a2Step9()
+	__ractx._rafe5070a2If10()
+	__ractx._rafe5070a2Step13()
 }

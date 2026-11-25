@@ -1,40 +1,92 @@
 package telemetry
 
-import "encoding/json"
+func langfuseAttributes(name string, attrs map[string]string) (result1 map[string]string) {
+	__ractx := &_ra77b0c0dcCtx{v0: name, v1: attrs}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t2
+		_ra77b0c0dcRecoverReturn(value)
+	}()
+	defer func() {
+		_ra77b0c0dcRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
+}
 
-func langfuseAttributes(name string, attrs map[string]string) map[string]string {
-	out := make(map[string]string)
-	sessionID := firstNonEmpty(attrs["session.id"], attrs["reassay.session_id"])
-	if sessionID != "" {
-		out["langfuse.session.id"] = sessionID
-		if attrs["session.id"] == "" {
-			out["session.id"] = sessionID
-		}
+type _ra77b0c0dcCtx struct {
+	v0     string
+	v1     map[string]string
+	t2     map[string]string
+	v3     map[string]string
+	v4     string
+	v5     string
+	v6     string
+	v7     string
+	v8     []byte
+	v9     error
+	defers []func()
+	t11    string
+}
+
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcStep1() {
+	__ractx.v3 = make(map[string]string)
+	__ractx.v4 = firstNonEmpty(__ractx.v1["session.id"], __ractx.v1["reassay.session_id"])
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcCond3() bool {
+	return __ractx.v4 != ""
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcStep5() {
+	__ractx.v3["langfuse.session.id"] = __ractx.v4
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcCond7() bool {
+	return __ractx.v1["session.id"] == ""
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcStep9() {
+	__ractx.v3["session.id"] = __ractx.v4
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcThen8() {
+	__ractx._ra77b0c0dcStep9()
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcIf6() {
+	if __ractx._ra77b0c0dcCond7() {
+		__ractx._ra77b0c0dcThen8()
 	}
-	switch name {
-	case "session.send":
-		out["langfuse.trace.name"] = "session.send"
-		out["langfuse.observation.type"] = "span"
-	case "model.chat":
-		out["langfuse.observation.type"] = "generation"
-		out["gen_ai.operation.name"] = "chat"
-		model := firstNonEmpty(attrs["gen_ai.response.model"], attrs["response.model"], attrs["gen_ai.request.model"])
-		if model != "" {
-			out["gen_ai.response.model"] = model
-		}
-		if details := langfuseUsageDetails(attrs); details != "" {
-			out["langfuse.observation.usage_details"] = details
-		}
-	case "tool.execute":
-		out["langfuse.observation.type"] = "tool"
-		tool := firstNonEmpty(attrs["tool.name"], attrs["tool"])
-		if tool != "" {
-			if raw, err := json.Marshal(map[string]string{"tool": tool}); err == nil {
-				out["langfuse.observation.input"] = string(raw)
-			}
-		}
-	default:
-		out["langfuse.observation.type"] = "span"
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcThen4() {
+	__ractx._ra77b0c0dcStep5()
+	__ractx._ra77b0c0dcIf6()
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcIf2() {
+	if __ractx._ra77b0c0dcCond3() {
+		__ractx._ra77b0c0dcThen4()
 	}
-	return out
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcCase11() bool {
+	return __ractx.t11 == "session.send"
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcStep13() {
+	__ractx.v3["langfuse.trace.name"] = "session.send"
+	__ractx.v3["langfuse.observation.type"] = "span"
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcCaseBody12() {
+	__ractx._ra77b0c0dcStep13()
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcCase14() bool {
+	return __ractx.t11 == "model.chat"
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcStep16() {
+	__ractx.v3["langfuse.observation.type"] = "generation"
+	__ractx.v3["gen_ai.operation.name"] = "chat"
+	__ractx.v5 = firstNonEmpty(__ractx.v1["gen_ai.response.model"],
+		__ractx.v1["response.model"], __ractx.v1["gen_ai.request.model"])
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcCond18() bool {
+	return __ractx.v5 != ""
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcStep20() {
+	__ractx.v3["gen_ai.response.model"] = __ractx.v5
+}
+func (__ractx *_ra77b0c0dcCtx) _ra77b0c0dcThen19() {
+	__ractx._ra77b0c0dcStep20()
 }

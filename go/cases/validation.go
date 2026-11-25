@@ -14,53 +14,87 @@ func (p Plan) Validate() error {
 	}
 	return p.validateEvidence()
 }
-
-func (p Plan) validateIdentity() error {
-	if !slugRE.MatchString(p.ID) {
-		return fmt.Errorf("invalid id %q", p.ID)
-	}
-	if _, ok := allowedPrograms[p.Lang]; !ok {
-		return fmt.Errorf("%s: unsupported language %q", p.ID, p.Lang)
-	}
-	if !strings.HasPrefix(p.ID, p.Lang+"-") {
-		return fmt.Errorf("%s: id must start with %s-", p.ID, p.Lang)
-	}
-	if strings.TrimSpace(p.Title) == "" || strings.TrimSpace(p.Description) == "" {
-		return fmt.Errorf("%s: title and description are required", p.ID)
-	}
-	if p.TimeoutSeconds < 10 || p.TimeoutSeconds > 900 {
-		return fmt.Errorf("%s: timeout_seconds must be between 10 and 900", p.ID)
-	}
-	if len(p.Commands) > 0 && len(p.Variants) > 0 {
-		return fmt.Errorf("%s: use commands or variants, not both", p.ID)
-	}
-	if len(p.variants()) == 0 {
-		return fmt.Errorf("%s: no commands", p.ID)
-	}
-	return nil
+func (p Plan) validateIdentity() (result1 error) {
+	__ractx := &_raff88a9faCtx{v0: p}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_raff88a9faRecoverReturn(value)
+	}()
+	defer func() {
+		_raff88a9faRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func (p Plan) validateEvidence() error {
-	if len(p.Acceptance) == 0 || len(p.SourceFiles) < 3 {
-		return fmt.Errorf("%s: acceptance evidence and three source files are required", p.ID)
+type _raff88a9faCtx struct {
+	v0     Plan
+	t1     error
+	v2     bool
+	defers []func()
+}
+
+func (__ractx *_raff88a9faCtx) _raff88a9faCond2() bool {
+	return !slugRE.MatchString(__ractx.v0.ID)
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faThen3() {
+	{
+		__ractx.t1 = fmt.Errorf("invalid id %q", __ractx.v0.ID)
+		panic(_raff88a9faReturn)
 	}
-	for _, item := range p.Acceptance {
-		if strings.TrimSpace(item) == "" {
-			return fmt.Errorf("%s: acceptance entries cannot be empty", p.ID)
-		}
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faIf1() {
+	if __ractx._raff88a9faCond2() {
+		__ractx._raff88a9faThen3()
 	}
-	for _, item := range p.SourceFiles {
-		if !safeRelative(item) {
-			return fmt.Errorf("%s: unsafe source path %q", p.ID, item)
-		}
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faCond5() bool {
+	return !__ractx.v2
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faIfInit6() {
+	_, __ractx.v2 = allowedPrograms[__ractx.v0.Lang]
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faThen7() {
+	{
+		__ractx.t1 = fmt.Errorf("%s: unsupported language %q", __ractx.v0.ID, __ractx.v0.Lang)
+		panic(_raff88a9faReturn)
 	}
-	for _, item := range p.ExcludedPaths {
-		if !safeRelative(item) {
-			return fmt.Errorf("%s: unsafe excluded path %q", p.ID, item)
-		}
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faIf4() {
+	__ractx._raff88a9faIfInit6()
+	if __ractx._raff88a9faCond5() {
+		__ractx._raff88a9faThen7()
 	}
-	if strings.TrimSpace(p.DeterminismNote) == "" {
-		return fmt.Errorf("%s: determinism_note is required", p.ID)
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faCond9() bool {
+	return !strings.HasPrefix(__ractx.v0.ID, __ractx.v0.Lang+"-")
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faThen10() {
+	{
+		__ractx.t1 = fmt.Errorf("%s: id must start with %s-", __ractx.v0.ID, __ractx.v0.Lang)
+		panic(_raff88a9faReturn)
 	}
-	return nil
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faIf8() {
+	if __ractx._raff88a9faCond9() {
+		__ractx._raff88a9faThen10()
+	}
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faCond12() bool {
+	return strings.TrimSpace(__ractx.v0.Title) == "" || strings.TrimSpace(__ractx.v0.Description) == ""
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faThen13() {
+	{
+		__ractx.t1 = fmt.Errorf("%s: title and description are required", __ractx.v0.ID)
+		panic(_raff88a9faReturn)
+	}
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faIf11() {
+	if __ractx._raff88a9faCond12() {
+		__ractx._raff88a9faThen13()
+	}
+}
+func (__ractx *_raff88a9faCtx) _raff88a9faCond15() bool {
+	return __ractx.v0.TimeoutSeconds < 10 || __ractx.v0.TimeoutSeconds > 900
 }

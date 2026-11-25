@@ -15,7 +15,10 @@ export class Parser {
     const token = this.peek();
     if (token.kind !== kind || (value !== undefined && token.value !== value)) {
       const expected = value === undefined ? kind : `${kind} ${value}`;
-      throw new DslError(`expected ${expected}, got ${token.value || token.kind}`, token);
+      throw new DslError(
+        `expected ${expected}, got ${token.value || token.kind}`,
+        token,
+      );
     }
     this.index += 1;
     return token;

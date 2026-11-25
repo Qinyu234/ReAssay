@@ -2,47 +2,96 @@ package kernel
 
 import (
 	"os"
-	"testing"
-
 	"reassay/world"
+	"testing"
 )
 
 func TestReconcileRecordsRemoval(t *testing.T) {
-	k := openK(t)
-	prior := []byte("keep me\n")
-	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", prior, ""); err != nil {
-		t.Fatal(err)
+	__ractx := &_raf6544002Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_raf6544002RecoverReturn(value)
+	}()
+	defer func() {
+		_raf6544002RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
+
+type _raf6544002Ctx struct {
+	v0     *testing.T
+	v1     *K
+	v2     []byte
+	v3     error
+	v4     error
+	v5     error
+	v6     SyncReceipt
+	v7     error
+	v8     []world.Record
+	v9     world.Record
+	v10    world.Kind
+	v11    bool
+	v12    error
+	v13    error
+	v14    string
+	defers []func()
+}
+
+func (__ractx *_raf6544002Ctx) _raf6544002Step1() {
+	__ractx.v1 = openK(__ractx.v0)
+	__ractx.v2 = []byte("keep me\n")
+}
+func (__ractx *_raf6544002Ctx) _raf6544002Cond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_raf6544002Ctx) _raf6544002IfInit4() {
+	_, __ractx.v3 = __ractx.v1.WriteFile(Meta{Actor: ActorHuman}, "a.txt", __ractx.v2, "")
+}
+func (__ractx *_raf6544002Ctx) _raf6544002Step6() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_raf6544002Ctx) _raf6544002Then5() {
+	__ractx._raf6544002Step6()
+}
+func (__ractx *_raf6544002Ctx) _raf6544002If2() {
+	__ractx._raf6544002IfInit4()
+	if __ractx._raf6544002Cond3() {
+		__ractx._raf6544002Then5()
 	}
-	if _, err := k.Reconcile(Meta{Actor: ActorExternal}); err != nil {
-		t.Fatal(err)
+}
+func (__ractx *_raf6544002Ctx) _raf6544002Cond8() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_raf6544002Ctx) _raf6544002IfInit9() {
+	_, __ractx.v4 = __ractx.v1.Reconcile(Meta{Actor: ActorExternal})
+}
+func (__ractx *_raf6544002Ctx) _raf6544002Step11() {
+	__ractx.v0.Fatal(__ractx.v4)
+}
+func (__ractx *_raf6544002Ctx) _raf6544002Then10() {
+	__ractx._raf6544002Step11()
+}
+func (__ractx *_raf6544002Ctx) _raf6544002If7() {
+	__ractx._raf6544002IfInit9()
+	if __ractx._raf6544002Cond8() {
+		__ractx._raf6544002Then10()
 	}
-	if err := os.Remove(hostPath(k, "a.txt")); err != nil {
-		t.Fatal(err)
-	}
-	res, err := k.Reconcile(Meta{Actor: ActorExternal})
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	if res.Removed != 1 || res.Pairs != 1 {
-		t.Fatalf("reconcile result = %+v", res)
-	}
-	records, err := k.Chain().Records()
-	if err != nil {
-		t.Fatal(err)
-	}
-	last := records[len(records)-1]
-	if got := last.Pairs[0].Forward.Kind; got != world.KindRm {
-		t.Fatalf("forward instruction = %s, want %s", got, world.KindRm)
-	}
-	if _, pending, err := k.Interrupted(); err != nil {
-		t.Fatal(err)
-	} else if pending {
-		t.Fatal("a successful reconcile must not leave an interruption marker")
-	}
-	if _, err := k.Chain().Undo(k.World()); err != nil {
-		t.Fatalf("undo: %v", err)
-	}
-	if got := mustRead(t, k, "a.txt"); got != string(prior) {
-		t.Fatalf("content after undo = %q, want %q", got, prior)
+}
+func (__ractx *_raf6544002Ctx) _raf6544002Cond13() bool {
+	return __ractx.v5 != nil
+}
+func (__ractx *_raf6544002Ctx) _raf6544002IfInit14() {
+	__ractx.v5 = os.Remove(hostPath(__ractx.v1, "a.txt"))
+}
+func (__ractx *_raf6544002Ctx) _raf6544002Step16() {
+	__ractx.v0.Fatal(__ractx.v5)
+}
+func (__ractx *_raf6544002Ctx) _raf6544002Then15() {
+	__ractx._raf6544002Step16()
+}
+func (__ractx *_raf6544002Ctx) _raf6544002If12() {
+	__ractx._raf6544002IfInit14()
+	if __ractx._raf6544002Cond13() {
+		__ractx._raf6544002Then15()
 	}
 }

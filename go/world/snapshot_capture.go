@@ -12,7 +12,8 @@ type captureResult struct {
 	err    error
 }
 
-func captureWorker(ctx context.Context, w *World, jobs <-chan string, results chan<- captureResult, group *sync.WaitGroup) {
+func captureWorker(ctx context.Context, w *World, jobs <-chan string,
+	results chan<- captureResult, group *sync.WaitGroup) {
 	defer group.Done()
 	for {
 		select {

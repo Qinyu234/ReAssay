@@ -2,7 +2,7 @@
   "id": "ts-schema-compiler",
   "lang": "ts",
   "title": "Generic DSL schema compiler",
-  "description": "Compile a typed DSL into a JSON parser, structural checker, and deterministic validator using dependency-free ESM, with an optional TypeScript API check.",
+  "description": "Dependency-free ESM schema compiler with structural checks and deterministic validation.",
   "timeout_seconds": 120,
   "commands": [
     {
@@ -29,5 +29,5 @@
     "src/api.ts",
     "test/schema.test.mjs"
   ],
-  "determinism_note": "Node's built-in test runner uses only local ESM files; tsc is checked only when already installed."
+  "determinism_note": "Node's built-in runner uses local ESM only; tsc runs only when already installed."
 }

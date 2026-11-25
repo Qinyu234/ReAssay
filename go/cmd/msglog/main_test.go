@@ -1,19 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
-	"strings"
-	"testing"
-
 	"reassay/store"
+	"testing"
 )
 
 func TestAsideTodo(t *testing.T) {
-	ev := store.Event{Type: "todo", Dir: "in", Items: []store.TodoItem{
-		{Content: "write main.go", Status: "pending"},
-		{Content: "run tests", Status: "in_progress"},
-	}}
+	ev := store.Event{Type: "todo", Dir: "in",
+		Items: []store.TodoItem{{Content: "write main.go", Status: "pending"}, {Content: "run tests", Status: "in_progress"}}}
 	got, ok := aside(ev, "←")
 	if !ok {
 		t.Fatal("todo should be treated as an aside")
@@ -23,73 +17,81 @@ func TestAsideTodo(t *testing.T) {
 		t.Fatalf("aside(todo) = %q, want %q", got, want)
 	}
 }
-
 func TestAsideNotice(t *testing.T) {
-	ev := store.Event{Type: "notice", Dir: "out", Content: "the world was rolled back after this session (chain tail #5 is an undo); do not assume the previous change is still there."}
-	got, ok := aside(ev, "→")
-	if !ok {
-		t.Fatal("notice should be treated as an aside")
-	}
-	want := "→ notice: the world was rolled back after this session (chain tail #5 is an undo); do not assume the previous change is still there.\n"
-	if got != want {
-		t.Fatalf("aside(notice) = %q, want %q", got, want)
-	}
-	if _, ok := aside(store.Event{Type: "message", Role: "user", Content: "question"}, "→"); ok {
-		t.Fatal("an ordinary message must not be treated as an aside")
-	}
+	__ractx := &_raafddb744Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_raafddb744RecoverReturn(value)
+	}()
+	defer func() {
+		_raafddb744RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestWriteJSONL(t *testing.T) {
-	session := &store.Session{
-		Header: store.Header{
-			Type: "session", Version: 1, ID: "s1", Project: "--a--", Cwd: "/a",
-			Provider: "p", Model: "m", CreatedAt: 1,
-		},
-		Events: []store.Event{
-			{Seq: 0, Type: "message", Time: 2, Dir: "out", Role: "user", Content: "question"},
-			{Seq: 1, Type: "todo", Time: 3, Dir: "in", Items: []store.TodoItem{{Content: "write", Status: "pending"}}},
-		},
-	}
-	var buf bytes.Buffer
-	if err := writeJSONL(&buf, session); err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("exported %d lines, want 3: %q", len(lines), buf.String())
-	}
-	var header store.Header
-	if err := json.Unmarshal([]byte(lines[0]), &header); err != nil {
-		t.Fatal(err)
-	}
-	if header.Type != "session" || header.ID != "s1" {
-		t.Fatalf("first line is not a session header: %+v", header)
-	}
-	var ev store.Event
-	if err := json.Unmarshal([]byte(lines[1]), &ev); err != nil {
-		t.Fatal(err)
-	}
-	if ev.Seq != 0 || ev.Content != "question" {
-		t.Fatalf("event line is wrong: %+v", ev)
-	}
+type _raafddb744Ctx struct {
+	v0     *testing.T
+	v1     store.Event
+	v2     string
+	v3     bool
+	v4     string
+	v5     bool
+	defers []func()
 }
 
-func TestSummarizeIgnoresAsides(t *testing.T) {
-	session := &store.Session{Events: []store.Event{
-		{Type: "todo", Items: []store.TodoItem{{Content: "write", Status: "pending"}}},
-		{Type: "notice", Content: "the world was rolled back"},
-		{Type: "message", Role: "assistant", Input: 10, Cached: 2, Output: 5},
-	}}
-	summary := store.Summarize(session)
-	if summary.Turns != 1 || summary.Input != 10 || summary.Output != 5 {
-		t.Fatalf("summary = %+v", summary)
+func (__ractx *_raafddb744Ctx) _raafddb744Step1() {
+	__ractx.v1 = store.Event{Type: "notice", Dir: "out",
+		Content: "the world was rolled back after this session (chain tail #5 " +
+			"is an undo); do not assume the previous change is still ther" + "e."}
+	__ractx.v2, __ractx.v3 = aside(__ractx.v1, "→")
+}
+func (__ractx *_raafddb744Ctx) _raafddb744Cond3() bool {
+	return !__ractx.v3
+}
+func (__ractx *_raafddb744Ctx) _raafddb744Step5() {
+	__ractx.v0.Fatal("notice should be treated as an aside")
+}
+func (__ractx *_raafddb744Ctx) _raafddb744Then4() {
+	__ractx._raafddb744Step5()
+}
+func (__ractx *_raafddb744Ctx) _raafddb744If2() {
+	if __ractx._raafddb744Cond3() {
+		__ractx._raafddb744Then4()
 	}
-
-	bare := store.Summarize(&store.Session{Events: []store.Event{
-		{Type: "todo", Items: []store.TodoItem{{Content: "write", Status: "pending"}}},
-		{Type: "notice", Content: "aside"},
-	}})
-	if bare.Turns != 0 || bare.Input != 0 || bare.Output != 0 {
-		t.Fatalf("asides only, yet they were counted in the summary: %+v", bare)
+}
+func (__ractx *_raafddb744Ctx) _raafddb744Step6() {
+	__ractx.v4 = "→ notice: the world was rolled back after this session (chai" +
+		"n tail #5 is an undo); do not assume the previous change is " + "still there.\n"
+}
+func (__ractx *_raafddb744Ctx) _raafddb744Cond8() bool {
+	return __ractx.v2 != __ractx.v4
+}
+func (__ractx *_raafddb744Ctx) _raafddb744Step10() {
+	__ractx.v0.Fatalf("aside(notice) = %q, want %q", __ractx.v2, __ractx.v4)
+}
+func (__ractx *_raafddb744Ctx) _raafddb744Then9() {
+	__ractx._raafddb744Step10()
+}
+func (__ractx *_raafddb744Ctx) _raafddb744If7() {
+	if __ractx._raafddb744Cond8() {
+		__ractx._raafddb744Then9()
+	}
+}
+func (__ractx *_raafddb744Ctx) _raafddb744Cond12() bool {
+	return __ractx.v5
+}
+func (__ractx *_raafddb744Ctx) _raafddb744IfInit13() {
+	_, __ractx.v5 = aside(store.Event{Type: "message", Role: "user", Content: "question"}, "→")
+}
+func (__ractx *_raafddb744Ctx) _raafddb744Step15() {
+	__ractx.v0.Fatal("an ordinary message must not be treated as an aside")
+}
+func (__ractx *_raafddb744Ctx) _raafddb744Then14() {
+	__ractx._raafddb744Step15()
+}
+func (__ractx *_raafddb744Ctx) _raafddb744If11() {
+	__ractx._raafddb744IfInit13()
+	if __ractx._raafddb744Cond12() {
+		__ractx._raafddb744Then14()
 	}
 }

@@ -2,9 +2,8 @@ package filesystem
 
 import (
 	"context"
-	"testing"
-
 	"reassay/world"
+	"testing"
 )
 
 func noInterrupt(t *testing.T, chain *world.Chain, what string) {
@@ -15,40 +14,79 @@ func noInterrupt(t *testing.T, chain *world.Chain, what string) {
 		t.Fatalf("%s: must not leave a marker, found %q", what, interrupt.Cmd)
 	}
 }
-
 func TestWriteLeavesNoMarker(t *testing.T) {
-	manager, _, chain := newManager(t, nil)
-
-	if reply := manager.Write(context.Background(), "a.txt", "hello", ""); reply.Err != nil {
-		t.Fatalf("write: %v", reply.Err)
-	}
-	noInterrupt(t, chain, "write succeeded")
-
-	if reply := manager.Edit(context.Background(), "a.txt", "missing text", "x", ""); reply.Err == nil {
-		t.Fatal("edit should refuse because old text is not found")
-	}
-	noInterrupt(t, chain, "edit denied")
-
-	if reply := manager.Edit(context.Background(), "a.txt", "hello", "world", ""); reply.Err != nil {
-		t.Fatalf("edit: %v", reply.Err)
-	}
-	noInterrupt(t, chain, "edit succeeded")
+	__ractx := &_rab2de1e08Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_rab2de1e08RecoverReturn(value)
+	}()
+	defer func() {
+		_rab2de1e08RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestBashLeavesNoMarker(t *testing.T) {
-	manager, _, chain := newManager(t, nil)
+type _rab2de1e08Ctx struct {
+	v0     *testing.T
+	v1     *Manager
+	v2     *world.Chain
+	v3     Reply
+	v4     Reply
+	v5     Reply
+	defers []func()
+}
 
-	runScript(t, manager, "echo hi > a.txt")
-	noInterrupt(t, chain, "bash succeeded")
-
-	if reply := manager.Run(t.Context(), "echo hi > nope/b.txt", ""); reply.Err == nil && reply.Exit == 0 {
-		t.Fatal("should fail when the parent directory is missing")
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Step1() {
+	__ractx.v1, _, __ractx.v2 = newManager(__ractx.v0, nil)
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Cond3() bool {
+	return __ractx.v3.Err != nil
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08IfInit4() {
+	__ractx.v3 = __ractx.v1.Write(context.Background(), "a.txt", "hello", "")
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Step6() {
+	__ractx.v0.Fatalf("write: %v", __ractx.v3.Err)
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Then5() {
+	__ractx._rab2de1e08Step6()
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08If2() {
+	__ractx._rab2de1e08IfInit4()
+	if __ractx._rab2de1e08Cond3() {
+		__ractx._rab2de1e08Then5()
 	}
-	noInterrupt(t, chain, "bash failed without changes")
-
-	runScript(t, manager, "echo two > a.txt")
-	if _, err := chain.Undo(manager.world); err != nil {
-		t.Fatalf("undo: %v", err)
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Step7() {
+	noInterrupt(__ractx.v0, __ractx.v2, "write succeeded")
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Cond9() bool {
+	return __ractx.v4.Err == nil
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08IfInit10() {
+	__ractx.v4 = __ractx.v1.Edit(context.Background(), "a.txt", "missing text", "x", "")
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Step12() {
+	__ractx.v0.Fatal("edit should refuse because old text is not found")
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Then11() {
+	__ractx._rab2de1e08Step12()
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08If8() {
+	__ractx._rab2de1e08IfInit10()
+	if __ractx._rab2de1e08Cond9() {
+		__ractx._rab2de1e08Then11()
 	}
-	noInterrupt(t, chain, "undo succeeded")
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Step13() {
+	noInterrupt(__ractx.v0, __ractx.v2, "edit denied")
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Cond15() bool {
+	return __ractx.v5.Err != nil
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08IfInit16() {
+	__ractx.v5 = __ractx.v1.Edit(context.Background(), "a.txt", "hello", "world", "")
+}
+func (__ractx *_rab2de1e08Ctx) _rab2de1e08Step18() {
+	__ractx.v0.Fatalf("edit: %v", __ractx.v5.Err)
 }

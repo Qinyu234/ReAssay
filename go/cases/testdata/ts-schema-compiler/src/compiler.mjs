@@ -18,7 +18,9 @@ export function compileAll(source) {
 export function compile(source) {
   const schemas = compileAll(source);
   if (schemas.size !== 1) {
-    throw new DslError("compile expects exactly one schema; use compileAll for multiple schemas");
+    throw new DslError(
+      "compile expects exactly one schema; use compileAll for multiple schemas",
+    );
   }
   return schemas.values().next().value;
 }

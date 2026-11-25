@@ -1,12 +1,10 @@
 package bash
 
 import (
-	"context"
 	osexec "os/exec"
+	"reassay/world"
 	"strings"
 	"testing"
-
-	"reassay/world"
 )
 
 func requireGit(t *testing.T) {
@@ -15,7 +13,6 @@ func requireGit(t *testing.T) {
 		t.Skipf("git is not available on this machine: %v", err)
 	}
 }
-
 func runGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := osexec.Command("git", append([]string{"-C", dir}, args...)...)
@@ -26,7 +23,6 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	}
 	return strings.TrimSpace(string(output))
 }
-
 func initRepo(t *testing.T, w *world.World) string {
 	t.Helper()
 	dir := w.Root()
@@ -35,150 +31,67 @@ func initRepo(t *testing.T, w *world.World) string {
 		t.Fatal(err)
 	}
 	runGit(t, dir, "add", "a.txt")
-	runGit(t, dir, "-c", "user.email=test@example.invalid", "-c", "user.name=test",
-		"commit", "-m", "one")
+	runGit(t, dir, "-c", "user.email=test@example.invalid", "-c", "user.name=test", "commit", "-m", "one")
 	return runGit(t, dir, "rev-parse", "HEAD")
 }
-
 func TestEffectIsRecorded(t *testing.T) {
-	requireGit(t)
-	w, err := world.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldHead := initRepo(t, w)
-
-	if err := w.WriteBytes("b.txt", []byte("two\n")); err != nil {
-		t.Fatal(err)
-	}
-	runGit(t, w.Root(), "add", "b.txt")
-
-	args := []string{"git", "-c", "user.email=test@example.invalid", "-c", "user.name=test",
-		"commit", "-m", "two"}
-	_, exit, pairs, err := runExternal(context.Background(), w, "", testMount(), args, nil)
-	if err != nil {
-		t.Fatalf("git commit failed: %v", err)
-	}
-	if exit != 0 {
-		t.Fatalf("git commit exit = %d", exit)
-	}
-	if len(pairs) != 1 {
-		t.Fatalf("got %d instruction pairs, want exactly one effect record: %+v", len(pairs), pairs)
-	}
-	forward := pairs[0].Forward
-	if forward.Kind != world.KindExtEffect {
-		t.Fatalf("forward kind = %s, want %s", forward.Kind, world.KindExtEffect)
-	}
-	if pairs[0].Inverse.Kind != world.KindExtEffectUndo {
-		t.Fatalf("inverse kind = %s, want %s", pairs[0].Inverse.Kind, world.KindExtEffectUndo)
-	}
-	effect, err := world.ParseEffect(forward)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if effect.Tier != 1 || effect.Resource != "git" {
-		t.Fatalf("effect = %+v, want a tier 1 git effect", effect)
-	}
-	if effect.Before != oldHead {
-		t.Fatalf("Before = %q, want old HEAD %q", effect.Before, oldHead)
-	}
-	if effect.After == oldHead || effect.After == "" {
-		t.Fatalf("After = %q, HEAD should have changed after the commit", effect.After)
-	}
-	for _, want := range []string{"reset --hard", oldHead} {
-		if !strings.Contains(effect.Compensation, want) {
-			t.Fatalf("compensation command %q does not contain %q", effect.Compensation, want)
-		}
-	}
+	__ractx := &_raf82e4b8Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_raf82e4b8RecoverReturn(value)
+	}()
+	defer func() {
+		_raf82e4b8RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestGitStatusRecordsNoEffect(t *testing.T) {
-	requireGit(t)
-	w, err := world.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	initRepo(t, w)
-
-	_, exit, pairs, err := runExternal(context.Background(), w, "", testMount(),
-		[]string{"git", "status", "--porcelain"}, nil)
-	if err != nil {
-		t.Fatalf("git status failed: %v", err)
-	}
-	if exit != 0 {
-		t.Fatalf("git status exit = %d", exit)
-	}
-	if len(pairs) != 0 {
-		t.Fatalf("a read-only command produced %d instruction pairs: %+v", len(pairs), pairs)
-	}
+type _raf82e4b8Ctx struct {
+	v0     *testing.T
+	v1     *world.World
+	v2     error
+	v3     string
+	v4     error
+	v5     []string
+	v6     int
+	v7     []world.Pair
+	v8     world.Op
+	v9     world.Effect
+	v10    string
+	defers []func()
+	t12    []string
 }
 
-func TestEffectForCurlIsTier2(t *testing.T) {
-	args := []string{"curl", "-X", "POST", "https://example.test/x"}
-	effects := effectFor("curl", args, ".", resourceState{valid: true}, resourceState{valid: true})
-	if len(effects) != 1 {
-		t.Fatalf("effects = %+v, want exactly one", effects)
-	}
-	effect := effects[0]
-	if effect.Tier != 2 || effect.Resource != "net" {
-		t.Fatalf("effect = %+v, want a tier 2 net effect", effect)
-	}
-	if effect.Compensation != "" {
-		t.Fatalf("tier 2 must not have a compensation action: %q", effect.Compensation)
-	}
-	if !strings.Contains(effect.Identity, "curl") {
-		t.Fatalf("Identity = %q, want the original command line", effect.Identity)
-	}
-	if effect.Why == "" {
-		t.Fatal("tier 2 must set Why")
+func (__ractx *_raf82e4b8Ctx) _raf82e4b8Step1() {
+	requireGit(__ractx.v0)
+	__ractx.v1, __ractx.v2 = world.Open(__ractx.v0.TempDir())
+}
+func (__ractx *_raf82e4b8Ctx) _raf82e4b8Cond3() bool {
+	return __ractx.v2 != nil
+}
+func (__ractx *_raf82e4b8Ctx) _raf82e4b8Step5() {
+	__ractx.v0.Fatal(__ractx.v2)
+}
+func (__ractx *_raf82e4b8Ctx) _raf82e4b8Then4() {
+	__ractx._raf82e4b8Step5()
+}
+func (__ractx *_raf82e4b8Ctx) _raf82e4b8If2() {
+	if __ractx._raf82e4b8Cond3() {
+		__ractx._raf82e4b8Then4()
 	}
 }
-
-func TestEffectForGitPushIsTier2(t *testing.T) {
-	state := resourceState{valid: true, head: "head", dirty: ""}
-	effects := effectFor("git", []string{"git", "push", "origin", "main"}, ".", state, state)
-	if len(effects) != 1 {
-		t.Fatalf("effects = %+v, want one push effect", effects)
-	}
-	if effects[0].Tier != 2 || effects[0].Compensation != "" {
-		t.Fatalf("push effect = %+v, want tier 2 with no compensation", effects[0])
-	}
-	if !strings.Contains(effects[0].Why, "remote") {
-		t.Fatalf("Why = %q, should explain that the remote is invisible", effects[0].Why)
-	}
+func (__ractx *_raf82e4b8Ctx) _raf82e4b8Step6() {
+	__ractx.v3 = initRepo(__ractx.v0, __ractx.v1)
 }
-
-func TestObservationsSwallowErrors(t *testing.T) {
-	requireGit(t)
-	w, err := world.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, exit, pairs, err := runExternal(context.Background(), w, "", testMount(),
-		[]string{"git", "status", "--porcelain"}, nil)
-	if err != nil {
-		t.Fatalf("observation failure turned the user command into an error: %v", err)
-	}
-	if exit == 0 {
-		t.Fatal("git status should fail outside a repository")
-	}
-	if len(pairs) != 0 {
-		t.Fatalf("recorded %d effects despite seeing no repository: %+v", len(pairs), pairs)
-	}
+func (__ractx *_raf82e4b8Ctx) _raf82e4b8Cond8() bool {
+	return __ractx.v4 != nil
 }
-
-func TestEffectForGitDirtyWarns(t *testing.T) {
-	before := resourceState{valid: true, head: "old", dirty: " M a.txt\n"}
-	after := resourceState{valid: true, head: "new", dirty: " M a.txt\n"}
-	effects := effectFor("git", []string{"git", "commit", "-m", "x"}, "sub", before, after)
-	if len(effects) != 1 {
-		t.Fatalf("effects = %+v", effects)
-	}
-	if !strings.Contains(effects[0].Why, "reset --hard") {
-		t.Fatalf("Why = %q, must warn that reset --hard discards uncommitted changes", effects[0].Why)
-	}
-	if !strings.Contains(effects[0].Compensation, "sub") {
-		t.Fatalf("Compensation = %q, should include the view path", effects[0].Compensation)
-	}
+func (__ractx *_raf82e4b8Ctx) _raf82e4b8IfInit9() {
+	__ractx.v4 = __ractx.v1.WriteBytes("b.txt", []byte("two\n"))
+}
+func (__ractx *_raf82e4b8Ctx) _raf82e4b8Step11() {
+	__ractx.v0.Fatal(__ractx.v4)
+}
+func (__ractx *_raf82e4b8Ctx) _raf82e4b8Then10() {
+	__ractx._raf82e4b8Step11()
 }

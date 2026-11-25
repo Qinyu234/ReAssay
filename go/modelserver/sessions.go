@@ -2,161 +2,98 @@ package modelserver
 
 import (
 	"net/http"
-	"strconv"
-
 	"reassay/store"
 )
 
 func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
-	if !s.require(w, r) {
-		return
-	}
-	var req CreateSessionRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	session, err := s.sessions.Create(req.Cwd, req.Provider, req.Model)
-	if err != nil {
-		writeServiceError(w, storeError(err))
-		return
-	}
-	writeJSON(w, http.StatusCreated, summarizeSession(session))
+	__ractx := &_ra411d9efeCtx{v0: s, v1: w, v2: r}
+	defer func() {
+		value := recover()
+		_ra411d9efeRecoverReturn(value)
+	}()
+	defer func() {
+		_ra411d9efeRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func (s *Server) handleSessionRead(w http.ResponseWriter, r *http.Request) {
-	if !s.require(w, r) {
-		return
-	}
-	session, err := s.sessions.Load(r.PathValue("id"))
-	if err != nil {
-		writeServiceError(w, storeError(err))
-		return
-	}
-	writeJSON(w, http.StatusOK, viewSession(session))
+type _ra411d9efeCtx struct {
+	v0     *Server
+	v1     http.ResponseWriter
+	v2     *http.Request
+	v3     CreateSessionRequest
+	v4     error
+	v5     *store.Session
+	v6     error
+	defers []func()
 }
 
-func (s *Server) handleSessionSearch(w http.ResponseWriter, r *http.Request) {
-	if !s.require(w, r) {
-		return
+func (__ractx *_ra411d9efeCtx) _ra411d9efeCond2() bool {
+	return !__ractx.v0.require(__ractx.v1, __ractx.v2)
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeThen3() {
+	{
+		panic(_ra411d9efeReturn)
 	}
-	limit, err := searchLimit(r.URL.Query().Get("limit"))
-	if err != nil {
-		writeServiceError(w, err)
-		return
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeIf1() {
+	if __ractx._ra411d9efeCond2() {
+		__ractx._ra411d9efeThen3()
 	}
-	sessions, err := s.sessions.Search(r.URL.Query().Get("q"), limit)
-	if err != nil {
-		writeServiceError(w, storeError(err))
-		return
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeCond5() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeIfInit6() {
+	__ractx.v4 = decodeJSON(__ractx.v2, &__ractx.v3)
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeStep8() {
+	writeServiceError(__ractx.v1, __ractx.v4)
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeThen7() {
+	__ractx._ra411d9efeStep8()
+	{
+		panic(_ra411d9efeReturn)
 	}
-	out := make([]SessionSummary, 0, len(sessions))
-	for _, session := range sessions {
-		out = append(out, summarizeSession(session))
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeIf4() {
+	__ractx._ra411d9efeIfInit6()
+	if __ractx._ra411d9efeCond5() {
+		__ractx._ra411d9efeThen7()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": out})
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeStep9() {
+	__ractx.v5, __ractx.v6 = __ractx.v0.sessions.Create(__ractx.v3.Cwd, __ractx.v3.Provider, __ractx.v3.Model)
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeCond11() bool {
+	return __ractx.v6 != nil
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeStep13() {
+	writeServiceError(__ractx.v1, storeError(__ractx.v6))
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeThen12() {
+	__ractx._ra411d9efeStep13()
+	{
+		panic(_ra411d9efeReturn)
+	}
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeIf10() {
+	if __ractx._ra411d9efeCond11() {
+		__ractx._ra411d9efeThen12()
+	}
+}
+func (__ractx *_ra411d9efeCtx) _ra411d9efeStep14() {
+	writeJSON(__ractx.v1, http.StatusCreated, summarizeSession(__ractx.v5))
+}
+func (__ractx *_ra411d9efeCtx) execute() {
+	__ractx._ra411d9efeIf1()
+	{
+		__ractx.v3 = *new(CreateSessionRequest)
+	}
+	__ractx._ra411d9efeIf4()
+	__ractx._ra411d9efeStep9()
+	__ractx._ra411d9efeIf10()
+	__ractx._ra411d9efeStep14()
 }
 
-func searchLimit(raw string) (int, error) {
-	if raw == "" {
-		return 50, nil
-	}
-	limit, err := strconv.Atoi(raw)
-	if err != nil || limit <= 0 {
-		return 0, fail(errInvalid, "limit must be a positive integer")
-	}
-	return limit, nil
-}
-
-func (s *Server) handleSessionAppend(w http.ResponseWriter, r *http.Request) {
-	if !s.require(w, r) {
-		return
-	}
-	var req AppendSessionRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	id := r.PathValue("id")
-	session, err := s.sessions.Load(id)
-	if err != nil {
-		writeServiceError(w, storeError(err))
-		return
-	}
-	if session.Killed() {
-		writeServiceError(w, storeError(store.ErrKilled))
-		return
-	}
-	events, err := prepareAppend(req.Events)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	unlock := s.locks.acquire(id)
-	defer unlock()
-	session, err = s.sessions.Load(id)
-	if err != nil {
-		writeServiceError(w, storeError(err))
-		return
-	}
-	if err := s.sessions.Append(session, events...); err != nil {
-		writeServiceError(w, storeError(err))
-		return
-	}
-	writeJSON(w, http.StatusOK, viewSession(session))
-}
-
-func (s *Server) handleSessionKill(w http.ResponseWriter, r *http.Request) {
-	if !s.require(w, r) {
-		return
-	}
-	var req KillSessionRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	id := r.PathValue("id")
-	unlock := s.locks.acquire(id)
-	defer unlock()
-	session, err := s.sessions.Load(id)
-	if err != nil {
-		writeServiceError(w, storeError(err))
-		return
-	}
-	if err := session.Kill(req.Reason); err != nil {
-		writeServiceError(w, storeError(err))
-		return
-	}
-	writeJSON(w, http.StatusOK, viewSession(session))
-}
-
-func (s *Server) handleSessionSend(w http.ResponseWriter, r *http.Request) {
-	if !s.require(w, r) {
-		return
-	}
-	var req SendSessionRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	response, err := s.sendSession(r.Context(), r.PathValue("id"), req)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, response)
-}
-
-func prepareAppend(requests []AppendEventRequest) ([]store.Event, error) {
-	if len(requests) == 0 {
-		return nil, fail(errInvalid, "events must not be empty")
-	}
-	events := make([]store.Event, 0, len(requests))
-	for _, request := range requests {
-		if err := validateAppend(request); err != nil {
-			return nil, err
-		}
-		events = append(events, toStoreEvent(request))
-	}
-	return events, nil
-}
+var _ra411d9efeReturn = &struct{}{}

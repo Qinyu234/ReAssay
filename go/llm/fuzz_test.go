@@ -2,12 +2,9 @@ package llm_test
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"net/http"
 	"testing"
-
-	"reassay/llm"
 )
 
 type fixedResponseTransport struct {
@@ -30,41 +27,19 @@ func FuzzWireDecode(f *testing.F) {
 		maxErrText = 4 << 10
 	)
 
-	f.Add([]byte(`{"model":"m","choices":[{"message":{"content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}`))
+	f.Add([]byte("{\"model\":\"m\",\"choices\":[{\"message\":{\"content\":\"hi\"},\"finish_" +
+		"reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_toke" + "ns\":2}}"))
 	f.Add([]byte(``))
 	f.Add([]byte(`{"choices":[]}`))
-	f.Add([]byte(`{"choices":[{"message":{"content":"\u0000","tool_calls":[{"id":1}]}}],"usage":{"prompt_tokens":-99999999999999999999}}`))
+	f.Add([]byte("{\"choices\":[{\"message\":{\"content\":\"\\u0000\",\"tool_calls\":[{\"i" +
+		"d\":1}]}}],\"usage\":{\"prompt_tokens\":-99999999999999999999}}"))
 	f.Add([]byte(`{"content":[{"type":"text","text":"anthropic ok"}],"model":"m"}`))
-	f.Add([]byte(`{"candidates":[{"content":{"parts":[{"text":"gemini ok"}]}}],"modelVersion":"m"}`))
+	f.Add([]byte("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"gemini ok\"}]}}]" + ",\"modelVersion\":\"m\"}"))
 
 	providers := []string{"openai", "anthropic", "gemini"}
 
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		if len(raw) > maxInput {
-			t.Skip()
-		}
-		client := &llm.Client{
-			HTTP: &http.Client{Transport: fixedResponseTransport{body: raw}},
-			Key:  func(string) (string, error) { return "fuzz-key", nil },
-		}
-		for _, provider := range providers {
-			resp, err := llm.Call(context.Background(), client, llm.Request{
-				Provider: provider,
-				Model:    "fuzz-model",
-				Messages: []llm.Message{{Role: "user", Text: "hi"}},
-			})
-			if err != nil {
-				if len(err.Error()) > maxErrText {
-					t.Fatalf("%s: error text grew to %d bytes for %d bytes of response", provider, len(err.Error()), len(raw))
-				}
-				continue
-			}
-			if resp == nil {
-				t.Fatalf("%s: nil response without error", provider)
-			}
-			if !bytes.Equal(resp.Raw, raw) {
-				t.Fatalf("%s: response Raw changed: got %d bytes, want %d", provider, len(resp.Raw), len(raw))
-			}
-		}
-	})
+		(&reassayLit7ab8db4fCapture{v0: maxInput, v1: maxErrText, v2: providers}).reassayLit7ab8db4f(t, raw)
+	},
+	)
 }

@@ -17,8 +17,12 @@ export function validateType(value, type, schemas, path, issues) {
 function matchesPrimitive(value, type) {
   return (
     (type === "string" && typeof value === "string") ||
-    (type === "number" && typeof value === "number" && Number.isFinite(value)) ||
-    (type === "integer" && typeof value === "number" && Number.isInteger(value)) ||
+    (type === "number" &&
+      typeof value === "number" &&
+      Number.isFinite(value)) ||
+    (type === "integer" &&
+      typeof value === "number" &&
+      Number.isInteger(value)) ||
     (type === "boolean" && typeof value === "boolean")
   );
 }
@@ -28,7 +32,9 @@ function validateArray(value, element, schemas, path, issues) {
     issues.push({ path, message: "expected array" });
     return;
   }
-  value.forEach((item, index) => validateType(item, element, schemas, `${path}[${index}]`, issues));
+  value.forEach((item, index) =>
+    validateType(item, element, schemas, `${path}[${index}]`, issues),
+  );
 }
 
 function validateObject(value, name, schemas, path, issues) {

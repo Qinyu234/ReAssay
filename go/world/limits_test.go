@@ -1,7 +1,6 @@
 package world
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -29,18 +28,6 @@ func TestMaxFilesFromEnv(t *testing.T) {
 
 func TestMaxFilesRejectsBadValues(t *testing.T) {
 	for _, value := range []string{"0", "-1", "abc", "1.5"} {
-		t.Run(value, func(t *testing.T) {
-			t.Setenv("REASSAY_MAX_FILES", value)
-			got, err := MaxFiles()
-			if err == nil {
-				t.Fatalf("REASSAY_MAX_FILES=%q was accepted, limit = %d", value, got)
-			}
-			if !strings.Contains(err.Error(), "REASSAY_MAX_FILES") {
-				t.Fatalf("error does not name the environment variable: %v", err)
-			}
-			if !strings.Contains(err.Error(), "positive integer") {
-				t.Fatalf("error does not describe what a valid value looks like: %v", err)
-			}
-		})
+		t.Run(value, func(t *testing.T) { (&reassayLit1e1f798dCapture{v0: value}).reassayLit1e1f798d(t) })
 	}
 }

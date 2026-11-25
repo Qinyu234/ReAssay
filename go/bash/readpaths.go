@@ -1,115 +1,93 @@
 package bash
 
-import (
-	"sort"
-	"strings"
+import "reassay/world"
 
-	"reassay/world"
-)
-
-func ReadPaths(w *world.World, atom Atom, cwd string) []string {
-	if w == nil || atom.Step == nil {
-		return nil
-	}
-	mount, ok := mountAt(cwd)
-	if !ok {
-		return nil
-	}
-	collector := &readPaths{world: w, mount: mount, cwd: cwd, seen: make(map[string]bool)}
-	collector.step(atom.Step)
-	if len(collector.seen) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(collector.seen))
-	for path := range collector.seen {
-		out = append(out, path)
-	}
-	sort.Strings(out)
-	return out
+func ReadPaths(w *world.World, atom Atom, cwd string) (result1 []string) {
+	__ractx := &_rac005f248Ctx{v0: w, v1: atom, v2: cwd}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t3
+		_rac005f248RecoverReturn(value)
+	}()
+	defer func() {
+		_rac005f248RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func mountAt(cwd string) (Mount, bool) {
-	if !strings.HasPrefix(cwd, "/") {
-		return Mount{}, false
-	}
-	parts := strings.Split(strings.TrimPrefix(cwd, "/"), "/")
-	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-		return Mount{}, false
-	}
-	mount := Mount{Owner: parts[0], Project: parts[1]}
-	return mount, mount.Valid()
+type _rac005f248Ctx struct {
+	v0     *world.World
+	v1     Atom
+	v2     string
+	t3     []string
+	v4     Mount
+	v5     bool
+	v6     *readPaths
+	v7     []string
+	v8     string
+	defers []func()
+	t10    map[string]bool
 }
 
-type readPaths struct {
-	world *world.World
-	mount Mount
-	cwd   string
-	seen  map[string]bool
+func (__ractx *_rac005f248Ctx) _rac005f248Cond2() bool {
+	return __ractx.v0 == nil || __ractx.v1.Step == nil
 }
-
-func (r *readPaths) step(s *step) {
-	switch s.kind {
-	case stepCat:
-		for _, path := range s.paths {
-			r.file(path)
-		}
-	case stepLs, stepFind:
-		r.dir(s.path)
-	case stepGrep:
-		r.glob(s.glob)
-	case stepHead, stepWc:
-		r.file(s.path)
-	case stepDiff:
-		r.file(s.src)
-		r.file(s.dst)
-	case stepPwd:
-		r.dir("")
-	case stepPipe:
-		if s.inner != nil {
-			r.step(s.inner)
-		}
+func (__ractx *_rac005f248Ctx) _rac005f248Then3() {
+	{
+		__ractx.t3 = nil
+		panic(_rac005f248Return)
 	}
 }
-
-func (r *readPaths) file(arg string) {
-	relative, err := r.mount.Relative(r.cwd, arg, arg)
-	if err != nil {
-		return
+func (__ractx *_rac005f248Ctx) _rac005f248If1() {
+	if __ractx._rac005f248Cond2() {
+		__ractx._rac005f248Then3()
 	}
-	exists, err := r.world.ExistsFile(relative)
-	if err != nil || !exists {
-		return
-	}
-	r.seen[relative] = true
 }
-
-func (r *readPaths) dir(arg string) {
-	relative, err := r.mount.Relative(r.cwd, arg, arg)
-	if err != nil {
-		return
-	}
-	isDir, err := r.world.IsDir(relative)
-	if err != nil || !isDir {
-		return
-	}
-	r.seen[relative] = true
+func (__ractx *_rac005f248Ctx) _rac005f248Step4() {
+	__ractx.v4, __ractx.v5 = mountAt(__ractx.v2)
 }
-
-func (r *readPaths) glob(pattern string) {
-	if pattern == "" {
-		return
+func (__ractx *_rac005f248Ctx) _rac005f248Cond6() bool {
+	return !__ractx.v5
+}
+func (__ractx *_rac005f248Ctx) _rac005f248Then7() {
+	{
+		__ractx.t3 = nil
+		panic(_rac005f248Return)
 	}
-	relative, err := r.mount.Glob(r.cwd, pattern)
-	if err != nil {
-		return
+}
+func (__ractx *_rac005f248Ctx) _rac005f248If5() {
+	if __ractx._rac005f248Cond6() {
+		__ractx._rac005f248Then7()
 	}
-	files, err := r.world.List()
-	if err != nil {
-		return
+}
+func (__ractx *_rac005f248Ctx) _rac005f248Step8() {
+	__ractx.v6 = &readPaths{world: __ractx.v0, mount: __ractx.v4, cwd: __ractx.v2, seen: make(map[string]bool)}
+	__ractx.v6.step(__ractx.v1.Step)
+}
+func (__ractx *_rac005f248Ctx) _rac005f248Cond10() bool {
+	return len(__ractx.v6.seen) == 0
+}
+func (__ractx *_rac005f248Ctx) _rac005f248Then11() {
+	{
+		__ractx.t3 = nil
+		panic(_rac005f248Return)
 	}
-	for _, path := range files {
-		if globMatch(relative, path) {
-			r.seen[path] = true
-		}
+}
+func (__ractx *_rac005f248Ctx) _rac005f248If9() {
+	if __ractx._rac005f248Cond10() {
+		__ractx._rac005f248Then11()
 	}
+}
+func (__ractx *_rac005f248Ctx) _rac005f248Step12() {
+	__ractx.v7 = make([]string, 0, len(__ractx.v6.seen))
+}
+func (__ractx *_rac005f248Ctx) _rac005f248RangeValue14() {
+	__ractx.t10 = __ractx.v6.seen
+}
+func (__ractx *_rac005f248Ctx) _rac005f248Step16() {
+	__ractx.v7 = append(__ractx.v7, __ractx.v8)
+}
+func (__ractx *_rac005f248Ctx) _rac005f248Loop15() {
+	__ractx._rac005f248Step16()
 }

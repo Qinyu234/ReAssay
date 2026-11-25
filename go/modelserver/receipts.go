@@ -1,14 +1,5 @@
 package modelserver
 
-import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
-)
-
 type beginOutcome struct {
 	replay  *Receipt
 	leader  bool
@@ -22,7 +13,6 @@ func (s *Server) begin(sessionID, id, digest string) (beginOutcome, error) {
 	}
 	return s.beginFromReceipt(key, sessionID, id, digest)
 }
-
 func pendingOutcome(registry *flightRegistry, key string) (beginOutcome, bool) {
 	pending, ok := registry.pending(key)
 	if !ok {
@@ -30,7 +20,6 @@ func pendingOutcome(registry *flightRegistry, key string) (beginOutcome, bool) {
 	}
 	return beginOutcome{pending: pending}, true
 }
-
 func (s *Server) beginFromReceipt(key, sessionID, id, digest string) (beginOutcome, error) {
 	replay, err := s.matchingReceipt(sessionID, id, digest)
 	if err != nil || replay != nil {
@@ -39,115 +28,71 @@ func (s *Server) beginFromReceipt(key, sessionID, id, digest string) (beginOutco
 	pending, leader := s.flights.start(key)
 	return beginOutcome{leader: leader, pending: pending}, nil
 }
-
-func (s *Server) matchingReceipt(sessionID, id, digest string) (*Receipt, error) {
-	receipt, found, err := s.loadReceipt(sessionID, id)
-	if err != nil || !found {
-		return nil, err
-	}
-	if receipt.Digest != digest {
-		return nil, fail(errConflict, "request id %s is already used for different content", id)
-	}
-	return receipt, nil
+func (s *Server) matchingReceipt(sessionID, id, digest string) (result1 *Receipt, result2 error) {
+	__ractx := &_ra3002e2a2Ctx{v0: s, v1: sessionID, v2: id, v3: digest}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t4
+		result2 = __ractx.t5
+		_ra3002e2a2RecoverReturn(value)
+	}()
+	defer func() {
+		_ra3002e2a2RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func receiptKey(sessionID, id string) string {
-	sum := sha256.Sum256([]byte(sessionID + "\x00" + id))
-	return hex.EncodeToString(sum[:])
+type _ra3002e2a2Ctx struct {
+	v0     *Server
+	v1     string
+	v2     string
+	v3     string
+	t4     *Receipt
+	t5     error
+	v6     *Receipt
+	v7     bool
+	v8     error
+	defers []func()
 }
 
-func (s *Server) receiptPath(sessionID, id string) string {
-	return filepath.Join(s.root, "requests", receiptKey(sessionID, id)+".json")
+func (__ractx *_ra3002e2a2Ctx) _ra3002e2a2Step1() {
+	__ractx.v6, __ractx.v7, __ractx.v8 = __ractx.v0.loadReceipt(__ractx.v1, __ractx.v2)
 }
-
-func (s *Server) loadReceipt(sessionID, id string) (*Receipt, bool, error) {
-	raw, found, err := readReceiptFile(s.receiptPath(sessionID, id))
-	if err != nil || !found {
-		return nil, found, err
-	}
-	receipt, err := decodeReceipt(raw, id)
-	return receipt, true, err
+func (__ractx *_ra3002e2a2Ctx) _ra3002e2a2Cond3() bool {
+	return __ractx.v8 != nil || !__ractx.v7
 }
-
-func readReceiptFile(path string) ([]byte, bool, error) {
-	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil, false, nil
+func (__ractx *_ra3002e2a2Ctx) _ra3002e2a2Then4() {
+	{
+		__ractx.t4, __ractx.t5 = nil, __ractx.v8
+		panic(_ra3002e2a2Return)
 	}
-	if err != nil {
-		return nil, false, wrapFail(errInternal, err, "failed to read request receipt")
-	}
-	return raw, true, nil
 }
-
-func decodeReceipt(raw []byte, id string) (*Receipt, error) {
-	var receipt Receipt
-	if err := json.Unmarshal(raw, &receipt); err != nil {
-		return nil, wrapFail(errInternal, err, fmt.Sprintf("corrupt receipt for request %s", id))
+func (__ractx *_ra3002e2a2Ctx) _ra3002e2a2If2() {
+	if __ractx._ra3002e2a2Cond3() {
+		__ractx._ra3002e2a2Then4()
 	}
-	return &receipt, nil
 }
-
-func (s *Server) saveReceipt(receipt *Receipt) error {
-	raw, err := json.Marshal(receipt)
-	if err != nil {
-		return wrapFail(errInternal, err, "failed to serialize request receipt")
-	}
-	return s.saveEncodedReceipt(receipt, raw)
+func (__ractx *_ra3002e2a2Ctx) _ra3002e2a2Cond6() bool {
+	return __ractx.v6.Digest != __ractx.v3
 }
-
-func (s *Server) saveEncodedReceipt(receipt *Receipt, raw []byte) error {
-	path := s.receiptPath(receipt.SessionID, receipt.ID)
-	name, err := writeReceiptTemp(path, raw)
-	if err != nil {
-		return err
+func (__ractx *_ra3002e2a2Ctx) _ra3002e2a2Then7() {
+	{
+		__ractx.t4, __ractx.t5 = nil, fail(errConflict, "request id %s is already used for different content", __ractx.v2)
+		panic(_ra3002e2a2Return)
 	}
-	return installReceipt(name, path)
 }
-
-func writeReceiptTemp(path string, raw []byte) (string, error) {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".receipt-*.tmp")
-	if err != nil {
-		return "", wrapFail(errInternal, err, "failed to create request receipt")
+func (__ractx *_ra3002e2a2Ctx) _ra3002e2a2If5() {
+	if __ractx._ra3002e2a2Cond6() {
+		__ractx._ra3002e2a2Then7()
 	}
-	if err := prepareReceiptFile(tmp, raw); err != nil {
-		_ = os.Remove(tmp.Name())
-		return "", err
-	}
-	return tmp.Name(), nil
 }
-
-func prepareReceiptFile(tmp *os.File, raw []byte) error {
-	if err := writeAndSync(tmp, raw); err != nil {
-		return err
+func (__ractx *_ra3002e2a2Ctx) execute() {
+	__ractx._ra3002e2a2Step1()
+	__ractx._ra3002e2a2If2()
+	__ractx._ra3002e2a2If5()
+	{
+		__ractx.t4, __ractx.t5 = __ractx.v6, nil
+		panic(_ra3002e2a2Return)
 	}
-	return closeAndChmod(tmp)
-}
-
-func writeAndSync(tmp *os.File, raw []byte) error {
-	if _, err := tmp.Write(raw); err != nil {
-		return wrapFail(errInternal, err, "failed to write request receipt")
-	}
-	if err := tmp.Sync(); err != nil {
-		return wrapFail(errInternal, err, "failed to sync request receipt")
-	}
-	return nil
-}
-
-func closeAndChmod(tmp *os.File) error {
-	if err := tmp.Close(); err != nil {
-		return wrapFail(errInternal, err, "failed to close request receipt")
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		return wrapFail(errInternal, err, "failed to secure request receipt")
-	}
-	return nil
-}
-
-func installReceipt(name, path string) error {
-	if err := os.Rename(name, path); err != nil {
-		_ = os.Remove(name)
-		return wrapFail(errInternal, err, "failed to install request receipt: "+err.Error())
-	}
-	return nil
 }

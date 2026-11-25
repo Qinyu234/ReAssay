@@ -1,8 +1,6 @@
 package world
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,40 +8,87 @@ import (
 )
 
 func assertJunctionAccessRejected(t *testing.T, w *World, outside string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(w.Root(), "link")
-	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, outside).CombinedOutput(); err != nil {
-		t.Skipf("cannot create junction: %v: %s", err, out)
-	}
-	defer os.Remove(link)
+	__ractx := &_rae08637b1Ctx{v0: t, v1: w, v2: outside}
+	defer func() {
+		value := recover()
+		_rae08637b1RecoverReturn(value)
+	}()
+	defer func() {
+		_rae08637b1RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	info, err := os.Lstat(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !isLinkInfo(info) {
-		t.Fatalf("junction mode %v not recognized as a link", info.Mode())
-	}
-	if info.Mode()&os.ModeSymlink == 0 {
-		t.Logf("verified: os.Lstat(junction).Mode() = %v (ModeIrregular, not ModeSymlink)", info.Mode())
-	}
+type _rae08637b1Ctx struct {
+	v0     *testing.T
+	v1     *World
+	v2     string
+	v3     error
+	v4     string
+	v5     []byte
+	v6     error
+	v7     os.FileInfo
+	v8     error
+	v9     error
+	v10    error
+	v11    error
+	v12    error
+	v13    bool
+	v14    error
+	defers []func()
+}
 
-	if _, err := w.Read("link/secret.txt"); !errors.Is(err, ErrEscapes) {
-		t.Fatalf("Read through junction = %v, want ErrEscapes", err)
+func (__ractx *_rae08637b1Ctx) _rae08637b1Step1() {
+	__ractx.v0.Helper()
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Cond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1IfInit4() {
+	__ractx.v3 = os.WriteFile(filepath.Join(__ractx.v2, "secret.txt"), []byte("secret"), 0o644)
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Step6() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Then5() {
+	__ractx._rae08637b1Step6()
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1If2() {
+	__ractx._rae08637b1IfInit4()
+	if __ractx._rae08637b1Cond3() {
+		__ractx._rae08637b1Then5()
 	}
-	if _, err := w.Read("link"); !errors.Is(err, ErrEscapes) {
-		t.Fatalf("Read(junction itself) = %v, want ErrEscapes", err)
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Step7() {
+	__ractx.v4 = filepath.Join(__ractx.v1.Root(), "link")
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Cond9() bool {
+	return __ractx.v6 != nil
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1IfInit10() {
+	__ractx.v5, __ractx.v6 = exec.Command("cmd", "/c", "mklink", "/J", __ractx.v4, __ractx.v2).CombinedOutput()
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Step12() {
+	__ractx.v0.Skipf("cannot create junction: %v: %s", __ractx.v6, __ractx.v5)
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Then11() {
+	__ractx._rae08637b1Step12()
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1If8() {
+	__ractx._rae08637b1IfInit10()
+	if __ractx._rae08637b1Cond9() {
+		__ractx._rae08637b1Then11()
 	}
-	if err := w.WriteBytes("link/evil.txt", []byte("pwn")); !errors.Is(err, ErrEscapes) {
-		t.Fatalf("WriteBytes through junction = %v, want ErrEscapes", err)
-	}
-	if _, err := os.Lstat(filepath.Join(outside, "evil.txt")); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("write escaped through junction: %v", err)
-	}
-	if ok, err := w.ExistsFile("link/secret.txt"); ok || !errors.Is(err, ErrEscapes) {
-		t.Fatalf("ExistsFile through junction = %v, %v", ok, err)
-	}
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Step13() {
+	__ractx.v7, __ractx.v8 = os.Lstat(__ractx.v4)
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Cond15() bool {
+	return __ractx.v8 != nil
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Step17() {
+	__ractx.v0.Fatal(__ractx.v8)
+}
+func (__ractx *_rae08637b1Ctx) _rae08637b1Then16() {
+	__ractx._rae08637b1Step17()
 }

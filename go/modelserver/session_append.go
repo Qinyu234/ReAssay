@@ -1,53 +1,96 @@
 package modelserver
 
-import (
-	"strings"
+import "strings"
 
-	"reassay/store"
-)
-
-func validateAppend(event AppendEventRequest) error {
-	if strings.Contains(event.ID, ":") {
-		return fail(errInvalid, "event id uses a reserved server namespace")
-	}
-	if event.Type == "message" {
-		return validateMessage(event)
-	}
-	if event.Type == "tool" || event.Type == "skill_return" {
-		return validateReturn(event)
-	}
-	return fail(errInvalid, "append accepts only message, tool, or skill_return events")
+func validateAppend(event AppendEventRequest) (result1 error) {
+	__ractx := &_ra80cae6c7Ctx{v0: event}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_ra80cae6c7RecoverReturn(value)
+	}()
+	defer func() {
+		_ra80cae6c7RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func validateMessage(event AppendEventRequest) error {
-	if event.Dir != "out" || (event.Role != "user" && event.Role != "tool") {
-		return fail(errInvalid, "public messages must be outbound user or tool events")
-	}
-	if event.Role == "tool" && event.ToolCallID == "" {
-		return fail(errInvalid, "tool messages require tool_call_id")
-	}
-	return nil
+type _ra80cae6c7Ctx struct {
+	v0     AppendEventRequest
+	t1     error
+	defers []func()
 }
 
-func validateReturn(event AppendEventRequest) error {
-	if event.Dir != "in" || strings.TrimSpace(event.Content) == "" {
-		return fail(errInvalid, "return events must be inbound and carry content")
+func (__ractx *_ra80cae6c7Ctx) _ra80cae6c7Cond2() bool {
+	return strings.Contains(__ractx.v0.ID, ":")
+}
+func (__ractx *_ra80cae6c7Ctx) _ra80cae6c7Then3() {
+	{
+		__ractx.t1 = fail(errInvalid, "event id uses a reserved server namespace")
+		panic(_ra80cae6c7Return)
 	}
-	if event.Read != nil && (event.Read.Path == "" || event.Read.Via == "") {
-		return fail(errInvalid, "read receipts require path and via")
+}
+func (__ractx *_ra80cae6c7Ctx) _ra80cae6c7If1() {
+	if __ractx._ra80cae6c7Cond2() {
+		__ractx._ra80cae6c7Then3()
 	}
-	return nil
+}
+func (__ractx *_ra80cae6c7Ctx) _ra80cae6c7Cond5() bool {
+	return __ractx.v0.Type == "message"
+}
+func (__ractx *_ra80cae6c7Ctx) _ra80cae6c7Then6() {
+	{
+		__ractx.t1 = validateMessage(__ractx.v0)
+		panic(_ra80cae6c7Return)
+	}
+}
+func (__ractx *_ra80cae6c7Ctx) _ra80cae6c7If4() {
+	if __ractx._ra80cae6c7Cond5() {
+		__ractx._ra80cae6c7Then6()
+	}
+}
+func (__ractx *_ra80cae6c7Ctx) _ra80cae6c7Cond8() bool {
+	return __ractx.v0.Type == "tool" || __ractx.v0.Type == "skill_return"
+}
+func (__ractx *_ra80cae6c7Ctx) _ra80cae6c7Then9() {
+	{
+		__ractx.t1 = validateReturn(__ractx.v0)
+		panic(_ra80cae6c7Return)
+	}
+}
+func (__ractx *_ra80cae6c7Ctx) _ra80cae6c7If7() {
+	if __ractx._ra80cae6c7Cond8() {
+		__ractx._ra80cae6c7Then9()
+	}
+}
+func (__ractx *_ra80cae6c7Ctx) execute() {
+	__ractx._ra80cae6c7If1()
+	__ractx._ra80cae6c7If4()
+	__ractx._ra80cae6c7If7()
+	{
+		__ractx.t1 = fail(errInvalid, "append accepts only message, tool, or skill_return events")
+		panic(_ra80cae6c7Return)
+	}
 }
 
-func appendEventOnce(st *store.Store, session *store.Session, event store.Event) error {
-	for _, existing := range session.Events {
-		if existing.ID != event.ID {
-			continue
-		}
-		if sameEvent(existing, event) {
-			return nil
-		}
-		return fail(errConflict, "event id %s is already used for different content", event.ID)
+var _ra80cae6c7Return = &struct{}{}
+
+type _ra80cae6c7Loop struct {
+	id        int
+	breakLoop bool
+}
+
+func _ra80cae6c7RunDefers(defers []func()) {
+	for index := len(defers) - 1; index >= 0; index-- {
+		defers[index]()
 	}
-	return st.Append(session, event)
+}
+func _ra80cae6c7RecoverReturn(value any) {
+	if value == nil {
+		return
+	}
+	if value != _ra80cae6c7Return {
+		panic(value)
+	}
 }

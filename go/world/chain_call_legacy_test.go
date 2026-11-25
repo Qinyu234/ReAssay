@@ -9,52 +9,84 @@ import (
 )
 
 func TestEmptyCallKeepsLegacyBytes(t *testing.T) {
-	record := Record{
-		Seq:   1,
-		At:    time.Date(2026, 11, 21, 4, 0, 0, 0, time.UTC),
-		Cmd:   "echo hi",
-		Group: "g1",
-		Stage: 1,
-		Hash:  strings.Repeat("a", 64),
-	}
-	line, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{"seq":1,"at":"2026-11-21T04:00:00Z","cmd":"echo hi","pairs":null,"group":"g1","stage":1,"hash":"` +
-		strings.Repeat("a", 64) + `"}`
-	if string(line) != want {
-		t.Fatalf("record bytes with empty call changed:\n got %s\nwant %s", line, want)
-	}
-	if bytes.Contains(line, []byte(`"call"`)) {
-		t.Fatalf("record with empty call should not contain the call key: %s", line)
-	}
+	__ractx := &_ra2f6bd25Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_ra2f6bd25RecoverReturn(value)
+	}()
+	defer func() {
+		_ra2f6bd25RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	input, err := json.Marshal(recordDigestInput{
-		Seq: record.Seq, At: record.At, Cmd: record.Cmd, Pairs: record.Pairs,
-		Group: record.Group, Stage: record.Stage,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantInput := `{"seq":1,"at":"2026-11-21T04:00:00Z","cmd":"echo hi","pairs":null,"group":"g1","stage":1}`
-	if string(input) != wantInput {
-		t.Fatalf("digest input for empty call changed:\n got %s\nwant %s", input, wantInput)
-	}
+type _ra2f6bd25Ctx struct {
+	v0     *testing.T
+	v1     Record
+	v2     []byte
+	v3     error
+	v4     string
+	v5     []byte
+	v6     string
+	v7     *World
+	v8     *Chain
+	v9     error
+	v10    []string
+	defers []func()
+}
 
-	w := tempWorld(t)
-	chain, err := OpenChain(w.State())
-	if err != nil {
-		t.Fatal(err)
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Step1() {
+	__ractx.v1 = Record{Seq: 1, At: time.Date(2026, 11, 21, 4,
+		0, 0, 0, time.UTC), Cmd: "echo hi", Group: "g1", Stage: 1, Hash: strings.Repeat("a", 64)}
+	__ractx.v2, __ractx.v3 = json.Marshal(__ractx.v1)
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Cond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Step5() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Then4() {
+	__ractx._ra2f6bd25Step5()
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25If2() {
+	if __ractx._ra2f6bd25Cond3() {
+		__ractx._ra2f6bd25Then4()
 	}
-	if _, err := chain.Append("echo hi > a.txt", nil); err != nil {
-		t.Fatalf("append: %v", err)
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Step6() {
+	__ractx.v4 = "{\"seq\":1,\"at\":\"2026-11-21T04:00:00Z\",\"cmd\":\"echo hi\",\"pairs\"" +
+		":null,\"group\":\"g1\",\"stage\":1,\"hash\":\"" + strings.Repeat("a", 64) + `"}`
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Cond8() bool {
+	return string(__ractx.v2) != __ractx.v4
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Step10() {
+	__ractx.v0.Fatalf("record bytes with empty call changed:\n got %s\nwant %s", __ractx.v2, __ractx.v4)
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Then9() {
+	__ractx._ra2f6bd25Step10()
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25If7() {
+	if __ractx._ra2f6bd25Cond8() {
+		__ractx._ra2f6bd25Then9()
 	}
-	appended := chainRawLines(t, chain)
-	if len(appended) != 1 {
-		t.Fatalf("chain line count = %d, want 1", len(appended))
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Cond12() bool {
+	return bytes.Contains(__ractx.v2, []byte(`"call"`))
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Step14() {
+	__ractx.v0.Fatalf("record with empty call should not contain the call key: %s", __ractx.v2)
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Then13() {
+	__ractx._ra2f6bd25Step14()
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25If11() {
+	if __ractx._ra2f6bd25Cond12() {
+		__ractx._ra2f6bd25Then13()
 	}
-	if bytes.Contains([]byte(appended[0]), []byte(`"call"`)) {
-		t.Fatalf("Append wrote a legacy-format record containing the call key: %s", appended[0])
-	}
+}
+func (__ractx *_ra2f6bd25Ctx) _ra2f6bd25Step15() {
+	__ractx.v5, __ractx.v3 = json.Marshal(recordDigestInput{Seq: __ractx.v1.Seq,
+		At: __ractx.v1.At, Cmd: __ractx.v1.Cmd, Pairs: __ractx.v1.Pairs, Group: __ractx.v1.Group, Stage: __ractx.v1.Stage})
 }

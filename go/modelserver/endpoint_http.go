@@ -35,7 +35,8 @@ func cloneTransport(value http.RoundTripper) http.RoundTripper {
 	return transport.Clone()
 }
 
-func redirectPolicy(previous func(*http.Request, []*http.Request) error, endpoint *url.URL) func(*http.Request, []*http.Request) error {
+func redirectPolicy(previous func(*http.Request,
+	[]*http.Request) error, endpoint *url.URL) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		if err := previousRedirect(previous, req, via); err != nil {
 			return err
@@ -47,7 +48,8 @@ func redirectPolicy(previous func(*http.Request, []*http.Request) error, endpoin
 	}
 }
 
-func previousRedirect(previous func(*http.Request, []*http.Request) error, req *http.Request, via []*http.Request) error {
+func previousRedirect(previous func(*http.Request,
+	[]*http.Request) error, req *http.Request, via []*http.Request) error {
 	if previous == nil {
 		return nil
 	}

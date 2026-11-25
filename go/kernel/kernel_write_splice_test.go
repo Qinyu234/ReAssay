@@ -1,47 +1,94 @@
 package kernel
 
 import (
-	"testing"
-
 	"reassay/world"
+	"testing"
 )
 
 func TestWriteFileUsesMinimalSplice(t *testing.T) {
-	k := openK(t)
-	base := []byte("hello world\n")
-	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", base, ""); err != nil {
-		t.Fatal(err)
-	}
-	next := []byte("hello brave world\n")
-	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", next, Digest(base)); err != nil {
-		t.Fatal(err)
-	}
-	records, err := k.Chain().Records()
-	if err != nil {
-		t.Fatal(err)
-	}
-	last := records[len(records)-1]
-	if got := last.Pairs[0].Forward.Kind; got != world.KindSplice {
-		t.Fatalf("save used %s, want %s", got, world.KindSplice)
-	}
-	if got := mustRead(t, k, "a.txt"); got != string(next) {
-		t.Fatalf("content = %q", got)
-	}
+	__ractx := &_ra8480cfadCtx{v0: t}
+	defer func() {
+		value := recover()
+		_ra8480cfadRecoverReturn(value)
+	}()
+	defer func() {
+		_ra8480cfadRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestWriteFileNoOpProducesNoRecord(t *testing.T) {
-	k := openK(t)
-	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("same"), ""); err != nil {
-		t.Fatal(err)
+type _ra8480cfadCtx struct {
+	v0     *testing.T
+	v1     *K
+	v2     []byte
+	v3     error
+	v4     []byte
+	v5     error
+	v6     []world.Record
+	v7     error
+	v8     world.Record
+	v9     world.Kind
+	v10    string
+	defers []func()
+}
+
+func (__ractx *_ra8480cfadCtx) _ra8480cfadStep1() {
+	__ractx.v1 = openK(__ractx.v0)
+	__ractx.v2 = []byte("hello world\n")
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadCond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadIfInit4() {
+	_, __ractx.v3 = __ractx.v1.WriteFile(Meta{Actor: ActorHuman}, "a.txt", __ractx.v2, "")
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadStep6() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadThen5() {
+	__ractx._ra8480cfadStep6()
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadIf2() {
+	__ractx._ra8480cfadIfInit4()
+	if __ractx._ra8480cfadCond3() {
+		__ractx._ra8480cfadThen5()
 	}
-	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("same"), Digest([]byte("same"))); err != nil {
-		t.Fatal(err)
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadStep7() {
+	__ractx.v4 = []byte("hello brave world\n")
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadCond9() bool {
+	return __ractx.v5 != nil
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadIfInit10() {
+	_, __ractx.v5 = __ractx.v1.WriteFile(Meta{Actor: ActorHuman}, "a.txt", __ractx.v4, Digest(__ractx.v2))
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadStep12() {
+	__ractx.v0.Fatal(__ractx.v5)
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadThen11() {
+	__ractx._ra8480cfadStep12()
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadIf8() {
+	__ractx._ra8480cfadIfInit10()
+	if __ractx._ra8480cfadCond9() {
+		__ractx._ra8480cfadThen11()
 	}
-	records, err := k.Chain().Records()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(records) != 1 {
-		t.Fatalf("no change, but there are %d records", len(records))
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadStep13() {
+	__ractx.v6, __ractx.v7 = __ractx.v1.Chain().Records()
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadCond15() bool {
+	return __ractx.v7 != nil
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadStep17() {
+	__ractx.v0.Fatal(__ractx.v7)
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadThen16() {
+	__ractx._ra8480cfadStep17()
+}
+func (__ractx *_ra8480cfadCtx) _ra8480cfadIf14() {
+	if __ractx._ra8480cfadCond15() {
+		__ractx._ra8480cfadThen16()
 	}
 }

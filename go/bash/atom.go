@@ -3,145 +3,99 @@ package bash
 import (
 	"context"
 	"errors"
-	"strings"
-
 	"reassay/world"
 )
 
-func Run(ctx context.Context, w *world.World, atom Atom, cwd string, mount Mount) (string, int, []world.Pair, string, error) {
-	if atom.leave != nil {
-		return leaveScope(atom, cwd)
-	}
-	for _, entered := range atom.enters {
-		entered.base = cwd
-		entered.entered = true
-	}
-
-	text, exit, pairs, next, err := execute(ctx, w, atom, cwd, mount)
-	err = HideHostRootWorld(w, err)
-	if atom.negate && !errors.Is(err, ErrWorldMayBeDirty) {
-		ok := err == nil && exit == 0
-		if err != nil {
-			text = appendLine(text, err.Error())
-			err = nil
-		}
-		if ok {
-			exit = 1
-		} else {
-			exit = 0
-		}
-	}
-	atom.record(exit, err)
-	return text, exit, pairs, next, err
+func Run(ctx context.Context, w *world.World, atom Atom,
+	cwd string, mount Mount) (result1 string, result2 int, result3 []world.Pair, result4 string, result5 error) {
+	__ractx := &_ra42451709Ctx{v0: ctx, v1: w, v2: atom, v3: cwd, v4: mount}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t5
+		result2 = __ractx.t6
+		result3 = __ractx.t7
+		result4 = __ractx.t8
+		result5 = __ractx.t9
+		_ra42451709RecoverReturn(value)
+	}()
+	defer func() {
+		_ra42451709RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func execute(ctx context.Context, w *world.World, atom Atom, cwd string, mount Mount) (string, int, []world.Pair, string, error) {
-	if atom.Step != nil && atom.Step.kind == stepCd {
-		next, err := changeDir(w, mount, atom.Step.path, cwd)
-		return "", 0, nil, next, err
-	}
-	if atom.External != nil {
-		layer, relative, ok := mount.Locate(cwd)
-		if !ok || layer != LayerTree {
-			return "", 1, nil, cwd, noSuch(cwd)
-		}
-		text, exit, pairs, err := runExternal(ctx, w, relative, mount, atom.External, atom.Env)
-		return text, exit, pairs, cwd, err
-	}
-	out, pairs, err := exec(w, atom.Step, cwd, mount)
-	if err != nil {
-		return out, 1, pairs, cwd, err
-	}
-	return out, 0, pairs, cwd, nil
+type _ra42451709Ctx struct {
+	v0     context.Context
+	v1     *world.World
+	v2     Atom
+	v3     string
+	v4     Mount
+	t5     string
+	t6     int
+	t7     []world.Pair
+	t8     string
+	t9     error
+	v10    *scope
+	v11    string
+	v12    int
+	v13    []world.Pair
+	v14    string
+	v15    error
+	v16    bool
+	defers []func()
+	t18    []*scope
 }
 
-func leaveScope(atom Atom, cwd string) (string, int, []world.Pair, string, error) {
-	s := atom.leave
-	exit, err := 0, error(nil)
-	next := cwd
-	if s.entered {
-		exit, err = s.lastExit, s.lastErr
-		if s.negate {
-			ok := err == nil && exit == 0
-			if ok {
-				exit, err = 1, nil
-			} else {
-				exit, err = 0, nil
-			}
-		}
-		if s.subshell {
-			next = s.base
-		}
-	} else if atom.state != nil {
-		exit, err = atom.state.lastExit, atom.state.lastErr
-	}
-	atom.record(exit, err)
-	return "", exit, nil, next, err
+func (__ractx *_ra42451709Ctx) _ra42451709Cond2() bool {
+	return __ractx.v2.leave != nil
 }
-
-func (a Atom) record(exit int, err error) {
-	if a.scope != nil {
-		for s := a.scope; s != nil; s = s.parent {
-			s.lastExit, s.lastErr = exit, err
-		}
-	}
-	if a.state != nil {
-		a.state.lastExit, a.state.lastErr = exit, err
+func (__ractx *_ra42451709Ctx) _ra42451709Then3() {
+	{
+		__ractx.t5, __ractx.t6, __ractx.t7, __ractx.t8, __ractx.t9 = leaveScope(__ractx.v2, __ractx.v3)
+		panic(_ra42451709Return)
 	}
 }
-
-func appendLine(text, extra string) string {
-	if text == "" {
-		return extra
+func (__ractx *_ra42451709Ctx) _ra42451709If1() {
+	if __ractx._ra42451709Cond2() {
+		__ractx._ra42451709Then3()
 	}
-	if !strings.HasSuffix(text, "\n") {
-		text += "\n"
-	}
-	return text + extra
 }
-
-func changeDir(w *world.World, mount Mount, path, cwd string) (string, error) {
-	if path == "" {
-		return mount.Start(), nil
-	}
-
-	current := cwd
-	if strings.HasPrefix(path, "/") {
-		current = "/"
-	}
-	for _, part := range strings.Split(path, "/") {
-		switch part {
-		case "", ".":
-			continue
-		case "..":
-			current = parentOf(current)
-		default:
-			next := "/" + part
-			if current != "/" {
-				next = current + "/" + part
-			}
-			layer, relative, ok := mount.Locate(next)
-			if !ok {
-				return cwd, cdNoSuch(path)
-			}
-			if layer == LayerTree && relative != "" {
-				isDir, err := w.IsDir(relative)
-				if err != nil || !isDir {
-					return cwd, cdNoSuch(path)
-				}
-			}
-			current = next
+func (__ractx *_ra42451709Ctx) _ra42451709RangeValue5() {
+	__ractx.t18 = __ractx.v2.enters
+}
+func (__ractx *_ra42451709Ctx) _ra42451709Step7() {
+	__ractx.v10.base = __ractx.v3
+	__ractx.v10.entered = true
+}
+func (__ractx *_ra42451709Ctx) _ra42451709Loop6() {
+	__ractx._ra42451709Step7()
+}
+func (__ractx *_ra42451709Ctx) _ra42451709Range4() {
+	__ractx._ra42451709RangeValue5()
+	for _, __ractx.v10 = range __ractx.t18 {
+		if _ra42451709RunLoop(1, func() {
+			__ractx._ra42451709Loop6()
+		}) {
+			return
 		}
 	}
-	return current, nil
 }
-
-func parentOf(virtual string) string {
-	if virtual == "/" || virtual == "" {
-		return "/"
-	}
-	if index := strings.LastIndex(virtual, "/"); index > 0 {
-		return virtual[:index]
-	}
-	return "/"
+func (__ractx *_ra42451709Ctx) _ra42451709Step8() {
+	__ractx.v11, __ractx.v12, __ractx.v13, __ractx.v14,
+		__ractx.v15 = execute(__ractx.v0, __ractx.v1, __ractx.v2, __ractx.v3, __ractx.v4)
+	__ractx.v15 = HideHostRootWorld(__ractx.v1, __ractx.v15)
+}
+func (__ractx *_ra42451709Ctx) _ra42451709Cond10() bool {
+	return __ractx.v2.negate && !errors.Is(__ractx.v15, ErrWorldMayBeDirty)
+}
+func (__ractx *_ra42451709Ctx) _ra42451709Step12() {
+	__ractx.v16 = __ractx.v15 == nil && __ractx.v12 == 0
+}
+func (__ractx *_ra42451709Ctx) _ra42451709Cond14() bool {
+	return __ractx.v15 != nil
+}
+func (__ractx *_ra42451709Ctx) _ra42451709Step16() {
+	__ractx.v11 = appendLine(__ractx.v11, __ractx.v15.Error())
+	__ractx.v15 = nil
 }

@@ -7,46 +7,92 @@ import (
 )
 
 func TestCaseMismatchIsRejected(t *testing.T) {
-	w := tempWorld(t)
-	if !caseInsensitiveFS(t, w.Root()) {
-		t.Skip("filesystem is case-sensitive; case-collision attack does not apply")
-	}
-	if err := w.WriteBytes("Case/A.txt", []byte("original")); err != nil {
-		t.Fatal(err)
-	}
+	__ractx := &_ra5ca5afa3Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_ra5ca5afa3RecoverReturn(value)
+	}()
+	defer func() {
+		_ra5ca5afa3RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	if _, err := w.Read("case/A.txt"); !errors.Is(err, fs.ErrNotExist) || !errors.Is(err, ErrCaseCollision) {
-		t.Fatalf("Read(case/A.txt) = %v, want ErrNotExist + ErrCaseCollision", err)
-	}
-	if _, err := w.Read("Case/a.txt"); !errors.Is(err, fs.ErrNotExist) || !errors.Is(err, ErrCaseCollision) {
-		t.Fatalf("Read(Case/a.txt) = %v, want ErrNotExist + ErrCaseCollision", err)
-	}
-	if ok, err := w.ExistsFile("case/A.txt"); err != nil || ok {
-		t.Fatalf("ExistsFile(case/A.txt) = %v, %v; want false, nil", ok, err)
-	}
+type _ra5ca5afa3Ctx struct {
+	v0     *testing.T
+	v1     *World
+	v2     error
+	v3     error
+	v4     error
+	v5     bool
+	v6     error
+	v7     error
+	v8     error
+	v9     error
+	v10    string
+	v11    error
+	v12    error
+	v13    error
+	v14    error
+	defers []func()
+}
 
-	if err := w.WriteBytes("case/A.txt", []byte("pwn")); !errors.Is(err, ErrCaseCollision) {
-		t.Fatalf("WriteBytes(case/A.txt) = %v, want ErrCaseCollision", err)
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Step1() {
+	__ractx.v1 = tempWorld(__ractx.v0)
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Cond3() bool {
+	return !caseInsensitiveFS(__ractx.v0, __ractx.v1.Root())
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Step5() {
+	__ractx.v0.Skip("filesystem is case-sensitive; case-collision attack does not apply")
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Then4() {
+	__ractx._ra5ca5afa3Step5()
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3If2() {
+	if __ractx._ra5ca5afa3Cond3() {
+		__ractx._ra5ca5afa3Then4()
 	}
-	if err := w.WriteBytes("case/new.txt", []byte("pwn")); !errors.Is(err, ErrCaseCollision) {
-		t.Fatalf("WriteBytes(case/new.txt) = %v, want ErrCaseCollision", err)
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Cond7() bool {
+	return __ractx.v2 != nil
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3IfInit8() {
+	__ractx.v2 = __ractx.v1.WriteBytes("Case/A.txt", []byte("original"))
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Step10() {
+	__ractx.v0.Fatal(__ractx.v2)
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Then9() {
+	__ractx._ra5ca5afa3Step10()
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3If6() {
+	__ractx._ra5ca5afa3IfInit8()
+	if __ractx._ra5ca5afa3Cond7() {
+		__ractx._ra5ca5afa3Then9()
 	}
-	if err := w.CreateDir("case"); !errors.Is(err, ErrCaseCollision) {
-		t.Fatalf("CreateDir(case) = %v, want ErrCaseCollision", err)
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Cond12() bool {
+	return !errors.Is(__ractx.v3, fs.ErrNotExist) || !errors.Is(__ractx.v3, ErrCaseCollision)
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3IfInit13() {
+	_, __ractx.v3 = __ractx.v1.Read("case/A.txt")
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Step15() {
+	__ractx.v0.Fatalf("Read(case/A.txt) = %v, want ErrNotExist + ErrCaseCollision", __ractx.v3)
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Then14() {
+	__ractx._ra5ca5afa3Step15()
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3If11() {
+	__ractx._ra5ca5afa3IfInit13()
+	if __ractx._ra5ca5afa3Cond12() {
+		__ractx._ra5ca5afa3Then14()
 	}
-	if exactEntry(t, w.Root(), "case") {
-		t.Fatal("a second directory differing only by case was created")
-	}
-	if got, err := w.Read("Case/A.txt"); err != nil || got != "original" {
-		t.Fatalf("Read(Case/A.txt) = %q, %v", got, err)
-	}
-	if err := w.WriteBytes("Case/B.txt", []byte("b")); err != nil {
-		t.Fatalf("WriteBytes(Case/B.txt): %v", err)
-	}
-	if err := w.CreateDir("Case/Sub"); err != nil {
-		t.Fatalf("CreateDir(Case/Sub): %v", err)
-	}
-	if err := w.Rename("Case/B.txt", "Case/C.txt"); err != nil {
-		t.Fatalf("Rename exact case: %v", err)
-	}
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3Cond17() bool {
+	return !errors.Is(__ractx.v4, fs.ErrNotExist) || !errors.Is(__ractx.v4, ErrCaseCollision)
+}
+func (__ractx *_ra5ca5afa3Ctx) _ra5ca5afa3IfInit18() {
+	_, __ractx.v4 = __ractx.v1.Read("Case/a.txt")
 }

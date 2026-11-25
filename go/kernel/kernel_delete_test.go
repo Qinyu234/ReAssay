@@ -1,44 +1,92 @@
 package kernel
 
 import (
-	"testing"
-
 	"reassay/world"
+	"testing"
 )
 
 func TestDeleteFileHidesAndRecovers(t *testing.T) {
-	k := openK(t)
-	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("hello"), ""); err != nil {
-		t.Fatal(err)
+	__ractx := &_ra4330907fCtx{v0: t}
+	defer func() {
+		value := recover()
+		_ra4330907fRecoverReturn(value)
+	}()
+	defer func() {
+		_ra4330907fRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
+
+type _ra4330907fCtx struct {
+	v0     *testing.T
+	v1     *K
+	v2     error
+	v3     Receipt
+	v4     error
+	v5     bool
+	v6     error
+	v7     []world.Record
+	v8     world.Pair
+	v9     error
+	v10    string
+	defers []func()
+}
+
+func (__ractx *_ra4330907fCtx) _ra4330907fStep1() {
+	__ractx.v1 = openK(__ractx.v0)
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fCond3() bool {
+	return __ractx.v2 != nil
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fIfInit4() {
+	_, __ractx.v2 = __ractx.v1.WriteFile(Meta{Actor: ActorHuman}, "a.txt", []byte("hello"), "")
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fStep6() {
+	__ractx.v0.Fatal(__ractx.v2)
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fThen5() {
+	__ractx._ra4330907fStep6()
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fIf2() {
+	__ractx._ra4330907fIfInit4()
+	if __ractx._ra4330907fCond3() {
+		__ractx._ra4330907fThen5()
 	}
-	receipt, err := k.DeleteFile(Meta{Actor: ActorHuman}, "a.txt")
-	if err != nil {
-		t.Fatalf("DeleteFile: %v", err)
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fStep7() {
+	__ractx.v3, __ractx.v4 = __ractx.v1.DeleteFile(Meta{Actor: ActorHuman}, "a.txt")
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fCond9() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fStep11() {
+	__ractx.v0.Fatalf("DeleteFile: %v", __ractx.v4)
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fThen10() {
+	__ractx._ra4330907fStep11()
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fIf8() {
+	if __ractx._ra4330907fCond9() {
+		__ractx._ra4330907fThen10()
 	}
-	if receipt.Seq != 2 || receipt.Hash == "" {
-		t.Fatalf("incomplete receipt: %+v", receipt)
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fCond13() bool {
+	return __ractx.v3.Seq != 2 || __ractx.v3.Hash == ""
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fStep15() {
+	__ractx.v0.Fatalf("incomplete receipt: %+v", __ractx.v3)
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fThen14() {
+	__ractx._ra4330907fStep15()
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fIf12() {
+	if __ractx._ra4330907fCond13() {
+		__ractx._ra4330907fThen14()
 	}
-	if exists, err := k.World().ExistsFile("a.txt"); err != nil || exists {
-		t.Fatalf("still readable after deletion: %v %v", exists, err)
-	}
-	if !k.World().IsHidden("a.txt") {
-		t.Fatal("the deleted file is not in the hidden area")
-	}
-	records, err := k.Chain().Records()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pair := records[len(records)-1].Pairs[0]
-	if pair.Forward.Kind != world.KindRm {
-		t.Fatalf("forward = %s, want %s", pair.Forward.Kind, world.KindRm)
-	}
-	if pair.Inverse.Kind != world.KindRmUndo || pair.Inverse.Path != "a.txt" || len(pair.Inverse.Pre) == 0 {
-		t.Fatalf("inverse is not a recoverable rm_undo: %+v", pair.Inverse)
-	}
-	if _, err := k.Apply(Meta{Actor: ActorHuman}, []world.Op{pair.Inverse}); err != nil {
-		t.Fatalf("apply inverse: %v", err)
-	}
-	if got := mustRead(t, k, "a.txt"); got != "hello" {
-		t.Fatalf("content after restore = %q", got)
-	}
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fCond17() bool {
+	return __ractx.v6 != nil || __ractx.v5
+}
+func (__ractx *_ra4330907fCtx) _ra4330907fIfInit18() {
+	__ractx.v5, __ractx.v6 = __ractx.v1.World().ExistsFile("a.txt")
 }

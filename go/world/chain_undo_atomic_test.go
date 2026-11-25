@@ -6,55 +6,88 @@ import (
 )
 
 func TestUndoGroupNeverUndoesANewerGroup(t *testing.T) {
-	for round := 0; round < 20; round++ {
-		w := tempWorld(t)
-		chain, err := OpenChain(w.State())
-		if err != nil {
-			t.Fatal(err)
-		}
-		appendWrite(t, w, chain, "a.txt", "a", "gA")
-		appendWrite(t, w, chain, "b.txt", "b", "gB")
+	__ractx := &_rae1ec51fCtx{v0: t}
+	defer func() {
+		value := recover()
+		_rae1ec51fRecoverReturn(value)
+	}()
+	defer func() {
+		_rae1ec51fRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-		newer := Pair{
-			Forward: Op{Kind: KindRedirect, Path: "c.txt", Content: []byte("c")},
-			Inverse: Op{Kind: KindUnlink, Path: "c.txt"},
-		}
-		start := make(chan struct{})
-		var wait sync.WaitGroup
-		wait.Add(2)
-		var count int
-		var undoErr error
-		go func() {
-			defer wait.Done()
-			<-start
-			count, undoErr = chain.UndoGroup(w, "gA")
-		}()
-		go func() {
-			defer wait.Done()
-			<-start
-			_, _ = chain.AppendAtom("newer", "", "gC", 1, []Pair{newer})
-		}()
-		close(start)
-		wait.Wait()
+type _rae1ec51fCtx struct {
+	v0     *testing.T
+	v1     int
+	v2     *World
+	v3     *Chain
+	v4     error
+	v5     Pair
+	v6     chan struct{}
+	v7     sync.WaitGroup
+	v8     int
+	v9     error
+	v10    []Record
+	v11    int
+	defers []func()
+}
 
-		if undoErr != nil {
-			continue
-		}
-		if count != 1 {
-			t.Fatalf("round %d undid %d records, want 1", round, count)
-		}
-		records, err := chain.Records()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for index := len(records) - 1; index >= 0; index-- {
-			if records[index].Kind != KindUndo {
-				continue
-			}
-			if len(records[index].Pairs) != 1 || records[index].Pairs[0].Forward.Path != "a.txt" {
-				t.Fatalf("round %d undid the wrong record: %+v", round, records[index])
-			}
-			break
-		}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fInit2() {
+	__ractx.v1 = 0
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fCond3() bool {
+	return __ractx.v1 < 20
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fStep5() {
+	__ractx.v2 = tempWorld(__ractx.v0)
+	__ractx.v3, __ractx.v4 = OpenChain(__ractx.v2.State())
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fCond7() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fStep9() {
+	__ractx.v0.Fatal(__ractx.v4)
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fThen8() {
+	__ractx._rae1ec51fStep9()
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fIf6() {
+	if __ractx._rae1ec51fCond7() {
+		__ractx._rae1ec51fThen8()
 	}
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fStep10() {
+	appendWrite(__ractx.v0, __ractx.v2, __ractx.v3, "a.txt", "a", "gA")
+	appendWrite(__ractx.v0, __ractx.v2, __ractx.v3, "b.txt", "b", "gB")
+	__ractx.v5 = Pair{Forward: Op{Kind: KindRedirect, Path: "c.txt",
+		Content: []byte("c")}, Inverse: Op{Kind: KindUnlink, Path: "c.txt"}}
+	__ractx.v6 = make(chan struct{})
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fStep11() {
+	__ractx.v7.Add(2)
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fStep12() {
+	go func() {
+		defer __ractx.v7.Done()
+		<-__ractx.v6
+		__ractx.v8, __ractx.v9 = __ractx.v3.UndoGroup(__ractx.v2, "gA")
+	}()
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fStep13() {
+	go func() {
+		defer __ractx.v7.Done()
+		<-__ractx.v6
+		_, _ = __ractx.v3.AppendAtom("newer", "", "gC", 1, []Pair{__ractx.v5})
+	}()
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fStep14() {
+	close(__ractx.v6)
+	__ractx.v7.Wait()
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fCond16() bool {
+	return __ractx.v9 != nil
+}
+func (__ractx *_rae1ec51fCtx) _rae1ec51fThen17() {
+	panic(_rae1ec51fLoop{id: 1, breakLoop: false})
 }

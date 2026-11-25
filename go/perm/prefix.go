@@ -7,86 +7,97 @@ import (
 	"unicode/utf8"
 )
 
-func normalizePrefix(prefix string) (string, error) {
-	if prefix == "" {
-		return "", nil
-	}
-	if !utf8.ValidString(prefix) {
-		return "", fmt.Errorf("invalid scope: the path prefix is not valid UTF-8")
-	}
-	if strings.HasPrefix(prefix, "/") {
-		return "", fmt.Errorf("invalid scope: the path prefix %q must be relative to the world root", prefix)
-	}
-	if strings.ContainsAny(prefix, `\:`) {
-		return "", fmt.Errorf("invalid scope: the path prefix %q must not contain backslashes or colons", prefix)
-	}
-	if strings.IndexFunc(prefix, unicode.IsControl) >= 0 {
-		return "", fmt.Errorf("invalid scope: the path prefix %q contains control characters", prefix)
-	}
-	trimmed := strings.TrimRight(prefix, "/")
-	if trimmed == "" {
-		return "", fmt.Errorf("invalid scope: the path prefix %q is empty", prefix)
-	}
-	segments := strings.Split(trimmed, "/")
-	for _, segment := range segments {
-		switch segment {
-		case "", ".", "..":
-			return "", fmt.Errorf("invalid scope: the path prefix %q contains an empty, . or .. path segment", prefix)
-		}
-	}
-	return strings.Join(segments, "/"), nil
+func normalizePrefix(prefix string) (result1 string, result2 error) {
+	__ractx := &_rae9a04ca6Ctx{v0: prefix}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		result2 = __ractx.t2
+		_rae9a04ca6RecoverReturn(value)
+	}()
+	defer func() {
+		_rae9a04ca6RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func scopeWithin(parent, child Scope) error {
-	parent, err := normalizeScope(parent)
-	if err != nil {
-		return err
-	}
-	child, err = normalizeScope(child)
-	if err != nil {
-		return err
-	}
-	if err := idWithin("workspace", parent.WorkspaceID, child.WorkspaceID); err != nil {
-		return err
-	}
-	if err := idWithin("session", parent.SessionID, child.SessionID); err != nil {
-		return err
-	}
-	if err := idWithin("configuration", parent.ConfigurationID, child.ConfigurationID); err != nil {
-		return err
-	}
-	return prefixWithin(parent.PathPrefix, child.PathPrefix)
+type _rae9a04ca6Ctx struct {
+	v0     string
+	t1     string
+	t2     error
+	v3     string
+	v4     []string
+	v5     string
+	defers []func()
+	t7     []string
+	t8     string
 }
 
-func idWithin(label, parent, child string) error {
-	if parent == "" {
-		return nil
-	}
-	if child == "" {
-		return fmt.Errorf("permission escalation: the %s scope is empty; the parent scope is %q", label, parent)
-	}
-	if child != parent {
-		return fmt.Errorf("permission escalation: the %s scope %q is not within the parent scope %q", label, child, parent)
-	}
-	return nil
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6Cond2() bool {
+	return __ractx.v0 == ""
 }
-
-func prefixWithin(parent, child string) error {
-	if parent == "" {
-		return nil
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6Then3() {
+	{
+		__ractx.t1, __ractx.t2 = "", nil
+		panic(_rae9a04ca6Return)
 	}
-	if child == parent {
-		return nil
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6If1() {
+	if __ractx._rae9a04ca6Cond2() {
+		__ractx._rae9a04ca6Then3()
 	}
-	parentSegments := strings.Split(parent, "/")
-	childSegments := strings.Split(child, "/")
-	if len(childSegments) < len(parentSegments) {
-		return fmt.Errorf("permission escalation: the path scope %q is wider than the parent path scope %q", child, parent)
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6Cond5() bool {
+	return !utf8.ValidString(__ractx.v0)
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6Then6() {
+	{
+		__ractx.t1, __ractx.t2 = "", fmt.Errorf("invalid scope: the path prefix is not valid UTF-8")
+		panic(_rae9a04ca6Return)
 	}
-	for i := range parentSegments {
-		if childSegments[i] != parentSegments[i] {
-			return fmt.Errorf("permission escalation: the path scope %q is not within the parent path scope %q", child, parent)
-		}
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6If4() {
+	if __ractx._rae9a04ca6Cond5() {
+		__ractx._rae9a04ca6Then6()
 	}
-	return nil
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6Cond8() bool {
+	return strings.HasPrefix(__ractx.v0, "/")
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6Then9() {
+	{
+		__ractx.t1, __ractx.t2 = "",
+			fmt.Errorf("invalid scope: the path prefix %q must be relative to the world root", __ractx.v0)
+		panic(_rae9a04ca6Return)
+	}
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6If7() {
+	if __ractx._rae9a04ca6Cond8() {
+		__ractx._rae9a04ca6Then9()
+	}
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6Cond11() bool {
+	return strings.ContainsAny(__ractx.v0, `\:`)
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6Then12() {
+	{
+		__ractx.t1, __ractx.t2 = "",
+			fmt.Errorf("invalid scope: the path prefix %q must not contain backslashes or colons", __ractx.v0)
+		panic(_rae9a04ca6Return)
+	}
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6If10() {
+	if __ractx._rae9a04ca6Cond11() {
+		__ractx._rae9a04ca6Then12()
+	}
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6Cond14() bool {
+	return strings.IndexFunc(__ractx.v0, unicode.IsControl) >= 0
+}
+func (__ractx *_rae9a04ca6Ctx) _rae9a04ca6Then15() {
+	{
+		__ractx.t1, __ractx.t2 = "", fmt.Errorf("invalid scope: the path prefix %q contains control characters", __ractx.v0)
+		panic(_rae9a04ca6Return)
+	}
 }

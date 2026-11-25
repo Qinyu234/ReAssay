@@ -1,65 +1,90 @@
 package executor
 
-import (
-	"encoding/json"
-	"fmt"
-	"strings"
+import "reassay/perm"
 
-	"reassay/perm"
-	"reassay/reversibility"
-	"reassay/world"
-)
-
-func planToolCall(capability perm.Capability, sessionID string, call Call) Operation {
-	op := Operation{ID: call.ID, Tool: call.Name}
-	scope := operationScope(capability, sessionID)
-	switch call.Name {
-	case "read":
-		return planPathCall(&op, capability, call, false)
-	case "write", "edit":
-		return planPathCall(&op, capability, call, true)
-	case "bash":
-		return planBashCall(&op, capability, scope, call)
-	case "todo":
-		op.Kind = string(perm.KindConfigure)
-		op.Reversibility = classReversible
-		if err := capability.Allows(perm.KindConfigure, scope); err != nil {
-			return denyOperation(op, err.Error())
-		}
-		return op
-	default:
-		return denyOperation(op, fmt.Sprintf("unknown tool: %s", call.Name))
-	}
+func planToolCall(capability perm.Capability, sessionID string, call Call) (result1 Operation) {
+	__ractx := &_racede043fCtx{v0: capability, v1: sessionID, v2: call}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t3
+		_racede043fRecoverReturn(value)
+	}()
+	defer func() {
+		_racede043fRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func planPathCall(op *Operation, capability perm.Capability, call Call, write bool) Operation {
-	var args struct {
-		Path string `json:"path"`
+type _racede043fCtx struct {
+	v0     perm.Capability
+	v1     string
+	v2     Call
+	t3     Operation
+	v4     Operation
+	v5     perm.Scope
+	v6     error
+	defers []func()
+	t8     string
+}
+
+func (__ractx *_racede043fCtx) _racede043fStep1() {
+	__ractx.v4 = Operation{ID: __ractx.v2.ID, Tool: __ractx.v2.Name}
+	__ractx.v5 = operationScope(__ractx.v0, __ractx.v1)
+}
+func (__ractx *_racede043fCtx) _racede043fCase3() bool {
+	return __ractx.t8 == "read"
+}
+func (__ractx *_racede043fCtx) _racede043fCaseBody4() {
+	{
+		__ractx.t3 = planPathCall(&__ractx.v4, __ractx.v0, __ractx.v2, false)
+		panic(_racede043fReturn)
 	}
-	if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
-		return denyOperation(*op, "cannot read arguments: "+err.Error())
+}
+func (__ractx *_racede043fCtx) _racede043fCase5() bool {
+	return _racede043fAny(func() bool {
+		return __ractx.t8 == "write"
+	}, func() bool {
+		return __ractx.t8 == "edit"
+	})
+}
+func (__ractx *_racede043fCtx) _racede043fCaseBody6() {
+	{
+		__ractx.t3 = planPathCall(&__ractx.v4, __ractx.v0, __ractx.v2, true)
+		panic(_racede043fReturn)
 	}
-	if strings.TrimSpace(args.Path) == "" {
-		return denyOperation(*op, "path is empty")
+}
+func (__ractx *_racede043fCtx) _racede043fCase7() bool {
+	return __ractx.t8 == "bash"
+}
+func (__ractx *_racede043fCtx) _racede043fCaseBody8() {
+	{
+		__ractx.t3 = planBashCall(&__ractx.v4, __ractx.v0, __ractx.v5, __ractx.v2)
+		panic(_racede043fReturn)
 	}
-	if write {
-		op.Kind = string(perm.KindWrite)
-		op.Path = args.Path
-		kind := world.KindRedirect
-		if call.Name == "edit" {
-			kind = world.KindSplice
-		}
-		applyPlan(op, reversibility.Analyze([]world.Op{{Kind: kind, Path: args.Path}}))
-		if err := capability.AllowsWrite(args.Path); err != nil {
-			return denyOperation(*op, err.Error())
-		}
-		return *op
+}
+func (__ractx *_racede043fCtx) _racede043fCase9() bool {
+	return __ractx.t8 == "todo"
+}
+func (__ractx *_racede043fCtx) _racede043fStep11() {
+	__ractx.v4.Kind = string(perm.KindConfigure)
+	__ractx.v4.Reversibility = classReversible
+}
+func (__ractx *_racede043fCtx) _racede043fCond13() bool {
+	return __ractx.v6 != nil
+}
+func (__ractx *_racede043fCtx) _racede043fIfInit14() {
+	__ractx.v6 = __ractx.v0.Allows(perm.KindConfigure, __ractx.v5)
+}
+func (__ractx *_racede043fCtx) _racede043fThen15() {
+	{
+		__ractx.t3 = denyOperation(__ractx.v4, __ractx.v6.Error())
+		panic(_racede043fReturn)
 	}
-	op.Kind = string(perm.KindRead)
-	op.Path = args.Path
-	op.Reversibility = classReversible
-	if err := capability.AllowsRead(args.Path); err != nil {
-		return denyOperation(*op, err.Error())
+}
+func (__ractx *_racede043fCtx) _racede043fIf12() {
+	__ractx._racede043fIfInit14()
+	if __ractx._racede043fCond13() {
+		__ractx._racede043fThen15()
 	}
-	return *op
 }

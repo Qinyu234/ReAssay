@@ -1,105 +1,98 @@
 package main
 
 import (
-	"context"
-	"fmt"
-	"os"
-	"strings"
-	"time"
-
-	"reassay/agent"
-	"reassay/filesystem"
 	"reassay/llm"
 	"reassay/store"
 )
 
-func buildRequest(opts msgOptions, text, system string, messages []store.Event) llm.Request {
-	req := llm.Request{
-		Provider: opts.provider, Model: opts.model, System: system, MaxTokens: opts.maxTokens,
-	}
-	if opts.temperature >= 0 {
-		req.Temperature = &opts.temperature
-	}
-	for _, ev := range messages {
-		m := llm.Message{Role: ev.Role, Text: ev.Content, ToolCallID: ev.ToolCallID}
-		for _, tc := range ev.ToolCalls {
-			m.ToolCalls = append(m.ToolCalls, llm.ToolCall{ID: tc.ID, Name: tc.Name, Arguments: tc.Arguments})
-		}
-		req.Messages = append(req.Messages, m)
-	}
-	req.Messages = append(req.Messages, llm.Message{Role: "user", Text: text})
-	if opts.tools {
-		req.Tools = agent.Tools()
-	}
-	return req
+func buildRequest(opts msgOptions, text, system string, messages []store.Event) (result1 llm.Request) {
+	__ractx := &_radab29ab2Ctx{v0: opts, v1: text, v2: system, v3: messages}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t4
+		_radab29ab2RecoverReturn(value)
+	}()
+	defer func() {
+		_radab29ab2RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func callModel(ctx context.Context, opts msgOptions, req llm.Request, client *llm.Client, manager *filesystem.Manager, start time.Time) (*llm.Response, []llm.Message, map[string]agent.Result, time.Duration, error) {
-	if opts.tools {
-		fsByCall := make(map[string]agent.Result)
-		runner := &agent.Runner{
-			Client: client, Exec: agent.FS{Manager: manager}, Tools: agent.Files{Manager: manager},
-			OnText: func(d string) { fmt.Print(d) }, OnTool: printToolCall(fsByCall),
-		}
-		resp, err := runner.Run(ctx, req)
-		if err == nil {
-			fmt.Println()
-		}
-		return resp, runner.Transcript, fsByCall, time.Since(start), err
-	}
-	if opts.stream {
-		resp, err := llm.Stream(ctx, client, req, func(d string) { fmt.Print(d) })
-		if err == nil {
-			fmt.Println()
-		}
-		return resp, nil, nil, time.Since(start), err
-	}
-	resp, err := llm.Call(ctx, client, req)
-	if err == nil {
-		fmt.Println(resp.Text)
-	}
-	return resp, nil, nil, time.Since(start), err
+type _radab29ab2Ctx struct {
+	v0     msgOptions
+	v1     string
+	v2     string
+	v3     []store.Event
+	t4     llm.Request
+	v5     llm.Request
+	v6     store.Event
+	v7     llm.Message
+	v8     store.ToolCall
+	defers []func()
+	t10    []store.Event
+	t11    []store.ToolCall
 }
 
-func printToolCall(results map[string]agent.Result) func(llm.ToolCall, agent.Result) {
-	return func(call llm.ToolCall, res agent.Result) {
-		results[call.ID] = res
-		if call.Name == "todo" {
-			fmt.Fprintf(os.Stderr, "\n  ⟩ todo\n    %s\n%s\n", atomNote(res), strings.TrimRight(res.Output, "\n"))
+func (__ractx *_radab29ab2Ctx) _radab29ab2Step1() {
+	__ractx.v5 = llm.Request{Provider: __ractx.v0.provider,
+		Model: __ractx.v0.model, System: __ractx.v2, MaxTokens: __ractx.v0.maxTokens}
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2Cond3() bool {
+	return __ractx.v0.temperature >= 0
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2Step5() {
+	__ractx.v5.Temperature = &__ractx.v0.temperature
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2Then4() {
+	__ractx._radab29ab2Step5()
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2If2() {
+	if __ractx._radab29ab2Cond3() {
+		__ractx._radab29ab2Then4()
+	}
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2RangeValue7() {
+	__ractx.t10 = __ractx.v3
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2Step9() {
+	__ractx.v7 = llm.Message{Role: __ractx.v6.Role, Text: __ractx.v6.Content, ToolCallID: __ractx.v6.ToolCallID}
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2RangeValue11() {
+	__ractx.t11 = __ractx.v6.ToolCalls
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2Step13() {
+	__ractx.v7.ToolCalls = append(__ractx.v7.ToolCalls,
+		llm.ToolCall{ID: __ractx.v8.ID, Name: __ractx.v8.Name, Arguments: __ractx.v8.Arguments})
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2Loop12() {
+	__ractx._radab29ab2Step13()
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2Range10() {
+	__ractx._radab29ab2RangeValue11()
+	for _, __ractx.v8 = range __ractx.t11 {
+		if _radab29ab2RunLoop(2, func() {
+			__ractx._radab29ab2Loop12()
+		}) {
 			return
 		}
-		fmt.Fprintf(os.Stderr, "\n  ⟩ %s %s\n    %s\n", call.Name, firstLine(call.Arguments), atomNote(res))
 	}
 }
-
-func logTurn(session *store.Session, history []store.Event, messages []store.Event, text string, resp *llm.Response, transcript []llm.Message, fsResults map[string]agent.Result, elapsed time.Duration, err error, raw bool) error {
-	fresh := transcript
-	if len(fresh) > len(messages) {
-		fresh = fresh[len(messages):]
-	}
-	if err != nil {
-		if len(fresh) > 0 {
-			partial := toEvents(fresh, &llm.Response{}, elapsed, store.LastID(history), fsResults)
-			if appendErr := session.Append(partial...); appendErr != nil {
-				return fmt.Errorf("%s (and the log could not be written either: %s)", err, appendErr)
-			}
+func (__ractx *_radab29ab2Ctx) _radab29ab2Step14() {
+	__ractx.v5.Messages = append(__ractx.v5.Messages, __ractx.v7)
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2Loop8() {
+	__ractx._radab29ab2Step9()
+	__ractx._radab29ab2Range10()
+	__ractx._radab29ab2Step14()
+}
+func (__ractx *_radab29ab2Ctx) _radab29ab2Range6() {
+	__ractx._radab29ab2RangeValue7()
+	for _, __ractx.v6 = range __ractx.t10 {
+		if _radab29ab2RunLoop(1, func() {
+			__ractx._radab29ab2Loop8()
+		}) {
+			return
 		}
-		return err
 	}
-	if resp == nil {
-		return fmt.Errorf("no answer was received this turn (resp is nil)")
-	}
-	if transcript == nil {
-		transcript = []llm.Message{{Role: "user", Text: text}, {Role: "assistant", Text: resp.Text}}
-	}
-	if err := session.Append(toEvents(fresh, resp, elapsed, store.LastID(history), fsResults)...); err != nil {
-		return fmt.Errorf("got the answer, but writing the log failed: %w", err)
-	}
-	if raw && len(resp.Raw) > 0 {
-		fmt.Fprintf(os.Stderr, "%s\n", resp.Raw)
-	}
-	fmt.Fprintf(os.Stderr, "— %s [%s] | input %d uncached + %d cached | output %d | TTFT %s | total %s | %.0f tok/s\n",
-		resp.Model, session.ID(), resp.Usage.Input, resp.Usage.CacheRead, resp.Usage.Output,
-		ms(resp.TTFT), ms(elapsed), tokPerSec(resp.Usage.Output, elapsed))
-	return nil
 }

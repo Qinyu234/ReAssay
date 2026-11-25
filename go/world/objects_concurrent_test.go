@@ -53,7 +53,13 @@ func TestObjectStoreConcurrentPutSameContent(t *testing.T) {
 	}
 
 	got, ok, err := w.objects.get(want)
-	if err != nil || !ok || !bytes.Equal(got, raw) {
+	if _raAny(func() bool {
+		return err != nil
+	}, func() bool {
+		return !ok
+	}, func() bool {
+		return !bytes.Equal(got, raw)
+	}) {
 		t.Fatalf("cannot read back after concurrent put: ok=%v err=%v", ok, err)
 	}
 }

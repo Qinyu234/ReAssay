@@ -21,7 +21,10 @@ export function parseLiteral(parser) {
     parser.index += 1;
     return token.value;
   }
-  if (token.kind === "identifier" && ["true", "false", "null"].includes(token.value)) {
+  if (
+    token.kind === "identifier" &&
+    ["true", "false", "null"].includes(token.value)
+  ) {
     parser.index += 1;
     return token.value === "null" ? null : token.value === "true";
   }

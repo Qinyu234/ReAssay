@@ -2,56 +2,99 @@ package cases
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"time"
 )
 
-func Run(ctx context.Context, dir string, out io.Writer) (Report, error) {
-	plan, err := Load(dir)
-	if err != nil {
-		return Report{}, err
-	}
-	started := time.Now()
-	report := Report{ID: plan.ID, Lang: plan.Lang, Title: plan.Title, Status: "failed"}
-	finish := func(runErr error) (Report, error) {
-		report.Elapsed = time.Since(started)
-		return report, runErr
-	}
-	work, err := os.MkdirTemp("", "reassay-case-")
-	if err != nil {
-		return finish(fmt.Errorf("%s: create workspace: %w", plan.ID, err))
-	}
-	defer os.RemoveAll(work)
-	if err := copyTree(dir, work); err != nil {
-		return finish(fmt.Errorf("%s: copy fixture: %w", plan.ID, err))
-	}
-	if out != nil {
-		fmt.Fprintf(out, "%s (%s): %s\n", plan.ID, plan.Lang, plan.Title)
-	}
-	runCtx, cancel := context.WithTimeout(ctx, plan.Timeout())
-	defer cancel()
-	variant, unavailable := selectVariant(runCtx, plan)
-	if unavailable != "" {
-		report.Status = "skipped"
-		return finish(fmt.Errorf("%w: %s: %s", ErrSkipped, plan.ID, unavailable))
-	}
-	report.Variant = variant.Name
-	if err := runCommands(runCtx, work, plan, variant, out, &report); err != nil {
-		return finish(err)
-	}
-	report.Status = "passed"
-	if out != nil {
-		fmt.Fprintf(out, "  passed in %s\n", report.Elapsed.Round(time.Millisecond))
-	}
-	return finish(nil)
+func Run(ctx context.Context, dir string, out io.Writer) (result1 Report, result2 error) {
+	__ractx := &_ra3f451250Ctx{v0: ctx, v1: dir, v2: out}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t3
+		result2 = __ractx.t4
+		_ra3f451250RecoverReturn(value)
+	}()
+	defer func() {
+		_ra3f451250RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func commandError(plan Plan, name string, err error, output string) error {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%s: command %s timed out\n%s", plan.ID, name, indent(output))
+type _ra3f451250Ctx struct {
+	v0     context.Context
+	v1     string
+	v2     io.Writer
+	t3     Report
+	t4     error
+	v5     Plan
+	v6     error
+	v7     time.Time
+	v8     Report
+	v9     func(runErr error) (Report, error)
+	v10    string
+	v11    error
+	v12    context.Context
+	v13    context.CancelFunc
+	v14    Variant
+	v15    string
+	v16    error
+	defers []func()
+}
+
+func (__ractx *_ra3f451250Ctx) _ra3f451250Step1() {
+	__ractx.v5, __ractx.v6 = Load(__ractx.v1)
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250Cond3() bool {
+	return __ractx.v6 != nil
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250Then4() {
+	{
+		__ractx.t3, __ractx.t4 = Report{}, __ractx.v6
+		panic(_ra3f451250Return)
 	}
-	return fmt.Errorf("%s: command %s failed: %w\n%s", plan.ID, name, err, indent(output))
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250If2() {
+	if __ractx._ra3f451250Cond3() {
+		__ractx._ra3f451250Then4()
+	}
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250Step5() {
+	__ractx.v7 = time.Now()
+	__ractx.v8 = Report{ID: __ractx.v5.ID, Lang: __ractx.v5.Lang, Title: __ractx.v5.Title, Status: "failed"}
+	__ractx.v9 = func(runErr error) (Report, error) {
+		__ractx.v8.Elapsed = time.Since(__ractx.v7)
+		return __ractx.v8, runErr
+	}
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250Step6() {
+	__ractx.v10, __ractx.v6 = os.MkdirTemp("", "reassay-case-")
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250Cond8() bool {
+	return __ractx.v6 != nil
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250Then9() {
+	{
+		__ractx.t3, __ractx.t4 = __ractx.v9(fmt.Errorf("%s: create workspace: %w", __ractx.v5.ID, __ractx.v6))
+		panic(_ra3f451250Return)
+	}
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250If7() {
+	if __ractx._ra3f451250Cond8() {
+		__ractx._ra3f451250Then9()
+	}
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250Cond11() bool {
+	return __ractx.v11 != nil
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250IfInit12() {
+	__ractx.v11 = copyTree(__ractx.v1, __ractx.v10)
+}
+func (__ractx *_ra3f451250Ctx) _ra3f451250Then13() {
+	{
+		__ractx.t3, __ractx.t4 = __ractx.v9(fmt.Errorf("%s: copy fixture: %w", __ractx.v5.ID, __ractx.v11))
+		panic(_ra3f451250Return)
+	}
 }

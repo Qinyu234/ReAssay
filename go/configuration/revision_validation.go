@@ -1,35 +1,93 @@
 package configuration
 
-import (
-	"fmt"
-	"strings"
-	"unicode/utf8"
-)
+func validateRevision(content *Revision) (result1 error) {
+	__ractx := &_rac9f64d01Ctx{v0: content}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_rac9f64d01RecoverReturn(value)
+	}()
+	defer func() {
+		_rac9f64d01RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
+}
 
-func validateRevision(content *Revision) error {
-	if err := validateOptionalText("provider", content.Provider); err != nil {
-		return err
+type _rac9f64d01Ctx struct {
+	v0     *Revision
+	t1     error
+	v2     error
+	v3     error
+	v4     error
+	v5     int
+	v6     string
+	v7     string
+	v8     error
+	defers []func()
+	t10    []string
+}
+
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01Cond2() bool {
+	return __ractx.v2 != nil
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01IfInit3() {
+	__ractx.v2 = validateOptionalText("provider", __ractx.v0.Provider)
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01Then4() {
+	{
+		__ractx.t1 = __ractx.v2
+		panic(_rac9f64d01Return)
 	}
-	if err := validateOptionalText("model", content.Model); err != nil {
-		return err
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01If1() {
+	__ractx._rac9f64d01IfInit3()
+	if __ractx._rac9f64d01Cond2() {
+		__ractx._rac9f64d01Then4()
 	}
-	if err := validateOptionalText("persona", content.Persona); err != nil {
-		return err
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01Cond6() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01IfInit7() {
+	__ractx.v3 = validateOptionalText("model", __ractx.v0.Model)
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01Then8() {
+	{
+		__ractx.t1 = __ractx.v3
+		panic(_rac9f64d01Return)
 	}
-	if len(content.Instructions) > 100 {
-		return &ValidationError{Field: "instructions", Reason: "must contain at most 100 entries"}
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01If5() {
+	__ractx._rac9f64d01IfInit7()
+	if __ractx._rac9f64d01Cond6() {
+		__ractx._rac9f64d01Then8()
 	}
-	for i, instruction := range content.Instructions {
-		field := fmt.Sprintf("instructions[%d]", i)
-		if strings.TrimSpace(instruction) == "" {
-			return &ValidationError{Field: field, Reason: "must not be empty"}
-		}
-		if utf8.RuneCountInString(instruction) > 200 {
-			return &ValidationError{Field: field, Reason: "must be at most 200 characters"}
-		}
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01Cond10() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01IfInit11() {
+	__ractx.v4 = validateOptionalText("persona", __ractx.v0.Persona)
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01Then12() {
+	{
+		__ractx.t1 = __ractx.v4
+		panic(_rac9f64d01Return)
 	}
-	if err := validateComponents(content.Components); err != nil {
-		return err
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01If9() {
+	__ractx._rac9f64d01IfInit11()
+	if __ractx._rac9f64d01Cond10() {
+		__ractx._rac9f64d01Then12()
 	}
-	return validateBudgetParams(content.Budget, content.Params)
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01Cond14() bool {
+	return len(__ractx.v0.Instructions) > 100
+}
+func (__ractx *_rac9f64d01Ctx) _rac9f64d01Then15() {
+	{
+		__ractx.t1 = &ValidationError{Field: "instructions", Reason: "must contain at most 100 entries"}
+		panic(_rac9f64d01Return)
+	}
 }

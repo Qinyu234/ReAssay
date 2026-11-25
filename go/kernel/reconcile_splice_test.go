@@ -2,55 +2,92 @@ package kernel
 
 import (
 	"os"
-	"testing"
-
 	"reassay/world"
+	"testing"
 )
 
 func TestReconcileRecordsExternalSplice(t *testing.T) {
-	k := openK(t)
-	prior := []byte("hello world\n")
-	if _, err := k.WriteFile(Meta{Actor: ActorHuman}, "a.txt", prior, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := k.Reconcile(Meta{Actor: ActorExternal}); err != nil {
-		t.Fatal(err)
-	}
+	__ractx := &_ra1a46dc6dCtx{v0: t}
+	defer func() {
+		value := recover()
+		_ra1a46dc6dRecoverReturn(value)
+	}()
+	defer func() {
+		_ra1a46dc6dRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	next := []byte("hello brave world\n")
-	if err := os.WriteFile(hostPath(k, "a.txt"), next, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	res, err := k.Reconcile(Meta{Actor: ActorExternal})
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	if res.Created || res.Pairs != 1 || res.Changed != 1 || res.Added != 0 || res.Removed != 0 {
-		t.Fatalf("reconcile result = %+v", res)
-	}
-	if res.Seq == 0 || res.Hash == "" {
-		t.Fatalf("reconciling should write one record: %+v", res)
-	}
+type _ra1a46dc6dCtx struct {
+	v0     *testing.T
+	v1     *K
+	v2     []byte
+	v3     error
+	v4     error
+	v5     []byte
+	v6     error
+	v7     SyncReceipt
+	v8     error
+	v9     []world.Record
+	v10    world.Record
+	v11    world.Kind
+	v12    error
+	v13    string
+	defers []func()
+}
 
-	records, err := k.Chain().Records()
-	if err != nil {
-		t.Fatal(err)
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dStep1() {
+	__ractx.v1 = openK(__ractx.v0)
+	__ractx.v2 = []byte("hello world\n")
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dCond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dIfInit4() {
+	_, __ractx.v3 = __ractx.v1.WriteFile(Meta{Actor: ActorHuman}, "a.txt", __ractx.v2, "")
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dStep6() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dThen5() {
+	__ractx._ra1a46dc6dStep6()
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dIf2() {
+	__ractx._ra1a46dc6dIfInit4()
+	if __ractx._ra1a46dc6dCond3() {
+		__ractx._ra1a46dc6dThen5()
 	}
-	last := records[len(records)-1]
-	if last.Actor != string(ActorExternal) {
-		t.Fatalf("actor = %q, want %q", last.Actor, ActorExternal)
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dCond8() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dIfInit9() {
+	_, __ractx.v4 = __ractx.v1.Reconcile(Meta{Actor: ActorExternal})
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dStep11() {
+	__ractx.v0.Fatal(__ractx.v4)
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dThen10() {
+	__ractx._ra1a46dc6dStep11()
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dIf7() {
+	__ractx._ra1a46dc6dIfInit9()
+	if __ractx._ra1a46dc6dCond8() {
+		__ractx._ra1a46dc6dThen10()
 	}
-	if last.Stamp == "" {
-		t.Fatal("reconcile record has no logical stamp")
-	}
-	if got := last.Pairs[0].Forward.Kind; got != world.KindSplice {
-		t.Fatalf("forward instruction = %s, want %s", got, world.KindSplice)
-	}
-
-	if _, err := k.Chain().Undo(k.World()); err != nil {
-		t.Fatalf("undo: %v", err)
-	}
-	if got := mustRead(t, k, "a.txt"); got != string(prior) {
-		t.Fatalf("content after undo = %q, want %q", got, prior)
-	}
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dStep12() {
+	__ractx.v5 = []byte("hello brave world\n")
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dCond14() bool {
+	return __ractx.v6 != nil
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dIfInit15() {
+	__ractx.v6 = os.WriteFile(hostPath(__ractx.v1, "a.txt"), __ractx.v5, 0o644)
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dStep17() {
+	__ractx.v0.Fatal(__ractx.v6)
+}
+func (__ractx *_ra1a46dc6dCtx) _ra1a46dc6dThen16() {
+	__ractx._ra1a46dc6dStep17()
 }

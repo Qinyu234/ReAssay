@@ -1,12 +1,6 @@
 package filesystem
 
-import (
-	"fmt"
-	"time"
-
-	"reassay/bash"
-	"reassay/world"
-)
+import "time"
 
 const (
 	readDefaultLimit = 2000
@@ -14,33 +8,85 @@ const (
 	readMaxBytes     = 100 * 1024
 )
 
-func (m *Manager) Read(path string, offset, limit int) Reply {
-	start := time.Now()
-	if offset <= 0 {
-		offset = 1
+func (m *Manager) Read(path string, offset, limit int) (result1 Reply) {
+	__ractx := &_ra3108017eCtx{v0: m, v1: path, v2: offset, v3: limit}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t4
+		_ra3108017eRecoverReturn(value)
+	}()
+	defer func() {
+		_ra3108017eRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
+}
+
+type _ra3108017eCtx struct {
+	v0     *Manager
+	v1     string
+	v2     int
+	v3     int
+	t4     Reply
+	v5     time.Time
+	v6     string
+	v7     error
+	v8     string
+	v9     string
+	v10    int
+	v11    Read
+	defers []func()
+}
+
+func (__ractx *_ra3108017eCtx) _ra3108017eStep1() {
+	__ractx.v5 = time.Now()
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eCond3() bool {
+	return __ractx.v2 <= 0
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eStep5() {
+	__ractx.v2 = 1
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eThen4() {
+	__ractx._ra3108017eStep5()
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eIf2() {
+	if __ractx._ra3108017eCond3() {
+		__ractx._ra3108017eThen4()
 	}
-	if limit <= 0 {
-		limit = readDefaultLimit
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eCond7() bool {
+	return __ractx.v3 <= 0
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eStep9() {
+	__ractx.v3 = readDefaultLimit
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eThen8() {
+	__ractx._ra3108017eStep9()
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eIf6() {
+	if __ractx._ra3108017eCond7() {
+		__ractx._ra3108017eThen8()
 	}
-	if limit > readMaxLines {
-		limit = readMaxLines
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eCond11() bool {
+	return __ractx.v3 > readMaxLines
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eStep13() {
+	__ractx.v3 = readMaxLines
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eThen12() {
+	__ractx._ra3108017eStep13()
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eIf10() {
+	if __ractx._ra3108017eCond11() {
+		__ractx._ra3108017eThen12()
 	}
-	m.barrier()
-	m.rw.RLock()
-	content, err := m.world.Read(path)
-	var digest string
-	if err == nil {
-		digest = world.DigestOf([]byte(content))
-	}
-	m.rw.RUnlock()
-	if err != nil {
-		err = bash.HideHostRootWorld(m.world, fmt.Errorf("read: %s: %w", path, err))
-		return Reply{Err: err, Exit: 1, Wall: time.Since(start)}
-	}
-	output, lines := numberLines(content, offset, limit)
-	read := Read{
-		Path: path, Digest: digest, Bytes: len(content), Lines: lines,
-		Offset: offset, Limit: limit, Via: "read",
-	}
-	return Reply{Output: output, Reads: []Read{read}, Wall: time.Since(start)}
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eStep14() {
+	__ractx.v0.barrier()
+	__ractx.v0.rw.RLock()
+}
+func (__ractx *_ra3108017eCtx) _ra3108017eStep15() {
+	__ractx.v6, __ractx.v7 = __ractx.v0.world.Read(__ractx.v1)
 }

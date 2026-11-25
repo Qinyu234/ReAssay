@@ -2,38 +2,98 @@ package world
 
 import "strings"
 
-func looksLikeShortName(part string) bool {
-	tilde := strings.LastIndexByte(part, '~')
-	if tilde < 0 {
-		return false
-	}
-	rest := part[tilde+1:]
-	digits := 0
-	for digits < len(rest) && rest[digits] >= '0' && rest[digits] <= '9' {
-		digits++
-	}
-	if digits == 0 {
-		return false
-	}
-	return digits == len(rest) || rest[digits] == '.'
+func looksLikeShortName(part string) (result1 bool) {
+	__ractx := &_raa52d07cbCtx{v0: part}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_raa52d07cbRecoverReturn(value)
+	}()
+	defer func() {
+		_raa52d07cbRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func reservedName(name string) bool {
-	upper := strings.ToUpper(name)
-	stem, _, _ := strings.Cut(upper, ".")
-	switch stem {
-	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
-		return true
+type _raa52d07cbCtx struct {
+	v0     string
+	t1     bool
+	v2     int
+	v3     string
+	v4     int
+	defers []func()
+}
+
+func (__ractx *_raa52d07cbCtx) _raa52d07cbStep1() {
+	__ractx.v2 = strings.LastIndexByte(__ractx.v0, '~')
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbCond3() bool {
+	return __ractx.v2 < 0
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbThen4() {
+	{
+		__ractx.t1 = false
+		panic(_raa52d07cbReturn)
 	}
-	if len(stem) == 4 {
-		prefix := stem[:3]
-		if (prefix == "COM" || prefix == "LPT") && stem[3] >= '1' && stem[3] <= '9' {
-			return true
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbIf2() {
+	if __ractx._raa52d07cbCond3() {
+		__ractx._raa52d07cbThen4()
+	}
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbStep5() {
+	__ractx.v3 = __ractx.v0[__ractx.v2+1:]
+	__ractx.v4 = 0
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbCond7() bool {
+	return _raAll(func() bool {
+		return __ractx.v4 < len(__ractx.v3)
+	}, func() bool {
+		return __ractx.v3[__ractx.v4] >= '0'
+	}, func() bool {
+		return __ractx.v3[__ractx.v4] <= '9'
+	})
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbStep9() {
+	__ractx.v4++
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbLoop8() {
+	__ractx._raa52d07cbStep9()
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbFor6() {
+	for __ractx._raa52d07cbCond7() {
+		if _raa52d07cbRunLoop(1, func() {
+			__ractx._raa52d07cbLoop8()
+		}) {
+			return
 		}
 	}
-	return false
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbCond11() bool {
+	return __ractx.v4 == 0
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbThen12() {
+	{
+		__ractx.t1 = false
+		panic(_raa52d07cbReturn)
+	}
+}
+func (__ractx *_raa52d07cbCtx) _raa52d07cbIf10() {
+	if __ractx._raa52d07cbCond11() {
+		__ractx._raa52d07cbThen12()
+	}
+}
+func (__ractx *_raa52d07cbCtx) execute() {
+	__ractx._raa52d07cbStep1()
+	__ractx._raa52d07cbIf2()
+	__ractx._raa52d07cbStep5()
+	__ractx._raa52d07cbFor6()
+	__ractx._raa52d07cbIf10()
+	{
+		__ractx.t1 = __ractx.v4 == len(__ractx.v3) || __ractx.v3[__ractx.v4] == '.'
+		panic(_raa52d07cbReturn)
+	}
 }
 
-func hasVolume(path string) bool {
-	return len(path) >= 2 && path[1] == ':'
-}
+var _raa52d07cbReturn = &struct{}{}

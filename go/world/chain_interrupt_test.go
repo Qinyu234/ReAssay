@@ -1,44 +1,91 @@
 package world
 
-import (
-	"testing"
-)
+import "testing"
 
 func TestInterruptMarker(t *testing.T) {
-	w, err := Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	chain, err := OpenChain(w.State())
-	if err != nil {
-		t.Fatal(err)
-	}
+	__ractx := &_ra76a8153Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_ra76a8153RecoverReturn(value)
+	}()
+	defer func() {
+		_ra76a8153RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	if _, ok, err := chain.Interrupted(); err != nil || ok {
-		t.Fatalf("no marker expected at start: ok=%v err=%v", ok, err)
-	}
+type _ra76a8153Ctx struct {
+	v0     *testing.T
+	v1     *World
+	v2     error
+	v3     *Chain
+	v4     bool
+	v5     error
+	v6     error
+	v7     Interrupt
+	v8     bool
+	v9     error
+	v10    bool
+	v11    error
+	v12    error
+	defers []func()
+}
 
-	if err := chain.Begin("write a.txt"); err != nil {
-		t.Fatal(err)
+func (__ractx *_ra76a8153Ctx) _ra76a8153Step1() {
+	__ractx.v1, __ractx.v2 = Open(__ractx.v0.TempDir())
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Cond3() bool {
+	return __ractx.v2 != nil
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Step5() {
+	__ractx.v0.Fatal(__ractx.v2)
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Then4() {
+	__ractx._ra76a8153Step5()
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153If2() {
+	if __ractx._ra76a8153Cond3() {
+		__ractx._ra76a8153Then4()
 	}
-	interrupt, ok, err := chain.Interrupted()
-	if err != nil || !ok {
-		t.Fatalf("marker written but unreadable: ok=%v err=%v", ok, err)
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Step6() {
+	__ractx.v3, __ractx.v2 = OpenChain(__ractx.v1.State())
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Cond8() bool {
+	return __ractx.v2 != nil
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Step10() {
+	__ractx.v0.Fatal(__ractx.v2)
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Then9() {
+	__ractx._ra76a8153Step10()
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153If7() {
+	if __ractx._ra76a8153Cond8() {
+		__ractx._ra76a8153Then9()
 	}
-	if interrupt.Cmd != "write a.txt" {
-		t.Fatalf("wrong command recorded: %q", interrupt.Cmd)
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Cond12() bool {
+	return __ractx.v5 != nil || __ractx.v4
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153IfInit13() {
+	_, __ractx.v4, __ractx.v5 = __ractx.v3.Interrupted()
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Step15() {
+	__ractx.v0.Fatalf("no marker expected at start: ok=%v err=%v", __ractx.v4, __ractx.v5)
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Then14() {
+	__ractx._ra76a8153Step15()
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153If11() {
+	__ractx._ra76a8153IfInit13()
+	if __ractx._ra76a8153Cond12() {
+		__ractx._ra76a8153Then14()
 	}
-	if interrupt.At.IsZero() {
-		t.Fatal("timestamp was not recorded")
-	}
-
-	if err := chain.End(); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, err := chain.Interrupted(); err != nil || ok {
-		t.Fatalf("marker cleared but still present: ok=%v err=%v", ok, err)
-	}
-	if err := chain.End(); err != nil {
-		t.Fatalf("clearing the marker twice returned an error: %v", err)
-	}
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153Cond17() bool {
+	return __ractx.v6 != nil
+}
+func (__ractx *_ra76a8153Ctx) _ra76a8153IfInit18() {
+	__ractx.v6 = __ractx.v3.Begin("write a.txt")
 }

@@ -2,48 +2,96 @@ package persona
 
 import "fmt"
 
-func (c *Catalog) PublishPersona(value Persona, expected int64) (Persona, error) {
-	if err := validatePersona(value); err != nil {
-		return Persona{}, err
+func (c *Catalog) PublishPersona(value Persona, expected int64) (result1 Persona, result2 error) {
+	__ractx := &_raddbb36ceCtx{v0: c, v1: value, v2: expected}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t3
+		result2 = __ractx.t4
+		_raddbb36ceRecoverReturn(value)
+	}()
+	defer func() {
+		_raddbb36ceRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
+}
+
+type _raddbb36ceCtx struct {
+	v0     *Catalog
+	v1     Persona
+	v2     int64
+	t3     Persona
+	t4     error
+	v5     error
+	v6     SkillRef
+	v7     []Skill
+	v8     bool
+	v9     []Persona
+	v10    Persona
+	v11    error
+	v12    Persona
+	v13    error
+	defers []func()
+	t15    []SkillRef
+}
+
+func (__ractx *_raddbb36ceCtx) _raddbb36ceCond2() bool {
+	return __ractx.v5 != nil
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceIfInit3() {
+	__ractx.v5 = validatePersona(__ractx.v1)
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceThen4() {
+	{
+		__ractx.t3, __ractx.t4 = Persona{}, __ractx.v5
+		panic(_raddbb36ceReturn)
 	}
-	if expected < 0 {
-		return Persona{}, fmt.Errorf("%w: expected must not be negative", ErrInvalid)
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceIf1() {
+	__ractx._raddbb36ceIfInit3()
+	if __ractx._raddbb36ceCond2() {
+		__ractx._raddbb36ceThen4()
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, ref := range value.Skills {
-		revisions, ok := c.skills[ref.ID]
-		if !ok || len(revisions) == 0 {
-			return Persona{}, fmt.Errorf("%w: persona %q references unknown skill %q", ErrInvalid, value.ID, ref.ID)
-		}
-		if ref.Revision > int64(len(revisions)) {
-			return Persona{}, fmt.Errorf("%w: persona %q references skill %q revision %d, latest is %d",
-				ErrInvalid, value.ID, ref.ID, ref.Revision, len(revisions))
-		}
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceCond6() bool {
+	return __ractx.v2 < 0
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceThen7() {
+	{
+		__ractx.t3, __ractx.t4 = Persona{}, fmt.Errorf("%w: expected must not be negative", ErrInvalid)
+		panic(_raddbb36ceReturn)
 	}
-	revisions := c.personas[value.ID]
-	if expected == 0 {
-		if len(revisions) > 0 {
-			return Persona{}, fmt.Errorf("%w: persona %q already exists", ErrConflict, value.ID)
-		}
-		next := clonePersona(value)
-		next.Revision = 1
-		c.personas[value.ID] = []Persona{next}
-		if err := c.saveLocked(); err != nil {
-			delete(c.personas, value.ID)
-			return Persona{}, err
-		}
-		return clonePersona(next), nil
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceIf5() {
+	if __ractx._raddbb36ceCond6() {
+		__ractx._raddbb36ceThen7()
 	}
-	if int64(len(revisions)) != expected {
-		return Persona{}, fmt.Errorf("%w: latest revision of persona %q is %d, not %d", ErrConflict, value.ID, len(revisions), expected)
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceStep8() {
+	__ractx.v0.mu.Lock()
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceRangeValue10() {
+	__ractx.t15 = __ractx.v1.Skills
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceStep12() {
+	__ractx.v7, __ractx.v8 = __ractx.v0.skills[__ractx.v6.ID]
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceCond14() bool {
+	return !__ractx.v8 || len(__ractx.v7) == 0
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceThen15() {
+	{
+		__ractx.t3, __ractx.t4 = Persona{},
+			fmt.Errorf("%w: persona %q references unknown skill %q", ErrInvalid, __ractx.v1.ID, __ractx.v6.ID)
+		panic(_raddbb36ceReturn)
 	}
-	next := clonePersona(value)
-	next.Revision = expected + 1
-	c.personas[value.ID] = append(revisions, next)
-	if err := c.saveLocked(); err != nil {
-		c.personas[value.ID] = revisions
-		return Persona{}, err
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceIf13() {
+	if __ractx._raddbb36ceCond14() {
+		__ractx._raddbb36ceThen15()
 	}
-	return clonePersona(next), nil
+}
+func (__ractx *_raddbb36ceCtx) _raddbb36ceCond17() bool {
+	return __ractx.v6.Revision > int64(len(__ractx.v7))
 }

@@ -18,13 +18,28 @@ function checkNumber(value, constraints, path, issues) {
 }
 
 function checkString(value, constraints, path, issues) {
-  if (constraints.minLength !== undefined && value.length < constraints.minLength) {
-    issues.push({ path, message: `must contain at least ${constraints.minLength} characters` });
+  if (
+    constraints.minLength !== undefined &&
+    value.length < constraints.minLength
+  ) {
+    issues.push({
+      path,
+      message: `must contain at least ${constraints.minLength} characters`,
+    });
   }
-  if (constraints.maxLength !== undefined && value.length > constraints.maxLength) {
-    issues.push({ path, message: `must contain at most ${constraints.maxLength} characters` });
+  if (
+    constraints.maxLength !== undefined &&
+    value.length > constraints.maxLength
+  ) {
+    issues.push({
+      path,
+      message: `must contain at most ${constraints.maxLength} characters`,
+    });
   }
-  if (constraints.pattern !== undefined && !new RegExp(constraints.pattern).test(value)) {
+  if (
+    constraints.pattern !== undefined &&
+    !new RegExp(constraints.pattern).test(value)
+  ) {
     issues.push({ path, message: `must match ${constraints.pattern}` });
   }
 }

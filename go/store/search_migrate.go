@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"fmt"
 )
 
 type searchUpdate struct {
@@ -22,7 +21,6 @@ func ensureSearchText(db *sql.DB) error {
 	}
 	return tx.Commit()
 }
-
 func prepareSearch(tx *sql.Tx) error {
 	if err := ensureSearchColumn(tx); err != nil {
 		return err
@@ -32,7 +30,6 @@ func prepareSearch(tx *sql.Tx) error {
 	}
 	return backfillSearch(tx)
 }
-
 func ensureSearchColumn(tx *sql.Tx) error {
 	found, err := hasSearchColumn(tx)
 	if err != nil || found {
@@ -41,52 +38,65 @@ func ensureSearchColumn(tx *sql.Tx) error {
 	_, err = tx.Exec(`alter table events add column search_text text not null default ''`)
 	return err
 }
-
 func hasSearchColumn(tx *sql.Tx) (bool, error) {
 	var count int
 	err := tx.QueryRow(`select count(*) from pragma_table_info('events') where name = 'search_text'`).Scan(&count)
 	return count > 0, err
 }
-
-func backfillSearch(tx *sql.Tx) error {
-	for {
-		updates, err := pendingSearch(tx)
-		if err != nil {
-			return err
-		}
-		if len(updates) == 0 {
-			return nil
-		}
-		if err := applySearchUpdates(tx, updates); err != nil {
-			return err
-		}
-	}
+func backfillSearch(tx *sql.Tx) (result1 error) {
+	__ractx := &_rae9789cb0Ctx{v0: tx}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_rae9789cb0RecoverReturn(value)
+	}()
+	defer func() {
+		_rae9789cb0RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func applySearchUpdates(tx *sql.Tx, updates []searchUpdate) error {
-	for _, item := range updates {
-		if _, err := tx.Exec(`update events set search_text = ? where rowid = ?`, item.text, item.rowid); err != nil {
-			return fmt.Errorf("backfill event %d: %w", item.rowid, err)
-		}
-	}
-	return nil
+type _rae9789cb0Ctx struct {
+	v0     *sql.Tx
+	t1     error
+	v2     []searchUpdate
+	v3     error
+	v4     error
+	defers []func()
 }
 
-func pendingSearch(tx *sql.Tx) ([]searchUpdate, error) {
-	rows, err := tx.Query(`select rowid, payload from events where search_text = '' limit 500`)
-	if err != nil {
-		return nil, err
+func (__ractx *_rae9789cb0Ctx) _rae9789cb0Step3() {
+	__ractx.v2, __ractx.v3 = pendingSearch(__ractx.v0)
+}
+func (__ractx *_rae9789cb0Ctx) _rae9789cb0Cond5() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_rae9789cb0Ctx) _rae9789cb0Then6() {
+	{
+		__ractx.t1 = __ractx.v3
+		panic(_rae9789cb0Return)
 	}
-	defer rows.Close()
-	var updates []searchUpdate
-	for rows.Next() {
-		var item searchUpdate
-		var payload string
-		if err := rows.Scan(&item.rowid, &payload); err != nil {
-			return nil, err
-		}
-		item.text = searchText([]byte(payload))
-		updates = append(updates, item)
+}
+func (__ractx *_rae9789cb0Ctx) _rae9789cb0If4() {
+	if __ractx._rae9789cb0Cond5() {
+		__ractx._rae9789cb0Then6()
 	}
-	return updates, rows.Err()
+}
+func (__ractx *_rae9789cb0Ctx) _rae9789cb0Cond8() bool {
+	return len(__ractx.v2) == 0
+}
+func (__ractx *_rae9789cb0Ctx) _rae9789cb0Then9() {
+	{
+		__ractx.t1 = nil
+		panic(_rae9789cb0Return)
+	}
+}
+func (__ractx *_rae9789cb0Ctx) _rae9789cb0If7() {
+	if __ractx._rae9789cb0Cond8() {
+		__ractx._rae9789cb0Then9()
+	}
+}
+func (__ractx *_rae9789cb0Ctx) _rae9789cb0Cond11() bool {
+	return __ractx.v4 != nil
 }

@@ -1,79 +1,94 @@
 package filesystem
 
 import (
-	"context"
+	"reassay/world"
 	"testing"
 )
 
 func TestUndoCreatedFileKeepsHiddenPreImage(t *testing.T) {
-	manager, w, chain := newManager(t, map[string]string{"p": "original\n"})
-
-	runScript(t, manager, "rm p")
-	runScript(t, manager, "echo NEW > p")
-
-	if _, err := chain.UndoN(w, 2); err != nil {
-		t.Fatalf("undo two steps: %v", err)
-	}
-	got, err := w.ReadBytes("p")
-	if err != nil {
-		t.Fatalf("cannot read p after undo: %v", err)
-	}
-	if string(got) != "original\n" {
-		t.Fatalf("content is wrong after undo: %q, should be %q (the hidden preimage was clobbered)", got, "original\n")
-	}
+	__ractx := &_rae75501ccCtx{v0: t}
+	defer func() {
+		value := recover()
+		_rae75501ccRecoverReturn(value)
+	}()
+	defer func() {
+		_rae75501ccRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestUndoCreatedByCpKeepsHiddenPreImage(t *testing.T) {
-	manager, w, chain := newManager(t, map[string]string{"src": "S\n", "d": "old\n"})
-
-	runScript(t, manager, "rm d")
-	runScript(t, manager, "cp src d")
-
-	if _, err := chain.UndoN(w, 2); err != nil {
-		t.Fatalf("undo two steps: %v", err)
-	}
-	got, err := w.ReadBytes("d")
-	if err != nil {
-		t.Fatalf("cannot read d after undo: %v", err)
-	}
-	if string(got) != "old\n" {
-		t.Fatalf("content is wrong after undo: %q, should be %q", got, "old\n")
-	}
+type _rae75501ccCtx struct {
+	v0     *testing.T
+	v1     *Manager
+	v2     *world.World
+	v3     *world.Chain
+	v4     error
+	v5     []byte
+	v6     error
+	defers []func()
 }
 
-func TestRmdirOnRegularFileFails(t *testing.T) {
-	manager, w, chain := newManager(t, map[string]string{"f.txt": "keep me\n"})
-
-	reply := manager.Run(context.Background(), "rmdir f.txt", "")
-	if reply.Err == nil && reply.Exit == 0 {
-		t.Fatal("rmdir succeeded on a regular file")
-	}
-	got, err := w.ReadBytes("f.txt")
-	if err != nil {
-		t.Fatalf("file was deleted: %v", err)
-	}
-	if string(got) != "keep me\n" {
-		t.Fatalf("file was modified: %q", got)
-	}
-	if records, err := chain.Records(); err != nil || len(records) != 0 {
-		t.Fatalf("extra records on the chain: %d, %v", len(records), err)
+func (__ractx *_rae75501ccCtx) _rae75501ccStep1() {
+	__ractx.v1, __ractx.v2, __ractx.v3 = newManager(__ractx.v0, map[string]string{"p": "original\n"})
+	runScript(__ractx.v0, __ractx.v1, "rm p")
+	runScript(__ractx.v0, __ractx.v1, "echo NEW > p")
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccCond3() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccIfInit4() {
+	_, __ractx.v4 = __ractx.v3.UndoN(__ractx.v2, 2)
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccStep6() {
+	__ractx.v0.Fatalf("undo two steps: %v", __ractx.v4)
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccThen5() {
+	__ractx._rae75501ccStep6()
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccIf2() {
+	__ractx._rae75501ccIfInit4()
+	if __ractx._rae75501ccCond3() {
+		__ractx._rae75501ccThen5()
 	}
 }
-
-func TestUnlinkLeavesNoHiddenCopy(t *testing.T) {
-	manager, w, chain := newManager(t, nil)
-
-	runScript(t, manager, "echo hi > fresh.txt")
-	if w.IsHidden("fresh.txt") {
-		t.Fatal("not deleted yet, fresh.txt must not be in the hidden set")
-	}
-	if _, err := chain.UndoN(w, 1); err != nil {
-		t.Fatalf("undo: %v", err)
-	}
-	if w.IsHidden("fresh.txt") {
-		t.Fatal("after undoing a creating write, fresh.txt must not be in hidden")
-	}
-	if _, err := w.ReadBytes("fresh.txt"); err == nil {
-		t.Fatal("after undoing a creating write, fresh.txt should not exist")
+func (__ractx *_rae75501ccCtx) _rae75501ccStep7() {
+	__ractx.v5, __ractx.v6 = __ractx.v2.ReadBytes("p")
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccCond9() bool {
+	return __ractx.v6 != nil
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccStep11() {
+	__ractx.v0.Fatalf("cannot read p after undo: %v", __ractx.v6)
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccThen10() {
+	__ractx._rae75501ccStep11()
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccIf8() {
+	if __ractx._rae75501ccCond9() {
+		__ractx._rae75501ccThen10()
 	}
 }
+func (__ractx *_rae75501ccCtx) _rae75501ccCond13() bool {
+	return string(__ractx.v5) != "original\n"
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccStep15() {
+	__ractx.v0.Fatalf("content is wrong after undo: %q, should be %q (the hidden pr"+"eimage was clobbered)",
+		__ractx.v5, "original\n")
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccThen14() {
+	__ractx._rae75501ccStep15()
+}
+func (__ractx *_rae75501ccCtx) _rae75501ccIf12() {
+	if __ractx._rae75501ccCond13() {
+		__ractx._rae75501ccThen14()
+	}
+}
+func (__ractx *_rae75501ccCtx) execute() {
+	__ractx._rae75501ccStep1()
+	__ractx._rae75501ccIf2()
+	__ractx._rae75501ccStep7()
+	__ractx._rae75501ccIf8()
+	__ractx._rae75501ccIf12()
+}
+
+var _rae75501ccReturn = &struct{}{}

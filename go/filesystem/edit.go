@@ -34,7 +34,8 @@ func (m *Manager) Edit(ctx context.Context, path, old, new, call string) Reply {
 		if err != nil {
 			return m.endMutation(err)
 		}
-		record, err = m.recordMutation(ctx, m.mount.Owner, "edit "+path, call, group, pair)
+		record, err = m.recordMutation(recordMutationArgs{ctx: ctx,
+			userID: m.mount.Owner, cmd: "edit " + path, call: call, group: group, pair: pair})
 		if err != nil {
 			return err
 		}

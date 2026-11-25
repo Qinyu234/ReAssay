@@ -2,11 +2,7 @@ package bash
 
 import (
 	"errors"
-	"fmt"
-	"strconv"
 	"strings"
-
-	"reassay/world"
 )
 
 type sedKind int
@@ -42,209 +38,71 @@ var (
 	errSedFlag        = errors.New("only the g flag is supported")
 )
 
-func parseSed(script string) (sedOp, error) {
-	script = strings.TrimSpace(script)
-	if strings.HasPrefix(script, "s") {
-		return parseSubstitution(script[1:])
-	}
-
-	digits := 0
-	for digits < len(script) && script[digits] >= '0' && script[digits] <= '9' {
-		digits++
-	}
-	if digits == 0 {
-		return sedOp{}, errSedAddress
-	}
-	from, err := strconv.ParseUint(script[:digits], 10, 64)
-	if err != nil {
-		return sedOp{}, errSedBadLine
-	}
-	if from == 0 {
-		return sedOp{}, errSedZeroLine
-	}
-	rest := script[digits:]
-	to := from
-	if strings.HasPrefix(rest, ",") {
-		rest = rest[1:]
-		end := 0
-		for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
-			end++
-		}
-		if end == 0 {
-			return sedOp{}, errSedRangeSecond
-		}
-		to, err = strconv.ParseUint(rest[:end], 10, 64)
-		if err != nil {
-			return sedOp{}, errSedBadLine
-		}
-		if to < from {
-			return sedOp{}, errSedRangeBack
-		}
-		rest = rest[end:]
-	}
-	if rest == "" {
-		return sedOp{}, errSedUnsupported
-	}
-	command, text := rest[0], rest[1:]
-	switch command {
-	case 'd':
-		return sedOp{kind: sedDelete, from: from, to: to}, nil
-	case 'c':
-		return sedOp{kind: sedChange, from: from, to: to, text: sedText(text)}, nil
-	case 'a':
-		return sedOp{kind: sedAppend, from: from, to: to, text: sedText(text)}, nil
-	case 'i':
-		return sedOp{kind: sedInsert, from: from, to: to, text: sedText(text)}, nil
-	case 's':
-		op, err := parseSubstitution(text)
-		if err != nil {
-			return sedOp{}, err
-		}
-		op.from, op.to, op.addressed = from, to, true
-		return op, nil
-	default:
-		return sedOp{}, errSedUnsupported
-	}
+func parseSed(script string) (result1 sedOp, result2 error) {
+	__ractx := &_ra1e098199Ctx{v0: script}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		result2 = __ractx.t2
+		_ra1e098199RecoverReturn(value)
+	}()
+	defer func() {
+		_ra1e098199RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func parseSubstitution(rest string) (sedOp, error) {
-	if rest == "" {
-		return sedOp{}, errSedSep
-	}
-	sep, size := firstRune(rest)
-	parts := strings.Split(rest[size:], sep)
-	if len(parts) < 2 {
-		return sedOp{}, errSedParts
-	}
-	flag := ""
-	if len(parts) > 2 {
-		flag = parts[2]
-	}
-	if flag != "" && flag != "g" {
-		return sedOp{}, errSedFlag
-	}
-	return sedOp{
-		kind:        sedSubst,
-		pattern:     parts[0],
-		replacement: parts[1],
-		global:      flag == "g",
-	}, nil
+type _ra1e098199Ctx struct {
+	v0     string
+	t1     sedOp
+	t2     error
+	v3     int
+	v4     uint64
+	v5     error
+	v6     string
+	v7     uint64
+	v8     int
+	v9     byte
+	v10    string
+	v11    sedOp
+	v12    error
+	defers []func()
+	t14    byte
 }
 
-func sedText(text string) string {
-	text = strings.TrimPrefix(text, `\`)
-	return strings.TrimLeft(text, " \t")
+func (__ractx *_ra1e098199Ctx) _ra1e098199Step1() {
+	__ractx.v0 = strings.TrimSpace(__ractx.v0)
 }
-
-func firstRune(text string) (string, int) {
-	for _, r := range text {
-		return string(r), len(string(r))
-	}
-	return "", 0
+func (__ractx *_ra1e098199Ctx) _ra1e098199Cond3() bool {
+	return strings.HasPrefix(__ractx.v0, "s")
 }
-
-func sedCommands(doc world.Doc, path string, op sedOp) []world.Op {
-	count := doc.Count()
-	switch op.kind {
-	case sedSubst:
-		var ops []world.Op
-		for index, line := range doc.Lines {
-			lineNo := uint64(index) + 1
-			if op.addressed && (lineNo < op.from || lineNo > op.to) {
-				continue
-			}
-			var next string
-			if op.global {
-				next = strings.ReplaceAll(line, op.pattern, op.replacement)
-			} else {
-				next = strings.Replace(line, op.pattern, op.replacement, 1)
-			}
-			if next == line {
-				continue
-			}
-			ops = append(ops, world.Op{
-				Kind:    world.KindSedSubst,
-				Path:    path,
-				From:    lineNo,
-				To:      lineNo,
-				Content: []byte(next),
-			})
-		}
-		return ops
-	case sedDelete:
-		if op.from > count {
-			return nil
-		}
-		to := min(op.to, count)
-		return []world.Op{{Kind: world.KindSedDelete, Path: path, From: op.from, To: to}}
-	case sedChange:
-		if op.from > count {
-			return nil
-		}
-		to := min(op.to, count)
-		return []world.Op{{
-			Kind:    world.KindSedSubst,
-			Path:    path,
-			From:    op.from,
-			To:      to,
-			Content: []byte(op.text),
-		}}
-	case sedAppend:
-		if op.from > count {
-			return nil
-		}
-		return []world.Op{{
-			Kind:    world.KindSedInsert,
-			Path:    path,
-			After:   op.from,
-			Content: []byte(op.text),
-		}}
-	case sedInsert:
-		if op.from > count {
-			return nil
-		}
-		return []world.Op{{
-			Kind:    world.KindSedInsert,
-			Path:    path,
-			After:   op.from - 1,
-			Content: []byte(op.text),
-		}}
-	default:
-		panic(fmt.Sprintf("unreachable sed kind %d", op.kind))
+func (__ractx *_ra1e098199Ctx) _ra1e098199Then4() {
+	{
+		__ractx.t1, __ractx.t2 = parseSubstitution(__ractx.v0[1:])
+		panic(_ra1e098199Return)
 	}
 }
-
-func splitScripts(text string) []string {
-	var scripts []string
-	var buffer strings.Builder
-	buffering := false
-	for _, part := range strings.Split(text, ";") {
-		part = strings.TrimSpace(part)
-		if buffering {
-			buffer.WriteString(";")
-			buffer.WriteString(part)
-			continue
-		}
-		if part == "" {
-			continue
-		}
-		if isTextCommand(part) {
-			buffering = true
-			buffer.WriteString(part)
-			continue
-		}
-		scripts = append(scripts, part)
+func (__ractx *_ra1e098199Ctx) _ra1e098199If2() {
+	if __ractx._ra1e098199Cond3() {
+		__ractx._ra1e098199Then4()
 	}
-	if buffering {
-		scripts = append(scripts, buffer.String())
-	}
-	return scripts
 }
-
-func isTextCommand(script string) bool {
-	index := 0
-	for index < len(script) && (script[index] >= '0' && script[index] <= '9' || script[index] == ',') {
-		index++
-	}
-	return index < len(script) && strings.ContainsRune("cai", rune(script[index]))
+func (__ractx *_ra1e098199Ctx) _ra1e098199Step5() {
+	__ractx.v3 = 0
+}
+func (__ractx *_ra1e098199Ctx) _ra1e098199Cond7() bool {
+	return _raAll(func() bool {
+		return __ractx.v3 < len(__ractx.v0)
+	}, func() bool {
+		return __ractx.v0[__ractx.v3] >= '0'
+	}, func() bool {
+		return __ractx.v0[__ractx.v3] <= '9'
+	})
+}
+func (__ractx *_ra1e098199Ctx) _ra1e098199Step9() {
+	__ractx.v3++
+}
+func (__ractx *_ra1e098199Ctx) _ra1e098199Loop8() {
+	__ractx._ra1e098199Step9()
 }

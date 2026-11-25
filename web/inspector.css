@@ -1,28 +1,100 @@
-.inspector{display:flex;flex-direction:column;border-left:1px solid var(--line)}
-.inspector-head{padding:36px 24px 22px;border-bottom:1px solid var(--line)}
-.inspector-head h2{font-family:var(--display);font-size:22px;font-weight:400}
-.inspector-head>p:last-child{margin:9px 0 0;color:var(--muted);font-size:12px;line-height:1.55}
-.inspector-body{flex:1;min-height:0;overflow:auto;padding:20px 24px 28px}
-.inspector-foot{display:flex;align-items:center;gap:9px;min-height:48px;padding:0 24px;border-top:1px solid var(--line);color:var(--faint);font-size:10px}
-.recovery-list,.provenance-list,.version-list,.session-list,.profile-list{position:relative;margin:0;padding:0;list-style:none}
-.recovery-list::before,.provenance-list::before,.version-list::before{content:"";position:absolute;top:8px;bottom:20px;left:5px;width:1px;background:var(--line)}
-.point{position:relative;margin:0 0 6px}
-.point::before{content:"";position:absolute;top:20px;left:2px;width:7px;height:7px;border:1px solid var(--faint);border-radius:50%;background:var(--rail)}
-.point.selected::before{border-color:var(--amber);background:var(--amber);box-shadow:0 0 0 3px var(--amber-wash)}
-.point button{width:100%;padding:12px 6px 13px 22px;border:0;background:transparent;text-align:left;cursor:pointer}
-.point button:hover{background:#211d18}
-.point-id{color:var(--amber);font-family:var(--mono);font-size:10px}
-.point-title{display:block;margin-top:5px;color:var(--ink);font-size:12px;line-height:1.4}
-.point-meta{display:block;margin-top:5px;color:var(--faint);font-size:10px}
-.inspector-note{margin:20px 0 0;padding-left:22px;color:var(--faint);font-size:10px;line-height:1.6}
-.chain-source{position:relative;margin:0 0 18px;padding:0 0 0 22px}
-.chain-source::before{content:"";position:absolute;top:6px;left:2px;width:7px;height:7px;border:1px solid var(--sage);border-radius:50%;background:var(--rail)}
-.source-label{color:var(--sage);font-size:10px}
-.source-path{display:block;margin-top:5px;color:var(--ink);font-family:var(--mono);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
-.source-meta{display:block;margin-top:5px;color:var(--faint);font-size:9px;line-height:1.6}
-.atom{position:relative;margin-top:24px;padding:14px 0 0 22px;border-top:1px solid var(--line)}
-.atom::before{content:"";position:absolute;top:-4px;left:2px;width:7px;height:7px;border-radius:50%;background:var(--amber)}
-.atom-id{color:var(--amber);font-family:var(--mono);font-size:10px}
-.atom-title{margin:6px 0 0;font-family:var(--display);font-size:18px;font-weight:400}
-.atom-meta{margin:8px 0 0;color:var(--muted);font-size:10px;line-height:1.6}
-.context-empty{padding:8px;color:var(--faint);font-size:11px;line-height:1.5}
+.inspector {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+}
+.inspector-head {
+  padding: 36px 24px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.inspector-head h2 {
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 400;
+}
+.inspector-head > p:last-child {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px 28px;
+}
+.inspector-foot {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 0 24px;
+  border-top: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 10px;
+}
+.recovery-list,
+.provenance-list,
+.version-list,
+.session-list,
+.profile-list {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.recovery-list::before,
+.provenance-list::before,
+.version-list::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 20px;
+  left: 5px;
+  width: 1px;
+  background: var(--line);
+}
+.point {
+  position: relative;
+  margin: 0 0 6px;
+}
+.point::before {
+  content: "";
+  position: absolute;
+  top: 20px;
+  left: 2px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--faint);
+  border-radius: 50%;
+  background: var(--rail);
+}
+.point.selected::before {
+  border-color: var(--amber);
+  background: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-wash);
+}
+.point button {
+  width: 100%;
+  padding: 12px 6px 13px 22px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.point button:hover {
+  background: #211d18;
+}
+.point-id {
+  color: var(--amber);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.point-title {
+  display: block;
+  margin-top: 5px;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.4;
+}

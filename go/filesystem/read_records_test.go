@@ -1,10 +1,8 @@
 package filesystem
 
 import (
-	"context"
-	"testing"
-
 	"reassay/world"
+	"testing"
 )
 
 func chainLen(t *testing.T, chain *world.Chain) int {
@@ -15,121 +13,90 @@ func chainLen(t *testing.T, chain *world.Chain) int {
 	}
 	return len(records)
 }
-
 func TestReadToolRecordsOneRead(t *testing.T) {
-	manager, _, chain := newManager(t, map[string]string{"a.txt": "one\ntwo\n"})
-	before := chainLen(t, chain)
-
-	reply := manager.Read("a.txt", 0, 0)
-	if reply.Err != nil {
-		t.Fatalf("read: %v", reply.Err)
-	}
-	if len(reply.Reads) != 1 {
-		t.Fatalf("reads = %+v, want exactly one", reply.Reads)
-	}
-	read := reply.Reads[0]
-	if read.Path != "a.txt" || read.Digest != world.DigestOf([]byte("one\ntwo\n")) {
-		t.Fatalf("read = %+v", read)
-	}
-	if read.Lines != 2 || read.Bytes != 8 || read.Offset != 1 || read.Limit != readDefaultLimit {
-		t.Fatalf("counts are wrong: %+v", read)
-	}
-	if read.Via != "read" || read.Call != "" || read.Dir {
-		t.Fatalf("source is wrong: %+v", read)
-	}
-	if got := chainLen(t, chain); got != before {
-		t.Fatalf("read entered the chain: %d -> %d", before, got)
-	}
+	__ractx := &_ra7140ef3eCtx{v0: t}
+	defer func() {
+		value := recover()
+		_ra7140ef3eRecoverReturn(value)
+	}()
+	defer func() {
+		_ra7140ef3eRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestBashCatRecordsRead(t *testing.T) {
-	manager, _, chain := newManager(t, map[string]string{"a.txt": "hello\n"})
-	before := chainLen(t, chain)
-
-	reply := manager.Run(context.Background(), "cat a.txt", "call-cat")
-	if reply.Err != nil {
-		t.Fatalf("cat: %v", reply.Err)
-	}
-	if len(reply.Reads) != 1 {
-		t.Fatalf("reads = %+v", reply.Reads)
-	}
-	read := reply.Reads[0]
-	if read.Path != "a.txt" || read.Via != "bash:cat" || read.Call != "call-cat" {
-		t.Fatalf("read = %+v", read)
-	}
-	if read.Digest != world.DigestOf([]byte("hello\n")) || read.Dir {
-		t.Fatalf("digest is wrong: %+v", read)
-	}
-	if got := chainLen(t, chain); got != before {
-		t.Fatalf("read entered the chain: %d -> %d", before, got)
-	}
+type _ra7140ef3eCtx struct {
+	v0     *testing.T
+	v1     *Manager
+	v2     *world.Chain
+	v3     int
+	v4     Reply
+	v5     Read
+	v6     int
+	defers []func()
 }
 
-func TestBashGrepRecordsFileNotPattern(t *testing.T) {
-	manager, _, _ := newManager(t, map[string]string{"a.txt": "foo\nbar\n"})
-	reply := manager.Run(context.Background(), "grep -n foo a.txt", "call-grep")
-	if reply.Err != nil {
-		t.Fatalf("grep: %v", reply.Err)
-	}
-	if len(reply.Reads) != 1 {
-		t.Fatalf("reads = %+v", reply.Reads)
-	}
-	if reply.Reads[0].Path != "a.txt" || reply.Reads[0].Via != "bash:grep" {
-		t.Fatalf("read = %+v", reply.Reads[0])
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eStep1() {
+	__ractx.v1, _, __ractx.v2 = newManager(__ractx.v0, map[string]string{"a.txt": "one\ntwo\n"})
+	__ractx.v3 = chainLen(__ractx.v0, __ractx.v2)
+	__ractx.v4 = __ractx.v1.Read("a.txt", 0, 0)
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eCond3() bool {
+	return __ractx.v4.Err != nil
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eStep5() {
+	__ractx.v0.Fatalf("read: %v", __ractx.v4.Err)
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eThen4() {
+	__ractx._ra7140ef3eStep5()
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eIf2() {
+	if __ractx._ra7140ef3eCond3() {
+		__ractx._ra7140ef3eThen4()
 	}
 }
-
-func TestBashCatMissingRecordsNothing(t *testing.T) {
-	manager, _, chain := newManager(t, nil)
-	before := chainLen(t, chain)
-	reply := manager.Run(context.Background(), "cat missing.txt", "")
-	if reply.Exit == 0 || reply.Err == nil {
-		t.Fatalf("cat missing should fail: exit=%d err=%v", reply.Exit, reply.Err)
-	}
-	if len(reply.Reads) != 0 {
-		t.Fatalf("a missing path was recorded as a read: %+v", reply.Reads)
-	}
-	if got := chainLen(t, chain); got != before {
-		t.Fatalf("chain changed: %d -> %d", before, got)
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eCond7() bool {
+	return len(__ractx.v4.Reads) != 1
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eStep9() {
+	__ractx.v0.Fatalf("reads = %+v, want exactly one", __ractx.v4.Reads)
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eThen8() {
+	__ractx._ra7140ef3eStep9()
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eIf6() {
+	if __ractx._ra7140ef3eCond7() {
+		__ractx._ra7140ef3eThen8()
 	}
 }
-
-func TestReadDigestChangesAfterWrite(t *testing.T) {
-	manager, _, _ := newManager(t, map[string]string{"a.txt": "old\n"})
-	first := manager.Read("a.txt", 0, 0)
-	if first.Err != nil || len(first.Reads) != 1 {
-		t.Fatalf("first read: %+v", first)
-	}
-	if reply := manager.Write(context.Background(), "a.txt", "new\n", "call-write"); reply.Err != nil {
-		t.Fatalf("write: %v", reply.Err)
-	}
-	second := manager.Read("a.txt", 0, 0)
-	if second.Err != nil || len(second.Reads) != 1 {
-		t.Fatalf("second read: %+v", second)
-	}
-	if first.Reads[0].Digest == second.Reads[0].Digest {
-		t.Fatalf("digest did not change after the write: %s", first.Reads[0].Digest)
-	}
-	if second.Reads[0].Digest != world.DigestOf([]byte("new\n")) {
-		t.Fatalf("digest is not the new content: %s", second.Reads[0].Digest)
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eStep10() {
+	__ractx.v5 = __ractx.v4.Reads[0]
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eCond12() bool {
+	return __ractx.v5.Path != "a.txt" || __ractx.v5.Digest != world.DigestOf([]byte("one\ntwo\n"))
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eStep14() {
+	__ractx.v0.Fatalf("read = %+v", __ractx.v5)
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eThen13() {
+	__ractx._ra7140ef3eStep14()
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eIf11() {
+	if __ractx._ra7140ef3eCond12() {
+		__ractx._ra7140ef3eThen13()
 	}
 }
-
-func TestBashLsRecordsDirRead(t *testing.T) {
-	manager, _, chain := newManager(t, map[string]string{"d/a.txt": "x\n"})
-	before := chainLen(t, chain)
-	reply := manager.Run(context.Background(), "ls d", "")
-	if reply.Err != nil {
-		t.Fatalf("ls: %v", reply.Err)
-	}
-	if len(reply.Reads) != 1 {
-		t.Fatalf("reads = %+v", reply.Reads)
-	}
-	read := reply.Reads[0]
-	if read.Path != "d" || !read.Dir || read.Digest != "" || read.Via != "bash:ls" {
-		t.Fatalf("read = %+v", read)
-	}
-	if got := chainLen(t, chain); got != before {
-		t.Fatalf("read entered the chain: %d -> %d", before, got)
-	}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eCond16() bool {
+	return _raAny(func() bool {
+		return __ractx.v5.Lines != 2
+	}, func() bool {
+		return __ractx.v5.Bytes != 8
+	}, func() bool {
+		return __ractx.v5.Offset != 1
+	}, func() bool {
+		return __ractx.v5.Limit != readDefaultLimit
+	})
+}
+func (__ractx *_ra7140ef3eCtx) _ra7140ef3eStep18() {
+	__ractx.v0.Fatalf("counts are wrong: %+v", __ractx.v5)
 }

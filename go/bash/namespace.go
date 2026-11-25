@@ -2,10 +2,8 @@ package bash
 
 import (
 	"errors"
-	"fmt"
-	"strings"
-
 	"reassay/world"
+	"strings"
 )
 
 var ErrNotExist = errors.New("No such file or directory")
@@ -26,123 +24,78 @@ type Mount struct {
 func (m Mount) Valid() bool {
 	return world.ValidSegment(m.Owner) && world.ValidSegment(m.Project)
 }
-
 func (m Mount) Path() string {
 	return "/" + m.Owner + "/" + m.Project
 }
-
 func (m Mount) Start() string {
 	return m.Path()
 }
-
-func (m Mount) Resolve(cwd, arg string) string {
-	if arg == "" {
-		if cwd == "" {
-			return "/"
-		}
-		return cwd
-	}
-	path := arg
-	if !strings.HasPrefix(path, "/") {
-		base := cwd
-		if base == "" {
-			base = "/"
-		}
-		path = base + "/" + path
-	}
-
-	parts := make([]string, 0, strings.Count(path, "/")+1)
-	for _, part := range strings.Split(path, "/") {
-		switch part {
-		case "", ".":
-		case "..":
-			if len(parts) > 0 {
-				parts = parts[:len(parts)-1]
-			}
-		default:
-			parts = append(parts, part)
-		}
-	}
-	return "/" + strings.Join(parts, "/")
+func (m Mount) Resolve(cwd, arg string) (result1 string) {
+	__ractx := &_ra359fea94Ctx{v0: m, v1: cwd, v2: arg}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t3
+		_ra359fea94RecoverReturn(value)
+	}()
+	defer func() {
+		_ra359fea94RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func (m Mount) Locate(virtual string) (Layer, string, bool) {
-	if !strings.HasPrefix(virtual, "/") {
-		return LayerRoot, "", false
-	}
-	if virtual == "/" {
-		return LayerRoot, "", true
-	}
-
-	parts := strings.Split(strings.TrimPrefix(virtual, "/"), "/")
-	for _, part := range parts {
-		if part == "" || part == "." || part == ".." {
-			return LayerRoot, "", false
-		}
-	}
-	if len(parts) == 1 {
-		if parts[0] == m.Owner {
-			return LayerAccount, "", true
-		}
-		return LayerRoot, "", false
-	}
-	if parts[0] != m.Owner || parts[1] != m.Project {
-		return LayerRoot, "", false
-	}
-	for _, part := range parts[2:] {
-		if !world.ValidSegment(part) {
-			return LayerRoot, "", false
-		}
-	}
-	return LayerTree, strings.Join(parts[2:], "/"), true
+type _ra359fea94Ctx struct {
+	v0     Mount
+	v1     string
+	v2     string
+	t3     string
+	v4     string
+	v5     string
+	v6     []string
+	v7     string
+	defers []func()
+	t9     []string
+	t10    string
 }
 
-func (m Mount) Virtual(relative string) string {
-	base := m.Path()
-	if relative == "" {
-		return base
+func (__ractx *_ra359fea94Ctx) _ra359fea94Cond2() bool {
+	return __ractx.v2 == ""
+}
+func (__ractx *_ra359fea94Ctx) _ra359fea94Cond5() bool {
+	return __ractx.v1 == ""
+}
+func (__ractx *_ra359fea94Ctx) _ra359fea94Then6() {
+	{
+		__ractx.t3 = "/"
+		panic(_ra359fea94Return)
 	}
-	return base + "/" + relative
 }
-
-func (m Mount) Relative(cwd, arg, shown string) (string, error) {
-	layer, relative, ok := m.Locate(m.Resolve(cwd, arg))
-	if !ok || layer != LayerTree {
-		if shown == "" {
-			shown = arg
-		}
-		return "", noSuch(shown)
+func (__ractx *_ra359fea94Ctx) _ra359fea94If4() {
+	if __ractx._ra359fea94Cond5() {
+		__ractx._ra359fea94Then6()
 	}
-	return relative, nil
 }
-
-func (m Mount) Glob(cwd, pattern string) (string, error) {
-	layer, relative, ok := m.Locate(m.Resolve(cwd, pattern))
-	if !ok || layer != LayerTree {
-		return "", noSuch(pattern)
+func (__ractx *_ra359fea94Ctx) _ra359fea94Then3() {
+	__ractx._ra359fea94If4()
+	{
+		__ractx.t3 = __ractx.v1
+		panic(_ra359fea94Return)
 	}
-	return relative, nil
 }
-
-func noSuch(shown string) error {
-	if shown == "" {
-		shown = "/"
+func (__ractx *_ra359fea94Ctx) _ra359fea94If1() {
+	if __ractx._ra359fea94Cond2() {
+		__ractx._ra359fea94Then3()
 	}
-	return fmt.Errorf("%s: %w", shown, ErrNotExist)
 }
-
-type missingDirError struct {
-	path string
+func (__ractx *_ra359fea94Ctx) _ra359fea94Step7() {
+	__ractx.v4 = __ractx.v2
 }
-
-func (e missingDirError) Error() string {
-	return "cd: " + e.path + ": no such directory"
+func (__ractx *_ra359fea94Ctx) _ra359fea94Cond9() bool {
+	return !strings.HasPrefix(__ractx.v4, "/")
 }
-
-func (e missingDirError) Unwrap() error {
-	return ErrNotExist
+func (__ractx *_ra359fea94Ctx) _ra359fea94Step11() {
+	__ractx.v5 = __ractx.v1
 }
-
-func cdNoSuch(path string) error {
-	return missingDirError{path: path}
+func (__ractx *_ra359fea94Ctx) _ra359fea94Cond13() bool {
+	return __ractx.v5 == ""
 }

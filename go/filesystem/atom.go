@@ -6,16 +6,27 @@ import (
 	"reassay/bash"
 )
 
-func (m *Manager) runAtom(ctx context.Context, atom bash.Atom, call, group string, stage int, cwd, userID string) atomResult {
-	if !atom.Write() {
-		return m.runReadAtom(ctx, atom, cwd, call)
+type runAtomArgs struct {
+	ctx    context.Context
+	atom   bash.Atom
+	call   string
+	group  string
+	stage  int
+	cwd    string
+	userID string
+}
+
+func (m *Manager) runAtom(args runAtomArgs) atomResult {
+	if !args.atom.Write() {
+		return m.runReadAtom(args.ctx, args.atom, args.cwd, args.call)
 	}
 	ticket := m.submitWrite()
 	m.waitWrite(ticket)
 	defer m.finishWrite()
 	m.rw.Lock()
 	defer m.rw.Unlock()
-	return m.runWriteAtom(ctx, atom, call, group, stage, cwd, userID)
+	return m.runWriteAtom(runWriteAtomArgs{ctx: args.ctx,
+		atom: args.atom, call: args.call, group: args.group, stage: args.stage, cwd: args.cwd, userID: args.userID})
 }
 
 func (m *Manager) runReadAtom(ctx context.Context, atom bash.Atom, cwd, call string) atomResult {

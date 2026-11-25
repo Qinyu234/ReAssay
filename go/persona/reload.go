@@ -8,32 +8,89 @@ import (
 	"os"
 )
 
-func (c *Catalog) Reload() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	raw, err := os.ReadFile(c.path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("persona: failed to read catalog file: %w", err)
+func (c *Catalog) Reload() (result1 error) {
+	__ractx := &_ra9d238b95Ctx{v0: c}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t1
+		_ra9d238b95RecoverReturn(value)
+	}()
+	defer func() {
+		_ra9d238b95RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
+}
+
+type _ra9d238b95Ctx struct {
+	v0     *Catalog
+	t1     error
+	v2     []byte
+	v3     error
+	v4     *Catalog
+	v5     storedCatalog
+	v6     error
+	v7     error
+	defers []func()
+}
+
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95Step1() {
+	__ractx.v0.mu.Lock()
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95Step2() {
+	__ractx.v2, __ractx.v3 = os.ReadFile(__ractx.v0.path)
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95Cond4() bool {
+	return __ractx.v3 != nil && !errors.Is(__ractx.v3, os.ErrNotExist)
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95Then5() {
+	{
+		__ractx.t1 = fmt.Errorf("persona: failed to read catalog file: %w", __ractx.v3)
+		panic(_ra9d238b95Return)
 	}
-	fresh := &Catalog{
-		path: c.path, skills: make(map[string][]Skill), personas: make(map[string][]Persona),
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95If3() {
+	if __ractx._ra9d238b95Cond4() {
+		__ractx._ra9d238b95Then5()
 	}
-	if errors.Is(err, os.ErrNotExist) || len(bytes.TrimSpace(raw)) == 0 {
-		c.skills = fresh.skills
-		c.personas = fresh.personas
-		return nil
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95Step6() {
+	__ractx.v4 = &Catalog{path: __ractx.v0.path, skills: make(map[string][]Skill), personas: make(map[string][]Persona)}
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95Cond8() bool {
+	return errors.Is(__ractx.v3, os.ErrNotExist) || len(bytes.TrimSpace(__ractx.v2)) == 0
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95Step10() {
+	__ractx.v0.skills = __ractx.v4.skills
+	__ractx.v0.personas = __ractx.v4.personas
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95Then9() {
+	__ractx._ra9d238b95Step10()
+	{
+		__ractx.t1 = nil
+		panic(_ra9d238b95Return)
 	}
-	var stored storedCatalog
-	if err := json.Unmarshal(raw, &stored); err != nil {
-		return fmt.Errorf("persona: catalog file is not valid JSON: %w", err)
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95If7() {
+	if __ractx._ra9d238b95Cond8() {
+		__ractx._ra9d238b95Then9()
 	}
-	if stored.Version > storageVersion {
-		return fmt.Errorf("%w: unknown catalog version %d", ErrInvalid, stored.Version)
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95Cond12() bool {
+	return __ractx.v6 != nil
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95IfInit13() {
+	__ractx.v6 = json.Unmarshal(__ractx.v2, &__ractx.v5)
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95Then14() {
+	{
+		__ractx.t1 = fmt.Errorf("persona: catalog file is not valid JSON: %w", __ractx.v6)
+		panic(_ra9d238b95Return)
 	}
-	if err := fresh.load(stored); err != nil {
-		return err
+}
+func (__ractx *_ra9d238b95Ctx) _ra9d238b95If11() {
+	__ractx._ra9d238b95IfInit13()
+	if __ractx._ra9d238b95Cond12() {
+		__ractx._ra9d238b95Then14()
 	}
-	c.skills = fresh.skills
-	c.personas = fresh.personas
-	return nil
 }

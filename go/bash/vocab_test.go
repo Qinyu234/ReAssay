@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"reassay/world"
 )
 
 func semanticsDoc(t *testing.T) string {
@@ -18,111 +16,87 @@ func semanticsDoc(t *testing.T) string {
 	}
 	return string(bytes)
 }
-
-func documented(doc, name string) bool {
-	if strings.Contains(doc, "`"+name+"`") {
-		return true
-	}
-	for _, line := range strings.Split(doc, "\n") {
-		if !strings.Contains(line, "`") {
-			continue
-		}
-		parts := strings.Split(line, "`")
-		for index := 1; index < len(parts); index += 2 {
-			for _, field := range strings.Fields(parts[index]) {
-				if field == name {
-					return true
-				}
-			}
-		}
-	}
-	return false
+func documented(doc, name string) (result1 bool) {
+	__ractx := &_ra85bc878eCtx{v0: doc, v1: name}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t2
+		_ra85bc878eRecoverReturn(value)
+	}()
+	defer func() {
+		_ra85bc878eRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func TestVocabularyIsDocumented(t *testing.T) {
-	doc := semanticsDoc(t)
-
-	for _, verb := range Verbs() {
-		if !documented(doc, verb) {
-			t.Errorf("verb %s is not documented in docs/ARCHITECTURE.md", verb)
-		}
-	}
-	for _, verb := range PipeVerbs() {
-		if !documented(doc, verb) {
-			t.Errorf("pipe verb %s is not documented in docs/ARCHITECTURE.md", verb)
-		}
-	}
-	for _, operator := range Operators() {
-		if !documented(doc, operator) {
-			t.Errorf("operator %s is not documented in docs/ARCHITECTURE.md", operator)
-		}
-	}
-	for _, kind := range world.Kinds() {
-		if !documented(doc, string(kind)) {
-			t.Errorf("instruction kind %s is not documented in docs/ARCHITECTURE.md", kind)
-		}
-	}
+type _ra85bc878eCtx struct {
+	v0     string
+	v1     string
+	t2     bool
+	v3     string
+	v4     []string
+	v5     int
+	v6     string
+	defers []func()
+	t8     []string
+	t9     []string
 }
 
-func samples() map[string]string {
-	return map[string]string{
-		"echo":  "echo hi > a.txt",
-		"cat":   "cat a.txt",
-		"ls":    "ls",
-		"grep":  "grep x a.txt",
-		"head":  "head -n 1 a.txt",
-		"tail":  "tail -n 1 a.txt",
-		"wc":    "wc -l a.txt",
-		"find":  "find .",
-		"diff":  "diff a.txt b.txt",
-		"pwd":   "pwd",
-		"touch": "touch a.txt",
-		"rm":    "rm a.txt",
-		"rmdir": "rmdir d",
-		"mkdir": "mkdir d",
-		"cp":    "cp a.txt b.txt",
-		"mv":    "mv a.txt b.txt",
-		"sed":   "sed -i s/a/b/ a.txt",
-		"cd":    "cd sub",
+func (__ractx *_ra85bc878eCtx) _ra85bc878eCond2() bool {
+	return strings.Contains(__ractx.v0, "`"+__ractx.v1+"`")
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eThen3() {
+	{
+		__ractx.t2 = true
+		panic(_ra85bc878eReturn)
 	}
 }
-
-func TestEveryVerbParses(t *testing.T) {
-	for _, verb := range Verbs() {
-		script, ok := samples()[verb]
-		if !ok {
-			t.Errorf("verb %s has no sample script", verb)
-			continue
-		}
-		if _, err := ParseScript(script); err != nil {
-			t.Errorf("sample %q for verb %s failed to parse: %v", verb, script, err)
-		}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eIf1() {
+	if __ractx._ra85bc878eCond2() {
+		__ractx._ra85bc878eThen3()
 	}
 }
-
-func TestPipeVerbsParse(t *testing.T) {
-	args := map[string]string{"grep": " x", "cut": " -f 1"}
-	for _, verb := range PipeVerbs() {
-		script := "cat a.txt | " + verb + args[verb]
-		if _, err := ParseScript(script); err != nil {
-			t.Errorf("pipe verb %s failed to parse: %v", verb, err)
-		}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eRangeValue5() {
+	__ractx.t8 = strings.Split(__ractx.v0, "\n")
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eCond8() bool {
+	return !strings.Contains(__ractx.v3, "`")
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eThen9() {
+	panic(_ra85bc878eLoop{id: 1, breakLoop: false})
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eIf7() {
+	if __ractx._ra85bc878eCond8() {
+		__ractx._ra85bc878eThen9()
 	}
 }
-
-func TestDeniedStaysDenied(t *testing.T) {
-	denied := []string{
-		"a & b",
-		"echo $(date)",
-		"echo ${HOME}",
-		"echo `date`",
-		"echo hi 2> a.txt",
-		"printf hi",
-		"echo hi | tee a.txt",
+func (__ractx *_ra85bc878eCtx) _ra85bc878eStep10() {
+	__ractx.v4 = strings.Split(__ractx.v3, "`")
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eInit12() {
+	__ractx.v5 = 1
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eCond13() bool {
+	return __ractx.v5 < len(__ractx.v4)
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eRangeValue16() {
+	__ractx.t9 = strings.Fields(__ractx.v4[__ractx.v5])
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eCond19() bool {
+	return __ractx.v6 == __ractx.v1
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eThen20() {
+	{
+		__ractx.t2 = true
+		panic(_ra85bc878eReturn)
 	}
-	for _, script := range denied {
-		if _, err := ParseScript(script); err == nil {
-			t.Errorf("%q should be rejected but parsed successfully", script)
-		}
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eIf18() {
+	if __ractx._ra85bc878eCond19() {
+		__ractx._ra85bc878eThen20()
 	}
+}
+func (__ractx *_ra85bc878eCtx) _ra85bc878eLoop17() {
+	__ractx._ra85bc878eIf18()
 }

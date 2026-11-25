@@ -2,7 +2,10 @@ import { DslError } from "./errors.mjs";
 import { validateType } from "./validator.mjs";
 
 function compareIssues(left, right) {
-  return left.path.localeCompare(right.path) || left.message.localeCompare(right.message);
+  return (
+    left.path.localeCompare(right.path) ||
+    left.message.localeCompare(right.message)
+  );
 }
 
 export function createCompiled(name, schema, schemas) {

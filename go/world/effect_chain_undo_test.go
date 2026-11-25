@@ -3,54 +3,87 @@ package world
 import "testing"
 
 func TestUndoRefusesAtEffect(t *testing.T) {
-	w := tempWorld(t)
-	chain, err := OpenChain(w.State())
-	if err != nil {
-		t.Fatal(err)
-	}
+	__ractx := &_ra2079c68Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_ra2079c68RecoverReturn(value)
+	}()
+	defer func() {
+		_ra2079c68RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	writePair, err := applyOpPair(w, Op{Kind: KindRedirect, Path: "a.txt", Content: []byte("after\n")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := chain.Append("write a.txt", []Pair{writePair}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := chain.UndoN(w, 1); err != nil {
-		t.Fatalf("undo the recorded write: %v", err)
-	}
-	if exists, _ := w.ExistsFile("a.txt"); exists {
-		t.Fatal("the recorded write should have been undone")
-	}
+type _ra2079c68Ctx struct {
+	v0     *testing.T
+	v1     *World
+	v2     *Chain
+	v3     error
+	v4     Pair
+	v5     error
+	v6     error
+	v7     bool
+	v8     Pair
+	v9     error
+	v10    int64
+	v11    int64
+	v12    bool
+	defers []func()
+}
 
-	effectPair, err := EffectPair(Effect{
-		Tier: 1, Resource: "git", Identity: "head-old",
-		Before: "head-old", After: "head-new",
-		Compensation: "git -C . reset --hard head-old",
-	})
-	if err != nil {
-		t.Fatal(err)
+func (__ractx *_ra2079c68Ctx) _ra2079c68Step1() {
+	__ractx.v1 = tempWorld(__ractx.v0)
+	__ractx.v2, __ractx.v3 = OpenChain(__ractx.v1.State())
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Cond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Step5() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Then4() {
+	__ractx._ra2079c68Step5()
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68If2() {
+	if __ractx._ra2079c68Cond3() {
+		__ractx._ra2079c68Then4()
 	}
-	if _, err := chain.Append("git commit -m two", []Pair{effectPair}); err != nil {
-		t.Fatal(err)
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Step6() {
+	__ractx.v4, __ractx.v3 = applyOpPair(__ractx.v1, Op{Kind: KindRedirect, Path: "a.txt", Content: []byte("after\n")})
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Cond8() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Step10() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Then9() {
+	__ractx._ra2079c68Step10()
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68If7() {
+	if __ractx._ra2079c68Cond8() {
+		__ractx._ra2079c68Then9()
 	}
-	headBefore, err := chain.Head()
-	if err != nil {
-		t.Fatal(err)
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Cond12() bool {
+	return __ractx.v5 != nil
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68IfInit13() {
+	_, __ractx.v5 = __ractx.v2.Append("write a.txt", []Pair{__ractx.v4})
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Step15() {
+	__ractx.v0.Fatal(__ractx.v5)
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Then14() {
+	__ractx._ra2079c68Step15()
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68If11() {
+	__ractx._ra2079c68IfInit13()
+	if __ractx._ra2079c68Cond12() {
+		__ractx._ra2079c68Then14()
 	}
-	_, err = chain.UndoN(w, 1)
-	if err == nil {
-		t.Fatal("undo unexpectedly succeeded on an effect record")
-	}
-	requireIrreversibleEffect(t, err, "head-old", "git -C . reset --hard head-old", "no byte-level inverse")
-	headAfter, err := chain.Head()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if headAfter != headBefore {
-		t.Fatalf("a failed undo still appended to the chain: %d -> %d", headBefore, headAfter)
-	}
-	if exists, _ := w.ExistsFile("a.txt"); exists {
-		t.Fatal("undoing the effect record changed the world: a.txt reappeared")
-	}
+}
+func (__ractx *_ra2079c68Ctx) _ra2079c68Cond17() bool {
+	return __ractx.v6 != nil
 }

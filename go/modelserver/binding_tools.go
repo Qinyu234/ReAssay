@@ -1,11 +1,6 @@
 package modelserver
 
-import (
-	"sort"
-	"strings"
-
-	"reassay/configuration"
-)
+import "reassay/configuration"
 
 func selectTools(tools []Tool, revision configuration.Revision) []Tool {
 	if hasPersonaBinding(revision) {
@@ -13,7 +8,6 @@ func selectTools(tools []Tool, revision configuration.Revision) []Tool {
 	}
 	return filterTools(tools, revision)
 }
-
 func filterTools(tools []Tool, revision configuration.Revision) []Tool {
 	selected := make([]Tool, 0, len(tools))
 	for _, tool := range tools {
@@ -23,60 +17,81 @@ func filterTools(tools []Tool, revision configuration.Revision) []Tool {
 	}
 	return selected
 }
-
 func unavailableTools(tools []Tool, revision configuration.Revision) []string {
 	if hasPersonaBinding(revision) {
 		return []string{}
 	}
 	return missingTools(tools, revision)
 }
-
-func missingTools(tools []Tool, revision configuration.Revision) []string {
-	requested := map[string]bool{}
-	for _, tool := range tools {
-		requested[tool.Name] = true
-	}
-	seen := map[string]bool{}
-	unavailable := make([]string, 0, len(revision.Components))
-	for _, component := range revision.Components {
-		if componentPending(component, requested, seen) {
-			seen[component.ID] = true
-			unavailable = append(unavailable, component.ID)
-		}
-	}
-	sort.Strings(unavailable)
-	return unavailable
+func missingTools(tools []Tool, revision configuration.Revision) (result1 []string) {
+	__ractx := &_ra728a1f95Ctx{v0: tools, v1: revision}
+	defer func() {
+		value := recover()
+		result1 = __ractx.t2
+		_ra728a1f95RecoverReturn(value)
+	}()
+	defer func() {
+		_ra728a1f95RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+	return
 }
 
-func componentPending(component configuration.Component, requested, seen map[string]bool) bool {
-	if component.Kind != "tool" {
-		return false
-	}
-	if requested[component.ID] {
-		return false
-	}
-	return !seen[component.ID]
+type _ra728a1f95Ctx struct {
+	v0     []Tool
+	v1     configuration.Revision
+	t2     []string
+	v3     map[string]bool
+	v4     Tool
+	v5     map[string]bool
+	v6     []string
+	v7     configuration.Component
+	defers []func()
+	t9     []Tool
+	t10    []configuration.Component
 }
 
-func hasPersonaBinding(revision configuration.Revision) bool {
-	if strings.TrimSpace(revision.Persona) != "" {
-		return true
-	}
-	for _, component := range revision.Components {
-		if personaComponent(component.Kind) {
-			return true
-		}
-	}
-	return false
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95Step1() {
+	__ractx.v3 = map[string]bool{}
 }
-
-func personaComponent(kind string) bool { return kind == "persona" || kind == "skill" }
-
-func hasToolComponent(revision configuration.Revision, id string) bool {
-	for _, component := range revision.Components {
-		if component.Kind == "tool" && component.ID == id {
-			return true
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95RangeValue3() {
+	__ractx.t9 = __ractx.v0
+}
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95Step5() {
+	__ractx.v3[__ractx.v4.Name] = true
+}
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95Loop4() {
+	__ractx._ra728a1f95Step5()
+}
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95Range2() {
+	__ractx._ra728a1f95RangeValue3()
+	for _, __ractx.v4 = range __ractx.t9 {
+		if _ra728a1f95RunLoop(1, func() {
+			__ractx._ra728a1f95Loop4()
+		}) {
+			return
 		}
 	}
-	return false
+}
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95Step6() {
+	__ractx.v5 = map[string]bool{}
+}
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95Step7() {
+	__ractx.v6 = make([]string, 0, len(__ractx.v1.Components))
+}
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95RangeValue9() {
+	__ractx.t10 = __ractx.v1.Components
+}
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95Cond12() bool {
+	return componentPending(__ractx.v7, __ractx.v3, __ractx.v5)
+}
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95Step14() {
+	__ractx.v5[__ractx.v7.ID] = true
+}
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95Step15() {
+	__ractx.v6 = append(__ractx.v6, __ractx.v7.ID)
+}
+func (__ractx *_ra728a1f95Ctx) _ra728a1f95Then13() {
+	__ractx._ra728a1f95Step14()
+	__ractx._ra728a1f95Step15()
 }

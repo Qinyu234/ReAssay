@@ -3,40 +3,84 @@ package world
 import "testing"
 
 func TestHead(t *testing.T) {
-	w := tempWorld(t)
-	chain, err := OpenChain(w.State())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if head, err := chain.Head(); err != nil || head != 0 {
-		t.Fatalf("empty chain Head = %d, %v", head, err)
-	}
-	appendWrite(t, w, chain, "a.txt", "a", "g1")
-	appendWrite(t, w, chain, "b.txt", "b", "g1")
-	if head, err := chain.Head(); err != nil || head != 2 {
-		t.Fatalf("Head = %d, %v", head, err)
-	}
+	__ractx := &_ra1d1aaad1Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_ra1d1aaad1RecoverReturn(value)
+	}()
+	defer func() {
+		_ra1d1aaad1RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
 }
 
-func TestTailSeesUndoKind(t *testing.T) {
-	w := tempWorld(t)
-	chain, err := OpenChain(w.State())
-	if err != nil {
-		t.Fatal(err)
+type _ra1d1aaad1Ctx struct {
+	v0     *testing.T
+	v1     *World
+	v2     *Chain
+	v3     error
+	v4     int64
+	v5     error
+	v6     int64
+	v7     error
+	defers []func()
+}
+
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Step1() {
+	__ractx.v1 = tempWorld(__ractx.v0)
+	__ractx.v2, __ractx.v3 = OpenChain(__ractx.v1.State())
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Cond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Step5() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Then4() {
+	__ractx._ra1d1aaad1Step5()
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1If2() {
+	if __ractx._ra1d1aaad1Cond3() {
+		__ractx._ra1d1aaad1Then4()
 	}
-	if _, ok, err := chain.Tail(); err != nil || ok {
-		t.Fatalf("empty chain Tail ok = %v, %v", ok, err)
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Cond7() bool {
+	return __ractx.v5 != nil || __ractx.v4 != 0
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1IfInit8() {
+	__ractx.v4, __ractx.v5 = __ractx.v2.Head()
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Step10() {
+	__ractx.v0.Fatalf("empty chain Head = %d, %v", __ractx.v4, __ractx.v5)
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Then9() {
+	__ractx._ra1d1aaad1Step10()
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1If6() {
+	__ractx._ra1d1aaad1IfInit8()
+	if __ractx._ra1d1aaad1Cond7() {
+		__ractx._ra1d1aaad1Then9()
 	}
-	appendWrite(t, w, chain, "a.txt", "a", "g1")
-	tail, ok, err := chain.Tail()
-	if err != nil || !ok || tail.Seq != 1 || tail.Kind != "" {
-		t.Fatalf("plain write Tail = %+v, %v, %v", tail, ok, err)
-	}
-	if _, err := chain.Undo(w); err != nil {
-		t.Fatal(err)
-	}
-	tail, ok, err = chain.Tail()
-	if err != nil || !ok || tail.Seq != 2 || tail.Kind != KindUndo {
-		t.Fatalf("post-undo Tail = %+v, %v, %v", tail, ok, err)
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Step11() {
+	appendWrite(__ractx.v0, __ractx.v1, __ractx.v2, "a.txt", "a", "g1")
+	appendWrite(__ractx.v0, __ractx.v1, __ractx.v2, "b.txt", "b", "g1")
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Cond13() bool {
+	return __ractx.v7 != nil || __ractx.v6 != 2
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1IfInit14() {
+	__ractx.v6, __ractx.v7 = __ractx.v2.Head()
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Step16() {
+	__ractx.v0.Fatalf("Head = %d, %v", __ractx.v6, __ractx.v7)
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1Then15() {
+	__ractx._ra1d1aaad1Step16()
+}
+func (__ractx *_ra1d1aaad1Ctx) _ra1d1aaad1If12() {
+	__ractx._ra1d1aaad1IfInit14()
+	if __ractx._ra1d1aaad1Cond13() {
+		__ractx._ra1d1aaad1Then15()
 	}
 }

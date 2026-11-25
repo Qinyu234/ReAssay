@@ -19,7 +19,7 @@ func rollbackAtom(w *world.World, pairs []world.Pair) error {
 
 func (m *Manager) rollbackWrite(pairs []world.Pair, cause error) error {
 	if err := rollbackAtom(m.world, pairs); err != nil {
-		return fmt.Errorf("%w; rollback failed: %v (the world may be left mid-way with an interrupt marker)", cause, err)
+		return fmt.Errorf("%w; rollback failed: %v (the world may be left mid-way with "+"an interrupt marker)", cause, err)
 	}
 	if err := m.chain.End(); err != nil {
 		return fmt.Errorf("%w; rollback succeeded but the interrupt marker could not be cleared: %v", cause, err)

@@ -38,12 +38,11 @@ def stream_window_stats(rows, partition, value, width):
                 raise ValueError("window values must be numeric or null")
             if not math.isfinite(item):
                 raise ValueError("window values must be finite")
-            state["queue"].append((position, item))
+            state["queue"].append(item)
             state["sum"] += item
             state["count"] += 1
-        cutoff = position - width + 1
-        while state["queue"] and state["queue"][0][0] < cutoff:
-            _, expired = state["queue"].popleft()
+        while len(state["queue"]) > width:
+            expired = state["queue"].popleft()
             state["sum"] -= expired
             state["count"] -= 1
         yield {

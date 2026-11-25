@@ -1,59 +1,90 @@
 package reversibility
 
 import (
-	"strings"
-	"testing"
-
 	"reassay/world"
+	"testing"
 )
 
 func TestMixedPlanUsesWorstCase(t *testing.T) {
-	conditionalPlan := Analyze([]world.Op{
-		{Kind: world.KindRedirect, Path: "src/main.go"},
-		{Kind: world.KindRm, Path: "tmp/file"},
-	})
-	if conditionalPlan.Class != Conditional {
-		t.Fatalf("class of mixed reversible and conditionally reversible = %s, want conditional", conditionalPlan.Class)
-	}
-	if !conditionalPlan.NeedsCheckpoint {
-		t.Fatal("plans containing conditionally reversible operations must require a checkpoint")
-	}
-	if len(conditionalPlan.Residuals) != 1 {
-		t.Fatalf("conditionally reversible residual count = %d, want 1", len(conditionalPlan.Residuals))
-	}
+	__ractx := &_ra53920988Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_ra53920988RecoverReturn(value)
+	}()
+	defer func() {
+		_ra53920988RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	mixed := Analyze([]world.Op{
-		{Kind: world.KindRedirect, Path: "src/main.go"},
-		{Kind: world.KindRm, Path: "tmp/file"},
-		{Kind: world.KindExtEffect, Path: "git/main"},
-		{Kind: world.KindExtEffect, Path: "docker/image"},
-	})
-	if mixed.Class != Irreversible {
-		t.Fatalf("class with external effects = %s, want irreversible", mixed.Class)
-	}
-	if !mixed.NeedsCheckpoint {
-		t.Fatal("plans containing external effects must require a checkpoint")
-	}
-	if len(mixed.Residuals) != 3 {
-		t.Fatalf("residual count = %d, want 3 (1 conditional + 2 external paths)", len(mixed.Residuals))
-	}
-	externalSeen := 0
-	for _, residual := range mixed.Residuals {
-		if strings.HasPrefix(residual, "conditional: ") {
-			continue
-		}
-		externalSeen++
-		if !strings.Contains(residual, "git/main") && !strings.Contains(residual, "docker/image") {
-			t.Fatalf("external residual %q does not mention the path", residual)
-		}
-	}
-	if externalSeen != 2 {
-		t.Fatalf("external residual count = %d, want 2", externalSeen)
-	}
+type _ra53920988Ctx struct {
+	v0     *testing.T
+	v1     Plan
+	v2     Plan
+	v3     int
+	v4     string
+	v5     Plan
+	defers []func()
+	t7     []string
+}
 
-	reversibleOnly := Analyze([]world.Op{
-		{Kind: world.KindCp, Path: "src/a", Dst: "src/b"},
-		{Kind: world.KindMkdir, Path: "src/new"},
-	})
-	assertReversiblePlan(t, reversibleOnly)
+func (__ractx *_ra53920988Ctx) _ra53920988Step1() {
+	__ractx.v1 = Analyze([]world.Op{{Kind: world.KindRedirect,
+		Path: "src/main.go"}, {Kind: world.KindRm, Path: "tmp/file"}})
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Cond3() bool {
+	return __ractx.v1.Class != Conditional
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Step5() {
+	__ractx.v0.Fatalf("class of mixed reversible and conditionally reversible = %s, want conditional", __ractx.v1.Class)
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Then4() {
+	__ractx._ra53920988Step5()
+}
+func (__ractx *_ra53920988Ctx) _ra53920988If2() {
+	if __ractx._ra53920988Cond3() {
+		__ractx._ra53920988Then4()
+	}
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Cond7() bool {
+	return !__ractx.v1.NeedsCheckpoint
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Step9() {
+	__ractx.v0.Fatal("plans containing conditionally reversible operations must require a checkpoint")
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Then8() {
+	__ractx._ra53920988Step9()
+}
+func (__ractx *_ra53920988Ctx) _ra53920988If6() {
+	if __ractx._ra53920988Cond7() {
+		__ractx._ra53920988Then8()
+	}
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Cond11() bool {
+	return len(__ractx.v1.Residuals) != 1
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Step13() {
+	__ractx.v0.Fatalf("conditionally reversible residual count = %d, want 1", len(__ractx.v1.Residuals))
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Then12() {
+	__ractx._ra53920988Step13()
+}
+func (__ractx *_ra53920988Ctx) _ra53920988If10() {
+	if __ractx._ra53920988Cond11() {
+		__ractx._ra53920988Then12()
+	}
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Step14() {
+	__ractx.v2 = Analyze([]world.Op{{Kind: world.KindRedirect,
+		Path: "src/main.go"}, {Kind: world.KindRm, Path: "tmp/file"},
+		{Kind: world.KindExtEffect, Path: "git/main"}, {Kind: world.KindExtEffect, Path: "docker/image"}})
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Cond16() bool {
+	return __ractx.v2.Class != Irreversible
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Step18() {
+	__ractx.v0.Fatalf("class with external effects = %s, want irreversible", __ractx.v2.Class)
+}
+func (__ractx *_ra53920988Ctx) _ra53920988Then17() {
+	__ractx._ra53920988Step18()
 }

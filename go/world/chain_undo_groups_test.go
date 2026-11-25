@@ -3,47 +3,88 @@ package world
 import "testing"
 
 func TestUndoRecordsGetDistinctGroupsAndEmptyGroupIsRefused(t *testing.T) {
-	w := tempWorld(t)
-	chain, err := OpenChain(w.State())
-	if err != nil {
-		t.Fatal(err)
-	}
-	appendWrite(t, w, chain, "a.txt", "a", "g1")
-	appendWrite(t, w, chain, "b.txt", "b", "g1")
+	__ractx := &_ra4067e956Ctx{v0: t}
+	defer func() {
+		value := recover()
+		_ra4067e956RecoverReturn(value)
+	}()
+	defer func() {
+		_ra4067e956RunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
 
-	if _, err := chain.UndoN(w, 1); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := chain.UndoN(w, 1); err != nil {
-		t.Fatal(err)
-	}
+type _ra4067e956Ctx struct {
+	v0     *testing.T
+	v1     *World
+	v2     *Chain
+	v3     error
+	v4     error
+	v5     error
+	v6     []Record
+	v7     Record
+	v8     Record
+	v9     int
+	v10    error
+	v11    []Record
+	defers []func()
+}
 
-	records, err := chain.Records()
-	if err != nil {
-		t.Fatal(err)
+func (__ractx *_ra4067e956Ctx) _ra4067e956Step1() {
+	__ractx.v1 = tempWorld(__ractx.v0)
+	__ractx.v2, __ractx.v3 = OpenChain(__ractx.v1.State())
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956Cond3() bool {
+	return __ractx.v3 != nil
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956Step5() {
+	__ractx.v0.Fatal(__ractx.v3)
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956Then4() {
+	__ractx._ra4067e956Step5()
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956If2() {
+	if __ractx._ra4067e956Cond3() {
+		__ractx._ra4067e956Then4()
 	}
-	if len(records) != 4 {
-		t.Fatalf("chain should have 4 records, has %d", len(records))
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956Step6() {
+	appendWrite(__ractx.v0, __ractx.v1, __ractx.v2, "a.txt", "a", "g1")
+	appendWrite(__ractx.v0, __ractx.v1, __ractx.v2, "b.txt", "b", "g1")
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956Cond8() bool {
+	return __ractx.v4 != nil
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956IfInit9() {
+	_, __ractx.v4 = __ractx.v2.UndoN(__ractx.v1, 1)
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956Step11() {
+	__ractx.v0.Fatal(__ractx.v4)
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956Then10() {
+	__ractx._ra4067e956Step11()
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956If7() {
+	__ractx._ra4067e956IfInit9()
+	if __ractx._ra4067e956Cond8() {
+		__ractx._ra4067e956Then10()
 	}
-	first, second := records[2], records[3]
-	if first.Kind != KindUndo || second.Kind != KindUndo {
-		t.Fatalf("the last two records should both be undo records: %q, %q", first.Kind, second.Kind)
-	}
-	if first.Group == "" || second.Group == "" {
-		t.Fatalf("undo records landed in an empty group: %q, %q", first.Group, second.Group)
-	}
-	if first.Group == second.Group {
-		t.Fatalf("two undos share group %q", first.Group)
-	}
-
-	if count, err := chain.UndoGroup(w, ""); err == nil {
-		t.Fatalf("UndoGroup(\"\") undid %d records, treating undo records as a group", count)
-	}
-	after, err := chain.Records()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after) != len(records) {
-		t.Fatalf("a rejected UndoGroup changed the chain: %d records → %d records", len(records), len(after))
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956Cond13() bool {
+	return __ractx.v5 != nil
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956IfInit14() {
+	_, __ractx.v5 = __ractx.v2.UndoN(__ractx.v1, 1)
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956Step16() {
+	__ractx.v0.Fatal(__ractx.v5)
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956Then15() {
+	__ractx._ra4067e956Step16()
+}
+func (__ractx *_ra4067e956Ctx) _ra4067e956If12() {
+	__ractx._ra4067e956IfInit14()
+	if __ractx._ra4067e956Cond13() {
+		__ractx._ra4067e956Then15()
 	}
 }

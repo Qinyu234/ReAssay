@@ -2,7 +2,7 @@
   "id": "rust-wal-mvcc",
   "lang": "rust",
   "title": "Zero-copy binary WAL and MVCC snapshots",
-  "description": "Decode a checksum-free bounded binary WAL into borrowed records and replay them into an in-memory MVCC engine with snapshot isolation.",
+  "description": "Bounded binary WAL decoding and in-memory MVCC replay with snapshot isolation.",
   "timeout_seconds": 180,
   "commands": [
     {

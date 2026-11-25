@@ -1,13 +1,74 @@
-:root{color-scheme:dark;--bg:#181612;--rail:#1c1915;--ink:#eee6d8;--muted:#aa9f8e;--faint:#776e61;--line:#373028;--line-soft:#2a261f;--amber:#d9aa64;--amber-wash:#2d2519;--sage:#94ad9b;--rose:#ce8877;--display:"Iowan Old Style","Palatino Linotype","Book Antiqua",Georgia,serif;--sans:Aptos,"Segoe UI",system-ui,sans-serif;--mono:"Cascadia Code",Consolas,"Liberation Mono",monospace}
-*{box-sizing:border-box}
-html,body{margin:0;min-height:100%}
-body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;-webkit-font-smoothing:antialiased}
-button{color:inherit;font:inherit}
-button:focus-visible,summary:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
-button:disabled{cursor:not-allowed;opacity:.45}
-[hidden]{display:none !important}
-::selection{background:#5a4325;color:#fff7e9}
-.app{display:grid;grid-template-columns:256px minmax(0,1fr) 320px;height:100dvh;min-height:560px;overflow:hidden}
-.sidebar,.inspector{min-height:0;background:var(--rail)}
-.sidebar{display:flex;flex-direction:column;border-right:1px solid var(--line)}
-.main{min-width:0;min-height:0;overflow:hidden}
+:root {
+  color-scheme: dark;
+  --bg: #181612;
+  --rail: #1c1915;
+  --ink: #eee6d8;
+  --muted: #aa9f8e;
+  --faint: #776e61;
+  --line: #373028;
+  --line-soft: #2a261f;
+  --amber: #d9aa64;
+  --amber-wash: #2d2519;
+  --sage: #94ad9b;
+  --rose: #ce8877;
+  --display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --sans: Aptos, "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Code", Consolas, "Liberation Mono", monospace;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  color: inherit;
+  font: inherit;
+}
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+[hidden] {
+  display: none !important;
+}
+::selection {
+  background: #5a4325;
+  color: #fff7e9;
+}
+.app {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr) 320px;
+  height: 100dvh;
+  min-height: 560px;
+  overflow: hidden;
+}
+.sidebar,
+.inspector {
+  min-height: 0;
+  background: var(--rail);
+}
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+.main {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}

@@ -1,55 +1,113 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<meta name="content-security-policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'">
-<title>ReAssay</title>
-<link rel="stylesheet" href="style.css">
-</head>
-<body>
-<div class="app">
-<aside class="sidebar">
-<div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>ReAssay</span></div>
-<nav class="views" aria-label="Workspace views">
-<button type="button" data-view="edit" aria-current="page"><span class="view-index">E</span>Edit</button>
-<button type="button" data-view="brief"><span class="view-index">B</span>Brief</button>
-<button type="button" data-view="assay"><span class="view-index">A</span>Assay</button>
-</nav>
-<section class="context" aria-labelledby="context-title"><h2 id="context-title">Files</h2><div id="context-list" class="context-list"></div></section>
-<div class="sidebar-foot"><div class="workspace-name" id="workspace-name">Connecting</div><div class="workspace-root" id="workspace-root">Local workspace</div><div class="connection"><span class="connection-dot"></span><span id="connection-label">Starting local server</span></div></div>
-</aside>
-<main class="main">
-<section class="view" id="view-edit">
-<header class="view-head"><div><p class="eyebrow">Edit</p><h1>Work in reversible steps.</h1><p class="view-copy">Inspect the change and keep a way back.</p></div><button class="primary" id="compare-points" type="button">Compare points</button></header>
-<div class="file-bar"><span id="file-path">Loading workspace</span><span id="file-meta" class="file-meta"></span></div>
-<div id="comparison" class="comparison" hidden></div>
-<div id="code-scroll" class="code-scroll"><div id="code-empty" class="empty"><p>Choose a file to inspect it.</p></div><div id="code-lines" class="code-lines" aria-label="File contents"></div></div>
-<div class="code-status"><span id="code-status-text">Read-only preview</span><span id="workspace-warning"></span></div>
-</section>
-<section class="view" id="view-brief" hidden>
-<header class="view-head"><div><p class="eyebrow">Brief</p><h1>Read the session forward.</h1><p class="view-copy">Every action keeps its sources.</p></div><button class="primary" id="trace-source" type="button">Trace latest</button></header>
-<div class="log-toolbar"><span id="session-name">Session</span><div class="filters" aria-label="Session filters"><button type="button" data-filter="all" aria-pressed="true">All</button><button type="button" data-filter="atom" aria-pressed="false">Atoms</button><button type="button" data-filter="permission" aria-pressed="false">Authority</button></div></div>
-<div id="session-log" class="session-log" aria-label="Append-only session log"></div>
-<div class="code-status"><span>Append-only</span><span id="event-count"></span></div>
-</section>
-<section class="view" id="view-assay" hidden>
-<header class="view-head"><div><p class="eyebrow">Assay</p><h1>Lock authority before motion.</h1><p class="view-copy">Permissions and versions stay fixed.</p></div><button class="primary" id="compare-versions" type="button">Compare versions</button></header>
-<div id="configuration" class="configuration"></div>
-<div class="section-rule"><span>Permission lock</span><span id="lock-state"></span></div>
-<div id="permission-list" class="permission-list"></div>
-<div id="version-comparison" class="comparison" hidden></div>
-<div class="code-status"><span>Policy lock is read-only</span><span id="configuration-state"></span></div>
-</section>
-</main>
-<aside class="inspector" aria-labelledby="inspector-title">
-<header class="inspector-head"><p class="eyebrow" id="inspector-kicker">Recovery</p><h2 id="inspector-title">Recovery points</h2><p id="inspector-copy">Reversible checkpoints for the active session.</p></header>
-<div id="inspector-body" class="inspector-body"></div>
-<div class="inspector-foot"><span class="lock-glyph" aria-hidden="true"></span><span>Local read-only prototype</span></div>
-</aside>
-</div>
-<div id="notice" class="notice" role="status" hidden></div>
-<script type="module" src="boot.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="content-security-policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;
+        connect-src 'self'; base-uri 'none'"
+    />
+    <title>ReAssay</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>ReAssay</span>
+        </div>
+        <nav class="views" aria-label="Workspace views">
+          <button type="button" data-view="edit" aria-current="page"><span class="view-index">E</span>Edit</button>
+          <button type="button" data-view="brief"><span class="view-index">B</span>Brief</button>
+          <button type="button" data-view="assay"><span class="view-index">A</span>Assay</button>
+        </nav>
+        <section class="context" aria-labelledby="context-title">
+          <h2 id="context-title">Files</h2>
+          <div id="context-list" class="context-list"></div>
+        </section>
+        <div class="sidebar-foot">
+          <div class="workspace-name" id="workspace-name">Connecting</div>
+          <div class="workspace-root" id="workspace-root">Local workspace</div>
+          <div class="connection">
+            <span class="connection-dot"></span><span id="connection-label">Starting local server</span>
+          </div>
+        </div>
+      </aside>
+      <main class="main">
+        <section class="view" id="view-edit">
+          <header class="view-head">
+            <div>
+              <p class="eyebrow">Edit</p>
+              <h1>Work in reversible steps.</h1>
+              <p class="view-copy">Inspect the change and keep a way back.</p>
+            </div>
+            <button class="primary" id="compare-points" type="button">Compare points</button>
+          </header>
+          <div class="file-bar">
+            <span id="file-path">Loading workspace</span><span id="file-meta" class="file-meta"></span>
+          </div>
+          <div id="comparison" class="comparison" hidden></div>
+          <div id="code-scroll" class="code-scroll">
+            <div id="code-empty" class="empty">
+              <p>Choose a file to inspect it.</p>
+            </div>
+            <div id="code-lines" class="code-lines" aria-label="File contents"></div>
+          </div>
+          <div class="code-status">
+            <span id="code-status-text">Read-only preview</span><span id="workspace-warning"></span>
+          </div>
+        </section>
+        <section class="view" id="view-brief" hidden>
+          <header class="view-head">
+            <div>
+              <p class="eyebrow">Brief</p>
+              <h1>Read the session forward.</h1>
+              <p class="view-copy">Every action keeps its sources.</p>
+            </div>
+            <button class="primary" id="trace-source" type="button">Trace latest</button>
+          </header>
+          <div class="log-toolbar">
+            <span id="session-name">Session</span>
+            <div class="filters" aria-label="Session filters">
+              <button type="button" data-filter="all" aria-pressed="true">All</button
+              ><button type="button" data-filter="atom" aria-pressed="false">Atoms</button
+              ><button type="button" data-filter="permission" aria-pressed="false">Authority</button>
+            </div>
+          </div>
+          <div id="session-log" class="session-log" aria-label="Append-only session log"></div>
+          <div class="code-status"><span>Append-only</span><span id="event-count"></span></div>
+        </section>
+        <section class="view" id="view-assay" hidden>
+          <header class="view-head">
+            <div>
+              <p class="eyebrow">Assay</p>
+              <h1>Lock authority before motion.</h1>
+              <p class="view-copy">Permissions and versions stay fixed.</p>
+            </div>
+            <button class="primary" id="compare-versions" type="button">Compare versions</button>
+          </header>
+          <div id="configuration" class="configuration"></div>
+          <div class="section-rule"><span>Permission lock</span><span id="lock-state"></span></div>
+          <div id="permission-list" class="permission-list"></div>
+          <div id="version-comparison" class="comparison" hidden></div>
+          <div class="code-status"><span>Policy lock is read-only</span><span id="configuration-state"></span></div>
+        </section>
+      </main>
+      <aside class="inspector" aria-labelledby="inspector-title">
+        <header class="inspector-head">
+          <p class="eyebrow" id="inspector-kicker">Recovery</p>
+          <h2 id="inspector-title">Recovery points</h2>
+          <p id="inspector-copy">Reversible checkpoints for the active session.</p>
+        </header>
+        <div id="inspector-body" class="inspector-body"></div>
+        <div class="inspector-foot">
+          <span class="lock-glyph" aria-hidden="true"></span><span>Local read-only prototype</span>
+        </div>
+      </aside>
+    </div>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <script type="module" src="boot.js"></script>
+  </body>
 </html>

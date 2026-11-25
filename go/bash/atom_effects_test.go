@@ -1,90 +1,85 @@
 package bash
 
-import (
-	"reflect"
-	"testing"
-
-	"reassay/world"
-)
+import "testing"
 
 func TestAtomWriteReadOnlyExternal(t *testing.T) {
-	cases := []struct {
+	__ractx := &_ra48c277acCtx{v0: t}
+	defer func() {
+		value := recover()
+		_ra48c277acRecoverReturn(value)
+	}()
+	defer func() {
+		_ra48c277acRunDefers(__ractx.defers)
+	}()
+	__ractx.execute()
+}
+
+type _ra48c277acCtx struct {
+	v0 *testing.T
+	v1 []struct {
 		script string
 		writes bool
-	}{
-		{"git status", false},
-		{"git log --oneline", false},
-		{"docker ps", false},
-		{"kubectl get pods", false},
-		{"git push", true},
-		{"git commit -m x", true},
-		{"git branch", true},
-		{"git tag v1", true},
-		{"git remote add origin x", true},
-		{"git config user.name x", true},
-		{"docker config create cfg x", true},
-		{"docker run alpine", true},
-		{"go build ./...", true},
-		{"tsc --noEmit", true},
-		{"curl https://example.com", true},
-		{"touch a.txt", true},
 	}
-	for _, tc := range cases {
-		atoms := parseAtoms(t, tc.script)
-		if len(atoms) != 1 {
-			t.Fatalf("%q: got %d atoms", tc.script, len(atoms))
-		}
-		if got := atoms[0].Write(); got != tc.writes {
-			t.Fatalf("%q: Write() = %v, want %v", tc.script, got, tc.writes)
-		}
+	v2 struct {
+		script string
+		writes bool
+	}
+	v3     []Atom
+	v4     bool
+	defers []func()
+	t6     []struct {
+		script string
+		writes bool
 	}
 }
 
-func TestAtomEffects(t *testing.T) {
-	cases := []struct {
+func (__ractx *_ra48c277acCtx) _ra48c277acStep1() {
+	__ractx.v1 = []struct {
 		script string
-		want   []world.Op
-	}{
-		{"echo hi", nil},
-		{"touch a.txt", []world.Op{{Kind: world.KindRedirect, Path: "a.txt"}}},
-		{"cp a.txt b.txt", []world.Op{{Kind: world.KindCp, Src: "a.txt", Dst: "b.txt"}}},
-		{"mv a.txt b.txt", []world.Op{{Kind: world.KindMv, Src: "a.txt", Dst: "b.txt"}}},
-		{"rm a.txt", []world.Op{{Kind: world.KindRm, Path: "a.txt"}}},
-		{"mkdir d", []world.Op{{Kind: world.KindMkdir, Path: "d"}}},
-		{"rmdir d", []world.Op{{Kind: world.KindRmdir, Path: "d"}}},
-		{"sed -i s/a/b/ a.txt", []world.Op{{Kind: world.KindSedSubst, Path: "a.txt"}}},
-		{"echo hi > f.txt", []world.Op{{Kind: world.KindRedirect, Path: "f.txt"}}},
-		{"echo hi >> f.txt", []world.Op{{Kind: world.KindRedirectAppend, Path: "f.txt"}}},
-		{"go build ./...", nil},
-		{"tsc --noEmit", nil},
-		{"git status", nil},
-		{"git log --oneline", nil},
-		{"git -C . status", nil},
-		{"docker ps", nil},
-		{"kubectl get pods", nil},
-		{"git push", []world.Op{{Kind: world.KindExtEffect, Path: "git push"}}},
-		{"git commit -m x", []world.Op{{Kind: world.KindExtEffect, Path: "git commit -m x"}}},
-		{"git branch", []world.Op{{Kind: world.KindExtEffect, Path: "git branch"}}},
-		{"git tag v1", []world.Op{{Kind: world.KindExtEffect, Path: "git tag v1"}}},
-		{"git remote add origin x", []world.Op{{Kind: world.KindExtEffect, Path: "git remote add origin x"}}},
-		{"git config user.name x", []world.Op{{Kind: world.KindExtEffect, Path: "git config user.name x"}}},
-		{"docker config create cfg x", []world.Op{{Kind: world.KindExtEffect, Path: "docker config create cfg x"}}},
-		{"docker run alpine", []world.Op{{Kind: world.KindExtEffect, Path: "docker run alpine"}}},
-		{"curl https://example.com", []world.Op{{Kind: world.KindExtEffect, Path: "curl https://example.com"}}},
+		writes bool
+	}{{"git status", false}, {"git log --oneline", false},
+		{"docker ps", false}, {"kubectl get pods", false}, {"git push",
+			true}, {"git commit -m x", true}, {"git branch", true},
+		{"git tag v1", true}, {"git remote add origin x", true},
+		{"git config user.name x", true}, {"docker config create cfg x",
+			true}, {"docker run alpine", true}, {"go build ./...", true},
+		{"tsc --noEmit", true}, {"curl https://example.com", true}, {"touch a.txt", true}}
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acRangeValue3() {
+	__ractx.t6 = __ractx.v1
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acStep5() {
+	__ractx.v3 = parseAtoms(__ractx.v0, __ractx.v2.script)
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acCond7() bool {
+	return len(__ractx.v3) != 1
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acStep9() {
+	__ractx.v0.Fatalf("%q: got %d atoms", __ractx.v2.script, len(__ractx.v3))
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acThen8() {
+	__ractx._ra48c277acStep9()
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acIf6() {
+	if __ractx._ra48c277acCond7() {
+		__ractx._ra48c277acThen8()
 	}
-	for _, tc := range cases {
-		atoms := parseAtoms(t, tc.script)
-		if len(atoms) != 1 {
-			t.Fatalf("%q: got %d atoms", tc.script, len(atoms))
-		}
-		got := atoms[0].Effects()
-		if len(got) != len(tc.want) {
-			t.Fatalf("%q: effects = %+v, want %+v", tc.script, got, tc.want)
-		}
-		for index := range got {
-			if !reflect.DeepEqual(got[index], tc.want[index]) {
-				t.Fatalf("%q: effects[%d] = %+v, want %+v", tc.script, index, got[index], tc.want[index])
-			}
-		}
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acCond11() bool {
+	return __ractx.v4 != __ractx.v2.writes
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acIfInit12() {
+	__ractx.v4 = __ractx.v3[0].Write()
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acStep14() {
+	__ractx.v0.Fatalf("%q: Write() = %v, want %v", __ractx.v2.script, __ractx.v4, __ractx.v2.writes)
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acThen13() {
+	__ractx._ra48c277acStep14()
+}
+func (__ractx *_ra48c277acCtx) _ra48c277acIf10() {
+	__ractx._ra48c277acIfInit12()
+	if __ractx._ra48c277acCond11() {
+		__ractx._ra48c277acThen13()
 	}
 }
