@@ -14,11 +14,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const version = 1
 
-var ErrKilled = errors.New("会话已经终止")
+var ErrKilled = errors.New("the session has already been killed")
 
 type Event struct {
 	Seq  int64  `json:"seq"`
@@ -29,6 +30,10 @@ type Event struct {
 
 	ID     string `json:"id,omitempty"`
 	Parent string `json:"parent,omitempty"`
+	UserID string `json:"user_id,omitempty"`
+
+	BaseSeq       int64  `json:"base_seq,omitempty"`
+	RequestDigest string `json:"request_digest,omitempty"`
 
 	Role    string `json:"role,omitempty"`
 	Content string `json:"content,omitempty"`
@@ -56,6 +61,7 @@ type Event struct {
 	ConfigurationRevision int64      `json:"configuration_revision,omitempty"`
 	ConfigurationDigest   string     `json:"config_digest,omitempty"`
 	ContextDigest         string     `json:"context_digest,omitempty"`
+	PrefixDigest          string     `json:"prefix_digest,omitempty"`
 	Operation             *Operation `json:"operation,omitempty"`
 
 	TraceID      string   `json:"trace_id,omitempty"`
@@ -204,6 +210,7 @@ create table if not exists sessions(
   updated_at bigint not null default 0
 );
 create index if not exists sessions_combo on sessions(provider, model, project, updated_at desc);
+create index if not exists sessions_order on sessions(updated_at desc, created_at desc);
 
 create table if not exists events(
   session_id text not null,
@@ -214,10 +221,12 @@ create table if not exists events(
   role text not null default '',
   fs_seq bigint not null default 0,
   fs_group text not null default '',
+  search_text text not null default '',
   payload text not null default '{}',
   primary key (session_id, seq)
 );
 create index if not exists events_by_fs on events(fs_group);
+create unique index if not exists events_id on events(session_id, id) where id <> '';
 
 create table if not exists session_meta(
   session_id text primary key,
@@ -239,9 +248,18 @@ where s.provider = ? and s.model = ? and s.project = ?
 order by s.updated_at desc, s.created_at desc limit 1`
 	sqlInsertSession = `insert into sessions(id, provider, model, project, cwd, created_at, updated_at)
 values(?, ?, ?, ?, ?, ?, ?)`
-	sqlSelectByID = `select ` + sqlSessionColumns + ` ` + sqlSessionFrom + ` where s.id = ?`
-	sqlSelectAll  = `select ` + sqlSessionColumns + ` ` + sqlSessionFrom + ` order by s.created_at, s.id`
-	sqlSelectIDs  = `select id from sessions`
+	sqlSelectByID     = `select ` + sqlSessionColumns + ` ` + sqlSessionFrom + ` where s.id = ?`
+	sqlSelectAll      = `select ` + sqlSessionColumns + ` ` + sqlSessionFrom + ` order by s.created_at, s.id`
+	sqlSelectIDs      = `select id from sessions`
+	sqlSearchSessions = `select ` + sqlSessionColumns + ` ` + sqlSessionFrom + `
+where instr(reassay_fold(s.id), ?) > 0
+   or instr(reassay_fold(s.project), ?) > 0
+   or instr(reassay_fold(s.cwd), ?) > 0
+   or instr(reassay_fold(coalesce(m.parent, '')), ?) > 0
+   or instr(reassay_fold(coalesce(m.root, s.id)), ?) > 0
+   or instr(reassay_fold(coalesce(m.kind, 'root')), ?) > 0
+   or exists(select 1 from events e where e.session_id = s.id and instr(e.search_text, ?) > 0)
+order by s.updated_at desc, s.created_at desc, s.rowid desc limit ?`
 
 	sqlInsertMeta = `insert into session_meta(session_id, parent, root, depth, kind)
 values(?, ?, ?, ?, ?)`
@@ -252,8 +270,8 @@ where m.parent = ? order by s.created_at, s.id`
 	sqlSelectPayloads = `select payload from events where session_id = ? order by seq`
 	sqlSelectNextSeq  = `select coalesce(max(seq), -1) + 1 from events where session_id = ?`
 	sqlCountKill      = `select count(*) from events where session_id = ? and type = 'kill'`
-	sqlInsertEvent    = `insert into events(session_id, seq, time, type, dir, role, fs_seq, fs_group, payload)
-values(?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	sqlInsertEvent    = `insert into events(session_id, seq, time, type, dir, role, fs_seq, fs_group, search_text, payload)
+values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	sqlTouch = `update sessions set updated_at = ? where id = ?`
 
 	sqlLockSession = `select id from sessions where id = ? for update`
@@ -274,14 +292,12 @@ func Queries() []string {
 		sqlSelectCombo, sqlInsertSession, sqlSelectByID, sqlSelectAll, sqlSelectIDs,
 		sqlInsertMeta, sqlSelectParentRoot, sqlSelectChildren,
 		sqlSelectPayloads, sqlSelectNextSeq, sqlCountKill, sqlInsertEvent, sqlTouch, sqlLockSession,
+		sqlSearchSessions,
 	}
 	return append(queries, schemaStatements()...)
 }
 
 func Open(url string) (*Store, error) {
-	if isPostgresURL(url) {
-		return openPostgres(url)
-	}
 	path, err := databasePath(url)
 	if err != nil {
 		return nil, err
@@ -309,6 +325,10 @@ func prepareStore(db *sql.DB, rebind func(string) string, lock string) (*Store, 
 			return nil, err
 		}
 	}
+	if err := ensureSearchText(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{db: db, rebind: rebind, lock: lock}, nil
 }
 
@@ -320,7 +340,7 @@ func databasePath(url string) (string, error) {
 	}
 	lower := strings.ToLower(url)
 	if strings.HasPrefix(lower, "sqlite:") || strings.Contains(url, "://") {
-		return "", fmt.Errorf("不认识的库地址：%s（只接受文件路径）", url)
+		return "", fmt.Errorf("unrecognized database URL: %s (only file paths are accepted)", url)
 	}
 	return url, nil
 }
@@ -423,10 +443,10 @@ func (s *Store) tryInsertSession(
 
 func validateSession(provider, model string) error {
 	if strings.TrimSpace(provider) == "" {
-		return errors.New("provider 不能为空")
+		return errors.New("provider must not be empty")
 	}
 	if strings.TrimSpace(model) == "" {
-		return errors.New("model 不能为空")
+		return errors.New("model must not be empty")
 	}
 	return nil
 }
@@ -436,10 +456,10 @@ func (s *Store) CreateChild(cwd, provider, model, parent string, depth int) (*Se
 		return nil, err
 	}
 	if strings.TrimSpace(parent) == "" {
-		return nil, errors.New("parent 不能为空")
+		return nil, errors.New("parent must not be empty")
 	}
 	if depth < 0 {
-		return nil, errors.New("depth 不能为负")
+		return nil, errors.New("depth must not be negative")
 	}
 	meta := sessionMeta{parent: parent, depth: depth, kind: "subagent"}
 	prepare := func(ctx context.Context, tx *sql.Tx) error {
@@ -447,7 +467,7 @@ func (s *Store) CreateChild(cwd, provider, model, parent string, depth int) (*Se
 			var locked string
 			if err := tx.QueryRowContext(ctx, s.q(s.lock), parent).Scan(&locked); err != nil {
 				if err == sql.ErrNoRows {
-					return fmt.Errorf("没有名为 %s 的会话", parent)
+					return fmt.Errorf("no session named %s", parent)
 				}
 				return err
 			}
@@ -455,7 +475,7 @@ func (s *Store) CreateChild(cwd, provider, model, parent string, depth int) (*Se
 		var root string
 		if err := tx.QueryRowContext(ctx, s.q(sqlSelectParentRoot), parent).Scan(&root); err != nil {
 			if err == sql.ErrNoRows {
-				return fmt.Errorf("没有名为 %s 的会话", parent)
+				return fmt.Errorf("no session named %s", parent)
 			}
 			return err
 		}
@@ -525,7 +545,7 @@ func (s *Store) Load(id string) (*Session, error) {
 	row := s.db.QueryRow(s.q(sqlSelectByID), id)
 	session, err := scanSession(s, row)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("没有名为 %s 的会话", id)
+		return nil, fmt.Errorf("no session named %s", id)
 	}
 	if err != nil {
 		return nil, err
@@ -558,6 +578,44 @@ func (s *Store) List() ([]*Session, error) {
 		if err := s.loadEvents(session); err != nil {
 			return nil, err
 		}
+	}
+	return out, nil
+}
+
+func (s *Store) Search(query string, limit int) ([]*Session, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, errors.New("search query must not be empty")
+	}
+	if utf8.RuneCountInString(query) > 256 {
+		return nil, errors.New("search query must not exceed 256 characters")
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	folded := foldText(query)
+	rows, err := s.db.Query(s.q(sqlSearchSessions), folded, folded, folded, folded, folded, folded, folded, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []*Session
+	for rows.Next() {
+		session, err := scanSession(s, rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, session)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.loadManyEvents(out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -618,7 +676,7 @@ func (s *Store) Append(session *Session, events ...Event) error {
 		if _, err := tx.ExecContext(ctx, s.q(sqlInsertEvent),
 			session.ID(), prepared[i].Seq, prepared[i].Time, prepared[i].Type,
 			prepared[i].Dir, prepared[i].Role, prepared[i].FsSeq, prepared[i].FsGroup,
-			string(payload)); err != nil {
+			searchText(payload), string(payload)); err != nil {
 			return err
 		}
 	}
@@ -627,7 +685,7 @@ func (s *Store) Append(session *Session, events ...Event) error {
 		return err
 	}
 	if n, err := result.RowsAffected(); err == nil && n == 0 {
-		return fmt.Errorf("没有名为 %s 的会话", session.ID())
+		return fmt.Errorf("no session named %s", session.ID())
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -663,9 +721,39 @@ func (s *Store) loadEvents(session *Session) error {
 		}
 		var ev Event
 		if err := json.Unmarshal([]byte(payload), &ev); err != nil {
-			return fmt.Errorf("会话 %s 的事件不是合法 JSON：%w", session.ID(), err)
+			return fmt.Errorf("events for session %s are not valid JSON: %w", session.ID(), err)
 		}
 		session.Events = append(session.Events, ev)
+	}
+	return rows.Err()
+}
+
+func (s *Store) loadManyEvents(sessions []*Session) error {
+	if len(sessions) == 0 {
+		return nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(sessions)), ",")
+	args := make([]any, 0, len(sessions))
+	byID := make(map[string]*Session, len(sessions))
+	for _, session := range sessions {
+		args = append(args, session.ID())
+		byID[session.ID()] = session
+	}
+	rows, err := s.db.Query(`select session_id, payload from events where session_id in (`+placeholders+`) order by session_id, seq`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, payload string
+		if err := rows.Scan(&id, &payload); err != nil {
+			return err
+		}
+		var event Event
+		if err := json.Unmarshal([]byte(payload), &event); err != nil {
+			return fmt.Errorf("events for session %s are not valid JSON: %w", id, err)
+		}
+		byID[id].Events = append(byID[id].Events, event)
 	}
 	return rows.Err()
 }
@@ -695,7 +783,7 @@ func (s *Store) nextID() (string, error) {
 
 func (s *Session) Append(events ...Event) error {
 	if s.store == nil {
-		return fmt.Errorf("会话没有库")
+		return fmt.Errorf("the session has no store")
 	}
 	return s.store.Append(s, events...)
 }

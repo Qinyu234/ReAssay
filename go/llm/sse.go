@@ -16,11 +16,8 @@ func readSSE(r io.Reader, fn func(sseEvent) error) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	sc.Split(scanSSELines)
-
-	var (
-		event string
-		data  []string
-	)
+	var event string
+	var data []string
 	flush := func() error {
 		if event == "" && len(data) == 0 {
 			return nil
@@ -29,7 +26,6 @@ func readSSE(r io.Reader, fn func(sseEvent) error) error {
 		event, data = "", nil
 		return fn(ev)
 	}
-
 	for sc.Scan() {
 		line := sc.Text()
 		if line == "" {
@@ -54,21 +50,4 @@ func readSSE(r io.Reader, fn func(sseEvent) error) error {
 		return err
 	}
 	return flush()
-}
-
-func scanSSELines(data []byte, atEOF bool) (advance int, token []byte, err error) {
-	if i := bytes.IndexAny(data, "\r\n"); i >= 0 {
-		if data[i] == '\r' && i+1 == len(data) && !atEOF {
-			return 0, nil, nil
-		}
-		next := i + 1
-		if data[i] == '\r' && i+1 < len(data) && data[i+1] == '\n' {
-			next = i + 2
-		}
-		return next, data[:i], nil
-	}
-	if atEOF && len(data) > 0 {
-		return len(data), data, nil
-	}
-	return 0, nil, nil
 }

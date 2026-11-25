@@ -15,7 +15,7 @@ func TestRunRecordsCallID(t *testing.T) {
 		t.Fatalf("tail: ok=%v err=%v", ok, err)
 	}
 	if tail.Call != "c1" {
-		t.Fatalf("链尾 call = %q, want c1", tail.Call)
+		t.Fatalf("chain tail call = %q, want c1", tail.Call)
 	}
 }
 
@@ -29,6 +29,6 @@ func TestWriteRecordsCallID(t *testing.T) {
 		t.Fatalf("tail: ok=%v err=%v", ok, err)
 	}
 	if tail.Call != "c2" {
-		t.Fatalf("链尾 call = %q, want c2", tail.Call)
+		t.Fatalf("chain tail call = %q, want c2", tail.Call)
 	}
 }

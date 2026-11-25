@@ -11,31 +11,31 @@ import (
 
 func TestAsideTodo(t *testing.T) {
 	ev := store.Event{Type: "todo", Dir: "in", Items: []store.TodoItem{
-		{Content: "写 main.go", Status: "pending"},
-		{Content: "跑测试", Status: "in_progress"},
+		{Content: "write main.go", Status: "pending"},
+		{Content: "run tests", Status: "in_progress"},
 	}}
 	got, ok := aside(ev, "←")
 	if !ok {
-		t.Fatal("todo 应当被认成旁注")
+		t.Fatal("todo should be treated as an aside")
 	}
-	want := "← todo:\n    ☐ 写 main.go\n    ▸ 跑测试\n"
+	want := "← todo:\n    ☐ write main.go\n    ▸ run tests\n"
 	if got != want {
 		t.Fatalf("aside(todo) = %q, want %q", got, want)
 	}
 }
 
 func TestAsideNotice(t *testing.T) {
-	ev := store.Event{Type: "notice", Dir: "out", Content: "世界在会话之后被回退过（链尾 #5 是一次撤销）；不要假定上次改动还在。"}
+	ev := store.Event{Type: "notice", Dir: "out", Content: "the world was rolled back after this session (chain tail #5 is an undo); do not assume the previous change is still there."}
 	got, ok := aside(ev, "→")
 	if !ok {
-		t.Fatal("notice 应当被认成旁注")
+		t.Fatal("notice should be treated as an aside")
 	}
-	want := "→ notice: 世界在会话之后被回退过（链尾 #5 是一次撤销）；不要假定上次改动还在。\n"
+	want := "→ notice: the world was rolled back after this session (chain tail #5 is an undo); do not assume the previous change is still there.\n"
 	if got != want {
 		t.Fatalf("aside(notice) = %q, want %q", got, want)
 	}
-	if _, ok := aside(store.Event{Type: "message", Role: "user", Content: "问"}, "→"); ok {
-		t.Fatal("普通消息不该被当成旁注")
+	if _, ok := aside(store.Event{Type: "message", Role: "user", Content: "question"}, "→"); ok {
+		t.Fatal("an ordinary message must not be treated as an aside")
 	}
 }
 
@@ -46,8 +46,8 @@ func TestWriteJSONL(t *testing.T) {
 			Provider: "p", Model: "m", CreatedAt: 1,
 		},
 		Events: []store.Event{
-			{Seq: 0, Type: "message", Time: 2, Dir: "out", Role: "user", Content: "问"},
-			{Seq: 1, Type: "todo", Time: 3, Dir: "in", Items: []store.TodoItem{{Content: "写", Status: "pending"}}},
+			{Seq: 0, Type: "message", Time: 2, Dir: "out", Role: "user", Content: "question"},
+			{Seq: 1, Type: "todo", Time: 3, Dir: "in", Items: []store.TodoItem{{Content: "write", Status: "pending"}}},
 		},
 	}
 	var buf bytes.Buffer
@@ -56,28 +56,28 @@ func TestWriteJSONL(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
 	if len(lines) != 3 {
-		t.Fatalf("导出 %d 行，want 3：%q", len(lines), buf.String())
+		t.Fatalf("exported %d lines, want 3: %q", len(lines), buf.String())
 	}
 	var header store.Header
 	if err := json.Unmarshal([]byte(lines[0]), &header); err != nil {
 		t.Fatal(err)
 	}
 	if header.Type != "session" || header.ID != "s1" {
-		t.Fatalf("第一行不是会话头：%+v", header)
+		t.Fatalf("first line is not a session header: %+v", header)
 	}
 	var ev store.Event
 	if err := json.Unmarshal([]byte(lines[1]), &ev); err != nil {
 		t.Fatal(err)
 	}
-	if ev.Seq != 0 || ev.Content != "问" {
-		t.Fatalf("事件行不对：%+v", ev)
+	if ev.Seq != 0 || ev.Content != "question" {
+		t.Fatalf("event line is wrong: %+v", ev)
 	}
 }
 
 func TestSummarizeIgnoresAsides(t *testing.T) {
 	session := &store.Session{Events: []store.Event{
-		{Type: "todo", Items: []store.TodoItem{{Content: "写", Status: "pending"}}},
-		{Type: "notice", Content: "世界被回退过"},
+		{Type: "todo", Items: []store.TodoItem{{Content: "write", Status: "pending"}}},
+		{Type: "notice", Content: "the world was rolled back"},
 		{Type: "message", Role: "assistant", Input: 10, Cached: 2, Output: 5},
 	}}
 	summary := store.Summarize(session)
@@ -86,10 +86,10 @@ func TestSummarizeIgnoresAsides(t *testing.T) {
 	}
 
 	bare := store.Summarize(&store.Session{Events: []store.Event{
-		{Type: "todo", Items: []store.TodoItem{{Content: "写", Status: "pending"}}},
-		{Type: "notice", Content: "旁注"},
+		{Type: "todo", Items: []store.TodoItem{{Content: "write", Status: "pending"}}},
+		{Type: "notice", Content: "aside"},
 	}})
 	if bare.Turns != 0 || bare.Input != 0 || bare.Output != 0 {
-		t.Fatalf("只有旁注也被算进了统计：%+v", bare)
+		t.Fatalf("asides only, yet they were counted in the summary: %+v", bare)
 	}
 }

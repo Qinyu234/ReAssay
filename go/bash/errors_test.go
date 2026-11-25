@@ -22,25 +22,25 @@ func TestReplaceHostRootBackslash(t *testing.T) {
 		noRaw bool
 	}{
 		{
-			name:  "编译错误",
+			name:  "compile error",
 			text:  `C:\Users\x\proj\a.go:3:1: undefined: y`,
 			want:  "/alice/proj/a.go:3:1: undefined: y",
 			noRaw: true,
 		},
 		{
-			name:  "深层路径",
+			name:  "deep path",
 			text:  `C:\Users\x\proj\src\main.go:10:2: undefined: z`,
 			want:  "/alice/proj/src/main.go:10:2: undefined: z",
 			noRaw: true,
 		},
 		{
-			name:  "引号里（python traceback）",
+			name:  "inside quotes (python traceback)",
 			text:  `File "C:\Users\x\proj\app.py", line 3, in <module>`,
 			want:  `File "/alice/proj/app.py", line 3, in <module>`,
 			noRaw: true,
 		},
 		{
-			name:  "括号里",
+			name:  "inside parentheses",
 			text:  `(C:\Users\x\proj)`,
 			want:  "(/alice/proj)",
 			noRaw: true,
@@ -52,25 +52,25 @@ func TestReplaceHostRootBackslash(t *testing.T) {
 			noRaw: true,
 		},
 		{
-			name:  "大小写不同（Windows 路径）",
+			name:  "different case (Windows path)",
 			text:  `c:\USERS\X\Proj\a.go:3:1`,
 			want:  "/alice/proj/a.go:3:1",
 			noRaw: true,
 		},
 		{
-			name:  "出现两次",
+			name:  "appears twice",
 			text:  `C:\Users\x\proj\a.go: C:\Users\x\proj\b.go`,
 			want:  "/alice/proj/a.go: /alice/proj/b.go",
 			noRaw: true,
 		},
 		{
-			name:  "JSON 转义写法",
+			name:  "JSON-escaped form",
 			text:  `{"file":"C:\\Users\\x\\proj\\a.go"}`,
 			want:  `{"file":"/alice/proj/a.go"}`,
 			noRaw: true,
 		},
 		{
-			name:  "裸根（cmd /c cd）",
+			name:  "bare root (cmd /c cd)",
 			text:  `C:\Users\x\proj`,
 			want:  "/alice/proj",
 			noRaw: true,
@@ -80,10 +80,10 @@ func TestReplaceHostRootBackslash(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			out := replaceHostRoot(test.text, root, virtual)
 			if out != test.want {
-				t.Fatalf("replaceHostRoot(%q) = %q，想要 %q", test.text, out, test.want)
+				t.Fatalf("replaceHostRoot(%q) = %q, want %q", test.text, out, test.want)
 			}
 			if test.noRaw && strings.Contains(strings.ToLower(out), strings.ToLower(root)) {
-				t.Fatalf("输出里还留着宿主根 %q：%q", root, out)
+				t.Fatalf("output still contains host root %q: %q", root, out)
 			}
 		})
 	}
@@ -98,21 +98,21 @@ func TestReplaceHostRootSlash(t *testing.T) {
 	want := "/alice/proj/a.go:3:1: undefined: y"
 	out := replaceHostRoot(text, root, virtual)
 	if out != want {
-		t.Fatalf("replaceHostRoot(%q) = %q，想要 %q", text, out, want)
+		t.Fatalf("replaceHostRoot(%q) = %q, want %q", text, out, want)
 	}
 	if strings.Contains(strings.ToLower(out), strings.ToLower(root)) {
-		t.Fatalf("输出里还留着宿主根 %q：%q", root, out)
+		t.Fatalf("output still contains host root %q: %q", root, out)
 	}
 }
 
 func TestReplaceHostRootBothSeparators(t *testing.T) {
 	const virtual = "/alice/proj"
 	root := `C:\Users\x\proj`
-	text := root + `\a.go 与 C:/Users/x/proj/b.go`
-	want := "/alice/proj/a.go 与 /alice/proj/b.go"
+	text := root + `\a.go and C:/Users/x/proj/b.go`
+	want := "/alice/proj/a.go and /alice/proj/b.go"
 	out := replaceHostRoot(text, root, virtual)
 	if out != want {
-		t.Fatalf("replaceHostRoot = %q，想要 %q", out, want)
+		t.Fatalf("replaceHostRoot = %q, want %q", out, want)
 	}
 }
 
@@ -123,19 +123,19 @@ func TestReplaceHostRootLeavesOtherTextAlone(t *testing.T) {
 		"hello world\n",
 		`C:\other\path\a.go:1:1: nope`,
 		`a\b\c and /a/b/c`,
-		"多字节：世界根之外的内容 🙂\n",
+		"multibyte: content outside the world root 🙂\n",
 		`C:\Users\x\project-other\a.go`,
 	}
 	for _, text := range texts {
 		out := replaceHostRoot(text, root, "/alice/proj")
 		if text == `C:\Users\x\project-other\a.go` {
 			if strings.Contains(out, root) {
-				t.Fatalf("前缀命中的文本仍留着宿主根：%q", out)
+				t.Fatalf("text matched by prefix still contains the host root: %q", out)
 			}
 			continue
 		}
 		if out != text {
-			t.Fatalf("无关文本被改了：%q -> %q", text, out)
+			t.Fatalf("unrelated text was modified: %q -> %q", text, out)
 		}
 	}
 }
@@ -150,31 +150,31 @@ func TestHideHostRootTextUsesWorldRootAndMount(t *testing.T) {
 		text := w.Root() + separator + "a.go:3:1: undefined: y"
 		out := HideHostRootText(w, mount, text)
 		if strings.Contains(out, w.Root()) {
-			t.Fatalf("输出里还留着宿主根 %q：%q", w.Root(), out)
+			t.Fatalf("output still contains host root %q: %q", w.Root(), out)
 		}
 		if !strings.Contains(out, mount.Path()+"/a.go") {
-			t.Fatalf("输出里没有虚拟路径 %q：%q", mount.Path()+"/a.go", out)
+			t.Fatalf("output does not contain virtual path %q: %q", mount.Path()+"/a.go", out)
 		}
 	}
 
 	upper := strings.ToUpper(w.Root())
 	out := HideHostRootText(w, mount, upper+`\a.go`)
 	if strings.Contains(out, upper) {
-		t.Fatalf("大写写法没有被换掉：%q", out)
+		t.Fatalf("uppercase form was not replaced: %q", out)
 	}
 	if !strings.Contains(out, mount.Path()+"/a.go") {
-		t.Fatalf("大写写法没有换成虚拟路径：%q", out)
+		t.Fatalf("uppercase form was not replaced with a virtual path: %q", out)
 	}
 
 	plain := "nothing to hide here\n"
 	if got := HideHostRootText(w, mount, plain); got != plain {
-		t.Fatalf("无关文本被改了：%q -> %q", plain, got)
+		t.Fatalf("unrelated text was modified: %q -> %q", plain, got)
 	}
 	if got := HideHostRootText(nil, mount, plain); got != plain {
-		t.Fatalf("w 为 nil 时不该动文本：%q", got)
+		t.Fatalf("text must not change when w is nil: %q", got)
 	}
 	if got := HideHostRootText(w, Mount{}, plain); got != plain {
-		t.Fatalf("挂载点非法时不该动文本：%q", got)
+		t.Fatalf("text must not change when the mount is invalid: %q", got)
 	}
 }
 
@@ -185,25 +185,25 @@ func TestExternalOutputHidesHostRoot(t *testing.T) {
 	}
 	args := cwdCommand()
 	if len(args) == 0 {
-		t.Skip("这个环境没有能打印 cwd 的外部程序（cmd/pwd）")
+		t.Skip("this environment has no external program that prints cwd (cmd/pwd)")
 	}
 	stubFingerprints(t, "SAME")
 
 	text, exit, pairs, err := runExternal(context.Background(), w, "", testMount(), args, nil)
 	if err != nil {
-		t.Skipf("跑不了 %v：%v（%s）", args, err, text)
+		t.Skipf("cannot run %v: %v (%s)", args, err, text)
 	}
 	if exit != 0 {
-		t.Skipf("%v 退出码 %d：%s", args, exit, text)
+		t.Skipf("%v exited with code %d: %s", args, exit, text)
 	}
 	if len(pairs) != 0 {
-		t.Fatalf("打印 cwd 不该改世界，却产出了 %d 条指令对", len(pairs))
+		t.Fatalf("printing cwd must not change the world, but produced %d instruction pairs", len(pairs))
 	}
 	if strings.Contains(text, w.Root()) {
-		t.Fatalf("外部程序输出泄漏了宿主根 %q：%q", w.Root(), text)
+		t.Fatalf("external program output leaked the host root %q: %q", w.Root(), text)
 	}
 	if !strings.Contains(text, testMount().Path()) {
-		t.Skipf("环境打印的 cwd 不是世界根的同一写法，无法验证替换：%q", text)
+		t.Skipf("the cwd printed by this environment is not the same form as the world root; cannot verify replacement: %q", text)
 	}
 }
 

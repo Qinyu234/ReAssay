@@ -13,7 +13,6 @@ import (
 	"reassay/configuration"
 	"reassay/llm"
 	"reassay/modelserver"
-	"reassay/setup"
 )
 
 func openConfigurations(t *testing.T) (string, *configuration.Store) {
@@ -21,7 +20,7 @@ func openConfigurations(t *testing.T) (string, *configuration.Store) {
 	path := filepath.Join(t.TempDir(), "configurations.json")
 	store, err := configuration.Open(path)
 	if err != nil {
-		t.Fatalf("开配置库：%v", err)
+		t.Fatalf("open config store: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	return path, store
@@ -29,13 +28,13 @@ func openConfigurations(t *testing.T) (string, *configuration.Store) {
 
 func createConfiguration(t *testing.T, store *configuration.Store, revision configuration.Revision) (string, configuration.Revision, string) {
 	t.Helper()
-	created, published, err := store.Create("测试配置", revision)
+	created, published, err := store.Create("test configuration", revision)
 	if err != nil {
-		t.Fatalf("建配置：%v", err)
+		t.Fatalf("create configuration: %v", err)
 	}
 	digest, err := configuration.Digest(published)
 	if err != nil {
-		t.Fatalf("算摘要：%v", err)
+		t.Fatalf("compute digest: %v", err)
 	}
 	return created.ID, published, digest
 }
@@ -53,7 +52,7 @@ func newBindingServer(t *testing.T, vendor *fakeVendor, configurationsPath strin
 		Seats: 2,
 	})
 	if err != nil {
-		t.Fatalf("起 modelserver：%v", err)
+		t.Fatalf("start modelserver: %v", err)
 	}
 	t.Cleanup(func() { _ = server.Close() })
 	front := httptest.NewServer(server.Handler())
@@ -65,11 +64,11 @@ func postJSON(t *testing.T, front *httptest.Server, token, path string, payload 
 	t.Helper()
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		t.Fatalf("编请求：%v", err)
+		t.Fatalf("encode request: %v", err)
 	}
 	request, err := http.NewRequest(http.MethodPost, front.URL+path, strings.NewReader(string(raw)))
 	if err != nil {
-		t.Fatalf("拼请求：%v", err)
+		t.Fatalf("build request: %v", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	if token != "" {
@@ -77,12 +76,12 @@ func postJSON(t *testing.T, front *httptest.Server, token, path string, payload 
 	}
 	response, err := front.Client().Do(request)
 	if err != nil {
-		t.Fatalf("发请求：%v", err)
+		t.Fatalf("send request: %v", err)
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
-		t.Fatalf("读回应：%v", err)
+		t.Fatalf("read response: %v", err)
 	}
 	return response, body
 }
@@ -107,74 +106,74 @@ func TestConfigurationBindingFillsAndEchoes(t *testing.T) {
 		"id":             "req-binding-1",
 		"configuration":  map[string]any{"id": id, "revision": revision.Revision, "digest": digest},
 		"context_digest": contextDigest,
-		"messages":       []any{map[string]any{"role": "user", "text": "你好"}},
+		"messages":       []any{map[string]any{"role": "user", "text": "hello"}},
 		"tools":          []any{toolPayload("bash")},
 	}
 	response, raw := postJSON(t, front, server.Token(), "/v1/chat", body)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d: %s", response.StatusCode, raw)
 	}
 	var got modelserver.ChatResponse
 	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("回应读不出来：%v（%s）", err, raw)
+		t.Fatalf("cannot decode the response: %v (%s)", err, raw)
 	}
 	if got.Configuration == nil {
-		t.Fatalf("回应没带 configuration：%s", raw)
+		t.Fatalf("the response did not include configuration: %s", raw)
 	}
 	if got.Configuration.ID != id || got.Configuration.Revision != revision.Revision || got.Configuration.Digest != digest {
-		t.Fatalf("回显的 configuration = %+v，期望 id=%s rev=%d digest=%s", got.Configuration, id, revision.Revision, digest)
+		t.Fatalf("echoed configuration = %+v, want id=%s rev=%d digest=%s", got.Configuration, id, revision.Revision, digest)
 	}
 	if got.ContextDigest != contextDigest {
-		t.Fatalf("回显的 context_digest = %q", got.ContextDigest)
+		t.Fatalf("echoed context_digest = %q", got.ContextDigest)
 	}
 
 	call := vendor.last()
 	if call.model != "config-model" {
-		t.Fatalf("厂商收到的 model = %q，期望配置里的 config-model", call.model)
+		t.Fatalf("vendor received model = %q, want config-model from the configuration", call.model)
 	}
 	if call.maxTokens != 321 {
-		t.Fatalf("厂商收到的 max_tokens = %d，期望 321", call.maxTokens)
+		t.Fatalf("vendor received max_tokens = %d, want 321", call.maxTokens)
 	}
 	if call.temperature == nil || *call.temperature != 0.7 {
-		t.Fatalf("厂商收到的 temperature = %v，期望 0.7", call.temperature)
+		t.Fatalf("vendor received temperature = %v, want 0.7", call.temperature)
 	}
 	if len(call.tools) != 1 || call.tools[0] != "bash" {
-		t.Fatalf("厂商收到的工具 = %v，期望 [bash]", call.tools)
+		t.Fatalf("vendor received tools = %v, want [bash]", call.tools)
 	}
 
 	response, raw = postJSON(t, front, server.Token(), "/v1/chat", body)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("回放状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("replay status code %d: %s", response.StatusCode, raw)
 	}
 	var replay modelserver.ChatResponse
 	if err := json.Unmarshal(raw, &replay); err != nil {
-		t.Fatalf("回放读不出来：%v", err)
+		t.Fatalf("cannot decode the replay: %v", err)
 	}
 	if !replay.Replayed {
-		t.Fatal("同一请求第二次应该标成回放")
+		t.Fatal("the second identical request should be marked as a replay")
 	}
 	if replay.Configuration == nil || replay.Configuration.ID != id ||
 		replay.Configuration.Revision != revision.Revision || replay.Configuration.Digest != digest {
-		t.Fatalf("回放丢了 configuration：%+v", replay.Configuration)
+		t.Fatalf("the replay lost configuration: %+v", replay.Configuration)
 	}
 	if replay.ContextDigest != contextDigest {
-		t.Fatalf("回放丢了 context_digest：%q", replay.ContextDigest)
+		t.Fatalf("the replay lost context_digest: %q", replay.ContextDigest)
 	}
 	if vendor.last().hits != 1 {
-		t.Fatalf("回放不该再打厂商：hits=%d", vendor.last().hits)
+		t.Fatalf("a replay should not hit the vendor again: hits=%d", vendor.last().hits)
 	}
 
 	usage, err := os.ReadFile(filepath.Join(server.Root(), "usage.jsonl"))
 	if err != nil {
-		t.Fatalf("读账本：%v", err)
+		t.Fatalf("read ledger: %v", err)
 	}
 	var entry modelserver.UsageLine
 	if err := json.Unmarshal([]byte(strings.TrimSpace(string(usage))), &entry); err != nil {
-		t.Fatalf("账本行读不出来：%v", err)
+		t.Fatalf("cannot decode the ledger entry: %v", err)
 	}
 	if entry.Configuration != id || entry.ConfigurationRevision != revision.Revision ||
 		entry.ConfigurationDigest != digest || entry.ContextDigest != contextDigest {
-		t.Fatalf("账本没写配置绑定：%+v", entry)
+		t.Fatalf("the ledger did not record the configuration binding: %+v", entry)
 	}
 }
 
@@ -187,14 +186,14 @@ func TestConfigurationBindingErrors(t *testing.T) {
 		body := map[string]any{
 			"id":            "req-digest-mismatch",
 			"configuration": map[string]any{"id": id, "revision": revision.Revision, "digest": strings.Repeat("0", 64)},
-			"messages":      []any{map[string]any{"role": "user", "text": "你好"}},
+			"messages":      []any{map[string]any{"role": "user", "text": "hello"}},
 		}
 		response, raw := postJSON(t, front, server.Token(), "/v1/chat", body)
 		if response.StatusCode != http.StatusConflict {
-			t.Fatalf("状态码 %d，期望 409：%s", response.StatusCode, raw)
+			t.Fatalf("status code %d, want 409: %s", response.StatusCode, raw)
 		}
 		if vendor.last().hits != 0 {
-			t.Fatal("摘要不符的请求不该打到厂商")
+			t.Fatal("requests with a mismatched digest should not reach the vendor")
 		}
 	})
 
@@ -205,11 +204,11 @@ func TestConfigurationBindingErrors(t *testing.T) {
 		body := map[string]any{
 			"id":            "req-missing-config",
 			"configuration": map[string]any{"id": "configuration_missing", "revision": 0},
-			"messages":      []any{map[string]any{"role": "user", "text": "你好"}},
+			"messages":      []any{map[string]any{"role": "user", "text": "hello"}},
 		}
 		response, raw := postJSON(t, front, server.Token(), "/v1/chat", body)
 		if response.StatusCode != http.StatusNotFound {
-			t.Fatalf("状态码 %d，期望 404：%s", response.StatusCode, raw)
+			t.Fatalf("status code %d, want 404: %s", response.StatusCode, raw)
 		}
 	})
 
@@ -225,18 +224,18 @@ func TestConfigurationBindingErrors(t *testing.T) {
 			body := map[string]any{
 				"id":            modelserver.NewRequestID(),
 				"configuration": map[string]any{"id": id, "revision": revision.Revision, "digest": digest},
-				"messages":      []any{map[string]any{"role": "user", "text": "你好"}},
+				"messages":      []any{map[string]any{"role": "user", "text": "hello"}},
 			}
 			for key, value := range extra {
 				body[key] = value
 			}
 			response, raw := postJSON(t, front, server.Token(), "/v1/chat", body)
 			if response.StatusCode != http.StatusConflict {
-				t.Fatalf("请求 %v：状态码 %d，期望 409：%s", extra, response.StatusCode, raw)
+				t.Fatalf("request %v: status code %d, want 409: %s", extra, response.StatusCode, raw)
 			}
 		}
 		if vendor.last().hits != 0 {
-			t.Fatal("provider/model 不符的请求不该打到厂商")
+			t.Fatal("requests with a mismatched provider/model should not reach the vendor")
 		}
 	})
 
@@ -250,15 +249,15 @@ func TestConfigurationBindingErrors(t *testing.T) {
 				"provider":       vendor.URL(),
 				"model":          "fake-1",
 				"context_digest": digest,
-				"messages":       []any{map[string]any{"role": "user", "text": "你好"}},
+				"messages":       []any{map[string]any{"role": "user", "text": "hello"}},
 			}
 			response, raw := postJSON(t, front, server.Token(), "/v1/chat", body)
 			if response.StatusCode != http.StatusBadRequest {
-				t.Fatalf("context_digest %q：状态码 %d，期望 400：%s", digest, response.StatusCode, raw)
+				t.Fatalf("context_digest %q: status code %d, want 400: %s", digest, response.StatusCode, raw)
 			}
 		}
 		if vendor.last().hits != 0 {
-			t.Fatal("坏 context_digest 不该打到厂商")
+			t.Fatal("a bad context_digest should not reach the vendor")
 		}
 	})
 }
@@ -292,7 +291,7 @@ func TestCatalogFiltersToolsInRequestOrder(t *testing.T) {
 	}
 	response, raw := postJSON(t, front, server.Token(), "/v1/catalog", body)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d: %s", response.StatusCode, raw)
 	}
 	var got struct {
 		Configuration *modelserver.ConfigurationBinding `json:"configuration"`
@@ -300,11 +299,11 @@ func TestCatalogFiltersToolsInRequestOrder(t *testing.T) {
 		Unavailable   []string                          `json:"unavailable"`
 	}
 	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("目录回应读不出来：%v（%s）", err, raw)
+		t.Fatalf("cannot decode the catalog response: %v (%s)", err, raw)
 	}
 	if got.Configuration == nil || got.Configuration.ID != id ||
 		got.Configuration.Revision != revision.Revision || got.Configuration.Digest != digest {
-		t.Fatalf("目录回显的 configuration = %+v", got.Configuration)
+		t.Fatalf("the catalog response echoed configuration = %+v", got.Configuration)
 	}
 	names := make([]string, 0, len(got.Tools))
 	for _, tool := range got.Tools {
@@ -312,10 +311,10 @@ func TestCatalogFiltersToolsInRequestOrder(t *testing.T) {
 	}
 	expected := []string{"bash", "write", "read"}
 	if strings.Join(names, ",") != strings.Join(expected, ",") {
-		t.Fatalf("目录工具 = %v，期望 %v（按请求顺序，且只保留 kind=tool 的组件）", names, expected)
+		t.Fatalf("catalog tools = %v, want %v (in request order, keeping only components with kind=tool)", names, expected)
 	}
 	if strings.Join(got.Unavailable, ",") != "alpha,grep,zeta" {
-		t.Fatalf("unavailable = %v，期望按字典序 [alpha grep zeta]", got.Unavailable)
+		t.Fatalf("unavailable = %v, want sorted order [alpha grep zeta]", got.Unavailable)
 	}
 }
 
@@ -330,33 +329,33 @@ func TestCatalogWithoutToolComponentsIsEmpty(t *testing.T) {
 	}
 	response, raw := postJSON(t, front, server.Token(), "/v1/catalog", body)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d: %s", response.StatusCode, raw)
 	}
 	var got struct {
 		Tools       []modelserver.Tool `json:"tools"`
 		Unavailable []string           `json:"unavailable"`
 	}
 	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("目录回应读不出来：%v", err)
+		t.Fatalf("cannot decode the catalog response: %v", err)
 	}
 	if got.Tools == nil || len(got.Tools) != 0 {
-		t.Fatalf("没有工具组件时目录应为空数组，得到 %v", got.Tools)
+		t.Fatalf("the catalog should be an empty array when there are no tool components, got %v", got.Tools)
 	}
 	if got.Unavailable == nil || len(got.Unavailable) != 0 {
-		t.Fatalf("没有工具组件时 unavailable 应为空数组，得到 %v", got.Unavailable)
+		t.Fatalf("unavailable should be an empty array when there are no tool components, got %v", got.Unavailable)
 	}
 
 	response, raw = postJSON(t, front, server.Token(), "/v1/chat", map[string]any{
 		"id":            modelserver.NewRequestID(),
 		"configuration": map[string]any{"id": id, "revision": revision.Revision, "digest": digest},
-		"messages":      []any{map[string]any{"role": "user", "text": "你好"}},
+		"messages":      []any{map[string]any{"role": "user", "text": "hello"}},
 		"tools":         []any{toolPayload("bash")},
 	})
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("没有工具组件时聊天状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("chat status code without tool components %d: %s", response.StatusCode, raw)
 	}
 	if tools := vendor.last().tools; len(tools) != 0 {
-		t.Fatalf("没有工具组件时聊天不该带工具，得到 %v", tools)
+		t.Fatalf("chat should not carry tools when there are no tool components, got %v", tools)
 	}
 }
 
@@ -368,10 +367,10 @@ func TestCatalogRequiresConfiguration(t *testing.T) {
 		"tools": []any{toolPayload("bash")},
 	})
 	if response.StatusCode != http.StatusBadRequest {
-		t.Fatalf("状态码 %d，期望 400：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d, want 400: %s", response.StatusCode, raw)
 	}
 	if response, _ := postJSON(t, front, "", "/v1/catalog", map[string]any{}); response.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("不带令牌：状态码 %d，期望 401", response.StatusCode)
+		t.Fatalf("without a token: status code %d, want 401", response.StatusCode)
 	}
 }
 
@@ -387,16 +386,16 @@ func TestChatDropsToolsOutsideConfiguration(t *testing.T) {
 	body := map[string]any{
 		"id":            "req-tool-filter",
 		"configuration": map[string]any{"id": id, "revision": revision.Revision, "digest": digest},
-		"messages":      []any{map[string]any{"role": "user", "text": "你好"}},
+		"messages":      []any{map[string]any{"role": "user", "text": "hello"}},
 		"tools":         []any{toolPayload("bash"), toolPayload("read")},
 	}
 	response, raw := postJSON(t, front, server.Token(), "/v1/chat", body)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d: %s", response.StatusCode, raw)
 	}
 	tools := vendor.last().tools
 	if len(tools) != 1 || tools[0] != "bash" {
-		t.Fatalf("厂商收到的工具 = %v，期望只有配置里的 [bash]", tools)
+		t.Fatalf("vendor received tools = %v, want only [bash] from the configuration", tools)
 	}
 }
 
@@ -412,13 +411,13 @@ func TestConfigurationTemperatureZeroStaysUnspecified(t *testing.T) {
 	response, raw := postJSON(t, front, server.Token(), "/v1/chat", map[string]any{
 		"id":            "req-zero-temperature",
 		"configuration": map[string]any{"id": id, "revision": revision.Revision, "digest": digest},
-		"messages":      []any{map[string]any{"role": "user", "text": "你好"}},
+		"messages":      []any{map[string]any{"role": "user", "text": "hello"}},
 	})
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d: %s", response.StatusCode, raw)
 	}
 	if vendor.last().temperature != nil {
-		t.Fatalf("配置里 temperature=0 时不该当作显式值传给厂商：%v", *vendor.last().temperature)
+		t.Fatalf("temperature=0 in the configuration should not be passed to the vendor as an explicit value: %v", *vendor.last().temperature)
 	}
 }
 
@@ -439,67 +438,25 @@ func TestFailedCallRecordsBindingInUsage(t *testing.T) {
 		"id":             "req-failed-binding",
 		"configuration":  map[string]any{"id": id, "revision": revision.Revision, "digest": digest},
 		"context_digest": contextDigest,
-		"messages":       []any{map[string]any{"role": "user", "text": "你好"}},
+		"messages":       []any{map[string]any{"role": "user", "text": "hello"}},
 	})
 	if response.StatusCode != http.StatusBadGateway {
-		t.Fatalf("状态码 %d，期望 502：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d, want 502: %s", response.StatusCode, raw)
 	}
 	usage, err := os.ReadFile(filepath.Join(server.Root(), "usage.jsonl"))
 	if err != nil {
-		t.Fatalf("读账本：%v", err)
+		t.Fatalf("read ledger: %v", err)
 	}
 	var entry modelserver.UsageLine
 	if err := json.Unmarshal([]byte(strings.TrimSpace(string(usage))), &entry); err != nil {
-		t.Fatalf("账本行读不出来：%v", err)
+		t.Fatalf("cannot decode the ledger entry: %v", err)
 	}
 	if entry.Error == "" {
-		t.Fatal("失败行没写错误")
+		t.Fatal("the failure row did not record an error")
 	}
 	if entry.Configuration != id || entry.ConfigurationRevision != revision.Revision ||
 		entry.ConfigurationDigest != digest || entry.ContextDigest != contextDigest {
-		t.Fatalf("失败行没写配置绑定：%+v", entry)
-	}
-}
-
-func TestSetupDirectoryProvidesBYOKKey(t *testing.T) {
-	vendor := newFakeVendor(t)
-	setupDir := t.TempDir()
-	setupStore, err := setup.Open(setupDir)
-	if err != nil {
-		t.Fatalf("开 setup：%v", err)
-	}
-	if _, err := setupStore.Register(setup.Profile{Workspace: t.TempDir()}); err != nil {
-		t.Fatalf("注册：%v", err)
-	}
-	if _, err := setupStore.SetProvider(setup.Provider{Vendor: vendor.URL(), Model: "fake-1"}, "sk-byok"); err != nil {
-		t.Fatalf("存密钥：%v", err)
-	}
-
-	root := t.TempDir()
-	server, err := modelserver.New(modelserver.Config{
-		Root:               root,
-		ConfigurationsPath: filepath.Join(root, "configurations.json"),
-		SetupDir:           setupDir,
-		Seats:              2,
-	})
-	if err != nil {
-		t.Fatalf("起 modelserver：%v", err)
-	}
-	t.Cleanup(func() { _ = server.Close() })
-	front := httptest.NewServer(server.Handler())
-	t.Cleanup(front.Close)
-
-	response, raw := postJSON(t, front, server.Token(), "/v1/chat", map[string]any{
-		"id":       "req-byok",
-		"provider": vendor.URL(),
-		"model":    "fake-1",
-		"messages": []any{map[string]any{"role": "user", "text": "你好"}},
-	})
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
-	}
-	if got := vendor.last().auth; got != "Bearer sk-byok" {
-		t.Fatalf("Authorization = %q，期望 Bearer sk-byok", got)
+		t.Fatalf("the failure row did not record the configuration binding: %+v", entry)
 	}
 }
 
@@ -514,40 +471,40 @@ func TestConfigurationBindingReloadsRevisionPublishedAfterStart(t *testing.T) {
 
 	other, err := configuration.Open(path)
 	if err != nil {
-		t.Fatalf("开第二个配置库：%v", err)
+		t.Fatalf("open second config store: %v", err)
 	}
 	t.Cleanup(func() { _ = other.Close() })
-	_, published, err := other.Publish(id, 1, "测试配置", configuration.Revision{
+	_, published, err := other.Publish(id, 1, "test configuration", configuration.Revision{
 		Provider: vendor.URL(),
 		Model:    "config-model-v2",
 	})
 	if err != nil {
-		t.Fatalf("发布 revision 2：%v", err)
+		t.Fatalf("publish revision 2: %v", err)
 	}
 	digest, err := configuration.Digest(published)
 	if err != nil {
-		t.Fatalf("算摘要：%v", err)
+		t.Fatalf("compute digest: %v", err)
 	}
 
 	body := map[string]any{
 		"id":            modelserver.NewRequestID(),
 		"configuration": map[string]any{"id": id, "revision": 2, "digest": digest},
-		"messages":      []any{map[string]any{"role": "user", "text": "你好"}},
+		"messages":      []any{map[string]any{"role": "user", "text": "hello"}},
 	}
 	response, raw := postJSON(t, front, server.Token(), "/v1/chat", body)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d，期望 200：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d, want 200: %s", response.StatusCode, raw)
 	}
 	var got modelserver.ChatResponse
 	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("回应读不出来：%v（%s）", err, raw)
+		t.Fatalf("cannot decode the response: %v (%s)", err, raw)
 	}
 	if got.Configuration == nil || got.Configuration.ID != id ||
 		got.Configuration.Revision != 2 || got.Configuration.Digest != digest {
-		t.Fatalf("回显的 configuration = %+v，期望 revision 2", got.Configuration)
+		t.Fatalf("echoed configuration = %+v, want revision 2", got.Configuration)
 	}
 	if vendor.last().model != "config-model-v2" {
-		t.Fatalf("厂商收到的 model = %q，期望新修订的 config-model-v2", vendor.last().model)
+		t.Fatalf("vendor received model = %q, want config-model-v2 from the new revision", vendor.last().model)
 	}
 }
 
@@ -556,12 +513,12 @@ func TestConfigurationsPathDefaultsNextToRoot(t *testing.T) {
 	root := filepath.Join(base, "modelserver")
 	server, err := modelserver.New(modelserver.Config{Root: root})
 	if err != nil {
-		t.Fatalf("起 modelserver：%v", err)
+		t.Fatalf("start modelserver: %v", err)
 	}
 	t.Cleanup(func() { _ = server.Close() })
 	path := filepath.Join(base, "configurations.json")
 	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("默认配置库不在 %s：%v", path, err)
+		t.Fatalf("the default config store is not at %s: %v", path, err)
 	}
 }
 
@@ -604,37 +561,37 @@ func TestPersonaBindingKeepsRequestTools(t *testing.T) {
 				"tools":         []any{toolPayload("bash"), toolPayload("read")},
 			})
 			if response.StatusCode != http.StatusOK {
-				t.Fatalf("目录状态码 %d：%s", response.StatusCode, raw)
+				t.Fatalf("catalog status code %d: %s", response.StatusCode, raw)
 			}
 			var catalog struct {
 				Tools       []modelserver.Tool `json:"tools"`
 				Unavailable []string           `json:"unavailable"`
 			}
 			if err := json.Unmarshal(raw, &catalog); err != nil {
-				t.Fatalf("目录回应读不出来：%v（%s）", err, raw)
+				t.Fatalf("cannot decode the catalog response: %v (%s)", err, raw)
 			}
 			names := make([]string, 0, len(catalog.Tools))
 			for _, tool := range catalog.Tools {
 				names = append(names, tool.Name)
 			}
 			if strings.Join(names, ",") != "bash,read" {
-				t.Fatalf("人格绑定的目录工具 = %v，期望 [bash read]", names)
+				t.Fatalf("persona-bound catalog tools = %v, want [bash read]", names)
 			}
 			if catalog.Unavailable == nil || len(catalog.Unavailable) != 0 {
-				t.Fatalf("人格绑定不该报告 unavailable：%v", catalog.Unavailable)
+				t.Fatalf("a persona binding should not report unavailable: %v", catalog.Unavailable)
 			}
 
 			response, raw = postJSON(t, front, server.Token(), "/v1/chat", map[string]any{
 				"id":            modelserver.NewRequestID(),
 				"configuration": configurationPayload,
-				"messages":      []any{map[string]any{"role": "user", "text": "你好"}},
+				"messages":      []any{map[string]any{"role": "user", "text": "hello"}},
 				"tools":         []any{toolPayload("bash"), toolPayload("read")},
 			})
 			if response.StatusCode != http.StatusOK {
-				t.Fatalf("聊天状态码 %d：%s", response.StatusCode, raw)
+				t.Fatalf("chat status code %d: %s", response.StatusCode, raw)
 			}
 			if tools := vendor.last().tools; strings.Join(tools, ",") != "bash,read" {
-				t.Fatalf("人格绑定的聊天工具 = %v，期望 [bash read]", tools)
+				t.Fatalf("persona-bound chat tools = %v, want [bash read]", tools)
 			}
 		})
 	}

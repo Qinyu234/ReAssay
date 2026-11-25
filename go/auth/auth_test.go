@@ -15,7 +15,7 @@ func mustGrant(t *testing.T, opts Options) Rights {
 	t.Helper()
 	got, err := Grant(opts)
 	if err != nil {
-		t.Fatalf("Grant(%+v) 意外失败：%v", opts, err)
+		t.Fatalf("Grant(%+v) failed unexpectedly: %v", opts, err)
 	}
 	return got
 }
@@ -24,7 +24,7 @@ func mustAttenuate(t *testing.T, parent, child Rights) Rights {
 	t.Helper()
 	got, err := Attenuate(parent, child)
 	if err != nil {
-		t.Fatalf("Attenuate 意外失败：%v", err)
+		t.Fatalf("Attenuate failed unexpectedly: %v", err)
 	}
 	return got
 }
@@ -48,14 +48,14 @@ func readSet(t *testing.T, patterns ...string) Rights {
 func assertDenied(t *testing.T, err error, what string, args ...any) {
 	t.Helper()
 	if err == nil {
-		t.Fatalf("%s：本应拒绝，却放行了", fmt.Sprintf(what, args...))
+		t.Fatalf("%s: expected a denial, but it was allowed", fmt.Sprintf(what, args...))
 	}
 }
 
 func assertAllowed(t *testing.T, err error, what string, args ...any) {
 	t.Helper()
 	if err != nil {
-		t.Fatalf("%s：本应放行，却被拒绝：%v", fmt.Sprintf(what, args...), err)
+		t.Fatalf("%s: expected to be allowed, but was denied: %v", fmt.Sprintf(what, args...), err)
 	}
 }
 
@@ -64,13 +64,13 @@ func TestA1SelfWithin(t *testing.T) {
 		name  string
 		right Rights
 	}{
-		{"零值", Rights{}},
-		{"只有读", Rights{read: []string{"src/**"}}},
-		{"只有写和预算", Rights{write: []string{"*.txt"}, maxBytes: 10}},
-		{"只有执行和预算", Rights{exec: []string{"git"}, maxAtoms: 1}},
-		{"只有网络", Rights{net: true}},
-		{"无上限预算", Rights{maxBytes: -1, maxAtoms: -1}},
-		{"Grant 出来的全字段", mustGrant(t, Options{
+		{"zero value", Rights{}},
+		{"read only", Rights{read: []string{"src/**"}}},
+		{"write and budget only", Rights{write: []string{"*.txt"}, maxBytes: 10}},
+		{"exec and budget only", Rights{exec: []string{"git"}, maxAtoms: 1}},
+		{"network only", Rights{net: true}},
+		{"unlimited budget", Rights{maxBytes: -1, maxAtoms: -1}},
+		{"all fields from Grant", mustGrant(t, Options{
 			Read:     []string{"src/*.go", "spec/**"},
 			Write:    []string{"out/**"},
 			Exec:     []string{"go", "git"},
@@ -78,12 +78,12 @@ func TestA1SelfWithin(t *testing.T) {
 			MaxBytes: 100,
 			MaxAtoms: 5,
 		})},
-		{"畸形模式字面量", Rights{read: []string{"../etc"}}},
+		{"malformed pattern literal", Rights{read: []string{"../etc"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := tc.right.Within(tc.right); err != nil {
-				t.Fatalf("r.Within(r) 必须为 nil，得到：%v", err)
+				t.Fatalf("r.Within(r) must be nil, got: %v", err)
 			}
 		})
 	}
@@ -116,42 +116,42 @@ func TestA2Transitive(t *testing.T) {
 	}))
 
 	if err := session.Within(user); err != nil {
-		t.Fatalf("session ⊆ user：%v", err)
+		t.Fatalf("session ⊆ user: %v", err)
 	}
 	if err := atom.Within(session); err != nil {
-		t.Fatalf("atom ⊆ session：%v", err)
+		t.Fatalf("atom ⊆ session: %v", err)
 	}
 	if err := atom.Within(user); err != nil {
-		t.Fatalf("传递性失败：atom ⊆ user 应成立，得到：%v", err)
+		t.Fatalf("transitivity failed: atom ⊆ user should hold, got: %v", err)
 	}
 
 	a := Rights{read: []string{"a/b/c"}}
 	b := Rights{read: []string{"a/**"}}
 	c := Rights{read: []string{"**"}}
 	if err := a.Within(b); err != nil {
-		t.Fatalf("a ⊆ b：%v", err)
+		t.Fatalf("a ⊆ b: %v", err)
 	}
 	if err := b.Within(c); err != nil {
-		t.Fatalf("b ⊆ c：%v", err)
+		t.Fatalf("b ⊆ c: %v", err)
 	}
 	if err := a.Within(c); err != nil {
-		t.Fatalf("传递性失败：a ⊆ c，得到：%v", err)
+		t.Fatalf("transitivity failed: a ⊆ c, got: %v", err)
 	}
 
 	unlimited := mustGrant(t, Options{Read: []string{"**"}, MaxBytes: -1, MaxAtoms: -1})
 	finite := mustAttenuate(t, unlimited, mustGrant(t, Options{Read: []string{"**"}, MaxBytes: 100, MaxAtoms: 10}))
 	tiny := mustAttenuate(t, finite, mustGrant(t, Options{Read: []string{"**"}, MaxBytes: 1, MaxAtoms: 1}))
 	if err := tiny.Within(unlimited); err != nil {
-		t.Fatalf("传递性失败：tiny ⊆ unlimited，得到：%v", err)
+		t.Fatalf("transitivity failed: tiny ⊆ unlimited, got: %v", err)
 	}
 
 	wide := Rights{read: []string{"**"}, maxBytes: 1}
 	narrow := Rights{read: []string{"src/**"}}
 	if err := narrow.Within(wide); err != nil {
-		t.Fatalf("narrow ⊆ wide：%v", err)
+		t.Fatalf("narrow ⊆ wide: %v", err)
 	}
 	if err := wide.Within(narrow); err == nil {
-		t.Fatal("wide ⊆ narrow 不应成立")
+		t.Fatal("wide ⊆ narrow must not hold")
 	}
 }
 
@@ -169,7 +169,7 @@ func TestA3EmptySet(t *testing.T) {
 	}
 	for i, parent := range parents {
 		if err := empty.Within(parent); err != nil {
-			t.Fatalf("parent[%d]：空 Rights 必须 ⊆ 任何 Rights，得到：%v", i, err)
+			t.Fatalf("parent[%d]: empty Rights must be ⊆ any Rights, got: %v", i, err)
 		}
 	}
 
@@ -177,21 +177,21 @@ func TestA3EmptySet(t *testing.T) {
 		name  string
 		right Rights
 	}{
-		{"多一条读", Rights{read: []string{"a"}}},
-		{"多一条写", Rights{write: []string{"a"}}},
-		{"多一个执行", Rights{exec: []string{"git"}}},
-		{"网络为真", Rights{net: true}},
-		{"有写预算", Rights{maxBytes: 1}},
-		{"有原子预算", Rights{maxAtoms: 1}},
-		{"写预算无上限", Rights{maxBytes: -1}},
-		{"原子预算无上限", Rights{maxAtoms: -1}},
-		{"非法负预算", Rights{maxBytes: -2}},
-		{"非法负原子", Rights{maxAtoms: -2}},
+		{"one extra read", Rights{read: []string{"a"}}},
+		{"one extra write", Rights{write: []string{"a"}}},
+		{"one extra exec", Rights{exec: []string{"git"}}},
+		{"network true", Rights{net: true}},
+		{"write budget present", Rights{maxBytes: 1}},
+		{"atom budget present", Rights{maxAtoms: 1}},
+		{"write budget unlimited", Rights{maxBytes: -1}},
+		{"atom budget unlimited", Rights{maxAtoms: -1}},
+		{"invalid negative budget", Rights{maxBytes: -2}},
+		{"invalid negative atom budget", Rights{maxAtoms: -2}},
 	}
 	for _, tc := range nonEmpty {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := tc.right.Within(empty); err == nil {
-				t.Fatalf("%+v 不应 ⊆ 空 Rights", tc.right)
+				t.Fatalf("%+v must not be ⊆ empty Rights", tc.right)
 			}
 		})
 	}
@@ -211,67 +211,67 @@ func TestA4CannotWiden(t *testing.T) {
 		t.Helper()
 		got, err := Attenuate(parent, child)
 		if err == nil {
-			t.Fatalf("Attenuate 本应拒绝变宽，却返回了 %+v", got)
+			t.Fatalf("Attenuate should reject widening, but returned %+v", got)
 		}
 		if !reflect.DeepEqual(got, Rights{}) {
-			t.Fatalf("失败时必须返回零值权限，得到 %+v", got)
+			t.Fatalf("on failure it must return zero-value rights, got %+v", got)
 		}
 		if !strings.Contains(err.Error(), wantInError) {
-			t.Fatalf("错误应说明差在 %q，得到：%v", wantInError, err)
+			t.Fatalf("error should mention the difference at %q, got: %v", wantInError, err)
 		}
 		if err := child.Within(parent); err == nil {
-			t.Fatal("Within 与 Attenuate 必须给出一致结论")
+			t.Fatal("Within and Attenuate must agree")
 		}
 	}
 
-	t.Run("多一条Read", func(t *testing.T) {
+	t.Run("one extra Read", func(t *testing.T) {
 		child := parent
 		child.read = append(append([]string{}, parent.read...), "etc/**")
-		assertWidening(t, child, "读")
+		assertWidening(t, child, "read path pattern")
 	})
-	t.Run("多一条Write", func(t *testing.T) {
+	t.Run("one extra Write", func(t *testing.T) {
 		child := parent
 		child.write = append(append([]string{}, parent.write...), "etc/**")
-		assertWidening(t, child, "写")
+		assertWidening(t, child, "write path pattern")
 	})
-	t.Run("多一个Exec", func(t *testing.T) {
+	t.Run("one extra Exec", func(t *testing.T) {
 		child := parent
 		child.exec = append(append([]string{}, parent.exec...), "rm")
-		assertWidening(t, child, "执行")
+		assertWidening(t, child, "executable list")
 	})
-	t.Run("Net从false到true", func(t *testing.T) {
+	t.Run("Net from false to true", func(t *testing.T) {
 		child := parent
 		child.net = true
-		assertWidening(t, child, "网络")
+		assertWidening(t, child, "network egress")
 	})
-	t.Run("MaxBytes变大", func(t *testing.T) {
+	t.Run("MaxBytes grows", func(t *testing.T) {
 		child := parent
 		child.maxBytes = parent.maxBytes + 1
-		assertWidening(t, child, "写预算")
+		assertWidening(t, child, "write budget")
 	})
-	t.Run("MaxAtoms变大", func(t *testing.T) {
+	t.Run("MaxAtoms grows", func(t *testing.T) {
 		child := parent
 		child.maxAtoms = parent.maxAtoms + 1
-		assertWidening(t, child, "原子数")
+		assertWidening(t, child, "atom limit")
 	})
 
-	t.Run("MaxBytes从有限到无上限", func(t *testing.T) {
+	t.Run("MaxBytes from finite to unlimited", func(t *testing.T) {
 		child := parent
 		child.maxBytes = unlimitedBudget
-		assertWidening(t, child, "不设上限")
+		assertWidening(t, child, "unlimited")
 	})
-	t.Run("MaxAtoms从有限到无上限", func(t *testing.T) {
+	t.Run("MaxAtoms from finite to unlimited", func(t *testing.T) {
 		child := parent
 		child.maxAtoms = unlimitedBudget
-		assertWidening(t, child, "不设上限")
+		assertWidening(t, child, "unlimited")
 	})
 }
 
 func TestA5ZeroValueDeniesEverything(t *testing.T) {
 	var zero Rights
-	assertDenied(t, zero.AllowsRead("a.txt"), "零值读 a.txt")
-	assertDenied(t, zero.AllowsWrite("a.txt"), "零值写 a.txt")
-	assertDenied(t, zero.AllowsExec("git"), "零值执行 git")
+	assertDenied(t, zero.AllowsRead("a.txt"), "zero value reading a.txt")
+	assertDenied(t, zero.AllowsWrite("a.txt"), "zero value writing a.txt")
+	assertDenied(t, zero.AllowsExec("git"), "zero value executing git")
 
 	partial := []Rights{
 		{net: true},
@@ -280,9 +280,9 @@ func TestA5ZeroValueDeniesEverything(t *testing.T) {
 		{maxBytes: -1, maxAtoms: -1},
 	}
 	for i, r := range partial {
-		assertDenied(t, r.AllowsRead("a"), "partial[%d] 读", i)
-		assertDenied(t, r.AllowsWrite("a"), "partial[%d] 写", i)
-		assertDenied(t, r.AllowsExec("git"), "partial[%d] 执行", i)
+		assertDenied(t, r.AllowsRead("a"), "partial[%d] read", i)
+		assertDenied(t, r.AllowsWrite("a"), "partial[%d] write", i)
+		assertDenied(t, r.AllowsExec("git"), "partial[%d] exec", i)
 	}
 }
 
@@ -293,7 +293,7 @@ func TestA5ExportedSurfaceMinimal(t *testing.T) {
 
 	entries, err := os.ReadDir(".")
 	if err != nil {
-		t.Fatalf("读包目录：%v", err)
+		t.Fatalf("read package directory: %v", err)
 	}
 	fset := token.NewFileSet()
 	for _, entry := range entries {
@@ -303,7 +303,7 @@ func TestA5ExportedSurfaceMinimal(t *testing.T) {
 		}
 		file, err := parser.ParseFile(fset, name, nil, 0)
 		if err != nil {
-			t.Fatalf("解析 %s：%v", name, err)
+			t.Fatalf("parse %s: %v", name, err)
 		}
 		for _, decl := range file.Decls {
 			switch d := decl.(type) {
@@ -335,12 +335,12 @@ func TestA5ExportedSurfaceMinimal(t *testing.T) {
 								case "Rights":
 									rightsFields[ident.Name] = true
 									if ast.IsExported(ident.Name) {
-										t.Errorf("Rights 的字段 %s 必须不导出", ident.Name)
+										t.Errorf("field %s of Rights must be unexported", ident.Name)
 									}
 								case "Options":
 									optionsFields[ident.Name] = true
 									if !ast.IsExported(ident.Name) {
-										t.Errorf("Options 的字段 %s 应导出，方便用户层构造授权", ident.Name)
+										t.Errorf("field %s of Options should be exported so users can construct grants", ident.Name)
 									}
 								}
 							}
@@ -371,12 +371,12 @@ func TestA5ExportedSurfaceMinimal(t *testing.T) {
 	}
 	for name := range found {
 		if !want[name] {
-			t.Errorf("出现了规格之外的导出 API：%s", name)
+			t.Errorf("exported API outside the spec: %s", name)
 		}
 	}
 	for name := range want {
 		if !found[name] {
-			t.Errorf("缺少导出 API：%s", name)
+			t.Errorf("missing exported API: %s", name)
 		}
 	}
 
@@ -386,12 +386,12 @@ func TestA5ExportedSurfaceMinimal(t *testing.T) {
 	}
 	for name := range rightsFields {
 		if !wantRightsFields[name] {
-			t.Errorf("Rights 出现了规格之外的字段：%s", name)
+			t.Errorf("field outside the spec on Rights: %s", name)
 		}
 	}
 	for name := range wantRightsFields {
 		if !rightsFields[name] {
-			t.Errorf("Rights 缺少字段：%s", name)
+			t.Errorf("missing field on Rights: %s", name)
 		}
 	}
 
@@ -401,25 +401,25 @@ func TestA5ExportedSurfaceMinimal(t *testing.T) {
 	}
 	for name := range optionsFields {
 		if !wantOptionsFields[name] {
-			t.Errorf("Options 出现了规格之外的字段：%s", name)
+			t.Errorf("field outside the spec on Options: %s", name)
 		}
 	}
 	for name := range wantOptionsFields {
 		if !optionsFields[name] {
-			t.Errorf("Options 缺少字段：%s", name)
+			t.Errorf("missing field on Options: %s", name)
 		}
 	}
 
 	if got := reflect.TypeOf(Rights{}).NumMethod(); got != 6 {
-		t.Errorf("Rights 的导出方法数应为 6，得到 %d", got)
+		t.Errorf("Rights should have 6 exported methods, got %d", got)
 	}
 	typ := reflect.TypeOf(Rights{})
 	if typ.NumField() != len(wantRightsFields) {
-		t.Errorf("Rights 字段数应为 %d，得到 %d", len(wantRightsFields), typ.NumField())
+		t.Errorf("Rights should have %d fields, got %d", len(wantRightsFields), typ.NumField())
 	}
 	for i := 0; i < typ.NumField(); i++ {
 		if typ.Field(i).PkgPath == "" {
-			t.Errorf("Rights 的字段 %s 被导出了", typ.Field(i).Name)
+			t.Errorf("field %s of Rights is exported", typ.Field(i).Name)
 		}
 	}
 }
@@ -439,46 +439,46 @@ func receiverTypeName(expr *ast.FieldList) string {
 }
 
 func TestA6ConservativeMatching(t *testing.T) {
-	t.Run("src星号星号不允许父目录穿越", func(t *testing.T) {
+	t.Run("src/** rejects parent traversal", func(t *testing.T) {
 		r := writeSet(t, "src/**")
-		assertDenied(t, r.AllowsWrite("src/../../etc/passwd"), "src/** 写 src/../../etc/passwd")
-		assertDenied(t, r.AllowsWrite("src/../etc/passwd"), "src/** 写 src/../etc/passwd")
+		assertDenied(t, r.AllowsWrite("src/../../etc/passwd"), "src/** write src/../../etc/passwd")
+		assertDenied(t, r.AllowsWrite("src/../etc/passwd"), "src/** write src/../etc/passwd")
 	})
-	t.Run("src星号星号不允许目录本身", func(t *testing.T) {
+	t.Run("src/** rejects the directory itself", func(t *testing.T) {
 		r := writeSet(t, "src/**")
-		assertDenied(t, r.AllowsWrite("src"), "src/** 写 src")
-		assertDenied(t, r.AllowsWrite("src/"), "src/** 写 src/（尾随斜杠）")
+		assertDenied(t, r.AllowsWrite("src"), "src/** write src")
+		assertDenied(t, r.AllowsWrite("src/"), "src/** writes src/ (trailing slash)")
 	})
-	t.Run("src星号星号不允许同前缀兄弟", func(t *testing.T) {
+	t.Run("src/** rejects same-prefix siblings", func(t *testing.T) {
 		r := writeSet(t, "src/**")
-		assertDenied(t, r.AllowsWrite("srcx/a"), "src/** 写 srcx/a")
+		assertDenied(t, r.AllowsWrite("srcx/a"), "src/** write srcx/a")
 	})
-	t.Run("src星号星号允许真实后代", func(t *testing.T) {
+	t.Run("src/** allows real descendants", func(t *testing.T) {
 		r := writeSet(t, "src/**")
-		assertAllowed(t, r.AllowsWrite("src/a/b.txt"), "src/** 写 src/a/b.txt")
-		assertAllowed(t, r.AllowsWrite("src/a"), "src/** 写 src/a")
+		assertAllowed(t, r.AllowsWrite("src/a/b.txt"), "src/** write src/a/b.txt")
+		assertAllowed(t, r.AllowsWrite("src/a"), "src/** write src/a")
 	})
-	t.Run("星号点txt只允许根目录", func(t *testing.T) {
+	t.Run("*.txt allows the root directory only", func(t *testing.T) {
 		r := writeSet(t, "*.txt")
-		assertAllowed(t, r.AllowsWrite("a.txt"), "*.txt 写 a.txt")
-		assertAllowed(t, r.AllowsWrite("notes.txt"), "*.txt 写 notes.txt")
-		assertDenied(t, r.AllowsWrite("dir/a.txt"), "*.txt 写 dir/a.txt")
-		assertDenied(t, r.AllowsWrite("a.txtx"), "*.txt 写 a.txtx")
-		assertDenied(t, r.AllowsWrite("a"), "*.txt 写 a")
+		assertAllowed(t, r.AllowsWrite("a.txt"), "*.txt write a.txt")
+		assertAllowed(t, r.AllowsWrite("notes.txt"), "*.txt write notes.txt")
+		assertDenied(t, r.AllowsWrite("dir/a.txt"), "*.txt write dir/a.txt")
+		assertDenied(t, r.AllowsWrite("a.txtx"), "*.txt write a.txtx")
+		assertDenied(t, r.AllowsWrite("a"), "*.txt write a")
 	})
-	t.Run("读模式同样保守", func(t *testing.T) {
+	t.Run("read patterns are equally conservative", func(t *testing.T) {
 		r := readSet(t, "src/**")
-		assertAllowed(t, r.AllowsRead("src/main.go"), "src/** 读 src/main.go")
-		assertDenied(t, r.AllowsRead("src"), "src/** 读 src")
-		assertDenied(t, r.AllowsRead("srcx/main.go"), "src/** 读 srcx/main.go")
-		assertDenied(t, r.AllowsRead("src/../secret"), "src/** 读 src/../secret")
+		assertAllowed(t, r.AllowsRead("src/main.go"), "src/** read src/main.go")
+		assertDenied(t, r.AllowsRead("src"), "src/** read src")
+		assertDenied(t, r.AllowsRead("srcx/main.go"), "src/** read srcx/main.go")
+		assertDenied(t, r.AllowsRead("src/../secret"), "src/** read src/../secret")
 	})
-	t.Run("双星只作为整段生效", func(t *testing.T) {
+	t.Run("double star only matches a whole segment", func(t *testing.T) {
 		r := readSet(t, "a/**/x")
-		assertAllowed(t, r.AllowsRead("a/b/x"), "a/**/x 读 a/b/x")
-		assertAllowed(t, r.AllowsRead("a/b/c/x"), "a/**/x 读 a/b/c/x")
-		assertDenied(t, r.AllowsRead("a/x"), "a/**/x 读 a/x（** 至少一段）")
-		assertAllowed(t, readSet(t, "a/*b*/x").AllowsRead("a/xb/x"), "段内 ** 等价于 *")
+		assertAllowed(t, r.AllowsRead("a/b/x"), "a/**/x read a/b/x")
+		assertAllowed(t, r.AllowsRead("a/b/c/x"), "a/**/x read a/b/c/x")
+		assertDenied(t, r.AllowsRead("a/x"), "a/**/x reads a/x (** requires at least one segment)")
+		assertAllowed(t, readSet(t, "a/*b*/x").AllowsRead("a/xb/x"), "an in-segment ** is equivalent to *")
 	})
 }
 
@@ -489,21 +489,21 @@ func TestUnlimitedBudgetWithinFiniteParent(t *testing.T) {
 		name  string
 		child Options
 	}{
-		{"写预算无上限", Options{Read: []string{"**"}, MaxBytes: -1, MaxAtoms: 10}},
-		{"原子预算无上限", Options{Read: []string{"**"}, MaxBytes: 100, MaxAtoms: -1}},
+		{"write budget unlimited", Options{Read: []string{"**"}, MaxBytes: -1, MaxAtoms: 10}},
+		{"atom budget unlimited", Options{Read: []string{"**"}, MaxBytes: 100, MaxAtoms: -1}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			child := mustGrant(t, tc.child)
 			err := child.Within(parent)
 			if err == nil {
-				t.Fatal("有限父权限不应包含无上限子权限")
+				t.Fatal("a finite parent must not contain unlimited child rights")
 			}
-			if !strings.Contains(err.Error(), "不设上限") {
-				t.Fatalf("错误应说明差在无上限，得到：%v", err)
+			if !strings.Contains(err.Error(), "unlimited") {
+				t.Fatalf("error should mention the unlimited difference, got: %v", err)
 			}
 			if _, err := Attenuate(parent, child); err == nil {
-				t.Fatal("Attenuate 也必须拒绝")
+				t.Fatal("Attenuate must reject as well")
 			}
 		})
 	}
@@ -518,11 +518,11 @@ func TestFiniteBudgetWithinUnlimitedParent(t *testing.T) {
 	} {
 		child := mustGrant(t, opts)
 		if err := child.Within(parent); err != nil {
-			t.Fatalf("无上限父权限应包含 %+v，得到：%v", opts, err)
+			t.Fatalf("an unlimited parent should contain %+v, got: %v", opts, err)
 		}
 		narrowed := mustAttenuate(t, parent, child)
 		if narrowed.MaxBytes() != opts.MaxBytes || narrowed.MaxAtoms() != opts.MaxAtoms {
-			t.Fatalf("预算未被原样保留：得到 %d/%d", narrowed.MaxBytes(), narrowed.MaxAtoms())
+			t.Fatalf("budget was not preserved as-is: got %d/%d", narrowed.MaxBytes(), narrowed.MaxAtoms())
 		}
 	}
 }
@@ -536,11 +536,11 @@ func TestNegativeBudgetRejected(t *testing.T) {
 	}
 	for _, opts := range cases {
 		if _, err := Grant(opts); err == nil {
-			t.Fatalf("Grant(%+v) 应拒绝 -1 以外的负数", opts)
+			t.Fatalf("Grant(%+v) should reject negatives other than -1", opts)
 		}
 	}
 	if _, err := Grant(Options{MaxBytes: -1, MaxAtoms: -1}); err != nil {
-		t.Fatalf("Grant 应接受 -1（不设上限）：%v", err)
+		t.Fatalf("Grant should accept -1 (no limit): %v", err)
 	}
 }
 
@@ -552,10 +552,10 @@ func TestUnlimitedBudgetGrantsWriteAndExec(t *testing.T) {
 		MaxBytes: -1,
 		MaxAtoms: -1,
 	})
-	assertAllowed(t, r.AllowsWrite("a/b.txt"), "无上限写预算写 a/b.txt")
-	assertAllowed(t, r.AllowsExec("git"), "无上限原子预算执行 git")
+	assertAllowed(t, r.AllowsWrite("a/b.txt"), "unlimited write budget writes a/b.txt")
+	assertAllowed(t, r.AllowsExec("git"), "unlimited atom budget executes git")
 	if r.MaxBytes() != -1 || r.MaxAtoms() != -1 {
-		t.Fatalf("getter 应返回 -1，得到 %d/%d", r.MaxBytes(), r.MaxAtoms())
+		t.Fatalf("getter should return -1, got %d/%d", r.MaxBytes(), r.MaxAtoms())
 	}
 }
 
@@ -572,22 +572,22 @@ func TestAttenuateNarrows(t *testing.T) {
 		name  string
 		child Options
 	}{
-		{"字面路径收窄", Options{Read: []string{"src/main.go"}}},
-		{"段模式收窄", Options{Read: []string{"src/*.go"}}},
-		{"通配收窄", Options{Read: []string{"src/*/x"}}},
-		{"只读", Options{Read: []string{"src/a/**"}, MaxBytes: 0}},
-		{"预算收窄", Options{Write: []string{"out/a.txt"}, MaxBytes: 10, MaxAtoms: 1}},
-		{"关闭网络", Options{Net: false, MaxBytes: 1}},
-		{"预算降为不许", Options{MaxBytes: 0, MaxAtoms: 0}},
+		{"literal path narrows", Options{Read: []string{"src/main.go"}}},
+		{"segment pattern narrows", Options{Read: []string{"src/*.go"}}},
+		{"wildcard narrows", Options{Read: []string{"src/*/x"}}},
+		{"read only", Options{Read: []string{"src/a/**"}, MaxBytes: 0}},
+		{"budget narrows", Options{Write: []string{"out/a.txt"}, MaxBytes: 10, MaxAtoms: 1}},
+		{"network off", Options{Net: false, MaxBytes: 1}},
+		{"budget reduced to zero", Options{MaxBytes: 0, MaxAtoms: 0}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := mustAttenuate(t, user, mustGrant(t, tc.child))
 			if !reflect.DeepEqual(got.read, tc.child.Read) {
-				t.Errorf("派生结果应保留 child 的读模式，得到 %v", got.read)
+				t.Errorf("derived rights should keep the child's read patterns, got %v", got.read)
 			}
 			if got.MaxBytes() != tc.child.MaxBytes || got.MaxAtoms() != tc.child.MaxAtoms {
-				t.Errorf("派生结果应保留 child 的预算，得到 %d/%d", got.MaxBytes(), got.MaxAtoms())
+				t.Errorf("derived rights should keep the child's budget, got %d/%d", got.MaxBytes(), got.MaxAtoms())
 			}
 		})
 	}
@@ -602,15 +602,15 @@ func TestAttenuateNarrows(t *testing.T) {
 
 func TestExecExactNameAndBudget(t *testing.T) {
 	r := mustGrant(t, Options{Exec: []string{"git", "go"}, MaxAtoms: 5})
-	assertAllowed(t, r.AllowsExec("git"), "执行 git")
-	assertDenied(t, r.AllowsExec("rm"), "执行 rm")
-	assertDenied(t, r.AllowsExec("Git"), "执行 Git（大小写不同）")
-	assertDenied(t, r.AllowsExec("git.exe"), "执行 git.exe")
-	assertDenied(t, r.AllowsExec("/usr/bin/git"), "执行绝对路径")
-	assertDenied(t, r.AllowsExec(`C:\bin\git`), "执行 Windows 路径")
+	assertAllowed(t, r.AllowsExec("git"), "exec git")
+	assertDenied(t, r.AllowsExec("rm"), "exec rm")
+	assertDenied(t, r.AllowsExec("Git"), "exec Git (different case)")
+	assertDenied(t, r.AllowsExec("git.exe"), "exec git.exe")
+	assertDenied(t, r.AllowsExec("/usr/bin/git"), "exec absolute path")
+	assertDenied(t, r.AllowsExec(`C:\bin\git`), "exec Windows path")
 
 	noAtoms := mustAttenuate(t, r, mustGrant(t, Options{Exec: []string{"git"}, MaxAtoms: 0}))
-	assertDenied(t, noAtoms.AllowsExec("git"), "MaxAtoms=0 时执行 git")
+	assertDenied(t, noAtoms.AllowsExec("git"), "exec git with MaxAtoms=0")
 }
 
 func TestWriteBudgetZeroDenies(t *testing.T) {
@@ -618,23 +618,23 @@ func TestWriteBudgetZeroDenies(t *testing.T) {
 		mustGrant(t, Options{Write: []string{"**"}, MaxBytes: 10}),
 		mustGrant(t, Options{Write: []string{"**"}, MaxBytes: 0}),
 	)
-	assertDenied(t, r.AllowsWrite("a.txt"), "MaxBytes=0 时写 a.txt（0 表示不许写）")
+	assertDenied(t, r.AllowsWrite("a.txt"), "write a.txt with MaxBytes=0 (0 means no write)")
 
 	positive := mustAttenuate(t,
 		mustGrant(t, Options{Write: []string{"**"}, MaxBytes: 10}),
 		mustGrant(t, Options{Write: []string{"**"}, MaxBytes: 1}),
 	)
-	assertAllowed(t, positive.AllowsWrite("a.txt"), "MaxBytes=1 时写 a.txt")
+	assertAllowed(t, positive.AllowsWrite("a.txt"), "write a.txt with MaxBytes=1")
 }
 
 func TestInvalidPatternRejected(t *testing.T) {
 	for _, pattern := range []string{"", "/a", "a/", "a//b", "a/../b", `a\b`, "a:b"} {
 		t.Run(pattern, func(t *testing.T) {
 			if _, err := Grant(Options{Read: []string{pattern}}); err == nil {
-				t.Fatalf("非法读模式 %q 应被拒绝", pattern)
+				t.Fatalf("invalid read pattern %q should be rejected", pattern)
 			}
 			if _, err := Grant(Options{Write: []string{pattern}}); err == nil {
-				t.Fatalf("非法写模式 %q 应被拒绝", pattern)
+				t.Fatalf("invalid write pattern %q should be rejected", pattern)
 			}
 		})
 	}
@@ -644,7 +644,7 @@ func TestInvalidExecNameRejected(t *testing.T) {
 	for _, program := range []string{"", ".", "..", "a/b", `a\b`, "C:/git", "git\x00"} {
 		t.Run(program, func(t *testing.T) {
 			if _, err := Grant(Options{Exec: []string{program}}); err == nil {
-				t.Fatalf("非法程序名 %q 应被拒绝", program)
+				t.Fatalf("invalid program name %q should be rejected", program)
 			}
 		})
 	}
@@ -669,8 +669,8 @@ func TestInvalidPathsAlwaysDenied(t *testing.T) {
 		"a\nb",
 	}
 	for _, path := range bad {
-		assertDenied(t, write.AllowsWrite(path), "写非法路径 %q", path)
-		assertDenied(t, read.AllowsRead(path), "读非法路径 %q", path)
+		assertDenied(t, write.AllowsWrite(path), "write invalid path %q", path)
+		assertDenied(t, read.AllowsRead(path), "read invalid path %q", path)
 	}
 }
 
@@ -679,9 +679,9 @@ func TestAttenuateCopiesSlices(t *testing.T) {
 	got := mustAttenuate(t, Rights{read: []string{"**"}, maxBytes: 10}, child)
 	child.read[0] = "**"
 	if got.read[0] != "src/**" {
-		t.Fatalf("派生结果不应与 child 共享底层数组，得到 %q", got.read[0])
+		t.Fatalf("derived rights must not share the child's backing array, got %q", got.read[0])
 	}
 	if err := got.AllowsRead("etc/passwd"); err == nil {
-		t.Fatal("派生结果被 child 的后续修改带宽了")
+		t.Fatal("derived rights were widened by a later change to the child")
 	}
 }

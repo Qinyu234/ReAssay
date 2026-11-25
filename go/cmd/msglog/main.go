@@ -13,11 +13,11 @@ import (
 )
 
 func main() {
-	db := flag.String("db", "", "库文件路径；默认读 REASSAY_DB，再没有就用 ~/.reassay/reassay.db")
-	export := flag.String("export", "", "把这个会话按 JSONL 打到 stdout")
+	db := flag.String("db", "", "database file path; defaults to REASSAY_DB, then ~/.reassay/reassay.db")
+	export := flag.String("export", "", "dump this session as JSONL to stdout")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "用法: msglog [-db 文件路径] [会话名]")
-		fmt.Fprintln(os.Stderr, "      msglog [-db 文件路径] -export 会话名")
+		fmt.Fprintln(os.Stderr, "usage: msglog [-db file] [session]")
+		fmt.Fprintln(os.Stderr, "       msglog [-db file] -export session")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -30,7 +30,7 @@ func main() {
 
 	if *export != "" {
 		if flag.NArg() > 0 {
-			fail("-export 用会话名作参数，不要再给位置参数")
+			fail("-export takes the session name as its argument; do not pass positional arguments too")
 		}
 		session, err := dbStore.Load(*export)
 		if err != nil {
@@ -47,7 +47,7 @@ func main() {
 		fail(err.Error())
 	}
 	if len(sessions) == 0 {
-		fmt.Fprintln(os.Stderr, "还没有任何记录")
+		fmt.Fprintln(os.Stderr, "no records yet")
 		return
 	}
 
@@ -60,7 +60,7 @@ func main() {
 		return
 	}
 	if flag.NArg() > 1 {
-		fail("最多给一个会话名")
+		fail("at most one session name may be given")
 	}
 	list(sessions)
 }
@@ -84,7 +84,7 @@ func list(sessions []*store.Session) {
 		sums = append(sums, store.Summarize(session))
 	}
 	fmt.Printf("%-8s %-34s %-22s %5s %8s %8s %7s %8s %8s\n",
-		"会话", "provider/model", "工程", "轮数", "输入", "命中", "输出", "TTFT", "总耗时")
+		"session", "provider/model", "project", "turns", "input", "cached", "output", "TTFT", "total")
 	var totalIn, totalCached, totalOut, turns int
 	for _, s := range sums {
 		fmt.Printf("%-8s %-34s %-22s %5d %8d %8d %7d %8s %8s\n",
@@ -96,7 +96,7 @@ func list(sessions []*store.Session) {
 		totalOut += s.Output
 		turns += s.Turns
 	}
-	fmt.Printf("\n%d 段会话，%d 轮，输入 %d 未命中 + %d 命中（命中率 %.0f%%），输出 %d\n",
+	fmt.Printf("\n%d sessions, %d turns, input %d uncached + %d cached (%.0f%% hit rate), output %d\n",
 		len(sums), turns, totalIn, totalCached, pct(totalCached, totalIn+totalCached), totalOut)
 }
 
@@ -104,8 +104,8 @@ func show(session *store.Session) {
 	evs := session.Events
 	summary := store.Summarize(session)
 	fmt.Printf("[%s] %s/%s\n", session.ID(), session.Header.Provider, session.Header.Model)
-	fmt.Printf("工程 %s\n", session.Header.Cwd)
-	fmt.Printf("%d 轮 | 输入 %d 未命中 + %d 命中 | 输出 %d | %s → %s\n\n",
+	fmt.Printf("project %s\n", session.Header.Cwd)
+	fmt.Printf("%d turns | input %d uncached + %d cached | output %d | %s → %s\n\n",
 		summary.Turns, summary.Input, summary.Cached, summary.Output,
 		time.UnixMilli(session.Header.CreatedAt).Local().Format("01-02 15:04"),
 		summary.Last.Local().Format("15:04"))
@@ -136,9 +136,9 @@ func show(session *store.Session) {
 		if ev.Role == "assistant" && len(ev.ToolCalls) == 0 {
 			write := ""
 			if ev.CacheWrite > 0 {
-				write = fmt.Sprintf("，写缓存 %d", ev.CacheWrite)
+				write = fmt.Sprintf(", cache write %d", ev.CacheWrite)
 			}
-			fmt.Printf("   ↳ TTFT %s | 总 %s | 输入 %d（命中 %d%s）输出 %d\n",
+			fmt.Printf("   ↳ TTFT %s | total %s | input %d (cached %d%s) output %d\n",
 				dur(time.Duration(ev.TTFTMs)*time.Millisecond), dur(time.Duration(ev.Ms)*time.Millisecond),
 				ev.Input, ev.Cached, write, ev.Output)
 		}
@@ -171,18 +171,18 @@ func indent(text, prefix string) string {
 func fsNote(ev store.Event) string {
 	var parts []string
 	if ev.FsGroup != "" {
-		parts = append(parts, "组 "+ev.FsGroup)
+		parts = append(parts, "group "+ev.FsGroup)
 	}
 	if len(ev.FsAtoms) > 0 {
 		atoms := make([]string, 0, len(ev.FsAtoms))
 		for _, atom := range ev.FsAtoms {
 			switch {
 			case atom.Skipped:
-				atoms = append(atoms, fmt.Sprintf("%d·跳过", atom.Stage))
+				atoms = append(atoms, fmt.Sprintf("%d·skipped", atom.Stage))
 			case atom.Seq > 0:
 				atoms = append(atoms, fmt.Sprintf("%d→#%d", atom.Stage, atom.Seq))
 			default:
-				atoms = append(atoms, fmt.Sprintf("%d·只读", atom.Stage))
+				atoms = append(atoms, fmt.Sprintf("%d·read-only", atom.Stage))
 			}
 		}
 		parts = append(parts, strings.Join(atoms, " "))
@@ -212,7 +212,7 @@ func indentTail(s string) string {
 	if len(lines) <= 3 {
 		return s
 	}
-	return strings.Join(lines[:3], "\n    ") + fmt.Sprintf("\n    …（共 %d 行）", len(lines))
+	return strings.Join(lines[:3], "\n    ") + fmt.Sprintf("\n    ... (%d lines total)", len(lines))
 }
 
 func workspaceLabel(path string) string {

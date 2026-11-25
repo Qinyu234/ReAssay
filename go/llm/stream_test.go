@@ -39,15 +39,15 @@ func streamInto(t *testing.T, provider string, onDelta func(string)) (*Response,
 	t.Helper()
 	return Stream(context.Background(), client(), Request{
 		Provider: provider, Model: "m",
-		Messages: []Message{{Role: "user", Text: "在吗"}},
+		Messages: []Message{{Role: "user", Text: "are you there"}},
 	}, onDelta)
 }
 
 func TestStreamOpenAIChat(t *testing.T) {
 	srv, c := sse(t, []string{
 		`data: {"model":"deepseek-flash","choices":[{"delta":{"role":"assistant"}}]}` + "\n\n",
-		`data: {"model":"deepseek-flash","choices":[{"delta":{"content":"你"}}]}` + "\n\n",
-		`data: {"model":"deepseek-flash","choices":[{"delta":{"content":"好"}}]}` + "\n\n",
+		`data: {"model":"deepseek-flash","choices":[{"delta":{"content":"hel"}}]}` + "\n\n",
+		`data: {"model":"deepseek-flash","choices":[{"delta":{"content":"lo"}}]}` + "\n\n",
 		`data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":2,"completion_tokens_details":{"reasoning_tokens":1},"prompt_tokens_details":{"cached_tokens":64}}}` + "\n\n",
 		"data: [DONE]\n\n",
 	})
@@ -58,26 +58,26 @@ func TestStreamOpenAIChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.String() != "你好" || resp.Text != "你好" {
-		t.Fatalf("拼起来不对：%q / %q", got.String(), resp.Text)
+	if got.String() != "hello" || resp.Text != "hello" {
+		t.Fatalf("concatenation is wrong: %q / %q", got.String(), resp.Text)
 	}
 	if resp.TTFT <= 0 {
-		t.Fatal("TTFT 没测到")
+		t.Fatal("TTFT was not measured")
 	}
 	if resp.Usage.Input != 36 || resp.Usage.CacheRead != 64 || resp.Usage.Output != 2 {
-		t.Fatalf("用量没对齐：%+v", resp.Usage)
+		t.Fatalf("usage is not aligned: %+v", resp.Usage)
 	}
 	if resp.Usage.Reasoning != 1 {
-		t.Fatalf("流式思考 token 没解析：%+v", resp.Usage)
+		t.Fatalf("streaming reasoning tokens were not parsed: %+v", resp.Usage)
 	}
 
 	body := decodeBody(t, c.body)
 	if body["stream"] != true {
-		t.Fatal("没要求流")
+		t.Fatal("streaming was not requested")
 	}
 	opts, _ := body["stream_options"].(map[string]any)
 	if opts["include_usage"] != true {
-		t.Fatal("没要求 include_usage")
+		t.Fatal("include_usage was not requested")
 	}
 	if got := c.header.Get("Accept"); got != "text/event-stream" {
 		t.Fatalf("Accept = %q", got)
@@ -88,8 +88,8 @@ func TestStreamAnthropic(t *testing.T) {
 	srv, c := sse(t, []string{
 		"event: message_start\n" + `data: {"type":"message_start","message":{"model":"claude-x","usage":{"input_tokens":12,"cache_read_input_tokens":900}}}` + "\n\n",
 		"event: content_block_start\n" + `data: {"type":"content_block_start","index":0}` + "\n\n",
-		"event: content_block_delta\n" + `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"好"}}` + "\n\n",
-		"event: content_block_delta\n" + `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"的"}}` + "\n\n",
+		"event: content_block_delta\n" + `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"O"}}` + "\n\n",
+		"event: content_block_delta\n" + `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"K"}}` + "\n\n",
 		"event: message_delta\n" + `data: {"type":"message_delta","usage":{"output_tokens":3}}` + "\n\n",
 		"event: message_stop\n" + `data: {"type":"message_stop"}` + "\n\n",
 	})
@@ -99,29 +99,29 @@ func TestStreamAnthropic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Text != "好的" {
-		t.Fatalf("文本 = %q", resp.Text)
+	if resp.Text != "OK" {
+		t.Fatalf("text = %q", resp.Text)
 	}
 	if resp.Model != "claude-x" {
-		t.Fatalf("模型 = %q", resp.Model)
+		t.Fatalf("model = %q", resp.Model)
 	}
 	if resp.Usage.Input != 12 || resp.Usage.CacheRead != 900 || resp.Usage.Output != 3 {
-		t.Fatalf("用量没对齐：%+v", resp.Usage)
+		t.Fatalf("usage is not aligned: %+v", resp.Usage)
 	}
 
 	body := decodeBody(t, c.body)
 	if body["stream"] != true {
-		t.Fatal("没要求流")
+		t.Fatal("streaming was not requested")
 	}
 	if c.header.Get("anthropic-version") == "" {
-		t.Fatal("缺 anthropic-version")
+		t.Fatal("missing anthropic-version")
 	}
 }
 
 func TestAnthropicDeltaWithoutInputKeepsIt(t *testing.T) {
 	srv, _ := sse(t, []string{
 		"event: message_start\n" + `data: {"type":"message_start","message":{"usage":{"input_tokens":12,"cache_read_input_tokens":900}}}` + "\n\n",
-		"event: content_block_delta\n" + `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"好"}}` + "\n\n",
+		"event: content_block_delta\n" + `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"O"}}` + "\n\n",
 		"event: message_delta\n" + `data: {"type":"message_delta","usage":{"output_tokens":3}}` + "\n\n",
 	})
 	register(t, "t-ant2", srv.URL, Anthropic, authAnthropic)
@@ -131,15 +131,15 @@ func TestAnthropicDeltaWithoutInputKeepsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if resp.Usage.Input != 12 {
-		t.Fatalf("输入被清零了：%+v", resp.Usage)
+		t.Fatalf("input tokens were zeroed: %+v", resp.Usage)
 	}
 }
 
 func TestStreamGemini(t *testing.T) {
 	srv, c := sse(t, []string{
-		`data: {"modelVersion":"gemini-x","candidates":[{"content":{"parts":[{"text":"想一下","thought":true}]}}]}` + "\n\n",
-		`data: {"modelVersion":"gemini-x","candidates":[{"content":{"parts":[{"text":"在"}]}}]}` + "\n\n",
-		`data: {"candidates":[{"content":{"parts":[{"text":"的"}]}}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":5,"thoughtsTokenCount":40,"cachedContentTokenCount":64}}` + "\n\n",
+		`data: {"modelVersion":"gemini-x","candidates":[{"content":{"parts":[{"text":"thinking","thought":true}]}}]}` + "\n\n",
+		`data: {"modelVersion":"gemini-x","candidates":[{"content":{"parts":[{"text":"here"}]}}]}` + "\n\n",
+		`data: {"candidates":[{"content":{"parts":[{"text":"!"}]}}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":5,"thoughtsTokenCount":40,"cachedContentTokenCount":64}}` + "\n\n",
 	})
 	register(t, "t-gem", srv.URL, Gemini, authGoogle)
 
@@ -147,31 +147,31 @@ func TestStreamGemini(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Text != "在的" {
-		t.Fatalf("文本 = %q", resp.Text)
+	if resp.Text != "here!" {
+		t.Fatalf("text = %q", resp.Text)
 	}
 	if !strings.Contains(c.path, ":streamGenerateContent") {
-		t.Fatalf("路径 = %q", c.path)
+		t.Fatalf("path = %q", c.path)
 	}
 	if c.query != "alt=sse" {
 		t.Fatalf("query = %q", c.query)
 	}
 	if resp.Usage.Output != 45 {
-		t.Fatalf("输出应当含思考：%+v", resp.Usage)
+		t.Fatalf("output should include reasoning: %+v", resp.Usage)
 	}
 	if resp.Usage.Reasoning != 40 {
-		t.Fatalf("思考 token 没单列：%+v", resp.Usage)
+		t.Fatalf("reasoning tokens are not reported separately: %+v", resp.Usage)
 	}
 	if resp.Usage.Input != 36 || resp.Usage.CacheRead != 64 {
-		t.Fatalf("输入没对齐：%+v", resp.Usage)
+		t.Fatalf("input is not aligned: %+v", resp.Usage)
 	}
 }
 
 func TestStreamOpenAIResponses(t *testing.T) {
 	srv, c := sse(t, []string{
 		"event: response.created\n" + `data: {"type":"response.created"}` + "\n\n",
-		"event: response.output_text.delta\n" + `data: {"type":"response.output_text.delta","delta":"答"}` + "\n\n",
-		"event: response.output_text.delta\n" + `data: {"type":"response.output_text.delta","delta":"案"}` + "\n\n",
+		"event: response.output_text.delta\n" + `data: {"type":"response.output_text.delta","delta":"an"}` + "\n\n",
+		"event: response.output_text.delta\n" + `data: {"type":"response.output_text.delta","delta":"swer"}` + "\n\n",
 		"event: response.completed\n" + `data: {"type":"response.completed","response":{"model":"gpt-x","usage":{"input_tokens":50,"output_tokens":2,"input_tokens_details":{"cached_tokens":32},"output_tokens_details":{"reasoning_tokens":1}}}}` + "\n\n",
 	})
 	register(t, "t-resp", srv.URL, OpenAIResponses, authBearer)
@@ -180,29 +180,29 @@ func TestStreamOpenAIResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Text != "答案" {
-		t.Fatalf("文本 = %q", resp.Text)
+	if resp.Text != "answer" {
+		t.Fatalf("text = %q", resp.Text)
 	}
 	if resp.Usage.Input != 18 || resp.Usage.CacheRead != 32 || resp.Usage.Output != 2 {
-		t.Fatalf("用量没对齐：%+v", resp.Usage)
+		t.Fatalf("usage is not aligned: %+v", resp.Usage)
 	}
 	if resp.Usage.Reasoning != 1 {
-		t.Fatalf("流式 Responses 思考 token 没解析：%+v", resp.Usage)
+		t.Fatalf("streaming Responses reasoning tokens were not parsed: %+v", resp.Usage)
 	}
 
 	body := decodeBody(t, c.body)
 	if body["stream"] != true {
-		t.Fatal("没要求流")
+		t.Fatal("streaming was not requested")
 	}
 }
 
 func TestStreamErrorFrame(t *testing.T) {
-	srv, _ := sse(t, []string{`data: {"error":{"message":"限流了"}}` + "\n\n"})
+	srv, _ := sse(t, []string{`data: {"error":{"message":"rate limited"}}` + "\n\n"})
 	register(t, "t-err", srv.URL, OpenAIChat, authBearer)
 
 	_, err := streamInto(t, "t-err", nil)
-	if err == nil || !strings.Contains(err.Error(), "限流了") {
-		t.Fatalf("错误帧被吞了：%v", err)
+	if err == nil || !strings.Contains(err.Error(), "rate limited") {
+		t.Fatalf("error frame was swallowed: %v", err)
 	}
 }
 
@@ -211,7 +211,7 @@ func TestStreamWithoutTextIsAnError(t *testing.T) {
 	register(t, "t-empty", srv.URL, OpenAIChat, authBearer)
 
 	if _, err := streamInto(t, "t-empty", nil); err == nil {
-		t.Fatal("没有文本却被当成成功")
+		t.Fatal("no text was produced, yet it was treated as success")
 	}
 }
 
@@ -233,13 +233,13 @@ func TestReadSSEHandlesRealWorldFraming(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 2 {
-		t.Fatalf("应当 2 帧，得到 %d：%+v", len(got), got)
+		t.Fatalf("expected 2 frames, got %d: %+v", len(got), got)
 	}
 	if got[0].Event != "ping" || got[0].Data != `{"a":1}` {
-		t.Fatalf("第一帧不对：%+v", got[0])
+		t.Fatalf("first frame is wrong: %+v", got[0])
 	}
 	if got[1].Data != "line1\nline2" {
-		t.Fatalf("多行 data 拼接不对：%q", got[1].Data)
+		t.Fatalf("multiline data concatenation is wrong: %q", got[1].Data)
 	}
 }
 
@@ -253,6 +253,6 @@ func TestReadSSEWithLoneCarriageReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 2 || got[0].Data != "a" || got[1].Data != "b" {
-		t.Fatalf("得到 %+v", got)
+		t.Fatalf("got %+v", got)
 	}
 }

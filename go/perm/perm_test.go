@@ -55,16 +55,16 @@ func TestAttenuateNarrows(t *testing.T) {
 		t.Fatalf("Attenuate: %v", err)
 	}
 	if narrowed.Scope().PathPrefix != "src/pkg" {
-		t.Fatalf("路径范围 = %q，想要 src/pkg", narrowed.Scope().PathPrefix)
+		t.Fatalf("path scope = %q, want src/pkg", narrowed.Scope().PathPrefix)
 	}
 	if err := narrowed.AllowsRead("src/pkg/main.go"); err != nil {
-		t.Fatalf("窄化后应可读: %v", err)
+		t.Fatalf("should be readable after narrowing: %v", err)
 	}
 	if err := narrowed.AllowsRead("src/other/main.go"); err == nil {
-		t.Fatal("窄化后不该读到路径范围外的文件")
+		t.Fatal("should not read files outside the path scope after narrowing")
 	}
 	if narrowed.Digest() == parent.Digest() {
-		t.Fatal("窄化后的摘要应与父能力不同")
+		t.Fatal("the narrowed digest should differ from the parent capability")
 	}
 }
 
@@ -90,7 +90,7 @@ func TestAttenuateRejectsScopeWidening(t *testing.T) {
 			tc.mutate(&opts.Scope)
 			child := mustGrant(t, opts)
 			if _, err := Attenuate(parent, child); err == nil {
-				t.Fatalf("范围变宽 %s 应被拒绝", tc.name)
+				t.Fatalf("widening the scope via %s should be rejected", tc.name)
 			}
 		})
 	}
@@ -102,20 +102,20 @@ func TestAttenuateRejectsDelegateAddition(t *testing.T) {
 	opts.Delegate = true
 	child := mustGrant(t, opts)
 	if _, err := Attenuate(parent, child); err == nil {
-		t.Fatal("新增 delegate 应被拒绝")
+		t.Fatal("adding delegate should be rejected")
 	}
 
 	delegating := testOptions()
 	delegating.Delegate = true
 	delegatingParent := mustGrant(t, delegating)
 	if _, err := Attenuate(delegatingParent, child); err != nil {
-		t.Fatalf("保留 delegate 不应失败: %v", err)
+		t.Fatalf("keeping delegate should not fail: %v", err)
 	}
 
 	inconsistent := testOptions()
 	inconsistent.Kinds = append(inconsistent.Kinds, KindDelegate)
 	if _, err := Grant(inconsistent); err == nil {
-		t.Fatal("请求 delegate 种类但 Delegate=false 应被拒绝")
+		t.Fatal("requesting the delegate kind with Delegate=false should be rejected")
 	}
 }
 
@@ -136,7 +136,7 @@ func TestAttenuateRejectsBudgetWidening(t *testing.T) {
 			tc.mutate(&opts)
 			child := mustGrant(t, opts)
 			if _, err := Attenuate(parent, child); err == nil {
-				t.Fatalf("预算变宽 %s 应被拒绝", tc.name)
+				t.Fatalf("widening the budget via %s should be rejected", tc.name)
 			}
 		})
 	}
@@ -146,7 +146,7 @@ func TestAttenuateRejectsBudgetWidening(t *testing.T) {
 	opts.MaxAtoms = 4
 	child := mustGrant(t, opts)
 	if _, err := Attenuate(parent, child); err != nil {
-		t.Fatalf("收紧预算不应失败: %v", err)
+		t.Fatalf("tightening the budget should not fail: %v", err)
 	}
 }
 
@@ -168,7 +168,7 @@ func TestAttenuateRejectsRightsOrKindsWidening(t *testing.T) {
 			tc.mutate(&opts)
 			child := mustGrant(t, opts)
 			if _, err := Attenuate(parent, child); err == nil {
-				t.Fatalf("%s 应被拒绝", tc.name)
+				t.Fatalf("%s should be rejected", tc.name)
 			}
 		})
 	}
@@ -180,50 +180,50 @@ func TestReadOnlyCapabilityRejectsWriteAndExecute(t *testing.T) {
 		Kinds:   []Kind{KindRead},
 	})
 	if err := capability.Allows(KindRead, Scope{}); err != nil {
-		t.Fatalf("读权限应被允许: %v", err)
+		t.Fatalf("read permission should be allowed: %v", err)
 	}
 	if err := capability.Allows(KindWrite, Scope{}); err == nil {
-		t.Fatal("只读能力不该允许 write 种类")
+		t.Fatal("a read-only capability should not allow the write kind")
 	}
 	if err := capability.Allows(KindExecute, Scope{}); err == nil {
-		t.Fatal("只读能力不该允许 execute 种类")
+		t.Fatal("a read-only capability should not allow the execute kind")
 	}
 	if err := capability.Allows(KindDelegate, Scope{}); err == nil {
-		t.Fatal("只读能力不该允许 delegate 种类")
+		t.Fatal("a read-only capability should not allow the delegate kind")
 	}
 	if err := capability.AllowsRead("notes.txt"); err != nil {
 		t.Fatalf("AllowsRead: %v", err)
 	}
 	if err := capability.AllowsWrite("notes.txt"); err == nil {
-		t.Fatal("只读能力不该允许写")
+		t.Fatal("a read-only capability should not allow writes")
 	}
 	if err := capability.AllowsExec("sh"); err == nil {
-		t.Fatal("只读能力不该允许执行")
+		t.Fatal("a read-only capability should not allow execution")
 	}
 }
 
 func TestAllowsChecksScopeAndKind(t *testing.T) {
 	capability := mustGrant(t, testOptions())
 	if err := capability.Allows(KindRead, Scope{}); err == nil {
-		t.Fatal("请求空范围（全工作区）应被拒绝")
+		t.Fatal("requesting an empty scope (the whole workspace) should be rejected")
 	}
 	if err := capability.Allows(KindRead, Scope{
 		WorkspaceID: "ws-1", PathPrefix: "src/pkg", SessionID: "sess-1", ConfigurationID: "cfg-1",
 	}); err != nil {
-		t.Fatalf("范围收窄应被允许: %v", err)
+		t.Fatalf("narrowing the scope should be allowed: %v", err)
 	}
 	if err := capability.Allows(KindRead, Scope{
 		WorkspaceID: "ws-2", PathPrefix: "src", SessionID: "sess-1", ConfigurationID: "cfg-1",
 	}); err == nil {
-		t.Fatal("另一个 workspace 应被拒绝")
+		t.Fatal("another workspace should be rejected")
 	}
 	if err := capability.Allows(KindConfigure, Scope{
 		WorkspaceID: "ws-1", PathPrefix: "src", SessionID: "sess-1", ConfigurationID: "cfg-1",
 	}); err == nil {
-		t.Fatal("没有 configure 种类应被拒绝")
+		t.Fatal("not having the configure kind should be rejected")
 	}
 	if err := capability.Allows(Kind("root"), Scope{}); err == nil {
-		t.Fatal("未知种类应被拒绝")
+		t.Fatal("an unknown kind should be rejected")
 	}
 }
 
@@ -232,26 +232,26 @@ func TestDigestIsStableAndSemantic(t *testing.T) {
 	second := mustGrant(t, testOptions())
 	digest := first.Digest()
 	if len(digest) != 64 {
-		t.Fatalf("摘要长度 = %d，想要 64", len(digest))
+		t.Fatalf("digest length = %d, want 64", len(digest))
 	}
 	if _, err := hex.DecodeString(digest); err != nil {
-		t.Fatalf("摘要不是十六进制: %v", err)
+		t.Fatalf("digest is not hexadecimal: %v", err)
 	}
 	if digest != second.Digest() {
-		t.Fatal("相同语义的能力摘要应相同")
+		t.Fatal("capabilities with the same semantics should have the same digest")
 	}
 
 	reordered := testOptions()
 	reordered.Kinds = []Kind{KindExecute, KindRead, KindWrite}
 	reordered.Read = []string{"src/**"}
 	if got := mustGrant(t, reordered).Digest(); got != digest {
-		t.Fatal("种类顺序不应改变摘要")
+		t.Fatal("kind order should not change the digest")
 	}
 	reorderedRights := testOptions()
 	reorderedRights.Read = []string{"src/**"}
 	reorderedRights.Write = []string{"src/**"}
 	if got := mustGrant(t, reorderedRights).Digest(); got != digest {
-		t.Fatal("路径模式顺序不应改变摘要")
+		t.Fatal("path pattern order should not change the digest")
 	}
 
 	changes := []struct {
@@ -271,7 +271,7 @@ func TestDigestIsStableAndSemantic(t *testing.T) {
 			opts := testOptions()
 			tc.mutate(&opts)
 			if got := mustGrant(t, opts).Digest(); got == digest {
-				t.Fatalf("%s 改变后摘要应不同", tc.name)
+				t.Fatalf("changing %s should change the digest", tc.name)
 			}
 		})
 	}
@@ -289,7 +289,7 @@ func TestNoCredentialsField(t *testing.T) {
 			name := strings.ToLower(typ.Field(i).Name)
 			for _, word := range forbidden {
 				if strings.Contains(name, word) {
-					t.Fatalf("%s 含凭据字段 %q", typ.Name(), typ.Field(i).Name)
+					t.Fatalf("%s contains credential field %q", typ.Name(), typ.Field(i).Name)
 				}
 			}
 		}
@@ -311,21 +311,21 @@ func TestNarrowRebindsChildSession(t *testing.T) {
 		t.Fatalf("Narrow: %v", err)
 	}
 	if child.Scope().SessionID != "sess-child" {
-		t.Fatalf("子会话 = %q，想要 sess-child", child.Scope().SessionID)
+		t.Fatalf("child session = %q, want sess-child", child.Scope().SessionID)
 	}
 	if child.Scope().WorkspaceID != parent.Scope().WorkspaceID ||
 		child.Scope().PathPrefix != parent.Scope().PathPrefix ||
 		child.Scope().ConfigurationID != parent.Scope().ConfigurationID {
-		t.Fatalf("会话之外的作用域被改动：父 %+v，子 %+v", parent.Scope(), child.Scope())
+		t.Fatalf("scope outside the session was modified: parent %+v, child %+v", parent.Scope(), child.Scope())
 	}
 	if parent.Scope().SessionID != "sess-1" {
-		t.Fatalf("Narrow 改动了父能力：%q", parent.Scope().SessionID)
+		t.Fatalf("Narrow modified the parent capability: %q", parent.Scope().SessionID)
 	}
 	if child.Digest() == parent.Digest() {
-		t.Fatal("换绑子会话后摘要应不同")
+		t.Fatal("rebinding the child session should change the digest")
 	}
 	if len(child.Kinds()) != len(parent.Kinds()) {
-		t.Fatalf("未请求去掉 delegate 时种类应保持不变：父 %v，子 %v", parent.Kinds(), child.Kinds())
+		t.Fatalf("kinds should stay unchanged when delegate removal is not requested: parent %v, child %v", parent.Kinds(), child.Kinds())
 	}
 }
 
@@ -338,43 +338,43 @@ func TestNarrowRemovesDelegate(t *testing.T) {
 		t.Fatalf("Narrow: %v", err)
 	}
 	if child.Delegate() {
-		t.Fatal("delegate=false 时子能力不该仍可委派")
+		t.Fatal("with delegate=false the child capability should not still be able to delegate")
 	}
 	if kindSet(child.Kinds())[KindDelegate] {
-		t.Fatalf("delegate=false 时子能力仍含 delegate 种类：%v", child.Kinds())
+		t.Fatalf("with delegate=false the child capability still contains the delegate kind: %v", child.Kinds())
 	}
 	if err := child.Allows(KindDelegate, Scope{SessionID: "sess-child"}); err == nil {
-		t.Fatal("去掉 delegate 后 Allows 不该放行委派")
+		t.Fatal("after removing delegate, Allows should not permit delegation")
 	}
 	if !parent.Delegate() || !kindSet(parent.Kinds())[KindDelegate] {
-		t.Fatal("Narrow 改动了父能力的 delegate")
+		t.Fatal("Narrow modified the parent capability's delegate flag")
 	}
 
 	kept, err := parent.Narrow("sess-other", true)
 	if err != nil {
-		t.Fatalf("保留 delegate 的 Narrow: %v", err)
+		t.Fatalf("Narrow keeping delegate: %v", err)
 	}
 	if !kept.Delegate() || !kindSet(kept.Kinds())[KindDelegate] {
-		t.Fatalf("delegate=true 时子能力应保留委派：%v", kept.Kinds())
+		t.Fatalf("with delegate=true the child capability should keep delegation: %v", kept.Kinds())
 	}
 	if err := kept.Allows(KindDelegate, Scope{
 		WorkspaceID: "ws-1", PathPrefix: "src",
 		SessionID: "sess-other", ConfigurationID: "cfg-1",
 	}); err != nil {
-		t.Fatalf("保留 delegate 后应可委派: %v", err)
+		t.Fatalf("delegation should be allowed after keeping delegate: %v", err)
 	}
 }
 
 func TestNarrowRejectsWidening(t *testing.T) {
 	parent := mustGrant(t, testOptions())
 	if _, err := parent.Narrow("sess-child", true); err == nil {
-		t.Fatal("父能力没有 delegate 时子能力不能新增")
+		t.Fatal("the child capability cannot add delegate when the parent lacks it")
 	}
 	if _, err := parent.Narrow("", false); err == nil {
-		t.Fatal("空子会话会退化成全会话范围，应被拒绝")
+		t.Fatal("an empty child session would degrade to a whole-session scope and should be rejected")
 	}
 	if _, err := parent.Narrow("sess\x00child", false); err == nil {
-		t.Fatal("含控制字符的会话标识应被拒绝")
+		t.Fatal("a session identifier containing control characters should be rejected")
 	}
 
 	unbound, err := Grant(Options{
@@ -382,17 +382,17 @@ func TestNarrowRejectsWidening(t *testing.T) {
 		Kinds:   []Kind{KindRead},
 	})
 	if err != nil {
-		t.Fatalf("造无会话父能力：%v", err)
+		t.Fatalf("create a parent capability without a session: %v", err)
 	}
 	if _, err := unbound.Narrow("", false); err == nil {
-		t.Fatal("无会话父能力也不能窄化成无会话子能力")
+		t.Fatal("a parent capability without a session cannot be narrowed to a child without a session either")
 	}
 	bound, err := unbound.Narrow("sess-child", false)
 	if err != nil {
-		t.Fatalf("无会话父能力绑定子会话应允许: %v", err)
+		t.Fatalf("binding a child session to a parent capability without a session should be allowed: %v", err)
 	}
 	if bound.Scope().SessionID != "sess-child" {
-		t.Fatalf("绑定后的会话 = %q", bound.Scope().SessionID)
+		t.Fatalf("session after binding = %q", bound.Scope().SessionID)
 	}
 }
 
@@ -403,47 +403,47 @@ func TestNarrowKeepsPathAndAuthRights(t *testing.T) {
 		t.Fatalf("Narrow: %v", err)
 	}
 	if err := child.AllowsRead("src/pkg/main.go"); err != nil {
-		t.Fatalf("子能力应保留父能力的读权限: %v", err)
+		t.Fatalf("the child capability should retain the parent's read permission: %v", err)
 	}
 	if err := child.AllowsRead("lib/main.go"); err == nil {
-		t.Fatal("子能力不该读到父路径范围之外")
+		t.Fatal("the child capability should not read outside the parent path scope")
 	}
 	if err := child.AllowsWrite("src/pkg/main.go"); err != nil {
-		t.Fatalf("子能力应保留父能力的写权限: %v", err)
+		t.Fatalf("the child capability should retain the parent's write permission: %v", err)
 	}
 	if err := child.AllowsWrite("lib/main.go"); err == nil {
-		t.Fatal("子能力不该写到父路径范围之外")
+		t.Fatal("the child capability should not write outside the parent path scope")
 	}
 	if err := child.AllowsExec("go"); err != nil {
-		t.Fatalf("子能力应保留父能力的执行权限: %v", err)
+		t.Fatalf("the child capability should retain the parent's execute permission: %v", err)
 	}
 	if err := child.AllowsExec("sh"); err == nil {
-		t.Fatal("子能力不该拿到父能力没有的执行程序")
+		t.Fatal("the child capability should not gain executables the parent does not have")
 	}
 	for kind := range kindSet(child.Kinds()) {
 		if !kindSet(parent.Kinds())[kind] {
-			t.Fatalf("子能力新增了父能力没有的种类 %q", kind)
+			t.Fatalf("the child capability added a kind the parent does not have: %q", kind)
 		}
 	}
 }
 
 func TestGrantValidatesInput(t *testing.T) {
 	if _, err := Grant(Options{Kinds: []Kind{Kind("root")}}); err == nil {
-		t.Fatal("未知种类应被拒绝")
+		t.Fatal("an unknown kind should be rejected")
 	}
 	opts := testOptions()
 	opts.Scope.PathPrefix = "/src"
 	if _, err := Grant(opts); err == nil {
-		t.Fatal("绝对路径前缀应被拒绝")
+		t.Fatal("an absolute path prefix should be rejected")
 	}
 	opts = testOptions()
 	opts.Scope.PathPrefix = "src/../lib"
 	if _, err := Grant(opts); err == nil {
-		t.Fatal("含 .. 的路径前缀应被拒绝")
+		t.Fatal("a path prefix containing .. should be rejected")
 	}
 	opts = testOptions()
 	opts.Scope.PathPrefix = "src/"
 	if _, err := Grant(opts); err != nil {
-		t.Fatalf("尾随斜杠应被规范化: %v", err)
+		t.Fatalf("a trailing slash should be normalized: %v", err)
 	}
 }

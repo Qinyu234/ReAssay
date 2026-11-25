@@ -20,21 +20,21 @@ func TestReadPathsApproximation(t *testing.T) {
 		want   []string
 	}{
 		{name: "cat", script: "cat a.txt", want: []string{"a.txt"}},
-		{name: "head 跳过 -n 与数字", script: "head -n 5 a.txt", want: []string{"a.txt"}},
-		{name: "grep 不把模式当路径", script: "grep -n foo a.txt", want: []string{"a.txt"}},
-		{name: "grep 通配只记现有文件", script: "grep -n foo '*.txt'", want: []string{"a.txt", "b.txt"}},
-		{name: "grep 扫全世界不记", script: "grep foo", want: nil},
-		{name: "重定向目标不是读", script: "echo hi > out.txt", want: nil},
-		{name: "管道下游不产生路径", script: "cat a.txt | sort | uniq", want: []string{"a.txt"}},
-		{name: "管道里的 grep 不记模式", script: "cat a.txt | grep foo", want: []string{"a.txt"}},
-		{name: "cd 不是读", script: "cd d", want: nil},
-		{name: "不存在的路径丢掉", script: "cat missing.txt", want: nil},
-		{name: "目录参数去重并排序", script: "cat b.txt a.txt b.txt", want: []string{"a.txt", "b.txt"}},
-		{name: "diff 两个路径", script: "diff a.txt b.txt", want: []string{"a.txt", "b.txt"}},
-		{name: "ls 目录", script: "ls d", want: []string{"d"}},
-		{name: "find 目录", script: "find d -name '*.txt'", want: []string{"d"}},
-		{name: "子目录视角", cwd: "/d", script: "cat c.txt", want: []string{"d/c.txt"}},
-		{name: "挂载点之外丢掉", script: "cat /etc/passwd", want: nil},
+		{name: "head skips -n and the number", script: "head -n 5 a.txt", want: []string{"a.txt"}},
+		{name: "grep does not treat the pattern as a path", script: "grep -n foo a.txt", want: []string{"a.txt"}},
+		{name: "grep wildcard records only existing files", script: "grep -n foo '*.txt'", want: []string{"a.txt", "b.txt"}},
+		{name: "grep over the whole world records nothing", script: "grep foo", want: nil},
+		{name: "redirect target is not a read", script: "echo hi > out.txt", want: nil},
+		{name: "downstream pipeline stages produce no paths", script: "cat a.txt | sort | uniq", want: []string{"a.txt"}},
+		{name: "grep in a pipeline does not record the pattern", script: "cat a.txt | grep foo", want: []string{"a.txt"}},
+		{name: "cd is not a read", script: "cd d", want: nil},
+		{name: "missing paths are dropped", script: "cat missing.txt", want: nil},
+		{name: "duplicate arguments are deduplicated and sorted", script: "cat b.txt a.txt b.txt", want: []string{"a.txt", "b.txt"}},
+		{name: "diff with two paths", script: "diff a.txt b.txt", want: []string{"a.txt", "b.txt"}},
+		{name: "ls a directory", script: "ls d", want: []string{"d"}},
+		{name: "find in a directory", script: "find d -name '*.txt'", want: []string{"d"}},
+		{name: "subdirectory view", cwd: "/d", script: "cat c.txt", want: []string{"d/c.txt"}},
+		{name: "paths outside the mount are dropped", script: "cat /etc/passwd", want: nil},
 	}
 
 	for _, tc := range cases {
@@ -48,7 +48,7 @@ func TestReadPathsApproximation(t *testing.T) {
 				t.Fatalf("ParseScript(%q): %v", tc.script, err)
 			}
 			if len(script.Atoms) == 0 {
-				t.Fatalf("%q 没有原子", tc.script)
+				t.Fatalf("%q has no atoms", tc.script)
 			}
 			got := ReadPaths(w, script.Atoms[0], cwd)
 			if !reflect.DeepEqual(got, tc.want) {

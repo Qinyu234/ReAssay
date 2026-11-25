@@ -12,14 +12,14 @@ func TestUndoCreatedFileKeepsHiddenPreImage(t *testing.T) {
 	runScript(t, manager, "echo NEW > p")
 
 	if _, err := chain.UndoN(w, 2); err != nil {
-		t.Fatalf("撤销两步：%v", err)
+		t.Fatalf("undo two steps: %v", err)
 	}
 	got, err := w.ReadBytes("p")
 	if err != nil {
-		t.Fatalf("撤销后 p 读不到：%v", err)
+		t.Fatalf("cannot read p after undo: %v", err)
 	}
 	if string(got) != "original\n" {
-		t.Fatalf("撤销后内容错了：%q，应当是 %q（隐藏前像被踩掉了）", got, "original\n")
+		t.Fatalf("content is wrong after undo: %q, should be %q (the hidden preimage was clobbered)", got, "original\n")
 	}
 }
 
@@ -30,14 +30,14 @@ func TestUndoCreatedByCpKeepsHiddenPreImage(t *testing.T) {
 	runScript(t, manager, "cp src d")
 
 	if _, err := chain.UndoN(w, 2); err != nil {
-		t.Fatalf("撤销两步：%v", err)
+		t.Fatalf("undo two steps: %v", err)
 	}
 	got, err := w.ReadBytes("d")
 	if err != nil {
-		t.Fatalf("撤销后 d 读不到：%v", err)
+		t.Fatalf("cannot read d after undo: %v", err)
 	}
 	if string(got) != "old\n" {
-		t.Fatalf("撤销后内容错了：%q，应当是 %q", got, "old\n")
+		t.Fatalf("content is wrong after undo: %q, should be %q", got, "old\n")
 	}
 }
 
@@ -46,17 +46,17 @@ func TestRmdirOnRegularFileFails(t *testing.T) {
 
 	reply := manager.Run(context.Background(), "rmdir f.txt", "")
 	if reply.Err == nil && reply.Exit == 0 {
-		t.Fatal("rmdir 对普通文件成功了")
+		t.Fatal("rmdir succeeded on a regular file")
 	}
 	got, err := w.ReadBytes("f.txt")
 	if err != nil {
-		t.Fatalf("文件被删掉了：%v", err)
+		t.Fatalf("file was deleted: %v", err)
 	}
 	if string(got) != "keep me\n" {
-		t.Fatalf("文件被改了：%q", got)
+		t.Fatalf("file was modified: %q", got)
 	}
 	if records, err := chain.Records(); err != nil || len(records) != 0 {
-		t.Fatalf("链上多出了记录：%d, %v", len(records), err)
+		t.Fatalf("extra records on the chain: %d, %v", len(records), err)
 	}
 }
 
@@ -65,15 +65,15 @@ func TestUnlinkLeavesNoHiddenCopy(t *testing.T) {
 
 	runScript(t, manager, "echo hi > fresh.txt")
 	if w.IsHidden("fresh.txt") {
-		t.Fatal("还没删，隐藏集里不该有 fresh.txt")
+		t.Fatal("not deleted yet, fresh.txt must not be in the hidden set")
 	}
 	if _, err := chain.UndoN(w, 1); err != nil {
-		t.Fatalf("撤销：%v", err)
+		t.Fatalf("undo: %v", err)
 	}
 	if w.IsHidden("fresh.txt") {
-		t.Fatal("撤销创建型写之后，hidden 里不该有 fresh.txt")
+		t.Fatal("after undoing a creating write, fresh.txt must not be in hidden")
 	}
 	if _, err := w.ReadBytes("fresh.txt"); err == nil {
-		t.Fatal("撤销创建型写之后，fresh.txt 应当不存在")
+		t.Fatal("after undoing a creating write, fresh.txt should not exist")
 	}
 }

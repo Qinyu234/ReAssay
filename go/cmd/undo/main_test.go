@@ -56,10 +56,10 @@ func TestLastGroupOnlyUndoesOneUndoRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(after) != len(before)+1 {
-		t.Fatalf("-last 应当只记一笔新的撤销：链 %d 条 → %d 条", len(before), len(after))
+		t.Fatalf("-last should record exactly one new undo: chain %d -> %d records", len(before), len(after))
 	}
 	if _, err := os.Stat(filepath.Join(dir, "b.txt")); err == nil {
-		t.Fatal("-last 把两笔撤销当成一组了：b.txt 又回来了")
+		t.Fatal("-last treated two undos as one group: b.txt came back")
 	} else if !os.IsNotExist(err) {
 		t.Fatal(err)
 	}

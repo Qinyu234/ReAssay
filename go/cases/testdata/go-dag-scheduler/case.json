@@ -1,0 +1,29 @@
+{
+  "id": "go-dag-scheduler",
+  "lang": "go",
+  "title": "Concurrent DAG scheduler with cancellation",
+  "description": "Execute a validated dependency graph with bounded concurrency, deterministic ready-node ordering, context cancellation, and race-safe result collection.",
+  "timeout_seconds": 240,
+  "commands": [
+    {
+      "name": "race-tests",
+      "argv": ["go", "test", "-race", "-count=1", "./..."]
+    }
+  ],
+  "acceptance": [
+    "All dependencies finish before a node starts",
+    "Independent nodes obey the configured concurrency limit",
+    "Cancellation prevents downstream work and joins active tasks",
+    "Invalid graphs report missing nodes and cycles",
+    "Repeated parallel runs pass under the Go race detector"
+  ],
+  "source_files": [
+    "go.mod",
+    "dag/graph.go",
+    "dag/scheduler.go",
+    "dag/graph_test.go",
+    "dag/scheduler_test.go",
+    "cmd/dagbench/main.go"
+  ],
+  "determinism_note": "Ready nodes are sorted by name, tests avoid timing assertions, and Go modules and checksum access are disabled."
+}

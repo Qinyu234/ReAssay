@@ -1,0 +1,27 @@
+{
+  "id": "rust-wal-mvcc",
+  "lang": "rust",
+  "title": "Zero-copy binary WAL and MVCC snapshots",
+  "description": "Decode a checksum-free bounded binary WAL into borrowed records and replay them into an in-memory MVCC engine with snapshot isolation.",
+  "timeout_seconds": 180,
+  "commands": [
+    {
+      "name": "unit-and-integration-tests",
+      "argv": ["cargo", "test", "--offline", "--", "--test-threads=1"]
+    }
+  ],
+  "acceptance": [
+    "WAL round trips preserve sequence, key, value, and tombstones",
+    "Decoded records borrow their backing buffer without copying",
+    "Truncated, malformed, and trailing WAL data are rejected",
+    "MVCC snapshots remain stable across later commits and deletes"
+  ],
+  "source_files": [
+    "Cargo.toml",
+    "src/lib.rs",
+    "src/wal.rs",
+    "src/mvcc.rs",
+    "tests/wal_mvcc.rs"
+  ],
+  "determinism_note": "No dependencies, no clocks, no network, and single-threaded test execution."
+}

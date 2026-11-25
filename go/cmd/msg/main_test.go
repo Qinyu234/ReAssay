@@ -42,7 +42,7 @@ func TestResolveMount(t *testing.T) {
 	}{
 		{"alice", "..", "-project"},
 		{"alice", "a/b", "-project"},
-		{"alice", "中文", "-project"},
+		{"alice", "café", "-project"},
 		{"../alice", "proj", "-owner"},
 		{"", "proj", ""},
 	}
@@ -70,7 +70,7 @@ func TestValidMountName(t *testing.T) {
 			t.Errorf("%q should be valid", name)
 		}
 	}
-	for _, name := range []string{"", ".", "..", "a/b", `a\b`, "a b", "中文", "a.b"} {
+	for _, name := range []string{"", ".", "..", "a/b", `a\b`, "a b", "café", "a.b"} {
 		if validMountName(name) {
 			t.Errorf("%q should be invalid", name)
 		}
@@ -79,22 +79,22 @@ func TestValidMountName(t *testing.T) {
 
 func TestWithTodoInjectsLatestList(t *testing.T) {
 	session := &store.Session{Events: []store.Event{
-		{Type: "todo", Items: []store.TodoItem{{Content: "旧的", Status: "done"}}},
+		{Type: "todo", Items: []store.TodoItem{{Content: "old", Status: "done"}}},
 		{Type: "todo", Items: []store.TodoItem{
-			{Content: "写 main.go", Status: "pending"},
-			{Content: "跑测试", Status: "in_progress"},
+			{Content: "write main.go", Status: "pending"},
+			{Content: "run tests", Status: "in_progress"},
 		}},
-		{Type: "notice", Content: "旁注不该影响清单"},
+		{Type: "notice", Content: "a side note must not affect the list"},
 	}}
-	want := "你是助手\n\n当前清单：\n  ☐ 写 main.go\n  ▸ 跑测试\n"
-	if got := withTodo("你是助手", session); got != want {
+	want := "You are the assistant\n\nCurrent list:\n  ☐ write main.go\n  ▸ run tests\n"
+	if got := withTodo("You are the assistant", session); got != want {
 		t.Fatalf("System = %q, want %q", got, want)
 	}
 }
 
 func TestWithTodoLeavesSystemAlone(t *testing.T) {
-	session := &store.Session{Events: []store.Event{{Type: "message", Role: "user", Content: "问"}}}
-	if got := withTodo("你是助手", session); got != "你是助手" {
+	session := &store.Session{Events: []store.Event{{Type: "message", Role: "user", Content: "question"}}}
+	if got := withTodo("You are the assistant", session); got != "You are the assistant" {
 		t.Fatalf("System = %q", got)
 	}
 	if got := withTodo("", session); got != "" {
@@ -104,13 +104,13 @@ func TestWithTodoLeavesSystemAlone(t *testing.T) {
 
 func TestToEventsPlacesTodoInsideTheTurn(t *testing.T) {
 	msgs := []llm.Message{
-		{Role: "user", Text: "做事"},
+		{Role: "user", Text: "do work"},
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1", Name: "todo"}}},
-		{Role: "tool", ToolCallID: "c1", Text: "☐ 写文件"},
-		{Role: "assistant", Text: "好了"},
+		{Role: "tool", ToolCallID: "c1", Text: "☐ write file"},
+		{Role: "assistant", Text: "done"},
 	}
 	fs := map[string]agent.Result{
-		"c1": {Todo: []agent.TodoItem{{Content: "写文件", Status: "pending"}}},
+		"c1": {Todo: []agent.TodoItem{{Content: "write file", Status: "pending"}}},
 	}
 	events := toEvents(msgs, &llm.Response{}, 0, "", fs)
 	got := make([]string, 0, len(events))
@@ -123,16 +123,16 @@ func TestToEventsPlacesTodoInsideTheTurn(t *testing.T) {
 	}
 	want := []string{"user", "assistant", "todo", "tool", "assistant"}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("事件顺序 = %v, want %v", got, want)
+		t.Fatalf("event order = %v, want %v", got, want)
 	}
 }
 
 func TestToEventsPlacesReadsBetweenCallAndResult(t *testing.T) {
 	msgs := []llm.Message{
-		{Role: "user", Text: "看看"},
+		{Role: "user", Text: "look"},
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1", Name: "read"}}},
 		{Role: "tool", ToolCallID: "c1", Text: "1\tfoo"},
-		{Role: "assistant", Text: "看完了"},
+		{Role: "assistant", Text: "finished looking"},
 	}
 	fs := map[string]agent.Result{
 		"c1": {Reads: []filesystem.Read{
@@ -151,14 +151,14 @@ func TestToEventsPlacesReadsBetweenCallAndResult(t *testing.T) {
 	}
 	want := []string{"user", "assistant", "read", "read", "tool", "assistant"}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("事件顺序 = %v, want %v", got, want)
+		t.Fatalf("event order = %v, want %v", got, want)
 	}
 	for _, ev := range events {
 		if ev.Type != "read" {
 			continue
 		}
 		if ev.Read == nil || ev.Read.Path != "a.txt" || ev.Read.Via != "read" || ev.Read.Call != "c1" {
-			t.Fatalf("读事件映射不对：%+v", ev.Read)
+			t.Fatalf("read event mapping is wrong: %+v", ev.Read)
 		}
 	}
 }
@@ -172,22 +172,22 @@ func TestRollbackNotice(t *testing.T) {
 		want   string
 	}{
 		{
-			name: "撤销在会话之后",
+			name: "undo after the session",
 			tail: world.Record{Seq: 5, Kind: world.KindUndo}, ok: true, lastFs: 3,
-			want: "世界在会话之后被回退过（链尾 #5 是一次撤销）；不要假定上次改动还在。",
+			want: "the world was rolled back after this session (chain tail #5 is an undo); do not assume the previous change is still there.",
 		},
 		{
-			name: "撤销在会话之前",
+			name: "undo before the session",
 			tail: world.Record{Seq: 3, Kind: world.KindUndo}, ok: true, lastFs: 5,
 			want: "",
 		},
 		{
-			name: "链尾是普通写",
+			name: "chain tail is an ordinary write",
 			tail: world.Record{Seq: 9}, ok: true, lastFs: 3,
 			want: "",
 		},
 		{
-			name: "空链",
+			name: "empty chain",
 			ok:   false, lastFs: 0,
 			want: "",
 		},
@@ -201,12 +201,12 @@ func TestRollbackNotice(t *testing.T) {
 
 func TestAtomNote(t *testing.T) {
 	if got, want := atomNote(agent.Result{ExitCode: 0}), "exit 0 · 0s"; got != want {
-		t.Fatalf("只读调用 atomNote = %q, want %q", got, want)
+		t.Fatalf("read-only call atomNote = %q, want %q", got, want)
 	}
 
 	single := atomNote(agent.Result{ExitCode: 0, Wall: time.Second, Atoms: []filesystem.Atom{{Stage: 1}}})
 	if want := "exit 0 · 1s"; single != want {
-		t.Fatalf("单段 atomNote = %q, want %q", single, want)
+		t.Fatalf("single-segment atomNote = %q, want %q", single, want)
 	}
 
 	multi := atomNote(agent.Result{
@@ -214,8 +214,8 @@ func TestAtomNote(t *testing.T) {
 		Atoms: []filesystem.Atom{{Stage: 1}, {Stage: 2}, {Stage: 3}},
 		Seq:   7, Cwd: "app", Truncated: true, FullPath: "/tmp/full.txt",
 	})
-	want := "exit 1 · 1.5s · 3 段 · 链 #7 · 在 app · 输出截断，全文 /tmp/full.txt"
+	want := "exit 1 · 1.5s · 3 segments · chain #7 · in app · output truncated, full text /tmp/full.txt"
 	if multi != want {
-		t.Fatalf("多段 atomNote = %q, want %q", multi, want)
+		t.Fatalf("multi-segment atomNote = %q, want %q", multi, want)
 	}
 }

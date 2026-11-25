@@ -22,29 +22,29 @@ type catalogResponse struct {
 
 func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "/v1/catalog 只接受 POST")
+		writeError(w, http.StatusMethodNotAllowed, "/v1/catalog accepts POST only")
 		return
 	}
 	if !localtoken.Check(r, s.token) {
-		writeError(w, http.StatusUnauthorized, "要带 Authorization: Bearer <token>；令牌在状态目录的 token 文件里")
+		writeError(w, http.StatusUnauthorized, "Authorization: Bearer <token> is required; the token is in the token file in the state directory")
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "读请求体失败："+err.Error())
+		writeError(w, http.StatusBadRequest, "failed to read request body: "+err.Error())
 		return
 	}
 	if len(raw) > maxBody {
-		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("请求体超过 %d 字节；这不是一次正常调用", maxBody))
+		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body exceeds %d bytes; this is not a normal call", maxBody))
 		return
 	}
 	var req catalogRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "请求体不是合法 JSON："+err.Error())
+		writeError(w, http.StatusBadRequest, "request body is not valid JSON: "+err.Error())
 		return
 	}
 	if req.Configuration == nil {
-		writeError(w, http.StatusBadRequest, "缺 configuration：目录只列出 configuration 绑定的工具")
+		writeError(w, http.StatusBadRequest, "missing configuration: the catalog only lists tools bound by the configuration")
 		return
 	}
 	revision, binding, err := s.resolveConfiguration(req.Configuration)

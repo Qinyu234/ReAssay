@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"reassay/compaction"
 	"reassay/store"
 	"reassay/world"
 )
@@ -65,37 +64,24 @@ func (s *Server) DeriveWith(session *store.Session, budget int, prefix string) (
 	if err != nil {
 		return nil, err
 	}
-	boundary := compaction.Latest(session.Events)
-	view := session
-	if boundary.Seq > 0 {
-		trimmed := *session
-		trimmed.Events = compaction.Tail(session.Events, &boundary)
-		view = &trimmed
-	}
 	context := &Context{
-		Session: session.ID(),
-		Task:    task(view),
-		Chain:   ChainView{Head: head, Hash: hash},
-		Budget:  budget,
+		Session: session.ID(), Task: task(session),
+		Chain: ChainView{Head: head, Hash: hash}, Budget: budget,
 	}
 	if context.Task == "" {
-		context.Task = "（这个会话还没有用户消息）"
+		context.Task = "(this session has no user messages yet)"
 	}
-
 	changes, err := s.changes()
 	if err != nil {
 		return nil, err
 	}
 	context.Changed = changes
-
-	if items, ok := view.LastTodo(); ok {
+	if items, ok := session.LastTodo(); ok {
 		context.Todo = items
 	}
-
-	reads := s.reads(view)
+	reads := s.reads(session)
 	context.Reads = reads
-
-	context.Text, context.DroppedReads, context.Truncated = render(context, reads, budget, prefix, boundary.Summary)
+	context.Text, context.DroppedReads, context.Truncated = render(context, reads, budget, prefix, "")
 	context.Bytes = len(context.Text)
 	return context, nil
 }
@@ -103,11 +89,11 @@ func (s *Server) DeriveWith(session *store.Session, budget int, prefix string) (
 func (s *Server) chainHead() (int64, string, error) {
 	head, err := s.chain.Head()
 	if err != nil {
-		return 0, "", fmt.Errorf("mcpserver: 读链头失败：%w", err)
+		return 0, "", fmt.Errorf("mcpserver: failed to read chain head: %w", err)
 	}
 	hash, ok, err := s.chain.HeadHash()
 	if err != nil {
-		return 0, "", fmt.Errorf("mcpserver: 读链头哈希失败：%w", err)
+		return 0, "", fmt.Errorf("mcpserver: failed to read chain head hash: %w", err)
 	}
 	if !ok {
 		return head, "", nil
@@ -128,7 +114,7 @@ func task(session *store.Session) string {
 func (s *Server) changes() ([]Change, error) {
 	records, err := s.chain.Records()
 	if err != nil {
-		return nil, fmt.Errorf("mcpserver: 读链失败：%w", err)
+		return nil, fmt.Errorf("mcpserver: failed to read chain: %w", err)
 	}
 	const tail = 200
 	if len(records) > tail {
@@ -153,150 +139,4 @@ func (s *Server) changes() ([]Change, error) {
 		changes = changes[:maxChanges]
 	}
 	return changes, nil
-}
-
-func (s *Server) reads(session *store.Session) []ReadView {
-	seen := map[string]*ReadView{}
-	order := make([]string, 0, 8)
-	for _, event := range session.Events {
-		if event.Type != "read" || event.Read == nil {
-			continue
-		}
-		ref := *event.Read
-		view, ok := seen[ref.Path]
-		if !ok {
-			view = &ReadView{Path: ref.Path, Times: 0}
-			seen[ref.Path] = view
-			order = append(order, ref.Path)
-		}
-		view.Digest = ref.Digest
-		view.Via = ref.Via
-		view.Lines = ref.Lines
-		view.Times++
-		if event.Time > 0 {
-			view.At = time.UnixMilli(event.Time).Format("15:04:05")
-		}
-		if ref.Dir {
-			continue
-		}
-		if len(view.Digest) >= 8 {
-			view.Digest8 = view.Digest[:8]
-		}
-	}
-	reads := make([]ReadView, 0, len(order))
-	for _, path := range order {
-		view := seen[path]
-		view.Stale = s.stale(*view)
-		reads = append(reads, *view)
-	}
-	for i, j := 0, len(reads)-1; i < j; i, j = i+1, j-1 {
-		reads[i], reads[j] = reads[j], reads[i]
-	}
-	if len(reads) > maxReads {
-		reads = reads[:maxReads]
-	}
-	return reads
-}
-
-func (s *Server) stale(view ReadView) bool {
-	if view.Digest == "" {
-		return false
-	}
-	content, err := s.world.ReadBytes(view.Path)
-	if err != nil {
-		return true
-	}
-	return world.DigestOf(content) != view.Digest
-}
-
-func render(context *Context, reads []ReadView, budget int, prefix string, summary string) (text string, dropped int, truncated bool) {
-	keep := len(reads)
-	build := func() string {
-		var b strings.Builder
-		if strings.TrimSpace(summary) != "" {
-			b.WriteString("# 早前摘要\n")
-			b.WriteString(strings.TrimSpace(summary))
-			b.WriteString("\n\n")
-		}
-		if strings.TrimSpace(prefix) != "" {
-			b.WriteString(strings.TrimSpace(prefix))
-			b.WriteString("\n\n")
-		}
-		b.WriteString("你在一个可逆的世界里工作：每一次写都留下逆元、可以撤销；读不改变任何东西。\n")
-		b.WriteString("下面是到这一刻为止已经发生的事。\n\n")
-		b.WriteString("# 目标\n")
-		b.WriteString(context.Task)
-		b.WriteString("\n\n# 世界\n")
-		fmt.Fprintf(&b, "链 head #%d", context.Chain.Head)
-		if context.Chain.Hash != "" {
-			fmt.Fprintf(&b, "（%s）", short(context.Chain.Hash))
-		}
-		fmt.Fprintf(&b, "；改过 %d 个路径，读过 %d 个路径。\n", len(context.Changed), len(reads))
-		if len(context.Changed) > 0 {
-			b.WriteString("\n# 改过（最近的在前）\n")
-			for _, change := range context.Changed {
-				fmt.Fprintf(&b, "- %s（链 #%d", change.Path, change.Seq)
-				if change.Cmd != "" {
-					fmt.Fprintf(&b, "，%s", oneLine(change.Cmd))
-				}
-				b.WriteString("）\n")
-			}
-		}
-		if keep > 0 {
-			b.WriteString("\n# 读过（不必再读，除非要看最新一版；标了（已变）的说明世界已经变了）\n")
-			for _, read := range reads[:keep] {
-				fmt.Fprintf(&b, "- %s", read.Path)
-				if read.Digest8 != "" {
-					fmt.Fprintf(&b, " @ %s", read.Digest8)
-				}
-				if read.At != "" {
-					fmt.Fprintf(&b, "（%s", read.At)
-					if read.Times > 1 {
-						fmt.Fprintf(&b, "，读过 %d 次", read.Times)
-					}
-					b.WriteString("）")
-				}
-				if read.Stale {
-					b.WriteString(" [已变]")
-				}
-				b.WriteString("\n")
-			}
-		}
-		if len(context.Todo) > 0 {
-			b.WriteString("\n# 待办\n")
-			b.WriteString(store.RenderTodo(context.Todo))
-		}
-		return b.String()
-	}
-
-	text = build()
-	for len(text) > budget && keep > 0 {
-		keep--
-		dropped++
-		text = build()
-	}
-	if len(text) > budget {
-		runes := []rune(text)
-		if len(runes) > budget {
-			text = string(runes[:budget]) + "\n…（上下文被预算截断）"
-		}
-		truncated = true
-	}
-	return text, dropped, truncated
-}
-
-func short(hash string) string {
-	if len(hash) <= 8 {
-		return hash
-	}
-	return hash[:8]
-}
-
-func oneLine(cmd string) string {
-	cmd = strings.ReplaceAll(cmd, "\n", " ")
-	cmd = strings.ReplaceAll(cmd, "\t", " ")
-	if len([]rune(cmd)) > 80 {
-		return string([]rune(cmd)[:80]) + "…"
-	}
-	return cmd
 }

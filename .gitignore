@@ -1,35 +1,33 @@
-# 密钥：只在本机
+# Secrets: local machine only
 .env
 .env.local
 **/.env
 !**/.env.example
 
-# Go 构建产物
+# Go build artifacts
 *.exe
 *.test
 *.out
 *.prof
 dist/
 
-# 探针脚本与运行期状态
+# Scratch scripts and runtime state
 .scratch/
 .reassay/
 *.jsonl
-# 例外：demo 的链尾与 trace 证据是仓库内容，不是运行期状态
-!demo/evidence/*.jsonl
 *.db
 *.sqlite
 *.sqlite-*
 
-# 本机工具链与缓存（不是源码）
+# Local toolchains and caches
 .tools/
 .tmp/
 
-# 编辑器目录
+# Editor directories
 .vscode/
 .idea/
 .vs/
 
-# OS 垃圾
+# OS metadata
 .DS_Store
 Thumbs.db

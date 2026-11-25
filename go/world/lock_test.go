@@ -12,12 +12,12 @@ import (
 
 func TestLockIsHeldAcrossProcesses(t *testing.T) {
 	if os.Getenv("WORLD_LOCK_HELPER") != "" {
-		t.Skip("这是子进程里的辅助测试")
+		t.Skip("helper test that runs in a subprocess")
 	}
 	path := filepath.Join(t.TempDir(), "lock")
 	held := newFileLock(path)
 	if err := held.acquire(time.Second); err != nil {
-		t.Fatalf("父进程拿锁：%v", err)
+		t.Fatalf("parent acquires lock: %v", err)
 	}
 	defer held.release()
 
@@ -25,16 +25,16 @@ func TestLockIsHeldAcrossProcesses(t *testing.T) {
 	cmd.Env = append(os.Environ(), "WORLD_LOCK_HELPER=1", "WORLD_LOCK_PATH="+path)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("子进程应当报告拿不到锁，却失败了：%v\n%s", err, out)
+		t.Fatalf("child should report that the lock is unavailable, but failed: %v\n%s", err, out)
 	}
 	if !strings.Contains(string(out), "LOCKED") {
-		t.Fatalf("子进程输出里没有 LOCKED：\n%s", out)
+		t.Fatalf("child output does not contain LOCKED:\n%s", out)
 	}
 }
 
 func TestLockHelper(t *testing.T) {
 	if os.Getenv("WORLD_LOCK_HELPER") == "" {
-		t.Skip("只在 TestLockIsHeldAcrossProcesses 起的子进程里跑")
+		t.Skip("only runs in the subprocess started by TestLockIsHeldAcrossProcesses")
 	}
 	other := newFileLock(os.Getenv("WORLD_LOCK_PATH"))
 	if err := other.acquire(300 * time.Millisecond); err != nil {
@@ -42,5 +42,5 @@ func TestLockHelper(t *testing.T) {
 		return
 	}
 	other.release()
-	t.Fatal("父进程持锁时子进程不该拿到")
+	t.Fatal("child should not acquire the lock while the parent holds it")
 }

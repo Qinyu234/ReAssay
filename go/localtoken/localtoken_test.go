@@ -15,39 +15,39 @@ func TestEnsureCreatesAndReuses(t *testing.T) {
 	root := t.TempDir()
 	first, err := localtoken.Ensure(root)
 	if err != nil {
-		t.Fatalf("生成令牌：%v", err)
+		t.Fatalf("generate token: %v", err)
 	}
 	if len(first) != 64 {
-		t.Fatalf("令牌长度 %d，期望 64 位 hex", len(first))
+		t.Fatalf("token length %d, want 64 hex characters", len(first))
 	}
 	info, err := os.Stat(filepath.Join(root, "token"))
 	if err != nil {
-		t.Fatalf("看令牌文件：%v", err)
+		t.Fatalf("stat token file: %v", err)
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("令牌权限 %o，期望只有属主可读写", info.Mode().Perm())
+		t.Fatalf("token permissions %o, want owner-only read/write", info.Mode().Perm())
 	}
 
 	second, err := localtoken.Ensure(root)
 	if err != nil {
-		t.Fatalf("再取令牌：%v", err)
+		t.Fatalf("get token again: %v", err)
 	}
 	if second != first {
-		t.Fatalf("重启换了令牌：%s → %s", first, second)
+		t.Fatalf("restart changed the token: %s -> %s", first, second)
 	}
 }
 
 func TestEnsureRegeneratesWhenEmpty(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "token"), []byte("  \n"), 0o600); err != nil {
-		t.Fatalf("造空令牌：%v", err)
+		t.Fatalf("create empty token: %v", err)
 	}
 	token, err := localtoken.Ensure(root)
 	if err != nil {
-		t.Fatalf("生成令牌：%v", err)
+		t.Fatalf("generate token: %v", err)
 	}
 	if strings.TrimSpace(token) == "" {
-		t.Fatal("空文件也被当成令牌了")
+		t.Fatal("the empty file was treated as a token")
 	}
 }
 
@@ -71,7 +71,7 @@ func TestCheck(t *testing.T) {
 			request.Header.Set("Authorization", c.header)
 		}
 		if got := localtoken.Check(request, token); got != c.want {
-			t.Fatalf("Check(%q) = %v，期望 %v", c.header, got, c.want)
+			t.Fatalf("Check(%q) = %v, want %v", c.header, got, c.want)
 		}
 	}
 }

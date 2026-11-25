@@ -1,6 +1,6 @@
-# 工作区是 UTF-8 无 BOM 的文本，统一 LF。编辑器见 .editorconfig。
+# Workspace uses UTF-8 text without BOM, normalized to LF. See .editorconfig.
 * text=auto eol=lf
 
-# 显式声明，避免 auto 探测漂移。
+# Explicit text declarations to avoid auto-detection drift.
 *.go  text eol=lf
 *.md  text eol=lf

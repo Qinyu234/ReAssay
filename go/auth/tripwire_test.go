@@ -12,16 +12,15 @@ import (
 
 var tripwireGrant = regexp.MustCompile(`\bGrant\b`)
 var tripwireWhitelist = map[string]string{
-	"auth/auth.go":                 "Grant 自身的定义",
-	"auth/auth_test.go":            "包内测试要构造根权限",
-	"auth/external_test.go":        "包外测试示范用户侧调用",
-	"auth/tripwire_test.go":        "绊线自己必须写下匹配样例；测试文件不进生产构建",
-	"perm/perm.go":                 "perm 是 auth 的能力包装层，唯一生产调用点",
-	"perm/perm_test.go":            "perm 的测试要构造能力与越界样例",
-	"executor/operation.go":        "生产默认的每会话本地能力；唯一执行路径 Grant",
-	"executor/permission_test.go":  "测试要构造能力与拒绝样例",
-	"mcpserver/permission_test.go": "测试要构造能力与拒绝样例",
-	"subagent/subagent_test.go":    "子代理测试要构造父能力与衰减样例",
+	"auth/auth.go":                 "definition of Grant itself",
+	"auth/auth_test.go":            "in-package tests need to construct root rights",
+	"auth/external_test.go":        "external tests demonstrate user-side calls",
+	"auth/tripwire_test.go":        "the tripwire itself must contain matching samples; test files are not part of production builds",
+	"perm/perm.go":                 "perm is the capability wrapper around auth and the only production call site",
+	"perm/perm_test.go":            "perm tests need to construct capabilities and out-of-bounds samples",
+	"executor/operation.go":        "production default per-session local capability; the only execution path Grant",
+	"executor/permission_test.go":  "tests need to construct capabilities and denial samples",
+	"mcpserver/permission_test.go": "tests need to construct capabilities and denial samples",
 }
 
 func tripwireFind(source string) []string {
@@ -42,13 +41,13 @@ func TestTripwireGrantReferences(t *testing.T) {
 			break
 		}
 		if filepath.Dir(root) == root {
-			t.Fatalf("从 %s 向上没找到 go.mod", file)
+			t.Fatalf("no go.mod found walking up from %s", file)
 		}
 		root = filepath.Dir(root)
 	}
 	for relative := range tripwireWhitelist {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(relative))); err != nil {
-			t.Errorf("白名单条目 %q 的文件不存在：%v", relative, err)
+			t.Errorf("file for whitelist entry %q does not exist: %v", relative, err)
 		}
 	}
 	err := filepath.Walk(root, func(path string, _ os.FileInfo, walkErr error) error {
@@ -64,17 +63,17 @@ func TestTripwireGrantReferences(t *testing.T) {
 			return err
 		}
 		for _, hit := range tripwireFind(string(source)) {
-			t.Errorf("白名单之外的 Grant：%s:%s\n新增调用点必须在白名单里说明理由。", relative, hit)
+			t.Errorf("Grant outside the whitelist: %s:%s\nnew call sites must justify themselves in the whitelist.", relative, hit)
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("扫描失败：%v", err)
+		t.Fatalf("scan failed: %v", err)
 	}
 }
 
 func TestTripwireSelfTest(t *testing.T) {
 	if hits := tripwireFind("auth.Grant(\"root\")\nvar escalate = auth.Grant\nauth.Attenuate(p)"); len(hits) != 2 {
-		t.Fatalf("应只命中 2 行 Grant，实际命中：%v", hits)
+		t.Fatalf("expected exactly 2 matching Grant lines, got: %v", hits)
 	}
 }

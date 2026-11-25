@@ -32,13 +32,13 @@ func TestReadToolRecordsOneRead(t *testing.T) {
 		t.Fatalf("read = %+v", read)
 	}
 	if read.Lines != 2 || read.Bytes != 8 || read.Offset != 1 || read.Limit != readDefaultLimit {
-		t.Fatalf("计数不对：%+v", read)
+		t.Fatalf("counts are wrong: %+v", read)
 	}
 	if read.Via != "read" || read.Call != "" || read.Dir {
-		t.Fatalf("来源不对：%+v", read)
+		t.Fatalf("source is wrong: %+v", read)
 	}
 	if got := chainLen(t, chain); got != before {
-		t.Fatalf("读进了链：%d → %d", before, got)
+		t.Fatalf("read entered the chain: %d -> %d", before, got)
 	}
 }
 
@@ -58,10 +58,10 @@ func TestBashCatRecordsRead(t *testing.T) {
 		t.Fatalf("read = %+v", read)
 	}
 	if read.Digest != world.DigestOf([]byte("hello\n")) || read.Dir {
-		t.Fatalf("摘要不对：%+v", read)
+		t.Fatalf("digest is wrong: %+v", read)
 	}
 	if got := chainLen(t, chain); got != before {
-		t.Fatalf("读进了链：%d → %d", before, got)
+		t.Fatalf("read entered the chain: %d -> %d", before, got)
 	}
 }
 
@@ -84,13 +84,13 @@ func TestBashCatMissingRecordsNothing(t *testing.T) {
 	before := chainLen(t, chain)
 	reply := manager.Run(context.Background(), "cat missing.txt", "")
 	if reply.Exit == 0 || reply.Err == nil {
-		t.Fatalf("cat missing 应当失败：exit=%d err=%v", reply.Exit, reply.Err)
+		t.Fatalf("cat missing should fail: exit=%d err=%v", reply.Exit, reply.Err)
 	}
 	if len(reply.Reads) != 0 {
-		t.Fatalf("不存在的路径被记成了读：%+v", reply.Reads)
+		t.Fatalf("a missing path was recorded as a read: %+v", reply.Reads)
 	}
 	if got := chainLen(t, chain); got != before {
-		t.Fatalf("链变了：%d → %d", before, got)
+		t.Fatalf("chain changed: %d -> %d", before, got)
 	}
 }
 
@@ -108,10 +108,10 @@ func TestReadDigestChangesAfterWrite(t *testing.T) {
 		t.Fatalf("second read: %+v", second)
 	}
 	if first.Reads[0].Digest == second.Reads[0].Digest {
-		t.Fatalf("改写后摘要没变：%s", first.Reads[0].Digest)
+		t.Fatalf("digest did not change after the write: %s", first.Reads[0].Digest)
 	}
 	if second.Reads[0].Digest != world.DigestOf([]byte("new\n")) {
-		t.Fatalf("摘要不是新内容：%s", second.Reads[0].Digest)
+		t.Fatalf("digest is not the new content: %s", second.Reads[0].Digest)
 	}
 }
 
@@ -130,6 +130,6 @@ func TestBashLsRecordsDirRead(t *testing.T) {
 		t.Fatalf("read = %+v", read)
 	}
 	if got := chainLen(t, chain); got != before {
-		t.Fatalf("读进了链：%d → %d", before, got)
+		t.Fatalf("read entered the chain: %d -> %d", before, got)
 	}
 }

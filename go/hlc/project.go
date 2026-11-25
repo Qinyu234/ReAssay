@@ -45,7 +45,7 @@ func NodeID(stateDir string) (string, error) {
 func randomID() (string, error) {
 	var raw [6]byte
 	if _, err := rand.Read(raw[:]); err != nil {
-		return "", fmt.Errorf("hlc: 生成节点标识：%w", err)
+		return "", fmt.Errorf("hlc: generate node id: %w", err)
 	}
 	return hex.EncodeToString(raw[:]), nil
 }

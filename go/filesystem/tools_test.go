@@ -16,7 +16,7 @@ func TestWriteCreatesAndUndoRemoves(t *testing.T) {
 		t.Fatalf("output = %q", reply.Output)
 	}
 	if reply.Seq != 1 || reply.Group == "" || len(reply.Atoms) != 1 {
-		t.Fatalf("链指针没填：seq=%d group=%q atoms=%+v", reply.Seq, reply.Group, reply.Atoms)
+		t.Fatalf("chain pointer was not filled: seq=%d group=%q atoms=%+v", reply.Seq, reply.Group, reply.Atoms)
 	}
 	if content, err := w.Read("a.txt"); err != nil || content != "hello" {
 		t.Fatalf("content = %q, %v", content, err)
@@ -26,14 +26,14 @@ func TestWriteCreatesAndUndoRemoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(records) != 1 || len(records[0].Pairs) != 1 || records[0].Pairs[0].Forward.Kind != "fs.redirect" {
-		t.Fatalf("记录不对：%+v", records)
+		t.Fatalf("record is wrong: %+v", records)
 	}
 
 	if _, err := chain.Undo(w); err != nil {
 		t.Fatalf("undo: %v", err)
 	}
 	if exists, _ := w.ExistsFile("a.txt"); exists {
-		t.Fatal("撤销后新建的文件应当消失")
+		t.Fatal("the newly created file should disappear after undo")
 	}
 }
 
@@ -50,7 +50,7 @@ func TestWriteOverwritesAndUndoRestores(t *testing.T) {
 		t.Fatalf("undo: %v", err)
 	}
 	if content, _ := w.Read("a.txt"); content != "old" {
-		t.Fatalf("撤销后 content = %q", content)
+		t.Fatalf("content after undo = %q", content)
 	}
 }
 
@@ -80,7 +80,7 @@ func TestEditReplacesUniqueTextAndUndoRestores(t *testing.T) {
 		t.Fatalf("undo: %v", err)
 	}
 	if content, _ := w.Read("a.txt"); content != "one two one" {
-		t.Fatalf("撤销后 content = %q", content)
+		t.Fatalf("content after undo = %q", content)
 	}
 }
 
@@ -94,10 +94,10 @@ func TestEditRefusesMissingText(t *testing.T) {
 		t.Fatalf("exit = %d", reply.Exit)
 	}
 	if content, _ := w.Read("a.txt"); content != "abc" {
-		t.Fatalf("内容被改了：%q", content)
+		t.Fatalf("content was modified: %q", content)
 	}
 	if records, _ := chain.Records(); len(records) != 0 {
-		t.Fatalf("不该进链：%d 条", len(records))
+		t.Fatalf("must not enter the chain: %d records", len(records))
 	}
 }
 
@@ -108,10 +108,10 @@ func TestEditRefusesDuplicateText(t *testing.T) {
 		t.Fatalf("err = %v", reply.Err)
 	}
 	if content, _ := w.Read("a.txt"); content != "x x" {
-		t.Fatalf("内容被改了：%q", content)
+		t.Fatalf("content was modified: %q", content)
 	}
 	if records, _ := chain.Records(); len(records) != 0 {
-		t.Fatalf("不该进链：%d 条", len(records))
+		t.Fatalf("must not enter the chain: %d records", len(records))
 	}
 }
 
@@ -133,20 +133,20 @@ func TestReadNumbersLinesAndDoesNotRecord(t *testing.T) {
 		t.Fatalf("output = %q", reply.Output)
 	}
 	if reply.Seq != 0 || reply.Group != "" || len(reply.Atoms) != 0 {
-		t.Fatalf("read 不该有链指针：%+v", reply)
+		t.Fatalf("read must not have a chain pointer: %+v", reply)
 	}
 	if records, _ := chain.Records(); len(records) != 0 {
-		t.Fatalf("read 进了链：%d 条", len(records))
+		t.Fatalf("read entered the chain: %d records", len(records))
 	}
 }
 
 func TestReadOffsetLimitAndTruncationNote(t *testing.T) {
 	manager, _, _ := newManager(t, map[string]string{"a.txt": "a\nb\nc\nd\ne\n"})
-	if got := manager.Read("a.txt", 3, 2).Output; got != "3\tc\n4\td\n…（共 5 行，从第 3 行起只给了 2 行）\n" {
+	if got := manager.Read("a.txt", 3, 2).Output; got != "3\tc\n4\td\n… (5 lines total; from line 3 only 2 lines shown)\n" {
 		t.Fatalf("output = %q", got)
 	}
-	if got := manager.Read("a.txt", 1, 10).Output; strings.Contains(got, "…（") {
-		t.Fatalf("没截断却写了说明：%q", got)
+	if got := manager.Read("a.txt", 1, 10).Output; strings.Contains(got, "… (") {
+		t.Fatalf("wrote a note despite no truncation: %q", got)
 	}
 }
 

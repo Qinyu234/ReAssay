@@ -40,7 +40,7 @@ func resetScratch(w *world.World) error {
 		return err
 	}
 	if !state.IsDir() || state.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%s 不是真实目录（%s）", world.StateDir, state.Mode())
+		return fmt.Errorf("%s is not a real directory (%s)", world.StateDir, state.Mode())
 	}
 	scratch := filepath.Join(w.State(), "tmp")
 	if err := os.RemoveAll(scratch); err != nil {
@@ -98,25 +98,25 @@ func linksAdded(before, after []string) []string {
 	return added
 }
 
-var ErrWorldMayBeDirty = errors.New("外部程序已经改动世界，但这次改动无法记账")
+var ErrWorldMayBeDirty = errors.New("an external program changed the world, but this change cannot be recorded")
 
 func stateTamperedError(before, after world.StateFingerprint) error {
 	changed := after.Changed(before)
 	var b strings.Builder
-	b.WriteString("外部程序返回后，.reassay/ 的状态指纹变了。这次外部程序的改动没有记入指令链。\n\n")
+	b.WriteString("After the external program returned, the .reassay/ state fingerprint changed. This external change was not recorded in the command chain.\n\n")
 	if len(changed) == 0 {
-		b.WriteString("变了的文件：无法逐文件定位（汇总摘要变了，但逐文件对比没有差异；可能是测试桩，或扫描期间状态又被并发改了）。\n")
+		b.WriteString("Changed files: cannot locate them file by file (the aggregate digest changed, but the per-file comparison shows no difference; this may be a test stub, or the state was concurrently modified during the scan).\n")
 	} else {
-		b.WriteString("变了的文件：\n")
+		b.WriteString("Changed files:\n")
 		for index, path := range changed {
 			if index == 10 {
-				fmt.Fprintf(&b, "  …（还有 %d 个）\n", len(changed)-10)
+				fmt.Fprintf(&b, "  ... (and %d more)\n", len(changed)-10)
 				break
 			}
 			fmt.Fprintf(&b, "  .reassay/%s\n", path)
 		}
 	}
-	b.WriteString("\n为什么危险：.reassay/ 是可逆性的根——chain.jsonl 记着每条指令的逆元，hidden/ 存着被 rm 搬走的旧字节，objects/ 存着前像。外部程序（或它启动的子进程）改了这里的字节，已记下的逆元就会和真实世界对不上：undo 会还原出错误的内容，或者把世界外的字节写进来。\n")
+	b.WriteString("\nWhy this is dangerous: .reassay/ is the root of reversibility - chain.jsonl records the inverse of every command, hidden/ stores the old bytes moved away by rm, and objects/ stores preimages. If an external program (or a subprocess it started) changes the bytes here, the recorded inverses no longer match the real world: undo would restore the wrong content, or write in bytes from outside the world.\n")
 
 	chainChanged := false
 	for _, path := range changed {
@@ -124,27 +124,27 @@ func stateTamperedError(before, after world.StateFingerprint) error {
 			chainChanged = true
 		}
 	}
-	b.WriteString("\n恢复：")
+	b.WriteString("\nRecovery: ")
 	if chainChanged {
-		b.WriteString("chain.jsonl 本身已经变了或没了，不要在这个工程上继续 undo。先从版本库/备份恢复 .reassay/，核对链尾 seq/cmd 与你记得的最后一次操作一致之后，再继续。")
+		b.WriteString("chain.jsonl itself has changed or is gone; do not run any more undo on this project. First restore .reassay/ from version control or a backup, verify that the chain tail's seq/cmd match the last operation you remember, and only then continue.")
 	} else {
-		b.WriteString("chain.jsonl 不在上面，链本身可能还完整：先把整个 .reassay/ 复制到工程外留证，核对链尾记录的 seq/cmd 与你记得的最后一次操作是否一致；一致就从链尾逐条 undo 并核对结果，不一致就以版本库/备份里的 .reassay/ 为准。")
+		b.WriteString("chain.jsonl is not listed above, so the chain itself may still be intact: first copy the whole .reassay/ outside the project as evidence, and check whether the chain tail's recorded seq/cmd match the last operation you remember. If they match, undo from the tail one record at a time and verify each result; if not, trust the .reassay/ from version control or the backup.")
 	}
 	return fmt.Errorf("%w\n\n%s", ErrWorldMayBeDirty, b.String())
 }
 
 func linkTamperedError(added []string) error {
 	var b strings.Builder
-	b.WriteString("外部程序在世界里新建了链接（符号链接/目录联接），这次改动没有记入指令链：\n")
+	b.WriteString("After the external program returned, new links (symlinks/directory junctions) were created in the world; this change was not recorded in the command chain:\n")
 	for index, path := range added {
 		if index == 10 {
-			fmt.Fprintf(&b, "  …（还有 %d 个）\n", len(added)-10)
+			fmt.Fprintf(&b, "  ... (and %d more)\n", len(added)-10)
 			break
 		}
 		fmt.Fprintf(&b, "  %s\n", path)
 	}
-	b.WriteString("\n为什么危险：世界的路径解析依赖「解析后仍在根目录之下」。链接会让后续的 open/read/write 穿过世界根，逆元可能落到世界之外，导致撤销不可逆，甚至改坏宿主机的文件。\n")
-	b.WriteString("\n恢复：先删掉这些链接（它们没进链，undo 不管它们），再检查链接指向的目标有没有被外部程序改过；改过的话用链接创建前的备份或版本库恢复目标文件。")
+	b.WriteString("\nWhy this is dangerous: path resolution in the world relies on \"the resolved path still being below the root\". A link can make later open/read/write calls pass through the world root, so an inverse may land outside the world, making undo irreversible or even corrupting files on the host machine.\n")
+	b.WriteString("\nRecovery: delete these links first (they never entered the chain, so undo does not handle them), then check whether the link targets were changed by the external program; if so, restore the target files from a backup taken before the link was created, or from version control.")
 	return fmt.Errorf("%w\n\n%s", ErrWorldMayBeDirty, b.String())
 }
 
@@ -229,26 +229,26 @@ func childEnv(w *world.World, extra []string) []string {
 func runExternal(ctx context.Context, w *world.World, cwd string, mount Mount, args, env []string) (string, int, []world.Pair, error) {
 	limit, err := world.MaxFiles()
 	if err != nil {
-		return "", 1, nil, fmt.Errorf("无法确定外部命令的文件记账上限，拒绝运行：%w", err)
+		return "", 1, nil, fmt.Errorf("cannot determine the file accounting limit for external commands; refusing to run: %w", err)
 	}
 	before, err := w.Capture()
 	if err != nil {
 		return "", 1, nil, err
 	}
 	if len(before.Files) > limit {
-		return "", 1, nil, fmt.Errorf("世界里有 %d 个文件，超过外部命令一次记账的上限 %d（环境变量 REASSAY_MAX_FILES）。外部命令每次要在前后各读一遍世界，文件越多启动越慢；把 REASSAY_MAX_FILES 调大（正整数，如 500000）或缩小工程范围后再试。程序没有运行，世界没有被改动", len(before.Files), limit)
+		return "", 1, nil, fmt.Errorf("the world has %d files, more than the per-run accounting limit for external commands %d (environment variable REASSAY_MAX_FILES). Each external command reads the whole world before and after the run, so startup gets slower as the file count grows; raise REASSAY_MAX_FILES (a positive integer, e.g. 500000) or narrow the project scope and try again. The program was not run and the world was not changed", len(before.Files), limit)
 	}
 
 	if err := resetScratch(w); err != nil {
-		return "", 1, nil, fmt.Errorf("运行外部程序之前无法归零 .reassay/tmp：%w；拒绝运行，避免在状态不明时改世界", err)
+		return "", 1, nil, fmt.Errorf("cannot reset .reassay/tmp before running the external program: %w; refusing to run, to avoid changing the world while the state is unclear", err)
 	}
 	linksBefore, err := scanLinks(w)
 	if err != nil {
-		return "", 1, nil, fmt.Errorf("运行外部程序之前无法扫描世界里的链接：%w；拒绝运行，避免后续路径穿出世界", err)
+		return "", 1, nil, fmt.Errorf("cannot scan the world's links before running the external program: %w; refusing to run, to avoid later paths escaping the world", err)
 	}
 	beforeFingerprint, err := takeFingerprint(w)
 	if err != nil {
-		return "", 1, nil, fmt.Errorf("运行外部程序之前无法给 .reassay/ 算指纹：%w；拒绝运行（读不到的文件不能跳过，跳过就等于给攻击者留洞）", err)
+		return "", 1, nil, fmt.Errorf("cannot fingerprint .reassay/ before running the external program: %w; refusing to run (unreadable files must not be skipped, since skipping them leaves a hole for an attacker)", err)
 	}
 
 	cmd := osexec.CommandContext(ctx, args[0], args[1:]...)
@@ -266,18 +266,18 @@ func runExternal(ctx context.Context, w *world.World, cwd string, mount Mount, a
 	text := HideHostRootText(w, mount, string(output))
 
 	if err := resetScratch(w); err != nil {
-		return text, 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("外部程序返回后无法归零 .reassay/tmp：%w；这次改动没有记入指令链", err))
+		return text, 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("cannot reset .reassay/tmp after the external program returned: %w; this change was not recorded in the command chain", err))
 	}
 	afterFingerprint, err := takeFingerprint(w)
 	if err != nil {
-		return text, 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("外部程序返回后无法给 .reassay/ 算指纹：%w；这次改动没有记入指令链（无法确认可逆性的根没被碰过）", err))
+		return text, 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("cannot fingerprint .reassay/ after the external program returned: %w; this change was not recorded in the command chain (cannot confirm the root of reversibility was untouched)", err))
 	}
 	if beforeFingerprint.Digest != afterFingerprint.Digest {
 		return text, 1, nil, stateTamperedError(beforeFingerprint, afterFingerprint)
 	}
 	linksAfter, err := scanLinks(w)
 	if err != nil {
-		return text, 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("外部程序返回后无法扫描世界里的链接：%w；不能确认它没把路径带出世界，这次改动没有记入指令链", err))
+		return text, 1, nil, errors.Join(ErrWorldMayBeDirty, fmt.Errorf("cannot scan the world's links after the external program returned: %w; cannot confirm it did not take a path outside the world, so this change was not recorded in the command chain", err))
 	}
 	if added := linksAdded(linksBefore, linksAfter); len(added) > 0 {
 		return text, 1, nil, linkTamperedError(added)

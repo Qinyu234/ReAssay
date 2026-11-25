@@ -12,7 +12,7 @@ func grant(t *testing.T, opts auth.Options) auth.Rights {
 	t.Helper()
 	rights, err := auth.Grant(opts)
 	if err != nil {
-		t.Fatalf("Grant(%+v) 意外失败：%v", opts, err)
+		t.Fatalf("Grant(%+v) failed unexpectedly: %v", opts, err)
 	}
 	return rights
 }
@@ -27,7 +27,7 @@ func TestExternalOnlyGrantAndAttenuate(t *testing.T) {
 		MaxAtoms: -1,
 	})
 	if user.MaxBytes() != -1 || user.MaxAtoms() != -1 {
-		t.Fatalf("无上限应通过 getter 读回 -1，得到 %d/%d", user.MaxBytes(), user.MaxAtoms())
+		t.Fatalf("unlimited should read back as -1 through the getter, got %d/%d", user.MaxBytes(), user.MaxAtoms())
 	}
 
 	session := grant(t, auth.Options{
@@ -37,54 +37,54 @@ func TestExternalOnlyGrantAndAttenuate(t *testing.T) {
 	})
 	narrowed, err := auth.Attenuate(user, session)
 	if err != nil {
-		t.Fatalf("session 应在 user 之内：%v", err)
+		t.Fatalf("session should be within user: %v", err)
 	}
 	if narrowed.MaxBytes() != 100 || narrowed.MaxAtoms() != 5 {
-		t.Fatalf("派生后预算应保留，得到 %d/%d", narrowed.MaxBytes(), narrowed.MaxAtoms())
+		t.Fatalf("budget should be preserved after derivation, got %d/%d", narrowed.MaxBytes(), narrowed.MaxAtoms())
 	}
 	if err := narrowed.AllowsRead("src/a/b.go"); err != nil {
-		t.Fatalf("应允许读取 src/a/b.go：%v", err)
+		t.Fatalf("should allow reading src/a/b.go: %v", err)
 	}
 	if err := narrowed.AllowsRead("src/b.go"); err == nil {
-		t.Fatal("session 之外的路径不应被允许")
+		t.Fatal("paths outside the session must not be allowed")
 	}
 	if err := narrowed.AllowsWrite("out/a.txt"); err == nil {
-		t.Fatal("narrowed 没有写权限，不应允许写")
+		t.Fatal("narrowed has no write permission and must not allow writes")
 	}
 
 	if _, err := auth.Attenuate(narrowed, user); err == nil {
-		t.Fatal("Attenuate 不应允许把权限变宽")
+		t.Fatal("Attenuate must not allow widening rights")
 	}
 	if err := user.Within(narrowed); err == nil {
-		t.Fatal("user 不应被 narrowed 包含")
+		t.Fatal("user must not be contained in narrowed")
 	}
 }
 
 func TestExternalZeroValueAndBudgetSemantics(t *testing.T) {
 	var zero auth.Rights
 	if err := zero.AllowsRead("a.txt"); err == nil {
-		t.Fatal("零值不应允许读")
+		t.Fatal("zero value must not allow reads")
 	}
 	if err := zero.AllowsWrite("a.txt"); err == nil {
-		t.Fatal("零值不应允许写")
+		t.Fatal("zero value must not allow writes")
 	}
 	if err := zero.AllowsExec("git"); err == nil {
-		t.Fatal("零值不应允许执行")
+		t.Fatal("zero value must not allow exec")
 	}
 	if zero.MaxBytes() != 0 || zero.MaxAtoms() != 0 {
-		t.Fatalf("零值预算应为 0，得到 %d/%d", zero.MaxBytes(), zero.MaxAtoms())
+		t.Fatalf("zero-value budget should be 0, got %d/%d", zero.MaxBytes(), zero.MaxAtoms())
 	}
 
 	noWrite := grant(t, auth.Options{Write: []string{"**"}, MaxBytes: 0})
 	if err := noWrite.AllowsWrite("a.txt"); err == nil {
-		t.Fatal("MaxBytes=0 时不应允许写")
+		t.Fatal("writes must not be allowed when MaxBytes=0")
 	}
 	unlimited := grant(t, auth.Options{Write: []string{"**"}, Exec: []string{"git"}, MaxBytes: -1, MaxAtoms: -1})
 	if err := unlimited.AllowsWrite("a.txt"); err != nil {
-		t.Fatalf("MaxBytes=-1 应允许写：%v", err)
+		t.Fatalf("MaxBytes=-1 should allow writes: %v", err)
 	}
 	if err := unlimited.AllowsExec("git"); err != nil {
-		t.Fatalf("MaxAtoms=-1 应允许执行：%v", err)
+		t.Fatalf("MaxAtoms=-1 should allow exec: %v", err)
 	}
 }
 
@@ -98,7 +98,7 @@ func TestExternalGrantValidation(t *testing.T) {
 	}
 	for _, opts := range invalid {
 		if _, err := auth.Grant(opts); err == nil {
-			t.Fatalf("Grant(%+v) 应失败", opts)
+			t.Fatalf("Grant(%+v) should fail", opts)
 		}
 	}
 }
@@ -106,22 +106,22 @@ func TestExternalGrantValidation(t *testing.T) {
 func TestExternalRightsHasNoExportedFields(t *testing.T) {
 	typ := reflect.TypeOf(auth.Rights{})
 	if typ.NumField() == 0 {
-		t.Fatal("Rights 不应变成空结构体")
+		t.Fatal("Rights must not become an empty struct")
 	}
 	for i := 0; i < typ.NumField(); i++ {
 		field := typ.Field(i)
 		if field.PkgPath == "" {
-			t.Errorf("包外能看到 Rights.%s 字段；它必须不导出", field.Name)
+			t.Errorf("Rights.%s is visible outside the package; it must be unexported", field.Name)
 		}
 	}
 
 	options := reflect.TypeOf(auth.Options{})
 	if options.NumField() == 0 {
-		t.Fatal("Options 不应为空")
+		t.Fatal("Options must not be empty")
 	}
 	for i := 0; i < options.NumField(); i++ {
 		if options.Field(i).PkgPath != "" {
-			t.Errorf("Options.%s 应导出，方便用户层构造授权", options.Field(i).Name)
+			t.Errorf("Options.%s should be exported so users can construct grants", options.Field(i).Name)
 		}
 	}
 }
@@ -131,9 +131,9 @@ func TestExternalUnlimitedWithinFinite(t *testing.T) {
 	unlimited := grant(t, auth.Options{Read: []string{"**"}, MaxBytes: -1})
 	err := unlimited.Within(finite)
 	if err == nil {
-		t.Fatal("有限父权限不应包含无上限子权限")
+		t.Fatal("a finite parent must not contain unlimited child rights")
 	}
-	if !strings.Contains(err.Error(), "不设上限") {
-		t.Fatalf("错误应说明差在无上限，得到：%v", err)
+	if !strings.Contains(err.Error(), "unlimited") {
+		t.Fatalf("error should mention the unlimited difference, got: %v", err)
 	}
 }

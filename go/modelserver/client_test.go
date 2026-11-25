@@ -10,8 +10,12 @@ import (
 	"sync"
 	"testing"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"reassay/llm"
 	"reassay/modelserver"
+	"reassay/telemetry"
 )
 
 type clientVendor struct {
@@ -24,7 +28,7 @@ type clientVendor struct {
 
 func newClientVendor(t *testing.T) *clientVendor {
 	t.Helper()
-	v := &clientVendor{text: "这一轮做完了。"}
+	v := &clientVendor{text: "done for this round."}
 	v.srv = httptest.NewServer(http.HandlerFunc(v.handle))
 	t.Cleanup(v.srv.Close)
 	return v
@@ -64,7 +68,7 @@ func newModelServer(t *testing.T) (*httptest.Server, string, *clientVendor) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("起 modelserver：%v", err)
+		t.Fatalf("start modelserver: %v", err)
 	}
 	front := httptest.NewServer(server.Handler())
 	t.Cleanup(func() { _ = server.Close() })
@@ -80,29 +84,29 @@ func TestClientChatAgainstModelServer(t *testing.T) {
 		ID:       modelserver.NewRequestID(),
 		Provider: vendor.srv.URL,
 		Model:    "fake-1",
-		System:   "你在一个可逆的世界里工作。",
-		Messages: []modelserver.Message{{Role: "user", Text: "把 a.txt 改对"}},
+		System:   "You work in a reversible world.",
+		Messages: []modelserver.Message{{Role: "user", Text: "fix a.txt"}},
 		Tools: []modelserver.Tool{{
 			Name: "bash", Description: "run", Parameters: json.RawMessage(`{"type":"object"}`),
 		}},
 	})
 	if err != nil {
-		t.Fatalf("调用失败：%v", err)
+		t.Fatalf("call failed: %v", err)
 	}
-	if reply.Text != "这一轮做完了。" {
-		t.Fatalf("文本 = %q", reply.Text)
+	if reply.Text != "done for this round." {
+		t.Fatalf("text = %q", reply.Text)
 	}
 	if reply.Usage.Input != 10 || reply.Usage.Output != 5 {
-		t.Fatalf("用量 = %+v，期望 input=10 output=5", reply.Usage)
+		t.Fatalf("usage = %+v, want input=10 output=5", reply.Usage)
 	}
 	if reply.Replayed {
-		t.Fatal("第一次调用不该是回放")
+		t.Fatal("the first call should not be a replay")
 	}
 	vendor.mu.Lock()
 	hits := vendor.hits
 	vendor.mu.Unlock()
 	if hits != 1 {
-		t.Fatalf("厂商收到 %d 次，期望 1 次", hits)
+		t.Fatalf("vendor received %d requests, want 1", hits)
 	}
 }
 
@@ -117,35 +121,71 @@ func TestClientChatReturnsToolCalls(t *testing.T) {
 	client := &modelserver.Client{BaseURL: front.URL, Token: token, HTTP: front.Client()}
 	reply, err := client.Chat(context.Background(), modelserver.ChatRequest{
 		ID: modelserver.NewRequestID(), Provider: vendor.srv.URL, Model: "fake-1",
-		Messages: []modelserver.Message{{Role: "user", Text: "改吧"}},
+		Messages: []modelserver.Message{{Role: "user", Text: "go ahead"}},
 	})
 	if err != nil {
-		t.Fatalf("调用失败：%v", err)
+		t.Fatalf("call failed: %v", err)
 	}
 	if len(reply.ToolCalls) != 1 {
-		t.Fatalf("工具调用 %d 个，期望 1 个", len(reply.ToolCalls))
+		t.Fatalf("tool call count %d, want 1", len(reply.ToolCalls))
 	}
 	call := reply.ToolCalls[0]
 	if call.ID != "call-01" || call.Name != "bash" || call.Arguments != `{"command":"echo two > a.txt"}` {
-		t.Fatalf("工具调用 = %+v", call)
+		t.Fatalf("tool call = %+v", call)
+	}
+}
+
+func TestClientSendsSessionHeader(t *testing.T) {
+	captured := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		captured <- r.Header.Get("X-ReAssay-Session")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(modelserver.ChatResponse{ID: "req", Model: "fake-1"})
+	}))
+	t.Cleanup(server.Close)
+
+	recorder, err := telemetry.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open telemetry: %v", err)
+	}
+	t.Cleanup(func() { _ = recorder.Close() })
+	ctx, span := recorder.Start(context.Background(), "session.send", trace.SpanKindServer,
+		attribute.String("session.id", "sess-client"),
+	)
+	defer span.End()
+
+	client := &modelserver.Client{BaseURL: server.URL, HTTP: server.Client()}
+	if _, err := client.Chat(ctx, modelserver.ChatRequest{
+		ID: modelserver.NewRequestID(), Provider: "x", Model: "y",
+		Messages: []modelserver.Message{{Role: "user", Text: "hi"}},
+	}); err != nil {
+		t.Fatalf("call failed: %v", err)
+	}
+	select {
+	case got := <-captured:
+		if got != "sess-client" {
+			t.Fatalf("X-ReAssay-Session = %q, want sess-client", got)
+		}
+	default:
+		t.Fatal("the server did not receive X-ReAssay-Session")
 	}
 }
 
 func TestClientRequiresID(t *testing.T) {
 	client := &modelserver.Client{BaseURL: "http://127.0.0.1:1", HTTP: http.DefaultClient}
 	if _, err := client.Chat(context.Background(), modelserver.ChatRequest{Provider: "x", Model: "y"}); err == nil {
-		t.Fatal("缺 id 应该报错")
+		t.Fatal("missing id should report an error")
 	} else if !strings.Contains(err.Error(), "id") {
-		t.Fatalf("错误没说清缺 id：%v", err)
+		t.Fatalf("the error does not explain that id is missing: %v", err)
 	}
 }
 
 func TestClientErrorCarriesStatusAndErrorField(t *testing.T) {
-	long := strings.Repeat("坏", 500)
+	long := strings.Repeat("x", 500)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadGateway)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "模型服务挂了：" + long})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "model service is down: " + long})
 	}))
 	t.Cleanup(server.Close)
 
@@ -155,20 +195,20 @@ func TestClientErrorCarriesStatusAndErrorField(t *testing.T) {
 		Messages: []modelserver.Message{{Role: "user", Text: "hi"}},
 	})
 	if err == nil {
-		t.Fatal("502 应该报错")
+		t.Fatal("502 should report an error")
 	}
 	if reply != nil {
-		t.Fatalf("出错时不该返回半份回执：%+v", reply)
+		t.Fatalf("no partial receipt should be returned on error: %+v", reply)
 	}
 	message := err.Error()
 	if !strings.Contains(message, "502") {
-		t.Fatalf("错误里没有状态码：%s", message)
+		t.Fatalf("the error does not contain the status code: %s", message)
 	}
-	if !strings.Contains(message, "模型服务挂了") {
-		t.Fatalf("错误里没有 error 字段：%s", message)
+	if !strings.Contains(message, "model service is down") {
+		t.Fatalf("the error does not contain the error field: %s", message)
 	}
 	if !strings.Contains(message, "…") {
-		t.Fatalf("长错误没截断：%s", message)
+		t.Fatalf("the long error was not truncated: %s", message)
 	}
 }
 
@@ -177,10 +217,10 @@ func TestNewRequestIDIsUnique(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		id := modelserver.NewRequestID()
 		if len(id) != 32 {
-			t.Fatalf("id 长度 = %d，期望 32：%q", len(id), id)
+			t.Fatalf("id length = %d, want 32: %q", len(id), id)
 		}
 		if seen[id] {
-			t.Fatalf("id 撞了：%s", id)
+			t.Fatalf("id collision: %s", id)
 		}
 		seen[id] = true
 	}

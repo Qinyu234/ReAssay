@@ -14,17 +14,17 @@ import (
 	"reassay/configuration"
 	"reassay/llm"
 	"reassay/localtoken"
-	"reassay/setup"
+	"reassay/store"
 	"reassay/telemetry"
 )
 
 type Config struct {
 	Root               string
+	SessionDB          string
 	Client             *llm.Client
 	Seats              int
 	Now                func() time.Time
 	ConfigurationsPath string
-	SetupDir           string
 }
 
 func DefaultRoot() string {
@@ -46,7 +46,8 @@ type Server struct {
 	token          string
 	mux            *http.ServeMux
 	configurations *configuration.Store
-	setup          *setup.Store
+	sessions       *store.Store
+	sessionLocks   sync.Map
 	recorder       *telemetry.Recorder
 
 	mu     sync.Mutex
@@ -67,7 +68,7 @@ func New(cfg Config) (*Server, error) {
 		root = DefaultRoot()
 	}
 	if err := os.MkdirAll(filepath.Join(root, "requests"), 0o700); err != nil {
-		return nil, fmt.Errorf("modelserver: 建状态目录 %s 失败：%w", root, err)
+		return nil, fmt.Errorf("modelserver: failed to create state directory %s: %w", root, err)
 	}
 	configurationsPath := cfg.ConfigurationsPath
 	if configurationsPath == "" {
@@ -75,22 +76,20 @@ func New(cfg Config) (*Server, error) {
 	}
 	configurations, err := configuration.Open(configurationsPath)
 	if err != nil {
-		return nil, fmt.Errorf("modelserver: 打开配置库 %s 失败：%w", configurationsPath, err)
+		return nil, fmt.Errorf("modelserver: failed to open configuration store %s: %w", configurationsPath, err)
 	}
-	var setupStore *setup.Store
-	if cfg.SetupDir != "" {
-		setupStore, err = setup.Open(cfg.SetupDir)
-		if err != nil {
-			_ = configurations.Close()
-			return nil, fmt.Errorf("modelserver: 打不开注册配置 %s：%w", cfg.SetupDir, err)
-		}
+	sessionDB := cfg.SessionDB
+	if sessionDB == "" {
+		sessionDB = filepath.Join(root, "sessions.db")
+	}
+	sessions, err := store.Open(sessionDB)
+	if err != nil {
+		_ = configurations.Close()
+		return nil, fmt.Errorf("modelserver: failed to open session store %s: %w", sessionDB, err)
 	}
 	client := cfg.Client
 	if client == nil {
 		client = llm.NewClient()
-		if setupStore != nil {
-			client.Key = setupKeySource(setupStore)
-		}
 	}
 	seats := cfg.Seats
 	if seats <= 0 {
@@ -102,11 +101,13 @@ func New(cfg Config) (*Server, error) {
 	}
 	token, err := localtoken.Ensure(root)
 	if err != nil {
+		_ = sessions.Close()
 		_ = configurations.Close()
 		return nil, err
 	}
 	recorder, err := telemetry.Open(root)
 	if err != nil {
+		_ = sessions.Close()
 		_ = configurations.Close()
 		return nil, err
 	}
@@ -117,7 +118,7 @@ func New(cfg Config) (*Server, error) {
 		now:            now,
 		token:          token,
 		configurations: configurations,
-		setup:          setupStore,
+		sessions:       sessions,
 		recorder:       recorder,
 		gates:          map[string]chan struct{}{},
 		flight:         map[string]*flight{},
@@ -128,30 +129,24 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("/v1/chat", s.handleChat)
 	s.mux.HandleFunc("/v1/catalog", s.handleCatalog)
 	s.mux.HandleFunc("/v1/usage", s.handleUsage)
+	s.mux.HandleFunc("POST /v1/sessions", s.handleSessionCreate)
+	s.mux.HandleFunc("GET /v1/sessions/search", s.handleSessionSearch)
+	s.mux.HandleFunc("GET /v1/sessions/{id}", s.handleSessionRead)
+	s.mux.HandleFunc("POST /v1/sessions/{id}/append", s.handleSessionAppend)
+	s.mux.HandleFunc("POST /v1/sessions/{id}/kill", s.handleSessionKill)
+	s.mux.HandleFunc("POST /v1/sessions/{id}/send", s.handleSessionSend)
 	return s, nil
-}
-
-func setupKeySource(store *setup.Store) func(string) (string, error) {
-	return func(provider string) (string, error) {
-		key, err := store.Key(provider)
-		if err == nil {
-			return key, nil
-		}
-		vendor, known := llm.Vendors[provider]
-		if known && vendor.Env != "" {
-			if fromEnv := os.Getenv(vendor.Env); fromEnv != "" {
-				return fromEnv, nil
-			}
-			return "", fmt.Errorf("modelserver: 没有可用的密钥：BYOK 里没有 %s 的密钥（%v），环境变量 %s 也没设置", provider, err, vendor.Env)
-		}
-		return "", fmt.Errorf("modelserver: 没有可用的密钥：BYOK 里没有 %s 的密钥（%v），它也不是内置厂商、没有约定的密钥环境变量", provider, err)
-	}
 }
 
 func (s *Server) Close() error {
 	var closeErr error
+	if s.sessions != nil {
+		closeErr = s.sessions.Close()
+	}
 	if s.configurations != nil {
-		closeErr = s.configurations.Close()
+		if err := s.configurations.Close(); closeErr == nil {
+			closeErr = err
+		}
 	}
 	if err := s.recorder.Close(); err != nil && closeErr == nil {
 		closeErr = err
@@ -167,11 +162,11 @@ func (s *Server) Root() string { return s.root }
 
 func (s *Server) require(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "只接受 GET 与 POST")
+		writeError(w, http.StatusMethodNotAllowed, "accepts GET and POST only")
 		return false
 	}
 	if !localtoken.Check(r, s.token) {
-		writeError(w, http.StatusUnauthorized, "要带 Authorization: Bearer <token>；令牌在状态目录的 token 文件里")
+		writeError(w, http.StatusUnauthorized, "Authorization: Bearer <token> is required; the token is in the token file in the state directory")
 		return false
 	}
 	return true
@@ -179,7 +174,7 @@ func (s *Server) require(w http.ResponseWriter, r *http.Request) bool {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "只接受 GET")
+		writeError(w, http.StatusMethodNotAllowed, "accepts GET only")
 		return
 	}
 	s.mu.Lock()
@@ -239,7 +234,7 @@ func (s *Server) takeSeat(ctx context.Context, provider string) (func(), error) 
 	case gate <- struct{}{}:
 		return func() { <-gate }, nil
 	case <-ctx.Done():
-		return nil, fmt.Errorf("等 %s 的座位时超时：%w", provider, ctx.Err())
+		return nil, fmt.Errorf("timed out waiting for a seat for %s: %w", provider, ctx.Err())
 	}
 }
 
@@ -257,11 +252,11 @@ func (l *ledger) append(line UsageLine) error {
 	defer l.mu.Unlock()
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return fmt.Errorf("modelserver: 打不开账本 %s：%w", l.path, err)
+		return fmt.Errorf("modelserver: failed to open ledger %s: %w", l.path, err)
 	}
 	defer f.Close()
 	if _, err := f.Write(append(raw, '\n')); err != nil {
-		return fmt.Errorf("modelserver: 写账本失败：%w", err)
+		return fmt.Errorf("modelserver: failed to write ledger: %w", err)
 	}
 	return nil
 }
@@ -272,7 +267,7 @@ func (l *ledger) count() (int, error) {
 		return 0, nil
 	}
 	if err != nil {
-		return 0, fmt.Errorf("modelserver: 读账本失败：%w", err)
+		return 0, fmt.Errorf("modelserver: failed to read ledger: %w", err)
 	}
 	count := 0
 	for _, line := range strings.Split(string(raw), "\n") {
@@ -289,7 +284,7 @@ func (l *ledger) tail(n int) ([]UsageLine, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("modelserver: 读账本失败：%w", err)
+		return nil, fmt.Errorf("modelserver: failed to read ledger: %w", err)
 	}
 	var all []UsageLine
 	for _, line := range strings.Split(string(raw), "\n") {
@@ -299,7 +294,7 @@ func (l *ledger) tail(n int) ([]UsageLine, error) {
 		}
 		var entry UsageLine
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
-			return nil, fmt.Errorf("modelserver: 账本有一行读不出来：%w", err)
+			return nil, fmt.Errorf("modelserver: one ledger line could not be read: %w", err)
 		}
 		all = append(all, entry)
 	}

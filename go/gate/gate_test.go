@@ -2,7 +2,6 @@ package gate
 
 import (
 	"fmt"
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -22,6 +21,7 @@ var skipDirs = map[string]bool{
 	".tools":       true,
 	".tmp":         true,
 	".scratch":     true,
+	".reassay":     true,
 	"node_modules": true,
 	"archive":      true,
 }
@@ -35,21 +35,11 @@ var textExts = map[string]bool{
 	".html": true,
 }
 
-var staleRangeExts = map[string]bool{
-	".md":   true,
-	".go":   true,
-	".js":   true,
-	".mjs":  true,
-	".ps1":  true,
-	".css":  true,
-	".html": true,
-}
-
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
 	if err != nil {
-		t.Fatalf("找不到当前目录: %v", err)
+		t.Fatalf("cannot find the current directory: %v", err)
 	}
 	for {
 		if info, err := os.Stat(filepath.Join(dir, "go", "go.mod")); err == nil && !info.IsDir() {
@@ -57,7 +47,7 @@ func repoRoot(t *testing.T) string {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			t.Fatalf("从 %s 向上找不到包含 go/go.mod 的仓库根", dir)
+			t.Fatalf("no repository root containing go/go.mod found walking up from %s", dir)
 		}
 		dir = parent
 	}
@@ -78,16 +68,7 @@ func gateFail(t *testing.T, file string, line int, expected, actual, fix string)
 	if line > 0 {
 		loc = fmt.Sprintf("%s:%d", file, line)
 	}
-	t.Errorf("\n文件: %s\n期望: %s\n实际: %s\n怎么修: %s", loc, expected, actual, fix)
-}
-
-func readText(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("读文件失败 %s: %v", path, err)
-	}
-	return string(data)
+	t.Errorf("\nfile: %s\nexpected: %s\nactual: %s\nhow to fix: %s", loc, expected, actual, fix)
 }
 
 func walkRepo(t *testing.T, root string, fn func(path string)) {
@@ -106,7 +87,7 @@ func walkRepo(t *testing.T, root string, fn func(path string)) {
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("遍历仓库失败: %v", err)
+		t.Fatalf("cannot walk the repository: %v", err)
 	}
 }
 
@@ -116,27 +97,24 @@ func eachLine(text string, fn func(lineNo int, line string)) {
 	}
 }
 
-func Test01LayeredREADMEsExist(t *testing.T) {
+func Test01CoreDocsExist(t *testing.T) {
 	root := repoRoot(t)
 	files := []string{
-		"README.md",
-		"core/README.md",
-		"go/README.md",
-		"go/cmd/README.md",
-		"go/web/README.md",
-		"spec/README.md",
-		"tools/README.md",
+		"README_zh.md",
+		"docs/ARCHITECTURE.md",
+		"docs/CONTRACTS.md",
+		"docs/OBSERVABILITY_AND_EVALUATION.md",
 	}
 	for _, name := range files {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		info, err := os.Stat(path)
 		if err != nil {
-			gateFail(t, name, 0, "文件存在", "不存在或不可读: "+err.Error(),
-				"补写这一层的导航 README；它要说明「这一层放什么、从哪进入、下一步读什么」")
+			gateFail(t, name, 0, "file exists", "missing or unreadable: "+err.Error(),
+				"ensure the core architecture documentation files and README_zh.md exist")
 			continue
 		}
 		if info.IsDir() {
-			gateFail(t, name, 0, "普通文件", "是目录", "把该路径改成 README 文件，或在测试里更正路径")
+			gateFail(t, name, 0, "regular file", "is a directory", "turn that path into a regular file")
 		}
 	}
 }
@@ -155,7 +133,7 @@ func Test02NoStaleServiceNames(t *testing.T) {
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			gateFail(t, relPath(t, root, path), 0, "文件可读", err.Error(), "检查文件权限或是否在扫描范围内")
+			gateFail(t, relPath(t, root, path), 0, "file is readable", err.Error(), "check file permissions or whether it is in the scan scope")
 			return
 		}
 		eachLine(string(data), func(lineNo int, line string) {
@@ -164,9 +142,9 @@ func Test02NoStaleServiceNames(t *testing.T) {
 				return
 			}
 			gateFail(t, relPath(t, root, path), lineNo,
-				"不再出现独立单词 modeld / contextd / hostd",
-				fmt.Sprintf("发现 %q：%s", hit, strings.TrimSpace(line)),
-				"改成现在服务名 modelserver / mcpserver / hostserver；若这行是在列举被禁词，改写措辞，不要留下字面量")
+				"the standalone words modeld / contextd / hostd no longer appear",
+				fmt.Sprintf("found %q: %s", hit, strings.TrimSpace(line)),
+				"use the current service names modelserver and projectserver/mcpserver")
 		})
 	})
 }
@@ -184,111 +162,22 @@ func Test03InstructionVocabularyCount(t *testing.T) {
 	}
 	if total != 17 {
 		gateFail(t, "go/world/instruction.go", 55,
-			"world.Kinds() 返回 17 种指令",
-			fmt.Sprintf("实际 %d 种：%v", total, kinds),
-			"新增/删除 Kind 时同步改 world.Kinds()、core/FILESYSTEM.md、core/TOOLS.md 与逆元")
+			"world.Kinds() returns 17 instruction kinds",
+			fmt.Sprintf("actually %d kinds: %v", total, kinds),
+			"when adding/removing a Kind, update world.Kinds(), docs/ARCHITECTURE.md, and inverses together")
 	}
 	if fsKinds != 15 {
 		gateFail(t, "go/world/instruction.go", 55,
-			"15 种 fs.* 世界指令",
-			fmt.Sprintf("实际 %d 种：%v", fsKinds, kinds),
-			"世界指令的增删必须同时更新词表、证明与 docs 的「15 种世界指令」")
+			"15 fs.* atomic filesystem operations",
+			fmt.Sprintf("actually %d kinds: %v", fsKinds, kinds),
+			"adding/removing filesystem operations requires updating the vocabulary and docs together")
 	}
 	if extKinds != 2 {
 		gateFail(t, "go/world/instruction.go", 55,
-			"2 种 ext.* 世界外效果",
-			fmt.Sprintf("实际 %d 种：%v", extKinds, kinds),
-			"ext.effect / ext.effect_undo 必须成对；增删时同步更新 core/TOOLS.md 与 FILESYSTEM")
+			"2 ext.* external effects",
+			fmt.Sprintf("actually %d kinds: %v", extKinds, kinds),
+			"ext.effect and ext.effect_undo must come in pairs")
 	}
-
-	overviewPath := filepath.Join(repoRoot(t), "core", "FILESYSTEM.md")
-	overview := readText(t, overviewPath)
-	for _, want := range []string{"17", "15 种世界指令", "2 种世界外效果"} {
-		if !strings.Contains(overview, want) {
-			gateFail(t, "core/FILESYSTEM.md", 0,
-				fmt.Sprintf("同时出现 %q（与 world.Kinds() 的 17 = 15 + 2 一致）", want),
-				"未找到该字符串",
-				"改 core/FILESYSTEM.md 的「指令种类」行：17：15 种世界指令 + 2 种世界外效果")
-		}
-	}
-}
-
-func Test04UILabelsConsistent(t *testing.T) {
-	root := repoRoot(t)
-
-	checksPath := filepath.Join(root, "go", "web", "checks.js")
-	checks := readText(t, checksPath)
-	re := regexp.MustCompile(`function\s+checkV(\d+)\s*\(`)
-	matches := re.FindAllStringSubmatch(checks, -1)
-	if len(matches) == 0 {
-		gateFail(t, "go/web/checks.js", 0, "至少定义 checkV1 … checkV16",
-			"一个 function checkV<数字> 都没找到",
-			"确认检查器还是 `function checkV<N>()` 的形状；改名后同步本测试")
-	}
-	numbers := make([]int, 0, len(matches))
-	maxNum := 0
-	for _, m := range matches {
-		n, err := strconv.Atoi(m[1])
-		if err != nil {
-			continue
-		}
-		numbers = append(numbers, n)
-		if n > maxNum {
-			maxNum = n
-		}
-	}
-	sort.Ints(numbers)
-	if maxNum != 16 || len(matches) != 16 {
-		gateFail(t, "go/web/checks.js", 0,
-			"最大编号 16，且恰好 16 个 checkV*",
-			fmt.Sprintf("最大 %d，共 %d 个：%v", maxNum, len(matches), numbers),
-			"V15/V16 已扩进检查器；多一个少一个都要同步 docs 与 tools/ui-check.ps1，不能只改一边")
-	}
-
-	rangeFiles := []string{
-		"core/UI.md",
-		"core/README.md",
-		"README.md",
-		"tools/ui-check.ps1",
-	}
-	for _, name := range rangeFiles {
-		path := filepath.Join(root, filepath.FromSlash(name))
-		data := readText(t, path)
-		if strings.Contains(data, "V1–V16") {
-			continue
-		}
-		if strings.Contains(data, "V1-V16") {
-			t.Logf("建议统一：%s 用了 ASCII 连字符 `V1-V16`，最好改成 en dash `V1–V16`（本 gate 两种都接受）", name)
-			continue
-		}
-		gateFail(t, name, 0,
-			"出现 V1–V16（en dash；ASCII 连字符 V1-V16 也接受）",
-			"未找到 V1–V16 或 V1-V16",
-			"把界面不变量范围更新成 V1–V16；若这一层不列范围，明确引用 core/UI.md")
-	}
-
-	oldRangeRE := regexp.MustCompile(`V1[–-]V13`)
-	gateDir := filepath.Join(root, "go", "gate") + string(os.PathSeparator)
-	walkRepo(t, root, func(path string) {
-		if strings.HasPrefix(path, gateDir) {
-			return
-		}
-		if !staleRangeExts[strings.ToLower(filepath.Ext(path))] {
-			return
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return
-		}
-		eachLine(string(data), func(lineNo int, line string) {
-			if loc := oldRangeRE.FindString(line); loc != "" {
-				gateFail(t, relPath(t, root, path), lineNo,
-					"不再出现旧范围 V1–V13 / V1-V13",
-					fmt.Sprintf("发现 %q：%s", loc, strings.TrimSpace(line)),
-					"改成 V1–V16；注释、工具说明、测试注释都算文档，不能只改 Markdown")
-			}
-		})
-	})
 }
 
 type depRule struct {
@@ -299,43 +188,34 @@ type depRule struct {
 	desc           string
 }
 
-func Test05DependencyDirections(t *testing.T) {
+func Test04DependencyDirections(t *testing.T) {
 	root := repoRoot(t)
 	rules := []depRule{
 		{
-			pkg: "host",
-			forbidden: map[string]bool{
-				"reassay/fsman":      true,
-				"reassay/filesystem": true,
-				"reassay/bash":       true,
-			},
-			desc: "host 不得 import reassay/fsman（历史名）/reassay/filesystem（现名）、reassay/bash（只走 kernel；允许 kernel/store/web/world）",
-		},
-		{
 			pkg:         "world",
 			denyReassay: true,
-			desc:        "world 不得 import 任何 reassay/*（它是依赖图的最底层之一）",
+			desc:        "world must not import any reassay/* package (it is one of the lowest layers of the dependency graph)",
 		},
 		{
 			pkg:            "kernel",
 			allowedReassay: map[string]bool{"reassay/world": true, "reassay/hlc": true},
-			desc:           "kernel 的 reassay/* import 只允许 world、hlc",
+			desc:           "kernel may import only world and hlc from reassay/*",
 		},
 		{
 			pkg:            "llm",
 			allowedReassay: map[string]bool{"reassay/telemetry": true},
-			desc:           "llm 只允许 import telemetry（注入 W3C traceparent），其余 reassay/* 一概不许（厂商客户端不认识本工程）",
+			desc:           "llm may import only telemetry (to inject the W3C traceparent); all other reassay/* packages are forbidden",
 		},
 		{
 			pkg: "modelserver",
 			forbidden: map[string]bool{
 				"reassay/world":      true,
-				"reassay/store":      true,
 				"reassay/fsman":      true,
 				"reassay/filesystem": true,
 				"reassay/bash":       true,
+				"reassay/codemode":   true,
 			},
-			desc: "modelserver 不得 import world/store/fsman（历史名）/filesystem（现名）/bash（不碰世界、不执行命令）",
+			desc: "modelserver may own Session persistence but must not import filesystem execution packages",
 		},
 		{
 			pkg: "mcpserver",
@@ -348,7 +228,7 @@ func Test05DependencyDirections(t *testing.T) {
 				"reassay/reversibility": true,
 				"reassay/kernel":        true,
 			},
-			desc: "mcpserver 不得 import fsman（历史名）/filesystem/bash/agent/perm/reversibility/kernel（执行只走 executor）",
+			desc: "mcpserver must not import fsman/filesystem/bash/agent/perm/reversibility/kernel (execution goes through executor only)",
 		},
 		{
 			pkg: "executor",
@@ -365,12 +245,12 @@ func Test05DependencyDirections(t *testing.T) {
 				"reassay/llm":           true,
 				"reassay/telemetry":     true,
 			},
-			desc: "executor 的 reassay/* import 只允许 world/kernel/hlc/filesystem/bash/agent/perm/reversibility/auth/llm/telemetry；不得 import store/modelserver/mcpserver/configuration",
+			desc: "executor may import only world/kernel/hlc/filesystem/bash/agent/perm/reversibility/auth/llm/telemetry from reassay/*; it must not import store/modelserver/mcpserver/configuration",
 		},
 		{
 			pkg:         "store",
 			denyReassay: true,
-			desc:        "store 不得 import 任何 reassay/*（持久化不反向依赖上层）",
+			desc:        "store must not import any reassay/* package (persistence does not depend back on upper layers)",
 		},
 	}
 
@@ -397,11 +277,11 @@ func Test05DependencyDirections(t *testing.T) {
 		if len(bad) > 0 {
 			sort.Strings(bad)
 			gateFail(t, "go/"+rule.pkg, 0, rule.desc,
-				fmt.Sprintf("违规 import：%v；该包全部 import：%v；其中 reassay/*：%v",
+				fmt.Sprintf("forbidden imports: %v; all imports of this package: %v; reassay/* among them: %v",
 					bad, imports, reassayImports),
-				"把跨层依赖移到 cmd/ 组装，或改成允许的方向；不要在库包里反向 import 上层")
+				"move cross-layer dependencies into cmd/ assembly, or reverse to an allowed direction; do not import upper layers from library packages")
 		} else {
-			t.Logf("%s: import 方向 OK（reassay/*: %v）", rule.pkg, reassayImports)
+			t.Logf("%s: import direction OK (reassay/*: %v)", rule.pkg, reassayImports)
 		}
 	}
 }
@@ -410,7 +290,7 @@ func collectImports(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		t.Fatalf("读目录失败 %s: %v", dir, err)
+		t.Fatalf("cannot read directory %s: %v", dir, err)
 	}
 	set := map[string]bool{}
 	for _, entry := range entries {
@@ -421,12 +301,12 @@ func collectImports(t *testing.T, dir string) []string {
 		path := filepath.Join(dir, name)
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
-			t.Fatalf("解析 import 失败 %s: %v", path, err)
+			t.Fatalf("cannot parse imports in %s: %v", path, err)
 		}
 		for _, spec := range file.Imports {
 			imp, err := strconv.Unquote(spec.Path.Value)
 			if err != nil {
-				t.Fatalf("import 路径不是合法字符串 %s: %v", path, err)
+				t.Fatalf("import path in %s is not a valid string: %v", path, err)
 			}
 			set[imp] = true
 		}
@@ -439,207 +319,9 @@ func collectImports(t *testing.T, dir string) []string {
 	return imports
 }
 
-func Test06HostRoutesDocumented(t *testing.T) {
-	root := repoRoot(t)
-	hostPath := filepath.Join(root, "go", "host", "host.go")
-	routes := hostRoutes(t, hostPath)
-	if len(routes) == 0 {
-		gateFail(t, "go/host/host.go", 0, "至少注册一个 /api/* 路由",
-			"没解析到 mux.Handle / mux.HandleFunc 的 /api/* 字面量",
-			"确认 buildRoutes 仍用 mux.Handle(\"/api/...\") 或 mux.HandleFunc(\"/api/...\") 注册")
-	}
-	doc := readText(t, filepath.Join(root, "core", "API.md"))
-	for _, route := range routes {
-		if route == "/api/" {
-			continue
-		}
-		if !documentedInTable(doc, route) {
-			gateFail(t, "core/API.md", 0,
-				fmt.Sprintf("接口表里出现已注册路径 %s", route),
-				"接口表中没有任何以 | 开头的表格行包含该路径",
-				"在 core/API.md §1 接口表补一行（方法 + 路径 + 返回），或从 go/host/host.go 删除该注册")
-		}
-	}
-	t.Logf("已注册 /api 路径：%v", routes)
-}
-
-func hostRoutes(t *testing.T, path string) []string {
-	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
-	if err != nil {
-		t.Fatalf("解析 %s 失败: %v", path, err)
-	}
-	set := map[string]bool{}
-	ast.Inspect(file, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		ident, ok := sel.X.(*ast.Ident)
-		if !ok || ident.Name != "mux" {
-			return true
-		}
-		if sel.Sel.Name != "Handle" && sel.Sel.Name != "HandleFunc" {
-			return true
-		}
-		if len(call.Args) == 0 {
-			return true
-		}
-		lit, ok := call.Args[0].(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
-			return true
-		}
-		route, err := strconv.Unquote(lit.Value)
-		if err != nil {
-			return true
-		}
-		if strings.HasPrefix(route, "/api/") {
-			set[route] = true
-		}
-		return true
-	})
-	routes := make([]string, 0, len(set))
-	for route := range set {
-		routes = append(routes, route)
-	}
-	sort.Strings(routes)
-	return routes
-}
-
-func documentedInTable(doc, route string) bool {
-	found := false
-	isContinuation := func(b byte) bool {
-		return b == '/' || b == '_' || b == '-' || b == '.' || b == '{' || b == '}' ||
-			(b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
-	}
-	eachLine(doc, func(_ int, line string) {
-		if found || !strings.HasPrefix(strings.TrimSpace(line), "|") {
-			return
-		}
-		for start := 0; ; {
-			i := strings.Index(line[start:], route)
-			if i < 0 {
-				return
-			}
-			end := start + i + len(route)
-			if end >= len(line) || !isContinuation(line[end]) {
-				found = true
-				return
-			}
-			start = end
-		}
-	})
-	return found
-}
-
-var goRunCmdRE = regexp.MustCompile(`go run \./cmd/([A-Za-z0-9_-]+)`)
-
-func Test07CommandsExistAndDocumented(t *testing.T) {
-	root := repoRoot(t)
-
-	for _, name := range []string{"README.md", "go/README.md"} {
-		path := filepath.Join(root, filepath.FromSlash(name))
-		data := readText(t, path)
-		eachLine(data, func(lineNo int, line string) {
-			for _, m := range goRunCmdRE.FindAllStringSubmatch(line, -1) {
-				cmd := m[1]
-				dir := filepath.Join(root, "go", "cmd", cmd)
-				if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-					gateFail(t, name, lineNo,
-						fmt.Sprintf("go run ./cmd/%s 指向存在的目录 go/cmd/%s", cmd, cmd),
-						"go/cmd/"+cmd+" 不存在",
-						"改文档里的命令名，或在 go/cmd/"+cmd+" 补一个 main；不要让读者照抄后 404")
-				}
-			}
-		})
-	}
-
-	cmdDir := filepath.Join(root, "go", "cmd")
-	entries, err := os.ReadDir(cmdDir)
-	if err != nil {
-		t.Fatalf("读 go/cmd 失败: %v", err)
-	}
-	dirs := map[string]bool{}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			dirs[entry.Name()] = true
-			continue
-		}
-		if entry.Name() != "README.md" {
-			gateFail(t, "go/cmd", 0,
-				"go/cmd 下只允许 README.md 与入口目录",
-				"发现多余文件 "+entry.Name(),
-				"把可执行产物/临时文件移出 go/cmd（或用 .gitignore 挡住），入口只留目录")
-		}
-	}
-
-	table := cmdTableNames(t, filepath.Join(cmdDir, "README.md"))
-	for name := range dirs {
-		if !table[name] {
-			gateFail(t, "go/cmd/README.md", 0,
-				fmt.Sprintf("入口表包含现存目录 %q", name),
-				"表里没有这一行",
-				"在「入口一览」表补一行：入口、给谁用、关键参数、打开什么、备注；入口表是导航，漏一个就少一条路")
-		}
-	}
-	for name := range table {
-		if !dirs[name] {
-			gateFail(t, "go/cmd/README.md", 0,
-				fmt.Sprintf("入口表里的 %q 对应真实目录 go/cmd/%s", name, name),
-				"该目录不存在（表外条目）",
-				"删掉表中这一行，或补上 go/cmd/"+name+"；表与磁盘必须双向一致")
-		}
-	}
-}
-
-func cmdTableNames(t *testing.T, path string) map[string]bool {
-	t.Helper()
-	data := readText(t, path)
-	names := map[string]bool{}
-	inSection := false
-	eachLine(data, func(_ int, line string) {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "## ") {
-			if inSection {
-				inSection = false
-				return
-			}
-			if strings.Contains(trimmed, "入口一览") {
-				inSection = true
-			}
-			return
-		}
-		if !inSection || !strings.HasPrefix(trimmed, "|") {
-			return
-		}
-		cells := strings.Split(trimmed, "|")
-		if len(cells) < 2 {
-			return
-		}
-		cell := strings.TrimSpace(cells[1])
-		if cell == "" || cell == "入口" || strings.HasPrefix(cell, "---") {
-			return
-		}
-		name := strings.Trim(cell, "`")
-		if name != "" {
-			names[name] = true
-		}
-	})
-	if len(names) == 0 {
-		gateFail(t, "go/cmd/README.md", 0, "「入口一览」表至少有一行",
-			"没解析到任何入口名",
-			"检查表头是否仍叫「## 入口一览」，第一列是否用反引号包住入口名")
-	}
-	return names
-}
-
 var markdownLinkRE = regexp.MustCompile(`\]\(([^)]+)\)`)
 
-func Test08MarkdownLinksResolve(t *testing.T) {
+func Test05MarkdownLinksResolve(t *testing.T) {
 	root := repoRoot(t)
 	walkRepo(t, root, func(path string) {
 		if strings.ToLower(filepath.Ext(path)) != ".md" {
@@ -685,9 +367,9 @@ func Test08MarkdownLinksResolve(t *testing.T) {
 				dest := filepath.Join(filepath.Dir(path), filepath.FromSlash(target))
 				if _, err := os.Stat(dest); err != nil {
 					gateFail(t, relPath(t, root, path), lineNo,
-						fmt.Sprintf("相对链接目标存在：%s", target),
-						"目标不存在: "+err.Error(),
-						"改链接到真实文件/目录，或把失效文件补回来；允许 ../，但不要让读者点进 404")
+						fmt.Sprintf("relative link target exists: %s", target),
+						"target does not exist: "+err.Error(),
+						"point the link at a real file/directory, or restore the missing file")
 				}
 			}
 		})
@@ -696,7 +378,7 @@ func Test08MarkdownLinksResolve(t *testing.T) {
 
 var fuzzFuncRE = regexp.MustCompile(`(?m)^func\s+(Fuzz[A-Za-z0-9_]*)\s*\(`)
 
-func Test09FuzzTargetsAndDocs(t *testing.T) {
+func Test06FuzzTargetsExist(t *testing.T) {
 	root := repoRoot(t)
 	targets := make([]string, 0)
 	walkRepo(t, root, func(path string) {
@@ -714,75 +396,12 @@ func Test09FuzzTargetsAndDocs(t *testing.T) {
 		})
 	})
 	for _, target := range targets {
-		t.Logf("fuzz 目标: %s", target)
+		t.Logf("fuzz target: %s", target)
 	}
 	if len(targets) < 3 {
 		gateFail(t, "go/**/*_test.go", 0,
-			"全仓至少 3 个 func Fuzz",
-			fmt.Sprintf("只找到 %d 个：%v", len(targets), targets),
-			"给解析器/路径/指令/链记录补 fuzz 目标；语料放 testdata/fuzz，回归要能重放")
-	}
-
-	toolsReadme := filepath.Join(root, "tools", "README.md")
-	data := readText(t, toolsReadme)
-	if !strings.Contains(data, "fuzz.ps1") {
-		gateFail(t, "tools/README.md", 0,
-			"提到 tools/fuzz.ps1（即使用户要跑 fuzz，也知道入口在哪）",
-			"未找到 fuzz.ps1",
-			"在工具表与「跑」小节补 tools/fuzz.ps1；脚本不存在时先让文档一致，再补脚本")
-	}
-}
-
-var (
-	overviewUnitsRE = regexp.MustCompile(`(\d+)\s*个验证单元`)
-	specUnitsRE     = regexp.MustCompile(`总计\s*(\d+)\s*个验证单元`)
-)
-
-func Test10VerificationUnitCountMatches(t *testing.T) {
-	root := repoRoot(t)
-
-	overviewPath := filepath.Join(root, "core", "FILESYSTEM.md")
-	overview := readText(t, overviewPath)
-	overviewNum, overviewLine := 0, 0
-	eachLine(overview, func(lineNo int, line string) {
-		if overviewNum != 0 {
-			return
-		}
-		if m := overviewUnitsRE.FindStringSubmatch(line); m != nil {
-			overviewNum, _ = strconv.Atoi(m[1])
-			overviewLine = lineNo
-		}
-	})
-	if overviewNum == 0 {
-		gateFail(t, "core/FILESYSTEM.md", 0,
-			"证据行含「N 个验证单元」",
-			"没找到形如「99 个验证单元」的数字",
-			"在形式化证明那一行写清验证单元数，例如「Dafny 6 个 .dfy，99 个验证单元」")
-	}
-
-	specPath := filepath.Join(root, "spec", "README.md")
-	spec := readText(t, specPath)
-	specNum, specLine := 0, 0
-	eachLine(spec, func(lineNo int, line string) {
-		if specNum != 0 {
-			return
-		}
-		if m := specUnitsRE.FindStringSubmatch(line); m != nil {
-			specNum, _ = strconv.Atoi(m[1])
-			specLine = lineNo
-		}
-	})
-	if specNum == 0 {
-		gateFail(t, "spec/README.md", 0,
-			"含「总计 N 个验证单元」",
-			"没找到该句式",
-			"在 spec/README.md 的总计段写「总计 N 个验证单元」")
-	}
-
-	if overviewNum != 0 && specNum != 0 && overviewNum != specNum {
-		gateFail(t, fmt.Sprintf("core/FILESYSTEM.md:%d ↔ spec/README.md:%d", overviewLine, specLine), 0,
-			fmt.Sprintf("两处验证单元数一致（core/FILESYSTEM.md = %d）", overviewNum),
-			fmt.Sprintf("core/FILESYSTEM.md = %d，spec/README.md = %d", overviewNum, specNum),
-			"先跑 spec/verify.ps1 确认实际通过数，再统一两处文档；不要只改一处把数字凑上")
+			"at least 3 func Fuzz functions across the repository",
+			fmt.Sprintf("found only %d: %v", len(targets), targets),
+			"add fuzz targets for parsers/paths/instructions/chain records")
 	}
 }

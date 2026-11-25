@@ -2,17 +2,22 @@ package gate
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"reassay/commentlint"
 )
 
-func Test11NoComments(t *testing.T) {
+func TestNoCommentsAndNoHanOutsideREADMEZh(t *testing.T) {
 	root := repoRoot(t)
+	if _, err := os.Stat(filepath.Join(root, "README.md")); err == nil {
+		t.Fatalf("duplicate root README.md is not allowed alongside README_zh.md")
+	}
 	findings, err := commentlint.Scan(root)
 	if err != nil {
-		t.Fatalf("注释扫描失败: %v", err)
+		t.Fatalf("comment and language scan failed: %v", err)
 	}
 	if len(findings) == 0 {
 		return
@@ -26,10 +31,9 @@ func Test11NoComments(t *testing.T) {
 		fmt.Fprintf(&report, "%s:%d:%d: %s\n", finding.Path, finding.Line, finding.Column, finding.Text)
 	}
 	if len(findings) > limit {
-		fmt.Fprintf(&report, "另有 %d 处未列出\n", len(findings)-limit)
+		fmt.Fprintf(&report, "and %d more not listed\n", len(findings)-limit)
 	}
-	t.Fatalf("注释检查失败：%d 处\n%s\n"+
-		"怎么修：删除这些注释（包括行尾注释与块注释），只保留 //go:build、//go:embed 编译指令与 .ps1 首行 shebang；"+
-		"行为说明移到 core/ 文档，可执行契约写进测试。",
+	t.Fatalf("comment and language check failed: %d findings\n%s\n"+
+		"how to fix: remove all comments from source files and remove all Chinese characters outside top-level README_zh.md.",
 		len(findings), report.String())
 }

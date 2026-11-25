@@ -19,17 +19,17 @@ func TestSupportedToolchains(t *testing.T) {
 
 func TestCLIsACCompilerToolchain(t *testing.T) {
 	if !Toolchain("cl") || !Supported("cl") {
-		t.Fatal("cl 应当是工具链程序")
+		t.Fatal("cl should be a toolchain program")
 	}
 	atoms := parseAtoms(t, "cl /nologo /c app.c")
 	if len(atoms) != 1 {
-		t.Fatalf("cl 解析出 %d 个 atom", len(atoms))
+		t.Fatalf("cl parsed into %d atoms", len(atoms))
 	}
 	if !atoms[0].Write() {
-		t.Fatal("cl 编译不是只读命令，Write() 应当为真")
+		t.Fatal("cl compilation is not read-only; Write() should be true")
 	}
 	if effects := atoms[0].Effects(); len(effects) != 0 {
-		t.Fatalf("cl 是工具链，不该产生 ext.effect：%+v", effects)
+		t.Fatalf("cl is a toolchain and must not produce ext.effect: %+v", effects)
 	}
 }
 
@@ -54,11 +54,11 @@ func pinMap(t *testing.T, name string, table map[string]bool, want []string) {
 	sort.Strings(got)
 
 	if len(got) != len(sorted) {
-		t.Fatalf("%s 有 %d 项，期望 %d 项：\n got = %v\nwant = %v", name, len(got), len(sorted), got, sorted)
+		t.Fatalf("%s has %d entries, want %d:\n got = %v\nwant = %v", name, len(got), len(sorted), got, sorted)
 	}
 	for index := range sorted {
 		if got[index] != sorted[index] {
-			t.Fatalf("%s 第 %d 项 = %q，期望 %q：\n got = %v\nwant = %v", name, index, got[index], sorted[index], got, sorted)
+			t.Fatalf("%s entry %d = %q, want %q:\n got = %v\nwant = %v", name, index, got[index], sorted[index], got, sorted)
 		}
 	}
 }
@@ -66,7 +66,7 @@ func pinMap(t *testing.T, name string, table map[string]bool, want []string) {
 func TestEffectProgramsAreObservable(t *testing.T) {
 	for program := range effectPrograms {
 		if _, ok := effectKind(program); !ok {
-			t.Errorf("%s 在 effectPrograms 里，但 effectKind 不认识它：效果会悄悄漏记", program)
+			t.Errorf("%s is in effectPrograms but effectKind does not know it: effects would be silently missed", program)
 		}
 	}
 }
@@ -82,16 +82,16 @@ func TestRefusedPrograms(t *testing.T) {
 	}
 	for _, name := range refused {
 		if Supported(name) {
-			t.Fatalf("%s 被放行了：它没有对应的两格用例，产物形状没人看过", name)
+			t.Fatalf("%s was allowed: it has no corresponding two-case tests, so nobody has inspected the output shape", name)
 		}
 	}
 	if !isProgram("./build.sh") {
-		t.Fatal("./build.sh 应该能跑：它是工程自己的可执行文件")
+		t.Fatal("./build.sh should run: it is the project's own executable")
 	}
 	if !Supported("git") || Toolchain("git") {
-		t.Fatal("git 应当是效果程序，不是工具链")
+		t.Fatal("git should be an effect program, not a toolchain")
 	}
 	if !Supported("curl") || Toolchain("curl") {
-		t.Fatal("curl 应当是效果程序，不是工具链")
+		t.Fatal("curl should be an effect program, not a toolchain")
 	}
 }

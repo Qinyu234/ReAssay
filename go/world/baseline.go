@@ -28,7 +28,7 @@ func (w *World) LoadBaseline() (*Snapshot, int64, bool, error) {
 	}
 	var disk baselineDisk
 	if err := json.Unmarshal(bytes, &disk); err != nil {
-		return nil, 0, false, fmt.Errorf("baseline.json 解析失败：%w", err)
+		return nil, 0, false, fmt.Errorf("failed to parse baseline.json: %w", err)
 	}
 	return &Snapshot{Files: disk.Files}, disk.Time, true, nil
 }

@@ -7,18 +7,6 @@ import (
 	"reassay/world"
 )
 
-type Read struct {
-	Path   string `json:"path"`
-	Digest string `json:"digest"`
-	Bytes  int    `json:"bytes,omitempty"`
-	Lines  int    `json:"lines,omitempty"`
-	Offset int    `json:"offset,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
-	Via    string `json:"via"`
-	Call   string `json:"call,omitempty"`
-	Dir    bool   `json:"dir,omitempty"`
-}
-
 func (m *Manager) readRecords(atom bash.Atom, cwd, call string) []Read {
 	paths := bash.ReadPaths(m.world, atom, cwd)
 	reads := make([]Read, 0, len(paths))

@@ -13,9 +13,9 @@ import (
 func testSkill(id string) Skill {
 	return Skill{
 		ID:           id,
-		Name:         "技能 " + id,
-		Description:  "测试技能",
-		Instructions: "先读再改。",
+		Name:         "skill " + id,
+		Description:  "test skill",
+		Instructions: "read before editing.",
 		Tools:        []string{"read"},
 	}
 }
@@ -25,7 +25,7 @@ func openCatalog(t *testing.T) (*Catalog, string) {
 	path := filepath.Join(t.TempDir(), "personas.json")
 	catalog, err := Open(path)
 	if err != nil {
-		t.Fatalf("打开目录失败：%v", err)
+		t.Fatalf("open catalog: %v", err)
 	}
 	return catalog, path
 }
@@ -35,43 +35,43 @@ func TestSeedDefaults(t *testing.T) {
 	skills := catalog.ListSkills()
 	wantSkills := []string{"change", "delegate", "explore", "plan", "run"}
 	if len(skills) != len(wantSkills) {
-		t.Fatalf("默认技能数 = %d，期望 %d", len(skills), len(wantSkills))
+		t.Fatalf("default skill count = %d, want %d", len(skills), len(wantSkills))
 	}
 	for index, id := range wantSkills {
 		if skills[index].ID != id {
-			t.Fatalf("技能 %d = %q，期望 %q", index, skills[index].ID, id)
+			t.Fatalf("skill %d = %q, want %q", index, skills[index].ID, id)
 		}
 		if skills[index].Revision != 1 {
-			t.Fatalf("技能 %q 版本 = %d", id, skills[index].Revision)
+			t.Fatalf("skill %q revision = %d", id, skills[index].Revision)
 		}
 	}
 	personas := catalog.ListPersonas()
 	if len(personas) != 3 {
-		t.Fatalf("默认人格数 = %d，期望 3", len(personas))
+		t.Fatalf("default persona count = %d, want 3", len(personas))
 	}
 	byID := map[string]Persona{}
 	for _, value := range personas {
 		byID[value.ID] = value
 	}
 	if len(byID["general"].Skills) != 5 || len(byID["implement"].Skills) != 5 {
-		t.Fatalf("general/implement 应当包含全部技能")
+		t.Fatalf("general/implement should include all skills")
 	}
 	if len(byID["review"].Skills) != 2 {
-		t.Fatalf("review 应当只包含两个技能")
+		t.Fatalf("review should include only two skills")
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		t.Fatalf("目录文件不存在：%v", err)
+		t.Fatalf("catalog file does not exist: %v", err)
 	}
 	if info.IsDir() {
-		t.Fatal("目录路径应当是文件")
+		t.Fatal("the catalog path should be a file")
 	}
 	reopened, err := Open(path)
 	if err != nil {
-		t.Fatalf("重新打开失败：%v", err)
+		t.Fatalf("reopen: %v", err)
 	}
 	if len(reopened.ListSkills()) != 5 || len(reopened.ListPersonas()) != 3 {
-		t.Fatal("重新打开后默认目录应当保持")
+		t.Fatal("the default catalog should persist across reopen")
 	}
 }
 
@@ -79,39 +79,39 @@ func TestPublishRevisionsAreImmutable(t *testing.T) {
 	catalog, _ := openCatalog(t)
 	created, err := catalog.PublishSkill(testSkill("custom"), 0)
 	if err != nil {
-		t.Fatalf("创建技能失败：%v", err)
+		t.Fatalf("create skill: %v", err)
 	}
 	if created.Revision != 1 {
-		t.Fatalf("新技能版本 = %d", created.Revision)
+		t.Fatalf("new skill revision = %d", created.Revision)
 	}
 	updated := testSkill("custom")
-	updated.Instructions = "新的说明。"
+	updated.Instructions = "new instructions."
 	second, err := catalog.PublishSkill(updated, 1)
 	if err != nil {
-		t.Fatalf("更新技能失败：%v", err)
+		t.Fatalf("update skill: %v", err)
 	}
 	if second.Revision != 2 {
-		t.Fatalf("更新后版本 = %d", second.Revision)
+		t.Fatalf("revision after update = %d", second.Revision)
 	}
 	first, err := catalog.Skill("custom", 1)
 	if err != nil {
-		t.Fatalf("读取旧版本失败：%v", err)
+		t.Fatalf("read the old revision: %v", err)
 	}
-	if first.Instructions != "先读再改。" {
-		t.Fatalf("旧版本被改写：%q", first.Instructions)
+	if first.Instructions != "read before editing." {
+		t.Fatalf("the old revision was overwritten: %q", first.Instructions)
 	}
 	latest, err := catalog.Skill("custom", 0)
-	if err != nil || latest.Revision != 2 || latest.Instructions != "新的说明。" {
-		t.Fatalf("最新版本 = %+v, %v", latest, err)
+	if err != nil || latest.Revision != 2 || latest.Instructions != "new instructions." {
+		t.Fatalf("latest revision = %+v, %v", latest, err)
 	}
 	if _, err := catalog.PublishSkill(testSkill("custom"), 1); !errors.Is(err, ErrConflict) {
-		t.Fatalf("过期 expected 应当冲突，得到 %v", err)
+		t.Fatalf("a stale expected value should conflict, got %v", err)
 	}
 	if _, err := catalog.PublishSkill(testSkill("custom"), 0); !errors.Is(err, ErrConflict) {
-		t.Fatalf("expected=0 遇到已有 id 应当冲突，得到 %v", err)
+		t.Fatalf("expected=0 with an existing id should conflict, got %v", err)
 	}
 	if _, err := catalog.Skill("custom", 3); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("不存在的版本应当 NotFound，得到 %v", err)
+		t.Fatalf("a missing revision should return NotFound, got %v", err)
 	}
 }
 
@@ -119,30 +119,30 @@ func TestPublishPersonaRevisions(t *testing.T) {
 	catalog, _ := openCatalog(t)
 	value := Persona{
 		ID:          "custom",
-		Name:        "自定义",
-		Description: "测试",
-		Prompt:      "先确认事实。",
+		Name:        "Custom",
+		Description: "Test",
+		Prompt:      "Confirm the facts first.",
 		Skills:      []SkillRef{{ID: "explore", Revision: 1}},
 		Revision:    99,
 	}
 	created, err := catalog.PublishPersona(value, 0)
 	if err != nil {
-		t.Fatalf("创建人格失败：%v", err)
+		t.Fatalf("create persona: %v", err)
 	}
 	if created.Revision != 1 {
-		t.Fatalf("创建时应当忽略输入版本，得到 %d", created.Revision)
+		t.Fatalf("creation should ignore the input revision, got %d", created.Revision)
 	}
-	value.Prompt = "先确认事实，再动手。"
+	value.Prompt = "Confirm the facts first, then act."
 	second, err := catalog.PublishPersona(value, 1)
 	if err != nil {
-		t.Fatalf("更新人格失败：%v", err)
+		t.Fatalf("update persona: %v", err)
 	}
 	if second.Revision != 2 {
-		t.Fatalf("更新后版本 = %d", second.Revision)
+		t.Fatalf("revision after update = %d", second.Revision)
 	}
 	old, err := catalog.Persona("custom", 1)
-	if err != nil || old.Prompt != "先确认事实。" {
-		t.Fatalf("旧人格版本 = %+v, %v", old, err)
+	if err != nil || old.Prompt != "Confirm the facts first." {
+		t.Fatalf("old persona revision = %+v, %v", old, err)
 	}
 }
 
@@ -150,113 +150,113 @@ func TestResolveOrderDedupeAndDigest(t *testing.T) {
 	catalog, _ := openCatalog(t)
 	first := testSkill("alpha")
 	first.Tools = []string{"read", "bash"}
-	first.Instructions = "甲"
+	first.Instructions = "alpha instructions"
 	if _, err := catalog.PublishSkill(first, 0); err != nil {
-		t.Fatalf("创建 alpha 失败：%v", err)
+		t.Fatalf("create alpha: %v", err)
 	}
 	second := testSkill("beta")
 	second.Tools = []string{"bash", "todo"}
-	second.Instructions = "乙"
+	second.Instructions = "beta instructions"
 	if _, err := catalog.PublishSkill(second, 0); err != nil {
-		t.Fatalf("创建 beta 失败：%v", err)
+		t.Fatalf("create beta: %v", err)
 	}
 	persona := Persona{
 		ID:          "custom",
-		Name:        "自定义",
-		Description: "测试",
-		Prompt:      "提示",
+		Name:        "Custom",
+		Description: "Test",
+		Prompt:      "hint",
 		Skills: []SkillRef{
 			{ID: "alpha", Revision: 1},
 			{ID: "beta", Revision: 0},
 		},
 	}
 	if _, err := catalog.PublishPersona(persona, 0); err != nil {
-		t.Fatalf("创建人格失败：%v", err)
+		t.Fatalf("create persona: %v", err)
 	}
 	resolved, err := catalog.Resolve("custom", 0, []SkillRef{
 		{ID: "beta", Revision: 1},
 		{ID: "alpha", Revision: 1},
 	})
 	if err != nil {
-		t.Fatalf("解析失败：%v", err)
+		t.Fatalf("resolve: %v", err)
 	}
-	if resolved.PersonaID != "custom" || resolved.PersonaRevision != 1 || resolved.Prompt != "提示" {
-		t.Fatalf("人格信息 = %+v", resolved)
+	if resolved.PersonaID != "custom" || resolved.PersonaRevision != 1 || resolved.Prompt != "hint" {
+		t.Fatalf("persona info = %+v", resolved)
 	}
 	if len(resolved.Skills) != 2 || resolved.Skills[0].ID != "alpha" || resolved.Skills[1].ID != "beta" {
-		t.Fatalf("技能顺序 = %+v", resolved.Skills)
+		t.Fatalf("skill order = %+v", resolved.Skills)
 	}
-	if len(resolved.Instructions) != 2 || resolved.Instructions[0] != "甲" || resolved.Instructions[1] != "乙" {
-		t.Fatalf("技能说明顺序 = %+v", resolved.Instructions)
+	if len(resolved.Instructions) != 2 || resolved.Instructions[0] != "alpha instructions" || resolved.Instructions[1] != "beta instructions" {
+		t.Fatalf("skill instruction order = %+v", resolved.Instructions)
 	}
 	wantTools := []string{"read", "bash", "todo"}
 	if len(resolved.Tools) != len(wantTools) {
-		t.Fatalf("工具 = %+v", resolved.Tools)
+		t.Fatalf("tools = %+v", resolved.Tools)
 	}
 	for index, tool := range wantTools {
 		if resolved.Tools[index] != tool {
-			t.Fatalf("工具 %d = %q，期望 %q", index, resolved.Tools[index], tool)
+			t.Fatalf("tool %d = %q, want %q", index, resolved.Tools[index], tool)
 		}
 	}
 	if len(resolved.Digest) != 64 {
-		t.Fatalf("摘要长度 = %d", len(resolved.Digest))
+		t.Fatalf("digest length = %d", len(resolved.Digest))
 	}
 	if _, err := hex.DecodeString(resolved.Digest); err != nil {
-		t.Fatalf("摘要不是十六进制：%v", err)
+		t.Fatalf("digest is not hexadecimal: %v", err)
 	}
 	again, err := catalog.Resolve("custom", 1, []SkillRef{{ID: "beta"}, {ID: "alpha"}})
 	if err != nil {
-		t.Fatalf("再次解析失败：%v", err)
+		t.Fatalf("second resolve: %v", err)
 	}
 	if again.Digest != resolved.Digest {
-		t.Fatalf("同样的解析应当得到同样的摘要：%s vs %s", again.Digest, resolved.Digest)
+		t.Fatalf("the same resolution should yield the same digest: %s vs %s", again.Digest, resolved.Digest)
 	}
 	changed := persona
-	changed.Prompt = "改过的提示"
+	changed.Prompt = "edited hint"
 	if _, err := catalog.PublishPersona(changed, 1); err != nil {
-		t.Fatalf("更新人格失败：%v", err)
+		t.Fatalf("update persona: %v", err)
 	}
 	changedResolved, err := catalog.Resolve("custom", 2, nil)
 	if err != nil {
-		t.Fatalf("解析新版本失败：%v", err)
+		t.Fatalf("resolve the new revision: %v", err)
 	}
 	if changedResolved.Digest == resolved.Digest {
-		t.Fatal("提示词变化后摘要应当变化")
+		t.Fatal("the digest should change when the prompt changes")
 	}
 }
 
 func TestUnknownAndInvalid(t *testing.T) {
 	catalog, _ := openCatalog(t)
 	if _, err := catalog.Persona("missing", 0); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("未知人格 = %v", err)
+		t.Fatalf("unknown persona = %v", err)
 	}
 	if _, err := catalog.Skill("missing", 0); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("未知技能 = %v", err)
+		t.Fatalf("unknown skill = %v", err)
 	}
 	if _, err := catalog.Persona("Bad", 0); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("非法 id = %v", err)
+		t.Fatalf("invalid id = %v", err)
 	}
 	if _, err := catalog.PublishSkill(Skill{ID: "ok", Name: "", Instructions: "x"}, 0); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("缺名字 = %v", err)
+		t.Fatalf("missing name = %v", err)
 	}
 	if _, err := catalog.PublishSkill(Skill{ID: "ok", Name: "x", Instructions: ""}, 0); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("缺说明 = %v", err)
+		t.Fatalf("missing description = %v", err)
 	}
 	if _, err := catalog.PublishPersona(Persona{ID: "ok", Name: "x"}, 0); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("缺提示词 = %v", err)
+		t.Fatalf("missing prompt = %v", err)
 	}
 	if _, err := catalog.PublishPersona(Persona{ID: "ok", Name: "x", Prompt: "y", Skills: []SkillRef{{ID: "BAD"}}}, 0); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("非法技能引用 = %v", err)
+		t.Fatalf("invalid skill reference = %v", err)
 	}
 	if _, err := catalog.Resolve("general", 0, []SkillRef{{ID: "missing"}}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("解析未知技能 = %v", err)
+		t.Fatalf("resolve unknown skill = %v", err)
 	}
 }
 
 func TestConcurrentPublishKeepsOneWinner(t *testing.T) {
 	catalog, _ := openCatalog(t)
 	if _, err := catalog.PublishSkill(testSkill("race"), 0); err != nil {
-		t.Fatalf("创建技能失败：%v", err)
+		t.Fatalf("create skill: %v", err)
 	}
 	const workers = 24
 	var wg sync.WaitGroup
@@ -266,7 +266,7 @@ func TestConcurrentPublishKeepsOneWinner(t *testing.T) {
 		go func(index int) {
 			defer wg.Done()
 			value := testSkill("race")
-			value.Description = "并发版本"
+			value.Description = "concurrent version"
 			_, err := catalog.PublishSkill(value, 1)
 			results <- err
 		}(index)
@@ -282,18 +282,18 @@ func TestConcurrentPublishKeepsOneWinner(t *testing.T) {
 		case errors.Is(err, ErrConflict):
 			conflicts++
 		default:
-			t.Fatalf("未预期的错误：%v", err)
+			t.Fatalf("unexpected error: %v", err)
 		}
 	}
 	if winners != 1 || conflicts != workers-1 {
-		t.Fatalf("成功 %d 次，冲突 %d 次", winners, conflicts)
+		t.Fatalf("%d successes, %d conflicts", winners, conflicts)
 	}
 	latest, err := catalog.Skill("race", 0)
 	if err != nil || latest.Revision != 2 {
-		t.Fatalf("最新版本 = %+v, %v", latest, err)
+		t.Fatalf("latest revision = %+v, %v", latest, err)
 	}
 	if _, err := catalog.Skill("race", 3); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("不应出现版本 3：%v", err)
+		t.Fatalf("revision 3 should not exist: %v", err)
 	}
 }
 
@@ -302,28 +302,28 @@ func TestPersistenceAcrossOpen(t *testing.T) {
 	value := testSkill("persisted")
 	value.Tools = []string{"read", "edit"}
 	if _, err := catalog.PublishSkill(value, 0); err != nil {
-		t.Fatalf("创建失败：%v", err)
+		t.Fatalf("create: %v", err)
 	}
 	reopened, err := Open(path)
 	if err != nil {
-		t.Fatalf("重新打开失败：%v", err)
+		t.Fatalf("reopen: %v", err)
 	}
 	loaded, err := reopened.Skill("persisted", 0)
 	if err != nil {
-		t.Fatalf("读取失败：%v", err)
+		t.Fatalf("read: %v", err)
 	}
 	if loaded.Revision != 1 || len(loaded.Tools) != 2 || loaded.Tools[1] != "edit" {
-		t.Fatalf("持久化内容 = %+v", loaded)
+		t.Fatalf("persisted content = %+v", loaded)
 	}
 }
 
 func TestOpenRejectsBrokenFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "personas.json")
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatalf("写坏文件失败：%v", err)
+		t.Fatalf("write corrupt file: %v", err)
 	}
 	if _, err := Open(path); err == nil {
-		t.Fatal("坏 JSON 应当报错")
+		t.Fatal("malformed JSON should report an error")
 	}
 }
 
@@ -331,120 +331,120 @@ func TestReloadSeesAnotherCatalogPublish(t *testing.T) {
 	catalog, path := openCatalog(t)
 	writer, err := Open(path)
 	if err != nil {
-		t.Fatalf("第二次打开失败：%v", err)
+		t.Fatalf("second open: %v", err)
 	}
-	published, err := writer.PublishPersona(Persona{ID: "fresh", Name: "新人格", Prompt: "新提示"}, 0)
+	published, err := writer.PublishPersona(Persona{ID: "fresh", Name: "new persona", Prompt: "new hint"}, 0)
 	if err != nil {
-		t.Fatalf("发布新人格：%v", err)
+		t.Fatalf("publish new persona: %v", err)
 	}
 	if _, err := catalog.Persona("fresh", 0); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("重载前不该看到新人格，得到 %v", err)
+		t.Fatalf("the new persona should not be visible before reload, got %v", err)
 	}
 	if err := catalog.Reload(); err != nil {
-		t.Fatalf("重载失败：%v", err)
+		t.Fatalf("reload: %v", err)
 	}
 	got, err := catalog.Persona("fresh", 0)
 	if err != nil {
-		t.Fatalf("重载后读不到新人格：%v", err)
+		t.Fatalf("cannot read the new persona after reload: %v", err)
 	}
-	if got.Revision != published.Revision || got.Prompt != "新提示" {
-		t.Fatalf("重载后人格 = %+v，期望 %+v", got, published)
+	if got.Revision != published.Revision || got.Prompt != "new hint" {
+		t.Fatalf("persona after reload = %+v, want %+v", got, published)
 	}
 }
 
 func TestReloadSeesDirectFileEdit(t *testing.T) {
 	catalog, path := openCatalog(t)
-	changed := Persona{ID: "general", Name: "通用", Prompt: "直接改过的提示", Revision: 2}
+	changed := Persona{ID: "general", Name: "General", Prompt: "directly edited hint", Revision: 2}
 	raw := storedCatalog{Version: storageVersion, Personas: []personaRecord{{
 		ID: "general",
 		Revisions: []Persona{
-			{ID: "general", Name: "通用", Prompt: "旧提示", Revision: 1},
+			{ID: "general", Name: "General", Prompt: "old hint", Revision: 1},
 			changed,
 		},
 	}}}
 	encoded, err := json.Marshal(raw)
 	if err != nil {
-		t.Fatalf("编码目录：%v", err)
+		t.Fatalf("encode catalog: %v", err)
 	}
 	if err := os.WriteFile(path, encoded, 0o600); err != nil {
-		t.Fatalf("直接写目录：%v", err)
+		t.Fatalf("write the catalog directly: %v", err)
 	}
 	if err := catalog.Reload(); err != nil {
-		t.Fatalf("重载失败：%v", err)
+		t.Fatalf("reload: %v", err)
 	}
 	got, err := catalog.Persona("general", 0)
 	if err != nil {
-		t.Fatalf("重载后读不到人格：%v", err)
+		t.Fatalf("cannot read the persona after reload: %v", err)
 	}
-	if got.Revision != 2 || got.Prompt != "直接改过的提示" {
-		t.Fatalf("重载后人格 = %+v", got)
+	if got.Revision != 2 || got.Prompt != "directly edited hint" {
+		t.Fatalf("persona after reload = %+v", got)
 	}
 	if _, err := catalog.Persona("review", 0); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("整体替换后旧人格该消失，得到 %v", err)
+		t.Fatalf("the old persona should disappear after a full replacement, got %v", err)
 	}
 }
 
 func TestReloadKeepsOldStateOnBrokenFile(t *testing.T) {
 	catalog, path := openCatalog(t)
-	if err := os.WriteFile(path, []byte("{坏掉的"), 0o600); err != nil {
-		t.Fatalf("写坏文件：%v", err)
+	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
+		t.Fatalf("write corrupt file: %v", err)
 	}
 	if err := catalog.Reload(); err == nil {
-		t.Fatal("坏文件重载应当报错")
+		t.Fatal("reloading a corrupt file should report an error")
 	}
 	got, err := catalog.Persona("general", 0)
 	if err != nil {
-		t.Fatalf("重载失败后旧数据不可用：%v", err)
+		t.Fatalf("reload failed and the old data is unusable: %v", err)
 	}
 	if got.Prompt == "" {
-		t.Fatalf("旧人格内容为空：%+v", got)
+		t.Fatalf("the old persona content is empty: %+v", got)
 	}
 	if err := os.Remove(path); err != nil {
-		t.Fatalf("删目录文件：%v", err)
+		t.Fatalf("delete the catalog file: %v", err)
 	}
 	if err := catalog.Reload(); err != nil {
-		t.Fatalf("缺失文件重载应当清空而不是报错：%v", err)
+		t.Fatalf("reloading a missing file should reset instead of erroring: %v", err)
 	}
 	if len(catalog.ListPersonas()) != 0 || len(catalog.ListSkills()) != 0 {
-		t.Fatalf("缺失文件后目录应为空：%+v / %+v", catalog.ListPersonas(), catalog.ListSkills())
+		t.Fatalf("the catalog should be empty after the file goes missing: %+v / %+v", catalog.ListPersonas(), catalog.ListSkills())
 	}
 }
 
 func TestPublishPersonaValidatesSkillRefs(t *testing.T) {
 	catalog, _ := openCatalog(t)
 	if _, err := catalog.PublishPersona(Persona{
-		ID: "bad", Name: "坏", Prompt: "坏。", Skills: []SkillRef{{ID: "missing", Revision: 0}},
+		ID: "bad", Name: "bad", Prompt: "bad.", Skills: []SkillRef{{ID: "missing", Revision: 0}},
 	}, 0); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("不存在的技能应当 ErrInvalid，得到 %v", err)
+		t.Fatalf("a missing skill should return ErrInvalid, got %v", err)
 	}
 	if _, err := catalog.PublishPersona(Persona{
-		ID: "bad", Name: "坏", Prompt: "坏。", Skills: []SkillRef{{ID: "explore", Revision: 99}},
+		ID: "bad", Name: "bad", Prompt: "bad.", Skills: []SkillRef{{ID: "explore", Revision: 99}},
 	}, 0); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("超出范围的技能版本应当 ErrInvalid，得到 %v", err)
+		t.Fatalf("an out-of-range skill revision should return ErrInvalid, got %v", err)
 	}
 	if _, err := catalog.Persona("bad", 0); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("校验失败不该留下人格，得到 %v", err)
+		t.Fatalf("a validation failure should not leave a persona behind, got %v", err)
 	}
 	latest, err := catalog.PublishPersona(Persona{
-		ID: "good", Name: "好", Prompt: "好。", Skills: []SkillRef{{ID: "explore", Revision: 0}},
+		ID: "good", Name: "good", Prompt: "good.", Skills: []SkillRef{{ID: "explore", Revision: 0}},
 	}, 0)
 	if err != nil {
-		t.Fatalf("revision=0 应当接受最新技能版本：%v", err)
+		t.Fatalf("revision=0 should accept the latest skill revision: %v", err)
 	}
 	resolved, err := catalog.Resolve("good", 0, nil)
 	if err != nil {
-		t.Fatalf("解析新人格：%v", err)
+		t.Fatalf("resolve the new persona: %v", err)
 	}
 	if len(resolved.Skills) != 1 || resolved.Skills[0].ID != "explore" {
-		t.Fatalf("解析出的技能 = %+v", resolved.Skills)
+		t.Fatalf("resolved skills = %+v", resolved.Skills)
 	}
-	second, err := catalog.PublishPersona(Persona{ID: "good", Name: "好", Prompt: "好二。"}, latest.Revision)
+	second, err := catalog.PublishPersona(Persona{ID: "good", Name: "good", Prompt: "good two."}, latest.Revision)
 	if err != nil || second.Revision != 2 {
-		t.Fatalf("更新人格 = %+v, %v", second, err)
+		t.Fatalf("update persona = %+v, %v", second, err)
 	}
 	if _, err := catalog.PublishPersona(Persona{
-		ID: "good", Name: "好", Prompt: "好三。", Skills: []SkillRef{{ID: "explore", Revision: 99}},
+		ID: "good", Name: "good", Prompt: "good three.", Skills: []SkillRef{{ID: "explore", Revision: 99}},
 	}, 2); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("更新时越界技能版本应当 ErrInvalid，得到 %v", err)
+		t.Fatalf("an out-of-range skill revision on update should return ErrInvalid, got %v", err)
 	}
 }

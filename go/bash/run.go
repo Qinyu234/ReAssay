@@ -342,7 +342,7 @@ func grepStep(w *world.World, needle, glob string, opts grepOpts) (string, []wor
 					hits = append(hits, fmt.Sprintf("%s:%s", path, line))
 				}
 				if len(hits) >= 500 {
-					hits = append(hits, "（命中超过 500 条，已截断）")
+					hits = append(hits, "(more than 500 matches; truncated)")
 					return strings.Join(hits, "\n") + "\n", nil, nil
 				}
 			}

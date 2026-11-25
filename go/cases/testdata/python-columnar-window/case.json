@@ -1,0 +1,30 @@
+{
+  "id": "python-columnar-window",
+  "lang": "python",
+  "title": "Columnar engine with streaming windows",
+  "description": "Use standard-library typed columns, batch scans, projections, and one-pass partitioned rolling aggregations over an iterable of rows.",
+  "timeout_seconds": 120,
+  "commands": [
+    {
+      "name": "unittest",
+      "argv": ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"]
+    }
+  ],
+  "acceptance": [
+    "Columns reject mixed types and tables reject unequal lengths",
+    "Projection, filtering, and batch scanning preserve column semantics",
+    "Streaming windows maintain independent state per partition",
+    "Window aggregates evict expired rows without buffering the input",
+    "Invalid widths and non-numeric values fail deterministically"
+  ],
+  "source_files": [
+    "columnar/__init__.py",
+    "columnar/column.py",
+    "columnar/engine.py",
+    "columnar/window.py",
+    "tests/test_column.py",
+    "tests/test_engine.py",
+    "tests/test_window.py"
+  ],
+  "determinism_note": "The standard library only, fixed hash seed, UTC timezone, and bytecode writes disabled."
+}

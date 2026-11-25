@@ -48,7 +48,7 @@ type vendorCall struct {
 
 func newFakeVendor(t *testing.T) *fakeVendor {
 	t.Helper()
-	v := &fakeVendor{text: "这一轮做完了。"}
+	v := &fakeVendor{text: "done for this round."}
 	v.srv = httptest.NewServer(http.HandlerFunc(v.handle))
 	t.Cleanup(v.srv.Close)
 	return v
@@ -139,7 +139,7 @@ func (v *fakeVendor) handle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if fail {
-		http.Error(w, `{"error":{"message":"厂商临时故障"}}`, http.StatusInternalServerError)
+		http.Error(w, `{"error":{"message":"temporary vendor failure"}}`, http.StatusInternalServerError)
 		return
 	}
 
@@ -217,7 +217,7 @@ func newServer(t *testing.T, seats int) (*modelserver.Server, *fakeVendor, *http
 		Seats: seats,
 	})
 	if err != nil {
-		t.Fatalf("起 modelserver：%v", err)
+		t.Fatalf("start modelserver: %v", err)
 	}
 	front := httptest.NewServer(server.Handler())
 	t.Cleanup(func() { _ = server.Close() })
@@ -261,7 +261,7 @@ func post(t *testing.T, front *httptest.Server, token, body string) (*http.Respo
 	t.Helper()
 	response, raw, err := send(front, token, body)
 	if err != nil {
-		t.Fatalf("发请求：%v", err)
+		t.Fatalf("send request: %v", err)
 	}
 	return response, raw
 }
@@ -269,71 +269,71 @@ func post(t *testing.T, front *httptest.Server, token, body string) (*http.Respo
 func TestChatNonStream(t *testing.T) {
 	server, vendor, front := newServer(t, 2)
 
-	response, raw := post(t, front, server.Token(), chatBody("req-1", vendor.URL(), "你好", false))
+	response, raw := post(t, front, server.Token(), chatBody("req-1", vendor.URL(), "hello", false))
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d: %s", response.StatusCode, raw)
 	}
 	var got modelserver.ChatResponse
 	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("回应读不出来：%v（%s）", err, raw)
+		t.Fatalf("cannot decode the response: %v (%s)", err, raw)
 	}
-	if got.Text != "这一轮做完了。" {
-		t.Fatalf("文本 = %q", got.Text)
+	if got.Text != "done for this round." {
+		t.Fatalf("text = %q", got.Text)
 	}
 	if got.Usage.Input != 10 || got.Usage.Output != 5 {
-		t.Fatalf("用量 = %+v，期望 input=10 output=5", got.Usage)
+		t.Fatalf("usage = %+v, want input=10 output=5", got.Usage)
 	}
 	if got.Usage.Reasoning != 2 {
-		t.Fatalf("思考 token 没透传：%+v", got.Usage)
+		t.Fatalf("reasoning tokens were not passed through: %+v", got.Usage)
 	}
 	if got.Replayed {
-		t.Fatal("第一次调用不该标成回放")
+		t.Fatal("the first call should not be marked as a replay")
 	}
 	if vendor.Hits() != 1 {
-		t.Fatalf("厂商收到 %d 次，期望 1 次", vendor.Hits())
+		t.Fatalf("vendor received %d requests, want 1", vendor.Hits())
 	}
 
 	raw, err := os.ReadFile(filepath.Join(server.Root(), "usage.jsonl"))
 	if err != nil {
-		t.Fatalf("读账本：%v", err)
+		t.Fatalf("read ledger: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	if len(lines) != 1 {
-		t.Fatalf("账本有 %d 行，期望 1 行：%s", len(lines), raw)
+		t.Fatalf("ledger has %d lines, want 1: %s", len(lines), raw)
 	}
 	var entry modelserver.UsageLine
 	if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
-		t.Fatalf("账本行读不出来：%v", err)
+		t.Fatalf("cannot decode the ledger entry: %v", err)
 	}
 	if entry.ID != "req-1" || entry.Input != 10 || entry.Output != 5 {
-		t.Fatalf("账本行 = %+v", entry)
+		t.Fatalf("ledger entry = %+v", entry)
 	}
 	if entry.Reasoning != 2 {
-		t.Fatalf("账本没记录思考 token：%+v", entry)
+		t.Fatalf("the ledger did not record reasoning tokens: %+v", entry)
 	}
 }
 
 func TestChatStreamsDeltas(t *testing.T) {
 	server, vendor, front := newServer(t, 2)
-	response, raw := post(t, front, server.Token(), chatBody("req-stream", vendor.URL(), "你好", true))
+	response, raw := post(t, front, server.Token(), chatBody("req-stream", vendor.URL(), "hello", true))
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d: %s", response.StatusCode, raw)
 	}
 	if got := response.Header.Get("Content-Type"); !strings.HasPrefix(got, "text/event-stream") {
 		t.Fatalf("Content-Type = %q", got)
 	}
 	deltas, done := parseSSE(t, string(raw))
 	if len(deltas) < 2 {
-		t.Fatalf("只收到 %d 个片段：%s", len(deltas), raw)
+		t.Fatalf("received only %d chunks: %s", len(deltas), raw)
 	}
-	if strings.Join(deltas, "") != "这一轮做完了。" {
-		t.Fatalf("片段拼起来 = %q", strings.Join(deltas, ""))
+	if strings.Join(deltas, "") != "done for this round." {
+		t.Fatalf("concatenated chunks = %q", strings.Join(deltas, ""))
 	}
-	if done == nil || done.Response.Text != "这一轮做完了。" {
-		t.Fatalf("收尾帧 = %+v", done)
+	if done == nil || done.Response.Text != "done for this round." {
+		t.Fatalf("final frame = %+v", done)
 	}
 	if done.Response.Usage.Output != 5 || done.Response.Usage.Reasoning != 2 {
-		t.Fatalf("流式收尾帧用量 = %+v", done.Response.Usage)
+		t.Fatalf("streaming final frame usage = %+v", done.Response.Usage)
 	}
 }
 
@@ -355,7 +355,7 @@ func parseSSE(t *testing.T, body string) ([]string, *sseFrame) {
 		}
 		var frame sseFrame
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &frame); err != nil {
-			t.Fatalf("SSE 帧读不出来：%v（%s）", err, line)
+			t.Fatalf("cannot read SSE frame: %v (%s)", err, line)
 		}
 		if frame.Delta != "" {
 			deltas = append(deltas, frame.Delta)
@@ -370,41 +370,41 @@ func parseSSE(t *testing.T, body string) ([]string, *sseFrame) {
 
 func TestSameIDReplaysWithoutCallingVendor(t *testing.T) {
 	server, vendor, front := newServer(t, 2)
-	body := chatBody("req-2", vendor.URL(), "你好", false)
+	body := chatBody("req-2", vendor.URL(), "hello", false)
 
 	if response, raw := post(t, front, server.Token(), body); response.StatusCode != http.StatusOK {
-		t.Fatalf("第一次：%d %s", response.StatusCode, raw)
+		t.Fatalf("first call: %d %s", response.StatusCode, raw)
 	}
 	response, raw := post(t, front, server.Token(), body)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("第二次：%d %s", response.StatusCode, raw)
+		t.Fatalf("second call: %d %s", response.StatusCode, raw)
 	}
 	var got modelserver.ChatResponse
 	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("回应读不出来：%v", err)
+		t.Fatalf("cannot decode the response: %v", err)
 	}
 	if !got.Replayed {
-		t.Fatal("第二次同一个 id 必须标成回放")
+		t.Fatal("a second call with the same id must be marked as a replay")
 	}
 	if vendor.Hits() != 1 {
-		t.Fatalf("厂商收到 %d 次，期望 1 次（重发不该重复计费）", vendor.Hits())
+		t.Fatalf("vendor received %d requests, want 1 (a resend must not be billed twice)", vendor.Hits())
 	}
 }
 
 func TestSameIDDifferentContentConflicts(t *testing.T) {
 	server, vendor, front := newServer(t, 2)
-	first := chatBody("req-3", vendor.URL(), "你好", false)
-	second := chatBody("req-3", vendor.URL(), "换一句", false)
+	first := chatBody("req-3", vendor.URL(), "hello", false)
+	second := chatBody("req-3", vendor.URL(), "say something else", false)
 
 	if response, raw := post(t, front, server.Token(), first); response.StatusCode != http.StatusOK {
-		t.Fatalf("第一次：%d %s", response.StatusCode, raw)
+		t.Fatalf("first call: %d %s", response.StatusCode, raw)
 	}
 	response, raw := post(t, front, server.Token(), second)
 	if response.StatusCode != http.StatusConflict {
-		t.Fatalf("状态码 %d，期望 409：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d, want 409: %s", response.StatusCode, raw)
 	}
-	if !strings.Contains(string(raw), "已经用于") {
-		t.Fatalf("错误没说清是 id 复用：%s", raw)
+	if !strings.Contains(string(raw), "already used") {
+		t.Fatalf("the error does not explain the id reuse: %s", raw)
 	}
 }
 
@@ -415,8 +415,8 @@ func TestSeatsBoundConcurrency(t *testing.T) {
 	vendor.block = release
 	vendor.mu.Unlock()
 
-	first := chatBody("req-seat-1", vendor.URL(), "一", false)
-	second := chatBody("req-seat-2", vendor.URL(), "二", false)
+	first := chatBody("req-seat-1", vendor.URL(), "one", false)
+	second := chatBody("req-seat-2", vendor.URL(), "two", false)
 
 	firstDone := make(chan struct{})
 	go func() {
@@ -428,7 +428,7 @@ func TestSeatsBoundConcurrency(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if vendor.Hits() != 1 {
-		t.Fatalf("第一个请求没进厂商：hits=%d", vendor.Hits())
+		t.Fatalf("the first request did not reach the vendor: hits=%d", vendor.Hits())
 	}
 
 	secondDone := make(chan struct{})
@@ -438,14 +438,14 @@ func TestSeatsBoundConcurrency(t *testing.T) {
 	}()
 	time.Sleep(150 * time.Millisecond)
 	if hits := vendor.Hits(); hits != 1 {
-		t.Fatalf("座位是 1，第二个请求不该已经进厂商：hits=%d", hits)
+		t.Fatalf("the seat count is 1, so the second request should not have reached the vendor yet: hits=%d", hits)
 	}
 
 	close(release)
 	<-firstDone
 	<-secondDone
 	if got := vendor.MaxConcurrent(); got != 1 {
-		t.Fatalf("厂商侧最大并发 = %d，期望 1", got)
+		t.Fatalf("maximum vendor concurrency = %d, want 1", got)
 	}
 }
 
@@ -455,42 +455,42 @@ func TestVendorFailureIsNotCached(t *testing.T) {
 	vendor.failFirst = 1
 	vendor.mu.Unlock()
 
-	body := chatBody("req-4", vendor.URL(), "你好", false)
+	body := chatBody("req-4", vendor.URL(), "hello", false)
 	response, raw := post(t, front, server.Token(), body)
 	if response.StatusCode != http.StatusBadGateway {
-		t.Fatalf("第一次状态码 %d，期望 502：%s", response.StatusCode, raw)
+		t.Fatalf("first status code %d, want 502: %s", response.StatusCode, raw)
 	}
 	response, raw = post(t, front, server.Token(), body)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("失败的调用被缓存了：%d %s", response.StatusCode, raw)
+		t.Fatalf("a failed call was cached: %d %s", response.StatusCode, raw)
 	}
 	if vendor.Hits() != 2 {
-		t.Fatalf("厂商收到 %d 次，期望 2 次（失败不缓存，重试要真的重试）", vendor.Hits())
+		t.Fatalf("vendor received %d requests, want 2 (failures are not cached, so a retry must really retry)", vendor.Hits())
 	}
 }
 
 func TestAuthAndValidation(t *testing.T) {
 	server, vendor, front := newServer(t, 2)
-	good := chatBody("req-5", vendor.URL(), "你好", false)
+	good := chatBody("req-5", vendor.URL(), "hello", false)
 
 	if response, _ := post(t, front, "", good); response.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("不带令牌：状态码 %d，期望 401", response.StatusCode)
+		t.Fatalf("without a token: status code %d, want 401", response.StatusCode)
 	}
 	if response, _ := post(t, front, "wrong", good); response.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("错令牌：状态码 %d，期望 401", response.StatusCode)
+		t.Fatalf("wrong token: status code %d, want 401", response.StatusCode)
 	}
 
-	noID := chatBody("", vendor.URL(), "你好", false)
+	noID := chatBody("", vendor.URL(), "hello", false)
 	if response, raw := post(t, front, server.Token(), noID); response.StatusCode != http.StatusBadRequest {
-		t.Fatalf("缺 id：状态码 %d，期望 400：%s", response.StatusCode, raw)
+		t.Fatalf("missing id: status code %d, want 400: %s", response.StatusCode, raw)
 	}
 
-	badProvider := chatBody("req-6", "ftp://nothing", "你好", false)
+	badProvider := chatBody("req-6", "ftp://nothing", "hello", false)
 	if response, raw := post(t, front, server.Token(), badProvider); response.StatusCode != http.StatusBadGateway {
-		t.Fatalf("坏厂商：状态码 %d，期望 502：%s", response.StatusCode, raw)
+		t.Fatalf("bad vendor: status code %d, want 502: %s", response.StatusCode, raw)
 	}
 	if vendor.Hits() != 0 {
-		t.Fatalf("被拒绝的请求不该打到厂商：hits=%d", vendor.Hits())
+		t.Fatalf("rejected requests should not reach the vendor: hits=%d", vendor.Hits())
 	}
 }
 
@@ -498,51 +498,51 @@ func TestHealthNeedsNoToken(t *testing.T) {
 	_, _, front := newServer(t, 3)
 	response, err := front.Client().Get(front.URL + "/v1/health")
 	if err != nil {
-		t.Fatalf("探活：%v", err)
+		t.Fatalf("health check: %v", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d", response.StatusCode)
+		t.Fatalf("status code %d", response.StatusCode)
 	}
 	var health map[string]any
 	if err := json.NewDecoder(response.Body).Decode(&health); err != nil {
-		t.Fatalf("探活回应读不出来：%v", err)
+		t.Fatalf("cannot decode the health response: %v", err)
 	}
 	if health["ok"] != true || health["seats"].(float64) != 3 {
-		t.Fatalf("探活 = %+v", health)
+		t.Fatalf("health = %+v", health)
 	}
 }
 
 func TestUsageReportsRequestsAndRecent(t *testing.T) {
 	server, vendor, front := newServer(t, 2)
-	if response, raw := post(t, front, server.Token(), chatBody("req-usage", vendor.URL(), "你好", false)); response.StatusCode != http.StatusOK {
-		t.Fatalf("先发一次对话：状态码 %d：%s", response.StatusCode, raw)
+	if response, raw := post(t, front, server.Token(), chatBody("req-usage", vendor.URL(), "hello", false)); response.StatusCode != http.StatusOK {
+		t.Fatalf("send a chat first: status code %d: %s", response.StatusCode, raw)
 	}
 
 	request, err := http.NewRequest(http.MethodGet, front.URL+"/v1/usage", nil)
 	if err != nil {
-		t.Fatalf("构造用量请求：%v", err)
+		t.Fatalf("build usage request: %v", err)
 	}
 	request.Header.Set("Authorization", "Bearer "+server.Token())
 	response, err := front.Client().Do(request)
 	if err != nil {
-		t.Fatalf("读用量：%v", err)
+		t.Fatalf("read usage: %v", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d", response.StatusCode)
+		t.Fatalf("status code %d", response.StatusCode)
 	}
 	var usage struct {
 		Requests *int              `json:"requests"`
 		Recent   []json.RawMessage `json:"recent"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&usage); err != nil {
-		t.Fatalf("用量回应读不出来：%v", err)
+		t.Fatalf("cannot decode the usage response: %v", err)
 	}
 	if usage.Requests == nil || *usage.Requests != 1 {
-		t.Fatalf("requests = %v，期望 1", usage.Requests)
+		t.Fatalf("requests = %v, want 1", usage.Requests)
 	}
 	if len(usage.Recent) != 1 {
-		t.Fatalf("recent 长度 %d，期望 1", len(usage.Recent))
+		t.Fatalf("recent length %d, want 1", len(usage.Recent))
 	}
 }

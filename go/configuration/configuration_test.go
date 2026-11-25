@@ -318,7 +318,7 @@ func TestValidation(t *testing.T) {
 	}{
 		{"empty name", "", configuration.Revision{}, "name"},
 		{"whitespace name", "   ", configuration.Revision{}, "name"},
-		{"long name", strings.Repeat("界", 81), configuration.Revision{}, "name"},
+		{"long name", strings.Repeat("é", 81), configuration.Revision{}, "name"},
 		{"control name", "bad\nname", configuration.Revision{}, "name"},
 		{"long provider", "Name", configuration.Revision{Provider: strings.Repeat("x", 201)}, "provider"},
 		{"control model", "Name", configuration.Revision{Model: "bad\tmodel"}, "model"},
@@ -365,7 +365,7 @@ func TestValidation(t *testing.T) {
 		t.Fatalf("invalid creates persisted %d configurations", len(list))
 	}
 
-	longest := strings.Repeat("界", 80)
+	longest := strings.Repeat("é", 80)
 	valid, _, err := store.Create(longest, configuration.Revision{
 		Provider: strings.Repeat("x", 200),
 		Model:    "",
@@ -674,13 +674,13 @@ func TestConfigurationDigestEqualContent(t *testing.T) {
 	first := digestOfRevision(t, fullRevision())
 	second := digestOfRevision(t, fullRevision())
 	if first != second {
-		t.Fatalf("相同内容摘要不同：%s 与 %s", first, second)
+		t.Fatalf("identical content produced different digests: %s and %s", first, second)
 	}
 	if len(first) != 64 {
-		t.Fatalf("摘要长度 = %d，want 64：%s", len(first), first)
+		t.Fatalf("digest length = %d, want 64: %s", len(first), first)
 	}
 	if first != strings.ToLower(first) {
-		t.Fatalf("摘要不是小写十六进制：%s", first)
+		t.Fatalf("digest is not lowercase hexadecimal: %s", first)
 	}
 }
 
@@ -692,7 +692,7 @@ func TestConfigurationDigestIgnoresMetadata(t *testing.T) {
 	second.Revision = 99
 	second.CreatedAt = 200
 	if digestOfRevision(t, first) != digestOfRevision(t, second) {
-		t.Fatal("Revision/CreatedAt 不应影响摘要")
+		t.Fatal("Revision/CreatedAt should not affect the digest")
 	}
 }
 
@@ -704,7 +704,7 @@ func TestConfigurationDigestNormalizesNilSlices(t *testing.T) {
 	withEmpty.Instructions = []string{}
 	withEmpty.Components = []configuration.Component{}
 	if digestOfRevision(t, withNil) != digestOfRevision(t, withEmpty) {
-		t.Fatal("nil 与空切片应产生相同摘要")
+		t.Fatal("nil and empty slices should produce the same digest")
 	}
 }
 
@@ -737,7 +737,7 @@ func TestConfigurationDigestSensitiveToSemanticFields(t *testing.T) {
 			changed := fullRevision()
 			tc.mutate(&changed)
 			if got := digestOfRevision(t, changed); got == base {
-				t.Fatalf("%s 变化后摘要未变：%s", tc.name, got)
+				t.Fatalf("digest did not change after %s changed: %s", tc.name, got)
 			}
 		})
 	}
@@ -748,7 +748,7 @@ func TestConfigurationDigestInstructionOrder(t *testing.T) {
 	reversed := fullRevision()
 	reversed.Instructions = []string{"instruction_b", "instruction_a"}
 	if digestOfRevision(t, forward) == digestOfRevision(t, reversed) {
-		t.Fatal("指令顺序应影响摘要")
+		t.Fatal("instruction order should affect the digest")
 	}
 }
 
@@ -761,6 +761,6 @@ func TestConfigurationDigestComponentOrder(t *testing.T) {
 		forward.Components[0],
 	}
 	if digestOfRevision(t, forward) == digestOfRevision(t, reversed) {
-		t.Fatal("组件顺序应影响摘要")
+		t.Fatal("component order should affect the digest")
 	}
 }

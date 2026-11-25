@@ -32,10 +32,10 @@ func TestAtomWriteReadOnlyExternal(t *testing.T) {
 	for _, tc := range cases {
 		atoms := parseAtoms(t, tc.script)
 		if len(atoms) != 1 {
-			t.Fatalf("%q：得到 %d 个 atom", tc.script, len(atoms))
+			t.Fatalf("%q: got %d atoms", tc.script, len(atoms))
 		}
 		if got := atoms[0].Write(); got != tc.writes {
-			t.Fatalf("%q：Write() = %v, want %v", tc.script, got, tc.writes)
+			t.Fatalf("%q: Write() = %v, want %v", tc.script, got, tc.writes)
 		}
 	}
 }
@@ -75,15 +75,15 @@ func TestAtomEffects(t *testing.T) {
 	for _, tc := range cases {
 		atoms := parseAtoms(t, tc.script)
 		if len(atoms) != 1 {
-			t.Fatalf("%q：得到 %d 个 atom", tc.script, len(atoms))
+			t.Fatalf("%q: got %d atoms", tc.script, len(atoms))
 		}
 		got := atoms[0].Effects()
 		if len(got) != len(tc.want) {
-			t.Fatalf("%q：effects = %+v, want %+v", tc.script, got, tc.want)
+			t.Fatalf("%q: effects = %+v, want %+v", tc.script, got, tc.want)
 		}
 		for index := range got {
 			if !reflect.DeepEqual(got[index], tc.want[index]) {
-				t.Fatalf("%q：effects[%d] = %+v, want %+v", tc.script, index, got[index], tc.want[index])
+				t.Fatalf("%q: effects[%d] = %+v, want %+v", tc.script, index, got[index], tc.want[index])
 			}
 		}
 	}

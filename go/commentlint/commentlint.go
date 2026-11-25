@@ -1,15 +1,16 @@
 package commentlint
 
 import (
+	"bytes"
 	"fmt"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -25,6 +26,7 @@ var excludedDirs = map[string]bool{
 	".tmp":         true,
 	".tools":       true,
 	".scratch":     true,
+	".reassay":     true,
 	"node_modules": true,
 	"dist":         true,
 	"vendor":       true,
@@ -34,25 +36,28 @@ var excludedDirs = map[string]bool{
 var sourceExts = map[string]bool{
 	".go":   true,
 	".js":   true,
+	".ts":   true,
+	".rs":   true,
+	".c":    true,
+	".java": true,
+	".py":   true,
 	".css":  true,
 	".html": true,
 	".dfy":  true,
 	".ps1":  true,
 }
 
-var directiveRE = regexp.MustCompile(`^[ \t]*//go:(build|embed)\b`)
-
 func Scan(root string) ([]Finding, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
-		return nil, fmt.Errorf("解析根目录失败: %w", err)
+		return nil, fmt.Errorf("failed to resolve root directory: %w", err)
 	}
 	info, err := os.Stat(absRoot)
 	if err != nil {
-		return nil, fmt.Errorf("读取根目录失败: %w", err)
+		return nil, fmt.Errorf("failed to stat root directory: %w", err)
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("根路径不是目录: %s", absRoot)
+		return nil, fmt.Errorf("root path is not a directory: %s", absRoot)
 	}
 
 	paths := make([]string, 0)
@@ -69,13 +74,11 @@ func Scan(root string) ([]Finding, error) {
 		if !entry.Type().IsRegular() {
 			return nil
 		}
-		if sourceExts[strings.ToLower(filepath.Ext(path))] {
-			paths = append(paths, path)
-		}
+		paths = append(paths, path)
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("遍历目录失败: %w", err)
+		return nil, fmt.Errorf("failed to walk directory tree: %w", err)
 	}
 	sort.Strings(paths)
 
@@ -83,7 +86,7 @@ func Scan(root string) ([]Finding, error) {
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("读取文件失败 %s: %w", path, err)
+			return nil, fmt.Errorf("failed to read file %s: %w", path, err)
 		}
 		rel, err := filepath.Rel(absRoot, path)
 		if err != nil {
@@ -91,38 +94,90 @@ func Scan(root string) ([]Finding, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		ext := strings.ToLower(filepath.Ext(path))
-		var fileFindings []Finding
-		switch ext {
-		case ".go":
-			fileFindings, err = scanGo(rel, data)
-			if err != nil {
-				return nil, err
+		if sourceExts[ext] {
+			var fileFindings []Finding
+			switch ext {
+			case ".go":
+				fileFindings, err = scanGo(rel, data)
+				if err != nil {
+					return nil, err
+				}
+			case ".js", ".ts":
+				fileFindings = scanJS(rel, data)
+			case ".c", ".java", ".rs":
+				fileFindings = scanCLike(rel, data)
+			case ".py":
+				fileFindings = scanPython(rel, data)
+			case ".css":
+				fileFindings = scanCSS(rel, data)
+			case ".html":
+				fileFindings = scanHTML(rel, data)
+			case ".dfy":
+				fileFindings = scanDafny(rel, data)
+			case ".ps1":
+				fileFindings = scanPowerShell(rel, data)
 			}
-		case ".js":
-			fileFindings = scanJS(rel, data)
-		case ".css":
-			fileFindings = scanCSS(rel, data)
-		case ".html":
-			fileFindings = scanHTML(rel, data)
-		case ".dfy":
-			fileFindings = scanDafny(rel, data)
-		case ".ps1":
-			fileFindings = scanPowerShell(rel, data)
+			findings = append(findings, fileFindings...)
 		}
-		findings = append(findings, fileFindings...)
+		if rel != "README_zh.md" && isTextData(data) {
+			findings = append(findings, scanHan(rel, data)...)
+		}
 	}
 	return findings, nil
+}
+
+func isTextData(data []byte) bool {
+	if bytes.IndexByte(data, 0) >= 0 {
+		return false
+	}
+	return utf8.Valid(data)
+}
+
+func scanHan(path string, data []byte) []Finding {
+	findings := make([]Finding, 0)
+	line := 1
+	lineStart := 0
+	for lineStart <= len(data) {
+		lineEnd := lineStart
+		for lineEnd < len(data) && data[lineEnd] != '\n' {
+			lineEnd++
+		}
+		textEnd := lineEnd
+		if textEnd > lineStart && data[textEnd-1] == '\r' {
+			textEnd--
+		}
+		lineText := string(data[lineStart:textEnd])
+		col := 1
+		for _, r := range lineText {
+			if unicode.Is(unicode.Han, r) {
+				findings = append(findings, Finding{
+					Path:   path,
+					Line:   line,
+					Column: col,
+					Text:   cleanText(lineText),
+				})
+				break
+			}
+			col++
+		}
+		if lineEnd >= len(data) {
+			break
+		}
+		lineStart = lineEnd + 1
+		line++
+	}
+	return findings
 }
 
 func scanGo(path string, data []byte) ([]Finding, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, data, parser.ParseComments)
 	if err != nil {
-		return nil, fmt.Errorf("解析 Go 文件失败 %s: %w", path, err)
+		return nil, fmt.Errorf("failed to parse Go file %s: %w", path, err)
 	}
 	tokenFile := fset.File(file.Pos())
 	if tokenFile == nil {
-		return nil, fmt.Errorf("解析 Go 文件失败 %s: 文件位置无效", path)
+		return nil, fmt.Errorf("failed to parse Go file %s: invalid file position", path)
 	}
 	findings := make([]Finding, 0, len(file.Comments))
 	for _, group := range file.Comments {
@@ -132,9 +187,6 @@ func scanGo(path string, data []byte) ([]Finding, error) {
 			continue
 		}
 		raw := string(data[start:end])
-		if allDirectives(raw) {
-			continue
-		}
 		position := fset.Position(group.Pos())
 		findings = append(findings, Finding{
 			Path:   path,
@@ -144,17 +196,6 @@ func scanGo(path string, data []byte) ([]Finding, error) {
 		})
 	}
 	return findings, nil
-}
-
-func allDirectives(raw string) bool {
-	raw = normalizeNewlines(raw)
-	lines := strings.Split(raw, "\n")
-	for _, line := range lines {
-		if !directiveRE.MatchString(strings.TrimSuffix(line, "\r")) {
-			return false
-		}
-	}
-	return len(lines) > 0
 }
 
 func scanJS(path string, data []byte) []Finding {
@@ -184,6 +225,75 @@ func scanJS(path string, data []byte) []Finding {
 				i += 2
 			} else {
 				i = len(data)
+			}
+			findings = append(findings, newFinding(path, data, start, i))
+		default:
+			i++
+		}
+	}
+	return findings
+}
+
+func scanCLike(path string, data []byte) []Finding {
+	findings := make([]Finding, 0)
+	for i := 0; i < len(data); {
+		switch {
+		case data[i] == '\'':
+			i = skipQuoted(data, i, '\'')
+		case data[i] == '"':
+			i = skipQuoted(data, i, '"')
+		case data[i] == '/' && i+1 < len(data) && data[i+1] == '/':
+			start := i
+			i += 2
+			for i < len(data) && data[i] != '\n' {
+				i++
+			}
+			findings = append(findings, newFinding(path, data, start, i))
+		case data[i] == '/' && i+1 < len(data) && data[i+1] == '*':
+			start := i
+			i += 2
+			for i+1 < len(data) && !(data[i] == '*' && data[i+1] == '/') {
+				i++
+			}
+			if i+1 < len(data) {
+				i += 2
+			} else {
+				i = len(data)
+			}
+			findings = append(findings, newFinding(path, data, start, i))
+		default:
+			i++
+		}
+	}
+	return findings
+}
+
+func scanPython(path string, data []byte) []Finding {
+	findings := make([]Finding, 0)
+	for i := 0; i < len(data); {
+		if i+3 <= len(data) && (string(data[i:i+3]) == `"""` || string(data[i:i+3]) == `'''`) {
+			quote := string(data[i : i+3])
+			i += 3
+			for i+3 <= len(data) {
+				if data[i] == '\\' {
+					i += 2
+					continue
+				}
+				if string(data[i:i+3]) == quote {
+					i += 3
+					break
+				}
+				i++
+			}
+			continue
+		}
+		switch data[i] {
+		case '\'', '"':
+			i = skipQuoted(data, i, data[i])
+		case '#':
+			start := i
+			for i < len(data) && data[i] != '\n' {
+				i++
 			}
 			findings = append(findings, newFinding(path, data, start, i))
 		default:
@@ -338,11 +448,6 @@ func scanPowerShellLines(path string, data []byte, multiline bool) ([]Finding, b
 		}
 		text := string(data[lineStart:textEnd])
 		prevBoundary = true
-		if lineNumber == 0 && strings.HasPrefix(text, "#!") {
-			lineStart = lineEnd + 1
-			lineNumber++
-			continue
-		}
 		i := 0
 		if hereEnd != "" {
 			if !strings.HasPrefix(text, hereEnd) {

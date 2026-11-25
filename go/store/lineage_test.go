@@ -17,7 +17,7 @@ func metaRow(t *testing.T, st *Store, id string) (string, string, int, string) {
 	if err := st.db.QueryRow(st.q(
 		"select parent, root, depth, kind from session_meta where session_id = ?"), id).
 		Scan(&parent, &root, &depth, &kind); err != nil {
-		t.Fatalf("读 %s 的 session_meta：%v", id, err)
+		t.Fatalf("read session_meta for %s: %v", id, err)
 	}
 	return parent, root, depth, kind
 }
@@ -56,7 +56,7 @@ func TestCreateWritesRootMeta(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sessions) != 1 {
-		t.Fatalf("List 返回 %d 段，want 1", len(sessions))
+		t.Fatalf("List returned %d sessions, want 1", len(sessions))
 	}
 	assertLineage(t, sessions[0].Header, "", root.ID(), 0, "root")
 
@@ -65,7 +65,7 @@ func TestCreateWritesRootMeta(t *testing.T) {
 		t.Fatal(err)
 	}
 	if resumed.ID() != root.ID() {
-		t.Fatalf("Resume 拿到 %s，want %s", resumed.ID(), root.ID())
+		t.Fatalf("Resume returned %s, want %s", resumed.ID(), root.ID())
 	}
 	assertLineage(t, resumed.Header, "", root.ID(), 0, "root")
 }
@@ -91,11 +91,11 @@ func TestCreateChildLineage(t *testing.T) {
 
 	if parent, metaRoot, depth, kind := metaRow(t, st, child.ID()); parent != root.ID() ||
 		metaRoot != root.ID() || depth != 1 || kind != "subagent" {
-		t.Fatalf("子会话 meta = %q %q %d %q", parent, metaRoot, depth, kind)
+		t.Fatalf("child session meta = %q %q %d %q", parent, metaRoot, depth, kind)
 	}
 	if parent, metaRoot, depth, kind := metaRow(t, st, grandchild.ID()); parent != child.ID() ||
 		metaRoot != root.ID() || depth != 2 || kind != "subagent" {
-		t.Fatalf("孙会话 meta = %q %q %d %q", parent, metaRoot, depth, kind)
+		t.Fatalf("grandchild session meta = %q %q %d %q", parent, metaRoot, depth, kind)
 	}
 
 	for _, want := range []*Session{child, grandchild} {
@@ -111,7 +111,7 @@ func TestCreateChildLineage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sessions) != 3 {
-		t.Fatalf("List 返回 %d 段，want 3", len(sessions))
+		t.Fatalf("List returned %d sessions, want 3", len(sessions))
 	}
 	byID := map[string]Header{}
 	for _, session := range sessions {
@@ -148,7 +148,7 @@ func TestChildrenOrderAndContents(t *testing.T) {
 	if _, err := st.CreateChild(`/work/root`, "deepseek", "flash", first.ID(), 2); err != nil {
 		t.Fatal(err)
 	}
-	if err := first.Append(Event{Role: "user", Content: "子任务问题"}); err != nil {
+	if err := first.Append(Event{Role: "user", Content: "subtask question"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -157,18 +157,18 @@ func TestChildrenOrderAndContents(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(children) != 3 {
-		t.Fatalf("Children 返回 %d 段，want 3", len(children))
+		t.Fatalf("Children returned %d sessions, want 3", len(children))
 	}
 	want := []string{first.ID(), second.ID(), third.ID()}
 	for index, session := range children {
 		if session.ID() != want[index] {
-			t.Fatalf("第 %d 个子会话是 %s，want %s（应按创建顺序）",
+			t.Fatalf("child %d is %s, want %s (should follow creation order)",
 				index, session.ID(), want[index])
 		}
 		assertLineage(t, session.Header, root.ID(), root.ID(), 1, "subagent")
 	}
-	if len(children[0].Events) != 1 || children[0].Events[0].Content != "子任务问题" {
-		t.Fatalf("Children 没有带事件：%+v", children[0].Events)
+	if len(children[0].Events) != 1 || children[0].Events[0].Content != "subtask question" {
+		t.Fatalf("Children did not include events: %+v", children[0].Events)
 	}
 
 	otherChildren, err := st.Children(other.ID())
@@ -176,21 +176,21 @@ func TestChildrenOrderAndContents(t *testing.T) {
 		t.Fatal(err)
 	}
 	if otherChildren == nil || len(otherChildren) != 0 {
-		t.Fatalf("无子会话应当返回空列表，得到 %#v", otherChildren)
+		t.Fatalf("a session with no children should return an empty list, got %#v", otherChildren)
 	}
 	missing, err := st.Children("s999")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(missing) != 0 {
-		t.Fatalf("不存在的父会话返回了 %d 段", len(missing))
+		t.Fatalf("a missing parent session returned %d sessions", len(missing))
 	}
 	empty, err := st.Children("")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(empty) != 0 {
-		t.Fatalf("空父会话返回了 %d 段，want 0", len(empty))
+		t.Fatalf("an empty parent session returned %d sessions, want 0", len(empty))
 	}
 }
 
@@ -202,14 +202,14 @@ func TestCreateChildRejectsKilledParent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := root.Append(Event{Role: "user", Content: "先问一句"}); err != nil {
+	if err := root.Append(Event{Role: "user", Content: "ask one question first"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := root.Kill("结束"); err != nil {
+	if err := root.Kill("finish"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateChild(`/work/root`, "deepseek", "flash", root.ID(), 1); !errors.Is(err, ErrKilled) {
-		t.Fatalf("已终止父会话 CreateChild error = %v，want ErrKilled", err)
+		t.Fatalf("CreateChild on a killed parent session returned error = %v, want ErrKilled", err)
 	}
 
 	var count int
@@ -217,29 +217,29 @@ func TestCreateChildRejectsKilledParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if count != 1 {
-		t.Fatalf("拒绝后库里留下 %d 段会话，want 1（不能有半截子会话）", count)
+		t.Fatalf("%d sessions remain in the database after the rejection, want 1 (no half-created sessions)", count)
 	}
 	loaded, err := st.Load(root.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !loaded.Killed() {
-		t.Fatal("父会话应当仍是终止状态")
+		t.Fatal("the parent session should still be in the killed state")
 	}
-	if err := loaded.Append(Event{Role: "user", Content: "终止后追加"}); !errors.Is(err, ErrKilled) {
-		t.Fatalf("终止后 Append error = %v，want ErrKilled", err)
+	if err := loaded.Append(Event{Role: "user", Content: "append after kill"}); !errors.Is(err, ErrKilled) {
+		t.Fatalf("Append after kill returned error = %v, want ErrKilled", err)
 	}
-	if err := loaded.Kill("再次终止"); !errors.Is(err, ErrKilled) {
-		t.Fatalf("再次 Kill error = %v，want ErrKilled", err)
+	if err := loaded.Kill("kill again"); !errors.Is(err, ErrKilled) {
+		t.Fatalf("second Kill returned error = %v, want ErrKilled", err)
 	}
 	if _, err := st.CreateChild(`/work/root`, "deepseek", "flash", "s999", 1); err == nil {
-		t.Fatal("不存在的父会话建出了子会话")
+		t.Fatal("a child session was created for a missing parent session")
 	}
 	if _, err := st.CreateChild(`/work/root`, "deepseek", "flash", "", 1); err == nil {
-		t.Fatal("空父会话建出了子会话")
+		t.Fatal("a child session was created for an empty parent session")
 	}
 	if _, err := st.CreateChild(`/work/root`, "deepseek", "flash", root.ID(), -1); err == nil {
-		t.Fatal("负深度建出了子会话")
+		t.Fatal("a child session was created at a negative depth")
 	}
 }
 
@@ -277,12 +277,12 @@ func TestLegacyDatabaseWithoutSessionMeta(t *testing.T) {
 values('s1', 'deepseek', 'flash', '--w--', '/w', 1000, 1000)`,
 		`insert into events(session_id, seq, time, type, dir, role, fs_seq, fs_group, payload)
 values('s1', 0, 1000, 'message', 'out', 'user', 0, '',
-'{"seq":0,"type":"message","time":1000,"dir":"out","role":"user","content":"旧事件"}')`,
+'{"seq":0,"type":"message","time":1000,"dir":"out","role":"user","content":"legacy event"}')`,
 	}
 	for _, statement := range legacy {
 		if _, err := raw.Exec(statement); err != nil {
 			raw.Close()
-			t.Fatalf("建旧库：%v\n%s", err, statement)
+			t.Fatalf("create legacy database: %v\n%s", err, statement)
 		}
 	}
 	if err := raw.Close(); err != nil {
@@ -291,47 +291,47 @@ values('s1', 0, 1000, 'message', 'out', 'user', 0, '',
 
 	st, err := Open(path)
 	if err != nil {
-		t.Fatalf("打开旧库：%v", err)
+		t.Fatalf("open legacy database: %v", err)
 	}
 	defer st.Close()
 
 	loaded, err := st.Load("s1")
 	if err != nil {
-		t.Fatalf("读旧会话：%v", err)
+		t.Fatalf("read legacy session: %v", err)
 	}
 	assertLineage(t, loaded.Header, "", "s1", 0, "root")
 	if loaded.Header.CreatedAt != 1000 {
-		t.Fatalf("旧会话时间戳 = %d，want 1000", loaded.Header.CreatedAt)
+		t.Fatalf("legacy session timestamp = %d, want 1000", loaded.Header.CreatedAt)
 	}
-	if len(loaded.Events) != 1 || loaded.Events[0].Content != "旧事件" {
-		t.Fatalf("旧会话事件 = %+v", loaded.Events)
+	if len(loaded.Events) != 1 || loaded.Events[0].Content != "legacy event" {
+		t.Fatalf("legacy session events = %+v", loaded.Events)
 	}
 	if loaded.Killed() {
-		t.Fatal("旧会话不该已终止")
+		t.Fatal("the legacy session should not be killed")
 	}
 
 	child, err := st.CreateChild(`/w`, "deepseek", "flash", "s1", 1)
 	if err != nil {
-		t.Fatalf("旧会话不能当父会话：%v", err)
+		t.Fatalf("the legacy session cannot be used as a parent: %v", err)
 	}
 	assertLineage(t, child.Header, "s1", "s1", 1, "subagent")
 	if parent, root, depth, kind := metaRow(t, st, child.ID()); parent != "s1" ||
 		root != "s1" || depth != 1 || kind != "subagent" {
-		t.Fatalf("子会话 meta = %q %q %d %q", parent, root, depth, kind)
+		t.Fatalf("child session meta = %q %q %d %q", parent, root, depth, kind)
 	}
 	children, err := st.Children("s1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(children) != 1 || children[0].ID() != child.ID() {
-		t.Fatalf("旧会话的 Children = %+v", children)
+		t.Fatalf("Children of the legacy session = %+v", children)
 	}
 	sessions, err := st.List()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(sessions) != 2 {
-		t.Fatalf("旧库加子会话后 List = %d 段，want 2", len(sessions))
+		t.Fatalf("List after adding a child to the legacy database = %d sessions, want 2", len(sessions))
 	}
 }
 
@@ -342,11 +342,11 @@ func TestCompactCostAndReasoningRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compact := &Compact{FromSeq: 0, ToSeq: 7, KeepLast: 6, Summary: "压缩摘要"}
+	compact := &Compact{FromSeq: 0, ToSeq: 7, KeepLast: 6, Summary: "compacted summary"}
 	if err := session.Append(
-		Event{Type: "message", Role: "assistant", Content: "答",
+		Event{Type: "message", Role: "assistant", Content: "answer",
 			Reasoning: 12, CostUSD: 0.125, PriceVersion: "2025-11"},
-		Event{Type: "compact", Dir: "in", Content: "压缩摘要", Compact: compact,
+		Event{Type: "compact", Dir: "in", Content: "compacted summary", Compact: compact,
 			Reasoning: 3, CostUSD: 0.5, PriceVersion: "2025-11"},
 	); err != nil {
 		t.Fatal(err)
@@ -362,22 +362,22 @@ func TestCompactCostAndReasoningRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(loaded.Events) != 2 {
-		t.Fatalf("读回 %d 条事件，want 2", len(loaded.Events))
+		t.Fatalf("read %d events, want 2", len(loaded.Events))
 	}
 	assistant := loaded.Events[0]
 	if assistant.Reasoning != 12 || assistant.CostUSD != 0.125 ||
 		assistant.PriceVersion != "2025-11" {
-		t.Fatalf("推理/费用字段丢了：%+v", assistant)
+		t.Fatalf("reasoning/cost fields lost: %+v", assistant)
 	}
 	if assistant.Compact != nil {
-		t.Fatalf("普通消息带了 compact：%+v", assistant.Compact)
+		t.Fatalf("a plain message carried compact: %+v", assistant.Compact)
 	}
 	event := loaded.Events[1]
 	if event.Compact == nil || !reflect.DeepEqual(*event.Compact, *compact) {
-		t.Fatalf("compact 字段丢了：%+v", event.Compact)
+		t.Fatalf("compact fields lost: %+v", event.Compact)
 	}
 	if event.Reasoning != 3 || event.CostUSD != 0.5 || event.PriceVersion != "2025-11" {
-		t.Fatalf("compact 事件费用字段丢了：%+v", event)
+		t.Fatalf("compact event cost fields lost: %+v", event)
 	}
 
 	var payload string
@@ -387,26 +387,26 @@ func TestCompactCostAndReasoningRoundTrip(t *testing.T) {
 	}
 	for _, key := range []string{`"compact"`, `"reasoning":3`, `"cost_usd":0.5`, `"price_version":"2025-11"`} {
 		if !strings.Contains(payload, key) {
-			t.Fatalf("payload 里没有 %s：%s", key, payload)
+			t.Fatalf("payload does not contain %s: %s", key, payload)
 		}
 	}
 
-	old := []byte(`{"seq":1,"type":"message","time":5,"role":"assistant","content":"旧","output":9}`)
+	old := []byte(`{"seq":1,"type":"message","time":5,"role":"assistant","content":"legacy","output":9}`)
 	var legacy Event
 	if err := json.Unmarshal(old, &legacy); err != nil {
-		t.Fatalf("旧事件 JSON 解不开：%v", err)
+		t.Fatalf("legacy event JSON cannot be decoded: %v", err)
 	}
 	if legacy.Reasoning != 0 || legacy.CostUSD != 0 || legacy.PriceVersion != "" ||
-		legacy.Compact != nil || legacy.Content != "旧" || legacy.Output != 9 {
-		t.Fatalf("旧事件解出了新字段：%+v", legacy)
+		legacy.Compact != nil || legacy.Content != "legacy" || legacy.Output != 9 {
+		t.Fatalf("a legacy event decoded new fields: %+v", legacy)
 	}
-	encoded, err := json.Marshal(Event{Type: "message", Role: "user", Content: "问"})
+	encoded, err := json.Marshal(Event{Type: "message", Role: "user", Content: "ask"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"reasoning", "cost_usd", "price_version", "compact"} {
 		if strings.Contains(string(encoded), `"`+key+`"`) {
-			t.Fatalf("零值字段 %s 被写进了 JSON：%s", key, encoded)
+			t.Fatalf("zero-value field %s was written to JSON: %s", key, encoded)
 		}
 	}
 }
@@ -424,7 +424,7 @@ func TestAuditFieldsRoundTrip(t *testing.T) {
 	}
 	if err := root.Append(Event{
 		Type: "spawn", Child: child.ID(), Depth: 1, Persona: "reviewer",
-		Capability: "digest-abc", Warning: "部分能力被收窄",
+		Capability: "digest-abc", Warning: "some capabilities were narrowed",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -439,12 +439,12 @@ func TestAuditFieldsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(loaded.Events) != 1 {
-		t.Fatalf("读回 %d 条事件，want 1", len(loaded.Events))
+		t.Fatalf("read %d events, want 1", len(loaded.Events))
 	}
 	event := loaded.Events[0]
 	if event.Child != child.ID() || event.Depth != 1 || event.Persona != "reviewer" ||
-		event.Capability != "digest-abc" || event.Warning != "部分能力被收窄" {
-		t.Fatalf("审计字段丢了：%+v", event)
+		event.Capability != "digest-abc" || event.Warning != "some capabilities were narrowed" {
+		t.Fatalf("audit fields lost: %+v", event)
 	}
 
 	var payload string
@@ -457,30 +457,30 @@ func TestAuditFieldsRoundTrip(t *testing.T) {
 		`"depth":1`,
 		`"persona":"reviewer"`,
 		`"capability":"digest-abc"`,
-		`"warning":"部分能力被收窄"`,
+		`"warning":"some capabilities were narrowed"`,
 	} {
 		if !strings.Contains(payload, key) {
-			t.Fatalf("payload 里没有 %s：%s", key, payload)
+			t.Fatalf("payload does not contain %s: %s", key, payload)
 		}
 	}
 
 	var old Event
 	if err := json.Unmarshal(
-		[]byte(`{"seq":0,"type":"message","time":9,"role":"user","content":"旧事件"}`), &old); err != nil {
+		[]byte(`{"seq":0,"type":"message","time":9,"role":"user","content":"legacy event"}`), &old); err != nil {
 		t.Fatal(err)
 	}
 	if old.Child != "" || old.Depth != 0 || old.Persona != "" ||
-		old.Capability != "" || old.Warning != "" || old.Content != "旧事件" {
-		t.Fatalf("旧 JSON 解出了审计字段：%+v", old)
+		old.Capability != "" || old.Warning != "" || old.Content != "legacy event" {
+		t.Fatalf("legacy JSON decoded audit fields: %+v", old)
 	}
 
-	encoded, err := json.Marshal(Event{Type: "message", Role: "user", Content: "问"})
+	encoded, err := json.Marshal(Event{Type: "message", Role: "user", Content: "ask"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"child", "depth", "persona", "capability", "warning"} {
 		if strings.Contains(string(encoded), `"`+key+`"`) {
-			t.Fatalf("零值字段 %s 被写进了 JSON：%s", key, encoded)
+			t.Fatalf("zero-value field %s was written to JSON: %s", key, encoded)
 		}
 	}
 }
@@ -497,7 +497,7 @@ func TestQueriesCoverLineageSQL(t *testing.T) {
 		"where m.parent = ?",
 	} {
 		if !strings.Contains(joined, needle) {
-			t.Fatalf("Queries() 里没有 %q", needle)
+			t.Fatalf("Queries() does not contain %q", needle)
 		}
 	}
 }
@@ -514,7 +514,7 @@ func TestChildrenAfterKilledChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := child.Kill("子任务取消"); err != nil {
+	if err := child.Kill("subtask cancelled"); err != nil {
 		t.Fatal(err)
 	}
 	children, err := st.Children(root.ID())
@@ -522,9 +522,9 @@ func TestChildrenAfterKilledChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(children) != 1 || !children[0].Killed() {
-		t.Fatalf("终止的子会话应当仍在 Children 里：%+v", children)
+		t.Fatalf("a killed child session should still appear in Children: %+v", children)
 	}
 	if _, err := st.CreateChild(`/work/root`, "deepseek", "flash", child.ID(), 2); !errors.Is(err, ErrKilled) {
-		t.Fatalf("已终止子会话还能再建孙会话：%v", err)
+		t.Fatalf("a killed child session could still create a grandchild: %v", err)
 	}
 }

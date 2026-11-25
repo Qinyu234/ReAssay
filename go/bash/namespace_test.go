@@ -340,7 +340,7 @@ func TestCdWithoutArgumentReturnsToProjectRoot(t *testing.T) {
 		t.Fatalf("cd: code=%d err=%v", code, err)
 	}
 	if cwd != mount.Path() {
-		t.Fatalf("cd 之后 cwd = %q，应当是 %q", cwd, mount.Path())
+		t.Fatalf("cwd after cd = %q, should be %q", cwd, mount.Path())
 	}
 }
 
@@ -352,12 +352,12 @@ func TestCdRejectsMissingComponentBeforeDotDot(t *testing.T) {
 	mount := testMount()
 	_, cwd, _, err := runNamespace(t, w, mount, mount.Path(), "cd nope/..")
 	if err == nil {
-		t.Fatalf("cd nope/.. 成功了，cwd = %q", cwd)
+		t.Fatalf("cd nope/.. succeeded, cwd = %q", cwd)
 	}
 	if !errors.Is(err, ErrNotExist) {
-		t.Fatalf("错误应当是 ENOENT，实际 %v", err)
+		t.Fatalf("error should be ENOENT, got %v", err)
 	}
 	if cwd != mount.Path() {
-		t.Fatalf("失败的 cd 不该移动视角：%q", cwd)
+		t.Fatalf("a failed cd must not move the view: %q", cwd)
 	}
 }

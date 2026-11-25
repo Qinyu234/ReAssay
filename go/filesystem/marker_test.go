@@ -10,9 +10,9 @@ import (
 func noInterrupt(t *testing.T, chain *world.Chain, what string) {
 	t.Helper()
 	if interrupt, ok, err := chain.Interrupted(); err != nil {
-		t.Fatalf("%s：读记号报错 %v", what, err)
+		t.Fatalf("%s: reading the marker failed: %v", what, err)
 	} else if ok {
-		t.Fatalf("%s：不该留记号，留着的是 %q", what, interrupt.Cmd)
+		t.Fatalf("%s: must not leave a marker, found %q", what, interrupt.Cmd)
 	}
 }
 
@@ -22,33 +22,33 @@ func TestWriteLeavesNoMarker(t *testing.T) {
 	if reply := manager.Write(context.Background(), "a.txt", "hello", ""); reply.Err != nil {
 		t.Fatalf("write: %v", reply.Err)
 	}
-	noInterrupt(t, chain, "write 成功")
+	noInterrupt(t, chain, "write succeeded")
 
-	if reply := manager.Edit(context.Background(), "a.txt", "没有这段", "x", ""); reply.Err == nil {
-		t.Fatal("edit 应当因找不到 old 而拒绝")
+	if reply := manager.Edit(context.Background(), "a.txt", "missing text", "x", ""); reply.Err == nil {
+		t.Fatal("edit should refuse because old text is not found")
 	}
-	noInterrupt(t, chain, "edit 拒绝")
+	noInterrupt(t, chain, "edit denied")
 
 	if reply := manager.Edit(context.Background(), "a.txt", "hello", "world", ""); reply.Err != nil {
 		t.Fatalf("edit: %v", reply.Err)
 	}
-	noInterrupt(t, chain, "edit 成功")
+	noInterrupt(t, chain, "edit succeeded")
 }
 
 func TestBashLeavesNoMarker(t *testing.T) {
 	manager, _, chain := newManager(t, nil)
 
 	runScript(t, manager, "echo hi > a.txt")
-	noInterrupt(t, chain, "bash 成功")
+	noInterrupt(t, chain, "bash succeeded")
 
 	if reply := manager.Run(t.Context(), "echo hi > nope/b.txt", ""); reply.Err == nil && reply.Exit == 0 {
-		t.Fatal("父目录不存在时应当失败")
+		t.Fatal("should fail when the parent directory is missing")
 	}
-	noInterrupt(t, chain, "bash 失败但没改动")
+	noInterrupt(t, chain, "bash failed without changes")
 
 	runScript(t, manager, "echo two > a.txt")
 	if _, err := chain.Undo(manager.world); err != nil {
 		t.Fatalf("undo: %v", err)
 	}
-	noInterrupt(t, chain, "undo 成功")
+	noInterrupt(t, chain, "undo succeeded")
 }

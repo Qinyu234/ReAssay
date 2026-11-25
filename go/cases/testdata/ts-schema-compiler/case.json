@@ -1,0 +1,33 @@
+{
+  "id": "ts-schema-compiler",
+  "lang": "ts",
+  "title": "Generic DSL schema compiler",
+  "description": "Compile a typed DSL into a JSON parser, structural checker, and deterministic validator using dependency-free ESM, with an optional TypeScript API check.",
+  "timeout_seconds": 120,
+  "commands": [
+    {
+      "name": "typescript-api-check",
+      "argv": ["tsc", "--noEmit", "-p", "tsconfig.json"],
+      "optional": true
+    },
+    {
+      "name": "node-tests",
+      "argv": ["node", "--test", "test/schema.test.mjs"]
+    }
+  ],
+  "acceptance": [
+    "The DSL parser reports token positions for malformed input",
+    "The checker rejects unknown types, duplicate fields, invalid ranges, and cycles",
+    "Compiled validators enforce nested schemas, arrays, patterns, defaults, and unknown-field rejection",
+    "Validation issues have stable paths and ordering"
+  ],
+  "source_files": [
+    "package.json",
+    "tsconfig.json",
+    "src/compiler.mjs",
+    "src/compiler.d.mts",
+    "src/api.ts",
+    "test/schema.test.mjs"
+  ],
+  "determinism_note": "Node's built-in test runner uses only local ESM files; tsc is checked only when already installed."
+}

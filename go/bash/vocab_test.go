@@ -11,10 +11,10 @@ import (
 
 func semanticsDoc(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join("..", "..", "core", "FILESYSTEM.md")
+	path := filepath.Join("..", "..", "docs", "ARCHITECTURE.md")
 	bytes, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("读不到语义文档：%v", err)
+		t.Fatalf("cannot read the semantics document: %v", err)
 	}
 	return string(bytes)
 }
@@ -44,22 +44,22 @@ func TestVocabularyIsDocumented(t *testing.T) {
 
 	for _, verb := range Verbs() {
 		if !documented(doc, verb) {
-			t.Errorf("动词 %s 不在 core/FILESYSTEM.md 里", verb)
+			t.Errorf("verb %s is not documented in docs/ARCHITECTURE.md", verb)
 		}
 	}
 	for _, verb := range PipeVerbs() {
 		if !documented(doc, verb) {
-			t.Errorf("管道动词 %s 不在 core/FILESYSTEM.md 里", verb)
+			t.Errorf("pipe verb %s is not documented in docs/ARCHITECTURE.md", verb)
 		}
 	}
 	for _, operator := range Operators() {
 		if !documented(doc, operator) {
-			t.Errorf("算子 %s 不在 core/FILESYSTEM.md 里", operator)
+			t.Errorf("operator %s is not documented in docs/ARCHITECTURE.md", operator)
 		}
 	}
 	for _, kind := range world.Kinds() {
 		if !documented(doc, string(kind)) {
-			t.Errorf("指令种类 %s 不在 core/FILESYSTEM.md 里", kind)
+			t.Errorf("instruction kind %s is not documented in docs/ARCHITECTURE.md", kind)
 		}
 	}
 }
@@ -91,11 +91,11 @@ func TestEveryVerbParses(t *testing.T) {
 	for _, verb := range Verbs() {
 		script, ok := samples()[verb]
 		if !ok {
-			t.Errorf("动词 %s 没有样例脚本", verb)
+			t.Errorf("verb %s has no sample script", verb)
 			continue
 		}
 		if _, err := ParseScript(script); err != nil {
-			t.Errorf("动词 %s 的样例 %q 解析失败：%v", verb, script, err)
+			t.Errorf("sample %q for verb %s failed to parse: %v", verb, script, err)
 		}
 	}
 }
@@ -105,7 +105,7 @@ func TestPipeVerbsParse(t *testing.T) {
 	for _, verb := range PipeVerbs() {
 		script := "cat a.txt | " + verb + args[verb]
 		if _, err := ParseScript(script); err != nil {
-			t.Errorf("管道动词 %s 解析失败：%v", verb, err)
+			t.Errorf("pipe verb %s failed to parse: %v", verb, err)
 		}
 	}
 }
@@ -122,7 +122,7 @@ func TestDeniedStaysDenied(t *testing.T) {
 	}
 	for _, script := range denied {
 		if _, err := ParseScript(script); err == nil {
-			t.Errorf("%q 应当被拒绝，却解析通过了", script)
+			t.Errorf("%q should be rejected but parsed successfully", script)
 		}
 	}
 }

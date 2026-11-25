@@ -1,0 +1,40 @@
+{
+  "id": "java-order-book",
+  "lang": "java",
+  "title": "Limit order book matcher and risk rules",
+  "description": "Match limit orders with price-time priority, partial fills, cancellation, and deterministic pre-trade quantity, notional, and self-trade risk checks.",
+  "timeout_seconds": 180,
+  "commands": [
+    {
+      "name": "compile",
+      "argv": ["javac", "-encoding", "UTF-8", "-d", "build", "src/book/Side.java", "src/book/Order.java", "src/book/Trade.java", "src/book/SubmitResult.java", "src/book/RiskRules.java", "src/book/OrderBook.java", "src/book/OrderBookTest.java", "src/book/OrderBookDemo.java"]
+    },
+    {
+      "name": "unit-tests",
+      "argv": ["java", "-Duser.timezone=UTC", "-cp", "build", "book.OrderBookTest"]
+    },
+    {
+      "name": "demo",
+      "argv": ["java", "-Duser.timezone=UTC", "-cp", "build", "book.OrderBookDemo"]
+    }
+  ],
+  "acceptance": [
+    "Best price matches before worse price",
+    "Equal prices preserve arrival sequence",
+    "Partial fills leave the remainder resting on the book",
+    "Cancellation removes only the requested order",
+    "Risk rules reject oversized quantity, notional, and self-trades",
+    "Trade and best-quote output is deterministic"
+  ],
+  "source_files": [
+    "src/book/Side.java",
+    "src/book/Order.java",
+    "src/book/Trade.java",
+    "src/book/SubmitResult.java",
+    "src/book/RiskRules.java",
+    "src/book/OrderBook.java",
+    "src/book/OrderBookTest.java",
+    "src/book/OrderBookDemo.java"
+  ],
+  "determinism_note": "No external libraries, fixed UTC timezone, sorted price levels, and sequence-ordered queues."
+}

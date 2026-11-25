@@ -86,10 +86,10 @@ func TestRedirectNeedsExistingParent(t *testing.T) {
 			t.Fatalf("%s: exit = %d", op, exit)
 		}
 		if exists, _ := w.ExistsFile("a/b"); exists {
-			t.Fatalf("%s: a/b 不该被建出来", op)
+			t.Fatalf("%s: a/b must not be created", op)
 		}
 		if isDir, _ := w.IsDir("a"); isDir {
-			t.Fatalf("%s: 父目录 a 不该被建出来", op)
+			t.Fatalf("%s: parent directory a must not be created", op)
 		}
 	}
 }
@@ -114,19 +114,19 @@ func TestTouchNeedsExistingParent(t *testing.T) {
 	}
 	exit, pairs, err := runOne(t, w, "touch a/b")
 	if err == nil {
-		t.Fatal("touch 在父目录缺失时成功了")
+		t.Fatal("touch succeeded with a missing parent directory")
 	}
 	if exit != 1 {
 		t.Fatalf("exit = %d, want 1", exit)
 	}
 	if len(pairs) != 0 {
-		t.Fatalf("失败的命令不该产生指令：%v", pairs)
+		t.Fatalf("a failed command must not produce instructions: %v", pairs)
 	}
 	if isDir, _ := w.IsDir("a"); isDir {
-		t.Fatal("touch 建出了父目录 a/")
+		t.Fatal("touch created parent directory a/")
 	}
 	if files, _ := w.List(); len(files) != 0 {
-		t.Fatalf("世界多出了东西：%v", files)
+		t.Fatalf("world gained entries: %v", files)
 	}
 }
 
@@ -140,19 +140,19 @@ func TestCpNeedsExistingParent(t *testing.T) {
 	}
 	exit, pairs, err := runOne(t, w, "cp src a/dst")
 	if err == nil {
-		t.Fatal("cp 在目标父目录缺失时成功了")
+		t.Fatal("cp succeeded with a missing target parent directory")
 	}
 	if exit != 1 {
 		t.Fatalf("exit = %d, want 1", exit)
 	}
 	if len(pairs) != 0 {
-		t.Fatalf("失败的命令不该产生指令：%v", pairs)
+		t.Fatalf("a failed command must not produce instructions: %v", pairs)
 	}
 	if isDir, _ := w.IsDir("a"); isDir {
-		t.Fatal("cp 建出了父目录 a/")
+		t.Fatal("cp created parent directory a/")
 	}
 	if files, _ := w.List(); len(files) != 1 || files[0] != "src" {
-		t.Fatalf("世界被动过：%v", files)
+		t.Fatalf("world was modified: %v", files)
 	}
 }
 
@@ -166,19 +166,19 @@ func TestMvNeedsExistingParent(t *testing.T) {
 	}
 	exit, pairs, err := runOne(t, w, "mv src a/dst")
 	if err == nil {
-		t.Fatal("mv 在目标父目录缺失时成功了")
+		t.Fatal("mv succeeded with a missing target parent directory")
 	}
 	if exit != 1 {
 		t.Fatalf("exit = %d, want 1", exit)
 	}
 	if len(pairs) != 0 {
-		t.Fatalf("失败的命令不该产生指令：%v", pairs)
+		t.Fatalf("a failed command must not produce instructions: %v", pairs)
 	}
 	if isDir, _ := w.IsDir("a"); isDir {
-		t.Fatal("mv 建出了父目录 a/")
+		t.Fatal("mv created parent directory a/")
 	}
 	if files, _ := w.List(); len(files) != 1 || files[0] != "src" {
-		t.Fatalf("世界被动过：%v", files)
+		t.Fatalf("world was modified: %v", files)
 	}
 }
 

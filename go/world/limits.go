@@ -15,7 +15,7 @@ func MaxFiles() (int, error) {
 	}
 	files, err := strconv.Atoi(text)
 	if err != nil || files <= 0 {
-		return 0, fmt.Errorf("环境变量 REASSAY_MAX_FILES=%q 无效：需要正整数（例如 200000）", text)
+		return 0, fmt.Errorf("environment variable REASSAY_MAX_FILES=%q is invalid: a positive integer is required (for example 200000)", text)
 	}
 	return files, nil
 }

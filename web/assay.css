@@ -1,0 +1,24 @@
+.configuration{padding:27px 0 24px}
+.config-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:22px;align-items:start}
+.config-name{margin:0;font-family:var(--display);font-size:27px;font-weight:400}
+.config-sub{margin:6px 0 0;color:var(--muted);font-size:12px}
+.fingerprint{color:var(--amber);font-family:var(--mono);font-size:13px;letter-spacing:.04em}
+.fingerprint-label{display:block;margin-bottom:7px;color:var(--faint);font-family:var(--sans);font-size:10px}
+.config-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:24px 0 0}
+.config-grid dt{color:var(--faint);font-size:10px}
+.config-grid dd{margin:6px 0 0;overflow:hidden;color:var(--ink);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.instructions{margin:22px 0 0;padding:0;list-style:none;color:var(--muted);font-size:12px;line-height:1.7}
+.instructions li::before{content:"/";margin-right:10px;color:var(--amber);font-family:var(--mono)}
+.section-rule{display:flex;justify-content:space-between;padding:13px 0 10px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+#lock-state{color:var(--sage);font-size:11px}
+.permission-list{overflow:auto}
+.permission-row{display:grid;grid-template-columns:minmax(0,1fr) 96px 72px;gap:14px;align-items:center;min-height:51px;border-bottom:1px solid var(--line-soft)}
+.permission-name{overflow:hidden;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.permission-scope{display:block;margin-top:3px;color:var(--faint);font-family:var(--mono);font-size:9px}
+.permission-effect{color:var(--muted);font-size:11px}
+.permission-effect[data-effect="deny"]{color:var(--rose)}
+.permission-effect[data-effect="approval"]{color:var(--amber)}
+.lock-state{display:flex;align-items:center;justify-content:flex-end;gap:6px;color:var(--sage);font-size:10px}
+.lock-glyph{position:relative;display:inline-block;width:9px;height:8px;border:1px solid currentColor;border-radius:1px}
+.lock-glyph::before{content:"";position:absolute;top:-6px;left:1px;width:5px;height:6px;border:1px solid currentColor;border-bottom:0;border-radius:5px 5px 0 0}
+#version-comparison{flex:0 0 auto}

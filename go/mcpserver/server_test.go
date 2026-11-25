@@ -34,7 +34,7 @@ func newFixtureWith(t *testing.T, configure func(*mcpserver.Config), configureEx
 	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\n"), 0o644); err != nil {
-		t.Fatalf("造文件：%v", err)
+		t.Fatalf("create file: %v", err)
 	}
 	db := filepath.Join(t.TempDir(), "sessions.db")
 
@@ -44,7 +44,7 @@ func newFixtureWith(t *testing.T, configure func(*mcpserver.Config), configureEx
 	}
 	worldExecutor, err := executor.Open(executorConfig)
 	if err != nil {
-		t.Fatalf("起 executor：%v", err)
+		t.Fatalf("start executor: %v", err)
 	}
 
 	cfg := mcpserver.Config{Root: root, DB: db, Executor: worldExecutor}
@@ -53,21 +53,21 @@ func newFixtureWith(t *testing.T, configure func(*mcpserver.Config), configureEx
 	}
 	server, err := mcpserver.New(cfg)
 	if err != nil {
-		t.Fatalf("起 mcpserver：%v", err)
+		t.Fatalf("start mcpserver: %v", err)
 	}
 	t.Cleanup(func() { server.Close() })
 
 	own, err := store.Open(db)
 	if err != nil {
-		t.Fatalf("开测试库：%v", err)
+		t.Fatalf("open test store: %v", err)
 	}
 	t.Cleanup(func() { own.Close() })
 	session, err := own.Resume(root, "test", "m")
 	if err != nil {
-		t.Fatalf("建会话：%v", err)
+		t.Fatalf("create session: %v", err)
 	}
-	if err := session.Append(store.Event{Role: "user", Content: "把 a.txt 改对"}); err != nil {
-		t.Fatalf("写用户消息：%v", err)
+	if err := session.Append(store.Event{Role: "user", Content: "fix a.txt"}); err != nil {
+		t.Fatalf("write user message: %v", err)
 	}
 
 	front := httptest.NewServer(server.Handler())
@@ -79,7 +79,7 @@ func (f *fixture) do(t *testing.T, method, path, token string, body io.Reader) (
 	t.Helper()
 	request, err := http.NewRequest(method, f.front.URL+path, body)
 	if err != nil {
-		t.Fatalf("拼请求：%v", err)
+		t.Fatalf("build request: %v", err)
 	}
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
@@ -89,7 +89,7 @@ func (f *fixture) do(t *testing.T, method, path, token string, body io.Reader) (
 	}
 	response, err := f.front.Client().Do(request)
 	if err != nil {
-		t.Fatalf("发请求：%v", err)
+		t.Fatalf("send request: %v", err)
 	}
 	defer response.Body.Close()
 	raw, _ := io.ReadAll(response.Body)
@@ -100,11 +100,11 @@ func (f *fixture) derive(t *testing.T, budget int) *mcpserver.Context {
 	t.Helper()
 	session, err := f.store.Load(f.session.ID())
 	if err != nil {
-		t.Fatalf("重载会话：%v", err)
+		t.Fatalf("reload session: %v", err)
 	}
 	context, err := f.server.Derive(session, budget)
 	if err != nil {
-		t.Fatalf("推导上下文：%v", err)
+		t.Fatalf("derive context: %v", err)
 	}
 	return context
 }
@@ -113,7 +113,7 @@ func (f *fixture) files(t *testing.T) *store.Session {
 	t.Helper()
 	session, err := f.store.Load(f.session.ID())
 	if err != nil {
-		t.Fatalf("重载会话：%v", err)
+		t.Fatalf("reload session: %v", err)
 	}
 	return session
 }
@@ -122,11 +122,11 @@ func (f *fixture) records(t *testing.T) []world.Record {
 	t.Helper()
 	chain, err := world.OpenChain(filepath.Join(f.root, world.StateDir))
 	if err != nil {
-		t.Fatalf("开链：%v", err)
+		t.Fatalf("open chain: %v", err)
 	}
 	records, err := chain.Records()
 	if err != nil {
-		t.Fatalf("读链：%v", err)
+		t.Fatalf("read chain: %v", err)
 	}
 	return records
 }
@@ -134,6 +134,6 @@ func (f *fixture) records(t *testing.T) []world.Record {
 func decodeJSON(t *testing.T, raw []byte, out any) {
 	t.Helper()
 	if err := json.Unmarshal(raw, out); err != nil {
-		t.Fatalf("回应读不出来：%v（%s）", err, raw)
+		t.Fatalf("cannot decode the response: %v (%s)", err, raw)
 	}
 }

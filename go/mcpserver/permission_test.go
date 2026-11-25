@@ -23,7 +23,7 @@ func readOnlyCapability(t *testing.T) perm.Capability {
 		},
 	})
 	if err != nil {
-		t.Fatalf("造只读能力：%v", err)
+		t.Fatalf("create read-only capability: %v", err)
 	}
 	return capability
 }
@@ -38,7 +38,7 @@ func pathScopedCapability(t *testing.T) perm.Capability {
 		},
 	})
 	if err != nil {
-		t.Fatalf("造路径范围能力：%v", err)
+		t.Fatalf("create path-scoped capability: %v", err)
 	}
 	return capability
 }
@@ -49,15 +49,15 @@ func TestSendDeniesPathScopedBashWrite(t *testing.T) {
 		modelserver.ChatResponse{ToolCalls: []modelserver.ToolCall{{
 			ID: "call-scoped", Name: "bash", Arguments: `{"command":"echo hacked > a.txt"}`,
 		}}},
-		modelserver.ChatResponse{Text: "不写了。"},
+		modelserver.ChatResponse{Text: "not writing."},
 	)
 	f := newFixtureWith(t, withModel(fake), func(cfg *executor.Config) {
 		cfg.Capability = &capability
 	})
 
-	response, raw := f.send(t, f.session.ID(), sendBody("写 a.txt", 0))
+	response, raw := f.send(t, f.session.ID(), sendBody("write a.txt", 0))
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d: %s", response.StatusCode, raw)
 	}
 	reply := decodeSend(t, raw)
 	if len(reply.Executions) != 1 {
@@ -65,23 +65,23 @@ func TestSendDeniesPathScopedBashWrite(t *testing.T) {
 	}
 	execution := reply.Executions[0]
 	if !execution.Denied || execution.Exit != -1 || execution.FsSeq != 0 {
-		t.Fatalf("路径范围内的 bash 写没被拒：%+v", execution)
+		t.Fatalf("a bash write inside the path scope was not denied: %+v", execution)
 	}
-	if execution.Operation == nil || !strings.Contains(execution.Operation.Reason, "作用域") {
-		t.Fatalf("拒绝理由没说明写路径作用域：%+v", execution.Operation)
+	if execution.Operation == nil || !strings.Contains(execution.Operation.Reason, "within scope") {
+		t.Fatalf("the denial reason does not mention the write path scope: %+v", execution.Operation)
 	}
 	content, err := os.ReadFile(filepath.Join(f.root, "a.txt"))
 	if err != nil {
-		t.Fatalf("读文件：%v", err)
+		t.Fatalf("read file: %v", err)
 	}
 	if string(content) != "one\n" {
-		t.Fatalf("a.txt 被改了：%q", content)
+		t.Fatalf("a.txt was modified: %q", content)
 	}
 	if records := f.records(t); len(records) != 0 {
-		t.Fatalf("链上有 %d 条记录，期望 0 条", len(records))
+		t.Fatalf("chain has %d records, want 0", len(records))
 	}
 	if len(fake.requests()) != 2 {
-		t.Fatalf("模型被调了 %d 次，期望 2 次", len(fake.requests()))
+		t.Fatalf("model was called %d times, want 2", len(fake.requests()))
 	}
 }
 
@@ -91,48 +91,48 @@ func TestSendDeniesPermissionDeniedWrite(t *testing.T) {
 		modelserver.ChatResponse{ToolCalls: []modelserver.ToolCall{{
 			ID: "call-write", Name: "write", Arguments: `{"path":"a.txt","content":"hacked\n"}`,
 		}}},
-		modelserver.ChatResponse{Text: "好吧。"},
+		modelserver.ChatResponse{Text: "fine."},
 	)
 	f := newFixtureWith(t, withModel(fake), func(cfg *executor.Config) {
 		cfg.Capability = &capability
 	})
 
-	response, raw := f.send(t, f.session.ID(), sendBody("改 a.txt", 0))
+	response, raw := f.send(t, f.session.ID(), sendBody("change a.txt", 0))
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d: %s", response.StatusCode, raw)
 	}
 	reply := decodeSend(t, raw)
 	if reply.Capability != capability.Digest() {
-		t.Fatalf("capability 摘要 = %q，期望 %q", reply.Capability, capability.Digest())
+		t.Fatalf("capability digest = %q, want %q", reply.Capability, capability.Digest())
 	}
 	if len(reply.Executions) != 1 {
 		t.Fatalf("executions = %+v", reply.Executions)
 	}
 	execution := reply.Executions[0]
 	if !execution.Denied || execution.Exit != -1 {
-		t.Fatalf("写没有被拒：%+v", execution)
+		t.Fatalf("the write was not denied: %+v", execution)
 	}
 	if execution.Operation == nil || !execution.Operation.Denied {
-		t.Fatalf("execution 没带被拒的 operation：%+v", execution.Operation)
+		t.Fatalf("the execution did not carry the denied operation: %+v", execution.Operation)
 	}
-	if !strings.Contains(execution.Output, "权限拒绝") {
-		t.Fatalf("拒绝理由 = %q", execution.Output)
+	if !strings.Contains(execution.Output, "permission denied") {
+		t.Fatalf("denial reason = %q", execution.Output)
 	}
 
 	content, err := os.ReadFile(filepath.Join(f.root, "a.txt"))
 	if err != nil {
-		t.Fatalf("读文件：%v", err)
+		t.Fatalf("read file: %v", err)
 	}
 	if string(content) != "one\n" {
-		t.Fatalf("a.txt 被改了：%q", content)
+		t.Fatalf("a.txt was modified: %q", content)
 	}
 	if records := f.records(t); len(records) != 0 {
-		t.Fatalf("链上有 %d 条记录，期望 0 条", len(records))
+		t.Fatalf("chain has %d records, want 0", len(records))
 	}
 
 	session, err := f.store.Load(f.session.ID())
 	if err != nil {
-		t.Fatalf("重载会话：%v", err)
+		t.Fatalf("reload session: %v", err)
 	}
 	var tool *store.Event
 	for index := range session.Events {
@@ -142,13 +142,13 @@ func TestSendDeniesPermissionDeniedWrite(t *testing.T) {
 		}
 	}
 	if tool == nil {
-		t.Fatalf("会话里没有 call-write 的 tool 事件")
+		t.Fatalf("the session has no tool event for call-write")
 	}
 	if tool.Operation == nil || !tool.Operation.Denied {
-		t.Fatalf("tool 事件的 operation 没标被拒：%+v", tool.Operation)
+		t.Fatalf("the tool event operation was not marked denied: %+v", tool.Operation)
 	}
 	if len(fake.requests()) != 2 {
-		t.Fatalf("模型被调了 %d 次，期望继续一轮后 2 次", len(fake.requests()))
+		t.Fatalf("model was called %d times, want 2 after one continue round", len(fake.requests()))
 	}
 }
 
@@ -157,13 +157,13 @@ func TestSendDeniesIrreversibleBash(t *testing.T) {
 		modelserver.ChatResponse{ToolCalls: []modelserver.ToolCall{{
 			ID: "call-ext", Name: "bash", Arguments: `{"command":"git push"}`,
 		}}},
-		modelserver.ChatResponse{Text: "不跑了。"},
+		modelserver.ChatResponse{Text: "not running."},
 	)
 	f := newFixtureWith(t, withModel(fake), nil)
 
-	response, raw := f.send(t, f.session.ID(), sendBody("跑个外部命令", 0))
+	response, raw := f.send(t, f.session.ID(), sendBody("run an external command", 0))
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("状态码 %d：%s", response.StatusCode, raw)
+		t.Fatalf("status code %d: %s", response.StatusCode, raw)
 	}
 	reply := decodeSend(t, raw)
 	if len(reply.Executions) != 1 {
@@ -171,18 +171,18 @@ func TestSendDeniesIrreversibleBash(t *testing.T) {
 	}
 	execution := reply.Executions[0]
 	if !execution.Denied || execution.Exit != -1 || execution.FsSeq != 0 {
-		t.Fatalf("外部命令没被拒：%+v", execution)
+		t.Fatalf("the external command was not denied: %+v", execution)
 	}
 	if execution.Operation == nil || execution.Operation.Reversibility != "irreversible" {
 		t.Fatalf("operation = %+v", execution.Operation)
 	}
-	if !strings.Contains(execution.Operation.Reason, "检查点") {
-		t.Fatalf("拒绝理由没说明检查点：%q", execution.Operation.Reason)
+	if !strings.Contains(execution.Operation.Reason, "checkpoint") {
+		t.Fatalf("the denial reason does not mention a checkpoint: %q", execution.Operation.Reason)
 	}
 	if records := f.records(t); len(records) != 0 {
-		t.Fatalf("链上有 %d 条记录，期望 0 条", len(records))
+		t.Fatalf("chain has %d records, want 0", len(records))
 	}
 	if len(fake.requests()) != 2 {
-		t.Fatalf("模型被调了 %d 次，期望 2 次", len(fake.requests()))
+		t.Fatalf("model was called %d times, want 2", len(fake.requests()))
 	}
 }

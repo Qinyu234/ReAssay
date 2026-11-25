@@ -11,10 +11,10 @@ import (
 )
 
 func TestCallInjectsTraceparent(t *testing.T) {
-	srv, captured := fake(t, `{"model":"m","choices":[{"message":{"role":"assistant","content":"好"}}]}`)
+	srv, captured := fake(t, `{"model":"m","choices":[{"message":{"role":"assistant","content":"ok"}}]}`)
 	recorder, err := telemetry.Open(t.TempDir())
 	if err != nil {
-		t.Fatalf("打开轨迹：%v", err)
+		t.Fatalf("open trace: %v", err)
 	}
 	defer recorder.Close()
 
@@ -28,17 +28,17 @@ func TestCallInjectsTraceparent(t *testing.T) {
 	}, Request{
 		Provider: srv.URL,
 		Model:    "m",
-		Messages: []Message{{Role: "user", Text: "你好"}},
+		Messages: []Message{{Role: "user", Text: "hello"}},
 	})
 	if err != nil {
-		t.Fatalf("Call：%v", err)
+		t.Fatalf("Call: %v", err)
 	}
 
 	parts := strings.Split(captured.header.Get("traceparent"), "-")
 	if len(parts) != 4 {
-		t.Fatalf("上游 traceparent = %q", captured.header.Get("traceparent"))
+		t.Fatalf("upstream traceparent = %q", captured.header.Get("traceparent"))
 	}
 	if parts[1] != traceID || parts[2] != spanID {
-		t.Errorf("上游 traceparent = %q，想要 trace=%s span=%s", captured.header.Get("traceparent"), traceID, spanID)
+		t.Errorf("upstream traceparent = %q, want trace=%s span=%s", captured.header.Get("traceparent"), traceID, spanID)
 	}
 }

@@ -12,7 +12,7 @@ import (
 func TestPlanExternalBashIsIrreversible(t *testing.T) {
 	capability, err := localCapability("s1")
 	if err != nil {
-		t.Fatalf("造默认能力：%v", err)
+		t.Fatalf("create default capability: %v", err)
 	}
 	call := Call{
 		ID: "call-ext", Name: "bash",
@@ -21,66 +21,66 @@ func TestPlanExternalBashIsIrreversible(t *testing.T) {
 	allowed := &Executor{allowIrreversible: true}
 	op, err := allowed.plan(capability, "s1", call)
 	if err != nil || op.Denied {
-		t.Fatalf("AllowIrreversible 为真时该放行：op=%+v err=%v", op, err)
+		t.Fatalf("with AllowIrreversible true it should be allowed: op=%+v err=%v", op, err)
 	}
 	if op.Kind != "execute" || !op.Writes || op.Reversibility != "irreversible" {
-		t.Fatalf("外部命令的计划 = %+v", op)
+		t.Fatalf("external command plan = %+v", op)
 	}
 	if len(op.Residuals) == 0 {
-		t.Fatalf("外部命令没留下残余说明：%+v", op)
+		t.Fatalf("external command left no residual notes: %+v", op)
 	}
 
 	denied := &Executor{}
 	op, err = denied.plan(capability, "s1", call)
 	if err == nil || !op.Denied {
-		t.Fatalf("默认该拒绝不可逆操作：op=%+v err=%v", op, err)
+		t.Fatalf("the default should deny irreversible operations: op=%+v err=%v", op, err)
 	}
-	if !strings.Contains(op.Reason, "检查点") {
-		t.Fatalf("拒绝理由没说明检查点：%q", op.Reason)
+	if !strings.Contains(op.Reason, "checkpoint") {
+		t.Fatalf("denial reason does not mention a checkpoint: %q", op.Reason)
 	}
 }
 
 func TestPlanRejectsUnparsableBash(t *testing.T) {
 	capability, err := localCapability("s1")
 	if err != nil {
-		t.Fatalf("造默认能力：%v", err)
+		t.Fatalf("create default capability: %v", err)
 	}
 	e := &Executor{}
 	op, err := e.plan(capability, "s1", Call{
 		ID: "call-bad", Name: "bash", Arguments: `{"command":"|"}`,
 	})
 	if err == nil || !op.Denied {
-		t.Fatalf("解析失败的命令没被拒：op=%+v err=%v", op, err)
+		t.Fatalf("an unparsable command was not denied: op=%+v err=%v", op, err)
 	}
-	if !strings.Contains(op.Reason, "bash 解析失败") {
-		t.Fatalf("拒绝理由 = %q", op.Reason)
+	if !strings.Contains(op.Reason, "bash parse failed") {
+		t.Fatalf("denial reason = %q", op.Reason)
 	}
 }
 
 func TestPlanEditIsReversibleSplice(t *testing.T) {
 	capability, err := localCapability("s1")
 	if err != nil {
-		t.Fatalf("造默认能力：%v", err)
+		t.Fatalf("create default capability: %v", err)
 	}
 	op, err := (&Executor{}).plan(capability, "s1", Call{
 		ID: "call-edit", Name: "edit",
 		Arguments: `{"path":"a.txt","old":"one","new":"two"}`,
 	})
 	if err != nil || op.Denied {
-		t.Fatalf("edit 计划失败：op=%+v err=%v", op, err)
+		t.Fatalf("edit plan failed: op=%+v err=%v", op, err)
 	}
 	if op.Kind != "write" || op.Path != "a.txt" || op.Reversibility != "reversible" {
-		t.Fatalf("edit 的计划 = %+v", op)
+		t.Fatalf("edit plan = %+v", op)
 	}
 	if op.NeedsCheckpoint {
-		t.Fatalf("可逆 edit 不该要检查点：%+v", op)
+		t.Fatalf("a reversible edit must not need a checkpoint: %+v", op)
 	}
 }
 
 func TestPlanRejectsMalformedAndUnknown(t *testing.T) {
 	capability, err := localCapability("s1")
 	if err != nil {
-		t.Fatalf("造默认能力：%v", err)
+		t.Fatalf("create default capability: %v", err)
 	}
 	e := &Executor{}
 	cases := []struct {
@@ -88,18 +88,18 @@ func TestPlanRejectsMalformedAndUnknown(t *testing.T) {
 		call Call
 		want string
 	}{
-		{"坏参数", Call{ID: "c1", Name: "read", Arguments: `{`}, "参数读不出来"},
-		{"空路径", Call{ID: "c2", Name: "write", Arguments: `{"path":""}`}, "path 是空的"},
-		{"未知工具", Call{ID: "c3", Name: "nosuch", Arguments: `{}`}, "没有这个工具"},
+		{"bad arguments", Call{ID: "c1", Name: "read", Arguments: `{`}, "cannot read arguments"},
+		{"empty path", Call{ID: "c2", Name: "write", Arguments: `{"path":""}`}, "path is empty"},
+		{"unknown tool", Call{ID: "c3", Name: "nosuch", Arguments: `{}`}, "unknown tool"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			op, err := e.plan(capability, "s1", tc.call)
 			if err == nil || !op.Denied {
-				t.Fatalf("没被拒：op=%+v err=%v", op, err)
+				t.Fatalf("not denied: op=%+v err=%v", op, err)
 			}
 			if !strings.Contains(op.Reason, tc.want) {
-				t.Fatalf("理由 = %q，期望含 %q", op.Reason, tc.want)
+				t.Fatalf("reason = %q, want it to contain %q", op.Reason, tc.want)
 			}
 		})
 	}
@@ -108,7 +108,7 @@ func TestPlanRejectsMalformedAndUnknown(t *testing.T) {
 func TestPlanBashUsesAtomEffects(t *testing.T) {
 	capability, err := localCapability("s1")
 	if err != nil {
-		t.Fatalf("造默认能力：%v", err)
+		t.Fatalf("create default capability: %v", err)
 	}
 	cases := []struct {
 		command       string
@@ -156,9 +156,9 @@ func TestApplyPlanConditionalNeedsCheckpoint(t *testing.T) {
 	op := Operation{}
 	applyPlan(&op, reversibility.Analyze([]world.Op{{Kind: world.KindRm, Path: "tmp/file"}}))
 	if op.Reversibility != "conditional" || !op.NeedsCheckpoint {
-		t.Fatalf("条件可逆计划 = %+v", op)
+		t.Fatalf("conditionally reversible plan = %+v", op)
 	}
 	if len(op.Residuals) == 0 || op.Reason == "" {
-		t.Fatalf("条件可逆计划缺残留或理由：%+v", op)
+		t.Fatalf("conditionally reversible plan lacks residuals or a reason: %+v", op)
 	}
 }

@@ -18,21 +18,21 @@ func undoAll(t *testing.T, w *world.World, chain *world.Chain, seed *world.Snaps
 		t.Fatal(err)
 	}
 	if len(records) == 0 {
-		t.Fatal("没有记录可撤")
+		t.Fatal("no records to undo")
 	}
 	if _, err := chain.UndoN(w, len(records)); err != nil {
-		t.Fatalf("撤销：%v", err)
+		t.Fatalf("undo: %v", err)
 	}
 	got, err := w.Capture()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got.Files) != len(seed.Files) {
-		t.Fatalf("撤销后 %d 个文件，种子是 %d", len(got.Files), len(seed.Files))
+		t.Fatalf("after undo there are %d files, seed had %d", len(got.Files), len(seed.Files))
 	}
 	for path, digest := range seed.Files {
 		if got.Files[path] != digest {
-			t.Fatalf("撤销后 %s 的 digest 变了", path)
+			t.Fatalf("digest of %s changed after undo", path)
 		}
 	}
 }
@@ -53,23 +53,23 @@ func TestRunAtomDoesNotAppendWhenClockSaveFails(t *testing.T) {
 	}
 
 	reply := m.Run(context.Background(), "echo hi > a.txt", "call-clock")
-	if reply.Err == nil || !strings.Contains(reply.Err.Error(), "时钟") {
-		t.Fatalf("时钟存不下来却继续了：%+v", reply)
+	if reply.Err == nil || !strings.Contains(reply.Err.Error(), "clock") {
+		t.Fatalf("continued even though the clock could not be saved: %+v", reply)
 	}
 	records, err := chain.Records()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(records) != 0 {
-		t.Fatalf("时钟失败后仍写了 %d 条记录", len(records))
+		t.Fatalf("still wrote %d records after the clock failure", len(records))
 	}
 	if _, err := os.Stat(filepath.Join(w.Root(), "a.txt")); !os.IsNotExist(err) {
-		t.Fatalf("时钟失败后 a.txt 还在：%v", err)
+		t.Fatalf("a.txt still exists after the clock failure: %v", err)
 	}
 	if _, pending, err := chain.Interrupted(); err != nil {
 		t.Fatal(err)
 	} else if pending {
-		t.Fatal("时钟失败并回滚后还留着 pending.json")
+		t.Fatal("pending.json remained after the clock failure and rollback")
 	}
 }
 
@@ -78,26 +78,26 @@ func TestRunAtomRollsBackPartialFailure(t *testing.T) {
 
 	reply := m.Run(context.Background(), "sed -i -e 's/a/b/' -e 'bad' f.txt", "call-partial")
 	if reply.Err == nil {
-		t.Fatalf("第二个 sed 脚本非法，整段却报告成功：%+v", reply)
+		t.Fatalf("the second sed script is invalid but the whole segment reported success: %+v", reply)
 	}
 	content, err := w.Read("f.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if content != "a\n" {
-		t.Fatalf("部分执行后 f.txt = %q，期望回滚成 %q", content, "a\n")
+		t.Fatalf("after partial execution f.txt = %q, want rollback to %q", content, "a\n")
 	}
 	records, err := chain.Records()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(records) != 0 {
-		t.Fatalf("部分执行失败后仍写了 %d 条记录", len(records))
+		t.Fatalf("still wrote %d records after a partial-execution failure", len(records))
 	}
 	if _, pending, err := chain.Interrupted(); err != nil {
 		t.Fatal(err)
 	} else if pending {
-		t.Fatal("部分执行回滚后还留着 pending.json")
+		t.Fatal("pending.json remained after the partial-execution rollback")
 	}
 }
 
@@ -109,18 +109,18 @@ func TestRunAtomRollsBackWhenAppendFails(t *testing.T) {
 
 	reply := m.Run(context.Background(), "echo hi > a.txt", "call-rollback")
 	if reply.Err == nil {
-		t.Fatalf("链坏了却报告成功：%+v", reply)
+		t.Fatalf("the chain was corrupt but it reported success: %+v", reply)
 	}
-	if !strings.Contains(reply.Err.Error(), "回滚") {
-		t.Fatalf("错误没说明回滚：%v", reply.Err)
+	if !strings.Contains(reply.Err.Error(), "rolled back") {
+		t.Fatalf("error does not mention rollback: %v", reply.Err)
 	}
 	if _, err := os.Stat(filepath.Join(w.Root(), "a.txt")); !os.IsNotExist(err) {
-		t.Fatalf("入链失败后 a.txt 还在（改了但没账）：%v", err)
+		t.Fatalf("a.txt still exists after the append failure (changed but unrecorded): %v", err)
 	}
 	if _, pending, err := chain.Interrupted(); err != nil {
 		t.Fatal(err)
 	} else if pending {
-		t.Fatal("回滚成功后还留着 pending.json")
+		t.Fatal("pending.json remained after a successful rollback")
 	}
 }
 
@@ -133,40 +133,40 @@ func TestWritesAreRecordedAndReversible(t *testing.T) {
 		after  func(t *testing.T, root string)
 	}{
 		{
-			name: "echo 重定向新建文件", script: "echo hi > a.txt", exit: 0,
+			name: "echo redirect creates a file", script: "echo hi > a.txt", exit: 0,
 			after: func(t *testing.T, root string) {
 				if _, err := os.Stat(filepath.Join(root, "a.txt")); err != nil {
-					t.Fatalf("a.txt 应当存在：%v", err)
+					t.Fatalf("a.txt should exist: %v", err)
 				}
 			},
 		},
 		{
-			name: "mkdir -p 建目录", script: "mkdir -p d/e", exit: 0,
+			name: "mkdir -p creates directories", script: "mkdir -p d/e", exit: 0,
 			after: func(t *testing.T, root string) {
 				if _, err := os.Stat(filepath.Join(root, "d", "e")); err != nil {
-					t.Fatalf("d/e 应当存在：%v", err)
+					t.Fatalf("d/e should exist: %v", err)
 				}
 			},
 		},
 		{
-			name: "rm 删文件", seed: map[string]string{"a.txt": "keep me\n"}, script: "rm a.txt",
+			name: "rm deletes a file", seed: map[string]string{"a.txt": "keep me\n"}, script: "rm a.txt",
 		},
 		{
-			name: "mv 改名", seed: map[string]string{"a.txt": "move me\n"}, script: "mv a.txt b.txt",
+			name: "mv renames", seed: map[string]string{"a.txt": "move me\n"}, script: "mv a.txt b.txt",
 			after: func(t *testing.T, root string) {
 				if _, err := os.Stat(filepath.Join(root, "a.txt")); err == nil {
-					t.Fatal("a.txt 应当已经被移走")
+					t.Fatal("a.txt should already have been moved away")
 				}
 				if _, err := os.Stat(filepath.Join(root, "b.txt")); err != nil {
-					t.Fatalf("b.txt 应当存在：%v", err)
+					t.Fatalf("b.txt should exist: %v", err)
 				}
 			},
 		},
 		{
-			name: "sed -i 原地改", seed: map[string]string{"f.txt": "x\n"}, script: "sed -i 's/x/y/' f.txt",
+			name: "sed -i edits in place", seed: map[string]string{"f.txt": "x\n"}, script: "sed -i 's/x/y/' f.txt",
 		},
 		{
-			name: "工具 write", seed: map[string]string{"t.txt": "old\n"},
+			name: "tool write", seed: map[string]string{"t.txt": "old\n"},
 		},
 	}
 
@@ -180,21 +180,21 @@ func TestWritesAreRecordedAndReversible(t *testing.T) {
 
 			var exit int
 			switch tc.name {
-			case "工具 write":
+			case "tool write":
 				reply := m.Write(context.Background(), "t.txt", "new\n", "call-1")
 				if reply.Err != nil {
-					t.Fatalf("write：%v", reply.Err)
+					t.Fatalf("write: %v", reply.Err)
 				}
 				exit = reply.Exit
 			default:
 				reply := m.Run(context.Background(), tc.script, "call-1")
 				if reply.Err != nil {
-					t.Fatalf("跑 %q：%v", tc.script, reply.Err)
+					t.Fatalf("run %q: %v", tc.script, reply.Err)
 				}
 				exit = reply.Exit
 			}
 			if exit != tc.exit {
-				t.Fatalf("退出码 %d，想要 %d", exit, tc.exit)
+				t.Fatalf("exit code %d, want %d", exit, tc.exit)
 			}
 
 			records, err := chain.Records()
@@ -202,22 +202,22 @@ func TestWritesAreRecordedAndReversible(t *testing.T) {
 				t.Fatal(err)
 			}
 			if len(records) != 1 {
-				t.Fatalf("应恰好 1 条记录，实际 %d 条", len(records))
+				t.Fatalf("expected exactly 1 record, got %d", len(records))
 			}
 			if records[0].Call != "call-1" {
-				t.Errorf("记录的 call = %q，想要 call-1", records[0].Call)
+				t.Errorf("recorded call = %q, want call-1", records[0].Call)
 			}
 			if len(records[0].Pairs) == 0 {
-				t.Fatal("记录里没有指令对")
+				t.Fatal("record has no instruction pairs")
 			}
 			if tc.after != nil {
 				tc.after(t, w.Root())
 			}
 
 			undoAll(t, w, chain, before)
-			if tc.name == "mkdir -p 建目录" {
+			if tc.name == "mkdir -p creates directories" {
 				if _, err := os.Stat(filepath.Join(w.Root(), "d")); err == nil {
-					t.Fatal("撤销后 d 还在：目录没有被逆元删掉")
+					t.Fatal("d still exists after undo: the inverse did not remove the directory")
 				}
 			}
 		})
@@ -229,7 +229,7 @@ func TestReadsLeaveNoRecord(t *testing.T) {
 	for _, script := range []string{"cat a.txt", "grep -n hello a.txt", "ls", "go version"} {
 		reply := m.Run(context.Background(), script, "")
 		if reply.Err != nil {
-			t.Fatalf("%q：%v", script, reply.Err)
+			t.Fatalf("%q: %v", script, reply.Err)
 		}
 	}
 	records, err := chain.Records()
@@ -237,7 +237,7 @@ func TestReadsLeaveNoRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(records) != 0 {
-		t.Fatalf("只读操作留下了 %d 条记录", len(records))
+		t.Fatalf("read-only operations left %d records", len(records))
 	}
 	_ = w
 }
@@ -252,17 +252,17 @@ func TestExternalProgramWritesAreRecorded(t *testing.T) {
 
 	reply := m.Run(context.Background(), "gofmt -w p.go", "call-fmt")
 	if reply.Err != nil {
-		t.Fatalf("gofmt：%v", reply.Err)
+		t.Fatalf("gofmt: %v", reply.Err)
 	}
 	if reply.Exit != 0 {
-		t.Fatalf("gofmt 退出码 %d：%s", reply.Exit, reply.Output)
+		t.Fatalf("gofmt exit code %d: %s", reply.Exit, reply.Output)
 	}
 	records, err := chain.Records()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(records) != 1 {
-		t.Fatalf("gofmt 改了文件，却有 %d 条记录", len(records))
+		t.Fatalf("gofmt changed files but there are %d records", len(records))
 	}
 
 	undoAll(t, w, chain, before)
@@ -271,7 +271,7 @@ func TestExternalProgramWritesAreRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(raw) != unformatted {
-		t.Fatalf("撤销后字节不一样：%q", raw)
+		t.Fatalf("bytes differ after undo: %q", raw)
 	}
 }
 
@@ -297,25 +297,25 @@ func main() {
 
 	reply := m.Run(context.Background(), "go run fail.go", "call-go")
 	if reply.Err != nil {
-		t.Fatalf("跑 go run：%v", reply.Err)
+		t.Fatalf("run go: %v", reply.Err)
 	}
 	if reply.Exit == 0 {
-		t.Fatalf("应当以非零退出：%s", reply.Output)
+		t.Fatalf("should exit non-zero: %s", reply.Output)
 	}
 	records, err := chain.Records()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(records) != 1 {
-		t.Fatalf("外部程序写了文件又失败，应当仍有 1 条记录，实际 %d 条", len(records))
+		t.Fatalf("the external program wrote files and then failed; there should still be 1 record, got %d", len(records))
 	}
 	if _, err := os.Stat(filepath.Join(w.Root(), "out.txt")); err != nil {
-		t.Fatalf("out.txt 应当存在：%v", err)
+		t.Fatalf("out.txt should exist: %v", err)
 	}
 
 	undoAll(t, w, chain, before)
 	if _, err := os.Stat(filepath.Join(w.Root(), "out.txt")); err == nil {
-		t.Fatal("撤销后 out.txt 还在")
+		t.Fatal("out.txt still exists after undo")
 	}
 }
 
@@ -323,13 +323,13 @@ func TestRefusedWriteLeavesNoRecord(t *testing.T) {
 	m, _, chain := newManager(t, nil)
 	reply := m.Run(context.Background(), "echo secret > .hidden", "call-dot")
 	if reply.Err == nil && reply.Exit == 0 {
-		t.Fatal("点开头的路径应当被拒")
+		t.Fatal("paths starting with a dot should be rejected")
 	}
 	records, err := chain.Records()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(records) != 0 {
-		t.Fatalf("被拒的写留下了 %d 条记录", len(records))
+		t.Fatalf("the denied write left %d records", len(records))
 	}
 }

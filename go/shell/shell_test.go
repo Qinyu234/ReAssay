@@ -61,13 +61,13 @@ func TestOpenPrefersEnvBrowser(t *testing.T) {
 		t.Fatalf("Open：%v", err)
 	}
 	if got.name != want {
-		t.Fatalf("argv[0] = %q，想要 %q", got.name, want)
+		t.Fatalf("argv[0] = %q, want %q", got.name, want)
 	}
 	if !hasArg(got.args, "--app="+url) {
-		t.Fatalf("argv 里没有 --app=%s：%v", url, got.args)
+		t.Fatalf("argv does not contain --app=%s: %v", url, got.args)
 	}
 	if !strings.Contains(how, want) {
-		t.Fatalf("how = %q，应当说明用了 REASSAY_BROWSER", how)
+		t.Fatalf("how = %q, should mention REASSAY_BROWSER", how)
 	}
 }
 
@@ -81,16 +81,16 @@ func TestOpenFallsBackWhenNoBrowser(t *testing.T) {
 
 	how, err := Open(context.Background(), "http://127.0.0.1:1/")
 	if err == nil {
-		t.Fatal("没有浏览器时必须报错，让调用方打印 URL")
+		t.Fatal("without a browser it must error so the caller can print the URL")
 	}
 	if how == "" {
-		t.Fatal("失败时 how 也要能打印")
+		t.Fatal("how must still be printable on failure")
 	}
 	if got.name != "" {
-		t.Fatalf("不该启动任何程序，却启动了 %q", got.name)
+		t.Fatalf("no program should be launched, but %q was launched", got.name)
 	}
 	if !strings.Contains(err.Error(), "http://127.0.0.1:1/") {
-		t.Fatalf("错误里要带 URL，实际：%v", err)
+		t.Fatalf("the error must include the URL, got: %v", err)
 	}
 }
 
@@ -106,7 +106,7 @@ func TestOpenUsesSeparateProfile(t *testing.T) {
 	}
 	want := "--user-data-dir=" + filepath.Join(home, "browser-profile")
 	if !hasArg(got.args, want) {
-		t.Fatalf("argv 里没有 %q：%v", want, got.args)
+		t.Fatalf("argv does not contain %q: %v", want, got.args)
 	}
 }
 
@@ -124,24 +124,24 @@ func TestOpenFallsBackToOpener(t *testing.T) {
 		t.Fatalf("Open：%v", err)
 	}
 	if got.name != "fake-open" || !hasArg(got.args, url) {
-		t.Fatalf("默认浏览器回退错了：%q %v", got.name, got.args)
+		t.Fatalf("default browser fallback is wrong: %q %v", got.name, got.args)
 	}
-	if !strings.Contains(how, "普通标签页") {
-		t.Fatalf("how = %q，应说明是普通标签页", how)
+	if !strings.Contains(how, "normal tab") {
+		t.Fatalf("how = %q, should indicate a regular tab", how)
 	}
 }
 
 func TestOpenRejectsEmptyURL(t *testing.T) {
 	if _, err := Open(context.Background(), "  "); err == nil {
-		t.Fatal("空 URL 应当报错")
+		t.Fatal("an empty URL should report an error")
 	}
 }
 
 func TestPlatformBrowsersFindsInstalled(t *testing.T) {
 	if os.Getenv("REASSAY_SKIP_BROWSER_DISCOVERY") != "" {
-		t.Skip("按环境变量跳过")
+		t.Skip("skipped based on an environment variable")
 	}
 	if len(platformBrowsers()) == 0 {
-		t.Skip("本机没有 Edge/Chrome，跳过发现测试")
+		t.Skip("no Edge/Chrome on this machine; skipping the discovery test")
 	}
 }

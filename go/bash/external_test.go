@@ -49,13 +49,13 @@ func TestGuardRejectsWhenStateFingerprintChanges(t *testing.T) {
 
 	_, exit, pairs, err := runExternal(context.Background(), w, "", testMount(), []string{"go", "version"}, nil)
 	if err == nil {
-		t.Fatal("状态指纹变了，外部程序却没有被拒绝")
+		t.Fatal("state fingerprint changed but the external program was not rejected")
 	}
 	if *calls != 2 {
-		t.Fatalf("指纹算了 %d 次，想在跑前跑后各一次", *calls)
+		t.Fatalf("fingerprint computed %d times, want once before and once after the run", *calls)
 	}
 	if len(pairs) != 0 {
-		t.Fatalf("被拒绝的外部程序仍然产出了 %d 条指令对", len(pairs))
+		t.Fatalf("the rejected external program still produced %d instruction pairs", len(pairs))
 	}
 	if exit != 1 {
 		t.Fatalf("exit = %d, want 1", exit)
@@ -65,11 +65,11 @@ func TestGuardRejectsWhenStateFingerprintChanges(t *testing.T) {
 		t.Fatal(headErr)
 	}
 	if after != beforeHead {
-		t.Fatalf("链增长了：head %d -> %d", beforeHead, after)
+		t.Fatalf("chain grew: head %d -> %d", beforeHead, after)
 	}
-	for _, want := range []string{"状态指纹变了", "没有记入指令链", "为什么危险", "恢复"} {
+	for _, want := range []string{"state fingerprint changed", "not recorded in the command chain", "Why this is dangerous", "Recovery"} {
 		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("拒绝文案缺少 %q：\n%s", want, err)
+			t.Fatalf("refusal text is missing %q:\n%s", want, err)
 		}
 	}
 }
@@ -83,13 +83,13 @@ func TestGuardAllowsExternalWhenStateIsStable(t *testing.T) {
 
 	_, exit, pairs, err := runExternal(context.Background(), w, "", testMount(), []string{"go", "version"}, nil)
 	if err != nil {
-		t.Fatalf("状态没变却拒绝了：%v", err)
+		t.Fatalf("rejected even though the state did not change: %v", err)
 	}
 	if exit != 0 {
 		t.Fatalf("exit = %d", exit)
 	}
 	if len(pairs) != 0 {
-		t.Fatalf("go version 不该产生指令对：%v", pairs)
+		t.Fatalf("go version must not produce instruction pairs: %v", pairs)
 	}
 }
 
@@ -110,7 +110,7 @@ func makeLink(t *testing.T, w *world.World, name string) {
 	cmd := osexec.Command(args[0], args[1:]...)
 	cmd.Dir = w.Root()
 	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Skipf("这个环境创建不了链接（%v）：%s", err, output)
+		t.Skipf("this environment cannot create links (%v): %s", err, output)
 	}
 }
 
@@ -124,7 +124,7 @@ func TestScanLinksFindsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(links) != 0 {
-		t.Fatalf("空世界里有链接：%v", links)
+		t.Fatalf("links exist in an empty world: %v", links)
 	}
 
 	makeLink(t, w, "evil-link")
@@ -152,15 +152,15 @@ func TestGuardRejectsNewLinks(t *testing.T) {
 	output, _, pairs, err := runExternal(context.Background(), w, "", testMount(), args, nil)
 	if err == nil {
 		if _, statErr := os.Lstat(filepath.Join(w.Root(), "evil-link")); statErr != nil {
-			t.Skipf("这个环境创建不了链接：%s", output)
+			t.Skipf("this environment cannot create links: %s", output)
 		}
-		t.Fatal("外部程序创建了链接，却没有被拒绝")
+		t.Fatal("the external program created a link but was not rejected")
 	}
 	if len(pairs) != 0 {
-		t.Fatalf("被拒绝的链接改动仍然产出了 %d 条指令对", len(pairs))
+		t.Fatalf("the rejected link change still produced %d instruction pairs", len(pairs))
 	}
-	if !strings.Contains(err.Error(), "evil-link") || !strings.Contains(err.Error(), "没有记入指令链") {
-		t.Fatalf("拒绝文案没有指出链接：\n%s", err)
+	if !strings.Contains(err.Error(), "evil-link") || !strings.Contains(err.Error(), "not recorded in the command chain") {
+		t.Fatalf("refusal text does not name the link:\n%s", err)
 	}
 }
 
@@ -186,20 +186,20 @@ func TestExternalRefusesOverFileLimitBeforeRun(t *testing.T) {
 	marker := "program-ran.txt"
 	_, exit, pairs, err := runExternal(context.Background(), w, "", testMount(), markerCommand(marker), nil)
 	if err == nil {
-		t.Fatal("文件数超过上限，外部程序却没有被拒绝")
+		t.Fatal("file count exceeded the limit but the external program was not rejected")
 	}
 	if exit != 1 {
 		t.Fatalf("exit = %d, want 1", exit)
 	}
 	if len(pairs) != 0 {
-		t.Fatalf("被拒绝的外部程序仍然产出了 %d 条指令对", len(pairs))
+		t.Fatalf("the rejected external program still produced %d instruction pairs", len(pairs))
 	}
 	if _, statErr := os.Stat(filepath.Join(w.Root(), marker)); !os.IsNotExist(statErr) {
-		t.Fatalf("拒绝发生之前程序已经运行了，marker 存在（stat err = %v）", statErr)
+		t.Fatalf("the program ran before the refusal; marker exists (stat err = %v)", statErr)
 	}
-	for _, want := range []string{"REASSAY_MAX_FILES", "2", "1", "程序没有运行"} {
+	for _, want := range []string{"REASSAY_MAX_FILES", "2", "1", "The program was not run"} {
 		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("拒绝文案缺少 %q：\n%s", want, err)
+			t.Fatalf("refusal text is missing %q:\n%s", want, err)
 		}
 	}
 }

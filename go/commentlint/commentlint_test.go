@@ -13,10 +13,10 @@ func writeFile(t *testing.T, root, name, content string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(name))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("创建目录失败: %v", err)
+		t.Fatalf("create directory: %v", err)
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("写文件失败: %v", err)
+		t.Fatalf("write file: %v", err)
 	}
 }
 
@@ -26,7 +26,7 @@ func scanOne(t *testing.T, name, content string) []Finding {
 	writeFile(t, root, name, content)
 	findings, err := Scan(root)
 	if err != nil {
-		t.Fatalf("扫描失败: %v", err)
+		t.Fatalf("scan: %v", err)
 	}
 	return findings
 }
@@ -34,27 +34,30 @@ func scanOne(t *testing.T, name, content string) []Finding {
 func assertFindings(t *testing.T, got, want []Finding) {
 	t.Helper()
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("findings 不符\n实际: %#v\n期望: %#v", got, want)
+		t.Fatalf("findings mismatch\nactual: %#v\nwant: %#v", got, want)
 	}
 }
 
-func TestScanGoDirectivesAndStrings(t *testing.T) {
+func TestScanGoRejectsAllCommentsIncludingDirectives(t *testing.T) {
 	content := "//go:build linux\n" +
 		"//go:embed data.txt\n" +
 		"\n" +
 		"package main\n" +
 		"\n" +
-		"// 普通注释\n" +
+		"// plain comment\n" +
 		"func main() {\n" +
 		"\ts := \"http://example.test/a//b\"\n" +
 		"\t_ = s\n" +
 		"}\n"
 	got := scanOne(t, "sample.go", content)
-	want := []Finding{{Path: "sample.go", Line: 6, Column: 1, Text: "// 普通注释"}}
+	want := []Finding{
+		{Path: "sample.go", Line: 1, Column: 1, Text: "//go:build linux //go:embed data.txt"},
+		{Path: "sample.go", Line: 6, Column: 1, Text: "// plain comment"},
+	}
 	assertFindings(t, got, want)
 }
 
-func TestScanGoReportsBlockAndOtherDirectives(t *testing.T) {
+func TestScanGoReportsBlockAndGenerateDirectives(t *testing.T) {
 	content := "package main\n" +
 		"\n" +
 		"/* block\n" +
@@ -70,7 +73,7 @@ func TestScanGoReportsBlockAndOtherDirectives(t *testing.T) {
 	assertFindings(t, got, want)
 }
 
-func TestScanJavaScriptStrings(t *testing.T) {
+func TestScanJavaScriptAndTypeScript(t *testing.T) {
 	content := "const url = \"http://127.0.0.1:8000/v1\";\n" +
 		"const quoted = '// not a comment';\n" +
 		"const template = `// still not a comment`;\n" +
@@ -78,10 +81,40 @@ func TestScanJavaScriptStrings(t *testing.T) {
 		"let x = 1; // line\n" +
 		"let y = 2; /* block */\n" +
 		"const re = /https?:\\/\\/[^ ]+/;\n"
-	got := scanOne(t, "sample.js", content)
+	for _, ext := range []string{".js", ".ts"} {
+		name := "sample" + ext
+		got := scanOne(t, name, content)
+		want := []Finding{
+			{Path: name, Line: 5, Column: 12, Text: "// line"},
+			{Path: name, Line: 6, Column: 12, Text: "/* block */"},
+		}
+		assertFindings(t, got, want)
+	}
+}
+
+func TestScanCLikeAndPython(t *testing.T) {
+	cContent := "int main() {\n" +
+		"\tconst char *s = \"http://x//y\";\n" +
+		"\t// line comment\n" +
+		"\t/* block comment */\n" +
+		"\treturn 0;\n" +
+		"}\n"
+	for _, ext := range []string{".c", ".java", ".rs"} {
+		name := "sample" + ext
+		got := scanOne(t, name, cContent)
+		want := []Finding{
+			{Path: name, Line: 3, Column: 2, Text: "// line comment"},
+			{Path: name, Line: 4, Column: 2, Text: "/* block comment */"},
+		}
+		assertFindings(t, got, want)
+	}
+
+	pyContent := "\"\"\"# not a comment\"\"\"\n" +
+		"s = \"a#b\"\n" +
+		"x = 1 # real comment\n"
+	got := scanOne(t, "sample.py", pyContent)
 	want := []Finding{
-		{Path: "sample.js", Line: 5, Column: 12, Text: "// line"},
-		{Path: "sample.js", Line: 6, Column: 12, Text: "/* block */"},
+		{Path: "sample.py", Line: 3, Column: 7, Text: "# real comment"},
 	}
 	assertFindings(t, got, want)
 }
@@ -102,21 +135,6 @@ func TestScanHTMLOnlyMarkupComments(t *testing.T) {
 		"<div>{/* text */}</div>\n"
 	got := scanOne(t, "sample.html", content)
 	want := []Finding{{Path: "sample.html", Line: 2, Column: 1, Text: "<!-- real -->"}}
-	assertFindings(t, got, want)
-}
-
-func TestScanDafnyStrings(t *testing.T) {
-	content := "method M() {\n" +
-		"\tvar s := \"http://x//y\";\n" +
-		"\tvar c := '/';\n" +
-		"\t// real line\n" +
-		"\t/* real block */\n" +
-		"}\n"
-	got := scanOne(t, "sample.dfy", content)
-	want := []Finding{
-		{Path: "sample.dfy", Line: 4, Column: 2, Text: "// real line"},
-		{Path: "sample.dfy", Line: 5, Column: 2, Text: "/* real block */"},
-	}
 	assertFindings(t, got, want)
 }
 
@@ -164,15 +182,14 @@ func TestScanPowerShellBlockComments(t *testing.T) {
 	assertFindings(t, got, want)
 }
 
-func TestScanPowerShellShebangAndDiscovery(t *testing.T) {
+func TestScanPowerShellShebangIsRejected(t *testing.T) {
 	content := "#!/usr/bin/env pwsh\n" +
 		"Write-Host 'ok'\n" +
-		"# real\n" +
-		"#! later is a comment\n"
+		"# real\n"
 	got := scanOne(t, "deploy.ps1", content)
 	want := []Finding{
+		{Path: "deploy.ps1", Line: 1, Column: 1, Text: "#!/usr/bin/env pwsh"},
 		{Path: "deploy.ps1", Line: 3, Column: 1, Text: "# real"},
-		{Path: "deploy.ps1", Line: 4, Column: 1, Text: "#! later is a comment"},
 	}
 	assertFindings(t, got, want)
 }
@@ -235,38 +252,42 @@ func TestScanPowerShellUnclosedHereString(t *testing.T) {
 		"never closed\n"
 	got := scanOne(t, "sample.ps1", content)
 	if len(got) != 0 {
-		t.Fatalf("未闭合 here-string 不应报注释: %#v", got)
+		t.Fatalf("unclosed here-string should not report a comment: %#v", got)
 	}
 }
 
 func TestScanPowerShellUnclosedQuoteWithoutNewline(t *testing.T) {
 	got := scanOne(t, "sample.ps1", "$a = \"oops")
 	if len(got) != 0 {
-		t.Fatalf("未闭合引号不应 panic 或报注释: %#v", got)
+		t.Fatalf("unclosed quote should not panic or report a comment: %#v", got)
 	}
 }
 
-func TestScanPowerShellExcludesToolDirs(t *testing.T) {
+func TestScanHanCharactersAllowedOnlyInTopLevelREADMEZh(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, ".tools/a.ps1", "# bad\n")
-	writeFile(t, root, "node_modules/a.ps1", "# bad\n")
-	writeFile(t, root, "tools/ok.ps1", "Write-Host 'ok'\n")
+	chinese := string([]rune{0x4E2D, 0x6587})
+	writeFile(t, root, "README_zh.md", "# Title\n"+chinese+"\n")
+	writeFile(t, root, "docs/ARCH.md", "English only "+chinese+"\n")
+	writeFile(t, root, "sub/README_zh.md", chinese+"\n")
 	got, err := Scan(root)
 	if err != nil {
-		t.Fatalf("扫描失败: %v", err)
+		t.Fatalf("scan: %v", err)
 	}
-	if len(got) != 0 {
-		t.Fatalf("不应有 findings: %#v", got)
+	want := []Finding{
+		{Path: "docs/ARCH.md", Line: 1, Column: 14, Text: "English only " + chinese},
+		{Path: "sub/README_zh.md", Line: 1, Column: 1, Text: chinese},
 	}
+	assertFindings(t, got, want)
 }
 
-func TestScanSkipsExcludedAndUnsupported(t *testing.T) {
+func TestScanSkipsExcludedAndNonSourceComments(t *testing.T) {
 	root := t.TempDir()
 	excluded := []string{
 		".git/a.js",
 		".tmp/a.js",
 		".tools/a.js",
 		".scratch/a.js",
+		".reassay/a.js",
 		"node_modules/a.js",
 		"dist/a.js",
 		"vendor/a.js",
@@ -275,17 +296,16 @@ func TestScanSkipsExcludedAndUnsupported(t *testing.T) {
 	for _, name := range excluded {
 		writeFile(t, root, name, "// bad\n")
 	}
-	writeFile(t, root, "notes.md", "<!-- bad -->\n")
+	writeFile(t, root, "notes.md", "<!-- markdown note -->\n")
 	writeFile(t, root, "tool.ps1", "Write-Host 'ok'\n")
-	writeFile(t, root, "tool.rb", "# bad\n")
 	writeFile(t, root, "data.json", "{\"url\":\"http://x//y\"}\n")
 	writeFile(t, root, "ok.go", "package main\n")
 	got, err := Scan(root)
 	if err != nil {
-		t.Fatalf("扫描失败: %v", err)
+		t.Fatalf("scan: %v", err)
 	}
 	if len(got) != 0 {
-		t.Fatalf("不应有 findings: %#v", got)
+		t.Fatalf("unexpected findings: %#v", got)
 	}
 }
 
@@ -296,7 +316,7 @@ func TestScanSortedAndDeterministic(t *testing.T) {
 	writeFile(t, root, "sub/c.js", "// c\n")
 	got, err := Scan(root)
 	if err != nil {
-		t.Fatalf("扫描失败: %v", err)
+		t.Fatalf("scan: %v", err)
 	}
 	want := []Finding{
 		{Path: "a.js", Line: 1, Column: 1, Text: "// a"},
@@ -311,22 +331,22 @@ func TestScanTrimsAndCapsText(t *testing.T) {
 	writeFile(t, root, "long.js", "// "+strings.Repeat("x", 300)+"\n")
 	got, err := Scan(root)
 	if err != nil {
-		t.Fatalf("扫描失败: %v", err)
+		t.Fatalf("scan: %v", err)
 	}
 	if len(got) != 1 {
-		t.Fatalf("应有一个 finding: %#v", got)
+		t.Fatalf("want one finding: %#v", got)
 	}
 	if utf8.RuneCountInString(got[0].Text) != 160 {
-		t.Fatalf("文本长度应截断到 160 runes，实际 %d", utf8.RuneCountInString(got[0].Text))
+		t.Fatalf("text length should be capped at 160 runes, got %d", utf8.RuneCountInString(got[0].Text))
 	}
 	if strings.Contains(got[0].Text, "\n") {
-		t.Fatalf("文本不应含换行: %q", got[0].Text)
+		t.Fatalf("text should not contain a newline: %q", got[0].Text)
 	}
 }
 
 func TestScanMissingRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "absent")
 	if _, err := Scan(root); err == nil {
-		t.Fatal("不存在的根目录应返回错误")
+		t.Fatal("missing root directory should return an error")
 	}
 }

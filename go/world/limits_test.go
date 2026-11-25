@@ -12,7 +12,7 @@ func TestMaxFilesDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got != 200000 {
-		t.Fatalf("默认上限 = %d, want 200000", got)
+		t.Fatalf("default limit = %d, want 200000", got)
 	}
 }
 
@@ -23,7 +23,7 @@ func TestMaxFilesFromEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got != 7 {
-		t.Fatalf("上限 = %d, want 7", got)
+		t.Fatalf("limit = %d, want 7", got)
 	}
 }
 
@@ -33,13 +33,13 @@ func TestMaxFilesRejectsBadValues(t *testing.T) {
 			t.Setenv("REASSAY_MAX_FILES", value)
 			got, err := MaxFiles()
 			if err == nil {
-				t.Fatalf("REASSAY_MAX_FILES=%q 被接受了，上限 = %d", value, got)
+				t.Fatalf("REASSAY_MAX_FILES=%q was accepted, limit = %d", value, got)
 			}
 			if !strings.Contains(err.Error(), "REASSAY_MAX_FILES") {
-				t.Fatalf("错误没点名环境变量：%v", err)
+				t.Fatalf("error does not name the environment variable: %v", err)
 			}
-			if !strings.Contains(err.Error(), "正整数") {
-				t.Fatalf("错误没说有效值长什么样：%v", err)
+			if !strings.Contains(err.Error(), "positive integer") {
+				t.Fatalf("error does not describe what a valid value looks like: %v", err)
 			}
 		})
 	}

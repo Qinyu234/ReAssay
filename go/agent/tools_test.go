@@ -33,7 +33,7 @@ func (f *fakeToolbox) Edit(_ context.Context, call, path, old, new string) Resul
 
 func (f *fakeToolbox) Todo(_ context.Context, items []TodoItem) Result {
 	f.calls = append(f.calls, "todo")
-	return Result{Output: "清单"}
+	return Result{Output: "list"}
 }
 
 func TestTodoNormalizesStatusAliases(t *testing.T) {
@@ -53,7 +53,7 @@ func TestTodoNormalizesStatusAliases(t *testing.T) {
 			t.Errorf("item %d status = %q, want %q", index, res.Todo[index].Status, status)
 		}
 	}
-	if res := files.Todo(context.Background(), []TodoItem{{Content: "x", Status: "完成"}}); res.ExitCode == 0 {
+	if res := files.Todo(context.Background(), []TodoItem{{Content: "x", Status: "blocked"}}); res.ExitCode == 0 {
 		t.Fatal("unknown status accepted")
 	}
 }
@@ -65,11 +65,11 @@ func TestToolsIncludesAllFive(t *testing.T) {
 	}
 	for _, name := range []string{"bash", "read", "write", "edit", "todo"} {
 		if !got[name] {
-			t.Errorf("缺少工具 %s：%v", name, got)
+			t.Errorf("missing tool %s: %v", name, got)
 		}
 	}
 	if len(Tools()) != 5 {
-		t.Fatalf("应当注册 5 个工具，得到 %d", len(Tools()))
+		t.Fatalf("expected 5 tools, got %d", len(Tools()))
 	}
 }
 
@@ -77,11 +77,11 @@ func TestToolSchemasAreJSONObjects(t *testing.T) {
 	for _, tool := range Tools() {
 		var schema map[string]any
 		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
-			t.Errorf("%s 的 schema 不是合法 JSON：%v", tool.Name, err)
+			t.Errorf("schema for %s is not valid JSON: %v", tool.Name, err)
 			continue
 		}
 		if schema["type"] != "object" {
-			t.Errorf("%s 的 schema type = %v，应当是 object", tool.Name, schema["type"])
+			t.Errorf("schema type for %s = %v, want object", tool.Name, schema["type"])
 		}
 	}
 }
@@ -98,7 +98,7 @@ func TestRunOneDispatchesEveryTool(t *testing.T) {
 		t.Fatalf("bash: %+v", res)
 	}
 	if len(exec.commands) != 1 || exec.commands[0] != "echo hi" {
-		t.Fatalf("bash 没走 Executor：%v", exec.commands)
+		t.Fatalf("bash did not go through Executor: %v", exec.commands)
 	}
 	run("read", `{"path":"a.txt"}`)
 	run("write", `{"path":"a.txt","content":"hi"}`)
@@ -112,7 +112,7 @@ func TestRunOneDispatchesEveryTool(t *testing.T) {
 		"todo",
 	}
 	if strings.Join(toolbox.calls, ",") != strings.Join(want, ",") {
-		t.Fatalf("分发错了：%v", toolbox.calls)
+		t.Fatalf("dispatch mismatch: %v", toolbox.calls)
 	}
 }
 
@@ -126,11 +126,11 @@ func TestRunOnePassesToolCallID(t *testing.T) {
 	r.runOne(context.Background(), llm.ToolCall{ID: "call_edit", Name: "edit", Arguments: `{"path":"a.txt","old":"a","new":"b"}`})
 
 	if len(exec.calls) != 1 || exec.calls[0] != "call_bash" {
-		t.Fatalf("Executor 收到的 call = %v, want [call_bash]", exec.calls)
+		t.Fatalf("Executor received call = %v, want [call_bash]", exec.calls)
 	}
 	want := []string{"call_write", "call_edit"}
 	if strings.Join(toolbox.callIDs, ",") != strings.Join(want, ",") {
-		t.Fatalf("Toolbox 收到的 call = %v, want %v", toolbox.callIDs, want)
+		t.Fatalf("Toolbox received call = %v, want %v", toolbox.callIDs, want)
 	}
 }
 
@@ -140,19 +140,19 @@ func TestRunOneBadArgumentsDoNotPanic(t *testing.T) {
 	r := &Runner{Exec: exec, Tools: toolbox}
 	for _, name := range []string{"bash", "read", "write", "edit", "todo"} {
 		res := r.runOne(context.Background(), llm.ToolCall{Name: name, Arguments: `{`})
-		if !strings.Contains(res.Output, "参数读不出来") {
-			t.Errorf("%s 的坏参数没有交回给模型：%q", name, res.Output)
+		if !strings.Contains(res.Output, "cannot parse arguments") {
+			t.Errorf("malformed arguments for %s were not returned to the model: %q", name, res.Output)
 		}
 	}
 	if len(exec.commands) != 0 || len(toolbox.calls) != 0 {
-		t.Fatalf("坏参数却执行了：%v %v", exec.commands, toolbox.calls)
+		t.Fatalf("malformed arguments were still executed: %v %v", exec.commands, toolbox.calls)
 	}
 }
 
 func TestRunOneUnknownTool(t *testing.T) {
 	r := &Runner{Exec: &fakeExec{}, Tools: &fakeToolbox{}}
 	res := r.runOne(context.Background(), llm.ToolCall{Name: "wat", Arguments: `{}`})
-	if !strings.Contains(res.Output, "没有这个工具：wat") {
+	if !strings.Contains(res.Output, "unknown tool: wat") {
 		t.Fatalf("output = %q", res.Output)
 	}
 }
@@ -161,7 +161,7 @@ func TestRunOneWithoutToolbox(t *testing.T) {
 	r := &Runner{Exec: &fakeExec{}}
 	for _, name := range []string{"read", "write", "edit", "todo"} {
 		res := r.runOne(context.Background(), llm.ToolCall{Name: name, Arguments: `{}`})
-		if !strings.Contains(res.Output, "没有这个工具："+name) {
+		if !strings.Contains(res.Output, "unknown tool: "+name) {
 			t.Errorf("%s: %q", name, res.Output)
 		}
 	}

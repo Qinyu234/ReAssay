@@ -93,7 +93,7 @@ func effectFor(program string, args []string, cwd string, before, after resource
 			effects = append(effects, world.Effect{
 				Tier: 2, Resource: "git",
 				Identity: strings.Join(args, " "),
-				Why:      "push 把提交送到远端：远端收到什么、又被谁拉走，我们都看不见，也收不回",
+				Why:      "push sends commits to a remote: we cannot see what the remote receives or who pulls it, and we cannot take it back",
 			})
 		}
 	case "docker":
@@ -104,7 +104,7 @@ func effectFor(program string, args []string, cwd string, before, after resource
 		effects = append(effects, world.Effect{
 			Tier: 2, Resource: "net",
 			Identity: strings.Join(args, " "),
-			Why:      "远端系统的改动我们既看不见也补不了",
+			Why:      "changes on a remote system are neither observable nor compensable",
 		})
 	}
 	return effects
@@ -118,11 +118,11 @@ func gitEffect(shownCwd string, before, after resourceState) world.Effect {
 	case after.head != "":
 		compensation = fmt.Sprintf("git -C %s update-ref -d HEAD", shownCwd)
 	default:
-		compensation = fmt.Sprintf("git -C %s checkout -- .（会丢掉工作区改动，先确认）", shownCwd)
+		compensation = fmt.Sprintf("git -C %s checkout -- . (discards worktree changes; confirm first)", shownCwd)
 	}
 	why := ""
 	if strings.TrimSpace(before.dirty) != "" {
-		why = "跑之前工作区是脏的：git reset --hard 会连那些未提交的改动一起冲掉，补偿前先自己 stash 或备份"
+		why = "the worktree was dirty before the run: git reset --hard would also wipe those uncommitted changes; stash or back them up before compensating"
 	}
 	identity := after.head
 	if identity == "" {
@@ -151,13 +151,13 @@ func dockerEffect(before, after resourceState) world.Effect {
 	}
 	why := ""
 	if len(compensation) == 0 {
-		compensation = []string{"这次只删除了资源；删掉的东西本地没有备份，只能重新 pull/build 或从备份恢复"}
-		why = "删除不可补：镜像/容器的字节已经不在 daemon 里了"
+		compensation = []string{"this run only deleted resources; the deleted bytes have no local backup, so they must be re-pulled, re-built, or restored from a backup"}
+		why = "deletion is not compensable: the image/container bytes are no longer in the daemon"
 	}
 	identity := append(append([]string(nil), addedContainers...), addedImages...)
 	identityText := strings.Join(identity, ",")
 	if identityText == "" {
-		identityText = "docker daemon 资源变化"
+		identityText = "docker daemon resource change"
 	}
 	return world.Effect{
 		Tier: 1, Resource: "docker", Identity: identityText,
