@@ -6,6 +6,8 @@ This record separates decisions, working choices, and open questions. A working 
 
 | Area | Choice | Status | Reason |
 |---|---|---|---|
+| Runtime memory target | Peak ReAssay-owned memory below 1 GB during representative use | Chosen target; measurement scope to confirm | The requirement is to stay below the current roughly 1 GB. This is not a goal to minimize memory without limit. |
+| Implementation language | Go | Current default; retain unless evidence fails the target | Garbage collection is acceptable. Reconsider the language only if Go cannot meet the memory target or another required property. |
 | Event time | Hybrid Logical Clock (HLC) | Chosen | Already used to timestamp and relate events across processes. It does not replace dependency ordering or write serialization. |
 | Priority under concurrency | Permission and data security, then causal order correctness, then throughput | Chosen | Work is rejected or expires rather than weakening authorization or changing which Session events a send observes. |
 | Session send boundary | Fixed committed-event sequence; stale dependent append is rejected | Working choice | A send uses only authorized events committed before its boundary. Late input does not get silently moved into that request or another turn. |
@@ -46,12 +48,12 @@ The earlier trace design specified W3C Trace Context and the OpenTelemetry Trace
 
 ## Still Open
 
-- **Implementation language:** Go is the current implementation language. GC is acceptable. Whether Go remains the best choice is open and should be evaluated against memory use, startup, integrations, maintenance, and interface stability.
+- **Memory measurement:** define the representative workload and whether the <1 GB budget covers the server, frontend/client, adapters, or their combined ReAssay-owned processes. External agents and model providers are not part of ReAssay's own memory, but their resource use should be reported separately.
 - **Concurrency:** dependency order with bounded waits is the initial proposal. Independent reversible work may run concurrently when it does not conflict. Irreversible operations wait for declared predecessors up to the unified limit and do not run after timeout. The duration and dependency-record format remain open.
 - **Session storage:** SQL is under consideration; the database and schema are not selected.
 - **Operation composition:** a restricted Bash-like surface is intended, but its grammar and semantics are not selected. Earlier shell operators were analogies only, not decisions or examples.
 - **OTLP deployment:** decide whether to export directly to Langfuse, through a collector, or to multiple destinations. Keep credentials, sampling, retries, and payload filtering configurable.
-- **Frontend:** no product design has been selected. Choose the product and exact screens/interactions to reuse before implementing a client.
+- **Frontend:** no product design has been selected. T3 Code was viewed because it was popular, not selected as a reference. Choose a product and exact screens/interactions to reuse before implementing a client; measure the chosen client as part of the memory target.
 - **Lang projects:** identify which project and components are under consideration before selecting a framework dependency. Their scope, operational cost, and compatibility with existing agents need comparison.
 
 ## Sources
