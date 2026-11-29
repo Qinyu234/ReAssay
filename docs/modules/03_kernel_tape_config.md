@@ -63,15 +63,23 @@ func (s *Service) ResolveRevision(ctx context.Context, cfgID string, rev int) (R
 
 ## 2. Object 2: `Tape` (`internal/kernel/tape`)
 
-A `Tape` (`tape_...`) is a linear, append-only magnetic tape of events with a monotonic head (`@ seq K`) and fixed `BoundarySeq`. It has **zero awareness** of user-space `Session` lineage or `Project`s.
+A `Tape` (`tape_...`) is a linear, append-only magnetic tape of **model API `Message`s and model requests** with a monotonic head (`@ seq K`) and fixed `BoundarySeq` (maximizing KV prefix-cache reuse). It has **zero awareness** of user-space `Session` lineage, `Project`s, or tool-execution loops.
 
 ```go
-type ToolExecutor func(ctx context.Context, call ToolCall) (ToolResult, access.Decision, error)
+type Message struct {
+    Seq        uint64            `json:"seq"`                    // 1..K monotonic, append-only
+    Role       string            `json:"role"`                   // system | user | assistant | tool
+    Content    string            `json:"content"`                // model API message content
+    ToolCalls  []ToolCall        `json:"tool_calls,omitempty"`   // assistant tool_calls payload
+    ToolCallID string            `json:"tool_call_id,omitempty"` // tool result correlation ID
+    Request    *RequestReceipt   `json:"request,omitempty"`      // model API request & delivery receipt
+    Timestamp  journal.Timestamp `json:"timestamp"`
+}
 
 func New(st *journal.Store, cfgs *configuration.Service, prov *provider.Factory) (*Service, error)
 func (s *Service) Create(ctx context.Context, title string) (Tape, error)
-func (s *Service) Append(ctx context.Context, tapeID string, expectedSeq uint64, kind, content string) (Event, error)
-func (s *Service) Send(ctx context.Context, tapeID string, in SendInput, exec ToolExecutor) (Turn, error)
+func (s *Service) Append(ctx context.Context, tapeID string, expectedSeq uint64, msg MessageInput) (Message, error)
+func (s *Service) Send(ctx context.Context, tapeID string, in SendInput) (Message, error)
 func (s *Service) Archive(ctx context.Context, tapeID string) (Tape, error)
 func (s *Service) Read(ctx context.Context, tapeID string, afterSeq uint64, limit int) (TapeView, error)
 func (s *Service) Grep(ctx context.Context, tapeID, query string, limit int) ([]Match, error) // RE2 O(N), len <= 256B

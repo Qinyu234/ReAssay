@@ -10,7 +10,7 @@
 |---|---|---|---|
 | **M1** | `internal/kernel/journal`, `access`, `secret` | [`01_kernel_base.md`](docs/modules/01_kernel_base.md) | HLC + `.reassay/events.jsonl`; 4-state `Decision` + Typed Pledge Break-Glass + `[OPEN-01]`; K8s/n8n `Vault`. |
 | **M2** | `internal/kernel/filesystem` | [`02_kernel_filesystem.md`](docs/modules/02_kernel_filesystem.md) | Registered atoms + grammar ($\cong$ controlled scripts), 4 reversible atoms, Tombstone Escape Window, compiler analysis/hard-link index, RE2 `O(N)`. |
-| **M3** | `internal/kernel/tape`, `configuration`, `provider` | [`03_kernel_tape_config.md`](docs/modules/03_kernel_tape_config.md) | Linear `Tape` (6 primitives, fixed `BoundarySeq`); `Configuration` continuum (knobs $\rightarrow$ `async/await` `Workflow` DAG) + JIT `SecretRef` egress. |
+| **M3** | `internal/kernel/tape`, `configuration`, `provider` | [`03_kernel_tape_config.md`](docs/modules/03_kernel_tape_config.md) | Linear append-only model API `Message` & request `Tape` (fixed `BoundarySeq`); `Configuration` continuum (knobs $\rightarrow$ `async/await` `Workflow` DAG) + JIT `SecretRef` egress. |
 | **M4** | `internal/user/workspace`, `project`, `experiment` | [`04_user_workspace_project_experiment.md`](docs/modules/04_user_workspace_project_experiment.md) | `Workspace` (SSI/Saga Pivot + reader/compiler queries), `Project` (`Session` hub + `0..N` migratable WSs + active `Workflow` replacement), `Experiment` (multi-arm eval + reverse `Undo`). |
 | **M5** | `web/`, `internal/user/api`, `telemetry`, `cmd/reassay` | [`05_user_web_desktop_cli.md`](docs/modules/05_user_web_desktop_cli.md) | `Edit` (3-col HTML Reader), `Brief` (`Session` chat), `Assay` (Classic `Workflow` Observe/Operate/Evaluate/Replace), HTTP API, OTel, CLI/Desktop. |
 

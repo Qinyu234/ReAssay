@@ -128,13 +128,13 @@ type frozenSpec struct {
 }
 
 var frozenSpecs = []frozenSpec{
-	{path: "README_zh.md", lines: 17, anchor: "FROZEN BASELINE"},
+	{path: "README_zh.md", lines: 89, anchor: "FROZEN BASELINE"},
 	{path: "docs/README.md", lines: 43, anchor: "FROZEN BASELINE"},
 	{path: "ROADMAP.md", lines: 45, anchor: "FROZEN BASELINE"},
 	{path: "docs/FROZEN.lock", lines: 27, anchor: "FROZEN (STRICT ANTI-TAMPER)"},
 	{path: "docs/modules/01_kernel_base.md", lines: 106, anchor: "FROZEN BASELINE"},
 	{path: "docs/modules/02_kernel_filesystem.md", lines: 78, anchor: "FROZEN BASELINE"},
-	{path: "docs/modules/03_kernel_tape_config.md", lines: 81, anchor: "FROZEN BASELINE"},
+	{path: "docs/modules/03_kernel_tape_config.md", lines: 89, anchor: "FROZEN BASELINE"},
 	{path: "docs/modules/04_user_workspace_project_experiment.md", lines: 77, anchor: "FROZEN BASELINE"},
 	{path: "docs/modules/05_user_web_desktop_cli.md", lines: 48, anchor: "FROZEN BASELINE"},
 }
