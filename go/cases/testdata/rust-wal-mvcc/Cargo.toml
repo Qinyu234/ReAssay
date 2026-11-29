@@ -1,8 +1,0 @@
-[package]
-name = "wal_mvcc"
-version = "0.1.0"
-edition = "2021"
-
-[lib]
-name = "wal_mvcc"
-path = "src/lib.rs"

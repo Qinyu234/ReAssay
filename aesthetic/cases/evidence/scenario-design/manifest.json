@@ -1,0 +1,86 @@
+[
+  {
+    "file": "fullscreen-edit.png",
+    "viewport": "1280x800",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "fullscreen-brief.png",
+    "viewport": "1280x800",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "fullscreen-assay.png",
+    "viewport": "1280x800",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "fullscreen-large-edit.png",
+    "viewport": "1920x1080",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "fullscreen-large-brief.png",
+    "viewport": "1920x1080",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "fullscreen-large-assay.png",
+    "viewport": "1920x1080",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "phone-edit.png",
+    "viewport": "390x844",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "phone-brief.png",
+    "viewport": "390x844",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "phone-assay.png",
+    "viewport": "390x844",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "phone-landscape-edit.png",
+    "viewport": "844x390",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "phone-landscape-brief.png",
+    "viewport": "844x390",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  },
+  {
+    "file": "phone-landscape-assay.png",
+    "viewport": "844x390",
+    "fullPage": true,
+    "theme": "night",
+    "data": "SAMPLE"
+  }
+]

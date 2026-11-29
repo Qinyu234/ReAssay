@@ -14,6 +14,8 @@ dist/
 # Scratch scripts and runtime state
 .scratch/
 .reassay/
+staging/reports/
+test/src/
 *.jsonl
 *.db
 *.sqlite
@@ -23,6 +25,8 @@ __pycache__/
 # Local toolchains and caches
 .tools/
 .tmp/
+node_modules/
+*.tsbuildinfo
 
 # Editor directories
 .vscode/

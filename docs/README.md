@@ -1,43 +1,43 @@
-# ReAssay: Project Description
+# ReAssay: First-Principles Core Architecture
 
-## Starting Point
+> **Status: FROZEN BASELINE (`docs/FROZEN.lock`)** — Enforced by `go run ./test/lint`.
 
-Many well-designed products are closed source. Among open-source options, DeepSeek Harness has felt like a painful experience to use, while Pi feels too minimal. I find OpenCode and T3 Code well-tested and usable as products, but I do not yet know how useful they are in practice. I think the Lang projects may be suitable, but I do not yet know what implementation pitfalls they have.
+ReAssay operates below the coding harness, hosted directly on the **native Operating System (Host OS)**. It separates **Kernel Space** (three engineering primitives) from **User Space** (three organizational objects and the three-page client).
 
-I want to explore an architecture below the coding harness. I want stability comparable to an operating system, but I am not building an operating system.
+---
 
-## Engineering Abstractions
+## 1. Three Dual Axes (6 Objects = 3 Kernel/User Pairs = 3 Pages)
 
-My engineering abstractions are **File (system)**, **Session**, and **Configuration**. This starting point comes from observing abstractions that already exist and are stable:
+| Axis & Page | Kernel End (`internal/kernel/*`) | User End (`internal/user/*`) | Dominant Centerpiece (`web/`) |
+|---|---|---|---|
+| **1. `Edit`** | **`File(system)`** (`filesystem`)<br>Registered atoms + registered composition grammar ($\cong$ controlled Py/TS script) $\rightarrow$ 4 reversible atoms (`splice`, `unlink_quarantine`, `mkdir`/`rmdir`, `rename`). | **`Workspace`** (`workspace`)<br>`File(system)` as mandatory baseline; also wraps privilege-stripped Browser/Blender adapters. | **Three-Column HTML Reader**:<br>• **Left**: Folder tree + **Hard-Linked Files**;<br>• **Center**: **HTML-Rendered Reader** + per-file traceback;<br>• **Right**: **Comments** + **Compiler Function Analysis & References**. |
+| **2. `Brief`** | **`Tape`** (`tape`)<br>Linear append-only event tape (`create`, `append`, `send`, `archive`, `read`, `grep`) with fixed `BoundarySeq`. Zero lineage fields. | **`Project`** (`project`)<br>Vibe-era container organizing user `Session`s and `0..N` optional, migratable `Workspace` references. | **`Session`- & Chat-Centric (Copied from Claude Code Agent Dialog)**:<br>Single-stream agent transcript with inline collapsible tool calls, inline diffs, `/compact`, `/rewind` (conversation vs. code), and status footer. Zero frequent mode switching; frontend weaves `Tape`s into `Session`s. |
+| **3. `Assay`** | **`Configuration`** (`configuration`)<br>Immutable revisions spanning **0th-order knobs $\rightarrow$ 1st-order context projections $\rightarrow$ higher-order `async/await` workflow coroutines** + `SecretRef`. | **`Experiment`** (`experiment`)<br>Multi-arm evaluator over pure-`Session` or `Workspace` tasks (with reverse-order `Undo` between arms). | **Classic `Workflow` Workbench**:<br>Copies classic workflow UIs (n8n/GitHub Actions DAG, Temporal/LangSmith waterfall, Langfuse matrix) to **Observe, Operate, Evaluate, and Replace**. |
 
-- A file system is the basic abstraction for files.
-- A session is the basic abstraction for a model conversation.
-- A configuration is the basic abstraction for changing and selecting extensions. Without it, how would we define checkpoints for those choices?
+---
 
-## User Abstractions
+## 2. Five Global Invariants & Open Research Issue `[OPEN-01]`
 
-- A **Workspace** is commonly a file system. Sometimes, however, we work through an application such as a browser or Blender. These applications ultimately use files, but treating files as the interface is not always the best way to work.
-- A **Project** is how we arrange workspaces. This matters especially when a workspace must be remote or when software needs to be reused. It makes little sense to prevent people from reusing a workspace or an application.
-- **Experiments** are controversial, but I believe they are the best way to adapt to the continuing evolution of agents.
+1. **Kernel / User Isolation**: `internal/kernel/*` never imports `internal/user/*`, `web`, or `cmd`. User space never touches host resources except through mediated kernel calls.
+2. **Permissions & `[OPEN-01]`**:
+   - **Settled Boundaries**: `Read` (records Read-Set `SHA256`), `Write` (requires pre-mutation `InverseWitness`), `History & Kernel Guard` (closed to models; human break-glass via Typed Pledge), and `Compile & Exec` (strip privilege-escalation channels upfront $\rightarrow$ collaborate in registered grammar/script subset $\rightarrow$ lower to pre-registered atoms returning `Applied | Denied | PendingPledge | HaltedByConflict`).
+   - **`[OPEN-01]` (Permission Binding without API Parameter Threading)**: Threading permission structs across API calls (`func(..., caller Access)`) is brittle and forbidden. Exact registration/compile-time authority binding is held open awaiting external search feedback.
+3. **Break-Glass & Escape Window**:
+   - Routine `rm` enters `.reassay/fs-quarantine/` (`64` ticks / `24h` escape window) and is 100% reversible via `Undo`.
+   - Irreversible history purge or kernel unlock requires the **Bank-Exam Typed Pledge Ceremony** (human-only, paste disabled, exact byte match of dynamic `PledgePrompt`, `>= 3s` typing duration).
+4. **K8s/n8n Secrets & SSI + Saga Pivot Concurrency**:
+   - Secrets live in write-only `.reassay/secrets.enc` (AES-256-GCM + OS Keyring/DPAPI), referenced by `SecretRef{Name, Key}` + `AllowedHosts`, and resolve JIT in memory at provider egress.
+   - Priority: **Security > Causal Order > Throughput**. Concurrent `async/await` branches track Read-Set Witnesses (`BoundarySeq` + `PathState.SHA256`); at any Irreversible Pivot (`irreversible_wait_limit = 5s`), read-set divergence halts the Pivot (`HaltedByConflict`) and unwinds reversible prefixes in reverse commit order.
+5. **Anti-Exponential Complexity (`O(N)`) & `< 1 GB` Desktop Budget**:
+   - All regexes use Go's linear-time RE2 Thompson NFA (`O(|pattern| × |input|)`, zero backtracking); globs use linear two-pointer segment matching; frontend JS never calls `new RegExp(untrustedInput)` or `innerHTML` on untrusted strings.
+   - Desktop uses Tier 1 single Go binary + OS Browser `--app` mode (or Tier 2 Wails v3 native WebView), keeping total RSS `< 400 MiB` (`< 1 GB` cap).
 
-A Workspace does not have to belong to a Project. A Project commonly has a Workspace, but does not have to have an Experiment. An Experiment commonly belongs to a Project.
+---
 
-## Preferences
+## 3. 1:1 Code Package $\leftrightarrow$ Module Spec Index
 
-- Low memory use.
-- Stable interfaces and room for optimization.
-- Support for multiple users, devices, agents, and projects.
-- Extensibility while keeping existing promises.
-- A limited set of clear configuration traits that models can understand and use reliably.
-- Observability and experiments based on industry practice. My Langfuse-like requirements are mainly about following industry practice; experiments are part of that goal.
-- For frontend design, select an existing product and reuse its design. If there is a suitable professional design, use it directly.
-
-## Technology Choice: Open
-
-I do not know Go well yet. Garbage collection is acceptable to me; I do not reject Go for having a garbage collector. I want to understand the language and its trade-offs before deciding whether it is a good fit.
-
-Garbage collection and memory safety are different properties. Go's garbage collector manages memory lifetime for ordinary Go values. The `unsafe` package and CGO allow lower-level operations and need separate care. I do not need to avoid Go solely because those escape hatches exist, but their use should be understood and limited where practical.
-
-Memory use is also a separate question. Compare candidates on a representative workload for idle and peak memory, startup time, concurrency, integration with existing agents and libraries, deployment and updates, and the effort required to keep interfaces stable.
-
-References: [Go specification: `unsafe`](https://go.dev/ref/spec#Package_unsafe), [Go `cgo` documentation](https://go.dev/cmd/cgo/).
+1. [`docs/modules/01_kernel_base.md`](modules/01_kernel_base.md) $\leftrightarrow$ `internal/kernel/journal`, `access`, `secret`
+2. [`docs/modules/02_kernel_filesystem.md`](modules/02_kernel_filesystem.md) $\leftrightarrow$ `internal/kernel/filesystem`
+3. [`docs/modules/03_kernel_tape_config.md`](modules/03_kernel_tape_config.md) $\leftrightarrow$ `internal/kernel/tape`, `configuration`, `provider`
+4. [`docs/modules/04_user_workspace_project_experiment.md`](modules/04_user_workspace_project_experiment.md) $\leftrightarrow$ `internal/user/workspace`, `project`, `experiment`
+5. [`docs/modules/05_user_web_desktop_cli.md`](modules/05_user_web_desktop_cli.md) $\leftrightarrow$ `web/`, `internal/user/api`, `telemetry`, `cmd/reassay`

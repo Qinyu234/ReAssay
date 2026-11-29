@@ -1,0 +1,87 @@
+{
+  "opened": {
+    "open": true,
+    "expanded": "true",
+    "role": "dialog",
+    "activeInside": true,
+    "bodyLocked": true
+  },
+  "closedByButton": {
+    "open": false,
+    "expanded": "false",
+    "role": null,
+    "activeInside": false,
+    "bodyLocked": false
+  },
+  "closedByEscape": {
+    "open": false,
+    "expanded": "false",
+    "role": null,
+    "activeInside": false,
+    "bodyLocked": false
+  },
+  "closedByScrim": {
+    "open": false,
+    "expanded": "false",
+    "role": null,
+    "activeInside": false,
+    "bodyLocked": false
+  },
+  "landscape": {
+    "dialogue": {
+      "width": 382,
+      "height": 84
+    },
+    "composer": {
+      "width": 382,
+      "height": 162
+    },
+    "tapeColumn": {
+      "width": 382,
+      "height": 140
+    },
+    "primaryWidth": {
+      "width": 844,
+      "height": 314
+    },
+    "overflowX": false
+  },
+  "zoom200": {
+    "dialogue": {
+      "width": 252,
+      "height": 84
+    },
+    "composer": {
+      "width": 252,
+      "height": 162
+    },
+    "tapeColumn": {
+      "width": 252,
+      "height": 140
+    },
+    "primaryWidth": {
+      "width": 640,
+      "height": 324
+    },
+    "overflowX": false
+  },
+  "narrow": {
+    "dialogue": {
+      "width": 566,
+      "height": 88
+    },
+    "composer": {
+      "width": 566,
+      "height": 407
+    },
+    "tapeColumn": {
+      "width": 566,
+      "height": 253
+    },
+    "primaryWidth": {
+      "width": 590,
+      "height": 1166
+    },
+    "overflowX": false
+  }
+}

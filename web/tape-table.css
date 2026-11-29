@@ -1,0 +1,108 @@
+.tape-table {
+  width: 100%;
+  min-width: 600px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.experiment-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.tape-table th,
+.experiment-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 36px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: var(--fs-meta);
+  font-weight: 650;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tape-table td {
+  height: auto;
+  min-height: 38px;
+  padding: 8px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--motion-fast), color var(--motion-fast);
+}
+
+.experiment-table td {
+  height: 38px;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--motion-fast), color var(--motion-fast);
+}
+
+.tape-table td:nth-child(4) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.tape-table tbody tr:hover,
+.experiment-table tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+.tape-table tr.is-current,
+.experiment-table tr.is-current {
+  background: var(--surface-raised);
+}
+
+.tape-table tr.is-current td:first-child,
+.experiment-table tr.is-current td:first-child {
+  color: var(--accent-strong);
+}
+
+.tape-table tr.is-current td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent-strong);
+}
+
+.tape-table tr.is-two-line td {
+  height: auto;
+  min-height: 48px;
+}
+
+.excerpt-sub {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-micro);
+  text-overflow: ellipsis;
+}
+
+.c-seq { width: 40px; }
+.c-prov { width: 96px; }
+.c-kind { width: 96px; }
+.c-hlc { width: 112px; }
+.c-turn { width: 40px; }
+.c-caret { width: 20px; }
+
+.caret {
+  display: inline-block;
+  width: 12px;
+  color: var(--accent-strong);
+  font-family: var(--mono);
+}
+
+.caret.is-here {
+  color: var(--accent-strong);
+}

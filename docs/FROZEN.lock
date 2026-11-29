@@ -1,0 +1,27 @@
+# ReAssay Frozen Documentation Lock & Anti-Tamper Manifest
+
+Status: **FROZEN (STRICT ANTI-TAMPER)**
+Date: 2026-11-29
+Enforced by: `test/lint/main.go` (`frozenDocRules`)
+
+## 1. Frozen Core Files & Exact Structural Lock
+
+Only the 8 core design documents below are included in the freeze perimeter. Non-core historical/research files (`docs/research/*`, `docs/architecture/*`, etc.) are excluded from both modification and this freeze lock:
+
+| # | Path | Locked Lines | Locked Role |
+|---|---|---|---|
+| 1 | `README_zh.md` | `17` | Top-level Chinese index (the ONLY file allowed to contain Chinese characters) |
+| 2 | `docs/README.md` | `43` | Core architecture: 3 Dual Axes (`Edit` 3-col HTML Reader, `Brief` Claude Code `Session` dialog, `Assay` Classic `Workflow`), 5 invariants, `[OPEN-01]` |
+| 3 | `ROADMAP.md` | `45` | Module division (`M1`..`M5`), acceptance gates, and `[B-01]`..`[B-21]` behavioral test matrix |
+| 4 | `docs/modules/01_kernel_base.md` | `106` | `kernel/journal`, `kernel/access` (4-state `Decision`, Typed Pledge Break-Glass, `[OPEN-01]`), `kernel/secret` (K8s/n8n vault) |
+| 5 | `docs/modules/02_kernel_filesystem.md` | `78` | `kernel/filesystem` (Object 1: `File(system)` — Registered Atoms + Grammar, 4 reversible atoms, `AnalyzeFile` hard-links & compiler symbols) |
+| 6 | `docs/modules/03_kernel_tape_config.md` | `81` | `kernel/tape` (Object 2: linear `Tape`) & `kernel/configuration` (Object 3: knobs $\rightarrow$ projections $\rightarrow$ `async/await` `WorkflowSpec.Nodes` DAG) |
+| 7 | `docs/modules/04_user_workspace_project_experiment.md` | `77` | `user/workspace` (`InspectReader`, `AddComment`), `user/project` (`Session` hub, Workspace migration, `ReplaceWorkflow`), `user/experiment` (`PromoteArm`) |
+| 8 | `docs/modules/05_user_web_desktop_cli.md` | `48` | `web/` (`Edit` 3-col HTML Reader, `Brief` Claude Code dialog, `Assay` Classic `Workflow` Observe/Operate/Evaluate/Replace), `user/api`, `telemetry`, `cmd/reassay` |
+
+## 2. Anti-Tamper Enforcement Rules
+
+1. **Automated Linter Rejection (`frozen_doc_tampered`)**:
+   - `test/lint/main.go` verifies that every file in §1 exists, carries the `FROZEN BASELINE` marker, and matches its exact locked line count. Any unauthorized edit fails the static gate immediately.
+2. **Unfreeze Procedure**:
+   - Only an explicit user directive (such as closing `[OPEN-01]` after search feedback returns) may authorize updating a frozen core document and its lock entry.
