@@ -1,21 +1,20 @@
 # ReAssay Documentation Index
 
-- [`../README.md`](../README.md) — Top-level overview, core premises, modular architecture summary, and repository entry points.
+- [`../README.md`](../README.md) — Top-level overview, core principles, architecture map, and repository entry points.
 
-## Backend Modules (`docs/backend/`)
-- [`backend/filesystem.md`](backend/filesystem.md) — Dedicated `Filesystem` region, 5-stage `zstd` hot-to-year lifecycle, curated model Bash base instructions, combinator grammar, and local 5-language `reassay_shim`.
-- [`backend/environment_and_exemptions.md`](backend/environment_and_exemptions.md) — Dockerfile-style `Boxfile` (`reassay.box.toml`), local sandboxed toolchain exemptions (`git`, compilers, registry-proxied package managers), and Two-Room Quarantine rules for `curl`.
-- [`backend/tape.md`](backend/tape.md) — Pure autoregressive `Tape` backend, `Preset` (`system + tool_defs`), MCP-shaped JSON tool contracts, and 6 minimal `Tape` primitives (`forward/backward` stream).
+## Six Core Domain Modules
+- [`filesystem.md`](filesystem.md) — Partitioned CAS `Filesystem`, write-once immutable `zstd`, model-agnostic kernel ISA (`splice` target; `sed` excluded from kernel), local `Boxfile` exemptions (incremental `mtime` mirrors & Windows Job Object boundary), and `curl` transport guards.
+- [`tape.md`](tape.md) — Pure autoregressive `Tape` stream (6 primitives), immutable `Preset` with **model-adapted edit tools** (Claude, Codex, Gemini, DeepSeek, Qwen, Kimi, GLM, Hunyuan), **minimalist plain-document Skills**, explicit `(provider * model * thinking_effort)` split, and 3-API edge adapters.
+- [`workspace.md`](workspace.md) — Page 1 (`Workspace`): eye-friendly **Nord** visual system (**Nord Dark** primary, **Nord Light** optional), Reader-First Logical vs. Visual line bridge, CodeMirror 6 human editing lowered to `splice`/`rm`, `@pierre/diffs`, `@pierre/trees`, `dockview`, and Workspace snapshot scrubber.
+- [`session.md`](session.md) — Page 2 (`Session` / `mental_flow`): Linear triage + strict **vertical subagent tree** under **two zero-merge modes** (Completely Isolated Parallel Execution & Central-Acceptance Competition), `/compact`, taint-guarded `Preset` switch, `(provider * model * thinking_effort)` selector, `BlockingGate`, and decoupled rewind.
+- [`workflow.md`](workflow.md) — Page 3 (`Workgraph / Trace` over unified `Snapshot + OTel ES` via `@xyflow/react` + `d3-dag` + Langfuse OTLP link) and open `Workflow` explorations (Signal-Processing Feedback FSM, ECS choreography, horizontal composite nodes, future Cloud exec).
+- [`experiment.md`](experiment.md) — Open `Experiment` explorations: Phase-1 passive `Snapshot + OTel ES` lineage + Langfuse export, statistical variance (`pass@k` vs. `pass^k`), read-only `Grader`, and `Preset` edit-adapter ablations.
 
-## Frontend & Three Pages (`docs/frontend/`)
-- [`frontend/interaction_and_session.md`](frontend/interaction_and_session.md) — Human Reader-First interaction (Logical vs. Visual lines, cursor, selection, delete, copy-paste), frontend `Session` (`mental_flow`), per-session chat switches (`compact`, `Preset`, `provider * model * thinking_effort`), and strict **vertical subagent tree**.
-- [`frontend/three_pages.md`](frontend/three_pages.md) — Eye-friendly **Nord** theme (**Nord Dark** primary, **Nord Light** optional), Page 1 (`Workplace`), Page 2 (`Session` Tree & Triage $\to$ Stream), Page 3 (`Workgraph / Trace`), and MIT component bindings.
+## Three Cross-Cutting Systems
+- [`authority.md`](authority.md) — Universal instruction-adapted `Authority` gate: PDP (PostgreSQL) vs. PEP (Host Gateway/Proxies), turn-scoped `principal_token` revocation, parent-configured vertical subagent grants (including disjoint `path_prefixes`), Two-Room Taint monotonicity, Use-Only `Secret` broker, and post-proof gate for destructive operations.
+- [`concurrency.md`](concurrency.md) — Single-machine bounded `Concurrency`: **HLC** causal ordering, two-phase short SQL transactions checking `(ReadSet ∪ WriteSet) ∩ WritesSince = ∅`, zero-merge vertical isolation + atomic `adopt_winner_snap`, non-blocking read-only probes (`stale_verification`), single-writer `Tape` leases, `YieldedTool`, and `Watchdog`.
+- [`backtracking.md`](backtracking.md) — Append-only + Copy-on-Branch (`抄写`) law, internal `forward/backward` instruction streams exposed externally through the **unified `Snapshot` + OpenTelemetry `Events & Spans` (`ES`)** interface, scoped branch halt restore, and per-page decoupled Time-Travel.
 
-## Three Cross-Cutting Systems (`docs/systems/`)
-- [`systems/authority.md`](systems/authority.md) — **Authority System**: Universal instruction-adapted permission gate, deterministic `principal_token` resolution, PostgreSQL `ROLE`/`RLS` vertical subagent grant lattice, Two-Room `curl` taint guard, Use-Only `Secret` broker, and post-proof roadmap for destructive operations.
-- [`systems/concurrency.md`](systems/concurrency.md) — **Concurrency System**: Local bounded execution, two-phase short SQL transactions (`ReadSet`/`WriteSet`), HLC + Three-Tier Time Barrier + Hiccup Meter, single-writer `Tape` leases, `FOR SHARE` / `SKIP LOCKED` tier locks, and `YieldedTool` async detach.
-- [`systems/backtracking.md`](systems/backtracking.md) — **Backtracking System**: Append-only + Copy-on-Branch law, `Filesystem` `forward/backward` inverse ledger + snapshots, `Tape` lightweight `forward/backward` prefix slicing, full-line halt restore, and per-page decoupled rewind.
-- [`systems/verification_and_research.md`](systems/verification_and_research.md) — Formal TLA+ mapping (`../spec/`) and verified primary-source literature.
-
-## Open Architecture Explorations (`docs/open/`)
-- [`open/workflow_and_experiment.md`](open/workflow_and_experiment.md) — Open design explorations: `Workflow` choreography (Signal-Processing Feedback FSM, ECS hypotheses, horizontal composite nodes), `Experiment` metrics/statistical grading, future Cloud remote execution, and post-proof destructive op registration.
+## Contracts & Verification
+- [`schema_and_contracts.md`](schema_and_contracts.md) — Language-agnostic PostgreSQL DDL (`meta.*`, `file.*`, `tape.*`, `run.*`, `trace.*`), security triggers, Gateway JSON-RPC wire envelope, OTel `ES` schema, and 3-API provider mapping matrix.
+- [`verification.md`](verification.md) — TLA+ formal specification mapping (`../spec/`) and primary-source systems literature.
