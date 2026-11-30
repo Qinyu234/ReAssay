@@ -1,6 +1,0 @@
-# Workspace uses UTF-8 text without BOM, normalized to LF. See .editorconfig.
-* text=auto eol=lf
-
-# Explicit text declarations to avoid auto-detection drift.
-*.go  text eol=lf
-*.md  text eol=lf
