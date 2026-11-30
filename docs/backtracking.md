@@ -12,7 +12,7 @@ ReAssay separates **how traceback is computed internally** from **how external c
 
 1. **Internal Engine — Append-Only Instruction Stream (`forward / backward`)**:
    - PostgreSQL revokes `UPDATE`, `DELETE`, and `TRUNCATE` from `role_runner` on `file.tx_log`, `file.blobs`, `file.snap_trees`, and `tape.events`.
-   - **`Filesystem` internal stream**: Combines immutable tree manifests (`file.snap_trees`) with an exact algebraic inverse ledger (`file.tx_log`: `splice`, `rm` $\leftrightarrow$ `rm_restore`, non-overwriting `mv`, `mkdir` $\leftrightarrow$ `rmdir`).
+   - **`File` + `Workspace` (`Filesystem`) internal stream**: Bottom-layer `File` blobs (`file.blobs`) are write-once immutable forever; the `Workspace` `Filesystem` layer pairs immutable tree manifests (`file.snap_trees`) with an exact algebraic inverse ledger (`file.tx_log`: `fs.bind` + `file.splice` inverse, `fs.rm` $\leftrightarrow$ `fs.rm_restore`, non-overwriting `fs.mv`, `fs.mkdir` $\leftrightarrow$ `fs.rmdir`).
    - **`Tape` internal stream**: Strictly append-only cells `@ seq_1..seq_n`; `forward` is `append`/`send` (`seq + 1`), `backward` is `create` + `read(1..m)` prefix transcription (zero inverse byte patches; preserves provider KV prompt caches).
 2. **Unified Public Open Interface — Strictly `Snapshot` + OpenTelemetry `Events & Spans` (`ES`)**:
    - External surfaces (Page 1 `Workspace`, Page 2 `Session`, Page 3 `Workgraph`, **Langfuse**, and future `Workflow`/`Experiment` tooling) **never depend on internal `forward/backward` delta mechanics**.

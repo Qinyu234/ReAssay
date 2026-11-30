@@ -22,6 +22,7 @@ flowchart LR
 - **PDP (Policy Decision Point — PostgreSQL)**:
   - **`Meta Plane` (`role_reassay_root`)**: Registers `Workspace` regions, `Boxfile` manifests, `Preset`s, and encrypted `Secret`s. Zero Meta functions exist in `Run Plane`.
   - **`Run Plane` (`role_runner`)**: Revokes `UPDATE`, `DELETE`, `TRUNCATE` on append-only history tables, revokes direct writes on `file.blobs`/`file.snap_trees`/`tape.events`, and grants `EXECUTE` strictly on `SECURITY DEFINER` instruction functions guarded by `RLS`.
+  - **Anti-CAS-Oracle Rule (`File` vs. `Filesystem` Boundary)**: External callers (models, UI, `shim/`) **never** pass raw `blob_sha256` hashes to `File` ISA primitives (`file.read`, `file.splice`). All external addressing enters through `(workspace_id, snap_id, path)` at the `Workspace` `Filesystem` layer (`fs.resolve`), preventing cross-workspace content-deduplication oracle probes.
 - **PEP (Policy Enforcement Point — Host Gateway & Local Proxies)**:
   - Before executing any external side effect (`Boxfile` process, `Tape.send` LLM egress, `pkg_registry` proxy, `curl` quarantine proxy), the PEP submits `(principal_token, op, args_sha256)` to PostgreSQL to obtain a **short-TTL, single-use execution ticket** bound to `(grant_id, turn_id, lease_nonce)`.
 

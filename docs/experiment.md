@@ -3,7 +3,7 @@
 > **Module Boundary**
 > - **Status**: **Open Design Problem** (deferred for active evaluation UI/engines until the Phase-1 kernel and real local traces exist).
 > - **Owns**: Phase-1 passive trace lineage baseline built on **`Snapshot + OpenTelemetry ES`** ([`backtracking.md`](backtracking.md)) + Langfuse export, and open design questions for statistical grading, variance analysis, and A/B harness comparisons (including benchmarking model-specific `Preset` edit adapters across Claude, Codex, Gemini, DeepSeek, Qwen, Kimi, GLM, and Hunyuan).
-> - **Delegates To**: [`filesystem.md`](filesystem.md) (immutable snapshot mounting for read-only evaluation), [`tape.md`](tape.md) (`Preset` edit adapters & `(provider * model * thinking_effort)` metadata), [`workflow.md`](workflow.md) (Langfuse OTLP trace bridge).
+> - **Delegates To**: [`file.md`](file.md) (immutable `File` substrate), [`workspace.md`](workspace.md) (immutable `Workspace` snapshot mounting for read-only evaluation), [`tape.md`](tape.md) (`Preset` edit adapters & `(provider * model * thinking_effort)` metadata), [`workflow.md`](workflow.md) (Langfuse OTLP trace bridge).
 
 ---
 

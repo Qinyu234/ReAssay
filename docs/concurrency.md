@@ -8,15 +8,16 @@
 
 ## 1. Local-First Concurrency Posture & Why We Keep Only `HLC`
 
-Phase 1 runs on a **single local host** backed by local PostgreSQL. Database transactions **never** stay open across `30s–120s` LLM calls or local `cargo`/`pytest` builds:
+Phase 1 runs on a **single local host** backed by local PostgreSQL. Database transactions **never** stay open across `30s–120s` LLM calls or local `cargo`/`pytest` builds.
 
+- **Pure `File` vs. Contended `Workspace` (`Filesystem`)**: Because bottom-layer **`File`** operations (`file.read`, `file.grep`, `file.diff`, `file.splice`) are pure functions over write-once immutable blobs ([`file.md`](file.md)), they incur **zero locks and zero write contention**. All storage concurrency occurs strictly at the **`Workspace` `Filesystem` binding layer** (`fs.bind`, `fs.rm`, `fs.mv`, `fs.mkdir`, `fs.rmdir`, `fs.adopt_winner_snap`), making `(PathReadSet ∪ PathWriteSet)` effect footprints exact.
 - **Kept: `HLC(wall_ms, counter, node_id)`**: Lightweight, simple (`time + logical counter`), guaranteeing strict monotonic causal timestamps across `file.tx_log`, `file.blobs`, `tape.events`, and OpenTelemetry spans even across OS wall-clock jumps or sub-millisecond local commits.
 - **Deferred (Removed from Phase 1)**: Distributed time-barrier machinery (`T_delivery_exp`, `T_commit_wait`, `Hiccup Meter`) is deferred to [`workflow.md`](workflow.md) for future multi-node cloud execution.
 
 | Contention Domain | Protocol | Outcome on Conflict / Long Execution |
 |---|---|---|
 | **Same-Branch `Filesystem` Writes** (e.g., human edit vs. active agent on same branch) | Two-Phase Short SQL Transactions checking **`(ReadSet ∪ WriteSet) ∩ WritesSince(base_snap_id) = ∅`** | **Scoped Branch Halt** (`ErrWriteConflict`) + clean pre-step snapshot restore; unrelated branches continue uninterrupted. |
-| **Vertical Subagents — Mode A (`Isolated Partition`)** | Read-only (`RO`) OR statically disjoint `path_prefixes` enforced at `Authority` PDP | Zero write overlap by construction; **zero merging**. |
+| **Vertical Subagents — Mode A (`Isolated Partition`)** | Read-only (`RO`) OR shared `branch_id` with statically disjoint `path_prefixes` enforced at `Authority` PDP | Commits directly onto shared `branch_id` with zero branch fork and **zero merging**. |
 | **Vertical Subagents — Mode B (`Competition`)** | $N$ isolated `checkout_copy(base_snap_id)` branches $\to$ parent runs **`adopt_winner_snap`** on 1 winner | Atomic single-winner pointer advance (checked against `base_snap_id`); losing branches stay append-only; **zero merging**. |
 | **Read-Only `Boxfile` Probes** (`cargo test`, `pytest`, `tsc --noEmit`) | Non-blocking execution on `base_snap_id`; tagged with `verified_against_snap_id` | Never halts concurrent writers; flags result `stale_verification` if branch head moved during test. |
 | **Long Local Builds / Verifiers** | Local bounded worker semaphore + async detach onto `YieldedTool` | Frees session turn immediately; other ready branches proceed within local concurrency cap. |

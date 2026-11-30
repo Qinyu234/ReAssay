@@ -36,13 +36,21 @@ CREATE TABLE meta.secrets (
   ciphertext    BYTEA NOT NULL, -- AES-256-GCM; REVOKE ALL FROM role_runner
   nonce         BYTEA NOT NULL
 );
+
+CREATE TABLE meta.endpoints (
+  endpoint_id   TEXT PRIMARY KEY, -- e.g. 'deepseek-official', 'openrouter', 'opencode', 'volcengine', 'ollama-local'
+  wire_protocol TEXT NOT NULL CHECK (wire_protocol IN ('openai','anthropic','gemini')),
+  base_url      TEXT NOT NULL,    -- Supports custom host:port, e.g. 'http://127.0.0.1:11454/v1'
+  secret_ref    TEXT REFERENCES meta.secrets(secret_ref),
+  enabled       BOOLEAN NOT NULL DEFAULT TRUE
+);
 ```
 
-### 1.2 `file.*` (Write-Once Immutable CAS Blobs, Snapshots, Inverse Ledger)
+### 1.2 `file.*` (Bottom Pure `File` CAS Blobs + Upper `Workspace` `Filesystem` Namespace Tables)
 ```sql
 CREATE SCHEMA file;
 
--- Write-once immutable zstd level 3 blobs (zero read locks, zero in-place mutation)
+-- [Bottom File Layer] Write-once immutable zstd level 3 blobs (zero paths, zero read locks, never externally addressable by raw sha256)
 CREATE TABLE file.blobs (
   blob_sha256         BYTEA PRIMARY KEY,
   raw_size            BIGINT NOT NULL CHECK (raw_size >= 0),
@@ -51,11 +59,14 @@ CREATE TABLE file.blobs (
   created_hlc_counter INT NOT NULL
 );
 
+-- [Upper Workspace Filesystem Layer] Versioned Path -> File bindings (Phase-1 envelope: <= 10,000 tracked source files per workspace)
 CREATE TABLE file.snap_trees (
   snap_id             UUID PRIMARY KEY,
   wp_id               UUID NOT NULL REFERENCES meta.workspaces(wp_id),
   parent_snap_id      UUID REFERENCES file.snap_trees(snap_id),
-  manifest_json       JSONB NOT NULL, -- { "src/lib.rs": "<sha256_hex>", ... }
+  -- File map: { "src/lib.rs": { "sha256": "<hex>", "exec": false } }; empty dirs tracked explicitly in dirs_json
+  manifest_json       JSONB NOT NULL,
+  dirs_json           JSONB NOT NULL DEFAULT '[]'::jsonb, -- Canonical explicit directory entries for fs.mkdir / fs.rmdir
   hidden_trash_json   JSONB NOT NULL DEFAULT '{}'::jsonb,
   hlc_wall_ms         BIGINT NOT NULL,
   hlc_counter         INT NOT NULL
@@ -200,9 +211,10 @@ CREATE TABLE trace.span_events (
 
 ## 2. Mandatory PostgreSQL Security & Integrity Triggers
 
-1. **Append-Only Privilege Split**:
+1. **Append-Only Privilege Split & Local Auth Hardening**:
    - `REVOKE UPDATE, DELETE, TRUNCATE ON file.blobs, file.snap_trees, file.tx_log, tape.events, trace.spans, trace.span_events FROM role_runner;`
    - `REVOKE ALL ON meta.secrets FROM role_runner;`
+   - Local PostgreSQL must enforce `scram-sha-256` with distinct passwords for `role_reassay_root` vs. `role_runner`; `Boxfile` child environments must **never** inherit `DATABASE_URL` or `PGPASSWORD`.
 2. **`BEFORE INSERT` Grant Lattice & Static Two-Room Trigger (`run.session_grants`)**:
    - If `parent_grant_id IS NOT NULL`, rejects unless `allowed_ops <@ parent.allowed_ops`, `exempt_exec <@ parent.exempt_exec`, `net_domains <@ parent.net_domains`, `secret_refs <@ parent.secret_refs`, `max_depth <= parent.max_depth - 1`, and for every workspace `wp_scopes[w].mode <= parent.wp_scopes[w].mode` and every child `path_prefix` is contained within a parent `path_prefix`.
    - If `cardinality(net_domains) > 0`, rejects unless every private workspace in `meta.workspaces` has `wp_scopes[w].mode = 'NONE'`.
@@ -232,13 +244,16 @@ CREATE TABLE trace.span_events (
 
 ---
 
-## 4. Three Mainstream Model API Mapping Matrix
+## 4. Three Wire Protocol Families & Provider Endpoint Mapping
 
-| Canonical `Tape` Concept | OpenAI API Family (`Responses` / `Chat` Compat — incl. DeepSeek, Qwen, Kimi, GLM, HY) | Anthropic (`Messages API` — incl. Anthropic-Compat Endpoints) | Google Gemini (`generateContent`) |
+- **Phase-1 MVP Baseline**: **DeepSeek Official API** (OpenAI-compatible wire).
+- **Extended Presets (Configurable `base_url` + Custom Port)**: **OpenRouter**, **OpenCode**, **Volcengine (火山引擎 / Ark)**, OpenAI, Anthropic, Google Gemini, Kimi, GLM, Hunyuan, and local **Ollama** (user-configurable port, e.g. `http://127.0.0.1:11454`). *(Alibaba Cloud / DashScope excluded.)*
+
+| Canonical `Tape` Concept | OpenAI API Family (`Chat` Compat / `Responses` — DeepSeek MVP, OpenRouter, OpenCode, Volcengine, Ollama, Kimi/GLM/HY) | Anthropic (`Messages API`) | Google Gemini (`generateContent`) |
 |---|---|---|---|
 | **`Preset.system_prompt`** | `instructions` (Responses) / `system` message (Chat) | Top-level `system` (+ `cache_control`) | `systemInstruction` |
 | **`Preset.tool_defs[]`** | `tools[].{type:"function", name, description, parameters}` | `tools[].{name, description, input_schema}` (+ `cache_control`) | `tools[].functionDeclarations[].{name, description, parametersJsonSchema}` |
-| **`Preset.edit_lowering_adapter`** | Model-matched (`apply_patch_v1` for Codex; vendor-native schema for DeepSeek/Qwen/Kimi/GLM/HY) $\to$ kernel `splice[]` | `verbatim_replace` (`str_replace`/`Edit`) $\to$ kernel `splice[]` | Model-matched adapter $\to$ kernel `splice[]` |
+| **`Preset.edit_lowering_adapter`** | Model-matched (`apply_patch_v1` for Codex; vendor-native schema for DeepSeek/Kimi/GLM/HY) $\to$ `file.splice + fs.bind` | `verbatim_replace` (`str_replace`/`Edit`) $\to$ `file.splice + fs.bind` | Model-matched adapter $\to$ `file.splice + fs.bind` |
 | **`model_spec.thinking_effort`** | `reasoning: { effort }` / vendor reasoning toggle | `output_config: { effort }` / `thinking: { type, budget_tokens }` | `generationConfig.thinkingConfig: { thinkingLevel / thinkingBudget }` |
 | **`canonical_blocks: text`** | `output_text` / `input_text` | `{ type: "text", text }` | `{ text }` |
 | **`canonical_blocks: tool_call`** | `function_call { call_id, name, arguments }` | `{ type: "tool_use", id, name, input }` | `{ functionCall: { id?, name, args } }` |

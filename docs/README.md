@@ -1,13 +1,14 @@
 # ReAssay Documentation Index
 
 - [`../README.md`](../README.md) — Top-level overview, core principles, architecture map, and repository entry points.
+- [`../ROADMAP.md`](../ROADMAP.md) — Phased roadmap (Phase 0 $\to$ Phase 4), verification exit gates, and permanent non-goals.
 
 ## Six Core Domain Modules
-- [`filesystem.md`](filesystem.md) — Partitioned CAS `Filesystem`, write-once immutable `zstd`, model-agnostic kernel ISA (`splice` target; `sed` excluded from kernel), local `Boxfile` exemptions (incremental `mtime` mirrors & Windows Job Object boundary), and `curl` transport guards.
-- [`tape.md`](tape.md) — Pure autoregressive `Tape` stream (6 primitives), immutable `Preset` with **model-adapted edit tools** (Claude, Codex, Gemini, DeepSeek, Qwen, Kimi, GLM, Hunyuan), **minimalist plain-document Skills**, explicit `(provider * model * thinking_effort)` split, and 3-API edge adapters.
-- [`workspace.md`](workspace.md) — Page 1 (`Workspace`): eye-friendly **Nord** visual system (**Nord Dark** primary, **Nord Light** optional), Reader-First Logical vs. Visual line bridge, CodeMirror 6 human editing lowered to `splice`/`rm`, `@pierre/diffs`, `@pierre/trees`, `dockview`, and Workspace snapshot scrubber.
+- [`file.md`](file.md) — Bottom pure immutable **`File`** content substrate (`file.blobs`, write-once `zstd`), pure content ISA (`file.read`, `file.grep`, `file.diff`, `file.splice`), and effect-typed Bash lowering for clean `Authority` & `Concurrency` footprint calculation.
+- [`tape.md`](tape.md) — Pure autoregressive `Tape` stream (6 primitives), immutable `Preset` with **model-adapted edit tools**, **minimalist plain-document Skills**, explicit `(provider * model * thinking_effort)` split, **DeepSeek Official API** Phase-1 baseline, and extended provider presets (OpenRouter, OpenCode, Volcengine, custom-port Ollama; Alibaba excluded).
+- [`workspace.md`](workspace.md) — **`Workspace`** managed by **`Filesystem`** (`Path -> File` namespace ISA `fs.*`, canonical `/` paths, local `Boxfile` exemptions & Windows Job Object boundary, `curl` `QuarantineInbox`) + Page 1 **Human-Owned Nord UI** (Reader-First Logical vs. Visual lines, CodeMirror 6 $\to$ `file.splice + fs.bind`, `@pierre/diffs`, `@pierre/trees`, `dockview`).
 - [`session.md`](session.md) — Page 2 (`Session` / `mental_flow`): Linear triage + strict **vertical subagent tree** under **two zero-merge modes** (Completely Isolated Parallel Execution & Central-Acceptance Competition), `/compact`, taint-guarded `Preset` switch, `(provider * model * thinking_effort)` selector, `BlockingGate`, and decoupled rewind.
-- [`workflow.md`](workflow.md) — Page 3 (`Workgraph / Trace` over unified `Snapshot + OTel ES` via `@xyflow/react` + `d3-dag` + Langfuse OTLP link) and open `Workflow` explorations (Signal-Processing Feedback FSM, ECS choreography, horizontal composite nodes, future Cloud exec).
+- [`workflow.md`](workflow.md) — Page 3 (`Workgraph / Trace` over unified `Snapshot + OTel ES` via `@xyflow/react` + `d3-dag` + Langfuse OTLP link) and **semi-clarified `Workflow` direction** (Agent-Accommodating FSM, `Signal / Index Extraction`, Dynamic Entity + Communication View, deferred Cloud exec).
 - [`experiment.md`](experiment.md) — Open `Experiment` explorations: Phase-1 passive `Snapshot + OTel ES` lineage + Langfuse export, statistical variance (`pass@k` vs. `pass^k`), read-only `Grader`, and `Preset` edit-adapter ablations.
 
 ## Three Cross-Cutting Systems

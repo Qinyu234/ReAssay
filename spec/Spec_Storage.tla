@@ -40,8 +40,8 @@ CheckoutCopy(baseSnap) ==
           /\ nextSnapId' = nextSnapId + 1
           /\ UNCHANGED <<blobs, txLog>>
 
-\* splice(baseSnap, p, newC): universal reversible kernel write (backs sed surfaces & human CodeMirror edits)
-SpliceWrite(baseSnap, p, newC) ==
+\* [File + Workspace Filesystem] Pure file.splice produces write-once CAS blob newC; fs.bind rebinds path p -> newC
+SpliceAndBind(baseSnap, p, newC) ==
     /\ nextSnapId <= MaxSnaps
     /\ baseSnap \in DOMAIN snapTrees
     /\ LET child == nextSnapId
@@ -53,7 +53,7 @@ SpliceWrite(baseSnap, p, newC) ==
           /\ snapTrees' = snapTrees @@ (child :> tree)
           /\ oracleSnaps' = oracleSnaps @@ (child :> tree)
           /\ txLog' = Append(txLog, [
-                 parent |-> baseSnap, child |-> child, kind |-> "splice",
+                 parent |-> baseSnap, child |-> child, kind |-> "fs.bind",
                  path |-> p, dst |-> None, pre |-> preC, post |-> newC
              ])
           /\ hiddenTrash' = [hiddenTrash EXCEPT ![child] = hiddenTrash[baseSnap]]
@@ -117,7 +117,7 @@ MvRename(baseSnap, src, dst) ==
 
 Next ==
     \/ \E s \in 0..MaxSnaps : CheckoutCopy(s)
-    \/ \E s \in 0..MaxSnaps, p \in Paths, c \in Contents : SpliceWrite(s, p, c)
+    \/ \E s \in 0..MaxSnaps, p \in Paths, c \in Contents : SpliceAndBind(s, p, c)
     \/ \E s \in 0..MaxSnaps, p \in Paths : RmSoft(s, p)
     \/ \E s \in 0..MaxSnaps, p \in Paths, c \in Contents : RmRestore(s, p, c)
     \/ \E s \in 0..MaxSnaps, src, dst \in Paths : MvRename(s, src, dst)

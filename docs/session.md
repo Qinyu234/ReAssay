@@ -30,7 +30,7 @@ Every `Session` chat stream exposes three first-class controls directly in the c
 - **Two-Room Security Guard**: If `Tape_old.tainted_private == true`, the Authority Gate **rejects** any switch to a networked `Preset` (`net_domains != ∅`, returning `ErrTaintedNetworkSwitch`).
 
 ### 2.3 `(provider * model * thinking_effort)` Selector
-- Independently selectable per turn in the chat bar across **OpenAI** (including OpenAI-compatible domestic providers: DeepSeek, Qwen, Kimi, GLM, Hunyuan), **Anthropic**, and **Google Gemini** (`provider * model * thinking_effort`).
+- Independently selectable per turn in the chat bar across the 3 standard wire protocols (**DeepSeek Official API** in Phase-1 MVP; extended presets in Phase 2 covering **OpenRouter**, **OpenCode**, **Volcengine / Ark**, OpenAI, Anthropic, Google Gemini, Kimi, GLM, Hunyuan, and custom-port **Ollama**; Alibaba Cloud / DashScope excluded).
 - Provider edge adapters project `canonical_blocks` universally while scoping `provider_opaque_blocks` strictly to matching providers ([`tape.md`](tape.md)).
 
 ---
@@ -45,9 +45,9 @@ Every subagent spawn therefore requires:
 3. **Exactly One of Two Zero-Merge Vertical Management Modes**:
 
 ### Mode A — Completely Isolated Parallel Execution (`Isolated Partition`)
-- Parallel children operate on **completely non-overlapping scopes** enforced at the Authority Gate:
-  - Either all children are **strictly read-only (`mode = RO`)** (parallel code exploration, audit, verification), OR
-  - Each writing child holds **statically disjoint `path_prefixes`** (`Child 1: ["docs/"]`, `Child 2: ["tests/"]`) or isolated independent workspaces.
+- Parallel children operate on **completely non-overlapping scopes** enforced at the Authority Gate—sharing the parent `branch_id` directly with **zero branch forking and zero merging**:
+  - Either all children are **strictly read-only (`mode = RO`)** on `base_snap_id` (parallel code exploration, audit, verification), OR
+  - Each writing child holds **statically disjoint `path_prefixes`** (`Child 1: ["docs/"]`, `Child 2: ["tests/"]`) and reads only frozen shared interfaces outside its prefix; each child commits its disjoint writes straight onto the shared `branch_id` under standard `(ReadSet ∪ WriteSet) ∩ WritesSince = ∅` validation (followed by a parent-level verification pass for cross-file semantic integrity).
 - Zero lateral communication, zero overlap, zero branch merging.
 
 ### Mode B — Central-Acceptance Competition (`Competitive Selection`)
