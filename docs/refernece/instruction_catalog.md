@@ -1,4 +1,4 @@
-# Agent Instruction and Context Catalog
+# Agent Instruction Catalog
 
 This is a reference appendix, not a tenth concept document. It collects common instruction surfaces used by Linux coding agents so ReAssay can compare them before deciding what to adopt. Product details change; verify against the linked official documentation when making a compatibility decision.
 

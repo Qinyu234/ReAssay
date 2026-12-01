@@ -1,17 +1,17 @@
-# Documentation drafts
+# Documentation
 
-The nine concept drafts live directly in this directory so they can be edited together:
+The nine current concept drafts are:
 
-1. [Filesystem](filesystem.md) — Bash file/directory surface and minimal reversible instruction set.
-2. [Workspace](workspace.md) — Git-aware scope, ignore rules, native project instructions, and existing project-tree integration.
-3. [Context](context.md) — Model-visible context, messages, and six constrained operations.
-4. [Execution History](execution_history.md) — Actual instruction history, forward/backward compensation, and snapshot reconstruction.
-5. [Workflow](workflow.md) — Open execution-control and permission questions.
-6. [Experiment](experiment.md) — Agent evaluation.
-7. [Concurrency](concurrency.md) — Singleplayer + multiagent execution, ordering, reader/writer locking, and two tradeoff modes.
-8. [Trace](trace.md) — Append-only event and sequence links.
-9. [Authority](authority.md) — Permission boundaries.
+1. [`filesystem.md`](filesystem.md) — bounded Bash-like file/directory language and compilation.
+2. [`workspace.md`](workspace.md) — multi-folder, reader-first working surface and project scope.
+3. [`context.md`](context.md) — model input and response history.
+4. [`execution_history.md`](execution_history.md) — instruction records and snapshot reconstruction.
+5. [`workflow.md`](workflow.md) — resumable multi-step control; unresolved.
+6. [`experiment.md`](experiment.md) — agent evaluation.
+7. [`concurrency.md`](concurrency.md) — actual order, locks, cancellation, and tradeoffs.
+8. [`trace.md`](trace.md) — append-only event links.
+9. [`authority.md`](authority.md) — permission boundaries.
 
-Vendor tool references, the deduplicated capability inventory, and investigation notes are together under [refernece/](refernece/). The inventory records model-facing and human-facing features, preserves product-specific conflicts, and maps them to the nine concepts. The nine documents are drafts for manual revision, not active specifications.
+The API direction is multiagent + multiuser; current operation is singleplayer + multiagent. The documents describe boundaries and open questions, not implemented behavior.
 
-Earlier design proposals are retained under [history/](history/README.md) for provenance; they are superseded by the current concept documents.
+Research references and the broad capability catalog are under [`refernece/`](refernece/README.md). Superseded proposals remain under [`history/`](history/README.md) for provenance.

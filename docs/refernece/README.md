@@ -2,10 +2,12 @@
 
 This directory compares model-visible tools initialized by vendor harnesses. Markdown sources and product pages have been captured where available. Scope is tool name, description, argument schema, and call/result contract—not general product features.
 
-Start with [`model_visible_tools.md`](model_visible_tools.md) for the seven-vendor comparison and [`agent_tool_inventory.md`](agent_tool_inventory.md) for the investigation notes.
+ReAssay uses `context` for model-message history and `execution_history` for compiled instruction history and snapshot reconstruction. Vendor references retain vendor terms such as “session”; those terms are evidence about the product, not ReAssay concept names. Multiword ReAssay identifiers use `snake_case`.
+
+Start with [`model_visible_tools.md`](model_visible_tools.md) for the comparison across seven vendors and [`agent_tool_inventory.md`](agent_tool_inventory.md) for the investigation notes.
 
 For a deduplicated catalog of model-facing and human-facing capabilities, Bash
-surface, Experiment/Trace functions, product-specific differences, and fit to
+surface, `experiment`/`trace` functions, product-specific differences, and fit to
 the nine concept APIs, see [`capability_inventory.md`](capability_inventory.md).
 
 ## Pi API references
@@ -46,7 +48,7 @@ The Bash manual covers Bash language syntax, expansion, redirection, builtins, a
 
 ## Context and user controls
 
-These references describe user-operated functions such as session commands, skills, and context controls. They supplement the model-visible schemas above; UI commands are not automatically model-callable tools.
+These references describe user-operated functions such as vendor session commands, skills, and context controls. They supplement the model-visible schemas above; UI commands are not automatically model-callable tools. Vendor session controls are compatibility evidence, not an adopted `context` API.
 
 - Anthropic: [commands](https://code.claude.com/docs/en/commands), [skills](https://code.claude.com/docs/en/skills).
 - OpenAI: [Codex CLI](https://learn.chatgpt.com/docs/codex/cli), [Codex skills](https://learn.chatgpt.com/docs/build-skills), [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md).

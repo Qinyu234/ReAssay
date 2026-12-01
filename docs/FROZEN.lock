@@ -1,31 +1,56 @@
 # ReAssay Frozen Documentation Lock (hash, not line-count)
-#
-# Status: FROZEN. Locking is by whole-file content hash, NOT by line number.
-# Algorithm: SHA-256, lowercase hex, over exact file bytes (path order sorted).
-# Re-verify: recompute SHA256 for each path; any mismatch = tampered.
-# This lock file itself is not listed. Only an explicit user directive may
-# authorize editing a locked document and updating its hash here.
-# Restarted minimal remote skeleton @ origin/main 782271953ad665c871610e2ea73a11e225ac0f51.
-# Supersedes line-count locking (old FROZEN.lock "Locked Lines"); NOT by line.
-#
+
+# SHA-256, lowercase hex, over exact file bytes. Paths are sorted.
+
+# Current concepts, documentation indexes, captured references, and retained formal specifications are included.
+# The lock file itself is not listed. Updating locked content requires an explicit user directive.
+
 # sha256                                                             path
 
-fc53a00a994d089229fec2a4a9b12be19d667c6098de9527ccf38c5a92254d13  docs/authority.md
-20cbf8105f2589cc6fb113febf0977854eb4789155150a4851f85aeaa6d775a2  docs/backtracking.md
-67aecdb1e5802baf526611048ac180f29513c9458c42e0c6f20ca44c690bd9b2  docs/concurrency.md
-888a7bfa1f3ad46bac931b86fb4753117d21a81ec3589314de3e07eaf4238cd8  docs/experiment.md
-8b7abeb96d39514a03024b11c349b2fe8dc3aaa93784a78fdd7aca853feb58ab  docs/file.md
-4971c48418bbf5a78c11cebe71cace04b096760c6a2b2c9de883a67a56a5d35c  docs/README.md
-62510db021edec5e5d103e5c115509580746535dccb938d9512a8f74ef471c79  docs/schema_and_contracts.md
-6f7baabfafa2ed4d6bed6cddec47dc9c74a0456c1bf4ecb44f593382f620f8f2  docs/session.md
-a7185fa3d29fcd4c69d68b506d43eff1af6addca8763333e6f1e95a3cef47d1a  docs/tape.md
-a365570bbd96dbfb936ca050346bf49c3d752a201f126a0914943f53137a4f8c  docs/verification.md
-3548d39ea16a8d06dfbff990792ee22552a1aef4859369867add5b9eed23a8c7  docs/workflow.md
-cc891c0268c9b8e185c271b7828d428a2fbde4a9779614d5aa61f26f3a05510e  docs/workspace.md
-0a4c97a64bca96d61508139f4e2b1101c5470ddfaf956bdc55087e06249e526a  README.md
-aece437f2e62dae8aad90d5c2edd959ca848c36eb0b8031e13680b0bdab8b0a5  ROADMAP.md
-4e51e471dd4f3d2ae2599929f193fb6748f7ec50f82f565eab1bf3bfb98500ff  shim/README.md
-c890170b97140f6265c47bd32d9961454edecbde0db07de09b984cf2b6af3918  spec/README.md
+3620220fde7b53ca1df431dc7ac1f52d5fc0363f92798cc3ab1d7d1cdb948c00  docs/authority.md
+b052ac3638c23f96633677922deed9235b561d351ef69dcd4ba0491830a45d60  docs/concurrency.md
+086e304626880c93006ed98e912519bb897e14b1f3481728d6434f3f6ee51b24  docs/context.md
+748e235d8c70117fb3c4df184a579979b6f4dd3877bfb4f3b8124d161d1063dc  docs/execution_history.md
+5d8a580b95f61367ffe414b5fd42d6f8fd3fa0d8cfe4ee74be90b23c28d85614  docs/experiment.md
+ac0f1514a911119f1b8b18c4334ec3ef5bdc6588c57caf7f56852e1d2d2d1912  docs/filesystem.md
+20cbf8105f2589cc6fb113febf0977854eb4789155150a4851f85aeaa6d775a2  docs/history/backtracking.md
+c97a417c2467aeb18c75a657dbf702612e2e4e2f946398ff26339a3304d9b9c1  docs/history/README.md
+62510db021edec5e5d103e5c115509580746535dccb938d9512a8f74ef471c79  docs/history/schema_and_contracts.md
+0acaec2b34c3208cce6859fb221323c3a921a14bcef0e807a9dd4560e7213090  docs/history/verification.md
+3964689fa101d8def3f32149e31295294447cfc9a9ea324b132d6719bde2866e  docs/README.md
+45bddca776fb6b72a7a45d79cfea380c94b9daadb7e08117325289071ee73103  docs/refernece/agent_tool_inventory.md
+59bbba217c53b38aba4e0800fdcb9fea9f8827965ddad6dd231f4f399cb828a1  docs/refernece/capability_inventory.md
+f7a4b0603149a2da24f85dcaf6c33f85391f9cfdba037c129363afefff6ed2c8  docs/refernece/claude-code-tools.html
+e513ba8ebf3dbf97f6f59605801b1e2a918daabf4980e57287326f58737792ba  docs/refernece/dsh-tool-catalog.md
+78d0eefbe60cfe7345ffdafede7294f055b04e53bd520360ff699b24f81e2b4b  docs/refernece/gnu-bash-reference-manual.html
+8fc1770aeea95420f200501549cd6aaef3cc4fd94a92e94b51510c67bbe0bcad  docs/refernece/gnu-coreutils-manual.html
+8494cfa2617cfc677c7492224aaf122775949b7a04e9adae074538125232cada  docs/refernece/gnu-diffutils-manual.html
+196d3da89d30b630fec426fd85dac3c9de22fa043699fd44dd7960fe82e9b490  docs/refernece/gnu-findutils-manual.html
+70bbcb4f2af6d1c3683b711bf2d9367c86305081394f3435c44d2a0ad796edad  docs/refernece/gnu-gawk-manual.html
+517177d02c39c446470c898273036a7616f705e4cbdcb6486b76a25700675f37  docs/refernece/gnu-grep-manual.html
+511edd60a6f5034d4f28ca1dbe0772bbfd4c9865aaf6c0f85e2f05d4294b6bac  docs/refernece/gnu-sed-manual.html
+bcdf392eddc135811976d045f19f8a2d782003fa528add7c98f3a6e59a97ef3b  docs/refernece/google-gemini-filesystem-tools.md
+21fd8bb33ccbdb7ea149f4aa53505df343fce8a07eaf1cd7edccafc32d9d70e9  docs/refernece/google-gemini-shell-tool.md
+8791becb223cbf45108b01a0a95f6bfdff69e4cbceac36ef4ec0b7b197c6c55c  docs/refernece/instruction_catalog.md
+83eaaecf242195cd62f72a558203872ec44253a31e2ccecf03298c2be4a6a06e  docs/refernece/kimi-code-tools.md
+cc57a10433e888c02527cb715e963b8432849b5838161d295b53102139747cf5  docs/refernece/model_visible_tools.md
+7f7839910331fa4c4acaa43d142ff6d8af890a36764cc1509e88c03057eb1aa3  docs/refernece/openai-apply-patch.html
+b9e92ea004698e222d94b15664427aada82ec4b8420ded6d9105afbb2f62d11d  docs/refernece/openai-shell.html
+495b4b97b544845c193b1dfe2a55abb5ff9a365823305c0b3968828430d24be4  docs/refernece/qwen-code-agent-tool.md
+a2576031bf830386ff000ae773f2d484a47129a36879cc16ed4849523cd2eb86  docs/refernece/qwen-code-filesystem-tools.md
+30af9cdc3b83e938f5624fb7d7c2df99a7b73a98c7e9a65d3f4537fe300c14e4  docs/refernece/qwen-code-shell-tool.md
+d8da09881615693f921da55cc0aad3cf4ab942f06e787005eb0df58439b4019c  docs/refernece/qwen-code-tools-overview.md
+3a07a296b760cf555f7f983f2af8cbf1312fed984831ccd7431b00e8bc2c38b1  docs/refernece/README.md
+97b449c077d11ffbbcf33dae3449850fec880004179ccd5e0468c92ac4b5e911  docs/refernece/ripgrep-guide.md
+b15d376d42e030f67f7e45d718ce411aafbcef85dd99a8858b0aec5c73a8f241  docs/refernece/zcode-ade-tools.html
+5cc249508c11b44089fdbdd079b3ea735b2a4bb2ca7c1507266db97b966b1d02  docs/refernece/zcode-agent.html
+6a37e4849492bbe779a5526a638a3c6511a75fcf0e32ed48d59c9d80e9368f2b  docs/trace.md
+a1c2319079571f5cbdf427ba4e38b8c7edde09e0cbe346413286c2b5d4477298  docs/workflow.md
+e254dcf870874ef514e0622f1f0d4130dec1ac20279383d3cb7aed7b92005b9d  docs/workspace.md
+93ae6d8032cd4b4501b75abd745fe8d774f0618e108bc2c017f06b006e75d3d4  README.md
+3f6fdd42418efa5566cc6624cf8cfa10a60ff7774286971e70d65d55f6aaee51  ROADMAP.md
+9856aaf0dcc18d3d79964451e2e05daea8cedaf8b288074be51df38f3aa93210  shim/README.md
+cfee782026aa3d0993e411da7b18a756d69d3ff5f8a89802d1a41525a354b794  spec/README.md
 2d2ed481f0646e4d52ec8d949523ae20b5d2c3ae7b2079b602140d8df6eaba35  spec/Spec_Authority.cfg
 42fa15e91cac720fa51f8d2c5aefad8105de205f41d2bd1b966407454feeb3d3  spec/Spec_Authority.tla
 4d70de8d91349e9cc79396713470e64d03ea9159ca38780a9b5cf9b832f193e6  spec/Spec_Concurrency.cfg

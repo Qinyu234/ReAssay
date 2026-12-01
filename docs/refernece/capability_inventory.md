@@ -16,25 +16,36 @@ not imply that it is enabled or callable in every runtime.
 - **Gap**: no current API/grammar represents it. Do not emulate it silently.
 
 These are design-fit judgments from the documents, not implementation results.
-The nine owners are Filesystem, Workspace, Context, Execution History,
-Workflow, Experiment, Concurrency, Trace, and Authority.
+The nine owners are filesystem, workspace, context, execution_history,
+workflow, experiment, concurrency, trace, and authority.
+
+## Why collect these capabilities
+
+The inventory is meant to connect common human- and model-used functions to
+the APIs needed for multiagent + multiuser use. The current operating topology
+is still singleplayer + multiagent. Treat microservice APIs as stable capability
+boundaries, then compile a deliberately finite instruction language into them.
+That allows useful operations to compose while making their inherent authority,
+concurrency, ordering, recovery, and failure complexity visible. The goal is
+not to reproduce every vendor tool or to flatten that complexity behind a large
+collection of one-off commands.
 
 ## Model-facing capabilities
 
 | Deduplicated capability | Variants worth retaining | Owner(s) | Fit |
 |---|---|---|---|
-| Read file or media | Whole file; line/byte range; bounded multi-read; text vs image/media; notebook/cell reads | Filesystem, Workspace, Context | Partial: bounded reads fit; media payload and notebook identity need contracts |
-| List and inspect paths | Directory listing, metadata/stat, file type, cwd, path resolution | Filesystem, Workspace | Compose: `pwd` can be constructed; root/cwd and metadata rules need bounds |
-| Find paths | Glob, recursive listing, file-type filters, hidden and ignored files, result limits/order | Filesystem, Workspace | Compose: bounded glob/list; ignore and hidden semantics must be explicit |
-| Search content | Literal or regex; recursive; include/exclude globs; context lines; count/path-only; structured output | Filesystem, Workspace, Trace | Compose: finite `rg`/grep profile; preserve vendor option differences and output limits |
-| Create or overwrite file | New-file creation, full replacement, heredoc or redirected output | Filesystem, Authority, Execution History | Partial: create-vs-overwrite precondition, atomicity, and inverse need definition |
-| Edit existing content | Exact unique replacement, replace-all, line insertion, anchored/ranged edit | Filesystem, Context, Authority, Execution History | Partial: Claude/Gemini literal semantics, Kimi stale-read rejection, and DSH editor forms differ |
-| Apply structured patch | Create/update/delete hunks; client-applied patch; preview/diff; partial failure | Filesystem, Authority, Execution History, Trace | Partial: base version, hunk atomicity, receipts and inverse construction are unspecified |
-| Move, copy, link, remove, make directory | Recursive variants; symlinks; overwrite conflicts; `rm`/move semantics | Filesystem, Workspace, Execution History, Authority | Partial: tree effects need reversible records; remove is logical/reconstructible, not host deletion |
-| Run a command | Foreground command, cwd, timeout, env, stdout/stderr, exit status, shell persistence | Workflow, Workspace, Authority, Trace | Partial: only the bounded command grammar is plausible; arbitrary shell is a gap |
-| Compare or inspect changes | Diff, changed paths, patch preview, status, tool-result inspection | Filesystem, Workspace, Trace | Partial: diff/preview can be composed; stable snapshot base and result contract needed |
-| Discover/load tools | Tool search, lazy schema loading, profile/mounted tool sets, MCP-backed tools | Context, Authority, Trace | Partial: Context can carry the active tool schema; registry/discovery lifecycle is absent |
-| Use web or external tools | Search/fetch, browser/computer interaction, LSP, image/media, MCP calls | Workflow, Authority, Context, Trace, Experiment | Gap/partial: invocation can be traced and authorized, but no common operation contract exists |
+| Read file or media | Whole file; line/byte range; bounded multi-read; text vs image/media; notebook/cell reads | filesystem, workspace, context | Partial: bounded reads fit; media payload and notebook identity need contracts |
+| List and inspect paths | Directory listing, metadata/stat, file type, cwd, path resolution | filesystem, workspace | Compose: `pwd` can be constructed; root/cwd and metadata rules need bounds |
+| Find paths | Glob, recursive listing, file-type filters, hidden and ignored files, result limits/order | filesystem, workspace | Compose: bounded glob/list; ignore and hidden semantics must be explicit |
+| Search content | Literal or regex; recursive; include/exclude globs; context lines; count/path-only; structured output | filesystem, workspace, trace | Compose: finite `rg`/grep profile; preserve vendor option differences and output limits |
+| Create or overwrite file | New-file creation, full replacement, heredoc or redirected output | filesystem, authority, execution_history | Partial: create-vs-overwrite precondition, atomicity, and inverse need definition |
+| Edit existing content | Exact unique replacement, replace-all, line insertion, anchored/ranged edit | filesystem, context, authority, execution_history | Partial: Claude/Gemini literal semantics, Kimi stale-read rejection, and DSH editor forms differ |
+| Apply structured patch | Create/update/delete hunks; client-applied patch; preview/diff; partial failure | filesystem, authority, execution_history, trace | Partial: base version, hunk atomicity, receipts and inverse construction are unspecified |
+| Move, copy, link, remove, make directory | Recursive variants; symlinks; overwrite conflicts; `rm`/move semantics | filesystem, workspace, execution_history, authority | Partial: tree effects need reversible records; remove is logical/reconstructible, not host deletion |
+| Run a command | Foreground command, cwd, timeout, env, stdout/stderr, exit status, shell persistence | workflow, workspace, authority, trace | Partial: only the bounded command grammar is plausible; arbitrary shell is a gap |
+| Compare or inspect changes | Diff, changed paths, patch preview, status, tool-result inspection | filesystem, workspace, trace | Partial: diff/preview can be composed; stable snapshot base and result contract needed |
+| Discover/load tools | Tool search, lazy schema loading, profile/mounted tool sets, MCP-backed tools | context, authority, trace | Partial: context can carry the active tool schema; registry/discovery lifecycle is absent |
+| Use web or external tools | Search/fetch, browser/computer interaction, LSP, image/media, MCP calls | workflow, authority, context, trace, experiment | Gap/partial: invocation can be traced and authorized, but no common operation contract exists |
 
 ### Product-specific contracts and conflicts
 
@@ -60,19 +71,19 @@ Workflow, Experiment, Concurrency, Trace, and Authority.
 
 | Deduplicated capability | Variants worth retaining | Owner(s) | Fit |
 |---|---|---|---|
-| Start and select work | Start/clear; select or switch workspace, folder, model, profile | Workspace, Context, Authority | Partial: Workspace is a lightweight desktop-like multi-folder surface, reader-first; not a full IDE contract |
-| Resume or branch context | Continue/resume, fork, rename, inspect current context, attach input | Context, Execution History, Trace | Partial: message history has six operations; fork/rename and selection lifecycles need definitions |
-| Compact context | Summarize/compact, preserve boundary, continue from compacted context | Context, Experiment, Trace | Partial: boundary can be represented; summary fidelity and replay identity remain open |
-| Project instructions and skills | Discover/read scoped instruction files; find/enable/install/invoke/reload skills | Workspace, Context, Authority, Experiment | Partial: source/scope can be pinned; do not import product memory policies |
-| Plan and todo | Plan mode, todo list/update, exit-plan confirmation | Workflow, Context, Authority | Partial: no workflow DSL adopted; vendor UX and approval boundaries vary |
-| Steer, ask, interrupt, cancel | Human message injection; pause/continue; cancellation and acknowledgement | Context, Workflow, Concurrency, Trace | Partial: control ownership, cancellation point and partial result must be recorded |
-| Review and approve | Permission mode, allow/deny, diff review, per-call approval, path/tool grants | Authority, Workflow, Trace | Partial: common owner exists; approval granularity and persistence differ by product |
-| Delegate and manage agents | Spawn, fork/partition, list, message, wait, resume, interrupt, join | Workflow, Context, Concurrency, Authority, Trace | Partial: context/grant inheritance, ownership, cancellation and result join need contracts |
-| Manage long-running work | Background jobs, status/output, notifications, timeout, kill/signal, PTY input | Workflow, Concurrency, Authority, Trace | Partial: job handles may fit Workflow; PTY and process semantics are gaps |
-| Manage integrations | Connect/disconnect provider, inspect active tools/grants | Authority, Context | Partial: active definitions/grants can be represented; connection UX/lifecycle is absent |
-| Inspect and recover | Status, logs, trace view, checkpoint, restore, historical snapshot selection | Trace, Execution History, Workspace | Partial: snapshot reconstruction is central; UI/read APIs are not specified |
+| Start and select work | Start/clear; select or switch workspace, folder, model, profile | workspace, context, authority | Partial: workspace is a lightweight desktop-like multi-folder surface, reader-first; not a full IDE contract |
+| Resume or branch context | Continue/resume, fork, rename, inspect current context, attach input | context, execution_history, trace | Partial: message history has six operations; fork/rename and selection lifecycles need definitions |
+| Compact context | Summarize/compact, preserve boundary, continue from compacted context | context, experiment, trace | Partial: boundary can be represented; summary fidelity and replay identity remain open |
+| Project instructions and skills | Discover/read scoped instruction files; find/enable/install/invoke/reload skills | workspace, context, authority, experiment | Partial: source/scope can be pinned; do not import product memory policies |
+| Plan and todo | Plan mode, todo list/update, exit-plan confirmation | workflow, context, authority | Partial: no workflow DSL adopted; vendor UX and approval boundaries vary |
+| Steer, ask, interrupt, cancel | Human message injection; pause/continue; cancellation and acknowledgement | context, workflow, concurrency, trace | Partial: control ownership, cancellation point and partial result must be recorded |
+| Review and approve | Permission mode, allow/deny, diff review, per-call approval, path/tool grants | authority, workflow, trace | Partial: common owner exists; approval granularity and persistence differ by product |
+| Delegate and manage agents | Spawn, fork/partition, list, message, wait, resume, interrupt, join | workflow, context, concurrency, authority, trace | Partial: context/grant inheritance, ownership, cancellation and result join need contracts |
+| Manage long-running work | Background jobs, status/output, notifications, timeout, kill/signal, PTY input | workflow, concurrency, authority, trace | Partial: job handles may fit workflow; PTY and process semantics are gaps |
+| Manage integrations | Connect/disconnect provider, inspect active tools/grants | authority, context | Partial: active definitions/grants can be represented; connection UX/lifecycle is absent |
+| Inspect and recover | Status, logs, trace view, checkpoint, restore, historical snapshot selection | trace, execution_history, workspace | Partial: snapshot reconstruction is central; UI/read APIs are not specified |
 
-Workspace should describe the user's working surface: one or more folders and,
+`workspace` should describe the user's working surface: one or more folders and,
 where useful, selected software surfaces. Keep it deliberately light and
 reader-first. Folder navigation, reading, and reference inspection are the
 default; editor automation or full VS Code feature parity is not implied.
@@ -87,7 +98,7 @@ not the supported grammar. Builtins/syntax and external programs are separate.
   `realpath`, `readlink`.
 - **Inspect/read:** `ls`, `find`, `stat`, `file`, `cat`, `head`, `tail`,
   `read`, `printf`.
-- **Filesystem effects:** `mkdir`, `rmdir`, `touch`, `cp -r`, `mv`, `rm -r`,
+- **filesystem effects:** `mkdir`, `rmdir`, `touch`, `cp -r`, `mv`, `rm -r`,
   `ln`, `chmod`, `chown`, `truncate`, `install`, `mktemp`.
 - **Search and text processing:** `grep -r/-R`, `rg` (`-n`, `-i`, `-F`, `-g`,
   `-t`, `-l`, `-L`, `-c`, `-C`, `-A`, `-B`, `--hidden`, `--no-ignore`,
@@ -112,7 +123,7 @@ catalog and Bash manuals for full syntax.
 
 ### Small grammar fit
 
-The current [Filesystem draft](../filesystem.md) already proposes a useful
+The current [filesystem draft](../filesystem.md) already proposes a useful
 starting boundary: simple commands, quoting/escaping, bounded path globs,
 sequence (`;`/newline), status-gated sequence (`&&`/`||`), pipelines, and
 `<`, `>`, `>>`. This grammar can preserve familiar command-shaped use while
@@ -122,17 +133,17 @@ settled or implemented.
 
 | Common form | Candidate lowering through current concepts | Main unresolved edge |
 |---|---|---|
-| `pwd`, path arguments, `cd` | Workspace cwd/path resolution; `pwd` is a constructed result | cwd lifetime, root escape, symlink normalization |
-| `cat`, `head`, `tail`, `read` | Filesystem `read` with a bounded selector | byte vs line ranges, encoding, truncation |
-| `ls`, `find`, `glob` | Filesystem `list` plus bounded path filtering; Workspace ignore/root rules | stable ordering, symlinks, huge result continuation |
+| `pwd`, path arguments, `cd` | workspace cwd/path resolution; `pwd` is a constructed result | cwd lifetime, root escape, symlink normalization |
+| `cat`, `head`, `tail`, `read` | filesystem `read` with a bounded selector | byte vs line ranges, encoding, truncation |
+| `ls`, `find`, `glob` | filesystem `list` plus bounded path filtering; workspace ignore/root rules | stable ordering, symlinks, huge result continuation |
 | `grep`/`rg` | `list`/`read` plus a finite read-only search profile | regex subset, output form, ignore/hidden options |
-| `cp`, `mv`, `rm`, `mkdir` | Compile to `read`/`write`/`move`/`remove`/`make_dir`; persist reverses in Execution History | recursive tree representation and overwrite preconditions |
+| `cp`, `mv`, `rm`, `mkdir` | Compile to `read`/`write`/`move`/`remove`/`make_dir`; persist reverses in execution_history | recursive tree representation and overwrite preconditions |
 | Exact text replace or restricted `sed` | Compile to `edit` with explicit match mode; preserve stale-read failure | unique-vs-all, line anchors, overlap and encoding |
 | `diff` then patch/edit | Compare selected snapshots; compile patch effects to file atoms | base snapshot, hunk atomicity, partial failure |
 | `rg ... | head/wc` | Pure bounded pipeline; output remains typed data for the next stage | pipe type, cancellation, output caps and exit status |
 | `find ... | xargs ...` | Only if discovery yields a structured path vector and batch lowering is bounded | don't split arbitrary text; target revalidation and fan-out authority |
 | `>`, `>>`, `tee` | Explicit `write`/`edit` destinations; trace each effect and its inverse | replace vs append, multiple targets, partial writes |
-| `&`, `jobs`, `wait`, `kill` | Not Bash grammar; possibly explicit Workflow job handles with Concurrency/Trace | process lifecycle, cancellation, authority and partial results |
+| `&`, `jobs`, `wait`, `kill` | Not Bash grammar; possibly explicit workflow job handles with concurrency/trace | process lifecycle, cancellation, authority and partial results |
 
 A conservative grammar does not cover Bash as a scripting language. Variable,
 command, arithmetic and process substitution; grouping/subshells; loops,
@@ -142,45 +153,45 @@ Product controls such as plan, approval, tool loading, subagent lifecycle,
 browser/MCP, and compact belong to the other concept APIs and are not shell
 syntax.
 
-## Experiment and Trace capabilities
+## experiment and trace capabilities
 
-Experiment is the evaluation goal; it is not limited to testing filesystem
+experiment is the evaluation goal; it is not limited to testing filesystem
 syntax. Model-client invocation belongs inside an experiment run, not in a
-separate top-level Model Client concept.
+separate top-level model_client concept.
 
 | Capability | Canonical owner | Fit / boundary |
 |---|---|---|
-| Evaluation objective, task cases, datasets, expected results/assertions | Experiment | Partial: the document needs explicit case/version identity |
-| Base project/workspace and pre-operation snapshot | Workspace + Execution History; referenced by Experiment | Partial: pin exact snapshot and relevant ignored/tracked scope |
-| Model/provider/harness/tool schema/context/compiler/ISA/concurrency variants | Experiment; inputs referenced from Context, Workspace, Concurrency | Partial: pin identities/versions before each run; omit credential values |
-| Run, case, attempt, retry, parent/replicate identity | Experiment + Trace | Partial: IDs and retry semantics are not yet specified |
-| Human, deterministic, and model-based graders; scores and labels | Experiment | Gap/partial: grader input/output schemas and aggregation are open |
-| Paired comparison, A/B, repeated trials, confidence/variance | Experiment | Gap/partial: use same dataset/base/evaluator; statistical protocol remains open |
-| Replay/backtest of recorded actions and state | Execution History + Context + Trace, evaluated by Experiment | Partial: distinguish deterministic historical reconstruction from calling the model again |
-| Model request/response, tool call/result/error, stream and token/cost/latency | Context + Trace; aggregate in Experiment | Partial: keep message ownership in Context and metrics/run attribution in Experiment |
-| Command source, compilation/effects, forward/backward IDs, HLC, state changes | Execution History + Trace | Partial: Execution History is reconstruction truth; Trace links observations and causes |
-| Tests/build outputs, diffs, artifacts, logs, screenshots, human review | Experiment references artifacts; Trace records event/ref | Partial: payload location, privacy, retention and completeness are open |
-| Cancellation, authority decision, waits, lock/conflict, stale read, history adjustment | Authority + Concurrency + Trace; compare in Experiment | Partial: record outcome and mode; never erase actual HLC execution facts |
-| OTel export and standard span/metric/event names | Trace export/adapter; Experiment consumes aggregates | Compose: telemetry convention is useful, not the canonical replay store |
+| Evaluation objective, task cases, datasets, expected results/assertions | experiment | Partial: the document needs explicit case/version identity |
+| Base project/workspace and pre-operation snapshot | workspace + execution_history; referenced by experiment | Partial: pin exact snapshot and relevant ignored/tracked scope |
+| Model/provider/harness/tool schema/context/compiler/ISA/concurrency variants | experiment; inputs referenced from context, workspace, concurrency | Partial: pin identities/versions before each run; omit credential values |
+| Run, case, attempt, retry, parent/replicate identity | experiment + trace | Partial: IDs and retry semantics are not yet specified |
+| Human, deterministic, and model-based graders; scores and labels | experiment | Gap/partial: grader input/output schemas and aggregation are open |
+| Paired comparison, A/B, repeated trials, confidence/variance | experiment | Gap/partial: use same dataset/base/evaluator; statistical protocol remains open |
+| Replay/backtest of recorded actions and state | execution_history + context + trace, evaluated by experiment | Partial: distinguish deterministic historical reconstruction from calling the model again |
+| Model request/response, tool call/result/error, stream and token/cost/latency | context + trace; aggregate in experiment | Partial: keep message ownership in context and metrics/run attribution in experiment |
+| Command source, compilation/effects, forward/backward IDs, HLC, state changes | execution_history + trace | Partial: execution_history is reconstruction truth; trace links observations and causes |
+| Tests/build outputs, diffs, artifacts, logs, screenshots, human review | experiment references artifacts; trace records event/ref | Partial: payload location, privacy, retention and completeness are open |
+| Cancellation, authority decision, waits, lock/conflict, stale read, history adjustment | authority + concurrency + trace; compare in experiment | Partial: record outcome and mode; never erase actual HLC execution facts |
+| OTel export and standard span/metric/event names | trace export/adapter; experiment consumes aggregates | Compose: telemetry convention is useful, not the canonical replay store |
 
 ### Evaluation record separation
 
-- **Experiment** owns what was compared: objective, dataset/case version,
+- **experiment** owns what was compared: objective, dataset/case version,
   variant, run/attempt identity, grader/metrics, aggregate result, artifact refs.
-- **Context** owns the exact messages/tool definitions/calls/results presented
+- **context** owns the exact messages/tool definitions/calls/results presented
   in the model context, including compact boundaries.
-- **Execution History** owns filesystem forward/backward effects and snapshot
+- **execution_history** owns filesystem forward/backward effects and snapshot
   reconstruction. It does not own scores or every diagnostic log.
-- **Trace** links run/case/context/tool/action/HLC/artifact/authority events. It
+- **trace** links run/case/context/tool/action/HLC/artifact/authority events. It
   is evidence and correlation, not by itself a guarantee of replay completeness.
-- **Concurrency** owns observed versions, waits, conflicts, cancellation and
+- **concurrency** owns observed versions, waits, conflicts, cancellation and
   any explicitly opted-in history adjustment. Actual order remains the central
   HLC order.
-- **Authority** owns grants and approval decisions; secrets are not evaluation
+- **authority** owns grants and approval decisions; secrets are not evaluation
   records.
 
 OpenTelemetry's span/event/metric vocabulary is a useful export and naming
-reference. It should not replace canonical Context or Execution History: a
+reference. It should not replace canonical context or execution_history: a
 telemetry pipeline may sample, redact, or omit payloads. Keep replay/backtest
 requirements explicit about which exact payloads and versions are retained.
 
