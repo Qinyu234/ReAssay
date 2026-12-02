@@ -114,8 +114,12 @@ export function ApprovalsRoute() {
                     {sessions.data?.items.find((s) => s.session_id === group.sessionId)
                       ?.wait_state ?? '—'}
                   </span>
-                  <span className="chip chip--taint" style={{ marginLeft: 'auto' }}>
-                    tainted_private
+                  <span
+                    className="chip chip--taint"
+                    style={{ marginLeft: 'auto' }}
+                    title="tainted_private"
+                  >
+                    Private (tainted)
                   </span>
                 </header>
 
@@ -240,7 +244,9 @@ function DestructiveStub({ ticket, onReview }: { ticket: Ticket; onReview: () =>
       <div className="approval-card__intent">
         <span className="chip chip--destructive">destructive · never batched</span>
         {ticket.tainted_private === 1 ? (
-          <span className="chip chip--taint">tainted_private</span>
+          <span className="chip chip--taint" title="tainted_private">
+            Private (tainted)
+          </span>
         ) : null}
         <span className="approval-card__intent-text">{ticket.intent}</span>
       </div>

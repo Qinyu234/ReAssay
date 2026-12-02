@@ -81,13 +81,17 @@ Browser SPA ──JSON-RPC 2.0 (fetch)──▶ Host Gateway 127.0.0.1:<ephemera
 | `/w/:wpId/files?at=<snap\|hlc>` | Workspace, pinned historically | `snapshots`, `tx_log` | `eh.reconstruct`, `eh.diff` |
 | `/s/:sessionId` | **Page 2 — Session** | `sessions`, `context_streams`, `context_events`, `context_send_reservations`, `trace_span_*` | `session.get/list`, `context.read/grep`, `context.send/append`, `eh.diff`, `eh.rollback_to`, `eh.fork` |
 | `/s/:sessionId/turn/:turnId` | Session scoped to a turn | `trace_span_starts`, `context_events` | `eh.query`, `context.read` |
-| `/tree` | **Page 3 — Global Time Tree** | `branches`, `snapshots`, `tx_log`, `workspace_copy_mounts`, `sessions` | `eh.query`, `eh.diff`, `eh.fork`, `eh.rollback_to`, `branch.list`, `session.list` |
+| `/tree` | **Page 3 — History** (Global Time Tree; secondary vs Session Trace) | `branches`, `snapshots`, `tx_log`, `workspace_copy_mounts`, `sessions` | `eh.query`, `eh.diff`, `eh.fork`, `eh.rollback_to`, `branch.list`, `session.list` |
 | `/approvals` | Approval inbox (badge) | `sessions.wait_state='WaitingHuman'`, `exec_tickets`, `session_grants` | `approval.list`, `approval.decide`, `session.grant.get` |
 | `/settings` | `meta_*` admin | `meta_workspaces`, `meta_workspace_roots`, `meta_presets`, `meta_endpoints`, `meta_app_connectors` | `meta.*` (admin token) |
 
-**Navigation** (VS Code activity-bar shape, Zed restraint): five rail entries — `Workspace`, `Sessions`, `Time Tree`, `Approvals`, plus a **disabled** `Workflow` / `Experiment` group (`/workflow`, `/experiment` resolve to a placeholder panel; never implemented). `⌘K` indexes files by mount path, sessions by id/task, branches by id, tree nodes by `snap_id`/`hlc`.
+**Three surfaces (owner IA)**: (1) **IDE/read** — L file tree · M file · R comment/analysis/diff · **bottom time scrubber**; (2) **Agent** — L sessions · M transcript · R pending approvals / approval workspace · **same bottom scrubber**; (3) **Workflow/Experiment** — L workflow · M view · R config icons/params · **same bottom scrubber**. Opening **edit** may substantially squeeze the read pane — acceptable, situational (`ui_design.md` §0.4).
 
-**Status bar = cursor**: `wp_id · branch_id · snap_id · hlc(wall,counter) · tainted_private badge`. Each panel **pins** or **follows** it; the state shows as a lock icon so "what am I looking at" is never ambiguous.
+**Navigation** (VS Code activity-bar shape): rail prioritizes the three surfaces — `Workspace`, `Sessions`, disabled `Workflow`/`Experiment`. **History** (`/tree`) and **Approvals** inbox (`/approvals`) are secondary deep-links (badge still useful); daily time = bottom scrubber, daily approvals = Agent right panel. Session Trace (Langfuse `SpanTree`) is a secondary tab beside Approvals, not the default right stage. `⌘K` indexes files, sessions, branches, tree nodes.
+
+**Status bar = cursor**: `wp · branch · snap · hlc · Private badge` (DDL `tainted_private` in title). Each panel **pins** or **follows** it; the state shows as a lock icon so "what am I looking at" is never ambiguous.
+
+**Agent-facing file ops (habit)**: chrome and tool cards show **Read / Edit / StringReplace** (and kin). Canonical `fs_sed` / `fs_sed_r` are internal Sigma / line-window lowering only — never teach sed as the product verb.
 
 ---
 
@@ -103,8 +107,9 @@ WorkspaceRoute (owns: cursor{wpId,branchId,snapId,hlc}, selectedPath, mode=sourc
 ├─ DiffTimelineStrip     owns scrubIndex; binds tx_log(branch_id) ordered by tx_seq
 │   └─ SnapshotTick[]    one tick per tx_log row, colored by is_reversible
 ├─ FileViewPanel         stateless: props {path, snapId, diffAgainst?}
-│   ├─ SourceView        CodeMirror 6 read-only, LogicalLineSpan 1..N   (fs_sed_r page window)
-│   ├─ RenderedView      sandboxed iframe / md render; VisualDOMBlock <-> LogicalLineSpan
+│   ├─ SourceView        CodeMirror 6 read-only, LogicalLineSpan 1..N   (line-window read)
+│   ├─ RenderedView      sandboxed iframe / md; VisualDOMBlock ↔ LogicalLineSpan (`data-ll-*`)
+│   │                    Source↔Rendered + edit-squeeze re-anchor by logical line (not scroll px)
 │   └─ ChangeGutter      added/removed markers from eh.diff
 ├─ DiffPanel             @pierre/diffs; eh.diff(path, a, b), hunks lazy per file
 └─ HistoryQueryPanel     eh.query, virtualized @tanstack/react-table

@@ -25,8 +25,9 @@ import { javascript } from '@codemirror/lang-javascript';
 import { rust } from '@codemirror/lang-rust';
 import { HighlightStyle, syntaxHighlighting, bracketMatching } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { tokens, tokenSets, currentMode } from '../../theme/tokens';
+import { absoluteLogicalLine, localLogicalLine } from './lineBridge';
 
 const WINDOW = 2000;
 
@@ -117,18 +118,23 @@ export interface SourceViewProps {
   /** Highlighted line ranges (from `eh.diff`), 1-based. */
   addedLines?: number[];
   removedAt?: number[];
+  /** Absolute logical line to scroll into view (Source ↔ Rendered bridge). */
+  focusLine?: number | null;
 }
 
-export function SourceView({
-  content,
-  path,
-  startLine,
-  totalLines,
-  onLoadMore,
-  addedLines,
-}: SourceViewProps) {
+export interface SourceViewHandle {
+  /** Absolute logical line at the top of the visible Source viewport. */
+  getTopLogicalLine: () => number | null;
+}
+
+export const SourceView = forwardRef<SourceViewHandle, SourceViewProps>(function SourceView(
+  { content, path, startLine, totalLines, onLoadMore, addedLines, focusLine = null },
+  ref,
+) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const startLineRef = useRef(startLine);
+  startLineRef.current = startLine;
   const [mode, setMode] = useState<'dark' | 'light'>(() => currentMode());
 
   // Follow the app theme so an open editor re-themes instead of going white.
@@ -182,6 +188,27 @@ export function SourceView({
     }
   }, [content]);
 
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || focusLine == null) return;
+    const local = localLogicalLine(startLine, focusLine);
+    if (local < 1 || local > view.state.doc.lines) return;
+    const line = view.state.doc.line(local);
+    view.dispatch({
+      effects: EditorView.scrollIntoView(line.from, { y: 'start' }),
+    });
+  }, [focusLine, startLine, content]);
+
+  useImperativeHandle(ref, () => ({
+    getTopLogicalLine: () => {
+      const view = viewRef.current;
+      if (!view) return null;
+      const block = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
+      const local = view.state.doc.lineAt(block.from).number;
+      return absoluteLogicalLine(startLineRef.current, local);
+    },
+  }));
+
   const truncated = totalLines > startLine + WINDOW - 1;
   const shown = startLine + content.split('\n').length - 1;
 
@@ -190,7 +217,7 @@ export function SourceView({
       {/* The container is themed by static CSS before the editor exists (§5.5). */}
       <div className="cm-host" ref={hostRef} style={{ flex: 1, minHeight: 0 }} />
       <div className="panel__footer" style={{ display: 'flex', gap: 'var(--sp-8)' }}>
-        <span>
+        <span title="LogicalLineSpan (1..N on \\n)">
           lines {startLine}–{shown} of {totalLines}
         </span>
         <span className="dim">·</span>
@@ -200,7 +227,7 @@ export function SourceView({
             className="btn btn--sm btn--ghost"
             style={{ marginLeft: 'auto' }}
             onClick={onLoadMore}
-            title="fs_sed_r window is capped at 2000 lines; page rather than load all"
+            title="Read window capped at 2000 lines; page rather than load all"
           >
             <span className="codicon codicon-arrow-down" aria-hidden /> next 2000 lines
           </button>
@@ -208,4 +235,4 @@ export function SourceView({
       </div>
     </div>
   );
-}
+});

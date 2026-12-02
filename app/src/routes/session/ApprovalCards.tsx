@@ -33,6 +33,7 @@ import {
   isAlwaysAsking,
   tierOf,
 } from './approvalRules';
+import { displayOpIntent, displayToolName } from './toolDisplay';
 
 /** Seconds the hairline represents; matches the gateway's default timeout. */
 const COUNTDOWN_SECONDS = APPROVAL_TIMEOUT_MS / 1000;
@@ -76,7 +77,7 @@ export function ApprovalCard({ tickets, batch = false, onResolved }: ApprovalCar
         await gateway['approval.decide']({ ticket_id: ticket.ticket_id, decision });
       }
       pushAudit({
-        text: `${decision === 'deny' ? 'denied' : 'approved'} ${included.length} × ${primary.op}`,
+        text: `${decision === 'deny' ? 'denied' : 'approved'} ${included.length} × ${displayToolName(primary.op).label}`,
         tone: decision === 'deny' ? 'deny' : 'ok',
       });
       onResolved?.();
@@ -100,10 +101,21 @@ export function ApprovalCard({ tickets, batch = false, onResolved }: ApprovalCar
               : 'write'}
         </span>
         {primary.tainted_private === 1 ? (
-          <span className="chip chip--taint">tainted_private</span>
+          <span className="chip chip--taint" title="tainted_private">
+            Private (tainted)
+          </span>
         ) : null}
         <span className="approval-card__intent-text">
-          {primary.intent ?? 'The model requested permission to run this operation.'}
+          {primary.intent ??
+            displayOpIntent(
+              primary.op,
+              typeof primary.args_human === 'string'
+                ? primary.args_human.split(/\s+/).find((part) => part.includes('/'))
+                : undefined,
+            )}
+        </span>
+        <span className="chip mono dim" title={primary.op}>
+          {displayToolName(primary.op).label}
         </span>
       </div>
 
@@ -202,7 +214,9 @@ function BatchChecklist({
             checked={!excluded.has(ticket.ticket_id)}
             onChange={() => onToggle(ticket.ticket_id)}
           />
-          <span className="mono approval-batch-row__op">{ticket.op}</span>
+          <span className="mono approval-batch-row__op" title={ticket.op}>
+            {displayToolName(ticket.op).label}
+          </span>
           <span className="mono approval-batch-row__args truncate">{ticket.args_human}</span>
           <span className="mono dim">
             {ticket.affected?.map((entry) => `${entry.files.toLocaleString()} files`).join(', ') ??
@@ -282,7 +296,7 @@ export function DestructiveApprovalDialog({
         typed_confirmation: decision === 'allow_once' ? typed.trim() : undefined,
       });
       pushAudit({
-        text: `${decision === 'deny' ? 'denied' : 'approved'} destructive ${ticket.op}`,
+        text: `${decision === 'deny' ? 'denied' : 'approved'} destructive ${displayToolName(ticket.op).label}`,
         tone: decision === 'deny' ? 'deny' : 'ok',
       });
       onResolved?.();
@@ -333,7 +347,8 @@ export function DestructiveApprovalDialog({
 
           <div className="dialog__facts mono">
             <div>
-              <span className="dim">op</span> {ticket.op}
+              <span className="dim">op</span>{' '}
+              <span title={ticket.op}>{displayToolName(ticket.op).label}</span>
             </div>
             <div>
               <span className="dim">scope</span> {ticket.wp_scopes.join(', ')}

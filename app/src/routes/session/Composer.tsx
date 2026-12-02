@@ -39,12 +39,10 @@ export function Composer({
         value={text}
         onChange={(event) => setText(event.target.value)}
         placeholder={
-          disabled
-            ? 'WaitingHuman — resolve the approval above before sending'
-            : 'Append a user turn to this context stream…'
+          disabled ? 'Waiting for approval…' : 'Message the agent…'
         }
         disabled={disabled}
-        rows={2}
+        rows={4}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
@@ -53,18 +51,18 @@ export function Composer({
         }}
       />
       <div className="composer__bar mono">
-        <span className="dim">/compact is observed, never invoked here</span>
-        <span className="dim">·</span>
         <span style={{ color: followLive ? css.statusOk : css.statusWarn }}>
-          {followLive ? 'follow live' : 'detached'}
+          {followLive ? 'Following' : 'Paused'}
         </span>
+        <span className="dim">·</span>
+        <span className="dim">⌘↵ to send</span>
         <button
           className="btn btn--sm"
           style={{ marginLeft: 'auto' }}
           onClick={() => void submit()}
           disabled={disabled || sending || !text.trim()}
         >
-          {sending ? 'appending…' : 'Append'}
+          {sending ? 'Sending…' : 'Send'}
           <kbd>⌘↵</kbd>
         </button>
       </div>

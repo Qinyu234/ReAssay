@@ -28,18 +28,19 @@ import { formatDuration } from './format';
 export function WaitStateSurface({
   session,
   spans,
-  onResolved,
 }: {
   session: SessionRow;
   spans: SpanRow[];
-  onResolved: () => void;
+  /** Kept for call-site stability; approval cards resolve via the right panel. */
+  onResolved?: () => void;
 }) {
   const override = useViewStore((s) => s.waitOverrides[session.session_id]);
   const state = override ?? session.wait_state;
 
   switch (state) {
     case 'WaitingHuman':
-      return <ApprovalSurface session={session} onResolved={onResolved} />;
+      // Full cards live in the Agent right panel (Approvals workspace).
+      return <NeedsApprovalStrip session={session} />;
     case 'WaitingTool':
       return <WaitingToolStrip session={session} spans={spans} />;
     case 'Stopped':
@@ -50,10 +51,51 @@ export function WaitStateSurface({
 }
 
 /* ------------------------------------------------------------------ */
-/* WaitingHuman                                                        */
+/* WaitingHuman — compact strip; cards → right Approvals panel         */
 /* ------------------------------------------------------------------ */
 
-function ApprovalSurface({ session, onResolved }: { session: SessionRow; onResolved: () => void }) {
+function NeedsApprovalStrip({ session }: { session: SessionRow }) {
+  const gateway = useGateway();
+  const setSessionTraceOpen = useViewStore((s) => s.setSessionTraceOpen);
+  const tickets = useQuery({
+    queryKey: ['approvals', 'session', session.session_id],
+    queryFn: () => gateway['approval.list']({ status: 'pending', limit: 200 }),
+    refetchInterval: 10_000,
+  });
+  const mine = useMemo(
+    () => (tickets.data?.items ?? []).filter((ticket) => ticket.session_id === session.session_id),
+    [tickets.data, session.session_id],
+  );
+
+  return (
+    <div className="wait-surface">
+      <div className="wait-surface__head mono">
+        <span className="codicon codicon-shield" aria-hidden style={{ color: css.tierWrite }} />
+        <span title="WaitingHuman">Needs approval</span>
+        <span className="dim">·</span>
+        <span>{mine.length} pending</span>
+        <button
+          type="button"
+          className="btn btn--sm btn--ghost"
+          style={{ marginLeft: 'auto' }}
+          onClick={() => setSessionTraceOpen(true)}
+          title="Open the Approvals workspace on the right"
+        >
+          Open Approvals
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Agent right panel — pending tickets + approval workspace for this session. */
+export function ApprovalWorkspacePanel({
+  session,
+  onResolved,
+}: {
+  session: SessionRow;
+  onResolved: () => void;
+}) {
   const gateway = useGateway();
   const [confirming, setConfirming] = useState<Ticket | null>(null);
 
@@ -71,14 +113,13 @@ function ApprovalSurface({ session, onResolved }: { session: SessionRow; onResol
 
   if (mine.length === 0) {
     return (
-      <div className="wait-surface">
-        <div className="wait-surface__head mono">
-          <span className="codicon codicon-shield" aria-hidden />
-          WaitingHuman · no pending tickets
-        </div>
-        <div className="muted" style={{ padding: '0 var(--sp-12) var(--sp-8)' }}>
-          The session is paused on a human decision that has already been resolved. Nothing here is
-          auto-approved.
+      <div className="empty-state" style={{ padding: 'var(--sp-12)' }}>
+        <div>
+          <div className="empty-state__title">No pending approvals</div>
+          <div className="muted">
+            Write and destructive tool calls land here. Inbox for all sessions stays on Approvals in
+            the rail.
+          </div>
         </div>
       </div>
     );
@@ -88,7 +129,7 @@ function ApprovalSurface({ session, onResolved }: { session: SessionRow; onResol
     <div className="wait-surface wait-surface--human">
       <div className="wait-surface__head mono">
         <span className="codicon codicon-shield" aria-hidden style={{ color: css.tierWrite }} />
-        WaitingHuman
+        <span title="WaitingHuman">Needs approval</span>
         <span className="dim">·</span>
         <span>
           {partition.batchable.length} write · {partition.singles.length} always-ask ·{' '}
@@ -118,7 +159,9 @@ function ApprovalSurface({ session, onResolved }: { session: SessionRow; onResol
             <div className="approval-card__intent">
               <span className="chip chip--destructive">destructive · never batched</span>
               {ticket.tainted_private === 1 ? (
-                <span className="chip chip--taint">tainted_private</span>
+                <span className="chip chip--taint" title="tainted_private">
+                  Private (tainted)
+                </span>
               ) : null}
               <span className="approval-card__intent-text">{ticket.intent}</span>
             </div>
@@ -353,7 +396,9 @@ function ReadyStrip({ session }: { session: SessionRow }) {
       {session.tainted_private === 1 ? (
         <>
           <span className="dim">·</span>
-          <span style={{ color: css.taint }}>tainted_private</span>
+          <span style={{ color: css.taint }} title="tainted_private">
+            Private (tainted)
+          </span>
         </>
       ) : null}
     </div>

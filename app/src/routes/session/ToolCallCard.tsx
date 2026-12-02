@@ -19,6 +19,7 @@ import type { SpanRow } from '../../gateway/types';
 import { useElapsedMs } from '../../state/clock';
 import { css } from '../../theme/css';
 import { formatArgs, formatDuration } from './format';
+import { displayToolName } from './toolDisplay';
 
 export interface ToolOccurrence {
   callId: string;
@@ -58,6 +59,7 @@ export function ToolCallCard({
   const statusColor =
     status === 'error' ? css.statusErr : status === 'running' ? css.statusRunning : css.statusOk;
   const output = String((span?.attributes as Record<string, unknown> | undefined)?.stdout ?? '');
+  const toolLabel = displayToolName(primary.name);
 
   return (
     <div
@@ -79,7 +81,9 @@ export function ToolCallCard({
         ) : (
           <span className="tool-card__dot" style={{ background: statusColor }} aria-hidden />
         )}
-        <span className="tool-card__name">{primary.name}</span>
+        <span className="tool-card__name" title={toolLabel.raw !== toolLabel.label ? toolLabel.raw : undefined}>
+          {toolLabel.label}
+        </span>
         {merged ? (
           <span className="chip" title={`${occurrences.length} consecutive identical calls merged`}>
             ×{occurrences.length}
@@ -144,22 +148,22 @@ export function ToolCallCard({
           <button
             className="btn btn--sm btn--ghost"
             onClick={() => onOpenSnap?.(span.input_snap_id!, String(primary.args.path ?? ''))}
-            title="Open the workspace pinned to this call's input_snap_id"
+            title="Open in Workspace at this call's input snapshot"
           >
-            open file @ input
+            Open in Workspace
           </button>
         ) : null}
         {span?.output_snap_id ? (
           <button
             className="btn btn--sm btn--ghost"
             onClick={() => onOpenSnap?.(span.output_snap_id!, String(primary.args.path ?? ''))}
-            title="Open the workspace pinned to this call's output_snap_id"
+            title="Open in Workspace at this call's output snapshot"
           >
-            open diff
+            Open diff
           </button>
         ) : null}
-        <span className="mono dim" style={{ marginLeft: 'auto' }}>
-          {span ? `${span.name} · ${span.kind.toLowerCase()}` : 'no span'}
+        <span className="mono dim" style={{ marginLeft: 'auto' }} title={toolLabel.raw}>
+          {span ? `${toolLabel.label} · ${span.kind.toLowerCase()}` : 'no span'}
         </span>
       </div>
     </div>

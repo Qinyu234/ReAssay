@@ -16,9 +16,10 @@ import { useQuery } from '@tanstack/react-query';
 import { useViewStore } from '../../state/stores';
 import { css } from '../../theme/css';
 import { useWorkspace } from './context';
-import { RenderedView } from './RenderedView';
-import { SourceView } from './SourceView';
+import { RenderedView, type RenderedViewHandle } from './RenderedView';
+import { SourceView, type SourceViewHandle } from './SourceView';
 import { CrossFade } from '../../shell/CrossFade';
+import type { FileMode } from '../../state/stores';
 
 const WINDOW = 2000;
 
@@ -26,12 +27,27 @@ export function FileViewPanel() {
   const { snap_id, selectedPath, fileMode, setFileMode, baseSnapId } = useWorkspace();
   const gateway = useGateway();
   const [offset, setOffset] = useState(0);
+  /** Absolute LogicalLineSpan anchor for Source ↔ Rendered (and edit squeeze). */
+  const [anchorLine, setAnchorLine] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sourceRef = useRef<SourceViewHandle | null>(null);
+  const renderedRef = useRef<RenderedViewHandle | null>(null);
 
   // Reset the window when the path or the pin changes.
   useEffect(() => {
     setOffset(0);
+    setAnchorLine(null);
   }, [selectedPath, snap_id]);
+
+  const switchMode = (next: FileMode) => {
+    if (next === fileMode) return;
+    if (fileMode === 'source') {
+      setAnchorLine(sourceRef.current?.getTopLogicalLine() ?? null);
+    } else {
+      setAnchorLine(renderedRef.current?.getTopLogicalLine() ?? null);
+    }
+    setFileMode(next);
+  };
 
   const file = useQuery({
     queryKey: ['file', snap_id, selectedPath, offset],
@@ -82,15 +98,15 @@ export function FileViewPanel() {
     <div className="density-toggle" role="group" aria-label="View mode">
       <button
         aria-pressed={fileMode === 'source'}
-        onClick={() => setFileMode('source')}
-        title="Source — CodeMirror, read-only, LogicalLineSpan 1..N"
+        onClick={() => switchMode('source')}
+        title="Source — LogicalLineSpan 1..N; toggles keep the same logical line"
       >
         source
       </button>
       <button
         aria-pressed={fileMode === 'rendered'}
-        onClick={() => setFileMode('rendered')}
-        title="Rendered — sandboxed, scripts disabled"
+        onClick={() => switchMode('rendered')}
+        title="Rendered — VisualDOMBlock ↔ LogicalLineSpan; scripts disabled"
       >
         rendered
       </button>
@@ -155,19 +171,24 @@ export function FileViewPanel() {
           {fileMode === 'rendered' && renderable ? (
             <div style={{ height: '100%', minHeight: 0 }}>
               <RenderedView
+                ref={renderedRef}
                 token={`${selectedPath}@${snap_id}`}
                 path={selectedPath}
                 content={content}
+                startLine={offset + 1}
+                focusLine={anchorLine}
               />
             </div>
           ) : (
             <div style={{ height: '100%', minHeight: 0 }}>
               <SourceView
+                ref={sourceRef}
                 path={selectedPath}
                 content={content}
                 startLine={offset + 1}
                 totalLines={file.data?.total_lines ?? 0}
                 addedLines={changedLines}
+                focusLine={anchorLine}
                 onLoadMore={() => setOffset((o) => o + WINDOW)}
               />
             </div>
@@ -195,3 +216,6 @@ export function FileViewPanel() {
 
 export type { FileMode } from '../../state/stores';
 export { useViewStore };
+
+/** Re-export bridge types for IDE/edit surfaces that must keep logical anchors. */
+export type { LogicalLineSpan, VisualDOMBlock } from './lineBridge';

@@ -11,13 +11,18 @@
  *  - swaps are double-buffered: the new frame mounts at opacity 0 over the old,
  *    fades in, and only then does the old one unmount.
  *
- * Markdown is rendered by a small local renderer rather than a dependency: the
- * subset here is headings/emphasis/code/lists/links/tables, which is what the
- * fixture documents use, and it keeps the trust boundary visible.
+ * Markdown blocks carry `data-ll-start` / `data-ll-end` (LogicalLineSpan) so
+ * Source ↔ Rendered toggles and edit-squeeze keep the same logical line.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react';
 import { currentMode, tokenSets, tokens } from '../../theme/tokens';
+import {
+  LL_START_ATTR,
+  blockForLogicalLine,
+  type VisualDOMBlock,
+  wrapVisualBlock,
+} from './lineBridge';
 
 interface RenderedViewProps {
   /** Markdown or HTML source at the current pin. */
@@ -26,38 +31,62 @@ interface RenderedViewProps {
   path: string;
   /** Identifies the (path, snap) pair; a change triggers the fade. */
   token: string;
+  /** 1-based absolute first logical line of `content` in the file. */
+  startLine?: number;
+  /** Absolute logical line to bring into view after mount / mode switch. */
+  focusLine?: number | null;
 }
 
-export function RenderedView({ content, path, token }: RenderedViewProps) {
-  const isHtml = /\.html?$/i.test(path);
-  const { html, blocks } = isHtml
-    ? { html: sanitizeHtml(content), blocks: 0 }
-    : renderMarkdown(content);
-
-  return <FrameBuffer token={token} title={path} html={html} isHtml={isHtml} blockCount={blocks} />;
+export interface RenderedViewHandle {
+  /** Absolute logical line for the topmost visible VisualDOMBlock. */
+  getTopLogicalLine: () => number | null;
 }
+
+export const RenderedView = forwardRef<RenderedViewHandle, RenderedViewProps>(
+  function RenderedView({ content, path, token, startLine = 1, focusLine = null }, ref) {
+    const isHtml = /\.html?$/i.test(path);
+    const { html, blocks } = isHtml
+      ? { html: sanitizeHtml(content), blocks: [] as VisualDOMBlock[] }
+      : renderMarkdown(content, startLine);
+
+    return (
+      <FrameBuffer
+        ref={ref}
+        token={token}
+        title={path}
+        html={html}
+        isHtml={isHtml}
+        blocks={blocks}
+        focusLine={focusLine}
+      />
+    );
+  },
+);
 
 /**
  * Double-buffered iframe host. Two frames coexist for one 120ms fade; the
  * outgoing one is only removed after its replacement is visible.
  */
-function FrameBuffer({
-  token,
-  title,
-  html,
-  isHtml,
-  blockCount,
-}: {
-  token: string;
-  title: string;
-  html: string;
-  isHtml: boolean;
-  blockCount: number;
-}) {
+const FrameBuffer = forwardRef<
+  RenderedViewHandle,
+  {
+    token: string;
+    title: string;
+    html: string;
+    isHtml: boolean;
+    blocks: VisualDOMBlock[];
+    focusLine: number | null;
+  }
+>(function FrameBuffer({ token, title, html, isHtml, blocks, focusLine }, ref) {
   const [frames, setFrames] = useState<{ token: string; html: string; phase: 'in' | 'out' }[]>([
     { token, html, phase: 'in' },
   ]);
   const lastToken = useRef(token);
+  /** Markdown: same-document DOM (queryable for LogicalLineSpan). HTML: iframe. */
+  const mdHostRef = useRef<HTMLDivElement | null>(null);
+  const htmlFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const blocksRef = useRef(blocks);
+  blocksRef.current = blocks;
 
   useEffect(() => {
     if (lastToken.current === token) {
@@ -75,39 +104,106 @@ function FrameBuffer({
     return () => clearTimeout(timer);
   }, [token, html]);
 
+  const rootDoc = (): Document | null => {
+    if (!isHtml) return mdHostRef.current?.ownerDocument ?? null;
+    return htmlFrameRef.current?.contentDocument ?? null;
+  };
+
+  const scrollToFocus = () => {
+    if (focusLine == null) return;
+    const doc = rootDoc();
+    if (!doc) return;
+    const target = blockForLogicalLine(blocksRef.current, focusLine);
+    if (!target) return;
+    const scope: ParentNode = isHtml ? doc : (mdHostRef.current ?? doc);
+    const el = scope.querySelector(`[${LL_START_ATTR}="${target.span.start}"]`);
+    el?.scrollIntoView({ block: 'start' });
+  };
+
+  useEffect(() => {
+    scrollToFocus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusLine, token, html, isHtml]);
+
+  useImperativeHandle(ref, () => ({
+    getTopLogicalLine: () => {
+      const doc = rootDoc();
+      if (!doc) return null;
+      const scope: ParentNode = isHtml ? doc : (mdHostRef.current ?? doc);
+      const nodes = scope.querySelectorAll(`[${LL_START_ATTR}]`);
+      let best: Element | null = null;
+      let bestTop = Number.POSITIVE_INFINITY;
+      nodes.forEach((node) => {
+        const top = (node as HTMLElement).getBoundingClientRect().top;
+        if (top >= -8 && top < bestTop) {
+          bestTop = top;
+          best = node;
+        }
+      });
+      const pick = (best as HTMLElement | null) ?? (nodes[0] as HTMLElement | undefined);
+      if (!pick) return null;
+      const raw = pick.getAttribute(LL_START_ATTR);
+      return raw ? Number(raw) : null;
+    },
+  }));
+
   return (
     <div className="rendered-scroll">
-      {frames.map((frame) => (
-        <iframe
-          key={frame.token}
-          className="sandbox-frame rendered-frame"
-          title={`${title} (rendered)`}
-          /* No allow-scripts, no allow-same-origin: model HTML cannot execute
-             or read anything from the gateway origin. */
-          sandbox=""
-          srcDoc={wrapDocument(frame.html)}
-          style={{
-            opacity: frame.phase === 'in' ? 1 : 0,
-            position: frames.length > 1 && frame.phase === 'out' ? 'absolute' : 'relative',
-            inset: frame.phase === 'out' ? 0 : undefined,
-            transition: `opacity ${tokens.motion.panel}ms ${tokens.motion.easing.out}`,
-          }}
-        />
-      ))}
+      {frames.map((frame) =>
+        isHtml ? (
+          <iframe
+            key={frame.token}
+            ref={frame.phase === 'in' ? htmlFrameRef : undefined}
+            className="sandbox-frame rendered-frame"
+            title={`${title} (rendered)`}
+            /* allow-same-origin only: parent can LogicalLineSpan-scroll; still no scripts. */
+            sandbox="allow-same-origin"
+            srcDoc={wrapDocument(frame.html)}
+            onLoad={() => {
+              if (frame.phase === 'in') scrollToFocus();
+            }}
+            style={{
+              opacity: frame.phase === 'in' ? 1 : 0,
+              position: frames.length > 1 && frame.phase === 'out' ? 'absolute' : 'relative',
+              inset: frame.phase === 'out' ? 0 : undefined,
+              transition: `opacity ${tokens.motion.panel}ms ${tokens.motion.easing.out}`,
+            }}
+          />
+        ) : (
+          <div
+            key={frame.token}
+            ref={frame.phase === 'in' ? mdHostRef : undefined}
+            className="rendered-md"
+            title={`${title} (rendered markdown)`}
+            style={{
+              opacity: frame.phase === 'in' ? 1 : 0,
+              position: frames.length > 1 && frame.phase === 'out' ? 'absolute' : 'relative',
+              inset: frame.phase === 'out' ? 0 : undefined,
+              transition: `opacity ${tokens.motion.panel}ms ${tokens.motion.easing.out}`,
+              overflow: 'auto',
+              height: '100%',
+              padding: '12px 16px',
+              boxSizing: 'border-box',
+            }}
+            // Markdown path is escaped in renderMarkdown; attrs are ours.
+            dangerouslySetInnerHTML={{ __html: frame.html }}
+          />
+        ),
+      )}
       <div className="rendered-foot">
         <span className="mono">{isHtml ? 'sandboxed html' : 'markdown'}</span>
         <span className="dim">·</span>
         <span>scripts disabled</span>
-        {blockCount > 0 ? (
+        {blocks.length > 0 ? (
           <>
             <span className="dim">·</span>
-            <span>{blockCount} blocks</span>
+            <span title="VisualDOMBlock ↔ LogicalLineSpan">{blocks.length} blocks</span>
           </>
         ) : null}
       </div>
     </div>
   );
-}
+});
 
 /**
  * The document template. Background + color-scheme are FIRST in head so
@@ -191,15 +287,17 @@ function escapeHtml(text: string): string {
 }
 
 /**
- * Block-level markdown → HTML. Deliberately small: fenced code, headings,
- * tables, lists, blockquotes, hr, paragraphs. Inline emphasis and code spans are
- * applied per line after escaping, so no raw HTML ever passes through.
+ * Block-level markdown → HTML with VisualDOMBlock ↔ LogicalLineSpan attrs.
+ * `windowStart` is the absolute 1-based first line of `source` in the file.
  */
-export function renderMarkdown(source: string): { html: string; blocks: number } {
+export function renderMarkdown(
+  source: string,
+  windowStart = 1,
+): { html: string; blocks: VisualDOMBlock[] } {
   const lines = source.split('\n');
   const out: string[] = [];
+  const blocks: VisualDOMBlock[] = [];
   let i = 0;
-  let blocks = 0;
 
   const inline = (text: string): string =>
     escapeHtml(text)
@@ -211,6 +309,16 @@ export function renderMarkdown(source: string): { html: string; blocks: number }
         return `<a href="${safe}" rel="noreferrer noopener">${label}</a>`;
       });
 
+  const pushBlock = (openClose: string, localStart0: number, localEnd0Exclusive: number) => {
+    const span = {
+      start: windowStart + localStart0,
+      end: windowStart + Math.max(localStart0, localEnd0Exclusive - 1),
+    };
+    const id = `vdb-${blocks.length}-${span.start}`;
+    blocks.push({ id, span });
+    out.push(wrapVisualBlock(openClose, span, id));
+  };
+
   while (i < lines.length) {
     const line = lines[i];
 
@@ -219,16 +327,18 @@ export function renderMarkdown(source: string): { html: string; blocks: number }
     if (fence) {
       const lang = fence[1];
       const code: string[] = [];
+      const start = i;
       i++;
       while (i < lines.length && !lines[i].startsWith('```')) {
         code.push(lines[i]);
         i++;
       }
       i++; // closing fence
-      out.push(
+      pushBlock(
         `<pre><code${lang ? ` class="lang-${escapeHtml(lang)}"` : ''}>${escapeHtml(code.join('\n'))}</code></pre>`,
+        start,
+        i,
       );
-      blocks++;
       continue;
     }
 
@@ -236,16 +346,14 @@ export function renderMarkdown(source: string): { html: string; blocks: number }
     const heading = line.match(/^(#{1,6})\s+(.*)$/);
     if (heading) {
       const level = heading[1].length;
-      out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
-      blocks++;
+      pushBlock(`<h${level}>${inline(heading[2])}</h${level}>`, i, i + 1);
       i++;
       continue;
     }
 
     // Horizontal rule
     if (/^---+$/.test(line.trim())) {
-      out.push('<hr />');
-      blocks++;
+      pushBlock('<hr />', i, i + 1);
       i++;
       continue;
     }
@@ -253,30 +361,32 @@ export function renderMarkdown(source: string): { html: string; blocks: number }
     // Table
     if (line.includes('|') && /^\s*\|?[\s:-]+\|[\s:|-]*$/.test(lines[i + 1] ?? '')) {
       const header = splitRow(line);
+      const start = i;
       i += 2;
       const rows: string[][] = [];
       while (i < lines.length && lines[i].includes('|')) {
         rows.push(splitRow(lines[i]));
         i++;
       }
-      out.push(
+      pushBlock(
         `<table><thead><tr>${header.map((h) => `<th>${inline(h)}</th>`).join('')}</tr></thead><tbody>${rows
           .map((row) => `<tr>${row.map((cell) => `<td>${inline(cell)}</td>`).join('')}</tr>`)
           .join('')}</tbody></table>`,
+        start,
+        i,
       );
-      blocks++;
       continue;
     }
 
     // Blockquote
     if (line.startsWith('> ')) {
       const quote: string[] = [];
+      const start = i;
       while (i < lines.length && lines[i].startsWith('> ')) {
         quote.push(lines[i].slice(2));
         i++;
       }
-      out.push(`<blockquote>${inline(quote.join(' '))}</blockquote>`);
-      blocks++;
+      pushBlock(`<blockquote>${inline(quote.join(' '))}</blockquote>`, start, i);
       continue;
     }
 
@@ -284,13 +394,17 @@ export function renderMarkdown(source: string): { html: string; blocks: number }
     if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
       const ordered = /^\s*\d+\./.test(line);
       const items: string[] = [];
+      const start = i;
       while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) {
         items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, ''));
         i++;
       }
       const tag = ordered ? 'ol' : 'ul';
-      out.push(`<${tag}>${items.map((item) => `<li>${inline(item)}</li>`).join('')}</${tag}>`);
-      blocks++;
+      pushBlock(
+        `<${tag}>${items.map((item) => `<li>${inline(item)}</li>`).join('')}</${tag}>`,
+        start,
+        i,
+      );
       continue;
     }
 
@@ -302,6 +416,7 @@ export function renderMarkdown(source: string): { html: string; blocks: number }
 
     // Paragraph
     const para: string[] = [];
+    const start = i;
     while (
       i < lines.length &&
       lines[i].trim() !== '' &&
@@ -311,8 +426,7 @@ export function renderMarkdown(source: string): { html: string; blocks: number }
       para.push(lines[i]);
       i++;
     }
-    out.push(`<p>${inline(para.join(' '))}</p>`);
-    blocks++;
+    pushBlock(`<p>${inline(para.join(' '))}</p>`, start, i);
   }
 
   return { html: out.join('\n'), blocks };

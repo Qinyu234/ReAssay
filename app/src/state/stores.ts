@@ -99,6 +99,12 @@ interface ViewState {
   density: Density;
   setDensity: (mode: Density) => void;
 
+  /** Session chrome: collapsible side panels (IDE habit). */
+  sessionListOpen: boolean;
+  setSessionListOpen: (open: boolean) => void;
+  sessionTraceOpen: boolean;
+  setSessionTraceOpen: (open: boolean) => void;
+
   /** Session wait-state override used by the `Stopped → Ready` recovery card. */
   waitOverrides: Record<string, WaitState>;
   setWaitOverride: (sessionId: string, state: WaitState) => void;
@@ -146,6 +152,11 @@ export const useViewStore = create<ViewState>((set) => ({
 
   density: 'comfortable',
   setDensity: (mode) => set({ density: mode }),
+
+  sessionListOpen: true,
+  setSessionListOpen: (open) => set({ sessionListOpen: open }),
+  sessionTraceOpen: true,
+  setSessionTraceOpen: (open) => set({ sessionTraceOpen: open }),
 
   waitOverrides: {},
   setWaitOverride: (sessionId, state) =>

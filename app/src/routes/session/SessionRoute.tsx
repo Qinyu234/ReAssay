@@ -28,13 +28,15 @@ import { useSession, useTrace } from '../../state/queries';
 import { useCursorStore, useViewStore } from '../../state/stores';
 import { useStreamStore } from '../../state/stream';
 import { StatusBar } from '../../shell/StatusBar';
+import { TimeScrubberBar } from '../../shell/TimeScrubberBar';
 import { CrossFade } from '../../shell/CrossFade';
 import { css } from '../../theme/css';
+import type { SessionRow } from '../../gateway/types';
 import { MentalFlowList, type FlowRow } from './MentalFlowList';
 import { useStreamRefetchDrain } from './useStreamRefetchDrain';
 import { ContextProjectionPanel, DiffSummaryPanel, SessionListPanel } from './SessionInspector';
 import { SpanTree } from './SpanTree';
-import { WaitStateSurface } from './WaitStateSurface';
+import { ApprovalWorkspacePanel, WaitStateSurface } from './WaitStateSurface';
 import { formatClock, formatDuration } from './format';
 import { Composer } from './Composer';
 
@@ -47,6 +49,10 @@ export function SessionRoute() {
   const followLive = useViewStore((s) => s.followLive);
   const density = useViewStore((s) => s.density);
   const setDensity = useViewStore((s) => s.setDensity);
+  const sessionListOpen = useViewStore((s) => s.sessionListOpen);
+  const setSessionListOpen = useViewStore((s) => s.setSessionListOpen);
+  const sessionTraceOpen = useViewStore((s) => s.sessionTraceOpen);
+  const setSessionTraceOpen = useViewStore((s) => s.setSessionTraceOpen);
 
   const session = useSession(sessionId);
   const trace = useTrace(sessionId);
@@ -159,7 +165,13 @@ export function SessionRoute() {
   const sessionDetail = useMemo(() => {
     if (!session.data) return 'loading session…';
     const open = spans.filter((span) => span.end_time_ns === undefined).length;
-    return `${session.data.wait_state} · ${spans.length} spans${open ? ` · ${open} open` : ''} · ctx ${session.data.active_context_id}`;
+    const waitLabel =
+      session.data.wait_state === 'WaitingHuman'
+        ? 'Needs approval'
+        : session.data.wait_state === 'WaitingTool'
+          ? 'Running tool'
+          : session.data.wait_state;
+    return `${waitLabel} · ${spans.length} spans${open ? ` · ${open} open` : ''} · ctx ${session.data.active_context_id}`;
   }, [session.data, spans]);
 
   const sendTurn = async (text: string) => {
@@ -179,6 +191,14 @@ export function SessionRoute() {
     navigate(`/w/files?${params.toString()}`);
   };
 
+  const bodyClass = [
+    'session-route__body',
+    sessionListOpen ? '' : 'session-route__body--no-list',
+    sessionTraceOpen ? '' : 'session-route__body--no-trace',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <div className="session-route">
       <div className="session-route__toolbar route-toolbar">
@@ -196,36 +216,58 @@ export function SessionRoute() {
         <span className="dim">·</span>
         <span className="mono dim">{session.data?.model_spec.model_id}</span>
         {session.data?.tainted_private === 1 ? (
-          <span className="chip chip--taint">tainted_private</span>
+          <span className="chip chip--taint" title="tainted_private">
+            Private (tainted)
+          </span>
         ) : null}
         <div
           className="density-toggle"
           style={{ marginLeft: 'auto' }}
           role="group"
-          aria-label="Density"
+          aria-label="Session panels"
         >
+          <button
+            type="button"
+            aria-pressed={sessionListOpen}
+            onClick={() => setSessionListOpen(!sessionListOpen)}
+            title="Toggle sessions list"
+          >
+            Sessions
+          </button>
+          <button
+            type="button"
+            aria-pressed={sessionTraceOpen}
+            onClick={() => setSessionTraceOpen(!sessionTraceOpen)}
+            title="Toggle Approvals / inspector"
+          >
+            Approvals
+          </button>
+        </div>
+        <div className="density-toggle" role="group" aria-label="Density">
           <button
             aria-pressed={density === 'comfortable'}
             onClick={() => setDensity('comfortable')}
           >
-            comfortable
+            Default
           </button>
           <button aria-pressed={density === 'compact'} onClick={() => setDensity('compact')}>
-            compact
+            Compact
           </button>
         </div>
       </div>
 
-      <div className="session-route__body">
-        <aside className="session-rail">
-          <SessionListPanel activeId={sessionId} />
-        </aside>
+      <div className={bodyClass}>
+        {sessionListOpen ? (
+          <aside className="session-rail">
+            <SessionListPanel activeId={sessionId} />
+          </aside>
+        ) : null}
 
         <main className="session-main">
           {sessionId ? (
             session.isLoading && !session.data ? (
               <div className="ghost-region" style={{ height: '100%', margin: 'var(--sp-8)' }}>
-                reading context stream…
+                reading transcript…
               </div>
             ) : session.data ? (
               <>
@@ -274,26 +316,35 @@ export function SessionRoute() {
           ) : (
             <div className="empty-state">
               <div>
-                <div className="empty-state__title">Select a unit</div>
+                <div className="empty-state__title">Select a session</div>
                 <div className="muted">
-                  A session is one agent unit’s quest log: what it saw, which tools it called, and
-                  how long each step took. Pick one on the left to follow the mission.
+                  Open an agent transcript on the left — messages, tool calls, and how long each
+                  step took.
                 </div>
               </div>
             </div>
           )}
-          <StatusBar detail={sessionDetail} />
         </main>
 
-        <aside className="session-inspector">
-          <InspectorTabs
-            spans={spans}
-            spanEvents={spanEvents}
-            events={contextEvents}
-            boundarySeq={events.data?.boundary_seq ?? 0}
-          />
-        </aside>
+        {sessionTraceOpen ? (
+          <aside className="session-inspector">
+            <InspectorTabs
+              session={session.data}
+              spans={spans}
+              spanEvents={spanEvents}
+              events={contextEvents}
+              boundarySeq={events.data?.boundary_seq ?? 0}
+              onApprovalsResolved={() => {
+                void qc.invalidateQueries({ queryKey: ['session', sessionId] });
+                void qc.invalidateQueries({ queryKey: ['approvals'] });
+              }}
+            />
+          </aside>
+        ) : null}
       </div>
+
+      <TimeScrubberBar label="Time" />
+      <StatusBar detail={sessionDetail} />
     </div>
   );
 }
@@ -318,10 +369,20 @@ function SessionHeader({
         : session.wait_state === 'Stopped'
           ? 'chip--err'
           : 'chip--ok';
+  const waitLabel =
+    session.wait_state === 'WaitingHuman'
+      ? 'Needs approval'
+      : session.wait_state === 'WaitingTool'
+        ? 'Running tool'
+        : session.wait_state === 'Stopped'
+          ? 'Stopped'
+          : 'Ready';
 
   return (
     <div className="session-header">
-      <span className={`chip ${tone}`}>{session.wait_state}</span>
+      <span className={`chip ${tone}`} title={session.wait_state}>
+        {waitLabel}
+      </span>
       <span className="mono dim">{session.session_id}</span>
       <span className="dim">·</span>
       <span className="mono">{session.branch_id}</span>
@@ -342,38 +403,56 @@ function SessionHeader({
 }
 
 function InspectorTabs({
+  session,
   spans,
   spanEvents,
   events,
   boundarySeq,
+  onApprovalsResolved,
 }: {
+  session?: SessionRow;
   spans: SpanRow[];
   spanEvents: SpanEventRow[];
   events: ContextEvent[];
   boundarySeq: number;
+  onApprovalsResolved: () => void;
 }) {
-  const [tab, setTab] = useState<'spans' | 'context' | 'diff'>('spans');
+  const [tab, setTab] = useState<'approvals' | 'trace' | 'context' | 'diff'>('approvals');
   return (
     <div className="panel">
       <div className="panel__head">
-        <span className="codicon codicon-list-tree" aria-hidden />
-        Inspector
+        <span className="codicon codicon-shield" aria-hidden />
+        Approvals
         <div className="panel__head-actions">
           <div className="density-toggle" role="group" aria-label="Inspector tab">
-            <button aria-pressed={tab === 'spans'} onClick={() => setTab('spans')}>
-              spans
+            <button aria-pressed={tab === 'approvals'} onClick={() => setTab('approvals')}>
+              Approvals
+            </button>
+            <button aria-pressed={tab === 'trace'} onClick={() => setTab('trace')}>
+              Trace
             </button>
             <button aria-pressed={tab === 'context'} onClick={() => setTab('context')}>
-              context
+              Context
             </button>
             <button aria-pressed={tab === 'diff'} onClick={() => setTab('diff')}>
-              diff
+              Diff
             </button>
           </div>
         </div>
       </div>
       <div className="panel__body">
-        {tab === 'spans' ? (
+        {tab === 'approvals' ? (
+          session ? (
+            <ApprovalWorkspacePanel session={session} onResolved={onApprovalsResolved} />
+          ) : (
+            <div className="empty-state">
+              <div>
+                <div className="empty-state__title">Select a session</div>
+                <div className="muted">Approvals for that agent land here.</div>
+              </div>
+            </div>
+          )
+        ) : tab === 'trace' ? (
           <SpanTree spans={spans} events={spanEvents} />
         ) : tab === 'context' ? (
           <ContextProjectionPanel events={events} boundarySeq={boundarySeq} />
@@ -382,7 +461,9 @@ function InspectorTabs({
         )}
       </div>
       <div className="panel__footer mono" style={{ color: css.fgFaint }}>
-        read-only projection · no SQLite handle on the client
+        {tab === 'approvals'
+          ? 'Approval workspace · write & destructive tickets'
+          : 'Langfuse-style span waterfall · read-only'}
       </div>
     </div>
   );

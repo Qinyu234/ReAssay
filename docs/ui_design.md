@@ -44,6 +44,22 @@ YouTube-saturated interactive STEM learning (**Brilliant.org** pattern): guided 
 
 Keep the familiar IDE shell (rail, ⌘K, approval shapes). **Under that shell**, visuals and feedback loops should feel like Mini Motorways traffic + Brilliant lesson rhythm—not like a dashboard or a trophed game.
 
+**Chrome vocabulary**: use IDE / agent words users already know (`Send`, `Sessions`, `Trace`, `History`, `Needs approval`, `Open in Workspace`, **Read / Edit / StringReplace**). Game-craft terms stay in this doc as craft guidance — **they do not appear in UI chrome**. Never habit-train **sed** as the agent edit verb; `fs_sed*` is internal lowering / Read windows only.
+
+### 0.4 Three surfaces (owner IA — primary)
+
+Every day product is **three screens**, same grammar: **left list · center stage · right inspector · bottom time scrubber** (continuous pull, not a separate “time page” as the daily habit).
+
+| Surface | Left | Center | Right | Bottom |
+|---|---|---|---|---|
+| **1. IDE / read** | File tree | File (source / rendered) | Comment · analysis · diff | Time scrubber (tx / HLC) |
+| **2. Agent** | Sessions | Transcript + composer | Pending approvals · approval workspace | Same scrubber (shared cursor) |
+| **3. Workflow / Experiment** | Workflow list | Run / graph view | Clicked-node config icons · params · experiment knobs | Same scrubber |
+
+**Rail** maps to these three (WF/Exp may stay disabled until scoped). `/approvals` inbox and `/tree` History remain secondary deep-links — **not** the daily time habit; time lives on the bottom scrubber.
+
+**Edit vs read (owner)**: opening an **edit** surface may **substantially squeeze** the read-only view. That is acceptable — judge per situation (split/dock), do not block edit to protect a wide read pane.
+
 ---
 
 ## 1. Priority stack (ranked — non-negotiable)
@@ -152,7 +168,13 @@ elevation: overlays only (0 8px 24px rgb(0 0 0 / .18) light / .45 dark)
 
 ## 5. Component craft
 
-**Activity rail & HUD status bar.** **Wuselfaktor glyphs** (`RailIcons`) on the rail and status chrome — thick map lines, tiny movers, stop diamonds — **not** `@vscode/codicons` for primary IA. Monochrome via `currentColor`; active = accent edge. Approvals badge only when pending (destructive → err dot). Workflow/Experiment stay **disabled** (not navigable dead ends). Theme toggle = status-bar corner + Settings → Appearance (no floating FAB). Status bar ≥26px, mono cursor segments `·`.
+**Activity rail & HUD status bar.** **Wuselfaktor glyphs** (`RailIcons`) on the rail and status chrome — thick map lines, tiny movers, stop diamonds — **not** `@vscode/codicons` for primary IA. Monochrome via `currentColor`; active = accent edge. Approvals badge only when pending (destructive → err dot). Workflow/Experiment stay **disabled** (not navigable dead ends). Rail **History** = `/tree` (secondary). Theme toggle = status-bar corner + Settings → Appearance (no floating FAB). Status bar ≥26px, mono cursor segments `·`.
+
+**Session (Agent surface).** L sessions · M wide transcript + tall **Send** · R **Approvals** (default) with Trace/Context/Diff as secondary tabs; panels collapsible. Bottom = shared time scrubber. Agent tools display Read/Edit/StringReplace — not sed.
+
+**IDE surface.** L tree · M file · R analysis/diff/comments; bottom scrubber. Edit dock may squeeze read — OK when the job needs it.
+
+**Logical vs visual lines.** RPC / Source use **LogicalLineSpan** (`1..N` on `\n`, windowed reads). Rendered HTML uses **VisualDOMBlock** tagged with `data-ll-start` / `data-ll-end`. Source ↔ Rendered toggles and edit-squeeze **must re-anchor by logical line**, never by raw scroll pixels across different layouts.
 
 **ToolCallCard.** Status · mono name · duration always visible. Tips on truncated args. Merged `×N`. Error: `destructive` left edge.
 
@@ -200,3 +222,6 @@ Transitions cross-fade; **no unstyled flash**.
 - 2026-12-02: Owner pin — **兼容 (habit compatibility)**: unless the change is clearly better, big UX rewrites go unused; keep familiar shell/keybindings; game-craft guides, does not cosplay a new product.
 - 2026-12-02: Owner pin — **极简绝对正确**; copy **Wuselfaktor** (Mini Metro/Motorways image/model/control) + **Brilliant**-class interactive lesson loops (§0).
 - 2026-12-02: Owner critique — dark = Motorways asphalt `#121212` (not Nord mud); rail glyphs = abstract map shapes; ops restore IDE habits (disabled WF/Exp; theme in status bar / Settings).
+- 2026-12-02: Habit-first Session — wide chat, collapsible panels, Trace default, History demotes global tree; chrome IDE/Agent vocab; **Read/Edit/StringReplace not sed**.
+- 2026-12-02: Owner IA — **three surfaces** (IDE / Agent / WF·Exp) + **bottom time scrubber**; Agent right = Approvals; edit may squeeze read (situational OK).
+- 2026-12-02: Owner note — **LogicalLineSpan ↔ VisualDOMBlock** on frontend; toggle/edit-squeeze keep logical line, not scroll pixels.

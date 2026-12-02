@@ -33,8 +33,8 @@ const RAIL: RailItem[] = [
   {
     to: '/tree',
     icon: 'tree',
-    label: 'Time Tree',
-    hint: 'Global Time Tree — history as lanes',
+    label: 'History',
+    hint: 'History — branches, snapshots, fork & rollback',
   },
   {
     to: '/approvals',

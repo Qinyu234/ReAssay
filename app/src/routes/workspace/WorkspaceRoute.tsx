@@ -27,11 +27,23 @@ import { DriftBanner } from './DriftBanner';
 import { MountTreePanel } from './MountTreePanel';
 
 const PANELS: PanelSpec[] = [
-  { id: 'changes', title: 'Changes', component: 'changes', group: 'left', initialWidth: 300 },
-  { id: 'mounts', title: 'Mounts', component: 'mounts', group: 'left', initialWidth: 300 },
-  { id: 'timeline', title: 'Timeline', component: 'timeline', group: 'bottom', initialHeight: 104 },
+  { id: 'mounts', title: 'Files', component: 'mounts', group: 'left', initialWidth: 280 },
+  { id: 'changes', title: 'Changes', component: 'changes', group: 'left', initialWidth: 280 },
   { id: 'file', title: 'File', component: 'file', group: 'center' },
-  { id: 'diff', title: 'Diff', component: 'diff', group: 'right', initialWidth: 460 },
+  {
+    id: 'diff',
+    title: 'Analysis',
+    component: 'diff',
+    group: 'right',
+    initialWidth: 420,
+  },
+  {
+    id: 'timeline',
+    title: 'Time',
+    component: 'timeline',
+    group: 'bottom',
+    initialHeight: 112,
+  },
 ];
 
 const COMPONENTS = {

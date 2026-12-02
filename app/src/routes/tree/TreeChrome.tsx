@@ -35,13 +35,13 @@ export function TreeToolbar({
   return (
     <div className="route-toolbar">
       <span className="codicon codicon-type-hierarchy-sub" aria-hidden />
-      Time Tree
+      History
       <span className="dim">·</span>
       <span className="mono">
         {visibleTx} tx / {laneCount} lanes
       </span>
       <span className="dim">·</span>
-      <span className="mono dim">X = hlc_wall_ms</span>
+      <span className="mono dim">fork · rollback · branches</span>
       <div className="density-toggle" style={{ marginLeft: 'auto' }} role="group" aria-label="Zoom">
         <button aria-pressed={!ribbon} onClick={onFocusNodes} title="Individual glyphs">
           nodes

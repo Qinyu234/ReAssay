@@ -92,7 +92,7 @@ export function StatusBar({ detail, onTogglePin }: StatusBarProps) {
       <div className="status-bar__seg" title="sessions.tainted_private is monotonic: 0 → 1 only">
         <span className="status-bar__taint">
           <RailIcon name="lock" size={11} />
-          tainted_private
+          Private
         </span>
       </div>
 

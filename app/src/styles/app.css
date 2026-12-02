@@ -1065,6 +1065,14 @@ a:hover {
   user-select: none;
 }
 
+/* Shared bottom scrubber on Agent / WF (IDE uses dockview bottom panel). */
+.timeline-strip--shared {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 52px;
+  border-top: 1px solid color-mix(in srgb, var(--fg-faint) 40%, transparent);
+}
+
 .timeline-strip__labels {
   display: flex;
   justify-content: space-between;

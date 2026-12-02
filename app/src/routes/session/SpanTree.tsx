@@ -39,9 +39,9 @@ export function SpanTree({ spans, events }: { spans: SpanRow[]; events: SpanEven
     return (
       <div className="empty-state">
         <div>
-          <div className="empty-state__title">No spans for this session</div>
+          <div className="empty-state__title">No trace yet</div>
           <div className="muted">
-            Spans are append-only: a replayed session renders identically to a live one.
+            Run a turn to see the span waterfall — same view on live and replay.
           </div>
         </div>
       </div>

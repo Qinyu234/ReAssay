@@ -98,7 +98,13 @@ function SessionRowView({
         {session.branch_id.replace('br_harbor_', '')}
       </span>
       <span className="row__meta">
-        <span style={{ color: tone }}>{session.wait_state}</span>
+        <span style={{ color: tone }} title={session.wait_state}>
+          {session.wait_state === 'WaitingHuman'
+            ? 'Needs approval'
+            : session.wait_state === 'WaitingTool'
+              ? 'Running tool'
+              : session.wait_state}
+        </span>
         {session.first_hlc ? (
           <span className="dim">{formatClock(session.first_hlc.wall_ms)}</span>
         ) : null}

@@ -1,60 +1,91 @@
 /**
- * `/workflow` and `/experiment` — placeholder panels (`frontend.md` §3, §9).
+ * `/workflow` and `/experiment` — shell placeholders (`frontend.md` §3, §9).
  *
- * These routes exist so the disabled rail entries resolve to something honest
- * rather than a 404 or an empty shell. They state what is out of scope and why,
- * and they carry no controls, because a disabled feature with a toggle is a lie.
+ * Owner IA: L list · M view · R config · bottom time scrubber. Controls stay
+ * inert until the surface is in scope — a disabled feature with live toggles
+ * would train the wrong habit.
  */
 
 import { StatusBar } from '../shell/StatusBar';
+import { TimeScrubberBar } from '../shell/TimeScrubberBar';
 import { css } from '../theme/css';
 
-const COPY: Record<'workflow' | 'experiment', { title: string; what: string; why: string[] }> = {
+const COPY: Record<
+  'workflow' | 'experiment',
+  { title: string; left: string; center: string; right: string; what: string }
+> = {
   workflow: {
     title: 'Workflow',
-    what: 'Workflow authoring and state inspection are not part of frontend v1.',
-    why: [
-      'The Workflow concept owns its own state and its own compensation records (comp.restore_workflow_state).',
-      'No DDL surface for it is exposed on the UI port yet, and inventing one here would put a second truth beside tx_log.',
-      'When it lands it arrives as additional dockview panels, not as a sixth rail entry.',
-    ],
+    left: 'Workflows',
+    center: 'Graph / run view',
+    right: 'Node config',
+    what: 'Authoring and compensation are out of scope for v1 — shell only.',
   },
   experiment: {
     title: 'Experiment',
-    what: 'Experiment authoring and model_patch export are not part of frontend v1.',
-    why: [
-      'eh.diff already serves the diff half of an experiment report; the record shape is still moving.',
-      'A half-built experiment UI would train a habit the real one has to break.',
-    ],
+    left: 'Experiments',
+    center: 'Run view',
+    right: 'Params · knobs',
+    what: 'Experiment records and model_patch export are out of scope for v1 — shell only.',
   },
 };
 
 export function PlaceholderRoute({ kind }: { kind: 'workflow' | 'experiment' }) {
   const copy = COPY[kind];
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <div className="surface-3col">
       <div className="route-toolbar">
         <span className="codicon codicon-circle-slash" aria-hidden />
         {copy.title}
+        <span className="dim">·</span>
+        <span className="mono dim">{copy.what}</span>
         <span className="chip" style={{ marginLeft: 'auto' }}>
           disabled in v1
         </span>
       </div>
-      <div className="panel__body">
-        <div className="placeholder-panel">
-          <div className="placeholder-panel__title">{copy.title}</div>
-          <p className="placeholder-panel__lede">{copy.what}</p>
-          <ul className="placeholder-panel__list">
-            {copy.why.map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-          </ul>
-          <div className="placeholder-panel__hint mono" style={{ color: css.fgFaint }}>
-            out of scope: docs/frontend.md §9
+
+      <div className="surface-3col__body">
+        <aside className="surface-3col__left panel">
+          <div className="panel__head">{copy.left}</div>
+          <div className="panel__body">
+            <div className="muted" style={{ padding: 'var(--sp-12)' }}>
+              List of {copy.title.toLowerCase()}s lands here.
+            </div>
           </div>
-        </div>
+        </aside>
+        <main className="surface-3col__center panel">
+          <div className="panel__head">{copy.center}</div>
+          <div className="panel__body">
+            <div className="empty-state">
+              <div>
+                <div className="empty-state__title">{copy.title} view</div>
+                <div className="muted">{copy.what}</div>
+              </div>
+            </div>
+          </div>
+        </main>
+        <aside className="surface-3col__right panel">
+          <div className="panel__head">{copy.right}</div>
+          <div className="panel__body">
+            <div className="muted" style={{ padding: 'var(--sp-12)' }}>
+              Click a node to edit config icons, params, and experiment knobs.
+            </div>
+            <div
+              className="surface-3col__config-icons"
+              aria-hidden
+              style={{ color: css.fgFaint }}
+            >
+              <span className="codicon codicon-settings-gear" />
+              <span className="codicon codicon-symbol-numeric" />
+              <span className="codicon codicon-beaker" />
+              <span className="codicon codicon-pulse" />
+            </div>
+          </div>
+        </aside>
       </div>
-      <StatusBar detail={`${copy.title.toLowerCase()} · placeholder panel · no RPC surface`} />
+
+      <TimeScrubberBar label="Time" />
+      <StatusBar detail={`${copy.title.toLowerCase()} · placeholder · no RPC surface`} />
     </div>
   );
 }
