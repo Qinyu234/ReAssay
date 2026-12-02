@@ -6,27 +6,17 @@ import (
 	"sort"
 )
 
-// CatArgs is the fs_cat request after JSON decode (schema_and_contracts.md §3).
 type CatArgs struct {
-	// Path is the mount-relative path as the caller wrote it. Untrusted.
 	Path string `json:"path"`
-	// BaseSnapID is the caller's read snapshot. The Gate verifies it (the PDP
-	// checks snapshots.wp_id against grant.wp_scopes and branch reachability,
-	// schema_and_contracts.md §2.3); this layer only carries it to the Gate.
+
 	BaseSnapID string `json:"base_snap_id,omitempty"`
 }
 
-// CatResult is the fs_cat wire shape; the mapper base64-encodes Content.
 type CatResult struct {
 	Content   []byte `json:"-"`
 	Truncated bool   `json:"truncated"`
 }
 
-// Cat reads a file, capped at CatMaxBytes.
-//
-// invariant: gate precedes bytes. There is exactly one openRead call below and
-// nothing reads from its handle before it returns, so a failed CheckRead cannot
-// leak a byte.
 func (o *Ops) Cat(ctx context.Context, args CatArgs) (CatResult, error) {
 	f, name, err := o.openRead(ctx, args.Path)
 	if err != nil {
@@ -40,13 +30,10 @@ func (o *Ops) Cat(ctx context.Context, args CatArgs) (CatResult, error) {
 	return CatResult{Content: data, Truncated: truncated}, nil
 }
 
-// LsArgs is the fs_ls request.
 type LsArgs struct {
 	Path string `json:"path"`
 }
 
-// LsEntry is one directory entry. Name is the on-disk name; the canonical child
-// path is Dir + "/" + Name.
 type LsEntry struct {
 	Name  string `json:"name"`
 	IsDir bool   `json:"is_dir"`
@@ -54,18 +41,11 @@ type LsEntry struct {
 	Mode  uint32 `json:"mode"`
 }
 
-// LsResult carries the entries plus a truncation flag.
 type LsResult struct {
 	Entries   []LsEntry `json:"entries"`
 	Truncated bool      `json:"truncated"`
 }
 
-// Ls lists a directory.
-//
-// A listing is a ContentRead (filesystem.md §4 class 0), so CheckRead is called
-// once for the directory name before ReadDir. Child metadata comes from that same
-// ReadDir result: no per-child Gate call, because the listing reads no child
-// content and a per-child call would make gate cost proportional to directory size.
 func (o *Ops) Ls(ctx context.Context, args LsArgs) (LsResult, error) {
 	name, err := o.clean("ls", args.Path)
 	if err != nil {
@@ -81,9 +61,6 @@ func (o *Ops) Ls(ctx context.Context, args LsArgs) (LsResult, error) {
 	return buildLsResult(ents), nil
 }
 
-// classifyReadDir maps a ReadDir failure. A non-directory is distinguished first: on
-// Windows a directory-listing failure for a regular file can surface as a missing-file
-// error, so trusting isNotExist alone would report ErrPathNotFound for a file that exists.
 func classifyReadDir(name string, err error, root Root) error {
 	if fi, statErr := root.Stat(name); statErr == nil && !fi.IsDir() {
 		return wrapErrorf(CodeNotDir, err, "ls %q: not a directory", name).
@@ -96,9 +73,6 @@ func classifyReadDir(name string, err error, root Root) error {
 	return ioError("ls", name, err)
 }
 
-// buildLsResult converts entries to the wire shape, sorted by name for a
-// deterministic result, and drops a child that vanished between ReadDir and Info:
-// a listing is a snapshot of names, and a concurrent delete is not a caller error.
 func buildLsResult(ents []os.DirEntry) LsResult {
 	truncated := len(ents) > LsMaxEntries
 	if truncated {

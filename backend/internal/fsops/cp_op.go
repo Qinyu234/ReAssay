@@ -5,18 +5,16 @@ import (
 	"os"
 )
 
-// CpArgs is fs_cp.
 type CpArgs struct {
 	Src        string `json:"src"`
 	Dst        string `json:"dst"`
 	BaseSnapID string `json:"base_snap_id,omitempty"`
-	// Recursive maps to fs_cp -r (Tier 2).
+
 	Recursive bool `json:"recursive,omitempty"`
-	// Overwrite permits replacing an existing dst file.
+
 	Overwrite bool `json:"overwrite,omitempty"`
 }
 
-// CpResult reports the resolved destination and the compensation.
 type CpResult struct {
 	Src   string       `json:"src"`
 	Dst   string       `json:"dst"`
@@ -24,21 +22,6 @@ type CpResult struct {
 	Comp  Compensation `json:"-"`
 }
 
-// Cp copies a file or tree, cycle-checked top-down.
-//
-// # Exact inverse, by construction
-//
-// A copy is a creation, so its inverse is "this name stops existing": one
-// StepRemoveTree of the created name, preceded by a rebind when an existing file was
-// clobbered. Because the operator never merges (the target must be absent or a file
-// it is permitted to replace), that single removal is exact. It is also the reason no
-// library could be adopted: every candidate merges into directories or truncates in
-// place, destroying the "was it there before?" bit the record needs (item 20).
-//
-// # Cycles
-//
-// A symlink inside the source tree is recreated as a link, never followed, so links
-// cannot form a cycle. CpMaxDepth is the belt to Root's own component-walk braces.
 func (o *Ops) Cp(ctx context.Context, args CpArgs) (CpResult, error) {
 	req := pairRequest{
 		ctx:          ctx,
@@ -57,10 +40,7 @@ func (o *Ops) Cp(ctx context.Context, args CpArgs) (CpResult, error) {
 		return CpResult{}, newErrorf(CodeIsDir, "cp %q: is a directory (use recursive)", pair.src).
 			withDetail("path", pair.src)
 	}
-	// Both names were authorised inside resolvePair, before any pre-state read.
-	// The clobbered target's bytes are captured before the copy overwrites them, but the
-	// step is placed after the removal in the compensation list so that applying it in
-	// order restores the file rather than deleting it.
+
 	var clobberStep Step
 	hasClobber := false
 	if pair.clobber {
@@ -86,7 +66,6 @@ func (o *Ops) Cp(ctx context.Context, args CpArgs) (CpResult, error) {
 	}, nil
 }
 
-// copyAny dispatches on the source kind.
 func (o *Ops) copyAny(ctx context.Context, pair pathPair) (int64, error) {
 	if pair.srcIsDir {
 		return o.copyTree(ctx, pair.src, pair.target)
@@ -98,8 +77,6 @@ func (o *Ops) copyAny(ctx context.Context, pair pathPair) (int64, error) {
 	return o.copyOne(ctx, pair.src, pair.target, fi)
 }
 
-// copyOne copies one non-directory entry, preserving mode and, for a symlink, the
-// link target rather than its referent. The caller has already authorised both paths.
 func (o *Ops) copyOne(ctx context.Context, src, dst string, fi os.FileInfo) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, newError(CodeCanceled, "operation cancelled")
@@ -117,9 +94,6 @@ func (o *Ops) copyOne(ctx context.Context, src, dst string, fi os.FileInfo) (int
 	return int64(len(data)), nil
 }
 
-// copySymlink recreates a link. It removes the destination first because link
-// creation is not a replace on every platform, and the caller has already recorded
-// any clobbered file's bytes.
 func (o *Ops) copySymlink(src, dst string) error {
 	target, err := o.root.Readlink(src)
 	if err != nil {

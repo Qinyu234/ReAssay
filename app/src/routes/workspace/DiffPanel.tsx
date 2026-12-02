@@ -1,18 +1,3 @@
-/**
- * `DiffPanel` — GitHub diff grammar in our tokens (`frontend.md` §4.1,
- * `docs/ui_design.md` §4 "Diffs").
- *
- * Rendered from `eh.diff`'s git-shaped hunks: added/removed washes come from the
- * token module, hunk headers use the `inset` surface in mono 11px, line numbers
- * are `faint`, and there is **no syntax highlighting** — the spec is explicit
- * that highlighting inside a diff lies about context.
- *
- * Rendering is hand-rolled for unified/split control and because a diff of a
- * CodeMirror document is not what `@pierre/diffs` is aimed at here; the hunks
- * themselves are still the library-compatible shape, so swapping the renderer
- * is a local change.
- */
-
 import { useMemo, useState } from 'react';
 import type { ChangedPath, Hunk } from '../../gateway/types';
 import { useQuery } from '@tanstack/react-query';
@@ -360,7 +345,6 @@ function buildSplitRows(hunk: Hunk): SplitRow[] {
       i++;
       continue;
     }
-    // Collect a run of removals then a run of additions and pair them visually.
     const removed: string[] = [];
     while (i < hunk.lines.length && hunk.lines[i][0] === '-') {
       removed.push(hunk.lines[i].slice(1));

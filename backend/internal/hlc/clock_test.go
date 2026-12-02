@@ -6,14 +6,8 @@ import (
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// Shared helpers for the hlc tests
-// ---------------------------------------------------------------------------
-
-// ts is shorthand for building a Timestamp in table tests.
 func ts(wall int64, ctr uint32) Timestamp { return Timestamp{WallMs: wall, Counter: ctr} }
 
-// mustOpen opens a clock against a store and fails the test on error.
 func mustOpen(t *testing.T, store Store, opts ...Option) *Clock {
 	t.Helper()
 	c, err := Open(store, opts...)
@@ -23,7 +17,6 @@ func mustOpen(t *testing.T, store Store, opts ...Option) *Clock {
 	return c
 }
 
-// mustNow fails the test if Now returns an error.
 func mustNow(t *testing.T, c *Clock, wall int64) Timestamp {
 	t.Helper()
 	got, err := c.Now(wall)
@@ -33,7 +26,6 @@ func mustNow(t *testing.T, c *Clock, wall int64) Timestamp {
 	return got
 }
 
-// mustRecv fails the test if Recv returns an error.
 func mustRecv(t *testing.T, c *Clock, remote Timestamp, wall int64) Timestamp {
 	t.Helper()
 	got, err := c.Recv(remote, wall)
@@ -42,10 +34,6 @@ func mustRecv(t *testing.T, c *Clock, remote Timestamp, wall int64) Timestamp {
 	}
 	return got
 }
-
-// ---------------------------------------------------------------------------
-// Now: monotonicity, rollover, equal-wall ordering, regression
-// ---------------------------------------------------------------------------
 
 func TestNowMonotonic(t *testing.T) {
 	c := mustOpen(t, NewMemoryStore(Timestamp{}))
@@ -83,8 +71,7 @@ func TestNowResetsCounterWhenWallAdvances(t *testing.T) {
 }
 
 func TestNowEqualWallOrdering(t *testing.T) {
-	// Repeatedly observing the same millisecond must never produce the same
-	// timestamp twice.
+
 	c := mustOpen(t, NewMemoryStore(Timestamp{}))
 	seen := make(map[Timestamp]bool)
 	for i := 0; i < 100; i++ {
@@ -105,8 +92,7 @@ func TestNowCounterRollover(t *testing.T) {
 	if got != ts(1001, 0) {
 		t.Fatalf("rollover = %v, want 1001.0", got)
 	}
-	// The following call, still in the older millisecond, must move forward
-	// rather than rewind into the saturated counter.
+
 	if next := mustNow(t, c, 1000); !next.After(got) {
 		t.Fatalf("after rollover Now(1000) = %v did not advance past %v", next, got)
 	}
@@ -118,7 +104,7 @@ func TestNowSaturatesAtCeiling(t *testing.T) {
 	if got != ts(MaxWallMs, MaxCounter) {
 		t.Fatalf("got %v, want saturation at MaxWallMs.MaxCounter", got)
 	}
-	// Saturation must still be non-decreasing: never a panic, never a wrap.
+
 	if again := mustNow(t, c, 0); again != got {
 		t.Fatalf("saturated clock moved: %v -> %v", got, again)
 	}
@@ -141,7 +127,7 @@ func TestNowNeverRewindsOnClockStepBack(t *testing.T) {
 	if c.Regressions() != 1 {
 		t.Fatalf("Regressions = %d, want 1", c.Regressions())
 	}
-	// A second regression must also be counted.
+
 	mustNow(t, c, 1)
 	if c.Regressions() != 2 {
 		t.Fatalf("Regressions = %d, want 2", c.Regressions())
@@ -167,15 +153,11 @@ func TestNowReportsLastAndBound(t *testing.T) {
 	if c.Last() != got {
 		t.Fatalf("Last = %v, want %v", c.Last(), got)
 	}
-	// Without a lease the bound equals what was served.
+
 	if c.Bound() != got {
 		t.Fatalf("Bound = %v, want %v", c.Bound(), got)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Concurrency
-// ---------------------------------------------------------------------------
 
 func TestConcurrentNowIsUnique(t *testing.T) {
 	c := mustOpen(t, NewMemoryStore(Timestamp{}))
@@ -205,8 +187,6 @@ func TestConcurrentNowIsUnique(t *testing.T) {
 	}
 }
 
-// hammerClock performs per Now calls, recording each result in seen under mu. It
-// returns the first duplicate it observes.
 func hammerClock(c *Clock, per int, mu *sync.Mutex, seen map[Timestamp]bool) error {
 	for i := 0; i < per; i++ {
 		got, err := c.Now(7_000)

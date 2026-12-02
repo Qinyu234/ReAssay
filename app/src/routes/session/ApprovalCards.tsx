@@ -1,24 +1,3 @@
-/**
- * Approval cards (`frontend.md` §7; `docs/ui_design.md` §4 "Approval card").
- *
- * Anatomy, in the order the spec fixes it:
- *   - intent line (model prose, one sentence)
- *   - **the command in full, above the buttons, never truncated, soft-wrapped**
- *   - a thin countdown hairline under the command (Linear-style), not a number
- *     alone — expiry resolves to **deny**, and the hairline makes that visible
- *   - Deny and Allow as peers: identical height, padding and border. Only the
- *     card's tier colour carries the semantics.
- *
- * Three tiers (§7.2), each a different *shape*:
- *   tier 0 read  — no card at all; the caller never renders one
- *   tier 1 write — inline card, blue 1px left border, optional allow-for-turn
- *   tier 3 dest. — centered 480px modal, red 4px left border, typed mono echo,
- *                  no allow-for-turn, **never batched**
- *
- * The batch rule lives in `approvalRules.ts` so no card can re-derive it wrongly.
- * Countdowns read the injected clock (`state/clock.ts`), never `Date.now()`.
- */
-
 import { useState } from 'react';
 import type { Ticket } from '../../gateway/types';
 import { useGateway } from '../../state/gateway';
@@ -35,17 +14,14 @@ import {
 } from './approvalRules';
 import { displayOpIntent, displayToolName } from './toolDisplay';
 
-/** Seconds the hairline represents; matches the gateway's default timeout. */
 const COUNTDOWN_SECONDS = APPROVAL_TIMEOUT_MS / 1000;
 
-/** Visible characters of a digest or token in metadata rows. */
 const DIGEST_PREVIEW = 12;
 
 type DecisionState = 'idle' | 'approving' | 'rejecting';
 
 export interface ApprovalCardProps {
   tickets: Ticket[];
-  /** Checklist rendering. Destructive tickets never reach this component batched. */
   batch?: boolean;
   onResolved?: () => void;
 }
@@ -257,13 +233,6 @@ export function formatCountdown(seconds: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/**
- * The destructive dialog: a *different shape* on purpose, so a habitual Enter
- * cannot clear a taint boundary or delete a directory (§7.2, §7.3).
- *
- * Centered 480px modal · red 4px border · typed confirmation with a mono echo of
- * the expected token · no allow-for-turn · Enter is inert.
- */
 export function DestructiveApprovalDialog({
   ticket,
   onClose,

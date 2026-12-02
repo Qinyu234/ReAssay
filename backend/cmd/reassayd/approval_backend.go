@@ -11,7 +11,6 @@ import (
 
 const errConfirmationMismatch = "ErrConfirmationMismatch"
 
-// ListTickets implements approval.list.
 func (b *storeBackend) ListTickets(ctx context.Context, p gateway.ListTicketsParams) (gateway.ListTicketsResult, error) {
 	page, pageErr := gateway.ParsePage(p.Limit, p.Cursor)
 	if pageErr != nil {
@@ -51,7 +50,6 @@ func (b *storeBackend) ListTickets(ctx context.Context, p gateway.ListTicketsPar
 	return gateway.ListTicketsResult{Items: items, NextCursor: next, HasMore: hasMore}, nil
 }
 
-// Decide implements approval.decide (human plane).
 func (b *storeBackend) Decide(ctx context.Context, p gateway.DecideParams) (gateway.DecideResult, error) {
 	if p.TicketID == "" {
 		return gateway.DecideResult{}, gateway.NewError(gateway.ErrTicketNotFound, map[string]any{"ticket_id": p.TicketID})

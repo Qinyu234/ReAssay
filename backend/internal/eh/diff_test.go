@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// TestHunksExactOutput pins the unified-hunk shape against hand-computed values.
 func TestHunksExactOutput(t *testing.T) {
 	tests := []struct {
 		name string
@@ -50,8 +49,7 @@ func TestHunksExactOutput(t *testing.T) {
 			a:    nil,
 			b:    splitLines([]byte("x\ny\n")),
 			want: []Hunk{{
-				// A zero-length old range is printed as the line BEFORE the
-				// change: start 0.
+
 				OldStart: 0, OldLines: 0, NewStart: 1, NewLines: 2,
 				Lines: []string{"+x", "+y"},
 			}},
@@ -93,8 +91,6 @@ func assertHunkEqual(t *testing.T, i int, got, want Hunk) {
 	}
 }
 
-// TestHunksSeparateHunksWhenFarApart pins that distant changes do not merge,
-// which is the context-grouping rule.
 func TestHunksSeparateHunksWhenFarApart(t *testing.T) {
 	var a, b []string
 	for i := 0; i < 40; i++ {
@@ -114,13 +110,12 @@ func TestHunksSeparateHunksWhenFarApart(t *testing.T) {
 	if !containsLine(hunks[1].Lines, "-line35") || !containsLine(hunks[1].Lines, "+CHANGED-LATE") {
 		t.Fatalf("second hunk = %+v", hunks[1])
 	}
-	// The early hunk must start at line 1 (context clamped at the file start).
+
 	if hunks[0].OldStart != 1 {
 		t.Fatalf("first hunk old_start = %d, want 1", hunks[0].OldStart)
 	}
 }
 
-// TestHunksMergeWhenClose pins the inverse: nearby changes share a hunk.
 func TestHunksMergeWhenClose(t *testing.T) {
 	a := splitLines([]byte("a\nb\nc\nd\ne\n"))
 	b := splitLines([]byte("a\nB\nc\nD\ne\n"))
@@ -134,9 +129,6 @@ func TestHunksMergeWhenClose(t *testing.T) {
 	}
 }
 
-// TestHunksLineAccountingIsConsistent asserts the invariant that every hunk's
-// line counts equal the number of prefixed lines it contains — the property that
-// makes the hunk header trustworthy.
 func TestHunksLineAccountingIsConsistent(t *testing.T) {
 	a := splitLines([]byte("one\ntwo\nthree\nfour\nfive\nsix\n"))
 	b := splitLines([]byte("one\nTWO\nthree\nfour\nFIVE\nsix\nseven\n"))
@@ -162,10 +154,6 @@ func TestHunksLineAccountingIsConsistent(t *testing.T) {
 	}
 }
 
-// TestMyersDiffIsMinimalAgainstBruteForceLCS is the differential reference for
-// the edit script: the script length must equal
-// (len(a) - lcs) + (len(b) - lcs), with the LCS computed here by the textbook
-// quadratic DP that shares no code with the Myers implementation.
 func TestMyersDiffIsMinimalAgainstBruteForceLCS(t *testing.T) {
 	cases := [][2]string{
 		{"a\nb\nc\na\nb\nb\na\n", "c\nb\na\nb\na\nc\n"},
@@ -196,14 +184,14 @@ func TestMyersDiffIsMinimalAgainstBruteForceLCS(t *testing.T) {
 				edits++
 			}
 		}
-		// The script must replay both sides exactly.
+
 		if !equalStrings(replayA, a) {
 			t.Fatalf("a=%q: replay of old side = %q", a, replayA)
 		}
 		if !equalStrings(replayB, b) {
 			t.Fatalf("b=%q: replay of new side = %q", b, replayB)
 		}
-		// And it must be a shortest script.
+
 		lcs := bruteForceLCS(a, b)
 		want := (len(a) - lcs) + (len(b) - lcs)
 		if edits != want {
@@ -213,7 +201,6 @@ func TestMyersDiffIsMinimalAgainstBruteForceLCS(t *testing.T) {
 	}
 }
 
-// bruteForceLCS is the O(n*m) textbook longest-common-subsequence length.
 func bruteForceLCS(a, b []string) int {
 	dp := make([][]int, len(a)+1)
 	for i := range dp {
@@ -240,8 +227,6 @@ func containsLine(lines []string, want string) bool {
 	return false
 }
 
-// TestSplitLinesPreservesTrailingNewline pins the off-by-one that makes a diff
-// report a spurious change when a file gains or loses its final newline.
 func TestSplitLinesPreservesTrailingNewline(t *testing.T) {
 	withNL := splitLines([]byte("a\nb\n"))
 	withoutNL := splitLines([]byte("a\nb"))
@@ -259,7 +244,6 @@ func TestSplitLinesPreservesTrailingNewline(t *testing.T) {
 	}
 }
 
-// TestDiffReportsExactPathSetAndKinds pins the whole diff result.
 func TestDiffReportsExactPathSetAndKinds(t *testing.T) {
 	trees, blobs := newMemTreeStore(), newMemBlobs()
 	a := buildSnapshot(t, trees, blobs, map[string]string{
@@ -292,7 +276,7 @@ func TestDiffReportsExactPathSetAndKinds(t *testing.T) {
 			t.Fatalf("changed[%d] = %+v, want %s/%s", i, res.ChangedPaths[i], want[i].Kind, want[i].Path)
 		}
 	}
-	// The modified path must carry a hunk proving the content delta.
+
 	mod := res.ChangedPaths[2]
 	if len(mod.Hunks) != 1 {
 		t.Fatalf("modified path hunks = %d, want 1", len(mod.Hunks))
@@ -302,7 +286,6 @@ func TestDiffReportsExactPathSetAndKinds(t *testing.T) {
 	}
 }
 
-// TestDiffOmitsHunksAboveTheLazyThreshold pins api_contract.md's lazy rule.
 func TestDiffOmitsHunksAboveTheLazyThreshold(t *testing.T) {
 	trees, blobs := newMemTreeStore(), newMemBlobs()
 	oldFiles := make(map[string]string, HunkLazyThreshold+1)
@@ -328,7 +311,6 @@ func TestDiffOmitsHunksAboveTheLazyThreshold(t *testing.T) {
 		}
 	}
 
-	// Explicitly asking for them must override the lazy default.
 	res, err = Diff(trees, blobs, a, b, DiffOptions{IncludeHunks: true})
 	if err != nil {
 		t.Fatalf("Diff(IncludeHunks): %v", err)
@@ -365,8 +347,6 @@ func TestDiffAtExactlyTheThresholdIncludesHunks(t *testing.T) {
 	}
 }
 
-// TestDiffEmptyBetweenIdenticalSnapshots pins the empty case: no changed paths,
-// and an empty (non-nil) slice so the JSON shape is [] not null.
 func TestDiffEmptyBetweenIdenticalSnapshots(t *testing.T) {
 	trees, blobs := newMemTreeStore(), newMemBlobs()
 	files := map[string]string{"a": "1\n"}

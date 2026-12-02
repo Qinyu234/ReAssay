@@ -8,18 +8,6 @@ import (
 	"sort"
 )
 
-// Workspace read queries for workspace.list_roots (api_contract.md §1.1) and
-// meta.workspaces.list (§1.6).
-//
-// reassayd wiring:
-//
-//	ok, err := store.WorkspaceExists(ctx, eng, p.WPID)
-//	if !ok { return gateway error ErrUnknownWorkspace }
-//	rows, err := store.LoadWorkspaceRoots(ctx, eng, p.WPID)
-//	// map each WorkspaceRootRow -> gateway.Root
-//
-//	meta.workspaces.list → store.ListWorkspaces (workspace_meta.go; full DDL row)
-
 const (
 	sqlMetaRootsForWP = `SELECT r.mount_path, r.host_path, w.is_private, r.mount_mode
 	                     FROM meta_workspace_roots r
@@ -34,22 +22,18 @@ const (
 	sqlWorkspacePrivate = `SELECT is_private FROM meta_workspaces WHERE wp_id = ? LIMIT 1`
 )
 
-// WorkspaceRootRow is one mount in workspace.list_roots.
 type WorkspaceRootRow struct {
 	MountPath    string
 	HostPath     string
 	IsPrivate    int
 	Live         bool
-	CopyOfSnapID string // set only for workspace_copy_mounts rows
+	CopyOfSnapID string
 }
 
-// ErrWorkspaceLoad reports a workspace meta read failure.
 var ErrWorkspaceLoad = errors.New("store: workspace read")
 
-// ErrWorkspaceNotFound reports a missing meta_workspaces row when one is required.
 var ErrWorkspaceNotFound = errors.New("store: workspace not found")
 
-// WorkspaceExists reports whether wp_id is registered in meta_workspaces.
 func WorkspaceExists(ctx context.Context, q Querier, wpID string) (bool, error) {
 	if wpID == "" {
 		return false, fmt.Errorf("%w: wp_id is required", ErrWorkspaceLoad)
@@ -60,24 +44,20 @@ func WorkspaceExists(ctx context.Context, q Querier, wpID string) (bool, error) 
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
-		return false, fmt.Errorf("%w: lookup: %v", ErrWorkspaceLoad, err)
+		return false, fmt.Errorf("%w: lookup: %w", ErrWorkspaceLoad, err)
 	}
 	return true, nil
 }
 
-// LoadWorkspaceRoots merges meta_workspace_roots with workspace_copy_mounts for
-// wp_id, then sorts by mount_path. An existing workspace with no mounts returns
-// a non-nil empty slice.
 func LoadWorkspaceRoots(ctx context.Context, q Querier, wpID string) ([]WorkspaceRootRow, error) {
 	if wpID == "" {
 		return nil, fmt.Errorf("%w: wp_id is required", ErrWorkspaceLoad)
 	}
 	metaRows, err := q.Query(ctx, sqlMetaRootsForWP, wpID)
 	if err != nil {
-		return nil, fmt.Errorf("%w: meta_workspace_roots: %v", ErrWorkspaceLoad, err)
+		return nil, fmt.Errorf("%w: meta_workspace_roots: %w", ErrWorkspaceLoad, err)
 	}
 	defer metaRows.Close()
-
 	roots := make([]WorkspaceRootRow, 0, 4)
 	for metaRows.Next() {
 		var (
@@ -87,7 +67,7 @@ func LoadWorkspaceRoots(ctx context.Context, q Querier, wpID string) ([]Workspac
 			mode      string
 		)
 		if err := metaRows.Scan(&mountPath, &hostPath, &privacy, &mode); err != nil {
-			return nil, fmt.Errorf("%w: meta_workspace_roots scan: %v", ErrWorkspaceLoad, err)
+			return nil, fmt.Errorf("%w: meta_workspace_roots scan: %w", ErrWorkspaceLoad, err)
 		}
 		roots = append(roots, WorkspaceRootRow{
 			MountPath: mountPath,
@@ -97,27 +77,26 @@ func LoadWorkspaceRoots(ctx context.Context, q Querier, wpID string) ([]Workspac
 		})
 	}
 	if err := metaRows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: meta_workspace_roots iterate: %v", ErrWorkspaceLoad, err)
+		return nil, fmt.Errorf("%w: meta_workspace_roots iterate: %w", ErrWorkspaceLoad, err)
 	}
 
 	copyRows, err := q.Query(ctx, sqlCopyMountsForWP, wpID)
 	if err != nil {
-		return nil, fmt.Errorf("%w: workspace_copy_mounts: %v", ErrWorkspaceLoad, err)
+		return nil, fmt.Errorf("%w: workspace_copy_mounts: %w", ErrWorkspaceLoad, err)
 	}
 	defer copyRows.Close()
-
 	var copies []struct {
 		mount, snap string
 	}
 	for copyRows.Next() {
 		var mount, snap string
 		if err := copyRows.Scan(&mount, &snap); err != nil {
-			return nil, fmt.Errorf("%w: workspace_copy_mounts scan: %v", ErrWorkspaceLoad, err)
+			return nil, fmt.Errorf("%w: workspace_copy_mounts scan: %w", ErrWorkspaceLoad, err)
 		}
 		copies = append(copies, struct{ mount, snap string }{mount, snap})
 	}
 	if err := copyRows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: workspace_copy_mounts iterate: %v", ErrWorkspaceLoad, err)
+		return nil, fmt.Errorf("%w: workspace_copy_mounts iterate: %w", ErrWorkspaceLoad, err)
 	}
 	if len(copies) > 0 {
 		privacy, err := workspacePrivacy(ctx, q, wpID)
@@ -149,7 +128,7 @@ func workspacePrivacy(ctx context.Context, q Querier, wpID string) (int, error) 
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, fmt.Errorf("%w", ErrWorkspaceNotFound)
 		}
-		return 0, fmt.Errorf("%w: privacy: %v", ErrWorkspaceLoad, err)
+		return 0, fmt.Errorf("%w: privacy: %w", ErrWorkspaceLoad, err)
 	}
 	return privacy, nil
 }

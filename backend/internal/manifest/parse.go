@@ -5,17 +5,6 @@ import (
 	"strings"
 )
 
-// This file is the contract scanner: markdown in, method statements out. It only
-// recognises the shapes api_contract.md actually uses (fenced `ts` blocks with
-// `method(params) -> returns`, `Errors:` lines, `// Type = ...` definitions, and
-// the prose method groups of §1.6); anything else is ignored rather than guessed.
-//
-// invariant: a method statement is emitted only when it has a name, a balanced
-// parameter list and a non-empty return type. A half-parsed signature is a
-// contract defect and fails generation loudly instead of producing a partial
-// tool — a silently dropped method is a privilege-boundary bug, because the
-// gateway routes by this table.
-
 var (
 	headingRe    = regexp.MustCompile(`^###\s+(\d+\.\d+)\s+(.+)$`)
 	methodHeadRe = regexp.MustCompile(`^\s*([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*)\s*\(`)
@@ -32,17 +21,10 @@ const (
 	errorsPrefix = "Errors:"
 )
 
-// builtinDefs are the contract's ambient types. The port names Hlc without ever
-// giving it a shape; this definition is pinned from the DDL column pair it maps
-// onto (schema_and_contracts.md §1.2: every stamped row carries `hlc_wall_ms` +
-// `hlc_counter`) and is listed as a spec ambiguity in the package README so the
-// pin stays visible rather than buried in the scanner.
 var builtinDefs = map[string]string{
 	"Hlc": "{ wall_ms: number; counter: number }",
 }
 
-// section is one `### 1.x` grouping of the contract: the methods it declares and
-// the error set that applies to them.
 type section struct {
 	num        string
 	title      string
@@ -50,17 +32,13 @@ type section struct {
 	statements []statement
 }
 
-// statement is one method signature: the wire name, the raw parameter-object
-// text, and the raw return-type text.
 type statement struct {
 	method  string
 	params  string
 	returns string
 }
 
-// parseSections splits the contract into sections and collects each section's
-// method statements, in declaration order.
-func parseSections(doc string) ([]section, error) {
+func parseSections(doc string) []section {
 	var (
 		out     []section
 		current *section
@@ -103,11 +81,9 @@ func parseSections(doc string) ([]section, error) {
 		current.statements = append(current.statements, proseStatements(body.String())...)
 		out = append(out, *current)
 	}
-	return out, nil
+	return out
 }
 
-// proseStatements extracts method groups the contract declares in prose rather
-// than in a ts block (§1.6 spells out meta.* as `meta.x.list/create`).
 func proseStatements(body string) []statement {
 	var out []statement
 	for _, span := range backtickSpans(body) {
@@ -122,7 +98,6 @@ func proseStatements(body string) []statement {
 	return out
 }
 
-// cleanTitle trims a heading to its short section label.
 func cleanTitle(raw string) string {
 	t := strings.ReplaceAll(strings.TrimSpace(raw), "`", "")
 	if i := strings.Index(t, " ("); i > 0 {
@@ -131,11 +106,6 @@ func cleanTitle(raw string) string {
 	return strings.TrimSpace(t)
 }
 
-// splitStatements cuts a ts block into `method(params) -> returns` statements.
-//
-// A statement ends at a newline outside strings, comments and bracket nesting,
-// and only once the return type is present: the contract puts the return type on
-// the lines after the arrow, so an empty tail must not end the statement.
 func splitStatements(code string) []statement {
 	var (
 		out   []statement
@@ -180,8 +150,6 @@ func splitStatements(code string) []statement {
 	return out
 }
 
-// appendStatement parses one candidate statement and appends it when complete.
-// It reports whether the candidate was consumed, which advances the scanner.
 func appendStatement(out *[]statement, raw string) bool {
 	text := stripComments(raw)
 	m := methodHeadRe.FindStringSubmatchIndex(text)
@@ -213,10 +181,6 @@ func appendStatement(out *[]statement, raw string) bool {
 	return true
 }
 
-// extractTypeDefs collects `// Name = <type>` declarations, joining continuation
-// lines whose braces are still open (the contract wraps TxLogRow and
-// ContextEvent that way) and allowing a definition to start mid-line, as
-// `... b: SnapRef }) -> // SnapRef = { snap_id } | { hlc: Hlc }` does.
 func extractTypeDefs(doc string) map[string]string {
 	out := map[string]string{}
 	lines := strings.Split(doc, "\n")

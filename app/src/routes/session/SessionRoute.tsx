@@ -1,18 +1,3 @@
-/**
- * Page 2 — Session route (`frontend.md` §3, §4.2; phases F3, F4, F5).
- *
- * Owns `sessionId` + `followLive`. Everything else is a projection:
- * `context.read` for the transcript, `trace.query` for spans, `approval.list` for
- * the gate.
- *
- * Streaming wiring is the hold / compare / flag protocol, split across three
- * places on purpose:
- *  - the **notification bridge** holds the buffer on `context.event_appended`;
- *  - **this route** reconciles a freshly-read committed event against the held
- *    buffer (the only place that knows both the refetched event and the store);
- *  - **MentalFlowList** renders `committing…` and gap markers.
- */
-
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -68,26 +53,17 @@ export function SessionRoute() {
     if (session.data?.branch_id && cursor.branch_id !== session.data.branch_id) {
       cursor.setBranch(session.data.branch_id);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.data?.branch_id]);
 
   const spans = trace.data?.items ?? [];
   const spanEvents = trace.data?.events ?? [];
   const contextEvents = events.data?.items ?? [];
 
-  /**
-   * Phase 2 + 3. A committed event is authoritative for which blocks exist; the
-   * store compares it to what we streamed and raises gap markers for anything it
-   * cannot attribute. Idempotent, so repeated renders are harmless.
-   */
   const contextId = session.data?.active_context_id ?? '';
   const reconcile = useCallback(
     (turnIdValue: string, event: ContextEvent) => {
       if (!contextId) return;
       const stream = useStreamStore.getState();
-      // Only reconcile turns we actually streamed; a turn that was never held has
-      // nothing to compare and must not be marked `committed` (that would make a
-      // later legitimate delta look like a gap).
       if (stream.phaseOf(contextId, turnIdValue) === 'streaming') return;
       stream.reconcile({
         context_id: contextId,

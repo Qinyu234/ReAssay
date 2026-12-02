@@ -1,11 +1,3 @@
-/**
- * SessionBand + ApprovalMark geometry (`frontend.md` §6.1).
- *
- * SessionBand = sessions row as turn spans from top-level `trace_span_starts`
- * (parent-less spans). ApprovalMark = `trace_span_events` named
- * `state.waiting_human` on the owning lane. Pure layout so the canvas stays thin.
- */
-
 import type { SessionRow, SpanEventRow, SpanRow } from '../../gateway/types';
 import { LANE_BAND, LANE_GAP, type TimeTreeGraph } from './layout';
 

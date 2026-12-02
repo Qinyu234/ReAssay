@@ -10,13 +10,10 @@ import (
 	"time"
 )
 
-// ErrTicketLoad reports exec_tickets query failures.
 var ErrTicketLoad = errors.New("store: load ticket")
 
-// ErrTicketNotFound reports a missing exec_tickets row.
 var ErrTicketNotFound = errors.New("store: ticket not found")
 
-// TicketRow is one exec_tickets row joined for approval.list.
 type TicketRow struct {
 	TicketID       string
 	SessionID      string
@@ -28,15 +25,13 @@ type TicketRow struct {
 	WpScopesJSON   string
 }
 
-// TicketListFilter lists tickets keyset-paginated on ticket_id.
 type TicketListFilter struct {
-	Status  string // "pending", "decided", or ""
+	Status  string
 	AfterID string
 	Limit   int
 	NowMs   int64
 }
 
-// ListExecTickets returns tickets in ticket_id order.
 func ListExecTickets(ctx context.Context, q Querier, f TicketListFilter) ([]TicketRow, error) {
 	if f.NowMs == 0 {
 		f.NowMs = time.Now().UnixMilli()
@@ -74,7 +69,7 @@ WHERE 1=1`
 
 	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("%w: query: %v", ErrTicketLoad, err)
+		return nil, fmt.Errorf("%w: query: %w", ErrTicketLoad, err)
 	}
 	defer rows.Close()
 	var out []TicketRow
@@ -84,12 +79,12 @@ WHERE 1=1`
 			&r.TicketID, &r.SessionID, &r.Op, &r.ArgsSha256,
 			&r.ExpiresAtMs, &r.Consumed, &r.TaintedPrivate, &r.WpScopesJSON,
 		); err != nil {
-			return nil, fmt.Errorf("%w: scan: %v", ErrTicketLoad, err)
+			return nil, fmt.Errorf("%w: scan: %w", ErrTicketLoad, err)
 		}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: iterate: %v", ErrTicketLoad, err)
+		return nil, fmt.Errorf("%w: iterate: %w", ErrTicketLoad, err)
 	}
 	if out == nil {
 		return []TicketRow{}, nil
@@ -97,7 +92,6 @@ WHERE 1=1`
 	return out, nil
 }
 
-// TicketDecisionRow is the state needed for approval.decide.
 type TicketDecisionRow struct {
 	TicketID       string
 	SessionID      string
@@ -107,7 +101,6 @@ type TicketDecisionRow struct {
 	TaintedPrivate int
 }
 
-// LoadTicketDecision loads ticket + session taint for human decide.
 func LoadTicketDecision(ctx context.Context, q Querier, ticketID string) (TicketDecisionRow, error) {
 	const query = `
 SELECT t.ticket_id, tt.session_id, t.op, t.expires_at_ms, t.consumed, s.tainted_private
@@ -126,16 +119,15 @@ WHERE t.ticket_id = ?`
 		if errors.Is(err, sql.ErrNoRows) {
 			return TicketDecisionRow{}, fmt.Errorf("%w: %q", ErrTicketNotFound, ticketID)
 		}
-		return TicketDecisionRow{}, fmt.Errorf("%w: query: %v", ErrTicketLoad, err)
+		return TicketDecisionRow{}, fmt.Errorf("%w: query: %w", ErrTicketLoad, err)
 	}
 	return r, nil
 }
 
-// MarkTicketConsumed sets consumed = 1 for approval.decide.
 func MarkTicketConsumed(ctx context.Context, eng Engine, ticketID string) error {
 	res, err := eng.Exec(ctx, `UPDATE exec_tickets SET consumed = 1 WHERE ticket_id = ? AND consumed = 0`, ticketID)
 	if err != nil {
-		return fmt.Errorf("%w: update: %v", ErrTicketLoad, err)
+		return fmt.Errorf("%w: update: %w", ErrTicketLoad, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
@@ -147,7 +139,6 @@ func MarkTicketConsumed(ctx context.Context, eng Engine, ticketID string) error 
 	return nil
 }
 
-// OpTier maps canonical operator names to approval tier (api_contract.md §1.4).
 func OpTier(op string) int {
 	op = strings.TrimSpace(op)
 	switch {
@@ -163,7 +154,7 @@ func OpTier(op string) int {
 	case strings.HasPrefix(op, "context."):
 		return 2
 	default:
-		// Reads and unknown ops default conservative.
+
 		if strings.HasSuffix(op, "_r") || strings.Contains(op, "cat") || strings.Contains(op, "grep") {
 			return 0
 		}
@@ -171,7 +162,6 @@ func OpTier(op string) int {
 	}
 }
 
-// ArgsSha256Hex encodes ticket args hash for the wire.
 func ArgsSha256Hex(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -179,7 +169,6 @@ func ArgsSha256Hex(b []byte) string {
 	return hex.EncodeToString(b)
 }
 
-// GrantClass infers grant class from allowed ops JSON array.
 func GrantClass(allowedOpsJSON string) int {
 	ops, err := JSONStringSlice(allowedOpsJSON)
 	if err != nil || len(ops) == 0 {

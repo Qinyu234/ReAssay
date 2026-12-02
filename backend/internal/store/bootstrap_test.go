@@ -8,7 +8,7 @@ import (
 )
 
 func TestResolveSchemaDocFromRepoRoot(t *testing.T) {
-	// ddl_test.go uses ../../../docs from internal/store — repo root is three levels up.
+
 	here, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

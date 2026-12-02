@@ -1,14 +1,3 @@
-/**
- * Page 1 — Workspace route (`frontend.md` §3, §4.1; build phase F1 + F2).
- *
- * Owns exactly: `{cursor, selectedPath, mode, scrub position, density}`. Every
- * value rendered by the panels below is a derived query at `snap_id`.
- *
- * URL contract: `/w/files?at=<snap_id|hlc>&path=<mount/relative>`. `?at=` is a
- * shareable address (§0), and an HLC pin is shown as such in the status bar even
- * though the resolved pin is a snapshot id.
- */
-
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -61,7 +50,6 @@ export function WorkspaceRoute() {
   const { fileMode, setFileMode } = useViewStore();
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
 
-  // ---- boot: resolve the default cursor once -------------------------------
   const boot = useQuery({
     queryKey: ['default-context'],
     queryFn: () => gateway.defaultContext(),
@@ -72,7 +60,6 @@ export function WorkspaceRoute() {
     if (!boot.data) return;
     const at = params.get('at');
     if (at) {
-      // `?at=` may be a snapshot id or an HLC pair (`<hex>.<hex>`).
       if (at.includes('.')) {
         const [wallHex, counterHex] = at.split('.');
         const hlc = { wall_ms: parseInt(wallHex, 16), counter: parseInt(counterHex, 16) };
@@ -88,18 +75,14 @@ export function WorkspaceRoute() {
       cursor.setWp(boot.data.wp_id);
       cursor.follow(boot.data.branch_id, boot.data.snap_id, boot.data.hlc);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boot.data, params]);
 
-  // ---- head pointer: the only mutable read --------------------------------
   const head = useBranchHead(cursor.branch_id || undefined);
   useEffect(() => {
     if (!head.data) return;
     cursor.advanceHead(head.data.branch_id, head.data.head_snap_id, head.data.hlc);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [head.data]);
 
-  // ---- lane window: one query shared by SCM + timeline --------------------
   const lane = useLaneHistory(cursor.branch_id || undefined, 200);
   const laneRows: TxLogRow[] = lane.data?.items ?? [];
 
@@ -110,7 +93,6 @@ export function WorkspaceRoute() {
     return Number.isFinite(n) ? n : null;
   }, [params]);
 
-  // Resolve the scrub position to a snapshot pair (base → compare).
   const snapForTx = useCallback(
     (txSeq: number): string | null => laneRows.find((r) => r.tx_seq === txSeq)?.new_snap_id ?? null,
     [laneRows],
@@ -123,7 +105,6 @@ export function WorkspaceRoute() {
 
   const baseSnapId = useMemo(() => {
     if (laneRows.length === 0) return null;
-    // Base = the parent of the compare commit: its `base_snap_id`.
     const compareRow = laneRows.find((r) => r.new_snap_id === compareSnapId);
     if (compareRow && compareRow.base_snap_id !== compareRow.new_snap_id) {
       return compareRow.base_snap_id;
@@ -133,7 +114,6 @@ export function WorkspaceRoute() {
     return laneRows[0].base_snap_id;
   }, [laneRows, compareSnapId]);
 
-  // ---- URL pin write-through ---------------------------------------------
   const setScrubTxSeq = useCallback(
     (txSeq: number | null) => {
       const next = new URLSearchParams(params);
@@ -160,7 +140,6 @@ export function WorkspaceRoute() {
       }
       setParams(next, { replace: true });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [params, setParams, snapForTx, laneRows, head.data],
   );
 
@@ -202,10 +181,6 @@ export function WorkspaceRoute() {
     snapForTx,
   };
 
-  /**
-   * The status-bar detail must agree with the lock icon. `?at=` pins the cursor
-   * even when no scrub position is set, so "following" would be a lie there.
-   */
   const pinnedLabel =
     scrubTxSeq !== null
       ? `pinned at tx #${scrubTxSeq} · ${formatHlc(cursor.hlc)}`

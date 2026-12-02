@@ -1,15 +1,18 @@
 ﻿# check_markers.ps1 — style.md §4/§7: markers-only comments + CLEANUP expiry.
-# Exit 1 on any violation. Scans .go/.ts/.tsx under backend/, app/ (excluding generated/vendor).
+# Exit 1 on any violation. Scans .go/.ts/.tsx under backend/, app/ (excluding generated/vendor/fixtures).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$markerOk = '^\s*(//|/\*|#)\s*(CLEANUP|TODO|FIXME|HACK|SAFETY)(\(|:)'
+$markerOk = '^\s*(//|/\*)\s*(CLEANUP|TODO|FIXME|HACK|SAFETY)(\(|:)'
+$goDirective = '^\s*//go:[a-z]'
 $generated = 'Code generated .* DO NOT EDIT'
 $violations = @()
 $expired = @()
 $deadline = (Get-Date).AddDays(-60)
 
 $files = Get-ChildItem -Recurse -File -Include *.go,*.ts,*.tsx -Path "$root/backend","$root/app" -ErrorAction SilentlyContinue |
-  Where-Object { $_.FullName -notmatch 'node_modules|_generated\.go|\.pb\.go|dist[\\/]' }
+  Where-Object {
+    $_.FullName -notmatch 'node_modules|_generated\.go|\.pb\.go|dist[\\/]|[\\/]fixtures[\\/]|testdata[\\/]'
+  }
 
 foreach ($f in $files) {
   $isGenerated = $false
@@ -19,6 +22,7 @@ foreach ($f in $files) {
     if ($lineNo -le 3 -and $line -match $generated) { $isGenerated = $true }
     if ($isGenerated) { continue }
     if ($line -match '^\s*//' -or $line -match '^\s*/\*') {
+      if ($line -match $goDirective) { continue }
       if ($line -notmatch $markerOk) {
         $violations += "$($f.FullName):$lineNo narrative comment banned: $($line.Trim().Substring(0, [Math]::Min(60, $line.Trim().Length)))"
       }

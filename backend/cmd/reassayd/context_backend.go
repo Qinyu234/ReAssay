@@ -14,7 +14,6 @@ import (
 const errSeqBlocked = "ErrSeqBlocked"
 const errProviderNotConfigured = "ErrProviderNotConfigured"
 
-// Read implements context.read.
 func (b *storeBackend) Read(ctx context.Context, p gateway.ReadParams) (gateway.ReadResult, error) {
 	page, pageErr := gateway.ParsePage(p.Limit, p.Cursor)
 	if pageErr != nil {
@@ -68,7 +67,6 @@ func (b *storeBackend) Read(ctx context.Context, p gateway.ReadParams) (gateway.
 	}, nil
 }
 
-// Grep implements context.grep (RE2 via Go regexp).
 func (b *storeBackend) Grep(ctx context.Context, p gateway.GrepParams) (gateway.GrepResult, error) {
 	meta, err := store.GetContextStream(ctx, b.sql, p.ContextID)
 	if err != nil {
@@ -112,7 +110,6 @@ func (b *storeBackend) Grep(ctx context.Context, p gateway.GrepParams) (gateway.
 	return gateway.GrepResult{Matches: matches}, nil
 }
 
-// Append implements context.append (minimal SQLite append).
 func (b *storeBackend) Append(ctx context.Context, p gateway.AppendParams) (gateway.AppendResult, error) {
 	if p.ContextID == "" || p.Text == "" {
 		return gateway.AppendResult{}, gateway.NewError(gateway.ErrInvalidParams, nil)
@@ -140,8 +137,6 @@ func (b *storeBackend) Append(ctx context.Context, p gateway.AppendParams) (gate
 	return gateway.AppendResult{Seq: seq}, nil
 }
 
-// Send stubs provider dispatch; append path remains real. Returns a clear error
-// when no LLM adapter is wired (api_contract.md §1.3 does not name this code yet).
 func (b *storeBackend) Send(ctx context.Context, p gateway.SendParams) (gateway.SendResult, error) {
 	meta, err := store.GetContextStream(ctx, b.sql, p.ContextID)
 	if err != nil {
@@ -190,7 +185,7 @@ func contextEventToGateway(r store.ContextEventRow) gateway.ContextEvent {
 func parseCanonicalBlocks(raw string) ([]gateway.ContentBlock, error) {
 	var wire []gateway.ContentBlock
 	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
-		// Tolerate {kind,text} objects as single-element arrays.
+
 		var one gateway.ContentBlock
 		if err2 := json.Unmarshal([]byte(raw), &one); err2 == nil {
 			return []gateway.ContentBlock{one}, nil

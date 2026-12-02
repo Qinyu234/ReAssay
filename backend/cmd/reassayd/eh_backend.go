@@ -13,7 +13,6 @@ import (
 	"github.com/reassay/reassay/internal/store"
 )
 
-// Diff implements eh.diff from store CAS loaders.
 func (b *storeBackend) Diff(ctx context.Context, p gateway.DiffParams) (gateway.DiffResult, error) {
 	wpID, err := b.diffWorkspace(ctx, p.Object)
 	if err != nil {
@@ -65,7 +64,6 @@ func (b *storeBackend) Diff(ctx context.Context, p gateway.DiffParams) (gateway.
 	return gateway.DiffResult{ChangedPaths: ehChangedToGateway(changed)}, nil
 }
 
-// Reconstruct implements eh.reconstruct from store CAS loaders.
 func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructParams) (gateway.ReconstructResult, error) {
 	if p.SnapID == "" {
 		return gateway.ReconstructResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, map[string]any{"snap_id": ""})
@@ -93,7 +91,7 @@ func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructPar
 		out.Tree = raw
 		return out, nil
 	}
-	// Directory path: list that directory; file path: return bytes.
+
 	entries, err := eh.ReconstructTree(loader, row.RootTree, path)
 	if err == nil {
 		raw, err := json.Marshal(buildTreeWire(row.SnapID, path, entries))
@@ -154,9 +152,7 @@ func (b *storeBackend) diffWorkspace(ctx context.Context, obj gateway.DiffObject
 		}
 		return row.WpID, nil
 	case "path":
-		// Path-scoped diff: workspace is inferred from the resolved snap pair
-		// after SnapRefs resolve. For Phase-1, require a workspace ref prefix:
-		// object.ref is "wp_id:relative/prefix" when no branch context is wired.
+
 		wpID, prefix, ok := strings.Cut(obj.Ref, ":")
 		if !ok || wpID == "" {
 			// TODO: infer wp_id from session grant when Authorizer ships.

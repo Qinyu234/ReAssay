@@ -1,11 +1,3 @@
-/**
- * Activity bar — VS Code workbench shape, Zed restraint (`frontend.md` §3).
- *
- * Five primary entries + disabled Workflow/Experiment (out of scope). Glyphs
- * are Wuselfaktor abstract map shapes (`RailIcons`), not codicons. Bottom:
- * theme (日月) · settings · palette — familiar IDE chrome corner.
- */
-
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useApprovals } from '../state/queries';

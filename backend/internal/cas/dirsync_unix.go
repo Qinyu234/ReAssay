@@ -7,12 +7,7 @@ import (
 	"os"
 )
 
-// syncDir fsyncs a directory so a rename inside it is durable across power
-// loss.
-//
-// SAFETY: on POSIX the rename itself is atomic but not durable until the
-// containing directory is flushed; skipping this would allow a committed
-// snapshot to reference a blob whose name vanished in a crash.
+// SAFETY: POSIX rename needs parent-dir fsync or a crash can drop the blob name.
 func syncDir(dir string) error {
 	f, err := os.Open(dir)
 	if err != nil {

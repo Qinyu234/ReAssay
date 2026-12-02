@@ -1,17 +1,3 @@
-/**
- * Time Tree layout (`docs/frontend.md` §6.2).
- *
- * **X = real time** from `hlc_wall_ms` (`hlc_counter` breaks ties), never
- * `tx_seq`: gaps from other workspaces would compress lanes and misrepresent
- * concurrency. **Y = lanes**, one band per `branch_id`, ordered so a fork always
- * sits below its parent.
- *
- * dagre does crossing minimization on the y axis only, with x pinned by time.
- * The layout is a pure `(graph) -> positions` function, so it can move to a Web
- * Worker without touching the canvas (the hook below already runs it in a
- * `useMemo`, which is the seam).
- */
-
 import dagre from 'dagre';
 import type { BranchRow, TxLogRow } from '../../gateway/types';
 import { tokens } from '../../theme/tokens';
@@ -25,7 +11,6 @@ export interface TreeNode {
   x: number;
   y: number;
   is_head: boolean;
-  /** `null` for reversible rows; the hard-fill cap is derived from this. */
   descriptor: { kind?: string; note?: string } | null;
 }
 
@@ -53,7 +38,6 @@ export interface TimeTreeGraph {
   forks: ForkGateNode[];
   edges: Edge[];
   lanes: LaneInfo[];
-  /** HLC domain actually materialised, for the minimap + ghost hatching. */
   domain: { from: number; to: number };
 }
 
@@ -68,38 +52,22 @@ export interface LaneInfo {
   has_irreversible: boolean;
 }
 
-/** Geometry from the design language (§4 Global Time Tree). */
 export const LANE_BAND = tokens.tree.laneBand;
 export const NODE_GLYPH = tokens.tree.nodeGlyph;
 export const LANE_GAP = 28;
 export const TIME_PAD_MS = 60_000;
 
-/** Space reserved left of the HLC domain for lane bands and their labels. */
 export const LANE_GUTTER_PX = 160;
 
-/**
- * Target canvas width for the whole HLC domain.
- *
- * X is real time (§6.2), so the horizontal scale cannot be a fixed px/ms: a
- * 40-minute history and a 40-day history would render 1000× apart and one of them
- * would be unreadable. Instead the domain is mapped onto this budget, which keeps
- * the default `fitView` near zoom 1 and leaves zoom for the reader to choose.
- */
 export const CANVAS_WIDTH_PX = 1500;
 
-/** Pixels per millisecond for a given domain, clamped so tiny spans stay sane. */
 export function pxPerMsFor(fromMs: number, toMs: number): number {
   const span = Math.max(1, toMs - fromMs);
   return CANVAS_WIDTH_PX / span;
 }
 
-/** A ribbon bucket fills most of its own minute, leaving a hairline gap between. */
 export const RIBBON_BUCKET_FILL = 0.75;
 
-/**
- * Lane order: roots first, then children ordered by the HLC of their fork point
- * so a fork is always drawn below its parent lane.
- */
 export function orderLanes(branches: BranchRow[], rows: TxLogRow[]): BranchRow[] {
   const byId = new Map(branches.map((b) => [b.branch_id, b]));
   const forkX = new Map<string, number>();
@@ -117,7 +85,6 @@ export function orderLanes(branches: BranchRow[], rows: TxLogRow[]): BranchRow[]
     .filter((b) => b.parent_branch_id)
     .sort((a, b) => (forkX.get(a.branch_id) ?? 0) - (forkX.get(b.branch_id) ?? 0));
 
-  // Depth-first so a fork is directly beneath its parent's lane.
   const ordered: BranchRow[] = [];
   const visit = (branch: BranchRow) => {
     ordered.push(branch);
@@ -159,7 +126,6 @@ export function buildTimeTree(branches: BranchRow[], rows: TxLogRow[]): TimeTree
   const to = maxHlc + TIME_PAD_MS;
   const pxPerMs = pxPerMsFor(from, to);
 
-  // dagre runs for crossing minimisation on y; x is overwritten by time below.
   const g = new dagre.graphlib.Graph();
   g.setGraph({ rankdir: 'LR', nodesep: 8, ranksep: 40, marginx: 0, marginy: 0 });
   g.setDefaultEdgeLabel(() => ({}));
@@ -198,7 +164,6 @@ export function buildTimeTree(branches: BranchRow[], rows: TxLogRow[]): TimeTree
     };
   });
 
-  // Chain edges: base snapshot -> new snapshot within the same lane.
   const edges: Edge[] = [];
   const byBranch = new Map<string, TreeNode[]>();
   for (const node of nodes) {
@@ -219,7 +184,6 @@ export function buildTimeTree(branches: BranchRow[], rows: TxLogRow[]): TimeTree
     }
   }
 
-  // Fork gates + dashed fork edges from the fork snapshot to the child's first node.
   const forks: ForkGateNode[] = [];
   for (const branch of ordered) {
     if (!branch.parent_branch_id || !branch.fork_snap_id) continue;
@@ -277,10 +241,6 @@ export function buildTimeTree(branches: BranchRow[], rows: TxLogRow[]): TimeTree
   return { nodes, forks, edges, lanes, domain: { from, to } };
 }
 
-/**
- * Density ribbon buckets (§6.2): below 0.35 zoom each lane-minute becomes a 4px
- * bar whose opacity is proportional to the tx count in that bucket.
- */
 export interface RibbonBucket {
   lane: number;
   from_ms: number;
@@ -311,7 +271,6 @@ export function buildDensityRibbon(graph: TimeTreeGraph, bucketMs = 60_000): Rib
   return [...buckets.values()].sort((a, b) => a.from_ms - b.from_ms || a.lane - b.lane);
 }
 
-/** Shared-ancestor walk for A/B selection (§6.4). */
 export function sharedAncestorPath(
   rows: TxLogRow[],
   aSnap: string | null,

@@ -1,15 +1,3 @@
-/**
- * Page 3 — Global Time Tree (`frontend.md` §6; phases F7 + F8).
- *
- * `@xyflow/react` renders the plane and `dagre` computes positions
- * (`layout.ts`). X is real time from `hlc_wall_ms`, never `tx_seq`; Y is lanes.
- * Nodes are custom glyphs (`TreeNodes.tsx`), never cards.
- *
- * Interaction: click = inspect, shift-click = set B (shared ancestor traced in
- * accent), `F` = fork, `R` = rollback (head lane only), zoom < 0.35 swaps glyphs
- * for the per-lane-minute density ribbon.
- */
-
 import { MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Node } from '@xyflow/react';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -36,7 +24,6 @@ import {
   type TimeTreeGraph,
 } from './layout';
 
-/** Below this zoom, individual glyphs become the density ribbon (§6.2). */
 const ZOOM_RIBBON_THRESHOLD = 0.35;
 
 export function TimeTreeRoute() {
@@ -64,7 +51,6 @@ function TimeTreeInner() {
   const [irreversibleOnly, setIrreversibleOnly] = useState(false);
   const [sessionBandsOn, setSessionBandsOn] = useState(false);
 
-  // Windowed fetch: one page of the workspace's `tx_log`, ordered by HLC.
   const windowQuery = useQuery({
     queryKey: ['tree-window', wpId],
     queryFn: () => gateway['eh.query']({ wp_id: wpId, scope: 'workspace', limit: 200 }),

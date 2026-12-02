@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// TestTeePreStateMatrix covers every legal TeeFlags combination against every relevant
-// pre-state. The matrix is the contract: each cell asserts the exact resulting content, so a
-// mutant that swaps append for overwrite or inverts a must_ flag dies here.
 func TestTeePreStateMatrix(t *testing.T) {
 	type cell struct {
 		name      string
@@ -32,7 +29,7 @@ func TestTeePreStateMatrix(t *testing.T) {
 		{name: "must_create on missing", preExists: false, flags: TeeFlags{MustCreate: true}, data: "x", want: "x", created: true},
 		{name: "must_exist on missing", preExists: false, flags: TeeFlags{MustExist: true}, data: "x", wantCode: CodeNotFound},
 		{name: "must_exist on existing", preExists: true, pre: "old", flags: TeeFlags{MustExist: true}, data: "x", want: "x"},
-		// Contradictory flag pairs, refused before any effect.
+
 		{name: "must_create and must_exist", preExists: false, flags: TeeFlags{MustCreate: true, MustExist: true}, wantCode: CodeInvalidArg},
 		{name: "must_create and append", preExists: false, flags: TeeFlags{MustCreate: true, Append: true}, wantCode: CodeInvalidArg},
 		{name: "must_create and truncate", preExists: false, flags: TeeFlags{MustCreate: true, Truncate: true}, wantCode: CodeInvalidArg},
@@ -73,7 +70,6 @@ func TestTeePreStateMatrix(t *testing.T) {
 	}
 }
 
-// TestTeeRefusesDirectoryTarget proves a directory is refused with the right code.
 func TestTeeRefusesDirectoryTarget(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	mkdirAll(t, base, "d")
@@ -83,8 +79,6 @@ func TestTeeRefusesDirectoryTarget(t *testing.T) {
 	}
 }
 
-// TestTeeRefusesMissingParent proves a missing parent is reported as not-found rather than as
-// an opaque create failure, and that the failure leaves no temp file.
 func TestTeeRefusesMissingParent(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	_, err := ops.Tee(context.Background(), TeeArgs{Path: "nope/f.txt", Data: []byte("x")})
@@ -96,7 +90,6 @@ func TestTeeRefusesMissingParent(t *testing.T) {
 	}
 }
 
-// TestTeeRefusesOversizePayload proves both the plain and the append caps are enforced.
 func TestTeeRefusesOversizePayload(t *testing.T) {
 	t.Run("plain payload", func(t *testing.T) {
 		ops, _, _, _, _ := newTestOps(t)
@@ -122,7 +115,6 @@ func TestTeeRefusesOversizePayload(t *testing.T) {
 	})
 }
 
-// TestTeePreservesMode proves a rewrite does not reset an existing file's permission bits.
 func TestTeePreservesMode(t *testing.T) {
 	if isWindows() {
 		t.Skip("POSIX permission bits are not meaningful on this host")
@@ -144,7 +136,6 @@ func TestTeePreservesMode(t *testing.T) {
 	}
 }
 
-// TestMkdirMatrix covers creation, idempotence, missing parents, and the file-in-the-way case.
 func TestMkdirMatrix(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -190,7 +181,6 @@ func TestMkdirMatrix(t *testing.T) {
 	}
 }
 
-// TestRmdirMatrix covers empty removal, non-empty refusal, file refusal and missing path.
 func TestRmdirMatrix(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -234,7 +224,6 @@ func TestRmdirMatrix(t *testing.T) {
 	}
 }
 
-// TestRmMatrix covers file, symlink, directory-without-recursive, and recursive removal.
 func TestRmMatrix(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -279,8 +268,6 @@ func TestRmMatrix(t *testing.T) {
 	}
 }
 
-// TestRmSymlinkRestoresAsLink proves a removed link's compensation recreates a link rather
-// than materialising the referent's bytes.
 func TestRmSymlinkRestoresAsLink(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, "target.txt", "T")
@@ -309,8 +296,6 @@ func TestRmSymlinkRestoresAsLink(t *testing.T) {
 	}
 }
 
-// TestMkdirRefusesNilBlobStoreIsNotRequired proves a non-mutating-to-CAS operator works with a
-// nil BlobStore, while a mutating one fails closed.
 func TestMutatingOperatorRequiresBlobStore(t *testing.T) {
 	base := t.TempDir()
 	log := &callLog{}
@@ -318,7 +303,6 @@ func TestMutatingOperatorRequiresBlobStore(t *testing.T) {
 		Root:  newFakeRoot(base, log),
 		Gate:  newFakeGate(log),
 		Guard: fakeGuard{},
-		// No Blobs.
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -327,13 +311,12 @@ func TestMutatingOperatorRequiresBlobStore(t *testing.T) {
 	if _, err := ops.Tee(context.Background(), TeeArgs{Path: "f.txt", Data: []byte("y")}); err == nil {
 		t.Fatal("a mutating operator must refuse without a BlobStore")
 	}
-	// A read still works.
+
 	if _, err := ops.Cat(context.Background(), CatArgs{Path: "f.txt"}); err != nil {
 		t.Fatalf("read with nil BlobStore: %v", err)
 	}
 }
 
-// TestApplyRefusesIrreversibleCompensation proves the guard on the compensation record.
 func TestApplyRefusesIrreversibleCompensation(t *testing.T) {
 	ops, _, _, _, _ := newTestOps(t)
 	err := ops.Apply(context.Background(), Compensation{Op: "x", Irreversible: true})
@@ -342,8 +325,6 @@ func TestApplyRefusesIrreversibleCompensation(t *testing.T) {
 	}
 }
 
-// TestApplyUnknownStepIsInternal proves an unknown step kind is a programming error surfaced as
-// ErrInternal rather than silently skipped.
 func TestApplyUnknownStepIsInternal(t *testing.T) {
 	ops, _, _, _, _ := newTestOps(t)
 	err := ops.Apply(context.Background(), Compensation{

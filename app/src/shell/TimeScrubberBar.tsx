@@ -1,10 +1,3 @@
-/**
- * Shared bottom time scrubber (owner IA §0.4): continuous pull across IDE / Agent / WF.
- *
- * Binds to the universal cursor lane (`tx_log` on `branch_id`). Scrub pins `?at=`
- * style via `pinTo`; returning to the head resumes follow.
- */
-
 import { useMemo, useRef, useState } from 'react';
 import { useLaneHistory } from '../state/queries';
 import { useCursorStore } from '../state/stores';

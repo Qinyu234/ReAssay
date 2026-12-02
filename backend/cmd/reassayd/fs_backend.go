@@ -13,13 +13,11 @@ import (
 	"github.com/reassay/reassay/internal/store"
 )
 
-// nopGate is Phase-1 read authorization: mount resolution only; full Authorizer pending.
 type nopGate struct{}
 
 func (nopGate) CheckRead(context.Context, string) error  { return nil }
 func (nopGate) CheckWrite(context.Context, string) error { return nil }
 
-// Cat implements fs_cat via snapshot reconstruction at base_snap_id.
 func (b *storeBackend) Cat(ctx context.Context, p gateway.CatParams) (gateway.CatResult, error) {
 	if p.BaseSnapID == "" {
 		return gateway.CatResult{}, gateway.NewError(gateway.ErrStaleBaseSnap, map[string]any{"base_snap_id": ""})
@@ -49,7 +47,6 @@ func (b *storeBackend) Cat(ctx context.Context, p gateway.CatParams) (gateway.Ca
 	}, nil
 }
 
-// SedRange implements fs_sed_r via snapshot reconstruction at base_snap_id.
 func (b *storeBackend) SedRange(ctx context.Context, p gateway.SedRangeParams) (gateway.SedRangeResult, error) {
 	if p.BaseSnapID == "" {
 		return gateway.SedRangeResult{}, gateway.NewError(gateway.ErrStaleBaseSnap, map[string]any{"base_snap_id": ""})

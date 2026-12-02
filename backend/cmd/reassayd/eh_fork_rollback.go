@@ -12,7 +12,6 @@ import (
 	"github.com/reassay/reassay/internal/store"
 )
 
-// Fork implements eh.fork: Run-Plane copy branch + workspace_copy_mounts row.
 func (b *storeBackend) Fork(ctx context.Context, p gateway.ForkParams) (gateway.ForkResult, error) {
 	if p.SnapID == "" || p.TargetMountPath == "" {
 		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInvalidParams, nil)
@@ -91,13 +90,12 @@ func containsCollision(err error) bool {
 	return strings.Contains(msg, "mount path collision") || strings.Contains(msg, "UNIQUE")
 }
 
-// RollbackTo implements eh.rollback_to as a forward compensating commit.
 func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams) (gateway.RollbackResult, error) {
 	if p.PrincipalToken == "" {
 		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrUnauthenticated, nil)
 	}
 	if p.Object.Kind != "workspace" && p.Object.Kind != "both" {
-		// conversation-only rewind is context-plane; Phase-1 wires workspace.
+
 		if p.Object.Kind == "conversation" {
 			return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInvalidParams, map[string]any{
 				"reason": "conversation-only rollback not wired; use kind workspace|both",
@@ -117,7 +115,7 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 	if err != nil || len(branches) == 0 {
 		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
-	// Default to first branch named *main* or the sole branch; object.ref is wp_id only.
+
 	branch := branches[0]
 	for _, br := range branches {
 		if br.ParentBranchID == "" {

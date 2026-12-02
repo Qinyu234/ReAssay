@@ -5,9 +5,6 @@ import (
 	"strings"
 )
 
-// SQL lexing constants. They exist as names because the splitter's behaviour is
-// a contract (it decides how many Exec calls bootstrap makes), and a bare
-// literal in a state machine is unreadable.
 const (
 	wordBegin  = "BEGIN"
 	wordEnd    = "END"
@@ -25,19 +22,6 @@ const (
 	slashChar   = '/'
 )
 
-// SplitStatements divides a SQL block into individually executable statements.
-//
-// It understands exactly the three lexical hazards present in the schema
-// document and no more:
-//
-//   - line comments (-- ... EOL) and block comments (/* ... */),
-//   - quoted text ('...', "...") where a semicolon is data,
-//   - trigger bodies (BEGIN ... END) where semicolons are structural but the
-//     statement must still reach the driver whole.
-//
-// It is not a SQL parser. Returning ErrUnbalancedSQL for a dangling BEGIN is
-// the entire validation budget: the document is first-party and is asserted by
-// tests.
 func SplitStatements(block string) ([]string, error) {
 	var (
 		out     []string
@@ -66,14 +50,6 @@ func SplitStatements(block string) ([]string, error) {
 	return out, nil
 }
 
-// splitStep consumes one lexical unit at or after i, writing it to cur, and
-// returns the index just past it plus whether that unit was a top-level
-// terminator the caller must act on.
-//
-// The caller-acts-on-';' signalling exists because a semicolon inside a
-// trigger body is structural (it must stay in the statement) while one outside
-// it terminates the statement — and either way the cursor has to advance, so
-// the decision cannot be left to the caller's inspection of src[i].
 func splitStep(src string, i int, cur *strings.Builder, depth *int, pending *bool) (next int, terminated bool) {
 	switch c := src[i]; {
 	case c == commentDash && i+1 < len(src) && src[i+1] == commentDash:
@@ -99,8 +75,6 @@ func splitStep(src string, i int, cur *strings.Builder, depth *int, pending *boo
 	}
 }
 
-// skipLineComment consumes " -- ... \n" and writes a newline so tokens on
-// either side cannot be glued together.
 func skipLineComment(src string, i int, cur *strings.Builder) int {
 	for i < len(src) && src[i] != '\n' {
 		i++
@@ -109,10 +83,9 @@ func skipLineComment(src string, i int, cur *strings.Builder) int {
 	return i
 }
 
-// skipBlockComment consumes "/* ... */" and writes a space for the same reason.
 func skipBlockComment(src string, i int, cur *strings.Builder) int {
 	i += len("/*")
-	for i+1 < len(src) && !(src[i] == commentStar && src[i+1] == slashChar) {
+	for i+1 < len(src) && (src[i] != commentStar || src[i+1] != slashChar) {
 		i++
 	}
 	if i+1 < len(src) {
@@ -124,8 +97,6 @@ func skipBlockComment(src string, i int, cur *strings.Builder) int {
 	return i
 }
 
-// copyQuoted copies a quoted literal verbatim, handling the doubled-quote
-// escape, and returns the index just past the closing quote.
 func copyQuoted(src string, i int, cur *strings.Builder) int {
 	quote := src[i]
 	cur.WriteByte(quote)
@@ -136,7 +107,7 @@ func copyQuoted(src string, i int, cur *strings.Builder) int {
 			i++
 			continue
 		}
-		// A doubled quote is an escaped quote, not a terminator.
+
 		if i+1 < len(src) && src[i+1] == quote {
 			cur.WriteString(src[i : i+2])
 			i += 2
@@ -148,12 +119,6 @@ func copyQuoted(src string, i int, cur *strings.Builder) int {
 	return i
 }
 
-// copyWord copies an identifier or keyword, tracking trigger-body depth.
-//
-// BEGIN only opens a body when something precedes it (a trigger header) and
-// never at statement start, where it would be a transaction control token the
-// Engine owns. Matching is done on the upper-cased form: SQLite keywords are
-// case-insensitive, but the document's spelling is preserved in the output.
 func copyWord(src string, i int, cur *strings.Builder, depth *int, pending *bool) int {
 	raw, upper, n := readWord(src[i:])
 	switch upper {
@@ -173,8 +138,6 @@ func copyWord(src string, i int, cur *strings.Builder, depth *int, pending *bool
 	return i + n
 }
 
-// readWord returns the identifier at the head of s verbatim, upper-cased for
-// keyword comparison, and its byte length.
 func readWord(s string) (raw, upper string, n int) {
 	for n < len(s) && isWordChar(s[n]) {
 		n++

@@ -1,20 +1,3 @@
-/**
- * `MockGateway` — the in-memory Host Gateway.
- *
- * A thin transport over the fixture world and the pure modules
- * (`mockHistory`, `mockApprovals`, `mockReads`, `mockSimulation`). It validates
- * at the boundary and maps failures to pinned `api_contract.md` codes via
- * `GatewayError`; it computes no history itself.
- *
- * Behaviour that matters to the UI:
- *  - every list is keyset-paginated as `{items, next_cursor?, has_more}` with the
- *    ≤200 cap enforced;
- *  - snapshot-pinned reads are immutable once served;
- *  - `eh.diff` ships hunks only when ≤50 paths changed;
- *  - approvals enforce expiry→deny and the typed-confirmation rule;
- *  - notifications carry ids + HLC only, except `stream.delta`.
- */
-
 import type {
   ApprovalDecideArgs,
   ApprovalListArgs,
@@ -108,20 +91,16 @@ import type {
   MetaWorkspaceCreateArgs,
 } from './metaTypes';
 
-/** Lines a single `fs_sed_r` window may return (`api_contract.md` §1.5). */
 export const LINE_WINDOW_CAP = 2000;
 
-/** Default simulated round-trip, so the UI exercises real loading states. */
 const DEFAULT_LATENCY_MS = 70;
 
-/** Admin-token lifetime for the mock handshake. */
 const ADMIN_TOKEN_TTL_MINUTES = 12;
 const MINUTES_TO_MS = MS_PER_MINUTE;
 
 export interface MockGatewayOptions {
   simulatedLatencyMs?: number;
   liveSimulation?: boolean;
-  /** Injected clock: countdowns, expiry and "now" all read this (style.md §5.8). */
   now?: () => number;
 }
 
@@ -175,18 +154,10 @@ export class MockGateway implements GatewayClient {
     }
   }
 
-  /* ---------------------------------------------------------------- */
-  /* §1.1 workspace                                                    */
-  /* ---------------------------------------------------------------- */
-
   async 'workspace.list_roots'(args: { wp_id: string }) {
     this.assertWorkspace(args.wp_id);
     return this.respond({ roots: this.world.roots.map((root) => ({ ...root })) });
   }
-
-  /* ---------------------------------------------------------------- */
-  /* §1.2 execution history                                            */
-  /* ---------------------------------------------------------------- */
 
   async 'eh.query'(args: EhQueryArgs): Promise<Page<TxLogRow>> {
     this.assertWorkspace(args.wp_id);
@@ -223,10 +194,6 @@ export class MockGateway implements GatewayClient {
     this.assertWorkspace(args.wp_id);
     return this.respond({ branches: branchesOf(this.world) });
   }
-
-  /* ---------------------------------------------------------------- */
-  /* §1.3 session & context                                            */
-  /* ---------------------------------------------------------------- */
 
   async 'session.list'(args: SessionListArgs): Promise<Page<SessionRow>> {
     if (args.wp_id) this.assertWorkspace(args.wp_id);
@@ -299,10 +266,6 @@ export class MockGateway implements GatewayClient {
     });
   }
 
-  /* ---------------------------------------------------------------- */
-  /* §1.4 approvals                                                    */
-  /* ---------------------------------------------------------------- */
-
   async 'approval.list'(args: ApprovalListArgs): Promise<Page<Ticket>> {
     const rows = this.tickets
       .filter((ticket) => {
@@ -333,10 +296,6 @@ export class MockGateway implements GatewayClient {
     return this.respond({ grants: buildGrants() });
   }
 
-  /* ---------------------------------------------------------------- */
-  /* §1.5 filesystem reads                                             */
-  /* ---------------------------------------------------------------- */
-
   async fs_cat(args: FsCatArgs) {
     const node = this.fileAt(args.base_snap_id, args.path);
     return this.respond(encodeFile(node.content));
@@ -356,10 +315,6 @@ export class MockGateway implements GatewayClient {
       total_lines: window.total_lines,
     });
   }
-
-  /* ---------------------------------------------------------------- */
-  /* EXTENSION surfaces                                                */
-  /* ---------------------------------------------------------------- */
 
   async 'tree.list'(args: TreeListArgs): Promise<Page<TreeEntryItem>> {
     const tree = this.world.trees.get(args.base_snap_id);
@@ -414,10 +369,6 @@ export class MockGateway implements GatewayClient {
     return this.respond({ items, has_more: items.length >= MAX_PAGE_SIZE });
   }
 
-  /* ---------------------------------------------------------------- */
-  /* §2 notifications                                                  */
-  /* ---------------------------------------------------------------- */
-
   subscribe(
     events: NotificationFilter[] | '*',
     listener: (n: Notification) => void,
@@ -432,10 +383,6 @@ export class MockGateway implements GatewayClient {
       this.listeners.delete(entry);
     };
   }
-
-  /* ---------------------------------------------------------------- */
-  /* §1.6 meta                                                         */
-  /* ---------------------------------------------------------------- */
 
   async 'meta.workspaces.list'() {
     return this.respond(listWorkspaces(this.meta));
@@ -503,23 +450,17 @@ export class MockGateway implements GatewayClient {
     };
   }
 
-  /** Test hook: stop background timers and drop listeners. */
   dispose(): void {
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.length = 0;
     this.listeners.clear();
   }
 
-  /* ---------------------------------------------------------------- */
-  /* internals                                                         */
-  /* ---------------------------------------------------------------- */
-
   private async respond<T>(value: T): Promise<T> {
     if (this.latency > 0) await new Promise<void>((resolve) => setTimeout(resolve, this.latency));
     return value;
   }
 
-  /** Monotonic HLC: wall from the injected clock, counter breaking ties. */
   private nextHlc(): Hlc {
     this.clockWall = Math.max(this.nowMs(), this.clockWall);
     this.clockCounter = (this.clockCounter + 1) % 4096;
@@ -575,7 +516,6 @@ export class MockGateway implements GatewayClient {
     )?.mount_path;
   }
 
-  /** A `WaitingHuman` session returns to Ready only when nothing pends. */
   private settleWaitState(sessionId: string | undefined): void {
     if (!sessionId) return;
     const pending = pendingForSession(this.tickets, sessionId, this.decisions);
@@ -590,7 +530,6 @@ export class MockGateway implements GatewayClient {
     });
   }
 
-  /** Short `stream.delta` burst, then the id-only append that ends it. */
   private scheduleStream(contextId: string, seq: number): void {
     const chunks = STREAM_REPLY.match(/.{1,9}/g) ?? [];
     chunks.forEach((delta, index) => {
@@ -626,7 +565,6 @@ export class MockGateway implements GatewayClient {
   }
 }
 
-/** Canned assistant reply for a human send, split into token-sized chunks. */
 const STREAM_REPLY =
   "Reading the ring's overflow path next — the fix has to keep the depth/log invariant that the crash test asserts.";
 const STREAM_START_MS = 120;

@@ -10,6 +10,9 @@ param([switch]$Fast, [switch]$Full, [switch]$FuzzLong, [switch]$MutateLong, [str
 $ErrorActionPreference = 'Continue'
 $root = Split-Path $PSScriptRoot -Parent
 $backendScripts = Join-Path $root 'backend/scripts'
+# Ensure go-installed tools (golangci-lint, gremlins) are on PATH for this session.
+$goBin = Join-Path (go env GOPATH) 'bin'
+if (Test-Path $goBin) { $env:Path = "$goBin;$env:Path" }
 if (-not $Fast -and -not $Full -and -not $FuzzLong) { $Fast = $true }
 if ($FuzzLong) { $Full = $true }
 if ($Full) { $Fast = $true }
@@ -33,13 +36,14 @@ Gate "markers" { & "$PSScriptRoot/check_markers.ps1" }
 if (Test-Path "$root/backend/go.mod") {
   Push-Location "$root/backend"
   Gate "golangci-lint" {
-    if (Get-Command golangci-lint -ErrorAction SilentlyContinue) { golangci-lint run ./... }
-    else { Write-Host "golangci-lint not installed (go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest)"; exit 1 }
+    if (Get-Command golangci-lint -ErrorAction SilentlyContinue) { golangci-lint run ./...; cmd /c "exit $LASTEXITCODE" }
+    else { Write-Host "golangci-lint not installed (go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest)"; cmd /c "exit 1" }
   }
   Gate "golangci-lint-strict (CC<=8 security pkgs)" {
     if (Get-Command golangci-lint -ErrorAction SilentlyContinue) {
-      golangci-lint run --no-config --disable-all -E gocyclo --gocyclo.min-complexity 8 ./internal/securepath/... ./internal/hlc/...
-    }
+      golangci-lint run --config .golangci.strict.yml ./internal/securepath/... ./internal/hlc/...
+      cmd /c "exit $LASTEXITCODE"
+    } else { cmd /c "exit 1" }
   }
   Gate "go test" { go test ./... }
   if ($Full) {

@@ -11,14 +11,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// SQLite is a single-writer store.Engine over embedded SQLite (WAL via schema
-// pragmas). MaxOpenConns is 1: the backend does not pool writers.
 type SQLite struct {
 	db *sql.DB
 }
 
-// OpenSQLiteFile opens path with foreign_keys and busy_timeout pragmas pinned at
-// open time. An empty path selects an ephemeral :memory: database (tests only).
 func OpenSQLiteFile(path string) (*SQLite, error) {
 	if path == "" {
 		return OpenSQLite(":memory:")
@@ -28,7 +24,7 @@ func OpenSQLiteFile(path string) (*SQLite, error) {
 		return nil, fmt.Errorf("store: sqlite path: %w", err)
 	}
 	slash := filepath.ToSlash(abs)
-	// modernc on Windows needs a leading slash before the drive letter (file:/C:/...).
+
 	if len(slash) >= 2 && slash[1] == ':' {
 		slash = "/" + slash
 	}
@@ -41,7 +37,6 @@ func OpenSQLiteFile(path string) (*SQLite, error) {
 	return OpenSQLite(dsn)
 }
 
-// OpenSQLite opens a database/sql pool with the modernc.org/sqlite driver.
 func OpenSQLite(dsn string) (*SQLite, error) {
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -59,13 +54,10 @@ func OpenSQLite(dsn string) (*SQLite, error) {
 	return &SQLite{db: db}, nil
 }
 
-// Close releases the database.
 func (s *SQLite) Close() error { return s.db.Close() }
 
-// DB exposes the pool for integration tests that need direct sql access.
 func (s *SQLite) DB() *sql.DB { return s.db }
 
-// Exec implements Engine.
 func (s *SQLite) Exec(ctx context.Context, query string, args ...any) (Result, error) {
 	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
@@ -74,7 +66,6 @@ func (s *SQLite) Exec(ctx context.Context, query string, args ...any) (Result, e
 	return sqlResult{res}, nil
 }
 
-// Query implements Engine.
 func (s *SQLite) Query(ctx context.Context, query string, args ...any) (Rows, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -83,12 +74,10 @@ func (s *SQLite) Query(ctx context.Context, query string, args ...any) (Rows, er
 	return sqlRows{rows}, nil
 }
 
-// QueryRow implements Engine.
 func (s *SQLite) QueryRow(ctx context.Context, query string, args ...any) Row {
 	return sqlRow{row: s.db.QueryRowContext(ctx, query, args...)}
 }
 
-// BeginTx implements Engine with BEGIN IMMEDIATE on a dedicated connection.
 func (s *SQLite) BeginTx(ctx context.Context) (Tx, error) {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {

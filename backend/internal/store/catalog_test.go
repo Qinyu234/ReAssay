@@ -81,7 +81,7 @@ func TestParseCatalogExcludesSQLiteAutoIndexesAndTableConstraints(t *testing.T) 
 			t.Fatalf("auto index %q leaked into catalog", name)
 		}
 	}
-	// UNIQUE(...) inline constraints must not be reported as named indexes.
+
 	for _, name := range cat.Indexes {
 		if strings.Contains(name, "(") {
 			t.Fatalf("inline constraint leaked as index name: %q", name)
@@ -120,9 +120,9 @@ func TestDiffCatalogReportsEveryDriftKind(t *testing.T) {
 		Indexes:  []string{"i1"},
 	}
 	got := Catalog{
-		Tables:   []string{"a", "c"}, // b missing, c extra
+		Tables:   []string{"a", "c"},
 		Triggers: []string{"t1"},
-		Indexes:  []string{}, // i1 missing
+		Indexes:  []string{},
 	}
 	err := DiffCatalog(got, want)
 	if err == nil {
@@ -199,7 +199,7 @@ func TestRequiredImmutabilityTriggerCoverage(t *testing.T) {
 	for _, t := range cat.Triggers {
 		have[t] = true
 	}
-	// backend.md §2.8: these tables reject UPDATE/DELETE at the DB layer.
+
 	for _, table := range []string{
 		"tx_log", "context_events", "session_grants", "meta_presets",
 		"trace_span_starts", "trace_span_ends", "trace_span_events",
@@ -213,8 +213,6 @@ func TestRequiredImmutabilityTriggerCoverage(t *testing.T) {
 	}
 }
 
-// shortName maps a table name to the abbreviation the doc uses in trigger
-// names (trg_no_upd_ctx_events, not trg_no_upd_context_events).
 func shortName(table string) string {
 	switch table {
 	case "context_events":

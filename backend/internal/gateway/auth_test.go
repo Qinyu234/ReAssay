@@ -7,12 +7,6 @@ import (
 	"testing"
 )
 
-// This file pins the dual-plane credential gate in both directions. Every case
-// names the credential pair AND the expected machine code, because "403" alone
-// cannot distinguish "no credential" from "wrong-plane credential" — and that
-// distinction is the whole point of the gate.
-
-// authorizeOne runs the gate for one method with the given credentials.
 func authorizeOne(t *testing.T, method, admin, principal string) *Error {
 	t.Helper()
 	s := testServer(t)
@@ -31,9 +25,6 @@ func authorizeOne(t *testing.T, method, admin, principal string) *Error {
 	return s.authorize(route, params, r)
 }
 
-// TestPlaneRoutingBothDirections is the core kill-zone test: a human method called
-// with an agent credential is refused, and an agent method called with the admin
-// token is refused, while each method still works with its own credential.
 func TestPlaneRoutingBothDirections(t *testing.T) {
 	s := testServer(t)
 	admin := s.admin.String()
@@ -45,13 +36,12 @@ func TestPlaneRoutingBothDirections(t *testing.T) {
 		principal string
 		wantCode  string
 	}{
-		// human-plane method
+
 		{"human + principal_token only", "approval.decide", "", "ptok", ErrPlaneViolation},
 		{"human + principal_token and admin", "approval.decide", admin, "ptok", ErrPlaneViolation}, {"human + nothing", "approval.decide", "", "", ErrUnauthenticated},
 		{"human + wrong admin", "approval.decide", MintForTest(0xEE).String(), "", ErrUnauthenticated},
 		{"human + admin", "approval.decide", admin, "", ""},
 
-		// agent-plane method
 		{"agent + admin only", "context.send", admin, "", ErrPlaneViolation},
 		{"agent + nothing", "context.send", "", "", ErrUnauthenticated},
 		{"agent + principal_token", "context.send", "", "ptok", ""},
@@ -72,9 +62,6 @@ func TestPlaneRoutingBothDirections(t *testing.T) {
 	}
 }
 
-// TestEveryAgentMethodRejectsAdminToken applies the wrong-plane rule to EVERY
-// agent-plane method rather than a sample, so a newly added agent method cannot
-// ship without the gate applying to it.
 func TestEveryAgentMethodRejectsAdminToken(t *testing.T) {
 	s := testServer(t)
 	admin := s.admin.String()
@@ -93,8 +80,6 @@ func TestEveryAgentMethodRejectsAdminToken(t *testing.T) {
 	}
 }
 
-// TestEveryHumanMethodRejectsPrincipalToken is the mirror image over every
-// human-plane method.
 func TestEveryHumanMethodRejectsPrincipalToken(t *testing.T) {
 	s := testServer(t)
 	admin := s.admin.String()
@@ -113,10 +98,8 @@ func TestEveryHumanMethodRejectsPrincipalToken(t *testing.T) {
 	}
 }
 
-// TestAdminTokenComparison checks the token itself: exact match only, wrong width
-// rejected without a comparison, and the zero token can never authenticate.
 func TestAdminTokenComparison(t *testing.T) {
-	token := MintForTest(0xab) // 0xab has letter nibbles, so uppercasing really differs
+	token := MintForTest(0xab)
 	if !token.Valid() {
 		t.Fatal("minted token is not valid")
 	}
@@ -149,8 +132,6 @@ func TestAdminTokenComparison(t *testing.T) {
 	}
 }
 
-// TestMintedTokenIsFreshAndWide checks two independent mints never collide (an
-// all-zero or unseeded source would) and both have the pinned width.
 func TestMintedTokenIsFreshAndWide(t *testing.T) {
 	a, err := NewAdminToken(cryptoRandReader(t))
 	if err != nil {
@@ -171,8 +152,6 @@ func TestMintedTokenIsFreshAndWide(t *testing.T) {
 	}
 }
 
-// TestShortEntropyIsRejected: a truncated read must be an error, never a
-// zero-padded token.
 func TestShortEntropyIsRejected(t *testing.T) {
 	if _, err := NewAdminToken(&shortReader{have: AdminTokenBytes - 1}); err == nil {
 		t.Fatal("short entropy source produced a token; it must fail")
@@ -182,8 +161,6 @@ func TestShortEntropyIsRejected(t *testing.T) {
 	}
 }
 
-// TestAdminTokenNeverLeaksInRefusal is the "printed once, never logged" rule: the
-// token must not appear in any refusal it participates in.
 func TestAdminTokenNeverLeaksInRefusal(t *testing.T) {
 	s := testServer(t)
 	secret := s.admin.String()
@@ -202,8 +179,6 @@ func TestAdminTokenNeverLeaksInRefusal(t *testing.T) {
 	}
 }
 
-// TestPrincipalTokenBounds checks the one agent-credential validation the gateway
-// performs: present and bounded before it becomes a SQL parameter. Both directions.
 func TestPrincipalTokenBounds(t *testing.T) {
 	atLimit := repeatByte('a', maxPrincipalTokenLen)
 	overLimit := repeatByte('a', maxPrincipalTokenLen+1)
@@ -216,8 +191,6 @@ func TestPrincipalTokenBounds(t *testing.T) {
 	}
 }
 
-// TestBearerParsing pins the Authorization parse: exact scheme, no padding, no
-// comma-separated lists.
 func TestBearerParsing(t *testing.T) {
 	cases := []struct {
 		header string
@@ -243,9 +216,6 @@ func TestBearerParsing(t *testing.T) {
 	}
 }
 
-// helpers ---------------------------------------------------------------------
-
-// upperASCII uppercases ASCII letters, for the case-sensitivity assertion.
 func upperASCII(s string) string {
 	out := []byte(s)
 	for i := range out {
@@ -256,7 +226,6 @@ func upperASCII(s string) string {
 	return string(out)
 }
 
-// repeatByte builds a string of n copies of b.
 func repeatByte(b byte, n int) string {
 	out := make([]byte, n)
 	for i := range out {
@@ -265,7 +234,6 @@ func repeatByte(b byte, n int) string {
 	return string(out)
 }
 
-// containsSecret reports whether the token appears anywhere in the error.
 func containsSecret(err *Error, secret string) bool {
 	if err.Code == secret {
 		return true

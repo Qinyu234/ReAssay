@@ -1,7 +1,3 @@
-/**
- * In-memory `meta_*` store for `MockGateway` (`api_contract.md` §1.6).
- */
-
 import { BASE_WALL_MS } from './fixtures/clock';
 import { WP_ID } from './fixtures/ids';
 import type {

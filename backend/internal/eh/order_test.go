@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// row builds a history row fixture.
 func row(txSeq int64, wallMs int64, counter uint32, branch string) TxLogRow {
 	return TxLogRow{
 		TxSeq:            txSeq,
@@ -30,8 +29,7 @@ func TestHlcCompareIsLexicographic(t *testing.T) {
 		{Hlc{1, 0}, Hlc{1, 1}, -1},
 		{Hlc{1, 1}, Hlc{1, 0}, 1},
 		{Hlc{0, 0}, Hlc{0, 1}, -1},
-		// A high counter never outranks a later millisecond, which is what
-		// makes the pair a clock rather than a 64-bit packing.
+
 		{Hlc{1, 4294967295}, Hlc{2, 0}, -1},
 	}
 	for _, tc := range tests {
@@ -44,9 +42,6 @@ func TestHlcCompareIsLexicographic(t *testing.T) {
 	}
 }
 
-// TestKeyOrdersByTriple pins that tx_seq breaks HLC ties. This is the property
-// api_contract.md §1 depends on: without it two rows sharing an HLC would have
-// no defined order and keyset pagination could skip one.
 func TestKeyOrdersByTriple(t *testing.T) {
 	base := Key{Hlc: Hlc{100, 5}, TxSeq: 10}
 	tests := []struct {
@@ -70,8 +65,7 @@ func TestKeyOrdersByTriple(t *testing.T) {
 }
 
 func TestSortRowsProducesTotalOrder(t *testing.T) {
-	// Deliberately includes two rows sharing an HLC but not a tx_seq, which a
-	// two-element key would leave unordered.
+
 	rows := []TxLogRow{
 		row(30, 100, 0, "b"),
 		row(10, 100, 0, "a"),
@@ -85,11 +79,11 @@ func TestSortRowsProducesTotalOrder(t *testing.T) {
 			t.Fatalf("sorted[%d].TxSeq = %d, want %d (order %v)", i, got[i].TxSeq, want, seqs(got))
 		}
 	}
-	// Must not mutate the caller's slice: immutability at package boundaries.
+
 	if rows[0].TxSeq != 30 {
 		t.Fatalf("SortRows mutated its input: %v", seqs(rows))
 	}
-	// Sorting twice is the identity.
+
 	again := SortRows(got)
 	if !equalSeq(again, got) {
 		t.Fatalf("SortRows is not idempotent")
@@ -116,10 +110,6 @@ func equalSeq(a, b []TxLogRow) bool {
 	return true
 }
 
-// ---------------------------------------------------------------------------
-// Cursor codec round trip
-// ---------------------------------------------------------------------------
-
 func TestCursorRoundTrip(t *testing.T) {
 	keys := []Key{
 		{Hlc: Hlc{0, 0}, TxSeq: 0},
@@ -136,8 +126,7 @@ func TestCursorRoundTrip(t *testing.T) {
 		if got != k {
 			t.Fatalf("round trip = %+v, want %+v", got, k)
 		}
-		// Encoding is deterministic: an equal key yields an identical token,
-		// so cursors are comparable and cache-friendly.
+
 		if again := EncodeCursor(got); again != enc {
 			t.Fatalf("re-encode = %q, want %q", again, enc)
 		}
@@ -279,10 +268,6 @@ func TestNormalizePageSize(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Seed for the pagination fuzz loop (the exhaustive version lives in fuzz_test)
-// ---------------------------------------------------------------------------
-
 func TestPaginationSeededNoSkipNoDup(t *testing.T) {
 	const (
 		rows   = 500
@@ -331,15 +316,12 @@ func TestPaginationSeededNoSkipNoDup(t *testing.T) {
 	}
 }
 
-// generateHistory builds a history with intentional HLC collisions and
-// multiple branches.
 func generateHistory(rng *rand.Rand, n int) []TxLogRow {
 	branches := []string{"main", "fork-a", "fork-b", "scratch"}
 	out := make([]TxLogRow, 0, n)
 	var wall int64 = 1_700_000_000_000
 	for i := 0; i < n; i++ {
-		// Deliberate duplicates: many rows share a (wall, counter) pair, so
-		// only the tx_seq tiebreak keeps the order total.
+
 		if rng.Intn(4) == 0 {
 			wall += int64(rng.Intn(3))
 		}
@@ -352,19 +334,17 @@ func generateHistory(rng *rand.Rand, n int) []TxLogRow {
 			WriterPrincipal: []string{"session:a", "session:b", "host_external"}[rng.Intn(3)],
 		})
 	}
-	// Shuffle so the input order is not already the output order.
+
 	rng.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
 	return out
 }
 
-// sortedStrings is a test helper for set assertions.
 func sortedStrings(in []string) []string {
 	out := append([]string(nil), in...)
 	sort.Strings(out)
 	return out
 }
 
-// equalStrings reports exact element-wise equality, including order.
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

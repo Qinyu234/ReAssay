@@ -14,11 +14,6 @@ import (
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// Cyclomatic complexity
-// ---------------------------------------------------------------------------
-
-// parseBody parses src as a function and returns its body.
 func parseBody(t *testing.T, src string) *ast.BlockStmt {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -82,23 +77,18 @@ func TestCyclomaticComplexity(t *testing.T) {
 }
 
 func TestCyclomaticComplexityNilBody(t *testing.T) {
-	// A declaration without a body (assembly stub) must score 1, not panic.
+
 	if got := CyclomaticComplexity(nil); got != 1 {
 		t.Fatalf("CC(nil) = %d, want 1", got)
 	}
 }
 
 func TestCyclomaticComplexityIsAtLeastOne(t *testing.T) {
-	// The invariant that matters for CRAP: CC >= 1 everywhere, so a
-	// perfectly-covered trivial function scores exactly 1 and never 0.
+
 	if got := CyclomaticComplexity(parseBody(t, `func f() {}`)); got < 1 {
 		t.Fatalf("CC = %d, want >= 1", got)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// CRAP formula
-// ---------------------------------------------------------------------------
 
 func TestCRAPFormula(t *testing.T) {
 	cases := []struct {
@@ -106,17 +96,17 @@ func TestCRAPFormula(t *testing.T) {
 		cov  float64
 		want float64
 	}{
-		// Fully covered: CRAP == CC exactly.
+
 		{1, 1.0, 1},
 		{10, 1.0, 10},
 		{50, 1.0, 50},
-		// Uncovered: CRAP == CC^2 + CC.
+
 		{1, 0.0, 2},
 		{10, 0.0, 110},
 		{20, 0.0, 420},
-		// Half covered, CC 10: 100*0.125 + 10 = 22.5
+
 		{10, 0.5, 22.5},
-		// Half covered, CC 2: 4*0.125 + 2 = 2.5
+
 		{2, 0.5, 2.5},
 	}
 	for _, tc := range cases {
@@ -128,8 +118,7 @@ func TestCRAPFormula(t *testing.T) {
 }
 
 func TestCRAPMonotonicity(t *testing.T) {
-	// Two properties the policy depends on: CRAP never decreases as coverage
-	// falls, and never decreases as complexity rises.
+
 	for cc := 1; cc <= 20; cc++ {
 		prev := math.Inf(-1)
 		for _, cov := range []float64{1.0, 0.9, 0.75, 0.5, 0.25, 0.1, 0.0} {
@@ -153,7 +142,7 @@ func TestCRAPMonotonicity(t *testing.T) {
 }
 
 func TestCRAPClampsCoverage(t *testing.T) {
-	// Out-of-range coverage must clamp rather than produce nonsense.
+
 	if got, want := CRAP(10, -1), CRAP(10, 0); got != want {
 		t.Fatalf("CRAP with coverage -1 = %v, want %v (clamped)", got, want)
 	}
@@ -163,9 +152,7 @@ func TestCRAPClampsCoverage(t *testing.T) {
 }
 
 func TestCRAPThresholdSemantics(t *testing.T) {
-	// The README claims: a security-boundary function must be near-fully
-	// covered to pass at CC 3..8. Verify the policy is actually satisfiable and
-	// actually binding.
+
 	for cc := 3; cc <= 8; cc++ {
 		if at := CRAP(cc, 1.0); at > 8 {
 			t.Fatalf("CC=%d cannot meet the security threshold even at 100%% coverage (CRAP %.1f)", cc, at)
@@ -175,10 +162,6 @@ func TestCRAPThresholdSemantics(t *testing.T) {
 		}
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Coverage parsing
-// ---------------------------------------------------------------------------
 
 const sampleProfile = `mode: atomic
 github.com/x/y/a.go:10.1,12.2 3 1
@@ -204,9 +187,7 @@ func TestParseCoverage(t *testing.T) {
 }
 
 func TestParseCoverageMergesDuplicateBlocks(t *testing.T) {
-	// This is the exact shape `-coverpkg=./...` produces: the same block once
-	// per test binary, with per-binary counts. Coverage must be the maximum, not
-	// the sum and not the first.
+
 	profile := `mode: atomic
 github.com/x/y/a.go:10.1,12.2 4 0
 github.com/x/y/a.go:10.1,12.2 4 6
@@ -252,10 +233,10 @@ func TestParseCoverageRejects(t *testing.T) {
 
 func TestFuncCoverageBoundaries(t *testing.T) {
 	cov := Coverage{"p/a.go": {
-		{StartLine: 10, NumStmt: 1, Count: 1}, // before the function
-		{StartLine: 20, NumStmt: 2, Count: 1}, // first body block
-		{StartLine: 25, NumStmt: 3, Count: 0}, // uncovered body block
-		{StartLine: 30, NumStmt: 1, Count: 1}, // after the function
+		{StartLine: 10, NumStmt: 1, Count: 1},
+		{StartLine: 20, NumStmt: 2, Count: 1},
+		{StartLine: 25, NumStmt: 3, Count: 0},
+		{StartLine: 30, NumStmt: 1, Count: 1},
 	}}
 	covered, total, found := FuncCoverage(cov, "p", "a.go", 20, 25)
 	if !found {
@@ -267,17 +248,12 @@ func TestFuncCoverageBoundaries(t *testing.T) {
 }
 
 func TestFuncCoverageNoData(t *testing.T) {
-	// A function with no blocks must be reported as not-found rather than 0%,
-	// so the report can distinguish "never run" from "genuinely uncovered".
+
 	_, _, found := FuncCoverage(Coverage{}, "p", "a.go", 1, 10)
 	if found {
 		t.Fatal("expected found=false for a file absent from the profile")
 	}
 }
-
-// ---------------------------------------------------------------------------
-// BuildRows / thresholds
-// ---------------------------------------------------------------------------
 
 func TestBuildRowsThresholds(t *testing.T) {
 	funcs := []Function{
@@ -298,17 +274,16 @@ func TestBuildRowsThresholds(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("got %d rows, want 2", len(rows))
 	}
-	// Sorted by CRAP descending, so the uncovered CC=20 function comes first.
+
 	if rows[0].Name != "G" {
 		t.Fatalf("rows[0] = %s, want G first (highest CRAP)", rows[0].Name)
 	}
-	// G is fully uncovered at CC 20: CRAP = 400 + 20 = 420, which is far above
-	// the default threshold of 30 and must be flagged.
+
 	if rows[0].CRAP != 420 || rows[0].Threshold != 30 || !rows[0].OverBudget {
 		t.Fatalf("G row = CRAP %.1f threshold %.1f over=%v, want 420 / 30 / true",
 			rows[0].CRAP, rows[0].Threshold, rows[0].OverBudget)
 	}
-	// F is fully covered so CRAP == CC == 5, under the security threshold of 8.
+
 	if rows[1].CRAP != 5 || rows[1].Threshold != 8 || rows[1].OverBudget {
 		t.Fatalf("F row = CRAP %.1f threshold %.1f over=%v", rows[1].CRAP, rows[1].Threshold, rows[1].OverBudget)
 	}
@@ -322,10 +297,6 @@ func TestBuildRowsFlagsOverBudget(t *testing.T) {
 		t.Fatalf("CC=9 fully uncovered against threshold 8 must be over budget, CRAP=%.2f", rows[0].CRAP)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Package scoping
-// ---------------------------------------------------------------------------
 
 func TestPackageMatches(t *testing.T) {
 	const module = "github.com/reassay/reassay"
@@ -390,10 +361,6 @@ func TestSplitList(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Module path
-// ---------------------------------------------------------------------------
-
 func TestModulePath(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module github.com/a/b\n\ngo 1.25.0\n"), 0o644); err != nil {
@@ -424,10 +391,6 @@ func TestModulePathMalformed(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Analysis
-// ---------------------------------------------------------------------------
-
 func TestAnalyzeDir(t *testing.T) {
 	dir := t.TempDir()
 	must(t, filepath.Join(dir, "go.mod"), "module example.com/m\n")
@@ -447,12 +410,12 @@ func (t *T) P(a, b bool) bool { return a && b }
 
 func noBody()
 `)
-	// A _test.go file must be excluded from complexity analysis.
+
 	must(t, filepath.Join(dir, "p", "x_test.go"), `package p
 
 func TestHelper(a, b, c bool) { if a { if b { if c {} } } }
 `)
-	// testdata must be skipped entirely.
+
 	must(t, filepath.Join(dir, "p", "testdata", "z.go"), `package z
 
 func Deep(a, b, c, d bool) { if a { if b { if c { if d {} } } } }
@@ -489,14 +452,13 @@ func Deep(a, b, c, d bool) { if a { if b { if c { if d {} } } } }
 		t.Fatalf("Top file = %q", top.File)
 	}
 
-	// Receiver naming must be stable across value and pointer receivers.
 	if m, ok := byName["T.M"]; !ok || m.CC != 1 {
 		t.Fatalf("T.M = %+v, want CC 1", m)
 	}
 	if p, ok := byName["T.P"]; !ok || p.CC != 2 {
 		t.Fatalf("T.P = %+v, want CC 2", p)
 	}
-	// A bodyless declaration is skipped, not scored.
+
 	if _, ok := byName["noBody"]; ok {
 		t.Fatal("bodyless function must be skipped")
 	}
@@ -527,17 +489,6 @@ func TestAnalyzeDirSyntaxError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Differential checks against the reference tools
-// ---------------------------------------------------------------------------
-
-// TestAgainstGocyclo compares our in-process complexity against
-// github.com/fzipp/gocyclo on this very module. Skipped when the tool is absent
-// so the suite stays runnable offline.
-//
-// This is the differential check that makes the hand-rolled AST counter
-// trustworthy: gocyclo is the de facto reference implementation of CC v1, and
-// if our numbers disagree with it anywhere, our scores are wrong.
 func TestAgainstGocyclo(t *testing.T) {
 	gocyclo, err := exec.LookPath("gocyclo")
 	if err != nil {
@@ -547,14 +498,9 @@ func TestAgainstGocyclo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// gocyclo exits non-zero when its average or top-level thresholds trip, and
-	// it still prints the full report, so the exit status is not a failure
-	// signal here.
+
 	out, _ := exec.Command(gocyclo, "-avg", root).CombinedOutput()
 
-	// gocyclo output: "<cc> <pkg> <func> <file>:<line>:<col>"
-	// The file field contains a drive letter on Windows, so it must be split
-	// from the right, never the left.
 	oracle := map[string]int{}
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
@@ -570,11 +516,10 @@ func TestAgainstGocyclo(t *testing.T) {
 			continue
 		}
 		name := fields[2]
-		// gocyclo names methods "(T).M"; normalise to our "T.M".
+
 		name = strings.ReplaceAll(name, "(", "")
 		name = strings.ReplaceAll(name, ")", "")
 
-		// fields[3] is "<path>:<line>:<col>"; strip the two trailing integers.
 		loc := fields[3]
 		for i := 0; i < 2; i++ {
 			c := strings.LastIndexByte(loc, ':')
@@ -583,8 +528,15 @@ func TestAgainstGocyclo(t *testing.T) {
 			}
 			loc = loc[:c]
 		}
-		base := filepath.Base(loc)
-		oracle[base+"|"+name] = cc
+		rel := filepath.ToSlash(loc)
+		if i := strings.Index(rel, "cmd/"); i >= 0 {
+			rel = rel[i:]
+		} else if i := strings.Index(rel, "internal/"); i >= 0 {
+			rel = rel[i:]
+		} else {
+			rel = filepath.Base(loc)
+		}
+		oracle[rel+"|"+name] = cc
 	}
 	if len(oracle) == 0 {
 		t.Fatalf("gocyclo produced no parseable output; first line was %q", firstLine(string(out)))
@@ -601,8 +553,20 @@ func TestAgainstGocyclo(t *testing.T) {
 
 	compared := 0
 	for _, f := range funcs {
-		key := f.File + "|" + f.Name
-		want, ok := oracle[key]
+		rel := filepath.ToSlash(filepath.Join(strings.TrimPrefix(f.Package, module+"/"), f.File))
+		if strings.HasPrefix(rel, "/") {
+			rel = strings.TrimPrefix(rel, "/")
+		}
+		keys := []string{rel + "|" + f.Name, f.File + "|" + f.Name}
+		var want int
+		var key string
+		ok := false
+		for _, k := range keys {
+			if w, hit := oracle[k]; hit {
+				want, key, ok = w, k, true
+				break
+			}
+		}
 		if !ok {
 			continue
 		}
@@ -617,7 +581,6 @@ func TestAgainstGocyclo(t *testing.T) {
 	t.Logf("matched gocyclo on %d functions", compared)
 }
 
-// firstLine returns the first non-empty line of s, for diagnostics.
 func firstLine(s string) string {
 	for _, l := range strings.Split(s, "\n") {
 		if strings.TrimSpace(l) != "" {
@@ -627,7 +590,6 @@ func firstLine(s string) string {
 	return ""
 }
 
-// must writes a file, creating parent directories.
 func must(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

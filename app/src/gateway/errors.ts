@@ -1,11 +1,3 @@
-/**
- * JSON-RPC error envelope (`api_contract.md` §3).
- *
- * `code` is always `-32000`; the machine-readable contract is `data.err`.
- * Unknown `err` values are treated as fatal client bugs, so the union in
- * `types.ts` is exhaustive for everything the mock can emit.
- */
-
 import type { GatewayErrorCode } from './types';
 
 export const SERVER_ERROR_CODE = -32000;
@@ -23,7 +15,6 @@ export class GatewayError extends Error {
     this.detail = detail;
   }
 
-  /** Human copy for the UI. Never shows a raw code without a sentence. */
   get humanMessage(): string {
     switch (this.err) {
       case 'ErrUnknownWorkspace':
@@ -72,12 +63,10 @@ export class GatewayError extends Error {
   }
 }
 
-/** Type guard used by the query layer to decide between retry and fatal. */
 export function isGatewayError(value: unknown): value is GatewayError {
   return value instanceof GatewayError;
 }
 
-/** `{ jsonrpc, id, error }` envelope builder — matches §3 byte for byte. */
 export function errorEnvelope(id: number | string, error: GatewayError) {
   return {
     jsonrpc: '2.0' as const,

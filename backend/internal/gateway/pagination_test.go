@@ -5,12 +5,6 @@ import (
 	"testing"
 )
 
-// This file pins the keyset-pagination convention (api_contract.md §0) and the
-// opaque-cursor contract. Both are pure functions, so every case is a table row;
-// the cap is asserted in BOTH directions (200 accepted, 201 rejected) because a
-// clamp would make has_more lie.
-
-// TestPageLimitCap pins the 200-item cap exactly at its boundary.
 func TestPageLimitCap(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -48,9 +42,6 @@ func TestPageLimitCap(t *testing.T) {
 	}
 }
 
-// TestCursorRoundTrip asserts a cursor minted for a key tuple decodes to exactly
-// that tuple, including int64 precision (a float64 round-trip would corrupt a
-// hlc_wall_ms).
 func TestCursorRoundTrip(t *testing.T) {
 	const big = int64(1) << 60
 	cursor := EncodeCursor("branch-a", big, int64(7))
@@ -73,12 +64,10 @@ func TestCursorRoundTrip(t *testing.T) {
 	}
 }
 
-// TestCursorRejectionMatrix asserts every malformed cursor is a TYPED error, never
-// a panic and never silently ignored (silently restarting would re-deliver a page).
 func TestCursorRejectionMatrix(t *testing.T) {
 	valid := EncodeCursor(int64(1))
 	cases := map[string]string{
-		"":                     "empty cursor is not malformed, just absent", // handled below
+		"":                     "empty cursor is not malformed, just absent",
 		"!!!!":                 "not base64url",
 		"aGVsbG8":              "base64 but not JSON",
 		"e30":                  "JSON object with no key member",
@@ -91,7 +80,7 @@ func TestCursorRejectionMatrix(t *testing.T) {
 	}
 	for cursor, why := range cases {
 		if cursor == "" {
-			// The empty cursor means "first page" and must be accepted.
+
 			if _, err := ParsePage(nil, ptrString("")); err != nil {
 				t.Fatalf("empty cursor refused: %v", err)
 			}
@@ -108,7 +97,6 @@ func TestCursorRejectionMatrix(t *testing.T) {
 	}
 }
 
-// TestCursorTooLarge pins the size bound so a huge string costs nothing to refuse.
 func TestCursorTooLarge(t *testing.T) {
 	huge := make([]byte, maxCursorBytes+1)
 	for i := range huge {
@@ -119,8 +107,6 @@ func TestCursorTooLarge(t *testing.T) {
 	}
 }
 
-// TestNextCursorOnlyWhenMore pins "has_more implies next_cursor": a false has_more
-// must never carry a cursor, or a client would page forever.
 func TestNextCursorOnlyWhenMore(t *testing.T) {
 	if got := NextCursor(false, int64(9)); got != "" {
 		t.Fatalf("has_more=false produced cursor %q", got)

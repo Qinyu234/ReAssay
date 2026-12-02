@@ -1,21 +1,5 @@
 package fsops
 
-// This file is the wildmatch engine: rule 4 of ignore.go. It ports the matching
-// behaviour of git's wildmatch.c as described in research item 19 (go-git is a port
-// of wildmatch.c at tag v2.54.0), confined to the subset an ignore pattern can spell.
-//
-// Two deliberate behaviours, both matching wildmatch.c:
-//
-//   - a malformed bracket expression ("[abc" with no closing ']') is a literal '[',
-//     not an error: git does not fail a walk over a broken ignore line;
-//   - a ']' in the first body position is a literal, per POSIX, and a leading '!' or
-//     '^' negates the set.
-
-// matchSegments matches folded pattern components against folded path components.
-//
-// '**' is the only multi-component element. The recursion consumes at least one
-// element of one slice per frame, so depth is bounded by len(pat)+len(path) and the
-// whole match is polynomial: a pattern like "**/**/**" cannot blow up.
 func matchSegments(pat, path []string, fold func(string) string) bool {
 	if len(pat) == 0 {
 		return len(path) == 0
@@ -32,12 +16,6 @@ func matchSegments(pat, path []string, fold func(string) string) bool {
 	return matchSegments(pat[1:], path[1:], fold)
 }
 
-// matchDoubleStar handles a leading '**'.
-//
-// A trailing "/**" matches everything *inside*, not the directory itself, which is why the
-// len(pat)==1 case requires at least one path component. That distinction is what makes
-// "a/**" ignore "a/b" without also ignoring "a", so a negation inside "a" remains meaningful
-// for "a" itself.
 func matchDoubleStar(pat, path []string, fold func(string) string) bool {
 	if len(pat) == 1 {
 		return len(path) > 0
@@ -50,14 +28,10 @@ func matchDoubleStar(pat, path []string, fold func(string) string) bool {
 	return false
 }
 
-// matchSegment is wildmatch without WM_PATHNAME, confined to one component: '*' and
-// '?' never cross a separator, '[...]' is a bracket expression, and '\x' is a literal
-// x.
 func matchSegment(pat, name string) bool {
 	return segMatch(pat, name, 0, 0)
 }
 
-// segMatch advances through pat and name together.
 func segMatch(pat, name string, pi, ni int) bool {
 	for pi < len(pat) {
 		switch pat[pi] {
@@ -72,7 +46,7 @@ func segMatch(pat, name string, pi, ni int) bool {
 		case '\\':
 			pi, ni = pi+1, ni+1
 			if pi >= len(pat) {
-				// A trailing backslash matches a literal backslash.
+
 				return ni == len(name)
 			}
 			if ni > len(name) || name[ni-1] != pat[pi] {
@@ -96,8 +70,6 @@ func segMatch(pat, name string, pi, ni int) bool {
 	return ni == len(name)
 }
 
-// matchStar handles a '*' run. Consecutive stars collapse to one, so a '**' inside a
-// component behaves like '*', per wildmatch without WM_PATHNAME.
 func matchStar(pat, name string, pi, ni int) bool {
 	for pi < len(pat) && pat[pi] == '*' {
 		pi++
@@ -113,13 +85,10 @@ func matchStar(pat, name string, pi, ni int) bool {
 	return false
 }
 
-// matchBracket evaluates the bracket expression at pat[start] == '['. It returns
-// whether it matched name[ni], the index past the expression, and how many bytes were
-// consumed (0 or 1).
 func matchBracket(pat string, start int, name string, ni int) (matched bool, next, consumed int) {
 	end, ok := bracketEnd(pat, start)
 	if !ok {
-		// Unterminated: '[' is a literal byte.
+
 		if ni >= len(name) {
 			return false, start + 1, 0
 		}
@@ -142,8 +111,6 @@ func matchBracket(pat string, start int, name string, ni int) (matched bool, nex
 	return hit, end + 1, 1
 }
 
-// bracketContains reports whether the bracket body matches byte c, honouring ranges
-// ("a-z") and backslash escapes.
 func bracketContains(body string, c byte) bool {
 	for i := 0; i < len(body); {
 		if i+2 < len(body) && body[i+1] == '-' {
@@ -168,9 +135,6 @@ func bracketContains(body string, c byte) bool {
 	return false
 }
 
-// bracketEnd finds the ']' closing the expression opened at pat[start] == '['. A ']'
-// in the first body position is literal (POSIX rule); a leading '!' or '^' does not
-// change that.
 func bracketEnd(pat string, start int) (int, bool) {
 	i := start + 1
 	if i < len(pat) && (pat[i] == '!' || pat[i] == '^') {

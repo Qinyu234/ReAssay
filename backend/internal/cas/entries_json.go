@@ -4,32 +4,12 @@ import (
 	"strings"
 )
 
-// entries_json canonical form constants.
 const (
-	// jsonEntryCapacityBytes is the per-entry capacity heuristic for the
-	// encoder's output buffer: quoted name + fixed fields + 64-hex digest.
 	jsonEntryCapacityBytes = 160
-	// jsonObjectOverheadBytes accounts for the braces and separators.
+
 	jsonObjectOverheadBytes = 2
 )
 
-// EntriesJSON emits the canonical file_trees.entries_json document.
-//
-// Canonical form (pinned here because schema_and_contracts.md §1.2 requires it
-// but does not spell it out):
-//
-//   - one JSON object, no whitespace, keys in Git tree-entry order (directory
-//     sort keys carry the injected '/'),
-//   - each value is exactly
-//     {"type":"file","sha256":"<64 lowercase hex>","exec":<true|false>} or
-//     {"type":"dir","tree_sha256":"<64 lowercase hex>"},
-//   - field order inside each value is fixed as written above,
-//   - strings are escaped minimally: no HTML escaping and no \u form for
-//     printable ASCII, so a name round-trips byte-for-byte.
-//
-// encoding/json cannot produce this document (it sorts map keys and escapes
-// <, >, & by default), which is why the encoder is hand-written. Because the
-// encoder is the only writer, its output is by definition the canonical form.
 func (t Tree) EntriesJSON() ([]byte, error) {
 	buf := make([]byte, 0, jsonObjectOverheadBytes+len(t.Entries)*jsonEntryCapacityBytes)
 	buf = append(buf, '{')
@@ -45,7 +25,6 @@ func (t Tree) EntriesJSON() ([]byte, error) {
 	return buf, nil
 }
 
-// appendEntryValue writes one entry's JSON value.
 func appendEntryValue(buf []byte, e Entry) []byte {
 	if e.Kind == KindDir {
 		buf = append(buf, `{"type":"dir","tree_sha256":"`...)
@@ -60,7 +39,6 @@ func appendEntryValue(buf []byte, e Entry) []byte {
 	return append(buf, `","exec":false}`...)
 }
 
-// appendJSONString writes a minimally-escaped JSON string literal.
 func appendJSONString(buf []byte, s string) []byte {
 	buf = append(buf, '"')
 	for i := 0; i < len(s); i++ {
@@ -92,14 +70,6 @@ func appendJSONString(buf []byte, s string) []byte {
 	return append(buf, '"')
 }
 
-// ParseEntriesJSON decodes file_trees.entries_json and REQUIRES canonical
-// bytes.
-//
-// The check is "re-encode and compare byte-for-byte". That is deliberately the
-// whole validation: it cannot forget a rule, and it cannot drift from the
-// encoder. It rejects unsorted keys, whitespace, wrong field order, wrong mode
-// spelling, duplicate keys, non-minimal escapes and any other second encoding
-// of the same tree.
 func ParseEntriesJSON(b []byte) (Tree, error) {
 	entries, err := scanEntriesJSON(b)
 	if err != nil {
@@ -116,16 +86,11 @@ func ParseEntriesJSON(b []byte) (Tree, error) {
 	return tree, nil
 }
 
-// jsonCursor is a minimal strict JSON walker for the fixed entries_json
-// schema.
 type jsonCursor struct {
 	b   []byte
 	pos int
 }
 
-// scanEntriesJSON parses the object shape, leaving order and byte-exactness to
-// the caller's re-encode comparison except where an early rejection yields a
-// better message.
 func scanEntriesJSON(b []byte) ([]Entry, error) {
 	p := &jsonCursor{b: b}
 	p.skipSpace()
@@ -189,7 +154,6 @@ func scanEntriesJSON(b []byte) ([]Entry, error) {
 	return entries, nil
 }
 
-// finishEmpty validates that an empty object consumes the whole buffer.
 func (p *jsonCursor) finishEmpty() ([]Entry, error) {
 	p.skipSpace()
 	if p.pos != len(p.b) {
@@ -217,9 +181,6 @@ func (p *jsonCursor) skipSpace() {
 	}
 }
 
-// string parses a JSON string literal. Escapes beyond the minimal set are
-// rejected, which also means a name encoded as "\u0061" cannot smuggle in a
-// second valid encoding.
 func (p *jsonCursor) string() (string, error) {
 	if !p.consume('"') {
 		return "", canonicalErr("expected string at offset %d", p.pos)
@@ -236,7 +197,7 @@ func (p *jsonCursor) string() (string, error) {
 				return "", err
 			}
 		case c < utf8RuneSelf:
-			// Raw control bytes are not canonical: the encoder writes \u00XX.
+
 			return "", canonicalErr("raw control byte 0x%02x in string", c)
 		default:
 			sb.WriteByte(c)
@@ -246,9 +207,8 @@ func (p *jsonCursor) string() (string, error) {
 	return "", canonicalErr("unterminated string")
 }
 
-// escape decodes one backslash escape into sb.
 func (p *jsonCursor) escape(sb *strings.Builder) error {
-	p.pos++ // backslash
+	p.pos++
 	if p.pos >= len(p.b) {
 		return canonicalErr("truncated escape")
 	}
@@ -274,8 +234,6 @@ func (p *jsonCursor) escape(sb *strings.Builder) error {
 	return nil
 }
 
-// unicodeEscape accepts only the minimal \u00XX form the encoder emits, and
-// only for control characters.
 func (p *jsonCursor) unicodeEscape(sb *strings.Builder) error {
 	if p.pos+4 >= len(p.b) {
 		return canonicalErr("truncated \\u escape")
@@ -289,11 +247,10 @@ func (p *jsonCursor) unicodeEscape(sb *strings.Builder) error {
 		return canonicalErr("non-minimal \\u escape %q", hexStr)
 	}
 	sb.WriteByte(byte(cp))
-	p.pos += 5 // 'u' plus four digits
+	p.pos += 5
 	return nil
 }
 
-// parseHex4 decodes exactly four lowercase hex digits.
 func parseHex4(s string) (int, error) {
 	const hexDigits = 4
 	if len(s) != hexDigits {
@@ -316,7 +273,6 @@ func parseHex4(s string) (int, error) {
 	return v, nil
 }
 
-// entryValue parses {"type":...,...} for one entry.
 func (p *jsonCursor) entryValue(name string) (Entry, error) {
 	if !p.consume('{') {
 		return Entry{}, canonicalErr("entry %q must be an object", name)
@@ -348,11 +304,6 @@ func (p *jsonCursor) entryValue(name string) (Entry, error) {
 	return f.resolve(name)
 }
 
-// entryFields accumulates one entry's decoded fields.
-//
-// The type/hash-name pairing is checked after the loop rather than inline:
-// JSON field order carries no meaning, and a mid-loop check would make the
-// verdict depend on whether "type" happened to come first.
 type entryFields struct {
 	kindStr  string
 	hashStr  string

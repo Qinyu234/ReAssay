@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// TestIgnoreWildmatch pins the wildmatch engine's behaviour on the cases that distinguish a
-// real wildmatch port from a naive glob. Each row is (pattern, name, want).
 func TestIgnoreWildmatch(t *testing.T) {
 	cases := []struct {
 		pat, name string
@@ -32,16 +30,16 @@ func TestIgnoreWildmatch(t *testing.T) {
 		{"[!a-c]", "d", true},
 		{"[!a-c]", "b", false},
 		{"[^a-c]", "d", true},
-		{"[]]", "]", true},     // ']' first in body is literal
-		{"[!]]", "a", true},    // negated literal ']'
-		{"[abc", "[abc", true}, // unterminated is a literal '['
+		{"[]]", "]", true},
+		{"[!]]", "a", true},
+		{"[abc", "[abc", true},
 		{"*[abc", "x[abc", true},
-		{`\*`, "*", true}, // escaped star is literal
+		{`\*`, "*", true},
 		{`\*`, "a", false},
 		{`\?`, "?", true},
 		{`a\*b`, "a*b", true},
 		{"", "", true},
-		{"**", "abc", true}, // '**' inside one component behaves as '*'
+		{"**", "abc", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.pat+"/"+tc.name, func(t *testing.T) {
@@ -52,8 +50,6 @@ func TestIgnoreWildmatch(t *testing.T) {
 	}
 }
 
-// TestIgnoreSemantics pins the documented priority rules of research item 19 as one table:
-// anchoring, dir-only, negation, and '**' placement.
 func TestIgnoreSemantics(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -62,23 +58,23 @@ func TestIgnoreSemantics(t *testing.T) {
 		isDir   bool
 		ignored bool
 	}{
-		// Rule 1: comments, blanks, escaped hashes.
+
 		{"comment ignored", []string{"# comment", "b"}, "b", false, true},
 		{"blank ignored", []string{"", "b"}, "b", false, true},
 		{"escaped hash is a name", []string{`\#x`}, "#x", false, true},
 		{"hash name not matched by comment", []string{`\#x`}, "y", false, false},
-		// Rule 2: negation and dir-only.
+
 		{"negation re-includes", []string{"*.log", "!keep.log"}, "keep.log", false, false},
 		{"negation after match wins", []string{"!keep.log", "*.log"}, "keep.log", false, true},
 		{"dir only does not match file", []string{"build/"}, "build", false, false},
 		{"dir only matches dir", []string{"build/"}, "build", true, true},
-		// Rule 3: anchoring.
+
 		{"basename matches at depth", []string{"b.txt"}, "x/y/b.txt", false, true},
 		{"anchored matches only at root", []string{"/b.txt"}, "x/y/b.txt", false, false},
 		{"anchored matches at root", []string{"/b.txt"}, "b.txt", false, true},
 		{"slash anchors", []string{"x/b.txt"}, "x/b.txt", false, true},
 		{"slash anchored does not match deeper", []string{"x/b.txt"}, "a/x/b.txt", false, false},
-		// Rule 4: '**'.
+
 		{"leading double star", []string{"**/b.txt"}, "a/b.txt", false, true},
 		{"leading double star at root", []string{"**/b.txt"}, "b.txt", false, true},
 		{"trailing double star", []string{"a/**"}, "a/b/c", false, true},
@@ -86,7 +82,7 @@ func TestIgnoreSemantics(t *testing.T) {
 		{"middle double star", []string{"a/**/z"}, "a/b/c/z", false, true},
 		{"middle double star zero dirs", []string{"a/**/z"}, "a/z", false, true},
 		{"middle double star one dir", []string{"a/**/z"}, "a/b/z", false, true},
-		// Trailing spaces.
+
 		{"trailing spaces trimmed", []string{"b   "}, "b", false, true},
 		{"escaped trailing space kept", []string{`b\ `}, "b ", false, true},
 		{"escaped trailing space not plain", []string{`b\ `}, "b", false, false},
@@ -103,8 +99,6 @@ func TestIgnoreSemantics(t *testing.T) {
 	}
 }
 
-// TestIgnorePrecedence is rule 5 as a property: the deepest file wins, and the last line in a
-// file wins. Both directions are covered so an implementation that only handles one dies.
 func TestIgnorePrecedence(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -176,11 +170,6 @@ func TestIgnorePrecedence(t *testing.T) {
 	}
 }
 
-// TestIgnoreAncestorExclusion is rule 6: a file under an ignored directory stays ignored even
-// when a deeper file or a later negation tries to re-include it. This is the property no flat
-// pattern list can express, so it gets its own test with the adversarial shapes. A false row is
-// included deliberately: it proves the contrast that a negation still works when only the file
-// (not its parent directory) matched.
 func TestIgnoreAncestorExclusion(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -240,9 +229,6 @@ func TestIgnoreAncestorExclusion(t *testing.T) {
 	}
 }
 
-// TestIgnoreCaseFolding proves the fold hook is applied to both pattern and candidate, and
-// that a nil fold is case-sensitive. It also demonstrates the mutation-sensitive inverse: with
-// a fold set, a folded and an unfolded spelling must give the same verdict.
 func TestIgnoreCaseFolding(t *testing.T) {
 	fold := strings.ToUpper
 	t.Run("folded pattern matches mixed-case path", func(t *testing.T) {
@@ -271,8 +257,6 @@ func TestIgnoreCaseFolding(t *testing.T) {
 	})
 }
 
-// TestIgnoreLoadDirThroughGate proves the loader reads .gitignore through the Gate and that a
-// missing file is not an error.
 func TestIgnoreLoadDirThroughGate(t *testing.T) {
 	ops, gate, _, _, base := newTestOps(t)
 	writeFile(t, base, ".gitignore", "*.tmp\n")
@@ -299,7 +283,6 @@ func TestIgnoreLoadDirThroughGate(t *testing.T) {
 	gateBeforeBytes(t, ops.gateLog())
 }
 
-// TestIgnoreMissingFileIsNotAnError proves LoadDir tolerates a directory with no ignore file.
 func TestIgnoreMissingFileIsNotAnError(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	mkdirAll(t, base, "d")
@@ -312,7 +295,6 @@ func TestIgnoreMissingFileIsNotAnError(t *testing.T) {
 	}
 }
 
-// TestIgnoreFileLineSplitting covers BOM handling, CRLF, and the trailing empty element.
 func TestIgnoreFileLineSplitting(t *testing.T) {
 	cases := []struct {
 		name string
@@ -341,7 +323,6 @@ func TestIgnoreFileLineSplitting(t *testing.T) {
 	}
 }
 
-// TestNopMatcherIgnoresNothing pins the no-ignore matcher.
 func TestNopMatcherIgnoresNothing(t *testing.T) {
 	var m IgnoreMatcher = NopMatcher{}
 	for _, p := range []string{"a", "a/b", ".git/config", "x/y/z.txt"} {

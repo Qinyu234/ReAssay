@@ -91,19 +91,12 @@ def test_loopback_origin_is_accepted(admin):
     assert reply.body is not None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "gateway/origin.go: only GET/HEAD may omit Origin; POST /rpc requires "
-        "an allowlisted Origin (originOptional). Harness documents the real "
-        "policy — non-browser POST without Origin is ErrForbiddenOrigin."
-    ),
-)
-def test_no_origin_header_is_accepted_for_non_browser_clients(admin):
-    """POST /rpc without Origin is refused by the gateway (see origin.go)."""
+def test_no_origin_header_is_rejected_on_post_rpc(admin):
+    """POST /rpc without Origin is ErrForbiddenOrigin (gateway/origin.go)."""
     client = admin.with_headers(host=f"127.0.0.1:{admin.port}", origin=None)
     reply = client.call("branch.list", {"wp_id": "anything"})
-    assert reply.status != 403
+    assert reply.status == 403
+    assert reply.error.message == "ErrForbiddenOrigin"
 
 
 # --------------------------------------------------------------------------- #

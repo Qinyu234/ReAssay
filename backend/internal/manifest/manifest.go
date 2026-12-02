@@ -1,18 +1,3 @@
-// Package manifest owns the pinned RPC surface: the MCP `tools/list` manifest
-// generated mechanically from docs/api_contract.md.
-//
-// Two artefacts live here:
-//
-//   - tools_golden.json — the generated manifest, checked in and embedded so the
-//     daemon never reads docs/ at runtime.
-//   - Generate — the pure function that turns contract bytes into that JSON,
-//     used by tests to prove the golden file still matches the contract and to
-//     prove the golden test has teeth (see mutate_test.go).
-//
-// Nothing here invents parameters: every tool's input schema is derived from the
-// signature in the contract's TypeScript blocks, and any type name the contract
-// never defines is emitted as an explicit x-unresolved marker rather than a
-// guessed shape.
 package manifest
 
 import (
@@ -25,24 +10,15 @@ import (
 	"sync"
 )
 
-// Source is the contract document this manifest is generated from.
 const Source = "docs/api_contract.md"
 
-// Plane names the credential plane a method belongs to. It is derived from the
-// contract: a method whose signature carries ParamPrincipalToken is agent-plane
-// (the token is passed through to the backend), everything else is human-plane
-// (per-boot admin token, never leaves the process).
 const (
 	PlaneHuman = "human"
 	PlaneAgent = "agent"
 )
 
-// ParamPrincipalToken is the agent-plane credential parameter name pinned by
-// api_contract.md §1. It is the single source of truth for plane derivation here
-// and for token extraction in internal/gateway.
 const ParamPrincipalToken = "principal_token"
 
-// JSON Schema keyword values, named so the lowering is grep-able.
 const (
 	jsonSchemaObject  = "object"
 	jsonSchemaString  = "string"
@@ -51,14 +27,8 @@ const (
 	schemaDDLColumn   = "x-ddl-column"
 )
 
-// ErrContract reports that the contract text could not be turned into a
-// manifest. It is a build-time defect (the contract is checked in), never a
-// runtime input error.
 var ErrContract = errors.New("api_contract.md is not machine-readable")
 
-// Tool is one MCP tools/list entry plus the ReAssay-specific annotations the
-// gateway needs for routing. Field names follow the MCP wire shape for fields
-// MCP defines; our additions are x-prefixed.
 type Tool struct {
 	Name         string         `json:"name"`
 	Description  string         `json:"description"`
@@ -69,7 +39,6 @@ type Tool struct {
 	Errors       []string       `json:"x-errors,omitempty"`
 }
 
-// Document is the whole generated artefact.
 type Document struct {
 	JSONRPC string `json:"jsonrpc"`
 	Source  string `json:"x-source"`
@@ -85,8 +54,6 @@ var (
 	embedErr error
 )
 
-// Embedded returns the embedded manifest. It is parsed once; the embedded bytes
-// are the contract-verified golden file, so a parse failure is a build defect.
 func Embedded() (Document, error) {
 	once.Do(func() {
 		embedErr = json.Unmarshal(golden, &embedded)
@@ -97,7 +64,6 @@ func Embedded() (Document, error) {
 	return embedded, nil
 }
 
-// Tools returns the embedded tool list in contract order.
 func Tools() []Tool {
 	doc, err := Embedded()
 	if err != nil {
@@ -106,7 +72,6 @@ func Tools() []Tool {
 	return doc.Tools
 }
 
-// Lookup returns the tool with the given name.
 func Lookup(name string) (Tool, bool) {
 	for _, t := range Tools() {
 		if t.Name == name {
@@ -116,7 +81,6 @@ func Lookup(name string) (Tool, bool) {
 	return Tool{}, false
 }
 
-// Names returns every method name in contract order.
 func Names() []string {
 	tools := Tools()
 	out := make([]string, 0, len(tools))
@@ -126,14 +90,12 @@ func Names() []string {
 	return out
 }
 
-// Golden returns a copy of the embedded raw manifest bytes.
 func Golden() []byte {
 	out := make([]byte, len(golden))
 	copy(out, golden)
 	return out
 }
 
-// Canonical re-indents a manifest JSON document so comparisons are byte-stable.
 func Canonical(raw []byte) ([]byte, error) {
 	var doc Document
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -149,7 +111,6 @@ func Canonical(raw []byte) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-// SortedErrors returns the error set in a stable order.
 func SortedErrors(in []string) []string {
 	out := append([]string(nil), in...)
 	sort.Strings(out)

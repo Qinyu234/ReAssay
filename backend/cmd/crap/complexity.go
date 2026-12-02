@@ -13,22 +13,19 @@ import (
 	"strings"
 )
 
-// Function is one analysed declared function or method.
 type Function struct {
-	// Package is the Go import path the function belongs to.
 	Package string `json:"package"`
-	// File is the base name of the source file.
+
 	File string `json:"file"`
-	// Name is the display name: "Func" or "Recv.Method".
+
 	Name string `json:"name"`
-	// Line and EndLine bound the function body in the source file.
+
 	Line    int `json:"line"`
 	EndLine int `json:"end_line"`
-	// CC is the cyclomatic complexity, always >= 1.
+
 	CC int `json:"cc"`
 }
 
-// Display renders the function as "pkg.Func" for reports.
 func (f Function) Display() string {
 	pkg := f.Package
 	if i := strings.LastIndexByte(pkg, '/'); i >= 0 {
@@ -37,18 +34,10 @@ func (f Function) Display() string {
 	return pkg + "." + f.Name
 }
 
-// skipDirs are never descended into.
 var skipDirs = map[string]struct{}{
 	".git": {}, "testdata": {}, "vendor": {}, "node_modules": {}, ".idea": {},
 }
 
-// AnalyzeDir parses every non-test .go file under dir and returns one Function
-// per declared function, with cyclomatic complexity computed in-process.
-//
-// module is the module path from go.mod; import paths are derived from it and
-// the file's directory so they line up with the names in a coverage profile.
-//
-// exclude, when non-nil, drops source files whose slash-separated path matches.
 func AnalyzeDir(dir, module string, exclude *regexp.Regexp) ([]Function, error) {
 	var out []Function
 	fset := token.NewFileSet()
@@ -97,8 +86,6 @@ func AnalyzeDir(dir, module string, exclude *regexp.Regexp) ([]Function, error) 
 	return out, nil
 }
 
-// importPathFor turns a directory into a Go import path relative to the module
-// root. root is the analysis root (normally the module root).
 func importPathFor(pkgDir, root, module string) string {
 	rel, err := filepath.Rel(root, pkgDir)
 	if err != nil || rel == "." || rel == "" {
@@ -106,14 +93,12 @@ func importPathFor(pkgDir, root, module string) string {
 	}
 	rel = filepath.ToSlash(rel)
 	if rel == ".." || strings.HasPrefix(rel, "../") {
-		// Directory outside the analysis root: synthesise a stable name from the
-		// base so the report is still readable.
+
 		return module + "/" + filepath.Base(pkgDir)
 	}
 	return module + "/" + rel
 }
 
-// functionsInFile extracts the declared functions of one parsed file.
 func functionsInFile(fset *token.FileSet, file *ast.File, pkg, filename string) []Function {
 	var out []Function
 	for _, decl := range file.Decls {
@@ -133,8 +118,6 @@ func functionsInFile(fset *token.FileSet, file *ast.File, pkg, filename string) 
 	return out
 }
 
-// funcName renders "Func" for a top-level function and "Recv.Method" for a
-// method, using the base type name (so a pointer receiver still reads as Node).
 func funcName(fn *ast.FuncDecl) string {
 	if fn.Recv == nil || len(fn.Recv.List) == 0 {
 		return fn.Name.Name
@@ -142,8 +125,6 @@ func funcName(fn *ast.FuncDecl) string {
 	return receiverName(fn.Recv.List[0].Type) + "." + fn.Name.Name
 }
 
-// receiverName unwraps pointer, generic and qualified receiver types down to a
-// bare identifier.
 func receiverName(expr ast.Expr) string {
 	switch t := expr.(type) {
 	case *ast.StarExpr:
@@ -162,17 +143,6 @@ func receiverName(expr ast.Expr) string {
 	return "?"
 }
 
-// CyclomaticComplexity returns the v1 cyclomatic complexity of a function body,
-// using exactly the rule github.com/fzipp/gocyclo uses: start at 1, then add one
-// for each if, for, range, and each && or ||; then add one for each `case`
-// clause that has at least one expression, and each `select` communication
-// clause with at least one expression.
-//
-// The `default:` clause and a bare `case <-done:` are NOT counted, because they
-// add no predicate -- gocyclo ignores them and so must we, or the two tools
-// disagree by one on every switch and the differential test
-// (TestAgainstGocyclo) fails. Counting is done over the AST rather than by line
-// scanning, so a case inside a nested switch is attributed where it appears.
 func CyclomaticComplexity(body *ast.BlockStmt) int {
 	if body == nil {
 		return 1
@@ -183,12 +153,12 @@ func CyclomaticComplexity(body *ast.BlockStmt) int {
 		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt:
 			cc++
 		case *ast.CaseClause:
-			// A default clause has an empty expression list.
+
 			if len(t.List) > 0 {
 				cc++
 			}
 		case *ast.CommClause:
-			// `default:` in a select has no communication statement.
+
 			if t.Comm != nil {
 				cc++
 			}
@@ -202,9 +172,6 @@ func CyclomaticComplexity(body *ast.BlockStmt) int {
 	return cc
 }
 
-// ModulePath reads the module path from go.mod in dir. It fails loudly rather
-// than guessing, because a wrong module path silently unmatches every coverage
-// entry and would report every function as uncovered.
 func ModulePath(dir string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {

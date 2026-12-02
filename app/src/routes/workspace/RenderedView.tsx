@@ -1,20 +1,3 @@
-/**
- * Source ↔ Rendered reading surface (`frontend.md` §0 Obsidian/Typora row,
- * §4.1 `RenderedView`; `docs/ui_design.md` §4 "Rendered view").
- *
- * Two hard safety rules and one anti-flash rule:
- *  - scripts off: `sandbox` carries **no** `allow-scripts` and no
- *    `allow-same-origin`, so model-authored HTML cannot execute or reach the
- *    gateway's origin;
- *  - the injected document sets bg.base + color-scheme from the active theme
- *    in the first inline style, *before* any content (ui_design.md §6);
- *  - swaps are double-buffered: the new frame mounts at opacity 0 over the old,
- *    fades in, and only then does the old one unmount.
- *
- * Markdown blocks carry `data-ll-start` / `data-ll-end` (LogicalLineSpan) so
- * Source ↔ Rendered toggles and edit-squeeze keep the same logical line.
- */
-
 import { useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react';
 import { currentMode, tokenSets, tokens } from '../../theme/tokens';
 import {
@@ -25,20 +8,14 @@ import {
 } from './lineBridge';
 
 interface RenderedViewProps {
-  /** Markdown or HTML source at the current pin. */
   content: string;
-  /** `index.md` / `report.html` etc. Controls the rendering path. */
   path: string;
-  /** Identifies the (path, snap) pair; a change triggers the fade. */
   token: string;
-  /** 1-based absolute first logical line of `content` in the file. */
   startLine?: number;
-  /** Absolute logical line to bring into view after mount / mode switch. */
   focusLine?: number | null;
 }
 
 export interface RenderedViewHandle {
-  /** Absolute logical line for the topmost visible VisualDOMBlock. */
   getTopLogicalLine: () => number | null;
 }
 
@@ -64,10 +41,6 @@ export const RenderedView = forwardRef<RenderedViewHandle, RenderedViewProps>(fu
   );
 });
 
-/**
- * Double-buffered iframe host. Two frames coexist for one 120ms fade; the
- * outgoing one is only removed after its replacement is visible.
- */
 const FrameBuffer = forwardRef<
   RenderedViewHandle,
   {
@@ -83,7 +56,6 @@ const FrameBuffer = forwardRef<
     { token, html, phase: 'in' },
   ]);
   const lastToken = useRef(token);
-  /** Markdown: same-document DOM (queryable for LogicalLineSpan). HTML: iframe. */
   const mdHostRef = useRef<HTMLDivElement | null>(null);
   const htmlFrameRef = useRef<HTMLIFrameElement | null>(null);
   const blocksRef = useRef(blocks);
@@ -123,7 +95,6 @@ const FrameBuffer = forwardRef<
 
   useEffect(() => {
     scrollToFocus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusLine, token, html, isHtml]);
 
   useImperativeHandle(ref, () => ({
@@ -157,7 +128,6 @@ const FrameBuffer = forwardRef<
             ref={frame.phase === 'in' ? htmlFrameRef : undefined}
             className="sandbox-frame rendered-frame"
             title={`${title} (rendered)`}
-            /* allow-same-origin only: parent can LogicalLineSpan-scroll; still no scripts. */
             sandbox="allow-same-origin"
             srcDoc={wrapDocument(frame.html)}
             onLoad={() => {
@@ -186,7 +156,6 @@ const FrameBuffer = forwardRef<
               padding: '12px 16px',
               boxSizing: 'border-box',
             }}
-            // Markdown path is escaped in renderMarkdown; attrs are ours.
             dangerouslySetInnerHTML={{ __html: frame.html }}
           />
         ),
@@ -206,10 +175,6 @@ const FrameBuffer = forwardRef<
   );
 });
 
-/**
- * The document template. Background + color-scheme are FIRST in head so
- * pre-content paint matches the workbench theme (ui_design.md §6).
- */
 function wrapDocument(bodyHtml: string): string {
   const mode = currentMode();
   const t = tokenSets[mode];
@@ -275,10 +240,6 @@ function wrapDocument(bodyHtml: string): string {
 </html>`;
 }
 
-/* ------------------------------------------------------------------ */
-/* Minimal, safe markdown subset                                       */
-/* ------------------------------------------------------------------ */
-
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -287,10 +248,6 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/**
- * Block-level markdown → HTML with VisualDOMBlock ↔ LogicalLineSpan attrs.
- * `windowStart` is the absolute 1-based first line of `source` in the file.
- */
 export function renderMarkdown(
   source: string,
   windowStart = 1,
@@ -323,7 +280,6 @@ export function renderMarkdown(
   while (i < lines.length) {
     const line = lines[i];
 
-    // Fenced code
     const fence = line.match(/^```(\w*)/);
     if (fence) {
       const lang = fence[1];
@@ -343,7 +299,6 @@ export function renderMarkdown(
       continue;
     }
 
-    // Heading
     const heading = line.match(/^(#{1,6})\s+(.*)$/);
     if (heading) {
       const level = heading[1].length;
@@ -352,14 +307,12 @@ export function renderMarkdown(
       continue;
     }
 
-    // Horizontal rule
     if (/^---+$/.test(line.trim())) {
       pushBlock('<hr />', i, i + 1);
       i++;
       continue;
     }
 
-    // Table
     if (line.includes('|') && /^\s*\|?[\s:-]+\|[\s:|-]*$/.test(lines[i + 1] ?? '')) {
       const header = splitRow(line);
       const start = i;
@@ -379,7 +332,6 @@ export function renderMarkdown(
       continue;
     }
 
-    // Blockquote
     if (line.startsWith('> ')) {
       const quote: string[] = [];
       const start = i;
@@ -391,7 +343,6 @@ export function renderMarkdown(
       continue;
     }
 
-    // Lists (flat, which is what the fixtures use)
     if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
       const ordered = /^\s*\d+\./.test(line);
       const items: string[] = [];
@@ -409,13 +360,11 @@ export function renderMarkdown(
       continue;
     }
 
-    // Blank
     if (line.trim() === '') {
       i++;
       continue;
     }
 
-    // Paragraph
     const para: string[] = [];
     const start = i;
     while (
@@ -442,11 +391,6 @@ function splitRow(line: string): string[] {
     .map((cell) => cell.trim());
 }
 
-/**
- * Strip anything executable from HTML before it reaches the sandbox. The
- * sandbox already blocks scripts; this is defence in depth plus the "no
- * scripts" promise being visible in the source, not only in the attribute.
- */
 export function sanitizeHtml(source: string): string {
   return source
     .replace(/<script[\s\S]*?<\/script>/gi, '')

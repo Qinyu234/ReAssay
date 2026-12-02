@@ -1,29 +1,13 @@
-/**
- * Time Tree node components (`docs/ui_design.md` §4 "Global Time Tree").
- *
- * Every node is a **glyph on a transparent body** — no cards on canvas. The shape
- * carries the semantics:
- *   circle       = reversible `tx_log` row
- *   hard square  = irreversible (`is_reversible = 0`) — the lane's non-rewindable cap
- *   diamond      = fork gate (`workspace_copy_mounts` point)
- *   band         = lane background with a 1px lane-colour spine
- *
- * These are extracted from the route so the canvas file stays within the file
- * budget and the glyph rendering can be read on its own.
- */
-
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { css } from '../../theme/css';
 import { tokens } from '../../theme/tokens';
 import { NODE_GLYPH } from './layout';
 
 export interface GlyphData extends Record<string, unknown> {
-  /** `tx_seq`, shown in the tooltip. */
   label: string;
   laneColor: string;
   irreversible: boolean;
   isHead: boolean;
-  /** 0 = A (accent ring), 1 = B (white ring), -1 = unselected. */
   selectionIndex: -1 | 0 | 1;
   txSeq: number;
 }

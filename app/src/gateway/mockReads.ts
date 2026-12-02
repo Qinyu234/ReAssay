@@ -1,18 +1,9 @@
-/**
- * Read-side projections used by `MockGateway`.
- *
- * Pure functions over the fixture world: directory listing, file windows, tree
- * digest scoping. Keeping them out of the gateway class is what lets the class
- * stay under the file budget and keeps each function under the complexity budget.
- */
-
 import type { Page } from './client';
 import type { ChangedPath, EhDiffResult, Hunk, TreeEntry } from './types';
 import { diffToHunks } from './fixtures/diff';
 import { MAX_PAGE_SIZE, paginate } from './pagination';
 import { countLines, subtreeDigest, type FileNode, type Tree, type World } from './fixtures';
 
-/** One level of a Merkle tree, keyset by path. */
 export function listDirectory(
   _world: World,
   tree: Tree,
@@ -52,7 +43,6 @@ export function listDirectory(
   return paginate<TreeEntry>(rows, limit, cursor, (row) => ({ p: row.path }));
 }
 
-/** Resolve a path, allowing a unique suffix match for mount-relative refs. */
 export function resolveFile(tree: Tree, path: string): FileNode | undefined {
   const direct = tree.get(path);
   if (direct) return direct;
@@ -60,7 +50,6 @@ export function resolveFile(tree: Tree, path: string): FileNode | undefined {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-/** A 1-based inclusive line window, capped at 2000 lines (`fs_sed_r`). */
 export function readWindow(node: FileNode, startLine: number, endLine: number) {
   const lines = node.content.split('\n');
   if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
@@ -71,7 +60,6 @@ export function readWindow(node: FileNode, startLine: number, endLine: number) {
   };
 }
 
-/** Whole-file hunk, used when a diff side is added or removed. */
 function wholeFileHunk(content: string, removed = false): Hunk {
   const lines = content.split('\n');
   if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
@@ -84,13 +72,8 @@ function wholeFileHunk(content: string, removed = false): Hunk {
   };
 }
 
-/** Hunks are attached only when the whole diff is ≤50 paths (pinned). */
 export const HUNK_PATH_BUDGET = 50;
 
-/**
- * `eh.diff` projection. `object.kind = 'path'` narrows to one file, which is how
- * DiffPanel loads hunks lazily per row.
- */
 export function diffBetween(
   world: World,
   aSnap: string,
@@ -124,7 +107,6 @@ export function diffBetween(
   return { changed_paths: changed };
 }
 
-/** Number of changed paths between two snapshots (counts only, no hunks shipped). */
 export function changedPathCount(world: World, aSnap: string, bSnap: string): number {
   return diffBetween(world, aSnap, bSnap).changed_paths.length;
 }

@@ -1,12 +1,3 @@
-/**
- * Time Tree inspector panel (`frontend.md` §6.4).
- *
- * Two jobs: show the selected node's `eh.query` detail, and — when B is set —
- * show the A/B changed-path preview. The verbs offered are only the honest ones:
- * inspect, fork, rewind. Rollback is disabled with its reason when the node is
- * not on the current head lane.
- */
-
 import type { TxLogRow } from '../../gateway/types';
 import { css } from '../../theme/css';
 

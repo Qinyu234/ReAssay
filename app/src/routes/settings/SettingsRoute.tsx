@@ -1,7 +1,3 @@
-/**
- * `/settings` — minimal `meta_*` admin forms (`frontend.md` §3, §9).
- */
-
 import * as Tabs from '@radix-ui/react-tabs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';

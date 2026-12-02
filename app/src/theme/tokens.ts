@@ -1,16 +1,5 @@
-/**
- * THE theme module. `docs/ui_design.md` §3 is pinned; this file is its only
- * executable copy. Nothing else in the app may hard-code a colour, size,
- * duration, radius or shadow — import from here or use the CSS custom
- * properties this module installs.
- *
- * Anti-Flash (§6): installTheme before first paint; setTheme cross-fades 200ms;
- * boot reveal fades content from resolved bg.base (light default).
- */
-
 export type ThemeMode = 'dark' | 'light';
 
-/** Light is the product default (myopia-first). Dark matches contrast budget — not Nord. */
 const light = {
   bg: { base: '#F5F6F8', raised: '#FFFFFF', overlay: '#FFFFFF', inset: '#EBEEF2' },
   fg: { primary: '#0F1419', secondary: '#1A2330', muted: '#3A4658', faint: '#5C6B7E' },
@@ -28,7 +17,6 @@ const light = {
   },
 } as const;
 
-/** Night map: Mini Motorways asphalt — flat neutral, vivid lanes. Not blue-mud Nord. */
 const dark = {
   bg: { base: '#121212', raised: '#1C1C1C', overlay: '#2A2A2A', inset: '#0A0A0A' },
   fg: { primary: '#FAFAFA', secondary: '#E6E6E6', muted: '#B3B3B3', faint: '#8A8A8A' },
@@ -65,7 +53,6 @@ export interface ThemeTokens {
 
 export const tokenSets: Record<ThemeMode, ThemeTokens> = { dark, light };
 
-/** Static geometry + type (ui_design.md §3). */
 export const tokens = {
   font: {
     ui: '"Source Han Sans SC", "Noto Sans SC", "Segoe UI", system-ui, sans-serif',
@@ -121,7 +108,6 @@ export function tierColor(tier: 'read' | 'write' | 'destructive'): string {
   return tokenSets[currentMode()].tier[tier];
 }
 
-/** Default theme is light when unset. */
 export function currentMode(): ThemeMode {
   if (typeof document === 'undefined') return 'light';
   return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
@@ -234,9 +220,7 @@ export function setTheme(mode: ThemeMode): void {
 
   try {
     localStorage.setItem('reassay.theme', JSON.stringify({ mode }));
-  } catch {
-    /* private mode */
-  }
+  } catch {}
 
   if (!prefersReduced) {
     window.setTimeout(() => root.classList.remove('theme-fading'), tokens.motion.theme + 20);

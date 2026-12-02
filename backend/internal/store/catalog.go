@@ -6,41 +6,29 @@ import (
 	"strings"
 )
 
-// SQL object kinds reported by CREATE parsing and by sqlite_master.
 const (
 	kindTable   = "TABLE"
 	kindTrigger = "TRIGGER"
 	kindIndex   = "INDEX"
 )
 
-// Catalog is the named schema objects the gateway asserts on before it accepts
-// traffic. Every slice is sorted and de-duplicated.
 type Catalog struct {
 	Tables   []string
 	Triggers []string
 	Indexes  []string
 }
 
-// MasterRow is one (type, name) row from the catalog introspection query.
 type MasterRow struct {
 	Type string
 	Name string
 }
 
-// QueryCatalogSQL is the read-only introspection query.
-//
-// Only (type, name) is selected: live DDL text is never compared to the
-// document's text, because a formatting difference in a database is not drift
-// while a missing object is.
 func QueryCatalogSQL() string {
 	return `SELECT type, name FROM sqlite_master
 WHERE type IN ('table','trigger','index')
 ORDER BY type, name`
 }
 
-// CatalogFromMasterRows builds a Catalog from sqlite_master rows, dropping the
-// bookkeeping objects SQLite creates on its own (sqlite_sequence,
-// sqlite_autoindex_*, ...) that no schema document declares.
 func CatalogFromMasterRows(rows []MasterRow) Catalog {
 	var tables, triggers, indexes []string
 	for _, r := range rows {
@@ -63,10 +51,6 @@ func CatalogFromMasterRows(rows []MasterRow) Catalog {
 	}
 }
 
-// ParseCatalog derives the expected object set from the schema document.
-//
-// It sees only what the document declares and touches no database, which is
-// what makes it usable as the oracle in DiffCatalog.
 func ParseCatalog(blocks []Block) (Catalog, error) {
 	var tables, triggers, indexes []string
 	for _, b := range blocks {
@@ -96,11 +80,6 @@ func ParseCatalog(blocks []Block) (Catalog, error) {
 	}, nil
 }
 
-// parseCreate extracts (KIND, name) from "CREATE [UNIQUE] TABLE|TRIGGER|INDEX
-// [IF NOT EXISTS] name".
-//
-// It returns kind "" for statements it does not claim (PRAGMA, CREATE VIEW),
-// and ErrMalformedDDL when a claimed statement carries no usable name.
 func parseCreate(stmt string) (kind, name string, err error) {
 	fields := strings.Fields(stripLeadingComments(stmt))
 	if len(fields) == 0 || !strings.EqualFold(fields[0], wordCreate) {
@@ -133,7 +112,6 @@ func parseCreate(stmt string) (kind, name string, err error) {
 	return objKind, ident, nil
 }
 
-// hasIfNotExists reports whether fields starts with IF NOT EXISTS.
 func hasIfNotExists(fields []string) bool {
 	return len(fields) >= 3 &&
 		strings.EqualFold(fields[0], wordIf) &&
@@ -141,8 +119,6 @@ func hasIfNotExists(fields []string) bool {
 		strings.EqualFold(fields[2], wordExists)
 }
 
-// stripLeadingComments removes leading line and block comments so the first
-// field is the statement keyword.
 func stripLeadingComments(s string) string {
 	for {
 		s = strings.TrimSpace(s)
@@ -165,7 +141,6 @@ func stripLeadingComments(s string) string {
 	}
 }
 
-// firstLine returns the statement's first line, for error messages.
 func firstLine(s string) string {
 	if nl := strings.IndexByte(s, '\n'); nl >= 0 {
 		return strings.TrimSpace(s[:nl])
@@ -173,7 +148,6 @@ func firstLine(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// sortedUnique returns a sorted, de-duplicated copy of in.
 func sortedUnique(in []string) []string {
 	if len(in) == 0 {
 		return nil
@@ -188,22 +162,18 @@ func sortedUnique(in []string) []string {
 	return out
 }
 
-// CatalogDrift enumerates the differences between a live database and the
-// schema document. An empty slice means "no drift in this category".
 type CatalogDrift struct {
 	MissingTables, ExtraTables     []string
 	MissingTriggers, ExtraTriggers []string
 	MissingIndexes, ExtraIndexes   []string
 }
 
-// Empty reports whether the catalogs agree.
 func (d *CatalogDrift) Empty() bool {
 	return len(d.MissingTables) == 0 && len(d.ExtraTables) == 0 &&
 		len(d.MissingTriggers) == 0 && len(d.ExtraTriggers) == 0 &&
 		len(d.MissingIndexes) == 0 && len(d.ExtraIndexes) == 0
 }
 
-// Error renders the drift in a form that names every offending object.
 func (d *CatalogDrift) Error() string {
 	var parts []string
 	add := func(label string, names []string) {
@@ -220,15 +190,8 @@ func (d *CatalogDrift) Error() string {
 	return fmt.Sprintf("%v: %s", ErrCatalogMismatch, strings.Join(parts, "; "))
 }
 
-// Unwrap lets errors.Is(err, ErrCatalogMismatch) succeed.
 func (d *CatalogDrift) Unwrap() error { return ErrCatalogMismatch }
 
-// DiffCatalog compares a live catalog against the document-derived
-// expectation.
-//
-// Extra objects are reported as well as missing ones: an unexpected trigger is
-// exactly as dangerous as an absent one, since either changes what the database
-// will let a writer do.
 func DiffCatalog(live, want Catalog) error {
 	d := &CatalogDrift{
 		MissingTables:   missing(want.Tables, live.Tables),
@@ -244,8 +207,6 @@ func DiffCatalog(live, want Catalog) error {
 	return d
 }
 
-// missing returns the elements of want absent from have. Both inputs are
-// sorted, so the result is sorted.
 func missing(want, have []string) []string {
 	if len(want) == 0 {
 		return nil

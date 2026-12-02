@@ -12,11 +12,6 @@ func TestSplitStatementsHandlesTriggerBodies(t *testing.T) {
 		t.Fatalf("Script: %v", err)
 	}
 
-	// Per-block statement counts are part of the contract: the bootstrap path
-	// executes exactly this many Exec calls, and the catalog assertions above
-	// depend on the same division. Document order is:
-	// preamble pragmas, 1.1 meta, 1.2 file/history, 1.3 context, 1.4 run,
-	// 1.5 trace, 1.6 triggers+indexes.
 	wantPerBlock := []int{4, 5, 11, 4, 5, 3, 27}
 	total := 0
 	for i, b := range blocks {
@@ -32,9 +27,7 @@ func TestSplitStatementsHandlesTriggerBodies(t *testing.T) {
 			if strings.TrimSpace(s) == "" {
 				t.Errorf("block %d produced an empty statement", i)
 			}
-			// BEGIN and END must both appear or neither: matching "END" as a
-			// substring would hit the "append-only" inside every immutability
-			// trigger's RAISE clause.
+
 			if hasWord(s, "BEGIN") != hasWord(s, "END") {
 				t.Errorf("block %d statement has mismatched BEGIN/END:\n%s", i, s)
 			}
@@ -45,7 +38,6 @@ func TestSplitStatementsHandlesTriggerBodies(t *testing.T) {
 	}
 }
 
-// hasWord reports whether s contains w as a whole word (case-insensitive).
 func hasWord(s, w string) bool {
 	upper, target := strings.ToUpper(s), strings.ToUpper(w)
 	for i := 0; i+len(target) <= len(upper); i++ {
@@ -81,7 +73,7 @@ BEGIN SELECT RAISE(ABORT, 'c'); END;`
 	if !strings.Contains(stmts[0], "BEGIN SELECT RAISE") || !strings.HasSuffix(stmts[0], "END") {
 		t.Errorf("first statement not a whole trigger: %q", stmts[0])
 	}
-	// The semicolon inside the string literal must not split the statement.
+
 	if !strings.Contains(stmts[0], "'a;b'") {
 		t.Errorf("string literal was corrupted: %q", stmts[0])
 	}

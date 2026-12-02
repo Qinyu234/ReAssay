@@ -10,15 +10,6 @@ import (
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// The persistence guard
-// ---------------------------------------------------------------------------
-//
-// The guard is the whole reason this package is bespoke: a wall clock that steps
-// backwards *across a restart* must not be able to re-issue a timestamp that was
-// already handed out. Every test here simulates a restart by reopening a clock
-// against the same store.
-
 func TestPersistenceGuardRefusesRegressionAcrossRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hlc.bound")
 
@@ -26,9 +17,8 @@ func TestPersistenceGuardRefusesRegressionAcrossRestart(t *testing.T) {
 	if issued := mustNow(t, first, 5_000); issued != ts(5000, 0) {
 		t.Fatalf("issued = %v, want 5000.0", issued)
 	}
-	last := mustNow(t, first, 5_000) // 5000.1
+	last := mustNow(t, first, 5_000)
 
-	// Simulate a restart where the OS clock has jumped backwards by an hour.
 	second := mustOpen(t, NewFileStore(path))
 	guard := mustNow(t, second, 1_400)
 
@@ -53,9 +43,6 @@ func TestPersistenceGuardSurvivesForwardJump(t *testing.T) {
 	}
 }
 
-// TestPersistenceGuardAcrossManyRestarts is the multi-generation form: N
-// restarts, each with a deliberately hostile wall reading, must still produce a
-// strictly increasing sequence with no duplicates.
 func TestPersistenceGuardAcrossManyRestarts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hlc.bound")
 	seen := make(map[Timestamp]bool)
@@ -85,7 +72,6 @@ func TestOpenRejectsNilStore(t *testing.T) {
 	}
 }
 
-// failingLoadStore fails LoadBound with a fixed error.
 type failingLoadStore struct{ err error }
 
 func (f failingLoadStore) LoadBound() (Timestamp, error) { return Timestamp{}, f.err }
@@ -105,7 +91,6 @@ func TestOpenRejectsNegativeBound(t *testing.T) {
 	}
 }
 
-// failingSaveStore refuses every SaveBound.
 type failingSaveStore struct {
 	bound Timestamp
 	err   error
@@ -125,21 +110,16 @@ func TestNowRefusesWhenSaveFails(t *testing.T) {
 	if !got.IsZero() {
 		t.Fatalf("Now returned %v alongside an error, want zero", got)
 	}
-	// The clock must not have advanced, so a caller that ignored the error still
-	// cannot get a timestamp that was never persisted.
+
 	if !c.Last().IsZero() {
 		t.Fatalf("Last = %v, clock advanced despite a failed save", c.Last())
 	}
-	// And a later successful save must not be poisoned by the failure.
+
 	c.store.(*failingSaveStore).err = nil
 	if _, err := c.Now(2_000); err != nil {
 		t.Fatalf("Now after recovery: %v", err)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// FileStore
-// ---------------------------------------------------------------------------
 
 func TestFileStoreMissingFileIsZero(t *testing.T) {
 	got, err := NewFileStore(filepath.Join(t.TempDir(), "nope.bound")).LoadBound()
@@ -183,7 +163,7 @@ func TestFileStoreOverwrites(t *testing.T) {
 	if got != ts(2, 5) {
 		t.Fatalf("got %v, want 2.5", got)
 	}
-	// The atomic-replace path must not leave temp files behind.
+
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("ReadDir: %v", err)
@@ -198,8 +178,7 @@ func TestFileStoreOverwrites(t *testing.T) {
 }
 
 func TestFileStoreRejectsCorruptBound(t *testing.T) {
-	// Corruption must be an error, never silently "no bound": treating a torn
-	// file as zero is exactly the failure the guard exists to prevent.
+
 	for name, content := range map[string]string{
 		"garbage":     "not-a-timestamp",
 		"empty file":  "",
@@ -234,12 +213,6 @@ func TestFileStoreEmptyPathErrors(t *testing.T) {
 	}
 }
 
-// TestFileStoreSaveFailurePaths drives the error branches of the atomic write.
-//
-// Each case leaves a real file where the bound directory or the temp file should
-// be, which is the only portable way to make os.CreateTemp / os.Rename fail
-// without mocking the filesystem. Every branch must return an error and must not
-// leave the destination containing a partial value.
 func TestFileStoreSaveFailurePaths(t *testing.T) {
 	t.Run("dir path is a file", func(t *testing.T) {
 		base := t.TempDir()
@@ -254,8 +227,7 @@ func TestFileStoreSaveFailurePaths(t *testing.T) {
 	})
 
 	t.Run("destination is a directory", func(t *testing.T) {
-		// os.Rename onto a non-empty directory fails, which exercises the
-		// rename-failure branch and its temp-file cleanup.
+
 		dest := filepath.Join(t.TempDir(), "hlc.bound")
 		if err := os.MkdirAll(filepath.Join(dest, "child"), 0o755); err != nil {
 			t.Fatal(err)
@@ -267,7 +239,7 @@ func TestFileStoreSaveFailurePaths(t *testing.T) {
 		if err := store.SaveBound(ts(1, 0)); err == nil {
 			t.Fatal("SaveBound onto a non-empty directory = nil error, want error")
 		}
-		// The temp file must be cleaned up, so the parent holds only the dir.
+
 		entries, err := os.ReadDir(filepath.Dir(dest))
 		if err != nil {
 			t.Fatal(err)
@@ -280,9 +252,6 @@ func TestFileStoreSaveFailurePaths(t *testing.T) {
 	})
 }
 
-// TestFileStoreSurvivesUnwritableDirectory pins that a read-only directory is
-// reported rather than silently ignored. Skipped on Windows, where the directory
-// ACL does not map from the POSIX mode bits.
 func TestFileStoreSurvivesUnwritableDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("directory write permissions are ACL-based on Windows")
@@ -298,13 +267,6 @@ func TestFileStoreSurvivesUnwritableDirectory(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Store write reduction
-// ---------------------------------------------------------------------------
-
-// TestSavePerTickWithoutLease pins the documented cost of the un-leased clock: the
-// persisted bound is exactly the served timestamp, so every new tick is a store
-// write. Callers that cannot afford one fsync per event must pass WithLeaseMs.
 func TestSavePerTickWithoutLease(t *testing.T) {
 	store := NewMemoryStore(Timestamp{})
 	c := mustOpen(t, store)
@@ -319,8 +281,6 @@ func TestSavePerTickWithoutLease(t *testing.T) {
 	}
 }
 
-// TestNoSaveWhenBelowHorizon pins the other half: once the persisted horizon is
-// ahead of the served timestamp, further ticks cost nothing.
 func TestNoSaveWhenBelowHorizon(t *testing.T) {
 	c := mustOpen(t, NewMemoryStore(Timestamp{}), WithLeaseMs(60_000))
 	mustNow(t, c, 1_000)
@@ -385,22 +345,12 @@ func TestNegativeLeaseIgnored(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// A lease must not weaken the guard
-// ---------------------------------------------------------------------------
-
-// TestLeaseStillGuardsRestart is the interaction test that matters: a lease makes
-// the persisted bound jump *forward*, so a restart must refuse even more wall-clock
-// readings than without one. Skipping this would let a "performance optimisation"
-// silently disable the guard.
 func TestLeaseStillGuardsRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hlc.bound")
 	first := mustOpen(t, NewFileStore(path), WithLeaseMs(60_000))
 	issued := mustNow(t, first, 5_000)
 	horizon := first.Bound()
 
-	// Restart with a wall clock anywhere inside the lease window. The bound is
-	// ahead, so the served value must stay at or above the horizon's wall.
 	second := mustOpen(t, NewFileStore(path), WithLeaseMs(60_000))
 	for _, wall := range []int64{4_999, 5_001, 60_000, 64_000} {
 		got := mustNow(t, second, wall)
@@ -413,8 +363,6 @@ func TestLeaseStillGuardsRestart(t *testing.T) {
 	}
 }
 
-// TestManyTicksNeverDuplicate is a bounded exhaustive check over the interesting
-// region of the counter, without leaning on fuzzing.
 func TestManyTicksNeverDuplicate(t *testing.T) {
 	c := mustOpen(t, NewMemoryStore(Timestamp{}))
 	seen := make(map[Timestamp]struct{}, 1_000)
@@ -428,7 +376,7 @@ func TestManyTicksNeverDuplicate(t *testing.T) {
 	if got := uint64(len(seen)); got != 1_000 {
 		t.Fatalf("got %d distinct, want 1000", got)
 	}
-	// 1000 ticks in one millisecond must end at counter 999.
+
 	if last := c.Last(); last != ts(42, 999) {
 		t.Fatalf("last = %v, want 42.999", last)
 	}

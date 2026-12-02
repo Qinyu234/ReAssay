@@ -1,8 +1,3 @@
-/**
- * Session-band legend chip (`frontend.md` §6.3) — canvas glyphs live in React Flow;
- * this strip only names what the toggle revealed.
- */
-
 import type { SessionBandGeom } from './sessionBands';
 
 export function SessionBandOverlay({

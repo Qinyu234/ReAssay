@@ -6,23 +6,6 @@ import (
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// Fuzz (b): keyset pagination under interleaved appends
-//
-// INVARIANTS
-//  1. No skip, no duplicate: concatenating every page reproduces the full
-//     reference scan exactly, in order, over every filtered row.
-//  2. Termination: the loop ends in at most ceil(n/limit)+1 pages.
-//  3. has_more is exact: true iff at least one more eligible row exists.
-//  4. next_cursor is non-empty iff has_more is true.
-//  5. Page size never exceeds the requested limit, and never exceeds
-//     MaxPageSize.
-//  6. Stability under interleaved appends: appending rows whose keys are all
-//     GREATER than the cursor must not disturb already-emitted pages.
-// ---------------------------------------------------------------------------
-
-// fuzzHistory decodes raw bytes into a history with deliberate HLC collisions
-// and multiple branches.
 func fuzzHistory(raw []byte) []TxLogRow {
 	const (
 		maxRows      = 240
@@ -37,8 +20,7 @@ func fuzzHistory(raw []byte) []TxLogRow {
 	pos := 0
 	for seq := int64(1); len(out) < maxRows && pos+controlBytes <= len(raw); seq++ {
 		ctl := raw[pos]
-		// Collide often: roughly a third of rows advance the wall clock by 0-1
-		// and a small counter space, so many rows share one (wall, counter).
+
 		if ctl%3 == 0 {
 			wall += int64(raw[pos+1] % 2)
 		}
@@ -55,7 +37,6 @@ func fuzzHistory(raw []byte) []TxLogRow {
 	return out
 }
 
-// FuzzKeysetPagination is fuzz target (b).
 func FuzzKeysetPagination(f *testing.F) {
 	f.Add([]byte{0, 1, 2, 1, 0, 1, 2, 2, 0, 2, 2, 0})
 	f.Add([]byte{})
@@ -67,14 +48,12 @@ func FuzzKeysetPagination(f *testing.F) {
 			return
 		}
 
-		// Derive the query knobs from the input so branch filters, time ranges
-		// and page sizes all get exercised together.
 		req := QueryRequest{Limit: int(raw[0]%9) + 1}
 		if len(raw) > 1 && raw[1]%2 == 0 {
 			req.BranchID = []string{"main", "fork-a", "fork-b"}[int(raw[1])%3]
 		}
 		if len(raw) > 2 {
-			// A half-open window starting somewhere inside the history.
+
 			from := history[int(raw[2])%len(history)].Key().Hlc
 			req.From = from
 			if raw[2]%3 == 0 {
@@ -90,8 +69,6 @@ func FuzzKeysetPagination(f *testing.F) {
 	})
 }
 
-// referenceScan is the brute-force answer: sort, then filter. Pagination must
-// reproduce it exactly.
 func referenceScan(history []TxLogRow, req QueryRequest) []int64 {
 	ordered := SortRows(history)
 	out := make([]int64, 0, len(ordered))
@@ -107,8 +84,6 @@ func referenceScan(history []TxLogRow, req QueryRequest) []int64 {
 	return out
 }
 
-// assertPaginationProperties walks every page and compares against the
-// reference scan.
 func assertPaginationProperties(t *testing.T, history []TxLogRow, req QueryRequest) {
 	t.Helper()
 
@@ -117,7 +92,7 @@ func assertPaginationProperties(t *testing.T, history []TxLogRow, req QueryReque
 		t.Fatalf("NormalizePageSize: %v", err)
 	}
 	want := referenceScan(history, req)
-	// The cap is per page, never a truncation of the total.
+
 	maxPages := len(want)/limit + 2
 
 	var got []int64
@@ -169,9 +144,6 @@ func assertPaginationProperties(t *testing.T, history []TxLogRow, req QueryReque
 	}
 }
 
-// assertAppendStability appends rows with keys strictly greater than the first
-// page's cursor and checks the already-emitted page is unchanged — the
-// "no skip under interleaved appends" property.
 func assertAppendStability(t *testing.T, history []TxLogRow, req QueryRequest) {
 	t.Helper()
 	if len(req.BranchID) == 0 && req.BranchID != "" {
@@ -183,15 +155,13 @@ func assertAppendStability(t *testing.T, history []TxLogRow, req QueryRequest) {
 		t.Fatalf("first page: %v", err)
 	}
 	if !first.HasMore || len(first.Items) == 0 {
-		return // nothing to interleave behind
+		return
 	}
 	cursorKey, err := DecodeCursor(first.NextCursor)
 	if err != nil {
 		t.Fatalf("DecodeCursor(first.NextCursor): %v", err)
 	}
 
-	// Append rows strictly after the cursor, on every branch, with colliding
-	// HLCs of their own.
 	appended := make([]TxLogRow, 0, 16)
 	nextSeq := int64(1)
 	for _, r := range history {
@@ -211,8 +181,6 @@ func assertAppendStability(t *testing.T, history []TxLogRow, req QueryRequest) {
 	}
 	extended := append(append([]TxLogRow(nil), history...), appended...)
 
-	// Re-request the SAME page with the SAME cursor: the append must not
-	// retroactively change what comes after it.
 	again, err := Query(extended, QueryRequest{
 		BranchID: req.BranchID, From: req.From, To: req.To,
 		Filter: req.Filter, Cursor: first.NextCursor, Limit: int(req.Limit),
@@ -220,8 +188,7 @@ func assertAppendStability(t *testing.T, history []TxLogRow, req QueryRequest) {
 	if err != nil {
 		t.Fatalf("page after append: %v", err)
 	}
-	// Every row of the follow-up page must be strictly after the cursor and
-	// must not duplicate anything from page one.
+
 	firstSeqs := make(map[int64]struct{}, len(first.Items))
 	for _, r := range first.Items {
 		firstSeqs[r.TxSeq] = struct{}{}
@@ -236,8 +203,6 @@ func assertAppendStability(t *testing.T, history []TxLogRow, req QueryRequest) {
 	}
 }
 
-// TestQueryHasMoreIsExact pins the boundary: exactly-limit rows ⇒ has_more
-// false.
 func TestQueryHasMoreIsExact(t *testing.T) {
 	tests := []struct {
 		rows     int
@@ -268,7 +233,6 @@ func TestQueryHasMoreIsExact(t *testing.T) {
 	}
 }
 
-// TestQueryRejectsBadCursorAndLimit pins the trust boundary.
 func TestQueryRejectsBadCursorAndLimit(t *testing.T) {
 	history := []TxLogRow{row(1, 100, 0, "main")}
 	if _, err := Query(history, QueryRequest{Cursor: "garbage"}); !errors.Is(err, ErrBadCursor) {
@@ -282,7 +246,6 @@ func TestQueryRejectsBadCursorAndLimit(t *testing.T) {
 	}
 }
 
-// TestQueryTimeRangeIsHalfOpen pins [from, to).
 func TestQueryTimeRangeIsHalfOpen(t *testing.T) {
 	history := []TxLogRow{
 		row(1, 100, 0, "main"),
@@ -298,7 +261,6 @@ func TestQueryTimeRangeIsHalfOpen(t *testing.T) {
 	}
 }
 
-// TestQueryFilterIsExact pins the is_reversible and writer filters.
 func TestQueryFilterIsExact(t *testing.T) {
 	yes := true
 	history := []TxLogRow{
@@ -342,16 +304,6 @@ func equalInt64s(a, b []int64) bool {
 	return true
 }
 
-// ---------------------------------------------------------------------------
-// Fuzz (d): cursor codec
-// ---------------------------------------------------------------------------
-
-// FuzzCursorCodec is fuzz target (d).
-//
-// The invariant is round-trip exactness on anything DecodeCursor accepts, plus
-// "no panic, typed error" on anything it rejects. The re-encode check inside
-// DecodeCursor means an accepted cursor is always in canonical form, so this
-// target also pins that no second valid text encoding exists.
 func FuzzCursorCodec(f *testing.F) {
 	f.Add(EncodeCursor(Key{Hlc: Hlc{1, 2}, TxSeq: 3}))
 	f.Add("")
@@ -367,8 +319,7 @@ func FuzzCursorCodec(f *testing.F) {
 			}
 			return
 		}
-		// Accepted: the payload must survive a full round trip unchanged, and
-		// the token must be its own canonical encoding.
+
 		if got := EncodeCursor(k); got != s {
 			t.Fatalf("accepted non-canonical cursor %q (re-encodes to %q)", s, got)
 		}
@@ -379,17 +330,14 @@ func FuzzCursorCodec(f *testing.F) {
 		if again != k {
 			t.Fatalf("round trip changed the key: %+v -> %+v", k, again)
 		}
-		// Negative wall clocks are not valid history positions.
+
 		if k.Hlc.WallMs < 0 {
 			t.Fatalf("accepted a negative wall clock: %+v", k)
 		}
 	})
 }
 
-// TestCursorIsTamperEvidentInEveryByte walks every byte offset and asserts no
-// single-byte substitution survives.
 func TestCursorIsTamperEvidentInEveryByte(t *testing.T) {
-	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 	enc := EncodeCursor(Key{Hlc: Hlc{1700000000000, 7}, TxSeq: 12345})
 
 	for i := 0; i < len(enc); i++ {

@@ -8,14 +8,6 @@ import (
 	"testing"
 )
 
-// This file is the Host/Origin rejection matrix. It is the DNS-rebinding and CSRF
-// gate, so every case asserts BOTH the rejection (403 plus the contract envelope)
-// and the acceptance of the exactly-right header — a gate that rejects everything
-// would pass a rejection-only test.
-
-// TestHostAllowlistMatrix is the Host rejection matrix. Each case names the exact
-// technique it defends against, because a bare "403" would not tell a future reader
-// whether the gate is still guarding the right thing.
 func TestHostAllowlistMatrix(t *testing.T) {
 	allow, err := NewHostAllow(testPort)
 	if err != nil {
@@ -26,7 +18,7 @@ func TestHostAllowlistMatrix(t *testing.T) {
 		"127.0.0.1:53121",
 		"localhost:53121",
 		"[::1]:53121",
-		"LOCALHOST:53121", // DNS names are case-insensitive by RFC 7230
+		"LOCALHOST:53121",
 	}
 	for _, h := range accepted {
 		if !allow.allows(h) {
@@ -63,8 +55,6 @@ func TestHostAllowlistMatrix(t *testing.T) {
 	}
 }
 
-// TestOriginPolicyMatrix pins the origin gate's accepted form: exactly
-// `http://<allowlisted-authority>`, and nothing else.
 func TestOriginPolicyMatrix(t *testing.T) {
 	allow, err := NewHostAllow(testPort)
 	if err != nil {
@@ -109,9 +99,6 @@ func TestOriginPolicyMatrix(t *testing.T) {
 	}
 }
 
-// TestHTTPHostOriginRejection drives the real handler and asserts the 403 plus the
-// contract envelope shape, because a 403 with an HTML body would break the client's
-// error handling just as badly as no check at all.
 func TestHTTPHostOriginRejection(t *testing.T) {
 	s := testServer(t)
 	h := s.Handler()
@@ -144,14 +131,10 @@ func TestHTTPHostOriginRejection(t *testing.T) {
 				req.Header.Set(headerOrigin, tc.origin)
 			}
 			if tc.origin == "" {
-				// Every unsafe method must present an allowlisted Origin; a missing
-				// one is what a non-browser CSRF attempt looks like. The stdlib
-				// cross-origin gate would also refuse it, so this asserts our own
-				// layer, not the dependency's.
+
 				req.Header.Set("Sec-Fetch-Site", "cross-site")
 			}
-			// The human plane needs the admin token, so an accepted request reaches
-			// the backend and a rejected one stops at the transport gate.
+
 			req.Header.Set(headerAuthorization, bearerPrefix+admin)
 
 			rec := httptest.NewRecorder()
@@ -161,10 +144,7 @@ func TestHTTPHostOriginRejection(t *testing.T) {
 				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.wantStatus, rec.Body.String())
 			}
 			if tc.wantStatus == http.StatusOK {
-				// The accepted arm must be a well-formed envelope. NullBackend
-				// refuses every method, so the contract-shaped refusal is the
-				// success case here: what matters is that the request cleared the
-				// transport gate and reached dispatch.
+
 				got := decodeEnvelopeError(t, rec.Body.Bytes(), true)
 				if got.Code != CodeServerError {
 					t.Fatalf("envelope code = %d, want %d", got.Code, CodeServerError)
@@ -182,7 +162,6 @@ func TestHTTPHostOriginRejection(t *testing.T) {
 	}
 }
 
-// envelopeError is the decoded "error" member, used to assert the contract shape.
 type envelopeError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
@@ -192,10 +171,6 @@ type envelopeError struct {
 	} `json:"data"`
 }
 
-// decodeEnvelopeError asserts the envelope's shape. With wantErr it requires an
-// error member and a non-empty data.err; without, it requires a result member and
-// no error member. Both arms are asserted so neither success nor failure can be
-// faked by an empty body.
 func decodeEnvelopeError(t *testing.T, raw []byte, wantErr bool) envelopeError {
 	t.Helper()
 	var env struct {

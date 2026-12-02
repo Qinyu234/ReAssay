@@ -1,10 +1,3 @@
-/**
- * Wuselfaktor rail glyphs — Mini Metro / Motorways abstract map language.
- *
- * Flat filled/stroke shapes, no codicon chrome on the primary rail. Monochrome
- * via `currentColor`; size fixed by the rail hit target.
- */
-
 import type { ReactNode } from 'react';
 
 export type RailGlyph =
@@ -50,9 +43,7 @@ const stroke = {
   strokeLinejoin: 'round' as const,
 };
 
-/** Thick map lines + tiny movers — not illustrated icons. */
 const GLYPHS: Record<RailGlyph, ReactNode> = {
-  // Three stacked route segments (files / mounts).
   workspace: (
     <>
       <rect x="3.5" y="3.5" width="13" height="3.2" rx="1.2" fill="currentColor" />
@@ -60,7 +51,6 @@ const GLYPHS: Record<RailGlyph, ReactNode> = {
       <rect x="3.5" y="13.3" width="9" height="3.2" rx="1.2" fill="currentColor" opacity="0.45" />
     </>
   ),
-  // One busy unit + trail (session agent).
   sessions: (
     <>
       <circle cx="12.5" cy="7.5" r="3.4" fill="currentColor" />
@@ -68,7 +58,6 @@ const GLYPHS: Record<RailGlyph, ReactNode> = {
       <path d="M9.6 10.2 L7.6 11.8" {...stroke} opacity="0.55" />
     </>
   ),
-  // Vertical lane + fork stubs (Time Tree).
   tree: (
     <>
       <path d="M10 2.5 V17.5" {...stroke} strokeWidth={2.25} />
@@ -78,7 +67,6 @@ const GLYPHS: Record<RailGlyph, ReactNode> = {
       <circle cx="5" cy="13" r="1.6" fill="currentColor" />
     </>
   ),
-  // Stop / gate diamond (approvals).
   approvals: (
     <path
       d="M10 2.8 L17.2 10 L10 17.2 L2.8 10 Z"
@@ -88,9 +76,7 @@ const GLYPHS: Record<RailGlyph, ReactNode> = {
       fillOpacity={0.18}
     />
   ),
-  // Play triangle — reserved / disabled group.
   workflow: <path d="M6.2 4.2 L15.5 10 L6.2 15.8 Z" fill="currentColor" />,
-  // Flask silhouette — reserved / disabled group.
   experiment: (
     <>
       <path d="M8 3.2 H12" {...stroke} />
@@ -98,7 +84,6 @@ const GLYPHS: Record<RailGlyph, ReactNode> = {
       <path d="M6.8 12.6 H13.2" {...stroke} opacity="0.55" />
     </>
   ),
-  // Knurl ring (settings).
   settings: (
     <>
       <circle cx="10" cy="10" r="2.4" fill="currentColor" />
@@ -110,7 +95,6 @@ const GLYPHS: Record<RailGlyph, ReactNode> = {
       />
     </>
   ),
-  // Search: circle + stem (palette).
   palette: (
     <>
       <circle cx="8.6" cy="8.6" r="4.4" {...stroke} strokeWidth={1.9} />

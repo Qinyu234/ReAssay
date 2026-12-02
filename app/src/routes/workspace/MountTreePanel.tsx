@@ -1,15 +1,3 @@
-/**
- * `MountTreePanel` — `@pierre/trees`, lazily expanded (`frontend.md` §4.1, §1).
- *
- * The panel never fetches a whole tree. It walks one directory level per
- * expansion with `tree.list` (keyset, ≤200), caches each level at the snapshot
- * pin, and feeds the accumulated paths to `@pierre/trees`, whose model is
- * path-keyed so adding one file re-renders one node (§5.3).
- *
- * Copy mounts get a distinct badge so a forked copy is never mistaken for the
- * live mount it came from.
- */
-
 import { FileTree as Pierretree, useFileTree } from '@pierre/trees/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGateway, useSnapQuery } from '../../state/gateway';
@@ -35,7 +23,6 @@ export function MountTreePanel() {
   );
   const mounts = useMemo(() => rootsData?.roots ?? [], [rootsData]);
 
-  /** Load exactly one directory level. */
   const loadDir = useCallback(
     async (dirPath: string) => {
       if (!snap_id || loadingRef.current.has(dirPath)) return;
@@ -73,7 +60,6 @@ export function MountTreePanel() {
     [gateway, snap_id, wp_id],
   );
 
-  // Mount roots appear as soon as the snapshot pin is known.
   useEffect(() => {
     if (!snap_id || mounts.length === 0) return;
     setRootPaths(mounts.map((m) => m.mount_path));
@@ -93,14 +79,11 @@ export function MountTreePanel() {
     });
   }, [mounts, snap_id]);
 
-  // Reset the walk when the pin changes — a different snapshot is a different tree.
   useEffect(() => {
     setNodes(new Map());
     setRootPaths([]);
   }, [snap_id]);
 
-  // Path list for the pierre model: only loaded nodes, so the tree never shows
-  // a directory it has not actually read.
   const paths = useMemo(() => {
     const list: string[] = [];
     for (const node of nodes.values()) {
@@ -137,8 +120,6 @@ export function MountTreePanel() {
     `,
   });
 
-  // `@pierre/trees` cannot lazily fetch on its own; we drive expansion from the
-  // model's selection/toggle events and load the level it just revealed.
   useEffect(() => {
     if (!model) return;
     const unsubscribe = model.onMutation('*', () => {
@@ -150,7 +131,6 @@ export function MountTreePanel() {
     return unsubscribe;
   }, [model, nodes, loadDir]);
 
-  // Load the first level of each mount so the panel is never a blank box.
   useEffect(() => {
     if (!snap_id) return;
     for (const mount of mounts) void loadDir(mount.mount_path);

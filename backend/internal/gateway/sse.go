@@ -7,31 +7,17 @@ import (
 	"strconv"
 )
 
-// This file is GET /rpc/events: server-sent events carrying ids+HLC-only
-// notifications (api_contract.md §2). The client is `fetch` + ReadableStream, never
-// native EventSource (no auth header), so the admin token arrives as a bearer
-// header exactly as it does for POST /rpc.
-//
-// Reconnect: the client re-sends `last_seen` (a Cursor) as a query parameter, or
-// the SSE-standard `Last-Event-ID` header when the browser transport supplies one.
-// A cursor that has aged out of the ring answers `gap: true` and no events — the
-// contract's recovery is "re-query", never a silent partial replay.
-
-// queryLastSeen is the cursor query parameter name.
 const queryLastSeen = "last_seen"
 
-// eventGap is the synthetic first event announcing that replay is impossible.
 const eventGap = "replay.gap"
 
-// handleEvents streams notifications for one connection.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		writeError(w, http.StatusMethodNotAllowed, nil, newError(ErrBadEnvelope))
 		return
 	}
-	// The stream is a read of the human plane: approval and session state are for
-	// the operator's eyes only. Streams are never opened for an agent token.
+
 	if err := s.authorizeStream(r); err != nil {
 		writeError(w, http.StatusForbidden, nil, err)
 		return
@@ -39,7 +25,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		// SAFETY: SSE needs a flushable writer; without one the client would see
-		// nothing until the connection closed. Refuse rather than fake it.
+
 		writeError(w, http.StatusInternalServerError, nil, newError(ErrInternal))
 		return
 	}
@@ -88,8 +74,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// authorizeStream accepts only the admin token; an agent has no business reading
-// the operator's notification stream.
 func (s *Server) authorizeStream(r *http.Request) *Error {
 	presented, ok := bearerToken(r.Header.Get(headerAuthorization))
 	if !ok {
@@ -101,22 +85,16 @@ func (s *Server) authorizeStream(r *http.Request) *Error {
 	return nil
 }
 
-// writeEvent renders one SSE frame and reports whether it was written.
-//
-// The `id:` line is the hub's monotonic offset, so the browser's Last-Event-ID
-// (and our own last_seen) name the same position. `data:` is one JSON line by
-// construction (json.Marshal never emits a raw newline).
 func (s *Server) writeEvent(w http.ResponseWriter, n Notification) bool {
 	payload, err := eventPayload(n)
 	if err != nil {
 		s.log.Warn("gateway dropped unrenderable notification", "event", n.Name, "err", err)
-		return true // keep the stream: one bad event must not kill the session
+		return true
 	}
 	_, err = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", n.ID, n.Name, payload)
 	return err == nil
 }
 
-// eventPayload builds the JSON body: ids + HLC only, plus the event name.
 func eventPayload(n Notification) ([]byte, error) {
 	body, err := json.Marshal(map[string]any{"id": n.ID, "name": n.Name, "data": n.Data})
 	if err != nil {
@@ -125,8 +103,6 @@ func eventPayload(n Notification) ([]byte, error) {
 	return body, nil
 }
 
-// parseCursorParam reads `last_seen` (JSON) or the Last-Event-ID header (a bare
-// stream offset).
 func parseCursorParam(r *http.Request) (*Cursor, *Error) {
 	if raw := r.URL.Query().Get(queryLastSeen); raw != "" {
 		var c Cursor
@@ -143,8 +119,7 @@ func parseCursorParam(r *http.Request) (*Cursor, *Error) {
 		if err != nil || id < 0 {
 			return nil, errorf(ErrInvalidCursor, "reason", "Last-Event-ID is not a stream offset")
 		}
-		// The header names a stream position directly (the SSE-standard resume
-		// form), so it resolves as an offset rather than being matched against seq.
+
 		return &Cursor{offset: &id}, nil
 	}
 	return nil, nil

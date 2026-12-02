@@ -1,25 +1,3 @@
-/**
- * `ForkDialog` and `RollbackDialog` (`frontend.md` §6.4; build phase F8).
- *
- * Fork writes **Run-Plane `workspace_copy_mounts` only** — the Admin
- * `meta_workspace_roots` are never mutated — and the copy's attenuated grant is
- * previewed before confirming, with the collision check done client-side against
- * the mounts already loaded (the gateway re-checks with `ErrMountPathCollision`).
- *
- * Rollback is the hardest interaction in the product, so it is the most
- * explicit:
- *  - only the current branch head lane is eligible; any other lane says
- *    "fork instead" rather than offering a disabled mystery;
- *  - the crossed irreversible rows are listed *before* confirming, so the
- *    consequence is visible;
- *  - when any are crossed, the confirm requires typing the short snapshot id and
- *    the dialog changes shape (red, 4px border) — the same anti-muscle-memory
- *    rule as destructive approvals;
- *  - a scope radio picks workspace / conversation / both for session rewinds;
- *  - the result renders as a **forward compensating commit**: the head moves
- *    forward to `new_snap_id`, never backwards.
- */
-
 import { useMemo, useState } from 'react';
 import type { TxLogRow } from '../../gateway/types';
 import { useGateway } from '../../state/gateway';
@@ -27,10 +5,6 @@ import { GatewayError, isGatewayError } from '../../gateway/errors';
 import { css } from '../../theme/css';
 import { tokens } from '../../theme/tokens';
 import { formatHlcShort } from '../session/format';
-
-/* ------------------------------------------------------------------ */
-/* Fork                                                                */
-/* ------------------------------------------------------------------ */
 
 export function ForkDialog({
   snapId,
@@ -54,7 +28,6 @@ export function ForkDialog({
   const collision = useMemo(
     () =>
       mountPath.trim().length > 0 &&
-      // Client-side pre-check; the gateway is authoritative (ErrMountPathCollision).
       ['harbor/fs_1', 'harbor/fs_1/third_party/probe-kit', 'harbor/fs_1/@fork-3f9c'].includes(
         mountPath.trim().replace(/\/+$/, ''),
       ),
@@ -173,10 +146,6 @@ export function ForkDialog({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Rollback                                                            */
-/* ------------------------------------------------------------------ */
-
 type Scope = 'workspace' | 'conversation' | 'both';
 
 export function RollbackDialog({
@@ -201,8 +170,6 @@ export function RollbackDialog({
 
   const sameLane = anchor.branch_id === branchId;
 
-  // Crossed irreversible rows: everything after the target on this lane whose
-  // `is_reversible = 0`. Pre-computed so the cost is visible before confirming.
   const crossed = useMemo(
     () =>
       rows.filter(

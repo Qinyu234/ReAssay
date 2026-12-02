@@ -9,38 +9,28 @@ import (
 	"sync"
 )
 
-// File permission and temp-file constants, named so no literal appears in the I/O
-// path.
 const (
-	// dirPerm is the mode used when creating the bound file's directory.
 	dirPerm os.FileMode = 0o755
-	// boundTempPattern names the temp file written before the atomic rename. It
-	// starts with a dot so a crashed write is invisible to casual listing.
+
 	boundTempPattern = ".hlc-bound-*"
 )
 
-// MemoryStore is an in-memory Store. It exists for tests and for embedding a clock
-// whose upper bound is persisted elsewhere (for example inside the same SQLite
-// transaction that commits the batch).
 type MemoryStore struct {
 	mu    sync.Mutex
 	bound Timestamp
 	saves int
 }
 
-// NewMemoryStore returns a MemoryStore pre-loaded with bound.
 func NewMemoryStore(bound Timestamp) *MemoryStore {
 	return &MemoryStore{bound: bound}
 }
 
-// LoadBound implements Store.
 func (m *MemoryStore) LoadBound() (Timestamp, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.bound, nil
 }
 
-// SaveBound implements Store.
 func (m *MemoryStore) SaveBound(b Timestamp) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -49,32 +39,20 @@ func (m *MemoryStore) SaveBound(b Timestamp) error {
 	return nil
 }
 
-// Saves reports how many times SaveBound was called.
 func (m *MemoryStore) Saves() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.saves
 }
 
-// FileStore persists the upper bound as the text form of a Timestamp in a small
-// file, replaced atomically via write-to-temp + rename.
-//
 // SAFETY: the write path is deliberately conservative. The temp file is fsynced
-// before the rename and the containing directory is fsynced after, so a crash
-// leaves either the previous bound or the new one, never a torn value. A torn or
-// unparsable file is reported as an error rather than silently treated as zero --
-// treating corruption as "no bound" is exactly the failure the guard exists to
-// prevent.
+
 type FileStore struct {
-	// Path is the file holding the upper bound.
 	Path string
 }
 
-// NewFileStore returns a FileStore for path.
 func NewFileStore(path string) *FileStore { return &FileStore{Path: path} }
 
-// LoadBound implements Store. A missing file is not an error: it means no
-// timestamp has ever been persisted by this installation.
 func (f *FileStore) LoadBound() (Timestamp, error) {
 	if err := f.checkPath(); err != nil {
 		return Timestamp{}, err
@@ -93,7 +71,6 @@ func (f *FileStore) LoadBound() (Timestamp, error) {
 	return bound, nil
 }
 
-// SaveBound implements Store.
 func (f *FileStore) SaveBound(b Timestamp) error {
 	if err := f.checkPath(); err != nil {
 		return err
@@ -109,7 +86,6 @@ func (f *FileStore) SaveBound(b Timestamp) error {
 	return nil
 }
 
-// checkPath rejects a zero FileStore before any I/O is attempted.
 func (f *FileStore) checkPath() error {
 	if f == nil || f.Path == "" {
 		return errors.New("hlc: FileStore has no path")
@@ -117,8 +93,6 @@ func (f *FileStore) checkPath() error {
 	return nil
 }
 
-// writeAtomically writes the text form of b to dest via a temp file in dir, so the
-// rename stays on one volume and is therefore atomic.
 func writeAtomically(dir, dest string, b Timestamp) error {
 	tmp, err := os.CreateTemp(dir, boundTempPattern)
 	if err != nil {
@@ -136,8 +110,6 @@ func writeAtomically(dir, dest string, b Timestamp) error {
 	return nil
 }
 
-// fillAndSync writes b into tmp and flushes it to stable storage, then closes it.
-// The temp file is removed by the caller on any error.
 func fillAndSync(tmp *os.File, b Timestamp) error {
 	if _, err := io.WriteString(tmp, b.String()); err != nil {
 		_ = tmp.Close()
@@ -153,8 +125,6 @@ func fillAndSync(tmp *os.File, b Timestamp) error {
 	return nil
 }
 
-// syncDir best-effort fsyncs a directory so the rename itself is durable.
-// It returns whether sync was attempted on a regular directory path.
 func syncDir(dir string) bool {
 	d, err := os.Open(dir)
 	if err != nil {

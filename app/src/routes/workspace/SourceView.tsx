@@ -1,16 +1,3 @@
-/**
- * `SourceView` — CodeMirror 6, read-only, at a snapshot pin
- * (`frontend.md` §4.1; `docs/ui_design.md` §5.5).
- *
- * Anti-flash: the theme is a **static EditorView.theme extension** built from the
- * token module before the instance exists, and the container is already
- * `bg.base` via `.cm-host` in the stylesheet. So there is no default-white
- * editor frame between mount and first paint, including after a theme toggle.
- *
- * Reads are windowed (`fs_sed_r`, 2000 lines). A file longer than the window
- * says so and offers the next window rather than silently truncating.
- */
-
 import { EditorState, type Extension } from '@codemirror/state';
 import {
   EditorView,
@@ -39,10 +26,6 @@ function languageFor(path: string): Extension[] {
   return [];
 }
 
-/**
- * The editor theme, derived from tokens. Rebuilt when the theme mode changes so
- * a toggle is a re-theme, never a white frame.
- */
 function buildTheme(mode: 'dark' | 'light'): Extension {
   const t = tokenSets[mode];
   return [
@@ -107,23 +90,17 @@ function buildTheme(mode: 'dark' | 'light'): Extension {
 }
 
 export interface SourceViewProps {
-  /** File content for the current window. */
   content: string;
   path: string;
-  /** 1-based first line of `content` in the whole file. */
   startLine: number;
   totalLines: number;
-  /** Fetches the next window when the reader asks for it. */
   onLoadMore?: () => void;
-  /** Highlighted line ranges (from `eh.diff`), 1-based. */
   addedLines?: number[];
   removedAt?: number[];
-  /** Absolute logical line to scroll into view (Source ↔ Rendered bridge). */
   focusLine?: number | null;
 }
 
 export interface SourceViewHandle {
-  /** Absolute logical line at the top of the visible Source viewport. */
   getTopLogicalLine: () => number | null;
 }
 
@@ -137,7 +114,6 @@ export const SourceView = forwardRef<SourceViewHandle, SourceViewProps>(function
   startLineRef.current = startLine;
   const [mode, setMode] = useState<'dark' | 'light'>(() => currentMode());
 
-  // Follow the app theme so an open editor re-themes instead of going white.
   useEffect(() => {
     const observer = new MutationObserver(() => setMode(currentMode()));
     observer.observe(document.documentElement, {
@@ -160,7 +136,6 @@ export const SourceView = forwardRef<SourceViewHandle, SourceViewProps>(function
     ];
   }, [path, mode]);
 
-  // Create once; replace the doc on content/path changes without remounting.
   useEffect(() => {
     if (!hostRef.current) return;
     const view = new EditorView({
@@ -172,8 +147,6 @@ export const SourceView = forwardRef<SourceViewHandle, SourceViewProps>(function
       view.destroy();
       viewRef.current = null;
     };
-    // Intentionally not re-creating on `content`: handled below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extensions]);
 
   useEffect(() => {

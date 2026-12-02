@@ -1,17 +1,9 @@
-/**
- * `context.grep` and `fs.grep` projections (`api_contract.md` §1.3/§1.5).
- *
- * Separated because both compile a RE2-class pattern and walk canonical payloads;
- * a bad pattern is a boundary error (`ErrPathRejected`), not a crash.
- */
-
 import type { FsGrepArgs } from './client';
 import { GatewayError } from './errors';
 import { MAX_PAGE_SIZE } from './pagination';
 import type { ContextEvent } from './types';
 import type { Tree } from './fixtures';
 
-/** Matches per event block, so one noisy block cannot flood the result set. */
 const MATCHES_PER_BLOCK = 8;
 
 export interface GrepMatch {

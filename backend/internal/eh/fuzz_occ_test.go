@@ -1,53 +1,33 @@
 package eh
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// Fuzz (c): OCC validator vs. brute-force SSI reference
-//
-// INVARIANT: for every ReadSet/WriteSet generation, the conflict verdict of the
-// implementation equals the reference's, verdict for verdict and in the same
-// order. Agreement is checked on the full verdict slice, so a disagreement in a
-// reason, a pairing, or an ordering shows up — not merely a disagreement in
-// "conflict or not".
-//
-// The generation is over a small path alphabet by design: the interesting
-// cases are all near-misses on segment boundaries ("/r/a" vs "/r/ab"), and a
-// wide random path space would dilute them.
-// ---------------------------------------------------------------------------
-
-// occPathAlphabet is the fixed witness universe. Every generated path is drawn
-// from it (or built by segment concatenation), so ancestor/direct-child/
-// prefix-sharing relationships are dense.
 var occPathAlphabet = []string{
 	"/r", "/r/a", "/r/ab", "/r/a/b", "/r/a/bc", "/r/a/c",
 	"/r/b", "/r/x.go", "/r/y.txt", "/other", "/other/z",
 	"/", "/r/a/b/c", "/r/.hidden",
 }
 
-// occGlobPatterns are the pattern shapes the matrix must handle.
 var occGlobPatterns = []string{
 	"*", "*.go", "**/*.go", "?.go", "a/*", "a/**", "**", "a/b", "*/*",
 }
 
-// occInput is a decoded fuzz case.
 type occInput struct {
 	universe []string
 	reader   TxnSet
 	writers  []TxnSet
 }
 
-// decodeOccInput turns raw bytes into a structured case: no panic on any input,
-// every field bounded.
 func decodeOccInput(raw []byte) occInput {
 	const (
 		maxReads   = 6
 		maxWriters = 4
 		maxWrites  = 3
-		// layoutBytes is the per-item control stride.
+
 		layoutBytes = 3
 	)
 	pos := 0
@@ -101,18 +81,12 @@ func decodeOccInput(raw []byte) occInput {
 			if op == OpRename {
 				wop.FromPath = pickPath(universe, raw[pos])
 				pos++
-				// Stay inside the shapes a producer can legally emit
-				// (fs_mv's rewrite guarantees a disjoint destination), so the
-				// differential compares verdicts rather than boundary
-				// validation.
+
 				if ValidateWriteOp(wop) != nil {
 					continue
 				}
 			}
-			// A producer that removes or relocates a directory reports the
-			// descendants it touched (fs_rm_r / fs_mv enumerate them). The
-			// generator declares exactly the descendants its witness universe
-			// implies, which is what a correct producer would do.
+
 			if op == OpDelete || op == OpRename {
 				wop.Subtree = declaredSubtree(wop, universe)
 			}
@@ -124,9 +98,6 @@ func decodeOccInput(raw []byte) occInput {
 	return occInput{universe: universe, reader: reader, writers: writers}
 }
 
-// declaredSubtree returns the descendants a correct producer would report for a
-// directory delete or rename: everything in the witness universe strictly below
-// whichever end is the directory.
 func declaredSubtree(w WriteOp, universe []string) []string {
 	roots := []string{w.Path}
 	if w.FromPath != "" {
@@ -144,12 +115,10 @@ func declaredSubtree(w WriteOp, universe []string) []string {
 	return out
 }
 
-// pickPath selects from the witness universe deterministically.
 func pickPath(universe []string, sel byte) string {
 	return universe[int(sel)%len(universe)]
 }
 
-// FuzzOCCValidatorDifferential is fuzz target (c).
 func FuzzOCCValidatorDifferential(f *testing.F) {
 	f.Add([]byte{0, 1, 2, 0, 3, 4, 5, 6})
 	f.Add([]byte{3, 4, 5, 6, 7, 8, 9})
@@ -173,8 +142,6 @@ func FuzzOCCValidatorDifferential(f *testing.F) {
 			}
 		}
 
-		// Validate must agree with ConflictsWith exactly: same verdicts, or no
-		// error at all when the list is empty.
 		err := Validate(in.reader, in.writers)
 		if len(want) == 0 {
 			if err != nil {
@@ -182,8 +149,8 @@ func FuzzOCCValidatorDifferential(f *testing.F) {
 			}
 			return
 		}
-		wc, ok := err.(*ErrWriteConflict)
-		if !ok {
+		var wc *ErrWriteConflict
+		if !errors.As(err, &wc) {
 			t.Fatalf("err = %T (%v), want *ErrWriteConflict", err, err)
 		}
 		if n := len(wc.Conflicts); n != len(want) {
@@ -195,7 +162,6 @@ func FuzzOCCValidatorDifferential(f *testing.F) {
 			}
 		}
 
-		// Determinism: an identical call must yield the identical verdicts.
 		again := verdictsOf(ConflictsWith(in.reader, in.writers))
 		if len(again) != len(gotV) {
 			t.Fatal("conflict detection is not deterministic")
@@ -208,8 +174,6 @@ func FuzzOCCValidatorDifferential(f *testing.F) {
 	})
 }
 
-// FuzzGlobMatchDifferential compares the iterative matcher against the
-// recursive reference on inputs the conflict matrix cannot reach directly.
 func FuzzGlobMatchDifferential(f *testing.F) {
 	f.Add("*.go", "x.go")
 	f.Add("a/**", "a/b/c")
@@ -217,9 +181,7 @@ func FuzzGlobMatchDifferential(f *testing.F) {
 	f.Add("?", "x")
 
 	f.Fuzz(func(t *testing.T, pattern, path string) {
-		// Bound both inputs: the contract is about small patterns and short
-		// relative paths, and an unbounded pattern makes the exponential
-		// reference useless rather than finding bugs.
+
 		const (
 			maxPatternBytes = 40
 			maxPathBytes    = 60
@@ -238,8 +200,6 @@ func FuzzGlobMatchDifferential(f *testing.F) {
 	})
 }
 
-// globSafe restricts fuzz inputs to the character set the glob grammar allows:
-// literals with no control bytes, no backslash escaping, and no empty segments.
 func globSafe(s string) bool {
 	if s == "" {
 		return false
@@ -253,7 +213,7 @@ func globSafe(s string) bool {
 			return false
 		}
 	}
-	// No empty segments: they are not expressible as canonical paths.
+
 	for i := 0; i+1 < len(s); i++ {
 		if s[i] == '/' && s[i+1] == '/' {
 			return false

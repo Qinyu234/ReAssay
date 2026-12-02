@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// Timestamp ordering
-// ---------------------------------------------------------------------------
-
 func TestTimestampCompare(t *testing.T) {
 	cases := []struct {
 		name string
@@ -21,8 +17,7 @@ func TestTimestampCompare(t *testing.T) {
 		{"same wall counter less", ts(1, 1), ts(1, 2), -1},
 		{"same wall counter greater", ts(1, 2), ts(1, 1), 1},
 		{"same wall counter equal", ts(1, 7), ts(1, 7), 0},
-		// A wall bump always outranks a saturated counter: this is what makes
-		// rollover safe.
+
 		{"rollover", ts(1, MaxCounter), ts(2, 0), -1},
 		{"counter max vs zero same wall", ts(1, MaxCounter), ts(1, 0), 1},
 		{"negative wall", ts(-5, 0), ts(0, 0), -1},
@@ -32,7 +27,7 @@ func TestTimestampCompare(t *testing.T) {
 			if got := tc.a.Compare(tc.b); got != tc.want {
 				t.Fatalf("Compare = %d, want %d", got, tc.want)
 			}
-			// Compare must be antisymmetric.
+
 			if got := tc.b.Compare(tc.a); got != -tc.want {
 				t.Fatalf("reverse Compare = %d, want %d", got, -tc.want)
 			}
@@ -56,8 +51,7 @@ func TestTimestampZero(t *testing.T) {
 	if ts(1, 0).IsZero() {
 		t.Fatal("wall 1 must not be zero")
 	}
-	// The zero value must be the minimum non-negative so the store layer can use
-	// it as "never persisted".
+
 	if (Timestamp{}).Compare(ts(0, 1)) >= 0 {
 		t.Fatal("zero Timestamp must sort before every non-zero Timestamp")
 	}
@@ -65,10 +59,6 @@ func TestTimestampZero(t *testing.T) {
 		t.Fatal("zero Timestamp must sort after a negative wall clock")
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Timestamp text encoding
-// ---------------------------------------------------------------------------
 
 func TestTimestampStringRoundTrip(t *testing.T) {
 	cases := []Timestamp{
@@ -121,15 +111,15 @@ func TestTimestampStringFormat(t *testing.T) {
 
 func TestParseTimestampRejects(t *testing.T) {
 	bad := []string{
-		"",             // empty
-		"1234",         // no separator
-		"abc.1",        // non-numeric wall
-		"1.abc",        // non-numeric counter
-		"1.-1",         // negative counter
-		"0.4294967296", // counter does not fit uint32
-		".1",           // empty wall
-		"1.",           // empty counter
-		"1.2.3",        // extra separator
+		"",
+		"1234",
+		"abc.1",
+		"1.abc",
+		"1.-1",
+		"0.4294967296",
+		".1",
+		"1.",
+		"1.2.3",
 	}
 	for _, s := range bad {
 		t.Run(s, func(t *testing.T) {
@@ -140,10 +130,6 @@ func TestParseTimestampRejects(t *testing.T) {
 	}
 }
 
-// TestParseTimestampAcceptsNegativeWall pins the contract the fuzzer forced us to
-// state: Timestamp is a struct with an int64 wall, so every such value exists, and
-// the text codec must round-trip all of them. Guarding against a negative
-// *persisted bound* is Open's job, not the parser's.
 func TestParseTimestampAcceptsNegativeWall(t *testing.T) {
 	for _, in := range []Timestamp{ts(-1, 0), ts(-20, 0), ts(math.MinInt64, MaxCounter)} {
 		got, err := ParseTimestamp(in.String())
@@ -166,10 +152,6 @@ func TestParseTimestampTrimsSpace(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// advance: the successor function
-// ---------------------------------------------------------------------------
-
 func TestAdvance(t *testing.T) {
 	cases := []struct {
 		name string
@@ -187,7 +169,7 @@ func TestAdvance(t *testing.T) {
 			if got := advance(tc.in); got != tc.want {
 				t.Fatalf("advance(%v) = %v, want %v", tc.in, got, tc.want)
 			}
-			// The successor must never sort before its input.
+
 			if advance(tc.in).Before(tc.in) {
 				t.Fatalf("advance(%v) regressed", tc.in)
 			}

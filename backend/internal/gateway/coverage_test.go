@@ -12,12 +12,6 @@ import (
 	"time"
 )
 
-// This file raises coverage on the small functions the CRAP gate scores. Each test
-// asserts a CONTRACT property, not merely that a call returns: a coverage test that
-// asserts nothing is exactly the fake test the directive forbids.
-
-// TestMapErrorPaths asserts backend errors map to their contract code and unknown
-// errors map to ErrInternal without leaking the backend message.
 func TestMapErrorPaths(t *testing.T) {
 	if e := mapError(errorf(ErrTicketExpired, "ticket_id", "t")); e.Code != ErrTicketExpired {
 		t.Fatalf("contract error mapped to %q", e.Code)
@@ -31,8 +25,6 @@ func TestMapErrorPaths(t *testing.T) {
 	}
 }
 
-// TestResultResponseNilResult asserts a nil result serialises as JSON null, which
-// JSON-RPC requires the member to be present for.
 func TestResultResponseNilResult(t *testing.T) {
 	env := ResultResponse(json.RawMessage("7"), nil)
 	if string(env.Result) != "null" {
@@ -46,7 +38,6 @@ func TestResultResponseNilResult(t *testing.T) {
 	}
 }
 
-// TestResultResponsePaths covers the nil arm and the unmarshallable-result arm.
 func TestResultResponsePaths(t *testing.T) {
 	if got := ResultResponse(json.RawMessage(`"x"`), nil); string(got.Result) != "null" {
 		t.Fatalf("nil result = %s", got.Result)
@@ -57,7 +48,6 @@ func TestResultResponsePaths(t *testing.T) {
 	}
 }
 
-// TestAsErrorAndErrCodeOf covers unwrap and the fallback paths.
 func TestAsErrorAndErrCodeOf(t *testing.T) {
 	if AsError(nil) != nil {
 		t.Fatal("AsError(nil) != nil")
@@ -76,13 +66,11 @@ func TestAsErrorAndErrCodeOf(t *testing.T) {
 	}
 }
 
-// wrappedError is an error chain link for the unwrap test.
 type wrappedError struct{ err error }
 
 func (w wrappedError) Error() string { return "wrapped: " + w.err.Error() }
 func (w wrappedError) Unwrap() error { return w.err }
 
-// TestBearerHeaderAndExtract covers the wrong-plane detection helpers.
 func TestBearerHeaderAndExtract(t *testing.T) {
 	if _, ok := bearerHeader(json.RawMessage(`{"authorization":"Bearer x"}`)); !ok {
 		t.Fatal("bearerHeader missed an authorization member")
@@ -104,7 +92,6 @@ func TestBearerHeaderAndExtract(t *testing.T) {
 	}
 }
 
-// TestPlaneString covers both plane names and the zero value.
 func TestPlaneString(t *testing.T) {
 	if PlaneHuman.String() != "human" || PlaneAgent.String() != "agent" {
 		t.Fatal("plane names drifted from the manifest")
@@ -114,8 +101,6 @@ func TestPlaneString(t *testing.T) {
 	}
 }
 
-// TestCrossOriginGateFailsClosed asserts the stdlib gate refuses when it could not
-// register its trusted origin, rather than silently allowing traffic.
 func TestCrossOriginGateFailsClosed(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/rpc", nil)
 	if (crossOriginGate{failClosed: true}).allows(req) {
@@ -129,7 +114,6 @@ func TestCrossOriginGateFailsClosed(t *testing.T) {
 	}
 }
 
-// TestRemoteIsLoopback asserts the peer check on loopback, remote and garbage peers.
 func TestRemoteIsLoopback(t *testing.T) {
 	loop := httptest.NewRequest(http.MethodGet, "/", nil)
 	loop.RemoteAddr = "127.0.0.1:1234"
@@ -148,7 +132,6 @@ func TestRemoteIsLoopback(t *testing.T) {
 	}
 }
 
-// TestEntityOf asserts the meta method → DDL stem mapping.
 func TestEntityOf(t *testing.T) {
 	cases := map[string]string{
 		"meta.workspaces.list":     "workspaces",
@@ -165,7 +148,6 @@ func TestEntityOf(t *testing.T) {
 	}
 }
 
-// TestHostAllowPortAndBounds covers the diagnostic accessor and port validation.
 func TestHostAllowPortAndBounds(t *testing.T) {
 	allow, err := NewHostAllow(testPort)
 	if err != nil {
@@ -186,7 +168,6 @@ func TestHostAllowPortAndBounds(t *testing.T) {
 	}
 }
 
-// TestOrderString covers the pagination order names.
 func TestOrderString(t *testing.T) {
 	cases := map[Order]string{
 		OrderHistory: "hlc_wall_ms,hlc_counter,tx_seq",
@@ -201,7 +182,6 @@ func TestOrderString(t *testing.T) {
 	}
 }
 
-// TestCursorHasPosition covers both arms of the cursor predicate.
 func TestCursorHasPosition(t *testing.T) {
 	if (Cursor{}).HasPosition() {
 		t.Fatal("empty cursor claims a position")
@@ -219,7 +199,6 @@ func TestCursorHasPosition(t *testing.T) {
 	}
 }
 
-// TestDecodeParamsInto covers the shared decode helper's error arms directly.
 func TestDecodeParamsInto(t *testing.T) {
 	var dst ListRootsParams
 	if err := decodeParamsInto([]byte(`{"wp_id":"w"}`), &dst); err != nil {
@@ -239,7 +218,6 @@ func TestDecodeParamsInto(t *testing.T) {
 	}
 }
 
-// TestDecodeMetaBody covers the opaque meta body capture.
 func TestDecodeMetaBody(t *testing.T) {
 	var body json.RawMessage
 	if err := decodeMetaBody(json.RawMessage(`{"a":1}`), &body); err != nil {
@@ -256,7 +234,6 @@ func TestDecodeMetaBody(t *testing.T) {
 	}
 }
 
-// TestHubSnapshot covers the retained-window snapshot: stream.delta must be absent.
 func TestHubSnapshot(t *testing.T) {
 	h := NewHub(fixedClock())
 	if len(h.Snapshot()) != 0 {
@@ -277,7 +254,6 @@ func TestHubSnapshot(t *testing.T) {
 	}
 }
 
-// TestParseCursorParam covers the SSE cursor forms, including malformed ones.
 func TestParseCursorParam(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -325,8 +301,6 @@ func TestParseCursorParam(t *testing.T) {
 	}
 }
 
-// TestServeShutsDownOnCancel covers the Serve shutdown arm: cancel and assert a clean
-// nil return rather than an error.
 func TestServeShutsDownOnCancel(t *testing.T) {
 	s := testServer(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -347,8 +321,6 @@ func TestServeShutsDownOnCancel(t *testing.T) {
 	}
 }
 
-// TestHardenedRejectsEmptyOriginOnPost asserts a POST with no Origin is refused: a
-// browser always sends one, so its absence is the non-browser attacker shape.
 func TestHardenedRejectsEmptyOriginOnPost(t *testing.T) {
 	s := testServer(t)
 	body := `{"jsonrpc":"2.0","id":1,"method":"workspace.list_roots","params":{"wp_id":"w"}}`
@@ -362,7 +334,6 @@ func TestHardenedRejectsEmptyOriginOnPost(t *testing.T) {
 	}
 }
 
-// itoaPort renders a port without importing strconv at each call site.
 func itoaPort(p int) string {
 	if p == 0 {
 		return "0"

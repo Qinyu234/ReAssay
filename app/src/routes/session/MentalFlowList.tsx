@@ -1,21 +1,3 @@
-﻿/**
- * `MentalFlowList` (`frontend.md` §4.2, §8.1).
- *
- * A windowed, virtualized list over `context_events` (`@tanstack/react-virtual`),
- * rendered as dense metadata rows — the OpenCode/Pi row grammar, not chat
- * bubbles.
- *
- * Streaming follows the hold / compare / flag protocol:
- *  - the live block is last and height-reserved, so the handoff cannot shift
- *    layout, and there is no per-token transition at all;
- *  - while the committed event is in flight the turn shows `committing…` and the
- *    text stays on screen (evidence is never deleted early);
- *  - a gap marker renders inline with a targeted tail-refetch affordance.
- *
- * Follow-live detaches on scroll and shows a jump chip; token growth never yanks
- * the viewport.
- */
-
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ContextEvent, SpanRow } from '../../gateway/types';
@@ -57,9 +39,7 @@ export function MentalFlowList({
   rows: FlowRow[];
   contextId: string;
   onOpenSnap?: (snapId: string, path?: string) => void;
-  /** Called when a committed event lands, so the caller can reconcile the buffer. */
   onReconcile?: (turnId: string, event: ContextEvent) => void;
-  /** Targeted `context.read` tail window for a turn (§8.1). */
   onRefetchTurnTail?: (turnId: string) => Promise<void>;
 }) {
   const parentRef = useRef<HTMLDivElement | null>(null);
@@ -69,7 +49,6 @@ export function MentalFlowList({
   const holdOver = useStreamStore((s) => s.holdOver);
   const [atBottom, setAtBottom] = useState(true);
 
-  /** Live turns still open (streaming or committing), newest last. */
   const liveTurns = useMemo(() => {
     const turnIds = new Set<string>();
     for (const block of [...Object.values(held), ...Object.values(holdOver)]) {
@@ -105,15 +84,12 @@ export function MentalFlowList({
     if (bottom !== followLive) setFollowLive(bottom);
   }, [followLive, setFollowLive]);
 
-  // Follow live: pin to the last row only while already at the bottom.
   useEffect(() => {
     if (!followLive || !atBottom) return;
     const el = parentRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [followLive, atBottom, rows.length, liveTurns.length]);
 
-  // Phase 2: when a committed event for a held turn appears, ask the owner to
-  // reconcile it against the buffer (the store decides whether a gap exists).
   const phases = useStreamStore((s) => s.phases);
   const reconciled = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -124,8 +100,6 @@ export function MentalFlowList({
     for (const row of rows) {
       if (row.kind !== 'event' || row.event.role !== 'assistant') continue;
       const key = turnKey(contextId, row.event.turn_id);
-      // A refetch can land before `context.event_appended` (hold). Skipping early
-      // must not pin the turn as reconciled — wait until phase leaves `streaming`.
       const phase = phases[key] ?? 'streaming';
       if (phase === 'streaming') continue;
       if (reconciled.current.has(key)) continue;
@@ -411,11 +385,6 @@ function AssistantRow({
   );
 }
 
-/**
- * Phase 3 of the protocol, made visible: the streamed bytes exist but the
- * committed event does not carry them. Shown, never dropped, with the targeted
- * tail refetch the spec requires.
- */
 function GapMarkerRow({
   gap,
   onRefetchTurnTail,
@@ -492,10 +461,6 @@ function Gutter({
   );
 }
 
-/**
- * A live turn: `streaming` shows the text with a caret; `committing` keeps the
- * text AND says so, because the commit has not been verified yet.
- */
 function LiveTurn({
   contextId,
   turn,

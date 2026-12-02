@@ -121,10 +121,8 @@ func mustSchemaBlocks(t *testing.T, path string) []Block {
 	return blocks
 }
 
-// zeroTreeSHA is a valid 32-byte file_trees key for fixture inserts.
 var zeroTreeSHA = make([]byte, 32)
 
-// seedMinimalHistory inserts the smallest FK chain that allows two tx_log rows.
 func seedMinimalHistory(ctx context.Context, db *sql.DB) error {
 	stmts := []struct {
 		q string

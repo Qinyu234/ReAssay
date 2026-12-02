@@ -5,20 +5,6 @@ import (
 	"os"
 )
 
-// rmTreeStep is one item archived during a recursive removal, before it is turned
-// into a restore step.
-type rmTreeStep struct {
-	rel  string
-	step Step
-}
-
-// rmTree implements fs_rm_r with the bottom-up order the batch rule requires
-// (filesystem.md §2: "fs_rm_r (rm -r, bottom-up)").
-//
-// The walk uses Root.ReadDir rather than filepath.WalkDir: the latter opens by path,
-// which is exactly what this layer must not do. Restoration is a single forward pass
-// because directories are recorded shallowest-first and every non-directory is
-// recorded after them.
 func (o *Ops) rmTree(ctx context.Context, name string) (RmResult, error) {
 	var dirs []Step
 	var leaves []Step
@@ -35,8 +21,6 @@ func (o *Ops) rmTree(ctx context.Context, name string) (RmResult, error) {
 	return RmResult{Path: name, Comp: Compensation{Op: "fs_rm_r", Steps: steps}}, nil
 }
 
-// walkForRm archives a subtree, appending directories shallowest-first and
-// non-directories in walk order.
 func (o *Ops) walkForRm(ctx context.Context, rel string, dirs, leaves *[]Step) error {
 	if err := ctx.Err(); err != nil {
 		return newError(CodeCanceled, "operation cancelled")
@@ -67,9 +51,6 @@ func (o *Ops) walkForRm(ctx context.Context, rel string, dirs, leaves *[]Step) e
 	return nil
 }
 
-// archiveLeaf records how to recreate one non-directory entry. A symlink is
-// recreated as a link, never as the bytes it points at: reading through it would
-// restore a regular file where a link used to be.
 func (o *Ops) archiveLeaf(child string, e os.DirEntry) (Step, error) {
 	if e.Type()&os.ModeSymlink != 0 {
 		target, err := o.root.Readlink(child)
@@ -89,8 +70,6 @@ func (o *Ops) archiveLeaf(child string, e os.DirEntry) (Step, error) {
 	return Step{Kind: StepRebindPath, Path: child, Digest: digest}, nil
 }
 
-// dirMode reports a directory entry's permission bits, falling back to the default
-// when metadata is unavailable.
 func dirMode(e os.DirEntry) uint32 {
 	info, err := e.Info()
 	if err != nil {

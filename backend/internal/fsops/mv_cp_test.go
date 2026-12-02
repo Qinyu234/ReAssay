@@ -5,28 +5,23 @@ import (
 	"testing"
 )
 
-// mvCpCase is one POSIX destination edge case. Each case is run twice: once asserting the
-// post-state, once asserting that applying the compensation restores the pre-state exactly.
 type mvCpCase struct {
 	name string
-	// setup creates the fixture tree.
+
 	setup func(t *testing.T, base string)
 	src   string
 	dst   string
-	// overwrite is passed through to the operator.
+
 	overwrite bool
 	recursive bool
-	// wantErr is the expected code, empty for success.
+
 	wantErr Code
-	// wantDst is the resolved destination, checked on success.
+
 	wantDst string
-	// wantTree is the exact tree after the operation, checked on success.
+
 	wantTree map[string]string
 }
 
-// TestMvPosixEdgeCases is the table-driven matrix the acceptance criteria name: dst is an
-// existing directory (-> dst/<base>), dst is an existing file (-> rm + mv), dst missing
-// (-> plain rename), plus refusals.
 func TestMvPosixEdgeCases(t *testing.T) {
 	tree := func(kv ...string) map[string]string {
 		out := map[string]string{}
@@ -182,8 +177,6 @@ func TestMvPosixEdgeCases(t *testing.T) {
 	}
 }
 
-// TestCpPosixEdgeCases mirrors the move matrix for copy, where the inverse is a removal
-// rather than a reverse rename.
 func TestCpPosixEdgeCases(t *testing.T) {
 	tree := func(kv ...string) map[string]string {
 		out := map[string]string{}
@@ -306,9 +299,6 @@ func TestCpPosixEdgeCases(t *testing.T) {
 	}
 }
 
-// TestCompensationInverseMv applies each successful mv then its compensation and requires the
-// tree to be byte-identical to the pre-state. This is the inverse-equality law for Mv,
-// including the clobber case where two steps are needed.
 func TestCompensationInverseMv(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -362,7 +352,6 @@ func TestCompensationInverseMv(t *testing.T) {
 	}
 }
 
-// TestCompensationInverseCp is the same law for copy.
 func TestCompensationInverseCp(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -412,7 +401,6 @@ func TestCompensationInverseCp(t *testing.T) {
 	}
 }
 
-// TestCompensationInverseRmAndTee covers the two single-step writers.
 func TestCompensationInverseRmAndTee(t *testing.T) {
 	t.Run("rm file", func(t *testing.T) {
 		ops, _, _, _, base := newTestOps(t)
@@ -497,7 +485,6 @@ func TestCompensationInverseRmAndTee(t *testing.T) {
 	})
 }
 
-// assertTree compares an exact expected tree against the observed one.
 func assertTree(t *testing.T, want, got map[string]string, stage string) {
 	t.Helper()
 	if diffs := diffTrees(want, got); len(diffs) > 0 {

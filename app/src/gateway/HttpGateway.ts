@@ -1,7 +1,3 @@
-/**
- * Live Host Gateway client — JSON-RPC when `VITE_REASSAY_RPC` is set (`frontend.md` §2).
- */
-
 import type {
   ApprovalDecideArgs,
   ApprovalListArgs,

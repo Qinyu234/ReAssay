@@ -1,19 +1,3 @@
-/**
- * `/approvals` — the human gate inbox (`frontend.md` §3, §7.2).
- *
- * Grouped by session because a decision is made in the context of one run, and
- * because the batch rule is per-session. The corrected rule is enforced by
- * `approvalRules.ts` and surfaced honestly in the UI:
- *
- *  - `Approve all visible` acts **only** on the batchable (non-destructive,
- *    non-always-asking) selection in this session;
- *  - it is **disabled while any destructive ticket is in view** — the affordance
- *    must never sit next to something it cannot include;
- *  - a tainted-session batch still requires the typed token before it fires.
- *
- * The rail badge and this page read the same `approval.list`.
- */
-
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Ticket } from '../../gateway/types';
@@ -164,10 +148,6 @@ export function ApprovalsRoute() {
   );
 }
 
-/**
- * `Approve all visible`. Its disabled state carries the reason, so the control
- * teaches the rule instead of silently refusing.
- */
 function ApproveAllControl({
   selection,
   disabled,
@@ -234,7 +214,6 @@ function ApproveAllControl({
   );
 }
 
-/** A destructive ticket's only affordance: open the typed dialog. */
 function DestructiveStub({ ticket, onReview }: { ticket: Ticket; onReview: () => void }) {
   return (
     <div

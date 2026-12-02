@@ -1,11 +1,3 @@
-/**
- * `eh.*` handlers for `MockGateway` (`api_contract.md` §1.2).
- *
- * Pure functions over the fixture world plus the injected clock, so the gateway
- * class stays a thin transport. Each one maps failures onto pinned error codes
- * and nowhere else does.
- */
-
 import type {
   EhDiffArgs,
   EhForkArgs,
@@ -38,10 +30,8 @@ import {
 } from './fixtures';
 import { diffBetween, listDirectory } from './mockReads';
 
-/** Bytes `eh.reconstruct(path)` returns before setting `truncated`. */
 export const FILE_CAP_BYTES = 2 * 1024 * 1024;
 
-/** Read-side history query, sorted by the pinned key `(hlc, counter, tx_seq)`. */
 export function queryHistory(world: World, args: EhQueryArgs) {
   const from = args.time_range?.from_hlc;
   const to = args.time_range?.to_hlc;
@@ -107,7 +97,6 @@ export function reconstruct(
   };
 }
 
-/** `eh.fork` materialises a Run-Plane copy mount; Admin roots are untouched. */
 export function forkCopyMount(world: World, args: EhForkArgs, hlc: Hlc): ForkResult {
   if (!world.snapshots.has(args.snap_id)) {
     throw new GatewayError('ErrUnknownSnapshot', { snap_id: args.snap_id });
@@ -155,10 +144,6 @@ export function forkCopyMount(world: World, args: EhForkArgs, hlc: Hlc): ForkRes
   return { branch_id: branchId, copy_mount_id: copyMountId, new_snap_id: newSnapId };
 }
 
-/**
- * `eh.rollback_to` renders as a **forward compensating commit**: the head points
- * at a new snapshot whose tree equals the target, never backwards (§6.4 step 3).
- */
 export function rewindTo(world: World, args: EhRollbackArgs, hlc: Hlc): RollbackResult {
   const branch = world.branches.find((candidate) => candidate.branch_id === args.object.ref);
   if (!branch) throw new GatewayError('ErrStaleBranch', { branch_id: args.object.ref });
@@ -226,10 +211,6 @@ export function snapshotInfo(world: World, snapId: string): SnapshotInfo {
 export function branchesOf(world: World): BranchRow[] {
   return world.branches.map((branch) => ({ ...branch }));
 }
-
-/* ------------------------------------------------------------------ */
-/* helpers                                                             */
-/* ------------------------------------------------------------------ */
 
 function nextSnapId(world: World): string {
   return `snap_${String(world.snapshots.size + 1).padStart(4, '0')}`;

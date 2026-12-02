@@ -1,11 +1,3 @@
-/**
- * Time Tree toolbar + canvas chrome (`frontend.md` §6.2).
- *
- * The toolbar carries only what the canvas needs: zoom mode, the irreversible
- * filter, reset, and the served-window counts. Everything else lives in the
- * inspector, so the canvas stays chrome-minimal.
- */
-
 import { Background, BackgroundVariant, Controls } from '@xyflow/react';
 import { css } from '../../theme/css';
 
@@ -77,7 +69,6 @@ export function TreeToolbar({
   );
 }
 
-/** Dotted background + zoom controls; kept separate so the route reads cleanly. */
 export function TreeCanvasChrome() {
   return (
     <>

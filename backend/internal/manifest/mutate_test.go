@@ -5,16 +5,6 @@ import (
 	"testing"
 )
 
-// This file is the meta-test the directive demands: proof that the golden test
-// has TEETH. A golden test that passes for every input is worse than no test, so
-// each case below mutates the contract text and asserts that generation either
-// fails loudly or produces a manifest that the golden pin would reject.
-//
-// The property under test is: "if api_contract.md changes, the build breaks
-// loudly, naming the drifted method." Not "generation succeeds".
-
-// TestGoldenTestHasTeeth mutates the contract in the ways a real edit would and
-// asserts each mutation is detected.
 func TestGoldenTestHasTeeth(t *testing.T) {
 	original := string(mustContract(t))
 	baseline, err := Generate([]byte(original))
@@ -29,8 +19,8 @@ func TestGoldenTestHasTeeth(t *testing.T) {
 	cases := []struct {
 		name    string
 		mutate  func(string) string
-		wantErr bool   // generation must fail
-		gone    string // else: method that must disappear from the output
+		wantErr bool
+		gone    string
 	}{
 		{
 			name: "method removed",
@@ -52,7 +42,7 @@ func TestGoldenTestHasTeeth(t *testing.T) {
 				return strings.Replace(s, "fs_cat({ path: string; base_snap_id: string })",
 					"fs_cat({ file_path: string; base_snap_id: string })", 1)
 			},
-			gone: "", // same method set; the schema-level diff is what must trip
+			gone: "",
 		},
 		{
 			name: "principal_token dropped (plane downgrade to human)",
@@ -105,13 +95,10 @@ func TestGoldenTestHasTeeth(t *testing.T) {
 				return
 			}
 			if err != nil {
-				// Failing generation is also a loud, acceptable outcome.
+
 				return
 			}
 
-			// The mutation survived generation. That is only acceptable if the
-			// golden comparison notices: either the method set changed, or the
-			// marshalled bytes differ from the pinned golden.
 			gotMethods := methodSet(doc)
 			if tc.gone != "" {
 				if gotMethods[tc.gone] {
@@ -119,15 +106,13 @@ func TestGoldenTestHasTeeth(t *testing.T) {
 				}
 			}
 			if err := goldenWouldAccept(doc); err != nil {
-				return // detected
+				return
 			}
 			t.Fatalf("mutation %q produced a manifest byte-identical to the golden file: the golden test cannot see it", tc.name)
 		})
 	}
 }
 
-// goldenWouldAccept mimics the assertion in TestGoldenMatchesContract: it returns
-// an error when the candidate differs from the pinned golden.
 func goldenWouldAccept(doc Document) error {
 	want, err := Marshal(doc)
 	if err != nil {
@@ -153,11 +138,6 @@ func methodSet(doc Document) map[string]bool {
 	return out
 }
 
-// TestPlaneDerivationIsNotAccidental pins the security-relevant derivation in
-// both directions: adding principal_token moves a method to the agent plane, and
-// removing it moves it back. Without this, a generator bug could silently
-// reclassify an agent method as human-plane (or vice versa) and the plain plane
-// test would still pass because it reads the same table.
 func TestPlaneDerivationIsNotAccidental(t *testing.T) {
 	original := string(mustContract(t))
 
@@ -191,8 +171,6 @@ func planeOf(doc Document, name string) string {
 	return ""
 }
 
-// FuzzGenerate asserts the generator is total over arbitrary contract text:
-// never panics, and errors only through the typed contract error.
 func FuzzGenerate(f *testing.F) {
 	f.Add([]byte(mustContractReadForFuzz()))
 	f.Add([]byte("# empty\n"))
@@ -204,14 +182,12 @@ func FuzzGenerate(f *testing.F) {
 	f.Fuzz(func(t *testing.T, doc []byte) {
 		out, err := Generate(doc)
 		if err != nil {
-			return // total: an error is a legal outcome
+			return
 		}
 		if len(out.Tools) == 0 {
 			t.Fatalf("successful generation with zero tools")
 		}
-		// Every emitted tool must be structurally usable: it has a name, a plane
-		// from the closed set, and a closed object input schema. A schema that
-		// lost this shape would let the gateway route on malformed data.
+
 		for _, tool := range out.Tools {
 			if tool.Name == "" {
 				t.Fatalf("tool with empty name")
@@ -222,10 +198,7 @@ func FuzzGenerate(f *testing.F) {
 			if tool.InputSchema["type"] != jsonSchemaObject {
 				t.Fatalf("%s: inputSchema.type = %v", tool.Name, tool.InputSchema["type"])
 			}
-			// A prose-declared method (§1.6, no signature) must stay OPEN, because
-			// its parameters are the DDL columns and a closed empty object would
-			// reject every legitimate body. Everything with a signature must stay
-			// closed (additionalProperties:false), which is the anti-invention rule.
+
 			if _, prose := tool.InputSchema[schemaUnresolved]; prose {
 				if tool.InputSchema["additionalProperties"] != true {
 					t.Fatalf("%s: prose-declared schema must set additionalProperties=true", tool.Name)
@@ -236,7 +209,7 @@ func FuzzGenerate(f *testing.F) {
 				t.Fatalf("%s: inputSchema must stay closed", tool.Name)
 			}
 		}
-		// Marshal must also be total for anything Generate accepted.
+
 		if _, err := Marshal(out); err != nil {
 			t.Fatalf("Marshal of generated doc: %v", err)
 		}

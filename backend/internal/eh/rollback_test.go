@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// TestRollbackToCrossedIrreversibleExactOrder is the directive's explicit
-// requirement: assert the EXACT set membership AND ordering, not just a length.
 func TestRollbackToCrossedIrreversibleExactOrder(t *testing.T) {
 	trees, blobs := newMemTreeStore(), newMemBlobs()
 
@@ -15,8 +13,6 @@ func TestRollbackToCrossedIrreversibleExactOrder(t *testing.T) {
 	head := buildSnapshot(t, trees, blobs, map[string]string{"a.txt": "v3\n"})
 	baseID, midID, headID := hexOf(base), hexOf(mid), hexOf(head)
 
-	// History deliberately shuffled: crossed_irreversible must sort by
-	// (hlc_wall_ms, hlc_counter, tx_seq), not by input order.
 	history := []TxLogRow{
 		{TxSeq: 6, BranchID: "main", HlcWallMs: 400, HlcCounter: 0, IsReversible: false, NewSnapID: headID, WriterPrincipal: "app.x"},
 		{TxSeq: 1, BranchID: "main", HlcWallMs: 100, HlcCounter: 0, IsReversible: true, NewSnapID: baseID},
@@ -30,7 +26,7 @@ func TestRollbackToCrossedIrreversibleExactOrder(t *testing.T) {
 	plan, err := RollbackTo(trees, RollbackInput{
 		BranchID:       "main",
 		HeadSnapID:     headID,
-		Target:         history[1], // the reversible commit at 100.0
+		Target:         history[1],
 		History:        history,
 		HeadRootTree:   head,
 		TargetRootTree: base,
@@ -39,11 +35,6 @@ func TestRollbackToCrossedIrreversibleExactOrder(t *testing.T) {
 		t.Fatalf("RollbackTo: %v", err)
 	}
 
-	// EXACT ordering: 200.0#2, then 300.1#4, then 400.0#6. The side-branch
-	// commit at 350 and the reversible rows must not appear; neither may the
-	// target itself. Note #6 counts: it is an irreversible marker on this branch
-	// strictly after the target, even though (per the schema CHECK) its
-	// new_snap_id equals its base and so it never advanced the head.
 	wantSeq := []int64{2, 4, 6}
 	if len(plan.CrossedIrreversible) != len(wantSeq) {
 		t.Fatalf("crossed count = %d, want %d: %+v",
@@ -65,7 +56,7 @@ func TestRollbackToCrossedIrreversibleExactOrder(t *testing.T) {
 	if got := crossedSeqs(plan.CrossedIrreversible); got[0] != 2 || got[1] != 4 || got[2] != 6 {
 		t.Fatalf("crossed order = %v, want [2 4 6]", got)
 	}
-	// The exact writer principals must be preserved for the confirmation UI.
+
 	wantWriters := []string{"git.push", "curl", "app.x"}
 	for i, want := range wantWriters {
 		if got := plan.CrossedIrreversible[i].WriterPrincipal; got != want {
@@ -82,7 +73,6 @@ func crossedSeqs(rows []TxLogRow) []int64 {
 	return out
 }
 
-// TestRollbackToCompensationOpsExactSequence pins the rebind op list exactly.
 func TestRollbackToCompensationOpsExactSequence(t *testing.T) {
 	trees, blobs := newMemTreeStore(), newMemBlobs()
 
@@ -117,7 +107,7 @@ func TestRollbackToCompensationOpsExactSequence(t *testing.T) {
 	if len(plan.Ops) != 3 {
 		t.Fatalf("op count = %d, want 3: %+v", len(plan.Ops), plan.Ops)
 	}
-	// Lexicographic path order.
+
 	wantPaths := []string{"mod.txt", "only-head", "only-target"}
 	for i, want := range wantPaths {
 		if plan.Ops[i].Path != want {
@@ -131,7 +121,7 @@ func TestRollbackToCompensationOpsExactSequence(t *testing.T) {
 			t.Fatalf("ops[%d].Kind = %q, want %q", i, plan.Ops[i].Kind, KindFile)
 		}
 	}
-	// mod.txt rebinds to the TARGET's blob, not the head's.
+
 	if plan.Ops[0].BlobHash == "" {
 		t.Fatal("mod.txt op carries no blob pointer")
 	}
@@ -142,15 +132,15 @@ func TestRollbackToCompensationOpsExactSequence(t *testing.T) {
 	if got, want := plan.Ops[0].BlobHash, hexOf(targetFlat["mod.txt"]); got != want {
 		t.Fatalf("mod.txt pointer = %s, want the target blob %s", got, want)
 	}
-	// only-head must be rebound to ABSENT (empty pointer = delete).
+
 	if plan.Ops[1].BlobHash != "" {
 		t.Fatalf("only-head should rebind to absent, got %q", plan.Ops[1].BlobHash)
 	}
-	// only-target must be restored.
+
 	if got, want := plan.Ops[2].BlobHash, hexOf(targetFlat["only-target"]); got != want {
 		t.Fatalf("only-target pointer = %s, want %s", got, want)
 	}
-	// same.txt is untouched and must NOT appear.
+
 	for _, op := range plan.Ops {
 		if op.Path == "same.txt" {
 			t.Fatal("unchanged path emitted a compensation op")
@@ -166,7 +156,6 @@ func opPaths(ops []CompensationOp) []string {
 	return out
 }
 
-// TestRollbackToRefusesAStaleHead pins the compare-and-swap.
 func TestRollbackToRefusesAStaleHead(t *testing.T) {
 	trees, blobs := newMemTreeStore(), newMemBlobs()
 	root := buildSnapshot(t, trees, blobs, map[string]string{"a": "1\n"})
@@ -178,7 +167,7 @@ func TestRollbackToRefusesAStaleHead(t *testing.T) {
 	}
 	_, err := RollbackTo(trees, RollbackInput{
 		BranchID:       "main",
-		HeadSnapID:     "snap-newer", // stale: snap-newest landed after
+		HeadSnapID:     "snap-newer",
 		Target:         history[0],
 		History:        history,
 		HeadRootTree:   root,
@@ -189,8 +178,6 @@ func TestRollbackToRefusesAStaleHead(t *testing.T) {
 	}
 }
 
-// TestRollbackToIsDeterministic pins purity: the same input yields a byte-identical
-// plan, including the derived snapshot id.
 func TestRollbackToIsDeterministic(t *testing.T) {
 	trees, blobs := newMemTreeStore(), newMemBlobs()
 	head := buildSnapshot(t, trees, blobs, map[string]string{"a": "head\n"})
@@ -225,7 +212,6 @@ func TestRollbackToIsDeterministic(t *testing.T) {
 	}
 }
 
-// TestRollbackToZeroCrossedWhenTargetIsHead pins the boundary.
 func TestRollbackToZeroCrossedWhenTargetIsHead(t *testing.T) {
 	trees, blobs := newMemTreeStore(), newMemBlobs()
 	root := buildSnapshot(t, trees, blobs, map[string]string{"a": "1\n"})
@@ -248,7 +234,6 @@ func TestRollbackToZeroCrossedWhenTargetIsHead(t *testing.T) {
 	}
 }
 
-// TestForkIsIndependentAndSharesTrees pins the O(1) sharing property.
 func TestForkIsIndependentAndSharesTrees(t *testing.T) {
 	trees, blobs := newMemTreeStore(), newMemBlobs()
 	root := buildSnapshot(t, trees, blobs, map[string]string{"a": "1\n", "d/b": "2\n"})
@@ -265,7 +250,7 @@ func TestForkIsIndependentAndSharesTrees(t *testing.T) {
 	if plan.SourceSnapID != "snap-source" {
 		t.Fatalf("source = %q", plan.SourceSnapID)
 	}
-	// The copy starts identical: no new snapshot bytes are produced.
+
 	if plan.NewSnapID != plan.SourceSnapID {
 		t.Fatalf("new snap = %q, want the source snap (a fork starts identical)", plan.NewSnapID)
 	}
@@ -279,8 +264,6 @@ func TestForkIsIndependentAndSharesTrees(t *testing.T) {
 		t.Fatalf("mount path = %q", plan.TargetMountPath)
 	}
 
-	// A second fork of the same snapshot to a different mount is a distinct
-	// branch.
 	other, err := Fork(ForkInput{SourceSnapID: "snap-source", SourceRootTree: root, TargetMountPath: "proj/fs_3"})
 	if err != nil {
 		t.Fatalf("Fork(second): %v", err)
@@ -288,8 +271,7 @@ func TestForkIsIndependentAndSharesTrees(t *testing.T) {
 	if other.BranchID == plan.BranchID {
 		t.Fatal("two forks to different mounts share a branch id")
 	}
-	// Forking the same snapshot to the SAME mount is idempotent, not a collision
-	// at the computation layer.
+
 	again, err := Fork(ForkInput{SourceSnapID: "snap-source", SourceRootTree: root, TargetMountPath: "proj/fs_2"})
 	if err != nil {
 		t.Fatalf("Fork(repeat): %v", err)

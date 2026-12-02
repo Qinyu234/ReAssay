@@ -6,11 +6,6 @@ import (
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// Targets gremlins survivors (CONDITIONALS_BOUNDARY / NEGATION) with exact-edge
-// inputs. Each test names the line it pins.
-// ---------------------------------------------------------------------------
-
 func TestRecvEqualWallDoesNotCountRegression(t *testing.T) {
 	c := mustOpen(t, NewMemoryStore(Timestamp{}))
 	mustNow(t, c, 500)

@@ -1,12 +1,3 @@
-﻿/**
- * `SpanTree` — Langfuse-style indented waterfall (`frontend.md` §0, §4.2).
- *
- * Scoped deliberately to the inspector: a waterfall cannot express forks, so it
- * never becomes the global layout. Row grammar is the OpenCode/Pi one — dense
- * mono metadata, `└` nesting, one line per step — with a duration bar whose
- * width is proportional to the parent span.
- */
-
 import { useMemo, useState } from 'react';
 import type { SpanEventRow, SpanRow } from '../../gateway/types';
 import { css } from '../../theme/css';
@@ -17,7 +8,6 @@ interface TreeNode {
   children: TreeNode[];
   depth: number;
   durationNs: number;
-  /** Offset from the trace start, for the bar's left inset. */
   offsetNs: number;
 }
 
@@ -229,7 +219,6 @@ function buildForest(spans: SpanRow[]): { roots: TreeNode[]; total: number } {
     else roots.push(node);
   }
 
-  // Depth-first so children inherit depth.
   const assign = (node: TreeNode, depth: number) => {
     node.depth = depth;
     node.children.sort((a, b) => a.span.start_time_ns - b.span.start_time_ns);

@@ -1,21 +1,3 @@
-/**
- * Generic dockview host used by every route.
- *
- * Each route declares a static panel set (id, title, component, serializable
- * params). Panel *content* reads route state from React context, so the
- * serialized layout stays JSON-safe — which is what makes layout persistence
- * across reloads work.
- *
- * Default arrangement reproduces the VS Code workbench shape:
- *   left column  = first `left` panel, then subsequent ones stacked BELOW it
- *   center       = the `center` panel (the reading surface)
- *   right column = `right` panels stacked
- *   bottom       = `bottom` panels stacked in one row group
- *
- * Stacking (rather than tabbing) matters: the mount tree and the SCM list are
- * both permanently useful, and hiding one behind the other wastes the column.
- */
-
 import {
   DockviewReact,
   type DockviewApi,
@@ -67,7 +49,6 @@ export function PanelDock({ layoutKey, panels, components, onApi, toolbar }: Pan
     if (!restored) {
       buildWorkbenchLayout(api, panels);
     } else {
-      // A restored layout may predate a panel the route now requires.
       for (const spec of panels) {
         if (!api.getPanel(spec.id)) {
           api.addPanel({
@@ -86,9 +67,7 @@ export function PanelDock({ layoutKey, panels, components, onApi, toolbar }: Pan
     api.onDidLayoutChange(() => {
       try {
         localStorage.setItem(layoutKey, JSON.stringify(api.toJSON()));
-      } catch {
-        // Private mode or quota: persistence is a convenience, not a contract.
-      }
+      } catch {}
     });
 
     onApi?.(api);
@@ -108,10 +87,6 @@ export function PanelDock({ layoutKey, panels, components, onApi, toolbar }: Pan
   );
 }
 
-/**
- * Lay out the workbench: centre first (it owns the space), then left column,
- * right column and bottom row relative to it.
- */
 function buildWorkbenchLayout(api: DockviewApi, panels: PanelSpec[]) {
   const center = panels.find((panel) => panel.group === 'center') ?? panels[0];
   if (!center) return;
@@ -123,7 +98,6 @@ function buildWorkbenchLayout(api: DockviewApi, panels: PanelSpec[]) {
     params: center.params,
   });
 
-  // Left column: first panel splits off, the rest stack beneath it.
   const left = panels.filter((panel) => panel.group === 'left');
   let leftAnchor: string | null = null;
   for (const [index, spec] of left.entries()) {
@@ -141,7 +115,6 @@ function buildWorkbenchLayout(api: DockviewApi, panels: PanelSpec[]) {
     leftAnchor = spec.id;
   }
 
-  // Bottom row: first splits below, the rest join it as tabs.
   const bottom = panels.filter((panel) => panel.group === 'bottom');
   let bottomAnchor: string | null = null;
   for (const [index, spec] of bottom.entries()) {
@@ -159,7 +132,6 @@ function buildWorkbenchLayout(api: DockviewApi, panels: PanelSpec[]) {
     bottomAnchor = spec.id;
   }
 
-  // Right column: first splits right, the rest stack beneath it.
   const right = panels.filter((panel) => panel.group === 'right');
   let rightAnchor: string | null = null;
   for (const [index, spec] of right.entries()) {

@@ -1,14 +1,3 @@
-/**
- * `ChangedFilesPanel` — VS Code SCM shape (`frontend.md` §0, §4.1).
- *
- * Group header **is** a `tx_log` row: writer, HLC, and `+/-` totals. Paths group
- * under their commit, counts come from `eh.diff(base, new)`, and `viewed` is
- * local-only (§0: "Viewed is local-only", never persisted).
- *
- * There is no staging area and no per-hunk accept: the only verbs are inspect
- * (open the diff), rewind (`eh.rollback_to`) and fork (`eh.fork`).
- */
-
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import type { ChangedPath, TxLogRow } from '../../gateway/types';
@@ -35,7 +24,6 @@ export function ChangedFilesPanel() {
   const markAllViewed = useViewStore((s) => s.markAllViewed);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
 
-  // The SCM list is the lane's `tx_log`, newest first, windowed to 200 rows.
   const lane = useQuery({
     queryKey: ['scm-lane', branch_id, snap_id],
     queryFn: () =>
@@ -49,7 +37,6 @@ export function ChangedFilesPanel() {
     staleTime: 2_000,
   });
 
-  // Diff for the pinned pair only — the scrub position or the live head.
   const headDiff = useQuery({
     queryKey: ['scm-diff', baseSnapId, snap_id],
     queryFn: () =>

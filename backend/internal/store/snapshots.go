@@ -9,7 +9,6 @@ import (
 	"github.com/reassay/reassay/internal/eh"
 )
 
-// SnapshotRow is one snapshots DDL row needed for eh reconstruction.
 type SnapshotRow struct {
 	SnapID       string
 	WpID         string
@@ -19,10 +18,8 @@ type SnapshotRow struct {
 	HlcCounter   int64
 }
 
-// ErrSnapshotLoad reports a snapshot read failure.
 var ErrSnapshotLoad = errors.New("store: load snapshot")
 
-// LoadSnapshot reads snapshots by wp_id + snap_id.
 func LoadSnapshot(ctx context.Context, q Querier, wpID, snapID string) (SnapshotRow, error) {
 	if snapID == "" {
 		return SnapshotRow{}, fmt.Errorf("%w: snap_id is required", ErrSnapshotLoad)
@@ -43,7 +40,7 @@ func LoadSnapshot(ctx context.Context, q Querier, wpID, snapID string) (Snapshot
 		if errors.Is(err, sql.ErrNoRows) {
 			return SnapshotRow{}, fmt.Errorf("%w: snapshot %q", ErrSnapshotLoad, snapID)
 		}
-		return SnapshotRow{}, fmt.Errorf("%w: query: %v", ErrSnapshotLoad, err)
+		return SnapshotRow{}, fmt.Errorf("%w: query: %w", ErrSnapshotLoad, err)
 	}
 	if len(root) != len(row.RootTree) {
 		return SnapshotRow{}, fmt.Errorf("%w: root_tree_sha256 length", ErrSnapshotLoad)

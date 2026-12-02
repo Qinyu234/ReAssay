@@ -29,8 +29,7 @@ func TestBlobPathUsesTwoLevelFanoutFromHex(t *testing.T) {
 	if got := bs.Path(h); got != want {
 		t.Fatalf("Path = %s, want %s", got, want)
 	}
-	// The schema comment pins <data_dir>/blobs/aa/bb/<sha>; the file name
-	// keeps the full hex so a blob is identifiable in a directory listing.
+
 	if base := filepath.Base(want); base != hexName {
 		t.Fatalf("blob file name = %s, want full hex %s", base, hexName)
 	}
@@ -88,8 +87,7 @@ func TestPutIsIdempotentAndDoesNotRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stat: %v", err)
 	}
-	// Windows has coarse mtime granularity, so mutate the file's own record:
-	// if Put re-wrote it, the inode identity or mtime would change.
+
 	firstMod, firstSize := st.ModTime(), st.Size()
 
 	h2, err := bs.Put(data)
@@ -123,7 +121,7 @@ func TestPutLeavesNoTempFiles(t *testing.T) {
 		if info.IsDir() {
 			return nil
 		}
-		// Blob files are exactly 64 hex chars.
+
 		if len(filepath.Base(path)) != 64 {
 			leftovers = append(leftovers, path)
 		}
@@ -154,7 +152,7 @@ func TestGetMissingBlobIsTypedError(t *testing.T) {
 		t.Fatalf("Size err = %v, want ErrBlobNotFound", err)
 	}
 	if !bs.Has(h) {
-		// Has is a cheap existence probe; it must be false here.
+
 	} else {
 		t.Fatal("Has reported a missing blob as present")
 	}
@@ -167,8 +165,7 @@ func TestGetDetectsCorruptedBlob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	// Flip a byte on disk: silently returning the wrong bytes would let a
-	// corrupted CAS masquerade as a valid snapshot.
+
 	if err := os.WriteFile(bs.Path(h), []byte("importanT"), 0o644); err != nil {
 		t.Fatalf("corrupt blob: %v", err)
 	}
@@ -183,8 +180,7 @@ func TestGetDetectsCorruptedBlob(t *testing.T) {
 
 func TestZeroHashIsRejectedByPut(t *testing.T) {
 	bs, _ := newTestStore(t)
-	// A zero hash cannot name any blob; accepting it would create a fixed
-	// on-disk path that every empty write collides on.
+
 	var zero Hash
 	if _, err := bs.Get(zero); !errors.Is(err, ErrInvalidHash) {
 		t.Fatalf("Get(zero) err = %v, want ErrInvalidHash", err)
@@ -229,7 +225,7 @@ func TestPutReaderFailureLeavesNoBlob(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want wrapped read error", err)
 	}
-	// Nothing should be left in the CAS tree.
+
 	var files int
 	_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err == nil && !info.IsDir() {
@@ -281,7 +277,7 @@ func TestOpenBlobStoreCreatesFanoutDirsLazily(t *testing.T) {
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		t.Fatalf("root not created: %v", err)
 	}
-	// No fanout directories should be created before the first Put.
+
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("ReadDir: %v", err)
@@ -308,9 +304,7 @@ func TestOpenBlobStoreRejectsEmptyDir(t *testing.T) {
 }
 
 func TestPathRejectsEscapingHash(t *testing.T) {
-	// Path is derived purely from the hash, so it cannot be influenced by
-	// caller input; this test pins that the derivation never emits a
-	// separator into the name portion.
+
 	bs, _ := newTestStore(t)
 	for _, data := range []string{"", "a", "hello world", strings.Repeat("z", 500)} {
 		h := HashOf([]byte(data))

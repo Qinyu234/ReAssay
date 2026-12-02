@@ -1,11 +1,3 @@
-/**
- * `/workflow` and `/experiment` — shell placeholders (`frontend.md` §3, §9).
- *
- * Owner IA: L list · M view · R config · bottom time scrubber. Controls stay
- * inert until the surface is in scope — a disabled feature with live toggles
- * would train the wrong habit.
- */
-
 import { StatusBar } from '../shell/StatusBar';
 import { TimeScrubberBar } from '../shell/TimeScrubberBar';
 import { css } from '../theme/css';

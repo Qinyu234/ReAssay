@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// fakeRunner records the exact argv it was given. Asserting the argv is the only way to prove
-// the no-shell claim: a slice of arguments cannot be re-split, so "no shell" reduces to
-// "argv[0] is the binary and every later element is a single argument".
 type fakeRunner struct {
 	argv   []string
 	calls  int
@@ -18,20 +15,17 @@ type fakeRunner struct {
 	err    error
 }
 
-// Run implements Runner.
 func (f *fakeRunner) Run(_ context.Context, argv []string) ([]byte, string, error) {
 	f.calls++
 	f.argv = append([]string(nil), argv...)
 	return f.stdout, f.diag, f.err
 }
 
-// allowAllGate authorises every path.
 type allowAllGate struct {
 	checked []string
 	deny    map[string]bool
 }
 
-// CheckRead implements Gate.
 func (g *allowAllGate) CheckRead(_ context.Context, p string) error {
 	g.checked = append(g.checked, p)
 	if g.deny[p] {
@@ -40,7 +34,6 @@ func (g *allowAllGate) CheckRead(_ context.Context, p string) error {
 	return nil
 }
 
-// newRepo builds a Repo over a fake runner.
 func newRepo(t *testing.T) (*Repo, *fakeRunner, *allowAllGate) {
 	t.Helper()
 	runner := &fakeRunner{}
@@ -57,8 +50,6 @@ func newRepo(t *testing.T) (*Repo, *fakeRunner, *allowAllGate) {
 	return repo, runner, gate
 }
 
-// TestArgvShape asserts the exact argv for every verb. Each expectation includes the literal
-// "--" separator where a path follows, since that is the flag-injection defence.
 func TestArgvShape(t *testing.T) {
 	cases := []struct {
 		name string
@@ -154,7 +145,6 @@ func TestArgvShape(t *testing.T) {
 	}
 }
 
-// TestLogLimitClamping pins the default and the maximum.
 func TestLogLimitClamping(t *testing.T) {
 	cases := []struct{ in, want int }{
 		{0, DefaultLogLimit},
@@ -168,7 +158,7 @@ func TestLogLimitClamping(t *testing.T) {
 		if _, err := repo.Log(context.Background(), LogArgs{Limit: tc.in}); err != nil {
 			t.Fatalf("Log(%d): %v", tc.in, err)
 		}
-		// argv is: git -C /repo log --no-color -n <count>
+
 		got := runner.argv[6]
 		if got != itoa(tc.want) {
 			t.Fatalf("Log(%d) passed -n %s, want %d (argv %q)", tc.in, got, tc.want, runner.argv)
@@ -176,8 +166,6 @@ func TestLogLimitClamping(t *testing.T) {
 	}
 }
 
-// TestPathValidationRefusals proves every hostile path shape is refused before a process
-// exists, so a refusal costs no exec.
 func TestPathValidationRefusals(t *testing.T) {
 	bad := []struct {
 		name string
@@ -208,7 +196,6 @@ func TestPathValidationRefusals(t *testing.T) {
 	}
 }
 
-// TestGateRefusalPreventsExec proves the Gate is consulted before the process.
 func TestGateRefusalPreventsExec(t *testing.T) {
 	repo, runner, gate := newRepo(t)
 	gate.deny["secret.txt"] = true
@@ -224,7 +211,6 @@ func TestGateRefusalPreventsExec(t *testing.T) {
 	}
 }
 
-// TestPathCountCap proves the argv stays bounded.
 func TestPathCountCap(t *testing.T) {
 	repo, runner, _ := newRepo(t)
 	paths := make([]string, maxPathCount+1)
@@ -240,8 +226,6 @@ func TestPathCountCap(t *testing.T) {
 	}
 }
 
-// TestRevisionValidation pins the closed revision character set and the flag-injection
-// defences.
 func TestRevisionValidation(t *testing.T) {
 	good := []string{"HEAD", "main", "origin/main", "v1.0.0", "HEAD~1", "abc123", "refs/heads/x"}
 	for _, rev := range good {
@@ -284,7 +268,6 @@ func TestRevisionValidation(t *testing.T) {
 	}
 }
 
-// TestPushIsTierGated proves push consults the Gate and then refuses, and that its tier is 3.
 func TestPushIsTierGated(t *testing.T) {
 	if got := VerbPush.Tier(); got != Tier3 {
 		t.Fatalf("push tier = %d, want %d", got, Tier3)
@@ -305,8 +288,6 @@ func TestPushIsTierGated(t *testing.T) {
 	}
 }
 
-// TestVerbAllowlist proves a verb outside the set cannot build an argv. It reaches the guard
-// through buildArgv directly, which is what every verb function calls.
 func TestVerbAllowlist(t *testing.T) {
 	repo, _, _ := newRepo(t)
 	if _, err := repo.buildArgv(Verb("config")); !errors.Is(err, ErrVerbNotAllowed) {
@@ -322,8 +303,6 @@ func TestVerbAllowlist(t *testing.T) {
 	}
 }
 
-// TestPorcelainParsing pins the status parser, including a path containing a space and the
-// -z NUL framing.
 func TestPorcelainParsing(t *testing.T) {
 	out := []byte("## main...origin/main\x00" +
 		" M a.txt\x00" +
@@ -348,7 +327,6 @@ func TestPorcelainParsing(t *testing.T) {
 	}
 }
 
-// TestPorcelainDetached pins the detached-HEAD and no-commits headers.
 func TestPorcelainDetached(t *testing.T) {
 	cases := []struct{ header, want string }{
 		{"## HEAD (no branch)", "HEAD"},
@@ -363,7 +341,6 @@ func TestPorcelainDetached(t *testing.T) {
 	}
 }
 
-// TestLsFilesNulSplitting proves a filename containing a newline cannot forge a second entry.
 func TestLsFilesNulSplitting(t *testing.T) {
 	runner := &fakeRunner{stdout: []byte("a.txt\x00weird\nname.txt\x00")}
 	repo, err := New(Options{
@@ -383,7 +360,6 @@ func TestLsFilesNulSplitting(t *testing.T) {
 	}
 }
 
-// TestRunErrorCarriesDiagnostic proves a failed command's stderr tail reaches the error.
 func TestRunErrorCarriesDiagnostic(t *testing.T) {
 	runner := &fakeRunner{err: errors.New("exit status 128"), diag: "fatal: not a git repository"}
 	repo, err := New(Options{
@@ -402,8 +378,6 @@ func TestRunErrorCarriesDiagnostic(t *testing.T) {
 	}
 }
 
-// TestCappedBuffer pins the output cap: exactly at the limit is fine, one byte over reports
-// overflow without growing.
 func TestCappedBuffer(t *testing.T) {
 	c := &cappedBuffer{limit: 4}
 	if _, err := c.Write([]byte("abcd")); err != nil {
@@ -423,7 +397,6 @@ func TestCappedBuffer(t *testing.T) {
 	}
 }
 
-// TestNewRequiresGateAndWorkdir proves construction fails closed.
 func TestNewRequiresGateAndWorkdir(t *testing.T) {
 	if _, err := New(Options{Gate: &allowAllGate{}}); err == nil {
 		t.Fatal("empty workdir accepted")
@@ -433,7 +406,6 @@ func TestNewRequiresGateAndWorkdir(t *testing.T) {
 	}
 }
 
-// equalArgv compares two argv slices exactly.
 func equalArgv(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -446,7 +418,6 @@ func equalArgv(a, b []string) bool {
 	return true
 }
 
-// itoa renders a non-negative int.
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

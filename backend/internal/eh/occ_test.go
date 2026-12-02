@@ -1,35 +1,14 @@
 package eh
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// Differential reference: the conflict matrix, computed a different way
-//
-// The implementation in occ.go decides conflicts with string prefix tests on
-// the two operands. The reference below instead enumerates the *affected path
-// set* of a write from an explicit witness universe and compares segment
-// slices. Different data structure, different failure modes, same contract —
-// which is what makes a disagreement informative rather than a restatement.
-//
-// It implements the rule as written in concurrency.md §3, not an idealized
-// semantics:
-//   - ContentRead(p) conflicts with a write to p, a rename of p, and any
-//     directory move/delete where p is inside the moved/deleted subtree.
-//   - DirListing(d) conflicts with a direct child create/delete/rename and with
-//     an ancestor move/delete, never with a content edit.
-//   - GlobMatch(d,pat) conflicts with a matching path's create/delete/rename
-//     and with an ancestor move/delete.
-// ---------------------------------------------------------------------------
-
-// referenceConflicts reports whether predicate p is invalidated by write w,
-// given a witness universe of existing paths.
 func referenceConflicts(p Predicate, w WriteOp, universe []string) bool {
 	movedDirs := movedOrDeletedDirs(w)
 
-	// Ancestor rule: applies to every predicate kind.
 	for _, dir := range movedDirs {
 		if refStrictAncestor(dir, p.Path) {
 			return true
@@ -39,10 +18,7 @@ func referenceConflicts(p Predicate, w WriteOp, universe []string) bool {
 	names := changedNames(w, universe)
 	switch p.Kind {
 	case PredContentRead:
-		// A content read observes bytes at exactly one path, so the conflict
-		// condition is membership in the set of paths whose bytes or existence
-		// the write changed. Derived as a set here rather than as pairwise
-		// comparisons, so a disagreement with the implementation is visible.
+
 		for _, changed := range contentChanged(w) {
 			if changed == p.Path {
 				return true
@@ -50,9 +26,7 @@ func referenceConflicts(p Predicate, w WriteOp, universe []string) bool {
 		}
 		return false
 	case PredDirListing:
-		// A listing observes the SET OF NAMES in one directory. Deleting or
-		// moving the directory itself destroys the observation, and a
-		// content-only edit changes no name at all.
+
 		if observedRootChanged(p.Path, w) {
 			return true
 		}
@@ -63,9 +37,7 @@ func referenceConflicts(p Predicate, w WriteOp, universe []string) bool {
 		}
 		return false
 	case PredGlobMatch:
-		// A glob expansion observes the set of matching names under its base,
-		// so it is sensitive to the base disappearing as well as to any
-		// matching name changing.
+
 		if observedRootChanged(p.Path, w) {
 			return true
 		}
@@ -79,10 +51,6 @@ func referenceConflicts(p Predicate, w WriteOp, universe []string) bool {
 	panic("referenceConflicts: unknown kind " + p.Kind)
 }
 
-// contentChanged enumerates the paths whose BYTES or existence the write
-// changes, which is exactly what a ContentRead observes. A modify changes the
-// target's bytes; a create makes a previously absent path present; a delete
-// removes it; a rename does both at its source and destination.
 func contentChanged(w WriteOp) []string {
 	switch w.Op {
 	case OpModify, OpCreate:
@@ -98,20 +66,6 @@ func contentChanged(w WriteOp) []string {
 	panic("contentChanged: unknown op " + w.Op)
 }
 
-// changedNames enumerates every path whose DIRECTORY ENTRY changes: the write
-// target's name, the rename source's name, and every descendant of a subtree
-// that moved or vanished.
-//
-// Content edits contribute nothing here: they change bytes, not names. That is
-// the property the DirListing and GlobMatch rows of the matrix turn on, and
-// decomposing it as "changed names" rather than "affected paths" is what makes
-// this reference fail differently from the implementation if either is wrong.
-//
-// Descendants come from two independent sources on purpose: the write's declared
-// Subtree (what the producer actually touched) and the witness universe (what
-// the reference can see must exist). A write that declares nothing while the
-// universe shows a descendant still has to conflict, which is how the reference
-// catches a producer that under-reports.
 func changedNames(w WriteOp, universe []string) []string {
 	if w.Op == OpModify {
 		return nil
@@ -135,10 +89,6 @@ func changedNames(w WriteOp, universe []string) []string {
 	return out
 }
 
-// movedOrDeletedDirs returns the paths that acted as a directory being moved or
-// deleted. Only a rename or delete can invalidate an entire subtree, and only
-// the source of a rename (the destination gains content, which no predicate
-// except a direct-child or glob can observe).
 func movedOrDeletedDirs(w WriteOp) []string {
 	switch w.Op {
 	case OpDelete:
@@ -152,12 +102,6 @@ func movedOrDeletedDirs(w WriteOp) []string {
 	return nil
 }
 
-// refStrictAncestor compares segment slices rather than string prefixes, so a
-// "/r/a" vs "/r/ab" boundary bug shows up as a disagreement.
-//
-// The root is represented as zero segments, which makes it an ancestor of every
-// non-root path for free: the loop over zero segments passes and only the
-// length comparison can decide.
 func refStrictAncestor(dir, child string) bool {
 	d, c := splitSegments(dir), splitSegments(child)
 	if len(d) >= len(c) {
@@ -171,7 +115,6 @@ func refStrictAncestor(dir, child string) bool {
 	return true
 }
 
-// refDirectChild reports whether child is exactly one segment below parent.
 func refDirectChild(parent, child string) bool {
 	p, c := splitSegments(parent), splitSegments(child)
 	if len(c) != len(p)+1 {
@@ -185,8 +128,6 @@ func refDirectChild(parent, child string) bool {
 	return true
 }
 
-// refMatchUnder reports whether path is base or below base and matches the
-// pattern, evaluated segment-wise.
 func refMatchUnder(base, pattern, path string) bool {
 	if pattern == "" {
 		return path == base
@@ -207,7 +148,6 @@ func refMatchUnder(base, pattern, path string) bool {
 	return refGlob(pattern, rel)
 }
 
-// refGlob matches a pattern against a segment slice, recursively.
 func refGlob(pattern string, segs []string) bool {
 	return refGlobSegs(strings.Split(pattern, "/"), segs)
 }
@@ -233,8 +173,6 @@ func refGlobSegs(pat, segs []string) bool {
 	return refGlobSegs(pat[1:], segs[1:])
 }
 
-// refGlobSeg matches one segment by recursive descent, deliberately unlike the
-// implementation's iterative backtracking.
 func refGlobSeg(pat, seg string) bool {
 	if pat == "" {
 		return seg == ""
@@ -256,7 +194,6 @@ func refGlobSeg(pat, seg string) bool {
 	return refGlobSeg(pat[1:], seg[1:])
 }
 
-// splitSegments splits a canonical path into non-empty segments.
 func splitSegments(p string) []string {
 	if p == "" {
 		return nil
@@ -271,8 +208,6 @@ func splitSegments(p string) []string {
 	return out
 }
 
-// conflictVerdict is a test-local projection of a Conflict, for verbatim
-// comparison against the reference.
 type conflictVerdict struct {
 	ReaderID  string
 	WriterID  string
@@ -301,8 +236,6 @@ func verdictsOf(cs []Conflict) []conflictVerdict {
 	return out
 }
 
-// referenceVerdicts computes the expected conflict list in the same
-// read-major/write-order sequence, so ordering is compared too.
 func referenceVerdicts(reader TxnSet, writers []TxnSet, universe []string) []conflictVerdict {
 	var out []conflictVerdict
 	for _, rp := range reader.Reads {
@@ -327,7 +260,6 @@ func referenceVerdicts(reader TxnSet, writers []TxnSet, universe []string) []con
 	return out
 }
 
-// TestConflictMatrixTrickyVectors pins the segment-boundary rules explicitly.
 func TestConflictMatrixTrickyVectors(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -447,7 +379,6 @@ func TestConflictMatrixTrickyVectors(t *testing.T) {
 	}
 }
 
-// TestGlobMatchCases pins the matcher itself.
 func TestGlobMatchCases(t *testing.T) {
 	tests := []struct {
 		pattern, path string
@@ -477,7 +408,6 @@ func TestGlobMatchCases(t *testing.T) {
 	}
 }
 
-// TestAddConflictRangeHasValueSemantics pins immutability at the boundary.
 func TestAddConflictRangeHasValueSemantics(t *testing.T) {
 	base := TxnSet{ID: "t"}
 	withRead := base.AddReadConflictRange(Predicate{Kind: PredContentRead, Path: "/r/a"})
@@ -492,7 +422,7 @@ func TestAddConflictRangeHasValueSemantics(t *testing.T) {
 	if len(withWrite.Writes) != 1 || len(withWrite.Reads) != 0 {
 		t.Fatalf("write variant = %+v", withWrite)
 	}
-	// Deriving twice from the same value must not alias the backing array.
+
 	a := withRead.AddReadConflictRange(Predicate{Kind: PredDirListing, Path: "/r"})
 	b := withRead.AddReadConflictRange(Predicate{Kind: PredGlobMatch, Path: "/r", Pattern: "*"})
 	if a.Reads[1].Kind == b.Reads[1].Kind {
@@ -500,8 +430,6 @@ func TestAddConflictRangeHasValueSemantics(t *testing.T) {
 	}
 }
 
-// TestValidateReportsEveryConflictInOrder asserts the exact conflict slice,
-// not merely that an error occurred.
 func TestValidateReportsEveryConflictInOrder(t *testing.T) {
 	reader := TxnSet{ID: "reader"}.
 		AddReadConflictRange(Predicate{Kind: PredContentRead, Path: "/r/a"}).
@@ -517,8 +445,8 @@ func TestValidateReportsEveryConflictInOrder(t *testing.T) {
 	if err == nil {
 		t.Fatal("want a conflict error")
 	}
-	wc, ok := err.(*ErrWriteConflict)
-	if !ok {
+	var wc *ErrWriteConflict
+	if !errors.As(err, &wc) {
 		t.Fatalf("err = %T, want *ErrWriteConflict", err)
 	}
 	want := []conflictVerdict{
@@ -535,7 +463,6 @@ func TestValidateReportsEveryConflictInOrder(t *testing.T) {
 		}
 	}
 
-	// A disjoint set must validate cleanly.
 	clean := (TxnSet{ID: "clean"}).AddWriteConflictRange(WriteOp{Path: "/elsewhere/x", Op: OpCreate})
 	if err := Validate(reader, []TxnSet{clean}); err != nil {
 		t.Fatalf("disjoint writes reported a conflict: %v", err)

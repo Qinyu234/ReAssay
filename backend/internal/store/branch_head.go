@@ -7,7 +7,6 @@ import (
 	"fmt"
 )
 
-// BranchHeadRow is branch.head projection plus head snapshot HLC.
 type BranchHeadRow struct {
 	BranchID   string
 	HeadSnapID string
@@ -16,7 +15,6 @@ type BranchHeadRow struct {
 	HlcCounter int64
 }
 
-// LoadBranchHead loads one branch by id and the HLC of its head snapshot.
 func LoadBranchHead(ctx context.Context, q Querier, branchID string) (BranchHeadRow, error) {
 	if branchID == "" {
 		return BranchHeadRow{}, fmt.Errorf("%w: branch_id is required", ErrBranchLoad)
@@ -34,7 +32,7 @@ LIMIT 1`, branchID).Scan(
 		if errors.Is(err, sql.ErrNoRows) {
 			return BranchHeadRow{}, fmt.Errorf("%w: branch %q", ErrBranchLoad, branchID)
 		}
-		return BranchHeadRow{}, fmt.Errorf("%w: query: %v", ErrBranchLoad, err)
+		return BranchHeadRow{}, fmt.Errorf("%w: query: %w", ErrBranchLoad, err)
 	}
 	return row, nil
 }

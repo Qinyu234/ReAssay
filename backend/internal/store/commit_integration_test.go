@@ -34,7 +34,7 @@ func TestCommitTxLogEndToEnd(t *testing.T) {
 		`[{"kind":"ContentRead","os_path":"/z"}]`, time.Now().Add(time.Hour).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	// Re-stage at snap-1 (head) for a fresh commit base.
+
 	if _, err := s.Exec(ctx, `UPDATE staged_reads SET base_snap_id = ? WHERE tx_id = ?`, "snap-1", stagedID); err != nil {
 		t.Fatal(err)
 	}

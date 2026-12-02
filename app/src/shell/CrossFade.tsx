@@ -1,26 +1,7 @@
-/**
- * Cross-fade primitive (`docs/ui_design.md` §5.2, §5.3).
- *
- * Rule: **never unmount to blank**. When `token` changes the outgoing content
- * stays mounted and fully painted underneath while the incoming content mounts at
- * opacity 0 and fades in. Only after the fade does the outgoing layer unmount.
- *
- * Two things are load-bearing here:
- *
- *  1. **`children` must never be an effect dependency.** JSX creates a fresh
- *     element object on every render, so depending on it produces an infinite
- *     re-render loop. The live node is read from a ref; effects key only on the
- *     `token` string.
- *  2. **At most two layers exist.** A rapid second swap replaces the outgoing
- *     layer rather than stacking, so two layers can never both sit at opacity 1
- *     (which reads as duplicated, overlapping text).
- */
-
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { prefersReducedMotion, tokens } from '../theme/tokens';
 
 interface CrossFadeProps {
-  /** Identity of the incoming content. A change triggers the fade. */
   token: string;
   children: ReactNode;
   className?: string;
@@ -28,9 +9,7 @@ interface CrossFadeProps {
 }
 
 interface Layer {
-  /** Monotonic identity, never reused, so React never sees duplicate keys. */
   seq: number;
-  /** Frozen node for an outgoing layer; the live node for the top layer. */
   node: ReactNode;
 }
 
@@ -51,8 +30,6 @@ export function CrossFade({ token, children, className, durationMs }: CrossFadeP
   }));
   const [topVisible, setTopVisible] = useState(true);
 
-  // Always keep the live node current; the top layer renders from this ref, so
-  // ordinary re-renders update in place with no state churn.
   liveNode.current = children;
 
   useEffect(() => {
@@ -75,8 +52,6 @@ export function CrossFade({ token, children, className, durationMs }: CrossFadeP
     }));
   }, [token]);
 
-  // Flip the new top layer to opacity 1 two frames later, so the browser commits
-  // the 0-opacity paint first and the transition is not skipped.
   useEffect(() => {
     if (topVisible) return;
     const frame = requestAnimationFrame(() => {
@@ -85,8 +60,6 @@ export function CrossFade({ token, children, className, durationMs }: CrossFadeP
     return () => cancelAnimationFrame(frame);
   }, [topVisible, state.top.seq]);
 
-  // Retire the outgoing layer once the fade has had time to finish. Runs on every
-  // change, so an interrupted fade still resolves and nothing accumulates.
   useEffect(() => {
     if (!state.outgoing) return;
     const timer = window.setTimeout(() => {

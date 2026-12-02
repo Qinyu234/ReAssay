@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// fakeEngine is a recording Engine. It never executes SQL; it captures the
-// exact call sequence so tests can assert on transaction discipline (one
-// BEGIN IMMEDIATE, every statement inside it, commit exactly once).
 type fakeEngine struct {
 	mu sync.Mutex
 
@@ -21,11 +18,10 @@ type fakeEngine struct {
 
 	inTx bool
 
-	// failAt makes the Nth (1-based) Exec inside the transaction fail.
 	failAt int
-	// beginErr, when set, fails BeginTx.
+
 	beginErr error
-	// masterRows is what Query returns (catalog introspection).
+
 	masterRows []MasterRow
 }
 
@@ -182,8 +178,7 @@ func TestApplyIssuesOneImmediateTransaction(t *testing.T) {
 	if got, want := len(eng.execCalls), 59; got != want {
 		t.Fatalf("exec calls = %d, want %d", got, want)
 	}
-	// The first statements are pragmas, in document order. Statement
-	// terminators are stripped by the splitter, so compare without them.
+
 	for i, want := range []string{
 		"PRAGMA foreign_keys = ON",
 		"PRAGMA journal_mode = WAL",
@@ -263,7 +258,7 @@ func TestVerifySchemaAgainstLiveCatalog(t *testing.T) {
 	for _, t := range want.Indexes {
 		live = append(live, MasterRow{Type: "index", Name: t})
 	}
-	// SQLite always adds these; they must not trip the verifier.
+
 	live = append(live,
 		MasterRow{Type: "table", Name: "sqlite_sequence"},
 		MasterRow{Type: "index", Name: "sqlite_autoindex_meta_workspaces_1"},
@@ -274,7 +269,6 @@ func TestVerifySchemaAgainstLiveCatalog(t *testing.T) {
 		t.Fatalf("VerifySchema on exact catalog: %v", err)
 	}
 
-	// Drop one trigger: the gateway must refuse to serve.
 	eng.masterRows = live[:len(live)-3]
 	err = VerifySchema(context.Background(), eng, blocks)
 	if err == nil {

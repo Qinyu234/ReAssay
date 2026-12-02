@@ -1,7 +1,3 @@
-/**
- * JSON-RPC 2.0 over `fetch` — shared by the live `HttpGateway` (`api_contract.md` §3).
- */
-
 import { GatewayError, SERVER_ERROR_CODE } from './errors';
 import { getAdminToken, setAdminToken } from '../state/adminToken';
 
@@ -27,7 +23,6 @@ export async function jsonRpcCall<T>(
 ): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const admin = getAdminToken();
-  // Human plane: `Authorization: Bearer <admin>` (`gateway/auth.go`); never a custom header.
   if (admin && !options?.skipAdminToken) headers.Authorization = `Bearer ${admin}`;
 
   const id = nextId++;
@@ -72,7 +67,6 @@ export async function jsonRpcCall<T>(
   return body.result;
 }
 
-/** Store the token returned by `handshake` before other human-plane RPCs. */
 export function rememberAdminTokenFromHandshake(result: { admin_token: string }): void {
   setAdminToken(result.admin_token);
 }

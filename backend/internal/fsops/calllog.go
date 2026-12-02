@@ -2,7 +2,6 @@ package fsops
 
 import "sync"
 
-// callKind labels one entry in the shared test ordering log.
 type callKind string
 
 const (
@@ -16,7 +15,6 @@ type call struct {
 	path string
 }
 
-// callLog is the shared, ordered event log used by test doubles and TestCallLog.
 type callLog struct {
 	mu      sync.Mutex
 	entries []call

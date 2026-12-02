@@ -8,13 +8,10 @@ import (
 	"fmt"
 )
 
-// ErrSessionLoad reports session plane read failures.
 var ErrSessionLoad = errors.New("store: load session")
 
-// ErrSessionNotFound reports a missing sessions row.
 var ErrSessionNotFound = errors.New("store: session not found")
 
-// SessionRow is one sessions row for session.list / session.get.
 type SessionRow struct {
 	SessionID       string
 	WPID            string
@@ -27,15 +24,13 @@ type SessionRow struct {
 	ModelSpecJSON   string
 }
 
-// SessionListFilter selects sessions for session.list.
 type SessionListFilter struct {
 	WPID      string
 	WaitState string
-	AfterID   string // keyset: session_id strictly greater
+	AfterID   string
 	Limit     int
 }
 
-// ListSessions returns sessions in session_id order (keyset-paginated).
 func ListSessions(ctx context.Context, q Querier, f SessionListFilter) ([]SessionRow, error) {
 	const base = `
 SELECT session_id, wp_id, branch_id, parent_session_id, active_context_id,
@@ -64,7 +59,7 @@ WHERE 1=1`
 
 	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("%w: query: %v", ErrSessionLoad, err)
+		return nil, fmt.Errorf("%w: query: %w", ErrSessionLoad, err)
 	}
 	defer rows.Close()
 	var out []SessionRow
@@ -75,7 +70,7 @@ WHERE 1=1`
 			&r.SessionID, &r.WPID, &r.BranchID, &parent, &r.ActiveContextID,
 			&r.WaitState, &r.WaitReasonJSON, &r.TaintedPrivate, &r.ModelSpecJSON,
 		); err != nil {
-			return nil, fmt.Errorf("%w: scan: %v", ErrSessionLoad, err)
+			return nil, fmt.Errorf("%w: scan: %w", ErrSessionLoad, err)
 		}
 		if parent.Valid {
 			r.ParentSessionID = parent.String
@@ -83,7 +78,7 @@ WHERE 1=1`
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: iterate: %v", ErrSessionLoad, err)
+		return nil, fmt.Errorf("%w: iterate: %w", ErrSessionLoad, err)
 	}
 	if out == nil {
 		return []SessionRow{}, nil
@@ -91,7 +86,6 @@ WHERE 1=1`
 	return out, nil
 }
 
-// GetSession loads one sessions row by session_id.
 func GetSession(ctx context.Context, q Querier, sessionID string) (SessionRow, error) {
 	if sessionID == "" {
 		return SessionRow{}, fmt.Errorf("%w: session_id is required", ErrSessionLoad)
@@ -113,7 +107,7 @@ WHERE session_id = ?`
 		if errors.Is(err, sql.ErrNoRows) {
 			return SessionRow{}, fmt.Errorf("%w: %q", ErrSessionNotFound, sessionID)
 		}
-		return SessionRow{}, fmt.Errorf("%w: query: %v", ErrSessionLoad, err)
+		return SessionRow{}, fmt.Errorf("%w: query: %w", ErrSessionLoad, err)
 	}
 	if parent.Valid {
 		r.ParentSessionID = parent.String
@@ -121,7 +115,6 @@ WHERE session_id = ?`
 	return r, nil
 }
 
-// GrantRow is one session_grants row for session.grant.get.
 type GrantRow struct {
 	GrantID              string
 	ParentGrantID        string
@@ -133,7 +126,6 @@ type GrantRow struct {
 	MaxDepth             int
 }
 
-// GrantChain returns grants for a session, oldest parent first, session grant last.
 func GrantChain(ctx context.Context, q Querier, sessionID string) ([]GrantRow, error) {
 	chain := make([]GrantRow, 0, 4)
 	var grantID string
@@ -142,7 +134,7 @@ func GrantChain(ctx context.Context, q Querier, sessionID string) ([]GrantRow, e
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("%w: %q", ErrSessionNotFound, sessionID)
 		}
-		return nil, fmt.Errorf("%w: session grant_id: %v", ErrSessionLoad, err)
+		return nil, fmt.Errorf("%w: session grant_id: %w", ErrSessionLoad, err)
 	}
 	for grantID != "" {
 		g, err := loadGrant(ctx, q, grantID)
@@ -176,7 +168,7 @@ WHERE grant_id = ?`
 		if errors.Is(err, sql.ErrNoRows) {
 			return GrantRow{}, fmt.Errorf("%w: grant %q", ErrSessionLoad, grantID)
 		}
-		return GrantRow{}, fmt.Errorf("%w: grant query: %v", ErrSessionLoad, err)
+		return GrantRow{}, fmt.Errorf("%w: grant query: %w", ErrSessionLoad, err)
 	}
 	if parent.Valid {
 		g.ParentGrantID = parent.String
@@ -184,7 +176,6 @@ WHERE grant_id = ?`
 	return g, nil
 }
 
-// WpScopeKeys parses wp_scopes_json object keys as workspace ids.
 func WpScopeKeys(wpScopesJSON string) ([]string, error) {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(wpScopesJSON), &m); err != nil {
@@ -200,7 +191,6 @@ func WpScopeKeys(wpScopesJSON string) ([]string, error) {
 	return out, nil
 }
 
-// AppIDsFromJSON extracts app_id values from allowed_apps_json.
 func AppIDsFromJSON(raw string) ([]string, error) {
 	if raw == "" || raw == "[]" {
 		return []string{}, nil
@@ -219,7 +209,6 @@ func AppIDsFromJSON(raw string) ([]string, error) {
 	return out, nil
 }
 
-// JSONStringSlice parses a JSON string array column.
 func JSONStringSlice(raw string) ([]string, error) {
 	var out []string
 	if raw == "" || raw == "[]" {

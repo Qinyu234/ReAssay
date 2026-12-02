@@ -1,8 +1,3 @@
-/**
- * `meta_*` row shapes — DDL column names (`schema_and_contracts.md` §1.1).
- * Wire params for `api_contract.md` §1.6.
- */
-
 export interface MetaWorkspaceRow {
   wp_id: string;
   name: string;

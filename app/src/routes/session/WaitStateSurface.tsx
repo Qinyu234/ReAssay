@@ -1,19 +1,3 @@
-/**
- * `WaitStateSurface` (`frontend.md` §4.2, §7.3).
- *
- * All four `sessions.wait_state` values render, and each says what the human can
- * actually do about it:
- *
- *  - `Ready`        — nothing to do; the turn is running or idle.
- *  - `WaitingTool`  — a persistent strip with elapsed time and a detach
- *                     affordance; it never blocks the panel (§8.2).
- *  - `WaitingHuman` — the approval cards, docked above the composer. Batchable
- *                     writes merge into one checklist; destructive tickets are
- *                     each rendered alone and open the typed dialog.
- *  - `Stopped`      — `wait_reason_json` plus the linked span, and an explicit
- *                     `Stopped → Ready` action. **No auto-resume.**
- */
-
 import { useMemo, useState } from 'react';
 import type { SessionRow, SpanRow, Ticket } from '../../gateway/types';
 import { useGateway } from '../../state/gateway';
@@ -31,7 +15,6 @@ export function WaitStateSurface({
 }: {
   session: SessionRow;
   spans: SpanRow[];
-  /** Kept for call-site stability; approval cards resolve via the right panel. */
   onResolved?: () => void;
 }) {
   const override = useViewStore((s) => s.waitOverrides[session.session_id]);
@@ -39,7 +22,6 @@ export function WaitStateSurface({
 
   switch (state) {
     case 'WaitingHuman':
-      // Full cards live in the Agent right panel (Approvals workspace).
       return <NeedsApprovalStrip session={session} />;
     case 'WaitingTool':
       return <WaitingToolStrip session={session} spans={spans} />;
@@ -49,10 +31,6 @@ export function WaitStateSurface({
       return <ReadyStrip session={session} />;
   }
 }
-
-/* ------------------------------------------------------------------ */
-/* WaitingHuman — compact strip; cards → right Approvals panel         */
-/* ------------------------------------------------------------------ */
 
 function NeedsApprovalStrip({ session }: { session: SessionRow }) {
   const gateway = useGateway();
@@ -88,7 +66,6 @@ function NeedsApprovalStrip({ session }: { session: SessionRow }) {
   );
 }
 
-/** Agent right panel — pending tickets + approval workspace for this session. */
 export function ApprovalWorkspacePanel({
   session,
   onResolved,
@@ -191,10 +168,6 @@ export function ApprovalWorkspacePanel({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* WaitingTool                                                         */
-/* ------------------------------------------------------------------ */
-
 function WaitingToolStrip({ session, spans }: { session: SessionRow; spans: SpanRow[] }) {
   const [detached, setDetached] = useState(false);
 
@@ -259,7 +232,6 @@ function WaitingToolBody({
   detached: boolean;
   onToggleDetach: () => void;
 }) {
-  // Elapsed comes from the injected clock; a wall jump cannot fake progress.
   const elapsedMs = useElapsedMs(span.start_time_ns / 1_000_000, true);
 
   return (
@@ -300,10 +272,6 @@ function WaitingToolBody({
     </div>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/* Stopped                                                             */
-/* ------------------------------------------------------------------ */
 
 function StoppedSurface({ session, spans }: { session: SessionRow; spans: SpanRow[] }) {
   const setWaitOverride = useViewStore((s) => s.setWaitOverride);
@@ -377,10 +345,6 @@ function StoppedSurface({ session, spans }: { session: SessionRow; spans: SpanRo
     </div>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/* Ready                                                               */
-/* ------------------------------------------------------------------ */
 
 function ReadyStrip({ session }: { session: SessionRow }) {
   return (

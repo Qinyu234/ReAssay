@@ -6,32 +6,18 @@ import (
 	"testing"
 )
 
-// This file pins the dispatch table: every method in the routing table must reach
-// exactly one backend call and return a body of the contract's shape.
-//
-// The directive forbids "status 200" assertions without body-shape assertions, so
-// every case here names the backend method that MUST have run and the JSON members
-// the result MUST carry. A method that routes to the wrong backend, or returns an
-// empty object, fails.
-//
-// TestDispatchCoversRoutingTable is the anti-drift guard: it iterates the routing
-// table itself, so a contract method added without a dispatch case fails here rather
-// than at runtime.
-
-// dispatchCase is one method's expected behaviour.
 type dispatchCase struct {
 	method string
-	// params is a minimal valid parameter object.
+
 	params string
-	// wantBackend is the recordingBackend field that must have been touched.
+
 	wantBackend string
-	// wantResultMembers are JSON member names the result object must contain.
+
 	wantResultMembers []string
-	// wantParamsMembers are members the backend must have received.
+
 	wantParamsMembers []string
 }
 
-// dispatchCases is exhaustive over api_contract.md §1.
 var dispatchCases = []dispatchCase{
 	{
 		method: "workspace.list_roots", params: `{"wp_id":"w1"}`, wantBackend: "workspace.list_roots",
@@ -142,8 +128,6 @@ var dispatchCases = []dispatchCase{
 	},
 }
 
-// TestDispatchCoversRoutingTable is the anti-drift guard: the case list and the
-// routing table must name exactly the same methods.
 func TestDispatchCoversRoutingTable(t *testing.T) {
 	covered := make(map[string]bool, len(dispatchCases))
 	for _, tc := range dispatchCases {
@@ -162,8 +146,6 @@ func TestDispatchCoversRoutingTable(t *testing.T) {
 	}
 }
 
-// TestDispatchReachesExactBackend is the body-shape test: for every method, the one
-// expected backend call happens and the result carries the contract's members.
 func TestDispatchReachesExactBackend(t *testing.T) {
 	for _, tc := range dispatchCases {
 		t.Run(tc.method, func(t *testing.T) {
@@ -178,7 +160,6 @@ func TestDispatchReachesExactBackend(t *testing.T) {
 				t.Fatalf("backend method = %q, want %q", backend.called, tc.wantBackend)
 			}
 
-			// Body shape: the result must carry every member the contract pins.
 			raw, mErr := json.Marshal(result)
 			if mErr != nil {
 				t.Fatalf("result is not marshalable: %v", mErr)
@@ -196,7 +177,6 @@ func TestDispatchReachesExactBackend(t *testing.T) {
 				}
 			}
 
-			// The backend must have received the caller's params, not a zero value.
 			for _, member := range tc.wantParamsMembers {
 				if !strings.Contains(string(backend.lastCall), `"`+member+`"`) {
 					t.Errorf("backend received %s, missing param %q", backend.lastCall, member)
@@ -206,9 +186,6 @@ func TestDispatchReachesExactBackend(t *testing.T) {
 	}
 }
 
-// TestDispatchRejectsUnknownMembers proves the additionalProperties:false rule: a
-// parameter the contract does not declare is refused, never ignored, and the
-// backend is never touched.
 func TestDispatchRejectsUnknownMembers(t *testing.T) {
 	cases := []struct {
 		method string
@@ -234,11 +211,8 @@ func TestDispatchRejectsUnknownMembers(t *testing.T) {
 	}
 }
 
-// TestDispatchEnforcesPageCap proves the 200-item cap is enforced at the boundary,
-// before the backend runs, for every paginated method.
 func TestDispatchEnforcesPageCap(t *testing.T) {
-	// Each case uses only fields allowed by that method's DTO; unknown members are
-	// refused before pagination runs and would hide a missing page-cap check.
+
 	paginated := []struct {
 		method string
 		params string
@@ -265,12 +239,9 @@ func TestDispatchEnforcesPageCap(t *testing.T) {
 	}
 }
 
-// TestDispatchBackendErrorBecomesContractError proves a backend *Error is rendered
-// verbatim, and a bare Go error becomes ErrInternal with no detail leak.
 func TestDispatchBackendErrorBecomesContractError(t *testing.T) {
 	t.Run("contract error is preserved", func(t *testing.T) {
-		// A backend returns contract codes by name; ErrSeqBlocked is api_contract.md
-		// §1.3's code, deliberately not part of this package's own closed set.
+
 		const errSeqBlocked = "ErrSeqBlocked"
 		backend := &recordingBackend{err: errorf(errSeqBlocked, "context_id", "c1", "expected_seq", 17)}
 		s := newServerWith(t, backend)

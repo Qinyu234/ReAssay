@@ -9,16 +9,12 @@ import (
 	"time"
 )
 
-// ErrContextLoad reports context plane failures.
 var ErrContextLoad = errors.New("store: load context")
 
-// ErrContextNotFound reports a missing context_streams row.
 var ErrContextNotFound = errors.New("store: context not found")
 
-// ErrContextArchived reports archived = 1.
 var ErrContextArchived = errors.New("store: context archived")
 
-// ContextStreamMeta is header state for one context_streams row.
 type ContextStreamMeta struct {
 	ContextID  string
 	Archived   int
@@ -27,7 +23,6 @@ type ContextStreamMeta struct {
 	PresetID   string
 }
 
-// GetContextStream loads context_streams metadata.
 func GetContextStream(ctx context.Context, q Querier, contextID string) (ContextStreamMeta, error) {
 	if contextID == "" {
 		return ContextStreamMeta{}, fmt.Errorf("%w: context_id is required", ErrContextLoad)
@@ -44,12 +39,11 @@ WHERE context_id = ?`
 		if errors.Is(err, sql.ErrNoRows) {
 			return ContextStreamMeta{}, fmt.Errorf("%w: %q", ErrContextNotFound, contextID)
 		}
-		return ContextStreamMeta{}, fmt.Errorf("%w: query: %v", ErrContextLoad, err)
+		return ContextStreamMeta{}, fmt.Errorf("%w: query: %w", ErrContextLoad, err)
 	}
 	return m, nil
 }
 
-// ContextEventRow is one context_events row for read/grep.
 type ContextEventRow struct {
 	Seq                 int64
 	Role                string
@@ -59,16 +53,14 @@ type ContextEventRow struct {
 	TurnID              string
 }
 
-// ContextReadFilter selects context_events for context.read.
 type ContextReadFilter struct {
 	ContextID string
 	FromSeq   *int64
 	ToSeq     *int64
-	AfterSeq  int64 // keyset: seq strictly greater; 0 means from start
+	AfterSeq  int64
 	Limit     int
 }
 
-// ListContextEvents returns events ordered by seq ASC.
 func ListContextEvents(ctx context.Context, q Querier, f ContextReadFilter) ([]ContextEventRow, error) {
 	const base = `
 SELECT e.seq, e.role, e.canonical_blocks_json,
@@ -100,7 +92,7 @@ WHERE e.context_id = ?`
 
 	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("%w: query: %v", ErrContextLoad, err)
+		return nil, fmt.Errorf("%w: query: %w", ErrContextLoad, err)
 	}
 	defer rows.Close()
 	var out []ContextEventRow
@@ -110,12 +102,12 @@ WHERE e.context_id = ?`
 			&r.Seq, &r.Role, &r.CanonicalBlocksJSON,
 			&r.InputSnapID, &r.OutputSnapID, &r.TurnID,
 		); err != nil {
-			return nil, fmt.Errorf("%w: scan: %v", ErrContextLoad, err)
+			return nil, fmt.Errorf("%w: scan: %w", ErrContextLoad, err)
 		}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: iterate: %v", ErrContextLoad, err)
+		return nil, fmt.Errorf("%w: iterate: %w", ErrContextLoad, err)
 	}
 	if out == nil {
 		return []ContextEventRow{}, nil
@@ -123,7 +115,6 @@ WHERE e.context_id = ?`
 	return out, nil
 }
 
-// HasBlockingReservation reports IN_FLIGHT or UNKNOWN_INTERRUPTED reservations.
 func HasBlockingReservation(ctx context.Context, q Querier, contextID string) (bool, string, error) {
 	const query = `
 SELECT status FROM context_send_reservations
@@ -136,12 +127,11 @@ LIMIT 1`
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, "", nil
 		}
-		return false, "", fmt.Errorf("%w: reservation: %v", ErrContextLoad, err)
+		return false, "", fmt.Errorf("%w: reservation: %w", ErrContextLoad, err)
 	}
 	return true, status, nil
 }
 
-// AppendContextUserText appends one user text event and bumps current_seq atomically.
 func AppendContextUserText(ctx context.Context, eng Engine, contextID, role, text, writerPrincipal string) (int64, error) {
 	if contextID == "" || text == "" {
 		return 0, fmt.Errorf("%w: context_id and text are required", ErrContextLoad)
@@ -182,7 +172,7 @@ UPDATE context_streams
    AND current_seq = ?`
 	res, err := tx.Exec(ctx, bump, contextID, meta.CurrentSeq)
 	if err != nil {
-		return 0, fmt.Errorf("%w: bump seq: %v", ErrContextLoad, err)
+		return 0, fmt.Errorf("%w: bump seq: %w", ErrContextLoad, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
@@ -198,7 +188,7 @@ INSERT INTO context_events (
   hlc_wall_ms, hlc_counter
 ) VALUES (?, ?, ?, ?, ?, ?, 0)`
 	if _, err := tx.Exec(ctx, ins, contextID, newSeq, writerPrincipal, role, string(blocksJSON), now); err != nil {
-		return 0, fmt.Errorf("%w: insert event: %v", ErrContextLoad, err)
+		return 0, fmt.Errorf("%w: insert event: %w", ErrContextLoad, err)
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err

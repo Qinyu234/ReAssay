@@ -1,14 +1,3 @@
-/**
- * Session rail + inspector panels (`frontend.md` §4.2 tree).
- *
- * `SessionListPanel` is the Sessions entry point: every session with its wait
- * state, so the four states are visible without opening one. `WaitingHuman` and
- * `Stopped` sort first because those are the ones that need a human.
- *
- * `ContextProjectionPanel` shows the exact projected blocks `1..BoundarySeq` of
- * the last send — what the model actually saw, not a paraphrase.
- */
-
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ContextEvent, SessionRow, SpanRow } from '../../gateway/types';
@@ -113,10 +102,6 @@ function SessionRowView({
   );
 }
 
-/**
- * Exact projected blocks of the last send. Renders `1..BoundarySeq` and says so,
- * because "what the model saw" is a boundary, not the whole event log.
- */
 export function ContextProjectionPanel({
   events,
   boundarySeq,
@@ -168,10 +153,6 @@ function previewOf(event: ContextEvent): string {
   return '—';
 }
 
-/**
- * `eh.diff(input_snap_id, output_snap_id)` for the session's calls: what the
- * model changed, as a virtualized path list with per-row counts.
- */
 export function DiffSummaryPanel({ spans }: { spans: SpanRow[] }) {
   const withSnaps = spans.filter((s) => s.input_snap_id && s.output_snap_id);
   const unique = new Map<string, SpanRow>();

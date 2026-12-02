@@ -8,8 +8,6 @@ import (
 	"github.com/reassay/reassay/internal/manifest"
 )
 
-// UI EXTENSION methods the SPA already calls (app/README.md deviations #1).
-// They must become first-class contract methods before live HttpGateway can work.
 var uiExtensionMethods = []string{
 	"branch.head",
 	"snapshot.get",

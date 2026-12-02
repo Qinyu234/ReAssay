@@ -7,8 +7,6 @@ import (
 	"github.com/reassay/reassay/internal/cas"
 )
 
-// SeedEHFixture inserts a minimal workspace with two snapshots and one changed file
-// at proj/a.txt for eh.diff / fs_cat integration tests.
 func SeedEHFixture(ctx context.Context, q Querier, dataDir string) error {
 	bs, err := OpenCASBlobStore(dataDir)
 	if err != nil {

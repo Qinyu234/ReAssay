@@ -1,11 +1,3 @@
-/**
- * Time Tree → React Flow element mapping (`frontend.md` §6.2).
- *
- * A pure function so the canvas component stays a thin render and the mapping can
- * be reasoned about (or tested) without mounting React Flow. Geometry constants
- * come from the layout module and the theme, never inline.
- */
-
 import type { Edge, Node } from '@xyflow/react';
 import type { TxLogRow } from '../../gateway/types';
 import { css } from '../../theme/css';
@@ -204,7 +196,6 @@ function flowEdges(graph: TimeTreeGraph, nodes: Node[], ancestorPath: TxLogRow[]
       },
     }));
 
-  // Shared-ancestor trace: a 2px accent edge over the chain (§6.4).
   for (let i = 1; i < ancestorPath.length; i++) {
     edges.push({
       id: `anc_${ancestorPath[i].tx_seq}`,

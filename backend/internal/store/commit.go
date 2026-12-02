@@ -10,49 +10,33 @@ import (
 	"github.com/reassay/reassay/internal/eh"
 )
 
-// ErrCommit reports a Phase-2 commit failure.
 var ErrCommit = errors.New("store: commit tx_log")
 
-// ErrStaleBranchHead reports a branch head that moved away from BaseSnapID.
 var ErrStaleBranchHead = errors.New("store: stale branch head")
 
-// TxCommit is one reversible Phase-2 batch after eh.Validate succeeds.
 type TxCommit struct {
 	WpID, BranchID, BaseSnapID, NewSnapID string
-	StagedTxID                            string // staged_reads row to delete on success
+	StagedTxID                            string
 	WriterPrincipal                       string
 	HlcWallMs                             int64
 	HlcCounter                            int64
 	InvocationIDs                         []string
 	WriteSet                              []eh.WriteOp
-	ReadSet                               []eh.Predicate // usually from staged_reads
-	// RootTreeSHA256 is the new snapshot Merkle root; nil reuses the base snap's tree.
+	ReadSet                               []eh.Predicate
+
 	RootTreeSHA256 []byte
-	// CompensationOps optional forward-comp ops (eh.rollback_to); default [].
+
 	CompensationOps []eh.CompensationOp
-	// IsReversible defaults to 1 when unset (0); set 1 explicitly for normal commits.
-	IsReversible      int // 0 or 1; CommitTxLog forces 1 unless AllowIrreversible
+
+	IsReversible      int
 	AllowIrreversible bool
 }
 
-// TxCommitResult is the append-only tx_log row identity.
 type TxCommitResult struct {
 	TxSeq     int64
 	NewSnapID string
 }
 
-// CommitTxLog appends snapshots + tx_log and advances branches.head_snap_id
-// inside an open BEGIN IMMEDIATE transaction.
-//
-// reassayd:
-//
-//	tx, _ := sqlite.BeginTx(ctx)
-//	turn, _ := store.LoadStagedTurn(ctx, tx, id, now)
-//	since, _ := store.LoadWritesSince(ctx, tx, filter)
-//	reader := turn.Txn.AddWriteConflictRange(...)
-//	if err := eh.Validate(reader, since); err != nil { rollback }
-//	res, err := store.CommitTxLog(ctx, tx, store.TxCommit{...})
-//	tx.Commit()
 func CommitTxLog(ctx context.Context, tx Tx, c TxCommit) (TxCommitResult, error) {
 	if err := validateTxCommit(c); err != nil {
 		return TxCommitResult{}, err
@@ -82,11 +66,11 @@ func CommitTxLog(ctx context.Context, tx Tx, c TxCommit) (TxCommitResult, error)
 		`UPDATE branches SET head_snap_id = ?, version_seq = ? WHERE wp_id = ? AND branch_id = ?`,
 		c.NewSnapID, ver+1, c.WpID, c.BranchID,
 	); err != nil {
-		return TxCommitResult{}, fmt.Errorf("%w: advance branch: %v", ErrCommit, err)
+		return TxCommitResult{}, fmt.Errorf("%w: advance branch: %w", ErrCommit, err)
 	}
 	if c.StagedTxID != "" {
 		if _, err := tx.Exec(ctx, `DELETE FROM staged_reads WHERE tx_id = ?`, c.StagedTxID); err != nil {
-			return TxCommitResult{}, fmt.Errorf("%w: delete staged_reads: %v", ErrCommit, err)
+			return TxCommitResult{}, fmt.Errorf("%w: delete staged_reads: %w", ErrCommit, err)
 		}
 	}
 	return TxCommitResult{TxSeq: txSeq, NewSnapID: c.NewSnapID}, nil
@@ -105,7 +89,7 @@ func validateTxCommit(c TxCommit) error {
 	}
 	for i, w := range c.WriteSet {
 		if err := eh.ValidateWriteOp(w); err != nil {
-			return fmt.Errorf("%w: write_set[%d]: %v", ErrCommit, i, err)
+			return fmt.Errorf("%w: write_set[%d]: %w", ErrCommit, i, err)
 		}
 	}
 	for i, p := range c.ReadSet {
@@ -125,7 +109,7 @@ func branchHead(ctx context.Context, tx Tx, wpID, branchID string) (head string,
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", 0, fmt.Errorf("%w: branch %q", ErrCommit, branchID)
 		}
-		return "", 0, fmt.Errorf("%w: branch head: %v", ErrCommit, err)
+		return "", 0, fmt.Errorf("%w: branch head: %w", ErrCommit, err)
 	}
 	return head, version, nil
 }
@@ -140,7 +124,7 @@ func resolveRootTree(ctx context.Context, tx Tx, c TxCommit) ([]byte, error) {
 		c.WpID, c.BaseSnapID,
 	).Scan(&root)
 	if err != nil {
-		return nil, fmt.Errorf("%w: base snapshot tree: %v", ErrCommit, err)
+		return nil, fmt.Errorf("%w: base snapshot tree: %w", ErrCommit, err)
 	}
 	return root, nil
 }
@@ -148,7 +132,7 @@ func resolveRootTree(ctx context.Context, tx Tx, c TxCommit) ([]byte, error) {
 func ensureFileTree(ctx context.Context, tx Tx, tree []byte) error {
 	const q = `INSERT OR IGNORE INTO file_trees (tree_sha256, entries_json) VALUES (?, ?)`
 	if _, err := tx.Exec(ctx, q, tree, `{}`); err != nil {
-		return fmt.Errorf("%w: file_trees: %v", ErrCommit, err)
+		return fmt.Errorf("%w: file_trees: %w", ErrCommit, err)
 	}
 	return nil
 }
@@ -158,7 +142,7 @@ func insertSnapshot(ctx context.Context, tx Tx, c TxCommit, rootTree []byte) err
 		VALUES (?, ?, ?, ?, ?, ?)`
 	_, err := tx.Exec(ctx, q, c.NewSnapID, c.WpID, c.BaseSnapID, rootTree, c.HlcWallMs, c.HlcCounter)
 	if err != nil {
-		return fmt.Errorf("%w: snapshots: %v", ErrCommit, err)
+		return fmt.Errorf("%w: snapshots: %w", ErrCommit, err)
 	}
 	return nil
 }
@@ -194,11 +178,11 @@ func insertTxLog(ctx context.Context, tx Tx, c TxCommit) (int64, error) {
 		c.HlcWallMs, c.HlcCounter, rev,
 	)
 	if err != nil {
-		return 0, fmt.Errorf("%w: tx_log: %v", ErrCommit, err)
+		return 0, fmt.Errorf("%w: tx_log: %w", ErrCommit, err)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
-		return 0, fmt.Errorf("%w: tx_seq: %v", ErrCommit, err)
+		return 0, fmt.Errorf("%w: tx_seq: %w", ErrCommit, err)
 	}
 	return id, nil
 }

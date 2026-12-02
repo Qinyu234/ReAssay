@@ -8,27 +8,13 @@ import (
 	"strings"
 )
 
-// This file is the type→JSON-Schema lowering for the manifest. It is total: for
-// any input it returns a schema (possibly an explicit `x-unresolved` marker),
-// never a panic and never a guess.
-
-// maxSchemaDepth bounds recursive expansion of a contract-defined type. The
-// contract's types are one level deep; a cycle would otherwise expand forever.
 const maxSchemaDepth = 12
 
-// generator carries the contract text and its own type definitions
-// (`// Foo = ...` lines) so signature types resolve without any hand-written
-// table.
 type generator struct {
 	doc  string
 	defs map[string]string
 }
 
-// Generate turns the bytes of docs/api_contract.md into the manifest document.
-//
-// Every method signature in the contract's ts blocks (plus the prose-declared
-// meta.* methods of §1.6) becomes exactly one tool, in contract order. A method
-// declared twice is an error, not a silent overwrite.
 func Generate(doc []byte) (Document, error) {
 	defs := extractTypeDefs(string(doc))
 	for name, def := range builtinDefs {
@@ -40,10 +26,7 @@ func Generate(doc []byte) (Document, error) {
 }
 
 func (g *generator) generate() (Document, error) {
-	sections, err := parseSections(g.doc)
-	if err != nil {
-		return Document{}, err
-	}
+	sections := parseSections(g.doc)
 	out := Document{JSONRPC: "2.0", Source: Source}
 	seen := map[string]string{}
 	for _, sec := range sections {
@@ -65,7 +48,6 @@ func (g *generator) generate() (Document, error) {
 	return out, nil
 }
 
-// tool builds one manifest entry from a parsed signature plus its section.
 func (g *generator) tool(st statement, sec section) (Tool, error) {
 	props, required, err := g.params(st.params)
 	if err != nil {
@@ -77,9 +59,7 @@ func (g *generator) tool(st statement, sec section) (Tool, error) {
 		"additionalProperties": false,
 	}
 	if st.params == "" && len(props) == 0 {
-		// §1.6 declares its CRUD methods in prose ("CRUD over the DDL columns of
-		// the same names") without a signature, so the schema must stay open: a
-		// closed empty object would reject every legitimate upsert body.
+
 		schema["additionalProperties"] = true
 		schema[schemaUnresolved] = "prose-declared: parameters are the DDL columns named in §1.6"
 	}
@@ -100,8 +80,6 @@ func (g *generator) tool(st statement, sec section) (Tool, error) {
 	return tool, nil
 }
 
-// params builds an object schema from a TypeScript object-literal parameter list
-// (the text between the outer braces).
 func (g *generator) params(literal string) (map[string]any, []string, error) {
 	literal = strings.TrimSpace(literal)
 	if strings.HasPrefix(literal, "{") {
@@ -120,7 +98,7 @@ func (g *generator) params(literal string) (map[string]any, []string, error) {
 			return nil, nil, fmt.Errorf("%w: %w", ErrContract, err)
 		}
 		if typ == "" {
-			// A callable parameter always has a type; a bare one is a contract bug.
+
 			return nil, nil, fmt.Errorf("parameter %s has no type: %w", quote(name), ErrContract)
 		}
 		props[name] = g.typeSchema(typ, 0)
@@ -132,7 +110,6 @@ func (g *generator) params(literal string) (map[string]any, []string, error) {
 	return props, required, nil
 }
 
-// typeSchema converts one TypeScript type expression into JSON Schema.
 func (g *generator) typeSchema(expr string, depth int) map[string]any {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
@@ -171,14 +148,12 @@ func (g *generator) typeSchema(expr string, depth int) map[string]any {
 		if def, ok := builtinDefs[expr]; ok {
 			return g.typeSchema(def, depth+1)
 		}
-		// An undefined type name is emitted verbatim so the golden file shows the
-		// contract gap instead of a fabricated shape.
+
 		return map[string]any{schemaUnresolved: expr}
 	}
 	return map[string]any{schemaUnresolved: expr}
 }
 
-// union lowers `a|b` — literal unions collapse to enums, anything else is anyOf.
 func (g *generator) union(parts []string, depth int) map[string]any {
 	strs := make([]any, 0, len(parts))
 	ints := make([]any, 0, len(parts))
@@ -204,13 +179,11 @@ func (g *generator) union(parts []string, depth int) map[string]any {
 	case allInts:
 		return map[string]any{"type": jsonSchemaInteger, "enum": ints}
 	default:
-		// e.g. SnapRef = { snap_id } | { hlc: Hlc }; the contract has no nullable
-		// members, so anyOf is exact rather than lossy.
+
 		return map[string]any{"anyOf": schemas}
 	}
 }
 
-// object lowers an object-literal body.
 func (g *generator) object(body string, depth int) map[string]any {
 	props := map[string]any{}
 	var required, shorthand []string
@@ -220,8 +193,7 @@ func (g *generator) object(body string, depth int) map[string]any {
 			continue
 		}
 		if typ == "" {
-			// `{ tx_seq, branch_id }` means "the DDL column of that name". We refuse
-			// to invent its type but do record that the field exists.
+
 			props[name] = map[string]any{schemaDDLColumn: name}
 			shorthand = append(shorthand, name)
 		} else {
@@ -247,9 +219,6 @@ func (g *generator) object(body string, depth int) map[string]any {
 	return out
 }
 
-// planeFor derives the credential plane from the signature: a method that takes
-// `principal_token` is agent-plane (the token is passed through), everything
-// else is human-plane (per-boot admin token).
 func planeFor(props map[string]any) string {
 	if _, ok := props[ParamPrincipalToken]; ok {
 		return PlaneAgent
@@ -257,7 +226,6 @@ func planeFor(props map[string]any) string {
 	return PlaneHuman
 }
 
-// primitiveSchema maps the contract's scalar type names.
 func primitiveSchema(expr string) (map[string]any, bool) {
 	switch expr {
 	case "string":
@@ -267,8 +235,7 @@ func primitiveSchema(expr string) (map[string]any, bool) {
 	case "boolean":
 		return map[string]any{"type": "boolean"}, true
 	case "unknown", "any":
-		// `unknown` is the contract's explicit opaque-JSON marker: any value is
-		// legal, and the schema must not pretend otherwise.
+
 		return map[string]any{}, true
 	case "null":
 		return map[string]any{"type": "null"}, true
@@ -276,12 +243,10 @@ func primitiveSchema(expr string) (map[string]any, bool) {
 	return nil, false
 }
 
-// arraySchema is the one place an array item schema is constructed.
 func arraySchema(items map[string]any) map[string]any {
 	return map[string]any{"type": "array", "items": items}
 }
 
-// Marshal renders a document the way the golden file is stored.
 func Marshal(doc Document) ([]byte, error) {
 	var buf strings.Builder
 	enc := json.NewEncoder(&buf)

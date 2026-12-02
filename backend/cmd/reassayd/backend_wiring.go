@@ -14,10 +14,6 @@ import (
 	"github.com/reassay/reassay/internal/store"
 )
 
-// storeBackend is the Phase-1 composite over SQLite+CAS. It embeds NullBackend only
-// as a compile-time Backend completeness guard; every dispatch method is overridden
-// in this package (eh.*, session.*, context.*, approval.*, fs_*, meta.*). context.send
-// still returns ErrProviderNotConfigured until a model adapter is wired.
 type storeBackend struct {
 	gateway.NullBackend
 	sql     *store.SQLite
@@ -27,12 +23,11 @@ type storeBackend struct {
 	hub     *gateway.Hub
 }
 
-// SetHub attaches the SSE fan-out for mutation publishers (api_contract.md §2).
 func (b *storeBackend) SetHub(h *gateway.Hub) { b.hub = h }
 
-// openStoreBackend opens dataDir, bootstraps the schema, and returns a Backend.
 func openStoreBackend(ctx context.Context, dataDir string, seed devSeedConfig, log *slog.Logger) (gateway.Backend, func() error, error) {
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+	const dataDirPerm = 0o700
+	if err := os.MkdirAll(dataDir, dataDirPerm); err != nil {
 		return nil, nil, fmt.Errorf("reassayd: data-dir: %w", err)
 	}
 	dbPath := filepath.Join(dataDir, "reassay.db")
@@ -70,8 +65,6 @@ func openStoreBackend(ctx context.Context, dataDir string, seed devSeedConfig, l
 	return &storeBackend{sql: sqlite, log: log, dataDir: dataDir, blobs: blobs}, closeFn, nil
 }
 
-// ListRoots implements workspace.list_roots from meta_workspace_roots and
-// workspace_copy_mounts.
 func (b *storeBackend) ListRoots(ctx context.Context, p gateway.ListRootsParams) (gateway.ListRootsResult, error) {
 	ok, err := store.WorkspaceExists(ctx, b.sql, p.WPID)
 	if err != nil {
@@ -101,7 +94,6 @@ func (b *storeBackend) ListRoots(ctx context.Context, p gateway.ListRootsParams)
 	return gateway.ListRootsResult{Roots: roots}, nil
 }
 
-// ListBranches implements branch.list from the branches table.
 func (b *storeBackend) ListBranches(ctx context.Context, p gateway.ListBranchesParams) (gateway.ListBranchesResult, error) {
 	ok, err := store.WorkspaceExists(ctx, b.sql, p.WPID)
 	if err != nil {
@@ -133,7 +125,6 @@ func (b *storeBackend) ListBranches(ctx context.Context, p gateway.ListBranchesP
 	return gateway.ListBranchesResult{Branches: branches}, nil
 }
 
-// Query implements eh.query using tx_log rows and eh.QueryWire for paging.
 func (b *storeBackend) Query(ctx context.Context, p gateway.QueryParams) (gateway.QueryResult, error) {
 	ok, err := store.WorkspaceExists(ctx, b.sql, p.WPID)
 	if err != nil {

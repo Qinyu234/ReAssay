@@ -1,11 +1,3 @@
-/**
- * `session.grant.get` fixture: three append-only grants, newest wins.
- *
- * Each row is one authority class from `frontend.md` §7.2 — Class 0 reads, Class 1
- * writes, Class 3 destructive — so the UI can show what a decision would *add*
- * rather than guessing from the op name.
- */
-
 import type { GrantRow } from './types';
 import { MOUNT_FS1, MOUNT_FS2 } from './fixtures';
 

@@ -1,15 +1,3 @@
-/**
- * `FileViewPanel` — the reading surface (`frontend.md` §4.1).
- *
- * Stateless with respect to content: props are `{path, snap_id, mode}` and the
- * content is a derived `fs_sed_r` window at that pin. Local state is limited to
- * the window offset, which is a view over one file.
- *
- * Anti-flash (§5.3): opening a file cross-fades the incoming view over the
- * previous one at 120ms; while the new window is in flight the previous file
- * stays visible under a hatched wash. The panel is never blank and never light.
- */
-
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGateway } from '../../state/gateway';
 import { useQuery } from '@tanstack/react-query';
@@ -27,13 +15,11 @@ export function FileViewPanel() {
   const { snap_id, selectedPath, fileMode, setFileMode, baseSnapId } = useWorkspace();
   const gateway = useGateway();
   const [offset, setOffset] = useState(0);
-  /** Absolute LogicalLineSpan anchor for Source ↔ Rendered (and edit squeeze). */
   const [anchorLine, setAnchorLine] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const sourceRef = useRef<SourceViewHandle | null>(null);
   const renderedRef = useRef<RenderedViewHandle | null>(null);
 
-  // Reset the window when the path or the pin changes.
   useEffect(() => {
     setOffset(0);
     setAnchorLine(null);
@@ -63,7 +49,6 @@ export function FileViewPanel() {
     placeholderData: (previous) => previous, // keep the old file painted
   });
 
-  // Diff for this path only — powers the change gutter and the head counts.
   const diff = useQuery({
     queryKey: ['file-diff', snap_id, baseSnapId, selectedPath],
     queryFn: () =>
@@ -217,5 +202,4 @@ export function FileViewPanel() {
 export type { FileMode } from '../../state/stores';
 export { useViewStore };
 
-/** Re-export bridge types for IDE/edit surfaces that must keep logical anchors. */
 export type { LogicalLineSpan, VisualDOMBlock } from './lineBridge';

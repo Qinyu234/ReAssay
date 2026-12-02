@@ -1,17 +1,3 @@
-/**
- * `DiffTimelineStrip` — VS Code Timeline shape, HLC-addressed
- * (`frontend.md` §4.1, §5.1).
- *
- * One tick per `tx_log` row on the current lane, ordered by `tx_seq`, coloured by
- * `is_reversible`: an irreversible row is a hard-filled square (the only
- * non-rewindable thing in the lane), reversible rows are circles. Dragging the
- * scrubber resolves a position to a snapshot and re-pins the URL with
- * `?at=<snap_id>`, so the address stays shareable.
- *
- * The strip owns `scrubIndex` locally and reports the resolved `tx_seq` upward;
- * the route owns the pin.
- */
-
 import { useMemo, useRef, useState } from 'react';
 import type { TxLogRow } from '../../gateway/types';
 import { css } from '../../theme/css';
@@ -51,7 +37,6 @@ export function DiffTimelineStrip() {
     const index = Math.round(ratio * (rows.length - 1));
     const row = rows[index];
     if (!row) return;
-    // Returning to the head clears the pin back to "following".
     setScrubTxSeq(row.new_snap_id === snap_id ? null : row.tx_seq);
   };
 
@@ -172,10 +157,6 @@ function hoverRowText(row: TxLogRow | undefined): string {
   return `#${row.tx_seq} · ${row.changed_path_count}p · ${row.writer_principal.split(':')[0]}`;
 }
 
-/**
- * The lane window. Kept as a hook so the strip and the changed-files panel share
- * one cache entry rather than issuing the same `eh.query` twice.
- */
 function useTimelineRows(): TxLogRow[] {
   const { laneRows } = useWorkspace();
   return laneRows;

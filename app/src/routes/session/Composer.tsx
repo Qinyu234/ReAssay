@@ -1,11 +1,3 @@
-/**
- * Composer (`frontend.md` §4.2, §8).
- *
- * Appends one `user` turn to the active context stream. It deliberately does not
- * offer `/compact`: that is observed in the transcript as a divider, never
- * invoked from here, because compaction is a gateway flow with its own phases.
- */
-
 import { useState } from 'react';
 import { css } from '../../theme/css';
 

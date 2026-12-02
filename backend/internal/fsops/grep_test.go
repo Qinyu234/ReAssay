@@ -8,15 +8,13 @@ import (
 	"testing"
 )
 
-// TestGrepExactMatches asserts the exact match set: paths, line numbers and text. A
-// "non-empty result" assertion would not catch an off-by-one in line numbering.
 func TestGrepExactMatches(t *testing.T) {
 	cases := []struct {
 		name    string
 		files   map[string]string
 		args    GrepArgs
 		want    []GrepMatch
-		skipped []string // paths expected in the skip list
+		skipped []string
 	}{
 		{
 			name:  "single file, one match",
@@ -112,7 +110,6 @@ func TestGrepExactMatches(t *testing.T) {
 	}
 }
 
-// skipListed reports whether a path appears in a result's skip list.
 func skipListed(res GrepResult, path string) bool {
 	for _, s := range res.Skipped {
 		if s.Path == path {
@@ -122,8 +119,6 @@ func skipListed(res GrepResult, path string) bool {
 	return false
 }
 
-// TestGrepHonoursGitignore proves the walker actually applies the matcher, with and without
-// the include-ignored opt-out.
 func TestGrepHonoursGitignore(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, ".gitignore", "*.log\nbuild/\n!keep.log\n")
@@ -145,8 +140,7 @@ func TestGrepHonoursGitignore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Grep include-ignored: %v", err)
 	}
-	// With ignore disabled the .gitignore itself is searched too; its lines contain no "hit",
-	// so only the four content files match.
+
 	gotAll := matchPaths(all)
 	wantAll := []string{"a.txt", "build/y.txt", "keep.log", "x.log"}
 	if !equalStrings(gotAll, wantAll) {
@@ -154,8 +148,6 @@ func TestGrepHonoursGitignore(t *testing.T) {
 	}
 }
 
-// TestGrepNestedGitignorePrecedence proves the deepest file wins through the real walker, not
-// only through the matcher unit test.
 func TestGrepNestedGitignorePrecedence(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, ".gitignore", "*.txt\n")
@@ -171,7 +163,6 @@ func TestGrepNestedGitignorePrecedence(t *testing.T) {
 	}
 }
 
-// TestGrepLimits asserts the result cap and the truncated flag.
 func TestGrepLimits(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, "a.txt", "hit\nhit\nhit\n")
@@ -187,7 +178,6 @@ func TestGrepLimits(t *testing.T) {
 	}
 }
 
-// TestGrepLineClipping proves an over-long line is clipped and flagged.
 func TestGrepLineClipping(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, "a.txt", "hit"+strings.Repeat("x", GrepMaxLineBytes*2)+"\n")
@@ -207,8 +197,6 @@ func TestGrepLineClipping(t *testing.T) {
 	}
 }
 
-// TestGrepSkipsSymlinks proves links are not followed, which is what keeps ignore rules
-// unbypassable and the walk acyclic.
 func TestGrepSkipsSymlinks(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, "real.txt", "hit\n")
@@ -227,7 +215,6 @@ func TestGrepSkipsSymlinks(t *testing.T) {
 	}
 }
 
-// TestGrepInvalidPattern asserts a bad pattern is refused with the argument code and no I/O.
 func TestGrepInvalidPattern(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, "a.txt", "hit\n")
@@ -242,8 +229,6 @@ func TestGrepInvalidPattern(t *testing.T) {
 	}
 }
 
-// TestGrepSearchesSingleFile proves a file argument searches only that file and honours the
-// ignore files above it.
 func TestGrepSearchesSingleFile(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, "dir/a.txt", "hit\n")
@@ -257,8 +242,6 @@ func TestGrepSearchesSingleFile(t *testing.T) {
 	}
 }
 
-// TestGrepRequiredLiteral proves the prefilter agrees with the full scan on the same corpus,
-// which is the differential check that makes the optimisation safe.
 func TestGrepRequiredLiteral(t *testing.T) {
 	patterns := []string{"abc", "a.c", "ab.*cd", "(a|b)cdef", "^start", "end$", "[0-9]+x"}
 	for _, pat := range patterns {
@@ -268,8 +251,7 @@ func TestGrepRequiredLiteral(t *testing.T) {
 		if err != nil {
 			t.Fatalf("pattern %q: %v", pat, err)
 		}
-		// Re-run with a pattern that cannot use the prefilter by wrapping it in a way that
-		// forces a non-literal tree, then compare.
+
 		full, err := grepWithoutPrefilter(ops, pat)
 		if err != nil {
 			t.Fatalf("pattern %q reference: %v", pat, err)
@@ -281,9 +263,6 @@ func TestGrepRequiredLiteral(t *testing.T) {
 	}
 }
 
-// grepWithoutPrefilter is the reference implementation: the same pattern, matched against
-// every line of the fixture file without the literal prefilter, so the optimisation is
-// checked against the obvious code path.
 func grepWithoutPrefilter(ops *Ops, pattern string) ([]GrepMatch, error) {
 	re, err := CompileGrepPattern(GrepArgs{Pattern: pattern})
 	if err != nil {
@@ -303,7 +282,6 @@ func grepWithoutPrefilter(ops *Ops, pattern string) ([]GrepMatch, error) {
 	return out, nil
 }
 
-// matchPaths returns the distinct paths of a result's matches, in order.
 func matchPaths(res GrepResult) []string {
 	var out []string
 	for _, m := range res.Matches {
@@ -314,7 +292,6 @@ func matchPaths(res GrepResult) []string {
 	return out
 }
 
-// equalStrings compares two string slices exactly.
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -327,7 +304,6 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// equalMatches compares two match slices exactly.
 func equalMatches(a, b []GrepMatch) bool {
 	if len(a) != len(b) {
 		return false

@@ -8,14 +8,6 @@ import (
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// Canonical ordering — the load-bearing invariant
-// ---------------------------------------------------------------------------
-
-// sortKeyReference is an independent implementation of the Git tree-entry sort
-// rule, written from the documented rule rather than from the code under test:
-// "Git compares tree entries as if directory names had a trailing slash"
-// (go-git treeEntrySortName, schema_and_contracts.md §1.2).
 func sortKeyReference(name string, kind Kind) string {
 	if kind == KindDir {
 		return name + "/"
@@ -43,11 +35,11 @@ func TestCanonicalSortTrickyVectors(t *testing.T) {
 		{
 			name: "every byte adjacent to the injected slash",
 			input: []Entry{
-				{Name: "foo0", Kind: KindFile}, // '0' = 0x30
-				{Name: "foo", Kind: KindDir},   // compares as "foo/" = 0x2F
-				{Name: "foo.", Kind: KindFile}, // '.' = 0x2E
-				{Name: "foo-", Kind: KindFile}, // '-' = 0x2D
-				{Name: "foo,", Kind: KindFile}, // ',' = 0x2C
+				{Name: "foo0", Kind: KindFile},
+				{Name: "foo", Kind: KindDir},
+				{Name: "foo.", Kind: KindFile},
+				{Name: "foo-", Kind: KindFile},
+				{Name: "foo,", Kind: KindFile},
 			},
 			want: []string{"foo,", "foo-", "foo.", "foo/", "foo0"},
 			why:  "ASCII order around 0x2F must place the directory exactly where '/' sits",
@@ -75,9 +67,9 @@ func TestCanonicalSortTrickyVectors(t *testing.T) {
 		{
 			name: "unicode sorts by UTF-8 bytes, no normalization",
 			input: []Entry{
-				{Name: "é", Kind: KindFile},       // C3 A9
-				{Name: "z", Kind: KindFile},       // 7A
-				{Name: "e\u0301", Kind: KindFile}, // 65 CC 81 (decomposed) — NOT equal to é
+				{Name: "é", Kind: KindFile},
+				{Name: "z", Kind: KindFile},
+				{Name: "e\u0301", Kind: KindFile},
 				{Name: "日本", Kind: KindFile},
 			},
 			want: []string{"e\u0301", "z", "é", "日本"},
@@ -117,7 +109,6 @@ func TestCanonicalSortTrickyVectors(t *testing.T) {
 				t.Fatalf("order = %v, want %v\nwhy: %s", got, tc.want, tc.why)
 			}
 
-			// The reference key must be non-decreasing: that IS canonical order.
 			for i := 1; i < len(got); i++ {
 				if got[i-1] >= got[i] {
 					t.Fatalf("keys not strictly increasing at %d: %q >= %q", i, got[i-1], got[i])
@@ -128,9 +119,7 @@ func TestCanonicalSortTrickyVectors(t *testing.T) {
 }
 
 func TestCanonicalSortDiffersFromNaiveNameSort(t *testing.T) {
-	// This is the anti-regression test for the bug the research doc calls out
-	// (item 1 finding 2 / item 23): a plain name sort produces a DIFFERENT
-	// order than Git's, so a name-sorted tree can never hash to a Git OID.
+
 	input := []Entry{
 		{Name: "foo0", Kind: KindFile},
 		{Name: "foo", Kind: KindDir},
@@ -180,10 +169,6 @@ func reverseEntries(in []Entry) []Entry {
 	return out
 }
 
-// ---------------------------------------------------------------------------
-// Canonical serialization
-// ---------------------------------------------------------------------------
-
 func TestSerializeMatchesGitTreeFormat(t *testing.T) {
 	blobA := mustHash(t, "aaaa")
 	blobB := mustHash(t, "bbbb")
@@ -220,8 +205,7 @@ func TestSerializeUsesCanonicalModesOnly(t *testing.T) {
 			if !strings.HasPrefix(got, tc.want) {
 				t.Fatalf("bytes = %q, want prefix %q", got, tc.want)
 			}
-			// Git writes "40000", never "040000": a zero-padded mode is a
-			// different byte string and therefore a different tree OID.
+
 			if strings.HasPrefix(got, "040000") {
 				t.Fatal("directory mode must be the canonical '40000'")
 			}
@@ -234,7 +218,7 @@ func TestTreeHashIsGitSHA256ObjectHash(t *testing.T) {
 		Entry{Name: "a.txt", Kind: KindFile, Hash: mustHash(t, "hello")},
 	)
 	body := tree.Bytes()
-	// Git object header for a SHA-256 repo: "tree <len>\0".
+
 	header := "tree " + itoa(len(body)) + "\x00"
 	want := sha256Hex([]byte(header + string(body)))
 	if got := tree.Hash().String(); got != want {
@@ -246,8 +230,7 @@ func TestTreeHashIsGitSHA256ObjectHash(t *testing.T) {
 }
 
 func TestEmptyTreeHashIsTheWellKnownGitConstant(t *testing.T) {
-	// The empty tree in a SHA-256 Git repository is a fixed, publicly known
-	// object id: sha256("tree 0\0").
+
 	var empty Tree
 	want := sha256Hex([]byte("tree 0\x00"))
 	if got := empty.Hash().String(); got != want {
@@ -257,10 +240,6 @@ func TestEmptyTreeHashIsTheWellKnownGitConstant(t *testing.T) {
 		t.Fatalf("empty tree must serialize to zero bytes, got %q", empty.Bytes())
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Strict parsing — canonical form is a security property
-// ---------------------------------------------------------------------------
 
 func TestParseTreeBytesAcceptsCanonicalOutput(t *testing.T) {
 	tree := NewTree(
@@ -404,10 +383,6 @@ func TestCanonicalModeValidation(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// entries_json canonical form
-// ---------------------------------------------------------------------------
-
 func TestEntriesJSONIsCanonicalSortedJSON(t *testing.T) {
 	tree := NewTree(
 		Entry{Name: "foo0", Kind: KindFile, Hash: mustHash(t, "a")},
@@ -426,8 +401,6 @@ func TestEntriesJSONIsCanonicalSortedJSON(t *testing.T) {
 		t.Fatalf("entries_json mismatch\n got: %s\nwant: %s", js, want)
 	}
 
-	// Must be idempotent: re-encoding an already-canonical tree yields the
-	// same bytes, which is what makes tree_sha256 stable across edits.
 	again, err := tree.EntriesJSON()
 	if err != nil {
 		t.Fatalf("EntriesJSON second call: %v", err)
@@ -457,7 +430,7 @@ func TestTreeFromEntriesJSONRoundTrips(t *testing.T) {
 	if parsed.Hash() != original.Hash() {
 		t.Fatal("hash changed across the JSON round trip")
 	}
-	// Re-serializing the parsed tree reproduces the exact input bytes.
+
 	js2, err := parsed.EntriesJSON()
 	if err != nil {
 		t.Fatalf("EntriesJSON after parse: %v", err)
@@ -528,8 +501,7 @@ func TestEmptyTreeEntriesJSONIsEmptyObject(t *testing.T) {
 }
 
 func TestEntriesJSONEscapesNamesSafely(t *testing.T) {
-	// "<" and "&" must not be HTML-escaped (\u003c) — that would break byte
-	// equality with a git-derived name and add a second valid encoding.
+
 	tree := NewTree(Entry{Name: "a<b&c>d", Kind: KindFile, Hash: mustHash(t, "1")})
 	js, err := tree.EntriesJSON()
 	if err != nil {
@@ -545,10 +517,6 @@ func TestEntriesJSONEscapesNamesSafely(t *testing.T) {
 		t.Fatalf("ParseEntriesJSON on own output: %v", err)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// helpers
-// ---------------------------------------------------------------------------
 
 func mustHash(t *testing.T, seed string) Hash {
 	t.Helper()

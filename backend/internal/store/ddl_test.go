@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// schemaDocPath is the single source of truth for DDL. Tests read the real
-// document, never a copy, so a schema edit that is not accompanied by a code
-// change fails here rather than in production.
 const schemaDocPath = "../../../docs/schema_and_contracts.md"
 
 func TestScriptExtractsExactlySevenBlocksFromTheRealSchemaDoc(t *testing.T) {
@@ -22,15 +19,14 @@ func TestScriptExtractsExactlySevenBlocksFromTheRealSchemaDoc(t *testing.T) {
 		t.Fatalf("block count = %d, want %d", got, want)
 	}
 
-	// Indexes are 1-based and must survive document edits in order.
 	wantFirstStatement := []string{
-		"PRAGMA foreign_keys = ON;",        // 0 preamble / pragmas
-		"CREATE TABLE meta_workspaces",     // 1.1 admin plane
-		"CREATE TABLE file_blobs",          // 1.2 CAS + history
-		"CREATE TABLE context_streams",     // 1.3 context projection
-		"CREATE TABLE session_grants",      // 1.4 run state
-		"CREATE TABLE trace_span_starts",   // 1.5 OTel ES
-		"CREATE TRIGGER trg_no_upd_tx_log", // 1.6 triggers + indexes
+		"PRAGMA foreign_keys = ON;",
+		"CREATE TABLE meta_workspaces",
+		"CREATE TABLE file_blobs",
+		"CREATE TABLE context_streams",
+		"CREATE TABLE session_grants",
+		"CREATE TABLE trace_span_starts",
+		"CREATE TRIGGER trg_no_upd_tx_log",
 	}
 	for i, want := range wantFirstStatement {
 		if got := blocks[i].Index; got != i+1 {
@@ -58,8 +54,6 @@ func TestScriptBlocksAreOrderedAndDisjoint(t *testing.T) {
 		seen[b.SQL] = b.Index
 	}
 
-	// Concatenation must preserve the document order, which is what makes the
-	// DDL executable as one script.
 	joined, err := AllSQL(schemaDocPath)
 	if err != nil {
 		t.Fatalf("AllSQL: %v", err)

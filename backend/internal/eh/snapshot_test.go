@@ -30,7 +30,7 @@ func TestFlattenTreeEnumeratesEveryFilePath(t *testing.T) {
 	if !equalStrings(got, want) {
 		t.Fatalf("paths = %v, want %v", got, want)
 	}
-	// Each hash must resolve to the exact content that was staged.
+
 	for path, content := range map[string]string{
 		"README.md": "root", "src/a/b/deep.txt": "deep", "src/main.go": "package main",
 	} {
@@ -154,7 +154,6 @@ func TestReconstructFileTruncatesAtTheTwoMiBCap(t *testing.T) {
 		t.Fatal("truncated content is not a prefix of the original")
 	}
 
-	// Exactly at the cap must NOT be flagged truncated.
 	exact := strings.Repeat("y", MaxReconstructFileBytes)
 	root2 := buildSnapshot(t, trees, blobs, map[string]string{"exact.bin": exact})
 	content2, truncated2, err := ReconstructFile(blobs, trees, root2, "exact.bin")

@@ -1,11 +1,3 @@
-/**
- * Data hooks over the Gateway port.
- *
- * Every one of these is a projection helper, not a cache of SQLite: the shape
- * returned is exactly what the panel renders, and each hook names the
- * `api_contract.md` method it wraps.
- */
-
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useGateway, useSnapQuery, headKey } from './gateway';
@@ -24,7 +16,6 @@ import type {
 } from '../gateway/types';
 import type { TreeEntryItem } from '../gateway/client';
 
-/* §1.1 workspace.list_roots — one wp, so one query for the whole app. */
 export function useWorkspaceRoots(wpId: string) {
   const gateway = useGateway();
   return useQuery({
@@ -34,7 +25,6 @@ export function useWorkspaceRoots(wpId: string) {
   });
 }
 
-/** Roots + copy mounts, flattened, with a stable lookup by mount path. */
 export function useMounts(wpId: string) {
   const { data, ...rest } = useWorkspaceRoots(wpId);
   const mounts = useMemo(() => {
@@ -44,7 +34,6 @@ export function useMounts(wpId: string) {
   return { mounts, ...rest };
 }
 
-/* §1.2 branch.list */
 export function useBranches(wpId: string) {
   const gateway = useGateway();
   return useQuery({
@@ -55,10 +44,6 @@ export function useBranches(wpId: string) {
   });
 }
 
-/**
- * Branch head pointer — the only mutable read. Keyed separately so
- * `snapshot.committed` can refetch it without touching snapshot caches.
- */
 export function useBranchHead(branchId: string | undefined) {
   const gateway = useGateway();
   return useQuery({
@@ -69,7 +54,6 @@ export function useBranchHead(branchId: string | undefined) {
   });
 }
 
-/* EXTENSION snapshot.get */
 export function useSnapshot(snapId: string | undefined) {
   const gateway = useGateway();
   return useQuery<SnapshotInfo>({
@@ -80,10 +64,6 @@ export function useSnapshot(snapId: string | undefined) {
   });
 }
 
-/**
- * `eh.query` for one lane, windowed by HLC. This is the ChangedFilesPanel +
- * DiffTimelineStrip source: `tx_log` rows ordered by `(hlc, tx_seq)`.
- */
 export function useLaneHistory(branchId: string | undefined, limit = 200) {
   const gateway = useGateway();
   const wpId = useCursorStore((s) => s.wp_id);
@@ -101,7 +81,6 @@ export function useLaneHistory(branchId: string | undefined, limit = 200) {
   });
 }
 
-/** `tree.list` — one directory level, keyset-paginated, never the whole tree. */
 export function useDirectory(
   wpId: string,
   snapId: string | undefined,
@@ -124,10 +103,6 @@ export function useDirectory(
   );
 }
 
-/**
- * `fs_sed_r` — a 2000-line window at a snapshot pin. The reader only ever asks
- * for the window it is about to render (`frontend.md` §1 payload rule).
- */
 export function useFileWindow(
   snapId: string | undefined,
   path: string | null,
@@ -150,7 +125,6 @@ export function useFileWindow(
   );
 }
 
-/** `eh.diff(object, a, b)` — changed paths, hunks only when ≤50 changed. */
 export function useDiff(
   objectRef: string,
   aSnap: string | undefined,
@@ -172,7 +146,6 @@ export function useDiff(
   );
 }
 
-/** `session.list` — the Sessions rail. */
 export function useSessions(wpId: string, waitState?: SessionRow['wait_state']) {
   const gateway = useGateway();
   return useQuery({
@@ -183,7 +156,6 @@ export function useSessions(wpId: string, waitState?: SessionRow['wait_state']) 
   });
 }
 
-/** `session.get` */
 export function useSession(sessionId: string | undefined) {
   const gateway = useGateway();
   return useQuery<SessionRow>({
@@ -194,10 +166,6 @@ export function useSession(sessionId: string | undefined) {
   });
 }
 
-/**
- * `context.read` — append-only pages. `from_seq` is the cursor; the prefix is
- * never refetched, so `keepPreviousData` guarantees a stable transcript.
- */
 export function useContextEvents(contextId: string | undefined) {
   const gateway = useGateway();
   return useQuery({
@@ -208,7 +176,6 @@ export function useContextEvents(contextId: string | undefined) {
   });
 }
 
-/** `trace.query` — the SpanTree inspector source. */
 export function useTrace(sessionId: string | undefined) {
   const gateway = useGateway();
   return useQuery({
@@ -219,7 +186,6 @@ export function useTrace(sessionId: string | undefined) {
   });
 }
 
-/** `approval.list` — pending tickets for the rail and the approval rail badge. */
 export function useApprovals(status: 'pending' | 'decided' = 'pending') {
   const gateway = useGateway();
   return useQuery({
@@ -230,7 +196,6 @@ export function useApprovals(status: 'pending' | 'decided' = 'pending') {
   });
 }
 
-/** `session.grant.get` — the grant preview in the ForkDialog / approval cards. */
 export function useGrants(sessionId: string | undefined) {
   const gateway = useGateway();
   return useQuery({
@@ -241,11 +206,6 @@ export function useGrants(sessionId: string | undefined) {
   });
 }
 
-/* ------------------------------------------------------------------ */
-/* Derived helpers                                                     */
-/* ------------------------------------------------------------------ */
-
-/** Index an event list by `call_id` so ToolCallCards can find their span. */
 export function indexSpansByName(spans: SpanRow[]) {
   const bySeq = new Map<string, SpanRow[]>();
   for (const span of spans) {
@@ -258,7 +218,6 @@ export function indexSpansByName(spans: SpanRow[]) {
   return bySeq;
 }
 
-/** Flatten `tree.list` pages into one level (the hook already caps at 200). */
 export function levelEntries(page: { items: TreeEntryItem[] } | undefined): TreeEntry[] {
   return (page?.items ?? []).map((item) => ({
     name: item.name,

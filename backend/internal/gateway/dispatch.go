@@ -3,25 +3,8 @@ package gateway
 import (
 	"context"
 	"encoding/json"
-	"errors"
 )
 
-// This file is the ONE dispatch table. Both planes and both transports (POST /rpc
-// and, later, an MCP stdio adapter) resolve methods here, so a method cannot be
-// reachable on one transport and not the other.
-//
-// Adapter seam (deferred dependency, protocol_authority.md item 9): the MCP Go SDK
-// is not imported yet. When it is adopted, mcp.AddReceivingCustomMethod is
-// registered for each method in Routes.All() and its handler calls Invoke (see
-// seam.go) with the same (method, params) the HTTP path uses. Nothing else needs to
-// change: no method logic lives in the HTTP layer.
-
-// invoke is the table itself. Each case is one contract method: decode typed
-// params, call exactly one backend method, return its result.
-//
-// invariant: every method in Routes.All() has a case here. A missing case is
-// caught by TestDispatchCoversRoutingTable, which iterates the routing table and
-// asserts each method is reachable (not ErrUnknownMethod).
 func (s *Server) invoke(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "workspace.list_roots":
@@ -31,7 +14,6 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 		}
 		return s.backend.ListRoots(ctx, p)
 
-	// ---------------------------------------------------------------- §1.2
 	case "eh.query":
 		var p QueryParams
 		if err := paramsFor(params, &p); err != nil {
@@ -72,7 +54,6 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 		}
 		return s.backend.ListBranches(ctx, p)
 
-	// ---------------------------------------------------------------- §1.3
 	case "session.list":
 		var p ListSessionsParams
 		if err := paramsFor(params, &p); err != nil {
@@ -116,7 +97,6 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 		}
 		return s.backend.Send(ctx, p)
 
-	// ---------------------------------------------------------------- §1.4
 	case "approval.list":
 		var p ListTicketsParams
 		if err := paramsFor(params, &p); err != nil {
@@ -139,7 +119,6 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 		}
 		return s.backend.GetGrants(ctx, p)
 
-	// ---------------------------------------------------------------- §1.5
 	case "fs_cat":
 		var p CatParams
 		if err := paramsFor(params, &p); err != nil {
@@ -153,7 +132,6 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 		}
 		return s.backend.SedRange(ctx, p)
 
-	// ---------------------------------------------------------------- §1.6
 	case "meta.workspaces.list", "meta.presets.list", "meta.endpoints.list", "meta.app_connectors.list":
 		return s.backend.MetaList(ctx, MetaListParams{Entity: entityOf(method)})
 	case "meta.workspaces.create", "meta.presets.upsert", "meta.endpoints.upsert", "meta.app_connectors.upsert":
@@ -217,10 +195,6 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 	return nil, errorf(ErrUnknownMethod, "method", method)
 }
 
-// decodeMetaBody captures the raw upsert body: §1.6 pins the DDL columns, not a
-// wire type, so the gateway forwards the object unchanged and the store is the
-// only validator. Both meta DTOs carry the same Body field, so one helper serves
-// both call sites.
 func decodeMetaBody(params json.RawMessage, body *json.RawMessage) *Error {
 	var raw json.RawMessage
 	if err := json.Unmarshal(params, &raw); err != nil {
@@ -233,7 +207,6 @@ func decodeMetaBody(params json.RawMessage, body *json.RawMessage) *Error {
 	return nil
 }
 
-// entityOf maps a meta method to the DDL table stem it operates on.
 func entityOf(method string) string {
 	if i := len("meta."); len(method) > i {
 		trimmed := method[i:]
@@ -244,7 +217,6 @@ func entityOf(method string) string {
 	return ""
 }
 
-// indexByte is strings.IndexByte without the import churn in this file.
 func indexByte(s string, b byte) int {
 	for i := 0; i < len(s); i++ {
 		if s[i] == b {
@@ -253,7 +225,3 @@ func indexByte(s string, b byte) int {
 	}
 	return -1
 }
-
-// errNotImplemented is the NullBackend's refusal: the method is in the table but
-// no store is wired yet. It maps to the contract's unknown-class error.
-var errNotImplemented = errors.New("backend method not implemented")

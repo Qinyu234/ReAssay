@@ -7,46 +7,32 @@ import (
 	"unicode/utf8"
 )
 
-// ---------------------------------------------------------------------------
-// Component rule ordering and option behaviour
-// ---------------------------------------------------------------------------
-//
-// The corpus test (invariant_test.go) owns the hazard table. This file owns the
-// rules that are easier to state as focused cases: option overrides, rule
-// ordering, error plumbing, and the collision helpers.
-
 func TestComponentRuleOrdering(t *testing.T) {
-	// The reported kind depends on which rule fires first, and callers branch on
-	// the kind. These cases pin that ordering explicitly.
+
 	cases := []struct {
 		name string
 		in   string
 		want ErrKind
 	}{
-		// shape beats everything: empty/length/dot/separator/trailing
+
 		{"empty first", "", KindEmpty},
-		// separator is a shape rule and beats the dot rule, because "a/b" is not
-		// a bare component at all
+
 		{"separator before dot", "./a", KindSeparator},
-		// separator before colon, because a separator is never a filename char
+
 		{"separator before colon", "a/b:c", KindSeparator},
-		// reserved before colon, so "CON:stream" reads as a device
+
 		{"reserved before colon", "CON:x", KindReservedName},
-		// reserved is checked before colon, so "CON:stream" reads as a device
+
 		{"reserved before colon", "CON:x", KindReservedName},
-		// reserved and 8.3 alias shapes are mutually exclusive on one name: the
-		// reserved rule strips at the first '.' or ':', while an alias needs a
-		// dot-free stem and a pure-digit tail. "CON~1" therefore reports the
-		// alias shape, because its base "CON~1" is not a device name.
+
 		{"alias wins when base is not a device", "CON~1", KindShortName},
-		// trailing dot before reserved, because NTFS aliases the name first
+
 		{"trailing before reserved", "NUL.", KindTrailingDotSpace},
-		// colon before short name and runes
+
 		{"colon before runes", "a\x01b:c", KindColon},
-		// short name before runes: the control byte sits in the extension, which
-		// the alias rule allows (1..3 characters, no dot)
+
 		{"short name before runes", "ABC~1.\x01", KindShortName},
-		// runes before blocked names
+
 		{"runes before blocked", ".git\x01", KindInvalidRune},
 	}
 	for _, tc := range cases {
@@ -59,27 +45,26 @@ func TestComponentRuleOrdering(t *testing.T) {
 }
 
 func TestEmojiRefused(t *testing.T) {
-	// Emoji are printable symbols; the default policy admits letters, digits,
-	// marks and punctuation only, so this must be refused.
+
 	if err := ValidateComponent("🎉.txt"); !IsKind(err, KindInvalidRune) {
 		t.Fatalf("emoji = %v, want KindInvalidRune", err)
 	}
-	// The opt-out admits them, because it only requires printability.
+
 	if err := ValidateComponentOpts("🎉.txt", Options{AllowNonASCII: true}); err != nil {
 		t.Fatalf("emoji with AllowNonASCII = %v, want accepted", err)
 	}
 }
 
 func TestOptionsBlockedNamesOverride(t *testing.T) {
-	// An empty non-nil slice disables the deny list.
+
 	if err := ValidateComponentOpts(".git", Options{BlockedNames: []string{}}); err != nil {
 		t.Fatalf(".git with an empty deny list = %v, want accepted", err)
 	}
-	// A nil slice keeps the default.
+
 	if err := ValidateComponentOpts(".git", Options{BlockedNames: nil}); err == nil {
 		t.Fatal(".git with the default deny list must be refused")
 	}
-	// A custom list replaces rather than extends the default.
+
 	opts := Options{BlockedNames: []string{"secrets"}}
 	if err := ValidateComponentOpts("secrets", opts); !IsKind(err, KindBlockedName) {
 		t.Fatalf("custom blocked name = %v, want KindBlockedName", err)
@@ -93,7 +78,7 @@ func TestOptionsAllowReserved(t *testing.T) {
 	if err := ValidateComponentOpts("CON", Options{AllowReserved: true}); err != nil {
 		t.Fatalf("CON with AllowReserved = %v, want accepted", err)
 	}
-	// Other rules still apply.
+
 	if err := ValidateComponentOpts("CON.", Options{AllowReserved: true}); !IsKind(err, KindTrailingDotSpace) {
 		t.Fatalf("CON. with AllowReserved = %v, want KindTrailingDotSpace", err)
 	}
@@ -106,8 +91,7 @@ func TestOptionsAllowShortNames(t *testing.T) {
 }
 
 func TestOptionsAllowNonASCIIStillRefusesControl(t *testing.T) {
-	// The opt-out must not become a hole: control, space and format runes stay
-	// refused under the wide policy.
+
 	cases := map[string]string{
 		"control":          "a\x01b",
 		"zero width space": "a\u200Bb",
@@ -125,7 +109,7 @@ func TestOptionsAllowNonASCIIStillRefusesControl(t *testing.T) {
 }
 
 func TestLongNamesBoundary(t *testing.T) {
-	// 255 bytes is the NTFS component limit and must pass; 256 must fail.
+
 	ok := strings.Repeat("a", MaxComponentLen)
 	if err := ValidateComponent(ok); err != nil {
 		t.Fatalf("255-byte component = %v, want accepted", err)
@@ -133,15 +117,11 @@ func TestLongNamesBoundary(t *testing.T) {
 	if err := ValidateComponent(ok + "a"); !IsKind(err, KindTooLong) {
 		t.Fatalf("256-byte component = %v, want KindTooLong", err)
 	}
-	// The limit is overridable.
+
 	if err := ValidateComponentOpts(ok+"a", Options{MaxComponent: 300}); err != nil {
 		t.Fatalf("with a raised limit = %v, want accepted", err)
 	}
-	// The override is also a hard boundary, not "at least": a name of exactly the
-	// override length passes and one byte more fails. Without this pair, a mutant
-	// that changed > to >= in the length check would still be killed only by the
-	// default-limit case, and a mutant that changed the *comparison direction* of
-	// the override path would survive.
+
 	override := 10
 	exact := strings.Repeat("a", override)
 	if err := ValidateComponentOpts(exact, Options{MaxComponent: override}); err != nil {
@@ -154,7 +134,7 @@ func TestLongNamesBoundary(t *testing.T) {
 
 func TestValidateRelativePathLength(t *testing.T) {
 	part := strings.Repeat("a", 60)
-	long := strings.Join([]string{part, part, part, part, part}, "/") // 304 bytes
+	long := strings.Join([]string{part, part, part, part, part}, "/")
 	if err := ValidateRelative(long); !IsKind(err, KindTooLong) {
 		t.Fatalf("long path = %v, want KindTooLong", err)
 	}
@@ -164,8 +144,7 @@ func TestValidateRelativePathLength(t *testing.T) {
 }
 
 func TestValidateRelativeBackslashNormalised(t *testing.T) {
-	// A Windows-style relative path is judged element by element, so traversal
-	// hidden behind backslashes is still caught.
+
 	if err := ValidateRelative(`a\b\c`); err != nil {
 		t.Fatalf(`ValidateRelative("a\b\c") = %v, want accepted`, err)
 	}
@@ -173,10 +152,6 @@ func TestValidateRelativeBackslashNormalised(t *testing.T) {
 		t.Fatalf("backslash traversal = %v, want KindDot", err)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// IsShortName
-// ---------------------------------------------------------------------------
 
 func TestIsShortName(t *testing.T) {
 	short := []string{"A~1", "ABCDEF~1", "ABC~12", "ABCDEF~1.TXT", "ABC~1.a", "ABC~1.abc"}
@@ -186,18 +161,18 @@ func TestIsShortName(t *testing.T) {
 		}
 	}
 	long := []string{
-		"ABCDEFG~1",     // 7-character stem
-		"~1",            // empty stem
-		"A.B~1",         // dot in stem
-		"A~",            // no digits
-		"A~A",           // non-digit
-		"A~0",           // zero is not a generated alias
-		"A~1.TXTX",      // extension too long
-		"A~1.T.X",       // two dots
-		"A~1x",          // digits then non-digit
-		"plain.txt",     // no tilde
-		"",              // empty
-		"TOOLONGSTEM~1", // 12-character stem
+		"ABCDEFG~1",
+		"~1",
+		"A.B~1",
+		"A~",
+		"A~A",
+		"A~0",
+		"A~1.TXTX",
+		"A~1.T.X",
+		"A~1x",
+		"plain.txt",
+		"",
+		"TOOLONGSTEM~1",
 	}
 	for _, s := range long {
 		if IsShortName(s) {
@@ -206,11 +181,6 @@ func TestIsShortName(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Collision helpers
-// ---------------------------------------------------------------------------
-
-// equalFold is the fold used throughout the tests.
 func equalFold(s string) string { return strings.ToLower(s) }
 
 func TestCheckSiblingsClean(t *testing.T) {
@@ -232,7 +202,7 @@ func TestCheckSiblingsCaseCollision(t *testing.T) {
 	if !IsKind(err, KindCaseCollision) {
 		t.Fatalf("kind = %v, want KindCaseCollision", err)
 	}
-	// The reported name must be the lexicographically smallest of the group.
+
 	if e, _ := asError(err); e.Path != "README.md" {
 		t.Fatalf("reported name = %q, want README.md (smallest)", e.Path)
 	}
@@ -249,7 +219,7 @@ func TestCheckSiblingsExactDuplicate(t *testing.T) {
 }
 
 func TestCheckSiblingsEmptyAndSingle(t *testing.T) {
-	// Total functions: an empty listing and a one-element listing are clean.
+
 	for _, listing := range [][]Sibling{nil, {}, {{Name: "a", Key: "a"}}} {
 		if err := CheckSiblings(listing); err != nil {
 			t.Fatalf("CheckSiblings(%v) = %v, want nil", listing, err)
@@ -257,11 +227,6 @@ func TestCheckSiblingsEmptyAndSingle(t *testing.T) {
 	}
 }
 
-// TestCheckSiblingsNilByteInKey is the regression test for a panic fuzzing found:
-// a directory entry whose *key* contains a NUL byte. The old implementation
-// packed (key, smallest-name) into one NUL-separated string and split it back
-// apart, so a NUL inside the key produced an empty key and allEqual indexed an
-// empty slice.
 func TestCheckSiblingsNilByteInKey(t *testing.T) {
 	cases := [][]Sibling{
 		{{Name: "a", Key: "a\x00b"}, {Name: "c", Key: "a\x00b"}},
@@ -298,8 +263,7 @@ func TestCheckSiblingsIsOrderIndependent(t *testing.T) {
 }
 
 func TestCheckSiblingsReportsFirstGroupByKey(t *testing.T) {
-	// Two independent colliding groups; the reported one must be the group whose
-	// folded key sorts first, regardless of input order.
+
 	listing := []Sibling{
 		{Name: "z", Key: "z"},
 		{Name: "Z", Key: "z"},
@@ -316,15 +280,8 @@ func TestCheckSiblingsReportsFirstGroupByKey(t *testing.T) {
 	}
 }
 
-// TestCheckSiblingsTieBreakIsNotReversed pins the *direction* of the group
-// ordering, which the "a before z" case above cannot distinguish from its
-// reverse: both orderings report group "a" only because "a" < "z" happens to be
-// the expected answer either way. Flipping the comparator in the sort would still
-// pass that test, so the tie-break is pinned here with a group whose key sorts
-// LAST, where a reversed comparator reports it and a correct one does not.
 func TestCheckSiblingsTieBreakIsNotReversed(t *testing.T) {
-	// Insertion order deliberately puts the later key first, so neither map
-	// iteration order nor input order can supply the right answer by accident.
+
 	listing := []Sibling{
 		{Name: "z1", Key: "z"},
 		{Name: "z2", Key: "z"},
@@ -357,7 +314,7 @@ func TestCheckNoCollision(t *testing.T) {
 	if err := CheckNoCollision("Readme.md", existing, equalFold); !IsKind(err, KindDuplicateName) {
 		t.Fatalf("exact duplicate = %v, want KindDuplicateName", err)
 	}
-	// A nil fold means exact match only, against a raw (unfolded) listing.
+
 	raw := []Sibling{{Name: "Readme.md", Key: "Readme.md"}}
 	if err := CheckNoCollision("readme.md", raw, nil); err != nil {
 		t.Fatalf("case variant with nil fold = %v, want accepted (exact match only)", err)
@@ -365,15 +322,12 @@ func TestCheckNoCollision(t *testing.T) {
 	if err := CheckNoCollision("Readme.md", raw, nil); !IsKind(err, KindDuplicateName) {
 		t.Fatalf("exact duplicate with nil fold = %v, want KindDuplicateName", err)
 	}
-	// The candidate is validated first, so a hazardous name is rejected even
-	// when the directory is empty.
+
 	if err := CheckNoCollision("CON", nil, equalFold); !IsKind(err, KindReservedName) {
 		t.Fatalf("reserved candidate = %v, want KindReservedName", err)
 	}
 }
 
-// TestCheckNoCollisionFoldsBothSides pins the hardening: an unfolded
-// Sibling.Key must not defeat the check when a fold is supplied.
 func TestCheckNoCollisionFoldsBothSides(t *testing.T) {
 	unfolded := []Sibling{{Name: "Readme.md", Key: "Readme.md"}}
 	if err := CheckNoCollision("readme.md", unfolded, equalFold); !IsKind(err, KindCaseCollision) {
@@ -381,13 +335,8 @@ func TestCheckNoCollisionFoldsBothSides(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Error plumbing
-// ---------------------------------------------------------------------------
-
 func TestErrorKindString(t *testing.T) {
-	// Every kind must render a distinct non-"unknown" string; a mutation that
-	// collapsed two cases would otherwise pass unnoticed.
+
 	seen := make(map[string]ErrKind)
 	for k := KindEmpty; k <= KindDuplicateName; k++ {
 		s := k.String()
@@ -431,21 +380,15 @@ func TestIsKindOnForeignError(t *testing.T) {
 	if _, ok := asError(errors.New("nope")); ok {
 		t.Fatal("asError on a non-*Error must report false")
 	}
-	// A wrapped *Error is still recognised.
+
 	wrapped := errors.Join(errors.New("context"), newError(KindEmpty, "", "x"))
 	if !IsKind(wrapped, KindEmpty) {
 		t.Fatal("IsKind must see through wrapping")
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Containment helper self-test
-// ---------------------------------------------------------------------------
-
 func TestCheckContainmentDetectsEscapes(t *testing.T) {
-	// The invariant function itself must be correct, or every test that relies on
-	// it is vacuous. These are inputs the validator refuses; CheckContainment must
-	// independently flag them as escapes.
+
 	escapes := []string{
 		"../x",
 		"..",
@@ -458,15 +401,14 @@ func TestCheckContainmentDetectsEscapes(t *testing.T) {
 			t.Fatalf("CheckContainment(%q) = inside, want escape", p)
 		}
 	}
-	// And it must not false-positive on benign paths.
+
 	safe := []string{"a", "a/b", "a/b/c.txt", "名前/ファイル.txt"}
 	for _, p := range safe {
 		if v := CheckContainment(p); !v.Inside {
 			t.Fatalf("CheckContainment(%q) = escape, want inside", p)
 		}
 	}
-	// The boundary case: a sibling directory with the root as a string prefix
-	// must not be considered inside.
+
 	v := CheckContainment("../workspace-evil/x")
 	if v.Inside {
 		t.Fatalf("prefix-sibling %q wrongly considered contained", v.Joined)
@@ -489,9 +431,7 @@ func TestSanitizeName(t *testing.T) {
 }
 
 func TestCorpusInputsAreValidUTF8WhereClaimed(t *testing.T) {
-	// Every accepted corpus row must be valid UTF-8: the rune policy iterates
-	// runes, and an accepted invalid sequence would mean the decoder silently
-	// substituted U+FFFD, changing the string handed to the OS.
+
 	for _, tc := range allCorpusCases() {
 		if tc.Want != nil {
 			continue

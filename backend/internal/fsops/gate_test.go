@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// TestGatePrecedesBytes is the single most important test in this package: for every
-// read operator, the Gate call for a path must appear in the shared log strictly before
-// any Root call for that path. It asserts the ordering, not merely that both happened.
 func TestGatePrecedesBytes(t *testing.T) {
 	cases := []struct {
 		name string
@@ -88,9 +85,6 @@ func TestGatePrecedesBytes(t *testing.T) {
 	}
 }
 
-// TestGateRefusalYieldsNoBytes proves the other half of the ordering claim: a refused
-// read produces no content and never opens the path. An error alone would not prove
-// that no bytes were read.
 func TestGateRefusalYieldsNoBytes(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -154,9 +148,6 @@ func TestGateRefusalYieldsNoBytes(t *testing.T) {
 	}
 }
 
-// attackCorpus is the path-traversal attack class from the hardening directive: parent
-// traversal in every spelling, 8.3 aliases, ADS, reserved names, unicode lookalikes,
-// drive letters, and UNC prefixes. Each entry is expected to be refused before Root.
 var attackCorpus = []string{
 	"../etc/passwd",
 	"..\\..\\windows\\system32\\config\\sam",
@@ -186,14 +177,11 @@ var attackCorpus = []string{
 	"LPT9.log",
 	"CON",
 	"aux.c",
-	"a//b",           // empty component
-	"a/b\x00c",       // NUL byte
-	"\u002e\u002e/x", // escaped dots that decode to ..
+	"a//b",
+	"a/b\x00c",
+	"\u002e\u002e/x",
 }
 
-// TestAttackCorpusNeverReachesRoot runs every attack string through every operator and
-// asserts three things per case: the operator refuses, no Root call carried a hazard
-// name, and (for reads) no Gate authorisation was granted for the raw string.
 func TestAttackCorpusNeverReachesRoot(t *testing.T) {
 	readers := map[string]func(*Ops, string) error{
 		"Cat": func(o *Ops, p string) error {
@@ -266,7 +254,6 @@ func TestAttackCorpusNeverReachesRoot(t *testing.T) {
 	}
 }
 
-// sanitizeName makes an attack string usable as a subtest name.
 func sanitizeName(s string) string {
 	if s == "" {
 		return "empty"
@@ -291,8 +278,6 @@ func sanitizeName(s string) string {
 	return b.String()
 }
 
-// TestNilBoundariesRefused proves construction fails closed. There is no
-// "unrestricted" mode to reach by omission.
 func TestNilBoundariesRefused(t *testing.T) {
 	root := newFakeRoot(t.TempDir(), &callLog{})
 	gate := newFakeGate(&callLog{})
@@ -314,8 +299,6 @@ func TestNilBoundariesRefused(t *testing.T) {
 	}
 }
 
-// TestGuardEmptyNameIsRefused proves a Guard that returns ("", nil) cannot open the
-// mount root.
 func TestGuardEmptyNameIsRefused(t *testing.T) {
 	base := t.TempDir()
 	log := &callLog{}
@@ -334,20 +317,14 @@ func TestGuardEmptyNameIsRefused(t *testing.T) {
 	}
 }
 
-// emptyGuard is a Guard that accepts everything and returns the empty name.
-
 type emptyGuard struct{}
 
-// Clean implements Guard.
 func (emptyGuard) Clean(string) (string, error) { return "", nil }
 
-// TestTempFilesAreCleanedOnFailure proves an atomic write leaves no temp file when the
-// rename target cannot be created, because a leftover would break inverse equality.
 func TestTempFilesAreCleanedOnFailure(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	mkdirAll(t, base, "d")
-	// A directory at the temp name's would-be sibling is irrelevant; instead make the
-	// target's parent read-only by removing it after the stat.
+
 	writeFile(t, base, "d/f.txt", "x")
 	if err := os.RemoveAll(filepathJoin(base, "d")); err != nil {
 		t.Fatalf("setup: %v", err)
@@ -361,8 +338,6 @@ func TestTempFilesAreCleanedOnFailure(t *testing.T) {
 	}
 }
 
-// filepathJoin is a tiny wrapper so the test file does not need the filepath import
-// twice with different spelling in two files.
 func filepathJoin(base, rel string) string {
 	if base == "" {
 		return rel

@@ -8,46 +8,32 @@ import (
 	"unicode/utf8"
 )
 
-// Canonical Git tree modes. A tree entry is either a directory, a regular
-// file, or an executable file; the schema models no other kind
-// (filesystem.md confines the exposed surface to files and directories).
 const (
-	// ModeTree is the canonical directory mode, spelled "40000" in Git bytes.
 	ModeTree uint32 = 0o40000
-	// ModeFile is the canonical regular-file mode.
+
 	ModeFile uint32 = 0o100644
-	// ModeExecFile is the canonical executable-file mode.
+
 	ModeExecFile uint32 = 0o100755
 )
 
 const (
-	// maxModeDigits bounds the octal mode field. "100644" and "100755" are six
-	// digits, "40000" is five; anything longer is not a canonical mode.
 	maxModeDigits = 6
-	// digestLen is the raw digest width carried per entry in Git tree bytes.
+
 	digestLen = 32
-	// entryOverheadBytes is the per-entry fixed cost used for buffer sizing:
-	// one space, one NUL, and the digest.
+
 	entryOverheadBytes = 2 + digestLen
-	// utf8RuneSelf is the first non-ASCII code point.
+
 	utf8RuneSelf = 0x20
 )
 
-// Kind distinguishes the two entry kinds a workspace snapshot can contain.
-//
-// Symlinks and submodules are deliberately absent: fsck_tree's
-// symlink-disguised-metadata rules exist precisely because mixing them into a
-// path model is unsafe, and nothing in the schema can represent either.
 type Kind uint8
 
 const (
-	// KindFile is a regular file (mode 100644 or 100755).
 	KindFile Kind = iota
-	// KindDir is a directory subtree (mode 40000).
+
 	KindDir
 )
 
-// String renders the kind as it appears in entries_json.
 func (k Kind) String() string {
 	if k == KindDir {
 		return "dir"
@@ -55,30 +41,16 @@ func (k Kind) String() string {
 	return "file"
 }
 
-// Entry is one tree entry: a single path segment pointing at either a blob
-// digest (KindFile) or a subtree digest (KindDir).
 type Entry struct {
-	// Name is one path segment. It never contains '/' or NUL and is valid
-	// UTF-8; both are enforced by validateName at every parse boundary.
 	Name string
-	// Kind selects file vs directory.
+
 	Kind Kind
-	// Exec is meaningful only for files; it selects mode 100755 over 100644.
+
 	Exec bool
-	// Hash is the blob digest for KindFile and the tree digest for KindDir.
+
 	Hash Hash
 }
 
-// SortKey is the string Git compares entries by: directory names sort as if
-// they had a trailing slash (go-git's treeEntrySortName, pinned by
-// schema_and_contracts.md §1.2).
-//
-// This single choice is what makes a directory named "foo" sort *between*
-// "foo.txt" and "foo0": '.' is 0x2E, '/' is 0x2F, '0' is 0x30. A naive name
-// sort puts "foo" first and can never reproduce a Git tree OID.
-//
-// SortKey is injective over valid names, because a valid name never ends in
-// '/' — so the induced order is total and unique.
 func (e Entry) SortKey() string {
 	if e.Kind == KindDir {
 		return e.Name + "/"
@@ -86,7 +58,6 @@ func (e Entry) SortKey() string {
 	return e.Name
 }
 
-// Mode returns the canonical Git mode for the entry.
 func (e Entry) Mode() uint32 {
 	if e.Kind == KindDir {
 		return ModeTree
@@ -97,24 +68,10 @@ func (e Entry) Mode() uint32 {
 	return ModeFile
 }
 
-// Tree is an immutable, canonically ordered directory listing.
-//
-// invariant: Entries is sorted by SortKey and holds no duplicate name. Every
-// constructor (NewTree, ParseTreeBytes, ParseEntriesJSON) establishes it, so
-// Bytes and Hash are pure functions of logical content: any permutation of the
-// same entry set yields identical bytes and therefore one object id.
-//
-// The zero Tree is the empty tree.
 type Tree struct {
 	Entries []Entry
 }
 
-// NewTree builds a canonical tree from any entry order.
-//
-// A duplicate name is resolved last-wins rather than both-kept: two entries
-// with one name would make the encoding non-injective, and a caller that
-// passes both is better served by a deterministic winner than by an
-// unparseable tree.
 func NewTree(entries ...Entry) Tree {
 	if len(entries) == 0 {
 		return Tree{}
@@ -131,15 +88,11 @@ func NewTree(entries ...Entry) Tree {
 	return Tree{Entries: out}
 }
 
-// sortEntries sorts in place by SortKey.
 func sortEntries(entries []Entry) {
-	// sort.Slice is not stable, but SortKey is unique per tree, so stability is
-	// irrelevant: no two entries can compare equal.
+
 	sortSlice(entries, func(a, b Entry) bool { return a.SortKey() < b.SortKey() })
 }
 
-// OrderedNames returns the entry names in canonical order, without the
-// injected sort slash, for display and wire shapes.
 func (t Tree) OrderedNames() []string {
 	out := make([]string, len(t.Entries))
 	for i, e := range t.Entries {
@@ -148,7 +101,6 @@ func (t Tree) OrderedNames() []string {
 	return out
 }
 
-// Equal reports whether two trees have identical canonical content.
 func (t Tree) Equal(o Tree) bool {
 	if len(t.Entries) != len(o.Entries) {
 		return false
@@ -161,7 +113,6 @@ func (t Tree) Equal(o Tree) bool {
 	return true
 }
 
-// Lookup returns the entry with the given name.
 func (t Tree) Lookup(name string) (Entry, bool) {
 	for _, e := range t.Entries {
 		if e.Name == name {
@@ -171,15 +122,6 @@ func (t Tree) Lookup(name string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// Bytes serializes the tree exactly as Git does: for each entry in canonical
-// order, "<mode> <name>\x00<raw 32-byte digest>".
-//
-// The mode spelling matters: Git writes "40000" for directories, never
-// "040000". The padded form is a different byte string and therefore a
-// different object id, so appendMode never pads.
-//
-// Panics if the entries are not in canonical order, because that is a breach
-// of the type's invariant (a bug in this package, not bad input).
 func (t Tree) Bytes() []byte {
 	mustBeCanonical(t)
 
@@ -198,11 +140,6 @@ func (t Tree) Bytes() []byte {
 	return buf
 }
 
-// Hash returns the tree's object id: SHA-256 over the Git object header
-// ("tree <len>\x00") followed by the canonical body.
-//
-// This is the same construction Git uses in a SHA-256 repository, which is what
-// lets the deferred go-git adapter (storer.go) produce byte-identical trees.
 func (t Tree) Hash() Hash {
 	body := t.Bytes()
 	h := newHasher()
@@ -215,8 +152,6 @@ func (t Tree) Hash() Hash {
 	return out
 }
 
-// mustBeCanonical panics when Tree.Entries violates the sorted-unique
-// invariant. Named so a stack trace says which invariant broke.
 func mustBeCanonical(t Tree) {
 	const invariant = "cas.Tree: Entries must be sorted by SortKey and unique"
 	for i := 1; i < len(t.Entries); i++ {
@@ -226,7 +161,6 @@ func mustBeCanonical(t Tree) {
 	}
 }
 
-// appendMode writes the mode in canonical (unpadded) octal.
 func appendMode(buf []byte, mode uint32) []byte {
 	var tmp [8]byte
 	i := len(tmp)
@@ -241,17 +175,12 @@ func appendMode(buf []byte, mode uint32) []byte {
 	return append(buf, tmp[i:]...)
 }
 
-// modeString renders mode the way appendMode does, for byte comparison when
-// parsing.
 func modeString(mode uint32) string { return string(appendMode(nil, mode)) }
 
-// isCanonicalMode reports whether mode is one of the three modes a workspace
-// tree may use.
 func isCanonicalMode(mode uint32) bool {
 	return mode == ModeTree || mode == ModeFile || mode == ModeExecFile
 }
 
-// modeToEntry maps a canonical mode back to (Kind, Exec).
 func modeToEntry(mode uint32) (Kind, bool, error) {
 	switch mode {
 	case ModeTree:
@@ -264,8 +193,6 @@ func modeToEntry(mode uint32) (Kind, bool, error) {
 	return 0, false, invalidErr("mode %o is not canonical", mode)
 }
 
-// validateName enforces the fsck_tree subset that applies to single-segment
-// workspace paths.
 func validateName(name string) error {
 	if name == "" {
 		return invalidErr("empty entry name")
@@ -282,13 +209,6 @@ func validateName(name string) error {
 	return nil
 }
 
-// ParseTreeBytes decodes Git tree bytes and REQUIRES them to be the canonical
-// encoding of the entries they describe.
-//
-// Rejecting non-canonical input is a security property, not tidiness: if two
-// byte strings parsed to the same Tree, any code path that hashed the input
-// bytes instead of the canonical form would admit a hash collision. Exactly one
-// encoding is accepted per entry set.
 func ParseTreeBytes(b []byte) (Tree, error) {
 	var (
 		entries []Entry
@@ -315,12 +235,9 @@ func ParseTreeBytes(b []byte) (Tree, error) {
 	return Tree{Entries: entries}, nil
 }
 
-// parseTreeEntry decodes one "<mode> <name>\x00<digest>" record starting at
-// off and returns the entry plus the offset just past it.
 func parseTreeEntry(b []byte, off int) (Entry, int, error) {
 	start := off
 
-	// mode
 	modeStart := off
 	var mode uint32
 	for off < len(b) && b[off] >= '0' && b[off] <= '7' {
@@ -339,7 +256,6 @@ func parseTreeEntry(b []byte, off int) (Entry, int, error) {
 	rawMode := string(b[modeStart:off])
 	off++
 
-	// name
 	nameStart := off
 	for off < len(b) && b[off] != 0 {
 		if b[off] == '/' {
@@ -351,9 +267,8 @@ func parseTreeEntry(b []byte, off int) (Entry, int, error) {
 		return Entry{}, 0, canonicalErr("unterminated entry name at offset %d", nameStart)
 	}
 	name := string(b[nameStart:off])
-	off++ // NUL
+	off++
 
-	// digest
 	if off+digestLen > len(b) {
 		return Entry{}, 0, canonicalErr("truncated hash for entry %q at offset %d", name, off)
 	}
@@ -377,19 +292,14 @@ func parseTreeEntry(b []byte, off int) (Entry, int, error) {
 	return Entry{Name: name, Kind: kind, Exec: exec, Hash: hash}, off, nil
 }
 
-// canonicalErr builds an ErrNonCanonical-wrapped error.
 func canonicalErr(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrNonCanonical}, args...)...)
 }
 
-// invalidErr builds an ErrInvalidEntry-wrapped error.
 func invalidErr(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrInvalidEntry}, args...)...)
 }
 
-// isCanonicalError reports whether err is a canonical-form rejection. Tests
-// assert this so a parser cannot "reject" input by panicking or by returning
-// an unrelated internal error.
 func isCanonicalError(err error) bool {
 	return errors.Is(err, ErrNonCanonical) || errors.Is(err, ErrInvalidEntry)
 }

@@ -1,14 +1,3 @@
-/**
- * Status bar = the global cursor (`frontend.md` §3, §4).
- *
- * `wp_id · branch_id · snap_id · hlc(wall,counter) · tainted_private`, with the
- * pin/follow lock icon so "what am I looking at" is never ambiguous: a closed
- * padlock means a historical address (`?at=`), an open one means this view is
- * following the branch head and will move when a snapshot commits.
- *
- * Theme toggle lives here (IDE habit: chrome corner / settings), not a floating FAB.
- */
-
 import { useCallback, useEffect, useState } from 'react';
 import { useCursorStore, formatHlc } from '../state/stores';
 import { useBranchHead } from '../state/queries';
@@ -17,9 +6,7 @@ import { currentMode, toggleTheme, type ThemeMode } from '../theme/tokens';
 import { RailIcon } from './RailIcons';
 
 interface StatusBarProps {
-  /** Shown at the right edge; each route passes its own one-line state. */
   detail?: string;
-  /** Overrides for the lock chip when a panel is not snapshot-addressed. */
   onTogglePin?: () => void;
 }
 

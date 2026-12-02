@@ -10,7 +10,6 @@ import (
 	"github.com/reassay/reassay/internal/store"
 )
 
-// metaCreateWorkspaceBody is the DDL column set for meta.workspaces.create.
 type metaCreateWorkspaceBody struct {
 	WpID              string `json:"wp_id"`
 	Name              string `json:"name"`
@@ -20,7 +19,6 @@ type metaCreateWorkspaceBody struct {
 	IsPrivate         *int   `json:"is_private"`
 }
 
-// metaAddRootBody is the DDL column set for meta.roots.add.
 type metaAddRootBody struct {
 	WpID      string `json:"wp_id"`
 	MountPath string `json:"mount_path"`
@@ -28,7 +26,6 @@ type metaAddRootBody struct {
 	MountMode string `json:"mount_mode"`
 }
 
-// MetaUpsert implements meta.workspaces.create and meta.*.upsert for presets, endpoints, app_connectors.
 func (b *storeBackend) MetaUpsert(ctx context.Context, p gateway.MetaUpsertParams) (json.RawMessage, error) {
 	switch p.Entity {
 	case "workspaces":
@@ -136,7 +133,6 @@ func (b *storeBackend) metaUpsertAppConnector(ctx context.Context, p gateway.Met
 	return mustMetaOK(body.AppID), nil
 }
 
-// MetaList implements meta.*.list for workspaces, presets, endpoints, app_connectors.
 func (b *storeBackend) MetaList(ctx context.Context, p gateway.MetaListParams) (json.RawMessage, error) {
 	switch p.Entity {
 	case "workspaces":
@@ -246,7 +242,6 @@ func (b *storeBackend) metaListAppConnectors(ctx context.Context) (json.RawMessa
 	return raw, nil
 }
 
-// MetaAddRoot implements meta.roots.add via store.AddWorkspaceRoot.
 func (b *storeBackend) MetaAddRoot(ctx context.Context, p gateway.MetaRootParams) (json.RawMessage, error) {
 	body, err := decodeMetaAddRoot(p.Body)
 	if err != nil {
@@ -264,13 +259,11 @@ func (b *storeBackend) MetaAddRoot(ctx context.Context, p gateway.MetaRootParams
 	return mustMetaOK(body.WpID), nil
 }
 
-// metaRemoveRootBody is the DDL key for meta.roots.remove.
 type metaRemoveRootBody struct {
 	WpID      string `json:"wp_id"`
 	MountPath string `json:"mount_path"`
 }
 
-// MetaRemoveRoot implements meta.roots.remove via store.RemoveWorkspaceRoot.
 func (b *storeBackend) MetaRemoveRoot(ctx context.Context, p gateway.MetaRootParams) (json.RawMessage, error) {
 	body, err := decodeMetaRemoveRoot(p.Body)
 	if err != nil {

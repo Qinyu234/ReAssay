@@ -6,26 +6,6 @@ import (
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// Fuzz (a1): Merkle canonical serialization
-//
-// INVARIANTS
-//  1. Permutation invariance: any ordering of the same entry set serializes to
-//     identical bytes and therefore one tree_sha256. (Uniqueness of the
-//     canonical form.)
-//  2. Reference agreement: the order NewTree produces equals the order produced
-//     by an independent implementation of Git's tree-entry sort rule written in
-//     this file. This is the differential reference — it shares no code with
-//     the implementation, so a bug cannot hide in both.
-//  3. Round trip: parse(serialize(x)) == x, byte for byte.
-//  4. No second encoding: every non-canonical permutation of the same entries
-//     is REJECTED by the parser. Two accepted encodings of one tree would be a
-//     hash-ambiguity bug.
-// ---------------------------------------------------------------------------
-
-// fuzzNameAlphabet is deliberately hostile: names that stress the injected
-// sort slash ("foo", "foo.txt", "foo0"), case boundaries, dots, and multi-byte
-// UTF-8. Every name is a single path segment (no '/').
 var fuzzNameAlphabet = []string{
 	"foo", "foo.txt", "foo0", "foo-", "foo.", "foo,", "foo_", "foobar",
 	"Foo", "FOO", "f", "a", "z", "A", "Z", "0", ".a", "..a", "...",
@@ -33,8 +13,6 @@ var fuzzNameAlphabet = []string{
 	"_", "-", "~", "a\x7f", "  ",
 }
 
-// referenceSortKey is an independent implementation of the sort rule, written
-// from schema_and_contracts.md §1.2's prose.
 func referenceSortKey(name string, kind Kind) string {
 	if kind == KindDir {
 		return name + "/"
@@ -42,7 +20,6 @@ func referenceSortKey(name string, kind Kind) string {
 	return name
 }
 
-// referenceSort applies the reference key with a plain comparison sort.
 func referenceSort(entries []Entry) []Entry {
 	out := append([]Entry(nil), entries...)
 	sort.SliceStable(out, func(i, j int) bool {
@@ -51,7 +28,6 @@ func referenceSort(entries []Entry) []Entry {
 	return out
 }
 
-// fuzzDigest derives a non-zero digest from a seed byte and an iteration index.
 func fuzzDigest(seed byte, i int) Hash {
 	h := HashOf([]byte{seed, byte(i), byte(i >> 8), byte(i >> 16)})
 	if h.IsZero() {
@@ -60,18 +36,11 @@ func fuzzDigest(seed byte, i int) Hash {
 	return h
 }
 
-// entriesFromPayload decodes a single fuzz byte slice into a bounded, distinct
-// entry set.
-//
-// The encoding is deliberately trivial (a length-prefixed walk) because the
-// property under test is ordering and canonicalisation, not decoding: the goal
-// is broad, hostile *entry sets*, not a second parser to debug.
 func entriesFromPayload(raw []byte) []Entry {
 	const (
 		maxEntries   = 64
 		maxNameBytes = 16
-		// headerBytes covers the per-entry control bytes: kind, exec, name
-		// length and digest seed.
+
 		headerBytes = 4
 	)
 	var (
@@ -90,8 +59,7 @@ func entriesFromPayload(raw []byte) []Entry {
 		if nameLen == 0 {
 			continue
 		}
-		// Names are drawn from the hostile alphabet so the decoder produces
-		// exactly the sort-boundary cases we care about, indexed by input.
+
 		base := fuzzNameAlphabet[int(raw[pos])%len(fuzzNameAlphabet)]
 		name := base
 		if nameLen > 1 {
@@ -123,8 +91,6 @@ func entriesFromPayload(raw []byte) []Entry {
 	return out
 }
 
-// fmtSlice keeps only printable ASCII from a fuzz-derived suffix so generated
-// names stay valid UTF-8 and free of '/' and NUL.
 func fmtSlice(b []byte) []byte {
 	out := make([]byte, 0, len(b))
 	for _, c := range b {
@@ -135,7 +101,6 @@ func fmtSlice(b []byte) []byte {
 	return out
 }
 
-// FuzzCanonicalTreeSerialization is fuzz target (a1).
 func FuzzCanonicalTreeSerialization(f *testing.F) {
 	f.Add([]byte{0, 1, 0, 0, 1, 2, 3})
 	f.Add([]byte{1, 2, 1, 1, 2, 3, 4, 5, 0, 3, 0, 6})
@@ -150,7 +115,6 @@ func FuzzCanonicalTreeSerialization(f *testing.F) {
 
 		tree := NewTree(entries...)
 
-		// (2) differential: implementation order == reference order.
 		want := referenceSort(entries)
 		if len(want) != len(tree.Entries) {
 			t.Fatalf("entry count %d != reference %d", len(tree.Entries), len(want))
@@ -165,7 +129,6 @@ func FuzzCanonicalTreeSerialization(f *testing.F) {
 		base := tree.Bytes()
 		baseHash := tree.Hash()
 
-		// (1) permutation invariance, over several rotations.
 		for rot := 1; rot < len(entries); rot++ {
 			permuted := make([]Entry, 0, len(entries))
 			permuted = append(permuted, entries[rot:]...)
@@ -179,7 +142,6 @@ func FuzzCanonicalTreeSerialization(f *testing.F) {
 			}
 		}
 
-		// (3) round trip.
 		back, err := ParseTreeBytes(base)
 		if err != nil {
 			t.Fatalf("ParseTreeBytes on own output: %v", err)
@@ -191,8 +153,6 @@ func FuzzCanonicalTreeSerialization(f *testing.F) {
 			t.Fatalf("round trip changed the hash")
 		}
 
-		// (4) no second encoding: reverse the canonical order and require a
-		// rejection whenever that truly is a different permutation.
 		if len(tree.Entries) > 1 {
 			raw2 := serializeUnchecked(reverseCopy(tree.Entries))
 			if !bytes.Equal(raw2, base) {
@@ -202,7 +162,6 @@ func FuzzCanonicalTreeSerialization(f *testing.F) {
 			}
 		}
 
-		// entries_json must round-trip and be stable under permutation too.
 		js, err := tree.EntriesJSON()
 		if err != nil {
 			t.Fatalf("EntriesJSON: %v", err)
@@ -224,8 +183,6 @@ func FuzzCanonicalTreeSerialization(f *testing.F) {
 	})
 }
 
-// serializeUnchecked renders entries in the given order, bypassing the
-// canonical constructor, so the test can produce deliberately unsorted bytes.
 func serializeUnchecked(entries []Entry) []byte {
 	var buf []byte
 	for _, e := range entries {
@@ -246,23 +203,13 @@ func reverseCopy(in []Entry) []Entry {
 	return out
 }
 
-// ---------------------------------------------------------------------------
-// Fuzz (a2): the parser must never accept non-canonical bytes
-//
-// This target feeds arbitrary bytes and asserts the *only* accepted inputs are
-// exactly what the encoder produces. It is the counterpart to (a1): (a1)
-// proves the encoder is unique, (a2) proves the decoder does not admit a
-// second form.
-// ---------------------------------------------------------------------------
-
-// FuzzParseTreeBytesStrictness is the decoder half of target (a1).
 func FuzzParseTreeBytesStrictness(f *testing.F) {
 	seedTree := NewTree(
 		Entry{Name: "foo", Kind: KindDir, Hash: HashOf([]byte("d"))},
 		Entry{Name: "foo.txt", Kind: KindFile, Hash: HashOf([]byte("f"))},
 	)
 	f.Add(seedTree.Bytes())
-	f.Add(serializeUnchecked(reverseCopy(seedTree.Entries))) // unsorted
+	f.Add(serializeUnchecked(reverseCopy(seedTree.Entries)))
 	f.Add([]byte{})
 	f.Add([]byte{0})
 	f.Add([]byte("100644 a\x00"))
@@ -276,11 +223,11 @@ func FuzzParseTreeBytesStrictness(f *testing.F) {
 			}
 			return
 		}
-		// Accepted: it MUST be exactly the encoder's output.
+
 		if !bytes.Equal(tree.Bytes(), b) {
 			t.Fatalf("parser accepted bytes it would not re-emit\n in: %q\nout: %q", b, tree.Bytes())
 		}
-		// And re-parsing that output must be idempotent.
+
 		again, err := ParseTreeBytes(tree.Bytes())
 		if err != nil {
 			t.Fatalf("re-parse of accepted bytes failed: %v", err)
@@ -294,7 +241,6 @@ func FuzzParseTreeBytesStrictness(f *testing.F) {
 	})
 }
 
-// FuzzParseEntriesJSONStrictness is the JSON half of target (a1).
 func FuzzParseEntriesJSONStrictness(f *testing.F) {
 	tree := NewTree(
 		Entry{Name: "foo", Kind: KindDir, Hash: HashOf([]byte("d"))},
@@ -335,8 +281,6 @@ func FuzzParseEntriesJSONStrictness(f *testing.F) {
 	})
 }
 
-// FuzzParseHashStrictness pins that the only accepted text form is 64
-// lowercase hex characters.
 func FuzzParseHashStrictness(f *testing.F) {
 	f.Add(HashOf([]byte("a")).String())
 	f.Add("")
@@ -360,9 +304,6 @@ func FuzzParseHashStrictness(f *testing.F) {
 	})
 }
 
-// TestEntriesJSONSeedsFromAlphabet exhaustively covers the small hostile
-// alphabet at 2-3 entries, so the tricky sort vectors are proven by
-// enumeration rather than left to fuzz luck.
 func TestEntriesJSONSeedsFromAlphabet(t *testing.T) {
 	names := fuzzNameAlphabet
 	for i := 0; i < len(names); i++ {

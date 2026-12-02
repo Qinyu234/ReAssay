@@ -1,33 +1,3 @@
-// Command crap computes the Change Risk Anti-Patterns score per function.
-//
-//	CRAP(m) = CC(m)^2 * (1 - coverage(m))^3 + CC(m)
-//
-// CC is cyclomatic complexity (v1, the same rule gocyclo uses) computed
-// in-process over go/ast, so this tool needs no third-party dependency and works
-// on an offline host. Coverage comes from `go test -coverprofile`, joined by
-// function body line range.
-//
-// # Why a gate, not a report
-//
-// Complex, untested code is exactly where security bugs live. The policy is
-// pinned in backend/README.md:
-//
-//	security-boundary packages   CRAP <= 8
-//	everything else              CRAP <= 30
-//
-// Any function above its threshold fails the command with exit status 1, so CI
-// cannot go green while the boundary code rots.
-//
-// # Usage
-//
-//	# one-shot: run tests, then analyse
-//	go run ./cmd/crap -root . -security-pkgs internal/securepath,internal/hlc
-//
-//	# reuse an existing profile
-//	go run ./cmd/crap -coverprofile coverage.out
-//
-//	# emit machine-readable output for a dashboard
-//	go run ./cmd/crap -json crap.json
 package main
 
 import (
@@ -95,9 +65,6 @@ func run() error {
 		return err
 	}
 
-	// -----------------------------------------------------------------------
-	// Coverage
-	// -----------------------------------------------------------------------
 	profilePath := c.coverProfile
 	if profilePath == "" {
 		if c.noRun {
@@ -117,9 +84,6 @@ func run() error {
 		return fmt.Errorf("load coverage %s: %w", abs, err)
 	}
 
-	// -----------------------------------------------------------------------
-	// Complexity
-	// -----------------------------------------------------------------------
 	var exclude *regexp.Regexp
 	if c.exclude != "" {
 		exclude, err = regexp.Compile(c.exclude)
@@ -134,9 +98,7 @@ func run() error {
 	if len(funcs) == 0 {
 		return fmt.Errorf("no functions found under %s", root)
 	}
-	// Restrict the gate to the packages this run owns. Without this, a
-	// concurrent change in an unrelated package fails a gate its author never
-	// opted into, and the report drowns the signal in someone else's scores.
+
 	if c.onlyPkgs != "" {
 		funcs = filterPackages(funcs, module, splitList(c.onlyPkgs))
 		if len(funcs) == 0 {
@@ -154,9 +116,6 @@ func run() error {
 
 	rows := BuildRows(funcs, cov, thresholdFor)
 
-	// -----------------------------------------------------------------------
-	// Report
-	// -----------------------------------------------------------------------
 	if !c.quiet {
 		printTable(rows)
 	}
@@ -169,9 +128,6 @@ func run() error {
 		fmt.Printf("\nJSON report written to %s\n", c.jsonOut)
 	}
 
-	// -----------------------------------------------------------------------
-	// Gate
-	// -----------------------------------------------------------------------
 	fmt.Printf("\n%-38s %s\n", "CRAP gate", strings.Repeat("-", 30))
 	fmt.Printf("  functions analysed : %d\n", len(rows))
 	fmt.Printf("  security threshold : %.1f\n", c.threshold)
@@ -193,8 +149,6 @@ func run() error {
 	return nil
 }
 
-// filterPackages keeps only the functions whose package matches one of the given
-// path suffixes.
 func filterPackages(funcs []Function, module string, suffixes []string) []Function {
 	out := make([]Function, 0, len(funcs))
 	for _, f := range funcs {
@@ -205,9 +159,6 @@ func filterPackages(funcs []Function, module string, suffixes []string) []Functi
 	return out
 }
 
-// packageMatches reports whether pkg equals or is a sub-package of one of the
-// suffixes, matching on path-element boundaries so "internal/hlc" does not also
-// match "internal/hlcx".
 func packageMatches(pkg, module string, suffixes []string) bool {
 	for _, suffix := range suffixes {
 		if pkg == suffix || pkg == module+"/"+suffix || strings.HasSuffix(pkg, "/"+suffix) {
@@ -217,7 +168,6 @@ func packageMatches(pkg, module string, suffixes []string) bool {
 	return false
 }
 
-// splitList trims and drops empties.
 func splitList(s string) []string {
 	if strings.TrimSpace(s) == "" {
 		return nil
@@ -232,8 +182,6 @@ func splitList(s string) []string {
 	return out
 }
 
-// runTests executes `go test -coverprofile` across the module and returns the
-// profile path.
 func runTests(root string) (string, error) {
 	out := filepath.Join(root, "coverage.out")
 	cmd := exec.Command("go", "test",
@@ -250,7 +198,6 @@ func runTests(root string) (string, error) {
 	return out, nil
 }
 
-// printTable renders the per-function report, highest CRAP first.
 func printTable(rows []Row) {
 	fmt.Printf("%-40s %-26s %3s %8s %6s %8s %s\n",
 		"FUNCTION", "LOCATION", "CC", "COVERED", "COV%", "CRAP", "")
@@ -272,8 +219,6 @@ func printTable(rows []Row) {
 	}
 }
 
-// summarise splits rows into violations and counts functions with no coverage
-// data, printing the no-coverage list because it is a hole in the gate.
 func summarise(c *config, rows []Row) (violations []Row, noCov int) {
 	for _, r := range rows {
 		if !r.HasCov {
@@ -291,7 +236,6 @@ func summarise(c *config, rows []Row) (violations []Row, noCov int) {
 	return violations, noCov
 }
 
-// truncate shortens s to n runes with an ellipsis.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -302,7 +246,6 @@ func truncate(s string, n int) string {
 	return s[:n-1] + "~"
 }
 
-// jsonReport is the machine-readable form.
 type jsonReport struct {
 	Module     string  `json:"module"`
 	Security   float64 `json:"security_threshold"`

@@ -8,11 +8,8 @@ import (
 	"testing"
 )
 
-// contractPath is the checked-in port this package is generated from. Tests run
-// with the package directory as cwd.
 const contractPath = "../../../docs/api_contract.md"
 
-// mustContract reads the contract bytes.
 func mustContract(t *testing.T) []byte {
 	t.Helper()
 	b, err := readContract()
@@ -22,14 +19,10 @@ func mustContract(t *testing.T) []byte {
 	return b
 }
 
-// readContract reads the contract bytes without a *testing.T, so the fuzz seed
-// corpus can share the same path constant.
 func readContract() ([]byte, error) {
 	return os.ReadFile(filepath.Clean(contractPath))
 }
 
-// TestGoldenMatchesContract pins the method set and the generated schemas to the
-// contract. Regenerate with: go test ./internal/manifest -run Golden -update
 func TestGoldenMatchesContract(t *testing.T) {
 	doc, err := Generate(mustContract(t))
 	if err != nil {
@@ -58,8 +51,6 @@ func TestGoldenMatchesContract(t *testing.T) {
 	}
 }
 
-// diffNames reports the symmetric difference between the two documents' method
-// sets; it is empty exactly when the sets agree.
 func diffNames(a, b Document) []string {
 	in := func(d Document) map[string]bool {
 		m := map[string]bool{}
@@ -84,10 +75,6 @@ func diffNames(a, b Document) []string {
 	return out
 }
 
-// TestMethodSetIsTheContract is the human-readable pin: an explicit list that a
-// reviewer can diff against §1 of api_contract.md. It is intentionally
-// redundant with the golden file — when the contract changes, this list and the
-// golden file must both be updated, which makes the change impossible to miss.
 func TestMethodSetIsTheContract(t *testing.T) {
 	want := []string{
 		"workspace.list_roots",
@@ -120,9 +107,6 @@ func TestMethodSetIsTheContract(t *testing.T) {
 	}
 }
 
-// TestPlanes pins the routing table: the security-relevant split between the
-// per-boot admin token and the agent's principal_token. Every entry is asserted
-// in both directions by the gateway's tests; this test pins the table itself.
 func TestPlanes(t *testing.T) {
 	agent := map[string]bool{
 		"eh.fork":              true,
@@ -152,11 +136,6 @@ func TestPlanes(t *testing.T) {
 	}
 }
 
-// TestSchemasAreClosedObjects asserts the anti-invention rule from backend.md
-// §0: no method may accept parameters the contract does not name. The eight §1.6
-// meta CRUD methods are the single documented exception — the contract declares
-// them in prose over "the DDL columns of the same names", so their schema is open
-// and carries an x-unresolved marker saying why.
 func TestSchemasAreClosedObjects(t *testing.T) {
 	proseDeclared := 0
 	for _, tool := range Tools() {
@@ -187,16 +166,12 @@ func TestSchemasAreClosedObjects(t *testing.T) {
 			}
 		}
 	}
-	// Exactly the ten §1.6 methods are prose-declared; a new one appearing means
-	// the contract grew a method whose parameters nobody can validate.
+
 	if proseDeclared != 10 {
 		t.Fatalf("prose-declared methods = %d, want 10 (§1.6)", proseDeclared)
 	}
 }
 
-// TestPaginationParamsAreDerivable asserts the two universal keyset-pagination
-// parameters survive generation wherever the contract declares them, and that
-// no method smuggles in an offset (the contract forbids offset pagination).
 func TestPaginationParamsAreDerivable(t *testing.T) {
 	paginated := []string{
 		"eh.query", "session.list", "context.read",
@@ -220,8 +195,6 @@ func TestPaginationParamsAreDerivable(t *testing.T) {
 	}
 }
 
-// TestErrorsAreCaptured asserts the per-method error sets are carried into the
-// manifest, since clients branch on them (unknown err is fatal by contract).
 func TestErrorsAreCaptured(t *testing.T) {
 	want := map[string][]string{
 		"workspace.list_roots": {"ErrUnknownWorkspace"},

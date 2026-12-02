@@ -7,15 +7,6 @@ import (
 	"testing"
 )
 
-// This file holds the mandated fuzz targets. Each encodes a SEMANTIC invariant
-// (style.md §6.2), not "does not panic": a target that only asserted no-panic would
-// pass for a parser that accepts everything.
-//
-// The anti-fake invariant for the envelope parser is the strongest: EVERY input must
-// yield either a valid Request or an Error that renders to the api_contract.md §3
-// shape. That makes "garbage in, empty success out" impossible.
-
-// FuzzParseRequest is target (a): the envelope parser over arbitrary bytes.
 func FuzzParseRequest(f *testing.F) {
 	seeds := []string{
 		`{"jsonrpc":"2.0","id":1,"method":"eh.query","params":{}}`,
@@ -48,7 +39,6 @@ func FuzzParseRequest(f *testing.F) {
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		req, err := ParseRequest(raw)
 
-		// (2) exactly one outcome.
 		if (req == nil) == (err == nil) {
 			t.Fatalf("ParseRequest returned req=%v err=%v; exactly one must be non-nil", req, err)
 		}
@@ -65,7 +55,6 @@ func FuzzParseRequest(f *testing.F) {
 			return
 		}
 
-		// (3) a successful parse is usable.
 		if req.Method == "" {
 			t.Fatal("parsed request has an empty method")
 		}
@@ -81,8 +70,6 @@ func FuzzParseRequest(f *testing.F) {
 	})
 }
 
-// trimLeftSpace drops leading ASCII whitespace, so the batch assertion does not
-// depend on importing bytes into the test file.
 func trimLeftSpace(raw []byte) []byte {
 	i := 0
 	for i < len(raw) {
@@ -96,8 +83,6 @@ func trimLeftSpace(raw []byte) []byte {
 	return raw[i:]
 }
 
-// assertEnvelopeShape is the api_contract.md §3 shape contract applied to every
-// error the parser can produce.
 func assertEnvelopeShape(t *testing.T, err *Error) {
 	t.Helper()
 	if err.Code == "" {
@@ -129,11 +114,6 @@ func assertEnvelopeShape(t *testing.T, err *Error) {
 	}
 }
 
-// FuzzHostOriginGate is target (b): the Host/Origin gate over arbitrary authorities.
-//
-// Invariant: an authority is accepted ONLY when it is byte-identical (after ASCII
-// lowercasing) to an allowlist entry. The oracle below is written independently of
-// allows(), so no clever normalisation can creep in unnoticed.
 func FuzzHostOriginGate(f *testing.F) {
 	seeds := []string{
 		"127.0.0.1:53121", "localhost:53121", "[::1]:53121", "LOCALHOST:53121",
@@ -166,7 +146,6 @@ func FuzzHostOriginGate(f *testing.F) {
 	})
 }
 
-// isExactAllowlistedAuthority is the independent oracle for FuzzHostOriginGate.
 func isExactAllowlistedAuthority(authority string) bool {
 	switch asciiLower(authority) {
 	case "127.0.0.1:53121", "localhost:53121", "[::1]:53121":
@@ -175,8 +154,6 @@ func isExactAllowlistedAuthority(authority string) bool {
 	return false
 }
 
-// asciiLower lowercases ASCII letters only, which is exactly what the Host rule
-// permits (no Unicode folding, no IDN mapping).
 func asciiLower(s string) string {
 	out := []byte(s)
 	for i := range out {
@@ -187,7 +164,6 @@ func asciiLower(s string) string {
 	return string(out)
 }
 
-// FuzzPagination is target (c): limit and cursor parsing over arbitrary values.
 func FuzzPagination(f *testing.F) {
 	valid := EncodeCursor("2026-01-01T00:00:00Z", 17, 3)
 	seeds := []struct {
@@ -238,8 +214,6 @@ func FuzzPagination(f *testing.F) {
 	})
 }
 
-// TestHandlerHostGateAgreesWithPredicate closes the gap between the pure predicate
-// and the wired handler: an allowlisted Host must not 403, a foreign one must.
 func TestHandlerHostGateAgreesWithPredicate(t *testing.T) {
 	s := testServer(t)
 	h := s.Handler()

@@ -1,12 +1,3 @@
-/**
- * App shell (`frontend.md` §3 IA + §1 dockview).
- *
- * Owns the chrome that must never unmount: the activity rail, the palette, the
- * notification bridge, and the corruption boundary. Routes render inside
- * `.app-main` and are cross-faded, so navigation never shows a blank or light
- * frame (`docs/ui_design.md` §5.2).
- */
-
 import { useEffect, useMemo, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ActivityBar } from './shell/ActivityBar';
@@ -33,7 +24,6 @@ export function App() {
 
   useNotificationBridge();
 
-  // §3: `⌘K` indexes files, sessions, branches and tree nodes.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -45,7 +35,6 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Cold start: resolve the workspace + default cursor once for the whole app.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -62,7 +51,6 @@ export function App() {
     };
   }, [gateway]);
 
-  // Bare routes land on their default view.
   useEffect(() => {
     if (location.pathname === '/' || location.pathname === '/w') {
       navigate('/w/files', { replace: true });

@@ -1,19 +1,3 @@
-/**
- * `ToolCallCard` (`frontend.md` §0, §4.2, §8.2; `docs/ui_design.md` §4).
- *
- * Information design, in priority order:
- *  1. status dot · mono tool name · **duration, right-aligned, tabular, always**
- *  2. the FULL input as a mono block with muted punctuation
- *  3. output truncated at 12 lines behind a *real* expander that says how many
- *     lines are hidden
- *  4. consecutive identical calls merge into `×N`, and expanding reveals each
- *     occurrence with its own duration
- *
- * Lifecycle comes from spans, never timers: `running` means the span has no
- * `end_time_ns`. Open-span durations read the injected clock, so a wall-clock
- * jump cannot fabricate progress.
- */
-
 import { useMemo, useState } from 'react';
 import type { SpanRow } from '../../gateway/types';
 import { useElapsedMs } from '../../state/clock';
@@ -29,9 +13,7 @@ export interface ToolOccurrence {
   seq: number;
 }
 
-/** Output lines shown before the expander appears (§4 ToolCallCard). */
 const OUTPUT_HEAD_LINES = 12;
-/** Retained tail lines for an errored call, so head+tail both survive. */
 const ERROR_TAIL_LINES = 3;
 
 export function ToolCallCard({
@@ -218,10 +200,6 @@ function deriveStatus(span: SpanRow | null, open: boolean): 'running' | 'ok' | '
   return span.status_code === 'ERROR' ? 'error' : 'ok';
 }
 
-/**
- * Merge rule (§4.2): consecutive identical calls — same `(name, args_sha256)` —
- * collapse into one card. A different call ends the run.
- */
 export function mergeOccurrences(items: ToolOccurrence[]): ToolOccurrence[][] {
   const out: ToolOccurrence[][] = [];
   for (const item of items) {

@@ -7,23 +7,20 @@ import (
 	"fmt"
 )
 
-// ErrFork reports a fork persist failure.
 var ErrFork = errors.New("store: fork")
 
-// ForkPersist is the DDL insert set for eh.fork (branches + workspace_copy_mounts).
 type ForkPersist struct {
 	WpID               string
 	BranchID           string
-	ParentBranchID     string // optional
+	ParentBranchID     string
 	CopyID             string
 	SourceSnapID       string
 	TargetMountPath    string
-	CreatedBySessionID string // optional
+	CreatedBySessionID string
 	CreatedHlcWallMs   int64
 	CreatedHlcCounter  int64
 }
 
-// MountPathTaken reports whether wp already has mount_path (admin root or copy).
 func MountPathTaken(ctx context.Context, q Querier, wpID, mountPath string) (bool, error) {
 	var n int
 	err := q.QueryRow(ctx,
@@ -37,12 +34,11 @@ func MountPathTaken(ctx context.Context, q Querier, wpID, mountPath string) (boo
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
-		return false, fmt.Errorf("%w: mount check: %v", ErrFork, err)
+		return false, fmt.Errorf("%w: mount check: %w", ErrFork, err)
 	}
 	return true, nil
 }
 
-// FindBranchForSnap returns a branch_id on wp that references snap as head or fork point.
 func FindBranchForSnap(ctx context.Context, q Querier, wpID, snapID string) (string, error) {
 	var id string
 	err := q.QueryRow(ctx,
@@ -56,12 +52,11 @@ func FindBranchForSnap(ctx context.Context, q Querier, wpID, snapID string) (str
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
 		}
-		return "", fmt.Errorf("%w: find branch: %v", ErrFork, err)
+		return "", fmt.Errorf("%w: find branch: %w", ErrFork, err)
 	}
 	return id, nil
 }
 
-// InsertForkBranchAndMount inserts the fork branch (head = source snap) and copy mount.
 func InsertForkBranchAndMount(ctx context.Context, tx Tx, f ForkPersist) error {
 	switch {
 	case f.WpID == "", f.BranchID == "", f.CopyID == "", f.SourceSnapID == "", f.TargetMountPath == "":
@@ -83,7 +78,7 @@ func InsertForkBranchAndMount(ctx context.Context, tx Tx, f ForkPersist) error {
 		 VALUES (?, ?, ?, ?, ?, 0)`,
 		f.BranchID, f.WpID, parent, f.SourceSnapID, f.SourceSnapID,
 	); err != nil {
-		return fmt.Errorf("%w: branches: %v", ErrFork, err)
+		return fmt.Errorf("%w: branches: %w", ErrFork, err)
 	}
 	var session any
 	if f.CreatedBySessionID != "" {
@@ -97,7 +92,7 @@ func InsertForkBranchAndMount(ctx context.Context, tx Tx, f ForkPersist) error {
 		f.CopyID, f.WpID, f.TargetMountPath, f.BranchID, f.SourceSnapID,
 		session, f.CreatedHlcWallMs, f.CreatedHlcCounter,
 	); err != nil {
-		return fmt.Errorf("%w: workspace_copy_mounts: %v", ErrFork, err)
+		return fmt.Errorf("%w: workspace_copy_mounts: %w", ErrFork, err)
 	}
 	return nil
 }

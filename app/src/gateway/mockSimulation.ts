@@ -1,13 +1,3 @@
-/**
- * The live simulation: the timer-driven half of the mock.
- *
- * Separated from the gateway class so the class holds only RPC handlers. Every
- * emission here obeys the notification rule — ids + HLC only, except
- * `stream.delta`, which is the single payload-bearing event (`api_contract.md`
- * §2). The clock is injected so a test can drive the whole sequence with no
- * timers at all.
- */
-
 import type { Notification, NotificationFilter } from './types';
 import type { Clock } from './fixtures/clock';
 import type { SessionBundle } from './fixtures/sessionBuild';
@@ -15,7 +5,6 @@ import { MS_PER_SECOND, NS_PER_MS } from './fixtures/clock';
 import { BRANCH_PROBE, MOUNT_FS1, WP_ID, makeNode, treeDigest } from './fixtures';
 import type { World } from './fixtures';
 
-/** One tick of the simulated narration, split so each chunk looks like a token run. */
 const NARRATION = [
   'The double fsync ',
   'is load-bearing, ',
@@ -39,18 +28,12 @@ export interface SimulationDeps {
   nextHlc: () => { wall_ms: number; counter: number };
 }
 
-/**
- * Kick off the visible half of the mock: a token stream, a span closing, and a
- * snapshot committing on the probe lane. Returns nothing; the caller owns the
- * timer disposals.
- */
 export function startSimulation(deps: SimulationDeps): void {
   emitNarration(deps);
   deps.schedule(() => closeDetachedProbe(deps), PROBE_CLOSE_MS);
   deps.schedule(() => commitProbeSnapshot(deps), SNAPSHOT_COMMIT_MS);
 }
 
-/** Token chunks, then the id-only append that tells the client to re-read. */
 function emitNarration({ emit, schedule, sessions, nextHlc }: SimulationDeps): void {
   NARRATION.forEach((delta, index) => {
     schedule(
@@ -84,7 +67,6 @@ function emitNarrationCommitted(
   });
 }
 
-/** The detached fork-lane probe finishes: `span.closed` carries ids + HLC only. */
 function closeDetachedProbe({ sessions, emit, nextHlc }: SimulationDeps): void {
   const open = sessions.spans.find(
     (span) =>
@@ -109,7 +91,6 @@ function closeDetachedProbe({ sessions, emit, nextHlc }: SimulationDeps): void {
   emit({ event: 'wait_state.changed', session_id: 's_05', wait_state: 'Ready', hlc });
 }
 
-/** A commit on the probe lane: exercises head advance without touching pins. */
 function commitProbeSnapshot({ world, emit, nextHlc }: SimulationDeps): void {
   const probe = world.branches.find((branch) => branch.branch_id === BRANCH_PROBE);
   if (!probe) return;
@@ -153,7 +134,6 @@ function commitProbeSnapshot({ world, emit, nextHlc }: SimulationDeps): void {
   });
 }
 
-/** Which listeners should receive a notification. */
 export function wants(events: Set<NotificationFilter>, event: Notification['event']): boolean {
   return events.has('*') || events.has(event);
 }

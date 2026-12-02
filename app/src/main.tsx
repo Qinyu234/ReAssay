@@ -1,14 +1,3 @@
-/**
- * Entry point.
- *
- * Boot order matters for §5.1 of the design language:
- *   1. `installTheme()` writes every token **synchronously** before React exists,
- *      so no surface can render with a fallback/light value.
- *   2. React mounts.
- *   3. `revealAfterPaint()` flips `data-booted` after two frames, fading content
- *      in *from dark* (150ms, opacity only) — never a white→dark correction.
- */
-
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';

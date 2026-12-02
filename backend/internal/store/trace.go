@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// SpanFilter selects trace_span_starts rows for trace.query.
 type SpanFilter struct {
 	SessionID string
 	BranchID  string
@@ -21,7 +20,6 @@ type SpanFilter struct {
 	Limit     int
 }
 
-// SpanStartRow is one joined start(+optional end) projection.
 type SpanStartRow struct {
 	TraceID        string
 	SpanID         string
@@ -44,7 +42,6 @@ type SpanStartRow struct {
 	AttributesJSON string
 }
 
-// SpanEventStoreRow is one trace_span_events row.
 type SpanEventStoreRow struct {
 	EventID        int64
 	SpanID         string
@@ -55,10 +52,8 @@ type SpanEventStoreRow struct {
 	AttributesJSON string
 }
 
-// ErrTraceLoad reports a trace query failure.
 var ErrTraceLoad = errors.New("store: load trace")
 
-// LoadSpanStarts returns spans ordered by (start_time_ns, span_id).
 func LoadSpanStarts(ctx context.Context, q Querier, f SpanFilter) ([]SpanStartRow, error) {
 	if f.Limit <= 0 {
 		f.Limit = 200
@@ -113,10 +108,9 @@ LIMIT ?`, clause)
 
 	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("%w: query: %v", ErrTraceLoad, err)
+		return nil, fmt.Errorf("%w: query: %w", ErrTraceLoad, err)
 	}
 	defer rows.Close()
-
 	var out []SpanStartRow
 	for rows.Next() {
 		var (
@@ -136,7 +130,7 @@ LIMIT ?`, clause)
 			&r.ContextSeq, &r.TxSeq, &inSnap, &r.TaintedPrivate, &attrs,
 			&r.EndTimeNs, &outSnap, &status,
 		); err != nil {
-			return nil, fmt.Errorf("%w: scan: %v", ErrTraceLoad, err)
+			return nil, fmt.Errorf("%w: scan: %w", ErrTraceLoad, err)
 		}
 		if parent.Valid {
 			r.ParentSpanID = parent.String
@@ -164,7 +158,7 @@ LIMIT ?`, clause)
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: iterate: %v", ErrTraceLoad, err)
+		return nil, fmt.Errorf("%w: iterate: %w", ErrTraceLoad, err)
 	}
 	if out == nil {
 		return []SpanStartRow{}, nil
@@ -172,7 +166,6 @@ LIMIT ?`, clause)
 	return out, nil
 }
 
-// LoadSpanEventsFor returns events for the given span ids.
 func LoadSpanEventsFor(ctx context.Context, q Querier, spanIDs []string) ([]SpanEventStoreRow, error) {
 	if len(spanIDs) == 0 {
 		return []SpanEventStoreRow{}, nil
@@ -190,19 +183,19 @@ WHERE span_id IN (%s)
 ORDER BY event_id ASC`, strings.Join(placeholders, ","))
 	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("%w: events: %v", ErrTraceLoad, err)
+		return nil, fmt.Errorf("%w: events: %w", ErrTraceLoad, err)
 	}
 	defer rows.Close()
 	var out []SpanEventStoreRow
 	for rows.Next() {
 		var r SpanEventStoreRow
 		if err := rows.Scan(&r.EventID, &r.SpanID, &r.Name, &r.TimeNs, &r.HlcWallMs, &r.HlcCounter, &r.AttributesJSON); err != nil {
-			return nil, fmt.Errorf("%w: event scan: %v", ErrTraceLoad, err)
+			return nil, fmt.Errorf("%w: event scan: %w", ErrTraceLoad, err)
 		}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: event iterate: %v", ErrTraceLoad, err)
+		return nil, fmt.Errorf("%w: event iterate: %w", ErrTraceLoad, err)
 	}
 	if out == nil {
 		return []SpanEventStoreRow{}, nil

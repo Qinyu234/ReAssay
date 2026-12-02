@@ -11,7 +11,6 @@ import (
 	"github.com/reassay/reassay/internal/store"
 )
 
-// ListSessions implements session.list.
 func (b *storeBackend) ListSessions(ctx context.Context, p gateway.ListSessionsParams) (gateway.ListSessionsResult, error) {
 	page, pageErr := gateway.ParsePage(p.Limit, p.Cursor)
 	if pageErr != nil {
@@ -63,7 +62,6 @@ func (b *storeBackend) ListSessions(ctx context.Context, p gateway.ListSessionsP
 	return gateway.ListSessionsResult{Items: items, NextCursor: next, HasMore: hasMore}, nil
 }
 
-// GetSession implements session.get.
 func (b *storeBackend) GetSession(ctx context.Context, p gateway.GetSessionParams) (gateway.SessionResult, error) {
 	r, err := store.GetSession(ctx, b.sql, p.SessionID)
 	if err != nil {
@@ -76,7 +74,6 @@ func (b *storeBackend) GetSession(ctx context.Context, p gateway.GetSessionParam
 	return sessionRowToResult(sessionRowToGateway(r)), nil
 }
 
-// GetGrants implements session.grant.get.
 func (b *storeBackend) GetGrants(ctx context.Context, p gateway.GetGrantsParams) (gateway.GrantsResult, error) {
 	chain, err := store.GrantChain(ctx, b.sql, p.SessionID)
 	if err != nil {
@@ -124,17 +121,7 @@ func sessionRowToGateway(r store.SessionRow) gateway.SessionRow {
 }
 
 func sessionRowToResult(s gateway.SessionRow) gateway.SessionResult {
-	return gateway.SessionResult{
-		SessionID:       s.SessionID,
-		WPID:            s.WPID,
-		BranchID:        s.BranchID,
-		ParentSessionID: s.ParentSessionID,
-		ActiveContextID: s.ActiveContextID,
-		WaitState:       s.WaitState,
-		WaitReasonJSON:  s.WaitReasonJSON,
-		TaintedPrivate:  s.TaintedPrivate,
-		ModelSpec:       s.ModelSpec,
-	}
+	return gateway.SessionResult(s)
 }
 
 func parseSeqCursor(cursor string) (int64, *gateway.Error) {

@@ -1,15 +1,6 @@
-/**
- * Keyset pagination helpers (`api_contract.md` header, pinned).
- *
- * Cursors are opaque to the client: JCS-ish JSON of the last row's key tuple,
- * base64url-encoded. Never offset-based — a page of history must stay stable
- * while new rows append behind it.
- */
-
 import { GatewayError } from './errors';
 import type { Page } from './client';
 
-/** Pinned page-size cap (`api_contract.md` header): 200, server-enforced. */
 export const MAX_PAGE_SIZE = 200;
 export const MAX_LIMIT = MAX_PAGE_SIZE;
 export const DEFAULT_LIMIT = 60;
@@ -27,7 +18,6 @@ export function clampLimit(limit: number | undefined): number {
 
 export function encodeCursor(tuple: Record<string, string | number>): string {
   const json = JSON.stringify(tuple);
-  // base64url without padding so the cursor is URL-safe in a query string.
   return btoa(unescape(encodeURIComponent(json)))
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
@@ -44,10 +34,6 @@ export function decodeCursor<T extends Record<string, string | number>>(cursor: 
   }
 }
 
-/**
- * Take one keyset page out of an already-sorted array.
- * `keyOf` must be strictly increasing over `rows`.
- */
 export function paginate<T>(
   rows: T[],
   limit: number | undefined,

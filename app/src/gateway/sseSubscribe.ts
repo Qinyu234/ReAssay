@@ -1,11 +1,3 @@
-/**
- * SSE notification pipe via `fetch` + `ReadableStream` (`frontend.md` §2; never `EventSource`).
- *
- * Wire shape from `gateway` is `{ id, name, data }`; the SPA listens for flat
- * `Notification` (`{ event, ...payload }`). Reconnect sends `last_seen: { hlc?, seq? }`
- * per `api_contract.md` §2 and keeps a stream-offset for `Last-Event-ID`.
- */
-
 import type { Hlc, Notification, NotificationFilter } from './types';
 import { getAdminToken } from '../state/adminToken';
 
@@ -97,7 +89,6 @@ export function subscribeSse(
       }
 
       if (disposed) return;
-      // Empty / failed streams back off; successful frames reset attempt above.
       if (!sawFrames) attempt += 1;
       const delay = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** Math.min(attempt, 4));
       await sleep(delay);
@@ -128,7 +119,6 @@ function parseSseBlock(block: string): (Notification & { __streamId?: number }) 
   }
   if (!dataRaw) return null;
   if (eventName === 'replay.gap') {
-    // Contract recovery is re-query; surface nothing as a Notification.
     return null;
   }
   try {

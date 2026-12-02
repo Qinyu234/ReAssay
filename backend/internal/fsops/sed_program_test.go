@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// TestSedProgramRoundTrip is the AST round-trip law: every accepted program's canonical
-// spelling re-parses to the same AST. This is the property the fuzz target generalises, and
-// having it as a table makes the specific productions readable.
 func TestSedProgramRoundTrip(t *testing.T) {
 	valid := []string{
 		"s/a/b/",
@@ -16,20 +13,20 @@ func TestSedProgramRoundTrip(t *testing.T) {
 		"1,3s/a/b/",
 		"1,3s/a/b/g",
 		"1,1s/x/y/",
-		"4,4s/a//",  // empty replacement is legal; empty find is not
-		`s/a\/b/c/`, // escaped slash
-		`s/\\/x/`,   // escaped backslash
-		`s/\n/x/`,   // escaped newline
+		"4,4s/a//",
+		`s/a\/b/c/`,
+		`s/\\/x/`,
+		`s/\n/x/`,
 		`s/\t/x/`,
 		`s/\r/x/`,
-		"s/a b/c d/", // spaces are ordinary characters
-		"s/!/?/",     // shell metacharacters are ordinary characters
+		"s/a b/c d/",
+		"s/!/?/",
 		"2,10s/a/b/g",
 		"999,1000s/a/b/",
-		"s/ü/ö/",     // UTF-8 passes through
-		"s/[a-z]/x/", // brackets are literal here, not a class
-		"s/a*/x/",    // star is literal
-		"s/^a$/x/",   // anchors are literal
+		"s/ü/ö/",
+		"s/[a-z]/x/",
+		"s/a*/x/",
+		"s/^a$/x/",
 	}
 	for _, src := range valid {
 		t.Run(src, func(t *testing.T) {
@@ -40,7 +37,7 @@ func TestSedProgramRoundTrip(t *testing.T) {
 			if got := sedProgramString(prog); got != src {
 				t.Fatalf("round-trip: %q -> %q", src, got)
 			}
-			// Parsing the canonical form again must be stable.
+
 			again, err := ParseSedProgram(sedProgramString(prog))
 			if err != nil {
 				t.Fatalf("re-parse: %v", err)
@@ -52,8 +49,6 @@ func TestSedProgramRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSedProgramRejections pins each refusal, so a lenient parser change fails here rather
-// than in a downstream "why did my file get mangled" report.
 func TestSedProgramRejections(t *testing.T) {
 	invalid := []struct {
 		src  string
@@ -98,9 +93,6 @@ func TestSedProgramRejections(t *testing.T) {
 	}
 }
 
-// TestSedRejectedProgramHasNoEffect proves the refusal happens before any Gate call, so a
-// rejected program cannot have touched the file. It compares the whole tree, so a partial
-// write or a stray temp file fails too.
 func TestSedRejectedProgramHasNoEffect(t *testing.T) {
 	bad := []string{"s//x/", "s/a/b", "1,$s/a/b/", "s/a/\\q/"}
 	for _, prog := range bad {
@@ -125,7 +117,6 @@ func TestSedRejectedProgramHasNoEffect(t *testing.T) {
 	}
 }
 
-// TestSedEffects is the effect table: exact input, exact program, exact output.
 func TestSedEffects(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -168,8 +159,6 @@ func TestSedEffects(t *testing.T) {
 	}
 }
 
-// TestSedNoChangeWritesNothing proves an unchanged file is not rewritten: no CAS put and no
-// temp file, so a no-op edit costs nothing and cannot perturb mtime.
 func TestSedNoChangeWritesNothing(t *testing.T) {
 	ops, _, _, blobs, base := newTestOps(t)
 	writeFile(t, base, "f.txt", "abc\n")
@@ -189,8 +178,6 @@ func TestSedNoChangeWritesNothing(t *testing.T) {
 	}
 }
 
-// TestSedInverseEquality applies the operator then its compensation and requires the tree to
-// be byte-identical.
 func TestSedInverseEquality(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, "f.txt", "alpha\nbeta\ngamma\n")
@@ -210,8 +197,6 @@ func TestSedInverseEquality(t *testing.T) {
 	}
 }
 
-// TestSedRefusesOversizeFile proves the whole-file cap refuses rather than truncates, since a
-// prefix edit written back would silently destroy the remainder.
 func TestSedRefusesOversizeFile(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, "big.txt", strings.Repeat("x", SedMaxFileBytes+1))

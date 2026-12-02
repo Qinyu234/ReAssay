@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// TestCatExactContent asserts the exact bytes and the exact truncation flag, including at
-// the cap boundary. A "does not error" assertion would not catch an off-by-one in the cap.
 func TestCatContentAndCap(t *testing.T) {
 	exact := strings.Repeat("a", int(CatMaxBytes))
 	over := exact + "b"
@@ -40,7 +38,7 @@ func TestCatContentAndCap(t *testing.T) {
 			if res.Truncated != tc.truncated {
 				t.Fatalf("truncated = %v, want %v", res.Truncated, tc.truncated)
 			}
-			// The returned prefix must be a prefix of the file, not a re-encoded copy.
+
 			if !strings.HasPrefix(tc.content, string(res.Content)) {
 				t.Fatal("content is not a prefix of the file")
 			}
@@ -48,7 +46,6 @@ func TestCatContentAndCap(t *testing.T) {
 	}
 }
 
-// TestCatMissingFile asserts the specific error code for a missing path.
 func TestCatMissingFile(t *testing.T) {
 	ops, _, _, _, _ := newTestOps(t)
 	_, err := ops.Cat(context.Background(), CatArgs{Path: "nope.txt"})
@@ -57,10 +54,8 @@ func TestCatMissingFile(t *testing.T) {
 	}
 }
 
-// TestSedRWindowBoundaries is the table the hardening directive asks for: arbitrary
-// (start,end) against several total line counts, with exact expectations.
 func TestSedRWindowBoundaries(t *testing.T) {
-	// threeLines has an unterminated tail; threeWithNL is the usual terminated form.
+
 	const threeLines = "alpha\nbeta\ngamma"
 	const threeWithNL = "alpha\nbeta\ngamma\n"
 	cases := []struct {
@@ -109,8 +104,6 @@ func TestSedRWindowBoundaries(t *testing.T) {
 	}
 }
 
-// TestSedRWindowRefusals asserts each invalid window is refused with its own code and
-// that no Gate call happens first, since a refused window must cost nothing.
 func TestSedRWindowRefusals(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -148,8 +141,6 @@ func TestSedRWindowRefusals(t *testing.T) {
 	}
 }
 
-// TestSedRWindowCapIsExact proves the cap admits exactly SedRMaxLines and refuses one more,
-// so an off-by-one mutant in validateWindow dies.
 func TestSedRWindowCapIsExact(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	lines := make([]string, SedRMaxLines)
@@ -171,7 +162,6 @@ func TestSedRWindowCapIsExact(t *testing.T) {
 	}
 }
 
-// TestLsExactListing asserts names, kinds, sizes and order, not merely that entries exist.
 func TestLsExactListing(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, "d/b.txt", "bb")
@@ -203,7 +193,6 @@ func TestLsExactListing(t *testing.T) {
 	}
 }
 
-// TestLsErrors asserts the two distinct failure codes: missing vs not-a-directory.
 func TestLsErrors(t *testing.T) {
 	ops, _, _, _, base := newTestOps(t)
 	writeFile(t, base, "f.txt", "x")
@@ -215,9 +204,6 @@ func TestLsErrors(t *testing.T) {
 	}
 }
 
-// TestLsTruncatesAtCap proves the listing cap is applied and reported. It drives
-// buildLsResult directly with synthetic entries because the cap logic lives there: creating
-// LsMaxEntries+1 real files would make the suite slow without testing anything more.
 func TestLsTruncatesAtCap(t *testing.T) {
 	ents := make([]os.DirEntry, LsMaxEntries+1)
 	for i := range ents {
@@ -230,16 +216,13 @@ func TestLsTruncatesAtCap(t *testing.T) {
 	if len(res.Entries) != LsMaxEntries {
 		t.Fatalf("entries = %d, want %d", len(res.Entries), LsMaxEntries)
 	}
-	// Sorting must survive truncation: the kept entries are the lexicographic first ones,
-	// not merely the first encountered.
+
 	if res.Entries[0].Name != "f0" || res.Entries[1].Name != "f1" {
 		t.Fatalf("kept entries are not the first by name: %q, %q",
 			res.Entries[0].Name, res.Entries[1].Name)
 	}
 }
 
-// TestLsDropsVanishedChild proves the Info-error branch drops the child instead of failing
-// the listing, and that the rest of the listing is unaffected.
 func TestLsDropsVanishedChild(t *testing.T) {
 	ents := []os.DirEntry{
 		stubEntry{name: "a.txt", infoErr: errors.New("vanished")},
@@ -251,7 +234,6 @@ func TestLsDropsVanishedChild(t *testing.T) {
 	}
 }
 
-// stubEntry is a DirEntry with controllable Info behaviour.
 type stubEntry struct {
 	name    string
 	size    int64
@@ -274,7 +256,6 @@ func (s stubEntry) Info() (os.FileInfo, error) {
 	return stubInfo{name: s.name, size: s.size, dir: s.dir}, nil
 }
 
-// stubInfo is the FileInfo stubEntry returns.
 type stubInfo struct {
 	name string
 	size int64

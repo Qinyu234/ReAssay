@@ -9,7 +9,6 @@ import (
 	"github.com/reassay/reassay/internal/store"
 )
 
-// devSeedConfig pins the optional boot-time meta fixture for the daily dev loop.
 type devSeedConfig struct {
 	Enabled   bool
 	WpID      string
@@ -17,14 +16,10 @@ type devSeedConfig struct {
 	HostPath  string
 }
 
-// defaultDevWpID is the workspace id created when --dev-seed is on.
 const defaultDevWpID = "dev"
 
-// defaultDevMount is the single live root mount_path for the dev fixture.
 const defaultDevMount = "dev/fs_1"
 
-// ensureDevWorkspace registers a dev workspace and live root when the wp is missing.
-// Idempotent: an existing wp_id is left unchanged.
 func ensureDevWorkspace(ctx context.Context, eng store.Engine, seed devSeedConfig) error {
 	if !seed.Enabled {
 		return nil
@@ -52,7 +47,8 @@ func ensureDevWorkspace(ctx context.Context, eng store.Engine, seed devSeedConfi
 	if err != nil {
 		return fmt.Errorf("reassayd: dev-seed: host path: %w", err)
 	}
-	if err := os.MkdirAll(hostAbs, 0o755); err != nil {
+	const hostDirPerm = 0o755
+	if err := os.MkdirAll(hostAbs, hostDirPerm); err != nil {
 		return fmt.Errorf("reassayd: dev-seed: mkdir host: %w", err)
 	}
 	if err := store.CreateWorkspace(ctx, eng, store.CreateWorkspaceParams{

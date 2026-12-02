@@ -1,16 +1,3 @@
-/**
- * `CorruptionScreen` — the hard error boundary for §5.1 coherence violations.
- *
- * Shown when a snapshot-pinned cache key returned two different bodies. This is
- * never dismissed inline and never "repaired": an append-only violation means the
- * process cannot trust any projection it holds. The screen states the invariant,
- * shows both bodies, and offers exactly one action — reload, which discards every
- * cache.
- *
- * Styled with the design tokens: full-screen `bg.base`, no illustration, no
- * gradient, `err` colour only on the invariant line.
- */
-
 import { css } from '../theme/css';
 import { useCorruptionStore } from '../state/coherence';
 

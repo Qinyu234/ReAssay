@@ -1,13 +1,3 @@
-/**
- * `⌘K` command palette (`frontend.md` §3).
- *
- * The palette indexes exactly what the spec says: files by mount path, sessions
- * by id/task, branches by id, tree nodes by `snap_id`/`hlc`. It is not a second
- * navigation surface — every row resolves to an existing route or panel action.
- * File rows are produced from a lazily-walked directory listing, so the index
- * never pulls a whole tree up front.
- */
-
 import { Command } from 'cmdk';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -18,7 +8,6 @@ import { useGateway } from '../state/gateway';
 interface PaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Mount paths to index; the shell passes the workspace roots. */
   mounts: string[];
 }
 
@@ -45,7 +34,6 @@ export function CommandPalette({ open, onOpenChange, mounts }: PaletteProps) {
     enabled: Boolean(root && snap_id),
   });
 
-  // Index one level of each mount (never the whole tree) plus the known paths.
   useEffect(() => {
     if (!open || !wp_id || !snap_id || mounts.length === 0) return;
     let cancelled = false;
@@ -60,9 +48,7 @@ export function CommandPalette({ open, onOpenChange, mounts }: PaletteProps) {
             limit: 200,
           });
           for (const item of page.items.slice(0, 120)) hits.push({ path: item.path });
-        } catch {
-          /* a mount may be unreadable at this pin; skip it */
-        }
+        } catch {}
       }
       if (!cancelled) setFileHits(hits);
     })();
@@ -137,7 +123,6 @@ export function CommandPalette({ open, onOpenChange, mounts }: PaletteProps) {
     return out;
   }, [mounts, fileHits, branches.data, sessions.data, branch_id, snap_id, navigate, pinTo]);
 
-  // Reset the query each time the palette closes.
   useEffect(() => {
     if (!open) setQuery('');
   }, [open]);
