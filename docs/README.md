@@ -1,17 +1,20 @@
-# Documentation
+# ReAssay Documentation Index
 
-The nine current concept drafts are:
+- [`../README.md`](../README.md) — Top-level overview, motivation, design thesis, architecture map, and repository entry points.
+- [`../ROADMAP.md`](../ROADMAP.md) — Phased roadmap (Phase 0 $\to$ Phase 4), open design checks, hard exit gates, and permanent non-goals.
 
-1. [`filesystem.md`](filesystem.md) — bounded Bash-like file/directory language and compilation.
-2. [`workspace.md`](workspace.md) — multi-folder, reader-first working surface and project scope.
-3. [`context.md`](context.md) — model input and response history.
-4. [`execution_history.md`](execution_history.md) — instruction records and snapshot reconstruction.
-5. [`workflow.md`](workflow.md) — resumable multi-step control; unresolved.
-6. [`experiment.md`](experiment.md) — agent evaluation.
-7. [`concurrency.md`](concurrency.md) — actual order, locks, cancellation, and tradeoffs.
-8. [`trace.md`](trace.md) — append-only event links.
-9. [`authority.md`](authority.md) — permission boundaries.
+## Nine Core Concept Documents
+1. [`filesystem.md`](filesystem.md) — Two-layer **`File` (pure `zstd` CAS ISA)** vs. **`Filesystem` (Merkle namespace ISA)** separation, purely declarative zero-scripting Linux Bash-like subset via existing parser allowlist filter, pattern-matching + declarative template extensibility, open pipeline (`|`) intermediate-value tradeoff, and step-by-step CoW lowering.
+2. [`workspace.md`](workspace.md) — Multi-folder, reader-first working surface (`meta_workspace_roots`, `.gitignore` discovery != permission, `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`), Local `Boxfile` & Windows Job Objects (honest security posture), `curl` `QuarantineInbox`, and Page 1 **Human-Owned Nord UI**.
+3. [`context.md`](context.md) — First-class **Context Engineering** surface: ordered model input/response history (6 operations), rich context transforms, `Preset` model-adapted edit contracts, plain-doc Skills, 3 wire APIs & `(provider * endpoint_id * model_id * thinking_effort)`, plus Page 2 `Session` (`mental_flow`), zero-merge vertical subagents, and `BlockingGate`.
+4. [`execution_history.md`](execution_history.md) — **Renamed & generalized `Tape` substrate** (extended beyond model `context`): minimal 3-primitive CAS + domain compensability, `eh.*` temporal operators (`eh.fork`, `eh.adopt_winner`), central 2-tuple HLC vs. SQL sequence links, Merkle snapshot reconstruction, Scoped Branch Halt restore, and decoupled Time-Travel.
+5. [`workflow.md`](workflow.md) — Resumable multi-step control (API open; n8n/Langfuse as design references; permission recheck on delegation/resumption), Page 3 local read-only OTel `ES` trace view, semi-clarified Agent-Accommodating FSM & `Signal / Index Extraction`, and deferred distributed extensions.
+6. [`experiment.md`](experiment.md) — Agent evaluation across 5 native language templates (`clice` optional C/C++ LSP candidate), **common benchmark ecosystem compatibility** (SWE-bench/Terminal-Bench/Inspect-style import & patch/trajectory export), Langfuse/n8n as design references, deterministic backtest vs. live model re-runs, `pass@k` vs. `pass^k`, read-only `Grader`, and `Preset` ablations.
+7. [`concurrency.md`](concurrency.md) — Central 2-tuple HLC actual order vs. dependency order, OS thread RW lock boundary vs. **permission-only agent locks & lock-free multi-agent concurrency**, typed two-phase `(ReadSet ∪ WriteSet)` validation, Reversible-first (default, bounded irreversible wait) vs. History-adjusting (manual opt-in, UB tradeoff), zero-merge vertical isolation, probes, leases, and single-writer SQLite (WAL) posture.
+8. [`trace.md`](trace.md) — Strictly append-only local event linkage & execution evidence (`trace_span_starts` + `trace_span_ends` + `trace_span_events`) using OpenTelemetry `ES` vocabulary (Langfuse/n8n as design references; optional taint-gated generic OTLP export).
+9. [`authority.md`](authority.md) — Universal compiled-effect permission gate, Host Gateway `Authorizer` PDP/PEP split, Anti-CAS-Oracle rule, turn-scoped `principal_token` + `exec_tickets`, vertical subagent grant lattice, Two-Room Taint + `*-property`, typed `allowed_endpoints` & `allowed_apps` exemptions (model calls, browser search, future apps), OS-keychain `Secret` broker, and audited destructive ops gate.
 
-The API direction is multiagent + multiuser; current operation is singleplayer + multiagent. The documents describe boundaries and open questions, not implemented behavior.
-
-Research references and the broad capability catalog are under [`refernece/`](refernece/README.md). Superseded proposals remain under [`history/`](history/README.md) for provenance.
+## Contracts, Verification & Research References
+- [`schema_and_contracts.md`](schema_and_contracts.md) — Language-agnostic single-writer SQLite (WAL) DDL, Host Gateway `Authorizer` PDP invariants, Gateway JSON-RPC 2.0 envelope, append-only OTel `ES` tables, and 3-API provider mapping matrix.
+- [`verification.md`](verification.md) — Empirical verification posture (TLA+ retired as a required gate; `../spec/` retained as historical reference) and primary-source systems literature.
+- [`reference/README.md`](reference/README.md) — Curated 7-vendor model-visible tool comparison, capability inventory, Bash/SQL instruction catalog, and Pi API references.

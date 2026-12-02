@@ -1,7 +1,10 @@
-# Formal Specification Notes
+# Historical TLA+ Exploratory Models (Retired as a Required Gate)
 
-The TLA+ files in this directory are exploratory models of earlier design proposals. They are not the current ReAssay specification, and their presence does not establish that a property has been model-checked or proved.
+> **Status & Terminology Note**
+> - **Retired as an Engineering Gate**: TLA+ / TLC has been deliberately retired as a required verification gate due to formal modeling/maintenance cost and uncontrollable external undefined behavior in complex real-world execution (see [`../docs/verification.md`](../docs/verification.md)). These `.tla` and `.cfg` files remain untouched strictly as historical exploratory references; TLC execution is not required and their presence does not claim machine-checked proof.
+> - **Terminology Lineage**: The `.tla` source files retain earlier `Tape`, `Session`, `fs.rm_restore`, and `fs.checkout_copy` identifiers. In the current nine-concept architecture ([`../docs/README.md`](../docs/README.md)), model message history is [`context`](../docs/context.md), the generalized append-only instruction/effect tape with 3-primitive CAS compensation is [`execution_history`](../docs/execution_history.md) (`eh.fork`, `eh.adopt_winner`), and event linkage is [`trace`](../docs/trace.md).
 
-The current concept boundaries are in [`../docs/README.md`](../docs/README.md). In particular, use `context` for model message history and `execution_history` for instruction-level workspace reconstruction. Terms such as `Tape`, `Session`, and `Backtracking` in these earlier proposals are historical vocabulary.
-
-TLC may help examine a precisely stated invariant, but formal checking is an investigation tool; it does not replace empirical agent and concurrency evaluation.
+- [`Spec_Authority.tla`](Spec_Authority.tla) / [`Spec_Authority.cfg`](Spec_Authority.cfg) — Exploratory model of monotonic vertical grant lattice, static Two-Room isolation, dynamic `tainted_private` monotonicity, and turn-scoped `principal_token` revocation ([`../docs/authority.md`](../docs/authority.md)).
+- [`Spec_Storage.tla`](Spec_Storage.tla) / [`Spec_Storage.cfg`](Spec_Storage.cfg) — Exploratory model of write-once `File` CAS blobs + upper `Filesystem` namespace bindings and earlier 1-to-1 inverse sketches ([`../docs/filesystem.md`](../docs/filesystem.md), [`../docs/execution_history.md`](../docs/execution_history.md)).
+- [`Spec_Concurrency.tla`](Spec_Concurrency.tla) / [`Spec_Concurrency.cfg`](Spec_Concurrency.cfg) — Exploratory model of central HLC monotonicity, two-phase `(ReadSet ∪ WriteSet)` conflict validation, scoped branch halt, and non-blocking read-only probes ([`../docs/concurrency.md`](../docs/concurrency.md)).
+- [`Spec_SingleWriterTape.tla`](Spec_SingleWriterTape.tla) / [`Spec_SingleWriterTape.cfg`](Spec_SingleWriterTape.cfg) — Exploratory model of 6-primitive single-writer ordered streams and `BlockingGate` (`Ready`, `YieldedTool`, `BlockedHuman`, `Halted`) write/lease exclusivity ([`../docs/context.md`](../docs/context.md), [`../docs/execution_history.md`](../docs/execution_history.md)).

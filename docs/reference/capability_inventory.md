@@ -1,6 +1,6 @@
 # Agent Capability Inventory and API Mapping
 
-Research appendix, not an API promise. It merges the downloaded Bash, utility,
+Research appendix, not an API promise. It merges upstream Bash, utility,
 and agent-tool references with official product documentation. Equivalent
 capabilities are grouped; product-specific behavior and incompatible contracts
 remain listed as variants. A feature appearing in product documentation does
@@ -55,10 +55,10 @@ collection of one-off commands.
   operations; OpenAI Apply Patch is a structured patch protocol. Preserve these
   as adapter behavior and test dimensions, not separate core APIs by vendor.
 - **Tool availability is runtime-specific.** DSH tools can be profile-selected;
-  Qwen tools may be opt-in; ZCode documents tool search but the captured public
-  material does not expose a complete initialized schema; Codex CLI varies by
+  Qwen tools may be opt-in; ZCode documents tool search but the public
+  documentation does not expose a complete initialized schema; Codex CLI varies by
   configuration. Do not infer a model-visible contract from a product feature.
-- **Shell results vary.** Captured schemas differ on cwd, timeout, environment,
+- **Shell results vary.** Upstream schemas differ on cwd, timeout, environment,
   background execution, PTY, stdout/stderr, attachments, spill references,
   approval callbacks, and persistent shell state. Record variants rather than
   normalizing away observable behavior.
@@ -88,7 +88,7 @@ where useful, selected software surfaces. Keep it deliberately light and
 reader-first. Folder navigation, reading, and reference inspection are the
 default; editor automation or full VS Code feature parity is not implied.
 
-## Bash and utility surface in the downloaded references
+## Bash and utility surface in upstream references
 
 The manuals include more than filesystem commands. This is a broad study list,
 not the supported grammar. Builtins/syntax and external programs are separate.
@@ -98,7 +98,7 @@ not the supported grammar. Builtins/syntax and external programs are separate.
   `realpath`, `readlink`.
 - **Inspect/read:** `ls`, `find`, `stat`, `file`, `cat`, `head`, `tail`,
   `read`, `printf`.
-- **filesystem effects:** `mkdir`, `rmdir`, `touch`, `cp -r`, `mv`, `rm -r`,
+- **Filesystem effects:** `mkdir`, `rmdir`, `touch`, `cp -r`, `mv`, `rm -r`,
   `ln`, `chmod`, `chown`, `truncate`, `install`, `mktemp`.
 - **Search and text processing:** `grep -r/-R`, `rg` (`-n`, `-i`, `-F`, `-g`,
   `-t`, `-l`, `-L`, `-c`, `-C`, `-A`, `-B`, `--hidden`, `--no-ignore`,
@@ -114,36 +114,42 @@ not the supported grammar. Builtins/syntax and external programs are separate.
   `return`/`break`/`continue`, `test`, `[[ ]]`, `$?`, `PIPESTATUS`; `&`, jobs,
   `wait`, signals.
 
-Composition candidates seen in practice include `rg | sed/head/wc`,
-`find | xargs`, and `diff` followed by edit/patch. Their presence in references
-does not commit the grammar to arbitrary programs, environment expansion,
-`find -exec`, arbitrary `xargs` commands, shell scripts, `eval`, or job control.
+Composition candidates seen in practice include `rg | head/wc` and `diff`
+followed by edit/patch. Their presence in references does not commit the grammar
+to arbitrary programs, environment expansion, `&&`/`||` branching, `find -exec`,
+arbitrary `xargs` commands, shell scripts, `eval`, or job control.
 See [instruction_catalog.md](instruction_catalog.md) for the broader command
 catalog and Bash manuals for full syntax.
 
 ### Small grammar fit
 
-The current [filesystem draft](../filesystem.md) already proposes a useful
-starting boundary: simple commands, quoting/escaping, bounded path globs,
-sequence (`;`/newline), status-gated sequence (`&&`/`||`), pipelines, and
-`<`, `>`, `>>`. This grammar can preserve familiar command-shaped use while
-lowering file effects to the seven candidate atoms (`read`, `list`, `write`,
-`edit`, `remove`, `move`, `make_dir`). It does not mean those atoms are already
-settled or implemented.
+The current [filesystem specification](../filesystem.md) defines a purely
+declarative, zero-scripting subset parsed via an existing shell parser library
+(no hand-written parser code): simple commands, literal quoting/escaping,
+bounded path globs, sequential `;`, typed read-only pipelines (`|`), and
+`<`, `>`, `>>`. This grammar preserves familiar Linux Bash file/directory use
+while lowering effects cleanly across the two separated ISA layers—bottom pure
+`File` (`file.read`, `file.splice` with canonical `file.line_replace`,
+`file.grep`, `file.diff`) and upper `Filesystem` Merkle trees (`fs.resolve`,
+`fs.ls`, `fs.tree_diff_refs`, `fs.bind`, `fs.rm`, `fs.mv`, `fs.mkdir`,
+`fs.rmdir`). Model-specific edit tools belong to `Preset`
+([`../context.md`](../context.md)) and lower deterministically to
+`file.line_replace`/`file.splice + fs.bind` (`sed` is excluded from the `File`
+kernel).
 
 | Common form | Candidate lowering through current concepts | Main unresolved edge |
 |---|---|---|
 | `pwd`, path arguments, `cd` | workspace cwd/path resolution; `pwd` is a constructed result | cwd lifetime, root escape, symlink normalization |
-| `cat`, `head`, `tail`, `read` | filesystem `read` with a bounded selector | byte vs line ranges, encoding, truncation |
-| `ls`, `find`, `glob` | filesystem `list` plus bounded path filtering; workspace ignore/root rules | stable ordering, symlinks, huge result continuation |
-| `grep`/`rg` | `list`/`read` plus a finite read-only search profile | regex subset, output form, ignore/hidden options |
-| `cp`, `mv`, `rm`, `mkdir` | Compile to `read`/`write`/`move`/`remove`/`make_dir`; persist reverses in execution_history | recursive tree representation and overwrite preconditions |
-| Exact text replace or restricted `sed` | Compile to `edit` with explicit match mode; preserve stale-read failure | unique-vs-all, line anchors, overlap and encoding |
-| `diff` then patch/edit | Compare selected snapshots; compile patch effects to file atoms | base snapshot, hunk atomicity, partial failure |
-| `rg ... | head/wc` | Pure bounded pipeline; output remains typed data for the next stage | pipe type, cancellation, output caps and exit status |
-| `find ... | xargs ...` | Only if discovery yields a structured path vector and batch lowering is bounded | don't split arbitrary text; target revalidation and fan-out authority |
-| `>`, `>>`, `tee` | Explicit `write`/`edit` destinations; trace each effect and its inverse | replace vs append, multiple targets, partial writes |
-| `&`, `jobs`, `wait`, `kill` | Not Bash grammar; possibly explicit workflow job handles with concurrency/trace | process lifecycle, cancellation, authority and partial results |
+| `cat`, `head`, `tail`, `read` | `fs.resolve` + `file.read` with a bounded selector | byte vs line ranges, encoding, truncation |
+| `ls`, `find`, `glob` | `fs.ls` plus bounded path filtering; workspace ignore/root rules | stable ordering, symlinks, huge result continuation |
+| `grep`/`rg` | `fs.ls` + `file.grep` (linear-time RE2) finite read-only profile | regex subset, output form, ignore/hidden options |
+| `cp`, `mv`, `rm`, `mkdir` | Compile to `fs.resolve`/`fs.bind`/`fs.mv`/`fs.rm`/`fs.mkdir`; persist `forward_ops`/`compensation_ops` in `execution_history` | recursive tree fan-out caps and flag allowlists |
+| Exact text replace (`Preset` edit tool) | `Preset` adapter rejects stale/ambiguous anchors and lowers to `file.line_replace`/`file.splice` + `fs.bind` | unique-vs-all, line anchors, overlap and encoding |
+| `diff` then patch/edit | `fs.tree_diff_refs` + `file.diff`; compile patch hunks via `Preset` adapter to `file.line_replace`/`file.splice` + `fs.bind` | base snapshot, hunk atomicity, partial failure |
+| `rg ... \| head/wc` | Pure bounded pipeline; output remains typed data for the next stage | pipe type, cancellation, output caps and exit status |
+| `find ... \| xargs ...` | Rejected in declarative grammar; use typed `fs.find` PathVector + explicit bounded batch ops instead | never split arbitrary text into command execution |
+| `>`, `>>`, `tee` | Explicit `file.line_replace`/`file.splice` + `fs.bind` destinations; trace each effect and its CAS compensation | replace vs append, multiple targets, partial writes |
+| `&`, `jobs`, `wait`, `kill` | Not Bash grammar; explicit workflow/concurrency job handles (`YieldedTool`) | process lifecycle, cancellation, authority and partial results |
 
 A conservative grammar does not cover Bash as a scripting language. Variable,
 command, arithmetic and process substitution; grouping/subshells; loops,
@@ -169,7 +175,7 @@ separate top-level model_client concept.
 | Paired comparison, A/B, repeated trials, confidence/variance | experiment | Gap/partial: use same dataset/base/evaluator; statistical protocol remains open |
 | Replay/backtest of recorded actions and state | execution_history + context + trace, evaluated by experiment | Partial: distinguish deterministic historical reconstruction from calling the model again |
 | Model request/response, tool call/result/error, stream and token/cost/latency | context + trace; aggregate in experiment | Partial: keep message ownership in context and metrics/run attribution in experiment |
-| Command source, compilation/effects, forward/backward IDs, HLC, state changes | execution_history + trace | Partial: execution_history is reconstruction truth; trace links observations and causes |
+| Command source, compilation/effects, forward/compensation IDs, HLC, state changes | execution_history + trace | Partial: execution_history is reconstruction truth; trace links observations and causes |
 | Tests/build outputs, diffs, artifacts, logs, screenshots, human review | experiment references artifacts; trace records event/ref | Partial: payload location, privacy, retention and completeness are open |
 | Cancellation, authority decision, waits, lock/conflict, stale read, history adjustment | authority + concurrency + trace; compare in experiment | Partial: record outcome and mode; never erase actual HLC execution facts |
 | OTel export and standard span/metric/event names | trace export/adapter; experiment consumes aggregates | Compose: telemetry convention is useful, not the canonical replay store |
@@ -180,7 +186,7 @@ separate top-level model_client concept.
   variant, run/attempt identity, grader/metrics, aggregate result, artifact refs.
 - **context** owns the exact messages/tool definitions/calls/results presented
   in the model context, including compact boundaries.
-- **execution_history** owns filesystem forward/backward effects and snapshot
+- **execution_history** owns filesystem forward/compensation effects and snapshot
   reconstruction. It does not own scores or every diagnostic log.
 - **trace** links run/case/context/tool/action/HLC/artifact/authority events. It
   is evidence and correlation, not by itself a guarantee of replay completeness.
@@ -197,7 +203,7 @@ requirements explicit about which exact payloads and versions are retained.
 
 ## Sources
 
-Local captured tool references are indexed in [README.md](README.md). This
+Upstream official tool references are indexed in [README.md](README.md). This
 appendix also consulted official evaluation and telemetry references:
 
 - [OpenTelemetry trace data model](https://opentelemetry.io/docs/specs/otel/trace/data-model/)

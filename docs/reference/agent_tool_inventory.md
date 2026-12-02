@@ -4,7 +4,7 @@ This inventory covers Anthropic, OpenAI, Google, DeepSeek, GLM, Kimi, and Qwen. 
 
 ## Findings
 
-- **Anthropic / Claude Code:** `Edit` uses exact unique `old_string` → `new_string` replacement, with optional replace-all and read-before-edit behavior. This is the structured string-replacement tool the user recalled; it is distinct from Bash `sed`.
+- **Anthropic / Claude Code:** `Edit` uses exact unique `old_string` -> `new_string` replacement, with optional replace-all and read-before-edit behavior; it is distinct from Bash `sed`.
 - **OpenAI / Responses API and Codex:** Responses API documents native `shell` and structured `apply_patch`. The patch tool proposes file operations as diffs; the harness applies them and returns per-call status. Codex CLI has a separate, configuration-dependent runtime tool set, so API docs alone do not establish its complete initialized catalog.
 - **Google / Gemini CLI:** documented built-ins include structured file read/write/list/search tools, exact `replace`, and `run_shell_command`; tool configuration controls which are enabled. `replace` requires one exact old-text match by default.
 - **DeepSeek / DSH:** the official catalog contains detailed schemas grouped by tool package and profile. The minimal surface can be persistent `bash` plus `str_replace_editor`; larger profiles may also mount `edit`, `apply_patch`, search, and other families.
@@ -20,4 +20,4 @@ This inventory covers Anthropic, OpenAI, Google, DeepSeek, GLM, Kimi, and Qwen. 
 
 ## Source map
 
-[`README.md`](README.md) lists upstream official documentation and shows which documents are currently captured locally. [`model_visible_tools.md`](model_visible_tools.md) contains the side-by-side summary.
+[`README.md`](README.md) lists upstream official documentation sources. [`model_visible_tools.md`](model_visible_tools.md) contains the side-by-side summary.
