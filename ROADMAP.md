@@ -39,7 +39,7 @@
 ---
 
 ## Phase 4 — Evidence-Driven `workflow`, `experiment` & Scaling *(Undesigned Until Real Cases)*
-- **`workflow` & `experiment`**: Currently **intentionally undesigned placeholders**—will be designed only after real daily coding and evaluation cases feed back concrete requirements (keeping benchmark import/export compatibility and Langfuse/n8n as design references).
+- **`workflow` & `experiment`**: **Designed 2026-12-02 (rev 2)** — single-player first; purpose → common-pattern whitelist only (workflow: chain / oracle loop / optional fan-out; experiment: A/B / golden sentinel / promote); essential complexity refused rather than hidden — see [`docs/workflow.md`](docs/workflow.md) and [`docs/experiment.md`](docs/experiment.md). Phase 4 builds them; Phase 1–3 ship read-only trace + passive recording.
 - **Audited Destructive Ops & Optional Scaling**: Gated destructive ops (`git push`, mutating external apps, purge); optional PostgreSQL multiuser backend, Cloud `OverlayFS` workers, targeted Rust hot-path rewrites, and optional `zstd` blob compression only if measured bottlenecks justify them.
 
 ---

@@ -1,0 +1,1139 @@
+﻿/**
+ * Application stylesheet.
+ *
+ * Every colour/size/duration below is a `var(--…)` written by
+ * `src/theme/tokens.ts` — the pinned design language (`docs/ui_design.md` §2).
+ * No literal colours here, so the polish pass edits one file.
+ *
+ * The dockview + cmdk + codicon vendor sheets come in through `main.tsx`.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg-base);
+  color: var(--fg-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-13);
+  line-height: var(--lh);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--fg-faint) 70%, transparent);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--fg-faint) 100%, transparent);
+  background-clip: content-box;
+}
+
+:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+/* ------------------------------------------------------------------ */
+/* app frame                                                           */
+/* ------------------------------------------------------------------ */
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  grid-template-rows: 1fr 24px;
+  height: 100%;
+  overflow: hidden;
+}
+
+.app-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------ */
+/* activity rail (§4: monochrome, active = accent left border)         */
+/* ------------------------------------------------------------------ */
+
+.activity-bar {
+  grid-row: 1;
+  background: var(--bg-base);
+  border-right: 1px solid color-mix(in srgb, var(--fg-faint) 45%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--sp-2) 0;
+  gap: 2px;
+  user-select: none;
+}
+
+.activity-bar__spacer {
+  flex: 1;
+}
+
+.activity-bar__item {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-faint);
+  transition: color var(--motion-hover) linear;
+}
+
+.activity-bar__item:hover:not(:disabled) {
+  color: var(--fg-secondary);
+}
+
+.activity-bar__item--active {
+  color: var(--fg-primary);
+}
+
+.activity-bar__item--active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background: var(--accent);
+}
+
+.activity-bar__item:disabled {
+  color: color-mix(in srgb, var(--fg-faint) 60%, transparent);
+  cursor: not-allowed;
+}
+
+.activity-bar__item .codicon {
+  font-size: 18px;
+}
+
+/* §4: count, red dot only when a destructive ticket is pending. */
+.activity-bar__badge {
+  position: absolute;
+  right: 5px;
+  top: 6px;
+  min-width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tier-destructive);
+}
+
+.activity-bar__badge--count {
+  right: 2px;
+  top: 2px;
+  min-width: 15px;
+  height: 15px;
+  border-radius: 8px;
+  font-size: var(--fs-11);
+  line-height: 15px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-primary);
+  text-align: center;
+  padding: 0 3px;
+}
+
+/* ------------------------------------------------------------------ */
+/* status bar (§4: 24px, mono, · separated, densest 24px in the app)   */
+/* ------------------------------------------------------------------ */
+
+.status-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  background: var(--bg-raised);
+  border-top: 1px solid color-mix(in srgb, var(--fg-faint) 45%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--fg-muted);
+  user-select: none;
+  overflow: hidden;
+  padding-left: var(--sp-4);
+}
+
+.status-bar__seg {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-6);
+  height: 100%;
+  white-space: nowrap;
+}
+
+.status-bar__seg + .status-bar__seg::before {
+  content: '·';
+  color: var(--fg-faint);
+  margin-right: var(--sp-4);
+  margin-left: calc(var(--sp-6) * -1);
+}
+
+.status-bar__seg--clickable:hover {
+  color: var(--fg-secondary);
+}
+
+.status-bar__label {
+  color: var(--fg-faint);
+  font-size: var(--fs-11);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.status-bar__value {
+  color: var(--fg-secondary);
+}
+
+.status-bar__mono-strong {
+  color: var(--fg-primary);
+}
+
+.status-bar__spacer {
+  flex: 1;
+}
+
+/* pin = closed padlock (a historical address); follow = open padlock */
+.status-bar__pin .codicon {
+  font-size: 12px;
+}
+
+.status-bar__pin--pinned {
+  color: var(--status-warn);
+}
+
+.status-bar__pin--following {
+  color: var(--fg-muted);
+}
+
+/* taint is the only place `--taint` appears (§2) */
+.status-bar__taint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  color: var(--taint);
+  font-weight: 600;
+}
+
+.status-bar__taint .codicon {
+  font-size: 11px;
+}
+
+.status-bar__mock {
+  color: var(--fg-muted);
+  border: 1px solid color-mix(in srgb, var(--fg-faint) 60%, transparent);
+  border-radius: var(--radius-chip);
+  padding: 0 var(--sp-4);
+  font-size: var(--fs-11);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 15px;
+  height: 15px;
+}
+
+/* ------------------------------------------------------------------ */
+/* panels                                                              */
+/* ------------------------------------------------------------------ */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-base);
+}
+
+.panel__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: 0 var(--sp-8);
+  height: 26px;
+  flex: 0 0 auto;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-faint) 38%, transparent);
+  font-size: var(--fs-11);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  font-weight: 600;
+  user-select: none;
+}
+
+.panel__head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.panel__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+
+.panel__body--flush {
+  overflow: hidden;
+}
+
+.panel__footer {
+  flex: 0 0 auto;
+  border-top: 1px solid color-mix(in srgb, var(--fg-faint) 38%, transparent);
+  padding: var(--sp-4) var(--sp-8);
+  font-size: var(--fs-11);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+}
+
+/* ------------------------------------------------------------------ */
+/* atoms                                                               */
+/* ------------------------------------------------------------------ */
+
+.icon-btn {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-chip);
+  color: var(--fg-muted);
+  transition: color var(--motion-hover) linear;
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--fg-primary);
+}
+
+.icon-btn:disabled {
+  color: var(--fg-faint);
+  cursor: not-allowed;
+}
+
+.icon-btn .codicon {
+  font-size: 13px;
+}
+
+/* §5: Allow and Deny are equal visual weight — same height, same padding,
+   same border. Only the tier colour on the card carries the semantics. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-4);
+  height: 26px;
+  min-width: 82px;
+  padding: 0 var(--sp-12);
+  border-radius: var(--radius-chip);
+  border: 1px solid color-mix(in srgb, var(--fg-faint) 80%, transparent);
+  background: var(--bg-raised);
+  color: var(--fg-primary);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  transition: background var(--motion-hover) linear, border-color var(--motion-hover) linear;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-overlay);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn--sm {
+  height: 20px;
+  min-width: 0;
+  padding: 0 var(--sp-8);
+  font-size: var(--fs-11);
+}
+
+.btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--fg-muted);
+  min-width: 0;
+}
+
+.btn--ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg-faint) 22%, transparent);
+  color: var(--fg-primary);
+}
+
+/* Destructive buttons get the red border but NOT extra size or weight (§5). */
+.btn--destructive {
+  border-color: color-mix(in srgb, var(--tier-destructive) 70%, transparent);
+  color: var(--fg-primary);
+}
+
+.btn--destructive:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tier-destructive) 18%, var(--bg-raised));
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: 16px;
+  padding: 0 var(--sp-6);
+  border-radius: var(--radius-chip);
+  background: color-mix(in srgb, var(--fg-faint) 24%, transparent);
+  color: var(--fg-muted);
+  font-size: var(--fs-11);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.chip--ok {
+  color: var(--status-ok);
+  background: color-mix(in srgb, var(--status-ok) 16%, transparent);
+}
+.chip--warn {
+  color: var(--status-warn);
+  background: color-mix(in srgb, var(--status-warn) 16%, transparent);
+}
+.chip--err {
+  color: var(--status-err);
+  background: color-mix(in srgb, var(--status-err) 16%, transparent);
+}
+.chip--running {
+  color: var(--status-running);
+  background: color-mix(in srgb, var(--status-running) 16%, transparent);
+}
+.chip--taint {
+  color: var(--taint);
+  background: color-mix(in srgb, var(--taint) 16%, transparent);
+}
+.chip--read {
+  color: var(--tier-read);
+}
+.chip--write {
+  color: var(--tier-write);
+}
+.chip--destructive {
+  color: var(--tier-destructive);
+  background: color-mix(in srgb, var(--tier-destructive) 16%, transparent);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.dim {
+  color: var(--fg-faint);
+}
+
+.muted {
+  color: var(--fg-muted);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* §1.5: loading is a hatched ghost region, never fake content or shimmer. */
+.ghost-region {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--fg-faint) 14%, transparent) 0 1px,
+    transparent 1px 7px
+  );
+  border-radius: var(--radius-chip);
+  color: var(--fg-faint);
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-11);
+}
+
+.empty-state {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: var(--sp-24);
+  color: var(--fg-muted);
+  text-align: center;
+  font-size: var(--fs-12);
+  line-height: 1.7;
+}
+
+.empty-state__title {
+  color: var(--fg-secondary);
+  font-size: var(--fs-13);
+  margin-bottom: var(--sp-6);
+}
+
+/* ------------------------------------------------------------------ */
+/* rows: density is the feature (§1.1)                                 */
+/* ------------------------------------------------------------------ */
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  height: var(--row, var(--row-comfortable));
+  padding: 0 var(--sp-8);
+  font-size: var(--fs-12);
+  cursor: pointer;
+  position: relative;
+  white-space: nowrap;
+}
+
+.row:hover {
+  background: color-mix(in srgb, var(--fg-faint) 20%, transparent);
+}
+
+.row--selected {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.row--selected:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.row__meta {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--fg-muted);
+}
+
+.density-toggle {
+  display: inline-flex;
+  border: 1px solid color-mix(in srgb, var(--fg-faint) 60%, transparent);
+  border-radius: var(--radius-chip);
+  overflow: hidden;
+}
+
+.density-toggle button {
+  padding: 1px var(--sp-6);
+  font-size: var(--fs-11);
+  color: var(--fg-muted);
+  line-height: 14px;
+}
+
+/* Theme toggle: 200ms cross-fade of the whole token set (§5.6). `color-scheme`
+   is flipped in the same frame by `applyTokens()`, so native surfaces never
+   repaint light mid-fade. */
+.theme-fading,
+.theme-fading *,
+.theme-fading *::before,
+.theme-fading *::after {
+  transition:
+    background-color var(--motion-theme) var(--ease-out),
+    border-color var(--motion-theme) var(--ease-out),
+    color var(--motion-theme) var(--ease-out),
+    outline-color var(--motion-theme) var(--ease-out) !important;
+}
+
+.density-toggle button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--fg-primary);
+}
+
+/* ------------------------------------------------------------------ */
+/* dockview                                                            */
+/* ------------------------------------------------------------------ */
+
+.dockview-theme-reassay {
+  --dv-background-color: var(--bg-base);
+  --dv-paneview-active-outline-color: var(--accent);
+  --dv-tabs-and-actions-container-background-color: var(--bg-base);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--bg-base);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--bg-base);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--bg-base);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--bg-base);
+  --dv-tab-divider-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--fg-primary);
+  --dv-activegroup-hiddenpanel-tab-color: var(--fg-muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--fg-muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--fg-muted);
+  --dv-separator-border: color-mix(in srgb, var(--fg-faint) 45%, transparent);
+  --dv-paneview-header-border-color: color-mix(in srgb, var(--fg-faint) 45%, transparent);
+  --dv-group-view-background-color: var(--bg-base);
+  --dv-tabs-container-scrollbar-color: var(--fg-faint);
+  --dv-icon-hover-background-color: color-mix(in srgb, var(--fg-faint) 30%, transparent);
+  --dv-tab-close-icon: var(--fg-muted);
+  --dv-drag-over-background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+  --dv-drag-over-border-color: var(--accent);
+  --dv-tab-font-size: var(--fs-12);
+  --dv-tab-font-family: var(--font-ui);
+  font-family: var(--font-ui);
+}
+
+.dockview-theme-reassay .dv-tabs-and-actions-container {
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-faint) 45%, transparent);
+  height: 30px;
+  min-height: 30px;
+}
+
+.dockview-theme-reassay .dv-tab {
+  padding: 0 var(--sp-8);
+  height: 30px;
+  font-size: var(--fs-12);
+  border-right: 1px solid transparent;
+}
+
+/* Active tab is marked by a 1px accent rule, not a filled pill (§1: no chrome). */
+.dockview-theme-reassay .dv-tab.dv-active-tab {
+  color: var(--fg-primary);
+}
+
+.dockview-theme-reassay .dv-tab.dv-active-tab::after {
+  content: '';
+  position: absolute;
+  left: var(--sp-4);
+  right: var(--sp-4);
+  bottom: 0;
+  height: 1px;
+  background: var(--accent);
+}
+
+.dockview-theme-reassay .dv-void-container {
+  background: var(--bg-base);
+}
+
+/* ------------------------------------------------------------------ */
+/* cmdk palette (Raycast discipline: keyboard-first, no chrome)        */
+/* ------------------------------------------------------------------ */
+
+[cmdk-overlay] {
+  position: fixed;
+  inset: 0;
+  background: rgb(36 41 51 / .72);
+  z-index: 90;
+}
+
+[cmdk-dialog] {
+  position: fixed;
+  left: 50%;
+  top: 10vh;
+  transform: translateX(-50%);
+  width: min(660px, 92vw);
+  background: var(--bg-overlay);
+  border: 1px solid color-mix(in srgb, var(--fg-faint) 70%, transparent);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--elev-overlay);
+  z-index: 91;
+  overflow: hidden;
+}
+
+[cmdk-input] {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: var(--sp-16);
+  font-size: var(--fs-15);
+  color: var(--fg-primary);
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-faint) 40%, transparent);
+}
+
+[cmdk-input]::placeholder {
+  color: var(--fg-muted);
+}
+
+[cmdk-list] {
+  max-height: min(52vh, 440px);
+  overflow: auto;
+  padding: var(--sp-4);
+}
+
+[cmdk-group-heading] {
+  padding: var(--sp-6) var(--sp-8) var(--sp-4);
+  font-size: var(--fs-11);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  font-weight: 700;
+}
+
+[cmdk-item] {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  height: 28px;
+  padding: 0 var(--sp-8);
+  border-radius: var(--radius-chip);
+  font-size: var(--fs-12);
+  color: var(--fg-secondary);
+  cursor: pointer;
+}
+
+[cmdk-item][data-selected='true'] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--fg-primary);
+}
+
+[cmdk-item] .codicon {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+
+[cmdk-item][data-selected='true'] .codicon {
+  color: var(--accent);
+}
+
+[cmdk-empty] {
+  padding: var(--sp-24);
+  text-align: center;
+  color: var(--fg-muted);
+  font-size: var(--fs-12);
+}
+
+/* ------------------------------------------------------------------ */
+/* motion (§3): only causality, nothing decorative                     */
+/* ------------------------------------------------------------------ */
+
+@keyframes lane-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes head-advance {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(var(--head-travel, 0px));
+  }
+}
+
+@keyframes approval-dock {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lane-enter {
+  animation: lane-in var(--motion-lane) var(--ease-out);
+}
+
+.approval-dock {
+  animation: approval-dock var(--motion-approval) var(--ease-out);
+}
+
+/* Streaming text appears with no per-token transition (§3). */
+.live-block {
+  white-space: pre-wrap;
+}
+
+/* Reduced motion: everything becomes an instant cut, except the head pointer
+   which keeps a brief highlight ring as its non-motion equivalent. */
+@media (prefers-reduced-motion: reduce) {
+  .lane-enter,
+  .approval-dock {
+    animation: none;
+  }
+  * {
+    transition-duration: 0ms !important;
+  }
+  .head-advance-reduced {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* §5 Anti-Flash Invariants                                            */
+/* ------------------------------------------------------------------ */
+
+/* (2) Route/panel switches never unmount-to-blank: the outgoing layer keeps
+   its content mounted, the incoming one fades in over it. 120ms, opacity only
+   — the outgoing layer is never hidden first, so no background can show
+   through between them. */
+.crossfade {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+}
+
+/* Exactly two layers can exist: the incoming one above, the outgoing beneath.
+   Both occupy the same box, and both keep painting during the fade (§5.2). */
+.crossfade__layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  transition: opacity var(--motion-panel) var(--ease-out);
+  will-change: opacity;
+  background: var(--bg-base);
+}
+
+/* The outgoing layer is beneath and never receives input while it fades. */
+.crossfade__layer--out {
+  pointer-events: none;
+}
+
+.crossfade__layer--in {
+  pointer-events: auto;
+}
+
+/* (3) A file whose content is not loaded yet shows the PREVIOUS file with a
+   hatched wash over it. Never blank, never light. */
+.file-pending-wash {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--bg-base) 72%, transparent);
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--fg-faint) 18%, transparent) 0 1px,
+    transparent 1px 8px
+  );
+}
+
+.file-pending-label {
+  position: absolute;
+  right: var(--sp-12);
+  bottom: var(--sp-8);
+  z-index: 4;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--fg-muted);
+}
+
+/* (4) Sandboxed frames: the element itself is dark before the document loads,
+   so the resize/first-paint gap cannot flash white. */
+.sandbox-frame {
+  background: var(--bg-base);
+  border: 0;
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-card);
+  color-scheme: dark only;
+}
+
+/* (5) Editor/diff surfaces are themed by static CSS on the container, applied
+   before the instance is constructed — no white editor flash on mount. */
+.cm-host,
+.diff-host {
+  background: var(--bg-base);
+  color: var(--fg-secondary);
+  color-scheme: dark only;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.cm-host .cm-editor,
+.diff-host {
+  background: var(--bg-base);
+}
+
+.cm-host .cm-gutters {
+  background: var(--bg-base);
+  border-right: 1px solid color-mix(in srgb, var(--fg-faint) 28%, transparent);
+  color: var(--fg-faint);
+}
+
+.cm-host .cm-activeLineGutter,
+.cm-host .cm-activeLine {
+  background: color-mix(in srgb, var(--fg-faint) 12%, transparent);
+}
+
+.cm-host .cm-selectionBackground,
+.cm-host .cm-content ::selection {
+  background: color-mix(in srgb, var(--accent) 24%, transparent) !important;
+}
+
+.cm-host .cm-cursor {
+  border-left-color: var(--accent);
+}
+
+@keyframes boot-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Streaming blocks reserve their final height so a commit cannot shift layout. */
+.reserved-block {
+  overflow-anchor: none;
+}
+
+.stream-anchor {
+  overflow-anchor: auto;
+  height: 1px;
+}
+
+/* Rendered view column: one measured 720px column, centered on `base` (§4). */
+.rendered-scroll {
+  position: relative;
+  height: 100%;
+  overflow: auto;
+  background: var(--bg-base);
+  padding: var(--sp-8) 0;
+}
+
+.rendered-frame {
+  width: 100%;
+  max-width: var(--rendered-col);
+  margin: 0 auto;
+  height: calc(100% - 22px);
+  min-height: 320px;
+  display: block;
+}
+
+.rendered-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  max-width: var(--rendered-col);
+  margin: 0 auto;
+  padding: 0 var(--sp-12);
+  height: 22px;
+  font-size: var(--fs-11);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+}
+
+/* Source ⇄ Rendered is a 120ms cross-fade, never a jump (§4, §5.3). */
+.mode-crossfade {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* route toolbar (breadcrumb strip above a dock)                       */
+/* ------------------------------------------------------------------ */
+
+.route-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  height: 26px;
+  flex: 0 0 auto;
+  padding: 0 var(--sp-8);
+  background: var(--bg-base);
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-faint) 45%, transparent);
+  font-size: var(--fs-11);
+  color: var(--fg-secondary);
+  user-select: none;
+}
+
+.route-toolbar__select {
+  height: 18px;
+  background: var(--bg-raised);
+  border: 1px solid color-mix(in srgb, var(--fg-faint) 60%, transparent);
+  border-radius: var(--radius-chip);
+  padding: 0 var(--sp-4);
+  font-size: var(--fs-11);
+  color: var(--fg-secondary);
+  color-scheme: dark;
+}
+
+.drift-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: var(--sp-4) var(--sp-8);
+  background: color-mix(in srgb, var(--status-warn) 12%, var(--bg-base));
+  border-bottom: 1px solid color-mix(in srgb, var(--status-warn) 35%, transparent);
+  font-size: var(--fs-12);
+  color: var(--fg-secondary);
+}
+
+.drift-banner__dismiss {
+  margin-left: auto;
+}
+
+/* ------------------------------------------------------------------ */
+/* timeline strip (§4.1 scrubber, §6.1 irreversible cap)               */
+/* ------------------------------------------------------------------ */
+
+.timeline-strip {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--sp-4) var(--sp-12) var(--sp-2);
+  background: var(--bg-base);
+  gap: var(--sp-2);
+  user-select: none;
+}
+
+.timeline-strip__labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-11);
+}
+
+.timeline-strip__track {
+  position: relative;
+  flex: 1;
+  min-height: 22px;
+  margin: 0 var(--sp-4);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+/* The rail the ticks sit on. */
+.timeline-strip__track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: color-mix(in srgb, var(--fg-faint) 55%, transparent);
+}
+
+.timeline-strip__tick {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+}
+
+.timeline-strip__handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--accent);
+  transform: translateX(-0.5px);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.timeline-strip__handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -3px;
+  width: 7px;
+  height: 5px;
+  background: var(--accent);
+  border-radius: 1px;
+}
+
+.timeline-strip__hover {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  background: var(--bg-overlay);
+  border: 1px solid color-mix(in srgb, var(--fg-faint) 55%, transparent);
+  border-radius: var(--radius-chip);
+  padding: 1px var(--sp-6);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--fg-secondary);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.timeline-strip__legend {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-12);
+  font-size: var(--fs-11);
+  color: var(--fg-muted);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.legend-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+}
+
+/* Irreversible: hard-filled square — the lane's non-rewindable cap (§6.1). */
+.legend-square {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: var(--tier-destructive);
+}

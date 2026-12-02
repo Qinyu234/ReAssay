@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!--
+      ANTI-FLASH INVARIANT 1 (docs/ui_design.md §5.1).
+      The first painted frame must already be bg.base. These two blocks are
+      inline and synchronous, before any external CSS or JS: the style paints
+      dark on pixel zero, the script applies the theme class before the first
+      style recalc so no unstyled/light frame can ever be shown, and
+      `color-scheme: dark` stops native surfaces (scrollbars, controls, dialog
+      backdrops) from painting light.
+    -->
+    <style>
+      html,
+      body {
+        background: #2e3440;
+        color-scheme: dark;
+        margin: 0;
+      }
+      html[data-theme='light'] {
+        background: #eceff4;
+        color-scheme: light;
+      }
+      /* Content fades in FROM dark; it is never a white→dark correction. */
+      #root {
+        opacity: 0;
+      }
+      html[data-booted='1'] #root {
+        opacity: 1;
+        transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html[data-booted='1'] #root {
+          transition: none;
+        }
+      }
+    </style>
+    <script>
+      (function () {
+        // Runs in <head>, synchronously, before stylesheets load.
+        var root = document.documentElement;
+        try {
+          var stored = null;
+          try {
+            stored = JSON.parse(localStorage.getItem('reassay.theme') || 'null');
+          } catch (e) {}
+          var theme = stored && stored.mode === 'light' ? 'light' : 'dark';
+          root.setAttribute('data-theme', theme);
+          root.style.colorScheme = theme === 'light' ? 'light' : 'dark';
+          // Keep the inline background honest for the resolved theme.
+          root.style.backgroundColor = theme === 'light' ? '#ECEFF4' : '#2E3440';
+        } catch (e) {
+          root.setAttribute('data-theme', 'dark');
+          root.style.colorScheme = 'dark';
+        }
+        // If the bundle fails to boot, reveal after a grace period so a broken
+        // build is visible rather than a permanently dark screen.
+        window.setTimeout(function () {
+          if (!root.getAttribute('data-booted')) root.setAttribute('data-booted', '1');
+        }, 3000);
+      })();
+    </script>
+
+    <meta name="color-scheme" content="dark light" />
+    <title>ReAssay — Workbench</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

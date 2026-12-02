@@ -40,8 +40,8 @@
 ## Repository Navigation
 
 - [`ROADMAP.md`](ROADMAP.md) — Phased execution roadmap (Phase 0 $\to$ Phase 4), open design checks, hard exit gates, and permanent non-goals.
-- [`docs/README.md`](docs/README.md) — Documentation navigation index (`9 concepts + 2 contracts/verification + reference/`).
-- [`docs/reference/README.md`](docs/reference/README.md) — Curated 7-vendor model-visible tool comparison, capability inventory, Bash/SQL instruction catalog, and Pi API references.
+- [`docs/README.md`](docs/README.md) — Documentation navigation index (9 concepts + contracts + engineering working papers).
+- [`docs/engineering/reference/README.md`](docs/engineering/reference/README.md) — Curated 7-vendor model-visible tool comparison, capability inventory, Bash/SQL instruction catalog, and Pi API references.
 - [`spec/README.md`](spec/README.md) — Historical pre-code TLA+ exploratory sketches (**retired as a required verification gate**).
 
 ---

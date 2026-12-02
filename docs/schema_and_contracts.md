@@ -95,6 +95,10 @@ CREATE TABLE file_blobs (
 
 -- Content-addressed Merkle directory trees (~2 KB/edit; O(1) structural sharing).
 -- entries_json maps single path segment -> { "type":"file","sha256":"<hex>","exec":bool } | { "type":"dir","tree_sha256":"<hex>" }
+-- CANONICAL SERIALIZATION (required for Git tree OID round-trip, research/storage_history.md item 1):
+-- entries_json MUST be emitted with keys sorted by Git's tree-entry rule — directories sort AS IF the segment
+-- had a trailing '/' (go-git treeEntrySortName) — and tree_sha256 is computed over exactly those bytes.
+-- An unordered map would make tree_sha256 unable to ever equal a Git tree OID, breaking import/export_to_git.
 CREATE TABLE file_trees (
   tree_sha256  BLOB PRIMARY KEY CHECK (typeof(tree_sha256) = 'blob' AND length(tree_sha256) = 32),
   entries_json TEXT NOT NULL
@@ -216,8 +220,11 @@ CREATE TABLE domain_compensations (
   UNIQUE (hlc_wall_ms, hlc_counter)
 );
 
--- Separate derived logical history views for manual opt-in History-adjusting mode (never mutates tx_log).
--- Adopting a view MUST assert branches.head_snap_id == derived_views.base_snap_id inside BEGIN IMMEDIATE.
+-- DEFERRED OUT OF PHASE 1 (research/storage_history.md items 11+22): Jujutsu's op-log model supersedes
+-- History-adjusting semantics with a real correctness story (no-op nodes, divergence, rewrite-as-new-operation
+-- without UB). The replacement is a READ-TIME projection over tx_log — no table, no DDL freeze.
+-- Kept below as historical reference only; do NOT implement in Phase 1. If ever revived: adopting a view MUST
+-- assert branches.head_snap_id == derived_views.base_snap_id inside BEGIN IMMEDIATE.
 CREATE TABLE derived_views (
   view_id           TEXT PRIMARY KEY,
   wp_id             TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
@@ -275,11 +282,14 @@ CREATE TABLE context_events (
 -- Pre-egress reservation preventing concurrent duplicate LLM billing before context.send response arrives.
 -- Uses reservation_id PK + partial unique index so FAILED sends never brick (context_id, expected_seq).
 -- Startup recovery moves orphaned IN_FLIGHT rows to UNKNOWN_INTERRUPTED + WaitingHuman (never silent auto-retry).
+-- UNKNOWN_INTERRUPTED stays INSIDE the partial index: an in-doubt send must block (context_id, expected_seq)
+-- until a human resolves it — letting it escape the predicate would permit a duplicate in-flight send (double-bill).
 CREATE TABLE context_send_reservations (
   reservation_id   TEXT PRIMARY KEY,
   context_id       TEXT NOT NULL REFERENCES context_streams(context_id),
   expected_seq     INTEGER NOT NULL,
   idempotency_key  TEXT NOT NULL,
+  payload_jcs_sha256 TEXT NOT NULL,  -- RFC 8785 JCS fingerprint of the exact outbound request body (model, blocks, params)
   principal_id     TEXT NOT NULL,
   endpoint_id      TEXT NOT NULL REFERENCES meta_endpoints(endpoint_id),
   status           TEXT NOT NULL CHECK (status IN ('IN_FLIGHT','COMMITTED','FAILED','UNKNOWN_INTERRUPTED')),
@@ -290,7 +300,20 @@ CREATE TABLE context_send_reservations (
 
 CREATE UNIQUE INDEX uq_ctx_send_active
   ON context_send_reservations(context_id, expected_seq)
-  WHERE status IN ('IN_FLIGHT', 'COMMITTED');
+  WHERE status IN ('IN_FLIGHT', 'COMMITTED', 'UNKNOWN_INTERRUPTED');
+
+-- Soundness note (TLA+ spec/SendReservations.tla, 26 configs TLC-verified): the anti-double-billing property is
+-- SIMULTANEITY, not sequence — two egress-permitting claims on one seq never live AT ONCE; sequential claims are
+-- legal (IN_FLIGHT -> FAILED frees the seq, a retry row then legitimately reaches IN_FLIGHT). Retry progress
+-- additionally assumes a crashed sender is eventually restarted (FairSpec assumption, documented in spec/README.md).
+-- Retry semantics (spec, enforced at the Gateway layer):
+-- * Retry-with-same-idempotency_key = REPLAY of the stored outcome: the table-level UNIQUE(context_id, idempotency_key)
+--   forbids re-insert; the Gateway looks up the existing row and returns its recorded result (or its still-pending status).
+--   A retry whose payload_jcs_sha256 differs from the stored fingerprint is rejected (ErrIdempotencyPayloadMismatch).
+-- * UNKNOWN_INTERRUPTED resolution is human-gated (WaitingHuman): mark FAILED (frees the seq) or confirm COMMITTED
+--   after reconciling with the provider — never auto-retry an in-doubt egress.
+-- * Lease discipline for long streams: the sender renews expires_at_ms while the response streams; a sweeper moves
+--   expired IN_FLIGHT rows to UNKNOWN_INTERRUPTED (+ WaitingHuman) — same rule as startup recovery.
 ```
 
 ### 1.4 `run` State (Immutable Authority Grants, Vertical Session Tree, Turn Tokens, Exec Tickets, Typed Staged Reads)
@@ -306,6 +329,7 @@ CREATE TABLE session_grants (
   net_domains_json       TEXT NOT NULL DEFAULT '[]', -- Raw curl domains only (must be [] if private RO/RW or tainted)
   allowed_endpoints_json TEXT NOT NULL DEFAULT '[]', -- Approved meta_endpoints.endpoint_id list
   allowed_apps_json      TEXT NOT NULL DEFAULT '[]', -- Approved [{ "app_id", "access_mode": "read_only"|"mutating" }]
+  -- RESERVED app_id class: 'computer' with tiers { browser, vm } (host permanently unallocated); scope { tier, display_id, window_allowlist }. See docs/computer_use.md §2. Unusable until scheduled.
   secret_refs_json       TEXT NOT NULL DEFAULT '[]',
   max_depth              INTEGER NOT NULL CHECK (max_depth >= 0)
 );
@@ -410,6 +434,9 @@ CREATE TABLE trace_span_events (
   event_id        INTEGER PRIMARY KEY AUTOINCREMENT,
   span_id         TEXT NOT NULL REFERENCES trace_span_starts(span_id),
   name            TEXT NOT NULL, -- e.g. 'conflict.scoped_halt', 'state.waiting_human', 'gate.irreversible_wait_timeout', 'rewind.eh_fork'
+  -- RESERVED namespace: 'computer.*' (computer-use plane; see docs/computer_use.md — design-pinned, unscheduled). No producer may emit 'computer.*' spans until that spec is scheduled.
+  -- RESERVED namespaces: 'workflow.*' (orchestrator/run/signal spans) and 'experiment.*' (run/oracle spans) — see docs/workflow.md and docs/experiment.md (designed 2026-12-02, Phase 4). No producer may emit these until scheduled.
+  -- RESERVED: 'agent.delegate' / 'agent.return' (vertical model handoff; see docs/agent_comm.md). Unscheduled.
   time_ns         INTEGER NOT NULL,
   hlc_wall_ms     INTEGER NOT NULL,
   hlc_counter     INTEGER NOT NULL,

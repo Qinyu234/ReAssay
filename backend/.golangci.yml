@@ -1,0 +1,55 @@
+# ReAssay Go lint config — executable form of docs/engineering/style.md §7.
+# Edit = spec change.
+run:
+  timeout: 5m
+  tests: false
+
+linters:
+  enable:
+    - gofmt          # §1 formatting law
+    - gocyclo        # §2 complexity budget
+    - funlen         # §2 function length
+    - nestif         # §2 nesting depth
+    - mnd            # §5.4 no magic numbers
+    - forbidigo      # §4 markers-only comments
+    - revive         # §2/§3 structure (incl. embedding abuse)
+    - gocritic       # §2 structure checks
+    - errorlint      # §5.1 %w wrapping
+    - wrapcheck      # §5.1 error wrapping at boundaries
+    - errcheck       # §5.1 no swallowed errors
+    - gochecknoglobals  # §5.3 immutability posture
+    - unused         # §5.5 dead code
+    - unparam        # §5.5 speculative parameters
+    - govet
+    - staticcheck
+
+linters-settings:
+  gocyclo:
+    min-complexity: 15
+  funlen:
+    lines: 80
+    statements: 60
+  nestif:
+    min-complexity: 3
+  mnd:
+    ignored-numbers: ["0", "1", "2"]
+    ignored-functions: ["time.*", "strings.Repeat"]
+  forbidigo:
+    forbid:
+      # §4: any comment that is not a marker or a generated-code header
+      - pattern: '^//\s*(?!(CLEANUP|TODO|FIXME|HACK|SAFETY)(\(|:)|Code generated).+'
+        msg: "narrative comments are banned (style.md §4); use a marker or better names"
+  gochecknoglobals:
+    allow: "version"
+
+issues:
+  exclude-rules:
+    # Generated code is exempt from style rules.
+    - path: '_generated\.go|\.pb\.go$'
+      linters: [forbidigo, funlen, gocyclo, mnd, nestif]
+    # Security-boundary packages get the strict complexity budget (style.md §7: CC ≤ 8).
+    - path: 'internal/securepath/.*|internal/hlc/.*|internal/gateway/auth.*|internal/gateway/tickets.*'
+      linters: [gocyclo]
+      # handled below via a second config pass; see scripts/run_gates.ps1 -Strict
+  max-issues-per-linter: 0
+  max-same-issues: 0
