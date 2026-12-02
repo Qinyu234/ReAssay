@@ -76,3 +76,7 @@ tests/frontend/*.txt
 tests/frontend/.stryker-tmp/
 fix_tokens.py
 
+
+backend/cover
+backend/coverage
+
