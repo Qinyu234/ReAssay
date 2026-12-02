@@ -1,58 +1,76 @@
 # ReAssay
 
-**ReAssay** is a local-first, reversible workbench for coding with AI agents—giving you clear control over what the model sees, what it is allowed to touch, and how to inspect or rewind any step afterward.
+**ReAssay** is a local-first, reversible state-machine substrate for daily autonomous coding, strictly vertical subagent engineering, and reproducible agent evaluation. It explores the smallest useful set of primitives bridging model `context` (projection) to controlled execution—with explicit `forward`/`backward` snapshot history (`execution_history`), structured `trace` views, and stable language-agnostic contracts.
 
-> **Current Status (Phase 0 — Specification & Contracts)**: This repository currently contains the reconciled design documents and SQLite/RPC contracts. Production runtime code has not started yet.
-
----
-
-## What Changes in Your Experience
-
-1. **Read-Only by Default — Explore Without Anxiety**
-   - Every new session starts strictly read-only. You can point an agent at real repositories to read, search, and plan without worrying about surprise edits, destructive commands, or hidden side effects. Enabling edits or tool execution is always an explicit choice.
-2. **Real Rewind & Safe Experimentation (Without Breaking Your IDE Workflow)**
-   - Your workspace stays live-synced with your real folders by default so your own editor and `git` workflow keep working normally—while external edits you make in your IDE are detected rather than silently overwritten.
-   - When an agent goes down the wrong path, rewind a single file, a folder, only the conversation, or both conversation and files back to an earlier point. Want to test a risky approach or run a parallel attempt? Manually fork an independent copy and keep only what works.
-3. **See What Happened From Three Clear Perspectives**
-   - Stop scrolling through noisy raw terminal logs to guess what went wrong. Inspect runs through three dedicated views:
-     - **Workspace view**: see clearly how files changed (including rendered views for documents/non-code files, not only raw source).
-     - **Model first-person view**: see the exact instructions, files, tool outputs, and edits the model actually saw and produced at each step.
-     - **Time tree**: navigate across turns, forks, and delegated subagents over time *(evolving with real usage)*.
-4. **Transparent, Editable Context & Freedom to Switch Models**
-   - Compressing a long conversation (`/compact`) writes a **plain, visible, editable local memory file**—so you can read, fix, or trim what carries into the next session instead of trusting an invisible summary.
-   - Bring your existing **`AGENTS.md`**, **`CLAUDE.md`**, **`GEMINI.md`**, and Markdown skills as-is, without converting formats or fighting plugin ecosystems.
-   - Switch between providers and models mid-session (DeepSeek, OpenAI, Anthropic, Google Gemini, OpenRouter, OpenCode, Volcengine, Kimi, GLM, Hunyuan, or custom-port local Ollama) with per-model reasoning controls and zero lock-in. *(Alibaba Cloud / DashScope is excluded from default presets.)*
-5. **Lightweight Local-First Footprint (No Desktop Bloat or Cloud Lock-In)**
-   - Built as a lightweight local Web UI backed by a single embedded local store—avoiding >1 GB desktop apps, background database daemons, or mandatory external observability servers.
-   - Works across multiple folders and projects in one view alongside `git` and your existing language toolchains, with clean Git import/export and standard patch diffs.
-6. **Runs Worth Keeping When Models Change**
-   - Agent evaluations are expensive, good test cases are scarce, models rotate rapidly, and hosted APIs can be retired without warning. Keeping exact snapshots, inputs, and local traces means past runs remain inspectable, reproducible, and comparable over time.
+> **Current Status (Phase 0 — Architecture & Contracts)**: This repository currently holds the reconciled specification (9 concept documents + SQLite DDL & wire contracts + curated research references). Production runtime code has not started yet.
 
 ---
 
-## Compatibility at a Glance
+## Compatibility, Ecosystem & Usage Posture
 
-| Area | Planned Experience |
+| Dimension | Current Specification & Planned Compatibility |
 |---|---|
-| **Platforms** | Local-first on **Windows** and **Linux** (lightweight native execution; Dockerized workspaces and browser integration remain open/uncertain). |
-| **Models** | Starts with **DeepSeek Official API** (Phase-1 MVP), expanding to OpenAI, Anthropic, Google Gemini, OpenRouter, OpenCode, Volcengine (Ark), Kimi, GLM, Hunyuan, and custom-port local **Ollama**. |
-| **Project Files** | Reads `.gitignore`, `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `GEMINI.md`, and plain Markdown skills directly—no format migration. |
-| **Git & Languages** | Zero repo lock-in (import from Git, export to Git branches or standard unified diffs); native toolchains for **TypeScript, Rust, Go, Python 3, and Java**. |
+| **Topology & Platforms** | API boundaries target **multiagent + multiuser**; runtime operates **singleplayer + multiagent** locally on **Windows** (zero-overhead Job Objects—no WSL2/AppContainer tax; honest non-sandboxed network posture) and **Linux** (`bubblewrap` + `OverlayFS` `--unshare-net`). Dockerized environments remain **uncertain / open**. |
+| **Model Providers & Adapters** | Model/provider adapter layer borrowed from **Pi (`packages/ai`) / OpenCode** with **per-model adapted `thinking_effort`**. **Phase-1 MVP**: **DeepSeek Official API**. **Phase 2**: OpenAI (`Chat`/`Responses`), Anthropic (`Messages`), Google Gemini (`generateContent`), OpenRouter, OpenCode, Volcengine (Ark), Kimi, GLM, Hunyuan, and custom-port local **Ollama** (e.g., `http://127.0.0.1:11454/v1`). *Alibaba Cloud / DashScope excluded.* |
+| **Project & Instruction Compatibility** | Multi-folder IDE-style workspace roots (`meta_workspace_roots`) with `.gitignore` discovery (distinct from permission) and hierarchical read of **`AGENTS.md`**, **`AGENTS.override.md`**, **`CLAUDE.md`**, and **`GEMINI.md`** without translating formats or importing private user-level memory. |
+| **Git & Benchmark Interop** | Zero lock-in to a custom repo format: import via `import_from_git(repo, commit_ish) -> snap_0` and export cleanly via `export_to_git(snap_k, branch_name)` or standard unified diffs (`model_patch`). |
+| **Evaluation Language Templates** | Native toolchains preserved for **TypeScript, Rust, Go, Python 3, and Java**. |
+| **External Tools & Future Apps** | Default `git` & everyday dev toolchains; Local `Boxfile`; Dockerized environments & browser integration remain **uncertain / open**; typed `allowed_apps` reserved for future MCP / desktop / SaaS connectors. |
 
 ---
 
-## Where to Read the Design & Contracts
+## Architecture Map (9 Concept Documents + Contracts & Verification)
 
-- [`ROADMAP.md`](ROADMAP.md) — Phased delivery plan (Phase 0 $\to$ Phase 4), open questions, and non-goals.
-- [`docs/README.md`](docs/README.md) — Full specification index across the 9 concept documents (`filesystem`, `workspace`, `context`, `execution_history`, `concurrency`, `trace`, `authority` *[open/AI-drafted]*, plus placeholder notes for `workflow` and `experiment`).
-- [`docs/schema_and_contracts.md`](docs/schema_and_contracts.md) — Single-source-of-truth SQLite schema, triggers, security invariants, and wire contracts.
-- [`docs/reference/README.md`](docs/reference/README.md) — Curated 7-vendor tool comparison, capability inventory, and reference appendices.
-- [`spec/README.md`](spec/README.md) — Archived pre-code TLA+ exploratory sketches.
+| Category | Document | Core Responsibility |
+|---|---|---|
+| **Concept 1** | [`docs/filesystem.md`](docs/filesystem.md) | Exposed OS **`Filesystem`** surface where **all Bash commands are replaced by registered `fs_*` implementations** (`fs_grep`, `fs_sed_r`, `fs_sed`, `fs_cat`, `fs_ls`, ...), declarative zero-scripting subset, per-operator rewriting + local authority/feasibility, read-only-first default, and open value-only pipeline (`\|`) tradeoff. |
+| **Concept 2** | [`docs/workspace.md`](docs/workspace.md) | IDE-style lightweight multi-project **`Workspace`** directory tree mapped onto the **OS directory tree** (`fs_1`/`fs_2` may be same, different, or nested; openable multiple times; `live` sync default + manual fork tentative; external edits isolated & lightly diffed on restart), default `git` + dev tools (Docker/browser uncertain/open), `.gitignore` != permission, `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`, Local `Boxfile`, and Page 1 UI. |
+| **Concept 3** | [`docs/context.md`](docs/context.md) | First-class **Context Engineering projection** (`create`, `send`—auto-dedup TBD, `append`, `archive`, `read`, `grep`; all traceability/rewind owned by `execution_history`), `Preset` edit adaptation (`fs_sed`/`fs_tee`), plain-doc Skills, **Pi (`packages/ai`) / OpenCode borrowed model adapter layer** + **per-model adapted `thinking_effort`**, full-automation `/compact` goal, Page 2 `Session` (`mental_flow`) with plain wait states (`Ready`/`WaitingTool`/`WaitingHuman`/`Stopped`), and semantic subagent delegation. |
+| **Concept 4** | [`docs/execution_history.md`](docs/execution_history.md) | **Generalized `Tape` substrate owning ALL traceability, rollback, fork, diff, and replay** (including `context` projections): CAS/SQLite-first batched `forward`/`backward` recording, snapshot management, independent copy `eh.fork`, direct `eh.rollback_to`, time-based `eh.diff`, `eh.query`, `eh.replay` (`state_scrub` vs. isolated `reexec`), and decoupled Time-Travel. |
+| **Concept 5** | [`docs/workflow.md`](docs/workflow.md) | *(Placeholder — intentionally undesigned)* Needs real usage cases to feed back requirements; rough notes only (n8n/Langfuse as design references). |
+| **Concept 6** | [`docs/experiment.md`](docs/experiment.md) | *(Placeholder — intentionally undesigned)* Needs real evaluation cases to feed back requirements; rough notes only (benchmark import/export, 5 native language templates, Langfuse/n8n as design references). |
+| **Concept 7** | [`docs/concurrency.md`](docs/concurrency.md) | Central 2-tuple HLC actual order vs. dependency order, OS thread RW locks + permission boundaries & fenced auto-expiring TTL leases, typed two-phase `(ReadSet ∪ WriteSet)` validation on OS paths, Reversible-first vs. History-adjusting (opt-in UB tradeoff), zero-merge semantic delegation, probes, leases, and single-writer SQLite (WAL). |
+| **Concept 8** | [`docs/trace.md`](docs/trace.md) | **UI view design** (`Workspace` file-change & rendered views, `Session`/`context` model first-person view, complex **Global Time Tree**) backed by strictly append-only local OTel `ES` tables (`trace_span_*`; Langfuse/n8n as design references). |
+| **Concept 9** | [`docs/authority.md`](docs/authority.md) | *(Open / AI-drafted, under hands-on iteration)* Universal compiled-effect gate, Host Gateway `Authorizer`, Anti-CAS-Oracle rule, turn-scoped `principal_token` + `exec_tickets`, immutable vertical grant attenuation, Two-Room Taint + `*-property`, typed `allowed_endpoints` & `allowed_apps`, OS-keychain `Secret` broker, and audited destructive ops gate. |
+| **Contracts** | [`docs/schema_and_contracts.md`](docs/schema_and_contracts.md) | Language-agnostic single-writer SQLite (WAL) DDL (26 tables, 19 triggers, 10 indexes), Host Gateway `Authorizer` invariants, loopback-hardened JSON-RPC 2.0 envelope, append-only OTel `ES` tables, and provider adapter wire matrix. |
+| **Verification** | [`docs/verification.md`](docs/verification.md) | Empirical verification posture (TLA+ retired as a required gate; `spec/` retained as historical reference) and primary-source systems literature. |
+
+---
+
+## Repository Navigation
+
+- [`ROADMAP.md`](ROADMAP.md) — Phased execution roadmap (Phase 0 $\to$ Phase 4), open design checks, hard exit gates, and permanent non-goals.
+- [`docs/README.md`](docs/README.md) — Documentation navigation index (`9 concepts + 2 contracts/verification + reference/`).
+- [`docs/reference/README.md`](docs/reference/README.md) — Curated 7-vendor model-visible tool comparison, capability inventory, Bash/SQL instruction catalog, and Pi API references.
+- [`spec/README.md`](spec/README.md) — Historical pre-code TLA+ exploratory sketches (**retired as a required verification gate**).
 
 ---
 
 <details>
-<summary><strong>Personal Motivation, Naming & Context Notes</strong> (click to expand)</summary>
+<summary><strong>Design & Architectural Highlights</strong> (click to expand)</summary>
+
+1. **OS Directory Tree vs. IDE-Style `Workspace` Directory Tree, Replaced Bash `fs_*` Operators & Single-Writer SQLite (WAL)**:
+   - **`Filesystem`** is the OS directory tree; **every Bash command in ReAssay's registered grammar is replaced by ReAssay's own Bash-native `fs_*` implementation** (`fs_cat`, `fs_ls`, `fs_stat`, `fs_grep`, `fs_sed_r`, `fs_sed`, `fs_tee`, `fs_mv`, `fs_rm`, `fs_mkdir`/`fs_rmdir`, ...), never shelling out to raw OS GNU binaries.
+   - **`Workspace`** is an IDE-style lightweight directory-tree view mapping selected OS directories (`project_name/fs_1`, `project_name/fs_2`, `project_2/fs_1`, ...). Different `fs_*` mounts may point to the same, different, or nested OS directories, and workspaces can be opened multiple times just like an IDE. Modifications are live-synced by default (CAS/SQLite-first, then atomic host materialization); external edits are isolated during active runs and lightly compared against snapshots on restart; forking to an isolated copy (`eh.fork`) is an explicit manual choice *(tentative)*.
+   - Behind the scenes, `execution_history` stores immutable on-disk CAS blobs (`file_blobs`, `zstd` deferred) and Merkle directory trees (`file_trees`) inside **embedded single-writer SQLite (WAL)** (PostgreSQL remains optional for Phase-4 multiuser).
+2. **Declarative Zero-Scripting Subset, Per-Operator Rewriting & Read-Only-First Default**:
+   - Reuses a battle-tested existing shell parser library (no hand-written parser) strictly as an allowlist AST filter over a declarative, zero-scripting subset.
+   - **Pure read-only posture comes first (`WriteSet = ∅`); all mutating capabilities are disabled by default** until explicitly opted in.
+   - Each operator performs its own internal pattern-matching/template rewriting and local authority + feasibility checks, keeping value-only read-only pipelines (`|`) as an open candidate.
+3. **`context` as Projection, `execution_history` as Sole Traceability Substrate, and `trace` as UI Views**:
+   - **`context`** is fundamentally a **projection** (model-facing view for inference: slicing, compaction, `Preset` edit adaptation lowering to `fs_sed`/`fs_tee`, plain-doc Skills, Pi/OpenCode-borrowed multi-paradigm model adapters, per-model `thinking_effort`, full-automation `/compact` target, and plain session `wait_state`). **All traceability, rollback, fork, and replay capabilities belong strictly to `execution_history` (`eh.*`)**.
+   - **`execution_history`** hooks automatically into all registered instructions and guard zones—recording batched `forward`/`backward` transitions and providing snapshot reconstruction, independent copy `eh.fork`, direct `eh.rollback_to`, time-based `eh.diff`, `eh.query`, and `eh.replay`.
+   - **`trace`** is the **UI view design** (`Workspace` file-change & rendered views, `Session`/`context` model first-person view, complex **Global Time Tree**) backed by append-only local OTel `ES` tables. Beyond safety, reversibility and `trace` are critical for serious experimentation (expensive runs, scarce test cases, rapid model rotation, scarce future open-weight models, unpredictable closed API shutdowns). *(Langfuse and n8n serve strictly as design references—not runtime dependencies; `workflow` and `experiment` remain intentionally undesigned placeholders pending real cases.)*
+4. **Locking, Causal Adjustments (`Concurrency`) & Open/AI-Drafted `Authority`**:
+   - **`concurrency`**: Central 2-tuple HLC `(hlc_wall_ms, hlc_counter)` orders actual committed events. OS/runtime thread RW locks protect short in-process sections; multi-agent layer forbids permanent unbounded blocking locks while allowing permission/scope boundaries plus short fenced auto-expiring TTL leases. Two user-selected modes: **Reversible-first (default)** and **History-adjusting (manual opt-in, explicit UB disclosure)**—plus zero-merge semantic subagent delegation (no Mode A/B taxonomy).
+   - **`authority` *(Unsettled / Open Design Area)***: Permission modeling is an acknowledged knowledge gap of the author—currently **entirely AI-drafted** and iteratively revised through real usage (Host Gateway `Authorizer` PDP/PEP, turn-scoped `principal_token` + `exec_tickets`, immutable vertical grants, Two-Room taint + `*-property`, typed `allowed_endpoints` & `allowed_apps`, OS-keychain Secret broker).
+5. **Lightweight Web SPA Workbench (Nord as One Chosen Theme; Human-Owned UI Discipline)**:
+   - Pure Web SPA across three screens over locked MIT primitives (`CodeMirror 6`, `@pierre/diffs`, `@pierre/trees`, `dockview`, `@tanstack/react-virtual`, `@xyflow/react` + `d3-dag`, `cmdk`), currently using **Nord Dark / Light** as one concrete theme. Visual layout and craft remain human-owned.
+
+</details>
+
+<details>
+<summary><strong>Personal Motivation, Naming & Developer Notes</strong> (click to expand)</summary>
 
 ### Naming
 Because of recent work building production systems, experimenting with model architectures, and wiring workflows, the constant loop has been `enum -> parallel debug -> assay -> debug -> enum`. Since `assay` is already widely reused, this project is called **ReAssay**.

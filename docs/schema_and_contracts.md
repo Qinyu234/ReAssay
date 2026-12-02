@@ -29,19 +29,17 @@ CREATE TABLE meta_workspaces (
   created_hlc_counter INTEGER NOT NULL
 );
 
--- Admin-configured host roots exposed in a lightweight workspace view:
--- fs_1 / fs_2 may point to the same, different, or nested host_paths; only mount_path must be unique.
+-- IDE-style two-tree mapping: OS directory tree (host_path) <-> Workspace directory tree (mount_path).
+-- Workspaces can be opened multiple times; fs_1 / fs_2 may point to the same, different, or nested OS directories.
 -- Hard invariants enforced at registration:
 --   (1) No host_path in an is_private=0 workspace may equal, contain, or be contained by any is_private=1 root.
---   (2) At most one active writable 'live' mount may cover any physical host_path subtree (overlapping aliases stay RO or 'copy').
---   (3) host_path is canonicalized via OS realpath (case-folded on Windows/macOS) and cannot resolve inside .git/.reassay.
+--   (2) host_path is canonicalized via OS realpath (case-folded on Windows/macOS) and cannot resolve inside .git/.reassay.
 CREATE TABLE meta_workspace_roots (
   wp_id               TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
   mount_path          TEXT NOT NULL, -- Unique canonical relative mount path, e.g. 'project_name/fs_1'
-  host_path           TEXT NOT NULL, -- Canonical physical realpath
+  host_path           TEXT NOT NULL, -- Canonical OS directory path
   mount_mode          TEXT NOT NULL DEFAULT 'live' CHECK (mount_mode IN ('live', 'copy')),
-  active_live_branch  TEXT,          -- At most one active branch may live-sync to this host root
-  last_synced_snap_id TEXT,          -- Persisted watermark for crash-safe CAS/SQLite-first -> host materialization
+  last_synced_snap_id TEXT,          -- Persisted watermark for crash-safe materialization & startup snapshot diff
   PRIMARY KEY (wp_id, mount_path)
 );
 
@@ -181,8 +179,8 @@ CREATE TABLE tx_log (
   new_snap_id           TEXT NOT NULL,
   writer_principal      TEXT NOT NULL, -- e.g. session principal or 'host_external' for IDE drift snapshots
   invocation_ids_json   TEXT NOT NULL DEFAULT '[]', -- JSON array of source_invocations.invocation_id
-  read_set_json         TEXT NOT NULL DEFAULT '[]', -- Canonical physical-path typed predicates
-  write_set_json        TEXT NOT NULL DEFAULT '[]', -- Canonical physical written paths + op kind
+  read_set_json         TEXT NOT NULL DEFAULT '[]', -- Canonical OS-path typed predicates
+  write_set_json        TEXT NOT NULL DEFAULT '[]', -- Canonical OS written paths + op kind
   forward_ops_json      TEXT NOT NULL DEFAULT '[]', -- Compiled Tier-1 fs_* forward steps
   compensation_ops_json TEXT NOT NULL DEFAULT '[]', -- comp.rebind_path (file/dir) / comp.set_dir / comp.set_branch_head
   descriptor_json       TEXT,                       -- Required when is_reversible = 0 (eh.record_irreversible)
@@ -236,7 +234,7 @@ CREATE TABLE derived_views (
 );
 ```
 
-### 1.3 `context_*` (Ordered Model Input & Response History + Anti-Double-Billing Reservations)
+### 1.3 `context_*` (Model-Facing Projection + Anti-Double-Billing Reservations; All Traceability Owned by `execution_history`)
 ```sql
 CREATE TABLE context_streams (
   context_id          TEXT PRIMARY KEY,
@@ -363,7 +361,7 @@ CREATE TABLE staged_reads (
   turn_id         TEXT NOT NULL,
   branch_id       TEXT NOT NULL,
   base_snap_id    TEXT NOT NULL,
-  predicates_json TEXT NOT NULL, -- [{ "kind":"ContentRead"|"DirListing"|"GlobMatch", "physical_path":"..." }]
+  predicates_json TEXT NOT NULL, -- [{ "kind":"ContentRead"|"DirListing"|"GlobMatch", "os_path":"..." }]
   expires_at_ms   INTEGER NOT NULL,
   FOREIGN KEY (wp_id, branch_id)    REFERENCES branches(wp_id, branch_id),
   FOREIGN KEY (wp_id, base_snap_id) REFERENCES snapshots(wp_id, snap_id)
@@ -478,9 +476,9 @@ Enforced centrally inside the Go Host Gateway **`Authorizer` middleware** in Pha
 1. **Append-Only History & Secret Isolation**:
    - Zero `UPDATE`/`DELETE` paths over `file_blobs`, `file_trees`, `snapshots`, `ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `context_events`, `session_grants`, `meta_presets`, and `trace_span_*` (reinforced by SQLite triggers above).
    - Secrets reside strictly in OS keychain / process memory, looked up exclusively via `meta_endpoints.secret_ref` / `meta_app_connectors.secret_ref` (never caller-routable to `curl` and never passed into `Boxfile` subprocess environments).
-2. **Grant Lattice, Physical-Path Prefix Containment, Two-Room Isolation & No-Write-Down (`*-property`)**:
+2. **Grant Lattice, OS-Path Prefix Containment, Two-Room Isolation & No-Write-Down (`*-property`)**:
    - Canonical `Sigma_all` uses Bash-native `fs_*` operator names (`fs_stat`, `fs_cat`, `fs_sed_r`, `fs_ls`, `fs_grep`, `fs_sed`, `fs_tee`, `fs_rm`, `fs_mv`, `fs_mkdir`, `fs_rmdir`, `fs_chmod`, Tier-2 `fs_*`), `eh.*`, `context.*`, `boxfile.*`, `curl.get`, and `app.*`.
-   - On every child grant creation (`parent_grant_id IS NOT NULL`), rejects unless `allowed_ops`, `exempt_exec`, `net_domains`, `allowed_endpoints`, and `secret_refs` are subsets of the parent grant, `max_depth <= parent.max_depth - 1`, `allowed_apps` obeys the lattice `read_only <= mutating` (and `enabled = 1`, `grant.access_mode <= connector.access_mode`), and `wp_scopes` resolves to canonical physical paths with segment-boundary containment (`parent == "" || child == parent || strings.HasPrefix(child, strings.TrimRight(parent, "/") + "/")`).
+   - On every child grant creation (`parent_grant_id IS NOT NULL`), rejects unless `allowed_ops`, `exempt_exec`, `net_domains`, `allowed_endpoints`, and `secret_refs` are subsets of the parent grant, `max_depth <= parent.max_depth - 1`, `allowed_apps` obeys the lattice `read_only <= mutating` (and `enabled = 1`, `grant.access_mode <= connector.access_mode`), and `wp_scopes` resolves to canonical OS paths with segment-boundary containment (`parent == "" || child == parent || strings.HasPrefix(child, strings.TrimRight(parent, "/") + "/")`).
    - **Static Two-Room Rule & Privacy-Tier Non-Overlap**: If `len(net_domains) > 0`, rejects unless every private workspace (`is_private = 1`) has `mode = 'NONE'`. Mounting a `host_path` inside `is_private = 0` that overlaps/nests with any `is_private = 1` root is rejected at registration.
    - **No-Write-Down (`*-property`)**: Grants holding `RO`/`RW` on any private workspace—or sessions/contexts with `tainted_private = 1`—cannot hold `RW` on non-private workspaces (`is_private = 0`).
    - **Platform Boundary Honesty (Windows `Boxfile`)**: Two-Room network/FS containment against `Boxfile` subprocesses holds under OS-sandboxed runtimes (Linux `bwrap --unshare-net` or future Docker); on unsandboxed local Windows Job Objects, running `Boxfile` under `tainted_private = 1` (or with `net_domains != []`) requires explicit `WaitingHuman` confirmation or an opt-in workspace trust flag.
