@@ -1,138 +1,48 @@
-# `workspace` (Page 1): Multi-Folder Reader-First Surface, Local `Boxfile`, and Nord UI
+# `workspace` (Page 1)
 
-> **Module Boundary**
-> - **Owns**:
->   1. **Multi-Folder Project Scope & Discovery**: Selecting one or more folder roots (`meta_workspace_roots`), canonical `/` path rules (`<root_alias>/<canonical_rel_path>`), `.gitignore`-aware discovery scope (**distinct from `authority` permission**), native project instruction discovery (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `GEMINI.md`), non-Git fallback scope, and `git` lifecycle boundary import/export.
->   2. **Local `Boxfile` (`reassay.box.toml`) Toolchain Exemptions & Quarantined `curl`**: Per-slot leased staging mirrors with shared build caches, monotonic `mtime` bump on restore, strict `lstat` no-symlink-follow diffing, zero-overhead **Windows Job Objects** (no WSL2 / no AppContainer overhead), Linux `bwrap + OverlayFS`, and `QuarantineInbox` SSRF-hardened transport guards.
->   3. **Global Eye-Friendly Nord Visual System & Page 1 (`Workspace`) UI**: Deliberately lightweight, **reader-first** desktop-like surface (not a VS Code / full IDE clone), Logical vs. Visual line bridge, CodeMirror 6 human edits lowered to `file.line_replace` (`file.splice`) + `fs.bind`, `@pierre/diffs`, `@pierre/trees`, `dockview`, Comments & References, snapshot scrubber, and **Human-Owned UI Discipline**.
-> - **Delegates To**: [`filesystem.md`](filesystem.md) (bottom pure `File` CAS ISA & upper `Filesystem` Merkle namespace ISA), [`execution_history.md`](execution_history.md) (snapshot reconstruction & minimal compensation records), [`authority.md`](authority.md) (universal compiled-effect gate, `wp_scopes` / `path_prefixes`, Two-Room taint & external app exemptions), [`concurrency.md`](concurrency.md) (typed `(ReadSet ∪ WriteSet)` validation & non-blocking probes), [`trace.md`](trace.md) (workspace event linkage), [`context.md`](context.md) (Page 2 `Session`), [`workflow.md`](workflow.md) (Page 3 `Workflow / Trace`).
+- **Owns**: Lightweight multi-project mount view over `Filesystem` trees (`meta_workspace_roots`), `.gitignore` & project-instruction discovery, default developer tools & local execution environment (`Boxfile` / open Docker evaluation), and Page 1 reader-first Web UI.
+- **Links**: [`filesystem.md`](filesystem.md) · [`execution_history.md`](execution_history.md) · [`authority.md`](authority.md) · [`concurrency.md`](concurrency.md) · [`schema_and_contracts.md`](schema_and_contracts.md).
 
 ---
 
-## 1. Multi-Folder Project Scope, Canonical Paths & Discovery Rules
+## 1. Lightweight Multi-Project Mount View & Discovery
 
-`workspace` is a lightweight, reader-first working surface over one or more folders (and selected external app/software surfaces authorized via [`authority.md`](authority.md) §4.1) managed by the [`filesystem`](filesystem.md) layer without introducing a second filesystem model:
-
-### 1.1 Multi-Root Scope, `.gitignore` & Native Project Instructions
-- **Multi-Folder Roots (`meta_workspace_roots`)**: A workspace may bind one or more host folders, each assigned a unique `root_alias` (e.g., `repo`, `shared-lib`). Every canonical path is addressed unambiguously as `<root_alias>/<canonical_rel_path>` (eliminating path collisions across roots while preserving native directory trees).
-- **Automatic `.gitignore` Discovery (Not Permission)**: Read `.gitignore` automatically. Tracked files and unignored new files enter the default discovery/snapshot scope; ignored untracked files are excluded unless explicitly selected. **Ignore rules define discovery scope only—never authorization.** [`authority`](authority.md) decides what any actor may access.
-- **Project-Native Instruction Discovery**: Discover `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, and `GEMINI.md` hierarchically from root to subdirectory, retaining each file's exact path and scope without translating formats or importing private user-level context by default.
-- **Git Lifecycle Boundary**: `git` staging and commits remain explicit user actions. Workspace snapshots interface with repositories via `import_from_git(repo, commit_ish) -> snap_0` and `export_to_git(snap_k, branch_name)` (plus read-only inspection via `Boxfile`). Non-Git folders require an explicit fallback discovery scope.
-
-### 1.2 Bijective Canonical Path Boundary
-- Every path inside a `Workspace` is a canonical forward-slash relative UTF-8 string (`<root_alias>/src/lib.rs`).
-- Rejected at parse time: host absolute paths, `.` / `..`, dot-prefixed metadata (`.git/`, `.env`, `.reassay/`), symlinks/junctions, NTFS alternate data streams (`:`), trailing dots/spaces, and Windows reserved device names (`CON`, `NUL`, `AUX`, `PRN`, `COM1..9`, `LPT1..9`).
-- Private code workspaces, read-only `Skills` directories (`AGENTS.md` / `SKILL.md` / `skills/*.md`), and the Room-1 `QuarantineInbox` all reuse the exact same `Filesystem`-over-`File` substrate under distinct `authority` scopes (with Bell-LaPadula No-Write-Down preventing tainted sessions from writing into non-private workspaces).
-
----
-
-## 2. Local `Boxfile` (`reassay.box.toml`) Exemptions & Quarantined `curl`
-
-Phase 1–2 executes all `Boxfile` toolchains **strictly on the local host** under a bounded local concurrency semaphore:
-
-### 2.1 Platform Execution & Honest Security Boundary
-- **Native Linux Host**: Runs inside `bubblewrap` (`bwrap`) + kernel `OverlayFS` (`metacopy=off,redirect_dir=off`, immutable `lowerdir`, `--unshare-net` for real kernel offline isolation).
-- **Local Windows Host (Zero WSL2, Zero AppContainer Memory Overhead)**:
-  - Uses **Windows Job Objects** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + memory ceiling) for deterministic process-tree cleanup and RAM capping at negligible kernel memory cost, paired with sanitized env vars (zero API keys or DB tokens).
-  - **Honest Security Boundary Statement**: On Windows without WSL2/VM/AppContainer/WFP, local `Boxfile` execution guarantees **workspace reversibility, diff auditability, RAM capping, and clean process-tree teardown**—it does **NOT** enforce OS-level outbound network blocking or host filesystem sandboxing against adversarial binaries. Real offline socket blocking requires Linux `bwrap --unshare-net` (or future Windows WFP/AppContainer).
-
-### 2.2 Per-Slot Leased Staging Mirrors, Shared Caches, `mtime` Safety & Symlink Guard
-- **Per-Slot Exclusive Staging Lease (Zero Concurrent Probe Races)**: Each concurrent worker slot leases its own exclusive staging directory (`staging/slot_<k>`)—never sharing one mutable staging directory across async `YieldedTool` probes and active edits/halt reverts.
-- **Shared Build Caches (Preventing Disk Explosion)**: Rather than duplicating multi-GB `target/` or `node_modules/` directories per branch, staging slots point build caches (`CARGO_TARGET_DIR`, `UV_CACHE_DIR`, `GOMODCACHE`, `PNPM_STORE_DIR`) at a shared scratch cache directory excluded from snapshots.
-- **Incremental Sync With Monotonic `mtime` Bump**: Before each `Boxfile` run on `base_snap_id`, ReAssay syncs **only paths whose `blob_sha256` changed**—keeping `mtime` untouched on unchanged files for incremental builds, while setting `mtime = max(now, prev_mtime + 1s)` on **any modified or rolled-back path** so `cargo`/`tsc`/`make` never skip recompilation and produce stale-binary false `PASS` results after a revert.
-- **Strict `lstat` Diffing (No Symlink/Junction Exfil)**: On exit `0`:
-  - **Read-only probes** (`cargo test`, `pytest`, `tsc --noEmit`, `go test`): discard staging writes and return single-root-cause diagnostics tagged with `verified_against_snap_id` ([`concurrency.md`](concurrency.md)).
-  - **Codegen/formatters** (`rustfmt`, lockfiles): walk staging using strict **`lstat` (never following symlinks or NTFS junctions)**, reject any newly created symlink/reparse point, exclude `scratch_caches`, hash new regular files into on-disk CAS `file_blobs`, and commit via `fs.bind` / `fs.rm`.
-
-### 2.3 `reassay.box.toml` Manifest & Three Exemption Classes
-```toml
-[environment]
-toolchains = ["rust@1.85", "python@3.13", "uv@0.6", "node@24", "go@1.24", "git@2.47"]
-setup = ["cargo fetch --locked", "uv sync --frozen --no-install-project"]
-
-[mounts]
-scratch_caches = ["target", "node_modules", ".venv", ".gradle", ".lake/build"]
-
-[exemptions.exec_offline]
-allow = [
-  "cargo check", "cargo build", "cargo test", "cargo clippy", "rustfmt",
-  "pytest", "python -m unittest",
-  "tsc --noEmit", "npm test",
-  "go build ./...", "go test ./...",
-  "javac", "lean", "lake build"
-]
-
-[exemptions.pkg_registry]
-registries = ["crates.io", "static.crates.io", "pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "proxy.golang.org"]
-allow = ["cargo add", "cargo generate-lockfile", "uv add", "uv lock", "npm install --ignore-scripts", "go get"]
-human_gate_on_manifest_change = true
-
-[exemptions.git]
-readonly = ["git status", "git log", "git show", "git blame", "git diff"]
-boundary_human_gated = ["git fetch", "git push", "git export"]
+`Workspace` pulls chosen host [`filesystem`](filesystem.md) trees into one clean hierarchy—standard model-facing layout:
+```text
+workspace/
+  project_name/
+    fs_1/ ...
+    fs_2/ ...
+  project_2/
+    fs_1/ ...
+    fs_2/ ...
 ```
-1. **Class A (`exec_offline`)**: Enforces kernel `--unshare-net` on Linux (`bwrap`); on Windows relies on sanitized proxy env + honest non-adversarial boundary (see §2.1). Long runs detach onto `YieldedTool`.
-2. **Class B (`pkg_registry`)**: Traffic routed strictly through a local `GET`/`HEAD`-only Registry Proxy with install scripts disabled (`--ignore-scripts`). Because GET paths against registries (e.g., `proxy.golang.org`) could carry crafted names as an exfil side-channel, `pkg_registry` is **forbidden in `tainted_private` sessions** unless a human explicitly approves the requested package names at `BlockedHuman`.
-3. **Class C (`git`)**: Read-only inspection runs locally; remote/mutating boundary ops (`git fetch`, `git push`, `git export`) require `BlockedHuman`.
 
-### 2.4 Cautious `curl` Transport Guards (`QuarantineInbox` Workspace)
-- Excluded from default `Preset`s (`net_domains = ∅`) and governed strictly by **Two-Room Taint Monotonicity** ([`authority.md`](authority.md)): networked Room-1 grants hold `NONE` on private workspaces and write sanitized captures exclusively into the `QuarantineInbox` workspace. *(Note: registered model endpoints and browser/external app connectors use separate typed exemptions `allowed_endpoints` / `allowed_apps`, not raw `curl`.)*
-- Local HTTP proxy enforces:
-  - **Ports `80` and `443` only**;
-  - **Dial-time IP pinning** rejecting all non-global IPv4 and IPv6 ranges (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `0.0.0.0/8`, `::1/128`, `::ffff:0:0/96`, `fc00::/7`, `fe80::/10`);
-  - Zero cross-host redirects, `<= 2 MiB` response cap, HTML script stripping, and exact secret-string redaction.
-
----
-
-## 3. Global Visual System: Eye-Friendly Nord & Human-Owned UI Discipline
-
-All three screens (`Workspace`, `Session`, `Workflow / Trace`) share a lightweight pure Web SPA **Nord** visual system (avoiding >1 GB Electron bloat, Tauri/GPUI ecosystem friction, and Codex-style view flashing on file-path switches):
-
-> **UI Engineering Discipline (Do Not Delegate UI Taste to Downstream Models)**: Even with a complete visual specification, delegating visual layout, spacing rhythm, and interactive polish to downstream coding models produces persistent alignment drift. Visual architecture, Nord token tuning, and layout composition across Pages 1–3 are strictly **human-owned**; downstream models may only wire typed state/RPC plumbing beneath locked MIT UI primitives.
-
-1. **Nord Dark (Primary Default — `Polar Night` + `Snow Storm`)**:
-   - `--bg-canvas`: `#2E3440` (`nord0`), `--bg-surface`: `#3B4252` (`nord1`), `--bg-elevated`: `#434C5E` (`nord2`), `--fg-muted-divider`: `#4C566A` (`nord3`), `--fg-primary`: `#D8DEE9` / `#E5E9F0` (`nord4` / `nord5`).
-2. **Nord Light (Optional Toggle — `Snow Storm` + `Polar Night`)**:
-   - `--bg-canvas`: `#ECEFF4` (`nord6`), `--bg-surface`: `#E5E9F0` (`nord5`), `--bg-elevated`: `#D8DEE9` (`nord4`), `--fg-primary`: `#2E3440` (`nord0`).
-3. **Two-Accent Semantic Cap**:
-   - `Active / Focus`: **Nord Frost** (`#81A1C1` / `#88C0D0`);
-   - `Attention / Gate / Halt`: **Nord Aurora** (`#EBCB8B` amber for `BlockedHuman` / `YieldedTool`, `#BF616A` muted red for `Halted`).
-4. **Typography & Chrome Discipline**:
-   - Monospace `font-variant-numeric: tabular-nums` for `seq`, HLC stamps, SHA-256 prefixes, logical line numbers, and durations. Border radii `<= 4px`. Terminal / Bash drawer collapsed by default.
-
----
-
-## 4. Page 1 (`Workspace` UI): Reader-First Bridge & Human Lowering
-
-`Workspace` is **reader-first** (open, navigate, inspect, review—never chasing full IDE / VS Code feature parity) and maps 1:1 onto the separated `Filesystem` and `File` layers:
-
-- **Logical vs. Visual Line Bridge**:
-  - **Logical Line** (`1..N` on `\n` + UTF-8 byte offset bound to `File` blob): Sole coordinate system sent over Gateway contracts.
-  - **Visual Line** (soft-wrapped rows & rendered Markdown/HTML block heights): Client-only `LogicalLineSpan <-> VisualDOMBlock` map powering smooth in-place **`Source <-> Rendered`** toggling.
-- **Human Gestures Lowered Through Universal `authority` Gate**:
-
-| Human Gesture | Frontend Component | Internal `Filesystem` + `File` Lowering | Concurrency & `execution_history` |
-|---|---|---|---|
-| **Open / Select / Copy** | CodeMirror 6 | `b = fs.resolve(snap, path)` $\to$ `file.read(b)` | Records `ContentRead(path)` in buffer `ReadSet`. |
-| **Type / Paste / Delete** | CodeMirror 6 `ChangeSet` (`fromB, toB, inserted`) | Subsumed by logical-line replacement (`file.line_replace` over `file.splice`) $\to$ `fs.bind(snap, path, pre, post)` | Checked via typed `(ReadSet ∪ WriteSet) ∩ WritesSince = ∅`; compensated in $O(1)$ byte-exact form via `comp.rebind_path(path, pre_blob_sha256, pre_exec_bit)`. |
-| **Tree Delete / Rename / New** | `@pierre/trees` | `fs.rm` / `fs.mv` / `file.line_replace(EMPTY_BLOB) + fs.bind` | Soft-delete preserves on-disk `File` blob; compensated uniformly via `comp.rebind_path` / `comp.set_dir` (no bespoke `fs.rm_restore` twin required). |
-
-- **Page 1 Layout**:
-  - **Left Rail (`Filesystem` ISA)**: Multi-folder canonical `/`-path tree (`@pierre/trees`) with instant filter and create/rename/soft-delete.
-  - **Center Canvas (`File` ISA)**: Generous reader-first measure, smooth **`Source <-> Rendered`** toggle, CodeMirror 6 for reading & CJK-safe lightweight edits, dedicated `@pierre/diffs` snapshot comparison mode, optional Bash drawer collapsed by default.
-  - **Right Inspector**: Logical-line-anchored **Comments** + **Incoming / Outgoing References** (`path:logical_line`).
-  - **Workspace Time-Travel**: Snapshot scrubber over [`execution_history`](execution_history.md) (`eh.range_diff(snap_a, snap_b)` + 1-click `eh.fork(snap_k)`).
-
-### Locked MIT Component Stack (Shared Across Pages 1–3)
-| UI Subsystem | Locked MIT Package | Scope & Prohibition |
+| Design Choice | Rule | Tradeoff / Open |
 |---|---|---|
-| **Workbench Split & Drawer Shell** | [`dockview`](https://github.com/dockview/dockview) | Owns split panes, tabs, and collapsible Bash drawer. Custom CSS drag splitters forbidden. |
-| **Page 1: Path-First File Tree** | [`@pierre/trees`](https://github.com/pierrecomputer/pierre/tree/main/packages/trees) | Keyed by canonical `/` paths (`Filesystem` ISA); virtualized tree and context menus. |
-| **Page 1: Reader & Human Editing** | [`codemirror`](https://github.com/codemirror/dev) (CodeMirror 6) | Nord-themed smooth Reader + CJK-safe cursor/delete/paste emitting `ChangeSet -> file.line_replace / file.splice + fs.bind`. |
-| **Page 1: Snapshot Diff Viewer** | [`@pierre/diffs`](https://github.com/pierrecomputer/pierre/tree/main/packages/diffs) | Dedicated split/stacked snapshot diff comparison and logical-line review portals. |
-| **Page 2: Triage, Tree & Stream Lists** | [`@tanstack/react-virtual`](https://github.com/TanStack/virtual) | Fixed-density triage/subagent tree rows and collapsible chat turn rows. |
-| **Page 3: Read-Only Graph & Run Table** | [`@xyflow/react`](https://github.com/xyflow/xyflow) + [`d3-dag`](https://github.com/erikbrinkman/d3-dag) + [`@tanstack/react-table`](https://github.com/TanStack/table) | Deterministic `sugiyama` layout (`nodesDraggable={false}`) and run table directly over local SQLite `trace_span_*`. |
-| **Command Palette, Selectors & Icons** | [`cmdk`](https://github.com/pacocoursey/cmdk) + [`@radix-ui/primitives`](https://github.com/radix-ui/primitives) + [`@vscode/codicons`](https://github.com/microsoft/vscode-codicons) | Powers `/compact`, `Preset`, and `(provider * model * thinking_effort)` pickers; `@vscode/codicons` only. |
+| **Unique Path Mapping (Same / Different / Nested Roots Allowed With Safety Invariants)** | `fs_1`, `fs_2`, etc. inside a workspace **may point to the same host directory, different directories, or nested directories**—each canonical `mount_path` in `meta_workspace_roots` must be unique. **Three safety invariants**: (1) `host_path` is canonicalized via OS realpath (case-folded on Windows/macOS); (2) no `is_private = 0` root may equal, contain, or be contained by any `is_private = 1` root; (3) at most one active writable `live` mount may cover a physical subtree (overlapping aliases stay read-only or `copy`), and conflict/authority checks resolve to physical paths. | Keeps multi-repo layout flexibility while closing aliasing bypasses across Two-Room taint, `path_prefixes`, `ReadSet`/`WriteSet`, and `Boxfile` staging. |
+| **Live Sync by Default; Manual Fork Opt-In *(Tentative)*** | Mounts default to **`live`** (CAS/SQLite commits first, then atomically materializes to host disk advancing `last_synced_snap_id`). Before mutating, an `lstat`/hash drift check captures any external human IDE edits as a `host_external` baseline snapshot so human edits are never silently clobbered. Forking into an isolated **`copy`** (`eh.fork`) writes to Run-Plane `workspace_copy_mounts` (never mutating Admin `meta_workspace_roots`) and requires an **explicit manual choice**. | *Tentative*: Zero friction with host IDEs/tools while staying crash-safe and drift-safe; revisit if practical UX reveals unexpected hazards. |
+| **`.gitignore` != Permission** | Automatically honors `.gitignore` for default discovery/snapshot scope (and records consulted `.gitignore` paths in `ReadSet`). | Discovery convenience only—never grants or revokes access ([`authority.md`](authority.md)). |
+| **Project Instructions & Git Boundary** | Hierarchically reads `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `GEMINI.md` preserving source path/scope. Git remains explicit (`import_from_git`, `export_to_git`). | Interoperates with existing repos without format translation or importing private user memory; non-Git fallback scope remains open. |
+| **Canonical Path Guard** | Forward-slash relative paths under `mount_path` (checked on both virtual and canonical physical paths); rejects `..`, absolute paths, case-insensitive `.git/`, `.env`, `.reassay/`, trailing dots/spaces (`.env.`, `.git `), NTFS 8.3 short-name matches, symlinks/junctions, NTFS streams (`:`), Windows reserved names, and case-colliding siblings on case-insensitive hosts. | Prevents root escape, `.git`/`.env` bypasses on Windows, and NTFS case-collision snapshot corruption. |
 
-### Compensation Boundary & Open Workspace Questions
-Workspace scope changes (roots, virtual `cwd`, `.gitignore` overrides) are infrequent and compensated by storing the compact prior scope tuple (`comp.restore_workspace_scope` in `domain_compensations`), while local `Boxfile` staging mirrors re-sync only changed paths back to `base_snap_id` with monotonic `mtime` bump ([`execution_history.md`](execution_history.md) §2). External host paths, overlapping folder roots, exact non-Git discovery fallback scope, and how selected external apps/software surfaces appear alongside folders remain open while keeping the default experience reader-first.
+---
+
+## 2. Default Developer Tools, Execution Environment (`Boxfile` / Open Docker) & `curl`
+
+| Component | Design | Tradeoff / Open |
+|---|---|---|
+| **Default Workspace Tools (Also Usable via Bash)** | **`git`** (always invoked with `-c core.fsmonitor=false -c core.pager=cat -c diff.external= -c core.hooksPath=/dev/null -c protocol.ext.allow=never` and `GIT_CONFIG_NOSYSTEM=1` to prevent `.git/config` RCE) plus everyday real-project development toolchains (`cargo`, `go`, `node`/`tsc`, `python`/`pytest`, `javac`, formatters/linters). | Covers daily software engineering natively without malicious-repo git config RCE; **`docker`-class tools and browser integration remain uncertain/open**. |
+| **Execution Environment (Local vs. Dockerized)** | Local baseline: **Linux** `bubblewrap` (`bwrap`) + `OverlayFS` (`--unshare-net`); **Windows** **Job Objects** (`KILL_ON_JOB_CLOSE` + RAM cap) + sanitized env. **Open / Knowledge Gap**: whether the workspace execution environment should be **Dockerized** remains an open question to evaluate. | *Tradeoff*: Local Windows Job Objects avoid WSL2/AppContainer RAM overhead (guaranteeing process cleanup & snapshot reversibility, **NOT** an OS network/FS sandbox—tainted Windows `Boxfile` runs therefore require `WaitingHuman` or explicit trust opt-in); Docker would add stronger isolation at higher setup/resource cost. |
+| **Per-Slot Staging & Partitioned Caches** | Each worker slot leases an exclusive staging dir (`staging/slot_<k>`) with caches (`CARGO_TARGET_DIR`, `UV_CACHE_DIR`, `GOMODCACHE`, `PNPM_STORE_DIR`) **strictly partitioned by `(taint_tier, wp_id)`** (never shared writable across taint tiers or concurrent slots). A slot is **never re-leased** until the prior Job Object / `bwrap` process group is confirmed dead. Restored/changed files bump `mtime = max(now, prev_mtime + 1s)`. Diff walks use strict **`lstat`**. | Prevents cross-room cache poisoning (`*-property` leak), concurrent probe races, zombie-writer corruption, stale-binary false `PASS` after revert, and symlink exfil. |
+| **Three `Boxfile` Exemption Classes (`meta_workspaces.boxfile_toml`)** | **Admin `meta_workspaces.boxfile_toml` is the sole runtime policy** (repo `reassay.box.toml` is guarded read-only and requires `WaitingHuman` diff approval to import). 1. `exec_offline`: local compilers/tests/linters (always requires explicit `exempt_exec` opt-in—even `boxfile.run_probe` runs arbitrary repo code like `build.rs`/`conftest.py` and is never covered by default `RO` FS grants; long probes detach to `WaitingTool`).<br>2. `pkg_registry`: local `GET`/`HEAD`-only proxy (`--ignore-scripts`), blocked when `tainted_private` without `WaitingHuman` approval.<br>3. `git`: hardened read-only locally; `fetch`/`push`/`export` require `WaitingHuman`. | Blocks self-privilege escalation via editing repo `reassay.box.toml` and keeps arbitrary test/build code out of default `RO` mode. |
+| **Quarantined `curl`** | Excluded from default `Preset` (`net_domains = ∅`); writes only to `QuarantineInbox` (`workspace_kind = 'quarantine'`); proxy pins validated IP in `DialContext` (anti-DNS-rebinding), enforces ports `80`/`443`, blocks IPv4/IPv6 non-global + IPv4-mapped IPv6 (`::ffff:127.0.0.0/104`) + NAT64 + cloud metadata CIDRs, blocks cross-host/port/scheme-downgrade redirects, `<= 2 MiB`, script strip, secret redaction. | Keeps raw web fetches isolated from private repos; reading `QuarantineInbox` inside `RW`/`exempt_exec` sessions requires explicit opt-in or `WaitingHuman` (honest prompt-injection boundary). |
+
+---
+
+## 3. Page 1 UI: Lightweight Reader-First Web SPA
+
+- **Human-Owned UI Discipline**: Visual layout, spacing, and polish across Pages 1–3 are **human-owned** (never delegated to downstream coding models); models only wire typed state/RPC plumbing beneath locked MIT primitives.
+- **Visual Scheme**: Pure Web SPA (avoiding >1 GB Electron bloat and Codex-style synthetic path flickering), currently using **Nord Dark / Light** as one concrete theme (not the only valid choice), tabular monospace metadata, terminal drawer collapsed by default.
+- **Reader-First Bridge**: Logical lines (`1..N` on `\n`) over RPC; client-side `LogicalLineSpan <-> VisualDOMBlock` powers smooth `Source <-> Rendered` toggling (noting that rendered views may show non-source representations). Human CodeMirror 6 edits lower to `fs_sed` (subsuming rare char edits) + `@pierre/trees` (`fs_rm`/`fs_mv`/`fs_tee`) + `@pierre/diffs` + `execution_history` scrubber (`eh.diff` / `eh.fork` / `eh.rollback_to`).
+- **Locked MIT Stack (Pages 1–3)**: `dockview` (shell), `@pierre/trees` (tree), `codemirror` 6 (reader/editor), `@pierre/diffs` (diffs), `@tanstack/react-virtual` (lists), `@xyflow/react` + `d3-dag` + `@tanstack/react-table` (Page 3), `cmdk` + `@radix-ui/primitives` + `@vscode/codicons`.

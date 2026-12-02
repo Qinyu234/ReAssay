@@ -1,95 +1,39 @@
-# `execution_history`: Generalized `Tape` Substrate, Minimal Compensability, and Snapshot Reconstruction
+# `execution_history`
 
-> **Module Boundary**
-> - **Terminology Lineage (`Tape` $\to$ `execution_history`)**: `execution_history` is the **renamed and generalized `Tape` abstraction**, intentionally extended **beyond model `context`** ([`context.md`](context.md)). Whereas `context` owns model input/response messages for Context Engineering, `execution_history` is the universal append-only instruction-effect stream recording compiled mutations, lean companion SQL AST records, and minimal **compensation records** for exact state reconstruction.
-> - **Owns**: Append-only + Copy-on-Branch law, **Reversibility-as-Compensability** (minimal compensation basis + frequency-weighted memory budgeting across all operational concepts), the temporal Tier-1/Tier-2 operator basis (`eh.*`), explicit `forward_ops` + `compensation_ops` records (`tx_log`, `domain_compensations`), lean SQL AST persistence (`ast_programs`, `source_invocations`), Merkle snapshot reconstruction (`snapshots`, `file_trees`), central 2-tuple HLC actual ordering vs. SQL sequence linkage, Scoped Branch Halt clean restoration, and per-page decoupled Time-Travel semantics.
-> - **Excludes**: Model message history & Context Engineering ([`context.md`](context.md)), spatial file/namespace primitives ([`filesystem.md`](filesystem.md)), and general telemetry/correlation evidence ([`trace.md`](trace.md)).
-> - **Historical Reference**: Exploratory TLA+ models in [`../spec/Spec_Storage.tla`](../spec/Spec_Storage.tla) and [`../spec/Spec_Concurrency.tla`](../spec/Spec_Concurrency.tla) (retired as a required gate; see [`verification.md`](verification.md)).
+- **Owns**: Renamed & generalized `Tape` substrate automatically hooked into all registered instructions & guard zones—post-execution batched `forward`/`backward` recording, snapshot management, read/search optimization, independent copy `eh.fork`, direct object time-point rollback (`eh.rollback_to`), time-based `eh.diff`, and time-delta replay.
+- **Links**: [`filesystem.md`](filesystem.md) · [`context.md`](context.md) · [`concurrency.md`](concurrency.md) · [`trace.md`](trace.md) · [`schema_and_contracts.md`](schema_and_contracts.md).
 
 ---
 
-## 1. Core Principle: Reversibility Means Minimal Compensability (Not 1-to-1 Inverse Pairing)
+## 1. Core Mechanism & Design Tradeoffs
 
-ReAssay does **not** define reversibility as creating a dedicated twin inverse operator for every forward command (`rm` $\leftrightarrow$ `rm_restore`, character-level un-delete, per-tool undo handlers). Instead:
-
-1. **Compensability Over Pairing**: A forward operation is reversible iff a **small, closed, necessary set of compensation operators** can deterministically restore the prior observable state from captured pre-operation data—never guessed from the current host filesystem.
-2. **Frequency-Weighted Memory & Storage Budget ("Infrequent Ops May Spend Slightly More Memory")**:
-   - Do **not** optimize per-operation bytes at the cost of exploding the operator set.
-   - **High-frequency operations** (routine code/file edits, namespace binds, `context.append`) use compact, low-memory compensations: because every immutable `File` blob is already retained in on-disk CAS, **every file content or namespace rollback is a single 32-byte $O(1)$ `comp.rebind_path(path, prev_blob_sha256_or_ABSENT, prev_exec_bit)`** (byte-exact for UTF-8, mixed CRLF/LF, missing EOF newlines, and binary files with zero hash-drift risk!).
-   - **Low-frequency operations** (human character-level edits, workspace root/config changes, workflow state transitions, experiment config edits) are **subsumed by coarser primitives**—for example, infrequent human character-level forward edits are subsumed by logical line-level replacement (`file.line_replace`), and rare workspace/workflow/experiment metadata updates simply record the full compact prior tuple rather than introducing per-field micro-undo operators.
-3. **Honest Irreversibility**: External/irreversible operations (e.g., billed remote LLM calls, external mutating app connectors, remote `git push`, deployment webhooks, physical purge) are recorded via `eh.record_irreversible` with `is_reversible = 0`, explicit `descriptor_json`, and **empty `compensation_ops` (no fabricated compensation)**.
-
----
-
-## 2. Minimal Compensation Basis Across All Six Operational Concepts
-
-Compensation spans all six operational concepts (`filesystem`, `execution_history`, `workspace`, `context`, `workflow`, `experiment`) via compact, closed primitives (`tx_log` for file/namespace commits and `domain_compensations` for workspace/context/workflow/experiment metadata), while cross-cutting systems (`authority`, `concurrency`, `trace`) enforce monotonic non-rewindable invariants:
-
-| Concept | Minimal Compensation Primitive(s) | What Forward Ops It Subsumes | Frequency / Memory Tradeoff |
-|---|---|---|---|
-| **`File` + `Filesystem` + `execution_history`** | 1. `comp.rebind_path(path, prev_blob_sha256 \| ABSENT, prev_exec_bit)`<br>2. `comp.set_dir(dir_path, exists)`<br>3. `comp.set_branch_head(branch_id, prev_snap_id)` | `comp.rebind_path` subsumes **all file edits** (including `Preset` edits, `file.line_replace`, infrequent human char edits, `>>`, `truncate`, binary writes), create, overwrite, `fs.rm` *(no separate `fs.rm_restore` twin needed)*, `mv` (2 rebinds), `cp`, and `chmod +x`. `comp.set_dir` subsumes `mkdir`/`rmdir`/`rm -r`/`cp -r`. `comp.set_branch_head` subsumes `eh.fork`, `eh.adopt_winner`, and bulk `Boxfile` transforms. | Every content/namespace rollback is a 32-byte $O(1)$ byte-exact CAS pointer rebind; Merkle `file_trees` writes only $O(\text{depth})$ (~2 KB/commit) with zero full-manifest bloat. |
-| **`workspace`** | `comp.restore_workspace_scope(prev_roots, prev_cwd, prev_scope)` + mirror re-sync to `base_snap_id` | Folder root add/remove, virtual `cwd` changes, `.gitignore` / discovery scope overrides, `Boxfile` staging dirtiness. | Infrequent $\to$ store full prior scope config directly (tiny JSON in `domain_compensations`). |
-| **`context`** | `comp.select_context_prefix(prev_context_id, prev_seq)` | `append`, `/compact`, `Preset` switch, Context Engineering slicing/pruning, prefix fork. | High-freq `append` is $O(1)$ prefix pointer; rare heavy transforms (`/compact` summaries, projections) store full output artifact. |
-| **`workflow`** | `comp.restore_workflow_state(prev_state_id, prev_cursor_json)` | Internal FSM state transitions, retry counter updates, delegation/wait cursors *(external side effects are NOT compensated; resumption rechecks `authority`)*. | Infrequent transitions $\to$ store full compact state tuple directly. |
-| **`experiment`** | `comp.supersede_record(record_id, prev_version_ref)` | Case/arm/grader configuration & comparison selection edits *(executed live LLM trials are NOT un-run)*. | Infrequent metadata ops $\to$ append-only version supersession / tombstone. |
-| **Cross-Cutting (`authority` / `concurrency` / `trace`)** | **Never rewound to widen state**: `comp.revoke_token` (`authority`), discard derived view (`concurrency`), append corrective event (`trace`). | Prevents privilege/taint rollback leaks, preserves central HLC actual order, and preserves audit trail integrity. | $O(1)$ append/flag cost. |
-
----
-
-## 3. Two-Tier Temporal Operator Basis (`eh.*`)
-
-Mirroring [`filesystem.md`](filesystem.md) §2, `execution_history` separates **Tier-1 definitional necessary operators** from **Tier-2 composable operators**. Because every snapshot already points to a content-addressed Merkle root (`snapshots.root_tree_sha256`), every committed snapshot is natively $O(1)$ random-accessible without separate full-manifest checkpoints:
-
-### 3.1 Tier 1 — Definitional Necessary Operators (Minimal Temporal Basis)
-
-| Primitive | Kind | Signature | Semantics & Invariants |
-|---|---|---|---|
-| `eh.commit` | Append Write | `(branch_id, base_snap_id, invocation_id, forward_ops, compensation_ops, read_set, write_set, hlc) -> (tx_seq, new_snap_id)` | Appends one atomic forward + compensation record stamped with central 2-tuple HLC, persists new Merkle `file_trees` nodes + `snapshots` row, and advances `branches.head_snap_id` after typed `(ReadSet ∪ WriteSet)` validation. |
-| `eh.record_irreversible` | Append Write | `(branch_id, base_snap_id, invocation_id, descriptor_json, hlc) -> tx_seq` | Records an explicitly authorized irreversible boundary action (`is_reversible = 0`, empty `compensation_ops`, non-null `descriptor_json`); `new_snap_id = base_snap_id`; never fabricates compensation. |
-| `eh.step_forward` | Pure Reconstruction | `(snap_id, tx_seq) -> next_snap_id` | Applies recorded `forward_ops` deterministically over `snap_id` (used to verify replay equivalence and backtests). |
-| `eh.compensate` *(backward step)* | Pure Reconstruction | `(snap_id, tx_seq) -> prev_snap_id \| ErrIrreversible` | Applies recorded prior-state `compensation_ops` deterministically; fails closed if `is_reversible = 0`. |
-| `eh.reconstruct` | Read / Materialize | `(branch_id, target_tx_seq \| target_hlc) -> snap_id \| ErrMissingHistory` | Resolves the Merkle `root_tree_sha256` at any historical boundary directly from `snapshots` (verifying every referenced `file_trees` and on-disk CAS `file_blobs` digest); returns `ErrMissingHistory` rather than guessing if any record/blob is absent. |
-| `eh.fork` | Branch Op | `(snap_id, parent_branch_id?) -> new_branch_id` | $O(1)$ immutable Copy-on-Branch pointer creation sharing the Merkle root tree. |
-| `eh.adopt_winner` | Branch Op | `(parent_branch_id, expected_base_snap_id, candidate_snap_id) -> new_head \| ErrParentBranchMoved` | Atomic single-winner pointer advance for Mode B vertical competition (**zero merging**). Fails closed (`ErrParentBranchMoved` $\to$ `BlockedHuman`) if `parent_branch.head_snap_id != expected_base_snap_id` (never silently spawns a detached branch). |
-
-### 3.2 Tier 2 — Composable High-Leverage Operators
-
-| Composable Operator | Built Over | Compositional Role |
+| Design Choice | Rule | Tradeoff / Open |
 |---|---|---|
-| `eh.range_diff(snap_a, snap_b)` | `eh.reconstruct` + `fs.tree_diff_refs` + `file.diff` | Compares any two historical boundaries directly in $O(\text{changed paths})$ via Merkle hashes for Page 1 diff viewer and `experiment` inspection. |
-| `eh.read_log(branch_id, from_seq, limit)` | `tx_log` + `source_invocations` + `ast_programs` | Structured inspection linking committed effects back to exact source invocations and canonical ASTs. |
-| `eh.replay_deterministic(base_snap, tx_seq_range)` | `eh.step_forward` | Deterministic action backtest for [`experiment`](experiment.md) without invoking stochastic LLMs. |
-| `eh.derive_adjusted_view(base_branch, plan)` *(Manual Opt-In Only)* | Separate `derived_views` record over immutable `tx_log` | Supports the manual opt-in **History-adjusting** concurrency switch ([`concurrency.md`](concurrency.md)) for automatic stale read-then-write rollback while keeping actual HLC `tx_log` records strictly immutable (explicit UB risk). |
+| **Auto-Hook + CAS/SQLite-First Post-Execution Batching** | Hooks automatically into every registered operator & guard zone. Operators compute outputs first (failed ops have **no effect**), write & `fsync` new CAS blobs, commit one batched `tx_log` row (`invocation_ids_json`) in SQLite Phase 2, and **only after SQLite commits** atomically materialize onto any `live` host root (advancing `last_synced_snap_id`; startup reconciles `(last_synced_snap_id, head_snap_id)`). | Eliminates failed-op clutter, amortizes SQLite writes, and ensures crashes or Phase-2 OCC aborts never corrupt the live host disk; exact batch flush threshold remains open. |
+| **Minimal Compensability (Not 1-to-1 Inverse Twins)** | Reuses standard `Filesystem` ops (e.g., winner promotion = `fs_rm_r`/`fs_rmdir` + `fs_mv`, no `adopt_winner`; append-only simply disables destructive write tools). File/namespace undo reduces to **3 CAS primitives**: `comp.rebind_path` (supporting both file blobs and directory `{kind:"dir", tree_sha256}` subtrees), `comp.set_dir`, `comp.set_branch_head`. | Every content/subtree rollback is a 32B $O(1)$ byte-exact CAS pointer rebind; metadata changes across `workspace`/`context`/`workflow`/`experiment` store compact prior tuples in `domain_compensations` linked to `tx_seq`. |
+| **On-Disk CAS + Merkle Trees** | Pre/post contents live in write-once on-disk `file_blobs` (`zstd` deferred as future optimization) indexed by Merkle `file_trees` (~2 KB/edit vs. ~1.1 MB flat manifest). Physical purge uses mark-and-sweep reachability across all remaining `file_trees`. | $O(1)$ random snapshot access without cross-workspace purge corruption; retention/GC policy remains open. |
+| **Central 2-Tuple HLC vs. SQL Links** | One central `(hlc_wall_ms, hlc_counter)` orders actual commits; SQL links invocations, ASTs, snapshots, and `tx_log` without acting as a second clock. | Strict causal order across OS clock jumps; optional `History-adjusting` views stay isolated in `derived_views` (storing `base_snap_id`) and never mutate `tx_log`. |
+| **Honest Irreversibility (Local vs. External)** | External irreversible side effects (`git push`, mutating apps, purge) record `is_reversible = 0` + `new_snap_id = base_snap_id` + `descriptor_json` via `eh.record_irreversible`. Billed `context.send` calls are audited append-only in `context_events`/`trace` and **do not brick local code rollback**. | Never fabricates fake undo for external side effects while keeping local code rollback usable across normal LLM turns. |
 
 ---
 
-## 4. Actual Execution Order (Central HLC) vs. SQL Sequence Links & Lean AST Storage
+## 2. Minimal API Surface (`eh.*`)
 
-- **One Central 2-Tuple HLC Orders Actual Commits**: A single central Hybrid Logical Clock `(hlc_wall_ms, hlc_counter)` stamps every committed execution record (`UNIQUE (hlc_wall_ms, hlc_counter)` on `tx_log`) and establishes the canonical actual execution order across the system.
-- **SQL Stores Sequence Relationships & Lean ASTs, Not a Second Clock**: Single-writer SQLite tables (`ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `snapshots`, `branches`) link raw invocations, canonical deduplicated ASTs, compiled Tier-1 instructions, parent/child snapshots, and commits; SQL wall-clock timestamps **do not** establish a competing time order.
-- **Canonical Store Boundary**: External surfaces navigate history via immutable **`Snapshot` (`snap_id`)** and [`trace`](trace.md) (`OTel ES`), while `execution_history` remains the sole canonical reconstruction truth (never replaced by sampled/redacted telemetry).
-- **Immutable Actual Order vs. Optional Derived Logical View**: Actual committed execution history stays strictly intact and append-only. Any derived view created under the manual opt-in **History-adjusting** switch is stored separately in `derived_views` and **cannot rewrite actual HLC records**.
-
----
-
-## 5. Scoped Branch Halt vs. Per-Page Decoupled Time-Travel
-
-### 5.1 Automatic Scoped Branch Halt + Clean Restore
-When a branch encounters a Phase-2 `(ReadSet ∪ WriteSet)` write conflict (under default **Reversible-first** mode) or a `Watchdog` timeout:
-1. Only the **conflicting branch / turn** halts (unrelated sibling branches and human edits on other branches continue unaffected);
-2. The leased per-slot staging mirror reverts cleanly to `base_snap_id` (restoring only modified paths and bumping restored `mtime = max(now, prev_mtime + 1s)` so build tools never reuse stale cached artifacts; see [`workspace.md`](workspace.md) §2.2);
-3. The turn's `principal_token` is revoked immediately, no buffered irreversible egress is released, and a `conflict.scoped_halt` event is recorded in [`trace`](trace.md).
-
-### 5.2 Honest Per-Page Decoupled Time-Travel
-Each screen exposes backtracking native to its own domain object without hidden cross-domain side effects:
-
-| Screen | Domain Object | Backtracking Action | Side-Effect Boundary |
-|---|---|---|---|
-| **Page 1 (`Workspace`)** | `Snapshot` (`snap_id`) via `execution_history` | Scrubber `eh.range_diff(snap_a, snap_b)` + `eh.fork(snap_k)` | Pure spatial file state; never rewrites `context` / `Session` history. |
-| **Page 2 (`Session`)** | `Session` (`mental_flow`) + `context` | Fork new `context` from prefix `1..m` | **Explicitly decoupled user choice**:<br>1. *Rewind conversation only* (preserve current `Workspace` files);<br>2. *Rewind conversation & `eh.fork(snap_k)`* (align `Workspace` via `execution_history`). |
-| **Page 3 (`Workflow / Trace`)** | `trace` OTel `ES` + Pinned `Snapshot`s | Inspect span tree, invocations, events, and compare `(input_snap_id, output_snap_id)` | Read-only local inspection linked directly to Page 1 diff viewer. |
+| Operation | Signature | Role & Tradeoff |
+|---|---|---|
+| `eh.commit_batch` *(alias `eh.commit`)* | `(branch_id, base_snap_id, records[], hlc) -> (tx_seq, new_snap_id)` | Commits one batched `tx_log` row (`invocation_ids_json`) + Merkle `file_trees` + `snapshots` row, then materializes to `live` host root. |
+| `eh.record_irreversible` | `(branch_id, base_snap_id, invocation_ids[], descriptor_json, hlc) -> tx_seq` | Records authorized external irreversible boundary (`new_snap_id = base_snap_id`, `compensation_ops = []`). |
+| `eh.reconstruct` | `(target, target_tx_seq \| target_hlc) -> snap_id \| ErrMissingHistory` | Resolves/verifies Merkle snapshot & blobs; fails closed (`ErrMissingHistory`) if missing. |
+| `eh.rollback_to` | `(object_ref, target_hlc \| target_tx_seq) -> (new_snap_id, crossed_irreversible[])` | Rewinds a target object to time `T` via forward compensating commit: **files/subtrees** rebind CAS pointers (recreating missing parent dirs and reporting any crossed external irreversible markers for confirmation); **`context` / `Session`** performs **prefix-fork + archive** (`inherited_taint = old_ctx.tainted_private`, never mutating append-only `context_events`) and appends a `system_summary` `eh.diff` note on *conversation-only* rewind so the model sees current disk reality. |
+| `eh.fork` | `(snap_id, target_mount_path?) -> new_copy_id` | Pulls out an **independent copy branch by default**, recorded in Run-Plane **`workspace_copy_mounts`** (never mutating Admin `meta_workspace_roots`) and exposed in `Workspace` under `target_mount_path`. |
+| `eh.diff` | `(object_or_branch, t_a \| snap_a, t_b \| snap_b) -> Diff` | Time/snapshot diff in $O(\text{changed paths})$ for Page 1 & `experiment` `model_patch` export. |
+| `eh.query` | `(scope, time_range?, filter?, limit) -> []HistoryEntry` | Optimized pure read/search over history (pure read/search mode overlaps directly with [`trace`](trace.md)). |
+| `eh.replay` | `(scope, t_a, t_b, mode)` | Two explicit modes: **`state_scrub`** (deterministic zero-reexec playback of recorded `tx_log` CAS snapshots in HLC order) and **`reexec`** (best-effort re-run of `source_invocations` / `Boxfile` into an isolated `eh.fork` copy with external watchers stopped, returning `eh.diff` against the original snapshot). |
 
 ---
 
-## 6. Unresolved Design Details
-Retention/archival policy (including whether future multi-stage `zstd` cold tiering is ever needed), external host edit detection/reconciliation, and the concrete reconciliation algorithm of any manual opt-in history-adjusted derived view remain open.
+## 3. Compensation Coverage & Decoupled Time-Travel
+
+- **Six Operational Concepts**: `Filesystem`/`execution_history` (`comp.rebind_path`, `comp.set_dir`, `comp.set_branch_head`), `workspace` (`comp.restore_workspace_scope`), `context` (`comp.select_context_prefix`), `workflow` (`comp.restore_workflow_state`), `experiment` (`comp.supersede_record`). Cross-cutting (`authority`/`concurrency`/`trace`) **never rewind to widen state**.
+- **Scoped Branch Halt**: On conflict or `Watchdog` timeout, halts only the conflicting branch, restores leased staging mirror to `base_snap_id` with monotonic `mtime` bump, revokes `principal_token`, and emits `conflict.scoped_halt`.
+- **Per-Page Time-Travel**: Page 1 (`Workspace`: `eh.diff` / `eh.fork` / `eh.rollback_to` files only); Page 2 (`Session`: explicit choice between *conversation only* vs. *conversation + workspace*); Page 3 (`Workflow / Trace`: read-only span & diff inspection).

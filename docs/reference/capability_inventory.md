@@ -149,7 +149,7 @@ kernel).
 | `rg ... \| head/wc` | Pure bounded pipeline; output remains typed data for the next stage | pipe type, cancellation, output caps and exit status |
 | `find ... \| xargs ...` | Rejected in declarative grammar; use typed `fs.find` PathVector + explicit bounded batch ops instead | never split arbitrary text into command execution |
 | `>`, `>>`, `tee` | Explicit `file.line_replace`/`file.splice` + `fs.bind` destinations; trace each effect and its CAS compensation | replace vs append, multiple targets, partial writes |
-| `&`, `jobs`, `wait`, `kill` | Not Bash grammar; explicit workflow/concurrency job handles (`YieldedTool`) | process lifecycle, cancellation, authority and partial results |
+| `&`, `jobs`, `wait`, `kill` | Not Bash grammar; explicit concurrency/workflow job handles (`WaitingTool`) | process lifecycle, cancellation, authority and partial results |
 
 A conservative grammar does not cover Bash as a scripting language. Variable,
 command, arithmetic and process substitution; grouping/subshells; loops,

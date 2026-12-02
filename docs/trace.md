@@ -1,56 +1,29 @@
-# `trace`: Append-Only Event Linkage and OpenTelemetry `ES` Evidence
+# `trace`
 
-> **Module Boundary**
-> - **Owns**: Append-only correlation and execution evidence answering **which `context`, compiled `execution_history` record, `workspace` boundary, `authority` decision, `concurrency` event, external app call, and `experiment` run** every action belongs to, using the **OpenTelemetry `Events & Spans` (`ES`)** vocabulary directly in local SQLite tables (`trace_span_starts`, `trace_span_ends`, `trace_span_events`) for Page 3 inspection and portable benchmark/trajectory analysis.
-> - **Design References (Not Runtime Dependencies)**: **Langfuse** (trace/observation/experiment schema) and **n8n** (node-item execution telemetry) serve strictly as **design references** for shaping `workflow`, `experiment`, and `trace`—ReAssay does **not** require integrating or running an external Langfuse/n8n server.
-> - **Excludes**: Workflow control ([`workflow.md`](workflow.md)), canonical model messages ([`context.md`](context.md)), and canonical filesystem reconstruction state ([`execution_history.md`](execution_history.md)).
-> - **Delegates To**: [`execution_history.md`](execution_history.md) (snapshot reconstruction truth), [`context.md`](context.md) (canonical message/tool records), [`concurrency.md`](concurrency.md) (central 2-tuple HLC actual ordering), [`authority.md`](authority.md) (taint-gated export & secret redaction), [`schema_and_contracts.md`](schema_and_contracts.md) (`trace_span_starts`, `trace_span_ends`, `trace_span_events` DDL).
+- **Owns**: UI-facing execution visibility & strictly append-only local correlation tables (`trace_span_starts`, `trace_span_ends`, `trace_span_events`) using OpenTelemetry **`Events & Spans` (`ES`)** vocabulary.
+- **Design References (Not Runtime Dependencies)**: **Langfuse** and **n8n** inform schema & step-inspection design only—zero external observability server required.
+- **Links**: [`execution_history.md`](execution_history.md) · [`context.md`](context.md) · [`workspace.md`](workspace.md) · [`schema_and_contracts.md`](schema_and_contracts.md).
 
 ---
 
-## 1. Link Stable Identifiers — Never Replace Canonical Source Stores
+## 1. Three UI Perspectives of `trace`
 
-`trace` records lightweight, strictly append-only linkage across the system by referencing stable IDs rather than duplicating bulky payloads:
+`trace` is fundamentally a **UI / inspection design** exposing what happened from three complementary views (backed by local SQLite `trace_span_*` linking canonical `execution_history` and `context` IDs):
 
-- **`context`**: `context_id`, `seq`, model calls (`model_spec`), `preset_id`, initialized tool definitions, `call_id`, compaction boundaries;
-- **`execution_history` & `filesystem`**: source invocation & canonical AST digests (`invocation_id`, `ast_sha256`), compiled Tier-1 `tx_seq` records, `forward_ops`/`compensation_ops` boundaries, central 2-tuple HLC stamps (`hlc_wall_ms`, `hlc_counter`);
-- **`workspace`**: `wp_id`, `branch_id`, `input_snap_id` / `output_snap_id`, and relevant `.gitignore` / discovery scope identity;
-- **`authority`**: `principal_id`, `grant_id`, `turn_id`, allow/deny/revocation/taint gate decisions across `filesystem`, `allowed_endpoints`, and `allowed_apps` (never storing raw secret values);
-- **`concurrency`, `workflow` & `experiment`**: concurrency mode (`reversible_first` vs. `history_adjusting`), conflicts/cancellations, `experiment_id`, `case_id`, `attempt_id`, vertical subagent mode (`isolated_partition` / `competition_candidate`), and background job handles.
-
-### Canonical Store Boundary (Critical Rule)
-- **OpenTelemetry (`ES`) provides clean standard span/event naming and portable trajectory interchange**, NOT the canonical replay database.
-- Because telemetry pipelines may sample, redact, drop, or truncate payloads, **`execution_history` remains the sole canonical source for workspace snapshot reconstruction** and **`context` remains the sole canonical source for model message history**.
-- **Strictly Append-Only (`trace_span_starts` + `trace_span_ends` + `trace_span_events`)**: Splitting span start and completion into separate append-only tables avoids `UPDATE` statements entirely; record corrections or late annotations strictly as newly appended events.
-- **Actual Order vs. Dependency Links**: The central 2-tuple **HLC** orders actual committed events; `parent_span_id` and span links describe causal/dependency relationships.
+| UI Surface | What `trace` Shows | Design Note / Tradeoff |
+|---|---|---|
+| **1. `Workspace` View** | **How files were modified** (per-step diffs, changed paths, before/after views). | For **rendered files** (Markdown, HTML, diagrams, etc.), the displayed trace diff may be a rendered view rather than raw source text. |
+| **2. `Session` / `context` View** | **Model first-person perspective**—clearly showing **what the model saw** (exact prompt/context/tool outputs) and **what the model did** (tool calls, reasoning, responses) step by step. | Directly reflects `context_events` without silently rewriting or hiding model-visible state. |
+| **3. Global Time Tree** | The complete cross-object **time tree** spanning sessions, manual forks, subagents, tool executions, and snapshot boundaries. | *Open / Complex*: Rich temporal tree layout & filtering across parallel/forked timelines is non-trivial and will evolve empirically with real runs. |
 
 ---
 
-## 2. Standard OpenTelemetry `ES` Attribute & Event Bindings
+## 2. Storage Boundary & Standard OTel `ES` Linkage
 
-Every ReAssay execution step (`context.send`, `file.splice + fs.bind`, `boxfile.probe`, `app.browser_search`, `subagent.compete`, `authority.gate`, `halt`) emits an OTel-compliant Span pair (`trace_span_starts` + `trace_span_ends`) with typed foreign-key columns (`context_id`, `context_seq`, `tx_seq`, `input_snap_id`, `output_snap_id`) plus standard attributes:
+| Design Choice | Rule | Tradeoff / Open |
+|---|---|---|
+| **Link Stable IDs — Never Replace Canonical Stores** | References `context_id`/`seq`, `invocation_id`/`ast_sha256`, `tx_seq`, `wp_id`/`branch_id`/`input_snap_id`/`output_snap_id`, `principal_id`/`grant_id`/`turn_id`, and `experiment_id`. | **`execution_history` and `context` remain the sole canonical replay sources** (pure read/search over `execution_history` overlaps directly with `trace`). |
+| **Strictly Append-Only Split Tables** | `trace_span_starts` + `trace_span_ends` + `trace_span_events` eliminate `UPDATE` statements; central 2-tuple HLC orders actual events while `parent_span_id` links causal trees. | Crucial for serious experiments (expensive runs, scarce test cases, ephemeral models/APIs); optional generic OTLP export stays taint-gated (`tainted_private`). |
 
-- `reassay.input_snap_id` / `reassay.output_snap_id` (pinning spatial state to temporal spans)
-- `reassay.context_id` / `reassay.context_seq` / `reassay.branch_id` / `reassay.tx_seq` / `reassay.invocation_id`
-- `reassay.principal_id` / `reassay.grant_id` / `reassay.preset_id` / `reassay.edit_lowering_adapter`
-- `reassay.model.provider` / `reassay.model.endpoint_id` / `reassay.model.id` / `reassay.model.thinking_effort`
-- `reassay.app.id` / `reassay.app.kind` *(for browser search & external app calls)*
-- `reassay.hlc.wall_ms` / `reassay.hlc.counter`
-- `reassay.concurrency.mode` / `reassay.gate.outcome`
-
-Structured **Span Events (`trace_span_events`)** capture discrete milestones:
-- `gate.yielded_tool`
-- `gate.blocked_human`
-- `gate.irreversible_wait_timeout`
-- `conflict.scoped_halt`
-- `concurrency.history_adjusted_view`
-- `competition.winner_adopted`
-- `probe.stale_verification`
-- `rewind.eh_fork`
-
----
-
-## 3. Local-First Inspection, Optional Generic OTLP Export & Unresolved Scope
-- **Local-First Trace Store**: Local SQLite `trace_span_*` tables power Page 3 ([`workflow.md`](workflow.md)) and portable benchmark trajectory exports standalone with zero external observability daemons.
-- **Optional Generic OTLP Export (Taint-Gated)**: If a user later chooses to stream OTel spans to an external OTLP collector, every `trace_span_starts` row carries `tainted_private`, and external OTLP exporters **must block tainted spans** unless the target collector is `localhost`-only or explicitly approved as `private_approved` with secret/message redaction enabled ([`authority.md`](authority.md) §4.2).
-- **Unresolved**: Retention windows, fine-grained redaction templates for external exports, event granularity bounds, intermediate pipeline stage trace granularity, and large artifact/payload reference storage remain open.
+- **Core OTel Attributes**: `reassay.input_snap_id`, `reassay.output_snap_id`, `reassay.context_id`, `reassay.context_seq`, `reassay.branch_id`, `reassay.tx_seq`, `reassay.invocation_id`, `reassay.principal_id`, `reassay.grant_id`, `reassay.preset_id`, `reassay.model.{provider,endpoint_id,id}`, `reassay.hlc.{wall_ms,counter}`, `reassay.concurrency.mode`.
+- **Milestone Span Events (`trace_span_events`)**: `state.waiting_tool`, `state.waiting_human`, `gate.irreversible_wait_timeout`, `conflict.scoped_halt`, `concurrency.history_adjusted_view`, `probe.stale_verification`, `rewind.eh_fork`.

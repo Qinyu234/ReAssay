@@ -1,78 +1,47 @@
-# `concurrency`: Central HLC, Permission-Only Agent Locks, Lock-Free Multi-Agent Concurrency, and Single-Writer SQL Posture
+# `concurrency`
 
-> **Module Boundary**
-> - **Owns**: Bounded local concurrency across vertical subagents, human edits, and local `Boxfile` runs—specifically one **central 2-tuple Hybrid Logical Clock `(hlc_wall_ms, hlc_counter)`** establishing actual committed order (distinct from dependency/ideal order), a strict **two-layer locking rule** (standard OS/runtime thread-level RW locks only for short in-process protection; **at the multi-agent layer, locks may ONLY be authority/permission locks—no blocking cross-agent concurrency locks**), **lock-free multi-agent concurrency** via two-phase short SQLite transactions checking typed `(ReadSet ∪ WriteSet) ∩ WritesSince = ∅`, **two user-selected concurrency modes** (**Reversible-first** default with bounded timeout wait before irreversible ops vs. **History-adjusting** manual opt-in targeting automatic stale read-then-write rollback and lock-free multi-agent reconciliation with explicit UB disclosure), zero-merge vertical subagent coordination (`Isolated Partition` & `eh.adopt_winner`), non-blocking read-only probes (`stale_verification`), per-`(context_id, seq)` single-writer leases, `YieldedTool` async detach, `Watchdog` timeout, cancellation safety, and the **lean single-writer SQLite (WAL) storage posture**.
-> - **Topology**: API direction is **multiagent + multiuser**; current runtime operates as **singleplayer + multiagent** on a single local host. Parallel execution is expected.
-> - **Historical Reference**: Exploratory TLA+ models in [`../spec/Spec_Concurrency.tla`](../spec/Spec_Concurrency.tla) and [`../spec/Spec_SingleWriterTape.tla`](../spec/Spec_SingleWriterTape.tla) (retired as a required verification gate; see [`verification.md`](verification.md)).
+- **Owns**: Central 2-tuple HLC ordering, two-layer locking & optional auto-expiring TTL leases, typed two-phase SQLite validation, Reversible-first vs. History-adjusting causal modes, non-blocking probes, single-writer `context` leases, and single-writer SQLite (WAL) posture.
+- **Links**: [`execution_history.md`](execution_history.md) · [`filesystem.md`](filesystem.md) · [`authority.md`](authority.md) · [`schema_and_contracts.md`](schema_and_contracts.md).
 
 ---
 
-## 1. Shared Concurrency Rules, Ordering Separation & Two-Layer Locking Rule
+## 1. Core Rules, Locking Posture & Storage Tradeoffs
 
-The concurrency model strictly distinguishes **actual execution order** from **dependency / ideal order**, and strictly separates **in-process thread locking** from **multi-agent concurrency**:
-
-- **One Central 2-Tuple HLC Orders Actual Commits**: `HLC(hlc_wall_ms, hlc_counter)` guarantees strict monotonic causal ordering across `tx_log`, `file_blobs`, `context_events`, and `trace_span_*` even across OS wall-clock jumps or sub-millisecond local commits (`UNIQUE (hlc_wall_ms, hlc_counter)` on `tx_log`). HLC orders **actual committed events**—it does not encode task dependencies.
-- **SQL Stores Sequence Relationships, Not a Second Clock**: Relational rows link source invocations, canonical ASTs, compiled instructions, parent/child snapshots, and commits; SQL timestamps do not replace or compete with the central HLC.
-- **Pure `File` vs. Contended `Filesystem`**: Because bottom-layer **`File`** operations (`file.read`, `file.grep`, `file.diff`, `file.splice`) operate purely over write-once immutable on-disk CAS blobs ([`filesystem.md`](filesystem.md)), they incur **zero locks and zero write contention**. Every compiled operation exposes its exact typed `Filesystem` `(ReadSet, WriteSet)` footprint before authorization and commit.
-- **Strict Two-Layer Locking Rule (OS Thread RW Locks vs. Permission-Only Agent Locks)**:
-  1. **In-Process Thread Level (OS / Runtime Primitives)**: Standard OS/runtime thread-level reader/writer locks (e.g., OS rwlocks, Go `sync.RWMutex`, SQLite's internal WAL writer latch) are already well-engineered and are used strictly for short in-process memory/DB protection—**never held across `5s–120s` LLM calls or local builds**.
-  2. **Multi-Agent / Task Level (Permission Locks Only — No Blocking Concurrency Locks)**: Cross-agent blocking concurrency locks are **forbidden** because concurrency-lock deadlocks across autonomous agents are extremely difficult to diagnose. At the multi-agent layer, **"locks" exist solely as [`authority`](authority.md) permission/scope boundaries** (e.g., disjoint `path_prefixes`, `RO` grants, per-`(context_id, seq)` single-writer leases). Multi-agent execution runs **lock-free** over immutable snapshots with optimistic conflict checks.
-- **Cancellation Safety**: Cancellation releases any short in-process resources immediately and leaves either **no committed effect** or a **cleanly recorded committed prefix** in `execution_history`.
-- **Deferred Distributed Barriers**: Multi-node time-barrier machinery (`T_delivery_exp`, `T_commit_wait`, `Hiccup Meter`) is deferred to [`workflow.md`](workflow.md) for future remote cloud workers.
+| Design Choice | Rule | Tradeoff / Open |
+|---|---|---|
+| **Central 2-Tuple HLC** | `(hlc_wall_ms, hlc_counter)` orders actual commits (`UNIQUE` on `tx_log`); SQL links sequences without acting as a second clock. | Separates actual committed order from task dependency order. |
+| **In-Process Thread Locks** | Standard OS/runtime RW locks (`sync.RWMutex`, SQLite WAL latch) protect short in-process critical sections only—never held across `5s–120s` LLM calls or builds. | Reuses proven OS/runtime primitives with zero custom lock machinery. |
+| **Multi-Agent Locks & Auto-Expiring TTL Leases** | Permanent unbounded cross-agent blocking locks remain forbidden. Structural isolation uses `authority` boundaries (disjoint physical `path_prefixes`, `RO` grants, per-`context` leases), while **short time-bounded auto-expiring locks (TTL leases) are acceptable** when short write exclusion helps—**always paired with a monotonic `lease_epoch` fencing token** checked inside SQLite `BEGIN IMMEDIATE` (and for OS `Boxfile` slots, a slot is never re-leased until the prior Job Object / `bwrap` process group is confirmed dead). | *Tradeoff / Open*: Fencing epochs + confirmed process death prevent zombie-writer corruption after GC pauses or OS sleep; open choice remains between heartbeat renewal vs. active writer-process liveness watch (+ TTL ceiling backstop). |
+| **Single-Writer SQLite (WAL)** | Embedded SQLite (WAL + `busy_timeout`; `synchronous = NORMAL` default, `FULL` optional for power-loss durability) is the Phase 1–3 primary store (SQLite WAL = engine crash durability only, never `execution_history`). | *Tradeoff*: Occasional brief write serialization (`< 1 ms`, batched post-exec) is negligible vs. 5–60s LLM turns while saving 300–500 MB disk, 150–300 MB RAM, and daemon ops. PostgreSQL remains optional for Phase-4 multiuser scaling. |
+| **Cancellation Safety** | Cancellation cascades down the `parent_session_id` tree, revokes `turn_tokens`, kills active `Boxfile` jobs, and releases leases immediately—leaving zero committed effect or a clean committed prefix. | Deferred distributed time barriers (`T_delivery_exp`/`T_commit_wait`) wait for Phase-4 remote workers ([`workflow.md`](workflow.md)). |
 
 ---
 
 ## 2. Two User-Selected Concurrency Modes
 
-ReAssay explicitly exposes **two user-selected concurrency modes** rather than hiding correctness tradeoffs:
-
-| Mode | Behavior | Hard Limits & Risk Disclosure |
+| Mode | Mechanism | Tradeoff & Hard Limit |
 |---|---|---|
-| **Reversible-first *(Default)*** | Record explicit `forward_ops` + `compensation_ops` in `execution_history`. Validate same-branch commits via lock-free two-phase typed `(ReadSet ∪ WriteSet) ∩ WritesSince = ∅` (Scoped Branch Halt on conflict). **Wait, with a strict timeout bound, before any irreversible operation.** | Reconstructible history does **not** by itself guarantee fresh reads or semantic correctness. Timeout on an irreversible wait **must halt/stop or escalate to the user (`BlockedHuman`)**. |
-| **History-adjusting *(Manual Opt-In Switch)*** | Designed specifically for **automatic stale read-then-write rollback/reconciliation** and **lock-free multi-agent concurrency**: constructs a **separate, derived logical history view (`derived_views`)** instead of immediately halting or relying on deadlock-prone concurrency locks. | **Actual HLC history in `execution_history` remains immutable and unchanged.** Do **not** treat history adjustment as a correctness guarantee—it is a risk-bearing tradeoff where the user explicitly accepts unresolved cases and **possible undefined behavior (UB)**. |
+| **Reversible-first *(Default)*** | CAS/SQLite-first batched `forward`/`backward` commits (host materialized only after commit); two-phase typed `(ReadSet ∪ WriteSet) ∩ WritesSince = ∅` validation on canonical physical paths (Scoped Branch Halt on conflict); **bounded timeout wait before branch-externalizing irreversible ops** (`git push`, mutating apps, purge—waiting only on active mutating turns on the same branch/host root, never on read-only probes or waiting ancestors, and **exempting `context.send`** which serializes via `context_send_reservations`), followed by atomic post-wait revalidation. | Reconstructible history does not guarantee semantic freshness; wait timeout must stop or escalate to `WaitingHuman`. |
+| **History-adjusting *(Manual Opt-In)*** | Issues explicit **causal adjustments** (e.g., **instruction deduplication** or isolated historical rewrites) into separate `derived_views` carrying `base_snap_id`. Adopting a view runs a normal `tx_log` commit asserting `branches.head_snap_id == derived_views.base_snap_id` (`ErrStale` if branch moved) and notes the rewrite in attached sessions. | *Tradeoff*: Raw HLC `tx_log` stays strictly immutable; **not** a correctness guarantee—user explicitly accepts unresolved cases and **possible UB**. |
 
 ---
 
-## 3. Contention Domains & Two-Phase Short SQLite Validation
+## 3. Typed Two-Phase Validation & Contention Matrix
 
-| Contention Domain | Protocol | Outcome on Conflict / Long Execution |
+### Typed `ReadSet` Predicates (`staged_reads`, Bound to Active `(principal_id, session_id, turn_id)` Lifetime — Fail Closed)
+- **Canonical Physical Path & Prefix Containment**: All predicates resolve to canonical physical host paths (case-normalized on Windows/macOS). Any directory move/delete (`fs_mv`, `fs_rm_r`, `fs_rmdir`) on `D` conflicts with every predicate whose target equals `D` or has segment prefix `D + "/"`. Missing/expired `staged_reads` for a turn that issued reads **fails closed (`ErrStagedReadMissing`)**.
+- **`ContentRead(physical_path)`**: Conflicts with any write (`fs_sed`, `fs_tee`, `fs_rm`, `fs_mv`, `fs_chmod`) on `physical_path` (or ancestor dir move/delete). Consulted `.gitignore` files and glob-expanded files are recorded as `ContentRead`.
+- **`DirListing(physical_dir)`**: Conflicts **only** with direct child create/delete/rename or ancestor dir move/delete—never with content-only file edits *(prevents sibling livelocks from root `ls`)*.
+- **`GlobMatch(pattern, physical_base_dir)`**: Conflicts with path create/delete/rename matching `pattern` or ancestor dir move/delete.
+
+### Two-Phase Short SQLite Protocol (CAS/SQLite-First $\to$ Atomic Host Materialization)
+1. **Phase 1 (Read Probe & Drift Check)**: Check `live` host `lstat`/hash drift (auto-committing a `host_external` snapshot if the human IDE edited disk), read against `base_snap_id`, record typed predicates in `staged_reads` (including negative absence reads), commit immediately.
+2. **Compute Window**: Run LLM / `Boxfile` with **zero open SQLite write locks** under `Watchdog` timeout, writing candidate post-op bytes into `<data_dir>/blobs/` (`fsync` + atomic rename) rather than directly onto the `live` host tree.
+3. **Phase 2 (`BEGIN IMMEDIATE` Batch Commit $\to$ Atomic Host Sync)**: Assert `lease_epoch` (if leased) and `(ReadSet ∪ WriteSet) ∩ WritesSince(branch_id / overlapping physical root, base_snap_id) = ∅`. Disjoint $\to$ commit Merkle `snapshots` + `tx_log` batch, then atomically materialize the delta to the `live` host tree (re-checking for concurrent IDE drift) and advance `last_synced_snap_id`. Intersecting $\to$ Scoped Branch Halt (live host disk untouched).
+
+| Contention Domain | Protocol | On Conflict / Long Run |
 |---|---|---|
-| **Same-Branch `Filesystem` Writes** (e.g., human edit vs. active agent on same branch) | Two-Phase Short `BEGIN IMMEDIATE` SQLite Transactions checking **typed `(ReadSet ∪ WriteSet) ∩ WritesSince(base_snap_id) = ∅`** | Under default **Reversible-first**: **Scoped Branch Halt** (`ErrWriteConflict`) + clean pre-step restore; unrelated branches continue uninterrupted. *(Under manual opt-in History-adjusting: explicit `derived_views` attempt with UB risk.)* |
-| **Vertical Subagents — Mode A (`Isolated Partition`)** | Read-only (`RO`) OR shared `branch_id` with statically disjoint `path_prefixes` enforced at `authority` PDP | Commits directly onto shared `branch_id` with zero branch fork, **zero merging**, and non-livelocking typed `DirListing` conflict predicates. |
-| **Vertical Subagents — Mode B (`Competition`)** | $N$ isolated `eh.fork(base_snap_id)` branches $\to$ parent runs **`eh.adopt_winner`** on 1 winner | Atomic single-winner pointer advance (`ErrParentBranchMoved` $\to$ `BlockedHuman` if parent moved); losing branches stay append-only; **zero merging**. |
-| **Read-Only `Boxfile` Probes** (`cargo test`, `pytest`, `tsc --noEmit`, `go test`) | Non-blocking execution on exclusive leased staging slot for `base_snap_id`; tagged with `verified_against_snap_id` | Never halts concurrent writers; tags result `stale_verification` if branch head moved during probe. |
-| **Long Local Builds / Verifiers** | Local bounded worker semaphore + async detach onto `YieldedTool` | Frees session turn immediately; other ready branches proceed within local concurrency cap. |
-| **`context` Sequence Cells & LLM Egress** | Per-`(context_id, expected_seq)` single-writer lease + pre-egress `context_send_reservations` | Immediate fast fail (`ErrStale` / `ErrLeaseMismatch`); prevents duplicate concurrent LLM billing. |
-| **`file_blobs` On-Disk CAS Storage** | Write-once immutable `zstd` level 3 files | Zero read locks; zero reader/writer contention. |
-
-### Typed `ReadSet` Predicates (Preventing Both Write Skew and Mode-A Livelocks)
-To prevent coarse directory reads (such as `ls` at repo root) from livelocking Mode-A siblings editing disjoint subdirectories, `staged_reads` tracks **typed predicates** scoped to `(principal_id, session_id, turn_id)` with an explicit TTL (`expires_at`):
-1. **`ContentRead(path)`**: Conflicts with any write (`fs.bind`, `fs.rm`, `fs.mv`) targeting `path`.
-2. **`DirListing(dir_path)`**: Conflicts **only** with direct child creation, deletion, or rename inside `dir_path`—**never** with content-only edits to existing files inside `dir_path` or nested subdirectories.
-3. **`GlobMatch(pattern, base_dir)`**: Conflicts only with path creation/deletion/rename matching `pattern`.
-
-### Two-Phase Short SQLite Protocol
-1. **Phase 1 — Short Read Probe**: Executes `cat`/`ls`/`grep`/`diff` (or opens a human CodeMirror 6 buffer) against `base_snap_id`, records typed `ReadSet` predicates in `staged_reads` bound to `(principal_id, session_id, turn_id, branch_id, base_snap_id)` (including negative reads verifying path absence before `fs.mkdir`/`fs.mv`), and commits immediately.
-2. **Lock-Free Compute Window**: Runs `context.send`, model inference, or local `Boxfile` execution with **zero open SQLite write transactions**, bounded by a `Watchdog` timeout (`max_step_duration_ms`).
-3. **Phase 2 — Serialized `BEGIN IMMEDIATE` Commit Validation**: Inside a short `BEGIN IMMEDIATE` SQLite transaction on `branch_id`, computes `WritesSince(branch_id, base_snap_id)` from `tx_log` and checks typed predicate intersection:
-   $$(\text{ReadSet} \cup \text{WriteSet}) \cap \text{WritesSince}(\text{branch\_id}, \text{base\_snap\_id}) = \emptyset$$
-   - Checking **both** typed `ReadSet` and `WriteSet` prevents **Write Skew** *and* **Lost Update** without Mode-A livelocks.
-   - If disjoint: persists new Merkle `file_trees` nodes + `snapshots` row, advances `branches.head_snap_id`, stamps next central 2-tuple `HLC`, appends `tx_log`, and clears turn-consumed `staged_reads`.
-   - If intersecting: aborts cleanly, discards uncommitted staging writes, and triggers a **Scoped Branch Halt** (leaving unrelated branches untouched).
-
----
-
-## 4. Non-Blocking Probes & Atomic Single-Winner Adoption
-
-- **Non-Blocking Read-Only Probes**: Pure verification commands declare `is_probe = true`, never commit file writes, run asynchronously under `YieldedTool` inside an exclusive leased staging slot pinned to `base_snap_id`, and return `(exit_code, diagnostics, verified_against_snap_id)`. If `branches.head_snap_id != verified_against_snap_id` upon completion, the result is tagged `stale_verification` instead of aborting concurrent edits.
-- **`eh.adopt_winner(parent_branch_id, expected_base_snap_id, winning_candidate_snap_id)`**: In Mode B (`Central-Acceptance Competition`), the parent never merges competing branches. Once the central acceptor picks **one** winning candidate meeting acceptance criteria, `eh.adopt_winner` atomically verifies `parent_branch.head_snap_id == expected_base_snap_id` and advances the parent cursor in $O(1)$ while recording `competition.winner_adopted` in [`trace`](trace.md). If the parent branch moved in the meantime, `eh.adopt_winner` **fails closed (`ErrParentBranchMoved`)** and escalates to `BlockedHuman` (offer explicit choice: inspect diff, fork, or re-verify) rather than silently spawning a detached branch.
-
----
-
-## 5. Lean Storage Engine Posture: Single-Writer Embedded SQLite (WAL)
-
-- **Phase 1–3 Primary Store — Embedded Single-Writer SQLite (`WAL` Mode + `busy_timeout`)**:
-  - ReAssay intentionally slims its local Phase 1–3 database down to **embedded single-writer SQLite in WAL mode** inside the Go Gateway binary (paired with on-disk `zstd` CAS blobs and Merkle `file_trees`).
-  - **Honest Blocking Tradeoff**: SQLite serializes all database writes to one active writer at a time, so concurrent local writers may experience brief microsecond-to-millisecond write queuing. Because local agent turns spend seconds to minutes in LLM inference or builds while SQLite commits take `< 1 ms`, **occasional short write blocking has negligible performance impact**—while eliminating PostgreSQL's 300–500 MB disk footprint, 150–300 MB idle RAM, and background daemon administration.
-  - **Never confuse SQLite's engine WAL with application-level `execution_history`**: SQLite WAL only provides crash durability and concurrent readers; `execution_history` (`tx_log`, `snapshots`, `file_trees`, `file_blobs`) is the canonical application time-travel ledger.
-- **Phase 4 Optional Multiuser Scaling**: PostgreSQL (`SERIALIZABLE` SSI + `ROLE`/`RLS`/`SECURITY DEFINER`) remains an optional Phase-4 backend strictly if multiuser networked server concurrency later requires multi-writer database scaling.
+| **Same-Branch / Overlapping `live` FS Writes** | Typed two-phase SQLite check on physical paths (+ optional fenced TTL write lease) | Scoped Branch Halt (Reversible-first; live disk clean) or `derived_views` causal adjustment (opt-in). |
+| **Delegated Subagents (Semantic Instructions)** | Governed by explicit instruction semantics & scope (`RO`, disjoint physical `path_prefixes`, or manual `eh.fork` copy in `workspace_copy_mounts` promoted via `fs_rm_r`/`fs_rmdir` + `fs_mv`) | No artificial Mode A/B taxonomy; zero automatic code merging; zero `DirListing` livelock. |
+| **`Boxfile` Probes (`exempt_exec`)** | Exclusive leased staging slot + partitioned `(taint_tier, wp_id)` cache + `WaitingTool` | Never blocks writers; tags `stale_verification` if head moved; slot never re-leased before process death. |
+| **`context` Cells & LLM Egress** | Fenced per-`context_id` lease (`lease_epoch` + TTL) + `context_send_reservations` partial unique index (+ future auto-dedup) | Fast fail (`ErrStale`); blocks concurrent `append` while `IN_FLIGHT`; prevents duplicate concurrent billing & `FAILED`-send bricking. |

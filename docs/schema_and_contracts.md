@@ -1,9 +1,9 @@
 # Core Data Schema & Interface Contracts
 
 > **Module Boundary**
-> - **Owns**: Language-agnostic **single-writer embedded SQLite (WAL)** physical DDL (`meta_*`, `file_*`, `snapshots`, `branches`, `ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `derived_views`, `context_*`, `session_grants`, `sessions`, `turn_tokens`, `exec_tickets`, `staged_reads`, `trace_*`), Host Gateway **`Authorizer` PDP invariants** (monotonically attenuated grants, segment-safe `path_prefixes`, Two-Room taint + No-Write-Down `*-property`, `allowed_endpoints`, `allowed_apps`), Gateway JSON-RPC 2.0 wire envelopes with turn-scoped `principal_token`s, append-only OpenTelemetry **`trace` (`Events & Spans`)** tables, and the **3-API Provider Wire Mapping Matrix**.
+> - **Owns**: Language-agnostic **single-writer embedded SQLite (WAL)** physical DDL (`meta_*`, `file_*`, `snapshots`, `branches`, `workspace_copy_mounts`, `ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `derived_views`, `context_*`, `session_grants`, `sessions`, `turn_tokens`, `exec_tickets`, `staged_reads`, `trace_*`) + executable append-only/taint triggers & indexes, Host Gateway **`Authorizer` PDP invariants**, Gateway JSON-RPC 2.0 wire envelopes (CSRF/Host-Origin hardened), append-only OpenTelemetry **`trace` (`Events & Spans`)** tables, and the **Provider Adapter Wire Matrix**.
 > - **Design Principle**: Implementation language is uncoupled—**this schema and contract surface is the single source of truth** across the nine concepts ([`docs/README.md`](README.md)).
-> - **Single-Writer SQLite (Phase 1–3) vs. Optional PostgreSQL (Phase 4)**: Embedded SQLite in WAL mode is the primary Phase 1–3 local store (brief write serialization is negligible for local agent turns while keeping footprint lean and daemon-free; SQLite WAL is engine crash recovery only, never application `execution_history`). Secrets are **never** stored in SQLite—they reside strictly in the OS keychain / Gateway process memory. Optional Phase-4 multiuser deployments map these exact tables onto PostgreSQL schemas (`meta.*`, `file.*`, `exec_history.*`, `context.*`, `run.*`, `trace.*`) with `ROLE`/`RLS`/`SECURITY DEFINER`.
+> - **Single-Writer SQLite (Phase 1–3) vs. Optional PostgreSQL (Phase 4)**: Embedded SQLite in WAL mode is the primary Phase 1–3 local store (`PRAGMA synchronous = NORMAL` default; `FULL` optional for power-loss durability; SQLite WAL is engine crash recovery only, never application `execution_history`). Secrets are **never** stored in SQLite—they reside strictly in the OS keychain / Gateway process memory. Optional Phase-4 multiuser deployments map these exact tables onto PostgreSQL schemas with `ROLE`/`RLS`/`SECURITY DEFINER`.
 
 ---
 
@@ -12,7 +12,7 @@
 ```sql
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
+PRAGMA synchronous = NORMAL; -- Switch to FULL when power-loss durability is required
 PRAGMA busy_timeout = 5000;
 ```
 
@@ -21,21 +21,31 @@ PRAGMA busy_timeout = 5000;
 CREATE TABLE meta_workspaces (
   wp_id               TEXT PRIMARY KEY, -- UUIDv7 / canonical UUID text
   name                TEXT NOT NULL UNIQUE,
+  workspace_kind      TEXT NOT NULL DEFAULT 'standard'
+                      CHECK (workspace_kind IN ('standard','quarantine','skills')),
   is_private          INTEGER NOT NULL DEFAULT 1 CHECK (is_private IN (0, 1)),
-  boxfile_toml        TEXT NOT NULL,
+  boxfile_toml        TEXT NOT NULL, -- Sole runtime Boxfile policy (repo reassay.box.toml is never auto-trusted)
   created_hlc_wall_ms INTEGER NOT NULL,
   created_hlc_counter INTEGER NOT NULL
 );
 
--- Multi-folder roots bound to unambiguous canonical prefixes: <root_alias>/<rel_path>
+-- Admin-configured host roots exposed in a lightweight workspace view:
+-- fs_1 / fs_2 may point to the same, different, or nested host_paths; only mount_path must be unique.
+-- Hard invariants enforced at registration:
+--   (1) No host_path in an is_private=0 workspace may equal, contain, or be contained by any is_private=1 root.
+--   (2) At most one active writable 'live' mount may cover any physical host_path subtree (overlapping aliases stay RO or 'copy').
+--   (3) host_path is canonicalized via OS realpath (case-folded on Windows/macOS) and cannot resolve inside .git/.reassay.
 CREATE TABLE meta_workspace_roots (
-  wp_id      TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
-  root_alias TEXT NOT NULL, -- e.g. 'repo', 'shared-lib'
-  host_path  TEXT NOT NULL,
-  PRIMARY KEY (wp_id, root_alias),
-  UNIQUE (wp_id, host_path)
+  wp_id               TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
+  mount_path          TEXT NOT NULL, -- Unique canonical relative mount path, e.g. 'project_name/fs_1'
+  host_path           TEXT NOT NULL, -- Canonical physical realpath
+  mount_mode          TEXT NOT NULL DEFAULT 'live' CHECK (mount_mode IN ('live', 'copy')),
+  active_live_branch  TEXT,          -- At most one active branch may live-sync to this host root
+  last_synced_snap_id TEXT,          -- Persisted watermark for crash-safe CAS/SQLite-first -> host materialization
+  PRIMARY KEY (wp_id, mount_path)
 );
 
+-- Immutable versioned Presets (enforced append-only by trigger; never UPDATE in place)
 CREATE TABLE meta_presets (
   preset_id             TEXT PRIMARY KEY,
   name                  TEXT NOT NULL UNIQUE,
@@ -45,45 +55,50 @@ CREATE TABLE meta_presets (
   created_at_ms         INTEGER NOT NULL
 );
 
--- Registered LLM inference endpoints (separate from raw curl net_domains)
+-- Registered LLM inference endpoints (separate from raw curl net_domains; modeled after Pi/OpenCode adapters)
 -- Secrets live strictly in OS keychain / process memory, referenced only by opaque secret_ref name.
 CREATE TABLE meta_endpoints (
   endpoint_id   TEXT PRIMARY KEY, -- e.g. 'deepseek-official', 'openrouter', 'opencode', 'volcengine', 'ollama-local'
-  wire_protocol TEXT NOT NULL CHECK (wire_protocol IN ('openai','anthropic','gemini')),
+  wire_protocol TEXT NOT NULL CHECK (wire_protocol IN (
+                  'openai_chat','openai_responses','anthropic_messages','gemini_generate_content','custom_adapter'
+                )),
   base_url      TEXT NOT NULL,    -- Supports custom host:port, e.g. 'http://127.0.0.1:11454/v1'
   data_tier     TEXT NOT NULL CHECK (data_tier IN ('local_only','private_approved','public_only')),
-  secret_ref    TEXT,             -- Opaque OS keychain / env key identifier (NEVER raw secret material)
+  secret_ref    TEXT,             -- Bound strictly to this endpoint_id; never caller-routable to curl
   enabled       INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1))
 );
 
--- Registered external apps & software surfaces (Browser/Web Search, future MCP & desktop/SaaS apps)
+-- Registered external apps & software surfaces (MCP, future desktop/SaaS apps; browser remains uncertain/open)
 CREATE TABLE meta_app_connectors (
-  app_id          TEXT PRIMARY KEY, -- e.g. 'browser-search', 'local-docs', 'future-mcp-linear'
+  app_id          TEXT PRIMARY KEY, -- e.g. 'local-docs', 'future-mcp-linear'
   app_kind        TEXT NOT NULL CHECK (app_kind IN ('browser_search','mcp','desktop_app','saas_api')),
   data_tier       TEXT NOT NULL CHECK (data_tier IN ('local_only','private_approved','public_only')),
   access_mode     TEXT NOT NULL CHECK (access_mode IN ('read_only','mutating')),
   config_json     TEXT NOT NULL DEFAULT '{}',
-  secret_ref      TEXT,             -- Opaque OS keychain / env key identifier
+  secret_ref      TEXT,             -- Bound strictly to this app_id
   enabled         INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1))
 );
 ```
 
-### 1.2 `file_*`, Merkle `snapshots`, `branches` & `execution_history` (Generalized `Tape`)
+### 1.2 `file_*`, Merkle `snapshots`, `branches`, `workspace_copy_mounts` & `execution_history`
 ```sql
--- [Bottom File Layer] Metadata index for write-once on-disk zstd level 3 CAS blobs (<data_dir>/blobs/aa/bb/<sha>.zst).
+-- [Snapshot Storage] Metadata index for write-once on-disk CAS blobs (<data_dir>/blobs/aa/bb/<sha>; zstd deferred).
 -- Zero paths, zero read locks, never externally addressable by raw blob_sha256 (Anti-CAS-Oracle rule).
+-- Physical purge uses mark-and-sweep reachability across all remaining file_trees (never breaks cross-workspace sharing).
 CREATE TABLE file_blobs (
-  blob_sha256         BLOB PRIMARY KEY, -- 32-byte raw SHA-256 of uncompressed content
+  blob_sha256         BLOB PRIMARY KEY CHECK (typeof(blob_sha256) = 'blob' AND length(blob_sha256) = 32),
   raw_size            INTEGER NOT NULL CHECK (raw_size >= 0),
-  zstd_size           INTEGER NOT NULL CHECK (zstd_size >= 0),
+  stored_size         INTEGER NOT NULL CHECK (stored_size >= 0),
+  compression         TEXT NOT NULL DEFAULT 'none' CHECK (compression IN ('none','zstd')),
   created_hlc_wall_ms INTEGER NOT NULL,
-  created_hlc_counter INTEGER NOT NULL
+  created_hlc_counter INTEGER NOT NULL,
+  CHECK (compression != 'none' OR raw_size = stored_size)
 );
 
--- [Upper Workspace Filesystem Layer] Content-addressed Merkle directory trees (~2 KB/edit; O(1) structural sharing).
+-- Content-addressed Merkle directory trees (~2 KB/edit; O(1) structural sharing).
 -- entries_json maps single path segment -> { "type":"file","sha256":"<hex>","exec":bool } | { "type":"dir","tree_sha256":"<hex>" }
 CREATE TABLE file_trees (
-  tree_sha256 BLOB PRIMARY KEY, -- 32-byte SHA-256 of canonical JCS entries_json
+  tree_sha256  BLOB PRIMARY KEY CHECK (typeof(tree_sha256) = 'blob' AND length(tree_sha256) = 32),
   entries_json TEXT NOT NULL
 );
 
@@ -101,93 +116,140 @@ CREATE TABLE snapshots (
 CREATE TABLE branches (
   branch_id        TEXT PRIMARY KEY,
   wp_id            TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
-  parent_branch_id TEXT REFERENCES branches(branch_id),
+  parent_branch_id TEXT,
   fork_snap_id     TEXT NOT NULL,
   head_snap_id     TEXT NOT NULL,
   version_seq      INTEGER NOT NULL DEFAULT 0,
-  FOREIGN KEY (wp_id, fork_snap_id) REFERENCES snapshots(wp_id, snap_id),
-  FOREIGN KEY (wp_id, head_snap_id) REFERENCES snapshots(wp_id, snap_id)
+  UNIQUE (wp_id, branch_id),
+  FOREIGN KEY (wp_id, parent_branch_id) REFERENCES branches(wp_id, branch_id),
+  FOREIGN KEY (wp_id, fork_snap_id)     REFERENCES snapshots(wp_id, snap_id),
+  FOREIGN KEY (wp_id, head_snap_id)     REFERENCES snapshots(wp_id, snap_id)
+);
+
+-- Run-Plane table for dynamic eh.fork copy mounts (agents/sessions never mutate Admin meta_workspace_roots)
+CREATE TABLE workspace_copy_mounts (
+  copy_id               TEXT PRIMARY KEY,
+  wp_id                 TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
+  mount_path            TEXT NOT NULL, -- Unique virtual mount path for isolated copy
+  branch_id             TEXT NOT NULL,
+  source_snap_id        TEXT NOT NULL,
+  created_by_session_id TEXT,
+  created_hlc_wall_ms   INTEGER NOT NULL,
+  created_hlc_counter   INTEGER NOT NULL,
+  UNIQUE (wp_id, mount_path),
+  FOREIGN KEY (wp_id, branch_id)      REFERENCES branches(wp_id, branch_id),
+  FOREIGN KEY (wp_id, source_snap_id) REFERENCES snapshots(wp_id, snap_id)
 );
 
 -- [Lean 2-Table AST Storage] Deduplicated canonical AST + exact raw invocation ledger.
--- Populated via existing parser library allowlist filter (no hand-written parser; no 4x node/lowering table bloat).
 CREATE TABLE ast_programs (
-  ast_sha256         BLOB PRIMARY KEY, -- 32-byte SHA-256 of (grammar_version, compiler_version, canonical_ast_json)
-  grammar_version    TEXT NOT NULL,    -- e.g. 'reassay-sh-v1'
+  ast_sha256         BLOB PRIMARY KEY CHECK (typeof(ast_sha256) = 'blob' AND length(ast_sha256) = 32),
+  grammar_version    TEXT NOT NULL, -- e.g. 'reassay-sh-v1'
   compiler_version   TEXT NOT NULL,
-  canonical_ast_json TEXT NOT NULL,    -- Deterministic RFC 8785 JCS AST snapshot
+  canonical_ast_json TEXT NOT NULL, -- Deterministic RFC 8785 JCS AST snapshot
   max_op_class       INTEGER NOT NULL CHECK (max_op_class BETWEEN 0 AND 4),
   is_reversible      INTEGER NOT NULL CHECK (is_reversible IN (0, 1))
 );
 
 CREATE TABLE source_invocations (
   invocation_id      TEXT PRIMARY KEY,
-  ast_sha256         BLOB REFERENCES ast_programs(ast_sha256), -- NULL only when compile_status != 'OK'
+  wp_id              TEXT REFERENCES meta_workspaces(wp_id),
+  session_id         TEXT, -- Attribution for rejected constructs & Class-0 reads
+  principal_id       TEXT NOT NULL,
+  ast_sha256         BLOB REFERENCES ast_programs(ast_sha256),
   raw_source_text    TEXT NOT NULL,
   cwd                TEXT NOT NULL,
-  scope_hash         BLOB NOT NULL, -- Hash of active workspace roots + .gitignore discovery scope
+  scope_hash         BLOB NOT NULL CHECK (typeof(scope_hash) = 'blob' AND length(scope_hash) = 32),
   compile_status     TEXT NOT NULL CHECK (compile_status IN ('OK','SYNTAX_ERR','FORBIDDEN_CONSTRUCT','TYPE_ERR')),
   compile_error_json TEXT,
   hlc_wall_ms        INTEGER NOT NULL,
-  hlc_counter        INTEGER NOT NULL
+  hlc_counter        INTEGER NOT NULL,
+  CHECK (
+    (compile_status = 'OK'  AND ast_sha256 IS NOT NULL AND compile_error_json IS NULL) OR
+    (compile_status != 'OK' AND ast_sha256 IS NULL     AND compile_error_json IS NOT NULL)
+  )
 );
 
 -- [execution_history — Generalized Tape] Append-only forward + 3-primitive CAS compensation ledger.
+-- One tx_log row per committed batch (invocation_ids_json holds all batched invocation IDs).
 -- Central 2-tuple HLC establishes strict canonical actual committed order across the system.
 CREATE TABLE tx_log (
   tx_seq                INTEGER PRIMARY KEY AUTOINCREMENT,
-  branch_id             TEXT NOT NULL REFERENCES branches(branch_id),
-  base_snap_id          TEXT NOT NULL REFERENCES snapshots(snap_id),
-  new_snap_id           TEXT NOT NULL REFERENCES snapshots(snap_id),
-  writer_principal      TEXT NOT NULL,
-  invocation_id         TEXT REFERENCES source_invocations(invocation_id),
-  read_set_json         TEXT NOT NULL DEFAULT '[]', -- Typed predicates: ContentRead / DirListing / GlobMatch
-  write_set_json        TEXT NOT NULL DEFAULT '[]', -- Canonical written paths + op kind
-  forward_ops_json      TEXT NOT NULL DEFAULT '[]', -- Compiled Tier-1 forward steps
-  compensation_ops_json TEXT NOT NULL DEFAULT '[]', -- Minimal CAS compensation: comp.rebind_path / comp.set_dir / comp.set_branch_head
+  wp_id                 TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
+  branch_id             TEXT NOT NULL,
+  base_snap_id          TEXT NOT NULL,
+  new_snap_id           TEXT NOT NULL,
+  writer_principal      TEXT NOT NULL, -- e.g. session principal or 'host_external' for IDE drift snapshots
+  invocation_ids_json   TEXT NOT NULL DEFAULT '[]', -- JSON array of source_invocations.invocation_id
+  read_set_json         TEXT NOT NULL DEFAULT '[]', -- Canonical physical-path typed predicates
+  write_set_json        TEXT NOT NULL DEFAULT '[]', -- Canonical physical written paths + op kind
+  forward_ops_json      TEXT NOT NULL DEFAULT '[]', -- Compiled Tier-1 fs_* forward steps
+  compensation_ops_json TEXT NOT NULL DEFAULT '[]', -- comp.rebind_path (file/dir) / comp.set_dir / comp.set_branch_head
   descriptor_json       TEXT,                       -- Required when is_reversible = 0 (eh.record_irreversible)
   is_reversible         INTEGER NOT NULL DEFAULT 1 CHECK (is_reversible IN (0, 1)),
   hlc_wall_ms           INTEGER NOT NULL,
   hlc_counter           INTEGER NOT NULL,
   UNIQUE (hlc_wall_ms, hlc_counter),
-  CHECK ((is_reversible = 1 AND descriptor_json IS NULL) OR (is_reversible = 0 AND compensation_ops_json = '[]' AND descriptor_json IS NOT NULL))
+  FOREIGN KEY (wp_id, branch_id)    REFERENCES branches(wp_id, branch_id),
+  FOREIGN KEY (wp_id, base_snap_id) REFERENCES snapshots(wp_id, snap_id),
+  FOREIGN KEY (wp_id, new_snap_id)  REFERENCES snapshots(wp_id, snap_id),
+  CHECK (
+    (is_reversible = 1 AND descriptor_json IS NULL) OR
+    (is_reversible = 0 AND new_snap_id = base_snap_id AND compensation_ops_json = '[]' AND descriptor_json IS NOT NULL)
+  )
 );
+
+-- Prevent silent history divergence on reversible commits for the same branch
+CREATE UNIQUE INDEX uq_tx_log_reversible_base
+  ON tx_log(branch_id, base_snap_id)
+  WHERE is_reversible = 1;
 
 -- Minimal compensation ledger for workspace / context / workflow / experiment metadata changes
 CREATE TABLE domain_compensations (
   comp_seq          INTEGER PRIMARY KEY AUTOINCREMENT,
   domain            TEXT NOT NULL CHECK (domain IN ('workspace','context','workflow','experiment')),
   entity_id         TEXT NOT NULL,
+  linked_tx_seq     INTEGER REFERENCES tx_log(tx_seq),
   writer_principal  TEXT NOT NULL,
   comp_op           TEXT NOT NULL, -- comp.restore_workspace_scope | comp.select_context_prefix | comp.restore_workflow_state | comp.supersede_record
   prior_state_json  TEXT NOT NULL,
   hlc_wall_ms       INTEGER NOT NULL,
-  hlc_counter       INTEGER NOT NULL
+  hlc_counter       INTEGER NOT NULL,
+  UNIQUE (hlc_wall_ms, hlc_counter)
 );
 
--- Separate derived logical history views for manual opt-in History-adjusting mode (never mutates tx_log)
+-- Separate derived logical history views for manual opt-in History-adjusting mode (never mutates tx_log).
+-- Adopting a view MUST assert branches.head_snap_id == derived_views.base_snap_id inside BEGIN IMMEDIATE.
 CREATE TABLE derived_views (
   view_id           TEXT PRIMARY KEY,
-  base_branch_id    TEXT NOT NULL REFERENCES branches(branch_id),
-  derived_snap_id   TEXT NOT NULL REFERENCES snapshots(snap_id),
+  wp_id             TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
+  base_branch_id    TEXT NOT NULL,
+  base_snap_id      TEXT NOT NULL,
+  derived_snap_id   TEXT NOT NULL,
   plan_json         TEXT NOT NULL,
   status            TEXT NOT NULL CHECK (status IN ('ACTIVE','DISCARDED','ADOPTED')),
   hlc_wall_ms       INTEGER NOT NULL,
-  hlc_counter       INTEGER NOT NULL
+  hlc_counter       INTEGER NOT NULL,
+  FOREIGN KEY (wp_id, base_branch_id)  REFERENCES branches(wp_id, branch_id),
+  FOREIGN KEY (wp_id, base_snap_id)    REFERENCES snapshots(wp_id, snap_id),
+  FOREIGN KEY (wp_id, derived_snap_id) REFERENCES snapshots(wp_id, snap_id)
 );
 ```
 
 ### 1.3 `context_*` (Ordered Model Input & Response History + Anti-Double-Billing Reservations)
 ```sql
 CREATE TABLE context_streams (
-  context_id        TEXT PRIMARY KEY,
-  preset_id         TEXT NOT NULL REFERENCES meta_presets(preset_id),
-  parent_context_id TEXT REFERENCES context_streams(context_id),
-  parent_prefix_seq INTEGER,
-  archived          INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
-  tainted_private   INTEGER NOT NULL DEFAULT 0 CHECK (tainted_private IN (0, 1)), -- Monotonic: 0 -> 1 only
-  active_lease      TEXT, -- Current single-writer principal_id
-  current_seq       INTEGER NOT NULL DEFAULT 0
+  context_id          TEXT PRIMARY KEY,
+  preset_id           TEXT NOT NULL REFERENCES meta_presets(preset_id),
+  parent_context_id   TEXT REFERENCES context_streams(context_id),
+  parent_prefix_seq   INTEGER,
+  archived            INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+  tainted_private     INTEGER NOT NULL DEFAULT 0 CHECK (tainted_private IN (0, 1)), -- Monotonic: 0 -> 1 only
+  active_lease        TEXT,    -- Current single-writer principal_id
+  lease_epoch         INTEGER NOT NULL DEFAULT 0, -- Monotonic fencing epoch against zombie writers
+  lease_expires_at_ms INTEGER, -- Bounded TTL ceiling (prevents unbounded deadlocks)
+  current_seq         INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (parent_context_id, parent_prefix_seq) REFERENCES context_events(context_id, seq)
 );
 
 CREATE TABLE context_events (
@@ -195,8 +257,9 @@ CREATE TABLE context_events (
   seq                         INTEGER NOT NULL CHECK (seq >= 1),
   writer_principal            TEXT NOT NULL,
   role                        TEXT NOT NULL CHECK (role IN ('user','assistant','tool','system_summary')),
-  origin_provider             TEXT CHECK (origin_provider IN ('openai','anthropic','gemini')),
-  model_spec_json             TEXT, -- { provider, endpoint_id, model_id, thinking_effort }
+  -- Exact adapter+endpoint+model provenance tag (prevents corrupting opaque blocks across OpenAI-compat providers)
+  opaque_origin_tag           TEXT, -- e.g. 'deepseek-official:openai_chat:deepseek-reasoner'
+  model_spec_json             TEXT, -- { provider, endpoint_id, model_id, reasoning_config }
   project_instr_refs_json     TEXT NOT NULL DEFAULT '[]', -- Discovered AGENTS.md/CLAUDE.md/GEMINI.md path+scope refs
   canonical_blocks_json       TEXT NOT NULL,
   provider_opaque_blocks_json TEXT NOT NULL DEFAULT '[]',
@@ -207,85 +270,103 @@ CREATE TABLE context_events (
   hlc_wall_ms                 INTEGER NOT NULL,
   hlc_counter                 INTEGER NOT NULL,
   PRIMARY KEY (context_id, seq),
-  UNIQUE (context_id, idempotency_key)
+  UNIQUE (context_id, idempotency_key),
+  CHECK (provider_opaque_blocks_json = '[]' OR opaque_origin_tag IS NOT NULL)
 );
 
--- Pre-egress reservation preventing concurrent duplicate LLM billing before context.send response arrives
+-- Pre-egress reservation preventing concurrent duplicate LLM billing before context.send response arrives.
+-- Uses reservation_id PK + partial unique index so FAILED sends never brick (context_id, expected_seq).
+-- Startup recovery moves orphaned IN_FLIGHT rows to UNKNOWN_INTERRUPTED + WaitingHuman (never silent auto-retry).
 CREATE TABLE context_send_reservations (
+  reservation_id   TEXT PRIMARY KEY,
   context_id       TEXT NOT NULL REFERENCES context_streams(context_id),
   expected_seq     INTEGER NOT NULL,
   idempotency_key  TEXT NOT NULL,
   principal_id     TEXT NOT NULL,
   endpoint_id      TEXT NOT NULL REFERENCES meta_endpoints(endpoint_id),
-  status           TEXT NOT NULL CHECK (status IN ('IN_FLIGHT','COMMITTED','FAILED')),
+  status           TEXT NOT NULL CHECK (status IN ('IN_FLIGHT','COMMITTED','FAILED','UNKNOWN_INTERRUPTED')),
   created_at_ms    INTEGER NOT NULL,
-  PRIMARY KEY (context_id, expected_seq),
+  expires_at_ms    INTEGER NOT NULL,
   UNIQUE (context_id, idempotency_key)
 );
+
+CREATE UNIQUE INDEX uq_ctx_send_active
+  ON context_send_reservations(context_id, expected_seq)
+  WHERE status IN ('IN_FLIGHT', 'COMMITTED');
 ```
 
-### 1.4 `run` State (Authority Grants, Vertical Session Tree, Turn Tokens, Exec Tickets, Typed Staged Reads)
+### 1.4 `run` State (Immutable Authority Grants, Vertical Session Tree, Turn Tokens, Exec Tickets, Typed Staged Reads)
 ```sql
+-- Immutable grants (enforced append-only by trigger; always mint a new grant_id rather than mutating)
 CREATE TABLE session_grants (
   grant_id               TEXT PRIMARY KEY,
   parent_grant_id        TEXT REFERENCES session_grants(grant_id),
-  allowed_ops_json       TEXT NOT NULL,          -- JSON string array subset of Sigma_all
+  allowed_ops_json       TEXT NOT NULL,          -- JSON string array subset of canonical Sigma_all (fs_*, etc.)
   exempt_exec_json       TEXT NOT NULL DEFAULT '[]',
   -- { "<wp_id>": { "mode": "NONE" | "RO" | "RW", "path_prefixes": ["repo/src/parser/"] } }
   wp_scopes_json         TEXT NOT NULL,
   net_domains_json       TEXT NOT NULL DEFAULT '[]', -- Raw curl domains only (must be [] if private RO/RW or tainted)
   allowed_endpoints_json TEXT NOT NULL DEFAULT '[]', -- Approved meta_endpoints.endpoint_id list
-  allowed_apps_json      TEXT NOT NULL DEFAULT '[]', -- Approved { "app_id", "access_mode" } list
+  allowed_apps_json      TEXT NOT NULL DEFAULT '[]', -- Approved [{ "app_id", "access_mode": "read_only"|"mutating" }]
   secret_refs_json       TEXT NOT NULL DEFAULT '[]',
   max_depth              INTEGER NOT NULL CHECK (max_depth >= 0)
 );
 
 CREATE TABLE sessions (
   session_id         TEXT PRIMARY KEY,
-  parent_session_id  TEXT REFERENCES sessions(session_id), -- Strict vertical tree
-  vertical_mode      TEXT NOT NULL CHECK (vertical_mode IN ('root','isolated_partition','competition_candidate')),
+  parent_session_id  TEXT REFERENCES sessions(session_id), -- Vertical parent-child tree (cascading halt/revocation)
   concurrency_mode   TEXT NOT NULL DEFAULT 'reversible_first'
                      CHECK (concurrency_mode IN ('reversible_first','history_adjusting')),
-  task_contract_json TEXT, -- { task_spec, acceptance_criteria } required when vertical_mode != 'root'
+  task_contract_json TEXT, -- Explicit semantic task instruction & acceptance contract for delegated work
+  wp_id              TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
   active_context_id  TEXT NOT NULL REFERENCES context_streams(context_id),
-  branch_id          TEXT NOT NULL REFERENCES branches(branch_id),
+  branch_id          TEXT NOT NULL,
   grant_id           TEXT NOT NULL REFERENCES session_grants(grant_id),
-  gate_state         TEXT NOT NULL CHECK (gate_state IN ('Ready','YieldedTool','BlockedHuman','Halted')),
-  model_spec_json    TEXT NOT NULL
+  tainted_private    INTEGER NOT NULL DEFAULT 0 CHECK (tainted_private IN (0, 1)), -- Monotonic: 0 -> 1 only
+  wait_state         TEXT NOT NULL CHECK (wait_state IN ('Ready','WaitingTool','WaitingHuman','Stopped')),
+  active_turn_id     TEXT, -- Enforces single active turn per session & crash-recovery linkage for WaitingTool
+  wait_reason_json   TEXT,
+  model_spec_json    TEXT NOT NULL, -- { provider, endpoint_id, model_id, reasoning_config } (per-model adapted)
+  FOREIGN KEY (wp_id, branch_id) REFERENCES branches(wp_id, branch_id)
 );
 
 CREATE TABLE turn_tokens (
-  token_sha256  BLOB PRIMARY KEY,
+  token_sha256  BLOB PRIMARY KEY CHECK (typeof(token_sha256) = 'blob' AND length(token_sha256) = 32),
   principal_id  TEXT NOT NULL,
   session_id    TEXT NOT NULL REFERENCES sessions(session_id),
   grant_id      TEXT NOT NULL REFERENCES session_grants(grant_id),
   turn_id       TEXT NOT NULL,
   expires_at_ms INTEGER NOT NULL,
-  revoked       INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1))
+  revoked       INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1)),
+  UNIQUE (token_sha256, grant_id, turn_id)
 );
 
 -- Single-use short-TTL execution tickets for Boxfile, context.send, pkg_registry, curl, and external apps
 CREATE TABLE exec_tickets (
   ticket_id     TEXT PRIMARY KEY,
-  token_sha256  BLOB NOT NULL REFERENCES turn_tokens(token_sha256),
-  grant_id      TEXT NOT NULL REFERENCES session_grants(grant_id),
+  token_sha256  BLOB NOT NULL CHECK (typeof(token_sha256) = 'blob' AND length(token_sha256) = 32),
+  grant_id      TEXT NOT NULL,
   turn_id       TEXT NOT NULL,
-  op            TEXT NOT NULL,
-  args_sha256   BLOB NOT NULL,
+  op            TEXT NOT NULL, -- Canonical Sigma_all operator name (e.g. 'fs_cat', 'context.send', 'boxfile.run_probe')
+  args_sha256   BLOB NOT NULL CHECK (typeof(args_sha256) = 'blob' AND length(args_sha256) = 32), -- JCS over rewritten concrete args
   expires_at_ms INTEGER NOT NULL,
-  consumed      INTEGER NOT NULL DEFAULT 0 CHECK (consumed IN (0, 1))
+  consumed      INTEGER NOT NULL DEFAULT 0 CHECK (consumed IN (0, 1)),
+  FOREIGN KEY (token_sha256, grant_id, turn_id) REFERENCES turn_tokens(token_sha256, grant_id, turn_id)
 );
 
--- Typed Phase-1 ReadSet predicates scoped to (principal_id, session_id, turn_id) with TTL
+-- Typed Phase-1 ReadSet predicates scoped to (principal_id, session_id, turn_id); bound to turn lifetime (fail closed if missing)
 CREATE TABLE staged_reads (
   tx_id           TEXT PRIMARY KEY,
+  wp_id           TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
   principal_id    TEXT NOT NULL,
   session_id      TEXT NOT NULL REFERENCES sessions(session_id),
   turn_id         TEXT NOT NULL,
-  branch_id       TEXT NOT NULL REFERENCES branches(branch_id),
-  base_snap_id    TEXT NOT NULL REFERENCES snapshots(snap_id),
-  predicates_json TEXT NOT NULL, -- [{ "kind":"ContentRead"|"DirListing"|"GlobMatch", "target":"..." }]
-  expires_at_ms   INTEGER NOT NULL
+  branch_id       TEXT NOT NULL,
+  base_snap_id    TEXT NOT NULL,
+  predicates_json TEXT NOT NULL, -- [{ "kind":"ContentRead"|"DirListing"|"GlobMatch", "physical_path":"..." }]
+  expires_at_ms   INTEGER NOT NULL,
+  FOREIGN KEY (wp_id, branch_id)    REFERENCES branches(wp_id, branch_id),
+  FOREIGN KEY (wp_id, base_snap_id) REFERENCES snapshots(wp_id, snap_id)
 );
 ```
 
@@ -296,12 +377,15 @@ CREATE TABLE trace_span_starts (
   trace_id        TEXT NOT NULL,     -- 32-hex OTel TraceId
   span_id         TEXT PRIMARY KEY,  -- 16-hex OTel SpanId
   parent_span_id  TEXT,
-  name            TEXT NOT NULL,     -- e.g. 'context.send', 'file.splice', 'boxfile.probe', 'app.browser_search'
+  name            TEXT NOT NULL,     -- e.g. 'context.send', 'fs_sed', 'boxfile.run_probe', 'app.mcp_call'
   kind            TEXT NOT NULL CHECK (kind IN ('INTERNAL','CLIENT','SERVER')),
   start_time_ns   INTEGER NOT NULL,
   hlc_wall_ms     INTEGER NOT NULL,
   hlc_counter     INTEGER NOT NULL,
   -- Typed nullable correlation references into canonical stores
+  session_id      TEXT REFERENCES sessions(session_id),
+  branch_id       TEXT REFERENCES branches(branch_id),
+  invocation_id   TEXT REFERENCES source_invocations(invocation_id),
   context_id      TEXT REFERENCES context_streams(context_id),
   context_seq     INTEGER,
   tx_seq          INTEGER REFERENCES tx_log(tx_seq),
@@ -309,7 +393,8 @@ CREATE TABLE trace_span_starts (
   tainted_private INTEGER NOT NULL DEFAULT 0 CHECK (tainted_private IN (0, 1)),
   attributes_json TEXT NOT NULL DEFAULT '{}',
   UNIQUE (trace_id, span_id),
-  FOREIGN KEY (trace_id, parent_span_id) REFERENCES trace_span_starts(trace_id, span_id)
+  FOREIGN KEY (trace_id, parent_span_id) REFERENCES trace_span_starts(trace_id, span_id),
+  FOREIGN KEY (context_id, context_seq)  REFERENCES context_events(context_id, seq)
 );
 
 CREATE TABLE trace_span_ends (
@@ -326,12 +411,62 @@ CREATE TABLE trace_span_ends (
 CREATE TABLE trace_span_events (
   event_id        INTEGER PRIMARY KEY AUTOINCREMENT,
   span_id         TEXT NOT NULL REFERENCES trace_span_starts(span_id),
-  name            TEXT NOT NULL, -- e.g. 'conflict.scoped_halt', 'competition.winner_adopted', 'gate.blocked_human', 'rewind.eh_fork'
+  name            TEXT NOT NULL, -- e.g. 'conflict.scoped_halt', 'state.waiting_human', 'gate.irreversible_wait_timeout', 'rewind.eh_fork'
   time_ns         INTEGER NOT NULL,
   hlc_wall_ms     INTEGER NOT NULL,
   hlc_counter     INTEGER NOT NULL,
   attributes_json TEXT NOT NULL DEFAULT '{}'
 );
+```
+
+### 1.6 Mandatory Integrity Triggers & Hot-Path Indexes
+```sql
+-- Append-only enforcement triggers (representative set; Phase-0 migration covers all immutable tables)
+CREATE TRIGGER trg_no_upd_tx_log BEFORE UPDATE ON tx_log BEGIN SELECT RAISE(ABORT, 'tx_log is append-only'); END;
+CREATE TRIGGER trg_no_del_tx_log BEFORE DELETE ON tx_log BEGIN SELECT RAISE(ABORT, 'tx_log is append-only'); END;
+CREATE TRIGGER trg_no_upd_ctx_events BEFORE UPDATE ON context_events BEGIN SELECT RAISE(ABORT, 'context_events is append-only'); END;
+CREATE TRIGGER trg_no_del_ctx_events BEFORE DELETE ON context_events BEGIN SELECT RAISE(ABORT, 'context_events is append-only'); END;
+CREATE TRIGGER trg_no_upd_grants BEFORE UPDATE ON session_grants BEGIN SELECT RAISE(ABORT, 'session_grants is immutable'); END;
+CREATE TRIGGER trg_no_del_grants BEFORE DELETE ON session_grants BEGIN SELECT RAISE(ABORT, 'session_grants is immutable'); END;
+CREATE TRIGGER trg_no_upd_presets BEFORE UPDATE ON meta_presets BEGIN SELECT RAISE(ABORT, 'meta_presets is immutable'); END;
+CREATE TRIGGER trg_no_del_presets BEFORE DELETE ON meta_presets BEGIN SELECT RAISE(ABORT, 'meta_presets is immutable'); END;
+CREATE TRIGGER trg_no_upd_trace_starts BEFORE UPDATE ON trace_span_starts BEGIN SELECT RAISE(ABORT, 'trace is append-only'); END;
+CREATE TRIGGER trg_no_del_trace_starts BEFORE DELETE ON trace_span_starts BEGIN SELECT RAISE(ABORT, 'trace is append-only'); END;
+CREATE TRIGGER trg_no_upd_trace_ends BEFORE UPDATE ON trace_span_ends BEGIN SELECT RAISE(ABORT, 'trace is append-only'); END;
+CREATE TRIGGER trg_no_del_trace_ends BEFORE DELETE ON trace_span_ends BEGIN SELECT RAISE(ABORT, 'trace is append-only'); END;
+CREATE TRIGGER trg_no_upd_trace_events BEFORE UPDATE ON trace_span_events BEGIN SELECT RAISE(ABORT, 'trace is append-only'); END;
+CREATE TRIGGER trg_no_del_trace_events BEFORE DELETE ON trace_span_events BEGIN SELECT RAISE(ABORT, 'trace is append-only'); END;
+
+-- Monotonic taint & archived-context protection
+CREATE TRIGGER trg_ctx_monotonic_taint BEFORE UPDATE ON context_streams
+WHEN OLD.tainted_private = 1 AND NEW.tainted_private = 0
+BEGIN SELECT RAISE(ABORT, 'tainted_private is monotonic'); END;
+
+CREATE TRIGGER trg_session_monotonic_taint BEFORE UPDATE ON sessions
+WHEN OLD.tainted_private = 1 AND NEW.tainted_private = 0
+BEGIN SELECT RAISE(ABORT, 'session tainted_private is monotonic'); END;
+
+CREATE TRIGGER trg_ctx_archived_no_upd BEFORE UPDATE ON context_streams
+WHEN OLD.archived = 1
+BEGIN SELECT RAISE(ABORT, 'archived context_stream is immutable'); END;
+
+CREATE TRIGGER trg_ctx_archived_no_event BEFORE INSERT ON context_events
+WHEN (SELECT archived FROM context_streams WHERE context_id = NEW.context_id) = 1
+BEGIN SELECT RAISE(ABORT, 'cannot append to archived context_stream'); END;
+
+CREATE TRIGGER trg_ctx_archived_no_send BEFORE INSERT ON context_send_reservations
+WHEN (SELECT archived FROM context_streams WHERE context_id = NEW.context_id) = 1
+BEGIN SELECT RAISE(ABORT, 'cannot send on archived context_stream'); END;
+
+-- Hot-path query indexes
+CREATE INDEX idx_tx_log_branch_seq       ON tx_log(branch_id, tx_seq);
+CREATE INDEX idx_snapshots_wp_hlc        ON snapshots(wp_id, hlc_wall_ms, hlc_counter);
+CREATE INDEX idx_turn_tokens_sess_active ON turn_tokens(session_id, revoked);
+CREATE INDEX idx_staged_reads_turn       ON staged_reads(principal_id, session_id, turn_id);
+CREATE INDEX idx_staged_reads_expiry     ON staged_reads(expires_at_ms);
+CREATE INDEX idx_exec_tickets_token      ON exec_tickets(token_sha256, consumed);
+CREATE INDEX idx_trace_starts_session    ON trace_span_starts(session_id, start_time_ns);
+CREATE INDEX idx_trace_starts_branch     ON trace_span_starts(branch_id, start_time_ns);
 ```
 
 ---
@@ -341,19 +476,22 @@ CREATE TABLE trace_span_events (
 Enforced centrally inside the Go Host Gateway **`Authorizer` middleware** in Phase 1–3 single-writer SQLite (and mirrored into PostgreSQL `ROLE`/`RLS`/triggers in optional Phase-4 multiuser deployments):
 
 1. **Append-Only History & Secret Isolation**:
-   - The Gateway exposes zero `UPDATE`/`DELETE` paths over `file_blobs`, `file_trees`, `snapshots`, `ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `context_events`, and `trace_span_*` (enforced additionally via SQLite `BEFORE UPDATE`/`BEFORE DELETE` abort triggers).
-   - Secrets reside strictly in OS keychain / process memory (never stored inside SQLite; never passed into `Boxfile` subprocess environments).
-2. **Grant Lattice, Segment-Safe Prefixes, Two-Room Isolation & No-Write-Down (`*-property`)**:
-   - On every child grant creation (`parent_grant_id IS NOT NULL`), rejects unless `allowed_ops`, `exempt_exec`, `net_domains`, `allowed_endpoints`, `allowed_apps`, and `secret_refs` are subsets of the parent grant, `max_depth <= parent.max_depth - 1`, and for every workspace `wp_scopes[w].mode <= parent.wp_scopes[w].mode` with segment-boundary containment (`parent == "" || child == parent || strings.HasPrefix(child, strings.TrimRight(parent, "/") + "/")`).
-   - **Static Two-Room Rule**: If `len(net_domains) > 0`, rejects unless every private workspace (`is_private = 1`) has `mode = 'NONE'`.
-   - **No-Write-Down (`*-property`)**: If a grant holds `RO` or `RW` on any private workspace—or attaches to a context with `tainted_private = 1`—rejects any `RW` scope on non-private workspaces (`is_private = 0`).
-3. **Monotonic Taint & Typed Egress Gate (`context_streams` & `sessions`)**:
-   - SQLite trigger forbids flipping `context_streams.tainted_private` from `1` back to `0` and forbids mutating rows where `archived = 1`.
-   - When `context.tainted_private = 1`: rejects (`ErrTaintedEgress` / `ErrTaintedNetworkSwitch`) any raw `net_domains != []`, any `context.send` targeting an endpoint with `data_tier = 'public_only'`, and any app connector invocation targeting an app with `data_tier = 'public_only'`.
+   - Zero `UPDATE`/`DELETE` paths over `file_blobs`, `file_trees`, `snapshots`, `ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `context_events`, `session_grants`, `meta_presets`, and `trace_span_*` (reinforced by SQLite triggers above).
+   - Secrets reside strictly in OS keychain / process memory, looked up exclusively via `meta_endpoints.secret_ref` / `meta_app_connectors.secret_ref` (never caller-routable to `curl` and never passed into `Boxfile` subprocess environments).
+2. **Grant Lattice, Physical-Path Prefix Containment, Two-Room Isolation & No-Write-Down (`*-property`)**:
+   - Canonical `Sigma_all` uses Bash-native `fs_*` operator names (`fs_stat`, `fs_cat`, `fs_sed_r`, `fs_ls`, `fs_grep`, `fs_sed`, `fs_tee`, `fs_rm`, `fs_mv`, `fs_mkdir`, `fs_rmdir`, `fs_chmod`, Tier-2 `fs_*`), `eh.*`, `context.*`, `boxfile.*`, `curl.get`, and `app.*`.
+   - On every child grant creation (`parent_grant_id IS NOT NULL`), rejects unless `allowed_ops`, `exempt_exec`, `net_domains`, `allowed_endpoints`, and `secret_refs` are subsets of the parent grant, `max_depth <= parent.max_depth - 1`, `allowed_apps` obeys the lattice `read_only <= mutating` (and `enabled = 1`, `grant.access_mode <= connector.access_mode`), and `wp_scopes` resolves to canonical physical paths with segment-boundary containment (`parent == "" || child == parent || strings.HasPrefix(child, strings.TrimRight(parent, "/") + "/")`).
+   - **Static Two-Room Rule & Privacy-Tier Non-Overlap**: If `len(net_domains) > 0`, rejects unless every private workspace (`is_private = 1`) has `mode = 'NONE'`. Mounting a `host_path` inside `is_private = 0` that overlaps/nests with any `is_private = 1` root is rejected at registration.
+   - **No-Write-Down (`*-property`)**: Grants holding `RO`/`RW` on any private workspace—or sessions/contexts with `tainted_private = 1`—cannot hold `RW` on non-private workspaces (`is_private = 0`).
+   - **Platform Boundary Honesty (Windows `Boxfile`)**: Two-Room network/FS containment against `Boxfile` subprocesses holds under OS-sandboxed runtimes (Linux `bwrap --unshare-net` or future Docker); on unsandboxed local Windows Job Objects, running `Boxfile` under `tainted_private = 1` (or with `net_domains != []`) requires explicit `WaitingHuman` confirmation or an opt-in workspace trust flag.
+3. **Synchronous Pre-Read Monotonic Taint & Typed Egress Gate**:
+   - Reading any private workspace (`is_private = 1`) flips `sessions.tainted_private := 1` and `context_streams.tainted_private := 1` **synchronously in SQLite BEFORE returning any byte** (never deferred to post-exec batching) and propagates to all child sessions and `/compact` contexts.
+   - When `tainted_private = 1`: rejects (`ErrTaintedEgress`) any raw `net_domains != []`, any disabled or `public_only` endpoint (`meta_endpoints.enabled = 1`), and any disabled or `public_only` app connector (`meta_app_connectors.enabled = 1`).
+   - **Caller `base_snap_id` Verification**: Every RPC carrying `base_snap_id` must verify `snapshots.wp_id` is authorized by `grant.wp_scopes` and reachable on the session's `branch_id` (prevents cross-workspace/historical read oracles).
 
 ---
 
-## 3. Gateway Wire Envelope (JSON-RPC 2.0 Over Local HTTP / Loopback TCP)
+## 3. Gateway Wire Envelope (JSON-RPC 2.0 Over Local Loopback)
 
 ```json
 {
@@ -362,30 +500,31 @@ Enforced centrally inside the Go Host Gateway **`Authorizer` middleware** in Pha
   "method": "tools/call",
   "params": {
     "principal_token": "<opaque_turn_scoped_secret>",
-    "op": "cat",
+    "op": "fs_cat",
     "base_snap_id": "<uuid>",
-    "arguments": { "path": "repo/src/main.ts", "start_line": 1, "end_line": 120 }
+    "arguments": { "path": "project_name/fs_1/src/main.ts", "start_line": 1, "end_line": 120 }
   }
 }
 ```
 
-- **Single-Use Execution Tickets**: Before any `Boxfile` command, `curl`, `context.send`, `pkg_registry` request, or external app connector call, the Gateway `Authorizer` validates `principal_token` (`revoked = 0`, `now < expires_at_ms`, `gate_state = 'Ready'`), checks compiled effects + taint + `allowed_endpoints`/`allowed_apps`, and inserts a single-use row in `exec_tickets` consumed atomically by the PEP handler.
+- **Localhost CSRF & DNS-Rebinding Protection**: Gateway binds strictly to `127.0.0.1` (ephemeral port or OS IPC socket), validates strict `Host` and `Origin` allowlists, and requires a per-boot cryptographically random admin token for all human Web UI / `meta_*` / `WaitingHuman` approval RPCs.
+- **Atomic Single-Use Execution Tickets**: Before any `Boxfile` command, `curl`, `context.send`, `pkg_registry` request, or external app connector call, `Authorizer` inserts a single-use `exec_tickets` row hashed (`args_sha256`, RFC 8785 JCS) over the **rewritten concrete arguments**. The PEP consumes it atomically inside one SQLite `UPDATE` verifying `consumed = 0`, `expires_at_ms > now`, `turn_tokens.revoked = 0`, `turn_tokens.expires_at_ms > now`, and `sessions.wait_state = 'Ready'` (closing revocation TOCTOU).
 
 ---
 
-## 4. Three Wire Protocol Families & Provider Endpoint Mapping
+## 4. Provider Adapter Wire Matrix (Borrowed from Pi `packages/ai` / OpenCode)
 
-- **Phase-1 MVP Baseline**: **DeepSeek Official API** (OpenAI-compatible wire, registered in `meta_endpoints` with explicit `data_tier`).
-- **Extended Presets (Configurable `base_url` + Custom Port)**: **OpenRouter**, **OpenCode**, **Volcengine (Ark)**, OpenAI, Anthropic, Google Gemini, Kimi, GLM, Hunyuan, and local **Ollama** (user-configurable port, e.g. `http://127.0.0.1:11454/v1`, `data_tier = 'local_only'`). *(Alibaba Cloud / DashScope excluded.)*
+- **Phase-1 MVP Baseline**: **DeepSeek Official API** (`wire_protocol = 'openai_chat'`, registered in `meta_endpoints` with explicit `data_tier`).
+- **Extended Presets (Configurable `base_url` + Custom Port)**: **OpenRouter**, **OpenCode**, **Volcengine (Ark)**, OpenAI (`openai_chat` / `openai_responses`), Anthropic (`anthropic_messages`), Google Gemini (`gemini_generate_content`), Kimi, GLM, Hunyuan, and local **Ollama** (user-configurable port, e.g. `http://127.0.0.1:11454/v1`, `data_tier = 'local_only'`). *(Alibaba Cloud / DashScope excluded.)*
 
-| Canonical `context` Concept | OpenAI API Family (`Chat` Compat / `Responses` — DeepSeek MVP, OpenRouter, OpenCode, Volcengine, Ollama, Kimi/GLM/HY) | Anthropic (`Messages API`) | Google Gemini (`generateContent`) |
+| Canonical `context` Concept | OpenAI Family (`openai_chat` / `openai_responses` — DeepSeek MVP, OpenRouter, OpenCode, Volcengine, Ollama, Kimi/GLM/HY) | Anthropic (`anthropic_messages`) | Google Gemini (`gemini_generate_content`) |
 |---|---|---|---|
-| **`Preset.system_prompt`** | `instructions` (Responses) / `system` message (Chat) | Top-level `system` (+ `cache_control`) | `systemInstruction` |
+| **`Preset.system_prompt`** | `instructions` (`openai_responses`) / `system` message (`openai_chat`) | Top-level `system` (+ `cache_control`) | `systemInstruction` |
 | **`Preset.tool_defs[]`** | `tools[].{type:"function", name, description, parameters}` | `tools[].{name, description, input_schema}` (+ `cache_control`) | `tools[].functionDeclarations[].{name, description, parametersJsonSchema}` |
-| **`Preset.edit_lowering_adapter`** | Model-matched (`apply_patch_v1` for Codex; `str_replace_editor` / `kimi_stale_guarded` / vendor schema for DeepSeek/Kimi/GLM/HY) $\to$ `file.line_replace`/`file.splice + fs.bind` | `verbatim_replace` (`str_replace`/`Edit`) $\to$ `file.line_replace`/`file.splice + fs.bind` | Model-matched literal `replace` adapter $\to$ `file.line_replace`/`file.splice + fs.bind` |
-| **`model_spec.thinking_effort`** | `reasoning: { effort }` / vendor reasoning toggle | `output_config: { effort }` / `thinking: { type, budget_tokens }` | `generationConfig.thinkingConfig: { thinkingLevel / thinkingBudget }` |
+| **`Preset.edit_lowering_adapter`** | Model-matched (`apply_patch_v1` for Codex; `str_replace_editor` / `kimi_stale_guarded` / vendor schema) $\to$ **`fs_sed` / `fs_tee`** | `verbatim_replace` (`str_replace`/`Edit`) $\to$ **`fs_sed` / `fs_tee`** | Model-matched literal `replace` adapter $\to$ **`fs_sed` / `fs_tee`** |
+| **`model_spec.reasoning_config`** *(per-model adapted; borrow from Pi / OpenCode)* | Model-specific `reasoning` / effort / vendor toggle | Model-specific `output_config.effort` / `thinking.budget_tokens` | Model-specific `thinkingConfig` (`thinkingLevel` / `thinkingBudget`) |
 | **`canonical_blocks: text`** | `output_text` / `input_text` | `{ type: "text", text }` | `{ text }` |
 | **`canonical_blocks: tool_call`** | `function_call { call_id, name, arguments }` | `{ type: "tool_use", id, name, input }` | `{ functionCall: { id?, name, args } }` |
 | **`canonical_blocks: tool_result`** | `function_call_output { call_id, output }` | `{ type: "tool_result", tool_use_id, content, is_error }` | `{ functionResponse: { id?, name, response } }` |
-| **`provider_opaque_blocks`** *(same-provider replay only; stripped on cross-provider switch)* | `reasoning { id, encrypted_content, summary }` (or vendor `reasoning_content` within tool loop) | `{ type: "thinking", thinking, signature }` / `redacted_thinking` | `{ thought: true, text?, thoughtSignature }` |
+| **`provider_opaque_blocks`** *(replayed ONLY when `opaque_origin_tag` matches `(endpoint_id, wire_protocol, model_id)`)* | `reasoning { id, encrypted_content, summary }` (`openai_responses`) or vendor `reasoning_content` (`openai_chat`) | `{ type: "thinking", thinking, signature }` / `redacted_thinking` | `{ thought: true, text?, thoughtSignature }` |
 | **Prompt Cache Strategy** | Automatic prefix caching (stable prefix `1..K`) | Explicit `cache_control: { type: "ephemeral" }` on `Preset` + tail breakpoint | Implicit prefix caching / explicit `cachedContent` |
