@@ -245,18 +245,18 @@ func pathScope(ref string) string {
 }
 
 type treeWire struct {
-	SnapID   string          `json:"snap_id"`
-	DirPath  string          `json:"dir_path"`
-	Items    []treeEntryWire `json:"items"`
-	HasMore  bool            `json:"has_more"`
+	SnapID  string          `json:"snap_id"`
+	DirPath string          `json:"dir_path"`
+	Items   []treeEntryWire `json:"items"`
+	HasMore bool            `json:"has_more"`
 }
 
 type treeEntryWire struct {
-	Name         string `json:"name"`
-	Kind         string `json:"kind"`
-	Exec         bool   `json:"exec,omitempty"`
-	BlobSHA256   string `json:"blob_sha256,omitempty"`
-	TreeSHA256   string `json:"tree_sha256,omitempty"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Exec       bool   `json:"exec,omitempty"`
+	BlobSHA256 string `json:"blob_sha256,omitempty"`
+	TreeSHA256 string `json:"tree_sha256,omitempty"`
 }
 
 func buildTreeWire(snapID, dir string, entries []eh.Entry) treeWire {

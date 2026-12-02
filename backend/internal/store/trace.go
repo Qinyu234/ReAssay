@@ -120,15 +120,15 @@ LIMIT ?`, clause)
 	var out []SpanStartRow
 	for rows.Next() {
 		var (
-			r      SpanStartRow
-			parent sql.NullString
-			sess   sql.NullString
-			branch sql.NullString
-			ctxID  sql.NullString
-			inSnap sql.NullString
+			r       SpanStartRow
+			parent  sql.NullString
+			sess    sql.NullString
+			branch  sql.NullString
+			ctxID   sql.NullString
+			inSnap  sql.NullString
 			outSnap sql.NullString
-			status sql.NullString
-			attrs  string
+			status  sql.NullString
+			attrs   string
 		)
 		if err := rows.Scan(
 			&r.TraceID, &r.SpanID, &parent, &r.Name, &r.Kind, &r.StartTimeNs,

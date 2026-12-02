@@ -29,13 +29,13 @@ type EndpointRow struct {
 
 // AppConnectorRow is one meta_app_connectors row.
 type AppConnectorRow struct {
-	AppID       string
-	AppKind     string
-	DataTier    string
-	AccessMode  string
-	ConfigJSON  string
-	SecretRef   string
-	Enabled     int
+	AppID      string
+	AppKind    string
+	DataTier   string
+	AccessMode string
+	ConfigJSON string
+	SecretRef  string
+	Enabled    int
 }
 
 // ListPresets returns every preset ordered by preset_id.

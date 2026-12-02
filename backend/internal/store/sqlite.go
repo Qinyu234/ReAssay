@@ -149,7 +149,7 @@ func (t *sqliteTx) Rollback() error {
 type sqlResult struct{ r sql.Result }
 
 func (s sqlResult) RowsAffected() (int64, error) { return s.r.RowsAffected() }
-func (s sqlResult) LastInsertId() (int64, error)  { return s.r.LastInsertId() }
+func (s sqlResult) LastInsertId() (int64, error) { return s.r.LastInsertId() }
 
 type sqlRows struct{ *sql.Rows }
 

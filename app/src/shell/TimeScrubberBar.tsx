@@ -73,9 +73,7 @@ export function TimeScrubberBar({ label = 'Time' }: { label?: string }) {
             ? `head · ${snap_id}`
             : `tx #${rows[activeIndex]?.tx_seq} · ${rows[activeIndex]?.new_snap_id}`}
         </span>
-        <span className="mono dim">
-          {rows.length} tx · drag to scrub
-        </span>
+        <span className="mono dim">{rows.length} tx · drag to scrub</span>
       </div>
       <div
         className="timeline-strip__track"
@@ -102,7 +100,11 @@ export function TimeScrubberBar({ label = 'Time' }: { label?: string }) {
         onKeyDown={(e) => {
           if (e.key === 'ArrowLeft' && activeIndex > 0) {
             const row = rows[activeIndex - 1];
-            pinTo(row.new_snap_id, { wall_ms: row.hlc_wall_ms, counter: row.hlc_counter }, branch_id);
+            pinTo(
+              row.new_snap_id,
+              { wall_ms: row.hlc_wall_ms, counter: row.hlc_counter },
+              branch_id,
+            );
           }
           if (e.key === 'ArrowRight' && activeIndex < rows.length - 1) {
             const row = rows[activeIndex + 1];

@@ -42,26 +42,27 @@ export interface RenderedViewHandle {
   getTopLogicalLine: () => number | null;
 }
 
-export const RenderedView = forwardRef<RenderedViewHandle, RenderedViewProps>(
-  function RenderedView({ content, path, token, startLine = 1, focusLine = null }, ref) {
-    const isHtml = /\.html?$/i.test(path);
-    const { html, blocks } = isHtml
-      ? { html: sanitizeHtml(content), blocks: [] as VisualDOMBlock[] }
-      : renderMarkdown(content, startLine);
+export const RenderedView = forwardRef<RenderedViewHandle, RenderedViewProps>(function RenderedView(
+  { content, path, token, startLine = 1, focusLine = null },
+  ref,
+) {
+  const isHtml = /\.html?$/i.test(path);
+  const { html, blocks } = isHtml
+    ? { html: sanitizeHtml(content), blocks: [] as VisualDOMBlock[] }
+    : renderMarkdown(content, startLine);
 
-    return (
-      <FrameBuffer
-        ref={ref}
-        token={token}
-        title={path}
-        html={html}
-        isHtml={isHtml}
-        blocks={blocks}
-        focusLine={focusLine}
-      />
-    );
-  },
-);
+  return (
+    <FrameBuffer
+      ref={ref}
+      token={token}
+      title={path}
+      html={html}
+      isHtml={isHtml}
+      blocks={blocks}
+      focusLine={focusLine}
+    />
+  );
+});
 
 /**
  * Double-buffered iframe host. Two frames coexist for one 120ms fade; the

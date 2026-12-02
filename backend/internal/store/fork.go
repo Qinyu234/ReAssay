@@ -12,15 +12,15 @@ var ErrFork = errors.New("store: fork")
 
 // ForkPersist is the DDL insert set for eh.fork (branches + workspace_copy_mounts).
 type ForkPersist struct {
-	WpID                string
-	BranchID            string
-	ParentBranchID      string // optional
-	CopyID              string
-	SourceSnapID        string
-	TargetMountPath     string
-	CreatedBySessionID  string // optional
-	CreatedHlcWallMs    int64
-	CreatedHlcCounter   int64
+	WpID               string
+	BranchID           string
+	ParentBranchID     string // optional
+	CopyID             string
+	SourceSnapID       string
+	TargetMountPath    string
+	CreatedBySessionID string // optional
+	CreatedHlcWallMs   int64
+	CreatedHlcCounter  int64
 }
 
 // MountPathTaken reports whether wp already has mount_path (admin root or copy).

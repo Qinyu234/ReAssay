@@ -22,7 +22,6 @@ import (
 	"time"
 )
 
-
 // indexOf returns the index of the first matching entry, or -1.
 func (l *callLog) indexOf(kind callKind, p string) int {
 	l.mu.Lock()

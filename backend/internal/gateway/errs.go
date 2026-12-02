@@ -89,44 +89,44 @@ const (
 
 // Contract codes re-declared so NullBackend and callers share one spelling.
 const (
-	ErrUnknownWorkspace   = "ErrUnknownWorkspace"
-	ErrUnknownSnapshot    = "ErrUnknownSnapshot"
-	ErrUnknownSession     = "ErrUnknownSession" // extension: §1.3 names no session code
-	ErrStaleBaseSnap      = "ErrStaleBaseSnap"
-	ErrArchivedContext    = "ErrArchivedContext"
-	ErrMountPathCollision   = "ErrMountPathCollision"
-	ErrPathRejected         = "ErrPathRejected"
-	ErrStaleBranch          = "ErrStaleBranch"
-	ErrCrossesIrreversible  = "ErrCrossesIrreversible" // confirmation signal; may appear in detail
-	ErrAmbiguousHlc         = "ErrAmbiguousHlc"
+	ErrUnknownWorkspace      = "ErrUnknownWorkspace"
+	ErrUnknownSnapshot       = "ErrUnknownSnapshot"
+	ErrUnknownSession        = "ErrUnknownSession" // extension: §1.3 names no session code
+	ErrStaleBaseSnap         = "ErrStaleBaseSnap"
+	ErrArchivedContext       = "ErrArchivedContext"
+	ErrMountPathCollision    = "ErrMountPathCollision"
+	ErrPathRejected          = "ErrPathRejected"
+	ErrStaleBranch           = "ErrStaleBranch"
+	ErrCrossesIrreversible   = "ErrCrossesIrreversible" // confirmation signal; may appear in detail
+	ErrAmbiguousHlc          = "ErrAmbiguousHlc"
 	ErrProviderNotConfigured = "ErrProviderNotConfigured" // extension: context.send without adapter
 )
 
 // gatewayCodes is the closed set of codes this package itself may emit. Any code
 // outside it must come from the method's contract error set.
 var gatewayCodes = map[string]bool{
-	ErrParse:              true,
-	ErrBadEnvelope:        true,
-	ErrBatchUnsupported:   true,
-	ErrUnknownMethod:      true,
-	ErrUnauthenticated:    true,
-	ErrPlaneViolation:     true,
-	ErrForbiddenOrigin:    true,
-	ErrInvalidParams:      true,
-	ErrPageLimitExceeded:  true,
-	ErrInvalidCursor:      true,
-	ErrCursorExpired:      true,
-	ErrInternal:           true,
-	ErrTicketExpired:      true,
-	ErrTicketConsumed:     true,
-	ErrTicketNotFound:     true,
-	ErrTurnRevoked:        true,
-	ErrSessionNotReady:    true,
-	ErrUnknownWorkspace:   true,
-	ErrUnknownSnapshot:    true,
-	ErrUnknownSession:     true,
-	ErrStaleBaseSnap:      true,
-	ErrArchivedContext:    true,
+	ErrParse:                 true,
+	ErrBadEnvelope:           true,
+	ErrBatchUnsupported:      true,
+	ErrUnknownMethod:         true,
+	ErrUnauthenticated:       true,
+	ErrPlaneViolation:        true,
+	ErrForbiddenOrigin:       true,
+	ErrInvalidParams:         true,
+	ErrPageLimitExceeded:     true,
+	ErrInvalidCursor:         true,
+	ErrCursorExpired:         true,
+	ErrInternal:              true,
+	ErrTicketExpired:         true,
+	ErrTicketConsumed:        true,
+	ErrTicketNotFound:        true,
+	ErrTurnRevoked:           true,
+	ErrSessionNotReady:       true,
+	ErrUnknownWorkspace:      true,
+	ErrUnknownSnapshot:       true,
+	ErrUnknownSession:        true,
+	ErrStaleBaseSnap:         true,
+	ErrArchivedContext:       true,
 	ErrMountPathCollision:    true,
 	ErrPathRejected:          true,
 	ErrStaleBranch:           true,

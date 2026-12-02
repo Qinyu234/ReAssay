@@ -22,8 +22,11 @@ function Gate($name, [scriptblock]$body) {
 }
 
 Gate "gofmt" {
-  $bad = gofmt -l "$root/backend" 2>$null
-  if ($bad) { $bad | Write-Host; exit 1 }
+  # List only — never `exit` inside a Gate body (that aborts the whole chain).
+  Push-Location "$root/backend"
+  $bad = Get-ChildItem -Recurse -Filter *.go | ForEach-Object { gofmt -l $_.FullName } | Where-Object { $_ }
+  Pop-Location
+  if ($bad) { $bad | Write-Host; cmd /c "exit 1" } else { cmd /c "exit 0" }
 }
 Gate "markers" { & "$PSScriptRoot/check_markers.ps1" }
 
@@ -69,8 +72,19 @@ Gate "python contract suite (DDL)" {
 if (Test-Path "$root/app/package.json") {
   Push-Location "$root/app"
   Gate "prettier" { npx prettier --check "src/**/*.{ts,tsx,css}" }
-  Gate "eslint" { npx eslint src --max-warnings 0 }
-  Gate "vitest" { npm test -- --run }
+  if (Test-Path "$root/app/eslint.config.js") {
+    Gate "eslint" { npx eslint src --max-warnings 0 }
+  } else {
+    Write-Host "== GATE: eslint"
+    Write-Host "   SKIP (no app/eslint.config.js yet)"
+  }
+  Gate "app typecheck" { npm run typecheck }
+  Pop-Location
+}
+
+if (Test-Path "$root/tests/frontend/package.json") {
+  Push-Location "$root/tests/frontend"
+  Gate "vitest (tests/frontend)" { npm test -- --run }
   Pop-Location
 }
 

@@ -37,7 +37,8 @@ button {
   background: none;
   border: none;
   cursor: pointer;
-  transition: color var(--motion-hover) var(--ease-out),
+  transition:
+    color var(--motion-hover) var(--ease-out),
     background-color var(--motion-hover) var(--ease-out),
     border-color var(--motion-hover) var(--ease-out);
 }
@@ -405,7 +406,9 @@ a:hover {
   color: var(--fg-primary);
   font-size: var(--fs-12);
   white-space: nowrap;
-  transition: background var(--motion-hover) linear, border-color var(--motion-hover) linear;
+  transition:
+    background var(--motion-hover) linear,
+    border-color var(--motion-hover) linear;
 }
 
 .btn:hover:not(:disabled) {
@@ -691,7 +694,7 @@ a:hover {
 [cmdk-overlay] {
   position: fixed;
   inset: 0;
-  background: rgb(36 41 51 / .72);
+  background: rgb(36 41 51 / 0.72);
   z-index: 90;
 }
 

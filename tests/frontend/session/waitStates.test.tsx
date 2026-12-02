@@ -63,7 +63,7 @@ describe('§4.2 the four wait states render distinct surfaces', () => {
     expect(screen.getByText(/deepseek-chat/)).toBeInTheDocument();
     expect(screen.getByText(/ctx_01/)).toBeInTheDocument();
     // Taint is visible on the ready strip (§7.3: taint must never be invisible).
-    expect(screen.getByText('tainted_private')).toBeInTheDocument();
+    expect(screen.getByText(/Private \(tainted\)/i)).toBeInTheDocument();
 
     // Nothing approvable, nothing to resume.
     expect(screen.queryByRole('button', { name: /allow|deny|resume/i })).toBeNull();
@@ -111,39 +111,24 @@ describe('§4.2 the four wait states render distinct surfaces', () => {
     expect(screen.getByText('stale_verification')).toBeInTheDocument();
   });
 
-  it('WaitingHuman renders approval cards and separates destructives from writes', async () => {
+  it('WaitingHuman strip points to the Approvals workspace (cards live on the right)', async () => {
     const tickets = [
       makeTicket({ ticket_id: 'w1', tier: 1, session_id: 's_01', op: 'fs_sed', args_human: 'fs_sed a.go' }),
       makeTicket({ ticket_id: 'd1', tier: 3, is_reversible: 0, session_id: 's_01', op: 'git.push', args_human: 'git push origin main' }),
     ];
     mount(makeSession({ wait_state: 'WaitingHuman' }), [], tickets);
 
-    // The header counts each bucket: batchable writes, always-ask singles, destructives.
-    await waitFor(() => expect(screen.getByText(/1 write · 0 always-ask · 1 destructive/)).toBeInTheDocument());
-
-    // The write is an inline card with real buttons…
-    expect(screen.getByText('fs_sed a.go')).toBeInTheDocument();
-    // Exact name: the button's text node is "Allow" plus a kbd shortcut glyph.
-    expect(screen.getByRole('button', { name: /^allow\s*↵?$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^deny/i })).toBeInTheDocument();
-
-    // …the destructive is a stub that only opens the typed dialog.
-    expect(screen.getByText('destructive · never batched')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /review/i })).toBeInTheDocument();
-
-    // Opening it produces the different shape.
-    await userEvent.setup().click(screen.getByRole('button', { name: /review/i }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Irreversible operation')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: /allow once/i })).toBeDisabled();
+    await waitFor(() => expect(screen.getByText(/Needs approval/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/2 pending/i)).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /Open Approvals/i })).toBeInTheDocument();
+    // Cards are not docked above the composer anymore — Approvals workspace owns them.
+    expect(screen.queryByRole('button', { name: /^allow\s*↵?$/i })).toBeNull();
   });
 
-  it('WaitingHuman with nothing pending says so, and never auto-approves', async () => {
+  it('WaitingHuman with nothing pending still shows the strip, never auto-approves', async () => {
     mount(makeSession({ wait_state: 'WaitingHuman' }));
-    await waitFor(() =>
-      expect(screen.getByText(/no pending tickets/i)).toBeInTheDocument(),
-    );
-    expect(screen.getByText(/Nothing here is\s+auto-approved/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/Needs approval/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/0 pending/i)).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /^allow$/i })).toBeNull();
   });
 

@@ -81,7 +81,10 @@ export function ToolCallCard({
         ) : (
           <span className="tool-card__dot" style={{ background: statusColor }} aria-hidden />
         )}
-        <span className="tool-card__name" title={toolLabel.raw !== toolLabel.label ? toolLabel.raw : undefined}>
+        <span
+          className="tool-card__name"
+          title={toolLabel.raw !== toolLabel.label ? toolLabel.raw : undefined}
+        >
           {toolLabel.label}
         </span>
         {merged ? (

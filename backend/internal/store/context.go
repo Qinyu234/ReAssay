@@ -20,11 +20,11 @@ var ErrContextArchived = errors.New("store: context archived")
 
 // ContextStreamMeta is header state for one context_streams row.
 type ContextStreamMeta struct {
-	ContextID   string
-	Archived    int
-	CurrentSeq  int64
-	Tainted     int
-	PresetID    string
+	ContextID  string
+	Archived   int
+	CurrentSeq int64
+	Tainted    int
+	PresetID   string
 }
 
 // GetContextStream loads context_streams metadata.

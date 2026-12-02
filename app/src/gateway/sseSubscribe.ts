@@ -31,10 +31,7 @@ export function subscribeSse(
   let lastEventId: number | undefined;
   let attempt = 0;
 
-  const wanted =
-    events === '*'
-      ? null
-      : new Set<NotificationFilter>(events);
+  const wanted = events === '*' ? null : new Set<NotificationFilter>(events);
 
   const sleep = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -159,11 +156,7 @@ function advanceCursor(
   n: Notification & { __streamId?: number },
 ): void {
   const hlc =
-    'hlc' in n && n.hlc
-      ? n.hlc
-      : 'start_hlc' in n && n.start_hlc
-        ? n.start_hlc
-        : undefined;
+    'hlc' in n && n.hlc ? n.hlc : 'start_hlc' in n && n.start_hlc ? n.start_hlc : undefined;
   if (hlc) {
     if (
       !cursor.hlc ||
@@ -178,7 +171,10 @@ function advanceCursor(
   }
 }
 
-function omitKeys<T extends Record<string, unknown>>(obj: T, keys: string[]): Record<string, unknown> {
+function omitKeys<T extends Record<string, unknown>>(
+  obj: T,
+  keys: string[],
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
     if (!keys.includes(k)) out[k] = v;

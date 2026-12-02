@@ -33,7 +33,11 @@ export function localLogicalLine(windowStart: number, absoluteLine: number): num
   return absoluteLine - windowStart + 1;
 }
 
-export function wrapVisualBlock(htmlTagOpenClose: string, span: LogicalLineSpan, id: string): string {
+export function wrapVisualBlock(
+  htmlTagOpenClose: string,
+  span: LogicalLineSpan,
+  id: string,
+): string {
   // htmlTagOpenClose is like `<p>...</p>` or `<h2>...</h2>`.
   const insert = ` ${LL_START_ATTR}="${span.start}" ${LL_END_ATTR}="${span.end}" ${VDB_ATTR}="${id}"`;
   return htmlTagOpenClose.replace(/^<([a-z0-9]+)\b/i, `<$1${insert}`);

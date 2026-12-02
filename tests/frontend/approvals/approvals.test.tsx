@@ -129,7 +129,7 @@ describe('§7.1 card anatomy', () => {
 
   it('surfaces the taint chip when the session is tainted', () => {
     mountCard({ tier: 1, tainted_private: 1 });
-    expect(screen.getByText('tainted_private')).toBeInTheDocument();
+    expect(screen.getByText(/Private \(tainted\)/i)).toBeInTheDocument();
   });
 
   it('shows the args hash prefix and the narrowed scopes', () => {
@@ -239,7 +239,7 @@ describe('§7.1 in-place intermediate states block double submit', () => {
 
     await waitFor(() => expect(useViewStore.getState().audit.length).toBeGreaterThan(0));
     // Copy: "<decision> <count> × <op>" — one line, no toast.
-    expect(useViewStore.getState().audit[0]!.text).toBe('denied 1 × fs_sed');
+    expect(useViewStore.getState().audit[0]!.text).toBe('denied 1 × Edit');
     expect(useViewStore.getState().audit[0]!.tone).toBe('deny');
   });
 });

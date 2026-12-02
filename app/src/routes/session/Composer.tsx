@@ -38,9 +38,7 @@ export function Composer({
         className="composer__input"
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder={
-          disabled ? 'Waiting for approval…' : 'Message the agent…'
-        }
+        placeholder={disabled ? 'Waiting for approval…' : 'Message the agent…'}
         disabled={disabled}
         rows={4}
         onKeyDown={(event) => {

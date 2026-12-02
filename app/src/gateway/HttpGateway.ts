@@ -173,9 +173,14 @@ export class HttpGateway implements GatewayClient {
   }
 
   async handshake(): Promise<HandshakeResult> {
-    const result = await jsonRpcCall<HandshakeResult>(this.baseUrl, 'handshake', {}, {
-      skipAdminToken: true,
-    });
+    const result = await jsonRpcCall<HandshakeResult>(
+      this.baseUrl,
+      'handshake',
+      {},
+      {
+        skipAdminToken: true,
+      },
+    );
     rememberAdminTokenFromHandshake(result);
     return result;
   }

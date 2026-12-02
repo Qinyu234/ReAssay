@@ -128,10 +128,7 @@ const GLYPHS: Record<RailGlyph, ReactNode> = {
     </>
   ),
   moon: (
-    <path
-      d="M12.8 3.6 A7.2 7.2 0 1 0 16.4 12.6 A5.6 5.6 0 1 1 12.8 3.6 Z"
-      fill="currentColor"
-    />
+    <path d="M12.8 3.6 A7.2 7.2 0 1 0 16.4 12.6 A5.6 5.6 0 1 1 12.8 3.6 Z" fill="currentColor" />
   ),
   lock: (
     <>

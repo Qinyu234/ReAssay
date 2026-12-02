@@ -70,11 +70,7 @@ export function PlaceholderRoute({ kind }: { kind: 'workflow' | 'experiment' }) 
             <div className="muted" style={{ padding: 'var(--sp-12)' }}>
               Click a node to edit config icons, params, and experiment knobs.
             </div>
-            <div
-              className="surface-3col__config-icons"
-              aria-hidden
-              style={{ color: css.fgFaint }}
-            >
+            <div className="surface-3col__config-icons" aria-hidden style={{ color: css.fgFaint }}>
               <span className="codicon codicon-settings-gear" />
               <span className="codicon codicon-symbol-numeric" />
               <span className="codicon codicon-beaker" />

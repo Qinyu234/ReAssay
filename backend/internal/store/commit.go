@@ -31,7 +31,7 @@ type TxCommit struct {
 	// CompensationOps optional forward-comp ops (eh.rollback_to); default [].
 	CompensationOps []eh.CompensationOp
 	// IsReversible defaults to 1 when unset (0); set 1 explicitly for normal commits.
-	IsReversible int // 0 or 1; CommitTxLog forces 1 unless AllowIrreversible
+	IsReversible      int // 0 or 1; CommitTxLog forces 1 unless AllowIrreversible
 	AllowIrreversible bool
 }
 

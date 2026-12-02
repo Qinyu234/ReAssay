@@ -67,7 +67,8 @@ export async function jsonRpcCall<T>(
     });
   }
 
-  if (body.result === undefined) throw new GatewayError('ErrTransport', { method, reason: 'no result' });
+  if (body.result === undefined)
+    throw new GatewayError('ErrTransport', { method, reason: 'no result' });
   return body.result;
 }
 

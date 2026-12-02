@@ -87,8 +87,7 @@ export function SettingsRoute() {
   });
 
   const removeRoot = useMutation({
-    mutationFn: (mount_path: string) =>
-      gateway['meta.roots.remove']({ wp_id: wpId, mount_path }),
+    mutationFn: (mount_path: string) => gateway['meta.roots.remove']({ wp_id: wpId, mount_path }),
     onSuccess: () => {
       setFlash('Mount root removed.');
       invalidateMeta();
@@ -163,8 +162,8 @@ export function SettingsRoute() {
 
           <Tabs.Content className="settings-tabs__panel" value="appearance">
             <p className="settings-hint muted">
-              Light is the product default. Dark is Mini Motorways asphalt — flat map, vivid lanes — not
-              Nord mud. Same contrast budget either way.
+              Light is the product default. Dark is Mini Motorways asphalt — flat map, vivid lanes —
+              not Nord mud. Same contrast budget either way.
             </p>
             <div className="settings-theme-row" role="group" aria-label="Color theme">
               <button
@@ -192,7 +191,9 @@ export function SettingsRoute() {
                 Dark
               </button>
             </div>
-            <p className="settings-hint muted">Also toggles from the status-bar corner (IDE habit).</p>
+            <p className="settings-hint muted">
+              Also toggles from the status-bar corner (IDE habit).
+            </p>
           </Tabs.Content>
 
           <Tabs.Content className="settings-tabs__panel" value="workspaces">
@@ -221,8 +222,17 @@ export function SettingsRoute() {
                 select={['standard', 'quarantine', 'skills']}
                 defaultValue="standard"
               />
-              <SettingsField label="is_private" name="is_private" select={['1', '0']} defaultValue="1" />
-              <SettingsTextarea label="boxfile_toml" name="boxfile_toml" defaultValue="[sandbox]\n" />
+              <SettingsField
+                label="is_private"
+                name="is_private"
+                select={['1', '0']}
+                defaultValue="1"
+              />
+              <SettingsTextarea
+                label="boxfile_toml"
+                name="boxfile_toml"
+                defaultValue="[sandbox]\n"
+              />
               <button className="btn btn--sm" type="submit" disabled={createWorkspace.isPending}>
                 Create workspace
               </button>
@@ -255,9 +265,19 @@ export function SettingsRoute() {
                 event.currentTarget.reset();
               }}
             >
-              <SettingsField label="mount_path" name="mount_path" required placeholder="harbor/fs_3" />
+              <SettingsField
+                label="mount_path"
+                name="mount_path"
+                required
+                placeholder="harbor/fs_3"
+              />
               <SettingsField label="host_path" name="host_path" required placeholder="D:/…" />
-              <SettingsField label="mount_mode" name="mount_mode" select={['live', 'copy']} defaultValue="live" />
+              <SettingsField
+                label="mount_mode"
+                name="mount_mode"
+                select={['live', 'copy']}
+                defaultValue="live"
+              />
               <button className="btn btn--sm" type="submit" disabled={!wpId || addRoot.isPending}>
                 Add root
               </button>
@@ -265,7 +285,10 @@ export function SettingsRoute() {
           </Tabs.Content>
 
           <Tabs.Content className="settings-tabs__panel" value="presets">
-            <MetaTable columns={['preset_id', 'name', 'edit_lowering_adapter']} rows={presets.data?.items ?? []} />
+            <MetaTable
+              columns={['preset_id', 'name', 'edit_lowering_adapter']}
+              rows={presets.data?.items ?? []}
+            />
             <form
               className="settings-form"
               onSubmit={(event: FormEvent<HTMLFormElement>) => {
@@ -275,7 +298,9 @@ export function SettingsRoute() {
                   name: String(fd.get('name') ?? ''),
                   system_prompt: String(fd.get('system_prompt') ?? ''),
                   tool_defs_json: String(fd.get('tool_defs_json') ?? '[]'),
-                  edit_lowering_adapter: String(fd.get('edit_lowering_adapter') ?? 'verbatim_replace'),
+                  edit_lowering_adapter: String(
+                    fd.get('edit_lowering_adapter') ?? 'verbatim_replace',
+                  ),
                 });
                 event.currentTarget.reset();
               }}
@@ -287,7 +312,13 @@ export function SettingsRoute() {
                 defaultValue="verbatim_replace"
               />
               <SettingsTextarea label="system_prompt" name="system_prompt" rows={3} />
-              <SettingsTextarea label="tool_defs_json" name="tool_defs_json" defaultValue="[]" rows={4} mono />
+              <SettingsTextarea
+                label="tool_defs_json"
+                name="tool_defs_json"
+                defaultValue="[]"
+                rows={4}
+                mono
+              />
               <button className="btn btn--sm" type="submit" disabled={upsertPreset.isPending}>
                 Mint preset row
               </button>
@@ -306,9 +337,13 @@ export function SettingsRoute() {
                 const fd = new FormData(event.currentTarget);
                 upsertEndpoint.mutate({
                   endpoint_id: String(fd.get('endpoint_id') ?? ''),
-                  wire_protocol: String(fd.get('wire_protocol') ?? 'openai_chat') as MetaEndpointUpsertArgs['wire_protocol'],
+                  wire_protocol: String(
+                    fd.get('wire_protocol') ?? 'openai_chat',
+                  ) as MetaEndpointUpsertArgs['wire_protocol'],
                   base_url: String(fd.get('base_url') ?? ''),
-                  data_tier: String(fd.get('data_tier') ?? 'local_only') as MetaEndpointUpsertArgs['data_tier'],
+                  data_tier: String(
+                    fd.get('data_tier') ?? 'local_only',
+                  ) as MetaEndpointUpsertArgs['data_tier'],
                   secret_ref: String(fd.get('secret_ref') ?? '') || undefined,
                   enabled: Number(fd.get('enabled')) === 0 ? 0 : 1,
                 });
@@ -355,9 +390,15 @@ export function SettingsRoute() {
                 const fd = new FormData(event.currentTarget);
                 upsertConnector.mutate({
                   app_id: String(fd.get('app_id') ?? ''),
-                  app_kind: String(fd.get('app_kind') ?? 'mcp') as MetaAppConnectorUpsertArgs['app_kind'],
-                  data_tier: String(fd.get('data_tier') ?? 'local_only') as MetaAppConnectorUpsertArgs['data_tier'],
-                  access_mode: String(fd.get('access_mode') ?? 'read_only') as MetaAppConnectorUpsertArgs['access_mode'],
+                  app_kind: String(
+                    fd.get('app_kind') ?? 'mcp',
+                  ) as MetaAppConnectorUpsertArgs['app_kind'],
+                  data_tier: String(
+                    fd.get('data_tier') ?? 'local_only',
+                  ) as MetaAppConnectorUpsertArgs['data_tier'],
+                  access_mode: String(
+                    fd.get('access_mode') ?? 'read_only',
+                  ) as MetaAppConnectorUpsertArgs['access_mode'],
                   config_json: String(fd.get('config_json') ?? '{}'),
                   secret_ref: String(fd.get('secret_ref') ?? '') || undefined,
                   enabled: Number(fd.get('enabled')) === 0 ? 0 : 1,
@@ -378,8 +419,19 @@ export function SettingsRoute() {
                 select={['local_only', 'private_approved', 'public_only']}
                 defaultValue="local_only"
               />
-              <SettingsField label="access_mode" name="access_mode" select={['read_only', 'mutating']} defaultValue="read_only" />
-              <SettingsTextarea label="config_json" name="config_json" defaultValue="{}" rows={3} mono />
+              <SettingsField
+                label="access_mode"
+                name="access_mode"
+                select={['read_only', 'mutating']}
+                defaultValue="read_only"
+              />
+              <SettingsTextarea
+                label="config_json"
+                name="config_json"
+                defaultValue="{}"
+                rows={3}
+                mono
+              />
               <SettingsField label="secret_ref" name="secret_ref" />
               <SettingsField label="enabled" name="enabled" select={['1', '0']} defaultValue="1" />
               <button className="btn btn--sm" type="submit" disabled={upsertConnector.isPending}>
@@ -426,7 +478,11 @@ function MetaTable<T extends object>({
             ))}
             {onRemove ? (
               <td className="settings-table__td">
-                <button type="button" className="btn btn--sm btn--ghost" onClick={() => onRemove(row)}>
+                <button
+                  type="button"
+                  className="btn btn--sm btn--ghost"
+                  onClick={() => onRemove(row)}
+                >
                   remove
                 </button>
               </td>
@@ -469,7 +525,12 @@ function SettingsField({
     <label className="settings-field">
       <span className="settings-field__label mono">{label}</span>
       {select ? (
-        <select className="settings-field__control mono" name={name} defaultValue={defaultValue} required={required}>
+        <select
+          className="settings-field__control mono"
+          name={name}
+          defaultValue={defaultValue}
+          required={required}
+        >
           {select.map((option) => (
             <option key={option} value={option}>
               {option}

@@ -19,8 +19,8 @@ export function SessionBandOverlay({
       <div className="session-band-overlay__title">Session bands</div>
       {sessions.length === 0 ? (
         <p className="session-band-overlay__body muted">
-          No turn spans in this HLC window. Bands come from top-level trace spans on each
-          session lane.
+          No turn spans in this HLC window. Bands come from top-level trace spans on each session
+          lane.
         </p>
       ) : (
         <ul className="session-band-overlay__list mono">
