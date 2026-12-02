@@ -168,7 +168,7 @@ elevation: overlays only (0 8px 24px rgb(0 0 0 / .18) light / .45 dark)
 
 ## 5. Component craft
 
-**Activity rail & HUD status bar.** **Wuselfaktor glyphs** (`RailIcons`) on the rail and status chrome — thick map lines, tiny movers, stop diamonds — **not** `@vscode/codicons` for primary IA. Monochrome via `currentColor`; active = accent edge. Approvals badge only when pending (destructive → err dot). Workflow/Experiment stay **disabled** (not navigable dead ends). Rail **History** = `/tree` (secondary). Theme toggle = status-bar corner + Settings → Appearance (no floating FAB). Status bar ≥26px, mono cursor segments `·`.
+**Activity rail & HUD status bar.** **Wuselfaktor glyphs** (`RailIcons`) on the rail and status chrome — thick map lines, tiny movers, stop diamonds — **not** `@vscode/codicons` for primary IA. Monochrome via `currentColor`; active = accent edge. Approvals badge only when pending (destructive → err dot). Workflow/Experiment stay **disabled** (not navigable dead ends). Rail **History** = `/tree` (secondary). **日月 theme** = activity-bar bottom (beside Settings / ⌘K) — primary habit place; also status-bar chip + Settings → Appearance. No floating FAB. Status bar ≥26px, mono cursor segments `·`. Anti-flash on toggle: 200ms token cross-fade, first paint always resolved `bg.base`.
 
 **Session (Agent surface).** L sessions · M wide transcript + tall **Send** · R **Approvals** (default) with Trace/Context/Diff as secondary tabs; panels collapsible. Bottom = shared time scrubber. Agent tools display Read/Edit/StringReplace — not sed.
 

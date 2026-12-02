@@ -908,7 +908,21 @@ a:hover {
   display: block;
   width: 100%;
   border-radius: var(--radius-card);
-  color-scheme: dark only;
+  /* Inherit workbench color-scheme — never force dark-only (light-theme flash). */
+}
+
+/* Markdown rendered host (same-document VisualDOMBlock) — paint bg.base first. */
+.rendered-md {
+  background: var(--bg-base);
+  color: var(--fg-secondary);
+  max-width: var(--rendered-col);
+}
+
+.rendered-scroll {
+  background: var(--bg-base);
+  height: 100%;
+  min-height: 0;
+  position: relative;
 }
 
 /* (5) Editor/diff surfaces are themed by static CSS on the container, applied
@@ -917,7 +931,6 @@ a:hover {
 .diff-host {
   background: var(--bg-base);
   color: var(--fg-secondary);
-  color-scheme: dark only;
   height: 100%;
   min-height: 0;
   overflow: auto;

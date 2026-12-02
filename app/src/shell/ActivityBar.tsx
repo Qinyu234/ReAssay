@@ -2,12 +2,14 @@
  * Activity bar — VS Code workbench shape, Zed restraint (`frontend.md` §3).
  *
  * Five primary entries + disabled Workflow/Experiment (out of scope). Glyphs
- * are Wuselfaktor abstract map shapes (`RailIcons`), not codicons. Settings +
- * palette sit at the bottom like a familiar IDE gear / ⌘K habit.
+ * are Wuselfaktor abstract map shapes (`RailIcons`), not codicons. Bottom:
+ * theme (日月) · settings · palette — familiar IDE chrome corner.
  */
 
+import { useCallback, useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useApprovals } from '../state/queries';
+import { currentMode, toggleTheme, type ThemeMode } from '../theme/tokens';
 import { RailIcon, type RailGlyph } from './RailIcons';
 
 interface RailItem {
@@ -60,6 +62,18 @@ const PLACEHOLDER: Array<{ icon: RailGlyph; label: string; hint: string }> = [
 export function ActivityBar({ onOpenPalette }: { onOpenPalette: () => void }) {
   const approvals = useApprovals('pending');
   const pendingCount = approvals.data?.items.length ?? 0;
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => currentMode());
+
+  useEffect(() => {
+    const sync = () => setThemeMode(currentMode());
+    const obs = new MutationObserver(sync);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => obs.disconnect();
+  }, []);
+
+  const onToggleTheme = useCallback(() => {
+    setThemeMode(toggleTheme());
+  }, []);
 
   return (
     <nav className="activity-bar" aria-label="Primary">
@@ -96,6 +110,20 @@ export function ActivityBar({ onOpenPalette }: { onOpenPalette: () => void }) {
           <RailIcon name={item.icon} />
         </button>
       ))}
+
+      <button
+        type="button"
+        className="activity-bar__item activity-bar__item--theme"
+        onClick={onToggleTheme}
+        title={
+          themeMode === 'dark'
+            ? 'Switch to light (anti-flash 200ms cross-fade)'
+            : 'Switch to dark (asphalt map · anti-flash 200ms)'
+        }
+        aria-label={`Theme: ${themeMode}. Toggle day/night`}
+      >
+        <RailIcon name={themeMode === 'dark' ? 'moon' : 'sun'} />
+      </button>
 
       <NavLink
         to="/settings"
