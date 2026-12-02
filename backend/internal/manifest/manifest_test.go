@@ -106,6 +106,8 @@ func TestMethodSetIsTheContract(t *testing.T) {
 		"meta.presets.list", "meta.presets.upsert",
 		"meta.endpoints.list", "meta.endpoints.upsert",
 		"meta.app_connectors.list", "meta.app_connectors.upsert",
+
+		"branch.head", "snapshot.get", "tree.list", "trace.query", "fs.grep",
 	}
 	got := Names()
 	if len(got) != len(want) {

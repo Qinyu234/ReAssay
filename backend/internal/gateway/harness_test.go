@@ -350,6 +350,31 @@ func (b *recordingBackend) MetaRemoveRoot(ctx context.Context, p MetaRootParams)
 	return json.RawMessage(`{"ok":true}`), b.err
 }
 
+func (b *recordingBackend) BranchHead(ctx context.Context, p BranchHeadParams) (BranchHeadResult, error) {
+	b.record("branch.head", p)
+	return BranchHeadResult{BranchID: p.BranchID, HeadSnapID: "s1", VersionSeq: 1, Hlc: Hlc{}}, b.err
+}
+
+func (b *recordingBackend) SnapshotGet(ctx context.Context, p SnapshotGetParams) (SnapshotGetResult, error) {
+	b.record("snapshot.get", p)
+	return SnapshotGetResult{SnapID: p.SnapID, WPID: "w1", RootTreeSHA256: "00", Hlc: Hlc{}}, b.err
+}
+
+func (b *recordingBackend) TreeList(ctx context.Context, p TreeListParams) (TreeListResult, error) {
+	b.record("tree.list", p)
+	return TreeListResult{Items: []TreeEntry{}}, b.err
+}
+
+func (b *recordingBackend) TraceQuery(ctx context.Context, p TraceQueryParams) (TraceQueryResult, error) {
+	b.record("trace.query", p)
+	return TraceQueryResult{Items: []SpanRow{}, Events: []SpanEventRow{}}, b.err
+}
+
+func (b *recordingBackend) FsGrep(ctx context.Context, p FsGrepParams) (FsGrepResult, error) {
+	b.record("fs.grep", p)
+	return FsGrepResult{Items: []FsGrepHit{}}, b.err
+}
+
 // record stores the method name and the raw params it received.
 func (b *recordingBackend) record(method string, params any) {
 	b.called = method

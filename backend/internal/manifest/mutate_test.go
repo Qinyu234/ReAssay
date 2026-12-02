@@ -22,8 +22,8 @@ func TestGoldenTestHasTeeth(t *testing.T) {
 		t.Fatalf("baseline must generate: %v", err)
 	}
 	baseMethods := methodSet(baseline)
-	if len(baseMethods) != 28 {
-		t.Fatalf("baseline method count = %d, want 28", len(baseMethods))
+	if len(baseMethods) != 33 {
+		t.Fatalf("baseline method count = %d, want 33", len(baseMethods))
 	}
 
 	cases := []struct {

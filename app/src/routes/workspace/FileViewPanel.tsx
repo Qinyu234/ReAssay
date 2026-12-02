@@ -107,10 +107,10 @@ export function FileViewPanel() {
         </div>
         <div className="empty-state">
           <div>
-            <div className="empty-state__title">No file open</div>
+            <div className="empty-state__title">Stage: no file selected</div>
             <div className="muted">
-              Pick a path in the mount tree or the changes list. Every read is pinned to{' '}
-              <span className="mono">{snap_id || 'the branch head'}</span>.
+              Open a path from Mounts or Changes. Reads stay pinned to{' '}
+              <span className="mono">{snap_id || 'branch head'}</span> — the stage does not drift.
             </div>
           </div>
         </div>

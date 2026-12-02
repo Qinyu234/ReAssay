@@ -94,7 +94,12 @@ const (
 	ErrUnknownSession     = "ErrUnknownSession" // extension: §1.3 names no session code
 	ErrStaleBaseSnap      = "ErrStaleBaseSnap"
 	ErrArchivedContext    = "ErrArchivedContext"
-	ErrMountPathCollision = "ErrMountPathCollision"
+	ErrMountPathCollision   = "ErrMountPathCollision"
+	ErrPathRejected         = "ErrPathRejected"
+	ErrStaleBranch          = "ErrStaleBranch"
+	ErrCrossesIrreversible  = "ErrCrossesIrreversible" // confirmation signal; may appear in detail
+	ErrAmbiguousHlc         = "ErrAmbiguousHlc"
+	ErrProviderNotConfigured = "ErrProviderNotConfigured" // extension: context.send without adapter
 )
 
 // gatewayCodes is the closed set of codes this package itself may emit. Any code
@@ -122,7 +127,12 @@ var gatewayCodes = map[string]bool{
 	ErrUnknownSession:     true,
 	ErrStaleBaseSnap:      true,
 	ErrArchivedContext:    true,
-	ErrMountPathCollision: true,
+	ErrMountPathCollision:    true,
+	ErrPathRejected:          true,
+	ErrStaleBranch:           true,
+	ErrCrossesIrreversible:   true,
+	ErrAmbiguousHlc:          true,
+	ErrProviderNotConfigured: true,
 }
 
 // IsGatewayCode reports whether code is one this package emits.

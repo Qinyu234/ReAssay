@@ -84,6 +84,29 @@ import {
   snapshotInfo,
 } from './mockHistory';
 import { grepEvents, grepTree } from './mockGrep';
+import {
+  addRoot,
+  buildMetaStore,
+  createWorkspace,
+  listAppConnectors,
+  listEndpoints,
+  listPresets,
+  listRoots,
+  listWorkspaces,
+  removeRoot,
+  upsertAppConnector,
+  upsertEndpoint,
+  upsertPreset,
+  type MetaStore,
+} from './mockMeta';
+import type {
+  MetaAppConnectorUpsertArgs,
+  MetaEndpointUpsertArgs,
+  MetaPresetUpsertArgs,
+  MetaRootsAddArgs,
+  MetaRootsRemoveArgs,
+  MetaWorkspaceCreateArgs,
+} from './metaTypes';
 
 /** Lines a single `fs_sed_r` window may return (`api_contract.md` §1.5). */
 export const LINE_WINDOW_CAP = 2000;
@@ -118,11 +141,13 @@ export class MockGateway implements GatewayClient {
   private readonly adminToken = crypto.randomUUID();
   private clockWall: number;
   private clockCounter = 0;
+  private readonly meta: MetaStore;
 
   constructor(options: MockGatewayOptions = {}) {
     this.nowMs = options.now ?? (() => Date.now());
     this.clockWall = this.nowMs();
     this.world = buildWorld();
+    this.meta = buildMetaStore();
     this.sessions = buildSessions();
     this.tickets = buildTickets(this.nowMs());
     this.latency = options.simulatedLatencyMs ?? DEFAULT_LATENCY_MS;
@@ -406,6 +431,55 @@ export class MockGateway implements GatewayClient {
     return () => {
       this.listeners.delete(entry);
     };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* §1.6 meta                                                         */
+  /* ---------------------------------------------------------------- */
+
+  async 'meta.workspaces.list'() {
+    return this.respond(listWorkspaces(this.meta));
+  }
+
+  async 'meta.workspaces.create'(args: MetaWorkspaceCreateArgs) {
+    return this.respond(createWorkspace(this.meta, args, this.nowMs()));
+  }
+
+  async 'meta.roots.list'(args: { wp_id: string }) {
+    this.assertWorkspace(args.wp_id);
+    return this.respond(listRoots(this.meta, args.wp_id));
+  }
+
+  async 'meta.roots.add'(args: MetaRootsAddArgs) {
+    return this.respond(addRoot(this.meta, args));
+  }
+
+  async 'meta.roots.remove'(args: MetaRootsRemoveArgs) {
+    return this.respond(removeRoot(this.meta, args));
+  }
+
+  async 'meta.presets.list'() {
+    return this.respond(listPresets(this.meta));
+  }
+
+  async 'meta.presets.upsert'(args: MetaPresetUpsertArgs) {
+    return this.respond(upsertPreset(this.meta, args, this.nowMs()));
+  }
+
+  async 'meta.endpoints.list'() {
+    return this.respond(listEndpoints(this.meta));
+  }
+
+  async 'meta.endpoints.upsert'(args: MetaEndpointUpsertArgs) {
+    return this.respond(upsertEndpoint(this.meta, args));
+  }
+
+  async 'meta.app_connectors.list'() {
+    return this.respond(listAppConnectors(this.meta));
+  }
+
+  async 'meta.app_connectors.upsert'(args: MetaAppConnectorUpsertArgs) {
+    return this.respond(upsertAppConnector(this.meta, args));
   }
 
   async handshake(): Promise<HandshakeResult> {

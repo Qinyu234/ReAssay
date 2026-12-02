@@ -120,6 +120,26 @@ var dispatchCases = []dispatchCase{
 	{method: "meta.endpoints.upsert", params: `{"endpoint_id":"e"}`, wantBackend: "meta.upsert"},
 	{method: "meta.app_connectors.list", params: `{}`, wantBackend: "meta.list"},
 	{method: "meta.app_connectors.upsert", params: `{"app_id":"a"}`, wantBackend: "meta.upsert"},
+	{
+		method: "branch.head", params: `{"branch_id":"b1"}`, wantBackend: "branch.head",
+		wantResultMembers: []string{"branch_id", "head_snap_id", "version_seq", "hlc"},
+	},
+	{
+		method: "snapshot.get", params: `{"snap_id":"s1"}`, wantBackend: "snapshot.get",
+		wantResultMembers: []string{"snap_id", "wp_id", "root_tree_sha256", "hlc"},
+	},
+	{
+		method: "tree.list", params: `{"wp_id":"w1","base_snap_id":"s1","dir_path":"","limit":10}`,
+		wantBackend: "tree.list", wantResultMembers: []string{"items", "has_more"},
+	},
+	{
+		method: "trace.query", params: `{"limit":10}`, wantBackend: "trace.query",
+		wantResultMembers: []string{"items", "events", "has_more"},
+	},
+	{
+		method: "fs.grep", params: `{"wp_id":"w1","base_snap_id":"s1","pattern":"a+"}`,
+		wantBackend: "fs.grep", wantResultMembers: []string{"items", "has_more"},
+	},
 }
 
 // TestDispatchCoversRoutingTable is the anti-drift guard: the case list and the

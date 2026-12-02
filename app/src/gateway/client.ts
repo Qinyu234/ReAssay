@@ -11,6 +11,19 @@
  */
 
 import type {
+  MetaAppConnectorRow,
+  MetaAppConnectorUpsertArgs,
+  MetaEndpointRow,
+  MetaEndpointUpsertArgs,
+  MetaPresetRow,
+  MetaPresetUpsertArgs,
+  MetaRootRow,
+  MetaRootsAddArgs,
+  MetaRootsRemoveArgs,
+  MetaWorkspaceCreateArgs,
+  MetaWorkspaceRow,
+} from './metaTypes';
+import type {
   BranchRow,
   ContextEvent,
   EhDiffObject,
@@ -244,6 +257,19 @@ export interface GatewayClient {
 
   /** Cold-start cursor defaults so a deep link with no `?at=` still renders. */
   defaultContext(): Promise<{ wp_id: string; branch_id: string; snap_id: string; hlc: Hlc }>;
+
+  /* §1.6 meta (admin token) */
+  'meta.workspaces.list'(): Promise<Page<MetaWorkspaceRow>>;
+  'meta.workspaces.create'(args: MetaWorkspaceCreateArgs): Promise<MetaWorkspaceRow>;
+  'meta.roots.list'(args: { wp_id: string }): Promise<Page<MetaRootRow>>;
+  'meta.roots.add'(args: MetaRootsAddArgs): Promise<MetaRootRow>;
+  'meta.roots.remove'(args: MetaRootsRemoveArgs): Promise<{ removed: true }>;
+  'meta.presets.list'(): Promise<Page<MetaPresetRow>>;
+  'meta.presets.upsert'(args: MetaPresetUpsertArgs): Promise<MetaPresetRow>;
+  'meta.endpoints.list'(): Promise<Page<MetaEndpointRow>>;
+  'meta.endpoints.upsert'(args: MetaEndpointUpsertArgs): Promise<MetaEndpointRow>;
+  'meta.app_connectors.list'(): Promise<Page<MetaAppConnectorRow>>;
+  'meta.app_connectors.upsert'(args: MetaAppConnectorUpsertArgs): Promise<MetaAppConnectorRow>;
 }
 
 /** One row of `tree.list` — `path` is mount-qualified so the tree is flat-keyed. */

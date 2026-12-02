@@ -21,6 +21,7 @@ import { SessionRoute } from './routes/session/SessionRoute';
 import { ApprovalsRoute } from './routes/approvals/ApprovalsRoute';
 import { TimeTreeRoute } from './routes/tree/TimeTreeRoute';
 import { PlaceholderRoute } from './routes/PlaceholderRoute';
+import { SettingsRoute } from './routes/settings/SettingsRoute';
 import { currentMode, toggleTheme } from './theme/tokens';
 
 export function App() {
@@ -86,6 +87,7 @@ export function App() {
             <Route path="/s/:sessionId/turn/:turnId" element={<SessionRoute />} />
             <Route path="/tree" element={<TimeTreeRoute />} />
             <Route path="/approvals" element={<ApprovalsRoute />} />
+            <Route path="/settings" element={<SettingsRoute />} />
             <Route path="/workflow" element={<PlaceholderRoute kind="workflow" />} />
             <Route path="/experiment" element={<PlaceholderRoute kind="experiment" />} />
             <Route path="*" element={<WorkspaceRoute />} />

@@ -2,7 +2,7 @@
  * Activity bar — VS Code workbench shape, Zed restraint (`frontend.md` §3).
  *
  * Exactly the five rail entries the spec names, and the `Workflow / Experiment`
- * group present but permanently disabled (`frontend.md` §9 out-of-scope). No
+ * group routes to honest placeholder panels (`frontend.md` §9 out-of-scope). No
  * sixth entry is invented; anything else the product grows later arrives as a
  * dockview panel, not a rail item.
  */
@@ -44,18 +44,18 @@ const RAIL: RailItem[] = [
   },
 ];
 
-const DISABLED: RailItem[] = [
+const PLACEHOLDER: RailItem[] = [
   {
     to: '/workflow',
     icon: 'codicon-run-all',
     label: 'Workflow',
-    hint: 'Workflow — not implemented in v1',
+    hint: 'Workflow — placeholder panel (out of scope v1)',
   },
   {
     to: '/experiment',
     icon: 'codicon-beaker',
     label: 'Experiment',
-    hint: 'Experiment — not implemented in v1',
+    hint: 'Experiment — placeholder panel (out of scope v1)',
   },
 ];
 
@@ -86,17 +86,34 @@ export function ActivityBar({ onOpenPalette }: { onOpenPalette: () => void }) {
 
       <div className="activity-bar__spacer" />
 
-      {DISABLED.map((item) => (
-        <button
+      {PLACEHOLDER.map((item) => (
+        <NavLink
           key={item.to}
-          className="activity-bar__item"
-          disabled
+          to={item.to}
+          className={({ isActive }) =>
+            [
+              'activity-bar__item',
+              'activity-bar__item--placeholder',
+              isActive ? 'activity-bar__item--active' : '',
+            ].join(' ')
+          }
           title={item.hint}
-          aria-label={`${item.label} (not implemented)`}
+          aria-label={`${item.label} (placeholder)`}
         >
           <span className={`codicon ${item.icon}`} aria-hidden />
-        </button>
+        </NavLink>
       ))}
+
+      <NavLink
+        to="/settings"
+        className={({ isActive }) =>
+          'activity-bar__item' + (isActive ? ' activity-bar__item--active' : '')
+        }
+        title="Settings — meta_* admin"
+        aria-label="Settings"
+      >
+        <span className="codicon codicon-settings-gear" aria-hidden />
+      </NavLink>
 
       <button
         className="activity-bar__item"

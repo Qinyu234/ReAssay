@@ -6,10 +6,10 @@
  *  - scripts off: `sandbox` carries **no** `allow-scripts` and no
  *    `allow-same-origin`, so model-authored HTML cannot execute or reach the
  *    gateway's origin;
- *  - the injected document sets its own dark background and
- *    `color-scheme: dark` in the first inline style, *before* any content;
+ *  - the injected document sets bg.base + color-scheme from the active theme
+ *    in the first inline style, *before* any content (ui_design.md §6);
  *  - swaps are double-buffered: the new frame mounts at opacity 0 over the old,
- *    fades in, and only then does the old one unmount (§5.4).
+ *    fades in, and only then does the old one unmount.
  *
  * Markdown is rendered by a small local renderer rather than a dependency: the
  * subset here is headings/emphasis/code/lists/links/tables, which is what the
@@ -17,10 +17,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { tokens } from '../../theme/tokens';
-import { css } from '../../theme/css';
-
-const FRAME_BG = '#2E3440';
+import { currentMode, tokenSets, tokens } from '../../theme/tokens';
 
 interface RenderedViewProps {
   /** Markdown or HTML source at the current pin. */
@@ -88,7 +85,7 @@ function FrameBuffer({
           /* No allow-scripts, no allow-same-origin: model HTML cannot execute
              or read anything from the gateway origin. */
           sandbox=""
-          srcDoc={wrapDocument(frame.html, css.bgBase, FRAME_BG)}
+          srcDoc={wrapDocument(frame.html)}
           style={{
             opacity: frame.phase === 'in' ? 1 : 0,
             position: frames.length > 1 && frame.phase === 'out' ? 'absolute' : 'relative',
@@ -113,22 +110,25 @@ function FrameBuffer({
 }
 
 /**
- * The document template. The background rule is the FIRST thing in the head so
- * not even the pre-content paint can be light (§5.4).
+ * The document template. Background + color-scheme are FIRST in head so
+ * pre-content paint matches the workbench theme (ui_design.md §6).
  */
-function wrapDocument(bodyHtml: string, uiBase: string, frameBg: string): string {
+function wrapDocument(bodyHtml: string): string {
+  const mode = currentMode();
+  const t = tokenSets[mode];
+  const scheme = mode === 'dark' ? 'dark' : 'light';
   return `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="${mode}">
 <head>
 <meta charset="utf-8" />
-<meta name="color-scheme" content="dark" />
+<meta name="color-scheme" content="${scheme}" />
 <style>
-  html, body { background: ${frameBg}; color-scheme: dark; margin: 0; }
+  html, body { background: ${t.bg.base}; color-scheme: ${scheme}; margin: 0; }
   body {
-    color: #D8DEE9;
-    font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-    font-size: 13px;
-    line-height: 1.55;
+    color: ${t.fg.secondary};
+    font-family: "Source Han Sans SC", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
     padding: 24px 28px 40px;
     max-width: 720px;
     margin: 0 auto;
@@ -137,38 +137,38 @@ function wrapDocument(bodyHtml: string, uiBase: string, frameBg: string): string
   }
   @keyframes reveal { to { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { body { animation: none; opacity: 1; } }
-  h1, h2, h3, h4 { color: #ECEFF4; font-weight: 600; line-height: 1.3; margin: 1.6em 0 0.5em; }
-  h1 { font-size: 18px; margin-top: 0; }
-  h2 { font-size: 15px; }
-  h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #7B88A1; }
-  p, li { color: #D8DEE9; }
-  a { color: ${uiBase === frameBg ? '#88C0D0' : '#88C0D0'}; }
+  h1, h2, h3, h4 { color: ${t.fg.primary}; font-weight: 600; line-height: 1.3; margin: 1.6em 0 0.5em; }
+  h1 { font-size: 20px; margin-top: 0; }
+  h2 { font-size: 16px; }
+  h3 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: ${t.fg.muted}; }
+  p, li { color: ${t.fg.secondary}; }
+  a { color: ${t.accent}; }
   code {
     font-family: "JetBrains Mono", Consolas, monospace;
-    font-size: 12px;
-    background: #242933;
+    font-size: 14px;
+    background: ${t.bg.inset};
     padding: 1px 4px;
     border-radius: 4px;
-    color: #ECEFF4;
+    color: ${t.fg.primary};
   }
   pre {
-    background: #242933;
+    background: ${t.bg.inset};
     padding: 12px 14px;
     border-radius: 6px;
     overflow-x: auto;
-    border: 1px solid #3B4252;
+    border: 1px solid color-mix(in srgb, ${t.fg.faint} 40%, transparent);
   }
   pre code { background: none; padding: 0; }
   blockquote {
     margin: 1em 0;
     padding: 0 0 0 12px;
-    border-left: 2px solid #4C566A;
-    color: #7B88A1;
+    border-left: 2px solid ${t.fg.faint};
+    color: ${t.fg.muted};
   }
-  table { border-collapse: collapse; width: 100%; margin: 1em 0; font-size: 12px; }
-  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #3B4252; }
-  th { color: #7B88A1; font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; }
-  hr { border: 0; border-top: 1px solid #3B4252; margin: 1.6em 0; }
+  table { border-collapse: collapse; width: 100%; margin: 1em 0; font-size: 14px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid color-mix(in srgb, ${t.fg.faint} 40%, transparent); }
+  th { color: ${t.fg.muted}; font-weight: 600; text-transform: uppercase; font-size: 13px; letter-spacing: 0.05em; }
+  hr { border: 0; border-top: 1px solid color-mix(in srgb, ${t.fg.faint} 40%, transparent); margin: 1.6em 0; }
   ul, ol { padding-left: 1.4em; }
   li { margin: 0.2em 0; }
   img { max-width: 100%; }

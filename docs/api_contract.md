@@ -103,6 +103,38 @@ Errors: `ErrPathRejected` (securepath hazard), `ErrUnauthorizedScope`, `ErrStale
 ### 1.6 Meta (admin token; minimal forms over `meta_*`)
 `meta.workspaces.list/create`, `meta.roots.add/remove`, `meta.presets.list/upsert`, `meta.endpoints.list/upsert`, `meta.app_connectors.list/upsert` — CRUD over the DDL columns of the same names; upsert on `meta_presets` mints a new immutable row (append-only), never mutates.
 
+### 1.7 UI extensions (human plane — formerly SPA-only EXTENSIONs)
+```ts
+branch.head({ branch_id: string }) ->
+  { branch_id: string; head_snap_id: string; version_seq: number;
+    hlc: { wall_ms: number; counter: number } }          // HLC of head snapshot
+
+snapshot.get({ snap_id: string }) ->
+  { snap_id: string; wp_id: string; parent_snap_id?: string;
+    root_tree_sha256: string;                             // lowercase hex
+    hlc: { wall_ms: number; counter: number } }
+
+tree.list({ wp_id: string; base_snap_id: string; dir_path: string;
+            cursor?: string; limit?: number }) ->
+  { items: Array<{ path: string; name: string; kind: "file"|"dir";
+                   size?: number; exec?: boolean;
+                   blob_sha256?: string; tree_sha256?: string }>;
+    next_cursor?: string; has_more: boolean }
+
+trace.query({ session_id?: string; branch_id?: string;
+              time_range?: { from_hlc?: Hlc; to_hlc?: Hlc };
+              cursor?: string; limit?: number }) ->
+  { items: SpanRow[]; events: SpanEventRow[];
+    next_cursor?: string; has_more: boolean }
+  // SpanRow / SpanEventRow = DDL columns of trace_span_starts(+ends) / trace_span_events
+
+fs.grep({ wp_id: string; base_snap_id: string; pattern: string; path_prefix?: string;
+          cursor?: string; limit?: number }) ->
+  { items: Array<{ path: string; line: number; text: string }>;
+    next_cursor?: string; has_more: boolean }
+```
+Errors: `ErrUnknownSnapshot`, `ErrUnknownWorkspace`, `ErrPathRejected`, `ErrCursorInvalid` (reuse §1.2 / §1.5 codes).
+
 ## 2. Notifications (`/rpc/events`, SSE via `fetch`+`ReadableStream` — never native `EventSource`)
 
 | Event | Payload (ids + HLC only) |
@@ -129,3 +161,4 @@ Reconnect rule: client re-sends `last_seen: { hlc?, seq? }` per stream; server r
 
 ## Changelog
 - 2026-12-02: Initial pin (derived from `frontend.md` §2–§3 + `schema_and_contracts.md` DDL; closes the tools/list spec gap).
+- 2026-12-02: §1.7 UI extensions — promote `branch.head` / `snapshot.get` / `tree.list` / `trace.query` / `fs.grep` from SPA EXTENSION deviations into the pinned port.

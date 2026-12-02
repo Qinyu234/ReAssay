@@ -422,6 +422,137 @@ type SedRangeResult struct {
 	TotalLines int      `json:"total_lines"`
 }
 
+// -------------------------------------------------------------------- §1.7 UI extensions
+
+// BranchHeadParams is `branch.head`.
+type BranchHeadParams struct {
+	BranchID string `json:"branch_id"`
+}
+
+// BranchHeadResult is the `branch.head` response.
+type BranchHeadResult struct {
+	BranchID   string `json:"branch_id"`
+	HeadSnapID string `json:"head_snap_id"`
+	VersionSeq int64  `json:"version_seq"`
+	Hlc        Hlc    `json:"hlc"`
+}
+
+// SnapshotGetParams is `snapshot.get`.
+type SnapshotGetParams struct {
+	SnapID string `json:"snap_id"`
+}
+
+// SnapshotGetResult is the `snapshot.get` response.
+type SnapshotGetResult struct {
+	SnapID         string `json:"snap_id"`
+	WPID           string `json:"wp_id"`
+	ParentSnapID   string `json:"parent_snap_id,omitempty"`
+	RootTreeSHA256 string `json:"root_tree_sha256"`
+	Hlc            Hlc    `json:"hlc"`
+}
+
+// TreeListParams is `tree.list`.
+type TreeListParams struct {
+	WPID       string  `json:"wp_id"`
+	BaseSnapID string  `json:"base_snap_id"`
+	DirPath    string  `json:"dir_path"`
+	Cursor     *string `json:"cursor,omitempty"`
+	Limit      *int    `json:"limit,omitempty"`
+}
+
+// TreeEntry is one `tree.list` item.
+type TreeEntry struct {
+	Path       string `json:"path"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Size       *int64 `json:"size,omitempty"`
+	Exec       *bool  `json:"exec,omitempty"`
+	BlobSHA256 string `json:"blob_sha256,omitempty"`
+	TreeSHA256 string `json:"tree_sha256,omitempty"`
+}
+
+// TreeListResult is the `tree.list` response.
+type TreeListResult struct {
+	Items      []TreeEntry `json:"items"`
+	NextCursor string      `json:"next_cursor,omitempty"`
+	HasMore    bool        `json:"has_more"`
+}
+
+// TraceQueryParams is `trace.query`.
+type TraceQueryParams struct {
+	SessionID string     `json:"session_id,omitempty"`
+	BranchID  string     `json:"branch_id,omitempty"`
+	TimeRange *TimeRange `json:"time_range,omitempty"`
+	Cursor    *string    `json:"cursor,omitempty"`
+	Limit     *int       `json:"limit,omitempty"`
+}
+
+// SpanRow is one joined trace_span_starts(+ends) projection.
+type SpanRow struct {
+	TraceID        string          `json:"trace_id"`
+	SpanID         string          `json:"span_id"`
+	ParentSpanID   string          `json:"parent_span_id,omitempty"`
+	Name           string          `json:"name"`
+	Kind           string          `json:"kind"`
+	StartTimeNs    int64           `json:"start_time_ns"`
+	HlcWallMs      int64           `json:"hlc_wall_ms"`
+	HlcCounter     int64           `json:"hlc_counter"`
+	SessionID      string          `json:"session_id,omitempty"`
+	BranchID       string          `json:"branch_id,omitempty"`
+	ContextID      string          `json:"context_id,omitempty"`
+	ContextSeq     *int64          `json:"context_seq,omitempty"`
+	TxSeq          *int64          `json:"tx_seq,omitempty"`
+	InputSnapID    string          `json:"input_snap_id,omitempty"`
+	TaintedPrivate int             `json:"tainted_private"`
+	StatusCode     string          `json:"status_code"`
+	EndTimeNs      *int64          `json:"end_time_ns,omitempty"`
+	OutputSnapID   string          `json:"output_snap_id,omitempty"`
+	Attributes     json.RawMessage `json:"attributes,omitempty"`
+}
+
+// SpanEventRow is one `trace_span_events` row.
+type SpanEventRow struct {
+	EventID    int64           `json:"event_id"`
+	SpanID     string          `json:"span_id"`
+	Name       string          `json:"name"`
+	TimeNs     int64           `json:"time_ns"`
+	HlcWallMs  int64           `json:"hlc_wall_ms"`
+	HlcCounter int64           `json:"hlc_counter"`
+	Attributes json.RawMessage `json:"attributes,omitempty"`
+}
+
+// TraceQueryResult is the `trace.query` response.
+type TraceQueryResult struct {
+	Items      []SpanRow      `json:"items"`
+	Events     []SpanEventRow `json:"events"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+	HasMore    bool           `json:"has_more"`
+}
+
+// FsGrepParams is `fs.grep`.
+type FsGrepParams struct {
+	WPID       string  `json:"wp_id"`
+	BaseSnapID string  `json:"base_snap_id"`
+	Pattern    string  `json:"pattern"`
+	PathPrefix string  `json:"path_prefix,omitempty"`
+	Cursor     *string `json:"cursor,omitempty"`
+	Limit      *int    `json:"limit,omitempty"`
+}
+
+// FsGrepHit is one `fs.grep` match.
+type FsGrepHit struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// FsGrepResult is the `fs.grep` response.
+type FsGrepResult struct {
+	Items      []FsGrepHit `json:"items"`
+	NextCursor string      `json:"next_cursor,omitempty"`
+	HasMore    bool        `json:"has_more"`
+}
+
 // -------------------------------------------------------------------- §1.6 meta
 
 // MetaListParams is one of `meta.{workspaces,presets,endpoints,app_connectors}.list`.

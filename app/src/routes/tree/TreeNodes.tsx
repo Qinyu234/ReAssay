@@ -44,6 +44,19 @@ export interface RibbonData extends Record<string, unknown> {
   label: string;
 }
 
+export interface SessionBandData extends Record<string, unknown> {
+  label: string;
+  color: string;
+  width: number;
+  height: number;
+  waitState: string;
+}
+
+export interface ApprovalMarkData extends Record<string, unknown> {
+  label: string;
+  color: string;
+}
+
 const SELECTION_RING: Record<0 | 1, string> = {
   0: css.accent,
   1: css.fgPrimary,
@@ -157,9 +170,38 @@ export function RibbonNode({ data }: NodeProps) {
   );
 }
 
+export function SessionBandNode({ data }: NodeProps) {
+  const band = data as SessionBandData;
+  return (
+    <div
+      className="tree-sessionband"
+      title={band.label}
+      style={{
+        width: band.width,
+        height: band.height,
+        borderColor: band.color,
+        background: `color-mix(in srgb, ${band.color} 22%, transparent)`,
+      }}
+    >
+      <span className="tree-sessionband__label mono">{band.label}</span>
+    </div>
+  );
+}
+
+export function ApprovalMarkNode({ data }: NodeProps) {
+  const mark = data as ApprovalMarkData;
+  return (
+    <div className="tree-approvalmark" title={mark.label}>
+      <span style={{ borderColor: mark.color, background: css.tierDestructive }} />
+    </div>
+  );
+}
+
 export const TREE_NODE_TYPES = {
   tx: TxGlyphNode,
   fork: ForkGateNode,
   lane: LaneBandNode,
   ribbon: RibbonNode,
+  session: SessionBandNode,
+  approval: ApprovalMarkNode,
 };

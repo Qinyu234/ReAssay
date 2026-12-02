@@ -173,6 +173,46 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 			return s.backend.MetaAddRoot(ctx, p)
 		}
 		return s.backend.MetaRemoveRoot(ctx, p)
+
+	case "branch.head":
+		var p BranchHeadParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.BranchHead(ctx, p)
+	case "snapshot.get":
+		var p SnapshotGetParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.SnapshotGet(ctx, p)
+	case "tree.list":
+		var p TreeListParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		if _, err := ParsePage(p.Limit, p.Cursor); err != nil {
+			return nil, err
+		}
+		return s.backend.TreeList(ctx, p)
+	case "trace.query":
+		var p TraceQueryParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		if _, err := ParsePage(p.Limit, p.Cursor); err != nil {
+			return nil, err
+		}
+		return s.backend.TraceQuery(ctx, p)
+	case "fs.grep":
+		var p FsGrepParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		if _, err := ParsePage(p.Limit, p.Cursor); err != nil {
+			return nil, err
+		}
+		return s.backend.FsGrep(ctx, p)
 	}
 	return nil, errorf(ErrUnknownMethod, "method", method)
 }

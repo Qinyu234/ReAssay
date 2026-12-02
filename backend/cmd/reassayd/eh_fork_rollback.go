@@ -1,0 +1,256 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/reassay/reassay/internal/eh"
+	"github.com/reassay/reassay/internal/gateway"
+	"github.com/reassay/reassay/internal/store"
+)
+
+// Fork implements eh.fork: Run-Plane copy branch + workspace_copy_mounts row.
+func (b *storeBackend) Fork(ctx context.Context, p gateway.ForkParams) (gateway.ForkResult, error) {
+	if p.SnapID == "" || p.TargetMountPath == "" {
+		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInvalidParams, nil)
+	}
+	// TODO: Authorizer — verify principal_token; for now require non-empty agent plane token.
+	if p.PrincipalToken == "" {
+		return gateway.ForkResult{}, gateway.NewError(gateway.ErrUnauthenticated, nil)
+	}
+	src, err := store.LoadSnapshot(ctx, b.sql, "", p.SnapID)
+	if err != nil {
+		return gateway.ForkResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, map[string]any{"snap_id": p.SnapID})
+	}
+	taken, err := store.MountPathTaken(ctx, b.sql, src.WpID, p.TargetMountPath)
+	if err != nil {
+		b.log.Warn("eh.fork mount check", "err", err)
+		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	if taken {
+		return gateway.ForkResult{}, gateway.NewError(gateway.ErrMountPathCollision, map[string]any{
+			"target_mount_path": p.TargetMountPath,
+		})
+	}
+	parentBranch, err := store.FindBranchForSnap(ctx, b.sql, src.WpID, p.SnapID)
+	if err != nil {
+		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	plan, err := eh.Fork(eh.ForkInput{
+		SourceSnapID:    p.SnapID,
+		SourceRootTree:  src.RootTree,
+		TargetMountPath: p.TargetMountPath,
+	})
+	if err != nil {
+		if errors.Is(err, eh.ErrMountPathCollision) {
+			return gateway.ForkResult{}, gateway.NewError(gateway.ErrMountPathCollision, nil)
+		}
+		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	tx, err := b.sql.BeginTx(ctx)
+	if err != nil {
+		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := time.Now().UnixMilli()
+	if err := store.InsertForkBranchAndMount(ctx, tx, store.ForkPersist{
+		WpID:              src.WpID,
+		BranchID:          plan.BranchID,
+		ParentBranchID:    parentBranch,
+		CopyID:            plan.CopyID,
+		SourceSnapID:      plan.SourceSnapID,
+		TargetMountPath:   plan.TargetMountPath,
+		CreatedHlcWallMs:  now,
+		CreatedHlcCounter: 0,
+	}); err != nil {
+		if errors.Is(err, store.ErrFork) && containsCollision(err) {
+			return gateway.ForkResult{}, gateway.NewError(gateway.ErrMountPathCollision, nil)
+		}
+		b.log.Warn("eh.fork persist", "err", err)
+		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	if err := tx.Commit(); err != nil {
+		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	b.publishSnapshotCommitted(plan.BranchID, plan.NewSnapID, 0, gateway.Hlc{WallMs: now, Counter: 0})
+	return gateway.ForkResult{
+		BranchID:    plan.BranchID,
+		CopyMountID: plan.CopyID,
+		NewSnapID:   plan.NewSnapID,
+	}, nil
+}
+
+func containsCollision(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "mount path collision") || strings.Contains(msg, "UNIQUE")
+}
+
+// RollbackTo implements eh.rollback_to as a forward compensating commit.
+func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams) (gateway.RollbackResult, error) {
+	if p.PrincipalToken == "" {
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrUnauthenticated, nil)
+	}
+	if p.Object.Kind != "workspace" && p.Object.Kind != "both" {
+		// conversation-only rewind is context-plane; Phase-1 wires workspace.
+		if p.Object.Kind == "conversation" {
+			return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInvalidParams, map[string]any{
+				"reason": "conversation-only rollback not wired; use kind workspace|both",
+			})
+		}
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInvalidParams, nil)
+	}
+	wpID := p.Object.Ref
+	if wpID == "" {
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInvalidParams, nil)
+	}
+	ok, err := store.WorkspaceExists(ctx, b.sql, wpID)
+	if err != nil || !ok {
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrUnknownWorkspace, map[string]any{"wp_id": wpID})
+	}
+	branches, err := store.LoadBranches(ctx, b.sql, wpID)
+	if err != nil || len(branches) == 0 {
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	// Default to first branch named *main* or the sole branch; object.ref is wp_id only.
+	branch := branches[0]
+	for _, br := range branches {
+		if br.ParentBranchID == "" {
+			branch = br
+			break
+		}
+	}
+	history, err := store.LoadTxLogRows(ctx, b.sql, store.TxLogFilter{WpID: wpID, BranchID: branch.BranchID})
+	if err != nil {
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	targetRow, err := resolveRollbackTarget(p.Target, history)
+	if err != nil {
+		if code, ok := mapEHErr(err); ok {
+			return gateway.RollbackResult{}, gateway.NewError(code, nil)
+		}
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, nil)
+	}
+	headSnap, err := store.LoadSnapshot(ctx, b.sql, wpID, branch.HeadSnapID)
+	if err != nil {
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, map[string]any{"snap_id": branch.HeadSnapID})
+	}
+	targetSnap, err := store.LoadSnapshot(ctx, b.sql, wpID, targetRow.NewSnapID)
+	if err != nil {
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, map[string]any{"snap_id": targetRow.NewSnapID})
+	}
+	loader := b.casLoader()
+	plan, err := eh.RollbackTo(loader, eh.RollbackInput{
+		BranchID:       branch.BranchID,
+		HeadSnapID:     branch.HeadSnapID,
+		Target:         targetRow,
+		History:        history,
+		HeadRootTree:   headSnap.RootTree,
+		TargetRootTree: targetSnap.RootTree,
+	})
+	if err != nil {
+		if errors.Is(err, eh.ErrStaleBranch) {
+			return gateway.RollbackResult{}, gateway.NewError(gateway.ErrStaleBranch, nil)
+		}
+		if code, ok := mapEHErr(err); ok {
+			return gateway.RollbackResult{}, gateway.NewError(code, nil)
+		}
+		b.log.Warn("eh.rollback_to plan", "err", err)
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	now := time.Now().UnixMilli()
+	root := make([]byte, len(targetSnap.RootTree))
+	copy(root, targetSnap.RootTree[:])
+	tx, err := b.sql.BeginTx(ctx)
+	if err != nil {
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	defer func() { _ = tx.Rollback() }()
+	commitRes, err := store.CommitTxLog(ctx, tx, store.TxCommit{
+		WpID:            wpID,
+		BranchID:        branch.BranchID,
+		BaseSnapID:      branch.HeadSnapID,
+		NewSnapID:       plan.NewSnapID,
+		WriterPrincipal: "rollback:" + truncateToken(p.PrincipalToken),
+		HlcWallMs:       now,
+		HlcCounter:      0,
+		RootTreeSHA256:  root,
+		CompensationOps: plan.Ops,
+		IsReversible:    1,
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrStaleBranchHead) {
+			return gateway.RollbackResult{}, gateway.NewError(gateway.ErrStaleBranch, nil)
+		}
+		b.log.Warn("eh.rollback_to commit", "err", err)
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	if err := tx.Commit(); err != nil {
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	b.publishSnapshotCommitted(branch.BranchID, plan.NewSnapID, commitRes.TxSeq, gateway.Hlc{WallMs: now, Counter: 0})
+	crossed := make([]gateway.TxLogRow, 0, len(plan.CrossedIrreversible))
+	for _, r := range plan.CrossedIrreversible {
+		ids := r.InvocationIDs
+		if ids == nil {
+			ids = []string{}
+		}
+		rev := 0
+		if r.IsReversible {
+			rev = 1
+		}
+		crossed = append(crossed, gateway.TxLogRow{
+			TxSeq:            r.TxSeq,
+			BranchID:         r.BranchID,
+			HlcWallMs:        r.HlcWallMs,
+			HlcCounter:       int64(r.HlcCounter),
+			BaseSnapID:       r.BaseSnapID,
+			NewSnapID:        r.NewSnapID,
+			WriterPrincipal:  r.WriterPrincipal,
+			IsReversible:     rev,
+			ChangedPathCount: r.ChangedPathCount,
+			InvocationIDs:    ids,
+		})
+	}
+	return gateway.RollbackResult{
+		NewSnapID:           plan.NewSnapID,
+		CrossedIrreversible: crossed,
+	}, nil
+}
+
+func resolveRollbackTarget(t gateway.RollbackTarget, history []eh.TxLogRow) (eh.TxLogRow, error) {
+	if t.TxSeq != nil {
+		for _, r := range history {
+			if r.TxSeq == *t.TxSeq {
+				return r, nil
+			}
+		}
+		return eh.TxLogRow{}, eh.ErrMissingHistory
+	}
+	if t.Hlc != nil {
+		ref := eh.SnapRef{Hlc: eh.Hlc{WallMs: t.Hlc.WallMs, Counter: uint32(t.Hlc.Counter)}}
+		snap, err := eh.ResolveSnapRef(ref, history)
+		if err != nil {
+			return eh.TxLogRow{}, err
+		}
+		for _, r := range history {
+			if r.NewSnapID == snap {
+				return r, nil
+			}
+		}
+		return eh.TxLogRow{}, eh.ErrMissingHistory
+	}
+	return eh.TxLogRow{}, fmt.Errorf("rollback target requires tx_seq or hlc")
+}
+
+func truncateToken(tok string) string {
+	if len(tok) <= 12 {
+		return tok
+	}
+	return tok[:12]
+}

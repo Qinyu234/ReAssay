@@ -2,9 +2,8 @@
 // prints the per-boot admin token once, and serves /rpc and /rpc/events.
 //
 // Without --data-dir, the backend is gateway.NullBackend. With --data-dir (or
-// REASSAY_DATA_DIR), workspace.list_roots, eh.query, and branch.list read SQLite;
-// other methods still
-// refuse with the contract's structured errors until wired.
+// REASSAY_DATA_DIR), Phase-1 store-backed eh/fs/workspace reads are wired; other
+// methods still refuse with the contract's structured errors until wired.
 package main
 
 import (
@@ -108,6 +107,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		logger.Error("gateway construction failed", "err", err)
 		_ = ln.Close()
 		return exitCodeBootFailure
+	}
+	if sb, ok := backend.(*storeBackend); ok {
+		sb.SetHub(srv.Hub())
 	}
 
 	// Announce the port on stdout and the token, once, on stderr.

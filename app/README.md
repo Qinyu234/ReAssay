@@ -170,11 +170,10 @@ streaming and live-tail follow are visible without touching the backend.
 Documented because the contract is the source of truth and these are gaps in it,
 not liberties.
 
-1. **`trace.query`, `tree.list`, `snapshot.get`, `branch.head`, `fs.grep` are
-   EXTENSIONs.** `api_contract.md` §1 has no span or directory-listing method,
-   but §1.2 references `TreeEntries` and F3/F7 need spans and lazy expansion.
-   They are marked `EXTENSION` in `types.ts`/`client.ts` and stay inside the
-   pinned envelope and pagination shape.
+1. **`trace.query`, `tree.list`, `snapshot.get`, `branch.head`, `fs.grep`** are
+   now pinned in `api_contract.md` §1.7 (promoted from SPA-only EXTENSIONs).
+   Client types may still say `EXTENSION` until a follow-up rename; wire shapes
+   match §1.7.
 2. **`Ticket.egress` and `Ticket.affected` are EXTENSION fields** on the pinned
    `Ticket`. §7.3 requires a payload class, host list and typed token for egress
    widening, and §7.1's card subtitle needs affected file counts; neither is on

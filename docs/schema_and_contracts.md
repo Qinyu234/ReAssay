@@ -242,6 +242,10 @@ CREATE TABLE derived_views (
 ```
 
 ### 1.3 `context_*` (Model-Facing Projection + Anti-Double-Billing Reservations; All Traceability Owned by `execution_history`)
+
+-- Stack pin (docs/context.md §0): context accumulates; **reuse** = sync pointers to the same
+-- context_id when not storing a separate copy; **session** is the storage of context
+-- (sessions.active_context_id). At most one live append binder/lease per context_id.
 ```sql
 CREATE TABLE context_streams (
   context_id          TEXT PRIMARY KEY,
@@ -317,11 +321,18 @@ CREATE UNIQUE INDEX uq_ctx_send_active
 ```
 
 ### 1.4 `run` State (Immutable Authority Grants, Vertical Session Tree, Turn Tokens, Exec Tickets, Typed Staged Reads)
+
+-- Agent = process (docs/context.md §0, docs/agent_comm.md): equipped session_id is the agent id for v1
+-- (grant + config + address book). parent_session_id = agent process tree (halt/revoke cascade).
+-- session_grants / max_depth / parent_grant_id = **reserved substrate**; attenuation algebra pending
+-- docs/authority.md survey (只下不上 named family only until then).
+-- RESERVED (unscheduled): agent_address_book(owner_session_id, peer_session_id, scope?, added_by, hlc, …)
+--   — per-agent 通讯录; send gate checks sender's book only. See docs/agent_comm.md.
 ```sql
 -- Immutable grants (enforced append-only by trigger; always mint a new grant_id rather than mutating)
 CREATE TABLE session_grants (
   grant_id               TEXT PRIMARY KEY,
-  parent_grant_id        TEXT REFERENCES session_grants(grant_id),
+  parent_grant_id        TEXT REFERENCES session_grants(grant_id), -- Reserved: process-tree grant parent; reinterpret after authority survey
   allowed_ops_json       TEXT NOT NULL,          -- JSON string array subset of canonical Sigma_all (fs_*, etc.)
   exempt_exec_json       TEXT NOT NULL DEFAULT '[]',
   -- { "<wp_id>": { "mode": "NONE" | "RO" | "RW", "path_prefixes": ["repo/src/parser/"] } }
@@ -331,24 +342,24 @@ CREATE TABLE session_grants (
   allowed_apps_json      TEXT NOT NULL DEFAULT '[]', -- Approved [{ "app_id", "access_mode": "read_only"|"mutating" }]
   -- RESERVED app_id class: 'computer' with tiers { browser, vm } (host permanently unallocated); scope { tier, display_id, window_allowlist }. See docs/computer_use.md §2. Unusable until scheduled.
   secret_refs_json       TEXT NOT NULL DEFAULT '[]',
-  max_depth              INTEGER NOT NULL CHECK (max_depth >= 0)
+  max_depth              INTEGER NOT NULL CHECK (max_depth >= 0) -- Reserved attenuation depth; PDP pick pending authority survey
 );
 
 CREATE TABLE sessions (
-  session_id         TEXT PRIMARY KEY,
-  parent_session_id  TEXT REFERENCES sessions(session_id), -- Vertical parent-child tree (cascading halt/revocation)
+  session_id         TEXT PRIMARY KEY, -- v1 agent id when equipped (process); also context storage handle
+  parent_session_id  TEXT REFERENCES sessions(session_id), -- Agent process tree (cascading halt/revocation); NOT eh/Time Tree lineage
   concurrency_mode   TEXT NOT NULL DEFAULT 'reversible_first'
                      CHECK (concurrency_mode IN ('reversible_first','history_adjusting')),
   task_contract_json TEXT, -- Explicit semantic task instruction & acceptance contract for delegated work
   wp_id              TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
-  active_context_id  TEXT NOT NULL REFERENCES context_streams(context_id),
+  active_context_id  TEXT NOT NULL REFERENCES context_streams(context_id), -- Session stores context (rebind on /compact)
   branch_id          TEXT NOT NULL,
   grant_id           TEXT NOT NULL REFERENCES session_grants(grant_id),
   tainted_private    INTEGER NOT NULL DEFAULT 0 CHECK (tainted_private IN (0, 1)), -- Monotonic: 0 -> 1 only
   wait_state         TEXT NOT NULL CHECK (wait_state IN ('Ready','WaitingTool','WaitingHuman','Stopped')),
   active_turn_id     TEXT, -- Enforces single active turn per session & crash-recovery linkage for WaitingTool
   wait_reason_json   TEXT,
-  model_spec_json    TEXT NOT NULL, -- { provider, endpoint_id, model_id, reasoning_config } (per-model adapted)
+  model_spec_json    TEXT NOT NULL, -- { provider, endpoint_id, model_id, reasoning_config } (per-model adapted) — agent open config
   FOREIGN KEY (wp_id, branch_id) REFERENCES branches(wp_id, branch_id)
 );
 

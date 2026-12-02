@@ -129,3 +129,23 @@ func (NullBackend) MetaAddRoot(ctx context.Context, p MetaRootParams) (json.RawM
 func (NullBackend) MetaRemoveRoot(ctx context.Context, p MetaRootParams) (json.RawMessage, error) {
 	return nil, errorf(ErrUnknownWorkspace, "entity", p.Entity)
 }
+
+func (NullBackend) BranchHead(ctx context.Context, p BranchHeadParams) (BranchHeadResult, error) {
+	return BranchHeadResult{}, errorf(ErrUnknownSnapshot, "branch_id", p.BranchID)
+}
+
+func (NullBackend) SnapshotGet(ctx context.Context, p SnapshotGetParams) (SnapshotGetResult, error) {
+	return SnapshotGetResult{}, errorf(ErrUnknownSnapshot, "snap_id", p.SnapID)
+}
+
+func (NullBackend) TreeList(ctx context.Context, p TreeListParams) (TreeListResult, error) {
+	return TreeListResult{}, errorf(ErrUnknownSnapshot, "base_snap_id", p.BaseSnapID)
+}
+
+func (NullBackend) TraceQuery(ctx context.Context, p TraceQueryParams) (TraceQueryResult, error) {
+	return TraceQueryResult{Items: []SpanRow{}, Events: []SpanEventRow{}}, errorf(ErrUnknownWorkspace, "reason", "no store")
+}
+
+func (NullBackend) FsGrep(ctx context.Context, p FsGrepParams) (FsGrepResult, error) {
+	return FsGrepResult{}, errorf(ErrStaleBaseSnap, "base_snap_id", p.BaseSnapID)
+}

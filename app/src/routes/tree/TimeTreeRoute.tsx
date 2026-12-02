@@ -14,16 +14,18 @@ import { MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Node } from '
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import type { BranchRow, TxLogRow } from '../../gateway/types';
+import type { BranchRow, SpanEventRow, SpanRow, TxLogRow } from '../../gateway/types';
 import { StatusBar } from '../../shell/StatusBar';
 import { useGateway } from '../../state/gateway';
-import { useBranches } from '../../state/queries';
+import { useBranches, useSessions } from '../../state/queries';
 import { useCursorStore } from '../../state/stores';
 import { css } from '../../theme/css';
 import { tokens } from '../../theme/tokens';
 import { ForkDialog, RollbackDialog } from './TreeDialogs';
 import { TreeInspector } from './TreeInspector';
 import { TreeCanvasChrome, TreeToolbar } from './TreeChrome';
+import { SessionBandOverlay } from './SessionBandOverlay';
+import { buildSessionBandGeometry } from './sessionBands';
 import { TREE_NODE_TYPES } from './TreeNodes';
 import { buildFlowElements } from './treeFlowElements';
 import {
@@ -52,6 +54,7 @@ function TimeTreeInner() {
   const wpId = useCursorStore((s) => s.wp_id);
   const cursor = useCursorStore();
   const branches = useBranches(wpId);
+  const sessions = useSessions(wpId);
   const flow = useReactFlow();
 
   const [zoom, setZoom] = useState(1);
@@ -59,6 +62,7 @@ function TimeTreeInner() {
   const [dialog, setDialog] = useState<'fork' | 'rollback' | null>(null);
   const [collapsedLanes, setCollapsedLanes] = useState<Set<string>>(new Set());
   const [irreversibleOnly, setIrreversibleOnly] = useState(false);
+  const [sessionBandsOn, setSessionBandsOn] = useState(false);
 
   // Windowed fetch: one page of the workspace's `tx_log`, ordered by HLC.
   const windowQuery = useQuery({
@@ -68,8 +72,17 @@ function TimeTreeInner() {
     staleTime: 2_000,
   });
 
+  const traceQuery = useQuery({
+    queryKey: ['tree-session-bands', wpId],
+    queryFn: () => gateway['trace.query']({ limit: 500 }),
+    enabled: Boolean(wpId) && sessionBandsOn,
+    staleTime: 3_000,
+  });
+
   const rows: TxLogRow[] = windowQuery.data?.items ?? [];
   const branchRows: BranchRow[] = branches.data?.branches ?? [];
+  const spanRows: SpanRow[] = traceQuery.data?.items ?? [];
+  const spanEvents: SpanEventRow[] = traceQuery.data?.events ?? [];
 
   const graph: TimeTreeGraph = useMemo(() => {
     const full = buildTimeTree(branchRows, rows);
@@ -96,6 +109,17 @@ function TimeTreeInner() {
   const showRibbon = zoom < ZOOM_RIBBON_THRESHOLD;
   const ribbons = useMemo(() => buildDensityRibbon(graph), [graph]);
   const pxPerMs = pxPerMsFor(graph.domain.from, graph.domain.to);
+
+  const sessionGeom = useMemo(() => {
+    if (!sessionBandsOn) return { bands: [], marks: [] };
+    return buildSessionBandGeometry({
+      graph,
+      sessions: sessions.data?.items ?? [],
+      spans: spanRows,
+      spanEvents,
+      pxPerMs,
+    });
+  }, [sessionBandsOn, graph, sessions.data?.items, spanRows, spanEvents, pxPerMs]);
 
   const selectedRows = useMemo(
     () =>
@@ -137,8 +161,20 @@ function TimeTreeInner() {
         ancestorPath,
         pxPerMs,
         collapsedLanes,
+        sessionBands: sessionGeom.bands,
+        approvalMarks: sessionGeom.marks,
       }),
-    [graph, visibleNodes, selected, showRibbon, ribbons, ancestorPath, pxPerMs, collapsedLanes],
+    [
+      graph,
+      visibleNodes,
+      selected,
+      showRibbon,
+      ribbons,
+      ancestorPath,
+      pxPerMs,
+      collapsedLanes,
+      sessionGeom,
+    ],
   );
 
   const onNodeClick = useCallback((event: React.MouseEvent, node: Node) => {
@@ -177,9 +213,11 @@ function TimeTreeInner() {
         laneCount={graph.lanes.length}
         ribbon={showRibbon}
         irreversibleOnly={irreversibleOnly}
+        sessionBands={sessionBandsOn}
         onFocusNodes={() => focusView(1)}
         onFocusRibbon={() => focusView(0.25)}
         onToggleIrreversible={() => setIrreversibleOnly((value) => !value)}
+        onToggleSessionBands={() => setSessionBandsOn((value) => !value)}
         onReset={() => {
           setSelected([]);
           setCollapsedLanes(new Set());
@@ -222,6 +260,8 @@ function TimeTreeInner() {
               }}
             />
           </ReactFlow>
+
+          <SessionBandOverlay visible={sessionBandsOn} bands={sessionGeom.bands} />
 
           {windowQuery.isFetching ? (
             <div className="tree-ghost mono">fetching HLC window…</div>

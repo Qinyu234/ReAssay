@@ -11,8 +11,15 @@ import type { TxLogRow } from '../../gateway/types';
 import { css } from '../../theme/css';
 import { tokens } from '../../theme/tokens';
 import { LANE_BAND, LANE_GAP, LANE_GUTTER_PX, NODE_GLYPH, RIBBON_BUCKET_FILL } from './layout';
-import type { GlyphData, LaneBandData, RibbonData } from './TreeNodes';
+import type {
+  ApprovalMarkData,
+  GlyphData,
+  LaneBandData,
+  RibbonData,
+  SessionBandData,
+} from './TreeNodes';
 import type { RibbonBucket, TimeTreeGraph, TreeNode } from './layout';
+import type { ApprovalMarkGeom, SessionBandGeom } from './sessionBands';
 
 export interface FlowElementsArgs {
   graph: TimeTreeGraph;
@@ -23,6 +30,8 @@ export interface FlowElementsArgs {
   ancestorPath: TxLogRow[];
   pxPerMs: number;
   collapsedLanes: Set<string>;
+  sessionBands?: SessionBandGeom[];
+  approvalMarks?: ApprovalMarkGeom[];
 }
 
 export function buildFlowElements({
@@ -34,8 +43,17 @@ export function buildFlowElements({
   ancestorPath,
   pxPerMs,
   collapsedLanes,
+  sessionBands = [],
+  approvalMarks = [],
 }: FlowElementsArgs): { nodes: Node[]; edges: Edge[] } {
   const nodes: Node[] = [...laneBands(graph)];
+
+  if (sessionBands.length > 0) {
+    nodes.push(...sessionBandNodes(sessionBands));
+  }
+  if (approvalMarks.length > 0) {
+    nodes.push(...approvalMarkNodes(approvalMarks));
+  }
 
   if (showRibbon) {
     nodes.push(...ribbonNodes(ribbons, graph, pxPerMs));
@@ -45,6 +63,41 @@ export function buildFlowElements({
   }
 
   return { nodes, edges: flowEdges(graph, nodes, ancestorPath) };
+}
+
+function sessionBandNodes(bands: SessionBandGeom[]): Node[] {
+  return bands.map((band) => ({
+    id: band.id,
+    type: 'session',
+    position: { x: band.x, y: band.y },
+    data: {
+      label: band.label,
+      color: css.lane(band.lane_color_index),
+      width: band.width,
+      height: band.height,
+      waitState: band.wait_state,
+    } satisfies SessionBandData,
+    draggable: false,
+    selectable: false,
+    zIndex: 1,
+    style: { pointerEvents: 'none' },
+  }));
+}
+
+function approvalMarkNodes(marks: ApprovalMarkGeom[]): Node[] {
+  return marks.map((mark) => ({
+    id: mark.id,
+    type: 'approval',
+    position: { x: mark.x - 5, y: mark.y - 5 },
+    data: {
+      label: `WaitingHuman · ${mark.session_id}`,
+      color: css.lane(mark.lane_color_index),
+    } satisfies ApprovalMarkData,
+    draggable: false,
+    selectable: false,
+    zIndex: 3,
+    style: { pointerEvents: 'none' },
+  }));
 }
 
 function laneBands(graph: TimeTreeGraph): Node[] {

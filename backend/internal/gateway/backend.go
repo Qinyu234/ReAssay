@@ -29,6 +29,17 @@ type Backend interface {
 	ApprovalAPI
 	FSAPI
 	MetaAPI
+	ExtensionAPI
+}
+
+// ExtensionAPI covers §1.7 UI extensions (branch.head / snapshot.get / tree.list /
+// trace.query / fs.grep).
+type ExtensionAPI interface {
+	BranchHead(ctx context.Context, p BranchHeadParams) (BranchHeadResult, error)
+	SnapshotGet(ctx context.Context, p SnapshotGetParams) (SnapshotGetResult, error)
+	TreeList(ctx context.Context, p TreeListParams) (TreeListResult, error)
+	TraceQuery(ctx context.Context, p TraceQueryParams) (TraceQueryResult, error)
+	FsGrep(ctx context.Context, p FsGrepParams) (FsGrepResult, error)
 }
 
 // WorkspaceAPI covers `workspace.*` (§1.1).

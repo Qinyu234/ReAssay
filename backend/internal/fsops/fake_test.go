@@ -22,52 +22,6 @@ import (
 	"time"
 )
 
-// callKind labels one entry in the shared log.
-type callKind string
-
-const (
-	// callGateRead is Gate.CheckRead.
-	callGateRead callKind = "gate.read"
-	// callGateWrite is Gate.CheckWrite.
-	callGateWrite callKind = "gate.write"
-	// callRootOpen is any Root method that hands out content or metadata.
-	callRootOpen callKind = "root.open"
-)
-
-// call is one logged event.
-type call struct {
-	kind callKind
-	path string
-}
-
-// callLog is the shared, ordered event log.
-type callLog struct {
-	mu      sync.Mutex
-	entries []call
-}
-
-// add appends one event.
-func (l *callLog) add(kind callKind, p string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.entries = append(l.entries, call{kind: kind, path: p})
-}
-
-// snapshot copies the log.
-func (l *callLog) snapshot() []call {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	out := make([]call, len(l.entries))
-	copy(out, l.entries)
-	return out
-}
-
-// reset clears the log.
-func (l *callLog) reset() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.entries = nil
-}
 
 // indexOf returns the index of the first matching entry, or -1.
 func (l *callLog) indexOf(kind callKind, p string) int {

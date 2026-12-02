@@ -1515,6 +1515,361 @@
         "type": "object",
         "x-unresolved": "prose-declared: parameters are the DDL columns named in §1.6"
       }
+    },
+    {
+      "name": "branch.head",
+      "description": "branch.head — §1.7 UI extensions (contract: docs/api_contract.md).",
+      "x-section": "1.7 UI extensions",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_id": {
+            "type": "string"
+          },
+          "head_snap_id": {
+            "type": "string"
+          },
+          "hlc": {
+            "additionalProperties": false,
+            "properties": {
+              "counter": {
+                "type": "number"
+              },
+              "wall_ms": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "counter",
+              "wall_ms"
+            ],
+            "type": "object"
+          },
+          "version_seq": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "branch_id",
+          "head_snap_id",
+          "hlc",
+          "version_seq"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrUnknownWorkspace",
+        "ErrPathRejected",
+        "ErrCursorInvalid"
+      ]
+    },
+    {
+      "name": "snapshot.get",
+      "description": "snapshot.get — §1.7 UI extensions (contract: docs/api_contract.md).",
+      "x-section": "1.7 UI extensions",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "snap_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "snap_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "hlc": {
+            "additionalProperties": false,
+            "properties": {
+              "counter": {
+                "type": "number"
+              },
+              "wall_ms": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "counter",
+              "wall_ms"
+            ],
+            "type": "object"
+          },
+          "parent_snap_id": {
+            "type": "string"
+          },
+          "root_tree_sha256": {
+            "type": "string"
+          },
+          "snap_id": {
+            "type": "string"
+          },
+          "wp_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hlc",
+          "root_tree_sha256",
+          "snap_id",
+          "wp_id"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrUnknownWorkspace",
+        "ErrPathRejected",
+        "ErrCursorInvalid"
+      ]
+    },
+    {
+      "name": "tree.list",
+      "description": "tree.list — §1.7 UI extensions (contract: docs/api_contract.md).",
+      "x-section": "1.7 UI extensions",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "base_snap_id": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "dir_path": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "wp_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_snap_id",
+          "dir_path",
+          "wp_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_more"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrUnknownWorkspace",
+        "ErrPathRejected",
+        "ErrCursorInvalid"
+      ]
+    },
+    {
+      "name": "trace.query",
+      "description": "trace.query — §1.7 UI extensions (contract: docs/api_contract.md).",
+      "x-section": "1.7 UI extensions",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_id": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "time_range": {
+            "additionalProperties": false,
+            "properties": {
+              "from_hlc": {
+                "additionalProperties": false,
+                "properties": {
+                  "counter": {
+                    "type": "number"
+                  },
+                  "wall_ms": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "counter",
+                  "wall_ms"
+                ],
+                "type": "object"
+              },
+              "to_hlc": {
+                "additionalProperties": false,
+                "properties": {
+                  "counter": {
+                    "type": "number"
+                  },
+                  "wall_ms": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "counter",
+                  "wall_ms"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "x-unresolved": "SpanEventRow"
+            },
+            "type": "array"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "x-unresolved": "SpanRow"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events",
+          "has_more",
+          "items"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrUnknownWorkspace",
+        "ErrPathRejected",
+        "ErrCursorInvalid"
+      ]
+    },
+    {
+      "name": "fs.grep",
+      "description": "fs.grep — §1.7 UI extensions (contract: docs/api_contract.md).",
+      "x-section": "1.7 UI extensions",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "base_snap_id": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "path_prefix": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "wp_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_snap_id",
+          "pattern",
+          "wp_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "line": {
+                  "type": "number"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line",
+                "path",
+                "text"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_more",
+          "items"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrUnknownWorkspace",
+        "ErrPathRejected",
+        "ErrCursorInvalid"
+      ]
     }
   ]
 }

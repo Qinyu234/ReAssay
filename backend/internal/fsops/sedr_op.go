@@ -56,6 +56,19 @@ func (o *Ops) SedR(ctx context.Context, args SedRArgs) (SedRResult, error) {
 	return SedRResult{Lines: lines, TotalLines: total}, nil
 }
 
+// SedRContent scans already-read file bytes for fs_sed_r. Snapshot-backed reads use
+// this after eh reconstruction instead of host openRead.
+func SedRContent(content []byte, start, end int) (SedRResult, error) {
+	if err := validateWindow(start, end); err != nil {
+		return SedRResult{}, err
+	}
+	lines, total, err := scanLines(bytes.NewReader(content), start, end, SedRMaxLines)
+	if err != nil {
+		return SedRResult{}, err
+	}
+	return SedRResult{Lines: lines, TotalLines: total}, nil
+}
+
 // validateWindow enforces the wire contract's window bounds before any I/O, so a
 // bad window never costs a Gate call or an open.
 func validateWindow(start, end int) error {

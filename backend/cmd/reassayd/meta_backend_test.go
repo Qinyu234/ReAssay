@@ -129,7 +129,7 @@ func TestMetaListWorkspaces(t *testing.T) {
 	}
 }
 
-func TestMetaUpsertOtherEntitiesStillNull(t *testing.T) {
+func TestMetaUpsertPresetRequiresName(t *testing.T) {
 	dir := t.TempDir()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	b, closeFn, err := openStoreBackend(context.Background(), dir, devSeedConfig{}, log)
@@ -141,7 +141,7 @@ func TestMetaUpsertOtherEntitiesStillNull(t *testing.T) {
 		Entity: "presets",
 		Body:   json.RawMessage(`{"preset_id":"p1"}`),
 	})
-	if gateway.ErrCodeOf(err) != gateway.ErrUnknownWorkspace {
-		t.Fatalf("code = %q, want ErrUnknownWorkspace (NullBackend)", gateway.ErrCodeOf(err))
+	if err == nil {
+		t.Fatal("expected preset upsert error for missing name")
 	}
 }

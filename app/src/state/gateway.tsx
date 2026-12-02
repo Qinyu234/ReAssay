@@ -23,7 +23,10 @@ import {
 } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
 import { MockGateway } from '../gateway/MockGateway';
+import { HttpGateway } from '../gateway/HttpGateway';
 import type { GatewayClient } from '../gateway/client';
+import { resolveRpcBaseUrl } from '../gateway/rpcTransport';
+import { setAdminToken } from './adminToken';
 import type { Hlc, Notification, NotificationFilter } from '../gateway/types';
 import { observeSnapshotRead, snapshotKeyLabel } from './coherence';
 import { useCursorStore } from './stores';
@@ -51,14 +54,19 @@ const GatewayContext = createContext<GatewayContextValue | null>(null);
  * start one simulation, dispose it, and start another whose timers had already
  * fired into the void — the live stream would silently never arrive.
  *
- * A live gateway would be selected here by probing `/rpc/health` for the
- * admin-token handshake; the seam is one function wide so nothing else changes.
+ * When `VITE_REASSAY_RPC` is set (e.g. `http://127.0.0.1:7780`), the live
+ * `HttpGateway` is used; otherwise the mock singleton boots unchanged.
  */
 let clientSingleton: GatewayContextValue | null = null;
 
 function createClient(): GatewayContextValue {
   if (!clientSingleton) {
-    clientSingleton = { client: new MockGateway({ liveSimulation: true }), mode: 'mock' };
+    const liveBase = resolveRpcBaseUrl();
+    if (liveBase) {
+      clientSingleton = { client: new HttpGateway(liveBase), mode: 'live' };
+    } else {
+      clientSingleton = { client: new MockGateway({ liveSimulation: true }), mode: 'mock' };
+    }
   }
   return clientSingleton;
 }
@@ -78,6 +86,20 @@ export const queryClient = new QueryClient({
 export function GatewayProvider({ children }: { children: ReactNode }) {
   // Stable singleton: the mock's simulation must not be recreated per mount.
   const value = createClient();
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const hs = await value.client.handshake();
+        if (!cancelled) setAdminToken(hs.admin_token);
+      } catch {
+        if (!cancelled) setAdminToken(undefined);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [value]);
   return (
     <GatewayContext.Provider value={value}>
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -218,7 +240,11 @@ export function useNotificationBridge(): void {
       }
     };
     const coalescer = createNotificationCoalescer(handle);
-    const unsubscribe = gateway.subscribe('*', (notification) => coalescer.push(notification));
+    const unsubscribe = gateway.subscribe(
+      '*',
+      (notification) => coalescer.push(notification),
+      seen.current ? { hlc: seen.current } : undefined,
+    );
     return () => {
       unsubscribe();
       coalescer.dispose();

@@ -2,8 +2,8 @@
 
 - **Owns**: The human-facing workbench — process boundary to the Host Gateway, information architecture, the three `trace` views, client state/versioning model, Global Time Tree interaction, `WaitingHuman` approval UX, streaming rules.
 - **Hard Boundary**: The frontend is a **pure read/projection client**. No SQLite handle, no `file_blobs`, no history computation. Every rendered fact is a projection of an `eh.*` result keyed by `(snap_id, hlc)`. Mutations are `eh.*` / `context.*` / `fs_*` calls returning a new snapshot; the client re-projects.
-- **Design rule**: copy proven market patterns; invent nothing except what `execution_history` uniquely enables (snapshot/HLC pinning, fork/rollback). Each surface names its source.
-- **Links**: [`trace.md`](trace.md) · [`workspace.md`](workspace.md) · [`context.md`](context.md) · [`execution_history.md`](execution_history.md) · [`schema_and_contracts.md`](schema_and_contracts.md) · [`authority.md`](authority.md) · [`../ROADMAP.md`](../ROADMAP.md).
+- **Design rule**: copy proven market patterns; invent nothing except what `execution_history` uniquely enables (snapshot/HLC pinning, fork/rollback). Each surface names its source. **Craft** lives in [`ui_design.md`](ui_design.md): vibe-working / **极简** game-craft (便捷>易用>包容>美观), **Wuselfaktor** + Brilliant-class lesson loops, **habit compatibility** (大改除非明显更好否则没人用), anti-Nord high-contrast light default—not gamification.
+- **Links**: [`ui_design.md`](ui_design.md) · [`trace.md`](trace.md) · [`workspace.md`](workspace.md) · [`context.md`](context.md) · [`execution_history.md`](execution_history.md) · [`schema_and_contracts.md`](schema_and_contracts.md) · [`authority.md`](authority.md) · [`../ROADMAP.md`](../ROADMAP.md).
 
 ---
 
@@ -19,7 +19,7 @@
 | Workspace | **VS Code** SCM + Timeline | Changed-file list grouped by commit with +/-; timeline scrubber; click → that commit's diff. | Group header **is** a `tx_log` row; scrub position is an **HLC**; `?at=<snap\|hlc>` is a shareable address. |
 | Workspace | **GitHub** diff UI | File sidebar with per-file counts, unified/split, sticky headers, collapse-unchanged, "viewed" ticks. | "Viewed" is local-only. **Per-hunk accept/reject is not copied** — there is no uncommitted tree; the verbs are `eh.diff` / `eh.rollback_to` / `eh.fork`. |
 | Workspace | **Obsidian / Typora** + sandboxed HTML renderers | Rendered reading surface with source toggle at identical scroll; scripts off in an isolated frame. | `LogicalLineSpan <-> VisualDOMBlock` keeps the toggle anchored; `sandbox` without `allow-scripts`/`allow-same-origin`, DOMPurify, 2 MiB cap. |
-| Time Tree | **GitKraken / `git log --graph` / GitHub network graph** | Lane DAG: colored swimlanes per branch, merge/fork edges, ref badges, linear-run collapsing, topology overview. | **Chosen lineage.** Lane = `branches.branch_id`; edge = `parent_branch_id` / `base_snap_id`; ref badge = `HEAD`/branch/copy-mount. Irreversible `tx_log` rows get a distinct cap (no Git analogue — the one honest addition). |
+| Time Tree | **GitKraken / `git log --graph` / GitHub network graph** | Lane DAG: colored swimlanes per branch, merge/fork edges, ref badges, linear-run collapsing, topology overview. | **Chosen lineage = branch / `eh` DAG only** (not the agent process tree / `parent_session_id`—see [`context.md`](context.md) §0 / [`agent_comm.md`](agent_comm.md)). Lane = `branches.branch_id`; edge = `parent_branch_id` / `base_snap_id`; ref badge = `HEAD`/branch/copy-mount. Irreversible `tx_log` rows get a distinct cap (no Git analogue — the one honest addition). |
 | Time Tree | **n8n** canvas | Pan/zoom, minimap, box-select, collapse-to-node, grouping. | Interaction chrome only, over the Git lane layout; minimap doubles as the HLC-range navigator. |
 | Time Tree | **Langfuse** trace tree | Indented waterfall, duration bars, per-step input/output inspection. | Scoped to the `SpanTree` inspector — a waterfall cannot express forks, so it never becomes the global layout. |
 | Approval | **Cline** / **Termdeck** agent-approval card | Exact command shown **in full above the buttons**; description = model intent, command = what runs; card docks above the composer; countdown defaulting to deny; `Approving…`/`Rejecting…` intermediate states. | Card renders the **rewritten concrete args** from the `exec_tickets` row, not model prose. Countdown = 5 min → deny, surfaced from `exec_tickets.expires_at_ms`. |
@@ -227,7 +227,7 @@ A `TxNode` carries `tx_seq`, `hlc`, writer principal, changed-path count, `is_re
 
 ### 6.2 Layout
 
-**Lineage: Git lane DAG (GitKraken / `git log --graph`), laid out by dagre, rendered by React Flow.**
+**Lineage (Time Tree only): Git lane DAG (GitKraken / `git log --graph`), laid out by dagre, rendered by React Flow.** This is workspace/branch/`eh` history—not agent process lineage (`sessions.parent_session_id`).
 
 Rejected: free-form **n8n canvas** (no canonical x — history would read differently for two users and has no stable deep-link coordinate); **Langfuse waterfall** (nesting without forks or merges); unconstrained Sugiyama (minimizes crossings by lying about x, the one property we cannot trade).
 

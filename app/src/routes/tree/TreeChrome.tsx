@@ -14,18 +14,22 @@ export function TreeToolbar({
   laneCount,
   ribbon,
   irreversibleOnly,
+  sessionBands,
   onFocusNodes,
   onFocusRibbon,
   onToggleIrreversible,
+  onToggleSessionBands,
   onReset,
 }: {
   visibleTx: number;
   laneCount: number;
   ribbon: boolean;
   irreversibleOnly: boolean;
+  sessionBands: boolean;
   onFocusNodes: () => void;
   onFocusRibbon: () => void;
   onToggleIrreversible: () => void;
+  onToggleSessionBands: () => void;
   onReset: () => void;
 }) {
   return (
@@ -57,6 +61,14 @@ export function TreeToolbar({
         title="Show only is_reversible = 0 rows"
       >
         irreversible only
+      </button>
+      <button
+        className={`btn btn--sm ${sessionBands ? '' : 'btn--ghost'}`}
+        aria-pressed={sessionBands}
+        onClick={onToggleSessionBands}
+        title="Toggle SessionBand + ApprovalMark overlays (§6.1)"
+      >
+        session bands
       </button>
       <button className="btn btn--sm btn--ghost" onClick={onReset}>
         fit

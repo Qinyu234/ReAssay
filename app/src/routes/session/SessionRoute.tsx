@@ -274,10 +274,10 @@ export function SessionRoute() {
           ) : (
             <div className="empty-state">
               <div>
-                <div className="empty-state__title">Pick a session</div>
+                <div className="empty-state__title">Select a unit</div>
                 <div className="muted">
-                  A session is the model's first-person record: what it saw, what it called, how
-                  long each call took.
+                  A session is one agent unit’s quest log: what it saw, which tools it called, and
+                  how long each step took. Pick one on the left to follow the mission.
                 </div>
               </div>
             </div>

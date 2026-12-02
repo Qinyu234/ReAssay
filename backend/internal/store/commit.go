@@ -28,6 +28,11 @@ type TxCommit struct {
 	ReadSet                               []eh.Predicate // usually from staged_reads
 	// RootTreeSHA256 is the new snapshot Merkle root; nil reuses the base snap's tree.
 	RootTreeSHA256 []byte
+	// CompensationOps optional forward-comp ops (eh.rollback_to); default [].
+	CompensationOps []eh.CompensationOp
+	// IsReversible defaults to 1 when unset (0); set 1 explicitly for normal commits.
+	IsReversible int // 0 or 1; CommitTxLog forces 1 unless AllowIrreversible
+	AllowIrreversible bool
 }
 
 // TxCommitResult is the append-only tx_log row identity.
@@ -171,14 +176,22 @@ func insertTxLog(ctx context.Context, tx Tx, c TxCommit) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	comp, err := json.Marshal(coalesceComp(c.CompensationOps))
+	if err != nil {
+		return 0, err
+	}
+	rev := 1
+	if c.AllowIrreversible && c.IsReversible == 0 {
+		rev = 0
+	}
 	const q = `INSERT INTO tx_log (wp_id, branch_id, base_snap_id, new_snap_id, writer_principal,
 		invocation_ids_json, read_set_json, write_set_json, forward_ops_json, compensation_ops_json,
 		hlc_wall_ms, hlc_counter, is_reversible)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, 1)`
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?)`
 	res, err := tx.Exec(ctx, q,
 		c.WpID, c.BranchID, c.BaseSnapID, c.NewSnapID, c.WriterPrincipal,
-		string(inv), string(reads), string(writes),
-		c.HlcWallMs, c.HlcCounter,
+		string(inv), string(reads), string(writes), string(comp),
+		c.HlcWallMs, c.HlcCounter, rev,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("%w: tx_log: %v", ErrCommit, err)
@@ -193,6 +206,13 @@ func insertTxLog(ctx context.Context, tx Tx, c TxCommit) (int64, error) {
 func coalesceStrings(in []string) []string {
 	if in == nil {
 		return []string{}
+	}
+	return in
+}
+
+func coalesceComp(in []eh.CompensationOp) []eh.CompensationOp {
+	if in == nil {
+		return []eh.CompensationOp{}
 	}
 	return in
 }

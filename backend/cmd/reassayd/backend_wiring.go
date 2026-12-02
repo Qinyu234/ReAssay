@@ -8,19 +8,27 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/reassay/reassay/internal/cas"
 	"github.com/reassay/reassay/internal/eh"
 	"github.com/reassay/reassay/internal/gateway"
 	"github.com/reassay/reassay/internal/store"
 )
 
-// storeBackend is the Phase-1 composite: workspace reads, eh.query, branch.list,
-// and human-plane meta writes (workspaces.create, roots.add); other RPCs delegate
-// to NullBackend until wired.
+// storeBackend is the Phase-1 composite over SQLite+CAS. It embeds NullBackend only
+// as a compile-time Backend completeness guard; every dispatch method is overridden
+// in this package (eh.*, session.*, context.*, approval.*, fs_*, meta.*). context.send
+// still returns ErrProviderNotConfigured until a model adapter is wired.
 type storeBackend struct {
 	gateway.NullBackend
-	sql *store.SQLite
-	log *slog.Logger
+	sql     *store.SQLite
+	log     *slog.Logger
+	dataDir string
+	blobs   *cas.BlobStore
+	hub     *gateway.Hub
 }
+
+// SetHub attaches the SSE fan-out for mutation publishers (api_contract.md §2).
+func (b *storeBackend) SetHub(h *gateway.Hub) { b.hub = h }
 
 // openStoreBackend opens dataDir, bootstraps the schema, and returns a Backend.
 func openStoreBackend(ctx context.Context, dataDir string, seed devSeedConfig, log *slog.Logger) (gateway.Backend, func() error, error) {
@@ -53,8 +61,13 @@ func openStoreBackend(ctx context.Context, dataDir string, seed devSeedConfig, l
 		}
 		log.Info("dev workspace ready", "wp_id", coalesceWpID(seed.WpID))
 	}
+	blobs, err := store.OpenCASBlobStore(dataDir)
+	if err != nil {
+		_ = closeFn()
+		return nil, nil, fmt.Errorf("reassayd: blob store: %w", err)
+	}
 	log.Info("store ready", "data_dir", dataDir, "schema", schemaPath)
-	return &storeBackend{sql: sqlite, log: log}, closeFn, nil
+	return &storeBackend{sql: sqlite, log: log, dataDir: dataDir, blobs: blobs}, closeFn, nil
 }
 
 // ListRoots implements workspace.list_roots from meta_workspace_roots and
