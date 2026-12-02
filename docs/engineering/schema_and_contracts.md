@@ -2,7 +2,7 @@
 
 > **Module Boundary**
 > - **Owns**: Language-agnostic **single-writer embedded SQLite (WAL)** physical DDL (`meta_*`, `file_*`, `snapshots`, `branches`, `workspace_copy_mounts`, `ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `derived_views`, `context_*`, `session_grants`, `sessions`, `turn_tokens`, `exec_tickets`, `staged_reads`, `trace_*`) + executable append-only/taint triggers & indexes, Host Gateway **`Authorizer` PDP invariants**, Gateway JSON-RPC 2.0 wire envelopes (CSRF/Host-Origin hardened), append-only OpenTelemetry **`trace` (`Events & Spans`)** tables, and the **Provider Adapter Wire Matrix**.
-> - **Design Principle**: Implementation language is uncoupled—**this schema and contract surface is the single source of truth** across the nine concepts ([`docs/README.md`](README.md)).
+> - **Design Principle**: Implementation language is uncoupled—**this schema and contract surface is the single source of truth** across the nine concepts ([`docs/README.md`](../README.md)).
 > - **Single-Writer SQLite (Phase 1–3) vs. Optional PostgreSQL (Phase 4)**: Embedded SQLite in WAL mode is the primary Phase 1–3 local store (`PRAGMA synchronous = NORMAL` default; `FULL` optional for power-loss durability; SQLite WAL is engine crash recovery only, never application `execution_history`). Secrets are **never** stored in SQLite—they reside strictly in the OS keychain / Gateway process memory. Optional Phase-4 multiuser deployments map these exact tables onto PostgreSQL schemas with `ROLE`/`RLS`/`SECURITY DEFINER`.
 
 ---
@@ -322,12 +322,9 @@ CREATE UNIQUE INDEX uq_ctx_send_active
 
 ### 1.4 `run` State (Immutable Authority Grants, Vertical Session Tree, Turn Tokens, Exec Tickets, Typed Staged Reads)
 
--- Agent = process (docs/context.md §0, docs/agent_comm.md): equipped session_id is the agent id for v1
--- (grant + config + address book). parent_session_id = agent process tree (halt/revoke cascade).
--- session_grants / max_depth / parent_grant_id = **reserved substrate**; attenuation algebra pending
--- docs/authority.md survey (只下不上 named family only until then).
--- RESERVED (unscheduled): agent_address_book(owner_session_id, peer_session_id, scope?, added_by, hlc, …)
---   — per-agent 通讯录; send gate checks sender's book only. See docs/agent_comm.md.
+-- Agent = process (docs/context.md §0): equipped session_id is the agent id for v1 (grant + config).
+-- parent_session_id = vertical agent process tree (halt/revoke cascade). Inter-process IPC / address-book mesh is excluded.
+-- session_grants / max_depth / parent_grant_id implement vertical capability attenuation + lattice meet (只下不上, docs/authority.md §1).
 ```sql
 -- Immutable grants (enforced append-only by trigger; always mint a new grant_id rather than mutating)
 CREATE TABLE session_grants (
@@ -340,7 +337,6 @@ CREATE TABLE session_grants (
   net_domains_json       TEXT NOT NULL DEFAULT '[]', -- Raw curl domains only (must be [] if private RO/RW or tainted)
   allowed_endpoints_json TEXT NOT NULL DEFAULT '[]', -- Approved meta_endpoints.endpoint_id list
   allowed_apps_json      TEXT NOT NULL DEFAULT '[]', -- Approved [{ "app_id", "access_mode": "read_only"|"mutating" }]
-  -- RESERVED app_id class: 'computer' with tiers { browser, vm } (host permanently unallocated); scope { tier, display_id, window_allowlist }. See docs/computer_use.md §2. Unusable until scheduled.
   secret_refs_json       TEXT NOT NULL DEFAULT '[]',
   max_depth              INTEGER NOT NULL CHECK (max_depth >= 0) -- Reserved attenuation depth; PDP pick pending authority survey
 );
@@ -445,9 +441,7 @@ CREATE TABLE trace_span_events (
   event_id        INTEGER PRIMARY KEY AUTOINCREMENT,
   span_id         TEXT NOT NULL REFERENCES trace_span_starts(span_id),
   name            TEXT NOT NULL, -- e.g. 'conflict.scoped_halt', 'state.waiting_human', 'gate.irreversible_wait_timeout', 'rewind.eh_fork'
-  -- RESERVED namespace: 'computer.*' (computer-use plane; see docs/computer_use.md — design-pinned, unscheduled). No producer may emit 'computer.*' spans until that spec is scheduled.
   -- RESERVED namespaces: 'workflow.*' (orchestrator/run/signal spans) and 'experiment.*' (run/oracle spans) — see docs/workflow.md and docs/experiment.md (designed 2026-12-02, Phase 4). No producer may emit these until scheduled.
-  -- RESERVED: 'agent.delegate' / 'agent.return' / 'agent.address_book.*' (vertical handoff + 通讯录 gate; see docs/agent_comm.md). Unscheduled.
   time_ns         INTEGER NOT NULL,
   hlc_wall_ms     INTEGER NOT NULL,
   hlc_counter     INTEGER NOT NULL,

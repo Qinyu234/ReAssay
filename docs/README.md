@@ -1,31 +1,40 @@
-# ReAssay Documentation Index
+# ReAssay Documentation Index (`6 + 3` Core Architecture + Delegated Engineering Specs)
 
-- [`../README.md`](../README.md) — Top-level overview, motivation, design thesis, architecture map, and repository entry points.
-- [`../ROADMAP.md`](../ROADMAP.md) — Phased roadmap (Phase 0 $\to$ Phase 4), open design checks, hard exit gates, and permanent non-goals.
+- [`../README.md`](../README.md) — Top-level overview, motivation, design thesis, `6 + 3` architecture map, and repository entry points.
+- [`../ROADMAP.md`](../ROADMAP.md) — Phased execution roadmap (Phase 0 $\to$ Phase 4), exit gates, and permanent non-goals.
 
-## Nine Core Concept Documents
-1. [`filesystem.md`](filesystem.md) — Exposed OS **`Filesystem`** surface where **all Bash commands are replaced by registered native `fs_*` implementations** (`fs_grep` Tier-1 atomic read, `fs_sed_r`, `fs_sed`, `fs_cat`, `fs_ls`, ...), declarative zero-scripting subset via existing shell parser allowlist, per-operator internal rewriting + local authority/feasibility, read-only-first default, live-sync default, and open value-only pipeline (`|`) tradeoff.
-2. [`workspace.md`](workspace.md) — IDE-style two-tree **`Workspace`** view mapping **OS directory tree** (`host_path`) to **Workspace directory tree** (`mount_path`; openable multiple times; `fs_1`/`fs_2` same/different/nested; `live` sync default + external edits isolated & lightly diffed on restart; manual fork tentative), default `git` + dev tools (Dockerized envs & browser integration uncertain/open), `.gitignore` != permission, `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`, Local `Boxfile`, `curl` `QuarantineInbox`, and Page 1 UI.
-3. [`context.md`](context.md) — First-class **Context Engineering projection** (`send` auto-dedup TBD; **all traceability/rewind owned by `execution_history`**); **stack** context → session(storage) → agent(process); context **reuse** = pointer sync; `Preset` edit lowering, plain-doc Skills, Pi/OpenCode adapters + per-model `thinking_effort`, `/compact`, Page 2 wait states, agent delegation.
-4. [`execution_history.md`](execution_history.md) — **Renamed & generalized `Tape` substrate owning ALL traceability, rollback, fork, diff, and replay** (including `context` projections): CAS/SQLite-first batched `forward`/`backward` recording, snapshot management, independent copy `eh.fork`, direct `eh.rollback_to`, time-based `eh.diff`, `eh.replay`, and decoupled Time-Travel.
-5. [`workflow.md`](workflow.md) — *(Designed 2026-12-02 rev 2, Phase 4)* Single-player first: purpose = recorded multi-step action across irreversible boundaries. Whitelist: chain, bounded oracle loop, optional fan-out; refuse DAG/hidden retry/sagas—complexity named, not absorbed.
-6. [`experiment.md`](experiment.md) — *(Designed 2026-12-02 rev 2, Phase 4)* Single-player first: purpose = defensible before/after on how work is done + promote. Whitelist: A/B, golden sentinel, gated promote; multi-principal by capability; refuse macro-replay and fake rigor.
-7. [`concurrency.md`](concurrency.md) — Central 2-tuple HLC actual order vs. dependency order, OS thread RW locks + **permission boundaries & acceptable auto-expiring TTL leases**, typed two-phase `(ReadSet ∪ WriteSet)` validation, Reversible-first (default, bounded irreversible wait) vs. History-adjusting (causal adjustments, manual opt-in, UB tradeoff), zero-merge semantic delegation, probes, leases, and single-writer SQLite (WAL).
-8. [`trace.md`](trace.md) — **UI view design** (`Workspace` file-change/rendered views, `Session`/`context` model first-person view, complex **Global Time Tree**) backed by strictly append-only local OTel `ES` tables (`trace_span_*`; Langfuse/n8n as design references).
-9. [`authority.md`](authority.md) — *(Unsettled — survey before design)* Common-model + **OS process/IPC** survey (§0.1–0.3); **owner questions §0.4** block Authorizer pin; soft pin 只下不上 only; draft §1–2 inventory not contract.
+---
 
-## Contracts, Verification & Research References
-- [`api_contract.md`](api_contract.md) — **The pinned RPC port**: every Gateway method's params/result/errors, keyset pagination convention, notification shapes, and error envelope. Tests are written against this; code that disagrees is wrong. Changes require a changelog entry.
-- [`ui_design.md`](ui_design.md) — **Pinned craft**: vibe-working / **极简** game-craft; **Wuselfaktor** + Brilliant lesson loops; 便捷>易用>包容>美观 + **兼容(习惯)**; anti-Nord light default; motion + anti-flash.
-- [`engineering/agent_progress.md`](engineering/agent_progress.md) — Subagent handoff ledger + TEST→CODE→MUT queue (owner process pin).
-- [`backend.md`](backend.md) — Backend build direction: sufficient Phase-0/1 MVP surface, pinned dependency verdicts, hard constraints (single-writer SQLite, no shell-out, CAS-first OCC, synchronous authority gate), explicit non-goals, and suggested build order.
-- [`schema_and_contracts.md`](schema_and_contracts.md) — Language-agnostic single-writer SQLite (WAL) DDL, Host Gateway `Authorizer` PDP invariants, Gateway JSON-RPC 2.0 envelope, append-only OTel `ES` tables, and 3-API provider mapping matrix.
-- [`verification.md`](verification.md) — Empirical verification posture and primary-source systems literature.
-- [`computer_use.md`](computer_use.md) — *(Design-pinned, unscheduled)* Computer-use plane: verdict (yes, tiered by environment reversibility — `browser` first, `vm` later, `host` rejected), `cu_*` recording model (CAS-hash screenshots, tainted observations, non-rewindable world-effect honesty), experiment integration (per-lane environment forks, action-trace metrics, `cu_assert` oracles), and cheap reservations made now (`computer.*` span namespace, `computer` capability class).
-- [`agent_comm.md`](agent_comm.md) — *(Design-pinned, unscheduled)* Agent = process; **通讯录 ⊆ authority** (IPC send rights); lineage = process tree; vertical handoff; refuse mesh/silent pipes; algebra deferred to authority survey.
+## Top-Level `6 + 3` Constitutional Documents (`docs/`)
 
-## Engineering Working Papers (non-core; discussed & verified, kept for traceability)
-- [`engineering/wheel_inventory.md`](engineering/wheel_inventory.md) — Wheel-reinvention audit: 32 components, all 22 search items RESOLVED with COPY/WRAP/BESPOKE verdicts.
-- [`engineering/research/`](engineering/research/) — Verdict research per domain: `storage_history.md`, `filesystem_tools.md`, `protocol_authority.md`, `observability_ai.md`.
-- [`engineering/reference/README.md`](engineering/reference/README.md) — Curated 7-vendor model-visible tool comparison, capability inventory, Bash/SQL instruction catalog, and Pi API references.
-- [`engineering/style.md`](engineering/style.md) — Code style & quality-gate policy: gofmt, no inheritance, file/function size limits, CRAP thresholds, fuzz+mut ownership.
+Top-level documents define **strict boundaries, aligned vocabulary, core primitive signatures, and hard invariants**. All concrete implementation details (SQLite DDL, JSON-RPC wire types, library versions, UI tokens, and quality gates) are delegated to [`docs/engineering/`](#delegated-engineering-specifications-docsengineering).
+
+### Six Operational Concepts (`6`)
+1. [`filesystem.md`](filesystem.md) — Exposed host OS **`Filesystem`** surface where all Bash commands are replaced by registered native `fs_*` operators (`Read`/`Edit`/`StringReplace` external lowering), zero-scripting syntax without pipelines (`|`), read-only-first default, CAS-first live sync, and race-free path confinement.
+2. [`workspace.md`](workspace.md) — Two-tree **`Workspace`** view (`mount_path` $\leftrightarrow$ `host_path`), exclusive workbench live-sync posture with startup drift reconciliation, `.gitignore` != permission, `AGENTS.md`/`CLAUDE.md`/`GEMINI.md` discovery, `Boxfile` execution boundary, `QuarantineInbox` `curl`, and Surface 1 (`IDE / Read`) logical-line bridge.
+3. [`context.md`](context.md) — Model-facing **Context Engineering projection** (6 core ops; all traceability owned by `execution_history`), the **`context → session → agent` stack**, `Preset` edit lowering, plain-doc Skills, Pi/OpenCode multi-provider wire adaptation, **`/compact` coupled with `Session` management (Session Epoch Rotation)**, vertical subagent delegation, and four session wait states.
+4. [`execution_history.md`](execution_history.md) — Generalized **`Tape` substrate owning ALL traceability, reconstruction (`eh.reconstruct`), forward-compensating rollback (`eh.rollback_to`), independent copy branching (`eh.fork`), time/snapshot diffing (`eh.diff`), history search (`eh.query`), and replay (`eh.replay`)** via 3 CAS compensation primitives.
+5. [`workflow.md`](workflow.md) — Single-player recorded multi-step work across sessions and irreversible boundaries: `series` chain, bounded `loop(counter)` oracle retries, and optional `fanout(concu | race)` over span-driven crash recovery (Phase 4).
+6. [`experiment.md`](experiment.md) — Single-player before/after evaluation and approval-gated winner promotion: A/B config comparisons, golden regression sentinels, task-level replay honesty, and Git/benchmark interop (Phase 4).
+
+### Three Cross-Cutting Planes (`3`)
+7. [`concurrency.md`](concurrency.md) — Central 2-tuple HLC total order, fenced auto-expiring TTL leases, typed two-phase `(ReadSet ∪ WriteSet)` OCC validation on canonical OS paths, Scoped Branch Halt watermark + sibling cascade, and single-writer SQLite (WAL) posture.
+8. [`trace.md`](trace.md) — Append-only local OpenTelemetry `ES` correlation (`trace_span_*`), the **Three-Surface Workbench** (`IDE/Read` · `Agent/Session` · `Workflow/Experiment` + shared bottom time scrubber + secondary `/tree` Global Time Tree), streaming `Hold/Compare/Flag`, three-tier approvals, and the **UI craft discipline** (**极简**, **Wuselfaktor** + **Brilliant** loops, **便捷 > 易用 > 包容 > 美观 + 兼容**, anti-Nord light default).
+9. [`authority.md`](authority.md) — Four-layer resource authority model (no inter-process/IPC address book): immutable `session_grants`, vertical spawn attenuation ($\mathcal{C}_{\text{child}} = \mathcal{C}_{\text{parent}} \sqcap \mathcal{C}_{\text{req}}$, 只下不上), single-use `exec_tickets`, Two-Room monotonic taint (`*-property`), OS-keychain Secret broker, and audited destructive-ops gate.
+
+---
+
+## Delegated Engineering Specifications (`docs/engineering/`)
+
+Consumed directly by build/test agent swarms and automated quality gates:
+
+- [`engineering/schema_and_contracts.md`](engineering/schema_and_contracts.md) — **Physical Law**: Single-writer SQLite (WAL) DDL (26 tables, 19 triggers, 10 indexes), Host Gateway `Authorizer` PDP invariants, JSON-RPC 2.0 wire envelope, and Provider Adapter Wire Matrix.
+- [`engineering/api_contract.md`](engineering/api_contract.md) — **The Pinned RPC Port**: Every Gateway method's params/result/error codes, keyset pagination convention ($\le 200$ items), and SSE `/rpc/events` notifications.
+- [`engineering/backend.md`](engineering/backend.md) — **Backend Build Direction**: Pinned dependency verdicts, copy sources, Linux (`bwrap + cgroup v2` / `landlock`) & Windows Job Object supervision, `os.Root` `securepath`, and build order.
+- [`engineering/frontend.md`](engineering/frontend.md) — **Frontend Implementation Spec**: Locked MIT stack, component hierarchies across the three surfaces + Global Time Tree, client cache map, `Hold/Compare/Flag` streaming protocol, and build phases (`F0–F9`).
+- [`engineering/ui_design.md`](engineering/ui_design.md) — **Visual & Interaction Craft Port**: Wuselfaktor + Brilliant design tokens, anti-Nord light/dark hex palettes, typography scale, motion timings, and anti-flash invariants (闪光弹防护).
+- [`engineering/style.md`](engineering/style.md) — **Code Style & Quality Gates**: `gofmt` / Prettier law, structural size/complexity budgets, markers-only comment ban, and parent-owned `TEST → CODE → MUT` + fuzz + CRAP automation.
+- [`engineering/verification.md`](engineering/verification.md) — **Verification & Literature**: Negative security test gates, TLC-verified TLA+ protocol models (`OccCommit`, `SendReservations`, `spec/ui/*`), and primary-source systems references.
+- [`engineering/wheel_inventory.md`](engineering/wheel_inventory.md) & [`engineering/research/`](engineering/research/) — 32-component wheel-reinvention audit and domain research verdicts.
+- [`engineering/reference/README.md`](engineering/reference/README.md) — Curated 7-vendor model-visible tool comparison, capability inventory, and instruction catalog.
+- [`engineering/agent_progress.md`](engineering/agent_progress.md) — Subagent handoff ledger and `TEST → CODE → MUT` slice queue.

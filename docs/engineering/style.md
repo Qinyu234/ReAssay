@@ -1,6 +1,6 @@
 # Code Style & Quality-Gate Policy (Pinned)
 
-> Applies to all first-party code: Go backend (`backend/`), TypeScript frontend (`app/`), test suites. Spec conflicts → this file loses to [`../api_contract.md`](../api_contract.md), [`../schema_and_contracts.md`](../schema_and_contracts.md), [`../ui_design.md`](../ui_design.md); it wins over every agent's taste.
+> Applies to all first-party code: Go backend (`backend/`), TypeScript frontend (`app/`), test suites. Spec conflicts → this file loses to [`api_contract.md`](api_contract.md), [`schema_and_contracts.md`](schema_and_contracts.md), [`ui_design.md`](ui_design.md); it wins over every agent's taste.
 
 ## 1. Formatting (mechanical, zero discussion)
 
@@ -22,7 +22,7 @@
 
 ## 3. Dependency & direction rules
 
-- **Stdlib-first**; external deps only per the pinned verdict table in [`../backend.md`](../backend.md) §1.5. A new dep requires a written verdict (COPY/WRAP + version pin + license) added to that table.
+- **Stdlib-first**; external deps only per the pinned verdict table in [`backend.md`](backend.md) §1.5. A new dep requires a written verdict (COPY/WRAP + version pin + license) added to that table.
 - **One-way dependencies**: `gateway → {eh, fsops, store}`; `eh → {cas, store}`; `fsops → {securepath}`; nothing imports upward; `internal/hlc` and `internal/securepath` import nothing first-party.
 - **Interfaces are defined by the consumer** (Go idiom), kept ≤ 5 methods, and live next to their consumer.
 

@@ -1,29 +1,45 @@
 # `trace`
 
-- **Owns**: UI-facing execution visibility & strictly append-only local correlation tables (`trace_span_starts`, `trace_span_ends`, `trace_span_events`) using OpenTelemetry **`Events & Spans` (`ES`)** vocabulary.
-- **Design References (Not Runtime Dependencies)**: **Langfuse** and **n8n** inform schema & step-inspection design only—zero external observability server required.
-- **Links**: [`execution_history.md`](execution_history.md) · [`context.md`](context.md) · [`workspace.md`](workspace.md) · [`schema_and_contracts.md`](schema_and_contracts.md).
+- **Owns**: Strictly append-only local OpenTelemetry **`Events & Spans` (`ES`)** correlation (`trace_span_*`), the **Three-Surface Workbench** information architecture (`1. IDE/Read` · `2. Agent/Session` · `3. Workflow/Experiment` + shared bottom time scrubber + secondary `/tree` Global Time Tree), and the **UI design craft philosophy** (**极简**, **Wuselfaktor** + **Brilliant** loops, **便捷 > 易用 > 包容 > 美观 + 兼容**, anti-Nord high-contrast light default).
+- **Does Not Own**: Canonical replay storage—**`execution_history` and `context` remain the sole canonical stores**; `trace` correlates their IDs and projects them into human-facing views.
 
 ---
 
-## 1. Three UI Perspectives of `trace`
+## 1. Vocabulary & Core Boundaries
 
-`trace` is fundamentally a **UI / inspection design** exposing what happened from three complementary views (backed by local SQLite `trace_span_*` linking canonical `execution_history` and `context` IDs):
-
-| UI Surface | What `trace` Shows | Design Note / Tradeoff |
-|---|---|---|
-| **1. `Workspace` View** | **How files were modified** (per-step diffs, changed paths, before/after views). | For **rendered files** (Markdown, HTML, diagrams, etc.), the displayed trace diff may be a rendered view rather than raw source text. |
-| **2. `Session` / `context` View** | **Model first-person perspective**—clearly showing **what the model saw** (exact prompt/context/tool outputs) and **what the model did** (tool calls, reasoning, responses) step by step. | Directly reflects `context_events` without silently rewriting or hiding model-visible state. |
-| **3. Global Time Tree** | The complete cross-object **time tree** spanning sessions, manual forks, subagents, tool executions, and snapshot boundaries. | *Open / Complex*: Rich temporal tree layout & filtering across parallel/forked timelines is non-trivial and will evolve empirically with real runs. |
+| Term | Definition & Boundary |
+|---|---|
+| **Local OTel `ES`** | Append-only split span tables (`trace_span_starts`, `trace_span_ends`, `trace_span_events`) capturing lifecycle and duration without `UPDATE` statements or external observability server dependencies. |
+| **Three Surfaces + Shared Time Scrubber** | Daily workbench consisting of **`1. IDE / Read`** (files & diffs), **`2. Agent / Session`** (first-person transcript & approvals), and **`3. Workflow / Experiment`** (runs & evaluation), all sharing a continuous **bottom time scrubber** (`wp · branch · snap · hlc · taint`). |
+| **Global Time Tree (`/tree`)** | Secondary deep-link visualizing the **Workspace / Branch / `eh` DAG** (swimlanes per `branch_id`, X = HLC time, Y = branch lanes)—distinct from the `sessions.parent_session_id` agent process tree. |
+| **Wuselfaktor + Brilliant Craft** | **极简 (Minimalism)** borrowing **Wuselfaktor** (Mini Metro/Motorways legible moving network + narrow player control) and **Brilliant**-class interactive loops (hands dirty first + immediate micro-feedback `Toast > Tips > Modal/Overlay`). |
 
 ---
 
-## 2. Storage Boundary & Standard OTel `ES` Linkage
+## 2. Core Primitives & View Semantics
 
-| Design Choice | Rule | Tradeoff / Open |
-|---|---|---|
-| **Link Stable IDs — Never Replace Canonical Stores** | References `context_id`/`seq`, `invocation_id`/`ast_sha256`, `tx_seq`, `wp_id`/`branch_id`/`input_snap_id`/`output_snap_id`, `principal_id`/`grant_id`/`turn_id`, and `experiment_id`. | **`execution_history` and `context` remain the sole canonical replay sources** (pure read/search over `execution_history` overlaps directly with `trace`). |
-| **Strictly Append-Only Split Tables** | `trace_span_starts` + `trace_span_ends` + `trace_span_events` eliminate `UPDATE` statements; central 2-tuple HLC orders actual events while `parent_span_id` links causal trees. | Crucial for serious experiments (expensive runs, scarce test cases, ephemeral models/APIs); optional generic OTLP export stays taint-gated (`tainted_private`). |
+- **Query & Notification Surface**:
+  - `trace.query(session_id?, branch_id?, time_range?, cursor?, limit?) -> Page<SpanRow, SpanEventRow>`
+  - **IDs + HLC Notification Rule**: Real-time SSE notifications carry **IDs + HLC only** (`stream.delta` is the sole payload-bearing exception); the client re-queries immutable snapshot-pinned views.
+- **Priority Stack (Non-Negotiable)**:
+  $$\text{便捷 (Convenience)} > \text{易用 (Usability / 辨识度)} > \text{包容 (Inclusivity / Myopia-First)} > \text{美观 (Aesthetics)} + \text{兼容 (Habit Compatibility)}$$
+  - **Anti-Nord Palette**: High-contrast light default ($\ge 7:1$ body contrast) and Motorways night-asphalt dark (`#121212`); low-contrast Nord themes are retired.
+  - **Habit Compatibility (兼容)**: Preserve familiar IDE shell, shortcuts (`⌘K`, `Esc`, `J/K`), and agent verbs (**`Read` / `Edit` / `StringReplace`**, never raw `sed`).
 
-- **Core OTel Attributes**: `reassay.input_snap_id`, `reassay.output_snap_id`, `reassay.context_id`, `reassay.context_seq`, `reassay.branch_id`, `reassay.tx_seq`, `reassay.invocation_id`, `reassay.principal_id`, `reassay.grant_id`, `reassay.preset_id`, `reassay.model.{provider,endpoint_id,id}`, `reassay.hlc.{wall_ms,counter}`, `reassay.concurrency.mode`.
-- **Milestone Span Events (`trace_span_events`)**: `state.waiting_tool`, `state.waiting_human`, `gate.irreversible_wait_timeout`, `conflict.scoped_halt`, `concurrency.history_adjusted_view`, `probe.stale_verification`, `rewind.eh_fork`.
+---
+
+## 3. Hard Invariants
+
+1. **Pure Read/Projection Client**: The UI holds no database handle and performs no local history math; every rendered fact is a projection keyed by `(snap_id, hlc)` or `(context_id, seq)`.
+2. **Mandatory Tool Duration & Streaming `Hold / Compare / Flag`**: Every tool card displays live/final elapsed duration from `trace_span_*`. Streaming token buffers follow **Hold** (retain on `event_appended`) $\to$ **Compare** (reconcile by `(turn_id, block_index)`) $\to$ **Flag** (surface gaps explicitly)—never discarding unverified tokens (`eagerClear` forbidden).
+3. **Three-Tier Approval Gate**: Tier 0 (Read: grey, silent) · Tier 1/2 (Write & `Boxfile`: blue inline card, full concrete command shown above buttons, 5-min countdown to deny; batching disabled whenever any destructive ticket is visible) · Tier 3 (Destructive / Irreversible / Tainted Egress: red Modal with distinct shape + **typed confirmation**, never batchable, no "always allow").
+4. **Anti-Flash Boot & Transitions (闪光弹防护)**: First frame paints resolved theme background from pixel zero; route/file/theme transitions cross-fade smoothly with zero unstyled flashes.
+
+---
+
+## 4. Delegated Engineering Specifications
+
+- Append-only `trace_span_*` DDL & correlation foreign keys: [`engineering/schema_and_contracts.md`](engineering/schema_and_contracts.md)
+- `trace.query` RPC & SSE `/rpc/events` wire contract: [`engineering/api_contract.md`](engineering/api_contract.md)
+- Component trees, client cache map, `Hold/Compare/Flag` state machine, and Time Tree node budget ($\le 2\text{--}3\text{k}$ nodes): [`engineering/frontend.md`](engineering/frontend.md)
+- Visual design tokens (exact hex colors, font scale, motion ms, Wuselfaktor rail glyphs): [`engineering/ui_design.md`](engineering/ui_design.md)

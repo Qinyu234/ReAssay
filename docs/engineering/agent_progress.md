@@ -19,8 +19,6 @@
 | Q3 | `context.send` provider adapter | TEST | pending | Blocked on DeepSeek/keychain path design; today `ErrProviderNotConfigured` |
 | Q4 | Authorizer PDP | — | **blocked** | `authority.md` §0.4 owner questions |
 | Q5 | JSON Schema–generated meta forms | — | deferred | polish; Settings minimal forms OK |
-| Q6 | `agent_comm` / 通讯录 / `ErrNotInAddressBook` | — | **unscheduled** | reserve only |
-
 ---
 
 ## Agent handoffs (preserve)
@@ -34,8 +32,8 @@
 ### B — Frontend settings + live gateway (`970d8233…`)
 
 - **Done**: `/settings`, ActivityBar gear, WF/Exp NavLink placeholders, `VITE_REASSAY_RPC` → `HttpGateway`, SessionBand **stub**.
-- **Deferred (explicit)**: full SessionBand; SSE reconnect + `last_seen`; JSON Schema meta forms; address-book UI.
-- **Progress after parent pickup (2026-12-02)**: SessionBand + ApprovalMark on Time Tree; SSE reconnect/`last_seen`/Bearer auth; live RPC Bearer. **Still deferred**: Q5, Q6.
+- **Deferred (explicit)**: full SessionBand; SSE reconnect + `last_seen`; JSON Schema meta forms.
+- **Progress after parent pickup (2026-12-02)**: SessionBand + ApprovalMark on Time Tree; SSE reconnect/`last_seen`/Bearer auth; live RPC Bearer. **Still deferred**: Q5.
 
 ### C — Backend NullBackend wiring (parent + parallel)
 

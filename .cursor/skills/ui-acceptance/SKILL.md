@@ -34,7 +34,7 @@ motion, timing, and the owner's eyes.
 - If anything above is missing, say so and stop — do not fake acceptance
   against a half-running app.
 
-## Golden paths (from `docs/frontend.md`)
+## Golden paths (from `docs/engineering/frontend.md`)
 
 - [ ] **Boot**: cold load lands on Workspace; five rail entries render
       (`Workspace`, `Sessions`, `Time Tree`, `Approvals`, `Workflow`/
@@ -42,7 +42,7 @@ motion, timing, and the owner's eyes.
 - [ ] **Sessions**: open a session; streaming tokens append without layout
       shift; auto-scroll follows only while pinned at bottom; scrolling up
       flips follow off and shows `N new tokens ⌄`.
-- [ ] **Hold / compare / flag** (frontend.md §8.1): at commit, the turn shows
+- [ ] **Hold / compare / flag** (docs/engineering/frontend.md §8.1): at commit, the turn shows
       `committing…` and the buffer is **held**, then reconciled against the
       refetched event; a gap (delta for committed turn / uncovered
       `block_index`) surfaces an explicit **gap marker** — never silent
@@ -55,7 +55,7 @@ motion, timing, and the owner's eyes.
 - [ ] **Tool calls**: card appears only when the call block is complete;
       duration always shown; identical consecutive calls merge with a count.
 
-## Anti-flash acceptance (`docs/ui_design.md` §5 — hard requirements)
+## Anti-flash acceptance (`docs/engineering/ui_design.md` §5 — hard requirements)
 
 Screen-record at 60fps each of: cold load, route navigation, file open,
 source↔rendered toggle, theme toggle.

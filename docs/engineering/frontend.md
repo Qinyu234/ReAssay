@@ -3,7 +3,7 @@
 - **Owns**: The human-facing workbench — process boundary to the Host Gateway, information architecture, the three `trace` views, client state/versioning model, Global Time Tree interaction, `WaitingHuman` approval UX, streaming rules.
 - **Hard Boundary**: The frontend is a **pure read/projection client**. No SQLite handle, no `file_blobs`, no history computation. Every rendered fact is a projection of an `eh.*` result keyed by `(snap_id, hlc)`. Mutations are `eh.*` / `context.*` / `fs_*` calls returning a new snapshot; the client re-projects.
 - **Design rule**: copy proven market patterns; invent nothing except what `execution_history` uniquely enables (snapshot/HLC pinning, fork/rollback). Each surface names its source. **Craft** lives in [`ui_design.md`](ui_design.md): vibe-working / **极简** game-craft (便捷>易用>包容>美观), **Wuselfaktor** + Brilliant-class lesson loops, **habit compatibility** (大改除非明显更好否则没人用), anti-Nord high-contrast light default—not gamification.
-- **Links**: [`ui_design.md`](ui_design.md) · [`trace.md`](trace.md) · [`workspace.md`](workspace.md) · [`context.md`](context.md) · [`execution_history.md`](execution_history.md) · [`schema_and_contracts.md`](schema_and_contracts.md) · [`authority.md`](authority.md) · [`../ROADMAP.md`](../ROADMAP.md).
+- **Links**: [`ui_design.md`](ui_design.md) · [`api_contract.md`](api_contract.md) · [`schema_and_contracts.md`](schema_and_contracts.md) · [`../trace.md`](../trace.md) · [`../workspace.md`](../workspace.md) · [`../context.md`](../context.md) · [`../execution_history.md`](../execution_history.md) · [`../authority.md`](../authority.md) · [`../../ROADMAP.md`](../../ROADMAP.md).
 
 ---
 
@@ -19,7 +19,7 @@
 | Workspace | **VS Code** SCM + Timeline | Changed-file list grouped by commit with +/-; timeline scrubber; click → that commit's diff. | Group header **is** a `tx_log` row; scrub position is an **HLC**; `?at=<snap\|hlc>` is a shareable address. |
 | Workspace | **GitHub** diff UI | File sidebar with per-file counts, unified/split, sticky headers, collapse-unchanged, "viewed" ticks. | "Viewed" is local-only. **Per-hunk accept/reject is not copied** — there is no uncommitted tree; the verbs are `eh.diff` / `eh.rollback_to` / `eh.fork`. |
 | Workspace | **Obsidian / Typora** + sandboxed HTML renderers | Rendered reading surface with source toggle at identical scroll; scripts off in an isolated frame. | `LogicalLineSpan <-> VisualDOMBlock` keeps the toggle anchored; `sandbox` without `allow-scripts`/`allow-same-origin`, DOMPurify, 2 MiB cap. |
-| Time Tree | **GitKraken / `git log --graph` / GitHub network graph** | Lane DAG: colored swimlanes per branch, merge/fork edges, ref badges, linear-run collapsing, topology overview. | **Chosen lineage = branch / `eh` DAG only** (not the agent process tree / `parent_session_id`—see [`context.md`](context.md) §0 / [`agent_comm.md`](agent_comm.md)). Lane = `branches.branch_id`; edge = `parent_branch_id` / `base_snap_id`; ref badge = `HEAD`/branch/copy-mount. Irreversible `tx_log` rows get a distinct cap (no Git analogue — the one honest addition). |
+| Time Tree | **GitKraken / `git log --graph` / GitHub network graph** | Lane DAG: colored swimlanes per branch, merge/fork edges, ref badges, linear-run collapsing, topology overview. | **Chosen lineage = branch / `eh` DAG only** (not the agent process tree / `parent_session_id`—see [`../context.md`](../context.md) §0). Lane = `branches.branch_id`; edge = `parent_branch_id` / `base_snap_id`; ref badge = `HEAD`/branch/copy-mount. Irreversible `tx_log` rows get a distinct cap (no Git analogue — the one honest addition). |
 | Time Tree | **n8n** canvas | Pan/zoom, minimap, box-select, collapse-to-node, grouping. | Interaction chrome only, over the Git lane layout; minimap doubles as the HLC-range navigator. |
 | Time Tree | **Langfuse** trace tree | Indented waterfall, duration bars, per-step input/output inspection. | Scoped to the `SpanTree` inspector — a waterfall cannot express forks, so it never becomes the global layout. |
 | Approval | **Cline** / **Termdeck** agent-approval card | Exact command shown **in full above the buttons**; description = model intent, command = what runs; card docks above the composer; countdown defaulting to deny; `Approving…`/`Rejecting…` intermediate states. | Card renders the **rewritten concrete args** from the `exec_tickets` row, not model prose. Countdown = 5 min → deny, surfaced from `exec_tickets.expires_at_ms`. |
@@ -50,10 +50,10 @@
 | Virtualized lists | `@tanstack/react-virtual` | Variable-height, stable scroll anchoring for streaming. |
 | Graph / Time Tree | `@xyflow/react` + **dagre** | React Flow render + dagre layered layout in a Web Worker. **ELK.js** only if orthogonal routing is later needed; **Sigma.js** (WebGL) deferred past v1. |
 | Tables | `@tanstack/react-table` | Headless columns, composes with virtualization. |
-| Workspace tree | `@pierre/trees` | Locked (`workspace.md` §3). |
+| Workspace tree | `@pierre/trees` | Locked (`../workspace.md` §3). |
 | Source view | CodeMirror 6 | Locked; `LogicalLineSpan` decorations. |
 | Diffs | `@pierre/diffs` | Locked. |
-| Palette / primitives | `cmdk`, `@radix-ui/primitives`, `@vscode/codicons` | Locked. |
+| Palette / primitives | `cmdk`, `@radix-ui/primitives`, custom Wuselfaktor `RailIcons` | Locked (`ui_design.md` §5). |
 | State | `@tanstack/query` + Zustand | Cache keyed by cursor; Zustand for ephemeral view state. No normalized mirror of SQLite. |
 | Transport | JSON-RPC 2.0 over `fetch` + SSE notifications | Envelope fixed by `schema_and_contracts.md` §3; client types generated from the MCP `tools/list` manifest. |
 
@@ -211,7 +211,7 @@ on stream.delta{contextId, turnId, delta}
 2. **Per-path reconciliation.** `@pierre/trees` receives `Map<path, {blobRev, exec}>`; a 20k-file tree with one edit re-renders one node. Directories are fetched lazily — the payload lesson from §1.
 3. **Coalesce to the HLC.** Notifications buffer ~16 ms and dedupe by `(branchId, hlc)`; a burst collapses to the latest head. Expansion and scroll are keyed by path, so they survive.
 
-External host edits are **not** streamed in v1 (isolated during runs, reconciled on restart per `workspace.md`). The UI shows a non-blocking `drift detected — reconciled at hlc X` banner, never a live re-layout.
+External host edits are **not** streamed in v1 (isolated during runs, reconciled on restart per `../workspace.md`). The UI shows a non-blocking `drift detected — reconciled at hlc X` banner, never a live re-layout.
 
 ---
 
@@ -228,7 +228,7 @@ SessionBand  = sessions row            (turn spans from trace_span_starts)
 ApprovalMark = trace_span_events 'state.waiting_human' (marker on the owning lane)
 ```
 
-A `TxNode` carries `tx_seq`, `hlc`, writer principal, changed-path count, `is_reversible`, `invocation_id`s. Irreversible rows render with a **hard-fill left cap** — visually non-rewindable, making the honest-irreversibility contract from `execution_history.md` legible.
+A `TxNode` carries `tx_seq`, `hlc`, writer principal, changed-path count, `is_reversible`, `invocation_id`s. Irreversible rows render with a **hard-fill left cap** — visually non-rewindable, making the honest-irreversibility contract from `../execution_history.md` legible.
 
 ### 6.2 Layout
 
@@ -336,7 +336,7 @@ Egress widening (raw `net_domains`, `public_only` endpoint, mutating `allowed_ap
   3. **Flag** — a delta for an already-committed turn, or a `(block_index)` the committed event does not cover, surfaces as an explicit **gap marker** + targeted tail refetch. Never silently dropped, never silently rendered twice.
 - The live block is last and height-reserved, so the hold→compare handoff causes no layout shift.
 - `MentalFlowList` auto-scrolls only while `pinnedSeq === max(seq)`; token growth uses `overflow-anchor` + a `ResizeObserver` bottom pin, never `scrollToIndex` per token. Scrolling up flips `followLive` off and shows `N new tokens ⌄`.
-- Opaque blocks are not streamed into the narrative; they render as a chip with a live token count and expand only when `opaque_origin_tag` matches the current endpoint (`context.md` §3).
+- Opaque blocks are not streamed into the narrative; they render as a chip with a live token count and expand only when `opaque_origin_tag` matches the current endpoint (`../context.md` §3).
 
 ### 8.2 Tool calls
 
@@ -364,7 +364,7 @@ Egress widening (raw `net_domains`, `public_only` endpoint, mutating `allowed_ap
 - **Per-hunk accept/reject** — no staging area exists; verbs are diff / rollback / fork.
 - **Rendered arbitrary HTML with scripts** — sandboxed and script-stripped, always.
 - **Editing** — reader-first; human edit → `fs_sed` lowering is Phase 3 polish behind a flag.
-- **Theming beyond Nord Dark/Light**, i18n, mobile layouts, accessibility beyond Radix defaults, OS notifications.
+- **Theming beyond the anti-Nord Light / Motorways Dark pair (`ui_design.md` §4)**, i18n, mobile layouts, accessibility beyond Radix defaults, OS notifications.
 - **Visual Preset / Skill authoring** — settings are minimal forms over `meta_*`.
 - **Sigma.js WebGL rendering, ELK.js routing** — deferred until the node budget or edge density demonstrably requires them.
 
