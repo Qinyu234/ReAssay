@@ -10,45 +10,61 @@
 
 Different model sessions (parent/child, or later siblings) need to **hand off work and results** without a side channel that bypasses `eh.*`, grants, and taint. “Models talking” is necessary; a **free chat mesh** is not.
 
-Necessity here means: **recorded handoff with attenuated authority**. Everything else waits for evidence of need.
+Necessity here means: **recorded handoff with attenuated authority, gated by an address book**. Everything else waits for evidence of need.
 
 ---
 
-## 2. Supported pattern (one)
+## 2. Address book (通讯录) — the gate
 
-### Vertical delegation (parent → child → parent)
+**No send without a prior address-book entry.** Messaging is not ambient discovery.
 
-Already latent in the substrate; this doc only names the wire:
+| Piece | Rule |
+|---|---|
+| **Entry** | A directed allow-edge: `{from_principal_or_session, to_principal_or_session, scope?, added_by, hlc}` recorded in meta (append-friendly; revoke = new row or tombstone, not silent delete of history). |
+| **Who may add** | Human plane, or a principal whose grant includes address-book mutate; child cannot unilaterally add edges that widen beyond parent attenuation. |
+| **Send check** | Before any inter-session message / delegate / return-to-non-parent, Authorizer asserts an active edge `from → to`. Missing edge → refuse (`ErrNotInAddressBook` class). |
+| **Parent→child spawn** | Creating a child **may insert the reciprocal edges** (parent↔child) in the same transaction as the child grant—spawn is an explicit add, not an exception to the gate. |
+| **Directory ≠ inbox** | Address book answers “may A address B?”. Payload still lands only as recorded context append / CAS (§3). |
 
-1. **Parent** creates a child session/context with a **monotonically attenuated** `session_grants` row (`max_depth - 1`, scopes ∩, endpoints ∩) and a **`task_contract_json`** (acceptance criteria, RO / path prefixes — free text is taint-sensitive per `authority.md`).
+This is the whole “who can talk” policy for v1: **small, explicit, auditable**. No presence, no search, no auto-federation.
+
+---
+
+## 3. Supported pattern (one): vertical handoff
+
+Already latent in the substrate; address book sits in front:
+
+1. **Parent** ensures address-book edges, creates child session/context with a **monotonically attenuated** `session_grants` row (`max_depth - 1`, scopes ∩, endpoints ∩) and a **`task_contract_json`** (acceptance criteria, RO / path prefixes — free text is taint-sensitive per `authority.md`).
 2. **Child** works in its own `context_id` / branch; may use a different `model_spec` (different model is ordinary—communication is not model-homogeneous).
-3. **Return** is only via **recorded artifacts**: `tool_result` / `context.append` into the parent stream, and/or CAS refs (`snap_id`, blob hashes) cited in that append. No out-of-band pipe.
-4. **Join** is parent-side: read the returned CAS / blocks; merge into workspace only through normal `fs_*` + OCC. Zero-merge semantic delegation (concurrency.md) still applies when paths are disjoint.
+3. **Return** only if `child → parent` edge is active: via **recorded artifacts** — `tool_result` / `context.append` into the parent stream, and/or CAS refs cited in that append. No out-of-band pipe.
+4. **Join** is parent-side: read returned CAS / blocks; merge into workspace only through normal `fs_*` + OCC.
 
-Spans: reuse `trace_span_*`; optional names `agent.delegate` / `agent.return` when implemented (reserved under the same append-only discipline as other namespaces—add to schema comments when scheduled).
+Spans: reuse `trace_span_*`; reserved names `agent.delegate` / `agent.return` (and later `agent.address_book.*` when scheduled).
 
 ---
 
-## 3. Explicitly not in v1
+## 4. Explicitly not in v1
 
 | Refused | Why |
 |---|---|
-| Peer mesh / gossip between arbitrary sessions | Essential coordination complexity; no owner scenario yet that chain+delegate cannot cover |
+| Send to anyone not in the book | Defeats the gate |
+| Open peer mesh / gossip | Essential coordination complexity; book + vertical handoff first |
 | Shared mutable scratch across models | Bypasses OCC; invents a second truth |
 | Silent IPC (pipes, memory, undocumented files) | Unrecorded = unreproducible = anti-substrate |
-| “Cc all models” broadcast bus | Product-shaped messaging; not necessary for handoff |
-| Cross-tenant model chat | Multiplayer later; not this pin |
+| “Cc all models” broadcast | Product-shaped messaging; not necessary for handoff |
+| Auto-populated global directory | Discovery without consent; multiplayer later if ever |
 
-Sibling “talk” if ever needed: **drop a CAS artifact + append a pointer** in each interested context—still vertical-shaped records, not a new channel.
+Sibling talk if needed later: still requires **book edges**, then CAS artifact + append pointer—not a new channel type.
 
 ---
 
-## 4. Complexity named
+## 5. Complexity named
 
-True multi-party dialogue (debate, committee, cyclic critique) is **essentially harder** than handoff: turn-taking, shared belief, stopping rules. We do not pretend a thin RPC hides that. When such a scenario is real, design it as a **workflow oracle-loop or experiment matrix**, not as ambient chat.
+True multi-party dialogue (debate, committee, cyclic critique) is **essentially harder** than handoff + allow-list: turn-taking, shared belief, stopping rules. The address book does not solve that; it only stops strangers from writing each other. When debate is real, design it as a **workflow oracle-loop or experiment matrix**, not as ambient chat.
 
 ---
 
 ## Changelog
 
-- 2026-12-02: Minimal pin—vertical recorded handoff only; refuse mesh/IPC/shared scratch; different models allowed via per-session `model_spec`.
+- 2026-12-02: Minimal pin—vertical recorded handoff only; refuse mesh/IPC/shared scratch; different models via per-session `model_spec`.
+- 2026-12-02: Owner pin—**address book (通讯录) gates all sends**; no entry → no message; spawn may create reciprocal edges in-tx with child grant.

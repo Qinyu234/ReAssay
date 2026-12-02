@@ -436,7 +436,7 @@ CREATE TABLE trace_span_events (
   name            TEXT NOT NULL, -- e.g. 'conflict.scoped_halt', 'state.waiting_human', 'gate.irreversible_wait_timeout', 'rewind.eh_fork'
   -- RESERVED namespace: 'computer.*' (computer-use plane; see docs/computer_use.md — design-pinned, unscheduled). No producer may emit 'computer.*' spans until that spec is scheduled.
   -- RESERVED namespaces: 'workflow.*' (orchestrator/run/signal spans) and 'experiment.*' (run/oracle spans) — see docs/workflow.md and docs/experiment.md (designed 2026-12-02, Phase 4). No producer may emit these until scheduled.
-  -- RESERVED: 'agent.delegate' / 'agent.return' (vertical model handoff; see docs/agent_comm.md). Unscheduled.
+  -- RESERVED: 'agent.delegate' / 'agent.return' / 'agent.address_book.*' (vertical handoff + 通讯录 gate; see docs/agent_comm.md). Unscheduled.
   time_ns         INTEGER NOT NULL,
   hlc_wall_ms     INTEGER NOT NULL,
   hlc_counter     INTEGER NOT NULL,

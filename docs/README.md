@@ -21,7 +21,7 @@
 - [`schema_and_contracts.md`](schema_and_contracts.md) — Language-agnostic single-writer SQLite (WAL) DDL, Host Gateway `Authorizer` PDP invariants, Gateway JSON-RPC 2.0 envelope, append-only OTel `ES` tables, and 3-API provider mapping matrix.
 - [`verification.md`](verification.md) — Empirical verification posture and primary-source systems literature.
 - [`computer_use.md`](computer_use.md) — *(Design-pinned, unscheduled)* Computer-use plane: verdict (yes, tiered by environment reversibility — `browser` first, `vm` later, `host` rejected), `cu_*` recording model (CAS-hash screenshots, tainted observations, non-rewindable world-effect honesty), experiment integration (per-lane environment forks, action-trace metrics, `cu_assert` oracles), and cheap reservations made now (`computer.*` span namespace, `computer` capability class).
-- [`agent_comm.md`](agent_comm.md) — *(Design-pinned, unscheduled)* Minimal model/agent handoff: vertical recorded delegation only (attenuated grant + task contract + CAS/context return); refuse peer mesh, silent IPC, shared mutable scratch.
+- [`agent_comm.md`](agent_comm.md) — *(Design-pinned, unscheduled)* Model/agent handoff gated by **address book (通讯录)** — no entry, no send; vertical recorded delegation (attenuated grant + task contract + CAS/context return); refuse peer mesh, silent IPC, shared mutable scratch.
 
 ## Engineering Working Papers (non-core; discussed & verified, kept for traceability)
 - [`engineering/wheel_inventory.md`](engineering/wheel_inventory.md) — Wheel-reinvention audit: 32 components, all 22 search items RESOLVED with COPY/WRAP/BESPOKE verdicts.
