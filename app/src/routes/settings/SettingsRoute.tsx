@@ -4,7 +4,7 @@
 
 import * as Tabs from '@radix-ui/react-tabs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type {
   MetaAppConnectorUpsertArgs,
   MetaEndpointUpsertArgs,
@@ -13,15 +13,30 @@ import type {
   MetaWorkspaceCreateArgs,
 } from '../../gateway/metaTypes';
 import { isGatewayError } from '../../gateway/errors';
+import { RailIcon } from '../../shell/RailIcons';
 import { StatusBar } from '../../shell/StatusBar';
 import { useGateway } from '../../state/gateway';
 import { useCursorStore } from '../../state/stores';
+import { currentMode, setTheme, type ThemeMode } from '../../theme/tokens';
 
 export function SettingsRoute() {
   const gateway = useGateway();
   const wpId = useCursorStore((s) => s.wp_id);
   const qc = useQueryClient();
   const [flash, setFlash] = useState<string | undefined>();
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => currentMode());
+
+  useEffect(() => {
+    const sync = () => setThemeMode(currentMode());
+    const obs = new MutationObserver(sync);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => obs.disconnect();
+  }, []);
+
+  const onPickTheme = useCallback((mode: ThemeMode) => {
+    setTheme(mode);
+    setThemeMode(mode);
+  }, []);
 
   const workspaces = useQuery({
     queryKey: ['meta', 'workspaces'],
@@ -111,7 +126,7 @@ export function SettingsRoute() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <div className="route-toolbar">
-        <span className="codicon codicon-settings-gear" aria-hidden />
+        <RailIcon name="settings" size={14} />
         Settings
         <span className="dim">·</span>
         <span className="mono dim">meta_* admin · admin token required</span>
@@ -124,8 +139,11 @@ export function SettingsRoute() {
       </div>
 
       <div className="settings-body panel__body">
-        <Tabs.Root className="settings-tabs" defaultValue="workspaces">
-          <Tabs.List className="settings-tabs__list" aria-label="Meta tables">
+        <Tabs.Root className="settings-tabs" defaultValue="appearance">
+          <Tabs.List className="settings-tabs__list" aria-label="Settings">
+            <Tabs.Trigger className="settings-tabs__trigger" value="appearance">
+              Appearance
+            </Tabs.Trigger>
             <Tabs.Trigger className="settings-tabs__trigger" value="workspaces">
               Workspaces
             </Tabs.Trigger>
@@ -142,6 +160,40 @@ export function SettingsRoute() {
               App connectors
             </Tabs.Trigger>
           </Tabs.List>
+
+          <Tabs.Content className="settings-tabs__panel" value="appearance">
+            <p className="settings-hint muted">
+              Light is the product default. Dark is Mini Motorways asphalt — flat map, vivid lanes — not
+              Nord mud. Same contrast budget either way.
+            </p>
+            <div className="settings-theme-row" role="group" aria-label="Color theme">
+              <button
+                type="button"
+                className={
+                  'btn btn--sm settings-theme-btn' +
+                  (themeMode === 'light' ? ' settings-theme-btn--active' : '')
+                }
+                onClick={() => onPickTheme('light')}
+                aria-pressed={themeMode === 'light'}
+              >
+                <RailIcon name="sun" size={14} />
+                Light
+              </button>
+              <button
+                type="button"
+                className={
+                  'btn btn--sm settings-theme-btn' +
+                  (themeMode === 'dark' ? ' settings-theme-btn--active' : '')
+                }
+                onClick={() => onPickTheme('dark')}
+                aria-pressed={themeMode === 'dark'}
+              >
+                <RailIcon name="moon" size={14} />
+                Dark
+              </button>
+            </div>
+            <p className="settings-hint muted">Also toggles from the status-bar corner (IDE habit).</p>
+          </Tabs.Content>
 
           <Tabs.Content className="settings-tabs__panel" value="workspaces">
             <MetaTable

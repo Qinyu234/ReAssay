@@ -18,7 +18,7 @@
         font-family: 'Source Han Sans SC', 'Noto Sans SC', 'Segoe UI', system-ui, sans-serif;
       }
       html[data-theme='dark'] {
-        background: #0f1218;
+        background: #121212;
         color-scheme: dark;
       }
       #root {
@@ -46,7 +46,7 @@
           var theme = stored && stored.mode === 'dark' ? 'dark' : 'light';
           root.setAttribute('data-theme', theme);
           root.style.colorScheme = theme === 'dark' ? 'dark' : 'light';
-          root.style.backgroundColor = theme === 'dark' ? '#0F1218' : '#F5F6F8';
+          root.style.backgroundColor = theme === 'dark' ? '#121212' : '#F5F6F8';
         } catch (e) {
           root.setAttribute('data-theme', 'light');
           root.style.colorScheme = 'light';

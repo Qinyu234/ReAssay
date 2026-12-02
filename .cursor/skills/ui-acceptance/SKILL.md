@@ -63,7 +63,7 @@ source↔rendered toggle, theme toggle.
 - [ ] **Zero frames** exceed the light-luminance threshold outside light
       theme, in every recording.
 - [ ] Boot: the **very first painted frame** is already the resolved theme
-      `bg.base` (default light `#F5F6F8`; dark `#0F1218`). Nord `#2E3440` = fail.
+      `bg.base` (default light `#F5F6F8`; dark `#121212` asphalt). Nord `#2E3440` = fail.
 - [ ] Sandboxed iframes: the `<iframe>` element itself matches `bg.base`; a
       wrong-theme or white iframe flash is a **P1 bug**.
 - [ ] Transitions are cross-fades (120ms content, 200ms theme); no
@@ -76,7 +76,7 @@ If frame capture tooling is unavailable in the environment, use CDP
 
 Before opening the browser, grep `app/index.html` for the invariant's static
 half: inline `html,body{background:#f5f6f8}` (light default) **or** dark
-`#0f1218` under `data-theme='dark'`, synchronous theme script in `<head>`,
+`#121212` under `data-theme='dark'`, synchronous theme script in `<head>`,
 `color-scheme` on root. Nord `#2E3440` is retired — its presence is a fail.
 Absent light/dark boot paint = fail without a browser run.
 

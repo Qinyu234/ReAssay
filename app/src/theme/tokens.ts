@@ -28,20 +28,21 @@ const light = {
   },
 } as const;
 
+/** Night map: Mini Motorways asphalt — flat neutral, vivid lanes. Not blue-mud Nord. */
 const dark = {
-  bg: { base: '#0F1218', raised: '#1A1F2A', overlay: '#242B38', inset: '#080A0E' },
-  fg: { primary: '#F5F7FA', secondary: '#DCE3EC', muted: '#A8B4C4', faint: '#7A8799' },
+  bg: { base: '#121212', raised: '#1C1C1C', overlay: '#2A2A2A', inset: '#0A0A0A' },
+  fg: { primary: '#FAFAFA', secondary: '#E6E6E6', muted: '#B3B3B3', faint: '#8A8A8A' },
   accent: '#4DA3FF',
-  tier: { read: '#A8B4C4', write: '#64B5F6', destructive: '#EF5350' },
+  tier: { read: '#B3B3B3', write: '#64B5F6', destructive: '#FF5252' },
   taint: '#CE93D8',
   lanes: ['#4DA3FF', '#66BB6A', '#FFD54F', '#CE93D8', '#4DB6AC', '#FF8A65'],
-  status: { ok: '#66BB6A', warn: '#FFD54F', err: '#EF5350', running: '#4DA3FF' },
+  status: { ok: '#66BB6A', warn: '#FFD54F', err: '#FF5252', running: '#4DA3FF' },
   diff: {
-    addedWash: 'rgb(102 187 106 / .14)',
-    removedWash: 'rgb(239 83 80 / .14)',
+    addedWash: 'rgb(102 187 106 / .16)',
+    removedWash: 'rgb(255 82 82 / .16)',
     addedMark: '#66BB6A',
-    removedMark: '#EF5350',
-    lineNumber: '#7A8799',
+    removedMark: '#FF5252',
+    lineNumber: '#8A8A8A',
   },
 } as const;
 

@@ -1,18 +1,18 @@
 /**
  * Activity bar — VS Code workbench shape, Zed restraint (`frontend.md` §3).
  *
- * Exactly the five rail entries the spec names, and the `Workflow / Experiment`
- * group routes to honest placeholder panels (`frontend.md` §9 out-of-scope). No
- * sixth entry is invented; anything else the product grows later arrives as a
- * dockview panel, not a rail item.
+ * Five primary entries + disabled Workflow/Experiment (out of scope). Glyphs
+ * are Wuselfaktor abstract map shapes (`RailIcons`), not codicons. Settings +
+ * palette sit at the bottom like a familiar IDE gear / ⌘K habit.
  */
 
 import { NavLink } from 'react-router-dom';
 import { useApprovals } from '../state/queries';
+import { RailIcon, type RailGlyph } from './RailIcons';
 
 interface RailItem {
   to: string;
-  icon: string;
+  icon: RailGlyph;
   label: string;
   hint: string;
 }
@@ -20,42 +20,40 @@ interface RailItem {
 const RAIL: RailItem[] = [
   {
     to: '/w/files',
-    icon: 'codicon-files',
+    icon: 'workspace',
     label: 'Workspace',
     hint: 'Workspace — files, changes, timeline',
   },
   {
     to: '/s',
-    icon: 'codicon-comment-discussion',
+    icon: 'sessions',
     label: 'Sessions',
     hint: 'Sessions — model first-person flow',
   },
   {
     to: '/tree',
-    icon: 'codicon-type-hierarchy-sub',
+    icon: 'tree',
     label: 'Time Tree',
     hint: 'Global Time Tree — history as lanes',
   },
   {
     to: '/approvals',
-    icon: 'codicon-shield',
+    icon: 'approvals',
     label: 'Approvals',
     hint: 'Approvals — the human gate',
   },
 ];
 
-const PLACEHOLDER: RailItem[] = [
+const PLACEHOLDER: Array<{ icon: RailGlyph; label: string; hint: string }> = [
   {
-    to: '/workflow',
-    icon: 'codicon-run-all',
+    icon: 'workflow',
     label: 'Workflow',
-    hint: 'Workflow — placeholder panel (out of scope v1)',
+    hint: 'Workflow — coming later (out of scope v1)',
   },
   {
-    to: '/experiment',
-    icon: 'codicon-beaker',
+    icon: 'experiment',
     label: 'Experiment',
-    hint: 'Experiment — placeholder panel (out of scope v1)',
+    hint: 'Experiment — coming later (out of scope v1)',
   },
 ];
 
@@ -75,10 +73,10 @@ export function ActivityBar({ onOpenPalette }: { onOpenPalette: () => void }) {
           title={item.hint}
           aria-label={item.label}
         >
-          <span className={`codicon ${item.icon}`} aria-hidden />
+          <RailIcon name={item.icon} />
           {item.label === 'Approvals' && pendingCount > 0 ? (
             <span className="activity-bar__badge" aria-label={`${pendingCount} pending`}>
-              {pendingCount}
+              {pendingCount > 9 ? '9+' : pendingCount}
             </span>
           ) : null}
         </NavLink>
@@ -87,21 +85,16 @@ export function ActivityBar({ onOpenPalette }: { onOpenPalette: () => void }) {
       <div className="activity-bar__spacer" />
 
       {PLACEHOLDER.map((item) => (
-        <NavLink
-          key={item.to}
-          to={item.to}
-          className={({ isActive }) =>
-            [
-              'activity-bar__item',
-              'activity-bar__item--placeholder',
-              isActive ? 'activity-bar__item--active' : '',
-            ].join(' ')
-          }
+        <button
+          key={item.label}
+          type="button"
+          className="activity-bar__item activity-bar__item--placeholder"
+          disabled
           title={item.hint}
-          aria-label={`${item.label} (placeholder)`}
+          aria-label={`${item.label} (unavailable)`}
         >
-          <span className={`codicon ${item.icon}`} aria-hidden />
-        </NavLink>
+          <RailIcon name={item.icon} />
+        </button>
       ))}
 
       <NavLink
@@ -109,19 +102,20 @@ export function ActivityBar({ onOpenPalette }: { onOpenPalette: () => void }) {
         className={({ isActive }) =>
           'activity-bar__item' + (isActive ? ' activity-bar__item--active' : '')
         }
-        title="Settings — meta_* admin"
+        title="Settings"
         aria-label="Settings"
       >
-        <span className="codicon codicon-settings-gear" aria-hidden />
+        <RailIcon name="settings" />
       </NavLink>
 
       <button
+        type="button"
         className="activity-bar__item"
         onClick={onOpenPalette}
         title="Command palette (⌘K)"
         aria-label="Command palette"
       >
-        <span className="codicon codicon-search" aria-hidden />
+        <RailIcon name="palette" />
       </button>
     </nav>
   );

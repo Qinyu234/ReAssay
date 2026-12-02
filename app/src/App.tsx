@@ -7,7 +7,7 @@
  * frame (`docs/ui_design.md` §5.2).
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ActivityBar } from './shell/ActivityBar';
 import { CommandPalette } from './shell/CommandPalette';
@@ -22,7 +22,6 @@ import { ApprovalsRoute } from './routes/approvals/ApprovalsRoute';
 import { TimeTreeRoute } from './routes/tree/TimeTreeRoute';
 import { PlaceholderRoute } from './routes/PlaceholderRoute';
 import { SettingsRoute } from './routes/settings/SettingsRoute';
-import { currentMode, toggleTheme } from './theme/tokens';
 
 export function App() {
   const location = useLocation();
@@ -31,7 +30,6 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const wpId = useCursorStore((s) => s.wp_id);
   const { mounts } = useMounts(wpId);
-  const [themeMode, setThemeMode] = useState(() => currentMode());
 
   useNotificationBridge();
 
@@ -73,7 +71,6 @@ export function App() {
   }, [location.pathname, navigate]);
 
   const mountPaths = useMemo(() => mounts.map((mount) => mount.mount_path), [mounts]);
-  const onToggleTheme = useCallback(() => setThemeMode(toggleTheme()), []);
 
   return (
     <div className="app-shell">
@@ -88,6 +85,7 @@ export function App() {
             <Route path="/tree" element={<TimeTreeRoute />} />
             <Route path="/approvals" element={<ApprovalsRoute />} />
             <Route path="/settings" element={<SettingsRoute />} />
+            {/* Direct URLs still resolve; rail entries stay disabled (habit). */}
             <Route path="/workflow" element={<PlaceholderRoute kind="workflow" />} />
             <Route path="/experiment" element={<PlaceholderRoute kind="experiment" />} />
             <Route path="*" element={<WorkspaceRoute />} />
@@ -96,18 +94,6 @@ export function App() {
       </div>
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} mounts={mountPaths} />
-
-      <button
-        className="theme-toggle"
-        onClick={onToggleTheme}
-        title={`Theme: ${themeMode} — 200ms token cross-fade`}
-        aria-label="Toggle theme"
-      >
-        <span
-          className={`codicon ${themeMode === 'dark' ? 'codicon-moon' : 'codicon-sun'}`}
-          aria-hidden
-        />
-      </button>
 
       {/* Hard error boundary for a snapshot-cache coherence violation (§5.1). */}
       <CorruptionScreen />

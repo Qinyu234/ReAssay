@@ -5,11 +5,16 @@
  * pin/follow lock icon so "what am I looking at" is never ambiguous: a closed
  * padlock means a historical address (`?at=`), an open one means this view is
  * following the branch head and will move when a snapshot commits.
+ *
+ * Theme toggle lives here (IDE habit: chrome corner / settings), not a floating FAB.
  */
 
+import { useCallback, useEffect, useState } from 'react';
 import { useCursorStore, formatHlc } from '../state/stores';
 import { useBranchHead } from '../state/queries';
 import { useGatewayMode } from '../state/gateway';
+import { currentMode, toggleTheme, type ThemeMode } from '../theme/tokens';
+import { RailIcon } from './RailIcons';
 
 interface StatusBarProps {
   /** Shown at the right edge; each route passes its own one-line state. */
@@ -22,6 +27,18 @@ export function StatusBar({ detail, onTogglePin }: StatusBarProps) {
   const { wp_id, branch_id, snap_id, hlc, mode, follow } = useCursorStore();
   const head = useBranchHead(branch_id || undefined);
   const gatewayMode = useGatewayMode();
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => currentMode());
+
+  useEffect(() => {
+    const sync = () => setThemeMode(currentMode());
+    const obs = new MutationObserver(sync);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => obs.disconnect();
+  }, []);
+
+  const onToggleTheme = useCallback(() => {
+    setThemeMode(toggleTheme());
+  }, []);
 
   const pinned = mode === 'pinned';
   const headMoved = pinned && head.data && head.data.head_snap_id !== snap_id;
@@ -42,7 +59,7 @@ export function StatusBar({ detail, onTogglePin }: StatusBarProps) {
             : 'Following the branch head. Advances on snapshot.committed.'
         }
       >
-        <span className={`codicon ${pinned ? 'codicon-lock' : 'codicon-unlock'}`} aria-hidden />
+        <RailIcon name={pinned ? 'lock' : 'unlock'} size={12} />
         <span>{pinned ? 'pinned' : 'following'}</span>
       </button>
 
@@ -74,7 +91,7 @@ export function StatusBar({ detail, onTogglePin }: StatusBarProps) {
 
       <div className="status-bar__seg" title="sessions.tainted_private is monotonic: 0 → 1 only">
         <span className="status-bar__taint">
-          <span className="codicon codicon-lock" aria-hidden />
+          <RailIcon name="lock" size={11} />
           tainted_private
         </span>
       </div>
@@ -85,7 +102,7 @@ export function StatusBar({ detail, onTogglePin }: StatusBarProps) {
           onClick={() => head.data && follow(branch_id, head.data.head_snap_id, head.data.hlc)}
           title="The branch head advanced past this pin. Click to follow again."
         >
-          <span className="codicon codicon-arrow-up" aria-hidden />
+          <RailIcon name="follow-head" size={12} />
           <span>head → {head.data?.head_snap_id}</span>
         </button>
       ) : null}
@@ -111,9 +128,20 @@ export function StatusBar({ detail, onTogglePin }: StatusBarProps) {
         className="status-bar__seg"
         title="Per-boot admin token is held in memory for this tab only"
       >
-        <span className="codicon codicon-key" aria-hidden />
+        <RailIcon name="key" size={12} />
         <span>admin</span>
       </div>
+
+      <button
+        type="button"
+        className="status-bar__seg status-bar__seg--clickable status-bar__theme"
+        onClick={onToggleTheme}
+        title={`Theme: ${themeMode} — click to toggle (200ms cross-fade)`}
+        aria-label={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
+      >
+        <RailIcon name={themeMode === 'dark' ? 'moon' : 'sun'} size={12} />
+        <span>{themeMode}</span>
+      </button>
     </footer>
   );
 }

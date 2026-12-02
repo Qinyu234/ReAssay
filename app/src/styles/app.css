@@ -169,15 +169,12 @@ a:hover {
 }
 
 .activity-bar__item--placeholder {
-  color: color-mix(in srgb, var(--fg-faint) 72%, transparent);
+  color: color-mix(in srgb, var(--fg-faint) 55%, transparent);
+  opacity: 0.55;
 }
 
-.activity-bar__item--placeholder:hover {
-  color: var(--fg-secondary);
-}
-
-.activity-bar__item .codicon {
-  font-size: 18px;
+.activity-bar__item .rail-icon {
+  display: block;
 }
 
 /* §4: count, red dot only when a destructive ticket is pending. */
@@ -265,8 +262,8 @@ a:hover {
 }
 
 /* pin = closed padlock (a historical address); follow = open padlock */
-.status-bar__pin .codicon {
-  font-size: 12px;
+.status-bar__pin .rail-icon {
+  flex-shrink: 0;
 }
 
 .status-bar__pin--pinned {
@@ -275,6 +272,14 @@ a:hover {
 
 .status-bar__pin--following {
   color: var(--fg-muted);
+}
+
+.status-bar__theme {
+  text-transform: lowercase;
+}
+
+.status-bar__theme .rail-icon {
+  flex-shrink: 0;
 }
 
 /* taint is the only place `--taint` appears (§2) */
@@ -286,8 +291,8 @@ a:hover {
   font-weight: 600;
 }
 
-.status-bar__taint .codicon {
-  font-size: 11px;
+.status-bar__taint .rail-icon {
+  flex-shrink: 0;
 }
 
 .status-bar__mock {

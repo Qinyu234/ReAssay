@@ -6,31 +6,6 @@
  */
 
 /* ------------------------------------------------------------------ */
-/* theme toggle (discrete control, not a rail entry)                   */
-/* ------------------------------------------------------------------ */
-
-.theme-toggle {
-  position: fixed;
-  right: var(--sp-8);
-  bottom: calc(24px + var(--sp-6));
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-chip);
-  color: var(--fg-faint);
-  z-index: 40;
-}
-
-.theme-toggle:hover {
-  color: var(--fg-primary);
-}
-
-.theme-toggle .codicon {
-  font-size: var(--fs-12);
-}
-
-/* ------------------------------------------------------------------ */
 /* keys                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -1281,6 +1256,26 @@ kbd {
 
 .settings-tabs__panel {
   max-width: 960px;
+}
+
+.settings-theme-row {
+  display: flex;
+  gap: var(--sp-6);
+  margin: var(--sp-6) 0;
+}
+
+.settings-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: 96px;
+  justify-content: center;
+}
+
+.settings-theme-btn--active {
+  color: var(--fg-primary);
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
 }
 
 .settings-hint {

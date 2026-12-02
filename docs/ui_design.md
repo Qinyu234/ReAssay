@@ -107,13 +107,14 @@ light: {
 }
 
 dark: {
-  bg:     { base: '#0F1218', raised: '#1A1F2A', overlay: '#242B38', inset: '#080A0E' }
-  fg:     { primary: '#F5F7FA', secondary: '#DCE3EC', muted: '#A8B4C4', faint: '#7A8799' }
+  // Mini Motorways night asphalt — neutral map, vivid lanes. Not blue-mud Nord.
+  bg:     { base: '#121212', raised: '#1C1C1C', overlay: '#2A2A2A', inset: '#0A0A0A' }
+  fg:     { primary: '#FAFAFA', secondary: '#E6E6E6', muted: '#B3B3B3', faint: '#8A8A8A' }
   accent: '#4DA3FF'
-  tier:   { read: '#A8B4C4', write: '#64B5F6', destructive: '#EF5350' }
+  tier:   { read: '#B3B3B3', write: '#64B5F6', destructive: '#FF5252' }
   taint:  '#CE93D8'
   lanes:  ['#4DA3FF','#66BB6A','#FFD54F','#CE93D8','#4DB6AC','#FF8A65']
-  status: { ok: '#66BB6A', warn: '#FFD54F', err: '#EF5350', running: '#4DA3FF' }
+  status: { ok: '#66BB6A', warn: '#FFD54F', err: '#FF5252', running: '#4DA3FF' }
 }
 
 font: {
@@ -151,7 +152,7 @@ elevation: overlays only (0 8px 24px rgb(0 0 0 / .18) light / .45 dark)
 
 ## 5. Component craft
 
-**Activity rail & HUD status bar.** Monochrome icons; active = accent edge + label. Approvals badge only when pending (destructive → err dot). Status bar ≥26px, mono cursor segments `·`.
+**Activity rail & HUD status bar.** **Wuselfaktor glyphs** (`RailIcons`) on the rail and status chrome — thick map lines, tiny movers, stop diamonds — **not** `@vscode/codicons` for primary IA. Monochrome via `currentColor`; active = accent edge. Approvals badge only when pending (destructive → err dot). Workflow/Experiment stay **disabled** (not navigable dead ends). Theme toggle = status-bar corner + Settings → Appearance (no floating FAB). Status bar ≥26px, mono cursor segments `·`.
 
 **ToolCallCard.** Status · mono name · duration always visible. Tips on truncated args. Merged `×N`. Error: `destructive` left edge.
 
@@ -198,3 +199,4 @@ Transitions cross-fade; **no unstyled flash**.
 - 2026-12-02: **Owner rewrite** — vibe-working / game-craft (not gamification); priority 便捷>易用>包容>美观; Page/Overlay/Modal/Tips/Toast; **anti-Nord high-contrast light default**; myopia-first type/contrast; Zhihu indie-UI lessons absorbed.
 - 2026-12-02: Owner pin — **兼容 (habit compatibility)**: unless the change is clearly better, big UX rewrites go unused; keep familiar shell/keybindings; game-craft guides, does not cosplay a new product.
 - 2026-12-02: Owner pin — **极简绝对正确**; copy **Wuselfaktor** (Mini Metro/Motorways image/model/control) + **Brilliant**-class interactive lesson loops (§0).
+- 2026-12-02: Owner critique — dark = Motorways asphalt `#121212` (not Nord mud); rail glyphs = abstract map shapes; ops restore IDE habits (disabled WF/Exp; theme in status bar / Settings).
