@@ -2,7 +2,6 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import 'dockview/dist/styles/dockview.css';
-import '@vscode/codicons/dist/codicon.css';
 import '@xyflow/react/dist/style.css';
 import './styles/app.css';
 import './styles/components.css';

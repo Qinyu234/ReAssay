@@ -52,48 +52,46 @@ const (
 )
 
 const (
-	ErrUnknownWorkspace      = "ErrUnknownWorkspace"
-	ErrUnknownSnapshot       = "ErrUnknownSnapshot"
-	ErrUnknownSession        = "ErrUnknownSession"
-	ErrStaleBaseSnap         = "ErrStaleBaseSnap"
-	ErrArchivedContext       = "ErrArchivedContext"
-	ErrMountPathCollision    = "ErrMountPathCollision"
-	ErrPathRejected          = "ErrPathRejected"
-	ErrStaleBranch           = "ErrStaleBranch"
-	ErrCrossesIrreversible   = "ErrCrossesIrreversible"
-	ErrAmbiguousHlc          = "ErrAmbiguousHlc"
-	ErrProviderNotConfigured = "ErrProviderNotConfigured"
+	ErrUnknownWorkspace    = "ErrUnknownWorkspace"
+	ErrUnknownSnapshot     = "ErrUnknownSnapshot"
+	ErrUnknownSession      = "ErrUnknownSession"
+	ErrStaleBaseSnap       = "ErrStaleBaseSnap"
+	ErrArchivedContext     = "ErrArchivedContext"
+	ErrMountPathCollision  = "ErrMountPathCollision"
+	ErrPathRejected        = "ErrPathRejected"
+	ErrStaleBranch         = "ErrStaleBranch"
+	ErrCrossesIrreversible = "ErrCrossesIrreversible"
+	ErrAmbiguousHlc        = "ErrAmbiguousHlc"
 )
 
 var gatewayCodes = map[string]bool{
-	ErrParse:                 true,
-	ErrBadEnvelope:           true,
-	ErrBatchUnsupported:      true,
-	ErrUnknownMethod:         true,
-	ErrUnauthenticated:       true,
-	ErrPlaneViolation:        true,
-	ErrForbiddenOrigin:       true,
-	ErrInvalidParams:         true,
-	ErrPageLimitExceeded:     true,
-	ErrInvalidCursor:         true,
-	ErrCursorExpired:         true,
-	ErrInternal:              true,
-	ErrTicketExpired:         true,
-	ErrTicketConsumed:        true,
-	ErrTicketNotFound:        true,
-	ErrTurnRevoked:           true,
-	ErrSessionNotReady:       true,
-	ErrUnknownWorkspace:      true,
-	ErrUnknownSnapshot:       true,
-	ErrUnknownSession:        true,
-	ErrStaleBaseSnap:         true,
-	ErrArchivedContext:       true,
-	ErrMountPathCollision:    true,
-	ErrPathRejected:          true,
-	ErrStaleBranch:           true,
-	ErrCrossesIrreversible:   true,
-	ErrAmbiguousHlc:          true,
-	ErrProviderNotConfigured: true,
+	ErrParse:               true,
+	ErrBadEnvelope:         true,
+	ErrBatchUnsupported:    true,
+	ErrUnknownMethod:       true,
+	ErrUnauthenticated:     true,
+	ErrPlaneViolation:      true,
+	ErrForbiddenOrigin:     true,
+	ErrInvalidParams:       true,
+	ErrPageLimitExceeded:   true,
+	ErrInvalidCursor:       true,
+	ErrCursorExpired:       true,
+	ErrInternal:            true,
+	ErrTicketExpired:       true,
+	ErrTicketConsumed:      true,
+	ErrTicketNotFound:      true,
+	ErrTurnRevoked:         true,
+	ErrSessionNotReady:     true,
+	ErrUnknownWorkspace:    true,
+	ErrUnknownSnapshot:     true,
+	ErrUnknownSession:      true,
+	ErrStaleBaseSnap:       true,
+	ErrArchivedContext:     true,
+	ErrMountPathCollision:  true,
+	ErrPathRejected:        true,
+	ErrStaleBranch:         true,
+	ErrCrossesIrreversible: true,
+	ErrAmbiguousHlc:        true,
 }
 
 func IsGatewayCode(code string) bool { return gatewayCodes[code] }

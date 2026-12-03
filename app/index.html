@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <!--
-      ANTI-FLASH (docs/ui_design.md §6).
+      ANTI-FLASH (docs/engineering/ui_design.md §6).
       First painted frame = resolved theme bg.base (default light #F5F6F8).
       Sync head script before CSS/JS; color-scheme stops native light/dark flashes.
     -->
@@ -42,7 +42,7 @@
           try {
             stored = JSON.parse(localStorage.getItem('reassay.theme') || 'null');
           } catch (e) {}
-          // Default light (anti-Nord). Only honour explicit dark.
+          // Default light (anti-low-contrast). Only honour explicit dark.
           var theme = stored && stored.mode === 'dark' ? 'dark' : 'light';
           root.setAttribute('data-theme', theme);
           root.style.colorScheme = theme === 'dark' ? 'dark' : 'light';

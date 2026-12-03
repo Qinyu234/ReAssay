@@ -37,12 +37,24 @@ func (NullBackend) ListBranches(ctx context.Context, p ListBranchesParams) (List
 	return ListBranchesResult{}, errorf(ErrUnknownWorkspace, "wp_id", p.WPID)
 }
 
+func (NullBackend) CreateSession(ctx context.Context, p SessionCreateParams) (SessionCreateResult, error) {
+	return SessionCreateResult{}, newError(ErrUnknownWorkspace)
+}
+
 func (NullBackend) ListSessions(ctx context.Context, p ListSessionsParams) (ListSessionsResult, error) {
 	return ListSessionsResult{}, newError(ErrUnknownWorkspace)
 }
 
 func (NullBackend) GetSession(ctx context.Context, p GetSessionParams) (SessionResult, error) {
 	return SessionResult{}, errorf(ErrUnknownSession, "session_id", p.SessionID)
+}
+
+func (NullBackend) ResumeSession(ctx context.Context, p SessionResumeParams) (SessionResumeResult, error) {
+	return SessionResumeResult{}, errorf(ErrUnknownSession, "session_id", p.SessionID)
+}
+
+func (NullBackend) CompactSession(ctx context.Context, p SessionCompactParams) (SessionCompactResult, error) {
+	return SessionCompactResult{}, errorf(ErrUnknownSession, "session_id", p.SessionID)
 }
 
 func (NullBackend) GetGrants(ctx context.Context, p GetGrantsParams) (GrantsResult, error) {

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const contractPath = "../../../docs/api_contract.md"
+const contractPath = "../../../docs/engineering/api_contract.md"
 
 func mustContract(t *testing.T) []byte {
 	t.Helper()
@@ -77,24 +77,23 @@ func diffNames(a, b Document) []string {
 
 func TestMethodSetIsTheContract(t *testing.T) {
 	want := []string{
-		"workspace.list_roots",
+		"workspace.list_roots", "tree.list", "fs_cat", "fs_sed_r", "fs.grep",
 
-		"eh.query", "eh.diff", "eh.reconstruct", "eh.fork", "eh.rollback_to", "branch.list",
+		"branch.list", "branch.head", "snapshot.get",
+		"eh.query", "eh.diff", "eh.reconstruct", "eh.fork", "eh.rollback_to",
 
-		"session.list", "session.get",
+		"session.create", "session.list", "session.get", "session.resume", "session.compact",
 		"context.read", "context.grep", "context.append", "context.send",
 
 		"approval.list", "approval.decide", "session.grant.get",
 
-		"fs_cat", "fs_sed_r",
+		"trace.query",
 
 		"meta.workspaces.list", "meta.workspaces.create",
 		"meta.roots.add", "meta.roots.remove",
-		"meta.presets.list", "meta.presets.upsert",
+		"meta.presets.list", "meta.presets.create",
 		"meta.endpoints.list", "meta.endpoints.upsert",
 		"meta.app_connectors.list", "meta.app_connectors.upsert",
-
-		"branch.head", "snapshot.get", "tree.list", "trace.query", "fs.grep",
 	}
 	got := Names()
 	if len(got) != len(want) {
@@ -168,7 +167,7 @@ func TestSchemasAreClosedObjects(t *testing.T) {
 	}
 
 	if proseDeclared != 10 {
-		t.Fatalf("prose-declared methods = %d, want 10 (§1.6)", proseDeclared)
+		t.Fatalf("prose-declared methods = %d, want 10 (§1.5)", proseDeclared)
 	}
 }
 

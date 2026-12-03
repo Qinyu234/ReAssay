@@ -15,15 +15,10 @@ export function resolveRpcBaseUrl(): string | undefined {
   return raw.replace(/\/$/, '');
 }
 
-export async function jsonRpcCall<T>(
-  baseUrl: string,
-  method: string,
-  params: unknown,
-  options?: { skipAdminToken?: boolean },
-): Promise<T> {
+export async function jsonRpcCall<T>(baseUrl: string, method: string, params: unknown): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const admin = getAdminToken();
-  if (admin && !options?.skipAdminToken) headers.Authorization = `Bearer ${admin}`;
+  if (admin) headers.Authorization = `Bearer ${admin}`;
 
   const id = nextId++;
   let response: Response;

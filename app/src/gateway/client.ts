@@ -225,7 +225,7 @@ export interface GatewayClient {
   'meta.roots.add'(args: MetaRootsAddArgs): Promise<MetaRootRow>;
   'meta.roots.remove'(args: MetaRootsRemoveArgs): Promise<{ removed: true }>;
   'meta.presets.list'(): Promise<Page<MetaPresetRow>>;
-  'meta.presets.upsert'(args: MetaPresetUpsertArgs): Promise<MetaPresetRow>;
+  'meta.presets.create'(args: MetaPresetUpsertArgs): Promise<MetaPresetRow>;
   'meta.endpoints.list'(): Promise<Page<MetaEndpointRow>>;
   'meta.endpoints.upsert'(args: MetaEndpointUpsertArgs): Promise<MetaEndpointRow>;
   'meta.app_connectors.list'(): Promise<Page<MetaAppConnectorRow>>;

@@ -82,7 +82,7 @@ func (b *storeBackend) metaUpsertPreset(ctx context.Context, p gateway.MetaUpser
 		if errors.Is(err, store.ErrWorkspaceExists) {
 			return nil, gateway.NewError(gateway.ErrInvalidParams, map[string]any{"reason": "preset already exists"})
 		}
-		b.log.Warn("meta.presets.upsert failed", "preset_id", body.PresetID, "err", err)
+		b.log.Warn("meta.presets.create failed", "preset_id", body.PresetID, "err", err)
 		return nil, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	return mustMetaOK(body.PresetID), nil

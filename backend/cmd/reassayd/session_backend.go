@@ -11,6 +11,10 @@ import (
 	"github.com/reassay/reassay/internal/store"
 )
 
+func (b *storeBackend) CreateSession(ctx context.Context, p gateway.SessionCreateParams) (gateway.SessionCreateResult, error) {
+	return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
+}
+
 func (b *storeBackend) ListSessions(ctx context.Context, p gateway.ListSessionsParams) (gateway.ListSessionsResult, error) {
 	page, pageErr := gateway.ParsePage(p.Limit, p.Cursor)
 	if pageErr != nil {
@@ -72,6 +76,14 @@ func (b *storeBackend) GetSession(ctx context.Context, p gateway.GetSessionParam
 		return gateway.SessionResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	return sessionRowToResult(sessionRowToGateway(r)), nil
+}
+
+func (b *storeBackend) ResumeSession(ctx context.Context, p gateway.SessionResumeParams) (gateway.SessionResumeResult, error) {
+	return gateway.SessionResumeResult{}, gateway.NewError(gateway.ErrInternal, nil)
+}
+
+func (b *storeBackend) CompactSession(ctx context.Context, p gateway.SessionCompactParams) (gateway.SessionCompactResult, error) {
+	return gateway.SessionCompactResult{}, gateway.NewError(gateway.ErrInternal, nil)
 }
 
 func (b *storeBackend) GetGrants(ctx context.Context, p gateway.GetGrantsParams) (gateway.GrantsResult, error) {

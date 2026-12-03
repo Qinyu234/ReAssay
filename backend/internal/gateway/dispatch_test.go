@@ -51,12 +51,24 @@ var dispatchCases = []dispatchCase{
 		wantResultMembers: []string{"branches"}, wantParamsMembers: []string{"wp_id"},
 	},
 	{
+		method: "session.create", params: `{"wp_id":"w1","branch_id":"b1","preset_id":"p1","grant_id":"g1","model_spec":{"provider":"ollama","endpoint_id":"e1","model_id":"qwen3.5:4b"}}`, wantBackend: "session.create",
+		wantResultMembers: []string{"session_id", "active_context_id"},
+	},
+	{
 		method: "session.list", params: `{"wp_id":"w1","limit":5}`, wantBackend: "session.list",
 		wantResultMembers: []string{"items", "has_more"},
 	},
 	{
 		method: "session.get", params: `{"session_id":"s1"}`, wantBackend: "session.get",
 		wantResultMembers: []string{"session_id"},
+	},
+	{
+		method: "session.resume", params: `{"session_id":"s1"}`, wantBackend: "session.resume",
+		wantResultMembers: []string{"session_id", "wait_state"},
+	},
+	{
+		method: "session.compact", params: `{"session_id":"s1","idempotency_key":"k1"}`, wantBackend: "session.compact",
+		wantResultMembers: []string{"old_context_id", "new_context_id", "handoff_seq", "hlc"},
 	},
 	{
 		method: "context.read", params: `{"context_id":"c1","limit":5}`, wantBackend: "context.read",
@@ -101,7 +113,7 @@ var dispatchCases = []dispatchCase{
 	{method: "meta.roots.add", params: `{"wp_id":"w1","mount_path":"p"}`, wantBackend: "meta.roots.add"},
 	{method: "meta.roots.remove", params: `{"wp_id":"w1","mount_path":"p"}`, wantBackend: "meta.roots.remove"},
 	{method: "meta.presets.list", params: `{}`, wantBackend: "meta.list"},
-	{method: "meta.presets.upsert", params: `{"name":"n","system_prompt":"x"}`, wantBackend: "meta.upsert"},
+	{method: "meta.presets.create", params: `{"name":"n","system_prompt":"x"}`, wantBackend: "meta.upsert"},
 	{method: "meta.endpoints.list", params: `{}`, wantBackend: "meta.list"},
 	{method: "meta.endpoints.upsert", params: `{"endpoint_id":"e"}`, wantBackend: "meta.upsert"},
 	{method: "meta.app_connectors.list", params: `{}`, wantBackend: "meta.list"},

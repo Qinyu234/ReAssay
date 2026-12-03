@@ -221,6 +221,11 @@ func (b *recordingBackend) ListBranches(ctx context.Context, p ListBranchesParam
 	return ListBranchesResult{Branches: []Branch{}}, b.err
 }
 
+func (b *recordingBackend) CreateSession(ctx context.Context, p SessionCreateParams) (SessionCreateResult, error) {
+	b.record("session.create", p)
+	return SessionCreateResult{SessionID: "s1", ActiveContextID: "ctx_1"}, b.err
+}
+
 func (b *recordingBackend) ListSessions(ctx context.Context, p ListSessionsParams) (ListSessionsResult, error) {
 	b.record("session.list", p)
 	return ListSessionsResult{Items: []SessionRow{}}, b.err
@@ -229,6 +234,16 @@ func (b *recordingBackend) ListSessions(ctx context.Context, p ListSessionsParam
 func (b *recordingBackend) GetSession(ctx context.Context, p GetSessionParams) (SessionResult, error) {
 	b.record("session.get", p)
 	return SessionResult{SessionID: p.SessionID}, b.err
+}
+
+func (b *recordingBackend) ResumeSession(ctx context.Context, p SessionResumeParams) (SessionResumeResult, error) {
+	b.record("session.resume", p)
+	return SessionResumeResult{SessionID: p.SessionID, WaitState: "Ready"}, b.err
+}
+
+func (b *recordingBackend) CompactSession(ctx context.Context, p SessionCompactParams) (SessionCompactResult, error) {
+	b.record("session.compact", p)
+	return SessionCompactResult{OldContextID: "ctx_1", NewContextID: "ctx_2", HandoffSeq: 1, Hlc: Hlc{}}, b.err
 }
 
 func (b *recordingBackend) GetGrants(ctx context.Context, p GetGrantsParams) (GrantsResult, error) {

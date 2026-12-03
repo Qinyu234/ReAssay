@@ -11,7 +11,7 @@ import { WorkspaceRoute } from './routes/workspace/WorkspaceRoute';
 import { SessionRoute } from './routes/session/SessionRoute';
 import { ApprovalsRoute } from './routes/approvals/ApprovalsRoute';
 import { TimeTreeRoute } from './routes/tree/TimeTreeRoute';
-import { PlaceholderRoute } from './routes/PlaceholderRoute';
+import { WorkflowExperimentRoute } from './routes/WorkflowExperimentRoute';
 import { SettingsRoute } from './routes/settings/SettingsRoute';
 
 export function App() {
@@ -73,9 +73,8 @@ export function App() {
             <Route path="/tree" element={<TimeTreeRoute />} />
             <Route path="/approvals" element={<ApprovalsRoute />} />
             <Route path="/settings" element={<SettingsRoute />} />
-            {/* Direct URLs still resolve; rail entries stay disabled (habit). */}
-            <Route path="/workflow" element={<PlaceholderRoute kind="workflow" />} />
-            <Route path="/experiment" element={<PlaceholderRoute kind="experiment" />} />
+            <Route path="/workflow" element={<WorkflowExperimentRoute kind="workflow" />} />
+            <Route path="/experiment" element={<WorkflowExperimentRoute kind="experiment" />} />
             <Route path="*" element={<WorkspaceRoute />} />
           </Routes>
         </CrossFade>

@@ -12,7 +12,6 @@ import (
 )
 
 const errSeqBlocked = "ErrSeqBlocked"
-const errProviderNotConfigured = "ErrProviderNotConfigured"
 
 func (b *storeBackend) Read(ctx context.Context, p gateway.ReadParams) (gateway.ReadResult, error) {
 	page, pageErr := gateway.ParsePage(p.Limit, p.Cursor)
@@ -157,7 +156,7 @@ func (b *storeBackend) Send(ctx context.Context, p gateway.SendParams) (gateway.
 			"context_id": p.ContextID, "blocking_status": status,
 		})
 	}
-	return gateway.SendResult{}, gateway.NewError(errProviderNotConfigured, map[string]any{
+	return gateway.SendResult{}, gateway.NewError(gateway.ErrInternal, map[string]any{
 		"context_id": p.ContextID,
 		"reason":     "no provider adapter wired for context.send",
 	})

@@ -54,6 +54,12 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 		}
 		return s.backend.ListBranches(ctx, p)
 
+	case "session.create":
+		var p SessionCreateParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.CreateSession(ctx, p)
 	case "session.list":
 		var p ListSessionsParams
 		if err := paramsFor(params, &p); err != nil {
@@ -69,6 +75,18 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.backend.GetSession(ctx, p)
+	case "session.resume":
+		var p SessionResumeParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.ResumeSession(ctx, p)
+	case "session.compact":
+		var p SessionCompactParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.CompactSession(ctx, p)
 	case "context.read":
 		var p ReadParams
 		if err := paramsFor(params, &p); err != nil {
@@ -134,7 +152,7 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 
 	case "meta.workspaces.list", "meta.presets.list", "meta.endpoints.list", "meta.app_connectors.list":
 		return s.backend.MetaList(ctx, MetaListParams{Entity: entityOf(method)})
-	case "meta.workspaces.create", "meta.presets.upsert", "meta.endpoints.upsert", "meta.app_connectors.upsert":
+	case "meta.workspaces.create", "meta.presets.create", "meta.endpoints.upsert", "meta.app_connectors.upsert":
 		var p MetaUpsertParams
 		if err := decodeMetaBody(params, &p.Body); err != nil {
 			return nil, err

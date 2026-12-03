@@ -2,10 +2,10 @@
  * Application stylesheet.
  *
  * Every colour/size/duration below is a `var(--…)` written by
- * `src/theme/tokens.ts` — the pinned design language (`docs/ui_design.md` §2).
+ * `src/theme/tokens.ts` — the pinned design language (`docs/engineering/ui_design.md` §2).
  * No literal colours here, so the polish pass edits one file.
  *
- * The dockview + cmdk + codicon vendor sheets come in through `main.tsx`.
+ * The dockview + cmdk vendor sheets come in through `main.tsx`.
  */
 
 *,
@@ -205,7 +205,7 @@ a:hover {
 }
 
 /* ------------------------------------------------------------------ */
-/* status bar (HUD): ≥26px mono cursor — ui_design.md §5               */
+/* status bar (HUD): ≥26px mono cursor — docs/engineering/ui_design.md §5 */
 /* ------------------------------------------------------------------ */
 
 .status-bar {

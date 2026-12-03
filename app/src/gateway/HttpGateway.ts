@@ -169,14 +169,7 @@ export class HttpGateway implements GatewayClient {
   }
 
   async handshake(): Promise<HandshakeResult> {
-    const result = await jsonRpcCall<HandshakeResult>(
-      this.baseUrl,
-      'handshake',
-      {},
-      {
-        skipAdminToken: true,
-      },
-    );
+    const result = await jsonRpcCall<HandshakeResult>(this.baseUrl, 'handshake', {});
     rememberAdminTokenFromHandshake(result);
     return result;
   }
@@ -212,8 +205,8 @@ export class HttpGateway implements GatewayClient {
     return this.invoke('meta.presets.list', {});
   }
 
-  'meta.presets.upsert'(args: MetaPresetUpsertArgs): Promise<MetaPresetRow> {
-    return this.invoke('meta.presets.upsert', args);
+  'meta.presets.create'(args: MetaPresetUpsertArgs): Promise<MetaPresetRow> {
+    return this.invoke('meta.presets.create', args);
   }
 
   'meta.endpoints.list'(): Promise<Page<MetaEndpointRow>> {

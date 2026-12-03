@@ -409,7 +409,7 @@ export class MockGateway implements GatewayClient {
     return this.respond(listPresets(this.meta));
   }
 
-  async 'meta.presets.upsert'(args: MetaPresetUpsertArgs) {
+  async 'meta.presets.create'(args: MetaPresetUpsertArgs) {
     return this.respond(upsertPreset(this.meta, args, this.nowMs()));
   }
 

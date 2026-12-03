@@ -121,7 +121,7 @@ export function ApprovalsRoute() {
 
                 {/* Destructive tickets: one card each, and only ever the dialog path. */}
                 {group.destructive.map((ticket) => (
-                  <DestructiveStub
+                  <DestructiveReview
                     key={ticket.ticket_id}
                     ticket={ticket}
                     onReview={() => setConfirming(ticket)}
@@ -214,7 +214,7 @@ function ApproveAllControl({
   );
 }
 
-function DestructiveStub({ ticket, onReview }: { ticket: Ticket; onReview: () => void }) {
+function DestructiveReview({ ticket, onReview }: { ticket: Ticket; onReview: () => void }) {
   return (
     <div
       className="approval-card approval-dock"

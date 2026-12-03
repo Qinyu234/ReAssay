@@ -9,12 +9,15 @@ $violations = @()
 $expired = @()
 $deadline = (Get-Date).AddDays(-60)
 
-$files = Get-ChildItem -Recurse -File -Include *.go,*.ts,*.tsx -Path "$root/backend","$root/app" -ErrorAction SilentlyContinue |
-  Where-Object {
-    $_.FullName -notmatch 'node_modules|_generated\.go|\.pb\.go|dist[\\/]|[\\/]fixtures[\\/]|testdata[\\/]'
-  }
-
+$files = Get-ChildItem -Recurse -File -Include *.go,*.ts,*.tsx -Path "$root/backend","$root/app" -ErrorAction SilentlyContinue
+$filtered = @()
 foreach ($f in $files) {
+  if ($f.FullName -notmatch 'node_modules|_generated\.go|\.pb\.go|dist[\\/]|[\\/]fixtures[\\/]|testdata[\\/]') {
+    $filtered += $f
+  }
+}
+
+foreach ($f in $filtered) {
   $isGenerated = $false
   $lineNo = 0
   foreach ($line in Get-Content $f.FullName -ErrorAction SilentlyContinue) {
@@ -38,8 +41,9 @@ foreach ($f in $files) {
 }
 
 if ($violations.Count -or $expired.Count) {
-  $violations + $expired | ForEach-Object { Write-Host $_ }
+  $all = $violations + $expired
+  foreach ($item in $all) { Write-Host $item }
   Write-Host "MARKER GATE FAILED: $($violations.Count) banned comments/markers, $($expired.Count) expired CLEANUPs"
   exit 1
 }
-Write-Host "marker gate OK ($($files.Count) files)"
+Write-Host "marker gate OK ($($filtered.Count) files)"

@@ -156,6 +156,21 @@ type ListBranchesResult struct {
 	Branches []Branch `json:"branches"`
 }
 
+type SessionCreateParams struct {
+	WPID             string          `json:"wp_id"`
+	BranchID         string          `json:"branch_id"`
+	PresetID         string          `json:"preset_id"`
+	GrantID          string          `json:"grant_id"`
+	ModelSpec        json.RawMessage `json:"model_spec"`
+	ParentSessionID  string          `json:"parent_session_id,omitempty"`
+	TaskContractJSON json.RawMessage `json:"task_contract_json,omitempty"`
+}
+
+type SessionCreateResult struct {
+	SessionID       string `json:"session_id"`
+	ActiveContextID string `json:"active_context_id"`
+}
+
 type ListSessionsParams struct {
 	WPID      string  `json:"wp_id,omitempty"`
 	WaitState string  `json:"wait_state,omitempty"`
@@ -179,6 +194,27 @@ type ListSessionsResult struct {
 	Items      []SessionRow `json:"items"`
 	NextCursor string       `json:"next_cursor,omitempty"`
 	HasMore    bool         `json:"has_more"`
+}
+
+type SessionResumeParams struct {
+	SessionID string `json:"session_id"`
+}
+
+type SessionResumeResult struct {
+	SessionID string `json:"session_id"`
+	WaitState string `json:"wait_state"`
+}
+
+type SessionCompactParams struct {
+	SessionID      string `json:"session_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+type SessionCompactResult struct {
+	OldContextID string `json:"old_context_id"`
+	NewContextID string `json:"new_context_id"`
+	HandoffSeq   int    `json:"handoff_seq"`
+	Hlc          Hlc    `json:"hlc"`
 }
 
 type GetSessionParams struct {

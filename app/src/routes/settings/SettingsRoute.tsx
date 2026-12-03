@@ -92,7 +92,7 @@ export function SettingsRoute() {
   });
 
   const upsertPreset = useMutation({
-    mutationFn: (args: MetaPresetUpsertArgs) => gateway['meta.presets.upsert'](args),
+    mutationFn: (args: MetaPresetUpsertArgs) => gateway['meta.presets.create'](args),
     onSuccess: () => {
       setFlash('Preset version minted (append-only).');
       invalidateMeta();
@@ -159,7 +159,7 @@ export function SettingsRoute() {
           <Tabs.Content className="settings-tabs__panel" value="appearance">
             <p className="settings-hint muted">
               Light is the product default. Dark is Mini Motorways asphalt — flat map, vivid lanes —
-              not Nord mud. Same contrast budget either way.
+              not low-contrast mud. Same contrast budget either way.
             </p>
             <div className="settings-theme-row" role="group" aria-label="Color theme">
               <button

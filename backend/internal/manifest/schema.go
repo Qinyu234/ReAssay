@@ -61,7 +61,7 @@ func (g *generator) tool(st statement, sec section) (Tool, error) {
 	if st.params == "" && len(props) == 0 {
 
 		schema["additionalProperties"] = true
-		schema[schemaUnresolved] = "prose-declared: parameters are the DDL columns named in §1.6"
+		schema[schemaUnresolved] = "prose-declared: parameters are not machine-readable"
 	}
 	if len(required) > 0 {
 		schema["required"] = required
@@ -235,8 +235,7 @@ func primitiveSchema(expr string) (map[string]any, bool) {
 	case "boolean":
 		return map[string]any{"type": "boolean"}, true
 	case "unknown", "any":
-
-		return map[string]any{}, true
+		return map[string]any{"type": []any{"object", "array", "string", "number", "boolean", "null"}}, true
 	case "null":
 		return map[string]any{"type": "null"}, true
 	}

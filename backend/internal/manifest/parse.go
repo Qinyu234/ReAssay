@@ -6,13 +6,14 @@ import (
 )
 
 var (
-	headingRe    = regexp.MustCompile(`^###\s+(\d+\.\d+)\s+(.+)$`)
-	methodHeadRe = regexp.MustCompile(`^\s*([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*)\s*\(`)
-	errorRe      = regexp.MustCompile("`(Err[A-Za-z0-9_]+)`")
-	typeDefRe    = regexp.MustCompile(`//\s*([A-Z][A-Za-z0-9]*)\s*=\s*(.*)$`)
-	fieldRe      = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\s*(\?)?\s*:\s*(.+)$`)
-	bareFieldRe  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\s*(\?)?$`)
-	proseGroupRe = regexp.MustCompile(`^([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*)\.([a-z_][a-z0-9_]*(?:/[a-z_][a-z0-9_]*)+)$`)
+	headingRe     = regexp.MustCompile(`^(?:##|###)\s+(\d+(?:\.\d+)?)\s+(.+)$`)
+	methodHeadRe  = regexp.MustCompile(`^\s*([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*)\s*\(`)
+	errorRe       = regexp.MustCompile("`(Err[A-Za-z0-9_]+)`")
+	typeDefRe     = regexp.MustCompile(`(?:type\s+|//\s*)([A-Z][A-Za-z0-9]*)\s*=\s*(.*)$`)
+	fieldRe       = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\s*(\?)?\s*:\s*(.+)$`)
+	bareFieldRe   = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\s*(\?)?$`)
+	proseGroupRe  = regexp.MustCompile(`^([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*)\.([a-z_][a-z0-9_]*(?:/[a-z_][a-z0-9_]*)+)$`)
+	proseMethodRe = regexp.MustCompile(`[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+`)
 )
 
 const (
@@ -87,15 +88,26 @@ func parseSections(doc string) []section {
 func proseStatements(body string) []statement {
 	var out []statement
 	for _, span := range backtickSpans(body) {
-		m := proseGroupRe.FindStringSubmatch(span)
-		if m == nil {
-			continue
-		}
-		for _, op := range strings.Split(m[2], "/") {
-			out = append(out, statement{method: m[1] + "." + op})
+		for _, part := range strings.Split(span, " / ") {
+			if m := proseGroupRe.FindStringSubmatch(part); m != nil {
+				for _, op := range strings.Split(m[2], "/") {
+					appendProseMethod(&out, m[1]+"."+op)
+				}
+				continue
+			}
+			for _, method := range proseMethodRe.FindAllString(part, -1) {
+				appendProseMethod(&out, method)
+			}
 		}
 	}
 	return out
+}
+
+func appendProseMethod(out *[]statement, method string) {
+	if !strings.HasPrefix(method, "meta.") {
+		return
+	}
+	*out = append(*out, statement{method: method})
 }
 
 func cleanTitle(raw string) string {
@@ -119,7 +131,8 @@ func splitStatements(code string) []statement {
 		case inCmt:
 			if c == '\n' {
 				inCmt = false
-				if depth == 0 && appendStatement(&out, code[start:i]) {
+				if depth == 0 {
+					appendStatement(&out, code[start:i])
 					start = i + 1
 				}
 			}
@@ -141,9 +154,8 @@ func splitStatements(code string) []statement {
 				depth--
 			}
 		case c == '\n' && depth == 0:
-			if appendStatement(&out, code[start:i]) {
-				start = i + 1
-			}
+			appendStatement(&out, code[start:i])
+			start = i + 1
 		}
 	}
 	appendStatement(&out, code[start:])
@@ -198,7 +210,7 @@ func extractTypeDefs(doc string) map[string]string {
 			i++
 			expr += " " + strings.TrimSpace(strings.TrimPrefix(next, "//"))
 		}
-		out[name] = strings.TrimSpace(expr)
+		out[name] = strings.TrimSpace(strings.TrimSuffix(expr, ";"))
 	}
 	return out
 }

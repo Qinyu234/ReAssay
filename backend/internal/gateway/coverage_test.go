@@ -135,7 +135,7 @@ func TestRemoteIsLoopback(t *testing.T) {
 func TestEntityOf(t *testing.T) {
 	cases := map[string]string{
 		"meta.workspaces.list":     "workspaces",
-		"meta.presets.upsert":      "presets",
+		"meta.presets.create":      "presets",
 		"meta.roots.add":           "roots",
 		"meta.app_connectors.list": "app_connectors",
 		"not-meta":                 "",

@@ -42,8 +42,11 @@ type BranchAPI interface {
 }
 
 type SessionAPI interface {
+	CreateSession(ctx context.Context, p SessionCreateParams) (SessionCreateResult, error)
 	ListSessions(ctx context.Context, p ListSessionsParams) (ListSessionsResult, error)
 	GetSession(ctx context.Context, p GetSessionParams) (SessionResult, error)
+	ResumeSession(ctx context.Context, p SessionResumeParams) (SessionResumeResult, error)
+	CompactSession(ctx context.Context, p SessionCompactParams) (SessionCompactResult, error)
 	GetGrants(ctx context.Context, p GetGrantsParams) (GrantsResult, error)
 }
 

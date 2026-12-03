@@ -104,8 +104,8 @@ func TestContextReadAppendGrep(t *testing.T) {
 		t.Fatalf("grep = %+v err=%v", grep, err)
 	}
 	_, err = sb.Send(ctx, gateway.SendParams{ContextID: "ctx-s", IdempotencyKey: "k1", PrincipalToken: "tok"})
-	if gateway.ErrCodeOf(err) != errProviderNotConfigured {
-		t.Fatalf("Send code = %q want ErrProviderNotConfigured", gateway.ErrCodeOf(err))
+	if gateway.ErrCodeOf(err) != gateway.ErrInternal {
+		t.Fatalf("Send code = %q want ErrInternal", gateway.ErrCodeOf(err))
 	}
 }
 

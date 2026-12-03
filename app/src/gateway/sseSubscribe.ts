@@ -19,7 +19,7 @@ export function subscribeSse(
 ): () => void {
   const controller = new AbortController();
   let disposed = false;
-  let cursor = { ...lastSeen };
+  const cursor = { ...lastSeen };
   let lastEventId: number | undefined;
   let attempt = 0;
 

@@ -10,7 +10,7 @@ import (
 	"sync"
 )
 
-const Source = "docs/api_contract.md"
+const Source = "docs/engineering/api_contract.md"
 
 const (
 	PlaneHuman = "human"

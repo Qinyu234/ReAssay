@@ -201,7 +201,7 @@ context.send({ context_id: string; expected_seq: number;
   reservation_id: string; status: "IN_FLIGHT" | "COMMITTED";
 } // Same idempotency_key + matching payload_jcs_sha256 replays stored outcome
 ```
-Errors: `ErrArchivedContext`, `ErrIdempotencyPayloadMismatch`, `ErrSeqBlocked`, `ErrTaintedEgress`, `ErrProviderNotConfigured`, `ErrCompactNotReady`.
+Errors: `ErrArchivedContext`, `ErrIdempotencyPayloadMismatch`, `ErrSeqBlocked`, `ErrTaintedEgress`, `ErrCompactNotReady`.
 
 ### 1.4 Approvals & Grants (`approval.*`, `session.grant.*` — Admin Token Only)
 ```ts

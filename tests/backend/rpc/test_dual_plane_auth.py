@@ -1,10 +1,10 @@
 """Suite B — dual-plane authorization: human (admin token) vs agent (principal_token).
 
-`docs/api_contract.md` splits methods by plane.  The agent plane carries a
+`docs/engineering/api_contract.md` splits methods by plane.  The agent plane carries a
 turn-scoped `principal_token` inside `params`; the human plane carries the
 per-boot admin token as a transport credential.  The contract only holds if the
 split is enforced *server-side*: an agent that can reach `approval.decide` or
-`meta.presets.upsert` can grant itself anything.
+`meta.presets.create` can grant itself anything.
 
 These tests therefore assert both directions:
   * agent-plane methods work for the agent and are refused for a bare admin client
@@ -120,7 +120,7 @@ def test_expired_or_forged_principal_token_is_rejected(admin, spec_world):
 def test_agent_plane_cannot_reach_meta_methods(agent, spec_world):
     """Grant escalation: the agent must not be able to write grant/preset rows."""
     escalations = [
-        ("meta.presets.upsert", {"preset_id": "p", "name": "n", "system_prompt": "s",
+        ("meta.presets.create", {"preset_id": "p", "name": "n", "system_prompt": "s",
                                  "tool_defs_json": "[]",
                                  "edit_lowering_adapter": "verbatim_replace",
                                  "created_at_ms": 1}),
