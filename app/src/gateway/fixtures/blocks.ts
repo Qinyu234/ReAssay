@@ -9,10 +9,9 @@ import type { Block, ModelSpec } from '../types';
 
 /** The one model every fixture session runs. */
 export const MODEL_SPEC: ModelSpec = {
-  provider: 'deepseek',
-  endpoint_id: 'deepseek-official',
-  model_id: 'deepseek-v4.1-prover',
-  reasoning_config: { effort: 'high' },
+  provider: 'ollama',
+  endpoint_id: 'ollama-local',
+  model_id: 'qwen3.5:4b',
 };
 
 export function text(value: string): Block {
