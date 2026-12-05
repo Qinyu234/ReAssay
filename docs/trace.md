@@ -1,0 +1,62 @@
+# `trace`
+
+Cross-cutting observability document. Not a tool schema and not canonical storage.
+
+**Owns:** the OTel-shaped schema shared by `trace`, `history`, and `experiment`, plus the read-only projections used by the time scrubber and the human views.  
+**Does not own:** context or effect history, permission decisions, rollback, or the UI information architecture.
+
+## Definition
+
+`trace` is the **read-only OTel projection** over canonical records. It fixes the vocabulary: `trace_id`, `span_id`, `parent_span_id`, span links, resource attributes, timing, status, span events, and evaluation events and metrics.
+
+## Necessity
+
+OTel already defines distributed correlation and the GenAI and evaluation conventions. Reusing that vocabulary keeps `history` and `experiment` native to any OTel backend without turning observability into a second source of truth. Trace links what happened; it never becomes what happened.
+
+## Supported
+
+| Family | Current rule |
+|---|---|
+| Schema | OTel spans, events, links, resources, and attributes; `history` and `experiment` reuse the same row shape. |
+| Correlation | `trace_id`, `span_id`, `parent_span_id`; a fork, retry, or child session is linked, not guessed. |
+| History view | `history` rows add snapshot anchors and tx order; `trace` projects them without owning them. |
+| Experiment view | Each cell is an OTel trace labeled with spec, assignment, and repetition; oracles emit evaluation events and metrics. |
+| Projection | Facts are keyed by `(context_id, seq)` or `(snap_id, hlc)` / `read_time`; the client holds no private history math. |
+| Time scrub | The bottom scrubber selects a projection point; restore remains a [`history.md`](history.md) action. |
+| Streaming | Notifications carry ids and HLC; payload-bearing stream deltas are the explicit exception. |
+| Export | A future adapter may export the same rows; export is not a dependency of local history. |
+
+**Not compatible by design:** trace as canonical replay store; mutating history through a trace row; inferred client-side state; sampling away the local record needed for reconstruct; treating a UI card as the source of truth; inventing non-OTel ids for experiment runs.
+
+## Basic / minimum units & syntax
+
+**Units:** **trace** → **span** → **event** → **projection**.
+
+| Unit | Role |
+|---|---|
+| **trace** | Correlated observation set for one run or turn. |
+| **span** | Start/end row with status, timing, attributes, and parent/child correlation. |
+| **event** | Point-in-time row attached to a span or trace. |
+| **projection** | Re-queryable read model keyed by canonical ids and a consistent time point. |
+
+### Current rules
+
+1. `context` and `history` remain the canonical stores. `trace` only correlates and projects.
+2. One schema, three views: `history` adds snapshot anchors and tx order to OTel rows; `experiment` adds experiment and evaluation attributes. No parallel id systems.
+3. Trace rows are append-only; a correction is a new event, not an `UPDATE` that rewrites the past.
+4. A view never invents state. It resolves canonical ids, `read_time`, or `(context_id, seq)`.
+5. Trace cannot grant permission, consume an authorization, or perform a rollback.
+6. Missing or incomplete spans are shown as gaps, never silently filled by heuristics.
+7. Retention and sampling may reduce exported telemetry, but local reconstruction never depends on sampled data.
+8. Rows carry actor/source attributes so model, human, and tool effects stay distinguishable.
+
+## Extension boundary
+
+External OTel export, metrics, logs, sampling, retention tiers, and richer span schemas may be added. They must keep the projection read-only and keep canonical reconstruction possible without the trace backend.
+
+## Not owned
+
+- Canonical conversation and effect records: [`context.md`](context.md), [`history.md`](history.md)
+- Permission and approval: [`authority.md`](authority.md)
+- Concurrency claims: [`concurrency.md`](concurrency.md)
+- UI places, routes, and interaction: [`human_interface.md`](human_interface.md)

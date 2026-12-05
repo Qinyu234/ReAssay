@@ -1,0 +1,74 @@
+# `workspace`
+
+Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
+
+Survey evidence: [`engineering/research/workspace_product_survey.md`](engineering/research/workspace_product_survey.md), [`engineering/research/microsoft_agent_survey.md`](engineering/research/microsoft_agent_survey.md). Upstream: [`engineering/reference/upstream/`](engineering/reference/upstream/).
+
+## Definition
+
+`workspace` is a **virtual arrangement of work places**: mounts, root sets, discovery scopes, and toolchain slots. It arranges host trees; it is not the real filesystem.
+
+## Necessity
+
+A human needs a stable, inspectable place to organize work. Reuse, sandboxing, and remote execution are easier to model as virtual arrangements over host trees than as requirements on the real filesystem. Bytes still live in [`filesystem.md`](filesystem.md).
+
+## Supported
+
+Instruction families we aim to cover (via units/atoms or Preset lowering), not a promise to mount every vendor surface:
+
+| Family | Supported examples (upstream) |
+|---|---|
+| Open roots | VS Code folder / multi-root `.code-workspace` `folders[]`; Gemini `rootDirectory` + `includeDirectories`; Pi `cwd`; Cline `--workspace` |
+| Navigate / confine | Resolve paths under mounts; Gemini tools confined to workspace root; explorer tree / `pwd` |
+| Discover instructions | `AGENTS.md` (agents.md); `GEMINI.md` hierarchy; `CLAUDE.md` / Cursor rules — hierarchical, scoped |
+| Ignore / scope | `.gitignore` (git + ripgrep); `.geminiignore`; Kimi/Qwen default respect of ignore |
+| Trust UX (analogue only) | VS Code Workspace Trust; Copilot CLI path allows / local sandbox RW·RO·Denied |
+| Run local tools | VS Code tasks/debug; Magentic Coder Docker exec; harness shell — we keep allowlisted `Boxfile` probes |
+| Fetch inbound | Size-capped quarantine inbox (`curl`-class) |
+
+**Not compatible by design:** becoming a second filesystem (bytes stay under [`filesystem.md`](filesystem.md)); becoming the permission model (permission lives in [`authority.md`](authority.md)); ignore files as ACLs; auto-trusting in-repo tasks/settings as permissions; overlapping private vs non-private `host_path` trees; scripting a sandbox language as the mount API.
+
+## Basic / minimum units & syntax
+
+**Units:** **mount** → **root set** → **discovery scope** → **toolchain slot**.
+
+| Unit | Role |
+|---|---|
+| **mount** | `mount_path` ↔ `host_path` (`live` or `copy`) |
+| **root set** | Active mounts for the working period |
+| **discovery scope** | Default walk/search + instruction-file discovery (e.g. `.gitignore`, `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) |
+| **toolchain slot** | Leased place for compilers/tests/hardened `git` (`Boxfile` probe) |
+
+**Form:** arrangement atoms, not filesystem atoms. Usage: `<req>` / `[opt]`; closed flags.
+
+### Open roots
+
+| Usage | Meaning |
+|---|---|
+| `list_roots [wp_id]` | List admin + copy mounts |
+| `bind_mount <mount_path> <host_path> [--mode live\|copy]` | Declare mount; default `--mode live` |
+| `unbind <mount_path>` | Drop mount from root set |
+
+### Navigate / confine
+
+| Usage | Meaning |
+|---|---|
+| `resolve <path>` | Confine path under mounts; reject outside them |
+
+### Discover / ignore
+
+| Usage | Meaning |
+|---|---|
+| `discover_instructions [-n <name>...]` | Hierarchical `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` (defaults if `-n` omitted) |
+| `apply_ignore [--include-ignored]` | Default walk/search scope from `.gitignore` (+ siblings); scope ≠ permission |
+
+Discovery and ignore shape **attention** inside an authorized read scope; they never grant or deny read access. [`authority.md`](authority.md) owns the hard boundary.
+
+### Run tools / fetch
+
+| Usage | Meaning |
+|---|---|
+| `boxfile.run_probe <argv...> [--cwd path] [--timeout-ms N]` | Allowlisted probe under [`authority.md`](authority.md); irreversible effects need concrete approval |
+| `quarantine_fetch <url> [--max-bytes N]` | Size-capped, stripped inbound into quarantine mount |
+
+**Syntax:** mounts are declared data, not a scripting language. Toolchain invocations are allowlisted probes. Private and non-private `host_path` trees must not overlap (equal, contain, or be contained). Instruction discovery records provenance; it does not grant execution permission. On a `live` mount a human or external tool may write at any time; such drift is observed and attributed by [`history.md`](history.md) and [`concurrency.md`](concurrency.md), never silently merged.
