@@ -1,7 +1,7 @@
 # `authority`
 
-- **Owns**: Resource policy & immutable grants (`session_grants`), vertical child-grant attenuation (只下不上), turn-scoped reference tokens (`principal_token` + single-use `exec_tickets`), Two-Room monotonic taint (`*-property`), OS-keychain Secret broker, and audited destructive-ops gate.
-- **Does Not Own**: Inter-process communication (`IPC` / 通讯录 / peer messaging is excluded; subagents form a strictly vertical parent-to-child tree), low-level path I/O ([`filesystem.md`](filesystem.md)), or approval card rendering ([`trace.md`](trace.md)).
+- **Owns**: Resource policy & immutable grants (`session_grants`), vertical child-grant attenuation (non-increasing; never widens), turn-scoped reference tokens (`principal_token` + single-use `exec_tickets`), Two-Room monotonic taint (`*-property`), OS-keychain Secret broker, and audited destructive-ops gate.
+- **Does Not Own**: Inter-process communication (`IPC` / address book / peer messaging is excluded; subagents form a strictly vertical parent-to-child tree), low-level path I/O ([`filesystem.md`](filesystem.md)), or approval card rendering ([`trace.md`](trace.md)).
 
 ---
 
@@ -10,7 +10,7 @@
 | Layer / Term | Definition & Boundary |
 |---|---|
 | **1. Process Credential (`session_grants`)** | Immutable tuple $\mathcal{C} = \langle \text{allowed\_ops},\; \text{exempt\_exec},\; \text{wp\_scopes},\; \text{net\_domains},\; \text{allowed\_endpoints},\; \text{allowed\_apps},\; \text{secret\_refs},\; \text{max\_depth} \rangle$ paired with a turn-scoped `principal_token`. |
-| **2. Vertical Attenuation (只下不上)** | Spawning a child session along `parent_session_id` computes $\mathcal{C}_{\text{child}} = \mathcal{C}_{\text{parent}} \sqcap \mathcal{C}_{\text{req}}$ with `max_depth <= parent.max_depth - 1` and canonical OS path-prefix containment. Grants never widen. |
+| **2. Vertical Attenuation (non-increasing; never widens)** | Spawning a child session along `parent_session_id` computes $\mathcal{C}_{\text{child}} = \mathcal{C}_{\text{parent}} \sqcap \mathcal{C}_{\text{req}}$ with `max_depth <= parent.max_depth - 1` and canonical OS path-prefix containment. Grants never widen. |
 | **3. Two-Room MAC Overlay (`tainted_private`)** | Monotonic confidentiality/integrity bit (`0 -> 1` only) enforcing **No-Write-Down (`*-property`)** and untrusted input gating (`QuarantineInbox`). |
 | **4. Human Admin Plane** | Out-of-band privilege domain (per-boot random admin token on loopback `127.0.0.1`) governing `meta_*` mutations, grant minting, `WaitingHuman` approvals, and `Stopped -> Ready` recovery. |
 | **`exec_ticket`** | Single-use, short-TTL execution ticket bound to the JCS hash of the **rewritten concrete arguments** (`args_sha256`) and consumed atomically at execution time. |

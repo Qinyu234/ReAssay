@@ -12,7 +12,7 @@
 | **`Context` (Projection)** | An immutable-preset, append-only sequence of model-facing events (`context_id` + `seq`). Sealed permanently via `archive`. |
 | **Reuse (Pointer Sync)** | Sharing a `context_id` across observers by aligning pointers rather than cloning storage. At most **one live writer lease** may append to a `context_id` at any instant (fail closed). |
 | **`Session` (Storage & Lifecycle)** | The durable container holding the active context pointer (`active_context_id`), chaining context epochs across `/compact` rollovers (`parent_context_id`, `parent_prefix_seq`), and governing wait states (`Ready`, `WaitingTool`, `WaitingHuman`, `Stopped`) and `active_turn_id`. |
-| **`Agent` (Process)** | An OS-process analogue: a `Session` equipped with an immutable authority grant (`grant_id`) and runtime config (`model_spec`, `task_contract`). Child spawns form a vertical process tree (`parent_session_id`) with monotonically non-increasing authority (只下不上) and zero inter-agent IPC mesh. |
+| **`Agent` (Process)** | An OS-process analogue: a `Session` equipped with an immutable authority grant (`grant_id`) and runtime config (`model_spec`, `task_contract`). Child spawns form a vertical process tree (`parent_session_id`) with monotonically non-increasing authority (non-increasing; never widens) and zero inter-agent IPC mesh. |
 | **`Preset`** | Immutable bundle $\langle \text{preset\_id}, \text{system\_prompt}, \text{tool\_defs}[], \text{edit\_lowering\_adapter} \rangle$ lowering model-visible `Read` / `Edit` / `StringReplace` idioms to canonical `fs_*` operators. |
 
 ---
