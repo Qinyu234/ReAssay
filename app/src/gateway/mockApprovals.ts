@@ -1,65 +1,112 @@
+import type { GrantRow, Ticket, TicketDecision } from './types';
 import { GatewayError } from './errors';
-import type { ApprovalDecideArgs } from './client';
-import type { Ticket, TicketDecision } from './types';
 
-export type Decisions = Map<string, 'approved' | 'denied'>;
+const TTL_MS = 5 * 60 * 1000;
 
-export interface DecideOutcome {
-  decided: TicketDecision[];
+export function buildTickets(nowMs: number): Ticket[] {
+  return [
+    ticket('tk_read', 's_01', 'fs_cat', 'read src/app.ts', 0, 1, nowMs),
+    ticket('tk_write', 's_02', 'fs_tee', 'write docs/notes.md', 1, 1, nowMs),
+    ticket('tk_probe', 's_03', 'boxfile.run_probe', 'run npm test', 2, 1, nowMs),
+    ticket('tk_push', 's_04', 'command', 'git push origin main', 3, 0, nowMs),
+  ];
 }
 
-export function gateDecision(
-  ticket: Ticket | undefined,
-  args: ApprovalDecideArgs,
-  existing: 'approved' | 'denied' | undefined,
-  nowMs: number,
-): TicketDecision['status'] {
-  if (!ticket) throw new GatewayError('ErrNotFound', { ticket_id: args.ticket_id });
-  if (existing) throw new GatewayError('ErrTicketConsumed', { ticket_id: args.ticket_id });
-  if (ticket.expires_at_ms <= nowMs) {
-    throw new GatewayError('ErrTicketExpired', { ticket_id: args.ticket_id });
-  }
-  if (args.decision === 'deny') return 'denied';
-  assertTypedConfirmation(ticket, args);
-  return 'approved';
+export function buildGrants(): GrantRow[] {
+  return [
+    {
+      grant_id: 'gr_read',
+      class: 0,
+      wp_scopes: ['/workspace'],
+      net_domains: [],
+      allowed_endpoints: [],
+      allowed_apps: [],
+    },
+    {
+      grant_id: 'gr_write',
+      class: 1,
+      wp_scopes: ['/workspace'],
+      net_domains: [],
+      allowed_endpoints: [],
+      allowed_apps: [],
+    },
+  ];
 }
 
-function assertTypedConfirmation(ticket: Ticket, args: ApprovalDecideArgs): void {
-  if (ticket.tier === 3 && args.decision === 'allow_for_turn') {
-    throw new GatewayError('ErrConfirmationMismatch', {
-      ticket_id: ticket.ticket_id,
-      reason: 'allow_for_turn is not available for tier 3',
-    });
-  }
-  const expected = ticket.egress?.typed_token ?? ticket.op;
-  const requiresTyped = ticket.tier === 3 || Boolean(ticket.egress);
-  if (!requiresTyped) return;
-  if (args.typed_confirmation !== expected) {
-    throw new GatewayError('ErrConfirmationMismatch', {
-      ticket_id: ticket.ticket_id,
-      expected_token: expected,
-    });
-  }
-}
-
-export function applyDecision(
+export function decideTicket(
   tickets: Ticket[],
-  args: ApprovalDecideArgs,
-  decisions: Decisions,
+  decided: Map<string, TicketDecision['status']>,
+  ticket_id: string,
+  decision: 'allow_once' | 'allow_for_turn' | 'deny',
+  typed_confirmation: string | undefined,
   nowMs: number,
 ): TicketDecision {
-  const ticket = tickets.find((candidate) => candidate.ticket_id === args.ticket_id);
-  const status = gateDecision(ticket, args, decisions.get(args.ticket_id), nowMs);
-  decisions.set(args.ticket_id, status);
-  return { ticket_id: args.ticket_id, status };
+  const ticket = tickets.find((t) => t.ticket_id === ticket_id);
+  if (!ticket) throw new GatewayError('ErrTicketConsumed', { ticket_id });
+  if (ticket.expires_at_ms <= nowMs) throw new GatewayError('ErrTicketExpired', { ticket_id });
+  if (ticket.tier === 3) {
+    const required = requiredToken(ticket);
+    if (
+      !typed_confirmation ||
+      normalizeConfirmation(typed_confirmation) !== normalizeConfirmation(required)
+    ) {
+      throw new GatewayError('ErrConfirmationMismatch', { ticket_id, required });
+    }
+  }
+  const status = decision === 'deny' ? 'denied' : 'approved';
+  decided.set(ticket_id, status);
+  return { ticket_id, status };
 }
 
-export function pendingForSession(
-  tickets: Ticket[],
-  sessionId: string,
-  decisions: Decisions,
-): Ticket[] {
-  return tickets
-    .filter((ticket) => ticket.session_id === sessionId && !decisions.has(ticket.ticket_id))
-    .sort((a, b) => a.expires_at_ms - b.expires_at_ms);
+export function requiredToken(ticket: Ticket): string {
+  const structured = commandFromArgsJson(ticket.args_json);
+  return structured ?? ticket.args_human;
+}
+
+function commandFromArgsJson(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const obj = parsed as Record<string, unknown>;
+      for (const key of ['command', 'cmd', 'argv'] as const) {
+        const value = obj[key];
+        if (typeof value === 'string' && value.trim().length > 0) return value.trim();
+        if (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string')) {
+          return (value as string[]).join(' ');
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function normalizeConfirmation(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function ticket(
+  ticket_id: string,
+  session_id: string,
+  op: string,
+  args_human: string,
+  tier: Ticket['tier'],
+  is_reversible: 0 | 1,
+  nowMs: number,
+): Ticket {
+  return {
+    ticket_id,
+    session_id,
+    op,
+    args_human,
+    args_json: null,
+    args_sha256: `sha_${ticket_id}`,
+    tier,
+    is_reversible,
+    tainted_private: 0,
+    wp_scopes: ['/workspace'],
+    expires_at_ms: nowMs + TTL_MS,
+  };
 }

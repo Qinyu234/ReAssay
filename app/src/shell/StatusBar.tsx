@@ -1,134 +1,66 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useCursorStore, formatHlc } from '../state/stores';
-import { useBranchHead } from '../state/queries';
+import { useState } from 'react';
+import { useCursor } from '../state/cursor';
 import { useGatewayMode } from '../state/gateway';
 import { currentMode, toggleTheme, type ThemeMode } from '../theme/tokens';
-import { RailIcon } from './RailIcons';
 
-interface StatusBarProps {
-  detail?: string;
-  onTogglePin?: () => void;
-}
+const ROUTE_LABELS: Record<string, string> = {
+  '/w/files': 'IDE / Read',
+  '/workflow': 'Workflow',
+  '/experiment': 'Experiment',
+  '/tree': 'Time tree',
+  '/approvals': 'Approvals',
+};
 
-export function StatusBar({ detail, onTogglePin }: StatusBarProps) {
-  const { wp_id, branch_id, snap_id, hlc, mode, follow } = useCursorStore();
-  const head = useBranchHead(branch_id || undefined);
-  const gatewayMode = useGatewayMode();
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => currentMode());
+export function StatusBar({ detail }: { detail?: string }) {
+  const wp = useCursor((s) => s.wp_id);
+  const branch = useCursor((s) => s.branch_id);
+  const snap = useCursor((s) => s.snap_id);
+  const hlc = useCursor((s) => s.hlc);
+  const pinned = useCursor((s) => s.pinned);
+  const mode = useGatewayMode();
+  const [theme, setTheme] = useState<ThemeMode>(() => currentMode());
 
-  useEffect(() => {
-    const sync = () => setThemeMode(currentMode());
-    const obs = new MutationObserver(sync);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => obs.disconnect();
-  }, []);
-
-  const onToggleTheme = useCallback(() => {
-    setThemeMode(toggleTheme());
-  }, []);
-
-  const pinned = mode === 'pinned';
-  const headMoved = pinned && head.data && head.data.head_snap_id !== snap_id;
+  const path = detail ?? '';
+  const route = ROUTE_LABELS[path] ?? (path.startsWith('/s/') ? 'Agent / Session' : path || '-');
 
   return (
-    <footer className="status-bar" role="contentinfo">
-      <button
-        className={[
-          'status-bar__seg',
-          'status-bar__seg--clickable',
-          'status-bar__pin',
-          pinned ? 'status-bar__pin--pinned' : 'status-bar__pin--following',
-        ].join(' ')}
-        onClick={onTogglePin}
-        title={
-          pinned
-            ? 'Pinned to a snapshot. Reads are immutable and cached forever.'
-            : 'Following the branch head. Advances on snapshot.committed.'
-        }
-      >
-        <RailIcon name={pinned ? 'lock' : 'unlock'} size={12} />
-        <span>{pinned ? 'pinned' : 'following'}</span>
-      </button>
-
-      <div className="status-bar__seg" title="meta_workspaces.wp_id">
-        <span className="status-bar__label">wp</span>
-        <span className="status-bar__value status-bar__mono-strong">{wp_id.slice(0, 8)}</span>
-      </div>
-
-      <div className="status-bar__seg" title="branches.branch_id">
-        <span className="status-bar__label">branch</span>
-        <span className="status-bar__value">{branch_id || '—'}</span>
-      </div>
-
-      <div className="status-bar__seg" title="snapshots.snap_id — the pin every read uses">
-        <span className="status-bar__label">snap</span>
-        <span className="status-bar__value">{snap_id || '—'}</span>
-      </div>
-
-      <div
-        className="status-bar__seg"
-        title={`hlc_wall_ms=${hlc.wall_ms} hlc_counter=${hlc.counter}`}
-      >
-        <span className="status-bar__label">hlc</span>
-        <span className="status-bar__value">{formatHlc(hlc)}</span>
-        <span className="dim">
-          ({hlc.wall_ms},{hlc.counter})
+    <footer className="status-bar" aria-label="Global cursor and mode">
+      <span className="status-item" title="workspace">
+        <span className="status-key">wp</span>
+        <span className="status-value">{wp || '-'}</span>
+      </span>
+      <span className="status-item" title="branch">
+        <span className="status-key">br</span>
+        <span className="status-value">{branch || '-'}</span>
+      </span>
+      <span className="status-item" title="snapshot">
+        <span className="status-key">snap</span>
+        <span className="status-value">{snap || '-'}</span>
+      </span>
+      <span className="status-item" title="hybrid logical clock">
+        <span className="status-key">hlc</span>
+        <span className="status-value">
+          {hlc.wall_ms}.{hlc.counter}
         </span>
-      </div>
-
-      <div className="status-bar__seg" title="sessions.tainted_private is monotonic: 0 → 1 only">
-        <span className="status-bar__taint">
-          <RailIcon name="lock" size={11} />
-          Private
-        </span>
-      </div>
-
-      {headMoved ? (
-        <button
-          className="status-bar__seg status-bar__seg--clickable"
-          onClick={() => head.data && follow(branch_id, head.data.head_snap_id, head.data.hlc)}
-          title="The branch head advanced past this pin. Click to follow again."
-        >
-          <RailIcon name="follow-head" size={12} />
-          <span>head → {head.data?.head_snap_id}</span>
-        </button>
-      ) : null}
-
-      <div className="status-bar__spacer" />
-
-      {detail ? (
-        <div className="status-bar__seg" title={detail}>
-          <span className="truncate" style={{ maxWidth: 460 }}>
-            {detail}
-          </span>
-        </div>
-      ) : null}
-
-      <div
-        className="status-bar__seg"
-        title="Transport: JSON-RPC 2.0 over loopback + SSE notifications"
-      >
-        <span className="status-bar__mock">{gatewayMode}</span>
-      </div>
-
-      <div
-        className="status-bar__seg"
-        title="Per-boot admin token is held in memory for this tab only"
-      >
-        <RailIcon name="key" size={12} />
-        <span>admin</span>
-      </div>
-
+      </span>
+      <span className={`status-item status-cursor ${pinned ? 'is-pinned' : ''}`}>
+        <span className="status-dot" aria-hidden="true" />
+        <span className="status-value">{pinned ? 'pinned · view only' : 'follow head'}</span>
+      </span>
+      <span className="status-item status-route" title="current route">
+        {route}
+      </span>
+      <span className="status-spacer" />
       <button
         type="button"
-        className="status-bar__seg status-bar__seg--clickable status-bar__theme"
-        onClick={onToggleTheme}
-        title={`Theme: ${themeMode} — click to toggle (200ms cross-fade)`}
-        aria-label={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
+        className="status-button"
+        onClick={() => setTheme(toggleTheme())}
+        title="Toggle light/dark theme"
+        aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
       >
-        <RailIcon name={themeMode === 'dark' ? 'moon' : 'sun'} size={12} />
-        <span>{themeMode}</span>
+        {theme}
       </button>
+      <span className={`status-mode${mode === 'mock' ? ' is-mock' : ''}`}>{mode}</span>
     </footer>
   );
 }

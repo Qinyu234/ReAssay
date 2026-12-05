@@ -1,13 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import 'dockview/dist/styles/dockview.css';
-import '@xyflow/react/dist/style.css';
 import './styles/app.css';
-import './styles/components.css';
 import { App } from './App';
 import { GatewayProvider } from './state/gateway';
-import { installTheme, revealAfterPaint } from './theme/tokens';
+import { installTheme } from './theme/tokens';
 
 installTheme();
 
@@ -23,5 +20,3 @@ createRoot(container).render(
     </BrowserRouter>
   </StrictMode>,
 );
-
-revealAfterPaint();

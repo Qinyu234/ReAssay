@@ -161,6 +161,7 @@ export interface Ticket {
   session_id: string;
   op: string;
   args_human: string;
+  args_json?: string | null;
   args_sha256: string;
   tier: TicketTier;
   is_reversible: 0 | 1;

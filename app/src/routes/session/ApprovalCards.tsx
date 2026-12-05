@@ -5,6 +5,7 @@ import { useCountdownSeconds } from '../../state/clock';
 import { useViewStore } from '../../state/stores';
 import { css, tierVar } from '../../theme/css';
 import { isGatewayError } from '../../gateway/errors';
+import { normalizeConfirmation, requiredToken } from '../../gateway/mockApprovals';
 import { APPROVAL_TIMEOUT_MS } from '../../gateway/fixtures/clock';
 import {
   batchConfirmationToken,
@@ -250,8 +251,8 @@ export function DestructiveApprovalDialog({
   const remaining = useCountdownSeconds(ticket.expires_at_ms);
   const expired = remaining <= 0;
 
-  const expected = ticket.egress?.typed_token ?? ticket.op;
-  const matches = typed.trim() === expected;
+  const expected = requiredToken(ticket);
+  const matches = normalizeConfirmation(typed) === normalizeConfirmation(expected);
 
   const decide = async (decision: 'allow_once' | 'deny') => {
     if (state !== 'idle') return;

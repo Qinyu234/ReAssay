@@ -1,49 +1,35 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { ActivityBar } from './shell/ActivityBar';
+import { useEffect, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { ActivityRail } from './shell/ActivityRail';
 import { CommandPalette } from './shell/CommandPalette';
-import { CorruptionScreen } from './shell/CorruptionScreen';
-import { CrossFade } from './shell/CrossFade';
-import { useGateway, useNotificationBridge } from './state/gateway';
-import { useCursorStore } from './state/stores';
-import { useMounts } from './state/queries';
-import { WorkspaceRoute } from './routes/workspace/WorkspaceRoute';
-import { SessionRoute } from './routes/session/SessionRoute';
-import { ApprovalsRoute } from './routes/approvals/ApprovalsRoute';
-import { TimeTreeRoute } from './routes/tree/TimeTreeRoute';
-import { WorkflowExperimentRoute } from './routes/WorkflowExperimentRoute';
-import { SettingsRoute } from './routes/settings/SettingsRoute';
+import { StatusBar } from './shell/StatusBar';
+import { TimeScrubber } from './shell/TimeScrubber';
+import { useGateway } from './state/gateway';
+import { useCursor } from './state/cursor';
+import { IdeReadRoute } from './routes/IdeReadRoute';
+import { SessionRoute } from './routes/SessionRoute';
+import { WorkflowRoute } from './routes/WorkflowRoute';
+import { ExperimentRoute } from './routes/ExperimentRoute';
+import { TreeRoute } from './routes/TreeRoute';
+import { ApprovalsRoute } from './routes/ApprovalsRoute';
 
 export function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const gateway = useGateway();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const wpId = useCursorStore((s) => s.wp_id);
-  const { mounts } = useMounts(wpId);
-
-  useNotificationBridge();
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setPaletteOpen((open) => !open);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const context = await gateway.defaultContext();
-      if (cancelled) return;
-      const state = useCursorStore.getState();
-      if (!state.wp_id) {
-        state.setWp(context.wp_id);
-        state.follow(context.branch_id, context.snap_id, context.hlc);
+      try {
+        const ctx = await gateway.defaultContext();
+        if (cancelled) return;
+        const state = useCursor.getState();
+        if (!state.wp_id) state.setWp(ctx.wp_id);
+        state.follow(ctx.branch_id, ctx.snap_id, ctx.hlc);
+      } catch {
+        if (!cancelled) useCursor.getState().setWp('wp_demo');
       }
     })();
     return () => {
@@ -52,38 +38,34 @@ export function App() {
   }, [gateway]);
 
   useEffect(() => {
-    if (location.pathname === '/' || location.pathname === '/w') {
-      navigate('/w/files', { replace: true });
+    if (location.pathname === '/' || location.pathname === '/w' || location.pathname === '/s') {
+      navigate(location.pathname === '/s' ? '/s/s_01' : '/w/files', { replace: true });
     }
-    if (location.pathname === '/s') navigate('/s/s_01', { replace: true });
   }, [location.pathname, navigate]);
-
-  const mountPaths = useMemo(() => mounts.map((mount) => mount.mount_path), [mounts]);
 
   return (
     <div className="app-shell">
-      <ActivityBar onOpenPalette={() => setPaletteOpen(true)} />
-
-      <div className="app-main">
-        <CrossFade token={location.pathname}>
+      <a className="skip-link" href="#app-main">
+        Skip to main content
+      </a>
+      <ActivityRail onOpenPalette={() => setPaletteOpen(true)} />
+      <div className="app-frame">
+        <main className="app-main" id="app-main" tabIndex={-1}>
           <Routes>
-            <Route path="/w/files" element={<WorkspaceRoute />} />
-            <Route path="/s/:sessionId" element={<SessionRoute />} />
-            <Route path="/s/:sessionId/turn/:turnId" element={<SessionRoute />} />
-            <Route path="/tree" element={<TimeTreeRoute />} />
+            <Route path="/" element={<Navigate to="/w/files" replace />} />
+            <Route path="/w/files" element={<IdeReadRoute />} />
+            <Route path="/s/:id" element={<SessionRoute />} />
+            <Route path="/workflow" element={<WorkflowRoute />} />
+            <Route path="/experiment" element={<ExperimentRoute />} />
+            <Route path="/tree" element={<TreeRoute />} />
             <Route path="/approvals" element={<ApprovalsRoute />} />
-            <Route path="/settings" element={<SettingsRoute />} />
-            <Route path="/workflow" element={<WorkflowExperimentRoute kind="workflow" />} />
-            <Route path="/experiment" element={<WorkflowExperimentRoute kind="experiment" />} />
-            <Route path="*" element={<WorkspaceRoute />} />
+            <Route path="*" element={<Navigate to="/w/files" replace />} />
           </Routes>
-        </CrossFade>
+        </main>
+        <TimeScrubber />
+        <StatusBar detail={location.pathname} />
       </div>
-
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} mounts={mountPaths} />
-
-      {/* Hard error boundary for a snapshot-cache coherence violation (§5.1). */}
-      <CorruptionScreen />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );
 }

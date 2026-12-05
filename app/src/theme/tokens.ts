@@ -1,9 +1,17 @@
 export type ThemeMode = 'dark' | 'light';
 
 const light = {
-  bg: { base: '#F5F6F8', raised: '#FFFFFF', overlay: '#FFFFFF', inset: '#EBEEF2' },
+  bg: {
+    base: '#F5F6F8',
+    raised: '#FFFFFF',
+    overlay: '#FFFFFF',
+    inset: '#EBEEF2',
+    hover: '#E4E8EE',
+  },
+  border: { subtle: '#DCE1E8', strong: '#B8C2CC' },
   fg: { primary: '#0F1419', secondary: '#1A2330', muted: '#3A4658', faint: '#5C6B7E' },
   accent: '#0B6BCB',
+  accentFg: '#FFFFFF',
   tier: { read: '#546E7A', write: '#1565C0', destructive: '#C62828' },
   taint: '#7B1FA2',
   lanes: ['#0B6BCB', '#2E7D32', '#B28900', '#7B1FA2', '#00695C', '#D84315'],
@@ -18,9 +26,17 @@ const light = {
 } as const;
 
 const dark = {
-  bg: { base: '#121212', raised: '#1C1C1C', overlay: '#2A2A2A', inset: '#0A0A0A' },
+  bg: {
+    base: '#121212',
+    raised: '#1C1C1C',
+    overlay: '#2A2A2A',
+    inset: '#0A0A0A',
+    hover: '#2A2A2A',
+  },
+  border: { subtle: '#333333', strong: '#555555' },
   fg: { primary: '#FAFAFA', secondary: '#E6E6E6', muted: '#B3B3B3', faint: '#8A8A8A' },
   accent: '#4DA3FF',
+  accentFg: '#0A0A0A',
   tier: { read: '#B3B3B3', write: '#64B5F6', destructive: '#FF5252' },
   taint: '#CE93D8',
   lanes: ['#4DA3FF', '#66BB6A', '#FFD54F', '#CE93D8', '#4DB6AC', '#FF8A65'],
@@ -35,9 +51,11 @@ const dark = {
 } as const;
 
 export interface ThemeTokens {
-  bg: { base: string; raised: string; overlay: string; inset: string };
+  bg: { base: string; raised: string; overlay: string; inset: string; hover: string };
+  border: { subtle: string; strong: string };
   fg: { primary: string; secondary: string; muted: string; faint: string };
   accent: string;
+  accentFg: string;
   tier: { read: string; write: string; destructive: string };
   taint: string;
   lanes: readonly string[];
@@ -127,6 +145,11 @@ export function applyTokens(
   put('--bg-raised', set.bg.raised);
   put('--bg-overlay', set.bg.overlay);
   put('--bg-inset', set.bg.inset);
+  put('--bg-hover', set.bg.hover);
+
+  put('--border-subtle', set.border.subtle);
+  put('--border-strong', set.border.strong);
+  put('--accent-fg', set.accentFg);
 
   put('--fg-primary', set.fg.primary);
   put('--fg-secondary', set.fg.secondary);
@@ -204,7 +227,18 @@ export function installTheme(root: HTMLElement = document.documentElement): void
   put('--tree-minimap-w', `${tokens.tree.minimap.width}px`);
   put('--tree-minimap-h', `${tokens.tree.minimap.height}px`);
 
-  const booted = document.documentElement.getAttribute('data-theme');
+  let stored: ThemeMode | null = null;
+  try {
+    const raw = localStorage.getItem('reassay.theme');
+    if (raw) {
+      const parsed = JSON.parse(raw) as { mode?: string };
+      if (parsed.mode === 'dark' || parsed.mode === 'light') stored = parsed.mode;
+    }
+  } catch {
+    stored = null;
+  }
+
+  const booted = stored ?? document.documentElement.getAttribute('data-theme');
   applyTokens(booted === 'dark' ? 'dark' : 'light', root);
 }
 
@@ -220,7 +254,9 @@ export function setTheme(mode: ThemeMode): void {
 
   try {
     localStorage.setItem('reassay.theme', JSON.stringify({ mode }));
-  } catch {}
+  } catch {
+    applyTokens(mode, root);
+  }
 
   if (!prefersReduced) {
     window.setTimeout(() => root.classList.remove('theme-fading'), tokens.motion.theme + 20);
