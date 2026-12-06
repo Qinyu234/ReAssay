@@ -88,6 +88,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | FS-08 | Exec bit change | filesystem survey §candidate ISA | A: approval card | M: `chmod` | `filesystem`: `chmod --exec` | candidate |
 | FS-09 | Media / notebook read | Claude `ReadMediaFile`, Qwen `notebook_edit` | H: source/view if supported | Gap | no core text ISA yet | gap |
 | FS-10 | Irreversible egress through a command | filesystem survey §hard conflicts | A: modal + typed confirmation | M: `Command` classified irreversible | [`authority.md`](../../authority.md) | routed |
+| FS-11 | Normalize path separators and line endings at the host boundary | five-language survey | Auto | Auto | `filesystem` path unit; diffs record the normalization policy | candidate |
 
 ### Workspace candidates
 
@@ -100,6 +101,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | WS-05 | Toolchain / probe run | VS Code tasks; harness Bash; Boxfile | H: run/inspect | M: `Command` / probe | `workspace`: `boxfile.run_probe` under exec rule | candidate |
 | WS-06 | Quarantine inbound fetch | Gemini/Claude shell fetch; Copilot sandbox | A: inbound approval | M: bounded fetch candidate | `workspace`: `quarantine_fetch` | candidate |
 | WS-07 | Multi-root workspace file | VS Code `.code-workspace` | H: root set | — | `workspace`: mount set import/export | candidate |
+| WS-08 | Per-root toolchain slot | monorepo practice | H: root view | Auto: selected by step | `workspace` toolchain slot, one per root | candidate |
 
 ### Context candidates
 
@@ -131,6 +133,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | H-08 | Mark irreversible effect | Temporal activities analogy | A: honesty marker in UI | Auto: classified effect | `history.record_irreversible` | routed |
 | H-09 | Attribute an effect to model, human, tool, or drift | IDE review; git blame | H: diff attribution | Auto: row attribute | `history` actor/source attribute | gap |
 | H-10 | Observe external human edits on a live mount | Cursor/Claude/OpenCode warnings | H/Auto: drift card | Auto: observed | `workspace` mount policy + `history` drift row | gap |
+| H-11 | Say that a rewind did not restore caches or installed environments | builds and package managers | H: restore preview | — | `history` restore report + `human_interface` copy | gap |
 
 ### Workflow candidates
 
@@ -155,8 +158,9 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | EXP-05 | Compare results | small-matrix compare | H: compare lanes | — | `experiment.compare` from recorded OTel rows | candidate |
 | EXP-06 | Promote winner | gated save-winner | A: explicit authorization | — | `experiment.promote`; optional, not a guarantee | routed (optional) |
 | EXP-07 | Accumulate reproducible data | benchmark practice | H: inspect | Auto: recorded cells | `experiment` spec/cell/oracle rows keep spec, assignment, traces, scores | routed |
-| EXP-08 | Silent memory write as promotion | vendor memory features | — | — | none | refuse: no silent promotion |
-| EXP-09 | Trajectory replay as proof | recorded runs | — | — | none | refuse: replay the task, not the trajectory |
+| EXP-08 | Record lock hashes and toolchain versions | lockfile practice | Auto: cell attribute | Auto | `experiment` spec attributes + `trace` | candidate |
+| EXP-09 | Silent memory write as promotion | vendor memory features | — | — | none | refuse: no silent promotion |
+| EXP-10 | Trajectory replay as proof | recorded runs | — | — | none | refuse: replay the task, not the trajectory |
 
 ## Cross-cutting candidates
 
@@ -173,6 +177,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | CONC-03 | Idempotency key + dedup + `max_wait` before irreversible execution | Temporal idempotency; payment APIs | Auto/A | `concurrency` + `authority` | routed |
 | CONC-04 | External human edits invalidate stale claims, never overwrite | Cursor/Claude/OpenCode warnings | Auto | `workspace` + `history` + `concurrency` | gap |
 | CONC-05 | Human presence lease | Windsurf race warning | A | `concurrency` extension | candidate |
+| CONC-06 | Port and process leases released on stop or exit | test servers; containers | Auto | `concurrency` TTL claim | candidate |
 | TRC-01 | One OTel schema for `trace`, `history`, and `experiment` | OTel traces/spans; GenAI semconv | Auto | `trace` | routed |
 | TRC-02 | Span links for forks, retries, and child sessions | OTel links | Auto | `trace` | candidate |
 | TRC-03 | Evaluation events and metrics on experiment cells | OTel evaluation conventions | Auto | `trace` + `experiment` | candidate |
@@ -203,17 +208,35 @@ These are not core law. They are kept as candidates until measurement or a lab n
 - A model classifier to **sort** reversible prompts. It may advise; it never authorizes.
 - Per-turn summaries as compact seeds. If long-context models make them unnecessary, drop them without touching the six instructions.
 
+## Toolchain realities (five-language subset)
+
+Curated from the five-language survey; the raw report is evidence, not law. Only claims that survive a second read are listed.
+
+| Finding | Consequence | Owner |
+|---|---|---|
+| Build, test, and install run as external processes and write outside the worktree (`target/`, `node_modules/`, `vendor/`, `~/.cargo`, `~/.m2`, `~/.gradle`, site-packages, container layers) | A worktree rewind does not restore caches or installed environments; `history` must say so instead of implying full restoration | `history`, `human_interface` |
+| Format-on-save and watchers rewrite files right after an agent write | External drift, claim invalidation, possible watcher loops; no lock may be held across saves | `workspace`, `concurrency`, `filesystem` |
+| Monorepos expose several roots and several toolchains at once | Root set plus per-root toolchain slots; never one global toolchain | `workspace` |
+| Generated trees, vendored deps, and caches are large and often ignored | Default discovery excludes them; snapshots are size-capped; lockfiles are the reproducibility anchor | `filesystem`, `history`, `experiment` |
+| Package-manager lifecycle scripts (`postinstall`, `prepare`, `build.rs`, annotation processors) execute code | They are `exec`, sometimes network egress; classify them, never treat install as a pure file write | `authority`, `model_actuation` |
+| Remote and container execution die independently of the session | Claims expire with the process; toolchain slots are leased, not owned | `workspace`, `concurrency` |
+| Test servers bind ports and outlive a step | Ports are leased claims; stop must release them | `concurrency`, `workflow` |
+| CRLF/LF and path separators differ per host | Path atoms normalize at the host boundary; diffs must not drown in line-ending noise | `filesystem` |
+| Reproducibility is anchored on lockfiles plus recorded toolchain versions, not on OS state | `experiment` records lock hashes and environment descriptors; it does not pretend full determinism | `experiment`, `trace` |
+
+**On the report's "atomic gap" list:** most items are composition, not new atoms. `commit` and `rewind` are already dedicated because they need atomicity; a cross-engine snapshot is N commits; path normalization belongs to `filesystem` atoms; TTL claims already belong to `concurrency`. This survey justifies no new instruction.
+
 ## Search result
 
 The candidate search found:
 
-- **Filesystem:** 10 candidates; 7 routed, 2 candidate, 1 gap.
-- **Workspace:** 7 candidates; 3 routed, 4 candidate.
+- **Filesystem:** 11 candidates; 7 routed, 3 candidate, 1 gap.
+- **Workspace:** 8 candidates; 3 routed, 5 candidate.
 - **Context:** 11 candidates; 5 routed, 5 candidate, 1 refused.
-- **History:** 10 candidates; 3 routed, 5 candidate, 2 gap.
+- **History:** 11 candidates; 3 routed, 5 candidate, 3 gap.
 - **Workflow:** 7 candidates; 1 routed, 5 candidate, 1 refused.
-- **Experiment:** 9 candidates; 2 routed, 5 candidate, 2 refused.
-- **Cross-cutting (authority, concurrency, trace):** 15 candidates; 8 routed, 3 candidate, 1 refused, 3 gap.
+- **Experiment:** 10 candidates; 2 routed, 6 candidate, 2 refused.
+- **Cross-cutting (authority, concurrency, trace):** 16 candidates; 8 routed, 5 candidate, 1 refused, 2 gap.
 - **Human interface:** 10 candidates; 1 routed, 5 candidate, 4 gap.
 
 These counts are a search snapshot, not an implementation status. `routed` means a core document already contains a route; it does not mean the route is implemented or tested.
