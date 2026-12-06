@@ -102,6 +102,8 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | WS-06 | Quarantine inbound fetch | Gemini/Claude shell fetch; Copilot sandbox | A: inbound approval | M: bounded fetch candidate | `workspace`: `quarantine_fetch` | candidate |
 | WS-07 | Multi-root workspace file | VS Code `.code-workspace` | H: root set | — | `workspace`: mount set import/export | candidate |
 | WS-08 | Per-root toolchain slot | monorepo practice | H: root view | Auto: selected by step | `workspace` toolchain slot, one per root | candidate |
+| WS-09 | Agent definitions as discovered files | `.cursor/agents`, `.gemini/agents`, `.codex/agents`, `AGENTS.md` | H: provenance view | Auto: read into preset | `workspace.discover_instructions`; discovery is not a context instruction | candidate |
+| WS-10 | Semantic code search index | Cursor `codebase_search` | H: search view | M: search call | `workspace` or `experiment` candidate; not a kernel atom | candidate |
 
 ### Context candidates
 
@@ -172,6 +174,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | AUTH-04 | Concrete single-use authorization for irreversible work | VS Code approvals; ReAssay rule | A | `authority`: rewritten argv + typed confirmation | routed |
 | AUTH-05 | No model classifier as irreversible authorizer | Claude/Copilot/Cursor auto-review | A | `authority` | refused |
 | AUTH-06 | Plan gate is not batch authorization | Claude plan mode; Magentic | A | `workflow.gate` + `authority` | routed |
+| AUTH-07 | Child read scope is provably parent ∩ request | vendor configs only approximate it | A | `authority`: assertion test across spawn, fork, compact | gap |
 | CONC-01 | Execution order equals `history` commit order | append-only logs | Auto | `concurrency`: commit order | routed |
 | CONC-02 | Expiring TTL claims | lease patterns; crash tolerance | Auto | `concurrency`: `ttl_ms` claim | routed |
 | CONC-03 | Idempotency key + dedup + `max_wait` before irreversible execution | Temporal idempotency; payment APIs | Auto/A | `concurrency` + `authority` | routed |
@@ -231,15 +234,17 @@ Curated from the five-language survey; the raw report is evidence, not law. Only
 The candidate search found:
 
 - **Filesystem:** 11 candidates; 7 routed, 3 candidate, 1 gap.
-- **Workspace:** 8 candidates; 3 routed, 5 candidate.
+- **Workspace:** 10 candidates; 3 routed, 7 candidate.
 - **Context:** 11 candidates; 5 routed, 5 candidate, 1 refused.
 - **History:** 11 candidates; 3 routed, 5 candidate, 3 gap.
 - **Workflow:** 7 candidates; 1 routed, 5 candidate, 1 refused.
 - **Experiment:** 10 candidates; 2 routed, 6 candidate, 2 refused.
-- **Cross-cutting (authority, concurrency, trace):** 16 candidates; 8 routed, 5 candidate, 1 refused, 2 gap.
+- **Cross-cutting (authority, concurrency, trace):** 17 candidates; 8 routed, 5 candidate, 1 refused, 3 gap.
 - **Human interface:** 10 candidates; 1 routed, 5 candidate, 4 gap.
 
 These counts are a search snapshot, not an implementation status. `routed` means a core document already contains a route; it does not mean the route is implemented or tested.
+
+The model-habit survey confirms that no vendor ships a durable, crash-resumable workflow record or a reproducible experiment object. Both stay as ReAssay white space rather than copied features.
 
 ## Open decisions before implementation
 

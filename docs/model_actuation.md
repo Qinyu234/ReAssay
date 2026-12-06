@@ -51,6 +51,8 @@ Surface names may mimic vendors. Aliases live in the adapter or preset, never in
 
 ### Write (reversible when recorded)
 
+Edit is read-before-edit: it must be based on a read of the same base, and a base changed by anyone else fails closed with a stale anchor. The exact-string uniqueness rule is the edit contract, not an adapter preference. A multi-file patch may be one adapter call; it lowers to several writes and exactly one `history.commit_batch`, because the batch is the atomic unit.
+
 | Usage | Meaning |
 |---|---|
 | `Write <path> <content>` | create or overwrite |

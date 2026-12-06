@@ -27,7 +27,7 @@ A model can propose actions, but it must not own the right to perform them. With
 | External edits | Human, IDE, and tool writes are observed, attributed, and never silently overwritten by a model claim. |
 | History | Authority changes never erase recorded events or rewrite snapshots. |
 
-**Not compatible by design:** prose-only approval; an `always` rule that covers irreversible effects; ignore or instruction files as ACLs; child scopes wider than parent; ownership inferred from read access; a model classifier acting as an authorizer.
+**Not compatible by design:** prose-only approval; an `always` rule that covers irreversible effects; a model-emitted approval flag or classifier acting as the authorization signal; ignore or instruction files as ACLs; child scopes wider than parent; ownership inferred from read access.
 
 ## Basic / minimum units & syntax
 
@@ -44,7 +44,7 @@ A model can propose actions, but it must not own the right to perform them. With
 ### Current rules
 
 1. `root` is the source. Every other principal derives from it and may only attenuate.
-2. Read scope is a hard boundary for secrets and private trees. Inside an authorized scope, attention is shaped by progressive disclosure in [`workspace.md`](workspace.md) and [`context.md`](context.md), not by extra ACLs.
+2. Read scope is explicit and default-deny, and it is a hard boundary for secrets and private trees. Inside an authorized scope, attention is shaped by progressive disclosure in [`workspace.md`](workspace.md) and [`context.md`](context.md), not by extra ACLs.
 3. Write defaults to no ownership. Ownership can be distributed, transferred, and destroyed; revocation applies before later commits.
 4. Exec is not implied by read or write. Reversible execution may run under a `once`, `session`, or `always` grant; irreversible execution fails closed until authorized.
 5. An irreversible authorization is invalid if the rewritten arguments change, and it is consumed by exactly one execution.
