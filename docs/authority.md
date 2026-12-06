@@ -46,7 +46,7 @@ A model can propose actions, but it must not own the right to perform them. With
 1. `root` is the source. Every other principal derives from it and may only attenuate.
 2. Read scope is explicit and default-deny, and it is a hard boundary for secrets and private trees. Inside an authorized scope, attention is shaped by progressive disclosure in [`workspace.md`](workspace.md) and [`context.md`](context.md), not by extra ACLs.
 3. Write defaults to no ownership. Ownership can be distributed, transferred, and destroyed; revocation applies before later commits.
-4. Exec is not implied by read or write. Reversible execution may run under a `once`, `session`, or `always` grant; irreversible execution fails closed until authorized.
+4. Exec is not implied by read or write. Reversible execution may run under a `once`, `session`, or `always` grant; irreversible execution fails closed until authorized. An exec grant covers the process tree it starts, including build, test, install, and generator scripts and their network egress; a toolchain slot declares its trust and egress class.
 5. An irreversible authorization is invalid if the rewritten arguments change, and it is consumed by exactly one execution.
 6. A grant is scoped and revocable. It never widens scope, ownership, or future execution, and an `always` rule never covers an irreversible class.
 7. Approval of a plan, workflow gate, or turn is not a batch authorization for the irreversible steps inside it.

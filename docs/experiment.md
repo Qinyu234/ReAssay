@@ -58,4 +58,4 @@ Base models change quickly, agent changes are usually unproven, and model action
 |---|---|
 | `experiment.promote <spec_id> <winner>` | Explicit write-back under [`authority.md`](authority.md); not a guarantee of the experiment |
 
-**Syntax:** mid-run edits mint a **new** spec hash. Run the **task**; never replay a recorded trajectory as fake proof. Failed cells stay visible. Oracles never write the graded lane. Randomness is preserved as trials. An experiment accumulates reproducible data; promotion happens only by an explicit, authorized action, and is never assumed.
+**Syntax:** mid-run edits mint a **new** spec hash. Run the **task**; never replay a recorded trajectory as fake proof. Failed cells stay visible. Oracles never write the graded lane. Randomness is preserved as trials. Cells are comparable only when the environment fingerprint is pinned at cell start; otherwise variance belongs to the environment, not the agent. An experiment accumulates reproducible data; promotion happens only by an explicit, authorized action, and is never assumed.

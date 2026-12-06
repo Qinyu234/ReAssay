@@ -68,7 +68,7 @@ Discovery and ignore shape **attention** inside an authorized read scope; they n
 
 | Usage | Meaning |
 |---|---|
-| `boxfile.run_probe <argv...> [--cwd path] [--timeout-ms N]` | Allowlisted probe under [`authority.md`](authority.md); irreversible effects need concrete approval |
+| `boxfile.run_probe <argv...> [--cwd path] [--timeout-ms N]` | Allowlisted probe under [`authority.md`](authority.md); runs as a process tree with group kill, exit and signal capture, and output spill; irreversible effects need concrete approval |
 | `quarantine_fetch <url> [--max-bytes N]` | Size-capped, stripped inbound into quarantine mount |
 
 **Syntax:** mounts are declared data, not a scripting language. Toolchain invocations are allowlisted probes. Private and non-private `host_path` trees must not overlap (equal, contain, or be contained). Instruction discovery records provenance; it does not grant execution permission. On a `live` mount a human or external tool may write at any time; such drift is observed and attributed by [`history.md`](history.md) and [`concurrency.md`](concurrency.md), never silently merged.

@@ -52,7 +52,7 @@ OTel already defines distributed correlation and the GenAI and evaluation conven
 
 ## Extension boundary
 
-External OTel export, metrics, logs, sampling, retention tiers, and richer span schemas may be added. They must keep the projection read-only and keep canonical reconstruction possible without the trace backend.
+External OTel export, metrics, logs, sampling, retention tiers, and richer span schemas may be added. They must keep the projection read-only and keep canonical reconstruction possible without the trace backend. Process and resource attributes (exit code, signal, truncation, port and build-directory keys, container image) are candidates.
 
 ## Not owned
 

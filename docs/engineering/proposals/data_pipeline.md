@@ -89,6 +89,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | FS-09 | Media / notebook read | Claude `ReadMediaFile`, Qwen `notebook_edit` | H: source/view if supported | Gap | no core text ISA yet | gap |
 | FS-10 | Irreversible egress through a command | filesystem survey §hard conflicts | A: modal + typed confirmation | M: `Command` classified irreversible | [`authority.md`](../../authority.md) | routed |
 | FS-11 | Normalize path separators and line endings at the host boundary | five-language survey | Auto | Auto | `filesystem` path unit; diffs record the normalization policy | candidate |
+| FS-12 | Declare one byte and host profile: EOL, BOM, case folding, Unicode normalization, reserved names, path limits, exec bit, symlink policy | five-language survey | H: profile view | Auto: applied at the host boundary | `filesystem` platform profile; keep raw bytes in the CAS and expose the policy | candidate |
 
 ### Workspace candidates
 
@@ -104,6 +105,8 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | WS-08 | Per-root toolchain slot | monorepo practice | H: root view | Auto: selected by step | `workspace` toolchain slot, one per root | candidate |
 | WS-09 | Agent definitions as discovered files | `.cursor/agents`, `.gemini/agents`, `.codex/agents`, `AGENTS.md` | H: provenance view | Auto: read into preset | `workspace.discover_instructions`; discovery is not a context instruction | candidate |
 | WS-10 | Semantic code search index | Cursor `codebase_search` | H: search view | M: search call | `workspace` or `experiment` candidate; not a kernel atom | candidate |
+| WS-11 | Package graph and declared mutable state roots | pnpm/Yarn PnP; `go.work`; Gradle composite; Cargo workspace | H: root/graph view | Auto: discovered | `workspace` package graph; roots, build root, and toolchain slot per root | candidate |
+| WS-12 | Process-tree run envelope | builds, tests, installs | H: run view | M: existing `boxfile.run_probe` | Extend `run_probe`: group kill, exit and signal capture, egress class, output spill; not a new object | candidate |
 
 ### Context candidates
 
@@ -120,6 +123,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | CTX-09 | Unbounded inter-agent chat mesh | product multi-agent surfaces | — | — | none | refuse: no hidden IPC or broadcast mesh |
 | CTX-10 | Inter-agent discovery and handoff | multi-agent products | H: roster view | M: candidate | lookup by `brief` + `keywords`, a roster, and `sub` lineage; delivery as a recorded `context.append`; scope bounded by `authority` | candidate (heuristic) |
 | CTX-11 | Per-turn working summary | compaction practice | H: inspect | Auto: model output | `context.append` of a short state summary; feeds `compact` | candidate (heuristic) |
+| CTX-12 | Reference long process output as an artifact | capped git/build output | H: log viewer | Auto: spilled | `context.append --ref` over a CAS blob; window keeps a summary and a pointer | candidate |
 
 ### History candidates
 
@@ -136,6 +140,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | H-09 | Attribute an effect to model, human, tool, or drift | IDE review; git blame | H: diff attribution | Auto: row attribute | `history` actor/source attribute | gap |
 | H-10 | Observe external human edits on a live mount | Cursor/Claude/OpenCode warnings | H/Auto: drift card | Auto: observed | `workspace` mount policy + `history` drift row | gap |
 | H-11 | Say that a rewind did not restore caches or installed environments | builds and package managers | H: restore preview | — | `history` restore report + `human_interface` copy | gap |
+| H-12 | Classify snapshot scope: authored source, generated, vendored, cache, ambient | polyglot builds | H: scope view | Auto: classified | `history` inclusion policy and manifest; generated paths name their generator | candidate |
 
 ### Workflow candidates
 
@@ -148,6 +153,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | WF-05 | Resume after crash | Temporal event replay; kill-9 recovery | H: resume control | — | `workflow.resume` from recorded events | candidate |
 | WF-06 | Budgets | max iterations/fan-out/wall/tokens | H: inspect budgets | — | `workflow.budgets` | candidate |
 | WF-07 | Free-form DAG canvas | n8n-style orchestration | — | — | none | refuse: no visual DAG constitution |
+| WF-08 | Typed step outcome taxonomy | build/test/infra/timeout/port-conflict/cached-pass | H: outcome view | Auto: classified | Map typed outcomes into `workflow.loop`; oracle is not exit-code only | candidate |
 
 ### Experiment candidates
 
@@ -163,6 +169,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | EXP-08 | Record lock hashes and toolchain versions | lockfile practice | Auto: cell attribute | Auto | `experiment` spec attributes + `trace` | candidate |
 | EXP-09 | Silent memory write as promotion | vendor memory features | — | — | none | refuse: no silent promotion |
 | EXP-10 | Trajectory replay as proof | recorded runs | — | — | none | refuse: replay the task, not the trajectory |
+| EXP-11 | Environment fingerprint pinned at cell start | reproducible builds | Auto: cell attribute | Auto | `experiment` cell records toolchain versions, lock hashes, interpreter/JDK/image digest, env vars, bootstrap command; immutable per cell | candidate |
 
 ## Cross-cutting candidates
 
@@ -175,16 +182,20 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | AUTH-05 | No model classifier as irreversible authorizer | Claude/Copilot/Cursor auto-review | A | `authority` | refused |
 | AUTH-06 | Plan gate is not batch authorization | Claude plan mode; Magentic | A | `workflow.gate` + `authority` | routed |
 | AUTH-07 | Child read scope is provably parent ∩ request | vendor configs only approximate it | A | `authority`: assertion test across spawn, fork, compact | gap |
+| AUTH-08 | Exec envelope covers the whole process tree and its egress | lifecycle scripts, build.rs, annotation processors | A | `authority`: trust and egress class for a toolchain slot | candidate |
+| AUTH-09 | Map remote and container principals back to host `root` | uid/gid mapping; remote hosts | A | `authority` + `workspace` mount records | candidate |
 | CONC-01 | Execution order equals `history` commit order | append-only logs | Auto | `concurrency`: commit order | routed |
 | CONC-02 | Expiring TTL claims | lease patterns; crash tolerance | Auto | `concurrency`: `ttl_ms` claim | routed |
 | CONC-03 | Idempotency key + dedup + `max_wait` before irreversible execution | Temporal idempotency; payment APIs | Auto/A | `concurrency` + `authority` | routed |
 | CONC-04 | External human edits invalidate stale claims, never overwrite | Cursor/Claude/OpenCode warnings | Auto | `workspace` + `history` + `concurrency` | gap |
 | CONC-05 | Human presence lease | Windsurf race warning | A | `concurrency` extension | candidate |
 | CONC-06 | Port and process leases released on stop or exit | test servers; containers | Auto | `concurrency` TTL claim | candidate |
+| CONC-07 | Host-resource lease with fencing: port, cache dir, DB file, container name, build dir | Cargo target lock; Gradle daemon; SQLite WAL | Auto | `concurrency` lease; TTL expiry is not liveness | candidate |
 | TRC-01 | One OTel schema for `trace`, `history`, and `experiment` | OTel traces/spans; GenAI semconv | Auto | `trace` | routed |
 | TRC-02 | Span links for forks, retries, and child sessions | OTel links | Auto | `trace` | candidate |
 | TRC-03 | Evaluation events and metrics on experiment cells | OTel evaluation conventions | Auto | `trace` + `experiment` | candidate |
 | TRC-04 | Actor/source attributes | git blame; IDE review | Auto | `trace` + `history` | gap |
+| TRC-05 | Process and resource span attributes | builds, servers, containers | Auto | `trace`: exit code, signal, truncation, port and build-dir keys, image digest, parent/child process links | candidate |
 
 ## Human interface candidates
 
@@ -227,24 +238,24 @@ Curated from the five-language survey; the raw report is evidence, not law. Only
 | CRLF/LF and path separators differ per host | Path atoms normalize at the host boundary; diffs must not drown in line-ending noise | `filesystem` |
 | Reproducibility is anchored on lockfiles plus recorded toolchain versions, not on OS state | `experiment` records lock hashes and environment descriptors; it does not pretend full determinism | `experiment`, `trace` |
 
-**On the report's "atomic gap" list:** most items are composition, not new atoms. `commit` and `rewind` are already dedicated because they need atomicity; a cross-engine snapshot is N commits; path normalization belongs to `filesystem` atoms; TTL claims already belong to `concurrency`. This survey justifies no new instruction.
+**On the report's "atomic gap" list:** most items are composition or semantics, not new model-facing atoms. A cross-engine snapshot is N commits; path normalization belongs to `filesystem` atoms; snapshot scope is a `history` policy plus manifest; drift coalescing is a watcher plus `commit_batch`; output spill is `context.append --ref` over a CAS blob; oracle taxonomy maps into `workflow.loop`. Three runtime operations do need atomicity, none of them a new instruction: a host-resource lease with fencing, a process-tree run envelope (extending `run_probe`), and an environment pin captured before the first build side effect. The survey justifies no seventh object and no seventh context instruction.
 
 ## Search result
 
 The candidate search found:
 
-- **Filesystem:** 11 candidates; 7 routed, 3 candidate, 1 gap.
-- **Workspace:** 10 candidates; 3 routed, 7 candidate.
-- **Context:** 11 candidates; 5 routed, 5 candidate, 1 refused.
-- **History:** 11 candidates; 3 routed, 5 candidate, 3 gap.
-- **Workflow:** 7 candidates; 1 routed, 5 candidate, 1 refused.
-- **Experiment:** 10 candidates; 2 routed, 6 candidate, 2 refused.
-- **Cross-cutting (authority, concurrency, trace):** 17 candidates; 8 routed, 5 candidate, 1 refused, 3 gap.
+- **Filesystem:** 12 candidates; 7 routed, 4 candidate, 1 gap.
+- **Workspace:** 12 candidates; 3 routed, 9 candidate.
+- **Context:** 12 candidates; 5 routed, 6 candidate, 1 refused.
+- **History:** 12 candidates; 3 routed, 6 candidate, 3 gap.
+- **Workflow:** 8 candidates; 1 routed, 6 candidate, 1 refused.
+- **Experiment:** 11 candidates; 2 routed, 7 candidate, 2 refused.
+- **Cross-cutting (authority, concurrency, trace):** 21 candidates; 8 routed, 9 candidate, 1 refused, 3 gap.
 - **Human interface:** 10 candidates; 1 routed, 5 candidate, 4 gap.
 
 These counts are a search snapshot, not an implementation status. `routed` means a core document already contains a route; it does not mean the route is implemented or tested.
 
-The model-habit survey confirms that no vendor ships a durable, crash-resumable workflow record or a reproducible experiment object. Both stay as ReAssay white space rather than copied features.
+The model-habit survey confirms that no vendor ships a durable, crash-resumable workflow record or a reproducible experiment object. Both stay as ReAssay white space rather than copied features. The five-language survey adds that a source snapshot is not a runnable environment, so `history` must state that rewind is source-only and `experiment` must pin the environment.
 
 ## Open decisions before implementation
 
@@ -253,10 +264,11 @@ The model-habit survey confirms that no vendor ships a durable, crash-resumable 
 3. Model-facing `workflow` and `experiment` calls: kept as candidates; `workflow` is the primary agent object, `experiment` remains evaluation.
 4. History reads (`history.query`, `history.diff`, `history.reconstruct`): model-facing read class is a candidate.
 5. `runtime.spawn_child`: model call or runtime action? Scope attenuation is fixed either way.
-6. Approval defaults per tool class (`once` / `session` / `always`): pending the model-habit survey; the human survey already shows the market defaults to low-friction tiers for reversible work.
+6. Approval defaults per tool class (`once` / `session` / `always`): the surveys show the market defaults to low-friction tiers for reversible work; the remaining choice is the default per tool class, not whether tiers exist.
 7. Inter-agent discovery (`brief` + `keywords` + roster): keep as a heuristic backup unless a lab workload requires it.
 8. Turn-to-snapshot correlation and path-scoped rewind: candidate atoms, not core law.
-9. Which GLM/Codex schemas are still missing; do not infer parity from product pages.
+9. Whether `history.rewind` should refuse or warn when the target depends on a missing cache or installed environment (H-11, H-12).
+10. Which GLM/Codex schemas are still missing; do not infer parity from product pages.
 
 ## Non-goals
 

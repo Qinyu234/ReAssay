@@ -10,7 +10,7 @@ Survey: [`engineering/research/filesystem_product_survey.md`](engineering/resear
 
 ## Necessity
 
-Linux is the shared OS language beneath the five-language task face. Code, compilers, tests, and patches all meet as files. One small filesystem ISA keeps that shared ground uniform instead of making each harness reinvent paths, edits, and search.
+A POSIX-shaped path language is the shared surface beneath the five-language task face. Code, compilers, tests, and patches all meet as files. One small filesystem ISA keeps that ground uniform instead of making each harness reinvent paths, edits, and search.
 
 ## Supported
 

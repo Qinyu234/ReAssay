@@ -18,6 +18,7 @@ Autoregressive models only see the token window they are given. The runtime ther
 |---|---|
 | Turn / transcript | Pi `AgentMessage` roles (user/assistant/toolResult); session JSONL entries |
 | Tool call events | Pi `toolCall` / tool results; OpenAI function-calling shapes (stored here, accepted via `model_actuation`) |
+| Process output | Long stdout/stderr spilled to a CAS blob and referenced; the window keeps a summary and a pointer (candidate) |
 | Send / stream | Pi `prompt` / stream deltas; provider completion APIs |
 | Compact | Pi `/compact` and auto-compaction (summary entry, keep recent); composed from the six instructions |
 | Session pointer | Pi SessionManager active leaf; resume/continue/fork/clone UX |

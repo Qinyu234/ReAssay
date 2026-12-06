@@ -23,6 +23,7 @@ Humans, model turns, tool calls, child sessions, and workflow steps overlap. Wit
 | Expiring claims | Every claim carries `ttl_ms`; an expired claim is void and may be retaken. No lock survives a model send, a long tool run, or a crash. |
 | Conflict | Fail closed; re-read and retry explicitly. No silent merge, truncate, or last-writer-wins. |
 | External writes | Human, IDE, and tool writes are facts, not claims: they invalidate stale model claims, are attributed as drift, and are never overwritten silently. |
+| Host resources | Ports, build directories, caches, and database files are leased with fencing; a TTL expiry is not proof that the process died. |
 | Append-only | Streams and effect logs are append-only; a rewind appends a restore entry, never deletes records. |
 | Compensation | Off by default. Inverse and compensation primitives are explicit opt-in candidates. |
 | Isolation | Parallel attempts use branches and forks instead of sharing one mutable head. |

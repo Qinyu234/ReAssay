@@ -6,7 +6,7 @@ Survey evidence: [`engineering/research/execution_history_product_survey.md`](en
 
 ## Definition
 
-`history` is the **append-only tape of committed effects**: OTel-shaped rows plus content-addressed snapshots, so that past states stay reconstructable, diffable, forkable, and rewindable. It is the canonical record of what happened and the only source of rollback truth.
+`history` is the **append-only tape of committed effects**: OTel-shaped rows plus content-addressed snapshots, so that past states stay reconstructable, diffable, forkable, and rewindable. It is the canonical record of what happened and the only source of rollback truth. It records source state and committed effects; it does not claim to restore caches, installed environments, daemons, or ports.
 
 ## Necessity
 
