@@ -122,9 +122,9 @@ Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has 
 - [x] Sync the `docs-6-3-2` documentation set into `main` without merging unrelated code.
 - [x] Update `.gitignore` for scratch and test artifacts; commit all current work.
 - [x] **A0** Model `session` as a virtual append-only pointer list over a real `context` stream.
-- [ ] **A1** Slim object docs: remove duplication, filler, and ambiguity; preserve decisions.
+- [x] **A1** Slim object docs: remove duplication, filler, and ambiguity; preserve decisions.
 - [x] **A2** Slim cross-cutting and surface docs; preserve decisions.
-- [ ] **A3** Verify all links after renames and moves; no stale `context.md`, `trace.md`, or top-level contract paths.
+- [x] **A3** Verify repo-owned links after renames, moves, and slimming; no stale `context.md`, `trace.md`, or top-level contract paths. Vendor `docs/reference/upstream` and `docs/engineering/research` are not rewritten.
 - [ ] **A0** Archive semantics: `session.archive` (display prune + teardown + reclaim) and `context.archive` (seal stream) are orthogonal.
 - [ ] **A0** Core operation set: `create`, `append`, `archive`, `read`, `grep`; `session` adds `glob`.
 - [ ] **A0** Composite placement: `session.compact` is a session composite; retry is workflow; child spawn is workflow.
