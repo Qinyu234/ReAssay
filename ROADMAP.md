@@ -28,7 +28,7 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - A2 slimmed the cross-cutting and surface docs without losing decisions.
 - B1 landed one streaming transcript with model, tool, and human lanes; B2 is a CSS hook only.
 - Backend Phase-1 store/RPC exists; targeted `internal/store` and `internal/manifest` tests pass. The full-suite baseline is not clean.
-- Workflow has no final selection yet; D1 is investigating and selecting workflow + experiment jointly.
+- Workflow has no final selection yet; D1 investigation + joint selection report is complete. Recommendation: minimal ReAssay durable workflow kernel + thin experiment matrix/script/evaluation layer; runner-up: Temporal + adapter. D2 waits for owner sign-off. See `docs/engineering/proposals/workflow_and_experiment_selection.md`.
 - `main` is ahead of `origin/main`; push is currently blocked by network/proxy.
 
 ## Planning rules
@@ -141,10 +141,10 @@ Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has 
 
 ### Phase 2 — Workflow and OTel
 
-- [ ] **D1** Investigate existing paradigms and de facto specifications: durable execution, ETL orchestration, node graphs, agent orchestration, and experiment tooling.
-- [ ] **D1** Compare candidates on history automation, traceability, permission safety, compatibility, agent-system fit, operational cost, and minimal-substrate fit.
-- [ ] **D1** Select workflow + experiment jointly; workflow first. Produce a recommendation, runner-up, and evidence.
-- [ ] **D1** Define the agent-system boundary: what is a workflow step, what is agent-internal, and which authoring styles are compatible.
+- [x] **D1** Investigate existing paradigms and de facto specifications: durable execution, ETL orchestration, node graphs, agent orchestration, and experiment tooling.
+- [x] **D1** Compare candidates on history automation, traceability, permission safety, compatibility, agent-system fit, operational cost, and minimal-substrate fit.
+- [x] **D1** Select workflow + experiment jointly; workflow first. Produce a recommendation, runner-up, and evidence. Owner sign-off required before D2.
+- [x] **D1** Define the agent-system boundary: what is a workflow step, what is agent-internal, and which authoring styles are compatible.
 - [ ] **D2** After owner sign-off, design the minimal workflow kernel: steps, transitions, attempts, retries, timeouts, cancellation, error routes, human gates, replay/versioning, compensation, `fanout all|race`.
 - [ ] **D3** Reconcile `workflow.*` span reservations in the schema and `traceability` vocabulary.
 - [ ] **D3** Integrate OTel through a custom append-only span writer; no sampling gaps, explicit overflow, no second source of truth.
