@@ -4,15 +4,15 @@
 **Status:** draft inspiration; no pure-copy UI; no silent conflict resolution.
 **Goal:** capture a `VScode + Cursor + n8n` copying approach as inspiration while preserving ReAssay's pinned information architecture, pinned contracts, shared scrubber, no-pure-copy rule, rounded UI if feasible, no-games rule, and frozen `6 + 3`.
 
-This file is concise English. It does not copy VSCode/Cursor/n8n pixels, DOM, CSS, strings, icons, branding, command names, schema, or code verbatim. It does not edit `docs/engineering/ui_design_canonical.md`, `docs/engineering/ui_design.v1_pinned.md`, `docs/engineering/ui_design.v2_current.md`, `docs/engineering/ui_design.md`, `docs/engineering/frontend.md`, `docs/engineering/style.md`, `docs/trace.md`, `docs/FROZEN.lock`, or frozen `6 + 3`. On conflict, preserve explicit versions; frozen core wins; pinned contracts are not silently changed.
+This file is concise English. It does not copy VSCode/Cursor/n8n pixels, DOM, CSS, strings, icons, branding, command names, schema, or code verbatim. It does not edit `docs/engineering/ui_design_canonical.md`, `docs/engineering/ui_design.v1_pinned.md`, `docs/engineering/ui_design.v2_current.md`, `docs/engineering/ui_design.md`, `docs/engineering/frontend.md`, `docs/engineering/style.md`, `docs/traceability.md`, `docs/FROZEN.lock`, or frozen `6 + 3`. On conflict, preserve explicit versions; frozen core wins; pinned contracts are not silently changed.
 
 ## 1. Precedence
 
-1. Frozen core `6 + 3` (`docs/FROZEN.lock`; includes `docs/trace.md`) always wins; never edit.
+1. Frozen core `6 + 3` (`docs/FROZEN.lock`; includes `docs/traceability.md`) always wins; never edit.
 2. Pinned interface contracts are not silently changed: `app/src/gateway/{types,client,errors,pagination,sseSubscribe}.ts`, `docs/engineering/api_contract.md`, `docs/engineering/schema_and_contracts.md`.
 3. `docs/engineering/ui_design.v2_current.md` remains user-directed current; `docs/engineering/ui_design.v1_pinned.md` remains pinned baseline; `docs/engineering/ui_design_canonical.md` remains canonical non-core; this `v3 draft` is additive only.
 4. Pinned information architecture is preserved; pixel styling is not copied. Fresh styling in app is not replaced by verbatim copying. `Rounded corners.` if feasible; concise readable surfaces. `No games.`
-5. No `docs/trace.md` changes; UI lives in `app/` + `docs/engineering/`, not `docs/trace.md`. No repo CJK; no `README_zh.md`; no commit/push for this draft.
+5. No `docs/traceability.md` changes; UI lives in `app/` + `docs/engineering/`, not `docs/traceability.md`. No repo CJK; no `README_zh.md`; no commit/push for this draft.
 
 ## 2. Pinned information architecture
 
@@ -75,7 +75,7 @@ Do not copy: n8n exact schema/expression language/credentials; extra panels; sep
 ## 6. Verification
 
 - `go run ./test/lint` -> `checked=9 mismatches=0`; `docs/FROZEN.lock` byte-unchanged.
-- no repo CJK; no `README_zh.md`; no `docs/trace.md` changes; `git diff --check` clean if applicable.
+- no repo CJK; no `README_zh.md`; no `docs/traceability.md` changes; `git diff --check` clean if applicable.
 - app tests/typecheck/build if UI touched; `app` mock remains separate; real Ollama is backend only; no app-live claim.
 - keyboard-only; screen reader; high contrast; reduced motion; no color-only state; no hidden actions; honest pending/irreversible status; no invented APIs/tools; `No games.`
 
@@ -272,5 +272,5 @@ Every clickable element implements `default`, `hover`, `active/selected`, `disab
 - [ ] Every mutating action has a visible guard; destructive actions require typed confirmation.
 - [ ] Past/pinned mode clearly disables mutation and offers explicit fork.
 - [ ] Keyboard-only and screen-reader labels present; state is never color-only.
-- [ ] No `docs/trace.md` changes; no frozen `6 + 3` edits; no repo CJK; no `README_zh.md`.
+- [ ] No `docs/traceability.md` changes; no frozen `6 + 3` edits; no repo CJK; no `README_zh.md`.
 - [ ] App remains mock-only; no app-live Ollama claim; real Ollama stays backend-only.

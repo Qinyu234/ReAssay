@@ -284,10 +284,10 @@ This is a functional inventory, not a claim that every product or model supports
 | Model: use external capabilities | Web search/fetch, browser/computer, image/media input, tool discovery/loading, MCP-backed calls | `session.md`, `authority.md`, `experiment.md` |
 | Model: structure work | Activate a skill; plan/todo; ask user; delegate to subagent; run/wait/stop background jobs | `session.md`, `workflow.md`, `concurrency.md` |
 | User: operate a context | Start/clear, continue/resume, fork/branch, rename, select workspace/model, attach context, inspect status/context, compact, interrupt/steer/cancel | `session.md`, `history.md`, `workflow.md` |
-| User: control access and review | Approve/deny actions, choose permission mode, inspect proposed diffs, restore/checkpoint, grant workspace paths or tools | `authority.md`, `workspace.md`, `trace.md` |
+| User: control access and review | Approve/deny actions, choose permission mode, inspect proposed diffs, restore/checkpoint, grant workspace paths or tools | `authority.md`, `workspace.md`, `traceability.md` |
 | User: manage reusable procedures | Find, enable/disable, install, invoke, and reload skills; inspect their descriptions and resources | `session.md`, `experiment.md` |
 | User: manage integrations | Connect/disconnect MCP or other tool providers; inspect active tools and grants | `authority.md`, `experiment.md`, `session.md` |
-| Harness: preserve and recover | Append calls/results, retain sequence/IDs, link commands to filesystem effects, cancel safely, reconstruct selected snapshots | `history.md`, `trace.md`, `concurrency.md`, `filesystem.md` |
+| Harness: preserve and recover | Append calls/results, retain sequence/IDs, link commands to filesystem effects, cancel safely, reconstruct selected snapshots | `history.md`, `traceability.md`, `concurrency.md`, `filesystem.md` |
 
 ### Project-native instruction files
 

@@ -2,7 +2,7 @@
 
 Cross-cutting observability + recoverability document. Not a tool schema and not canonical storage.
 
-**Naming:** `traceability` is the accurate concept name; `trace` remains the short document / projection name. Renaming the file or CLI would require separate alias + link migration and is not implied. What matters is not merely emitting OTel events but preserving enough honest provenance + recorded facts + recovery references to reconstruct what can be reconstructed.
+**Naming:** `traceability` is the accurate concept name and document filename; `trace` remains the short alias / projection name. Renaming the CLI is a separate alias migration and is not implied. What matters is not merely emitting OTel events but preserving enough honest provenance + recorded facts + recovery references to reconstruct what can be reconstructed.
 
 **Owns:** the OTel schema and the span vocabulary shared with `experiment`, plus the read-only projections used by the time scrubber and the human views. `history` borrows the row shape for correlation; it does not take its semantics from here — its purpose is time travel, not telemetry.
 **Does not own:** context or effect history, permission decisions, rollback, or the UI information architecture.

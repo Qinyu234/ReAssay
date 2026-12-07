@@ -8,7 +8,7 @@ Version label: **v2 user-directed current**. Canonical source: `docs/engineering
 - Rebuilt from scratch; not copying existing app styles; fresh CSS. Rounded corners. Concise readable surfaces. No games.
 - Non-interface app code removed; interface contracts preserved (see `app/src/gateway/`).
 - Pinned information architecture preserved: IDE/Read, Agent/Session, Workflow/Experiment; shared bottom time scrubber; secondary `/tree`; routes `/w/files`, `/s/:id`, `/workflow`, `/experiment`, `/tree`, `/approvals`.
-- No Chinese repo-wide except `README_zh.md` (not created); no `docs/trace.md` changes.
+- No Chinese repo-wide except `README_zh.md` (not created); no `docs/traceability.md` changes.
 - No flash/glare added. No anti-flash requirement created; existing anti-flash wording in protected v1 docs is not removed here.
 
 ## Conflicts and precedence

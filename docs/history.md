@@ -25,14 +25,14 @@ Observability records that something ran; it cannot restore a tree. Time travel 
 | Family | Supported examples (upstream) |
 |---|---|
 | Append-only effect log | Temporal workflow event history; git commit graph |
-| Row shape | OTel-compatible field names (`span_id`, HLC, status, attributes) so [`trace.md`](trace.md) can project without a second id system; the semantics here are time travel, not telemetry |
+| Row shape | OTel-compatible field names (`span_id`, HLC, status, attributes) so [`traceability.md`](traceability.md) can project without a second id system; the semantics here are time travel, not telemetry |
 | Content-addressed snapshots | Git trees/blobs; compression policy is a proposal |
 | Reconstruct / replay | Temporal worker replay; snapshot restore views |
 | Diff | path and snapshot diffs; changed-file lists |
 | Rewind / fork | Pi `/tree` `/fork` `/clone`; IDE restore; `history.rewind` / `history.fork` |
 | Irreversible markers | external push, mutating egress, billed send — classified under [`authority.md`](authority.md) |
 | Attribution | actor/source per row: model, human, tool, or external drift |
-| Read time | OTel trace time window ([`trace.md`](trace.md)); `history.read_time` |
+| Read time | OTel trace time window ([`traceability.md`](traceability.md)); `history.read_time` |
 
 **Not compatible by design:** truncating the log to implement undo; fabricating external undo; deleting recorded events; equating a context compact with a file rewind; treating `trace` as canonical storage.
 
@@ -83,4 +83,4 @@ Observability records that something ran; it cannot restore a tree. Time travel 
 
 **Composition rule:** `read_time`, `query`, `diff`, `reconstruct`, and `replay` all compose from snapshot and log atoms. Dedicated instructions are `commit_batch`, `record_irreversible`, and `rewind`: a commit must be atomic across rows, irreversible markers must be recorded, and a multi-scope rewind must check irreversible markers in one step.
 
-Concurrency claims belong to [`concurrency.md`](concurrency.md). OTel-shaped correlation and read-only projections belong to [`trace.md`](trace.md). HLC, forward/backward op storage, and zstd thresholds remain implementation details.
+Concurrency claims belong to [`concurrency.md`](concurrency.md). OTel-shaped correlation and read-only projections belong to [`traceability.md`](traceability.md). HLC, forward/backward op storage, and zstd thresholds remain implementation details.

@@ -5,7 +5,7 @@
 1. **Observed habits:** [`engineering/research/`](engineering/research/) and [`reference/upstream/`](reference/upstream/)
 2. **Human and model surfaces:** [`human_interface.md`](human_interface.md), [`model_actuation.md`](model_actuation.md)
 3. **Six kernel objects:** below
-4. **Three cross-cutting documents:** [`authority.md`](authority.md), [`concurrency.md`](concurrency.md), [`trace.md`](trace.md)
+4. **Three cross-cutting documents:** [`authority.md`](authority.md), [`concurrency.md`](concurrency.md), [`traceability.md`](traceability.md)
 5. **Implementation plans:** [`engineering/proposals/`](engineering/proposals/) — deferred, not a second constitution
 
 The compatibility pipeline is: survey → candidate capability → `human_interface` / `model_actuation` route → six-object lowering. The plan and current candidate inventory live in [`engineering/proposals/data_pipeline.md`](engineering/proposals/data_pipeline.md). This is a plan only; no pipeline implementation is implied.
@@ -36,7 +36,7 @@ These are deliberately separate because each has independent room to grow:
 
 1. [`authority.md`](authority.md) — host `root` sovereignty, read/write/exec permission, ownership, scope, grants, and irreversible authorization.
 2. [`concurrency.md`](concurrency.md) — history-order commits, expiring TTL claims, idempotency + `max_wait` before irreversible execution, fail-closed conflicts, and no compensation by default.
-3. [`traceability`](trace.md) (`trace` short name) — OTel-shaped correlation, full inspection, read-only projections shared across `history` + `experiment`, selective curation without erasing canonical records; never canonical storage.
+3. [`traceability`](traceability.md) (`trace` short name) — OTel-shaped correlation, full inspection, read-only projections shared across `history` + `experiment`, selective curation without erasing canonical records; never canonical storage.
 
 Snapshot rollback and `read_time` stay owned by [`history.md`](history.md). HLC, leases, OCC read/write sets, external OTel export, sampling, and retention remain implementation candidates, not core law.
 

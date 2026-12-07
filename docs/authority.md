@@ -54,6 +54,6 @@ Future ACLs, remote or object roots, shared editing, taint and quarantine, endpo
 - Concrete filesystem and workspace atoms: [`filesystem.md`](filesystem.md), [`workspace.md`](workspace.md)
 - Model call schemas and aliases: [`model_actuation.md`](model_actuation.md)
 - Concurrency ordering and conflict resolution: [`concurrency.md`](concurrency.md)
-- OTel-shaped projection: [`trace.md`](trace.md)
+- OTel-shaped projection: [`traceability.md`](traceability.md)
 - UI places and approval chrome: [`human_interface.md`](human_interface.md)
 - Workflow scheduling and recorded transitions: [`workflow.md`](workflow.md)

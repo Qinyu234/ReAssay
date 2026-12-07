@@ -20,7 +20,7 @@ Dissatisfaction with **architecture that grows complex by default**, against the
 6. Three cross-cutting documents stay separate because each has independent room to grow:
    - [`docs/authority.md`](docs/authority.md) — host `root` sovereignty, read/write/exec permission, ownership, standing grants, and irreversible authorization;
    - [`docs/concurrency.md`](docs/concurrency.md) — history-order commits, expiring claims, idempotency + max-wait before irreversible execution, and fail-closed conflict;
-   - [`docs/trace.md`](docs/trace.md) — OTel-shaped projection aligned with `history` and `experiment`, never canonical storage.
+   - [`docs/traceability.md`](docs/traceability.md) — OTel-shaped projection aligned with `history` and `experiment`, never canonical storage.
 7. Implementation-heavy mechanics belong in engineering plans, not core law:
    - concurrency extensions: HLC, leases/fencing, OCC read/write sets, scoped branch halt;
    - rollback and `read_time`: owned by [`docs/history.md`](docs/history.md), with mechanics deferred;
@@ -39,6 +39,6 @@ Dissatisfaction with **architecture that grows complex by default**, against the
 | [`docs/filesystem.md`](docs/filesystem.md) | First of the six |
 | [`docs/authority.md`](docs/authority.md) | Permission / ownership / authorization |
 | [`docs/concurrency.md`](docs/concurrency.md) | Ordering and conflict |
-| [`docs/trace.md`](docs/trace.md) | OTel-shaped projection |
+| [`docs/traceability.md`](docs/traceability.md) | OTel-shaped projection |
 | [`docs/README.md`](docs/README.md) | Docs index |
 | [`docs/engineering/proposals/data_pipeline.md`](docs/engineering/proposals/data_pipeline.md) | Compatibility pipeline plan |

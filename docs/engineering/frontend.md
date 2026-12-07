@@ -3,7 +3,7 @@
 - **Owns**: The human-facing workbench — process boundary to the Host Gateway, information architecture, the three `trace` views, client state/versioning model, Global Time Tree interaction, `WaitingHuman` approval UX, streaming rules.
 - **Hard Boundary**: The frontend is a **pure read/projection client**. No SQLite handle, no `file_blobs`, no history computation. Every rendered fact is a projection of an `eh.*` result keyed by `(snap_id, hlc)`. Mutations are `eh.*` / `context.*` / `fs_*` calls returning a new snapshot; the client re-projects.
 - **Design rule**: copy proven market patterns; invent nothing except what `history` uniquely enables (snapshot/HLC pinning, fork/rollback). Each surface names its source. **Craft** lives in [`ui_design.md`](ui_design.md): vibe-working / **minimal** game-craft (convenient > easy > inclusive > beautiful), **Wuselfaktor** + Brilliant-class lesson loops, **habit compatibility** (big rewrites go unused unless clearly better), anti-Nord high-contrast light default—not gamification.
-- **Links**: [`ui_design.md`](ui_design.md) · [`api_contract.md`](api_contract.md) · [`schema_and_contracts.md`](schema_and_contracts.md) · [`../trace.md`](../trace.md) · [`../workspace.md`](../workspace.md) · [`../session.md`](../session.md) · [`../history.md`](../history.md) · [`../authority.md`](../authority.md) · [`../../ROADMAP.md`](../../ROADMAP.md).
+- **Links**: [`ui_design.md`](ui_design.md) · [`api_contract.md`](api_contract.md) · [`schema_and_contracts.md`](schema_and_contracts.md) · [`../traceability.md`](../traceability.md) · [`../workspace.md`](../workspace.md) · [`../session.md`](../session.md) · [`../history.md`](../history.md) · [`../authority.md`](../authority.md) · [`../../ROADMAP.md`](../../ROADMAP.md).
 
 ---
 

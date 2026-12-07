@@ -78,4 +78,4 @@ Failures are **tool-local**, not a global error constitution. The adapter docume
 - command: non-allowlisted shape or missing irreversible authorization;
 - history: unavailable snapshot, irreversible marker before the rewind target.
 
-**Syntax:** one call object. The adapter owns its schema and aliases; the kernel owns permission checks and lowering. Concurrency ordering is owned by [`concurrency.md`](concurrency.md); trace projection by [`trace.md`](trace.md).
+**Syntax:** one call object. The adapter owns its schema and aliases; the kernel owns permission checks and lowering. Concurrency ordering is owned by [`concurrency.md`](concurrency.md); trace projection by [`traceability.md`](traceability.md).

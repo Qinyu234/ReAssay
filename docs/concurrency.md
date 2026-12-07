@@ -64,5 +64,5 @@ These are implementation candidates, not current core syntax. See [`reference/ca
 
 - Permission scopes and approvals: [`authority.md`](authority.md)
 - Snapshot content and rollback truth: [`history.md`](history.md)
-- Read-only event projection: [`trace.md`](trace.md)
+- Read-only event projection: [`traceability.md`](traceability.md)
 - Tool-call schema: [`model_actuation.md`](model_actuation.md)

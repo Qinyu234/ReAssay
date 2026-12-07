@@ -61,7 +61,7 @@ The current three-surface workbench is the baseline. Keep its information archit
 
 1. **Projection only** — the UI shows server facts keyed by `(snap_id, hlc)` or `(context_id, seq)`. No private history math in the browser; an edit is sent to the backend, which computes state and snapshots immediately. Collapsed rendering may abbreviate only with expandable access; omissions/redactions are shown honestly.
 2. **Concrete over prose** — approval cards show the rewritten argv, cwd, destination, effect class, reversibility, and what cannot be undone. They remain expandable into the same recorded inputs, checks, constraints, provenance, outputs/errors, correlation, and authorization facts.
-3. **Permission boundaries** — read/write/exec rules, grant matching, and irreversible authorization follow [`authority.md`](authority.md); ordering follows [`concurrency.md`](concurrency.md); displayed facts follow [`trace.md`](trace.md). A plan or turn approval is not blanket irreversible authorization; broader recurrence exists only in an explicitly chosen authority grant.
+3. **Permission boundaries** — read/write/exec rules, grant matching, and irreversible authorization follow [`authority.md`](authority.md); ordering follows [`concurrency.md`](concurrency.md); displayed facts follow [`traceability.md`](traceability.md). A plan or turn approval is not blanket irreversible authorization; broader recurrence exists only in an explicitly chosen authority grant.
 4. **External edits are facts** — a human save or an external tool change on a live mount is observed as drift and attributed. The runtime never overwrites it silently, and the model's stale claim fails closed.
 5. **Review is acceptance, not authorization** — keep/undo reviews recorded reversible effects after the fact. Undo appends a restore. Irreversible effects are shown as already happened and are excluded from any accept-all set.
 6. **Streaming** — tool cards keep duration; token buffers Hold → Compare → Flag (no eager discard of unverified tokens); streamed and buffered output remains expandable, not an opaque spinner.
@@ -81,11 +81,11 @@ The current three-surface workbench is the baseline. Keep its information archit
 | Transcript durability | Display and steer | [`session.md`](session.md) |
 | Snap, rewind, fork truth | Controls that call it | [`history.md`](history.md) |
 | Multi-step and evaluation semantics | Flow views | [`workflow.md`](workflow.md), [`experiment.md`](experiment.md) |
-| Event projection | Scrubber and cards | [`trace.md`](trace.md) |
+| Event projection | Scrubber and cards | [`traceability.md`](traceability.md) |
 
 ## Optional design inspiration (not a requirement)
 
-**OpenUI** is an optional external reference for constrained generated UI inside an existing surface, not a fourth workbench or a new kernel object. A generated component tree may choose from registered components; it is not trusted merely because it rendered. User actions still route through `human_interface` or [`model_actuation.md`](model_actuation.md), concrete content comes from recorded state, and effects retain [`authority.md`](authority.md), [`concurrency.md`](concurrency.md), and [`trace.md`](trace.md). Frontend/component-library inspiration never creates hidden side effects, silent apply, or a separate source of truth. See [`reference/capability_inventory.md`](reference/capability_inventory.md) for source-checked inspiration; adoption is not implied.
+**OpenUI** is an optional external reference for constrained generated UI inside an existing surface, not a fourth workbench or a new kernel object. A generated component tree may choose from registered components; it is not trusted merely because it rendered. User actions still route through `human_interface` or [`model_actuation.md`](model_actuation.md), concrete content comes from recorded state, and effects retain [`authority.md`](authority.md), [`concurrency.md`](concurrency.md), and [`traceability.md`](traceability.md). Frontend/component-library inspiration never creates hidden side effects, silent apply, or a separate source of truth. See [`reference/capability_inventory.md`](reference/capability_inventory.md) for source-checked inspiration; adoption is not implied.
 
 ## Basic units & syntax
 
