@@ -1,7 +1,7 @@
 # UI Design v3 Draft: VSCode + Cursor + n8n Inspiration
 
-**Version label:** `v3 draft` (not canonical; not pinned).  
-**Status:** draft inspiration; no pure-copy UI; no silent conflict resolution.  
+**Version label:** `v3 draft` (not canonical; not pinned).
+**Status:** draft inspiration; no pure-copy UI; no silent conflict resolution.
 **Goal:** capture a `VScode + Cursor + n8n` copying approach as inspiration while preserving ReAssay's pinned information architecture, pinned contracts, shared scrubber, no-pure-copy rule, rounded UI if feasible, no-games rule, and frozen `6 + 3`.
 
 This file is concise English. It does not copy VSCode/Cursor/n8n pixels, DOM, CSS, strings, icons, branding, command names, schema, or code verbatim. It does not edit `docs/engineering/ui_design_canonical.md`, `docs/engineering/ui_design.v1_pinned.md`, `docs/engineering/ui_design.v2_current.md`, `docs/engineering/ui_design.md`, `docs/engineering/frontend.md`, `docs/engineering/style.md`, `docs/trace.md`, `docs/FROZEN.lock`, or frozen `6 + 3`. On conflict, preserve explicit versions; frozen core wins; pinned contracts are not silently changed.

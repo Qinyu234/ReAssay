@@ -1,6 +1,6 @@
 # Agent progress & handoff ledger
 
-> **Purpose**: Survive compaction / subagent handoffs. Each agent’s unfinished work, progress, and notes stay here until closed.  
+> **Purpose**: Survive compaction / subagent handoffs. Each agent’s unfinished work, progress, and notes stay here until closed.
 > **Process pin (owner 2026-12-02)**: implementation order separates **TEST → CODE → MUT** so tests and production code are not co-authored in one pass. Mutation volume is intentionally high on the MUT pass (`mutate.ps1` longer wall-clock + more packages than the nightly floor).
 
 ---

@@ -102,7 +102,7 @@ Pi `KnownApi` includes `openai-completions`, `openai-responses`, `azure-openai-r
 | Gemini thought signatures | `part.thoughtSignature` preserved on content and tool calls | `google: { thought_signature }` |
 | `thinking_effort` per model | `THINKING_LEVELS = [minimal, low, medium, high, xhigh, max]`, `MODEL_THINKING_LEVELS = [off, …]`, `ThinkingLevelMap` (per-level provider string, `null` = hide level), `ThinkingBudgets`, plus `compat-schema.ts` `thinkingFormat` enum (`openai`/`openrouter`/`deepseek`/`together`/`baseten`/`zai`/`qwen`/`qwen-chat-template`/`chat-template`/`string-thinking`) | per-protocol `reasoning_effort`, `thinking.effort`, vendor `thinking.type`, Qwen `enable_thinking`, chat-template kwargs |
 
-Pi's `thinkingLevelMap` is the strongest single find for ReAssay: it is *exactly* the "per-model adapted `thinking_effort`, never one rigid global enum" requirement from `context.md` §3, already stress-tested across ~35 providers. Also relevant: `AssistantMessage` records both `thinkingLevel` (requested) and `providerThinkingLevel` (native value actually sent) — ReAssay's `context_events.model_spec_json` should carry the same pair, because "effort: high" means different wire bytes per endpoint.
+Pi's `thinkingLevelMap` is the strongest single find for ReAssay: it is *exactly* the "per-model adapted `thinking_effort`, never one rigid global enum" requirement from `session.md` §3, already stress-tested across ~35 providers. Also relevant: `AssistantMessage` records both `thinkingLevel` (requested) and `providerThinkingLevel` (native value actually sent) — ReAssay's `context_events.model_spec_json` should carry the same pair, because "effort: high" means different wire bytes per endpoint.
 
 ### 10.3 The two claimed ReAssay additions — one is narrower than the doc implies, one is real
 
@@ -116,7 +116,7 @@ What upstream does **not** do is ReAssay's actual distinction: upstream stores t
 
 The upstreams are TypeScript/ESM on `@anthropic-ai/sdk`, `openai@7.59.0`, `@google/genai@3.6.1` and runtime-`fetch`. ReAssay is Go with a strict no-shell-out, single-writer posture. Copying source is not a build; it is a rewrite with extra steps. Copy the **contract shapes** (`Content` union, level map, compat matrix) into Go structs, and keep the upstream as a *conformance fixture*: a small Node script that runs a fixed transcript through Pi and emits expected request JSON, diffed in CI against the Go adapter's output. That is the only anti-drift mechanism that survives an upstream refactor.
 
-**Verdict: WRAP** — pin Pi tag `v1.7.0` (`pi-ai 1.7.0`, MIT) and OpenCode tag `v2.4.3` (`@opencode/ai 2.4.3`, MIT); port `thinkingLevelMap` + the `(provider, api, model)` replay gate + the vendor compat matrix into Go; keep `opaque_origin_tag` **storage split** and `context_send_reservations` as the only two bespoke layers, and record both as intentional additions in `context.md`.
+**Verdict: WRAP** — pin Pi tag `v1.7.0` (`pi-ai 1.7.0`, MIT) and OpenCode tag `v2.4.3` (`@opencode/ai 2.4.3`, MIT); port `thinkingLevelMap` + the `(provider, api, model)` replay gate + the vendor compat matrix into Go; keep `opaque_origin_tag` **storage split** and `context_send_reservations` as the only two bespoke layers, and record both as intentional additions in `session.md`.
 
 ---
 
@@ -222,7 +222,7 @@ Memory-as-persistence is now a named, benchmarked attack class — not a hypothe
 
 ### 21.3 What this means for ReAssay's fully-automated `/compact`
 
-Two findings reframe the open design challenge in `context.md` §4:
+Two findings reframe the open design challenge in `session.md` §4:
 
 1. **The escalation risk is already closed by `authority`.** A memory-borne injection cannot widen a grant: every `fs_*`/`context.send`/`curl` call re-validates against `session_grants` + `exec_tickets` + taint at call time, and no read of a memory file can mint authority. So the honest residual risk is **"wrong but authorized actions"** — the agent does something it was permitted to do but should not have. That is a *behavioral* risk, not a sandbox escape, and the spec should say so instead of implying a containment problem. This is materially different from a hosted agent where memory can select which tools are offered at all.
 2. **Therefore the defense is provenance + auditability, not filtering.** Concretely, in the existing schema:
@@ -243,12 +243,12 @@ Two findings reframe the open design challenge in `context.md` §4:
 |---|---|---|---|
 | 6 | WRAP OTel SDK, bespoke `SpanProcessor` + schema | `go.opentelemetry.io/otel/sdk v1.47.0` (Apache-2.0) | `trace.md`, §1.5 DDL, `backend.md` build order #8 |
 | 6 | `gen_ai.*` keys as a pinned constant table | semconv `v1.41.0` (**last Go release containing `gen_ai`**); semconv-genai `v0.1.0` (reference only) | `trace.md` §2 attribute list — needs `gen_ai.conversation.compacted` added |
-| 10 | WRAP adapters; two bespoke layers confirmed | Pi tag `v1.7.0` (`pi-ai 1.7.0`); OpenCode tag `v2.4.3` (`@opencode/ai 2.4.3`) — both MIT, both tags verified | `context.md` §3, `schema_and_contracts.md` §4 |
+| 10 | WRAP adapters; two bespoke layers confirmed | Pi tag `v1.7.0` (`pi-ai 1.7.0`); OpenCode tag `v2.4.3` (`@opencode/ai 2.4.3`) — both MIT, both tags verified | `session.md` §3, `schema_and_contracts.md` §4 |
 | 14 | COPY query client, bespoke cursor | `@tanstack/react-query 5.108.4`; `eventsource-parser 4.1.3` (MIT) | `frontend.md` §5.2–5.3, §6.2 |
 | 17 | KEEP BESPOKE supervision | `golang.org/x/sys v0.50.0` (BSD-3); `go-landlock v0.11.2` (MIT) | `concurrency.md` §1, `authority.md` Windows honesty row |
-| 21 | KEEP BESPOKE compaction; reframe the threat | — | `context.md` §4 open challenge |
+| 21 | KEEP BESPOKE compaction; reframe the threat | — | `session.md` §4 open challenge |
 
 Two doc deltas this research implies are worth a follow-up (not made here, since this file is research only):
 
 - `trace.md` §2 should distinguish **ReAssay span name** (canonical, `fs_sed`) from **OTel export name** (`{gen_ai.operation.name} {gen_ai.request.model}`).
-- `context.md` §3 should state that the `opaque_origin_tag` gate's *policy* is upstream-equivalent while its *storage split* is ReAssay-specific, so item 10's "only additions" claim stays falsifiable.
+- `session.md` §3 should state that the `opaque_origin_tag` gate's *policy* is upstream-equivalent while its *storage split* is ReAssay-specific, so item 10's "only additions" claim stays falsifiable.

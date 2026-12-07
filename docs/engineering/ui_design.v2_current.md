@@ -14,5 +14,5 @@ Version label: **v2 user-directed current**. Canonical source: `docs/engineering
 ## Conflicts and precedence
 
 - v1 pinned tokens/styles vs v2 "do not copy existing app styles": preserve pinned IA + pinned tokens in v1 docs; rebuilt app uses fresh styling. No pinned token silently changed. v1 and v2 both preserved.
-- v1 anti-flash invariants vs instruction "no anti-flash requirement unless found in current repo; do not add flash/glare": anti-flash exists in current repo (v1); nothing added; no fake reference created. 
+- v1 anti-flash invariants vs instruction "no anti-flash requirement unless found in current repo; do not add flash/glare": anti-flash exists in current repo (v1); nothing added; no fake reference created.
 - v1 protected pre-existing modified docs vs v2 rebuild: protected files are not edited or overwritten; v2 recorded here.

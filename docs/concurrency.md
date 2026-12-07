@@ -2,7 +2,7 @@
 
 Cross-cutting ordering document. Not a tool schema.
 
-**Owns:** commit order, claims and expiring leases, conflict behavior, branch isolation, and idempotent, drained execution of irreversible effects.  
+**Owns:** commit order, claims and expiring leases, conflict behavior, branch isolation, and idempotent, drained execution of irreversible effects.
 **Does not own:** permission grants, snapshot content, trace rows, or tool-local failures.
 
 ## Definition

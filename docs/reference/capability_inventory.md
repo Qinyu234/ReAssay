@@ -19,7 +19,7 @@ These are design-fit judgments from the documents, not implementation results.
 The current core owners are six objects (filesystem, workspace, context,
 history, workflow, experiment), three cross-cutting documents (concurrency,
 trace, authority), and two interaction surfaces (human_interface,
-model_actuation); `6+3+2`, not a separate nine-owner or parallel kernel.
+model_actuation); `6+3+2`, not a separate extra-owner or parallel kernel.
 
 ## Why collect these capabilities
 

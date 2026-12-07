@@ -1,6 +1,6 @@
 # Backend — Build Direction, Constraints & Copy Sources
 
-> **Purpose**: This is the *only* document a backend implementer needs besides [`schema_and_contracts.md`](schema_and_contracts.md) (the law). It states **what to copy**, **what is forbidden**, and **what not to build yet**. It is intentionally a direction doc, not a design doc — all design decisions already live in the nine concept documents.
+> **Purpose**: This is the *only* document a backend implementer needs besides [`schema_and_contracts.md`](schema_and_contracts.md) (the law). It states **what to copy**, **what is forbidden**, and **what not to build yet**. It is intentionally a direction doc, not a design doc — all design decisions already live in `6+3+2`.
 
 ## 0. Sufficient Surface for Phase-0/1 (MVP with Basic Dev Functionality)
 

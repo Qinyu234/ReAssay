@@ -126,7 +126,7 @@ Both fine libraries, both irrelevant: PASETO v4 and JWT give **signed claims, no
 
 ### Fit against the actual DDL (the load-bearing part)
 
-```278:293:docs/engineering/schema_and_contracts.md
+```278:293:D:/ReAssay/docs/schema_and_contracts.md
 CREATE TABLE context_send_reservations (
   reservation_id   TEXT PRIMARY KEY,
   ...
