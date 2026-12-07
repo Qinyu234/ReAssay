@@ -18,7 +18,7 @@ The current spec closes the full basic-dev loop for the MVP. Build exactly this 
 
 **First implementation task** (the one true spec gap): enumerate the MVP's **`tools/list` manifest** — one JSON Schema per exposed tool (`fs_*`, `context.*`, `eh.*`, `workspace.*`, `session.*`). Derive each schema mechanically from [`schema_and_contracts.md`](schema_and_contracts.md) table columns; do not invent new parameters.
 
-## 1. Copy Sources (抄写方向)
+## 1. Copy Sources (copy direction)
 
 Copy these verbatim in spirit, adapting names to our canonical model:
 

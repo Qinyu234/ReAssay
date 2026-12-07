@@ -1,6 +1,6 @@
 # `human_interface`
 
-Human workbench — not model actuation ([`model_actuation.md`](model_actuation.md)).
+One of the `6+3+2` interaction surfaces. Human workbench — not model actuation ([`model_actuation.md`](model_actuation.md)). Human intent, inspection, approval, steering, recovery, app/root lifecycle, and review are separate from accepted model calls; both lower to the same six objects.
 
 ## Definition
 
@@ -39,17 +39,17 @@ The current three-surface workbench is the baseline. Keep its information archit
 
 | Surface | Human can |
 |---|---|
-| Read / IDE | Open roots/files; toggle source/rendered; edit and save at character, line, or file grain; inspect diff; set scrub scope global/file; close tabs |
+| Read / IDE | Open app; join app; open roots/files; leave or switch app/root; toggle source/rendered; edit and save at character, line, or file grain; inspect diff; set scrub scope global/file; close tabs |
 | Agent / Session | Send; steer; queue and take back; cancel in-flight; open fork, rewind, approvals, and compact; select provider/model/`thinking_effort` when exposed |
 | Flow | Start and inspect workflow runs; open experiment compare; request promotion (never a silent apply) |
-| Approvals | Approve or deny; reversible grants may be `once`, `session`, or an `always` scoped rule; irreversible operations require concrete arguments and typed confirmation |
+| Approvals | Approve or deny concrete operations; choose only grants offered by [`authority.md`](authority.md); reversible exec uses scoped `allow` / `ask` / `deny`; irreversible exec uses `open` / `authorized` / `once` / `session` / `all`; concrete arguments and any required confirmation must match |
 | Shared | Palette commands; follow head or scrub HLC; switch theme |
 
 ## Interaction logic
 
 1. **Projection only** — the UI shows server facts keyed by `(snap_id, hlc)` or `(context_id, seq)`. No private history math in the browser; an edit is sent to the backend, which computes state and snapshots immediately.
 2. **Concrete over prose** — approval cards show the rewritten argv, cwd, destination, effect class, reversibility, and what cannot be undone.
-3. **Permission boundaries** — read/write/exec rules and irreversible authorization follow [`authority.md`](authority.md); ordering follows [`concurrency.md`](concurrency.md); displayed facts follow [`trace.md`](trace.md). Reversible work may be granted once, per session, or by an explicit scoped rule; irreversible authorization is single-use and never batched.
+3. **Permission boundaries** — read/write/exec rules, grant matching, and irreversible authorization follow [`authority.md`](authority.md); ordering follows [`concurrency.md`](concurrency.md); displayed facts follow [`trace.md`](trace.md). A plan or turn approval is not blanket irreversible authorization; broader recurrence exists only in an explicitly chosen authority grant.
 4. **External edits are facts** — a human save or an external tool change on a live mount is observed as drift and attributed. The runtime never overwrites it silently, and the model's stale claim fails closed.
 5. **Review is acceptance, not authorization** — keep/undo reviews recorded reversible effects after the fact. Undo appends a restore. Irreversible effects are shown as already happened and are excluded from any accept-all set.
 6. **Streaming** — tool cards keep duration; token buffers Hold → Compare → Flag (no eager discard of unverified tokens).
@@ -70,6 +70,10 @@ The current three-surface workbench is the baseline. Keep its information archit
 | Snap, rewind, fork truth | Controls that call it | [`history.md`](history.md) |
 | Multi-step and evaluation semantics | Flow views | [`workflow.md`](workflow.md), [`experiment.md`](experiment.md) |
 | Event projection | Scrubber and cards | [`trace.md`](trace.md) |
+
+## Optional design inspiration (not a requirement)
+
+**OpenUI** is an optional external reference for constrained generated UI inside an existing surface, not a fourth workbench or a new kernel object. A generated component tree may choose from registered components; it is not trusted merely because it rendered. User actions still route through `human_interface` or [`model_actuation.md`](model_actuation.md), concrete content comes from recorded state, and effects retain [`authority.md`](authority.md), [`concurrency.md`](concurrency.md), and [`trace.md`](trace.md). Frontend/component-library inspiration never creates hidden side effects, silent apply, or a separate source of truth. See [`reference/capability_inventory.md`](reference/capability_inventory.md) for source-checked inspiration; adoption is not implied.
 
 ## Basic units & syntax
 

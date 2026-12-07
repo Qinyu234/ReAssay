@@ -28,7 +28,7 @@ Humans, model turns, tool calls, child sessions, and workflow steps overlap. Wit
 | Compensation | Off by default. Inverse and compensation primitives are explicit opt-in candidates. |
 | Isolation | Parallel attempts use branches and forks instead of sharing one mutable head. |
 | Irreversible execution | Idempotency key, deduplication, and a bounded `max_wait` drain before the effect fires; an uncertain outcome halts for a human. |
-| Resume | A resumed workflow re-reads the recorded head; an old in-memory head is not a valid claim. |
+| Continuation | A continued workflow re-reads the last recorded event; an old in-memory head is not a valid claim. |
 
 **Not compatible by design:** permanent cross-agent blocking locks; truncating history to resolve a conflict; pretending an external effect was compensated; a hidden supervisor that serializes without recording the claim; automatically retrying an irreversible call whose outcome is unknown.
 
@@ -58,7 +58,7 @@ Humans, model turns, tool calls, child sessions, and workflow steps overlap. Wit
 
 HLC ordering, fenced auto-expiring leases, typed read/write sets, scoped branch halt, process-death proof before slot reuse, human presence leases, and send reservations may be added from measured contention. They must preserve the core claim: conflict is explicit and fail-closed, and no database lock is held across a model send or a long tool run.
 
-These are implementation candidates, not current core syntax. See [`engineering/proposals/data_pipeline.md`](engineering/proposals/data_pipeline.md) for the plan status.
+These are implementation candidates, not current core syntax. See [`reference/capability_inventory.md`](reference/capability_inventory.md) for candidate status.
 
 ## Not owned
 

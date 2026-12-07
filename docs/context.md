@@ -2,11 +2,11 @@
 
 Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
 
-Survey evidence: [`engineering/research/context_product_survey.md`](engineering/research/context_product_survey.md). Upstream: [`engineering/reference/upstream/`](engineering/reference/upstream/).
+Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`reference/upstream/`](reference/upstream/).
 
 ## Definition
 
-`context` is the **instantaneous model-facing context window**: the exact token payload assembled for the next model call, plus the session pointer that selects the active stream. It is not durable history and not a memory store; everything that must survive lives in [`history.md`](history.md).
+`context` has three related but distinct parts: the **instantaneous model-facing context window** (exact token payload for the next model call), an **append-only context stream** (turns, tool calls/results, compaction, forks, and session transitions), and a **session pointer** (active stream, wait state, preset, authority-relevant state references). Only part of the stream fits in the window. `context` is not file/effect rollback and not long-term memory; durable reversible effects and snapshots live in [`history.md`](history.md), while facts that must outlive compaction are explicitly retained or referenced rather than assumed remembered.
 
 ## Necessity
 
@@ -18,7 +18,7 @@ Autoregressive models only see the token window they are given. The runtime ther
 |---|---|
 | Turn / transcript | Pi `AgentMessage` roles (user/assistant/toolResult); session JSONL entries |
 | Tool call events | Pi `toolCall` / tool results; OpenAI function-calling shapes (stored here, accepted via `model_actuation`) |
-| Process output | Long stdout/stderr spilled to a CAS blob and referenced; the window keeps a summary and a pointer (candidate) |
+| Process output | Long stdout/stderr spilled to a CAS blob and referenced; live streaming stays a client concern, and the window keeps a summary and a pointer (candidate) |
 | Send / stream | Pi `prompt` / stream deltas; provider completion APIs |
 | Compact | Pi `/compact` and auto-compaction (summary entry, keep recent); composed from the six instructions |
 | Session pointer | Pi SessionManager active leaf; resume/continue/fork/clone UX |
@@ -74,4 +74,4 @@ Preset switches, forks, and session resume follow the same pattern: compose `cre
 | `session.wait <session_id> <Ready\|WaitingTool\|WaitingHuman\|Stopped>` | Record a wait-state transition |
 | `runtime.spawn_child <parent_session_id> <preset_id> [--attenuate permission]` | Vertical tree; scope follows [`authority.md`](authority.md) |
 
-**Syntax:** sequencing is `(context_id, expected_seq)` — fail closed on conflict. `compact` runs only at a clean `Ready` boundary, with no open tool span or send. Opaque provider blocks replay only when the origin tag matches. A stopped parent cascades to children; resume needs an explicit human action. No inter-agent IPC mesh and no hidden memory store; discovery and handoff are candidates in [`engineering/proposals/data_pipeline.md`](engineering/proposals/data_pipeline.md).
+**Syntax:** sequencing is `(context_id, expected_seq)` — fail closed on conflict. `compact` runs only at a clean `Ready` boundary, with no open tool span or send. Opaque provider blocks replay only when the origin tag matches. A stopped parent cascades to children; resume needs an explicit human action. No inter-agent IPC mesh and no hidden memory store; discovery and handoff are candidates in [`reference/capability_inventory.md`](reference/capability_inventory.md).

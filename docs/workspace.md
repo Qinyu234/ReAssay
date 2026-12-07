@@ -2,7 +2,7 @@
 
 Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
 
-Survey evidence: [`engineering/research/workspace_product_survey.md`](engineering/research/workspace_product_survey.md), [`engineering/research/microsoft_agent_survey.md`](engineering/research/microsoft_agent_survey.md). Upstream: [`engineering/reference/upstream/`](engineering/reference/upstream/).
+Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`reference/upstream/`](reference/upstream/).
 
 ## Definition
 
@@ -18,7 +18,8 @@ Instruction families we aim to cover (via units/atoms or Preset lowering), not a
 
 | Family | Supported examples (upstream) |
 |---|---|
-| Open roots | VS Code folder / multi-root `.code-workspace` `folders[]`; Gemini `rootDirectory` + `includeDirectories`; Pi `cwd`; Cline `--workspace` |
+| Open app / join app | Open, create, join, leave, or switch an app/session; choose an app workspace; launch a tool app; only resulting root, mount, discovery, or toolchain changes belong to `workspace`, and app/session lifecycle belongs to `human_interface` |
+| Open roots | VS Code folder / multi-root `.code-workspace` `folders[]`; Gemini `rootDirectory` + `includeDirectories`; Pi `cwd`; Cline `--workspace`; attach/add root; close root |
 | Navigate / confine | Resolve paths under mounts; Gemini tools confined to workspace root; explorer tree / `pwd` |
 | Discover instructions | `AGENTS.md` (agents.md); `GEMINI.md` hierarchy; `CLAUDE.md` / Cursor rules — hierarchical, scoped |
 | Ignore / scope | `.gitignore` (git + ripgrep); `.geminiignore`; Kimi/Qwen default respect of ignore |
@@ -40,6 +41,10 @@ Instruction families we aim to cover (via units/atoms or Preset lowering), not a
 | **toolchain slot** | Leased place for compilers/tests/hardened `git` (`Boxfile` probe) |
 
 **Form:** arrangement atoms, not filesystem atoms. Usage: `<req>` / `[opt]`; closed flags.
+
+### Open app / join app vs. open roots
+
+**Virtual document connections are only part of `workspace`.** `bind_mount` / `unbind` connect host or app-provided documents and roots to mounts. **Open app**, **join app**, **open root**, **attach root**, **leave/switch app**, **close root**, and **launch tool app** are lifecycle or app-level operations, usually exposed by `human_interface`, not hidden inside `bind_mount`. They lower to `bind_mount`, `unbind`, discovery, or toolchain changes only when host roots, mounts, or slots actually change. App launch/join does not itself grant read, write, exec, ownership, or trust; mounting a document does not launch or join an app.
 
 ### Open roots
 

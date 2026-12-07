@@ -2,10 +2,10 @@
 
 > **Status**: **The visual and interaction craft port.** Functional RPC contracts live in [`api_contract.md`](api_contract.md); component state machines live in [`frontend.md`](frontend.md); **persona modeling, spatial layout, visual tokens, and feedback loops live here**.
 > **Core Craft Thesis**:
-> - **极简绝对正确 (Radical Minimalism)**: Every pixel of chrome that does not clarify **Where am I in time? What is the agent touching? Is this reversible?** is deleted.
+> - **Minimalism is absolutely correct (Radical Minimalism)**: Every pixel of chrome that does not clarify **Where am I in time? What is the agent touching? Is this reversible?** is deleted.
 > - **Wuselfaktor (Mini Metro / Mini Motorways)** + **Brilliant.org Lesson Loops**: Watching agents work on a growing network of snapshots must be effortlessly legible (**Wuselfaktor**), and every user intervention must provide immediate, concrete causal feedback (**Brilliant**)—never gamification (zero points, streaks, or clutter).
 > - **Priority Stack (Non-Negotiable)**:
->   $$\text{便捷 (Convenience)} > \text{易用 (Usability / 辨识度)} > \text{包容 (Inclusivity / Myopia-First)} > \text{美观 (Aesthetics)} + \text{兼容 (Habit Compatibility)}$$
+>   $$\text{Convenience (Convenience)} > \text{Usability (Usability / Recognizability)} > \text{Inclusivity (Inclusivity / Myopia-First)} > \text{Aesthetics (Aesthetics)} + \text{Compatibility (Habit Compatibility)}$$
 
 ---
 
@@ -13,12 +13,12 @@
 
 Instead of designing a generic "AI chat sidebar glued to an editor," ReAssay models **three distinct cognitive states** (personas) that the operator shifts through during real work:
 
-### Persona P1 — "The Lead Surgeon / Commander" (High-Leverage Vibe-Working / 老板与主刀架构师)
+### Persona P1 — "The Lead Surgeon / Commander" (High-Leverage Vibe-Working / boss and lead-surgeon architect)
 - **Cognitive State**: Directing 1–4 vertical agent tasks across a codebase; wants **zero cognitive friction** while things are going right, and **100% surgical precision** the instant an agent hits an approval gate or edits a critical file.
 - **Pain Points in Existing Tools**: Chat walls where 40 tool calls scroll past unreadable; low-contrast dark themes (Nord mud) that blur text at arm's length; approval popups that hide the real command behind "show details" or train habitual `Enter`-smashing until a destructive command wipes a branch.
 - **Design Response**:
   - **Narrow Player Control (Wuselfaktor)**: The human only touches **Mission (`Send`), Loadout (`Grants`), Interrupts (`Approvals`), and Time (`Scrubber / Rollback / Fork`)**.
-  - **Default Right Stage on Surface 2 is `Approvals`**, not raw telemetry logs—when the agent stops (`WaitingHuman`), the exact fix is already in view (便捷).
+  - **Default Right Stage on Surface 2 is `Approvals`**, not raw telemetry logs—when the agent stops (`WaitingHuman`), the exact fix is already in view (convenience).
 
 ### Persona P2 — "The Forensic Time-Traveler" (Root-Cause Debugger & Auditor)
 - **Cognitive State**: "Tests passed 15 minutes ago at `snap_04`, now the build is broken after `/compact` and two subagent runs. Where did reality diverge?"
@@ -65,7 +65,7 @@ Daily work never leaves **three primary surfaces**, all sharing the exact same 4
 1. **The Bottom Time Scrubber Is the Daily Time Habit**: Users do not switch to a separate "History Page" to check what changed 3 turns ago. Dragging the bottom scrubber immediately previews `eh.diff` and pins the cursor (`?at=<snap_id>`). The full 2D **Global Time Tree (`/tree`)** is a secondary deep-link opened only when inspecting multi-branch fork topologies.
 2. **Edit May Squeeze Read (Situational Flexibility)**: Surface 1 is reader-first, but when the human opens an inline edit or side-by-side comparison, it may squeeze the read pane—always re-anchoring by **`LogicalLineSpan` (`1..N`)**, never raw scroll pixels.
 3. **Habit-Compatible Verbs Only**: Every tool card, breadcrumb, and approval line uses **`Read` / `Edit` / `StringReplace` / `Write` / `Grep` / `Command`**. Internal lowering names (`fs_sed_r`, `fs_sed`, `fs_tee`) appear only in raw debug tooltips (`Tips`), never in primary chrome.
-4. **Activity Rail (48px)**: Uses custom **Wuselfaktor abstract map glyphs (`RailIcons`)**—thick clean strokes (`2px`), station nodes, diamond stops—monochrome via `currentColor` with a `3px` accent active edge. Sun/Moon (`日月`) theme toggle sits at the bottom of the rail above Settings (`⚙`) and Command Palette (`⌘K`).
+4. **Activity Rail (48px)**: Uses custom **Wuselfaktor abstract map glyphs (`RailIcons`)**—thick clean strokes (`2px`), station nodes, diamond stops—monochrome via `currentColor` with a `3px` accent active edge. Sun/Moon (`sun and moon`) theme toggle sits at the bottom of the rail above Settings (`⚙`) and Command Palette (`⌘K`).
 
 ---
 
@@ -83,7 +83,7 @@ Daily work never leaves **three primary surfaces**, all sharing the exact same 4
 |---|---|
 | **1. Hands Dirty / Concrete First** | Show the actual diff hunk or the exact rewritten command (`$ git push origin main`) upfront—never hide the concrete payload behind an abstract prose summary. |
 | **2. Immediate Causal Feedback** | Clicking a tool card's `@output_snap_id` badge highlights the exact tick on the bottom scrubber and previews the file diff in the right inspector within `< 50ms` (cached by immutable `snap_id`). |
-| **3. Point-of-Need Guidance (`Toast > Tips > Modal`)** | Empty states and halted banners (`Stopped: OCC Write Skew on src/main.go`) put the recovery button (`Resume` / `Fork from base_snap`) directly inside the banner—never sending the user to an external documentation archive ("档案馆"). |
+| **3. Point-of-Need Guidance (`Toast > Tips > Modal`)** | Empty states and halted banners (`Stopped: OCC Write Skew on src/main.go`) put the recovery button (`Resume` / `Fork from base_snap`) directly inside the banner—never sending the user to an external documentation archive ("archive"). |
 
 ---
 
@@ -149,7 +149,7 @@ When `/compact` runs (`session.compact`), it renders inline in the transcript as
 - **Live Progression Pill**: `Compacting epoch ctx_01 → ctx_02: [1. Summarize] → [2. Substrate Diff Header] → [3. Atomic Rollover]`
 - **Expandable Handoff Card**: Displays the **Kernel-Asserted Substrate Header** (pinned `head_snap_id`, changed file count from `eh.diff`, `tainted_private` badge) visually separated from the **Fenced Model Summary** (`<prior_context_summary>`). Clicking `View Prior Epoch (ctx_01)` pins the view above the divider without losing live follow below.
 
-### 5.3 Motion & Anti-Flash Invariants (闪光弹防护 — P1 Gate)
+### 5.3 Motion & Anti-Flash Invariants (anti-flash protection — P1 Gate)
 1. **Zero-Frame Boot Paint**: `app/index.html` contains synchronous `<head>` inline script + CSS setting `data-theme`, `color-scheme`, and `background: #F5F6F8` (or `#121212` in dark mode) before any bundle loads.
 2. **Causal Motion Only**: Panel toggle (`120ms ease-out`), approval dock slide (`150ms ease-out`), new fork lane (`200ms ease-out`), scrubber head advance (`250ms ease-in-out`), theme cross-fade (`200ms`). **Spring/bounce, shimmer skeletons, and >300ms animations are forbidden.**
 3. **Sandboxed Iframes & Editors**: `<iframe>` and CodeMirror containers declare static theme background CSS before mount so toggling `Source <-> Rendered` never flashes a white frame in dark mode.

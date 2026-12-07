@@ -324,7 +324,7 @@ CREATE UNIQUE INDEX uq_ctx_send_active
 
 -- Agent = process (docs/context.md §0): equipped session_id is the agent id for v1 (grant + config).
 -- parent_session_id = vertical agent process tree (halt/revoke cascade). Inter-process IPC / address-book mesh is excluded.
--- session_grants / max_depth / parent_grant_id implement vertical capability attenuation + lattice meet (只下不上, docs/authority.md §1).
+-- session_grants / max_depth / parent_grant_id implement vertical capability attenuation + lattice meet (only down, never up, docs/authority.md §1).
 ```sql
 -- Immutable grants (enforced append-only by trigger; always mint a new grant_id rather than mutating)
 CREATE TABLE session_grants (

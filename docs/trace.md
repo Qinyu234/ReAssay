@@ -2,7 +2,7 @@
 
 Cross-cutting observability document. Not a tool schema and not canonical storage.
 
-**Owns:** the OTel-shaped schema shared by `trace`, `history`, and `experiment`, plus the read-only projections used by the time scrubber and the human views.  
+**Owns:** the OTel schema and the span vocabulary shared with `experiment`, plus the read-only projections used by the time scrubber and the human views. `history` borrows the row shape for correlation; it does not take its semantics from here — its purpose is time travel, not telemetry.
 **Does not own:** context or effect history, permission decisions, rollback, or the UI information architecture.
 
 ## Definition
@@ -20,13 +20,13 @@ OTel already defines distributed correlation and the GenAI and evaluation conven
 | Schema | OTel spans, events, links, resources, and attributes; `history` and `experiment` reuse the same row shape. |
 | Correlation | `trace_id`, `span_id`, `parent_span_id`; a fork, retry, or child session is linked, not guessed. |
 | History view | `history` rows add snapshot anchors and tx order; `trace` projects them without owning them. |
-| Experiment view | Each cell is an OTel trace labeled with spec, assignment, and repetition; oracles emit evaluation events and metrics. |
+| Experiment view | A cell is one trace; a workflow transition is one span; oracles emit `gen_ai.evaluation.*` events. See **Span kinds** and **Experiment shape** below. |
 | Projection | Facts are keyed by `(context_id, seq)` or `(snap_id, hlc)` / `read_time`; the client holds no private history math. |
 | Time scrub | The bottom scrubber selects a projection point; restore remains a [`history.md`](history.md) action. |
 | Streaming | Notifications carry ids and HLC; payload-bearing stream deltas are the explicit exception. |
 | Export | A future adapter may export the same rows; export is not a dependency of local history. |
 
-**Not compatible by design:** trace as canonical replay store; mutating history through a trace row; inferred client-side state; sampling away the local record needed for reconstruct; treating a UI card as the source of truth; inventing non-OTel ids for experiment runs.
+**Not compatible by design:** trace as canonical replay store; mutating history through a trace row; inferred client-side state; sampling away the local record needed for reconstruct; treating a UI card as the source of truth; inventing non-OTel ids for experiment runs; flattening a transition into an attribute of its kick.
 
 ## Basic / minimum units & syntax
 
@@ -38,6 +38,41 @@ OTel already defines distributed correlation and the GenAI and evaluation conven
 | **span** | Start/end row with status, timing, attributes, and parent/child correlation. |
 | **event** | Point-in-time row attached to a span or trace. |
 | **projection** | Re-queryable read model keyed by canonical ids and a consistent time point. |
+
+### Span kinds
+
+| Kind | Span name | Parent | Carries |
+|---|---|---|---|
+| `run` | `experiment.cell` or `workflow.run` | — | spec hash, assignment, repetition, environment fingerprint |
+| `transition` | `workflow.transition` | `run` | `from`, `to`, `guard`, guard outcome |
+| `kick` | `agent.kick` | `transition` | step id, input references (`snap_id` / `ctx_seq`) |
+| `tool` | the tool name | `kick` | args reference, status, exit/signal, truncation |
+| `oracle` | `experiment.oracle` | `run` | oracle id, input references, score |
+
+A `transition` is a **span, not an attribute** of a `kick`. This is what lets an experiment answer *why* a cell failed: the failing `tool` sits under a `kick` under a `transition`, so the path is read, not inferred.
+
+### Experiment shape
+
+```
+trace   cell: spec_id, assignment, repetition
+├── span   transition  s0 → s1
+│     └── span   kick
+│           └── span   tool
+├── span   transition  s1 → s2
+│     └── span   kick
+│           └── span   tool
+└── event  oracle.result
+```
+
+Three rules:
+
+1. **A cell is one trace.** `trace_id` is minted at cell start; `spec_id`, `assignment`, and `repetition` are resource attributes, not separate id systems.
+2. **A transition is a span.** It is the unit an experiment compares — two cells with the same spec but different paths differ *at* transitions.
+3. **An oracle result is an event with `gen_ai.evaluation.*` attributes** — `name`, `score.value`, `score.label`, `explanation` — so a generic OTel backend charts it without a custom schema.
+
+### Compare
+
+`experiment.compare` aligns cells by **transition path**, not by message order. Cells are path-comparable only when `spec_id` and the environment fingerprint match; otherwise the difference belongs to the environment, not the agent.
 
 ### Current rules
 

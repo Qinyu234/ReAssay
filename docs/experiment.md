@@ -2,7 +2,7 @@
 
 Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
 
-Survey evidence: [`engineering/research/experiment_product_survey.md`](engineering/research/experiment_product_survey.md). Upstream: [`engineering/reference/upstream/`](engineering/reference/upstream/).
+Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`reference/upstream/`](reference/upstream/).
 
 ## Definition
 
@@ -33,7 +33,7 @@ Base models change quickly, agent changes are usually unproven, and model action
 | Unit | Role |
 |---|---|
 | **spec** | Content-addressed experiment: tasks, one variable cluster, `k`, policy |
-| **cell** | One `(assignment × repetition)` run of the agent configuration |
+| **cell** | One `(assignment × repetition)` run of the agent configuration; exactly one [`trace`](trace.md) |
 | **oracle** | Read-only grader with identity and recorded input references |
 
 **Form:** usage by family.
@@ -58,4 +58,4 @@ Base models change quickly, agent changes are usually unproven, and model action
 |---|---|
 | `experiment.promote <spec_id> <winner>` | Explicit write-back under [`authority.md`](authority.md); not a guarantee of the experiment |
 
-**Syntax:** mid-run edits mint a **new** spec hash. Run the **task**; never replay a recorded trajectory as fake proof. Failed cells stay visible. Oracles never write the graded lane. Randomness is preserved as trials. Cells are comparable only when the environment fingerprint is pinned at cell start; otherwise variance belongs to the environment, not the agent. An experiment accumulates reproducible data; promotion happens only by an explicit, authorized action, and is never assumed.
+**Syntax:** mid-run edits mint a **new** spec hash. Every cell is one trace whose spans follow [`trace.md`](trace.md) **Span kinds** — a transition is a span, an oracle result is an event — and comparison aligns on the transition path, not on message order. Run the **task**; never replay a recorded trajectory as fake proof. Failed cells stay visible. Oracles never write the graded lane. Randomness is preserved as trials. Cells are comparable only when the environment fingerprint is pinned at cell start; otherwise variance belongs to the environment, not the agent. An experiment accumulates reproducible data; promotion happens only by an explicit, authorized action, and is never assumed.

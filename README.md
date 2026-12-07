@@ -6,14 +6,14 @@ Dissatisfaction with **architecture that grows complex by default**, against the
 
 ## Requirements (live)
 
-1. Prefer the **smallest** substrate that still does the five-language work honestly.
+1. Prefer the **smallest** substrate that still does the five-language work honestly. Core shape is **`6+3+2`**: six objects, three cross-cutting documents, two interaction surfaces.
 2. Complexity that does not buy capability is rejected; expansion happens by composing few primitives, not by accumulating harness surface.
 3. Compatibility pipeline:
    - surveyed tool habits in [`docs/engineering/research/`](docs/engineering/research/)
    - candidate capabilities routed through [`docs/human_interface.md`](docs/human_interface.md) or [`docs/model_actuation.md`](docs/model_actuation.md)
    - the six kernel objects below (`filesystem`, `workspace`, `context`, `history`, `workflow`, `experiment`)
    - plan and candidate inventory: [`docs/engineering/proposals/data_pipeline.md`](docs/engineering/proposals/data_pipeline.md) — plan only
-4. Two entry surfaces stay separate:
+4. The two interaction surfaces stay separate:
    - [`docs/human_interface.md`](docs/human_interface.md) — human workbench
    - [`docs/model_actuation.md`](docs/model_actuation.md) — accepted model utterances that may actuate the runtime
 5. Six objects use **Definition → Necessity → Supported → Basic / minimum units & syntax**.
@@ -24,11 +24,11 @@ Dissatisfaction with **architecture that grows complex by default**, against the
 7. Implementation-heavy mechanics belong in engineering plans, not core law:
    - concurrency extensions: HLC, leases/fencing, OCC read/write sets, scoped branch halt;
    - rollback and `read_time`: owned by [`docs/history.md`](docs/history.md), with mechanics deferred;
-   - history storage: OTel-shaped events plus forward/backward snapshots; adaptive zstd is a proposal.
+   - history storage: append-only events + content-addressed snapshots + forward/backward ops; adaptive zstd is a proposal.
    See [`docs/engineering/proposals/data_pipeline.md`](docs/engineering/proposals/data_pipeline.md).
 8. The current three-surface workbench is the UI baseline. Copy supported capabilities from existing tools; do not invent a new UI language.
 9. Do not resurrect old Preferences / thesis / Owns keyword salad as live law.
-10. Upstream originals for mechanical checks: [`docs/engineering/reference/upstream/`](docs/engineering/reference/upstream/).
+10. Upstream originals for mechanical checks: [`docs/reference/upstream/`](docs/reference/upstream/).
 
 ## Entry
 

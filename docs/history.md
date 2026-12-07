@@ -2,22 +2,30 @@
 
 Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
 
-Survey evidence: [`engineering/research/execution_history_product_survey.md`](engineering/research/execution_history_product_survey.md). Upstream: [`engineering/reference/upstream/`](engineering/reference/upstream/).
+Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`reference/upstream/`](reference/upstream/).
 
 ## Definition
 
-`history` is the **append-only tape of committed effects**: OTel-shaped rows plus content-addressed snapshots, so that past states stay reconstructable, diffable, forkable, and rewindable. It is the canonical record of what happened and the only source of rollback truth. It records source state and committed effects; it does not claim to restore caches, installed environments, daemons, or ports.
+`history` is the **time-travel tape**: an append-only event log whose transactions carry forward operations and optional backward operations, plus content-addressed snapshots that make any past point cheap to reach. Its purpose is time travel — reconstruct, diff, fork, rewind — not observability. It is the canonical record of what happened and the only source of rollback truth. It records the bytes of files under the mounted roots that the snapshot policy includes, plus committed effects. State outside those roots — caches, installed environments, running daemons, listening ports, container layers — is not recorded and is not restored. A rewind therefore restores files, not a runnable environment.
 
 ## Necessity
 
-Observability records that something ran; it cannot restore a tree. One tape keeps "what happened" and "what can be restored" honest, so debugging, evaluation, and human recovery never depend on invented undo.
+Observability records that something ran; it cannot restore a tree. Time travel needs three things at once, and no single mechanism supplies all three:
+
+| Need | Mechanism | Why the others cannot do it |
+|---|---|---|
+| What happened, in order | **event** log | A snapshot knows the state, not the story |
+| Undo one step without replaying from the start | **backward** ops on a tx | Forward replay is O(n) and may re-trigger irreversible effects |
+| Reach any past point cheaply | **snapshot** | Event-only replay is O(n); snapshot-only loses the causal chain |
+
+`history` is therefore deliberately a hybrid: **events are the source of truth, snapshots are an accelerator, backward operations are an optimization that never replaces the log.** A rewind may re-point to a snapshot and skip replay, but the events it skipped stay recorded. One tape keeps "what happened" and "what can be restored" honest, so debugging, evaluation, and human recovery never depend on invented undo.
 
 ## Supported
 
 | Family | Supported examples (upstream) |
 |---|---|
 | Append-only effect log | Temporal workflow event history; git commit graph |
-| OTel-shaped rows | span start/end/event, correlation ids, HLC, status, attributes |
+| Row shape | OTel-compatible field names (`span_id`, HLC, status, attributes) so [`trace.md`](trace.md) can project without a second id system; the semantics here are time travel, not telemetry |
 | Content-addressed snapshots | Git trees/blobs; compression policy is a proposal |
 | Reconstruct / replay | Temporal worker replay; snapshot restore views |
 | Diff | path and snapshot diffs; changed-file lists |
@@ -34,7 +42,7 @@ Observability records that something ran; it cannot restore a tree. One tape kee
 
 | Unit | Role |
 |---|---|
-| **event** | OTel-shaped append-only row (`span_id`, HLC, name, status, attributes) |
+| **event** | Append-only row (`span_id`, HLC, name, status, attributes, actor) — the unit of "what happened" |
 | **snapshot** | Content-addressed tree root at an instant (`snap_id`); storage policy is a proposal |
 | **tx** | One committed batch on the log (`tx_seq` + HLC); forward and optional backward ops |
 | **branch** | Independent line of head pointers, including forks |
@@ -69,11 +77,10 @@ Observability records that something ran; it cannot restore a tree. One tape kee
 
 | Usage | Meaning |
 |---|---|
-| `history.rewind <target> [--scope files\|context\|both] [--compensate]` | Append a restore to a tx or HLC; snapshot restore by default |
-| `history.rewind <target> --scope files\|context\|both --compensate` | Emit explicit inverse operations; opt-in only |
+| `history.rewind <target> [--scope files\|context\|both] [--compensate]` | Append a restore to a tx or HLC; materialize target snapshot by default; explicit inverse/compensation only when requested |
 
-**Syntax:** the log is append-only — a rewind appends a restore and never truncates. The default rewind re-points the branch and materializes the target snapshot; compensation is explicit. Crossing an irreversible marker requires explicit human acknowledgment, and the runtime never fabricates external undo. Failed or rejected calls record an audit event without minting a snapshot. Every row carries actor/source so model, human, and tool effects stay attributable.
+**Syntax:** the log is append-only — a rewind appends a restore and never truncates. The three mechanisms do not compete: an event records, a snapshot accelerates, a backward op undoes one step. Dropping any one is a different design, not a simplification. The restore event is appended; branch heads advance to it; target snapshot contents are materialized; compensation is explicit. Crossing an irreversible marker requires explicit human acknowledgment, and the runtime never fabricates external undo. Failed or rejected calls record an audit event without minting a snapshot. Every row carries actor/source so model, human, and tool effects stay attributable.
 
-**Composition rule:** `read_time`, `query`, `diff`, `reconstruct`, and `replay` all compose from snapshot and log atoms. Only `commit_batch` and `rewind` are dedicated instructions, because a commit must be atomic across rows and a multi-scope rewind must check irreversible markers in one step.
+**Composition rule:** `read_time`, `query`, `diff`, `reconstruct`, and `replay` all compose from snapshot and log atoms. Dedicated instructions are `commit_batch`, `record_irreversible`, and `rewind`: a commit must be atomic across rows, irreversible markers must be recorded, and a multi-scope rewind must check irreversible markers in one step.
 
-Concurrency claims belong to [`concurrency.md`](concurrency.md). OTel-shaped correlation and read-only projections belong to [`trace.md`](trace.md). HLC, forward/backward snapshot storage, and zstd thresholds remain implementation details.
+Concurrency claims belong to [`concurrency.md`](concurrency.md). OTel-shaped correlation and read-only projections belong to [`trace.md`](trace.md). HLC, forward/backward op storage, and zstd thresholds remain implementation details.

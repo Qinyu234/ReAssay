@@ -2,32 +2,26 @@
 
 Cross-cutting permission document. Not a tool schema.
 
-**Owns:** host `root` sovereignty, read/write/exec permission, scope attenuation, ownership, standing grants, and irreversible authorization.  
-**Does not own:** concrete file atoms, concurrency ordering, trace storage, or UI chrome.
+**Owns:** host `root` sovereignty, read/write/exec permission, scope attenuation, ownership, grants, and irreversible authorization.
+**Does not own:** concrete file atoms, concurrency ordering, trace storage, UI chrome, or workflow scheduling.
 
 ## Definition
 
-`authority` is the **permission model**: which principal may read which scope, which writer owns which nodes, which execution may run without prompting, and which operation needs a concrete human authorization.
-
-## Necessity
-
-A model can propose actions, but it must not own the right to perform them. Without one explicit authority model, read scopes leak through child sessions, write ownership becomes last-writer-wins, and irreversible execution is approved by prose instead of concrete arguments.
+`authority` is the **permission model**: which principal may read which scope, which writer owns which nodes, which execution runs under which grant, and which concrete operation needs human authorization. A model can propose actions; it cannot create or widen its own permission. Every principal derives from `root`, the host human, and only attenuates: `child = parent ∩ request`; parent revocation cascades; no grant exceeds what the grantor holds; no read, write, prose approval, plan, turn, workflow guard, model-emitted flag, classifier, instruction file, or ignore file implies permission.
 
 ## Supported
 
-| Family | Current rule |
+| Family | Rule |
 |---|---|
-| Root | The host human is `root`: the sovereign principal and the only source of authority. |
-| Read | A hard scope (secrets, private trees); monotonic non-increasing down sessions, forks, compacts, and child spawns. |
-| Write | Ownership-based; ownership can be distributed, transferred, and destroyed; a grant never exceeds what the grantor holds. |
-| Exec | Separate from read and write. Reversible execution may run inside current scopes under a grant; irreversible execution needs concrete authorization. |
-| Grant lifetime | Reversible grants may be `once`, `session`, or `always` (a scoped standing rule); all are revocable. |
-| Child scope | Child = parent ∩ request. Never widens; parent revocation cascades. |
-| Irreversible authorization | Rewritten concrete argv plus typed confirmation, bound to that argv; single-use, never a standing grant, never batchable. |
-| External edits | Human, IDE, and tool writes are observed, attributed, and never silently overwritten by a model claim. |
-| History | Authority changes never erase recorded events or rewrite snapshots. |
-
-**Not compatible by design:** prose-only approval; an `always` rule that covers irreversible effects; a model-emitted approval flag or classifier acting as the authorization signal; ignore or instruction files as ACLs; child scopes wider than parent; ownership inferred from read access.
+| **Read** | Default workspace scope is readable. Confidential scopes (secrets, private trees) are whitelist-only and deny-by-default. Scope is monotonic non-increasing across sessions, forks, compacts, and child spawns. Within readable scope, `workspace` / `context` shape attention by progressive disclosure, not extra ACLs. |
+| **Write** | Ownership-based. An unowned or idle node may be taken; a node in active use cannot be taken. Ownership can be distributed, transferred, and destroyed; revocation applies before later commits. Exec is not implied by read or write. Human, IDE, tool, and external writes are observed, attributed, and never silently overwritten by model claims. |
+| **Reversible exec** | Requires a grant. Default-granted under edit-like permission structure: scoped `allow`, `ask`, `deny`; matching how write/edit is authorized. `ask` requires the applicable concrete confirmation; `deny` refuses; scope still limits. |
+| **Irreversible exec** | Requires a stricter explicit grant. Modes: `open`, `authorized`, `once`, `session`, `all`. They are **not synonyms**. Scope is still required and revocable; no mode widens scope, ownership, or future execution. Concrete operation, rewritten arguments, destination, effect class, reversibility, scope, and what cannot be undone are shown; typed confirmation is required where the selected mode requires it. |
+| **Grant matching** | `open`: fully open inside scope; no per-operation restriction. `authorized`: concrete, per-operation authorization; rewritten args must match. `once`: exactly one concrete matching execution; consumed. `session`: matching permission in declared scope until session end or revocation. `all`: matching permission in declared scope until revocation. `session` / `all` do not mean outside scope; `open` does not mean outside scope; `authorized` does not mean prose approval. |
+| **Concrete per-operation authorization** | Rewritten concrete argv / arguments plus any required typed confirmation, bound to that operation; concrete argv where applicable; invalid if rewritten arguments change. Per-operation `once` is consumed by exactly one execution; any per-operation authorization object is not reusable after mismatch, consumption, expiry, or revocation. Broader modes do not create per-operation checks not attached to them, but they never bypass checks their mode requires. |
+| **Grant re-check** | Re-check `authority` on every workflow transition, session fork or rewind, child spawn, and effect commit. Old approvals do not travel. Approval of a plan, workflow `human` guard, or turn is not batch authorization for irreversible steps inside it; `all`, `session`, `open`, or `authorized` must be an explicit matching grant, not inferred. |
+| **Exec envelope** | An exec grant covers the process tree it starts, including build, test, install, generator scripts, and network egress; a toolchain slot declares trust and egress class. Irreversible external push / purge / public egress from private data cannot be treated as reversible `history` rollback. |
+| **History** | Authority changes never erase recorded events or rewrite snapshots. Failed or rejected calls remain auditable. No compensation is assumed for irreversible effects. |
 
 ## Basic / minimum units & syntax
 
@@ -36,28 +30,16 @@ A model can propose actions, but it must not own the right to perform them. With
 | Unit | Role |
 |---|---|
 | **principal** | `root`, a session, or a child session making the request. |
-| **scope** | Read roots, path predicates, mount bounds, or secret references. |
-| **capability** | `read`, `write`, or `exec`. |
-| **grant** | Attenuated permission with a lifetime; may be standing and revocable. |
-| **authorization** | Single-use human decision bound to one concrete irreversible operation. |
+| **scope** | Read roots, path predicates, mount bounds, secret references, destinations, operation matching. |
+| **capability** | `read`, `write`, `exec`. |
+| **grant** | Attenuated permission with matching, scope, lifetime/recurrence, conditions; revocable. Reversible modes are `allow` / `ask` / `deny`. Irreversible modes are `open` / `authorized` / `once` / `session` / `all`. |
+| **authorization** | Concrete human decision bound to one concrete irreversible operation; per-operation authorization object, when used, is invalid on argument mismatch and consumed as its mode requires. `authorization` unit name does not rename an `authorized` grant. |
 
-### Current rules
-
-1. `root` is the source. Every other principal derives from it and may only attenuate.
-2. Read scope is explicit and default-deny, and it is a hard boundary for secrets and private trees. Inside an authorized scope, attention is shaped by progressive disclosure in [`workspace.md`](workspace.md) and [`context.md`](context.md), not by extra ACLs.
-3. Write defaults to no ownership. Ownership can be distributed, transferred, and destroyed; revocation applies before later commits.
-4. Exec is not implied by read or write. Reversible execution may run under a `once`, `session`, or `always` grant; irreversible execution fails closed until authorized. An exec grant covers the process tree it starts, including build, test, install, and generator scripts and their network egress; a toolchain slot declares its trust and egress class.
-5. An irreversible authorization is invalid if the rewritten arguments change, and it is consumed by exactly one execution.
-6. A grant is scoped and revocable. It never widens scope, ownership, or future execution, and an `always` rule never covers an irreversible class.
-7. Approval of a plan, workflow gate, or turn is not a batch authorization for the irreversible steps inside it.
-8. Authority is re-checked on workflow resume, step, session fork or rewind, and effect commit; old approvals do not travel.
-9. Authority decisions never erase recorded history.
+**Not compatible by design:** prose-only approval; `authorized` inferred from plan/prose; model-emitted approval flag; classifier as authorization; `once` / `session` / `all` / `open` treated as synonyms; `always` legacy name; `session` or `all` widening scope; child scope wider than parent; ownership inferred from read access; silent external overwrite; fake irreversible undo.
 
 ## Extension boundary
 
-Future ACLs, remote or object roots, shared editing, taint and quarantine, endpoint grants, sandbox levels, secret references, expiring tickets, and human presence leases may extend authority. Survey-driven approval habits — which classes default to `session` or `always`, and how the choice is presented — are tracked in [`engineering/proposals/data_pipeline.md`](engineering/proposals/data_pipeline.md) until adopted.
-
-Implementation mechanics such as HLC order, leases, resource tables, and OTel rows belong to [`concurrency.md`](concurrency.md), [`trace.md`](trace.md), or engineering specs. Keeping the permission statement here prevents an implementation detail from becoming a second constitution.
+Future ACLs, remote or object roots, shared editing, taint and quarantine, endpoint grants, sandbox levels, secret references, expiring tickets, and human presence leases may extend authority. Survey-driven approval habits — which classes default to `open`, `authorized`, `once`, `session`, or `all`, and how the choice is presented — are tracked in [`reference/capability_inventory.md`](reference/capability_inventory.md) until adopted. Implementation mechanics such as HLC order, leases, resource tables, and OTel rows belong to `concurrency`, `trace`, or engineering specs, not this permission statement.
 
 ## Not owned
 
@@ -66,3 +48,4 @@ Implementation mechanics such as HLC order, leases, resource tables, and OTel ro
 - Concurrency ordering and conflict resolution: [`concurrency.md`](concurrency.md)
 - OTel-shaped projection: [`trace.md`](trace.md)
 - UI places and approval chrome: [`human_interface.md`](human_interface.md)
+- Workflow scheduling and recorded transitions: [`workflow.md`](workflow.md)

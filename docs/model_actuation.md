@@ -1,20 +1,20 @@
 # `model_actuation`
 
-Tool / function calling: **accepted model utterances that may actuate the runtime**. Free prose does not run.
+One of the `6+3+2` interaction surfaces. [`human_interface.md`](human_interface.md) covers human intent, review, steering, recovery, and app/root lifecycle; this document covers **accepted model utterances that may actuate the runtime**. Free prose does not run.
 
 ## Definition
 
-A closed call language of JSON `{ "name", "arguments" }` that may actuate the runtime. Every accepted call has one class:
+A closed call language of JSON `{ "name", "arguments" }`. Every accepted call has one class:
 
 - **read** — inspect bytes or metadata within the current read scope;
 - **write** — mutate nodes the caller owns;
 - **exec** — run a toolchain or command under the execution rule.
 
-Permission and authorization are owned by [`authority.md`](authority.md). Exact tool names, schemas, aliases, and tool-local failure mapping belong to the adapter that owns the tool.
+Permission and authorization are owned by [`authority.md`](authority.md). Exact tool names, schemas, aliases, and tool-local failure mapping belong to the adapter that owns the tool; they are not kernel state.
 
 ## Necessity
 
-A model can act only through a finite accept set. Surface imitation belongs in the adapter; every accepted call must lower to a minimum unit in the six objects or be refused. It must not grow a parallel kernel.
+A model can act only through a finite accept set. Surface imitation belongs in the adapter; every accepted call must lower to a minimum unit in the six objects or be refused. It must not grow a parallel kernel or a hidden side channel.
 
 **Composition before new atoms.** A capability is lowered by composing existing atoms, even across objects, whenever the composition is honest. A dedicated instruction is justified only when the capability needs single-instruction atomicity — for example an atomic multi-row commit, an idempotent send, or a multi-scope rewind that must check irreversible markers in one step.
 
@@ -28,7 +28,7 @@ A model can act only through a finite accept set. Surface imitation belongs in t
 | `Command <simple>` | **exec** | allowlisted filesystem atoms or `boxfile.run_probe` |
 | `history.query` / `history.diff` / `history.reconstruct` | **read** | `history` read projections |
 | `history.rewind` / `history.fork` | **exec** (recorded) | [`history.md`](history.md); rewind follows authorization |
-| `workflow` inspect / advance | **exec** (recorded) | [`workflow.md`](workflow.md); agent-centric patterns |
+| `workflow` inspect / advance | **exec** (recorded) | [`workflow.md`](workflow.md); durable recorded transition table over steps |
 | `experiment` run / compare | **exec** (recorded) | [`experiment.md`](experiment.md); candidate |
 | `spawn_child` | **exec** (delegation) | [`context.md`](context.md) plus [`authority.md`](authority.md); candidate |
 | External push / purge / public egress from private data | **exec — irreversible** | [`authority.md`](authority.md) |

@@ -14,11 +14,11 @@ Every `Supported` row in a core object document should be explainable through th
 
 ### Stage 0 — Evidence
 
-- Start from [`../research/`](../research/) and [`../reference/upstream/`](../reference/upstream/).
+- Start from [`../research/`](../research/) and [`../../reference/upstream/`](../../reference/upstream/).
 - Whole-harness / SDK evidence is tracked in [`../research/harness_research_inventory.md`](../research/harness_research_inventory.md).
 - Record the source path, capture date, confidence, and the observable contract.
 - Keep conflicts visible. A vendor name is not evidence that a behavior is portable.
-- The older inventories under [`../reference/`](../reference/) still use a nine-owner vocabulary. Treat them as evidence, not as the target architecture.
+- The older inventories under [`../../reference/`](../../reference/) still use a nine-owner vocabulary. Treat them as evidence, not as the target architecture.
 
 ### Stage 1 — Candidate extraction
 
@@ -88,7 +88,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | FS-08 | Exec bit change | filesystem survey §candidate ISA | A: approval card | M: `chmod` | `filesystem`: `chmod --exec` | candidate |
 | FS-09 | Media / notebook read | Claude `ReadMediaFile`, Qwen `notebook_edit` | H: source/view if supported | Gap | no core text ISA yet | gap |
 | FS-10 | Irreversible egress through a command | filesystem survey §hard conflicts | A: modal + typed confirmation | M: `Command` classified irreversible | [`authority.md`](../../authority.md) | routed |
-| FS-11 | Normalize path separators and line endings at the host boundary | five-language survey | Auto | Auto | `filesystem` path unit; diffs record the normalization policy | candidate |
+| FS-11 | Normalize path separators and line endings at the host boundary | five-language survey; repo `.gitattributes` already forces LF for tracked text | Auto | Auto | `filesystem` path unit; gitattributes covers tracked text at Git boundaries only, so the runtime still declares its byte policy | candidate |
 | FS-12 | Declare one byte and host profile: EOL, BOM, case folding, Unicode normalization, reserved names, path limits, exec bit, symlink policy | five-language survey | H: profile view | Auto: applied at the host boundary | `filesystem` platform profile; keep raw bytes in the CAS and expose the policy | candidate |
 
 ### Workspace candidates
@@ -230,7 +230,7 @@ Curated from the five-language survey; the raw report is evidence, not law. Only
 |---|---|---|
 | Build, test, and install run as external processes and write outside the worktree (`target/`, `node_modules/`, `vendor/`, `~/.cargo`, `~/.m2`, `~/.gradle`, site-packages, container layers) | A worktree rewind does not restore caches or installed environments; `history` must say so instead of implying full restoration | `history`, `human_interface` |
 | Format-on-save and watchers rewrite files right after an agent write | External drift, claim invalidation, possible watcher loops; no lock may be held across saves | `workspace`, `concurrency`, `filesystem` |
-| Monorepos expose several roots and several toolchains at once | Root set plus per-root toolchain slots; never one global toolchain | `workspace` |
+| Monorepos expose several roots and several toolchains at once | A monorepo is one repository holding several packages or services, each with its own build root and toolchain; use a root set plus per-root toolchain slots, never one global toolchain | `workspace` |
 | Generated trees, vendored deps, and caches are large and often ignored | Default discovery excludes them; snapshots are size-capped; lockfiles are the reproducibility anchor | `filesystem`, `history`, `experiment` |
 | Package-manager lifecycle scripts (`postinstall`, `prepare`, `build.rs`, annotation processors) execute code | They are `exec`, sometimes network egress; classify them, never treat install as a pure file write | `authority`, `model_actuation` |
 | Remote and container execution die independently of the session | Claims expire with the process; toolchain slots are leased, not owned | `workspace`, `concurrency` |

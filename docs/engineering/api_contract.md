@@ -119,6 +119,9 @@ eh.reconstruct({ snap_id: string; path?: string }) -> {
   file?: { content_base64: string; truncated: boolean };
 }
 
+eh.replay({ scope: { kind: "path" | "snapshot" | "workspace"; ref: string };
+            t_a: SnapRef; t_b: SnapRef; mode: "state_scrub" }) -> ReplayResult
+
 eh.fork({ snap_id: string; target_mount_path: string; principal_token?: string }) -> {
   branch_id: string; copy_mount_id: string; new_snap_id: string; hlc: Hlc;
 } // Writes Run-Plane workspace_copy_mounts only

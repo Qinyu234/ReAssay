@@ -48,7 +48,7 @@
 ### E — Game-craft UI (plan `d1544d9f`)
 
 - **Done**: docs + tokens + CSS sweep + browser acceptance + habit-compat pin.
-- **Unfinished**: none for that plan; optional further contrast if owner still sees “灰”.
+- **Unfinished**: none for that plan; optional further contrast if owner still sees “gray”.
 
 ### F — Zhihu extract subagent
 
