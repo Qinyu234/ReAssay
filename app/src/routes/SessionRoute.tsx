@@ -586,7 +586,10 @@ export function SessionRoute() {
                   <EventCard key={event.seq} event={event} spans={spans} />
                 ))}
                 {notes.map((note) => (
-                  <div className="card role-system_summary system-note" key={note.id}>
+                  <div
+                    className="card transcript-row role-system_summary system-note"
+                    key={note.id}
+                  >
                     <div className="card-head">
                       <span className="badge">system note</span>
                       <span className="muted mono small">local preview</span>
@@ -602,7 +605,7 @@ export function SessionRoute() {
                   </div>
                 ))}
                 {streaming ? (
-                  <div className="card role-assistant streaming-card">
+                  <div className="card transcript-row role-assistant streaming-card">
                     <span className="badge">assistant</span>
                     <p className="streaming-text">{streaming}</p>
                     <span className="caret" aria-hidden="true" />
@@ -859,7 +862,7 @@ export function SessionRoute() {
 
 function EventCard({ event, spans }: { event: ContextEvent; spans: SpanRow[] }) {
   return (
-    <div className={`card role-${event.role}`}>
+    <div className={`card transcript-row role-${event.role}`}>
       <div className="card-head">
         <span className="badge">{event.role}</span>
         <span className="muted mono small">

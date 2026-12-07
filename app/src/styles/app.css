@@ -1060,26 +1060,59 @@ body {
 }
 
 .transcript-body {
+  --lane-offset: clamp(24px, 8%, 120px);
+  --lane-offset-sm: clamp(12px, 4%, 56px);
+  --lane-tool-max: min(640px, 80%);
   display: flex;
   flex-direction: column;
   gap: 2px;
+  width: 100%;
+  max-width: 1100px;
+  margin-inline: auto;
 }
 
-.transcript-body > .card {
-  max-width: 92%;
+.transcript-body > .transcript-row {
+  flex: 0 0 auto;
 }
 
-.transcript-body > .card.role-user {
-  align-self: flex-end;
-}
-
-.transcript-body > .card.role-assistant {
+.transcript-body > .transcript-row.role-assistant {
   align-self: flex-start;
+  margin-left: var(--lane-offset);
+  margin-right: 0;
+  max-width: calc(100% - var(--lane-offset));
 }
 
-.transcript-body > .card.role-tool,
-.transcript-body > .card.tool {
+.transcript-body > .transcript-row.role-user {
+  align-self: flex-end;
+  margin-left: 0;
+  margin-right: var(--lane-offset);
+  max-width: calc(100% - var(--lane-offset));
+}
+
+.transcript-body > .transcript-row.role-tool,
+.transcript-body > .transcript-row.tool {
   align-self: center;
+  width: calc(100% - 2 * var(--lane-offset-sm));
+  max-width: var(--lane-tool-max);
+}
+
+.transcript-body > .transcript-row.role-system_summary {
+  align-self: stretch;
+  max-width: 100%;
+}
+
+.transcript-body--trace > .transcript-row.role-assistant {
+  align-self: flex-end;
+  margin-left: 0;
+  margin-right: var(--lane-offset);
+  max-width: calc(100% - var(--lane-offset));
+}
+
+.transcript-body--trace > .transcript-row.role-user {
+  align-self: flex-start;
+  margin-left: var(--lane-offset);
+  margin-right: 0;
+  max-width: calc(100% - var(--lane-offset));
 }
 
 .composer-hint {
