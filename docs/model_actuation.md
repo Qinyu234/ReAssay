@@ -4,19 +4,15 @@ One of the `6+3+2` interaction surfaces. [`human_interface.md`](human_interface.
 
 ## Definition
 
-A closed call language of JSON `{ "name", "arguments" }`. Every accepted call has one class:
-
-- **read** — inspect bytes or metadata within the current read scope;
-- **write** — mutate nodes the caller owns;
-- **exec** — run a toolchain or command under the execution rule.
+A closed call language of JSON `{ "name", "arguments" }`. Every accepted call has one class: **read** (inspect bytes or metadata within the current read scope), **write** (mutate nodes the caller owns), or **exec** (run a toolchain or command under the execution rule).
 
 Permission and authorization are owned by [`authority.md`](authority.md). Exact tool names, schemas, aliases, and tool-local failure mapping belong to the adapter that owns the tool; they are not kernel state.
 
 ## Necessity
 
-A model can act only through a finite accept set. Surface imitation belongs in the adapter; every accepted call must lower to a minimum unit in the six objects or be refused. It must not grow a parallel kernel or a hidden side channel.
+A model can act only through a finite accept set. Surface imitation belongs in the adapter; every accepted call must lower to a minimum unit in the six objects or be refused, with no parallel kernel or hidden side channel.
 
-Call → result/failure records preserve concrete arguments (including rewritten arguments), source/provenance, constraints, authority checks, outputs, errors, model/preset where recorded, and correlation; [`human_interface.md`](human_interface.md) renders them expandable. Full visibility adds no hidden calls, side channels, or claims about private model reasoning.
+Call -> result or failure records preserve concrete arguments (including rewritten ones), provenance, constraints, authority checks, outputs, errors, model/preset where recorded, and correlation, rendered expandably by [`human_interface.md`](human_interface.md); full visibility adds no hidden calls, side channels, or claims about private model reasoning.
 
 **Composition before new atoms.** A capability is lowered by composing existing atoms, even across objects, whenever the composition is honest. A dedicated instruction is justified only when the capability needs single-instruction atomicity — for example an atomic multi-row commit, an idempotent send, or a multi-scope rewind that must check irreversible markers in one step.
 
@@ -45,15 +41,11 @@ Surface names may mimic vendors. Aliases live in the adapter or preset, never in
 
 ### Read
 
-| Usage (habit) | Meaning |
-|---|---|
-| `Read <path> [window]` | bounded content read |
-| `Glob [dir] [pattern] [depth]` | bounded path match |
-| `Grep <pattern> [path] [flags]` | content search |
+`Read <path> [window]` bounded content read; `Glob [dir] [pattern] [depth]` bounded path match; `Grep <pattern> [path] [flags]` content search.
 
 ### Write (reversible when recorded)
 
-Edit is read-before-edit: it must be based on a read of the same base, and a base changed by anyone else fails closed with a stale anchor. The exact-string uniqueness rule is the edit contract, not an adapter preference. A multi-file patch may be one adapter call; it lowers to several writes and exactly one `history.commit_batch`, because the batch is the atomic unit.
+Edit is read-before-edit: it must be based on a read of the same base, and a base changed by anyone else fails closed with a stale anchor. Exact-string uniqueness is the edit contract, not an adapter preference. A multi-file patch may be one adapter call; it lowers to several writes and exactly one `history.commit_batch`, because the batch is the atomic unit.
 
 | Usage | Meaning |
 |---|---|
@@ -63,19 +55,10 @@ Edit is read-before-edit: it must be based on a read of the same base, and a bas
 
 ### Exec
 
-| Usage | Rule |
-|---|---|
-| `Command <simple>` | closed declarative command; no pipes, redirects, variables, subshells, or control flow |
-| irreversible command | concrete approval plus authorization before execution |
+`Command <simple>` is a closed declarative command: no pipes, redirects, variables, subshells, or control flow. An irreversible command needs concrete approval plus authorization before execution.
 
 ### Tool failures
 
-Failures are **tool-local**, not a global error constitution. The adapter documents what its callers need to know, for example:
-
-- read: missing path, path outside mount, stale snapshot;
-- edit: stale or ambiguous anchor, including a base changed by a human or external tool;
-- write: missing ownership, outside mount, node-kind mismatch;
-- command: non-allowlisted shape or missing irreversible authorization;
-- history: unavailable snapshot, irreversible marker before the rewind target.
+Failures are **tool-local**, not a global error constitution. The adapter documents what its callers need to know: read — missing path, path outside mount, stale snapshot; write — missing ownership, outside mount, node-kind mismatch; edit — stale or ambiguous anchor, including a base changed by a human or external tool; command — non-allowlisted shape or missing irreversible authorization; history — unavailable snapshot, irreversible marker before the rewind target.
 
 **Syntax:** one call object. The adapter owns its schema and aliases; the kernel owns permission checks and lowering. Concurrency ordering is owned by [`concurrency.md`](concurrency.md); trace projection by [`traceability.md`](traceability.md).
