@@ -1,12 +1,30 @@
 # Reference Sources
 
-This directory curates primary-source comparisons of model-visible tools initialized by vendor harnesses, Linux Bash/utility surfaces, SQL time-travel patterns, and Pi API references. Scope is tool name, description, argument schema, and call/result contract—not general product features. *(Raw upstream HTML/manual captures are intentionally omitted from this repository to keep it lean; official upstream links are maintained below.)*
+This directory curates primary-source comparisons of model-visible tools initialized by vendor harnesses, Linux Bash/utility surfaces, SQL time-travel patterns, and Pi API references. Scope is tool name, description, argument schema, and call/result contract—not general product features.
 
-ReAssay uses `context` for model-message history and `execution_history` (the generalized `Tape` substrate) for compiled instruction history and snapshot reconstruction. Vendor references retain vendor terms such as “session”; those terms are evidence about the product, not ReAssay concept names. Multiword ReAssay identifiers use `snake_case`.
+**Raw upstream captures** (for mechanical `sha256` verification) live under [`upstream/`](upstream/) with [`upstream/INDEX.json`](upstream/INDEX.json). Summaries here must cite those files when claiming vendor/system facts; re-fetch only when intentionally refreshing evidence.
+
+ReAssay uses `context` for model-message history and `history` (the generalized `Tape` substrate) for compiled instruction history and snapshot reconstruction. Vendor references retain vendor terms such as “session”; those terms are evidence about the product, not ReAssay concept names. Multiword ReAssay identifiers use `snake_case`.
 
 Start with [`model_visible_tools.md`](model_visible_tools.md) for the comparison across seven vendors and [`agent_tool_inventory.md`](agent_tool_inventory.md) for the investigation notes.
 
-For a deduplicated catalog of model-facing and human-facing capabilities, Bash surface, `experiment`/`trace` functions, product-specific differences, and fit to the nine concept APIs, see [`capability_inventory.md`](capability_inventory.md) and [`instruction_catalog.md`](instruction_catalog.md).
+For a deduplicated catalog of model-facing and human-facing capabilities, Bash surface, `experiment`/`trace` functions, product-specific differences, and fit to the `6+3+2` core, see [`capability_inventory.md`](capability_inventory.md) and [`instruction_catalog.md`](instruction_catalog.md).
+
+## Relation to the 6+3+2
+
+The `6+3+2` core documents under `docs/` cite this reference layer and each other only. This layer and the deeper engineering notes may link back up to those concept documents.
+
+## Survey index
+
+The product surveys behind the concept documents live under `../engineering/research/` and are indexed here so the concept documents do not link into engineering directly.
+
+- [`../engineering/research/filesystem_product_survey.md`](../engineering/research/filesystem_product_survey.md)
+- [`../engineering/research/workspace_product_survey.md`](../engineering/research/workspace_product_survey.md)
+- [`../engineering/research/context_product_survey.md`](../engineering/research/context_product_survey.md)
+- [`../engineering/research/execution_history_product_survey.md`](../engineering/research/execution_history_product_survey.md)
+- [`../engineering/research/workflow_product_survey.md`](../engineering/research/workflow_product_survey.md)
+- [`../engineering/research/experiment_product_survey.md`](../engineering/research/experiment_product_survey.md)
+- [`../engineering/research/microsoft_agent_survey.md`](../engineering/research/microsoft_agent_survey.md)
 
 ## Pi API references
 

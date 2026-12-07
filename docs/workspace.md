@@ -1,48 +1,81 @@
-# `workspace` (Page 1)
+# `workspace`
 
-- **Owns**: Lightweight multi-project mount view over `Filesystem` trees (`meta_workspace_roots`), `.gitignore` & project-instruction discovery, default developer tools & local execution environment (`Boxfile` / open Docker evaluation), and Page 1 reader-first Web UI.
-- **Links**: [`filesystem.md`](filesystem.md) · [`execution_history.md`](execution_history.md) · [`authority.md`](authority.md) · [`concurrency.md`](concurrency.md) · [`schema_and_contracts.md`](schema_and_contracts.md).
+Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
 
----
+Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`reference/upstream/`](reference/upstream/).
 
-## 1. Lightweight Multi-Project Mount View & Discovery
+## Definition
 
-`Workspace` pulls chosen host [`filesystem`](filesystem.md) trees into one clean hierarchy—standard model-facing layout:
-```text
-workspace/
-  project_name/
-    fs_1/ ...
-    fs_2/ ...
-  project_2/
-    fs_1/ ...
-    fs_2/ ...
-```
+`workspace` is an **OS-level virtual work place / namespace**, not merely a set of host-filesystem mounts. It arranges real `filesystem` roots, app-provided documents, software/application domains, mounts, root sets, discovery scopes, and toolchain slots. Real OS bytes remain [`filesystem.md`](filesystem.md); permission remains [`authority.md`](authority.md).
 
-| Design Choice | Rule | Tradeoff / Open |
-|---|---|---|
-| **IDE-Style Two-Tree Model (OS Directory Tree vs. Workspace Directory Tree)** | There are only two trees: the **OS directory tree** (`host_path`) and the **Workspace directory tree** (`mount_path` view)—modeled directly after how an IDE opens folders/workspaces. A workspace can be opened multiple times, and `fs_1`, `fs_2`, etc. **may point to the same, different, or nested OS directories**; each `mount_path` mapping in `meta_workspace_roots` is unique. **Safety invariants**: `host_path` is canonicalized via OS realpath (case-folded on Windows/macOS); no `is_private = 0` root may equal, contain, or be contained by any `is_private = 1` root; and conflict/authority checks resolve via OS path. | Matches familiar IDE multi-folder ergonomics (no artificial "open once" restriction) while closing Two-Room taint and prefix aliasing bypasses. |
-| **Live Sync by Default; External Edits Isolated & Diffed on Restart *(Tentative)*** | Mounts default to **`live`** (CAS/SQLite commits first, then atomically materializes to the OS directory tree advancing `last_synced_snap_id`). **External host edits are treated as isolated during active runs; on startup/restart, ReAssay runs a lightweight snapshot comparison** against the OS directory tree to detect and reconcile drift. Forking into an isolated **`copy`** (`eh.fork`) writes to Run-Plane `workspace_copy_mounts` (never mutating Admin `meta_workspace_roots`) and requires an **explicit manual choice**. | *Tentative*: Avoids per-turn host polling overhead while keeping restarts drift-aware; revisit if real UX reveals hazards. |
-| **`.gitignore` != Permission** | Automatically honors `.gitignore` for default discovery/snapshot scope (and records consulted `.gitignore` paths in `ReadSet`). | Discovery convenience only—never grants or revokes access ([`authority.md`](authority.md)). |
-| **Project Instructions & Git Boundary** | Hierarchically reads `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `GEMINI.md` preserving source path/scope. Git remains explicit (`import_from_git`, `export_to_git`). | Interoperates with existing repos without format translation or importing private user memory; non-Git fallback scope remains open. |
-| **Canonical Path Guard** | Forward-slash relative paths under `mount_path` (checked on both workspace and OS paths); rejects `..`, absolute paths, case-insensitive `.git/`, `.env`, `.reassay/`, trailing dots/spaces (`.env.`, `.git `), NTFS 8.3 short-name matches, symlinks/junctions, NTFS streams (`:`), Windows reserved names, and case-colliding siblings on case-insensitive hosts. | Prevents root escape, `.git`/`.env` bypasses on Windows, and NTFS case-collision snapshot corruption. |
+## Necessity
 
----
+A human needs a stable, inspectable place to organize work. Reuse, sandboxing, remote execution, and intrusive software integration are easier to model as virtual arrangements over real or app-provided sources than as requirements on one real filesystem. Future adapters/shims can expose ComputerUse, Blender, Unity, and other human/application software inside existing `workspace`, `model_actuation`, `human_interface`, `history`, `trace`, `authority`, `concurrency`, and `workflow` boundaries.
 
-## 2. Default Developer Tools, Execution Environment (`Boxfile` / Open Docker) & `curl`
+**Extension boundary:** adapters/shims translate existing system APIs, documents, app state, and actions; they need not make underlying semantics identical. Compatibility does not imply hidden side channels, new kernel objects, silent apply, fake undo, permission bypass, or semantic equivalence. Domain-specific state and checks stay in adapters; effects retain recorded correlation, authority, concurrency, reversibility/irreversible markers, and honest gaps.
 
-| Component | Design | Tradeoff / Open |
-|---|---|---|
-| **Default Workspace Tools (Also Usable via Bash)** | **`git`** (always invoked with `-c core.fsmonitor=false -c core.pager=cat -c diff.external= -c core.hooksPath=/dev/null -c protocol.ext.allow=never` and `GIT_CONFIG_NOSYSTEM=1` to prevent `.git/config` RCE) plus everyday real-project development toolchains (`cargo`, `go`, `node`/`tsc`, `python`/`pytest`, `javac`, formatters/linters). | Covers daily software engineering natively without malicious-repo git config RCE; **`docker`-class tools and browser integration remain uncertain/open**. |
-| **Execution Environment (Local vs. Dockerized)** | Local baseline: **Linux** `bubblewrap` (`bwrap`) + `OverlayFS` (`--unshare-net`); **Windows** **Job Objects** (`KILL_ON_JOB_CLOSE` + RAM cap) + sanitized env. **Open / Knowledge Gap**: whether the workspace execution environment should be **Dockerized** remains an open question to evaluate. | *Tradeoff*: Local Windows Job Objects avoid WSL2/AppContainer RAM overhead (guaranteeing process cleanup & snapshot reversibility, **NOT** an OS network/FS sandbox—tainted Windows `Boxfile` runs therefore require `WaitingHuman` or explicit trust opt-in); Docker would add stronger isolation at higher setup/resource cost. |
-| **Per-Slot Staging & Partitioned Caches** | Each worker slot leases an exclusive staging dir (`staging/slot_<k>`) with caches (`CARGO_TARGET_DIR`, `UV_CACHE_DIR`, `GOMODCACHE`, `PNPM_STORE_DIR`) **strictly partitioned by `(taint_tier, wp_id)`** (never shared writable across taint tiers or concurrent slots). A slot is **never re-leased** until the prior Job Object / `bwrap` process group is confirmed dead. Restored/changed files bump `mtime = max(now, prev_mtime + 1s)`. Diff walks use strict **`lstat`**. | Prevents cross-room cache poisoning (`*-property` leak), concurrent probe races, zombie-writer corruption, stale-binary false `PASS` after revert, and symlink exfil. |
-| **Three `Boxfile` Exemption Classes (`meta_workspaces.boxfile_toml`)** | **Admin `meta_workspaces.boxfile_toml` is the sole runtime policy** (repo `reassay.box.toml` is guarded read-only and requires `WaitingHuman` diff approval to import). 1. `exec_offline`: local compilers/tests/linters (always requires explicit `exempt_exec` opt-in—even `boxfile.run_probe` runs arbitrary repo code like `build.rs`/`conftest.py` and is never covered by default `RO` FS grants; long probes detach to `WaitingTool`).<br>2. `pkg_registry`: local `GET`/`HEAD`-only proxy (`--ignore-scripts`), blocked when `tainted_private` without `WaitingHuman` approval.<br>3. `git`: hardened read-only locally; `fetch`/`push`/`export` require `WaitingHuman`. | Blocks self-privilege escalation via editing repo `reassay.box.toml` and keeps arbitrary test/build code out of default `RO` mode. |
-| **Quarantined `curl`** | Excluded from default `Preset` (`net_domains = ∅`); writes only to `QuarantineInbox` (`workspace_kind = 'quarantine'`); proxy pins validated IP in `DialContext` (anti-DNS-rebinding), enforces ports `80`/`443`, blocks IPv4/IPv6 non-global + IPv4-mapped IPv6 (`::ffff:127.0.0.0/104`) + NAT64 + cloud metadata CIDRs, blocks cross-host/port/scheme-downgrade redirects, `<= 2 MiB`, script strip, secret redaction. | Keeps raw web fetches isolated from private repos; reading `QuarantineInbox` inside `RW`/`exempt_exec` sessions requires explicit opt-in or `WaitingHuman` (honest prompt-injection boundary). |
+## Supported
 
----
+Instruction families we aim to cover (via units/atoms or Preset lowering), not a promise to mount every vendor surface:
 
-## 3. Page 1 UI: Lightweight Reader-First Web SPA
+| Family | Supported examples (upstream) |
+|---|---|
+| Open app / join app | Open, create, join, leave, or switch an app/session; choose an app workspace; launch a tool app; only resulting root, mount, discovery, or toolchain changes belong to `workspace`, and app/session lifecycle belongs to `human_interface` |
+| Open roots | VS Code folder / multi-root `.code-workspace` `folders[]`; Gemini `rootDirectory` + `includeDirectories`; Pi `cwd`; Cline `--workspace`; attach/add root; close root |
+| Navigate / confine | Resolve paths under mounts; Gemini tools confined to workspace root; explorer tree / `pwd` |
+| Discover instructions | `AGENTS.md` (agents.md); `GEMINI.md` hierarchy; `CLAUDE.md` / Cursor rules — hierarchical, scoped |
+| Ignore / scope | `.gitignore` (git + ripgrep); `.geminiignore`; Kimi/Qwen default respect of ignore |
+| Trust UX (analogue only) | VS Code Workspace Trust; Copilot CLI path allows / local sandbox RW·RO·Denied |
+| Run local tools | VS Code tasks/debug; Magentic Coder Docker exec; harness shell — we keep allowlisted `Boxfile` probes |
+| Fetch inbound | Size-capped quarantine inbox (`curl`-class) |
 
-- **Human-Owned UI Discipline**: Visual layout, spacing, and polish across Pages 1–3 are **human-owned** (never delegated to downstream coding models); models only wire typed state/RPC plumbing beneath locked MIT primitives.
-- **Visual Scheme**: Pure Web SPA (avoiding >1 GB Electron bloat and Codex-style synthetic path flickering), currently using **Nord Dark / Light** as one concrete theme (not the only valid choice), tabular monospace metadata, terminal drawer collapsed by default.
-- **Reader-First Bridge**: Logical lines (`1..N` on `\n`) over RPC; client-side `LogicalLineSpan <-> VisualDOMBlock` (`data-ll-start`/`data-ll-end` on rendered blocks; CodeMirror line as logical) powers smooth `Source <-> Rendered` toggling and keeps place when Edit squeezes the read pane — **re-anchor by logical line, never raw scroll pixels**. Rendered views may show non-source representations. Model-visible edits are Read/Edit/StringReplace; internal lowering may use `fs_*`. UI stack: CodeMirror 6 + `@pierre/trees` + `@pierre/diffs` + `execution_history` scrubber (`eh.diff` / `eh.fork` / `eh.rollback_to`).
-- **Locked MIT Stack (Pages 1–3)**: `dockview` (shell), `@pierre/trees` (tree), `codemirror` 6 (reader/editor), `@pierre/diffs` (diffs), `@tanstack/react-virtual` (lists), `@xyflow/react` + `d3-dag` + `@tanstack/react-table` (Page 3), `cmdk` + `@radix-ui/primitives` + `@vscode/codicons`.
+**Not compatible by design:** becoming a second filesystem (bytes stay under [`filesystem.md`](filesystem.md)); becoming the permission model (permission lives in [`authority.md`](authority.md)); ignore files as ACLs; auto-trusting in-repo tasks/settings as permissions; overlapping private vs non-private `host_path` trees; scripting a sandbox language as the mount API.
+
+## Basic / minimum units & syntax
+
+**Units:** **mount** → **root set** → **discovery scope** → **toolchain slot**.
+
+| Unit | Role |
+|---|---|
+| **mount** | `mount_path` ↔ `host_path` (`live` or `copy`) |
+| **root set** | Active mounts for the working period |
+| **discovery scope** | Default walk/search + instruction-file discovery (e.g. `.gitignore`, `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) |
+| **toolchain slot** | Leased place for compilers/tests/hardened `git` (`Boxfile` probe) |
+
+**Form:** arrangement atoms, not filesystem atoms. Usage: `<req>` / `[opt]`; closed flags.
+
+### Open app / join app vs. open roots
+
+**Virtual document connections are only part of `workspace`.** `bind_mount` / `unbind` connect host or app-provided documents and roots to mounts. **Open app**, **join app**, **open root**, **attach root**, **leave/switch app**, **close root**, and **launch tool app** are lifecycle or app-level operations, usually exposed by `human_interface`, not hidden inside `bind_mount`. They lower to `bind_mount`, `unbind`, discovery, or toolchain changes only when host roots, mounts, or slots actually change. App launch/join does not itself grant read, write, exec, ownership, or trust; mounting a document does not launch or join an app.
+
+### Open roots
+
+| Usage | Meaning |
+|---|---|
+| `list_roots [wp_id]` | List admin + copy mounts |
+| `bind_mount <mount_path> <host_path> [--mode live\|copy]` | Declare mount; default `--mode live` |
+| `unbind <mount_path>` | Drop mount from root set |
+
+### Navigate / confine
+
+| Usage | Meaning |
+|---|---|
+| `resolve <path>` | Confine path under mounts; reject outside them |
+
+### Discover / ignore
+
+| Usage | Meaning |
+|---|---|
+| `discover_instructions [-n <name>...]` | Hierarchical `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` (defaults if `-n` omitted) |
+| `apply_ignore [--include-ignored]` | Default walk/search scope from `.gitignore` (+ siblings); scope ≠ permission |
+
+Discovery and ignore shape **attention** inside an authorized read scope; they never grant or deny read access. [`authority.md`](authority.md) owns the hard boundary.
+
+### Run tools / fetch
+
+| Usage | Meaning |
+|---|---|
+| `boxfile.run_probe <argv...> [--cwd path] [--timeout-ms N]` | Allowlisted probe under [`authority.md`](authority.md); runs as a process tree with group kill, exit and signal capture, and output spill; irreversible effects need concrete approval |
+| `quarantine_fetch <url> [--max-bytes N]` | Size-capped, stripped inbound into quarantine mount |
+
+**Syntax:** mounts are declared data, not a scripting language. Toolchain invocations are allowlisted probes. Private and non-private `host_path` trees must not overlap (equal, contain, or be contained). Instruction discovery records provenance; it does not grant execution permission. On a `live` mount a human or external tool may write at any time; such drift is observed and attributed by [`history.md`](history.md) and [`concurrency.md`](concurrency.md), never silently merged.

@@ -1,72 +1,79 @@
-# `context` (Projection & Page 2 `Session`)
+# `context`
 
-- **Owns**: First-class **Context Engineering projection**—a model-facing view constructed for inference (ordered input/output projection, 6 core ops, immutable `Preset` & vendor edit adapters, plain-doc Skills, multi-provider adapter layer inspired by **Pi / OpenCode**, fully automated local-file `/compact` target) plus Page 2 `Session` (`mental_flow`) and simple wait states.
-- **Core Boundary (`context` = Projection; `execution_history` = All Traceability)**: **`context` is fundamentally a projection** for feeding models and displaying sessions. **ALL traceability, historical reconstruction, rollback, fork, and replay capabilities belong strictly to [`execution_history.md`](execution_history.md) (`eh.*`)**, never owned by `context` itself.
-- **Links**: [`execution_history.md`](execution_history.md) · [`filesystem.md`](filesystem.md) · [`authority.md`](authority.md) · [`concurrency.md`](concurrency.md) · [`schema_and_contracts.md`](schema_and_contracts.md) · [`agent_comm.md`](agent_comm.md).
+Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
 
----
+Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`reference/upstream/`](reference/upstream/).
 
-## 0. Stack: context → session → agent
+## Definition
 
-Owner pin (2026-12-02). Build bottom-up; do not conflate the three layers.
+`context` is the **model context**, with three related but distinct parts: the **instantaneous model-facing context window** (exact token payload for the next model call), an **append-only context stream** (turns, tool calls/results, compaction, forks, and session transitions), and a **session pointer** (active stream, wait state, preset, authority-relevant state references). Only part of the stream fits in the window. If `context` is used narrowly, it means model-visible messages; in this kernel messages/tool events are part of `context`, while instructions, tool definitions, attachments/references, injected material, model/preset selection, and exact supplied payload complete the model input. `context` is not file/effect rollback and not long-term memory; durable reversible effects and snapshots live in [`history.md`](history.md), while facts that must outlive compaction are explicitly retained or referenced rather than assumed remembered.
 
-| Layer | Meaning |
+## Necessity
+
+Autoregressive models only see the token window they are given. The runtime therefore needs one explicit place to assemble that window, append turns and tool results, and compact or branch it without pretending the model remembers anything outside it.
+
+**Full inspection:** `human_interface` can expand what was supplied, injected, accepted, rewritten, returned, rejected, omitted, compacted, summarized, truncated, unavailable, or redacted. Context + preset + canonical effect records preserve recorded references needed for inspection; display-only abbreviation must not claim completeness, alter model-visible content, or invent hidden reasoning. Gaps state what is hidden + why + source + recoverability, and redactions reveal kind/reason/scope, not secret content.
+
+## Supported
+
+| Family | Supported examples (upstream) |
 |---|---|
-| **Context** | Accumulating projection stream (`context_id` + seq). Grows via `append` / `send`. |
-| **Reuse** | If you **do not want a separate store**, **sync the pointers** that point at that context—observers share one stream by aligned pointers, not by copy. Reuse ≠ clone. |
-| **Session** | **The storage of context.** Creating/using a session is choosing to **persist/hold** a context as a work unit (`mental_flow`, wait states, `active_turn_id`, `sessions.active_context_id`). |
-| **Agent** | A **process** (OS-process mental model): session storage plus **权限/授权**, **配置** (`model_spec`, `task_contract_json`, open knobs), and **通讯录**. See [`agent_comm.md`](agent_comm.md). Human plane (admin) sits **outside** this tree. |
+| Turn / transcript | Pi `AgentMessage` roles (user/assistant/toolResult); session JSONL entries |
+| Tool call events | Pi `toolCall` / tool results; OpenAI function-calling shapes (stored here, accepted via `model_actuation`) |
+| Process output | Long stdout/stderr spilled to a CAS blob and referenced; live streaming stays a client concern, and the window keeps a summary and a pointer (candidate) |
+| Send / stream | Pi `prompt` / stream deltas; provider completion APIs |
+| Compact | Pi `/compact` and auto-compaction (summary entry, keep recent); composed from the six instructions |
+| Session pointer | Pi SessionManager active leaf; resume/continue/fork/clone UX |
+| Preset / model | System prompt, tool definitions, thinking level; edit lowering adapters |
+| Steer | Pi `steer` / `followUp` while a run is live |
+| Observability grouping | Langfuse "session" — reference only; not our durable write pointer |
+| Delegate | Child session / subagent (vertical tree) |
 
-**Live append**: at most one live writer (lease / binder) per `context_id`—fail closed; pointer reuse does not imply dual writers.
+**Not compatible by design:** context as a rollback or diff store; a hidden long-term memory inside `context`; an inter-agent chat mesh or hidden IPC; silent auto-retry of interrupted sends; treating ignore or instruction files as this object (discovery belongs to `workspace`).
 
-**Authority**: full PDP algebra is **not** locked here. Delegation is only required to be **monotonically non-increasing** (只下不上 ∈ the named monotonic / lattice-attenuation family). Concrete model pick is a survey-first task in [`authority.md`](authority.md).
+## Basic / minimum units & syntax
 
----
+**Units:** **context** → **session** → **preset** → **reservation**.
 
-## 1. Six Core `context` Operations
+| Unit | Role |
+|---|---|
+| **context** | Append-only event sequence (`context_id`, `seq`) |
+| **session** | Durable pointer: active context, wait state, turn; chains epochs across compacts |
+| **preset** | Immutable system prompt, tool definitions, and edit lowering |
+| **reservation** | Claim on `(context_id, seq)` before a network `send` |
 
-| Op | Signature | Semantics & Tradeoff |
-|---|---|---|
-| `create` | `(preset_id, parent_ctx?, prefix_seq?, inherited_taint) -> ctx_id` | Starts immutable-preset stream at `seq = 0`; monotonically inherits `tainted_private`. |
-| `append` | `(ctx_id, expected_seq, canonical_blocks, opaque?, snap_refs) -> seq` | Appends user/tool/summary turn under fenced single-writer lease (`lease_epoch` + TTL); rejects writes while any `IN_FLIGHT` `context_send_reservations` row exists on `ctx_id`. |
-| `send` | `(ctx_id, expected_seq, model_spec, dedup_key?) -> receipt` | Reserves `(ctx_id, expected_seq)` via `context_send_reservations` (`reservation_id` PK + partial unique index on `IN_FLIGHT`/`COMMITTED` so `FAILED` retries never brick the stream; startup recovery moves orphaned `IN_FLIGHT` rows to `UNKNOWN_INTERRUPTED` + `WaitingHuman`), checks `allowed_endpoints` (`enabled = 1`) + `data_tier`, projects `1..BoundarySeq`, dispatches via OS-keychain Secret broker, appends reply. *Open: **`send` needs automatic deduplication** (exact dedup key/window design deferred for careful design later).* |
-| `archive` | `(ctx_id)` | Permanently seals stream (`ErrArchived`) and releases lease. |
-| `read` | `(ctx_id, after_seq, limit) -> []Record` | Pure ordered read for UI, `/compact`, and prefix fork. |
-| `grep` | `(ctx_id, re2_pattern, limit) -> []Match` | Linear-time RE2 search over canonical payloads. |
+**Instructions (the complete set): `create`, `append`, `read`, `grep`, `send`, `archive`.** There is no seventh instruction. Session state changes (active context pointer, wait state, preset id) are recorded state transitions, not context instructions.
 
-- **Why Separate from `execution_history`**: Context Engineering needs rich operations (slicing, compaction, projection, cross-provider switching) independent of low-level filesystem logs. No separate `model_client` top-level concept.
-- **Exact Sent Identity**: Records `preset_id`, initialized `tool_defs[]`, discovered project instruction paths/scopes, `model_spec`, and pinned `(input_snap_id, output_snap_id)`.
+| Usage | Meaning |
+|---|---|
+| `context.create <preset_id> [--parent <ctx> --prefix-seq N]` | New stream; optional compact or fork lineage |
+| `context.append <ctx> <expected_seq> <role> <blocks...> [--ref path#range...] [--snap-ref id...]` | Append events; fail closed on sequence |
+| `context.read <ctx> [--from N] [--to N] [--cursor c] [--limit N]` | Page events |
+| `context.grep <ctx> <pattern>` | RE2 search over events |
+| `context.send <ctx> <expected_seq> <model_spec> <idempotency_key>` | Reserve, then egress |
+| `context.archive <ctx>` | Seal the stream |
 
----
+### Composed processes
 
-## 2. `Preset` Tool Registration, Edit Adapters & Plain-Doc Skills
+`compact` is a process, not an instruction. The standard recipe:
 
-$$\text{Preset} = \langle \text{preset\_id},\; \text{system\_prompt},\; \text{tool\_defs}[],\; \text{edit\_lowering\_adapter} \rangle$$
+1. `append` a compact request, with any human instructions, on the old context;
+2. `send`, then wait for the reply;
+3. `append` the reply on the old context;
+4. `archive` the old context;
+5. `create` the new context (`--parent`, `--prefix-seq`, preset);
+6. `append` the preset preamble and the current authority and execution state;
+7. `append` the compacted summary;
+8. continue `append` on the new context.
 
-| Design Choice | Rule | Tradeoff / Rationale |
-|---|---|---|
-| **Vendor Edit Tools Live in `Preset`** | `tool_defs[]` uses MCP-compatible JSON schemas; `edit_lowering_adapter` (`verbatim_replace`, `apply_patch_v1`, `str_replace_editor`, `kimi_stale_guarded`, etc.) rejects ambiguous/stale anchors (`ErrEditAnchorMismatch`, zero fuzzy guessing) and rewrites deterministically to `fs_sed` / `fs_tee`. | 7-vendor research ([`engineering/reference/model_visible_tools.md`](engineering/reference/model_visible_tools.md)) shows no universal edit contract; keeping adapters in `Preset` lets models use native idioms while keeping `filesystem` Bash-native. |
-| **Plain-Doc Skills** | Skills & instructions are visible Markdown files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `skills/*.md`) read via normal `fs_ls`/`fs_cat` or `Preset` refs. | *Tradeoff*: Zero plugin runtime or hook lifecycle complexity (no `dsh`/Cordis/`pi` extensions). |
+Preset switches, forks, and session resume follow the same pattern: compose `create`, `append`, and `archive`. Do not add a dedicated instruction when a composition is enough.
 
----
+**Session state (recorded, not context instructions):** the session records the active context id, the wait state, and the preset id. These are state transitions of the session, not a seventh instruction:
 
-## 3. Multi-Model Wire Adaptation (Borrow from Pi / OpenCode)
+| Usage | Meaning |
+|---|---|
+| `session.bind_preset <session_id> <preset_id>` | Point the session at an immutable preset |
+| `session.wait <session_id> <Ready\|WaitingTool\|WaitingHuman\|Stopped>` | Record a wait-state transition |
+| `runtime.spawn_child <parent_session_id> <preset_id> [--attenuate permission]` | Vertical tree; scope follows [`authority.md`](authority.md) |
 
-- **Not Only Autoregressive Models — Reuse Proven Adapters**: Beyond standard autoregressive text LLMs, many model families and reasoning/multimodal interfaces exist. Rather than reinventing provider wire adapters from scratch, **study and directly adapt the model/provider adapter layer from Pi (`packages/ai`) and OpenCode**.
-- **Per-Model `thinking_effort` Adaptation**: Reasoning/thinking controls differ sharply across models and providers (effort levels, token budgets, toggle flags, or unsupported). **`thinking_effort` must be adapted per model** (`model_spec = { provider, endpoint_id, model_id, reasoning_config }`), never forced into one rigid global enum.
-- **Provider Rollout**:
-  - **Phase-1 MVP**: **DeepSeek Official API** only (proves the full reversible loop cheaply first).
-  - **Phase 2 Presets**: OpenAI (`Chat`/`Responses`), Anthropic (`Messages`), Google Gemini (`generateContent`), OpenRouter, OpenCode, Volcengine (Ark), Kimi, GLM, Hunyuan, and custom-port local **Ollama** (e.g., `http://127.0.0.1:11454/v1`, `data_tier = 'local_only'`).
-  - **Excluded**: **Alibaba Cloud / DashScope** (self-hosting covers Alibaba models when needed; on hosted API, exhausting free quota triggers cascading model lockouts).
-- **Lossless Mid-Session Switching**: Every event splits portable `canonical_blocks[]` from provider-bound `provider_opaque_blocks[]` (encrypted reasoning / `thinking` signatures / `thoughtSignature`), projecting opaque blocks **only when `opaque_origin_tag` matches `(endpoint_id, wire_protocol, model_id)`** (avoiding corruption when switching between OpenAI-compatible providers like DeepSeek, OpenAI Responses, and Ollama) without mutating stored records.
-
----
-
-## 4. Page 2 `Session`, `/compact`, Delegation & Simple Wait States
-
-| Feature | Rule | Tradeoff / Open |
-|---|---|---|
-| **`/compact` (Fully Automated Local-File Flow — Open Security Hardening)** | Not a single primitive: `1. append` compact prompt $\to$ `2. send` $\to$ `3. read` summary $\to$ `4.` atomically overwrite per-`(wp_id, session_id)` visible editable local memory file inside the matching privacy tier (carrying `tainted_private` provenance) $\to$ `5.` single SQLite transaction: `archive` old `context` + `create` new `context` (inheriting `tainted_private`) + `append` summary + rebind `sessions.active_context_id` $\to$ `6.` **target UX is full automation** (auto-`append` + auto-`send` continuation without manual click friction, because `/compact` is critical in daily autonomous runs). | *Open Design Challenge*: How to preserve **full end-to-end automation** while preventing persisted prompt-injection or corrupted-memory execution across compaction boundaries (under active design: structured memory framing, provenance/taint checks, or scoped guardrails rather than forcing manual clicks). |
-| **`Preset` Switch** | Archives prior segment, opens next with monotonic `inherited_taint`; blocks switches enabling raw `net_domains` or `public_only` endpoints/apps when tainted. | Prevents taint laundering across preset changes. |
-| **Multi-Agent Delegation (No Fixed Mode A / Mode B)** | Rigid `Mode A / Mode B` taxonomy is **removed**. An **agent** is a process (§0): spawn creates a child process tree edge (`parent_session_id`) with its own session-stored context (or pointer-reuse of parent context when not storing a fork), config, and address book. Coordination uses **clean instruction semantics** (task goal, scope, RO / live / `eh.fork` copy in `workspace_copy_mounts`—promote via `fs_rm_r`/`fs_rmdir` + `fs_mv`). **Handoff** follows [`agent_comm.md`](agent_comm.md): **each agent’s own 通讯录 before any send**; vertical recorded return via context append / CAS—no mesh, no silent IPC. Grant math stays **TBD** ([`authority.md`](authority.md) survey); only 只下不上 is required until then. | Avoids forcing every workflow into two artificial buckets; zero automatic branch code-merging still holds. |
-| **Simple Session Wait States** | Four plain states describing why a session is paused or active, paired with `sessions.active_turn_id` (single active turn per session): `Ready` (idle/running), `WaitingTool` (waiting on a slow background command; startup reconciles dead OS children to `Stopped`), `WaitingHuman` (waiting on user input/approval), `Stopped` (halted on conflict/timeout; cascades down `parent_session_id` **agent process tree** and resumes via explicit human `Stopped -> Ready`). | Replaces opaque gate jargon with crash-safe, cascade-safe status tracking; rewind prompts explicitly between *conversation only* (injecting `eh.diff` summary) vs. *conversation + workspace (`eh.fork`/`eh.rollback_to`)*. |
+**Syntax:** sequencing is `(context_id, expected_seq)` — fail closed on conflict. `compact` runs only at a clean `Ready` boundary, with no open tool span or send. Opaque provider blocks replay only when the origin tag matches. A stopped parent cascades to children; resume needs an explicit human action. No inter-agent IPC mesh and no hidden memory store; discovery and handoff are candidates in [`reference/capability_inventory.md`](reference/capability_inventory.md).

@@ -1,6 +1,6 @@
 # Backend — Build Direction, Constraints & Copy Sources
 
-> **Purpose**: This is the *only* document a backend implementer needs besides [`schema_and_contracts.md`](schema_and_contracts.md) (the law). It states **what to copy**, **what is forbidden**, and **what not to build yet**. It is intentionally a direction doc, not a design doc — all design decisions already live in the nine concept documents.
+> **Purpose**: This is the *only* document a backend implementer needs besides [`schema_and_contracts.md`](schema_and_contracts.md) (the law). It states **what to copy**, **what is forbidden**, and **what not to build yet**. It is intentionally a direction doc, not a design doc — all design decisions already live in `6+3+2`.
 
 ## 0. Sufficient Surface for Phase-0/1 (MVP with Basic Dev Functionality)
 
@@ -8,17 +8,17 @@ The current spec closes the full basic-dev loop for the MVP. Build exactly this 
 
 | Capability | Owned by | Notes |
 |---|---|---|
-| File read / edit / write / search | `fs_cat`, `fs_ls`, `fs_grep` (Tier-1 atomic), `fs_sed_r`, `fs_sed`, `fs_tee`, `fs_mv`, `fs_rm` | **Replaces all Bash commands** — never shell out |
+| File read / edit / write / search | `fs_cat`, `fs_ls`, `fs_grep` (Tier-1 atomic), `fs_sed_r`, `fs_sed`, `fs_tee`, `fs_mv`, `fs_rm` | **Replaces all Bash commands** — never shell out; external Preset verbs (`Read`/`Edit`/`StringReplace`) lower here |
 | Model turn loop | `context.append` / `context.send` / `context.read` | Projection only; idempotent via `context_send_reservations` |
 | Session lifecycle | `sessions` wait states: `Ready` / `WaitingTool` / `WaitingHuman` / `Stopped` | Plain states, no blocking taxonomy |
-| Workspace mounts | `meta_workspace_roots` + `mount_path` mapping | IDE two-tree model; multiple opens allowed |
+| Workspace mounts | `meta_workspace_roots` + `mount_path` mapping | Two-tree model; exclusive workbench assumption + startup drift diff |
 | Traceability / rollback / fork / diff / replay | `eh.*` only | `context` never exposes history |
-| Default tools | `git` (hardened flag allowlist) | Docker / browser: **out of scope** |
-| Full-auto `/compact` | context archival transaction | Prompt-injection hardening = open challenge, do not block on it |
+| Default tools | `git` (hardened flag allowlist) | Docker / browser: **out of scope for Phase 1** |
+| Full-auto `/compact` | `session.compact` (Session Epoch Rotation) | Atomic rollover (`ctx_k` archived $\to$ `ctx_{k+1}` created with Kernel-Asserted Substrate Header + Fenced Model Summary Body; zero files written into user git workspace) |
 
 **First implementation task** (the one true spec gap): enumerate the MVP's **`tools/list` manifest** — one JSON Schema per exposed tool (`fs_*`, `context.*`, `eh.*`, `workspace.*`, `session.*`). Derive each schema mechanically from [`schema_and_contracts.md`](schema_and_contracts.md) table columns; do not invent new parameters.
 
-## 1. Copy Sources (抄写方向)
+## 1. Copy Sources (copy direction)
 
 Copy these verbatim in spirit, adapting names to our canonical model:
 
@@ -27,7 +27,7 @@ Copy these verbatim in spirit, adapting names to our canonical model:
    - **Per-model adapted `thinking_effort`** — each model gets its own reasoning-config mapping (DeepSeek MVP first: `openai_chat` wire).
    - `provider_opaque_blocks` replayed **only** when `opaque_origin_tag` matches `(endpoint_id, wire_protocol, model_id)`.
 2. **Edit lowering** — model-matched edit adapters (`apply_patch_v1`, `str_replace_editor`, `kimi_stale_guarded`, vendor schemas) all lower to **`fs_sed` / `fs_tee`** internally. The model never touches a path directly.
-3. **Shell-subset parsing** — for the declarative zero-scripting grammar, reuse an existing shell parser's AST with a closed allowlist; every grammar command maps to a native `fs_*` implementation.
+3. **Shell-subset parsing (No Pipelines)** — for the declarative zero-scripting grammar (`SimpleCmd (';' SimpleCmd)*`, **pipelines `|` and redirections `<`, `>`, `>>` rejected at parse time**), reuse `mvdan.cc/sh/v3/syntax` AST with a closed allowlist; every grammar command maps to a native `fs_*` implementation.
 4. **OTel Events & Spans** — `trace_span_*` tables are append-only local OTel ES; copy standard span semantics, nothing custom.
 
 ## 1.5 Pinned Dependency Verdicts (from `engineering/research/*.md`, full rationale in `engineering/wheel_inventory.md`)
@@ -43,7 +43,7 @@ Copy these verbatim in spirit, adapting names to our canonical model:
 | OTel integration | WRAP SDK via custom **`SpanProcessor`** (an exporter only sees ended spans and would erase in-flight `WaitingTool` evidence); store bespoke; `gen_ai.*` keys = pinned constant table (semconv unstable at v0.1.0) | `go.opentelemetry.io/otel/sdk` v1.47.0 |
 | Model adapters | WRAP Pi + OpenCode as **executable fixtures** (TS→Go boundary rules out COPY); Pi already implements the `opaque_origin_tag` *policy* — our only additions are the storage split + send-reservation guard | `pi-ai` `e00d10b5`, `@opencode/ai` `d4cdd456` |
 | Frontend query/SSE | COPY; cursor bespoke (SQLite row-value keyset); SSE via `fetch`+`ReadableStream`, **never native `EventSource`** (no auth header → no replay) | `@tanstack/react-query` 5.108.4, `eventsource-parser` 4.1.3 |
-| Process supervision | KEEP BESPOKE: `x/sys/windows` Job Objects (skip dead `go-winjob`); Linux `go-landlock` + cgroup v2 `cgroup.kill` + subreaper (skip `bwrap` LGPL/userns) | `golang.org/x/sys/windows` v0.50.0, `go-landlock` v0.11.2 |
+| Process supervision & sandbox | KEEP BESPOKE: Windows `x/sys/windows` Job Objects (skip dead `go-winjob`); Linux `bwrap --unshare-net` + `OverlayFS` + `cgroup v2` `cgroup.kill` + subreaper, with `go-landlock` as unprivileged fallback / defense-in-depth | `golang.org/x/sys/windows` v0.50.0, `bwrap`, `go-landlock` v0.11.2 |
 | HLC / OCC / safe-path / cp/mv / grep / drift-diff / compact / capability tokens | KEEP BESPOKE (rationale per item in `engineering/research/*.md`) | stdlib `os.Root` (Go 1.24+) is the path boundary |
 
 ## 2. Hard Constraints (Forbidden Moves)

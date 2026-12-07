@@ -1,31 +1,58 @@
-# ReAssay Documentation Index
+# Docs index
 
-- [`../README.md`](../README.md) — Top-level overview, motivation, design thesis, architecture map, and repository entry points.
-- [`../ROADMAP.md`](../ROADMAP.md) — Phased roadmap (Phase 0 $\to$ Phase 4), open design checks, hard exit gates, and permanent non-goals.
+## Read order
 
-## Nine Core Concept Documents
-1. [`filesystem.md`](filesystem.md) — Exposed OS **`Filesystem`** surface where **all Bash commands are replaced by registered native `fs_*` implementations** (`fs_grep` Tier-1 atomic read, `fs_sed_r`, `fs_sed`, `fs_cat`, `fs_ls`, ...), declarative zero-scripting subset via existing shell parser allowlist, per-operator internal rewriting + local authority/feasibility, read-only-first default, live-sync default, and open value-only pipeline (`|`) tradeoff.
-2. [`workspace.md`](workspace.md) — IDE-style two-tree **`Workspace`** view mapping **OS directory tree** (`host_path`) to **Workspace directory tree** (`mount_path`; openable multiple times; `fs_1`/`fs_2` same/different/nested; `live` sync default + external edits isolated & lightly diffed on restart; manual fork tentative), default `git` + dev tools (Dockerized envs & browser integration uncertain/open), `.gitignore` != permission, `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`, Local `Boxfile`, `curl` `QuarantineInbox`, and Page 1 UI.
-3. [`context.md`](context.md) — First-class **Context Engineering projection** (`send` auto-dedup TBD; **all traceability/rewind owned by `execution_history`**); **stack** context → session(storage) → agent(process); context **reuse** = pointer sync; `Preset` edit lowering, plain-doc Skills, Pi/OpenCode adapters + per-model `thinking_effort`, `/compact`, Page 2 wait states, agent delegation.
-4. [`execution_history.md`](execution_history.md) — **Renamed & generalized `Tape` substrate owning ALL traceability, rollback, fork, diff, and replay** (including `context` projections): CAS/SQLite-first batched `forward`/`backward` recording, snapshot management, independent copy `eh.fork`, direct `eh.rollback_to`, time-based `eh.diff`, `eh.replay`, and decoupled Time-Travel.
-5. [`workflow.md`](workflow.md) — *(Designed 2026-12-02 rev 2, Phase 4)* Single-player first: purpose = recorded multi-step action across irreversible boundaries. Whitelist: chain, bounded oracle loop, optional fan-out; refuse DAG/hidden retry/sagas—complexity named, not absorbed.
-6. [`experiment.md`](experiment.md) — *(Designed 2026-12-02 rev 2, Phase 4)* Single-player first: purpose = defensible before/after on how work is done + promote. Whitelist: A/B, golden sentinel, gated promote; multi-principal by capability; refuse macro-replay and fake rigor.
-7. [`concurrency.md`](concurrency.md) — Central 2-tuple HLC actual order vs. dependency order, OS thread RW locks + **permission boundaries & acceptable auto-expiring TTL leases**, typed two-phase `(ReadSet ∪ WriteSet)` validation, Reversible-first (default, bounded irreversible wait) vs. History-adjusting (causal adjustments, manual opt-in, UB tradeoff), zero-merge semantic delegation, probes, leases, and single-writer SQLite (WAL).
-8. [`trace.md`](trace.md) — **UI view design** (`Workspace` file-change/rendered views, `Session`/`context` model first-person view, complex **Global Time Tree**) backed by strictly append-only local OTel `ES` tables (`trace_span_*`; Langfuse/n8n as design references).
-9. [`authority.md`](authority.md) — *(Unsettled — survey before design)* Common-model + **OS process/IPC** survey (§0.1–0.3); **owner questions §0.4** block Authorizer pin; soft pin 只下不上 only; draft §1–2 inventory not contract.
+1. **Observed habits:** [`engineering/research/`](engineering/research/) and [`reference/upstream/`](reference/upstream/)
+2. **Human and model surfaces:** [`human_interface.md`](human_interface.md), [`model_actuation.md`](model_actuation.md)
+3. **Six kernel objects:** below
+4. **Three cross-cutting documents:** [`authority.md`](authority.md), [`concurrency.md`](concurrency.md), [`trace.md`](trace.md)
+5. **Implementation plans:** [`engineering/proposals/`](engineering/proposals/) — deferred, not a second constitution
 
-## Contracts, Verification & Research References
-- [`api_contract.md`](api_contract.md) — **The pinned RPC port**: every Gateway method's params/result/errors, keyset pagination convention, notification shapes, and error envelope. Tests are written against this; code that disagrees is wrong. Changes require a changelog entry.
-- [`ui_design.md`](ui_design.md) — **Pinned craft**: vibe-working / **极简** game-craft; **Wuselfaktor** + Brilliant lesson loops; 便捷>易用>包容>美观 + **兼容(习惯)**; anti-Nord light default; motion + anti-flash.
-- [`engineering/agent_progress.md`](engineering/agent_progress.md) — Subagent handoff ledger + TEST→CODE→MUT queue (owner process pin).
-- [`backend.md`](backend.md) — Backend build direction: sufficient Phase-0/1 MVP surface, pinned dependency verdicts, hard constraints (single-writer SQLite, no shell-out, CAS-first OCC, synchronous authority gate), explicit non-goals, and suggested build order.
-- [`schema_and_contracts.md`](schema_and_contracts.md) — Language-agnostic single-writer SQLite (WAL) DDL, Host Gateway `Authorizer` PDP invariants, Gateway JSON-RPC 2.0 envelope, append-only OTel `ES` tables, and 3-API provider mapping matrix.
-- [`verification.md`](verification.md) — Empirical verification posture and primary-source systems literature.
-- [`computer_use.md`](computer_use.md) — *(Design-pinned, unscheduled)* Computer-use plane: verdict (yes, tiered by environment reversibility — `browser` first, `vm` later, `host` rejected), `cu_*` recording model (CAS-hash screenshots, tainted observations, non-rewindable world-effect honesty), experiment integration (per-lane environment forks, action-trace metrics, `cu_assert` oracles), and cheap reservations made now (`computer.*` span namespace, `computer` capability class).
-- [`agent_comm.md`](agent_comm.md) — *(Design-pinned, unscheduled)* Agent = process; **通讯录 ⊆ authority** (IPC send rights); lineage = process tree; vertical handoff; refuse mesh/silent pipes; algebra deferred to authority survey.
+The compatibility pipeline is: survey → candidate capability → `human_interface` / `model_actuation` route → six-object lowering. The plan and current candidate inventory live in [`engineering/proposals/data_pipeline.md`](engineering/proposals/data_pipeline.md). This is a plan only; no pipeline implementation is implied.
 
-## Engineering Working Papers (non-core; discussed & verified, kept for traceability)
-- [`engineering/wheel_inventory.md`](engineering/wheel_inventory.md) — Wheel-reinvention audit: 32 components, all 22 search items RESOLVED with COPY/WRAP/BESPOKE verdicts.
-- [`engineering/research/`](engineering/research/) — Verdict research per domain: `storage_history.md`, `filesystem_tools.md`, `protocol_authority.md`, `observability_ai.md`.
-- [`engineering/reference/README.md`](engineering/reference/README.md) — Curated 7-vendor model-visible tool comparison, capability inventory, Bash/SQL instruction catalog, and Pi API references.
-- [`engineering/style.md`](engineering/style.md) — Code style & quality-gate policy: gofmt, no inheritance, file/function size limits, CRAP thresholds, fuzz+mut ownership.
+## Live entry
+
+- [`../README.md`](../README.md) — task face and rewrite constraints
+- [`human_interface.md`](human_interface.md) — human workbench; surfaces, operations, interaction, allocation; full visibility + expandable inspection of model activity and decision-relevant inputs/outputs, with honest omissions/redactions
+- [`model_actuation.md`](model_actuation.md) — accepted model utterances → runtime actuation
+
+## Six objects
+
+**Format:** Definition → Necessity → Supported → Basic / minimum units & syntax.
+**Instructions:** use the smallest **usage** form (`cmd <arg> [-flag]`). Exact adapter schemas and tool-local failure mapping live with each tool. Host-tree operations are **read / write**; execution is a separate class governed by [`authority.md`](authority.md).
+
+| Object | Owns | Does not own |
+|---|---|---|
+| [`filesystem.md`](filesystem.md) | Real host-tree bytes, paths, metadata, recorded reversible mutations | Virtual mounts, discovery, app launch, execution permission |
+| [`workspace.md`](workspace.md) | OS-level virtual mounts/root sets, app-provided documents + software/application domains, discovery scopes, toolchain slots, adapter/shim arrangement | Real bytes, app/session lifecycle unless it changes roots/mounts/domains, permission |
+| [`context.md`](context.md) | Instantaneous model-facing token window and active session pointer | Durable memory, rollback, workflow state |
+| [`history.md`](history.md) | Append-only events, snapshots, forward/backward ops, reconstruct/diff/fork/rewind | Telemetry-only trace, hidden side effects, external restoration |
+| [`workflow.md`](workflow.md) | Durable recorded control + dataflow over steps; agent kicks are one step kind | Hidden supervisor, subagent-only orchestration, silent irreversible retry |
+| [`experiment.md`](experiment.md) | Reproducible evaluation: pinned specs, cells, read-only oracles, accumulated comparison | Ordinary workflow execution, silent promotion, fake replay proof |
+
+## Three cross-cutting documents
+
+These are deliberately separate because each has independent room to grow:
+
+1. [`authority.md`](authority.md) — host `root` sovereignty, read/write/exec permission, ownership, scope, grants, and irreversible authorization.
+2. [`concurrency.md`](concurrency.md) — history-order commits, expiring TTL claims, idempotency + `max_wait` before irreversible execution, fail-closed conflicts, and no compensation by default.
+3. [`trace.md`](trace.md) — OTel-shaped correlation and read-only projections shared across `history` and `experiment`; never canonical storage.
+
+Snapshot rollback and `read_time` stay owned by [`history.md`](history.md). HLC, leases, OCC read/write sets, external OTel export, sampling, and retention remain implementation candidates, not core law.
+
+## Evidence
+
+- [`reference/upstream/`](reference/upstream/) — raw captures + `INDEX.json` / `verify.ps1`
+- [`engineering/research/filesystem_product_survey.md`](engineering/research/filesystem_product_survey.md)
+- [`engineering/research/workspace_product_survey.md`](engineering/research/workspace_product_survey.md)
+- [`engineering/research/context_product_survey.md`](engineering/research/context_product_survey.md)
+- [`engineering/research/execution_history_product_survey.md`](engineering/research/execution_history_product_survey.md)
+- [`engineering/research/workflow_product_survey.md`](engineering/research/workflow_product_survey.md)
+- [`engineering/research/experiment_product_survey.md`](engineering/research/experiment_product_survey.md)
+- [`engineering/research/microsoft_agent_survey.md`](engineering/research/microsoft_agent_survey.md)
+- [`engineering/research/harness_research_inventory.md`](engineering/research/harness_research_inventory.md) — further harness/SDK research queue
+
+## Engineering
+
+- [`engineering/`](engineering/) — implementation specs and research
+- [`engineering/proposals/data_pipeline.md`](engineering/proposals/data_pipeline.md) — pipeline plan + candidate inventory

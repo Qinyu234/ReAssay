@@ -1,118 +1,59 @@
-# `authority` *(Unsettled — survey before design)*
+# `authority`
 
-> **Status**: Permission modeling is an acknowledged knowledge gap. **Do not treat the sections below as a finished PDP.** Owner direction (2026-12-02): **survey common permission approaches first**, then design (or compose, or defer “再说”). Draft fragments remain for inventory only.
->
-> Soft pin until then: agent spawn / delegation is **monotonically non-increasing** (只下不上)—named family only; **no concrete algebra locked**. Stack: context → session(storage) → agent(process) in [`context.md`](context.md) §0 · [`agent_comm.md`](agent_comm.md).
->
-> Owner pin: **通讯录 is not a messaging product—it is inter-process permission** (who may address whom), owned by this doc’s eventual PDP. UX name stays in [`agent_comm.md`](agent_comm.md); decision algebra lives here. **Design cue: OS process / IPC permission**, not chat ACLs.
+Cross-cutting permission document. Not a tool schema.
 
-- **Owns (eventual)**: Policy & grants across domains (`filesystem`, `workspace`, `context`, `workflow`, `Boxfile`, `curl`, `allowed_endpoints`, `allowed_apps`), **inter-process send/delegate rights (通讯录)**, turn-scoped tokens / `exec_tickets`, taint / room isolation, Secret broker, destructive-ops gate.
-- **Links**: [`filesystem.md`](filesystem.md) · [`concurrency.md`](concurrency.md) · [`schema_and_contracts.md`](schema_and_contracts.md) · [`context.md`](context.md) · [`agent_comm.md`](agent_comm.md).
+**Owns:** host `root` sovereignty, read/write/exec permission, scope attenuation, ownership, grants, and irreversible authorization.
+**Does not own:** concrete file atoms, concurrency ordering, trace storage, UI chrome, or workflow scheduling.
 
----
+## Definition
 
-## 0. Survey: common permission approaches (pick / compose / drop)
+`authority` is the **permission model**: which principal may read which scope, which writer owns which nodes, which execution runs under which grant, and which concrete operation needs human authorization. A model can propose actions; it cannot create or widen its own permission. Every principal derives from `root`, the host human, and only attenuates: `child = parent ∩ request`; parent revocation cascades; no grant exceeds what the grantor holds; no read, write, prose approval, plan, turn, workflow guard, model-emitted flag, classifier, instruction file, or ignore file implies permission.
 
-Shortlist only—what each decides, fit for ReAssay surfaces, tentative stance. **Not a final Authorizer design.**
+**Root authority is forcible, not advisory.** `root` retains inspection, correction, revocation, pause, stop, denial, and restoration through recorded `history`; model proposals cannot override root, hide actions, weaken checks, or create hidden work. Ownership acquisition/release/transfer requires a recorded authority-valid transition; an unowned or idle node may be taken, an active-use node cannot, and no principal can take a node outside its scope. Temporary acquisition returns/releases to the prior recorded holder or idle/unowned state unless explicitly transferred; long-term holding requires an explicitly chosen recorded grant/transfer.
 
-### 0.1 Classic / product models
+## Supported
 
-| Model | What it decides | Spawn / FS / Two-room / Approvals / IPC fit | Stance |
-|---|---|---|---|
-| **Object-capability (ocap) + attenuation** | Authority is a transferable token; child gets a **weaker** capability (cannot amplify). | Strong fit for **agent-as-process** spawn and path/ops narrowing; maps to “只下不上” directly. IPC: holding a send-capability to peer P. | **Keep (primary candidate for delegation + IPC)** |
-| **Lattice / allow-set meet (∩)** | Privileges live on a lattice; delegation = meet with requested set. | Fits `allowed_ops` ∩, scopes ∩, `max_depth - 1` substrate already reserved in DDL. | **Keep (compose with ocap)** |
-| **Bell–LaPadula (BLP)** | Confidentiality MAC: no-read-up / **no-write-down** (*-property). | Gestured by draft Two-Room / private→public write bans; not a full user-clearance product. | **Compose selectively** for confidentiality / exfil—not the whole gate |
-| **Biba** | Integrity MAC: no-read-down / no-write-up. | Useful lens for untrusted input (`QuarantineInbox`) vs high-integrity write/exec. | **Compose selectively** for integrity / injection boundary |
-| **ACL** | Per-object allow lists (who × what on this path/resource). | Familiar for workspace paths; weak alone for spawn trees and taint. | **Compose** for path/object checks under a capability parent |
-| **RBAC** | Roles → permissions; users get roles. | Weak for fine path prefixes and per-spawn attenuation; OK for coarse human-plane roles later. | **Defer** (multiplayer / Phase-4); not spawn core |
-| **ABAC** | Attributes (env, taint, time, resource tags) → allow/deny. | Good for `tainted_private`, `data_tier`, ticket TTL—as **side conditions**, not the only model. | **Compose** as predicates on top of capabilities |
-| **Macaroons / Biscuits** | Sealed attenuations + caveats on a bearer token. | Close to turn-scoped `principal_token` + `exec_tickets` story; implementation cost. | **Maybe later** for wire tokens; not required to pick PDP shape |
-| **RBAC+ACL hybrids** | Roles plus per-object ACL. | Common enterprise default; heavy for single-player multiagent first. | **Drop for v1** |
+| Family | Rule |
+|---|---|
+| **Read** | Default workspace scope is readable. Confidential scopes (secrets, private trees) are whitelist-only and deny-by-default. Scope is monotonic non-increasing across sessions, forks, compacts, and child spawns. Within readable scope, `workspace` / `context` shape attention by progressive disclosure, not extra ACLs. |
+| **Write** | Ownership-based. An unowned or idle node may be taken; a node in active use cannot be taken. Ownership can be distributed, transferred, and destroyed; revocation applies before later commits. Exec is not implied by read or write. Human, IDE, tool, and external writes are observed, attributed, and never silently overwritten by model claims. |
+| **Reversible exec** | Requires a grant. Default-granted under edit-like permission structure: scoped `allow`, `ask`, `deny`; matching how write/edit is authorized. `ask` requires the applicable concrete confirmation; `deny` refuses; scope still limits. |
+| **Irreversible exec** | Requires a stricter explicit grant. Modes: `open`, `authorized`, `once`, `session`, `all`. They are **not synonyms**. Scope is still required and revocable; no mode widens scope, ownership, or future execution. Concrete operation, rewritten arguments, destination, effect class, reversibility, scope, and what cannot be undone are shown; typed confirmation is required where the selected mode requires it. |
+| **Grant matching** | `open`: fully open inside scope; no per-operation restriction. `authorized`: concrete, per-operation authorization; rewritten args must match. `once`: exactly one concrete matching execution; consumed. `session`: matching permission in declared scope until session end or revocation. `all`: matching permission in declared scope until revocation. `session` / `all` do not mean outside scope; `open` does not mean outside scope; `authorized` does not mean prose approval. |
+| **Concrete per-operation authorization** | Rewritten concrete argv / arguments plus any required typed confirmation, bound to that operation; concrete argv where applicable; invalid if rewritten arguments change. Per-operation `once` is consumed by exactly one execution; any per-operation authorization object is not reusable after mismatch, consumption, expiry, or revocation. Broader modes do not create per-operation checks not attached to them, but they never bypass checks their mode requires. |
+| **Grant re-check** | Re-check `authority` on every workflow transition, session fork or rewind, child spawn, and effect commit. Old approvals do not travel. Approval of a plan, workflow `human` guard, or turn is not batch authorization for irreversible steps inside it; `all`, `session`, `open`, or `authorized` must be an explicit matching grant, not inferred. |
+| **Exec envelope** | An exec grant covers the process tree it starts, including build, test, install, generator scripts, and network egress; a toolchain slot declares trust and egress class. Irreversible external push / purge / public egress from private data cannot be treated as reversible `history` rollback. |
+| **History** | Authority changes never erase recorded events or rewrite snapshots. Failed or rejected calls remain auditable. No compensation is assumed for irreversible effects. |
 
-### 0.2 OS process / IPC lens (owner direction)
+### Contention + implementation boundary
 
-Agent ≈ process. Survey **OS permission shapes** before inventing chat-shaped ACLs. Analogues to study (not copy wholesale):
+A requested acquisition/takeover, revocation, transfer, or release checks current holder, active use, scope, and recorded state. Free/idle in-scope nodes can be taken. **Contended active use prompts; it is not silently preempted.** Same-level peers negotiate; conflicting requests are serialized and rechecked at commit. `wait`, `retry`, `negotiate`, `transfer`, `release`, `narrow`, `cancel`, `deny`, or explicitly recorded root-authorized action are possible outcomes only under recorded authority. No peer pressure, ordering by pushing hardest, silent override, or prose approval counts.
 
-| OS idea | Rough mapping in ReAssay | Notes |
-|---|---|---|
-| **Process credentials** (uid/gid, capability set, token) | Agent grant + turn `principal_token` | Spawn = fork/exec with **attenuated** credential (只下不上). |
-| **Discretionary FS ACL / mode bits** | `wp_scopes` / path prefixes / `allowed_ops` | Object permission on workspace paths. |
-| **IPC rights** (who may `kill`/`signal`, connect to a Unix socket, open a pipe end, Mach port send right, Windows process handle + access mask) | **通讯录** = “may this process **send/address** that process?” | Per-process allow-list (or held send-capability), not a global directory. Looking someone up ≠ them being able to talk back (needs reciprocal right / other end’s capability). |
-| **Inheritance on fork** | Child grant + optional seed book edges at spawn | Parent explicitly passes rights; child cannot invent wider IPC targets. |
-| **No ambient authority** (ocap OS lore: EROS/KeyKOS, Capsicum, seL4 endpoints) | No “any agent may message any peer” | Matches refuse-mesh; discoverability ≠ permission. |
+This document keeps principles + **compatibility/selection criteria**; concrete mechanics belong in lower-layer design. Prefer proven existing permission models, sandbox/grant vocabularies, conflict protocols, and reviewed shims; choose the smallest explicit extension only where no existing model can express the requirement. Selection preserves scope + matching + concrete args + confirmation + revocation + conflict + provenance + recheck + inspection, child attenuation, root control, active-use safety, reversibility honesty, and correlation. No parallel permission kernel. Survey-driven defaults + adoption choices are tracked in [`reference/capability_inventory.md`](reference/capability_inventory.md) until adopted; accepted modes are only those listed above.
 
-通讯录 rows are therefore **authority state** (IPC allow / send-capability ledger), persisted and audited like other grants—not a side channel owned only by “messaging.” Payload path remains recorded context append / CAS ([`agent_comm.md`](agent_comm.md)); permission check is Authorizer.
+## Basic / minimum units & syntax
 
-### 0.3 OS-IPC deepen (what to keep / drop)
+**Units:** **principal** → **scope** → **capability** → **grant** → **authorization**.
 
-Concrete OS mechanisms to **study for composition**, not to reimplement as a kernel:
+| Unit | Role |
+|---|---|
+| **principal** | `root`, a session, or a child session making the request. |
+| **scope** | Read roots, path predicates, mount bounds, secret references, destinations, operation matching. |
+| **capability** | `read`, `write`, `exec`. |
+| **grant** | Attenuated permission with matching, scope, lifetime/recurrence, conditions; revocable. Reversible modes are `allow` / `ask` / `deny`. Irreversible modes are `open` / `authorized` / `once` / `session` / `all`. |
+| **authorization** | Concrete human decision bound to one concrete irreversible operation; per-operation authorization object, when used, is invalid on argument mismatch and consumed as its mode requires. `authorization` unit name does not rename an `authorized` grant. |
 
-| Mechanism | Keep? | Why / how it would show up |
-|---|---|---|
-| **Linux capabilities (capset) + ambient/inheritable/bounding** | Keep idea | Grant fields = discrete caps; spawn clears ambient, passes only an attenuated inheritable set (只下不上). |
-| **Capsicum / CloudABI capability mode** | Keep idea | Entering a turn / Boxfile = capability mode: only pre-opened rights (path prefixes, endpoints) usable. |
-| **seL4 / Mach send & recv rights on endpoints** | Keep for IPC | 通讯录 edge ≈ **send right** to peer’s endpoint; return path needs recv or reciprocal send. Dual rights explicit. |
-| **Unix domain socket + SO_PEERCRED** | Maybe | Peer authentication after connect; less central if all IPC is mediated by Gateway (we already are). |
-| **POSIX signals / kill(2) permission** | Drop as model | Too coarse (same-uid = all signals); ReAssay needs typed ops (delegate vs return vs interrupt). |
-| **Windows ACCESS_MASK on process/file handles** | Keep idea | Bitmask of allowed ops on a held handle ≈ `allowed_ops` ∩ path scope on a grant. |
-| **setuid / saved-uids** | Drop | Ambient privilege restore fights ocap; human plane is admin token, not setuid. |
-| **ACL on named pipes / IPC objects** | Compose lightly | If we ever expose named IPC objects; for v1, book-as-send-cap is enough. |
-| **seccomp-bpf / landlock** | Defer to Boxfile OS sandbox | Runtime containment ≠ Authorizer algebra; keep honest Windows notes in §1. |
+**Not compatible by design:** prose-only approval; `authorized` inferred from plan/prose; model-emitted approval flag; classifier as authorization; `once` / `session` / `all` / `open` treated as synonyms; `always` legacy name; `session` or `all` widening scope; child scope wider than parent; ownership inferred from read access; silent external overwrite; fake irreversible undo.
 
-**Working composition sketch (still unlocked):**
+## Extension boundary
 
-1. **Credential** = immutable `session_grants` row (ops, scopes, net, endpoints, apps, secrets, max_depth) + turn token.
-2. **Object check** = path/endpoint under that credential (ACL-under-cap).
-3. **IPC check** = sender holds send-right (通讯录 edge) to peer; separate from FS.
-4. **MAC overlay** = taint / Two-Room (BLP-ish no-write-down; Biba-ish untrusted-input) as predicates that **further restrict**, never widen.
-5. **Human plane** = admin token outside agent credential lattice (like a separate privilege domain, not a parent uid).
+Future ACLs, remote or object roots, shared editing, taint and quarantine, endpoint grants, sandbox levels, secret references, expiring tickets, and human presence leases may extend authority. Survey-driven approval habits — which classes default to `open`, `authorized`, `once`, `session`, or `all`, and how the choice is presented — are tracked in [`reference/capability_inventory.md`](reference/capability_inventory.md) until adopted. Implementation mechanics such as HLC order, leases, resource tables, and OTel rows belong to `concurrency`, `trace`, or engineering specs, not this permission statement.
 
-### 0.4 Owner questions (blocked — need your call)
+## Not owned
 
-Survey cannot finish the Authorizer pin without these. Answer in any order; “再说” is fine.
-
-1. **IPC model:** Is 通讯录 a **ledger of edges** (ACL-ish: rows saying A→B), a **bag of send-capabilities** (ocap: holding a token *is* the right), or **both** (ledger for audit + capability for check)?
-2. **Reciprocal spawn:** On parent→child spawn, do we **always** mint both A→B and B→A, only A→B (parent may push; child returns via different channel), or **configurable**?
-3. **Inbound control:** Is “not in my book” enough to block being messaged, or do we need an explicit **recv right / refuse list** (OS often separates send vs listen)?
-4. **Human vs agent:** Can the human plane inject into any agent context without a book edge, or must admin also appear as a book peer / bypass class?
-5. **Interrupt / halt / kill-child:** Same permission as “send message”, a **separate cap** (like `CAP_KILL`), or always allowed down the `parent_session_id` tree only?
-6. **Grant widen refusal:** Is meet (∩) the only attenuation, or do we also need **explicit deny** / tombstones that survive parent re-grant?
-7. **Two-Room vs labels:** Keep boolean `tainted_private` only, or move toward a small **label lattice** (public / private_approved / local_only) aligned with `data_tier`?
-8. **Boxfile:** Does a Boxfile subprocess get a **fresh attenuated grant**, share the session grant, or a **non-agent** containment profile (sandbox only, no 通讯录)?
-9. **Windows honesty:** For unsandboxed Job Objects, is the rule “always `WaitingHuman` when tainted”, or a workspace trust flag that **opts into** weaker containment?
-10. **Wire tokens:** Stay with opaque `principal_token` + DB `exec_tickets`, or invest in **macaroon/biscuit** caveats later for attenuated delegation across process boundaries?
-
-Until answered: **no new PDP algebra in code**; substrate (`session_grants`, tickets, taint flags) may be wired as data paths only.
-
-### Tentative recommendation (not locked)
-
-**Compose: ocap attenuation + lattice meet for agent grants (including inter-process send rights)**, shaped by **OS process/IPC analogies** (§0.2–0.3), plus **BLP/Biba-style monotonic taint** where Two-Room cares, plus **ABAC-ish predicates** at the PEP. Path ACL under the grant. Treat 通讯录 as **IPC permission**, designed with the same PDP—not a separate product. RBAC/macaroons: later or never for MVP.
-
-Next: owner answers §0.4 → rewrite §1+ as Authorizer pin (or mark subsections 再说). Until then §1–2 = **draft inventory**, not contract. `agent_comm` / `agent_address_book` remain **unscheduled** for implementation.
-
----
-
-## 1. Core Rules & Design Tradeoffs *(draft inventory — unsettled)*
-
-| Design Choice | Rule | Tradeoff / Open |
-|---|---|---|
-| **Read-Only First Default** | Every new session, workspace grant, and external app connector defaults to **pure read-only** (`RO`, `read_only`, mutations off); writes and `Boxfile` execution (`exempt_exec`—including `boxfile.run_probe` which runs arbitrary repo code) require explicit opt-in. | Maximizes default safety; adds one explicit toggle before editing or executing repo code. |
-| **Per-Operator Local Gate (PDP vs. PEP) & Localhost Hardening** | Each operator checks authority + feasibility locally against the Go Host Gateway **`Authorizer` PDP** (Phase 1–3 SQLite) on its **canonical OS path target**—never raw source text or unvalidated `base_snap_id`. External side effects require a single-use `exec_tickets` row bound to turn-scoped `principal_token` and consumed atomically with `revoked = 0` + `wait_state = 'Ready'` checks. Localhost HTTP binds `127.0.0.1` with strict `Host`/`Origin` allowlists and a per-boot random admin token (anti-CSRF / DNS-rebinding). | Keeps local footprint lean without PG daemon overhead (PG `ROLE`/`RLS` deferred to Phase-4 multiuser). Anti-CAS-Oracle rule forbids raw `blob_sha256` external calls. |
-| **Immutable Vertical Grant Attenuation** | `session_grants` is immutable (append-only trigger; never mutated in place). $\mathcal{C} = \langle \text{allowed\_ops} \subseteq \Sigma_{\text{all}},\; \text{exempt\_exec},\; \text{wp\_scopes},\; \text{net\_domains},\; \text{allowed\_endpoints},\; \text{allowed\_apps},\; \text{secret\_refs},\; \text{max\_depth} \rangle$. Child grants attenuate monotonically ($\mathcal{C}_{\text{child}} = \mathcal{C}_{\text{parent}} \sqcap \mathcal{C}_{\text{req}}$, `max_depth - 1`, `allowed_apps` lattice `read_only <= mutating`, `enabled = 1`) with segment-safe OS `path_prefixes`. | Prevents delegated widening, overlapping-mount prefix escapes, and retroactive grant tampering. |
-| **OS-Keychain Secret Broker** | API keys & app credentials live **strictly in OS keychain / Gateway memory**—never in SQLite and never inherited by `Boxfile` child envs. PEP looks up `secret_ref` exclusively from the target `meta_endpoints`/`meta_app_connectors` row (never caller-routable to `curl`), injects headers at TLS egress, and scrubs secret strings (`[REDACTED]`). | Protects keys from `Boxfile` env leakage and cross-endpoint routing (exact scrubbing is defense-in-depth, not a substitute for endpoint trust). |
-| **Audited Destructive Gate & Windows Honesty** | Physical blob/history purge (mark-and-sweep reachability only), remote `git push`, and mutating external apps require separate authority classes + `WaitingHuman` + bounded wait timeout. **Windows `Boxfile` boundary**: Two-Room network/FS containment against `Boxfile` subprocesses holds under OS sandboxes (Linux `bwrap` / future Docker); on unsandboxed local Windows Job Objects, tainted `Boxfile` runs require `WaitingHuman` or an explicit workspace trust flag. | Keeps security claims honest on Windows while per-call approval UX and Phase-4 multiuser ownership remain open. |
-
----
-
-## 2. Two-Room Taint Monotonicity & Typed External Exemptions
-
-To block arbitrary exfiltration **without** breaking cloud LLM calls or future external apps, raw network egress is strictly separated from registered typed exemptions:
-
-| Grant Field | Scope | Allowed When `tainted_private = TRUE`? | Governance & Tradeoff |
-|---|---|---|---|
-| **`net_domains`** | Raw arbitrary HTTP (`curl`) | **NEVER (`net_domains = ∅`)** | Strict Two-Room rule: `net_domains != ∅` requires `NONE` on all private workspaces (and no overlapping/nested `host_path` across private/public workspaces). |
-| **`allowed_endpoints`** | Registered LLM APIs (`meta_endpoints`, `enabled = 1`) | **Only `data_tier IN ('local_only', 'private_approved')`** | Lets users approve DeepSeek/OpenAI/Anthropic for private repos while blocking `public_only` routers. |
-| **`allowed_apps`** | Registered external apps (`meta_app_connectors`, `enabled = 1`: MCP, future desktop/SaaS apps; **browser remains uncertain/open**) | **Only `data_tier IN ('local_only', 'private_approved')` matching `access_mode`** | *Tradeoff*: `public_only` external connectors are blocked once tainted. **No silent untainted Room-1 delegation** from tainted sessions (free-text `task_contract_json` could smuggle secrets); breaking taint requires explicit `WaitingHuman` payload inspection. |
-
-- **No-Write-Down (`*-property`) & Untrusted Input Integrity**: Grants with `RO`/`RW` on any private workspace—or tainted sessions—cannot hold `RW` on non-private workspaces (`is_private = 0`, `QuarantineInbox`, `Skills`). Conversely, reading `QuarantineInbox` inside sessions holding `RW` or `exempt_exec` requires explicit opt-in or `WaitingHuman` (prompt-injection boundary).
-- **Synchronous Pre-Read Monotonic Taint**: Any private workspace read flips `sessions.tainted_private := 1` and `context_streams.tainted_private := 1` **synchronously in SQLite BEFORE returning any byte** (never deferred to post-exec batching), enforced monotonic by SQLite triggers and inherited across `/compact`, `Preset` switch, prefix fork, and child spawns; optional external OTLP export blocks tainted spans unless `localhost` or `private_approved` + redacted.
+- Concrete filesystem and workspace atoms: [`filesystem.md`](filesystem.md), [`workspace.md`](workspace.md)
+- Model call schemas and aliases: [`model_actuation.md`](model_actuation.md)
+- Concurrency ordering and conflict resolution: [`concurrency.md`](concurrency.md)
+- OTel-shaped projection: [`trace.md`](trace.md)
+- UI places and approval chrome: [`human_interface.md`](human_interface.md)
+- Workflow scheduling and recorded transitions: [`workflow.md`](workflow.md)

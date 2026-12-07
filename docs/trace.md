@@ -1,29 +1,98 @@
 # `trace`
 
-- **Owns**: UI-facing execution visibility & strictly append-only local correlation tables (`trace_span_starts`, `trace_span_ends`, `trace_span_events`) using OpenTelemetry **`Events & Spans` (`ES`)** vocabulary.
-- **Design References (Not Runtime Dependencies)**: **Langfuse** and **n8n** inform schema & step-inspection design only—zero external observability server required.
-- **Links**: [`execution_history.md`](execution_history.md) · [`context.md`](context.md) · [`workspace.md`](workspace.md) · [`schema_and_contracts.md`](schema_and_contracts.md).
+Cross-cutting observability document. Not a tool schema and not canonical storage.
 
----
+**Owns:** the OTel schema and the span vocabulary shared with `experiment`, plus the read-only projections used by the time scrubber and the human views. `history` borrows the row shape for correlation; it does not take its semantics from here — its purpose is time travel, not telemetry.
+**Does not own:** context or effect history, permission decisions, rollback, or the UI information architecture.
 
-## 1. Three UI Perspectives of `trace`
+## Definition
 
-`trace` is fundamentally a **UI / inspection design** exposing what happened from three complementary views (backed by local SQLite `trace_span_*` linking canonical `execution_history` and `context` IDs):
+`trace` is the **read-only OTel projection** over canonical records. It fixes the vocabulary: `trace_id`, `span_id`, `parent_span_id`, span links, resource attributes, timing, status, span events, and evaluation events and metrics.
 
-| UI Surface | What `trace` Shows | Design Note / Tradeoff |
-|---|---|---|
-| **1. `Workspace` View** | **How files were modified** (per-step diffs, changed paths, before/after views). | For **rendered files** (Markdown, HTML, diagrams, etc.), the displayed trace diff may be a rendered view rather than raw source text. |
-| **2. `Session` / `context` View** | **Model first-person perspective**—clearly showing **what the model saw** (exact prompt/context/tool outputs) and **what the model did** (tool calls, reasoning, responses) step by step. | Directly reflects `context_events` without silently rewriting or hiding model-visible state. |
-| **3. Global Time Tree** | The complete cross-object **time tree** spanning sessions, manual forks, subagents, tool executions, and snapshot boundaries. | *Open / Complex*: Rich temporal tree layout & filtering across parallel/forked timelines is non-trivial and will evolve empirically with real runs. |
+## Necessity
 
----
+OTel already defines distributed correlation and the GenAI and evaluation conventions. Reusing that vocabulary keeps `history` and `experiment` native to any OTel backend without turning observability into a second source of truth. Trace links what happened; it never becomes what happened.
 
-## 2. Storage Boundary & Standard OTel `ES` Linkage
+## Supported
 
-| Design Choice | Rule | Tradeoff / Open |
-|---|---|---|
-| **Link Stable IDs — Never Replace Canonical Stores** | References `context_id`/`seq`, `invocation_id`/`ast_sha256`, `tx_seq`, `wp_id`/`branch_id`/`input_snap_id`/`output_snap_id`, `principal_id`/`grant_id`/`turn_id`, and `experiment_id`. | **`execution_history` and `context` remain the sole canonical replay sources** (pure read/search over `execution_history` overlaps directly with `trace`). |
-| **Strictly Append-Only Split Tables** | `trace_span_starts` + `trace_span_ends` + `trace_span_events` eliminate `UPDATE` statements; central 2-tuple HLC orders actual events while `parent_span_id` links causal trees. | Crucial for serious experiments (expensive runs, scarce test cases, ephemeral models/APIs); optional generic OTLP export stays taint-gated (`tainted_private`). |
+| Family | Current rule |
+|---|---|
+| Schema | OTel spans, events, links, resources, and attributes; `history` and `experiment` reuse the same row shape. |
+| Correlation | `trace_id`, `span_id`, `parent_span_id`; a fork, retry, or child session is linked, not guessed. |
+| History view | `history` rows add snapshot anchors and tx order; `trace` projects them without owning them. |
+| Experiment view | A cell is one trace; a workflow transition is one span; oracles emit `gen_ai.evaluation.*` events. See **Span kinds** and **Experiment shape** below. |
+| Projection | Facts are keyed by `(context_id, seq)` or `(snap_id, hlc)` / `read_time`; the client holds no private history math. |
+| Full visibility | Expandable human views can retrieve recorded instructions/context, accepted calls + concrete/rewritten args, tool calls/results, authority checks, constraints, provenance, errors, model/preset, outputs, status, correlation; collapsed summaries are not canonical; omissions/truncation/redactions/unavailable source are shown honestly. |
+| Time scrub | The bottom scrubber selects a projection point; restore remains a [`history.md`](history.md) action. |
+| Streaming | Notifications carry ids and HLC; payload-bearing stream deltas are the explicit exception; stream rendering cannot silently erase source or convert a gap into a filled fact. |
+| Export | A future adapter may export the same rows; export is not a dependency of local history. |
 
-- **Core OTel Attributes**: `reassay.input_snap_id`, `reassay.output_snap_id`, `reassay.context_id`, `reassay.context_seq`, `reassay.branch_id`, `reassay.tx_seq`, `reassay.invocation_id`, `reassay.principal_id`, `reassay.grant_id`, `reassay.preset_id`, `reassay.model.{provider,endpoint_id,id}`, `reassay.hlc.{wall_ms,counter}`, `reassay.concurrency.mode`.
-- **Milestone Span Events (`trace_span_events`)**: `state.waiting_tool`, `state.waiting_human`, `gate.irreversible_wait_timeout`, `conflict.scoped_halt`, `concurrency.history_adjusted_view`, `probe.stale_verification`, `rewind.eh_fork`.
+**Not compatible by design:** trace as canonical replay store; mutating history through a trace row; inferred client-side state; sampling away the local record needed for reconstruct; treating a UI card as the source of truth; inventing non-OTel ids for experiment runs; flattening a transition into an attribute of its kick.
+
+## Basic / minimum units & syntax
+
+**Units:** **trace** → **span** → **event** → **projection**.
+
+| Unit | Role |
+|---|---|
+| **trace** | Correlated observation set for one run or turn. |
+| **span** | Start/end row with status, timing, attributes, and parent/child correlation. |
+| **event** | Point-in-time row attached to a span or trace. |
+| **projection** | Re-queryable read model keyed by canonical ids and a consistent time point. |
+
+### Span kinds
+
+| Kind | Span name | Parent | Carries |
+|---|---|---|---|
+| `run` | `experiment.cell` or `workflow.run` | — | spec hash, assignment, repetition, environment fingerprint |
+| `transition` | `workflow.transition` | `run` | `from`, `to`, `guard`, guard outcome |
+| `kick` | `agent.kick` | `transition` | step id, input references (`snap_id` / `ctx_seq`) |
+| `tool` | the tool name | `kick` | args reference, status, exit/signal, truncation |
+| `oracle` | `experiment.oracle` | `run` | oracle id, input references, score |
+
+A `transition` is a **span, not an attribute** of a `kick`. This is what lets an experiment answer *why* a cell failed: the failing `tool` sits under a `kick` under a `transition`, so the path is read, not inferred.
+
+### Experiment shape
+
+```
+trace   cell: spec_id, assignment, repetition
+├── span   transition  s0 → s1
+│     └── span   kick
+│           └── span   tool
+├── span   transition  s1 → s2
+│     └── span   kick
+│           └── span   tool
+└── event  oracle.result
+```
+
+Three rules:
+
+1. **A cell is one trace.** `trace_id` is minted at cell start; `spec_id`, `assignment`, and `repetition` are resource attributes, not separate id systems.
+2. **A transition is a span.** It is the unit an experiment compares — two cells with the same spec but different paths differ *at* transitions.
+3. **An oracle result is an event with `gen_ai.evaluation.*` attributes** — `name`, `score.value`, `score.label`, `explanation` — so a generic OTel backend charts it without a custom schema.
+
+### Compare
+
+`experiment.compare` aligns cells by **transition path**, not by message order. Cells are path-comparable only when `spec_id` and the environment fingerprint match; otherwise the difference belongs to the environment, not the agent.
+
+### Current rules
+
+1. `context` and `history` remain the canonical stores. `trace` only correlates and projects.
+2. One schema, three views: `history` adds snapshot anchors and tx order to OTel rows; `experiment` adds experiment and evaluation attributes. No parallel id systems.
+3. Trace rows are append-only; a correction is a new event, not an `UPDATE` that rewrites the past.
+4. A view never invents state. It resolves canonical ids, `read_time`, or `(context_id, seq)`.
+5. Trace cannot grant permission, consume an authorization, or perform a rollback.
+6. Missing or incomplete spans are shown as gaps, never silently filled by heuristics.
+7. Retention and sampling may reduce exported telemetry, but local reconstruction never depends on sampled data.
+8. Rows carry actor/source attributes so model, human, and tool effects stay distinguishable.
+
+## Extension boundary
+
+External OTel export, metrics, logs, sampling, retention tiers, and richer span schemas may be added. They must keep the projection read-only and keep canonical reconstruction possible without the trace backend. Process and resource attributes (exit code, signal, truncation, port and build-directory keys, container image) are candidates.
+
+## Not owned
+
+- Canonical conversation and effect records: [`context.md`](context.md), [`history.md`](history.md)
+- Permission and approval: [`authority.md`](authority.md)
+- Concurrency claims: [`concurrency.md`](concurrency.md)
+- UI places, routes, and interaction: [`human_interface.md`](human_interface.md)

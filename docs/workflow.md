@@ -1,102 +1,73 @@
-# `workflow` (Page 3)
+# `workflow`
 
-> **Status**: **Designed 2026-12-02 (rev 2), unscheduled.** Phase 4 builds it; Phase 1–3 ship the read-only trace/run view only. Owner pin: single-player first; state purpose; support only common agent-work patterns; do not hide essential complexity.
+Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
 
-- **Anti-references**: n8n (graph product), generic BPM/compensation engines.
-- **Links**: [`trace.md`](trace.md) · [`execution_history.md`](execution_history.md) · [`authority.md`](authority.md) · [`experiment.md`](experiment.md) · [`computer_use.md`](computer_use.md).
+Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`reference/upstream/`](reference/upstream/).
 
----
+## Definition
 
-## 1. Purpose (single-player)
+`workflow` is **durable recorded control + dataflow**, not merely recorded control flow over agent kicks. A run pins a workflow `spec`; `step`s receive explicit inputs, produce explicit outputs or artifacts, and are connected by `transition`s and data mappings. **Agent kicks are one step kind, not the only kind.** State is projected from `history`; no hidden supervisor or in-memory orchestration is canonical.
 
-**Workflow turns a goal that does not fit in one session into a recorded multi-step action that can pause, resume, and stop honestly at irreversible boundaries.**
+A step can be `agent`, `tool`, `human`, `code`, `subworkflow`, `event`, `wait`, `transform`, `condition`, or `terminal`, where supported. A `spawn_child` agent call is inside an `agent` or `subworkflow` step; it does not replace workflow scheduling, retries, dataflow, human gates, event waits, or recovery.
 
-In single-player, a human is the operator; the agent is labor inside steps—not a second account. The plane exists so “do the thing” survives crash, approval, and rewind without inventing a second runtime beside `eh.*`.
+## Necessity
 
-| Asks | Does not ask |
+A single model turn or subagent cannot provide durable sequencing, checkpointing, replay, retries, timeouts, cancellation, error routing, typed data exchange, parallel joins, event waits, human gates, versioning, or child-run lifecycle. A bare CFG over agent kicks also omits payloads, output schemas, per-step authority, recorded attempts, and failure semantics.
+
+Reuse proven definitions/designs from n8n-style node graphs, data mapping, error outputs, triggers, waits, subworkflows; Temporal-style durable execution, event replay, activities, retries/timeouts, signals, child workflows, cancellation, versioning; and other mature schedulers where compatible. Adapt them to canonical `step` / `transition` / `event` / `attempt` / `data` / `run` / `compensation`, under `authority`, `concurrency`, `trace`, history restoration, and simplicity; no incompatible new primitive, hidden supervisor, free-form second constitution, or runtime dependency. Bounded design keeps the kernel small.
+
+## Supported
+
+| Family | Required design |
 |---|---|
-| How does this job finish across steps? | Is configuration A better than B? → [`experiment.md`](experiment.md) |
-| Where did we stop, and is the world still consistent? | How do we market a visual automator? |
+| **Shapes** | `series(steps[])`; bounded `loop(body, check, max_iterations, ...)`; `fanout(branches[], mode=all|race, ...)`. `fanout --mode all|race` is the CLI rendering. `series`, `loop`, `fanout` are patterns lowered to `transition`s, not separate kernels. `chain`, `cycle`, `fork-join`, `fork_join`, `concu`, `all`, `parallel`, `race`, `first`, `first-winner` names, if exposed by an adapter, are aliases only; `all`, not `concu`, is canonical. |
+| **Fanout** | `all` waits for every branch; `race` adopts the first valid winner. Branch inputs, outputs, ordering, cancellation, join policy, max-fan-out, concurrency, and loser effects are explicit. `all` outputs are keyed by branch id unless recorded otherwise; `race` records which branch won. `loop` and `fanout` are bounded; dynamic fanout has a max. Cancel losers when safe; never pretend already-started irreversible effects were rolled back. |
+| **Control** | Conditions / switch, merge, series, loop, fanout, error routes / outputs, halt/fail/continue, event waits, timers, schedules, triggers, cancellation, child workflows, subworkflows, human gates. No unbounded `while true`. Cycles require exit + budget; retry is separate from workflow cycle retry. |
+| **Step contract** | Id, kind, input/output schema, input mapping, output mapping, artifact/reference outputs, authority scope, timeout, cancellation, retry policy, error policy, compensation policy, idempotency key where relevant, version. A `kick` is not just an agent prompt; it is a recorded activity invocation. |
+| **Data** | Typed dataflow; explicit transformations; references to `history`, blobs, context, workspace, artifacts; per-step inspectable input/output; schemas validated at boundaries. Hidden globals, silent mutation, and unrecorded side channels are forbidden. Agent output must satisfy its declared contract. |
+| **Reliability** | Retry policy: max attempts, retryable vs permanent failure, backoff, jitter, retry budget. Timeouts: schedule-to-start, start-to-close / execution, heartbeat, schedule-to-close / overall where applicable. Attempts are recorded. Retry only when safe; idempotency key + dedup + `max_wait`; uncertain irreversible outcome halts for human, never blind retry. |
+| **Events / triggers** | Manual, app event, webhook, schedule / cron, polling, event subscription, subworkflow, agent trigger; event payload schema; event deduplication; scheduling timezone; cancellation. Triggering does not widen `authority`; runs record source and correlation. Host scheduling may be an adapter, not an extra kernel object. |
+| **Human** | `human` gates / waits / signals / approvals; concrete operation + args; revision feedback; steer / interrupt / cancel; take back queued work. Human guard approves intent only; it is not batch authorization. Irreversible effects recheck `authority` at effect commit. |
+| **Subagent** | Bounded child context, tools, preset, model, budget, output contract, retry, timeout, cancellation, result join. Child authority = parent ∩ request; revocation cascades; cancellation / parent stop cascades. Spawn/send/followup/interrupt/stop/wait/list/resume/join, when exposed, are recorded step operations, not hidden IPC. No unbounded inter-agent mesh. |
+| **Replay / versioning** | Content-addressed `spec`; recorded commands/events/results; deterministic workflow logic; nondeterminism belongs in recorded activities; replay reconstructs state without re-running completed activities. `state_scrub` restores recorded state; `reexec` is honest re-execution in an isolated fork only when allowed and never as fake proof. In-flight runs pin recorded version or replay-compatible patch; breaking changes need versioning; reordered/added/removed durable calls need explicit version handling; editing a spec for new work mints a new hash; replay-test old histories. |
+| **Compensation** | No distributed saga that fakes external undo. Reversible recorded effects may have explicit compensation; irreversible markers cannot be erased. Compensation is opt-in, authorized, ordered, recorded, and checks irreversible markers; failed compensation halts honestly. |
+| **Observability** | Per-run, per-step, per-attempt status, timing, error, input/output references, cancellation, retry count, correlation. `trace` projects recorded `history`; it is not canonical workflow state. `experiment` may evaluate workflow runs but does not redefine workflow semantics. `human_interface` full visibility can expand concrete/rewritten args, accepted calls, instructions/context supplied, authority checks + constraints, provenance, model/preset, outputs/results/artifacts, errors, omissions/redactions; collapsed summaries hide no recorded decision-relevant facts. |
 
-**Practice-complete claim:** the patterns in §3 cover ordinary single-player agent work. Other combinations (arbitrary DAGs, hidden retry machines, cross-system sagas) are *essentially* more complex. That complexity is real; with AI in the loop, obscuring it is worse than refusing it.
+**Not compatible by design:** subagent-only orchestration; hidden in-memory supervisor; chat transcript as orchestrator; silent side effects; unrecorded nondeterminism; unbounded loops / fanout; silent irreversible retry; blanket plan approval; mid-run silent spec edits; fake undo; pure-copy visual DAG; layout-only versioning. A visual DAG may render a canonical recorded spec, but free-form canvas editing does not replace type checks, boundedness, authority, recorded data, or replay-compatible versioning.
 
----
+## Basic / minimum units & syntax
 
-## 2. How agents already reshape work (inventory)
+**Units:** **spec** → **step** → **transition** → **event** → **attempt** → **data** → **run** → **compensation**.
 
-These are the common ways people already change “how the agent works”—not a feature wishlist:
+**Retained primitive:**
 
-| Surface | What changes | Workflow relevance |
-|---|---|---|
-| Model / routing | model, `thinking_effort`, provider | Usually an **experiment** variable; workflow only pins a template per step |
-| Persona / preset | system narrative, skills on/off, tool menu | Step session template |
-| Project teaching | `AGENTS.md`, repo skills, fixtures, index snaps | Inputs as CAS / `base_snap` |
-| Budget & authority | allowlists, capability budget, lease, egress | Step budgets; gates reuse approvals |
-| Pace & memory | `/compact`, trim policy | Step or loop policy—not a new engine |
-| Collaboration shape | subagent delegate, fan-out width | **Advanced** pattern only (§3.3) |
-| Fixed playbooks | “fix → test → PR” scripts | **Chain** (§3.1) |
+```text
+transition <from> -> <to>
+  --guard auto|human|counter|error|event
+  --kick <step>
+  --in <mapping>
+  --out <mapping>
+  --on-error halt|fail|continue|<node>
+```
 
----
+The currently minimal accepted form remains `transition <from> -> <to> --guard auto|human|counter --kick <step>`; added clauses above name required semantics, not claim implemented vendor parity. `<from>` / `<to>` are node ids; initial node is `s0`; a node with no outgoing edge ends its branch. Budgets on `WorkflowSpec` are implicit `counter` guards on every transition. A fork-join / fanout `kick` is a bounded batch; `all` / `race`, concurrency, cancellation, and result join semantics are explicit. `guard` checks are separate from per-step retry.
 
-## 3. Supported patterns (whitelist)
+**Shorthands lowering to `transition`:**
 
-Only these. Compatibility means: substrate already has the pieces; workflow is a thin supervisor over them.
+```text
+series(steps[])
+loop(body, check, max_iterations, ...)
+fanout(branches[], mode=all|race, ...)
+fanout --mode all|race ...
+```
 
-### 3.1 Chain (default)
+**Evaluation:**
 
-Step output → next input **by CAS ref only** (no inline bytes, no side channel). One failure stops the run. Human gates = existing approvals / `WaitingHuman`.
+1. On every taken transition, evaluate guard, check `authority`, `concurrency`, inputs, cancellation, and budgets.
+2. Kick a bounded activity with recorded inputs; record attempts, outputs, errors, retries, timing, cancellation, and result references.
+3. Apply output mapping; route success / error / event / human outcomes; checkpoint from `history`; recover by replay, not rebuilding hidden memory.
+4. On `series`, proceed in recorded order; on `loop`, iterate only while check holds and budget remains; on `fanout mode=all`, wait all; on `fanout mode=race`, accept first valid winner and cancel losers when safe.
+5. Before an irreversible effect, verify concrete authorization, rewritten arguments, ownership, ordering, idempotency / dedup, `max_wait`, cancellation, and irreversible-marker checks. If outcome is uncertain, halt.
+6. Re-check `authority` on every transition, session fork or rewind, child spawn, and effect commit; old approvals do not travel.
 
-*Covers:* multi-step coding, RAG ingest→index→retrieve→answer, linear ops playbooks.
-
-### 3.2 Bounded oracle loop
-
-Act → assert → if fail, retry up to `max_iterations`. Assert = test exit, `eh.diff` golden, or later `cu_assert`. Verdicts are `workflow.signal` / oracle spans—not log grepping.
-
-*Covers:* “edit until tests pass”; not `while true`.
-
-### 3.3 Fan-out / fan-in (advanced, optional in single-player v1)
-
-Decompose → N workers on sibling branches → merge. Merge = **existing OCC + scoped halt + test/oracle gate**—no third conflict class. Single-player v1 may omit shipping this; when shipped, it stays this shape.
-
-*Covers:* coding/science swarm **when the operator already delegates**. Not a reason to build a graph editor.
-
-### 3.4 Human gate (already shipped)
-
-Not a new pattern—workflow embeds the existing approval family at step boundaries.
-
----
-
-## 4. Explicitly incompatible
-
-| Refused | Why (complexity is named, not softened) |
-|---|---|
-| Free-form DAG / n8n canvas | No canonical history coordinate; two operators see two graphs; deep-link lies |
-| Hidden-state retry scheduler | Breaks crash-equivalence with the span log; Temporal-class problem we decline |
-| Distributed compensation / sagas | External effects are **non-rewindable** (honesty rule); fake undo is worse than a marked boundary |
-| Chat transcript as control plane | Session narrative ≠ durable orchestration |
-| OOXML-native steps | Format fights CAS/diff/merge; produce office files as opaque blobs via sandboxed code ([prior pin](workflow.md) retained in spirit—see changelog) |
-| Engineering CI of ReAssay itself | OCC/DDL/gates are product engineering, not workflow runs |
-
----
-
-## 5. Thin core (implementation sketch)
-
-- **`WorkflowSpec`** — immutable CAS JSON: step templates, CAS edges, budgets (`wall`, `tokens`, `max_iterations`, optional `max_fan_out`). Edit = new hash.
-- **Run** — rooted lane subtree (`workflow.run`); fork/diff/rewind = existing Time Tree machinery.
-- **Orchestrator** — no private state. Decisions are pure functions of recorded spans, or an intent span is written before acting. Kill −9 → rebuild frontier from `workflow.*` spans. On every delegate/resume, **re-check authority** (spawn-time grant ≠ resume-time grant).
-- **Compensation** — internal: `eh.rollback_to`. External: never; mark non-rewindable.
-
-Properties worth testing when built (conditional wording): if the orchestrator keeps private state, crash recovery diverges; if edges carry inline bytes, CAS identity and replay rot.
-
----
-
-## 6. Phasing
-
-- **Phase 1–3:** read-only trace / run table over `trace_span_*` (placeholder UI stays).
-- **Phase 4 single-player:** chain + oracle loop + human gate; fan-out when delegation is real.
-- **Later:** multiplayer is the same patterns under multi-principal grants—not a second workflow product.
-
-## Changelog
-
-- 2026-12-02: Initial topology-first design from five use cases.
-- 2026-12-02 (rev 2): Owner direction—single-player first; purpose before topology; whitelist chain / oracle loop / optional fan-out; name refused complexity instead of absorbing it; agent self-modification inventory; practice-complete claim for common patterns only.
+**State:** `state = (last event's `to`, that event's recorded coordinate vector, explicitly mapped data references, pinned spec version, pending waits/timers, attempts, cancellation, budgets)`. Coordinates include `snap_id`, `ctx_seq`, blob/artifact ids, context ids, child run ids, event ids when present. No private supervisor memory. References passed between transitions are recorded, never side channels. Editing a spec mints a new hash for new runs; changing in-flight runs requires recorded replay-compatible patching, not silent mutation.

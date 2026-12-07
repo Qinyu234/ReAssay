@@ -1,108 +1,63 @@
-# `experiment` (Page 4)
+# `experiment`
 
-> **Status**: **Designed 2026-12-02 (rev 2), unscheduled.** Phase 4 builds it; Phase 1–3 passively record only. Owner pin: single-player first; state purpose; support only common configuration-change patterns; do not hide essential complexity; who edits config is a principal question, not a product split.
+Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
 
-- **Anti-references**: Langfuse-as-product (human observability SaaS), “one green run = truth,” trajectory macro replay as reproduction.
-- **Links**: [`execution_history.md`](execution_history.md) · [`trace.md`](trace.md) · [`concurrency.md`](concurrency.md) · [`workflow.md`](workflow.md) · [`computer_use.md`](computer_use.md).
+Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`reference/upstream/`](reference/upstream/).
 
----
+## Definition
 
-## 1. Purpose (single-player)
+`experiment` is **reproducible agent evaluation**: pinned tasks, one varied agent variable cluster, `k` trials, read-only oracles, and accumulated comparison data. It does not promise promotion.
 
-**Experiment leaves a defensible before/after when changing how work is done—then optionally promotes the winner back into configuration.**
+## Necessity
 
-It answers “is this way of working better?” not “how do we finish the job?” (that is [`workflow.md`](workflow.md)).
+Base models change quickly, agent changes are usually unproven, and model actions can be irreversible. Honest, reproducible trials are how improvement is separated from folklore. Inherent model randomness is recorded as `k` trials rather than smoothed into fake determinism. Reuse mature evaluation definitions; **A/B test, backtest, and bench compatibility are priority**, while remaining inside `experiment` + `workflow`, `history`, `trace`, `authority`, `concurrency`, `context`, `model_actuation`, simplicity, and honest reproducibility rather than inventing a separate evaluation framework.
 
-Single-player scope: one operator context, local record, no multi-tenant eval farm. **Any principal with sufficient grant may run or promote** (human or agent)—the product does not fork into “agent-only” vs “human-only” experiment apps. The *primary story* is still improving how the agent works; access control is capability, not species.
+## Supported
 
-| Asks | Does not ask |
+| Family | Supported examples (upstream) |
 |---|---|
-| Did this config change help, across k runs? | How do we finish a multi-step job? → workflow |
-| Can we keep the winner without vibe? | How do we look like Langfuse? |
+| Pin task | Golden, benchmark, regression, backtest, or evaluation case with recorded inputs |
+| Vary one cluster | A/B test or ablation over model / preset / instructions / budget / pace / playbook |
+| Repeat | pass@k, repeated trials, A/B test, backtest, bench; preserve environment + variance |
+| Grade | test suites, golden diffs, LLM judges billed as `context.send`, regression/performance/scoring checks |
+| Compare | multi-lane views; A/B test, backtest, bench, accumulated metrics projected from recorded OTel rows (Langfuse/OTel as observability reference) |
+| Backtest | pinned historical inputs/outputs + recorded chronological/split + leakage policy + scoring; corrections append; replayed history is not new proof |
+| Bench | pinned benchmark tasks + metrics + repeated trials + environment fingerprint + resource budgets; retain failed cells + outputs + timing |
+| Promote (optional) | an explicit, separately authorized write-back of a winning configuration; never implied |
+| Accumulate | every cell keeps its specification, assignment, traces, and scores for later reuse |
 
-**Practice-complete claim:** §3 patterns cover ordinary single-player self-tuning. Richer designs (paired statistics platforms, online bandits, cross-org leaderboards) add **essential** complexity. Name it; do not smuggle it in under a thin UI—especially when an AI will confidently misuse a vague surface.
+**Not compatible by design:** silent memory writes as promotion; replaying a recorded trajectory as proof; mid-run edits of the same spec hash (Goodhart); oracles that write the graded lane; pruning failed cells; treating promotion as the purpose or guarantee of an experiment.
 
----
+## Basic / minimum units & syntax
 
-## 2. How agents (and operators) already change behavior
+**Units:** **spec** → **cell** → **oracle**. Promotion is an optional downstream action, not a unit of the core.
 
-Same inventory as workflow; experiment’s job is to make **changing these** comparable:
-
-| Surface | Typical knobs | Experiment role |
-|---|---|---|
-| Model / routing | model id, `thinking_effort`, provider | Variable cluster A |
-| Persona / preset | prompts, skills, tool menu | Variable cluster B |
-| Project teaching | `AGENTS.md`, skills files, fixtures, `index_snap` | Variable cluster C (pinned to `base_snap`) |
-| Budget & authority | allowlists, budgets, lease/TTL, egress | Variable cluster D |
-| Pace & memory | compact/trim policy | Variable cluster E |
-| Playbook choice | which `WorkflowSpec` hash | Ablation across runbooks |
-
-**Out of experiment’s variable registry:** build-time substrate constants (DDL invariants, OCC math, auth semantics). Those are engineering gates (tests, TLA+, mut+fuzz)—putting them in `ExperimentSpec` pretends a runtime promote can change them. That lie is expensive.
-
----
-
-## 3. Supported patterns (whitelist)
-
-### 3.1 A/B (or small matrix) config compare
-
-Immutable `ExperimentSpec`: fixed task(s) + **one cluster** of variables moved at a time + `k` repetitions. Cells = lane forks. Metrics = **projections over spans** (pass rate, tokens, wall time)—not a second results database.
-
-*Covers:* “new model feels better,” “new preset,” “new AGENTS.md.”
-
-### 3.2 Golden regression sentinel
-
-Fixed `base_snap` + task set; re-run after a config upgrade; failed cells remain first-class lanes.
-
-*Covers:* silent quality drops after model/tooling upgrades.
-
-### 3.3 Explicit promote
-
-Winner write-back (preset / project files / budgets) is itself a recorded change. Single-player default: **approval-gated promote** (same family as destructive ops)—not because humans are a second product, but because self-endorsement without a gate is an integrity hole.
-
-*Covers:* “keep the winner”; not “chat said it was fine.”
-
----
-
-## 4. Explicitly incompatible
-
-| Refused | Why (complexity named) |
+| Unit | Role |
 |---|---|
-| Replay recorded actions as “reproduction” | Replays the tape, not the task—fraud against the reason to record |
-| Judge without identity | LLM-judge is an ordinary billed `context.send` under reservations; anonymous scores are un-auditable |
-| One success as law | Non-determinism is first-class; `k` exists for a reason |
-| Full Langfuse clone | Different product (human SaaS observe); we share span *shape*, not the product boundary |
-| Early McNemar / heavy stats plane | Real complexity; defer until run volume forces it—do not fake rigor |
-| Macro / puppet automation as experiment | Same as trajectory replay |
+| **spec** | Content-addressed experiment: tasks, one variable cluster, `k`, policy |
+| **cell** | One `(assignment × repetition)` run of the agent configuration; exactly one [`trace`](trace.md) |
+| **oracle** | Read-only grader with identity and recorded input references |
 
----
+**Form:** usage by family.
 
-## 5. Thin core (implementation sketch)
+### Pin / vary / run
 
-- **`ExperimentSpec`** — CAS-pinned, immutable; mid-run prompt edit = new spec hash (anti-Goodhart).
-- **Cell** — one branch per (assignment × repetition); budgets bound parallelism; no hidden scheduler state.
-- **Oracle** — `(lane) → verdict` recorded as `experiment.oracle` with `oracle_id`, version, input CAS refs. Boxfile tests, golden diff, later `cu_assert`; judge calls bill like any send.
-- **Metrics** — projections on read; caches/derived views are allowed as *derivatives*, never as truth (tension with read-heavy aggregates is real—admit derived_views when scale hurts; do not pretend JSON span scans stay free forever).
-- **UI** — agent/RPC first (`run` / `compare` / `promote`); Page 4 can stay a thin filter over Time Tree lanes. Single-player does not need an eval IDE.
+| Usage | Meaning |
+|---|---|
+| `experiment.define --k N --cluster <one> <task...>` | Content-addressed spec; exactly one variable cluster; `k ≥ 1` |
+| `experiment.run_cell <spec_id> <assignment> <repetition>` | Run one cell of the agent configuration; `0 ≤ repetition < k` |
 
-Preserved from earlier: passive Phase 1 recording; benchmark import/export adapters as **side doors** (task oracles), not the plane’s reason to exist; native language templates.
+### Grade / compare
 
-Honesty rules (still binding):
+| Usage | Meaning |
+|---|---|
+| `experiment.oracle <cell_id> <oracle_id>` | Read-only grader; records its input references |
+| `experiment.compare <spec_id> [--metric name...]` | Project pass, cost, and time from recorded rows |
 
-1. Replay the task, never the trajectory.  
-2. Nondeterminism declared in the spec (`env_tier`, network, time policy).  
-3. Oracles are suspects—identity travels with the verdict.  
-4. Negative cells are first-class.  
-5. Graders are read-only on the graded lane.
+### Promote (optional)
 
----
+| Usage | Meaning |
+|---|---|
+| `experiment.promote <spec_id> <winner>` | Explicit write-back under [`authority.md`](authority.md); not a guarantee of the experiment |
 
-## 6. Phasing
-
-- **Phase 1–3:** record everything; no experiment authoring UI required.
-- **Phase 4 single-player:** A/B + sentinel + promote; RPC-shaped; thin read UI.
-- **Later multiplayer / multiagent:** same patterns; principals and grants widen—**not** a new experiment metaphysics.
-
-## Changelog
-
-- 2026-12-02: Initial design (matrix + oracles + five use-case profiles).
-- 2026-12-02 (rev 2): Owner direction—single-player first; purpose before machinery; whitelist A/B, golden sentinel, promote; multi-principal access (capability, not species); refuse hidden complexity; agent-modification inventory; build-time substrate excluded from variable registry; practice-complete claim for common patterns only.
+**Syntax:** mid-run edits mint a **new** spec hash. Every cell is one trace whose spans follow [`trace.md`](trace.md) **Span kinds** — a transition is a span, an oracle result is an event — and comparison aligns on the transition path, not on message order. Run the **task**; never replay a recorded trajectory as fake proof. Failed cells stay visible. Oracles never write the graded lane. Randomness is preserved as trials. Cells are comparable only when the environment fingerprint is pinned at cell start; otherwise variance belongs to the environment, not the agent. An experiment accumulates reproducible data; promotion happens only by an explicit, authorized action, and is never assumed.
