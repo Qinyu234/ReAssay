@@ -7,7 +7,7 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - **Minimal substrate.** Reject complexity that does not buy capability. Grow by composing a few primitives, not by accumulating harness surface.
 - **`taste + model + scaffold`.** Human taste is the scarce observation/feedback layer; the model is the reasoner; the scaffold turns text into execution. Taste exists but should be compressed over time.
 - **`goal + eval + policy`.** Goal anchors the work without becoming rigid; eval must resist Goodhart and adversarial feedback; policy is the optimized object with a huge discrete space.
-- **Agent architecture as an extreme development paradigm.** More than XP: foundation, commitments, guardrails, self-damage limits, and compatibility for adoption/data.
+- **Agent architecture is a three-way best-practice tension.** XP-style rapid development, massive extensibility, and compatibility with existing paradigms pull against each other. The architecture is the honest trade-off among them, plus the foundation, commitments, guardrails, and self-damage limits that keep the trade-off from collapsing.
 - **`6+3+2`.** Six objects: `filesystem`, `workspace`, `session`, `history`, `workflow`, `experiment`. Three cross-cutting docs: `authority`, `concurrency`, `traceability`. Two surfaces: `human_interface`, `model_actuation`.
 - **Session is virtual; context is real.** `session` is an append-only list of pointers; `context` is the real event stream and exact model window.
 - **Full visibility.** Every recorded decision input/output is inspectable or explicitly marked as an omission, truncation, redaction, unrecorded, or unavailable gap. No hidden reasoning, no invented facts, no silent effects.
@@ -15,93 +15,166 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - **Safe regex only.** Go/Rust native safe engines; reject exponential-backtracking patterns after AST analysis.
 - **No pipeline DSL.** Compose primitives explicitly; no hidden pipeline syntax.
 - **Authority is a capability/ownership problem.** Root sovereignty, monotonic downward grants, explicit reversible/irreversible classes, no permission from prose or trace.
-- **UI is a first-class surface.** Full visibility, three-column clarity, normal density, and game-like engagement are design goals; production changes stay minimal until the design is pinned.
+- **UI is a first-class surface.** Full visibility, one streaming transcript with three row alignments, normal density, and game-like engagement are design goals; build in the real app stack, not a separate design toy.
 
-## Current state
+## Planning rules
 
-- Core docs live at `docs/` top level: 6 objects + 3 cross-cutting + 2 surfaces + index.
-- `docs/context.md` was renamed to `docs/session.md`; the `context` object was not renamed or merged.
-- `docs/trace.md` was renamed to `docs/traceability.md`; all references updated.
-- Implementation contracts moved back under `docs/engineering/`: `api_contract.md`, `schema_and_contracts.md`.
-- Root `README.md` and `docs/README.md` are navigation-only.
-- `docs/session.md` now models `session` as a virtual append-only pointer list over a real `context` stream.
-- Backend Phase-1 store/RPC exists; targeted `internal/store` and `internal/manifest` tests pass. Full-suite baseline is not clean and must be tracked separately.
-- `main` is ahead of `origin/main`; push is currently blocked by network/proxy.
+1. A task starts only when every prerequisite is done.
+2. Parallel work must not edit the same files.
+3. Subagents do not commit; the driver reviews diffs and commits.
+4. Docs are law. Backend work waits for the docs decisions it depends on.
+5. Scratch experiments stay outside the repo, or under `docs/engineering/proposals/` if they are design records.
+
+## Dependency graph
+
+```text
+A0 decisions (done)
+ ├─> A1 object docs slimming ─┐
+ ├─> A2 cross-cutting docs ───┼─> A3 link verification
+ ├─> B1 transcript UI ─> B2 trace mirror ─> B3 engagement
+ ├─> D1 workflow design ─> D2 workflow + OTel ─> E2 experiment runtime
+ │                        └─> E1 experiment design
+ └─> C1 session/context + store ─> C2 filesystem/workspace/history
+                                  └─> C3 authority/concurrency ─> F1 scale
+```
+
+Critical path: `A0 → A1/A2 → C1 → C2 → C3 → F1`.
+
+Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has a hard prerequisite.
+
+## Lanes
+
+### Lane A — Docs law
+
+| ID | Task | Depends on | Files |
+|---|---|---|---|
+| A0 | Confirm session, archive, and composite decisions | — | `docs/session.md` (done) |
+| A1 | Slim object docs: duplication, filler, ambiguity | A0 | `filesystem`, `workspace`, `history`, `experiment` |
+| A2 | Slim cross-cutting and surface docs | A0 | `authority`, `concurrency`, `traceability`, `human_interface`, `model_actuation` |
+| A3 | Verify links and stale paths after slimming | A1, A2 | repo-wide, read-only |
+
+### Lane B — UI
+
+| ID | Task | Depends on | Files |
+|---|---|---|---|
+| B1 | Three-row streaming transcript in the real app | A0 | `app/src/routes/SessionRoute.tsx`, `app/src/styles/app.css` |
+| B2 | Trace mirrors left/right while tool stays center | B1 | same as B1 |
+| B3 | Game-like engagement direction | B1, owner input | `docs/human_interface.md`, UI proposal |
+
+### Lane C — Backend substrate
+
+| ID | Task | Depends on | Files |
+|---|---|---|---|
+| C1 | Session/context model and store alignment | A1, A2 | `backend/internal/store` |
+| C2 | `filesystem`, `workspace`, `history` substrate | C1 | backend |
+| C3 | `authority`, `concurrency` substrate | C2 | backend |
+| C0 | Remove dead code; keep backend aligned with docs | can run with C1 | backend |
+
+### Lane D — Workflow and OTel
+
+| ID | Task | Depends on | Files |
+|---|---|---|---|
+| D1 | Workflow well-design proposal (n8n, Temporal) | A2 vocabulary | `docs/engineering/proposals/workflow_design.md` |
+| D2 | Workflow implementation + OTel span writer | D1 | backend, `docs/engineering/schema_and_contracts.md` |
+
+### Lane E — Experiment
+
+| ID | Task | Depends on | Files |
+|---|---|---|---|
+| E1 | Experiment design proposal | D1 | `docs/engineering/proposals/experiment_design.md` |
+| E2 | Executable experiment runtime | E1, D2 | backend |
+
+### Lane F — Scale
+
+| ID | Task | Depends on | Files |
+|---|---|---|---|
+| F1 | Multiplayer, multiagent, multiplatform authority | C3 | deferred |
 
 ## Tasks
 
 ### Phase 0 — Docs and repo hygiene
 
-- [x] Rename `docs/context.md` to `docs/session.md`; keep `context` as the real object.
+- [x] **A0** Rename `docs/context.md` to `docs/session.md`; keep `context` as the real object.
 - [x] Rename `docs/trace.md` to `docs/traceability.md`; update references.
 - [x] Move `api_contract.md` and `schema_and_contracts.md` back under `docs/engineering/`.
 - [x] Make root `README.md` and `docs/README.md` navigation-only.
 - [x] Sync the `docs-6-3-2` documentation set into `main` without merging unrelated code.
 - [x] Update `.gitignore` for scratch and test artifacts; commit all current work.
-- [ ] Slim the remaining core docs one by one: remove duplication, filler, and ambiguity; preserve decisions.
-- [ ] Reconcile every core doc with the final `session`/`context` model.
-- [ ] Verify all links after renames and moves; no stale `context.md`, `trace.md`, or top-level contract paths.
-- [ ] Decide archive semantics: `session.archive` (display prune + teardown + reclaim) vs `context.archive` (seal stream).
-- [ ] Decide the final core operation set: `create`, `append`, `archive`, `read`, `grep`; `session` adds `glob`.
-- [ ] Decide where higher-order composites live: `session.compact`, configuration changes, multi-session retry, child spawn.
+- [x] **A0** Model `session` as a virtual append-only pointer list over a real `context` stream.
+- [ ] **A1** Slim object docs: remove duplication, filler, and ambiguity; preserve decisions.
+- [ ] **A2** Slim cross-cutting and surface docs; preserve decisions.
+- [ ] **A3** Verify all links after renames and moves; no stale `context.md`, `trace.md`, or top-level contract paths.
+- [ ] **A0** Archive semantics: `session.archive` (display prune + teardown + reclaim) and `context.archive` (seal stream) are orthogonal.
+- [ ] **A0** Core operation set: `create`, `append`, `archive`, `read`, `grep`; `session` adds `glob`.
+- [ ] **A0** Composite placement: `session.compact` is a session composite; retry is workflow; child spawn is workflow.
 
 ### Phase 1 — Substrate
 
-- [ ] `filesystem`: real host-tree bytes, paths, metadata, recorded reversible mutations.
-- [ ] `workspace`: virtual mounts/root sets, app-provided domains, discovery scopes, toolchain slots, shims.
-- [ ] `history`: append-only events, snapshots, forward/backward ops, reconstruct/diff/fork/rewind.
-- [ ] `session`/`context`: virtual pointer list + real event stream; clear ownership and operation split.
-- [ ] `authority`: root sovereignty, read/write/exec permission, ownership, attenuation, irreversible authorization.
-- [ ] `concurrency`: HLC ordering, expiring claims, OCC read/write sets, scoped branch halt, fail-closed conflict.
-- [ ] Remove dead code and keep the backend aligned with the docs.
+- [ ] **C1** `session`/`context`: virtual pointer list + real event stream; clear ownership and operation split.
+- [ ] **C2** `filesystem`: real host-tree bytes, paths, metadata, recorded reversible mutations.
+- [ ] **C2** `workspace`: virtual mounts/root sets, app-provided domains, discovery scopes, toolchain slots, shims.
+- [ ] **C2** `history`: append-only events, snapshots, forward/backward ops, reconstruct/diff/fork/rewind.
+- [ ] **C3** `authority`: root sovereignty, read/write/exec permission, ownership, attenuation, irreversible authorization.
+- [ ] **C3** `concurrency`: HLC ordering, expiring claims, OCC read/write sets, scoped branch halt, fail-closed conflict.
+- [ ] **C0** Remove dead code and keep the backend aligned with the docs.
 
 ### Phase 2 — Workflow and OTel
 
-- [ ] Design `workflow` properly, using mature systems (n8n, Temporal) under the `6+3+2` and minimalism constraints.
-- [ ] Define durable steps, retries, timeouts, cancellation, error routes, human gates, replay/versioning, compensation, and `fanout all|race`.
-- [ ] Reconcile `workflow.*` span reservations in the schema and `traceability` vocabulary.
-- [ ] Integrate OTel through a custom append-only span writer; no sampling gaps, explicit overflow, no second source of truth.
-- [ ] Keep workflow canonical history independent of trace data.
+- [ ] **D1** Design `workflow` properly, using mature systems (n8n, Temporal) under the `6+3+2` and minimalism constraints.
+- [ ] **D2** Define durable steps, retries, timeouts, cancellation, error routes, human gates, replay/versioning, compensation, and `fanout all|race`.
+- [ ] **D2** Reconcile `workflow.*` span reservations in the schema and `traceability` vocabulary.
+- [ ] **D2** Integrate OTel through a custom append-only span writer; no sampling gaps, explicit overflow, no second source of truth.
+- [ ] **D2** Keep workflow canonical history independent of trace data.
 
 ### Phase 3 — Experiment
 
-- [ ] Make `experiment` executable: restricted language, legal versioned instruction replacement, disabled features, binary/bind boundary.
-- [ ] Prioritize A/B test, backtest, and benchmark compatibility.
-- [ ] Define pinned specs, cells, read-only oracles, repeated trials, confidence intervals, and promotion gates.
-- [ ] Keep experiment separate from ordinary workflow execution.
+- [ ] **E1** Make `experiment` executable: restricted language, legal versioned instruction replacement, disabled features, binary/bind boundary.
+- [ ] **E1** Prioritize A/B test, backtest, and benchmark compatibility.
+- [ ] **E2** Define pinned specs, cells, read-only oracles, repeated trials, confidence intervals, and promotion gates.
+- [ ] **E2** Keep experiment separate from ordinary workflow execution.
 
 ### Phase 4 — UI
 
-- [ ] Full visibility and expandable inspection of model activity and decision inputs/outputs.
-- [ ] Three-column layout: model left, tools center, human right; `trace` can mirror left/right.
-- [ ] Normal density: compact dialog spacing, left `block + 2 offsets`, center `offset + block + offset`, right `2 offsets`.
-- [ ] Use OpenUI as an exploration harness for multiple variants; keep production changes minimal until pinned.
-- [ ] Decide the game-like engagement direction without breaking full visibility or minimal change.
+- [ ] **B1** Full visibility and expandable inspection of model activity and decision inputs/outputs.
+- [ ] **B1** Use one plain streaming transcript. No custom grid, no fixed three-pane layout.
+- [ ] **B1** Only three row patterns:
+  - `offset + block` (model, left)
+  - `small offset + small block` (tool, center)
+  - `block + offset` (human, right)
+- [ ] **B1** Rows append vertically while streaming; content height is natural; no truncation, fixed height, or hidden overflow.
+- [ ] **B2** `trace` mirrors left/right while keeping tool center.
+- [ ] **B1** Implement directly in `app/` with the existing React 18 + Vite stack and current CSS tokens. No OpenUI, no separate design system.
+- [ ] **B1** Copy established chat/transcript behavior instead of inventing a layout language.
+- [ ] **B3** Decide the game-like engagement direction without breaking full visibility or minimal change.
 
 ### Phase 5 — Scale
 
-- [ ] Extend authority toward multiplayer, multiagent, and multiplatform use.
-- [ ] Decide whether the web surface needs a separate permission type.
-- [ ] Define ownership as a heap/lease model: seize/return, standing grant, peer negotiation, conflict notice.
-- [ ] Keep future direction in the roadmap, not back in frozen core docs.
+- [ ] **F1** Extend authority toward multiplayer, multiagent, and multiplatform use.
+- [ ] **F1** Decide whether the web surface needs a separate permission type.
+- [ ] **F1** Define ownership as a heap/lease model: seize/return, standing grant, peer negotiation, conflict notice.
+- [ ] **F1** Keep future direction in the roadmap, not back in frozen core docs.
 
-## Open decisions
+## Decisions
 
-- Canonical noun in APIs: document is `session`, but the real object remains `context`. Confirm the public vocabulary.
-- `session.archive` vs `context.archive`: one teardown path or orthogonal?
-- `session.compact`: primitive or composite?
-- Retry: workflow-level or multi-session composite?
-- Model-parameter changes: confirm the new-session recipe is the only supported path; no in-place switching.
-- `authority`: which mechanisms belong in the core doc vs lower-layer implementation? "Heap" is not yet defined.
-- `experiment`: what exactly is a "legal versioned instruction" and which language features are disabled?
-- `traceability`: define "full protection" as canonical history + provenance + recoverable source, with selective display/export curation.
-- UI: what does "game-like / anti-pattern engagement" mean in verifiable terms?
+Defaults below unblock work. The owner can veto any default; a veto re-opens the dependants.
+
+- Archive semantics: `session.archive` and `context.archive` are orthogonal. Both append a marker; neither deletes canonical events.
+- Core operations: `create`, `append`, `archive`, `read`, `grep`; `session` adds `glob`.
+- `session.compact`: composite, not a core primitive.
+- Retry: workflow-level, spanning multiple sessions.
+- Model-parameter changes: new session only; no in-place switching.
+- Public noun: documents say `session`; the real backend object remains `context`.
+- `authority`: core doc keeps principles and selection criteria; heap/lease mechanics live in engineering.
+- `experiment`: define "legal versioned instruction" in the E1 proposal before implementing.
+- `traceability`: "full protection" means canonical history + provenance + recoverable source; display and export may be curated.
+- UI: "game-like" is an open design question; it cannot break full visibility or minimal change.
 
 ## Verification
 
 - No CJK in repo docs or code.
-- Link check after every rename or move.
+- Link check after every rename, move, or doc slimming.
 - `go test ./internal/store -run TestResolveSchemaDocFromRepoRoot`
 - `go test ./internal/manifest`
+- `cd app; npm run typecheck; npm test; npm run build` after UI changes.
 - `pytest tests/backend/ddl` and `pytest tests/backend/rpc` when the binary and toolchain are available.
 - Track the pre-existing full-suite baseline separately; do not claim a clean suite until it is clean.
