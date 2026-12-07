@@ -25,7 +25,7 @@ The compatibility pipeline is: survey → candidate capability → `human_interf
 |---|---|---|
 | [`filesystem.md`](filesystem.md) | Real host-tree bytes, paths, metadata, recorded reversible mutations | Virtual mounts, discovery, app launch, execution permission |
 | [`workspace.md`](workspace.md) | OS-level virtual mounts/root sets, app-provided documents + software/application domains, discovery scopes, toolchain slots, adapter/shim arrangement | Real bytes, app/session lifecycle unless it changes roots/mounts/domains, permission |
-| [`context.md`](context.md) | Append-only stream + instantaneous exact model-facing window + session pointer; human-facing `session` over chained context; shared object for six atomic capabilities | Separate memory kernel, rollback, permission widening, workflow state |
+| [`context.md`](context.md) | Append-only stream + instantaneous exact model-facing window + session pointer list; human-facing `session` connections + streaming + authority object over chained context; shared object for six atomic capabilities | Separate memory kernel, rollback, permission widening, workflow state |
 | [`history.md`](history.md) | Append-only events, snapshots, forward/backward ops, reconstruct/diff/fork/rewind | Telemetry-only trace, hidden side effects, external restoration |
 | [`workflow.md`](workflow.md) | Durable recorded control + dataflow over steps; agent kicks are one step kind | Hidden supervisor, subagent-only orchestration, silent irreversible retry |
 | [`experiment.md`](experiment.md) | Reproducible evaluation: pinned specs, cells, read-only oracles, accumulated comparison | Ordinary workflow execution, silent promotion, fake replay proof |
