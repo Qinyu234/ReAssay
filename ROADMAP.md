@@ -32,15 +32,19 @@ A0 decisions (done)
  ├─> A1 object docs slimming ─┐
  ├─> A2 cross-cutting docs ───┼─> A3 link verification
  ├─> B1 transcript UI ─> B2 trace mirror ─> B3 engagement
- ├─> D1 workflow design ─> D2 workflow + OTel ─> E2 experiment runtime
- │                        └─> E1 experiment design
+ ├─> D1 joint workflow + experiment selection
+ │     └─> D2 workflow kernel design ─> D3 workflow + OTel ─> E2 experiment runtime
+ │                                    └─> E1 experiment model
  └─> C1 session/context + store ─> C2 filesystem/workspace/history
                                   └─> C3 authority/concurrency ─> F1 scale
 ```
 
-Critical path: `A0 → A1/A2 → C1 → C2 → C3 → F1`.
+Backend critical path: `A0 → A1/A2 → C1 → C2 → C3 → F1`.
+Product critical path: `A0 → D1 → D2 → D3 → E2`.
 
 Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has a hard prerequisite.
+
+`D1` is an investigation and selection gate, not a design. `D2` waits for owner sign-off on `D1`. `E1` cannot start before `D2` because experiment and workflow are selected jointly, workflow first.
 
 ## Lanes
 
@@ -49,7 +53,7 @@ Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has 
 | ID | Task | Depends on | Files |
 |---|---|---|---|
 | A0 | Confirm session, archive, and composite decisions | — | `docs/session.md` (done) |
-| A1 | Slim object docs: duplication, filler, ambiguity | A0 | `filesystem`, `workspace`, `history`, `experiment` |
+| A1 | Slim object docs: duplication, filler, ambiguity | A0 | `filesystem`, `workspace`, `history` (`experiment` waits for E1) |
 | A2 | Slim cross-cutting and surface docs | A0 | `authority`, `concurrency`, `traceability`, `human_interface`, `model_actuation` |
 | A3 | Verify links and stale paths after slimming | A1, A2 | repo-wide, read-only |
 
@@ -74,15 +78,18 @@ Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has 
 
 | ID | Task | Depends on | Files |
 |---|---|---|---|
-| D1 | Workflow well-design proposal (n8n, Temporal) | A2 vocabulary | `docs/engineering/proposals/workflow_design.md` |
-| D2 | Workflow implementation + OTel span writer | D1 | backend, `docs/engineering/schema_and_contracts.md` |
+| D1 | Joint workflow + experiment investigation and selection | A2 vocabulary | `docs/engineering/proposals/workflow_and_experiment_selection.md` |
+| D2 | Minimal workflow kernel design | D1, owner sign-off | `docs/workflow.md` revision + proposal |
+| D3 | Workflow implementation + OTel span writer | D2 | backend, `docs/engineering/schema_and_contracts.md` |
 
 ### Lane E — Experiment
 
+`experiment` is deliberately small: a **parameter matrix**, a **script**, and an **evaluation matrix**. The hard parts are setup, reuse of mature designs, permission safety under script registration, and the agent-system boundary.
+
 | ID | Task | Depends on | Files |
 |---|---|---|---|
-| E1 | Experiment design proposal | D1 | `docs/engineering/proposals/experiment_design.md` |
-| E2 | Executable experiment runtime | E1, D2 | backend |
+| E1 | Experiment model: matrix + script + evaluation matrix; registration safety | D2 | `docs/engineering/proposals/experiment_model.md` |
+| E2 | Executable experiment runtime | E1, D3 | backend |
 
 ### Lane F — Scale
 
@@ -120,18 +127,23 @@ Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has 
 
 ### Phase 2 — Workflow and OTel
 
-- [ ] **D1** Design `workflow` properly, using mature systems (n8n, Temporal) under the `6+3+2` and minimalism constraints.
-- [ ] **D2** Define durable steps, retries, timeouts, cancellation, error routes, human gates, replay/versioning, compensation, and `fanout all|race`.
-- [ ] **D2** Reconcile `workflow.*` span reservations in the schema and `traceability` vocabulary.
-- [ ] **D2** Integrate OTel through a custom append-only span writer; no sampling gaps, explicit overflow, no second source of truth.
-- [ ] **D2** Keep workflow canonical history independent of trace data.
+- [ ] **D1** Investigate existing paradigms and de facto specifications: durable execution, ETL orchestration, node graphs, agent orchestration, and experiment tooling.
+- [ ] **D1** Compare candidates on history automation, traceability, permission safety, compatibility, agent-system fit, operational cost, and minimal-substrate fit.
+- [ ] **D1** Select workflow + experiment jointly; workflow first. Produce a recommendation, runner-up, and evidence.
+- [ ] **D1** Define the agent-system boundary: what is a workflow step, what is agent-internal, and which authoring styles are compatible.
+- [ ] **D2** After owner sign-off, design the minimal workflow kernel: steps, transitions, attempts, retries, timeouts, cancellation, error routes, human gates, replay/versioning, compensation, `fanout all|race`.
+- [ ] **D3** Reconcile `workflow.*` span reservations in the schema and `traceability` vocabulary.
+- [ ] **D3** Integrate OTel through a custom append-only span writer; no sampling gaps, explicit overflow, no second source of truth.
+- [ ] **D3** Keep workflow canonical history independent of trace data.
 
 ### Phase 3 — Experiment
 
-- [ ] **E1** Make `experiment` executable: restricted language, legal versioned instruction replacement, disabled features, binary/bind boundary.
-- [ ] **E1** Prioritize A/B test, backtest, and benchmark compatibility.
-- [ ] **E2** Define pinned specs, cells, read-only oracles, repeated trials, confidence intervals, and promotion gates.
-- [ ] **E2** Keep experiment separate from ordinary workflow execution.
+- [ ] **E1** Model `experiment` minimally: a parameter matrix, a script, and an evaluation matrix. Nothing more in the core.
+- [ ] **E1** Define setup and reuse of mature designs instead of inventing an evaluation framework.
+- [ ] **E1** Make script registration an authority operation: declared capabilities, no self-grant, no ambient authority, fail closed.
+- [ ] **E1** Separate agent-system concerns from workflow and experiment concerns; document compatible authoring styles.
+- [ ] **E2** Runtime: cells, read-only oracles, repeated trials, recorded environment, failed cells retained.
+- [ ] **E2** Optional promotion is a separate authorized write-back; never implied by an experiment.
 
 ### Phase 4 — UI
 
@@ -165,7 +177,10 @@ Defaults below unblock work. The owner can veto any default; a veto re-opens the
 - Model-parameter changes: new session only; no in-place switching.
 - Public noun: documents say `session`; the real backend object remains `context`.
 - `authority`: core doc keeps principles and selection criteria; heap/lease mechanics live in engineering.
-- `experiment`: define "legal versioned instruction" in the E1 proposal before implementing.
+- `experiment` core: parameter matrix + script + evaluation matrix. No separate evaluation framework.
+- Workflow and experiment are selected jointly; workflow first. `D1` is investigation and selection, not a design.
+- Script registration is an authority operation. Registration declares capabilities; runtime authority is evaluated per step/cell; scripts cannot self-grant.
+- Agent-system boundary is explicit: model turn, session/context, tool calls, subagents, and presets are agent-internal; durable control and dataflow are workflow; matrix execution and grading are experiment.
 - `traceability`: "full protection" means canonical history + provenance + recoverable source; display and export may be curated.
 - UI: "game-like" is an open design question; it cannot break full visibility or minimal change.
 
