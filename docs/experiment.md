@@ -16,6 +16,7 @@ Base models change quickly, agent changes are usually unproven, and model action
 
 | Family | Supported examples (upstream) |
 |---|---|
+| Register executable | Pinned task, workflow/agent, variant, hook, or oracle; valid restricted-language replacement; reviewed adapter; versioned source or prebuilt artifact; inputs/outputs; toolchain + environment; authority + reversibility; provenance + lifecycle |
 | Pin task | Golden, benchmark, regression, backtest, or evaluation case with recorded inputs |
 | Vary one cluster | A/B test or ablation over model / preset / instructions / budget / pace / playbook |
 | Repeat | pass@k, repeated trials, A/B test, backtest, bench; preserve environment + variance |
@@ -39,6 +40,12 @@ Base models change quickly, agent changes are usually unproven, and model action
 | **oracle** | Read-only grader with identity and recorded input references |
 
 **Form:** usage by family.
+
+### Register executables (prerequisite)
+
+`experiment.define` refers only to registered executables. Register id + version + kind + source/prebuilt artifact + adapter + entrypoint + input/output schema + artifacts + pinned toolchain + recorded environment + required authority + reversibility/irreversibility + provenance + cleanup/lifetime; content-address what can be pinned. Registered executables include tasks, variant constructors, hooks, oracles, binary libraries, and language bindings; recorded environment + authority are part of reproducibility, not silent ambient access.
+
+**Restricted-language variants.** Variables are explicit. Replacement may substitute registered valid versioned instructions/constructs with another registered valid version; invalid replacements are rejected. Unsupported or disabled language features are not silently emulated. Binary libraries + `bind` require pinned binaries + reviewed bindings or adapters + pinned ABI/toolchain + provenance; no silent rebuild from unpinned source. Agent execution can implement reviewed shims inside `authority`, `history`, `concurrency`, and recorded environments; implementation possibility is not verified compatibility.
 
 ### Pin / vary / run
 

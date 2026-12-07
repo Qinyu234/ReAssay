@@ -115,7 +115,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 | CTX-01 | Append user/assistant turns | Pi messages/session format | H: composer | Auto: provider output | `context`: `context.append` | routed |
 | CTX-02 | Store tool call/result events | Pi tool calls; OpenAI function calling | H: tool cards | M: call event (not a context op) | `context.append` + `model_actuation` | routed |
 | CTX-03 | Send / stream a model turn | Pi prompt/stream | H: send/cancel | Auto: runtime `send` | `context.send` | routed |
-| CTX-04 | Compact context | Pi `/compact`, auto-compaction | H: `/compact` action only at `Ready` | — | composed from the six `context` instructions: `append` → `send` → `append` → `archive` → `create` → `append` | routed |
+| CTX-04 | Compact context | Pi `/compact`, auto-compaction | H: `/compact` action only at `Ready` | — | `context` `compact` instruction; result + source refs → memory; `session.create` with preset auto-appends previous compact result; no separate pipeline | routed |
 | CTX-05 | Bind preset/model/tools | Pi SDK; provider profiles | H: model/preset selector | — | `session.bind_preset` (session state, not a context instruction) | routed |
 | CTX-06 | Steer / interrupt | Pi `steer` / `followUp` / abort | H: steer action | — | `context.append`; wait-state transition | candidate |
 | CTX-07 | Spawn child session | Pi subagents; delegation products | H: inspect only | M: `runtime.spawn_child` candidate | `runtime.spawn_child`; scope attenuates | candidate |
@@ -220,7 +220,7 @@ These are not core law. They are kept as candidates until measurement or a lab n
 
 - `resume (brief + keywords)` plus a roster and `sub` lineage, for inter-agent discovery and long-term recall. It also doubles as a per-turn working summary and as the seed for `compact`.
 - A model classifier to **sort** reversible prompts. It may advise; it never authorizes.
-- Per-turn summaries as compact seeds. If long-context models make them unnecessary, drop them without touching the six instructions.
+- Per-turn summaries as compact seeds. If long-context models make them unnecessary, drop them without changing `compact` or the other `context` instructions.
 
 ## Toolchain realities (five-language subset)
 

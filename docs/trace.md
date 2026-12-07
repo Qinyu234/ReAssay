@@ -1,6 +1,8 @@
-# `trace`
+# `traceability`
 
-Cross-cutting observability document. Not a tool schema and not canonical storage.
+Cross-cutting observability + recoverability document. Not a tool schema and not canonical storage.
+
+**Naming:** `traceability` is the accurate concept name; `trace` remains the short document / projection name. Renaming the file or CLI would require separate alias + link migration and is not implied. What matters is not merely emitting OTel events but preserving enough honest provenance + recorded facts + recovery references to reconstruct what can be reconstructed.
 
 **Owns:** the OTel schema and the span vocabulary shared with `experiment`, plus the read-only projections used by the time scrubber and the human views. `history` borrows the row shape for correlation; it does not take its semantics from here — its purpose is time travel, not telemetry.
 **Does not own:** context or effect history, permission decisions, rollback, or the UI information architecture.
@@ -12,6 +14,12 @@ Cross-cutting observability document. Not a tool schema and not canonical storag
 ## Necessity
 
 OTel already defines distributed correlation and the GenAI and evaluation conventions. Reusing that vocabulary keeps `history` and `experiment` native to any OTel backend without turning observability into a second source of truth. Trace links what happened; it never becomes what happened.
+
+## Selective retention + honest limits
+
+Under `taste + model + scaffold`, agent data is expensive. Removing repetitive junk accumulation from future model-facing context, generated scratch, duplicate output, or exported telemetry can improve data use **only if** canonical history + provenance + recoverable source remain; selective curation does not erase canonical records. `compact` shapes what the model sees, not what happened. Failed cells + failed outputs + variance + environment + timing remain. Full protection means complete append-only provenance + restoration for recorded reversible scope, not absolute permission or perfect recall.
+
+Protection + reconstruction are selective in practice. Unrecorded content, secrets + redactions, external changes, irreversible effects, unrecorded randomness, expired access, retention loss, sampling of exported telemetry, or insufficient snapshots leave explicit gaps. `reexec`, when separately allowed, can diverge because of inherent randomness, changed environment, or concurrent ordering. Concurrency conflicts + irreversible/external effects can defeat compensation; no absolute undo, no claim that concurrency compensation restores everything. Missing + incomplete records remain visible rather than filled in.
 
 ## Supported
 

@@ -29,6 +29,7 @@ Dissatisfaction with **architecture that grows complex by default**, against the
 8. The current three-surface workbench is the UI baseline. Copy supported capabilities from existing tools; do not invent a new UI language.
 9. Do not resurrect old Preferences / thesis / Owns keyword salad as live law.
 10. Upstream originals for mechanical checks: [`docs/reference/upstream/`](docs/reference/upstream/).
+11. **Scale direction, not extra current permission:** multiplayer + multiagent + multiplatform expansion, including web, reuses `principal → scope → capability → grant → authorization`, attenuation, revocation, conflict + provenance + recheck; simplify `authority`, no parallel kernel. Whether web needs a separate permission type remains a focused open question; no web-specific type is assumed.
 
 ## Entry
 
