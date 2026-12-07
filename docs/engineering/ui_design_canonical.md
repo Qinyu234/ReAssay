@@ -23,7 +23,7 @@ UI lives in `app/` + `docs/engineering/`, not `docs/trace.md`. Mock mode at `htt
 
 ## References (link, do not copy)
 
-- Frozen core: `docs/trace.md`, `docs/workspace.md`, `docs/context.md`, `docs/execution_history.md`, `docs/workflow.md`, `docs/experiment.md`, `docs/filesystem.md`, `docs/authority.md`, `docs/concurrency.md`.
+- Frozen core: `docs/trace.md`, `docs/workspace.md`, `docs/session.md`, `docs/history.md`, `docs/workflow.md`, `docs/experiment.md`, `docs/filesystem.md`, `docs/authority.md`, `docs/concurrency.md`.
 - Pinned baseline: `docs/engineering/ui_design.md`, `docs/engineering/frontend.md`.
 - Interfaces: `docs/engineering/api_contract.md`, `docs/engineering/schema_and_contracts.md`.
 - Versions: `docs/engineering/ui_design.v1_pinned.md`, `docs/engineering/ui_design.v2_current.md`.

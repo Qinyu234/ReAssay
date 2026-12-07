@@ -32,7 +32,7 @@ Call → result/failure records preserve concrete arguments (including rewritten
 | `history.rewind` / `history.fork` | **exec** (recorded) | [`history.md`](history.md); rewind follows authorization |
 | `workflow` inspect / advance | **exec** (recorded) | [`workflow.md`](workflow.md); durable recorded transition table over steps |
 | `experiment` run / compare | **exec** (recorded) | [`experiment.md`](experiment.md); candidate |
-| `spawn_child` | **exec** (delegation) | [`context.md`](context.md) plus [`authority.md`](authority.md); candidate |
+| `spawn_child` | **exec** (delegation) | [`session.md`](session.md) plus [`authority.md`](authority.md); candidate |
 | External push / purge / public egress from private data | **exec — irreversible** | [`authority.md`](authority.md) |
 
 Surface names may mimic vendors. Aliases live in the adapter or preset, never in kernel state.

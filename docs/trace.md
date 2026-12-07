@@ -100,7 +100,7 @@ External OTel export, metrics, logs, sampling, retention tiers, and richer span 
 
 ## Not owned
 
-- Canonical conversation and effect records: [`context.md`](context.md), [`history.md`](history.md)
+- Canonical conversation and effect records: [`session.md`](session.md), [`history.md`](history.md)
 - Permission and approval: [`authority.md`](authority.md)
 - Concurrency claims: [`concurrency.md`](concurrency.md)
 - UI places, routes, and interaction: [`human_interface.md`](human_interface.md)

@@ -78,7 +78,7 @@ The current three-surface workbench is the baseline. Keep its information archit
 | Model call schema | No | [`model_actuation.md`](model_actuation.md) |
 | Host-tree atoms | No | [`filesystem.md`](filesystem.md) |
 | Mounts and toolchains | Navigate and arrange only | [`workspace.md`](workspace.md) |
-| Transcript durability | Display and steer | [`context.md`](context.md) |
+| Transcript durability | Display and steer | [`session.md`](session.md) |
 | Snap, rewind, fork truth | Controls that call it | [`history.md`](history.md) |
 | Multi-step and evaluation semantics | Flow views | [`workflow.md`](workflow.md), [`experiment.md`](experiment.md) |
 | Event projection | Scrubber and cards | [`trace.md`](trace.md) |

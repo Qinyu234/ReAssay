@@ -280,13 +280,13 @@ This is a functional inventory, not a claim that every product or model supports
 
 | Actor / function | Common capabilities to compare | Core-doc owner |
 |---|---|---|
-| Model: inspect and change project | Read/list/search; exact edit/replace or patch; shell/terminal; inspect diffs and command results | `filesystem.md`, `workspace.md`, `context.md` |
-| Model: use external capabilities | Web search/fetch, browser/computer, image/media input, tool discovery/loading, MCP-backed calls | `context.md`, `authority.md`, `experiment.md` |
-| Model: structure work | Activate a skill; plan/todo; ask user; delegate to subagent; run/wait/stop background jobs | `context.md`, `workflow.md`, `concurrency.md` |
-| User: operate a context | Start/clear, continue/resume, fork/branch, rename, select workspace/model, attach context, inspect status/context, compact, interrupt/steer/cancel | `context.md`, `history.md`, `workflow.md` |
+| Model: inspect and change project | Read/list/search; exact edit/replace or patch; shell/terminal; inspect diffs and command results | `filesystem.md`, `workspace.md`, `session.md` |
+| Model: use external capabilities | Web search/fetch, browser/computer, image/media input, tool discovery/loading, MCP-backed calls | `session.md`, `authority.md`, `experiment.md` |
+| Model: structure work | Activate a skill; plan/todo; ask user; delegate to subagent; run/wait/stop background jobs | `session.md`, `workflow.md`, `concurrency.md` |
+| User: operate a context | Start/clear, continue/resume, fork/branch, rename, select workspace/model, attach context, inspect status/context, compact, interrupt/steer/cancel | `session.md`, `history.md`, `workflow.md` |
 | User: control access and review | Approve/deny actions, choose permission mode, inspect proposed diffs, restore/checkpoint, grant workspace paths or tools | `authority.md`, `workspace.md`, `trace.md` |
-| User: manage reusable procedures | Find, enable/disable, install, invoke, and reload skills; inspect their descriptions and resources | `context.md`, `experiment.md` |
-| User: manage integrations | Connect/disconnect MCP or other tool providers; inspect active tools and grants | `authority.md`, `experiment.md`, `context.md` |
+| User: manage reusable procedures | Find, enable/disable, install, invoke, and reload skills; inspect their descriptions and resources | `session.md`, `experiment.md` |
+| User: manage integrations | Connect/disconnect MCP or other tool providers; inspect active tools and grants | `authority.md`, `experiment.md`, `session.md` |
 | Harness: preserve and recover | Append calls/results, retain sequence/IDs, link commands to filesystem effects, cancel safely, reconstruct selected snapshots | `history.md`, `trace.md`, `concurrency.md`, `filesystem.md` |
 
 ### Project-native instruction files
@@ -348,6 +348,6 @@ To derive the smallest useful grammar and operator basis jointly across [`filesy
 | Remote `git push`/`fetch`, `pkg_registry` installs, mutating `curl`/webhooks, physical blob purge, `chown`, host writes outside root | **Class 3 (Irreversible)** | Separate `authority` class (never inside `filesystem` grammar) | **No fabricated inverse**; bounded timeout wait + mandatory `WaitingHuman` confirmation (audited gate) |
 | Model inference `context.send` | **Class 3 (Typed Egress Exemption)** | `context.send` via `allowed_endpoints` (`data_tier`) + OS-keychain Secret broker | Cannot un-send billed tokens; pre-egress `context_send_reservations` (+ future auto-dedup); recorded append-only in `context_events` + `trace` |
 | Future external apps (MCP, desktop/SaaS; browser integration uncertain/open) | **Class 3 (Typed App Exemption)** | `allowed_apps` (`meta_app_connectors` with `data_tier` + `access_mode`) | Separate from raw `net_domains`; `public_only` apps blocked when tainted |
-| `/compact`, context fork/switch, skill activation, tool discovery | **Class 4 (Non-Filesystem Control)** | [`context`](../context.md) API | Context Engineering surface, not shell grammar |
+| `/compact`, context fork/switch, skill activation, tool discovery | **Class 4 (Non-Filesystem Control)** | [`context`](../session.md) API | Context Engineering surface, not shell grammar |
 | Subagent spawn/wait/join, `&`/`jobs`/`wait`/`kill`, plan/todo | **Class 4 (Non-Filesystem Control)** | [`concurrency`](../concurrency.md) / future [`workflow`](../workflow.md) API | Permission boundaries + optional TTL leases; explicit semantic delegation instructions (no fixed Mode A/B) |
 | Approvals, permission modes, grant scoping | **Class 4 (Non-Filesystem Control)** | [`authority`](../authority.md) API | Compiled-effect gate; rechecked on resumption |

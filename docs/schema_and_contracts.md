@@ -243,7 +243,7 @@ CREATE TABLE derived_views (
 
 ### 1.3 `context_*` (Model-Facing Projection + Anti-Double-Billing Reservations; All Traceability Owned by `execution_history`)
 
--- Stack pin (docs/context.md §0): context accumulates; **reuse** = sync pointers to the same
+-- Stack pin (docs/session.md §0): context accumulates; **reuse** = sync pointers to the same
 -- context_id when not storing a separate copy; **session** is the storage of context
 -- (sessions.active_context_id). At most one live append binder/lease per context_id.
 ```sql
@@ -322,7 +322,7 @@ CREATE UNIQUE INDEX uq_ctx_send_active
 
 ### 1.4 `run` State (Immutable Authority Grants, Vertical Session Tree, Turn Tokens, Exec Tickets, Typed Staged Reads)
 
--- Agent = process (docs/context.md §0, docs/agent_comm.md): equipped session_id is the agent id for v1
+-- Agent = process (docs/session.md §0, docs/agent_comm.md): equipped session_id is the agent id for v1
 -- (grant + config + address book). parent_session_id = agent process tree (halt/revoke cascade).
 -- session_grants / max_depth / parent_grant_id = **reserved substrate**; attenuation algebra pending
 -- docs/authority.md survey (只下不上 named family only until then).
