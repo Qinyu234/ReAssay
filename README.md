@@ -1,45 +1,47 @@
 # ReAssay
 
-Dissatisfaction with **architecture that grows complex by default**, against the bet that a **minimal architecture** is what lets capability grow without bound. This rewrite is **restrained**: cut to what is necessary, then rebuild — not another layer of ceremony on the old law.
+Dissatisfaction with **architecture that grows complex by default**, against the bet that a **minimal architecture** is what lets capability grow without bound. ReAssay is **restrained**: cut to what is necessary, then rebuild — not another layer of ceremony on the old law.
 
-**Task face:** real coding work in **TypeScript**, **Rust**, **Go**, **Python 3**, and **Java**.
+## Design principles
 
-## Requirements (live)
+### `taste + model + scaffold`
 
-1. Prefer the **smallest** substrate that still does the five-language work honestly. Core shape is **`6+3+2`**: six objects, three cross-cutting documents, two interaction surfaces.
-2. Complexity that does not buy capability is rejected; expansion happens by composing few primitives, not by accumulating harness surface.
-3. Compatibility pipeline:
-   - surveyed tool habits in [`docs/engineering/research/`](docs/engineering/research/)
-   - candidate capabilities routed through [`docs/human_interface.md`](docs/human_interface.md) or [`docs/model_actuation.md`](docs/model_actuation.md)
-   - the six kernel objects below (`filesystem`, `workspace`, `context`, `history`, `workflow`, `experiment`)
-   - plan and candidate inventory: [`docs/engineering/proposals/data_pipeline.md`](docs/engineering/proposals/data_pipeline.md) — plan only
-4. The two interaction surfaces stay separate:
-   - [`docs/human_interface.md`](docs/human_interface.md) — human workbench
-   - [`docs/model_actuation.md`](docs/model_actuation.md) — accepted model utterances that may actuate the runtime
-5. Six objects use **Definition → Necessity → Supported → Basic / minimum units & syntax**.
-6. Three cross-cutting documents stay separate because each has independent room to grow:
-   - [`docs/authority.md`](docs/authority.md) — host `root` sovereignty, read/write/exec permission, ownership, standing grants, and irreversible authorization;
-   - [`docs/concurrency.md`](docs/concurrency.md) — history-order commits, expiring claims, idempotency + max-wait before irreversible execution, and fail-closed conflict;
-   - [`docs/trace.md`](docs/trace.md) — OTel-shaped projection aligned with `history` and `experiment`, never canonical storage.
-7. Implementation-heavy mechanics belong in engineering plans, not core law:
-   - concurrency extensions: HLC, leases/fencing, OCC read/write sets, scoped branch halt;
-   - rollback and `read_time`: owned by [`docs/history.md`](docs/history.md), with mechanics deferred;
-   - history storage: append-only events + content-addressed snapshots + forward/backward ops; adaptive zstd is a proposal.
-   See [`docs/engineering/proposals/data_pipeline.md`](docs/engineering/proposals/data_pipeline.md).
-8. The current three-surface workbench is the UI baseline. Copy supported capabilities from existing tools; do not invent a new UI language.
-9. Do not resurrect old Preferences / thesis / Owns keyword salad as live law.
-10. Upstream originals for mechanical checks: [`docs/reference/upstream/`](docs/reference/upstream/).
-11. **Scale direction, not extra current permission:** multiplayer + multiagent + multiplatform expansion, including web, reuses `principal → scope → capability → grant → authorization`, attenuation, revocation, conflict + provenance + recheck; simplify `authority`, no parallel kernel. Whether web needs a separate permission type remains a focused open question; no web-specific type is assumed.
+ReAssay's rebellious shorthand for agent-assisted programming, against accumulating empty buzzwords:
 
-## Entry
+- **`taste`.** Human observation + intervention is extremely sparse. What remains is `taste` perception + semantic feedback: what seems right, what seems wrong, and what the human wants changed.
+- **`model`.** The model supplies generative + reasoning capability over what it receives.
+- **`scaffold`.** Since text is the dominant medium, a mechanism is still needed to take language into execution. (Aside: language may itself be intelligence from an epistemological standpoint.)
 
-| Doc | Role |
-|---|---|
-| [`docs/human_interface.md`](docs/human_interface.md) | Human workbench |
-| [`docs/model_actuation.md`](docs/model_actuation.md) | Model → actuation |
-| [`docs/filesystem.md`](docs/filesystem.md) | First of the six |
-| [`docs/authority.md`](docs/authority.md) | Permission / ownership / authorization |
-| [`docs/concurrency.md`](docs/concurrency.md) | Ordering and conflict |
-| [`docs/trace.md`](docs/trace.md) | OTel-shaped projection |
-| [`docs/README.md`](docs/README.md) | Docs index |
-| [`docs/engineering/proposals/data_pipeline.md`](docs/engineering/proposals/data_pipeline.md) | Compatibility pipeline plan |
+This combines human restraint + judgment with model capability inside a scaffold; it does not require an ever-expanding harness. Expansion should compose few primitives rather than accumulate ceremony.
+
+### `goal + eval + policy`
+
+A project-list growth guide:
+
+- **`goal`.** The original starting point must not be completely lost, but it must not become completely rigid.
+- **`eval`.** Evaluation needs protection against Goodhart effects + adversarial pressure; in many domains evaluation itself is hard, and evaluation feedback is hard to use.
+- **`policy`.** The object being optimized; its exponential + discrete space is hard to convey.
+
+### Agent architecture
+
+The underlying need is a development paradigm more extreme than **XP**. Personalization also requires enough **foundation + promises + guardrails + self-destruction limits**, while finding compatibility that permits promotion + data-driven improvement. Seek tradeoffs among best practices for all three.
+
+### Interface + kernel direction
+
+- **`taste + model + scaffold`.** Preserve human `taste`, sparse inspection + correction, semantic feedback, model capability, and language→execution scaffolding.
+- **`human_interface`.** Frontend rendering + UI design may need game-company optimization. Model-programming use habits, acquisition, attraction, and addictiveness differ fundamentally from traditional programming; the presence of game-company patterns is plausible. The personal preference is attention-attracting **anti-patterns** rather than default-familiar patterns. If that cannot be achieved, revisit.
+- **Core shape `6+3+2`.** Six objects, three cross-cutting documents, two interaction surfaces; reject complexity that does not buy capability.
+- **Human + model surfaces.** Human workbench + accepted model utterances that may actuate the runtime remain separate.
+
+## Target scenarios
+
+ReAssay is aimed at **real coding work**, with scaffolds that help humans + models inspect, change, verify, and steer code rather than merely generate snippets. Target work includes:
+
+- **Five-language coding:** TypeScript, Rust, Go, Python 3, Java.
+- **Agent + programming partnership:** sparse human perception + intervention, taste + semantic correction, model generation, and scaffolds that connect language to execution.
+- **Project-list growth:** evolving goals without freezing or losing them; designing evals + policies despite Goodhart risk + difficult evaluation; balancing foundation, guardrails, flexibility, compatibility, promotion, and data-driven improvement.
+- **Personalized agent architecture:** minimal reusable substrate + sufficient promises + guardrails + self-limits, not infinite harness accumulation.
+- **Human interface evolution:** rendering + UI that serve model-programming habits, attraction, acquisition, attention, engagement, and restraint, including lessons from game-company + anti-pattern design, without sacrificing inspection + correction.
+- **Careful rewrites:** rebuild a simpler core instead of preserving old law or piling new layers on top.
+
+This README records **design direction + target scenarios**, not usage instructions or verified implementation. Concrete implementation details, current limits, and syntax are intentionally outside this document until separately completed; later reimplementation is expected.
