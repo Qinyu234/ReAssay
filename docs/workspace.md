@@ -6,11 +6,13 @@ Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`re
 
 ## Definition
 
-`workspace` is a **virtual arrangement of work places**: mounts, root sets, discovery scopes, and toolchain slots. It arranges host trees; it is not the real filesystem.
+`workspace` is an **OS-level virtual work place / namespace**, not merely a set of host-filesystem mounts. It arranges real `filesystem` roots, app-provided documents, software/application domains, mounts, root sets, discovery scopes, and toolchain slots. Real OS bytes remain [`filesystem.md`](filesystem.md); permission remains [`authority.md`](authority.md).
 
 ## Necessity
 
-A human needs a stable, inspectable place to organize work. Reuse, sandboxing, and remote execution are easier to model as virtual arrangements over host trees than as requirements on the real filesystem. Bytes still live in [`filesystem.md`](filesystem.md).
+A human needs a stable, inspectable place to organize work. Reuse, sandboxing, remote execution, and intrusive software integration are easier to model as virtual arrangements over real or app-provided sources than as requirements on one real filesystem. Future adapters/shims can expose ComputerUse, Blender, Unity, and other human/application software inside existing `workspace`, `model_actuation`, `human_interface`, `history`, `trace`, `authority`, `concurrency`, and `workflow` boundaries.
+
+**Extension boundary:** adapters/shims translate existing system APIs, documents, app state, and actions; they need not make underlying semantics identical. Compatibility does not imply hidden side channels, new kernel objects, silent apply, fake undo, permission bypass, or semantic equivalence. Domain-specific state and checks stay in adapters; effects retain recorded correlation, authority, concurrency, reversibility/irreversible markers, and honest gaps.
 
 ## Supported
 

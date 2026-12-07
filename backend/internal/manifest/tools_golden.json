@@ -722,6 +722,144 @@
       ]
     },
     {
+      "name": "eh.replay",
+      "description": "eh.replay — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.2 Execution History & Branches",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "enum": [
+              "state_scrub"
+            ],
+            "type": "string"
+          },
+          "scope": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "path",
+                  "snapshot",
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "ref"
+            ],
+            "type": "object"
+          },
+          "t_a": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "snap_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "snap_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "hlc": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "counter": {
+                        "type": "number"
+                      },
+                      "wall_ms": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "counter",
+                      "wall_ms"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "hlc"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "t_b": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "snap_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "snap_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "hlc": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "counter": {
+                        "type": "number"
+                      },
+                      "wall_ms": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "counter",
+                      "wall_ms"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "hlc"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mode",
+          "scope",
+          "t_a",
+          "t_b"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "x-unresolved": "ReplayResult"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrAmbiguousHlc",
+        "ErrMountPathCollision",
+        "ErrStaleBranch",
+        "ErrCrossesIrreversible",
+        "ErrConfirmationMismatch"
+      ]
+    },
+    {
       "name": "eh.fork",
       "description": "eh.fork — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
       "x-section": "1.2 Execution History & Branches",

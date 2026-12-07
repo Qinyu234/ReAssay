@@ -1,6 +1,6 @@
 """Suite A — single-use, short-TTL execution tickets.
 
-`docs/schema_and_contracts.md` §3 and `docs/authority.md` §1 pin the PEP
+`docs/engineering/schema_and_contracts.md` §3 and `docs/authority.md` §1 pin the PEP
 consumption as *one* SQLite `UPDATE`:
 
     ... verifying consumed = 0, expires_at_ms > now, turn_tokens.revoked = 0,
@@ -26,7 +26,7 @@ from ddl_support import seed_exec_ticket, seed_turn_token, sha256_bytes
 
 NOW_MS = 1_700_000_000_000
 
-# The PEP's atomic claim, verbatim in shape from docs/schema_and_contracts.md §3.
+# The PEP's atomic claim, verbatim in shape from docs/engineering/schema_and_contracts.md §3.
 CONSUME_SQL = """
 UPDATE exec_tickets
    SET consumed = 1

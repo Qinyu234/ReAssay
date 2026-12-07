@@ -3,7 +3,7 @@
 \* Two-phase optimistic-concurrency commit (the "Reversible-first" default mode)
 \*   docs/concurrency.md          §2 (two-phase short SQLite protocol), §3 (contention)
 \*   docs/execution_history.md    §1 (CAS/SQLite-first post-execution batching)
-\*   docs/schema_and_contracts.md §1.2 (`tx_log`, `branches`)
+\*   docs/engineering/schema_and_contracts.md §1.2 (`tx_log`, `branches`)
 \*
 \* MODEL
 \*   - Three abstract canonical OS paths; three transactions, each pinned at

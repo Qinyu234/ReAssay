@@ -13,7 +13,7 @@ The compatibility pipeline is: survey → candidate capability → `human_interf
 ## Live entry
 
 - [`../README.md`](../README.md) — task face and rewrite constraints
-- [`human_interface.md`](human_interface.md) — human workbench (surfaces, operations, interaction, allocation)
+- [`human_interface.md`](human_interface.md) — human workbench; surfaces, operations, interaction, allocation; full visibility + expandable inspection of model activity and decision-relevant inputs/outputs, with honest omissions/redactions
 - [`model_actuation.md`](model_actuation.md) — accepted model utterances → runtime actuation
 
 ## Six objects
@@ -24,8 +24,8 @@ The compatibility pipeline is: survey → candidate capability → `human_interf
 | Object | Owns | Does not own |
 |---|---|---|
 | [`filesystem.md`](filesystem.md) | Real host-tree bytes, paths, metadata, recorded reversible mutations | Virtual mounts, discovery, app launch, execution permission |
-| [`workspace.md`](workspace.md) | Mounts/root sets, discovery scopes, toolchain slots, arrangement | Real bytes, app/session lifecycle unless it changes roots/mounts, permission |
-| [`context.md`](context.md) | Instantaneous model-facing token window and active session pointer | Durable memory, rollback, workflow state |
+| [`workspace.md`](workspace.md) | OS-level virtual mounts/root sets, app-provided documents + software/application domains, discovery scopes, toolchain slots, adapter/shim arrangement | Real bytes, app/session lifecycle unless it changes roots/mounts/domains, permission |
+| [`session.md`](session.md) | Instantaneous model-facing token window and active session pointer | Durable memory, rollback, workflow state |
 | [`history.md`](history.md) | Append-only events, snapshots, forward/backward ops, reconstruct/diff/fork/rewind | Telemetry-only trace, hidden side effects, external restoration |
 | [`workflow.md`](workflow.md) | Durable recorded control + dataflow over steps; agent kicks are one step kind | Hidden supervisor, subagent-only orchestration, silent irreversible retry |
 | [`experiment.md`](experiment.md) | Reproducible evaluation: pinned specs, cells, read-only oracles, accumulated comparison | Ordinary workflow execution, silent promotion, fake replay proof |

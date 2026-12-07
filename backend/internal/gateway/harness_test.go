@@ -206,6 +206,11 @@ func (b *recordingBackend) Reconstruct(ctx context.Context, p ReconstructParams)
 	return ReconstructResult{SnapID: p.SnapID}, b.err
 }
 
+func (b *recordingBackend) Replay(ctx context.Context, p ReplayParams) (ReplayResult, error) {
+	b.record("eh.replay", p)
+	return ReplayResult{Mode: "state_scrub"}, b.err
+}
+
 func (b *recordingBackend) Fork(ctx context.Context, p ForkParams) (ForkResult, error) {
 	b.record("eh.fork", p)
 	return ForkResult{BranchID: "b1"}, b.err
@@ -219,6 +224,11 @@ func (b *recordingBackend) RollbackTo(ctx context.Context, p RollbackParams) (Ro
 func (b *recordingBackend) ListBranches(ctx context.Context, p ListBranchesParams) (ListBranchesResult, error) {
 	b.record("branch.list", p)
 	return ListBranchesResult{Branches: []Branch{}}, b.err
+}
+
+func (b *recordingBackend) Preset(ctx context.Context, p PresetParams) (PresetResult, error) {
+	b.record("tools/call", p)
+	return PresetResult{Output: map[string]any{"ok": true}}, b.err
 }
 
 func (b *recordingBackend) CreateSession(ctx context.Context, p SessionCreateParams) (SessionCreateResult, error) {

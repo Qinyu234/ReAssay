@@ -1,6 +1,6 @@
 """Suite A — the `file_trees` canonical ordering is Git's tree-entry order.
 
-`docs/schema_and_contracts.md` §1.2: `entries_json` must be emitted with keys
+`docs/engineering/schema_and_contracts.md` §1.2: `entries_json` must be emitted with keys
 sorted by Git's tree-entry rule — **directories sort as if the segment had a
 trailing `/`** — otherwise `tree_sha256` can never equal a Git tree OID and
 `export_to_git` is permanently broken.

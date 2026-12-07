@@ -144,6 +144,17 @@ function Read-GremlinsReport {
     }
 }
 
+# PowerShell 5.1 does not split `-Package a,b` on the comma for [string[]]
+# parameters bound with -File; split explicitly.
+$Package = @(
+    foreach ($p in $Package) {
+        foreach ($piece in ("$p" -split ',')) {
+            $t = $piece.Trim()
+            if ($t) { $t }
+        }
+    }
+)
+
 Push-Location (Get-BackendRoot)
 try {
     $gremlins = Get-Command gremlins -ErrorAction SilentlyContinue

@@ -51,6 +51,17 @@ $script:GoRoot = Split-Path -Parent (Split-Path -Parent $script:GoBinary)
 $env:GOROOT = $script:GoRoot
 $env:PATH = (Join-Path $script:GoRoot 'bin') + [IO.Path]::PathSeparator + $env:PATH
 
+# `go install`ed gate tooling (golangci-lint, gremlins) lands in GOPATH\bin,
+# which is not necessarily on PATH. Append it (PS 5.1-compatible) so the lint
+# and mutation gates can discover their tools without a separate install step.
+$goPath = (& $script:GoBinary env GOPATH)
+if ($goPath) {
+    $goPathBin = Join-Path $goPath.Trim() 'bin'
+    if (Test-Path $goPathBin) {
+        $env:PATH = $env:PATH + [IO.Path]::PathSeparator + $goPathBin
+    }
+}
+
 # ---------------------------------------------------------------------------
 # Module proxy
 # ---------------------------------------------------------------------------

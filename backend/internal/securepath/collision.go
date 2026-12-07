@@ -2,7 +2,9 @@ package securepath
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 )
 
 type Sibling struct {
@@ -52,7 +54,7 @@ func collidingGroups(groups []siblingGroup) []siblingGroup {
 			out = append(out, g)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].key < out[j].key })
+	slices.SortFunc(out, func(a, b siblingGroup) int { return strings.Compare(a.key, b.key) })
 	return out
 }
 
@@ -60,13 +62,9 @@ func smallestName(names []string) string {
 	if len(names) == 0 {
 		return ""
 	}
-	out := names[0]
-	for _, n := range names[1:] {
-		if n < out {
-			out = n
-		}
-	}
-	return out
+	sorted := append([]string(nil), names...)
+	sort.Strings(sorted)
+	return sorted[0]
 }
 
 func CheckNoCollision(candidate string, siblings []Sibling, fold func(string) string) error {

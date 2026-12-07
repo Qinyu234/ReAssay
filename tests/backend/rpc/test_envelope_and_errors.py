@@ -1,6 +1,6 @@
 """Suite B — JSON-RPC 2.0 envelope shape and the pinned error envelope.
 
-`docs/api_contract.md` §3: the machine-readable contract is ``data.err``, and
+`docs/engineering/api_contract.md` §3: the machine-readable contract is ``data.err``, and
 ``code`` is always ``-32000``.  Clients are told to treat an unknown ``err`` as
 a fatal client bug, so the *server* half of that bargain is that every error it
 emits is one of the documented strings.

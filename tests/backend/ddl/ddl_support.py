@@ -4,7 +4,7 @@ This module is imported by `conftest.py` and the tests via an explicit, uniquely
 named module (`ddl_support`) rather than a second `conftest` import, so the two
 suites under `tests/backend/` can never shadow each other's helpers.
 
-Everything here is derived from `docs/schema_and_contracts.md` and nothing else.
+Everything here is derived from `docs/engineering/schema_and_contracts.md` and nothing else.
 """
 
 from __future__ import annotations

@@ -128,7 +128,7 @@ func TestNoValidPathIsSilentlyRejected(t *testing.T) {
 		"app/src/components/Todo.tsx",
 		"docs/engineering/style.md",
 		"dir/sub-dir/file_name.ext",
-		"名前/ファイル.txt",
+		"\u540d\u524d/\u30d5\u30a1\u30a4\u30eb.txt",
 		"a/b/c/d/e/f/g",
 		"x.y.z",
 		"1.2.3",

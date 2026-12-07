@@ -22,8 +22,9 @@ OTel already defines distributed correlation and the GenAI and evaluation conven
 | History view | `history` rows add snapshot anchors and tx order; `trace` projects them without owning them. |
 | Experiment view | A cell is one trace; a workflow transition is one span; oracles emit `gen_ai.evaluation.*` events. See **Span kinds** and **Experiment shape** below. |
 | Projection | Facts are keyed by `(context_id, seq)` or `(snap_id, hlc)` / `read_time`; the client holds no private history math. |
+| Full visibility | Expandable human views can retrieve recorded instructions/context, accepted calls + concrete/rewritten args, tool calls/results, authority checks, constraints, provenance, errors, model/preset, outputs, status, correlation; collapsed summaries are not canonical; omissions/truncation/redactions/unavailable source are shown honestly. |
 | Time scrub | The bottom scrubber selects a projection point; restore remains a [`history.md`](history.md) action. |
-| Streaming | Notifications carry ids and HLC; payload-bearing stream deltas are the explicit exception. |
+| Streaming | Notifications carry ids and HLC; payload-bearing stream deltas are the explicit exception; stream rendering cannot silently erase source or convert a gap into a filled fact. |
 | Export | A future adapter may export the same rows; export is not a dependency of local history. |
 
 **Not compatible by design:** trace as canonical replay store; mutating history through a trace row; inferred client-side state; sampling away the local record needed for reconstruct; treating a UI card as the source of truth; inventing non-OTel ids for experiment runs; flattening a transition into an attribute of its kick.
@@ -91,7 +92,7 @@ External OTel export, metrics, logs, sampling, retention tiers, and richer span 
 
 ## Not owned
 
-- Canonical conversation and effect records: [`context.md`](context.md), [`history.md`](history.md)
+- Canonical conversation and effect records: [`session.md`](session.md), [`history.md`](history.md)
 - Permission and approval: [`authority.md`](authority.md)
 - Concurrency claims: [`concurrency.md`](concurrency.md)
 - UI places, routes, and interaction: [`human_interface.md`](human_interface.md)

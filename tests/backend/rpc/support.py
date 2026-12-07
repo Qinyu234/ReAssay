@@ -1,6 +1,6 @@
 """Suite B support: binary discovery, JSON-RPC 2.0 client, SSE reader, spec pins.
 
-Suite B is a **black-box** conformance suite for `docs/api_contract.md`.  It
+Suite B is a **black-box** conformance suite for `docs/engineering/api_contract.md`.  It
 speaks only the documented wire surface — JSON-RPC 2.0 over local loopback,
 `/rpc/events` for notifications — and never imports backend code.  Everything
 it needs from the daemon is expressed as HTTP.
@@ -32,7 +32,7 @@ from typing import Any, Iterable, Iterator, Mapping, Sequence
 import pytest
 
 # --------------------------------------------------------------------------- #
-# Spec pins (docs/api_contract.md) — these are the contract, not taste.
+# Spec pins (docs/engineering/api_contract.md) — these are the contract, not taste.
 # --------------------------------------------------------------------------- #
 
 LOOPBACK = "127.0.0.1"
@@ -938,10 +938,10 @@ def _stream_reader(stream, sink: list[str], notify: queue.Queue[None]) -> None:
 
 
 def _repo_root() -> Path:
-    """Walk up from this file to the checkout root (contains docs/schema_and_contracts.md)."""
+    """Walk up from this file to the checkout root (contains docs/engineering/schema_and_contracts.md)."""
     here = Path(__file__).resolve().parent
     for cand in (here, *here.parents):
-        if (cand / "docs" / "schema_and_contracts.md").is_file():
+        if (cand / "docs" / "engineering" / "schema_and_contracts.md").is_file():
             return cand
     return here
 
@@ -949,7 +949,7 @@ def _repo_root() -> Path:
 def launch(binary: Path, data_dir: Path) -> Daemon:
     """Spawn the daemon and wait for its handshake line."""
     argv = [str(binary)] + [a.format(data_dir=str(data_dir)) for a in HANDSHAKE_FLAGS]
-    # cwd must be the repo (or any ancestor of docs/schema_and_contracts.md):
+    # cwd must be the repo (or any ancestor of docs/engineering/schema_and_contracts.md):
     # with --data-dir set, reassayd bootstraps DDL via store.ResolveSchemaDoc(wd).
     proc = subprocess.Popen(
         argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,

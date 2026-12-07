@@ -15,6 +15,8 @@ var ErrContextNotFound = errors.New("store: context not found")
 
 var ErrContextArchived = errors.New("store: context archived")
 
+var ErrContextSeqBlocked = errors.New("store: context sequence blocked")
+
 type ContextStreamMeta struct {
 	ContextID  string
 	Archived   int
@@ -133,6 +135,10 @@ LIMIT 1`
 }
 
 func AppendContextUserText(ctx context.Context, eng Engine, contextID, role, text, writerPrincipal string) (int64, error) {
+	return AppendContextUserTextWithExpected(ctx, eng, contextID, role, text, writerPrincipal, nil)
+}
+
+func AppendContextUserTextWithExpected(ctx context.Context, eng Engine, contextID, role, text, writerPrincipal string, expectedSeq *int64) (int64, error) {
 	if contextID == "" || text == "" {
 		return 0, fmt.Errorf("%w: context_id and text are required", ErrContextLoad)
 	}
@@ -146,12 +152,8 @@ func AppendContextUserText(ctx context.Context, eng Engine, contextID, role, tex
 	if meta.Archived != 0 {
 		return 0, ErrContextArchived
 	}
-	blocked, status, err := HasBlockingReservation(ctx, eng, contextID)
-	if err != nil {
-		return 0, err
-	}
-	if blocked {
-		return 0, fmt.Errorf("%w: blocked by reservation status %s", ErrContextLoad, status)
+	if expectedSeq != nil && *expectedSeq != meta.CurrentSeq {
+		return 0, fmt.Errorf("%w: expected_seq %d, current_seq %d", ErrContextSeqBlocked, *expectedSeq, meta.CurrentSeq)
 	}
 	blocksJSON, err := json.Marshal([]map[string]string{{"kind": "text", "text": text}})
 	if err != nil {
@@ -163,6 +165,14 @@ func AppendContextUserText(ctx context.Context, eng Engine, contextID, role, tex
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	blocked, status, err := HasBlockingReservation(ctx, tx, contextID)
+	if err != nil {
+		return 0, err
+	}
+	if blocked {
+		return 0, fmt.Errorf("%w: blocked by reservation status %s", ErrContextSeqBlocked, status)
+	}
 
 	const bump = `
 UPDATE context_streams

@@ -1,6 +1,6 @@
 """Suite A — append-only tables refuse both UPDATE and DELETE.
 
-`docs/schema_and_contracts.md` §1.6 declares the guard triggers and §2.1 states
+`docs/engineering/schema_and_contracts.md` §1.6 declares the guard triggers and §2.1 states
 the rule in prose ("Zero UPDATE/DELETE paths over ...").  A guard that only
 covers one of the two verbs is a silent history-rewrite hole, so each table is
 checked for both, and checked to still accept INSERTs (an over-eager trigger

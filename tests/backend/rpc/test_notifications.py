@@ -1,6 +1,6 @@
 """Suite B — `/rpc/events` notification shapes.
 
-`docs/api_contract.md` §2: notifications carry **ids + HLC only, never
+`docs/engineering/api_contract.md` §2: notifications carry **ids + HLC only, never
 payloads**; clients re-query.  The single documented exception is
 `stream.delta`, which is also **ephemeral and never replayed**.
 

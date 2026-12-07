@@ -1,6 +1,10 @@
 package gateway
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/reassay/reassay/internal/eh"
+)
 
 type ListRootsParams struct {
 	WPID string `json:"wp_id"`
@@ -96,6 +100,24 @@ type DiffResult struct {
 	ChangedPaths []ChangedPath `json:"changed_paths"`
 }
 
+type ReplayParams struct {
+	Scope DiffObject `json:"scope"`
+	TA    SnapRef    `json:"t_a"`
+	TB    SnapRef    `json:"t_b"`
+	Mode  string     `json:"mode"`
+}
+
+type ReplayResult struct {
+	Mode         string            `json:"mode"`
+	Scope        DiffObject        `json:"scope"`
+	FromSnapID   string            `json:"from_snap_id"`
+	ToSnapID     string            `json:"to_snap_id"`
+	Transactions []eh.WireTxLogRow `json:"transactions"`
+	ChangedPaths []ChangedPath     `json:"changed_paths"`
+	NextCursor   string            `json:"next_cursor,omitempty"`
+	HasMore      bool              `json:"has_more"`
+}
+
 type ReconstructParams struct {
 	SnapID string `json:"snap_id"`
 	Path   string `json:"path,omitempty"`
@@ -130,9 +152,10 @@ type RollbackTarget struct {
 }
 
 type RollbackParams struct {
-	Object         DiffObject     `json:"object"`
-	Target         RollbackTarget `json:"target"`
-	PrincipalToken string         `json:"principal_token"`
+	Object            DiffObject     `json:"object"`
+	Target            RollbackTarget `json:"target"`
+	PrincipalToken    string         `json:"principal_token"`
+	TypedConfirmation string         `json:"typed_confirmation,omitempty"`
 }
 
 type RollbackResult struct {
@@ -154,6 +177,20 @@ type Branch struct {
 
 type ListBranchesResult struct {
 	Branches []Branch `json:"branches"`
+}
+
+type PresetParams struct {
+	PrincipalToken string          `json:"principal_token"`
+	SessionID      string          `json:"session_id,omitempty"`
+	BaseSnapID     string          `json:"base_snap_id,omitempty"`
+	Op             string          `json:"op"`
+	Name           string          `json:"name,omitempty"`
+	Arguments      json.RawMessage `json:"arguments"`
+	CallID         string          `json:"call_id,omitempty"`
+}
+
+type PresetResult struct {
+	Output any `json:"output"`
 }
 
 type SessionCreateParams struct {
@@ -287,6 +324,7 @@ type GrepResult struct {
 
 type AppendParams struct {
 	ContextID      string `json:"context_id"`
+	ExpectedSeq    *int64 `json:"expected_seq,omitempty"`
 	Role           string `json:"role"`
 	Text           string `json:"text"`
 	PrincipalToken string `json:"principal_token"`
@@ -297,9 +335,11 @@ type AppendResult struct {
 }
 
 type SendParams struct {
-	ContextID      string `json:"context_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-	PrincipalToken string `json:"principal_token"`
+	ContextID      string          `json:"context_id"`
+	ExpectedSeq    *int64          `json:"expected_seq,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	ModelSpec      json.RawMessage `json:"model_spec,omitempty"`
+	PrincipalToken string          `json:"principal_token"`
 }
 
 type SendResult struct {

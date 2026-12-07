@@ -103,14 +103,24 @@ func (m *TreeMatcher) Match(rel string, isDir bool) bool {
 	if rel == "" {
 		return false
 	}
-	comps := pathComponents(rel)
+	rawComps := pathComponents(rel)
+	comps := make([]string, 0, len(rawComps))
+	for _, c := range rawComps {
+		if c != "" {
+			comps = append(comps, c)
+		}
+	}
+	if len(comps) == 0 {
+		return false
+	}
+	normRel := strings.Join(comps, "/")
 
 	for i := 1; i < len(comps); i++ {
 		if v, ok := m.verdict(strings.Join(comps[:i], "/"), true); ok && v {
 			return true
 		}
 	}
-	if v, ok := m.verdict(rel, isDir); ok {
+	if v, ok := m.verdict(normRel, isDir); ok {
 		return v
 	}
 	return false

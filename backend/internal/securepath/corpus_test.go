@@ -53,7 +53,7 @@ var attackCorpus = []AttackCase{
 	{"my file.txt", ClassValid, nil},
 	{"a.b.c.d", ClassValid, nil},
 	{"café.txt", ClassValid, nil},
-	{"文件.txt", ClassValid, nil},
+	{"\u6587\u4ef6.txt", ClassValid, nil},
 	{"привет.txt", ClassValid, nil},
 	{"a—b", ClassValid, nil},
 	{"foo~0", ClassValid, nil},

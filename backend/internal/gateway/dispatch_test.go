@@ -37,6 +37,11 @@ var dispatchCases = []dispatchCase{
 		wantResultMembers: []string{"snap_id"}, wantParamsMembers: []string{"snap_id"},
 	},
 	{
+		method: "eh.replay", params: `{"scope":{"kind":"workspace","ref":"w1"},"t_a":{"snap_id":"s1"},"t_b":{"snap_id":"s2"},"mode":"state_scrub"}`,
+		wantBackend: "eh.replay", wantResultMembers: []string{"mode"},
+		wantParamsMembers: []string{"scope", "t_a", "t_b", "mode"},
+	},
+	{
 		method: "eh.fork", params: `{"snap_id":"s1","target_mount_path":"p/fs_1","principal_token":"tok"}`,
 		wantBackend: "eh.fork", wantResultMembers: []string{"branch_id"},
 		wantParamsMembers: []string{"snap_id", "target_mount_path", "principal_token"},

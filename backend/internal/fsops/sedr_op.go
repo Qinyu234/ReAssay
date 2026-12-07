@@ -65,8 +65,10 @@ func validateWindow(start, end int) error {
 func scanLines(r io.Reader, start, end, maxWindow int) ([]string, int, error) {
 	want := end - start + 1
 	if want > maxWindow {
-
 		return nil, 0, newError(CodeWindowTooLarge, "window exceeds cap")
+	}
+	if want < 0 {
+		want = 0
 	}
 	out := make([]string, 0, want)
 	sc := lineScanner{start: start, end: end, out: &out}

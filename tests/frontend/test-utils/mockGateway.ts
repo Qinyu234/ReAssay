@@ -3,7 +3,7 @@ import { GatewayError } from '@/gateway/errors';
 /**
  * `mockGateway` — test harness around the pinned Gateway RPC port.
  *
- * Conformance target: `docs/api_contract.md` (pinned) and the app's
+ * Conformance target: `docs/engineering/api_contract.md` (pinned) and the app's
  * `GatewayClient` interface (`app/src/gateway/client.ts`), which uses the wire
  * names verbatim: dotted method ids (`'eh.query'`, `'approval.decide'`),
  * snake_case params, and `{ items, next_cursor?, has_more }` pages with a hard

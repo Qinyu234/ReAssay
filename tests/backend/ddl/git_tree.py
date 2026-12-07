@@ -1,6 +1,6 @@
 """Reference implementation of the canonical Merkle tree-entry ordering.
 
-The DDL law (`docs/schema_and_contracts.md` §1.2, `file_trees`) says:
+The DDL law (`docs/engineering/schema_and_contracts.md` §1.2, `file_trees`) says:
 
     entries_json MUST be emitted with keys sorted by Git's tree-entry rule —
     directories sort AS IF the segment had a trailing '/' (go-git

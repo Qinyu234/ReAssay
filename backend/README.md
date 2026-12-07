@@ -216,7 +216,7 @@ Two dispositions are acceptable for a survivor, and only two:
    whose mutated code is observationally identical to the original for *all*
    inputs, given the surrounding guards. Examples that legitimately occur here:
    - A mutant that changes an *error detail string*. The contract is the
-     `ErrKind`; `docs/api_contract.md` explicitly makes messages unstable, so
+     `ErrKind`; `docs/engineering/api_contract.md` explicitly makes messages unstable, so
      no test may assert them.
    - A guard that is *provably unreachable* from any exported entry point
      (e.g. `smallestName`'s `len(names) == 0` branch, since it is only called

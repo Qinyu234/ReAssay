@@ -15,6 +15,11 @@ type Backend interface {
 	FSAPI
 	MetaAPI
 	ExtensionAPI
+	PresetAPI
+}
+
+type PresetAPI interface {
+	Preset(ctx context.Context, p PresetParams) (PresetResult, error)
 }
 
 type ExtensionAPI interface {
@@ -33,6 +38,7 @@ type HistoryAPI interface {
 	Query(ctx context.Context, p QueryParams) (QueryResult, error)
 	Diff(ctx context.Context, p DiffParams) (DiffResult, error)
 	Reconstruct(ctx context.Context, p ReconstructParams) (ReconstructResult, error)
+	Replay(ctx context.Context, p ReplayParams) (ReplayResult, error)
 	Fork(ctx context.Context, p ForkParams) (ForkResult, error)
 	RollbackTo(ctx context.Context, p RollbackParams) (RollbackResult, error)
 }

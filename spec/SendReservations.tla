@@ -1,7 +1,7 @@
 ---- MODULE SendReservations ----
 \* ---------------------------------------------------------------------------
 \* Anti-double-billing protocol for `context_send_reservations`
-\*   docs/schema_and_contracts.md §1.3  (DDL + "Retry semantics" comment)
+\*   docs/engineering/schema_and_contracts.md §1.3  (DDL + "Retry semantics" comment)
 \*   docs/concurrency.md §3, "`context` Cells & LLM Egress" row
 \*
 \* WHY THIS SPEC EXISTS

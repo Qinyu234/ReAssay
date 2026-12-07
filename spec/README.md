@@ -3,7 +3,7 @@
 > ## ⚠️ This is exploratory verification, NOT a required gate
 >
 > TLA+ / TLC is **not** a required verification or exit gate for ReAssay. Per
-> [`../docs/verification.md`](../docs/verification.md) §1, it was retired because
+> [`../docs/engineering/verification.md`](../docs/engineering/verification.md) §1, it was retired because
 > maintaining specs synchronized with an evolving architecture costs real effort,
 > while complex agent execution involves external processes, remote APIs and host
 > filesystems whose undefined behaviour a closed-world formal model cannot
@@ -19,7 +19,7 @@
 > on it.
 >
 > The four `Spec_*.tla` files in this directory are the older historical sketches
-> described in [`../docs/verification.md`](../docs/verification.md) §1 and in
+> described in [`../docs/engineering/verification.md`](../docs/engineering/verification.md) §1 and in
 > §9 below. They are untouched and were never TLC-checked.
 
 ---
@@ -28,7 +28,7 @@
 
 | Spec | Models | Doc anchor |
 |---|---|---|
-| [`SendReservations.tla`](SendReservations.tla) | The anti-double-billing gate: `context_send_reservations`, its partial unique index `uq_ctx_send_active`, the lease/expiry sweeper, startup crash recovery, and the human-gated `UNKNOWN_INTERRUPTED` resolver. | [`schema_and_contracts.md`](../docs/schema_and_contracts.md) §1.3, [`concurrency.md`](../docs/concurrency.md) §3 |
+| [`SendReservations.tla`](SendReservations.tla) | The anti-double-billing gate: `context_send_reservations`, its partial unique index `uq_ctx_send_active`, the lease/expiry sweeper, startup crash recovery, and the human-gated `UNKNOWN_INTERRUPTED` resolver. | [`schema_and_contracts.md`](../docs/engineering/schema_and_contracts.md) §1.3, [`concurrency.md`](../docs/concurrency.md) §3 |
 | [`OccCommit.tla`](OccCommit.tla) | The two-phase optimistic-concurrency commit: typed `ReadSet`/`WriteSet` staging, atomic `BEGIN IMMEDIATE` validation against `tx_log` since `base_snap_id`, append-only `tx_log`, and Scoped Branch Halt. | [`concurrency.md`](../docs/concurrency.md) §2–§3, [`execution_history.md`](../docs/execution_history.md) §1, §3 |
 
 ---
@@ -119,7 +119,7 @@ config names. That matters because a spec that never fails proves nothing.
 
 ## 4. The main exhibit: the pre-fix double-bill
 
-`docs/schema_and_contracts.md` §1.3 states the requirement plainly:
+`docs/engineering/schema_and_contracts.md` §1.3 states the requirement plainly:
 
 ```sql
 CREATE UNIQUE INDEX uq_ctx_send_active
@@ -338,7 +338,7 @@ modelling note at the top of the relevant `.tla` file (`N1`–`N9`, `O1`–`O9`)
 Untouched, not TLC-checked, retained only as early exploratory references. They use
 the older `Tape` / `Session` / `fs.rm_restore` vocabulary; the naming map to the
 current nine-concept architecture is in
-[`../docs/verification.md`](../docs/verification.md) §1.
+[`../docs/engineering/verification.md`](../docs/engineering/verification.md) §1.
 
 - [`Spec_Authority.tla`](Spec_Authority.tla) — monotonic vertical grant lattice, static Two-Room isolation, `tainted_private` monotonicity.
 - [`Spec_Storage.tla`](Spec_Storage.tla) — write-once CAS blob immutability, earlier 1-to-1 inverse sketches.

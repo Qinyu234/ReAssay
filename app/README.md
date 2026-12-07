@@ -4,7 +4,7 @@ A Vite + React 18 + TypeScript SPA for the ReAssay Host Gateway, built against a
 mock JSON-RPC layer so the whole UI is clickable before the Go backend exists.
 
 The app is a **pure read/projection client** (`docs/frontend.md` Hard Boundary):
-no SQLite handle, no blob access, no history computation. Every rendered fact is a
+no SQLite handle, no blob access, no history computation; every rendered fact is a
 projection of an `eh.*` result keyed by `(snap_id, hlc)`.
 
 ## Run
@@ -59,7 +59,7 @@ the 400/600-line budget from `docs/engineering/style.md` §2.
 | `src/shell/CrossFade.tsx`        | never-unmount-to-blank swaps (§5.2)                                                |
 | `src/shell/CorruptionScreen.tsx` | hard error surface for a snapshot-cache violation (§5.1)                           |
 
-### Theme — `docs/ui_design.md` §2, §3, §5
+### Theme — `docs/engineering/ui_design.md` §2, §3, §5
 
 | File                        | Spec                                                                                                       |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -70,7 +70,7 @@ the 400/600-line budget from `docs/engineering/style.md` §2.
 
 No literal colour, duration or z-index exists outside `tokens.ts`.
 
-### Gateway / mock layer — `docs/api_contract.md`
+### Gateway / mock layer — `docs/engineering/api_contract.md`
 
 | File                            | Spec                                                                   |
 | ------------------------------- | ---------------------------------------------------------------------- |
@@ -157,7 +157,7 @@ not a static JSON blob:
   4 pending `exec_tickets` (2 same-tier writes, 1 destructive delete, 1 typed
   egress).
 - Every row carries the real column names from
-  `docs/schema_and_contracts.md` §1.
+  `docs/engineering/schema_and_contracts.md` §1.
 - Reads are **keyset/windowed**: `fs_sed_r` caps at 2000 lines, list RPCs at 200
   items, history at an HLC window.
 
@@ -167,8 +167,7 @@ streaming and live-tail follow are visible without touching the backend.
 
 ## Spec deviations and additions
 
-Documented because the contract is the source of truth and these are gaps in it,
-not liberties.
+Recorded because the contract is the source of truth; these are gaps in it, not liberties.
 
 1. **`trace.query`, `tree.list`, `snapshot.get`, `branch.head`, `fs.grep`** are
    now pinned in `api_contract.md` §1.7 (promoted from SPA-only EXTENSIONs).
@@ -201,8 +200,7 @@ not liberties.
 
 ## Corrected spec behaviours implemented
 
-These were pinned after the first pass and are enforced structurally, not by
-convention:
+Pinned after the first pass; enforced structurally, not by convention:
 
 1. **§8.1 hold / compare / flag.** There is no atomic buffer swap.
    `context.event_appended` **retains** the buffer and shows `committing…`; the

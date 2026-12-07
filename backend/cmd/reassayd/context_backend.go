@@ -117,16 +117,14 @@ func (b *storeBackend) Append(ctx context.Context, p gateway.AppendParams) (gate
 	if role == "" {
 		role = "user"
 	}
-	principal := p.PrincipalToken
-	if principal == "" {
-		principal = "agent"
-	}
-	seq, err := store.AppendContextUserText(ctx, b.sql, p.ContextID, role, p.Text, principal)
+
+	principal := "agent"
+	seq, err := store.AppendContextUserTextWithExpected(ctx, b.sql, p.ContextID, role, p.Text, principal, p.ExpectedSeq)
 	if err != nil {
 		if errors.Is(err, store.ErrContextNotFound) || errors.Is(err, store.ErrContextArchived) {
 			return gateway.AppendResult{}, gateway.NewError(gateway.ErrArchivedContext, map[string]any{"context_id": p.ContextID})
 		}
-		if strings.Contains(err.Error(), "reservation") {
+		if errors.Is(err, store.ErrContextSeqBlocked) || strings.Contains(err.Error(), "reservation") {
 			return gateway.AppendResult{}, gateway.NewError(errSeqBlocked, map[string]any{"context_id": p.ContextID})
 		}
 		b.log.Warn("context.append failed", "context_id", p.ContextID, "err", err)
@@ -137,29 +135,7 @@ func (b *storeBackend) Append(ctx context.Context, p gateway.AppendParams) (gate
 }
 
 func (b *storeBackend) Send(ctx context.Context, p gateway.SendParams) (gateway.SendResult, error) {
-	meta, err := store.GetContextStream(ctx, b.sql, p.ContextID)
-	if err != nil {
-		if errors.Is(err, store.ErrContextNotFound) {
-			return gateway.SendResult{}, gateway.NewError(gateway.ErrArchivedContext, map[string]any{"context_id": p.ContextID})
-		}
-		return gateway.SendResult{}, gateway.NewError(gateway.ErrInternal, nil)
-	}
-	if meta.Archived != 0 {
-		return gateway.SendResult{}, gateway.NewError(gateway.ErrArchivedContext, map[string]any{"context_id": p.ContextID})
-	}
-	blocked, status, err := store.HasBlockingReservation(ctx, b.sql, p.ContextID)
-	if err != nil {
-		return gateway.SendResult{}, gateway.NewError(gateway.ErrInternal, nil)
-	}
-	if blocked {
-		return gateway.SendResult{}, gateway.NewError(errSeqBlocked, map[string]any{
-			"context_id": p.ContextID, "blocking_status": status,
-		})
-	}
-	return gateway.SendResult{}, gateway.NewError(gateway.ErrInternal, map[string]any{
-		"context_id": p.ContextID,
-		"reason":     "no provider adapter wired for context.send",
-	})
+	return b.sendOllama(ctx, p)
 }
 
 func contextEventToGateway(r store.ContextEventRow) gateway.ContextEvent {

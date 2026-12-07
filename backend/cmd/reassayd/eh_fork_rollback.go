@@ -130,9 +130,9 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 	targetRow, err := resolveRollbackTarget(p.Target, history)
 	if err != nil {
 		if code, ok := mapEHErr(err); ok {
-			return gateway.RollbackResult{}, gateway.NewError(code, nil)
+			return gateway.RollbackResult{}, gateway.NewError(code, map[string]any{"reason": err.Error()})
 		}
-		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, nil)
+		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, map[string]any{"reason": err.Error()})
 	}
 	headSnap, err := store.LoadSnapshot(ctx, b.sql, wpID, branch.HeadSnapID)
 	if err != nil {
@@ -156,10 +156,19 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 			return gateway.RollbackResult{}, gateway.NewError(gateway.ErrStaleBranch, nil)
 		}
 		if code, ok := mapEHErr(err); ok {
-			return gateway.RollbackResult{}, gateway.NewError(code, nil)
+			return gateway.RollbackResult{}, gateway.NewError(code, map[string]any{"reason": err.Error()})
 		}
 		b.log.Warn("eh.rollback_to plan", "err", err)
 		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+	if len(plan.CrossedIrreversible) > 0 {
+		required := shortSnapID(targetRow.NewSnapID)
+		if strings.TrimSpace(p.TypedConfirmation) == "" {
+			return gateway.RollbackResult{}, gateway.NewError(gateway.ErrCrossesIrreversible, map[string]any{"crossed_irreversible": plan.CrossedIrreversible, "required_confirmation": required})
+		}
+		if strings.TrimSpace(p.TypedConfirmation) != required {
+			return gateway.RollbackResult{}, gateway.NewError(gateway.ErrConfirmationMismatch, map[string]any{"required_confirmation": required})
+		}
 	}
 	now := time.Now().UnixMilli()
 	root := make([]byte, len(targetSnap.RootTree))
@@ -174,7 +183,7 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 		BranchID:        branch.BranchID,
 		BaseSnapID:      branch.HeadSnapID,
 		NewSnapID:       plan.NewSnapID,
-		WriterPrincipal: "rollback:" + truncateToken(p.PrincipalToken),
+		WriterPrincipal: "rollback",
 		HlcWallMs:       now,
 		HlcCounter:      0,
 		RootTreeSHA256:  root,
@@ -246,9 +255,9 @@ func resolveRollbackTarget(t gateway.RollbackTarget, history []eh.TxLogRow) (eh.
 	return eh.TxLogRow{}, fmt.Errorf("rollback target requires tx_seq or hlc")
 }
 
-func truncateToken(tok string) string {
-	if len(tok) <= 12 {
-		return tok
+func shortSnapID(snapID string) string {
+	if len(snapID) <= 12 {
+		return snapID
 	}
-	return tok[:12]
+	return snapID[:12]
 }

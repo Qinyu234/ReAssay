@@ -217,7 +217,6 @@ func (g *grepper) visit(rel string, e os.DirEntry) error {
 		return nil
 	}
 	if e.Type()&os.ModeSymlink != 0 {
-		g.skip(child, "symlink not followed")
 		return nil
 	}
 	if e.IsDir() {

@@ -9,6 +9,8 @@ Cross-cutting permission document. Not a tool schema.
 
 `authority` is the **permission model**: which principal may read which scope, which writer owns which nodes, which execution runs under which grant, and which concrete operation needs human authorization. A model can propose actions; it cannot create or widen its own permission. Every principal derives from `root`, the host human, and only attenuates: `child = parent ∩ request`; parent revocation cascades; no grant exceeds what the grantor holds; no read, write, prose approval, plan, turn, workflow guard, model-emitted flag, classifier, instruction file, or ignore file implies permission.
 
+**Root authority is forcible, not advisory.** `root` retains inspection, correction, revocation, pause, stop, denial, and restoration through recorded `history`; model proposals cannot override root, hide actions, weaken checks, or create hidden work. Ownership acquisition/release/transfer requires a recorded authority-valid transition; an unowned or idle node may be taken, an active-use node cannot, and no principal can take a node outside its scope. Temporary acquisition returns/releases to the prior recorded holder or idle/unowned state unless explicitly transferred; long-term holding requires an explicitly chosen recorded grant/transfer.
+
 ## Supported
 
 | Family | Rule |
@@ -22,6 +24,12 @@ Cross-cutting permission document. Not a tool schema.
 | **Grant re-check** | Re-check `authority` on every workflow transition, session fork or rewind, child spawn, and effect commit. Old approvals do not travel. Approval of a plan, workflow `human` guard, or turn is not batch authorization for irreversible steps inside it; `all`, `session`, `open`, or `authorized` must be an explicit matching grant, not inferred. |
 | **Exec envelope** | An exec grant covers the process tree it starts, including build, test, install, generator scripts, and network egress; a toolchain slot declares trust and egress class. Irreversible external push / purge / public egress from private data cannot be treated as reversible `history` rollback. |
 | **History** | Authority changes never erase recorded events or rewrite snapshots. Failed or rejected calls remain auditable. No compensation is assumed for irreversible effects. |
+
+### Contention + implementation boundary
+
+A requested acquisition/takeover, revocation, transfer, or release checks current holder, active use, scope, and recorded state. Free/idle in-scope nodes can be taken. **Contended active use prompts; it is not silently preempted.** Same-level peers negotiate; conflicting requests are serialized and rechecked at commit. `wait`, `retry`, `negotiate`, `transfer`, `release`, `narrow`, `cancel`, `deny`, or explicitly recorded root-authorized action are possible outcomes only under recorded authority. No peer pressure, ordering by pushing hardest, silent override, or prose approval counts.
+
+This document keeps principles + **compatibility/selection criteria**; concrete mechanics belong in lower-layer design. Prefer proven existing permission models, sandbox/grant vocabularies, conflict protocols, and reviewed shims; choose the smallest explicit extension only where no existing model can express the requirement. Selection preserves scope + matching + concrete args + confirmation + revocation + conflict + provenance + recheck + inspection, child attenuation, root control, active-use safety, reversibility honesty, and correlation. No parallel permission kernel. Survey-driven defaults + adoption choices are tracked in [`reference/capability_inventory.md`](reference/capability_inventory.md) until adopted; accepted modes are only those listed above.
 
 ## Basic / minimum units & syntax
 

@@ -3,10 +3,26 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/reassay/reassay/internal/preset"
 )
 
 func (s *Server) invoke(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	switch method {
+	case "tools/list":
+		var p struct {
+			PrincipalToken string `json:"principal_token,omitempty"`
+		}
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return map[string]any{"tools": preset.ToolDefs()}, nil
+	case "tools/call":
+		var p PresetParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.Preset(ctx, p)
 	case "workspace.list_roots":
 		var p ListRootsParams
 		if err := paramsFor(params, &p); err != nil {
@@ -35,6 +51,12 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.backend.Reconstruct(ctx, p)
+	case "eh.replay":
+		var p ReplayParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.Replay(ctx, p)
 	case "eh.fork":
 		var p ForkParams
 		if err := paramsFor(params, &p); err != nil {

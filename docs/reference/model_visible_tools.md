@@ -22,7 +22,7 @@ This comparison covers tools a vendor harness initializes into a model request: 
 - DSH's dedicated `str_replace_editor` packages multiple file operations behind one schema; its profile composition determines whether the model also sees overlapping edit tools.
 - OpenAI's `apply_patch` is a patch proposal protocol with client-side application and result feedback; it is not an exact-string editor schema.
 - Tool names alone do not identify behavior. Persist the exact initialized definition/version and the selected tool set if experiments compare model behavior.
-- This comparison reinforces keeping model-specific edit contracts in `Preset` ([`../context.md`](../context.md)) lowering deterministically to pure `file.line_replace`/`file.splice + fs.bind` ([`../filesystem.md`](../filesystem.md)).
+- This comparison reinforces keeping model-specific edit contracts in `Preset` ([`../session.md`](../session.md)) lowering deterministically to pure `file.line_replace`/`file.splice + fs.bind` ([`../filesystem.md`](../filesystem.md)).
 
 ## Official sources
 

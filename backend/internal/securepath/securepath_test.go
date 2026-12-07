@@ -402,7 +402,7 @@ func TestCheckContainmentDetectsEscapes(t *testing.T) {
 		}
 	}
 
-	safe := []string{"a", "a/b", "a/b/c.txt", "名前/ファイル.txt"}
+	safe := []string{"a", "a/b", "a/b/c.txt", "\u540d\u524d/\u30d5\u30a1\u30a4\u30eb.txt"}
 	for _, p := range safe {
 		if v := CheckContainment(p); !v.Inside {
 			t.Fatalf("CheckContainment(%q) = escape, want inside", p)
@@ -421,7 +421,7 @@ func TestSanitizeName(t *testing.T) {
 		"abc":     "abc",
 		"a/b.c-d": "a/b.c-d",
 		"a\x00b":  "a\\x00b",
-		"文":       "\\u6587",
+		"\u6587":  "\\u6587",
 	}
 	for in, want := range cases {
 		if got := sanitizeName(in); got != want {

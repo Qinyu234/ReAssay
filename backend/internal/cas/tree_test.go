@@ -70,9 +70,9 @@ func TestCanonicalSortTrickyVectors(t *testing.T) {
 				{Name: "é", Kind: KindFile},
 				{Name: "z", Kind: KindFile},
 				{Name: "e\u0301", Kind: KindFile},
-				{Name: "日本", Kind: KindFile},
+				{Name: "\u65e5\u672c", Kind: KindFile},
 			},
-			want: []string{"e\u0301", "z", "é", "日本"},
+			want: []string{"e\u0301", "z", "é", "\u65e5\u672c"},
 			why:  "decomposed form has prefix 0x65 so it sorts earliest; bytes are never NFC-normalized",
 		},
 		{

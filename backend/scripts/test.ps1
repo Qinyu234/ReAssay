@@ -43,6 +43,17 @@ param(
 
 . "$PSScriptRoot/common.ps1"
 
+# PowerShell 5.1 does not split `-Packages a,b` on the comma for [string[]]
+# parameters bound with -File; split explicitly so `a,b` and `a b` both work.
+$Packages = @(
+    foreach ($p in $Packages) {
+        foreach ($piece in ("$p" -split ',')) {
+            $t = $piece.Trim()
+            if ($t) { $t }
+        }
+    }
+)
+
 Push-Location (Get-BackendRoot)
 try {
     $failed = $false
@@ -78,7 +89,7 @@ try {
     }
 
     Write-Step "Tests ($($Packages -join ', '))"
-    $testArgs = @('test') + $raceArgs
+    $testArgs = @('test', '-p=1', '-parallel=1', '-count=1') + $raceArgs
     if ($Detail) { $testArgs += '-v' }
     if ($Cover) {
         $testArgs += @('-coverpkg=./internal/...', '-coverprofile=coverage.out', '-covermode=atomic')

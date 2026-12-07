@@ -135,7 +135,7 @@ while lowering effects cleanly across the two separated ISA layers—bottom pure
 `file.grep`, `file.diff`) and upper `Filesystem` Merkle trees (`fs.resolve`,
 `fs.ls`, `fs.tree_diff_refs`, `fs.bind`, `fs.rm`, `fs.mv`, `fs.mkdir`,
 `fs.rmdir`). Model-specific edit tools belong to `Preset`
-([`../context.md`](../context.md)) and lower deterministically to
+([`../session.md`](../session.md)) and lower deterministically to
 `file.line_replace`/`file.splice + fs.bind` (`sed` is excluded from the `File`
 kernel).
 

@@ -263,7 +263,7 @@ meta.app_connectors.list / meta.app_connectors.upsert
 
 ## 2. Agent Plane — Model-Visible `Preset` Tool Contract (Habit-Compatible Verbs)
 
-Per [`filesystem.md`](../filesystem.md) §1 and [`context.md`](../context.md) §2, models never receive raw `sed` scripts or unconstrained shell access. The default `Preset` exposes **6 minimal, orthogonal, habit-compatible tools** over MCP `tools/list` that lower deterministically inside the Host Gateway:
+Per [`filesystem.md`](../filesystem.md) §1 and [`session.md`](../session.md) §2, models never receive raw `sed` scripts or unconstrained shell access. The default `Preset` exposes **6 minimal, orthogonal, habit-compatible tools** over MCP `tools/list` that lower deterministically inside the Host Gateway:
 
 | Model-Visible Tool | Parameters (JSON Schema) | Internal Gateway Lowering & Class |
 |---|---|---|

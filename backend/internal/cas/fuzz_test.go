@@ -9,7 +9,7 @@ import (
 var fuzzNameAlphabet = []string{
 	"foo", "foo.txt", "foo0", "foo-", "foo.", "foo,", "foo_", "foobar",
 	"Foo", "FOO", "f", "a", "z", "A", "Z", "0", ".a", "..a", "...",
-	"a b", "a\tb", "e\u0301", "é", "日", "日本語", "\u00ff", "\u0080",
+	"a b", "a\tb", "e\u0301", "é", "\u65e5", "\u65e5\u672c\u8a9e", "\u00ff", "\u0080",
 	"_", "-", "~", "a\x7f", "  ",
 }
 

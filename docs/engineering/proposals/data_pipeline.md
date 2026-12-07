@@ -49,7 +49,7 @@ A candidate may have secondary references, but only one primary route. No candid
 
 - An `M` route must lower to a thin atom in one of the six objects, or be refused.
 - An `H` route must point to a real place/view/action and must not become a de-facto model alias.
-- An `A` route must preserve concrete arguments: irreversible operations get a single-use authorization, reversible ones a scoped `once` / `session` / `always` grant.
+- An `A` route must preserve concrete arguments: irreversible operations get explicit matching authorization in `open` / `authorized` / `once` / `session` / `all`, reversible ones a scoped `allow` / `ask` / `deny` grant.
 - Surface aliases and tool-local failures stay in the adapter that owns them.
 
 ### Stage 4 — Object normalization
@@ -177,7 +177,7 @@ Route codes: `H` human, `M` model, `A` approval only, `Auto` recorded/runtime, `
 |---|---|---|---|---|---|
 | AUTH-01 | Host human as `root` | OS root; single-user tooling | A | `authority`: root principal and attenuation tree | routed |
 | AUTH-02 | Monotonic non-increasing read scope | secret isolation; child agents | A | `authority`: child = parent ∩ request | routed |
-| AUTH-03 | `once` / `session` / `always` grants for reversible work | OpenCode, Copilot, Claude Code, Cline | A/H | `authority`: scoped revocable grant | candidate |
+| AUTH-03 | Scoped reversible-work grants | OpenCode, Copilot, Claude Code, Cline | A/H | `authority`: scoped revocable `allow` / `ask` / `deny`; irreversible uses `open` / `authorized` / `once` / `session` / `all` | candidate |
 | AUTH-04 | Concrete single-use authorization for irreversible work | VS Code approvals; ReAssay rule | A | `authority`: rewritten argv + typed confirmation | routed |
 | AUTH-05 | No model classifier as irreversible authorizer | Claude/Copilot/Cursor auto-review | A | `authority` | refused |
 | AUTH-06 | Plan gate is not batch authorization | Claude plan mode; Magentic | A | `workflow.gate` + `authority` | routed |
@@ -264,7 +264,7 @@ The model-habit survey confirms that no vendor ships a durable, crash-resumable 
 3. Model-facing `workflow` and `experiment` calls: kept as candidates; `workflow` is the primary agent object, `experiment` remains evaluation.
 4. History reads (`history.query`, `history.diff`, `history.reconstruct`): model-facing read class is a candidate.
 5. `runtime.spawn_child`: model call or runtime action? Scope attenuation is fixed either way.
-6. Approval defaults per tool class (`once` / `session` / `always`): the surveys show the market defaults to low-friction tiers for reversible work; the remaining choice is the default per tool class, not whether tiers exist.
+6. Approval defaults per tool class: reversible work uses scoped `allow` / `ask` / `deny`; irreversible work uses explicit `open` / `authorized` / `once` / `session` / `all`; surveys show low-friction market defaults; choose per-tool-class defaults without dropping tiers.
 7. Inter-agent discovery (`brief` + `keywords` + roster): keep as a heuristic backup unless a lab workload requires it.
 8. Turn-to-snapshot correlation and path-scoped rewind: candidate atoms, not core law.
 9. Whether `history.rewind` should refuse or warn when the target depends on a missing cache or installed environment (H-11, H-12).

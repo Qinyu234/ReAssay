@@ -2,6 +2,11 @@
 
 > Applies to all first-party code: Go backend (`backend/`), TypeScript frontend (`app/`), test suites. Spec conflicts → this file loses to [`api_contract.md`](api_contract.md), [`schema_and_contracts.md`](schema_and_contracts.md), [`ui_design.md`](ui_design.md); it wins over every agent's taste.
 
+## 0. Implementation form + cross-cutting safety
+
+- **Design + programming form:** design docs name concrete types, modules, functions, interfaces, data flow, state transitions, construction/calls, ownership, errors, outputs, tests, and rendered results; OOP, FP, AOP, or any other programming paradigm is permitted. Principle-only design is insufficient where an implementable contract is required.
+- **Regex safety:** regular expressions support only the native safe Go `regexp` and Rust `regex` versions, restricted to syntax/semantics those engines accept. **Exponential-backtracking regexes are absolutely unsupported**, including after AST analysis; reject patterns/features requiring backtracking instead of emulating them. Do not introduce `regexp2`, PCRE-style engines, `fancy-regex`, Oniguruma, or shelling out to another regex engine. Safe engine choice does not relax size/time input bounds; include adversarial regression/fuzz cases where matching is exposed.
+
 ## 1. Formatting (mechanical, zero discussion)
 
 - **Go: `gofmt` (default settings) is law.** No custom `gofumpt`/`goimports` grouping beyond stdlib-first. Integration gate runs `gofmt -l .` — any listed file fails the gate. Formatting is never fixed by hand in review; it is fixed by running the tool.
@@ -69,7 +74,7 @@ Gate order at integration: `gofmt -l` / prettier → **linters (§7)** → unit+
 | Rule | Go enforcement | TS enforcement |
 |---|---|---|
 | Formatting | `gofmt -l` (via golangci-lint `gofmt`) | `prettier --check` |
-| Comment ban (markers only) | `forbidigo` pattern `^(?!\s*//\s*(CLEANUP|TODO|FIXME|HACK|SAFETY)(\(|:)|\s*// Code generated).*$` on comment lines | ESLint custom rule `reassay/markers-only` + `no-warning-comments` off (markers legal) |
+| Comment ban (markers only) | `forbidigo` + custom matcher: match comment lines with safe Go `regexp`, then check marker allowlist separately; no negative-lookahead / backtracking regex | ESLint custom rule `reassay/markers-only` + `no-warning-comments` off (markers legal) |
 | File / function length | `funlen` (80 lines / 60 statements, soft-40 reported) | `max-lines` 600, `max-lines-per-function` 80 |
 | Cyclomatic complexity / nesting | `gocyclo` (15; security packages 8 via path overrides), `nestif` 3 | `complexity` 15 (8 in approval/state/stream modules), `max-depth` 3 |
 | Magic numbers | `mnd` (allowlist: 0, 1, 2, time units as named consts) | `no-magic-numbers` |

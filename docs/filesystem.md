@@ -6,7 +6,7 @@ Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`re
 
 ## Definition
 
-`filesystem` is the **host-tree operation object**: a portable read/write language for real OS paths.
+`filesystem` is the **OS-level real host-tree operation object**: a portable read/write language for real OS paths. Virtual work places, app-provided documents, mounts/root sets, and software/application domains belong to [`workspace.md`](workspace.md); they do not make `filesystem` virtual.
 
 ## Necessity
 

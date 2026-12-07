@@ -80,7 +80,7 @@ func TestMethodSetIsTheContract(t *testing.T) {
 		"workspace.list_roots", "tree.list", "fs_cat", "fs_sed_r", "fs.grep",
 
 		"branch.list", "branch.head", "snapshot.get",
-		"eh.query", "eh.diff", "eh.reconstruct", "eh.fork", "eh.rollback_to",
+		"eh.query", "eh.diff", "eh.reconstruct", "eh.replay", "eh.fork", "eh.rollback_to",
 
 		"session.create", "session.list", "session.get", "session.resume", "session.compact",
 		"context.read", "context.grep", "context.append", "context.send",

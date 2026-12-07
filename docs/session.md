@@ -6,11 +6,13 @@ Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`re
 
 ## Definition
 
-`context` has three related but distinct parts: the **instantaneous model-facing context window** (exact token payload for the next model call), an **append-only context stream** (turns, tool calls/results, compaction, forks, and session transitions), and a **session pointer** (active stream, wait state, preset, authority-relevant state references). Only part of the stream fits in the window. `context` is not file/effect rollback and not long-term memory; durable reversible effects and snapshots live in [`history.md`](history.md), while facts that must outlive compaction are explicitly retained or referenced rather than assumed remembered.
+`context` is the **model context**, with three related but distinct parts: the **instantaneous model-facing context window** (exact token payload for the next model call), an **append-only context stream** (turns, tool calls/results, compaction, forks, and session transitions), and a **session pointer** (active stream, wait state, preset, authority-relevant state references). Only part of the stream fits in the window. If `context` is used narrowly, it means model-visible messages; in this kernel messages/tool events are part of `context`, while instructions, tool definitions, attachments/references, injected material, model/preset selection, and exact supplied payload complete the model input. `context` is not file/effect rollback and not long-term memory; durable reversible effects and snapshots live in [`history.md`](history.md), while facts that must outlive compaction are explicitly retained or referenced rather than assumed remembered.
 
 ## Necessity
 
 Autoregressive models only see the token window they are given. The runtime therefore needs one explicit place to assemble that window, append turns and tool results, and compact or branch it without pretending the model remembers anything outside it.
+
+**Full inspection:** `human_interface` can expand what was supplied, injected, accepted, rewritten, returned, rejected, omitted, compacted, summarized, truncated, unavailable, or redacted. Context + preset + canonical effect records preserve recorded references needed for inspection; display-only abbreviation must not claim completeness, alter model-visible content, or invent hidden reasoning. Gaps state what is hidden + why + source + recoverability, and redactions reveal kind/reason/scope, not secret content.
 
 ## Supported
 

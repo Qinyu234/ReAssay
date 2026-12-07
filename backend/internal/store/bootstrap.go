@@ -9,7 +9,7 @@ import (
 
 const SchemaDocName = "schema_and_contracts.md"
 
-const SchemaDocRelPath = "docs/" + SchemaDocName
+const SchemaDocRelPath = "docs/engineering/" + SchemaDocName
 
 func Bootstrap(ctx context.Context, eng Engine, schemaPath string) error {
 	blocks, err := Script(schemaPath)

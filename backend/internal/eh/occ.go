@@ -332,12 +332,12 @@ func globMatchSegment(pattern, seg string) bool {
 	star, match := -1, 0
 	for si < len(seg) {
 		switch {
-		case pi < len(pattern) && (pattern[pi] == globQuestion || pattern[pi] == seg[si]):
-			pi++
-			si++
 		case pi < len(pattern) && pattern[pi] == globStar:
 			star, match = pi, si
 			pi++
+		case pi < len(pattern) && (pattern[pi] == globQuestion || pattern[pi] == seg[si]):
+			pi++
+			si++
 		case star >= 0:
 			pi = star + 1
 			match++

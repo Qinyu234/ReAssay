@@ -10,17 +10,19 @@ Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`re
 
 ## Necessity
 
-Base models change quickly, agent changes are usually unproven, and model actions can be irreversible. Honest, reproducible trials are how improvement is separated from folklore. Inherent model randomness is recorded as `k` trials rather than smoothed into fake determinism.
+Base models change quickly, agent changes are usually unproven, and model actions can be irreversible. Honest, reproducible trials are how improvement is separated from folklore. Inherent model randomness is recorded as `k` trials rather than smoothed into fake determinism. Reuse mature evaluation definitions; **A/B test, backtest, and bench compatibility are priority**, while remaining inside `experiment` + `workflow`, `history`, `trace`, `authority`, `concurrency`, `context`, `model_actuation`, simplicity, and honest reproducibility rather than inventing a separate evaluation framework.
 
 ## Supported
 
 | Family | Supported examples (upstream) |
 |---|---|
-| Pin task | Golden or benchmark case with recorded inputs |
-| Vary one cluster | A/B or ablation over model / preset / instructions / budget / pace / playbook |
-| Repeat | pass@k, repeated trials |
-| Grade | test suites, golden diffs, LLM judges billed as `context.send` |
-| Compare | multi-lane views; metrics projected from recorded OTel rows (Langfuse/OTel as observability reference) |
+| Pin task | Golden, benchmark, regression, backtest, or evaluation case with recorded inputs |
+| Vary one cluster | A/B test or ablation over model / preset / instructions / budget / pace / playbook |
+| Repeat | pass@k, repeated trials, A/B test, backtest, bench; preserve environment + variance |
+| Grade | test suites, golden diffs, LLM judges billed as `context.send`, regression/performance/scoring checks |
+| Compare | multi-lane views; A/B test, backtest, bench, accumulated metrics projected from recorded OTel rows (Langfuse/OTel as observability reference) |
+| Backtest | pinned historical inputs/outputs + recorded chronological/split + leakage policy + scoring; corrections append; replayed history is not new proof |
+| Bench | pinned benchmark tasks + metrics + repeated trials + environment fingerprint + resource budgets; retain failed cells + outputs + timing |
 | Promote (optional) | an explicit, separately authorized write-back of a winning configuration; never implied |
 | Accumulate | every cell keeps its specification, assignment, traces, and scores for later reuse |
 

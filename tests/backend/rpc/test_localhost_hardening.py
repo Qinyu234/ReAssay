@@ -1,6 +1,6 @@
 """Suite B — localhost CSRF / DNS-rebinding hardening.
 
-`docs/schema_and_contracts.md` §3: the Gateway "binds strictly to 127.0.0.1,
+`docs/engineering/schema_and_contracts.md` §3: the Gateway "binds strictly to 127.0.0.1,
 validates strict `Host` and `Origin` allowlists, and requires a per-boot
 cryptographically random admin token for all human Web UI / `meta_*` /
 `WaitingHuman` approval RPCs."

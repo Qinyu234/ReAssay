@@ -9,8 +9,8 @@ Two independent suites:
 
 | Suite | Path | Needs | What it pins |
 |---|---|---|---|
-| **A — DDL invariants** | `ddl/` | nothing but Python 3 + `pytest` | The SQL law in `docs/schema_and_contracts.md`, executed on in-memory SQLite |
-| **B — RPC conformance** | `rpc/` | a `reassayd` binary | The wire port in `docs/api_contract.md` |
+| **A — DDL invariants** | `ddl/` | nothing but Python 3 + `pytest` | The SQL law in `docs/engineering/schema_and_contracts.md`, executed on in-memory SQLite |
+| **B — RPC conformance** | `rpc/` | a `reassayd` binary | The wire port in `docs/engineering/api_contract.md` |
 
 ## Running
 

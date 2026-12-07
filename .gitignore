@@ -70,10 +70,20 @@ spec/**/*_TTrace_*.tla
 spec/**/*.bin
 tla2tools.jar
 
+# Research evidence (local surveys + raw upstream captures; not law)
+docs/engineering/research/
+docs/reference/upstream/
+
 # Scratch / agent temp
+.tmp/
+.tools/
+.workbuddy/
+app/.tmp/
+app/test-results/
 app/scripts/
 tests/frontend/*.txt
 tests/frontend/.stryker-tmp/
+pytest-of-Administrator/
 fix_tokens.py
 
 

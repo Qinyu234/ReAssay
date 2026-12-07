@@ -1,6 +1,6 @@
 """Suite B — `eh.rollback_to` is a *forward* compensating commit.
 
-`docs/api_contract.md` §1.2 returns ``{ new_snap_id, crossed_irreversible }``;
+`docs/engineering/api_contract.md` §1.2 returns ``{ new_snap_id, crossed_irreversible }``;
 `docs/frontend.md` §6 pins the semantics:
 
   * rollback renders as a forward compensating commit — "the tip never draws

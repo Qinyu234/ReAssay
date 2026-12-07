@@ -1,6 +1,6 @@
 """Suite A fixtures: the DDL law, extracted in document order.
 
-Everything here is derived from ``docs/schema_and_contracts.md`` and nothing
+Everything here is derived from ``docs/engineering/schema_and_contracts.md`` and nothing
 else.  The SQL blocks are extracted in the order they appear in the document
 because the document itself declares ordering dependencies (block 0 is the
 PRAGMA set, blocks 1..5 declare tables referenced by later blocks, and the

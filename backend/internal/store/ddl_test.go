@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const schemaDocPath = "../../../docs/schema_and_contracts.md"
+const schemaDocPath = "../../../docs/engineering/schema_and_contracts.md"
 
 func TestScriptExtractsExactlySevenBlocksFromTheRealSchemaDoc(t *testing.T) {
 	blocks, err := Script(schemaDocPath)

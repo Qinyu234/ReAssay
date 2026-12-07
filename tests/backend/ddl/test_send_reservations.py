@@ -1,6 +1,6 @@
 """Suite A — the anti-double-billing contract (`context_send_reservations`).
 
-`docs/schema_and_contracts.md` §1.3 spells out the reservation protocol and
+`docs/engineering/schema_and_contracts.md` §1.3 spells out the reservation protocol and
 `docs/concurrency.md` §3 ("context Cells & LLM Egress") depends on it: two
 concurrent sends for the same `(context_id, expected_seq)` must never both be
 in flight, because both would bill the provider.

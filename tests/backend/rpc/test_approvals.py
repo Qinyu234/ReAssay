@@ -1,6 +1,6 @@
 """Suite B — `approval.decide` and the tier-3 typed-confirmation requirement.
 
-`docs/api_contract.md` §1.4: ``typed_confirmation?: string`` — "required iff
+`docs/engineering/api_contract.md` §1.4: ``typed_confirmation?: string`` — "required iff
 tier=3 or egress widening".  `docs/frontend.md` §7.2/§7.3 pin what must be
 typed: the short snap id for a destructive time-tree action, the endpoint/app
 name for egress widening.

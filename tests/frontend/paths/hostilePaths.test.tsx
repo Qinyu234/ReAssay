@@ -29,7 +29,7 @@ import { renderWithGateway } from '../test-utils/render';
 /* ------------------------------------------------------------------ */
 
 /** Segments that must never be interpreted as traversal. */
-const TRAVERSAL = ['..', '../..', '..\\..', '%2e%2e%2f', '.%2e/', '....//', '．.', '‥'] as const;
+const TRAVERSAL = ['..', '../..', '..\\..', '%2e%2e%2f', '.%2e/', '....//', '\uFF0E.', '‥'] as const;
 
 /** Windows 8.3 short names and device aliases. */
 const WIN_ALIAS = ['PROGRA~1', 'HARBOR~1', 'CON', 'NUL', 'COM1', 'AUX', 'LPT1', 'CLOCK$'] as const;
@@ -38,7 +38,7 @@ const WIN_ALIAS = ['PROGRA~1', 'HARBOR~1', 'CON', 'NUL', 'COM1', 'AUX', 'LPT1', 
 const ADS = ['file.go:zone.identifier', 'notes.txt::$DATA', 'a.go:hidden'] as const;
 
 /** Unicode characters that render like a slash or reverse reading direction. */
-const LOOKALIKE = ['a∕b', 'a／b', 'a⁄b', 'a\u2215b', '\u202Egnp.exe', 'a\u200Eb', 'a\u0000b'] as const;
+const LOOKALIKE = ['a∕b', 'a\uFF0Fb', 'a⁄b', 'a\u2215b', '\u202Egnp.exe', 'a\u200Eb', 'a\u0000b'] as const;
 
 const HOSTILE_SEGMENT = fc.constantFrom(...TRAVERSAL, ...WIN_ALIAS, ...ADS, ...LOOKALIKE);
 

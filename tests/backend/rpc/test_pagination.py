@@ -1,6 +1,6 @@
 """Suite B — keyset pagination: 200-item cap, no skips, no duplicates.
 
-`docs/api_contract.md` pins the convention: "every list/read RPC is
+`docs/engineering/api_contract.md` pins the convention: "every list/read RPC is
 **keyset-paginated, never offset**", with `cursor` / `next_cursor` / `has_more`,
 "Page size cap: **200 items** (server MUST reject larger)".
 

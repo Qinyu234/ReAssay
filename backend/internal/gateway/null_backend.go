@@ -25,6 +25,10 @@ func (NullBackend) Reconstruct(ctx context.Context, p ReconstructParams) (Recons
 	return ReconstructResult{}, errorf(ErrUnknownSnapshot, "snap_id", p.SnapID)
 }
 
+func (NullBackend) Replay(ctx context.Context, p ReplayParams) (ReplayResult, error) {
+	return ReplayResult{}, errorf(ErrUnknownSnapshot, "mode", p.Mode)
+}
+
 func (NullBackend) Fork(ctx context.Context, p ForkParams) (ForkResult, error) {
 	return ForkResult{}, errorf(ErrUnknownSnapshot, "snap_id", p.SnapID)
 }
@@ -35,6 +39,10 @@ func (NullBackend) RollbackTo(ctx context.Context, p RollbackParams) (RollbackRe
 
 func (NullBackend) ListBranches(ctx context.Context, p ListBranchesParams) (ListBranchesResult, error) {
 	return ListBranchesResult{}, errorf(ErrUnknownWorkspace, "wp_id", p.WPID)
+}
+
+func (NullBackend) Preset(ctx context.Context, p PresetParams) (PresetResult, error) {
+	return PresetResult{}, errorf(ErrUnauthorizedScope, "reason", "no granted Preset executor")
 }
 
 func (NullBackend) CreateSession(ctx context.Context, p SessionCreateParams) (SessionCreateResult, error) {

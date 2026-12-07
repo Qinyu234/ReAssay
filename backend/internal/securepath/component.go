@@ -3,6 +3,7 @@ package securepath
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 func ValidateComponent(name string) error { return ValidateComponentOpts(name, Options{}) }
@@ -73,9 +74,7 @@ func checkBlocked(name string, opts Options) error {
 
 func checkReserved(name string) error {
 	base := name
-	if i := strings.IndexAny(base, ".:"); i >= 0 {
-		base = base[:i]
-	}
+	base = base[:strings.IndexAny(base+".", ".:")]
 
 	base = strings.TrimRight(base, " ")
 	upper := strings.ToUpper(base)
@@ -93,7 +92,7 @@ func checkReserved(name string) error {
 func checkRunes(name string, opts Options) error {
 	for _, r := range name {
 		var err error
-		if r <= asciiMaxASCII {
+		if r < utf8.RuneSelf {
 			err = checkASCIIRune(r, name)
 		} else {
 			err = checkNonASCIIRune(r, name, opts.AllowNonASCII)
@@ -104,8 +103,6 @@ func checkRunes(name string, opts Options) error {
 	}
 	return nil
 }
-
-const asciiMaxASCII rune = 0x7F
 
 func checkASCIIRune(r rune, name string) error {
 	if isASCIIControl(r) {
@@ -147,11 +144,10 @@ func IsShortName(name string) bool {
 }
 
 func splitAlias(name string) (stem, tail string, ok bool) {
-	tilde := strings.IndexByte(name, '~')
-	if tilde < 0 {
+	stem, tail, found := strings.Cut(name, "~")
+	if !found {
 		return "", "", false
 	}
-	stem, tail = name[:tilde], name[tilde+1:]
 	if len(stem) < 1 || len(stem) > shortNameMaxStem || strings.ContainsRune(stem, '.') {
 		return "", "", false
 	}
@@ -159,11 +155,10 @@ func splitAlias(name string) (stem, tail string, ok bool) {
 }
 
 func aliasDigits(tail string) (digits string, ok bool) {
-	dot := strings.IndexByte(tail, '.')
-	if dot < 0 {
+	digits, ext, hasDot := strings.Cut(tail, ".")
+	if !hasDot {
 		return tail, tail != ""
 	}
-	digits, ext := tail[:dot], tail[dot+1:]
 	if digits == "" || len(ext) > shortNameMaxExt || strings.ContainsRune(ext, '.') {
 		return "", false
 	}

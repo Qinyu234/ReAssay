@@ -121,6 +121,12 @@ func DecodeCursor(s string) (Key, error) {
 	if !equalBytes(canonical, body) {
 		return Key{}, fmt.Errorf("%w: payload is not canonical JSON", ErrBadCursor)
 	}
+	if base64.RawURLEncoding.EncodeToString(body) != parts[0] {
+		return Key{}, fmt.Errorf("%w: payload base64 is not canonical", ErrBadCursor)
+	}
+	if base64.RawURLEncoding.EncodeToString(sum) != parts[1] {
+		return Key{}, fmt.Errorf("%w: checksum base64 is not canonical", ErrBadCursor)
+	}
 	if p.WallMs < 0 {
 		return Key{}, fmt.Errorf("%w: negative wall clock %d", ErrBadCursor, p.WallMs)
 	}

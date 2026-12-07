@@ -15,7 +15,7 @@ import pytest
 
 # tests/backend/conftest.py -> tests/backend -> tests -> <repo root>
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DOCS_DIR = REPO_ROOT / "docs"
+DOCS_DIR = REPO_ROOT / "docs" / "engineering"
 
 
 @pytest.fixture(scope="session")

@@ -16,6 +16,8 @@ Permission and authorization are owned by [`authority.md`](authority.md). Exact 
 
 A model can act only through a finite accept set. Surface imitation belongs in the adapter; every accepted call must lower to a minimum unit in the six objects or be refused. It must not grow a parallel kernel or a hidden side channel.
 
+Call → result/failure records preserve concrete arguments (including rewritten arguments), source/provenance, constraints, authority checks, outputs, errors, model/preset where recorded, and correlation; [`human_interface.md`](human_interface.md) renders them expandable. Full visibility adds no hidden calls, side channels, or claims about private model reasoning.
+
 **Composition before new atoms.** A capability is lowered by composing existing atoms, even across objects, whenever the composition is honest. A dedicated instruction is justified only when the capability needs single-instruction atomicity — for example an atomic multi-row commit, an idempotent send, or a multi-scope rewind that must check irreversible markers in one step.
 
 ## Supported
@@ -30,7 +32,7 @@ A model can act only through a finite accept set. Surface imitation belongs in t
 | `history.rewind` / `history.fork` | **exec** (recorded) | [`history.md`](history.md); rewind follows authorization |
 | `workflow` inspect / advance | **exec** (recorded) | [`workflow.md`](workflow.md); durable recorded transition table over steps |
 | `experiment` run / compare | **exec** (recorded) | [`experiment.md`](experiment.md); candidate |
-| `spawn_child` | **exec** (delegation) | [`context.md`](context.md) plus [`authority.md`](authority.md); candidate |
+| `spawn_child` | **exec** (delegation) | [`session.md`](session.md) plus [`authority.md`](authority.md); candidate |
 | External push / purge / public egress from private data | **exec — irreversible** | [`authority.md`](authority.md) |
 
 Surface names may mimic vendors. Aliases live in the adapter or preset, never in kernel state.

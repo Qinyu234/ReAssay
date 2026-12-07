@@ -44,14 +44,15 @@ func segMatch(pat, name string, pi, ni int) bool {
 			pi++
 			ni++
 		case '\\':
-			pi, ni = pi+1, ni+1
+			pi++
 			if pi >= len(pat) {
 
-				return ni == len(name)
+				return ni == len(name)-1
 			}
-			if ni > len(name) || name[ni-1] != pat[pi] {
+			if ni >= len(name) || name[ni] != pat[pi] {
 				return false
 			}
+			ni++
 			pi++
 		case '[':
 			ok, next, consumed := matchBracket(pat, pi, name, ni)

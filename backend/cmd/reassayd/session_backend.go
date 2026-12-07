@@ -12,7 +12,7 @@ import (
 )
 
 func (b *storeBackend) CreateSession(ctx context.Context, p gateway.SessionCreateParams) (gateway.SessionCreateResult, error) {
-	return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	return b.createSession(ctx, p)
 }
 
 func (b *storeBackend) ListSessions(ctx context.Context, p gateway.ListSessionsParams) (gateway.ListSessionsResult, error) {
