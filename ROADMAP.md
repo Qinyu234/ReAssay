@@ -17,6 +17,20 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - **Authority is a capability/ownership problem.** Root sovereignty, monotonic downward grants, explicit reversible/irreversible classes, no permission from prose or trace.
 - **UI is a first-class surface.** Full visibility, one streaming transcript with three row alignments, normal density, and game-like engagement are design goals; build in the real app stack, not a separate design toy.
 
+## Current state
+
+- Core docs live at `docs/` top level: 6 objects + 3 cross-cutting + 2 surfaces + index.
+- `docs/context.md` was renamed to `docs/session.md`; the `context` object was not renamed or merged.
+- `docs/trace.md` was renamed to `docs/traceability.md`.
+- Implementation contracts live under `docs/engineering/`.
+- Root `README.md` and `docs/README.md` are navigation-only.
+- `docs/session.md` models `session` as a virtual append-only pointer list over a real `context` stream.
+- A2 slimmed the cross-cutting and surface docs without losing decisions.
+- B1 landed one streaming transcript with model, tool, and human lanes; B2 is a CSS hook only.
+- Backend Phase-1 store/RPC exists; targeted `internal/store` and `internal/manifest` tests pass. The full-suite baseline is not clean.
+- Workflow has no final selection yet; D1 is investigating and selecting workflow + experiment jointly.
+- `main` is ahead of `origin/main`; push is currently blocked by network/proxy.
+
 ## Planning rules
 
 1. A task starts only when every prerequisite is done.
@@ -109,7 +123,7 @@ Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has 
 - [x] Update `.gitignore` for scratch and test artifacts; commit all current work.
 - [x] **A0** Model `session` as a virtual append-only pointer list over a real `context` stream.
 - [ ] **A1** Slim object docs: remove duplication, filler, and ambiguity; preserve decisions.
-- [ ] **A2** Slim cross-cutting and surface docs; preserve decisions.
+- [x] **A2** Slim cross-cutting and surface docs; preserve decisions.
 - [ ] **A3** Verify all links after renames and moves; no stale `context.md`, `trace.md`, or top-level contract paths.
 - [ ] **A0** Archive semantics: `session.archive` (display prune + teardown + reclaim) and `context.archive` (seal stream) are orthogonal.
 - [ ] **A0** Core operation set: `create`, `append`, `archive`, `read`, `grep`; `session` adds `glob`.
@@ -148,15 +162,15 @@ Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has 
 ### Phase 4 — UI
 
 - [ ] **B1** Full visibility and expandable inspection of model activity and decision inputs/outputs.
-- [ ] **B1** Use one plain streaming transcript. No custom grid, no fixed three-pane layout.
-- [ ] **B1** Only three row patterns:
+- [x] **B1** Use one plain streaming transcript. No custom grid, no fixed three-pane layout.
+- [x] **B1** Only three row patterns:
   - `offset + block` (model, left)
   - `small offset + small block` (tool, center)
   - `block + offset` (human, right)
-- [ ] **B1** Rows append vertically while streaming; content height is natural; no truncation, fixed height, or hidden overflow.
-- [ ] **B2** `trace` mirrors left/right while keeping tool center.
-- [ ] **B1** Implement directly in `app/` with the existing React 18 + Vite stack and current CSS tokens. No OpenUI, no separate design system.
-- [ ] **B1** Copy established chat/transcript behavior instead of inventing a layout language.
+- [x] **B1** Rows append vertically while streaming; content height is natural; no truncation, fixed height, or hidden overflow.
+- [ ] **B2** `trace` mirrors left/right while keeping tool center. CSS hook only; wiring pending.
+- [x] **B1** Implement directly in `app/` with the existing React 18 + Vite stack and current CSS tokens. No OpenUI, no separate design system.
+- [x] **B1** Copy established chat/transcript behavior instead of inventing a layout language.
 - [ ] **B3** Decide the game-like engagement direction without breaking full visibility or minimal change.
 
 ### Phase 5 — Scale
