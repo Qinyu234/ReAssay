@@ -5,7 +5,7 @@ actually produced rather than what would look best: two specs that earned their
 keep, one that mostly argued against itself, five negative findings, and one
 prediction of mine that the model-checker disproved.
 
-Grounded in [`../docs/frontend.md`](../../docs/frontend.md) §5 (client state and
+Grounded in [`docs/engineering/frontend.md`](../../docs/engineering/frontend.md) §5 (client state and
 versioning), §6.4 (rollback as forward commit), §7 (`WaitingHuman` approval) and
 §8 (streaming). This directory is self-contained: it owns nothing outside
 `spec/ui/` and reads `spec/tools/tla2tools.jar` only as a shared binary.
@@ -163,7 +163,7 @@ Checked as predicates over that machine:
 > any `is_reversible = 0`** op or any `tainted_private = 1` session.
 
 Both sentences sit in the *same paragraph* of
-[`../../docs/frontend.md`](../../docs/frontend.md) §7.2, and they cannot both be
+[`docs/engineering/frontend.md`](../../docs/engineering/frontend.md) §7.2, and they cannot both be
 true. The first forbids destructive batches outright; the second explicitly
 contemplates one, gated by typing. The model checks both readings rather than
 silently picking one:

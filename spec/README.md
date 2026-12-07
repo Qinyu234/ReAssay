@@ -29,7 +29,7 @@
 | Spec | Models | Doc anchor |
 |---|---|---|
 | [`SendReservations.tla`](SendReservations.tla) | The anti-double-billing gate: `context_send_reservations`, its partial unique index `uq_ctx_send_active`, the lease/expiry sweeper, startup crash recovery, and the human-gated `UNKNOWN_INTERRUPTED` resolver. | [`schema_and_contracts.md`](../docs/engineering/schema_and_contracts.md) §1.3, [`concurrency.md`](../docs/concurrency.md) §3 |
-| [`OccCommit.tla`](OccCommit.tla) | The two-phase optimistic-concurrency commit: typed `ReadSet`/`WriteSet` staging, atomic `BEGIN IMMEDIATE` validation against `tx_log` since `base_snap_id`, append-only `tx_log`, and Scoped Branch Halt. | [`concurrency.md`](../docs/concurrency.md) §2–§3, [`execution_history.md`](../docs/execution_history.md) §1, §3 |
+| [`OccCommit.tla`](OccCommit.tla) | The two-phase optimistic-concurrency commit: typed `ReadSet`/`WriteSet` staging, atomic `BEGIN IMMEDIATE` validation against `tx_log` since `base_snap_id`, append-only `tx_log`, and Scoped Branch Halt. | [`concurrency.md`](../docs/concurrency.md) §2–§3, [`execution_history.md`](../docs/history.md) §1, §3 |
 
 ---
 
