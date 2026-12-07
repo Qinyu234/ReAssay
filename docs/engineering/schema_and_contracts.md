@@ -2,7 +2,7 @@
 
 > **Module Boundary**
 > - **Owns**: Language-agnostic **single-writer embedded SQLite (WAL)** physical DDL (`meta_*`, `file_*`, `snapshots`, `branches`, `workspace_copy_mounts`, `ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `derived_views`, `context_*`, `session_grants`, `sessions`, `turn_tokens`, `exec_tickets`, `staged_reads`, `trace_*`) + executable append-only/taint triggers & indexes, Host Gateway **`Authorizer` PDP invariants**, Gateway JSON-RPC 2.0 wire envelopes (CSRF/Host-Origin hardened), append-only OpenTelemetry **`trace` (`Events & Spans`)** tables, and the **Provider Adapter Wire Matrix**.
-> - **Design Principle**: Implementation language is uncoupled—**this schema and contract surface is the single source of truth** across the nine concepts ([`docs/README.md`](README.md)).
+> - **Design Principle**: Implementation language is uncoupled—**this schema and contract surface is the single source of truth** across the nine concepts ([`docs/README.md`](../README.md)).
 > - **Single-Writer SQLite (Phase 1–3) vs. Optional PostgreSQL (Phase 4)**: Embedded SQLite in WAL mode is the primary Phase 1–3 local store (`PRAGMA synchronous = NORMAL` default; `FULL` optional for power-loss durability; SQLite WAL is engine crash recovery only, never application `execution_history`). Secrets are **never** stored in SQLite—they reside strictly in the OS keychain / Gateway process memory. Optional Phase-4 multiuser deployments map these exact tables onto PostgreSQL schemas with `ROLE`/`RLS`/`SECURITY DEFINER`.
 
 ---

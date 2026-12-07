@@ -19,9 +19,9 @@ The four untouched `.tla` files in [`../../spec/`](../../spec/README.md) remain 
 | Historical TLA+ File | Related Current Concept Docs | Original Modeled Properties |
 |---|---|---|
 | [`Spec_Authority.tla`](../../spec/Spec_Authority.tla) | [`authority.md`](../authority.md), [`session.md`](../session.md), [`schema_and_contracts.md`](schema_and_contracts.md) | Monotonic vertical grant attenuation, static Two-Room isolation, dynamic `tainted_private` monotonicity, turn-scoped `principal_token` revocation. |
-| [`Spec_Storage.tla`](../../spec/Spec_Storage.tla) | [`filesystem.md`](../filesystem.md), [`workspace.md`](../workspace.md), [`execution_history.md`](../execution_history.md) | Write-once `File` CAS immutability and earlier 1-to-1 inverse sketches (since unified into 3-primitive CAS compensation in `execution_history.md`). |
-| [`Spec_Concurrency.tla`](../../spec/Spec_Concurrency.tla) | [`concurrency.md`](../concurrency.md), [`execution_history.md`](../execution_history.md) | Central HLC monotonicity, two-phase `(ReadSet ∪ WriteSet) ∩ WritesSince = ∅`, scoped branch halt, non-blocking probes. |
-| [`Spec_SingleWriterTape.tla`](../../spec/Spec_SingleWriterTape.tla) | [`session.md`](../session.md), [`execution_history.md`](../execution_history.md), [`concurrency.md`](../concurrency.md) | Single-writer per-sequence lease exclusivity and session wait-state write exclusion (historically named `BlockingGate` in the archived `.tla` sketch). |
+| [`Spec_Storage.tla`](../../spec/Spec_Storage.tla) | [`filesystem.md`](../filesystem.md), [`workspace.md`](../workspace.md), [`history.md`](../history.md) | Write-once `File` CAS immutability and earlier 1-to-1 inverse sketches (since unified into 3-primitive CAS compensation in `execution_history.md`). |
+| [`Spec_Concurrency.tla`](../../spec/Spec_Concurrency.tla) | [`concurrency.md`](../concurrency.md), [`history.md`](../history.md) | Central HLC monotonicity, two-phase `(ReadSet ∪ WriteSet) ∩ WritesSince = ∅`, scoped branch halt, non-blocking probes. |
+| [`Spec_SingleWriterTape.tla`](../../spec/Spec_SingleWriterTape.tla) | [`session.md`](../session.md), [`history.md`](../history.md), [`concurrency.md`](../concurrency.md) | Single-writer per-sequence lease exclusivity and session wait-state write exclusion (historically named `BlockingGate` in the archived `.tla` sketch). |
 
 ---
 
