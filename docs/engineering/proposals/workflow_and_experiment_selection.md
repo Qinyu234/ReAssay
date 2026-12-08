@@ -151,7 +151,7 @@ Scale `+` strong; `±` partial; `-` weak; `x` incompatible; `?` unverified. **Di
 
 ## 6. Owner decision + candidate recommendation
 
-**Owner decision pending.** The survey is evidence for the owner to learn what each paradigm does well and badly. The owner has not selected a runtime, a kernel, or an engagement direction. Do not treat the recommendation below as law or as a D2 start signal.
+**Owner decision pending on runtime and kernel.** The survey is evidence for the owner to learn what each paradigm does well and badly. The owner has fixed the workflow operator and agent-profile shape below; the runtime/kernel choice is still open. Do not treat the recommendation below as law or as a D2 start signal.
 
 **What to learn before choosing.**
 
@@ -163,6 +163,18 @@ Scale `+` strong; `±` partial; `-` weak; `x` incompatible; `?` unverified. **Di
 | Agent orchestration | Agent-native turns, tools, handoffs, interrupts, checkpoints, guardrails, streaming, evaluation hooks. | Replay often restarts a node, checkpoint is not an authenticated permission snapshot, conversation is not canonical history, hidden supervisor risk, external effects still need rechecks. |
 | Experiment tools | Matrices, artifacts, metrics, search, caching, comparisons, failed-run retention, reproducibility conventions. | No canonical workflow replay, no unified permission, added framework/service cost, failed-cell and environment gaps unless explicitly retained. |
 | ReAssay minimal kernel | Fits append-only history/authority/concurrency/trace, one source of truth, no external runtime, explicit gaps. | Must build and test durable semantics, retries, replay, versioning, cancellation, compensation, and operational tooling; easy to overgrow into a framework. |
+
+### Owner direction recorded (2026-12-08)
+
+The owner has fixed the workflow surface shape. The runtime/kernel choice remains open.
+
+- **Exactly three operators:** `series`, bounded `loop`, and `fanout(all|race)`. Other control-flow shapes lower to `transition`; do not add a pipeline DSL.
+- **Agent entity is a globally registered, versioned profile.** A workflow step references a profile version; it does not inline a second agent definition.
+- **Profile configuration:** `preset` (`system`, `tools`, `mcps`, `skills`), `model_spec` (`provider`, `model`, `thinking_effort`), `auth` (gitignore-style read/write scope), and a memory series listed separately.
+- **Skills are availability, not injection.** `preset.skills` declares what is available; progressive disclosure is the agent deliberately reading files at run time, not a hidden configuration channel.
+- **Tool permissions are tool-managed; authority scope is not.** `auth` remains the profile's gitignore-style filesystem read/write scope. Individual tools manage their own internal permissions. The kernel still records the concrete call and rechecks any out-of-scope or irreversible effect; a tool cannot widen the profile scope.
+
+Still open before D2: profile version pinning in the spec hash, step-level override rules, memory subtypes, and whether mid-run profile changes are forbidden or versioned.
 
 ### Candidate A: minimal ReAssay kernel (provisional recommendation)
 **Minimal ReAssay durable workflow kernel on canonical append-only `history`; `experiment` as thin parameter-matrix + registered-script + evaluation-matrix over workflow cells.**

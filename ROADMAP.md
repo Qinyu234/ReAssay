@@ -180,6 +180,7 @@ Ready now: `C0`, `B2`, and `C2` (after C1). `D2` waits for owner selection after
 
 - [x] **D1** Investigate existing paradigms and de facto specifications: durable execution, ETL orchestration, node graphs, agent orchestration, and experiment tooling.
 - [x] **D1** Compare candidates on history automation, traceability, permission safety, compatibility, agent-system fit, operational cost, and minimal-substrate fit.
+- [x] **D1** Record owner direction: workflow operators are `series`, bounded `loop`, and `fanout(all|race)`; agent entities are globally registered, versioned profiles with `preset`, `model_spec`, `auth`, and a separately listed memory series; skills declare availability, not injection.
 - [ ] **D1** Select workflow + experiment jointly; workflow first. Produce a recommendation, runner-up, and evidence. The owner must review paradigm strengths and weaknesses, then choose. No final selection yet.
 - [x] **D1** Define the agent-system boundary: what is a workflow step, what is agent-internal, and which authoring styles are compatible.
 - [ ] **D2** After owner sign-off, design the minimal workflow kernel: steps, transitions, attempts, retries, timeouts, cancellation, error routes, human gates, replay/versioning, compensation, `fanout all|race`.
