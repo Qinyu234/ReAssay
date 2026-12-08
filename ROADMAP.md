@@ -29,9 +29,9 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - B1 basic transcript, full expandable inspection, complete pagination drain, explicit gaps, and visible load errors are present. B2 is still a CSS hook; wiring is pending.
 - C1 is implemented: append-only `session_entries`; session create/append/read/grep/glob/archive; context create/read/grep/archive; archived read/grep; context seal marker. Verified with backend `go test ./...`, app `typecheck`/`test`/`build`, focused Playwright inspection tests, and root `go test ./...`.
 - C0 dead-code and reserved-field alignment remains open. `docs/engineering/schema_and_contracts.md` §1.7 now marks each reserved field/table as implemented or reserved.
-- Workflow + experiment investigation is complete in D1, but no selection is final. The owner wants the paradigm strengths and weaknesses learned before choosing. Provisional recommendation: minimal ReAssay durable workflow kernel + thin experiment matrix/script/evaluation layer; runner-up: Temporal + adapter. D2 waits for owner selection. See `docs/engineering/proposals/workflow_and_experiment_selection.md`.
+- Workflow + experiment D1 is complete and the owner selected the in-house minimal kernel. The fixed shape is three operators (`series`, bounded `loop`, `fanout(all|race)`), steps as agent-profile initialization leaves, globally registered versioned initialization profiles, external authority, and environment as associated `history`. D2 design draft: `docs/engineering/proposals/workflow_kernel.md`; owner review is required before schema or code.
 - B3 is a long-term research direction, not an immediate feature. A research note now covers game-engine-level streaming, game feel, `Wuselfaktor`, and candidate directions without selecting one: `docs/engineering/proposals/engagement_research.md`. Owner review is pending.
-- `main` is synchronized with `origin/main`; docs-first corrections and parked code are uncommitted in the working tree.
+- `main` is synchronized with `origin/main`; C1 and B1 are committed and pushed. D2 design docs are pending owner review.
 
 ## Ordered remaining work
 
@@ -181,9 +181,9 @@ Ready now: `C0`, `B2`, and `C2` (after C1). `D2` waits for owner selection after
 - [x] **D1** Investigate existing paradigms and de facto specifications: durable execution, ETL orchestration, node graphs, agent orchestration, and experiment tooling.
 - [x] **D1** Compare candidates on history automation, traceability, permission safety, compatibility, agent-system fit, operational cost, and minimal-substrate fit.
 - [x] **D1** Record owner direction: workflow operators are `series`, bounded `loop`, and `fanout(all|race)`; operator policy may be complex but no new base primitives. Agent profiles are globally registered and versioned initialization bundles with `preset`, `model_spec`, and `auth`; memory is a `preset` component with an append/inject interface; skills belong to the workspace/environment; permissions are external to the spec/profile. A spec change interrupts the workflow and belongs to `series` policy. An experiment environment is the associated `history` modules; without history it is an explicit black box. Mock events are deferred beta; OTel is the highest-priority projection.
-- [ ] **D1** Select workflow + experiment jointly; workflow first. Produce a recommendation, runner-up, and evidence. The owner must review paradigm strengths and weaknesses, then choose. No final selection yet.
+- [x] **D1** Select workflow + experiment jointly; workflow first. Produce a recommendation, runner-up, and evidence. Owner selected the in-house minimal kernel on 2026-12-08; see [`workflow_and_experiment_selection.md`](docs/engineering/proposals/workflow_and_experiment_selection.md).
 - [x] **D1** Define the agent-system boundary: what is a workflow step, what is agent-internal, and which authoring styles are compatible.
-- [ ] **D2** After owner sign-off, design the minimal workflow kernel: steps, transitions, attempts, retries, timeouts, cancellation, error routes, human gates, replay/versioning, compensation, `fanout all|race`.
+- [ ] **D2** Design the minimal workflow kernel: steps, attempts, retries, timeouts, cancellation, error routes, replay/versioning, compensation, `fanout all|race`, `series`, bounded `loop`. Draft in [`workflow_kernel.md`](docs/engineering/proposals/workflow_kernel.md); owner review before schema or code.
 - [ ] **D3** Reconcile `workflow.*` span reservations in the schema and `traceability` vocabulary.
 - [ ] **D3** Integrate OTel through a custom append-only span writer; no sampling gaps, explicit overflow, no second source of truth.
 - [ ] **D3** Keep workflow canonical history independent of trace data.

@@ -151,7 +151,7 @@ Scale `+` strong; `±` partial; `-` weak; `x` incompatible; `?` unverified. **Di
 
 ## 6. Owner decision + candidate recommendation
 
-**Owner decision pending on runtime and kernel.** The survey is evidence for the owner to learn what each paradigm does well and badly. The owner has fixed the workflow operator and agent-profile shape below; the runtime/kernel choice is still open. Do not treat the recommendation below as law or as a D2 start signal.
+**Owner decision (2026-12-08): in-house minimal ReAssay kernel selected.** No external durable runtime. The operator and agent-profile shape is fixed below; D2 design is in [`workflow_kernel.md`](workflow_kernel.md).
 
 **What to learn before choosing.**
 
@@ -191,7 +191,7 @@ The owner expects experiment environment definition to be the hardest and most c
 
 Still unknown: which `history` modules count as environment for a given cell, the bench adapter boundary, and how black-box or partially recorded environments are surfaced without blocking honest partial reproduction.
 
-### Candidate A: minimal ReAssay kernel (provisional recommendation)
+### Candidate A: minimal ReAssay kernel (selected)
 **Minimal ReAssay durable workflow kernel on canonical append-only `history`; `experiment` as thin parameter-matrix + registered-script + evaluation-matrix over workflow cells.**
 
 **Workflow carry to D2 (not design).** Reuse verified Temporal event replay + recorded activities + retry + timeout + cancellation + events + child + human + versioning; n8n mapping + error + triggers + waits + subworkflows; Dagster provenance + checks; Prefect retry + explicit `compensation`. Preserve `series`, bounded `loop`, `fanout(all|race)`, `condition`, `human`, `event`, `wait`, `transform`, `subworkflow`, `agent`, `tool`, `code`, `terminal`, `attempt`, `data`, `compensation`. Recheck `authority`,`concurrency`,inputs,cancellation,budgets per `transition` / `step` / `attempt` / cell / `oracle` / `effect`; effect commit checks concrete + rewritten args + destination + ownership + ordering + idempotency + revocation + irreversible markers. Content-addressed `spec`; deterministic; recorded nondeterminism; versioned replay; append-only; explicit gaps. **No runtime dependency; no new object; no hidden pipeline; no invented framework; no final kernel.**
@@ -213,7 +213,7 @@ Still unknown: which `history` modules count as environment for a given cell, th
 5. **Experiment + permission `[verified + repo-law + inferred]`.** MLflow/W&B/Optuna/Ray/Hydra/DVC/pytest/GitHub; cell + transition + oracle + `gen_ai.evaluation.*`; `gen_ai.evaluation.result` `[checked rendered; Development]`; accumulated + failed + env + `k`; read-only + no promotion + no Goodhart; authority verified.
 
 ### Staged plan
-1. **Owner D1 decision.** After reviewing the survey, choose a direction or ask for more evidence. Confirm boundaries, accepted/incompatible patterns, permission, history, experiment, OTel, and scope; no runtime / object / pipeline / eval before the choice.
+1. **Owner D1 decision (done 2026-12-08).** Selected the in-house minimal kernel; no external runtime. Boundaries, accepted/incompatible patterns, permission, history, experiment, OTel, and scope are recorded here and in [`workflow_kernel.md`](workflow_kernel.md).
 2. **D2 workflow kernel.** Smallest `step`,`transition`,`event`,`attempt`,`data`,`run`,`compensation`; supported kinds; lowering; retries + timeouts + cancellation + error + human + event + timer + schedule + trigger + child + subworkflow + `fanout` + `loop` + `series`; schemas + artifacts; versioning + replay + patch + tests; `authority`,`concurrency`,`trace`; output `docs/workflow.md` revision + proposal.
 3. **E1 experiment model.** `spec`,`parameter matrix`,registered `script`,evaluation matrix,`oracle`,`k`,`cell`,registration safety,pinned artifact + toolchain + env,per-cell checks,failed cells,accumulation,`promote`,restricted-language.
 4. **D3 OTel.** Reconcile `workflow.*`,`experiment.*`,`workflow.run`,`workflow.transition`,`agent.kick`,`experiment.cell`,`experiment.oracle`,`gen_ai.evaluation.*`; append-only writer; no sampling; overflow; no second truth; gaps.
