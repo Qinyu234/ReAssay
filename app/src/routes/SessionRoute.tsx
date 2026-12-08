@@ -3,8 +3,22 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useGateway, useNotifications } from '../state/gateway';
 import { useCursor } from '../state/cursor';
 import { getAdminToken } from '../state/adminToken';
-import type { ContextEvent, SessionRow, Ticket, Block, SpanRow, ModelSpec } from '../gateway/types';
+import type {
+  ContextEvent,
+  SessionRow,
+  Ticket,
+  SpanRow,
+  SpanEventRow,
+  ModelSpec,
+} from '../gateway/types';
 import { displayToolName } from './session/toolDisplay';
+import { canonicalJson, EventRows, UNRECORDED, UNAVAILABLE } from './session/Inspection';
+import {
+  drainApprovalList,
+  drainContextEvents,
+  drainTraceQuery,
+  PAGE_LIMIT,
+} from './session/paginationDrain';
 
 type ProviderId = 'ollama' | 'local-openai-compat' | 'mock-deterministic';
 type Effort = 'off' | 'low' | 'medium' | 'high';
@@ -117,6 +131,19 @@ export function SessionRoute() {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [pending, setPending] = useState<Ticket[]>([]);
   const [spans, setSpans] = useState<SpanRow[]>([]);
+  const [spanEvents, setSpanEvents] = useState<SpanEventRow[]>([]);
+  const [eventsHasMore, setEventsHasMore] = useState(false);
+  const [eventsNextCursor, setEventsNextCursor] = useState<string | undefined>(undefined);
+  const [eventsUnavailable, setEventsUnavailable] = useState(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [spansHasMore, setSpansHasMore] = useState(false);
+  const [spansNextCursor, setSpansNextCursor] = useState<string | undefined>(undefined);
+  const [spansUnavailable, setSpansUnavailable] = useState(false);
+  const [spansError, setSpansError] = useState<string | null>(null);
+  const [pendingError, setPendingError] = useState<string | null>(null);
+  const [pendingUnavailable, setPendingUnavailable] = useState(false);
+  const [pendingHasMore, setPendingHasMore] = useState(false);
+  const [pendingNextCursor, setPendingNextCursor] = useState<string | undefined>(undefined);
   const [streaming, setStreaming] = useState('');
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -131,34 +158,81 @@ export function SessionRoute() {
   const baselineSpec = useRef<ModelSpec>(DEFAULT_SPEC);
 
   const sessionId = selectedSessionId;
-  const contextId = session?.active_context_id ?? (sessionId ? `ctx_${sessionId}` : '');
+  const contextId = session?.active_context_id ?? '';
   const effort = effortOf(modelSpec);
   const specChanged = !specEquals(modelSpec, baselineSpec.current);
   const lastSeq = events.length ? events[events.length - 1].seq : 0;
 
-  const reloadEvents = useCallback(async () => {
+  const reloadEvents = useCallback(async (): Promise<boolean> => {
     if (!contextId) {
       setEvents([]);
       setBoundarySeq(0);
-      return;
+      setEventsHasMore(false);
+      setEventsNextCursor(undefined);
+      setEventsUnavailable(false);
+      setEventsError(null);
+      return true;
     }
-    const page = await gateway['context.read']({ context_id: contextId, limit: 200 });
-    setEvents(page.items);
-    setBoundarySeq(page.boundary_seq);
+    try {
+      const drained = await drainContextEvents((cursor) =>
+        gateway['context.read']({ context_id: contextId, limit: PAGE_LIMIT, cursor }),
+      );
+      setEvents(drained.items);
+      setBoundarySeq(drained.boundary_seq);
+      setEventsHasMore(drained.has_more);
+      setEventsNextCursor(drained.next_cursor);
+      setEventsUnavailable(false);
+      setEventsError(null);
+      return true;
+    } catch (err) {
+      setEventsUnavailable(true);
+      setEventsError(messageOf(err));
+      return false;
+    }
   }, [gateway, contextId]);
 
   const reloadPending = useCallback(async () => {
-    const page = await gateway['approval.list']({ status: 'pending', limit: 200 });
-    setPending(sessionId ? page.items.filter((t) => t.session_id === sessionId) : page.items);
+    try {
+      const drained = await drainApprovalList((cursor) =>
+        gateway['approval.list']({ status: 'pending', limit: PAGE_LIMIT, cursor }),
+      );
+      setPending(
+        sessionId ? drained.items.filter((t) => t.session_id === sessionId) : drained.items,
+      );
+      setPendingHasMore(drained.has_more);
+      setPendingNextCursor(drained.next_cursor);
+      setPendingError(null);
+      setPendingUnavailable(false);
+    } catch (err) {
+      setPendingError(messageOf(err));
+      setPendingUnavailable(true);
+    }
   }, [gateway, sessionId]);
 
   const reloadSpans = useCallback(async () => {
     if (!sessionId) {
       setSpans([]);
+      setSpanEvents([]);
+      setSpansHasMore(false);
+      setSpansNextCursor(undefined);
+      setSpansUnavailable(false);
+      setSpansError(null);
       return;
     }
-    const res = await gateway['trace.query']({ session_id: sessionId, limit: 200 });
-    setSpans(res.items);
+    try {
+      const drained = await drainTraceQuery((cursor) =>
+        gateway['trace.query']({ session_id: sessionId, limit: PAGE_LIMIT, cursor }),
+      );
+      setSpans(drained.items);
+      setSpanEvents(drained.events);
+      setSpansHasMore(drained.has_more);
+      setSpansNextCursor(drained.next_cursor);
+      setSpansUnavailable(false);
+      setSpansError(null);
+    } catch (err) {
+      setSpansUnavailable(true);
+      setSpansError(messageOf(err));
+    }
   }, [gateway, sessionId]);
 
   useEffect(() => {
@@ -166,8 +240,12 @@ export function SessionRoute() {
   }, [routeSessionId]);
 
   useEffect(() => {
-    void reloadSpans().catch(() => undefined);
+    void reloadSpans();
   }, [reloadSpans]);
+
+  useEffect(() => {
+    void reloadEvents();
+  }, [reloadEvents]);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,12 +253,23 @@ export function SessionRoute() {
       setSession(null);
       setEvents([]);
       setBoundarySeq(0);
+      setEventsUnavailable(false);
+      setEventsError(null);
+      setEventsHasMore(false);
+      setEventsNextCursor(undefined);
       setBaseSnap('');
-      void reloadPending().catch(() => undefined);
+      void reloadPending();
       return () => {
         cancelled = true;
       };
     }
+    setSession(null);
+    setEvents([]);
+    setBoundarySeq(0);
+    setEventsUnavailable(false);
+    setEventsError(null);
+    setEventsHasMore(false);
+    setEventsNextCursor(undefined);
     setNotes([]);
     setSlashOpen(false);
     void (async () => {
@@ -191,13 +280,6 @@ export function SessionRoute() {
         const normalized = normalizeSpec(s.model_spec);
         baselineSpec.current = normalized;
         setModelSpec(normalized);
-        const page = await gateway['context.read']({
-          context_id: s.active_context_id,
-          limit: 200,
-        });
-        if (cancelled) return;
-        setEvents(page.items);
-        setBoundarySeq(page.boundary_seq);
         try {
           const head = await gateway['branch.head']({ branch_id: s.branch_id });
           if (!cancelled) setBaseSnap(head.head_snap_id);
@@ -207,7 +289,14 @@ export function SessionRoute() {
         if (cancelled) return;
         await reloadPending();
       } catch (err) {
-        if (!cancelled) setError(messageOf(err));
+        if (!cancelled) {
+          const message = messageOf(err);
+          setError(message);
+          setEventsUnavailable(true);
+          setEventsError(message);
+          setEventsHasMore(false);
+          setEventsNextCursor(undefined);
+        }
       }
     })();
     return () => {
@@ -284,10 +373,12 @@ export function SessionRoute() {
         idempotency_key: `k_${Date.now()}`,
         principal_token: token,
       });
-      await reloadEvents();
+      const reloaded = await reloadEvents();
       setStatus({
-        tone: 'ok',
-        text: `Sent with ${modelSpec.provider}/${modelSpec.model_id} at effort ${effort}.`,
+        tone: reloaded ? 'ok' : 'warn',
+        text: reloaded
+          ? `Sent with ${modelSpec.provider}/${modelSpec.model_id} at effort ${effort}.`
+          : `Message sent; transcript reload unavailable. ${modelSpec.provider}/${modelSpec.model_id} at effort ${effort}.`,
       });
     } catch (err) {
       setError(messageOf(err));
@@ -581,15 +672,25 @@ export function SessionRoute() {
           </div>
           {sessionId ? (
             <>
+              <SectionStatus
+                section="events"
+                has_more={eventsHasMore}
+                next_cursor={eventsNextCursor}
+                unavailable={eventsUnavailable}
+                error={eventsError}
+              />
               <div className="panel-body transcript-body" aria-live="polite">
                 {events.map((event) => (
-                  <EventCard key={event.seq} event={event} spans={spans} />
+                  <EventRows
+                    key={event.seq}
+                    event={event}
+                    spans={spans}
+                    spanEvents={spanEvents}
+                    contextId={session?.active_context_id}
+                  />
                 ))}
                 {notes.map((note) => (
-                  <div
-                    className="card transcript-row role-system_summary system-note"
-                    key={note.id}
-                  >
+                  <div className="card transcript-row role-assistant system-note" key={note.id}>
                     <div className="card-head">
                       <span className="badge">system note</span>
                       <span className="muted mono small">local preview</span>
@@ -815,16 +916,33 @@ export function SessionRoute() {
           <div className="panel-body">
             {sessionId ? (
               <>
+                <SectionStatus
+                  section="pending"
+                  has_more={pendingHasMore}
+                  next_cursor={pendingNextCursor}
+                  unavailable={pendingUnavailable}
+                  error={pendingError}
+                />
                 {pending.length > 0
                   ? pending.map((ticket) => (
                       <TicketCard
                         key={ticket.ticket_id}
                         ticket={ticket}
                         onDone={() => void reloadPending()}
-                        onError={setError}
+                        onError={(message) => {
+                          setError(message);
+                          setPendingError(message);
+                        }}
                       />
                     ))
                   : null}
+                <SectionStatus
+                  section="spans"
+                  has_more={spansHasMore}
+                  next_cursor={spansNextCursor}
+                  unavailable={spansUnavailable}
+                  error={spansError}
+                />
                 <ContextInspector
                   session={session}
                   contextId={contextId}
@@ -851,6 +969,13 @@ export function SessionRoute() {
                   <span className="muted">global pending</span>
                   <span className="mono">{pending.length}</span>
                 </div>
+                <SectionStatus
+                  section="pending"
+                  has_more={pendingHasMore}
+                  next_cursor={pendingNextCursor}
+                  unavailable={pendingUnavailable}
+                  error={pendingError}
+                />
               </div>
             )}
           </div>
@@ -860,82 +985,32 @@ export function SessionRoute() {
   );
 }
 
-function EventCard({ event, spans }: { event: ContextEvent; spans: SpanRow[] }) {
+function SectionStatus({
+  section,
+  has_more,
+  next_cursor,
+  unavailable,
+  error,
+}: {
+  section: string;
+  has_more: boolean;
+  next_cursor?: string;
+  unavailable: boolean;
+  error: string | null;
+}) {
   return (
-    <div className={`card transcript-row role-${event.role}`}>
-      <div className="card-head">
-        <span className="badge">{event.role}</span>
-        <span className="muted mono small">
-          #{event.seq} {event.turn_id}
-        </span>
-      </div>
-      <div className="card-body">
-        {event.blocks.map((b, i) => (
-          <BlockView key={i} block={b} spans={spans} />
-        ))}
-      </div>
+    <div className="section-status mono small" data-section={section}>
+      <span>has_more {String(has_more)}</span>
+      <span>next_cursor {next_cursor ?? UNRECORDED}</span>
+      <span>unavailable {String(unavailable)}</span>
+      {unavailable || error ? (
+        <div className="error-text" role="alert">
+          {section} {unavailable ? UNAVAILABLE : 'error'}
+          {error ? `: ${error}` : ''}
+        </div>
+      ) : null}
     </div>
   );
-}
-
-function BlockView({ block, spans }: { block: Block; spans: SpanRow[] }) {
-  switch (block.kind) {
-    case 'text':
-      return <p className="block-text">{block.text}</p>;
-    case 'tool_call': {
-      const span = findSpan(spans, block.call_id);
-      return (
-        <div className="card tool">
-          <div className="card-head">
-            <span>
-              <span className="badge">tool_call</span>{' '}
-              <span className="mono">{displayToolName(block.name).label}</span>
-            </span>
-            <span className="mono tool-duration" title={span ? span.span_id : 'no span'}>
-              {span ? duration(span) : 'no span'}
-            </span>
-          </div>
-          <pre className="mono block-pre">{block.args_json}</pre>
-        </div>
-      );
-    }
-    case 'tool_result': {
-      const span = findSpan(spans, block.call_id);
-      return (
-        <div className="card tool">
-          <div className="card-head">
-            <span>
-              <span className="badge">tool_result</span>{' '}
-              <span className="mono">{block.output_ref}</span>
-              {block.truncated ? <span className="muted"> truncated</span> : null}
-            </span>
-            <span className="mono tool-duration">{span ? duration(span) : ''}</span>
-          </div>
-        </div>
-      );
-    }
-    case 'opaque':
-      return (
-        <div className="card tool">
-          <span className="badge">opaque</span>{' '}
-          <span className="muted mono">
-            {block.opaque_origin_tag} ({block.byte_len} bytes)
-          </span>
-        </div>
-      );
-  }
-}
-
-function findSpan(spans: SpanRow[], callId: string): SpanRow | undefined {
-  return spans.find(
-    (span) => (span.attributes as Record<string, unknown> | undefined)?.call_id === callId,
-  );
-}
-
-function duration(span: SpanRow): string {
-  if (span.end_time_ns === undefined) return 'running';
-  const ms = (span.end_time_ns - span.start_time_ns) / 1_000_000;
-  return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.max(1, Math.round(ms))}ms`;
 }
 
 function ContextInspector({
@@ -961,8 +1036,8 @@ function ContextInspector({
     <div className="context-inspector">
       <div className="kv-row">
         <span className="muted">context</span>
-        <span className="mono truncate" title={contextId}>
-          {contextId}
+        <span className="mono" title={contextId}>
+          {contextId || UNRECORDED}
         </span>
       </div>
       <div className="kv-row">
@@ -971,19 +1046,19 @@ function ContextInspector({
       </div>
       <div className="kv-row">
         <span className="muted">last seq</span>
-        <span className="mono">{lastSeq || '-'}</span>
+        <span className="mono">{events.length ? lastSeq : UNRECORDED}</span>
       </div>
       <div className="kv-row">
         <span className="muted">boundary seq</span>
-        <span className="mono">{boundarySeq || '-'}</span>
+        <span className="mono">{boundarySeq}</span>
       </div>
       <div className="kv-row">
         <span className="muted">active turn</span>
-        <span className="mono">{session?.active_turn_id ?? '-'}</span>
+        <span className="mono">{session?.active_turn_id ?? UNRECORDED}</span>
       </div>
       <div className="kv-row">
         <span className="muted">branch</span>
-        <span className="mono">{session?.branch_id ?? '-'}</span>
+        <span className="mono">{session?.branch_id ?? UNRECORDED}</span>
       </div>
       <div className="kv-row">
         <span className="muted">provider</span>
@@ -995,7 +1070,7 @@ function ContextInspector({
       </div>
       <div className="kv-row">
         <span className="muted">model</span>
-        <span className="mono truncate" title={modelSpec.model_id}>
+        <span className="mono" title={modelSpec.model_id}>
           {modelSpec.model_id}
         </span>
       </div>
@@ -1005,13 +1080,15 @@ function ContextInspector({
       </div>
       <div className="kv-row">
         <span className="muted">base snap</span>
-        <span className="mono truncate" title={baseSnap}>
-          {baseSnap || '-'}
+        <span className="mono" title={baseSnap}>
+          {baseSnap || UNRECORDED}
         </span>
       </div>
       <div className="kv-row">
         <span className="muted">private</span>
-        <span className="mono">{session?.tainted_private ? 'yes' : 'no'}</span>
+        <span className="mono">
+          {session ? (session.tainted_private === 1 ? 'yes' : 'no') : UNRECORDED}
+        </span>
       </div>
       <div className="notice notice--quiet">
         Read-tier tools run silently. Writes ask inline. Destructive or tainted egress uses the
@@ -1055,8 +1132,12 @@ function TicketCard({
       </div>
       <pre className="mono block-pre">{ticket.args_human}</pre>
       <span className="muted small">
-        {ticket.ticket_id} · expires {new Date(ticket.expires_at_ms).toLocaleTimeString()}
+        {ticket.ticket_id ?? UNRECORDED} · expires{' '}
+        {typeof ticket.expires_at_ms === 'number'
+          ? new Date(ticket.expires_at_ms).toLocaleTimeString()
+          : UNRECORDED}
       </span>
+      <TicketInspection ticket={ticket} />
       {destructive ? (
         <div className="approval-actions">
           <span className="chip chip--danger">typed dialog only</span>
@@ -1085,6 +1166,124 @@ function TicketCard({
         </div>
       )}
     </div>
+  );
+}
+
+function TicketField({
+  name,
+  value,
+}: {
+  name: string;
+  value: string | number | boolean | null | undefined;
+}) {
+  return (
+    <div className="inspection-field">
+      <span className="inspection-key">{name}</span>
+      <span className="inspection-value">
+        {value === undefined || value === null ? UNRECORDED : value}
+      </span>
+    </div>
+  );
+}
+
+function TicketJsonField({
+  name,
+  value,
+  recorded,
+}: {
+  name: string;
+  value: unknown;
+  recorded: boolean;
+}) {
+  return (
+    <div className="inspection-field inspection-field--json">
+      <span className="inspection-key">{name}</span>
+      {recorded ? (
+        <pre className="inspection-pre">{canonicalJson(value)}</pre>
+      ) : (
+        <span>{UNRECORDED}</span>
+      )}
+    </div>
+  );
+}
+
+function TicketInspection({ ticket }: { ticket: Ticket }) {
+  const egress = ticket.egress;
+  const affected = ticket.affected;
+  const wp_scopes = ticket.wp_scopes;
+  return (
+    <details className="inspection inspection--approval">
+      <summary>Inspect approval</summary>
+      <TicketField name="ticket_id" value={ticket.ticket_id} />
+      <TicketField name="session_id" value={ticket.session_id} />
+      <TicketField name="turn_id" value={ticket.turn_id} />
+      <TicketField name="op" value={ticket.op} />
+      <TicketField name="display_name" value={displayToolName(ticket.op).label} />
+      <TicketField name="args_human" value={ticket.args_human} />
+      <div className="inspection-field inspection-field--json">
+        <span className="inspection-key">args_json</span>
+        {ticket.args_json === undefined || ticket.args_json === null ? (
+          <span className="inspection-value">{UNRECORDED}</span>
+        ) : (
+          <pre className="inspection-pre args-json">{ticket.args_json}</pre>
+        )}
+      </div>
+      <TicketField name="args_sha256" value={ticket.args_sha256} />
+      <TicketField name="intent" value={ticket.intent} />
+      <TicketField name="tier" value={ticket.tier} />
+      <TicketField name="is_reversible" value={ticket.is_reversible} />
+      <TicketField name="tainted_private" value={ticket.tainted_private} />
+      <TicketField name="expires_at_ms" value={ticket.expires_at_ms} />
+      <TicketField
+        name="expires_at"
+        value={
+          typeof ticket.expires_at_ms === 'number'
+            ? new Date(ticket.expires_at_ms).toISOString()
+            : undefined
+        }
+      />
+      <TicketJsonField
+        name="wp_scopes"
+        value={wp_scopes}
+        recorded={wp_scopes !== undefined && wp_scopes !== null}
+      />
+      <TicketJsonField
+        name="egress"
+        value={egress}
+        recorded={egress !== undefined && egress !== null}
+      />
+      {egress ? (
+        <>
+          <TicketField name="egress.invariant" value={egress.invariant} />
+          <TicketField name="egress.payload_class" value={egress.payload_class} />
+          <TicketJsonField
+            name="egress.hosts"
+            value={egress.hosts}
+            recorded={egress.hosts !== undefined}
+          />
+          <TicketField name="egress.access_mode" value={egress.access_mode} />
+          <TicketField name="egress.typed_token" value={egress.typed_token} />
+        </>
+      ) : (
+        <>
+          <TicketField name="egress.invariant" value={undefined} />
+          <TicketField name="egress.payload_class" value={undefined} />
+          <TicketField name="egress.hosts" value={undefined} />
+          <TicketField name="egress.access_mode" value={undefined} />
+          <TicketField name="egress.typed_token" value={undefined} />
+        </>
+      )}
+      <TicketJsonField
+        name="affected"
+        value={affected}
+        recorded={affected !== undefined && affected !== null}
+      />
+      <TicketField name="provenance" value={undefined} />
+      <TicketField name="model" value={undefined} />
+      <TicketField name="preset" value={undefined} />
+      <TicketField name="auth_correlation" value={undefined} />
+      <TicketJsonField name="raw canonical JSON" value={ticket} recorded={true} />
+    </details>
   );
 }
 
