@@ -1,78 +1,151 @@
-# `human_interface`
+# human_interface
 
-One of the `6+3+2` interaction surfaces: the human workbench, distinct from model actuation ([`model_actuation.md`](model_actuation.md)). Human intent, inspection, approval, steering, recovery, app/root lifecycle, and review are separate from accepted model calls; both lower to the same six objects.
+## Edit
 
-## Definition
+Read-first IDE. `.gitattributes` controls text/binary classification, EOL handling, and diff treatment. Logical lines are stored `\n` lines; visual lines are wrapped rows. Commands and selections use logical `(line, char)`.
 
-The human workbench: the places, operations, and interaction rules through which a person reads, edits, steers, approves, recovers, and runs flows. The host human is the `root` principal ([`authority.md`](authority.md)).
+### Instruction support
 
-## Necessity
-
-Models actuate; humans inspect, judge, and authorize. Without an explicit human surface, chrome invents silent behavior such as fake undo, hidden commands, or batchable destruction.
-
-## Posture
-
-**Read-first:** inspection is the default, not a restriction on writing. The workbench is a clean, traditional IDE — character-, line-, and file-grain edit and save — without a plugin ecosystem. Edit and save are frontend interactions; the backend computes the resulting filesystem state, history snapshots, diffs, and HLC in real time. The frontend never keeps its own history and never merges on its own.
-
-## Full visibility and expandable inspection
-
-**Full visibility is a core requirement.** What the model is doing, and the decision-relevant information it receives or produces, needs clearly expandable inspection, not an opaque spinner or prose-only summary. Collapsed views may compress; expanded views show full recorded content or explicit gaps. Full visibility does not mean hidden chain-of-thought: expose recorded or supplied reasoning when available and never invent or claim access to private model reasoning.
-
-Expandable inspection covers, when recorded and applicable:
-
-- **Activity and correlation:** phase/status, current model/tool/step, attempts, timing, errors, source/provenance/actor, `trace_id`, `span_id`, `parent_span_id`, `context_id`, `seq`, `snap_id`, `hlc`, session/run/step ids, retry/cancellation state.
-- **Model and context:** provider/model or `preset`; system/developer/user/injected instructions; messages, tool definitions, attachments, and references; exact model-facing context; project/session instructions; omitted, compacted, summarized, or truncated material and why; constraints, budgets, cancellation, stop conditions.
-- **Authority and effects:** accepted and rejected calls; call names; original and rewritten args; cwd/destination; effect class and reversibility; required grants; grant matching, authorization, confirmation; checks and denials; ownership, scope, sandbox, and root/mount boundaries; irreversible markers; external changes; stale-anchor failures.
-- **Calls and outputs:** tool calls, results, errors, and truncation; artifacts, diffs, and references; output mapping; model outputs; human-gate inputs and outputs; compensation/rollback; result references; terminal status.
-- **Gaps:** unrecorded, unavailable, omitted, truncated, redacted, or blocked facts. State what is hidden, why, the source, and recoverability; redactions reveal kind/reason/scope, not secret content. Never present summaries or placeholders as complete source, and never silently fill gaps.
-
-## Gravity overview
-
-The model's gravity is `filesystem`, `history`, and `workflow` — it acts, explores, retries, and orchestrates; the human's is `workspace`, `context`, and `experiment` — setting the ground, directing attention, and judging. This is current gravity, not a wall: under `taste + model + scaffold`, a stronger model can actuate all six objects and progressively erode human taste. What the human `root` keeps is cross-cutting: `authority`, `concurrency`, and rollback through `history` plus `trace`.
-
-## Surfaces (UI design)
-
-The current three-surface workbench is the baseline. Keep its information architecture; do not redesign it for a rewrite. The session transcript is one streaming flow with three row alignments — model left, tool center, human right — appending vertically at natural height, with no truncation, fixed height, or hidden overflow.
-
-| Surface | Route (pinned) | Job |
-|---|---|---|
-| **1. Read / IDE** | `/`, `/w/files` | Files, tree, source/rendered, edit and save, diffs, scrub on file or workspace |
-| **2. Agent / Session** | `/s/:id` | Transcript, steer, tool cards, approvals dock, compact honesty |
-| **3. Flow** | `/workflow`, `/experiment` | Multi-step runs, compare lanes, optional gated promotion |
-| **Secondary** | `/tree`, `/approvals` | Global time tree; approval queue |
-| **Shell chrome** | all | Activity rail, command palette (`Cmd/Ctrl+K`), status, bottom time scrubber, theme |
-
-## Executable operations (by surface)
-
-| Surface | Human can |
+| Action | Command |
 |---|---|
-| Read / IDE | Open app; join app; open roots/files; leave or switch app/root; toggle source/rendered; edit and save at character, line, or file grain; inspect diff; set scrub scope global/file; close tabs |
-| Agent / Session | Send; steer; queue and take back; cancel in-flight; open fork, rewind, approvals, and compact; select provider/model/`thinking_effort` when exposed |
-| Flow | Start and inspect workflow runs; open experiment compare; request promotion (never a silent apply) |
-| Approvals | Approve or deny concrete operations; choose only grants offered by [`authority.md`](authority.md); reversible exec uses scoped `allow` / `ask` / `deny`, irreversible exec uses `open` / `authorized` / `once` / `session` / `all`; concrete arguments and any required confirmation must match |
-| Shared | Palette commands; follow head or scrub HLC; switch theme |
+| Inspect | `stat <path:path>` |
+| List | `ls <dir:dir> [--ignore <pattern:char+>]... [--respect-ignore] [--limit <count:line>]` |
+| Find | `find <dir:dir> -name <pattern:char+> [--maxdepth <depth:line>] [--case-sensitive] [--hidden] [--include-ignored] [--after <cursor:path>] [--limit <count:line>]` |
+| Read | `cat <path:path> [--line <start:line>] [--char <start:char>] [--chars <count:char>]` |
+| Search | `grep [-r] <pattern:char+> <path:path> [-F] [-i] [-n] [-A <n:line>] [-B <n:line>] [-C <n:line>] [-m <n:line>] [-l] [-c] [--glob <pattern:char+>] [--type <name:char+>] [--include-ignored] [--multiline] [--after <n:line>] [--limit <n:line>]` |
+| Diff | `diff <path:path> <path:path>` |
+| Hash | `sha256sum <path:path>` |
+| Save | `tee <path:path> <content:file> [--append] [--create-parents] [--expect-absent]` |
+| Create file | `tee <path:path> <content:file> --expect-absent` |
+| Create dir | `mkdir <dir:path>` or `mkdir -p <dir:path>` |
+| Move | `mv <src:path> <dst:path>` |
+| Copy | `cp <src:path> <dst:path>` or `cp -r <src:dir> <dst:dir>` |
+| Remove file/link/empty dir | `rm <path:path>` |
+| Remove tree | `rm -r <dir:dir>` |
+| Remove empty dir | `rmdir <dir:dir>` |
+| Touch/truncate | `touch <path:path>` or `truncate -s <size:char> <path:path>` |
+| Exec bit | `chmod +x <path:path>` or `chmod -x <path:path>` |
+| Create workspace | `workspace.create <name:char+>` |
+| Open workspace | `workspace.open <name:char+>` |
+| Mount | `workspace.mount <virtual_path:path> <source_path:path>` |
+| Unmount | `workspace.unmount <virtual_path:path>` |
+| List mounts | `workspace.list [--after <cursor:path>] [--limit <count:line>]` |
+| Refresh snapshot | `workspace.refresh <virtual_path:path>` |
+| Resolve path | `workspace.resolve <virtual_path:path>` |
+| Take over write claim | `authority.takeover_write <scope:path> [--from <principal>]` |
 
-## Interaction logic
+### High-level edit operations
 
-1. **Projection only** — the UI shows server facts keyed by `(snap_id, hlc)` or `(context_id, seq)`. No private history math in the browser; an edit is sent to the backend, which computes state and snapshots immediately. Collapsed rendering may abbreviate only with expandable access.
-2. **Concrete over prose** — approval cards show the rewritten argv, cwd, destination, effect class, reversibility, and what cannot be undone, and expand into the same recorded inputs, checks, constraints, provenance, outputs/errors, correlation, and authorization facts.
-3. **Permission boundaries** — read/write/exec rules, grant matching, and irreversible authorization follow [`authority.md`](authority.md); ordering follows [`concurrency.md`](concurrency.md); displayed facts follow [`traceability.md`](traceability.md). A plan or turn approval is not blanket irreversible authorization; broader recurrence exists only in an explicitly chosen authority grant.
-4. **External edits are facts** — a human save or external tool change on a live mount is observed as drift and attributed. The runtime never overwrites it silently, and the model's stale claim fails closed.
-5. **Review is acceptance, not authorization** — keep/undo reviews recorded reversible effects after the fact; undo appends a restore. Irreversible effects are shown as already happened and are excluded from any accept-all set.
-6. **Streaming** — tool cards keep duration; token buffers Hold → Compare → Flag (no eager discard of unverified tokens); streamed and buffered output stays expandable, not an opaque spinner.
-7. **Recovery honesty** — rewind and fork call `history`; crossing an irreversible marker asks; no fake undo or fake `reexec` in chrome.
-8. **Compact** — offer it only at a clean boundary and only when the product can do it honestly; otherwise show it as unavailable, not as a decorative control.
+| Human intent | Lowering |
+|---|---|
+| Copy/paste a file or tree | `cp <src:path> <dst:path>` or `cp -r <src:dir> <dst:dir>` |
+| Byte/character modification | local editor buffer, then one file-level `tee` on save |
+| Move file or directory | `mv <src:path> <dst:path>` |
+| Rename | `mv <old:path> <new:path>` |
+| Create file | `tee <path:path> <content:file> --expect-absent` |
+| Create directory | `mkdir <dir:path>` or `mkdir -p <dir:path>` |
+| Remove file, symlink, or empty directory | `rm <path:path>` |
+| Remove directory tree | `rm -r <dir:dir>` |
+| Add workspace folder | `workspace.mount <virtual_path:path> <source_path:path>` |
+| Remove workspace folder | `workspace.unmount <virtual_path:path>` |
+| Ripgrep-like search | `grep -r` plus workspace `.gitignore` rules; honor `--include-ignored` when explicitly requested |
+| Find paths with ignore rules | `find` plus workspace `.gitignore` rules; `--include-ignored` bypasses them explicitly |
 
-## Allocation (support split)
+Human document modification is file-level. Editing, pasting, character changes, and line changes stay in the local editor buffer; save sends one complete `tee` for that file. After the save commits, `traceability` recomputes the minimal forward and backward delta paths between the previous and new file snapshots. No per-character or per-line backend command is sent by the human page.
+Text copy/paste is a UI-local clipboard operation. It sends no backend instruction and has no filesystem effect. Only `save` sends the file-level `tee`.
+`Rendered` emits no mutating commands. `.gitignore` and related ignore files shape search and traversal only; they are not permissions.
+`Source` is editable; `Rendered` is read-only. No VS Code Extension API, plugin command, arbitrary shell, local undo, local merge, or unlisted command.
 
-`human_interface` owns layout, routes, labels, habit chrome, and what may be clicked or approved. It owns permission UX — read/write/exec boundary, grant tiers, and irreversible confirmation — but defers call enforcement to [`authority.md`](authority.md) and [`model_actuation.md`](model_actuation.md). It never owns object internals (call schema, host-tree atoms, mounts, toolchains), only navigating and arranging mounts, deferring to [`model_actuation.md`](model_actuation.md), [`filesystem.md`](filesystem.md), and [`workspace.md`](workspace.md). Transcript durability is displayed and steered but owned by [`session.md`](session.md); snap, rewind, and fork truth are controls over [`history.md`](history.md); multi-step and evaluation semantics are flow views over [`workflow.md`](workflow.md) and [`experiment.md`](experiment.md); event projection is the scrubber and cards over [`traceability.md`](traceability.md).
+## Brief
 
-## Optional design inspiration (not a requirement)
+Agent session page. Shows the session continuum, exact model context, model spec, and initial permission seed.
 
-External component references are optional inspiration, not a fourth workbench or kernel object. Any generated component tree is untrusted merely because it rendered; actions still route through `human_interface` or [`model_actuation.md`](model_actuation.md), content comes from recorded state, and effects keep [`authority.md`](authority.md), [`concurrency.md`](concurrency.md), and [`traceability.md`](traceability.md). See [`reference/capability_inventory.md`](reference/capability_inventory.md); adoption is not implied.
+### Instruction support
 
-## Basic units & syntax
+| Action | Command |
+|---|---|
+| Define agent spec | `agent_spec.define <spec:file>` |
+| Read agent spec | `agent_spec.read <agent_spec_id:char+>` |
+| Create session | `session.create <agent_spec:file>` |
+| Append context pointer/state | `session.append <session_id:char+> <context_id:char+> <kind:char+>` |
+| Archive session | `session.archive <session_id:char+>` |
+| Read session | `session.read <session_id:char+> [--from <seq:line>] [--to <seq:line>] [--limit <count:line>]` |
+| Search session | `session.grep <session_id:char+> <pattern:char+>` |
+| Create context | `context.create <model_spec:file>` |
+| Append context event | `context.append <context_id:char+> <expected_seq:line> <event:file>` |
+| Archive context | `context.archive <context_id:char+>` |
+| Read context | `context.read <context_id:char+> [--from <seq:line>] [--to <seq:line>] [--limit <count:line>]` |
+| Search context | `context.grep <context_id:char+> <pattern:char+>` |
+| Send dialog message | `session.send <session_id:char+> <message:file>` |
+| Steer active turn | `session.steer <session_id:char+> <message:file>` |
+| Cancel turn | `session.cancel <session_id:char+> [--turn <turn_id:char+>]` |
+| Compact | `session.compact <session_id:char+> [--instructions <file>]` |
+| Fork session | `session.fork <session_id:char+> [--at <context_id:char+>]` |
+| Retry | `session.retry <session_id:char+> [--turn <turn_id:char+>]` |
+| Switch model/config | `session.set_model <session_id:char+> <model_spec:file>` |
 
-**Units:** **place** → **view** → **action** → **confirmation**.
+`agent_spec = preset × model_spec × auth_seed`; `model_spec = provider × model × think_effort`, with later explicit `temperature` and `loop` fields. The base context/session instructions are primitives; the commands above are the human-facing composites.
 
-**Syntax (interaction):** habit-compatible verbs and shortcuts; concrete command text in approvals; irreversible confirmation matches the concrete operation text and rejects shortcut tokens.
+`session.set_model` changes the active model context and records the change. Changing `preset` or `auth_seed` requires a new session or an explicit fork; an existing session never mutates its pinned `agent_spec`.
+
+## Assay
+
+Evaluation workbench. It has three panes:
+
+- **Workflows**: immutable specs and their run history.
+- **Run trace**: recorded steps, attempts, artifacts, failures, and terminal state.
+- **Experiments**: studies, cells, oracles, and comparisons.
+
+A workflow is the subject: it executes and records. An experiment never executes steps; it starts workflow runs, grades their recorded outputs, and compares cells.
+
+Workflow parameters such as budget, retry, timeout, edges, and `agent_spec` references are edited in the spec file and committed with a new `workflow.define`. Study parameters such as assignments, `k`, oracles, and metrics are edited in the study file and committed with a new `experiment.define`. Neither is mutated in place.
+
+### Instruction support
+
+| Action | Command |
+|---|---|
+| Define workflow | `workflow.define <spec:file>` |
+| Start workflow run | `workflow.start <workflow_id:char+> <input:file>` |
+| Append workflow event | `workflow.append <run_id:char+> <expected_seq:line> <event:file>` |
+| Read workflow run | `workflow.read <run_id:char+> [--from <seq:line>] [--to <seq:line>] [--limit <count:line>]` |
+| Archive workflow run | `workflow.archive <run_id:char+>` |
+| Cancel workflow run | `workflow.cancel <run_id:char+>` |
+| Signal workflow run | `workflow.signal <run_id:char+> <signal:char+> <payload:file>` |
+| Fork workflow run | `workflow.fork <run_id:char+> [--at <seq:line>]` |
+| Edit graph combinators | `series`, bounded `loop`, `fanout(all|race)` in the spec file, then `workflow.define` |
+| Register script | `authority.register_script <script:file>` |
+| Read script registration | `authority.read_script <script_id:char+>` |
+| Revoke script registration | `authority.revoke_script <script_id:char+>` |
+| Define experiment study | `experiment.define <study:file>` |
+| Run experiment cell | `experiment.run_cell <study_id:char+> <assignment_id:char+> <repetition:line>` |
+| Run oracle | `experiment.oracle <cell_id:char+> <oracle_id:char+>` |
+| Compare cells | `experiment.compare <study_id:char+> [--metric <name:char+>]...` |
+| Read experiment | `experiment.read <study_id:char+> [--assignment <assignment_id:char+>] [--limit <count:line>]` |
+| Archive experiment | `experiment.archive <study_id:char+>` |
+| Run all pending cells | `experiment.run <study_id:char+> [--assignment <assignment_id:char+>]... [--repetition <line>]...` |
+| Grade recorded cells | `experiment.grade <study_id:char+> [--cell <cell_id:char+>]... [--oracle <oracle_id:char+>]...` |
+| Cancel experiment | `experiment.cancel <study_id:char+>` |
+
+## Hybrid
+
+Instructions accepted by both human and model surfaces. Permissions remain separate.
+
+### Instruction support
+
+| Command | Human | Model |
+|---|---|---|
+| `stat <path:path>` | yes | yes |
+| `ls <dir:dir> ...` | yes | yes |
+| `find <dir:dir> -name <pattern:char+> ...` | yes | yes |
+| `cat <path:path> ...` | yes | yes |
+| `grep ...` | yes | yes |
+| `diff <path:path> <path:path>` | yes | yes |
+| `sha256sum <path:path>` | yes | yes |
+| `workspace.list ...` | yes | yes |
+| `workspace.resolve <virtual_path:path>` | yes | yes |
+
+
+
+
+
+
