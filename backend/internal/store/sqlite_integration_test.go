@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 func TestBootstrapOnRealSQLite(t *testing.T) {
@@ -37,7 +37,7 @@ func TestLoadTxLogRowsAndQueryWire(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveSchemaDoc: %v", err)
 	}
-	s, err := OpenSQLiteFile(filepath.Join(t.TempDir(), "eh.db"))
+	s, err := OpenSQLiteFile(filepath.Join(t.TempDir(), "historypkg.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestLoadTxLogRowsAndQueryWire(t *testing.T) {
 	}
 
 	limit := 1
-	res, err := eh.QueryWire(rows, eh.WireQueryParams{WPID: "wp-test", Limit: &limit})
+	res, err := historypkg.QueryWire(rows, historypkg.WireQueryParams{WPID: "wp-test", Limit: &limit})
 	if err != nil {
 		t.Fatal(err)
 	}

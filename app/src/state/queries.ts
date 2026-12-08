@@ -5,7 +5,7 @@ import { useCursorStore } from './stores';
 import type {
   BranchRow,
   ContextEvent,
-  EhDiffResult,
+  HistoryDiffResult,
   SessionRow,
   SnapshotInfo,
   SpanRow,
@@ -230,4 +230,4 @@ export function levelEntries(page: { items: TreeEntryItem[] } | undefined): Tree
   }));
 }
 
-export type { BranchRow, ContextEvent, EhDiffResult, SessionRow, SpanRow, Ticket, TxLogRow };
+export type { BranchRow, ContextEvent, HistoryDiffResult, SessionRow, SpanRow, Ticket, TxLogRow };

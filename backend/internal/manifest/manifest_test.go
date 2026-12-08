@@ -146,8 +146,8 @@ func TestMethodSetIsTheContract(t *testing.T) {
 
 func TestPlanes(t *testing.T) {
 	agent := map[string]bool{
-		"history.fork":              true,
-		"history.rollback_to":       true,
+		"history.fork":         true,
+		"history.rollback_to":  true,
 		"context.append":       true,
 		"context.send":         true,
 		"fs_cat":               false,
@@ -235,7 +235,7 @@ func TestPaginationParamsAreDerivable(t *testing.T) {
 func TestErrorsAreCaptured(t *testing.T) {
 	want := map[string][]string{
 		"workspace.list_roots": {"ErrUnknownWorkspace"},
-		"history.fork":              {"ErrMountPathCollision", "ErrUnknownSnapshot", "ErrAmbiguousHlc", "ErrStaleBranch", "ErrCrossesIrreversible"},
+		"history.fork":         {"ErrMountPathCollision", "ErrUnknownSnapshot", "ErrAmbiguousHlc", "ErrStaleBranch", "ErrCrossesIrreversible"},
 		"context.send":         {"ErrArchivedContext", "ErrIdempotencyPayloadMismatch", "ErrSeqBlocked", "ErrTaintedEgress"},
 		"approval.decide":      {"ErrTicketExpired", "ErrTicketConsumed", "ErrConfirmationMismatch"},
 		"fs_cat":               {"ErrPathRejected", "ErrUnauthorizedScope", "ErrStaleBaseSnap"},

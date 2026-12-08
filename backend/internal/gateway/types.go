@@ -3,7 +3,7 @@ package gateway
 import (
 	"encoding/json"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 type ListRootsParams struct {
@@ -135,14 +135,14 @@ type ReplayParams struct {
 }
 
 type ReplayResult struct {
-	Mode         string            `json:"mode"`
-	Scope        DiffObject        `json:"scope"`
-	FromSnapID   string            `json:"from_snap_id"`
-	ToSnapID     string            `json:"to_snap_id"`
-	Transactions []eh.WireTxLogRow `json:"transactions"`
-	ChangedPaths []ChangedPath     `json:"changed_paths"`
-	NextCursor   string            `json:"next_cursor,omitempty"`
-	HasMore      bool              `json:"has_more"`
+	Mode         string                    `json:"mode"`
+	Scope        DiffObject                `json:"scope"`
+	FromSnapID   string                    `json:"from_snap_id"`
+	ToSnapID     string                    `json:"to_snap_id"`
+	Transactions []historypkg.WireTxLogRow `json:"transactions"`
+	ChangedPaths []ChangedPath             `json:"changed_paths"`
+	NextCursor   string                    `json:"next_cursor,omitempty"`
+	HasMore      bool                      `json:"has_more"`
 }
 
 type ReconstructParams struct {

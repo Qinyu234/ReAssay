@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/reassay/reassay/internal/eh"
 	"github.com/reassay/reassay/internal/gateway"
+	historypkg "github.com/reassay/reassay/internal/history"
 	"github.com/reassay/reassay/internal/store"
 )
 
@@ -38,13 +38,13 @@ func (b *storeBackend) Fork(ctx context.Context, p gateway.ForkParams) (gateway.
 	if err != nil {
 		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
-	plan, err := eh.Fork(eh.ForkInput{
+	plan, err := historypkg.Fork(historypkg.ForkInput{
 		SourceSnapID:    p.SnapID,
 		SourceRootTree:  src.RootTree,
 		TargetMountPath: p.TargetMountPath,
 	})
 	if err != nil {
-		if errors.Is(err, eh.ErrMountPathCollision) {
+		if errors.Is(err, historypkg.ErrMountPathCollision) {
 			return gateway.ForkResult{}, gateway.NewError(gateway.ErrMountPathCollision, nil)
 		}
 		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInternal, nil)
@@ -143,7 +143,7 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, map[string]any{"snap_id": targetRow.NewSnapID})
 	}
 	loader := b.casLoader()
-	plan, err := eh.RollbackTo(loader, eh.RollbackInput{
+	plan, err := historypkg.RollbackTo(loader, historypkg.RollbackInput{
 		BranchID:       branch.BranchID,
 		HeadSnapID:     branch.HeadSnapID,
 		Target:         targetRow,
@@ -152,7 +152,7 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 		TargetRootTree: targetSnap.RootTree,
 	})
 	if err != nil {
-		if errors.Is(err, eh.ErrStaleBranch) {
+		if errors.Is(err, historypkg.ErrStaleBranch) {
 			return gateway.RollbackResult{}, gateway.NewError(gateway.ErrStaleBranch, nil)
 		}
 		if code, ok := mapEHErr(err); ok {
@@ -230,29 +230,29 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 	}, nil
 }
 
-func resolveRollbackTarget(t gateway.RollbackTarget, history []eh.TxLogRow) (eh.TxLogRow, error) {
+func resolveRollbackTarget(t gateway.RollbackTarget, history []historypkg.TxLogRow) (historypkg.TxLogRow, error) {
 	if t.TxSeq != nil {
 		for _, r := range history {
 			if r.TxSeq == *t.TxSeq {
 				return r, nil
 			}
 		}
-		return eh.TxLogRow{}, eh.ErrMissingHistory
+		return historypkg.TxLogRow{}, historypkg.ErrMissingHistory
 	}
 	if t.Hlc != nil {
-		ref := eh.SnapRef{Hlc: eh.Hlc{WallMs: t.Hlc.WallMs, Counter: uint32(t.Hlc.Counter)}}
-		snap, err := eh.ResolveSnapRef(ref, history)
+		ref := historypkg.SnapRef{Hlc: historypkg.Hlc{WallMs: t.Hlc.WallMs, Counter: uint32(t.Hlc.Counter)}}
+		snap, err := historypkg.ResolveSnapRef(ref, history)
 		if err != nil {
-			return eh.TxLogRow{}, err
+			return historypkg.TxLogRow{}, err
 		}
 		for _, r := range history {
 			if r.NewSnapID == snap {
 				return r, nil
 			}
 		}
-		return eh.TxLogRow{}, eh.ErrMissingHistory
+		return historypkg.TxLogRow{}, historypkg.ErrMissingHistory
 	}
-	return eh.TxLogRow{}, fmt.Errorf("rollback target requires tx_seq or hlc")
+	return historypkg.TxLogRow{}, fmt.Errorf("rollback target requires tx_seq or hlc")
 }
 
 func shortSnapID(snapID string) string {

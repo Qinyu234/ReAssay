@@ -32,7 +32,7 @@ func TestGoldenTestHasTeeth(t *testing.T) {
 		{
 			name: "method renamed in place",
 			mutate: func(s string) string {
-				return strings.Replace(s, "history.reconstruct", "eh.rebuild", 1)
+				return strings.Replace(s, "history.reconstruct", "history.rebuild", 1)
 			},
 			gone: "history.reconstruct",
 		},

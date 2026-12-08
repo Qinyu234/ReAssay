@@ -6,9 +6,9 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/reassay/reassay/internal/eh"
 	"github.com/reassay/reassay/internal/fsops"
 	"github.com/reassay/reassay/internal/gateway"
+	historypkg "github.com/reassay/reassay/internal/history"
 	"github.com/reassay/reassay/internal/securepath"
 	"github.com/reassay/reassay/internal/store"
 )
@@ -30,7 +30,7 @@ func (b *storeBackend) Cat(ctx context.Context, p gateway.CatParams) (gateway.Ca
 	if err := (nopGate{}).CheckRead(ctx, rel); err != nil {
 		return gateway.CatResult{}, err
 	}
-	content, truncated, err := eh.ReconstructFile(loader, loader, snap.RootTree, rel)
+	content, truncated, err := historypkg.ReconstructFile(loader, loader, snap.RootTree, rel)
 	if err != nil {
 		if code, ok := mapEHErr(err); ok {
 			return gateway.CatResult{}, gateway.NewError(code, map[string]any{"path": p.Path})
@@ -59,7 +59,7 @@ func (b *storeBackend) SedRange(ctx context.Context, p gateway.SedRangeParams) (
 		return gateway.SedRangeResult{}, err
 	}
 	loader := b.casLoader()
-	blobHash, err := eh.ResolvePath(loader, snap.RootTree, rel)
+	blobHash, err := historypkg.ResolvePath(loader, snap.RootTree, rel)
 	if err != nil {
 		if code, ok := mapEHErr(err); ok {
 			return gateway.SedRangeResult{}, gateway.NewError(code, map[string]any{"path": p.Path})

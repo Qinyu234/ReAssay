@@ -28,7 +28,7 @@
 ## 3. Dependency & direction rules
 
 - **Stdlib-first**; external deps only per the pinned verdict table in [`backend.md`](backend.md) §1.5. A new dep requires a written verdict (COPY/WRAP + version pin + license) added to that table.
-- **One-way dependencies**: `gateway → {eh, fsops, store}`; `eh → {cas, store}`; `fsops → {securepath}`; nothing imports upward; `internal/hlc` and `internal/securepath` import nothing first-party.
+- **One-way dependencies**: `gateway → {history, fsops, store}`; `history → {cas, store}`; `fsops → {securepath}`; nothing imports upward; `internal/hlc` and `internal/securepath` import nothing first-party.
 - **Interfaces are defined by the consumer** (Go idiom), kept ≤ 5 methods, and live next to their consumer.
 
 ## 4. Comments: Markers Only (linter-enforced)

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 func TestLoadStagedTurnPhase2Validate(t *testing.T) {
@@ -49,7 +49,7 @@ func TestLoadStagedTurnPhase2Validate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if valErr := eh.Validate(conflictTurn.Txn, since); valErr == nil {
+	if valErr := historypkg.Validate(conflictTurn.Txn, since); valErr == nil {
 		t.Fatal("expected OCC conflict on /a")
 	}
 
@@ -63,7 +63,7 @@ func TestLoadStagedTurnPhase2Validate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if valErr := eh.Validate(cleanTurn.Txn, sinceClean); valErr != nil {
+	if valErr := historypkg.Validate(cleanTurn.Txn, sinceClean); valErr != nil {
 		t.Fatalf("unexpected conflict: %v", valErr)
 	}
 

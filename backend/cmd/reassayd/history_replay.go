@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 
-	"github.com/reassay/reassay/internal/eh"
 	"github.com/reassay/reassay/internal/gateway"
+	historypkg "github.com/reassay/reassay/internal/history"
 	"github.com/reassay/reassay/internal/store"
 )
 
@@ -59,16 +59,16 @@ func (b *storeBackend) Replay(ctx context.Context, p gateway.ReplayParams) (gate
 	if p.Scope.Kind == "workspace" && p.Scope.Ref != wpID {
 		return gateway.ReplayResult{}, gateway.NewError(gateway.ErrUnknownWorkspace, nil)
 	}
-	limit := eh.MaxPageSize
-	from := eh.WireHlc{WallMs: rowA.HlcWallMs, Counter: rowA.HlcCounter}
-	to := eh.WireHlc{WallMs: rowB.HlcWallMs, Counter: rowB.HlcCounter}
-	transactions, err := eh.QueryWire(history, eh.WireQueryParams{WPID: wpID, Scope: p.Scope.Kind, TimeRange: &eh.WireTimeRange{FromHlc: &from, ToHlc: &to}, Limit: &limit})
+	limit := historypkg.MaxPageSize
+	from := historypkg.WireHlc{WallMs: rowA.HlcWallMs, Counter: rowA.HlcCounter}
+	to := historypkg.WireHlc{WallMs: rowB.HlcWallMs, Counter: rowB.HlcCounter}
+	transactions, err := historypkg.QueryWire(history, historypkg.WireQueryParams{WPID: wpID, Scope: p.Scope.Kind, TimeRange: &historypkg.WireTimeRange{FromHlc: &from, ToHlc: &to}, Limit: &limit})
 	if err != nil {
 		return gateway.ReplayResult{}, gateway.NewError(gateway.ErrInvalidParams, map[string]any{"reason": err.Error()})
 	}
 
 	loader := b.casLoader()
-	diff, err := eh.Diff(loader, loader, rowA.RootTree, rowB.RootTree, eh.DiffOptions{})
+	diff, err := historypkg.Diff(loader, loader, rowA.RootTree, rowB.RootTree, historypkg.DiffOptions{})
 	if err != nil {
 		return gateway.ReplayResult{}, gateway.NewError(gateway.ErrInternal, map[string]any{"reason": err.Error()})
 	}
@@ -83,7 +83,7 @@ func (b *storeBackend) Replay(ctx context.Context, p gateway.ReplayParams) (gate
 		ToSnapID:     snapB,
 		Transactions: transactions.Items,
 		HasMore:      transactions.HasMore,
-		ChangedPaths: ehChangedToGateway(changed),
+		ChangedPaths: historyChangedToGateway(changed),
 	}
 	if transactions.NextCursor != "" {
 		result.NextCursor = transactions.NextCursor

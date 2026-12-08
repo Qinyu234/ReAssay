@@ -1,4 +1,4 @@
-package eh
+package history
 
 import (
 	"errors"
@@ -97,10 +97,10 @@ type ErrWriteConflict struct {
 
 func (e *ErrWriteConflict) Error() string {
 	if len(e.Conflicts) == 0 {
-		return "eh: write conflict"
+		return "history: write conflict"
 	}
 	c := e.Conflicts[0]
-	return fmt.Sprintf("eh: write conflict: %s read (%s %s) invalidated by %s %s %s",
+	return fmt.Sprintf("history: write conflict: %s read (%s %s) invalidated by %s %s %s",
 		c.ReaderID, c.Predicate.Kind, c.Predicate.Path, c.WriterID, c.Write.Op, c.Write.Path)
 }
 
@@ -132,7 +132,7 @@ func Validate(txn TxnSet, writesSince []TxnSet) error {
 	return &ErrWriteConflict{Conflicts: c}
 }
 
-var ErrInvalidWriteOp = errors.New("eh: invalid write op")
+var ErrInvalidWriteOp = errors.New("history: invalid write op")
 
 func ValidateWriteOp(w WriteOp) error {
 	if w.Path == "" {
@@ -170,7 +170,7 @@ func isNamespaceChange(op string) bool {
 	case OpModify:
 		return false
 	}
-	panic("eh: unknown write op " + op)
+	panic("history: unknown write op " + op)
 }
 
 func conflicts(p Predicate, w WriteOp) string {
@@ -230,7 +230,7 @@ func conflicts(p Predicate, w WriteOp) string {
 		return ""
 	}
 
-	panic("eh: unknown predicate kind " + p.Kind)
+	panic("history: unknown predicate kind " + p.Kind)
 }
 
 func touchedAncestor(p string, w WriteOp) bool {

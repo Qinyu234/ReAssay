@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 
-	"github.com/reassay/reassay/internal/eh"
 	"github.com/reassay/reassay/internal/gateway"
+	historypkg "github.com/reassay/reassay/internal/history"
 	"github.com/reassay/reassay/internal/store"
 )
 
@@ -23,15 +23,15 @@ func (b *storeBackend) ReadTime(ctx context.Context, p gateway.ReadTimeParams) (
 		b.log.Warn("history.read_time", "err", err)
 		return nil, gateway.NewError(gateway.ErrInternal, nil)
 	}
-	var at *eh.Hlc
+	var at *historypkg.Hlc
 	if p.At != nil {
-		at = &eh.Hlc{WallMs: p.At.WallMs, Counter: uint32(p.At.Counter)}
+		at = &historypkg.Hlc{WallMs: p.At.WallMs, Counter: uint32(p.At.Counter)}
 	}
-	var found *eh.TxLogRow
+	var found *historypkg.TxLogRow
 	for i := range history {
 		r := history[i]
 		if at != nil {
-			h := eh.Hlc{WallMs: r.HlcWallMs, Counter: r.HlcCounter}
+			h := historypkg.Hlc{WallMs: r.HlcWallMs, Counter: r.HlcCounter}
 			if h.Compare(*at) > 0 {
 				continue
 			}
@@ -39,8 +39,8 @@ func (b *storeBackend) ReadTime(ctx context.Context, p gateway.ReadTimeParams) (
 		if found == nil {
 			found = &r
 		} else {
-			cur := eh.Hlc{WallMs: found.HlcWallMs, Counter: found.HlcCounter}
-			nxt := eh.Hlc{WallMs: r.HlcWallMs, Counter: r.HlcCounter}
+			cur := historypkg.Hlc{WallMs: found.HlcWallMs, Counter: found.HlcCounter}
+			nxt := historypkg.Hlc{WallMs: r.HlcWallMs, Counter: r.HlcCounter}
 			if nxt.Compare(cur) > 0 {
 				found = &r
 			}

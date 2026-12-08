@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/reassay/reassay/internal/cas"
-	"github.com/reassay/reassay/internal/eh"
 	"github.com/reassay/reassay/internal/fsops"
+	historypkg "github.com/reassay/reassay/internal/history"
 	"github.com/reassay/reassay/internal/securepath"
 	"github.com/reassay/reassay/internal/store"
 )
@@ -229,7 +229,7 @@ func (e *CASExecutor) executeWrite(ctx context.Context, lowered Lowering, state 
 		return Result{}, err
 	}
 	var newContent []byte
-	op := eh.OpCreate
+	op := historypkg.OpCreate
 	if lowered.Name == ToolEdit {
 		oldString, _ := lowered.Args["old_string"].(string)
 		newString, _ := lowered.Args["new_string"].(string)
@@ -242,11 +242,11 @@ func (e *CASExecutor) executeWrite(ctx context.Context, lowered Lowering, state 
 			return Result{Output: map[string]any{"path": rel, "changed": false, "snap_id": state.snapID}}, nil
 		}
 		newContent = []byte(strings.Replace(string(oldContent), oldString, newString, expected))
-		op = eh.OpModify
+		op = historypkg.OpModify
 	} else {
 		newContent = []byte(lowered.Args["content"].(string))
 		if existed {
-			op = eh.OpModify
+			op = historypkg.OpModify
 		}
 		if string(oldContent) == string(newContent) && existed {
 			return Result{Output: map[string]any{"path": rel, "changed": false, "snap_id": state.snapID}}, nil
@@ -257,7 +257,7 @@ func (e *CASExecutor) executeWrite(ctx context.Context, lowered Lowering, state 
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: %w", ErrCASFirst, err)
 	}
-	hash := eh.Hash(blob)
+	hash := historypkg.Hash(blob)
 	base := path.Base(rel)
 	dir := path.Dir(rel)
 	if dir == "." {
@@ -279,18 +279,18 @@ func (e *CASExecutor) executeWrite(ctx context.Context, lowered Lowering, state 
 	if writer == "" {
 		writer = "agent"
 	}
-	newSnapID := eh.DerivedSnapID("preset", state.snapID, string(op)+"\x00"+rel+"\x00"+cas.Hash(newRoot).String()+"\x00"+invocation)
-	compensation := eh.CompensationOp{Op: eh.CompRebindPath, Path: rel, Kind: "file"}
+	newSnapID := historypkg.DerivedSnapID("preset", state.snapID, string(op)+"\x00"+rel+"\x00"+cas.Hash(newRoot).String()+"\x00"+invocation)
+	compensation := historypkg.CompensationOp{Op: historypkg.CompRebindPath, Path: rel, Kind: "file"}
 	if existed {
 		compensation.BlobHash = oldEntry.Hash.String()
 	}
-	compensations := []eh.CompensationOp{compensation, {Op: eh.CompSetBranchHead, BranchID: e.BranchID, SnapID: state.snapID}}
+	compensations := []historypkg.CompensationOp{compensation, {Op: historypkg.CompSetBranchHead, BranchID: e.BranchID, SnapID: state.snapID}}
 	readDir := dir
 	if readDir == "" {
 		readDir = "."
 	}
-	reads := []eh.Predicate{{Kind: eh.PredContentRead, Path: rel}, {Kind: eh.PredDirListing, Path: readDir}}
-	writes := []eh.WriteOp{{Path: rel, Op: op}}
+	reads := []historypkg.Predicate{{Kind: historypkg.PredContentRead, Path: rel}, {Kind: historypkg.PredDirListing, Path: readDir}}
+	writes := []historypkg.WriteOp{{Path: rel, Op: op}}
 	tx, err := e.Engine.BeginTx(ctx)
 	if err != nil {
 		return Result{}, err
@@ -438,7 +438,7 @@ func (e *CASExecutor) currentHead(ctx context.Context) (string, error) {
 	return snap, nil
 }
 
-func readTree(loader *store.CASLoader, root eh.Hash, prefix string) (map[string]cas.Entry, map[string]bool, error) {
+func readTree(loader *store.CASLoader, root historypkg.Hash, prefix string) (map[string]cas.Entry, map[string]bool, error) {
 	entries, err := loader.LoadTree(root)
 	if err != nil {
 		return nil, nil, err
@@ -451,9 +451,9 @@ func readTree(loader *store.CASLoader, root eh.Hash, prefix string) (map[string]
 			name = prefix + "/" + name
 		}
 		switch entry.Kind {
-		case eh.KindFile:
+		case historypkg.KindFile:
 			files[name] = cas.Entry{Name: entry.Name, Kind: cas.KindFile, Exec: entry.Exec, Hash: cas.Hash(entry.Hash)}
-		case eh.KindDir:
+		case historypkg.KindDir:
 			dirs[name] = true
 			nestedFiles, nestedDirs, err := readTree(loader, entry.Hash, name)
 			if err != nil {
@@ -470,7 +470,7 @@ func readTree(loader *store.CASLoader, root eh.Hash, prefix string) (map[string]
 	return files, dirs, nil
 }
 
-func (e *CASExecutor) putTree(ctx context.Context, files map[string]cas.Entry, dirs map[string]bool) (eh.Hash, error) {
+func (e *CASExecutor) putTree(ctx context.Context, files map[string]cas.Entry, dirs map[string]bool) (historypkg.Hash, error) {
 	byDir := map[string]map[string]cas.Entry{}
 	for _, dir := range mapKeys(dirs) {
 		byDir[dir] = map[string]cas.Entry{}
@@ -497,15 +497,15 @@ func (e *CASExecutor) putTree(ctx context.Context, files map[string]cas.Entry, d
 		}
 		child, err := buildTree(byDir[dir])
 		if err != nil {
-			return eh.Hash{}, err
+			return historypkg.Hash{}, err
 		}
 		childHash := child.Hash()
 		raw, err := child.EntriesJSON()
 		if err != nil {
-			return eh.Hash{}, err
+			return historypkg.Hash{}, err
 		}
 		if err := e.insertTree(ctx, childHash, raw); err != nil {
-			return eh.Hash{}, err
+			return historypkg.Hash{}, err
 		}
 		parent := path.Dir(dir)
 		if parent == "." {
@@ -519,16 +519,16 @@ func (e *CASExecutor) putTree(ctx context.Context, files map[string]cas.Entry, d
 	}
 	root, err := buildTree(byDir[""])
 	if err != nil {
-		return eh.Hash{}, err
+		return historypkg.Hash{}, err
 	}
 	raw, err := root.EntriesJSON()
 	if err != nil {
-		return eh.Hash{}, err
+		return historypkg.Hash{}, err
 	}
 	if err := e.insertTree(ctx, root.Hash(), raw); err != nil {
-		return eh.Hash{}, err
+		return historypkg.Hash{}, err
 	}
-	return eh.Hash(root.Hash()), nil
+	return historypkg.Hash(root.Hash()), nil
 }
 
 func (e *CASExecutor) insertTree(ctx context.Context, hash cas.Hash, raw []byte) error {

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 type WritesSinceFilter struct {
@@ -30,7 +30,7 @@ WHERE wp_id = ? AND branch_id = ?
     0)
 ORDER BY tx_seq ASC`
 
-func LoadWritesSince(ctx context.Context, q Querier, f WritesSinceFilter) ([]eh.TxnSet, error) {
+func LoadWritesSince(ctx context.Context, q Querier, f WritesSinceFilter) ([]historypkg.TxnSet, error) {
 	if f.WpID == "" || f.BranchID == "" || f.BaseSnapID == "" {
 		return nil, fmt.Errorf("%w: wp_id, branch_id and base_snap_id are required", ErrWritesSince)
 	}
@@ -43,7 +43,7 @@ func LoadWritesSince(ctx context.Context, q Querier, f WritesSinceFilter) ([]eh.
 		return nil, fmt.Errorf("%w: query: %w", ErrWritesSince, err)
 	}
 	defer rows.Close()
-	var out []eh.TxnSet
+	var out []historypkg.TxnSet
 	for rows.Next() {
 		var (
 			txSeq      int64
@@ -56,7 +56,7 @@ func LoadWritesSince(ctx context.Context, q Querier, f WritesSinceFilter) ([]eh.
 		if err != nil {
 			return nil, fmt.Errorf("%w: tx_seq %d: %w", ErrWritesSince, txSeq, err)
 		}
-		set := eh.TxnSet{ID: strconv.FormatInt(txSeq, 10)}
+		set := historypkg.TxnSet{ID: strconv.FormatInt(txSeq, 10)}
 		for _, w := range writes {
 			set = set.AddWriteConflictRange(w)
 		}
@@ -66,21 +66,21 @@ func LoadWritesSince(ctx context.Context, q Querier, f WritesSinceFilter) ([]eh.
 		return nil, fmt.Errorf("%w: iterate: %w", ErrWritesSince, err)
 	}
 	if out == nil {
-		return []eh.TxnSet{}, nil
+		return []historypkg.TxnSet{}, nil
 	}
 	return out, nil
 }
 
-func decodeWriteSet(raw string) ([]eh.WriteOp, error) {
+func decodeWriteSet(raw string) ([]historypkg.WriteOp, error) {
 	if raw == "" {
 		return nil, nil
 	}
-	var ops []eh.WriteOp
+	var ops []historypkg.WriteOp
 	if err := json.Unmarshal([]byte(raw), &ops); err != nil {
 		return nil, fmt.Errorf("write_set_json: %w", err)
 	}
 	for i := range ops {
-		if err := eh.ValidateWriteOp(ops[i]); err != nil {
+		if err := historypkg.ValidateWriteOp(ops[i]); err != nil {
 			return nil, fmt.Errorf("write_set[%d]: %w", i, err)
 		}
 	}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 func TestLoadTxLogRowsRejectsEmptyWpID(t *testing.T) {
@@ -27,11 +27,11 @@ func TestCountWriteSetEntries(t *testing.T) {
 }
 
 func TestQueryWireFromLoadedRows(t *testing.T) {
-	rows := []eh.TxLogRow{
+	rows := []historypkg.TxLogRow{
 		{TxSeq: 1, BranchID: "main", HlcWallMs: 1, ChangedPathCount: 1},
 	}
 	limit := 10
-	res, err := eh.QueryWire(rows, eh.WireQueryParams{WPID: "w", Limit: &limit})
+	res, err := historypkg.QueryWire(rows, historypkg.WireQueryParams{WPID: "w", Limit: &limit})
 	if err != nil || len(res.Items) != 1 {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}

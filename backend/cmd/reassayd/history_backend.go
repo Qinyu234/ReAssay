@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/reassay/reassay/internal/eh"
 	"github.com/reassay/reassay/internal/gateway"
+	historypkg "github.com/reassay/reassay/internal/history"
 	"github.com/reassay/reassay/internal/store"
 )
 
@@ -49,7 +49,7 @@ func (b *storeBackend) Diff(ctx context.Context, p gateway.DiffParams) (gateway.
 		return gateway.DiffResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, nil)
 	}
 	loader := b.casLoader()
-	res, err := eh.Diff(loader, loader, rowA.RootTree, rowB.RootTree, eh.DiffOptions{})
+	res, err := historypkg.Diff(loader, loader, rowA.RootTree, rowB.RootTree, historypkg.DiffOptions{})
 	if err != nil {
 		if code, ok := mapEHErr(err); ok {
 			return gateway.DiffResult{}, gateway.NewError(code, nil)
@@ -61,7 +61,7 @@ func (b *storeBackend) Diff(ctx context.Context, p gateway.DiffParams) (gateway.
 	if p.Object.Kind == "path" {
 		changed = filterChangedPrefix(changed, pathScope(p.Object.Ref))
 	}
-	return gateway.DiffResult{ChangedPaths: ehChangedToGateway(changed)}, nil
+	return gateway.DiffResult{ChangedPaths: historyChangedToGateway(changed)}, nil
 }
 
 func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructParams) (gateway.ReconstructResult, error) {
@@ -76,7 +76,7 @@ func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructPar
 	out := gateway.ReconstructResult{SnapID: p.SnapID}
 	path := strings.TrimPrefix(p.Path, "/")
 	if path == "" {
-		entries, err := eh.ReconstructTree(loader, row.RootTree, "")
+		entries, err := historypkg.ReconstructTree(loader, row.RootTree, "")
 		if err != nil {
 			if code, ok := mapEHErr(err); ok {
 				return gateway.ReconstructResult{}, gateway.NewError(code, nil)
@@ -92,7 +92,7 @@ func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructPar
 		return out, nil
 	}
 
-	entries, err := eh.ReconstructTree(loader, row.RootTree, path)
+	entries, err := historypkg.ReconstructTree(loader, row.RootTree, path)
 	if err == nil {
 		raw, err := json.Marshal(buildTreeWire(row.SnapID, path, entries))
 		if err != nil {
@@ -101,14 +101,14 @@ func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructPar
 		out.Tree = raw
 		return out, nil
 	}
-	if !errors.Is(err, eh.ErrNotADirectory) {
+	if !errors.Is(err, historypkg.ErrNotADirectory) {
 		if code, ok := mapEHErr(err); ok {
 			return gateway.ReconstructResult{}, gateway.NewError(code, nil)
 		}
 		b.log.Warn("history.reconstruct", "snap_id", p.SnapID, "path", path, "err", err)
 		return gateway.ReconstructResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
-	content, truncated, err := eh.ReconstructFile(loader, loader, row.RootTree, path)
+	content, truncated, err := historypkg.ReconstructFile(loader, loader, row.RootTree, path)
 	if err != nil {
 		if code, ok := mapEHErr(err); ok {
 			return gateway.ReconstructResult{}, gateway.NewError(code, nil)
@@ -172,32 +172,32 @@ func (b *storeBackend) diffWorkspace(ctx context.Context, obj gateway.DiffObject
 	}
 }
 
-func resolveGatewaySnapRef(ref gateway.SnapRef, rows []eh.TxLogRow) (string, error) {
-	in := eh.SnapRef{SnapID: ref.SnapID}
+func resolveGatewaySnapRef(ref gateway.SnapRef, rows []historypkg.TxLogRow) (string, error) {
+	in := historypkg.SnapRef{SnapID: ref.SnapID}
 	if ref.Hlc != nil {
-		in.Hlc = eh.Hlc{WallMs: ref.Hlc.WallMs, Counter: uint32(ref.Hlc.Counter)}
+		in.Hlc = historypkg.Hlc{WallMs: ref.Hlc.WallMs, Counter: uint32(ref.Hlc.Counter)}
 	}
-	return eh.ResolveSnapRef(in, rows)
+	return historypkg.ResolveSnapRef(in, rows)
 }
 
 func mapEHErr(err error) (string, bool) {
 	switch {
-	case errors.Is(err, eh.ErrMissingHistory):
+	case errors.Is(err, historypkg.ErrMissingHistory):
 		return gateway.ErrUnknownSnapshot, true
-	case errors.Is(err, eh.ErrAmbiguousHlc):
+	case errors.Is(err, historypkg.ErrAmbiguousHlc):
 		return gateway.ErrAmbiguousHlc, true
-	case errors.Is(err, eh.ErrStaleBranch):
+	case errors.Is(err, historypkg.ErrStaleBranch):
 		return gateway.ErrStaleBranch, true
-	case errors.Is(err, eh.ErrPathNotFound):
+	case errors.Is(err, historypkg.ErrPathNotFound):
 		return "ErrPathNotFound", true
-	case errors.Is(err, eh.ErrNotADirectory):
+	case errors.Is(err, historypkg.ErrNotADirectory):
 		return "ErrNotADirectory", true
 	default:
 		return "", false
 	}
 }
 
-func ehChangedToGateway(in []eh.ChangedPath) []gateway.ChangedPath {
+func historyChangedToGateway(in []historypkg.ChangedPath) []gateway.ChangedPath {
 	out := make([]gateway.ChangedPath, 0, len(in))
 	for _, c := range in {
 		gc := gateway.ChangedPath{Path: c.Path, Kind: c.Kind}
@@ -218,13 +218,13 @@ func ehChangedToGateway(in []eh.ChangedPath) []gateway.ChangedPath {
 	return out
 }
 
-func filterChangedPrefix(in []eh.ChangedPath, prefix string) []eh.ChangedPath {
+func filterChangedPrefix(in []historypkg.ChangedPath, prefix string) []historypkg.ChangedPath {
 	prefix = strings.Trim(prefix, "/")
 	if prefix == "" {
 		return in
 	}
 	want := prefix + "/"
-	out := make([]eh.ChangedPath, 0, len(in))
+	out := make([]historypkg.ChangedPath, 0, len(in))
 	for _, c := range in {
 		if c.Path == prefix || strings.HasPrefix(c.Path, want) {
 			out = append(out, c)
@@ -255,11 +255,11 @@ type treeEntryWire struct {
 	TreeSHA256 string `json:"tree_sha256,omitempty"`
 }
 
-func buildTreeWire(snapID, dir string, entries []eh.Entry) treeWire {
+func buildTreeWire(snapID, dir string, entries []historypkg.Entry) treeWire {
 	items := make([]treeEntryWire, 0, len(entries))
 	for _, e := range entries {
 		item := treeEntryWire{Name: e.Name, Kind: e.Kind}
-		if e.Kind == eh.KindFile {
+		if e.Kind == historypkg.KindFile {
 			item.Exec = e.Exec
 			item.BlobSHA256 = fmt.Sprintf("%x", e.Hash)
 		} else {

@@ -347,7 +347,7 @@ CREATE TABLE session_grants (
 
 CREATE TABLE sessions (
   session_id         TEXT PRIMARY KEY, -- v1 agent id when equipped (process); also context storage handle
-  parent_session_id  TEXT REFERENCES sessions(session_id), -- Agent process tree (cascading halt/revocation); NOT eh/Time Tree lineage
+  parent_session_id  TEXT REFERENCES sessions(session_id), -- Agent process tree (cascading halt/revocation); NOT history/Time Tree lineage
   concurrency_mode   TEXT NOT NULL DEFAULT 'reversible_first'
                      CHECK (concurrency_mode IN ('reversible_first','history_adjusting')),
   task_contract_json TEXT, -- Explicit semantic task instruction & acceptance contract for delegated work
@@ -464,7 +464,7 @@ CREATE TABLE trace_span_ends (
 CREATE TABLE trace_span_events (
   event_id        INTEGER PRIMARY KEY AUTOINCREMENT,
   span_id         TEXT NOT NULL REFERENCES trace_span_starts(span_id),
-  name            TEXT NOT NULL, -- e.g. 'conflict.scoped_halt', 'state.waiting_human', 'gate.irreversible_wait_timeout', 'rewind.eh_fork'
+  name            TEXT NOT NULL, -- e.g. 'conflict.scoped_halt', 'state.waiting_human', 'gate.irreversible_wait_timeout', 'rewind.history_fork'
   -- RESERVED namespace: 'computer.*' (computer-use plane; see docs/computer_use.md — design-pinned, unscheduled). No producer may emit 'computer.*' spans until that spec is scheduled.
   -- RESERVED namespaces: 'workflow.*' (orchestrator/run/signal spans) and 'experiment.*' (run/oracle spans) — see docs/workflow.md and docs/experiment.md (designed 2026-12-02, Phase 4). No producer may emit these until scheduled.
   -- RESERVED: 'agent.delegate' / 'agent.return' / 'agent.address_book.*' (vertical handoff + address book gate; see docs/agent_comm.md). Unscheduled.

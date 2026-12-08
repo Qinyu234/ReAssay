@@ -34,11 +34,11 @@ export interface ChangedPath {
   hunks?: Hunk[];
 }
 
-export interface EhDiffResult {
+export interface HistoryDiffResult {
   changed_paths: ChangedPath[];
 }
 
-export type EhDiffObject =
+export type HistoryDiffObject =
   | { kind: 'path'; ref: string }
   | { kind: 'snapshot'; ref: string }
   | { kind: 'workspace'; ref: string };

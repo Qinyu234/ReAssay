@@ -1,4 +1,4 @@
-package eh
+package history
 
 import (
 	"fmt"
@@ -43,11 +43,11 @@ type DiffOptions struct {
 func Diff(trees TreeLoader, blobs BlobReader, a, b Hash, opts DiffOptions) (DiffResult, error) {
 	oldFiles, err := FlattenTree(trees, a)
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("eh: diff base: %w", err)
+		return DiffResult{}, fmt.Errorf("history: diff base: %w", err)
 	}
 	newFiles, err := FlattenTree(trees, b)
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("eh: diff target: %w", err)
+		return DiffResult{}, fmt.Errorf("history: diff target: %w", err)
 	}
 
 	paths := unionPaths(oldFiles, newFiles)
@@ -177,7 +177,7 @@ func myersDiff(a, b []string) []editOp {
 		}
 	}
 
-	panic("eh: myersDiff failed to terminate")
+	panic("history: myersDiff failed to terminate")
 }
 
 const unreachableLane = -1

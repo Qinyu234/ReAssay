@@ -1,4 +1,4 @@
-package eh
+package history
 
 import (
 	"fmt"
@@ -58,11 +58,11 @@ func RollbackTo(loader TreeLoader, in RollbackInput) (RollbackPlan, error) {
 
 	headTree, err := FlattenTree(loader, in.HeadRootTree)
 	if err != nil {
-		return RollbackPlan{}, fmt.Errorf("eh: rollback head: %w", err)
+		return RollbackPlan{}, fmt.Errorf("history: rollback head: %w", err)
 	}
 	targetTree, err := FlattenTree(loader, in.TargetRootTree)
 	if err != nil {
-		return RollbackPlan{}, fmt.Errorf("eh: rollback target: %w", err)
+		return RollbackPlan{}, fmt.Errorf("history: rollback target: %w", err)
 	}
 
 	ops := rebindOps(headTree, targetTree)
@@ -185,4 +185,4 @@ func Fork(in ForkInput) (ForkPlan, error) {
 	}, nil
 }
 
-var ErrMountPathCollision = fmt.Errorf("eh: mount path collision")
+var ErrMountPathCollision = fmt.Errorf("history: mount path collision")

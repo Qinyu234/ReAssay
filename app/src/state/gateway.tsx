@@ -65,7 +65,7 @@ export function useGatewayMode(): 'mock' | 'live' {
 }
 
 export function snapKey(op: string, snapId: string, args?: unknown) {
-  return ['eh', op, snapId, args ?? null] as const;
+  return ['history', op, snapId, args ?? null] as const;
 }
 
 export function headKey(branchId: string) {

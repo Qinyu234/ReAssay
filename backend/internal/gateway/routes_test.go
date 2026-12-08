@@ -62,7 +62,7 @@ func TestPlaneAssignmentIsPinned(t *testing.T) {
 
 func TestUnknownMethodIsNotRoutable(t *testing.T) {
 	r := NewRoutes()
-	absent := []string{"", "eh.query2", "EH.QUERY", "history.query ", " tools/list", "meta.", "fs_cat\x00"}
+	absent := []string{"", "history.query2", "HISTORY.QUERY", "history.query ", " tools/list", "meta.", "fs_cat\x00"}
 	for _, name := range absent {
 		if _, ok := r.Lookup(name); ok {
 			t.Errorf("Lookup(%q) succeeded; an unknown method must not be routable", name)

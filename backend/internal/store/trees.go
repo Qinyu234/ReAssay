@@ -7,12 +7,12 @@ import (
 	"fmt"
 
 	"github.com/reassay/reassay/internal/cas"
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 var ErrTreeLoad = errors.New("store: load file_trees")
 
-func LoadTreeEntries(ctx context.Context, q Querier, h eh.Hash) ([]eh.Entry, error) {
+func LoadTreeEntries(ctx context.Context, q Querier, h historypkg.Hash) ([]historypkg.Entry, error) {
 	var raw string
 	err := q.QueryRow(ctx,
 		`SELECT entries_json FROM file_trees WHERE tree_sha256 = ?`,
@@ -31,18 +31,18 @@ func LoadTreeEntries(ctx context.Context, q Querier, h eh.Hash) ([]eh.Entry, err
 	return casEntriesToEH(tree.Entries), nil
 }
 
-func casEntriesToEH(in []cas.Entry) []eh.Entry {
-	out := make([]eh.Entry, len(in))
+func casEntriesToEH(in []cas.Entry) []historypkg.Entry {
+	out := make([]historypkg.Entry, len(in))
 	for i, e := range in {
-		kind := eh.KindFile
+		kind := historypkg.KindFile
 		if e.Kind == cas.KindDir {
-			kind = eh.KindDir
+			kind = historypkg.KindDir
 		}
-		out[i] = eh.Entry{
+		out[i] = historypkg.Entry{
 			Name: e.Name,
 			Kind: kind,
 			Exec: e.Exec,
-			Hash: eh.Hash(e.Hash),
+			Hash: historypkg.Hash(e.Hash),
 		}
 	}
 	return out
@@ -53,12 +53,12 @@ type CASLoader struct {
 	Blobs *cas.BlobStore
 }
 
-func (c *CASLoader) LoadTree(h eh.Hash) ([]eh.Entry, error) {
+func (c *CASLoader) LoadTree(h historypkg.Hash) ([]historypkg.Entry, error) {
 
 	return LoadTreeEntries(context.Background(), c.Q, h)
 }
 
-func (c *CASLoader) ReadBlob(h eh.Hash) ([]byte, error) {
+func (c *CASLoader) ReadBlob(h historypkg.Hash) ([]byte, error) {
 	if c.Blobs == nil {
 		return nil, fmt.Errorf("%w: blob store not configured", ErrBlobLoad)
 	}

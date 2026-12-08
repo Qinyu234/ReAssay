@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/reassay/reassay/internal/cas"
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 func TestLoadTreeEntriesAndCASLoader(t *testing.T) {
@@ -45,26 +45,26 @@ func TestLoadTreeEntriesAndCASLoader(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := LoadTreeEntries(ctx, s, eh.Hash(root))
+	entries, err := LoadTreeEntries(ctx, s, historypkg.Hash(root))
 	if err != nil {
 		t.Fatalf("LoadTreeEntries: %v", err)
 	}
-	if len(entries) != 1 || entries[0].Name != "a.txt" || entries[0].Kind != eh.KindFile {
+	if len(entries) != 1 || entries[0].Name != "a.txt" || entries[0].Kind != historypkg.KindFile {
 		t.Fatalf("entries = %+v", entries)
 	}
 	loader := &CASLoader{Q: s, Blobs: bs}
-	got, err := loader.ReadBlob(eh.Hash(bh))
+	got, err := loader.ReadBlob(historypkg.Hash(bh))
 	if err != nil {
 		t.Fatalf("ReadBlob: %v", err)
 	}
 	if string(got) != string(content) {
 		t.Fatalf("blob = %q, want %q", got, content)
 	}
-	flat, err := eh.FlattenTree(loader, eh.Hash(root))
+	flat, err := historypkg.FlattenTree(loader, historypkg.Hash(root))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if flat["a.txt"] != eh.Hash(bh) {
+	if flat["a.txt"] != historypkg.Hash(bh) {
 		t.Fatalf("flat = %+v", flat)
 	}
 }

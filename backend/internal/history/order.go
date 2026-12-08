@@ -1,4 +1,4 @@
-package eh
+package history
 
 import (
 	"crypto/sha256"
@@ -22,13 +22,13 @@ const (
 )
 
 var (
-	ErrBadCursor = errors.New("eh: malformed cursor")
+	ErrBadCursor = errors.New("history: malformed cursor")
 
-	ErrCursorChecksum = errors.New("eh: cursor checksum mismatch")
+	ErrCursorChecksum = errors.New("history: cursor checksum mismatch")
 
-	ErrPageSize = errors.New("eh: page size out of range")
+	ErrPageSize = errors.New("history: page size out of range")
 
-	ErrBadTimeRange = errors.New("eh: invalid time range")
+	ErrBadTimeRange = errors.New("history: invalid time range")
 )
 
 type Hlc struct {
@@ -82,7 +82,7 @@ func EncodeCursor(k Key) string {
 	body, err := json.Marshal(cursorPayload{WallMs: k.Hlc.WallMs, Counter: k.Hlc.Counter, TxSeq: k.TxSeq})
 	if err != nil {
 
-		panic("eh: encode cursor: " + err.Error())
+		panic("history: encode cursor: " + err.Error())
 	}
 	return base64.RawURLEncoding.EncodeToString(body) +
 		cursorSeparator +

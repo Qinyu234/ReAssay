@@ -14,8 +14,8 @@ import type {
 import type {
   BranchRow,
   ContextEvent,
-  EhDiffObject,
-  EhDiffResult,
+  HistoryDiffObject,
+  HistoryDiffResult,
   ForkResult,
   GrantRow,
   Hlc,
@@ -49,34 +49,34 @@ export interface PageArgs {
   limit?: number;
 }
 
-export type EhScope = 'branch' | 'node' | 'workspace';
+export type HistoryScope = 'branch' | 'node' | 'workspace';
 
-export interface EhQueryArgs extends PageArgs {
+export interface HistoryQueryArgs extends PageArgs {
   wp_id: string;
   branch_id?: string;
   time_range?: { from_hlc?: Hlc; to_hlc?: Hlc };
-  scope?: EhScope;
+  scope?: HistoryScope;
   filter?: { is_reversible?: 0 | 1; writer_principal?: string };
 }
 
-export interface EhDiffArgs {
-  object: EhDiffObject;
+export interface HistoryDiffArgs {
+  object: HistoryDiffObject;
   a: SnapRef;
   b: SnapRef;
 }
 
-export interface EhReconstructArgs {
+export interface HistoryReconstructArgs {
   snap_id: string;
   path?: string;
 }
 
-export interface EhForkArgs {
+export interface HistoryForkArgs {
   snap_id: string;
   target_mount_path: string;
   principal_token: string;
 }
 
-export interface EhRollbackArgs {
+export interface HistoryRollbackArgs {
   object: { kind: RollbackObjectKind; ref: string };
   target: { tx_seq?: number; hlc?: Hlc };
   principal_token: string;
@@ -173,11 +173,11 @@ export interface FsGrepArgs {
 export interface GatewayClient {
   'workspace.list_roots'(args: { wp_id: string }): Promise<{ roots: WorkspaceRoot[] }>;
 
-  'history.query'(args: EhQueryArgs): Promise<Page<TxLogRow>>;
-  'history.diff'(args: EhDiffArgs): Promise<EhDiffResult>;
-  'history.reconstruct'(args: EhReconstructArgs): Promise<ReconstructResult>;
-  'history.fork'(args: EhForkArgs): Promise<ForkResult>;
-  'history.rollback_to'(args: EhRollbackArgs): Promise<RollbackResult>;
+  'history.query'(args: HistoryQueryArgs): Promise<Page<TxLogRow>>;
+  'history.diff'(args: HistoryDiffArgs): Promise<HistoryDiffResult>;
+  'history.reconstruct'(args: HistoryReconstructArgs): Promise<ReconstructResult>;
+  'history.fork'(args: HistoryForkArgs): Promise<ForkResult>;
+  'history.rollback_to'(args: HistoryRollbackArgs): Promise<RollbackResult>;
   'branch.list'(args: { wp_id: string }): Promise<{ branches: BranchRow[] }>;
 
   'session.list'(args: SessionListArgs): Promise<Page<SessionRow>>;

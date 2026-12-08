@@ -25,7 +25,7 @@ func FuzzParseRequest(f *testing.F) {
 		`{"jsonrpc":"2.0","id":{},"method":"history.query"}`,
 		`{"jsonrpc":"2.0","id":1,"method":"history.query"} trailing`,
 		`{"jsonrpc":"2.0","id":1e400,"method":"history.query"}`,
-		`{"jsonrpc":"2.0","id":1,"method":"eh\u0000query"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"history\u0000query"}`,
 		`{"jsonrpc":"2.0","id":1,"method":"history.query","params":{"limit":201}}`,
 		"\xff\xfe\x00",
 		`{"jsonrpc":"2.0","id":1,"method":"history.query","params":{"cursor":"%"}}`,

@@ -8,8 +8,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/reassay/reassay/internal/eh"
 	"github.com/reassay/reassay/internal/gateway"
+	historypkg "github.com/reassay/reassay/internal/history"
 	"github.com/reassay/reassay/internal/store"
 )
 
@@ -54,7 +54,7 @@ func (b *storeBackend) TreeList(ctx context.Context, p gateway.TreeListParams) (
 		return gateway.TreeListResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, map[string]any{"snap_id": p.BaseSnapID})
 	}
 	dir := strings.TrimPrefix(p.DirPath, "/")
-	entries, err := eh.ReconstructTree(b.casLoader(), snap.RootTree, dir)
+	entries, err := historypkg.ReconstructTree(b.casLoader(), snap.RootTree, dir)
 	if err != nil {
 		if code, ok := mapEHErr(err); ok {
 			return gateway.TreeListResult{}, gateway.NewError(code, map[string]any{"dir_path": p.DirPath})
@@ -75,7 +75,7 @@ func (b *storeBackend) TreeList(ctx context.Context, p gateway.TreeListParams) (
 		exec := e.Exec
 		item.Exec = &exec
 		hashHex := hex.EncodeToString(e.Hash[:])
-		if e.Kind == eh.KindDir {
+		if e.Kind == historypkg.KindDir {
 			item.Kind = "dir"
 			item.TreeSHA256 = hashHex
 		} else {
@@ -241,8 +241,8 @@ func (b *storeBackend) FsGrep(ctx context.Context, p gateway.FsGrepParams) (gate
 	return gateway.FsGrepResult{Items: slice, NextCursor: next, HasMore: hasMore}, nil
 }
 
-func grepTree(loader *store.CASLoader, root eh.Hash, dir, prefix string, re *regexp.Regexp, limit int) ([]gateway.FsGrepHit, error) {
-	entries, err := eh.ReconstructTree(loader, root, dir)
+func grepTree(loader *store.CASLoader, root historypkg.Hash, dir, prefix string, re *regexp.Regexp, limit int) ([]gateway.FsGrepHit, error) {
+	entries, err := historypkg.ReconstructTree(loader, root, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -253,14 +253,14 @@ func grepTree(loader *store.CASLoader, root eh.Hash, dir, prefix string, re *reg
 			rel = path.Join(dir, e.Name)
 		}
 		if prefix != "" && rel != prefix && !strings.HasPrefix(rel, prefix+"/") {
-			if e.Kind == eh.KindDir && !strings.HasPrefix(prefix, rel+"/") && rel != prefix {
+			if e.Kind == historypkg.KindDir && !strings.HasPrefix(prefix, rel+"/") && rel != prefix {
 				continue
 			}
-			if e.Kind != eh.KindDir {
+			if e.Kind != historypkg.KindDir {
 				continue
 			}
 		}
-		if e.Kind == eh.KindDir {
+		if e.Kind == historypkg.KindDir {
 			more, err := grepTree(loader, root, rel, prefix, re, limit-len(hits))
 			if err != nil {
 				return nil, err
@@ -271,7 +271,7 @@ func grepTree(loader *store.CASLoader, root eh.Hash, dir, prefix string, re *reg
 			}
 			continue
 		}
-		content, _, err := eh.ReconstructFile(loader, loader, root, rel)
+		content, _, err := historypkg.ReconstructFile(loader, loader, root, rel)
 		if err != nil {
 			continue
 		}

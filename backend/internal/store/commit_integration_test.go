@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 func TestCommitTxLogEndToEnd(t *testing.T) {
@@ -56,9 +56,9 @@ func TestCommitTxLogEndToEnd(t *testing.T) {
 		_ = dbTx.Rollback()
 		t.Fatal(err)
 	}
-	write := eh.WriteOp{Path: "/d", Op: eh.OpCreate}
+	write := historypkg.WriteOp{Path: "/d", Op: historypkg.OpCreate}
 	reader := turn.Txn.AddWriteConflictRange(write)
-	if err := eh.Validate(reader, since); err != nil {
+	if err := historypkg.Validate(reader, since); err != nil {
 		_ = dbTx.Rollback()
 		t.Fatalf("validate before commit: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestCommitTxLogEndToEnd(t *testing.T) {
 		NewSnapID: "snap-2", StagedTxID: stagedID, WriterPrincipal: "session:test",
 		HlcWallMs: 300, HlcCounter: 0,
 		InvocationIDs: []string{"inv-new"},
-		WriteSet:      []eh.WriteOp{write},
+		WriteSet:      []historypkg.WriteOp{write},
 		ReadSet:       turn.Txn.Reads,
 	})
 	if err != nil {

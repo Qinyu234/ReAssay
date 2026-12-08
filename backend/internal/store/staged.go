@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 var ErrStagedReadMissing = errors.New("store: staged read missing or expired")
@@ -21,7 +21,7 @@ WHERE tx_id = ?
 LIMIT 1`
 
 type StagedTurn struct {
-	Txn eh.TxnSet
+	Txn historypkg.TxnSet
 
 	WpID, BranchID, BaseSnapID string
 }
@@ -50,7 +50,7 @@ func LoadStagedTurn(ctx context.Context, q Querier, txID string, nowMs int64) (S
 	if err != nil {
 		return StagedTurn{}, fmt.Errorf("%w: tx_id %q: %w", ErrStagedReadLoad, txID, err)
 	}
-	set := eh.TxnSet{ID: txID}
+	set := historypkg.TxnSet{ID: txID}
 	for _, p := range reads {
 		set = set.AddReadConflictRange(p)
 	}
@@ -62,11 +62,11 @@ func LoadStagedTurn(ctx context.Context, q Querier, txID string, nowMs int64) (S
 	}, nil
 }
 
-func decodePredicates(raw string) ([]eh.Predicate, error) {
+func decodePredicates(raw string) ([]historypkg.Predicate, error) {
 	if raw == "" {
 		return nil, fmt.Errorf("predicates_json is empty")
 	}
-	var preds []eh.Predicate
+	var preds []historypkg.Predicate
 	if err := json.Unmarshal([]byte(raw), &preds); err != nil {
 		return nil, fmt.Errorf("predicates_json: %w", err)
 	}
@@ -75,14 +75,14 @@ func decodePredicates(raw string) ([]eh.Predicate, error) {
 	}
 	for i, p := range preds {
 		switch p.Kind {
-		case eh.PredContentRead, eh.PredDirListing, eh.PredGlobMatch:
+		case historypkg.PredContentRead, historypkg.PredDirListing, historypkg.PredGlobMatch:
 		default:
 			return nil, fmt.Errorf("predicates[%d]: unknown kind %q", i, p.Kind)
 		}
 		if p.Path == "" {
 			return nil, fmt.Errorf("predicates[%d]: empty os_path", i)
 		}
-		if p.Kind == eh.PredGlobMatch && p.Pattern == "" {
+		if p.Kind == historypkg.PredGlobMatch && p.Pattern == "" {
 			return nil, fmt.Errorf("predicates[%d]: GlobMatch requires pattern", i)
 		}
 	}

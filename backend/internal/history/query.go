@@ -1,4 +1,4 @@
-package eh
+package history
 
 type TxLogRow struct {
 	TxSeq            int64    `json:"tx_seq"`

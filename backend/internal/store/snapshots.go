@@ -6,14 +6,14 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 type SnapshotRow struct {
 	SnapID       string
 	WpID         string
 	ParentSnapID string
-	RootTree     eh.Hash
+	RootTree     historypkg.Hash
 	HlcWallMs    int64
 	HlcCounter   int64
 }

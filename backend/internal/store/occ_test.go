@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 func TestLoadWritesSinceIntegration(t *testing.T) {
@@ -53,23 +53,23 @@ func TestLoadWritesSinceIntegration(t *testing.T) {
 		t.Fatalf("sinceSnap1 writes = %d, want 2", len(sinceSnap1[0].Writes))
 	}
 
-	reader := eh.TxnSet{ID: "staged"}.
-		AddReadConflictRange(eh.Predicate{Kind: eh.PredContentRead, Path: "/a"})
-	if c := eh.ConflictsWith(reader, all); len(c) == 0 {
+	reader := historypkg.TxnSet{ID: "staged"}.
+		AddReadConflictRange(historypkg.Predicate{Kind: historypkg.PredContentRead, Path: "/a"})
+	if c := historypkg.ConflictsWith(reader, all); len(c) == 0 {
 		t.Fatalf("ConflictsWith = 0, writers=%+v", all)
 	}
-	valErr := eh.Validate(reader, all)
+	valErr := historypkg.Validate(reader, all)
 	if valErr == nil {
 		t.Fatal("expected conflict with tx1 modify /a")
 	}
-	var wcf *eh.ErrWriteConflict
+	var wcf *historypkg.ErrWriteConflict
 	if !errors.As(valErr, &wcf) {
 		t.Fatalf("err = %T %v, want ErrWriteConflict", valErr, valErr)
 	}
 
-	clean := eh.TxnSet{ID: "staged"}.
-		AddReadConflictRange(eh.Predicate{Kind: eh.PredContentRead, Path: "/z"})
-	if valErr := eh.Validate(clean, sinceSnap1); valErr != nil {
+	clean := historypkg.TxnSet{ID: "staged"}.
+		AddReadConflictRange(historypkg.Predicate{Kind: historypkg.PredContentRead, Path: "/z"})
+	if valErr := historypkg.Validate(clean, sinceSnap1); valErr != nil {
 		t.Fatalf("no conflict expected: %v", valErr)
 	}
 }

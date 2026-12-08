@@ -1,4 +1,4 @@
-package eh
+package history
 
 import (
 	"bytes"
@@ -16,9 +16,9 @@ const (
 )
 
 var (
-	ErrWireInvalidParams = errors.New("eh: invalid query params")
+	ErrWireInvalidParams = errors.New("history: invalid query params")
 
-	ErrWireInvalidCursor = errors.New("eh: invalid history cursor")
+	ErrWireInvalidCursor = errors.New("history: invalid history cursor")
 )
 
 type WireHlc struct {
@@ -248,7 +248,7 @@ func decodeWireInt64(raw json.RawMessage) (int64, error) {
 func mustWireJSON(v any) json.RawMessage {
 	b, err := json.Marshal(v)
 	if err != nil {
-		panic("eh: wire json marshal: " + err.Error())
+		panic("history: wire json marshal: " + err.Error())
 	}
 	return b
 }

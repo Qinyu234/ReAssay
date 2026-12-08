@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 var ErrCommit = errors.New("store: commit tx_log")
@@ -21,12 +21,12 @@ type TxCommit struct {
 	HlcWallMs                             int64
 	HlcCounter                            int64
 	InvocationIDs                         []string
-	WriteSet                              []eh.WriteOp
-	ReadSet                               []eh.Predicate
+	WriteSet                              []historypkg.WriteOp
+	ReadSet                               []historypkg.Predicate
 
 	RootTreeSHA256 []byte
 
-	CompensationOps []eh.CompensationOp
+	CompensationOps []historypkg.CompensationOp
 
 	IsReversible      int
 	AllowIrreversible bool
@@ -88,7 +88,7 @@ func validateTxCommit(c TxCommit) error {
 		return fmt.Errorf("%w: negative hlc_wall_ms", ErrCommit)
 	}
 	for i, w := range c.WriteSet {
-		if err := eh.ValidateWriteOp(w); err != nil {
+		if err := historypkg.ValidateWriteOp(w); err != nil {
 			return fmt.Errorf("%w: write_set[%d]: %w", ErrCommit, i, err)
 		}
 	}
@@ -194,9 +194,9 @@ func coalesceStrings(in []string) []string {
 	return in
 }
 
-func coalesceComp(in []eh.CompensationOp) []eh.CompensationOp {
+func coalesceComp(in []historypkg.CompensationOp) []historypkg.CompensationOp {
 	if in == nil {
-		return []eh.CompensationOp{}
+		return []historypkg.CompensationOp{}
 	}
 	return in
 }

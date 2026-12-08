@@ -1,4 +1,4 @@
-package eh
+package history
 
 import (
 	"crypto/sha256"
@@ -110,19 +110,19 @@ type Snapshot struct {
 }
 
 var (
-	ErrMissingHistory = errors.New("eh: missing history")
+	ErrMissingHistory = errors.New("history: missing history")
 
-	ErrNotADirectory = errors.New("eh: path component is not a directory")
+	ErrNotADirectory = errors.New("history: path component is not a directory")
 
-	ErrPathNotFound = errors.New("eh: path not found in snapshot")
+	ErrPathNotFound = errors.New("history: path not found in snapshot")
 
-	ErrFileTooLarge = errors.New("eh: file exceeds the reconstruct size cap")
+	ErrFileTooLarge = errors.New("history: file exceeds the reconstruct size cap")
 
-	ErrAmbiguousHlc = errors.New("eh: ambiguous hlc")
+	ErrAmbiguousHlc = errors.New("history: ambiguous hlc")
 
-	ErrCrossesIrreversible = errors.New("eh: rollback crosses an irreversible commit")
+	ErrCrossesIrreversible = errors.New("history: rollback crosses an irreversible commit")
 
-	ErrStaleBranch = errors.New("eh: stale branch head")
+	ErrStaleBranch = errors.New("history: stale branch head")
 )
 
 func FlattenTree(loader TreeLoader, root Hash) (map[string]Hash, error) {
@@ -155,7 +155,7 @@ func walkTree(loader TreeLoader, root Hash, prefix string, out map[string]Hash, 
 			out[path] = e.Hash
 		default:
 
-			panic("eh: unknown entry kind " + e.Kind)
+			panic("history: unknown entry kind " + e.Kind)
 		}
 	}
 	return nil

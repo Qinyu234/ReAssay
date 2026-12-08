@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/reassay/reassay/internal/eh"
+	historypkg "github.com/reassay/reassay/internal/history"
 )
 
 type TxLogFilter struct {
@@ -17,7 +17,7 @@ type TxLogFilter struct {
 
 var ErrTxLogLoad = errors.New("store: load tx_log")
 
-func LoadTxLogRows(ctx context.Context, q Querier, f TxLogFilter) ([]eh.TxLogRow, error) {
+func LoadTxLogRows(ctx context.Context, q Querier, f TxLogFilter) ([]historypkg.TxLogRow, error) {
 	if f.WpID == "" {
 		return nil, fmt.Errorf("%w: wp_id is required", ErrTxLogLoad)
 	}
@@ -46,10 +46,10 @@ ORDER BY hlc_wall_ms ASC, hlc_counter ASC, tx_seq ASC`
 		return nil, fmt.Errorf("%w: query: %w", ErrTxLogLoad, err)
 	}
 	defer rows.Close()
-	var out []eh.TxLogRow
+	var out []historypkg.TxLogRow
 	for rows.Next() {
 		var (
-			r              eh.TxLogRow
+			r              historypkg.TxLogRow
 			isRev          int
 			invocationJSON string
 			writeSetJSON   string
@@ -79,7 +79,7 @@ ORDER BY hlc_wall_ms ASC, hlc_counter ASC, tx_seq ASC`
 		return nil, fmt.Errorf("%w: iterate: %w", ErrTxLogLoad, err)
 	}
 	if out == nil {
-		return []eh.TxLogRow{}, nil
+		return []historypkg.TxLogRow{}, nil
 	}
 	return out, nil
 }

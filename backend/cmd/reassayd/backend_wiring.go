@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 
 	"github.com/reassay/reassay/internal/cas"
-	"github.com/reassay/reassay/internal/eh"
 	"github.com/reassay/reassay/internal/gateway"
+	historypkg "github.com/reassay/reassay/internal/history"
 	"github.com/reassay/reassay/internal/store"
 )
 
@@ -141,7 +141,7 @@ func (b *storeBackend) Query(ctx context.Context, p gateway.QueryParams) (gatewa
 		b.log.Warn("history.query load failed", "wp_id", p.WPID, "err", err)
 		return gateway.QueryResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
-	wire, err := eh.QueryWire(history, gatewayToWireQuery(p))
+	wire, err := historypkg.QueryWire(history, gatewayToWireQuery(p))
 	if err != nil {
 		if code, ok := mapEHQueryErr(err); ok {
 			return gateway.QueryResult{}, gateway.NewError(code, nil)
@@ -152,8 +152,8 @@ func (b *storeBackend) Query(ctx context.Context, p gateway.QueryParams) (gatewa
 	return wireToGatewayQuery(wire), nil
 }
 
-func gatewayToWireQuery(p gateway.QueryParams) eh.WireQueryParams {
-	out := eh.WireQueryParams{
+func gatewayToWireQuery(p gateway.QueryParams) historypkg.WireQueryParams {
+	out := historypkg.WireQueryParams{
 		WPID:     p.WPID,
 		BranchID: p.BranchID,
 		Scope:    p.Scope,
@@ -161,22 +161,22 @@ func gatewayToWireQuery(p gateway.QueryParams) eh.WireQueryParams {
 		Limit:    p.Limit,
 	}
 	if p.TimeRange != nil {
-		out.TimeRange = &eh.WireTimeRange{}
+		out.TimeRange = &historypkg.WireTimeRange{}
 		if p.TimeRange.FromHlc != nil {
-			out.TimeRange.FromHlc = &eh.WireHlc{
+			out.TimeRange.FromHlc = &historypkg.WireHlc{
 				WallMs:  p.TimeRange.FromHlc.WallMs,
 				Counter: p.TimeRange.FromHlc.Counter,
 			}
 		}
 		if p.TimeRange.ToHlc != nil {
-			out.TimeRange.ToHlc = &eh.WireHlc{
+			out.TimeRange.ToHlc = &historypkg.WireHlc{
 				WallMs:  p.TimeRange.ToHlc.WallMs,
 				Counter: p.TimeRange.ToHlc.Counter,
 			}
 		}
 	}
 	if p.Filter != nil {
-		out.Filter = &eh.WireHistoryFilter{
+		out.Filter = &historypkg.WireHistoryFilter{
 			IsReversible:    p.Filter.IsReversible,
 			WriterPrincipal: p.Filter.WriterPrincipal,
 		}
@@ -184,7 +184,7 @@ func gatewayToWireQuery(p gateway.QueryParams) eh.WireQueryParams {
 	return out
 }
 
-func wireToGatewayQuery(w eh.WireQueryResult) gateway.QueryResult {
+func wireToGatewayQuery(w historypkg.WireQueryResult) gateway.QueryResult {
 	items := make([]gateway.TxLogRow, 0, len(w.Items))
 	for _, r := range w.Items {
 		ids := r.InvocationIDs
@@ -213,13 +213,13 @@ func wireToGatewayQuery(w eh.WireQueryResult) gateway.QueryResult {
 
 func mapEHQueryErr(err error) (string, bool) {
 	switch {
-	case errors.Is(err, eh.ErrWireInvalidCursor):
+	case errors.Is(err, historypkg.ErrWireInvalidCursor):
 		return gateway.ErrInvalidCursor, true
-	case errors.Is(err, eh.ErrBadCursor):
+	case errors.Is(err, historypkg.ErrBadCursor):
 		return gateway.ErrInvalidCursor, true
-	case errors.Is(err, eh.ErrPageSize):
+	case errors.Is(err, historypkg.ErrPageSize):
 		return gateway.ErrPageLimitExceeded, true
-	case errors.Is(err, eh.ErrBadTimeRange):
+	case errors.Is(err, historypkg.ErrBadTimeRange):
 		return gateway.ErrInvalidParams, true
 	default:
 		return "", false
