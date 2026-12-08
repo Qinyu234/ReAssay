@@ -261,6 +261,36 @@ func (b *recordingBackend) GetGrants(ctx context.Context, p GetGrantsParams) (Gr
 	return GrantsResult{Grants: []Grant{}}, b.err
 }
 
+func (b *recordingBackend) AppendSession(ctx context.Context, p SessionAppendParams) (SessionAppendResult, error) {
+	b.record("session.append", p)
+	return SessionAppendResult{SessionSeq: 1}, b.err
+}
+
+func (b *recordingBackend) ReadSession(ctx context.Context, p SessionReadParams) (SessionReadResult, error) {
+	b.record("session.read", p)
+	return SessionReadResult{Items: []SessionEntry{}}, b.err
+}
+
+func (b *recordingBackend) GrepSession(ctx context.Context, p SessionGrepParams) (SessionGrepResult, error) {
+	b.record("session.grep", p)
+	return SessionGrepResult{Items: []SessionEntry{}}, b.err
+}
+
+func (b *recordingBackend) GlobSession(ctx context.Context, p SessionGlobParams) (SessionGlobResult, error) {
+	b.record("session.glob", p)
+	return SessionGlobResult{Items: []SessionEntry{}}, b.err
+}
+
+func (b *recordingBackend) ArchiveSession(ctx context.Context, p SessionArchiveParams) (SessionArchiveResult, error) {
+	b.record("session.archive", p)
+	return SessionArchiveResult{SessionSeq: 1}, b.err
+}
+
+func (b *recordingBackend) CreateContext(ctx context.Context, p ContextCreateParams) (ContextCreateResult, error) {
+	b.record("context.create", p)
+	return ContextCreateResult{ContextID: "ctx_1"}, b.err
+}
+
 func (b *recordingBackend) Read(ctx context.Context, p ReadParams) (ReadResult, error) {
 	b.record("context.read", p)
 	return ReadResult{Items: []ContextEvent{}, BoundarySeq: 0}, b.err
@@ -279,6 +309,11 @@ func (b *recordingBackend) Append(ctx context.Context, p AppendParams) (AppendRe
 func (b *recordingBackend) Send(ctx context.Context, p SendParams) (SendResult, error) {
 	b.record("context.send", p)
 	return SendResult{ReservationID: "r1", Status: "IN_FLIGHT"}, b.err
+}
+
+func (b *recordingBackend) ArchiveContext(ctx context.Context, p ContextArchiveParams) (ContextArchiveResult, error) {
+	b.record("context.archive", p)
+	return ContextArchiveResult{Seq: 1}, b.err
 }
 
 func (b *recordingBackend) ListTickets(ctx context.Context, p ListTicketsParams) (ListTicketsResult, error) {

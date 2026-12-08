@@ -75,25 +75,63 @@ func diffNames(a, b Document) []string {
 	return out
 }
 
+func TestC1MethodsMatchContract(t *testing.T) {
+	doc, err := Generate(mustContract(t))
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	generated := make(map[string]Tool, len(doc.Tools))
+	for _, tool := range doc.Tools {
+		generated[tool.Name] = tool
+	}
+	for _, name := range []string{
+		"session.create", "session.append", "session.read", "session.grep", "session.glob", "session.archive",
+		"context.create", "context.read", "context.grep", "context.archive",
+	} {
+		want, ok := generated[name]
+		if !ok {
+			t.Fatalf("contract did not generate %s", name)
+		}
+		got, ok := Lookup(name)
+		if !ok {
+			t.Fatalf("embedded golden missing %s", name)
+		}
+		wantRaw, err := Marshal(Document{Tools: []Tool{want}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotRaw, err := Marshal(Document{Tools: []Tool{got}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(wantRaw) != string(gotRaw) {
+			t.Fatalf("%s drift\nwant=%s\ngot=%s", name, wantRaw, gotRaw)
+		}
+	}
+}
+
 func TestMethodSetIsTheContract(t *testing.T) {
 	want := []string{
-		"workspace.list_roots", "tree.list", "fs_cat", "fs_sed_r", "fs.grep",
+		"workspace.list_roots",
 
-		"branch.list", "branch.head", "snapshot.get",
-		"eh.query", "eh.diff", "eh.reconstruct", "eh.replay", "eh.fork", "eh.rollback_to",
+		"eh.query", "eh.diff", "eh.reconstruct", "eh.fork", "eh.rollback_to",
+		"branch.list",
 
-		"session.create", "session.list", "session.get", "session.resume", "session.compact",
-		"context.read", "context.grep", "context.append", "context.send",
+		"session.create", "session.list", "session.get",
+		"session.append", "session.read", "session.grep", "session.glob", "session.archive",
+		"context.create", "context.read", "context.grep", "context.append", "context.send", "context.archive",
 
 		"approval.list", "approval.decide", "session.grant.get",
 
-		"trace.query",
+		"fs_cat", "fs_sed_r",
 
 		"meta.workspaces.list", "meta.workspaces.create",
 		"meta.roots.add", "meta.roots.remove",
-		"meta.presets.list", "meta.presets.create",
+		"meta.presets.list", "meta.presets.upsert",
 		"meta.endpoints.list", "meta.endpoints.upsert",
 		"meta.app_connectors.list", "meta.app_connectors.upsert",
+
+		"branch.head", "snapshot.get", "tree.list", "trace.query", "fs.grep",
 	}
 	got := Names()
 	if len(got) != len(want) {
@@ -173,7 +211,7 @@ func TestSchemasAreClosedObjects(t *testing.T) {
 
 func TestPaginationParamsAreDerivable(t *testing.T) {
 	paginated := []string{
-		"eh.query", "session.list", "context.read",
+		"eh.query", "session.list", "session.read", "session.grep", "session.glob", "context.read", "context.grep",
 		"approval.list",
 	}
 	for _, name := range paginated {

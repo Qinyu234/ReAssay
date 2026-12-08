@@ -109,6 +109,51 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.backend.CompactSession(ctx, p)
+	case "session.append":
+		var p SessionAppendParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.AppendSession(ctx, p)
+	case "session.read":
+		var p SessionReadParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		if _, err := ParsePage(p.Limit, p.Cursor); err != nil {
+			return nil, err
+		}
+		return s.backend.ReadSession(ctx, p)
+	case "session.grep":
+		var p SessionGrepParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		if _, err := ParsePage(p.Limit, p.Cursor); err != nil {
+			return nil, err
+		}
+		return s.backend.GrepSession(ctx, p)
+	case "session.glob":
+		var p SessionGlobParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		if _, err := ParsePage(p.Limit, p.Cursor); err != nil {
+			return nil, err
+		}
+		return s.backend.GlobSession(ctx, p)
+	case "session.archive":
+		var p SessionArchiveParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.ArchiveSession(ctx, p)
+	case "context.create":
+		var p ContextCreateParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.CreateContext(ctx, p)
 	case "context.read":
 		var p ReadParams
 		if err := paramsFor(params, &p); err != nil {
@@ -121,6 +166,9 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 	case "context.grep":
 		var p GrepParams
 		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		if _, err := ParsePage(p.Limit, p.Cursor); err != nil {
 			return nil, err
 		}
 		return s.backend.Grep(ctx, p)
@@ -136,6 +184,12 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.backend.Send(ctx, p)
+	case "context.archive":
+		var p ContextArchiveParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.ArchiveContext(ctx, p)
 
 	case "approval.list":
 		var p ListTicketsParams
@@ -174,7 +228,7 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 
 	case "meta.workspaces.list", "meta.presets.list", "meta.endpoints.list", "meta.app_connectors.list":
 		return s.backend.MetaList(ctx, MetaListParams{Entity: entityOf(method)})
-	case "meta.workspaces.create", "meta.presets.create", "meta.endpoints.upsert", "meta.app_connectors.upsert":
+	case "meta.workspaces.create", "meta.presets.upsert", "meta.endpoints.upsert", "meta.app_connectors.upsert":
 		var p MetaUpsertParams
 		if err := decodeMetaBody(params, &p.Body); err != nil {
 			return nil, err

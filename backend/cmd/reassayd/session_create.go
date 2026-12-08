@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/reassay/reassay/internal/gateway"
+	"github.com/reassay/reassay/internal/store"
 )
 
 func (b *storeBackend) createSession(ctx context.Context, p gateway.SessionCreateParams) (gateway.SessionCreateResult, error) {
@@ -49,12 +51,25 @@ func (b *storeBackend) createSession(ctx context.Context, p gateway.SessionCreat
 	if err != nil {
 		return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
-	contextSuffix, err := randomID()
-	if err != nil {
-		return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
-	}
 	sessionID := "sess_" + sessionSuffix
-	contextID := "ctx_" + contextSuffix
+
+	contextID := p.ContextID
+	createFreshContext := contextID == ""
+	if createFreshContext {
+		contextSuffix, err := randomID()
+		if err != nil {
+			return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
+		}
+		contextID = "ctx_" + contextSuffix
+	} else {
+		if err := b.sql.QueryRow(ctx, `SELECT 1 FROM context_streams WHERE context_id = ?`, contextID).Scan(&one); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrContextNotFound, map[string]any{"context_id": contextID})
+			}
+			return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
+		}
+	}
+
 	modelJSON := p.ModelSpec
 	taskJSON := p.TaskContractJSON
 	if len(taskJSON) == 0 {
@@ -66,13 +81,27 @@ func (b *storeBackend) createSession(ctx context.Context, p gateway.SessionCreat
 		return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.Exec(ctx, `INSERT INTO context_streams (context_id, preset_id, archived, tainted_private, current_seq, lease_epoch) VALUES (?, ?, 0, ?, 0, 0)`, contextID, p.PresetID, isPrivate)
-	if err != nil {
-		return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
+
+	if createFreshContext {
+		if err := store.CreateContextStream(ctx, tx, contextID, p.PresetID, isPrivate); err != nil {
+			return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
+		}
 	}
+
 	_, err = tx.Exec(ctx, `INSERT INTO sessions (session_id, parent_session_id, wp_id, active_context_id, branch_id, grant_id, tainted_private, wait_state, model_spec_json, task_contract_json) VALUES (?, NULL, ?, ?, ?, ?, ?, 'Ready', ?, ?)`, sessionID, p.WPID, contextID, p.BranchID, p.GrantID, isPrivate, string(modelJSON), string(taskJSON))
 	if err != nil {
 		return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
+	}
+
+	_, err = store.AppendSessionEntryTx(ctx, tx, store.SessionEntryInput{
+		SessionID:   sessionID,
+		ContextID:   contextID,
+		Kind:        store.SessionEntryKindActive,
+		CreatedAtMs: time.Now().UnixMilli(),
+		Provenance:  "{}",
+	})
+	if err != nil {
+		return gateway.SessionCreateResult{}, sessionEntryError(err)
 	}
 	if err := tx.Commit(); err != nil {
 		return gateway.SessionCreateResult{}, gateway.NewError(gateway.ErrInternal, nil)
@@ -86,4 +115,20 @@ func randomID() (string, error) {
 		return "", fmt.Errorf("random id: %w", err)
 	}
 	return strings.ToLower(hex.EncodeToString(data[:])), nil
+}
+
+func sessionEntryError(err error) *gateway.Error {
+	switch {
+	case errors.Is(err, store.ErrSessionNotFound):
+		return gateway.NewError(gateway.ErrUnknownSession, nil)
+	case errors.Is(err, store.ErrSessionArchived):
+		return gateway.NewError(gateway.ErrSessionArchived, nil)
+	case errors.Is(err, store.ErrContextNotFound):
+		return gateway.NewError(gateway.ErrContextNotFound, nil)
+	case errors.Is(err, store.ErrSessionEntryInvalid):
+		return gateway.NewError(gateway.ErrInvalidParams, nil)
+	case errors.Is(err, store.ErrSessionEntryConflict):
+		return gateway.NewError(gateway.ErrSeqBlocked, nil)
+	}
+	return gateway.NewError(gateway.ErrInternal, nil)
 }

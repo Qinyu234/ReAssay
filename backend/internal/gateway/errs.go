@@ -55,6 +55,8 @@ const (
 	ErrUnknownWorkspace           = "ErrUnknownWorkspace"
 	ErrUnknownSnapshot            = "ErrUnknownSnapshot"
 	ErrUnknownSession             = "ErrUnknownSession"
+	ErrSessionArchived            = "ErrSessionArchived"
+	ErrContextNotFound            = "ErrContextNotFound"
 	ErrStaleBaseSnap              = "ErrStaleBaseSnap"
 	ErrArchivedContext            = "ErrArchivedContext"
 	ErrUnauthorizedScope          = "ErrUnauthorizedScope"
@@ -92,6 +94,8 @@ var gatewayCodes = map[string]bool{
 	ErrUnknownWorkspace:           true,
 	ErrUnknownSnapshot:            true,
 	ErrUnknownSession:             true,
+	ErrSessionArchived:            true,
+	ErrContextNotFound:            true,
 	ErrStaleBaseSnap:              true,
 	ErrArchivedContext:            true,
 	ErrUnauthorizedScope:          true,

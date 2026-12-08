@@ -54,13 +54,20 @@ type SessionAPI interface {
 	ResumeSession(ctx context.Context, p SessionResumeParams) (SessionResumeResult, error)
 	CompactSession(ctx context.Context, p SessionCompactParams) (SessionCompactResult, error)
 	GetGrants(ctx context.Context, p GetGrantsParams) (GrantsResult, error)
+	AppendSession(ctx context.Context, p SessionAppendParams) (SessionAppendResult, error)
+	ReadSession(ctx context.Context, p SessionReadParams) (SessionReadResult, error)
+	GrepSession(ctx context.Context, p SessionGrepParams) (SessionGrepResult, error)
+	GlobSession(ctx context.Context, p SessionGlobParams) (SessionGlobResult, error)
+	ArchiveSession(ctx context.Context, p SessionArchiveParams) (SessionArchiveResult, error)
 }
 
 type ContextAPI interface {
+	CreateContext(ctx context.Context, p ContextCreateParams) (ContextCreateResult, error)
 	Read(ctx context.Context, p ReadParams) (ReadResult, error)
 	Grep(ctx context.Context, p GrepParams) (GrepResult, error)
 	Append(ctx context.Context, p AppendParams) (AppendResult, error)
 	Send(ctx context.Context, p SendParams) (SendResult, error)
+	ArchiveContext(ctx context.Context, p ContextArchiveParams) (ContextArchiveResult, error)
 }
 
 type ApprovalAPI interface {

@@ -69,6 +69,30 @@ func (NullBackend) GetGrants(ctx context.Context, p GetGrantsParams) (GrantsResu
 	return GrantsResult{}, errorf(ErrUnknownSession, "session_id", p.SessionID)
 }
 
+func (NullBackend) AppendSession(ctx context.Context, p SessionAppendParams) (SessionAppendResult, error) {
+	return SessionAppendResult{}, errorf(ErrUnknownSession, "session_id", p.SessionID)
+}
+
+func (NullBackend) ReadSession(ctx context.Context, p SessionReadParams) (SessionReadResult, error) {
+	return SessionReadResult{Items: []SessionEntry{}}, errorf(ErrUnknownSession, "session_id", p.SessionID)
+}
+
+func (NullBackend) GrepSession(ctx context.Context, p SessionGrepParams) (SessionGrepResult, error) {
+	return SessionGrepResult{Items: []SessionEntry{}}, errorf(ErrUnknownSession, "session_id", p.SessionID)
+}
+
+func (NullBackend) GlobSession(ctx context.Context, p SessionGlobParams) (SessionGlobResult, error) {
+	return SessionGlobResult{Items: []SessionEntry{}}, errorf(ErrUnknownSession, "session_id", p.SessionID)
+}
+
+func (NullBackend) ArchiveSession(ctx context.Context, p SessionArchiveParams) (SessionArchiveResult, error) {
+	return SessionArchiveResult{}, errorf(ErrUnknownSession, "session_id", p.SessionID)
+}
+
+func (NullBackend) CreateContext(ctx context.Context, p ContextCreateParams) (ContextCreateResult, error) {
+	return ContextCreateResult{}, newError(ErrUnknownWorkspace)
+}
+
 func (NullBackend) Read(ctx context.Context, p ReadParams) (ReadResult, error) {
 	return ReadResult{}, errorf(ErrArchivedContext, "context_id", p.ContextID)
 }
@@ -83,6 +107,10 @@ func (NullBackend) Append(ctx context.Context, p AppendParams) (AppendResult, er
 
 func (NullBackend) Send(ctx context.Context, p SendParams) (SendResult, error) {
 	return SendResult{}, errorf(ErrArchivedContext, "context_id", p.ContextID)
+}
+
+func (NullBackend) ArchiveContext(ctx context.Context, p ContextArchiveParams) (ContextArchiveResult, error) {
+	return ContextArchiveResult{}, errorf(ErrContextNotFound, "context_id", p.ContextID)
 }
 
 func (NullBackend) ListTickets(ctx context.Context, p ListTicketsParams) (ListTicketsResult, error) {

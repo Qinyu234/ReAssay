@@ -175,7 +175,7 @@ func TestApplyIssuesOneImmediateTransaction(t *testing.T) {
 	if eng.inTx {
 		t.Error("transaction still open after Apply")
 	}
-	if got, want := len(eng.execCalls), 59; got != want {
+	if got, want := len(eng.execCalls), 62; got != want {
 		t.Fatalf("exec calls = %d, want %d", got, want)
 	}
 

@@ -37,11 +37,6 @@ var dispatchCases = []dispatchCase{
 		wantResultMembers: []string{"snap_id"}, wantParamsMembers: []string{"snap_id"},
 	},
 	{
-		method: "eh.replay", params: `{"scope":{"kind":"workspace","ref":"w1"},"t_a":{"snap_id":"s1"},"t_b":{"snap_id":"s2"},"mode":"state_scrub"}`,
-		wantBackend: "eh.replay", wantResultMembers: []string{"mode"},
-		wantParamsMembers: []string{"scope", "t_a", "t_b", "mode"},
-	},
-	{
 		method: "eh.fork", params: `{"snap_id":"s1","target_mount_path":"p/fs_1","principal_token":"tok"}`,
 		wantBackend: "eh.fork", wantResultMembers: []string{"branch_id"},
 		wantParamsMembers: []string{"snap_id", "target_mount_path", "principal_token"},
@@ -56,8 +51,28 @@ var dispatchCases = []dispatchCase{
 		wantResultMembers: []string{"branches"}, wantParamsMembers: []string{"wp_id"},
 	},
 	{
-		method: "session.create", params: `{"wp_id":"w1","branch_id":"b1","preset_id":"p1","grant_id":"g1","model_spec":{"provider":"ollama","endpoint_id":"e1","model_id":"qwen3.5:4b"}}`, wantBackend: "session.create",
-		wantResultMembers: []string{"session_id", "active_context_id"},
+		method: "session.create", params: `{"wp_id":"w1","branch_id":"b1","preset_id":"p1","grant_id":"g1","model_spec":{"provider":"ollama","endpoint_id":"e1","model_id":"qwen3.5:4b"},"context_id":"ctx-1"}`, wantBackend: "session.create",
+		wantResultMembers: []string{"session_id", "active_context_id"}, wantParamsMembers: []string{"context_id"},
+	},
+	{
+		method: "session.append", params: `{"session_id":"s1","kind":"referenced","context_id":"c1","from_seq":1,"to_seq":2,"label":"name","provenance_json":{"source":"test"}}`, wantBackend: "session.append",
+		wantResultMembers: []string{"session_seq"}, wantParamsMembers: []string{"session_id", "kind", "context_id", "from_seq", "to_seq", "label", "provenance_json"},
+	},
+	{
+		method: "session.read", params: `{"session_id":"s1","from":1,"cursor":null,"limit":5}`, wantBackend: "session.read",
+		wantResultMembers: []string{"items", "has_more"}, wantParamsMembers: []string{"session_id", "from", "limit"},
+	},
+	{
+		method: "session.grep", params: `{"session_id":"s1","pattern":"a+","limit":5}`, wantBackend: "session.grep",
+		wantResultMembers: []string{"items", "has_more"}, wantParamsMembers: []string{"session_id", "pattern", "limit"},
+	},
+	{
+		method: "session.glob", params: `{"session_id":"s1","pattern":"a+","limit":5}`, wantBackend: "session.glob",
+		wantResultMembers: []string{"items", "has_more"}, wantParamsMembers: []string{"session_id", "pattern", "limit"},
+	},
+	{
+		method: "session.archive", params: `{"session_id":"s1"}`, wantBackend: "session.archive",
+		wantResultMembers: []string{"session_seq"}, wantParamsMembers: []string{"session_id"},
 	},
 	{
 		method: "session.list", params: `{"wp_id":"w1","limit":5}`, wantBackend: "session.list",
@@ -68,20 +83,16 @@ var dispatchCases = []dispatchCase{
 		wantResultMembers: []string{"session_id"},
 	},
 	{
-		method: "session.resume", params: `{"session_id":"s1"}`, wantBackend: "session.resume",
-		wantResultMembers: []string{"session_id", "wait_state"},
-	},
-	{
-		method: "session.compact", params: `{"session_id":"s1","idempotency_key":"k1"}`, wantBackend: "session.compact",
-		wantResultMembers: []string{"old_context_id", "new_context_id", "handoff_seq", "hlc"},
+		method: "context.create", params: `{"preset_id":"p1"}`, wantBackend: "context.create",
+		wantResultMembers: []string{"context_id"}, wantParamsMembers: []string{"preset_id"},
 	},
 	{
 		method: "context.read", params: `{"context_id":"c1","limit":5}`, wantBackend: "context.read",
 		wantResultMembers: []string{"items", "has_more", "boundary_seq"},
 	},
 	{
-		method: "context.grep", params: `{"context_id":"c1","pattern":"a+"}`, wantBackend: "context.grep",
-		wantResultMembers: []string{"matches"}, wantParamsMembers: []string{"context_id", "pattern"},
+		method: "context.grep", params: `{"context_id":"c1","pattern":"a+","limit":5,"cursor":null}`, wantBackend: "context.grep",
+		wantResultMembers: []string{"matches", "has_more"}, wantParamsMembers: []string{"context_id", "pattern", "limit"},
 	},
 	{
 		method: "context.append", params: `{"context_id":"c1","role":"user","text":"hi","principal_token":"tok"}`,
@@ -92,6 +103,10 @@ var dispatchCases = []dispatchCase{
 		method: "context.send", params: `{"context_id":"c1","idempotency_key":"k1","principal_token":"tok"}`,
 		wantBackend: "context.send", wantResultMembers: []string{"reservation_id", "status"},
 		wantParamsMembers: []string{"context_id", "idempotency_key", "principal_token"},
+	},
+	{
+		method: "context.archive", params: `{"context_id":"c1"}`, wantBackend: "context.archive",
+		wantResultMembers: []string{"seq"}, wantParamsMembers: []string{"context_id"},
 	},
 	{
 		method: "approval.list", params: `{"limit":5}`, wantBackend: "approval.list",
@@ -118,7 +133,7 @@ var dispatchCases = []dispatchCase{
 	{method: "meta.roots.add", params: `{"wp_id":"w1","mount_path":"p"}`, wantBackend: "meta.roots.add"},
 	{method: "meta.roots.remove", params: `{"wp_id":"w1","mount_path":"p"}`, wantBackend: "meta.roots.remove"},
 	{method: "meta.presets.list", params: `{}`, wantBackend: "meta.list"},
-	{method: "meta.presets.create", params: `{"name":"n","system_prompt":"x"}`, wantBackend: "meta.upsert"},
+	{method: "meta.presets.upsert", params: `{"name":"n","system_prompt":"x"}`, wantBackend: "meta.upsert"},
 	{method: "meta.endpoints.list", params: `{}`, wantBackend: "meta.list"},
 	{method: "meta.endpoints.upsert", params: `{"endpoint_id":"e"}`, wantBackend: "meta.upsert"},
 	{method: "meta.app_connectors.list", params: `{}`, wantBackend: "meta.list"},
@@ -236,7 +251,11 @@ func TestDispatchEnforcesPageCap(t *testing.T) {
 	}{
 		{"eh.query", `{"wp_id":"w1","limit":201}`},
 		{"session.list", `{"limit":201}`},
+		{"session.read", `{"session_id":"s1","limit":201}`},
+		{"session.grep", `{"session_id":"s1","pattern":"a+","limit":201}`},
+		{"session.glob", `{"session_id":"s1","pattern":"a+","limit":201}`},
 		{"context.read", `{"context_id":"c1","limit":201}`},
+		{"context.grep", `{"context_id":"c1","pattern":"a+","limit":201}`},
 		{"approval.list", `{"limit":201}`},
 	}
 	for _, tc := range paginated {

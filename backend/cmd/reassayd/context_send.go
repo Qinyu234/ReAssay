@@ -39,7 +39,7 @@ func (b *storeBackend) sendOllama(ctx context.Context, p gateway.SendParams) (ga
 	meta, err := store.GetContextStream(ctx, b.sql, p.ContextID)
 	if err != nil {
 		if errors.Is(err, store.ErrContextNotFound) {
-			return gateway.SendResult{}, gateway.NewError(gateway.ErrArchivedContext, map[string]any{"context_id": p.ContextID})
+			return gateway.SendResult{}, gateway.NewError(gateway.ErrContextNotFound, map[string]any{"context_id": p.ContextID})
 		}
 		return gateway.SendResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}

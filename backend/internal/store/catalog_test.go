@@ -22,10 +22,10 @@ func docCatalog(t *testing.T) Catalog {
 func TestParseCatalogCountsMatchTheDocumentedPhysicalSchema(t *testing.T) {
 	cat := docCatalog(t)
 
-	if got, want := len(cat.Tables), 26; got != want {
+	if got, want := len(cat.Tables), 27; got != want {
 		t.Errorf("tables = %d, want %d (%v)", got, want, cat.Tables)
 	}
-	if got, want := len(cat.Triggers), 19; got != want {
+	if got, want := len(cat.Triggers), 21; got != want {
 		t.Errorf("triggers = %d, want %d (%v)", got, want, cat.Triggers)
 	}
 	if got, want := len(cat.Indexes), 10; got != want {
@@ -40,7 +40,7 @@ func TestParseCatalogExactNameSets(t *testing.T) {
 		"ast_programs", "branches", "context_events", "context_send_reservations",
 		"context_streams", "derived_views", "domain_compensations", "exec_tickets",
 		"file_blobs", "file_trees", "meta_app_connectors", "meta_endpoints",
-		"meta_presets", "meta_workspace_roots", "meta_workspaces", "session_grants",
+		"meta_presets", "meta_workspace_roots", "meta_workspaces", "session_entries", "session_grants",
 		"sessions", "snapshots", "source_invocations", "staged_reads",
 		"trace_span_ends", "trace_span_events", "trace_span_starts", "turn_tokens",
 		"tx_log", "workspace_copy_mounts",
@@ -53,9 +53,9 @@ func TestParseCatalogExactNameSets(t *testing.T) {
 		"trg_ctx_archived_no_event", "trg_ctx_archived_no_send",
 		"trg_ctx_archived_no_upd", "trg_ctx_monotonic_taint",
 		"trg_no_del_ctx_events", "trg_no_del_grants", "trg_no_del_presets",
-		"trg_no_del_trace_ends", "trg_no_del_trace_events", "trg_no_del_trace_starts",
+		"trg_no_del_session_entries", "trg_no_del_trace_ends", "trg_no_del_trace_events", "trg_no_del_trace_starts",
 		"trg_no_del_tx_log", "trg_no_upd_ctx_events", "trg_no_upd_grants",
-		"trg_no_upd_presets", "trg_no_upd_trace_ends", "trg_no_upd_trace_events",
+		"trg_no_upd_presets", "trg_no_upd_session_entries", "trg_no_upd_trace_ends", "trg_no_upd_trace_events",
 		"trg_no_upd_trace_starts", "trg_no_upd_tx_log",
 		"trg_session_monotonic_taint",
 	}

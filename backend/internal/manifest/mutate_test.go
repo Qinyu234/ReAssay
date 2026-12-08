@@ -12,8 +12,8 @@ func TestGoldenTestHasTeeth(t *testing.T) {
 		t.Fatalf("baseline must generate: %v", err)
 	}
 	baseMethods := methodSet(baseline)
-	if len(baseMethods) != 37 {
-		t.Fatalf("baseline method count = %d, want 37", len(baseMethods))
+	if len(baseMethods) != 41 {
+		t.Fatalf("baseline method count = %d, want 41", len(baseMethods))
 	}
 
 	cases := []struct {
@@ -39,15 +39,17 @@ func TestGoldenTestHasTeeth(t *testing.T) {
 		{
 			name: "parameter renamed (schema drift, same method set)",
 			mutate: func(s string) string {
-				return strings.Replace(s, "fs_cat({ wp_id: string; path: string; base_snap_id: string })",
-					"fs_cat({ wp_id: string; file_path: string; base_snap_id: string })", 1)
+				return strings.Replace(s, "fs_cat({ path: string; base_snap_id: string })",
+					"fs_cat({ file_path: string; base_snap_id: string })", 1)
 			},
 			gone: "",
 		},
 		{
 			name: "principal_token dropped (plane downgrade to human)",
 			mutate: func(s string) string {
-				return strings.Replace(s, `principal_token?: string`, ``, -1)
+				return strings.Replace(s,
+					`context.append({ context_id: string; role: "user"; text: string; principal_token: string })`,
+					`context.append({ context_id: string; role: "user"; text: string })`, 1)
 			},
 			gone: "",
 		},
@@ -55,8 +57,8 @@ func TestGoldenTestHasTeeth(t *testing.T) {
 			name: "duplicate method declaration is a hard error",
 			mutate: func(s string) string {
 				return strings.Replace(s,
-					"fs_cat({ wp_id: string; path: string; base_snap_id: string }) ->",
-					"fs_cat({ wp_id: string; path: string; base_snap_id: string }) -> { content_base64: string; truncated: boolean }\nfs_cat({ wp_id: string; path: string; base_snap_id: string }) ->", 1)
+					"fs_cat({ path: string; base_snap_id: string }) ->",
+					"fs_cat({ path: string; base_snap_id: string }) -> { content_base64: string; truncated: boolean }\nfs_cat({ path: string; base_snap_id: string }) ->", 1)
 			},
 			wantErr: true,
 		},
@@ -139,8 +141,8 @@ func TestPlaneDerivationIsNotAccidental(t *testing.T) {
 	original := string(mustContract(t))
 
 	withToken, err := Generate([]byte(strings.Replace(original,
-		"fs_cat({ wp_id: string; path: string; base_snap_id: string })",
-		"fs_cat({ wp_id: string; path: string; base_snap_id: string; principal_token: string })", 1)))
+		"fs_cat({ path: string; base_snap_id: string })",
+		"fs_cat({ path: string; base_snap_id: string; principal_token: string })", 1)))
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -148,7 +150,9 @@ func TestPlaneDerivationIsNotAccidental(t *testing.T) {
 		t.Fatalf("fs_cat with principal_token: plane = %q, want %q", got, PlaneAgent)
 	}
 
-	withoutToken, err := Generate([]byte(strings.Replace(original, `principal_token?: string`, ``, -1)))
+	withoutToken, err := Generate([]byte(strings.Replace(original,
+		"context.send({ context_id: string; idempotency_key: string; principal_token: string })",
+		"context.send({ context_id: string; idempotency_key: string })", 1)))
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}

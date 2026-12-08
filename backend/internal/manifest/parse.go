@@ -131,7 +131,7 @@ func splitStatements(code string) []statement {
 		case inCmt:
 			if c == '\n' {
 				inCmt = false
-				if depth == 0 {
+				if depth == 0 && !strings.HasSuffix(strings.TrimSpace(stripComments(code[start:i])), "->") {
 					appendStatement(&out, code[start:i])
 					start = i + 1
 				}
@@ -154,8 +154,10 @@ func splitStatements(code string) []statement {
 				depth--
 			}
 		case c == '\n' && depth == 0:
-			appendStatement(&out, code[start:i])
-			start = i + 1
+			if !strings.HasSuffix(strings.TrimSpace(stripComments(code[start:i])), "->") {
+				appendStatement(&out, code[start:i])
+				start = i + 1
+			}
 		}
 	}
 	appendStatement(&out, code[start:])

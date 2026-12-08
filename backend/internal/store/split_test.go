@@ -12,7 +12,7 @@ func TestSplitStatementsHandlesTriggerBodies(t *testing.T) {
 		t.Fatalf("Script: %v", err)
 	}
 
-	wantPerBlock := []int{4, 5, 11, 4, 5, 3, 27}
+	wantPerBlock := []int{4, 5, 11, 4, 6, 3, 29}
 	total := 0
 	for i, b := range blocks {
 		stmts, err := SplitStatements(b.SQL)
@@ -33,7 +33,7 @@ func TestSplitStatementsHandlesTriggerBodies(t *testing.T) {
 			}
 		}
 	}
-	if want := 59; total != want {
+	if want := 62; total != want {
 		t.Fatalf("total statements = %d, want %d", total, want)
 	}
 }

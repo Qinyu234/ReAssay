@@ -201,6 +201,7 @@ type SessionCreateParams struct {
 	ModelSpec        json.RawMessage `json:"model_spec"`
 	ParentSessionID  string          `json:"parent_session_id,omitempty"`
 	TaskContractJSON json.RawMessage `json:"task_contract_json,omitempty"`
+	ContextID        string          `json:"context_id,omitempty"`
 }
 
 type SessionCreateResult struct {
@@ -270,6 +271,79 @@ type SessionResult struct {
 	ModelSpec       json.RawMessage `json:"model_spec"`
 }
 
+type SessionEntry struct {
+	SessionID   string          `json:"session_id"`
+	SessionSeq  int64           `json:"session_seq"`
+	ContextID   string          `json:"context_id,omitempty"`
+	FromSeq     *int64          `json:"from_seq,omitempty"`
+	ToSeq       *int64          `json:"to_seq,omitempty"`
+	Kind        string          `json:"kind"`
+	Label       *string         `json:"label,omitempty"`
+	CreatedAtMs int64           `json:"created_at_ms"`
+	Provenance  json.RawMessage `json:"provenance_json"`
+}
+
+type SessionAppendParams struct {
+	SessionID   string          `json:"session_id"`
+	ContextID   string          `json:"context_id,omitempty"`
+	FromSeq     *int64          `json:"from_seq,omitempty"`
+	ToSeq       *int64          `json:"to_seq,omitempty"`
+	Kind        string          `json:"kind"`
+	Label       *string         `json:"label,omitempty"`
+	Provenance  json.RawMessage `json:"provenance_json,omitempty"`
+}
+
+type SessionAppendResult struct {
+	SessionSeq int64 `json:"session_seq"`
+}
+
+type SessionReadParams struct {
+	SessionID string  `json:"session_id"`
+	From      int64   `json:"from,omitempty"`
+	Cursor    *string `json:"cursor,omitempty"`
+	Limit     *int    `json:"limit,omitempty"`
+}
+
+type SessionReadResult struct {
+	Items      []SessionEntry `json:"items"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+	HasMore    bool           `json:"has_more"`
+}
+
+type SessionGrepParams struct {
+	SessionID string  `json:"session_id"`
+	Pattern   string  `json:"pattern"`
+	Cursor    *string `json:"cursor,omitempty"`
+	Limit     *int    `json:"limit,omitempty"`
+}
+
+type SessionGrepResult struct {
+	Items      []SessionEntry `json:"items"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+	HasMore    bool           `json:"has_more"`
+}
+
+type SessionGlobParams struct {
+	SessionID string  `json:"session_id"`
+	Pattern   string  `json:"pattern"`
+	Cursor    *string `json:"cursor,omitempty"`
+	Limit     *int    `json:"limit,omitempty"`
+}
+
+type SessionGlobResult struct {
+	Items      []SessionEntry `json:"items"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+	HasMore    bool           `json:"has_more"`
+}
+
+type SessionArchiveParams struct {
+	SessionID string `json:"session_id"`
+}
+
+type SessionArchiveResult struct {
+	SessionSeq int64 `json:"session_seq"`
+}
+
 type ContentBlock struct {
 	Kind            string          `json:"kind"`
 	Text            string          `json:"text,omitempty"`
@@ -307,8 +381,10 @@ type ReadResult struct {
 }
 
 type GrepParams struct {
-	ContextID string `json:"context_id"`
-	Pattern   string `json:"pattern"`
+	ContextID string  `json:"context_id"`
+	Pattern   string  `json:"pattern"`
+	Cursor    *string `json:"cursor,omitempty"`
+	Limit     *int    `json:"limit,omitempty"`
 }
 
 type GrepMatch struct {
@@ -319,7 +395,9 @@ type GrepMatch struct {
 }
 
 type GrepResult struct {
-	Matches []GrepMatch `json:"matches"`
+	Matches    []GrepMatch `json:"matches"`
+	NextCursor string      `json:"next_cursor,omitempty"`
+	HasMore    bool        `json:"has_more"`
 }
 
 type AppendParams struct {
@@ -331,6 +409,22 @@ type AppendParams struct {
 }
 
 type AppendResult struct {
+	Seq int64 `json:"seq"`
+}
+
+type ContextCreateParams struct {
+	PresetID string `json:"preset_id"`
+}
+
+type ContextCreateResult struct {
+	ContextID string `json:"context_id"`
+}
+
+type ContextArchiveParams struct {
+	ContextID string `json:"context_id"`
+}
+
+type ContextArchiveResult struct {
 	Seq int64 `json:"seq"`
 }
 

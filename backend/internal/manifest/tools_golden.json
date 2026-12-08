@@ -4,8 +4,8 @@
   "tools": [
     {
       "name": "workspace.list_roots",
-      "description": "workspace.list_roots — §1.1 Workspace & Tree Inspection (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.1 Workspace & Tree Inspection",
+      "description": "workspace.list_roots — §1.1 Workspace (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.1 Workspace",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -25,386 +25,13 @@
         "type": "object"
       },
       "x-errors": [
-        "ErrUnknownWorkspace",
-        "ErrUnknownSnapshot",
-        "ErrPathRejected",
-        "ErrUnauthorizedScope",
-        "ErrStaleBaseSnap",
-        "ErrCursorInvalid"
-      ]
-    },
-    {
-      "name": "tree.list",
-      "description": "tree.list — §1.1 Workspace & Tree Inspection (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.1 Workspace & Tree Inspection",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "base_snap_id": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "dir_path": {
-            "type": "string"
-          },
-          "limit": {
-            "type": "number"
-          },
-          "wp_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "base_snap_id",
-          "dir_path",
-          "wp_id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "x-unresolved": "Page<{\n  path: string; name: string; kind: \"file\" | \"dir\";\n  size?: number; exec?: boolean; blob_sha256?: string; tree_sha256?: string;\n}>"
-      },
-      "x-errors": [
-        "ErrUnknownWorkspace",
-        "ErrUnknownSnapshot",
-        "ErrPathRejected",
-        "ErrUnauthorizedScope",
-        "ErrStaleBaseSnap",
-        "ErrCursorInvalid"
-      ]
-    },
-    {
-      "name": "fs_cat",
-      "description": "fs_cat — §1.1 Workspace & Tree Inspection (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.1 Workspace & Tree Inspection",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "base_snap_id": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          },
-          "wp_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "base_snap_id",
-          "path",
-          "wp_id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "content_base64": {
-            "type": "string"
-          },
-          "total_bytes": {
-            "type": "number"
-          },
-          "truncated": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "content_base64",
-          "total_bytes",
-          "truncated"
-        ],
-        "type": "object"
-      },
-      "x-errors": [
-        "ErrUnknownWorkspace",
-        "ErrUnknownSnapshot",
-        "ErrPathRejected",
-        "ErrUnauthorizedScope",
-        "ErrStaleBaseSnap",
-        "ErrCursorInvalid"
-      ]
-    },
-    {
-      "name": "fs_sed_r",
-      "description": "fs_sed_r — §1.1 Workspace & Tree Inspection (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.1 Workspace & Tree Inspection",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "base_snap_id": {
-            "type": "string"
-          },
-          "end_line": {
-            "type": "number"
-          },
-          "path": {
-            "type": "string"
-          },
-          "start_line": {
-            "type": "number"
-          },
-          "wp_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "base_snap_id",
-          "end_line",
-          "path",
-          "start_line",
-          "wp_id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "eof_newline": {
-            "type": "boolean"
-          },
-          "lines": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "total_lines": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "eof_newline",
-          "lines",
-          "total_lines"
-        ],
-        "type": "object"
-      },
-      "x-errors": [
-        "ErrUnknownWorkspace",
-        "ErrUnknownSnapshot",
-        "ErrPathRejected",
-        "ErrUnauthorizedScope",
-        "ErrStaleBaseSnap",
-        "ErrCursorInvalid"
-      ]
-    },
-    {
-      "name": "fs.grep",
-      "description": "fs.grep — §1.1 Workspace & Tree Inspection (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.1 Workspace & Tree Inspection",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "base_snap_id": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "limit": {
-            "type": "number"
-          },
-          "path_prefix": {
-            "type": "string"
-          },
-          "pattern": {
-            "type": "string"
-          },
-          "wp_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "base_snap_id",
-          "pattern",
-          "wp_id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "x-unresolved": "Page<{\n  path: string; line: number; text: string;\n}>"
-      },
-      "x-errors": [
-        "ErrUnknownWorkspace",
-        "ErrUnknownSnapshot",
-        "ErrPathRejected",
-        "ErrUnauthorizedScope",
-        "ErrStaleBaseSnap",
-        "ErrCursorInvalid"
-      ]
-    },
-    {
-      "name": "branch.list",
-      "description": "branch.list — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.2 Execution History & Branches",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "wp_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "wp_id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "additionalProperties": false,
-        "properties": {},
-        "type": "object"
-      },
-      "x-errors": [
-        "ErrUnknownSnapshot",
-        "ErrAmbiguousHlc",
-        "ErrMountPathCollision",
-        "ErrStaleBranch",
-        "ErrCrossesIrreversible",
-        "ErrConfirmationMismatch"
-      ]
-    },
-    {
-      "name": "branch.head",
-      "description": "branch.head — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.2 Execution History & Branches",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "branch_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "branch_id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "branch_id": {
-            "type": "string"
-          },
-          "head_snap_id": {
-            "type": "string"
-          },
-          "hlc": {
-            "additionalProperties": false,
-            "properties": {
-              "counter": {
-                "type": "number"
-              },
-              "wall_ms": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "counter",
-              "wall_ms"
-            ],
-            "type": "object"
-          },
-          "version_seq": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "branch_id",
-          "head_snap_id",
-          "hlc",
-          "version_seq"
-        ],
-        "type": "object"
-      },
-      "x-errors": [
-        "ErrUnknownSnapshot",
-        "ErrAmbiguousHlc",
-        "ErrMountPathCollision",
-        "ErrStaleBranch",
-        "ErrCrossesIrreversible",
-        "ErrConfirmationMismatch"
-      ]
-    },
-    {
-      "name": "snapshot.get",
-      "description": "snapshot.get — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.2 Execution History & Branches",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "snap_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "snap_id"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "hlc": {
-            "additionalProperties": false,
-            "properties": {
-              "counter": {
-                "type": "number"
-              },
-              "wall_ms": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "counter",
-              "wall_ms"
-            ],
-            "type": "object"
-          },
-          "parent_snap_id": {
-            "type": "string"
-          },
-          "root_tree_sha256": {
-            "type": "string"
-          },
-          "snap_id": {
-            "type": "string"
-          },
-          "wp_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "hlc",
-          "root_tree_sha256",
-          "snap_id",
-          "wp_id"
-        ],
-        "type": "object"
-      },
-      "x-errors": [
-        "ErrUnknownSnapshot",
-        "ErrAmbiguousHlc",
-        "ErrMountPathCollision",
-        "ErrStaleBranch",
-        "ErrCrossesIrreversible",
-        "ErrConfirmationMismatch"
+        "ErrUnknownWorkspace"
       ]
     },
     {
       "name": "eh.query",
-      "description": "eh.query — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.2 Execution History & Branches",
+      "description": "eh.query — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.2 Execution history",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -490,21 +117,98 @@
         "type": "object"
       },
       "outputSchema": {
-        "x-unresolved": "Page<TxLogRow>"
+        "additionalProperties": false,
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "base_snap_id": {
+                  "x-ddl-column": "base_snap_id"
+                },
+                "branch_id": {
+                  "x-ddl-column": "branch_id"
+                },
+                "changed_path_count": {
+                  "x-ddl-column": "changed_path_count"
+                },
+                "hlc_counter": {
+                  "x-ddl-column": "hlc_counter"
+                },
+                "hlc_wall_ms": {
+                  "x-ddl-column": "hlc_wall_ms"
+                },
+                "invocation_ids": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "is_reversible": {
+                  "x-ddl-column": "is_reversible"
+                },
+                "new_snap_id": {
+                  "x-ddl-column": "new_snap_id"
+                },
+                "tx_seq": {
+                  "x-ddl-column": "tx_seq"
+                },
+                "writer_principal": {
+                  "x-ddl-column": "writer_principal"
+                }
+              },
+              "required": [
+                "base_snap_id",
+                "branch_id",
+                "changed_path_count",
+                "hlc_counter",
+                "hlc_wall_ms",
+                "invocation_ids",
+                "is_reversible",
+                "new_snap_id",
+                "tx_seq",
+                "writer_principal"
+              ],
+              "type": "object",
+              "x-ddl-column-shorthand": [
+                "base_snap_id",
+                "branch_id",
+                "changed_path_count",
+                "hlc_counter",
+                "hlc_wall_ms",
+                "is_reversible",
+                "new_snap_id",
+                "tx_seq",
+                "writer_principal"
+              ]
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_more",
+          "items"
+        ],
+        "type": "object"
       },
       "x-errors": [
         "ErrUnknownSnapshot",
         "ErrAmbiguousHlc",
         "ErrMountPathCollision",
         "ErrStaleBranch",
-        "ErrCrossesIrreversible",
-        "ErrConfirmationMismatch"
+        "ErrCrossesIrreversible"
       ]
     },
     {
       "name": "eh.diff",
-      "description": "eh.diff — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.2 Execution History & Branches",
+      "description": "eh.diff — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.2 Execution history",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -515,13 +219,16 @@
                 "additionalProperties": false,
                 "properties": {
                   "snap_id": {
-                    "type": "string"
+                    "x-ddl-column": "snap_id"
                   }
                 },
                 "required": [
                   "snap_id"
                 ],
-                "type": "object"
+                "type": "object",
+                "x-ddl-column-shorthand": [
+                  "snap_id"
+                ]
               },
               {
                 "additionalProperties": false,
@@ -556,13 +263,16 @@
                 "additionalProperties": false,
                 "properties": {
                   "snap_id": {
-                    "type": "string"
+                    "x-ddl-column": "snap_id"
                   }
                 },
                 "required": [
                   "snap_id"
                 ],
-                "type": "object"
+                "type": "object",
+                "x-ddl-column-shorthand": [
+                  "snap_id"
+                ]
               },
               {
                 "additionalProperties": false,
@@ -630,14 +340,13 @@
         "ErrAmbiguousHlc",
         "ErrMountPathCollision",
         "ErrStaleBranch",
-        "ErrCrossesIrreversible",
-        "ErrConfirmationMismatch"
+        "ErrCrossesIrreversible"
       ]
     },
     {
       "name": "eh.reconstruct",
-      "description": "eh.reconstruct — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.2 Execution History & Branches",
+      "description": "eh.reconstruct — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.2 Execution history",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -677,34 +386,7 @@
             "type": "string"
           },
           "tree": {
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "exec": {
-                  "type": "boolean"
-                },
-                "kind": {
-                  "enum": [
-                    "file",
-                    "dir"
-                  ],
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "sha256": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "kind",
-                "name",
-                "sha256"
-              ],
-              "type": "object"
-            },
-            "type": "array"
+            "x-unresolved": "TreeEntries"
           }
         },
         "required": [
@@ -717,152 +399,13 @@
         "ErrAmbiguousHlc",
         "ErrMountPathCollision",
         "ErrStaleBranch",
-        "ErrCrossesIrreversible",
-        "ErrConfirmationMismatch"
-      ]
-    },
-    {
-      "name": "eh.replay",
-      "description": "eh.replay — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.2 Execution History & Branches",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "mode": {
-            "enum": [
-              "state_scrub"
-            ],
-            "type": "string"
-          },
-          "scope": {
-            "additionalProperties": false,
-            "properties": {
-              "kind": {
-                "enum": [
-                  "path",
-                  "snapshot",
-                  "workspace"
-                ],
-                "type": "string"
-              },
-              "ref": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "ref"
-            ],
-            "type": "object"
-          },
-          "t_a": {
-            "anyOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "snap_id": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "snap_id"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "hlc": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "counter": {
-                        "type": "number"
-                      },
-                      "wall_ms": {
-                        "type": "number"
-                      }
-                    },
-                    "required": [
-                      "counter",
-                      "wall_ms"
-                    ],
-                    "type": "object"
-                  }
-                },
-                "required": [
-                  "hlc"
-                ],
-                "type": "object"
-              }
-            ]
-          },
-          "t_b": {
-            "anyOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "snap_id": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "snap_id"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "hlc": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "counter": {
-                        "type": "number"
-                      },
-                      "wall_ms": {
-                        "type": "number"
-                      }
-                    },
-                    "required": [
-                      "counter",
-                      "wall_ms"
-                    ],
-                    "type": "object"
-                  }
-                },
-                "required": [
-                  "hlc"
-                ],
-                "type": "object"
-              }
-            ]
-          }
-        },
-        "required": [
-          "mode",
-          "scope",
-          "t_a",
-          "t_b"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "x-unresolved": "ReplayResult"
-      },
-      "x-errors": [
-        "ErrUnknownSnapshot",
-        "ErrAmbiguousHlc",
-        "ErrMountPathCollision",
-        "ErrStaleBranch",
-        "ErrCrossesIrreversible",
-        "ErrConfirmationMismatch"
+        "ErrCrossesIrreversible"
       ]
     },
     {
       "name": "eh.fork",
-      "description": "eh.fork — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.2 Execution History & Branches",
+      "description": "eh.fork — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.2 Execution history",
       "x-plane": "agent",
       "inputSchema": {
         "additionalProperties": false,
@@ -878,6 +421,7 @@
           }
         },
         "required": [
+          "principal_token",
           "snap_id",
           "target_mount_path"
         ],
@@ -892,22 +436,6 @@
           "copy_mount_id": {
             "type": "string"
           },
-          "hlc": {
-            "additionalProperties": false,
-            "properties": {
-              "counter": {
-                "type": "number"
-              },
-              "wall_ms": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "counter",
-              "wall_ms"
-            ],
-            "type": "object"
-          },
           "new_snap_id": {
             "type": "string"
           }
@@ -915,7 +443,6 @@
         "required": [
           "branch_id",
           "copy_mount_id",
-          "hlc",
           "new_snap_id"
         ],
         "type": "object"
@@ -925,14 +452,13 @@
         "ErrAmbiguousHlc",
         "ErrMountPathCollision",
         "ErrStaleBranch",
-        "ErrCrossesIrreversible",
-        "ErrConfirmationMismatch"
+        "ErrCrossesIrreversible"
       ]
     },
     {
       "name": "eh.rollback_to",
-      "description": "eh.rollback_to — §1.2 Execution History & Branches (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.2 Execution History & Branches",
+      "description": "eh.rollback_to — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.2 Execution history",
       "x-plane": "agent",
       "inputSchema": {
         "additionalProperties": false,
@@ -985,13 +511,11 @@
               }
             },
             "type": "object"
-          },
-          "typed_confirmation": {
-            "type": "string"
           }
         },
         "required": [
           "object",
+          "principal_token",
           "target"
         ],
         "type": "object"
@@ -999,34 +523,24 @@
       "outputSchema": {
         "additionalProperties": false,
         "properties": {
-          "active_context_id": {
-            "type": "string"
-          },
           "crossed_irreversible": {
             "items": {
               "additionalProperties": false,
               "properties": {
                 "base_snap_id": {
-                  "type": "string"
+                  "x-ddl-column": "base_snap_id"
                 },
                 "branch_id": {
-                  "type": "string"
+                  "x-ddl-column": "branch_id"
                 },
                 "changed_path_count": {
-                  "type": "number"
-                },
-                "descriptor_json": {
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean",
-                    "null"
-                  ]
+                  "x-ddl-column": "changed_path_count"
                 },
                 "hlc_counter": {
-                  "type": "number"
+                  "x-ddl-column": "hlc_counter"
+                },
+                "hlc_wall_ms": {
+                  "x-ddl-column": "hlc_wall_ms"
                 },
                 "invocation_ids": {
                   "items": {
@@ -1035,23 +549,16 @@
                   "type": "array"
                 },
                 "is_reversible": {
-                  "enum": [
-                    0,
-                    1
-                  ],
-                  "type": "integer"
+                  "x-ddl-column": "is_reversible"
                 },
                 "new_snap_id": {
-                  "type": "string"
+                  "x-ddl-column": "new_snap_id"
                 },
                 "tx_seq": {
-                  "type": "number"
-                },
-                "wp_id": {
-                  "type": "string"
+                  "x-ddl-column": "tx_seq"
                 },
                 "writer_principal": {
-                  "type": "string"
+                  "x-ddl-column": "writer_principal"
                 }
               },
               "required": [
@@ -1059,14 +566,25 @@
                 "branch_id",
                 "changed_path_count",
                 "hlc_counter",
+                "hlc_wall_ms",
                 "invocation_ids",
                 "is_reversible",
                 "new_snap_id",
                 "tx_seq",
-                "wp_id",
                 "writer_principal"
               ],
-              "type": "object"
+              "type": "object",
+              "x-ddl-column-shorthand": [
+                "base_snap_id",
+                "branch_id",
+                "changed_path_count",
+                "hlc_counter",
+                "hlc_wall_ms",
+                "is_reversible",
+                "new_snap_id",
+                "tx_seq",
+                "writer_principal"
+              ]
             },
             "type": "array"
           },
@@ -1085,14 +603,43 @@
         "ErrAmbiguousHlc",
         "ErrMountPathCollision",
         "ErrStaleBranch",
-        "ErrCrossesIrreversible",
-        "ErrConfirmationMismatch"
+        "ErrCrossesIrreversible"
+      ]
+    },
+    {
+      "name": "branch.list",
+      "description": "branch.list — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.2 Execution history",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "wp_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "wp_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrAmbiguousHlc",
+        "ErrMountPathCollision",
+        "ErrStaleBranch",
+        "ErrCrossesIrreversible"
       ]
     },
     {
       "name": "session.create",
-      "description": "session.create — §1.3 Sessions & Context Engineering (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.3 Sessions & Context Engineering",
+      "description": "session.create — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -1100,20 +647,21 @@
           "branch_id": {
             "type": "string"
           },
+          "context_id": {
+            "type": "string"
+          },
           "grant_id": {
             "type": "string"
           },
           "model_spec": {
-            "additionalProperties": false,
-            "properties": {
-              "provider": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "provider"
-            ],
-            "type": "object"
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
           },
           "parent_session_id": {
             "type": "string"
@@ -1161,17 +709,20 @@
         "type": "object"
       },
       "x-errors": [
+        "ErrContextNotFound",
         "ErrArchivedContext",
-        "ErrIdempotencyPayloadMismatch",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
         "ErrSeqBlocked",
-        "ErrTaintedEgress",
-        "ErrCompactNotReady"
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
       ]
     },
     {
       "name": "session.list",
-      "description": "session.list — §1.3 Sessions & Context Engineering (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.3 Sessions & Context Engineering",
+      "description": "session.list — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -1198,20 +749,42 @@
         "type": "object"
       },
       "outputSchema": {
-        "x-unresolved": "Page<SessionRow>"
+        "additionalProperties": false,
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "x-unresolved": "SessionRow"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_more",
+          "items"
+        ],
+        "type": "object"
       },
       "x-errors": [
+        "ErrContextNotFound",
         "ErrArchivedContext",
-        "ErrIdempotencyPayloadMismatch",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
         "ErrSeqBlocked",
-        "ErrTaintedEgress",
-        "ErrCompactNotReady"
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
       ]
     },
     {
       "name": "session.get",
-      "description": "session.get — §1.3 Sessions & Context Engineering (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.3 Sessions & Context Engineering",
+      "description": "session.get — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -1231,55 +804,11 @@
           "active_context_id": {
             "type": "string"
           },
-          "active_turn_id": {
-            "type": "string"
-          },
           "branch_id": {
             "type": "string"
           },
-          "context_chain": {
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "archived": {
-                  "enum": [
-                    0,
-                    1
-                  ],
-                  "type": "integer"
-                },
-                "context_id": {
-                  "type": "string"
-                },
-                "parent_context_id": {
-                  "type": "string"
-                },
-                "parent_prefix_seq": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "archived",
-                "context_id"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "grant_id": {
-            "type": "string"
-          },
           "model_spec": {
-            "additionalProperties": false,
-            "properties": {
-              "provider": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "provider"
-            ],
-            "type": "object"
+            "x-unresolved": "ModelSpec"
           },
           "parent_session_id": {
             "type": "string"
@@ -1293,16 +822,6 @@
               1
             ],
             "type": "integer"
-          },
-          "task_contract_json": {
-            "type": [
-              "object",
-              "array",
-              "string",
-              "number",
-              "boolean",
-              "null"
-            ]
           },
           "wait_reason_json": {
             "type": [
@@ -1330,8 +849,6 @@
         "required": [
           "active_context_id",
           "branch_id",
-          "context_chain",
-          "grant_id",
           "model_spec",
           "session_id",
           "tainted_private",
@@ -1341,26 +858,62 @@
         "type": "object"
       },
       "x-errors": [
+        "ErrContextNotFound",
         "ErrArchivedContext",
-        "ErrIdempotencyPayloadMismatch",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
         "ErrSeqBlocked",
-        "ErrTaintedEgress",
-        "ErrCompactNotReady"
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
       ]
     },
     {
-      "name": "session.resume",
-      "description": "session.resume — §1.3 Sessions & Context Engineering (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.3 Sessions & Context Engineering",
+      "name": "session.append",
+      "description": "session.append — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "context_id": {
+            "type": "string"
+          },
+          "from_seq": {
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "active",
+              "compacted",
+              "forked",
+              "referenced",
+              "archived"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "provenance_json": {
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
           "session_id": {
             "type": "string"
+          },
+          "to_seq": {
+            "type": "number"
           }
         },
         "required": [
+          "kind",
           "session_id"
         ],
         "type": "object"
@@ -1368,47 +921,48 @@
       "outputSchema": {
         "additionalProperties": false,
         "properties": {
-          "session_id": {
-            "type": "string"
-          },
-          "wait_state": {
-            "enum": [
-              "Ready"
-            ],
-            "type": "string"
+          "session_seq": {
+            "type": "number"
           }
         },
         "required": [
-          "session_id",
-          "wait_state"
+          "session_seq"
         ],
         "type": "object"
       },
       "x-errors": [
+        "ErrContextNotFound",
         "ErrArchivedContext",
-        "ErrIdempotencyPayloadMismatch",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
         "ErrSeqBlocked",
-        "ErrTaintedEgress",
-        "ErrCompactNotReady"
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
       ]
     },
     {
-      "name": "session.compact",
-      "description": "session.compact — §1.3 Sessions & Context Engineering (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.3 Sessions & Context Engineering",
+      "name": "session.read",
+      "description": "session.read — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
-          "idempotency_key": {
+          "cursor": {
             "type": "string"
+          },
+          "from": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
           },
           "session_id": {
             "type": "string"
           }
         },
         "required": [
-          "idempotency_key",
           "session_id"
         ],
         "type": "object"
@@ -1416,55 +970,393 @@
       "outputSchema": {
         "additionalProperties": false,
         "properties": {
-          "handoff_seq": {
-            "enum": [
-              1
-            ],
-            "type": "integer"
+          "has_more": {
+            "type": "boolean"
           },
-          "hlc": {
-            "additionalProperties": false,
-            "properties": {
-              "counter": {
-                "type": "number"
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "context_id": {
+                  "type": "string"
+                },
+                "created_at_ms": {
+                  "type": "number"
+                },
+                "from_seq": {
+                  "type": "number"
+                },
+                "kind": {
+                  "enum": [
+                    "active",
+                    "compacted",
+                    "forked",
+                    "referenced",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "provenance_json": {
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "session_id": {
+                  "type": "string"
+                },
+                "session_seq": {
+                  "type": "number"
+                },
+                "to_seq": {
+                  "type": "number"
+                }
               },
-              "wall_ms": {
-                "type": "number"
-              }
+              "required": [
+                "created_at_ms",
+                "kind",
+                "provenance_json",
+                "session_id",
+                "session_seq"
+              ],
+              "type": "object"
             },
-            "required": [
-              "counter",
-              "wall_ms"
-            ],
-            "type": "object"
+            "type": "array"
           },
-          "new_context_id": {
-            "type": "string"
-          },
-          "old_context_id": {
+          "next_cursor": {
             "type": "string"
           }
         },
         "required": [
-          "handoff_seq",
-          "hlc",
-          "new_context_id",
-          "old_context_id"
+          "has_more",
+          "items"
         ],
         "type": "object"
       },
       "x-errors": [
+        "ErrContextNotFound",
         "ErrArchivedContext",
-        "ErrIdempotencyPayloadMismatch",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
         "ErrSeqBlocked",
-        "ErrTaintedEgress",
-        "ErrCompactNotReady"
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
+      ]
+    },
+    {
+      "name": "session.grep",
+      "description": "session.grep — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pattern",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "context_id": {
+                  "type": "string"
+                },
+                "created_at_ms": {
+                  "type": "number"
+                },
+                "from_seq": {
+                  "type": "number"
+                },
+                "kind": {
+                  "enum": [
+                    "active",
+                    "compacted",
+                    "forked",
+                    "referenced",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "provenance_json": {
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "session_id": {
+                  "type": "string"
+                },
+                "session_seq": {
+                  "type": "number"
+                },
+                "to_seq": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "created_at_ms",
+                "kind",
+                "provenance_json",
+                "session_id",
+                "session_seq"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_more",
+          "items"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrContextNotFound",
+        "ErrArchivedContext",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
+        "ErrSeqBlocked",
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
+      ]
+    },
+    {
+      "name": "session.glob",
+      "description": "session.glob — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pattern",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "context_id": {
+                  "type": "string"
+                },
+                "created_at_ms": {
+                  "type": "number"
+                },
+                "from_seq": {
+                  "type": "number"
+                },
+                "kind": {
+                  "enum": [
+                    "active",
+                    "compacted",
+                    "forked",
+                    "referenced",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "provenance_json": {
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "session_id": {
+                  "type": "string"
+                },
+                "session_seq": {
+                  "type": "number"
+                },
+                "to_seq": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "created_at_ms",
+                "kind",
+                "provenance_json",
+                "session_id",
+                "session_seq"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_more",
+          "items"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrContextNotFound",
+        "ErrArchivedContext",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
+        "ErrSeqBlocked",
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
+      ]
+    },
+    {
+      "name": "session.archive",
+      "description": "session.archive — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "session_seq": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "session_seq"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrContextNotFound",
+        "ErrArchivedContext",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
+        "ErrSeqBlocked",
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
+      ]
+    },
+    {
+      "name": "context.create",
+      "description": "context.create — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "preset_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "preset_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "context_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "context_id"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrContextNotFound",
+        "ErrArchivedContext",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
+        "ErrSeqBlocked",
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
       ]
     },
     {
       "name": "context.read",
-      "description": "context.read — §1.3 Sessions & Context Engineering (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.3 Sessions & Context Engineering",
+      "description": "context.read — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -1491,26 +1383,155 @@
         "type": "object"
       },
       "outputSchema": {
-        "x-unresolved": "Page<ContextEvent> & { boundary_seq: number }"
+        "additionalProperties": false,
+        "properties": {
+          "boundary_seq": {
+            "type": "number"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "blocks": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "text"
+                            ],
+                            "type": "string"
+                          },
+                          "text": {
+                            "x-ddl-column": "text"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "text"
+                        ],
+                        "type": "object",
+                        "x-ddl-column-shorthand": [
+                          "text"
+                        ]
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "args_json": {
+                            "x-ddl-column": "args_json"
+                          },
+                          "call_id": {
+                            "x-ddl-column": "call_id"
+                          },
+                          "kind": {
+                            "enum": [
+                              "tool_call"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "x-ddl-column": "name"
+                          }
+                        },
+                        "required": [
+                          "args_json",
+                          "call_id",
+                          "kind",
+                          "name"
+                        ],
+                        "type": "object",
+                        "x-ddl-column-shorthand": [
+                          "args_json",
+                          "call_id",
+                          "name"
+                        ]
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "input_snap_id": {
+                  "x-ddl-column": "input_snap_id"
+                },
+                "output_snap_id": {
+                  "x-ddl-column": "output_snap_id"
+                },
+                "role": {
+                  "enum": [
+                    "user",
+                    "assistant",
+                    "tool",
+                    "system_summary"
+                  ],
+                  "type": "string"
+                },
+                "seq": {
+                  "x-ddl-column": "seq"
+                },
+                "turn_id": {
+                  "x-ddl-column": "turn_id"
+                }
+              },
+              "required": [
+                "blocks",
+                "role",
+                "seq",
+                "turn_id"
+              ],
+              "type": "object",
+              "x-ddl-column-shorthand": [
+                "input_snap_id",
+                "output_snap_id",
+                "seq",
+                "turn_id"
+              ]
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boundary_seq",
+          "has_more",
+          "items"
+        ],
+        "type": "object"
       },
       "x-errors": [
+        "ErrContextNotFound",
         "ErrArchivedContext",
-        "ErrIdempotencyPayloadMismatch",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
         "ErrSeqBlocked",
-        "ErrTaintedEgress",
-        "ErrCompactNotReady"
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
       ]
     },
     {
       "name": "context.grep",
-      "description": "context.grep — §1.3 Sessions & Context Engineering (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.3 Sessions & Context Engineering",
+      "description": "context.grep — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "context_id": {
             "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
           },
           "pattern": {
             "type": "string"
@@ -1525,6 +1546,9 @@
       "outputSchema": {
         "additionalProperties": false,
         "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
           "matches": {
             "items": {
               "additionalProperties": false,
@@ -1538,9 +1562,6 @@
                 "seq": {
                   "type": "number"
                 },
-                "snippet": {
-                  "type": "string"
-                },
                 "start": {
                   "type": "number"
                 }
@@ -1549,40 +1570,43 @@
                 "block_index",
                 "end",
                 "seq",
-                "snippet",
                 "start"
               ],
               "type": "object"
             },
             "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
           }
         },
         "required": [
+          "has_more",
           "matches"
         ],
         "type": "object"
       },
       "x-errors": [
+        "ErrContextNotFound",
         "ErrArchivedContext",
-        "ErrIdempotencyPayloadMismatch",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
         "ErrSeqBlocked",
-        "ErrTaintedEgress",
-        "ErrCompactNotReady"
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
       ]
     },
     {
       "name": "context.append",
-      "description": "context.append — §1.3 Sessions & Context Engineering (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.3 Sessions & Context Engineering",
+      "description": "context.append — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
       "x-plane": "agent",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "context_id": {
             "type": "string"
-          },
-          "expected_seq": {
-            "type": "number"
           },
           "principal_token": {
             "type": "string"
@@ -1599,7 +1623,7 @@
         },
         "required": [
           "context_id",
-          "expected_seq",
+          "principal_token",
           "role",
           "text"
         ],
@@ -1608,44 +1632,30 @@
       "outputSchema": {
         "additionalProperties": false,
         "properties": {
-          "hlc": {
-            "additionalProperties": false,
-            "properties": {
-              "counter": {
-                "type": "number"
-              },
-              "wall_ms": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "counter",
-              "wall_ms"
-            ],
-            "type": "object"
-          },
           "seq": {
             "type": "number"
           }
         },
         "required": [
-          "hlc",
           "seq"
         ],
         "type": "object"
       },
       "x-errors": [
+        "ErrContextNotFound",
         "ErrArchivedContext",
-        "ErrIdempotencyPayloadMismatch",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
         "ErrSeqBlocked",
-        "ErrTaintedEgress",
-        "ErrCompactNotReady"
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
       ]
     },
     {
       "name": "context.send",
-      "description": "context.send — §1.3 Sessions & Context Engineering (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.3 Sessions & Context Engineering",
+      "description": "context.send — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
       "x-plane": "agent",
       "inputSchema": {
         "additionalProperties": false,
@@ -1653,23 +1663,8 @@
           "context_id": {
             "type": "string"
           },
-          "expected_seq": {
-            "type": "number"
-          },
           "idempotency_key": {
             "type": "string"
-          },
-          "model_spec": {
-            "additionalProperties": false,
-            "properties": {
-              "provider": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "provider"
-            ],
-            "type": "object"
           },
           "principal_token": {
             "type": "string"
@@ -1677,8 +1672,8 @@
         },
         "required": [
           "context_id",
-          "expected_seq",
-          "idempotency_key"
+          "idempotency_key",
+          "principal_token"
         ],
         "type": "object"
       },
@@ -1690,8 +1685,7 @@
           },
           "status": {
             "enum": [
-              "IN_FLIGHT",
-              "COMMITTED"
+              "IN_FLIGHT"
             ],
             "type": "string"
           }
@@ -1703,17 +1697,60 @@
         "type": "object"
       },
       "x-errors": [
+        "ErrContextNotFound",
         "ErrArchivedContext",
-        "ErrIdempotencyPayloadMismatch",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
         "ErrSeqBlocked",
-        "ErrTaintedEgress",
-        "ErrCompactNotReady"
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
+      ]
+    },
+    {
+      "name": "context.archive",
+      "description": "context.archive — §1.3 Session & context (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.3 Session & context",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "context_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "context_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "seq": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "seq"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrContextNotFound",
+        "ErrArchivedContext",
+        "ErrSessionArchived",
+        "ErrUnknownSession",
+        "ErrInvalidParams",
+        "ErrSeqBlocked",
+        "ErrIdempotencyPayloadMismatch",
+        "ErrTaintedEgress"
       ]
     },
     {
       "name": "approval.list",
-      "description": "approval.list — §1.4 Approvals & Grants (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.4 Approvals & Grants",
+      "description": "approval.list — §1.4 Approvals (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.4 Approvals",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -1723,9 +1760,6 @@
           },
           "limit": {
             "type": "number"
-          },
-          "session_id": {
-            "type": "string"
           },
           "status": {
             "enum": [
@@ -1738,19 +1772,108 @@
         "type": "object"
       },
       "outputSchema": {
-        "x-unresolved": "Page<Ticket>"
+        "additionalProperties": false,
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "args_human": {
+                  "type": "string"
+                },
+                "args_sha256": {
+                  "x-ddl-column": "args_sha256"
+                },
+                "expires_at_ms": {
+                  "type": "number"
+                },
+                "intent": {
+                  "type": "string"
+                },
+                "is_reversible": {
+                  "enum": [
+                    0,
+                    1
+                  ],
+                  "type": "integer"
+                },
+                "op": {
+                  "x-ddl-column": "op"
+                },
+                "session_id": {
+                  "x-ddl-column": "session_id"
+                },
+                "tainted_private": {
+                  "enum": [
+                    0,
+                    1
+                  ],
+                  "type": "integer"
+                },
+                "ticket_id": {
+                  "x-ddl-column": "ticket_id"
+                },
+                "tier": {
+                  "enum": [
+                    0,
+                    1,
+                    2,
+                    3
+                  ],
+                  "type": "integer"
+                },
+                "wp_scopes": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "args_human",
+                "args_sha256",
+                "expires_at_ms",
+                "is_reversible",
+                "op",
+                "session_id",
+                "tainted_private",
+                "ticket_id",
+                "tier",
+                "wp_scopes"
+              ],
+              "type": "object",
+              "x-ddl-column-shorthand": [
+                "args_sha256",
+                "op",
+                "session_id",
+                "ticket_id"
+              ]
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_more",
+          "items"
+        ],
+        "type": "object"
       },
       "x-errors": [
         "ErrTicketExpired",
         "ErrTicketConsumed",
-        "ErrConfirmationMismatch",
-        "ErrGrantAttenuationViolation"
+        "ErrConfirmationMismatch"
       ]
     },
     {
       "name": "approval.decide",
-      "description": "approval.decide — §1.4 Approvals & Grants (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.4 Approvals & Grants",
+      "description": "approval.decide — §1.4 Approvals (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.4 Approvals",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -1779,22 +1902,6 @@
       "outputSchema": {
         "additionalProperties": false,
         "properties": {
-          "hlc": {
-            "additionalProperties": false,
-            "properties": {
-              "counter": {
-                "type": "number"
-              },
-              "wall_ms": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "counter",
-              "wall_ms"
-            ],
-            "type": "object"
-          },
           "status": {
             "enum": [
               "approved",
@@ -1807,7 +1914,6 @@
           }
         },
         "required": [
-          "hlc",
           "status",
           "ticket_id"
         ],
@@ -1816,14 +1922,13 @@
       "x-errors": [
         "ErrTicketExpired",
         "ErrTicketConsumed",
-        "ErrConfirmationMismatch",
-        "ErrGrantAttenuationViolation"
+        "ErrConfirmationMismatch"
       ]
     },
     {
       "name": "session.grant.get",
-      "description": "session.grant.get — §1.4 Approvals & Grants (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.4 Approvals & Grants",
+      "description": "session.grant.get — §1.4 Approvals (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.4 Approvals",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -1845,14 +1950,408 @@
       "x-errors": [
         "ErrTicketExpired",
         "ErrTicketConsumed",
-        "ErrConfirmationMismatch",
-        "ErrGrantAttenuationViolation"
+        "ErrConfirmationMismatch"
+      ]
+    },
+    {
+      "name": "fs_cat",
+      "description": "fs_cat — §1.5 Filesystem reads (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.5 Filesystem reads",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "base_snap_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_snap_id",
+          "path"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "content_base64": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "content_base64",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrPathRejected",
+        "ErrUnauthorizedScope",
+        "ErrStaleBaseSnap"
+      ]
+    },
+    {
+      "name": "fs_sed_r",
+      "description": "fs_sed_r — §1.5 Filesystem reads (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.5 Filesystem reads",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "base_snap_id": {
+            "type": "string"
+          },
+          "end_line": {
+            "type": "number"
+          },
+          "path": {
+            "type": "string"
+          },
+          "start_line": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "base_snap_id",
+          "end_line",
+          "path",
+          "start_line"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "total_lines": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lines",
+          "total_lines"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrPathRejected",
+        "ErrUnauthorizedScope",
+        "ErrStaleBaseSnap"
+      ]
+    },
+    {
+      "name": "meta.workspaces.list",
+      "description": "meta.workspaces.list — §1.6 Meta (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.6 Meta",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object",
+        "x-unresolved": "prose-declared: parameters are not machine-readable"
+      }
+    },
+    {
+      "name": "meta.workspaces.create",
+      "description": "meta.workspaces.create — §1.6 Meta (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.6 Meta",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object",
+        "x-unresolved": "prose-declared: parameters are not machine-readable"
+      }
+    },
+    {
+      "name": "meta.roots.add",
+      "description": "meta.roots.add — §1.6 Meta (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.6 Meta",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object",
+        "x-unresolved": "prose-declared: parameters are not machine-readable"
+      }
+    },
+    {
+      "name": "meta.roots.remove",
+      "description": "meta.roots.remove — §1.6 Meta (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.6 Meta",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object",
+        "x-unresolved": "prose-declared: parameters are not machine-readable"
+      }
+    },
+    {
+      "name": "meta.presets.list",
+      "description": "meta.presets.list — §1.6 Meta (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.6 Meta",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object",
+        "x-unresolved": "prose-declared: parameters are not machine-readable"
+      }
+    },
+    {
+      "name": "meta.presets.upsert",
+      "description": "meta.presets.upsert — §1.6 Meta (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.6 Meta",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object",
+        "x-unresolved": "prose-declared: parameters are not machine-readable"
+      }
+    },
+    {
+      "name": "meta.endpoints.list",
+      "description": "meta.endpoints.list — §1.6 Meta (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.6 Meta",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object",
+        "x-unresolved": "prose-declared: parameters are not machine-readable"
+      }
+    },
+    {
+      "name": "meta.endpoints.upsert",
+      "description": "meta.endpoints.upsert — §1.6 Meta (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.6 Meta",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object",
+        "x-unresolved": "prose-declared: parameters are not machine-readable"
+      }
+    },
+    {
+      "name": "meta.app_connectors.list",
+      "description": "meta.app_connectors.list — §1.6 Meta (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.6 Meta",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object",
+        "x-unresolved": "prose-declared: parameters are not machine-readable"
+      }
+    },
+    {
+      "name": "meta.app_connectors.upsert",
+      "description": "meta.app_connectors.upsert — §1.6 Meta (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.6 Meta",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object",
+        "x-unresolved": "prose-declared: parameters are not machine-readable"
+      }
+    },
+    {
+      "name": "branch.head",
+      "description": "branch.head — §1.7 UI extensions (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.7 UI extensions",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_id": {
+            "type": "string"
+          },
+          "head_snap_id": {
+            "type": "string"
+          },
+          "hlc": {
+            "additionalProperties": false,
+            "properties": {
+              "counter": {
+                "type": "number"
+              },
+              "wall_ms": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "counter",
+              "wall_ms"
+            ],
+            "type": "object"
+          },
+          "version_seq": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "branch_id",
+          "head_snap_id",
+          "hlc",
+          "version_seq"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrUnknownWorkspace",
+        "ErrPathRejected",
+        "ErrCursorInvalid"
+      ]
+    },
+    {
+      "name": "snapshot.get",
+      "description": "snapshot.get — §1.7 UI extensions (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.7 UI extensions",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "snap_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "snap_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "hlc": {
+            "additionalProperties": false,
+            "properties": {
+              "counter": {
+                "type": "number"
+              },
+              "wall_ms": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "counter",
+              "wall_ms"
+            ],
+            "type": "object"
+          },
+          "parent_snap_id": {
+            "type": "string"
+          },
+          "root_tree_sha256": {
+            "type": "string"
+          },
+          "snap_id": {
+            "type": "string"
+          },
+          "wp_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hlc",
+          "root_tree_sha256",
+          "snap_id",
+          "wp_id"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrUnknownWorkspace",
+        "ErrPathRejected",
+        "ErrCursorInvalid"
+      ]
+    },
+    {
+      "name": "tree.list",
+      "description": "tree.list — §1.7 UI extensions (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.7 UI extensions",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "base_snap_id": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "dir_path": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "wp_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_snap_id",
+          "dir_path",
+          "wp_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_more"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrUnknownWorkspace",
+        "ErrPathRejected",
+        "ErrCursorInvalid"
       ]
     },
     {
       "name": "trace.query",
-      "description": "trace.query — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
+      "description": "trace.query — §1.7 UI extensions (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.7 UI extensions",
       "x-plane": "human",
       "inputSchema": {
         "additionalProperties": false,
@@ -1911,128 +2410,120 @@
         "type": "object"
       },
       "outputSchema": {
-        "x-unresolved": "Page<SpanRow> & { events: SpanEventRow[] }"
-      }
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "x-unresolved": "SpanEventRow"
+            },
+            "type": "array"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "x-unresolved": "SpanRow"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events",
+          "has_more",
+          "items"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrUnknownWorkspace",
+        "ErrPathRejected",
+        "ErrCursorInvalid"
+      ]
     },
     {
-      "name": "meta.workspaces.list",
-      "description": "meta.workspaces.list — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
+      "name": "fs.grep",
+      "description": "fs.grep — §1.7 UI extensions (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.7 UI extensions",
       "x-plane": "human",
       "inputSchema": {
-        "additionalProperties": true,
-        "properties": {},
-        "type": "object",
-        "x-unresolved": "prose-declared: parameters are not machine-readable"
-      }
-    },
-    {
-      "name": "meta.workspaces.create",
-      "description": "meta.workspaces.create — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": true,
-        "properties": {},
-        "type": "object",
-        "x-unresolved": "prose-declared: parameters are not machine-readable"
-      }
-    },
-    {
-      "name": "meta.roots.add",
-      "description": "meta.roots.add — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": true,
-        "properties": {},
-        "type": "object",
-        "x-unresolved": "prose-declared: parameters are not machine-readable"
-      }
-    },
-    {
-      "name": "meta.roots.remove",
-      "description": "meta.roots.remove — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": true,
-        "properties": {},
-        "type": "object",
-        "x-unresolved": "prose-declared: parameters are not machine-readable"
-      }
-    },
-    {
-      "name": "meta.presets.list",
-      "description": "meta.presets.list — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": true,
-        "properties": {},
-        "type": "object",
-        "x-unresolved": "prose-declared: parameters are not machine-readable"
-      }
-    },
-    {
-      "name": "meta.presets.create",
-      "description": "meta.presets.create — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": true,
-        "properties": {},
-        "type": "object",
-        "x-unresolved": "prose-declared: parameters are not machine-readable"
-      }
-    },
-    {
-      "name": "meta.endpoints.list",
-      "description": "meta.endpoints.list — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": true,
-        "properties": {},
-        "type": "object",
-        "x-unresolved": "prose-declared: parameters are not machine-readable"
-      }
-    },
-    {
-      "name": "meta.endpoints.upsert",
-      "description": "meta.endpoints.upsert — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": true,
-        "properties": {},
-        "type": "object",
-        "x-unresolved": "prose-declared: parameters are not machine-readable"
-      }
-    },
-    {
-      "name": "meta.app_connectors.list",
-      "description": "meta.app_connectors.list — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": true,
-        "properties": {},
-        "type": "object",
-        "x-unresolved": "prose-declared: parameters are not machine-readable"
-      }
-    },
-    {
-      "name": "meta.app_connectors.upsert",
-      "description": "meta.app_connectors.upsert — §1.5 Trace & Meta (contract: docs/engineering/api_contract.md).",
-      "x-section": "1.5 Trace & Meta",
-      "x-plane": "human",
-      "inputSchema": {
-        "additionalProperties": true,
-        "properties": {},
-        "type": "object",
-        "x-unresolved": "prose-declared: parameters are not machine-readable"
-      }
+        "additionalProperties": false,
+        "properties": {
+          "base_snap_id": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "path_prefix": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "wp_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_snap_id",
+          "pattern",
+          "wp_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "line": {
+                  "type": "number"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line",
+                "path",
+                "text"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_more",
+          "items"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrUnknownWorkspace",
+        "ErrPathRejected",
+        "ErrCursorInvalid"
+      ]
     }
   ]
 }
