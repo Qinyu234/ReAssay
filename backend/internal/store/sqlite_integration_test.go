@@ -37,7 +37,7 @@ func TestLoadTxLogRowsAndQueryWire(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveSchemaDoc: %v", err)
 	}
-	s, err := OpenSQLiteFile(filepath.Join(t.TempDir(), "historypkg.db"))
+	s, err := OpenSQLiteFile(filepath.Join(t.TempDir(), "history.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

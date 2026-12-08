@@ -7,7 +7,7 @@ import (
 	"github.com/reassay/reassay/internal/cas"
 )
 
-func SeedEHFixture(ctx context.Context, q Querier, dataDir string) error {
+func SeedHistoryFixture(ctx context.Context, q Querier, dataDir string) error {
 	bs, err := OpenCASBlobStore(dataDir)
 	if err != nil {
 		return err

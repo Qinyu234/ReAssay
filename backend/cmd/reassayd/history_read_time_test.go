@@ -27,7 +27,7 @@ func TestReadTimeFindsLatestCommittedPointAtOrBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlite.Close() })
-	if err := store.SeedEHFixture(ctx, sqlite, dir); err != nil {
+	if err := store.SeedHistoryFixture(ctx, sqlite, dir); err != nil {
 		t.Fatal(err)
 	}
 

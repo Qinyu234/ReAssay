@@ -25,14 +25,14 @@ func (b *storeBackend) Diff(ctx context.Context, p gateway.DiffParams) (gateway.
 	}
 	snapA, err := resolveGatewaySnapRef(p.A, rows)
 	if err != nil {
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.DiffResult{}, gateway.NewError(code, nil)
 		}
 		return gateway.DiffResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	snapB, err := resolveGatewaySnapRef(p.B, rows)
 	if err != nil {
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.DiffResult{}, gateway.NewError(code, nil)
 		}
 		return gateway.DiffResult{}, gateway.NewError(gateway.ErrInternal, nil)
@@ -51,7 +51,7 @@ func (b *storeBackend) Diff(ctx context.Context, p gateway.DiffParams) (gateway.
 	loader := b.casLoader()
 	res, err := historypkg.Diff(loader, loader, rowA.RootTree, rowB.RootTree, historypkg.DiffOptions{})
 	if err != nil {
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.DiffResult{}, gateway.NewError(code, nil)
 		}
 		b.log.Warn("history.diff compute", "wp_id", wpID, "err", err)
@@ -78,7 +78,7 @@ func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructPar
 	if path == "" {
 		entries, err := historypkg.ReconstructTree(loader, row.RootTree, "")
 		if err != nil {
-			if code, ok := mapEHErr(err); ok {
+			if code, ok := mapHistoryErr(err); ok {
 				return gateway.ReconstructResult{}, gateway.NewError(code, nil)
 			}
 			b.log.Warn("history.reconstruct tree", "snap_id", p.SnapID, "err", err)
@@ -102,7 +102,7 @@ func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructPar
 		return out, nil
 	}
 	if !errors.Is(err, historypkg.ErrNotADirectory) {
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.ReconstructResult{}, gateway.NewError(code, nil)
 		}
 		b.log.Warn("history.reconstruct", "snap_id", p.SnapID, "path", path, "err", err)
@@ -110,7 +110,7 @@ func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructPar
 	}
 	content, truncated, err := historypkg.ReconstructFile(loader, loader, row.RootTree, path)
 	if err != nil {
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.ReconstructResult{}, gateway.NewError(code, nil)
 		}
 		b.log.Warn("history.reconstruct file", "snap_id", p.SnapID, "path", path, "err", err)
@@ -180,7 +180,7 @@ func resolveGatewaySnapRef(ref gateway.SnapRef, rows []historypkg.TxLogRow) (str
 	return historypkg.ResolveSnapRef(in, rows)
 }
 
-func mapEHErr(err error) (string, bool) {
+func mapHistoryErr(err error) (string, bool) {
 	switch {
 	case errors.Is(err, historypkg.ErrMissingHistory):
 		return gateway.ErrUnknownSnapshot, true

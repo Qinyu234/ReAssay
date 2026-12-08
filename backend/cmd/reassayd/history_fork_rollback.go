@@ -129,7 +129,7 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 	}
 	targetRow, err := resolveRollbackTarget(p.Target, history)
 	if err != nil {
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.RollbackResult{}, gateway.NewError(code, map[string]any{"reason": err.Error()})
 		}
 		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrUnknownSnapshot, map[string]any{"reason": err.Error()})
@@ -155,7 +155,7 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 		if errors.Is(err, historypkg.ErrStaleBranch) {
 			return gateway.RollbackResult{}, gateway.NewError(gateway.ErrStaleBranch, nil)
 		}
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.RollbackResult{}, gateway.NewError(code, map[string]any{"reason": err.Error()})
 		}
 		b.log.Warn("history.rollback_to plan", "err", err)

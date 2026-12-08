@@ -143,7 +143,7 @@ func (b *storeBackend) Query(ctx context.Context, p gateway.QueryParams) (gatewa
 	}
 	wire, err := historypkg.QueryWire(history, gatewayToWireQuery(p))
 	if err != nil {
-		if code, ok := mapEHQueryErr(err); ok {
+		if code, ok := mapHistoryQueryErr(err); ok {
 			return gateway.QueryResult{}, gateway.NewError(code, nil)
 		}
 		b.log.Warn("history.query page failed", "wp_id", p.WPID, "err", err)
@@ -211,7 +211,7 @@ func wireToGatewayQuery(w historypkg.WireQueryResult) gateway.QueryResult {
 	}
 }
 
-func mapEHQueryErr(err error) (string, bool) {
+func mapHistoryQueryErr(err error) (string, bool) {
 	switch {
 	case errors.Is(err, historypkg.ErrWireInvalidCursor):
 		return gateway.ErrInvalidCursor, true

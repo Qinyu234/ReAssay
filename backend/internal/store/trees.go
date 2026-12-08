@@ -28,10 +28,10 @@ func LoadTreeEntries(ctx context.Context, q Querier, h historypkg.Hash) ([]histo
 	if err != nil {
 		return nil, fmt.Errorf("%w: parse tree %x: %w", ErrTreeLoad, h, err)
 	}
-	return casEntriesToEH(tree.Entries), nil
+	return casEntriesToHistory(tree.Entries), nil
 }
 
-func casEntriesToEH(in []cas.Entry) []historypkg.Entry {
+func casEntriesToHistory(in []cas.Entry) []historypkg.Entry {
 	out := make([]historypkg.Entry, len(in))
 	for i, e := range in {
 		kind := historypkg.KindFile

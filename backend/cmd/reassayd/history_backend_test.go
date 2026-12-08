@@ -12,7 +12,7 @@ import (
 	"github.com/reassay/reassay/internal/store"
 )
 
-func TestStoreBackendEHReconstructAndDiff(t *testing.T) {
+func TestStoreBackendHistoryReconstructAndDiff(t *testing.T) {
 	dir := t.TempDir()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	b, closeFn, err := openStoreBackend(context.Background(), dir, devSeedConfig{}, log)
@@ -28,7 +28,7 @@ func TestStoreBackendEHReconstructAndDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlite.Close() })
-	if err := store.SeedEHFixture(ctx, sqlite, dir); err != nil {
+	if err := store.SeedHistoryFixture(ctx, sqlite, dir); err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,7 +69,7 @@ func TestStoreBackendFSCatAndSedR(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlite.Close() })
-	if err := store.SeedEHFixture(ctx, sqlite, dir); err != nil {
+	if err := store.SeedHistoryFixture(ctx, sqlite, dir); err != nil {
 		t.Fatal(err)
 	}
 

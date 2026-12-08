@@ -56,7 +56,7 @@ func (b *storeBackend) TreeList(ctx context.Context, p gateway.TreeListParams) (
 	dir := strings.TrimPrefix(p.DirPath, "/")
 	entries, err := historypkg.ReconstructTree(b.casLoader(), snap.RootTree, dir)
 	if err != nil {
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.TreeListResult{}, gateway.NewError(code, map[string]any{"dir_path": p.DirPath})
 		}
 		return gateway.TreeListResult{}, gateway.NewError(gateway.ErrPathRejected, map[string]any{"dir_path": p.DirPath})

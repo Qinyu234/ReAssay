@@ -32,7 +32,7 @@ func (b *storeBackend) Cat(ctx context.Context, p gateway.CatParams) (gateway.Ca
 	}
 	content, truncated, err := historypkg.ReconstructFile(loader, loader, snap.RootTree, rel)
 	if err != nil {
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.CatResult{}, gateway.NewError(code, map[string]any{"path": p.Path})
 		}
 		return gateway.CatResult{}, gateway.NewError(gateway.ErrStaleBaseSnap, map[string]any{"base_snap_id": p.BaseSnapID})
@@ -61,14 +61,14 @@ func (b *storeBackend) SedRange(ctx context.Context, p gateway.SedRangeParams) (
 	loader := b.casLoader()
 	blobHash, err := historypkg.ResolvePath(loader, snap.RootTree, rel)
 	if err != nil {
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.SedRangeResult{}, gateway.NewError(code, map[string]any{"path": p.Path})
 		}
 		return gateway.SedRangeResult{}, gateway.NewError(gateway.ErrStaleBaseSnap, map[string]any{"base_snap_id": p.BaseSnapID})
 	}
 	content, err := loader.ReadBlob(blobHash)
 	if err != nil {
-		if code, ok := mapEHErr(err); ok {
+		if code, ok := mapHistoryErr(err); ok {
 			return gateway.SedRangeResult{}, gateway.NewError(code, map[string]any{"path": p.Path})
 		}
 		return gateway.SedRangeResult{}, gateway.NewError(gateway.ErrStaleBaseSnap, map[string]any{"base_snap_id": p.BaseSnapID})
