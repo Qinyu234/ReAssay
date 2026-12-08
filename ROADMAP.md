@@ -26,7 +26,7 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - Root `README.md` and `docs/README.md` are navigation-only.
 - `docs/session.md` models `session` as a virtual append-only pointer list over a real `context` stream.
 - A2 slimmed the cross-cutting and surface docs without losing decisions.
-- B1 basic transcript, full expandable inspection, complete pagination drain, explicit gaps, and visible load errors are present. B2 is still a CSS hook; wiring is pending.
+- B1 basic transcript, full expandable inspection, complete pagination drain, explicit gaps, and visible load errors are present. B2 is wired: the `Trace lanes` toggle applies `transcript-body--trace`, mirroring assistant/user lanes while the tool lane stays centered.
 - C1 is implemented: append-only `session_entries`; session create/append/read/grep/glob/archive; context create/read/grep/archive; archived read/grep; context seal marker. Verified with backend `go test ./...`, app `typecheck`/`test`/`build`, focused Playwright inspection tests, and root `go test ./...`.
 - C0 is complete: unreachable `eh.replay`, `session.resume`, and `session.compact` dispatch cases and interface stubs are removed; `eh_replay.go` remains as a documented reserved internal capability (`history.replay` is reserved and not registered). Backend `go test ./... -count=1` and `go vet ./...` pass.
 - Workflow + experiment D1 is complete and the owner selected the in-house minimal kernel. The fixed shape is three operators (`series`, bounded `loop`, `fanout(all|race)`), steps as agent-profile initialization leaves, globally registered versioned initialization profiles, external authority, and environment as associated `history`. D2 design draft: `docs/engineering/proposals/workflow_kernel.md`; owner chose the initialization/default option for every open micro-decision on 2026-12-08. `docs/workflow.md`, `docs/experiment.md`, `docs/history.md`, and `docs/traceability.md` are reconciled; code follows after docs.
@@ -41,8 +41,8 @@ Owner order 2026-12-08: finish documentation sync and slimming first; touch code
 |---:|---|---|---|
 | 0 | **Docs sync + slim**: reconcile `docs/workflow.md`, `docs/experiment.md`, `docs/history.md`, `docs/traceability.md`, and the pinned contract with the selected minimal kernel and environment semantics. No code. | D1 owner selection | next |
 | 1 | **C0** dead-code and backend/docs alignment: remove unreachable `eh.replay`, `session.resume`, `session.compact`; keep `eh_replay` as documented reserved internal capability; verify reserved-field status. | Docs P0 | done; `go test ./...` and `go vet ./...` pass |
-| 2 | **B2** trace mode mirrors left/right lanes while tool stays centered. | B1; docs P0 | not started |
-| 3 | **C2** substrate gaps in audit order: dispatch/method drift, `conversation` rollback, mount containment + read gate, `fs_tee`, remaining fs writes, `history.read_time`, `history.record_irreversible`, `eh.fork` snapshot identity, workspace bind/discover, OCC fail-closed write. | C1; docs P0 | not started |
+| 2 | **B2** trace mode mirrors left/right lanes while tool stays centered. | B1; docs P0 | done; app typecheck/test/build, eslint, prettier pass |
+| 3 | **C2** substrate gaps in audit order: dispatch/method drift, `conversation` rollback, mount containment + read gate, `fs_tee`, remaining fs writes, `history.read_time`, `history.record_irreversible`, `eh.fork` snapshot identity, workspace bind/discover, OCC fail-closed write. | C1; docs P0 | next |
 | 4 | **C3** authority + concurrency substrate. | C2 | blocked by C2 |
 | — | **D2 micro-decisions** (step override, per-iteration re-init, fanout branch shape, environment block list, client-cooperation boundary) | owner judgment | resolved by initialization default 2026-12-08 |
 | — | **D3** workflow implementation + append-only OTel writer | D2 doc finalization | blocked by D2 docs |
@@ -222,7 +222,7 @@ Ready now: `C0`, `B2`, and `C2` (after C1). `D2` waits for owner selection after
   - `small offset + small block` (tool, center)
   - `block + offset` (human, right)
 - [x] **B1** Rows append vertically while streaming; content height is natural; no truncation, fixed height, or hidden overflow.
-- [ ] **B2** `trace` mirrors left/right while keeping tool center. CSS hook only; wiring pending.
+- [x] **B2** `trace` mirrors left/right while keeping tool center. Wired through an explicit `Trace lanes` toggle and `transcript-body--trace`; assistant/user lanes swap automatically, tool stays centered.
 - [x] **B1** Implement directly in `app/` with the existing React 18 + Vite stack and current CSS tokens. No OpenUI, no separate design system.
 - [x] **B1** Copy established chat/transcript behavior instead of inventing a layout language.
 - [ ] **B3** Research a long-term game-like engagement direction: game-engine-level streaming rendering, game paradigms, and `Wuselfaktor`. No implementation and no gamification.
@@ -259,9 +259,11 @@ Defaults below unblock work. The owner can veto any default; a veto re-opens the
 
 - No CJK added in changed repo docs or code. Checked on the changed docs and code files.
 - Link check after every rename, move, or doc slimming. Local links in the changed docs resolve.
-- Backend: `cd backend; go test ./... -count=1` passed on 2026-12-08.
+- Backend: `cd backend; go test ./... -count=1` passed on 2026-12-08 after C0.
+- `go vet ./...` and `gofmt -l .` in `backend` are clean.
 - Root: `go test ./...` passed on 2026-12-08.
-- App: `npm run typecheck`, `npm test` (30 passed), and `npm run build` passed on 2026-12-08.
+- App: `npm run typecheck`, `npm test` (32 passed), and `npm run build` passed on 2026-12-08 after B2.
+- App lint: `npx eslint src --max-warnings 0` passed; `npx prettier --check` passed on the changed files.
 - Focused Playwright: `npx playwright test e2e/inspection.spec.tsx e2e/pending-inspection.spec.ts` (8 passed) on 2026-12-08.
 - `pytest tests/backend/ddl tests/backend/rpc` is not runnable in this environment: `python` resolves to the Windows Store stub and no `py` launcher is installed. Do not claim these passed.
 - `git diff --check` passed after the code and docs changes.

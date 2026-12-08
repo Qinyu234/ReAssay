@@ -70,6 +70,8 @@ interface ViewState {
   setSessionListOpen: (open: boolean) => void;
   sessionTraceOpen: boolean;
   setSessionTraceOpen: (open: boolean) => void;
+  transcriptTraceMode: boolean;
+  setTranscriptTraceMode: (enabled: boolean) => void;
 
   waitOverrides: Record<string, WaitState>;
   setWaitOverride: (sessionId: string, state: WaitState) => void;
@@ -121,6 +123,8 @@ export const useViewStore = create<ViewState>((set) => ({
   setSessionListOpen: (open) => set({ sessionListOpen: open }),
   sessionTraceOpen: true,
   setSessionTraceOpen: (open) => set({ sessionTraceOpen: open }),
+  transcriptTraceMode: false,
+  setTranscriptTraceMode: (enabled) => set({ transcriptTraceMode: enabled }),
 
   waitOverrides: {},
   setWaitOverride: (sessionId, state) =>

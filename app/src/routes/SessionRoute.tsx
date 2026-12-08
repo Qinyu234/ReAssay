@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useGateway, useNotifications } from '../state/gateway';
 import { useCursor } from '../state/cursor';
+import { useViewStore } from '../state/stores';
 import { getAdminToken } from '../state/adminToken';
 import type {
   ContextEvent,
@@ -13,6 +14,7 @@ import type {
 } from '../gateway/types';
 import { displayToolName } from './session/toolDisplay';
 import { canonicalJson, EventRows, UNRECORDED, UNAVAILABLE } from './session/Inspection';
+import { transcriptBodyClass } from './session/transcriptLanes';
 import {
   drainApprovalList,
   drainContextEvents,
@@ -125,6 +127,8 @@ export function SessionRoute() {
   const cursorSnap = useCursor((s) => s.snap_id);
   const cursorBranch = useCursor((s) => s.branch_id);
   const follow = useCursor((s) => s.follow);
+  const transcriptTraceMode = useViewStore((s) => s.transcriptTraceMode);
+  const setTranscriptTraceMode = useViewStore((s) => s.setTranscriptTraceMode);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(routeSessionId);
   const [session, setSession] = useState<SessionRow | null>(null);
   const [events, setEvents] = useState<ContextEvent[]>([]);
@@ -618,6 +622,17 @@ export function SessionRoute() {
           {pinned ? 'pinned · read only' : 'follow head'}
         </span>
         {sessionId ? (
+          <button
+            className={`btn btn--sm ${transcriptTraceMode ? 'primary' : 'btn--ghost'}`}
+            type="button"
+            aria-pressed={transcriptTraceMode}
+            onClick={() => setTranscriptTraceMode(!transcriptTraceMode)}
+            title="Mirror the assistant and user lanes; the tool lane stays centered."
+          >
+            Trace lanes
+          </button>
+        ) : null}
+        {sessionId ? (
           <button className="btn btn--sm btn--ghost" type="button" onClick={closeSession}>
             Close session
           </button>
@@ -679,7 +694,10 @@ export function SessionRoute() {
                 unavailable={eventsUnavailable}
                 error={eventsError}
               />
-              <div className="panel-body transcript-body" aria-live="polite">
+              <div
+                className={`panel-body ${transcriptBodyClass(transcriptTraceMode)}`}
+                aria-live="polite"
+              >
                 {events.map((event) => (
                   <EventRows
                     key={event.seq}
