@@ -37,6 +37,19 @@ type HistoryFilter struct {
 	WriterPrincipal string `json:"writer_principal,omitempty"`
 }
 
+type ReadTimeParams struct {
+	WPID     string `json:"wp_id"`
+	BranchID string `json:"branch_id"`
+	At       *Hlc  `json:"at_hlc,omitempty"`
+}
+
+type ReadTimeResult struct {
+	BranchID string `json:"branch_id"`
+	SnapID   string `json:"snap_id"`
+	TxSeq    int64  `json:"tx_seq"`
+	Hlc      Hlc    `json:"hlc"`
+}
+
 type QueryParams struct {
 	WPID      string         `json:"wp_id"`
 	BranchID  string         `json:"branch_id,omitempty"`

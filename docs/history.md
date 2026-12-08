@@ -48,7 +48,7 @@ Observability records that something ran, not how to restore a tree. Time travel
 
 | Usage | Meaning |
 |---|---|
-| `history.read_time <ws_id> <branch_id> [--at hlc]` | Latest committed point at or before HLC; no new table |
+| `eh.read_time <ws_id> <branch_id> [--at hlc]` | Latest committed point at or before HLC; no new table |
 | `history.query <ws_id> [--branch id] [--from-hlc t] [--to-hlc t] [--cursor c] [--limit N]` | Keyset history page; returns the page's `read_time` |
 
 ### Record

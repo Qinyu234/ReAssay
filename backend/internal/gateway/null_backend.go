@@ -17,6 +17,10 @@ func (NullBackend) Query(ctx context.Context, p QueryParams) (QueryResult, error
 	return QueryResult{}, errorf(ErrUnknownWorkspace, "wp_id", p.WPID)
 }
 
+func (NullBackend) ReadTime(ctx context.Context, p ReadTimeParams) (*ReadTimeResult, error) {
+	return nil, errorf(ErrUnknownWorkspace, "wp_id", p.WPID)
+}
+
 func (NullBackend) Diff(ctx context.Context, p DiffParams) (DiffResult, error) {
 	return DiffResult{}, newError(ErrUnknownSnapshot)
 }

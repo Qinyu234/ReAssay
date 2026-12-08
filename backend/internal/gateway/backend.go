@@ -36,6 +36,7 @@ type WorkspaceAPI interface {
 
 type HistoryAPI interface {
 	Query(ctx context.Context, p QueryParams) (QueryResult, error)
+	ReadTime(ctx context.Context, p ReadTimeParams) (*ReadTimeResult, error)
 	Diff(ctx context.Context, p DiffParams) (DiffResult, error)
 	Reconstruct(ctx context.Context, p ReconstructParams) (ReconstructResult, error)
 	Fork(ctx context.Context, p ForkParams) (ForkResult, error)

@@ -26,6 +26,12 @@ eh.query({ wp_id: string; branch_id?: string;
   // TxLogRow = { tx_seq, branch_id, hlc_wall_ms, hlc_counter, base_snap_id, new_snap_id,
   //              writer_principal, is_reversible, changed_path_count, invocation_ids: string[] }
 
+eh.read_time({ wp_id: string; branch_id: string; at_hlc?: Hlc }) ->
+  { branch_id: string; snap_id: string; tx_seq: number; hlc: Hlc } | null
+  // Latest committed point at or before at_hlc (or latest recorded point when
+  // at_hlc is omitted); null when no point exists. No new table; canonical scan
+  // of append-only history.
+
 eh.diff({ object: { kind: "path"|"snapshot"|"workspace"; ref: string };
           a: SnapRef; b: SnapRef }) ->                                // SnapRef = { snap_id } | { hlc: Hlc }
   { changed_paths: Array<{ path: string; kind: "added"|"removed"|"modified";

@@ -206,6 +206,95 @@
       ]
     },
     {
+      "name": "eh.read_time",
+      "description": "eh.read_time — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.2 Execution history",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "at_hlc": {
+            "additionalProperties": false,
+            "properties": {
+              "counter": {
+                "type": "number"
+              },
+              "wall_ms": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "counter",
+              "wall_ms"
+            ],
+            "type": "object"
+          },
+          "branch_id": {
+            "type": "string"
+          },
+          "wp_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch_id",
+          "wp_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "branch_id": {
+                "type": "string"
+              },
+              "hlc": {
+                "additionalProperties": false,
+                "properties": {
+                  "counter": {
+                    "type": "number"
+                  },
+                  "wall_ms": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "counter",
+                  "wall_ms"
+                ],
+                "type": "object"
+              },
+              "snap_id": {
+                "type": "string"
+              },
+              "tx_seq": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "branch_id",
+              "hlc",
+              "snap_id",
+              "tx_seq"
+            ],
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrAmbiguousHlc",
+        "ErrMountPathCollision",
+        "ErrStaleBranch",
+        "ErrCrossesIrreversible"
+      ]
+    },
+    {
       "name": "eh.diff",
       "description": "eh.diff — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
       "x-section": "1.2 Execution history",

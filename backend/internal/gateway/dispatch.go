@@ -39,6 +39,12 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.backend.Query(ctx, p)
+	case "eh.read_time":
+		var p ReadTimeParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.ReadTime(ctx, p)
 	case "eh.diff":
 		var p DiffParams
 		if err := paramsFor(params, &p); err != nil {

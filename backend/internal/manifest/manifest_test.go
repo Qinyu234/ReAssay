@@ -114,7 +114,7 @@ func TestMethodSetIsTheContract(t *testing.T) {
 	want := []string{
 		"workspace.list_roots",
 
-		"eh.query", "eh.diff", "eh.reconstruct", "eh.fork", "eh.rollback_to",
+		"eh.query", "eh.read_time", "eh.diff", "eh.reconstruct", "eh.fork", "eh.rollback_to",
 		"branch.list",
 
 		"session.create", "session.list", "session.get",

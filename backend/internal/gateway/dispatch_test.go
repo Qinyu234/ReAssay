@@ -28,6 +28,11 @@ var dispatchCases = []dispatchCase{
 		wantResultMembers: []string{"items", "has_more"}, wantParamsMembers: []string{"wp_id", "limit"},
 	},
 	{
+		method: "eh.read_time", params: `{"wp_id":"w1","branch_id":"b1"}`, wantBackend: "eh.read_time",
+		wantResultMembers: []string{"branch_id", "snap_id", "tx_seq", "hlc"},
+		wantParamsMembers: []string{"wp_id", "branch_id"},
+	},
+	{
 		method: "eh.diff", params: `{"object":{"kind":"path","ref":"p"},"a":{"snap_id":"s1"},"b":{"snap_id":"s2"}}`,
 		wantBackend: "eh.diff", wantResultMembers: []string{"changed_paths"},
 		wantParamsMembers: []string{"object", "a", "b"},

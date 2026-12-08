@@ -196,6 +196,11 @@ func (b *recordingBackend) Query(ctx context.Context, p QueryParams) (QueryResul
 	return QueryResult{Items: []TxLogRow{}, HasMore: false}, b.err
 }
 
+func (b *recordingBackend) ReadTime(ctx context.Context, p ReadTimeParams) (*ReadTimeResult, error) {
+	b.record("eh.read_time", p)
+	return &ReadTimeResult{BranchID: p.BranchID, SnapID: "s1", TxSeq: 1, Hlc: Hlc{}}, b.err
+}
+
 func (b *recordingBackend) Diff(ctx context.Context, p DiffParams) (DiffResult, error) {
 	b.record("eh.diff", p)
 	return DiffResult{ChangedPaths: []ChangedPath{}}, b.err
