@@ -26,28 +26,29 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - Root `README.md` and `docs/README.md` are navigation-only.
 - `docs/session.md` models `session` as a virtual append-only pointer list over a real `context` stream.
 - A2 slimmed the cross-cutting and surface docs without losing decisions.
-- B1 basic transcript and B2 CSS hook are present. B1 full inspection, pagination, and B2 wiring are parked as uncommitted implementation until docs are signed off.
-- Backend Phase-1 store/RPC exists. Pre-change baseline passed backend `go test ./...`, targeted `internal/store`, and `internal/manifest`; parked code changes are unverified.
+- B1 basic transcript, full expandable inspection, complete pagination drain, explicit gaps, and visible load errors are present. B2 is still a CSS hook; wiring is pending.
+- C1 is implemented: append-only `session_entries`; session create/append/read/grep/glob/archive; context create/read/grep/archive; archived read/grep; context seal marker. Verified with backend `go test ./...`, app `typecheck`/`test`/`build`, focused Playwright inspection tests, and root `go test ./...`.
+- C0 dead-code and reserved-field alignment remains open. `docs/engineering/schema_and_contracts.md` §1.7 now marks each reserved field/table as implemented or reserved.
 - Workflow + experiment investigation is complete in D1, but no selection is final. The owner wants the paradigm strengths and weaknesses learned before choosing. Provisional recommendation: minimal ReAssay durable workflow kernel + thin experiment matrix/script/evaluation layer; runner-up: Temporal + adapter. D2 waits for owner selection. See `docs/engineering/proposals/workflow_and_experiment_selection.md`.
 - B3 is a long-term research direction, not an immediate feature. A research note now covers game-engine-level streaming, game feel, `Wuselfaktor`, and candidate directions without selecting one: `docs/engineering/proposals/engagement_research.md`. Owner review is pending.
 - `main` is synchronized with `origin/main`; docs-first corrections and parked code are uncommitted in the working tree.
 
 ## Ordered remaining work
 
-Completed: Phase 0 `A0`/`A1`/`A2`/`A3`; B1 basic transcript. D1 investigation is complete; owner selection is pending. Order below is execution order, not a claim of completion. Parallel rows must not edit the same files.
+Completed: Phase 0 `A0`/`A1`/`A2`/`A3`; C1; B1 basic transcript and full inspection. D1 investigation is complete; owner selection is pending. Order below is execution order, not a claim of completion. Parallel rows must not edit the same files.
 
 | Order | Work | Prerequisites / gate | Status |
 |---:|---|---|---|
 | 0 | `D1` owner decision after reviewing paradigm lessons and trade-offs; `B3` long-term research note | D1 report; owner input | D1 owner review pending; B3 note drafted |
-| 1 | `C1` session/context + store alignment; `C0` dead-code + backend/docs alignment | A1/A2; docs contract signed off | code parked; docs first |
+| 1 | `C1` session/context + store alignment; `C0` dead-code + backend/docs alignment | A1/A2; docs contract signed off | `C1` done and verified; `C0` open |
 | 2 | `C2` filesystem, workspace, history | C1 | blocked until C1 |
 | 3 | `C3` authority, concurrency | C2 | blocked until C2 |
 | 4 | `D2` minimal workflow kernel design | D1 owner selection | blocked until owner selection |
 | 5a | `D3` workflow implementation + append-only OTel span writer | D2 | blocked until D2 |
 | 5b | `E1` experiment model + registration safety + agent boundary | D2 | blocked until D2; can run parallel with D3 on non-overlapping files |
 | 6 | `E2` executable experiment runtime + cells + oracles + repeated trials + recorded environment + failed cells + accumulated matrix + optional promotion | E1 + D3 | blocked until E1/D3 |
-| parallel | `B1` full visibility + expandable inspection | B1 basic transcript | code parked until docs sign-off; app files only |
-| parallel | `B2` trace mirrors left/right; tool center | B1 | blocked until B1 full-visibility slice; app files only after B1 releases them |
+| parallel | `B1` full visibility + expandable inspection | B1 basic transcript | done and verified |
+| parallel | `B2` trace mirrors left/right; tool center | B1 | ready; app files released by B1 |
 | parallel | `B3` long-term engagement research | B1 + owner direction | research note only; no implementation |
 | parallel | `F1` multiplayer, multiagent, multiplatform authority, ownership/lease, revocation, attenuation, web permission | C3 | blocked until C3 |
 
@@ -90,9 +91,9 @@ A0 decisions (done)
 Backend critical path: `A0 → A1/A2 → C1 → C2 → C3 → F1`.
 Product critical path: `A0 → D1 → D2 → D3 → E2`.
 
-Completed: `A1`, `A2`, `B1` (basic transcript). D1 investigation is complete, but selection is not.
+Completed: `A1`, `A2`, `C1`, and `B1` (basic transcript + full inspection). D1 investigation is complete, but selection is not.
 
-Ready after docs sign-off: `B1` full inspection, `B2`, `C1`, and `C0` (with C1). `D2` waits for owner selection after D1 paradigm review. `B3` is research-only until the owner chooses a long-term direction. `E1` waits for `D2`; `E2` waits for `E1` + `D3`.
+Ready now: `C0`, `B2`, and `C2` (after C1). `D2` waits for owner selection after D1 paradigm review. `B3` is research-only until the owner chooses a long-term direction. `E1` waits for `D2`; `E2` waits for `E1` + `D3`.
 
 `D1` is an investigation and owner-selection gate, not a design. D1 recommendation and runner-up are evidence, not a final choice. `D2` waits for owner selection. `E1` cannot start before `D2` because experiment and workflow are selected jointly, workflow first.
 
@@ -167,7 +168,7 @@ Ready after docs sign-off: `B1` full inspection, `B2`, `C1`, and `C0` (with C1).
 
 ### Phase 1 — Substrate
 
-- [ ] **C1** `session`/`context`: virtual pointer list + real event stream; clear ownership and operation split.
+- [x] **C1** `session`/`context`: virtual pointer list + real event stream; clear ownership and operation split.
 - [ ] **C2** `filesystem`: real host-tree bytes, paths, metadata, recorded reversible mutations.
 - [ ] **C2** `workspace`: virtual mounts/root sets, app-provided domains, discovery scopes, toolchain slots, shims.
 - [ ] **C2** `history`: append-only events, snapshots, forward/backward ops, reconstruct/diff/fork/rewind.
@@ -197,7 +198,7 @@ Ready after docs sign-off: `B1` full inspection, `B2`, `C1`, and `C0` (with C1).
 
 ### Phase 4 — UI
 
-- [ ] **B1** Full visibility and expandable inspection of model activity and decision inputs/outputs.
+- [x] **B1** Full visibility and expandable inspection of model activity and decision inputs/outputs.
 - [x] **B1** Use one plain streaming transcript. No custom grid, no fixed three-pane layout.
 - [x] **B1** Only three row patterns:
   - `offset + block` (model, left)
@@ -239,10 +240,11 @@ Defaults below unblock work. The owner can veto any default; a veto re-opens the
 
 ## Verification
 
-- No CJK added in changed repo docs or code.
-- Link check after every rename, move, or doc slimming.
-- `go test ./internal/store -run TestResolveSchemaDocFromRepoRoot`
-- `go test ./internal/manifest`
-- `cd app; npm run typecheck; npm test; npm run build` after UI changes.
-- `pytest tests/backend/ddl` and `pytest tests/backend/rpc` when the binary and toolchain are available.
-- Track the pre-existing full-suite baseline separately; do not claim a clean suite until it is clean.
+- No CJK added in changed repo docs or code. Checked on the changed docs and code files.
+- Link check after every rename, move, or doc slimming. Local links in the changed docs resolve.
+- Backend: `cd backend; go test ./... -count=1` passed on 2026-12-08.
+- Root: `go test ./...` passed on 2026-12-08.
+- App: `npm run typecheck`, `npm test` (30 passed), and `npm run build` passed on 2026-12-08.
+- Focused Playwright: `npx playwright test e2e/inspection.spec.tsx e2e/pending-inspection.spec.ts` (8 passed) on 2026-12-08.
+- `pytest tests/backend/ddl tests/backend/rpc` is not runnable in this environment: `python` resolves to the Windows Store stub and no `py` launcher is installed. Do not claim these passed.
+- `git diff --check` passed after the code and docs changes.
