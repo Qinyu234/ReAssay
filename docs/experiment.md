@@ -1,91 +1,83 @@
-# experiment
+# `experiment`
 
-`experiment` is an experiment instance: one workflow, its parameter assignment and environment, plus collected results. The minimum lifecycle is **instance → run → collect → analyze**.
+Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
 
-The richer study schema below is an initial draft, not a fixed requirement. Do not add matrix or attribution machinery before the minimal loop needs it.
+Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`reference/upstream/`](reference/upstream/).
 
-It does not execute steps itself. A cell starts or references one `workflow` run; the experiment records the cell, applies oracles, and compares results.
+## Definition
 
-## Vocabulary
+`experiment` is **reproducible evaluation with a minimal core**: a **parameter matrix**, a **script**, and an **evaluation matrix**. Cells run assignments from the parameter matrix; read-only oracles score outputs into evaluation results. Nothing else is in the core. It does not promise promotion.
 
-Use mature experiment-tracking terms. The object remains `experiment`, but its internals map to established vocabulary:
+A cell's **environment** is the set of [`history`](history.md) modules judged to carry the association. With no associated history it is an explicit **black box**, never an inferred one. Environment definition is the hardest and most contentious part of experiment; it is recorded, not hidden configuration.
 
-| ReAssay | Mature term | Meaning |
-|---|---|---|
-| `study` / instance | experiment, study | one configured experiment instance |
-| `cell` | run, trial | one assignment and repetition |
-| `assignment` | case, sample | one task input and parameter assignment |
-| `oracle` | evaluator, scorer | read-only judgment producing metrics |
-| `comparison` | report, analysis | aggregated metrics and variance |
+## Necessity
 
-Borrow shapes from MLflow runs/artifacts, Optuna study/trial, Ray Tune trial, and Inspect AI task/sample/scorer. Do not invent a new vocabulary where these already fit.
+Base models change quickly, agent changes are usually unproven, and model actions can be irreversible; honest, reproducible trials separate improvement from folklore. Model randomness is recorded as `k` trials rather than smoothed into fake determinism. Reuse mature evaluation definitions; **A/B test, backtest, and bench compatibility are priority**, without inventing a separate evaluation framework.
 
-## Units
+The hard parts are setup, reuse of mature designs, permission safety under script registration, the agent-system boundary, and environment definition. `workflow` and `experiment` are selected jointly, **workflow first**; see [`D1`](engineering/proposals/workflow_and_experiment_selection.md). Agent-system concerns are model turn, session/context, tools, subagents, and presets; workflow owns durable control + dataflow; experiment only chooses matrix + script + evaluation.
+
+## Environment
+
+Environment is **associated `history`, not a second configuration truth.** For a cell it is the set of `history` modules judged to carry the association: workspace snapshot, toolchain/runtime, services, network/egress policy, secret references, clock, and any other recorded state that can change the result.
+
+- **Free configuration is still recorded.** Arbitrary environment inputs may describe the setup, but anything that can change a cell must resolve to those `history` modules before the cell starts.
+- **Unresolved means black box.** Anything that cannot be resolved stays black-box or partially recorded. It is never silently assumed, inferred, or filled in.
+- **Fingerprint before start.** The environment fingerprint is pinned at cell start. Cells are comparable only when the spec and environment fingerprint match; otherwise the difference belongs to the environment, not the agent.
+- **Failed and partial cells stay visible.** Failed cells, black-box cells, and environment mismatches are retained, not pruned.
+- **Mock events are beta and deferred.** Their vocabulary and schema should be defined through OTel before implementation; no hidden randomness or secret side channel may stand in for a recorded event.
+- **OTel is the highest-priority projection.** Traces, spans, events, metrics, and evaluation results use OTel vocabulary; canonical `history` remains the source of truth and OTel never becomes a second source.
+
+## Supported
+
+| Family | Supported examples (upstream) |
+|---|---|
+| Registered script | Pinned script or prebuilt artifact; reviewed adapter; explicit inputs/outputs; toolchain + environment; authority + reversibility; provenance + lifecycle; registration safety |
+| Pin task | Golden, benchmark, regression, backtest, or evaluation case with recorded inputs |
+| Vary one cluster | A/B test or ablation over model / preset / instructions / budget / pace / playbook |
+| Repeat | pass@k, repeated trials, A/B test, backtest, bench; preserve environment + variance |
+| Grade | test suites, golden diffs, LLM judges recorded as evaluation calls, regression/performance/scoring checks |
+| Compare | multi-lane views; A/B test, backtest, bench, accumulated metrics projected from recorded OTel rows (Langfuse/OTel as observability reference) |
+| Backtest | pinned historical inputs/outputs + recorded chronological/split + leakage policy + scoring; corrections append; replayed history is not new proof |
+| Bench | pinned benchmark tasks + metrics + repeated trials + environment fingerprint + resource budgets; retain failed cells + outputs + timing |
+| Promote (optional) | an explicit, separately authorized write-back of a winning configuration; never implied |
+| Accumulate | every cell keeps its specification, assignment, traces, and scores for later reuse |
+
+**Not compatible by design:** silent memory writes as promotion; replaying a recorded trajectory as proof; mid-run edits of the same spec hash (Goodhart); oracles that write the graded lane; pruning failed cells; treating promotion as the purpose or guarantee of an experiment.
+
+## Basic / minimum units & syntax
+
+**Units:** **spec** → **cell** → **oracle**. Promotion is an optional downstream action, not a unit of the core.
 
 | Unit | Role |
 |---|---|
-| `study` | Immutable comparison protocol: baseline `workflow_id`, candidate `workflow_id`s, assignment matrix, repetitions `k`, oracle/metric matrix, and pinned environment snapshots. |
-| `assignment` | One named input bundle and parameter assignment in the matrix. Materialized as a workflow input snapshot. |
-| `cell` | One `assignment × repetition`. References exactly one workflow `run_id`; failed cells stay visible. |
-| `oracle` | Registered read-only grader. It reads the run's recorded output snapshot and appends metric values; it never writes the graded lane. |
-| `comparison` | Aggregation over cells of one study with the same environment fingerprint. It does not mutate runs or cells. |
+| **spec** | Content-addressed experiment: `parameter_matrix`, registered `script`, `evaluation_matrix`, `k`, policy, associated `history` environment fingerprint, provenance |
+| **cell** | One `(assignment × repetition)` run of the agent configuration; exactly one [`trace`](traceability.md) |
+| **oracle** | Read-only grader with identity and recorded input references |
 
-## Minimal loop
+**Form:** usage by family.
 
-| Step | Instruction | Result |
-|---|---|---|
-| Create instance | `experiment.define <study:file>` | `study_id` |
-| Run | `experiment.run <study_id>` or repeated `experiment.run_cell` | workflow runs / cells |
-| Collect | `experiment.oracle <cell_id> <oracle_id>` | metric result |
-| Analyze | `experiment.compare <study_id>` | comparison |
+### Registered script (prerequisite)
 
-## Study selection (initial draft)
+`experiment.define` refers only to a registered script. Register id + version + source or prebuilt artifact + adapter + entrypoint + input/output schema + artifacts + pinned toolchain + recorded environment + required authority + reversibility + provenance + cleanup/lifetime; content-address what can be pinned. Registration is an **authority operation**. Declared capabilities are not self-granted; no ambient secrets; runtime authority is checked per cell; unknown or unpinned code is denied. Failed or rejected registration is recorded.
 
-A study compares a baseline workflow spec with one or more candidate specs. Each candidate must differ from the baseline on exactly one declared axis:
+### Pin / vary / run
 
-| Axis | What changes | What stays fixed |
-|---|---|---|
-| `agent_spec` | preset, model_spec, or auth_seed version | workflow graph, registered tools, assignments |
-| `workflow` | graph topology or step policy | agent_specs, assignments, environment |
-| `tool` | registered tool version or registration | workflow graph, agent_specs, assignments |
-| `environment` | workspace or toolchain snapshot | workflow graph, agent_specs, assignments |
-
-Changing more than one axis is still recorded, but the comparison is descriptive: it cannot attribute the result to one cause.
-
-Default metrics are `task_score`, `duration`, `cost`, and `variance`. The experiment subject is the agent itself, so these four are compared before any aggregate score. Reliability studies use `k >= 3`; smoke studies may use `k = 1`. Oracles remain read-only and never write the graded lane.
-
-## Instructions
-
-| Instruction | Contract |
+| Usage | Meaning |
 |---|---|
-| `experiment.define <study:file>` | Register an immutable study. Returns `study_id`; `k >= 1`; pins baseline and candidate workflow versions and environment snapshots. |
-| `experiment.run_cell <study_id:char+> <assignment_id:char+> <repetition:line>` | Start one workflow run for that cell; `0 <= repetition < k`. Returns `cell_id`. |
-| `experiment.oracle <cell_id:char+> <oracle_id:char+>` | Run one registered read-only grader and append its result. |
-| `experiment.compare <study_id:char+> [--metric <name:char+>]...` | Aggregate and compare cells with the same study and environment fingerprint. |
-| `experiment.read <study_id:char+> [--assignment <assignment_id:char+>] [--limit <count:line>]` | Read study configuration and recorded cells. |
-| `experiment.archive <study_id:char+>` | Seal the study. Existing cells and comparisons remain readable. |
+| `experiment.define --k N <parameter_matrix> <script> <evaluation_matrix>` | Content-addressed spec; explicit assignments; `k ≥ 1` |
+| `experiment.run_cell <spec_id> <assignment> <repetition>` | Run one `(assignment × repetition)` cell; `0 ≤ repetition < k` |
 
-## Composites
+### Grade / compare
 
-| Instruction | Contract |
+| Usage | Meaning |
 |---|---|
-| `experiment.run <study_id:char+> [--assignment <assignment_id:char+>]... [--repetition <line>]...` | Run selected pending cells; lowers to repeated `run_cell`. Fail closed on archived study. |
-| `experiment.grade <study_id:char+> [--cell <cell_id:char+>]... [--oracle <oracle_id:char+>]...` | Run declared read-only oracles over recorded cells; lowers to repeated `oracle`. |
-| `experiment.cancel <study_id:char+>` | Stop starting new cells; already started cells stay visible. |
+| `experiment.oracle <cell_id> <oracle_id>` | Read-only grader; records its input references |
+| `experiment.compare <spec_id> [--metric name...]` | Project pass, cost, and time from recorded rows |
 
-## Boundaries
+### Promote (optional)
 
-- `workflow` answers **how it ran**; `experiment` answers **what it is being compared against and how it is judged**.
-- A study references a workflow definition, never an ad-hoc script embedded in the experiment.
-- Exec registration and approval belong to `authority`. A study cannot grant execution rights.
-- A mid-run edit creates a new workflow spec, study hash, or both. There is no in-place parameter or config mutation.
-- The model under test never sees the study, assignments, oracles, metrics, or cell scores. It sees only its workflow input and projected context.
-- File bytes belong to `filesystem`; snapshots and traces belong to `traceability`.
-- Promotion is not part of `experiment`. It would be a separate authorized action and is never implied by a comparison.
+| Usage | Meaning |
+|---|---|
+| `experiment.promote <spec_id> <winner>` | Explicit write-back under [`authority.md`](authority.md); not a guarantee of the experiment |
 
-
-
-
-
-
-
+**Syntax:** mid-run edits mint a **new** spec hash. Every cell is one trace whose spans follow [`traceability.md`](traceability.md) **Span kinds** — a transition is a span, an oracle result is an event — and comparison aligns on the transition path, not on message order. Run the **task**; never replay a recorded trajectory as fake proof. Failed cells stay visible. Oracles never write the graded lane. Randomness is preserved as trials. Cells are comparable only when the environment fingerprint is pinned at cell start; otherwise variance belongs to the environment, not the agent. An experiment accumulates reproducible data; promotion happens only by an explicit, authorized action, and is never assumed.

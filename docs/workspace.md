@@ -1,67 +1,75 @@
-# workspace
+# `workspace`
 
-`workspace` is a virtual namespace over real source directories. A model sees only virtual paths such as `workspace/a/src/main.go`; it never sees `C:\a\src\main.go`. The host path exists only inside the workspace mount record and is never returned in a model-facing result or error.
+Standard shape: **Definition → Necessity → Supported → Basic / minimum units & syntax**.
 
-## Model
+Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`reference/upstream/`](reference/upstream/).
 
-```text
-C:\a\          -> workspace/a/
-C:\a\src\gen\  -> workspace/a/src/gen/
-D:\shared\lib\ -> workspace/lib/
-```
+## Definition
 
-A mount maps one real `source_root` to one virtual `mount_path`. Mounts may overlap: a nested mount can sit inside another mount, and two mounts may contribute entries to the same virtual directory. Resolution is an ordered overlay.
+`workspace` is an **OS-level virtual work place / namespace**, not merely host-filesystem mounts: it arranges `filesystem` roots, app documents, software domains, and toolchain slots. Real OS bytes remain [`filesystem.md`](filesystem.md); permission remains [`authority.md`](authority.md).
 
-## Mount and view
+## Necessity
 
-A workspace is a named ordered list of mounts.
+A human needs a stable, inspectable place to organize work; reuse, sandboxing, remote execution, and intrusive integration are easier as virtual arrangements over real or app-provided sources than as requirements on one real filesystem. Adapters/shims can expose ComputerUse, Blender, Unity, and other software inside existing `workspace`, `model_actuation`, `human_interface`, `history`, `trace`, `authority`, `concurrency`, and `workflow` boundaries.
 
-| Operation | Contract |
+**Extension boundary:** adapters/shims translate existing APIs, documents, app state, and actions; semantics need not match. Compatibility does not imply hidden side channels, new kernel objects, silent apply, fake undo, permission bypass, or semantic equivalence. Domain state stays in adapters; effects keep recorded correlation, authority, concurrency, reversibility/irreversible markers, and honest gaps.
+
+## Supported
+
+Instruction families we aim to cover (units/atoms or Preset lowering), not every vendor surface:
+
+| Family | Supported examples (upstream) |
 |---|---|
-| `workspace.create <name:char+>` | Create an empty named workspace. |
-| `workspace.open <name:char+>` | Select an existing workspace for the current page. |
-| `workspace.mount <virtual_path:path> <source_path:path>` | Add a mount. The default view is a snapshot. |
-| `workspace.unmount <virtual_path:path>` | Remove that mount from the workspace. Does not delete the source. |
-| `workspace.list [--after <cursor:path>] [--limit <count:line>]` | List mounts ordered by virtual path. |
-| `workspace.refresh <virtual_path:path>` | Re-snapshot that mount from its source. |
-| `workspace.resolve <virtual_path:path>` | Return an opaque `Root` handle plus relative path for `filesystem`. |
+| Open app / join app | Open/create/join/leave/switch app or session; choose or launch an app workspace. Resulting root/mount/discovery/toolchain changes belong here; lifecycle belongs to `human_interface`. Launch/join grants no permission or trust; mounting does not launch or join. |
+| Open roots | VS Code multi-root `folders[]`; Gemini `rootDirectory`; Pi `cwd`; Cline `--workspace`; attach/add/close root |
+| Navigate / confine | Paths under mounts; explorer / `pwd` |
+| Discover instructions | `AGENTS.md`; `GEMINI.md`; `CLAUDE.md` / Cursor rules; hierarchical, scoped |
+| Ignore / scope | `.gitignore` / `.geminiignore`; Kimi/Qwen default respect |
+| Trust UX (analogue only) | VS Code Workspace Trust; Copilot path allows / sandbox RW·RO·Denied |
+| Run local tools | VS Code tasks/debug; Docker exec; allowlisted `Boxfile` |
+| Fetch inbound | Size-capped quarantine inbox |
 
-The default is **snapshot view**: mounting takes a copy at that moment and does not follow later source changes. `workspace.refresh` is the only operation that updates the snapshot. Live-follow mode is not the default and must be explicit if added later.
+**Not compatible by design:** becoming a second filesystem (bytes stay under [`filesystem.md`](filesystem.md)); becoming the permission model (permission lives in [`authority.md`](authority.md)); ignore as ACL; auto-trusting in-repo tasks/settings; overlapping private/non-private `host_path`; scripting a sandbox language as mount API.
 
-`workspace.resolve` is the only way a model-facing call obtains a filesystem root. It rejects a virtual path that is not under a mount. The returned host-side identity is not serialized into model output.
+## Basic / minimum units & syntax
 
-## Overlap
+**Units:** **mount** → **root set** → **discovery scope** → **toolchain slot**.
 
-- The longest matching virtual prefix wins for a single path.
-- If two mounts have the same virtual path, the later mount is on top.
-- A read for a missing path falls through to the next overlapping mount, closest virtual prefix first.
-- A directory listing merges names from all overlapping layers. A name is shown once, from the highest layer that owns it.
-- If writes are later granted, a write targets only the top layer and never falls through. Today the model has no write registration.
-- Overlap is arrangement, not a merge on disk. No layer rewrites another layer.
+| Unit | Role |
+|---|---|
+| **mount** | `mount_path` ↔ `host_path` (`live` or `copy`) |
+| **root set** | Active mounts for the working period |
+| **discovery scope** | Default walk/search + instruction-file discovery (e.g. `.gitignore`, `AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) |
+| **toolchain slot** | Leased place for compilers/tests/hardened `git` (`Boxfile` probe) |
 
-## Permissions
+**Form:** arrangement atoms, not filesystem atoms. Usage: `<req>` / `[opt]`; closed flags.
 
-- `workspace` never grants permission. `authority` decides.
-- The model currently receives a **read registration** for mounted virtual paths.
-- The model currently receives **no write registration** for any workspace path. `tee`, `sed`, `mkdir`, `mv`, `rm`, `touch`, `truncate`, and `chmod` from a model call fail before touching the mount.
-- Reads, `stat`, `ls`, `find`, `grep`, `diff`, and `sha256sum` may use mounted paths within the read registration.
-- Errors report the virtual path. A source path may appear only in the host-side mount record and in explicit human administration, never in a model-visible error.
+### Open roots
 
-## Management
+| Usage | Meaning |
+|---|---|
+| `list_roots [wp_id]` | List admin + copy mounts |
+| `bind_mount <mount_path> <host_path> [--mode live\|copy]` | Declare mount; default `--mode live` |
+| `unbind <mount_path>` | Drop mount from root set |
 
-The management shape follows a VS Code multi-root workspace:
+### Navigate / confine
 
-- The explorer shows one virtual root with mounts as top-level folders. The UI action "Add Folder" is `workspace.mount`; "Remove Folder" is `workspace.unmount`.
-- Adding or removing a mount changes arrangement only; it does not copy files back to the source.
-- The workspace is the active set of mounts for a page. Switching workspaces changes the visible root set, not file bytes.
-- `refresh` is explicit. There is no hidden background sync and no default write-back.
-- Discovery and ignore rules shape attention inside a mount; they are not ACLs.
+`resolve <path>` confines a path under mounts and rejects it outside them.
 
-## Not owned
+### Discover / ignore
 
-- File bytes and file commands: `filesystem`.
-- Permission grants and write registration: `authority`.
-- Conflict and compensation: `concurrency`.
-- Snapshots, effect records, diffs, and restore: `traceability`.
-- Human page layout: `human_interface`.
-- Model call syntax: `model_actuation`.
+| Usage | Meaning |
+|---|---|
+| `discover_instructions [-n <name>...]` | Hierarchical `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` (defaults if `-n` omitted) |
+| `apply_ignore [--include-ignored]` | Walk/search scope from `.gitignore` (+ siblings); scope ≠ permission |
+
+Discovery and ignore shape **attention** inside an authorized read scope; they never grant or deny access. [`authority.md`](authority.md) owns the boundary.
+
+### Run tools / fetch
+
+| Usage | Meaning |
+|---|---|
+| `boxfile.run_probe <argv...> [--cwd path] [--timeout-ms N]` | Allowlisted probe under [`authority.md`](authority.md); process tree with group kill, exit/signal capture, output spill; irreversible effects need concrete approval |
+| `quarantine_fetch <url> [--max-bytes N]` | Size-capped, stripped inbound to quarantine mount |
+
+**Syntax:** mounts are declared data, not a scripting language; toolchain invocations are allowlisted probes. Private and non-private `host_path` trees must not overlap (equal, contain, or be contained). Instruction discovery records provenance, never execution permission. External writes on a `live` mount are observed and attributed by [`history.md`](history.md) and [`concurrency.md`](concurrency.md), never silently merged.

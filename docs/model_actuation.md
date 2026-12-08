@@ -1,126 +1,64 @@
-# model_actuation
+# `model_actuation`
 
-Instruction parsing: one JSON object `{"name": ..., "arguments": ...}`. Unknown name, unknown field, missing field, bad type, bad range, or trailing JSON rejects the whole call. Free prose is never executed.
+One of the `6+3+2` interaction surfaces. [`human_interface.md`](human_interface.md) covers human intent, review, steering, recovery, and app/root lifecycle; this document covers **accepted model utterances that may actuate the runtime**. Free prose does not run.
 
-## Edit
+## Definition
 
-Model filesystem and workspace calls. The model sees virtual workspace paths, never host paths.
+A closed call language of JSON `{ "name", "arguments" }`. Every accepted call has one class: **read** (inspect bytes or metadata within the current read scope), **write** (mutate nodes the caller owns), or **exec** (run a toolchain or command under the execution rule).
 
-### Instruction support
+Permission and authorization are owned by [`authority.md`](authority.md). Exact tool names, schemas, aliases, and tool-local failure mapping belong to the adapter that owns the tool; they are not kernel state.
 
-| Call | Lowering |
-|---|---|
-| `Stat` | `stat <path:path>` |
-| `List` | `ls <dir:dir> [--ignore <pattern:char+>]... [--respect-ignore] [--limit <count:line>]` |
-| `Glob` | `find <dir:dir> -name <pattern:char+> [--maxdepth <depth:line>] [--case-sensitive] [--hidden] [--include-ignored] [--after <cursor:path>] [--limit <count:line>]` |
-| `Read` | `cat <path:path> [--line <start:line>] [--char <start:char>] [--chars <count:char>]` |
-| `Grep` | `grep [-r] <pattern:char+> <path:path> [-F] [-i] [-n] [-A <n:line>] [-B <n:line>] [-C <n:line>] [-m <n:line>] [-l] [-c] [--glob <pattern:char+>] [--type <name:char+>] [--include-ignored] [--multiline] [--after <n:line>] [--limit <n:line>]` |
-| `Diff` | `diff <path:path> <path:path>` |
-| `Hash` | `sha256sum <path:path>` |
-| `Write` | `tee <path:path> <content:file> [--append] [--create-parents] [--expect-absent]` |
-| `Edit` | `sed <path:path> --old <old:file> --new <new:file> [--line <line:line>] [--all]` |
-| `Insert` | `sed <path:path> --insert <at:line>:<char> <text:file>` |
-| `Delete` | `sed <path:path> --delete <at:line>:<char> <count:char>` |
-| `Mkdir` | `mkdir <dir:path>` or `mkdir -p <dir:path>` |
-| `Rmdir` | `rmdir <dir:dir>` |
-| `Move` | `mv <src:path> <dst:path>` |
-| `Copy` | `cp <src:path> <dst:path>` or `cp -r <src:dir> <dst:dir>` |
-| `Remove` | `rm <path:path>` or `rm -r <dir:dir>` |
-| `Touch` | `touch <path:path>` |
-| `Truncate` | `truncate -s <size:char> <path:path>` |
-| `Chmod` | `chmod +x <path:path>` or `chmod -x <path:path>` |
-| `Patch` | batch of filesystem commands; one `traceability` batch |
-| `Command` | one accepted bash program from `filesystem.md` |
-| `WorkspaceList` | `workspace.list [--after <cursor:path>] [--limit <count:line>]` |
-| `WorkspaceResolve` | `workspace.resolve <virtual_path:path>` |
+## Necessity
 
-### High-level edit calls
+A model can act only through a finite accept set. Surface imitation belongs in the adapter; every accepted call must lower to a minimum unit in the six objects or be refused, with no parallel kernel or hidden side channel.
 
-| Model call | Lowering |
-|---|---|
-| `Copy` | `cp` / `cp -r` |
-| `Move` | `mv` |
-| `Rename` | `mv` |
-| `CreateFile` | `tee --expect-absent` |
-| `CreateDir` | `mkdir` / `mkdir -p` |
-| `Remove` | `rm` / `rm -r` |
-| `Search` | `grep -r` with workspace ignore rules; aliases `Grep` |
-| `AddFolder` | `workspace.mount`; rejected for the model because it has no workspace write registration |
-| `RemoveFolder` | `workspace.unmount`; rejected for the model because it has no workspace write registration |
-Vendor aliases: `Read`/`read_file`/`view`, `read_many_files`, `list_directory`, `Glob`/`glob`, `Grep`/`grep_search`, `Write`/`write_file`, `Edit`/`edit`/`replace`/`str_replace`, `str_replace_editor`, `apply_patch`/`patch`, `NotebookEdit`, `ReadMediaFile`/`read_image`. They lower to the calls above and never widen the set.
+Call -> result or failure records preserve concrete arguments (including rewritten ones), provenance, constraints, authority checks, outputs, errors, model/preset where recorded, and correlation, rendered expandably by [`human_interface.md`](human_interface.md); full visibility adds no hidden calls, side channels, or claims about private model reasoning.
 
-## Brief
+**Composition before new atoms.** A capability is lowered by composing existing atoms, even across objects, whenever the composition is honest. A dedicated instruction is justified only when the capability needs single-instruction atomicity — for example an atomic multi-row commit, an idempotent send, or a multi-scope rewind that must check irreversible markers in one step.
 
-Context and session are runtime/human-owned. The model receives only the projected context window. The model does not directly call session control; the runtime executes it on the model turn's behalf.
+## Supported
 
-The model never receives an actuator for `agent_spec`, `model_spec`, `think_effort`, `temperature`, `loop`, or `auth_seed`. It cannot change its own configuration or permissions. Config changes are human/runtime instructions that create new records.
-
-### Instruction support
-
-| Operation | API | Direct model call |
+| Habit surface | Class | Lowers to |
 |---|---|---|
-| Define agent spec | `agent_spec.define` | no |
-| Read agent spec | `agent_spec.read` | no |
-| Create session from agent spec | `session.create` | no |
-| Send dialog message | `session.send` | no |
-| Steer active turn | `session.steer` | no |
-| Cancel turn | `session.cancel` | no |
-| Compact | `session.compact` | no |
-| Fork session | `session.fork` | no |
-| Retry | `session.retry` | no |
-| Switch model/config | `session.set_model` | no |
-| Read context | `context.read` | no |
-| Search context | `context.grep` | no |
+| `Read` / `Glob` / `Grep` / `list_directory` / `view` | **read** | `filesystem`: `cat` / `glob` / `grep` / `ls`; `workspace`: `resolve` |
+| `Write` / `Edit` / `StringReplace` / `apply_patch` | **write** | `filesystem`: `tee` / bounded `sed` (adapter lowering) |
+| `mkdir` / `rmdir` / `mv` / `rm` / `chmod` | **write** | corresponding `filesystem` mutations |
+| `Command <simple>` | **exec** | allowlisted filesystem atoms or `boxfile.run_probe` |
+| `history.query` / `history.diff` / `history.reconstruct` | **read** | `history` read projections |
+| `history.rewind` / `history.fork` | **exec** (recorded) | [`history.md`](history.md); rewind follows authorization |
+| `workflow` inspect / advance | **exec** (recorded) | [`workflow.md`](workflow.md); durable recorded transition table over steps |
+| `experiment` run / compare | **exec** (recorded) | [`experiment.md`](experiment.md); candidate |
+| `spawn_child` | **exec** (delegation) | [`session.md`](session.md) plus [`authority.md`](authority.md); candidate |
+| External push / purge / public egress from private data | **exec — irreversible** | [`authority.md`](authority.md) |
 
-## Assay
+Surface names may mimic vendors. Aliases live in the adapter or preset, never in kernel state.
 
-Workflow and experiment are runtime/human-owned. The model does not define or start workflows, append run events, define studies, start cells, or grade results.
+## Basic / minimum units & syntax
 
-The model under test never sees the study, assignments, oracles, metrics, or cell scores. It sees only its workflow input and projected context. This separation prevents the subject from optimizing against the grader.
+**Units:** **call** → **name** → **arguments** → **result** → **failure**.
 
-### Instruction support
+**Form:** one JSON object per call. `<req>` / `[opt]`.
 
-| Operation | API | Direct model call |
-|---|---|---|
-| Define workflow | `workflow.define` | no |
-| Start workflow run | `workflow.start` | no |
-| Append workflow event | `workflow.append` | no |
-| Read workflow run | `workflow.read` | no |
-| Archive workflow run | `workflow.archive` | no |
-| Cancel workflow run | `workflow.cancel` | no |
-| Signal workflow run | `workflow.signal` | no |
-| Fork workflow run | `workflow.fork` | no |
-| Register script | `authority.register_script` | no |
-| Read script registration | `authority.read_script` | no |
-| Revoke script registration | `authority.revoke_script` | no |
-| Define experiment study | `experiment.define` | no |
-| Run experiment cell | `experiment.run_cell` | no |
-| Run oracle | `experiment.oracle` | no |
-| Compare cells | `experiment.compare` | no |
-| Read experiment study | `experiment.read` | no |
-| Archive experiment study | `experiment.archive` | no |
-| Run all pending cells | `experiment.run` | no |
-| Grade recorded cells | `experiment.grade` | no |
-| Cancel experiment | `experiment.cancel` | no |
+### Read
 
-## Hybrid
+`Read <path> [window]` bounded content read; `Glob [dir] [pattern] [depth]` bounded path match; `Grep <pattern> [path] [flags]` content search.
 
-Calls accepted by both human and model surfaces. Permissions remain separate; the model currently has read registration only.
+### Write (reversible when recorded)
 
-### Instruction support
+Edit is read-before-edit: it must be based on a read of the same base, and a base changed by anyone else fails closed with a stale anchor. Exact-string uniqueness is the edit contract, not an adapter preference. A multi-file patch may be one adapter call; it lowers to several writes and exactly one `history.commit_batch`, because the batch is the atomic unit.
 
-| Model call | Human command |
+| Usage | Meaning |
 |---|---|
-| `Stat` | `stat <path:path>` |
-| `List` | `ls <dir:dir> ...` |
-| `Glob` | `find <dir:dir> -name <pattern:char+> ...` |
-| `Read` | `cat <path:path> ...` |
-| `Grep` | `grep ...` |
-| `Diff` | `diff <path:path> <path:path>` |
-| `Hash` | `sha256sum <path:path>` |
-| `WorkspaceList` | `workspace.list ...` |
-| `WorkspaceResolve` | `workspace.resolve <virtual_path:path>` |
+| `Write <path> <content>` | create or overwrite |
+| `Edit <path> <old> <new>` | exact replacement; unique unless the adapter says otherwise |
+| `mkdir` / `rmdir` / `mv` / `rm` / `chmod` | thin tree mutations only |
 
+### Exec
 
+`Command <simple>` is a closed declarative command: no pipes, redirects, variables, subshells, or control flow. An irreversible command needs concrete approval plus authorization before execution.
 
+### Tool failures
 
+Failures are **tool-local**, not a global error constitution. The adapter documents what its callers need to know: read — missing path, path outside mount, stale snapshot; write — missing ownership, outside mount, node-kind mismatch; edit — stale or ambiguous anchor, including a base changed by a human or external tool; command — non-allowlisted shape or missing irreversible authorization; history — unavailable snapshot, irreversible marker before the rewind target.
+
+**Syntax:** one call object. The adapter owns its schema and aliases; the kernel owns permission checks and lowering. Concurrency ordering is owned by [`concurrency.md`](concurrency.md); trace projection by [`traceability.md`](traceability.md).

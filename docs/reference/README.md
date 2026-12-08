@@ -4,9 +4,9 @@ This directory curates primary-source comparisons of model-visible tools initial
 
 **Raw upstream captures** (for mechanical `sha256` verification) live under [`upstream/`](upstream/) with [`upstream/INDEX.json`](upstream/INDEX.json). Summaries here must cite those files when claiming vendor/system facts; re-fetch only when intentionally refreshing evidence.
 
-ReAssay uses `context` for model-message history and `traceability` for compiled instruction history and snapshot reconstruction. Vendor references retain vendor terms such as “session”; those terms are evidence about the product, not ReAssay concept names. Multiword ReAssay identifiers use `snake_case`.
+ReAssay uses `context` for model-message history and `history` (the generalized `Tape` substrate) for compiled instruction history and snapshot reconstruction. Vendor references retain vendor terms such as “session”; those terms are evidence about the product, not ReAssay concept names. Multiword ReAssay identifiers use `snake_case`.
 
-Start with [model_visible_tools.md](model_visible_tools.md) for the comparison across seven vendors and [agent_tool_inventory.md](agent_tool_inventory.md) for the investigation notes. See [workflow_cases.md](workflow_cases.md) for LangGraph, n8n, and Temporal workflow shapes mapped to ReAssay syntax.
+Start with [`model_visible_tools.md`](model_visible_tools.md) for the comparison across seven vendors and [`agent_tool_inventory.md`](agent_tool_inventory.md) for the investigation notes.
 
 For a deduplicated catalog of model-facing and human-facing capabilities, Bash surface, `experiment`/`trace` functions, product-specific differences, and fit to the `6+3+2` core, see [`capability_inventory.md`](capability_inventory.md) and [`instruction_catalog.md`](instruction_catalog.md).
 
@@ -14,9 +14,17 @@ For a deduplicated catalog of model-facing and human-facing capabilities, Bash s
 
 The `6+3+2` core documents under `docs/` cite this reference layer and each other only. This layer and the deeper engineering notes may link back up to those concept documents.
 
-## Workflow cases
+## Survey index
 
-LangGraph, n8n, and Temporal workflow shapes are mapped to ReAssay syntax in [workflow_cases.md](workflow_cases.md). Historical engineering survey files are not part of this tree and are not maintained.
+The product surveys behind the concept documents live under `../engineering/research/` and are indexed here so the concept documents do not link into engineering directly.
+
+- [`../engineering/research/filesystem_product_survey.md`](../engineering/research/filesystem_product_survey.md)
+- [`../engineering/research/workspace_product_survey.md`](../engineering/research/workspace_product_survey.md)
+- [`../engineering/research/context_product_survey.md`](../engineering/research/context_product_survey.md)
+- [`../engineering/research/execution_history_product_survey.md`](../engineering/research/execution_history_product_survey.md)
+- [`../engineering/research/workflow_product_survey.md`](../engineering/research/workflow_product_survey.md)
+- [`../engineering/research/experiment_product_survey.md`](../engineering/research/experiment_product_survey.md)
+- [`../engineering/research/microsoft_agent_survey.md`](../engineering/research/microsoft_agent_survey.md)
 
 ## Pi API references
 
@@ -66,9 +74,3 @@ These references describe user-operated functions such as vendor session command
 - DeepSeek, GLM, Kimi, and Qwen controls are documented in the linked harness/product references above; exact command menus depend on the active product and profile.
 
 These references are research inputs, not specifications ReAssay has adopted. Upstream pages can change; verify against upstream documentation when making compatibility decisions. Where a vendor does not publish the full initialized schema, that limit is stated rather than inferred from product capabilities.
-
-
-
-
-
-
