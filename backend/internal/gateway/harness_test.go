@@ -192,37 +192,37 @@ func (b *recordingBackend) ListRoots(ctx context.Context, p ListRootsParams) (Li
 }
 
 func (b *recordingBackend) Query(ctx context.Context, p QueryParams) (QueryResult, error) {
-	b.record("eh.query", p)
+	b.record("history.query", p)
 	return QueryResult{Items: []TxLogRow{}, HasMore: false}, b.err
 }
 
 func (b *recordingBackend) ReadTime(ctx context.Context, p ReadTimeParams) (*ReadTimeResult, error) {
-	b.record("eh.read_time", p)
+	b.record("history.read_time", p)
 	return &ReadTimeResult{BranchID: p.BranchID, SnapID: "s1", TxSeq: 1, Hlc: Hlc{}}, b.err
 }
 
 func (b *recordingBackend) Diff(ctx context.Context, p DiffParams) (DiffResult, error) {
-	b.record("eh.diff", p)
+	b.record("history.diff", p)
 	return DiffResult{ChangedPaths: []ChangedPath{}}, b.err
 }
 
 func (b *recordingBackend) Reconstruct(ctx context.Context, p ReconstructParams) (ReconstructResult, error) {
-	b.record("eh.reconstruct", p)
+	b.record("history.reconstruct", p)
 	return ReconstructResult{SnapID: p.SnapID}, b.err
 }
 
 func (b *recordingBackend) Fork(ctx context.Context, p ForkParams) (ForkResult, error) {
-	b.record("eh.fork", p)
+	b.record("history.fork", p)
 	return ForkResult{BranchID: "b1"}, b.err
 }
 
 func (b *recordingBackend) RollbackTo(ctx context.Context, p RollbackParams) (RollbackResult, error) {
-	b.record("eh.rollback_to", p)
+	b.record("history.rollback_to", p)
 	return RollbackResult{NewSnapID: "s1"}, b.err
 }
 
 func (b *recordingBackend) RecordIrreversible(ctx context.Context, p RecordIrreversibleParams) (RecordIrreversibleResult, error) {
-	b.record("eh.record_irreversible", p)
+	b.record("history.record_irreversible", p)
 	return RecordIrreversibleResult{NewSnapID: "s1", TxSeq: 1, Hlc: Hlc{}}, b.err
 }
 

@@ -472,7 +472,7 @@ export function SessionRoute() {
       try {
         const token = getAdminToken() ?? 'mock';
         const head = await gateway['branch.head']({ branch_id: session.branch_id });
-        const result = await gateway['eh.fork']({
+        const result = await gateway['history.fork']({
           snap_id: head.head_snap_id,
           target_mount_path: `/scratch/fork_${Date.now()}`,
           principal_token: token,
@@ -498,7 +498,7 @@ export function SessionRoute() {
       try {
         const token = getAdminToken() ?? 'mock';
         const previousSeq = Math.max(1, lastSeq - 1);
-        const result = await gateway['eh.rollback_to']({
+        const result = await gateway['history.rollback_to']({
           object: { kind: 'conversation', ref: session.session_id },
           target: { tx_seq: previousSeq },
           principal_token: token,

@@ -39,10 +39,10 @@ describe('MockGateway contract', () => {
     expect(file.truncated).toBe(false);
   });
 
-  it('eh.query returns ordered tx rows with pinned field names', async () => {
+  it('history.query returns ordered tx rows with pinned field names', async () => {
     const gw = make();
     const ctx = await gw.defaultContext();
-    const page = await gw['eh.query']({ wp_id: ctx.wp_id, branch_id: ctx.branch_id, limit: 200 });
+    const page = await gw['history.query']({ wp_id: ctx.wp_id, branch_id: ctx.branch_id, limit: 200 });
     expect(page.items.length).toBeGreaterThan(0);
     const seqs = page.items.map((r) => r.tx_seq);
     expect([...seqs].sort((a, b) => a - b)).toEqual(seqs);
@@ -50,10 +50,10 @@ describe('MockGateway contract', () => {
     expect(Array.isArray(page.items[0]?.invocation_ids)).toBe(true);
   });
 
-  it('eh.diff reports changed paths between snaps', async () => {
+  it('history.diff reports changed paths between snaps', async () => {
     const gw = make();
     const ctx = await gw.defaultContext();
-    const diff = await gw['eh.diff']({
+    const diff = await gw['history.diff']({
       object: { kind: 'workspace', ref: ctx.snap_id },
       a: { snap_id: 'snap_0003' },
       b: { snap_id: ctx.snap_id },

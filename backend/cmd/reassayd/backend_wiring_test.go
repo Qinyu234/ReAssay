@@ -27,7 +27,7 @@ func TestStoreBackendUnknownWorkspace(t *testing.T) {
 	}
 	_, err = sb.Query(context.Background(), gateway.QueryParams{WPID: "missing"})
 	if gateway.ErrCodeOf(err) != gateway.ErrUnknownWorkspace {
-		t.Fatalf("eh.query code = %q, want %q", gateway.ErrCodeOf(err), gateway.ErrUnknownWorkspace)
+		t.Fatalf("history.query code = %q, want %q", gateway.ErrCodeOf(err), gateway.ErrUnknownWorkspace)
 	}
 	_, err = sb.ListRoots(context.Background(), gateway.ListRootsParams{WPID: "missing"})
 	if gateway.ErrCodeOf(err) != gateway.ErrUnknownWorkspace {
@@ -67,7 +67,7 @@ func TestStoreBackendEmptyWorkspace(t *testing.T) {
 	}
 	q, err := sb.Query(context.Background(), gateway.QueryParams{WPID: "w1"})
 	if err != nil {
-		t.Fatalf("eh.query: %v", err)
+		t.Fatalf("history.query: %v", err)
 	}
 	if len(q.Items) != 0 || q.HasMore {
 		t.Fatalf("query = %+v, want empty page", q)

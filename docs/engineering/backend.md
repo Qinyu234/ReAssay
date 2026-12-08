@@ -12,11 +12,11 @@ The current spec closes the full basic-dev loop for the MVP. Build exactly this 
 | Model turn loop | `context.append` / `context.send` / `context.read` | Projection only; idempotent via `context_send_reservations` |
 | Session lifecycle | `sessions` wait states: `Ready` / `WaitingTool` / `WaitingHuman` / `Stopped` | Plain states, no blocking taxonomy |
 | Workspace mounts | `meta_workspace_roots` + `mount_path` mapping | Two-tree model; exclusive workbench assumption + startup drift diff |
-| Traceability / rollback / fork / diff / replay | `eh.*` only | `context` never exposes history |
+| Traceability / rollback / fork / diff / replay | `history.*` only | `context` never exposes history |
 | Default tools | `git` (hardened flag allowlist) | Docker / browser: **out of scope for Phase 1** |
 | Full-auto `/compact` | `session.compact` (Session Epoch Rotation) | Atomic rollover (`ctx_k` archived $\to$ `ctx_{k+1}` created with Kernel-Asserted Substrate Header + Fenced Model Summary Body; zero files written into user git workspace) |
 
-**First implementation task** (the one true spec gap): enumerate the MVP's **`tools/list` manifest** — one JSON Schema per exposed tool (`fs_*`, `context.*`, `eh.*`, `workspace.*`, `session.*`). Derive each schema mechanically from [`schema_and_contracts.md`](schema_and_contracts.md) table columns; do not invent new parameters.
+**First implementation task** (the one true spec gap): enumerate the MVP's **`tools/list` manifest** — one JSON Schema per exposed tool (`fs_*`, `context.*`, `history.*`, `workspace.*`, `session.*`). Derive each schema mechanically from [`schema_and_contracts.md`](schema_and_contracts.md) table columns; do not invent new parameters.
 
 ## 1. Copy Sources (copy direction)
 
@@ -72,6 +72,6 @@ Copy these verbatim in spirit, adapting names to our canonical model:
 3. OCC two-phase commit + CAS blobs + atomic host materialization; restart snapshot diff.
 4. Gateway envelope + per-boot token + `exec_tickets` + pre-read taint.
 5. `context.*` + session wait-state machine + DeepSeek (`openai_chat`) adapter with per-model `thinking_effort`.
-6. `eh.fork` / `eh.rollback_to` / `eh.diff` (+ `eh.replay` split into `state_scrub` / isolated `reexec`).
+6. `history.fork` / `history.rollback_to` / `history.diff` (+ `history.replay` split into `state_scrub` / isolated `reexec`).
 7. `tools/list` manifest generation from the schema doc; MCP stdio transport for agent clients.
 8. Append-only `trace_span_*` writers feeding the frontend's three views.

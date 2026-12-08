@@ -51,7 +51,7 @@
 | go-git v6 `format/diff` | `UnifiedEncoder` with `DefaultContextLines`, `a/`/`b/` prefixes, color config; diff core delegated to `go-xdiff`. | `go-xdiff` is **LGPL-2.1** — a license hazard for a closed local binary; encoder also drops similarity scores. |
 | `similar` 3.2.1 | Myers/patience/histogram + git's indent heuristic + unified output, 269M downloads. | Rust; same cgo/toolchain cost as item 3, for a component that is not performance-critical. |
 
-**Canonical format.** `eh.diff` must be byte-exact and export as SWE-bench `model_patch`, which is `git diff` text applied by `git apply`. Therefore the **internal representation must already be a git-shaped hunk list** — `(old_path, new_path, old_mode, new_mode, is_new/is_delete/is_rename, []Hunk{old_pos, old_lines, new_pos, new_lines, []Line{Op, Text, NoEOL}})` — and export is pure concatenation, never a translation. `bluekeyes/go-gitdiff`'s `File`/`TextFragment`/`Line` types are already exactly this shape and are the natural *schema* to mirror (schema inspiration, not a runtime dependency).
+**Canonical format.** `history.diff` must be byte-exact and export as SWE-bench `model_patch`, which is `git diff` text applied by `git apply`. Therefore the **internal representation must already be a git-shaped hunk list** — `(old_path, new_path, old_mode, new_mode, is_new/is_delete/is_rename, []Hunk{old_pos, old_lines, new_pos, new_lines, []Line{Op, Text, NoEOL}})` — and export is pure concatenation, never a translation. `bluekeyes/go-gitdiff`'s `File`/`TextFragment`/`Line` types are already exactly this shape and are the natural *schema* to mirror (schema inspiration, not a runtime dependency).
 
 **Lowering.** `apply_patch_v1` and `str_replace_editor` lower to line edits, not to hunks: `*** Update File:` + `@@ ctx` blocks → `fs_sed` line ranges; `*** Add File:` → `fs_tee`; `*** Delete File:` → `fs_rm`; `*** Move to:` → `fs_mv`. Parse the `apply_patch` grammar directly (Lark grammar is in the codex parser and is small: 5 markers + `@@`/`@@ ctx` + `+`/`-`/` ` + `*** End of File`), and note upstream parses **leniently** in practice (`PARSE_IN_STRICT_MODE = false`) — matching that leniency is a compatibility requirement, not sloppiness.
 
@@ -167,7 +167,7 @@
 - Cross-device (`ERROR_NOT_SAME_DEVICE` / `EXDEV`) → do **not** silently copy+unlink; in a snapshot substrate a copy-unlink is two compensable ops and must be recorded as such.
 - `--` terminator and closed flag allowlist on every operator (already mandated in `filesystem.md`).
 
-**Recommendation.** Implement both as thin compositions over `os.Root` (`OpenFile`/`Create` + `io.Copy` for payload, `Root.Rename` for the metadata-only move), emitting one `tx_log` record per primitive so `eh.rollback_to` is a pointer rebind. Use `x/sys/windows.CopyFile`/`CopyFile2` behind the same interface if profiling shows the payload copy matters on Windows — the oplog does not change either way.
+**Recommendation.** Implement both as thin compositions over `os.Root` (`OpenFile`/`Create` + `io.Copy` for payload, `Root.Rename` for the metadata-only move), emitting one `tx_log` record per primitive so `history.rollback_to` is a pointer rebind. Use `x/sys/windows.CopyFile`/`CopyFile2` behind the same interface if profiling shows the payload copy matters on Windows — the oplog does not change either way.
 
 **Verdict: KEEP BESPOKE.** Reject `otiai10/copy` (merge-by-default, 0777 dirs, shallow symlinks) and `u-root` `cp`/`mv` (clobbering, no metadata, `Rename`-only) — none can express an exact inverse, and all bypass the path boundary.
 

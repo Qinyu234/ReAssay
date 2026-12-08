@@ -62,7 +62,7 @@ export function IdeReadRoute() {
           setChanged([]);
           return;
         }
-        const diff = await gateway['eh.diff']({
+        const diff = await gateway['history.diff']({
           object: { kind: 'workspace', ref: snap },
           a: { snap_id: parent },
           b: { snap_id: snap },
@@ -94,7 +94,7 @@ export function IdeReadRoute() {
 
   const restoreHead = () => {
     if (!wp || !branch) return;
-    void gateway['eh.query']({ wp_id: wp, branch_id: branch })
+    void gateway['history.query']({ wp_id: wp, branch_id: branch })
       .then((page) => {
         const head = page.items[page.items.length - 1];
         if (!head) return;

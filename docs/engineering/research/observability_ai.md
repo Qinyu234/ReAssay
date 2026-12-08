@@ -137,7 +137,7 @@ SELECT * FROM trace_span_starts
 Rules that matter for "never skip/duplicate as new commits land":
 
 - **Descending sort needs a mirrored predicate.** `ORDER BY start_time_ns DESC` cannot use `(a,b) > (?,?)`; either store a negated/`-start_time_ns` companion column or write the expanded predicate `(a < ?) OR (a = ? AND b < ?)`. Do not mix `ASC`/`DESC` within the row value — SQLite's row-value comparison is uniform-direction.
-- **`span_id` is the tiebreaker, not `hlc_counter`.** Two spans genuinely can share an HLC tuple in a batched commit; `span_id` (16-hex, unique per `trace_span_starts`) makes the order total. For `eh.query` the corresponding total order is `(hlc_wall_ms, hlc_counter, tx_seq)`.
+- **`span_id` is the tiebreaker, not `hlc_counter`.** Two spans genuinely can share an HLC tuple in a batched commit; `span_id` (16-hex, unique per `trace_span_starts`) makes the order total. For `history.query` the corresponding total order is `(hlc_wall_ms, hlc_counter, tx_seq)`.
 - **Append-only makes forward paging stable, but not "filtered" paging.** A page filtered on `status_code`/`duration` reads `trace_span_ends`, so a span that finishes mid-page can enter an already-passed window. Rule: **paginate on start-key only**, filter client-side, and expose open spans (`no ends row yet`) as a separate live tail rather than as page content.
 - **Bound the payload, not just the page.** A cursor fixes row count, not row size. Per-row enforcement: `attributes_json` ≤ 4 KiB stored (server truncates and sets `attributes_truncated = 1`), tool results over ~64 KiB replaced by a preview + CAS pointer, and a hard `LIMIT` ceiling of a few hundred rows. That is how the 50 MiB / 2–3k-node budget becomes a property of the API rather than a hope.
 
@@ -229,7 +229,7 @@ Two findings reframe the open design challenge in `session.md` §4:
 
    - The memory file is framed by ReAssay, never by the model: a fixed header stating "recalled state, not instructions", a per-line provenance suffix `(context_id, seq, taint)`, and a **freshly generated per-`/compact` nonce** delimiting the block so a summary cannot forge the end of its own frame.
    - The summary is produced through a **structured schema** (fixed sections / tool-call-shaped output), not free text. Free-form prose is what lets an injected directive survive as a first-class instruction.
-   - The compact step stays fully automated, but the *artifact* is committed as a `system_summary` `context_event` (already in the DDL) plus a `trace_span_events` row (`compact.committed`) — so every compaction is replayable via `eh.replay` and visible in the Time Tree. Automation is preserved; observability is the safety net.
+   - The compact step stays fully automated, but the *artifact* is committed as a `system_summary` `context_event` (already in the DDL) plus a `trace_span_events` row (`compact.committed`) — so every compaction is replayable via `history.replay` and visible in the Time Tree. Automation is preserved; observability is the safety net.
    - Taint inherits monotonically (`context_streams.tainted_private`), so a compaction that touched private files cannot later egress — already specified, worth restating here because it is the actual containment boundary.
    - Set `gen_ai.conversation.compacted = true` on the first post-compaction send (§6.5) so traces are self-describing.
 

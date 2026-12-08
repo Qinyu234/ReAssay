@@ -32,9 +32,9 @@ func TestGoldenTestHasTeeth(t *testing.T) {
 		{
 			name: "method renamed in place",
 			mutate: func(s string) string {
-				return strings.Replace(s, "eh.reconstruct", "eh.rebuild", 1)
+				return strings.Replace(s, "history.reconstruct", "eh.rebuild", 1)
 			},
-			gone: "eh.reconstruct",
+			gone: "history.reconstruct",
 		},
 		{
 			name: "parameter renamed (schema drift, same method set)",

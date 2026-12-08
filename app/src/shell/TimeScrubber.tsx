@@ -60,7 +60,7 @@ export function TimeScrubber() {
   useEffect(() => {
     if (!wp || !branch) return;
     let cancelled = false;
-    gateway['eh.query']({ wp_id: wp, branch_id: branch })
+    gateway['history.query']({ wp_id: wp, branch_id: branch })
       .then((page) => {
         if (!cancelled) setTx(page.items);
       })
@@ -145,7 +145,7 @@ export function TimeScrubber() {
     setBusy(true);
     setError(null);
     try {
-      const result = await gateway['eh.fork']({
+      const result = await gateway['history.fork']({
         snap_id: snap,
         target_mount_path: `/fork-${Date.now()}`,
         principal_token: getAdminToken() ?? 'mock',
@@ -176,7 +176,7 @@ export function TimeScrubber() {
         surface === 'session' && sessionScopeActive && selectedSessionId
           ? { kind: 'conversation' as const, ref: selectedSessionId }
           : { kind: 'workspace' as const, ref: branch };
-      await gateway['eh.rollback_to']({
+      await gateway['history.rollback_to']({
         object: rollbackObject,
         target: { tx_seq: index + 1 },
         principal_token: getAdminToken() ?? 'mock',

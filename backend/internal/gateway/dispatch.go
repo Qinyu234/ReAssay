@@ -30,7 +30,7 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 		}
 		return s.backend.ListRoots(ctx, p)
 
-	case "eh.query":
+	case "history.query":
 		var p QueryParams
 		if err := paramsFor(params, &p); err != nil {
 			return nil, err
@@ -39,37 +39,37 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.backend.Query(ctx, p)
-	case "eh.read_time":
+	case "history.read_time":
 		var p ReadTimeParams
 		if err := paramsFor(params, &p); err != nil {
 			return nil, err
 		}
 		return s.backend.ReadTime(ctx, p)
-	case "eh.diff":
+	case "history.diff":
 		var p DiffParams
 		if err := paramsFor(params, &p); err != nil {
 			return nil, err
 		}
 		return s.backend.Diff(ctx, p)
-	case "eh.reconstruct":
+	case "history.reconstruct":
 		var p ReconstructParams
 		if err := paramsFor(params, &p); err != nil {
 			return nil, err
 		}
 		return s.backend.Reconstruct(ctx, p)
-	case "eh.fork":
+	case "history.fork":
 		var p ForkParams
 		if err := paramsFor(params, &p); err != nil {
 			return nil, err
 		}
 		return s.backend.Fork(ctx, p)
-	case "eh.rollback_to":
+	case "history.rollback_to":
 		var p RollbackParams
 		if err := paramsFor(params, &p); err != nil {
 			return nil, err
 		}
 		return s.backend.RollbackTo(ctx, p)
-	case "eh.record_irreversible":
+	case "history.record_irreversible":
 		var p RecordIrreversibleParams
 		if err := paramsFor(params, &p); err != nil {
 			return nil, err

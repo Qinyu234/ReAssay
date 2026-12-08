@@ -1,7 +1,7 @@
 # `frontend` (Web SPA Workbench, Pages 1–3)
 
 - **Owns**: The human-facing workbench — process boundary to the Host Gateway, information architecture, the three `trace` views, client state/versioning model, Global Time Tree interaction, `WaitingHuman` approval UX, streaming rules.
-- **Hard Boundary**: The frontend is a **pure read/projection client**. No SQLite handle, no `file_blobs`, no history computation. Every rendered fact is a projection of an `eh.*` result keyed by `(snap_id, hlc)`. Mutations are `eh.*` / `context.*` / `fs_*` calls returning a new snapshot; the client re-projects.
+- **Hard Boundary**: The frontend is a **pure read/projection client**. No SQLite handle, no `file_blobs`, no history computation. Every rendered fact is a projection of an `history.*` result keyed by `(snap_id, hlc)`. Mutations are `history.*` / `context.*` / `fs_*` calls returning a new snapshot; the client re-projects.
 - **Design rule**: copy proven market patterns; invent nothing except what `history` uniquely enables (snapshot/HLC pinning, fork/rollback). Each surface names its source. **Craft** lives in [`ui_design.md`](ui_design.md): vibe-working / **minimal** game-craft (convenient > easy > inclusive > beautiful), **Wuselfaktor** + Brilliant-class lesson loops, **habit compatibility** (big rewrites go unused unless clearly better), anti-Nord high-contrast light default—not gamification.
 - **Links**: [`ui_design.md`](ui_design.md) · [`api_contract.md`](api_contract.md) · [`schema_and_contracts.md`](schema_and_contracts.md) · [`../traceability.md`](../traceability.md) · [`../workspace.md`](../workspace.md) · [`../session.md`](../session.md) · [`../history.md`](../history.md) · [`../authority.md`](../authority.md) · [`../../ROADMAP.md`](../../ROADMAP.md).
 
@@ -17,7 +17,7 @@
 | Session | **OpenCode / Pi** (TUI) | Dense monospace metadata rows, `└` nesting, one-line-per-step summary at 80 cols. | Row grammar reused in `SpanTree` and collapsed turn summaries. |
 | Session | **Claude.ai / ChatGPT** | Streaming into a reserved block; auto-follow that detaches on scroll with a "jump to latest" chip. | Detach keyed by `(contextId, seq)`; deep links stay pinned. |
 | Workspace | **VS Code** SCM + Timeline | Changed-file list grouped by commit with +/-; timeline scrubber; click → that commit's diff. | Group header **is** a `tx_log` row; scrub position is an **HLC**; `?at=<snap\|hlc>` is a shareable address. |
-| Workspace | **GitHub** diff UI | File sidebar with per-file counts, unified/split, sticky headers, collapse-unchanged, "viewed" ticks. | "Viewed" is local-only. **Per-hunk accept/reject is not copied** — there is no uncommitted tree; the verbs are `eh.diff` / `eh.rollback_to` / `eh.fork`. |
+| Workspace | **GitHub** diff UI | File sidebar with per-file counts, unified/split, sticky headers, collapse-unchanged, "viewed" ticks. | "Viewed" is local-only. **Per-hunk accept/reject is not copied** — there is no uncommitted tree; the verbs are `history.diff` / `history.rollback_to` / `history.fork`. |
 | Workspace | **Obsidian / Typora** + sandboxed HTML renderers | Rendered reading surface with source toggle at identical scroll; scripts off in an isolated frame. | `LogicalLineSpan <-> VisualDOMBlock` keeps the toggle anchored; `sandbox` without `allow-scripts`/`allow-same-origin`, DOMPurify, 2 MiB cap. |
 | Time Tree | **GitKraken / `git log --graph` / GitHub network graph** | Lane DAG: colored swimlanes per branch, merge/fork edges, ref badges, linear-run collapsing, topology overview. | **Chosen lineage = branch / `eh` DAG only** (not the agent process tree / `parent_session_id`—see [`../session.md`](../session.md) §0). Lane = `branches.branch_id`; edge = `parent_branch_id` / `base_snap_id`; ref badge = `HEAD`/branch/copy-mount. Irreversible `tx_log` rows get a distinct cap (no Git analogue — the one honest addition). |
 | Time Tree | **n8n** canvas | Pan/zoom, minimap, box-select, collapse-to-node, grouping. | Interaction chrome only, over the Git lane layout; minimap doubles as the HLC-range navigator. |
@@ -65,7 +65,7 @@
 Browser SPA ──JSON-RPC 2.0 (fetch)──▶ Host Gateway 127.0.0.1:<ephemeral>
             ◀──SSE notifications─────  ├─ Authorizer (admin token: meta_*, approvals)
                                        ├─ SQLite WAL (single writer)
-                                       └─ eh.* / context.* / fs_*
+                                       └─ history.* / context.* / fs_*
 ```
 
 - **Human-plane** RPCs use the per-boot **admin token** (memory-only for the tab; re-fetched on reload). **Agent-plane** RPCs use `principal_token` and are never called by the UI. `Origin` + `Host` must match the loopback allowlist, else `403`.
@@ -77,11 +77,11 @@ Browser SPA ──JSON-RPC 2.0 (fetch)──▶ Host Gateway 127.0.0.1:<ephemera
 
 | Route | Surface | DDL binding | RPCs |
 |---|---|---|---|
-| `/w/:wpId/files` | **Page 1 — Workspace** | `snapshots`, `file_trees`, `tx_log`, `meta_workspace_roots`, `workspace_copy_mounts` | `workspace.list_roots`, `eh.query`, `eh.diff`, `eh.reconstruct`, `eh.fork`, `eh.rollback_to`, `fs_cat`, `fs_sed_r` |
-| `/w/:wpId/files?at=<snap\|hlc>` | Workspace, pinned historically | `snapshots`, `tx_log` | `eh.reconstruct`, `eh.diff` |
-| `/s/:sessionId` | **Page 2 — Session** | `sessions`, `context_streams`, `context_events`, `context_send_reservations`, `trace_span_*` | `session.get/list`, `context.read/grep`, `context.send/append`, `eh.diff`, `eh.rollback_to`, `eh.fork` |
-| `/s/:sessionId/turn/:turnId` | Session scoped to a turn | `trace_span_starts`, `context_events` | `eh.query`, `context.read` |
-| `/tree` | **Page 3 — History** (Global Time Tree; secondary vs Session Trace) | `branches`, `snapshots`, `tx_log`, `workspace_copy_mounts`, `sessions` | `eh.query`, `eh.diff`, `eh.fork`, `eh.rollback_to`, `branch.list`, `session.list` |
+| `/w/:wpId/files` | **Page 1 — Workspace** | `snapshots`, `file_trees`, `tx_log`, `meta_workspace_roots`, `workspace_copy_mounts` | `workspace.list_roots`, `history.query`, `history.diff`, `history.reconstruct`, `history.fork`, `history.rollback_to`, `fs_cat`, `fs_sed_r` |
+| `/w/:wpId/files?at=<snap\|hlc>` | Workspace, pinned historically | `snapshots`, `tx_log` | `history.reconstruct`, `history.diff` |
+| `/s/:sessionId` | **Page 2 — Session** | `sessions`, `context_streams`, `context_events`, `context_send_reservations`, `trace_span_*` | `session.get/list`, `context.read/grep`, `context.send/append`, `history.diff`, `history.rollback_to`, `history.fork` |
+| `/s/:sessionId/turn/:turnId` | Session scoped to a turn | `trace_span_starts`, `context_events` | `history.query`, `context.read` |
+| `/tree` | **Page 3 — History** (Global Time Tree; secondary vs Session Trace) | `branches`, `snapshots`, `tx_log`, `workspace_copy_mounts`, `sessions` | `history.query`, `history.diff`, `history.fork`, `history.rollback_to`, `branch.list`, `session.list` |
 | `/approvals` | Approval inbox (badge) | `sessions.wait_state='WaitingHuman'`, `exec_tickets`, `session_grants` | `approval.list`, `approval.decide`, `session.grant.get` |
 | `/settings` | `meta_*` admin | `meta_workspaces`, `meta_workspace_roots`, `meta_presets`, `meta_endpoints`, `meta_app_connectors` | `meta.*` (admin token) |
 
@@ -110,9 +110,9 @@ WorkspaceRoute (owns: cursor{wpId,branchId,snapId,hlc}, selectedPath, mode=sourc
 │   ├─ SourceView        CodeMirror 6 read-only, LogicalLineSpan 1..N   (line-window read)
 │   ├─ RenderedView      sandboxed iframe / md; VisualDOMBlock ↔ LogicalLineSpan (`data-ll-*`)
 │   │                    Source↔Rendered + edit-squeeze re-anchor by logical line (not scroll px)
-│   └─ ChangeGutter      added/removed markers from eh.diff
-├─ DiffPanel             @pierre/diffs; eh.diff(path, a, b), hunks lazy per file
-└─ HistoryQueryPanel     eh.query, virtualized @tanstack/react-table
+│   └─ ChangeGutter      added/removed markers from history.diff
+├─ DiffPanel             @pierre/diffs; history.diff(path, a, b), hunks lazy per file
+└─ HistoryQueryPanel     history.query, virtualized @tanstack/react-table
 ```
 
 **State ownership**: route owns `{cursor, selectedPath}`. Trees/diffs are derived queries — no local content copy. Mutable local state is limited to expansion sets, scroll offsets, `mode`, and the local-only `viewed` set.
@@ -132,14 +132,14 @@ SessionRoute (owns: cursor{sessionId, contextId, seq, turnId?}, followLive)
 │   │   │                   -> deep link to Workspace @ input_snap_id / output_snap_id
 │   │   └─ OpaqueBlockChip  provider_opaque_blocks: "reasoning (hidden)", reveal only if origin tag matches
 │   ├─ ToolResultBlock      role='tool'; head N lines + "show all" (never the whole 50 MiB)
-│   ├─ SummaryTurnBlock     role='system_summary' (/compact boundary + eh.diff note)
+│   ├─ SummaryTurnBlock     role='system_summary' (/compact boundary + history.diff note)
 │   ├─ CompactionDivider    archive/create fence between context_streams
 │   └─ MergedToolCard       consecutive identical (name,args_sha256) calls collapsed with a count
 ├─ WaitStateSurface         switch(sessions.wait_state) -> §7
 ├─ RightInspector
 │   ├─ SpanTree             trace_span_starts/events waterfall, Langfuse row grammar
 │   ├─ ContextProjection    exact projected blocks 1..BoundarySeq of the last send
-│   └─ DiffSummary          eh.diff(input_snap_id, output_snap_id)
+│   └─ DiffSummary          history.diff(input_snap_id, output_snap_id)
 └─ Composer                 append user turn; /compact is observed, never invoked here
 ```
 
@@ -159,12 +159,12 @@ TimeTreeRoute (owns: viewport{zoom,pan}, filter, selection, previewDiff)
 │   ├─ ForkGateNode      branch fork / workspace_copy_mounts point
 │   └─ CollapsedCluster  summary node after collapse (§6.3)
 ├─ Minimap               n8n idiom, repurposed as HLC-range navigator
-├─ TreeInspector         eh.query(scope=node) + eh.diff preview
+├─ TreeInspector         history.query(scope=node) + history.diff preview
 ├─ ForkDialog            snap_id, target_mount_path, grant preview
 └─ RollbackDialog        object_ref, target, crossed irreversible confirmation
 ```
 
-**State ownership**: route owns camera + filter. Layout is a pure `(graph) -> positions` function in a Web Worker; nodes are fetched lazily by `eh.query(time_range)` on viewport entry. **Hard budget: ≤ 2–3k visible nodes.** Beyond that React Flow interaction degrades, so the node budget is enforced by collapsing + lazy loading, not by hoping.
+**State ownership**: route owns camera + filter. Layout is a pure `(graph) -> positions` function in a Web Worker; nodes are fetched lazily by `history.query(time_range)` on viewport entry. **Hard budget: ≤ 2–3k visible nodes.** Beyond that React Flow interaction degrades, so the node budget is enforced by collapsing + lazy loading, not by hoping.
 
 ---
 
@@ -181,7 +181,7 @@ type Cursor = { wpId: string; branchId?: string;
 
 - **`snapId` is the default pin.** Snapshots are immutable, so `queryKey = ['eh', op, snapId, args]` is permanently cacheable — never invalidated, only LRU'd. Historical views cost zero invalidation because history cannot change. **Caveat (TLA+ `spec/ui/CacheCoherence.tla`)**: this rests *entirely* on the backend's `snapshots`/`tx_log` append-only contract (trigger-enforced, `schema_and_contracts.md` §2). No cache-local invariant can distinguish a backend history-rewrite from a client mis-keying — both leave exactly one body under the key. The client therefore treats any observed same-key/different-content as **catastrophic backend corruption** (hard error surface, not a cache repair) and otherwise detects nothing — by design.
 - **Live views bind to `branchId` + `head_snap_id`.** The head pointer is the only mutable thing; when it advances, the query's base advances and a new immutable entry is created.
-- `hlc` appears for time-based reads (`eh.diff(t_a,t_b)`, `eh.query(time_range)`) and is displayed everywhere as the tiebreaker, so two surfaces can name the same instant.
+- `hlc` appears for time-based reads (`history.diff(t_a,t_b)`, `history.query(time_range)`) and is displayed everywhere as the tiebreaker, so two surfaces can name the same instant.
 
 ### 5.2 Cache map
 
@@ -256,23 +256,23 @@ Defaults on load: collapse ranges > 6 h with no session activity, and lanes with
 
 **Selection**: `A` anchor + `B` compare, each a `SnapNode` or `TxNode`.
 
-- One node → inspector shows `eh.query` detail.
-- `Shift`-click a second → canvas highlights the shared ancestor path; inspector shows `eh.diff(object, snap_a, snap_b)` (changed paths only, `O(changed paths)`).
+- One node → inspector shows `history.query` detail.
+- `Shift`-click a second → canvas highlights the shared ancestor path; inspector shows `history.diff(object, snap_a, snap_b)` (changed paths only, `O(changed paths)`).
 - Diff preview is a virtualized path list; rows expand into `@pierre/diffs` hunks loaded per row. A scrubber drags the right edge of the window with 120 ms debounce, so you can watch a file evolve across a fork.
 - Renderable files preview **rendered at A and B side by side** in script-stripped sandboxed frames — "the diagram broke" becomes a diff of pictures.
 
-**Fork** (`eh.fork`):
+**Fork** (`history.fork`):
 
 1. `F` / context menu on a node → `ForkDialog`.
 2. Prefilled `snap_id` (read-only), suggested `target_mount_path` = `<parent_mount>/@fork-<short-snap>` (collision-checked against `meta_workspace_roots` + `workspace_copy_mounts`), and a **grant preview** showing attenuated authority for the child branch. Text states plainly: writes Run-Plane `workspace_copy_mounts` only, Admin mount unchanged.
 3. Confirm → new lane animates in below the source node with a dashed fork edge; the Workspace view gains a copy-mount badge; the new lane is auto-selected.
 
-**Rollback** (`eh.rollback_to`):
+**Rollback** (`history.rollback_to`):
 
 1. Allowed only on the current branch head lane; another branch's node is disabled with tooltip "fork instead".
-2. Dialog shows `object_ref`, target `(tx_seq | hlc)`, and the **crossed irreversible markers**, pre-computed by `eh.query(scope=branch, time_range=(target_hlc, head_hlc], filter=is_reversible:0)` so the consequence is visible *before* confirming. Non-empty → typed confirmation (type the short snap id) and a **red, different dialog shape** per the three-tier gate.
+2. Dialog shows `object_ref`, target `(tx_seq | hlc)`, and the **crossed irreversible markers**, pre-computed by `history.query(scope=branch, time_range=(target_hlc, head_hlc], filter=is_reversible:0)` so the consequence is visible *before* confirming. Non-empty → typed confirmation (type the short snap id) and a **red, different dialog shape** per the three-tier gate.
 3. Rollback renders as a **forward compensating commit**: the head pointer animates *forward* to `new_snap_id` with a "rewound from X" ghost line. The tip never draws backward — that would misrepresent append-only history.
-4. Scope radio when invoked on a session lane: `workspace only`, `conversation only` (prefix-fork + archive + `system_summary` `eh.diff` note), `both`. Default `both`.
+4. Scope radio when invoked on a session lane: `workspace only`, `conversation only` (prefix-fork + archive + `system_summary` `history.diff` note), `both`. Default `both`.
 
 ---
 
@@ -359,7 +359,7 @@ Egress widening (raw `net_domains`, `public_only` endpoint, mutating `allowed_ap
 - **Browser panel** and **Dockerized environment panels** — `dockview` reserves a `panelKind: 'external'` seam (host-provided iframe URL or log stream); v1 ships neither.
 - **Direct DB access, SQL console, blob browsing** — forbidden by the Anti-CAS-Oracle rule; **multi-user / remote access** and any auth beyond the per-boot admin token — loopback only.
 - **Live inotify host-edit watching** — restart-diff banner only.
-- **`eh.replay` orchestration** — `state_scrub` appears only as a read-only scrub mode on the Time Tree; no `reexec` UI.
+- **`history.replay` orchestration** — `state_scrub` appears only as a read-only scrub mode on the Time Tree; no `reexec` UI.
 - **History-adjusting mode / `derived_views`** — no UI.
 - **Per-hunk accept/reject** — no staging area exists; verbs are diff / rollback / fork.
 - **Rendered arbitrary HTML with scripts** — sandboxed and script-stripped, always.
@@ -376,13 +376,13 @@ Egress widening (raw `net_domains`, `public_only` endpoint, mutating `allowed_ap
 |---|---|---|
 | **F0 — Skeleton + RPC** | Vite SPA, `dockview` shell, VS Code-shaped rail + status-bar cursor, admin-token handshake, typed JSON-RPC client, SSE pipe, client types from the `tools/list` manifest. | The Gateway contract is sufficient for a UI. |
 | **F1 — Workspace read** | `MountTreePanel` (lazy directories) + `FileViewPanel` (source) + status bar, all reads at `snap_id`. | Snapshot-pinned caching; two-tree mounts; line-span math; payload paging. |
-| **F2 — Timeline + diff** | `ChangedFilesPanel` + `DiffTimelineStrip` over `tx_log`, `DiffPanel` via `eh.diff`, live-tail follow. | Flicker-free live sync; `eh.diff` cost; the "views are `execution_history`" thesis. |
+| **F2 — Timeline + diff** | `ChangedFilesPanel` + `DiffTimelineStrip` over `tx_log`, `DiffPanel` via `history.diff`, live-tail follow. | Flicker-free live sync; `history.diff` cost; the "views are `execution_history`" thesis. |
 | **F3 — Session first-person** | `MentalFlowList`, `ToolCallCard` **with duration**, merged-call cards, `SpanTree`, all four `wait_state`s. | Whether `context_events` + `trace_span_*` alone tell a complete first-person story. |
 | **F4 — Streaming + `/compact`** | `stream.delta` buffer, span lifecycle, `WaitingTool` strip, `CompactionDivider` phases. | No flicker, no scroll-yank, compact observability. |
 | **F5 — Approvals** | Three-tier cards, docking above composer, countdown-to-deny, batch checklist, destructive shape change, typed egress. | The gate is livable without being bypassable. |
 | **F6 — Rendered views** | Source ↔ Rendered toggle, sandboxed frames, rendered side-by-side diff. | `LogicalLineSpan <-> VisualDOMBlock` and preview safety. |
 | **F7 — Time Tree static** | Windowed fetch, dagre in worker, lanes, density ribbon, minimap-as-range-navigator, inspector. | Layout performance and legibility under the 2–3k node budget. |
-| **F8 — Time Tree actions** | Collapsing (3 axes), A/B scrubber, `eh.fork` dialog, `eh.rollback_to` with crossed-irreversible typed confirm and scope radio. | The hardest interaction: a reversible state machine made legible. |
+| **F8 — Time Tree actions** | Collapsing (3 axes), A/B scrubber, `history.fork` dialog, `history.rollback_to` with crossed-irreversible typed confirm and scope radio. | The hardest interaction: a reversible state machine made legible. |
 | **F9 — Polish / seams** | `cmdk` indexing, layout persistence, drift banner, external-panel slot, keyboard contracts, Wails v3 packaging spike (SPA unchanged, pure JSON-RPC client). | Extension seams without committing to them. |
 
 **Kill criteria** (stop and revisit if any fails):

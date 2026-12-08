@@ -27,7 +27,7 @@ export function ChangedFilesPanel() {
   const lane = useQuery({
     queryKey: ['scm-lane', branch_id, snap_id],
     queryFn: () =>
-      gateway['eh.query']({
+      gateway['history.query']({
         wp_id: wpId,
         branch_id,
         scope: 'branch',
@@ -40,7 +40,7 @@ export function ChangedFilesPanel() {
   const headDiff = useQuery({
     queryKey: ['scm-diff', baseSnapId, snap_id],
     queryFn: () =>
-      gateway['eh.diff']({
+      gateway['history.diff']({
         object: { kind: 'workspace', ref: branch_id },
         a: { snap_id: baseSnapId! },
         b: { snap_id },

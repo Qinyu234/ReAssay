@@ -54,23 +54,23 @@ func TestTimeTravelRealCASSnapshots(t *testing.T) {
 
 	query, err := sb.Query(ctx, gateway.QueryParams{WPID: wp, Limit: intPtr(10)})
 	if err != nil {
-		t.Fatalf("eh.query: %v", err)
+		t.Fatalf("history.query: %v", err)
 	}
 	if len(query.Items) != 2 {
-		t.Fatalf("eh.query items=%d", len(query.Items))
+		t.Fatalf("history.query items=%d", len(query.Items))
 	}
 
 	diff, err := sb.Diff(ctx, gateway.DiffParams{Object: gateway.DiffObject{Kind: "workspace", Ref: wp}, A: gateway.SnapRef{SnapID: "snap-2"}, B: gateway.SnapRef{SnapID: "snap-3"}})
 	if err != nil {
-		t.Fatalf("eh.diff: %v", err)
+		t.Fatalf("history.diff: %v", err)
 	}
 	if len(diff.ChangedPaths) != 1 || diff.ChangedPaths[0].Path != "hello.txt" {
-		t.Fatalf("eh.diff=%+v", diff)
+		t.Fatalf("history.diff=%+v", diff)
 	}
 
 	reconstructed, err := sb.Reconstruct(ctx, gateway.ReconstructParams{SnapID: "snap-2", Path: "hello.txt"})
 	if err != nil {
-		t.Fatalf("eh.reconstruct: %v", err)
+		t.Fatalf("history.reconstruct: %v", err)
 	}
 	if reconstructed.File == nil {
 		t.Fatal("no reconstructed file")
@@ -82,7 +82,7 @@ func TestTimeTravelRealCASSnapshots(t *testing.T) {
 
 	replayed, err := sb.Replay(ctx, gateway.ReplayParams{Scope: gateway.DiffObject{Kind: "workspace", Ref: wp}, TA: gateway.SnapRef{SnapID: "snap-2"}, TB: gateway.SnapRef{SnapID: "snap-3"}, Mode: "state_scrub"})
 	if err != nil {
-		t.Fatalf("eh.replay: %v detail=%+v", err, gateway.AsError(err).Detail)
+		t.Fatalf("history.replay: %v detail=%+v", err, gateway.AsError(err).Detail)
 	}
 	if replayed.FromSnapID != "snap-2" || replayed.ToSnapID != "snap-3" || len(replayed.ChangedPaths) != 1 {
 		t.Fatalf("replay=%+v", replayed)
@@ -96,7 +96,7 @@ func TestTimeTravelRealCASSnapshots(t *testing.T) {
 
 	rolled, err := sb.RollbackTo(ctx, gateway.RollbackParams{Object: gateway.DiffObject{Kind: "workspace", Ref: wp}, Target: gateway.RollbackTarget{TxSeq: &targetSeq}, PrincipalToken: "test-token"})
 	if err != nil {
-		t.Fatalf("eh.rollback_to: %v detail=%+v", err, gateway.AsError(err).Detail)
+		t.Fatalf("history.rollback_to: %v detail=%+v", err, gateway.AsError(err).Detail)
 	}
 	if rolled.NewSnapID == "" || len(rolled.CrossedIrreversible) != 0 {
 		t.Fatalf("rollback=%+v", rolled)
@@ -104,7 +104,7 @@ func TestTimeTravelRealCASSnapshots(t *testing.T) {
 
 	forked, err := sb.Fork(ctx, gateway.ForkParams{SnapID: "snap-2", TargetMountPath: wp + "/@fork-hello", PrincipalToken: "test-token"})
 	if err != nil {
-		t.Fatalf("eh.fork: %v", err)
+		t.Fatalf("history.fork: %v", err)
 	}
 	if forked.BranchID == "" || forked.CopyMountID == "" || forked.NewSnapID != "snap-2" {
 		t.Fatalf("fork=%+v", forked)

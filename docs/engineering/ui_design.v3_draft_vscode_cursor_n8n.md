@@ -35,7 +35,7 @@ Routes that must not change: `/w/files`, `/s/:id`, `/workflow`, `/experiment`, `
 - Scrubbing is view-only. It does not mutate history, mounts, workflow version, pinned test data, approvals, retries, cancellation, external side effects, or frozen docs. It reconstructs read-only view state.
 - Live tail vs pinned past are visually distinct. Past mode disables editing/retry/cancel/insertion unless explicitly forking from here.
 - One durable event stream across all three surfaces; event order uses durable `seq`/event id, not wall-clock `ts` alone; `runIndex`, `itemIndex`, `executionIndex`, `outputIndex`, `runId`, `executionId`, `nodeId`, `workflowVersionId`, `versionCursor`, `source`, `pairedItem` remain separate concepts.
-- `eh.query`/`eh.diff`/`eh.reconstruct`/`eh.fork`/`eh.rollback_to`/`eh.replay` semantics are not invented here; no fake undo; `eh.rollback_to` is forward-compensating; `eh.replay` `state_scrub` + safe `reexec` rules are unchanged; no external effects on scrub/replay.
+- `history.query`/`history.diff`/`history.reconstruct`/`history.fork`/`history.rollback_to`/`history.replay` semantics are not invented here; no fake undo; `history.rollback_to` is forward-compensating; `history.replay` `state_scrub` + safe `reexec` rules are unchanged; no external effects on scrub/replay.
 
 ## 4. Inspiration, not pure-copy
 
@@ -65,11 +65,11 @@ Do not copy: n8n exact schema/expression language/credentials; extra panels; sep
 | commands | command registry; palette; keyboard | namespace; stable ids; `when`; pinned keybinding conflicts | verbatim keys; verbatim ids; no confirmation for destructive actions |
 | context | `@` pills; selection; file/folder; git; terminal; chat; rules | snapshot vs current-scrub semantics; secrets/read-access; condensation | hidden auto-memory; secrets; maximal symbol sprawl |
 | editing | inline edit; in-place diff; accept/reject; refine; question vs edit; scope honesty | no fence unless backend supports; one scrubber event stream | silent scope loss; verbatim Cursor modes; fake scoped-only editing |
-| changeset | per-hunk/file/global; pending; invert logic; small scope; keyboard | `eh.*` real forward ops; no fake undo | equating accept with correctness; review-undo + scrubber duplicate; rewriting history |
+| changeset | per-hunk/file/global; pending; invert logic; small scope; keyboard | `history.*` real forward ops; no fake undo | equating accept with correctness; review-undo + scrubber duplicate; rewriting history |
 | approvals | separate axis; safe default; allowlist + deny-wins; protected paths; card shows exactly what/why; allow once/always/deny/edit-run; audit | `principal_token`; `turn_tokens`; `ErrUnauthorizedScope`; `ErrTaintedEgress`; no raw token | run-everything default; allowlist-as-security; hidden actions; scrubbing policy |
 | graph | stable graph; minimal node chrome; groups; status; palette; Input/Parameters/Output; run inspection | pinned three surfaces; shared cursor; no external effects | 4th n8n panels; per-node competing scrubber; graph editing in past; layout as history |
-| version | separate version time; preview; restore-as-new; named versions; diff | `eh.fork`; append version event; no silent rewrite | version scrubber == event scrubber; restore external state; silent renames |
-| execution | run lists; filters; saved progress; retry/cancel distinct; cancellation not rollback; partial execution explicit | `eh.replay` safe; `crossed_irreversible[]`; typed confirmation; no external replay | queued cancel as rollback; retry non-idempotent; partial as scrub; hidden side effects |
+| version | separate version time; preview; restore-as-new; named versions; diff | `history.fork`; append version event; no silent rewrite | version scrubber == event scrubber; restore external state; silent renames |
+| execution | run lists; filters; saved progress; retry/cancel distinct; cancellation not rollback; partial execution explicit | `history.replay` safe; `crossed_irreversible[]`; typed confirmation; no external replay | queued cancel as rollback; retry non-idempotent; partial as scrub; hidden side effects |
 | styling | token layer; focus; contrast; `Rounded corners.` if feasible | fresh styling; no pinned token silently changed | verbatim pixel copying; color-only status; motion that breaks pinned shell |
 
 ## 6. Verification

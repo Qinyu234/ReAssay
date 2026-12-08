@@ -30,7 +30,7 @@ func TestRoutingTableMatchesManifest(t *testing.T) {
 
 func TestPlaneAssignmentIsPinned(t *testing.T) {
 
-	wantAgent := []string{"context.append", "context.send", "eh.fork", "eh.rollback_to"}
+	wantAgent := []string{"context.append", "context.send", "history.fork", "history.rollback_to"}
 	r := NewRoutes()
 	gotAgent := r.AgentMethods()
 	sort.Strings(wantAgent)
@@ -62,14 +62,14 @@ func TestPlaneAssignmentIsPinned(t *testing.T) {
 
 func TestUnknownMethodIsNotRoutable(t *testing.T) {
 	r := NewRoutes()
-	absent := []string{"", "eh.query2", "EH.QUERY", "eh.query ", " tools/list", "meta.", "fs_cat\x00"}
+	absent := []string{"", "eh.query2", "EH.QUERY", "history.query ", " tools/list", "meta.", "fs_cat\x00"}
 	for _, name := range absent {
 		if _, ok := r.Lookup(name); ok {
 			t.Errorf("Lookup(%q) succeeded; an unknown method must not be routable", name)
 		}
 	}
 
-	if route, ok := r.Lookup("eh.query"); !ok || route.Plane != PlaneHuman {
-		t.Fatalf("Lookup(eh.query) = %v, %v; want human, true", route.Plane, ok)
+	if route, ok := r.Lookup("history.query"); !ok || route.Plane != PlaneHuman {
+		t.Fatalf("Lookup(history.query) = %v, %v; want human, true", route.Plane, ok)
 	}
 }

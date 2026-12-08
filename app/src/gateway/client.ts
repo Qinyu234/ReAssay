@@ -173,11 +173,11 @@ export interface FsGrepArgs {
 export interface GatewayClient {
   'workspace.list_roots'(args: { wp_id: string }): Promise<{ roots: WorkspaceRoot[] }>;
 
-  'eh.query'(args: EhQueryArgs): Promise<Page<TxLogRow>>;
-  'eh.diff'(args: EhDiffArgs): Promise<EhDiffResult>;
-  'eh.reconstruct'(args: EhReconstructArgs): Promise<ReconstructResult>;
-  'eh.fork'(args: EhForkArgs): Promise<ForkResult>;
-  'eh.rollback_to'(args: EhRollbackArgs): Promise<RollbackResult>;
+  'history.query'(args: EhQueryArgs): Promise<Page<TxLogRow>>;
+  'history.diff'(args: EhDiffArgs): Promise<EhDiffResult>;
+  'history.reconstruct'(args: EhReconstructArgs): Promise<ReconstructResult>;
+  'history.fork'(args: EhForkArgs): Promise<ForkResult>;
+  'history.rollback_to'(args: EhRollbackArgs): Promise<RollbackResult>;
   'branch.list'(args: { wp_id: string }): Promise<{ branches: BranchRow[] }>;
 
   'session.list'(args: SessionListArgs): Promise<Page<SessionRow>>;

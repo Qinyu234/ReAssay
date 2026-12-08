@@ -138,7 +138,7 @@ func (b *storeBackend) Query(ctx context.Context, p gateway.QueryParams) (gatewa
 		BranchID: p.BranchID,
 	})
 	if err != nil {
-		b.log.Warn("eh.query load failed", "wp_id", p.WPID, "err", err)
+		b.log.Warn("history.query load failed", "wp_id", p.WPID, "err", err)
 		return gateway.QueryResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	wire, err := eh.QueryWire(history, gatewayToWireQuery(p))
@@ -146,7 +146,7 @@ func (b *storeBackend) Query(ctx context.Context, p gateway.QueryParams) (gatewa
 		if code, ok := mapEHQueryErr(err); ok {
 			return gateway.QueryResult{}, gateway.NewError(code, nil)
 		}
-		b.log.Warn("eh.query page failed", "wp_id", p.WPID, "err", err)
+		b.log.Warn("history.query page failed", "wp_id", p.WPID, "err", err)
 		return gateway.QueryResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	return wireToGatewayQuery(wire), nil

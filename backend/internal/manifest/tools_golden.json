@@ -29,8 +29,8 @@
       ]
     },
     {
-      "name": "eh.query",
-      "description": "eh.query — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "name": "history.query",
+      "description": "history.query — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
       "x-section": "1.2 Execution history",
       "x-plane": "human",
       "inputSchema": {
@@ -206,8 +206,8 @@
       ]
     },
     {
-      "name": "eh.read_time",
-      "description": "eh.read_time — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "name": "history.read_time",
+      "description": "history.read_time — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
       "x-section": "1.2 Execution history",
       "x-plane": "human",
       "inputSchema": {
@@ -295,8 +295,8 @@
       ]
     },
     {
-      "name": "eh.diff",
-      "description": "eh.diff — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "name": "history.diff",
+      "description": "history.diff — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
       "x-section": "1.2 Execution history",
       "x-plane": "human",
       "inputSchema": {
@@ -433,8 +433,8 @@
       ]
     },
     {
-      "name": "eh.reconstruct",
-      "description": "eh.reconstruct — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "name": "history.reconstruct",
+      "description": "history.reconstruct — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
       "x-section": "1.2 Execution history",
       "x-plane": "human",
       "inputSchema": {
@@ -492,8 +492,8 @@
       ]
     },
     {
-      "name": "eh.fork",
-      "description": "eh.fork — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "name": "history.fork",
+      "description": "history.fork — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
       "x-section": "1.2 Execution history",
       "x-plane": "agent",
       "inputSchema": {
@@ -545,8 +545,8 @@
       ]
     },
     {
-      "name": "eh.rollback_to",
-      "description": "eh.rollback_to — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "name": "history.rollback_to",
+      "description": "history.rollback_to — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
       "x-section": "1.2 Execution history",
       "x-plane": "agent",
       "inputSchema": {
@@ -695,8 +695,8 @@
       ]
     },
     {
-      "name": "eh.record_irreversible",
-      "description": "eh.record_irreversible — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "name": "history.record_irreversible",
+      "description": "history.record_irreversible — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
       "x-section": "1.2 Execution history",
       "x-plane": "human",
       "inputSchema": {

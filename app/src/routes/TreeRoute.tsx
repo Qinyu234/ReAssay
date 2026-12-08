@@ -18,7 +18,7 @@ export function TreeRoute() {
       try {
         const [br, page] = await Promise.all([
           gateway['branch.list']({ wp_id: wp }),
-          gateway['eh.query']({ wp_id: wp, branch_id: branch, limit: 200 }),
+          gateway['history.query']({ wp_id: wp, branch_id: branch, limit: 200 }),
         ]);
         if (cancelled) return;
         setBranches(br.branches);

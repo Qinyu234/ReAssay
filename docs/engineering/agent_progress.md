@@ -37,7 +37,7 @@
 
 ### C — Backend NullBackend wiring (parent + parallel)
 
-- **Done**: store loaders + `storeBackend` for eh.diff/reconstruct/fork/rollback_to, fs_cat/sed_r, session.*, context read/grep/append (send→`ErrInternal`), approval.*, meta.*.
+- **Done**: store loaders + `storeBackend` for history.diff/reconstruct/fork/rollback_to, fs_cat/sed_r, session.*, context read/grep/append (send→`ErrInternal`), approval.*, meta.*.
 - **Unfinished**: EXTENSION methods not in manifest/dispatch; Hub Publish unused; no `--data-dir` still NullBackend (by design); Authorizer TODOs in fork/fs paths.
 
 ### D — Authority survey (parent)

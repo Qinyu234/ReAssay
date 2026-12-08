@@ -20,7 +20,7 @@ func (b *storeBackend) Diff(ctx context.Context, p gateway.DiffParams) (gateway.
 	}
 	rows, err := store.LoadTxLogRows(ctx, b.sql, store.TxLogFilter{WpID: wpID})
 	if err != nil {
-		b.log.Warn("eh.diff load history", "wp_id", wpID, "err", err)
+		b.log.Warn("history.diff load history", "wp_id", wpID, "err", err)
 		return gateway.DiffResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	snapA, err := resolveGatewaySnapRef(p.A, rows)
@@ -54,7 +54,7 @@ func (b *storeBackend) Diff(ctx context.Context, p gateway.DiffParams) (gateway.
 		if code, ok := mapEHErr(err); ok {
 			return gateway.DiffResult{}, gateway.NewError(code, nil)
 		}
-		b.log.Warn("eh.diff compute", "wp_id", wpID, "err", err)
+		b.log.Warn("history.diff compute", "wp_id", wpID, "err", err)
 		return gateway.DiffResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	changed := res.ChangedPaths
@@ -81,7 +81,7 @@ func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructPar
 			if code, ok := mapEHErr(err); ok {
 				return gateway.ReconstructResult{}, gateway.NewError(code, nil)
 			}
-			b.log.Warn("eh.reconstruct tree", "snap_id", p.SnapID, "err", err)
+			b.log.Warn("history.reconstruct tree", "snap_id", p.SnapID, "err", err)
 			return gateway.ReconstructResult{}, gateway.NewError(gateway.ErrInternal, nil)
 		}
 		raw, err := json.Marshal(buildTreeWire(row.SnapID, "", entries))
@@ -105,7 +105,7 @@ func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructPar
 		if code, ok := mapEHErr(err); ok {
 			return gateway.ReconstructResult{}, gateway.NewError(code, nil)
 		}
-		b.log.Warn("eh.reconstruct", "snap_id", p.SnapID, "path", path, "err", err)
+		b.log.Warn("history.reconstruct", "snap_id", p.SnapID, "path", path, "err", err)
 		return gateway.ReconstructResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	content, truncated, err := eh.ReconstructFile(loader, loader, row.RootTree, path)
@@ -113,7 +113,7 @@ func (b *storeBackend) Reconstruct(ctx context.Context, p gateway.ReconstructPar
 		if code, ok := mapEHErr(err); ok {
 			return gateway.ReconstructResult{}, gateway.NewError(code, nil)
 		}
-		b.log.Warn("eh.reconstruct file", "snap_id", p.SnapID, "path", path, "err", err)
+		b.log.Warn("history.reconstruct file", "snap_id", p.SnapID, "path", path, "err", err)
 		return gateway.ReconstructResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	out.File = &gateway.ReconstructedFile{
@@ -135,7 +135,7 @@ func (b *storeBackend) diffWorkspace(ctx context.Context, obj gateway.DiffObject
 		}
 		ok, err := store.WorkspaceExists(ctx, b.sql, obj.Ref)
 		if err != nil {
-			b.log.Warn("eh.diff workspace", "wp_id", obj.Ref, "err", err)
+			b.log.Warn("history.diff workspace", "wp_id", obj.Ref, "err", err)
 			return "", gateway.NewError(gateway.ErrInternal, nil)
 		}
 		if !ok {

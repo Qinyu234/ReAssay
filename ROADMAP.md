@@ -28,7 +28,7 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - A2 slimmed the cross-cutting and surface docs without losing decisions.
 - B1 basic transcript, full expandable inspection, complete pagination drain, explicit gaps, and visible load errors are present. B2 is wired: the `Trace lanes` toggle applies `transcript-body--trace`, mirroring assistant/user lanes while the tool lane stays centered.
 - C1 is implemented: append-only `session_entries`; session create/append/read/grep/glob/archive; context create/read/grep/archive; archived read/grep; context seal marker. Verified with backend `go test ./...`, app `typecheck`/`test`/`build`, focused Playwright inspection tests, and root `go test ./...`.
-- C0 is complete: unreachable `eh.replay`, `session.resume`, and `session.compact` dispatch cases and interface stubs are removed; `eh_replay.go` remains as a documented reserved internal capability (`history.replay` is reserved and not registered). Backend `go test ./... -count=1` and `go vet ./...` pass.
+- C0 is complete: unreachable `history.replay`, `session.resume`, and `session.compact` dispatch cases and interface stubs are removed; `eh_replay.go` remains as a documented reserved internal capability (`history.replay` is reserved and not registered). Backend `go test ./... -count=1` and `go vet ./...` pass.
 - Workflow + experiment D1 is complete and the owner selected the in-house minimal kernel. The fixed shape is three operators (`series`, bounded `loop`, `fanout(all|race)`), steps as agent-profile initialization leaves, globally registered versioned initialization profiles, external authority, and environment as associated `history`. D2 design draft: `docs/engineering/proposals/workflow_kernel.md`; owner chose the initialization/default option for every open micro-decision on 2026-12-08. `docs/workflow.md`, `docs/experiment.md`, `docs/history.md`, and `docs/traceability.md` are reconciled; code follows after docs.
 - B3 is a long-term research direction, not an immediate feature. A research note now covers game-engine-level streaming, game feel, `Wuselfaktor`, and candidate directions without selecting one: `docs/engineering/proposals/engagement_research.md`. Owner review is pending.
 - `main` is synchronized with `origin/main`; C1 and B1 are committed and pushed. D2 design docs are pending owner review.
@@ -40,9 +40,9 @@ Owner order 2026-12-08: finish documentation sync and slimming first; touch code
 | Order | Work | Gate | Status |
 |---:|---|---|---|
 | 0 | **Docs sync + slim**: reconcile `docs/workflow.md`, `docs/experiment.md`, `docs/history.md`, `docs/traceability.md`, and the pinned contract with the selected minimal kernel and environment semantics. No code. | D1 owner selection | next |
-| 1 | **C0** dead-code and backend/docs alignment: remove unreachable `eh.replay`, `session.resume`, `session.compact`; keep `eh_replay` as documented reserved internal capability; verify reserved-field status. | Docs P0 | done; `go test ./...` and `go vet ./...` pass |
+| 1 | **C0** dead-code and backend/docs alignment: remove unreachable `history.replay`, `session.resume`, `session.compact`; keep `eh_replay` as documented reserved internal capability; verify reserved-field status. | Docs P0 | done; `go test ./...` and `go vet ./...` pass |
 | 2 | **B2** trace mode mirrors left/right lanes while tool stays centered. | B1; docs P0 | done; app typecheck/test/build, eslint, prettier pass |
-| 3 | **C2** substrate gaps in audit order. Slice 1 done: (a) dispatch/method-set drift verified; mount containment fail-closed for reads; `eh.fork` documented copy-on-write identity; conversation rollback narrowed to reserved. Remaining: mount read gate (C3 authority), `fs_tee`, remaining fs writes, forward-ops, workspace bind/discover, OCC fail-closed write. `eh.fork` snapshot identity and `conversation` rollback are resolved by documented reservation; `eh.read_time` and `eh.record_irreversible` are implemented. | C1; docs P0 | in progress |
+| 3 | **C2** substrate gaps in audit order. Slice 1 done: (a) dispatch/method-set drift verified; mount containment fail-closed for reads; `history.fork` documented copy-on-write identity; conversation rollback narrowed to reserved. Remaining: mount read gate (C3 authority), `fs_tee`, remaining fs writes, forward-ops, workspace bind/discover, OCC fail-closed write. `history.fork` snapshot identity and `conversation` rollback are resolved by documented reservation; `history.read_time` and `history.record_irreversible` are implemented. | C1; docs P0 | in progress |
 | 4 | **C3** authority + concurrency substrate. | C2 | blocked by C2 |
 | — | **D2 micro-decisions** (step override, per-iteration re-init, fanout branch shape, environment block list, client-cooperation boundary) | owner judgment | resolved by initialization default 2026-12-08 |
 | — | **D3** workflow implementation + append-only OTel writer | D2 doc finalization | blocked by D2 docs |
@@ -190,7 +190,7 @@ Ready now: `C0`, `B2`, and `C2` (after C1). `D2` waits for owner selection after
 - [ ] **C2** `history`: append-only events, snapshots, forward/backward ops, reconstruct/diff/fork/rewind.
 - [ ] **C3** `authority`: root sovereignty, read/write/exec permission, ownership, attenuation, irreversible authorization.
 - [ ] **C3** `concurrency`: HLC ordering, expiring claims, OCC read/write sets, scoped branch halt, fail-closed conflict.
-- [x] **C0** Remove dead code and keep the backend aligned with the docs. Removed unregistered `eh.replay`, `session.resume`, and `session.compact` dispatch/interface stubs; retained `eh_replay.go` as reserved internal history capability.
+- [x] **C0** Remove dead code and keep the backend aligned with the docs. Removed unregistered `history.replay`, `session.resume`, and `session.compact` dispatch/interface stubs; retained `eh_replay.go` as reserved internal history capability.
 
 ### Phase 2 — Workflow and OTel
 

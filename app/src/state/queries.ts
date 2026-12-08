@@ -70,7 +70,7 @@ export function useLaneHistory(branchId: string | undefined, limit = 200) {
   return useQuery({
     queryKey: ['lane', branchId ?? '', limit],
     queryFn: () =>
-      gateway['eh.query']({
+      gateway['history.query']({
         wp_id: wpId,
         branch_id: branchId,
         scope: 'branch',
@@ -133,11 +133,11 @@ export function useDiff(
 ) {
   const gateway = useGateway();
   return useSnapQuery(
-    'eh.diff',
+    'history.diff',
     `${aSnap}..${bSnap}`,
     { ref: objectRef, kind },
     () =>
-      gateway['eh.diff']({
+      gateway['history.diff']({
         object: { kind, ref: objectRef },
         a: { snap_id: aSnap! },
         b: { snap_id: bSnap! },

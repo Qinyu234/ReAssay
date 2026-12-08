@@ -20,7 +20,7 @@ func (b *storeBackend) ReadTime(ctx context.Context, p gateway.ReadTimeParams) (
 	}
 	history, err := store.LoadTxLogRows(ctx, b.sql, store.TxLogFilter{WpID: p.WPID, BranchID: p.BranchID})
 	if err != nil {
-		b.log.Warn("eh.read_time", "err", err)
+		b.log.Warn("history.read_time", "err", err)
 		return nil, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	var at *eh.Hlc

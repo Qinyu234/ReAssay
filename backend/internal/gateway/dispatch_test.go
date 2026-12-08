@@ -24,36 +24,36 @@ var dispatchCases = []dispatchCase{
 		wantResultMembers: []string{"roots"}, wantParamsMembers: []string{"wp_id"},
 	},
 	{
-		method: "eh.query", params: `{"wp_id":"w1","limit":10}`, wantBackend: "eh.query",
+		method: "history.query", params: `{"wp_id":"w1","limit":10}`, wantBackend: "history.query",
 		wantResultMembers: []string{"items", "has_more"}, wantParamsMembers: []string{"wp_id", "limit"},
 	},
 	{
-		method: "eh.read_time", params: `{"wp_id":"w1","branch_id":"b1"}`, wantBackend: "eh.read_time",
+		method: "history.read_time", params: `{"wp_id":"w1","branch_id":"b1"}`, wantBackend: "history.read_time",
 		wantResultMembers: []string{"branch_id", "snap_id", "tx_seq", "hlc"},
 		wantParamsMembers: []string{"wp_id", "branch_id"},
 	},
 	{
-		method: "eh.diff", params: `{"object":{"kind":"path","ref":"p"},"a":{"snap_id":"s1"},"b":{"snap_id":"s2"}}`,
-		wantBackend: "eh.diff", wantResultMembers: []string{"changed_paths"},
+		method: "history.diff", params: `{"object":{"kind":"path","ref":"p"},"a":{"snap_id":"s1"},"b":{"snap_id":"s2"}}`,
+		wantBackend: "history.diff", wantResultMembers: []string{"changed_paths"},
 		wantParamsMembers: []string{"object", "a", "b"},
 	},
 	{
-		method: "eh.reconstruct", params: `{"snap_id":"s1"}`, wantBackend: "eh.reconstruct",
+		method: "history.reconstruct", params: `{"snap_id":"s1"}`, wantBackend: "history.reconstruct",
 		wantResultMembers: []string{"snap_id"}, wantParamsMembers: []string{"snap_id"},
 	},
 	{
-		method: "eh.fork", params: `{"snap_id":"s1","target_mount_path":"p/fs_1","principal_token":"tok"}`,
-		wantBackend: "eh.fork", wantResultMembers: []string{"branch_id"},
+		method: "history.fork", params: `{"snap_id":"s1","target_mount_path":"p/fs_1","principal_token":"tok"}`,
+		wantBackend: "history.fork", wantResultMembers: []string{"branch_id"},
 		wantParamsMembers: []string{"snap_id", "target_mount_path", "principal_token"},
 	},
 	{
-		method: "eh.rollback_to", params: `{"object":{"kind":"workspace","ref":"r"},"target":{"tx_seq":5},"principal_token":"tok"}`,
-		wantBackend: "eh.rollback_to", wantResultMembers: []string{"new_snap_id"},
+		method: "history.rollback_to", params: `{"object":{"kind":"workspace","ref":"r"},"target":{"tx_seq":5},"principal_token":"tok"}`,
+		wantBackend: "history.rollback_to", wantResultMembers: []string{"new_snap_id"},
 		wantParamsMembers: []string{"object", "target", "principal_token"},
 	},
 	{
-		method: "eh.record_irreversible", params: `{"wp_id":"w1","branch_id":"b1","base_snap_id":"s1","descriptor":"pay","invocation_ids":["i1"]}`,
-		wantBackend:       "eh.record_irreversible",
+		method: "history.record_irreversible", params: `{"wp_id":"w1","branch_id":"b1","base_snap_id":"s1","descriptor":"pay","invocation_ids":["i1"]}`,
+		wantBackend:       "history.record_irreversible",
 		wantResultMembers: []string{"new_snap_id", "tx_seq", "hlc"},
 		wantParamsMembers: []string{"wp_id", "branch_id", "base_snap_id", "descriptor", "invocation_ids"},
 	},
@@ -260,7 +260,7 @@ func TestDispatchEnforcesPageCap(t *testing.T) {
 		method string
 		params string
 	}{
-		{"eh.query", `{"wp_id":"w1","limit":201}`},
+		{"history.query", `{"wp_id":"w1","limit":201}`},
 		{"session.list", `{"limit":201}`},
 		{"session.read", `{"session_id":"s1","limit":201}`},
 		{"session.grep", `{"session_id":"s1","pattern":"a+","limit":201}`},

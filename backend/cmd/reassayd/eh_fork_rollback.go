@@ -26,7 +26,7 @@ func (b *storeBackend) Fork(ctx context.Context, p gateway.ForkParams) (gateway.
 	}
 	taken, err := store.MountPathTaken(ctx, b.sql, src.WpID, p.TargetMountPath)
 	if err != nil {
-		b.log.Warn("eh.fork mount check", "err", err)
+		b.log.Warn("history.fork mount check", "err", err)
 		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	if taken {
@@ -68,7 +68,7 @@ func (b *storeBackend) Fork(ctx context.Context, p gateway.ForkParams) (gateway.
 		if errors.Is(err, store.ErrFork) && containsCollision(err) {
 			return gateway.ForkResult{}, gateway.NewError(gateway.ErrMountPathCollision, nil)
 		}
-		b.log.Warn("eh.fork persist", "err", err)
+		b.log.Warn("history.fork persist", "err", err)
 		return gateway.ForkResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	if err := tx.Commit(); err != nil {
@@ -158,7 +158,7 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 		if code, ok := mapEHErr(err); ok {
 			return gateway.RollbackResult{}, gateway.NewError(code, map[string]any{"reason": err.Error()})
 		}
-		b.log.Warn("eh.rollback_to plan", "err", err)
+		b.log.Warn("history.rollback_to plan", "err", err)
 		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	if len(plan.CrossedIrreversible) > 0 {
@@ -194,7 +194,7 @@ func (b *storeBackend) RollbackTo(ctx context.Context, p gateway.RollbackParams)
 		if errors.Is(err, store.ErrStaleBranchHead) {
 			return gateway.RollbackResult{}, gateway.NewError(gateway.ErrStaleBranch, nil)
 		}
-		b.log.Warn("eh.rollback_to commit", "err", err)
+		b.log.Warn("history.rollback_to commit", "err", err)
 		return gateway.RollbackResult{}, gateway.NewError(gateway.ErrInternal, nil)
 	}
 	if err := tx.Commit(); err != nil {

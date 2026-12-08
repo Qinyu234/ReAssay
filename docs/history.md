@@ -48,7 +48,7 @@ Observability records that something ran, not how to restore a tree. Time travel
 
 | Usage | Meaning |
 |---|---|
-| `eh.read_time <ws_id> <branch_id> [--at hlc]` | Latest committed point at or before HLC; no new table |
+| `history.read_time <ws_id> <branch_id> [--at hlc]` | Latest committed point at or before HLC; no new table |
 | `history.query <ws_id> [--branch id] [--from-hlc t] [--to-hlc t] [--cursor c] [--limit N]` | Keyset history page; returns the page's `read_time` |
 
 ### Record
@@ -67,7 +67,7 @@ Observability records that something ran, not how to restore a tree. Time travel
 | `history.fork <snap_id> <target_mount_path>` | Copy a branch and mount |
 | `history.replay <scope> <t_a> <t_b> --mode state_scrub\|reexec` | Reserved: scrub state, or re-execute honestly when allowed |
 
-**Replay status:** `history.replay` is a **reserved** capability, not part of the pinned API contract. The current surface provides `reconstruct`, `diff`, `fork`, and `rewind`; `eh.replay` is not registered. Do not describe replay as available until it is re-pinned with an explicit contract and tests. A changed spec or policy is never reconstructed by replay; it starts a new run.
+**Replay status:** `history.replay` is a **reserved** capability, not part of the pinned API contract. The current surface provides `reconstruct`, `diff`, `fork`, and `rewind`; `history.replay` is not registered. Do not describe replay as available until it is re-pinned with an explicit contract and tests. A changed spec or policy is never reconstructed by replay; it starts a new run.
 
 ### Rewind
 

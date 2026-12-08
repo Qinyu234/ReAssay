@@ -114,7 +114,7 @@ func TestMethodSetIsTheContract(t *testing.T) {
 	want := []string{
 		"workspace.list_roots",
 
-		"eh.query", "eh.read_time", "eh.diff", "eh.reconstruct", "eh.fork", "eh.rollback_to", "eh.record_irreversible",
+		"history.query", "history.read_time", "history.diff", "history.reconstruct", "history.fork", "history.rollback_to", "history.record_irreversible",
 		"branch.list",
 
 		"session.create", "session.list", "session.get",
@@ -146,8 +146,8 @@ func TestMethodSetIsTheContract(t *testing.T) {
 
 func TestPlanes(t *testing.T) {
 	agent := map[string]bool{
-		"eh.fork":              true,
-		"eh.rollback_to":       true,
+		"history.fork":              true,
+		"history.rollback_to":       true,
 		"context.append":       true,
 		"context.send":         true,
 		"fs_cat":               false,
@@ -211,7 +211,7 @@ func TestSchemasAreClosedObjects(t *testing.T) {
 
 func TestPaginationParamsAreDerivable(t *testing.T) {
 	paginated := []string{
-		"eh.query", "session.list", "session.read", "session.grep", "session.glob", "context.read", "context.grep",
+		"history.query", "session.list", "session.read", "session.grep", "session.glob", "context.read", "context.grep",
 		"approval.list",
 	}
 	for _, name := range paginated {
@@ -235,7 +235,7 @@ func TestPaginationParamsAreDerivable(t *testing.T) {
 func TestErrorsAreCaptured(t *testing.T) {
 	want := map[string][]string{
 		"workspace.list_roots": {"ErrUnknownWorkspace"},
-		"eh.fork":              {"ErrMountPathCollision", "ErrUnknownSnapshot", "ErrAmbiguousHlc", "ErrStaleBranch", "ErrCrossesIrreversible"},
+		"history.fork":              {"ErrMountPathCollision", "ErrUnknownSnapshot", "ErrAmbiguousHlc", "ErrStaleBranch", "ErrCrossesIrreversible"},
 		"context.send":         {"ErrArchivedContext", "ErrIdempotencyPayloadMismatch", "ErrSeqBlocked", "ErrTaintedEgress"},
 		"approval.decide":      {"ErrTicketExpired", "ErrTicketConsumed", "ErrConfirmationMismatch"},
 		"fs_cat":               {"ErrPathRejected", "ErrUnauthorizedScope", "ErrStaleBaseSnap"},

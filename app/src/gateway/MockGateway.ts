@@ -123,7 +123,7 @@ export class MockGateway implements GatewayClient {
     return { roots: this.world.roots.map((r) => ({ ...r })) };
   }
 
-  async 'eh.query'(args: EhQueryArgs): Promise<Page<TxLogRow>> {
+  async 'history.query'(args: EhQueryArgs): Promise<Page<TxLogRow>> {
     this.assertWorkspace(args.wp_id);
     const branch = args.branch_id ?? this.world.branch_id;
     const rows = this.world.tx
@@ -137,13 +137,13 @@ export class MockGateway implements GatewayClient {
     return paginate(rows, args.limit, args.cursor, (r) => ({ seq: r.tx_seq }));
   }
 
-  async 'eh.diff'(args: EhDiffArgs): Promise<EhDiffResult> {
+  async 'history.diff'(args: EhDiffArgs): Promise<EhDiffResult> {
     const a = this.resolveSnapRef(args.a);
     const b = this.resolveSnapRef(args.b);
     return { changed_paths: diffSnaps(a, b, args.object) };
   }
 
-  async 'eh.reconstruct'(args: EhReconstructArgs): Promise<ReconstructResult> {
+  async 'history.reconstruct'(args: EhReconstructArgs): Promise<ReconstructResult> {
     const snap = this.snapshotById(args.snap_id);
     if (args.path) {
       const content = snap.files[normalizePath(args.path)];
@@ -156,7 +156,7 @@ export class MockGateway implements GatewayClient {
     return { snap_id: snap.snap_id, tree: this.treeEntries(snap, '', undefined, 200) };
   }
 
-  async 'eh.fork'(args: EhForkArgs): Promise<ForkResult> {
+  async 'history.fork'(args: EhForkArgs): Promise<ForkResult> {
     this.assertPrincipal(args.principal_token);
     const base = this.snapshotById(args.snap_id);
     this.forkCount += 1;
@@ -194,7 +194,7 @@ export class MockGateway implements GatewayClient {
     return { branch_id, copy_mount_id, new_snap_id };
   }
 
-  async 'eh.rollback_to'(args: EhRollbackArgs): Promise<RollbackResult> {
+  async 'history.rollback_to'(args: EhRollbackArgs): Promise<RollbackResult> {
     this.assertPrincipal(args.principal_token);
     const branch =
       this.branches.find(

@@ -128,7 +128,7 @@ CREATE TABLE branches (
   FOREIGN KEY (wp_id, head_snap_id)     REFERENCES snapshots(wp_id, snap_id)
 );
 
--- Run-Plane table for dynamic eh.fork copy mounts (agents/sessions never mutate Admin meta_workspace_roots)
+-- Run-Plane table for dynamic history.fork copy mounts (agents/sessions never mutate Admin meta_workspace_roots)
 CREATE TABLE workspace_copy_mounts (
   copy_id               TEXT PRIMARY KEY,
   wp_id                 TEXT NOT NULL REFERENCES meta_workspaces(wp_id),
@@ -187,7 +187,7 @@ CREATE TABLE tx_log (
   write_set_json        TEXT NOT NULL DEFAULT '[]', -- Canonical OS written paths + op kind
   forward_ops_json      TEXT NOT NULL DEFAULT '[]', -- Compiled Tier-1 fs_* forward steps
   compensation_ops_json TEXT NOT NULL DEFAULT '[]', -- comp.rebind_path (file/dir) / comp.set_dir / comp.set_branch_head
-  descriptor_json       TEXT,                       -- Required when is_reversible = 0 (eh.record_irreversible)
+  descriptor_json       TEXT,                       -- Required when is_reversible = 0 (history.record_irreversible)
   is_reversible         INTEGER NOT NULL DEFAULT 1 CHECK (is_reversible IN (0, 1)),
   hlc_wall_ms           INTEGER NOT NULL,
   hlc_counter           INTEGER NOT NULL,
@@ -554,7 +554,7 @@ Enforced centrally inside the Go Host Gateway **`Authorizer` middleware** in Pha
    - Zero `UPDATE`/`DELETE` paths over `file_blobs`, `file_trees`, `snapshots`, `ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `context_events`, `session_grants`, `meta_presets`, and `trace_span_*` (reinforced by SQLite triggers above).
    - Secrets reside strictly in OS keychain / process memory, looked up exclusively via `meta_endpoints.secret_ref` / `meta_app_connectors.secret_ref` (never caller-routable to `curl` and never passed into `Boxfile` subprocess environments).
 2. **Grant Lattice, OS-Path Prefix Containment, Two-Room Isolation & No-Write-Down (`*-property`)**:
-   - Canonical `Sigma_all` uses Bash-native `fs_*` operator names (`fs_stat`, `fs_cat`, `fs_sed_r`, `fs_ls`, `fs_grep`, `fs_sed`, `fs_tee`, `fs_rm`, `fs_mv`, `fs_mkdir`, `fs_rmdir`, `fs_chmod`, Tier-2 `fs_*`), `eh.*`, `context.*`, `boxfile.*`, `curl.get`, and `app.*`.
+   - Canonical `Sigma_all` uses Bash-native `fs_*` operator names (`fs_stat`, `fs_cat`, `fs_sed_r`, `fs_ls`, `fs_grep`, `fs_sed`, `fs_tee`, `fs_rm`, `fs_mv`, `fs_mkdir`, `fs_rmdir`, `fs_chmod`, Tier-2 `fs_*`), `history.*`, `context.*`, `boxfile.*`, `curl.get`, and `app.*`.
    - On every child grant creation (`parent_grant_id IS NOT NULL`), rejects unless `allowed_ops`, `exempt_exec`, `net_domains`, `allowed_endpoints`, and `secret_refs` are subsets of the parent grant, `max_depth <= parent.max_depth - 1`, `allowed_apps` obeys the lattice `read_only <= mutating` (and `enabled = 1`, `grant.access_mode <= connector.access_mode`), and `wp_scopes` resolves to canonical OS paths with segment-boundary containment (`parent == "" || child == parent || strings.HasPrefix(child, strings.TrimRight(parent, "/") + "/")`).
    - **Static Two-Room Rule & Privacy-Tier Non-Overlap**: If `len(net_domains) > 0`, rejects unless every private workspace (`is_private = 1`) has `mode = 'NONE'`. Mounting a `host_path` inside `is_private = 0` that overlaps/nests with any `is_private = 1` root is rejected at registration.
    - **No-Write-Down (`*-property`)**: Grants holding `RO`/`RW` on any private workspace—or sessions/contexts with `tainted_private = 1`—cannot hold `RW` on non-private workspaces (`is_private = 0`).

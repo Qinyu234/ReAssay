@@ -39,7 +39,7 @@ export function ForkDialog({
     setBusy(true);
     setError(null);
     try {
-      const result = await gateway['eh.fork']({
+      const result = await gateway['history.fork']({
         snap_id: snapId,
         target_mount_path: mountPath.trim(),
         principal_token: 'ui-human-plane',
@@ -191,7 +191,7 @@ export function RollbackDialog({
     setBusy(true);
     setError(null);
     try {
-      const res = await gateway['eh.rollback_to']({
+      const res = await gateway['history.rollback_to']({
         object: {
           kind:
             scope === 'conversation'
@@ -297,7 +297,7 @@ export function RollbackDialog({
                 [
                   'conversation',
                   'conversation only',
-                  'prefix-fork + archive + a system_summary eh.diff note',
+                  'prefix-fork + archive + a system_summary history.diff note',
                 ],
                 ['both', 'both', 'default: files and the conversation prefix move together'],
               ] as const

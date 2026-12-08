@@ -15,9 +15,9 @@ workspace.list_roots({ wp_id: string }) ->
 ```
 Errors: `ErrUnknownWorkspace`.
 
-### 1.2 Execution history (`eh.*` — the only history surface)
+### 1.2 Execution history (`history.*` — the only history surface)
 ```ts
-eh.query({ wp_id: string; branch_id?: string;
+history.query({ wp_id: string; branch_id?: string;
            time_range?: { from_hlc?: Hlc; to_hlc?: Hlc };             // half-open [from, to)
            scope?: "branch"|"node"|"workspace";
            filter?: { is_reversible?: 0|1; writer_principal?: string };
@@ -26,36 +26,36 @@ eh.query({ wp_id: string; branch_id?: string;
   // TxLogRow = { tx_seq, branch_id, hlc_wall_ms, hlc_counter, base_snap_id, new_snap_id,
   //              writer_principal, is_reversible, changed_path_count, invocation_ids: string[] }
 
-eh.read_time({ wp_id: string; branch_id: string; at_hlc?: Hlc }) ->
+history.read_time({ wp_id: string; branch_id: string; at_hlc?: Hlc }) ->
   { branch_id: string; snap_id: string; tx_seq: number; hlc: Hlc } | null
   // Latest committed point at or before at_hlc (or latest recorded point when
   // at_hlc is omitted); null when no point exists. No new table; canonical scan
   // of append-only history.
 
-eh.diff({ object: { kind: "path"|"snapshot"|"workspace"; ref: string };
+history.diff({ object: { kind: "path"|"snapshot"|"workspace"; ref: string };
           a: SnapRef; b: SnapRef }) ->                                // SnapRef = { snap_id } | { hlc: Hlc }
   { changed_paths: Array<{ path: string; kind: "added"|"removed"|"modified";
                            hunks?: Hunk[] }> }                        // hunks lazy: omitted unless ≤50 changed paths
   // Hunk = { old_start, old_lines, new_start, new_lines, lines: string[] }  // git-shaped unified hunks
 
-eh.reconstruct({ snap_id: string; path?: string }) ->
+history.reconstruct({ snap_id: string; path?: string }) ->
   { snap_id: string; tree?: TreeEntries; file?: { content_base64: string; truncated: boolean } }
-  // file reads are line-windowed via fs_sed_r for anything >2000 lines; eh.reconstruct(file) caps at 2 MiB
+  // file reads are line-windowed via fs_sed_r for anything >2000 lines; history.reconstruct(file) caps at 2 MiB
 
-eh.fork({ snap_id: string; target_mount_path: string; principal_token: string }) ->
+history.fork({ snap_id: string; target_mount_path: string; principal_token: string }) ->
   { branch_id: string; copy_mount_id: string; new_snap_id: string }
   // Run-Plane copy only (workspace_copy_mounts). A fork records a new branch and
   // copy mount at the source snapshot; new_snap_id may equal snap_id because the
   // fork starts identical (copy-on-write). No snapshot is materialized until the
   // next commit.
 
-eh.rollback_to({ object: { kind: "workspace"|"both"; ref: string };
+history.rollback_to({ object: { kind: "workspace"|"both"; ref: string };
                  target: { tx_seq?: number; hlc?: Hlc }; principal_token: string }) ->
   { new_snap_id: string; crossed_irreversible: TxLogRow[] }           // forward compensating commit
   // conversation-only rollback is reserved and currently rejected; use
   // workspace|both. Do not describe it as implemented.
 
-eh.record_irreversible({ wp_id: string; branch_id: string; base_snap_id: string;
+history.record_irreversible({ wp_id: string; branch_id: string; base_snap_id: string;
                   descriptor: string; invocation_ids?: string[] }) ->
   { new_snap_id: string; tx_seq: number; hlc: Hlc }
   // Append an is_reversible=0 marker for an external effect; records history,

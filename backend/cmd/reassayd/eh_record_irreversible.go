@@ -52,7 +52,7 @@ func (b *storeBackend) RecordIrreversible(ctx context.Context, p gateway.RecordI
 		if errors.Is(err, store.ErrStaleBranchHead) {
 			return gateway.RecordIrreversibleResult{}, gateway.NewError(gateway.ErrStaleBranch, map[string]any{"reason": err.Error()})
 		}
-		b.log.Warn("eh.record_irreversible commit", "err", err)
+		b.log.Warn("history.record_irreversible commit", "err", err)
 		return gateway.RecordIrreversibleResult{}, gateway.NewError(gateway.ErrInternal, map[string]any{"reason": err.Error()})
 	}
 	if err := tx.Commit(); err != nil {

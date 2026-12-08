@@ -117,7 +117,7 @@ const COMBINATORS: Array<{ id: CombinatorId; name: string; detail: string }> = [
     id: 'fanout',
     name: 'fanout(concu | race)',
     detail:
-      'fanout(mode: "concu" | "race", branches[], join_oracle?): sibling eh.fork branches; concu awaits all, race adopts the first pass.',
+      'fanout(mode: "concu" | "race", branches[], join_oracle?): sibling history.fork branches; concu awaits all, race adopts the first pass.',
   },
 ];
 
@@ -197,7 +197,7 @@ const FLOW_NODES: FlowNodeSpec[] = [
     txSeq: 4,
     snapId: 'snap_0004',
     reversible: true,
-    signature: 'oracle(Boxfile exit | golden eh.diff) -> PASS | FAIL',
+    signature: 'oracle(Boxfile exit | golden history.diff) -> PASS | FAIL',
     x: 378,
     y: 282,
     width: 284,
@@ -365,7 +365,7 @@ export function WorkflowRoute() {
   useEffect(() => {
     if (!wp) return;
     let cancelled = false;
-    gateway['eh.query']({ wp_id: wp, branch_id: branch, limit: 200 })
+    gateway['history.query']({ wp_id: wp, branch_id: branch, limit: 200 })
       .then((page) => {
         if (cancelled) return;
         setTx(page.items);
@@ -428,7 +428,7 @@ export function WorkflowRoute() {
       return;
     }
     let cancelled = false;
-    gateway['eh.diff']({
+    gateway['history.diff']({
       object: { kind: 'workspace', ref: selectedRow.new_snap_id },
       a: { snap_id: selectedRow.base_snap_id },
       b: { snap_id: selectedRow.new_snap_id },
@@ -709,7 +709,7 @@ export function WorkflowRoute() {
               {ALGEBRA}
             </div>
             <div className="compensation-term mono">
-              comp.restore_workflow_state · eh.rollback_to
+              comp.restore_workflow_state · history.rollback_to
             </div>
             <div className="inspector-tabs" role="tablist" aria-label="Inspector view">
               <button
@@ -812,7 +812,7 @@ export function WorkflowRoute() {
                       label="comp.restore_workflow_state"
                       value={
                         selectedRow?.is_reversible
-                          ? `eh.rollback_to(#${selectedRow.tx_seq})`
+                          ? `history.rollback_to(#${selectedRow.tx_seq})`
                           : 'boundary halt (no fabricated undo)'
                       }
                     />
@@ -862,7 +862,7 @@ export function WorkflowRoute() {
                 <div className="panel-subhead">compensation</div>
                 <div className="notice notice--quiet">
                   {selectedRow?.is_reversible
-                    ? `Reversible step (is_reversible = 1): comp.restore_workflow_state uses eh.rollback_to(#${selectedRow.tx_seq}).`
+                    ? `Reversible step (is_reversible = 1): comp.restore_workflow_state uses history.rollback_to(#${selectedRow.tx_seq}).`
                     : 'Irreversible step (is_reversible = 0): halt honestly at the boundary. No distributed compensation saga is fabricated.'}
                 </div>
                 <button
@@ -932,7 +932,7 @@ function WorkflowSpecHeader({
           label="max_fan_out"
           value={`${fanoutCount} / ${BUDGETS.maxFanout}`}
           percent={(fanoutCount / BUDGETS.maxFanout) * 100}
-          hint="Bounded sibling eh.fork branch budget."
+          hint="Bounded sibling history.fork branch budget."
         />
       </div>
     </div>

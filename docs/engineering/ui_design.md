@@ -25,7 +25,7 @@ Instead of designing a generic "AI chat sidebar glued to an editor," ReAssay mod
 - **Pain Points in Existing Tools**: Chat history and Git working tree are uncoupled—scrolling up in chat does not show what the file looked like at that turn; synthetic sandbox paths flicker; rewinding conversation leaves dirty files on disk (or vice versa).
 - **Design Response**:
   - **Continuous Bottom Time Scrubber (The Shared 4th Dimension)**: Present at the bottom of **every** surface (`IDE/Read`, `Agent/Session`, `Workflow/Experiment`). Scrubbing backward in time pins the entire workbench cursor (`wp · branch · snap · hlc · taint`)—the file tree, diff pane, and transcript highlight the exact state at that HLC instant without mutating history.
-  - **Explicit Rewind Scope**: One-click choice between `Workspace + Conversation (Both)`, `Workspace Only`, or `Conversation Only` (which automatically injects an `eh.diff` summary so the model isn't hallucinating stale disk state).
+  - **Explicit Rewind Scope**: One-click choice between `Workspace + Conversation (Both)`, `Workspace Only`, or `Conversation Only` (which automatically injects an `history.diff` summary so the model isn't hallucinating stale disk state).
 
 ### Persona P3 — "The Assay Scientist" (Model / Prompt / Workflow Evaluator)
 - **Cognitive State**: Comparing whether `DeepSeek-R1` vs. `Claude` or a new `AGENTS.md` instruction actually improves pass rates across $k=3$ runs without breaking golden sentinels.
@@ -62,7 +62,7 @@ Daily work never leaves **three primary surfaces**, all sharing the exact same 4
 ```
 
 ### Key Spatial Rules
-1. **The Bottom Time Scrubber Is the Daily Time Habit**: Users do not switch to a separate "History Page" to check what changed 3 turns ago. Dragging the bottom scrubber immediately previews `eh.diff` and pins the cursor (`?at=<snap_id>`). The full 2D **Global Time Tree (`/tree`)** is a secondary deep-link opened only when inspecting multi-branch fork topologies.
+1. **The Bottom Time Scrubber Is the Daily Time Habit**: Users do not switch to a separate "History Page" to check what changed 3 turns ago. Dragging the bottom scrubber immediately previews `history.diff` and pins the cursor (`?at=<snap_id>`). The full 2D **Global Time Tree (`/tree`)** is a secondary deep-link opened only when inspecting multi-branch fork topologies.
 2. **Edit May Squeeze Read (Situational Flexibility)**: Surface 1 is reader-first, but when the human opens an inline edit or side-by-side comparison, it may squeeze the read pane—always re-anchoring by **`LogicalLineSpan` (`1..N`)**, never raw scroll pixels.
 3. **Habit-Compatible Verbs Only**: Every tool card, breadcrumb, and approval line uses **`Read` / `Edit` / `StringReplace` / `Write` / `Grep` / `Command`**. Internal lowering names (`fs_sed_r`, `fs_sed`, `fs_tee`) appear only in raw debug tooltips (`Tips`), never in primary chrome.
 4. **Activity Rail (48px)**: Uses custom **Wuselfaktor abstract map glyphs (`RailIcons`)**—thick clean strokes (`2px`), station nodes, diamond stops—monochrome via `currentColor` with a `3px` accent active edge. Sun/Moon (`sun and moon`) theme toggle sits at the bottom of the rail above Settings (`⚙`) and Command Palette (`⌘K`).
@@ -147,7 +147,7 @@ export const tokens = {
 ### 5.2 `/compact` Session Epoch Rotation Divider (`CompactionDivider`)
 When `/compact` runs (`session.compact`), it renders inline in the transcript as a clean structural epoch boundary—never a blocking modal:
 - **Live Progression Pill**: `Compacting epoch ctx_01 → ctx_02: [1. Summarize] → [2. Substrate Diff Header] → [3. Atomic Rollover]`
-- **Expandable Handoff Card**: Displays the **Kernel-Asserted Substrate Header** (pinned `head_snap_id`, changed file count from `eh.diff`, `tainted_private` badge) visually separated from the **Fenced Model Summary** (`<prior_context_summary>`). Clicking `View Prior Epoch (ctx_01)` pins the view above the divider without losing live follow below.
+- **Expandable Handoff Card**: Displays the **Kernel-Asserted Substrate Header** (pinned `head_snap_id`, changed file count from `history.diff`, `tainted_private` badge) visually separated from the **Fenced Model Summary** (`<prior_context_summary>`). Clicking `View Prior Epoch (ctx_01)` pins the view above the divider without losing live follow below.
 
 ### 5.3 Motion & Anti-Flash Invariants (anti-flash protection — P1 Gate)
 1. **Zero-Frame Boot Paint**: `app/index.html` contains synchronous `<head>` inline script + CSS setting `data-theme`, `color-scheme`, and `background: #F5F6F8` (or `#121212` in dark mode) before any bundle loads.

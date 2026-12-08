@@ -43,7 +43,7 @@
 - *Reachability GC*: bespoke either way.
 - *cgo / Windows*: go-git is pure Go, so the Windows+Linux story needs no toolchain gymnastics. git2go would force cgo and a stale 2022 binding.
 
-**Verdict: WRAP — `github.com/go-git/go-git/v5` v5.19.4.** Implement `plumbing/storer.Storer` over `file_blobs` + `file_trees` + `branches`; use `object.{Blob,Tree,Commit}.Encode/Decode` and `plumbing.NewHasher` as the only Git serialization path; keep mark-and-sweep GC bespoke; add a property test asserting `import_from_git → eh.commit_batch → export_to_git` is byte-identical. Do **not** take v6 beta, and do **not** take libgit2/git2go. Fix `tree_sha256` to be hash-of-sorted-`(mode,name,child_hash)` so it equals the Git tree OID.
+**Verdict: WRAP — `github.com/go-git/go-git/v5` v5.19.4.** Implement `plumbing/storer.Storer` over `file_blobs` + `file_trees` + `branches`; use `object.{Blob,Tree,Commit}.Encode/Decode` and `plumbing.NewHasher` as the only Git serialization path; keep mark-and-sweep GC bespoke; add a property test asserting `import_from_git → history.commit_batch → export_to_git` is byte-identical. Do **not** take v6 beta, and do **not** take libgit2/git2go. Fix `tree_sha256` to be hash-of-sorted-`(mode,name,child_hash)` so it equals the Git tree OID.
 
 ---
 
