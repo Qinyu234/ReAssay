@@ -29,28 +29,44 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - B1 basic transcript, full expandable inspection, complete pagination drain, explicit gaps, and visible load errors are present. B2 is still a CSS hook; wiring is pending.
 - C1 is implemented: append-only `session_entries`; session create/append/read/grep/glob/archive; context create/read/grep/archive; archived read/grep; context seal marker. Verified with backend `go test ./...`, app `typecheck`/`test`/`build`, focused Playwright inspection tests, and root `go test ./...`.
 - C0 dead-code and reserved-field alignment remains open. `docs/engineering/schema_and_contracts.md` §1.7 now marks each reserved field/table as implemented or reserved.
-- Workflow + experiment D1 is complete and the owner selected the in-house minimal kernel. The fixed shape is three operators (`series`, bounded `loop`, `fanout(all|race)`), steps as agent-profile initialization leaves, globally registered versioned initialization profiles, external authority, and environment as associated `history`. D2 design draft: `docs/engineering/proposals/workflow_kernel.md`; owner review is required before schema or code.
+- Workflow + experiment D1 is complete and the owner selected the in-house minimal kernel. The fixed shape is three operators (`series`, bounded `loop`, `fanout(all|race)`), steps as agent-profile initialization leaves, globally registered versioned initialization profiles, external authority, and environment as associated `history`. D2 design draft: `docs/engineering/proposals/workflow_kernel.md`; owner chose the initialization/default option for every open micro-decision on 2026-12-08. `docs/workflow.md`, `docs/experiment.md`, `docs/history.md`, and `docs/traceability.md` are reconciled; code follows after docs.
 - B3 is a long-term research direction, not an immediate feature. A research note now covers game-engine-level streaming, game feel, `Wuselfaktor`, and candidate directions without selecting one: `docs/engineering/proposals/engagement_research.md`. Owner review is pending.
 - `main` is synchronized with `origin/main`; C1 and B1 are committed and pushed. D2 design docs are pending owner review.
 
-## Ordered remaining work
+## Execution plan (docs-first, code-last)
 
-Completed: Phase 0 `A0`/`A1`/`A2`/`A3`; C1; B1 basic transcript and full inspection. D1 investigation is complete; owner selection is pending. Order below is execution order, not a claim of completion. Parallel rows must not edit the same files.
+Owner order 2026-12-08: finish documentation sync and slimming first; touch code last. Owner-judgment design questions are parked with explicit defaults. Work continues on everything else until the remaining list is done or parked.
 
-| Order | Work | Prerequisites / gate | Status |
+| Order | Work | Gate | Status |
 |---:|---|---|---|
-| 0 | `D1` owner decision after reviewing paradigm lessons and trade-offs; `B3` long-term research note | D1 report; owner input | D1 owner review pending; B3 note drafted |
-| 1 | `C1` session/context + store alignment; `C0` dead-code + backend/docs alignment | A1/A2; docs contract signed off | `C1` done and verified; `C0` open |
-| 2 | `C2` filesystem, workspace, history | C1 | blocked until C1 |
-| 3 | `C3` authority, concurrency | C2 | blocked until C2 |
-| 4 | `D2` minimal workflow kernel design | D1 owner selection | blocked until owner selection |
-| 5a | `D3` workflow implementation + append-only OTel span writer | D2 | blocked until D2 |
-| 5b | `E1` experiment model + registration safety + agent boundary | D2 | blocked until D2; can run parallel with D3 on non-overlapping files |
-| 6 | `E2` executable experiment runtime + cells + oracles + repeated trials + recorded environment + failed cells + accumulated matrix + optional promotion | E1 + D3 | blocked until E1/D3 |
-| parallel | `B1` full visibility + expandable inspection | B1 basic transcript | done and verified |
-| parallel | `B2` trace mirrors left/right; tool center | B1 | ready; app files released by B1 |
-| parallel | `B3` long-term engagement research | B1 + owner direction | research note only; no implementation |
-| parallel | `F1` multiplayer, multiagent, multiplatform authority, ownership/lease, revocation, attenuation, web permission | C3 | blocked until C3 |
+| 0 | **Docs sync + slim**: reconcile `docs/workflow.md`, `docs/experiment.md`, `docs/history.md`, `docs/traceability.md`, and the pinned contract with the selected minimal kernel and environment semantics. No code. | D1 owner selection | next |
+| 1 | **C0** dead-code and backend/docs alignment: remove unreachable `eh.replay`, `session.resume`, `session.compact`; reconcile `eh_replay.go`; verify reserved-field status. | Docs P0 | not started |
+| 2 | **B2** trace mode mirrors left/right lanes while tool stays centered. | B1; docs P0 | not started |
+| 3 | **C2** substrate gaps in audit order: dispatch/method drift, `conversation` rollback, mount containment + read gate, `fs_tee`, remaining fs writes, `history.read_time`, `history.record_irreversible`, `eh.fork` snapshot identity, workspace bind/discover, OCC fail-closed write. | C1; docs P0 | not started |
+| 4 | **C3** authority + concurrency substrate. | C2 | blocked by C2 |
+| — | **D2 micro-decisions** (step override, per-iteration re-init, fanout branch shape, environment block list, client-cooperation boundary) | owner judgment | resolved by initialization default 2026-12-08 |
+| — | **D3** workflow implementation + append-only OTel writer | D2 doc finalization | blocked by D2 docs |
+| — | **E1** experiment model + registration safety | D2 doc finalization | blocked by D2 docs |
+| — | **E2** experiment runtime | E1 + D3 | blocked by E1/D3 |
+| — | **B3** long-term engagement research | owner direction | research note only |
+| — | **F1** multiplayer/multiagent/multiplatform authority | C3 | blocked by C3 |
+
+### Owner decisions by initialization default (2026-12-08)
+
+Owner direction: choose the initialization/default option for every listed decision. These are now adopted, not parked; a later owner answer can still veto one and re-open only its dependants.
+
+| Question | Adopted default | Dependants |
+|---|---|---|
+| May a `step` override profile fields? | No; inputs are data, not configuration. | D2 schema |
+| Does `loop` re-initialize the profile each iteration? | Yes; reproducible per iteration. | D2 schema |
+| Are `fanout` branches single steps or nested operator trees? | Nested operator trees. | D2 schema |
+| Does interruption/restart belong only to `series`? | Yes. | D2 policy |
+| Which `history` modules are the environment of a cell? | E1 must name them; unlisted means black box. | E1 |
+| Client-cooperation boundary for human gate / cancel / steer? | Recorded commands, no hidden channel. | D2/D3 |
+| Are non-agent step leaves (`tool`, `human`, `code`, wait) in the minimal kernel? | No; agent step carries them internally until a real need appears. | D2/D3 |
+| B3 engagement direction | Research only; no selection. | B3 |
+
+Completed: Phase 0 `A0`/`A1`/`A2`/`A3`; C1; B1 basic transcript and full inspection; D1 selection. The order above is execution order, not a claim of completion. Parallel rows must not edit the same files.
 
 ## Planning rules
 
@@ -183,7 +199,7 @@ Ready now: `C0`, `B2`, and `C2` (after C1). `D2` waits for owner selection after
 - [x] **D1** Record owner direction: workflow operators are `series`, bounded `loop`, and `fanout(all|race)`; operator policy may be complex but no new base primitives. Agent profiles are globally registered and versioned initialization bundles with `preset`, `model_spec`, and `auth`; memory is a `preset` component with an append/inject interface; skills belong to the workspace/environment; permissions are external to the spec/profile. A spec change interrupts the workflow and belongs to `series` policy. An experiment environment is the associated `history` modules; without history it is an explicit black box. Mock events are deferred beta; OTel is the highest-priority projection.
 - [x] **D1** Select workflow + experiment jointly; workflow first. Produce a recommendation, runner-up, and evidence. Owner selected the in-house minimal kernel on 2026-12-08; see [`workflow_and_experiment_selection.md`](docs/engineering/proposals/workflow_and_experiment_selection.md).
 - [x] **D1** Define the agent-system boundary: what is a workflow step, what is agent-internal, and which authoring styles are compatible.
-- [ ] **D2** Design the minimal workflow kernel: steps, attempts, retries, timeouts, cancellation, error routes, replay/versioning, compensation, `fanout all|race`, `series`, bounded `loop`. Draft in [`workflow_kernel.md`](docs/engineering/proposals/workflow_kernel.md); owner review before schema or code.
+- [x] **D2** Design the minimal workflow kernel: steps, attempts, retries, timeouts, cancellation, error routes, replay/versioning, compensation, `fanout all|race`, `series`, bounded `loop`. Draft in [`workflow_kernel.md`](docs/engineering/proposals/workflow_kernel.md); owner chose the initialization/default option for every open decision on 2026-12-08. `docs/workflow.md` is reconciled to the minimal kernel.
 - [ ] **D3** Reconcile `workflow.*` span reservations in the schema and `traceability` vocabulary.
 - [ ] **D3** Integrate OTel through a custom append-only span writer; no sampling gaps, explicit overflow, no second source of truth.
 - [ ] **D3** Keep workflow canonical history independent of trace data.

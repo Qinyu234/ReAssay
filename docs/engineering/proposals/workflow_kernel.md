@@ -1,6 +1,6 @@
 # Minimal workflow kernel (D2 draft)
 
-**Status:** D2 design draft after the owner selected the in-house minimal kernel on 2026-12-08. Not law and not an implementation start. Owner review required before schema, code, or test changes.
+**Status:** D2 design after the owner selected the in-house minimal kernel on 2026-12-08 and chose the initialization/default option for every micro-decision. Documentation sync and slimming come first; schema and code follow. Not law until reconciled into `docs/workflow.md` (done) and the engineering contracts.
 
 **Selected direction:** one native ReAssay kernel on canonical append-only `history`; no external durable runtime. `experiment` stays a thin parameter matrix + registered script + evaluation matrix over workflow cells.
 
@@ -83,14 +83,16 @@ The code workspace has three instruction-file conventions: OpenAI Codex `AGENTS.
 - No experiment environment truth beyond associated `history`.
 - No tool/human/code leaf kinds in the minimal kernel until a concrete need is shown.
 
-## 8. Open micro-decisions
+## 8. Micro-decisions (resolved)
 
-1. May a step override profile fields, or is the profile always initialized exactly as registered? Default: no override; inputs are data, not configuration.
-2. Is `series` the only owner of interruption/restart policy, or do `loop` and `fanout` also define interruption? Default: `series`.
-3. Does `loop` re-initialize the profile each iteration or reuse the same initialized agent? Default: re-initialize per iteration for reproducibility.
-4. Are `fanout` branches steps or nested operator trees? Default: nested operator trees.
-5. Which `history` modules count as the environment for a cell? This belongs to E1 and must be explicit.
-6. What is the client-cooperation boundary for human gates, cancellation, and steering? Recorded commands, no hidden side channel.
+The owner chose the initialization/default option for every item on 2026-12-08.
+
+1. A step may **not** override profile fields; inputs are data, not configuration.
+2. Interruption/restart belongs to `series`.
+3. `loop` re-initializes the profile each iteration for reproducibility.
+4. `fanout` branches are nested operator trees.
+5. Which `history` modules count as the environment for a cell belongs to E1 and must be explicit; unlisted means black box.
+6. Client cooperation is recorded commands, with no hidden side channel.
 
 ## 9. Acceptance for D2
 
@@ -99,4 +101,4 @@ The code workspace has three instruction-file conventions: OpenAI Codex `AGENTS.
 - `series`, bounded `loop`, and `fanout(all|race)` have recorded-policy tests, including failure, cancellation, and loser handling.
 - Crash/replay tests recover from `history` without hidden memory.
 - OTel emission tests cover step, attempt, transition, and explicit gaps.
-- No schema, code, or test work starts before the owner accepts this draft.
+- The owner accepted the initialization/default decisions on 2026-12-08. Schema and code work follows the docs-first plan, after documentation sync and slimming.

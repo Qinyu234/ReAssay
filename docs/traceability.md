@@ -11,6 +11,8 @@ Cross-cutting observability and recoverability document. Not a tool schema and n
 
 `trace` is the **read-only OTel projection** over canonical records. It fixes the vocabulary: `trace_id`, `span_id`, `parent_span_id`, span links, resource attributes, timing, status, span events, and evaluation events and metrics.
 
+**Priority:** OTel is the highest-priority projection and vocabulary for workflow, experiment, and human-visible traces. Mock or injected events are beta and deferred; their OTel definition must be pinned before implementation. Canonical `history` remains the source of truth, and OTel never becomes a second one.
+
 ## Necessity
 
 OTel already defines distributed correlation and the GenAI and evaluation conventions. Reusing that vocabulary keeps `history` and `experiment` native to any OTel backend without making observability a second source of truth. Trace links what happened; it never becomes what happened.

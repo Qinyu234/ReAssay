@@ -8,11 +8,24 @@ Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`re
 
 `experiment` is **reproducible evaluation with a minimal core**: a **parameter matrix**, a **script**, and an **evaluation matrix**. Cells run assignments from the parameter matrix; read-only oracles score outputs into evaluation results. Nothing else is in the core. It does not promise promotion.
 
+A cell's **environment** is the set of [`history`](history.md) modules judged to carry the association. With no associated history it is an explicit **black box**, never an inferred one. Environment definition is the hardest and most contentious part of experiment; it is recorded, not hidden configuration.
+
 ## Necessity
 
 Base models change quickly, agent changes are usually unproven, and model actions can be irreversible; honest, reproducible trials separate improvement from folklore. Model randomness is recorded as `k` trials rather than smoothed into fake determinism. Reuse mature evaluation definitions; **A/B test, backtest, and bench compatibility are priority**, without inventing a separate evaluation framework.
 
-The hard parts are setup, reuse of mature designs, permission safety under script registration, and the agent-system boundary. `workflow` and `experiment` are selected jointly, **workflow first**; see [`D1`](engineering/proposals/workflow_and_experiment_selection.md). Agent-system concerns are model turn, session/context, tools, subagents, and presets; workflow owns durable control + dataflow; experiment only chooses matrix + script + evaluation.
+The hard parts are setup, reuse of mature designs, permission safety under script registration, the agent-system boundary, and environment definition. `workflow` and `experiment` are selected jointly, **workflow first**; see [`D1`](engineering/proposals/workflow_and_experiment_selection.md). Agent-system concerns are model turn, session/context, tools, subagents, and presets; workflow owns durable control + dataflow; experiment only chooses matrix + script + evaluation.
+
+## Environment
+
+Environment is **associated `history`, not a second configuration truth.** For a cell it is the set of `history` modules judged to carry the association: workspace snapshot, toolchain/runtime, services, network/egress policy, secret references, clock, and any other recorded state that can change the result.
+
+- **Free configuration is still recorded.** Arbitrary environment inputs may describe the setup, but anything that can change a cell must resolve to those `history` modules before the cell starts.
+- **Unresolved means black box.** Anything that cannot be resolved stays black-box or partially recorded. It is never silently assumed, inferred, or filled in.
+- **Fingerprint before start.** The environment fingerprint is pinned at cell start. Cells are comparable only when the spec and environment fingerprint match; otherwise the difference belongs to the environment, not the agent.
+- **Failed and partial cells stay visible.** Failed cells, black-box cells, and environment mismatches are retained, not pruned.
+- **Mock events are beta and deferred.** Their vocabulary and schema should be defined through OTel before implementation; no hidden randomness or secret side channel may stand in for a recorded event.
+- **OTel is the highest-priority projection.** Traces, spans, events, metrics, and evaluation results use OTel vocabulary; canonical `history` remains the source of truth and OTel never becomes a second source.
 
 ## Supported
 
@@ -37,7 +50,7 @@ The hard parts are setup, reuse of mature designs, permission safety under scrip
 
 | Unit | Role |
 |---|---|
-| **spec** | Content-addressed experiment: `parameter_matrix`, registered `script`, `evaluation_matrix`, `k`, policy, environment + provenance |
+| **spec** | Content-addressed experiment: `parameter_matrix`, registered `script`, `evaluation_matrix`, `k`, policy, associated `history` environment fingerprint, provenance |
 | **cell** | One `(assignment × repetition)` run of the agent configuration; exactly one [`trace`](traceability.md) |
 | **oracle** | Read-only grader with identity and recorded input references |
 

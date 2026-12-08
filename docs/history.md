@@ -58,14 +58,16 @@ Observability records that something ran, not how to restore a tree. Time travel
 | `history.commit_batch <branch> <base_snap> <records...>` | Internal auto-hook; append a tx and a new snapshot |
 | `history.record_irreversible <branch> <base_snap> <descriptor> [invocation_id...]` | Mark an external effect; `is_reversible = 0` |
 
-### Reconstruct / diff / fork / replay
+### Reconstruct / diff / fork / replay (reserved)
 
 | Usage | Meaning |
 |---|---|
 | `history.reconstruct <snap_id> [path]` | Tree or one file at a snapshot |
 | `history.diff <a> <b> [--scope paths\|snapshot\|workspace]` | Changed paths between snapshots |
 | `history.fork <snap_id> <target_mount_path>` | Copy a branch and mount |
-| `history.replay <scope> <t_a> <t_b> --mode state_scrub\|reexec` | Scrub state, or re-execute honestly when allowed |
+| `history.replay <scope> <t_a> <t_b> --mode state_scrub\|reexec` | Reserved: scrub state, or re-execute honestly when allowed |
+
+**Replay status:** `history.replay` is a **reserved** capability, not part of the pinned API contract. The current surface provides `reconstruct`, `diff`, `fork`, and `rewind`; `eh.replay` is not registered. Do not describe replay as available until it is re-pinned with an explicit contract and tests. A changed spec or policy is never reconstructed by replay; it starts a new run.
 
 ### Rewind
 
@@ -75,6 +77,6 @@ Observability records that something ran, not how to restore a tree. Time travel
 
 **Syntax:** the log is append-only — a rewind appends a restore and never truncates; heads advance, contents materialize, compensation is explicit. Crossing an irreversible marker requires explicit human acknowledgment; the runtime never fabricates external undo. Failed/rejected calls record an audit event without a snapshot.
 
-**Composition rule:** `read_time`, `query`, `diff`, `reconstruct`, and `replay` compose from snapshot and log atoms. `commit_batch`, `record_irreversible`, and `rewind` are dedicated: commits are atomic across rows, irreversible markers are recorded, and multi-scope rewind checks markers in one step.
+**Composition rule:** `read_time`, `query`, `diff`, and `reconstruct` compose from snapshot and log atoms. `commit_batch`, `record_irreversible`, and `rewind` are dedicated: commits are atomic across rows, irreversible markers are recorded, and multi-scope rewind checks markers in one step. A re-pinned `history.replay` must compose the same way.
 
 Concurrency claims belong to [`concurrency.md`](concurrency.md). OTel-shaped correlation and read-only projections belong to [`traceability.md`](traceability.md). HLC, forward/backward op storage, and zstd thresholds remain implementation details.
