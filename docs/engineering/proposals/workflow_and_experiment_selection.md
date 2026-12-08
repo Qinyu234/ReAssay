@@ -168,13 +168,14 @@ Scale `+` strong; `±` partial; `-` weak; `x` incompatible; `?` unverified. **Di
 
 The owner has fixed the workflow surface shape. The runtime/kernel choice remains open.
 
-- **Exactly three operators:** `series`, bounded `loop`, and `fanout(all|race)`. Other control-flow shapes lower to `transition`; do not add a pipeline DSL.
+- **Exactly three base operators:** `series`, bounded `loop`, and `fanout(all|race)`. Their policies and concrete operator implementations may be complex; that complexity belongs in operator policy, not in new base primitives. Other control-flow shapes lower to `transition`; no pipeline DSL.
 - **Agent entity is a globally registered, versioned profile.** A workflow step references a profile version; it does not inline a second agent definition.
-- **Profile configuration:** `preset` (`system`, `tools`, `mcps`, `skills`), `model_spec` (`provider`, `model`, `thinking_effort`), `auth` (gitignore-style read/write scope), and a memory series listed separately.
-- **Skills are availability, not injection.** `preset.skills` declares what is available; progressive disclosure is the agent deliberately reading files at run time, not a hidden configuration channel.
-- **Tool permissions are tool-managed; authority scope is not.** `auth` remains the profile's gitignore-style filesystem read/write scope. Individual tools manage their own internal permissions. The kernel still records the concrete call and rechecks any out-of-scope or irreversible effect; a tool cannot widen the profile scope.
+- **Profile configuration:** `preset`, `model_spec`, and `auth`. `auth` is the scope the profile requests; actual permission is external and is not owned by the spec or profile.
+- **Memory is a component of `preset`.** The interface is deliberately minimal: append and inject. Storage, retrieval, decay, and ranking beneath that interface are implementation choices.
+- **Skills belong to the workspace/environment, not the agent profile.** They declare available work-environment capability; experiment may consume them. Progressive disclosure is the agent deliberately reading files at run time, not profile configuration.
+- **Specs are immutable at run time.** A changed spec is a new spec hash and a new run; in-flight mutation is forbidden.
 
-Still open before D2: profile version pinning in the spec hash, step-level override rules, memory subtypes, and whether mid-run profile changes are forbidden or versioned.
+Still open before D2: how `profile_id@version` is pinned in the spec hash; whether a step may override profile fields; and the exact external authority call that turns a requested `auth` into a grant.
 
 ### Candidate A: minimal ReAssay kernel (provisional recommendation)
 **Minimal ReAssay durable workflow kernel on canonical append-only `history`; `experiment` as thin parameter-matrix + registered-script + evaluation-matrix over workflow cells.**
