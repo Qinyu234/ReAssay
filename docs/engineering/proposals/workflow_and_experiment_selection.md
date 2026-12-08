@@ -169,13 +169,26 @@ Scale `+` strong; `±` partial; `-` weak; `x` incompatible; `?` unverified. **Di
 The owner has fixed the workflow surface shape. The runtime/kernel choice remains open.
 
 - **Exactly three base operators:** `series`, bounded `loop`, and `fanout(all|race)`. Their policies and concrete operator implementations may be complex; that complexity belongs in operator policy, not in new base primitives. Other control-flow shapes lower to `transition`; no pipeline DSL.
-- **Agent entity is a globally registered, versioned profile.** A workflow step references a profile version; it does not inline a second agent definition.
-- **Profile configuration:** `preset`, `model_spec`, and `auth`. `auth` is the scope the profile requests; actual permission is external and is not owned by the spec or profile.
+- **Agent entity is a globally registered, versioned profile.** A profile is a pure initialization bundle, not a runtime system, behavior model, or hidden controller. Bottom-level versioning is simply increment by one; top-level version naming/management is free. A workflow step references a profile version; it does not inline a second agent definition.
+- **Profile configuration:** `preset`, `model_spec`, and `auth`. `auth` is initialization only; the external authority owns enforcement and is not essentially related to the spec or profile.
 - **Memory is a component of `preset`.** The interface is deliberately minimal: append and inject. Storage, retrieval, decay, and ranking beneath that interface are implementation choices.
 - **Skills belong to the workspace/environment, not the agent profile.** They declare available work-environment capability; experiment may consume them. Progressive disclosure is the agent deliberately reading files at run time, not profile configuration.
 - **Specs are immutable at run time.** A changed spec is a new spec hash and a new run; in-flight mutation is forbidden.
+- **Step is the runtime leaf, not an authoring system.** Proposed minimal definition: one step initializes one agent profile with explicit input and records its output contract. Operators compose steps. Whether tool/human/code are also leaf steps remains open.
 
-Still open before D2: how `profile_id@version` is pinned in the spec hash; whether a step may override profile fields; and the exact external authority call that turns a requested `auth` into a grant.
+Still open before D2: whether a step may override profile fields, and whether non-agent leaves are needed in the minimal kernel.
+
+### Experiment environment (open, owner-identified)
+
+The owner expects experiment environment definition to be the hardest and most contentious part. It is not settled. Current framing to test:
+
+- **The registered artifact is `history`.** Environment is recorded world state, not a second config truth: workspace snapshot, toolchain, runtime, services, network/egress policy, secret references, clock, and injected events. Each is a typed block with an explicit `unrecorded` gap when absent.
+- **Free configuration is not hidden configuration.** The author may describe arbitrary environment inputs, but anything that can change a cell must be normalized into those blocks and pinned before the cell starts.
+- **Mock events are recorded, typed inputs.** They bind to the environment fingerprint and run, inject only at declared points, match by declared id/order, and fail closed on mismatch. Mock provenance is visible; no hidden randomness or secret side channel.
+- **Bench integration reuses a registered script + pinned tasks + metrics + environment.** A benchmark is a source of tasks/cells, not a new evaluation kernel; failed cells and environment mismatches stay visible.
+- **Correcting a workflow is a new spec hash and a new run.** Old runs remain; comparisons name both spec and environment; no in-flight mutation.
+
+Still unknown: what exactly "history blocks" means, the mock-event schema, the bench adapter boundary, and how environment mismatches are surfaced without blocking honest partial reproduction.
 
 ### Candidate A: minimal ReAssay kernel (provisional recommendation)
 **Minimal ReAssay durable workflow kernel on canonical append-only `history`; `experiment` as thin parameter-matrix + registered-script + evaluation-matrix over workflow cells.**
