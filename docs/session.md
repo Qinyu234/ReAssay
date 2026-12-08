@@ -59,10 +59,10 @@ context.archive
 **Pointer entry shape:**
 
 ```text
-{context_id, from_seq?, to_seq?, kind, label?, created_at, provenance}
+{session_id, session_seq, context_id?, from_seq?, to_seq?, kind, label?, created_at_ms, provenance_json}
 ```
 
-`kind` distinguishes `active`, `compacted`, `forked`, `referenced`, and `archived`. The last `active` pointer determines the current context; older pointers remain as lineage.
+`session_seq` starts at 1 per session and never repeats. `context_id` is required for `kind != archived`; an archived marker may omit it. `from_seq` and `to_seq` are optional inclusive bounds inside `context_id`, and `from_seq <= to_seq`. `kind` distinguishes `active`, `compacted`, `forked`, `referenced`, and `archived`. The last `active` pointer determines the current context; older pointers remain as lineage. `sessions.active_context_id` is only a current-value cache updated by an `active` entry; it is not a second history.
 
 **Boundaries:**
 
@@ -70,6 +70,7 @@ context.archive
 - `session.append` never writes context events; `context.append` never invents session pointers.
 - No session rewind. Context restore/reconstruction, if separately invoked, belongs to [`history.md`](history.md).
 - `session.archive` and `context.archive` are orthogonal.
+- Appending after `kind=archived` is rejected. Archive never deletes canonical events.
 - Canonical history and provenance remain in [`history.md`](history.md); session is only the human-facing index.
 
 ## Necessity
@@ -98,11 +99,12 @@ Autoregressive models see only the token window they are supplied. `context` is 
 
 | Usage | Meaning |
 |---|---|
-| `context.create [--parent <ctx> --prefix-seq N]` | New real stream; optional compacted or forked lineage |
-| `context.append <ctx> <expected_seq> <event>` | Append one event; fail closed on sequence |
-| `context.read <ctx> [--from N] [--to N] [--cursor c] [--limit N]` | Page real events |
-| `context.grep <ctx> <pattern>` | Safe RE2 content search over events |
-| `context.archive <ctx>` | Append a seal marker; events remain inspectable |
+| `context.create --preset <preset_id>` | New real stream from a pinned preset; no session pointer is invented |
+| `context.create [--parent <ctx> --prefix-seq N]` | Reserved lineage form; compacted/forked parent linkage is not part of the C1 slice |
+| `context.append <ctx> <expected_seq> <event>` | Append one event; fail closed on sequence, archived stream, or blocking reservation |
+| `context.read <ctx> [--from N] [--to N] [--cursor c] [--limit N]` | Page real events; archived streams remain readable |
+| `context.grep <ctx> <pattern>` | Safe RE2 search over canonical text blocks; non-text blocks are outside the contracted surface |
+| `context.archive <ctx>` | Atomically append one seal marker and set `archived`; events remain inspectable |
 
 ### Session operations
 
@@ -110,14 +112,14 @@ Autoregressive models see only the token window they are supplied. `context` is 
 
 | Usage | Meaning |
 |---|---|
-| `session.create [--context <ctx>] [--preset <preset_id>]` | New virtual pointer list; optional initial pointer |
-| `session.append <session_id> <pointer>` | Append one pointer/state entry |
-| `session.read <session_id> [--from N] [--cursor c] [--limit N]` | Read the pointer list |
-| `session.grep <session_id> <pattern>` | Search pointer metadata and labels |
+| `session.create [--context <ctx>] [--preset <preset_id>]` | New virtual pointer list; optional initial `active` pointer; creates a fresh context when none is supplied |
+| `session.append <session_id> <pointer>` | Append one pointer/state entry; `kind=active` also updates the current-context cache |
+| `session.read <session_id> [--from N] [--cursor c] [--limit N]` | Read the pointer list in `session_seq` order |
+| `session.grep <session_id> <pattern>` | Safe RE2 search over pointer metadata and labels |
 | `session.glob <session_id> <pattern>` | Match pointer labels/names |
-| `session.archive <session_id>` | Append archive marker + prune human display |
+| `session.archive <session_id>` | Append an `archived` marker; display pruning and teardown are separate concerns |
 
-**Sequence syntax:** `(context_id, expected_seq)`, fail closed on conflict. Opaque provider blocks replay only when the origin tag matches. Both lists are append-only; no update, delete, or rewind.
+**Sequence syntax:** `(context_id, expected_seq)`, fail closed on conflict. Session order is `session_seq`. Context order is `seq`. Opaque provider blocks replay only when the origin tag matches. Both lists are append-only; no update, delete, or rewind.
 
 ## Session state and higher-order composites
 
@@ -134,9 +136,11 @@ Session-level state includes preset, provider, model, thinking effort, mode, wai
 
 ## Archive
 
-- **`session.archive`**: append an archive marker, prune human display, cancel session-owned work, and reclaim session-held grants/leases/tokens. Revocation cascades to children. It cannot revoke root permission, revoke permission already used for irreversible effects, or fabricate external undo.
-- **`context.archive`**: append a seal marker. Events remain in canonical history and stay inspectable.
+- **`session.archive`**: append an `archived` pointer/state entry and prune the human display. Cancelling session-owned work and reclaiming session-held grants, leases, and tokens are C3 semantics; a C1 marker-only implementation must not be described as complete teardown.
+- **`context.archive`**: atomically append one seal marker at `current_seq + 1`, set `archived = 1`, and keep every event inspectable. The pinned seal shape is `role = "system_summary"` with `blocks = [{kind: "text", text: "archive_marker"}]`; there is no canonical `archive_marker` block kind.
 - Neither archive deletes canonical events, rewrites history, or performs fake undo.
+
+**Current C1 slice:** append-only `session_entries`; session create/append/read/grep/glob/archive; context create/read/grep/archive; context reads and grep on archived streams; keyset pagination; safe RE2. Out of scope: authenticated `writer_principal`, permission enforcement, leases, revocation/teardown/reclaim, `session.compact`, `session.resume`, retry, child spawn, and non-text context grep.
 
 ## Not compatible by design
 

@@ -1,7 +1,7 @@
 # Core Data Schema & Interface Contracts
 
 > **Module Boundary**
-> - **Owns**: Language-agnostic **single-writer embedded SQLite (WAL)** physical DDL (`meta_*`, `file_*`, `snapshots`, `branches`, `workspace_copy_mounts`, `ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `derived_views`, `context_*`, `session_grants`, `sessions`, `turn_tokens`, `exec_tickets`, `staged_reads`, `trace_*`) + executable append-only/taint triggers & indexes, Host Gateway **`Authorizer` PDP invariants**, Gateway JSON-RPC 2.0 wire envelopes (CSRF/Host-Origin hardened), append-only OpenTelemetry **`trace` (`Events & Spans`)** tables, and the **Provider Adapter Wire Matrix**.
+> - **Owns**: Language-agnostic **single-writer embedded SQLite (WAL)** physical DDL (`meta_*`, `file_*`, `snapshots`, `branches`, `workspace_copy_mounts`, `ast_programs`, `source_invocations`, `tx_log`, `domain_compensations`, `derived_views`, `context_*`, `session_grants`, `sessions`, `session_entries`, `turn_tokens`, `exec_tickets`, `staged_reads`, `trace_*`) + executable append-only/taint triggers & indexes, Host Gateway **`Authorizer` PDP invariants**, Gateway JSON-RPC 2.0 wire envelopes (CSRF/Host-Origin hardened), append-only OpenTelemetry **`trace` (`Events & Spans`)** tables, and the **Provider Adapter Wire Matrix**.
 > - **Design Principle**: Implementation language is uncoupled—**this schema and contract surface is the single source of truth** across the nine concepts ([`docs/README.md`](../README.md)).
 > - **Single-Writer SQLite (Phase 1–3) vs. Optional PostgreSQL (Phase 4)**: Embedded SQLite in WAL mode is the primary Phase 1–3 local store (`PRAGMA synchronous = NORMAL` default; `FULL` optional for power-loss durability; SQLite WAL is engine crash recovery only, never application `execution_history`). Secrets are **never** stored in SQLite—they reside strictly in the OS keychain / Gateway process memory. Optional Phase-4 multiuser deployments map these exact tables onto PostgreSQL schemas with `ROLE`/`RLS`/`SECURITY DEFINER`.
 
@@ -243,7 +243,7 @@ CREATE TABLE derived_views (
 
 ### 1.3 `context_*` (Model-Facing Projection + Anti-Double-Billing Reservations; All Traceability Owned by `execution_history`)
 
--- Stack pin (docs/session.md §0): context accumulates; **reuse** = sync pointers to the same
+-- Stack pin (docs/session.md): context accumulates; **reuse** = sync pointers to the same
 -- context_id when not storing a separate copy; **session** is the storage of context
 -- (sessions.active_context_id). At most one live append binder/lease per context_id.
 ```sql
@@ -325,9 +325,9 @@ CREATE UNIQUE INDEX uq_ctx_send_active
 -- Agent = process (docs/session.md §0, docs/agent_comm.md): equipped session_id is the agent id for v1
 -- (grant + config + address book). parent_session_id = agent process tree (halt/revoke cascade).
 -- session_grants / max_depth / parent_grant_id = **reserved substrate**; attenuation algebra pending
--- docs/authority.md survey (只下不上 named family only until then).
+-- docs/authority.md survey (monotonic-downward-only named family until then).
 -- RESERVED (unscheduled): agent_address_book(owner_session_id, peer_session_id, scope?, added_by, hlc, …)
---   — per-agent 通讯录; send gate checks sender's book only. See docs/agent_comm.md.
+--   — per-agent address book; send gate checks sender's book only. See docs/agent_comm.md.
 ```sql
 -- Immutable grants (enforced append-only by trigger; always mint a new grant_id rather than mutating)
 CREATE TABLE session_grants (
@@ -361,6 +361,26 @@ CREATE TABLE sessions (
   wait_reason_json   TEXT,
   model_spec_json    TEXT NOT NULL, -- { provider, endpoint_id, model_id, reasoning_config } (per-model adapted) — agent open config
   FOREIGN KEY (wp_id, branch_id) REFERENCES branches(wp_id, branch_id)
+);
+
+-- C1 virtual session: append-only pointer/state list. No event payload lives here.
+-- kind=archived needs no context_id. No canonical context event is created or removed.
+CREATE TABLE session_entries (
+  session_id      TEXT NOT NULL REFERENCES sessions(session_id),
+  session_seq     INTEGER NOT NULL CHECK (session_seq >= 1),
+  context_id      TEXT REFERENCES context_streams(context_id),
+  from_seq        INTEGER, -- inclusive lower bound within context_id when present
+  to_seq          INTEGER, -- inclusive upper bound within context_id when present
+  kind            TEXT NOT NULL CHECK (kind IN ('active','compacted','forked','referenced','archived')),
+  label           TEXT,
+  created_at_ms   INTEGER NOT NULL CHECK (created_at_ms >= 0),
+  provenance_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(provenance_json)),
+  PRIMARY KEY (session_id, session_seq),
+  CHECK (from_seq IS NULL OR from_seq >= 1),
+  CHECK (to_seq IS NULL OR to_seq >= 1),
+  CHECK (from_seq IS NULL OR to_seq IS NULL OR from_seq <= to_seq),
+  CHECK (kind = 'archived' OR context_id IS NOT NULL),
+  CHECK (context_id IS NOT NULL OR (from_seq IS NULL AND to_seq IS NULL))
 );
 
 CREATE TABLE turn_tokens (
@@ -447,7 +467,7 @@ CREATE TABLE trace_span_events (
   name            TEXT NOT NULL, -- e.g. 'conflict.scoped_halt', 'state.waiting_human', 'gate.irreversible_wait_timeout', 'rewind.eh_fork'
   -- RESERVED namespace: 'computer.*' (computer-use plane; see docs/computer_use.md — design-pinned, unscheduled). No producer may emit 'computer.*' spans until that spec is scheduled.
   -- RESERVED namespaces: 'workflow.*' (orchestrator/run/signal spans) and 'experiment.*' (run/oracle spans) — see docs/workflow.md and docs/experiment.md (designed 2026-12-02, Phase 4). No producer may emit these until scheduled.
-  -- RESERVED: 'agent.delegate' / 'agent.return' / 'agent.address_book.*' (vertical handoff + 通讯录 gate; see docs/agent_comm.md). Unscheduled.
+  -- RESERVED: 'agent.delegate' / 'agent.return' / 'agent.address_book.*' (vertical handoff + address book gate; see docs/agent_comm.md). Unscheduled.
   time_ns         INTEGER NOT NULL,
   hlc_wall_ms     INTEGER NOT NULL,
   hlc_counter     INTEGER NOT NULL,
@@ -462,6 +482,8 @@ CREATE TRIGGER trg_no_upd_tx_log BEFORE UPDATE ON tx_log BEGIN SELECT RAISE(ABOR
 CREATE TRIGGER trg_no_del_tx_log BEFORE DELETE ON tx_log BEGIN SELECT RAISE(ABORT, 'tx_log is append-only'); END;
 CREATE TRIGGER trg_no_upd_ctx_events BEFORE UPDATE ON context_events BEGIN SELECT RAISE(ABORT, 'context_events is append-only'); END;
 CREATE TRIGGER trg_no_del_ctx_events BEFORE DELETE ON context_events BEGIN SELECT RAISE(ABORT, 'context_events is append-only'); END;
+CREATE TRIGGER trg_no_upd_session_entries BEFORE UPDATE ON session_entries BEGIN SELECT RAISE(ABORT, 'session_entries is append-only'); END;
+CREATE TRIGGER trg_no_del_session_entries BEFORE DELETE ON session_entries BEGIN SELECT RAISE(ABORT, 'session_entries is append-only'); END;
 CREATE TRIGGER trg_no_upd_grants BEFORE UPDATE ON session_grants BEGIN SELECT RAISE(ABORT, 'session_grants is immutable'); END;
 CREATE TRIGGER trg_no_del_grants BEFORE DELETE ON session_grants BEGIN SELECT RAISE(ABORT, 'session_grants is immutable'); END;
 CREATE TRIGGER trg_no_upd_presets BEFORE UPDATE ON meta_presets BEGIN SELECT RAISE(ABORT, 'meta_presets is immutable'); END;
@@ -504,6 +526,23 @@ CREATE INDEX idx_exec_tickets_token      ON exec_tickets(token_sha256, consumed)
 CREATE INDEX idx_trace_starts_session    ON trace_span_starts(session_id, start_time_ns);
 CREATE INDEX idx_trace_starts_branch     ON trace_span_starts(branch_id, start_time_ns);
 ```
+
+### 1.7 Field and table status (C0 review)
+
+Reserved substrate is kept, not deleted merely because no C1 caller uses it. Each row states what exists now and which slice owns the remaining behavior.
+
+| Surface | Current status | Remaining owner |
+|---|---|---|
+| `session_entries` and its append-only triggers | Implemented ledger shape and store operations; `sessions.active_context_id` is the current cache. | C1 |
+| `context_streams.active_lease`, `lease_epoch`, `lease_expires_at_ms` | Columns exist and `lease_epoch` is read/created; single-writer fencing, renewal, expiry, and zombie-writer rejection are not enforced. | C3 |
+| `tx_log.forward_ops_json` | Column exists and is written as `'[]'`; no compiled forward-op producer or replayer. | C2 |
+| `tx_log.compensation_ops_json`, `domain_compensations` | Storage and commit insertion exist; domain compensation primitives are not yet applied by a rewind/materializer. | C2/C3 |
+| `file_blobs`, `file_trees`, `snapshots` | CAS storage, tree loading, snapshot loading, and commit paths exist. | C2 |
+| `staged_reads` | Typed read predicates load, validate, expire fail-closed, and are cleared on commit. | C2/C3 |
+| `turn_tokens`, `exec_tickets` | Schema, ticket listing/decisions, args hashing, and consumption exist; full PDP enforcement stays with authority. | C3 |
+| `session_grants`, `parent_grant_id`, `max_depth` | Grant storage and chain reads exist; attenuation algebra and enforcement are not complete. | C3/F1 |
+| `context_events.writer_principal` | Written with the existing placeholder `agent`; authenticated principal attribution is not implemented. | C3 |
+| `trace_span_*` and reserved namespaces | Append-only tables, triggers, and trace reads exist; `workflow.*`, `experiment.*`, and `computer.*` have no producer until scheduled. | D3/E2 |
 
 ---
 

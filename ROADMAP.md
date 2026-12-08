@@ -26,18 +26,52 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - Root `README.md` and `docs/README.md` are navigation-only.
 - `docs/session.md` models `session` as a virtual append-only pointer list over a real `context` stream.
 - A2 slimmed the cross-cutting and surface docs without losing decisions.
-- B1 landed one streaming transcript with model, tool, and human lanes; B2 is a CSS hook only.
-- Backend Phase-1 store/RPC exists; targeted `internal/store` and `internal/manifest` tests pass. The full-suite baseline is not clean.
-- Workflow has no final selection yet; D1 investigation + joint selection report is complete. Recommendation: minimal ReAssay durable workflow kernel + thin experiment matrix/script/evaluation layer; runner-up: Temporal + adapter. D2 waits for owner sign-off. See `docs/engineering/proposals/workflow_and_experiment_selection.md`.
-- `main` is synchronized with `origin/main` after the latest pushed checkpoint; subsequent verification edits are checkpointed before push.
+- B1 basic transcript and B2 CSS hook are present. B1 full inspection, pagination, and B2 wiring are parked as uncommitted implementation until docs are signed off.
+- Backend Phase-1 store/RPC exists. Pre-change baseline passed backend `go test ./...`, targeted `internal/store`, and `internal/manifest`; parked code changes are unverified.
+- Workflow + experiment investigation is complete in D1, but no selection is final. The owner wants the paradigm strengths and weaknesses learned before choosing. Provisional recommendation: minimal ReAssay durable workflow kernel + thin experiment matrix/script/evaluation layer; runner-up: Temporal + adapter. D2 waits for owner selection. See `docs/engineering/proposals/workflow_and_experiment_selection.md`.
+- B3 is a long-term research direction, not an immediate feature. A research note now covers game-engine-level streaming, game feel, `Wuselfaktor`, and candidate directions without selecting one: `docs/engineering/proposals/engagement_research.md`. Owner review is pending.
+- `main` is synchronized with `origin/main`; docs-first corrections and parked code are uncommitted in the working tree.
+
+## Ordered remaining work
+
+Completed: Phase 0 `A0`/`A1`/`A2`/`A3`; B1 basic transcript. D1 investigation is complete; owner selection is pending. Order below is execution order, not a claim of completion. Parallel rows must not edit the same files.
+
+| Order | Work | Prerequisites / gate | Status |
+|---:|---|---|---|
+| 0 | `D1` owner decision after reviewing paradigm lessons and trade-offs; `B3` long-term research note | D1 report; owner input | D1 owner review pending; B3 note drafted |
+| 1 | `C1` session/context + store alignment; `C0` dead-code + backend/docs alignment | A1/A2; docs contract signed off | code parked; docs first |
+| 2 | `C2` filesystem, workspace, history | C1 | blocked until C1 |
+| 3 | `C3` authority, concurrency | C2 | blocked until C2 |
+| 4 | `D2` minimal workflow kernel design | D1 owner selection | blocked until owner selection |
+| 5a | `D3` workflow implementation + append-only OTel span writer | D2 | blocked until D2 |
+| 5b | `E1` experiment model + registration safety + agent boundary | D2 | blocked until D2; can run parallel with D3 on non-overlapping files |
+| 6 | `E2` executable experiment runtime + cells + oracles + repeated trials + recorded environment + failed cells + accumulated matrix + optional promotion | E1 + D3 | blocked until E1/D3 |
+| parallel | `B1` full visibility + expandable inspection | B1 basic transcript | code parked until docs sign-off; app files only |
+| parallel | `B2` trace mirrors left/right; tool center | B1 | blocked until B1 full-visibility slice; app files only after B1 releases them |
+| parallel | `B3` long-term engagement research | B1 + owner direction | research note only; no implementation |
+| parallel | `F1` multiplayer, multiagent, multiplatform authority, ownership/lease, revocation, attenuation, web permission | C3 | blocked until C3 |
 
 ## Planning rules
 
-1. A task starts only when every prerequisite is done.
-2. Parallel work must not edit the same files.
-3. Subagents do not commit; the driver reviews diffs and commits.
-4. Docs are law. Backend work waits for the docs decisions it depends on.
-5. Scratch experiments stay outside the repo, or under `docs/engineering/proposals/` if they are design records.
+1. Documentation corrections and owner sign-off precede implementation.
+2. A task starts only when every prerequisite is done.
+3. Parallel work must not edit the same files.
+4. Subagents do not commit; the driver reviews diffs and commits.
+5. Docs are law. Backend work waits for the docs decisions it depends on.
+6. Scratch experiments stay outside the repo, or under `docs/engineering/proposals/` if they are design records.
+
+## Slice definitions
+
+These boundaries prevent parked or partial code from being described as complete.
+
+| Slice | In scope | Explicitly out of scope |
+|---|---|---|
+| `C1` | Append-only `session_entries` pointer/state ledger; `sessions.active_context_id` as current cache; `session.create/append/read/grep/glob/archive`; `context.create/read/grep/archive`; context seal marker; read/grep on archived contexts; keyset pagination; safe RE2; contract and manifest alignment. | Authenticated principal attribution; permission enforcement; lease creation, renewal, expiry, or fencing; revocation/teardown/reclaim; `session.compact`; `session.resume`; retry; child spawn; non-text context grep. |
+| `C2` | Real host-tree bytes and metadata; path and mount safety; recorded reversible mutations; workspace roots, domains, discovery scopes, toolchain slots, shims; append-only history events, snapshots, forward/backward ops, reconstruct/diff/fork/rewind. | Multi-principal authority; claims; network policy widening; irreversible-effect authorization. |
+| `C3` | Root sovereignty; grant attenuation; authenticated principal mapping; `writer_principal` attribution; leases and fencing; expiring claims; OCC read/write sets; scoped branch halt; fail-closed conflict; revocation cascade; teardown/reclaim; irreversible authorization recheck. | Multiplayer/multiagent/multiplatform scaling (`F1`); workflow/experiment runtime (`D3`/`E2`). |
+| `C0` | Remove genuinely dead code; align backend comments and tests with docs; review every reserved field and mark it **implemented** or **reserved**. | Deleting reserved substrate (`active_lease`, `lease_epoch`, `lease_expires_at_ms`, `forward_ops_json`, `domain_compensations`, `file_blobs`, `file_trees`, `staged_reads`) merely because C1 does not use it. |
+
+A marker-only `session.archive` and a table-only `session_entries` are C1 deliverables, not the full archive or authority story. C3 owns the semantics that make them complete.
 
 ## Dependency graph
 
@@ -56,11 +90,11 @@ A0 decisions (done)
 Backend critical path: `A0 → A1/A2 → C1 → C2 → C3 → F1`.
 Product critical path: `A0 → D1 → D2 → D3 → E2`.
 
-Completed in current checkpoint: `A1`, `A2`, `B1` (basic transcript), `D1`.
+Completed: `A1`, `A2`, `B1` (basic transcript). D1 investigation is complete, but selection is not.
 
-Ready after this checkpoint: `B2`, `C1`, `C0` (with C1); `D2` waits for owner sign-off on `D1`. `B3` waits for owner input; `E1` waits for `D2`; `E2` waits for `E1` + `D3`.
+Ready after docs sign-off: `B1` full inspection, `B2`, `C1`, and `C0` (with C1). `D2` waits for owner selection after D1 paradigm review. `B3` is research-only until the owner chooses a long-term direction. `E1` waits for `D2`; `E2` waits for `E1` + `D3`.
 
-`D1` is an investigation and selection gate, not a design. `D2` waits for owner sign-off on `D1`. `E1` cannot start before `D2` because experiment and workflow are selected jointly, workflow first.
+`D1` is an investigation and owner-selection gate, not a design. D1 recommendation and runner-up are evidence, not a final choice. `D2` waits for owner selection. `E1` cannot start before `D2` because experiment and workflow are selected jointly, workflow first.
 
 ## Lanes
 
@@ -79,7 +113,7 @@ Ready after this checkpoint: `B2`, `C1`, `C0` (with C1); `D2` waits for owner si
 |---|---|---|---|
 | B1 | Three-row streaming transcript in the real app | A0 | `app/src/routes/SessionRoute.tsx`, `app/src/styles/app.css` |
 | B2 | Trace mirrors left/right while tool stays center | B1 | same as B1 |
-| B3 | Game-like engagement direction | B1, owner input | `docs/human_interface.md`, UI proposal |
+| B3 | Long-term engagement research | B1, owner input | `docs/engineering/proposals/engagement_research.md` |
 
 ### Lane C — Backend substrate
 
@@ -145,7 +179,7 @@ Ready after this checkpoint: `B2`, `C1`, `C0` (with C1); `D2` waits for owner si
 
 - [x] **D1** Investigate existing paradigms and de facto specifications: durable execution, ETL orchestration, node graphs, agent orchestration, and experiment tooling.
 - [x] **D1** Compare candidates on history automation, traceability, permission safety, compatibility, agent-system fit, operational cost, and minimal-substrate fit.
-- [x] **D1** Select workflow + experiment jointly; workflow first. Produce a recommendation, runner-up, and evidence. Owner sign-off required before D2.
+- [ ] **D1** Select workflow + experiment jointly; workflow first. Produce a recommendation, runner-up, and evidence. The owner must review paradigm strengths and weaknesses, then choose. No final selection yet.
 - [x] **D1** Define the agent-system boundary: what is a workflow step, what is agent-internal, and which authoring styles are compatible.
 - [ ] **D2** After owner sign-off, design the minimal workflow kernel: steps, transitions, attempts, retries, timeouts, cancellation, error routes, human gates, replay/versioning, compensation, `fanout all|race`.
 - [ ] **D3** Reconcile `workflow.*` span reservations in the schema and `traceability` vocabulary.
@@ -173,7 +207,7 @@ Ready after this checkpoint: `B2`, `C1`, `C0` (with C1); `D2` waits for owner si
 - [ ] **B2** `trace` mirrors left/right while keeping tool center. CSS hook only; wiring pending.
 - [x] **B1** Implement directly in `app/` with the existing React 18 + Vite stack and current CSS tokens. No OpenUI, no separate design system.
 - [x] **B1** Copy established chat/transcript behavior instead of inventing a layout language.
-- [ ] **B3** Decide the game-like engagement direction without breaking full visibility or minimal change.
+- [ ] **B3** Research a long-term game-like engagement direction: game-engine-level streaming rendering, game paradigms, and `Wuselfaktor`. No implementation and no gamification.
 
 ### Phase 5 — Scale
 
@@ -194,11 +228,14 @@ Defaults below unblock work. The owner can veto any default; a veto re-opens the
 - Public noun: documents say `session`; the real backend object remains `context`.
 - `authority`: core doc keeps principles and selection criteria; heap/lease mechanics live in engineering.
 - `experiment` core: parameter matrix + script + evaluation matrix. No separate evaluation framework.
-- Workflow and experiment are selected jointly; workflow first. `D1` is investigation and selection, not a design.
+- Workflow and experiment are selected jointly; workflow first. `D1` is investigation and owner selection, not a design. The recommendation is provisional until the owner chooses.
 - Script registration is an authority operation. Registration declares capabilities; runtime authority is evaluated per step/cell; scripts cannot self-grant.
 - Agent-system boundary is explicit: model turn, session/context, tool calls, subagents, and presets are agent-internal; durable control and dataflow are workflow; matrix execution and grading are experiment.
 - `traceability`: "full protection" means canonical history + provenance + recoverable source; display and export may be curated.
-- UI: "game-like" is an open design question; it cannot break full visibility or minimal change.
+- UI: "game-like" is a long-term research question; it cannot break full visibility or minimal change and does not imply points, streaks, rewards, or invented games.
+- C1 contract default: append-only `session_entries` for pointers; `sessions` stays mutable current-state metadata; `context.archive` appends a `system_summary` seal marker with a canonical text `archive_marker`; `context.grep` searches canonical text blocks; `session.grep` uses safe RE2; `session.glob` matches label/name.
+- `session.archive` full semantics include teardown/reclaim/revocation, which remain C3 work. A marker-only implementation must not be described as complete.
+- C0 reserved fields (`active_lease`, `forward_ops_json`, `domain_compensations`, `file_blobs`, staged reads) must be documented as implemented or explicitly reserved; do not silently delete them.
 
 ## Verification
 

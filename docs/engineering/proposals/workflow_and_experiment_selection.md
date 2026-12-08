@@ -1,8 +1,10 @@
 # Workflow + experiment selection (D1 investigation + joint selection)
 
-**Status:** investigation + selection proposal; not law. **D1 only**; owner sign-off required before D2/E1. Select `workflow` + `experiment` jointly, **workflow first**. `workflow` = durable recorded control + dataflow. `experiment` simple core = **parameter matrix + script + evaluation matrix**. No final kernel design; no core docs, schema, code, test, or other file changes; no scope beyond roadmap.
+**Status:** investigation + candidate recommendation; not law and not a final selection. **D1 only.** The owner will review what the paradigms do well and badly, then choose. `workflow` + `experiment` are selected jointly, **workflow first**. `workflow` = durable recorded control + dataflow. `experiment` simple core = **parameter matrix + script + evaluation matrix**. No final kernel design; no core docs, schema, code, test, or other file changes; no scope beyond roadmap.
 
 **Tags:** `[verified]` checked against primary docs/source on 2026-12-08; `[repo-law]` required by ReAssay `ROADMAP.md`, `docs/{workflow,experiment,session,history,traceability,authority,concurrency}.md`, `docs/engineering/`, `docs/engineering/research/`; `[inferred]`; `[uncertain]` / `[unverified]`; `[community]` non-official. No marketing claims; uncertain facts stay uncertain.
+
+**Owner reading path.** Read §2 for what each family actually does, then §3 for the comparison criteria, then §6 for the good/bad summary and the two candidates. Treat §6 as an argument to evaluate, not a verdict. The owner decides after learning the trade-offs.
 
 ## 1. Problem + boundaries
 
@@ -147,9 +149,22 @@ Scale `+` strong; `±` partial; `-` weak; `x` incompatible; `?` unverified. **Di
 
 ---
 
-## 6. Recommendation + runner-up
+## 6. Owner decision + candidate recommendation
 
-### Recommendation (top)
+**Owner decision pending.** The survey is evidence for the owner to learn what each paradigm does well and badly. The owner has not selected a runtime, a kernel, or an engagement direction. Do not treat the recommendation below as law or as a D2 start signal.
+
+**What to learn before choosing.**
+
+| Family | Good | Bad / hidden cost |
+|---|---|---|
+| Durable execution | Append-only history, recorded results, replay, retry/timeouts, cancellation, child runs, versioning, human events. | Replay determinism, second-log reconciliation, activity idempotency, in-doubt external effects, operational runtime, retention/versioning cost, permission still external. |
+| ETL / data orchestration | Scheduling, triggers, backfills, task states, retries, artifacts, partitions, asset checks, provenance. | Task retry re-runs work, weak per-step replay, heavy services/secrets, no unified agent permission, no external undo. |
+| Node automation | Visual mapping, errors, waits, triggers, subworkflows, HITL, low setup. | Weak inside-node checkpoint/replay, hidden context/credentials risk, coarse permission, second execution model. |
+| Agent orchestration | Agent-native turns, tools, handoffs, interrupts, checkpoints, guardrails, streaming, evaluation hooks. | Replay often restarts a node, checkpoint is not an authenticated permission snapshot, conversation is not canonical history, hidden supervisor risk, external effects still need rechecks. |
+| Experiment tools | Matrices, artifacts, metrics, search, caching, comparisons, failed-run retention, reproducibility conventions. | No canonical workflow replay, no unified permission, added framework/service cost, failed-cell and environment gaps unless explicitly retained. |
+| ReAssay minimal kernel | Fits append-only history/authority/concurrency/trace, one source of truth, no external runtime, explicit gaps. | Must build and test durable semantics, retries, replay, versioning, cancellation, compensation, and operational tooling; easy to overgrow into a framework. |
+
+### Candidate A: minimal ReAssay kernel (provisional recommendation)
 **Minimal ReAssay durable workflow kernel on canonical append-only `history`; `experiment` as thin parameter-matrix + registered-script + evaluation-matrix over workflow cells.**
 
 **Workflow carry to D2 (not design).** Reuse verified Temporal event replay + recorded activities + retry + timeout + cancellation + events + child + human + versioning; n8n mapping + error + triggers + waits + subworkflows; Dagster provenance + checks; Prefect retry + explicit `compensation`. Preserve `series`, bounded `loop`, `fanout(all|race)`, `condition`, `human`, `event`, `wait`, `transform`, `subworkflow`, `agent`, `tool`, `code`, `terminal`, `attempt`, `data`, `compensation`. Recheck `authority`,`concurrency`,inputs,cancellation,budgets per `transition` / `step` / `attempt` / cell / `oracle` / `effect`; effect commit checks concrete + rewritten args + destination + ownership + ordering + idempotency + revocation + irreversible markers. Content-addressed `spec`; deterministic; recorded nondeterminism; versioned replay; append-only; explicit gaps. **No runtime dependency; no new object; no hidden pipeline; no invented framework; no final kernel.**
@@ -171,7 +186,7 @@ Scale `+` strong; `±` partial; `-` weak; `x` incompatible; `?` unverified. **Di
 5. **Experiment + permission `[verified + repo-law + inferred]`.** MLflow/W&B/Optuna/Ray/Hydra/DVC/pytest/GitHub; cell + transition + oracle + `gen_ai.evaluation.*`; `gen_ai.evaluation.result` `[checked rendered; Development]`; accumulated + failed + env + `k`; read-only + no promotion + no Goodhart; authority verified.
 
 ### Staged plan
-1. **Owner D1 sign-off.** Confirm rec + runner-up + boundaries + accepted/incompatible + permission + history + experiment + OTel + scope; no runtime / object / pipeline / eval.
+1. **Owner D1 decision.** After reviewing the survey, choose a direction or ask for more evidence. Confirm boundaries, accepted/incompatible patterns, permission, history, experiment, OTel, and scope; no runtime / object / pipeline / eval before the choice.
 2. **D2 workflow kernel.** Smallest `step`,`transition`,`event`,`attempt`,`data`,`run`,`compensation`; supported kinds; lowering; retries + timeouts + cancellation + error + human + event + timer + schedule + trigger + child + subworkflow + `fanout` + `loop` + `series`; schemas + artifacts; versioning + replay + patch + tests; `authority`,`concurrency`,`trace`; output `docs/workflow.md` revision + proposal.
 3. **E1 experiment model.** `spec`,`parameter matrix`,registered `script`,evaluation matrix,`oracle`,`k`,`cell`,registration safety,pinned artifact + toolchain + env,per-cell checks,failed cells,accumulation,`promote`,restricted-language.
 4. **D3 OTel.** Reconcile `workflow.*`,`experiment.*`,`workflow.run`,`workflow.transition`,`agent.kick`,`experiment.cell`,`experiment.oracle`,`gen_ai.evaluation.*`; append-only writer; no sampling; overflow; no second truth; gaps.

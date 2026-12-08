@@ -51,6 +51,13 @@ Errors: `ErrUnknownSnapshot`, `ErrAmbiguousHlc`, `ErrMountPathCollision`, `ErrSt
 
 ### 1.3 Session & context
 ```ts
+session.create({ wp_id: string; branch_id: string; preset_id: string; grant_id: string;
+                 model_spec: unknown; parent_session_id?: string; task_contract_json?: unknown;
+                 context_id?: string }) ->
+  { session_id: string; active_context_id: string }
+  // context_id reuses an existing real context; otherwise session.create creates a fresh context.
+  // kind=active session_entries pointer is appended. Model/provider are not changed in place.
+
 session.list({ wp_id?: string; wait_state?: WaitState; cursor?: string; limit?: number }) ->
   { items: SessionRow[]; next_cursor?: string; has_more: boolean }
 session.get({ session_id: string }) ->
@@ -59,6 +66,27 @@ session.get({ session_id: string }) ->
     tainted_private: 0|1; model_spec: ModelSpec }
   // WaitState = "Ready" | "WaitingTool" | "WaitingHuman" | "Stopped"
 
+session.append({ session_id: string;
+                 kind: "active"|"compacted"|"forked"|"referenced"|"archived";
+                 context_id?: string; from_seq?: number; to_seq?: number; // inclusive context range
+                 label?: string; provenance_json?: unknown }) ->
+  { session_seq: number }
+  // Append-only virtual pointer/state entry. session_seq starts at 1 per session.
+  // context_id is required for kind!=archived; kind=archived does not require it.
+  // from_seq/to_seq are optional positive integers; from_seq <= to_seq. No event payload.
+  // kind=active updates only sessions.active_context_id as current cache.
+session.read({ session_id: string; from?: number; cursor?: string; limit?: number }) ->
+  { items: SessionEntry[]; next_cursor?: string; has_more: boolean }
+session.grep({ session_id: string; pattern: string; cursor?: string; limit?: number }) ->
+  { items: SessionEntry[]; next_cursor?: string; has_more: boolean }   // safe RE2 over pointer metadata + label
+session.glob({ session_id: string; pattern: string; cursor?: string; limit?: number }) ->
+  { items: SessionEntry[]; next_cursor?: string; has_more: boolean }   // safe RE2 over pointer label/name
+session.archive({ session_id: string }) -> { session_seq: number }
+  // Append kind=archived marker only; no canonical deletion/context archive/revocation/lease cleanup.
+  // Append after kind=archived is rejected. No session.compact; no session.resume.
+
+context.create({ preset_id: string }) -> { context_id: string }
+  // New real append-only event stream. No session pointer is invented.
 context.read({ context_id: string; from_seq?: number; to_seq?: number; cursor?: string; limit?: number }) ->
   { items: ContextEvent[]; next_cursor?: string; has_more: boolean; boundary_seq: number }
   // ContextEvent = { seq, role: "user"|"assistant"|"tool"|"system_summary",
@@ -66,16 +94,38 @@ context.read({ context_id: string; from_seq?: number; to_seq?: number; cursor?: 
   // Block = { kind: "text", text } | { kind: "tool_call", call_id, name, args_json }
   //       | { kind: "tool_result", call_id, output_ref, truncated }
   //       | { kind: "opaque", opaque_origin_tag, byte_len }          // content only if origin tag matches
-context.grep({ context_id: string; pattern: string }) ->              // RE2
-  { matches: Array<{ seq: number; block_index: number; start: number; end: number }> }
+context.grep({ context_id: string; pattern: string; cursor?: string; limit?: number }) ->
+  { matches: Array<{ seq: number; block_index: number; start: number; end: number }>;
+    next_cursor?: string; has_more: boolean }                         // safe RE2; full seq range, text blocks only
+  // Keyset match order: (seq, block_index, start, end); output pages are keyset-paginated.
+  // C1 searches canonical text blocks across the whole stream; non-text blocks are outside this contracted grep surface.
 
 context.append({ context_id: string; role: "user"; text: string; principal_token: string }) ->
   { seq: number }
+  // C3 attribution gap: principal_token is not mapped to an authenticated principal id here;
+  // context event writer_principal remains the existing placeholder "agent". principal_token is never
+  // persisted as writer_principal. No permission enforcement is added in C1; attribution/revocation are C3.
 context.send({ context_id: string; idempotency_key: string; principal_token: string }) ->
   { reservation_id: string; status: "IN_FLIGHT" }                     // replay: same key → stored outcome
+context.archive({ context_id: string }) -> { seq: number }
+  // Atomically append one seal marker at current_seq+1 and set archived=1; events remain inspectable.
+  // Seal shape (no canonical archive_marker block kind exists):
+  //   seq = old_current_seq + 1; role = "system_summary";
+  //   blocks = [{ kind: "text", text: "archive_marker" }];   // canonical text block, no payload
+  //   project_instr_refs_json = []; provider_opaque_blocks_json = []; input_snap_id/output_snap_id = null;
+  //   call_id/idempotency_key/opaque_origin_tag/model_spec_json = null; hlc_counter = 0;
+  //   hlc_wall_ms = server wall-clock ms. writer_principal remains the C3 attribution gap below.
+  // No session_entries change; no canonical event deletion; session.archive/context.archive are orthogonal.
+  // No events on already archived/missing. Append/send reject archived; read/grep work on archived streams.
 ```
-Errors: `ErrArchivedContext`, `ErrIdempotencyPayloadMismatch`, `ErrSeqBlocked` (active reservation, incl. `UNKNOWN_INTERRUPTED` — human resolution required), `ErrTaintedEgress`.
 
+```ts
+// SessionEntry = { session_id: string; session_seq: number; context_id?: string;
+//                  from_seq?: number; to_seq?: number;
+//                  kind: "active"|"compacted"|"forked"|"referenced"|"archived";
+//                  label?: string; created_at_ms: number; provenance_json: unknown }
+```
+Errors: `ErrContextNotFound`, `ErrArchivedContext`, `ErrSessionArchived`, `ErrUnknownSession`, `ErrInvalidParams`, `ErrSeqBlocked` (wrong expected_seq, active reservation, incl. `UNKNOWN_INTERRUPTED`, append-after-archive conflicts as pinned per method), `ErrIdempotencyPayloadMismatch`, `ErrTaintedEgress`.
 ### 1.4 Approvals (human plane, admin token)
 ```ts
 approval.list({ status?: "pending"|"decided"; cursor?: string; limit?: number }) ->
@@ -162,3 +212,4 @@ Reconnect rule: client re-sends `last_seen: { hlc?, seq? }` per stream; server r
 ## Changelog
 - 2026-12-02: Initial pin (derived from `frontend.md` §2–§3 + `schema_and_contracts.md` DDL; closes the tools/list spec gap).
 - 2026-12-02: §1.7 UI extensions — promote `branch.head` / `snapshot.get` / `tree.list` / `trace.query` / `fs.grep` from SPA EXTENSION deviations into the pinned port.
+- 2026-12-08: C1 minimal slice — append-only `session_entries`; `session.create(context_id?)`; `session.append/read/grep/glob/archive`; `context.create`; `context.archive`; full paginated `context.grep`; read/grep on archived contexts; `ErrContextNotFound`. Pinned context seal: `system_summary` + `[{kind:"text",text:"archive_marker"}]`. C3 authenticated `writer_principal` attribution remains a gap; no permission enforcement. No `context.glob`, `session.compact`, `session.resume`, retry, or child spawn added.
