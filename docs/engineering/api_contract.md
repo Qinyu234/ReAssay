@@ -37,11 +37,17 @@ eh.reconstruct({ snap_id: string; path?: string }) ->
   // file reads are line-windowed via fs_sed_r for anything >2000 lines; eh.reconstruct(file) caps at 2 MiB
 
 eh.fork({ snap_id: string; target_mount_path: string; principal_token: string }) ->
-  { branch_id: string; copy_mount_id: string; new_snap_id: string }   // Run-Plane copy only (workspace_copy_mounts)
+  { branch_id: string; copy_mount_id: string; new_snap_id: string }
+  // Run-Plane copy only (workspace_copy_mounts). A fork records a new branch and
+  // copy mount at the source snapshot; new_snap_id may equal snap_id because the
+  // fork starts identical (copy-on-write). No snapshot is materialized until the
+  // next commit.
 
-eh.rollback_to({ object: { kind: "workspace"|"conversation"|"both"; ref: string };
+eh.rollback_to({ object: { kind: "workspace"|"both"; ref: string };
                  target: { tx_seq?: number; hlc?: Hlc }; principal_token: string }) ->
   { new_snap_id: string; crossed_irreversible: TxLogRow[] }           // forward compensating commit
+  // conversation-only rollback is reserved and currently rejected; use
+  // workspace|both. Do not describe it as implemented.
 
 branch.list({ wp_id: string }) ->
   { branches: Array<{ branch_id: string; parent_branch_id?: string; head_snap_id: string;

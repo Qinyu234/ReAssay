@@ -469,7 +469,6 @@
               "kind": {
                 "enum": [
                   "workspace",
-                  "conversation",
                   "both"
                 ],
                 "type": "string"

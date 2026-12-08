@@ -118,8 +118,12 @@ func stripMountPrefix(wirePath string, roots []store.WorkspaceRootRow) (string, 
 		}
 	}
 	if best == "" {
-		// TODO: pin mount from session context when Authorizer ships; treat whole path as snap-relative.
-		return strings.Trim(path, "/"), nil
+		// Fail closed: a path outside every registered mount must not fall back to
+		// snap-relative interpretation.
+		return "", gateway.NewError(string(fsops.CodePathRejected), map[string]any{
+			"path":   wirePath,
+			"reason": "path is outside every registered workspace mount",
+		})
 	}
 	rel := strings.TrimPrefix(path, best)
 	rel = strings.TrimPrefix(rel, "/")
