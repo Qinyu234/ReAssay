@@ -55,6 +55,14 @@ eh.rollback_to({ object: { kind: "workspace"|"both"; ref: string };
   // conversation-only rollback is reserved and currently rejected; use
   // workspace|both. Do not describe it as implemented.
 
+eh.record_irreversible({ wp_id: string; branch_id: string; base_snap_id: string;
+                  descriptor: string; invocation_ids?: string[] }) ->
+  { new_snap_id: string; tx_seq: number; hlc: Hlc }
+  // Append an is_reversible=0 marker for an external effect; records history,
+  // creates no external undo. base_snap_id must equal current branch head.
+  // new_snap_id equals base_snap_id; no snapshot is materialized or head
+  // advanced.
+
 branch.list({ wp_id: string }) ->
   { branches: Array<{ branch_id: string; parent_branch_id?: string; head_snap_id: string;
                       fork_snap_id?: string; version_seq: number }> }

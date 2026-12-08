@@ -52,6 +52,12 @@ var dispatchCases = []dispatchCase{
 		wantParamsMembers: []string{"object", "target", "principal_token"},
 	},
 	{
+		method: "eh.record_irreversible", params: `{"wp_id":"w1","branch_id":"b1","base_snap_id":"s1","descriptor":"pay","invocation_ids":["i1"]}`,
+		wantBackend:       "eh.record_irreversible",
+		wantResultMembers: []string{"new_snap_id", "tx_seq", "hlc"},
+		wantParamsMembers: []string{"wp_id", "branch_id", "base_snap_id", "descriptor", "invocation_ids"},
+	},
+	{
 		method: "branch.list", params: `{"wp_id":"w1"}`, wantBackend: "branch.list",
 		wantResultMembers: []string{"branches"}, wantParamsMembers: []string{"wp_id"},
 	},

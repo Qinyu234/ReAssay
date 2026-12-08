@@ -37,10 +37,24 @@ type HistoryFilter struct {
 	WriterPrincipal string `json:"writer_principal,omitempty"`
 }
 
+type RecordIrreversibleParams struct {
+	WPID          string   `json:"wp_id"`
+	BranchID      string   `json:"branch_id"`
+	BaseSnapID    string   `json:"base_snap_id"`
+	Descriptor    string   `json:"descriptor"`
+	InvocationIDs []string `json:"invocation_ids,omitempty"`
+}
+
+type RecordIrreversibleResult struct {
+	NewSnapID string `json:"new_snap_id"`
+	TxSeq     int64  `json:"tx_seq"`
+	Hlc       Hlc    `json:"hlc"`
+}
+
 type ReadTimeParams struct {
 	WPID     string `json:"wp_id"`
 	BranchID string `json:"branch_id"`
-	At       *Hlc  `json:"at_hlc,omitempty"`
+	At       *Hlc   `json:"at_hlc,omitempty"`
 }
 
 type ReadTimeResult struct {

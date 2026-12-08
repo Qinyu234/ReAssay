@@ -37,6 +37,10 @@ func (NullBackend) RollbackTo(ctx context.Context, p RollbackParams) (RollbackRe
 	return RollbackResult{}, errorf(ErrUnknownSnapshot, "ref", p.Object.Ref)
 }
 
+func (NullBackend) RecordIrreversible(ctx context.Context, p RecordIrreversibleParams) (RecordIrreversibleResult, error) {
+	return RecordIrreversibleResult{}, errorf(ErrUnknownSnapshot, "snap_id", p.BaseSnapID)
+}
+
 func (NullBackend) ListBranches(ctx context.Context, p ListBranchesParams) (ListBranchesResult, error) {
 	return ListBranchesResult{}, errorf(ErrUnknownWorkspace, "wp_id", p.WPID)
 }

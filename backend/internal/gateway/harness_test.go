@@ -221,6 +221,11 @@ func (b *recordingBackend) RollbackTo(ctx context.Context, p RollbackParams) (Ro
 	return RollbackResult{NewSnapID: "s1"}, b.err
 }
 
+func (b *recordingBackend) RecordIrreversible(ctx context.Context, p RecordIrreversibleParams) (RecordIrreversibleResult, error) {
+	b.record("eh.record_irreversible", p)
+	return RecordIrreversibleResult{NewSnapID: "s1", TxSeq: 1, Hlc: Hlc{}}, b.err
+}
+
 func (b *recordingBackend) ListBranches(ctx context.Context, p ListBranchesParams) (ListBranchesResult, error) {
 	b.record("branch.list", p)
 	return ListBranchesResult{Branches: []Branch{}}, b.err

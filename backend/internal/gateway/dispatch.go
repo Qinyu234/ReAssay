@@ -69,6 +69,12 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.backend.RollbackTo(ctx, p)
+	case "eh.record_irreversible":
+		var p RecordIrreversibleParams
+		if err := paramsFor(params, &p); err != nil {
+			return nil, err
+		}
+		return s.backend.RecordIrreversible(ctx, p)
 	case "branch.list":
 		var p ListBranchesParams
 		if err := paramsFor(params, &p); err != nil {

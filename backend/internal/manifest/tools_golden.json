@@ -695,6 +695,82 @@
       ]
     },
     {
+      "name": "eh.record_irreversible",
+      "description": "eh.record_irreversible — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
+      "x-section": "1.2 Execution history",
+      "x-plane": "human",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "base_snap_id": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": "string"
+          },
+          "descriptor": {
+            "type": "string"
+          },
+          "invocation_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "wp_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_snap_id",
+          "branch_id",
+          "descriptor",
+          "wp_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "hlc": {
+            "additionalProperties": false,
+            "properties": {
+              "counter": {
+                "type": "number"
+              },
+              "wall_ms": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "counter",
+              "wall_ms"
+            ],
+            "type": "object"
+          },
+          "new_snap_id": {
+            "type": "string"
+          },
+          "tx_seq": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "hlc",
+          "new_snap_id",
+          "tx_seq"
+        ],
+        "type": "object"
+      },
+      "x-errors": [
+        "ErrUnknownSnapshot",
+        "ErrAmbiguousHlc",
+        "ErrMountPathCollision",
+        "ErrStaleBranch",
+        "ErrCrossesIrreversible"
+      ]
+    },
+    {
       "name": "branch.list",
       "description": "branch.list — §1.2 Execution history (contract: docs/engineering/api_contract.md).",
       "x-section": "1.2 Execution history",

@@ -41,6 +41,7 @@ type HistoryAPI interface {
 	Reconstruct(ctx context.Context, p ReconstructParams) (ReconstructResult, error)
 	Fork(ctx context.Context, p ForkParams) (ForkResult, error)
 	RollbackTo(ctx context.Context, p RollbackParams) (RollbackResult, error)
+	RecordIrreversible(ctx context.Context, p RecordIrreversibleParams) (RecordIrreversibleResult, error)
 }
 
 type BranchAPI interface {
