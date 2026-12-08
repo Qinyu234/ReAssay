@@ -173,22 +173,23 @@ The owner has fixed the workflow surface shape. The runtime/kernel choice remain
 - **Profile configuration:** `preset`, `model_spec`, and `auth`. `auth` is initialization only; the external authority owns enforcement and is not essentially related to the spec or profile.
 - **Memory is a component of `preset`.** The interface is deliberately minimal: append and inject. Storage, retrieval, decay, and ranking beneath that interface are implementation choices.
 - **Skills belong to the workspace/environment, not the agent profile.** They declare available work-environment capability; experiment may consume them. Progressive disclosure is the agent deliberately reading files at run time, not profile configuration.
-- **Specs are immutable at run time.** A changed spec is a new spec hash and a new run; in-flight mutation is forbidden.
-- **Step is the runtime leaf, not an authoring system.** Proposed minimal definition: one step initializes one agent profile with explicit input and records its output contract. Operators compose steps. Whether tool/human/code are also leaf steps remains open.
+- **Specs are immutable at run time.** Changing a spec interrupts the workflow; that interruption/restart belongs to `series` policy, not to an in-flight patch. Old runs remain visible.
+- **Step copies established definitions.** Step stays the runtime leaf, not a new authoring system; many step operations are easier with client cooperation. Whether tool/human/code are also leaf steps remains open.
 
 Still open before D2: whether a step may override profile fields, and whether non-agent leaves are needed in the minimal kernel.
 
 ### Experiment environment (open, owner-identified)
 
-The owner expects experiment environment definition to be the hardest and most contentious part. It is not settled. Current framing to test:
+The owner expects experiment environment definition to be the hardest and most contentious part. Current framing to test:
 
-- **The registered artifact is `history`.** Environment is recorded world state, not a second config truth: workspace snapshot, toolchain, runtime, services, network/egress policy, secret references, clock, and injected events. Each is a typed block with an explicit `unrecorded` gap when absent.
-- **Free configuration is not hidden configuration.** The author may describe arbitrary environment inputs, but anything that can change a cell must be normalized into those blocks and pinned before the cell starts.
-- **Mock events are recorded, typed inputs.** They bind to the environment fingerprint and run, inject only at declared points, match by declared id/order, and fail closed on mismatch. Mock provenance is visible; no hidden randomness or secret side channel.
+- **Environment = the associated history modules.** The environment of a run or cell is the set of `history` modules judged to carry the association. With no associated history, it is an explicitly black-box environment, not an inferred one.
+- **Free configuration is still recorded.** Arbitrary inputs may describe the environment, but anything that can change a cell must resolve to those history modules before the cell starts; an unresolved input is black-box or partially recorded, never silently assumed.
+- **Mock events are beta and deferred.** Not in the current implementation scope. OTel should define mock/injected event vocabulary more precisely before development.
+- **OTel is the highest priority.** OTel is the projection and vocabulary priority for traceability; canonical `history` remains the source of truth.
 - **Bench integration reuses a registered script + pinned tasks + metrics + environment.** A benchmark is a source of tasks/cells, not a new evaluation kernel; failed cells and environment mismatches stay visible.
-- **Correcting a workflow is a new spec hash and a new run.** Old runs remain; comparisons name both spec and environment; no in-flight mutation.
+- **Correcting a workflow is a `series` interruption.** A changed spec starts a new run; there is no in-flight mutation and no separate patch system.
 
-Still unknown: what exactly "history blocks" means, the mock-event schema, the bench adapter boundary, and how environment mismatches are surfaced without blocking honest partial reproduction.
+Still unknown: which `history` modules count as environment for a given cell, the bench adapter boundary, and how black-box or partially recorded environments are surfaced without blocking honest partial reproduction.
 
 ### Candidate A: minimal ReAssay kernel (provisional recommendation)
 **Minimal ReAssay durable workflow kernel on canonical append-only `history`; `experiment` as thin parameter-matrix + registered-script + evaluation-matrix over workflow cells.**
