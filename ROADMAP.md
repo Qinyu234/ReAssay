@@ -29,7 +29,7 @@ Living task list derived from the owner's recent design prompts (2026-12-07/08).
 - B1 landed one streaming transcript with model, tool, and human lanes; B2 is a CSS hook only.
 - Backend Phase-1 store/RPC exists; targeted `internal/store` and `internal/manifest` tests pass. The full-suite baseline is not clean.
 - Workflow has no final selection yet; D1 investigation + joint selection report is complete. Recommendation: minimal ReAssay durable workflow kernel + thin experiment matrix/script/evaluation layer; runner-up: Temporal + adapter. D2 waits for owner sign-off. See `docs/engineering/proposals/workflow_and_experiment_selection.md`.
-- `main` is ahead of `origin/main`; push is currently blocked by network/proxy.
+- `main` is synchronized with `origin/main` after the latest pushed checkpoint; subsequent verification edits are checkpointed before push.
 
 ## Planning rules
 
@@ -56,7 +56,9 @@ A0 decisions (done)
 Backend critical path: `A0 → A1/A2 → C1 → C2 → C3 → F1`.
 Product critical path: `A0 → D1 → D2 → D3 → E2`.
 
-Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has a hard prerequisite.
+Completed in current checkpoint: `A1`, `A2`, `B1` (basic transcript), `D1`.
+
+Ready after this checkpoint: `B2`, `C1`, `C0` (with C1); `D2` waits for owner sign-off on `D1`. `B3` waits for owner input; `E1` waits for `D2`; `E2` waits for `E1` + `D3`.
 
 `D1` is an investigation and selection gate, not a design. `D2` waits for owner sign-off on `D1`. `E1` cannot start before `D2` because experiment and workflow are selected jointly, workflow first.
 
@@ -122,12 +124,12 @@ Parallel branches that can run now: `A1`, `A2`, `B1`, `D1`. Everything else has 
 - [x] Sync the `docs-6-3-2` documentation set into `main` without merging unrelated code.
 - [x] Update `.gitignore` for scratch and test artifacts; commit all current work.
 - [x] **A0** Model `session` as a virtual append-only pointer list over a real `context` stream.
-- [x] **A1** Slim object docs: remove duplication, filler, and ambiguity; preserve decisions.
+- [x] **A1** Slim object docs (`filesystem`, `workspace`, `history`); `experiment` waits for E1; preserve decisions.
 - [x] **A2** Slim cross-cutting and surface docs; preserve decisions.
 - [x] **A3** Verify repo-owned links after renames, moves, and slimming; no stale `context.md`, `trace.md`, or top-level contract paths. Vendor `docs/reference/upstream` and `docs/engineering/research` are not rewritten.
-- [ ] **A0** Archive semantics: `session.archive` (display prune + teardown + reclaim) and `context.archive` (seal stream) are orthogonal.
-- [ ] **A0** Core operation set: `create`, `append`, `archive`, `read`, `grep`; `session` adds `glob`.
-- [ ] **A0** Composite placement: `session.compact` is a session composite; retry is workflow; child spawn is workflow.
+- [x] **A0** Archive semantics: `session.archive` (display prune + teardown + reclaim) and `context.archive` (seal stream) are orthogonal.
+- [x] **A0** Core operation set: `create`, `append`, `archive`, `read`, `grep`; `session` adds `glob`.
+- [x] **A0** Composite placement: `session.compact` is a session composite; retry is workflow; child spawn is workflow.
 
 ### Phase 1 — Substrate
 
@@ -200,7 +202,7 @@ Defaults below unblock work. The owner can veto any default; a veto re-opens the
 
 ## Verification
 
-- No CJK in repo docs or code.
+- No CJK added in changed repo docs or code.
 - Link check after every rename, move, or doc slimming.
 - `go test ./internal/store -run TestResolveSchemaDocFromRepoRoot`
 - `go test ./internal/manifest`

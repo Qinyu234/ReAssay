@@ -6,21 +6,23 @@ Reference: [`reference/README.md`](reference/README.md). Upstream captures: [`re
 
 ## Definition
 
-`experiment` is **reproducible agent evaluation**: pinned tasks, one varied agent variable cluster, `k` trials, read-only oracles, and accumulated comparison data. It does not promise promotion.
+`experiment` is **reproducible evaluation with a minimal core**: a **parameter matrix**, a **script**, and an **evaluation matrix**. Cells run assignments from the parameter matrix; read-only oracles score outputs into evaluation results. Nothing else is in the core. It does not promise promotion.
 
 ## Necessity
 
-Base models change quickly, agent changes are usually unproven, and model actions can be irreversible. Honest, reproducible trials are how improvement is separated from folklore. Inherent model randomness is recorded as `k` trials rather than smoothed into fake determinism. Reuse mature evaluation definitions; **A/B test, backtest, and bench compatibility are priority**, while remaining inside `experiment` + `workflow`, `history`, `trace`, `authority`, `concurrency`, `context`, `model_actuation`, simplicity, and honest reproducibility rather than inventing a separate evaluation framework.
+Base models change quickly, agent changes are usually unproven, and model actions can be irreversible; honest, reproducible trials separate improvement from folklore. Model randomness is recorded as `k` trials rather than smoothed into fake determinism. Reuse mature evaluation definitions; **A/B test, backtest, and bench compatibility are priority**, without inventing a separate evaluation framework.
+
+The hard parts are setup, reuse of mature designs, permission safety under script registration, and the agent-system boundary. `workflow` and `experiment` are selected jointly, **workflow first**; see [`D1`](engineering/proposals/workflow_and_experiment_selection.md). Agent-system concerns are model turn, session/context, tools, subagents, and presets; workflow owns durable control + dataflow; experiment only chooses matrix + script + evaluation.
 
 ## Supported
 
 | Family | Supported examples (upstream) |
 |---|---|
-| Register executable | Pinned task, workflow/agent, variant, hook, or oracle; valid restricted-language replacement; reviewed adapter; versioned source or prebuilt artifact; inputs/outputs; toolchain + environment; authority + reversibility; provenance + lifecycle |
+| Registered script | Pinned script or prebuilt artifact; reviewed adapter; explicit inputs/outputs; toolchain + environment; authority + reversibility; provenance + lifecycle; registration safety |
 | Pin task | Golden, benchmark, regression, backtest, or evaluation case with recorded inputs |
 | Vary one cluster | A/B test or ablation over model / preset / instructions / budget / pace / playbook |
 | Repeat | pass@k, repeated trials, A/B test, backtest, bench; preserve environment + variance |
-| Grade | test suites, golden diffs, LLM judges billed as `context.send`, regression/performance/scoring checks |
+| Grade | test suites, golden diffs, LLM judges recorded as evaluation calls, regression/performance/scoring checks |
 | Compare | multi-lane views; A/B test, backtest, bench, accumulated metrics projected from recorded OTel rows (Langfuse/OTel as observability reference) |
 | Backtest | pinned historical inputs/outputs + recorded chronological/split + leakage policy + scoring; corrections append; replayed history is not new proof |
 | Bench | pinned benchmark tasks + metrics + repeated trials + environment fingerprint + resource budgets; retain failed cells + outputs + timing |
@@ -35,24 +37,22 @@ Base models change quickly, agent changes are usually unproven, and model action
 
 | Unit | Role |
 |---|---|
-| **spec** | Content-addressed experiment: tasks, one variable cluster, `k`, policy |
+| **spec** | Content-addressed experiment: `parameter_matrix`, registered `script`, `evaluation_matrix`, `k`, policy, environment + provenance |
 | **cell** | One `(assignment × repetition)` run of the agent configuration; exactly one [`trace`](traceability.md) |
 | **oracle** | Read-only grader with identity and recorded input references |
 
 **Form:** usage by family.
 
-### Register executables (prerequisite)
+### Registered script (prerequisite)
 
-`experiment.define` refers only to registered executables. Register id + version + kind + source/prebuilt artifact + adapter + entrypoint + input/output schema + artifacts + pinned toolchain + recorded environment + required authority + reversibility/irreversibility + provenance + cleanup/lifetime; content-address what can be pinned. Registered executables include tasks, variant constructors, hooks, oracles, binary libraries, and language bindings; recorded environment + authority are part of reproducibility, not silent ambient access.
-
-**Restricted-language variants.** Variables are explicit. Replacement may substitute registered valid versioned instructions/constructs with another registered valid version; invalid replacements are rejected. Unsupported or disabled language features are not silently emulated. Binary libraries + `bind` require pinned binaries + reviewed bindings or adapters + pinned ABI/toolchain + provenance; no silent rebuild from unpinned source. Agent execution can implement reviewed shims inside `authority`, `history`, `concurrency`, and recorded environments; implementation possibility is not verified compatibility.
+`experiment.define` refers only to a registered script. Register id + version + source or prebuilt artifact + adapter + entrypoint + input/output schema + artifacts + pinned toolchain + recorded environment + required authority + reversibility + provenance + cleanup/lifetime; content-address what can be pinned. Registration is an **authority operation**. Declared capabilities are not self-granted; no ambient secrets; runtime authority is checked per cell; unknown or unpinned code is denied. Failed or rejected registration is recorded.
 
 ### Pin / vary / run
 
 | Usage | Meaning |
 |---|---|
-| `experiment.define --k N --cluster <one> <task...>` | Content-addressed spec; exactly one variable cluster; `k ≥ 1` |
-| `experiment.run_cell <spec_id> <assignment> <repetition>` | Run one cell of the agent configuration; `0 ≤ repetition < k` |
+| `experiment.define --k N <parameter_matrix> <script> <evaluation_matrix>` | Content-addressed spec; explicit assignments; `k ≥ 1` |
+| `experiment.run_cell <spec_id> <assignment> <repetition>` | Run one `(assignment × repetition)` cell; `0 ≤ repetition < k` |
 
 ### Grade / compare
 

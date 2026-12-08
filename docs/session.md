@@ -126,7 +126,7 @@ Session-level state includes preset, provider, model, thinking effort, mode, wai
 - **No in-place mid-session model switching.** A required change is recorded as a new session: read the old session/context; create a new session with validated parameters; append the original prefix; append the replacement; append the suffix. The old session is preserved.
 - **`session.compact` is a composite**, not a core primitive: read the active context, append a compact record, append a pointer/state entry to the session, and write the memory handoff.
 - **Retry is multi-session/workflow**, not a session-level primitive.
-- **`session.wait`, `session.bind_preset`, and `runtime.spawn_child`** are recorded state transitions, not core read/write operations.
+- **`session.wait`, `session.bind_preset`, and child spawn** are recorded transitions, not core read/write operations. Child scheduling and joins belong to [`workflow.md`](workflow.md).
 
 ## Authority
 
@@ -147,8 +147,8 @@ Session-level state includes preset, provider, model, thinking effort, mode, wai
 - In-place mid-session model/provider switching.
 - Treating ignore/instruction files as this object; discovery belongs to `workspace`.
 
-## Open decisions
+## Confirmed decisions
 
-- Whether `session.glob` is core or optional.
-- Whether `session.compact` stays a composite or becomes a named high-level operation.
-- Whether `session.archive` and `context.archive` share one teardown path or remain orthogonal.
+- `session.glob` is core.
+- `session.compact` stays a composite, not a core primitive.
+- `session.archive` and `context.archive` are orthogonal; neither deletes canonical events.
