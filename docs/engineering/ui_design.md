@@ -25,7 +25,7 @@ Instead of designing a generic "AI chat sidebar glued to an editor," ReAssay mod
 - **Pain Points in Existing Tools**: Chat history and Git working tree are uncoupled—scrolling up in chat does not show what the file looked like at that turn; synthetic sandbox paths flicker; rewinding conversation leaves dirty files on disk (or vice versa).
 - **Design Response**:
   - **Continuous Bottom Time Scrubber (The Shared 4th Dimension)**: Present at the bottom of **every** surface (`IDE/Read`, `Agent/Session`, `Workflow/Experiment`). Scrubbing backward in time pins the entire workbench cursor (`wp · branch · snap · hlc · taint`)—the file tree, diff pane, and transcript highlight the exact state at that HLC instant without mutating history.
-  - **Explicit Rewind Scope**: One-click choice between `Workspace + Conversation (Both)`, `Workspace Only`, or `Conversation Only` (which automatically injects an `history.diff` summary so the model isn't hallucinating stale disk state).
+  - **Explicit Rewind Scope**: One-click choice between `Workspace + Conversation (Both)`, `Workspace Only`, or `Conversation Only` (which automatically injects a `history.diff` summary so the model isn't hallucinating stale disk state).
 
 ### Persona P3 — "The Assay Scientist" (Model / Prompt / Workflow Evaluator)
 - **Cognitive State**: Comparing whether `DeepSeek-R1` vs. `Claude` or a new `AGENTS.md` instruction actually improves pass rates across $k=3$ runs without breaking golden sentinels.
