@@ -234,27 +234,6 @@ type ListSessionsResult struct {
 	HasMore    bool         `json:"has_more"`
 }
 
-type SessionResumeParams struct {
-	SessionID string `json:"session_id"`
-}
-
-type SessionResumeResult struct {
-	SessionID string `json:"session_id"`
-	WaitState string `json:"wait_state"`
-}
-
-type SessionCompactParams struct {
-	SessionID      string `json:"session_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-}
-
-type SessionCompactResult struct {
-	OldContextID string `json:"old_context_id"`
-	NewContextID string `json:"new_context_id"`
-	HandoffSeq   int    `json:"handoff_seq"`
-	Hlc          Hlc    `json:"hlc"`
-}
-
 type GetSessionParams struct {
 	SessionID string `json:"session_id"`
 }
@@ -284,13 +263,13 @@ type SessionEntry struct {
 }
 
 type SessionAppendParams struct {
-	SessionID   string          `json:"session_id"`
-	ContextID   string          `json:"context_id,omitempty"`
-	FromSeq     *int64          `json:"from_seq,omitempty"`
-	ToSeq       *int64          `json:"to_seq,omitempty"`
-	Kind        string          `json:"kind"`
-	Label       *string         `json:"label,omitempty"`
-	Provenance  json.RawMessage `json:"provenance_json,omitempty"`
+	SessionID  string          `json:"session_id"`
+	ContextID  string          `json:"context_id,omitempty"`
+	FromSeq    *int64          `json:"from_seq,omitempty"`
+	ToSeq      *int64          `json:"to_seq,omitempty"`
+	Kind       string          `json:"kind"`
+	Label      *string         `json:"label,omitempty"`
+	Provenance json.RawMessage `json:"provenance_json,omitempty"`
 }
 
 type SessionAppendResult struct {

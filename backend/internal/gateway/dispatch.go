@@ -51,12 +51,6 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.backend.Reconstruct(ctx, p)
-	case "eh.replay":
-		var p ReplayParams
-		if err := paramsFor(params, &p); err != nil {
-			return nil, err
-		}
-		return s.backend.Replay(ctx, p)
 	case "eh.fork":
 		var p ForkParams
 		if err := paramsFor(params, &p); err != nil {
@@ -97,18 +91,6 @@ func (s *Server) invoke(ctx context.Context, method string, params json.RawMessa
 			return nil, err
 		}
 		return s.backend.GetSession(ctx, p)
-	case "session.resume":
-		var p SessionResumeParams
-		if err := paramsFor(params, &p); err != nil {
-			return nil, err
-		}
-		return s.backend.ResumeSession(ctx, p)
-	case "session.compact":
-		var p SessionCompactParams
-		if err := paramsFor(params, &p); err != nil {
-			return nil, err
-		}
-		return s.backend.CompactSession(ctx, p)
 	case "session.append":
 		var p SessionAppendParams
 		if err := paramsFor(params, &p); err != nil {

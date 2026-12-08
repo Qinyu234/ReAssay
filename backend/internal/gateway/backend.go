@@ -38,7 +38,6 @@ type HistoryAPI interface {
 	Query(ctx context.Context, p QueryParams) (QueryResult, error)
 	Diff(ctx context.Context, p DiffParams) (DiffResult, error)
 	Reconstruct(ctx context.Context, p ReconstructParams) (ReconstructResult, error)
-	Replay(ctx context.Context, p ReplayParams) (ReplayResult, error)
 	Fork(ctx context.Context, p ForkParams) (ForkResult, error)
 	RollbackTo(ctx context.Context, p RollbackParams) (RollbackResult, error)
 }
@@ -51,8 +50,6 @@ type SessionAPI interface {
 	CreateSession(ctx context.Context, p SessionCreateParams) (SessionCreateResult, error)
 	ListSessions(ctx context.Context, p ListSessionsParams) (ListSessionsResult, error)
 	GetSession(ctx context.Context, p GetSessionParams) (SessionResult, error)
-	ResumeSession(ctx context.Context, p SessionResumeParams) (SessionResumeResult, error)
-	CompactSession(ctx context.Context, p SessionCompactParams) (SessionCompactResult, error)
 	GetGrants(ctx context.Context, p GetGrantsParams) (GrantsResult, error)
 	AppendSession(ctx context.Context, p SessionAppendParams) (SessionAppendResult, error)
 	ReadSession(ctx context.Context, p SessionReadParams) (SessionReadResult, error)

@@ -206,11 +206,6 @@ func (b *recordingBackend) Reconstruct(ctx context.Context, p ReconstructParams)
 	return ReconstructResult{SnapID: p.SnapID}, b.err
 }
 
-func (b *recordingBackend) Replay(ctx context.Context, p ReplayParams) (ReplayResult, error) {
-	b.record("eh.replay", p)
-	return ReplayResult{Mode: "state_scrub"}, b.err
-}
-
 func (b *recordingBackend) Fork(ctx context.Context, p ForkParams) (ForkResult, error) {
 	b.record("eh.fork", p)
 	return ForkResult{BranchID: "b1"}, b.err
@@ -244,16 +239,6 @@ func (b *recordingBackend) ListSessions(ctx context.Context, p ListSessionsParam
 func (b *recordingBackend) GetSession(ctx context.Context, p GetSessionParams) (SessionResult, error) {
 	b.record("session.get", p)
 	return SessionResult{SessionID: p.SessionID}, b.err
-}
-
-func (b *recordingBackend) ResumeSession(ctx context.Context, p SessionResumeParams) (SessionResumeResult, error) {
-	b.record("session.resume", p)
-	return SessionResumeResult{SessionID: p.SessionID, WaitState: "Ready"}, b.err
-}
-
-func (b *recordingBackend) CompactSession(ctx context.Context, p SessionCompactParams) (SessionCompactResult, error) {
-	b.record("session.compact", p)
-	return SessionCompactResult{OldContextID: "ctx_1", NewContextID: "ctx_2", HandoffSeq: 1, Hlc: Hlc{}}, b.err
 }
 
 func (b *recordingBackend) GetGrants(ctx context.Context, p GetGrantsParams) (GrantsResult, error) {

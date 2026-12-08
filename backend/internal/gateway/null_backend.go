@@ -25,10 +25,6 @@ func (NullBackend) Reconstruct(ctx context.Context, p ReconstructParams) (Recons
 	return ReconstructResult{}, errorf(ErrUnknownSnapshot, "snap_id", p.SnapID)
 }
 
-func (NullBackend) Replay(ctx context.Context, p ReplayParams) (ReplayResult, error) {
-	return ReplayResult{}, errorf(ErrUnknownSnapshot, "mode", p.Mode)
-}
-
 func (NullBackend) Fork(ctx context.Context, p ForkParams) (ForkResult, error) {
 	return ForkResult{}, errorf(ErrUnknownSnapshot, "snap_id", p.SnapID)
 }
@@ -55,14 +51,6 @@ func (NullBackend) ListSessions(ctx context.Context, p ListSessionsParams) (List
 
 func (NullBackend) GetSession(ctx context.Context, p GetSessionParams) (SessionResult, error) {
 	return SessionResult{}, errorf(ErrUnknownSession, "session_id", p.SessionID)
-}
-
-func (NullBackend) ResumeSession(ctx context.Context, p SessionResumeParams) (SessionResumeResult, error) {
-	return SessionResumeResult{}, errorf(ErrUnknownSession, "session_id", p.SessionID)
-}
-
-func (NullBackend) CompactSession(ctx context.Context, p SessionCompactParams) (SessionCompactResult, error) {
-	return SessionCompactResult{}, errorf(ErrUnknownSession, "session_id", p.SessionID)
 }
 
 func (NullBackend) GetGrants(ctx context.Context, p GetGrantsParams) (GrantsResult, error) {
