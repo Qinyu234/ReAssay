@@ -1,0 +1,22 @@
+# --- Rust / cargo build artifacts ---
+target/
+**/target/
+
+# --- Mutation testing output ---
+mutants.out/
+mutants.out.old/
+
+# --- Fuzz build artifacts ---
+fuzz/target/
+
+# --- Local logs and scratch ---
+*.log
+.tmp/
+*.local
+.dev/
+
+# --- External knowledge base (junction, not committed) ---
+Emergence/
+
+# --- Local runtime data ---
+**/.reassay/

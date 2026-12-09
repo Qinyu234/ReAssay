@@ -29,6 +29,14 @@ schema / backend docs. Don't hardcode them in this skill; if undocumented, say s
   **State which used.**
 - Missing prereq → say so, **stop**; don't fake acceptance.
 
+## Design subtraction bar (authoring rules)
+- **Few focal points:** one primary action / one primary object per surface; everything else recedes.
+- **Emphasis is dynamic:** highlight only the active or just-changed element; do not statically highlight all controls.
+- **Color only for meaning:** default to neutral tokens; add a hue only when it carries a typed state. No decorative color.
+- **Space over density:** generous margins and whitespace; pack density only where it serves scanning.
+- **Minimal words:** short labels, no prose help on the surface; convey state by structure.
+- **Ruthless cut:** only the retained capabilities appear; speculative panels, toggles, and controls are removed.
+
 ## Golden paths (exact names/strings/values per project docs)
 - **Boot**: cold load lands default route; all nav entries render documented order + state, incl. disabled placeholders.
 - **Streaming**: content appends no layout shift; auto-scroll only while pinned; scroll up disables follow + shows new-content indicator.
@@ -39,6 +47,7 @@ schema / backend docs. Don't hardcode them in this skill; if undocumented, say s
 
 ## Anti-flash (hard; exact values per anti-flash doc)
 Screen-record at required rate for documented scenarios (cold load, navigation, file open, source/rendered toggle, theme toggle).
+- **Render-layer cap:** color/intensity changes are bounded at the render layer. The first paint resolves the theme background; transitions interpolate between two theme tokens, never an unthemed flash; no full-screen brightness swing; an emphasis delta stays inside the theme's light-luminance band.
 - **Zero frames** exceed light-luminance threshold outside light theme.
 - Boot: **first painted frame** = resolved theme background; banned palette/wrong-theme = **fail**.
 - Sandboxed embeds match theme background; wrong-theme/white flash = **highest severity**.

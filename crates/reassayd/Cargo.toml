@@ -1,0 +1,13 @@
+[package]
+name = "reassayd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+reassay-rpc = { workspace = true }
+reassay-store = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

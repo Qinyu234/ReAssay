@@ -1,0 +1,32 @@
+[package]
+name = "reassay-fuzz"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+libfuzzer-sys = "0.4"
+reassay-path = { path = "../crates/path" }
+reassay-pyflow = { path = "../crates/pyflow" }
+reassay-provider = { path = "../crates/provider" }
+
+[[bin]]
+name = "path_containment"
+path = "fuzz_targets/path_containment.rs"
+
+[[bin]]
+name = "pyflow_compile"
+path = "fuzz_targets/pyflow_compile.rs"
+
+[[bin]]
+name = "endpoint_parse"
+path = "fuzz_targets/endpoint_parse.rs"
+
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[profile.release]
+debug_assertions = true
+overflow-checks = true

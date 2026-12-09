@@ -1,0 +1,63 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/path",
+    "crates/hlc",
+    "crates/trace",
+    "crates/store",
+    "crates/fsatoms",
+    "crates/workspace",
+    "crates/provider",
+    "crates/authority",
+    "crates/context",
+    "crates/pyflow",
+    "crates/workflow",
+    "crates/experiment",
+    "crates/rpc",
+    "crates/reassayd",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+doc_markdown = "allow"
+needless_pass_by_value = "allow"
+
+[workspace.dependencies]
+reassay-path = { path = "crates/path" }
+reassay-hlc = { path = "crates/hlc" }
+reassay-trace = { path = "crates/trace" }
+reassay-store = { path = "crates/store" }
+reassay-fsatoms = { path = "crates/fsatoms" }
+reassay-workspace = { path = "crates/workspace" }
+reassay-authority = { path = "crates/authority" }
+reassay-context = { path = "crates/context" }
+reassay-pyflow = { path = "crates/pyflow" }
+reassay-workflow = { path = "crates/workflow" }
+reassay-provider = { path = "crates/provider" }
+reassay-rpc = { path = "crates/rpc" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+rusqlite = { version = "0.32", features = ["bundled"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "sync", "time"] }

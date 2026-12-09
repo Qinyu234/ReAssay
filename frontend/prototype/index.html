@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReAssay Workbench — Interactive Prototype</title>
+<style>
+:root{
+  --bg-0:#16181d; --bg-1:#1d2026; --bg-2:#242830; --bg-3:#2d323c;
+  --line:#333945; --line-strong:#454c5a;
+  --text-0:#e6e8ec; --text-1:#b3b8c2; --text-2:#858c99;
+  --accent:#4c8dff;
+  --st-run:#a371f7; --st-blocked:#d29922; --st-pending:#58a6ff; --st-done:#3fb950; --st-fail:#f85149; --st-auth:#3fb950;
+  --font-ui:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-mono:ui-monospace,"Cascadia Code","SF Mono",Consolas,"Liberation Mono",monospace;
+  --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:15px;
+  --sp-1:2px; --sp-2:4px; --sp-3:8px; --sp-4:12px; --sp-5:16px;
+  --ctl-h:24px; --ctl-h-sm:20px; --row-h:22px; --ceiling-h:36px; --rail-w:36px; --radius:3px;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg-0);color:var(--text-0);font:var(--fs-md)/1.45 var(--font-ui);overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,textarea,select{font:inherit;color:inherit}
+#app{height:100vh;display:grid;grid-template-rows:var(--ceiling-h) minmax(0,1fr) auto}
+.ceiling{display:flex;align-items:center;gap:var(--sp-3);padding:0 var(--sp-3);background:var(--bg-2);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:var(--sp-2);font-weight:600}
+.brand .dot{width:8px;height:8px;border-radius:2px;background:var(--accent)}
+.crumb{color:var(--text-1);font-size:var(--fs-sm)}
+.crumb b{color:var(--text-0);font-weight:500}
+.ws-switch{display:flex;gap:1px;background:var(--bg-0);border:1px solid var(--line);border-radius:var(--radius);padding:1px}
+.ws-switch button{height:22px;padding:0 10px;font-size:var(--fs-sm);color:var(--text-1);border-radius:2px}
+.ws-switch button.on{background:var(--bg-3);color:var(--text-0)}
+.spacer{flex:1}
+.btn{height:var(--ctl-h);padding:0 var(--sp-3);border:1px solid var(--line);border-radius:var(--radius);background:var(--bg-1);font-size:var(--fs-sm);color:var(--text-1)}
+.btn:hover{background:var(--bg-3);color:var(--text-0)}
+.btn.cta{background:var(--accent);border-color:var(--accent);color:#0b1220}
+.btn.sm{height:var(--ctl-h-sm);padding:0 6px;font-size:var(--fs-xs)}
+.btn.danger{border-color:#6b2b28;color:#f0a29c}
+.btn[disabled]{opacity:.45;cursor:default}
+.status{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--text-2)}
+.ws{position:relative;display:flex;min-height:0;overflow:hidden}
+.rail{width:var(--rail-w);flex:0 0 var(--rail-w);background:var(--bg-2);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:var(--sp-2);padding-top:var(--sp-2)}
+.rail button{width:28px;height:28px;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg-1);font-size:var(--fs-xs);color:var(--text-1);position:relative}
+.rail button:hover{background:var(--bg-3);color:var(--text-0)}
+.rail .badge{position:absolute;top:-4px;right:-4px;min-width:14px;height:14px;border-radius:7px;background:var(--accent);color:#0b1220;font-size:9px;line-height:14px;text-align:center;padding:0 3px}
+.dockrow{flex:1;display:flex;min-width:0}
+.panel{display:flex;flex-direction:column;min-width:0;background:var(--bg-1);border-left:1px solid var(--line);position:relative}
+.panel.side-left{border-left:0;border-right:1px solid var(--line)}
+.pmenu{position:absolute;top:26px;right:6px;z-index:8;display:flex;flex-direction:column;min-width:150px;background:var(--bg-2);border:1px solid var(--line-strong);border-radius:var(--radius)}
+.pmenu .item{padding:4px 10px;font-size:var(--fs-sm);text-align:left;color:var(--text-1);cursor:pointer}
+.pmenu .item:hover,.pmenu .item.on{background:var(--bg-3);color:var(--text-0)}
+.acts .btn{flex:0 0 auto}
+.phead{height:var(--ctl-h);flex:0 0 var(--ctl-h);display:flex;align-items:center;gap:6px;padding:0 var(--sp-2) 0 var(--sp-3);border-bottom:1px solid var(--line);background:var(--bg-2)}
+.phead .title{font-size:var(--fs-sm);font-weight:600}
+.phead .role{font-size:var(--fs-xs);color:var(--text-2);border:1px solid var(--line);border-radius:2px;padding:0 4px}
+.phead .grow{flex:1}
+.phead .mode{font-size:var(--fs-xs);color:var(--text-2)}
+.pbody{flex:1;min-height:0;overflow:auto}
+.primary .pbody > .sec{max-width:900px}
+.resizer{width:4px;flex:0 0 4px;cursor:col-resize;background:transparent}
+.resizer:hover,.resizer.drag{background:var(--line-strong)}
+.primary{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg-1);position:relative}
+.tabs{height:var(--ctl-h-sm);flex:0 0 var(--ctl-h-sm);display:flex;align-items:stretch;background:var(--bg-2);border-bottom:1px solid var(--line);overflow:hidden}
+.tab{display:flex;align-items:center;gap:6px;padding:0 10px;font-size:var(--fs-sm);color:var(--text-2);border-right:1px solid var(--line);white-space:nowrap}
+.tab.on{background:var(--bg-1);color:var(--text-0);box-shadow:inset 0 2px 0 var(--accent)}
+.tab .dirty{width:6px;height:6px;border-radius:3px;background:var(--text-1)}
+.lnedit{flex:1;min-width:0;background:var(--bg-1);border:1px solid var(--line);border-radius:3px;padding:1px 6px;font:inherit;color:inherit}
+.tab .x{color:var(--text-2);font-size:var(--fs-xs)}
+.overlay{position:absolute;top:0;bottom:0;right:0;z-index:6;display:flex;flex-direction:column;background:var(--bg-1);border-left:1px solid var(--line-strong)}
+.overlay.left{right:auto;left:var(--rail-w);border-left:0;border-right:1px solid var(--line-strong)}
+.scrim{position:absolute;inset:0;z-index:5;background:rgba(10,12,16,.35)}
+.row{display:flex;align-items:center;gap:6px;height:var(--row-h);padding:0 var(--sp-3);font-size:var(--fs-sm);cursor:pointer;white-space:nowrap}
+.row:hover{background:var(--bg-3)}
+.row.on{background:var(--bg-3);box-shadow:inset 2px 0 0 var(--accent)}
+.row .meta{margin-left:auto;color:var(--text-2);font-size:var(--fs-xs)}
+.row .sub{color:var(--text-2);font-size:var(--fs-xs)}
+.tree .tw{width:12px;color:var(--text-2);font-size:9px}
+.tree .indent{display:inline-block}
+.marker{width:8px;height:8px;flex:0 0 8px;border-radius:4px;background:var(--text-2)}
+.marker.run{background:var(--st-run)}
+.marker.blocked{background:none;border:2px solid var(--st-blocked);border-radius:2px}
+.marker.pending{background:none;border:2px solid var(--st-pending)}
+.marker.done{background:var(--st-done)}
+.marker.fail{background:var(--st-fail);border-radius:1px}
+.marker.auth{background:none;border:2px solid var(--st-auth)}
+.marker.idle{background:var(--line-strong)}
+.sec{padding:var(--sp-3);border-bottom:1px solid var(--line)}
+.sec h4{margin:0 0 var(--sp-2);font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--text-2);font-weight:600}
+.kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:var(--sp-1) var(--sp-3);font-size:var(--fs-sm)}
+.kv dt{color:var(--text-2)}
+.kv dd{margin:0;font-family:var(--font-mono);font-size:var(--fs-xs);word-break:break-all}
+table{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}
+th{position:sticky;top:0;background:var(--bg-2);text-align:left;font-weight:600;font-size:var(--fs-xs);color:var(--text-2);padding:3px var(--sp-3);border-bottom:1px solid var(--line)}
+td{padding:3px var(--sp-3);border-bottom:1px solid var(--line);height:var(--row-h)}
+td.num,th.num{text-align:right;font-family:var(--font-mono);font-size:var(--fs-xs)}
+tr.on td{background:var(--bg-3)}
+td .marker{margin-right:4px}
+.doc{font-family:var(--font-mono);font-size:var(--fs-md);line-height:1.6;padding:var(--sp-3) 0}
+.doc .ln{display:flex;gap:var(--sp-3);padding:0 var(--sp-3);cursor:pointer}
+.doc .ln:hover{background:var(--bg-3)}
+.doc .ln.on{background:var(--bg-3);box-shadow:inset 2px 0 0 var(--accent)}
+.doc .no{width:34px;flex:0 0 34px;text-align:right;color:var(--text-2);font-size:var(--fs-xs);user-select:none}
+.doc .tx{white-space:pre-wrap;max-width:78ch}
+.doc .ref{color:var(--st-pending);font-size:var(--fs-xs)}
+.doc .cm{color:var(--st-blocked);font-size:var(--fs-xs)}
+.chat{display:flex;flex-direction:column;height:100%}
+.stream{flex:1;min-height:0;overflow:auto;padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-3)}
+.msg{max-width:78ch}
+.msg .who{font-size:var(--fs-xs);color:var(--text-2);margin-bottom:2px}
+.msg.you .tx{color:var(--text-0)}
+.msg.agent .tx{color:var(--text-1)}
+.tool{border:1px solid var(--line);border-radius:var(--radius);background:var(--bg-2);padding:var(--sp-2) var(--sp-3);font-family:var(--font-mono);font-size:var(--fs-xs);display:flex;align-items:center;gap:var(--sp-2);max-width:78ch}
+.tool .nm{color:var(--text-0)}
+.tool .tg{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tool .du{margin-left:auto;color:var(--text-2)}
+.composer{border-top:1px solid var(--line);padding:var(--sp-3);display:flex;gap:var(--sp-2);align-items:flex-end;background:var(--bg-2)}
+.composer textarea{flex:1;min-height:var(--ctl-h);max-height:120px;resize:vertical;background:var(--bg-1);border:1px solid var(--line);border-radius:var(--radius);padding:4px 6px}
+.card{border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--bg-2);padding:var(--sp-3);display:flex;flex-direction:column;gap:var(--sp-2)}
+.card h5{margin:0;font-size:var(--fs-sm);font-weight:600}
+.card .op{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-1);background:var(--bg-1);border:1px solid var(--line);border-radius:2px;padding:4px 6px;white-space:pre-wrap}
+.card .acts{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+.opts{display:flex;flex-direction:column;gap:2px}
+.card.resolved{opacity:.7}
+.card .diff{font-family:var(--font-mono);font-size:var(--fs-xs);border:1px solid var(--line);border-radius:2px;background:var(--bg-1)}
+.card .diff div{padding:1px 6px}
+.card .diff .add{color:#7ee787}
+.card .diff .del{color:#f0a29c}
+.card input[type=text]{background:var(--bg-1);border:1px solid var(--line);border-radius:var(--radius);padding:3px 6px;height:var(--ctl-h);width:100%}
+.card label{display:flex;gap:6px;align-items:center;font-size:var(--fs-sm);color:var(--text-1)}
+.note{font-size:var(--fs-xs);color:var(--text-2);padding:var(--sp-2) var(--sp-3)}
+.canvas{position:relative;flex:1;min-height:0;background:var(--bg-0);overflow:hidden}
+.canvas svg{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+.canvas svg.drag{cursor:grabbing}
+.node rect{fill:var(--bg-2);stroke:var(--line-strong)}
+.node.sel rect{stroke:var(--accent);stroke-width:2}
+.node text{fill:var(--text-0);font-size:12px}
+.node .st{fill:var(--text-2);font-size:10px}
+.edge{stroke:var(--line-strong);fill:none;stroke-width:1.5}
+.edge.hot{stroke:var(--accent)}
+.zoombar{position:absolute;right:var(--sp-3);top:var(--sp-3);display:flex;gap:var(--sp-1);background:var(--bg-2);border:1px solid var(--line);border-radius:var(--radius);padding:2px}
+.src{font-family:var(--font-mono);font-size:var(--fs-xs);line-height:1.55;padding:var(--sp-3);white-space:pre;overflow:auto}
+.src .blk{display:block;padding:0 4px;border-left:2px solid transparent}
+.src .blk.sel{background:var(--bg-3);border-left-color:var(--accent)}
+.bottom{display:flex;flex-direction:column;min-height:0;background:var(--bg-1);border-top:1px solid var(--line)}
+.bhead{height:var(--ctl-h);flex:0 0 var(--ctl-h);display:flex;align-items:center;gap:var(--sp-3);padding:0 var(--sp-3);border-bottom:1px solid var(--line);background:var(--bg-2)}
+.bhead .rng{font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--text-1)}
+.bhead .cnt{font-size:var(--fs-xs);color:var(--text-2)}
+.bgrab{height:4px;flex:0 0 4px;cursor:row-resize;background:transparent}
+.bgrab:hover,.bgrab.drag{background:var(--line-strong)}
+.tracks{flex:1;min-height:0;overflow:auto;position:relative}
+.trow{display:flex;align-items:center;height:18px;border-bottom:1px solid var(--line)}
+.trow .tl{width:76px;flex:0 0 76px;font-size:var(--fs-xs);color:var(--text-2);padding-left:var(--sp-3)}
+.trow .lane{position:relative;flex:1;height:100%;margin-right:var(--sp-3)}
+.span{position:absolute;top:6px;height:6px;border-radius:2px;background:var(--st-done);cursor:pointer}
+.span.run{background:var(--st-run)}
+.span.blocked{background:var(--st-blocked)}
+.span.pending{background:var(--st-pending)}
+.span.failed{background:var(--st-fail)}
+.span.sel{outline:1px solid var(--text-0);outline-offset:1px}
+.axis{display:flex;height:16px;border-bottom:1px solid var(--line)}
+.axis .tl{width:76px;flex:0 0 76px}
+.axis .lane{position:relative;flex:1;margin-right:var(--sp-3)}
+.axis .tick{position:absolute;top:2px;font-size:9px;color:var(--text-2);font-family:var(--font-mono);transform:translateX(-50%)}
+.detail{border-top:1px solid var(--line);padding:var(--sp-2) var(--sp-3);display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;font-size:var(--fs-xs);background:var(--bg-2)}
+.detail .id{font-family:var(--font-mono);color:var(--text-1)}
+.detail .lk{color:var(--accent);cursor:pointer}
+.pal{position:fixed;inset:0;z-index:20;background:rgba(10,12,16,.55);display:flex;align-items:flex-start;justify-content:center;padding-top:12vh}
+.pal .box{width:520px;background:var(--bg-1);border:1px solid var(--line-strong);border-radius:var(--radius)}
+.pal input{width:100%;height:30px;background:var(--bg-2);border:0;border-bottom:1px solid var(--line);padding:0 var(--sp-3)}
+.pal .item{padding:5px var(--sp-3);font-size:var(--fs-sm);cursor:pointer}
+.pal .item.on,.pal .item:hover{background:var(--bg-3)}
+.gap{color:var(--text-2);font-size:var(--fs-xs);padding:var(--sp-3)}
+.hi{animation:hi 1.4s ease-out}
+@keyframes hi{from{background:rgba(76,141,255,.35)}to{background:transparent}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function(){
+"use strict";
+
+var esc=function(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c];});};
+var pad=function(n){return (n<10?"0":"")+n;};
+var BASE=14*3600+2*60+10;
+var fmt=function(t){var s=BASE+Math.round(t);return pad(Math.floor(s/3600)%24)+":"+pad(Math.floor(s/60)%60)+":"+pad(s%60);};
+
+var DOCS={
+"docs/session.md":[
+"# session",
+"",
+"A session is a continuous series of contexts.",
+"It pins one agent_spec and an initial read/write scope.",
+"Registered exec permissions are recorded at creation.",
+"",
+"## agent_spec",
+"",
+"agent_spec = preset x model_spec x auth_seed",
+"model_spec  = provider x model x think_effort",
+"",
+"A session never mutates its pinned agent_spec.",
+"Changing preset or auth_seed requires a new session or an explicit fork.",
+"",
+"## permission seed",
+"",
+"The seed is initialization only: defaults for instructions.",
+"Write registration for a model principal is absent by default.",
+"A registered command runs only through the pinned shim."
+],
+"docs/workflow.md":[
+"# workflow",
+"",
+"Workflow source compiles to an immutable graph IR.",
+"The version is the content hash of source plus compiled IR.",
+"",
+"## combinators",
+"",
+"series, bounded loop, fanout(all|race)",
+"",
+"## run",
+"",
+"A run records steps, attempts, artifacts, and terminal state.",
+"An experiment never executes steps; it starts runs and grades outputs."
+],
+"docs/experiment.md":[
+"# experiment",
+"",
+"A study defines assignments, repetitions, oracles, and metrics.",
+"A cell is one assignment at one repetition.",
+"",
+"## grading",
+"",
+"Grading reads recorded cells; it never re-executes a step.",
+"Comparisons are projections of recorded results."
+],
+"frontend/README.md":[
+"# Frontend",
+"",
+"Reset state: the previous prototype has been removed.",
+"This tree is pending a from-scratch rewrite.",
+"",
+"## Design method",
+"",
+"Answer What, Why, Where, How, Priority per surface.",
+"The three pages raise abstraction stepwise and stay reversible."
+],
+"crates/path/src/lib.rs":[
+"use std::path::{Component, Path};",
+"",
+"pub fn validate_relative(input: &str) -> Result<(), PathError> {",
+"    if input.is_empty() { return Err(PathError::Empty); }",
+"    for c in Path::new(input).components() {",
+"        match c {",
+"            Component::Normal(_) => {}",
+"            _ => return Err(PathError::Escape),",
+"        }",
+"    }",
+"    Ok(())",
+"}"
+],
+"crates/hlc/src/lib.rs":[
+"pub struct Hlc { pub wall: u64, pub logical: u32 }",
+"",
+"impl Hlc {",
+"    pub fn tick(&mut self, now: u64) {",
+"        if now > self.wall { self.wall = now; self.logical = 0; }",
+"        else { self.logical += 1; }",
+"    }",
+"    pub fn persist(&self) -> HlcRecord { HlcRecord::from(self) }",
+"}"
+]
+};
+
+var TREE=[
+{id:"docs",name:"docs",children:[
+  {id:"docs/session.md",name:"session.md"},
+  {id:"docs/workflow.md",name:"workflow.md"},
+  {id:"docs/experiment.md",name:"experiment.md"}
+]},
+{id:"frontend",name:"frontend",children:[
+  {id:"frontend/README.md",name:"README.md"}
+]},
+{id:"crates",name:"crates",children:[
+  {id:"crates/path",name:"path",children:[
+    {id:"crates/path/src",name:"src",children:[
+      {id:"crates/path/src/lib.rs",name:"lib.rs"}
+    ]}
+  ]},
+  {id:"crates/hlc",name:"hlc",children:[
+    {id:"crates/hlc/src",name:"src",children:[
+      {id:"crates/hlc/src/lib.rs",name:"lib.rs"}
+    ]}
+  ]}
+]}
+];
+
+var SESSIONS=[
+{id:"7f2a",title:"refactor auth middleware",status:"running",spec:"writer_v2",parent:null,turns:[
+  {id:"m1",role:"you",text:"Refactor the auth middleware to use the pinned shim."},
+  {id:"m2",role:"agent",text:"Reading the current middleware and the shim contract."},
+  {id:"t1",role:"tool",name:"grep",target:"-r \"auth\" src/",dur:"1.2s",status:"completed"},
+  {id:"t2",role:"tool",name:"read",target:"src/auth/index.ts",dur:"0.3s",status:"completed"},
+  {id:"m3",role:"agent",text:"Two call sites need the registered command path. A decision is required."}
+],cards:["q1"]},
+{id:"9c31",title:"port hlc persistence",status:"blocked",spec:"critic_v1",parent:"7f2a",turns:[
+  {id:"m4",role:"you",text:"Port HLC persistence and keep replay deterministic."},
+  {id:"m5",role:"agent",text:"The write path needs registration; requesting permission."},
+  {id:"t3",role:"tool",name:"tee",target:"crates/hlc/src/lib.rs",dur:"pending",status:"pending"}
+],cards:["p1","i1"]},
+{id:"4b10",title:"write gates report",status:"completed",spec:"writer_v2",parent:null,turns:[
+  {id:"m6",role:"you",text:"Write the gates report for the integration run."},
+  {id:"t4",role:"tool",name:"tee",target:"frontend/README.md",dur:"0.5s",status:"completed"},
+  {id:"m7",role:"agent",text:"Report written; the run is terminal."}
+],cards:["d1"]}
+];
+
+var CARDS={
+q1:{id:"q1",session:"7f2a",kind:"question",state:"pending",prompt:"Apply the patch to src/auth/index.ts?",options:["Apply","Apply and re-run gates","Skip"]},
+p1:{id:"p1",session:"9c31",kind:"permission",state:"pending",op:"tee crates/hlc/src/lib.rs",scope:"workspace:/crates/hlc",diff:[["add","+ pub fn persist(&self) -> HlcRecord"],["del","- pub fn persist(&self) -> Hlc"]]},
+i1:{id:"i1",session:"9c31",kind:"input",state:"pending",prompt:"Which branch should the commit target?"},
+d1:{id:"d1",session:"4b10",kind:"decision",state:"pending",prompt:"Accept the generated gates report revision?"}
+};
+
+var WORKFLOWS=[
+{id:"ingest",name:"ingest",version:"v3",runs:12,
+ nodes:[
+  {id:"trigger",label:"trigger",x:40,y:70,status:"completed"},
+  {id:"agent",label:"agent",x:230,y:70,status:"running"},
+  {id:"commit",label:"commit",x:420,y:20,status:"pending"},
+  {id:"grade",label:"grade",x:420,y:120,status:"blocked"}
+ ],
+ edges:[["trigger","agent"],["agent","commit"],["agent","grade"]],
+ spec:{preset:"review",provider:"ollama",model:"qwen3.5:4b",effort:"medium",authSeed:"read-only",
+  instructions:"Read the workspace, draft the change, never write outside the registered scope.",
+  interfaces:["filesystem","workspace","context"],budget:"120k tokens",timeout:"90s",retry:"2"},
+ executions:[{id:"run-91",status:"running",started:"14:02:30",budgetUsed:46,budgetLimit:120,iterations:3,
+  attempts:[{n:1,status:"completed",dur:"0.8s"},{n:2,status:"failed",dur:"1.1s"},{n:3,status:"running",dur:"-"}],
+  artifacts:["draft.md","trace-91"],history:["trigger completed","agent started","grade blocked"]}],
+ experiments:[{id:"study-2",k:3,assignments:["writer_v2","critic_v1"],oracles:["exact-set","ordering"],metrics:["pass-rate","tokens"],
+  cells:[{id:"c1",assign:"writer_v2",rep:1,status:"graded",pass:"1.00",tokens:"41k"},
+         {id:"c2",assign:"critic_v1",rep:1,status:"graded",pass:"0.67",tokens:"52k"},
+         {id:"c3",assign:"writer_v2",rep:2,status:"pending",pass:"-",tokens:"-"}]}]},
+{id:"review",name:"review",version:"v1",runs:4,
+ nodes:[
+  {id:"trigger",label:"trigger",x:40,y:70,status:"completed"},
+  {id:"critic",label:"critic",x:230,y:70,status:"completed"},
+  {id:"report",label:"report",x:420,y:70,status:"completed"}
+ ],
+ edges:[["trigger","critic"],["critic","report"]],
+ spec:{preset:"review",provider:"ollama",model:"qwen3.5:4b",effort:"low",authSeed:"read-only",
+  instructions:"Grade the recorded run and emit a comparison.",interfaces:["filesystem","context"],budget:"60k tokens",timeout:"60s",retry:"1"},
+ executions:[{id:"run-88",status:"completed",started:"13:58:02",budgetUsed:38,budgetLimit:60,iterations:1,
+  attempts:[{n:1,status:"completed",dur:"0.6s"}],artifacts:["report.md"],history:["trigger completed","critic completed","report completed"]}],
+ experiments:[{id:"study-1",k:1,assignments:["critic_v1"],oracles:["exact-set"],metrics:["pass-rate"],
+  cells:[{id:"c1",assign:"critic_v1",rep:1,status:"graded",pass:"0.90",tokens:"22k"}]}]}
+];
+
+var SOURCE={
+ingest:[
+"workflow ingest v3 {",
+"  agent_spec writer_v2 {",
+"    preset    = \"review\"",
+"    model     = { provider = \"ollama\", model = \"qwen3.5:4b\", think_effort = \"medium\" }",
+"    auth_seed = \"read-only\"",
+"  }",
+"  step trigger = trigger { in = workspace.event }",
+"  step agent   = agent(writer_v2) { in = trigger.out, out = draft }",
+"  step commit  = tee { in = draft, path = \"docs/out.md\" }",
+"  step grade   = oracle { in = commit.out }",
+"  series(trigger, agent, fanout(all, commit, grade))",
+"}"
+],
+review:[
+"workflow review v1 {",
+"  agent_spec critic_v1 {",
+"    preset    = \"review\"",
+"    model     = { provider = \"ollama\", model = \"qwen3.5:4b\", think_effort = \"low\" }",
+"    auth_seed = \"read-only\"",
+"  }",
+"  step trigger = trigger { in = run.recorded }",
+"  step critic  = agent(critic_v1) { in = trigger.out, out = verdict }",
+"  step report  = tee { in = verdict, path = \"reports/review.md\" }",
+"  series(trigger, critic, report)",
+"}"
+]
+};
+
+var EVENTS=[
+{id:"e1",track:"session",t0:0,dur:180,label:"session 7f2a",status:"run",parent:null,target:{ws:"brief",session:"7f2a",turn:"m1"}},
+{id:"e2",track:"agent",t0:6,dur:60,label:"turn 7f2a",status:"done",parent:"e1",target:{ws:"brief",session:"7f2a",turn:"m2"}},
+{id:"e3",track:"tool",t0:10,dur:12,label:"grep -r auth",status:"done",parent:"e2",target:{ws:"edit",path:"docs/session.md",line:12}},
+{id:"e4",track:"tool",t0:30,dur:6,label:"read index.ts",status:"done",parent:"e2",target:{ws:"edit",path:"crates/hlc/src/lib.rs",line:9}},
+{id:"e5",track:"session",t0:40,dur:200,label:"session 9c31",status:"blocked",parent:null,target:{ws:"brief",session:"9c31",turn:"m4"}},
+{id:"e6",track:"agent",t0:45,dur:120,label:"turn 9c31",status:"blocked",parent:"e5",target:{ws:"brief",session:"9c31",turn:"m5"}},
+{id:"e7",track:"tool",t0:60,dur:4,label:"tee (permission)",status:"pending",parent:"e6",target:{ws:"brief",session:"9c31",turn:"t3"}},
+{id:"e8",track:"workflow",t0:20,dur:260,label:"ingest run-91",status:"run",parent:null,target:{ws:"assay",workflow:"ingest",exec:"run-91"}},
+{id:"e9",track:"workflow",t0:25,dur:20,label:"node trigger",status:"done",parent:"e8",target:{ws:"assay",workflow:"ingest",node:"trigger"}},
+{id:"e10",track:"workflow",t0:70,dur:90,label:"node agent",status:"run",parent:"e8",target:{ws:"assay",workflow:"ingest",node:"agent"}},
+{id:"e11",track:"workflow",t0:160,dur:40,label:"node grade",status:"blocked",parent:"e8",target:{ws:"assay",workflow:"ingest",node:"grade"}},
+{id:"e12",track:"tool",t0:200,dur:8,label:"commit draft",status:"failed",parent:"e10",target:{ws:"assay",workflow:"ingest",exec:"run-91"}},
+{id:"e13",track:"session",t0:120,dur:90,label:"session 4b10",status:"done",parent:null,target:{ws:"brief",session:"4b10",turn:"m6"}},
+{id:"e14",track:"agent",t0:125,dur:80,label:"turn 4b10",status:"done",parent:"e13",target:{ws:"brief",session:"4b10",turn:"m7"}},
+{id:"e15",track:"tool",t0:200,dur:5,label:"tee README",status:"done",parent:"e14",target:{ws:"edit",path:"frontend/README.md",line:4}}
+];
+
+var TRACKS=[["session","Session"],["agent","Agent"],["workflow","Workflow"],["tool","Tool"]];
+var STATUS_COLOR={completed:"#3fb950",running:"#a371f7",blocked:"#d29922",pending:"#58a6ff",failed:"#f85149"};
+
+var S={
+ workspace:"edit",
+ bottom:{height:180,mode:"default",t0:0,t1:300,sel:null,replay:null},
+ panels:{
+  edit:[
+   {id:"nav",role:"Navigation",title:"Explorer",mode:"dock",side:"left",width:240},
+   {id:"primary",role:"Primary",title:"Document",mode:"dock",side:"left",width:0},
+   {id:"context",role:"Context",title:"Review",mode:"dock",side:"right",width:280},
+   {id:"aux",role:"Auxiliary",title:"Search & References",mode:"collapse",side:"right",width:260}
+  ],
+  brief:[
+   {id:"nav",role:"Navigation",title:"Sessions",mode:"dock",side:"left",width:260},
+   {id:"primary",role:"Primary",title:"Conversation",mode:"dock",side:"left",width:0},
+   {id:"context",role:"Context",title:"Actions",mode:"dock",side:"right",width:300},
+   {id:"aux",role:"Auxiliary",title:"Session Graph",mode:"collapse",side:"right",width:280}
+  ],
+  assay:[
+   {id:"nav",role:"Navigation",title:"Workflows",mode:"dock",side:"left",width:260},
+   {id:"primary",role:"Primary",title:"Workflow",mode:"dock",side:"left",width:0},
+   {id:"context",role:"Context",title:"Inspector",mode:"dock",side:"right",width:320},
+   {id:"aux",role:"Auxiliary",title:"Executions & Experiments",mode:"collapse",side:"right",width:300}
+  ]
+ },
+ primaryTab:{edit:"primary",brief:"primary",assay:"primary"},
+ edit:{open:{"docs":true,"frontend":true,"crates":true,"crates/path":false,"crates/path/src":true,"crates/hlc":false,"crates/hlc/src":true},
+  tabs:["docs/session.md","docs/workflow.md"],active:"docs/session.md",line:1,
+  comments:[{id:"c1",path:"docs/session.md",line:12,author:"reviewer",text:"Fork is the only path that changes auth_seed; confirm the UI exposes it.",state:"open"},
+            {id:"c2",path:"docs/session.md",line:19,author:"owner",text:"Write registration stays absent by default.",state:"resolved"}],
+  query:"",draft:""},
+ brief:{session:"7f2a",drafts:{},deny:{}},
+ assay:{workflow:"ingest",mode:"graph",node:"agent",obj:{kind:"definition"},vp:{x:0,y:0,zoom:1}},
+ scroll:{},
+ pal:{open:false,q:""},
+ menu:null,
+ hi:null
+};
+
+function panels(ws){return S.panels[ws];}
+function panel(ws,id){var p=panels(ws);for(var i=0;i<p.length;i++){if(p[i].id===id)return p[i];}return null;}
+function docLines(path){return DOCS[path]||["(missing)"];}
+function session(id){for(var i=0;i<SESSIONS.length;i++){if(SESSIONS[i].id===id)return SESSIONS[i];}return null;}
+function workflow(id){for(var i=0;i<WORKFLOWS.length;i++){if(WORKFLOWS[i].id===id)return WORKFLOWS[i];}return null;}
+function eventById(id){for(var i=0;i<EVENTS.length;i++){if(EVENTS[i].id===id)return EVENTS[i];}return null;}
+function childrenOf(id){return EVENTS.filter(function(e){return e.parent===id;});}
+function markerCls(st){return {running:"run",blocked:"blocked",pending:"pending",completed:"done",failed:"fail",authorized:"auth",idle:"idle",run:"run",done:"done"}[st]||"idle";}
+function pendingCards(sid){var c=CARDS;return Object.keys(c).filter(function(k){return c[k].session===sid&&c[k].state==="pending";});}
+function statusOf(sess){
+ var p=pendingCards(sess.id);
+ if(sess.status==="completed")return "completed";
+ if(p.length)return "blocked";
+ return "running";
+}
+
+function renderCeiling(){
+ var ws=S.workspace;
+ var h='<div class="ceiling">';
+ h+='<div class="brand"><span class="dot"></span><span>ReAssay</span></div>';
+ h+='<div class="crumb">project <b>reassay</b> · root <b>/workspace/reassay</b></div>';
+ h+='<div class="ws-switch">';
+ ["edit","brief","assay"].forEach(function(w){
+  h+='<button data-act="ws" data-ws="'+w+'" class="'+(w===ws?"on":"")+'">'+w.charAt(0).toUpperCase()+w.slice(1)+'</button>';
+ });
+ h+='</div><div class="spacer"></div>';
+ h+='<button class="btn sm" data-act="pal">Command</button>';
+ h+='<div class="status"><span class="marker pending"></span><span>sample data · no backend wired</span></div>';
+ h+='</div>';
+ return h;
+}
+
+function panelHead(ws,p){
+ var h='<div class="phead"><span class="title">'+esc(p.title)+'</span><span class="role">'+esc(p.role)+'</span><span class="grow"></span>';
+ if(p.id==="primary"){
+  h+='<span class="mode">primary slot</span>';
+ }else{
+  h+='<span class="mode">'+esc(p.mode)+'</span>';
+  h+='<button class="btn sm" data-act="pmenu" data-ws="'+ws+'" data-id="'+p.id+'" title="Spatial behaviour">&#8943;</button>';
+ }
+ h+='</div>';
+ if(p.id!=="primary"&&S.menu&&S.menu.ws===ws&&S.menu.id===p.id){
+  h+='<div class="pmenu">';
+  ["dock","overlay","promote","collapse"].forEach(function(m){
+   h+='<button class="item'+(p.mode===m?" on":"")+'" data-act="mode" data-ws="'+ws+'" data-id="'+p.id+'" data-mode="'+m+'">'+m.charAt(0).toUpperCase()+m.slice(1)+'</button>';
+  });
+  if(p.mode==="dock")h+='<button class="item" data-act="side" data-ws="'+ws+'" data-id="'+p.id+'">Move to '+(p.side==="left"?"right":"left")+'</button>';
+  h+='</div>';
+ }
+ return h;
+}
+
+function renderEditNav(){
+ var h='<div class="pbody tree" data-scroll="edit.nav">';
+ var walk=function(nodes,depth){
+  nodes.forEach(function(n){
+   if(n.children){
+    var open=!!S.edit.open[n.id];
+    h+='<div class="row" data-act="dir" data-id="'+n.id+'"><span class="indent" style="width:'+(depth*12)+'px"></span><span class="tw">'+(open?"▾":"▸")+'</span><span>'+esc(n.name)+'</span></div>';
+    if(open)walk(n.children,depth+1);
+   }else{
+    var refs=EVENTS.filter(function(e){return e.target.ws==="edit"&&e.target.path===n.id;}).length;
+    h+='<div class="row'+(S.edit.active===n.id?" on":"")+'" data-act="file" data-id="'+n.id+'"><span class="indent" style="width:'+(depth*12)+'px"></span><span class="tw"></span><span>'+esc(n.name)+'</span>'+(refs?'<span class="meta">'+refs+' ev</span>':'')+'</div>';
+   }
+  });
+ };
+ walk(TREE,0);
+ h+='</div>';
+ return h;
+}
+
+function renderEditPrimary(){
+ var path=S.edit.active,lines=docLines(path);
+ var h='<div class="tabs">';
+ S.edit.tabs.forEach(function(t){
+  var dirty=S.edit.dirty&&S.edit.dirty[t];
+  h+='<div class="tab'+(t===path?" on":"")+'" data-act="tab" data-id="'+esc(t)+'"><span>'+esc(t)+'</span>'+(dirty?'<span class="dirty"></span>':'')+'<span class="x" data-act="closetab" data-id="'+esc(t)+'">×</span></div>';
+ });
+ if(S.edit.dirty&&S.edit.dirty[path])h+='<button class="btn sm cta" data-act="docsave" title="Save the local buffer (prototype: no backend)">Save</button>';
+ h+='</div>';
+ h+='<div class="pbody doc" data-scroll="edit.doc">';
+ lines.forEach(function(tx,i){
+  var n=i+1;
+  var cm=S.edit.comments.filter(function(c){return c.path===path&&c.line===n;});
+  var refs=EVENTS.filter(function(e){return e.target.ws==="edit"&&e.target.path===path&&e.target.line===n;});
+  var ed=S.edit.editing&&S.edit.editing.path===path&&S.edit.editing.line===n;
+  h+='<div class="ln'+(S.edit.line===n?" on":"")+'" data-act="line" data-line="'+n+'" data-focus="edit:'+esc(path)+':'+n+'"><span class="no">'+n+'</span>'+(ed?'<input class="lnedit" data-draft="edit.line" value="'+esc(S.edit.editing.val)+'">':'<span class="tx">'+esc(tx)+'</span>');
+  if(cm.length)h+='<span class="cm">▤ '+cm.length+'</span>';
+  if(refs.length)h+='<span class="ref">◂ '+esc(refs[0].label)+'</span>';
+  h+='</div>';
+ });
+ h+='</div>';
+ return h;
+}
+
+function renderEditContext(){
+ var path=S.edit.active;
+ var h='<div class="pbody" data-scroll="edit.ctx">';
+ h+='<div class="sec"><h4>Review</h4><dl class="kv"><dt>document</dt><dd>'+esc(path)+'</dd><dt>open comments</dt><dd>'+S.edit.comments.filter(function(c){return c.path===path&&c.state==="open";}).length+'</dd><dt>selection</dt><dd>line '+S.edit.line+'</dd></dl></div>';
+ h+='<div class="sec"><h4>Comments</h4>';
+ var list=S.edit.comments.filter(function(c){return c.path===path;});
+ if(!list.length)h+='<div class="gap">No comments on this document.</div>';
+ list.forEach(function(c){
+  h+='<div class="card'+(c.state==="resolved"?" resolved":"")+'" style="margin-bottom:8px"><h5>line '+c.line+' · '+esc(c.author)+'</h5><div>'+esc(c.text)+'</div><div class="acts">';
+  h+='<button class="btn sm" data-act="cmtjump" data-id="'+c.id+'">Jump</button>';
+  h+='<button class="btn sm" data-act="cmttoggle" data-id="'+c.id+'">'+(c.state==="open"?"Resolve":"Reopen")+'</button>';
+  h+='</div></div>';
+ });
+ h+='</div>';
+ h+='<div class="sec"><h4>New comment on line '+S.edit.line+'</h4>';
+ h+='<div class="card"><textarea data-draft="edit.comment" rows="3" style="background:var(--bg-1);border:1px solid var(--line);border-radius:3px;padding:4px 6px;width:100%">'+esc(S.edit.draft)+'</textarea><div class="acts"><button class="btn sm cta" data-act="cmtadd">Add comment</button></div></div></div>';
+ h+='<div class="sec"><h4>Trace references</h4>';
+ var refs=EVENTS.filter(function(e){return e.target.ws==="edit"&&e.target.path===path;});
+ if(!refs.length)h+='<div class="gap">No recorded events reference this document.</div>';
+ refs.forEach(function(e){
+  h+='<div class="row" data-act="evsel" data-id="'+e.id+'"><span class="marker '+markerCls(e.status)+'"></span><span>'+esc(e.label)+'</span><span class="meta">'+fmt(e.t0)+' · L'+e.target.line+'</span></div>';
+ });
+ h+='</div></div>';
+ return h;
+}
+
+function renderEditAux(){
+ var q=(S.edit.query||"").toLowerCase();
+ var h='<div class="pbody" data-scroll="edit.aux">';
+ h+='<div class="sec"><h4>Search</h4><div class="card"><input type="text" data-draft="edit.query" value="'+esc(S.edit.query)+'" placeholder="path or text"></div></div>';
+ h+='<div class="sec"><h4>Results</h4>';
+ var hits=[];
+ Object.keys(DOCS).forEach(function(p){
+  DOCS[p].forEach(function(tx,i){
+   if(q&&(p.toLowerCase().indexOf(q)>=0||tx.toLowerCase().indexOf(q)>=0))hits.push({p:p,n:i+1,tx:tx});
+  });
+ });
+ if(!q)h+='<div class="gap">Type to search documents in this workspace.</div>';
+ else if(!hits.length)h+='<div class="gap">No match.</div>';
+ hits.slice(0,40).forEach(function(x){
+  h+='<div class="row" data-act="jumpfile" data-path="'+esc(x.p)+'" data-line="'+x.n+'"><span>'+esc(x.p)+'</span><span class="meta">L'+x.n+'</span></div>';
+ });
+ h+='</div></div>';
+ return h;
+}
+
+function renderBriefNav(){
+ var h='<div class="pbody" data-scroll="brief.nav">';
+ SESSIONS.forEach(function(s){
+  var st=statusOf(s);
+  var pend=pendingCards(s.id).length;
+  h+='<div class="row'+(S.brief.session===s.id?" on":"")+'" data-act="session" data-id="'+s.id+'"><span class="marker '+markerCls(st)+'"></span><span>'+esc(s.title)+'</span>';
+  if(pend)h+='<span class="meta">'+pend+' pending</span>';
+  h+='</div>';
+  h+='<div class="row" style="height:18px;cursor:default"><span class="indent" style="width:14px"></span><span class="sub">'+s.id+' · '+esc(s.spec)+(s.parent?" · fork of "+s.parent:"")+'</span></div>';
+ });
+ h+='<div class="sec"><h4>Relationships</h4>';
+ SESSIONS.forEach(function(s){
+  if(s.parent)h+='<div class="row" data-act="session" data-id="'+s.parent+'"><span class="sub">'+s.id+' → '+s.parent+'</span></div>';
+ });
+ h+='<div class="gap">Parent, child, and fork links come from recorded session events.</div></div>';
+ h+='</div>';
+ return h;
+}
+
+function renderBriefPrimary(){
+ var s=session(S.brief.session);
+ var h='<div class="chat"><div class="stream" data-scroll="brief.stream">';
+ s.turns.forEach(function(t){
+  if(t.role==="tool"){
+   h+='<div class="tool" data-focus="brief:'+s.id+':'+t.id+'" data-act="toolsel" data-id="'+t.id+'"><span class="marker '+markerCls(t.status)+'"></span><span class="nm">'+esc(t.name)+'</span><span class="tg">'+esc(t.target)+'</span><span class="du">'+esc(t.dur)+'</span></div>';
+  }else{
+   h+='<div class="msg '+t.role+'" data-focus="brief:'+s.id+':'+t.id+'"><div class="who">'+(t.role==="you"?"you":"agent")+'</div><div class="tx">'+esc(t.text)+'</div></div>';
+  }
+ });
+ h+='<div class="note">Sample data. No backend is wired in this prototype; sending appends locally only.</div>';
+ h+='</div>';
+ h+='<div class="composer"><textarea data-draft="brief.input" rows="1" placeholder="Instruction for '+s.id+'">'+esc(S.brief.drafts[s.id]||"")+'</textarea><button class="btn cta" data-act="send">Send</button></div></div>';
+ return h;
+}
+
+function renderCard(c){
+ var h='<div class="card'+(c.state==="pending"?"":" resolved")+'" data-focus="card:'+c.id+'" style="margin-bottom:8px">';
+ h+='<h5>'+esc(c.kind)+' · '+esc(c.session)+'</h5>';
+ if(c.kind==="permission"){
+  h+='<div class="op">'+esc(c.op)+'\nscope: '+esc(c.scope)+'</div>';
+  if(c.diff&&c.diff.length){
+   h+='<div class="diff">';
+   c.diff.forEach(function(d){h+='<div class="'+(d[0]==="add"?"add":"del")+'">'+esc(d[1])+'</div>';});
+   h+='</div>';
+  }
+ }else{
+  h+='<div>'+esc(c.prompt)+'</div>';
+ }
+ if(c.state==="pending"){
+  h+='<div class="acts">';
+  if(c.kind==="permission"){
+   h+='<button class="btn sm cta" data-act="card" data-id="'+c.id+'" data-res="allow-once">Allow once</button>';
+   h+='<button class="btn sm" data-act="card" data-id="'+c.id+'" data-res="allow-session">Allow for session</button>';
+   h+='<button class="btn sm danger" data-act="card" data-id="'+c.id+'" data-res="deny">Deny</button>';
+   h+='</div><input type="text" data-draft="deny.'+c.id+'" value="'+esc(S.brief.deny[c.id]||"")+'" placeholder="reason (required to deny)">';
+  }else if(c.kind==="input"){
+   h+='<input type="text" data-draft="input.'+c.id+'" value="'+esc(S.brief.drafts["input."+c.id]||"")+'" placeholder="value">';
+   h+='<button class="btn sm cta" data-act="card" data-id="'+c.id+'" data-res="answer">Submit</button></div>';
+  }else if(c.kind==="question"){
+   h+='</div><div class="opts">';
+   c.options.forEach(function(o){
+    h+='<label><input type="radio" name="q-'+c.id+'" value="'+esc(o)+'">'+esc(o)+'</label>';
+   });
+   h+='</div><div class="acts"><button class="btn sm cta" data-act="card" data-id="'+c.id+'" data-res="confirm">Confirm</button></div>';
+  }else{
+   h+='<button class="btn sm cta" data-act="card" data-id="'+c.id+'" data-res="accept">Accept</button>';
+   h+='<button class="btn sm" data-act="card" data-id="'+c.id+'" data-res="reject">Reject</button></div>';
+  }
+  h+='<div class="acts"><button class="btn sm" data-act="cardexpand" data-id="'+c.id+'">Expand into primary</button></div>';
+ }else{
+  h+='<div class="note">resolved · '+esc(c.state)+(c.note?" · "+esc(c.note):"")+'</div>';
+ }
+ h+='</div>';
+ return h;
+}
+
+function renderBriefContext(){
+ var sid=S.brief.session;
+ var mine=Object.keys(CARDS).filter(function(k){return CARDS[k].session===sid;});
+ var pend=mine.filter(function(k){return CARDS[k].state==="pending";});
+ var res=mine.filter(function(k){return CARDS[k].state!=="pending";});
+ var h='<div class="pbody" data-scroll="brief.ctx">';
+ h+='<div class="sec"><h4>Pending decisions · '+pend.length+'</h4>';
+ if(!pend.length)h+='<div class="gap">No decision is pending for this session.</div>';
+ pend.forEach(function(k){h+=renderCard(CARDS[k]);});
+ h+='</div><div class="sec"><h4>Resolved</h4>';
+ if(!res.length)h+='<div class="gap">Nothing resolved yet.</div>';
+ res.forEach(function(k){h+=renderCard(CARDS[k]);});
+ h+='</div></div>';
+ return h;
+}
+
+function renderBriefAux(){
+ var h='<div class="pbody" data-scroll="brief.aux">';
+ h+='<div class="sec"><h4>Session graph</h4>';
+ h+='<svg viewBox="0 0 300 200" style="width:100%;height:200px;background:var(--bg-0);border:1px solid var(--line)">';
+ SESSIONS.forEach(function(s,i){
+  var y=30+i*55;
+  h+='<g class="node'+(S.brief.session===s.id?" sel":"")+'" data-act="session" data-id="'+s.id+'" style="cursor:pointer"><rect x="80" y="'+y+'" width="140" height="34" rx="3"></rect><text x="92" y="'+(y+16)+'">'+esc(s.id)+' · '+esc(statusOf(s))+'</text><text class="st" x="92" y="'+(y+29)+'">'+esc(s.title)+'</text></g>';
+  if(s.parent){
+   var pi=SESSIONS.indexOf(session(s.parent));
+   var py=30+pi*55;
+   h+='<path class="edge" d="M150 '+(py+34)+' L150 '+(y)+'"></path>';
+  }
+ });
+ h+='</svg><div class="gap">Fork and parent links are projections of recorded session events.</div></div>';
+ h+='<div class="sec"><h4>Cross-session trace</h4>';
+ EVENTS.filter(function(e){return e.track==="session";}).forEach(function(e){
+  h+='<div class="row" data-act="evsel" data-id="'+e.id+'"><span class="marker '+markerCls(e.status)+'"></span><span>'+esc(e.label)+'</span><span class="meta">'+fmt(e.t0)+'</span></div>';
+ });
+ h+='</div></div>';
+ return h;
+}
+
+function renderAssayNav(){
+ var h='<div class="pbody" data-scroll="assay.nav">';
+ WORKFLOWS.forEach(function(w){
+  h+='<div class="row'+(S.assay.workflow===w.id?" on":"")+'" data-act="wf" data-id="'+w.id+'"><span class="marker '+markerCls(w.executions[0].status)+'"></span><span>'+esc(w.name)+'</span><span class="meta">'+esc(w.version)+' · '+w.runs+' runs</span></div>';
+ });
+ var w=workflow(S.assay.workflow);
+ h+='<div class="sec"><h4>Agent spec</h4><dl class="kv"><dt>preset</dt><dd>'+esc(w.spec.preset)+'</dd><dt>provider</dt><dd>'+esc(w.spec.provider)+'</dd><dt>model</dt><dd>'+esc(w.spec.model)+'</dd><dt>think_effort</dt><dd>'+esc(w.spec.effort)+'</dd><dt>auth_seed</dt><dd>'+esc(w.spec.authSeed)+'</dd></dl>';
+ h+='<div class="acts" style="margin-top:6px"><button class="btn sm" data-act="obj" data-kind="definition">Open in inspector</button></div></div>';
+ h+='<div class="sec"><h4>Interfaces</h4>';
+ w.spec.interfaces.forEach(function(i){h+='<div class="row" style="cursor:default"><span>'+esc(i)+'</span></div>';});
+ h+='</div></div>';
+ return h;
+}
+
+function renderGraph(w){
+ var vp=S.assay.vp;
+ var h='<div class="canvas"><svg viewBox="0 0 600 260" data-act="canvas">';
+ h+='<g transform="translate('+vp.x+','+vp.y+') scale('+vp.zoom+')">';
+ w.edges.forEach(function(e){
+  var a=null,b=null;
+  w.nodes.forEach(function(n){if(n.id===e[0])a=n;if(n.id===e[1])b=n;});
+  var hot=(S.assay.node===a.id||S.assay.node===b.id);
+  h+='<path class="edge'+(hot?" hot":"")+'" d="M'+(a.x+120)+' '+(a.y+22)+' C '+(a.x+160)+' '+(a.y+22)+', '+(b.x-40)+' '+(b.y+22)+', '+b.x+' '+(b.y+22)+'"></path>';
+ });
+ w.nodes.forEach(function(n){
+  h+='<g class="node'+(S.assay.node===n.id?" sel":"")+'" data-act="node" data-id="'+n.id+'" data-focus="assay:'+w.id+':'+n.id+'"><rect x="'+n.x+'" y="'+n.y+'" width="120" height="44" rx="3"></rect><rect x="'+n.x+'" y="'+n.y+'" width="3" height="44" fill="'+(STATUS_COLOR[n.status]||"#454c5a")+'"></rect><text x="'+(n.x+10)+'" y="'+(n.y+18)+'">'+esc(n.label)+'</text><text class="st" x="'+(n.x+10)+'" y="'+(n.y+33)+'">'+esc(n.status)+'</text></g>';
+ });
+ h+='</g></svg>';
+ h+='<div class="zoombar"><button class="btn sm" data-act="zoom" data-d="-0.15">−</button><button class="btn sm" data-act="zoom" data-d="0.15">+</button><button class="btn sm" data-act="zoomfit">Fit</button></div>';
+ h+='</div>';
+ return h;
+}
+
+function renderSource(w){
+ var lines=SOURCE[w.id]||[];
+ var h='<div class="pbody src" data-scroll="assay.src">';
+ lines.forEach(function(l){
+  var m=l.match(/^\s*step\s+(\w+)/);
+  var id=m?m[1]:null;
+  h+='<span class="blk'+(id&&id===S.assay.node?" sel":"")+'"'+(id?' data-focus="src:'+id+'"':'')+'>'+esc(l)+'</span>';
+ });
+ h+='</div>';
+ return h;
+}
+
+function renderAssayPrimary(){
+ var w=workflow(S.assay.workflow);
+ var h='<div class="tabs">';
+ h+='<div class="tab'+(S.assay.mode==="graph"?" on":"")+'" data-act="mode2" data-mode="graph"><span>Graph</span></div>';
+ h+='<div class="tab'+(S.assay.mode==="source"?" on":"")+'" data-act="mode2" data-mode="source"><span>Source</span></div>';
+ h+='<div class="grow" style="flex:1"></div>';
+ h+='<div class="tab" style="cursor:default"><span class="sub">'+esc(w.name)+' '+esc(w.version)+'</span></div>';
+ h+='</div>';
+ h+=(S.assay.mode==="graph"?renderGraph(w):renderSource(w));
+ return h;
+}
+
+function renderAssayContext(){
+ var w=workflow(S.assay.workflow),o=S.assay.obj;
+ var h='<div class="pbody" data-scroll="assay.ctx">';
+ if(o.kind==="definition"){
+  h+='<div class="sec"><h4>Workflow definition</h4><dl class="kv"><dt>workflow</dt><dd>'+esc(w.name)+' '+esc(w.version)+'</dd><dt>preset</dt><dd>'+esc(w.spec.preset)+'</dd><dt>provider</dt><dd>'+esc(w.spec.provider)+'</dd><dt>model</dt><dd>'+esc(w.spec.model)+'</dd><dt>think_effort</dt><dd>'+esc(w.spec.effort)+'</dd><dt>auth_seed</dt><dd>'+esc(w.spec.authSeed)+'</dd><dt>budget</dt><dd>'+esc(w.spec.budget)+'</dd><dt>timeout</dt><dd>'+esc(w.spec.timeout)+'</dd><dt>retry</dt><dd>'+esc(w.spec.retry)+'</dd></dl></div>';
+  h+='<div class="sec"><h4>System instructions</h4><div class="card"><div>'+esc(w.spec.instructions)+'</div></div></div>';
+  h+='<div class="sec"><h4>Interfaces</h4>';
+  w.spec.interfaces.forEach(function(i){h+='<div class="row" style="cursor:default"><span>'+esc(i)+'</span></div>';});
+  h+='</div>';
+ }else if(o.kind==="node"){
+  var n=null;w.nodes.forEach(function(x){if(x.id===o.id)n=x;});
+  h+='<div class="sec"><h4>Node</h4><dl class="kv"><dt>node</dt><dd>'+esc(n.label)+'</dd><dt>status</dt><dd>'+esc(n.status)+'</dd><dt>workflow</dt><dd>'+esc(w.name)+' '+esc(w.version)+'</dd></dl></div>';
+  h+='<div class="sec"><h4>Execution state</h4><div class="row" data-act="obj" data-kind="execution" data-id="'+w.executions[0].id+'"><span class="marker '+markerCls(n.status)+'"></span><span>open execution '+esc(w.executions[0].id)+'</span></div></div>';
+  h+='<div class="sec"><h4>Recorded events</h4>';
+  EVENTS.filter(function(e){return e.target.ws==="assay"&&e.target.node===n.id;}).forEach(function(e){
+   h+='<div class="row" data-act="evsel" data-id="'+e.id+'"><span class="marker '+markerCls(e.status)+'"></span><span>'+esc(e.label)+'</span><span class="meta">'+fmt(e.t0)+'</span></div>';
+  });
+  h+='<div class="gap">A node shows recorded state only; it never re-executes.</div></div>';
+ }else if(o.kind==="execution"){
+  var x=w.executions[0];
+  h+='<div class="sec"><h4>Execution</h4><dl class="kv"><dt>run</dt><dd>'+esc(x.id)+'</dd><dt>status</dt><dd>'+esc(x.status)+'</dd><dt>started</dt><dd>'+esc(x.started)+'</dd><dt>iterations</dt><dd>'+x.iterations+'</dd><dt>budget</dt><dd>'+x.budgetUsed+'k / '+x.budgetLimit+'k tokens</dd></dl></div>';
+  h+='<div class="sec"><h4>Attempts</h4><table><thead><tr><th><span>#</span></th><th><span>status</span></th><th class="num"><span>duration</span></th></tr></thead><tbody>';
+  x.attempts.forEach(function(a){h+='<tr><td><span>'+a.n+'</span></td><td><span class="marker '+markerCls(a.status)+'"></span><span>'+esc(a.status)+'</span></td><td class="num"><span>'+esc(a.dur)+'</span></td></tr>';});
+  h+='</tbody></table></div>';
+  h+='<div class="sec"><h4>Artifacts</h4>';
+  x.artifacts.forEach(function(a){h+='<div class="row" style="cursor:default"><span>'+esc(a)+'</span></div>';});
+  h+='</div><div class="sec"><h4>History</h4>';
+  x.history.forEach(function(e){h+='<div class="row" style="cursor:default"><span class="sub">'+esc(e)+'</span></div>';});
+  h+='</div>';
+ }else if(o.kind==="experiment"){
+  var st=w.experiments[0];
+  h+='<div class="sec"><h4>Experiment configuration</h4><dl class="kv"><dt>study</dt><dd>'+esc(st.id)+'</dd><dt>k</dt><dd>'+st.k+'</dd><dt>assignments</dt><dd>'+esc(st.assignments.join(", "))+'</dd><dt>oracles</dt><dd>'+esc(st.oracles.join(", "))+'</dd><dt>metrics</dt><dd>'+esc(st.metrics.join(", "))+'</dd></dl>';
+  h+='<div class="gap">Configuration is edited in the study file and committed; it is not mutated in place.</div></div>';
+ }else{
+  var s2=w.experiments[0];
+  h+='<div class="sec"><h4>Experiment results · '+esc(s2.id)+'</h4><table><thead><tr><th><span>cell</span></th><th><span>assignment</span></th><th class="num"><span>rep</span></th><th><span>status</span></th><th class="num"><span>pass</span></th><th class="num"><span>tokens</span></th></tr></thead><tbody>';
+  s2.cells.forEach(function(c){
+   h+='<tr><td><span>'+esc(c.id)+'</span></td><td><span>'+esc(c.assign)+'</span></td><td class="num"><span>'+c.rep+'</span></td><td><span class="marker '+markerCls(c.status==="graded"?"completed":"pending")+'"></span><span>'+esc(c.status)+'</span></td><td class="num"><span>'+esc(c.pass)+'</span></td><td class="num"><span>'+esc(c.tokens)+'</span></td></tr>';
+  });
+  h+='</tbody></table><div class="gap">Results are projections of recorded cells; grading never re-executes a step.</div></div>';
+ }
+ h+='</div>';
+ return h;
+}
+
+function renderAssayAux(){
+ var w=workflow(S.assay.workflow);
+ var h='<div class="pbody" data-scroll="assay.aux">';
+ h+='<div class="sec"><h4>Executions</h4>';
+ w.executions.forEach(function(x){
+  h+='<div class="row'+(S.assay.obj.kind==="execution"?" on":"")+'" data-act="obj" data-kind="execution" data-id="'+x.id+'"><span class="marker '+markerCls(x.status)+'"></span><span>'+esc(x.id)+'</span><span class="meta">'+esc(x.started)+'</span></div>';
+ });
+ h+='</div><div class="sec"><h4>Experiments</h4>';
+ w.experiments.forEach(function(e){
+  h+='<div class="row'+(S.assay.obj.kind==="experiment"?" on":"")+'" data-act="obj" data-kind="experiment" data-id="'+e.id+'"><span class="marker idle"></span><span>'+esc(e.id)+'</span><span class="meta">k='+e.k+'</span></div>';
+  h+='<div class="row'+(S.assay.obj.kind==="result"?" on":"")+'" data-act="obj" data-kind="result" data-id="'+e.id+'"><span class="indent" style="width:14px"></span><span class="sub">results · '+e.cells.length+' cells</span></div>';
+ });
+ h+='</div><div class="sec"><h4>Distinctions</h4><div class="gap">Definition is immutable and versioned. Execution is a recorded run of one version. Experiment configuration is committed; results are projections.</div></div>';
+ h+='</div>';
+ return h;
+}
+
+var RENDER={
+ edit:{nav:renderEditNav,primary:renderEditPrimary,context:renderEditContext,aux:renderEditAux},
+ brief:{nav:renderBriefNav,primary:renderBriefPrimary,context:renderBriefContext,aux:renderBriefAux},
+ assay:{nav:renderAssayNav,primary:renderAssayPrimary,context:renderAssayContext,aux:renderAssayAux}
+};
+
+function renderWorkspace(){
+ var ws=S.workspace,ps=panels(ws);
+ var collapsed=ps.filter(function(p){return p.mode==="collapse";});
+ var promoted=ps.filter(function(p){return p.mode==="promote";});
+ var overlay=ps.filter(function(p){return p.mode==="overlay";});
+ var docked=ps.filter(function(p){return p.mode==="dock"&&p.id!=="primary";});
+ var left=docked.filter(function(p){return p.side==="left";});
+ var right=docked.filter(function(p){return p.side==="right";});
+ var h='<div class="ws">';
+ if(collapsed.length){
+  h+='<div class="rail">';
+  collapsed.forEach(function(p){
+   var badge=0;
+   if(ws==="brief"&&p.id==="context")badge=Object.keys(CARDS).filter(function(k){return CARDS[k].state==="pending";}).length;
+   h+='<button data-act="mode" data-ws="'+ws+'" data-id="'+p.id+'" data-mode="dock" title="'+esc(p.title)+' · '+esc(p.role)+'">'+esc(p.title.charAt(0))+'<span>'+(badge?'<span class="badge">'+badge+'</span>':'')+'</span></button>';
+  });
+  h+='</div>';
+ }
+ h+='<div class="dockrow">';
+ left.forEach(function(p){h+=panelHtml(ws,p);});
+ var tabs=[panel(ws,"primary")].concat(promoted);
+ var active=S.primaryTab[ws];
+ if(tabs.indexOf(panel(ws,active))<0)active="primary";
+ h+='<div class="primary">';
+ if(tabs.length>1){
+  h+='<div class="tabs">';
+  tabs.forEach(function(t){
+   h+='<div class="tab'+(t.id===active?" on":"")+'" data-act="ptab" data-id="'+t.id+'"><span>'+esc(t.title)+'</span>'+(t.id!=="primary"?'<span class="x" data-act="mode" data-ws="'+ws+'" data-id="'+t.id+'" data-mode="dock">×</span>':'')+'</div>';
+  });
+  h+='</div>';
+ }
+ var ap=panel(ws,active);
+ h+=panelHead(ws,ap);
+ h+=RENDER[ws][ap.id]();
+ h+='</div>';
+ right.forEach(function(p){h+=panelHtml(ws,p);});
+ h+='</div>';
+ overlay.forEach(function(p){
+  h+='<div class="overlay'+(p.side==="left"?" left":"")+'" style="width:'+p.width+'px">'+panelHead(ws,p)+RENDER[ws][p.id]()+'</div>';
+ });
+ if(overlay.length)h+='<div class="scrim" data-act="dismiss"></div>';
+ h+='</div>';
+ return h;
+}
+
+function panelHtml(ws,p){
+ var h='<div class="panel'+(p.side==="left"?" side-left":"")+'" style="width:'+p.width+'px;flex:0 0 '+p.width+'px">';
+ h+=panelHead(ws,p);
+ h+=RENDER[ws][p.id]();
+ h+='</div>';
+ h+='<div class="resizer" data-resize="'+ws+':'+p.id+'"></div>';
+ return h;
+}
+
+function renderBottom(){
+ var b=S.bottom,sel=eventById(b.sel);
+ var h='<div class="bottom" style="height:'+b.height+'px">';
+ h+='<div class="bgrab" data-bgrab="1"></div>';
+ h+='<div class="bhead"><span class="title" style="font-size:var(--fs-sm);font-weight:600">Trace</span>';
+ h+='<span class="rng">'+fmt(b.t0)+' — '+fmt(b.t1)+'</span>';
+ h+='<span class="cnt">'+EVENTS.filter(function(e){return e.t0+dur(e)<=b.t1&&e.t0>=b.t0;}).length+' events in range</span>';
+ h+='<span class="spacer" style="flex:1"></span>';
+ h+='<button class="btn sm" data-act="zoomt" data-d="-1">Zoom in</button>';
+ h+='<button class="btn sm" data-act="zoomt" data-d="1">Zoom out</button>';
+ h+='<button class="btn sm" data-act="pant" data-d="-1">◀</button>';
+ h+='<button class="btn sm" data-act="pant" data-d="1">▶</button>';
+ h+='<button class="btn sm" data-act="fit">Fit</button>';
+ h+='<button class="btn sm" data-act="step" data-d="-1">Prev</button>';
+ h+='<button class="btn sm" data-act="step" data-d="1">Next</button>';
+ h+='<button class="btn sm" data-act="replay">'+(b.replay?"Stop":"Replay")+'</button>';
+ h+='<button class="btn sm" data-act="bmode" data-mode="collapsed">Collapse</button>';
+ h+='<button class="btn sm" data-act="bmode" data-mode="default">Default</button>';
+ h+='<button class="btn sm" data-act="bmode" data-mode="expanded">Expand</button>';
+ h+='</div>';
+ if(b.mode!=="collapsed"){
+  var span=b.t1-b.t0;
+  h+='<div class="tracks"'+(b.mode==="expanded"?' style="flex:0 0 auto"':'')+' data-scroll="bottom.tracks">';
+  h+='<div class="axis"><div class="tl"></div><div class="lane">';
+  for(var i=0;i<=5;i++){
+   var t=b.t0+span*i/5;
+   var tf=i===0?"translateX(0)":(i===5?"translateX(-100%)":"translateX(-50%)");
+   h+='<span class="tick" style="left:'+(i*20)+'%;transform:'+tf+'">'+fmt(t)+'</span>';
+  }
+  h+='</div></div>';
+  TRACKS.forEach(function(tr){
+   h+='<div class="trow"><div class="tl">'+tr[1]+'</div><div class="lane">';
+   EVENTS.filter(function(e){return e.track===tr[0];}).forEach(function(e){
+    var l=((e.t0-b.t0)/span)*100,w=Math.max((dur(e)/span)*100,0.9);
+    if(l+w<0||l>100)return;
+    h+='<div class="span '+e.status+(b.sel===e.id?" sel":"")+'" data-act="evsel" data-id="'+e.id+'" title="'+esc(e.label)+'" style="left:'+l+'%;width:'+w+'%"></div>';
+   });
+   h+='</div></div>';
+  });
+  h+='</div>';
+  if(b.mode==="expanded"){
+   var inRange=EVENTS.filter(function(e){return e.t0>=b.t0&&e.t0<=b.t1;}).sort(function(a,c){return a.t0-c.t0;});
+   h+='<div class="pbody" data-scroll="bottom.list" style="border-top:1px solid var(--line)">';
+   h+='<table><thead><tr><th><span>time</span></th><th><span>source</span></th><th><span>event</span></th><th><span>status</span></th><th><span>parent</span></th><th class="num"><span>duration</span></th></tr></thead><tbody>';
+   inRange.forEach(function(e){
+    h+='<tr class="'+(b.sel===e.id?"on":"")+'" data-act="evsel" data-id="'+e.id+'" style="cursor:pointer"><td class="num"><span>'+fmt(e.t0)+'</span></td><td><span>'+esc(e.track)+'</span></td><td><span>'+esc(e.label)+'</span></td><td><span class="marker '+markerCls(e.status)+'"></span><span>'+esc(e.status)+'</span></td><td><span>'+(e.parent||"-")+'</span></td><td class="num"><span>'+dur(e)+'s</span></td></tr>';
+   });
+   h+='</tbody></table></div>';
+  }
+  if(sel){
+   var kids=childrenOf(sel.id),par=sel.parent?eventById(sel.parent):null;
+   h+='<div class="detail"><span class="marker '+markerCls(sel.status)+'"></span><span class="id">'+esc(sel.id)+'</span><span>'+esc(sel.label)+'</span>';
+   h+='<span class="rng">'+fmt(sel.t0)+' · '+dur(sel)+'s</span><span>source: '+esc(sel.track)+'</span><span>status: '+esc(sel.status)+'</span>';
+   if(par)h+='<span>parent: <span class="lk" data-act="evsel" data-id="'+par.id+'">'+esc(par.id)+'</span></span>';
+   if(kids.length)h+='<span>children: '+kids.map(function(k){return '<span class="lk" data-act="evsel" data-id="'+k.id+'">'+esc(k.id)+'</span>';}).join(", ")+'</span>';
+   h+='<button class="btn sm cta" data-act="evjump" data-id="'+sel.id+'">Jump to context</button></div>';
+  }else{
+   h+='<div class="detail"><span class="cnt">Select an event to inspect identity, source, status, parent, and children.</span></div>';
+  }
+ }
+ h+='</div>';
+ return h;
+}
+
+function dur(e){return e.dur||1;}
+
+var COMMANDS=[
+ {label:"Switch to Edit",run:function(){S.workspace="edit";}},
+ {label:"Switch to Brief",run:function(){S.workspace="brief";}},
+ {label:"Switch to Assay",run:function(){S.workspace="assay";}},
+ {label:"Expand trace timeline",run:function(){setBottom("expanded");}},
+ {label:"Collapse trace timeline",run:function(){setBottom("collapsed");}},
+ {label:"Promote auxiliary surface",run:function(){var p=panel(S.workspace,"aux");p.mode="promote";S.primaryTab[S.workspace]="aux";}},
+ {label:"Collapse context surface",run:function(){panel(S.workspace,"context").mode="collapse";}},
+ {label:"Assay: switch to Source",run:function(){S.workspace="assay";S.assay.mode="source";}},
+ {label:"Assay: switch to Graph",run:function(){S.workspace="assay";S.assay.mode="graph";}},
+ {label:"Replay from selected event",run:function(){toggleReplay();}}
+];
+
+function renderPalette(){
+ if(!S.pal.open)return "";
+ var q=S.pal.q.toLowerCase();
+ var items=COMMANDS.filter(function(c){return !q||c.label.toLowerCase().indexOf(q)>=0;});
+ var h='<div class="pal" data-act="palclose"><div class="box" data-stop="1"><input type="text" data-draft="pal.q" value="'+esc(S.pal.q)+'" placeholder="Type a command"><div>';
+ items.forEach(function(c,i){h+='<div class="item'+(i===0?" on":"")+'" data-act="cmd" data-i="'+COMMANDS.indexOf(c)+'">'+esc(c.label)+'</div>';});
+ if(!items.length)h+='<div class="item">No command matches.</div>';
+ h+='</div></div></div>';
+ return h;
+}
+
+function captureScroll(){
+ var els=document.querySelectorAll("[data-scroll]");
+ for(var i=0;i<els.length;i++){S.scroll[els[i].getAttribute("data-scroll")]=els[i].scrollTop;}
+}
+
+function restoreScroll(){
+ var els=document.querySelectorAll("[data-scroll]");
+ for(var i=0;i<els.length;i++){
+  var k=els[i].getAttribute("data-scroll");
+  if(S.scroll[k]!=null)els[i].scrollTop=S.scroll[k];
+ }
+}
+
+function focusKey(){
+ if(!S.hi)return;
+ var el=document.querySelector('[data-focus="'+S.hi+'"]');
+ if(el){
+  if(el.scrollIntoView)el.scrollIntoView({block:"center"});
+  el.classList.add("hi");
+ }
+ S.hi=null;
+}
+
+function render(){
+ captureScroll();
+ var app=document.getElementById("app");
+ app.innerHTML=renderCeiling()+renderWorkspace()+renderBottom()+renderPalette();
+ restoreScroll();
+ focusKey();
+ if(lastDraft){
+  var de=document.querySelector('[data-draft="'+lastDraft+'"]');
+  if(de&&document.activeElement!==de){
+   de.focus();
+   try{if(de.setSelectionRange)de.setSelectionRange(de.value.length,de.value.length);}catch(err){}
+  }
+ }
+ var d=document.querySelector('[data-draft="pal.q"]');
+ if(S.pal.open&&d)d.focus();
+}
+
+function setBottom(mode){
+ var b=S.bottom;
+ b.mode=mode;
+ if(mode==="collapsed")b.height=28;
+ else if(mode==="default")b.height=180;
+ else b.height=Math.round(window.innerHeight*0.6);
+}
+
+function toggleReplay(){
+ var b=S.bottom;
+ if(b.replay){clearInterval(b.replay);b.replay=null;render();return;}
+ if(!b.sel)b.sel=EVENTS[0].id;
+ b.replay=setInterval(function(){
+  var order=EVENTS.slice().sort(function(a,c){return a.t0-c.t0;});
+  var i=order.map(function(e){return e.id;}).indexOf(b.sel);
+  if(i<0||i>=order.length-1){clearInterval(b.replay);b.replay=null;render();return;}
+  b.sel=order[i+1].id;
+  render();
+ },700);
+}
+
+function revealPrimary(ws){if(S.primaryTab[ws]!=="primary")S.primaryTab[ws]="primary";}
+
+function jumpToEvent(e){
+ var t=e.target;
+ revealPrimary(t.ws);
+ if(t.ws==="edit"){
+  S.workspace="edit";
+  if(S.edit.tabs.indexOf(t.path)<0)S.edit.tabs.push(t.path);
+  S.edit.active=t.path;S.edit.line=t.line;
+  S.hi="edit:"+t.path+":"+t.line;
+ }else if(t.ws==="brief"){
+  S.workspace="brief";S.brief.session=t.session;
+  S.hi="brief:"+t.session+":"+t.turn;
+ }else{
+  S.workspace="assay";S.assay.workflow=t.workflow;
+  if(t.node){S.assay.node=t.node;S.assay.obj={kind:"node",id:t.node};S.hi="assay:"+t.workflow+":"+t.node;}
+  else if(t.exec){S.assay.obj={kind:"execution",id:t.exec};}
+ }
+ render();
+}
+
+var lastClick={key:"",t:0};
+
+document.addEventListener("click",function(ev){
+ var t=ev.target;
+ var stop=t.getAttribute&&t.getAttribute("data-stop");
+ if(stop){ev.stopPropagation();return;}
+ if(!(t.closest&&t.closest("[data-draft]")))lastDraft=null;
+ var el=t.closest?t.closest("[data-act]"):null;
+ if(!el)return;
+ var act=el.getAttribute("data-act");
+ if(S.menu&&act!=="pmenu"&&!(t.closest&&t.closest(".pmenu")))S.menu=null;
+ if(act==="pmenu"){
+  var mw=el.getAttribute("data-ws"),mid=el.getAttribute("data-id");
+  S.menu=(S.menu&&S.menu.ws===mw&&S.menu.id===mid)?null:{ws:mw,id:mid};
+  render();return;
+ }
+ if(act==="palclose"){if(!t.closest(".box")){S.pal.open=false;render();}return;}
+ if(act==="dismiss"){panels(S.workspace).forEach(function(p){if(p.mode==="overlay")p.mode="dock";});render();return;}
+ if(act==="ws"){S.workspace=el.getAttribute("data-ws");render();return;}
+ if(act==="pal"){S.pal.open=true;S.pal.q="";render();return;}
+ if(act==="cmd"){var c=COMMANDS[+el.getAttribute("data-i")];S.pal.open=false;if(c)c.run();render();return;}
+ if(act==="mode"){
+  var ws=el.getAttribute("data-ws"),id=el.getAttribute("data-id"),m=el.getAttribute("data-mode");
+  var p=panel(ws,id);
+  if(id==="primary")return;
+  p.mode=m;S.menu=null;
+  if(m==="promote")S.primaryTab[ws]=id;
+  if(m!=="promote"&&S.primaryTab[ws]===id)S.primaryTab[ws]="primary";
+  render();return;
+ }
+ if(act==="side"){var p2=panel(el.getAttribute("data-ws"),el.getAttribute("data-id"));p2.side=p2.side==="left"?"right":"left";S.menu=null;render();return;}
+ if(act==="ptab"){S.primaryTab[S.workspace]=el.getAttribute("data-id");render();return;}
+ if(act==="dir"){var d=el.getAttribute("data-id");S.edit.open[d]=!S.edit.open[d];render();return;}
+ if(act==="file"){var f=el.getAttribute("data-id");revealPrimary("edit");if(S.edit.tabs.indexOf(f)<0)S.edit.tabs.push(f);S.edit.active=f;S.edit.line=1;render();return;}
+ if(act==="tab"){revealPrimary("edit");S.edit.active=el.getAttribute("data-id");S.edit.line=1;render();return;}
+ if(act==="closetab"){ev.stopPropagation();var c2=el.getAttribute("data-id");S.edit.tabs=S.edit.tabs.filter(function(x){return x!==c2;});if(S.edit.active===c2)S.edit.active=S.edit.tabs[0]||"";render();return;}
+ if(act==="line"){
+  var dlLine=+el.getAttribute("data-line"),dlKey="line:"+S.edit.active+":"+dlLine,dlNow=Date.now();
+  if(lastClick.key===dlKey&&dlNow-lastClick.t<400){
+   lastClick.key="";lastClick.t=0;
+   S.edit.editing={path:S.edit.active,line:dlLine,val:docLines(S.edit.active)[dlLine-1]};
+   S.edit.line=dlLine;render();
+   var dlInput=document.querySelector("input.lnedit");
+   if(dlInput){dlInput.focus();dlInput.select();}
+   return;
+  }
+  lastClick.key=dlKey;lastClick.t=dlNow;
+  S.edit.line=dlLine;render();return;
+ }
+ if(act==="docsave"){if(S.edit.dirty)delete S.edit.dirty[S.edit.active];render();return;}
+ if(act==="cmtadd"){
+  var txt=(S.edit.draft||"").trim();
+  if(!txt)return;
+  S.edit.comments.push({id:"c"+Date.now(),path:S.edit.active,line:S.edit.line,author:"you",text:txt,state:"open"});
+  S.edit.draft="";render();return;
+ }
+ if(act==="cmtjump"){var cm=S.edit.comments.filter(function(x){return x.id===el.getAttribute("data-id");})[0];if(cm){revealPrimary("edit");S.edit.active=cm.path;S.edit.line=cm.line;S.hi="edit:"+cm.path+":"+cm.line;render();}return;}
+ if(act==="cmttoggle"){var c3=S.edit.comments.filter(function(x){return x.id===el.getAttribute("data-id");})[0];if(c3){c3.state=c3.state==="open"?"resolved":"open";render();}return;}
+ if(act==="jumpfile"){var pth=el.getAttribute("data-path"),ln=+el.getAttribute("data-line");revealPrimary("edit");if(S.edit.tabs.indexOf(pth)<0)S.edit.tabs.push(pth);S.edit.active=pth;S.edit.line=ln;S.hi="edit:"+pth+":"+ln;render();return;}
+ if(act==="session"){revealPrimary("brief");S.brief.session=el.getAttribute("data-id");render();return;}
+ if(act==="send"){
+  var s=session(S.brief.session),v=(S.brief.drafts[s.id]||"").trim();
+  if(!v)return;
+  s.turns.push({id:"m"+Date.now(),role:"you",text:v});
+  S.brief.drafts[s.id]="";S.hi="brief:"+s.id+":"+s.turns[s.turns.length-1].id;render();return;
+ }
+ if(act==="toolsel"){return;}
+ if(act==="card"){
+  var card=CARDS[el.getAttribute("data-id")],res=el.getAttribute("data-res");
+  if(res==="deny"){
+   var reason=(S.brief.deny[card.id]||"").trim();
+   if(!reason){S.hi="card:"+card.id;render();return;}
+   card.state="denied";card.note="reason: "+reason;
+  }else if(res==="allow-once"){card.state="authorized";card.note="scope: once";}
+  else if(res==="allow-session"){card.state="authorized";card.note="scope: session";}
+  else if(res==="answer"){
+   var val=(S.brief.drafts["input."+card.id]||"").trim();
+   if(!val){S.hi="card:"+card.id;render();return;}
+   card.state="answered";card.note=val;
+  }else if(res==="confirm"){
+   var pick=document.querySelector('input[name="q-'+card.id+'"]:checked');
+   if(!pick){S.hi="card:"+card.id;render();return;}
+   card.state="answered";card.note=pick.value;
+  }else if(res==="accept"){card.state="accepted";}
+  else if(res==="reject"){card.state="rejected";}
+  var ss=session(card.session);
+  ss.turns.push({id:"m"+Date.now(),role:"agent",text:"decision recorded: "+card.kind+" → "+card.state+(card.note?" ("+card.note+")":"")});
+  S.hi="brief:"+ss.id+":"+ss.turns[ss.turns.length-1].id;
+  render();return;
+ }
+ if(act==="cardexpand"){
+  var cp=panel("brief","context");
+  cp.mode="promote";S.primaryTab.brief="context";
+  S.brief.session=CARDS[el.getAttribute("data-id")].session;
+  S.hi="card:"+el.getAttribute("data-id");
+  render();return;
+ }
+ if(act==="wf"){revealPrimary("assay");S.assay.workflow=el.getAttribute("data-id");S.assay.node=workflow(S.assay.workflow).nodes[0].id;S.assay.obj={kind:"definition"};S.assay.vp={x:0,y:0,zoom:1};render();return;}
+ if(act==="obj"){S.assay.obj={kind:el.getAttribute("data-kind"),id:el.getAttribute("data-id")};render();return;}
+ if(act==="node"){S.assay.node=el.getAttribute("data-id");S.assay.obj={kind:"node",id:el.getAttribute("data-id")};render();return;}
+ if(act==="mode2"){S.assay.mode=el.getAttribute("data-mode");render();if(S.assay.mode==="source"){var b=document.querySelector('[data-focus="src:'+S.assay.node+'"]');if(b&&b.scrollIntoView)b.scrollIntoView({block:"center"});}return;}
+ if(act==="zoom"){var z=Math.max(0.5,Math.min(2,S.assay.vp.zoom+parseFloat(el.getAttribute("data-d"))));S.assay.vp.zoom=z;render();return;}
+ if(act==="zoomfit"){S.assay.vp={x:0,y:0,zoom:1};render();return;}
+ if(act==="evsel"){
+  var evId=el.getAttribute("data-id"),evKey="ev:"+evId,evNow=Date.now();
+  if(lastClick.key===evKey&&evNow-lastClick.t<400){
+   lastClick.key="";lastClick.t=0;
+   var evTarget=eventById(evId);
+   if(evTarget)jumpToEvent(evTarget);
+   return;
+  }
+  lastClick.key=evKey;lastClick.t=evNow;
+  S.bottom.sel=evId;render();return;
+ }
+ if(act==="evjump"){var e=eventById(el.getAttribute("data-id"));if(e)jumpToEvent(e);return;}
+ if(act==="zoomt"){
+  var b=S.bottom,c=(b.t0+b.t1)/2,sp=(b.t1-b.t0)*(el.getAttribute("data-d")==="-1"?0.6:1.6);
+  sp=Math.max(20,Math.min(340,sp));
+  b.t0=Math.max(0,c-sp/2);b.t1=Math.min(340,b.t0+sp);render();return;
+ }
+ if(act==="pant"){var b2=S.bottom,sh=(b2.t1-b2.t0)*0.25*(+el.getAttribute("data-d"));b2.t0=Math.max(0,b2.t0+sh);b2.t1=Math.min(340,b2.t1+sh);if(b2.t1-b2.t0<20){b2.t1=b2.t0+20;}render();return;}
+ if(act==="fit"){S.bottom.t0=0;S.bottom.t1=340;render();return;}
+ if(act==="step"){
+  var order=EVENTS.slice().sort(function(a,c){return a.t0-c.t0;});
+  var i=order.map(function(x){return x.id;}).indexOf(S.bottom.sel);
+  var n=Math.max(0,Math.min(order.length-1,(i<0?0:i)+(+el.getAttribute("data-d"))));
+  S.bottom.sel=order[n].id;render();return;
+ }
+ if(act==="replay"){toggleReplay();return;}
+ if(act==="bmode"){setBottom(el.getAttribute("data-mode"));render();return;}
+});
+
+document.addEventListener("input",function(ev){
+ var el=ev.target;
+ var k=el.getAttribute&&el.getAttribute("data-draft");
+ if(!k)return;
+ if(k==="pal.q"){S.pal.q=el.value;render();return;}
+ if(k.indexOf("deny.")===0){S.brief.deny[k.slice(5)]=el.value;return;}
+ if(k.indexOf("input.")===0){S.brief.drafts[k]=el.value;return;}
+ if(k==="brief.input"){S.brief.drafts[S.brief.session]=el.value;return;}
+ if(k==="edit.comment"){S.edit.draft=el.value;return;}
+ if(k==="edit.line"){if(S.edit.editing)S.edit.editing.val=el.value;return;}
+ if(k==="edit.query"){S.edit.query=el.value;render();return;}
+});
+
+function toggleSurface(id){
+ var p=panel(S.workspace,id);
+ p.mode=p.mode==="dock"?"collapse":"dock";
+ render();
+}
+function commitLine(){
+ var ed=S.edit.editing;
+ if(!ed)return;
+ var lines=docLines(ed.path);
+ if(lines[ed.line-1]!==ed.val){
+  lines[ed.line-1]=ed.val;
+  S.edit.dirty=S.edit.dirty||{};
+  S.edit.dirty[ed.path]=true;
+ }
+ S.edit.editing=null;
+ render();
+}
+
+document.addEventListener("keydown",function(ev){
+ var k=ev.key.toLowerCase();
+ if(ev.key==="Escape"){
+  if(S.pal.open){S.pal.open=false;render();return;}
+  if(S.edit.editing){S.edit.editing=null;render();return;}
+  if(S.menu){S.menu=null;render();return;}
+  var over=panels(S.workspace).filter(function(p){return p.mode==="overlay";});
+  if(over.length){over.forEach(function(p){p.mode="dock";});render();}
+  return;
+ }
+ if(ev.ctrlKey||ev.metaKey){
+  if(k==="k"){ev.preventDefault();S.pal.open=!S.pal.open;S.pal.q="";render();return;}
+  if(k==="1"||k==="2"||k==="3"){ev.preventDefault();S.workspace=["edit","brief","assay"][+k-1];render();return;}
+  if(k==="b"&&!ev.altKey){ev.preventDefault();toggleSurface("nav");return;}
+  if(k==="c"&&ev.altKey){ev.preventDefault();toggleSurface("context");return;}
+  if(k==="j"){ev.preventDefault();setBottom(S.bottom.mode==="expanded"?"default":"expanded");render();return;}
+ }
+ if(ev.key==="Enter"&&ev.target.getAttribute&&!ev.shiftKey){
+  var dk=ev.target.getAttribute("data-draft");
+  if(dk==="edit.line"){ev.preventDefault();commitLine();return;}
+  if(dk==="brief.input"){
+   ev.preventDefault();
+   var s=session(S.brief.session),v=(S.brief.drafts[s.id]||"").trim();
+   if(!v)return;
+   s.turns.push({id:"m"+Date.now(),role:"you",text:v});
+   S.brief.drafts[s.id]="";S.hi="brief:"+s.id+":"+s.turns[s.turns.length-1].id;render();
+  }
+ }
+});
+
+var drag=null;
+var lastDraft=null;
+document.addEventListener("focusin",function(ev){
+ var k=ev.target.getAttribute&&ev.target.getAttribute("data-draft");
+ if(k)lastDraft=k;
+});
+document.addEventListener("pointerdown",function(ev){
+ var el=ev.target;
+ if(el.getAttribute&&el.getAttribute("data-resize")){
+  var parts=el.getAttribute("data-resize").split(":");
+  drag={kind:"panel",ws:parts[0],id:parts[1],x:ev.clientX,w:panel(parts[0],parts[1]).width};
+  el.classList.add("drag");ev.preventDefault();
+ }else if(el.getAttribute&&el.getAttribute("data-bgrab")){
+  drag={kind:"bottom",y:ev.clientY,h:S.bottom.height};
+  el.classList.add("drag");ev.preventDefault();
+ }else if(el.tagName==="svg"&&el.getAttribute("data-act")==="canvas"){
+  drag={kind:"canvas",x:ev.clientX,y:ev.clientY,vx:S.assay.vp.x,vy:S.assay.vp.y};
+  el.classList.add("drag");
+ }
+});
+document.addEventListener("pointermove",function(ev){
+ if(!drag)return;
+ if(drag.kind==="panel"){
+  var p=panel(drag.ws,drag.id);
+  var dx=ev.clientX-drag.x;
+  p.width=Math.max(180,Math.min(520,drag.w+(p.side==="left"?dx:-dx)));
+  var el=document.querySelector('[data-resize="'+drag.ws+':'+drag.id+'"]');
+  if(el&&el.previousElementSibling)el.previousElementSibling.style.width=p.width+"px";
+  if(el&&el.previousElementSibling)el.previousElementSibling.style.flex="0 0 "+p.width+"px";
+ }else if(drag.kind==="bottom"){
+  S.bottom.height=Math.max(28,Math.min(window.innerHeight*0.8,drag.h-(ev.clientY-drag.y)));
+  S.bottom.mode=S.bottom.height<60?"collapsed":"default";
+  var b=document.querySelector(".bottom");
+  if(b)b.style.height=S.bottom.height+"px";
+ }else if(drag.kind==="canvas"){
+  S.assay.vp.x=drag.vx+(ev.clientX-drag.x);
+  S.assay.vp.y=drag.vy+(ev.clientY-drag.y);
+  var g=document.querySelector(".canvas g");
+  if(g)g.setAttribute("transform","translate("+S.assay.vp.x+","+S.assay.vp.y+") scale("+S.assay.vp.zoom+")");
+ }
+});
+document.addEventListener("pointerup",function(){
+ if(!drag)return;
+ drag=null;
+ render();
+});
+
+document.addEventListener("wheel",function(ev){
+ var c=ev.target.closest?ev.target.closest(".canvas"):null;
+ if(!c)return;
+ ev.preventDefault();
+ var d=ev.deltaY<0?0.1:-0.1;
+ S.assay.vp.zoom=Math.max(0.5,Math.min(2,S.assay.vp.zoom+d));
+ render();
+},{passive:false});
+
+window.addEventListener("resize",function(){if(S.bottom.mode==="expanded")setBottom("expanded");render();});
+
+render();
+})();
+</script>
+</body>
+</html>

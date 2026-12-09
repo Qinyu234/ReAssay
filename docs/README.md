@@ -5,12 +5,11 @@ The object set is fixed. We do not add a seventh object to absorb a boundary pro
 ## Implementation stack
 
 - **Core**: Rust. One native binary for filesystem, workspace, HLC, snapshots, authority, concurrency, workflow IR, and experiment records.
-- **Human UI**: TypeScript.
 - **Workflow source**: restricted Python subset, compiled to immutable graph IR.
 - **Shim targets**: Rust, Python 3, Java, TypeScript, Go.
 - **Script source**: restricted Python subset, executed from validated AST/IR, never as arbitrary CPython.
 
-Rust is chosen for the core instead of Go because the critical path is ownership-heavy: file locks, snapshot lifetimes, AST lowering, cancellation, and concurrent effect records. TypeScript is UI-only; no core state lives there.
+Rust is chosen for the core instead of Go because the critical path is ownership-heavy: file locks, snapshot lifetimes, AST lowering, cancellation, and concurrent effect records. The frontend is reset and pending rewrite; no core state lives in any UI.
 
 ## Horizon
 

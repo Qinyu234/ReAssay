@@ -1,0 +1,11 @@
+[package]
+name = "reassay-workspace"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+reassay-path = { workspace = true }
+
+[lints]
+workspace = true

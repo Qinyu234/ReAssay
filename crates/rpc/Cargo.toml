@@ -1,0 +1,21 @@
+[package]
+name = "reassay-rpc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+reassay-authority = { workspace = true }
+reassay-context = { workspace = true }
+reassay-fsatoms = { workspace = true }
+reassay-hlc = { workspace = true }
+reassay-path = { workspace = true }
+reassay-provider = { workspace = true }
+reassay-store = { workspace = true }
+reassay-workspace = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

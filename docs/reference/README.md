@@ -14,6 +14,10 @@ For a deduplicated catalog of model-facing and human-facing capabilities, Bash s
 
 The `6+3+2` core documents under `docs/` cite this reference layer and each other only. This layer and the deeper engineering notes may link back up to those concept documents.
 
+## Software engineering practices
+
+[`swe_practices.md`](swe_practices.md) maps practices to the rules already pinned in `docs/engineering/style.md`, and records the role of each language in this stack. External surveys, language strength-zone comparisons, and the source trail are research notes kept in the Emergence knowledge base (gitignored), not this tree.
+
 ## Workflow cases
 
 LangGraph, n8n, and Temporal workflow shapes are mapped to ReAssay syntax in [workflow_cases.md](workflow_cases.md). Historical engineering survey files are not part of this tree and are not maintained.
