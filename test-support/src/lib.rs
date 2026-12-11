@@ -9,15 +9,39 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 /// directory fails the test that owns it. While a test is already panicking the
 /// assertion is skipped, preserving the original failure, but removal is still
 /// attempted.
+fn create_scratch_dir(temp: PathBuf, fallback: PathBuf) -> PathBuf {
+    let _ = std::fs::remove_dir_all(&temp);
+    match std::fs::create_dir_all(&temp) {
+        Ok(()) => temp,
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            let _ = std::fs::remove_dir_all(&fallback);
+            match std::fs::create_dir_all(&fallback) {
+                Ok(()) => fallback,
+                Err(error) => panic!(
+                    "temporary directory creation failed: {}: {error}",
+                    fallback.display()
+                ),
+            }
+        }
+        Err(error) => panic!(
+            "temporary directory creation failed: {}: {error}",
+            temp.display()
+        ),
+    }
+}
+
 pub struct TempDir(pub PathBuf);
 
 impl TempDir {
     pub fn new(name: &str) -> TempDir {
         let stamp = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("{name}-{}-{stamp}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        TempDir(dir)
+        let leaf = format!("{name}-{}-{stamp}", std::process::id());
+        let temp = std::env::temp_dir().join(&leaf);
+        let target_root = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("target"));
+        let fallback = target_root.join("reassay-test-temp").join(leaf);
+        TempDir(create_scratch_dir(temp, fallback))
     }
 
     pub fn path(&self) -> PathBuf {

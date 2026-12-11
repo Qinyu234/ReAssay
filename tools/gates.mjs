@@ -61,6 +61,14 @@ function gateClippy() {
 
 function gateTest() {
   if (!works("cargo", ["--version"])) return notRun("cargo not found");
+  if (args.includes("--sized")) {
+    const generated = run("node", ["tools/test-size.mjs"]);
+    if (generated.missing) return notRun("node not found");
+    if (generated.status !== 0) return fail;
+    const result = run("node", ["tools/run-sized-tests.mjs"]);
+    if (result.missing) return notRun("node not found");
+    return result.status === 0 ? pass : fail;
+  }
   const result = run("cargo", ["test", "--workspace"]);
   if (result.missing) return notRun("cargo not found");
   return result.status === 0 ? pass : fail;

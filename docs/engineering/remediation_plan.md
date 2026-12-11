@@ -642,34 +642,34 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 
 ### Fix E7
 
-- [ ] Implement `tools/test-size.mjs`, Node built-ins only.
-- [ ] Discover every `#[test]`, `#[tokio::test]`, `#[cfg(test)]` test; exclude mutation-generated copies.
-- [ ] Mechanical checks per test:
-  - network
-  - database
-  - filesystem
-  - threads
-  - sleep
-  - external process if relevant
-- [ ] Classify:
-  - Small
-  - Medium
-  - Large
-- [ ] Choose deterministic classification precedence; document it.
-- [ ] Enforce per-test timeouts:
-  - Small 60
-  - Medium 300
-  - Large 900
-- [ ] Output `docs/engineering/test_size_report.md`.
-- [ ] Output counts + percentages for Small / Medium / Large.
-- [ ] Output inverted-pyramid / hourglass finding; compare roughly 70 / 20 / 10.
+- [x] Implement `tools/test-size.mjs`, Node built-ins only.
+- [x] Discover every `#[test]`, `#[tokio::test]`, `#[cfg(test)]` test; exclude mutation-generated copies.
+- [x] Mechanical checks per test:
+  - [x] network
+  - [x] database
+  - [x] filesystem
+  - [x] threads
+  - [x] sleep
+  - [x] external process if relevant
+- [x] Classify:
+  - [x] Small
+  - [x] Medium
+  - [x] Large
+- [x] Choose deterministic classification precedence; document it.
+- [x] Enforce per-test timeouts:
+  - [x] Small 60
+  - [x] Medium 300
+  - [x] Large 900
+- [x] Output `docs/engineering/test_size_report.md`.
+- [x] Output counts + percentages for Small / Medium / Large.
+- [x] Output inverted-pyramid / hourglass finding; compare roughly 70 / 20 / 10.
 - [ ] Run `node tools/test-size.mjs`, `node tools/lint.mjs`, full test.
 
 ### Fix E8
 
-- [ ] Add optional automated check banning internal-function mocking, if feasible.
-- [ ] Keep only test-doubles at external / boundary seams.
-- [ ] Verify no mock replaces internal function.
+- [x] Add optional automated check banning internal-function mocking, if feasible.
+- [x] Keep only test-doubles at external / boundary seams.
+- [x] Verify no mock replaces internal function.
 
 ### Fix E9
 

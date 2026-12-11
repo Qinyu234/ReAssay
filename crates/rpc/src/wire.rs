@@ -104,6 +104,25 @@ async fn handle_connection(mut socket: tokio::net::TcpStream, state: Arc<AppStat
     let _ = respond(&mut socket, 200, &reply).await;
 }
 
+async fn reject_oversized(
+    socket: &mut tokio::net::TcpStream,
+    buffered: &[u8],
+    header_end: usize,
+    length: usize,
+) {
+    let body_start = header_end + 4;
+    let mut already_read = buffered.len().saturating_sub(body_start);
+    let mut chunk = [0u8; 8192];
+    while already_read < length {
+        let read = socket.read(&mut chunk).await.unwrap_or(0);
+        if read == 0 {
+            break;
+        }
+        already_read = already_read.saturating_add(read);
+    }
+    let _ = respond(socket, 413, &json!({ "error": "too_large" })).await;
+}
+
 async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<Request> {
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 8192];
@@ -114,7 +133,17 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<Request> {
             return None;
         }
         buffer.extend_from_slice(&chunk[..read]);
-        if buffer.len() > MAX_BODY_BYTES + 8192 {
+        if header_end.is_none() {
+            header_end = find_header_end(&buffer);
+        }
+        if let Some(index) = header_end {
+            let headers = String::from_utf8_lossy(&buffer[..index]).to_string();
+            let length = content_length(&headers).unwrap_or(0);
+            if length > MAX_BODY_BYTES {
+                Box::pin(reject_oversized(socket, &buffer, index, length)).await;
+                return None;
+            }
+        } else if buffer.len() > 8192 {
             let _ = respond(socket, 413, &json!({ "error": "too_large" })).await;
             return None;
         }

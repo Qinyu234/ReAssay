@@ -34,3 +34,17 @@ here when marking a checkbox. `FAIL`/`PARTIAL` items remain unchecked.
 | CHK-031 | FAIL | Splits/refactors mostly clean, but added `trace.get` + `Store::read_trace` + `Store::latest_hlc` conflict no-new-instruction. Checkbox open. |
 | CHK-049 | PASS | All RPC test `AppState` construction uses `new_with_clock` fixed `|| 1_000`; no test wall-clock; scan test `systemtime_now=0`, `instant_now=0`; `cargo test -p reassay-rpc`; production `AppState::new` `wall_ms`. |
 | CHK-050 | PARTIAL | Scan; RPC 52; Clippy `-D warnings`; lint; fmt; `git diff --check`; workspace non-oracle passes; currently full workspace oracle `sha256sum required`. Checkbox open. |
+| CHK-078 | PASS | `tools/test-size.mjs`; Node built-ins only; `node tools/test-size.mjs`; `node tools/test-size.mjs --check`; lint clean; output currently equal. |
+| CHK-079 | PASS | `#[test]`, `#[tokio::test]`, `#[tokio::test(...)]`, `#[cfg(test)]`, extra attrs; nested block comments; raw strings; escaped quotes; `parse_error_is_reported` restored; no test removed/weakened; HEAD→current 262→263 added-only. |
+| CHK-080 | PASS | `flags()` mechanical checks `network`, `database`, `filesystem`, `threads`, `sleep`, `external_process`; synthetic checks; report `External process`. |
+| CHK-081 | PASS | Small/Medium/Large; Small synthetic; Medium network/database/filesystem/threads/external_process; Large sleep; generated 141/119/3. |
+| CHK-082 | PASS | Deterministic precedence Large sleep; else Medium network/database/filesystem/threads/external process; else Small; documented. |
+| CHK-083 | PASS | `tools/run-sized-tests.mjs`; Small 60 / Medium 300 / Large 900; per-test `spawnSync` timeout; real ETIMEDOUT shim; `gates --only test --sized`. |
+| CHK-084 | PASS | `docs/engineering/test_size_report.md`; generated `tests=263`; `node tools/test-size.mjs`. |
+| CHK-085 | PASS | totals + percentages Small 141 (53.6%) / Medium 119 (45.2%) / Large 3 (1.1%). |
+| CHK-086 | PASS | `shapeFinding` `pyramid`, `hourglass`, `inverted-pyramid`, `not-inverted`; current `not-inverted`; roughly 70/20/10. |
+| CHK-087 | PARTIAL | Conflicting evidence: local `cargo test --workspace`, `node tools/gates.mjs --only test`, test-size/lint/scan/no-mocks, `git diff`, full Clippy all PASS in this checkout; all 13 WSL GNU tools verified `/usr/bin`. Independent empty-context review in its environment got `NOT_RUN oracle parity: sha256sum required`; verdict FAIL/PARTIAL, checkbox open. |
+
+| CHK-088 | PASS | `tools/test-no-internal-mocks.mjs`; `mocks production=0 test=0`; rejects `mockall`, `mockito`, `wiremock`, `Mock`, `Fake`, `Stub`. |
+| CHK-089 | PASS | `stub_server`, `stub_pong_server`, test-local provider servers at external boundary; no test-doubles replace internals; scan clean. |
+| CHK-090 | PASS | no mock replaces internal function; `mocks` scan 0; `test-no-internal-mocks`; no tests weakened. |
