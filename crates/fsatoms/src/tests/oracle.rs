@@ -4,7 +4,6 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-/// Convert a Windows host path to its WSL `/mnt/c/...` mount path.
 fn wsl_path(path: &Path) -> String {
     let raw = path.to_string_lossy().into_owned();
     let Some((drive, rest)) = raw.split_once(':') else {
@@ -14,8 +13,6 @@ fn wsl_path(path: &Path) -> String {
     format!("/mnt/{drive}{rest}", drive = drive.to_ascii_lowercase())
 }
 
-/// Run one bash snippet inside the default WSL distro. Returns `None` when WSL
-/// is not available; callers report `NOT_RUN` and fail.
 fn wsl_bash(script: &str) -> Option<(i32, String)> {
     let output = Command::new("wsl.exe")
         .arg("--")
@@ -30,6 +27,7 @@ fn wsl_bash(script: &str) -> Option<(i32, String)> {
 
 fn wsl_check_with(run: impl Fn(&str) -> Option<(i32, String)>) -> Result<(), String> {
     let tools = [
+        "bash",
         "sha256sum",
         "cat",
         "ls",
@@ -62,6 +60,44 @@ fn require_wsl() {
     if let Err(reason) = wsl_check() {
         panic!("{reason}");
     }
+}
+
+#[test]
+fn wsl_preflight_rejects_each_individual_missing_tool() {
+    let tools = [
+        "bash",
+        "sha256sum",
+        "cat",
+        "ls",
+        "sed",
+        "mv",
+        "rm",
+        "stat",
+        "cp",
+        "touch",
+        "truncate",
+        "mkdir",
+        "rmdir",
+        "grep",
+    ];
+    for missing_tool in tools {
+        let result = wsl_check_with(|script| {
+            if script == format!("command -v {missing_tool}") {
+                Some((1, String::new()))
+            } else {
+                Some((0, String::new()))
+            }
+        });
+        assert_eq!(
+            result.unwrap_err(),
+            format!("NOT_RUN oracle parity: {missing_tool} required")
+        );
+    }
+    assert_eq!(
+        wsl_check_with(|_| None).unwrap_err(),
+        "NOT_RUN oracle parity: wsl.exe required"
+    );
+    assert!(wsl_check_with(|_| Some((0, String::new()))).is_ok());
 }
 
 #[test]

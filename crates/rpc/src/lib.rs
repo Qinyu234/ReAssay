@@ -1,8 +1,3 @@
-//! JSON-RPC 2.0 over loopback HTTP.
-//!
-//! The UI is a projection client: it sends instruction names and receives values
-//! or a typed error. Every accepted instruction records exactly one trace.
-
 mod handlers;
 mod params;
 mod state;

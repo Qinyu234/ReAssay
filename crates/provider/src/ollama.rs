@@ -8,7 +8,6 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-/// The Ollama chat adapter.
 #[derive(Debug, Clone)]
 pub struct OllamaClient {
     endpoint: Endpoint,
@@ -27,8 +26,6 @@ impl OllamaClient {
         })
     }
 
-    /// Set both stage budgets at once (kept for tests and callers that only
-    /// express one cap); TTFT and completion can be tuned separately below.
     pub fn with_timeout(mut self, total: Duration) -> OllamaClient {
         self.ttft = total;
         self.completion = total;
@@ -124,8 +121,6 @@ impl OllamaClient {
     }
 }
 
-/// Read until the `\r\n\r\n` header terminator. Returns the bytes seen and the
-/// header terminator offset.
 async fn read_head(stream: &mut TcpStream) -> Result<(Vec<u8>, usize), ProviderError> {
     let mut raw = Vec::new();
     let mut chunk = [0u8; 8192];
@@ -147,7 +142,6 @@ async fn read_head(stream: &mut TcpStream) -> Result<(Vec<u8>, usize), ProviderE
     }
 }
 
-/// Read until EOF after the header terminator is already present.
 async fn read_rest(stream: &mut TcpStream, mut raw: Vec<u8>) -> Result<Vec<u8>, ProviderError> {
     let mut chunk = [0u8; 8192];
     loop {

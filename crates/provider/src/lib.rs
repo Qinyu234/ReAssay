@@ -1,9 +1,3 @@
-//! Model provider adapter.
-//!
-//! The MVP talks to a local Ollama runtime serving `qwen3.5:4b`. The adapter is
-//! the only place that knows about provider wire formats; the core speaks
-//! `ChatRequest` and `ChatReply` only.
-
 mod endpoint;
 mod ollama;
 
@@ -17,20 +11,12 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::time::Duration;
 
-/// Default endpoint of a local Ollama runtime.
 pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:11434";
-/// Model this MVP is built against.
 pub const DEFAULT_MODEL: &str = "qwen3.5:4b";
-/// Budget until the provider returns response headers (first byte).
-/// Ollama non-stream replies hold the headers until the whole body is ready,
-/// so this stage also covers local CPU generation.
 pub const DEFAULT_TTFT: Duration = Duration::from_secs(120);
-/// Budget to transfer the whole reply body after headers arrive.
 pub const DEFAULT_COMPLETION: Duration = Duration::from_secs(120);
-/// Largest accepted provider response body.
 pub const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
-/// Conversation role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
@@ -49,7 +35,6 @@ impl Role {
     }
 }
 
-/// One message in a model conversation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
@@ -79,7 +64,6 @@ impl Message {
     }
 }
 
-/// One model call.
 #[derive(Debug, Clone)]
 pub struct ChatRequest {
     pub model: String,
@@ -97,7 +81,6 @@ impl ChatRequest {
     }
 }
 
-/// One model reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatReply {
     pub content: String,
@@ -106,7 +89,6 @@ pub struct ChatReply {
     pub done_reason: String,
 }
 
-/// Provider failures.
 #[derive(Debug)]
 pub enum ProviderError {
     Transport(String),
@@ -155,16 +137,12 @@ Retry, or shorten the request and check service load."
 
 impl std::error::Error for ProviderError {}
 
-/// Provider seam: every model adapter speaks the same core request/reply types.
-/// A second wire format implements this trait instead of touching the core.
 #[expect(
     async_fn_in_trait,
     reason = "the provider seam is intentionally async and never crosses a public boundary"
 )]
 pub trait ChatProvider {
-    /// Send one non-streaming chat request.
     async fn chat(&self, request: &ChatRequest) -> Result<ChatReply, ProviderError>;
-    /// Model used when a session does not name one.
     fn default_model(&self) -> &str;
 }
 

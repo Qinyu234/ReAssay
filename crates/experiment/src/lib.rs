@@ -1,12 +1,5 @@
-//! Studies, cells, and read-only oracle comparison.
-//!
-//! A study references workflow specs and records one cell per
-//! assignment × repetition. Oracles only append a metric to a cell; they never
-//! touch the graded run. Failed cells stay visible and comparable.
-
 use std::fmt;
 
-/// Cell lifecycle state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CellStatus {
     Pending,
@@ -14,7 +7,6 @@ pub enum CellStatus {
     Failed,
 }
 
-/// One assignment × repetition cell.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     pub cell_id: String,
@@ -25,14 +17,10 @@ pub struct Cell {
     pub score: Option<f64>,
 }
 
-/// Experiment failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StudyError {
-    /// Study is sealed and rejects new cells.
     Archived,
-    /// Request is outside the declared repetition or assignment bounds.
     Invalid,
-    /// No cell matches the id.
     UnknownCell,
 }
 
@@ -64,7 +52,6 @@ impl fmt::Display for StudyError {
 
 impl std::error::Error for StudyError {}
 
-/// One immutable comparison protocol.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Study {
     pub study_id: String,
@@ -75,7 +62,6 @@ pub struct Study {
     cells: Vec<Cell>,
 }
 
-/// Aggregated comparison over a study.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comparison {
     pub total: usize,
@@ -84,7 +70,6 @@ pub struct Comparison {
 }
 
 impl Study {
-    /// Register an immutable study. `repetitions` must be at least one.
     pub fn define(
         study_id: &str,
         baseline: [u8; 32],
@@ -108,7 +93,6 @@ impl Study {
         self.archived
     }
 
-    /// Start one cell for an assignment and repetition, pinning a workflow run.
     #[expect(clippy::expect_used, reason = "invariant: just pushed")]
     pub fn run_cell(
         &mut self,
@@ -137,8 +121,6 @@ impl Study {
         Ok(self.cells.last().expect("just pushed"))
     }
 
-    /// Apply a read-only oracle result to one cell. The oracle does not mutate
-    /// the graded run; it only records a score and the cell's verdict.
     pub fn oracle(&mut self, cell_id: &str, score: f64, passed: bool) -> Result<(), StudyError> {
         let cell = self
             .cells
@@ -154,7 +136,6 @@ impl Study {
         Ok(())
     }
 
-    /// Read recorded cells, optionally filtered by assignment.
     pub fn read(&self, assignment: Option<&str>) -> Vec<&Cell> {
         self.cells
             .iter()
@@ -165,7 +146,6 @@ impl Study {
             .collect()
     }
 
-    /// Aggregate comparison. Failed cells remain listed and counted.
     pub fn compare(&self) -> Comparison {
         let ok = self
             .cells
@@ -184,7 +164,6 @@ impl Study {
         }
     }
 
-    /// Seal the study; existing cells stay readable.
     pub fn archive(&mut self) {
         self.archived = true;
     }

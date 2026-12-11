@@ -2,7 +2,6 @@ use super::{SnapshotRow, Store, StoreError};
 use rusqlite::params;
 
 impl Store {
-    /// Insert one snapshot record.
     pub fn insert_snapshot(&self, row: &SnapshotRow) -> Result<(), StoreError> {
         self.conn.execute(
             "INSERT INTO snapshots (snapshot_id, workspace_id, parent, root_tree, \
@@ -20,7 +19,6 @@ impl Store {
         Ok(())
     }
 
-    /// Insert one tree record (idempotent on id).
     pub fn insert_tree(&self, tree_id: &[u8; 32], entries_json: &str) -> Result<(), StoreError> {
         self.conn.execute(
             "INSERT OR IGNORE INTO trees (tree_id, entries_json) VALUES (?1, ?2)",
@@ -29,7 +27,6 @@ impl Store {
         Ok(())
     }
 
-    /// Insert one blob record (idempotent on id).
     pub fn insert_blob(&self, blob_id: &[u8; 32], raw_size: u64) -> Result<(), StoreError> {
         self.conn.execute(
             "INSERT OR IGNORE INTO blobs (blob_id, raw_size, stored_size) VALUES (?1, ?2, ?2)",

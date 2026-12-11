@@ -1,14 +1,7 @@
-//! Workspace overlay.
-//!
-//! A workspace is an ordered list of mounts. Virtual paths are resolved by
-//! longest matching prefix; equal prefixes favour the later mount. A host source
-//! path never leaves this crate.
-
 use reassay_path::RelPath;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-/// One mount: a virtual prefix backed by one host directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MountSpec {
     pub mount_path: RelPath,
@@ -16,7 +9,6 @@ pub struct MountSpec {
     pub snapshot: Option<[u8; 32]>,
 }
 
-/// Errors raised by overlay resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkspaceError {
     NotUnderMount,
@@ -58,38 +50,30 @@ impl fmt::Display for WorkspaceError {
 
 impl std::error::Error for WorkspaceError {}
 
-/// The ordered mount list of one workspace.
 #[derive(Debug, Clone, Default)]
 pub struct Overlay {
     mounts: Vec<MountSpec>,
 }
 
 impl Overlay {
-    /// Build from mounts in insertion order.
     pub fn new(mounts: Vec<MountSpec>) -> Overlay {
         Overlay { mounts }
     }
 
-    /// Mounts in insertion order.
     pub fn mounts(&self) -> &[MountSpec] {
         &self.mounts
     }
 
-    /// Add a mount. A later mount at the same virtual path sits on top.
     pub fn push(&mut self, mount: MountSpec) {
         self.mounts.push(mount);
     }
 
-    /// Remove mounts at one virtual path.
     pub fn remove(&mut self, mount_path: &RelPath) -> bool {
         let before = self.mounts.len();
         self.mounts.retain(|mount| &mount.mount_path != mount_path);
         self.mounts.len() != before
     }
 
-    /// Every layer that could serve `virtual_path`, highest layer first.
-    ///
-    /// Ordering: deeper prefix first; equal depth favours the later mount.
     pub fn candidates(&self, virtual_path: &RelPath) -> Vec<(&MountSpec, RelPath)> {
         let mut matched: Vec<(usize, &MountSpec, RelPath)> = Vec::new();
         for (index, mount) in self.mounts.iter().enumerate() {
@@ -115,7 +99,6 @@ impl Overlay {
             .collect()
     }
 
-    /// The top layer for a path, whether or not it exists on disk.
     pub fn top(&self, virtual_path: &RelPath) -> Result<(&MountSpec, RelPath), WorkspaceError> {
         self.candidates(virtual_path)
             .into_iter()
@@ -123,7 +106,6 @@ impl Overlay {
             .ok_or(WorkspaceError::NotUnderMount)
     }
 
-    /// The highest layer whose host path exists.
     pub fn find_existing(
         &self,
         virtual_path: &RelPath,
@@ -141,8 +123,6 @@ impl Overlay {
         Ok(None)
     }
 
-    /// Merge one directory listing across every layer. A name appears once, from
-    /// the highest layer that owns it.
     pub fn merge_names(&self, virtual_dir: &RelPath) -> Result<Vec<String>, WorkspaceError> {
         let candidates = self.candidates(virtual_dir);
         if candidates.is_empty() {
@@ -169,7 +149,6 @@ impl Overlay {
     }
 }
 
-/// The remainder after a mount prefix, if the path is under the mount.
 fn mount_rest(mount: &MountSpec, virtual_path: &RelPath) -> Option<RelPath> {
     if mount.mount_path.is_root() {
         return Some(virtual_path.clone());
@@ -180,7 +159,6 @@ fn mount_rest(mount: &MountSpec, virtual_path: &RelPath) -> Option<RelPath> {
     virtual_path.strip_prefix(&mount.mount_path)
 }
 
-/// Host path for one mount plus a remainder. Never returned to a caller.
 pub fn host_path(mount: &MountSpec, rest: &RelPath) -> PathBuf {
     let mut out = mount.source.clone();
     for segment in rest.segments() {
@@ -189,7 +167,6 @@ pub fn host_path(mount: &MountSpec, rest: &RelPath) -> PathBuf {
     out
 }
 
-/// A mount whose source is not a directory is rejected at registration.
 pub fn validate_source(source: &Path) -> Result<(), WorkspaceError> {
     if source.as_os_str().is_empty() {
         return Err(WorkspaceError::InvalidMount { empty_source: true });

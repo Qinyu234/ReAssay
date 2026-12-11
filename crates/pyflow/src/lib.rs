@@ -1,13 +1,6 @@
-//! Restricted workflow source → immutable graph IR.
-//!
-//! The Rust core parses a small declarative subset and compiles it to a
-//! content-addressed graph. Forbidden dynamic constructs are rejected at
-//! registration; the raw source is never executed as arbitrary Python.
-
 use sha2::{Digest, Sha256};
 use std::fmt;
 
-/// One IR node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
     Step,
@@ -16,7 +9,6 @@ pub enum NodeKind {
     Fanout,
 }
 
-/// One validated graph node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Node {
     pub id: String,
@@ -24,19 +16,15 @@ pub struct Node {
     pub budget: Option<u32>,
 }
 
-/// Immutable compiled graph.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Ir {
     pub nodes: Vec<Node>,
     pub edges: Vec<(String, String)>,
 }
 
-/// Compile failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PyflowError {
-    /// Source uses a forbidden dynamic construct.
     Forbidden,
-    /// Graph shape is not valid under the allowlist.
     Invalid,
 }
 
@@ -88,7 +76,6 @@ const COMBINATORS: [(&str, NodeKind); 4] = [
     ("fanout", NodeKind::Fanout),
 ];
 
-/// Compile workflow source into a validated graph IR.
 pub fn compile(source: &str) -> Result<Ir, PyflowError> {
     let tokens = tokenize(source);
     if tokens
@@ -136,7 +123,6 @@ pub fn compile(source: &str) -> Result<Ir, PyflowError> {
     Ok(Ir { nodes, edges })
 }
 
-/// Content-addressed hash of the compiled IR.
 pub fn hash(ir: &Ir) -> [u8; 32] {
     let mut hasher = Sha256::new();
     for node in &ir.nodes {

@@ -2,7 +2,6 @@ use reassay_path::{PathError, RelPath};
 use std::fmt;
 use std::io;
 
-/// One atom failure.
 #[derive(Debug)]
 pub enum FsError {
     Path(PathError),

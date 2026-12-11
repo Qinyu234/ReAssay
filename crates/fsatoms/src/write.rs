@@ -8,10 +8,6 @@ use crate::error::{io_at, FsError};
 
 static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Reject a path whose existing components reach a symlink.
-///
-/// `include_leaf` is false for operations that act on the link itself (`rm`,
-/// `mv`) and true for operations that would read or write through it.
 pub(crate) fn guard_components(
     base: &Path,
     path: &RelPath,
@@ -48,25 +44,28 @@ fn reject_base_symlink(base: &Path, path: &RelPath) -> Result<(), FsError> {
     Ok(())
 }
 
-/// Recorded inverse for one applied atom, enough to roll the target back.
 #[derive(Debug, Clone)]
 pub enum Inverse {
-    /// Restore a file to its prior bytes; `prior = None` means it did not exist.
     RestoreFile {
         path: RelPath,
         prior: Option<Vec<u8>>,
     },
-    /// Move a node back to its original path.
-    MoveBack { src: RelPath, dst: RelPath },
-    /// Remove a directory created by the atom.
-    RemoveDir { path: RelPath },
-    /// Recreate an empty directory removed by the atom.
-    MakeDir { path: RelPath },
-    /// Restore the executable bit to its prior value.
-    RestoreExec { path: RelPath, was_exec: bool },
+    MoveBack {
+        src: RelPath,
+        dst: RelPath,
+    },
+    RemoveDir {
+        path: RelPath,
+    },
+    MakeDir {
+        path: RelPath,
+    },
+    RestoreExec {
+        path: RelPath,
+        was_exec: bool,
+    },
 }
 
-/// Create or replace one file. Appends when `append` is set.
 pub fn tee(
     base: &Path,
     path: &RelPath,
@@ -97,7 +96,6 @@ pub fn tee(
     })
 }
 
-/// Replace exact bytes. Unique by default; `all` replaces every match.
 pub fn sed(
     base: &Path,
     path: &RelPath,
@@ -122,7 +120,6 @@ pub fn sed(
     })
 }
 
-/// Insert exact text at one line and byte offset.
 pub fn sed_insert(
     base: &Path,
     path: &RelPath,
@@ -155,7 +152,6 @@ pub fn sed_insert(
     })
 }
 
-/// Delete one character range from one line.
 pub fn sed_delete(
     base: &Path,
     path: &RelPath,
@@ -187,7 +183,6 @@ pub fn sed_delete(
     })
 }
 
-/// Remove one file, symlink, or empty directory.
 pub fn rm(base: &Path, path: &RelPath) -> Result<Inverse, FsError> {
     guard_components(base, path, false)?;
     let host = resolve(base, path);
@@ -209,7 +204,6 @@ pub fn rm(base: &Path, path: &RelPath) -> Result<Inverse, FsError> {
     }
 }
 
-/// Move or rename one node. Never overwrites an existing destination.
 pub fn mv(base: &Path, src: &RelPath, dst: &RelPath) -> Result<Inverse, FsError> {
     guard_components(base, src, false)?;
     guard_components(base, dst, false)?;
@@ -225,7 +219,6 @@ pub fn mv(base: &Path, src: &RelPath, dst: &RelPath) -> Result<Inverse, FsError>
     })
 }
 
-/// Create one directory; its parent must already exist.
 pub fn mkdir(base: &Path, dir: &RelPath) -> Result<Inverse, FsError> {
     guard_components(base, dir, true)?;
     let host = resolve(base, dir);
@@ -241,7 +234,6 @@ pub fn mkdir(base: &Path, dir: &RelPath) -> Result<Inverse, FsError> {
     Ok(Inverse::RemoveDir { path: dir.clone() })
 }
 
-/// Remove one empty directory.
 pub fn rmdir(base: &Path, dir: &RelPath) -> Result<Inverse, FsError> {
     guard_components(base, dir, true)?;
     let host = resolve(base, dir);
@@ -256,7 +248,6 @@ pub fn rmdir(base: &Path, dir: &RelPath) -> Result<Inverse, FsError> {
     Ok(Inverse::MakeDir { path: dir.clone() })
 }
 
-/// Set or clear the executable bit on one regular file.
 pub fn chmod(base: &Path, path: &RelPath, exec: bool) -> Result<Inverse, FsError> {
     guard_components(base, path, true)?;
     let host = resolve(base, path);
@@ -268,7 +259,6 @@ pub fn chmod(base: &Path, path: &RelPath, exec: bool) -> Result<Inverse, FsError
     })
 }
 
-/// Create an empty file when absent; leave existing bytes unchanged when present.
 pub fn touch(base: &Path, path: &RelPath) -> Result<Inverse, FsError> {
     guard_components(base, path, true)?;
     let host = resolve(base, path);
@@ -288,7 +278,6 @@ pub fn touch(base: &Path, path: &RelPath) -> Result<Inverse, FsError> {
     })
 }
 
-/// Truncate one file to `size` bytes, padding with zeros when shorter.
 pub fn truncate(base: &Path, path: &RelPath, size: u64) -> Result<Inverse, FsError> {
     guard_components(base, path, true)?;
     let host = resolve(base, path);
@@ -302,7 +291,6 @@ pub fn truncate(base: &Path, path: &RelPath, size: u64) -> Result<Inverse, FsErr
     })
 }
 
-/// Copy one regular file to a new path. Never overwrites an existing target.
 pub fn cp(base: &Path, src: &RelPath, dst: &RelPath) -> Result<Inverse, FsError> {
     guard_components(base, src, true)?;
     guard_components(base, dst, true)?;
@@ -322,7 +310,6 @@ pub fn cp(base: &Path, src: &RelPath, dst: &RelPath) -> Result<Inverse, FsError>
     })
 }
 
-/// Roll back every recorded inverse, newest first.
 pub fn compensate(base: &Path, inverses: &[Inverse]) -> Result<(), FsError> {
     for inverse in inverses.iter().rev() {
         match inverse {
@@ -355,8 +342,6 @@ fn restore_file(base: &Path, path: &RelPath, prior: Option<&[u8]>) -> Result<(),
     }
 }
 
-/// Write a sibling temp file then rename over the target, so a failed write
-/// leaves the existing bytes intact.
 fn write_atomic(host: &Path, bytes: &[u8], path: &RelPath) -> Result<(), FsError> {
     let parent = host
         .parent()
@@ -386,9 +371,6 @@ fn join_lines(lines: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// Byte offset of a Unicode code-point index, clamped to the line end.
-///
-/// Bytes that are not valid UTF-8 are addressed one byte at a time.
 fn byte_offset_for_char(line: &[u8], char_index: usize) -> usize {
     match std::str::from_utf8(line) {
         Ok(text) => text

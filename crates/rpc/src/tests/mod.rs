@@ -35,7 +35,6 @@ fn scratch(tag: &str) -> ScratchDir {
     TempDir::new(&format!("reassay-rpc-{tag}"))
 }
 
-/// A workspace whose root is mounted on a real directory on disk.
 fn mounted(state: &AppState, root: &std::path::Path) -> String {
     let name = "w".to_string();
     let reply = body(state, "workspace.create", json!({ "name": name }));

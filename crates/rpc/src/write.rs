@@ -1,8 +1,3 @@
-//! Write instruction dispatch and the authority gate.
-//!
-//! A write is rejected before it touches a mount unless the active claim belongs
-//! to the principal for that scope.
-
 use reassay_fsatoms as fsatoms;
 use reassay_path::RelPath;
 use serde_json::{json, Map, Value};
@@ -11,7 +6,6 @@ use crate::handlers::unsupported;
 use crate::params::{param_opt_bool, param_opt_u32, param_relpath, param_str};
 use crate::state::{AppState, RpcError};
 
-/// Dispatch one write-family instruction.
 pub(crate) fn fs_instruction(
     state: &AppState,
     method: &str,
@@ -32,7 +26,6 @@ pub(crate) fn fs_instruction(
     }
 }
 
-/// Dispatch the text-writing atoms: tee, sed, insert and delete.
 fn fs_text_instruction(
     state: &AppState,
     method: &str,
@@ -91,7 +84,6 @@ fn fs_text_instruction(
     }
 }
 
-/// Dispatch the node-shaped atoms: rm, mv, mkdir, rmdir, chmod.
 fn fs_node_instruction(
     state: &AppState,
     method: &str,
@@ -134,7 +126,6 @@ fn fs_node_instruction(
     }
 }
 
-/// Dispatch the copy, touch and truncate atoms.
 fn fs_extra_instruction(
     state: &AppState,
     method: &str,
@@ -166,7 +157,6 @@ fn fs_extra_instruction(
     }
 }
 
-/// Dispatch one authority registration instruction.
 #[expect(
     clippy::expect_used,
     reason = "invariant: authority lock is never poisoned"

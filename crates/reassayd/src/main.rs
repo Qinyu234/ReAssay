@@ -1,8 +1,3 @@
-//! `reassayd` — the single core process.
-//!
-//! Binds a loopback JSON-RPC listener, owns the metadata store, and records one
-//! trace per accepted instruction.
-
 use reassay_rpc::{serve, AppState};
 use reassay_store::Store;
 use std::net::SocketAddr;

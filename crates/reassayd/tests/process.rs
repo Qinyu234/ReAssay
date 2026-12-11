@@ -1,8 +1,3 @@
-//! Process-level tests: the binary as a user would run it.
-//!
-//! Nothing here imports the crates. Every assertion is made through argv, the
-//! environment, exit codes, stderr text, and one real HTTP round trip on loopback.
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};

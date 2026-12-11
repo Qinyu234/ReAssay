@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use crate::error::{io_at, FsError};
 use crate::types::{Entry, StatInfo, TextMatch, TextWindow};
 
-/// Join a validated relative path onto a root without any host-path escape.
 pub fn resolve(base: &Path, path: &RelPath) -> PathBuf {
     let mut out = base.to_path_buf();
     for segment in path.segments() {
@@ -15,10 +14,6 @@ pub fn resolve(base: &Path, path: &RelPath) -> PathBuf {
     out
 }
 
-/// Resolve a path that must already exist, rejecting any symlink component.
-///
-/// Symlinks are leaf nodes: `stat` and `ls` report them, but no other atom may
-/// follow one. Every component is checked before the caller opens the leaf.
 fn resolve_existing(base: &Path, path: &RelPath) -> Result<PathBuf, FsError> {
     let mut host = base.to_path_buf();
     if fs::symlink_metadata(base).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
@@ -45,7 +40,6 @@ fn is_exec(_metadata: &fs::Metadata) -> bool {
     false
 }
 
-/// `stat`
 pub fn stat(base: &Path, path: &RelPath) -> Result<StatInfo, FsError> {
     let host = resolve(base, path);
     let metadata = fs::symlink_metadata(&host).map_err(|error| io_at(path, error))?;
@@ -74,9 +68,6 @@ pub fn stat(base: &Path, path: &RelPath) -> Result<StatInfo, FsError> {
     })
 }
 
-/// `cat` with an optional logical window.
-///
-/// Lines are split on `\n`; a trailing `\r` is not part of the line.
 pub fn cat(
     base: &Path,
     path: &RelPath,
@@ -121,7 +112,6 @@ pub fn cat(
     })
 }
 
-/// `ls`, sorted by name bytes.
 pub fn ls(base: &Path, dir: &RelPath, limit: Option<u32>) -> Result<Vec<Entry>, FsError> {
     let host = resolve_existing(base, dir)?;
     let metadata = fs::metadata(&host).map_err(|error| io_at(dir, error))?;
@@ -154,7 +144,6 @@ pub fn ls(base: &Path, dir: &RelPath, limit: Option<u32>) -> Result<Vec<Entry>, 
     Ok(entries)
 }
 
-/// Literal `grep`. Recursive mode walks below `path` and skips `.git` and `.reassay`.
 pub fn grep_literal(
     base: &Path,
     path: &RelPath,
@@ -255,7 +244,6 @@ fn grep_inner(
     Ok(())
 }
 
-/// `sha256sum`
 pub fn sha256_file(base: &Path, path: &RelPath) -> Result<[u8; 32], FsError> {
     let host = resolve_existing(base, path)?;
     let bytes = fs::read(&host).map_err(|error| io_at(path, error))?;
@@ -264,11 +252,6 @@ pub fn sha256_file(base: &Path, path: &RelPath) -> Result<[u8; 32], FsError> {
     Ok(hasher.finalize().into())
 }
 
-/// Match one entry name against a bounded glob.
-///
-/// Supports `*` (any run of characters within one name) and `?` (one
-/// character); everything else matches literally. No path separator or
-/// recursive wildcard is recognized here.
 pub fn glob_match(name: &str, pattern: &str) -> bool {
     let name_chars: Vec<char> = name.chars().collect();
     let pattern_chars: Vec<char> = pattern.chars().collect();
@@ -308,10 +291,6 @@ pub fn glob_match(name: &str, pattern: &str) -> bool {
     pattern_chars[pat_idx..].iter().all(|c| *c == '*')
 }
 
-/// Bounded `find`: entries under `dir` whose name matches `pattern`.
-///
-/// Symlinks and `.git` / `.reassay` folders are skipped. Results are capped by
-/// `limit`; a recursive walk below `dir` happens only when `recursive` is set.
 pub fn find(
     base: &Path,
     dir: &RelPath,

@@ -3,7 +3,6 @@ use reassay_hlc::Hlc;
 use rusqlite::params;
 
 impl Store {
-    /// Insert one session record.
     pub fn insert_session(
         &self,
         session_id: &str,
@@ -23,7 +22,6 @@ impl Store {
         Ok(())
     }
 
-    /// Append one message to a session. Rows are never rewritten.
     pub fn append_session_message(
         &self,
         session_id: &str,
@@ -39,7 +37,6 @@ impl Store {
         Ok(())
     }
 
-    /// Read a session's messages in sequence order.
     pub fn read_session_messages(
         &self,
         session_id: &str,
@@ -62,7 +59,6 @@ impl Store {
         Ok(out)
     }
 
-    /// List every session record, ordered by id.
     pub fn list_sessions(&self) -> Result<Vec<SessionRow>, StoreError> {
         let mut statement = self
             .conn
@@ -81,7 +77,6 @@ impl Store {
         Ok(out)
     }
 
-    /// Seal or reopen a session. Message rows stay intact.
     pub fn set_session_archived(&self, session_id: &str, archived: bool) -> Result<(), StoreError> {
         self.conn.execute(
             "UPDATE sessions SET archived = ?2 WHERE session_id = ?1",

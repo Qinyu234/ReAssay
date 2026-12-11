@@ -10,7 +10,6 @@ mod session;
 mod trace;
 mod workspace;
 
-/// Dispatch one instruction.
 pub async fn dispatch(
     state: &AppState,
     method: &str,

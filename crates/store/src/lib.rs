@@ -1,9 +1,3 @@
-//! Metadata store.
-//!
-//! One SQLite database in WAL mode is the single metadata writer. Rows in the
-//! record tables are inserted and never rewritten; a database trigger enforces
-//! that, so append-only is a property of the store rather than a convention.
-
 mod context;
 mod mounts;
 mod sessions;
@@ -16,7 +10,6 @@ use std::fmt;
 
 pub(crate) const SCHEMA: &str = include_str!("schema.sql");
 
-/// Store failures.
 #[derive(Debug)]
 pub enum StoreError {
     Sql(rusqlite::Error),
@@ -57,7 +50,6 @@ impl From<rusqlite::Error> for StoreError {
     }
 }
 
-/// One recorded trace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TraceRow {
     pub trace_id: [u8; 16],
@@ -70,7 +62,6 @@ pub struct TraceRow {
     pub error_code: Option<String>,
 }
 
-/// One snapshot record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotRow {
     pub snapshot_id: [u8; 32],
@@ -80,7 +71,6 @@ pub struct SnapshotRow {
     pub hlc: Hlc,
 }
 
-/// One mount record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MountRow {
     pub workspace_id: String,
@@ -89,7 +79,6 @@ pub struct MountRow {
     pub snapshot_id: Option<[u8; 32]>,
 }
 
-/// One session record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRow {
     pub id: String,
@@ -97,7 +86,6 @@ pub struct SessionRow {
     pub archived: bool,
 }
 
-/// One appended session message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionMessage {
     pub seq: u32,
@@ -105,7 +93,6 @@ pub struct SessionMessage {
     pub payload: String,
 }
 
-/// One context record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextRow {
     pub id: String,
@@ -113,7 +100,6 @@ pub struct ContextRow {
     pub archived: bool,
 }
 
-/// One appended context event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextEventRow {
     pub seq: u32,
@@ -121,7 +107,6 @@ pub struct ContextEventRow {
     pub payload: String,
 }
 
-/// A single-writer handle to the metadata database.
 pub struct Store {
     conn: Connection,
 }

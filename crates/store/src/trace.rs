@@ -4,7 +4,6 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
 impl Store {
-    /// Open (or create) the database and apply the schema.
     pub fn open(path: &Path) -> Result<Store, StoreError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|_| StoreError::Corrupt("data dir"))?;
@@ -17,7 +16,6 @@ impl Store {
         Ok(Store { conn })
     }
 
-    /// Open an in-memory database, for tests only.
     pub fn open_memory() -> Result<Store, StoreError> {
         let conn = Connection::open_in_memory()?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -25,7 +23,6 @@ impl Store {
         Ok(Store { conn })
     }
 
-    /// Append one trace. Fails if the trace id already exists.
     pub fn append_trace(&self, row: &TraceRow) -> Result<(), StoreError> {
         self.conn.execute(
             "INSERT INTO traces (trace_id, hlc_wall_ms, hlc_counter, instruction, principal,
@@ -46,7 +43,6 @@ impl Store {
         Ok(())
     }
 
-    /// Number of recorded traces.
     pub fn count_traces(&self) -> Result<u64, StoreError> {
         let count: i64 = self
             .conn
@@ -54,7 +50,6 @@ impl Store {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
-    /// Highest HLC recorded so far, used to seed the clock after a restart.
     pub fn latest_hlc(&self) -> Result<Option<Hlc>, StoreError> {
         let row: Option<(i64, i64)> = self
             .conn
@@ -71,7 +66,6 @@ impl Store {
         }))
     }
 
-    /// Read one trace by id.
     pub fn read_trace(&self, trace_id: &[u8; 16]) -> Result<Option<TraceRow>, StoreError> {
         let mut statement = self.conn.prepare(
             "SELECT trace_id, hlc_wall_ms, hlc_counter, instruction, principal,
@@ -102,7 +96,6 @@ impl Store {
         }
     }
 
-    /// Read traces in HLC order, keyset paginated.
     pub fn read_traces(&self, limit: u32, after: Option<Hlc>) -> Result<Vec<TraceRow>, StoreError> {
         let (wall, counter) = match after {
             Some(hlc) => (

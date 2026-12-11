@@ -1,14 +1,8 @@
-//! Shared test-only filesystem guard. Not part of the product workspace.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-/// Recursively removed on drop. The drop asserts the removal so a leaked
-/// directory fails the test that owns it. While a test is already panicking the
-/// assertion is skipped, preserving the original failure, but removal is still
-/// attempted.
 fn create_scratch_dir(temp: PathBuf, fallback: PathBuf) -> PathBuf {
     let _ = std::fs::remove_dir_all(&temp);
     match std::fs::create_dir_all(&temp) {

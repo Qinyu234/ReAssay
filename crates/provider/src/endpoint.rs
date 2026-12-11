@@ -1,6 +1,5 @@
 use crate::ProviderError;
 
-/// A host and port parsed from a base URL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
     pub host: String,
@@ -9,7 +8,6 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    /// Parse `http://host:port[/prefix]`. HTTPS is rejected, not silently downgraded.
     pub fn parse(base_url: &str) -> Result<Endpoint, ProviderError> {
         let rest = base_url.strip_prefix("http://").ok_or_else(|| {
             ProviderError::Malformed(format!("only http is supported: {base_url}"))

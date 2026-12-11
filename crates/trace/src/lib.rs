@@ -1,9 +1,3 @@
-//! Content-addressed snapshot projection.
-//!
-//! One accepted instruction produces one trace. A snapshot is the tree the trace
-//! projects to. Trees are Merkle-shaped: a directory hash covers entry names,
-//! kinds, and child hashes.
-
 use reassay_path::RelPath;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -12,17 +6,13 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-/// Default cap on files visited by one projection.
 pub const DEFAULT_MAX_FILES: usize = 20_000;
-/// Files larger than this are recorded as skipped, not read.
 pub const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
-/// A file at or below the cap is read; a file above it is recorded oversized.
 pub fn is_oversized(len: u64) -> bool {
     len > MAX_FILE_BYTES
 }
 
-/// Errors raised while projecting a directory.
 #[derive(Debug)]
 pub enum ProjectionError {
     Io { path: String, source: io::Error },
@@ -57,7 +47,6 @@ Narrow the folder or raise the limit."
 
 impl std::error::Error for ProjectionError {}
 
-/// One directory entry in a projected tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TreeEntry {
     pub name: String,
@@ -70,7 +59,6 @@ pub struct TreeEntry {
     pub size: Option<u64>,
 }
 
-/// Everything one projection produced.
 #[derive(Debug, Default)]
 pub struct Projection {
     pub tree_id: [u8; 32],
@@ -82,17 +70,14 @@ pub struct Projection {
     pub oversized: usize,
 }
 
-/// SHA-256 of bytes as a hex string.
 pub use reassay_fsatoms::hex;
 
-/// SHA-256 of bytes.
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hasher.finalize().into()
 }
 
-/// Sort key matching git's directory rule: directories compare as `name/`.
 fn sort_key(entry: &TreeEntry) -> String {
     if entry.kind == "dir" {
         format!("{}/", entry.name)
@@ -101,7 +86,6 @@ fn sort_key(entry: &TreeEntry) -> String {
     }
 }
 
-/// Hash one entry list into a tree id.
 pub fn tree_id(entries: &[TreeEntry]) -> [u8; 32] {
     let mut sorted = entries.to_vec();
     sorted.sort_by_key(sort_key);
@@ -109,7 +93,6 @@ pub fn tree_id(entries: &[TreeEntry]) -> [u8; 32] {
     sha256(json.as_bytes())
 }
 
-/// Project a host directory into a snapshot.
 pub fn project_dir(root: &Path, max_files: usize) -> Result<Projection, ProjectionError> {
     let mut budget = max_files;
     let mut projection = Projection::default();
@@ -117,7 +100,6 @@ pub fn project_dir(root: &Path, max_files: usize) -> Result<Projection, Projecti
     Ok(projection)
 }
 
-/// Every child of `dir` that may enter the tree, sorted by name.
 fn children_of(
     dir: &Path,
     virtual_prefix: &str,

@@ -1,13 +1,6 @@
-//! Workflow specs and append-only runs.
-//!
-//! A spec is an immutable compiled graph. A run records one attempt sequence;
-//! retry appends a new attempt, fork copies a recorded prefix, and the source
-//! run is never rewritten.
-
 use reassay_pyflow::{compile, hash, Ir, PyflowError};
 use std::fmt;
 
-/// One recorded run event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     pub seq: u32,
@@ -15,14 +8,10 @@ pub struct Event {
     pub payload: String,
 }
 
-/// Workflow failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkflowError {
-    /// Sequence does not match the next event.
     Sequence,
-    /// Run is archived or cancelled and rejects new events.
     Sealed,
-    /// Compile failed.
     Compile(PyflowError),
 }
 
@@ -60,14 +49,12 @@ impl From<PyflowError> for WorkflowError {
     }
 }
 
-/// One immutable compiled workflow spec.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spec {
     pub workflow_id: [u8; 32],
     pub ir: Ir,
 }
 
-/// One execution of one spec.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
     pub run_id: String,
@@ -78,7 +65,6 @@ pub struct Run {
 }
 
 impl Spec {
-    /// Compile source into an immutable, content-addressed spec.
     pub fn define(source: &str) -> Result<Spec, WorkflowError> {
         let ir = compile(source)?;
         let workflow_id = hash(&ir);
@@ -87,7 +73,6 @@ impl Spec {
 }
 
 impl Run {
-    /// Start a run against a spec.
     pub fn start(spec: &Spec, run_id: &str) -> Self {
         Self {
             run_id: run_id.to_string(),
@@ -106,7 +91,6 @@ impl Run {
         self.archived
     }
 
-    /// Append one event against the expected next sequence.
     pub fn append(
         &mut self,
         expected_seq: u32,
@@ -126,7 +110,6 @@ impl Run {
         Ok(())
     }
 
-    /// Append an external signal event.
     pub fn signal(&mut self, signal: &str, payload: &str) -> Result<(), WorkflowError> {
         self.ensure_open()?;
         let seq = self.events.len() as u32;
@@ -138,7 +121,6 @@ impl Run {
         Ok(())
     }
 
-    /// Cancel the run: no new step starts afterwards.
     pub fn cancel(&mut self) {
         self.cancelled = true;
         let seq = self.events.len() as u32;
@@ -149,12 +131,10 @@ impl Run {
         });
     }
 
-    /// Seal the run; existing events stay readable.
     pub fn archive(&mut self) {
         self.archived = true;
     }
 
-    /// Read recorded events in sequence order.
     pub fn read(&self, from: Option<u32>, to: Option<u32>, limit: Option<u32>) -> Vec<&Event> {
         let start = from.unwrap_or(0);
         let end = to.unwrap_or(u32::MAX);
@@ -169,17 +149,14 @@ impl Run {
         out
     }
 
-    /// Number of recorded events.
     pub fn len(&self) -> usize {
         self.events.len()
     }
 
-    /// Whether the run has no events.
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
 
-    /// Fork a new run from a recorded prefix. The source run stays unchanged.
     pub fn fork(source: &Run, at: Option<u32>, new_id: &str) -> Run {
         let end = at.unwrap_or(u32::MAX);
         let events = source

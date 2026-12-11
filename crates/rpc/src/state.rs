@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// One live conversation: an append-only message list bound to one model.
 #[derive(Debug, Clone)]
 pub struct Session {
     pub id: String,
@@ -19,7 +18,6 @@ pub struct Session {
     pub messages: Vec<Message>,
 }
 
-/// Process state shared by every connection.
 pub struct AppState {
     pub store: Mutex<Store>,
     pub overlays: Mutex<HashMap<String, Overlay>>,
@@ -42,7 +40,6 @@ impl std::fmt::Debug for AppState {
     }
 }
 
-/// A typed instruction failure.
 #[derive(Debug, Clone)]
 pub struct RpcError {
     pub code: &'static str,
@@ -232,8 +229,6 @@ impl AppState {
         Ok(overlay.mounts().to_vec())
     }
 
-    /// Rebuild one workspace's overlay from persisted mounts, dropping any
-    /// in-memory-only mount state. Returns the restored mounts.
     #[expect(clippy::expect_used, reason = "invariant: store lock; overlays lock")]
     pub(crate) fn reload_mounts(&self, name: &str) -> Result<Vec<MountSpec>, RpcError> {
         let store = self.store.lock().expect("store lock");
@@ -259,7 +254,6 @@ fn mount_spec(row: &MountRow) -> MountSpec {
     }
 }
 
-/// Rebuild every persisted workspace overlay at startup.
 fn load_overlays(store: &Store) -> HashMap<String, Overlay> {
     let mut map = HashMap::new();
     let workspaces = store.list_workspaces().unwrap_or_default();
@@ -271,7 +265,6 @@ fn load_overlays(store: &Store) -> HashMap<String, Overlay> {
     map
 }
 
-/// Rebuild persisted sessions and their messages at startup.
 fn load_sessions(store: &Store) -> HashMap<String, Session> {
     let mut map = HashMap::new();
     for row in store.list_sessions().unwrap_or_default() {
@@ -294,7 +287,6 @@ fn load_sessions(store: &Store) -> HashMap<String, Session> {
     map
 }
 
-/// Rebuild persisted contexts and their events at startup.
 fn load_contexts(store: &Store) -> HashMap<String, Context> {
     let mut map = HashMap::new();
     for row in store.list_contexts().unwrap_or_default() {
@@ -318,8 +310,6 @@ fn message_from(role: &str, payload: &str) -> Message {
     }
 }
 
-/// Seed the id counter from persisted session/context ids so a restart never
-/// reuses a primary key.
 fn seed_seq(sessions: &HashMap<String, Session>, contexts: &HashMap<String, Context>) -> u64 {
     let mut max = 0u64;
     for id in sessions.keys().chain(contexts.keys()) {

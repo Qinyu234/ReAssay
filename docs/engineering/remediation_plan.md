@@ -233,9 +233,9 @@ Received independent empty-context review.
 | B1 Wall clock | PARTIAL |
 | B2 `#[allow]` / `#[expect]` | PARTIAL |
 | B3 `#[ignore]` | PARTIAL |
-| B4 Production `expect` | PARTIAL, roadmap BLOCKED on Q5; evaluated under default |
+| B4 Production `expect` | PARTIAL until re-review; Q5 answered: named invariant now, future ban |
 | B5 Printing | PARTIAL, roadmap BLOCKED on Q6; evaluated under default |
-| C1 Marker/rustdoc contradiction | PARTIAL, roadmap BLOCKED on Q3/Q4; evaluated under defaults |
+| C1 Marker/rustdoc contradiction | Q3/Q4 answered: all handwritten comments banned; implemented, re-review pending |
 | C2 Mechanical comments | PARTIAL |
 | D1 Provider split | PASS |
 | D2 RPC handlers split | PARTIAL |
@@ -338,6 +338,7 @@ Received independent empty-context review.
 - No production `expect` unnamed.
 - Current scanner `expect_call` output counts attributes too; Clippy + inspection are stronger.
 - Baseline says 41; current says 42; discrepancy does not itself show a violation.
+- Owner decision 2026-12-11: the named-invariant default stays; a future change bans all production `expect` and refactors the sites. Prior independent verdict was PASS under the default; re-verification is pending after the comment-policy change.
 - **Roadmap itself says BLOCKED on Q5.** Evaluated only under stated default; no owner answer found. Alternative Q5 remains “ban + refactor all sites.”
 
 ### B5 verified / gaps
@@ -553,8 +554,8 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 - [x] B3 acceptance: `#[ignore]` rejected; zero ignored; missing external test prints NOT_RUN + reason and fails; no always-pass replacement.
 - [ ] B4 acceptance: no production `expect` without named invariant; Clippy clean; no behavior change.
 - [ ] B5 acceptance: `println!` / `eprintln!` rejected outside `crates/reassayd/src/main.rs`; existing permitted sites retained; no printing moved to library.
-- [ ] C1 acceptance: marker taxonomy removed; rustdoc retained; `style.md` and `tools/lint.mjs` agree; lint clean.
-- [x] C2 acceptance: `// note` fails; `/// doc` passes; `//!`, `///`, no-comment rule mechanical.
+- [ ] C1 acceptance: marker taxonomy removed; rustdoc banned; `style.md` and `tools/lint.mjs` agree; lint clean.
+- [ ] C2 acceptance: `// note` fails; `/// doc` fails; `//!` fails; no-comment rule mechanical; re-review pending after the policy change.
 - [x] D1 acceptance: provider split modules; no provider/lib oversized; `cargo test -p reassay-provider`; public API unchanged; constants / errors / timeouts unchanged.
 - [ ] D2 acceptance: handlers split; no handlers oversized; `cargo test -p reassay-rpc`; no RPC name/payload changes; dispatch precedence unchanged; A2 limits hold.
 - [ ] D3 acceptance: store split modules; no store/lib oversized; `cargo test -p reassay-store`; schema byte-identical; SQL / column order / schema literal unchanged.
@@ -566,19 +567,19 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 
 ### Fix E1
 
-- [ ] Make `a_dead_model...` require exactly `provider_unreachable`, or another single verified code.
-- [ ] Make taken-port test assert `AddrInUse` / equivalent platform-specific variant plus stable app error if introduced.
-- [ ] Convert insufficient `is_err`-style checks to exact `PathError`, `ProviderError`, `FsError`, `StoreError`, `WorkspaceError`, `AuthorityError`, `ContextError`, stable `.code()`, or process variant.
-- [ ] Split `PathError::code()` testing into variant testing if shared `"invalid_path"` is insufficient.
+- [x] Make `a_dead_model...` require exactly `provider_unreachable`, or another single verified code.
+- [x] Make taken-port test assert `AddrInUse` / equivalent platform-specific variant plus stable app error if introduced.
+- [x] Convert insufficient `is_err`-style checks to exact `PathError`, `ProviderError`, `FsError`, `StoreError`, `WorkspaceError`, `AuthorityError`, `ContextError`, stable `.code()`, or process variant.
+- [x] Split `PathError::code()` testing into variant testing if shared `"invalid_path"` is insufficient.
 - [ ] Run `cargo test --workspace`, `node tools/lint.mjs`, `node tools/gates.mjs --only test`.
 
 ### Fix E2
 
 - [ ] Add WSL preflight helper checking every required executable.
-- [ ] Emit `NOT_RUN oracle parity: <missing tool> required` + reason.
-- [ ] Fail, never return / skip.
+- [x] Emit `NOT_RUN oracle parity: <missing tool> required` + reason.
+- [x] Fail, never return / skip.
 - [ ] Test with `PATH` missing `wsl.exe`, WSL present but missing individual GNU tools, and complete environment.
-- [ ] Verify no test can silently pass when external dependency absent.
+- [x] Verify no test can silently pass when external dependency absent.
 
 ### Fix E3
 

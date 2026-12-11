@@ -1,12 +1,6 @@
-//! Hybrid logical clock.
-//!
-//! The clock gives every recorded event a unique, monotonic order. It never
-//! resolves a conflict and never authorizes a write.
-
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// One hybrid logical timestamp.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Hlc {
     pub wall_ms: u64,
@@ -19,7 +13,6 @@ impl fmt::Display for Hlc {
     }
 }
 
-/// Wall-clock milliseconds since the Unix epoch.
 #[expect(
     clippy::disallowed_methods,
     reason = "clock boundary: this function is the single production wall-clock read"
@@ -32,7 +25,6 @@ pub fn wall_ms() -> u64 {
 }
 
 impl Hlc {
-    /// First timestamp for a process that starts at `wall_ms`.
     pub fn starting_at(wall_ms: u64) -> Self {
         Hlc {
             wall_ms,
@@ -40,8 +32,6 @@ impl Hlc {
         }
     }
 
-    /// Next timestamp. Strictly greater than the previous one, even if the
-    /// wall clock stands still or moves backwards.
     pub fn tick(&mut self, now_ms: u64) -> Hlc {
         if now_ms > self.wall_ms {
             self.wall_ms = now_ms;
@@ -52,7 +42,6 @@ impl Hlc {
         *self
     }
 
-    /// Next timestamp after observing a remote timestamp.
     pub fn observe(&mut self, remote: Hlc, now_ms: u64) -> Hlc {
         let wall = now_ms.max(self.wall_ms).max(remote.wall_ms);
         let counter = if wall == self.wall_ms && wall == remote.wall_ms {
@@ -69,7 +58,6 @@ impl Hlc {
         *self
     }
 
-    /// A comparable key for storage and cursors.
     pub fn key(&self) -> (u64, u32) {
         (self.wall_ms, self.counter)
     }

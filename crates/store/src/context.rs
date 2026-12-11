@@ -2,7 +2,6 @@ use super::{ContextEventRow, ContextRow, Store, StoreError};
 use rusqlite::params;
 
 impl Store {
-    /// Insert one context record.
     pub fn insert_context(&self, context_id: &str, model_spec: &str) -> Result<(), StoreError> {
         self.conn.execute(
             "INSERT INTO contexts (context_id, model_spec, archived) VALUES (?1, ?2, 0)",
@@ -11,7 +10,6 @@ impl Store {
         Ok(())
     }
 
-    /// Append one context event. Rows are never rewritten.
     pub fn append_context_event(
         &self,
         context_id: &str,
@@ -27,7 +25,6 @@ impl Store {
         Ok(())
     }
 
-    /// Read a context's events in sequence order.
     pub fn read_context_events(
         &self,
         context_id: &str,
@@ -50,7 +47,6 @@ impl Store {
         Ok(out)
     }
 
-    /// Seal or reopen a context. History rows stay intact.
     pub fn set_context_archived(&self, context_id: &str, archived: bool) -> Result<(), StoreError> {
         self.conn.execute(
             "UPDATE contexts SET archived = ?2 WHERE context_id = ?1",
@@ -59,7 +55,6 @@ impl Store {
         Ok(())
     }
 
-    /// List every context record, ordered by id.
     pub fn list_contexts(&self) -> Result<Vec<ContextRow>, StoreError> {
         let mut statement = self
             .conn

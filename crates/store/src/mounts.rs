@@ -3,7 +3,6 @@ use reassay_hlc::Hlc;
 use rusqlite::{params, OptionalExtension};
 
 impl Store {
-    /// Create a workspace.
     pub fn create_workspace(
         &self,
         workspace_id: &str,
@@ -23,7 +22,6 @@ impl Store {
         Ok(())
     }
 
-    /// Resolve a workspace id from its name.
     pub fn workspace_id_by_name(&self, name: &str) -> Result<Option<String>, StoreError> {
         let id = self
             .conn
@@ -36,7 +34,6 @@ impl Store {
         Ok(id)
     }
 
-    /// List every workspace as `(workspace_id, name)`, ordered by name.
     pub fn list_workspaces(&self) -> Result<Vec<(String, String)>, StoreError> {
         let mut statement = self
             .conn
@@ -51,7 +48,6 @@ impl Store {
         Ok(out)
     }
 
-    /// Add or replace one mount.
     pub fn put_mount(&self, mount: &MountRow) -> Result<(), StoreError> {
         self.conn.execute(
             "INSERT INTO mounts (workspace_id, mount_path, source_root, snapshot_id)
@@ -69,7 +65,6 @@ impl Store {
         Ok(())
     }
 
-    /// Remove one mount. Returns true when a row was removed.
     pub fn remove_mount(&self, workspace_id: &str, mount_path: &str) -> Result<bool, StoreError> {
         let affected = self.conn.execute(
             "DELETE FROM mounts WHERE workspace_id = ?1 AND mount_path = ?2",
@@ -78,7 +73,6 @@ impl Store {
         Ok(affected > 0)
     }
 
-    /// List mounts ordered by virtual path.
     pub fn list_mounts(&self, workspace_id: &str) -> Result<Vec<MountRow>, StoreError> {
         let mut statement = self.conn.prepare(
             "SELECT workspace_id, mount_path, source_root, snapshot_id

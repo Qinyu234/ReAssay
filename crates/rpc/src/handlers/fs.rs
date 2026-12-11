@@ -81,7 +81,6 @@ fn fs_ls_instruction(state: &AppState, params: &Map<String, Value>) -> Result<Va
     Ok(json!({ "entries": rows }))
 }
 
-/// Merge one listing across every overlay layer, highest layer first.
 fn merge_listing(
     overlay: &Overlay,
     dir: &RelPath,

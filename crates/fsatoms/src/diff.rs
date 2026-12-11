@@ -1,6 +1,5 @@
 use crate::types::Hunk;
 
-/// Line diff, single hunk: the minimal region that differs between two texts.
 pub fn diff_text(old: &[u8], new: &[u8]) -> Option<Hunk> {
     let old_text = String::from_utf8_lossy(old).to_string();
     let new_text = String::from_utf8_lossy(new).to_string();

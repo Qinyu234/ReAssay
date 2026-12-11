@@ -1,18 +1,10 @@
-//! Read registration, write claims, and takeover.
-//!
-//! Reads do not contend. Writes hold one exclusive claim per scope; a stale
-//! expected-state fails closed, and takeover revokes the prior holder.
-
 use reassay_path::RelPath;
 use std::collections::HashMap;
 use std::fmt;
 
-/// Authority failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthorityError {
-    /// No grant for the scope, or the claim is held by another principal.
     Denied,
-    /// Claimed expected snapshot does not match the current state.
     Stale,
 }
 
@@ -42,7 +34,6 @@ impl fmt::Display for AuthorityError {
 
 impl std::error::Error for AuthorityError {}
 
-/// One active or revoked write claim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Claim {
     pub principal: String,
@@ -57,7 +48,6 @@ struct Grant {
     scope: RelPath,
 }
 
-/// Grant and claim registry. In-memory; durability is owned by the store.
 #[derive(Debug, Default)]
 pub struct Authority {
     grants: Vec<Grant>,
@@ -69,7 +59,6 @@ impl Authority {
         Self::default()
     }
 
-    /// Register a read grant. A child scope must sit inside an existing parent grant.
     pub fn grant(
         &mut self,
         principal: &str,
@@ -92,14 +81,12 @@ impl Authority {
         Ok(())
     }
 
-    /// True when a registered grant covers the scope for this principal.
     pub fn check_read(&self, principal: &str, scope: &RelPath) -> bool {
         self.grants
             .iter()
             .any(|grant| grant.principal == principal && scope.is_within(&grant.scope))
     }
 
-    /// Claim exclusive write on a scope against an expected snapshot hash.
     pub fn claim_write(
         &mut self,
         principal: &str,
@@ -127,7 +114,6 @@ impl Authority {
         Ok(())
     }
 
-    /// Take over a scope: revoke the prior claim and record the new holder.
     pub fn takeover(&mut self, principal: &str, scope: &RelPath) {
         let key = scope.as_str().to_string();
         self.claims.insert(
@@ -141,7 +127,6 @@ impl Authority {
         );
     }
 
-    /// Check the active write claim holder matches the principal and scope.
     pub fn check_write(&self, principal: &str, scope: &RelPath) -> Result<(), AuthorityError> {
         let holder = self.claims.values().find(|claim| {
             !claim.revoked && claim.principal == principal && scope.is_within(&claim.scope)
@@ -152,7 +137,6 @@ impl Authority {
         }
     }
 
-    /// Release the caller's own claim; another holder cannot release it.
     pub fn release(&mut self, principal: &str, scope: &RelPath) -> Result<(), AuthorityError> {
         let key = scope.as_str().to_string();
         let holder = self.claims.get(&key).map(|claim| claim.principal.as_str());

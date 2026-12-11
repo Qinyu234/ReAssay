@@ -1,16 +1,8 @@
-//! Canonical relative path validation.
-//!
-//! A `RelPath` is the only path type that crosses the boundary into a filesystem root.
-//! It is validated once at the boundary and trusted inside.
-
 use std::fmt;
 
-/// Maximum bytes in one path segment.
 pub const MAX_SEGMENT_BYTES: usize = 255;
-/// Maximum bytes in a whole path.
 pub const MAX_PATH_BYTES: usize = 4096;
 
-/// Every way a candidate path can be rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathError {
     Empty,
@@ -28,7 +20,6 @@ pub enum PathError {
 }
 
 impl PathError {
-    /// Stable machine-readable code used on the wire.
     pub fn code(self) -> &'static str {
         "invalid_path"
     }
@@ -76,22 +67,18 @@ fn is_reserved(segment: &str) -> bool {
     RESERVED_NAMES.contains(&lowered.as_str())
 }
 
-/// A validated path relative to one root. Never absolute, never escapes its root.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RelPath(String);
 
 impl RelPath {
-    /// The root itself. Not accepted from user input; produced internally.
     pub fn root() -> Self {
         RelPath(String::new())
     }
 
-    /// True for the root path.
     pub fn is_root(&self) -> bool {
         self.0.is_empty()
     }
 
-    /// Validate a candidate path.
     pub fn parse(raw: &str) -> Result<Self, PathError> {
         if raw.is_empty() {
             return Err(PathError::Empty);
@@ -117,34 +104,28 @@ impl RelPath {
         Ok(RelPath(raw.to_string()))
     }
 
-    /// The path as validated text, always `/` separated.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
-    /// Segments in order. Empty at the root.
     pub fn segments(&self) -> impl Iterator<Item = &str> {
         self.0.split('/').filter(|segment| !segment.is_empty())
     }
 
-    /// Number of segments.
     pub fn depth(&self) -> usize {
         self.segments().count()
     }
 
-    /// Last segment. Empty at the root.
     pub fn file_name(&self) -> &str {
         self.0.rsplit('/').next().unwrap_or("")
     }
 
-    /// Parent path, `None` at the root.
     pub fn parent(&self) -> Option<RelPath> {
         self.0
             .rsplit_once('/')
             .map(|(head, _)| RelPath(head.to_string()))
     }
 
-    /// Append one relative child path and revalidate the result.
     pub fn join(&self, child: &str) -> Result<RelPath, PathError> {
         if child.starts_with('/') || child.starts_with('\\') || has_drive_prefix(child) {
             return Err(PathError::Absolute);
@@ -155,7 +136,6 @@ impl RelPath {
         RelPath::parse(&format!("{}/{}", self.0, child))
     }
 
-    /// True when `self` equals `ancestor` or lies beneath it.
     pub fn is_within(&self, ancestor: &RelPath) -> bool {
         if ancestor.is_root() || self == ancestor {
             return true;
@@ -163,7 +143,6 @@ impl RelPath {
         self.0.starts_with(&format!("{}/", ancestor.0))
     }
 
-    /// Remove `ancestor` from the front, returning the remainder.
     pub fn strip_prefix(&self, ancestor: &RelPath) -> Option<RelPath> {
         if ancestor.is_root() {
             return Some(self.clone());
@@ -176,7 +155,6 @@ impl RelPath {
             .map(|rest| RelPath(rest.to_string()))
     }
 
-    /// Build from already-validated segments.
     pub fn from_segments(segments: &[&str]) -> Result<RelPath, PathError> {
         if segments.is_empty() {
             return Err(PathError::Empty);

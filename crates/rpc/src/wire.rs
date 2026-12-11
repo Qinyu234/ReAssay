@@ -6,7 +6,6 @@ use tokio::net::TcpListener;
 use crate::handlers::dispatch;
 use crate::state::{AppState, RpcError};
 
-/// Largest accepted request body.
 pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 struct Request {
@@ -14,7 +13,6 @@ struct Request {
     body: String,
 }
 
-/// Wrap one result or error in a JSON-RPC 2.0 envelope.
 pub fn envelope(id: &Value, outcome: Result<Value, RpcError>) -> Value {
     match outcome {
         Ok(result) => successful(id, result),
@@ -42,7 +40,6 @@ fn invalid_json() -> Value {
     json!({ "jsonrpc": "2.0", "id": Value::Null, "error": error })
 }
 
-/// Handle one JSON-RPC body.
 pub async fn handle_body(state: &AppState, body: &str) -> Value {
     let parsed: Value = match serde_json::from_str(body) {
         Ok(value) => value,
@@ -77,7 +74,6 @@ pub async fn handle_body(state: &AppState, body: &str) -> Value {
     envelope(&id, dispatch(state, &method, &params).await)
 }
 
-/// Serve until the listener fails.
 pub async fn serve(listener: TcpListener, state: Arc<AppState>) -> std::io::Result<()> {
     loop {
         let (socket, _) = listener.accept().await?;

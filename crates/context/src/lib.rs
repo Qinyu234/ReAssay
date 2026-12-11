@@ -1,12 +1,5 @@
-//! Append-only model context.
-//!
-//! One context owns an ordered event stream bound to one model spec. Events
-//! are inserted, never rewritten; a sequence mismatch or an archived context
-//! fails closed instead of silently repairing the stream.
-
 use std::fmt;
 
-/// One recorded context event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     pub seq: u32,
@@ -14,12 +7,9 @@ pub struct Event {
     pub payload: String,
 }
 
-/// Context failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContextError {
-    /// Append rejected because the context is archived.
     Archived,
-    /// Expected sequence does not match the next sequence.
     Sequence,
 }
 
@@ -49,7 +39,6 @@ impl fmt::Display for ContextError {
 
 impl std::error::Error for ContextError {}
 
-/// One append-only event stream bound to one model spec.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Context {
     pub id: String,
@@ -59,7 +48,6 @@ pub struct Context {
 }
 
 impl Context {
-    /// Create an empty context bound to one model spec.
     pub fn create(id: &str, model_spec: &str) -> Self {
         Self {
             id: id.to_string(),
@@ -69,12 +57,10 @@ impl Context {
         }
     }
 
-    /// True when the context is sealed.
     pub fn is_archived(&self) -> bool {
         self.archived
     }
 
-    /// Append one event against the expected next sequence.
     pub fn append(
         &mut self,
         expected_seq: u32,
@@ -96,12 +82,10 @@ impl Context {
         Ok(())
     }
 
-    /// Seal the context. Existing events stay readable.
     pub fn archive(&mut self) {
         self.archived = true;
     }
 
-    /// Read events in sequence order, optionally bounded by a range and limit.
     pub fn read(&self, from: Option<u32>, to: Option<u32>, limit: Option<u32>) -> Vec<&Event> {
         let start = from.unwrap_or(0);
         let end = to.unwrap_or(u32::MAX);
@@ -116,7 +100,6 @@ impl Context {
         out
     }
 
-    /// Search canonical event text for a literal substring.
     pub fn grep(&self, pattern: &str) -> Vec<&Event> {
         self.events
             .iter()
@@ -124,12 +107,10 @@ impl Context {
             .collect()
     }
 
-    /// Number of recorded events.
     pub fn len(&self) -> usize {
         self.events.len()
     }
 
-    /// True when no events are recorded.
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }

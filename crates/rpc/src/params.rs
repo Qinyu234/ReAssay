@@ -35,9 +35,6 @@ pub(crate) fn param_opt_u32(
     }
 }
 
-/// A virtual path parameter. The empty string means the workspace root: `RelPath`
-/// has no text form for root, so the translation happens here, once, instead of
-/// widening the path grammar.
 pub(crate) fn param_relpath(params: &Map<String, Value>, key: &str) -> Result<RelPath, RpcError> {
     let raw = param_str(params, key)?;
     if raw.is_empty() {
