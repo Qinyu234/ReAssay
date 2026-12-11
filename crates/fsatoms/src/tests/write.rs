@@ -157,6 +157,7 @@ fn compensation_restores_the_tree_hash() {
     fs::write(dir.0.join("a.txt"), b"one").unwrap();
     fs::write(dir.0.join("b.txt"), b"two").unwrap();
     let before = tree_hash(&dir.0);
+    let before_state = tree_snapshot(&dir.0);
 
     let inverses = vec![
         tee(&dir.0, &rel("c.txt"), b"three", false, true, false).unwrap(),
@@ -165,8 +166,10 @@ fn compensation_restores_the_tree_hash() {
     ];
 
     assert_ne!(tree_hash(&dir.0), before);
+    assert_ne!(tree_snapshot(&dir.0), before_state);
     compensate(&dir.0, &inverses).unwrap();
     assert_eq!(tree_hash(&dir.0), before);
+    assert_eq!(tree_snapshot(&dir.0), before_state);
 }
 
 #[test]

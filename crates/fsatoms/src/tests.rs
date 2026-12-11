@@ -36,6 +36,7 @@ fn leaked_directory_fails_the_owning_test() {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(dir)));
     assert!(result.is_err(), "failed cleanup must panic the owning test");
     fs::remove_file(&path).unwrap();
+    assert!(!path.exists(), "manual cleanup must leave nothing behind");
 }
 
 fn tree_hash(base: &Path) -> [u8; 32] {
@@ -63,4 +64,43 @@ fn hash_entry(base: &Path, path: PathBuf, walk: &mut Vec<PathBuf>, hasher: &mut 
     if let Ok(bytes) = fs::read(&path) {
         hasher.update(bytes);
     }
+}
+
+#[cfg(unix)]
+fn is_executable(metadata: &fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    metadata.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable(_metadata: &fs::Metadata) -> bool {
+    false
+}
+
+fn tree_snapshot(base: &Path) -> Vec<(String, Option<Vec<u8>>, bool)> {
+    let mut out = Vec::new();
+    let mut walk = vec![base.to_path_buf()];
+    while let Some(dir) = walk.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let relative = path
+                .strip_prefix(base)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let metadata = fs::symlink_metadata(&path).unwrap();
+            if metadata.is_dir() {
+                out.push((format!("{relative}/"), None, false));
+                walk.push(path);
+            } else {
+                out.push((
+                    relative,
+                    Some(fs::read(&path).unwrap()),
+                    is_executable(&metadata),
+                ));
+            }
+        }
+    }
+    out.sort();
+    out
 }

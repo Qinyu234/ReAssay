@@ -13,8 +13,12 @@ fn wsl_path(path: &Path) -> String {
     format!("/mnt/{drive}{rest}", drive = drive.to_ascii_lowercase())
 }
 
+const WSL_DISTRO: &str = "Ubuntu-24.04";
+
 fn wsl_bash(script: &str) -> Option<(i32, String)> {
     let output = Command::new("wsl.exe")
+        .arg("-d")
+        .arg(WSL_DISTRO)
         .arg("--")
         .arg("bash")
         .arg("-lc")

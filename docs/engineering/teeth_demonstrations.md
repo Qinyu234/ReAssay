@@ -4,7 +4,7 @@ Each workspace test suite gets one deliberate source mutation that must make it
 fail, the observed failure, a restore, and a restored pass. A suite without a
 recorded demonstration is not done.
 
-Status: suite enumeration complete; demonstrations pending.
+Status: suite enumeration complete; one demonstration recorded (reassay-fsatoms).
 
 ## Suite enumeration
 
@@ -18,7 +18,7 @@ a workspace member, so it has no suite of its own.
 | `reassay-authority` lib | `cargo test -p reassay-authority --lib` | pending |
 | `reassay-context` lib | `cargo test -p reassay-context --lib` | pending |
 | `reassay-experiment` lib | `cargo test -p reassay-experiment --lib` | pending |
-| `reassay-fsatoms` lib | `cargo test -p reassay-fsatoms --lib` | pending |
+| `reassay-fsatoms` lib | `cargo test -p reassay-fsatoms --lib` | documented below |
 | `reassay-hlc` lib | `cargo test -p reassay-hlc --lib` | pending |
 | `reassay-path` lib | `cargo test -p reassay-path --lib` | pending |
 | `reassay-provider` lib | `cargo test -p reassay-provider --lib` | pending |
@@ -46,4 +46,19 @@ restored_result: pass
 
 ## Records
 
-None yet. No suite is claimed as having teeth until its record is present.
+### reassay-fsatoms lib
+
+```text
+suite: reassay-fsatoms lib
+mutation: in `glob_match`, `name_idx = star + 1` replaced by `name_idx = star * 1`
+file:line: crates/fsatoms/src/atoms.rs (backtracking fallback in glob_match)
+command: cargo test -p reassay-fsatoms glob_match
+observed_failure: exit 101; panicked at atoms.rs: `glob_match must make progress`;
+  2 failed: glob_match_matches_a_naive_reference_on_short_inputs,
+  glob_match_terminates_on_backtracking_inputs
+restore: reverted the line to `name_idx = star + 1`
+restored_command: cargo test -p reassay-fsatoms glob_match
+restored_result: pass (3 passed; 0 failed)
+```
+
+No other suite is claimed as having teeth until its record is present.

@@ -53,12 +53,12 @@ here when marking a checkbox. `FAIL`/`PARTIAL` items remain unchecked.
 | CHK-056 | PASS | `reassayd/tests/process.rs:6-10` `scratch() -> ScratchDir`; 4 uses; reassayd 6 unit + 5 process passed. |
 | CHK-057 | PASS | `workspace/src/lib.rs:193-197` `tmp() -> ScratchDir`; no remaining `scratch`/`create_dir_all`; `cargo test -p reassay-workspace` 12 passed. |
 | CHK-058 | PASS | `trace/src/lib.rs:263-267` `temp_dir() -> ScratchDir`; all dir tests use it; `cargo test -p reassay-trace` 14 passed. |
-| CHK-059 | PARTIAL | `fsatoms/src/tests.rs:30-39` manually removes dir/file but lacks final `assert!(!path.exists())`; other manual test and `TempDir` Drop do check. Checkbox open. |
+| CHK-059 | PASS | Re-check: `fsatoms/src/tests.rs:39` now asserts `!path.exists()` after manual cleanup; the other manual test and `TempDir::drop` already check; targeted test passes. |
 | CHK-060 | PASS | `fsatoms/src/tests.rs:30-39` synthetic leak test asserts a failed cleanup panics; passes; lint has no temp-dir rule, test-harness branch proven. |
 | CHK-061 | PARTIAL | `cargo test --workspace --no-fail-fast` exits 101: fsatoms 15 oracle failures `NOT_RUN oracle parity: bash required`; all other suites pass; `%TEMP%` count 6667 before/after, no new entries, no `target/reassay-test-temp`. Checkbox open due to the full-workspace failure. |
 | CHK-062 | PASS | `determinism_inventory.md` inventories claims + exclusions; `node tools/scan.mjs --only determinism` gaps 0; `node tools/test-determinism.mjs` clean. |
 | CHK-063 | PASS | Inventory requires two complete runs; verified in store/trace/pyflow/workflow tests and pyflow fuzz target; scan rejects single-run claim tests. |
-| CHK-064 | PARTIAL | Named tests compare full output, but `trace/src/lib.rs:433` compares only `tree_id`, `fsatoms/src/tests/write.rs:159-169` only `tree_hash`, `store/src/tests.rs:134-143` only table counts. Checkbox open. |
+| CHK-064 | PASS | Re-check: trace test compares canonical sorted JSON and ties `tree_id` to its sha256; fsatoms compensation compares full tree snapshot (path, bytes, exec) + hash; store compares complete rows. Targeted tests 19 + 14 + 1 passed; determinism + lint clean. |
 | CHK-065 | PASS | `store/src/tests.rs:383-389` formats twice and asserts full debug bytes equal; `cargo test -p reassay-store --lib` 19 passed. |
 | CHK-066 | PASS | `trace/src/lib.rs:284-292` projects twice and asserts full `Projection` debug bytes; `cargo test -p reassay-trace --lib` 14 passed. |
 | CHK-067 | PASS | `trace/src/lib.rs:294-302` two content-identical dirs, full `Projection` debug bytes; trace 14 passed. |
@@ -66,6 +66,14 @@ here when marking a checkbox. `FAIL`/`PARTIAL` items remain unchecked.
 | CHK-069 | PASS | `fuzz/fuzz_targets/pyflow_compile.rs:11-16` full `Result<Ir, PyflowError>` equality + separate hash; `Ir` has no `Serialize`; source review. |
 | CHK-070 | PASS | `oracle_parity.md:38` matches strengthened target; `:23-29` matches 15 GNU comparisons; `:37-39` fuzz targets; `:15` matches gates corpus NOT_RUN; partial claims downgraded. |
 | CHK-071 | PASS | `tools/scan.mjs:249-307` determinism scan (inventory membership, repeated call, `assert_eq!`); `node tools/test-determinism.mjs` clean. |
+| CHK-101 | PASS | `tools/scan.mjs` E10 `scanOutbound` + `tools/test-outbound.mjs` gate; `--only outbound` 0 findings; gate clean. |
+| CHK-102 | PASS | Raw source slices; non-loopback URL only in connection context plus literal non-loopback `TcpStream`/`UdpSocket::connect`; sandbox fixture yields external findings; repo 0. Heuristic ±160 char context documented. |
+| CHK-103 | PASS | `curl`/`wget`, `reqwest::`/`hyper::`/`ureq::`, DNS APIs detected on raw text; sandbox 8 findings; repo 0. Residual `UdpSocket::send_to` / `dig` not covered, no repo use. |
+| CHK-104 | PASS | Applied reading: no outbound internet, loopback servers permitted; recorded in `tools/scan.mjs:198-202`, `test-outbound.mjs:5-7`, `ROADMAP.md`, `remediation_plan.md`. |
+| CHK-105 | PASS | `TcpStream`/`TcpListener`/`tokio::net`/`Command::new`/`tokio::spawn` counted; client crates flagged; repo counts Command 2, TcpListener 10, tokio::net 2, tokio::spawn 6, TcpStream 3. |
+| CHK-106 | PASS | Local binds counted, not findings; computed connect accepted only with a loopback bind in the same slice; sandbox local cases 0 findings; assumption documented. |
+| CHK-107 | PASS | Static verification: every client endpoint is a `127.0.0.1` listener or `http://127.0.0.1:1`; `https://example.com` only passed to `origin_allowed`; no external resolution/connection; no packet capture. |
+| CHK-108 | PASS | Applied reading recorded in `ROADMAP.md` and `remediation_plan.md`; stricter “no network clients” reading explicitly not applied; detector teeth recorded; lint clean. |
 | CHK-078 | PASS | `tools/test-size.mjs`; Node built-ins only; `node tools/test-size.mjs`; `node tools/test-size.mjs --check`; lint clean; output currently equal. |
 | CHK-079 | PASS | `#[test]`, `#[tokio::test]`, `#[tokio::test(...)]`, `#[cfg(test)]`, extra attrs; nested block comments; raw strings; escaped quotes; `parse_error_is_reported` restored; no test removed/weakened; HEAD→current 262→263 added-only. |
 | CHK-080 | PASS | `flags()` mechanical checks `network`, `database`, `filesystem`, `threads`, `sleep`, `external_process`; synthetic checks; report `External process`. |
@@ -80,3 +88,9 @@ here when marking a checkbox. `FAIL`/`PARTIAL` items remain unchecked.
 | CHK-088 | PASS | `tools/test-no-internal-mocks.mjs`; `mocks production=0 test=0`; rejects `mockall`, `mockito`, `wiremock`, `Mock`, `Fake`, `Stub`. |
 | CHK-089 | PASS | `stub_server`, `stub_pong_server`, test-local provider servers at external boundary; no test-doubles replace internals; scan clean. |
 | CHK-090 | PASS | no mock replaces internal function; `mocks` scan 0; `test-no-internal-mocks`; no tests weakened. |
+| CHK-072 | PASS | `docs/engineering/counterexamples.md` exists (64 lines; CE-2026-12-10-001/002). |
+| CHK-073 | PASS | CE-001 backed by real `fsatoms/src/tests/write.rs:25` and scoped 14/14; CE-002 matches saved MISSED/TIMEOUT snapshot; no fabrication. |
+| CHK-074 | PASS | Both cases carry all nine labels; CE-001 exact timestamp; CE-002 date-only with “exact clock time was not retained”. |
+| CHK-075 | PASS | `counterexamples.md:5-37` records `component_missing` forced true, named test, 14 mutants / 14 caught; targeted test passes in WSL. |
+| CHK-076 | PARTIAL | `counterexamples.md:39-64` has only aggregate event sequence; survivors are copied MISSED/TIMEOUT lines with no per-survivor sequence or fields. Checkbox open. |
+| CHK-077 | PASS | `fuzz/artifacts` 0 files, no crash/timeout/leak/oom artifacts; no fuzz failure claimed or fabricated. |

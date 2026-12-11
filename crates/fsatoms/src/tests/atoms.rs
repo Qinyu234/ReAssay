@@ -352,6 +352,32 @@ fn glob_match_matches_a_naive_reference_on_short_inputs() {
 }
 
 #[test]
+fn glob_match_terminates_on_backtracking_inputs() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let cases = [("ab", "*b"), ("abc", "a*c"), ("aa", "aa"), ("aaaa", "*a*a")];
+    for (name, pattern) in cases {
+        let (sender, receiver) = mpsc::channel();
+        let owned_name = name.to_string();
+        let owned_pattern = pattern.to_string();
+        std::thread::spawn(move || {
+            let _ = sender.send(glob_match(&owned_name, &owned_pattern));
+        });
+        let actual = receiver.recv_timeout(Duration::from_secs(5));
+        let expected = naive_glob_match(
+            &name.chars().collect::<Vec<_>>(),
+            &pattern.chars().collect::<Vec<_>>(),
+        );
+        assert_eq!(
+            actual,
+            Ok(expected),
+            "glob_match must terminate: name={name:?} pattern={pattern:?}"
+        );
+    }
+}
+
+#[test]
 fn find_matches_recursively_and_skips_hidden() {
     let dir = TempDir::new("find");
     fs::create_dir_all(dir.0.join("src")).unwrap();

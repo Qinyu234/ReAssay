@@ -430,7 +430,17 @@ mod tests {
             exec: Some(false),
             size: Some(1),
         };
-        assert_eq!(tree_id(&[a.clone(), b.clone()]), tree_id(&[b, a]));
+        let forward = [a.clone(), b.clone()];
+        let reverse = [b, a];
+        assert_eq!(tree_id(&forward), tree_id(&reverse));
+        let canonical = |entries: &[TreeEntry]| {
+            let mut sorted = entries.to_vec();
+            sorted.sort_by_key(sort_key);
+            serde_json::to_string(&sorted).unwrap()
+        };
+        assert_eq!(canonical(&forward), canonical(&reverse));
+        assert_eq!(tree_id(&forward), sha256(canonical(&forward).as_bytes()));
+        assert_eq!(tree_id(&reverse), sha256(canonical(&reverse).as_bytes()));
     }
 
     #[test]

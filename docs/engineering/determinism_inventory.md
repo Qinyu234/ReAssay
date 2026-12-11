@@ -21,16 +21,16 @@ the unit-test scanner, runs them.
 | `crates/store/src/tests.rs::store_debug_is_stable` | stable debug | yes | full debug bytes, pinned |
 | `crates/trace/src/lib.rs::empty_dir_has_a_stable_hash` | stable projection | yes | full `Projection` debug bytes |
 | `crates/trace/src/lib.rs::same_bytes_produce_the_same_tree_id` | same bytes → same tree | yes | full `Projection` debug bytes |
-| `crates/trace/src/lib.rs::tree_id_is_order_independent` | order-independent id | two orderings | full `tree_id` for both orderings |
+| `crates/trace/src/lib.rs::tree_id_is_order_independent` | order-independent id | two orderings | canonical sorted JSON for both orderings, and each `tree_id` tied to `sha256` of that JSON |
 | `crates/pyflow/src/lib.rs::same_source_compiles_to_the_same_hash` | deterministic compile | 100 runs | full `Ir` + hash |
 | `crates/workflow/src/lib.rs::define_is_content_addressed` | content address | yes | full `Spec` debug + `workflow_id` |
 | `crates/store/src/tests.rs::traces_round_trip_in_order` | round trip | n/a | full `TraceRow` list |
 | `crates/store/src/tests.rs::workspace_and_mounts_round_trip` | round trip | n/a | full `MountRow` |
 | `crates/store/src/tests.rs::mount_snapshot_round_trips_bytes` | byte round trip | n/a | full `MountRow` |
 | `crates/store/src/tests.rs::trace_id_round_trips_bytes` | byte round trip | n/a | full `TraceRow` |
-| `crates/store/src/tests.rs::repeated_content_rows_are_stored_once` | idempotent store | yes (insert twice) | table counts |
+| `crates/store/src/tests.rs::repeated_content_rows_are_stored_once` | idempotent store | yes (insert twice) | full `(tree_id, entries_json)` and `(blob_id, raw_size, stored_size)` rows |
 | `crates/fsatoms/src/tests/write.rs::mkdir_and_rmdir_round_trip` | filesystem round trip | yes (create/remove) | full filesystem state |
-| `crates/fsatoms/src/tests/write.rs::compensation_restores_the_tree_hash` | restore hash | yes (before/after) | full tree hash |
+| `crates/fsatoms/src/tests/write.rs::compensation_restores_the_tree_hash` | restore hash | yes (before/after) | full tree snapshot (path, bytes, exec) + tree hash |
 | `crates/fsatoms/src/tests/atoms.rs::hash_matches_known_digest` | known hash | n/a | pinned digest |
 | `crates/rpc/src/tests/write.rs::grant_and_release_round_trip` | grant round trip | n/a | grant state across both calls |
 | `crates/provider/src/lib.rs::chat_round_trips_against_a_stub` | decode round trip | n/a | full `ChatReply` |

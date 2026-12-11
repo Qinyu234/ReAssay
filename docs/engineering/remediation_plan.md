@@ -603,7 +603,7 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 - [x] Convert reassayd `scratch` + tests.
 - [x] Convert workspace `tmp`, `mount`, `scratch`, direct `create_dir_all`.
 - [x] Convert trace `temp_dir` + tests.
-- [ ] Add final `!exists()` checks for tests with manual cleanup.
+- [x] Add final `!exists()` checks for tests with manual cleanup.
 - [x] Add a synthetic leak test proving `node tools/lint.mjs` or test harness fails.
 - [ ] Run full workspace tests and verify temporary-entry count is unchanged.
 
@@ -611,7 +611,7 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 
 - [x] Inventory every test claiming deterministic / stable / repeated / content-addressed / round-trip output.
 - [x] Require two complete runs under identical conditions.
-- [ ] Compare full output byte-for-byte, not `is_ok`, `tree_id`, `hash`, partial fields, or known-string single output.
+- [x] Compare full output byte-for-byte, not `is_ok`, `tree_id`, `hash`, partial fields, or known-string single output.
 - [x] Fix `store_debug_is_stable`.
 - [x] Fix `empty_dir_has_a_stable_hash`.
 - [x] Fix `same_bytes_produce_the_same_tree_id`.
@@ -622,9 +622,9 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 
 ### Fix E6
 
-- [ ] Create `docs/engineering/counterexamples.md`.
-- [ ] Record at least real observed counterexamples; do not fabricate.
-- [ ] Required per case:
+- [x] Create `docs/engineering/counterexamples.md`.
+- [x] Record at least real observed counterexamples; do not fabricate.
+- [x] Required per case:
   ```text
   time:
   event_sequence:
@@ -637,9 +637,9 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
   minimization_or_reduction:
   status:
   ```
-- [ ] Include real `guard_components` mutation event already observed: match guard `component_missing` forced true; test `non_not_found_component_errors_are_not_treated_as_absence`; targeted re-run 14/14.
+- [x] Include real `guard_components` mutation event already observed: match guard `component_missing` forced true; test `non_not_found_component_errors_are_not_treated_as_absence`; targeted re-run 14/14.
 - [ ] Include full-workspace mutation survivors only with actual event sequence; add missing fields rather than copying `MISSED` lines.
-- [ ] Include fuzz artifacts only if actual failures exist; copy reproducer and record minimization.
+- [x] Include fuzz artifacts only if actual failures exist; copy reproducer and record minimization.
 
 ### Fix E7
 
@@ -687,14 +687,14 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 
 ### Fix E10
 
-- [ ] Implement `tools/scan.mjs` E10 scan or separate `tools/test-outbound.mjs`.
-- [ ] Reject test modules making calls to external internet / non-loopback destinations.
-- [ ] Reject external URLs in spawned `curl`, `wget`, HTTP clients, DNS exfiltration, etc.
-- [ ] Permit test-local loopback if requirement means “no outbound internet”; if requirement means “no network clients in test modules,” convert local tests explicitly.
-- [ ] Scan `TcpStream`, `TcpListener`, `tokio::net`, `reqwest`, `hyper`, `ureq`, `std::process::Command`, `tokio::spawn`.
-- [ ] Distinguish local test-server creation from actual outbound call.
-- [ ] Verify no test contacts external internet.
-- [ ] Record which strict reading is applied; do not silently reinterpret acceptance.
+- [x] Implement `tools/scan.mjs` E10 scan or separate `tools/test-outbound.mjs`.
+- [x] Reject test modules making calls to external internet / non-loopback destinations.
+- [x] Reject external URLs in spawned `curl`, `wget`, HTTP clients, DNS exfiltration, etc.
+- [x] Permit test-local loopback if requirement means “no outbound internet”; if requirement means “no network clients in test modules,” convert local tests explicitly.
+- [x] Scan `TcpStream`, `TcpListener`, `tokio::net`, `reqwest`, `hyper`, `ureq`, `std::process::Command`, `tokio::spawn`.
+- [x] Distinguish local test-server creation from actual outbound call.
+- [x] Verify no test contacts external internet.
+- [x] Record which strict reading is applied; do not silently reinterpret acceptance.
 
 ### Mutation
 

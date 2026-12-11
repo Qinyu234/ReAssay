@@ -259,8 +259,12 @@ pub fn glob_match(name: &str, pattern: &str) -> bool {
     let mut pat_idx = 0usize;
     let mut star_name: Option<usize> = None;
     let mut star_pat: Option<usize> = None;
+    let step_limit = 4 * (name_chars.len() + pattern_chars.len() + 1);
+    let mut steps = 0usize;
 
     while name_idx < name_chars.len() {
+        steps += 1;
+        debug_assert!(steps <= step_limit, "glob_match must make progress");
         let Some(&pat) = pattern_chars.get(pat_idx) else {
             let Some(star) = star_name else {
                 return false;

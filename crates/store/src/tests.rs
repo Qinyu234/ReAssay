@@ -131,16 +131,24 @@ fn repeated_content_rows_are_stored_once() {
     store.insert_tree(&[7u8; 32], "[]").unwrap();
     store.insert_blob(&[9u8; 32], 12).unwrap();
     store.insert_blob(&[9u8; 32], 12).unwrap();
-    let trees: i64 = store
+    let trees: Vec<(Vec<u8>, String)> = store
         .conn
-        .query_row("SELECT COUNT(*) FROM trees", [], |row| row.get(0))
+        .prepare("SELECT tree_id, entries_json FROM trees")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
         .unwrap();
-    let blobs: i64 = store
+    let blobs: Vec<(Vec<u8>, i64, i64)> = store
         .conn
-        .query_row("SELECT COUNT(*) FROM blobs", [], |row| row.get(0))
+        .prepare("SELECT blob_id, raw_size, stored_size FROM blobs")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
         .unwrap();
-    assert_eq!(trees, 1);
-    assert_eq!(blobs, 1);
+    assert_eq!(trees, vec![(vec![7u8; 32], "[]".to_string())]);
+    assert_eq!(blobs, vec![(vec![9u8; 32], 12, 12)]);
 }
 
 #[test]
