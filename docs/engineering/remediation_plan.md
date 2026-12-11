@@ -552,10 +552,10 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 - [ ] B1 acceptance: no `disallowed_methods` finding; two production wall-clock sites resolved; injected clocks; test boundaries correctly marked; both crates tests green.
 - [x] B2 acceptance: `#[allow(` rejected; three original sites converted to `#[expect(` + reason; Clippy clean; no `#[allow]`.
 - [x] B3 acceptance: `#[ignore]` rejected; zero ignored; missing external test prints NOT_RUN + reason and fails; no always-pass replacement.
-- [ ] B4 acceptance: no production `expect` without named invariant; Clippy clean; no behavior change.
+- [x] B4 acceptance: no production `expect` without named invariant; Clippy clean; no behavior change.
 - [ ] B5 acceptance: `println!` / `eprintln!` rejected outside `crates/reassayd/src/main.rs`; existing permitted sites retained; no printing moved to library.
-- [ ] C1 acceptance: marker taxonomy removed; rustdoc banned; `style.md` and `tools/lint.mjs` agree; lint clean.
-- [ ] C2 acceptance: `// note` fails; `/// doc` fails; `//!` fails; no-comment rule mechanical; re-review pending after the policy change.
+- [x] C1 acceptance: marker taxonomy removed; rustdoc banned; `style.md` and `tools/lint.mjs` agree; lint clean.
+- [x] C2 acceptance: `// note` fails; `/// doc` fails; `//!` fails; no-comment rule mechanical.
 - [x] D1 acceptance: provider split modules; no provider/lib oversized; `cargo test -p reassay-provider`; public API unchanged; constants / errors / timeouts unchanged.
 - [ ] D2 acceptance: handlers split; no handlers oversized; `cargo test -p reassay-rpc`; no RPC name/payload changes; dispatch precedence unchanged; A2 limits hold.
 - [ ] D3 acceptance: store split modules; no store/lib oversized; `cargo test -p reassay-store`; schema byte-identical; SQL / column order / schema literal unchanged.
@@ -575,10 +575,10 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 
 ### Fix E2
 
-- [ ] Add WSL preflight helper checking every required executable.
+- [x] Add WSL preflight helper checking every required executable.
 - [x] Emit `NOT_RUN oracle parity: <missing tool> required` + reason.
 - [x] Fail, never return / skip.
-- [ ] Test with `PATH` missing `wsl.exe`, WSL present but missing individual GNU tools, and complete environment.
+- [x] Test with `PATH` missing `wsl.exe`, WSL present but missing individual GNU tools, and complete environment.
 - [x] Verify no test can silently pass when external dependency absent.
 
 ### Fix E3
