@@ -595,16 +595,16 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 
 ### Fix E4
 
-- [ ] Create shared temporary-directory guard `TempDir` / `ScratchDir`.
-- [ ] `Drop`: remove recursively; assert removal succeeded; assert `!exists()` at test end.
-- [ ] Do not assert in `Drop` when `std::thread::panicking()`; preserve original panic while still attempting cleanup; prove cleanup separately.
-- [ ] Convert `fsatoms::tests::TempDir`.
-- [ ] Convert RPC `scratch` + tests.
-- [ ] Convert reassayd `scratch` + tests.
-- [ ] Convert workspace `tmp`, `mount`, `scratch`, direct `create_dir_all`.
-- [ ] Convert trace `temp_dir` + tests.
+- [x] Create shared temporary-directory guard `TempDir` / `ScratchDir`.
+- [x] `Drop`: remove recursively; assert removal succeeded; assert `!exists()` at test end.
+- [x] Do not assert in `Drop` when `std::thread::panicking()`; preserve original panic while still attempting cleanup; prove cleanup separately.
+- [x] Convert `fsatoms::tests::TempDir`.
+- [x] Convert RPC `scratch` + tests.
+- [x] Convert reassayd `scratch` + tests.
+- [x] Convert workspace `tmp`, `mount`, `scratch`, direct `create_dir_all`.
+- [x] Convert trace `temp_dir` + tests.
 - [ ] Add final `!exists()` checks for tests with manual cleanup.
-- [ ] Add a synthetic leak test proving `node tools/lint.mjs` or test harness fails.
+- [x] Add a synthetic leak test proving `node tools/lint.mjs` or test harness fails.
 - [ ] Run full workspace tests and verify temporary-entry count is unchanged.
 
 ### Fix E5

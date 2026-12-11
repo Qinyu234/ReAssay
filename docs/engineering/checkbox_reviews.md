@@ -45,6 +45,17 @@ here when marking a checkbox. `FAIL`/`PARTIAL` items remain unchecked.
 | CHK-031 | FAIL | Splits/refactors mostly clean, but added `trace.get` + `Store::read_trace` + `Store::latest_hlc` conflict no-new-instruction. Checkbox open. |
 | CHK-049 | PASS | All RPC test `AppState` construction uses `new_with_clock` fixed `|| 1_000`; no test wall-clock; scan test `systemtime_now=0`, `instant_now=0`; `cargo test -p reassay-rpc`; production `AppState::new` `wall_ms`. |
 | CHK-050 | PARTIAL | Scan; RPC 52; Clippy `-D warnings`; lint; fmt; `git diff --check`; workspace non-oracle passes; currently full workspace oracle `sha256sum required`. Checkbox open. |
+| CHK-051 | PASS | `test-support/src/lib.rs:27` `TempDir`, `:86` `ScratchDir`; dev-dependency in fsatoms/rpc/reassayd/workspace/trace. |
+| CHK-052 | PASS | `test-support/src/lib.rs:66-83`: `remove_dir_all`, assert removal ok, assert `!exists()`. |
+| CHK-053 | PASS | Removal attempted before `panicking()` early return; `panicking_drop_still_removes_the_directory` proves cleanup separately; targeted fsatoms directory tests 7 passed. |
+| CHK-054 | PASS | No local `TempDir` under `crates`; fsatoms imports shared guard; 72 uses; `cargo test -p reassay-fsatoms` 55 passed + 15 oracle env failures. |
+| CHK-055 | PASS | `rpc/src/tests/mod.rs:32-36` `scratch() -> ScratchDir`; 17 call sites; `cargo test -p reassay-rpc` 52 passed. |
+| CHK-056 | PASS | `reassayd/tests/process.rs:6-10` `scratch() -> ScratchDir`; 4 uses; reassayd 6 unit + 5 process passed. |
+| CHK-057 | PASS | `workspace/src/lib.rs:193-197` `tmp() -> ScratchDir`; no remaining `scratch`/`create_dir_all`; `cargo test -p reassay-workspace` 12 passed. |
+| CHK-058 | PASS | `trace/src/lib.rs:263-267` `temp_dir() -> ScratchDir`; all dir tests use it; `cargo test -p reassay-trace` 14 passed. |
+| CHK-059 | PARTIAL | `fsatoms/src/tests.rs:30-39` manually removes dir/file but lacks final `assert!(!path.exists())`; other manual test and `TempDir` Drop do check. Checkbox open. |
+| CHK-060 | PASS | `fsatoms/src/tests.rs:30-39` synthetic leak test asserts a failed cleanup panics; passes; lint has no temp-dir rule, test-harness branch proven. |
+| CHK-061 | PARTIAL | `cargo test --workspace --no-fail-fast` exits 101: fsatoms 15 oracle failures `NOT_RUN oracle parity: bash required`; all other suites pass; `%TEMP%` count 6667 before/after, no new entries, no `target/reassay-test-temp`. Checkbox open due to the full-workspace failure. |
 | CHK-078 | PASS | `tools/test-size.mjs`; Node built-ins only; `node tools/test-size.mjs`; `node tools/test-size.mjs --check`; lint clean; output currently equal. |
 | CHK-079 | PASS | `#[test]`, `#[tokio::test]`, `#[tokio::test(...)]`, `#[cfg(test)]`, extra attrs; nested block comments; raw strings; escaped quotes; `parse_error_is_reported` restored; no test removed/weakened; HEAD→current 262→263 added-only. |
 | CHK-080 | PASS | `flags()` mechanical checks `network`, `database`, `filesystem`, `threads`, `sleep`, `external_process`; synthetic checks; report `External process`. |
