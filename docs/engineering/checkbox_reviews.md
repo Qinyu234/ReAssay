@@ -56,6 +56,16 @@ here when marking a checkbox. `FAIL`/`PARTIAL` items remain unchecked.
 | CHK-059 | PARTIAL | `fsatoms/src/tests.rs:30-39` manually removes dir/file but lacks final `assert!(!path.exists())`; other manual test and `TempDir` Drop do check. Checkbox open. |
 | CHK-060 | PASS | `fsatoms/src/tests.rs:30-39` synthetic leak test asserts a failed cleanup panics; passes; lint has no temp-dir rule, test-harness branch proven. |
 | CHK-061 | PARTIAL | `cargo test --workspace --no-fail-fast` exits 101: fsatoms 15 oracle failures `NOT_RUN oracle parity: bash required`; all other suites pass; `%TEMP%` count 6667 before/after, no new entries, no `target/reassay-test-temp`. Checkbox open due to the full-workspace failure. |
+| CHK-062 | PASS | `determinism_inventory.md` inventories claims + exclusions; `node tools/scan.mjs --only determinism` gaps 0; `node tools/test-determinism.mjs` clean. |
+| CHK-063 | PASS | Inventory requires two complete runs; verified in store/trace/pyflow/workflow tests and pyflow fuzz target; scan rejects single-run claim tests. |
+| CHK-064 | PARTIAL | Named tests compare full output, but `trace/src/lib.rs:433` compares only `tree_id`, `fsatoms/src/tests/write.rs:159-169` only `tree_hash`, `store/src/tests.rs:134-143` only table counts. Checkbox open. |
+| CHK-065 | PASS | `store/src/tests.rs:383-389` formats twice and asserts full debug bytes equal; `cargo test -p reassay-store --lib` 19 passed. |
+| CHK-066 | PASS | `trace/src/lib.rs:284-292` projects twice and asserts full `Projection` debug bytes; `cargo test -p reassay-trace --lib` 14 passed. |
+| CHK-067 | PASS | `trace/src/lib.rs:294-302` two content-identical dirs, full `Projection` debug bytes; trace 14 passed. |
+| CHK-068 | PASS | `pyflow/src/lib.rs:172-185` 100 compiles, full `Ir` + hash equality; `cargo test -p reassay-pyflow --lib` 11 passed. |
+| CHK-069 | PASS | `fuzz/fuzz_targets/pyflow_compile.rs:11-16` full `Result<Ir, PyflowError>` equality + separate hash; `Ir` has no `Serialize`; source review. |
+| CHK-070 | PASS | `oracle_parity.md:38` matches strengthened target; `:23-29` matches 15 GNU comparisons; `:37-39` fuzz targets; `:15` matches gates corpus NOT_RUN; partial claims downgraded. |
+| CHK-071 | PASS | `tools/scan.mjs:249-307` determinism scan (inventory membership, repeated call, `assert_eq!`); `node tools/test-determinism.mjs` clean. |
 | CHK-078 | PASS | `tools/test-size.mjs`; Node built-ins only; `node tools/test-size.mjs`; `node tools/test-size.mjs --check`; lint clean; output currently equal. |
 | CHK-079 | PASS | `#[test]`, `#[tokio::test]`, `#[tokio::test(...)]`, `#[cfg(test)]`, extra attrs; nested block comments; raw strings; escaped quotes; `parse_error_is_reported` restored; no test removed/weakened; HEAD→current 262→263 added-only. |
 | CHK-080 | PASS | `flags()` mechanical checks `network`, `database`, `filesystem`, `threads`, `sleep`, `external_process`; synthetic checks; report `External process`. |

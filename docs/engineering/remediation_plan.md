@@ -609,16 +609,16 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 
 ### Fix E5
 
-- [ ] Inventory every test claiming deterministic / stable / repeated / content-addressed / round-trip output.
-- [ ] Require two complete runs under identical conditions.
+- [x] Inventory every test claiming deterministic / stable / repeated / content-addressed / round-trip output.
+- [x] Require two complete runs under identical conditions.
 - [ ] Compare full output byte-for-byte, not `is_ok`, `tree_id`, `hash`, partial fields, or known-string single output.
-- [ ] Fix `store_debug_is_stable`.
-- [ ] Fix `empty_dir_has_a_stable_hash`.
-- [ ] Fix `same_bytes_produce_the_same_tree_id`.
-- [ ] Fix `same_source_compiles_to_the_same_hash`.
-- [ ] Fix `fuzz_targets/pyflow_compile.rs`: compare full `Result<Ir, PyflowError>`; `Ir`, `Err`, raw output if `Ir` serialization exists; `hash` separately.
-- [ ] Reconcile `oracle_parity.md` claims with actual test strength.
-- [ ] Add scanner or test helper enforcing convention.
+- [x] Fix `store_debug_is_stable`.
+- [x] Fix `empty_dir_has_a_stable_hash`.
+- [x] Fix `same_bytes_produce_the_same_tree_id`.
+- [x] Fix `same_source_compiles_to_the_same_hash`.
+- [x] Fix `fuzz_targets/pyflow_compile.rs`: compare full `Result<Ir, PyflowError>`; `Ir`, `Err`, raw output if `Ir` serialization exists; `hash` separately.
+- [x] Reconcile `oracle_parity.md` claims with actual test strength.
+- [x] Add scanner or test helper enforcing convention.
 
 ### Fix E6
 
