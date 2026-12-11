@@ -549,7 +549,7 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 - [x] A0 acceptance: scan all counters; `--only`; lint clean.
 - [x] A1 acceptance: `--only`; PASS / FAIL / NOT_RUN; missing tool prints NOT_RUN; full run reports every gate; no skipped gate.
 - [x] A2 acceptance: function length >80 fails; complexity >15 fails; nesting >3 fails; compliant passes; no limit raised.
-- [ ] B1 acceptance: no `disallowed_methods` finding; two production wall-clock sites resolved; injected clocks; test boundaries correctly marked; both crates tests green.
+- [x] B1 acceptance: no `disallowed_methods` finding; two production wall-clock sites resolved; injected clocks; test boundaries correctly marked; both crates tests green.
 - [x] B2 acceptance: `#[allow(` rejected; three original sites converted to `#[expect(` + reason; Clippy clean; no `#[allow]`.
 - [x] B3 acceptance: `#[ignore]` rejected; zero ignored; missing external test prints NOT_RUN + reason and fails; no always-pass replacement.
 - [x] B4 acceptance: no production `expect` without named invariant; Clippy clean; no behavior change.
@@ -674,14 +674,14 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 
 ### Fix E9
 
-- [ ] Enumerate every test suite.
-- [ ] For each suite choose one real mutation that must make it fail.
-- [ ] Record documented mutation.
-- [ ] Run mutation / deliberate source change.
-- [ ] Record observed failure output.
-- [ ] Restore source.
-- [ ] Re-run test to verify restored pass.
-- [ ] Persist per-suite evidence `docs/engineering/teeth_demonstrations.md`.
+- [x] Enumerate every test suite.
+- [x] For each suite choose one real mutation that must make it fail.
+- [x] Record documented mutation.
+- [x] Run mutation / deliberate source change.
+- [x] Record observed failure output.
+- [x] Restore source.
+- [x] Re-run test to verify restored pass.
+- [x] Persist per-suite evidence `docs/engineering/teeth_demonstrations.md`.
 - [ ] Re-run `node tools/gates.mjs --only mutants`.
 - [ ] Full `cargo mutants --workspace` must not report missed / timeout; handle known equivalent mutants only if documented without weakening tests, but do not call non-passing gate passing.
 

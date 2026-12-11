@@ -28,7 +28,7 @@ here when marking a checkbox. `FAIL`/`PARTIAL` items remain unchecked.
 | CHK-014 | PASS | `node tools/scan.mjs`, all counters + `--only`; `node tools/lint.mjs`; `tools/scan.mjs`, `tools/patterns.json`. |
 | CHK-015 | PASS | `tools/gates.mjs` ordered gates; PASS/FAIL/NOT_RUN; `--only`; missing-tool `PATH=""` run; no skipped gate. |
 | CHK-016 | PASS | `FUNCTION_LIMIT=80`, `COMPLEXITY_LIMIT=15`, `DEPTH_LIMIT=3`; synthetic reject/accept cases; repository lint clean; no limits raised. |
-| CHK-017 | PARTIAL | Clippy `-D warnings`; injected `AppState`; scan test wall-clock 0; single `hlc::wall_ms`; but full reassay-fsatoms blocked `NOT_RUN oracle parity: sha256sum required`. Checkbox open. |
+| CHK-017 | PASS | Re-review: Clippy `-D warnings` exit 0; scan systemtime_now production 1 / test 0 (the single `hlc::wall_ms` boundary), instant_now 0; baseline had two production reads, `write_atomic` now uses `TEMP_COUNTER`; `AppState::new_with_clock`/`now_ms`/`next_hlc`; rpc 52 passed; reassayd 6 + 5 passed; test clock reads 0. |
 | CHK-018 | PASS | `allow_attr` rejects `#[allow(`/`#[allow (`; scan 0; `fsatoms::write::is_exec`, `set_exec`, `provider::ChatProvider` `#[expect(..., reason=...)]`; Clippy `-D warnings`. |
 | CHK-019 | PASS | `ignore_attr` rejects `#[ignore]`, `#[ignore = ...]`, `#[ignore(...)]`; scan 0; test output `0 ignored`; missing external test `NOT_RUN` + reason + failure; no always-pass. |
 | CHK-020 | PASS | Re-review 2026-12-11 after Q5 decision: `ROADMAP.md:109-115` records named-invariant default + deferred ban; `Cargo.toml:45` `expect_used=deny`; every production `#[expect(clippy::expect_used)]` names an `invariant:` reason; scan production `expect_call 42`; `cargo clippy --workspace --all-targets -- -D warnings` passes. |
@@ -37,6 +37,7 @@ here when marking a checkbox. `FAIL`/`PARTIAL` items remain unchecked.
 | CHK-023 | PASS | Re-review: no-comment rule mechanical; `// note`, `/// doc`, `//!` all fail; block comments fail via `findBlockCommentLine`; `maskStringsAndChars` avoids `http://` false positives; no fixture mechanism, behavior recorded in rule table; lint clean. |
 | CHK-024 | PASS | `crates/provider/src/{endpoint,ollama}.rs`; public API/constants/errors/timeouts retained; `cargo test -p reassay-provider`; lint + Clippy. |
 | CHK-025 | PARTIAL | `handlers.rs` split; `cargo test -p reassay-rpc` 52; no originals lost; unresolved added `trace.get` payload change. Checkbox open. |
+| CHK-026 | PARTIAL | Re-review: store modules split; lib 129 lines; lint clean; store 19 passed; schema byte-identical (hash `3dd5063...`); 22 baseline SQL statements present except the baseline's malformed `insert_session` literal, now completed to include `created_hlc_counter` (column order matches schema). Additive `read_trace`/`latest_hlc` do not alter existing SQL; 12 → 19 tests, none weakened. `git diff --check` clean. “SQL literal unchanged” clause is not met by the necessary bug fix. Checkbox open. |
 | CHK-026 | PARTIAL | `store` split; `cargo test -p reassay-store` 19; `schema.sql` unchanged; `insert_session` SQL fix + additive reads need reconciliation. Checkbox open. |
 | CHK-027 | PASS | `read_workspace`, `read_fs`, `read_session`, `read_context`; originals preserved; no test merged/weakened; `cargo test -p reassay-rpc`. |
 | CHK-028 | PASS | No `scripts/`, `.golangci.yml`, `app/`; local Markdown links `broken=0`; `node tools/lint.mjs`. |
@@ -74,6 +75,14 @@ here when marking a checkbox. `FAIL`/`PARTIAL` items remain unchecked.
 | CHK-106 | PASS | Local binds counted, not findings; computed connect accepted only with a loopback bind in the same slice; sandbox local cases 0 findings; assumption documented. |
 | CHK-107 | PASS | Static verification: every client endpoint is a `127.0.0.1` listener or `http://127.0.0.1:1`; `https://example.com` only passed to `origin_allowed`; no external resolution/connection; no packet capture. |
 | CHK-108 | PASS | Applied reading recorded in `ROADMAP.md` and `remediation_plan.md`; stricter “no network clients” reading explicitly not applied; detector teeth recorded; lint clean. |
+| CHK-091 | PASS | `teeth_demonstrations.md:16-32` lists exactly 15 suites (13 crate lib + reassayd bin + process integration); matches `Cargo.toml`, the only integration target, and test-size inventory. |
+| CHK-092 | PASS | 15/15 records have a mutation and each mutated construct exists in restored source (atoms 272, path 173, hlc 36, authority 73, context 74, experiment 110, provider 27, pyflow 109, workflow 178, workspace 74, store 32, trace 82, rpc 40, reassayd 42 and 79). |
+| CHK-093 | PASS | Every record has `mutation:` and `file:line:` (file plus function/branch); resolves to the verified sites. |
+| CHK-094 | PASS | Every record has a command and `observed_failure: exit 101`; passed+failed counts match suite totals (rpc 37+15=52, store 18+1=19, reassayd bin 4+2=6, process 2+3=5). |
+| CHK-095 | PASS | Each failure includes exit code, counts, and failing test names or panic assertion. |
+| CHK-096 | PASS | `git status`/`git diff --stat` showed only the teeth document when reviewed; zero source files; no mutation left. |
+| CHK-097 | PASS | Every record has `restored_command` and `restored_result: pass` with suite total; spot-check hlc 7 and path 13 passed. |
+| CHK-098 | PASS | `teeth_demonstrations.md` 15/15 complete; `node tools/lint.mjs` clean; `node tools/test-size.mjs` 265 (141/120/4) not-inverted. |
 | CHK-078 | PASS | `tools/test-size.mjs`; Node built-ins only; `node tools/test-size.mjs`; `node tools/test-size.mjs --check`; lint clean; output currently equal. |
 | CHK-079 | PASS | `#[test]`, `#[tokio::test]`, `#[tokio::test(...)]`, `#[cfg(test)]`, extra attrs; nested block comments; raw strings; escaped quotes; `parse_error_is_reported` restored; no test removed/weakened; HEAD→current 262→263 added-only. |
 | CHK-080 | PASS | `flags()` mechanical checks `network`, `database`, `filesystem`, `threads`, `sleep`, `external_process`; synthetic checks; report `External process`. |
