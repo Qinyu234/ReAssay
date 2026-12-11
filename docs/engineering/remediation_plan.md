@@ -546,17 +546,17 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 - [x] B2 acceptance: `#[allow(` rejected; three original sites converted to `#[expect(` + reason; Clippy clean; no `#[allow]`.
 - [x] B3 acceptance: `#[ignore]` rejected; zero ignored; missing external test prints NOT_RUN + reason and fails; no always-pass replacement.
 - [x] B4 acceptance: no production `expect` without named invariant; Clippy clean; no behavior change.
-- [ ] B5 acceptance: print macros rejected in every Rust file including `crates/reassayd/src/main.rs`; logger used instead; no printing moved to library.
+- [x] B5 acceptance: print macros rejected in every Rust file including `crates/reassayd/src/main.rs`; logger used instead; no printing moved to library.
 - [x] C1 acceptance: marker taxonomy removed; rustdoc banned; `style.md` and `tools/lint.mjs` agree; lint clean.
 - [x] C2 acceptance: `// note` fails; `/// doc` fails; `//!` fails; no-comment rule mechanical.
 - [x] D1 acceptance: provider split modules; no provider/lib oversized; `cargo test -p reassay-provider`; public API unchanged; constants / errors / timeouts unchanged.
-- [ ] D2 acceptance: handlers split; no handlers oversized; `cargo test -p reassay-rpc`; no RPC name/payload changes; dispatch precedence unchanged; A2 limits hold.
+- [x] D2 acceptance: handlers split; no handlers oversized; `cargo test -p reassay-rpc`; no RPC name/payload changes; dispatch precedence unchanged; A2 limits hold.
 - [ ] D3 acceptance: store split modules; no store/lib oversized; `cargo test -p reassay-store`; schema byte-identical; SQL / column order / schema literal unchanged.
 - [x] D4 acceptance: read tests split; no read test oversized; `cargo test -p reassay-rpc`; same test count at split time; no test removed / merged / weakened.
 - [x] F1 acceptance: no `scripts/`, `.golangci.yml`, `app/` references; no links to absent paths.
 - [x] F2 acceptance: every acceptance target in `backend_eval.md` names a proving command.
 - [x] F3 acceptance: every claimed gate exists and runs; no silent skipped gate; no unrunnable claim.
-- [ ] Out-of-scope check: no new instruction, workspace, object, six-object change, multi-device synchronization, replication, cross-device locking, or frontend implementation was added.
+- [x] Out-of-scope check: no new instruction, workspace, object, six-object change, multi-device synchronization, replication, cross-device locking, or frontend implementation was added.
 
 ### Fix E1
 
