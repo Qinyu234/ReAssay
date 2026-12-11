@@ -562,7 +562,7 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 - [x] D4 acceptance: read tests split; no read test oversized; `cargo test -p reassay-rpc`; same test count at split time; no test removed / merged / weakened.
 - [x] F1 acceptance: no `scripts/`, `.golangci.yml`, `app/` references; no links to absent paths.
 - [x] F2 acceptance: every acceptance target in `backend_eval.md` names a proving command.
-- [ ] F3 acceptance: every claimed gate exists and runs; no silent skipped gate; no unrunnable claim.
+- [x] F3 acceptance: every claimed gate exists and runs; no silent skipped gate; no unrunnable claim.
 - [ ] Out-of-scope check: no new instruction, workspace, object, six-object change, multi-device synchronization, replication, cross-device locking, or frontend implementation was added.
 
 ### Fix E1

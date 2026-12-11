@@ -83,6 +83,7 @@ here when marking a checkbox. `FAIL`/`PARTIAL` items remain unchecked.
 | CHK-096 | PASS | `git status`/`git diff --stat` showed only the teeth document when reviewed; zero source files; no mutation left. |
 | CHK-097 | PASS | Every record has `restored_command` and `restored_result: pass` with suite total; spot-check hlc 7 and path 13 passed. |
 | CHK-098 | PASS | `teeth_demonstrations.md` 15/15 complete; `node tools/lint.mjs` clean; `node tools/test-size.mjs` 265 (141/120/4) not-inverted. |
+| CHK-030 | PASS | Re-review: `tools/gates.mjs` seven gates, all with real runners; `--only fmt/lint/clippy` PASS; empty PATH → `NOT_RUN fmt cargo not found`; unknown gate → `NOT_RUN bogus unknown gate`; `--only test` honestly FAILs on the WSL oracle conflict; no `#[ignore]`; long gates map to real installed tools and were not executed because they write artifacts / take long. |
 | CHK-078 | PASS | `tools/test-size.mjs`; Node built-ins only; `node tools/test-size.mjs`; `node tools/test-size.mjs --check`; lint clean; output currently equal. |
 | CHK-079 | PASS | `#[test]`, `#[tokio::test]`, `#[tokio::test(...)]`, `#[cfg(test)]`, extra attrs; nested block comments; raw strings; escaped quotes; `parse_error_is_reported` restored; no test removed/weakened; HEAD→current 262→263 added-only. |
 | CHK-080 | PASS | `flags()` mechanical checks `network`, `database`, `filesystem`, `threads`, `sleep`, `external_process`; synthetic checks; report `External process`. |
