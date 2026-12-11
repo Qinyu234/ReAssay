@@ -218,6 +218,11 @@ mod tests {
         let first = spec();
         let second = Spec::define("series step step loop max_iterations 2 fanout all").unwrap();
         assert_eq!(first.workflow_id, second.workflow_id);
+        assert_eq!(
+            format!("{first:?}"),
+            format!("{second:?}"),
+            "two full definitions must match byte-for-byte"
+        );
     }
 
     #[test]

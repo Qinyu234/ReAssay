@@ -8,12 +8,10 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
 
-    // Invariant: no panic on arbitrary bytes; a rejected source is an Err, not a crash.
     let first = compile(source);
     let second = compile(source);
-    // Determinism: the same source compiles to the same IR twice.
-    assert_eq!(first.is_ok(), second.is_ok());
-    if let (Ok(a), Ok(b)) = (first, second) {
-        assert_eq!(reassay_pyflow::hash(&a), reassay_pyflow::hash(&b));
+    assert_eq!(first, second, "compilation must be deterministic");
+    if let (Ok(a), Ok(b)) = (&first, &second) {
+        assert_eq!(reassay_pyflow::hash(a), reassay_pyflow::hash(b));
     }
 });

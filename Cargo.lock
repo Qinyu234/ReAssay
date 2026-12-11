@@ -258,6 +258,7 @@ name = "reassay-fsatoms"
 version = "0.1.0"
 dependencies = [
  "reassay-path",
+ "reassay-test-support",
  "sha2",
 ]
 
@@ -296,6 +297,7 @@ dependencies = [
  "reassay-path",
  "reassay-provider",
  "reassay-store",
+ "reassay-test-support",
  "reassay-workspace",
  "serde",
  "serde_json",
@@ -311,11 +313,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "reassay-test-support"
+version = "0.1.0"
+
+[[package]]
 name = "reassay-trace"
 version = "0.1.0"
 dependencies = [
  "reassay-fsatoms",
  "reassay-path",
+ "reassay-test-support",
  "serde",
  "serde_json",
  "sha2",
@@ -333,6 +340,7 @@ name = "reassay-workspace"
 version = "0.1.0"
 dependencies = [
  "reassay-path",
+ "reassay-test-support",
 ]
 
 [[package]]
@@ -341,6 +349,7 @@ version = "0.1.0"
 dependencies = [
  "reassay-rpc",
  "reassay-store",
+ "reassay-test-support",
  "tokio",
 ]
 

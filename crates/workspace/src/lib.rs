@@ -93,19 +93,13 @@ impl Overlay {
     pub fn candidates(&self, virtual_path: &RelPath) -> Vec<(&MountSpec, RelPath)> {
         let mut matched: Vec<(usize, &MountSpec, RelPath)> = Vec::new();
         for (index, mount) in self.mounts.iter().enumerate() {
-            if virtual_path.is_within(&mount.mount_path) {
-                let rest = if mount.mount_path.is_root() {
-                    virtual_path.clone()
-                } else if virtual_path == &mount.mount_path {
-                    RelPath::root()
-                } else {
-                    match virtual_path.strip_prefix(&mount.mount_path) {
-                        Some(rest) => rest,
-                        None => continue,
-                    }
-                };
-                matched.push((index, mount, rest));
+            if !virtual_path.is_within(&mount.mount_path) {
+                continue;
             }
+            let Some(rest) = mount_rest(mount, virtual_path) else {
+                continue;
+            };
+            matched.push((index, mount, rest));
         }
         matched.sort_by(|left, right| {
             right
@@ -140,7 +134,7 @@ impl Overlay {
         }
         for (mount, rest) in candidates {
             let host = host_path(mount, &rest);
-            if host.exists() {
+            if std::fs::symlink_metadata(host).is_ok() {
                 return Ok(Some((mount, rest)));
             }
         }
@@ -175,6 +169,17 @@ impl Overlay {
     }
 }
 
+/// The remainder after a mount prefix, if the path is under the mount.
+fn mount_rest(mount: &MountSpec, virtual_path: &RelPath) -> Option<RelPath> {
+    if mount.mount_path.is_root() {
+        return Some(virtual_path.clone());
+    }
+    if virtual_path == &mount.mount_path {
+        return Some(RelPath::root());
+    }
+    virtual_path.strip_prefix(&mount.mount_path)
+}
+
 /// Host path for one mount plus a remainder. Never returned to a caller.
 pub fn host_path(mount: &MountSpec, rest: &RelPath) -> PathBuf {
     let mut out = mount.source.clone();
@@ -189,7 +194,9 @@ pub fn validate_source(source: &Path) -> Result<(), WorkspaceError> {
     if source.as_os_str().is_empty() {
         return Err(WorkspaceError::InvalidMount { empty_source: true });
     }
-    if !source.is_dir() {
+    let is_real_dir = std::fs::symlink_metadata(source)
+        .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink());
+    if !is_real_dir {
         return Err(WorkspaceError::InvalidMount {
             empty_source: false,
         });
@@ -206,11 +213,10 @@ mod tests {
         RelPath::parse(raw).unwrap()
     }
 
-    fn tmp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("reassay-ws-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
+    use reassay_test_support::{ScratchDir, TempDir};
+
+    fn tmp(name: &str) -> ScratchDir {
+        TempDir::new(&format!("reassay-ws-{name}"))
     }
 
     fn mount(virtual_path: &str, source: PathBuf) -> MountSpec {
@@ -243,7 +249,7 @@ mod tests {
         fs::write(dir.join("x.txt"), b"x").unwrap();
         let mut overlay = Overlay::default();
         assert_eq!(overlay.mounts(), []);
-        overlay.push(mount("a", dir));
+        overlay.push(mount("a", dir.path()));
         assert_eq!(overlay.mounts().len(), 1);
         assert_eq!(overlay.mounts()[0].mount_path.as_str(), "a");
         assert!(overlay.top(&path("a/x.txt")).is_ok());
@@ -252,7 +258,7 @@ mod tests {
     #[test]
     fn remove_reports_whether_it_removed() {
         let overlay_dir = tmp("remove");
-        let mut overlay = Overlay::new(vec![mount("a", overlay_dir)]);
+        let mut overlay = Overlay::new(vec![mount("a", overlay_dir.path())]);
         assert!(overlay.remove(&path("a")));
         assert_eq!(overlay.mounts(), []);
         assert!(!overlay.remove(&path("a")));
@@ -264,7 +270,10 @@ mod tests {
         let inner = tmp("inner");
         fs::write(outer.join("x.txt"), b"outer").unwrap();
         fs::write(inner.join("x.txt"), b"inner").unwrap();
-        let overlay = Overlay::new(vec![mount("a", outer), mount("a/src/gen", inner)]);
+        let overlay = Overlay::new(vec![
+            mount("a", outer.path()),
+            mount("a/src/gen", inner.path()),
+        ]);
         let (mount_spec, rest) = overlay.top(&path("a/src/gen/x.txt")).unwrap();
         assert_eq!(mount_spec.mount_path.as_str(), "a/src/gen");
         assert_eq!(rest.as_str(), "x.txt");
@@ -274,12 +283,12 @@ mod tests {
     fn equal_prefix_favours_the_later_mount() {
         let first = tmp("first");
         let second = tmp("second");
-        let overlay = Overlay::new(vec![mount("a", first.clone()), mount("a", second.clone())]);
+        let overlay = Overlay::new(vec![mount("a", first.path()), mount("a", second.path())]);
         let (mount_spec, _) = overlay.top(&path("a/x")).unwrap();
-        assert_eq!(mount_spec.source, second);
-        let mut reversed = Overlay::new(vec![mount("a", second), mount("a", first.clone())]);
+        assert_eq!(mount_spec.source, second.path());
+        let mut reversed = Overlay::new(vec![mount("a", second.path()), mount("a", first.path())]);
         let (mount_spec, _) = reversed.top(&path("a/x")).unwrap();
-        assert_eq!(mount_spec.source, first);
+        assert_eq!(mount_spec.source, first.path());
         reversed.remove(&path("a"));
         assert!(matches!(
             reversed.top(&path("a/x")),
@@ -289,7 +298,8 @@ mod tests {
 
     #[test]
     fn outside_any_mount_is_rejected() {
-        let overlay = Overlay::new(vec![mount("a", tmp("only"))]);
+        let only = tmp("only");
+        let overlay = Overlay::new(vec![mount("a", only.path())]);
         assert_eq!(
             overlay.top(&path("b/x")).unwrap_err().code(),
             "not_under_mount"
@@ -302,9 +312,12 @@ mod tests {
         let top_dir = tmp("ft-top");
         let bottom_dir = tmp("ft-bottom");
         fs::write(bottom_dir.join("only.txt"), b"bottom").unwrap();
-        let overlay = Overlay::new(vec![mount("a", bottom_dir.clone()), mount("a", top_dir)]);
+        let overlay = Overlay::new(vec![
+            mount("a", bottom_dir.path()),
+            mount("a", top_dir.path()),
+        ]);
         let (mount_spec, rest) = overlay.find_existing(&path("a/only.txt")).unwrap().unwrap();
-        assert_eq!(mount_spec.source, bottom_dir);
+        assert_eq!(mount_spec.source, bottom_dir.path());
         assert_eq!(rest.as_str(), "only.txt");
     }
 
@@ -315,7 +328,10 @@ mod tests {
         fs::write(top_dir.join("shared.txt"), b"top").unwrap();
         fs::write(bottom_dir.join("shared.txt"), b"bottom").unwrap();
         fs::write(bottom_dir.join("extra.txt"), b"only").unwrap();
-        let overlay = Overlay::new(vec![mount("a", bottom_dir), mount("a", top_dir)]);
+        let overlay = Overlay::new(vec![
+            mount("a", bottom_dir.path()),
+            mount("a", top_dir.path()),
+        ]);
         let names = overlay.merge_names(&path("a")).unwrap();
         assert_eq!(
             names,
@@ -327,14 +343,15 @@ mod tests {
     fn root_mount_serves_everything() {
         let dir = tmp("root");
         fs::write(dir.join("f.txt"), b"x").unwrap();
-        let overlay = Overlay::new(vec![mount("a", dir)]);
+        let overlay = Overlay::new(vec![mount("a", dir.path())]);
         let (_, rest) = overlay.top(&path("a/f.txt")).unwrap();
         assert_eq!(rest.as_str(), "f.txt");
     }
 
     #[test]
     fn mount_point_itself_resolves_to_an_empty_remainder() {
-        let overlay = Overlay::new(vec![mount("a/b", tmp("point"))]);
+        let point = tmp("point");
+        let overlay = Overlay::new(vec![mount("a/b", point.path())]);
         let (_, rest) = overlay.top(&path("a/b")).unwrap();
         assert!(rest.is_root());
     }
@@ -345,8 +362,16 @@ mod tests {
         let file = dir.join("f.txt");
         fs::write(&file, b"x").unwrap();
         assert!(validate_source(&dir).is_ok());
-        assert!(validate_source(&file).is_err());
-        assert!(validate_source(Path::new("")).is_err());
+        assert_eq!(
+            validate_source(&file).unwrap_err(),
+            WorkspaceError::InvalidMount {
+                empty_source: false
+            }
+        );
+        assert_eq!(
+            validate_source(Path::new("")).unwrap_err(),
+            WorkspaceError::InvalidMount { empty_source: true }
+        );
     }
 
     fn xorshift(state: &mut u64) -> u64 {
@@ -375,14 +400,15 @@ mod tests {
                 continue;
             }
             let depth = mount.mount_path.depth();
-            match best {
+            let better = match best {
                 Some((best_index, best_mount)) => {
-                    let best_depth = best_mount.mount_path.depth();
-                    if depth > best_depth || (depth == best_depth && index > best_index) {
-                        best = Some((index, mount));
-                    }
+                    depth > best_mount.mount_path.depth()
+                        || (depth == best_mount.mount_path.depth() && index > best_index)
                 }
-                None => best = Some((index, mount)),
+                None => true,
+            };
+            if better {
+                best = Some((index, mount));
             }
         }
         best.map(|(_, mount)| mount)

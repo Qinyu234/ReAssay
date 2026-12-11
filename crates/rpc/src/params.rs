@@ -91,6 +91,7 @@ mod tests {
         assert!(!param_opt_bool(&params(&[("on", Value::Null)]), "on").unwrap());
         assert!(param_opt_bool(&params(&[("on", Value::Bool(true))]), "on").unwrap());
         assert!(!param_opt_bool(&params(&[("on", Value::Bool(false))]), "on").unwrap());
-        assert!(param_opt_bool(&params(&[("on", Value::from(1))]), "on").is_err());
+        let error = param_opt_bool(&params(&[("on", Value::from(1))]), "on").unwrap_err();
+        assert_eq!(error.code, "invalid_instruction");
     }
 }

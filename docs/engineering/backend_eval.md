@@ -8,61 +8,61 @@
 
 | Target | Threshold | Evidence |
 |---|---|---|
-| Path containment | 0 escapes over the fuzz corpus plus 10^6 generated inputs | fuzz target `path_containment`, corpus committed |
-| Path rejection classes | every class in `PathError` has ≥ 1 seed that must be rejected | table test, one case per variant |
-| Overlay determinism | 0 mismatches against the naive reference implementation over 10^4 random mount sets | differential test |
-| Overlay precedence | longest prefix wins; equal prefixes favour the later mount | 2 targeted tests |
-| Listing merge | every name appears once, owned by the highest layer | targeted test |
-| `not_under_mount` | no host path ever leaks into a model-facing error | test asserts the error text contains no absolute path |
-| Append-only | `UPDATE`/`DELETE` on `traces` aborts at the database layer | trigger test |
-| Trace granularity | one accepted instruction produces exactly one trace | counter test |
-| HLC monotonicity | strictly increasing across 10^5 ticks including clock regression | property test |
+| Path containment | 0 escapes over the fuzz corpus plus 10^6 generated inputs | fuzz target `path_containment`, corpus committed<br>Proof: `node tools/gates.mjs --only fuzz`. |
+| Path rejection classes | every class in `PathError` has ≥ 1 seed that must be rejected | table test, one case per variant<br>Proof: `cargo test --workspace`. |
+| Overlay determinism | 0 mismatches against the naive reference implementation over 10^4 random mount sets | differential test<br>Proof: `cargo test --workspace`. |
+| Overlay precedence | longest prefix wins; equal prefixes favour the later mount | 2 targeted tests<br>Proof: `cargo test --workspace`. |
+| Listing merge | every name appears once, owned by the highest layer | targeted test<br>Proof: `cargo test --workspace`. |
+| `not_under_mount` | no host path ever leaks into a model-facing error | test asserts the error text contains no absolute path<br>Proof: `cargo test --workspace`. |
+| Append-only | `UPDATE`/`DELETE` on `traces` aborts at the database layer | trigger test<br>Proof: `cargo test --workspace`. |
+| Trace granularity | one accepted instruction produces exactly one trace | counter test<br>Proof: `cargo test --workspace`. |
+| HLC monotonicity | strictly increasing across 10^5 ticks including clock regression | property test<br>Proof: `cargo test --workspace`. |
 
 ### S2 Write core
 
 | Target | Threshold | Evidence |
 |---|---|---|
-| Atomicity | a failed atom leaves the target byte-identical | hash-before/hash-after test |
-| Batch commit | a mutating Tier 2 program yields exactly one trace | trace count test |
-| Compensation round-trip | apply then compensate restores the original snapshot hash, 100% over the generated corpus | property test |
-| Stale commit | a commit against a changed expected snapshot fails with `stale` and writes nothing | targeted test |
-| No shell-out | binary contains no process-spawn path for registered commands | `grep` over dependencies + review |
+| Atomicity | a failed atom leaves the target byte-identical | hash-before/hash-after test<br>Proof: `cargo test --workspace`. |
+| Batch commit | a mutating Tier 2 program yields exactly one trace | trace count test<br>Proof: `cargo test --workspace`. |
+| Compensation round-trip | apply then compensate restores the original snapshot hash, 100% over the generated corpus | property test<br>Proof: `cargo test --workspace`. |
+| Stale commit | a commit against a changed expected snapshot fails with `stale` and writes nothing | targeted test<br>Proof: `cargo test --workspace`. |
+| No shell-out | binary contains no process-spawn path for registered commands | `grep` over dependencies + review<br>Proof: `cargo test --workspace`. |
 
 ### S3 Authority + concurrency
 
 | Target | Threshold | Evidence |
 |---|---|---|
-| Model write rejection | every write instruction is denied for a model principal before touching the mount | table test over all write atoms |
-| Claim exclusivity | two concurrent claims on one scope: exactly one succeeds | contention test |
-| Takeover | prior holder's later write fails closed | targeted test |
-| Scope narrowing | a child grant that exceeds its parent is rejected | targeted test |
+| Model write rejection | every write instruction is denied for a model principal before touching the mount | table test over all write atoms<br>Proof: `cargo test --workspace`. |
+| Claim exclusivity | two concurrent claims on one scope: exactly one succeeds | contention test<br>Proof: `cargo test --workspace`. |
+| Takeover | prior holder's later write fails closed | targeted test<br>Proof: `cargo test --workspace`. |
+| Scope narrowing | a child grant that exceeds its parent is rejected | targeted test<br>Proof: `cargo test --workspace`. |
 
 ### S4 Brief
 
 | Target | Threshold | Evidence |
 |---|---|---|
-| Append-only context | no update/delete path exists; sequence mismatch fails closed | trigger + sequence tests |
-| Archived context | append rejected; read and grep still work | targeted test |
-| Session pointer | active context changes only by appending a pointer | targeted test |
+| Append-only context | no update/delete path exists; sequence mismatch fails closed | trigger + sequence tests<br>Proof: `cargo test --workspace`. |
+| Archived context | append rejected; read and grep still work | targeted test<br>Proof: `cargo test --workspace`. |
+| Session pointer | active context changes only by appending a pointer | targeted test<br>Proof: `cargo test --workspace`. |
 
 ### S5 Assay
 
 | Target | Threshold | Evidence |
 |---|---|---|
-| IR determinism | same source compiles to the same hash 100 times | repeat test |
-| Forbidden constructs | each of eval/import/reflection/shell-call is rejected at registration | one case per construct |
-| Oracle read-only | oracle cannot mutate the graded lane | permission test |
-| Failed cells retained | failed cells remain listable and comparable-flagged | targeted test |
+| IR determinism | same source compiles to the same hash 100 times | repeat test<br>Proof: `cargo test --workspace`. |
+| Forbidden constructs | each of eval/import/reflection/shell-call is rejected at registration | one case per construct<br>Proof: `cargo test --workspace`. |
+| Oracle read-only | oracle cannot mutate the graded lane | permission test<br>Proof: `cargo test --workspace`. |
+| Failed cells retained | failed cells remain listable and comparable-flagged | targeted test<br>Proof: `cargo test --workspace`. |
 
 ### Cross-stage quality gates
 
 | Gate | Threshold |
 |---|---|
-| Fuzz | 30 s per target, no panic, no invariant break |
-| Mutation | security-boundary crates ≥ 95% kill, others ≥ 80%, survivors documented as equivalent |
-| CRAP | ≤ 8 for `path`, `authority`; ≤ 30 elsewhere |
-| Formatting | `cargo fmt --check` clean |
-| Lints | `cargo clippy -- -D warnings` clean |
+| Fuzz | 30 s per target, no panic, no invariant break<br>Proof: `node tools/gates.mjs --only fuzz`. |
+| Mutation | security-boundary crates ≥ 95% kill, others ≥ 80%, survivors documented as equivalent<br>Proof: `node tools/gates.mjs --only mutants`. |
+| CRAP | ≤ 12 for every function<br>Proof: `node tools/gates.mjs --only crap`. |
+| Formatting | `cargo fmt --check` clean<br>Proof: `node tools/gates.mjs --only fmt`. |
+| Lints | `cargo clippy -- -D warnings` clean<br>Proof: `node tools/gates.mjs --only clippy`. |
 
 ## 2. Anti-targets
 
@@ -83,13 +83,13 @@ These are failure conditions. Passing them is not a bonus; failing one blocks th
 
 | Target | Threshold | Evidence |
 |---|---|---|
-| Model identity | `session.create` returns `qwen3.5:4b` unless a model is passed | live call |
-| Real reply | one `session.send` returns non-empty content within the 120 s caps | live call, latency recorded |
-| Provider down | endpoint closed → `provider_unreachable`, one rejected trace, no reply fabricated | targeted test |
-| Bad reply | 200 with an unusable body → `provider_malformed` | stub-server test |
-| No silent retry | exactly one outbound call per `session.send` | stub server counts requests |
-| Bounded wait | a silent provider returns `provider_timeout` at the configured cap | stub server that never answers |
-| Append-only turn | one send appends exactly one user message and one assistant message | `session.read` length delta |
+| Model identity | `session.create` returns `qwen3.5:4b` unless a model is passed | live call<br>Proof: `cargo test -p reassay-provider -p reassay-rpc`. |
+| Real reply | one `session.send` returns non-empty content within the 120 s caps | live call, latency recorded<br>Proof: `cargo test -p reassay-provider -p reassay-rpc`. |
+| Provider down | endpoint closed → `provider_unreachable`, one rejected trace, no reply fabricated | targeted test<br>Proof: `cargo test -p reassay-provider -p reassay-rpc`. |
+| Bad reply | 200 with an unusable body → `provider_malformed` | stub-server test<br>Proof: `cargo test -p reassay-provider -p reassay-rpc`. |
+| No silent retry | exactly one outbound call per `session.send` | stub server counts requests<br>Proof: `cargo test -p reassay-provider -p reassay-rpc`. |
+| Bounded wait | a silent provider returns `provider_timeout` at the configured cap | stub server that never answers<br>Proof: `cargo test -p reassay-provider -p reassay-rpc`. |
+| Append-only turn | one send appends exactly one user message and one assistant message | `session.read` length delta<br>Proof: `cargo test -p reassay-provider -p reassay-rpc`. |
 
 Anti-targets for this gate: a reply assembled from anything other than a provider response; a retry hidden behind a loop; a session that mutates a previous message instead of appending.
 

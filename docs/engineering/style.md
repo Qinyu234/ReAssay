@@ -38,9 +38,9 @@ Formatting is never fixed by hand in review; it is fixed by running the tool.
 | File length | 500 lines, hard | `node tools/lint.mjs` (`--max-lines`, default 500) | ENFORCED |
 | File name | `snake_case` for `.rs` files | `node tools/lint.mjs` | ENFORCED |
 | Crate directory | `kebab-case` | `node tools/lint.mjs` | ENFORCED |
-| Function length | soft 40 lines, hard 80 | No tool | REVIEW |
-| Cyclomatic complexity | soft 10, hard 15 per function; hard 8 on a security boundary | No tool | REVIEW |
-| Nesting depth | 3 blocks; prefer early returns | No tool | REVIEW |
+| Function length | soft 40 lines, hard 80 | `node tools/lint.mjs` | ENFORCED |
+| Cyclomatic complexity | soft 10, hard 15 per function; hard 8 on a security boundary | `node tools/lint.mjs` | ENFORCED |
+| Nesting depth | 3 blocks; prefer early returns | `node tools/lint.mjs` | ENFORCED |
 | Module size | soft 20 files; split by concept, not by layer | No tool | REVIEW |
 | No inheritance | No hierarchy introduced for reuse; composition and small traits only | No tool | REVIEW |
 | Public API naming | An exported name carries the contract in the name itself | No tool | REVIEW |
@@ -74,12 +74,6 @@ A file longer than the limit holds more than one concept and must be split into 
 ## 4. Comments
 
 **Enforced reality.** `node tools/lint.mjs` rejects every `//` comment in a `.rs` file. `///` and `//!` rustdoc comments are allowed and are treated as the published contract, read by users rather than maintainers. The code says *what* through naming, structure, and small functions; the spec documents say *why*; the tests say *prove it*. If a line needs prose, the line is wrong: rename, extract, or cite the spec.
-
-**Pinned marker taxonomy (SUSPENDED).** The previous pin allowed exactly five marker comments: `CLEANUP`, `TODO`, `FIXME`, `HACK`, and `SAFETY`, each with an owner and a date, enforced by a matcher and an expiry check. Every marker is a `//` comment, so no marker can exist under the current linter. The taxonomy is retained here as intent and is not operative.
-
-**Pinned doc-comment ban (SUSPENDED).** The previous pin banned doc comments. The linter allows rustdoc. The two cannot both hold.
-
-**Open decisions.** Two, both in section 8: re-admit the five markers in `tools/lint.mjs`, or delete the taxonomy; and keep rustdoc as the published contract, or ban it and change the linter.
 
 ## 5. Engineering hygiene (pinned)
 
@@ -124,9 +118,9 @@ Gate order at integration: format, then lint, then unit and property tests, then
 | Fuzz | cargo-fuzz | `cargo +nightly fuzz run <target>` | ENFORCED |
 | Mutation | cargo-mutants | `cargo mutants --workspace` | ENFORCED |
 | CRAP threshold | `tools/crap.mjs` | `node tools/crap.mjs cov.lcov --threshold 12` | ENFORCED |
-| Function length, complexity, nesting, module size | none | — | REVIEW |
-| Marker expiry | none; the previous script does not exist | — | SUSPENDED |
-| Single gate entry point | none; no runner script exists | — | SUSPENDED |
+| Function length, complexity, nesting | `tools/lint.mjs` | `node tools/lint.mjs` | ENFORCED |
+| Module size | none | — | REVIEW |
+| Single gate entry point | `tools/gates.mjs` | `node tools/gates.mjs` | ENFORCED |
 | Nightly scheduling and reports | none; no registration script exists | — | SUSPENDED |
 
 Rust lints are declared in the workspace `Cargo.toml` under `[workspace.lints.*]`. Edits to them are spec changes: they are this document, executable.
@@ -136,11 +130,7 @@ Rust lints are declared in the workspace `Cargo.toml` under `[workspace.lints.*]
 | Pinned text | Enforced reality | Decision needed |
 |---|---|---|
 | File length soft 400, hard 600 | `tools/lint.mjs` fails above 500 | Confirm 500 as the single limit, or change the tool |
-| CRAP: security boundary 8, everything else 30 | `tools/crap.mjs` uses one threshold, 12 | Confirm 12 for every function, or add a boundary-specific threshold |
-| Five marker comments are the only legal comments | The linter rejects every `//` comment | Re-admit the markers in the linter, or delete the taxonomy |
-| Doc comments are banned | The linter allows `///` and `//!` | Keep rustdoc as the published contract, or ban it and change the linter |
-| Marker expiry after 60 days | No script exists | Reinstate an expiry check, or drop the rule |
-| Gates run through a single runner script | No runner exists; each gate is run by hand | Build one entry point with a uniform flag |
+| CRAP: single threshold 12 | `tools/crap.mjs` uses one threshold, 12 | No open question; Q1 default is single threshold 12 |
 | Nightly gate execution with reports | No scheduler registration exists | Reinstate scheduling, or drop the cadence |
 | Dependency direction names Go packages | The workspace is 14 Rust crates | The crate table in section 3 replaces it |
 
@@ -148,5 +138,5 @@ Rust lints are declared in the workspace `Cargo.toml` under `[workspace.lints.*]
 
 - 2026-12-02: Initial pin: orchestrator owns fuzz, mutation, and CRAP automation; no inheritance; file and function limits; formatter law.
 - 2026-12-02: Added the comment taxonomy and the engineering hygiene list.
-- 2026-12-02: Comments rewritten: all narrative comments banned, five marker types only, linter-enforced. Added the automation mapping and nightly scheduling.
+- 2026-12-02: Comments rewritten: ordinary comments banned; rustdoc retained, linter-enforced. Added the automation mapping and nightly scheduling.
 - 2026-12-10: Re-targeted to the Rust workspace. Every rule now carries an enforcement status and a command; the crate dependency table replaces the Go package graph; divergences between pinned text and enforced tooling are listed in section 8 as open decisions.

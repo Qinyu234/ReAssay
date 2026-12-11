@@ -166,66 +166,12 @@ fn project_inner(
         } else {
             format!("{virtual_prefix}/{name}")
         };
-        match kind {
-            PathKind::Symlink => {
-                out.symlinks += 1;
-                entries.push(TreeEntry {
-                    name,
-                    kind: "symlink".to_string(),
-                    hash: None,
-                    exec: None,
-                    size: None,
-                });
-            }
-            PathKind::Dir => {
-                let child_hash = project_inner(&dir.join(&name), &child_virtual, budget, out)?;
-                entries.push(TreeEntry {
-                    name,
-                    kind: "dir".to_string(),
-                    hash: Some(hex(&child_hash)),
-                    exec: None,
-                    size: None,
-                });
-            }
-            PathKind::File => {
-                if *budget == 0 {
-                    return Err(ProjectionError::TooManyFiles {
-                        limit: DEFAULT_MAX_FILES,
-                    });
-                }
-                *budget -= 1;
-                let path = dir.join(&name);
-                let metadata = fs::metadata(&path).map_err(|source| ProjectionError::Io {
-                    path: child_virtual.clone(),
-                    source,
-                })?;
-                if is_oversized(metadata.len()) {
-                    out.oversized += 1;
-                    entries.push(TreeEntry {
-                        name,
-                        kind: "file".to_string(),
-                        hash: None,
-                        exec: Some(is_exec(&metadata)),
-                        size: Some(metadata.len()),
-                    });
-                    continue;
-                }
-                let bytes = fs::read(&path).map_err(|source| ProjectionError::Io {
-                    path: child_virtual.clone(),
-                    source,
-                })?;
-                let blob = sha256(&bytes);
-                out.blobs.push((blob, bytes));
-                out.files += 1;
-                entries.push(TreeEntry {
-                    name,
-                    kind: "file".to_string(),
-                    hash: Some(hex(&blob)),
-                    exec: Some(is_exec(&metadata)),
-                    size: Some(metadata.len()),
-                });
-            }
-        }
+        let entry = match kind {
+            PathKind::Symlink => project_symlink_entry(name, out),
+            PathKind::Dir => project_dir_entry(dir, &name, &child_virtual, budget, out)?,
+            PathKind::File => project_file_entry(dir, &name, &child_virtual, budget, out)?,
+        };
+        entries.push(entry);
     }
 
     let id = tree_id(&entries);
@@ -236,6 +182,78 @@ fn project_inner(
         out.tree_id = id;
     }
     Ok(id)
+}
+
+fn project_symlink_entry(name: String, out: &mut Projection) -> TreeEntry {
+    out.symlinks += 1;
+    TreeEntry {
+        name,
+        kind: "symlink".to_string(),
+        hash: None,
+        exec: None,
+        size: None,
+    }
+}
+
+fn project_dir_entry(
+    dir: &Path,
+    name: &str,
+    child_virtual: &str,
+    budget: &mut usize,
+    out: &mut Projection,
+) -> Result<TreeEntry, ProjectionError> {
+    let child_hash = project_inner(&dir.join(name), child_virtual, budget, out)?;
+    Ok(TreeEntry {
+        name: name.to_string(),
+        kind: "dir".to_string(),
+        hash: Some(hex(&child_hash)),
+        exec: None,
+        size: None,
+    })
+}
+
+fn project_file_entry(
+    dir: &Path,
+    name: &str,
+    child_virtual: &str,
+    budget: &mut usize,
+    out: &mut Projection,
+) -> Result<TreeEntry, ProjectionError> {
+    if *budget == 0 {
+        return Err(ProjectionError::TooManyFiles {
+            limit: DEFAULT_MAX_FILES,
+        });
+    }
+    *budget -= 1;
+    let path = dir.join(name);
+    let metadata = fs::metadata(&path).map_err(|source| ProjectionError::Io {
+        path: child_virtual.to_string(),
+        source,
+    })?;
+    if is_oversized(metadata.len()) {
+        out.oversized += 1;
+        return Ok(TreeEntry {
+            name: name.to_string(),
+            kind: "file".to_string(),
+            hash: None,
+            exec: Some(is_exec(&metadata)),
+            size: Some(metadata.len()),
+        });
+    }
+    let bytes = fs::read(&path).map_err(|source| ProjectionError::Io {
+        path: child_virtual.to_string(),
+        source,
+    })?;
+    let blob = sha256(&bytes);
+    out.blobs.push((blob, bytes));
+    out.files += 1;
+    Ok(TreeEntry {
+        name: name.to_string(),
+        kind: "file".to_string(),
+        hash: Some(hex(&blob)),
+        exec: Some(is_exec(&metadata)),
+        size: Some(metadata.len()),
+    })
 }
 
 enum PathKind {
@@ -260,11 +278,10 @@ mod tests {
     use super::*;
     use std::fs as stdfs;
 
-    fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("reassay-trace-{name}-{}", std::process::id()));
-        let _ = stdfs::remove_dir_all(&dir);
-        stdfs::create_dir_all(&dir).unwrap();
-        dir
+    use reassay_test_support::{ScratchDir, TempDir};
+
+    fn temp_dir(name: &str) -> ScratchDir {
+        TempDir::new(&format!("reassay-trace-{name}"))
     }
 
     #[test]
@@ -286,25 +303,21 @@ mod tests {
         let dir = temp_dir("empty");
         let first = project_dir(&dir, 100).unwrap();
         let second = project_dir(&dir, 100).unwrap();
-        assert_eq!(first.tree_id, second.tree_id);
+        let first_bytes = format!("{first:?}").into_bytes();
+        let second_bytes = format!("{second:?}").into_bytes();
+        assert_eq!(first_bytes, second_bytes, "two outputs match byte-for-byte");
         assert_eq!(first.files, 0);
-        stdfs::remove_dir_all(&dir).unwrap();
     }
-
     #[test]
     fn same_bytes_produce_the_same_tree_id() {
         let a = temp_dir("same-a");
         let b = temp_dir("same-b");
         stdfs::write(a.join("x.txt"), b"hello").unwrap();
         stdfs::write(b.join("x.txt"), b"hello").unwrap();
-        assert_eq!(
-            project_dir(&a, 100).unwrap().tree_id,
-            project_dir(&b, 100).unwrap().tree_id
-        );
-        stdfs::remove_dir_all(&a).unwrap();
-        stdfs::remove_dir_all(&b).unwrap();
+        let first = format!("{:?}", project_dir(&a, 100).unwrap()).into_bytes();
+        let second = format!("{:?}", project_dir(&b, 100).unwrap()).into_bytes();
+        assert_eq!(first, second, "two projections match byte-for-byte");
     }
-
     #[test]
     fn different_bytes_produce_a_different_tree_id() {
         let dir = temp_dir("diff");
@@ -313,9 +326,7 @@ mod tests {
         stdfs::write(dir.join("x.txt"), b"two").unwrap();
         let second = project_dir(&dir, 100).unwrap().tree_id;
         assert_ne!(first, second);
-        stdfs::remove_dir_all(&dir).unwrap();
     }
-
     #[test]
     fn nested_dirs_are_projected() {
         let dir = temp_dir("nested");
@@ -325,7 +336,37 @@ mod tests {
         assert_eq!(projection.files, 1);
         assert!(projection.trees.len() >= 3);
         assert!(projection.entries_json.contains("\"a\""));
-        stdfs::remove_dir_all(&dir).unwrap();
+    }
+    #[test]
+    fn oversized_files_are_counted_without_reading_or_hashing() {
+        let dir = temp_dir("oversized-entry");
+        let path = dir.join("large.bin");
+        let file = stdfs::File::create(&path).unwrap();
+        file.set_len(MAX_FILE_BYTES + 1).unwrap();
+        drop(file);
+
+        let projection = project_dir(&dir, 100).unwrap();
+        assert_eq!(projection.oversized, 1);
+        assert_eq!(projection.files, 0);
+        assert_eq!(projection.blobs, []);
+        let entries: Vec<TreeEntry> = serde_json::from_str(&projection.entries_json).unwrap();
+        let entry = entries
+            .iter()
+            .find(|entry| entry.name == "large.bin")
+            .unwrap();
+        assert_eq!(entry.hash, None);
+        assert_eq!(entry.size, Some(MAX_FILE_BYTES + 1));
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn non_unix_exec_bit_is_reported_false() {
+        let dir = temp_dir("non-unix-exec");
+        stdfs::write(dir.join("x"), b"x").unwrap();
+        let projection = project_dir(&dir, 100).unwrap();
+        let entries: Vec<TreeEntry> = serde_json::from_str(&projection.entries_json).unwrap();
+        let entry = entries.iter().find(|entry| entry.name == "x").unwrap();
+        assert_eq!(entry.exec, Some(false));
     }
 
     #[test]
@@ -334,8 +375,8 @@ mod tests {
         for index in 0..5 {
             stdfs::write(dir.join(format!("f{index}.txt")), b"x").unwrap();
         }
-        assert!(project_dir(&dir, 2).is_err());
-        stdfs::remove_dir_all(&dir).unwrap();
+        let error = project_dir(&dir, 2).unwrap_err();
+        assert!(matches!(error, ProjectionError::TooManyFiles { .. }));
     }
 
     #[cfg(unix)]
@@ -355,7 +396,6 @@ mod tests {
         let plain_e = entries.iter().find(|e| e.name == "plain.txt").unwrap();
         assert_eq!(run.exec, Some(true));
         assert_eq!(plain_e.exec, Some(false));
-        stdfs::remove_dir_all(&dir).unwrap();
     }
 
     #[cfg(unix)]
@@ -367,9 +407,7 @@ mod tests {
         let projection = project_dir(&dir, 100).unwrap();
         assert_eq!(projection.symlinks, 1);
         assert!(projection.entries_json.contains("\"link\""));
-        stdfs::remove_dir_all(&dir).unwrap();
     }
-
     #[test]
     fn hidden_dot_dirs_are_skipped() {
         let dir = temp_dir("hidden");
@@ -380,7 +418,6 @@ mod tests {
         assert!(projection.entries_json.contains("visible.txt"));
         assert!(!projection.entries_json.contains(".git"));
         assert!(!projection.entries_json.contains(".reassay"));
-        stdfs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

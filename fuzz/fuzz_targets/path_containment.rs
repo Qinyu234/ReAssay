@@ -11,7 +11,6 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
 
-    // Containment invariants: a validated path can never escape its root.
     assert!(!path.as_str().starts_with('/'));
     assert!(!path.as_str().starts_with('\\'));
     assert!(!path.as_str().contains('\\'));
@@ -20,7 +19,6 @@ fuzz_target!(|data: &[u8]| {
     assert!(!path.segments().any(|segment| segment == "." || segment == ".."));
     assert_eq!(path.depth(), path.segments().count());
 
-    // Parent + file_name must round-trip on a multi-segment path.
     if path.depth() > 1 {
         let parent = path.parent().expect("multi-segment path has a parent");
         let rebuilt = parent

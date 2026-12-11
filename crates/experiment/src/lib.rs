@@ -109,6 +109,7 @@ impl Study {
     }
 
     /// Start one cell for an assignment and repetition, pinning a workflow run.
+    #[expect(clippy::expect_used, reason = "invariant: just pushed")]
     pub fn run_cell(
         &mut self,
         assignment: &str,

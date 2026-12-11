@@ -15,7 +15,7 @@ fn wsl_path(path: &Path) -> String {
 }
 
 /// Run one bash snippet inside the default WSL distro. Returns `None` when WSL
-/// is not available, so the oracle skips rather than failing the suite.
+/// is not available; callers report `NOT_RUN` and fail.
 fn wsl_bash(script: &str) -> Option<(i32, String)> {
     let output = Command::new("wsl.exe")
         .arg("--")
@@ -28,15 +28,65 @@ fn wsl_bash(script: &str) -> Option<(i32, String)> {
     Some((output.status.code().unwrap_or(-1), stdout))
 }
 
-fn wsl_ready() -> bool {
-    matches!(wsl_bash("echo ok"), Some((0, out)) if out.trim() == "ok")
+fn wsl_check_with(run: impl Fn(&str) -> Option<(i32, String)>) -> Result<(), String> {
+    let tools = [
+        "sha256sum",
+        "cat",
+        "ls",
+        "sed",
+        "mv",
+        "rm",
+        "stat",
+        "cp",
+        "touch",
+        "truncate",
+        "mkdir",
+        "rmdir",
+        "grep",
+    ];
+    for tool in tools {
+        match run(&format!("command -v {tool}")) {
+            None => return Err("NOT_RUN oracle parity: wsl.exe required".to_string()),
+            Some((0, _)) => {}
+            Some((_, _)) => return Err(format!("NOT_RUN oracle parity: {tool} required")),
+        }
+    }
+    Ok(())
+}
+
+fn wsl_check() -> Result<(), String> {
+    wsl_check_with(wsl_bash)
+}
+
+fn require_wsl() {
+    if let Err(reason) = wsl_check() {
+        panic!("{reason}");
+    }
+}
+
+#[test]
+fn wsl_preflight_names_the_missing_tool_and_passes_when_complete() {
+    assert_eq!(
+        wsl_check_with(|_| None).unwrap_err(),
+        "NOT_RUN oracle parity: wsl.exe required"
+    );
+    let missing = wsl_check_with(|script| {
+        if script == "command -v sha256sum" {
+            Some((1, String::new()))
+        } else {
+            Some((0, String::new()))
+        }
+    });
+    assert_eq!(
+        missing.unwrap_err(),
+        "NOT_RUN oracle parity: sha256sum required"
+    );
+    assert!(wsl_check_with(|_| Some((0, String::new()))).is_ok());
 }
 
 #[test]
 fn oracle_sha256_matches_gnu_coreutils() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let dir = TempDir::new("oracle-sha");
     let body = b"reassay oracle parity\n";
     fs::write(dir.0.join("a.txt"), body).unwrap();
@@ -51,9 +101,7 @@ fn oracle_sha256_matches_gnu_coreutils() {
 
 #[test]
 fn oracle_cat_matches_gnu_cat() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let dir = TempDir::new("oracle-cat");
     let body = b"one\ntwo\nthree\n";
     fs::write(dir.0.join("a.txt"), body).unwrap();
@@ -71,9 +119,7 @@ fn oracle_cat_matches_gnu_cat() {
 
 #[test]
 fn oracle_ls_matches_gnu_listing() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let dir = TempDir::new("oracle-ls");
     fs::write(dir.0.join("b.txt"), b"").unwrap();
     fs::write(dir.0.join("a.txt"), b"").unwrap();
@@ -125,9 +171,7 @@ fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn oracle_tee_create_matches_gnu_redirection() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let ours = TempDir::new("oracle-tee");
     let gnu = TempDir::new("oracle-tee-g");
     tee(&ours.0, &rel("a.txt"), b"hello", false, false, false).unwrap();
@@ -140,9 +184,7 @@ fn oracle_tee_create_matches_gnu_redirection() {
 
 #[test]
 fn oracle_tee_append_matches_gnu_append() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let ours = TempDir::new("oracle-append");
     let gnu = TempDir::new("oracle-append-g");
     fs::write(ours.0.join("a.txt"), b"first").unwrap();
@@ -157,9 +199,7 @@ fn oracle_tee_append_matches_gnu_append() {
 
 #[test]
 fn oracle_sed_replace_matches_gnu_sed() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let ours = TempDir::new("oracle-sed");
     let gnu = TempDir::new("oracle-sed-g");
     fs::write(ours.0.join("a.txt"), b"red fox").unwrap();
@@ -174,9 +214,7 @@ fn oracle_sed_replace_matches_gnu_sed() {
 
 #[test]
 fn oracle_mv_matches_gnu_mv() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let ours = TempDir::new("oracle-mv");
     let gnu = TempDir::new("oracle-mv-g");
     fs::write(ours.0.join("a.txt"), b"moved").unwrap();
@@ -191,9 +229,7 @@ fn oracle_mv_matches_gnu_mv() {
 
 #[test]
 fn oracle_rm_matches_gnu_rm() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let ours = TempDir::new("oracle-rm");
     let gnu = TempDir::new("oracle-rm-g");
     fs::write(ours.0.join("a.txt"), b"x").unwrap();
@@ -208,9 +244,7 @@ fn oracle_rm_matches_gnu_rm() {
 
 #[test]
 fn oracle_stat_matches_gnu_stat() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let dir = TempDir::new("oracle-stat");
     fs::write(dir.0.join("a.txt"), b"hello").unwrap();
     fs::create_dir(dir.0.join("sub")).unwrap();
@@ -238,9 +272,7 @@ fn oracle_stat_matches_gnu_stat() {
 
 #[test]
 fn oracle_cp_matches_gnu_cp() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let ours = TempDir::new("oracle-cp");
     let gnu = TempDir::new("oracle-cp-g");
     fs::write(ours.0.join("a.txt"), b"copy-me").unwrap();
@@ -255,9 +287,7 @@ fn oracle_cp_matches_gnu_cp() {
 
 #[test]
 fn oracle_touch_creates_an_empty_file_like_gnu() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let ours = TempDir::new("oracle-touch");
     let gnu = TempDir::new("oracle-touch-g");
     touch(&ours.0, &rel("new.txt")).unwrap();
@@ -270,9 +300,7 @@ fn oracle_touch_creates_an_empty_file_like_gnu() {
 
 #[test]
 fn oracle_truncate_matches_gnu_truncate() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let ours = TempDir::new("oracle-trunc");
     let gnu = TempDir::new("oracle-trunc-g");
     fs::write(ours.0.join("a.txt"), b"hello").unwrap();
@@ -287,9 +315,7 @@ fn oracle_truncate_matches_gnu_truncate() {
 
 #[test]
 fn oracle_mkdir_matches_gnu_mkdir() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let ours = TempDir::new("oracle-mkdir");
     let gnu = TempDir::new("oracle-mkdir-g");
     mkdir(&ours.0, &rel("sub")).unwrap();
@@ -302,9 +328,7 @@ fn oracle_mkdir_matches_gnu_mkdir() {
 
 #[test]
 fn oracle_rmdir_matches_gnu_rmdir() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let ours = TempDir::new("oracle-rmdir");
     let gnu = TempDir::new("oracle-rmdir-g");
     fs::create_dir(ours.0.join("sub")).unwrap();
@@ -319,9 +343,7 @@ fn oracle_rmdir_matches_gnu_rmdir() {
 
 #[test]
 fn oracle_grep_matches_gnu_fixed_string() {
-    if !wsl_ready() {
-        return;
-    }
+    require_wsl();
     let dir = TempDir::new("oracle-grep");
     fs::write(dir.0.join("a.txt"), b"alpha\nbeta\nALPHA\n").unwrap();
 

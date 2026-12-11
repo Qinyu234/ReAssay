@@ -167,6 +167,10 @@ fn fs_extra_instruction(
 }
 
 /// Dispatch one authority registration instruction.
+#[expect(
+    clippy::expect_used,
+    reason = "invariant: authority lock is never poisoned"
+)]
 pub(crate) fn authority_instruction(
     state: &AppState,
     method: &str,
@@ -207,6 +211,10 @@ pub(crate) fn authority_instruction(
     }
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "invariant: authority lock is never poisoned"
+)]
 fn authorize_write(state: &AppState, principal: &str, scope: &RelPath) -> Result<(), RpcError> {
     let authority = state.authority.lock().expect("authority lock");
     authority.check_write(principal, scope).map_err(Into::into)

@@ -146,6 +146,9 @@ impl RelPath {
 
     /// Append one relative child path and revalidate the result.
     pub fn join(&self, child: &str) -> Result<RelPath, PathError> {
+        if child.starts_with('/') || child.starts_with('\\') || has_drive_prefix(child) {
+            return Err(PathError::Absolute);
+        }
         if self.is_root() {
             return RelPath::parse(child);
         }
@@ -259,8 +262,18 @@ mod tests {
     fn join_stays_contained() {
         let base = RelPath::parse("src").unwrap();
         assert_eq!(base.join("main.rs").unwrap().as_str(), "src/main.rs");
-        for escape in ["../x", "/etc/passwd", "a/../../b", "..\\..\\x"] {
-            assert!(base.join(escape).is_err(), "{escape} must not escape");
+        let escapes = [
+            ("../x", PathError::ParentSegment),
+            ("/etc/passwd", PathError::Absolute),
+            ("a/../../b", PathError::ParentSegment),
+            ("..\\..\\x", PathError::Backslash),
+        ];
+        for (escape, expected) in escapes {
+            assert_eq!(
+                base.join(escape).unwrap_err(),
+                expected,
+                "{escape} must not escape"
+            );
         }
     }
 
@@ -395,33 +408,34 @@ mod tests {
                 raw.push(alphabet[idx] as char);
             }
             match RelPath::parse(&raw) {
-                Ok(p) => {
-                    assert!(!p.as_str().starts_with('/'));
-                    assert!(!p.as_str().contains('\\'));
-                    assert!(!p.segments().any(str::is_empty));
-                    assert!(!p.segments().any(|s| s == ".." || s == "."));
-                    assert!(!p.as_str().contains(':'));
-                    assert_eq!(p.depth(), p.segments().count());
-                    if p.depth() == 1 {
-                        assert!(p.parent().is_none(), "a single segment has no parent");
-                        assert_eq!(p.file_name(), p.as_str());
-                    } else if p.depth() > 1 {
-                        let rebuilt = p
-                            .parent()
-                            .expect("multi-segment has a parent")
-                            .join(p.file_name())
-                            .expect("rejoin");
-                        assert_eq!(rebuilt, p, "parent + file_name must round-trip");
-                    }
-                    for other in ["x", "x/y", "."] {
-                        if let Ok(child) = p.join(other) {
-                            assert!(child.is_within(&p), "{child:?} escaped {p:?}");
-                        }
-                    }
-                }
-                Err(e) => {
-                    assert_eq!(e.code(), "invalid_path");
-                }
+                Ok(p) => assert_parsed_invariants(&p),
+                Err(e) => assert_eq!(e.code(), "invalid_path"),
+            }
+        }
+    }
+
+    fn assert_parsed_invariants(p: &RelPath) {
+        assert!(!p.as_str().starts_with('/'));
+        assert!(!p.as_str().contains('\\'));
+        assert!(!p.segments().any(str::is_empty));
+        assert!(!p.segments().any(|s| s == ".." || s == "."));
+        assert!(!p.as_str().contains(':'));
+        assert_eq!(p.depth(), p.segments().count());
+        if p.depth() == 1 {
+            assert!(p.parent().is_none(), "a single segment has no parent");
+            assert_eq!(p.file_name(), p.as_str());
+        }
+        if p.depth() > 1 {
+            let rebuilt = p
+                .parent()
+                .expect("multi-segment has a parent")
+                .join(p.file_name())
+                .expect("rejoin");
+            assert_eq!(&rebuilt, p, "parent + file_name must round-trip");
+        }
+        for other in ["x", "x/y", "."] {
+            if let Ok(child) = p.join(other) {
+                assert!(child.is_within(p), "{child:?} escaped {p:?}");
             }
         }
     }

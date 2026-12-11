@@ -20,6 +20,10 @@ impl fmt::Display for Hlc {
 }
 
 /// Wall-clock milliseconds since the Unix epoch.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "clock boundary: this function is the single production wall-clock read"
+)]
 pub fn wall_ms() -> u64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(d) => u64::try_from(d.as_millis()).unwrap_or(u64::MAX),

@@ -6,22 +6,22 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-fn scratch(tag: &str) -> std::path::PathBuf {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("reassayd-{tag}-{stamp}"));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+use reassay_test_support::{ScratchDir, TempDir};
+
+fn scratch(tag: &str) -> ScratchDir {
+    TempDir::new(&format!("reassayd-{tag}"))
 }
 
 fn binary() -> Command {
     Command::new(env!("CARGO_BIN_EXE_reassayd"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "test boundary: a started reassayd emits a banner with an address"
+)]
 fn banner(child: &mut Child) -> String {
     let mut reader = BufReader::new(child.stdout.take().expect("stdout"));
     let mut line = String::new();
@@ -39,6 +39,10 @@ fn banner(child: &mut Child) -> String {
     address
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "test boundary: the test harness spawns a trusted built reassayd"
+)]
 fn start(root: &std::path::Path, token: Option<&str>) -> (Child, String) {
     let mut command = binary();
     command
@@ -58,6 +62,10 @@ fn start(root: &std::path::Path, token: Option<&str>) -> (Child, String) {
     (child, address)
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "test boundary: loopback writes and reads succeed on a live test server"
+)]
 fn post(address: &str, token: Option<&str>, body: &str) -> (String, String) {
     let mut stream = TcpStream::connect(address).expect("connect");
     stream
@@ -168,6 +176,10 @@ fn defaults_to_current_directory_with_the_env_token() {
     assert!(address.starts_with("127.0.0.1:"), "{address}");
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "test boundary: the test harness runs a trusted built reassayd"
+)]
 fn fails(args: &[&str], environment: Option<(&str, &str)>, expected: &str) {
     let root = scratch("fail");
     let mut command = binary();
@@ -232,20 +244,30 @@ fn a_taken_port_fails_loudly_instead_of_hanging() {
     let root = scratch("taken");
     let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = holder.local_addr().unwrap().port();
-    let started = Instant::now();
-    let output = binary()
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let mut command = binary();
+    command
         .arg("--root")
         .arg(&root)
         .arg("--port")
         .arg(port.to_string())
         .arg("--token")
-        .arg("t")
-        .output()
+        .arg("t");
+    std::thread::spawn(move || {
+        let _ = sender.send(command.output());
+    });
+    let output = receiver
+        .recv_timeout(Duration::from_secs(20))
+        .expect("failure must be prompt")
         .expect("run");
     assert!(!output.status.success(), "binding a taken port must fail");
+    let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        started.elapsed() < Duration::from_secs(20),
-        "failure must be prompt"
+        stderr.contains("AddrInUse")
+            || stderr.contains("Address already in use")
+            || stderr.contains("address in use")
+            || stderr.contains("10048"),
+        "taken port must report address-in-use, got {stderr}"
     );
     drop(holder);
 }

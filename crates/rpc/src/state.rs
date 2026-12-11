@@ -27,6 +27,7 @@ pub struct AppState {
     pub contexts: Mutex<HashMap<String, Context>>,
     pub authority: Mutex<Authority>,
     pub clock: Mutex<Hlc>,
+    pub now_ms: Box<dyn Fn() -> u64 + Send + Sync>,
     pub token: String,
     pub seq: Mutex<u64>,
     pub id_seq: Mutex<u64>,
@@ -101,6 +102,18 @@ impl From<ContextError> for RpcError {
 
 impl AppState {
     pub fn new(store: Store, token: String) -> AppState {
+        Self::new_with_clock(store, token, wall_ms)
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant: DEFAULT_BASE_URL and DEFAULT_MODEL are valid provider settings"
+    )]
+    pub fn new_with_clock(
+        store: Store,
+        token: String,
+        now_ms: impl Fn() -> u64 + Send + Sync + 'static,
+    ) -> AppState {
         let provider = OllamaClient::new(
             reassay_provider::DEFAULT_BASE_URL,
             reassay_provider::DEFAULT_MODEL,
@@ -110,13 +123,19 @@ impl AppState {
         let sessions = load_sessions(&store);
         let contexts = load_contexts(&store);
         let seq = seed_seq(&sessions, &contexts);
+        let now = now_ms();
+        let mut clock = Hlc::starting_at(now);
+        if let Some(latest) = store.latest_hlc().ok().flatten() {
+            clock = clock.observe(latest, now);
+        }
         AppState {
             store: Mutex::new(store),
             overlays: Mutex::new(overlays),
             sessions: Mutex::new(sessions),
             contexts: Mutex::new(contexts),
             authority: Mutex::new(Authority::new()),
-            clock: Mutex::new(Hlc::starting_at(wall_ms())),
+            clock: Mutex::new(clock),
+            now_ms: Box::new(now_ms),
             token,
             seq: Mutex::new(0),
             id_seq: Mutex::new(seq),
@@ -129,11 +148,13 @@ impl AppState {
         self
     }
 
+    #[expect(clippy::expect_used, reason = "invariant: clock lock")]
     pub(crate) fn next_hlc(&self) -> Hlc {
         let mut clock = self.clock.lock().expect("clock lock");
-        clock.tick(wall_ms())
+        clock.tick((self.now_ms)())
     }
 
+    #[expect(clippy::expect_used, reason = "invariant: seq lock")]
     fn next_trace_id(&self, hlc: Hlc) -> [u8; 16] {
         let mut seq = self.seq.lock().expect("seq lock");
         *seq = seq.saturating_add(1);
@@ -165,6 +186,7 @@ impl AppState {
         }
     }
 
+    #[expect(clippy::expect_used, reason = "invariant: sessions lock")]
     pub(crate) fn session(&self, id: &str) -> Result<Session, RpcError> {
         self.sessions
             .lock()
@@ -179,6 +201,7 @@ impl AppState {
             })
     }
 
+    #[expect(clippy::expect_used, reason = "invariant: contexts lock")]
     pub(crate) fn context(&self, id: &str) -> Result<Context, RpcError> {
         self.contexts
             .lock()
@@ -193,6 +216,7 @@ impl AppState {
             })
     }
 
+    #[expect(clippy::expect_used, reason = "invariant: overlays lock")]
     pub(crate) fn overlay_for(&self, name: &str) -> Result<Overlay, RpcError> {
         let overlays = self.overlays.lock().expect("overlays lock");
         overlays.get(name).cloned().ok_or_else(|| {
@@ -210,6 +234,7 @@ impl AppState {
 
     /// Rebuild one workspace's overlay from persisted mounts, dropping any
     /// in-memory-only mount state. Returns the restored mounts.
+    #[expect(clippy::expect_used, reason = "invariant: store lock; overlays lock")]
     pub(crate) fn reload_mounts(&self, name: &str) -> Result<Vec<MountSpec>, RpcError> {
         let store = self.store.lock().expect("store lock");
         let id = store.workspace_id_by_name(name)?.ok_or_else(|| {

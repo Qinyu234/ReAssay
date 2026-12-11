@@ -4,12 +4,18 @@
 //! the only place that knows about provider wire formats; the core speaks
 //! `ChatRequest` and `ChatReply` only.
 
+mod endpoint;
+mod ollama;
+
+pub use endpoint::Endpoint;
+pub use ollama::OllamaClient;
+
+#[cfg(test)]
+pub(crate) use ollama::{build_body, parse_reply};
+
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use std::fmt;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 /// Default endpoint of a local Ollama runtime.
 pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:11434";
@@ -149,47 +155,12 @@ Retry, or shorten the request and check service load."
 
 impl std::error::Error for ProviderError {}
 
-/// A host and port parsed from a base URL.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Endpoint {
-    pub host: String,
-    pub port: u16,
-    pub path_prefix: String,
-}
-
-impl Endpoint {
-    /// Parse `http://host:port[/prefix]`. HTTPS is rejected, not silently downgraded.
-    pub fn parse(base_url: &str) -> Result<Endpoint, ProviderError> {
-        let rest = base_url.strip_prefix("http://").ok_or_else(|| {
-            ProviderError::Malformed(format!("only http is supported: {base_url}"))
-        })?;
-        let (authority, prefix) = match rest.split_once('/') {
-            Some((authority, tail)) => (authority, format!("/{tail}")),
-            None => (rest, String::new()),
-        };
-        let (host, port) = match authority.rsplit_once(':') {
-            Some((host, port)) => (
-                host.to_string(),
-                port.parse::<u16>()
-                    .map_err(|_| ProviderError::Malformed(format!("bad port: {port}")))?,
-            ),
-            None => (authority.to_string(), 80),
-        };
-        if host.is_empty() {
-            return Err(ProviderError::Malformed("empty host".to_string()));
-        }
-        let path_prefix = prefix.trim_end_matches('/').to_string();
-        Ok(Endpoint {
-            host,
-            port,
-            path_prefix,
-        })
-    }
-}
-
 /// Provider seam: every model adapter speaks the same core request/reply types.
 /// A second wire format implements this trait instead of touching the core.
-#[allow(async_fn_in_trait)]
+#[expect(
+    async_fn_in_trait,
+    reason = "the provider seam is intentionally async and never crosses a public boundary"
+)]
 pub trait ChatProvider {
     /// Send one non-streaming chat request.
     async fn chat(&self, request: &ChatRequest) -> Result<ChatReply, ProviderError>;
@@ -197,190 +168,11 @@ pub trait ChatProvider {
     fn default_model(&self) -> &str;
 }
 
-/// The Ollama chat adapter.
-#[derive(Debug, Clone)]
-pub struct OllamaClient {
-    endpoint: Endpoint,
-    default_model: String,
-    ttft: Duration,
-    completion: Duration,
-}
-
-impl OllamaClient {
-    pub fn new(base_url: &str, default_model: &str) -> Result<OllamaClient, ProviderError> {
-        Ok(OllamaClient {
-            endpoint: Endpoint::parse(base_url)?,
-            default_model: default_model.to_string(),
-            ttft: DEFAULT_TTFT,
-            completion: DEFAULT_COMPLETION,
-        })
-    }
-
-    /// Set both stage budgets at once (kept for tests and callers that only
-    /// express one cap); TTFT and completion can be tuned separately below.
-    pub fn with_timeout(mut self, total: Duration) -> OllamaClient {
-        self.ttft = total;
-        self.completion = total;
-        self
-    }
-
-    pub fn with_ttft(mut self, ttft: Duration) -> OllamaClient {
-        self.ttft = ttft;
-        self
-    }
-
-    pub fn with_completion(mut self, completion: Duration) -> OllamaClient {
-        self.completion = completion;
-        self
-    }
-}
-
-impl ChatProvider for OllamaClient {
-    async fn chat(&self, request: &ChatRequest) -> Result<ChatReply, ProviderError> {
-        let body = build_body(request);
-        let response = self.post("/api/chat", &body).await?;
-        parse_reply(&response)
-    }
-
-    fn default_model(&self) -> &str {
-        &self.default_model
-    }
-}
-
-fn build_body(request: &ChatRequest) -> String {
-    let messages: Vec<Value> = request
-        .messages
-        .iter()
-        .map(|message| json!({ "role": message.role.as_str(), "content": message.content }))
-        .collect();
-    let mut body = json!({
-        "model": request.model,
-        "messages": messages,
-        "stream": false,
-        "think": false,
-    });
-    if let Some(temperature) = request.temperature {
-        body["options"] = json!({ "temperature": temperature });
-    }
-    body.to_string()
-}
-
-impl OllamaClient {
-    async fn post(&self, path: &str, body: &str) -> Result<String, ProviderError> {
-        let target = format!("{}{}", self.endpoint.path_prefix, path);
-        let request = format!(
-            "POST {target} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\n\
-            Content-Length: {len}\r\nConnection: close\r\n\r\n\
-            {body}",
-            host = self.endpoint.host,
-            port = self.endpoint.port,
-            len = body.len(),
-        );
-
-        let mut stream =
-            TcpStream::connect(format!("{}:{}", self.endpoint.host, self.endpoint.port))
-                .await
-                .map_err(|error| ProviderError::Transport(error.to_string()))?;
-        stream
-            .write_all(request.as_bytes())
-            .await
-            .map_err(|error| ProviderError::Transport(error.to_string()))?;
-
-        let (mut raw, split) = tokio::time::timeout(self.ttft, read_head(&mut stream))
-            .await
-            .map_err(|_| ProviderError::Timeout)??;
-
-        raw = tokio::time::timeout(self.completion, read_rest(&mut stream, raw))
-            .await
-            .map_err(|_| ProviderError::Timeout)??;
-
-        let head = String::from_utf8_lossy(&raw[..split]).to_string();
-        let status = head
-            .lines()
-            .next()
-            .and_then(|line| line.split_whitespace().nth(1))
-            .and_then(|code| code.parse::<u16>().ok())
-            .ok_or_else(|| ProviderError::Malformed("bad status line".to_string()))?;
-        let text = String::from_utf8_lossy(&raw[split + 4..]).to_string();
-
-        if status != 200 {
-            return Err(ProviderError::Status {
-                status,
-                body: text.chars().take(400).collect(),
-            });
-        }
-        Ok(text)
-    }
-}
-
-/// Read until the `\r\n\r\n` header terminator. Returns the bytes seen and the
-/// header terminator offset.
-async fn read_head(stream: &mut TcpStream) -> Result<(Vec<u8>, usize), ProviderError> {
-    let mut raw = Vec::new();
-    let mut chunk = [0u8; 8192];
-    loop {
-        let read = stream
-            .read(&mut chunk)
-            .await
-            .map_err(|error| ProviderError::Transport(error.to_string()))?;
-        if read == 0 {
-            return Err(ProviderError::Malformed("no header terminator".to_string()));
-        }
-        raw.extend_from_slice(&chunk[..read]);
-        if raw.len() > MAX_RESPONSE_BYTES {
-            return Err(ProviderError::Malformed("response too large".to_string()));
-        }
-        if let Some(split) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
-            return Ok((raw, split));
-        }
-    }
-}
-
-/// Read until EOF after the header terminator is already present.
-async fn read_rest(stream: &mut TcpStream, mut raw: Vec<u8>) -> Result<Vec<u8>, ProviderError> {
-    let mut chunk = [0u8; 8192];
-    loop {
-        let read = stream
-            .read(&mut chunk)
-            .await
-            .map_err(|error| ProviderError::Transport(error.to_string()))?;
-        if read == 0 {
-            break;
-        }
-        raw.extend_from_slice(&chunk[..read]);
-        if raw.len() > MAX_RESPONSE_BYTES {
-            return Err(ProviderError::Malformed("response too large".to_string()));
-        }
-    }
-    Ok(raw)
-}
-
-fn parse_reply(body: &str) -> Result<ChatReply, ProviderError> {
-    let value: Value = serde_json::from_str(body)
-        .map_err(|error| ProviderError::Malformed(format!("json: {error}")))?;
-    let content = value
-        .get("message")
-        .and_then(|message| message.get("content"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| ProviderError::Malformed("missing message.content".to_string()))?;
-    Ok(ChatReply {
-        content: content.to_string(),
-        prompt_tokens: value
-            .get("prompt_eval_count")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
-        reply_tokens: value.get("eval_count").and_then(Value::as_u64).unwrap_or(0),
-        done_reason: value
-            .get("done_reason")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown")
-            .to_string(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
     #[test]
@@ -393,10 +185,22 @@ mod tests {
 
     #[test]
     fn endpoint_rejects_https_and_garbage() {
-        assert!(Endpoint::parse("https://127.0.0.1:11434").is_err());
-        assert!(Endpoint::parse("127.0.0.1:11434").is_err());
-        assert!(Endpoint::parse("http://:11434").is_err());
-        assert!(Endpoint::parse("http://host:notaport").is_err());
+        assert!(matches!(
+            Endpoint::parse("https://127.0.0.1:11434").unwrap_err(),
+            ProviderError::Malformed(_)
+        ));
+        assert!(matches!(
+            Endpoint::parse("127.0.0.1:11434").unwrap_err(),
+            ProviderError::Malformed(_)
+        ));
+        assert!(matches!(
+            Endpoint::parse("http://:11434").unwrap_err(),
+            ProviderError::Malformed(_)
+        ));
+        assert!(matches!(
+            Endpoint::parse("http://host:notaport").unwrap_err(),
+            ProviderError::Malformed(_)
+        ));
     }
 
     #[test]
@@ -482,8 +286,16 @@ mod tests {
             ))
             .await
             .unwrap();
-        assert_eq!(reply.content, "pong");
-        assert_eq!(reply.reply_tokens, 2);
+        assert_eq!(
+            reply,
+            ChatReply {
+                content: "pong".to_string(),
+                prompt_tokens: 0,
+                reply_tokens: 2,
+                done_reason: "stop".to_string(),
+            },
+            "the full decoded reply must round-trip"
+        );
     }
 
     #[tokio::test]

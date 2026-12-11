@@ -1,6 +1,58 @@
 use super::*;
 
 #[test]
+fn component_missing_distinguishes_absence_from_other_io_errors() {
+    use std::io::ErrorKind;
+
+    let kinds = [
+        (ErrorKind::NotFound, true),
+        (ErrorKind::PermissionDenied, false),
+        (ErrorKind::NotADirectory, false),
+        (ErrorKind::Other, false),
+    ];
+    for (kind, expected) in kinds {
+        let error = std::io::Error::from(kind);
+        assert_eq!(
+            crate::write::component_missing(&error),
+            expected,
+            "{kind:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn non_not_found_component_errors_are_not_treated_as_absence() {
+    let dir = TempDir::new("component-io-error");
+    fs::write(dir.0.join("file"), b"x").unwrap();
+
+    let error = crate::write::guard_components(&dir.0, &rel("file/child"), true).unwrap_err();
+
+    match error {
+        FsError::Io { source, .. } => {
+            assert_eq!(source.kind(), std::io::ErrorKind::NotADirectory);
+        }
+        other => panic!("wrong error: {other:?}"),
+    }
+}
+
+#[cfg(not(unix))]
+#[test]
+fn non_unix_chmod_records_false_prior_exec_and_preserves_bytes() {
+    let dir = TempDir::new("non-unix-chmod");
+    let path = rel("a.txt");
+    fs::write(dir.0.join("a.txt"), b"x").unwrap();
+
+    let inverse = chmod(&dir.0, &path, true).unwrap();
+
+    match inverse {
+        Inverse::RestoreExec { was_exec, .. } => assert!(!was_exec),
+        other => panic!("wrong inverse: {other:?}"),
+    }
+    assert_eq!(fs::read(dir.0.join("a.txt")).unwrap(), b"x");
+}
+
+#[test]
 fn tee_creates_replaces_and_compensates() {
     let dir = TempDir::new("tee");
     let path = rel("a.txt");
@@ -94,7 +146,7 @@ fn batch_failure_compensates_prior_atoms() {
     fs::write(dir.0.join("a.txt"), b"old").unwrap();
     let inverses = vec![tee(&dir.0, &rel("a.txt"), b"new", false, false, false).unwrap()];
     let failed = tee(&dir.0, &rel("a.txt"), b"again", false, false, true);
-    assert!(failed.is_err());
+    assert!(matches!(failed.unwrap_err(), FsError::Exists(_)));
     compensate(&dir.0, &inverses).unwrap();
     assert_eq!(fs::read(dir.0.join("a.txt")).unwrap(), b"old");
 }
@@ -264,4 +316,41 @@ fn chmod_sets_clears_exec_bit_and_compensates() {
 
     compensate(&dir.0, &[inverse]).unwrap();
     assert!(!stat(&dir.0, &path).unwrap().exec);
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_components_and_leaves_are_rejected_but_moved_as_leaves() {
+    use std::os::unix::fs::symlink;
+
+    let dir = TempDir::new("symlink-guard");
+    fs::create_dir(dir.0.join("real")).unwrap();
+    fs::write(dir.0.join("real").join("file"), b"x").unwrap();
+    symlink(dir.0.join("real"), dir.0.join("linked-dir")).unwrap();
+    symlink(dir.0.join("real").join("file"), dir.0.join("linked-file")).unwrap();
+
+    let through_dir = tee(&dir.0, &rel("linked-dir/new"), b"x", false, false, false).unwrap_err();
+    assert!(matches!(through_dir, FsError::WrongKind(_)));
+    let through_file = tee(&dir.0, &rel("linked-dir/file"), b"x", false, false, false).unwrap_err();
+    assert!(matches!(through_file, FsError::WrongKind(_)));
+    let leaf = tee(&dir.0, &rel("linked-file"), b"x", false, false, false).unwrap_err();
+    assert!(matches!(leaf, FsError::WrongKind(_)));
+
+    let destination = rel("moved-link");
+    mv(&dir.0, &rel("linked-file"), &destination).unwrap();
+    assert!(fs::symlink_metadata(dir.0.join("moved-link")).is_ok());
+
+    let linked_root = dir.0.join("linked-root");
+    symlink(dir.0.join("real"), &linked_root).unwrap();
+    let through_root = tee(
+        &linked_root,
+        &rel("created-through-root"),
+        b"x",
+        false,
+        false,
+        false,
+    )
+    .unwrap_err();
+    assert!(matches!(through_root, FsError::WrongKind(_)));
+    assert!(!dir.0.join("real").join("created-through-root").exists());
 }

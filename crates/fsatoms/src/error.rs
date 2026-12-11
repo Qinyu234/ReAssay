@@ -11,6 +11,7 @@ pub enum FsError {
     Exists(String),
     NotEmpty(String),
     TooManyFiles(u32),
+    InvalidPattern(String),
     Io { path: String, source: io::Error },
 }
 
@@ -23,6 +24,7 @@ impl FsError {
             FsError::Exists(_) => "exists",
             FsError::NotEmpty(_) => "not_empty",
             FsError::TooManyFiles(_) => "too_many_files",
+            FsError::InvalidPattern(_) => "invalid_pattern",
             FsError::Io { .. } => "io",
         }
     }
@@ -54,6 +56,10 @@ or pick an empty folder."
                 f,
                 "Too many files to show at once (limit {limit}). \
 Narrow the folder or raise the limit."
+            ),
+            FsError::InvalidPattern(pattern) => write!(
+                f,
+                "\"{pattern}\" is not a valid search pattern. Use at least one character."
             ),
             FsError::Io { path, .. } => write!(
                 f,

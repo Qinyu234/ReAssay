@@ -9,6 +9,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[derive(Debug)]
 struct Options {
     root: PathBuf,
     port: u16,
@@ -113,26 +114,43 @@ mod tests {
 
     #[test]
     fn port_must_be_numeric() {
-        assert!(parse_options_from(args(&["--port", "nope", "--token", "t"])).is_err());
+        let error = parse_options_from(args(&["--port", "nope", "--token", "t"])).unwrap_err();
+        assert_eq!(
+            error,
+            "The --port value is not a number. Use a port from 1 to 65535."
+        );
     }
 
     #[test]
     fn unknown_argument_is_rejected() {
-        assert!(parse_options_from(args(&["--nope", "--token", "t"])).is_err());
+        let error = parse_options_from(args(&["--nope", "--token", "t"])).unwrap_err();
+        assert_eq!(
+            error,
+            "Unknown argument \"--nope\". Check the spelling; see --help."
+        );
     }
 
     #[test]
     fn missing_value_is_rejected() {
-        assert!(parse_options_from(args(&["--root"])).is_err());
+        let error = parse_options_from(args(&["--root"])).unwrap_err();
+        assert_eq!(error, "\"--root\" needs a value after it.");
     }
 
     #[test]
     fn token_is_required() {
-        assert!(parse_options_from(args(&["--port", "0"])).is_err());
+        let error = parse_options_from(args(&["--port", "0"])).unwrap_err();
+        assert_eq!(
+            error,
+            "Access token is required: pass --token TOKEN or set REASSAY_TOKEN."
+        );
     }
 
     #[test]
     fn help_exits_as_an_error() {
-        assert!(parse_options_from(args(&["--help"])).is_err());
+        let error = parse_options_from(args(&["--help"])).unwrap_err();
+        assert_eq!(
+            error,
+            "usage: reassayd [--root DIR] [--port N] [--token TOKEN]"
+        );
     }
 }

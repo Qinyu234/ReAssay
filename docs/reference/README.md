@@ -2,7 +2,7 @@
 
 This directory curates primary-source comparisons of model-visible tools initialized by vendor harnesses, Linux Bash/utility surfaces, SQL time-travel patterns, and Pi API references. Scope is tool name, description, argument schema, and call/result contract—not general product features.
 
-**Raw upstream captures** (for mechanical `sha256` verification) live under [`upstream/`](upstream/) with [`upstream/INDEX.json`](upstream/INDEX.json). Summaries here must cite those files when claiming vendor/system facts; re-fetch only when intentionally refreshing evidence.
+Summaries here must not invent vendor/system facts. Raw upstream captures are not part of this checkout; re-fetch only when intentionally refreshing evidence.
 
 ReAssay uses `context` for model-message history and `traceability` for compiled instruction history and snapshot reconstruction. Vendor references retain vendor terms such as “session”; those terms are evidence about the product, not ReAssay concept names. Multiword ReAssay identifiers use `snake_case`.
 

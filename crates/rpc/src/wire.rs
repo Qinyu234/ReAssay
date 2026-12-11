@@ -17,30 +17,36 @@ struct Request {
 /// Wrap one result or error in a JSON-RPC 2.0 envelope.
 pub fn envelope(id: &Value, outcome: Result<Value, RpcError>) -> Value {
     match outcome {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err(error) => json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "error": { "code": -32000, "message": error.detail, "data": { "code": error.code } }
-        }),
+        Ok(result) => successful(id, result),
+        Err(error) => failed(id, &error),
     }
+}
+
+fn successful(id: &Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+fn failed(id: &Value, error: &RpcError) -> Value {
+    let data = json!({ "code": error.code });
+    let body = json!({ "code": -32000, "message": error.detail, "data": data });
+    json!({ "jsonrpc": "2.0", "id": id, "error": body })
+}
+
+fn invalid_json() -> Value {
+    let data = json!({ "code": "invalid_instruction" });
+    let error = json!({
+        "code": -32700,
+        "message": "The request is not valid JSON. Check the formatting and resend.",
+        "data": data
+    });
+    json!({ "jsonrpc": "2.0", "id": Value::Null, "error": error })
 }
 
 /// Handle one JSON-RPC body.
 pub async fn handle_body(state: &AppState, body: &str) -> Value {
     let parsed: Value = match serde_json::from_str(body) {
         Ok(value) => value,
-        Err(_) => {
-            return json!({
-                "jsonrpc": "2.0",
-                "id": Value::Null,
-                "error": {
-                    "code": -32700,
-                    "message": "The request is not valid JSON. Check the formatting and resend.",
-                    "data": { "code": "invalid_instruction" }
-                }
-            });
-        }
+        Err(_) => return invalid_json(),
     };
     let id = parsed.get("id").cloned().unwrap_or(Value::Null);
     let method = match parsed.get("method").and_then(Value::as_str) {
@@ -74,20 +80,28 @@ pub async fn handle_body(state: &AppState, body: &str) -> Value {
 /// Serve until the listener fails.
 pub async fn serve(listener: TcpListener, state: Arc<AppState>) -> std::io::Result<()> {
     loop {
-        let (mut socket, _) = listener.accept().await?;
+        let (socket, _) = listener.accept().await?;
         let state = state.clone();
-        tokio::spawn(async move {
-            let Some(request) = read_request(&mut socket).await else {
-                return;
-            };
-            if !authorised(&request.headers, &state.token) {
-                let _ = respond(&mut socket, 401, &json!({ "error": "unauthorised" })).await;
-                return;
-            }
-            let reply = handle_body(&state, &request.body).await;
-            let _ = respond(&mut socket, 200, &reply).await;
-        });
+        tokio::spawn(handle_connection(socket, state));
     }
+}
+
+async fn handle_connection(mut socket: tokio::net::TcpStream, state: Arc<AppState>) {
+    let Some(request) = read_request(&mut socket).await else {
+        return;
+    };
+    if !origin_allowed(&request.headers) {
+        let forbidden = json!({ "error": "forbidden" });
+        let _ = respond(&mut socket, 403, &forbidden).await;
+        return;
+    }
+    if !authorised(&request.headers, &state.token) {
+        let unauthorised = json!({ "error": "unauthorised" });
+        let _ = respond(&mut socket, 401, &unauthorised).await;
+        return;
+    }
+    let reply = handle_body(&state, &request.body).await;
+    let _ = respond(&mut socket, 200, &reply).await;
 }
 
 async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<Request> {
@@ -104,22 +118,28 @@ async fn read_request(socket: &mut tokio::net::TcpStream) -> Option<Request> {
             let _ = respond(socket, 413, &json!({ "error": "too_large" })).await;
             return None;
         }
-        if header_end.is_none() {
-            header_end = find_header_end(&buffer);
-        }
-        if let Some(index) = header_end {
-            let headers = String::from_utf8_lossy(&buffer[..index]).to_string();
-            let length = content_length(&headers).unwrap_or(0);
-            if buffer.len() >= index + 4 + length {
-                let start = index + 4;
-                let end = (start + length).min(buffer.len());
-                return Some(Request {
-                    headers,
-                    body: String::from_utf8_lossy(&buffer[start..end]).to_string(),
-                });
-            }
+        if let Some(request) = take_request(&buffer, &mut header_end) {
+            return Some(request);
         }
     }
+}
+
+fn take_request(buffer: &[u8], header_end: &mut Option<usize>) -> Option<Request> {
+    if header_end.is_none() {
+        *header_end = find_header_end(buffer);
+    }
+    let index = (*header_end)?;
+    let headers = String::from_utf8_lossy(&buffer[..index]).to_string();
+    let length = content_length(&headers).unwrap_or(0);
+    let start = index + 4;
+    let end = start + length;
+    if buffer.len() < end {
+        return None;
+    }
+    Some(Request {
+        headers,
+        body: String::from_utf8_lossy(&buffer[start..end]).to_string(),
+    })
 }
 
 async fn respond(
@@ -132,6 +152,7 @@ async fn respond(
         200 => "OK",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         413 => "Payload Too Large",
         _ => "Error",
     };
@@ -170,6 +191,48 @@ fn authorised(headers: &str, token: &str) -> bool {
         }
     }
     false
+}
+
+fn header_value<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+    headers.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        if key.trim().eq_ignore_ascii_case(name) {
+            Some(value.trim())
+        } else {
+            None
+        }
+    })
+}
+
+fn origin_allowed(headers: &str) -> bool {
+    let Some(host) = header_value(headers, "host") else {
+        return false;
+    };
+    if !host_allowed(host) {
+        return false;
+    }
+    match header_value(headers, "origin") {
+        None => true,
+        Some(origin) => origin_is_loopback(origin),
+    }
+}
+
+fn host_allowed(host: &str) -> bool {
+    let without_port = match host.rsplit_once(':') {
+        Some((name, port)) if port.chars().all(|ch| ch.is_ascii_digit()) => name,
+        _ => host,
+    };
+    matches!(without_port, "localhost" | "127.0.0.1" | "[::1]" | "::1")
+}
+
+fn origin_is_loopback(origin: &str) -> bool {
+    let Some((scheme, rest)) = origin.split_once("://") else {
+        return false;
+    };
+    if scheme != "http" && scheme != "https" {
+        return false;
+    }
+    host_allowed(rest)
 }
 
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
@@ -223,9 +286,10 @@ Content-Length: {}\r\n\r\n",
     async fn serve_once() -> (std::net::SocketAddr, Arc<AppState>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let state = Arc::new(AppState::new(
+        let state = Arc::new(AppState::new_with_clock(
             Store::open_memory().unwrap(),
             "t0ken".to_string(),
+            || 1_000,
         ));
         let served = state.clone();
         tokio::spawn(async move {
@@ -243,6 +307,18 @@ Content-Length: {}\r\n\r\n",
         assert!(authorised(headers, "abc"));
         assert!(!authorised(headers, "wrong"));
         assert!(!authorised("Host: 127.0.0.1\r\n", "abc"));
+    }
+
+    #[test]
+    fn host_and_origin_must_be_loopback() {
+        let local = "Host: localhost:1234\r\nOrigin: http://localhost:5678\r\n";
+        assert!(origin_allowed(local));
+        assert!(origin_allowed("Host: 127.0.0.1\r\n"));
+        assert!(!origin_allowed("Host: example.com\r\n"));
+        assert!(!origin_allowed(
+            "Host: localhost\r\nOrigin: https://example.com\r\n"
+        ));
+        assert!(!origin_allowed("Origin: http://localhost\r\n"));
     }
 
     #[test]

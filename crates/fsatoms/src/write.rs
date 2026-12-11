@@ -6,6 +6,48 @@ use std::path::Path;
 use crate::atoms::resolve;
 use crate::error::{io_at, FsError};
 
+static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Reject a path whose existing components reach a symlink.
+///
+/// `include_leaf` is false for operations that act on the link itself (`rm`,
+/// `mv`) and true for operations that would read or write through it.
+pub(crate) fn guard_components(
+    base: &Path,
+    path: &RelPath,
+    include_leaf: bool,
+) -> Result<(), FsError> {
+    reject_base_symlink(base, path)?;
+    let segments: Vec<&str> = path.segments().collect();
+    let mut host = base.to_path_buf();
+    for (index, segment) in segments.iter().enumerate() {
+        host.push(segment);
+        if !include_leaf && index + 1 == segments.len() {
+            break;
+        }
+        match fs::symlink_metadata(&host) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(FsError::WrongKind(path.as_str().to_string()));
+            }
+            Ok(_) => {}
+            Err(error) if component_missing(&error) => break,
+            Err(error) => return Err(io_at(path, error)),
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn component_missing(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound
+}
+
+fn reject_base_symlink(base: &Path, path: &RelPath) -> Result<(), FsError> {
+    if fs::symlink_metadata(base).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        return Err(FsError::WrongKind(path.as_str().to_string()));
+    }
+    Ok(())
+}
+
 /// Recorded inverse for one applied atom, enough to roll the target back.
 #[derive(Debug, Clone)]
 pub enum Inverse {
@@ -33,6 +75,7 @@ pub fn tee(
     create_parents: bool,
     expect_absent: bool,
 ) -> Result<Inverse, FsError> {
+    guard_components(base, path, true)?;
     let host = resolve(base, path);
     let prior = fs::read(&host).ok();
     if expect_absent && prior.is_some() {
@@ -62,6 +105,7 @@ pub fn sed(
     new: &[u8],
     all: bool,
 ) -> Result<Inverse, FsError> {
+    guard_components(base, path, true)?;
     let host = resolve(base, path);
     let prior = fs::read(&host).map_err(|error| io_at(path, error))?;
     if old.is_empty() {
@@ -86,6 +130,7 @@ pub fn sed_insert(
     char_offset: u32,
     text: &[u8],
 ) -> Result<Inverse, FsError> {
+    guard_components(base, path, true)?;
     let host = resolve(base, path);
     let prior = fs::read(&host).map_err(|error| io_at(path, error))?;
     let mut lines: Vec<Vec<u8>> = prior
@@ -96,7 +141,8 @@ pub fn sed_insert(
     let target = lines
         .get_mut(index)
         .ok_or_else(|| FsError::NotFound(path.as_str().to_string()))?;
-    let offset = (char_offset as usize).min(target.len());
+    let offset = char_offset as usize;
+    let offset = byte_offset_for_char(target, offset);
     let mut rebuilt: Vec<u8> = target[..offset].to_vec();
     rebuilt.extend_from_slice(text);
     rebuilt.extend_from_slice(&target[offset..]);
@@ -117,6 +163,7 @@ pub fn sed_delete(
     char_offset: u32,
     count: u32,
 ) -> Result<Inverse, FsError> {
+    guard_components(base, path, true)?;
     let host = resolve(base, path);
     let prior = fs::read(&host).map_err(|error| io_at(path, error))?;
     let mut lines: Vec<Vec<u8>> = prior
@@ -127,8 +174,8 @@ pub fn sed_delete(
     let target = lines
         .get_mut(index)
         .ok_or_else(|| FsError::NotFound(path.as_str().to_string()))?;
-    let start = (char_offset as usize).min(target.len());
-    let end = (start + count as usize).min(target.len());
+    let start = byte_offset_for_char(target, char_offset as usize);
+    let end = byte_offset_for_char(target, char_offset as usize + count as usize);
     let mut rebuilt: Vec<u8> = target[..start].to_vec();
     rebuilt.extend_from_slice(&target[end..]);
     *target = rebuilt;
@@ -142,6 +189,7 @@ pub fn sed_delete(
 
 /// Remove one file, symlink, or empty directory.
 pub fn rm(base: &Path, path: &RelPath) -> Result<Inverse, FsError> {
+    guard_components(base, path, false)?;
     let host = resolve(base, path);
     let metadata = fs::symlink_metadata(&host).map_err(|error| io_at(path, error))?;
     if metadata.is_dir() {
@@ -163,6 +211,8 @@ pub fn rm(base: &Path, path: &RelPath) -> Result<Inverse, FsError> {
 
 /// Move or rename one node. Never overwrites an existing destination.
 pub fn mv(base: &Path, src: &RelPath, dst: &RelPath) -> Result<Inverse, FsError> {
+    guard_components(base, src, false)?;
+    guard_components(base, dst, false)?;
     let src_host = resolve(base, src);
     let dst_host = resolve(base, dst);
     if dst_host.exists() {
@@ -177,6 +227,7 @@ pub fn mv(base: &Path, src: &RelPath, dst: &RelPath) -> Result<Inverse, FsError>
 
 /// Create one directory; its parent must already exist.
 pub fn mkdir(base: &Path, dir: &RelPath) -> Result<Inverse, FsError> {
+    guard_components(base, dir, true)?;
     let host = resolve(base, dir);
     if host.exists() {
         return Err(FsError::Exists(dir.as_str().to_string()));
@@ -192,6 +243,7 @@ pub fn mkdir(base: &Path, dir: &RelPath) -> Result<Inverse, FsError> {
 
 /// Remove one empty directory.
 pub fn rmdir(base: &Path, dir: &RelPath) -> Result<Inverse, FsError> {
+    guard_components(base, dir, true)?;
     let host = resolve(base, dir);
     if !host.is_dir() {
         return Err(FsError::WrongKind(dir.as_str().to_string()));
@@ -206,6 +258,7 @@ pub fn rmdir(base: &Path, dir: &RelPath) -> Result<Inverse, FsError> {
 
 /// Set or clear the executable bit on one regular file.
 pub fn chmod(base: &Path, path: &RelPath, exec: bool) -> Result<Inverse, FsError> {
+    guard_components(base, path, true)?;
     let host = resolve(base, path);
     let was_exec = is_exec(&host)?;
     set_exec(&host, exec)?;
@@ -217,6 +270,7 @@ pub fn chmod(base: &Path, path: &RelPath, exec: bool) -> Result<Inverse, FsError
 
 /// Create an empty file when absent; leave existing bytes unchanged when present.
 pub fn touch(base: &Path, path: &RelPath) -> Result<Inverse, FsError> {
+    guard_components(base, path, true)?;
     let host = resolve(base, path);
     if let Ok(bytes) = fs::read(&host) {
         return Ok(Inverse::RestoreFile {
@@ -236,6 +290,7 @@ pub fn touch(base: &Path, path: &RelPath) -> Result<Inverse, FsError> {
 
 /// Truncate one file to `size` bytes, padding with zeros when shorter.
 pub fn truncate(base: &Path, path: &RelPath, size: u64) -> Result<Inverse, FsError> {
+    guard_components(base, path, true)?;
     let host = resolve(base, path);
     let prior = fs::read(&host).map_err(|error| io_at(path, error))?;
     let mut next = prior.clone();
@@ -249,6 +304,8 @@ pub fn truncate(base: &Path, path: &RelPath, size: u64) -> Result<Inverse, FsErr
 
 /// Copy one regular file to a new path. Never overwrites an existing target.
 pub fn cp(base: &Path, src: &RelPath, dst: &RelPath) -> Result<Inverse, FsError> {
+    guard_components(base, src, true)?;
+    guard_components(base, dst, true)?;
     let src_host = resolve(base, src);
     let dst_host = resolve(base, dst);
     if dst_host.exists() {
@@ -304,10 +361,8 @@ fn write_atomic(host: &Path, bytes: &[u8], path: &RelPath) -> Result<(), FsError
     let parent = host
         .parent()
         .ok_or_else(|| FsError::NotFound(path.as_str().to_string()))?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let temp = parent.join(format!(".reassay-tmp-{stamp}"));
+    let stamp = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = parent.join(format!(".reassay-tmp-{}-{stamp}", std::process::id()));
     {
         let mut file = fs::File::create(&temp).map_err(|error| io_at(path, error))?;
         file.write_all(bytes).map_err(|error| io_at(path, error))?;
@@ -329,6 +384,19 @@ fn join_lines(lines: &[Vec<u8>]) -> Vec<u8> {
         out.extend_from_slice(line);
     }
     out
+}
+
+/// Byte offset of a Unicode code-point index, clamped to the line end.
+///
+/// Bytes that are not valid UTF-8 are addressed one byte at a time.
+fn byte_offset_for_char(line: &[u8], char_index: usize) -> usize {
+    match std::str::from_utf8(line) {
+        Ok(text) => text
+            .char_indices()
+            .nth(char_index)
+            .map_or(text.len(), |(offset, _)| offset),
+        Err(_) => char_index.min(line.len()),
+    }
 }
 
 fn line_index(path: &RelPath, line: u32) -> Result<usize, FsError> {
@@ -369,7 +437,10 @@ fn is_exec(host: &Path) -> Result<bool, FsError> {
 }
 
 #[cfg(not(unix))]
-#[allow(clippy::unnecessary_wraps)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "non-unix has no permission bits, but the unix variant returns Result"
+)]
 fn is_exec(_host: &Path) -> Result<bool, FsError> {
     Ok(false)
 }
@@ -388,7 +459,10 @@ fn set_exec(host: &Path, exec: bool) -> Result<(), FsError> {
 }
 
 #[cfg(not(unix))]
-#[allow(clippy::unnecessary_wraps)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "non-unix has no permission bits, but the unix variant returns Result"
+)]
 fn set_exec(_host: &Path, _exec: bool) -> Result<(), FsError> {
     Ok(())
 }

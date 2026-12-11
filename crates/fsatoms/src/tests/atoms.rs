@@ -35,6 +35,15 @@ fn error_messages_render_each_variant() {
     assert!(io.to_string().contains('d'));
 }
 
+#[cfg(not(unix))]
+#[test]
+fn non_unix_stat_reports_exec_false() {
+    let dir = TempDir::new("non-unix-exec");
+    let path = rel("a.txt");
+    fs::write(dir.0.join("a.txt"), b"x").unwrap();
+    assert!(!stat(&dir.0, &path).unwrap().exec);
+}
+
 #[test]
 fn stat_reports_file_and_directory() {
     let dir = TempDir::new("stat");
@@ -183,7 +192,7 @@ fn grep_rejects_an_empty_pattern() {
         grep_literal(&dir.0, &rel("a.txt"), "", false, false, 1)
             .unwrap_err()
             .code(),
-        "invalid_path"
+        "invalid_pattern"
     );
 }
 
@@ -292,16 +301,68 @@ fn glob_match_supports_literal_star_and_question() {
     assert!(glob_match("abc", "a*c"));
 }
 
+fn naive_glob_match(name: &[char], pattern: &[char]) -> bool {
+    let Some((&head, rest_pattern)) = pattern.split_first() else {
+        return name.is_empty();
+    };
+    match head {
+        '*' => (0..=name.len()).any(|skip| naive_glob_match(&name[skip..], rest_pattern)),
+        '?' => name
+            .split_first()
+            .is_some_and(|(_, rest_name)| naive_glob_match(rest_name, rest_pattern)),
+        literal => name.split_first().is_some_and(|(&first, rest_name)| {
+            first == literal && naive_glob_match(rest_name, rest_pattern)
+        }),
+    }
+}
+
+fn short_strings(max_len: usize, alphabet: &[char]) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut current = vec![String::new()];
+    for _ in 0..max_len {
+        let mut next = Vec::new();
+        for prefix in &current {
+            for ch in alphabet {
+                let mut candidate = prefix.clone();
+                candidate.push(*ch);
+                next.push(candidate);
+            }
+        }
+        current = next;
+        out.extend(current.iter().cloned());
+    }
+    out
+}
+
+#[test]
+fn glob_match_matches_a_naive_reference_on_short_inputs() {
+    let names = short_strings(3, &['a', 'b']);
+    let patterns = short_strings(4, &['a', 'b', '*', '?']);
+    for name in &names {
+        let name_chars: Vec<char> = name.chars().collect();
+        for pattern in &patterns {
+            let pattern_chars: Vec<char> = pattern.chars().collect();
+            assert_eq!(
+                glob_match(name, pattern),
+                naive_glob_match(&name_chars, &pattern_chars),
+                "name={name:?} pattern={pattern:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn find_matches_recursively_and_skips_hidden() {
     let dir = TempDir::new("find");
     fs::create_dir_all(dir.0.join("src")).unwrap();
     fs::create_dir_all(dir.0.join("docs")).unwrap();
     fs::create_dir_all(dir.0.join(".git")).unwrap();
+    fs::create_dir_all(dir.0.join(".reassay")).unwrap();
     fs::write(dir.0.join("src/a.rs"), b"x").unwrap();
     fs::write(dir.0.join("src/b.txt"), b"x").unwrap();
     fs::write(dir.0.join("docs/a.md"), b"x").unwrap();
-    fs::write(dir.0.join(".git/keep.rs"), b"x").unwrap();
+    fs::write(dir.0.join(".git/a.rs"), b"x").unwrap();
+    fs::write(dir.0.join(".reassay/a.md"), b"x").unwrap();
 
     let root = RelPath::root();
     let hits = find(&dir.0, &root, "a.*", true, None).unwrap();
@@ -309,6 +370,7 @@ fn find_matches_recursively_and_skips_hidden() {
     assert!(names.contains(&"src/a.rs"));
     assert!(names.contains(&"docs/a.md"));
     assert!(!names.iter().any(|name| name.starts_with(".git")));
+    assert!(!names.iter().any(|name| name.starts_with(".reassay")));
 
     let shallow = find(&dir.0, &root, "*.rs", false, None).unwrap();
     assert_eq!(shallow, []);
@@ -328,5 +390,5 @@ fn find_respects_the_limit() {
 fn find_rejects_empty_pattern() {
     let dir = TempDir::new("find-empty");
     let error = find(&dir.0, &RelPath::root(), "", false, None).unwrap_err();
-    assert_eq!(error.code(), "invalid_path");
+    assert_eq!(error.code(), "invalid_pattern");
 }

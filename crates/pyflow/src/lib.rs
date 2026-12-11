@@ -185,10 +185,16 @@ mod tests {
     #[test]
     fn same_source_compiles_to_the_same_hash() {
         let source = "series step step loop max_iterations 3 fanout all";
-        let first = hash(&compile(source).unwrap());
+        let first = compile(source).unwrap();
+        let first_hash = hash(&first);
         for _ in 0..100 {
-            let next = hash(&compile(source).unwrap());
-            assert_eq!(next, first);
+            let next = compile(source).unwrap();
+            assert_eq!(next, first, "full IR must be identical on every run");
+            assert_eq!(
+                hash(&next),
+                first_hash,
+                "hash must be identical on every run"
+            );
         }
     }
 

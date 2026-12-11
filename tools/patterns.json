@@ -29,6 +29,21 @@
     { "id": "kebab_case", "source": "^[a-z0-9-]+$", "why": "crate directory naming" },
     { "id": "tab", "source": "\\t", "why": "tabs are forbidden in rust sources" },
     { "id": "line_break", "source": "\\r?\\n", "why": "split a file into lines on either newline style" },
-    { "id": "trailing_space", "source": "\\s+$", "why": "trailing whitespace is forbidden" }
+    { "id": "trailing_space", "source": "\\s+$", "why": "trailing whitespace is forbidden" },
+    { "id": "unwrap", "flags": "g", "source": "\\.unwrap\\s*\\(", "why": "count unwrap calls in production versus test code" },
+    { "id": "panic_family", "flags": "g", "source": "\\b(?:panic|todo|unimplemented|dbg)!", "why": "count panic-family macros in production versus test code" },
+    { "id": "unsafe", "flags": "g", "source": "\\bunsafe\\b", "why": "count unsafe uses in production versus test code" },
+    { "id": "expect_call", "flags": "g", "source": "\\.expect\\s*\\(", "why": "count expect calls in production versus test code" },
+    { "id": "allow_attr", "flags": "g", "source": "#\\[allow\\s*\\(", "why": "reject #[allow] because #[expect] must expire" },
+    { "id": "ignore_attr", "flags": "g", "source": "#\\[ignore\\b", "why": "reject #[ignore] because silent test skips are forbidden" },
+    { "id": "mock_family", "flags": "g", "source": "\\b(?:mockall|mockito|wiremock|Mock|Fake)\\b", "why": "count test doubles that replace internal functions" },
+    { "id": "systemtime_now", "flags": "g", "source": "SystemTime::now", "why": "count wall-clock reads in production versus test code" },
+    { "id": "instant_now", "flags": "g", "source": "Instant::now", "why": "count monotonic-clock reads in production versus test code" },
+    { "id": "mutex_type", "flags": "g", "source": "Mutex<", "why": "count shared mutable state types in production versus test code" },
+    { "id": "arc_type", "flags": "g", "source": "Arc<", "why": "count shared ownership types in production versus test code" },
+    { "id": "print_macro", "flags": "g", "source": "\\b(?:println|eprintln)!\\s*[\\(\\[\\{]", "why": "reject printing outside the daemon entry point" },
+    { "id": "rustdoc_outer", "flags": "gm", "source": "^[ \\t]*///", "why": "count rustdoc outer lines" },
+    { "id": "rustdoc_inner", "flags": "gm", "source": "^[ \\t]*//!", "why": "count rustdoc inner lines" },
+    { "id": "test_cfg", "flags": "g", "source": "#\\[cfg\\(test\\)\\]", "why": "locate #[cfg(test)] module regions" }
   ]
 }

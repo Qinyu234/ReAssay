@@ -9,5 +9,8 @@ reassay-rpc = { workspace = true }
 reassay-store = { workspace = true }
 tokio = { workspace = true }
 
+[dev-dependencies]
+reassay-test-support = { path = "../../test-support" }
+
 [lints]
 workspace = true

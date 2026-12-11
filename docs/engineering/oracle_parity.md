@@ -1,12 +1,26 @@
 # Oracle parity audit
 
+## Gate status
+
+| Gate | Runner | Required tooling |
+|---|---|---|
+| Formatting | `node tools/gates.mjs --only fmt` | `cargo fmt` |
+| Lints | `node tools/gates.mjs --only lint` | `node`, `tools/lint.mjs` |
+| Clippy | `node tools/gates.mjs --only clippy` | `cargo-clippy` |
+| Tests, including WSL oracle checks | `node tools/gates.mjs --only test` | Rust test harness; WSL2 Ubuntu-24.04 with GNU coreutils for oracle checks |
+| Fuzz | `node tools/gates.mjs --only fuzz` | `cargo-nightly`, `cargo-fuzz`, clang compiler-rt |
+| Mutation | `node tools/gates.mjs --only mutants` | `cargo-mutants` |
+| CRAP | `node tools/gates.mjs --only crap` | `cargo-llvm-cov`, `node`, `tools/crap.mjs` |
+
+A missing binary, missing WSL distribution, or missing corpus must produce `NOT_RUN` plus the reason and fail; it is not a silent skip.
+
 ## Goal
 
 Pin each filesystem atom to its upstream reference: GNU coreutils (`stat`, `ls`, `cat`, `sha256sum`, `tee`, `mv`, `rm`, `mkdir`, `rmdir`, `chmod`), GNU Grep / ripgrep, GNU Sed, GNU Diffutils, and Claude Code `Edit`. A mismatch with no design line is a bug. Entries under "Whitelisted deviations" are accepted by design and are not bugs.
 
 ## Oracle harness
 
-The reference oracle runs through WSL2 Ubuntu-24.04: bash 5.2.21, GNU grep 3.11, sed 4.9, diff 3.10, coreutils 9.4. A test invokes the real binary on the same fixture and compares the canonical result. If `wsl` is unavailable, the oracle test skips rather than failing the suite. Registered commands still perform no shell-out; the WSL call is test-only.
+The reference oracle runs through WSL2 Ubuntu-24.04: bash 5.2.21, GNU grep 3.11, sed 4.9, diff 3.10, coreutils 9.4. A test invokes the real binary on the same fixture and compares the canonical result. If `wsl` is unavailable, the oracle test reports `NOT_RUN` plus the missing requirement and fails. Registered commands still perform no shell-out; the WSL call is test-only. Proof: `cargo test -p reassay-fsatoms`.
 
 GNU-oracle covered atoms: `stat`, `sha256sum`, `cat`, `ls`, `grep -F`, `tee` create/append, `sed` replace, `mv`, `rm`, `mkdir`, `rmdir`, `cp`, `touch`, `truncate`.
 
@@ -22,7 +36,7 @@ Runs under WSL2 Ubuntu-24.04: Rust nightly 1.102.0, `cargo-fuzz` 0.13.2, clang 1
 |---|---|---|---|---|---|
 | `path_containment` | `reassay_path::RelPath::parse` | 146,110 | 4,713 | 494 | Validated path never escapes root: no leading `/`, no `\`, no `:`, no empty/`.`/`..` segment; depth equals segment count; parent + file name round-trips. |
 | `pyflow_compile` | `reassay_pyflow::compile` | 125,859 | 4,059 | 618 | No panic on arbitrary bytes; same source compiles to the same IR/hash twice (determinism). |
-| `endpoint_parse` | `reassay_provider::Endpoint::parse` | 1,854,560 | 59,824 | 189 | No panic on arbitrary bytes; malformed URLs return `Err`, not a crash. |
+| `endpoint_parse` | `reassay_provider::Endpoint::parse` | 1,854,560 | 59,824 | 189 | No panic on arbitrary bytes; any accepted URL is `http://` with a non-empty host and no trailing slash on the path prefix. Rejected inputs return `Err` rather than panicking; bad-port and empty-host rejection are pinned by unit tests, not asserted by this target. |
 
 Deviation vs `backend_design.md` §293: the design lists a `Program::parse` (bash subset) fuzz target and a grep pattern-compile target. The current code has no `Program` type, and grep is fixed-string only (no regex compilation), so those two fuzz targets do not exist yet.
 
@@ -49,7 +63,7 @@ Deviation: the request carries `think: false` so the local CPU model skips its r
 | `find` / Glob | GNU Findutils | yes | partial | `*` / `?` segment matching; recursive or shallow; skips `.git`/`.reassay`, symlinks; explicit limit. No path-recursive wildcard or directory traversal patterns. |
 | `cat` | coreutils `cat` | yes | partial | Line/char window; trailing `\r` is stripped; UTF-8 is lossy by design. |
 | `grep` | GNU Grep / ripgrep | yes | partial | Literal match, `-i`, `-r`, skips `.git`/`.reassay`, skips symlinks, match cap. `-F`, `-n`, `-A/-B/-C`, `-l/-c`, `--glob`, `--type`, `--multiline` are not implemented. |
-| `diff` | GNU Diffutils | yes | yes | LCS hunk; 20k generated pairs reconstruct the new text from the old. |
+| `diff` | GNU Diffutils | yes | partial | LCS hunk; 20k generated pairs reconstruct the new text from the old. No GNU `diff` oracle run; parity is by reconstruction, not upstream comparison. |
 | `sha256sum` | coreutils `sha256sum` | yes | yes | Known digest pinned in test. |
 
 ## Write atoms
@@ -58,8 +72,8 @@ Deviation: the request carries `think: false` so the local CPU model skips its r
 |---|---|---|---|---|
 | `tee` | coreutils `tee` | yes | yes | Create/replace/append/`--expect-absent`; `--create-parents` optional. |
 | `sed` Edit | GNU Sed, Claude Code `Edit` | yes | imitate GNU first-match | Decision: imitate GNU `sed 's/old/new/'` first-match; no non-unique-anchor rejection. The Claude Code unique-required contract lives in its own adapter, not in this kernel atom. |
-| `sed_insert` | line/char insertion | yes | yes | 1-based line, 0-based char offset. |
-| `sed_delete` | range deletion | yes | yes | Offset and count clamp to the line. |
+| `sed_insert` | line/char insertion | yes | partial | 1-based line, 0-based char offset. No GNU `sed` oracle for insertion; covered by its own unit tests only. |
+| `sed_delete` | range deletion | yes | partial | Offset and count clamp to the line. No GNU `sed` oracle for deletion; covered by its own unit tests only. |
 | `mkdir` | coreutils `mkdir` | yes | yes | Parent must already exist; `mkdir -p` is Tier 2 repetition. |
 | `rmdir` | coreutils `rmdir` | yes | yes | Empty directory only. |
 | `mv` | coreutils `mv` | yes | whitelisted deviation | Never overwrites an existing destination; upstream `mv` overwrites by default. No-overwrite is the chosen design. |

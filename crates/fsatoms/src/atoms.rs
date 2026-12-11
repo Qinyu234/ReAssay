@@ -1,4 +1,4 @@
-use reassay_path::{PathError, RelPath};
+use reassay_path::RelPath;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,25 @@ pub fn resolve(base: &Path, path: &RelPath) -> PathBuf {
         out.push(segment);
     }
     out
+}
+
+/// Resolve a path that must already exist, rejecting any symlink component.
+///
+/// Symlinks are leaf nodes: `stat` and `ls` report them, but no other atom may
+/// follow one. Every component is checked before the caller opens the leaf.
+fn resolve_existing(base: &Path, path: &RelPath) -> Result<PathBuf, FsError> {
+    let mut host = base.to_path_buf();
+    if fs::symlink_metadata(base).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        return Err(FsError::WrongKind(path.as_str().to_string()));
+    }
+    for segment in path.segments() {
+        host.push(segment);
+        let metadata = fs::symlink_metadata(&host).map_err(|error| io_at(path, error))?;
+        if metadata.file_type().is_symlink() {
+            return Err(FsError::WrongKind(path.as_str().to_string()));
+        }
+    }
+    Ok(host)
 }
 
 #[cfg(unix)]
@@ -65,7 +84,7 @@ pub fn cat(
     char_offset: Option<u32>,
     chars: Option<u32>,
 ) -> Result<TextWindow, FsError> {
-    let host = resolve(base, path);
+    let host = resolve_existing(base, path)?;
     let metadata = fs::metadata(&host).map_err(|error| io_at(path, error))?;
     if metadata.is_dir() {
         return Err(FsError::WrongKind(path.as_str().to_string()));
@@ -104,7 +123,7 @@ pub fn cat(
 
 /// `ls`, sorted by name bytes.
 pub fn ls(base: &Path, dir: &RelPath, limit: Option<u32>) -> Result<Vec<Entry>, FsError> {
-    let host = resolve(base, dir);
+    let host = resolve_existing(base, dir)?;
     let metadata = fs::metadata(&host).map_err(|error| io_at(dir, error))?;
     if !metadata.is_dir() {
         return Err(FsError::WrongKind(dir.as_str().to_string()));
@@ -145,8 +164,9 @@ pub fn grep_literal(
     max_matches: u32,
 ) -> Result<Vec<TextMatch>, FsError> {
     if pattern.is_empty() {
-        return Err(FsError::Path(PathError::Empty));
+        return Err(FsError::InvalidPattern(pattern.to_string()));
     }
+    let _ = resolve_existing(base, path)?;
     let mut out = Vec::new();
     let needle = if ignore_case {
         pattern.to_lowercase()
@@ -178,7 +198,10 @@ fn grep_inner(
         return Ok(());
     }
     let host = resolve(base, path);
-    let metadata = fs::metadata(&host).map_err(|error| io_at(path, error))?;
+    let metadata = fs::symlink_metadata(&host).map_err(|error| io_at(path, error))?;
+    if metadata.file_type().is_symlink() {
+        return Ok(());
+    }
     if metadata.is_dir() {
         if !recursive {
             return Err(FsError::WrongKind(path.as_str().to_string()));
@@ -234,7 +257,7 @@ fn grep_inner(
 
 /// `sha256sum`
 pub fn sha256_file(base: &Path, path: &RelPath) -> Result<[u8; 32], FsError> {
-    let host = resolve(base, path);
+    let host = resolve_existing(base, path)?;
     let bytes = fs::read(&host).map_err(|error| io_at(path, error))?;
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
@@ -256,37 +279,31 @@ pub fn glob_match(name: &str, pattern: &str) -> bool {
 
     while name_idx < name_chars.len() {
         let Some(&pat) = pattern_chars.get(pat_idx) else {
-            if let Some(star) = star_name {
-                name_idx = star + 1;
-                star_name = Some(name_idx);
-                pat_idx = star_pat.expect("star pattern paired");
-                continue;
-            }
+            let Some(star) = star_name else {
+                return false;
+            };
+            name_idx = star + 1;
+            star_name = Some(name_idx);
+            pat_idx = star_pat.unwrap_or(pat_idx);
+            continue;
+        };
+        if pat == '*' {
+            star_name = Some(name_idx);
+            star_pat = Some(pat_idx + 1);
+            pat_idx += 1;
+            continue;
+        }
+        if pat == '?' || name_chars[name_idx] == pat {
+            name_idx += 1;
+            pat_idx += 1;
+            continue;
+        }
+        let Some(star) = star_name else {
             return false;
         };
-        match pat {
-            '*' => {
-                star_name = Some(name_idx);
-                star_pat = Some(pat_idx + 1);
-                pat_idx += 1;
-            }
-            '?' => {
-                name_idx += 1;
-                pat_idx += 1;
-            }
-            _ => {
-                if name_chars[name_idx] == pat {
-                    name_idx += 1;
-                    pat_idx += 1;
-                } else if let Some(star) = star_name {
-                    name_idx = star + 1;
-                    star_name = Some(name_idx);
-                    pat_idx = star_pat.expect("star pattern paired");
-                } else {
-                    return false;
-                }
-            }
-        }
+        name_idx = star + 1;
+        star_name = Some(name_idx);
+        pat_idx = star_pat.unwrap_or(pat_idx);
     }
     pattern_chars[pat_idx..].iter().all(|c| *c == '*')
 }
@@ -303,8 +320,9 @@ pub fn find(
     limit: Option<u32>,
 ) -> Result<Vec<Entry>, FsError> {
     if pattern.is_empty() {
-        return Err(FsError::Path(PathError::Empty));
+        return Err(FsError::InvalidPattern(pattern.to_string()));
     }
+    let _ = resolve_existing(base, dir)?;
     let cap = limit.map_or(usize::MAX, |value| value as usize);
     let mut out: Vec<Entry> = Vec::new();
     find_inner(base, dir, pattern, recursive, "", cap, &mut out)?;
