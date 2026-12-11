@@ -216,8 +216,8 @@ No internet-outbound test found, but strict acceptance is not proven:
 - `https://127.0.0.1`, `http://host`, `http://host:notaport`, `http://127.0.0.1`, `http://localhost`, generated `http://{addr}`, `http://127.0.0.1:1`, and generated loopback addresses are test-local / rejection tests.
 - No `reqwest`, `hyper`, `ureq`, `curl`, external `http(s)` destination, external IP, or `https://example` connection was found.
 - No packet capture performed.
-- Conflict in reading: “no test performs outbound network call” can be verified, but reviewer checked stricter “no network clients in test modules.” Final verdict must identify which reading is used.
-- Likely correct reading is **no external internet outbound**; test-local loopback remains permitted.
+- Applied reading (2026-12-11): **no outbound internet**; test-local loopback servers are permitted. The stricter reading “no network clients in test modules” is not applied; under it, local `TcpListener` / `TcpStream` / `tokio::spawn` would have to be converted. `ROADMAP.md` acceptance is met under the applied reading and not under the strict one.
+- Detector teeth (2026-12-11): a synthetic sandbox fixture with external URLs in connection context, literal non-loopback connect targets, `reqwest::`, `curl`, and DNS APIs produced 8 findings; a loopback listener plus computed local connect produced none. Repository scan: 0 findings.
 
 ## 2A. Independent A–D findings
 

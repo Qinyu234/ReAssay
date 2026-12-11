@@ -196,47 +196,73 @@ for (const file of files) {
 }
 
 // E10: no test performs an outbound network call. Local test servers bind and
-// connect only to loopback; a literal non-loopback destination, or an HTTP
-// client crate in test code, is reported. Connect calls with a computed target
-// (the address of a locally bound listener) are treated as loopback because the
-// repository's test harness never derives a target from configuration.
+// connect only to loopback; a non-loopback destination, an HTTP client crate, a
+// curl/wget command, or a DNS lookup API in test code is reported. Connect calls
+// with a computed target are accepted only when the same slice binds a loopback
+// listener; the repository's test harness never derives a target from config.
 const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1|0\.0\.0\.0)(?::\d+)?$/i;
 const outbound = [];
-const OUTBOUND_CLIENTS = [
-  { name: "reqwest", re: /\breqwest\s*::/g },
-  { name: "hyper", re: /\bhyper\s*::/g },
-  { name: "ureq", re: /\bureq\s*::/g },
-  { name: "curl", re: /\bcurl\b/g },
-  { name: "wget", re: /\bwget\b/g },
+const networkConstructs = new Map();
+const CONNECTION_CONTEXT =
+  /\b(?:connect|get|post|put|patch|delete|request|send|Client|Command::new|curl|wget|spawn)\b/;
+const LOCAL_BIND =
+  /\b(?:TcpListener|UdpSocket)::bind\s*\(\s*(?:"(?:127\.0\.0\.1|localhost|\[::1\])|\(\s*"(?:127\.0\.0\.1|localhost|\[::1\])")/;
+const NETWORK_CONSTRUCTS = [
+  { name: "TcpStream", re: /\bTcpStream\b/g },
+  { name: "TcpListener", re: /\bTcpListener\b/g },
+  { name: "tokio::net", re: /\btokio::net\b/g },
+  { name: "Command", re: /\b(?:std::process::)?Command::new\b/g },
+  { name: "tokio::spawn", re: /\btokio::spawn\b/g },
 ];
 
+function scanOutboundSlice(file, slice) {
+  for (const match of slice.matchAll(/https?:\/\/[^/'"\s)]+/gi)) {
+    const host = match[0].replace(/^https?:\/\//i, "");
+    if (LOOPBACK.test(host)) continue;
+    const context = slice.slice(Math.max(0, match.index - 160), match.index + 160);
+    if (CONNECTION_CONTEXT.test(context)) {
+      outbound.push(`${file}: external URL in connection context ${host}`);
+    }
+  }
+  for (const match of slice.matchAll(
+    /(?:TcpStream|UdpSocket)::connect\s*\(\s*(?:"([^"]*)"|\(\s*"([^"]+)"\s*,\s*([0-9]+)\s*\))/g,
+  )) {
+    const target = match[2] ? `${match[2]}:${match[3]}` : match[1];
+    const host = target.replace(/^[a-z]+:\/\//i, "");
+    if (!LOOPBACK.test(host)) {
+      outbound.push(`${file}: connect to non-loopback ${target}`);
+    }
+  }
+  for (const match of slice.matchAll(/(?:TcpStream|UdpSocket)::connect\s*\(\s*([^")\s][^)]*)\)/g)) {
+    if (!LOCAL_BIND.test(slice)) {
+      outbound.push(`${file}: computed connect target without a loopback bind: ${match[1].trim()}`);
+    }
+  }
+  for (const match of slice.matchAll(/\b(?:reqwest|hyper|ureq)\s*::/g)) {
+    outbound.push(`${file}: HTTP client ${match[0].replace(/\s|::/g, "")}`);
+  }
+  for (const match of slice.matchAll(/\b(?:curl|wget)\b/g)) {
+    outbound.push(`${file}: shell download command ${match[0]}`);
+  }
+  for (const match of slice.matchAll(/\b(?:lookup_host|to_socket_addrs|ToSocketAddrs)\b/g)) {
+    outbound.push(`${file}: DNS resolution API ${match[0]}`);
+  }
+  for (const construct of NETWORK_CONSTRUCTS) {
+    const count = [...slice.matchAll(construct.re)].length;
+    if (count > 0) {
+      networkConstructs.set(construct.name, (networkConstructs.get(construct.name) ?? 0) + count);
+    }
+  }
+}
+
 function scanOutbound(file, text, regions) {
-  const masked = maskCode(text);
   const slices = [];
   if (isTestFile(file)) {
-    slices.push(masked);
+    slices.push(text);
   } else {
-    for (const [start, end] of regions) slices.push(masked.slice(start, end + 1));
+    for (const [start, end] of regions) slices.push(text.slice(start, end + 1));
   }
-  for (const slice of slices) {
-    for (const match of slice.matchAll(/https?:\/\/([^/'"\s)]+)/g)) {
-      if (!LOOPBACK.test(match[1])) {
-        outbound.push(`${file}: external URL host ${match[1]}`);
-      }
-    }
-    for (const client of OUTBOUND_CLIENTS) {
-      for (const match of slice.matchAll(client.re)) {
-        outbound.push(`${file}: ${client.name} at offset ${match.index}`);
-      }
-    }
-    for (const match of slice.matchAll(/TcpStream::connect\s*\(\s*"([^"]*)"/g)) {
-      const target = match[1];
-      const host = target.replace(/^\[/, "").replace(/\]:\d+$/, "").replace(/:\d+$/, "");
-      if (!LOOPBACK.test(target) && !LOOPBACK.test(host)) {
-        outbound.push(`${file}: connect to non-loopback ${target}`);
-      }
-    }
-  }
+  for (const slice of slices) scanOutboundSlice(file, slice);
 }
 
 for (const file of files) {
@@ -315,6 +341,7 @@ if (only) {
   if (only === "outbound") {
     console.log(`outbound test network ${outbound.length}`);
     for (const finding of outbound) console.log(`  ${finding}`);
+    for (const [name, count] of networkConstructs) console.log(`  local construct ${name} ${count}`);
     process.exit(0);
   }
   const counter =
@@ -345,6 +372,7 @@ for (const entry of lineCounts) {
 console.log("outbound test network");
 console.log(`  outbound                ${outbound.length}`);
 for (const finding of outbound) console.log(`  ${finding}`);
+for (const [name, count] of networkConstructs) console.log(`  local construct ${name} ${count}`);
 console.log("determinism inventory");
 console.log(`  gaps                    ${determinism.length}`);
 for (const finding of determinism) console.log(`  ${finding}`);

@@ -220,6 +220,7 @@ Source: Emergence `large-models/post-model/engineering/testing.md` and `large-mo
 
 - Do: no test performs an outbound network call.
 - Acceptance: `node tools/scan.mjs` and a grep for network clients in test modules report nothing.
+- Applied reading (2026-12-11): no outbound internet; test-local loopback servers are permitted. The stricter reading “no network clients in test modules” is not applied and would require converting local listeners.
 
 ## 7. Documentation consistency
 
