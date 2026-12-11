@@ -4,6 +4,8 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod logging;
+
 #[derive(Debug)]
 struct Options {
     root: PathBuf,
@@ -61,7 +63,7 @@ async fn main() -> std::io::Result<()> {
     let options = match parse_options() {
         Ok(options) => options,
         Err(message) => {
-            eprintln!("{message}");
+            logging::emit(logging::Level::Error, &message);
             std::process::exit(2);
         }
     };
@@ -69,14 +71,20 @@ async fn main() -> std::io::Result<()> {
     let store = match Store::open(&options.root.join(".reassay").join("meta.db")) {
         Ok(store) => store,
         Err(error) => {
-            eprintln!("Could not open the metadata store: {error}");
+            logging::emit(
+                logging::Level::Error,
+                &format!("Could not open the metadata store: {error}"),
+            );
             std::process::exit(1);
         }
     };
 
     let listener =
         tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], options.port))).await?;
-    println!("reassayd listening on http://{}", listener.local_addr()?);
+    logging::emit(
+        logging::Level::Info,
+        &format!("reassayd listening on http://{}", listener.local_addr()?),
+    );
     serve(listener, Arc::new(AppState::new(store, options.token))).await
 }
 

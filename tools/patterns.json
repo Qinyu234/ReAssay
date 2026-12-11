@@ -41,7 +41,7 @@
     { "id": "instant_now", "flags": "g", "source": "Instant::now", "why": "count monotonic-clock reads in production versus test code" },
     { "id": "mutex_type", "flags": "g", "source": "Mutex<", "why": "count shared mutable state types in production versus test code" },
     { "id": "arc_type", "flags": "g", "source": "Arc<", "why": "count shared ownership types in production versus test code" },
-    { "id": "print_macro", "flags": "g", "source": "\\b(?:println|eprintln)!\\s*[\\(\\[\\{]", "why": "reject printing outside the daemon entry point" },
+    { "id": "print_macro", "flags": "g", "source": "\\b(?:print|println|eprint|eprintln|dbg)!\\s*[\\(\\[\\{]", "why": "reject print macros; use the logger" },
     { "id": "rustdoc_outer", "flags": "gm", "source": "^[ \\t]*///", "why": "count rustdoc outer lines" },
     { "id": "rustdoc_inner", "flags": "gm", "source": "^[ \\t]*//!", "why": "count rustdoc inner lines" },
     { "id": "test_cfg", "flags": "g", "source": "#\\[cfg\\(test\\)\\]", "why": "locate #[cfg(test)] module regions" }

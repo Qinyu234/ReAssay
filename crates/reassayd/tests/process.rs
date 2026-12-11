@@ -18,7 +18,7 @@ fn binary() -> Command {
     reason = "test boundary: a started reassayd emits a banner with an address"
 )]
 fn banner(child: &mut Child) -> String {
-    let mut reader = BufReader::new(child.stdout.take().expect("stdout"));
+    let mut reader = BufReader::new(child.stderr.take().expect("stderr"));
     let mut line = String::new();
     reader.read_line(&mut line).expect("banner");
     let address = line

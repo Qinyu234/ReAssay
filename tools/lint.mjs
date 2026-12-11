@@ -13,7 +13,7 @@
 //   6. no dependency may pull in a backtracking regex engine
 //   7. a source file longer than --max-lines must be split into modules
 //   8. no `#[allow(...)]` (use `#[expect(..., reason = "...")]`), no `#[ignore]`
-//   9. printing is allowed only in crates/reassayd/src/main.rs
+//   9. no print macros anywhere: use the logger
 //  10. function length <= 80 lines, complexity <= 15, nesting depth <= 3
 //
 // clippy owns everything else (see [workspace.lints] in Cargo.toml).
@@ -57,7 +57,6 @@ function countMatches(re, text) {
 const FUNCTION_LIMIT = 80;
 const COMPLEXITY_LIMIT = 15;
 const DEPTH_LIMIT = 3;
-const PRINT_HOME = "crates/reassayd/src/main.rs";
 
 // Constructs Rust's regex crate rejects: each one either backtracks or needs a
 // feature the crate deliberately omits.
@@ -166,8 +165,8 @@ function check(file) {
     if (fires("ignore_attr", line)) {
       problems.push(`${where}:${n}: #[ignore] is banned; report NOT_RUN with a reason instead`);
     }
-    if (fires("print_macro", line) && where !== PRINT_HOME) {
-      problems.push(`${where}:${n}: printing is allowed only in ${PRINT_HOME}`);
+    if (fires("print_macro", line)) {
+      problems.push(`${where}:${n}: print macros are banned; use the logger`);
     }
   });
 

@@ -38,7 +38,7 @@ Production code, counted outside `#[cfg(test)]` modules:
 | `Instant::now` | 0 |
 | `Mutex<` | 8 |
 | `Arc<` | 1 |
-| `println!` and `eprintln!` | 5, all in `crates/reassayd/src/main.rs` |
+| `println!` and `eprintln!` | Decided 2026-12-11: banned everywhere; leveled logger instead |
 | rustdoc `///` lines | 246 |
 | rustdoc `//!` lines | 72 |
 
@@ -114,12 +114,13 @@ These need the owner. Each item below that depends on one is marked BLOCKED unti
 - Acceptance: no production `expect` without a named invariant; `cargo clippy --workspace --all-targets` passes.
 - Do not: change behavior at a site; the default option is documentation of the invariant, not a rewrite.
 
-### B5 Printing to stdout and stderr (BLOCKED on Q6)
+### B5 Printing to stdout and stderr (Q6 decided: ban everywhere; logger)
 
-- Why: `style.md` section 5.7 allows the admin token to print once at boot; five sites print.
-- Do, default option: add a rule to `tools/lint.mjs` that allows `println!` and `eprintln!` only in `crates/reassayd/src/main.rs` and rejects them everywhere else.
-- Acceptance: `node tools/lint.mjs` fails on a `println!` in any other crate; the current five sites stay.
-- Do not: move printing into a library crate.
+- Why: `style.md` section 5.7 allowed the admin token to print once at boot; three sites printed.
+- Owner decision 2026-12-11: ban `println!` and `eprintln!` everywhere and use the logger.
+- Do: reject print macros in every Rust file and route the daemon messages through a leveled logger (`crates/reassayd/src/logging.rs`, stderr).
+- Acceptance: `node tools/lint.mjs` fails on a print macro in any file, including `crates/reassayd/src/main.rs`; `node tools/scan.mjs --only print_macro` is zero; process tests read the startup banner from stderr.
+- Do not: move printing into a library crate; the logger is the only sink.
 
 ## 4. Comment policy
 
@@ -152,6 +153,7 @@ Each item is one commit. No behavior change, no new public API, no new dependenc
 - Do: keep `dispatch`, `dispatch_inner`, `unsupported`, `resolve_target`, and `resolve_target_named` in `handlers.rs`; move the instruction builders into `src/handlers/workspace.rs`, `fs.rs`, `trace.rs`, `session.rs`, and `context.rs`; declare the modules from `handlers.rs` and import what `dispatch_inner` calls.
 - Acceptance: `node tools/lint.mjs` no longer reports this file; `cargo test -p reassay-rpc` passes; no RPC method name or payload changes.
 - Do not: reorder dispatch arms in a way that changes precedence.
+- Owner decision 2026-12-11: `trace.get`, `Store::read_trace`, and `Store::latest_hlc` are traceability engineering reads, not model instructions; they are not an out-of-scope addition.
 
 ### D3 Split `crates/store/src/lib.rs` (532 lines)
 

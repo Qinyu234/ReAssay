@@ -22,6 +22,8 @@ Pin each filesystem atom to its upstream reference: GNU coreutils (`stat`, `ls`,
 
 The reference oracle runs through WSL2 Ubuntu-24.04: bash 5.2.21, GNU grep 3.11, sed 4.9, diff 3.10, coreutils 9.4. A test invokes the real binary on the same fixture and compares the canonical result. If `wsl` is unavailable, the oracle test reports `NOT_RUN` plus the missing requirement and fails. Registered commands still perform no shell-out; the WSL call is test-only. Proof: `cargo test -p reassay-fsatoms`.
 
+Environment note (2026-12-11): in some empty-context sandbox sessions the Rust test process cannot spawn WSL successfully, even though a standalone Rust program issuing the same `wsl.exe -d Ubuntu-24.04 -- bash -lc ...` command succeeds and `wsl.exe` from the shell finds every tool. The oracle tests then correctly report `NOT_RUN oracle parity: <tool> required` and fail; this is an environment limitation of that sandbox, not a silent skip and not a code defect. The main checkout passes the full workspace test.
+
 GNU-oracle covered atoms: `stat`, `sha256sum`, `cat`, `ls`, `grep -F`, `tee` create/append, `sed` replace, `mv`, `rm`, `mkdir`, `rmdir`, `cp`, `touch`, `truncate`.
 
 Not yet GNU-oracle covered: `find`/Glob, `sed_insert`, `sed_delete`, `chmod` (exec bit is `#[cfg(unix)]` and is a no-op on this runner).

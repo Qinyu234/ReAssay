@@ -234,7 +234,7 @@ Received independent empty-context review.
 | B2 `#[allow]` / `#[expect]` | PARTIAL |
 | B3 `#[ignore]` | PARTIAL |
 | B4 Production `expect` | PARTIAL until re-review; Q5 answered: named invariant now, future ban |
-| B5 Printing | PARTIAL, roadmap BLOCKED on Q6; evaluated under default |
+| B5 Printing | Q6 answered: ban everywhere; logger |
 | C1 Marker/rustdoc contradiction | Q3/Q4 answered: all handwritten comments banned; implemented, re-review pending |
 | C2 Mechanical comments | PARTIAL |
 | D1 Provider split | PASS |
@@ -343,21 +343,13 @@ Received independent empty-context review.
 
 ### B5 verified / gaps
 
-- `PRINT_HOME=crates/reassayd/src/main.rs`.
-- `println!`, `eprintln!` rejected outside print home.
-- Full repo scan finds only print home.
-- Clippy full workspace passes.
-- No library printing; no printing moved into library.
-- Current prints in print home:
-  ```text
-  eprintln!("{message}")
-  eprintln!("Could not open ...")
-  println!("reassayd listening on http://...")
-  ```
-- **Actual checkout has 3 prints, not 5.** All existing prints remain. “Current five stay” numerically does not match.
-- Concrete `println![]` bypass passes current matcher.
-- `println!`, `eprintln!` matcher checks only `(` delimiter, not `[` or `{`.
-- **Roadmap itself says BLOCKED on Q6.** Evaluated under stated default; no owner answer found.
+- Q6 decided 2026-12-11: print macros are banned everywhere; use the logger.
+- `PRINT_HOME` is removed; `tools/lint.mjs` rejects `print!`, `println!`, `eprint!`, `eprintln!`, and `dbg!` in every Rust file.
+- `crates/reassayd/src/logging.rs` is the only sink: leveled `INFO` / `ERROR` lines to stderr, no panic on write failure.
+- The three former prints in `crates/reassayd/src/main.rs` now call `logging::emit`.
+- `crates/reassayd/tests/process.rs` reads the startup banner from stderr.
+- No library printing; no printing moved into a library.
+- `node tools/scan.mjs --only print_macro` is zero.
 
 ### C1 details
 
@@ -414,6 +406,7 @@ Received independent empty-context review.
 - Method scan original→current no original name missing; only added `trace.get`.
 - Strict “nothing else changed” cannot be isolated in dirty tree.
 - Strict current method count differs from original by `trace.get`; must reconcile with section 8 out-of-scope “no new instruction” versus conversation additions.
+- Owner decision 2026-12-11: `trace.get`, `Store::read_trace`, and `Store::latest_hlc` are traceability engineering reads, not model instructions; they are not an out-of-scope addition.
 - One transient `an_oversized_request_is_refused` failure passed standalone, serial, full, and final runs.
 
 ### D3 verified / residual
@@ -553,7 +546,7 @@ See `docs/engineering/mutation-survivors-snapshot.md` for the original full list
 - [x] B2 acceptance: `#[allow(` rejected; three original sites converted to `#[expect(` + reason; Clippy clean; no `#[allow]`.
 - [x] B3 acceptance: `#[ignore]` rejected; zero ignored; missing external test prints NOT_RUN + reason and fails; no always-pass replacement.
 - [x] B4 acceptance: no production `expect` without named invariant; Clippy clean; no behavior change.
-- [ ] B5 acceptance: `println!` / `eprintln!` rejected outside `crates/reassayd/src/main.rs`; existing permitted sites retained; no printing moved to library.
+- [ ] B5 acceptance: print macros rejected in every Rust file including `crates/reassayd/src/main.rs`; logger used instead; no printing moved to library.
 - [x] C1 acceptance: marker taxonomy removed; rustdoc banned; `style.md` and `tools/lint.mjs` agree; lint clean.
 - [x] C2 acceptance: `// note` fails; `/// doc` fails; `//!` fails; no-comment rule mechanical.
 - [x] D1 acceptance: provider split modules; no provider/lib oversized; `cargo test -p reassay-provider`; public API unchanged; constants / errors / timeouts unchanged.
